@@ -59,6 +59,9 @@
 DECLARE_LLM_MEMORY_STAT(TEXT("NetConnection"), STAT_NetConnectionLLM, STATGROUP_LLMFULL);
 LLM_DEFINE_TAG(NetConnection, NAME_None, TEXT("Networking"), GET_STATFNAME(STAT_NetConnectionLLM), GET_STATFNAME(STAT_NetworkingSummaryLLM));
 
+/** Weight of one acknowledgement in UNetConnection::SmoothedPacketRoundTripSeconds, as TCP's smoothed round trip time. */
+static constexpr double PacketRoundTripSmoothing = 0.125;
+
 static TAutoConsoleVariable<int32> CVarPingExcludeFrameTime(TEXT("net.PingExcludeFrameTime"), 0,
 	TEXT("If true, game frame times are subtracted from calculated ping to approximate actual network ping"));
 
@@ -441,6 +444,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	bFlushingPacketOrderCache(false)
 {
 	NetworkCustomVersions = FNetworkVersion::GetNetworkCustomVersions();
+	OutLagPacketLost.Init(UE_ARRAY_COUNT(OutLagPacketId));
 }
 
 UNetConnection::UNetConnection(FVTableHelper& Helper)
@@ -2699,6 +2703,7 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 		// Remember the actual time this packet was sent out, so we can compute ping when the ack comes back
 		OutLagPacketId[Index]			= OutPacketId;
 		OutLagTime[Index]				= PacketSentTimeInS;
+		OutLagPacketLost.ClearBit(Index);
 		OutBytesPerSecondHistory[Index]	= FMath::Min(OutBytesPerSecond / 1024, 255);
 		
 		// Increase outgoing sequence number
@@ -3059,6 +3064,12 @@ void UNetConnection::ReceivedNak( int32 NakPacketId, double ReceiveTimeInS )
 
 	PacketAnalytics.TrackNak(NakPacketId);
 
+	const int32 LagIndex = NakPacketId & (UE_ARRAY_COUNT(OutLagPacketId) - 1);
+	if (OutLagPacketId[LagIndex] == NakPacketId)
+	{
+		OutLagPacketLost.SetBit(LagIndex);
+	}
+
 	if (CongestionController)
 	{
 		CongestionController->OnNak(UE::Net::FPacketId(NakPacketId), ReceiveTimeInS);
@@ -3365,6 +3376,12 @@ void UNetConnection::UpdatePingFromAcks(const double ServerFrameTime)
 
 		LagAcc += PacketPing;
 		LagCount++;
+
+		if (!OutLagPacketLost.GetBit(AckIndex))
+		{
+			SmoothedPacketRoundTripSeconds = PacketRoundTripSampleCount == 0 ? PacketPing : SmoothedPacketRoundTripSeconds + (PacketPing - SmoothedPacketRoundTripSeconds) * PacketRoundTripSmoothing;
+			++PacketRoundTripSampleCount;
+		}
 
 		// Keep the highest ping as the RawPing value for this frame
 		RawPingInSeconds = FMath::Max(RawPingInSeconds, PacketPing);

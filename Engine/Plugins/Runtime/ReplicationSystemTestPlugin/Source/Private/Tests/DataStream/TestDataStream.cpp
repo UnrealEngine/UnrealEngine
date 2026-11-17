@@ -61,12 +61,26 @@ protected:
 	/** Mock streams registered in this order, so with consecutive stream indices. */
 	TArray<UMockDataStream*> CreateMockStreams(TConstArrayView<FMockStreamSpec> Specs);
 
-	/** One BeginWrite, WriteData and EndWrite of the manager in WriteMode at NowSeconds; the packet's record, or nullptr if it wrote nothing. */
+	/**
+	 * One BeginWrite, WriteData and EndWrite of the manager in WriteMode at NowSeconds; the packet's record, or nullptr if it wrote nothing.
+	 * RoundTripTimeSeconds is the connection's round trip time until AcknowledgeConnectionPacket has measured one.
+	 */
 	const FDataStreamRecord* WritePacket(EDataStreamWriteMode WriteMode, double NowSeconds, UDataStream::EWriteResult* OutWriteResult = nullptr, float RoundTripTimeSeconds = 0.0f, float PacketLossRatio = 0.0f, float ConnectionMaxBytesPerSecond = 0.0f);
+	/** An acknowledgement of a connection packet that took RoundTripSeconds, smoothed into the connection's round trip time as UNetConnection does. */
+	void AcknowledgeConnectionPacket(float RoundTripSeconds);
+	/**
+	 * Count times: the connection measures a round trip of RoundTripSeconds, then an independent packet is written RoundTripSeconds after
+	 * InOutNowSeconds and InFlight is delivered. Returns the packet written last, still in flight, or nullptr if a write wrote nothing; InOutNowSeconds is its send time.
+	 */
+	const FDataStreamRecord* DeliverRoundTrips(const FDataStreamRecord* InFlight, double& InOutNowSeconds, float RoundTripSeconds, int32 Count);
+	/** As DeliverRoundTrips, with a write every FrameSeconds instead of every round trip. */
+	const FDataStreamRecord* DeliverFrames(const FDataStreamRecord* InFlight, double& InOutNowSeconds, float FrameSeconds, float RoundTripSeconds, int32 Count);
 	FNetSerializationContext& CreateDataStreamContext();
 	void InitBitStreamReaderFromWriter();
 
 	UDataStreamManager* DataStreamManager;
+	double ConnectionSmoothedRoundTripSeconds = 0.0;
+	uint32 ConnectionRoundTripSampleCount = 0U;
 	UMyDataStreamDefinitions* DataStreamDefinitions;
 	TArray<FDataStreamDefinition>* CurrentDataStreamDefinitions;
 	TArray<FDataStreamDefinition> PreviousDataStreamDefinitions;
@@ -251,6 +265,11 @@ private:
 	FScopedCVar<const TCHAR*> SevereDecrease{TEXT("net.Iris.DataStream.Independent.SevereDecreaseFactor"), TEXT("0.5"), "IndependentRateSettings"};
 	FScopedCVar<const TCHAR*> SevereLossRatio{TEXT("net.Iris.DataStream.Independent.SevereLossRatio"), TEXT("0.1"), "IndependentRateSettings"};
 	FScopedCVar<const TCHAR*> SevereRoundTripInflation{TEXT("net.Iris.DataStream.Independent.SevereRoundTripInflation"), TEXT("2"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> CongestionRoundTripInflation{TEXT("net.Iris.DataStream.Independent.CongestionRoundTripInflation"), TEXT("1.25"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> MinCongestionDelay{TEXT("net.Iris.DataStream.Independent.MinCongestionDelaySeconds"), TEXT("0.02"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> FrameTimeAllowance{TEXT("net.Iris.DataStream.Independent.CongestionFrameTimeAllowance"), TEXT("0"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> RoundTripBaseline{TEXT("net.Iris.DataStream.Independent.RoundTripBaselineSeconds"), TEXT("10"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> SevereDelayDecrease{TEXT("net.Iris.DataStream.Independent.SevereDelayDecreaseFactor"), TEXT("1"), "IndependentRateSettings"};
 	FScopedCVar<const TCHAR*> Burst{TEXT("net.Iris.DataStream.Independent.BurstSeconds"), TEXT("0.1"), "IndependentRateSettings"};
 	FScopedCVar<const TCHAR*> InFlight{TEXT("net.Iris.DataStream.Independent.MaxPacketsInFlight"), TEXT("64"), "IndependentRateSettings"};
 	FScopedCVar<const TCHAR*> MinWrite{TEXT("net.Iris.DataStream.Independent.MinWriteBytes"), TEXT("0"), "IndependentRateSettings"};
@@ -717,20 +736,233 @@ UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateDropsMoreWhileTheRoundTripIs
 		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)}});
 	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
 
-	const FDataStreamRecord* Baseline = WritePacket(EDataStreamWriteMode::Independent, 1.0, nullptr, 0.05f);
-	UE_NET_ASSERT_NE(Baseline, nullptr);
-	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, Baseline);
+	double NowSeconds = 1.0;
+	const FDataStreamRecord* InFlight = WritePacket(EDataStreamWriteMode::Independent, NowSeconds);
+	InFlight = DeliverRoundTrips(InFlight, NowSeconds, 0.05f, 32);
+	UE_NET_ASSERT_NE(InFlight, nullptr);
+	UE_NET_ASSERT_FALSE(DataStreamManager->GetIndependentSendInfo("MockIndependent")->bCongested);
 
-	// 1.5 times the lowest round trip, half of SevereRoundTripInflation 2.
-	const FDataStreamRecord* Inflated = WritePacket(EDataStreamWriteMode::Independent, 2.0, nullptr, 0.075f);
-	UE_NET_ASSERT_NE(Inflated, nullptr);
-	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, Inflated);
-	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 2560);
+	// Four round trips of 0.2 take the smoothed round trip time past twice its lowest, the 0.05 before.
+	InFlight = DeliverRoundTrips(InFlight, NowSeconds, 0.2f, 4);
+	UE_NET_ASSERT_NE(InFlight, nullptr);
+	const FDataStreamIndependentSendInfo* SendInfo = DataStreamManager->GetIndependentSendInfo("MockIndependent");
+	UE_NET_ASSERT_TRUE(SendInfo->bCongested);
+	UE_NET_ASSERT_GT(SendInfo->SmoothedRoundTripTimeSeconds, 2.0f * SendInfo->BaselineRoundTripTimeSeconds);
 
-	const FDataStreamRecord* Doubled = WritePacket(EDataStreamWriteMode::Independent, 3.0, nullptr, 0.2f);
-	UE_NET_ASSERT_NE(Doubled, nullptr);
-	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, Doubled);
-	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 1280);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, InFlight);
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 2048);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateDropsMildlyWhenTheRoundTripOnlyJitters)
+{
+	FScopedIndependentRateSettings Settings;
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	// Round trips of 0.05 and 0.15 in turn: the smoothed round trip time settles near 0.1, its lowest just under.
+	double NowSeconds = 1.0;
+	const FDataStreamRecord* InFlight = WritePacket(EDataStreamWriteMode::Independent, NowSeconds);
+	for (int32 Pair = 0; Pair < 24 && InFlight; ++Pair)
+	{
+		InFlight = DeliverRoundTrips(InFlight, NowSeconds, 0.05f, 1);
+		InFlight = DeliverRoundTrips(InFlight, NowSeconds, 0.15f, 1);
+	}
+	UE_NET_ASSERT_NE(InFlight, nullptr);
+	UE_NET_ASSERT_FALSE(DataStreamManager->GetIndependentSendInfo("MockIndependent")->bCongested);
+
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, InFlight);
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 3072);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateStopsRisingWhileTheRoundTripIsInflated)
+{
+	FScopedIndependentRateSettings Settings;
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	double NowSeconds = 1.0;
+	const FDataStreamRecord* InFlight = WritePacket(EDataStreamWriteMode::Independent, NowSeconds);
+	InFlight = DeliverRoundTrips(InFlight, NowSeconds, 0.05f, 32);
+	UE_NET_ASSERT_NE(InFlight, nullptr);
+	UE_NET_ASSERT_GT(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond, FScopedIndependentRateSettings::InitialBytesPerSecond);
+
+	InFlight = DeliverRoundTrips(InFlight, NowSeconds, 0.2f, 4);
+	UE_NET_ASSERT_NE(InFlight, nullptr);
+	UE_NET_ASSERT_TRUE(DataStreamManager->GetIndependentSendInfo("MockIndependent")->bCongested);
+	const float CongestedBytesPerSecond = DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond;
+
+	InFlight = DeliverRoundTrips(InFlight, NowSeconds, 0.2f, 4);
+	UE_NET_ASSERT_NE(InFlight, nullptr);
+	UE_NET_ASSERT_EQ(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond, CongestedBytesPerSecond);
+
+	// Once the queue has drained, the rate rises again.
+	InFlight = DeliverRoundTrips(InFlight, NowSeconds, 0.05f, 24);
+	UE_NET_ASSERT_NE(InFlight, nullptr);
+	UE_NET_ASSERT_FALSE(DataStreamManager->GetIndependentSendInfo("MockIndependent")->bCongested);
+	UE_NET_ASSERT_GT(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond, CongestedBytesPerSecond);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, InFlight);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateBaselineFollowsALongerRoundTrip)
+{
+	FScopedIndependentRateSettings Settings;
+	FScopedCVar<const TCHAR*> RoundTripBaseline(TEXT("net.Iris.DataStream.Independent.RoundTripBaselineSeconds"), TEXT("1"));
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	double NowSeconds = 1.0;
+	const FDataStreamRecord* InFlight = WritePacket(EDataStreamWriteMode::Independent, NowSeconds);
+	InFlight = DeliverRoundTrips(InFlight, NowSeconds, 0.05f, 32);
+	InFlight = DeliverRoundTrips(InFlight, NowSeconds, 0.2f, 4);
+	UE_NET_ASSERT_NE(InFlight, nullptr);
+	UE_NET_ASSERT_TRUE(DataStreamManager->GetIndependentSendInfo("MockIndependent")->bCongested);
+
+	// A route that stays longer for more than the baseline window is the new baseline, not congestion.
+	InFlight = DeliverRoundTrips(InFlight, NowSeconds, 0.2f, 12);
+	UE_NET_ASSERT_NE(InFlight, nullptr);
+	const FDataStreamIndependentSendInfo* SendInfo = DataStreamManager->GetIndependentSendInfo("MockIndependent");
+	UE_NET_ASSERT_FALSE(SendInfo->bCongested);
+	UE_NET_ASSERT_GT(SendInfo->BaselineRoundTripTimeSeconds, 0.1f);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, InFlight);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateBaselineHoldsThroughAQueueThatLosesPackets)
+{
+	FScopedIndependentRateSettings Settings;
+	FScopedCVar<const TCHAR*> RoundTripBaseline(TEXT("net.Iris.DataStream.Independent.RoundTripBaselineSeconds"), TEXT("1"));
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	double NowSeconds = 1.0;
+	const FDataStreamRecord* InFlight = WritePacket(EDataStreamWriteMode::Independent, NowSeconds);
+	InFlight = DeliverRoundTrips(InFlight, NowSeconds, 0.05f, 32);
+	UE_NET_ASSERT_NE(InFlight, nullptr);
+
+	// A link that stays saturated for longer than the baseline window: every round trip of 0.2 delivers one packet and loses another.
+	const FDataStreamRecord* Lost = nullptr;
+	for (int32 RoundTrip = 0; RoundTrip < 16; ++RoundTrip)
+	{
+		NowSeconds += 0.2;
+		AcknowledgeConnectionPacket(0.2f);
+		const FDataStreamRecord* NextLost = WritePacket(EDataStreamWriteMode::Independent, NowSeconds);
+		const FDataStreamRecord* NextDelivered = WritePacket(EDataStreamWriteMode::Independent, NowSeconds);
+		UE_NET_ASSERT_NE(NextLost, nullptr);
+		UE_NET_ASSERT_NE(NextDelivered, nullptr);
+		if (Lost)
+		{
+			DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, Lost);
+		}
+		DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, InFlight);
+		Lost = NextLost;
+		InFlight = NextDelivered;
+	}
+
+	const FDataStreamIndependentSendInfo* SendInfo = DataStreamManager->GetIndependentSendInfo("MockIndependent");
+	UE_NET_ASSERT_TRUE(SendInfo->bCongested);
+	UE_NET_ASSERT_LT(SendInfo->BaselineRoundTripTimeSeconds, 0.1f);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, Lost);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, InFlight);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateBaselineStartsOverAfterAGapInMeasurements)
+{
+	FScopedIndependentRateSettings Settings;
+	FScopedCVar<const TCHAR*> RoundTripBaseline(TEXT("net.Iris.DataStream.Independent.RoundTripBaselineSeconds"), TEXT("1"));
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	double NowSeconds = 1.0;
+	const FDataStreamRecord* InFlight = WritePacket(EDataStreamWriteMode::Independent, NowSeconds);
+	InFlight = DeliverRoundTrips(InFlight, NowSeconds, 0.05f, 32);
+	UE_NET_ASSERT_NE(InFlight, nullptr);
+
+	// The route got longer while the group wrote nothing for longer than the baseline window.
+	for (int32 Ack = 0; Ack < 32; ++Ack)
+	{
+		AcknowledgeConnectionPacket(0.2f);
+	}
+	NowSeconds += 2.0;
+	const FDataStreamRecord* AfterGap = WritePacket(EDataStreamWriteMode::Independent, NowSeconds);
+	UE_NET_ASSERT_NE(AfterGap, nullptr);
+	const FDataStreamIndependentSendInfo* SendInfo = DataStreamManager->GetIndependentSendInfo("MockIndependent");
+	UE_NET_ASSERT_FALSE(SendInfo->bCongested);
+	UE_NET_ASSERT_GT(SendInfo->BaselineRoundTripTimeSeconds, 0.1f);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, InFlight);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, AfterGap);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateTakesARoundTripRiseOfLongFramesForFrameTime)
+{
+	FScopedIndependentRateSettings Settings;
+	FScopedCVar<const TCHAR*> FrameTimeAllowance(TEXT("net.Iris.DataStream.Independent.CongestionFrameTimeAllowance"), TEXT("2"));
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	double NowSeconds = 1.0;
+	const FDataStreamRecord* InFlight = WritePacket(EDataStreamWriteMode::Independent, NowSeconds);
+	InFlight = DeliverFrames(InFlight, NowSeconds, 0.02f, 0.05f, 64);
+	UE_NET_ASSERT_NE(InFlight, nullptr);
+
+	// Frames of 0.25: every acknowledgement waits a frame, so the round trip triples with no queue on the route.
+	InFlight = DeliverFrames(InFlight, NowSeconds, 0.25f, 0.25f, 6);
+	UE_NET_ASSERT_NE(InFlight, nullptr);
+	const FDataStreamIndependentSendInfo* SendInfo = DataStreamManager->GetIndependentSendInfo("MockIndependent");
+	UE_NET_ASSERT_GT(SendInfo->SmoothedRoundTripTimeSeconds, 3.0f * SendInfo->BaselineRoundTripTimeSeconds);
+	UE_NET_ASSERT_FALSE(SendInfo->bCongested);
+
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, InFlight);
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 3072);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateSeesAQueueBehindShortFrames)
+{
+	FScopedIndependentRateSettings Settings;
+	FScopedCVar<const TCHAR*> FrameTimeAllowance(TEXT("net.Iris.DataStream.Independent.CongestionFrameTimeAllowance"), TEXT("2"));
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	double NowSeconds = 1.0;
+	const FDataStreamRecord* InFlight = WritePacket(EDataStreamWriteMode::Independent, NowSeconds);
+	InFlight = DeliverFrames(InFlight, NowSeconds, 0.02f, 0.05f, 64);
+	InFlight = DeliverFrames(InFlight, NowSeconds, 0.02f, 0.2f, 16);
+	UE_NET_ASSERT_NE(InFlight, nullptr);
+	UE_NET_ASSERT_TRUE(DataStreamManager->GetIndependentSendInfo("MockIndependent")->bCongested);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, InFlight);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateDropsOnASevereRoundTripWithoutLossWhenSetTo)
+{
+	FScopedIndependentRateSettings Settings;
+	FScopedCVar<const TCHAR*> SevereDelayDecrease(TEXT("net.Iris.DataStream.Independent.SevereDelayDecreaseFactor"), TEXT("0.5"));
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	double NowSeconds = 1.0;
+	const FDataStreamRecord* InFlight = WritePacket(EDataStreamWriteMode::Independent, NowSeconds);
+	InFlight = DeliverRoundTrips(InFlight, NowSeconds, 0.05f, 32);
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 4096);
+
+	// The fourth 0.2 round trip takes the inflation past SevereRoundTripInflation: one decrease, then none until a round trip later.
+	InFlight = DeliverRoundTrips(InFlight, NowSeconds, 0.2f, 4);
+	UE_NET_ASSERT_NE(InFlight, nullptr);
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 2048);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, InFlight);
 }
 
 UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateStaysAboveItsFloor)
@@ -749,6 +981,26 @@ UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateStaysAboveItsFloor)
 		DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, Record);
 	}
 	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 1024);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateFloorStaysUnderAConnectionRateLimitBelowIt)
+{
+	FScopedIndependentRateSettings Settings;
+	FScopedCVar<const TCHAR*> MaxRate(TEXT("net.Iris.DataStream.Independent.MaxBytesPerSecond"), TEXT("0"));
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	constexpr float ConnectionMaxBytesPerSecond = 512.0f;
+	double NowSeconds = 1.0;
+	for (int32 Loss = 0; Loss < 4; ++Loss, NowSeconds += 0.5)
+	{
+		const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Independent, NowSeconds, nullptr, 0.0f, 0.0f, ConnectionMaxBytesPerSecond);
+		UE_NET_ASSERT_NE(Record, nullptr);
+		DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, Record);
+		UE_NET_ASSERT_LE(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond, ConnectionMaxBytesPerSecond);
+	}
 }
 
 UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateStaysUnderItsCeiling)
@@ -953,7 +1205,8 @@ const FDataStreamRecord* FTestDataStream::WritePacket(EDataStreamWriteMode Write
 	UDataStream::FBeginWriteParameters Params;
 	Params.WriteMode = WriteMode;
 	Params.CurrentTimeSeconds = NowSeconds;
-	Params.RoundTripTimeSeconds = RoundTripTimeSeconds;
+	Params.RoundTripTimeSeconds = ConnectionRoundTripSampleCount > 0U ? static_cast<float>(ConnectionSmoothedRoundTripSeconds) : RoundTripTimeSeconds;
+	Params.RoundTripSampleCount = ConnectionRoundTripSampleCount;
 	Params.PacketLossRatio = PacketLossRatio;
 	Params.ConnectionMaxBytesPerSecond = ConnectionMaxBytesPerSecond;
 	const FDataStreamRecord* Record = nullptr;
@@ -973,6 +1226,30 @@ const FDataStreamRecord* FTestDataStream::WritePacket(EDataStreamWriteMode Write
 		*OutWriteResult = WriteResult;
 	}
 	return Record;
+}
+
+void FTestDataStream::AcknowledgeConnectionPacket(float RoundTripSeconds)
+{
+	ConnectionSmoothedRoundTripSeconds = ConnectionRoundTripSampleCount == 0U ? RoundTripSeconds : ConnectionSmoothedRoundTripSeconds + (RoundTripSeconds - ConnectionSmoothedRoundTripSeconds) * 0.125;
+	++ConnectionRoundTripSampleCount;
+}
+
+const FDataStreamRecord* FTestDataStream::DeliverRoundTrips(const FDataStreamRecord* InFlight, double& InOutNowSeconds, float RoundTripSeconds, int32 Count)
+{
+	return DeliverFrames(InFlight, InOutNowSeconds, RoundTripSeconds, RoundTripSeconds, Count);
+}
+
+const FDataStreamRecord* FTestDataStream::DeliverFrames(const FDataStreamRecord* InFlight, double& InOutNowSeconds, float FrameSeconds, float RoundTripSeconds, int32 Count)
+{
+	for (int32 Frame = 0; Frame < Count && InFlight; ++Frame)
+	{
+		InOutNowSeconds += FrameSeconds;
+		AcknowledgeConnectionPacket(RoundTripSeconds);
+		const FDataStreamRecord* Next = WritePacket(EDataStreamWriteMode::Independent, InOutNowSeconds);
+		DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, InFlight);
+		InFlight = Next;
+	}
+	return InFlight;
 }
 
 FNetSerializationContext& FTestDataStream::CreateDataStreamContext()

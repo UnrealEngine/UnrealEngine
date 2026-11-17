@@ -29,6 +29,7 @@
 #include "Analytics/EngineNetAnalytics.h"
 #include "Net/Common/Packets/PacketTraits.h"
 #include "Net/Core/Misc/ResizableCircularQueue.h"
+#include "Net/Core/NetBitArray.h"
 #include "Net/NetAnalyticsTypes.h"
 #include "Net/Core/Connection/ConnectionHandle.h"
 #include "Net/Core/Connection/NetCloseResult.h"
@@ -548,6 +549,11 @@ public:
 	double			LagAcc;
 	/** Nb of stats accumulated in LagAcc */
 	int32			LagCount;
+
+	/** Round trip time of acknowledged packets, smoothed on each acknowledgement rather than averaged once a second like AvgLag. 0 until the first. */
+	double			SmoothedPacketRoundTripSeconds = 0.0;
+	/** Acknowledgements SmoothedPacketRoundTripSeconds has seen. */
+	uint32			PacketRoundTripSampleCount = 0;
 	
 	/** Monitors frame time */
 	double			LastTime, FrameTime;
@@ -642,6 +648,7 @@ public:
 	FBitWriter		SendBuffer;						// Queued up bits waiting to send
 	double			OutLagTime[256];				// The sent time of a packetId to calculate RTT from
 	int32			OutLagPacketId[256];			// Keep track of the packedId we stored the sent time for
+	UE::Net::FNetBitArray	OutLagPacketLost;		// By OutLagPacketId slot, packets reported lost: their ack range still spans them, but they have no round trip to measure
 	uint8			OutBytesPerSecondHistory[256];	// For saturation measuring.
 	int32			InPacketId;						// Full incoming packet index.
 	int32			OutPacketId;					// Most recently sent packet.

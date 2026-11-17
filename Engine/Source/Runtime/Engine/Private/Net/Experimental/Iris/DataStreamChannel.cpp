@@ -321,8 +321,9 @@ bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 	{
 		.WriteMode = WriteMode,
 		.CurrentTimeSeconds = Connection->Driver ? Connection->Driver->GetElapsedTime() : 0.0,
-		.RoundTripTimeSeconds = Connection->AvgLag,
+		.RoundTripTimeSeconds = Connection->PacketRoundTripSampleCount > 0 ? static_cast<float>(Connection->SmoothedPacketRoundTripSeconds) : Connection->AvgLag,
 		.PacketLossRatio = Connection->GetOutLossPercentage().GetAvgLossPercentage(),
+		.RoundTripSampleCount = Connection->PacketRoundTripSampleCount,
 		.ConnectionMaxBytesPerSecond = Connection->Driver ? static_cast<float>(Connection->Driver->MaxClientRate) : 0.0f,
 	};
 	const bool bIndependentPackets = WriteMode == EDataStreamWriteMode::Independent;
