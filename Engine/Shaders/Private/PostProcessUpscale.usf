@@ -538,7 +538,7 @@ float3 CalculateFilmGrain(float2 GrainUV)
 
 	// Compute uniform grain on [-1;1]
 	half UniformGrainNP = UniformGrainOP * 2.0 - 1.0;
-	half UniformGrainNPSign = clamp(UniformGrainNP * POSITIVE_INFINITY, half(-1.0), half(1.0));
+	half UniformGrainNPSign = UniformGrainNP >= half(0.) ? half(1.) : half(-1.);
 		
 	// Compute triangular grain on [-1;1]
 	half TriangularGrainOP = UniformGrainNPSign - UniformGrainNPSign * sqrt(saturate(half(1.0) - abs(UniformGrainNP)));
