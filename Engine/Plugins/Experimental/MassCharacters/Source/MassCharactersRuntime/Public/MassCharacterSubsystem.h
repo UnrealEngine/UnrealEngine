@@ -30,6 +30,8 @@ class UMassSpawnerSubsystem;
 class UMassSimulationSubsystem;
 class ACharacter;
 class UMassCharacterPawnReplicationFilterProcessor;
+class UMassEntityConfigAsset;
+class UMassVisualizationComponent;
 class UMassNetGenericProxy;
 
 /**
@@ -91,12 +93,14 @@ public:
 
 	UE_API bool MakeSkinnedMeshVisualizationDescFromDataAsset(const UMassCharacterISKMDataAsset* InDataAsset, FSkinnedMeshInstanceVisualizationDesc& OutDesc);
 
-	/** Client only. The desc for an ISKM data asset key, built on first use. Invalid for any other key, which warns once per object,
-	 *  and for an ISKM asset whose desc fails to build. */
-	FSkinnedMeshInstanceVisualizationDescHandle ResolveVisualizationDesc(const UObject* VisObject, FMassEntityHandle Entity);
+	/** Client only. Resolves VisObject through the entity's visualization handler and caches a valid desc for VisObject. */
+	FSkinnedMeshInstanceVisualizationDescHandle ResolveVisualizationDesc(const UObject* VisObject, FMassEntityHandle Entity, EMassCharacterVisualizationStatus& OutStatus);
 
-	/** True when Handle is the cached desc for VisObject. */
-	bool IsDescForVisualizationObject(FSkinnedMeshInstanceVisualizationDescHandle Handle, const UObject* VisObject) const;
+	/** True when a visualization handler resolved VisObject to Handle. */
+	UE_API bool IsDescForVisualizationObject(FSkinnedMeshInstanceVisualizationDescHandle Handle, const UObject* VisObject) const;
+
+	/** Desc handle for DataAsset, built and registered on first use. Invalid for an asset that fails to build a desc. */
+	UE_API FSkinnedMeshInstanceVisualizationDescHandle FindOrAddDescHandleForDataAsset(const UMassCharacterISKMDataAsset* DataAsset);
 
 	/** Server-side. Clamps Config against the per-trait ranges and replaces the (PC, prefix) entry.
 	 *  bOptedIn OFF->ON transitions are recorded for ConsumePendingReplicationInit. */
@@ -151,6 +155,11 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMassSimulationSubsystem> SimulationSystem;
 
+	// The configs registered from UMassCharacterSettings. Their templates reference the visualization handler only
+	// weakly, so the configs are kept loaded to keep the handler class alive.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMassEntityConfigAsset>> RegisteredEntityConfigs;
+
 	TMap<FMassNetworkID, TWeakObjectPtr<UMassCharacterComponent>> ReplicatedPawns;
 
 	// Client-side NetIDs whose Mass visualization is currently suppressed by game code. The flag
@@ -173,8 +182,6 @@ private:
 	 *  unbound or bound to a different key. */
 	void RequestVisualizationInit(UMassNetGenericProxy* Proxy);
 
-	/** Desc handle for DataAsset, built and registered on first use. Invalid for an asset that fails to build a desc. */
-	FSkinnedMeshInstanceVisualizationDescHandle FindOrAddDescHandleForDataAsset(const UMassCharacterISKMDataAsset* DataAsset);
 
 	// Handle for our subscription to UMassNetServerSubsystem::OnServerProxyAllocated.
 	FDelegateHandle ServerProxyAllocatedHandle;
@@ -186,10 +193,27 @@ private:
 	FMassFragmentRequirements VisInitBindingRequirements;
 
 	// Many entities share a few data assets, so each one builds and registers its desc once. Lives as long as the
-	// world, so an edit to a data asset applies from the next world.
+	// world, so an edit to a data asset applies from the next world. Each cached handle is pinned, so a trait removing
+	// the same desc cannot invalidate it.
 	TMap<TObjectKey<UMassCharacterISKMDataAsset>, FSkinnedMeshInstanceVisualizationDescHandle> DescHandleByDataAsset;
 
-	// Visualization keys of the wrong class, so each one warns once.
+	// Descs that visualization handlers resolved, by key; pinned like DescHandleByDataAsset. Handlers with different layouts
+	// can resolve one key to different descs. Entries live as long as the world, so handlers should use long-lived keys
+	// such as assets.
+	TMultiMap<TObjectKey<UObject>, FSkinnedMeshInstanceVisualizationDescHandle> DescHandlesByKeyObject;
+
+	// The visualization component the desc caches were filled against, and its GetClearAllCount() then. Clearing or
+	// replacing the component frees every desc along with its pins, so the caches are dropped when either changes.
+	TWeakObjectPtr<const UMassVisualizationComponent> DescCacheVisualizationComponent;
+	uint32 DescCacheClearAllCount = 0;
+
+	/** Whether the desc caches still hold handles to descs on the current visualization component. */
+	bool AreDescCachesCurrent() const;
+
+	/** Empties the desc caches when they hold handles freed by clearing or replacing the visualization component. */
+	void ResetStaleDescCaches();
+
+	// Visualization keys no handler resolved, so each one warns once.
 	TSet<TObjectKey<UObject>> LoggedInvalidVisualizationObjects;
 
 	TArray<FPawnReplicationUpdateInfo> PendingPawnReplicationUpdateInfos;

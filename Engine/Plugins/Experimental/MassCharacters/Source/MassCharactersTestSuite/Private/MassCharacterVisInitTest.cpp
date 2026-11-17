@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "MassCharacterKeyedTestVisualizationHandler.h"
 #include "MassCharactersTestFixtures.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassCharacterKeyedTestVisualizationHandler)
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
@@ -67,8 +70,14 @@ struct FVisInitEntityDesc
 {
 	EVisInitElements Elements = EVisInitElements::ClientVisInit;
 
-	/** Needs EVisInitElements::Visualization. */
-	const UObject* VisualizationKey = nullptr;
+	/** Supplies the entity's key and resolves it, as the visualization trait's handler does. */
+	UMassCharacterVisualizationHandler* Handler = nullptr;
+
+	/** Needs EVisInitElements::Visualization. False leaves the key unset, as before its reference replicates. */
+	bool bApplyHandlerKey = true;
+
+	/** Needs EVisInitElements::VisualizationParameters. False leaves the handler's key with no handler to resolve it. */
+	bool bAssignHandler = true;
 
 	/** Needs EVisInitElements::NetID. */
 	FMassNetworkID NetID;
@@ -90,11 +99,12 @@ struct FVisInitTestBase : FCharacterTestBase
 protected:
 	FMassEntityHandle CreateVisInitEntity(const FVisInitEntityDesc& Desc)
 	{
-		const bool bKeyWithoutFragment = Desc.VisualizationKey != nullptr && !EnumHasAnyFlags(Desc.Elements, EVisInitElements::Visualization);
+		const bool bHandlerWithoutFragment = Desc.Handler != nullptr
+			&& !EnumHasAnyFlags(Desc.Elements, EVisInitElements::Visualization | EVisInitElements::VisualizationParameters);
 		const bool bNetIDWithoutFragment = Desc.NetID.IsValid() && !EnumHasAnyFlags(Desc.Elements, EVisInitElements::NetID);
-		if (bKeyWithoutFragment || bNetIDWithoutFragment)
+		if (bHandlerWithoutFragment || bNetIDWithoutFragment)
 		{
-			GetTestRunner().AddError(TEXT("FVisInitEntityDesc sets a key or NetID without the element that holds it"));
+			GetTestRunner().AddError(TEXT("FVisInitEntityDesc sets a handler or NetID without an element that holds it"));
 			return FMassEntityHandle();
 		}
 
@@ -104,7 +114,10 @@ protected:
 		if (EnumHasAnyFlags(Desc.Elements, EVisInitElements::Visualization))
 		{
 			FMassCharacterVisualizationFragment Visualization;
-			Visualization.VisualizationData = FMassCharacterVisualizationKey(Desc.VisualizationKey);
+			if (Desc.Handler && Desc.bApplyHandlerKey)
+			{
+				Visualization.VisualizationData = Desc.Handler->GetVisualizationDataForActor(nullptr);
+			}
 			InitialFragments.Add(FInstancedStruct::Make(Visualization));
 		}
 		if (EnumHasAnyFlags(Desc.Elements, EVisInitElements::Representation))
@@ -115,7 +128,9 @@ protected:
 		}
 		if (EnumHasAnyFlags(Desc.Elements, EVisInitElements::VisualizationParameters))
 		{
-			SharedFragments.Add(EntityManager->GetOrCreateConstSharedFragment(FMassCharacterInstancedVisualizationParameters()));
+			FMassCharacterInstancedVisualizationParameters Parameters;
+			Parameters.VisualizationLookupObject = Desc.bAssignHandler ? Desc.Handler : nullptr;
+			SharedFragments.Add(EntityManager->GetOrCreateConstSharedFragment(Parameters));
 		}
 		if (EnumHasAnyFlags(Desc.Elements, EVisInitElements::NetID))
 		{
@@ -130,11 +145,18 @@ protected:
 		return CreateEntity(Types, InitialFragments, SharedFragments);
 	}
 
-	FMassEntityHandle CreateClientCharacter(const UObject* VisualizationKey)
+	FMassEntityHandle CreateClientCharacter(UMassCharacterVisualizationHandler* Handler)
 	{
 		FVisInitEntityDesc Desc;
-		Desc.VisualizationKey = VisualizationKey;
+		Desc.Handler = Handler;
 		return CreateVisInitEntity(Desc);
+	}
+
+	UMassCharacterKeyedTestVisualizationHandler* MakeKeyedHandler(const UObject* Key)
+	{
+		UMassCharacterKeyedTestVisualizationHandler* const Handler = NewAutoDestroyObject<UMassCharacterKeyedTestVisualizationHandler>();
+		Handler->Key = Key;
+		return Handler;
 	}
 
 	/** Tags Entity and runs the processor. True when the entity ends up with a desc. */
@@ -158,14 +180,16 @@ protected:
 		return Representation ? Representation->SkinnedMeshDescHandle : FSkinnedMeshInstanceVisualizationDescHandle();
 	}
 
-	bool SetVisualizationKey(const FMassEntityHandle Entity, const UObject* VisualizationKey)
+	/** Changes the key Handler supplies and applies it to Entity, as the server would replicate it. */
+	bool SetHandlerKey(UMassCharacterKeyedTestVisualizationHandler& Handler, const FMassEntityHandle Entity, const UObject* Key)
 	{
 		FMassCharacterVisualizationFragment* const Visualization = GetFragment<FMassCharacterVisualizationFragment>(Entity);
 		if (Visualization == nullptr)
 		{
 			return false;
 		}
-		Visualization->VisualizationData = FMassCharacterVisualizationKey(VisualizationKey);
+		Handler.Key = Key;
+		Visualization->VisualizationData = Handler.GetVisualizationDataForActor(nullptr);
 		return true;
 	}
 
@@ -230,9 +254,9 @@ struct FVisInitBindsDataAssetKeyTest : FVisInitTestBase
 {
 	virtual bool InstantTest() override
 	{
-		const UMassCharacterISKMDataAsset* const DataAsset = MakeISKMDataAsset();
-		const FMassEntityHandle Entity = CreateClientCharacter(DataAsset);
-		const FMassEntityHandle SharingEntity = CreateClientCharacter(DataAsset);
+		UMassCharacterKeyedTestVisualizationHandler* const Handler = MakeKeyedHandler(MakeISKMDataAsset());
+		const FMassEntityHandle Entity = CreateClientCharacter(Handler);
+		const FMassEntityHandle SharingEntity = CreateClientCharacter(Handler);
 
 		AITEST_TRUE("The processor is expected to run", RunVisInit());
 
@@ -253,7 +277,7 @@ struct FVisInitNullKeyKeepsFallbackTest : FVisInitTestBase
 {
 	virtual bool InstantTest() override
 	{
-		const FMassEntityHandle Entity = CreateClientCharacter(nullptr);
+		const FMassEntityHandle Entity = CreateClientCharacter(MakeKeyedHandler(nullptr));
 
 		AITEST_TRUE("The processor is expected to run", RunVisInit());
 
@@ -270,12 +294,13 @@ struct FVisInitBoundEntityKeepsDescTest : FVisInitTestBase
 {
 	virtual bool InstantTest() override
 	{
-		const FMassEntityHandle Entity = CreateClientCharacter(MakeISKMDataAsset());
+		UMassCharacterKeyedTestVisualizationHandler* const Handler = MakeKeyedHandler(MakeISKMDataAsset());
+		const FMassEntityHandle Entity = CreateClientCharacter(Handler);
 		AITEST_TRUE("The processor is expected to run", RunVisInit());
 		const FSkinnedMeshInstanceVisualizationDescHandle BoundHandle = GetBoundDesc(Entity);
 		AITEST_TRUE("Setup: the first pass is expected to bind", BoundHandle.IsValid());
 
-		AITEST_TRUE("Setup: the key is expected to be set", SetVisualizationKey(Entity, MakeISKMDataAsset()));
+		AITEST_TRUE("Setup: the key is expected to be set", SetHandlerKey(*Handler, Entity, MakeISKMDataAsset()));
 		AITEST_TRUE("A second pass is expected to leave a bound entity bound", BindVisualization(Entity));
 
 		AITEST_TRUE("A bound entity is expected to keep its desc when its key changes"
@@ -292,9 +317,8 @@ struct FVisInitLocalVisualizationDisabledSkipsBindingTest : FVisInitTestBase
 {
 	virtual bool InstantTest() override
 	{
-		const UMassCharacterISKMDataAsset* const DataAsset = MakeISKMDataAsset();
 		FVisInitEntityDesc DisabledDesc;
-		DisabledDesc.VisualizationKey = DataAsset;
+		DisabledDesc.Handler = MakeKeyedHandler(MakeISKMDataAsset());
 		DisabledDesc.NetID = FMassNetworkID(DisabledEntityNetID);
 		FVisInitEntityDesc EnabledDesc = DisabledDesc;
 		EnabledDesc.NetID = FMassNetworkID(EnabledEntityNetID);
@@ -327,7 +351,7 @@ struct FVisInitBindsEntityWithoutNetIDTest : FVisInitTestBase
 	{
 		FVisInitEntityDesc Desc;
 		Desc.Elements &= ~EVisInitElements::NetID;
-		Desc.VisualizationKey = MakeISKMDataAsset();
+		Desc.Handler = MakeKeyedHandler(MakeISKMDataAsset());
 		const FMassEntityHandle Entity = CreateVisInitEntity(Desc);
 
 		AITEST_TRUE("The processor is expected to run", RunVisInit());
@@ -344,13 +368,13 @@ struct FVisInitNonDataAssetKeyWarnsOnceTest : FVisInitTestBase
 {
 	virtual bool InstantTest() override
 	{
-		GetTestRunner().AddExpectedErrorPlain(TEXT("which is not a UMassCharacterISKMDataAsset")
+		GetTestRunner().AddExpectedErrorPlain(TEXT("could not resolve visualization object")
 			, EAutomationExpectedErrorFlags::Contains, ExpectedOnce);
 
-		// Two entities and two passes resolve the same wrong-class key three times.
-		const UObject* const WrongClassKey = GetTransientPackage();
-		const FMassEntityHandle Entity = CreateClientCharacter(WrongClassKey);
-		const FMassEntityHandle SharingEntity = CreateClientCharacter(WrongClassKey);
+		// Two entities and two passes resolve the same wrong-class key three times. The default handler resolves only data assets.
+		UMassCharacterKeyedTestVisualizationHandler* const Handler = MakeKeyedHandler(GetTransientPackage());
+		const FMassEntityHandle Entity = CreateClientCharacter(Handler);
+		const FMassEntityHandle SharingEntity = CreateClientCharacter(Handler);
 		AITEST_TRUE("The processor is expected to run", RunVisInit());
 		AITEST_FALSE("A second pass is expected to leave the entity unbound", BindVisualization(Entity));
 
@@ -364,6 +388,31 @@ struct FVisInitNonDataAssetKeyWarnsOnceTest : FVisInitTestBase
 IMPLEMENT_AI_INSTANT_TEST_WITH_FLAGS(FVisInitNonDataAssetKeyWarnsOnceTest, "System.Mass.Characters.VisInit.NonDataAssetKeyWarnsOnce", WorldTestFlags);
 
 
+struct FVisInitKeyWithoutHandlerKeepsFallbackTest : FVisInitTestBase
+{
+	virtual bool InstantTest() override
+	{
+		GetTestRunner().AddExpectedErrorPlain(TEXT("could not resolve visualization object")
+			, EAutomationExpectedErrorFlags::Contains, ExpectedOnce);
+
+		FVisInitEntityDesc Desc;
+		Desc.Handler = MakeKeyedHandler(MakeISKMDataAsset());
+		Desc.bAssignHandler = false;
+		const FMassEntityHandle Entity = CreateVisInitEntity(Desc);
+
+		AITEST_TRUE("The processor is expected to run", RunVisInit());
+
+		AITEST_FALSE("A data asset key without a handler is expected to leave the entity unbound", GetBoundDesc(Entity).IsValid());
+		AITEST_TRUE("A data asset key without a handler is expected to keep the fallback desc"
+			, GetRenderedDesc(Entity) == FallbackDescHandle);
+		AITEST_FALSE("The tag is expected to be removed", HasVisInitTag(Entity));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST_WITH_FLAGS(FVisInitKeyWithoutHandlerKeepsFallbackTest
+	, "System.Mass.Characters.VisInit.KeyWithoutHandlerKeepsFallback", WorldTestFlags);
+
+
 struct FVisInitRejectsInvalidMeshEntriesTest : FVisInitTestBase
 {
 	virtual bool InstantTest() override
@@ -371,6 +420,9 @@ struct FVisInitRejectsInvalidMeshEntriesTest : FVisInitTestBase
 		GetTestRunner().AddExpectedErrorPlain(TEXT("Null SkinnedAsset at Meshes[0]"), EAutomationExpectedErrorFlags::Contains, ExpectedOnce);
 		GetTestRunner().AddExpectedErrorPlain(TEXT("is out of range"), EAutomationExpectedErrorFlags::Contains, ExpectedOnce);
 		GetTestRunner().AddExpectedErrorPlain(TEXT("references itself"), EAutomationExpectedErrorFlags::Contains, ExpectedOnce);
+		// The handler then fails to resolve each of the three assets, which warns once per asset.
+		const int32 NumInvalidAssets = 3;
+		GetTestRunner().AddExpectedErrorPlain(TEXT("could not resolve visualization object"), EAutomationExpectedErrorFlags::Contains, NumInvalidAssets);
 
 		const int32 OutOfRangeParentIndex = 5;
 		const int32 SelfParentIndex = 0;
@@ -387,9 +439,9 @@ struct FVisInitRejectsInvalidMeshEntriesTest : FVisInitTestBase
 
 		const FMassEntityHandle Entities[] =
 		{
-			CreateClientCharacter(MakeISKMDataAsset(MakeArrayView(&NullMeshEntry, 1))),
-			CreateClientCharacter(MakeISKMDataAsset(MakeArrayView(&OutOfRangeParentEntry, 1))),
-			CreateClientCharacter(MakeISKMDataAsset(MakeArrayView(&SelfParentEntry, 1)))
+			CreateClientCharacter(MakeKeyedHandler(MakeISKMDataAsset(MakeArrayView(&NullMeshEntry, 1)))),
+			CreateClientCharacter(MakeKeyedHandler(MakeISKMDataAsset(MakeArrayView(&OutOfRangeParentEntry, 1)))),
+			CreateClientCharacter(MakeKeyedHandler(MakeISKMDataAsset(MakeArrayView(&SelfParentEntry, 1))))
 		};
 
 		// The second pass resolves the same assets again, which reads the cached invalid handle.
@@ -412,6 +464,8 @@ struct FVisInitLateReferenceBindsEndToEndTest : FVisInitTestBase
 	{
 		FVisInitEntityDesc Desc;
 		Desc.Elements &= ~EVisInitElements::VisInitTag;
+		Desc.Handler = MakeKeyedHandler(MakeISKMDataAsset());
+		Desc.bApplyHandlerKey = false;
 		const FMassEntityHandle Entity = CreateVisInitEntity(Desc);
 
 		AITEST_TRUE("The processor is expected to run", RunVisInit());
@@ -428,7 +482,8 @@ struct FVisInitLateReferenceBindsEndToEndTest : FVisInitTestBase
 		AITEST_NOT_NULL("Setup: the client proxy is expected to be created", Proxy);
 		Proxy->InitForSchema(Profile, TestTemplateId);
 		Proxy->ClientEntityHandle = Entity;
-		const UMassCharacterISKMDataAsset* const DataAsset = MakeISKMDataAsset();
+		// The server extracts the key with the same handler and replicates it as an object reference.
+		const UObject* const DataAsset = Desc.Handler->GetVisualizationDataForActor(nullptr).GetKeyData();
 		Proxy->ReplicatedObjectRefs[VisualizationKeySlot] = DataAsset;
 		Proxy->bReplicatedObjectRefsDirty = true;
 
@@ -461,7 +516,7 @@ struct FVisInitRequestTagsUnboundEntityTest : FVisInitTestBase
 	{
 		FVisInitEntityDesc Desc;
 		Desc.Elements &= ~EVisInitElements::VisInitTag;
-		Desc.VisualizationKey = MakeISKMDataAsset();
+		Desc.Handler = MakeKeyedHandler(MakeISKMDataAsset());
 		const FMassEntityHandle Entity = CreateVisInitEntity(Desc);
 
 		AITEST_TRUE("The reference update is expected to broadcast", BroadcastObjectRefsApplied(MakeClientProxy(Entity)));
@@ -479,7 +534,7 @@ struct FVisInitRequestSkipsEntityBoundToCurrentKeyTest : FVisInitTestBase
 {
 	virtual bool InstantTest() override
 	{
-		const FMassEntityHandle Entity = CreateClientCharacter(MakeISKMDataAsset());
+		const FMassEntityHandle Entity = CreateClientCharacter(MakeKeyedHandler(MakeISKMDataAsset()));
 		AITEST_TRUE("Setup: the entity is expected to bind", BindVisualization(Entity));
 
 		AITEST_TRUE("The reference update is expected to broadcast", BroadcastObjectRefsApplied(MakeClientProxy(Entity)));
@@ -497,16 +552,18 @@ struct FVisInitRequestRetagsEntityWhoseKeyChangedTest : FVisInitTestBase
 {
 	virtual bool InstantTest() override
 	{
-		const FMassEntityHandle ChangedEntity = CreateClientCharacter(MakeISKMDataAsset());
-		const FMassEntityHandle ClearedEntity = CreateClientCharacter(MakeISKMDataAsset());
+		UMassCharacterKeyedTestVisualizationHandler* const ChangedHandler = MakeKeyedHandler(MakeISKMDataAsset());
+		UMassCharacterKeyedTestVisualizationHandler* const ClearedHandler = MakeKeyedHandler(MakeISKMDataAsset());
+		const FMassEntityHandle ChangedEntity = CreateClientCharacter(ChangedHandler);
+		const FMassEntityHandle ClearedEntity = CreateClientCharacter(ClearedHandler);
 		AITEST_TRUE("The processor is expected to run", RunVisInit());
 		const FSkinnedMeshInstanceVisualizationDescHandle ChangedHandle = GetBoundDesc(ChangedEntity);
 		const FSkinnedMeshInstanceVisualizationDescHandle ClearedHandle = GetBoundDesc(ClearedEntity);
 		AITEST_TRUE("Setup: the first entity is expected to bind", ChangedHandle.IsValid());
 		AITEST_TRUE("Setup: the second entity is expected to bind", ClearedHandle.IsValid());
 
-		AITEST_TRUE("Setup: the key is expected to be set", SetVisualizationKey(ChangedEntity, MakeISKMDataAsset()));
-		AITEST_TRUE("Setup: the key is expected to be set", SetVisualizationKey(ClearedEntity, nullptr));
+		AITEST_TRUE("Setup: the key is expected to be set", SetHandlerKey(*ChangedHandler, ChangedEntity, MakeISKMDataAsset()));
+		AITEST_TRUE("Setup: the key is expected to be set", SetHandlerKey(*ClearedHandler, ClearedEntity, nullptr));
 		AITEST_TRUE("The reference update is expected to broadcast", BroadcastObjectRefsApplied(MakeClientProxy(ChangedEntity)));
 		AITEST_TRUE("The reference update is expected to broadcast", BroadcastObjectRefsApplied(MakeClientProxy(ClearedEntity)));
 		FlushCommands();
@@ -530,16 +587,16 @@ struct FVisInitRequestIgnoresEntityMissingBindingRequirementsTest : FVisInitTest
 {
 	virtual bool InstantTest() override
 	{
-		const UMassCharacterISKMDataAsset* const DataAsset = MakeISKMDataAsset();
+		UMassCharacterKeyedTestVisualizationHandler* const Handler = MakeKeyedHandler(MakeISKMDataAsset());
 		const EVisInitElements UntaggedClient = EVisInitElements::ClientVisInit & ~EVisInitElements::VisInitTag;
 
 		FVisInitEntityDesc MissingParametersDesc;
 		MissingParametersDesc.Elements = UntaggedClient & ~EVisInitElements::VisualizationParameters;
-		MissingParametersDesc.VisualizationKey = DataAsset;
+		MissingParametersDesc.Handler = Handler;
 
 		FVisInitEntityDesc MissingRepresentationDesc;
 		MissingRepresentationDesc.Elements = UntaggedClient & ~EVisInitElements::Representation;
-		MissingRepresentationDesc.VisualizationKey = DataAsset;
+		MissingRepresentationDesc.Handler = Handler;
 
 		FVisInitEntityDesc MissingVisualizationDesc;
 		MissingVisualizationDesc.Elements = UntaggedClient & ~EVisInitElements::Visualization;
@@ -568,7 +625,7 @@ struct FVisInitRequestIgnoresAlreadyTaggedEntityTest : FVisInitTestBase
 {
 	virtual bool InstantTest() override
 	{
-		const FMassEntityHandle Entity = CreateClientCharacter(MakeISKMDataAsset());
+		const FMassEntityHandle Entity = CreateClientCharacter(MakeKeyedHandler(MakeISKMDataAsset()));
 
 		AITEST_TRUE("The reference update is expected to broadcast", BroadcastObjectRefsApplied(MakeClientProxy(Entity)));
 
@@ -613,7 +670,7 @@ struct FVisInitRequestIgnoresDestroyedEntityTest : FVisInitTestBase
 	{
 		FVisInitEntityDesc Desc;
 		Desc.Elements &= ~EVisInitElements::VisInitTag;
-		Desc.VisualizationKey = MakeISKMDataAsset();
+		Desc.Handler = MakeKeyedHandler(MakeISKMDataAsset());
 		const FMassEntityHandle DestroyedEntity = CreateVisInitEntity(Desc);
 		EntityManager->DestroyEntity(DestroyedEntity);
 

@@ -1054,6 +1054,11 @@ UTransformProviderData* UAnimSequenceTransformProviderData::GetRootTransformProv
 	return this;
 }
 
+UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderData::CreateInstance(UInstancedSkinnedMeshComponent* Owner)
+{
+	return UAnimSequenceTransformProviderDataInstance::CreateAnimSequenceTransformProviderDataInstance(this, Owner);
+}
+
 #if WITH_EDITOR
 void UAnimSequenceTransformProviderData::ForEachReferencingProvider(
 	TFunctionRef<bool(const UAnimSequenceTransformProviderData*)> Predicate,

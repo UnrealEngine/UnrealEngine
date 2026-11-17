@@ -70,7 +70,9 @@ void UMassConsumeInstancedSkinnedMeshAnimationProcessor::Execute(FMassEntityMana
 			const FMassRepresentationAnimationBlendSpaceLayersFragment* AnimationBlendspaceLayers = bHasBlendspaceLayers ? &AnimationBlendspaceLayersList[EntityIt] : nullptr;
 			const FMassRepresentationAnimationManualLayersFragment* AnimationManualLayers = bHasManualLayers ? &AnimationManualLayersList[EntityIt] : nullptr;
 
-			if (Representation.CurrentRepresentation == EMassRepresentationType::SkinnedMeshInstance)
+			// Runtime mesh descriptions can remain pending while their assets load.
+			if (Representation.CurrentRepresentation == EMassRepresentationType::SkinnedMeshInstance
+				&& Representation.SkinnedMeshDescHandle.IsValid())
 			{
 				const int32 MeshInfoIndex = Representation.SkinnedMeshDescHandle.ToIndex();
 				if (ensureMsgf(MeshInfos.IsValidIndex(MeshInfoIndex), TEXT("Invalid handle index %u for MeshInfos View"), MeshInfoIndex))

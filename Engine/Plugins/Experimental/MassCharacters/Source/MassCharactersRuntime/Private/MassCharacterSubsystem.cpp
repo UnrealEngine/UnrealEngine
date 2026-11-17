@@ -31,6 +31,7 @@
 #include "MassRepresentationSubsystem.h"
 #include "MassSimulationSubsystem.h"
 #include "MassSpawnerSubsystem.h"
+#include "MassVisualizationComponent.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "Templates/Function.h"
@@ -101,6 +102,8 @@ void UMassCharacterSubsystem::PostInitialize()
 	{
 		if (UMassEntityConfigAsset* ResolvedEntityConfig = CharacterEntityConfig.LoadSynchronous())
 		{
+			RegisteredEntityConfigs.AddUnique(ResolvedEntityConfig);
+
 			// GetOrCreateEntityTemplate actually registers our template ID which is needed for replication to work.
 			// Unused variable with return value is here to suppress IDE warnings about unused return value.
 			const FMassEntityTemplate& EntityTemplate = ResolvedEntityConfig->GetOrCreateEntityTemplate(*World);
@@ -147,8 +150,25 @@ void UMassCharacterSubsystem::Deinitialize()
 		}
 	}
 
+	// Stale handles were already unpinned when their descs were cleared, and may now belong to other descs.
+	if (AreDescCachesCurrent())
+	{
+		for (const TPair<TObjectKey<UMassCharacterISKMDataAsset>, FSkinnedMeshInstanceVisualizationDescHandle>& Entry : DescHandleByDataAsset)
+		{
+			if (Entry.Value.IsValid())
+			{
+				UnpinSkinnedMeshVisualizationDesc(Entry.Value);
+			}
+		}
+		for (const TPair<TObjectKey<UObject>, FSkinnedMeshInstanceVisualizationDescHandle>& Entry : DescHandlesByKeyObject)
+		{
+			UnpinSkinnedMeshVisualizationDesc(Entry.Value);
+		}
+	}
 	DescHandleByDataAsset.Reset();
+	DescHandlesByKeyObject.Reset();
 	LoggedInvalidVisualizationObjects.Reset();
+	RegisteredEntityConfigs.Reset();
 
 	UnsubscribeFromReplicationSystem();
 	// The flag is meaningless past teardown, no processor will consume it.
@@ -238,6 +258,7 @@ FSkinnedMeshInstanceVisualizationDescHandle UMassCharacterSubsystem::FindOrAddDe
 		return FSkinnedMeshInstanceVisualizationDescHandle();
 	}
 
+	ResetStaleDescCaches();
 	const TObjectKey<UMassCharacterISKMDataAsset> DataAssetKey(DataAsset);
 	if (const FSkinnedMeshInstanceVisualizationDescHandle* CachedHandle = DescHandleByDataAsset.Find(DataAssetKey))
 	{
@@ -255,34 +276,83 @@ FSkinnedMeshInstanceVisualizationDescHandle UMassCharacterSubsystem::FindOrAddDe
 	const FSkinnedMeshInstanceVisualizationDescHandle Handle = FindOrAddSkinnedMeshVisualizationDesc(MeshDesc);
 	if (Handle.IsValid())
 	{
+		PinSkinnedMeshVisualizationDesc(Handle);
 		DescHandleByDataAsset.Add(DataAssetKey, Handle);
 	}
 	return Handle;
 }
 
-FSkinnedMeshInstanceVisualizationDescHandle UMassCharacterSubsystem::ResolveVisualizationDesc(const UObject* VisObject, const FMassEntityHandle Entity)
+FSkinnedMeshInstanceVisualizationDescHandle UMassCharacterSubsystem::ResolveVisualizationDesc(const UObject* VisObject, const FMassEntityHandle Entity, EMassCharacterVisualizationStatus& OutStatus)
 {
-	if (const UMassCharacterISKMDataAsset* DataAsset = Cast<UMassCharacterISKMDataAsset>(VisObject))
+	const UMassCharacterVisualizationHandler* Handler = nullptr;
+	if (VisObject && EntityManager->IsEntityActive(Entity))
 	{
-		return FindOrAddDescHandleForDataAsset(DataAsset);
+		const FMassEntityView EntityView(*EntityManager, Entity);
+		Handler = EntityView.GetConstSharedFragmentData<FMassCharacterInstancedVisualizationParameters>().VisualizationLookupObject.Get();
+	}
+
+	if (Handler)
+	{
+		ResetStaleDescCaches();
+		const FSkinnedMeshInstanceVisualizationDescHandle Handle = Handler->ResolveVisualizationDesc(GetWorld(), VisObject, OutStatus);
+		if (OutStatus != EMassCharacterVisualizationStatus::Failed)
+		{
+			const TObjectKey<UObject> VisObjectKey(VisObject);
+			if (Handle.IsValid() && !DescHandlesByKeyObject.FindPair(VisObjectKey, Handle))
+			{
+				PinSkinnedMeshVisualizationDesc(Handle);
+				DescHandlesByKeyObject.Add(VisObjectKey, Handle);
+			}
+
+			return Handle;
+		}
+	}
+	else
+	{
+		OutStatus = EMassCharacterVisualizationStatus::Failed;
 	}
 
 	bool bAlreadyLogged = false;
 	LoggedInvalidVisualizationObjects.Add(TObjectKey<UObject>(VisObject), &bAlreadyLogged);
 	UE_CLOGF(!bAlreadyLogged, LogMassCharacters, Warning,
-		"Client entity %d resolved visualization object '%ls', which is not a UMassCharacterISKMDataAsset; "
+		"Client entity %d could not resolve visualization object '%ls' through visualization handler '%ls'; "
 		"it keeps the fallback visualization.",
-		Entity.Index, *GetNameSafe(VisObject));
+		Entity.Index, *GetNameSafe(VisObject), *GetNameSafe(Handler));
 	return FSkinnedMeshInstanceVisualizationDescHandle();
 }
 
 bool UMassCharacterSubsystem::IsDescForVisualizationObject(const FSkinnedMeshInstanceVisualizationDescHandle Handle, const UObject* VisObject) const
 {
-	const UMassCharacterISKMDataAsset* DataAsset = Cast<UMassCharacterISKMDataAsset>(VisObject);
-	const FSkinnedMeshInstanceVisualizationDescHandle* CachedHandle = DataAsset
-		? DescHandleByDataAsset.Find(TObjectKey<UMassCharacterISKMDataAsset>(DataAsset))
-		: nullptr;
-	return CachedHandle != nullptr && *CachedHandle == Handle;
+	if (!AreDescCachesCurrent())
+	{
+		return false;
+	}
+	return DescHandlesByKeyObject.FindPair(TObjectKey<UObject>(VisObject), Handle) != nullptr;
+}
+
+bool UMassCharacterSubsystem::AreDescCachesCurrent() const
+{
+	// A destroyed component reads as null, so without the staleness test its handles would look current while no
+	// replacement exists.
+	const UMassVisualizationComponent* VisComp = GetVisualizationComponent();
+	return !DescCacheVisualizationComponent.IsStale()
+		&& VisComp == DescCacheVisualizationComponent.Get()
+		&& (VisComp == nullptr || VisComp->GetClearAllCount() == DescCacheClearAllCount);
+}
+
+void UMassCharacterSubsystem::ResetStaleDescCaches()
+{
+	if (AreDescCachesCurrent())
+	{
+		return;
+	}
+
+	// The visualizer ends by clearing its component, and a replacement starts empty; descs must be registered again.
+	DescHandleByDataAsset.Reset();
+	DescHandlesByKeyObject.Reset();
+	const UMassVisualizationComponent* VisComp = GetVisualizationComponent();
+	DescCacheVisualizationComponent = VisComp;
+	DescCacheClearAllCount = VisComp ? VisComp->GetClearAllCount() : 0;
 }
 
 namespace UE::MassCharacters::Private

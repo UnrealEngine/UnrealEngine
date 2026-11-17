@@ -1886,7 +1886,12 @@ void UMassVisualizationComponent::ConstructSkinnedMeshComponentsForDesc(const FS
 
 			if (UAnimSequenceTransformProviderData* ASTPD = Cast<UAnimSequenceTransformProviderData>(InstancedSkinnedMeshDesc.TransformProvider))
 			{
-				InstancedSkinnedMeshComponent->SetTransformProvider(UAnimSequenceTransformProviderDataInstance::CreateAnimSequenceTransformProviderDataInstance(ASTPD, InstancedSkinnedMeshComponent));
+				// The component is still created without an instance, so the mesh renders unanimated rather than disappearing.
+				UAnimSequenceTransformProviderDataInstance* ProviderInstance = ASTPD->CreateInstance(InstancedSkinnedMeshComponent);
+				UE_CLOGF(ProviderInstance == nullptr, LogMassRepresentation, Warning,
+					"Transform provider '%ls' created no instance for skinned mesh '%ls'; it renders unanimated.",
+					*ASTPD->GetName(), *GetNameSafe(InstancedSkinnedMeshDesc.Asset));
+				InstancedSkinnedMeshComponent->SetTransformProvider(ProviderInstance);
 			}
 			else
 			{

@@ -24,7 +24,7 @@
 #include "MassRepresentationFragments.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
 #include "MassRepresentationProcessor.h"
-
+#include "Misc/ScopeExit.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 
@@ -1541,8 +1541,16 @@ void UMassCharacterVisInitProcessor::Execute(FMassEntityManager& EntityManager, 
 		for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			const FMassEntityHandle Entity = ChunkContext.GetEntity(EntityIt);
-			// Removed whatever the outcome, so every entity leaves this query after one pass.
-			ChunkContext.Defer().RemoveTag<FMassCharacterClientVisInitTag>(Entity);
+
+			// Remove in all cases except for pending visualization resolves, so most entities leave this query after one pass.
+			EMassCharacterVisualizationStatus Status = EMassCharacterVisualizationStatus::Failed;
+			ON_SCOPE_EXIT
+			{
+				if (Status != EMassCharacterVisualizationStatus::Pending)
+				{
+					ChunkContext.Defer().RemoveTag<FMassCharacterClientVisInitTag>(Entity);
+				}
+			};
 
 			FMassCharacterVisualizationFragment& VisualizationFragment = VisualizationList[EntityIt];
 			const UObject* VisObject = VisualizationFragment.VisualizationData.GetKeyData();
@@ -1573,7 +1581,7 @@ void UMassCharacterVisInitProcessor::Execute(FMassEntityManager& EntityManager, 
 				continue;
 			}
 
-			const FSkinnedMeshInstanceVisualizationDescHandle DescHandle = CharacterSubsystem.ResolveVisualizationDesc(VisObject, Entity);
+			const FSkinnedMeshInstanceVisualizationDescHandle DescHandle = CharacterSubsystem.ResolveVisualizationDesc(VisObject, Entity, Status);
 			if (DescHandle.IsValid())
 			{
 				// The instance under the fallback desc is swept once it stops being updated there.

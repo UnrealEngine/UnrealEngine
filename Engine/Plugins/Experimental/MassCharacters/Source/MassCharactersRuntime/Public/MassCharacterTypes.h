@@ -29,6 +29,20 @@ namespace UE::Mass::ProcessorGroupNames
 	inline const FName CharacterFullBodyDrivers = FName(TEXT("CharacterFullBodyDrivers"));
 }
 
+/** Status of resolving the visualization of a character in Mass. */
+UENUM()
+enum class EMassCharacterVisualizationStatus
+{
+	/** The visualization was resolved successfully. */
+	Resolved,
+
+	/** The visualization is being prepared asynchronously. */
+	Pending,
+
+	/** The visualization failed to resolve properly. */
+	Failed
+};
+
 USTRUCT(BlueprintType)
 struct FMassCharacterVisualizationKey
 {

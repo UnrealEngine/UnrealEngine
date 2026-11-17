@@ -83,10 +83,15 @@ void UMassUpdateInstancedSkinnedMeshProcessor::Execute(FMassEntityManager& Entit
 
 				if (Representation.CurrentRepresentation == EMassRepresentationType::SkinnedMeshInstance)
 				{
-					const int32 SkinnedMeshInfoIndex = Representation.SkinnedMeshDescHandle.ToIndex();
-					if (ensureMsgf(SkinnedMeshInfos.IsValidIndex(SkinnedMeshInfoIndex), TEXT("Invalid handle index %u for MeshInfos View"), SkinnedMeshInfoIndex))
+					// Runtime mesh descriptions can remain pending while their assets load. The previous state still tracks
+					// the entity, so its first frame once bound has a correct motion vector.
+					if (Representation.SkinnedMeshDescHandle.IsValid())
 					{
-						UpdateMeshTransform(Context.GetEntity(EntityIt), SkinnedMeshInfos[SkinnedMeshInfoIndex], TransformFragment.GetTransform(), Representation.PrevTransform, RepresentationLOD.LODSignificance, Representation.PrevLODSignificance);
+						const int32 SkinnedMeshInfoIndex = Representation.SkinnedMeshDescHandle.ToIndex();
+						if (ensureMsgf(SkinnedMeshInfos.IsValidIndex(SkinnedMeshInfoIndex), TEXT("Invalid handle index %u for MeshInfos View"), SkinnedMeshInfoIndex))
+						{
+							UpdateMeshTransform(Context.GetEntity(EntityIt), SkinnedMeshInfos[SkinnedMeshInfoIndex], TransformFragment.GetTransform(), Representation.PrevTransform, RepresentationLOD.LODSignificance, Representation.PrevLODSignificance);
+						}
 					}
 
 					Representation.PrevTransform = TransformFragment.GetTransform();

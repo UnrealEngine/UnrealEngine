@@ -1561,30 +1561,33 @@ class UAnimSequenceTransformProviderData : public UTransformProviderData
 	GENERATED_BODY()
 
 public:
-	virtual bool IsEnabled() const override;
+	ENGINE_API virtual bool IsEnabled() const override;
 	virtual bool IsGpuOnly() const override { return true; }
-	virtual const FGuid& GetTransformProviderID() const override;
-	virtual uint32 GetUniqueAnimationCount(const USkinnedAsset* SkinnedAsset) const override;
-	virtual bool UsesSkeletonBatching() const override;
-	virtual bool HasAnimationBounds() const override;
-	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const override;
-	virtual bool HasDynamicInstanceBounds() const override;
-	virtual bool IsCompiling() const override;
-	virtual uint32 GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const override;
-	virtual FTransformProviderRenderProxy* CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const override;
-	virtual void BeginDestroy() override;
-	virtual bool IsReadyForFinishDestroy() override;
-	virtual UTransformProviderData* GetRootTransformProvider() override;
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	ENGINE_API virtual const FGuid& GetTransformProviderID() const override;
+	ENGINE_API virtual uint32 GetUniqueAnimationCount(const USkinnedAsset* SkinnedAsset) const override;
+	ENGINE_API virtual bool UsesSkeletonBatching() const override;
+	ENGINE_API virtual bool HasAnimationBounds() const override;
+	ENGINE_API virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const override;
+	ENGINE_API virtual bool HasDynamicInstanceBounds() const override;
+	ENGINE_API virtual bool IsCompiling() const override;
+	ENGINE_API virtual uint32 GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const override;
+	ENGINE_API virtual FTransformProviderRenderProxy* CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const override;
+	ENGINE_API virtual void BeginDestroy() override;
+	ENGINE_API virtual bool IsReadyForFinishDestroy() override;
+	ENGINE_API virtual UTransformProviderData* GetRootTransformProvider() override;
+	ENGINE_API virtual void Serialize(FArchive& Ar) override;
+	ENGINE_API virtual void PostLoad() override;
+
+	/** Creates the instance Owner plays. The default snapshots this provider; subclasses can build data for Owner's own mesh. */
+	ENGINE_API virtual UAnimSequenceTransformProviderDataInstance* CreateInstance(UInstancedSkinnedMeshComponent* Owner);
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
-	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
-	virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
-	virtual void ClearCachedCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
-	virtual void ClearAllCachedCookedPlatformData() override;
+	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	ENGINE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+	ENGINE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	ENGINE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	ENGINE_API virtual void ClearCachedCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	ENGINE_API virtual void ClearAllCachedCookedPlatformData() override;
 
 	/** Try to cancel any pending async tasks. Returns true if there is no more async tasks pending, false otherwise. */
 	bool TryCancelAsyncTasks();
@@ -1657,6 +1660,17 @@ public:
 		return bEnablePoseMirroring;
 	}
 
+	// Not UFUNCTIONs: UAnimSequenceTransformProviderDataInstance already exposes IsRootMotionEnabled to Blueprint.
+	bool IsBlendTrackingEnabled() const
+	{
+		return bEnableBlendTracking;
+	}
+
+	bool IsRootMotionEnabled() const
+	{
+		return bEnableRootMotion;
+	}
+
 #if WITH_EDITOR
 	// Creates a transform provider data asset from an AnimBankData asset.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence", meta = (DevelopmentOnly))
@@ -1671,17 +1685,17 @@ protected:
 	bool IsValidFor(FInstancedSkinningSceneExtensionProxy* ExtensionProxy, const FAnimSequenceMirrorSnapshot& MirrorSnapshot) const;
 
 	/** Whether the provider contains a valid sequence entry. */
-	virtual bool IsSequenceValid(int32 SequenceIndex) const;
-	virtual bool IsSequenceSlotActive(int32 SequenceIndex) const;
+	ENGINE_API virtual bool IsSequenceValid(int32 SequenceIndex) const;
+	ENGINE_API virtual bool IsSequenceSlotActive(int32 SequenceIndex) const;
 
 	/** Whether the asset declares anything to play. An instance may legitimately hold none. */
-	virtual bool HasAnySequences() const;
+	ENGINE_API virtual bool HasAnySequences() const;
 
 	/** Whether mirrored Blend Space samples can use the provider's mirror table. */
 	bool AreBlendSpaceMirrorsCompatible() const;
 
 	/** Flattens the sequence list into what the render proxy consumes. */
-	virtual TArray<FAnimSequenceTransformProviderRenderSequence> BuildRenderSequences() const;
+	ENGINE_API virtual TArray<FAnimSequenceTransformProviderRenderSequence> BuildRenderSequences() const;
 
 private:
 #if WITH_EDITOR

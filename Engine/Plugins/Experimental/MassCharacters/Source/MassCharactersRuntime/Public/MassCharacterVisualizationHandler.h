@@ -20,14 +20,27 @@ class USkinnedAsset;
 
 #define UE_API MASSCHARACTERSRUNTIME_API
 
+/** Handler for converting character visual state from a provided actor into a Mass skinned mesh representation. */
 UCLASS(MinimalAPI, Abstract)
 class UMassCharacterVisualizationHandler : public UObject
 {
 	GENERATED_BODY()
 
-public:	
+public:
 
+	/** Returns an object that is the key of the visualization for the provided actor */
 	virtual FMassCharacterVisualizationKey GetVisualizationDataForActor(AActor* TargetActor) const  { return FMassCharacterVisualizationKey(); }
+
+	/**
+	 * Client only. Resolves a key from GetVisualizationDataForActor to a desc. By default, resolves a passed-in UMassCharacterISKMDataAsset key.
+	 * Native only, since resolving builds and registers a desc; Blueprint handlers supply keys through BP_GetVisualizationDataForActor
+	 * and use the default resolution.
+	 * @params World - The containing world
+	 * @params KeyData - The object return in FMassCharacterVisualizationKey from GetVisualizationDataForActor
+	 * @params OutStatus - Status of the resolution, which can be "Pending" if there is async work in progress. It is safe to keep calling this function while it's pending
+	 * @return A handle to a Mass skinned mesh representation. Only valid when OutStatus is "Resolved".
+	 */
+	UE_API virtual FSkinnedMeshInstanceVisualizationDescHandle ResolveVisualizationDesc(TNotNull<UWorld*> World, const UObject* KeyData, EMassCharacterVisualizationStatus& OutStatus) const;
 };
 
 UCLASS(MinimalAPI, Abstract, Blueprintable)
