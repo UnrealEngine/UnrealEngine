@@ -938,14 +938,22 @@ void UBlueprintGeneratedClass::SerializeDefaultObject(UObject* Object, FStructur
 
 void UBlueprintGeneratedClass::PostLoadDefaultObject(UObject* Object)
 {
-	UE::TScopeLock SerializeAndPostLoadLock(SerializeAndPostLoadCritical);
+	{
+		// A serialization of the default object in progress on another thread holds the lock: its PostLoad starts after it
+		UE::TScopeLock WaitForSerialization(SerializeAndPostLoadCritical);
+	}
 
+	// The default object's PostLoad runs outside the lock: it may wait on the loader, whose threads construct instances of this class under SerializeAndPostLoadCritical.
 	Super::PostLoadDefaultObject(Object);
 
 	if (Object == GetDefaultObject(false))
 	{
-		// Rebuild the custom property list used in post-construct initialization logic. Note that PostLoad() may have altered some serialized properties.
-		UpdateCustomPropertyListForPostConstruction();
+		{
+			UE::TScopeLock SerializeAndPostLoadLock(SerializeAndPostLoadCritical);
+
+			// Rebuild the custom property list used in post-construct initialization logic. Note that PostLoad() may have altered some serialized properties.
+			UpdateCustomPropertyListForPostConstruction();
+		}
 
 		// Restore any property values from config file
 		if (HasAnyClassFlags(CLASS_Config))
@@ -955,6 +963,8 @@ void UBlueprintGeneratedClass::PostLoadDefaultObject(UObject* Object)
 	}
 
 #if WITH_EDITOR
+	UE::TScopeLock SerializeAndPostLoadLock(SerializeAndPostLoadCritical);
+
 	if (!GetPackage()->HasAnyPackageFlags(PKG_Cooked))
 	{
 		ConformSparseClassData(Object);
