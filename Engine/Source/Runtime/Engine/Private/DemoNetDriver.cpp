@@ -2907,17 +2907,24 @@ void UDemoNetDriver::TickDemoPlayback(float DeltaSeconds)
 
 	ImportUnmappedGuidsInReadyLevels();
 
-	// If we don't have data on frame 0 wait until we have it
-	if (!GetReplayStreamer()->IsDataAvailable() && ReplayHelper.DemoFrameNum == 0)
+	FArchive* const PlaybackArchive = ReplayHelper.ReplayStreamer->GetStreamingArchive();
+
+	// If we don't have data on frame 0 wait until we have it, unless a short replay was fully read before its first packet was due.
+	const bool bFullyBuffered = PlaybackPackets.Num() > 0
+		&& PlaybackArchive != nullptr
+		&& PlaybackArchive->AtEnd()
+		&& !ReplayHelper.ReplayStreamer->IsLive()
+		&& ReplayHelper.ReplayStreamer->IsDataAvailableForTimeRange(GetDemoCurrentTimeInMS(), ReplayHelper.ReplayStreamer->GetTotalDemoTime());
+	if (!bFullyBuffered && !GetReplayStreamer()->IsDataAvailable() && ReplayHelper.DemoFrameNum == 0)
 	{
 		return;
 	}
 
 	// If the ExitAfterReplay option is set, automatically shut down at the end of the replay.
 	// Use AtEnd() of the archive instead of checking DemoCurrentTime/DemoTotalTime, because the DemoCurrentTime may never catch up to DemoTotalTime.
-	if (FArchive* const StreamingArchive = ReplayHelper.ReplayStreamer->GetStreamingArchive())
+	if (PlaybackArchive != nullptr)
 	{
-		bool bIsAtEnd = StreamingArchive->AtEnd() && (PlaybackPackets.Num() == 0 || (GetDemoCurrentTime() + DeltaSeconds >= GetDemoTotalTime()));
+		bool bIsAtEnd = PlaybackArchive->AtEnd() && (PlaybackPackets.Num() == 0 || (GetDemoCurrentTime() + DeltaSeconds >= GetDemoTotalTime()));
 #if DEMO_CSV_PROFILING_HELPERS_ENABLED
 		bool bCsvIsCapturing = FCsvProfiler::Get()->IsCapturing();
 		static bool bCsvProfilingEnabledPreviousTick = bCsvIsCapturing;

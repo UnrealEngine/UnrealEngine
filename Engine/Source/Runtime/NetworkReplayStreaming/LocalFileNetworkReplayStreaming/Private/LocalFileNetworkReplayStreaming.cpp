@@ -592,6 +592,13 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 			}
 		}
 
+		// A finished replay's last data chunk runs to the end of the replay, even if nothing was flushed after its recorded end time.
+		if (!Info.bIsLive && Info.LengthInMS > 0 && Info.DataChunks.Num() > 0)
+		{
+			FLocalFileReplayDataInfo& LastDataChunk = Info.DataChunks.Last();
+			LastDataChunk.Time2 = FMath::Max(LastDataChunk.Time2, static_cast<uint32>(Info.LengthInMS));
+		}
+
 		// check for overlapping data chunk times
 		for(const FLocalFileReplayDataInfo& DataInfo : Info.DataChunks)
 		{
