@@ -2010,6 +2010,7 @@ UEdGraphPin& FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverrideP
 
 		if(InputScriptVariableId.IsValid())
 		{
+			StackFunctionCall.Modify();
 			StackFunctionCall.UpdateInputNameBinding(InputScriptVariableId, AliasedInputParameterHandle.GetParameterHandleString());
 		}
 	}
