@@ -50,13 +50,16 @@ inline void						DeleteInstance(FDefaultInstance Instance)
 	}
 }
 
-static void ReserveZeroes(/* in-out */ FMutableMemoryView& Zeroes, SIZE_T Size, uint32 Alignment)
+void FDefaultStructs::ReserveZeroes(SIZE_T Size, uint32 Alignment)
 {
 	Size +=  FMath::Max<int32>(0, Alignment - 16);
-	Size = Align(Size, 4096);
+	Size = FMath::Max<SIZE_T>(FMath::RoundUpToPowerOfTwo64(Size), 4096);
 	if (Zeroes.GetSize() < Size)
 	{
-		FMemory::Free(Zeroes.GetData());
+		if (Zeroes.GetData())
+		{
+			RetiredZeroes.Add(Zeroes.GetData());
+		}
 		Zeroes = FMutableMemoryView(FMemory::MallocZeroed(Size, 16), Size);
 	}
 }
@@ -67,6 +70,12 @@ FDefaultStructs::~FDefaultStructs()
 	{
 		DeleteInstance(Instance.Value);
 	}
+
+	for (void* Retired : RetiredZeroes)
+	{
+		FMemory::Free(Retired);
+	}
+	FMemory::Free(Zeroes.GetData());
 }
 
 inline bool Flip(FBitReference Bit)
@@ -100,7 +109,7 @@ void FDefaultStructs::Bind(FBindId Id, const UScriptStruct* Struct)
 		check(DefaultInstance);
 		if (FMemory::MemIsZero(DefaultInstance, Size))
 		{
-			ReserveZeroes(Zeroes, Size, Alignment);
+			ReserveZeroes(Size, Alignment);
 		}
 		else
 		{
@@ -110,7 +119,7 @@ void FDefaultStructs::Bind(FBindId Id, const UScriptStruct* Struct)
 	}
 	else if (!!(Flags & STRUCT_ZeroConstructor) || Ops == nullptr)
 	{
-		ReserveZeroes(Zeroes, Size, Alignment);
+		ReserveZeroes(Size, Alignment);
 	}
 	else
 	{
@@ -119,7 +128,7 @@ void FDefaultStructs::Bind(FBindId Id, const UScriptStruct* Struct)
 		if (FMemory::MemIsZero(Default->Instance, Size))
 		{
 			DeleteDefaultStruct(Default->Instance);
-			ReserveZeroes(Zeroes, Size, Alignment);
+			ReserveZeroes(Size, Alignment);
 		}
 		else
 		{
@@ -133,7 +142,7 @@ void FDefaultStructs::BindZeroes(FBindId Id, SIZE_T Size, uint32 Alignment)
 {
 	ReserveFlags(Id.Idx);
 	verifyf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GIds.Debug.Print(Id));
-	ReserveZeroes(Zeroes, Size, Alignment);
+	ReserveZeroes(Size, Alignment);
 }
 
 void FDefaultStructs::BindStatic(FBindId Id, const void* Struct)

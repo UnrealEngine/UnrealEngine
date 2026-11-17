@@ -37,11 +37,13 @@ public:
 
 private:
 	FMutableMemoryView					Zeroes;
+	TArray<void*>						RetiredZeroes;
 	TBitArray<>							Instanced;
 	TMap<FBindId, FDefaultInstance>		Instances;
 	TBitArray<>							Bound;
 
 	void								ReserveFlags(uint32 Idx);
+	void								ReserveZeroes(SIZE_T Size, uint32 Alignment);
 };
 
 struct FUnsupportedStructIds
