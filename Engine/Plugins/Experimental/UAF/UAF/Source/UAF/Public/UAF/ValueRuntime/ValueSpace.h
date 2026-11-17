@@ -53,6 +53,9 @@ namespace UE::UAF
 
 	ENUM_CLASS_FLAGS(EMixedSpaceFlags);
 
+	// The flags that move rotations out of local space
+	inline constexpr EMixedSpaceFlags RotationSpaceFlags = EMixedSpaceFlags::MeshRotation | EMixedSpaceFlags::RootRotation;
+
 	// Encapsulates the possible spaces that values can live in
 	class FValueSpace
 	{

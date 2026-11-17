@@ -26,6 +26,7 @@
 
 namespace UE::UAF
 {
+	struct FUAFAnimOp;
 	struct FUAFBlendTwoPerValueAnimOp;
 }
 
@@ -83,6 +84,8 @@ namespace UE::UAF::Tests::PerValueBlend
 	[[nodiscard]] float GetVectorAttributeWeightB(const FPoseValueBundle& Output, FName AttributeName);
 	[[nodiscard]] float GetUnboundVectorWeightB(const FPoseValueBundle& Output, FName AttributeName);
 
+	[[nodiscard]] FTransform GetBoneTransform(const FPoseValueBundle& Pose, FName BoneName);
+
 	// A named set and the bones or attributes bound to it.
 	struct FSetDesc
 	{
@@ -110,6 +113,9 @@ namespace UE::UAF::Tests::PerValueBlend
 
 		// Blends input A into input B and returns the output.
 		[[nodiscard]] FPoseValueBundleCoWRef Blend(FUAFBlendTwoPerValueAnimOp& Op);
+
+		// Runs a two input op on the given inputs and returns the output.
+		[[nodiscard]] FPoseValueBundleCoWRef Blend(FUAFAnimOp& Op, FPoseValueBundleCoWRef&& InputA, FPoseValueBundleCoWRef&& InputB);
 
 		// Set weights must list every set, parents first, like the editor authors them.
 		[[nodiscard]] TStrongObjectPtr<UUAFAbstractBlendMask> MakeAbstractBlendMask(TConstArrayView<FSetWeightDesc> SetWeights) const;
