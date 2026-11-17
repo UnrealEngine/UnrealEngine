@@ -326,6 +326,10 @@ struct FCustomizableObjectCustomVersion
 
 		PassthroughTexturePinsAsObjects, // The passthrough texture pin category has been removed. Its pins, node pin types and macro variables are Texture Object.
 
+		SkeletalMeshModifyNodeOverlayMaterialPins, // Each Skeletal Mesh Modify node material slot group gains an Overlay Material pin, and the node one for the mesh.
+
+		MaterialModifyNodeEmptyPinsLeaveUnchanged, // An unconnected Material Modify parameter pin leaves the parameter unchanged. The pins unconnected before keep resetting it through the Reset To Default pin option.
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

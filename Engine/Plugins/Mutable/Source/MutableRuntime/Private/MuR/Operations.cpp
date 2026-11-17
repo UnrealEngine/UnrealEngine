@@ -902,7 +902,17 @@ namespace UE::Mutable::Private
 		case EOpType::SK_MATERIALMODIFY:
 		{
 			FOperation::FSkeletalMeshMaterialModifyArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshMaterialModifyArgs>(at);
-			
+
+			f(Args.SkeletalMesh);
+			f(Args.NewMaterial);
+
+			break;
+		}
+
+		case EOpType::SK_OVERLAYMATERIALMODIFY:
+		{
+			FOperation::FSkeletalMeshOverlayMaterialModifyArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshOverlayMaterialModifyArgs>(at);
+
 			f(Args.SkeletalMesh);
 			f(Args.NewMaterial);
 

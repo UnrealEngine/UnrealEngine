@@ -1843,6 +1843,7 @@ namespace impl
 					Surface->SurfaceId = SurfaceId;
 					Surface->MaterialSlotName = Component->SkeletalMesh->MaterialSlotNames[MaterialSlotIndex];
 					Surface->MaterialIndex = AddMaterialToInstanceData(OperationData, MaterialOrAddress);
+					Surface->OverlayMaterialIndex = AddMaterialToInstanceData(OperationData, Component->SkeletalMesh->MaterialSlotOverlayMaterials[MaterialSlotIndex]);
 					Surface->UVChannelDensities = Component->SkeletalMesh->MaterialSlotUVChannelDensities[MaterialSlotIndex];
 				}
 			}

@@ -49,7 +49,10 @@ struct FCONodeSkeletalMeshModifySlotPinPair
 	
 	UPROPERTY()
 	FEdGraphPinReference SlotMaterialPin;
-	
+
+	UPROPERTY()
+	FEdGraphPinReference SlotOverlayMaterialPin;
+
 	UPROPERTY()
 	FEdGraphPinReference SlotIdentifierPin;
 };
@@ -104,11 +107,15 @@ protected:
 private:
 	
 	bool IsSlotMaterialPin(const UEdGraphPin& Pin) const;
+	bool IsSlotOverlayMaterialPin(const UEdGraphPin& Pin) const;
 	bool IsSlotIdentifierPin(const UEdGraphPin& Pin) const;
-	
+
 	FString GenerateSlotMaterialPinName(int32 Index);
 	FText GenerateSlotMaterialPinFriendlyName();
-	
+
+	FString GenerateSlotOverlayMaterialPinName(int32 Index);
+	FText GenerateOverlayMaterialPinFriendlyName();
+
 	FString GenerateSlotIdentifierPinName(int32 Index);
 	FText GenerateSlotIdentifierPinFriendlyName(EMaterialSlotSearchType SearchType);
 	
@@ -126,7 +133,11 @@ public:
 	UPROPERTY()
 	FEdGraphPinReference MutableSkeletalMeshOutputPin;
 
-	/** Collection of structures where each one of them represents a Material + Material slot pair.*/
+	/** Overlay material of the mesh. Unconnected, it leaves it unchanged. */
+	UPROPERTY()
+	FEdGraphPinReference OverlayMaterialPin;
+
+	/** Collection of structures where each one of them represents a Material + Overlay Material + Material slot group. */
 	UPROPERTY()
 	TArray<FCONodeSkeletalMeshModifySlotPinPair> MaterialSlotPinPairs;
 

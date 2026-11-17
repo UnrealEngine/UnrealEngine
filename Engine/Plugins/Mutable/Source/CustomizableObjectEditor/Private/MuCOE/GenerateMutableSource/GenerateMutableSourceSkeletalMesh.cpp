@@ -157,7 +157,9 @@ namespace UE::Mutable::Private
 			const FText Message = LOCTEXT("CONodeSkeletalMeshMerge_ToAddMeshConnectionNotFoundWarning","No connections could be found to the To Add Skeletal Mesh input pin.");
 			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
 		}
-		
+
+		Result->bBakeAddedOverlayMaterial = Node.bPreserveOverlays;
+
 		return Result;
 	}
 
@@ -178,9 +180,34 @@ namespace UE::Mutable::Private
 			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
 			return Result;
 		}
+
+		// Overlay material of the mesh. An unconnected pin leaves it unchanged.
+		{
+			const UEdGraphPin* OverlayMaterialPin = Node.OverlayMaterialPin.Get();
+			check(OverlayMaterialPin);
+
+			if (const UEdGraphPin* ConnectedOverlayMaterialPin = FollowInputPin(*OverlayMaterialPin))
+			{
+				Result->OverlayMaterial = GenerateMutableSourceMaterial(ConnectedOverlayMaterialPin, GenerationContext, FGenerationMaterialOptions());
+			}
+		}
 		
 		for (const FCONodeSkeletalMeshModifySlotPinPair& MaterialSlotEntry : Node.MaterialSlotPinPairs)
 		{
+			// An unconnected material pin leaves that material of the slot unchanged. A group with no connection does nothing.
+			const UEdGraphPin* MaterialSlotPin = MaterialSlotEntry.SlotMaterialPin.Get();
+			const UEdGraphPin* OverlayMaterialSlotPin = MaterialSlotEntry.SlotOverlayMaterialPin.Get();
+			check(MaterialSlotPin && OverlayMaterialSlotPin);
+
+			const UEdGraphPin* MaterialPin = FollowInputPin(*MaterialSlotPin);
+			const UEdGraphPin* OverlayMaterialPin = FollowInputPin(*OverlayMaterialSlotPin);
+			if (!MaterialPin && !OverlayMaterialPin)
+			{
+				const FText Message = LOCTEXT("MutableSkeletalMeshModify_SlotWithoutMaterials", "Material Slot with neither a Material nor an Overlay Material connected. It does nothing.");
+				GenerationContext.Log(Message, &Node, EMessageSeverity::Info);
+				continue;
+			}
+
 			NodeSkeletalMeshModify::FSlotMaterial Slot;
 			Slot.SlotName = Node.GetTargetSlotName(MaterialSlotEntry, GenerationContext);
 			Slot.SlotIndex = Node.GetTargetSlotIndex(MaterialSlotEntry, GenerationContext);
@@ -205,15 +232,14 @@ namespace UE::Mutable::Private
 				}
 			}
 		
-			const UEdGraphPin* MaterialSlotPin = MaterialSlotEntry.SlotMaterialPin.Get();
-			check(MaterialSlotPin);
-			if (const UEdGraphPin* MaterialPin = FollowInputPin(*MaterialSlotPin))
+			if (MaterialPin)
 			{
 				Slot.Material = GenerateMutableSourceMaterial(MaterialPin, GenerationContext, FGenerationMaterialOptions());
 			}
-			else
+
+			if (OverlayMaterialPin)
 			{
-				Slot.Material = new NodeMaterialConstant();
+				Slot.OverlayMaterial = GenerateMutableSourceMaterial(OverlayMaterialPin, GenerationContext, FGenerationMaterialOptions());
 			}
 		
 			Result->SlotMaterials.Add(MoveTemp(Slot));

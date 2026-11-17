@@ -22,6 +22,10 @@ namespace UE::Mutable::Private
 		
 		/** Skeletal Mesh whose section will be merged with the ones on the BaseSkeletalMesh*/
 		Ptr<NodeSkeletalMesh> ToAddSkeletalMesh;
+
+		/** Write the overlay material of ToAddSkeletalMesh into its material slots that have none, so that its sections keep
+		  * rendering it. Otherwise they fall back to the overlay material of BaseSkeletalMesh, which the result keeps. */
+		bool bBakeAddedOverlayMaterial = true;
 		
 		// Node interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }

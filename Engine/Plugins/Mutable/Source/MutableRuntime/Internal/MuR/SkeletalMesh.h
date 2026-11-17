@@ -97,6 +97,7 @@ namespace UE::Mutable::Private
 			// Shallow copy, LODs and Materials are not necessarily owned by the FSkeletalMesh.
 			New->LODs = LODs;	
 			New->MaterialSlotMaterials = MaterialSlotMaterials;
+			New->MaterialSlotOverlayMaterials = MaterialSlotOverlayMaterials;
 
 			New->MaterialSlotNames = MaterialSlotNames;
 			New->MaterialSlotIds = MaterialSlotIds;
@@ -152,6 +153,11 @@ namespace UE::Mutable::Private
 		TArray<TManagedPtr<const FLOD>> LODs;
 		
 		TArray<TVariant<FCacheAddress, TManagedPtr<const FMaterial>>> MaterialSlotMaterials;
+
+		/** Overlay material of each material slot. 1:1 with MaterialSlotMaterials. A slot without an overlay material
+		  * holds the address 0, which produces no material. */
+		TArray<TVariant<FCacheAddress, TManagedPtr<const FMaterial>>> MaterialSlotOverlayMaterials;
+
 		TArray<FName> MaterialSlotNames;
 		TArray<uint32> MaterialSlotIds;
 

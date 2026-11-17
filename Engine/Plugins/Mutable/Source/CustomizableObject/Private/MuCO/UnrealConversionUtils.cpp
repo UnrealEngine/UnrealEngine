@@ -1286,11 +1286,15 @@ namespace UnrealConversionUtils
 		{
 			// Overlay Material
 			{
-			TManagedPtr<UE::Mutable::Private::FMaterial> PassthroughOverlayMaterial = MakeManaged<UE::Mutable::Private::FMaterial>(); 
-			PassthroughOverlayMaterial->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UMaterialInterface>>(TStrongObjectPtr<UMaterialInterface>(SkeletalMesh->GetOverlayMaterial()));
-			
-			Result->OverlayMaterial.Set<TManagedPtr<const UE::Mutable::Private::FMaterial>>(PassthroughOverlayMaterial);
-			Result->OverlayMaterialMaxDrawDistance = SkeletalMesh->GetOverlayMaterialMaxDrawDistance();
+				if (UMaterialInterface* OverlayMaterial = SkeletalMesh->GetOverlayMaterial())
+				{
+					TManagedPtr<UE::Mutable::Private::FMaterial> PassthroughOverlayMaterial = MakeManaged<UE::Mutable::Private::FMaterial>();
+					PassthroughOverlayMaterial->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UMaterialInterface>>(TStrongObjectPtr<UMaterialInterface>(OverlayMaterial));
+
+					Result->OverlayMaterial.Set<TManagedPtr<const UE::Mutable::Private::FMaterial>>(PassthroughOverlayMaterial);
+				}
+
+				Result->OverlayMaterialMaxDrawDistance = SkeletalMesh->GetOverlayMaterialMaxDrawDistance();
 			}
 			
 			// Post process animation blueprint
@@ -1410,6 +1414,17 @@ namespace UnrealConversionUtils
 			PassthroughMaterial->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UMaterialInterface>>(TStrongObjectPtr<UMaterialInterface>(Material.MaterialInterface));
 
 			Result->MaterialSlotMaterials.Emplace(TInPlaceType<TManagedPtr<const UE::Mutable::Private::FMaterial>>{}, PassthroughMaterial);
+
+			// Slots without an overlay material keep the default address 0, which produces no material.
+			TVariant<FCacheAddress, TManagedPtr<const UE::Mutable::Private::FMaterial>>& SlotOverlayMaterial = Result->MaterialSlotOverlayMaterials.AddDefaulted_GetRef();
+			if (Material.OverlayMaterialInterface)
+			{
+				TManagedPtr<UE::Mutable::Private::FMaterial> PassthroughSlotOverlayMaterial = MakeManaged<UE::Mutable::Private::FMaterial>();
+				PassthroughSlotOverlayMaterial->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UMaterialInterface>>(TStrongObjectPtr<UMaterialInterface>(Material.OverlayMaterialInterface));
+
+				SlotOverlayMaterial.Set<TManagedPtr<const UE::Mutable::Private::FMaterial>>(PassthroughSlotOverlayMaterial);
+			}
+
 			Result->MaterialSlotNames.Add(Material.MaterialSlotName);
 			Result->MaterialSlotIds.Add(MaterialIndex);
 			

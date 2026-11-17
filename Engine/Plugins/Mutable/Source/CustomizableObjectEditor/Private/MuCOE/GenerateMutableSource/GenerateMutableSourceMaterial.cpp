@@ -843,6 +843,18 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				continue;
 			}
 
+			// An unconnected value pin leaves the parameter unchanged, unless the pin is set to reset the parameter to the
+			// value of the material. A reset is generated as a parameter without a value, and its pin takes no
+			// connection.
+			const bool bResetToDefault = TypedNodeMaterialModify->IsParameterPinReset(*InputPin);
+			const UEdGraphPin* ValuePin = bResetToDefault ? nullptr : FollowInputPin(*InputPin);
+			if (!bResetToDefault && !ValuePin)
+			{
+				const FText Message = FText::Format(LOCTEXT("MaterialModify_ParameterWithoutValue", "Material Parameter '{0}' has no value connected and does not reset it. It does nothing."), FText::FromName(ParameterName));
+				GenerationContext.Log(Message, Node, EMessageSeverity::Info);
+				continue;
+			}
+
 			const int32 LayerIndex = TypedNodeMaterialModify->GetPinParameterLayerIndex(*InputPin);
 			check(LayerIndex <= MAX_int8);
 
@@ -893,7 +905,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			{
 				UE::Mutable::Private::FImageParameterData ImageData;
 
-				if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
+				if (const UEdGraphPin* FollowPin = ValuePin)
 				{
 					TObjectPtr<UTexture2D> ReferenceTexture = GenerationContext.LoadObject(TypedNodeMaterialModify->GetTexturePinParameterReferenceTexture(*InputPin));
 					if (!ReferenceTexture)
@@ -926,7 +938,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					}
 				}
 
-				// We do not check Null images since it is possible to not have anything linked
+				// A null value resets the parameter to the value of the material
 				MaterialModifyNode->ImageParameters.Add(ParameterKey, ImageData);
 
 				ImageIndex++;
@@ -936,7 +948,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			{
 				UE::Mutable::Private::FImageParameterData ImageData;
 
-				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*InputPin))
+				if (const UEdGraphPin* ConnectedPin = ValuePin)
 				{
 					FGeneratedImageProperties Props = GenerateImageProperties(Node, nullptr, ParameterKey, true, GenerationContext);
 
@@ -951,7 +963,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					ImageData.bIsPassthrough = true;
 				}
 
-				// We do not check Null images since it is possible to not have anything linked
+				// A null value resets the parameter to the value of the material
 				MaterialModifyNode->ImageParameters.Add(ParameterKey, ImageData);
 
 				ImageIndex++;
@@ -961,12 +973,12 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			{
 				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColor> ColorNode;
 
-				if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
+				if (const UEdGraphPin* FollowPin = ValuePin)
 				{
 					ColorNode = GenerateMutableSourceColor(FollowPin, GenerationContext);
 				}
 
-				// We do not check Null images since it is possible to not have anything linked
+				// A null value resets the parameter to the value of the material
 				MaterialModifyNode->ColorParameters.Add(ParameterKey, ColorNode);
 			}
 
@@ -974,12 +986,12 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			{
 				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> ScalarNode;
 
-				if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
+				if (const UEdGraphPin* FollowPin = ValuePin)
 				{
 					ScalarNode = GenerateMutableSourceFloat(FollowPin, GenerationContext);
 				}
 
-				// We do not check Null images since it is possible to not have anything linked
+				// A null value resets the parameter to the value of the material
 				MaterialModifyNode->ScalarParameters.Add(ParameterKey, ScalarNode);
 			}
 

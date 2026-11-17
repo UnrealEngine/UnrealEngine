@@ -449,8 +449,11 @@ namespace UE::Mutable::Private
 		/** Transfer a mesh defromation from one SkletalMesh to another */
 		SK_RESHAPE,
 
-		/** SkeletalMesh material modification. */
+		/** Replace the material of a material slot of a Skeletal Mesh. */
 		SK_MATERIALMODIFY,
+
+		/** Replace the overlay material of a material slot of a Skeletal Mesh, or the overlay material of the mesh. */
+		SK_OVERLAYMATERIALMODIFY,
 
 		/** Clip parts of a skeletal mesh inside the volume defined by another SkeletalMesh */
 		SK_CLIPMESHWITHMESH,
@@ -1667,6 +1670,7 @@ namespace UE::Mutable::Private
 		{
 			ADDRESS BaseMesh;
 			ADDRESS AddedMesh;
+			uint8 bBakeAddedOverlayMaterial; // Non-zero => the overlay material of the added mesh is written into its slots that have none
 		};
     
     	struct FSkeletalMeshMorphArgs
@@ -1695,6 +1699,15 @@ namespace UE::Mutable::Private
 			ADDRESS SkeletalMesh;
 			ADDRESS NewMaterial;
 			int8 MaterialSlotIndex; // INDEX_NONE => target the material slot by MaterialSlotName
+		};
+
+		struct FSkeletalMeshOverlayMaterialModifyArgs
+		{
+			CONSTANT_NAME MaterialSlotName;
+			ADDRESS SkeletalMesh;
+			ADDRESS NewMaterial; // 0 => no overlay material: a slot inherits the one of the mesh, the mesh has none
+			int8 MaterialSlotIndex; // INDEX_NONE => target the material slot by MaterialSlotName
+			uint8 bMeshOverlayMaterial; // Non-zero => replace the overlay material of the mesh. The slot fields are ignored.
 		};
 
 		struct FAnimClassConstantArgs

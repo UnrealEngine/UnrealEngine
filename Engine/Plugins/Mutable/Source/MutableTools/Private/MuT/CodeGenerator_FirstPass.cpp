@@ -1330,9 +1330,23 @@ namespace UE::Mutable::Private
 
 		ConditionContext.Pop();
 		
+		if (InNode->OverlayMaterial)
+		{
+			Generate_Generic(InNode->OverlayMaterial.get());
+		}
+
 		for (const NodeSkeletalMeshModify::FSlotMaterial& Slot : InNode->SlotMaterials)
 		{
-			Generate_Generic(Slot.Material.get());
+			// Either material may be null, which leaves that material of the slot unchanged.
+			if (Slot.Material)
+			{
+				Generate_Generic(Slot.Material.get());
+			}
+
+			if (Slot.OverlayMaterial)
+			{
+				Generate_Generic(Slot.OverlayMaterial.get());
+			}
 		}
 	}
 

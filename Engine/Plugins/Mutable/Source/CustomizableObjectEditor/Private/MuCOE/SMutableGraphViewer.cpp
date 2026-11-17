@@ -723,13 +723,26 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		
 		AddChildFunc(NodeSkeletalMeshModify->SkeletalMesh.get(), FString::Printf(TEXT("BASE ")));
 		AddChildFunc(NodeSkeletalMeshModify->PostProcessAnimClass.get(), TEXT("POST PROCESS ANIM CLASS"));
+
+		if (NodeSkeletalMeshModify->OverlayMaterial)
+		{
+			AddChildFunc(NodeSkeletalMeshModify->OverlayMaterial.get(), TEXT("OVERLAY "));
+		}
 		
 		for (const UE::Mutable::Private::NodeSkeletalMeshModify::FSlotMaterial& SlotMaterial : NodeSkeletalMeshModify->SlotMaterials)
 		{
 			const FString SlotLabel = SlotMaterial.SlotIndex != INDEX_NONE
 				? FString::Printf(TEXT("Slot Index [#%d]"), SlotMaterial.SlotIndex)
 				: FString::Printf(TEXT("Slot Name [%s]"), *SlotMaterial.SlotName.ToString());
-			AddChildFunc(SlotMaterial.Material.get(), SlotLabel);
+			if (SlotMaterial.Material)
+			{
+				AddChildFunc(SlotMaterial.Material.get(), SlotLabel);
+			}
+
+			if (SlotMaterial.OverlayMaterial)
+			{
+				AddChildFunc(SlotMaterial.OverlayMaterial.get(), SlotLabel + TEXT(" Overlay"));
+			}
 		}
 	}
 	

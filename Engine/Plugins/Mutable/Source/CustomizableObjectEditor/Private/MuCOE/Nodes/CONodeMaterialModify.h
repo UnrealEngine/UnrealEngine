@@ -40,7 +40,11 @@ public:
 	
 	UPROPERTY()
 	FName ParameterName;
-	
+
+	/** Reset the parameter to the value of the material instead of setting it. The pin takes no connection while set. */
+	UPROPERTY(EditAnywhere, Category = NoCategory, meta=(DisplayName="Reset To Default"))
+	bool bResetToDefault = false;
+
 	/**
 	 * Handle change in the LayerIndex property
 	 * @param PropertyChangedEvent The Property Change Event
@@ -54,6 +58,7 @@ public:
 		{
 			LayerIndex = PinDataOldPin->LayerIndex;
 			ParameterName = PinDataOldPin->ParameterName;
+			bResetToDefault = PinDataOldPin->bResetToDefault;
 		}
 	}
 };
@@ -186,6 +191,12 @@ public:
 	/** Returns the name of the parameter of the given pair: the value of the linked String node, or the name set in the node if not linked. */
 	FName GetParameterName(const FCONodeMaterialModifyParameterPinPair& PinPair, FMutableGraphGenerationContext& GenerationContext) const;
 	int32 GetPinParameterLayerIndex(const UEdGraphPin& Pin) const;
+
+	/** Returns true if the given parameter value pin resets the parameter to the value of the material instead of setting it. */
+	bool IsParameterPinReset(const UEdGraphPin& Pin) const;
+
+	/** Called by the pin data of a parameter value pin when its reset option changes. */
+	void OnParameterPinResetChanged(const UCustomizableObjectNodePinData& PinData);
 	TSoftObjectPtr<UTexture2D> GetTexturePinParameterReferenceTexture(const UEdGraphPin& Pin) const;
 	int32 GetImagePinParameterUVIndex(const UEdGraphPin& Pin) const;
 	void GetMaterialTextureParameterPins(TArray<FEdGraphPinReference>& OutTextureParameterPins) const;
@@ -199,12 +210,12 @@ private:
 	const FCONodeMaterialModifyParameterPinPair* FindPinPair(const UEdGraphPin& Pin) const;
 
 	FString GenerateParameterPinName(int32 Index) const;
-	FText GenerateParameterPinFriendlyName(const FName& PinCategory, int32 LayerIndex) const;
+	FText GenerateParameterPinFriendlyName(const FName& PinCategory, int32 LayerIndex, bool bResetToDefault) const;
 
 	FString GenerateParameterNamePinName(int32 Index) const;
 	FText GenerateParameterNamePinFriendlyName() const;
 
-	UEdGraphPin* CreateParameterPinForIndex(int32 Index, const FName& PinCategory, int32 LayerIndex);
+	UEdGraphPin* CreateParameterPinForIndex(int32 Index, const FName& PinCategory, int32 LayerIndex, bool bResetToDefault);
 	UEdGraphPin* CreateParameterNamePinForIndex(int32 Index);
 
 public:

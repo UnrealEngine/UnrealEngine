@@ -4196,16 +4196,28 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 		// level materials further down are rebuilt for it.
 		if (!Component->SkeletalMeshObject && Component->SkeletalMesh)
 		{
-			// Skeletal Mesh Overlay material
-			if (!bUseOverrideMaterialsOnly)
+			// Skeletal Mesh Overlay material. The scene proxy caches it, so a change has to recreate the render state below.
+			bool bOverlayMaterialChanged = false;
 			{
-				FBuildMaterialOut Out = BuildMaterial(Context, Component->SkeletalMeshOverlayMaterialIndex, !bUVChanged);
+				const FBuildMaterialOut Out = BuildMaterial(Context, Component->SkeletalMeshOverlayMaterialIndex, !bUVChanged);
 				bFunctionalHolds &= Out.bFunctionalHolds;
-				SkeletalMesh->SetOverlayMaterial(Out.Material);
-			
-				SkeletalMesh->SetOverlayMaterialMaxDrawDistance(Component->SkeletalMesh->OverlayMaterialMaxDrawDistance);
-			
-				NotifyUpdateOnInstanceComponent[ComponentIndex] = Out.bNotifyPrimitiveUpdated;
+
+				if (!bUseOverrideMaterialsOnly)
+				{
+					bOverlayMaterialChanged = SkeletalMesh->GetOverlayMaterial() != Out.Material;
+					SkeletalMesh->SetOverlayMaterial(Out.Material);
+
+					SkeletalMesh->SetOverlayMaterialMaxDrawDistance(Component->SkeletalMesh->OverlayMaterialMaxDrawDistance);
+				}
+				else
+				{
+					// A mesh shared from the cache keeps the overlay material of the update that built it. The one of this
+					// update goes in the component data, as the slot materials. The overlay material of the component,
+					// applied further down, takes precedence over it.
+					ComponentData.OverlayMaterial = Out.Material;
+				}
+
+				NotifyUpdateOnInstanceComponent[ComponentIndex] |= Out.bNotifyPrimitiveUpdated;
 			}
 			
 			
@@ -4298,16 +4310,60 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 					{
 						ComponentData.OverrideMaterials.Add(Out.Material);
 					}
-					
-					NotifyUpdateOnInstanceComponent[ComponentIndex] = Out.bNotifyPrimitiveUpdated;
+
+					NotifyUpdateOnInstanceComponent[ComponentIndex] |= Out.bNotifyPrimitiveUpdated;
+
+					// Overlay material of the slot. A mesh shared from the cache, whose materials can not be replaced, carries
+					// it in the component data by slot index, as the override materials above: its slots were built by this
+					// loop, in the same order. Pass-through meshes have no LODs here and keep the overlay materials of their
+					// asset. The slot overlay materials of the component, applied further down, take precedence over it.
+					{
+						const FBuildMaterialOut OverlayOut = BuildMaterial(Context, Surface->OverlayMaterialIndex, !bUVChanged);
+						bFunctionalHolds &= OverlayOut.bFunctionalHolds;
+
+						MaterialSlot.OverlayMaterialInterface = OverlayOut.Material;
+
+						if (bUseOverrideMaterialsOnly && OverlayOut.Material)
+						{
+							if (!ComponentData.OverlayMaterials.IsValidIndex(MaterialSlotIndex))
+							{
+								ComponentData.OverlayMaterials.SetNum(MaterialSlotIndex + 1);
+							}
+
+							ComponentData.OverlayMaterials[MaterialSlotIndex] = OverlayOut.Material;
+						}
+
+						NotifyUpdateOnInstanceComponent[ComponentIndex] |= OverlayOut.bNotifyPrimitiveUpdated;
+					}
 				}
 			}
 			
 			
 			if (!bUseOverrideMaterialsOnly)
 			{
-				// Force recreate render state after replacing the materials to avoid a crash in the render pipeline if the old materials are GCed while in use.
-				RecreateRenderStateOnInstanceComponent[ComponentIndex] |= SkeletalMesh->GetResourceForRendering()->IsInitialized() && SkeletalMesh->GetMaterials() != SkeletalMaterials;
+				// Force recreate render state after replacing the materials to avoid a crash in the render pipeline if the old
+				// materials are GCed while in use. The scene proxy also caches the overlay materials, which FSkeletalMaterial
+				// equality ignores, so they are compared here as well.
+				const auto SameMaterials = [](const TArray<FSkeletalMaterial>& A, const TArray<FSkeletalMaterial>& B)
+				{
+					if (A.Num() != B.Num())
+					{
+						return false;
+					}
+
+					for (int32 Index = 0; Index < A.Num(); ++Index)
+					{
+						if (A[Index].MaterialInterface != B[Index].MaterialInterface || A[Index].OverlayMaterialInterface != B[Index].OverlayMaterialInterface)
+						{
+							return false;
+						}
+					}
+
+					return true;
+				};
+
+				RecreateRenderStateOnInstanceComponent[ComponentIndex] |= SkeletalMesh->GetResourceForRendering()->IsInitialized()
+					&& (bOverlayMaterialChanged || !SameMaterials(SkeletalMesh->GetMaterials(), SkeletalMaterials));
 
 				SkeletalMesh->SetMaterials(SkeletalMaterials);
 
@@ -4323,14 +4379,18 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 		
 
 		
-		// Component overlay material
+		// Component overlay material. Without one, the mesh renders its own, which the component data holds for a mesh shared
+		// from the cache.
 		if (Component->OverlayMaterialIndex != INDEX_NONE)
 		{
 			const FBuildMaterialOut Out = BuildMaterial(Context, Component->OverlayMaterialIndex, !bUVChanged);
 			bFunctionalHolds &= Out.bFunctionalHolds;
-			ComponentData.OverlayMaterial = Out.Material;
+			if (Out.Material)
+			{
+				ComponentData.OverlayMaterial = Out.Material;
+			}
 
-			NotifyUpdateOnInstanceComponent[ComponentIndex] = Out.bNotifyPrimitiveUpdated;
+			NotifyUpdateOnInstanceComponent[ComponentIndex] |= Out.bNotifyPrimitiveUpdated;
 		}
 		
 		// MAT SLOT OVERLAY MATERIALS
@@ -4355,7 +4415,7 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 				
 				ComponentData.OverlayMaterials[SlotIndex] = Out.Material;
 					
-				NotifyUpdateOnInstanceComponent[ComponentIndex] = Out.bNotifyPrimitiveUpdated;
+				NotifyUpdateOnInstanceComponent[ComponentIndex] |= Out.bNotifyPrimitiveUpdated;
 			}
 		}
 		
@@ -4381,7 +4441,7 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 
 				ComponentData.OverrideMaterials[SlotIndex] = Out.Material;
 					
-				NotifyUpdateOnInstanceComponent[ComponentIndex] = Out.bNotifyPrimitiveUpdated;
+				NotifyUpdateOnInstanceComponent[ComponentIndex] |= Out.bNotifyPrimitiveUpdated;
 			}
 		}
 	
@@ -4514,6 +4574,7 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 			for (const FSkeletalMaterial& SkeletalMaterial : SkeletalMesh->GetMaterials())
 			{
 				AddGeneratedMaterial(SkeletalMaterial.MaterialInterface);
+				AddGeneratedMaterial(SkeletalMaterial.OverlayMaterialInterface);
 			}
 		}
 

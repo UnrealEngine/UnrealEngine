@@ -20,6 +20,7 @@
 namespace
 {
 	const FName MaterialSuffix = FName(TEXT("Material"));
+	const FName OverlayMaterialSuffix = FName(TEXT("Overlay Material"));
 	const FName IdentifierSuffix = FName(TEXT("Identifier"));
 
 	const FName SlotMaterialPinBaseName = FName(TEXT("Material Slot"));
@@ -57,7 +58,7 @@ FLinearColor UCONodeSkeletalMeshModify::GetNodeTitleColor() const
 
 FText UCONodeSkeletalMeshModify::GetTooltipText() const
 {
-	return LOCTEXT("MutableSkeletalMeshModify_NodeTooltip","Override the material being used in a given slot of the provided skeletal mesh.");
+	return LOCTEXT("MutableSkeletalMeshModify_NodeTooltip","Replace the overlay material of the provided skeletal mesh, and the material and/or the overlay material of its slots. An unconnected pin leaves its material unchanged.");
 }
 
 
@@ -101,7 +102,7 @@ FText UCONodeSkeletalMeshModify::GetAddPinButtonText() const
 
 FText UCONodeSkeletalMeshModify::GetAddPinButtonTooltipText() const
 {
-	return LOCTEXT("SkeletalMeshModifyNode_AddPinButton_Tooltip", "Add a Material Pin to set the Material and a String pin to set the target slot name/index.");
+	return LOCTEXT("SkeletalMeshModifyNode_AddPinButton_Tooltip", "Add a Material pin and an Overlay Material pin to set the materials of a slot and a String pin to set the target slot name/index. An unconnected material pin leaves that material of the slot unchanged.");
 }
 
 
@@ -113,7 +114,7 @@ FText UCONodeSkeletalMeshModify::GetRemovePinButtonText() const
 
 FText UCONodeSkeletalMeshModify::GetRemovePinButtonTooltipText() const
 {
-	return LOCTEXT("SkeletalMeshModifyNode_RemovePin_Tooltip", "Removes the selected Material Slot Material and String pins.");
+	return LOCTEXT("SkeletalMeshModifyNode_RemovePin_Tooltip", "Removes the selected Material Slot Material, Overlay Material and String pins.");
 }
 
 
@@ -126,14 +127,17 @@ void UCONodeSkeletalMeshModify::AddPinFromUI()
 	
 	const int32 NewPinIndex = MaterialSlotPinPairs.Num();
 	UEdGraphPin* NewSlotMaterialPin = CreateSlotMaterialPinForIndex(NewPinIndex);
-	
+	UEdGraphPin* NewSlotOverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, *GenerateSlotOverlayMaterialPinName(NewPinIndex), GenerateOverlayMaterialPinFriendlyName());
+	NewSlotOverlayMaterialPin->PinType.PinSubCategory = UEdGraphSchema_CustomizableObject::PSC_Material_Overlay;
+
 	UCONodeMutableSkeletalMeshModifySlotPinData* PinData = NewObject<UCONodeMutableSkeletalMeshModifySlotPinData>(this);
 	UEdGraphPin* NewSlotIdentifierPin = CreateSlotIdentifierPinForIndex(NewPinIndex, *PinData);
 
-	if (NewSlotMaterialPin && NewSlotIdentifierPin)
+	if (NewSlotMaterialPin && NewSlotOverlayMaterialPin && NewSlotIdentifierPin)
 	{
 		FCONodeSkeletalMeshModifySlotPinPair NewPair;
 		NewPair.SlotMaterialPin = NewSlotMaterialPin;
+		NewPair.SlotOverlayMaterialPin = NewSlotOverlayMaterialPin;
 		NewPair.SlotIdentifierPin = NewSlotIdentifierPin;
 		
 		MaterialSlotPinPairs.Add(NewPair);
@@ -148,21 +152,24 @@ bool UCONodeSkeletalMeshModify::CanPinBeRemoved(const UEdGraphPin& Pin) const
 	// Search by identity (not by name) since old pins pending removal can share names with the current ones
 	const int32 PairEntryIndex = MaterialSlotPinPairs.IndexOfByPredicate([&Pin](const FCONodeSkeletalMeshModifySlotPinPair& Entry)
 	{
-		return Entry.SlotMaterialPin.Get() == &Pin || Entry.SlotIdentifierPin.Get() == &Pin;
+		return Entry.SlotMaterialPin.Get() == &Pin || Entry.SlotOverlayMaterialPin.Get() == &Pin || Entry.SlotIdentifierPin.Get() == &Pin;
 	});
 
 	if (PairEntryIndex != INDEX_NONE)
 	{
-		const UEdGraphPin* SlotMaterialPin = MaterialSlotPinPairs[PairEntryIndex].SlotMaterialPin.Get();
-		const UEdGraphPin* SlotIdentifierPin = MaterialSlotPinPairs[PairEntryIndex].SlotIdentifierPin.Get();
-		check(SlotMaterialPin && SlotIdentifierPin);
-		
-		return !SlotMaterialPin->bOrphanedPin && !SlotMaterialPin->LinkedTo.Num() && !SlotIdentifierPin->bOrphanedPin && !SlotIdentifierPin->LinkedTo.Num();
+		const FCONodeSkeletalMeshModifySlotPinPair& Entry = MaterialSlotPinPairs[PairEntryIndex];
+		const UEdGraphPin* SlotMaterialPin = Entry.SlotMaterialPin.Get();
+		const UEdGraphPin* SlotOverlayMaterialPin = Entry.SlotOverlayMaterialPin.Get();
+		const UEdGraphPin* SlotIdentifierPin = Entry.SlotIdentifierPin.Get();
+		check(SlotMaterialPin && SlotOverlayMaterialPin && SlotIdentifierPin);
+
+		const auto IsUnused = [](const UEdGraphPin* GroupPin) { return !GroupPin->bOrphanedPin && !GroupPin->LinkedTo.Num(); };
+		return IsUnused(SlotMaterialPin) && IsUnused(SlotOverlayMaterialPin) && IsUnused(SlotIdentifierPin);
 	}
 	else
 	{
 		// A failure here would mean a non-orphaned material slot related pin is in the node but could not be found in the array of pairs.
-		check(Pin.bOrphanedPin || (!IsSlotMaterialPin(Pin) && !IsSlotIdentifierPin(Pin)));
+		check(Pin.bOrphanedPin || (!IsSlotMaterialPin(Pin) && !IsSlotOverlayMaterialPin(Pin) && !IsSlotIdentifierPin(Pin)));
 		
 		// Non-material slot related pins can not be removed
 		return false;
@@ -172,8 +179,9 @@ bool UCONodeSkeletalMeshModify::CanPinBeRemoved(const UEdGraphPin& Pin) const
 
 bool UCONodeSkeletalMeshModify::CanPinBeHidden(const UEdGraphPin& Pin) const
 {
-	return Super::CanPinBeHidden(Pin) && ( IsSlotMaterialPin(Pin) || IsSlotIdentifierPin(Pin) );
+	return Super::CanPinBeHidden(Pin) && ( IsSlotMaterialPin(Pin) || IsSlotOverlayMaterialPin(Pin) || IsSlotIdentifierPin(Pin) );
 }
+
 
 
 void UCONodeSkeletalMeshModify::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
@@ -342,6 +350,55 @@ void UCONodeSkeletalMeshModify::BackwardsCompatibleFixup(int32 CustomizableObjec
 		check(MutableSkeletalMeshOutputPin.Get() == nullptr);
 		MutableSkeletalMeshOutputPin = Pins[OutputPinIndex + 1];
 	}
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SkeletalMeshModifyNodeOverlayMaterialPins)
+	{
+		// The pins are remapped by position: add the new pins where AllocateDefaultPins creates them. The mesh gains an
+		// Overlay Material pin right in front of the output pin, and each Material + Identifier pair one right after its
+		// Material pin. Unconnected, they leave the overlay materials unchanged, so existing graphs keep their behavior. A
+		// node reconstructed before this fixup already has the pins.
+		const FName LocalOverlayMaterialPinName(TEXT("Overlay Material"));
+		const FText LocalOverlayMaterialPinFriendlyName = LOCTEXT("OverlayMaterial_PinFriendlyName", "Overlay Material");
+
+		if (!OverlayMaterialPin.Get())
+		{
+			UEdGraphPin* NewOverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, LocalOverlayMaterialPinName, LocalOverlayMaterialPinFriendlyName);
+			check(NewOverlayMaterialPin);
+			NewOverlayMaterialPin->PinType.PinSubCategory = UEdGraphSchema_CustomizableObject::PSC_Material_Overlay;
+
+			Pins.Remove(NewOverlayMaterialPin);
+
+			const int32 OutputPinIndex = Pins.IndexOfByKey(MutableSkeletalMeshOutputPin.Get());
+			check(OutputPinIndex != INDEX_NONE);
+
+			Pins.Insert(NewOverlayMaterialPin, OutputPinIndex);
+
+			OverlayMaterialPin = NewOverlayMaterialPin;
+		}
+
+		for (int32 PairIndex = 0; PairIndex < MaterialSlotPinPairs.Num(); ++PairIndex)
+		{
+			FCONodeSkeletalMeshModifySlotPinPair& Pair = MaterialSlotPinPairs[PairIndex];
+
+			if (Pair.SlotOverlayMaterialPin.Get())
+			{
+				continue;
+			}
+
+			const FString SlotOverlayMaterialPinName = FString::Printf(TEXT("Material Slot %d - %s"), PairIndex, *LocalOverlayMaterialPinName.ToString());
+			UEdGraphPin* SlotOverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, *SlotOverlayMaterialPinName, LocalOverlayMaterialPinFriendlyName);
+			check(SlotOverlayMaterialPin);
+			SlotOverlayMaterialPin->PinType.PinSubCategory = UEdGraphSchema_CustomizableObject::PSC_Material_Overlay;
+
+			const int32 MaterialPinIndex = Pins.IndexOfByKey(Pair.SlotMaterialPin.Get());
+			check(MaterialPinIndex != INDEX_NONE);
+
+			Pins.Remove(SlotOverlayMaterialPin);
+			Pins.Insert(SlotOverlayMaterialPin, MaterialPinIndex + 1);
+
+			Pair.SlotOverlayMaterialPin = SlotOverlayMaterialPin;
+		}
+	}
 }
 
 
@@ -352,23 +409,28 @@ bool UCONodeSkeletalMeshModify::CustomRemovePin(UEdGraphPin& Pin)
 	// touching the pairs.
 	const int32 ToRemovePairEntryIndex = MaterialSlotPinPairs.IndexOfByPredicate([&Pin](const FCONodeSkeletalMeshModifySlotPinPair& Entry)
 	{
-		return Entry.SlotMaterialPin.Get() == &Pin || Entry.SlotIdentifierPin.Get() == &Pin;
+		return Entry.SlotMaterialPin.Get() == &Pin || Entry.SlotOverlayMaterialPin.Get() == &Pin || Entry.SlotIdentifierPin.Get() == &Pin;
 	});
 
-	// A pair has been found, remove the two elements that form it
+	// A group has been found, remove all the pins that form it
 	if (ToRemovePairEntryIndex != INDEX_NONE)
 	{
-		UEdGraphPin* SlotMaterialPin = MaterialSlotPinPairs[ToRemovePairEntryIndex].SlotMaterialPin.Get();
-		UEdGraphPin* SlotIdentifierPin = MaterialSlotPinPairs[ToRemovePairEntryIndex].SlotIdentifierPin.Get();
-		check(SlotMaterialPin && SlotIdentifierPin);			// Will be null if the pin was removed too early
-
-		UEdGraphPin* OtherPin = SlotMaterialPin == &Pin ? SlotIdentifierPin : SlotMaterialPin;
+		const FCONodeSkeletalMeshModifySlotPinPair& Entry = MaterialSlotPinPairs[ToRemovePairEntryIndex];
+		UEdGraphPin* GroupPins[] = { Entry.SlotMaterialPin.Get(), Entry.SlotOverlayMaterialPin.Get(), Entry.SlotIdentifierPin.Get() };
+		check(GroupPins[0] && GroupPins[1] && GroupPins[2]);			// Will be null if the pin was removed too early
 
 		// Remove this pin and report removal output
-		const bool bTargetPinWasRemoved =	Super::CustomRemovePin(Pin);
-		// Remove the other pin too
-		const bool bOtherPinWasRemoved =	Super::CustomRemovePin(*OtherPin);
-		check(bOtherPinWasRemoved);
+		const bool bTargetPinWasRemoved = Super::CustomRemovePin(Pin);
+
+		// Remove the other pins of the group too
+		for (UEdGraphPin* OtherPin : GroupPins)
+		{
+			if (OtherPin != &Pin)
+			{
+				const bool bOtherPinWasRemoved = Super::CustomRemovePin(*OtherPin);
+				check(bOtherPinWasRemoved);
+			}
+		}
 
 		// Remove pair entry
 		MaterialSlotPinPairs.RemoveAt(ToRemovePairEntryIndex);
@@ -384,7 +446,10 @@ bool UCONodeSkeletalMeshModify::CustomRemovePin(UEdGraphPin& Pin)
 
 			UEdGraphPin* MaterialPin = CurrentEntry.SlotMaterialPin.Get();
 			MaterialPin->PinName = *GenerateSlotMaterialPinName(PairEntryIndex);
-			
+
+			UEdGraphPin* SlotOverlayMaterialPin = CurrentEntry.SlotOverlayMaterialPin.Get();
+			SlotOverlayMaterialPin->PinName = *GenerateSlotOverlayMaterialPinName(PairEntryIndex);
+
 			// We do not update the friendly name as that one does not have an index to show and to get in sync (used for remapping)
 		}
 		
@@ -403,12 +468,12 @@ TArray<FCustomizableObjectNodePinGroup> UCONodeSkeletalMeshModify::GetPinGroups(
 	TArray<FCustomizableObjectNodePinGroup> Groups;
 	Groups.Reserve(MaterialSlotPinPairs.Num());
 	
-	// Each Material + Slot Identifier pin pair is shown in its own box
+	// Each Material + Overlay Material + Slot Identifier pin group is shown in its own box
 	for (const FCONodeSkeletalMeshModifySlotPinPair& PinPair : MaterialSlotPinPairs)
 	{
 		FCustomizableObjectNodePinGroup& PinGroup = Groups.AddDefaulted_GetRef();
 		PinGroup.Title = LOCTEXT("SCONodeSkeletalMeshModify_MaterialSlotPairTitle", "Material Slot");
-		PinGroup.Pins = { PinPair.SlotMaterialPin.Get(), PinPair.SlotIdentifierPin.Get() };
+		PinGroup.Pins = { PinPair.SlotMaterialPin.Get(), PinPair.SlotOverlayMaterialPin.Get(), PinPair.SlotIdentifierPin.Get() };
 	}
 	
 	return Groups;
@@ -485,7 +550,10 @@ void UCONodeSkeletalMeshModify::AllocateDefaultPins(UCustomizableObjectNodeRemap
 	// Static inputs
 	MutableSkeletalMeshInputPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
 	PostProcessAnimBPPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, TEXT("Post Process Anim Blueprint"), LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"));
-	
+	UEdGraphPin* NewOverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, OverlayMaterialSuffix, GenerateOverlayMaterialPinFriendlyName());
+	NewOverlayMaterialPin->PinType.PinSubCategory = UEdGraphSchema_CustomizableObject::PSC_Material_Overlay;
+	OverlayMaterialPin = NewOverlayMaterialPin;
+
 	// Output
 	MutableSkeletalMeshOutputPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
 	
@@ -495,7 +563,12 @@ void UCONodeSkeletalMeshModify::AllocateDefaultPins(UCustomizableObjectNodeRemap
 	{
 		UEdGraphPin* SlotMaterialPin = CreateSlotMaterialPinForIndex(MaterialSlotPairIndex);
 		Pair.SlotMaterialPin = SlotMaterialPin;
-		
+
+		// The sub category tells the overlay pin apart from the material pin of its group, as on the Component Skeletal Mesh node.
+		UEdGraphPin* SlotOverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, *GenerateSlotOverlayMaterialPinName(MaterialSlotPairIndex), GenerateOverlayMaterialPinFriendlyName());
+		SlotOverlayMaterialPin->PinType.PinSubCategory = UEdGraphSchema_CustomizableObject::PSC_Material_Overlay;
+		Pair.SlotOverlayMaterialPin = SlotOverlayMaterialPin;
+
 		UCONodeMutableSkeletalMeshModifySlotPinData& PinData = GetPinData<UCONodeMutableSkeletalMeshModifySlotPinData>(*Pair.SlotIdentifierPin.Get());
 		UEdGraphPin* SlotIdentifierPin = CreateSlotIdentifierPinForIndex(MaterialSlotPairIndex, PinData);
 		Pair.SlotIdentifierPin = SlotIdentifierPin;
@@ -637,6 +710,18 @@ FText UCONodeSkeletalMeshModify::GenerateSlotMaterialPinFriendlyName()
 }
 
 
+FString UCONodeSkeletalMeshModify::GenerateSlotOverlayMaterialPinName(int32 Index)
+{
+	return FString::Printf(TEXT("%s %d - %s"), *SlotMaterialPinBaseName.ToString(), Index, *OverlayMaterialSuffix.ToString());
+}
+
+
+FText UCONodeSkeletalMeshModify::GenerateOverlayMaterialPinFriendlyName()
+{
+	return LOCTEXT("OverlayMaterial_PinFriendlyName", "Overlay Material");
+}
+
+
 FString UCONodeSkeletalMeshModify::GenerateSlotIdentifierPinName(int32 Index)
 {
 	return FString::Printf(TEXT("%s %d - %s"), *SlotMaterialPinBaseName.ToString(), Index, *IdentifierSuffix.ToString());
@@ -680,7 +765,17 @@ UEdGraphPin* UCONodeSkeletalMeshModify::CreateSlotIdentifierPinForIndex(int32 In
 bool UCONodeSkeletalMeshModify::IsSlotMaterialPin(const UEdGraphPin& Pin) const
 {
 	// By type: each role has its own. The pairs can not be used: they may not have all the pins, e.g. before a fixup.
-	return Pin.Direction == EGPD_Input && Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Material;
+	return Pin.Direction == EGPD_Input && Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Material
+		&& Pin.PinType.PinSubCategory != UEdGraphSchema_CustomizableObject::PSC_Material_Overlay;
+}
+
+
+bool UCONodeSkeletalMeshModify::IsSlotOverlayMaterialPin(const UEdGraphPin& Pin) const
+{
+	// The overlay material pin of the mesh has the same type.
+	return Pin.Direction == EGPD_Input && Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Material
+		&& Pin.PinType.PinSubCategory == UEdGraphSchema_CustomizableObject::PSC_Material_Overlay
+		&& &Pin != OverlayMaterialPin.Get();
 }
 
 

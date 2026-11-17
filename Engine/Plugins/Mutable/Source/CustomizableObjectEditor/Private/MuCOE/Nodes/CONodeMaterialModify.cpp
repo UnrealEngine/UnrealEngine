@@ -33,6 +33,10 @@ void UCONodeMaterialModifyParameterPinData::PostEditChangeProperty(FPropertyChan
 		{
 			CastChecked<UCustomizableObjectNode>(GetOuter())->ReconstructNode();
 		}
+		else if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UCONodeMaterialModifyParameterPinData, bResetToDefault))
+		{
+			CastChecked<UCONodeMaterialModify>(GetOuter())->OnParameterPinResetChanged(*this);
+		}
 	}
 }
 
@@ -51,7 +55,7 @@ FLinearColor UCONodeMaterialModify::GetNodeTitleColor() const
 
 FText UCONodeMaterialModify::GetTooltipText() const
 {
-	return LOCTEXT("ModifyMaterialNodeTooltip","Modifies a new material instance from the Reference Material.");
+	return LOCTEXT("ModifyMaterialNodeTooltip","Modifies a new material instance from the Reference Material. An unconnected parameter pin leaves the parameter unchanged. A pin can instead reset its parameter to the value of the material from the pin details.");
 }
 
 
@@ -76,9 +80,10 @@ void UCONodeMaterialModify::AllocateDefaultPins(UCustomizableObjectNodeRemapPins
 
 		const UCONodeMaterialModifyParameterPinData* OldPinData = Cast<UCONodeMaterialModifyParameterPinData>(GetPinData(*OldParameterPin));
 		const int32 LayerIndex = OldPinData ? OldPinData->LayerIndex : -1;
+		const bool bResetToDefault = OldPinData && OldPinData->bResetToDefault;
 
 		// The pin data is copied from the old pin when the pins are remapped
-		Pair.ParameterValuePin = CreateParameterPinForIndex(ParameterPairIndex, OldParameterPin->PinType.PinCategory, LayerIndex);
+		Pair.ParameterValuePin = CreateParameterPinForIndex(ParameterPairIndex, OldParameterPin->PinType.PinCategory, LayerIndex, bResetToDefault);
 		Pair.ParameterNamePin = CreateParameterNamePinForIndex(ParameterPairIndex);
 
 		ParameterPairIndex++;
@@ -95,6 +100,9 @@ TSharedPtr<IDetailsView> UCONodeMaterialModify::CustomizePinDetails(const UEdGra
 		FDetailsViewArgs DetailsViewArgs;
 		DetailsViewArgs.bAllowSearch = false;
 		DetailsViewArgs.bHideSelectionTip = true;
+
+		// Leave room for the property names, e.g. "Reset To Default", in the narrow pin menu.
+		DetailsViewArgs.ColumnWidth = 0.5f;
 
 		const TSharedRef<IDetailsView> SettingsView = EditModule.CreateDetailView(DetailsViewArgs);
 		SettingsView->SetObject(PinData);
@@ -185,7 +193,7 @@ void UCONodeMaterialModify::AddPinFromUI()
 	Modify();
 
 	const int32 NewPairIndex = ParameterPinPairs.Num();
-	UEdGraphPin* NewParameterPin = CreateParameterPinForIndex(NewPairIndex, UEdGraphSchema_CustomizableObject::PC_Float, -1);
+	UEdGraphPin* NewParameterPin = CreateParameterPinForIndex(NewPairIndex, UEdGraphSchema_CustomizableObject::PC_Float, -1, false);
 	UEdGraphPin* NewParameterNamePin = CreateParameterNamePinForIndex(NewPairIndex);
 
 	if (NewParameterPin && NewParameterNamePin)
@@ -219,6 +227,35 @@ bool UCONodeMaterialModify::CanPinBeRemoved(const UEdGraphPin& Pin) const
 		// Non-parameter related pins can not be removed
 		return false;
 	}
+}
+
+
+bool UCONodeMaterialModify::IsParameterPinReset(const UEdGraphPin& Pin) const
+{
+	const UCONodeMaterialModifyParameterPinData* PinData = Cast<UCONodeMaterialModifyParameterPinData>(GetPinData(Pin));
+	return PinData && PinData->bResetToDefault;
+}
+
+
+void UCONodeMaterialModify::OnParameterPinResetChanged(const UCustomizableObjectNodePinData& PinData)
+{
+	// A pin that resets its parameter takes no value: drop its connection. The reconstruction refreshes its label and
+	// makes it not connectable.
+	for (UEdGraphPin* Pin : GetAllNonOrphanPins())
+	{
+		if (Pin && GetPinData(*Pin) == &PinData)
+		{
+			if (IsParameterPinReset(*Pin) && Pin->LinkedTo.Num() > 0)
+			{
+				Modify();
+				Pin->BreakAllPinLinks(true);
+			}
+
+			break;
+		}
+	}
+
+	ReconstructNode();
 }
 
 
@@ -301,6 +338,25 @@ void UCONodeMaterialModify::BackwardsCompatibleFixup(int32 CustomizableObjectCus
 			NewPair.ParameterNamePin = ParameterNamePin;
 
 			ParameterPairIndex++;
+		}
+	}
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MaterialModifyNodeEmptyPinsLeaveUnchanged)
+	{
+		// An unconnected parameter pin used to reset the parameter to the value of the material. It now leaves it unchanged,
+		// so the pins unconnected at this point keep resetting it through the explicit option.
+		for (const FCONodeMaterialModifyParameterPinPair& Pair : ParameterPinPairs)
+		{
+			UEdGraphPin* ParameterPin = Pair.ParameterValuePin.Get();
+			if (!ParameterPin || ParameterPin->bOrphanedPin || ParameterPin->LinkedTo.Num() > 0)
+			{
+				continue;
+			}
+
+			UCONodeMaterialModifyParameterPinData& PinData = GetPinData<UCONodeMaterialModifyParameterPinData>(*ParameterPin);
+			PinData.bResetToDefault = true;
+			ParameterPin->PinFriendlyName = GenerateParameterPinFriendlyName(ParameterPin->PinType.PinCategory, PinData.LayerIndex, true);
+			ParameterPin->bNotConnectable = true;
 		}
 	}
 }
@@ -529,23 +585,31 @@ FString UCONodeMaterialModify::GenerateParameterPinName(int32 Index) const
 }
 
 
-FText UCONodeMaterialModify::GenerateParameterPinFriendlyName(const FName& PinCategory, int32 LayerIndex) const
+FText UCONodeMaterialModify::GenerateParameterPinFriendlyName(const FName& PinCategory, int32 LayerIndex, bool bResetToDefault) const
 {
 	// The pair index is only kept in the pin name. The node UI already groups each value + name pair visually.
 	const FText TypeName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(PinCategory);
 
+	FText FriendlyName;
 	if (LayerIndex == 0)
 	{
-		return FText::Format(LOCTEXT("BackgroundLayerText","{0} - Background"), TypeName);
+		FriendlyName = FText::Format(LOCTEXT("BackgroundLayerText","{0} - Background"), TypeName);
 	}
 	else if (LayerIndex > 0)
 	{
-		return FText::Format(LOCTEXT("LayerText", "{0} - Layer {1}"), TypeName, FText::FromString(FString::FromInt(LayerIndex)));
+		FriendlyName = FText::Format(LOCTEXT("LayerText", "{0} - Layer {1}"), TypeName, FText::FromString(FString::FromInt(LayerIndex)));
 	}
 	else
 	{
-		return TypeName;
+		FriendlyName = TypeName;
 	}
+
+	if (bResetToDefault)
+	{
+		FriendlyName = FText::Format(LOCTEXT("ResetParameterText", "{0} (Reset)"), FriendlyName);
+	}
+
+	return FriendlyName;
 }
 
 
@@ -561,7 +625,7 @@ FText UCONodeMaterialModify::GenerateParameterNamePinFriendlyName() const
 }
 
 
-UEdGraphPin* UCONodeMaterialModify::CreateParameterPinForIndex(int32 Index, const FName& PinCategory, int32 LayerIndex)
+UEdGraphPin* UCONodeMaterialModify::CreateParameterPinForIndex(int32 Index, const FName& PinCategory, int32 LayerIndex, bool bResetToDefault)
 {
 	UCONodeMaterialModifyParameterPinData* PinData = nullptr;
 
@@ -586,10 +650,13 @@ UEdGraphPin* UCONodeMaterialModify::CreateParameterPinForIndex(int32 Index, cons
 
 	// Needed by the friendly name. The rest of the pin data is copied from the old pin when the pins are remapped.
 	PinData->LayerIndex = LayerIndex;
+	PinData->bResetToDefault = bResetToDefault;
 
 	const FString Name = GenerateParameterPinName(Index);
-	const FText FriendlyName = GenerateParameterPinFriendlyName(PinCategory, LayerIndex);
-	return CustomCreatePin(EGPD_Input, PinCategory, *Name, FriendlyName, PinData);
+	const FText FriendlyName = GenerateParameterPinFriendlyName(PinCategory, LayerIndex, bResetToDefault);
+	UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, PinCategory, *Name, FriendlyName, PinData);
+	Pin->bNotConnectable = bResetToDefault;
+	return Pin;
 }
 
 

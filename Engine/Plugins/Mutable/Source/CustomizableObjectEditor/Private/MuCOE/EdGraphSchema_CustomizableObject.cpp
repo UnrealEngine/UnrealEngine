@@ -149,6 +149,7 @@
 #include "Nodes/CONodeTransformInMesh.h"
 #include "Nodes/CONodeSwitch.h"
 #include "UObject/Class.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/SMutablePinTypeSelector.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphSchema_CustomizableObject)
@@ -1410,8 +1411,16 @@ void UEdGraphSchema_CustomizableObject::GetContextMenuActions(UToolMenu* Menu, U
 					});
 					
 					FToolMenuSection& Section = Menu->FindOrAddSection("EdGraphSchemaPinActions");
+
+					// The menu sizes the details view to its minimum, which truncates the property names.
+					const TSharedRef<SWidget> PinDetailsWidget = SNew(SBox)
+						.MinDesiredWidth(250.0f)
+						[
+							Widget.ToSharedRef()
+						];
+
 					Section.AddSeparator("Pin Viewer");
-					Section.AddEntry(FToolMenuEntry::InitWidget("Pin Viewer", Widget.ToSharedRef(), {}));
+					Section.AddEntry(FToolMenuEntry::InitWidget("Pin Viewer", PinDetailsWidget, {}));
 				}
 			}
 		}

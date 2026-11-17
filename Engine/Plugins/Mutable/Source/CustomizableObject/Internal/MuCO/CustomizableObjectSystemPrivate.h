@@ -126,6 +126,9 @@ struct FInstanceUpdateData
 		
 		uint32 MaterialIndex = INDEX_NONE;
 
+		/** Index in the Materials array of the overlay material of the slot. INDEX_NONE when the slot has none. */
+		uint32 OverlayMaterialIndex = INDEX_NONE;
+
 		UE::Mutable::Private::FMutableMeshUVChannelInfo UVChannelDensities;
 	};
 

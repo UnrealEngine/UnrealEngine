@@ -1205,6 +1205,10 @@ enum class ECustomizableObjectVersions : int32
 
 	PassthroughTexturesAsImageObjects,
 
+	SkeletalMeshModifyOverlayMaterial,
+
+	SkeletalMeshMergeBakeAddedOverlayMaterial,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

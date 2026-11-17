@@ -29,14 +29,20 @@ namespace UE::Mutable::Private
 			// Slot index to override. INDEX_NONE means target the slot by SlotName instead.
 			int32 SlotIndex = INDEX_NONE;
 
-			// Material assigned to the targeted slot.
+			// Material assigned to the targeted slot. Null leaves the material of the slot unchanged.
 			Ptr<NodeMaterial> Material;
+
+			// Overlay material assigned to the targeted slot. Null leaves the overlay material of the slot unchanged.
+			Ptr<NodeMaterial> OverlayMaterial;
 		};
 
 		// Skeletal mesh whose slots we want to override
 		Ptr<NodeSkeletalMesh> SkeletalMesh;
 
-		// List of slot overrides. Each entry targets a slot by name or by index and assigns it a Material.
+		// Overlay material of the mesh. Null leaves it unchanged.
+		Ptr<NodeMaterial> OverlayMaterial;
+
+		// List of slot overrides. Each entry targets a slot by name or by index and assigns it a Material, an Overlay Material or both.
 		TArray<FSlotMaterial> SlotMaterials;
 
 		// Replaces the Post Process Anim Blueprint of the skeletal mesh when set.

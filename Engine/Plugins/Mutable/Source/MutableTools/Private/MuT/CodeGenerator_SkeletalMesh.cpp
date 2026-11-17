@@ -10,6 +10,7 @@
 #include "MuT/ASTOpSkeletalMeshRemapUVs.h"
 #include "MuT/ASTOpSkeletalMeshNew.h"
 #include "MuT/ASTOpSkeletalMeshMaterialModify.h"
+#include "MuT/ASTOpSkeletalMeshOverlayMaterialModify.h"
 #include "MuT/ASTOpSkeletalMeshMorph.h"
 #include "MuT/ASTOpSkeletalMeshReshape.h"
 #include "MuT/ASTOpSkeletalMeshMerge.h"
@@ -381,22 +382,68 @@ namespace UE::Mutable::Private
 	{
 		GenerateSkeletalMesh(Result, Options, Node->SkeletalMesh);
 		
-		for (const NodeSkeletalMeshModify::FSlotMaterial& MaterialModify : Node->SlotMaterials)
+		// A null material leaves that material unchanged.
+		const auto GenerateNewMaterial = [this, &Options](const Ptr<NodeMaterial>& Material) -> Ptr<ASTOp>
 		{
-			Ptr<ASTOpSkeletalMeshMaterialModify> SkeletalMeshMaterialModifyOp = new ASTOpSkeletalMeshMaterialModify;
+			if (!Material)
+			{
+				return nullptr;
+			}
 
-			SkeletalMeshMaterialModifyOp->MaterialSlotNameToModify = MaterialModify.SlotName;
-			SkeletalMeshMaterialModifyOp->MaterialSlotIndexToModify = (int8)MaterialModify.SlotIndex; // SlotIndex is clamped to [-1, MAX_int8] upstream when it is authored.
-			SkeletalMeshMaterialModifyOp->SkeletalMesh = Result.SkeletalMeshOp;
 			FMaterialGenerationResult MaterialResult;
 			FMaterialGenerationOptions MaterialGenerationOptions
 			{
 				.GenericOptions = Options.GenericOptions
 			};
-			GenerateMaterial(MaterialGenerationOptions, MaterialResult, MaterialModify.Material);
-			SkeletalMeshMaterialModifyOp->NewMaterial = MaterialResult.op;
+			GenerateMaterial(MaterialGenerationOptions, MaterialResult, Material);
+			return MaterialResult.op;
+		};
 
-			Result.SkeletalMeshOp = SkeletalMeshMaterialModifyOp;
+		const auto AddOverlayMaterialModifyOp = [&Result, &GenerateNewMaterial](const FName SlotName, const int32 SlotIndex, const bool bMeshOverlayMaterial, const Ptr<NodeMaterial>& Material)
+		{
+			if (!Material)
+			{
+				return;
+			}
+
+			// If the material could not be generated the target keeps its overlay material.
+			const Ptr<ASTOp> NewMaterial = GenerateNewMaterial(Material);
+			if (!NewMaterial)
+			{
+				return;
+			}
+
+			Ptr<ASTOpSkeletalMeshOverlayMaterialModify> OverlayMaterialModifyOp = new ASTOpSkeletalMeshOverlayMaterialModify;
+
+			OverlayMaterialModifyOp->MaterialSlotNameToModify = SlotName;
+			OverlayMaterialModifyOp->MaterialSlotIndexToModify = (int8)SlotIndex; // SlotIndex is clamped to [-1, MAX_int8] upstream when it is authored.
+			OverlayMaterialModifyOp->bMeshOverlayMaterial = bMeshOverlayMaterial;
+			OverlayMaterialModifyOp->SkeletalMesh = Result.SkeletalMeshOp;
+			OverlayMaterialModifyOp->NewMaterial = NewMaterial;
+
+			Result.SkeletalMeshOp = OverlayMaterialModifyOp;
+		};
+
+		// Overlay material of the mesh.
+		AddOverlayMaterialModifyOp(NAME_None, INDEX_NONE, true, Node->OverlayMaterial);
+
+		for (const NodeSkeletalMeshModify::FSlotMaterial& MaterialModify : Node->SlotMaterials)
+		{
+			// Material of the slot.
+			if (MaterialModify.Material)
+			{
+				Ptr<ASTOpSkeletalMeshMaterialModify> SkeletalMeshMaterialModifyOp = new ASTOpSkeletalMeshMaterialModify;
+
+				SkeletalMeshMaterialModifyOp->MaterialSlotNameToModify = MaterialModify.SlotName;
+				SkeletalMeshMaterialModifyOp->MaterialSlotIndexToModify = (int8)MaterialModify.SlotIndex; // SlotIndex is clamped to [-1, MAX_int8] upstream when it is authored.
+				SkeletalMeshMaterialModifyOp->SkeletalMesh = Result.SkeletalMeshOp;
+				SkeletalMeshMaterialModifyOp->NewMaterial = GenerateNewMaterial(MaterialModify.Material);
+
+				Result.SkeletalMeshOp = SkeletalMeshMaterialModifyOp;
+			}
+
+			// Overlay material of the slot.
+			AddOverlayMaterialModifyOp(MaterialModify.SlotName, MaterialModify.SlotIndex, false, MaterialModify.OverlayMaterial);
 		}
 
 		if (Node->PostProcessAnimClass)
@@ -718,6 +765,7 @@ namespace UE::Mutable::Private
 			Ptr<ASTOpSkeletalMeshMerge> SKMergeOp = new ASTOpSkeletalMeshMerge();
 			SKMergeOp->BaseMesh = Base;
 			SKMergeOp->AddedMesh = Added;
+			SKMergeOp->bBakeAddedOverlayMaterial = Node->bBakeAddedOverlayMaterial;
 			Result.SkeletalMeshOp = SKMergeOp;
 		}
 		else

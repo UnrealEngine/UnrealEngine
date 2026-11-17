@@ -61,6 +61,7 @@ struct FMutableSkeletalMeshMaterialSlotElement
 	FText SlotName;
 	FText SlotId;
 	FText MaterialType;
+	FText OverlayMaterialType;
 	FText UVChannelDensities;
 };
 

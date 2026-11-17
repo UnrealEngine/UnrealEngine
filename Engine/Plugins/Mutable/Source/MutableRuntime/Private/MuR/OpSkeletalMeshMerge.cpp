@@ -65,7 +65,16 @@ namespace UE::Mutable::Private
 	}
 
 
-	void SkeletalMeshMerge(FSkeletalMesh& Result, FSkeletalMesh& AddedMesh)
+	/** True when the variant produces an overlay material: a lazy operation or a resolved material, rather than none. */
+	static bool HasOverlayMaterial(const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& OverlayMaterial)
+	{
+		return OverlayMaterial.IsType<FCacheAddress>()
+			? OverlayMaterial.Get<FCacheAddress>().At != 0
+			: OverlayMaterial.Get<TManagedPtr<const FMaterial>>().IsValid();
+	}
+
+
+	void SkeletalMeshMerge(FSkeletalMesh& Result, FSkeletalMesh& AddedMesh, bool bBakeAddedOverlayMaterial)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(SkeletalMeshMerge);
 
@@ -75,6 +84,13 @@ namespace UE::Mutable::Private
 		// 
 		// TODO: Append Skeletons and Pose
 		// TODO: Append PhysicsBodies
+
+		// The overlay material of a mesh is only the default of its slots without one. The result keeps the one of the base
+		// mesh, so the added sections would fall back to it. Baking writes the one of the added mesh into those slots, so
+		// they keep rendering what they did. Nothing to do when the added mesh has none or both meshes share it.
+		const bool bBakeOverlayMaterial = bBakeAddedOverlayMaterial
+			&& HasOverlayMaterial(AddedMesh.OverlayMaterial)
+			&& !(AddedMesh.OverlayMaterial == Result.OverlayMaterial);
 
 		TMap<uint32, uint32> AddedMeshIdMap; // Key is old Id. Value is new Id.
 		
@@ -101,6 +117,9 @@ namespace UE::Mutable::Private
 			
 			Result.MaterialSlotIds.Add(NewId);
 			Result.MaterialSlotMaterials.Add(AddedMesh.MaterialSlotMaterials[Index]);
+
+			const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotOverlayMaterial = AddedMesh.MaterialSlotOverlayMaterials[Index];
+			Result.MaterialSlotOverlayMaterials.Add(bBakeOverlayMaterial && !HasOverlayMaterial(SlotOverlayMaterial) ? AddedMesh.OverlayMaterial : SlotOverlayMaterial);
 			Result.MaterialSlotNames.Add(AddedMesh.MaterialSlotNames[Index]);
 			Result.MaterialSlotUVChannelDensities.Add(AddedMesh.MaterialSlotUVChannelDensities[Index]);
 		}

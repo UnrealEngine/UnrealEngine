@@ -993,6 +993,29 @@ namespace UE::Mutable::Private
 					break;
 				}
 
+			case EOpType::SK_OVERLAYMATERIALMODIFY:
+				{
+					check(!Item.bEvaluate);
+					switch (Item.Stage)
+					{
+					case 0:
+					{
+						MUTABLE_CPUPROFILER_SCOPE(SK_OVERLAYMATERIALMODIFY);
+
+						FOperation::FSkeletalMeshOverlayMaterialModifyArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshOverlayMaterialModifyArgs>(Item.At);
+						PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
+						PushOp(FScheduledOpInline(Args.NewMaterial, Item));
+
+						StoreNone(Item);
+						break;
+					}
+					default:
+						unimplemented();
+					}
+
+					break;
+				}
+
 			case EOpType::SK_MERGE:
 			{
 				check(!Item.bEvaluate);

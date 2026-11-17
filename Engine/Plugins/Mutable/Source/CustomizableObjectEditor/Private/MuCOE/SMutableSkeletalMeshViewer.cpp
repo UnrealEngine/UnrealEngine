@@ -131,6 +131,7 @@ namespace MutableSkeletalMeshMaterialSlotsListColumns
 	static const FName SlotNameColumnID("Name");
 	static const FName SlotIdColumnID("Id");
 	static const FName MaterialTypeColumnID("Material");
+	static const FName OverlayMaterialTypeColumnID("OverlayMaterial");
 	static const FName UVChannelDensitiesColumnID("UVDensities");
 }
 
@@ -170,6 +171,10 @@ public:
 		else if (InColumnName == MutableSkeletalMeshMaterialSlotsListColumns::MaterialTypeColumnID)
 		{
 			CellText = RowItem->MaterialType;
+		}
+		else if (InColumnName == MutableSkeletalMeshMaterialSlotsListColumns::OverlayMaterialTypeColumnID)
+		{
+			CellText = RowItem->OverlayMaterialType;
 		}
 		else if (InColumnName == MutableSkeletalMeshMaterialSlotsListColumns::UVChannelDensitiesColumnID)
 		{
@@ -548,6 +553,10 @@ TSharedRef<SWidget> SMutableSkeletalMeshViewer::GenerateMaterialSlotsListView()
 				.DefaultLabel(LOCTEXT("MaterialSlotTypeLabel", "Material"))
 				.FillWidth(0.3f)
 
+			+ SHeaderRow::Column(MutableSkeletalMeshMaterialSlotsListColumns::OverlayMaterialTypeColumnID)
+				.DefaultLabel(LOCTEXT("MaterialSlotOverlayTypeLabel", "Overlay Material"))
+				.FillWidth(0.3f)
+
 			+ SHeaderRow::Column(MutableSkeletalMeshMaterialSlotsListColumns::UVChannelDensitiesColumnID)
 				.DefaultLabel(LOCTEXT("MaterialSlotUVDensitiesLabel", "UV Densities"))
 				.FillWidth(0.3f)
@@ -692,7 +701,8 @@ void SMutableSkeletalMeshViewer::FillMaterialSlotsDataArray()
 
 	const int32 SlotCount = MutableSkeletalMesh->MaterialSlotMaterials.Num();
 
-	// Every producer appends to the four material slot arrays together, so they are always the same length.
+	// Every producer appends to the five material slot arrays together, so they are always the same length.
+	check(MutableSkeletalMesh->MaterialSlotOverlayMaterials.Num() == SlotCount);
 	check(MutableSkeletalMesh->MaterialSlotNames.Num() == SlotCount);
 	check(MutableSkeletalMesh->MaterialSlotIds.Num() == SlotCount);
 	check(MutableSkeletalMesh->MaterialSlotUVChannelDensities.Num() == SlotCount);
@@ -724,21 +734,29 @@ void SMutableSkeletalMeshViewer::FillMaterialSlotsDataArray()
 		// will leave it at. The variant's first alternative (index 0) is the address, the second (index 1) is
 		// the resolved material.
 		// We discriminate by index to avoid naming the Mutable FMaterial, whose name collides with the engine's global FMaterial.
-		const auto& SlotMaterial = MutableSkeletalMesh->MaterialSlotMaterials[SlotIndex];
-		if (SlotMaterial.GetIndex() == 0)
+		// Overlay materials are optional: the address 0 means the slot has none.
+		const auto MaterialTypeText = [](const auto& SlotMaterial, const bool bAddressZeroIsNone) -> FText
 		{
+			if (SlotMaterial.GetIndex() != 0)
+			{
+				return FText(INVTEXT("Material"));
+			}
+
+			const FOperation::ADDRESS Address = SlotMaterial.template Get<FCacheAddress>().At;
+			if (bAddressZeroIsNone && Address == 0)
+			{
+				return FText(INVTEXT("None"));
+			}
+
 			FNumberFormattingOptions Options;
 			Options.AlwaysSign = false;
 			Options.UseGrouping = false;
-			
-			NewSlot->MaterialType = FText::Format(
-				LOCTEXT("MaterialSlotOperationAddress", "OP Address {0}"),
-				FText::AsNumber(SlotMaterial.Get<FCacheAddress>().At, &Options));
-		}
-		else
-		{
-			NewSlot->MaterialType = FText(INVTEXT("Material"));
-		}
+
+			return FText::Format(LOCTEXT("MaterialSlotOperationAddress", "OP Address {0}"), FText::AsNumber(Address, &Options));
+		};
+
+		NewSlot->MaterialType = MaterialTypeText(MutableSkeletalMesh->MaterialSlotMaterials[SlotIndex], false);
+		NewSlot->OverlayMaterialType = MaterialTypeText(MutableSkeletalMesh->MaterialSlotOverlayMaterials[SlotIndex], true);
 
 		MaterialSlots.Add(NewSlot);
 	}

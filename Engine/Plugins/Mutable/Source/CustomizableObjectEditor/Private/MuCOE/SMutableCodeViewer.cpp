@@ -1788,6 +1788,49 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 			break;
 		}
 
+		case UE::Mutable::Private::EOpType::SK_MATERIALMODIFY:
+		{
+			uint32 ChildIndex = 0;
+
+			UE::Mutable::Private::FOperation::FSkeletalMeshMaterialModifyArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::FSkeletalMeshMaterialModifyArgs>(Address);
+			AddOpFunc(Address, Args.SkeletalMesh, TEXT("Skeletal Mesh "), ChildIndex);
+
+			// The slot is targeted by index or by name.
+			const FString Slot = Args.MaterialSlotIndex != INDEX_NONE
+				? FString::Printf(TEXT("slot #%d"), Args.MaterialSlotIndex)
+				: FString::Printf(TEXT("slot '%s'"), *InProgram.ConstantNames[Args.MaterialSlotName].ToString());
+			AddOpFunc(Address, Args.NewMaterial, FString::Printf(TEXT("Material %s"), *Slot), ChildIndex);
+
+			break;
+		}
+
+		case UE::Mutable::Private::EOpType::SK_OVERLAYMATERIALMODIFY:
+		{
+			uint32 ChildIndex = 0;
+
+			UE::Mutable::Private::FOperation::FSkeletalMeshOverlayMaterialModifyArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::FSkeletalMeshOverlayMaterialModifyArgs>(Address);
+			AddOpFunc(Address, Args.SkeletalMesh, TEXT("Skeletal Mesh "), ChildIndex);
+
+			// The slot is targeted by index or by name, unless the target is the overlay material of the mesh. No material
+			// removes the overlay material.
+			FString Label = TEXT("Overlay Material");
+			if (!Args.bMeshOverlayMaterial)
+			{
+				Label += Args.MaterialSlotIndex != INDEX_NONE
+					? FString::Printf(TEXT(" slot #%d"), Args.MaterialSlotIndex)
+					: FString::Printf(TEXT(" slot '%s'"), *InProgram.ConstantNames[Args.MaterialSlotName].ToString());
+			}
+
+			if (!Args.NewMaterial)
+			{
+				Label += TEXT(" (none)");
+			}
+
+			AddOpFunc(Address, Args.NewMaterial, Label, ChildIndex);
+
+			break;
+		}
+
 		case UE::Mutable::Private::EOpType::HO_LOAD:
 		{
 			uint32 ChildIndex = 0;
