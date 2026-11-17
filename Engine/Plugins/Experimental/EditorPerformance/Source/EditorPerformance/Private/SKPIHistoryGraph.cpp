@@ -20,6 +20,7 @@ namespace UE::EditorPerformance::Private
 	constexpr float GraphRefreshIntervalSeconds = 0.25f;
 	/** Repaints at least this often, so the graph scrolls with time. */
 	constexpr double ScrollRepaintIntervalSeconds = 1.0;
+	constexpr double MinScrollRepaintIntervalSeconds = 1.0 / 60.0;
 	/** Two values further apart than this many expected intervals leave a gap in the line. */
 	constexpr double GapIntervals = 2.5;
 	constexpr double PulseDurationSeconds = 0.8;
@@ -50,6 +51,30 @@ namespace UE::EditorPerformance::Private
 		return &CircleBrush;
 	}
 
+	/** Pixels covered by each point when the values are averaged by bucket. */
+	constexpr double PixelsPerBucket = 2.5;
+
+	/** A raw value, or the average of a bucket of values with their range. */
+	struct FPlotPoint
+	{
+		double Time = 0.0;
+		float Value = 0.0f;
+		float Min = 0.0f;
+		float Max = 0.0f;
+		/** Follows a gap, so the line restarts here. */
+		bool bStartsRun = false;
+	};
+
+	/** How long ago a time of the graph is, such as "45 s ago", "12 min ago" or "2 h 15 min ago". */
+	FText FormatTimeAgo(double Seconds)
+	{
+		if (FMath::RoundToInt64(Seconds) <= 0)
+		{
+			return LOCTEXT("KPIHistoryNow", "Now");
+		}
+		return FText::Format(LOCTEXT("KPIHistoryAgo", "{0} ago"), SKPIHistoryGraph::FormatDuration(Seconds));
+	}
+
 	/** Index of the oldest value of a history that is inside the window. */
 	int32 GetFirstIndexInWindow(const TRingBuffer<FKPIHistorySample>& Samples, double WindowStart)
 	{
@@ -62,19 +87,146 @@ namespace UE::EditorPerformance::Private
 	}
 }
 
+namespace UE::EditorPerformance::Private
+{
+	/** Interpolates between two points, the line, the range and the time. */
+	FPlotPoint LerpPlotPoint(const FPlotPoint& A, const FPlotPoint& B, double Time)
+	{
+		const float Alpha = B.Time > A.Time ? static_cast<float>((Time - A.Time) / (B.Time - A.Time)) : 0.0f;
+		return { Time, FMath::Lerp(A.Value, B.Value, Alpha), FMath::Lerp(A.Min, B.Min, Alpha), FMath::Lerp(A.Max, B.Max, Alpha), A.bStartsRun };
+	}
+
+	/**
+	 * Points of a history inside the window: its raw values, or with a BucketSeconds above zero, the average of the values
+	 * of each bucket of that duration. Buckets are aligned on round times so they do not shift as the graph scrolls.
+	 * The line is cut exactly at the start of the window, so it scrolls out of the graph smoothly.
+	 */
+	void BuildPlotPoints(const TRingBuffer<FKPIHistorySample>& Samples, double WindowStart, double Now, double GapSeconds, double BucketSeconds, TArray<FPlotPoint>& OutPoints)
+	{
+		OutPoints.Reset();
+
+		if (BucketSeconds <= 0.0)
+		{
+			// Starts with the value before the window, to cut the line at its start
+			double PreviousTime = 0.0;
+			bool bHasPrevious = false;
+			for (int32 Index = FMath::Max(GetFirstIndexInWindow(Samples, WindowStart) - 1, 0); Index < Samples.Num(); ++Index)
+			{
+				const FKPIHistorySample& Sample = Samples[Index];
+				if (!FMath::IsFinite(Sample.Value))
+				{
+					bHasPrevious = false;
+					continue;
+				}
+				OutPoints.Add({ Sample.Time, Sample.Value, Sample.Value, Sample.Value, !bHasPrevious || Sample.Time - PreviousTime > GapSeconds });
+				PreviousTime = Sample.Time;
+				bHasPrevious = true;
+			}
+		}
+		else
+		{
+			int64 Bucket = MIN_int64;
+			int64 PreviousBucket = MIN_int64;
+			double Sum = 0.0;
+			int32 Count = 0;
+			float Min = 0.0f;
+			float Max = 0.0f;
+			double FirstTime = 0.0;
+			double LastTime = 0.0;
+			double PreviousLastTime = 0.0;
+			// Shorter gaps fall inside a bucket and are too small to see
+			const double BucketGapSeconds = FMath::Max(GapSeconds, BucketSeconds);
+			auto FlushBucket = [&]()
+			{
+				if (Count > 0)
+				{
+					double Time = FMath::Min((double(Bucket) + 0.5) * BucketSeconds, LastTime);
+					// A bucket with values inside the window keeps its point inside it
+					if (LastTime >= WindowStart)
+					{
+						Time = FMath::Max(Time, WindowStart);
+					}
+					const bool bStartsRun = PreviousBucket == MIN_int64 || FirstTime - PreviousLastTime > BucketGapSeconds;
+					OutPoints.Add({ Time, static_cast<float>(Sum / Count), Min, Max, bStartsRun });
+					PreviousBucket = Bucket;
+					PreviousLastTime = LastTime;
+				}
+				Sum = 0.0;
+				Count = 0;
+			};
+
+			// Starts with the bucket before the window, to cut the line at its start. It takes every value older than the
+			// window, so the bucket at the left edge only averages visible values.
+			const int64 WindowBucket = static_cast<int64>(FMath::FloorToDouble(WindowStart / BucketSeconds));
+			const double FirstBucketStart = double(WindowBucket - 1) * BucketSeconds;
+			for (int32 Index = GetFirstIndexInWindow(Samples, FirstBucketStart); Index < Samples.Num(); ++Index)
+			{
+				const FKPIHistorySample& Sample = Samples[Index];
+				if (!FMath::IsFinite(Sample.Value))
+				{
+					continue;
+				}
+
+				const int64 SampleBucket = Sample.Time < WindowStart ? WindowBucket - 1 : static_cast<int64>(FMath::FloorToDouble(Sample.Time / BucketSeconds));
+				if (SampleBucket != Bucket)
+				{
+					FlushBucket();
+					Bucket = SampleBucket;
+					FirstTime = Sample.Time;
+					Min = Sample.Value;
+					Max = Sample.Value;
+				}
+				Sum += Sample.Value;
+				Count++;
+				LastTime = Sample.Time;
+				Min = FMath::Min(Min, Sample.Value);
+				Max = FMath::Max(Max, Sample.Value);
+			}
+			FlushBucket();
+		}
+
+		// Drops the points before the window, keeping the last one to cut the line at the start of the window
+		int32 NumBefore = 0;
+		while (NumBefore < OutPoints.Num() && OutPoints[NumBefore].Time < WindowStart)
+		{
+			++NumBefore;
+		}
+		if (NumBefore > 0)
+		{
+			const bool bCutsLine = NumBefore < OutPoints.Num() && !OutPoints[NumBefore].bStartsRun;
+			if (bCutsLine)
+			{
+				OutPoints[NumBefore - 1] = LerpPlotPoint(OutPoints[NumBefore - 1], OutPoints[NumBefore], WindowStart);
+			}
+			OutPoints.RemoveAt(0, bCutsLine ? NumBefore - 1 : NumBefore);
+			if (!OutPoints.IsEmpty())
+			{
+				OutPoints[0].bStartsRun = true;
+			}
+		}
+
+		// Ends the line on the newest value while the KPI is still being written, where the marker is drawn
+		if (!OutPoints.IsEmpty() && !Samples.IsEmpty() && FMath::IsFinite(Samples.Last().Value) && Now - Samples.Last().Time <= GapSeconds)
+		{
+			const float NewestValue = Samples.Last().Value;
+			OutPoints.Add({ Now, NewestValue, NewestValue, NewestValue, false });
+		}
+	}
+}
+
 void SKPIHistoryGraph::Construct(const FArguments& InArgs)
 {
 	Series = InArgs._Series;
 	Bands = InArgs._Bands;
-	WindowSeconds = FMath::Max(InArgs._WindowSeconds, 1.0f);
+	WindowSeconds = InArgs._WindowSeconds;
 	ExpectedIntervalSeconds = FMath::Max(InArgs._ExpectedIntervalSeconds, KINDA_SMALL_NUMBER);
-	GridSpacingSeconds = InArgs._GridSpacingSeconds;
 	MaxValue = InArgs._MaxValue;
 	MinAutoMaxValue = InArgs._MinAutoMaxValue;
 	Threshold = InArgs._Threshold;
 	FormatAxisValue = InArgs._FormatAxisValue;
 	FormatValue = InArgs._FormatValue;
 	EmptyText = InArgs._EmptyText;
+	OnZoom = InArgs._OnZoom;
 
 	LastNumRecorded = GetNumRecorded();
 
@@ -110,7 +262,30 @@ EActiveTimerReturnType SKPIHistoryGraph::RefreshGraph(double InCurrentTime, floa
 			PulseTimerHandle = RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SKPIHistoryGraph::AnimatePulse));
 		}
 	}
-	else if (CurrentTime - LastScrollTime >= ScrollRepaintIntervalSeconds)
+	else if (CurrentTime - LastScrollTime >= ScrollIntervalSeconds)
+	{
+		LastScrollTime = CurrentTime;
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+
+	// Zoomed in, a pixel lasts less than this poll, so scroll from a timer of every frame
+	if (ScrollIntervalSeconds < GraphRefreshIntervalSeconds && !ScrollTimerHandle.IsValid())
+	{
+		ScrollTimerHandle = RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SKPIHistoryGraph::ScrollGraph));
+	}
+	return EActiveTimerReturnType::Continue;
+}
+
+EActiveTimerReturnType SKPIHistoryGraph::ScrollGraph(double InCurrentTime, float InDeltaTime)
+{
+	if (ScrollIntervalSeconds >= UE::EditorPerformance::Private::GraphRefreshIntervalSeconds)
+	{
+		ScrollTimerHandle.Reset();
+		return EActiveTimerReturnType::Stop;
+	}
+
+	const double CurrentTime = FSlateApplication::Get().GetCurrentTime();
+	if (CurrentTime - LastScrollTime >= ScrollIntervalSeconds)
 	{
 		LastScrollTime = CurrentTime;
 		Invalidate(EInvalidateWidgetReason::Paint);
@@ -129,14 +304,25 @@ EActiveTimerReturnType SKPIHistoryGraph::AnimatePulse(double InCurrentTime, floa
 	return EActiveTimerReturnType::Continue;
 }
 
-FText SKPIHistoryGraph::FormatWindowDuration(float Seconds)
+FText SKPIHistoryGraph::FormatDuration(double Seconds)
 {
-	const int32 Minutes = FMath::RoundToInt(Seconds / 60.0f);
-	if (Minutes >= 120)
+	const int64 TotalSeconds = FMath::Max<int64>(FMath::RoundToInt64(Seconds), 0);
+	if (TotalSeconds < 60)
 	{
-		return FText::Format(LOCTEXT("KPIHistoryWindowHours", "{0} h"), FMath::RoundToInt(Seconds / 3600.0f));
+		return FText::Format(LOCTEXT("KPIHistoryDurationSeconds", "{0} s"), TotalSeconds);
 	}
-	return FText::Format(LOCTEXT("KPIHistoryWindowMinutes", "{0} min"), Minutes);
+
+	const int64 TotalMinutes = TotalSeconds / 60;
+	if (TotalMinutes < 60)
+	{
+		return FText::Format(LOCTEXT("KPIHistoryDurationMinutes", "{0} min"), TotalMinutes);
+	}
+
+	const int64 Hours = TotalMinutes / 60;
+	const int64 Minutes = TotalMinutes % 60;
+	return Minutes == 0
+		? FText::Format(LOCTEXT("KPIHistoryDurationHours", "{0} h"), Hours)
+		: FText::Format(LOCTEXT("KPIHistoryDurationHoursMinutes", "{0} h {1} min"), Hours, Minutes);
 }
 
 FVector2D SKPIHistoryGraph::ComputeDesiredSize(float LayoutScaleMultiplier) const
@@ -158,13 +344,25 @@ void SKPIHistoryGraph::OnMouseLeave(const FPointerEvent& MouseEvent)
 	Invalidate(EInvalidateWidgetReason::Paint);
 }
 
+FReply SKPIHistoryGraph::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (OnZoom.IsBound() && MouseEvent.IsControlDown())
+	{
+		OnZoom.Execute(MouseEvent.GetWheelDelta());
+		Invalidate(EInvalidateWidgetReason::Paint);
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
 int32 SKPIHistoryGraph::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	using namespace UE::EditorPerformance::Private;
 
 	// Same clock as FKPIHistorySample::Time
 	const double Now = FPlatformTime::Seconds();
-	const double WindowStart = Now - WindowSeconds;
+	const double CurrentWindowSeconds = FMath::Max(WindowSeconds.Get(), 1.0f);
+	const double WindowStart = Now - CurrentWindowSeconds;
 	const double GapSeconds = ExpectedIntervalSeconds * GapIntervals;
 
 	auto FormatAxis = [this](float Value)
@@ -278,9 +476,9 @@ int32 SKPIHistoryGraph::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 	}
 
 	// Now is on the right edge and older values scroll to the left
-	auto TimeToX = [&PlotRect, &PlotSize, Now, this](double Time)
+	auto TimeToX = [&PlotRect, &PlotSize, Now, CurrentWindowSeconds](double Time)
 	{
-		return PlotRect.Right - static_cast<float>((Now - Time) / WindowSeconds) * PlotSize.X;
+		return PlotRect.Right - static_cast<float>((Now - Time) / CurrentWindowSeconds) * PlotSize.X;
 	};
 	auto ValueToY = [&PlotRect, &PlotSize, AxisMin, AxisMax](float Value)
 	{
@@ -299,7 +497,8 @@ int32 SKPIHistoryGraph::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 	};
 	auto DrawSegment = [&](const FVector2f& Start, const FVector2f& End, int32 Layer, const FLinearColor& Color)
 	{
-		FSlateDrawElement::MakeLines(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(), TArray<FVector2f>({ Start, End }), DrawEffects, Color, false);
+		const bool bAntialias = false;
+		FSlateDrawElement::MakeLines(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(), TArray<FVector2f>({ Start, End }), DrawEffects, Color, bAntialias);
 	};
 	auto DrawMarker = [&](const FVector2f& Center, float MarkerDiameter, int32 Layer, const FLinearColor& Color)
 	{
@@ -370,8 +569,19 @@ int32 SKPIHistoryGraph::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 	}
 
 	// Vertical grid lines on round times, so they scroll with time
-	if (GridSpacingSeconds > 0.0f)
 	{
+		// About a dozen lines at most
+		static constexpr double GridSpacings[] = { 60.0, 300.0, 600.0, 1800.0, 3600.0, 7200.0 };
+		double GridSpacingSeconds = GridSpacings[UE_ARRAY_COUNT(GridSpacings) - 1];
+		for (const double Spacing : GridSpacings)
+		{
+			if (CurrentWindowSeconds / Spacing <= 12.0)
+			{
+				GridSpacingSeconds = Spacing;
+				break;
+			}
+		}
+
 		for (double GridTime = FMath::FloorToDouble(Now / GridSpacingSeconds) * GridSpacingSeconds; GridTime > WindowStart; GridTime -= GridSpacingSeconds)
 		{
 			const float X = TimeToX(GridTime);
@@ -380,7 +590,7 @@ int32 SKPIHistoryGraph::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 	}
 
 	const float TimeLabelY = PlotRect.Bottom + LabelPadding * 0.5f;
-	const FText OldestLabel = FText::Format(LOCTEXT("KPIHistoryOldest", "{0} ago"), FormatWindowDuration(WindowSeconds));
+	const FText OldestLabel = FormatTimeAgo(CurrentWindowSeconds);
 	const FText NewestLabel = LOCTEXT("KPIHistoryNewest", "Now");
 	DrawLabel(OldestLabel, FVector2f(PlotRect.Left, TimeLabelY), GridLayer, LabelColor);
 	DrawLabel(NewestLabel, FVector2f(PlotRect.Right - Measure(NewestLabel).X, TimeLabelY), GridLayer, LabelColor);
@@ -407,76 +617,103 @@ int32 SKPIHistoryGraph::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 		FSlateDrawElement::MakeDashedLines(OutDrawElements, LineLayer, AllottedGeometry.ToPaintGeometry(), TArray<FVector2f>({ FVector2f(PlotRect.Left, Y), FVector2f(PlotRect.Right, Y) }), DrawEffects, FStyleColors::Warning.GetSpecifiedColor(), 1.0f, 6.0f);
 	}
 
-	if (!bHasValues && !EmptyText.IsEmpty())
+	const FText CurrentEmptyText = EmptyText.Get();
+	if (!bHasValues && !CurrentEmptyText.IsEmpty())
 	{
-		const FVector2f EmptyTextSize = Measure(EmptyText);
-		DrawLabel(EmptyText, PlotRect.GetCenter2f() - EmptyTextSize * 0.5f, LineLayer, LabelColor.CopyWithNewOpacity(0.6f));
+		const FVector2f EmptyTextSize = Measure(CurrentEmptyText);
+		DrawLabel(CurrentEmptyText, PlotRect.GetCenter2f() - EmptyTextSize * 0.5f, LineLayer, LabelColor.CopyWithNewOpacity(0.6f));
+	}
+
+	// With more values than pixels, each point averages a bucket of values, so the line stays readable
+	const double PixelSeconds = CurrentWindowSeconds / PlotSize.X;
+	ScrollIntervalSeconds = FMath::Clamp(PixelSeconds, MinScrollRepaintIntervalSeconds, ScrollRepaintIntervalSeconds);
+	const double BucketSeconds = PixelSeconds > ExpectedIntervalSeconds ? PixelSeconds * PixelsPerBucket : 0.0;
+
+	TArray<TArray<FPlotPoint>> SeriesPoints;
+	SeriesPoints.SetNum(Series.Num());
+	for (int32 SeriesIndex = 0; SeriesIndex < Series.Num(); ++SeriesIndex)
+	{
+		if (Series[SeriesIndex].History.IsValid())
+		{
+			BuildPlotPoints(Series[SeriesIndex].History->GetSamples(), WindowStart, Now, GapSeconds, BucketSeconds, SeriesPoints[SeriesIndex]);
+		}
 	}
 
 	const FSlateRenderTransform& RenderTransform = AllottedGeometry.GetAccumulatedRenderTransform();
 	const FSlateResourceHandle ResourceHandle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*WhiteBrush);
 
-	for (const FKPIHistoryGraphSeries& Line : Series)
+	// Strip of quads between two lines that share their X, such as a line and the baseline
+	auto DrawStrip = [&](TConstArrayView<FVector2f> Top, TConstArrayView<FVector2f> Bottom, const FColor& Color)
 	{
-		if (!Line.History.IsValid())
+		TArray<FSlateVertex> Verts;
+		TArray<SlateIndex> Indices;
+		Verts.Reserve(Top.Num() * 2);
+		Indices.Reserve((Top.Num() - 1) * 6);
+		for (int32 PointIndex = 0; PointIndex < Top.Num(); ++PointIndex)
 		{
-			continue;
-		}
-
-		const FLinearColor LineColor = Line.Color.GetSpecifiedColor();
-		const FColor FillVertColor = LineColor.CopyWithNewOpacity(0.2f).ToFColorSRGB();
-
-		// Values too far apart split the line into separate runs
-		TArray<FVector2f> RunPoints;
-		auto FlushRun = [&]()
-		{
-			if (RunPoints.Num() == 1)
+			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(RenderTransform, Top[PointIndex], FVector2f::ZeroVector, Color));
+			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(RenderTransform, Bottom[PointIndex], FVector2f::ZeroVector, Color));
+			if (PointIndex > 0)
 			{
-				DrawBox(RunPoints[0] - FVector2f(1.5f), FVector2f(3.0f), LineLayer, LineColor);
+				const SlateIndex Base = SlateIndex((PointIndex - 1) * 2);
+				Indices.Append({ Base, SlateIndex(Base + 1), SlateIndex(Base + 2), SlateIndex(Base + 1), SlateIndex(Base + 3), SlateIndex(Base + 2) });
 			}
-			else if (RunPoints.Num() > 1)
+		}
+		FSlateDrawElement::MakeCustomVerts(OutDrawElements, FillLayer, ResourceHandle, Verts, Indices, nullptr, 0, 0, DrawEffects);
+	};
+
+	for (int32 SeriesIndex = 0; SeriesIndex < Series.Num(); ++SeriesIndex)
+	{
+		const FKPIHistoryGraphSeries& Line = Series[SeriesIndex];
+		const TArray<FPlotPoint>& Points = SeriesPoints[SeriesIndex];
+		const FLinearColor LineColor = Line.Color.GetSpecifiedColor();
+
+		int32 RunStart = 0;
+		while (RunStart < Points.Num())
+		{
+			int32 RunEnd = RunStart + 1;
+			while (RunEnd < Points.Num() && !Points[RunEnd].bStartsRun)
+			{
+				++RunEnd;
+			}
+
+			TArray<FVector2f> LinePoints;
+			TArray<FVector2f> MinPoints;
+			TArray<FVector2f> MaxPoints;
+			TArray<FVector2f> BaselinePoints;
+			bool bHasRange = false;
+			for (int32 PointIndex = RunStart; PointIndex < RunEnd; ++PointIndex)
+			{
+				const FPlotPoint& Point = Points[PointIndex];
+				const float X = TimeToX(Point.Time);
+				LinePoints.Add(FVector2f(X, ValueToY(Point.Value)));
+				MinPoints.Add(FVector2f(X, ValueToY(Point.Min)));
+				MaxPoints.Add(FVector2f(X, ValueToY(Point.Max)));
+				BaselinePoints.Add(FVector2f(X, BaselineY));
+				bHasRange |= Point.Min != Point.Max;
+			}
+
+			if (LinePoints.Num() == 1)
+			{
+				DrawBox(LinePoints[0] - FVector2f(1.5f), FVector2f(3.0f), LineLayer, LineColor);
+			}
+			else
 			{
 				if (Line.bFilled)
 				{
-					TArray<FSlateVertex> FillVerts;
-					TArray<SlateIndex> FillIndices;
-					FillVerts.Reserve(RunPoints.Num() * 2);
-					FillIndices.Reserve((RunPoints.Num() - 1) * 6);
-					for (int32 PointIndex = 0; PointIndex < RunPoints.Num(); ++PointIndex)
-					{
-						const FVector2f& Point = RunPoints[PointIndex];
-						FillVerts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(RenderTransform, Point, FVector2f::ZeroVector, FillVertColor));
-						FillVerts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(RenderTransform, FVector2f(Point.X, BaselineY), FVector2f::ZeroVector, FillVertColor));
-						if (PointIndex > 0)
-						{
-							const SlateIndex Base = SlateIndex((PointIndex - 1) * 2);
-							FillIndices.Append({ Base, SlateIndex(Base + 1), SlateIndex(Base + 2), SlateIndex(Base + 1), SlateIndex(Base + 3), SlateIndex(Base + 2) });
-						}
-					}
-					FSlateDrawElement::MakeCustomVerts(OutDrawElements, FillLayer, ResourceHandle, FillVerts, FillIndices, nullptr, 0, 0, DrawEffects);
+					DrawStrip(LinePoints, BaselinePoints, LineColor.CopyWithNewOpacity(0.2f).ToFColorSRGB());
 				}
+				// The range of the averaged values, faint behind the line so spikes stay visible
+				if (bHasRange)
+				{
+					DrawStrip(MaxPoints, MinPoints, LineColor.CopyWithNewOpacity(0.2f).ToFColorSRGB());
+				}
+				const bool bAntialias = true;
+				FSlateDrawElement::MakeLines(OutDrawElements, LineLayer, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, LineColor, bAntialias, 1.5f);
+			}
 
-				FSlateDrawElement::MakeLines(OutDrawElements, LineLayer, AllottedGeometry.ToPaintGeometry(), RunPoints, DrawEffects, LineColor, true, 1.5f);
-			}
-			RunPoints.Reset();
-		};
-
-		const TRingBuffer<FKPIHistorySample>& Samples = Line.History->GetSamples();
-		double PreviousTime = 0.0;
-		for (int32 Index = GetFirstIndexInWindow(Samples, WindowStart); Index < Samples.Num(); ++Index)
-		{
-			const FKPIHistorySample& Sample = Samples[Index];
-			if (!FMath::IsFinite(Sample.Value) || (!RunPoints.IsEmpty() && Sample.Time - PreviousTime > GapSeconds))
-			{
-				FlushRun();
-			}
-			if (FMath::IsFinite(Sample.Value))
-			{
-				RunPoints.Add(FVector2f(TimeToX(Sample.Time), ValueToY(Sample.Value)));
-			}
-			PreviousTime = Sample.Time;
+			RunStart = RunEnd;
 		}
-		FlushRun();
 	}
 
 	// Newest value of each KPI still being written, pulsing when it arrives
@@ -499,7 +736,8 @@ int32 SKPIHistoryGraph::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 				continue;
 			}
 
-			const FVector2f Point(TimeToX(Newest.Time), ValueToY(Newest.Value));
+			// At the right edge, where the line holds the newest value
+			const FVector2f Point(TimeToX(Now), ValueToY(Newest.Value));
 			const FLinearColor Color = Line.Color.GetSpecifiedColor();
 			DrawMarker(Point, MarkerSize, LineLayer, Color);
 			if (PulseAlpha > 0.0f)
@@ -513,40 +751,40 @@ int32 SKPIHistoryGraph::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 	if (HoveredPosition.IsSet() && bHasValues && PlotRect.ContainsPoint(HoveredPosition.GetValue()))
 	{
 		const float X = HoveredPosition->X;
-		const double HoveredTime = Now - static_cast<double>((PlotRect.Right - X) / PlotSize.X) * WindowSeconds;
+		const double HoveredTime = Now - static_cast<double>((PlotRect.Right - X) / PlotSize.X) * CurrentWindowSeconds;
 
 		DrawSegment(FVector2f(X, PlotRect.Top), FVector2f(X, PlotRect.Bottom), HoverLayer, LabelColor.CopyWithNewOpacity(0.4f));
 
-		const int32 SecondsAgo = FMath::RoundToInt(static_cast<float>(Now - HoveredTime));
 		TArray<FText> ReadoutLines;
-		ReadoutLines.Add(SecondsAgo <= 0 ? LOCTEXT("KPIHistorySampleNow", "Now") : FText::Format(LOCTEXT("KPIHistorySecondsAgo", "{0}s ago"), SecondsAgo));
+		ReadoutLines.Add(FormatTimeAgo(Now - HoveredTime));
 
-		for (const FKPIHistoryGraphSeries& Line : Series)
+		for (int32 SeriesIndex = 0; SeriesIndex < Series.Num(); ++SeriesIndex)
 		{
-			// The value closest to the cursor, if one is close enough
-			const FKPIHistorySample* Closest = nullptr;
-			if (Line.History.IsValid())
+			const FKPIHistoryGraphSeries& Line = Series[SeriesIndex];
+
+			// The point closest to the cursor, if one is close enough
+			const double MaxDistanceSeconds = BucketSeconds > 0.0 ? BucketSeconds : ExpectedIntervalSeconds;
+			const FPlotPoint* Closest = nullptr;
+			for (const FPlotPoint& Point : SeriesPoints[SeriesIndex])
 			{
-				const TRingBuffer<FKPIHistorySample>& Samples = Line.History->GetSamples();
-				for (int32 Index = GetFirstIndexInWindow(Samples, WindowStart); Index < Samples.Num(); ++Index)
+				if (!Closest || FMath::Abs(Point.Time - HoveredTime) < FMath::Abs(Closest->Time - HoveredTime))
 				{
-					if (!Closest || FMath::Abs(Samples[Index].Time - HoveredTime) < FMath::Abs(Closest->Time - HoveredTime))
-					{
-						Closest = &Samples[Index];
-					}
+					Closest = &Point;
 				}
 			}
-			if (Closest && FMath::Abs(Closest->Time - HoveredTime) > ExpectedIntervalSeconds)
+			if (Closest && FMath::Abs(Closest->Time - HoveredTime) > MaxDistanceSeconds)
 			{
 				Closest = nullptr;
 			}
 
-			if (Closest && FMath::IsFinite(Closest->Value))
+			FText Value = LOCTEXT("KPIHistoryNoValue", "-");
+			if (Closest)
 			{
 				DrawMarker(FVector2f(TimeToX(Closest->Time), ValueToY(Closest->Value)), MarkerSize, HoverLayer, Line.Color.GetSpecifiedColor());
+				Value = Closest->Min == Closest->Max
+					? Format(Closest->Value)
+					: FText::Format(LOCTEXT("KPIHistoryAverageReadout", "{0} ({1} - {2})"), Format(Closest->Value), Format(Closest->Min), Format(Closest->Max));
 			}
-
-			const FText Value = Closest ? Format(Closest->Value) : LOCTEXT("KPIHistoryNoValue", "-");
 			ReadoutLines.Add(Line.Label.IsEmpty() ? Value : FText::Format(LOCTEXT("KPIHistoryReadoutLine", "{0}: {1}"), Line.Label, Value));
 		}
 

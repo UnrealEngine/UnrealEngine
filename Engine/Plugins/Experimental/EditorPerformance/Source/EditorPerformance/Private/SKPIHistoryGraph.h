@@ -51,21 +51,19 @@ class SKPIHistoryGraph : public SLeafWidget
 {
 public:
 	using FFormatValue = TFunction<FText(float)>;
+	DECLARE_DELEGATE_OneParam(FOnZoom, float /* WheelDelta */);
 
 	SLATE_BEGIN_ARGS(SKPIHistoryGraph)
 		: _WindowSeconds(600.0f)
 		, _ExpectedIntervalSeconds(1.0f)
-		, _GridSpacingSeconds(60.0f)
 		, _MinAutoMaxValue(1.0f)
 	{}
 		SLATE_ARGUMENT(TArray<FKPIHistoryGraphSeries>, Series)
 		SLATE_ARGUMENT(TOptional<FKPIHistoryGraphBands>, Bands)
 		/** Seconds of history spanning the width of the graph. */
-		SLATE_ARGUMENT(float, WindowSeconds)
+		SLATE_ATTRIBUTE(float, WindowSeconds)
 		/** Seconds between two values of the KPIs. Values further apart than a few intervals leave a gap. */
 		SLATE_ARGUMENT(float, ExpectedIntervalSeconds)
-		/** Seconds between vertical grid lines. The lines scroll with time. 0 draws none. */
-		SLATE_ARGUMENT(float, GridSpacingSeconds)
 		/** Fixed top of the vertical axis. When unset the axis scales to the data. */
 		SLATE_ATTRIBUTE(TOptional<float>, MaxValue)
 		/** Smallest top of the vertical axis when it scales to the data. */
@@ -77,39 +75,43 @@ public:
 		/** Formats values in the hover readout. */
 		SLATE_ARGUMENT(FFormatValue, FormatValue)
 		/** Shown while no KPI has a value inside the window. */
-		SLATE_ARGUMENT(FText, EmptyText)
+		SLATE_ATTRIBUTE(FText, EmptyText)
+		/** Ctrl+mouse wheel over the graph. Unbound, the wheel is left to the parent. */
+		SLATE_EVENT(FOnZoom, OnZoom)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
 
-	/** A duration of the window, such as "10 min" or "10 h", for labels. */
-	static FText FormatWindowDuration(float Seconds);
+	/** A duration such as "45 s", "10 min", "2 h" or "2 h 30 min". */
+	static FText FormatDuration(double Seconds);
 
 	// SWidget interface
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
 	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	// End of SWidget interface
 
 private:
 	EActiveTimerReturnType RefreshGraph(double InCurrentTime, float InDeltaTime);
 	EActiveTimerReturnType AnimatePulse(double InCurrentTime, float InDeltaTime);
+	EActiveTimerReturnType ScrollGraph(double InCurrentTime, float InDeltaTime);
 
 	/** Changes whenever a series gets a new value. */
 	uint64 GetNumRecorded() const;
 
 	TArray<FKPIHistoryGraphSeries> Series;
 	TOptional<FKPIHistoryGraphBands> Bands;
-	float WindowSeconds = 600.0f;
+	TAttribute<float> WindowSeconds;
 	float ExpectedIntervalSeconds = 1.0f;
-	float GridSpacingSeconds = 60.0f;
 	TAttribute<TOptional<float>> MaxValue;
 	float MinAutoMaxValue = 1.0f;
 	TAttribute<TOptional<float>> Threshold;
 	FFormatValue FormatAxisValue;
 	FFormatValue FormatValue;
-	FText EmptyText;
+	TAttribute<FText> EmptyText;
+	FOnZoom OnZoom;
 
 	/** Local space position of the mouse while it hovers the graph. */
 	TOptional<FVector2f> HoveredPosition;
@@ -119,6 +121,10 @@ private:
 
 	/** Last repaint for the passing time. */
 	double LastScrollTime = 0.0;
+
+	/** Seconds per pixel as last painted, so the graph repaints each time it scrolls by a pixel. */
+	mutable double ScrollIntervalSeconds = 1.0;
+	TWeakPtr<FActiveTimerHandle> ScrollTimerHandle;
 
 	/** When the newest value arrived, for the pulse. */
 	double PulseStartTime = -1.0;

@@ -116,6 +116,7 @@ public:
 
 	EState				GetState() const;
 	void				SetValue(float Value);
+	void				SetValue(float Value, double Time);
 	/** Evaluates the current value again without recording it, e.g. after a threshold change. */
 	void				Evaluate();
 	/** Starts or stops recording the values of this KPI, written every SampleIntervalSeconds. */
@@ -207,6 +208,7 @@ public:
 	bool							DeclareKPIHint(FGuid Id, const FText& HintMessage, const FString& DocumentationLink = FString());
 
 	bool							SetKPIValue(FGuid Id, float CurrentValue);
+	bool							SetKPIValue(FGuid Id, float CurrentValue, double Time);
 	/** Debug: replaces every value written to a KPI with this one, until it is reset. */
 	bool							SetKPIValueOverride(FGuid Id, TOptional<float> OverrideValue);
 	bool							SetKPIThreshold(FGuid Id, float ThresholdValue);

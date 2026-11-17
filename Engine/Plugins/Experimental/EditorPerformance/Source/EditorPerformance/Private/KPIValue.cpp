@@ -82,6 +82,12 @@ void FKPIHistory::Add(double Time, float Value)
 		Samples.PopFront();
 	}
 	Samples.Add({ Time, Value });
+
+	// Keep the samples in time order
+	for (int32 Index = Samples.Num() - 1; Index > 0 && Samples[Index - 1].Time > Samples[Index].Time; --Index)
+	{
+		Swap(Samples[Index - 1], Samples[Index]);
+	}
 	NumRecorded++;
 }
 
@@ -104,11 +110,16 @@ void FKPIValue::SetUseHistory(bool bUseHistory, float SampleIntervalSeconds, int
 
 void FKPIValue::SetValue(float Value)
 {
+	SetValue(Value, FPlatformTime::Seconds());
+}
+
+void FKPIValue::SetValue(float Value, double Time)
+{
 	CurrentValue = Value;
 
 	if (History.IsValid())
 	{
-		History->Add(FPlatformTime::Seconds(), Value);
+		History->Add(Time, Value);
 	}
 
 	Evaluate();
@@ -372,12 +383,17 @@ bool FKPIRegistry::InvalidateKPIValue(FGuid Id)
 
 bool FKPIRegistry::SetKPIValue(FGuid Id, float CurrentValue)
 {
+	return SetKPIValue(Id, CurrentValue, FPlatformTime::Seconds());
+}
+
+bool FKPIRegistry::SetKPIValue(FGuid Id, float CurrentValue, double Time)
+{
 	FKPIValue* ExistingValue = Values.Find(Id);
 
 	if (ExistingValue != nullptr)
 	{
 		const float* OverrideValue = ValueOverrides.Find(Id);
-		ExistingValue->SetValue(OverrideValue ? *OverrideValue : CurrentValue);
+		ExistingValue->SetValue(OverrideValue ? *OverrideValue : CurrentValue, Time);
 		return true;
 	}	
 

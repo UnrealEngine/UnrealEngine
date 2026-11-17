@@ -39,6 +39,11 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "TedsEditorPerformanceFactory.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Containers/Queue.h"
+#include "HAL/Event.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
 
 #define LOCTEXT_NAMESPACE "EditorPerformance"
  
@@ -123,8 +128,11 @@ const FText MemoryPressureKPIText = LOCTEXT("MemoryPressure", "Memory Pressure")
 const FName EditorMemoryKPIName = TEXT("Editor Memory");
 const FText EditorMemoryKPIText = LOCTEXT("EditorMemory", "Editor Memory");
 
-const FName EditorWorkingSetKPIName = TEXT("Editor Working Set");
-const FText EditorWorkingSetKPIText = LOCTEXT("EditorWorkingSet", "Editor Working Set");
+const FName EditorCommittedMemoryKPIName = TEXT("Editor Committed Memory");
+const FText EditorCommittedMemoryKPIText = LOCTEXT("EditorCommittedMemory", "Editor Committed Memory");
+
+const FName EditorIdleKPIName = TEXT("Idle");
+const FText EditorIdleKPIText = LOCTEXT("EditorIdle", "Idle");
 
 const FName IdleMemoryGrowthKPIName = TEXT("Idle Memory Growth");
 const FText IdleMemoryGrowthKPIText = LOCTEXT("IdleMemoryGrowth", "Idle Memory Growth");
@@ -150,6 +158,57 @@ float IdleMemoryGrowthKPILimit = 256.0f;
 float DynamicInvalidationKPILimit = 1.0f;
  
 using UE::Editor::EditorPerformance::EditorDiagnosticsTabName;
+
+struct FEditorMemorySample
+{
+	double Time = 0.0;
+	FPlatformMemoryStats Stats;
+};
+
+class FEditorMemorySampler : public FRunnable
+{
+public:
+	explicit FEditorMemorySampler(float InIntervalSeconds)
+		: IntervalMilliseconds(static_cast<uint32>(InIntervalSeconds * 1000.0f))
+	{
+		const bool bIsManualReset = true;
+		StopEvent = FPlatformProcess::GetSynchEventFromPool(bIsManualReset);
+	}
+
+	virtual ~FEditorMemorySampler() override
+	{
+		FPlatformProcess::ReturnSynchEventToPool(StopEvent);
+	}
+
+	void Sample()
+	{
+		Samples.Enqueue({ FPlatformTime::Seconds(), FPlatformMemory::GetStats() });
+	}
+
+	virtual uint32 Run() override
+	{
+		do
+		{
+			Sample();
+		}
+		while (!StopEvent->Wait(IntervalMilliseconds));
+		return 0;
+	}
+
+	virtual void Stop() override
+	{
+		StopEvent->Trigger();
+	}
+
+	/** Filled by the sampler thread, emptied by the game thread. */
+	TQueue<FEditorMemorySample, EQueueMode::Spsc> Samples;
+
+private:
+	uint32 IntervalMilliseconds;
+	FEvent* StopEvent = nullptr;
+};
+
+FEditorPerformanceModule::~FEditorPerformanceModule() = default;
 
 static FString GForceBadKPIState = TEXT("");
 static FAutoConsoleVariableRef CVarForceBadKPIState(
@@ -343,8 +402,8 @@ void FEditorPerformanceModule::InitializeEditor()
 		EditorStallRateKPI			= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorCategoryText, EditorStallRateKPIName, EditorStallRateKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Percent);
 		PIEStallRateKPI				= KPIRegistry.DeclareKPIValue(PIECategoryName, PIECategoryText, PIEStallRateKPIName, PIEStallRateKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Percent);
 
-		KPIRegistry.SetKPIUseHistory(EditorStallRateKPI, true, HighFrequencyUpdateIntervalSeconds);
-		KPIRegistry.SetKPIUseHistory(PIEStallRateKPI, true, HighFrequencyUpdateIntervalSeconds);
+		UseKPIHistory(EditorStallRateKPI);
+		UseKPIHistory(PIEStallRateKPI);
 	}
 
 	// Load the KPI profiles once every KPI is declared and the startup map is open
@@ -374,6 +433,8 @@ void FEditorPerformanceModule::TerminateEditor()
 		GEditor->GetTimerManager()->ClearTimer(LowFrequencyUpdateTimerHandle);
 		GEditor->GetTimerManager()->ClearTimer(HitchSamplerTimerHandle);
 	}
+
+	StopMemorySampler();
 
 	if (UToolMenus* ToolMenus = UToolMenus::TryGet())
 	{
@@ -446,9 +507,18 @@ void FEditorPerformanceModule::InitializeKPIs()
 	}
 	
 	{
-		AvailableMemoryKPI			= KPIRegistry.DeclareKPIValue(MemoryCategoryName, MemoryCategoryText, AvailableMemoryKPIName, AvailableMemoryKPIText, 128.0, NoSetLimit, FKPIValue::GreaterThanOrEqual, FKPIValue::GigaBytes);
 		EditorMemoryKPI				= KPIRegistry.DeclareKPIValue(MemoryCategoryName, MemoryCategoryText, EditorMemoryKPIName, EditorMemoryKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::GigaBytes);
-		EditorWorkingSetKPI			= KPIRegistry.DeclareKPIValue(MemoryCategoryName, MemoryCategoryText, EditorWorkingSetKPIName, EditorWorkingSetKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::GigaBytes);
+		AvailableMemoryKPI			= KPIRegistry.DeclareKPIValue(MemoryCategoryName, MemoryCategoryText, AvailableMemoryKPIName, AvailableMemoryKPIText, 128.0, NoSetLimit, FKPIValue::GreaterThanOrEqual, FKPIValue::GigaBytes);
+
+		const bool bReported = false;
+
+		// Not reported, it is graphed with Editor Memory
+		EditorCommittedMemoryKPI	= KPIRegistry.DeclareKPIValue(MemoryCategoryName, MemoryCategoryText, EditorCommittedMemoryKPIName, EditorCommittedMemoryKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::GigaBytes);
+		KPIRegistry.SetKPIEnabled(EditorCommittedMemoryKPI, bReported);
+
+		// 1 while the editor is idle. Not reported, it only shades the idle periods of the Editor Memory graph
+		EditorIdleKPI				= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorCategoryText, EditorIdleKPIName, EditorIdleKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Number);
+		KPIRegistry.SetKPIEnabled(EditorIdleKPI, bReported);
 
 		FKPIValue MemoryPressureKPIValue = FKPIValue(MemoryCategoryName, MemoryCategoryText, MemoryPressureKPIName, MemoryPressureKPIText, FKPIValue::ESeverity::Critical,
 										(int)FGenericPlatformMemoryStats::EMemoryPressureStatus::Nominal, MemoryPressureKPILimit,
@@ -462,9 +532,9 @@ void FEditorPerformanceModule::InitializeKPIs()
 		KPIRegistry.SetKPIEnabled(IdleMemoryGrowthKPI, GIdleMemoryGrowthEnable);
 	}
 
-	for (const FGuid& HistoryKPI : { AvailableMemoryKPI, MemoryPressureKPI, EditorMemoryKPI, EditorWorkingSetKPI, EditorHitchRateKPI, PIEHitchRateKPI })
+	for (const FGuid& HistoryKPI : { AvailableMemoryKPI, MemoryPressureKPI, EditorMemoryKPI, EditorCommittedMemoryKPI, EditorIdleKPI, EditorHitchRateKPI, PIEHitchRateKPI })
 	{
-		KPIRegistry.SetKPIUseHistory(HistoryKPI, true, HighFrequencyUpdateIntervalSeconds);
+		UseKPIHistory(HistoryKPI);
 	}
 
 	{
@@ -651,6 +721,46 @@ void FEditorPerformanceModule::InitializeKPIs()
 
 extern ENGINE_API float GAverageFPS;
 
+void FEditorPerformanceModule::UseKPIHistory(FGuid KPIId)
+{
+	const bool bUseHistory = true;
+	const int32 Capacity = FMath::RoundToInt(KPIHistorySeconds / HighFrequencyUpdateIntervalSeconds);
+	KPIRegistry.SetKPIUseHistory(KPIId, bUseHistory, HighFrequencyUpdateIntervalSeconds, Capacity);
+}
+
+void FEditorPerformanceModule::StartMemorySampler()
+{
+	if (!MemorySampler.IsValid())
+	{
+		MemorySampler = MakeUnique<FEditorMemorySampler>(HighFrequencyUpdateIntervalSeconds);
+		MemorySamplerThread.Reset(FRunnableThread::Create(MemorySampler.Get(), TEXT("EditorPerformanceMemorySampler"), 0, TPri_Normal));
+	}
+}
+
+void FEditorPerformanceModule::StopMemorySampler()
+{
+	// Destroying the thread stops it and waits for it, so it goes before the sampler it runs
+	MemorySamplerThread.Reset();
+	MemorySampler.Reset();
+	LatestMemoryStats.Reset();
+}
+
+void FEditorPerformanceModule::WriteMemorySamples()
+{
+	// Written with the time they were measured, so a stall of the game thread leaves no gap
+	FEditorMemorySample Sample;
+	while (MemorySampler.IsValid() && MemorySampler->Samples.Dequeue(Sample))
+	{
+		constexpr double BytesPerGigaByte = 1024.0 * 1024.0 * 1024.0;
+		KPIRegistry.SetKPIValue(AvailableMemoryKPI, static_cast<float>(static_cast<double>(Sample.Stats.AvailablePhysical) / BytesPerGigaByte), Sample.Time);
+		KPIRegistry.SetKPIValue(MemoryPressureKPI, static_cast<float>(Sample.Stats.GetMemoryPressureStatus()), Sample.Time);
+		KPIRegistry.SetKPIValue(EditorMemoryKPI, static_cast<float>(static_cast<double>(Sample.Stats.UsedPhysical) / BytesPerGigaByte), Sample.Time);
+		// UsedVirtual also counts the reserved address space on Linux and Mac
+		KPIRegistry.SetKPIValue(EditorCommittedMemoryKPI, static_cast<float>(static_cast<double>(Sample.Stats.UsedVirtual) / BytesPerGigaByte), Sample.Time);
+		LatestMemoryStats = Sample.Stats;
+	}
+}
+
 void FEditorPerformanceModule::HitchSamplerCallback()
 {
 	static uint32 SampleCount = 0;
@@ -703,19 +813,24 @@ void FEditorPerformanceModule::UpdateKPIsHighFrequency()
 
 	if (EditorPerformanceSettings && EditorPerformanceSettings->bEnableEditorPeformanceTool == false)
 	{
+		StopMemorySampler();
 		return;
 	}
 
-	// Gather memory stats
-	const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
-	KPIRegistry.SetKPIValue(AvailableMemoryKPI, static_cast<float>(MemoryStats.AvailablePhysical) / (1024.0f * 1024.0f * 1024.0f));
-	KPIRegistry.SetKPIValue(MemoryPressureKPI, static_cast<float>(MemoryStats.GetMemoryPressureStatus()));
+	StartMemorySampler();
+	// Without threads, the memory is sampled here instead
+	if (MemorySamplerThread == nullptr)
+	{
+		MemorySampler->Sample();
+	}
+	WriteMemorySamples();
 
-	// UsedVirtual also counts the reserved address space on Linux and Mac
-	KPIRegistry.SetKPIValue(EditorMemoryKPI, static_cast<float>(MemoryStats.UsedVirtual) / (1024.0f * 1024.0f * 1024.0f));
-	KPIRegistry.SetKPIValue(EditorWorkingSetKPI, static_cast<float>(MemoryStats.UsedPhysical) / (1024.0f * 1024.0f * 1024.0f));
-
-	UpdateIdleMemoryKPI(MemoryStats);
+	const bool bIsEditorIdle = UpdateIsEditorIdle();
+	KPIRegistry.SetKPIValue(EditorIdleKPI, bIsEditorIdle ? 1.0f : 0.0f);
+	if (LatestMemoryStats.IsSet())
+	{
+		UpdateIdleMemoryKPI(LatestMemoryStats.GetValue(), bIsEditorIdle);
+	}
 
 	// Update stats that may have been captures before initialization
 	KPIRegistry.SetKPIValue(EditorPluginCountKPI, (float)TotalPluginCount);
@@ -1105,13 +1220,8 @@ bool FEditorPerformanceModule::IsEditorBusy() const
 	return false;
 }
 
-void FEditorPerformanceModule::UpdateIdleMemoryKPI(const FPlatformMemoryStats& MemoryStats)
+bool FEditorPerformanceModule::UpdateIsEditorIdle()
 {
-	if (!GIdleMemoryGrowthEnable)
-	{
-		return;
-	}
-
 	const double CurrentTime = FPlatformTime::Seconds();
 
 	// Limitation: IsEditorBusy sees only the activity in progress at this sample.
@@ -1124,7 +1234,17 @@ void FEditorPerformanceModule::UpdateIdleMemoryKPI(const FPlatformMemoryStats& M
 	// The editor must stay quiet for a while after the last user input or activity before we measure
 	const double LastInputSeconds = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetLastUserInteractionTime() : 0.0;
 	const double LastActivitySeconds = FMath::Max(LastEditorBusySeconds, LastInputSeconds);
-	if (CurrentTime - LastActivitySeconds < IdleSettleSeconds)
+	return CurrentTime - LastActivitySeconds >= IdleSettleSeconds;
+}
+
+void FEditorPerformanceModule::UpdateIdleMemoryKPI(const FPlatformMemoryStats& MemoryStats, bool bIsEditorIdle)
+{
+	if (!GIdleMemoryGrowthEnable)
+	{
+		return;
+	}
+
+	if (!bIsEditorIdle)
 	{
 		// We add the growth from the last idle sample because MemoryStats now holds what the user just allocated
 		TotalIdleGrowthBytes += LastIdleGrowthBytes;

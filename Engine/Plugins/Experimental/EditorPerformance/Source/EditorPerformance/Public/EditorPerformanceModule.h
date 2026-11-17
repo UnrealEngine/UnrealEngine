@@ -12,6 +12,8 @@
 
 #define UE_API EDITORPERFORMANCE_API
 
+class FEditorMemorySampler;
+class FRunnableThread;
 class FSpawnTabArgs;
 class SDockTab;
 class SWidget;
@@ -52,6 +54,8 @@ public:
 	 */
 	UE_API virtual void ShutdownModule() override;
 
+	virtual ~FEditorPerformanceModule() override;
+
 	UE_API TSharedRef<SWidget> CreateStatusBarWidget();
 	UE_API void ShowPerformanceReportTab();
 
@@ -88,8 +92,14 @@ private:
 	void UpdateKPIsHighFrequency();
 	void UpdateKPIsLowFrequency();
 	void HitchSamplerCallback();
+	void StartMemorySampler();
+	void StopMemorySampler();
+	void WriteMemorySamples();
 
-	void UpdateIdleMemoryKPI(const FPlatformMemoryStats& MemoryStats);
+	void UseKPIHistory(FGuid KPIId);
+
+	bool UpdateIsEditorIdle();
+	void UpdateIdleMemoryKPI(const FPlatformMemoryStats& MemoryStats, bool bIsEditorIdle);
 	bool IsEditorBusy() const;
 
 	void DebugForceKPIIntoBadStateIfNeeded();
@@ -167,7 +177,8 @@ private:
 	FGuid							AvailableMemoryKPI;
 	FGuid							MemoryPressureKPI;
 	FGuid							EditorMemoryKPI;
-	FGuid							EditorWorkingSetKPI;
+	FGuid							EditorCommittedMemoryKPI;
+	FGuid							EditorIdleKPI;
 	FGuid							IdleMemoryGrowthKPI;
 	FGuid							DynamicInvalidationKPI;
 
@@ -178,6 +189,14 @@ private:
 	/** Editor.PerformanceKPI.ForceValue as last applied, and the KPIs it overrides. */
 	FString							AppliedForceKPIValue;
 	TArray<FGuid>					ForcedValueKPIs;
+
+	/** Samples the memory on its own thread, so the memory KPIs keep sampling while the game thread is busy. */
+	TUniquePtr<FEditorMemorySampler>	MemorySampler;
+	TUniquePtr<FRunnableThread>		MemorySamplerThread;
+	/** The newest sample, as FPlatformMemory::GetStats is not thread safe on Mac. */
+	TOptional<FPlatformMemoryStats>	LatestMemoryStats;
+
+	const float						KPIHistorySeconds = 4.0f * 3600.0f;
 };
 
 

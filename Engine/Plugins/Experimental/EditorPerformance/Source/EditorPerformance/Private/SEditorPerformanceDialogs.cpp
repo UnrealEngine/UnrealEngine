@@ -382,8 +382,17 @@ namespace UE::EditorPerformance::Private
 			AvailableMemory.MaxValue = FMath::Max(static_cast<float>(static_cast<double>(FPlatformMemory::GetConstants().TotalPhysical) / (1024.0 * 1024.0 * 1024.0)), 1.0f);
 
 			FKPIGraphLayout& EditorMemory = Result.AddDefaulted_GetRef();
-			EditorMemory.Lines.Add({ TEXT("Memory_Editor_Memory"), LOCTEXT("EditorCommittedMemorySeries", "Committed"), FStyleColors::AccentPurple, true });
-			EditorMemory.Lines.Add({ TEXT("Memory_Editor_Working_Set"), LOCTEXT("EditorWorkingSetSeries", "Working set"), FStyleColors::AccentPink, false });
+			EditorMemory.Lines.Add({ TEXT("Memory_Editor_Memory"), LOCTEXT("EditorWorkingSetSeries", "Working set"), FStyleColors::AccentPurple, true });
+			EditorMemory.Lines.Add({ TEXT("Memory_Editor_Committed_Memory"), LOCTEXT("EditorCommittedMemorySeries", "Committed"), FStyleColors::AccentPink, false });
+			EditorMemory.BandsKPIPath = TEXT("Editor_Idle");
+			EditorMemory.GetBand = [](float Value) -> TOptional<FKPIHistoryGraphBand>
+			{
+				if (Value >= 0.5f)
+				{
+					return FKPIHistoryGraphBand{ FStyleColors::AccentGreen.GetSpecifiedColor().CopyWithNewOpacity(0.12f), LOCTEXT("EditorIdleBand", "Idle") };
+				}
+				return TOptional<FKPIHistoryGraphBand>();
+			};
 
 			FKPIGraphLayout& EditorHitchRate = Result.AddDefaulted_GetRef();
 			EditorHitchRate.Lines.Add({ TEXT("Editor_Hitch_Rate"), LOCTEXT("HitchRateSeries", "Hitch rate"), FStyleColors::AccentOrange, true });
@@ -422,6 +431,13 @@ namespace UE::EditorPerformance::Private
 			}
 		}
 		return false;
+	}
+
+	/** Seconds shown by the graphs zoomed in or out, by KPI path, kept for the session. */
+	TMap<FName, float>& GetKPIGraphWindows()
+	{
+		static TMap<FName, float> WindowSeconds;
+		return WindowSeconds;
 	}
 
 	TSharedPtr<const FKPIHistory> FindKPIHistory(const FKPIRegistry& KPIRegistry, FName KPIPath)
@@ -481,11 +497,25 @@ namespace UE::EditorPerformance::Private
 		const FGuid KPIId = KPIValue.Id;
 		const FKPIRegistry* KPIRegistryPtr = &KPIRegistry;
 
-		const float WindowSeconds = float(History->GetCapacity()) * History->GetSampleIntervalSeconds();
+		// Shows the last 10 minutes. A longer history can be zoomed, from a minute to the whole history
+		const FName KPIPath = KPIValue.Path;
+		const float WholeWindowSeconds = float(History->GetCapacity()) * History->GetSampleIntervalSeconds();
+		const float DefaultWindowSeconds = FMath::Min(600.0f, WholeWindowSeconds);
+		const float MinWindowSeconds = FMath::Min(60.0f, DefaultWindowSeconds);
+		const bool bCanZoom = WholeWindowSeconds > DefaultWindowSeconds;
+		auto GetWindowSeconds = [KPIPath, DefaultWindowSeconds]()
+		{
+			const float* WindowSeconds = GetKPIGraphWindows().Find(KPIPath);
+			return WindowSeconds ? *WindowSeconds : DefaultWindowSeconds;
+		};
+		auto SetWindowSeconds = [KPIPath, MinWindowSeconds, WholeWindowSeconds](float WindowSeconds)
+		{
+			GetKPIGraphWindows().Add(KPIPath, FMath::Clamp(WindowSeconds, MinWindowSeconds, WholeWindowSeconds));
+		};
 
 		SKPIHistoryGraph::FArguments GraphArgs;
 		GraphArgs
-			.WindowSeconds(WindowSeconds)
+			.WindowSeconds_Lambda(GetWindowSeconds)
 			.ExpectedIntervalSeconds(History->GetSampleIntervalSeconds())
 			.MinAutoMaxValue(DisplayType == FKPIValue::Percent ? 10.0f : 1.0f)
 			.Threshold(TAttribute<TOptional<float>>::CreateLambda([KPIRegistryPtr, KPIId]() -> TOptional<float>
@@ -502,7 +532,7 @@ namespace UE::EditorPerformance::Private
 
 		const FKPIGraphLayout* Layout = FindKPIGraphLayout(KPIValue.Path);
 		const FText EmptyTextFormat = Layout && !Layout->EmptyTextFormat.IsEmpty() ? Layout->EmptyTextFormat : LOCTEXT("KPIHistoryEmpty", "Not measured in the last {0}");
-		GraphArgs.EmptyText(FText::Format(EmptyTextFormat, SKPIHistoryGraph::FormatWindowDuration(WindowSeconds)));
+		GraphArgs.EmptyText_Lambda([EmptyTextFormat, GetWindowSeconds]() { return FText::Format(EmptyTextFormat, SKPIHistoryGraph::FormatDuration(GetWindowSeconds())); });
 
 		TArray<FKPIHistoryGraphSeries> Series;
 		if (Layout)
@@ -532,8 +562,68 @@ namespace UE::EditorPerformance::Private
 			Series.Add({ KPIValue.DisplayName, FStyleColors::AccentBlue, true, History });
 		}
 
+		if (bCanZoom)
+		{
+			GraphArgs.OnZoom_Lambda([GetWindowSeconds, SetWindowSeconds](float WheelDelta)
+			{
+				SetWindowSeconds(GetWindowSeconds() * FMath::Pow(0.8f, WheelDelta));
+			});
+		}
+
 		GraphArgs.Series(MoveTemp(Series));
-		return SArgumentNew(GraphArgs, SKPIHistoryGraph);
+		const TSharedRef<SKPIHistoryGraph> Graph = SArgumentNew(GraphArgs, SKPIHistoryGraph);
+
+		const TSharedRef<SWidget> GraphBox = SNew(SBox)
+			.HeightOverride(120.f)
+			[
+				Graph
+			];
+
+		if (!bCanZoom)
+		{
+			return GraphBox;
+		}
+
+		// Presets of how far back the graph goes, up to the whole history
+		const TWeakPtr<SKPIHistoryGraph> WeakGraph = Graph;
+		// Same font as the axis labels of the graph
+		static const FTextBlockStyle ZoomTextStyle = FTextBlockStyle(FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallButtonText"))
+			.SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 8));
+		TSharedRef<SSegmentedControl<int32>> ZoomControl = SNew(SSegmentedControl<int32>)
+			.TextStyle(&ZoomTextStyle)
+			.UniformPadding(FMargin(6.f, 1.f))
+			.ToolTipText(LOCTEXT("KPIHistoryZoomToolTip", "How far back the graph goes. Ctrl+mouse wheel over the graph zooms in finer steps."))
+			.Value_Lambda([GetWindowSeconds]() { return FMath::RoundToInt(GetWindowSeconds()); })
+			.OnValueChanged_Lambda([SetWindowSeconds, WeakGraph](int32 WindowSeconds)
+			{
+				SetWindowSeconds(static_cast<float>(WindowSeconds));
+				if (TSharedPtr<SKPIHistoryGraph> PinnedGraph = WeakGraph.Pin())
+				{
+					PinnedGraph->Invalidate(EInvalidateWidgetReason::Paint);
+				}
+			});
+		for (const int32 PresetSeconds : { 60, 600, 3600, 4 * 3600 })
+		{
+			if (static_cast<float>(PresetSeconds) >= MinWindowSeconds && static_cast<float>(PresetSeconds) <= WholeWindowSeconds)
+			{
+				ZoomControl->AddSlot(PresetSeconds)
+					.Text(SKPIHistoryGraph::FormatDuration(PresetSeconds));
+			}
+		}
+
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.HAlign(HAlign_Left)
+			.Padding(0.f, 0.f, 0.f, 4.f)
+			[
+				ZoomControl
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				GraphBox
+			];
 	}
 }
 
@@ -951,11 +1041,7 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 						.BorderBackgroundColor(RowBackground)
 						.Padding(FMargin(ColumnMargin, 4.f))
 						[
-							SNew(SBox)
-							.HeightOverride(120.f)
-							[
-								UE::EditorPerformance::Private::CreateKPIHistoryGraph(EditorPerfModule.GetKPIRegistry(), KPIValue)
-							]
+							UE::EditorPerformance::Private::CreateKPIHistoryGraph(EditorPerfModule.GetKPIRegistry(), KPIValue)
 						]
 					]
 				];
