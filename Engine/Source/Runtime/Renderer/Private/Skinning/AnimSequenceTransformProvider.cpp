@@ -2246,6 +2246,12 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 	BoneHierarchyAllocator.Consolidate();
 	BoneMaskAllocator.Consolidate();
 
+	// Per-pose bounds exist only once their shape set has spans; allocate them before anything decides whether to evaluate them.
+	for (FBoundsShapeSet* ShapeSet : BoundsShapeSetsToUpload)
+	{
+		AllocateBoundsShapeSpans(*ShapeSet);
+	}
+
 	uint32 MaxTotalActiveTracks = 0;
 	uint32 BoundsSequenceReferenceCount = 0;
 	uint32 NumPerPoseBounds = 0;
@@ -2275,11 +2281,6 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 	TrackUpdateRequests.Reserve(MaxTotalActiveTracks);
 	TArray<FBoundsDispatchRequest, SceneRenderingAllocator> BoundsRequests;
 	TArray<FBoundsDispatchRequest, SceneRenderingAllocator> FailedBoundsRequests;
-
-	for (FBoundsShapeSet* ShapeSet : BoundsShapeSetsToUpload)
-	{
-		AllocateBoundsShapeSpans(*ShapeSet);
-	}
 
 	struct FLODUploadRequest
 	{
@@ -3669,32 +3670,22 @@ void FAnimSequenceTransformProvider::AllocateBoundsShapeSpans(FBoundsShapeSet& S
 		return;
 	}
 
-	bool bAllocated = false;
-
 	if (!ShapeSet.BufferAllocation.IsValid())
 	{
 		ShapeSet.BufferAllocation.Count = ShapeSet.NumShapes;
 		ShapeSet.BufferAllocation.Offset = BoundsShapeAllocator.Allocate(ShapeSet.BufferAllocation.Count);
-		bAllocated = true;
 	}
 
 	if (!ShapeSet.DenseBoneBufferAllocation.IsValid())
 	{
 		ShapeSet.DenseBoneBufferAllocation.Count = ShapeSet.DenseBoneData.Num();
 		ShapeSet.DenseBoneBufferAllocation.Offset = BoundsBoneAllocator.Allocate(ShapeSet.DenseBoneBufferAllocation.Count);
-		bAllocated = true;
 	}
 
 	if (!ShapeSet.ShapeRanges.IsEmpty() && !ShapeSet.RangeBufferAllocation.IsValid())
 	{
 		ShapeSet.RangeBufferAllocation.Count = ShapeSet.ShapeRanges.Num();
 		ShapeSet.RangeBufferAllocation.Offset = BoundsShapeRangeAllocator.Allocate(ShapeSet.RangeBufferAllocation.Count);
-		bAllocated = true;
-	}
-
-	if (bAllocated)
-	{
-		BoundsShapeSetsToUpload.Add(&ShapeSet);
 	}
 }
 
