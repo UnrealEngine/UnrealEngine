@@ -31,8 +31,8 @@ END_SHADER_PARAMETER_STRUCT()
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheSamplingParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheCommonParameters, CommonParameters)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenWorldCacheHashKeys)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float3>, LumenWorldCacheLighting)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float3>, LumenWorldCacheIndirectLighting)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, LumenWorldCacheLighting)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, LumenWorldCacheIndirectLighting)
 END_SHADER_PARAMETER_STRUCT()
 
 // Per-view frame temporary data
