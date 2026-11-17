@@ -95,6 +95,11 @@ class FHZBBuildCS : public FGlobalShader
 		{
 			return false;
 		}
+		// Only Nanite supplies a visibility buffer.
+		if (PermutationVector.Get<FDimVisBufferFormat>() != 0 && !DoesPlatformSupportNanite(Parameters.Platform))
+		{
+			return false;
+		}
 
 		return true;
 	}
