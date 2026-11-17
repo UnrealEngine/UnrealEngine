@@ -183,17 +183,31 @@ void FClothPaintTool_Gradient::Render(USkeletalMeshComponent* InComponent, IMesh
 	
 	const FMatrix ComponentToWorldMatrix = InComponent->GetComponentTransform().ToMatrixWithScale();
 	
+	// the picked points index geometry that is rebuilt every tick and emptied when the selection is no longer paintable
+	// so make sure we only draw the ones the current geometry can still address
+	const TArray<FVector>& MeshVertices = InAdapter->GetMeshVertices();
+
 	for (const int32& Index : GradientStartIndices)
 	{
+		if (!MeshVertices.IsValidIndex(Index))
+		{
+			continue;
+		}
+
 		FVector Vertex;
 		InAdapter->GetVertexPosition(Index, Vertex);
 
 		const FVector WorldPositionVertex = ComponentToWorldMatrix.TransformPosition(Vertex);
 		PDI->DrawPoint(WorldPositionVertex, FLinearColor::Green, VertexPointSize, SDPG_World);
 	}
-	
+
 	for (const int32& Index : GradientEndIndices)
 	{
+		if (!MeshVertices.IsValidIndex(Index))
+		{
+			continue;
+		}
+
 		FVector Vertex;
 		InAdapter->GetVertexPosition(Index, Vertex);
 
@@ -383,6 +397,17 @@ void FClothPaintTool_Gradient::ApplyGradient()
 	}
 
 	FClothMeshPaintAdapter* Adapter = (FClothMeshPaintAdapter*)SharedAdapter.Get();
+
+	// the picked points may outlive the geometry they were picked on
+	// so make sure we drop the ones the current mesh cannot address before applying anything
+	const TArray<FVector>& MeshVertices = Adapter->GetMeshVertices();
+	GradientStartIndices.RemoveAll([&MeshVertices](int32 Index) { return !MeshVertices.IsValidIndex(Index); });
+	GradientEndIndices.RemoveAll([&MeshVertices](int32 Index) { return !MeshVertices.IsValidIndex(Index); });
+
+	if(!CanApplyGradient())
+	{
+		return;
+	}
 
 	{
 		FScopedTransaction Transaction(LOCTEXT("ApplyGradientTransaction", "Apply gradient"));

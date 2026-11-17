@@ -619,6 +619,18 @@ void FClothPainter::OnAssetSelectionChanged(UClothingAssetCommon* InNewSelectedA
 	SkeletalMeshComponent->SetMeshSectionVisibilityForCloth(SkeletalMeshComponent->SelectedClothingGuidForPainting, true);
 	SkeletalMeshComponent->SelectedClothingGuidForPainting = FGuid();
 	SkeletalMeshComponent->bDisableClothSimulation = false;
+
+	// the adapter geometry is emptied on the next Tick and the asset it points at may be deleted
+	// so make sure we clear the selection and let the tools drop any state still indexing into it
+	if(ClothAdapter.IsValid())
+	{
+		ClothAdapter->SetSelectedClothingAsset(FGuid(), INDEX_NONE, INDEX_NONE);
+	}
+
+	for(TSharedPtr<FClothPaintToolBase> Tool : Tools)
+	{
+		Tool->OnMeshChanged();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE // "ClothPainter"
