@@ -129,6 +129,10 @@ using namespace std;
 #pragma warning(disable : 4242)
 #pragma warning(disable : 4244)
 #pragma float_control(precise, on, push)
+#if !defined(__clang__)
+// Keep FMA contraction off even under /fp:fast. Shewchuk's exactness proofs assume every operation is rounded separately. float_control(pop) restores the setting.
+#pragma fp_contract(off)
+#endif
 #endif
 
 

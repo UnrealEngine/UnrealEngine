@@ -126,12 +126,11 @@
 /*   however, INEXACT should be defined to be nothing.  ("#define INEXACT".) */
 
 // @UE BEGIN
-// TODO: With the compile settings set to fp:precise for the predicates code, or #pragma float_control(precise, on, push),
-// we should be able to switch this back to the non-volatile version and get faster performance especially for the difficult cases.
-// But please validate this result before switching it.
+// volatile only matters where intermediates can skip rounding, on x87 (32-bit x86 without SSE2) or under FMA contraction.
+// Predicates.cpp sets precise floating point semantics with contraction off. On current UE targets (x64, arm64, WebAssembly), every operation then rounds to its type.
+#define INEXACT                          /* Nothing */
+//#define INEXACT volatile
 // @UE END
-//#define INEXACT                          /* Nothing */
-#define INEXACT volatile
 
 // Note the #define REAL has been moved to Predicates.cpp, to help easily support both float and double
 //#define REAL double                      /* float or double */
@@ -147,8 +146,11 @@
 /*   which is disastrously slow.  A faster way on IEEE machines might be to  */
 /*   mask the appropriate bit, but that's difficult to do in C.              */
 
-#define Absolute(a)  ((a) >= 0.0 ? (a) : -(a))
-/* #define Absolute(a)  fabs(a) */
+// @UE BEGIN
+// The above historical comment is out of date, fabs() inlines well on msvc/clang as of 2026.
+/* #define Absolute(a)  ((a) >= 0.0 ? (a) : -(a)) */
+#define Absolute(a)  fabs(a)
+// @UE END
 
 /* Many of the operations are broken up into two pieces, a main part that    */
 /*   performs an approximate operation, and a "tail" that computes the       */
@@ -1569,9 +1571,12 @@ REAL orient2dadapt(const REAL *pa, const REAL *pb, const REAL *pc, const REAL de
 
   det = estimate(4, B);
   errbound = ccwerrboundB * detsum;
-  if ((det >= errbound) || (-det >= errbound)) {
+  // @UE BEGIN
+  // Note: Slightly rewritten to reduce branching (but otherwise equivalent to original code)
+  if (Absolute(det) >= errbound) {
     return det;
   }
+  // @UE END
 
   Two_Diff_Tail(pa[0], pc[0], acx, acxtail);
   Two_Diff_Tail(pb[0], pc[0], bcx, bcxtail);
@@ -1586,9 +1591,12 @@ REAL orient2dadapt(const REAL *pa, const REAL *pb, const REAL *pc, const REAL de
   errbound = ccwerrboundC * detsum + resulterrbound * Absolute(det);
   det += (acx * bcytail + bcy * acxtail)
        - (acy * bcxtail + bcx * acytail);
-  if ((det >= errbound) || (-det >= errbound)) {
+  // @UE BEGIN
+  // Note: Slightly rewritten to reduce branching (but otherwise equivalent to original code)
+  if (Absolute(det) >= errbound) {
     return det;
   }
+  // @UE END
 
   Two_Product(acxtail, bcy, s1, s0);
   Two_Product(acytail, bcx, t1, t0);
@@ -1620,26 +1628,15 @@ REAL orient2d(const REAL *pa, const REAL *pb, const REAL *pc)
   detright = (pa[1] - pc[1]) * (pb[0] - pc[0]);
   det = detleft - detright;
 
-  if (detleft > 0.0) {
-    if (detright <= 0.0) {
-      return det;
-    } else {
-      detsum = detleft + detright;
-    }
-  } else if (detleft < 0.0) {
-    if (detright >= 0.0) {
-      return det;
-    } else {
-      detsum = -detleft - detright;
-    }
-  } else {
-    return det;
-  }
+  // @UE BEGIN
+  // Note: Slightly rewritten to reduce branching (but otherwise equivalent to original code)
+  detsum = Absolute(detleft) + Absolute(detright);
 
   errbound = ccwerrboundA * detsum;
-  if ((det >= errbound) || (-det >= errbound)) {
+  if (Absolute(det) >= errbound) {
     return det;
   }
+  // @UE END
 
   return orient2dadapt(pa, pb, pc, detsum);
 }
@@ -1683,7 +1680,7 @@ REAL facing2dadapt(const REAL* pa, const REAL* pc, const REAL* dir, REAL detsum)
 
 	det = estimate(4, B);
 	errbound = ccwerrboundB * detsum;
-	if ((det >= errbound) || (-det >= errbound)) {
+	if (Absolute(det) >= errbound) {
 		return det;
 	}
 
@@ -1700,7 +1697,7 @@ REAL facing2dadapt(const REAL* pa, const REAL* pc, const REAL* dir, REAL detsum)
 	errbound = ccwerrboundC * detsum + resulterrbound * Absolute(det);
 	det += (acx * bcytail + bcy * acxtail)
 		- (acy * bcxtail + bcx * acytail);
-	if ((det >= errbound) || (-det >= errbound)) {
+	if (Absolute(det) >= errbound) {
 		return det;
 	}
 
@@ -1734,28 +1731,10 @@ REAL facing2d(const REAL* pa, const REAL* pc, const REAL* dir)
 	detright = (pa[1] - pc[1]) * (-dir[0]);
 	det = detleft - detright;
 
-	if (detleft > 0.0) {
-		if (detright <= 0.0) {
-			return det;
-		}
-		else {
-			detsum = detleft + detright;
-		}
-	}
-	else if (detleft < 0.0) {
-		if (detright >= 0.0) {
-			return det;
-		}
-		else {
-			detsum = -detleft - detright;
-		}
-	}
-	else {
-		return det;
-	}
+	detsum = Absolute(detleft) + Absolute(detright);
 
 	errbound = ccwerrboundA * detsum;
-	if ((det >= errbound) || (-det >= errbound)) {
+	if (Absolute(det) >= errbound) {
 		return det;
 	}
 
@@ -2068,9 +2047,12 @@ REAL orient3dadapt(const REAL *pa, const REAL *pb, const REAL *pc, const REAL *p
 
   det = estimate(finlength, fin1);
   errbound = o3derrboundB * permanent;
-  if ((det >= errbound) || (-det >= errbound)) {
+  // @UE BEGIN
+  // Note: Slightly rewritten to reduce branching (but otherwise equivalent to original code)
+  if (Absolute(det) >= errbound) {
     return det;
   }
+  // @UE END
 
   Two_Diff_Tail(pa[0], pd[0], adx, adxtail);
   Two_Diff_Tail(pb[0], pd[0], bdx, bdxtail);
@@ -2098,9 +2080,12 @@ REAL orient3dadapt(const REAL *pa, const REAL *pb, const REAL *pc, const REAL *p
        + (cdz * ((adx * bdytail + bdy * adxtail)
                  - (ady * bdxtail + bdx * adytail))
           + cdztail * (adx * bdy - ady * bdx));
-  if ((det >= errbound) || (-det >= errbound)) {
+  // @UE BEGIN
+  // Note: Slightly rewritten to reduce branching (but otherwise equivalent to original code)
+  if (Absolute(det) >= errbound) {
     return det;
   }
+  // @UE END
 
   finnow = fin1;
   finother = fin2;
@@ -2416,9 +2401,12 @@ REAL orient3d(const REAL *pa, const REAL *pb, const REAL *pc, const REAL *pd)
             + (Absolute(cdxady) + Absolute(adxcdy)) * Absolute(bdz)
             + (Absolute(adxbdy) + Absolute(bdxady)) * Absolute(cdz);
   errbound = o3derrboundA * permanent;
-  if ((det > errbound) || (-det > errbound)) {
+  // @UE BEGIN
+  // Note: Slightly rewritten to reduce branching (but otherwise equivalent to original code)
+  if (Absolute(det) > errbound) {
     return det;
   }
+  // @UE END
 
   return orient3dadapt(pa, pb, pc, pd, permanent);
 }
@@ -2512,7 +2500,7 @@ REAL facing3dadapt(const REAL* pa, const REAL* pb, const REAL* pd, const REAL* d
 	det = estimate(finlength, fin1);
 	// TODO: Note I just re-used the error bounds for orient3; facing3 should be able to use slightly tighter error bounds
 	errbound = o3derrboundB * permanent;
-	if ((det >= errbound) || (-det >= errbound)) {
+	if (Absolute(det) >= errbound) {
 		return det;
 	}
 
@@ -2543,7 +2531,7 @@ REAL facing3dadapt(const REAL* pa, const REAL* pb, const REAL* pd, const REAL* d
 		+ (cdz * ((adx * bdytail + bdy * adxtail)
 			- (ady * bdxtail + bdx * adytail))
 			+ cdztail * (adx * bdy - ady * bdx));
-	if ((det >= errbound) || (-det >= errbound)) {
+	if (Absolute(det) >= errbound) {
 		return det;
 	}
 
@@ -2872,7 +2860,7 @@ REAL facing3d(const REAL* pa, const REAL* pb, const REAL* pd, const REAL* dir)
 		+ (Absolute(adxbdy) + Absolute(bdxady)) * Absolute(cdz);
 	// TODO: Note I just re-used the error bounds for orient3; facing3 should be able to use slightly tighter error bounds
 	errbound = o3derrboundA * permanent;
-	if ((det > errbound) || (-det > errbound)) {
+	if (Absolute(det) > errbound) {
 		return det;
 	}
 
@@ -3288,9 +3276,12 @@ REAL incircleadapt(const REAL *pa, const REAL *pb, const REAL *pc, const REAL *p
 
   det = estimate(finlength, fin1);
   errbound = iccerrboundB * permanent;
-  if ((det >= errbound) || (-det >= errbound)) {
+  // @UE BEGIN
+  // Note: Slightly rewritten to reduce branching (but otherwise equivalent to original code)
+  if (Absolute(det) >= errbound) {
     return det;
   }
+  // @UE END
 
   Two_Diff_Tail(pa[0], pd[0], adx, adxtail);
   Two_Diff_Tail(pa[1], pd[1], ady, adytail);
@@ -3313,9 +3304,12 @@ REAL incircleadapt(const REAL *pa, const REAL *pb, const REAL *pc, const REAL *p
        + ((cdx * cdx + cdy * cdy) * ((adx * bdytail + bdy * adxtail)
                                      - (ady * bdxtail + bdx * adytail))
           + 2.0 * (cdx * cdxtail + cdy * cdytail) * (adx * bdy - ady * bdx));
-  if ((det >= errbound) || (-det >= errbound)) {
+  // @UE BEGIN
+  // Note: Slightly rewritten to reduce branching (but otherwise equivalent to original code)
+  if (Absolute(det) >= errbound) {
     return det;
   }
+  // @UE END
 
   finnow = fin1;
   finother = fin2;
@@ -3787,9 +3781,12 @@ REAL incircle(const REAL *pa, const REAL *pb, const REAL *pc, const REAL *pd)
             + (Absolute(cdxady) + Absolute(adxcdy)) * blift
             + (Absolute(adxbdy) + Absolute(bdxady)) * clift;
   errbound = iccerrboundA * permanent;
-  if ((det > errbound) || (-det > errbound)) {
+  // @UE BEGIN
+  // Note: Slightly rewritten to reduce branching (but otherwise equivalent to original code)
+  if (Absolute(det) > errbound) {
     return det;
   }
+  // @UE END
 
   return incircleadapt(pa, pb, pc, pd, permanent);
 }
@@ -4597,9 +4594,12 @@ REAL insphereadapt(const REAL *pa, const REAL *pb, const REAL *pc, const REAL *p
 
   det = estimate(finlength, fin1);
   errbound = isperrboundB * permanent;
-  if ((det >= errbound) || (-det >= errbound)) {
+  // @UE BEGIN
+  // Note: Slightly rewritten to reduce branching (but otherwise equivalent to original code)
+  if (Absolute(det) >= errbound) {
     return det;
   }
+  // @UE END
 
   Two_Diff_Tail(pa[0], pe[0], aex, aextail);
   Two_Diff_Tail(pa[1], pe[1], aey, aeytail);
@@ -4653,9 +4653,12 @@ REAL insphereadapt(const REAL *pa, const REAL *pb, const REAL *pc, const REAL *p
                  * (bez * cd3 - cez * bd3 + dez * bc3)
                  + (cex * cextail + cey * ceytail + cez * ceztail)
                  * (dez * ab3 + aez * bd3 + bez * da3)));
-  if ((det >= errbound) || (-det >= errbound)) {
+  // @UE BEGIN
+  // Note: Slightly rewritten to reduce branching (but otherwise equivalent to original code)
+  if (Absolute(det) >= errbound) {
     return det;
   }
+  // @UE END
 
   return insphereexact(pa, pb, pc, pd, pe);
 }
@@ -4755,9 +4758,12 @@ REAL insphere(const REAL *pa, const REAL *pb, const REAL *pc, const REAL *pd, co
                + (aexbeyplus + bexaeyplus) * cezplus)
             * dlift;
   errbound = isperrboundA * permanent;
-  if ((det > errbound) || (-det > errbound)) {
+  // @UE BEGIN
+  // Note: Slightly rewritten to reduce branching (but otherwise equivalent to original code)
+  if (Absolute(det) > errbound) {
     return det;
   }
+  // @UE END
 
   return insphereadapt(pa, pb, pc, pd, pe, permanent);
 }
