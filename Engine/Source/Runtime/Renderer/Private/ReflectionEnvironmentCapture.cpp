@@ -2420,12 +2420,14 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 
 			if (RuntimeCaptureToUpdate || RuntimeFastRenderSet.Num() > 0)
 			{
-				if (!ReflectionSceneData.RuntimeCaptureActor)
+				if (!ReflectionSceneData.RuntimeCaptureActor.IsValid())
 				{
 					FVector Location(0, 0, 0);
 					FRotator Rotation(0, 0, 0);
 					FActorSpawnParameters SpawnParams;
 					SpawnParams.ObjectFlags = RF_Transient;
+					// Otherwise it lands in the current level, which may be a Level Instance being edited or a streamed sublevel
+					SpawnParams.OverrideLevel = Scene.World->PersistentLevel;
 #if WITH_EDITOR
 					SpawnParams.bHideFromSceneOutliner = true;
 					SpawnParams.bCreateActorPackage = false;
@@ -2434,7 +2436,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 					ReflectionSceneData.RuntimeCaptureActor = Scene.World->SpawnActor<ASceneCaptureCube>(Location, Rotation, SpawnParams);
 
 					// Can this fail?
-					if (ReflectionSceneData.RuntimeCaptureActor)
+					if (ReflectionSceneData.RuntimeCaptureActor.IsValid())
 					{
 						ASceneCaptureCube* CaptureActor = ReflectionSceneData.RuntimeCaptureActor.Get();
 						USceneCaptureComponentCube* CaptureComponent = CaptureActor->GetCaptureComponentCube();
@@ -2456,7 +2458,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 					}
 				}
 
-				if (ReflectionSceneData.RuntimeCaptureActor)
+				if (ReflectionSceneData.RuntimeCaptureActor.IsValid())
 				{
 					USceneCaptureComponentCube* SceneCaptureComponent = ReflectionSceneData.RuntimeCaptureActor->GetCaptureComponentCube();
 

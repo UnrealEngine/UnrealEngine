@@ -15,6 +15,7 @@
 #include "ScenePrivateBase.h"
 #include "ShaderParameterMacros.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtr.h"
 
 class ASceneCaptureCube;
 class FAmbientLightingVolumeSceneProxy;
@@ -355,8 +356,11 @@ public:
 
 	int32 DesiredReflectionCaptureSizeGameThread;
 
-	/** Singleton actor used for runtime captures.  A scene capture is used, as these are more optimized than the editor reflection capture logic. */
-	TObjectPtr<ASceneCaptureCube> RuntimeCaptureActor;
+	/**
+	 * Singleton actor used for runtime captures. A scene capture is used, as these are more optimized than the editor reflection capture logic.
+	 * Weak because this struct isn't visible to GC, so a destroyed actor must read as null and be respawned.
+	 */
+	TWeakObjectPtr<ASceneCaptureCube> RuntimeCaptureActor;
 
 	/** All runtime capture ambient lighting volumes registered as candidates for the budget system. Managed on game thread. */
 	TArray<UAmbientLightingVolumeComponent*> RuntimeCaptureBudgetCandidates;
