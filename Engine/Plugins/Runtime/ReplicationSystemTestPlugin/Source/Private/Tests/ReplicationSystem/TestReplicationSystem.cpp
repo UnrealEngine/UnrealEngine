@@ -3703,6 +3703,198 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStablyNamedOb
 	UE_NET_ASSERT_FALSE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
 }
 
+// The test factory looks up stably named instances by name in the bridge
+static UTestReplicatedIrisObject* CreateStablyNamedSubObject(FReplicationSystemTestNode* Node, const TCHAR* SubObjectName)
+{
+	UTestReplicatedIrisObject* SubObject = NewObject<UTestReplicatedIrisObject>(Node->ReplicationBridge, SubObjectName);
+	SubObject->bForceStablyNamed = true;
+	Node->CreatedObjects.Add(TStrongObjectPtr<UObject>(SubObject));
+	return SubObject;
+}
+
+/** Test stop / start in the same update for a stably named subobject, which reuses its static NetRefHandle while the previous NetObject is pending destroy. */
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStablyNamedSubObjectStopStartReplicationInSameUpdate)
+{
+	const TCHAR* StableObjectName = TEXT("StableObjectName");
+	const TCHAR* StableSubObjectName = TEXT("StableSubObjectName");
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Create stably named root object on both server and client
+	UTestReplicatedIrisObject* ServerObject = Server->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+	UTestReplicatedIrisObject* ClientObject = Client->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+
+	// Create stably named subobject on both server and client
+	UTestReplicatedIrisObject* ServerSubObject = CreateStablyNamedSubObject(Server, StableSubObjectName);
+	UTestReplicatedIrisObject* ClientSubObject = CreateStablyNamedSubObject(Client, StableSubObjectName);
+
+	Server->ReplicationBridge->BeginReplication(ServerObject->NetRefHandle, ServerSubObject);
+
+	const FNetRefHandle OriginalServerSubObjectHandle = ServerSubObject->NetRefHandle;
+	UE_NET_ASSERT_TRUE(OriginalServerSubObjectHandle.IsValid());
+	UE_NET_ASSERT_TRUE(OriginalServerSubObjectHandle.IsStatic());
+
+	// Set some data so that we can identify the "incarnation"
+	ServerObject->IntA = 1;
+	ServerSubObject->IntA = 1;
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// We expect both objects to be bound to the stably named instances on the client
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle) == ClientObject);
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(OriginalServerSubObjectHandle) == ClientSubObject);
+	UE_NET_ASSERT_EQ(ClientSubObject->IntA, 1);
+
+	// Stop replication of the subobject, not asking for a destroy as we do not want the client to destroy the instance.
+	Server->ReplicationBridge->EndReplication(ServerSubObject, EEndReplicationFlags::None);
+	UE_NET_ASSERT_FALSE(Server->ReplicationBridge->IsReplicatedHandle(OriginalServerSubObjectHandle));
+
+	// Start replication again before the client has been told about the stop.
+	Server->ReplicationBridge->BeginReplication(ServerObject->NetRefHandle, ServerSubObject);
+	UE_NET_ASSERT_EQ(OriginalServerSubObjectHandle, ServerSubObject->NetRefHandle);
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsReplicatedHandle(ServerSubObject->NetRefHandle));
+
+	// Set some data so that we can identify the "incarnation"
+	ServerObject->IntA = 2;
+	ServerSubObject->IntA = 2;
+
+	// The root object must not be blocked by its restarted subobject
+	Server->UpdateAndSend({Client});
+	UE_NET_ASSERT_EQ(ClientObject->IntA, 2);
+
+	// The client needs to confirm the destroy of the previous instance before the new one can be created.
+	const uint32 MaxUpdateCount = 8U;
+	for (uint32 UpdateIt = 0U; UpdateIt < MaxUpdateCount && ClientSubObject->IntA != 2; ++UpdateIt)
+	{
+		Server->UpdateAndSend({Client});
+	}
+
+	// The new instance should now have been replicated to the client
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) == ClientSubObject);
+	UE_NET_ASSERT_EQ(ClientSubObject->IntA, 2);
+}
+
+/** Test stop / start in the same update for a stably named subobject with a nested dynamic child subobject. */
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStablyNamedSubObjectWithChildStopStartReplicationInSameUpdate)
+{
+	const TCHAR* StableObjectName = TEXT("StableObjectName");
+	const TCHAR* StableSubObjectName = TEXT("StableSubObjectName");
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Create stably named root object on both server and client
+	UTestReplicatedIrisObject* ServerObject = Server->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+	Client->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+
+	// Create stably named subobject on both server and client
+	UTestReplicatedIrisObject* ServerSubObject = CreateStablyNamedSubObject(Server, StableSubObjectName);
+	UTestReplicatedIrisObject* ClientSubObject = CreateStablyNamedSubObject(Client, StableSubObjectName);
+
+	Server->ReplicationBridge->BeginReplication(ServerObject->NetRefHandle, ServerSubObject);
+	const FNetRefHandle ServerSubObjectHandle = ServerSubObject->NetRefHandle;
+	UE_NET_ASSERT_TRUE(ServerSubObjectHandle.IsStatic());
+
+	// Create dynamic child subobject of the stably named subobject
+	const UObjectReplicationBridge::FSubObjectReplicationParams ChildParams
+	{
+		.RootObjectHandle = ServerObject->NetRefHandle,
+		.ParentSubObjectHandle = ServerSubObjectHandle,
+	};
+	UTestReplicatedIrisObject* ServerChildSubObject = Server->CreateSubObjectWithParams<UTestReplicatedIrisObject>(ChildParams);
+	const FNetRefHandle OriginalServerChildHandle = ServerChildSubObject->NetRefHandle;
+	UE_NET_ASSERT_TRUE(OriginalServerChildHandle.IsDynamic());
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObjectHandle) == ClientSubObject);
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(OriginalServerChildHandle) != nullptr);
+
+	// Stop replication of the child and its parent subobject
+	Server->ReplicationBridge->EndReplication(ServerChildSubObject, EEndReplicationFlags::Destroy);
+	Server->ReplicationBridge->EndReplication(ServerSubObject, EEndReplicationFlags::None);
+
+	// Start replication of both again before the client has been told about the stop.
+	Server->ReplicationBridge->BeginReplication(ServerObject->NetRefHandle, ServerSubObject);
+	Server->ReplicationBridge->BeginReplication(ServerChildSubObject, ChildParams);
+	UE_NET_ASSERT_EQ(ServerSubObjectHandle, ServerSubObject->NetRefHandle);
+	UE_NET_ASSERT_NE(OriginalServerChildHandle, ServerChildSubObject->NetRefHandle);
+
+	ServerSubObject->IntA = 2;
+	ServerChildSubObject->IntA = 2;
+
+	// The child must not be created on the client before the new instance of its parent
+	bool bWasParentMissing = false;
+	const uint32 MaxUpdateCount = 8U;
+	for (uint32 UpdateIt = 0U; UpdateIt < MaxUpdateCount && ClientSubObject->IntA != 2; ++UpdateIt)
+	{
+		Server->UpdateAndSend({Client});
+
+		const bool bIsParentReplicated = Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) == ClientSubObject;
+		const bool bIsChildReplicatedWithoutParent = !bIsParentReplicated && Client->GetReplicationBridge()->GetReplicatedObject(ServerChildSubObject->NetRefHandle) != nullptr;
+		UE_NET_ASSERT_FALSE(bIsChildReplicatedWithoutParent);
+		bWasParentMissing |= !bIsParentReplicated;
+	}
+
+	// The ordering check needs an update where the parent was not replicated
+	UE_NET_ASSERT_TRUE(bWasParentMissing);
+
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) == ClientSubObject);
+	UE_NET_ASSERT_EQ(ClientSubObject->IntA, 2);
+
+	const UTestReplicatedIrisObject* ClientChildSubObject = Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerChildSubObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(ClientChildSubObject != nullptr);
+	UE_NET_ASSERT_EQ(ClientChildSubObject->IntA, 2);
+}
+
+/** Test tear off of the root while a stably named subobject restarted in the same update waits for its previous instance. */
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestTearOffRootWithStablyNamedSubObjectRestartedInSameUpdate)
+{
+	const TCHAR* StableSubObjectName = TEXT("StableSubObjectName");
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0, 0);
+
+	// Create stably named subobject on both server and client
+	UTestReplicatedIrisObject* ServerSubObject = CreateStablyNamedSubObject(Server, StableSubObjectName);
+	UTestReplicatedIrisObject* ClientSubObject = CreateStablyNamedSubObject(Client, StableSubObjectName);
+
+	Server->ReplicationBridge->BeginReplication(ServerObject->NetRefHandle, ServerSubObject);
+	ServerSubObject->IntA = 1;
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) == ClientSubObject);
+	UE_NET_ASSERT_EQ(ClientSubObject->IntA, 1);
+
+	// Stop and start replication of the subobject before the client has been told about the stop.
+	Server->ReplicationBridge->EndReplication(ServerSubObject, EEndReplicationFlags::None);
+	Server->ReplicationBridge->BeginReplication(ServerObject->NetRefHandle, ServerSubObject);
+	ServerSubObject->IntA = 2;
+
+	// TearOff the root in the same update
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::TearOff);
+
+	const uint32 MaxUpdateCount = 8U;
+	for (uint32 UpdateIt = 0U; UpdateIt < MaxUpdateCount && ClientSubObject->IntA != 2; ++UpdateIt)
+	{
+		Server->UpdateAndSend({Client});
+	}
+
+	// Verify that the final state of the restarted subobject was applied before the tear off
+	UE_NET_ASSERT_EQ(ClientSubObject->IntA, 2);
+
+	// Verify that we have released all internal objects and have no pending references.
+	UpdateAndVerifyThatAllInternalIndicesAreReleased();
+}
+
 /** Test combinations of start / stop / start for stable object using flush. */
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStableStartFlushStartStopStartReplication)
 {

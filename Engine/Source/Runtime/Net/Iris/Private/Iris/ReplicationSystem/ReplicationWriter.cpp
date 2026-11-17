@@ -737,6 +737,12 @@ uint32 FReplicationWriter::GetFlushStatus(uint32 InternalIndex, const FReplicati
 		{
 			return EFlushFlags::FlushFlags_None;
 		}
+
+		// A torn off owner waits for subobjects that cannot be created yet, as they are created with the tear off
+		if (OwnerInfo.TearOff && IsSubObjectCreateBlockedByPreviousInstance(InternalIndex))
+		{
+			FlushFlags |= EFlushFlags::FlushFlags_FlushState;
+		}
 	}
 
 	if (!!(FlushFlagsToTest & EFlushFlags::FlushFlags_FlushState) && (Info.HasDirtyChangeMask || HasInFlightStateChanges(InternalIndex, Info) || IsObjectPartOfActiveHugeObject(InternalIndex)))
@@ -2422,32 +2428,70 @@ FReplicationWriter::FCannotSendInfo* FReplicationWriter::ShouldWarnIfCannotSend(
 #	define UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(...)
 #endif
 
+FInternalNetRefIndex FReplicationWriter::GetPreviousInstanceBlockingCreate(uint32 InternalIndex) const
+{
+	if (GetReplicationInfo(InternalIndex).GetState() != EReplicatedObjectState::PendingCreate)
+	{
+		return InvalidInternalNetRefIndex;
+	}
+
+	// We cannot replicate the same netrefhandle using different internal indices.
+	const FNetRefHandleManager::FReplicatedObjectData& Data = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
+	for (const FInternalNetRefIndex& PendingDestroyIndex : NetRefHandleManager->GetInternalIndicesReplicatingNetRefHandle(Data.RefHandle))
+	{
+		// If we find the current InternalIndex we know that we can start replicating object identified by it.
+		if (PendingDestroyIndex == InternalIndex)
+		{
+			break;
+		}
+
+		if (GetReplicationInfo(PendingDestroyIndex).GetState() != EReplicatedObjectState::Invalid)
+		{
+			return PendingDestroyIndex;
+		}
+	}
+
+	return InvalidInternalNetRefIndex;
+}
+
+bool FReplicationWriter::IsSubObjectCreateBlockedByPreviousInstance(FInternalNetRefIndex SubObjectInternalIndex) const
+{
+	if (GetReplicationInfo(SubObjectInternalIndex).GetState() != EReplicatedObjectState::PendingCreate)
+	{
+		return false;
+	}
+
+	// A subobject is created after its parent subobjects
+	FInternalNetRefIndex InternalIndex = SubObjectInternalIndex;
+	while (InternalIndex != InvalidInternalNetRefIndex)
+	{
+		const FNetRefHandleManager::FReplicatedObjectData& Data = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
+		if (Data.IsRootObject())
+		{
+			break;
+		}
+
+		if (GetPreviousInstanceBlockingCreate(InternalIndex) != InvalidInternalNetRefIndex)
+		{
+			return true;
+		}
+
+		InternalIndex = Data.SubObjectParentIndex;
+	}
+
+	return false;
+}
+
 bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 {
 	const FReplicationInfo& Info = GetReplicationInfo(InternalIndex);
 	const EReplicatedObjectState State = Info.GetState();
 
-	if (State == EReplicatedObjectState::PendingCreate)
+	const FInternalNetRefIndex PreviousInstanceIndex = GetPreviousInstanceBlockingCreate(InternalIndex);
+	if (PreviousInstanceIndex != InvalidInternalNetRefIndex)
 	{
-		// We cannot replicate the same netrefhandle using different internal indices.
-		const FNetRefHandleManager::FReplicatedObjectData& Data = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);		
-		for (const FInternalNetRefIndex& PendingDestroyIndex : NetRefHandleManager->GetInternalIndicesReplicatingNetRefHandle(Data.RefHandle))
-		{
-			// If we find the current InternalIndex we know that we can start replicating object identified by it.
-			if (PendingDestroyIndex == InternalIndex)
-			{
-				break;
-			}
-
-			const FReplicationInfo& PendingDestroyInfo = GetReplicationInfo(PendingDestroyIndex);
-			const EReplicatedObjectState PendingDestroyState = PendingDestroyInfo.GetState();
-				
-			if (PendingDestroyState != EReplicatedObjectState::Invalid)
-			{
-				UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND("Waiting on previous instance %ls to finish replication.", *NetRefHandleManager->PrintObjectFromIndex(PendingDestroyIndex));
-				return false;
-			}				
-		}
+		UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND("Waiting on previous instance %ls to finish replication.", *NetRefHandleManager->PrintObjectFromIndex(PreviousInstanceIndex));
+		return false;
 	}
 
 	// Destroys are sent by WriteObjectsPendingDestroy, so a root object pending destroy must not send state even if it was scheduled earlier in this write.
@@ -2501,6 +2545,12 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 	{
 		for (FInternalNetRefIndex SubObjectInternalIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
 		{
+			// The owner skips a subobject waiting on a previous instance, and must stay sendable to destroy that instance.
+			if (IsSubObjectCreateBlockedByPreviousInstance(SubObjectInternalIndex))
+			{
+				continue;
+			}
+
 			if (!CanSendObject(SubObjectInternalIndex))
 			{
 				UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND("SubObject %ls cannot be sent", *NetRefHandleManager->PrintObjectFromIndex(SubObjectInternalIndex));
@@ -3193,6 +3243,13 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 		{
 			if (!ObjectsWithDirtyChanges.GetBit(SubObjectInternalIndex))
 			{
+				continue;
+			}
+
+			// Created with a later batch, once the previous instance is gone
+			if (IsSubObjectCreateBlockedByPreviousInstance(SubObjectInternalIndex))
+			{
+				bHasDirtySubObjects = true;
 				continue;
 			}
 

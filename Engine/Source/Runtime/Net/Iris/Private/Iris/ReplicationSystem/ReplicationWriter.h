@@ -633,8 +633,14 @@ private:
 	// Note: Does not check if it is part of a huge object
 	bool HasInFlightStateChanges(const FReplicationRecord::FRecordInfo* RecordInfo) const;
 
-	// Returns true object and subobjects can be created on remote
+	// Returns true if the object and its subobjects, except those waiting on a previous instance, can be sent
 	bool CanSendObject(uint32 InternalIndex) const;
+
+	// Returns the previous instance using the same NetRefHandle that a pending create object must wait for, or InvalidInternalNetRefIndex
+	FInternalNetRefIndex GetPreviousInstanceBlockingCreate(uint32 InternalIndex) const;
+
+	// Returns true if the pending create subobject, or one of its parent subobjects, must wait for a previous instance using the same NetRefHandle
+	bool IsSubObjectCreateBlockedByPreviousInstance(FInternalNetRefIndex SubObjectInternalIndex) const;
 
 	inline bool IsInitialState(const EReplicatedObjectState State) const { return State == EReplicatedObjectState::PendingCreate || State == EReplicatedObjectState::WaitOnCreateConfirmation; }
 
