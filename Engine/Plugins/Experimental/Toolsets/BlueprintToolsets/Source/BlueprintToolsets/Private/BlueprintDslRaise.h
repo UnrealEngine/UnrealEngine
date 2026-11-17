@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "BlueprintDslGraphExpression.h"
 #include "BlueprintDslRaiseSnapshot.h"
 #include "BlueprintDslRaiseStructure.h"
 #include "CoreMinimal.h"
@@ -83,6 +84,10 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		// Raise and format, separating entries with a blank line.
 		bool RaiseText(const FString& EntryName, bool bAllowUnresolved, FString& OutText, FString& OutError);
+
+		// Implements RaiseExpressionInputs in BlueprintDslGraphExpression.h.
+		bool RaiseExpressionInputs(TArray<FBlueprintDslExpressionInput>& Inputs, TArray<FDslForm>& OutBinds,
+			FGraphDslError& OutError, const TArray<FBlueprintDslExpressionParameter>& Parameters);
 
 		// Public for the dialect tests; not a stable API beyond that.
 
@@ -266,7 +271,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		TMap<FOutKey, int32> CollectPureOutputUses(FNodeKey Entry);
 		TArray<int32> DataOutputIndices(const FBlueprintDslNodeInfo& Info) const;
 		void PlanPureHoists(const TMap<FOutKey, int32>& UseCounts, TSet<FOutKey>& OutGrouped, TSet<FOutKey>& OutSingle);
-		TArray<FOutKey> TopoSortHoisted(const TSet<FOutKey>& SharedKeys);
+		TArray<FOutKey> TopoSortHoisted(const TSet<FOutKey>& SharedKeys, const FBindings* Named = nullptr);
 		/** The node's hoist bind, plus its Break-chain binds when the node has split
 		 *  outputs (the chain follows immediately; leaf bindings register through it). */
 		TArray<FDslForm> EmitGroupedHoist(FNodeKey Node, const TSet<FOutKey>& GroupedKeys, FBindings& Bindings);
@@ -360,6 +365,17 @@ namespace UE::GraphDsl::BlueprintDsl
 		TArray<FRaiseFailItem> FailItems;
 		int32 SuppressedFails = 0;
 		static constexpr int32 MaxFailItems = 20;
+
+		// Clears the failures and the claim, label and stale-read state that one raise leaves.
+		// It keeps Snapshot, so several raises of one graph can share it.
+		void ResetRunState();
+
+		// Fills OutError from the failures and the unresolved types of the last raise.
+		// Returns false and leaves OutError untouched when there were none.
+		bool CollectRunError(FGraphDslError& OutError) const;
+
+		// Counts how many times each pure output is read by the expressions behind Pins and by the Pins themselves.
+		TMap<FOutKey, int32> CountExpressionInputReads(const TArray<const FBlueprintDslPinInfo*>& Pins, const FBindings& Named);
 
 		FBlueprintDslRaiseSnapshot Snapshot;
 		FBlueprintDslRaiseStructure Structure;

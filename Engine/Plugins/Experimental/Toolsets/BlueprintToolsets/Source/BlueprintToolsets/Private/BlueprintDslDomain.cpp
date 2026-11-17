@@ -59,13 +59,6 @@ namespace UE::GraphDsl::BlueprintDsl
 				FString::Printf(TEXT("Asset is not a Blueprint: %s"), Asset ? *Asset->GetPathName() : TEXT("None")));
 			return nullptr;
 		}
-		if (Blueprint->IsA<UAnimBlueprint>())
-		{
-			OutError = FGraphDslError::Make(ErrorCodes::AnimBlueprintUnsupported, EGraphDslErrorKind::BadArgs, FString::Printf(
-				TEXT("\"%s\" is an Animation Blueprint; the Blueprint Graph DSL doesn't support Animation Blueprints yet."),
-				*Blueprint->GetName()));
-			return nullptr;
-		}
 		if (!UE::BlueprintDsl::IsServedBlueprintClass(Blueprint->GetClass()))
 		{
 			OutError = FGraphDslError::Make(ErrorCodes::UnsupportedAssetClass, EGraphDslErrorKind::BadArgs, FString::Printf(
@@ -932,6 +925,14 @@ namespace UE::GraphDsl::BlueprintDsl
 				{
 					return EGraphDslDeleteEntry::Failed;
 				}
+			}
+			// An animation node can bind a property to a function of an Animation Blueprint, and the compile check that follows a write
+			// reports a binding that no longer resolves as a warning, so the write would succeed and leave the binding broken.
+			if (Asset->IsA<UAnimBlueprint>())
+			{
+				OutError = FGraphDslError::Make(ErrorCodes::GraphDeleteFailed, EGraphDslErrorKind::ApplyFailed, FString::Printf(
+					TEXT("(fn %s :!delete): an animation node can bind a property to a function of an Animation Blueprint, so delete it in the editor."), *Name));
+				return EGraphDslDeleteEntry::Failed;
 			}
 			const FBlueprintDslOpResult Result = Ops->DeleteGraph(Graph);
 			if (!Result.bSuccess)

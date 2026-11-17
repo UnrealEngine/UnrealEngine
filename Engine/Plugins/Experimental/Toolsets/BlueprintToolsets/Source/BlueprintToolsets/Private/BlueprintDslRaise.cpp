@@ -726,7 +726,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 	}
 
-	TArray<FBlueprintDslRaise::FOutKey> FBlueprintDslRaise::TopoSortHoisted(const TSet<FOutKey>& SharedKeys)
+	TArray<FBlueprintDslRaise::FOutKey> FBlueprintDslRaise::TopoSortHoisted(const TSet<FOutKey>& SharedKeys, const FBindings* Named)
 	{
 		TArray<FOutKey> Starts = SharedKeys.Array();
 		/** Stabilize dependency traversal by node path and output index. Digit runs compare
@@ -749,6 +749,7 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		TArray<FOutKey> Result;
 		TSet<FOutKey> Visited;
+		TSet<FOutKey> Expanded;
 		for (const FOutKey& Start : Starts)
 		{
 			if (Visited.Contains(Start))
@@ -773,13 +774,19 @@ namespace UE::GraphDsl::BlueprintDsl
 				{
 					continue;
 				}
+				// An output is expanded once. A data cycle, which K2 does not refuse, would otherwise expand it forever.
+				if (Expanded.Contains(Top.Key))
+				{
+					continue;
+				}
+				Expanded.Add(Top.Key);
 				Stack.Emplace(Top.Key, true);
 				/** A dependency may sit below pure nodes that are not hoisted themselves, or behind a
 				 *  reroute, so the walk covers the whole pure expression under this node. */
 				TSet<FOutKey> Closure;
 				for (const FBlueprintDslPinInfo* Pin : DataIns(InfoFor(Top.Key.Key)))
 				{
-					WalkPureInputsOf(*Pin, Closure);
+					WalkPureInputsOf(*Pin, Closure, nullptr, Named);
 				}
 				for (const FOutKey& DepKey : Closure)
 				{
@@ -1038,11 +1045,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 	}
 
-	bool FBlueprintDslRaise::Raise(const FString& EntryName, bool bAllowUnresolved, TArray<FDslForm>& OutForms, FGraphDslError& OutError)
+	void FBlueprintDslRaise::ResetRunState()
 	{
-		check(Setup.Ops);
-
-		OutForms.Reset();
 		bFailed = false;
 		FailItems.Reset();
 		SuppressedFails = 0;
@@ -1053,6 +1057,46 @@ namespace UE::GraphDsl::BlueprintDsl
 		StaleFixups.Reset();
 		StaleLedger.Reset();
 		CurrentEntryLabel.Reset();
+		AllocatedTmpNames.Reset();
+	}
+
+	bool FBlueprintDslRaise::CollectRunError(FGraphDslError& OutError) const
+	{
+		if (!FailItems.IsEmpty())
+		{
+			OutError = FGraphDslError();
+			OutError.Kind = FailItems[0].Kind;
+			for (const FRaiseFailItem& Item : FailItems)
+			{
+				OutError.Items.Add(FGraphDslErrorItem{ Item.ErrorCode, Item.Message });
+			}
+			return true;
+		}
+		if (!Unresolved.IsEmpty())
+		{
+			OutError = FGraphDslError();
+			OutError.Kind = EGraphDslErrorKind::UnresolvedTypes;
+			for (const FString& TypeId : Unresolved)
+			{
+				int32 Start = 0;
+				while (Start < TypeId.Len() && TypeId[Start] == TEXT('|'))
+				{
+					++Start;
+				}
+				OutError.Items.Add(FGraphDslErrorItem{ ErrorCodes::UnresolvedNodeType, FString::Printf(
+					TEXT("cannot resolve \"%s\" to a creatable node type"), *TypeId.Mid(Start)) });
+			}
+			return true;
+		}
+		return false;
+	}
+
+	bool FBlueprintDslRaise::Raise(const FString& EntryName, bool bAllowUnresolved, TArray<FDslForm>& OutForms, FGraphDslError& OutError)
+	{
+		check(Setup.Ops);
+
+		OutForms.Reset();
+		ResetRunState();
 
 		// All entries share one immutable graph snapshot.
 		Snapshot.Build(*Setup.Ops, Setup.Graph, Setup.bWithCommentBoxes,

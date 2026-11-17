@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "BlueprintDslGraphExpression.h"
 #include "CoreMinimal.h"
 #include "BlueprintDslOps.h"
 #include "GraphDsl/DslCommentHeader.h"
@@ -36,6 +37,11 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		explicit FBlueprintDslLower(const FSetup& InSetup);
 
+		// Implements LowerExpressionInputs in BlueprintDslGraphExpression.h.
+		// Run it on a Lower that has lowered nothing else, because it does not reset the state of an earlier run.
+		bool LowerExpressionInputs(const TArray<FBlueprintDslExpressionInput>& ExpressionInputs, const TArray<FDslForm>& Binds,
+			TArray<FString>& OutWarnings, FGraphDslError& OutError, const TArray<FBlueprintDslExpressionParameter>& Parameters);
+
 		// Forms must contain decoded symbols. Failure rolls back when snapshots are enabled.
 		bool LowerForms(const TArray<FDslForm>& Forms, const FString& EntryName, FGraphDslError& OutError);
 
@@ -53,6 +59,17 @@ namespace UE::GraphDsl::BlueprintDsl
 		TArray<FString> Warnings;
 
 	private:
+		// The nodes that feed Sources through data inputs alone.
+		// A node with an execution pin is not part of an expression, so the walk stops at it and leaves it out.
+		// The walk follows a node of Existing only when it is a pure K2 node.
+		// It follows every node outside Existing, because the text made it.
+		TSet<UEdGraphNode*> DataTreeBehind(const TArray<FBlueprintDslPinRef>& Sources, const TSet<UEdGraphNode*>& Existing);
+
+		// Lays the nodes of Placed out in columns left of InputNode, by the longest data path to it.
+		// The other nodes of Tree keep their place and still count for the depth of the nodes behind them.
+		void PlaceLeftOf(UEdGraphNode& InputNode, const TArray<FBlueprintDslPinRef>& Sources, const TSet<UEdGraphNode*>& Placed,
+			const TSet<UEdGraphNode*>& Tree, int32& InOutUsedHeight);
+
 		using FBindings = TMap<FDslName, FBlueprintDslPinRef>;
 
 		struct FLowerCtx
@@ -453,6 +470,9 @@ namespace UE::GraphDsl::BlueprintDsl
 		TArray<FDeferredLiteral> DeferredLiterals;
 		bool bDraining = false;
 		TSet<UEdGraphNode*> ClaimedAnchors;
+		// Set by LowerExpressionInputs and never cleared.
+		// ClaimAnchorNode then refuses every anchor, so the text cannot take over a node already in the graph.
+		bool bExpressionInput = false;
 		TSet<UEdGraphNode*> SeveredAnchors;
 		// The graph's nodes when the write began, in graph order.
 		TArray<UEdGraphNode*> PreexistingNodes;

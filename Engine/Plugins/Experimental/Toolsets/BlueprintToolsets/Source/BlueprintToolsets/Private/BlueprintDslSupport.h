@@ -14,7 +14,7 @@ class ULevel;
 namespace UE::BlueprintDsl
 {
 	/** Whether the dialect serves Blueprints of this class: exactly UBlueprint or ULevelScriptBlueprint,
-	 *  or one of the listed subclasses whose graphs are plain K2 script. */
+	 *  or one of the listed subclasses whose graphs are plain K2 script, and the Animation Blueprint, of which only the K2 graphs are served. */
 	bool IsServedBlueprintClass(const UClass* BlueprintClass);
 
 	// The resolved allowlist roots; a class whose plugin is not loaded is absent.

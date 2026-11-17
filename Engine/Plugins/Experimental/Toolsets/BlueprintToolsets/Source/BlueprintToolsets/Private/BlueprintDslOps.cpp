@@ -8,6 +8,7 @@
 
 #include "Algo/Compare.h"
 #include "Algo/StableSort.h"
+#include "Animation/AnimBlueprint.h"
 #include "BlueprintEditorLibrary.h"
 #include "BlueprintFunctionNodeSpawner.h"
 #include "BlueprintNodeBinder.h"
@@ -2552,6 +2553,14 @@ namespace UE::GraphDsl::BlueprintDsl
 				Target->UserDefinedPins = MoveTemp(Ordered);
 				Changed.Add(Target);
 			}
+		}
+
+		// An animation node can bind a property to a function of an Animation Blueprint, and a binding that no longer resolves
+		// is only a warning, so a changed signature would succeed and leave the binding broken. The write rolls back on this error.
+		if (!Changed.IsEmpty() && Entry->IsA<UK2Node_FunctionEntry>() && Blueprint->IsA<UAnimBlueprint>())
+		{
+			Result.Error = TEXT("an animation node can bind a property to a function of an Animation Blueprint, so change its signature in the editor.");
+			return Result;
 		}
 
 		const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();

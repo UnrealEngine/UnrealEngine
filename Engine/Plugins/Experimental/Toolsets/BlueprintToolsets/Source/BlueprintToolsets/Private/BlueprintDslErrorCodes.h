@@ -12,7 +12,6 @@ namespace UE::GraphDsl::BlueprintDsl::ErrorCodes
 
 	// --- Asset and entry routing ---
 	inline constexpr FLazyName MacroLibraryUnsupported(TEXT("macro-library-unsupported"));
-	inline constexpr FLazyName AnimBlueprintUnsupported(TEXT("anim-blueprint-unsupported"));
 	inline constexpr FLazyName UnsupportedGraph(TEXT("unsupported-graph"));
 	inline constexpr FLazyName LevelNotOpen(TEXT("level-not-open"));
 	inline constexpr FLazyName LevelActorReference(TEXT("level-actor-reference"));
@@ -22,6 +21,15 @@ namespace UE::GraphDsl::BlueprintDsl::ErrorCodes
 	inline constexpr FLazyName NoEventGraph(TEXT("no-event-graph"));
 	inline constexpr FLazyName EntryCreateFailed(TEXT("entry-create-failed"));
 	inline constexpr FLazyName CompileErrors(TEXT("compile-errors"));
+
+	// --- Expression inputs ---
+	inline constexpr FLazyName ExpressionInputNotInGraph(TEXT("expression-input-not-in-graph"));
+	inline constexpr FLazyName ExpressionInputHasExecPins(TEXT("expression-input-has-exec-pins"));
+	inline constexpr FLazyName ExpressionInputPinMissing(TEXT("expression-input-pin-missing"));
+	inline constexpr FLazyName ExpressionInputBadBind(TEXT("expression-input-bad-bind"));
+	inline constexpr FLazyName ExpressionInputImpure(TEXT("expression-input-impure"));
+	inline constexpr FLazyName ExpressionInputDuplicate(TEXT("expression-input-duplicate"));
+	inline constexpr FLazyName ExpressionInputBadParameter(TEXT("expression-input-bad-parameter"));
 
 	// --- Node calls and arguments ---
 	inline constexpr FLazyName ClassPathNeedsQuotes(TEXT("class-path-needs-quotes"));

@@ -696,6 +696,12 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	UEdGraphNode* FBlueprintDslLower::ClaimAnchorNode(EBpAnchorKind Kind, const FString& AnchorName, const FString& TypeId)
 	{
+		if (bExpressionInput)
+		{
+			Fail(ErrorCodes::ExpressionInputImpure, EGraphDslErrorKind::BadArgs, FString::Printf(
+				TEXT("%s names a node that is already in the graph, which an expression cannot take over"), *TypeId));
+			return nullptr;
+		}
 		const TCHAR* What = Kind == EBpAnchorKind::Timeline ? TEXT("timeline") : TEXT("add-component template");
 		if (AnchorName.IsEmpty())
 		{

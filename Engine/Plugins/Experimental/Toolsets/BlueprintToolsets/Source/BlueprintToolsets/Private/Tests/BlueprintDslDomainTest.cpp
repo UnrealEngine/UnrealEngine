@@ -2272,13 +2272,12 @@ void FBlueprintDslSubclassSpec::Define()
 			TestTrue(TEXT("the ability graph holds the written nodes"), AbilityGraph->Nodes.Num() >= 2);
 		});
 
-		It(TEXT("AnimRefused"), [this]()
+		It(TEXT("AnimServed"), [this]()
 		{
-			UAnimBlueprint* Blueprint = CastChecked<UAnimBlueprint>(MakeOfClass(TEXT("AnimRefused"),
+			UAnimBlueprint* Blueprint = CastChecked<UAnimBlueprint>(MakeOfClass(TEXT("AnimServed"),
 				UAnimInstance::StaticClass(), UAnimBlueprint::StaticClass(), UAnimBlueprintGeneratedClass::StaticClass()));
 			Blueprint->bIsTemplate = true;
-			ExpectRefusal(*Blueprint, BlueprintDsl::ErrorCodes::AnimBlueprintUnsupported, TEXT("Animation Blueprint"));
-			TestFalse(TEXT("the toolset does not serve the class"), UBlueprintDslToolset::ServesBlueprintClass(Blueprint));
+			TestTrue(TEXT("the toolset serves the class"), UBlueprintDslToolset::ServesBlueprintClass(Blueprint));
 		});
 
 		It(TEXT("Unlisted"), [this]()

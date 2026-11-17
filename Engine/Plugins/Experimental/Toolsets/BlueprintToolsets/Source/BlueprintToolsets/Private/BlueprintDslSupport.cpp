@@ -35,6 +35,8 @@ namespace UE::BlueprintDsl
 			{ TEXT("/Script/InterchangeEngine"), TEXT("InterchangeBlueprintPipelineBase"), TEXT("Interchange Blueprint Pipeline"), /*bWithSubclasses*/ false },
 			{ TEXT("/Script/ActorModifierCoreBlueprint"), TEXT("ActorModifierCoreBlueprint"), TEXT("Actor Modifier Blueprint"), /*bWithSubclasses*/ false },
 			{ TEXT("/Script/SceneStateBlueprint"), TEXT("SceneStateTaskBlueprint"), TEXT("Scene State Task Blueprint"), /*bWithSubclasses*/ false },
+			// Only its K2 graphs are served: the animation graph has a schema of its own, and the animation dialect reads it.
+			{ TEXT("/Script/Engine"), TEXT("AnimBlueprint"), TEXT("Animation Blueprint"), /*bWithSubclasses*/ false },
 		};
 
 		struct FServedSchema
