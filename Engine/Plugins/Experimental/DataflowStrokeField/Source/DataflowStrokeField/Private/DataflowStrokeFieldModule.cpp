@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Dataflow/StrokeField/DataflowStrokeCurvesNode.h"
 #include "Dataflow/StrokeField/DataflowStrokeViewNode.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
@@ -10,6 +11,7 @@ public:
 	virtual void StartupModule() override
 	{
 		UE::Dataflow::RegisterStrokeFieldNodes();
+		UE::Dataflow::RegisterStrokeCurveNodes();
 	}
 };
 

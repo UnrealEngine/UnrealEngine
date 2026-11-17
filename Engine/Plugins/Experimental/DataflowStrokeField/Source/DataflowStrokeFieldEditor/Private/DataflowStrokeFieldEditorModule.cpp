@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "DataflowStrokeCurveTool.h"
 #include "DataflowStrokeFieldTool.h"
 
 #include "Dataflow/DataflowToolRegistry.h"
+#include "Dataflow/StrokeField/DataflowStrokeCurvesNode.h"
 #include "Dataflow/StrokeField/DataflowStrokeViewNode.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Modules/ModuleInterface.h"
@@ -50,6 +52,17 @@ public:
 			// drawings 2..N their one-click path; the first one still comes from the palette.
 			FName("FDataflowStrokeViews"),
 			FName("Views"));
+
+		ToolRegistry.AddNodeToToolMapping(FDataflowStrokeCurvesNode::StaticType(),
+			NewObject<UDataflowStrokeCurveToolBuilder>(),
+			ToolActions,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
+			LOCTEXT("AddStrokeCurvesNodeButtonText", "Stroke Curves"),
+			FName("General"),
+			// One node already carries every angle, so chaining is for splitting a drawing up on
+			// purpose rather than for getting the second angle down.
+			FName("FDataflowStrokeCurves"),
+			FName("Curves"));
 	}
 
 	virtual void ShutdownModule() override
@@ -59,7 +72,9 @@ public:
 			return;
 		}
 
-		UE::Dataflow::FDataflowToolRegistry::Get().RemoveNodeToToolMapping(FDataflowStrokeViewNode::StaticType());
+		UE::Dataflow::FDataflowToolRegistry& ToolRegistry = UE::Dataflow::FDataflowToolRegistry::Get();
+		ToolRegistry.RemoveNodeToToolMapping(FDataflowStrokeViewNode::StaticType());
+		ToolRegistry.RemoveNodeToToolMapping(FDataflowStrokeCurvesNode::StaticType());
 	}
 };
 
