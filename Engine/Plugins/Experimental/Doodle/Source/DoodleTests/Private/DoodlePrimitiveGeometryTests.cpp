@@ -217,6 +217,47 @@ bool TestUnusableStrokeScale(TNotNull<FAutomationTestBase*> InTest, const InPrim
 	return bResult;
 }
 
+/** Returns how many vertices lie in the middle of a triangle edge, away from both of its ends */
+int32 CountVerticesOnEdges(const FBuiltGeometry& InBuilt)
+{
+	constexpr float Tolerance = 1e-3f;
+	constexpr float ToleranceSquared = Tolerance * Tolerance;
+
+	TSet<int32> VerticesOnEdges;
+	for (int32 TriangleStart = 0; TriangleStart + 2 < InBuilt.Indices.Num(); TriangleStart += 3)
+	{
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			const FVector2f EdgeStart = InBuilt.Vertices[InBuilt.Indices[TriangleStart + Corner]];
+			const FVector2f EdgeEnd = InBuilt.Vertices[InBuilt.Indices[TriangleStart + (Corner + 1) % 3]];
+			const FVector2f Edge = EdgeEnd - EdgeStart;
+			const float EdgeLengthSquared = Edge.SizeSquared();
+			if (EdgeLengthSquared <= ToleranceSquared)
+			{
+				continue;
+			}
+
+			for (int32 VertexIndex = 0; VertexIndex < InBuilt.Vertices.Num(); ++VertexIndex)
+			{
+				const FVector2f Vertex = InBuilt.Vertices[VertexIndex];
+				const float Along = FVector2f::DotProduct(Vertex - EdgeStart, Edge) / EdgeLengthSquared;
+				if (Along <= 0.f || Along >= 1.f)
+				{
+					continue;
+				}
+
+				const bool bOnEdge = FVector2f::DistSquared(Vertex, EdgeStart + Edge * Along) <= ToleranceSquared;
+				const bool bAtEnd = FVector2f::DistSquared(Vertex, EdgeStart) <= ToleranceSquared || FVector2f::DistSquared(Vertex, EdgeEnd) <= ToleranceSquared;
+				if (bOnEdge && !bAtEnd)
+				{
+					VerticesOnEdges.Add(VertexIndex);
+				}
+			}
+		}
+	}
+	return VerticesOnEdges.Num();
+}
+
 } // Anonymous namespace
 } // Private
 
@@ -341,6 +382,62 @@ bool FDoodleFreeLinesZigZagJoinTest::RunTest(const FString& InParameters)
 			bResult &= Private::TestGeometry(this, FreeLines, TEXT("ZigZag FreeLine"), InOptions);
 		});
 
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleFreeLinesVerticesOnEdgesTest, "VirtualProduction.Doodle.Primitives.Geometry.FreeLine.VerticesOnEdges", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleFreeLinesVerticesOnEdgesTest::RunTest(const FString& InParameters)
+{
+	constexpr float BrushSize = 16.f;
+
+	TArray<Private::FTestStroke> Cases;
+
+	// Sharp turns
+	{
+		Private::FTestStroke Case{ .Name = TEXT("Zig zag free line") };
+		Case.Points = { FVector2f(0.f, 0.f), FVector2f(40.f, 100.f), FVector2f(80.f, 0.f), FVector2f(120.f, 100.f) };
+		Case.Widths.Init(BrushSize, Case.Points.Num());
+		Cases.Add(MoveTemp(Case));
+	}
+
+	// Turns so small that the quads share their corners
+	{
+		Private::FTestStroke Case{ .Name = TEXT("Gently curved free line") };
+		for (int32 PointIndex = 0; PointIndex < 64; ++PointIndex)
+		{
+			const float Angle = 0.01f * PointIndex;
+			Case.Points.Add(FVector2f(200.f * FMath::Cos(Angle), 200.f * FMath::Sin(Angle)));
+			Case.Widths.Add(BrushSize);
+		}
+		Cases.Add(MoveTemp(Case));
+	}
+
+	// A curve widening along its length
+	{
+		Private::FTestStroke Case{ .Name = TEXT("Widening curved free line") };
+		for (int32 PointIndex = 0; PointIndex < 32; ++PointIndex)
+		{
+			const float Alpha = PointIndex / 31.f;
+			const float Angle = UE_HALF_PI * Alpha;
+			Case.Points.Add(FVector2f(100.f * FMath::Cos(Angle), 100.f * FMath::Sin(Angle)));
+			Case.Widths.Add(FMath::Lerp(8.f, 32.f, Alpha));
+		}
+		Cases.Add(MoveTemp(Case));
+	}
+
+	// The GPU rounds each vertex on its own, so a vertex in the middle of another triangle's edge can leave a thin gap along it
+	bool bResult = true;
+	for (const Private::FTestStroke& Case : Cases)
+	{
+		const FDoodleFreeLines FreeLines = MakeScaledFreeLine(Case.Points, Private::ToStrokeScales(Case.Widths, BrushSize), BrushSize);
+
+		Private::ForEachGeometryOption(
+			[&bResult, &FreeLines, &Case, this](const FGeometryOptions& InOptions)
+			{
+				const FBuiltGeometry Built = BuildGeometryData(FreeLines, InOptions);
+				bResult &= TestEqual(*Private::FormatString(Case.Name, TEXT("Vertices in the middle of a triangle edge"), Private::ToString(InOptions)), Private::CountVerticesOnEdges(Built), 0);
+			});
+	}
 	return bResult;
 }
 
