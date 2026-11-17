@@ -57,6 +57,9 @@ namespace UE::Subsonic
 		// unless it declares the OneShot interface.
 		UE_INTERNAL UE_API static FGeneratorSourceTrigger Make(const USoundWave& Sound, const TInstancedStruct<FGeneratorSourceTriggerMode>& TriggerMode);
 
+		// What TriggerMode makes of any plain wave, the one class it applies to, known before the wave loads.
+		UE_INTERNAL UE_API static FGeneratorSourceTrigger MakeForPlainWave(const TInstancedStruct<FGeneratorSourceTriggerMode>& TriggerMode);
+
 		// Whether the play may start while the name has NumPlaying sounds playing, addressable or released.
 		UE_INTERNAL UE_API bool CanPlay(int32 NumPlaying) const;
 
@@ -127,7 +130,8 @@ namespace UE::Subsonic
 
 	// Plays a sound on a named GeneratorSource: in Sound mode, a plain wave played with Context's playback values, or a
 	// MetaSound with the parameters Context's store sets on it; in Selector mode, one of several plain waves, picked each
-	// play and played with the container's playback values and the wave's own, stacked on them.
+	// play and played with the container's playback values and the wave's own, stacked on them. A selector plays nothing,
+	// and loads no pick, while its name has as many sounds playing as its One Shot Max Count allows.
 	USTRUCT(MinimalAPI, DisplayName = "Play Source", meta = (Category = "Generator Source"))
 	struct FSubsonicEventAction_GeneratorSourcePlay : public Core::FSubsonicEventActionBase
 	{

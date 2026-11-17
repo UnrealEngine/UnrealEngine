@@ -65,6 +65,11 @@ namespace UE::Subsonic
 			return FGeneratorSourceTrigger{ .bLoop = !Sound.IsOneShot() };
 		}
 
+		return MakeForPlainWave(TriggerMode);
+	}
+
+	FGeneratorSourceTrigger FGeneratorSourceTrigger::MakeForPlainWave(const TInstancedStruct<FGeneratorSourceTriggerMode>& TriggerMode)
+	{
 		if (TriggerMode.GetPtr<FGeneratorSourceTriggerMode_Loop>())
 		{
 			return FGeneratorSourceTrigger{ .bLoop = true };
@@ -179,11 +184,27 @@ namespace UE::Subsonic
 			return PickShuffle.GetValue();
 		};
 
+		// A selector plays only plain waves, so a name that has as many sounds playing as the trigger mode lets a plain wave
+		// have refuses any pick, and finding that before a pick loads spares a load the play would waste. The count first
+		// frees the mixer sources of the name's sounds that finished, as a play's does, so the plays after a refusal can
+		// have them. Sound mode's pick can be a MetaSound, which has no such limit, so there the sound decides once it is
+		// loaded. The mode is the resolved container's, the one that picks.
+		const bool bIsSelector = Sounds.IsMode<FSoundContainerMode_Selector>();
+		if (bIsSelector)
+		{
+			const int32 NumPlaying = GeneratorSourceDataStore->ReleaseFinishedAndCountPlaying(ScopeKey, Name);
+			if (!FGeneratorSourceTrigger::MakeForPlainWave(TriggerMode).CanPlay(NumPlaying))
+			{
+				UE_LOGF(LogSubsonic, Warning, "Ignoring play on GeneratorSource '%ls': %d of its sounds are playing, which is its One Shot Max Count.",
+					*Name.ToString(), NumPlaying);
+				return;
+			}
+		}
+
 		// A binding can supply a wave that fails to load, or that this mode does not play, which validation cannot see. Its
 		// entry is set aside for this play, with a warning, and another picked, so a selector plays one of the waves it can.
-		// Each pass sets an entry aside, so the loop ends. The mode is the resolved container's, the one that picks.
+		// Each pass sets an entry aside, so the loop ends.
 		const FSoundContainerRules& Rules = FGeneratorSourcePlayContext::GetSoundRules();
-		const bool bIsSelector = Sounds.IsMode<FSoundContainerMode_Selector>();
 		USoundWave* Sound = nullptr;
 		int32 SoundIndex = Sounds.PickIndex(GetShuffleState);
 		while (SoundIndex != INDEX_NONE)

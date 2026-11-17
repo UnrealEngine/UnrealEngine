@@ -112,6 +112,10 @@ namespace UE::Subsonic
 
 		UE_INTERNAL UE_API void SetParameters(const FExecutorScopeKey& InKey, FName SourceName, FGeneratorSourceParameterStore Params);
 
+		// Frees the mixer generator sources of the name's sounds that finished, as PlaySound does before it counts, and
+		// returns how many it has still playing, addressable or released: what Trigger's MaxCount bounds in PlaySound.
+		UE_INTERNAL UE_API int32 ReleaseFinishedAndCountPlaying(const FExecutorScopeKey& InKey, FName Name);
+
 		// The sound the name's addressable source plays, the one SetParameters reaches; null while it has none.
 		UE_INTERNAL UE_API const USoundBase* FindPlayingSound(const FExecutorScopeKey& InKey, FName Name) const;
 

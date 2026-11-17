@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AudioDeviceManager.h"
+#include "Components/ActorTestSpawner.h"
 #include "CQTest.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
@@ -11,12 +13,15 @@
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
+#include "StandardDataStores/SubsonicGeneratorSourceDataStore.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicBindingUtils.h"
+#include "SubsonicDeviceUtils.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicExecutor.h"
+#include "SubsonicExecutorHost.h"
 #include "SubsonicExecutorHostTestAction.h"
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
@@ -25,6 +30,7 @@
 #include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/UnrealType.h"
 
@@ -806,6 +812,80 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(IsNotNull(Rebound));
 			ASSERT_THAT(AreEqual(FName("Gain"), Rebound->GetAction().Get().GetBoundParameterForProperty(VolumePath)));
 			ASSERT_THAT(AreEqual(FName("Gain"), Rebound->GetAction().Get().GetBoundParameterForProperty(AttackPath)));
+		}
+
+		TEST_METHOD(ASelectorAtItsMaxCountLoadsNoPick)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+
+			// A pick plays only through a generator source on an audio device, and a process run with -nosound has none.
+			const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+			if (!DeviceManager || !DeviceManager->GetMainAudioDeviceHandle().IsValid())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Source to play on; skipping."));
+				return;
+			}
+
+			// A wave nothing has loaded, for a binding to supply.
+			FSoftObjectPath UnloadedPath;
+			for (const TCHAR* Path : { TEXT("/Engine/EditorSounds/GamePreview/EjectFromPlayer.EjectFromPlayer"), TEXT("/Engine/EditorSounds/GamePreview/PossessPlayer.PossessPlayer"), TEXT("/Engine/EditorSounds/GamePreview/EndSimulate.EndSimulate") })
+			{
+				if (!FSoftObjectPath(Path).ResolveObject())
+				{
+					UnloadedPath = FSoftObjectPath(Path);
+					break;
+				}
+			}
+			if (UnloadedPath.IsNull())
+			{
+				TestRunner->AddWarning(TEXT("Every wave this test could supply is loaded already; skipping."));
+				return;
+			}
+
+			// A selector of one wave that plays once, one at a time, whose wave a binding can replace.
+			USoundWave* Wave = LoadObject<USoundWave>(nullptr, TEXT("/Engine/EngineSounds/1kSineTonePing.1kSineTonePing"));
+			ASSERT_THAT(IsNotNull(Wave));
+			const FName EventName = "TestEvent";
+			const FName SourceName = "MaxCountSource";
+			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
+			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
+			Definition.AddEvent(EventName);
+			Core::FSubsonicEventActionDefinition* ActionDefinition = Definition.AddAction({ .Collection = Collection->GetHandle(), .EventName = EventName });
+			ASSERT_THAT(IsNotNull(ActionDefinition));
+			CA_ASSUME(ActionDefinition);
+			FActionStruct PlayAction = MakePlayAction(Wave);
+			FSubsonicEventAction_GeneratorSourcePlay& Play = PlayAction.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>();
+			Play.Name = SourceName;
+			Play.Context.SetSoundMode(MakeMode<FSoundContainerMode_Random>());
+			Play.Context.Sounds.LoadBehavior = ESubsonicSoundContainerLoadBehavior::OnExecution;
+			Play.TriggerMode.GetMutable<FGeneratorSourceTriggerMode_OneShot>().MaxCount = 1;
+			Play.AddPropertyBinding("Wave", FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(0));
+			ActionDefinition->SetAction(MoveTemp(PlayAction));
+
+			FActorTestSpawner Spawner;
+			FExecutorHost Host;
+			ASSERT_THAT(IsTrue(Host.Start(*GetTransientPackage(), Spawner.GetWorld(), *Collection)));
+			const Core::FExecutorScopeKey ScopeKey(Host.GetExecutor()->GetExecutor());
+			USubsonicGeneratorSourceDataStore* DataStore = FindDeviceSubsystem<USubsonicGeneratorSourceDataStore>(ScopeKey);
+			ASSERT_THAT(IsNotNull(DataStore));
+			CA_ASSUME(DataStore);
+
+			// The authored wave plays and fills the name.
+			Host.GetExecutor()->ExecuteEvent(EventName, FSubsonicParameterStore());
+			if (DataStore->ReleaseFinishedAndCountPlaying(ScopeKey, SourceName) != 1)
+			{
+				TestRunner->AddWarning(TEXT("The audio device started no generator source for Play Source; skipping."));
+				return;
+			}
+
+			// At its Max Count, the name refuses the bound wave without loading it.
+			FSubsonicParameterStore Parameters;
+			Parameters.GetParameters().AddProperty("Wave", EPropertyBagPropertyType::SoftObject, USoundWave::StaticClass());
+			ASSERT_THAT(IsTrue(Parameters.GetParameters().SetValueSoftPath("Wave", UnloadedPath) == EPropertyBagResult::Success));
+			TestRunner->AddExpectedMessagePlain(TEXT("its One Shot Max Count"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			Host.GetExecutor()->ExecuteEvent(EventName, Parameters);
+			ASSERT_THAT(IsNull(UnloadedPath.ResolveObject()));
+			ASSERT_THAT(AreEqual(1, DataStore->ReleaseFinishedAndCountPlaying(ScopeKey, SourceName)));
 		}
 
 		TEST_METHOD(AnEditDropsTheBindingsOfEntriesPastTheEnd)

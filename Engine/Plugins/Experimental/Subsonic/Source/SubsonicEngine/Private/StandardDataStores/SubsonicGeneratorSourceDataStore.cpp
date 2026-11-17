@@ -200,6 +200,17 @@ namespace UE::Subsonic
 			return Instances.ActiveSource == nullptr && Instances.ReleasedSources.IsEmpty();
 		}
 
+		// The sounds of Instances still playing, addressable or released; a source that is done does not count.
+		int32 CountPlayingSounds(const FInstanceSources& Instances)
+		{
+			int32 NumPlaying = Instances.ActiveSource && !Instances.ActiveSource->IsDone() ? 1 : 0;
+			for (const FReleasedSource& Released : Instances.ReleasedSources)
+			{
+				NumPlaying += Released.Source && !Released.Source->IsDone() ? 1 : 0;
+			}
+			return NumPlaying;
+		}
+
 		// Whether the sound started: false while Trigger's MaxCount sounds play, or when no device, generator or free mixer
 		// generator source can play it.
 		bool PlaySoundOnInstance(
@@ -214,7 +225,7 @@ namespace UE::Subsonic
 		{
 			// Sounds that finished since the last tick do not count.
 			ClearStaleSoundsOnInstance(InstanceSources);
-			const int32 NumPlaying = (InstanceSources.ActiveSource ? 1 : 0) + InstanceSources.ReleasedSources.Num();
+			const int32 NumPlaying = CountPlayingSounds(InstanceSources);
 			if (!Trigger.CanPlay(NumPlaying))
 			{
 				UE_LOGF(LogSubsonic, Warning,
@@ -490,6 +501,19 @@ namespace UE::Subsonic
 			Instances->ParameterStore = MoveTemp(Params);
 			Instances->ApplyParameters(*Relay);
 		}
+	}
+
+	int32 USubsonicGeneratorSourceDataStore::ReleaseFinishedAndCountPlaying(const FExecutorScopeKey& InKey, FName Name)
+	{
+		FInstanceSources* Instances = Sources.Find(InKey, Name);
+		if (!Instances)
+		{
+			return 0;
+		}
+
+		// As a play does before it counts, so a refusal leaves no finished sound's mixer source allocated until the tick.
+		GeneratorSourceDataStorePrivate::ClearStaleSoundsOnInstance(*Instances);
+		return GeneratorSourceDataStorePrivate::CountPlayingSounds(*Instances);
 	}
 
 	const USoundBase* USubsonicGeneratorSourceDataStore::FindPlayingSound(const FExecutorScopeKey& InKey, FName Name) const
