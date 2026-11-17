@@ -79,7 +79,17 @@ bool FRenderTarget::ReadPixels(TArray< FColor >& OutImageData, FReadSurfaceDataF
 	ENQUEUE_RENDER_COMMAND(ReadSurfaceCommand)(
 		[RenderTarget_RT = this, SrcRect_RT = InSrcRect, OutData_RT = &OutImageData, Flags_RT = InFlags](FRHICommandListImmediate& RHICmdList)
 		{
-			RHICmdList.ReadSurfaceData(RenderTarget_RT->GetShaderResourceTexture(), SrcRect_RT, *OutData_RT, Flags_RT);
+			FRHITexture* Texture = RenderTarget_RT->GetShaderResourceTexture();
+			if (!Texture)
+			{
+				// No target (e.g. NullRHI viewport), OutImageData stays empty and ReadPixels returns false
+				return;
+			}
+
+			// Viewport screenshots read the target before EnqueueEndRenderFrame, while it is still a render target, so the previous state is not known here.
+			RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::Unknown, ERHIAccess::CopySrc));
+			RHICmdList.ReadSurfaceData(Texture, SrcRect_RT, *OutData_RT, Flags_RT);
+			RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
 		});
 	FlushRenderingCommands();
 
