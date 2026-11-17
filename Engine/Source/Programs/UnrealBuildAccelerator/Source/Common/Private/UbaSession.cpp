@@ -4660,7 +4660,7 @@ namespace uba
 			entry.roots.RegisterRoot(m_logger, temp.data);
 			entry.vfs.emplace_back(temp.data, temp.count);
 			#if PLATFORM_WINDOWS
-			Replace((tchar*)entry.vfs.data(), '/', '\\');
+			Replace(entry.vfs.back().data(), '/', '\\');
 			#endif
 			reader.ReadString(temp.Clear());
 			entry.locals.emplace_back(temp.data, temp.count);
