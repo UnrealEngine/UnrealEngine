@@ -334,6 +334,34 @@ namespace
 		return EArgRead::Valid;
 	}
 
+	/** Whether the .. segments of a relative path lead out of the folder that it is relative to. */
+	bool LeadsOutOfFolder(FStringView Path)
+	{
+		int32 Depth = 0;
+		while (!Path.IsEmpty())
+		{
+			int32 SeparatorIndex = INDEX_NONE;
+			for (int32 Index = 0; Index < Path.Len() && SeparatorIndex == INDEX_NONE; ++Index)
+			{
+				SeparatorIndex = (Path[Index] == TEXT('/') || Path[Index] == TEXT('\\')) ? Index : INDEX_NONE;
+			}
+			const FStringView Segment = SeparatorIndex == INDEX_NONE ? Path : Path.Left(SeparatorIndex);
+			Path = SeparatorIndex == INDEX_NONE ? FStringView() : Path.RightChop(SeparatorIndex + 1);
+			if (Segment == TEXT(".."))
+			{
+				if (--Depth < 0)
+				{
+					return true;
+				}
+			}
+			else if (!Segment.IsEmpty() && Segment != TEXT("."))
+			{
+				++Depth;
+			}
+		}
+		return false;
+	}
+
 	/** Reads a boolean argument value by JSON type: a number or a string is Invalid, not true. */
 	EArgRead ReadBoolValue(const TSharedPtr<FJsonValue>& Value, bool& bOutValue)
 	{
@@ -2632,16 +2660,16 @@ void FMcpToolRegistry::PopulateTools()
 	{
 		TSharedRef<FJsonObject> Props = MakeShared<FJsonObject>();
 		Props->SetObjectField(TEXT("instance_id"), MakeStringProp(InstanceIdDescription));
-		Props->SetObjectField(TEXT("destination"), MakeEnumStringProp(TEXT("Where the trace goes: file (a file on the target's machine, named by path) or host (a trace server, named by host)."), { TEXT("file"), TEXT("host") }));
-		Props->SetObjectField(TEXT("path"), MakeStringProp(TEXT("With destination file: the file's path on the target's machine. It names a file, with a name before its extension, not a folder. A relative path goes under the target's Profiling folder (on a Windows target, so does a path that starts with a single slash), and the extension becomes .utrace. For a process on this computer, trace_stop can open the trace.")));
-		Props->SetObjectField(TEXT("truncate"), MakeBoolProp(TEXT("With destination file: overwrite an existing file. Default false: the start fails when the file exists. Once a process has been told to overwrite (here, or by its -tracefiletrunc argument), it keeps overwriting: the runtime never turns it off again.")));
+		Props->SetObjectField(TEXT("destination"), MakeEnumStringProp(TEXT("Where the trace goes: file (a file on the target's machine, named by path), host (a trace server, named by host), or recorder (this server's recorder, which writes the trace to a file on this computer; for a process on another computer only when the user has allowed it with UNREAL_INSIGHTS_MCP_ALLOW_REMOTE_RECORDING)."), { TEXT("file"), TEXT("host"), TEXT("recorder") }));
+		Props->SetObjectField(TEXT("path"), MakeStringProp(TEXT("With destination file (required): the file's path on the target's machine. It names a file, with a name before its extension, not a folder. A relative path goes under the target's Profiling folder (on a Windows target, so does a path that starts with a single slash), and the extension becomes .utrace. For a process on this computer, trace_stop can open the trace. With destination recorder (optional): the file's path on this computer; a relative path goes under the Recordings folder of the server's state directory, and the extension becomes .utrace. Default: a name made of the time and the process's instance name, in that folder.")));
+		Props->SetObjectField(TEXT("truncate"), MakeBoolProp(TEXT("With destination file or recorder: overwrite an existing file. Default false: the start fails when the file exists. Once a process has been told to overwrite (here, or by its -tracefiletrunc argument), it keeps overwriting its trace files: the runtime never turns it off again.")));
 		Props->SetObjectField(TEXT("host"), MakeStringProp(TEXT("With destination host: host[:port] of a trace server, such as UnrealTraceServer, as the target reaches it; port 1981 by default. 127.0.0.1 is the target's own machine.")));
 		Props->SetObjectField(TEXT("channels"), MakeStringArrayProp(TEXT("Channel and preset names (trace_target_status lists them), in any case, to enable in addition to those already on; unknown and read-only names are reported. Default: none, so the trace records the channels already enabled.")));
 		Props->SetObjectField(TEXT("include_history"), MakeBoolProp(TEXT("Send the target's recent history (its tail buffer) first. Default false: the trace starts at the call.")));
 		Props->SetObjectField(TEXT("wait_s"), MakeNumberProp(ControlWaitDescription));
 		Register(
 			"trace_start",
-			TEXT("Start a trace on a running process that is not tracing, to the destination given: a file on the target's machine (destination file, with path) or a trace server (destination host, with host). channels turns channels or presets on for it; the result lists the channels the start turned on (newly_enabled_channels), which stay on after the trace stops unless trace_stop's disable_channels turns them off. Refuses a process that is already tracing: trace_stop ends that trace. Returns the endpoint (for a file, the path the target writes) and the trace guid. Needs the daemon (-mcp-proxy)."),
+			TEXT("Start a trace on a running process that is not tracing, to the destination given: a file on the target's machine (destination file, with path), a trace server (destination host, with host), or this server's recorder (destination recorder), which writes what the process sends to a file on this computer: for a process on this computer it listens on 127.0.0.1 only. A process on another computer is refused unless the user has set UNREAL_INSIGHTS_MCP_ALLOW_REMOTE_RECORDING=1 in the server's environment, since the recorder then listens on every interface, on a port from 1986 to 2001 that that computer must be able to reach, and takes the first connection from any computer. channels turns channels or presets on for it; the result lists the channels the start turned on (newly_enabled_channels), which stay on after the trace stops unless trace_stop's disable_channels turns them off. Refuses a process that is already tracing: trace_stop ends that trace. Returns the endpoint (for a file, the path the target writes; for the recorder, the address the process sends to), the trace guid, and for the recorder its file and state. Needs the daemon (-mcp-proxy)."),
 			MakeSchema(Props, RequiredList({ TEXT("instance_id"), TEXT("destination") })),
 			EMcpToolAccessMode::Execute,
 			ToolsetLive,
@@ -2665,9 +2693,11 @@ void FMcpToolRegistry::PopulateTools()
 					else if (Key.Equals(TEXT("destination"), ESearchCase::IgnoreCase))
 					{
 						if (ReadNonEmptyString(Value, Destination) != EArgRead::Valid ||
-							!(Destination.Equals(TEXT("file"), ESearchCase::IgnoreCase) || Destination.Equals(TEXT("host"), ESearchCase::IgnoreCase)))
+							!(Destination.Equals(TEXT("file"), ESearchCase::IgnoreCase) ||
+							  Destination.Equals(TEXT("host"), ESearchCase::IgnoreCase) ||
+							  Destination.Equals(TEXT("recorder"), ESearchCase::IgnoreCase)))
 						{
-							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: destination must be file or host"));
+							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: destination must be file, host or recorder"));
 						}
 					}
 					else if (Key.Equals(TEXT("path"), ESearchCase::IgnoreCase))
@@ -2679,6 +2709,14 @@ void FMcpToolRegistry::PopulateTools()
 							(FileName = FPathViews::GetCleanFilename(Request.Path)).IsEmpty() || FileName == TEXT(".") || FileName == TEXT(".."))
 						{
 							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: path must name a file, not a folder"));
+						}
+						// A NUL would end the name that the file system sees before the one checked here.
+						for (const TCHAR Char : Request.Path)
+						{
+							if (Char < TEXT(' ') || Char == TEXT('\x7F'))
+							{
+								return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: path must not contain control characters"));
+							}
 						}
 						if (FPathViews::GetBaseFilename(Request.Path).IsEmpty())
 						{
@@ -2726,7 +2764,7 @@ void FMcpToolRegistry::PopulateTools()
 				}
 				if (Destination.IsEmpty())
 				{
-					return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: destination is required: file or host"));
+					return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: destination is required: file, host or recorder"));
 				}
 				if (Destination.Equals(TEXT("file"), ESearchCase::IgnoreCase))
 				{
@@ -2740,6 +2778,28 @@ void FMcpToolRegistry::PopulateTools()
 						return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: host goes with destination host, not file"));
 					}
 				}
+				else if (Destination.Equals(TEXT("recorder"), ESearchCase::IgnoreCase))
+				{
+					Request.Destination = UE::InsightsMCP::LiveTrace::EDestination::Recorder;
+					if (!Request.Host.IsEmpty())
+					{
+						return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: host goes with destination host, not recorder"));
+					}
+					// With forward slashes, as UE's paths take it on every platform: checked as the recorder will use it. Not
+					// FPaths::NormalizeFilename, which expands a leading ~ on Linux and Mac.
+					Request.Path.ReplaceInline(TEXT("\\"), TEXT("/"));
+#if PLATFORM_WINDOWS
+					// "C:name" names a file in the current folder of drive C: neither under Recordings nor a full path.
+					if (Request.Path.Len() >= 2 && Request.Path[1] == TEXT(':') && (Request.Path.Len() == 2 || Request.Path[2] != TEXT('/')))
+					{
+						return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: with destination recorder, a path with a drive must go on from its root (C:\\...)"));
+					}
+#endif
+					if (!Request.Path.IsEmpty() && UE::InsightsMCP::LiveTrace::IsRelativePath(Request.Path) && LeadsOutOfFolder(Request.Path))
+					{
+						return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: with destination recorder, a relative path stays in the Recordings folder; its .. cannot lead out of it"));
+					}
+				}
 				else
 				{
 					Request.Destination = UE::InsightsMCP::LiveTrace::EDestination::Host;
@@ -2749,11 +2809,11 @@ void FMcpToolRegistry::PopulateTools()
 					}
 					if (!Request.Path.IsEmpty())
 					{
-						return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: path goes with destination file, not host"));
+						return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: path goes with destination file or recorder, not host"));
 					}
 					if (bHasTruncate)
 					{
-						return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: truncate goes with destination file, not host"));
+						return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: truncate goes with destination file or recorder, not host"));
 					}
 				}
 				bool bIsError = false;
@@ -2766,12 +2826,12 @@ void FMcpToolRegistry::PopulateTools()
 		TSharedRef<FJsonObject> Props = MakeShared<FJsonObject>();
 		Props->SetObjectField(TEXT("instance_id"), MakeStringProp(InstanceIdDescription));
 		Props->SetObjectField(TEXT("disable_channels"), MakeStringArrayProp(TEXT("Channels to turn off once the trace has stopped, for example trace_start's newly_enabled_channels. Default: none; no channel is turned off otherwise.")));
-		Props->SetObjectField(TEXT("auto_open"), MakeBoolProp(TEXT("Load the trace once it has stopped, as trace_open does: a file trace of a process on this computer, or on a network path. Default false.")));
+		Props->SetObjectField(TEXT("auto_open"), MakeBoolProp(TEXT("Load the trace once it has stopped, as trace_open does: a file trace of a process on this computer, or on a network path, or the file of this server's recorder. Default false.")));
 		Props->SetObjectField(TEXT("open_options"), MakeAnyObjectProp(TEXT("With auto_open: trace_open's options, checked before the stop, for example {\"include_memory\": true}; file_path is the trace's.")));
 		Props->SetObjectField(TEXT("wait_s"), MakeNumberProp(ControlWaitDescription));
 		Register(
 			"trace_stop",
-			TEXT("Stop a running process's trace, however it started: launch arguments (-tracefile, -tracehost), trace_start, a console command (Trace.Start, Trace.File, Trace.Send) or Unreal Insights. The process keeps running. Returns where the trace went (destination file or host, and the endpoint) and whether the process runs on this computer; disable_channels turns channels off afterwards, and auto_open loads a file trace of a process on this computer (or on a network path), returning its session_id and trace_open summary under opened (or why not, under open_error). Stopping a paused trace leaves the paused channels off, since the runtime forgets them; the result warns. An error when the process is not tracing. Needs the daemon (-mcp-proxy)."),
+			TEXT("Stop a running process's trace, however it started: launch arguments (-tracefile, -tracehost), trace_start, a console command (Trace.Start, Trace.File, Trace.Send) or Unreal Insights. The process keeps running. Returns where the trace went (destination file, host, or recorder for this server's recorder, and the endpoint) and whether the process runs on this computer; for the recorder, it waits for the recorder to close its file and returns the file, its state and size. disable_channels turns channels off afterwards, and auto_open loads a file trace of a process on this computer (or on a network path) or the recorder's file, returning its session_id and trace_open summary under opened (or why not, under open_error). Stopping a paused trace leaves the paused channels off, since the runtime forgets them; the result warns. An error when the process is not tracing. Needs the daemon (-mcp-proxy)."),
 			MakeSchema(Props, RequiredList({ TEXT("instance_id") })),
 			EMcpToolAccessMode::Execute,
 			ToolsetLive,
