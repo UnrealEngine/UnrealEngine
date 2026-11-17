@@ -165,31 +165,6 @@ struct FLandscapeBrushSet
 	}
 };
 
-namespace ELandscapeToolTargetTypeMask
-{
-	enum UE_DEPRECATED(5.7, "Use ELandscapeToolTargetTypeFlags instead.")  Type : uint8
-	{
-		Heightmap  = 1 << static_cast<uint8>(ELandscapeToolTargetType::Heightmap),
-		Weightmap  = 1 << static_cast<uint8>(ELandscapeToolTargetType::Weightmap),
-		Visibility = 1 << static_cast<uint8>(ELandscapeToolTargetType::Visibility),
-
-		NA = 0,
-		All = 0xFF,
-	};
-
-	UE_DEPRECATED(5.7, "Use UE::Landscape::GetLandscapeToolTargetTypeAsFlags with ELandscapeToolTargetType instead.")
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	inline ELandscapeToolTargetTypeMask::Type FromType(ELandscapeToolTargetType TargetType)
-	{
-		if (TargetType == ELandscapeToolTargetType::Invalid)
-		{
-			return ELandscapeToolTargetTypeMask::NA;
-		}
-		return (ELandscapeToolTargetTypeMask::Type)(1 << static_cast<uint8>(TargetType));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-}
-
 struct FLandscapeToolTarget
 {
 	TWeakObjectPtr<ULandscapeInfo> LandscapeInfo;
