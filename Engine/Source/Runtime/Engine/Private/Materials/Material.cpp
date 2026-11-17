@@ -2462,6 +2462,26 @@ void UMaterial::UpdateTransientExpressionData()
 
 #if WITH_EDITOR
 
+/**
+ * Call on the game thread before replacing cached expression data a material already has. Render commands already enqueued, such as the
+ * UpdateStaticMeshesForMaterials command of an FMaterialUpdateContext, evaluate uniform expressions and read the default textures of that
+ * data through GetDefaultTextureAtIdx, so they must finish before the game thread frees it.
+ */
+static void WaitForRenderingThreadBeforeReplacingCachedExpressionData()
+{
+	if (GIsThreadedRendering && IsInGameThread())
+	{
+		// Uniform expressions can be updated async using FUniformExpressionCacheAsyncUpdater. The task that can outlive
+		// the render command which launched it while an FUniformExpressionCacheAsyncUpdateScope is open, so wait for that as well.
+		ENQUEUE_RENDER_COMMAND(WaitForUniformExpressionCacheAsyncUpdates)(
+			[](FRHICommandListImmediate&)
+			{
+				FUniformExpressionCacheAsyncUpdateScope::WaitForTask();
+			});
+		FlushRenderingCommands();
+	}
+}
+
 static FSubstrateMaterialInfo GetSubstrateMaterialInfo(UMaterialEditorOnlyData* EditorOnly)
 {
 	FSubstrateMaterialInfo Out;
@@ -2541,6 +2561,12 @@ void UMaterial::UpdateCachedExpressionData()
 		UMaterialEditorOnlyData* EditorOnly = GetEditorOnlyData();
 		FSubstrateMaterialInfo SubstrateMaterialInfo = GetSubstrateMaterialInfo(EditorOnly);
 		UpdatePropertyConnectedMask(SubstrateMaterialInfo, LocalCachedExpressionData);
+	}
+
+	// Render commands in flight may still read the data being replaced.
+	if (CachedExpressionData)
+	{
+		WaitForRenderingThreadBeforeReplacingCachedExpressionData();
 	}
 
 	CachedExpressionData.Reset(LocalCachedExpressionData);
