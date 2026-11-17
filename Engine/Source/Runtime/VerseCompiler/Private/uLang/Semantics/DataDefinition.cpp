@@ -146,14 +146,24 @@ bool CDataDefinition::CanHaveCustomAccessors() const
         && GetType()->GetNormalType().AsChecked<uLang::CPointerType>().NegativeValueType()->CanBeCustomAccessorDataType();
 }
 
-bool CDataDefinition::HasPredictsAttribute() const
+bool CDataDefinition::SelfHasPredictsAttribute() const
 {
     return GetPrototypeDefinition()->HasAttributeClass(_EnclosingScope.GetProgram()._predictsClass, _EnclosingScope.GetProgram());
 }
 
-bool CDataDefinition::HasPredictsExternAttribute() const
+bool CDataDefinition::SelfHasPredictsExternAttribute() const
 {
     return GetPrototypeDefinition()->HasAttributeClass(_EnclosingScope.GetProgram()._predictsExternClass, _EnclosingScope.GetProgram());
+}
+
+bool CDataDefinition::HasPredictsAttribute() const
+{
+    return GetBaseOverriddenDefinition().SelfHasPredictsAttribute();
+}
+
+bool CDataDefinition::HasPredictsExternAttribute() const
+{
+    return GetBaseOverriddenDefinition().SelfHasPredictsExternAttribute();
 }
 
 bool CDataDefinition::CanBeAccessedFromPredicts() const

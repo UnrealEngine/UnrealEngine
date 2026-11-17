@@ -21710,79 +21710,12 @@ private:
                 DataDefAst->_DataMember->_OptionalAccessors = Move(Accessors);
             }
 
-            if (DataDefAst->_DataMember->HasAttributeClass(_Program->_overrideClass, *_Program))
-            {
-                EnqueueDeferredTask(Deferred_FinalValidation, [this, DataDefAst]
-                {
-                    const CDataDefinition* OverriddenMember = DataDefAst->_DataMember->GetOverriddenDefinition();
-                    if (!OverriddenMember)
-                    {
-                        return;
-                    }
-
-                    const bool bPredicts = DataDefAst->_DataMember->GetPrototypeDefinition()->HasPredictsAttribute();
-                    const bool bOverriddenPredicts = OverriddenMember->GetPrototypeDefinition()->HasPredictsAttribute();
-                    if (bOverriddenPredicts && !bPredicts)
-                    {
-                        AppendGlitch(*DataDefAst,
-                                     EDiagnostic::ErrSemantic_IncorrectOverride,
-                                     "An <override> of a <predicts> data member must also have <predicts>.");
-                    }
-                    else if (bPredicts
-                             && DataDefAst->_DataMember->HasPredictsExternAttribute() != OverriddenMember->HasPredictsExternAttribute())
-                    {
-                        AppendGlitch(*DataDefAst,
-                                     EDiagnostic::ErrSemantic_IncorrectOverride,
-                                     "An <override> of a data member must have @predicts_extern exactly when the overridden data member does.");
-                    }
-                    else if (bPredicts
-                             && !bOverriddenPredicts
-                             && DataDefAst->_DataMember->IsNativeRepresentation() != OverriddenMember->IsNativeRepresentation())
-                    {
-                        // The overriding data member shares the overridden data member's storage, which <predicts>
-                        // would otherwise give a different representation.
-                        const CTypeBase* DataType =
-                            SemanticTypeUtils::RemovePointer(&DataDefAst->_DataMember->GetType()->GetNormalType(),
-                                                             ETypePolarity::Positive);
-                        AppendGlitch(*DataDefAst,
-                                     EDiagnostic::ErrSemantic_Unimplemented,
-                                     CUTF8String("Adding <predicts> in an <override> is not supported yet for data members of type `%s`.",
-                                                 DataType->AsCode().AsCString()));
-                    }
-                });
-            }
-
-            if (DataDefAst->_DataMember->GetPrototypeDefinition()->HasPredictsAttribute())
+            if (DataDefAst->_DataMember->SelfHasPredictsAttribute())
             {
                 const CScope& DataMemberScope = DataDefAst->_DataMember->_EnclosingScope;
-                // An <override> only gives the inherited field a new default; the field was counted where it was declared.
-                if (CAstPackage* Package = DataMemberScope.GetPackage(); Package && Package->_VerseScope == EVerseScope::PublicUser && !DataMemberScope.IsAuthoredByEpic()
-                    && !DataDefAst->_DataMember->HasAttributeClass(_Program->_overrideClass, *_Program))
+                if (CAstPackage* Package = DataMemberScope.GetPackage(); Package && Package->_VerseScope == EVerseScope::PublicUser && !DataMemberScope.IsAuthoredByEpic())
                 {
                     _Diagnostics->AppendPredictsVarDefinition(1, Package->_Name);
-                }
-
-                EnqueueDeferredTask(Deferred_OpenFunctionBodyExpressions, [this, DataDefAst]
-                {
-                    const CTypeBase* DataType =
-                        SemanticTypeUtils::RemovePointer(&DataDefAst->_DataMember->GetType()->GetNormalType(),
-                                                         ETypePolarity::Positive);
-                    if (!DataType->CanBePredictsVarDataType(*DataDefAst->_DataMember))
-                    {
-                        AppendGlitch(*DataDefAst,
-                                     EDiagnostic::ErrSemantic_Unimplemented,
-                                     CUTF8String("<predicts> data members of type `%s` are not supported yet.",
-                                                 DataType->AsCode().AsCString()));
-                        return;
-                    }
-                });
-
-                if (DataDefAst->_DataMember->_OptionalAccessors)
-                {
-                    AppendGlitch(*DataDefAst,
-                                 EDiagnostic::ErrSemantic_AttributeNotAllowed,
-                                 CUTF8String("<predicts> cannot be used with <getter(...)><setter(...)>."));
-                    return;
                 }
 
                 if (CScope::EKind::Class != DataDefAst->_DataMember->_EnclosingScope.GetKind())
@@ -21795,15 +21728,15 @@ private:
                 }
             }
 
-            if (DataDefAst->_DataMember->HasPredictsExternAttribute()
-                && !DataDefAst->_DataMember->GetPrototypeDefinition()->HasPredictsAttribute())
+            if (DataDefAst->_DataMember->SelfHasPredictsExternAttribute()
+                && !DataDefAst->_DataMember->SelfHasPredictsAttribute())
             {
                 AppendGlitch(*DataDefAst,
                     EDiagnostic::ErrSemantic_AttributeNotAllowed,
                     CUTF8String("@predicts_extern requires <predicts> on the same data member."));
             }
 
-            if (DataDefAst->_DataMember->HasPredictsExternAttribute())
+            if (DataDefAst->_DataMember->SelfHasPredictsExternAttribute())
             {
                 const CClass* EnclosingClass = DataDefAst->_DataMember->_EnclosingScope.AsClass();
                 if (EnclosingClass && EnclosingClass->IsStruct())
@@ -21977,6 +21910,44 @@ private:
                     AppendGlitch(*DataDefAst,
                         EDiagnostic::ErrSemantic_OverrideCantChangeAccessLevel,
                         CUTF8String("Overridden var %s cannot specify an access level. Access levels are inherited from the parent definition.", DataDefinition.AsNameCString()));
+                }
+
+                if (DataDefinition.SelfHasPredictsAttribute())
+                {
+                    AppendGlitch(*DataDefAst,
+                        EDiagnostic::ErrSemantic_IncorrectOverride,
+                        CUTF8String("Overriding data member %s cannot specify <predicts>. <predicts> is inherited from the data member it overrides.", DataDefinition.AsNameCString()));
+                }
+
+                if (DataDefinition.SelfHasPredictsExternAttribute())
+                {
+                    AppendGlitch(*DataDefAst,
+                        EDiagnostic::ErrSemantic_IncorrectOverride,
+                        CUTF8String("Overriding data member %s cannot specify @predicts_extern. @predicts_extern is inherited from the data member it overrides.", DataDefinition.AsNameCString()));
+                }
+            }
+
+            if (DataDefinition.HasPredictsAttribute())
+            {
+                EnqueueDeferredTask(Deferred_OpenFunctionBodyExpressions, [this, DataDefAst]
+                {
+                    const CTypeBase* DataType =
+                        SemanticTypeUtils::RemovePointer(&DataDefAst->_DataMember->GetType()->GetNormalType(),
+                                                         ETypePolarity::Positive);
+                    if (!DataType->CanBePredictsVarDataType(*DataDefAst->_DataMember))
+                    {
+                        AppendGlitch(*DataDefAst,
+                                     EDiagnostic::ErrSemantic_Unimplemented,
+                                     CUTF8String("<predicts> data members of type `%s` are not supported yet.",
+                                                 DataType->AsCode().AsCString()));
+                    }
+                });
+
+                if (DataDefinition._OptionalAccessors)
+                {
+                    AppendGlitch(*DataDefAst,
+                                 EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                                 CUTF8String("<predicts> cannot be used with <getter(...)><setter(...)>."));
                 }
             }
 

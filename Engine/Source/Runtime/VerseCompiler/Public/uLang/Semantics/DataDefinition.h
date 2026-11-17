@@ -211,6 +211,8 @@ public:
     SClassVarAccessorFunctions _OptionalAccessors;
     UE_API bool CanHaveCustomAccessors() const;
 
+    UE_API bool SelfHasPredictsAttribute() const;
+    UE_API bool SelfHasPredictsExternAttribute() const;
     UE_API bool HasPredictsAttribute() const;
     UE_API bool HasPredictsExternAttribute() const;
     UE_API bool CanBeAccessedFromPredicts() const;
