@@ -15,6 +15,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -414,6 +415,27 @@ static TArray<FLiveCodingVfsEntry> BuildVfsEntries()
 	return Result;
 }
 
+// Adds the system libraries (bare .lib names such as kernel32.lib) listed in a UBT link response file.
+static void AddSystemLibrariesFromLinkResponseFile(const FString& ResponseFilePath, TSet<FString>& OutSystemLibraries)
+{
+	FString ResponseFile;
+	if (!FFileHelper::LoadFileToString(ResponseFile, *ResponseFilePath))
+	{
+		return;
+	}
+
+	const TCHAR* Stream = *ResponseFile;
+	FString Token;
+	while (FParse::Token(Stream, Token, false))
+	{
+		const bool bHasPath = Token.Contains(TEXT("/")) || Token.Contains(TEXT("\\"));
+		if (!bHasPath && Token.EndsWith(TEXT(".lib"), ESearchCase::IgnoreCase))
+		{
+			OutSystemLibraries.Add(Token);
+		}
+	}
+}
+
 static FString BuildRadLinkerCommandLine(const TArray<FLiveCodingVfsEntry>& VfsEntries)
 {
 	FString CommandLine;
@@ -449,8 +471,20 @@ static FString BuildRadLinkerCommandLine(const TArray<FLiveCodingVfsEntry>& VfsE
 	// target metadata to UBT or enumerating unrelated platform binaries.
 	const FString Platform = FPlatformMisc::GetUBTPlatform();
 	const FString Architecture = FPlatformMisc::GetUBTArchitecture();
-	const FString Target = FPaths::GetBaseFilename(FPlatformProcess::ExecutablePath());
-	const FString Configuration = LexToString(FApp::GetBuildConfiguration());
+
+	// Binaries built in the target's configuration carry a -<Platform>-<Configuration> suffix; Development ones
+	// (e.g. engine modules of a DebugGame target) don't. The executable's base name is UBT's intermediate app name.
+	const FString TargetConfiguration = FModuleManager::GetUBTConfiguration();
+	const FString TargetBinarySuffix = FString::Printf(TEXT("-%s-%s"), *Platform, *TargetConfiguration);
+	FString Target = FPlatformProcess::ExecutableName();
+	Target.RemoveFromEnd(TargetBinarySuffix, ESearchCase::IgnoreCase);
+
+	// Live++ links patches with /NODEFAULTLIB and RAD Linker records imports as "Import:<dll>" modules rather than
+	// import library paths, so the system libraries must be supplied here. Take them from each loaded module's UBT
+	// link response file. The CRT libraries are never listed there: cl.exe requests them via /DEFAULTLIB directives.
+	TSet<FString> SystemLibraries = { TEXT("ucrt.lib"), TEXT("vcruntime.lib"), TEXT("msvcrt.lib") };
+	FString ImportLibraries;
+
 	TArray<FModuleStatus> ModuleStatuses;
 	FModuleManager::Get().QueryModules(ModuleStatuses);
 	int32 ImportLibraryCount = 0;
@@ -469,17 +503,33 @@ static FString BuildRadLinkerCommandLine(const TArray<FLiveCodingVfsEntry>& VfsE
 			continue;
 		}
 
-		const FString ModuleRoot = ModulePath.Left(BinariesIndex);
-		const FString LibraryName = FPaths::GetBaseFilename(ModulePath) + TEXT(".lib");
-		const FString ImportLibrary = ModuleRoot / TEXT("Intermediate/Build") / Platform / Architecture /
-			Target / Configuration / ModuleStatus.Name / LibraryName;
+		const FString ModuleBaseName = FPaths::GetBaseFilename(ModulePath);
+		const FString ModuleConfiguration = ModuleBaseName.EndsWith(TargetBinarySuffix, ESearchCase::IgnoreCase)
+			? TargetConfiguration
+			: FString(LexToString(EBuildConfiguration::Development));
+		const FString ModuleIntermediateDir = ModulePath.Left(BinariesIndex) / TEXT("Intermediate/Build") / Platform / Architecture /
+			Target / ModuleConfiguration / ModuleStatus.Name;
+
+		AddSystemLibrariesFromLinkResponseFile(ModuleIntermediateDir / (FPaths::GetCleanFilename(ModulePath) + TEXT(".rsp")), SystemLibraries);
+
+		const FString ImportLibrary = ModuleIntermediateDir / (ModuleBaseName + TEXT(".lib"));
 		if (IFileManager::Get().FileExists(*ImportLibrary))
 		{
-			CommandLine += FString::Printf(TEXT("\"%s\" "), *ImportLibrary);
+			ImportLibraries += FString::Printf(TEXT("\"%s\" "), *ImportLibrary);
 			++ImportLibraryCount;
 		}
 	}
-	UE_LOGF(LogLiveCoding, Display, "Live++ resolved %d loaded-module import libraries for RAD Linker.", ImportLibraryCount);
+	UE_LOGF(LogLiveCoding, Display, "Live++ resolved %d system and %d loaded-module import libraries for RAD Linker.", SystemLibraries.Num(), ImportLibraryCount);
+
+	for (const FString& SystemLibrary : SystemLibraries)
+	{
+		CommandLine += SystemLibrary + TEXT(" ");
+	}
+
+	// vcruntime.lib(softmemtag.obj) references memcpy only from its .00cfg data, which RAD Linker does not
+	// resolve to the import thunk unless something else already pulled memcpy in.
+	CommandLine += TEXT("/INCLUDE:memcpy ");
+	CommandLine += ImportLibraries;
 
 	return CommandLine;
 }
