@@ -1808,9 +1808,9 @@ public class AndroidPlatform : Platform
 				else
 				{
 					// stop the fileserver (not needed on reinstall above
-					APKReinstallCommand = "$AFS $DEVICE " + AFSCommonArg + " stop-all";
+					APKReinstallCommand = "\"$AFS\" $DEVICE " + AFSCommonArg + " stop-all";
 				}
-				string AFSCommand = "\t$AFS $DEVICE " + AFSCommonArg;
+				string AFSCommand = "\t\"$AFS\" $DEVICE " + AFSCommonArg;
 				OBBInstallCommand = bNoObbInstall ? AFSCommand + " deletefile '^mainobb'" : AFSCommand + " push " + Path.GetFileName(ObbName) + " '^mainobb'";
 				PatchInstallCommand = bNoPatchInstall ? AFSCommand + " deletefile '^patchobb'" : AFSCommand + " push " + Path.GetFileName(PatchName) + " '^patchobb'";
 				if (!bPackageDataInsideApk)
@@ -1928,9 +1928,9 @@ public class AndroidPlatform : Platform
 				else
 				{
 					// stop the fileserver (not needed on reinstall above
-					APKReinstallCommand = "%AFS% %DEVICE% " + AFSCommonArg + " stop-all";
+					APKReinstallCommand = "\"%AFS%\" %DEVICE% " + AFSCommonArg + " stop-all";
 				}
-				string AFSCommand = "\t%AFS% %DEVICE% " + AFSCommonArg;
+				string AFSCommand = "\t\"%AFS%\" %DEVICE% " + AFSCommonArg;
 				OBBInstallCommand = bNoObbInstall ? AFSCommand + " deletefile \"^mainobb\"" : AFSCommand + " push " + Path.GetFileName(ObbName) + " \"^mainobb\"";
 				PatchInstallCommand = bNoPatchInstall ? AFSCommand + " deletefile \"^patchobb\"" : AFSCommand + " push " + Path.GetFileName(PatchName) + " \"^patchobb\"";
 
