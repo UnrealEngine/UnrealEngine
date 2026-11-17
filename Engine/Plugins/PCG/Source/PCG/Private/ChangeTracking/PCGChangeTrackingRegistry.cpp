@@ -2,6 +2,9 @@
 
 #include "ChangeTracking/PCGChangeTrackingRegistry.h"
 
+#include "Algo/AnyOf.h"
+#include "UObject/Class.h"
+
 #if WITH_EDITOR
 
 void FPCGChangeTrackingRegistry::RegisterTrackerFactory(FName InName, FPCGCreateTrackerInstance InTrackerFactory)
@@ -48,6 +51,22 @@ TArray<TUniquePtr<IPCGChangeHandler>> FPCGChangeTrackingRegistry::CreateChangeHa
 	}
 
 	return ChangeHandlers;
+}
+
+void FPCGChangeTrackingRegistry::RegisterTerrainClass(UClass* InTerrainClass)
+{
+	check(InTerrainClass && !TerrainClasses.Contains(InTerrainClass));
+	TerrainClasses.Add(InTerrainClass);
+}
+
+void FPCGChangeTrackingRegistry::UnregisterTerrainClass(UClass* InTerrainClass)
+{
+	TerrainClasses.Remove(InTerrainClass);
+}
+
+bool FPCGChangeTrackingRegistry::IsTerrainClass(const UClass* InClass) const
+{
+	return InClass && Algo::AnyOf(TerrainClasses, [InClass](const UClass* TerrainClass) { return InClass->IsChildOf(TerrainClass); });
 }
 
 #endif // WITH_EDITOR

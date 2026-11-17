@@ -124,9 +124,18 @@ public:
 
 	bool IsPreview() const { return bIsPreview; }
 	void SetIsPreview(bool bInIsPreview) { bIsPreview = bInIsPreview; }
+
+	/** Hides the content of this resource in the editor view. Returns false if some of the content cannot be hidden yet (e.g. no render state), and it should be called again later. */
+	UE_API bool SetHiddenInEditor(bool bInHiddenInEditor);
+	bool IsHiddenInEditor() const { return bHiddenInEditor; }
 #endif // WITH_EDITOR
 
 protected:
+#if WITH_EDITOR
+	/** Applies the PCG editor visibility to the content. Returns false if some of the content cannot be hidden yet. */
+	virtual bool ApplyHiddenInEditor(bool bInHiddenInEditor) { return true; }
+#endif // WITH_EDITOR
+
 	UPROPERTY(VisibleAnywhere, Category = GeneratedData)
 	FPCGCrc Crc;
 
@@ -143,6 +152,9 @@ protected:
 
 	UPROPERTY(Transient)
 	bool bIsPreview = false;
+
+	UPROPERTY(Transient, NonTransactional)
+	bool bHiddenInEditor = false;
 #endif
 
 	// Deprecated calls section

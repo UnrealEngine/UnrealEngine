@@ -1,0 +1,45 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#if WITH_EDITOR
+
+#include "ChangeTracking/PCGChangeTrackingRegistry.h"
+
+#include "Containers/ArrayView.h"
+#include "Containers/Set.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+class AActor;
+class FPCGTrackingManager;
+class IPCGGraphExecutionSource;
+
+/**
+ * Hides the managed resources of runtime generated sources in the editor while the actor owning their original source is hidden,
+ * or while all the terrain their graph tracks is hidden (see FPCGChangeTrackingRegistry::RegisterTerrainClass).
+ * Covers resources that implement UPCGManagedResource::ApplyHiddenInEditor.
+ */
+class FPCGRuntimeGenVisibilityTracker : public IPCGChangeTracker
+{
+public:
+	static TUniquePtr<IPCGChangeTracker> MakeInstance(FPCGTrackingManager* InOwner);
+	static FName GetName();
+
+	virtual ~FPCGRuntimeGenVisibilityTracker() override;
+
+	virtual void Tick() override;
+	virtual void OnExecutionSourceGeneratedOrCleaned(IPCGGraphExecutionSource* InExecutionSource) override;
+
+private:
+	FPCGRuntimeGenVisibilityTracker(FPCGTrackingManager* InOwner);
+
+	void OnActorEditorVisibilityChanged(TConstArrayView<AActor*> InActors);
+
+	static const FLazyName Name;
+
+	/** Generated sources whose visibility is updated on the next tick. */
+	TSet<TWeakObjectPtr<UObject>> SourcesToUpdate;
+	bool bUpdateAllSources = true;
+};
+
+#endif // WITH_EDITOR

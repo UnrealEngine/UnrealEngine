@@ -50,6 +50,7 @@
 #include "ChangeTracking/PCGLandscapeTracker.h"
 #include "ChangeTracking/PCGMiscTracker.h"
 #include "ChangeTracking/PCGRuntimeGenChangeHandler.h"
+#include "ChangeTracking/PCGRuntimeGenVisibilityTracker.h"
 #include "Compute/Data/PCGRawBufferData.h"
 #include "Data/DataView/PCGDataViewData.h"
 #include "DataVisualizations/PCGBaseTextureDataVisualization.h"
@@ -100,6 +101,7 @@
 #include "EditorModes.h"
 #include "IContentBrowserSingleton.h"
 #include "ISettingsModule.h"
+#include "LandscapeProxy.h"
 #include "LevelEditor.h"
 #include "LevelEditorMenuContext.h"
 #include "PropertyEditorModule.h"
@@ -1221,6 +1223,9 @@ void FPCGEditorModule::RegisterTrackerFactories()
 	TrackingRegistry.RegisterTrackerFactory(FPCGActorTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGActorTracker::MakeInstance));
 	TrackingRegistry.RegisterTrackerFactory(FPCGLandscapeTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGLandscapeTracker::MakeInstance));
 	TrackingRegistry.RegisterTrackerFactory(FPCGMiscTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGMiscTracker::MakeInstance));
+	TrackingRegistry.RegisterTrackerFactory(FPCGRuntimeGenVisibilityTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGRuntimeGenVisibilityTracker::MakeInstance));
+
+	TrackingRegistry.RegisterTerrainClass(ALandscapeProxy::StaticClass());
 
 	TrackingRegistry.RegisterHandlerFactory(FPCGComponentChangeHandler::GetName(), FPCGCreateHandlerInstance::CreateStatic(&FPCGComponentChangeHandler::MakeInstance));
 	TrackingRegistry.RegisterHandlerFactory(FPCGRuntimeGenChangeHandler::GetName(), FPCGCreateHandlerInstance::CreateStatic(&FPCGRuntimeGenChangeHandler::MakeInstance));
@@ -1232,6 +1237,9 @@ void FPCGEditorModule::UnregisterTrackerFactories()
 	TrackingRegistry.UnregisterTrackerFactory(FPCGActorTracker::GetName());
 	TrackingRegistry.UnregisterTrackerFactory(FPCGLandscapeTracker::GetName());
 	TrackingRegistry.UnregisterTrackerFactory(FPCGMiscTracker::GetName());
+	TrackingRegistry.UnregisterTrackerFactory(FPCGRuntimeGenVisibilityTracker::GetName());
+
+	TrackingRegistry.UnregisterTerrainClass(ALandscapeProxy::StaticClass());
 
 	TrackingRegistry.UnregisterHandlerFactory(FPCGComponentChangeHandler::GetName());
 	TrackingRegistry.UnregisterHandlerFactory(FPCGRuntimeGenChangeHandler::GetName());

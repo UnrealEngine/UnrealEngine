@@ -34,6 +34,11 @@ public:
 
 	UE_DEPRECATED_OVERRIDE(5.8, "Implement or use MoveResource instead.")
 	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner) override;
+
+protected:
+#if WITH_EDITOR
+	UE_API virtual bool ApplyHiddenInEditor(bool bInHiddenInEditor) override;
+#endif
 	//~End UPCGManagedResource interface
 
 public:

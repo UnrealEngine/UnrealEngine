@@ -1795,6 +1795,11 @@ void FPCGTrackingManager::OnPCGGraphGeneratedOrCleaned(IPCGGraphExecutionSource*
 		return;
 	}
 
+	for (TUniquePtr<IPCGChangeTracker>& ChangeTracker : ChangeTrackers)
+	{
+		ChangeTracker->OnExecutionSourceGeneratedOrCleaned(InExecutionSource);
+	}
+
 	const UObject* ChangedObject = Cast<UObject>(InExecutionSource);
 	
 	// @todo_pcg: add concept of Owner to the execution source? to abstract out the actor code here.

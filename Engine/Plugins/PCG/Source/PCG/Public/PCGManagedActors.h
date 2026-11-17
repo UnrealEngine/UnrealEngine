@@ -34,7 +34,14 @@ public:
 
 	UE_DEPRECATED_OVERRIDE(5.8, "Use MoveResource instead.")
 	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor) override;
+
+protected:
+#if WITH_EDITOR
+	UE_API virtual bool ApplyHiddenInEditor(bool bInHiddenInEditor) override;
+#endif
 	//~End UPCGManagedResource interface
+
+public:
 
 	const TArray<TSoftObjectPtr<AActor>>& GetConstGeneratedActors() const { return GeneratedActorsArray; }
 	TArray<TSoftObjectPtr<AActor>>& GetMutableGeneratedActors() { return GeneratedActorsArray; }

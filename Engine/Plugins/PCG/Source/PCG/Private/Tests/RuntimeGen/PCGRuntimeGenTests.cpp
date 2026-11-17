@@ -6,11 +6,18 @@
 
 #include "PCGComponent.h"
 #include "PCGGraph.h"
+#include "PCGManagedResource.h"
+#include "PCGModule.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSubsystem.h"
+#include "ChangeTracking/PCGChangeTrackingRegistry.h"
 #include "Elements/PCGCullPointsOutsideActorBounds.h"
+#include "Elements/PCGDataFromActor.h"
 #include "Elements/PCGHiGenGridSize.h"
+#include "Elements/PCGStaticMeshSpawner.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
+#include "MeshSelectors/PCGMeshSelectorWeightedStruct.h"
 #include "RuntimeGen/PCGGenSourceManager.h"
 #include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
 #include "RuntimeGen/PCGRuntimeGenScheduler.h"
@@ -19,11 +26,15 @@
 #include "Elements/PCGCreatePoints.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Tests/PCGTestsCommon.h"
+#include "Tests/Elements/PCGGetActorPropertyTest.h"
 
+#include "Algo/AllOf.h"
 #include "Components/BoxComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Grid/PCGGridDescriptor.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopedCVar.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
@@ -495,6 +506,95 @@ bool FPCGRuntimeGenShiftedPartitionTest::RunTest(const FString&)
 	return CheckGridOffsetRefresh(*this, Fixture, Offset);
 }
 
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGRuntimeGenEditorVisibilityTest, FPCGTestBaseClass, "Plugins.PCG.RuntimeGeneration.EditorVisibility", PCGTestsCommon::TestFlags)
+
+bool FPCGRuntimeGenEditorVisibilityTest::RunTest(const FString&)
+{
+	FPCGModule::GetMutableChangeTrackingRegistry().RegisterTerrainClass(APCGUnitTestDummyActor::StaticClass());
+	ON_SCOPE_EXIT
+	{
+		FPCGModule::GetMutableChangeTrackingRegistry().UnregisterTerrainClass(APCGUnitTestDummyActor::StaticClass());
+	};
+
+	PCGTestsCommon::FRuntimeGenTestWorldConfig Config;
+	Config.bCreateEditorWorld = true;
+
+	PCGTestsCommon::FRuntimeGenTestWorld Fixture(Config);
+	ConfigurePointGraph(Fixture, FVector::ZeroVector);
+
+	// Spawns one cube per cell, so every local component has a managed component to hide.
+	UPCGNode* MeshPointsNode = PCGTestsCommon::AddCreatePointsNode(Fixture.Graph.Get(), { FTransform(FVector(-50.0, -50.0, 0.0)), FTransform(FVector(-50.0, 50.0, 0.0)), FTransform(FVector(50.0, -50.0, 0.0)), FTransform(FVector(50.0, 50.0, 0.0)) });
+	CastChecked<UPCGCreatePointsSettings>(MeshPointsNode->GetSettings())->bCullPointsOutsideVolume = true;
+
+	UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
+	UPCGNode* SpawnerNode = Fixture.Graph->AddNodeOfType(SpawnerSettings);
+	FPCGMeshSelectorWeightedStructEntry& MeshEntry = SpawnerSettings->SetMeshSelector<FPCGMeshSelectorWeightedStruct>().MeshEntries.Emplace_GetRef();
+	MeshEntry.Descriptor.InitializeAs<FPCGStaticMeshDescriptorWrapper>();
+	MeshEntry.Descriptor.GetMutable<FPCGStaticMeshDescriptorWrapper>().Descriptor.StaticMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")));
+	SpawnerSettings->bSynchronousLoad = true;
+	Fixture.Graph->AddEdge(MeshPointsNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGPinConstants::DefaultInputLabel);
+
+	// Unconnected, it only makes the graph track the terrain class.
+	UPCGDataFromActorSettings* TerrainSettings = nullptr;
+	Fixture.Graph->AddNodeOfType(TerrainSettings);
+	TerrainSettings->ActorSelector.ActorFilter = EPCGActorFilter::AllWorldActors;
+	TerrainSettings->ActorSelector.ActorSelection = EPCGActorSelection::ByClass;
+	TerrainSettings->ActorSelector.ActorSelectionClass = APCGUnitTestDummyActor::StaticClass();
+
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.ObjectFlags = RF_Transient;
+	APCGUnitTestDummyActor* Terrain = Fixture.World->SpawnActor<APCGUnitTestDummyActor>(SpawnParameters);
+	UTEST_NOT_NULL("Terrain actor", Terrain);
+
+	Fixture.Start();
+	Fixture.SetGenerationSourceLocation(FVector::ZeroVector);
+
+	auto AreResourcesHidden = [&Fixture](bool bExpectedHidden)
+	{
+		const TArray<UPCGComponent*> LocalComponents = Fixture.GetLocalComponents();
+		return !LocalComponents.IsEmpty() && Algo::AllOf(LocalComponents, [bExpectedHidden](const UPCGComponent* LocalComponent)
+		{
+			int32 NumResources = 0;
+			bool bAllMatch = true;
+			LocalComponent->ForEachConstManagedResource([bExpectedHidden, &NumResources, &bAllMatch](const UPCGManagedResource* InResource)
+			{
+				++NumResources;
+				bAllMatch &= InResource->IsHiddenInEditor() == bExpectedHidden;
+			});
+
+			return NumResources > 0 && bAllMatch;
+		});
+	};
+
+	// The visibility tracker runs before the scheduler within a subsystem tick, so each check below ticks once more after the change.
+	UTEST_TRUE("Four generated partitions", Fixture.TickUntil(*this, TEXT("four generated partitions"), [&Fixture]() { return HasGeneratedFourCells(Fixture); }));
+	Fixture.Tick();
+	UTEST_TRUE("Resources visible with the terrain", AreResourcesHidden(false));
+
+	Terrain->SetIsTemporarilyHiddenInEditor(true);
+	Fixture.Tick();
+	UTEST_TRUE("Resources hidden with the terrain", AreResourcesHidden(true));
+
+	// Partitions go back to the pool and are taken again.
+	UTEST_TRUE("Regeneration while the terrain is hidden", CheckSourceCleanupAndReturn(*this, Fixture, FVector::ZeroVector));
+	Fixture.Tick();
+	UTEST_TRUE("Regenerated resources hidden with the terrain", AreResourcesHidden(true));
+
+	Terrain->SetIsTemporarilyHiddenInEditor(false);
+	Fixture.Tick();
+	UTEST_TRUE("Resources visible again with the terrain", AreResourcesHidden(false));
+
+	AActor* OriginalOwner = Fixture.Component->GetOwner();
+	OriginalOwner->SetIsTemporarilyHiddenInEditor(true);
+	Fixture.Tick();
+	UTEST_TRUE("Resources hidden with the original component owner", AreResourcesHidden(true));
+
+	OriginalOwner->SetIsTemporarilyHiddenInEditor(false);
+	Fixture.Tick();
+	UTEST_TRUE("Resources visible again with the original component owner", AreResourcesHidden(false));
+
+	return true;
+}
 
 #if PCG_PROFILING_ENABLED
 

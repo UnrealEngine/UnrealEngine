@@ -7,6 +7,7 @@
 #include "Elements/PCGActorSelector.h"
 
 class FPCGTrackingManager;
+class IPCGGraphExecutionSource;
 
 #if WITH_EDITOR
 
@@ -36,6 +37,9 @@ public:
 
 	// Called from FPCGTrackingManager::OnSelectionKeyChanged to allow skipping the execution source refresh
 	virtual bool ShouldSkipRefresh(const UObject* InChangedObject) { return false; }
+
+	// Called from FPCGTrackingManager when an execution source finished generating or cleaning up.
+	virtual void OnExecutionSourceGeneratedOrCleaned(IPCGGraphExecutionSource* InExecutionSource) {}
 
 protected:
 	FPCGTrackingManager* Owner = nullptr;
@@ -113,6 +117,16 @@ public:
 	// Register/unregister custom handler factories (allows other modules to register new handlers)
 	PCG_API void RegisterHandlerFactory(FName InName, FPCGCreateHandlerInstance InHandlerFactory);
 	PCG_API void UnregisterHandlerFactory(FName InName);
+
+	/**
+	 * Register/unregister a class of terrain actors (e.g. landscape). In the editor, runtime generated content whose graph tracks terrain
+	 * of a registered class is hidden while all of that terrain is hidden.
+	 */
+	PCG_API void RegisterTerrainClass(UClass* InTerrainClass);
+	PCG_API void UnregisterTerrainClass(UClass* InTerrainClass);
+
+	/** Whether InClass is, or derives from, a registered terrain class. */
+	PCG_API bool IsTerrainClass(const UClass* InClass) const;
 #endif
 
 	TArray<IPCGGraphExecutionSource*> GetExecutionSourcesFromSelectionKey(const FPCGGetExecutionSourcesFromSelectionKeyParams& InParams) const;
@@ -126,6 +140,7 @@ private:
 #if WITH_EDITOR
 	TMap<FName, FPCGCreateTrackerInstance> TrackerFactories;
 	TMap<FName, FPCGCreateHandlerInstance> HandlerFactories;
+	TArray<UClass*> TerrainClasses;
 #endif
 
 	TMap<UClass*, FPCGGetExecutionSourcesFromSelectionKey> GetExecutionSourcesFromSelectionKeyEntries;

@@ -27,5 +27,8 @@ private:
 	void RegisterModifierExecutionSourceProvider();
 	void UnregisterModifierExecutionSourceProvider();
 
+	void RegisterTerrainClass();
+	void UnregisterTerrainClass();
+
 	int32 ModifierExecutionSourceProviderHandle = INDEX_NONE;
 };

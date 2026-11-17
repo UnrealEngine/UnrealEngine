@@ -13,13 +13,19 @@
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 
+#include "PrimitiveSceneInfo.h"
+#include "PrimitiveSceneProxy.h"
+#include "RenderingThread.h"
+#include "SceneInterface.h"
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Algo/NoneOf.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SplineMeshComponent.h"
 #include "Engine/Level.h"
+#include "Misc/App.h"
 #include "UObject/Package.h"
 #include "Utils/PCGGeneratedResourcesLogging.h"
 
@@ -44,6 +50,49 @@ static TAutoConsoleVariable<bool> CVarLoadManagedActorsForCleanup(
 	TEXT("pcg.LoadManagedActorsForCleanup"),
 	true,
 	TEXT("When enabled unloaded actors will get loaded before clean up"));
+
+#if WITH_EDITOR
+namespace PCGManagedResource
+{
+	// Try to set the visibility of InPrimitiveComponent. Returns whether or not it was successful.
+	bool SetPrimitiveVisibility(UPrimitiveComponent* InPrimitiveComponent, bool bInIsVisible)
+	{
+		if (!InPrimitiveComponent || !InPrimitiveComponent->IsRegistered() || !FApp::CanEverRender())
+		{
+			return true;
+		}
+
+		// No proxy yet, or the current one is about to be replaced by one built visible. Showing needs nothing more, hiding must be retried once the proxy exists.
+		FPrimitiveSceneProxy* SceneProxy = InPrimitiveComponent->SceneProxy;
+		if (!SceneProxy || InPrimitiveComponent->IsRenderStateDirty())
+		{
+			// A component that is not rendered at all, like one on a hidden actor, never gets a proxy to hide.
+			return bInIsVisible || !InPrimitiveComponent->ShouldComponentAddToScene();
+		}
+
+		ENQUEUE_RENDER_COMMAND(PCGSetPrimitiveVisibility)([SceneProxy, bInIsVisible](FRHICommandListImmediate&)
+		{
+			const FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneProxy->GetPrimitiveSceneInfo();
+
+			// The visibility is pushed onto the existing scene proxy rather than changed on the component, because recreating the render state causes PCG to refresh.
+			// @todo_pcg: The hidden state is lost when something else recreates the proxy (material or shader recompile, global render state recreate), since the new proxy is built from the component's own visibility.
+
+			if (PrimitiveSceneInfo && PrimitiveSceneInfo->IsIndexValid())
+			{
+				FPrimitiveSceneProxy* SceneProxyToUpdate = SceneProxy;
+				SceneProxy->GetScene().UpdatePrimitivesIsDrawn_RenderThread(MakeArrayView(&SceneProxyToUpdate, 1), bInIsVisible);
+			}
+			else
+			{
+				// Not added to the scene yet, which builds the primitive data from these flags when it is.
+				SceneProxy->SetIsDrawn_RenderThread(bInIsVisible);
+			}
+		});
+
+		return true;
+	}
+}
+#endif // WITH_EDITOR
 
 bool FPCGMoveResourceParams::Accepts(const UObject* InObject) const
 {
@@ -151,6 +200,17 @@ void UPCGManagedResource::ChangeTransientState(EPCGEditorDirtyMode NewEditingMod
 	bMarkedTransientOnLoad = false;
 
 	bIsPreview = (NewEditingMode == EPCGEditorDirtyMode::Preview);
+}
+
+bool UPCGManagedResource::SetHiddenInEditor(bool bInHiddenInEditor)
+{
+	if (!bHiddenInEditor && !bInHiddenInEditor)
+	{
+		return true;
+	}
+
+	bHiddenInEditor = bInHiddenInEditor;
+	return ApplyHiddenInEditor(bHiddenInEditor);
 }
 #endif // WITH_EDITOR
 
@@ -484,6 +544,25 @@ void UPCGManagedActors::ChangeTransientState(EPCGEditorDirtyMode NewEditingMode)
 
 	Super::ChangeTransientState(NewEditingMode);
 }
+
+bool UPCGManagedActors::ApplyHiddenInEditor(bool bInHiddenInEditor)
+{
+	bool bApplied = true;
+
+	for (const TSoftObjectPtr<AActor>& GeneratedActorPtr : GeneratedActorsArray)
+	{
+		if (AActor* GeneratedActor = GeneratedActorPtr.Get())
+		{
+			TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents(GeneratedActor, /*bIncludeFromChildActors=*/true);
+			for (UPrimitiveComponent* PrimitiveComponent : PrimitiveComponents)
+			{
+				bApplied &= PCGManagedResource::SetPrimitiveVisibility(PrimitiveComponent, !bInHiddenInEditor && PrimitiveComponent->IsVisible());
+			}
+		}
+	}
+
+	return bApplied;
+}
 #endif // WITH_EDITOR
 
 void UPCGManagedComponentBase::PostEditImport()
@@ -558,6 +637,21 @@ void UPCGManagedComponent::HideComponent()
 			}
 		}
 	}
+}
+
+bool UPCGManagedComponentBase::ApplyHiddenInEditor(bool bInHiddenInEditor)
+{
+	bool bApplied = true;
+
+	for (const TSoftObjectPtr<UActorComponent>& GeneratedComponent : GetComponentsArray())
+	{
+		if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(GeneratedComponent.Get()))
+		{
+			bApplied &= PCGManagedResource::SetPrimitiveVisibility(PrimitiveComponent, !bInHiddenInEditor && PrimitiveComponent->IsVisible());
+		}
+	}
+
+	return bApplied;
 }
 
 void UPCGManagedComponentList::HideComponent(int32 ComponentIndex)

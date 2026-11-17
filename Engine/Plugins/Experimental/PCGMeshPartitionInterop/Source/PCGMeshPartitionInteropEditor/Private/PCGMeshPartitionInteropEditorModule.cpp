@@ -5,6 +5,7 @@
 #include "PCGMeshPartitionInteropEditorSettings.h"
 #include "Data/PCGMeshTerrainSectionData.h"
 #include "Data/PCGTexturePatchChannelData.h"
+#include "MeshPartition.h"
 #include "Modifiers/MeshPartitionPCGModifierExecutionSource.h"
 #include "Visualizations/PCGMeshTerrainSectionDataVisualization.h"
 
@@ -72,6 +73,7 @@ void FPCGMegaMeshInteropEditorModule::StartupModule()
 	RegisterDataVisualizations();
 	RegisterEditorToolTracking();
 	RegisterModifierExecutionSourceProvider();
+	RegisterTerrainClass();
 
 	// Register onto the PreExit, because we need the class to be still valid to remove them from the mapping
 	FCoreDelegates::OnPreExit.AddRaw(this, &FPCGMegaMeshInteropEditorModule::PreExit);
@@ -90,6 +92,7 @@ void FPCGMegaMeshInteropEditorModule::ShutdownModule()
 
 void FPCGMegaMeshInteropEditorModule::PreExit()
 {
+	UnregisterTerrainClass();
 	UnregisterModifierExecutionSourceProvider();
 	UnregisterEditorToolTracking();
 	UnregisterDataVisualizations();
@@ -157,6 +160,19 @@ void FPCGMegaMeshInteropEditorModule::UnregisterModifierExecutionSourceProvider(
 	}
 
 	ModifierExecutionSourceProviderHandle = INDEX_NONE;
+}
+
+void FPCGMegaMeshInteropEditorModule::RegisterTerrainClass()
+{
+	FPCGModule::GetMutableChangeTrackingRegistry().RegisterTerrainClass(UE::MeshPartition::AMeshPartition::StaticClass());
+}
+
+void FPCGMegaMeshInteropEditorModule::UnregisterTerrainClass()
+{
+	if (FPCGModule::IsPCGModuleLoaded())
+	{
+		FPCGModule::GetMutableChangeTrackingRegistry().UnregisterTerrainClass(UE::MeshPartition::AMeshPartition::StaticClass());
+	}
 }
 
 void FPCGMegaMeshInteropEditorModule::UnregisterEditorToolTracking()
