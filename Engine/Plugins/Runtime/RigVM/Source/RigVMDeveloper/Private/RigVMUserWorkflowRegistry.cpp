@@ -54,26 +54,30 @@ TArray<FRigVMUserWorkflow> URigVMUserWorkflowRegistry::GetWorkflows(ERigVMUserWo
 	});
 	
 
-	if (InStruct)
+	// Run a provider registered without a struct for every node, so it also reaches nodes that are not unit nodes
+	for(const TTuple<int32, const UScriptStruct*, FRigVMUserWorkflowProvider>& Provider : ProvidersForUnits)
 	{
-		for(const TTuple<int32, const UScriptStruct*, FRigVMUserWorkflowProvider>& Provider : ProvidersForUnits)
+		const UScriptStruct* ProviderStruct = Provider.Get<1>();
+		const bool bProviderAcceptsStruct = !ProviderStruct || ProviderStruct == InStruct;
+		if(bProviderAcceptsStruct)
 		{
-			if(Provider.Get<1>() == InStruct || Provider.Get<1>() == nullptr)
-			{
-				Workflows.Append(Provider.Get<2>().Execute(InSubject));
-			}
+			Workflows.Append(Provider.Get<2>().Execute(InSubject));
 		}
 	}
-	else if (const URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(InSubject))
+
+	if (!InStruct)
 	{
-		if (const FRigVMFunction* Function = TemplateNode->GetResolvedFunction())
+		if (const URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(InSubject))
 		{
-			const FString FunctionName = Function->GetName();
-			for(const TTuple<int32, const FString, FRigVMUserWorkflowProvider>& Provider : ProvidersForDispatchFunctions)
+			if (const FRigVMFunction* Function = TemplateNode->GetResolvedFunction())
 			{
-				if(Provider.Get<1>() == FunctionName)
+				const FString FunctionName = Function->GetName();
+				for(const TTuple<int32, const FString, FRigVMUserWorkflowProvider>& Provider : ProvidersForDispatchFunctions)
 				{
-					Workflows.Append(Provider.Get<2>().Execute(InSubject));
+					if(Provider.Get<1>() == FunctionName)
+					{
+						Workflows.Append(Provider.Get<2>().Execute(InSubject));
+					}
 				}
 			}
 		}

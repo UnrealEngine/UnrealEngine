@@ -8,6 +8,8 @@
 #if WITH_EDITOR
 #include "RigVMModel/RigVMNode.h"
 #include "RigVMModel/RigVMController.h"
+#include "RigVMModel/RigVMGraph.h"
+#include "Units/RigUnitContext.h"
 #endif
 
 bool UControlRigWorkflowOptions::EnsureAtLeastOneRigElementSelected() const
@@ -28,7 +30,14 @@ TArray<FRigVMUserWorkflow> UControlRigTransformWorkflowOptions::ProvideWorkflows
 #if WITH_EDITOR
 	if(const URigVMPin* Pin = Cast<URigVMPin>(InSubject))
 	{
-		if(!Pin->IsArray())
+		// Offer the workflow only in a Control Rig graph, since only a Control Rig fills the options with a hierarchy and a selection
+		const URigVMGraph* Graph = Pin->GetGraph();
+		const UScriptStruct* ExecuteContextStruct = Graph ? Graph->GetExecuteContextStruct() : nullptr;
+		const bool bPinIsInControlRig = ExecuteContextStruct && ExecuteContextStruct->IsChildOf(FControlRigExecuteContext::StaticStruct());
+		const bool bPinTakesDefaultValue = !Pin->IsArray() && Pin->CanProvideDefaultValue();
+
+		const bool bCanSetPinFromHierarchy = bPinIsInControlRig && bPinTakesDefaultValue;
+		if(bCanSetPinFromHierarchy)
 		{
 			if(Pin->GetCPPType() == RigVMTypeUtils::GetUniqueStructTypeName(TBaseStructure<FTransform>::Get()))
 			{
