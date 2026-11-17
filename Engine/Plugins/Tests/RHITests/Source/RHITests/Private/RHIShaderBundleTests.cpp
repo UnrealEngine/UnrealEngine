@@ -34,6 +34,9 @@ END_SHADER_PARAMETER_STRUCT()
 // - Some RHIs require CFLAG_RootConstants for shader bundle dispatch.
 //   We add it conditionally via RHISupportsShaderRootConstants().
 //
+// - Some RHIs pick one bundle root signature from the global bindless configuration.
+//   CFLAG_SupportsMinimalBindless keeps the shaders bindless under Minimal so they match it.
+//
 // - Bundle shaders must use a parameter struct, not loose (LAYOUT_FIELD) parameters.
 //   With bindless, loose resources become indices in a per-shader global constant buffer, which bundle dispatch can't provide.
 //
@@ -54,6 +57,7 @@ class FBundleTestCS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.CompilerFlags.Add(CFLAG_ShaderBundle);
+		OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
 		if (RHISupportsShaderRootConstants(Parameters.Platform))
 		{
 			OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
@@ -76,6 +80,7 @@ class FBundleTestMS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.CompilerFlags.Add(CFLAG_ShaderBundle);
+		OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
 		if (RHISupportsShaderRootConstants(Parameters.Platform))
 		{
 			OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
@@ -99,6 +104,7 @@ class FBundleTestPS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.CompilerFlags.Add(CFLAG_ShaderBundle);
+		OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
 		if (RHISupportsShaderRootConstants(Parameters.Platform))
 		{
 			OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
@@ -122,6 +128,7 @@ class FBundleTestVS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.CompilerFlags.Add(CFLAG_ShaderBundle);
+		OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
 		if (RHISupportsShaderRootConstants(Parameters.Platform))
 		{
 			OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
@@ -145,6 +152,7 @@ class FBundleTestVSPS_PS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.CompilerFlags.Add(CFLAG_ShaderBundle);
+		OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
 		if (RHISupportsShaderRootConstants(Parameters.Platform))
 		{
 			OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
