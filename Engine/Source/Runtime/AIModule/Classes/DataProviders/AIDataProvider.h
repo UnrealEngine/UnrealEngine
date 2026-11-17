@@ -151,7 +151,7 @@ struct FAIDataProviderBoolValue : public FAIDataProviderTypedValue
 	AIMODULE_API virtual FString ValueToString() const override;
 };
 
-UCLASS(EditInlineNew, Abstract, CollapseCategories, AutoExpandCategories=(Provider), MinimalAPI, meta = (PythonType))
+UCLASS(EditInlineNew, Abstract, CollapseCategories, AutoExpandCategories=(Provider), MinimalAPI)
 class UAIDataProvider : public UObject
 {
 	GENERATED_UCLASS_BODY()

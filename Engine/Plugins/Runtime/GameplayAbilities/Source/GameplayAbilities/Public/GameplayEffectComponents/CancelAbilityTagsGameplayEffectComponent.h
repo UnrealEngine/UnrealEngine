@@ -10,7 +10,7 @@
 
 
 /** Enumeration representing when the ability cancellation logic for the 'CancelAbilityTagsGameplayEffectComponent' happens */
-UENUM(meta = (PythonType))
+UENUM()
 enum class ECancelAbilityTagsGameplayEffectComponentMode : uint8
 {
 	/** Component applies cancellation logic when the owning gameplay effect is Applied. Use this if we want to cancel abilities a single time on GE application, regardless of GE duration type. */

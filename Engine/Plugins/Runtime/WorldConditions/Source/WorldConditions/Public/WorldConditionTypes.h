@@ -164,7 +164,7 @@ struct FWorldConditionContextDataDesc
  * When placed as editable property on a World Condition, allows the user to define which context data to use,
  * and allows quick access of that data via FWorldConditionContext.
  */
-USTRUCT(meta=(PythonType))
+USTRUCT()
 struct FWorldConditionContextDataRef
 {
 	GENERATED_BODY()
@@ -190,8 +190,7 @@ struct FWorldConditionContextDataRef
 	FName GetName() const { return Name; }
 	
 protected:
-	/** Name of the schema's context data to use. Index is resolved from it when the query is initialized. */
-	UPROPERTY(EditAnywhere, Category = "Context Data")
+	UPROPERTY()
 	FName Name;
 
 	UPROPERTY()

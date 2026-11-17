@@ -18,7 +18,7 @@ class AActor;
 struct FPropertyChangedEvent;
 #endif // WITH_EDITOR
 
-UENUM(meta = (PythonType))
+UENUM()
 enum class EEQSNormalizationType : uint8
 {
 	// Use 0 as the base of normalization range.
