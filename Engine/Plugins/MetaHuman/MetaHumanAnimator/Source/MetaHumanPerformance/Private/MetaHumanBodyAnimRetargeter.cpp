@@ -137,6 +137,9 @@ void FMetaHumanBodyAnimRetargeter::RetargetFrame(
 	}
 }
 
+FMetaHumanSMPLFNBodyRetargeter::FMetaHumanSMPLFNBodyRetargeter() = default;
+FMetaHumanSMPLFNBodyRetargeter::~FMetaHumanSMPLFNBodyRetargeter() = default;
+
 bool FMetaHumanSMPLFNBodyRetargeter::Initialize(const USkeletalMesh* InTargetMesh, const UIKRetargeter* InRetargeter)
 {
 	if (!InTargetMesh || !InRetargeter)

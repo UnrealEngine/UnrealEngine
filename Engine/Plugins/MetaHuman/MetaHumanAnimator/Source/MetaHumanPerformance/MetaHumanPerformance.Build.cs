@@ -9,6 +9,8 @@ public class MetaHumanPerformance : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
+			"CoreUObject",
+			"IKRig",
 			"Engine",
 			"MetaHumanCaptureData",
 			"MetaHumanPipelineCore",
@@ -34,7 +36,6 @@ public class MetaHumanPerformance : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"CoreUObject",
 			"Slate",
 			"SlateCore",
 			"InputCore",
@@ -69,7 +70,6 @@ public class MetaHumanPerformance : ModuleRules
 			"CameraCalibrationCore",
 			"LensComponent",
 			"ContentBrowserData",
-			"IKRig",
 			"PerformanceCaptureCore",
 			"MetaHumanCore",
 			"MetaHumanCoreEditor",

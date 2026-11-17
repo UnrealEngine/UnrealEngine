@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Retargeter/IKRetargetProfile.h"
+#include "UObject/StrongObjectPtr.h"
 
 class UIKRetargeter;
 class USkeletalMesh;
@@ -38,13 +39,22 @@ private:
 class FMetaHumanSMPLFNBodyRetargeter
 {
 public:
-	bool Initialize(const USkeletalMesh* InTargetMesh, const UIKRetargeter* InRetargeter);
+	METAHUMANPERFORMANCE_API FMetaHumanSMPLFNBodyRetargeter();
+	METAHUMANPERFORMANCE_API ~FMetaHumanSMPLFNBodyRetargeter();
+
+	FMetaHumanSMPLFNBodyRetargeter(const FMetaHumanSMPLFNBodyRetargeter&) = delete;
+	FMetaHumanSMPLFNBodyRetargeter& operator=(const FMetaHumanSMPLFNBodyRetargeter&) = delete;
+
+	FMetaHumanSMPLFNBodyRetargeter(FMetaHumanSMPLFNBodyRetargeter&&) = delete;
+	FMetaHumanSMPLFNBodyRetargeter& operator=(FMetaHumanSMPLFNBodyRetargeter&&) = delete;
+
+	METAHUMANPERFORMANCE_API bool Initialize(const USkeletalMesh* InTargetMesh, const UIKRetargeter* InRetargeter);
 
 	/** One output per entry of the performance's animation data; false when no frame could be retargeted */
-	bool RetargetAllFrames(const UMetaHumanPerformance* InPerformance, TArray<TMap<FString, FTransform>>& OutBoneTransforms);
+	METAHUMANPERFORMANCE_API bool RetargetAllFrames(const UMetaHumanPerformance* InPerformance, TArray<TMap<FString, FTransform>>& OutBoneTransforms);
 
 	/** One frame, for frames that arrive one at a time while processing */
-	void RetargetFrame(const FFrameAnimationData& InFrame, float InDeltaTime, TMap<FString, FTransform>& OutBoneTransforms);
+	METAHUMANPERFORMANCE_API void RetargetFrame(const FFrameAnimationData& InFrame, float InDeltaTime, TMap<FString, FTransform>& OutBoneTransforms);
 
 private:
 
