@@ -581,5 +581,5 @@ private:
 
 	FApplyDiffResults ForceInstanceChangeIds(TSharedRef<FNiagaraEmitterMergeAdapter> MergedInstanceAdapter, const FVersionedNiagaraEmitter& OriginalEmitterInstance, const TMap<FGuid, FGuid>& ChangeIdsThatNeedToBeReset) const;
 
-	TMap<FVersionedNiagaraEmitter, FCachedMergeAdapter> CachedMergeAdapters;
+	TMap<FVersionedNiagaraEmitterWeakPtr, FCachedMergeAdapter> CachedMergeAdapters;
 };

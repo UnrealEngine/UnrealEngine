@@ -3890,10 +3890,18 @@ FNiagaraScriptMergeManager::FApplyDiffResults FNiagaraScriptMergeManager::ApplyS
 
 FNiagaraScriptMergeManager::FCachedMergeAdapter* FNiagaraScriptMergeManager::FindOrAddMergeAdapterCacheForEmitter(const FVersionedNiagaraEmitter& VersionedEmitter)
 {
-	FCachedMergeAdapter* CachedMergeAdapter = CachedMergeAdapters.Find(VersionedEmitter);
+	const FVersionedNiagaraEmitterWeakPtr WeakVersionedEmitter = VersionedEmitter.ToWeakPtr();
+	FCachedMergeAdapter* CachedMergeAdapter = CachedMergeAdapters.Find(WeakVersionedEmitter);
 	if (CachedMergeAdapter == nullptr)
 	{
-		CachedMergeAdapter = &CachedMergeAdapters.Add(VersionedEmitter);
+		for (auto It = CachedMergeAdapters.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().Emitter.IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+		CachedMergeAdapter = &CachedMergeAdapters.Add(WeakVersionedEmitter);
 	}
 	else
 	{
