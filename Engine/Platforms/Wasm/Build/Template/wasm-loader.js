@@ -322,6 +322,8 @@ async function deleteDataCache() {
   ueSteps.set('gpu', 'active');
   ueSteps.set('settings', 'active');
   const gpuProbe = window.ueCompat && window.ueCompat.probe ? window.ueCompat.probe() : Promise.resolve({ message: null });
+  // whether Saved can be on OPFS (a private window can refuse it), answered before the game script starts
+  const opfsProbe = window.ueCompat && window.ueCompat.opfs ? window.ueCompat.opfs() : Promise.resolve({ ok: true, why: '' });
   gpuProbe.then((gpu) => {
     const a = gpu.adapter;
     const name = a ? [a.vendor, a.architecture, a.device || a.description].filter(Boolean).join(' ') : '';
@@ -400,6 +402,16 @@ async function deleteDataCache() {
   // ue-audio-thread) gives sound one pthread of its own
   // (-WebAudioThread) instead of the game thread's mixer, which crackles and stops in long frames; ueProfile.audioThread then
   // holds whether it runs, and the link's iOS pool expression adds one for it
+  // OPFS refused (a private window): Saved goes in memory for this session (WasmStartup.cpp reads ueSavedInMemory), as with
+  // ?saved=memory, and the playing page says what that means instead of the engine stopping in its start-up. Applied just
+  // before the game script, so the downloads do not wait for the answer; a single-threaded pool sized with a Worker for the OPFS
+  // thread (threading() below, before the answer) is sized again then, without it
+  const savedInMemory = (opfs) => {
+    if (opfs.ok || window.ueSavedInMemory === true) return;
+    window.ueSavedInMemory = true;
+    console.log('PAGE SAVED memory: OPFS refused (' + opfs.why + ')');
+    toast(T("This browser won't let the game store files here (private browsing), so saved games, settings and the game's log are kept only until this tab closes."));
+  };
   const threading = window.ueCompat && window.ueCompat.threading ? window.ueCompat.threading() : null;
   if (threading) {
     defaults.push(...threading.args);
@@ -948,6 +960,18 @@ async function deleteDataCache() {
     return;
   }
   for (const warning of window.ueCompat && window.ueCompat.warnings ? window.ueCompat.warnings(gpu.adapter) : []) console.log('WEB_COMPAT warning: ' + warning);
+  savedInMemory(await opfsProbe);
+  // (the pool the threading settings chose, not a page script's or a profile's own, is sized again without the OPFS thread's
+  // Worker; the game script reads it when it starts)
+  if (window.ueSavedInMemory === true && threading && threading.savedOnOpfs && threading.why.pool === 'single-threaded') {
+    try {
+      const again = window.ueCompat.threading();
+      if (window.ueProfile.poolSize === threading.pool) {
+        window.ueProfile.poolSize = again.pool || null;
+        console.log('PAGE THREADS pool ' + threading.pool + ' -> ' + (again.pool || "the build's") + ': Saved is in memory, no Worker for the OPFS thread');
+      }
+    } catch (e) { /* the pool stays */ }
+  }
   const script = document.createElement('script');
   // The game's script: <Game>.js (Development) or <Game>-Wasm-<Config>.js, as wasm-cache.json lists it
   // (by name, not the first .js there, which could be a worklet or worker script). <Game> is the game
