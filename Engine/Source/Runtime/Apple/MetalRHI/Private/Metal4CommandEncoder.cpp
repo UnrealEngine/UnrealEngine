@@ -76,6 +76,8 @@ void FMetal4CommandEncoder::Release(void)
 	{
 		ComputeCommandEncoder->endEncoding();
 		ComputeCommandEncoder = nullptr;
+		bHasUnorderedAccelerationStructureWrite = false;
+		bHasPendingCompactedSizeWrites = false;
 	}
 
 	// Borrowed from FMetalCommandBuffer, which owns the reference — clear without releasing.
@@ -858,6 +860,17 @@ void FMetal4CommandEncoder::EmitBatchedComputeBarrier(EMetal4BatchedBarrierType 
 
 void FMetal4CommandEncoder::FlushBarriers(bool bResetAfterFlush)
 {
+	if (bHasPendingCompactedSizeWrites)
+	{
+		SetIntraPassBarrier(MTL::StageAccelerationStructure, MTL::StageDispatch | MTL::StageBlit, /*bResourceAlias=*/false);
+		bHasPendingCompactedSizeWrites = false;
+	}
+
+	FlushTransitionBarriers(bResetAfterFlush);
+}
+
+void FMetal4CommandEncoder::FlushTransitionBarriers(bool bResetAfterFlush)
+{
 	MTL_SCOPED_AUTORELEASE_POOL;
 
 	// Only intra-pass barriers accumulate. EmitProducerBarrier / EmitConsumerBarrier emit immediately.
@@ -1205,6 +1218,8 @@ void FMetal4CommandEncoder::EndEncoding(bool bParkRenderEncoder)
 		WriteEncoderEndAnchor();
 		ComputeCommandEncoder->endEncoding();
 		ComputeCommandEncoder = nullptr;
+		bHasUnorderedAccelerationStructureWrite = false;
+		bHasPendingCompactedSizeWrites = false;
 	}
 
 	ClearShaderBuffersAfterEncoding();
@@ -1692,13 +1707,14 @@ void FMetal4CommandEncoder::BuildAccelerationStructure(MTL::AccelerationStructur
 	EnsureComputeEncoderForBlit();
 
 	// Emit any transition-staged intra-encoder barriers (e.g. BVHWrite->BVHRead) before the AS op.
-	FlushBarriers();
+	FlushTransitionBarriers();
 
 	MTL4::BufferRange Range(ScratchBuffer->gpuAddress()+ScratchBufferOffset, ScratchBuffer->length()-ScratchBufferOffset);
 	ComputeCommandEncoder->buildAccelerationStructure(AccelerationStructure, (MTL4::AccelerationStructureDescriptor*)Descriptor, Range);
 
 	InvalidateBatchedBarriers();
 	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice);
+	bHasUnorderedAccelerationStructureWrite = true;
 }
 
 void FMetal4CommandEncoder::RefitAccelerationStructure(MTL::AccelerationStructure* SourceAccelerationStructure, MTL::AccelerationStructureDescriptor* Descriptor, MTL::AccelerationStructure* DestinationAccelerationStructure, MTL::Buffer* ScratchBuffer, NS::UInteger ScratchBufferOffset)
@@ -1706,13 +1722,14 @@ void FMetal4CommandEncoder::RefitAccelerationStructure(MTL::AccelerationStructur
 	METAL_TRACE_CMD_SIMPLE(CommandBuffer, RefitAccelerationStructure);
 	EnsureComputeEncoderForBlit();
 
-	FlushBarriers();
+	FlushTransitionBarriers();
 
 	MTL4::BufferRange Range(ScratchBuffer->gpuAddress()+ScratchBufferOffset, ScratchBuffer->length()-ScratchBufferOffset);
 	ComputeCommandEncoder->refitAccelerationStructure(SourceAccelerationStructure, (MTL4::AccelerationStructureDescriptor*)Descriptor, DestinationAccelerationStructure, Range);
 
 	InvalidateBatchedBarriers();
 	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice);
+	bHasUnorderedAccelerationStructureWrite = true;
 }
 
 void FMetal4CommandEncoder::BuildAccelerationStructureMTL4(MTL::AccelerationStructure* AccelerationStructure, MTL4::AccelerationStructureDescriptor* Descriptor, MTL::Buffer* ScratchBuffer, NS::UInteger ScratchBufferOffset)
@@ -1720,13 +1737,14 @@ void FMetal4CommandEncoder::BuildAccelerationStructureMTL4(MTL::AccelerationStru
 	METAL_TRACE_CMD_SIMPLE(CommandBuffer, BuildAccelerationStructure);
 	EnsureComputeEncoderForBlit();
 
-	FlushBarriers();
+	FlushTransitionBarriers();
 
 	MTL4::BufferRange Range(ScratchBuffer->gpuAddress()+ScratchBufferOffset, ScratchBuffer->length()-ScratchBufferOffset);
 	ComputeCommandEncoder->buildAccelerationStructure(AccelerationStructure, Descriptor, Range);
 
 	InvalidateBatchedBarriers();
 	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice);
+	bHasUnorderedAccelerationStructureWrite = true;
 }
 
 void FMetal4CommandEncoder::RefitAccelerationStructureMTL4(MTL::AccelerationStructure* SourceAccelerationStructure, MTL4::AccelerationStructureDescriptor* Descriptor, MTL::AccelerationStructure* DestinationAccelerationStructure, MTL::Buffer* ScratchBuffer, NS::UInteger ScratchBufferOffset)
@@ -1734,13 +1752,14 @@ void FMetal4CommandEncoder::RefitAccelerationStructureMTL4(MTL::AccelerationStru
 	METAL_TRACE_CMD_SIMPLE(CommandBuffer, RefitAccelerationStructure);
 	EnsureComputeEncoderForBlit();
 
-	FlushBarriers();
+	FlushTransitionBarriers();
 
 	MTL4::BufferRange Range(ScratchBuffer->gpuAddress()+ScratchBufferOffset, ScratchBuffer->length()-ScratchBufferOffset);
 	ComputeCommandEncoder->refitAccelerationStructure(SourceAccelerationStructure, Descriptor, DestinationAccelerationStructure, Range);
 
 	InvalidateBatchedBarriers();
 	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice);
+	bHasUnorderedAccelerationStructureWrite = true;
 }
 
 void FMetal4CommandEncoder::WriteCompactedAccelerationStructureSize(MTL::AccelerationStructure* AccelerationStructure, MTL::Buffer* Buffer, NS::UInteger Offset)
@@ -1748,13 +1767,23 @@ void FMetal4CommandEncoder::WriteCompactedAccelerationStructureSize(MTL::Acceler
 	METAL_TRACE_CMD_SIMPLE(CommandBuffer, WriteCompactedAccelerationStructureSize);
 	EnsureComputeEncoderForBlit();
 
-	FlushBarriers();
+	FlushTransitionBarriers();
+
+	// Cross-encoder barriers do not order size writes in this encoder.
+	if (bHasUnorderedAccelerationStructureWrite)
+	{
+		BarrierAfterEncoderStages(MTL::StageAccelerationStructure, MTL::StageAccelerationStructure, MTL4::VisibilityOptionDevice);
+		bHasUnorderedAccelerationStructureWrite = false;
+	}
 
 	MTL4::BufferRange Range(Buffer->gpuAddress() + Offset, sizeof(uint64_t));
 	ComputeCommandEncoder->writeCompactedAccelerationStructureSize(AccelerationStructure, Range);
 
 	InvalidateBatchedBarriers();
-	BarrierAfterStages(MTL::StageBlit, MTL::StageAll, MTL4::VisibilityOptionDevice);
+	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice);
+
+	// RHI transitions do not capture the size buffer's acceleration-structure-stage write.
+	bHasPendingCompactedSizeWrites = true;
 }
 
 void FMetal4CommandEncoder::CopyAndCompactAccelerationStructure(MTL::AccelerationStructure* SourceAccelerationStructure, MTL::AccelerationStructure* DestinationAccelerationStructure)
@@ -1762,12 +1791,13 @@ void FMetal4CommandEncoder::CopyAndCompactAccelerationStructure(MTL::Acceleratio
 	METAL_TRACE_CMD_SIMPLE(CommandBuffer, CopyAndCompactAccelerationStructure);
 	EnsureComputeEncoderForBlit();
 
-	FlushBarriers();
+	FlushTransitionBarriers();
 
 	ComputeCommandEncoder->copyAndCompactAccelerationStructure(SourceAccelerationStructure, DestinationAccelerationStructure);
 
 	InvalidateBatchedBarriers();
 	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice);
+	bHasUnorderedAccelerationStructureWrite = true;
 }
 
 void FMetal4CommandEncoder::CopyAccelerationStructure(MTL::AccelerationStructure* SourceAccelerationStructure, MTL::AccelerationStructure* DestinationAccelerationStructure)
@@ -1775,12 +1805,13 @@ void FMetal4CommandEncoder::CopyAccelerationStructure(MTL::AccelerationStructure
 	METAL_TRACE_CMD_SIMPLE(CommandBuffer, CopyAccelerationStructure);
 	EnsureComputeEncoderForBlit();
 
-	FlushBarriers();
+	FlushTransitionBarriers();
 
 	ComputeCommandEncoder->copyAccelerationStructure(SourceAccelerationStructure, DestinationAccelerationStructure);
 
 	InvalidateBatchedBarriers();
 	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice);
+	bHasUnorderedAccelerationStructureWrite = true;
 }
 
 #endif // METAL_RHI_RAYTRACING
