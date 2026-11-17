@@ -905,13 +905,6 @@ void SAnimationEditorViewportTabBody::BindCommands()
 		if (FAnimationViewportClient* AnimViewportClient = AnimationViewportClientPtr.Get())
 		{
 			CommandList.MapAction(
-				MenuActions.SetCPUSkinning,
-				FExecuteAction::CreateSP(AnimViewportClient, &FAnimationViewportClient::ToggleCPUSkinning),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateSP(AnimViewportClient, &FAnimationViewportClient::IsSetCPUSkinningChecked)
-			);
-
-			CommandList.MapAction(
 				MenuActions.SetShowNormals,
 				FExecuteAction::CreateSP(AnimViewportClient, &FAnimationViewportClient::ToggleShowNormals),
 				FCanExecuteAction(),

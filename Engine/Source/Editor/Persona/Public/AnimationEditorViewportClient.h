@@ -213,12 +213,6 @@ public:
 	/* Places the viewport camera at a good location to view the preview target */
 	UE_API void FocusViewportOnPreviewMesh(bool bUseCustomCamera);
 
-	/** Callback for toggling the normals show flag. */
-	UE_API void ToggleCPUSkinning();
-
-	/** Callback for checking the normals show flag. */
-	UE_API bool IsSetCPUSkinningChecked() const;
-
 	/** Toggles whether to lock the camera's rotation to a specified bone's orientation */
 	UE_API void ToggleRotateCameraToFollowBone();
 

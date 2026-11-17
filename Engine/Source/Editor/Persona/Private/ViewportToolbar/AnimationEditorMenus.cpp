@@ -872,12 +872,6 @@ void FillCharacterAdvancedMenu(UToolMenu* InMenu)
 		}
 	}
 
-	// Skinning
-	{
-		FToolMenuSection& SkinningSection = InMenu->AddSection("Skinning", LOCTEXT("Skinning_Label", "Skinning"));
-		SkinningSection.AddMenuEntry(FAnimViewportMenuCommands::Get().SetCPUSkinning);
-	}
-
 	// Vertex visualization
 	{
 		FToolMenuSection& ShowVertexSection =

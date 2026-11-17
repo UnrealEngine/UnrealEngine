@@ -2864,26 +2864,6 @@ void FAnimationViewportClient::SetFloorOffset( float NewValue )
 	}
 }
 
-void FAnimationViewportClient::ToggleCPUSkinning()
-{
-	GetPreviewScene()->ForEachPreviewMesh([this](UDebugSkelMeshComponent* PreviewMeshComponent)
-	{
-		const bool bCurVal = PreviewMeshComponent->GetCPUSkinningEnabled();
-		PreviewMeshComponent->SetCPUSkinningEnabled(!bCurVal);
-	});
-	Invalidate();
-}
-
-bool FAnimationViewportClient::IsSetCPUSkinningChecked() const
-{
-	UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene()->GetPreviewMeshComponent();
-	if (PreviewMeshComponent != nullptr)
-	{
-		return PreviewMeshComponent->GetCPUSkinningEnabled();
-	}
-	return false;
-}
-
 void FAnimationViewportClient::ToggleShowNormals()
 {
 	GetPreviewScene()->ForEachPreviewMesh([this](UDebugSkelMeshComponent* PreviewMeshComponent)

@@ -48,9 +48,6 @@ public:
 	TSharedPtr< FUICommandInfo > TogglePauseAnimationOnCameraMove;
 
 	/** Show vertex normals */
-	TSharedPtr< FUICommandInfo > SetCPUSkinning;
-
-	/** Show vertex normals */
 	TSharedPtr< FUICommandInfo > SetShowNormals;
 
 	/** Show vertex tangents */
