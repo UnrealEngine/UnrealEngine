@@ -31,6 +31,7 @@
 #include "AssetToolsModule.h"
 #include "IAssetTools.h"
 #include "Math/NumericLimits.h"
+#include "SoundWaveCompiler.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 
 // Disable user import
@@ -535,6 +536,13 @@ UObject* USoundFactory::CreateObject
 
 			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
 			return nullptr;
+		}
+
+		if (ExistingSound)
+		{
+			// An in-flight platform data cache reads RawData using the current ChannelOffsets and ChannelSizes,
+			// both of which are replaced below.
+			FSoundWaveCompilingManager::Get().FinishCompilation({ ExistingSound });
 		}
 
 		// Use pre-existing sound if it exists and we want to keep settings,
