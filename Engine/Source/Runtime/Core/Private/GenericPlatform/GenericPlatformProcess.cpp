@@ -33,9 +33,31 @@
 	#define DEFAULT_NO_THREADING 0
 #endif
 
-#if PLATFORM_HAS_BSD_TIME 
+#if PLATFORM_HAS_BSD_TIME
 	#include <unistd.h>
 	#include <sched.h>
+#endif
+
+// Intrinsics used by Yield and YieldCycles
+#if PLATFORM_CPU_X86_FAMILY
+#	if defined(_MSC_VER)
+#		include <immintrin.h> // _tpause and __rdtsc; clang-cl doesn't get them from <intrin.h>
+#	else
+#		include <emmintrin.h> // _mm_pause
+#	endif
+#endif
+
+#if PLATFORM_APPLE
+#	include <mach/mach_time.h>
+#endif
+
+#if !defined(__clang__)
+#	include <intrin.h>
+#	if defined(_M_ARM)
+#		include <armintr.h>
+#	elif PLATFORM_WINDOWS && PLATFORM_CPU_ARM_FAMILY
+#		include <arm64intr.h>
+#	endif
 #endif
 
 DEFINE_STAT(STAT_Sleep);
@@ -466,7 +488,82 @@ void FGenericPlatformProcess::YieldThread()
 	sched_yield();
 }
 
-#endif // PLATFORM_HAS_BSD_TIME 
+#endif // PLATFORM_HAS_BSD_TIME
+
+void FGenericPlatformProcess::Yield()
+{
+#if PLATFORM_USE_SSE2_FOR_THREAD_YIELD
+	_mm_pause();
+#elif PLATFORM_CPU_ARM_FAMILY
+#	if defined(_MSC_VER)
+	__isb(0);
+#	else
+	__asm__ __volatile__("isb");
+#	endif
+#else
+	// the platform with other architectures must override this to not have this function be called
+	unimplemented();
+#endif
+}
+
+void FGenericPlatformProcess::YieldCycles(uint64 Cycles)
+{
+#if PLATFORM_CPU_X86_FAMILY
+	auto ReadCycleCounter = []()
+	{
+#if defined(_MSC_VER)
+		return __rdtsc();
+#elif PLATFORM_APPLE
+		return mach_absolute_time();
+#elif __has_builtin(__builtin_readcyclecounter)
+		return __builtin_readcyclecounter();
+#else
+		// the platform with other architectures must override this to not have this function be called
+		unimplemented();
+#endif
+	};
+
+	uint64 start = ReadCycleCounter();
+	//some 32bit implementations return 0 for __builtin_readcyclecounter just to be on the safe side we protect against this.
+	Cycles = start != 0 ? Cycles : 0;
+
+#if PLATFORM_WINDOWS
+	if (FPlatformMisc::HasTimedPauseCPUFeature())
+	{
+		uint64 PauseCycles = ReadCycleCounter() + Cycles;
+#if defined(_MSC_VER)
+		_tpause(0, PauseCycles);
+#elif __has_builtin(__builtin_ia32_tpause)
+		__builtin_ia32_tpause(0, (uint32)(PauseCycles >> 32), (uint32)PauseCycles);
+#else
+#		error Unsupported architecture!
+#endif
+	}
+	else
+#endif
+	{
+		do
+		{
+			Yield();
+		} while ((ReadCycleCounter() - start) < Cycles);
+	}
+
+#else
+	// We can't read cycle counter from user mode on these platform
+	for (uint64 i = 0; i < Cycles; i++)
+	{
+#if PLATFORM_CPU_ARM_FAMILY
+#	if defined(_MSC_VER)
+		__yield();
+#	else
+		__builtin_arm_yield();
+#	endif
+#else
+#		error "Not implemented on this platform"
+#endif
+	}
+#endif
+}
 
 void FGenericPlatformProcess::ConditionalSleep(TFunctionRef<bool()> Condition, float SleepTime /*= 0.0f*/)
 {
