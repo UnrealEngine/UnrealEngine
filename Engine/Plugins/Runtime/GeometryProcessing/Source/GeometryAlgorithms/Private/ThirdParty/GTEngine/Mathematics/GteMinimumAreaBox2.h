@@ -10,6 +10,7 @@
 #include <ThirdParty/GTEngine/Mathematics/GteOrientedBox.h>
 #include <ThirdParty/GTEngine/Mathematics/GteConvexHull2.h>
 #include <type_traits>
+#include "CoreTypes.h"
 
 // Compute a minimum-area oriented box containing the specified points.  The
 // algorithm uses the rotating calipers method.
@@ -535,6 +536,8 @@ bool MinimumAreaBox2<InputType, ComputeType>::ComputeAngles(
             ComputeType dp = DotPerp(D, E);
             ComputeType esqrlen = Dot(E, E);
             ComputeType sinThetaSqr = (dp * dp) / esqrlen;
+            // The loop writes at most 4 entries
+            CA_SUPPRESS(28020)
             A[numA++] = std::make_pair(sinThetaSqr, k0);
         }
     }

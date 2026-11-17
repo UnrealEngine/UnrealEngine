@@ -14,6 +14,7 @@
 #include <thread>
 #include <type_traits>
 #include <Util/ProgressCancel.h>
+#include "CoreTypes.h"
 
 // Compute a minimum-volume oriented box containing the specified points.  The
 // algorithm is really about computing the minimum-volume box containing the
@@ -1136,6 +1137,8 @@ bool MinimumVolumeBox3<InputType, ComputeType>::ComputeAngles(
             ComputeType dsqrlen = rct.sqrLenU[lookup];
             ComputeType esqrlen = Dot(E, E);
             ComputeType sinThetaSqr = csqrlen / (dsqrlen * esqrlen);
+            // The loop writes at most 4 entries
+            CA_SUPPRESS(28020)
             A[numA++] = std::make_pair(sinThetaSqr, k0);
         }
     }
