@@ -34,6 +34,10 @@ public:
 	virtual void SaveOpaqueState_GameThread(TArray<uint8>& OutBytes) const override;
 	virtual void LoadOpaqueState_GameThread(TConstArrayView<uint8> Bytes) override;
 	virtual bool OpaqueStatesMatch_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Authoritative) const override;
+	virtual bool CanJudgeAlignedOpaqueState_GameThread() const override { return true; }
+	virtual bool HasStateToAlign_GameThread() const override { return !FloatOffsets.IsEmpty(); }
+	virtual void LoadOpaqueStateAfterSkip_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Landed) override;
+	virtual bool JudgeAlignedOpaqueState_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Aligned, TConstArrayView<uint8> Landed, TConstArrayView<uint8> PreviousLanded, double StepsSincePreviousLanded, double FractionTolerance, FString* OutDifferences) const override;
 	virtual bool IsServerStateInFlight_GameThread() const override;
 	virtual const APlayerState* GetDrivingPlayer_GameThread() const override;
 	virtual void GetDrivingPlayers_GameThread(TArray<const APlayerState*>& OutPlayers) const override;
@@ -59,6 +63,9 @@ private:
 
 	/** Bytes one capture takes: the vars' values back to back. */
 	int32 StateSize = 0;
+
+	/** Where each float the partial step's handler run integrates sits in a capture, in capture order: a float var's value and every float member of a struct var, never an option's; a source with none is not stepped. */
+	TArray<int32> FloatOffsets;
 
 	/** The server's values as of the newest received payload. A payload carries only changed vars, so the rest keep their last received values; a var never received while tracked takes the client's prediction at each landing, there being no server value to judge it against. Empty until the first one. */
 	TArray<uint8> ServerState;

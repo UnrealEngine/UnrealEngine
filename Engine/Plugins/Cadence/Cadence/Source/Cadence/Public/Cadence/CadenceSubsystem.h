@@ -255,6 +255,8 @@ public:
 		double DiscardedSeconds = 0.0;
 		int32 PhysicsResims = 0;
 		int32 GameThreadResims = 0;
+		/** Game-thread resims the aligned judge skipped this frame; not in GameThreadResims. */
+		int32 SkippedGameThreadResims = 0;
 		int32 GTReplayFrames = 0;
 
 		/** Kept across frames, like the totals below: frames replayed by the most recent resim of either kind; 0 until one runs. */
@@ -344,6 +346,9 @@ public:
 		double RateWindowStartTime = 0.0;
 		uint64 RateWindowResims = 0;
 		float ResimsPerSecond = 0.0f;
+		/** The same window for the game-thread resims the aligned judge skipped, which ResimsPerSecond leaves out. */
+		uint64 RateWindowSkippedResims = 0;
+		float SkippedResimsPerSecond = 0.0f;
 	};
 
 	const FCadenceDriverStats& GetDriverStats() const

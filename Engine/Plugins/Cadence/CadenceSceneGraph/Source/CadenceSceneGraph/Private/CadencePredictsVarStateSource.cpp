@@ -278,6 +278,30 @@ namespace UE::CadenceSceneGraph::Private
 		}
 	}
 
+	/** A capture packs its values back to back, so a captured float is read through a copy. */
+	static double ReadCapturedFloat(const uint8* Captured)
+	{
+		double Value = 0.0;
+		FMemory::Memcpy(&Value, Captured, sizeof(double));
+		return Value;
+	}
+
+	/** Where the floats of a value captured at CapturedOffset sit: the value itself when it is a float, and every float member of a struct, the structs inside it included; an option's value is none. */
+	static void AppendCapturedFloatOffsets(const FProperty& Property, int32 CapturedOffset, TArray<int32>& OutOffsets)
+	{
+		if (Property.IsA<FDoubleProperty>())
+		{
+			OutOffsets.Add(CapturedOffset);
+		}
+		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(&Property))
+		{
+			for (const FCapturedStructMember& Member : GetCapturedStruct(*StructProperty).Members)
+			{
+				AppendCapturedFloatOffsets(*Member.Property, CapturedOffset + Member.CapturedOffset, OutOffsets);
+			}
+		}
+	}
+
 	static bool CapturedValuesMatch(const FProperty& Property, const uint8* A, const uint8* B)
 	{
 		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(&Property))
@@ -423,6 +447,7 @@ FCadencePredictsVarStateSource::FCadencePredictsVarStateSource(UObject& InObject
 	for (const FProperty* Property : Vars)
 	{
 		Offsets.Add(StateSize);
+		UE::CadenceSceneGraph::Private::AppendCapturedFloatOffsets(*Property, StateSize, FloatOffsets);
 		StateSize += UE::CadenceSceneGraph::Private::GetCapturedSize(*Property);
 	}
 	ServerKnown.Init(false, Vars.Num());
@@ -525,7 +550,7 @@ bool FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSub
 	if (GLogPredictsVarCorrections && bPredicted && !OpaqueStatesMatch_GameThread(Predicted, ServerState))
 	{
 		const UWorld* World = Live->GetWorld();
-		UE_LOGF(LogCadencePredictsVarCache, Log, "[%ls PIE%d] %ls mispredicted at LocalFrame=%llu: %ls",
+		UE_LOGF(LogCadencePredictsVarCache, Log, "[%ls PIE%d] %ls landed state differs from the prediction at LocalFrame=%llu, before alignment: %ls",
 			World ? *World->GetName() : TEXT("None"), World ? World->GetOutermost()->GetPIEInstanceID() : INDEX_NONE,
 			*Live->GetName(), LocalFrame, *DescribeDifferences(Predicted, ServerState));
 	}
@@ -650,6 +675,89 @@ bool FCadencePredictsVarStateSource::OpaqueStatesMatch_GameThread(TConstArrayVie
 		}
 	}
 	return true;
+}
+
+bool FCadencePredictsVarStateSource::JudgeAlignedOpaqueState_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Aligned, TConstArrayView<uint8> Landed, TConstArrayView<uint8> PreviousLanded, double StepsSincePreviousLanded, double FractionTolerance, FString* OutDifferences) const
+{
+	using namespace UE::CadenceSceneGraph::Private;
+
+	if (Predicted.Num() != StateSize || Aligned.Num() != StateSize || Landed.Num() != StateSize)
+	{
+		return false;
+	}
+	const bool bHasPrevious = PreviousLanded.Num() == StateSize;
+	const bool bJudgeFloatsAligned = FractionTolerance > 0.0;
+
+	/** A flag, count or reference is not integrated by the step, whose extra handler run may flip it: it is judged as it landed, on a copy of the prediction whose floats hold the landed values, those being judged once aligned. */
+	TArray<uint8> PredictedAsLanded(Predicted.GetData(), Predicted.Num());
+	if (bJudgeFloatsAligned)
+	{
+		for (const int32 FloatOffset : FloatOffsets)
+		{
+			FMemory::Memcpy(PredictedAsLanded.GetData() + FloatOffset, Landed.GetData() + FloatOffset, sizeof(double));
+		}
+	}
+
+	bool bMatches = true;
+	int32 FloatIndex = 0;
+	for (int32 VarIndex = 0; VarIndex < Vars.Num(); ++VarIndex)
+	{
+		/** The var's floats are the next ones listed, up to where its capture ends. */
+		const int32 FirstFloat = FloatIndex;
+		const int32 VarEnd = Offsets.IsValidIndex(VarIndex + 1) ? Offsets[VarIndex + 1] : StateSize;
+		while (FloatIndex < FloatOffsets.Num() && FloatOffsets[FloatIndex] < VarEnd)
+		{
+			++FloatIndex;
+		}
+		if (ServerKnown.IsValidIndex(VarIndex) && !ServerKnown[VarIndex])
+		{
+			continue;
+		}
+		const FProperty& Var = *Vars[VarIndex];
+		const uint8* PredictedValue = Predicted.GetData() + Offsets[VarIndex];
+		const uint8* AlignedValue = Aligned.GetData() + Offsets[VarIndex];
+		const uint8* LandedValue = Landed.GetData() + Offsets[VarIndex];
+		bool bVarMatches = CapturedValuesMatch(Var, PredictedAsLanded.GetData() + Offsets[VarIndex], LandedValue);
+		for (int32 Index = FirstFloat; bVarMatches && bJudgeFloatsAligned && Index < FloatIndex; ++Index)
+		{
+			const int32 FloatOffset = FloatOffsets[Index];
+			const double AlignedFloat = ReadCapturedFloat(Aligned.GetData() + FloatOffset);
+			const double LandedFloat = ReadCapturedFloat(Landed.GetData() + FloatOffset);
+			/** The scale is what the server moved the float by per step since its previous landing, two landings in one slot or a gap after a resim counting for their steps: one the server left alone is compared exactly; without a previous landing, what the alignment step moved it by. */
+			const double Moved = bHasPrevious ? FMath::Abs(LandedFloat - ReadCapturedFloat(PreviousLanded.GetData() + FloatOffset)) / StepsSincePreviousLanded : FMath::Abs(AlignedFloat - LandedFloat);
+			bVarMatches = FMath::Abs(ReadCapturedFloat(Predicted.GetData() + FloatOffset) - AlignedFloat) <= static_cast<double>(GPredictsVarFloatTolerance) + FractionTolerance * Moved;
+		}
+		if (bVarMatches)
+		{
+			continue;
+		}
+		bMatches = false;
+		if (OutDifferences == nullptr)
+		{
+			return false;
+		}
+		OutDifferences->Append(FString::Printf(TEXT("%s%s predicted=%s aligned=%s landed=%s"), OutDifferences->IsEmpty() ? TEXT("") : TEXT(", "), *Var.GetName(),
+			*FormatCapturedValue(Var, PredictedValue), *FormatCapturedValue(Var, AlignedValue), *FormatCapturedValue(Var, LandedValue)));
+	}
+	return bMatches;
+}
+
+void FCadencePredictsVarStateSource::LoadOpaqueStateAfterSkip_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Landed)
+{
+	using namespace UE::CadenceSceneGraph::Private;
+
+	if (Predicted.Num() != StateSize || Landed.Num() != StateSize)
+	{
+		LoadOpaqueState_GameThread(Landed);
+		return;
+	}
+	/** The floats the step integrated keep the prediction the judge accepted, so their timeline stays whole; a flag, count or reference takes the server's value, as a skip always gave it. */
+	TArray<uint8> Merged(Landed.GetData(), Landed.Num());
+	for (const int32 FloatOffset : FloatOffsets)
+	{
+		FMemory::Memcpy(Merged.GetData() + FloatOffset, Predicted.GetData() + FloatOffset, sizeof(double));
+	}
+	LoadOpaqueState_GameThread(Merged);
 }
 
 FString FCadencePredictsVarStateSource::DescribeDifferences(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Authoritative) const

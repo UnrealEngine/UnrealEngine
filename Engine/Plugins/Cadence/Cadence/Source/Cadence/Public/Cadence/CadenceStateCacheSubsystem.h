@@ -134,6 +134,14 @@ struct FCadenceTrackedState
 	TWeakObjectPtr<UNetConnection> OwnerConnection;
 };
 
+/** An object's live state as its source reads it, held across a partial step segment that must not move it (UCadenceStateCacheSubsystem::SaveLiveStates). */
+struct FCadenceLiveState
+{
+	TWeakObjectPtr<UObject> Object;
+	TOptional<FCadenceBodyState> Summary;
+	TArray<uint8> Opaque;
+};
+
 /** What a ring slot holds for the compare after the alignment (UCadenceStateCacheSubsystem::ReadAuthoritativeSlot). */
 struct FCadenceAuthoritativeSlot
 {
@@ -150,6 +158,8 @@ struct FCadenceAuthoritativeSlot
 	bool bTimeoutCorrected = false;
 	/** What the slot's source declares (ICadenceStateSource::GetComparedFields): a judge compares no other field. */
 	ECadenceStateFields ComparedFields = ECadenceStateFields::None;
+	/** How far the server's summary moved per step since its previous landing for this source, the move divided by the steps between the two landings; negative without an authoritative summary or a previous landing. */
+	double ServerMovedCm = -1.0;
 };
 
 /** Variable frame: the clock of one slot, written once per frame for the slot that frame started from; what maps a server frame onto a slot and replays the frame with its own dt. */
@@ -264,6 +274,30 @@ public:
 	virtual bool OpaqueStatesMatch_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Authoritative) const
 	{
 		return Predicted.Num() == Authoritative.Num() && FMemory::Memcmp(Predicted.GetData(), Authoritative.GetData(), Predicted.Num()) == 0;
+	}
+
+	/** Whether JudgeAlignedOpaqueState_GameThread can judge this source's opaque state once the partial step integrated it; false, the default, leaves the landing's verdict standing. */
+	virtual bool CanJudgeAlignedOpaqueState_GameThread() const
+	{
+		return false;
+	}
+
+	/** What a skipped resim leaves on the source at a landed slot: the server's bytes, the default, which re-syncs what the step does not integrate; a source that judges aligned keeps its integrated values from Predicted instead. */
+	virtual void LoadOpaqueStateAfterSkip_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Landed)
+	{
+		LoadOpaqueState_GameThread(Landed);
+	}
+
+	/** Whether the partial step's handler run integrates this source's state to the slot's instant; false for a source of flags and counts alone, which the step then leaves out, its handler running only through its entity's transform as before. */
+	virtual bool HasStateToAlign_GameThread() const
+	{
+		return true;
+	}
+
+	/** The judge after alignment: whether the server's opaque state, integrated from Landed to the slot's instant (Aligned), agrees with the prediction there within FractionTolerance of each value's move per server step since the server's previous landing (PreviousLanded, StepsSincePreviousLanded steps before; empty without one, then the move over the integration); what the step does not integrate is judged as it landed; OutDifferences, when asked for, names what differs. */
+	virtual bool JudgeAlignedOpaqueState_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Aligned, TConstArrayView<uint8> Landed, TConstArrayView<uint8> PreviousLanded, double StepsSincePreviousLanded, double FractionTolerance, FString* OutDifferences) const
+	{
+		return OpaqueStatesMatch_GameThread(Predicted, Aligned);
 	}
 
 	/** True while the source's state is relative to a parent it does not rewind with: capture, rewind and correction skip it rather than fight the parent. */
@@ -452,6 +486,11 @@ struct FCadenceStateCacheCounters
 	uint64 NumOpaqueCompares = 0;
 	uint64 NumOpaqueMismatches = 0;
 
+	/** Replicated transforms claimed but not landed because the object's state comes along the <predicts> payload, whose copy of the write lands instead (cadence.VariableFrame.TransformWaitsForPayloadSteps). */
+	uint64 NumReplicationLeftToPayload = 0;
+	/** Of those, the ones landed after all because the payload passed their frame without a copy of the write. */
+	uint64 NumReplicationLandedAfterPayloadWait = 0;
+
 	/** Corrections dropped because their frame left the state rings, one per target. */
 	uint64 NumAgedOutCorrections = 0;
 	/** Server states that arrived for a frame older than the oldest capture held, so the head took them with nothing to resim: a stream of them is data arriving late or a clock that moved. */
@@ -611,6 +650,9 @@ public:
 	/** The same for the server state consumed into Object's slot, so a partial step aligns each source from its own instant when two server frames land in one slot. GT. */
 	CADENCE_API void NoteAuthoritativeStamp(const UObject* Object, uint64 LocalFrame, int64 ServerFrame);
 
+	/** The <predicts> payload stream has reached ServerFrame: a replicated transform whose copy travels along the payload waits for the stream to reach its frame (cadence.VariableFrame.TransformWaitsForPayloadSteps). GT. */
+	CADENCE_API void NotePayloadServerFrame(int64 ServerFrame);
+
 	/** Tracked objects whose slot at Frame holds authoritative state, summary or opaque, and the stamp each was consumed with (INDEX_NONE where none was noted). GT. */
 	CADENCE_API void GetAuthoritativeObjectsAtFrame(uint64 Frame, TArray<UObject*>& OutObjects, TArray<int64>* OutStamps = nullptr, TArray<bool>* OutAlignsNothing = nullptr) const;
 
@@ -620,8 +662,18 @@ public:
 	/** Put back what SavePredictedOpaqueForAlignment kept, after the alignment step. GT. */
 	CADENCE_API void RestorePredictedOpaqueAfterAlignment();
 
+	/** Reads each tracked object's live state through its source into OutStates, for RestoreLiveStates to put back after a partial step segment that must not move them. GT. */
+	CADENCE_API void SaveLiveStates(TConstArrayView<UObject*> Objects, TArray<FCadenceLiveState>& OutStates) const;
+
+	/** Puts back what SaveLiveStates read, through each source. GT. */
+	CADENCE_API void RestoreLiveStates(TConstArrayView<FCadenceLiveState> States);
+
 	/** What Object's slot at Frame holds of server state and the prediction it replaced; false if untracked or not at Frame. GT. */
 	CADENCE_API bool ReadAuthoritativeSlot(const UObject* Object, uint64 Frame, FCadenceAuthoritativeSlot& OutSlot) const;
+	/** Judges Object's opaque state at Frame after the partial step aligned it: the live state against the prediction the landing replaced, through the source; the verdict replaces the slot's bOpaqueMatched. Unset without a kept prediction, for a timeout-corrected slot, or when the source has nothing to read. GT. */
+	CADENCE_API TOptional<bool> JudgeAlignedOpaqueState(const UObject* Object, uint64 Frame, double FractionTolerance, FString* OutDifferences = nullptr);
+	/** Whether cadence.StateCache.Debug.ForceMispredict is on: every server state then drives its resim, which no judge may skip. */
+	CADENCE_API static bool ForcesMispredicts();
 	/** The summary Object's slot at Frame holds, predicted or authoritative; false if untracked or not at Frame. GT. */
 	CADENCE_API bool ReadCachedState(const UObject* Object, uint64 Frame, FCadenceBodyState& OutState) const;
 	/** Adds the bytes the cache owns by structure: slots, their opaque bytes, frame metas, pending resims, the registry. */
@@ -739,10 +791,10 @@ private:
 		/** The prediction an authoritative summary replaced, for the compare after alignment; unset without one. */
 		TOptional<FCadenceBodyState> PredictedSummary;
 
-		/** The prediction's opaque bytes a timeout-corrected state replaced (ApplyMispredictTimeoutCorrection); unset when none did. */
+		/** The prediction's opaque bytes an authoritative or timeout-corrected state replaced, for the judge after alignment and the restore on a skip; unset when none did. */
 		TOptional<TArray<uint8>> PredictedOpaque;
 
-		/** Whether the authoritative opaque state matched the prediction it replaced (OpaqueStatesMatch_GameThread). */
+		/** Whether the authoritative opaque state matched the prediction it replaced: the landing's byte compare until the judge after alignment replaces it. */
 		bool bOpaqueMatched = true;
 
 		/** The stamp of the server state this slot holds for the source, the last consumed; INDEX_NONE while it holds prediction only. */
@@ -773,6 +825,9 @@ private:
 
 		/** Registered with a correlation object: compared, rewound and resimulated (TrackedObjectsById holds the object). */
 		bool bTracked = false;
+
+		/** A payload copy of this source's summary has arrived, so a replicated copy of a newer write can be left to the payload's (cadence.VariableFrame.TransformWaitsForPayloadSteps). */
+		bool bArrivesAlongPayload = false;
 
 		/** The newest real server summary and opaque state this source received, with the slots they landed in; unset until the first. */
 		TOptional<FCadenceBodyState> LastRealSummary;
@@ -922,6 +977,33 @@ private:
 	 * Swept of dead objects with the frame capture, emptied when Cadence disengages.
 	 */
 	TMap<TObjectKey<const UObject>, FCadenceReceivedFrame> NewestReceivedServerFrame;
+
+	/** The newest server frame any <predicts> payload has arrived under, the payload stream's position: a replicated transform whose copy travels along the payload is kept while the stream is a few steps short of its frame (NotePayloadServerFrame). INDEX_NONE before the first payload. */
+	int32 NewestPayloadServerFrame = INDEX_NONE;
+
+	/** A replicated state left to the payload's copy of the same write, kept until that copy arrives. */
+	struct FLeftToPayloadState
+	{
+		int32 ServerFrame = INDEX_NONE;
+		FVector Location = FVector::ZeroVector;
+		FQuat Rotation = FQuat::Identity;
+		TOptional<FVector> Scale;
+		TOptional<FVector> LinearVelocity;
+		TOptional<FVector> AngularVelocity;
+		TOptional<bool> bSleeping;
+		/** World time it was kept at: the wait ends in time when no payload comes at all. */
+		double KeptAtSeconds = 0.0;
+	};
+	/** Per object, the newest replicated state left to the payload (cadence.VariableFrame.TransformWaitsForPayloadSteps): a write the payload never carries would otherwise be lost. */
+	TMap<TObjectKey<const UObject>, FLeftToPayloadState> LeftToPayloadStates;
+	/** True while LandStatesThePayloadLeftOut hands a kept state back in, so it lands and is not kept again. */
+	bool bLandingLeftToPayloadState = false;
+	/** Lands each kept state whose payload copy did not come: the payload stream passed its frame by a step, or the wait ran out. Once per frame, from CaptureFrame. */
+	void LandStatesThePayloadLeftOut();
+	/** Applies a kept state to Object through its source, the object's newest server transform: when the source or the history goes before the payload's copy came, so the object does not stay at the write before it. */
+	void ApplyKeptStateThroughSource(const UObject* Object, const FLeftToPayloadState& Kept);
+	/** Lands a kept state as the replicated arrival it was, late; a landing the cache declines goes to the source directly. */
+	void LandKeptState(const UObject* Object, const FLeftToPayloadState& Kept);
 
 	TArray<FCadenceGTResimTarget> PendingGTResims;
 	/** Each queued object's index in PendingGTResims. */

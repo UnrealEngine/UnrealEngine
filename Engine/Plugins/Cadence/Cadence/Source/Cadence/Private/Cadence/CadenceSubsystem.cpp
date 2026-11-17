@@ -363,6 +363,37 @@ namespace
 		TEXT("Client: the scale tolerance, the largest difference on one axis, that goes with cadence.Resim.SkipWithinCm; default 0.01, the stock cadence.StateCache.ScaleThreshold. A difference of ratios, not a distance, so the slow client's tolerance scale leaves it alone."),
 		ECVF_Default);
 
+	float GSkipWithinMovedFraction = 0.3f;
+	FAutoConsoleVariableRef CVarSkipWithinMovedFraction(
+		TEXT("cadence.Resim.SkipWithinMovedFraction"),
+		GSkipWithinMovedFraction,
+		TEXT("Variable frame, client: the skip judge's position tolerance shrinks with how little the server's summary moved per step since its previous landing, to this fraction of that move,\n")
+		TEXT("never under cadence.Resim.SkipSettledWithinCm nor over cadence.Resim.SkipWithinCm: a state coming to rest gets no later landing to correct what a skip leaves.\n")
+		TEXT("Default 0.3; 0 judges every landing with cadence.Resim.SkipWithinCm."),
+		ECVF_Default);
+
+	float GSkipSettledWithinCm = 0.5f;
+	FAutoConsoleVariableRef CVarSkipSettledWithinCm(
+		TEXT("cadence.Resim.SkipSettledWithinCm"),
+		GSkipSettledWithinCm,
+		TEXT("Variable frame, client: the least position tolerance cadence.Resim.SkipWithinMovedFraction shrinks the skip judge's to, for a server summary that has all but stopped. Default 0.5."),
+		ECVF_Default);
+
+	int32 GJudgeVarsAligned = 1;
+	FAutoConsoleVariableRef CVarJudgeVarsAligned(
+		TEXT("cadence.Resim.JudgeVarsAligned"),
+		GJudgeVarsAligned,
+		TEXT("Variable frame, client. 1 (default): a <predicts> var state the landing found different is judged again once the partial step integrated it to the slot's instant, and a match skips the resim. 0: the landing's compare stands and every such landing resims."),
+		ECVF_Default);
+
+	float GSkipVarFractionTolerance = 0.1f;
+	FAutoConsoleVariableRef CVarSkipVarFractionTolerance(
+		TEXT("cadence.Resim.SkipVarFractionTolerance"),
+		GSkipVarFractionTolerance,
+		TEXT("Variable frame, client: how far a <predicts> var the server landed may differ from the prediction, once the partial step integrated it to the slot's instant, and still skip the resim:\n")
+		TEXT("this fraction of what the server moved the var by per step since its previous landing, on top of the var type's own tolerance. A var the server did not move is compared exactly. Default 0.1; 0 judges every float as it landed, before alignment, so a float the server moves resims."),
+		ECVF_Default);
+
 	int32 GAlignEveryAuthoritativeSlot = 1;
 	FAutoConsoleVariableRef CVarAlignEveryAuthoritativeSlot(
 		TEXT("cadence.VariableFrame.AlignEveryAuthoritativeSlot"),
@@ -370,6 +401,26 @@ namespace
 		TEXT("Variable frame, client. 1 (default): a resim also aligns every later replayed slot that holds server state, as it does the rewind\n")
 		TEXT("slot, so several server states landing in one frame (network jitter) stop correcting by up to a frame of movement.\n")
 		TEXT("0: only the rewind slot is aligned."),
+		ECVF_Default);
+
+	int32 GJudgeSkipPerSlot = 0;
+	FAutoConsoleVariableRef CVarJudgeSkipPerSlot(
+		TEXT("cadence.VariableFrame.JudgeSkipPerSlot"),
+		GJudgeSkipPerSlot,
+		TEXT("Variable frame, client, with cadence.Resim.SkipWithinCm > 0. 1: once the rewind slot matched, each later slot a\n")
+		TEXT("target is queued at is rewound, aligned and judged in turn. A resim whose every server state confirms the prediction re-executes\n")
+		TEXT("nothing, and one that does not starts from the first slot that differs, not from the rewind slot.\n")
+		TEXT("Needs cadence.VariableFrame.AlignEveryAuthoritativeSlot (default 1). A server state that landed between two captures is not\n")
+		TEXT("judged: its resim starts from the rewind slot.\n")
+		TEXT("0 (default): only a resim whose every target sits at the rewind slot can skip."),
+		ECVF_Default);
+
+	int32 GJudgeSkipMaxLaterSlots = 4;
+	FAutoConsoleVariableRef CVarJudgeSkipMaxLaterSlots(
+		TEXT("cadence.VariableFrame.JudgeSkipMaxLaterSlots"),
+		GJudgeSkipMaxLaterSlots,
+		TEXT("With cadence.VariableFrame.JudgeSkipPerSlot: the most later slots one resim judges. Each costs a rewind and a partial step.\n")
+		TEXT("Past this many the resim starts from the next slot. Default 4."),
 		ECVF_Default);
 
 	int32 GCadenceResimGuardFromPerformanceCollapse = 1;
@@ -1459,31 +1510,40 @@ void UCadenceSubsystem::RunPartialPredictedStep(UWorld* World, UCadenceStateCach
 			TrackFrameInfo->RewindSlotStamp = EncodeStamp(SlotStamp, SlotCarrySeconds / StepSeconds);
 		}
 	}
-	TArray<int64, TInlineAllocator<4>> SteppedStamps;
+	/** The stamp groups that step, with each one's gap to the slot: a group whose gap is nothing or more than a slot can span does not step, and its objects stay in the slot held at their own state, so a handler running for their entity's transform cannot integrate them by its gap. */
+	TArray<TPair<int64, double>, TInlineAllocator<4>> SteppingGroups;
+	TArray<int64, TInlineAllocator<4>> SkippedStamps;
 	for (int32 Index = 0; Index < SlotObjects.Num(); ++Index)
 	{
 		/** A slot entry noted without its own stamp takes the frame's. */
 		const int64 Stamp = (SourceStamps[Index] != INDEX_NONE) ? SourceStamps[Index] : Meta->AuthoritativeStamp;
-		if (SteppedStamps.Contains(Stamp))
+		if (SkippedStamps.Contains(Stamp) || SteppingGroups.ContainsByPredicate([Stamp](const TPair<int64, double>& Group) { return Group.Key == Stamp; }))
 		{
 			continue;
 		}
-		SteppedStamps.Add(Stamp);
-
 		/** The server's instant: its step and the fraction of the next step its game thread had run. */
 		int64 ServerStep = 0;
 		double ServerFraction = 0.0;
 		DecodeStamp(Stamp, ServerStep, ServerFraction);
-		const int64 PartialSteps = SlotStamp - ServerStep;
-		const double PartialDt = static_cast<double>(PartialSteps) * StepSeconds + SlotCarrySeconds - ServerFraction * StepSeconds;
+		const double PartialDt = static_cast<double>(SlotStamp - ServerStep) * StepSeconds + SlotCarrySeconds - ServerFraction * StepSeconds;
 		if (PartialDt <= UE_DOUBLE_SMALL_NUMBER || PartialDt > MaxPartialDt)
 		{
 			UE_CLOGF(PartialDt > MaxPartialDt, LogCadence, Verbose, "Partial step skipped at lf=%llu: %.4f s exceeds %.4f s (slot stamp %lld, server %lld)",
 				(unsigned long long)RewindFrame, PartialDt, MaxPartialDt, (long long)SlotStamp, (long long)ServerStep);
+			SkippedStamps.Add(Stamp);
 			continue;
 		}
+		SteppingGroups.Emplace(Stamp, PartialDt);
+	}
+	/** Oldest first: the widest gap steps first. */
+	SteppingGroups.Sort([](const TPair<int64, double>& A, const TPair<int64, double>& B) { return A.Value > B.Value; });
 
-		PartialStepObjects.Reset();
+	/** Each group steps from its own instant to the slot's, the older ones in segments: a group steps up to the next group's instant with the states of the later groups, and of the groups that do not step, held, joins it, and the last segment takes every stepping object to the slot. A handler runs in each segment that holds its object or its entity's transform, so one integrating both gives each its own gap. */
+	TArray<FCadenceLiveState> Held;
+	TArray<UObject*, TInlineAllocator<8>> Later;
+	for (int32 GroupIndex = 0; GroupIndex < SteppingGroups.Num(); ++GroupIndex)
+	{
+		const int64 Stamp = SteppingGroups[GroupIndex].Key;
 		{
 			LLM_SCOPE_BYTAG(Cadence_Simulation);
 			for (int32 Other = 0; Other < SlotObjects.Num(); ++Other)
@@ -1495,17 +1555,44 @@ void UCadenceSubsystem::RunPartialPredictedStep(UWorld* World, UCadenceStateCach
 				}
 			}
 		}
-		World->DeltaTimeSeconds = static_cast<float>(PartialDt);
+		const bool bLast = GroupIndex == SteppingGroups.Num() - 1;
+		const double SegmentDt = bLast ? SteppingGroups[GroupIndex].Value : SteppingGroups[GroupIndex].Value - SteppingGroups[GroupIndex + 1].Value;
+		if (SegmentDt <= UE_DOUBLE_SMALL_NUMBER)
+		{
+			continue;
+		}
+		/** The objects the segment is not for, the later groups' and those of the groups that do not step: read before it and put back after it. */
+		Held.Reset();
+		Later.Reset();
+		for (UObject* Object : SlotObjects)
+		{
+			if (!PartialStepObjects.Contains(Object))
+			{
+				Later.Add(Object);
+			}
+		}
+		if (!Later.IsEmpty())
+		{
+			StateCache.SaveLiveStates(Later, Held);
+		}
+		World->DeltaTimeSeconds = static_cast<float>(SegmentDt);
 		if (TrackFrameInfo != nullptr)
 		{
-			TrackFrameInfo->HandlerDeltaSeconds = static_cast<float>(PartialDt);
+			TrackFrameInfo->HandlerDeltaSeconds = static_cast<float>(SegmentDt);
 		}
-		ExecutePredictedStep(World, static_cast<float>(PartialDt), nullptr);
+		ExecutePredictedStep(World, static_cast<float>(SegmentDt), nullptr);
+		if (!Held.IsEmpty())
+		{
+			StateCache.RestoreLiveStates(Held);
+		}
 
 		if (GCadenceGTResimDebugLog != 0)
 		{
-			UE_CADENCE_LOG(Log, "Partial step at lf=%llu: %.4f s (%lld step(s)) for %d object(s) (slot stamp %lld, server %lld + %.3f, carry %.4f)",
-				(unsigned long long)RewindFrame, PartialDt, (long long)PartialSteps, PartialStepObjects.Num(), (long long)SlotStamp, (long long)ServerStep, ServerFraction, SlotCarrySeconds);
+			int64 ServerStep = 0;
+			double ServerFraction = 0.0;
+			DecodeStamp(Stamp, ServerStep, ServerFraction);
+			UE_CADENCE_LOG(Log, "Partial step at lf=%llu: segment %.4f s of %.4f s for %d object(s), %d held (slot stamp %lld, server %lld + %.3f, carry %.4f)",
+				(unsigned long long)RewindFrame, SegmentDt, SteppingGroups[GroupIndex].Value, PartialStepObjects.Num(), Held.Num(), (long long)SlotStamp, (long long)ServerStep, ServerFraction, SlotCarrySeconds);
 		}
 	}
 }
@@ -1702,6 +1789,7 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 	DriverStats.DiscardedSeconds = 0.0;
 	DriverStats.PhysicsResims = 0;
 	DriverStats.GameThreadResims = 0;
+	DriverStats.SkippedGameThreadResims = 0;
 	DriverStats.GTReplayFrames = 0;
 	DriverStats.bClamped = false;
 	DriverStats.Dilation = 1.0f;
@@ -1923,9 +2011,10 @@ void UCadenceSubsystem::DumpState() const
 		bTickOffsetAssigned ? TEXT("") : TEXT(" (UNASSIGNED - handshake incomplete)"));
 	UE_LOGF(LogCadence, Display, "  lastFrame: subTicks=%d unspent=%.2f ms dilation=%.3f%ls",
 		S.SubTicks, S.UnspentTime * 1000.0, S.Dilation, S.bClamped ? TEXT(" CLAMPED") : TEXT(""));
-	UE_LOGF(LogCadence, Display, "  resim: %.1f/s  lastDepth=%d  totalPhysics=%llu totalGameThread=%llu totalReplayedFrames=%llu headRestores=%llu",
-		S.ResimsPerSecond, S.LastResimSpanFrames, (unsigned long long)S.TotalPhysicsResims,
-		(unsigned long long)S.TotalGameThreadResims, (unsigned long long)S.TotalGTReplayFrames, (unsigned long long)S.TotalHeadGameThreadResims);
+	UE_LOGF(LogCadence, Display, "  resim: %.1f/s  skipped %.1f/s  lastDepth=%d  totalPhysics=%llu totalGameThread=%llu totalReplayedFrames=%llu headRestores=%llu totalSkipped=%llu",
+		S.ResimsPerSecond, S.SkippedResimsPerSecond, S.LastResimSpanFrames, (unsigned long long)S.TotalPhysicsResims,
+		(unsigned long long)S.TotalGameThreadResims, (unsigned long long)S.TotalGTReplayFrames, (unsigned long long)S.TotalHeadGameThreadResims,
+		(unsigned long long)S.TotalSkippedGameThreadResims);
 	UE_LOGF(LogCadence, Display, "  clamp: %llu frame(s), %.1f ms of simulated time discarded",
 		(unsigned long long)S.TotalClampedFrames, S.TotalDiscardedSeconds * 1000.0);
 	UE_LOGF(LogCadence, Display, "  declaredFullResimBodies=%d", DeclaredFullResimObjects.Num());
@@ -2069,6 +2158,7 @@ void UCadenceSubsystem::RunPausedFrame(UWorld* World, float OuterDt)
 	DriverStats.DiscardedSeconds = 0.0;
 	DriverStats.PhysicsResims = 0;
 	DriverStats.GameThreadResims = 0;
+	DriverStats.SkippedGameThreadResims = 0;
 	DriverStats.GTReplayFrames = 0;
 	DriverStats.bClamped = false;
 	SlowClient.NotePaused();
@@ -2177,6 +2267,7 @@ void UCadenceSubsystem::RunFixedTicks(UWorld* World, float OuterDt)
 	DriverStats.DiscardedSeconds = 0.0;
 	DriverStats.PhysicsResims = 0;
 	DriverStats.GameThreadResims = 0;
+	DriverStats.SkippedGameThreadResims = 0;
 	DriverStats.GTReplayFrames = 0;
 	DriverStats.bClamped = false;
 	DriverStats.Dilation = EffectiveDilation;
@@ -2553,6 +2644,7 @@ void UCadenceSubsystem::PublishDriverStats(UWorld* World, int32 NumSubticks)
 	/** Rolling one-second rate window counts both resim kinds: client redo-work is one event. */
 	const double NowSeconds = FPlatformTime::Seconds();
 	DriverStats.RateWindowResims += (uint64)DriverStats.PhysicsResims + (uint64)DriverStats.GameThreadResims;
+	DriverStats.RateWindowSkippedResims += (uint64)DriverStats.SkippedGameThreadResims;
 	if (DriverStats.RateWindowStartTime == 0.0)
 	{
 		DriverStats.RateWindowStartTime = NowSeconds;
@@ -2560,8 +2652,10 @@ void UCadenceSubsystem::PublishDriverStats(UWorld* World, int32 NumSubticks)
 	else if (const double Elapsed = NowSeconds - DriverStats.RateWindowStartTime; Elapsed >= 1.0)
 	{
 		DriverStats.ResimsPerSecond = (float)((double)DriverStats.RateWindowResims / Elapsed);
+		DriverStats.SkippedResimsPerSecond = (float)((double)DriverStats.RateWindowSkippedResims / Elapsed);
 		DriverStats.RateWindowStartTime = NowSeconds;
 		DriverStats.RateWindowResims = 0;
+		DriverStats.RateWindowSkippedResims = 0;
 	}
 
 	/** CSV: Set (not Accumulate) per-frame values so captures can answer "what was the dilation on frame 4210". */
@@ -2570,6 +2664,8 @@ void UCadenceSubsystem::PublishDriverStats(UWorld* World, int32 NumSubticks)
 	CSV_CUSTOM_STAT(Cadence, Dilation, DriverStats.Dilation, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, TickOffset, (float)CurrentTickOffset, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, ResimsPerSecond, DriverStats.ResimsPerSecond, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, SkippedResimsPerSecond, DriverStats.SkippedResimsPerSecond, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, SkippedResims, DriverStats.SkippedGameThreadResims, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, ResimDepth, DriverStats.LastResimSpanFrames, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, GTReplayFrames, DriverStats.GTReplayFrames, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, DiscardedMs, (float)(DriverStats.DiscardedSeconds * 1000.0), ECsvCustomStatOp::Set);
@@ -4621,8 +4717,11 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	/** The aligned error at the rewind slot, for the report: the largest distance between a target's server state and the prediction there; negative until measured. */
 	double RewindErrorCm = -1.0;
 
-	/** After rewind and alignment: whether every target's server state matches the prediction closely enough to skip; measures the aligned error for the report either way. */
-	auto AlignedStateMatchesPrediction = [this, World, StateCache, &Targets, RewindFrame, bLog, &RewindErrorCm]() -> bool
+	/** Per slot: once the rewind slot matched, a target at a later slot is judged on its own slot. */
+	const bool bJudgePerSlot = GJudgeSkipPerSlot != 0;
+
+	/** After rewind and alignment to JudgeFrame: whether every server state there matches the prediction closely enough to skip; the rewind slot judges the targets queued at it, a later slot every object with server state at it; measures the aligned error at the rewind slot for the report either way. */
+	auto AlignedStateMatchesPrediction = [this, World, StateCache, &Targets, RewindFrame, NextFrame, bJudgePerSlot, bLog, &RewindErrorCm](uint64 JudgeFrame) -> bool
 	{
 		double MaxPosErr = 0.0;
 		double MaxRotErrDeg = 0.0;
@@ -4630,30 +4729,75 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		const UObject* WorstObject = nullptr;
 		bool bMeasured = false;
 		bool bJudgeable = true;
+		/** Why the slot cannot be judged, for the log. */
+		FString NotJudgeable;
+		TArray<UObject*, TInlineAllocator<16>> SlotObjects;
 		for (const FCadenceGTResimTarget& Target : Targets)
 		{
-			/** A divergence queued at a later slot, for a corrected input, or for a state that landed past the rewind slot needs the resim: only a rewind slot every target diverged at on server state can be judged here. */
-			if (Target.LocalFrame != RewindFrame || Target.bReplaysInput || Target.bLandsLater)
+			/** A divergence for a corrected input, for a state that landed past the rewind slot, for an object that died, or at a slot no judge rewinds to needs the resim. */
+			if (Target.bReplaysInput || Target.bLandsLater || Target.LocalFrame > NextFrame || !Target.Object.IsValid() || (!bJudgePerSlot && Target.LocalFrame != JudgeFrame))
 			{
+				if (bLog)
+				{
+					NotJudgeable += FString::Printf(TEXT(" %ls(%ls%ls%ls%ls)"), *GetNameSafe(Target.Object.Get()), Target.bReplaysInput ? TEXT("input ") : TEXT(""), Target.bLandsLater ? TEXT("lands-later ") : TEXT(""),
+						(Target.LocalFrame > NextFrame || (!bJudgePerSlot && Target.LocalFrame != JudgeFrame)) ? TEXT("other-slot ") : TEXT(""), Target.Object.IsValid() ? TEXT("") : TEXT("dead "));
+				}
 				bJudgeable = false;
 				continue;
 			}
-			UObject* Object = Target.Object.Get();
-			FCadenceAuthoritativeSlot Slot;
-			if (Object == nullptr || !StateCache->ReadAuthoritativeSlot(Object, RewindFrame, Slot))
+			if (Target.LocalFrame == JudgeFrame)
 			{
+				SlotObjects.AddUnique(Target.Object.Get());
+			}
+		}
+		/** An object's landings merge onto its earliest target, so a later slot judges every object with server state at it, target or not. */
+		if (JudgeFrame != RewindFrame)
+		{
+			TArray<UObject*> Authoritative;
+			StateCache->GetAuthoritativeObjectsAtFrame(JudgeFrame, Authoritative);
+			for (UObject* Object : Authoritative)
+			{
+				SlotObjects.AddUnique(Object);
+			}
+		}
+		for (UObject* Object : SlotObjects)
+		{
+			FCadenceAuthoritativeSlot Slot;
+			if (Object == nullptr || !StateCache->ReadAuthoritativeSlot(Object, JudgeFrame, Slot))
+			{
+				NotJudgeable += bLog ? FString::Printf(TEXT(" %ls(no slot)"), *GetNameSafe(Object)) : FString();
 				bJudgeable = false;
 				continue;
 			}
 			/** An misprediction-timeout correction stands in for a server state nobody compared the prediction with: it is applied, never skipped. */
 			if (Slot.bTimeoutCorrected)
 			{
+				NotJudgeable += bLog ? FString::Printf(TEXT(" %ls(timeout-corrected)"), *GetNameSafe(Object)) : FString();
 				bJudgeable = false;
 			}
-			/** No server state at the rewind slot is an input misprediction: only a replay can tell what followed. */
-			if ((!Slot.bSummaryAuthoritative && !Slot.bOpaqueAuthoritative) || (Slot.bOpaqueAuthoritative && !Slot.bOpaqueMatched))
+			/** No server state at the slot is an input misprediction: only a resim can tell what followed. */
+			if (!Slot.bSummaryAuthoritative && !Slot.bOpaqueAuthoritative)
 			{
+				NotJudgeable += bLog ? FString::Printf(TEXT(" %ls(no server state)"), *GetNameSafe(Object)) : FString();
 				bJudgeable = false;
+			}
+			/** An opaque state the landing found different is judged here, integrated to the slot's instant by the partial step; one the source cannot judge keeps the resim. */
+			if (Slot.bOpaqueAuthoritative && !Slot.bOpaqueMatched && !Slot.bTimeoutCorrected && GJudgeVarsAligned == 0)
+			{
+				NotJudgeable += bLog ? FString::Printf(TEXT(" %ls(vars unjudged)"), *GetNameSafe(Object)) : FString();
+				bJudgeable = false;
+			}
+			else if (Slot.bOpaqueAuthoritative && !Slot.bOpaqueMatched && !Slot.bTimeoutCorrected)
+			{
+				FString Differences;
+				const TOptional<bool> bAlignedMatches = StateCache->JudgeAlignedOpaqueState(Object, JudgeFrame, static_cast<double>(GSkipVarFractionTolerance), bLog ? &Differences : nullptr);
+				if (!bAlignedMatches.IsSet() || !bAlignedMatches.GetValue())
+				{
+					UE_CLOGF(bLog, LogCadence, Log, "[gtresim] lf=%llu %ls aligned var state %ls the prediction: resimulating%ls%ls",
+						(unsigned long long)JudgeFrame, *GetNameSafe(Object), bAlignedMatches.IsSet() ? TEXT("differs from") : TEXT("cannot be judged against"), Differences.IsEmpty() ? TEXT("") : TEXT(": "), *Differences);
+					NotJudgeable += bLog ? FString::Printf(TEXT(" %ls(%ls)"), *GetNameSafe(Object), bAlignedMatches.IsSet() ? TEXT("vars differ") : TEXT("vars unjudgeable")) : FString();
+					bJudgeable = false;
+				}
 			}
 			FCadenceBodyState Aligned;
 			if (!Slot.bSummaryAuthoritative)
@@ -4662,12 +4806,23 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 			}
 			if (!Slot.PredictedSummary.IsSet() || !StateCache->ReadCurrentState(Object, Aligned))
 			{
+				NotJudgeable += bLog ? FString::Printf(TEXT(" %ls(no predicted summary)"), *GetNameSafe(Object)) : FString();
 				bJudgeable = false;
 				continue;
 			}
 			const double PosErr = FVector::Dist(Aligned.X, Slot.PredictedSummary->X);
 			const double RotErrDeg = FMath::RadiansToDegrees(Aligned.R.AngularDistance(Slot.PredictedSummary->R));
 			bMeasured = true;
+			/** The tolerance shrinks with the server's move since its previous landing: a state coming to rest gets no later landing to correct what a skip leaves. */
+			if (GSkipWithinMovedFraction > 0.0f && Slot.ServerMovedCm >= 0.0)
+			{
+				const double MovedWithinCm = FMath::Min(static_cast<double>(GSkipResimWithinCm), FMath::Max(static_cast<double>(GSkipSettledWithinCm), static_cast<double>(GSkipWithinMovedFraction) * Slot.ServerMovedCm)) * SlowClient.SkipToleranceScale();
+				if (PosErr > MovedWithinCm)
+				{
+					NotJudgeable += bLog ? FString::Printf(TEXT(" %ls(moved %.2f cm, %.2f cm off)"), *GetNameSafe(Object), Slot.ServerMovedCm, PosErr) : FString();
+					bJudgeable = false;
+				}
+			}
 			if (PosErr >= MaxPosErr)
 			{
 				WorstObject = Object;
@@ -4679,12 +4834,18 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 				MaxScaleErr = FMath::Max(MaxScaleErr, (Aligned.S - Slot.PredictedSummary->S).GetAbsMax());
 			}
 		}
-		if (bMeasured)
+		if (bMeasured && JudgeFrame == RewindFrame)
 		{
 			RewindErrorCm = MaxPosErr;
 		}
 		const double WithinCm = GSkipResimWithinCm * SlowClient.SkipToleranceScale();
 		if (EngagedFrameModel != ECadenceFrameModel::VariableFrame || WithinCm <= 0.0 || !bJudgeable)
+		{
+			UE_CLOGF(bLog && !bJudgeable, LogCadence, Log, "[gtresim] lf=%llu not judgeable: %ls", (unsigned long long)JudgeFrame, *NotJudgeable);
+			return false;
+		}
+		/** A forced misprediction (cadence.StateCache.Debug.ForceMispredict) is there to drive its resim: never skipped. */
+		if (UCadenceStateCacheSubsystem::ForcesMispredicts())
 		{
 			return false;
 		}
@@ -4692,12 +4853,82 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		const double WithinScale = GSkipResimWithinScale;
 		if (MaxPosErr > WithinCm || MaxRotErrDeg > WithinDeg || MaxScaleErr > WithinScale)
 		{
-			UE_CLOGF(bLog, LogCadence, Log, "[gtresim] lf=%llu %ls aligned server state is %.3f cm / %.3f deg / %.3f scale from the prediction: replaying",
-				(unsigned long long)RewindFrame, *GetNameSafe(WorstObject), MaxPosErr, MaxRotErrDeg, MaxScaleErr);
+			UE_CLOGF(bLog, LogCadence, Log, "[gtresim] lf=%llu %ls aligned server state is %.3f cm / %.3f deg / %.3f scale from the prediction: resimulating",
+				(unsigned long long)JudgeFrame, *GetNameSafe(WorstObject), MaxPosErr, MaxRotErrDeg, MaxScaleErr);
 			return false;
 		}
 		return true;
 	};
+
+	/** Per slot, once the rewind slot matched: rewinds to and aligns each later slot that holds a server state to judge, oldest first, and judges every object with server state there; true when all match or no such slot exists. On the first slot that does not match, or the first past cadence.VariableFrame.JudgeSkipMaxLaterSlots, OutReplayFromSlot is that slot and the objects stand there aligned, so the resim starts from it and the slots before keep their prediction; otherwise bOutLeftRewindSlot says a rewind took the objects off the aligned rewind slot. */
+	auto LaterSlotsMatchPrediction = [this, World, StateCache, &Targets, RewindFrame, NextFrame, &AlignedStateMatchesPrediction](const FCadenceGameThreadReplayContext& ReplayContext, bool& bOutLeftRewindSlot, uint64& OutReplayFromSlot, int32& OutJudgedSlots) -> bool
+	{
+		bOutLeftRewindSlot = false;
+		OutReplayFromSlot = TNumericLimits<uint64>::Max();
+		OutJudgedSlots = 0;
+		for (const FCadenceGTResimTarget& Target : Targets)
+		{
+			if (Target.bReplaysInput || Target.LocalFrame > NextFrame || !Target.Object.IsValid())
+			{
+				return false;
+			}
+		}
+		/** A tracked object the rewind did not restore resims from its head state. A rewind to a later slot could restore it and call out through it, which the resim never does. */
+		if (ReplayContext.NumSkipped > 0)
+		{
+			return false;
+		}
+		/** Without cadence.VariableFrame.AlignEveryAuthoritativeSlot a resim does not align the slots after the rewind slot, so a judge that aligns them would compare a state no resim makes. */
+		if (GAlignEveryAuthoritativeSlot == 0)
+		{
+			return false;
+		}
+		/** The later slots with a server state to judge: a summary, an opaque state the landing found different, or a timeout correction the judge refuses; one more than the cap, since the first past it is where the resim starts. */
+		const int32 MaxJudgedSlots = FMath::Max(GJudgeSkipMaxLaterSlots, 0);
+		TArray<uint64, TInlineAllocator<8>> LaterSlots;
+		TArray<UObject*> SlotObjects;
+		for (uint64 Frame = RewindFrame + 1; Frame <= NextFrame && LaterSlots.Num() <= MaxJudgedSlots; ++Frame)
+		{
+			StateCache->GetAuthoritativeObjectsAtFrame(Frame, SlotObjects);
+			for (const UObject* Object : SlotObjects)
+			{
+				FCadenceAuthoritativeSlot State;
+				if (!StateCache->ReadAuthoritativeSlot(Object, Frame, State) || State.bSummaryAuthoritative || !State.bOpaqueMatched || State.bTimeoutCorrected)
+				{
+					LaterSlots.Add(Frame);
+					break;
+				}
+			}
+		}
+		if (LaterSlots.IsEmpty())
+		{
+			return true;
+		}
+
+		TArray<UObject*> Restored;
+		TArray<UObject*> Skipped;
+		for (const uint64 SlotFrame : LaterSlots)
+		{
+			const UE::Cadence::VD::FScopedGameThreadStage JudgeSlotStage(TEXT("JudgeSlot"));
+			StateCache->RewindAllToFrame(SlotFrame, Restored, Skipped, NextFrame);
+			bOutLeftRewindSlot = true;
+			/** The rewind slot restored every tracked object. A slot that does not is not the world its states were predicted in, and no resim of this set can start from it. */
+			if (!Skipped.IsEmpty() || Restored.Num() != ReplayContext.ReplayObjects.Num())
+			{
+				return false;
+			}
+			RunPartialPredictedStep(World, *StateCache, SlotFrame, Restored);
+			/** Past the cap a slot is not judged: the resim starts from it, as it does from one that differs. */
+			if (OutJudgedSlots >= MaxJudgedSlots || !AlignedStateMatchesPrediction(SlotFrame))
+			{
+				OutReplayFromSlot = SlotFrame;
+				return false;
+			}
+			++OutJudgedSlots;
+		}
+		return true;
+	};
+
 	/** Slot Head+1 is the live state, so restoring it applies the correction with nothing to replay. */
 	if (RewindFrame == NextFrame)
 	{
@@ -4721,12 +4952,13 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 				}
 				ReadPartialStepCorrection(PartialStepTrackFrame, *World, *StateCache, RewindFrame, Restored, PredictedAtSlot, AlignedAtSlot);
 			}
-			if (AlignedStateMatchesPrediction())
+			if (AlignedStateMatchesPrediction(RewindFrame))
 			{
 				/** The server agrees with the prediction within tolerance: the prediction stays. */
 				StateCache->RestorePredictedAtFrame(RewindFrame, Restored);
 				bSkipped = true;
 				++DriverStats.TotalSkippedGameThreadResims;
+				++DriverStats.SkippedGameThreadResims;
 			}
 			if (PartialStepTrackFrame.IsSet())
 			{
@@ -4827,6 +5059,21 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	}
 	ConsecutiveBudgetDeferrals = 0;
 	const uint64 DriveStartCycles = FPlatformTime::Cycles64();
+	/** The guard: a resim, skipped or not, that cost more real time than its budget (the frame budget's remainder, else the frame it ran in) defers the next ones by the excess, as p.Resim.GuardFromPerformanceCollapse does for the solver. */
+	auto ArmResimGuard = [this, DriveStartCycles, GuardBudgetSeconds, bFrameBudget, LiveHeadFrame]()
+	{
+		const uint64 ResimCycles = FPlatformTime::Cycles64() - DriveStartCycles;
+		DriverStats.LastResimWallSeconds = static_cast<double>(ResimCycles) * FPlatformTime::GetSecondsPerCycle64();
+		const uint64 BudgetCycles = static_cast<uint64>(GuardBudgetSeconds / FPlatformTime::GetSecondsPerCycle64());
+		if (ResimCycles > BudgetCycles)
+		{
+			DriverStats.TotalResimBudgetOverruns += bFrameBudget ? 1 : 0;
+			/** Capped at half the history, so a correction the guard defers still has a slot to resim from when it runs. */
+			const uint64 MaxDeferCycles = static_cast<uint64>(0.5 * HistoryBudget.DepthSeconds / FPlatformTime::GetSecondsPerCycle64());
+			ResimGuardUntilCycles = FPlatformTime::Cycles64() + FMath::Min(ResimCycles - BudgetCycles, FMath::Max<uint64>(MaxDeferCycles, BudgetCycles));
+		}
+		ResimCooldownUntilFrame = LiveHeadFrame + 1 + static_cast<uint64>(FMath::Max(GCadenceResimCooldownFrames, 0));
+	};
 
 	/** Opened before the rewind, whose restores already call out into gameplay. */
 	FCadenceReplayScope ReplayScope(*World, StateCache);
@@ -4846,6 +5093,11 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	SetInputRecordersResimulating(World, true);
 	ON_SCOPE_EXIT{ SetInputRecordersResimulating(World, false); };
 
+	/** The slot the replay starts from: the rewind slot, or a later one when every slot before it matched its prediction. */
+	uint64 ReplayFromFrame = RewindFrame;
+	/** Later slots the per-slot judge compared, for the log. */
+	int32 NumJudgedLaterSlots = 0;
+
 	{
 		/** The partial step's frame stays open through the skip decision, so it carries the outcome and the correction at the rewind slot; it closes before the replay opens its own. */
 		TOptional<UE::Cadence::VD::FScopedGameThreadFrame> PartialStepTrackFrame;
@@ -4864,7 +5116,41 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		}
 
 		/** Aligned, the server state may agree with the prediction within tolerance: the head stands and nothing replays. */
-		if (AlignedStateMatchesPrediction())
+		bool bMatchesPrediction = AlignedStateMatchesPrediction(RewindFrame);
+		if (bMatchesPrediction && bJudgePerSlot)
+		{
+			/** The open track frame records the rewind slot's partial step: the later slots' steps must leave its clock as it was. */
+			const FCadenceVDFrameInfo* OpenFrameInfo = UE::Cadence::VD::GetOpenFrameInfo(*World);
+			const TOptional<FCadenceVDFrameInfo> RewindSlotFrameInfo = (OpenFrameInfo != nullptr) ? TOptional<FCadenceVDFrameInfo>(*OpenFrameInfo) : TOptional<FCadenceVDFrameInfo>();
+
+			bool bLeftRewindSlot = false;
+			uint64 ReplayFromSlot = TNumericLimits<uint64>::Max();
+			bMatchesPrediction = LaterSlotsMatchPrediction(ReplayContext, bLeftRewindSlot, ReplayFromSlot, NumJudgedLaterSlots);
+			if (!bMatchesPrediction && ReplayFromSlot != TNumericLimits<uint64>::Max())
+			{
+				/** The objects stand at this slot, aligned, as a resim rewound to it leaves them. The slots before it matched, so their objects keep the prediction and the replay starts here. */
+				ReplayFromFrame = ReplayFromSlot;
+				ReplayContext.FirstReplayFrame = ReplayFromSlot;
+				UE_CLOGF(bLog, LogCadence, Log, "[gtresim] lf=%llu is the first slot that does not match after %d judged: resimulating from it, not from lf=%llu",
+					(unsigned long long)ReplayFromSlot, NumJudgedLaterSlots, (unsigned long long)RewindFrame);
+			}
+			else if (!bMatchesPrediction && bLeftRewindSlot)
+			{
+				/** The resim starts from the rewind slot, aligned, as it does when no later slot is judged; what this rewind restores is the resim's set again. */
+				TArray<UObject*> Skipped;
+				StateCache->RewindAllToFrame(RewindFrame, ReplayContext.ReplayObjects, Skipped, NextFrame);
+				ReplayContext.ResimObjectSet.Reset();
+				ReplayContext.ResimObjectSet.Append(ReplayContext.ReplayObjects);
+				ReplayContext.NumSkipped = Skipped.Num();
+				RunPartialPredictedStep(World, *StateCache, RewindFrame, ReplayContext.ReplayObjects);
+			}
+
+			if (FCadenceVDFrameInfo* FrameInfo = UE::Cadence::VD::GetOpenFrameInfo(*World); FrameInfo != nullptr && RewindSlotFrameInfo.IsSet())
+			{
+				*FrameInfo = RewindSlotFrameInfo.GetValue();
+			}
+		}
+		if (bMatchesPrediction)
 		{
 			StateCache->RestorePredictedAtFrame(NextFrame, ReplayContext.ReplayObjects);
 			bSkipped = true;
@@ -4878,13 +5164,16 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	if (bSkipped)
 	{
 		++DriverStats.TotalSkippedGameThreadResims;
+		++DriverStats.SkippedGameThreadResims;
 		CadenceFrameNumber = ReplayContext.LiveHeadFrame;
 		EndGameThreadReplay(ReplayContext);
+		/** The judging rewinds and partial steps count against the guard as a resim would. */
+		ArmResimGuard();
 		ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped, RewindErrorCm);
 		if (bLog)
 		{
-			UE_CADENCE_LOG(Log, "CadenceFrame=%llu GT resim SKIPPED: the server's state at lf=%llu, aligned, matches the prediction for %d target(s)",
-				(unsigned long long)LiveHeadFrame, (unsigned long long)RewindFrame, Targets.Num());
+			UE_CADENCE_LOG(Log, "CadenceFrame=%llu GT resim SKIPPED: the server's state at lf=%llu, aligned, matches the prediction for %d target(s), %d later slot(s) judged",
+				(unsigned long long)LiveHeadFrame, (unsigned long long)RewindFrame, Targets.Num(), NumJudgedLaterSlots);
 		}
 		return;
 	}
@@ -4895,7 +5184,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		Allowance.PredictsSeconds = FMath::Max(UE::Cadence::ResimBudget::PredictsAllowanceSeconds(Breaker.RemainingSeconds, Pressure, GCadenceResimCoalescingPressureWeight, GCadencePerfBudgetReserveMs), PressureFloorSeconds);
 	}
 	Allowance.StartCycles = DriveStartCycles;
-	const ECadenceResimOutcome Outcome = ReplayGameThreadToHead(ReplayContext, RewindFrame, Allowance);
+	const ECadenceResimOutcome Outcome = ReplayGameThreadToHead(ReplayContext, ReplayFromFrame, Allowance);
 	if (Outcome != ECadenceResimOutcome::ReachedHead)
 	{
 		/** Stopped short of the head, for the predicts budget or at a step the breaker aborted: the head keeps its prediction, as a skip leaves it, and the divergences wait for the next tick at their objects' newest server state. A drop on the final step has recaptured the head already, so the resim's result stands there. */
@@ -4909,33 +5198,22 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	}
 	ConsecutiveResimStops = (Outcome != ECadenceResimOutcome::ReachedHead) ? ConsecutiveResimStops + 1 : 0;
 	EndGameThreadReplay(ReplayContext);
-	ReportResim(World, RewindFrame, LiveHeadFrame, static_cast<int32>(NextFrame - RewindFrame), NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped, RewindErrorCm);
+	ReportResim(World, RewindFrame, LiveHeadFrame, static_cast<int32>(NextFrame - ReplayFromFrame), NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped, RewindErrorCm);
 
 	++DriverStats.GameThreadResims;
 	++DriverStats.TotalGameThreadResims;
-	DriverStats.LastResimSpanFrames = (int32)(NextFrame - RewindFrame);
+	DriverStats.LastResimSpanFrames = (int32)(NextFrame - ReplayFromFrame);
 	DriverStats.MaxResimSpanFrames = FMath::Max(DriverStats.MaxResimSpanFrames, DriverStats.LastResimSpanFrames);
 	DriverStats.SumResimSpanFrames += DriverStats.LastResimSpanFrames;
 
-	/** The guard: a resim that cost more real time than its budget (the frame budget's remainder, else the frame it ran in) defers the next ones by the excess, as p.Resim.GuardFromPerformanceCollapse does for the solver. */
-	const uint64 ResimCycles = FPlatformTime::Cycles64() - DriveStartCycles;
-	DriverStats.LastResimWallSeconds = static_cast<double>(ResimCycles) * FPlatformTime::GetSecondsPerCycle64();
-	const uint64 BudgetCycles = static_cast<uint64>(GuardBudgetSeconds / FPlatformTime::GetSecondsPerCycle64());
-	if (ResimCycles > BudgetCycles)
-	{
-		DriverStats.TotalResimBudgetOverruns += bFrameBudget ? 1 : 0;
-		/** Capped at half the history, so a correction the guard defers still has a slot to resim from when it runs. */
-		const uint64 MaxDeferCycles = static_cast<uint64>(0.5 * HistoryBudget.DepthSeconds / FPlatformTime::GetSecondsPerCycle64());
-		ResimGuardUntilCycles = FPlatformTime::Cycles64() + FMath::Min(ResimCycles - BudgetCycles, FMath::Max<uint64>(MaxDeferCycles, BudgetCycles));
-	}
-	ResimCooldownUntilFrame = LiveHeadFrame + 1 + static_cast<uint64>(FMath::Max(GCadenceResimCooldownFrames, 0));
+	ArmResimGuard();
 
 	if (bLog)
 	{
 		UE_CADENCE_LOG(Log, "CadenceFrame=%llu GT resim DRIVEN: rewound %d actor(s) to lf=%llu, replayed %llu..%llu (%llu frame(s)), %d corrected, %d skipped, input re-fired for %ls",
 			(unsigned long long)LiveHeadFrame, ReplayContext.ReplayObjects.Num(), (unsigned long long)RewindFrame,
-			(unsigned long long)RewindFrame, (unsigned long long)LiveHeadFrame,
-			(unsigned long long)(NextFrame - RewindFrame), Targets.Num(), ReplayContext.NumSkipped,
+			(unsigned long long)ReplayFromFrame, (unsigned long long)LiveHeadFrame,
+			(unsigned long long)(NextFrame - ReplayFromFrame), Targets.Num(), ReplayContext.NumSkipped,
 			*DescribeReplayPlayers(ReplayContext.ReplayPlayers));
 	}
 }

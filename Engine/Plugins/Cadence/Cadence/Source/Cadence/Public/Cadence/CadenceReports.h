@@ -15,7 +15,8 @@ class UWorld;
  * so a copy that arrived late, through a stalled payload say, changes nothing.
  * A payload copy of the frame replication already delivered is late the same way, whatever state it carries.
  */
-enum class ECadenceDroppedArrival : uint8 { None, Repeat, Older };
+/** LeftToPayload: a replicated transform claimed but not landed, since the object's state comes along the <predicts> payload and the payload's copy of the write follows. */
+enum class ECadenceDroppedArrival : uint8 { None, Repeat, Older, LeftToPayload };
 
 /** One authoritative state a client compared with its prediction (cadence.Debug.Reports). */
 struct FCadenceCorrectionReport

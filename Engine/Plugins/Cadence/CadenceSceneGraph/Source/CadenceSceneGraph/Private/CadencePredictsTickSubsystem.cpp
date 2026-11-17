@@ -155,7 +155,7 @@ void UCadencePredictsTickSubsystem::RunDeliveredFunctions(float DeltaTime, ETick
 		return;
 	}
 
-	/** A partial step integrates only the objects the server's state restored. */
+	/** A partial step integrates only the objects the server's state restored, segment by segment: a handler runs for its own object or for its entity's transform. */
 	UCadenceSubsystem* Cadence = UCadenceSubsystem::GetActiveFor(World);
 	const bool bPartialStep = Cadence->IsPartialStepActive();
 	/** Timed as the Verse resim while a resimulated frame or a partial step runs the handlers; a forward frame's handlers are the engine tick's. */
@@ -173,7 +173,9 @@ void UCadencePredictsTickSubsystem::RunDeliveredFunctions(float DeltaTime, ETick
 	TOptional<UCadenceSubsystem::FInputDispatchCaptureScope> Capture;
 	Listenable->ForEachPredictsHandler([this, World, Group, &Argument, bPartialStep, Cadence, &Capture](UObject* Self, FVersePredictsFunction* ClientFunction)
 	{
-		if (ClientFunction == nullptr || (bPartialStep && !Cadence->GetPartialStepObjects().Contains(PredictedStateOwnerOf(Self))))
+		/** In a partial step a handler runs in each segment that holds its own object or its entity's transform; the step holds the states of the objects a segment is not for, and a flag or count a run flips is judged as it landed. */
+		const bool bInStep = bPartialStep && (Cadence->GetPartialStepObjects().Contains(Self) || Cadence->GetPartialStepObjects().Contains(PredictedStateOwnerOf(Self)));
+		if (ClientFunction == nullptr || (bPartialStep && !bInStep))
 		{
 			return;
 		}

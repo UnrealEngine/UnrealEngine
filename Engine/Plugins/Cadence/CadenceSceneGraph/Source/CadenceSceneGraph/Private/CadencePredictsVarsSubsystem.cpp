@@ -65,6 +65,7 @@ void UCadencePredictsVarsSubsystem::GatherTracked_GameThread(UWorld& World, TArr
 		return;
 	}
 
+	UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(&World);
 	for (TMap<TObjectKey<UObject>, FKnownObject>::TIterator It = KnownObjects.CreateIterator(); It; ++It)
 	{
 		UObject* Object = It.Value().Object.Get();
@@ -142,6 +143,11 @@ void UCadencePredictsVarsSubsystem::OnPredictsFieldsReceived(const UObject* Worl
 	}
 
 	UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World);
+	/** Every stamped payload moves the payload stream on, for a replicated transform waiting on the payload's copy of its write. */
+	if (StateCache != nullptr)
+	{
+		StateCache->NotePayloadServerFrame(static_cast<int64>(ServerFrame));
+	}
 	/** An explicit registration takes an object from this provider's source without a word: the source stands down, and its bytes never reach the other source's slot, until a gather hands it over again. */
 	if (Known != nullptr && Known->bTracked && StateCache != nullptr && !StateCache->IsTrackedBy(&Object, *Known->Source))
 	{
