@@ -659,6 +659,16 @@ public:
 	/** Returns true if the depth camera location is consistent with the RGB camera location, or diagnostics are not enabled */
 	METAHUMANPERFORMANCE_API bool DepthCameraConsistentWithRGBCameraOrDiagnosticsNotEnabled() const;
 
+	/** Cadence exclusions associated with the current animation results, in sequencer frame numbers. Read on the game thread. */
+	METAHUMANPERFORMANCE_API const TArray<FFrameRange>& GetRateMatchingExcludedFrames() const;
+
+	/**
+	 * Restores cadence exclusions alongside externally restored animation results.
+	 * Call on the game thread while this Performance is not processing. Ranges include both endpoints.
+	 * The array is owned by this Performance; an empty array clears the state. Native processing recomputes it.
+	 */
+	METAHUMANPERFORMANCE_API void SetRateMatchingExcludedFrames(TArray<FFrameRange> InExcludedFrames);
+
 	METAHUMANPERFORMANCE_API EFrameRangeType GetExcludedFrame(int32 InFrameNumber) const;
 
 	/** Returns a bone position in the reference skeleton - used to account for variations in the heights of different MetaHumans */

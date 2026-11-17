@@ -101,6 +101,11 @@ public:
 
 		TSharedPtr<UE::MetaHuman::Pipeline::FNode> ImageSrcNode;
 		TSharedPtr<UE::MetaHuman::Pipeline::FNode> FaceAnimSrcNode;
+		/** Caller-provided DropFrame node in the current pipeline. Optional when no frames are excluded.
+		 * Drops excluded frames before the restored image source in stages 1-3 and both animation readers in stage 4.
+		 * A caller supplying an image chain must already connect this DropFrame node ahead of that chain.
+		 */
+		TSharedPtr<UE::MetaHuman::Pipeline::FNode> DropFrameNode;
 
 		TArray64<FFrameAnimationData> AnimationData;
 
@@ -115,6 +120,13 @@ public:
 		bool bEnableTiltCorrection = true;
 
 		TSharedPtr<FBodyTrackerDataInterface> BodyTrackerData;
+
+		/** Caller-owned camera, shape and origin state, read and updated during finalization.
+		 * Must outlive the pipeline. Reuse with matching AnimationData from the same configured solve.
+		 * Null uses Performance->AdditionalBodyTrackerData when a Performance is supplied.
+		 * Offline finalization requires one of these storage destinations; an empty array is valid.
+		 */
+		TArray<uint8>* ContinuationData = nullptr;
 	};
 
 	struct FBodyTrackerOutputParams

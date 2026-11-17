@@ -1529,6 +1529,7 @@ void UMetaHumanPerformance::StartPipelineStage()
 			BodyTrackerInputParams.PipelineFrameRangesIndex = PipelineFrameRangesIndex;
 			BodyTrackerInputParams.PipelineFrameRanges = PipelineFrameRanges;
 			BodyTrackerInputParams.PipelineExcludedFrames = PipelineExcludedFrames;
+			BodyTrackerInputParams.DropFrameNode = DropFrame;
 			BodyTrackerInputParams.ImageSrcNode = Color;
 			BodyTrackerInputParams.FaceAnimSrcNode = AnimationResultsNode;
 			BodyTrackerInputParams.AnimationData = AnimationData;
@@ -1963,6 +1964,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			BodyTrackerInputParams.PipelineFrameRangesIndex = PipelineFrameRangesIndex;
 			BodyTrackerInputParams.PipelineFrameRanges = PipelineFrameRanges;
 			BodyTrackerInputParams.PipelineExcludedFrames = PipelineExcludedFrames;
+			BodyTrackerInputParams.DropFrameNode = DropFrame;
 			BodyTrackerInputParams.AnimationData = AnimationData;
 			BodyTrackerInputParams.bSkipPreview = bSkipPreview;
 			BodyTrackerInputParams.bAutoBodyHeight = bAutoBodyHeight;
@@ -3823,6 +3825,19 @@ bool UMetaHumanPerformance::DepthCameraConsistentWithRGBCameraOrDiagnosticsNotEn
 	}
 
 	return true;
+}
+
+const TArray<FFrameRange>& UMetaHumanPerformance::GetRateMatchingExcludedFrames() const
+{
+	check(IsInGameThread());
+	return RateMatchingExcludedFrames;
+}
+
+void UMetaHumanPerformance::SetRateMatchingExcludedFrames(TArray<FFrameRange> InExcludedFrames)
+{
+	check(IsInGameThread());
+	check(!IsProcessing());
+	RateMatchingExcludedFrames = MoveTemp(InExcludedFrames);
 }
 
 EFrameRangeType UMetaHumanPerformance::GetExcludedFrame(const int32 InFrameNumber) const
