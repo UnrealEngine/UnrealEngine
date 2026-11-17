@@ -26,6 +26,7 @@ struct FIndexedStruct
 	friend uint32 GetTypeHash(FIndexedStruct In) { return GetTypeHash(In.Id); }
 };
 
+FBindId			BindStruct(const UStruct* Struct);
 // Binds the schemas of NewStructs and of the data-defined types they reach, first dropping any other type holding their name's id
 // @param OutBoundStructs appends only the structs it bound, leaving their defaults to the caller
 void			BindStructSchemas(TConstArrayView<const UStruct*> NewStructs, TArray<FIndexedStruct>& OutBoundStructs);

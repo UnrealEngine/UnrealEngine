@@ -10,6 +10,7 @@ class UEnum;
 namespace Ness::UE
 {
 
+FEnumId			DeclareEnum(const UEnum* Enum);
 void			DropEnum(const UEnum* Enum);
 void			DeclareNewEnums(TConstArrayView<const UEnum*> NewEnums);
 bool			DeclareEnum(FEnumId Id, const UEnum* Enum);

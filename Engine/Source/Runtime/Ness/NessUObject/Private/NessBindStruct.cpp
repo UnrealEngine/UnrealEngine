@@ -754,6 +754,13 @@ void BindStruct(FBindId Id, const UStruct* Struct)
 	}
 }
 
+FBindId BindStruct(const UStruct* Struct)
+{
+	const FBindId Id = GIds.Indexer.IndexBindId(IndexType(Struct));
+	BindStruct(Id, Struct);
+	return Id;
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Unbinding and removal
 

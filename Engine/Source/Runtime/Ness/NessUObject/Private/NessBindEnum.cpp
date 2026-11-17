@@ -81,11 +81,18 @@ void DropEnum(const UEnum* Enum)
 	}
 }
 
+FEnumId DeclareEnum(const UEnum* Enum)
+{
+	const FEnumId Id = GIds.Indexer.IndexEnum(IndexType(Enum));
+	DeclareEnum(Id, Enum);
+	return Id;
+}
+
 void DeclareNewEnums(TConstArrayView<const UEnum*> NewEnums)
 {
 	for (const UEnum* Enum : NewEnums)
 	{
-		DeclareEnum(GIds.Indexer.IndexEnum(IndexType(Enum)), Enum);
+		DeclareEnum(Enum);
 	}
 }
 
