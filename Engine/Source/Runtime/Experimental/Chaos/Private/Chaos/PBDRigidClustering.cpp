@@ -13,7 +13,6 @@
 #include "Chaos/UniformGrid.h"
 #include "ChaosStats.h"
 #include "Containers/Queue.h"
-#include "ProfilingDebugging/ScopedTimers.h"
 #include "Voronoi/Voronoi.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/PerParticleInitForce.h"
@@ -1676,10 +1675,6 @@ namespace Chaos
 		SCOPE_CYCLE_COUNTER(STAT_AdvanceClustering);
 		UE_LOGF(LogChaos, Verbose, "START FRAME with Dt %f", Dt);
 
-		double FrameTime = 0, Time = 0;
-		FDurationTimer Timer(Time);
-		Timer.Start();
-
 		if(GDumpClusterAndReleaseStats == 1)
 		{
 			if(AdvanceCount > 0 && FrameReleasedChildren > 0)
@@ -1891,9 +1886,6 @@ namespace Chaos
 
 			} // end if MCollisionImpulseArrayDirty
 		}
-
-		Timer.Stop();
-		UE_LOGF(LogChaos, Verbose, "Cluster Break Update Time is %f", Time);
 	}
 
 	DECLARE_CYCLE_STAT(TEXT("FRigidClustering::CleanupInternalClustersForProxy"), STAT_CleanupInternalClustersForProxy, STATGROUP_Chaos);

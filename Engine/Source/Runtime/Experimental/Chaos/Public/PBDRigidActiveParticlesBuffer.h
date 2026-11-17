@@ -63,6 +63,7 @@ namespace Chaos
 		TUniquePtr<IBufferResource<FPBDRigidDirtyParticlesBufferOut>> SolverDataOut;
 	};
 
+	/** The buffer is only filled when p.Chaos.CaptureDirtyParticlesBuffer is set; the engine reads game thread results through FPullPhysicsData instead. */
 	class FPBDRigidDirtyParticlesBufferAccessor
 	{
 	public:

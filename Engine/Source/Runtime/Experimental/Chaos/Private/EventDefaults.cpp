@@ -15,6 +15,7 @@
 #include "PhysicsProxy/PerSolverFieldSystem.h"
 #include "ChaosSolversModule.h"
 #include "Chaos/CollisionFilterData.h"
+#include "Containers/StaticArray.h"
 
 namespace Chaos
 {
@@ -466,18 +467,21 @@ namespace Chaos
 
 			Chaos::FPBDRigidsSolver* NonConstSolver = const_cast<Chaos::FPBDRigidsSolver*>(Solver);
 
-			const TArray<FPBDRigidParticles*> RelevantParticleArrays = {
+			const TStaticArray<FPBDRigidParticles*, 3> RelevantParticleArrays(
 				&NonConstSolver->Particles.GetDynamicParticles(),
 				&NonConstSolver->Particles.GetClusteredParticles(),
-				&NonConstSolver->Particles.GetGeometryCollectionParticles()
-			};
+				&NonConstSolver->Particles.GetGeometryCollectionParticles());
 
 			FSleepingDataArray& EventSleepDataArray = SleepingEventData.SleepingData;
 			for (FPBDRigidParticles* ParticleArray : RelevantParticleArrays)
 			{
 				check(ParticleArray != nullptr);
-				ParticleArray->GetSleepDataLock().ReadLock();
-				const TArray<TSleepData<FReal, 3>>& SolverSleepingData = ParticleArray->GetSleepData();
+
+				// Take the sleep data in one lock so nothing added between reading and clearing is dropped unreported.
+				ParticleArray->GetSleepDataLock().WriteLock();
+				const TArray<TSleepData<FReal, 3>> SolverSleepingData = MoveTemp(ParticleArray->GetSleepData());
+				ParticleArray->GetSleepDataLock().WriteUnlock();
+
 				for (const TSleepData<FReal, 3>& SleepData : SolverSleepingData)
 				{
 					if (SleepData.Particle)
@@ -492,8 +496,6 @@ namespace Chaos
 						}
 					}
 				}
-				ParticleArray->GetSleepDataLock().ReadUnlock();
-				ParticleArray->ClearSleepData();
 			}
 
 			// We don't care about sleep data added to these
@@ -547,7 +549,7 @@ namespace Chaos
 
 			EnsureIsInPhysicsThreadContext();
 
-			SCOPE_CYCLE_COUNTER(STAT_GatherBreakingEvent);
+			SCOPE_CYCLE_COUNTER(STAT_GatherCrumblingEvent);
 
 			// @todo(chaos) : should we check for a way to globally stop this from being processed ? 
 

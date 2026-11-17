@@ -493,6 +493,10 @@ namespace Chaos
 
 		bool bSingleThreadPullData = false;
 		FAutoConsoleVariableRef CVarChaosSingleThreadPushData(TEXT("p.Chaos.SingleThreadPullData"), bSingleThreadPullData, TEXT("Run pull Data in Single Thread."));
+
+		// The game thread pulls results through FPullPhysicsData, so nothing in the engine reads the dirty particles buffer.
+		bool bCaptureDirtyParticlesBuffer = true;
+		FAutoConsoleVariableRef CVarChaosCaptureDirtyParticlesBuffer(TEXT("p.Chaos.CaptureDirtyParticlesBuffer"), bCaptureDirtyParticlesBuffer, TEXT("Fill the solver's dirty particles buffer at the end of each step. Only needed by code that reads it through FPBDRigidDirtyParticlesBufferAccessor."));
 	}
 }
 
@@ -2609,7 +2613,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (!IsResimming() || (GetRewindData() && GetRewindData()->IsFinalResim()))
 		{
 			EventPreBuffer.Broadcast(MLastDt);
-			GetDirtyParticlesBuffer()->CaptureSolverData(this);
+			if (CVars::bCaptureDirtyParticlesBuffer)
+			{
+				GetDirtyParticlesBuffer()->CaptureSolverData(this);
+			}
 			BufferPhysicsResults();
 		}
 	}
