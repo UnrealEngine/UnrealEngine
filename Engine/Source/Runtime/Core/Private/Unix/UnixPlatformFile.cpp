@@ -1433,23 +1433,28 @@ FString FUnixPlatformFile::GetFilenameOnDisk(const TCHAR* Filename)
 
 ESymlinkResult FUnixPlatformFile::IsSymlink(const TCHAR* Filename)
 {
-	FString CaseSensitiveFilename;
 	FString NormalizedFilename = NormalizeFilename(Filename, false);
-#if !UNIX_PLATFORM_FILE_SPEEDUP_FILE_OPERATIONS
-	if (!GCaseInsensMapper.MapCaseInsensitiveFile(NormalizedFilename, CaseSensitiveFilename))
+	// Strip trailing '/' (keeping the root): any would make lstat follow the link.
+	while (NormalizedFilename.Len() > 1 && NormalizedFilename.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
 	{
-		// could not find the file
-		return ESymlinkResult::NonSymlink;
+		NormalizedFilename.LeftChopInline(1);
 	}
-#else
-	CaseSensitiveFilename = NormalizedFilename;
-#endif
 
+	// lstat, not stat() as the latter follows a link. Done before the case test which uses stat() and so misses dangling links.
 	struct stat FileInfo;
-	if(stat(TCHAR_TO_UTF8(*CaseSensitiveFilename), &FileInfo) != -1 && S_ISLNK(FileInfo.st_mode))
+	if (lstat(TCHAR_TO_UTF8(*NormalizedFilename), &FileInfo) != -1)
+	{
+		return S_ISLNK(FileInfo.st_mode) ? ESymlinkResult::Symlink : ESymlinkResult::NonSymlink;
+	}
+
+#if !UNIX_PLATFORM_FILE_SPEEDUP_FILE_OPERATIONS
+	FString CaseSensitiveFilename;
+	if (GCaseInsensMapper.MapCaseInsensitiveFile(NormalizedFilename, CaseSensitiveFilename)
+		&& lstat(TCHAR_TO_UTF8(*CaseSensitiveFilename), &FileInfo) != -1 && S_ISLNK(FileInfo.st_mode))
 	{
 		return ESymlinkResult::Symlink;
 	}
+#endif
 	return ESymlinkResult::NonSymlink;
 }
 

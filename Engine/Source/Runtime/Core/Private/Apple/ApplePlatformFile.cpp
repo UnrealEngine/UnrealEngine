@@ -719,8 +719,16 @@ FString FApplePlatformFile::GetFilenameOnDisk(const TCHAR* Filename)
 
 ESymlinkResult FApplePlatformFile::IsSymlink(const TCHAR* Filename)
 {
+	FString NormalizedFilename = NormalizeFilename(Filename);
+	// Strip trailing '/' (keeping the root): any would make lstat follow the link.
+	while (NormalizedFilename.Len() > 1 && NormalizedFilename.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
+	{
+		NormalizedFilename.LeftChopInline(1);
+	}
+
+	// lstat, not stat() as the latter follows a link.
 	struct stat FileInfo;
-	if (Stat(Filename, &FileInfo) != -1 && S_ISLNK(FileInfo.st_mode))
+	if (lstat(TCHAR_TO_UTF8(*NormalizedFilename), &FileInfo) != -1 && S_ISLNK(FileInfo.st_mode))
 	{
 		return ESymlinkResult::Symlink;
 	}

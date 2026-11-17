@@ -6,6 +6,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Containers/StringConv.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/FileManager.h"
@@ -21,6 +22,9 @@
 #include "Containers/StringConv.h"
 #include "TestCommon/Expectations.h"
 #include "TestRunner.h"
+#endif
+#if PLATFORM_UNIX || PLATFORM_MAC
+#include <unistd.h>
 #endif
 
 // Root directory for the file tests' scratch files. Defaults to ProjectIntermediateDir; override with
@@ -84,6 +88,43 @@ static bool CanPlatformResolveMismatchedCasePaths()
 	return false;
 #else
 	return true;
+#endif
+}
+
+// On Windows this creates a junction which unlike a symbolic link needs no developer mode or elevation.
+static bool TryCreateTestDirectoryLink(const FString& LinkPath, const FString& TargetPath)
+{
+#if PLATFORM_WINDOWS
+	FString PlatformLinkPath = LinkPath;
+	FString PlatformTargetPath = TargetPath;
+	FPaths::MakePlatformFilename(PlatformLinkPath);
+	FPaths::MakePlatformFilename(PlatformTargetPath);
+	int32 ReturnCode = 0;
+	FString StandardOutput;
+	FString StandardError;
+	const FString Arguments = FString::Printf(TEXT("/c mklink /J \"%s\" \"%s\""), *PlatformLinkPath, *PlatformTargetPath);
+	return FPlatformProcess::ExecProcess(TEXT("cmd.exe"), *Arguments, &ReturnCode, &StandardOutput, &StandardError) && ReturnCode == 0;
+#elif PLATFORM_UNIX || PLATFORM_MAC
+	return symlink(TCHAR_TO_UTF8(*TargetPath), TCHAR_TO_UTF8(*LinkPath)) == 0;
+#else
+	return false;
+#endif
+}
+
+#if PLATFORM_UNIX || PLATFORM_MAC
+static bool TryCreateTestFileLink(const FString& LinkPath, const FString& TargetPath)
+{
+	return symlink(TCHAR_TO_UTF8(*TargetPath), TCHAR_TO_UTF8(*LinkPath)) == 0;
+}
+#endif
+
+// Tests remove their links first, as deleting a folder tree goes through links instead of removing them.
+static void RemoveTestLink(const FString& LinkPath)
+{
+#if PLATFORM_WINDOWS
+	FPlatformFileManager::Get().GetPlatformFile().DeleteDirectory(*LinkPath);
+#elif PLATFORM_UNIX || PLATFORM_MAC
+	unlink(TCHAR_TO_UTF8(*LinkPath));
 #endif
 }
 
@@ -916,5 +957,70 @@ TEST_CASE_NAMED(FFileMarkOfTheWebTest, "System::Core::Misc::FileMarkOfTheWeb", "
 	CHECK_MESSAGE(TEXT("A directory has no mark"), !PlatformFile.HasMarkOfTheWeb(TestDir));
 }
 #endif // PLATFORM_WINDOWS
+
+TEST_CASE_NAMED(FFileIsSymlinkTest, "System::Core::Misc::FileIsSymlink", "[ClientContext][EditorContext][CriticalPriority][EngineFilter]")
+{
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	if (PlatformFile.IsSymlink(*GetUEFileTestRoot()) == ESymlinkResult::Unimplemented)
+	{
+		INFO("IsSymlink is not implemented on this platform. Skipping.");
+		return;
+	}
+
+	// Absolute because a relative link target resolves against the link's own directory.
+	// Platforms that implement IsSymlink have no "name:/" mount roots.
+	const FString TestRoot     = FPaths::ConvertRelativePathToFull(
+		FPaths::Combine(GetUEFileTestRoot(), FString::Printf(TEXT("SymlinkTest_%s"), *FGuid::NewGuid().ToString().Left(8))));
+	const FString TargetDir    = FPaths::Combine(TestRoot, TEXT("TargetDir"));
+	const FString TargetFile   = FPaths::Combine(TestRoot, TEXT("TargetFile.txt"));
+	const FString MissingPath  = FPaths::Combine(TestRoot, TEXT("Missing"));
+	const FString DirLink      = FPaths::Combine(TestRoot, TEXT("DirLink"));
+	const FString FileLink     = FPaths::Combine(TestRoot, TEXT("FileLink.txt"));
+	const FString DanglingLink = FPaths::Combine(TestRoot, TEXT("DanglingLink"));
+
+	ON_SCOPE_EXIT
+	{
+		RemoveTestLink(DirLink);
+		RemoveTestLink(FileLink);
+		RemoveTestLink(DanglingLink);
+		PlatformFile.DeleteDirectoryRecursively(*TestRoot);
+	};
+
+	if (!PlatformFile.CreateDirectoryTree(*TargetDir) || !FFileHelper::SaveStringToFile(TEXT("Symlink test payload."), *TargetFile))
+	{
+		INFO(FString::Printf(TEXT("Skipped, %s is not writable"), *TestRoot));
+		return;
+	}
+
+	CHECK_MESSAGE(FString::Printf(TEXT("Directory reported as a symlink: %s"), *TargetDir),
+		PlatformFile.IsSymlink(*TargetDir) == ESymlinkResult::NonSymlink);
+	CHECK_MESSAGE(FString::Printf(TEXT("File reported as a symlink: %s"), *TargetFile),
+		PlatformFile.IsSymlink(*TargetFile) == ESymlinkResult::NonSymlink);
+	CHECK_MESSAGE(FString::Printf(TEXT("Missing path reported as a symlink: %s"), *MissingPath),
+		PlatformFile.IsSymlink(*MissingPath) == ESymlinkResult::NonSymlink);
+
+	if (!TryCreateTestDirectoryLink(DirLink, TargetDir))
+	{
+		WARN(FString(TEXT("Links cannot be created here; the link cases were not tested.")));
+		return;
+	}
+	REQUIRE_MESSAGE(FString::Printf(TEXT("Failed to create link: %s"), *DanglingLink),
+		TryCreateTestDirectoryLink(DanglingLink, MissingPath));
+
+	CHECK_MESSAGE(FString::Printf(TEXT("Link to a directory not reported as a symlink: %s"), *DirLink),
+		PlatformFile.IsSymlink(*DirLink) == ESymlinkResult::Symlink);
+	CHECK_MESSAGE(FString::Printf(TEXT("Link with a trailing slash not reported as a symlink: %s/"), *DirLink),
+		PlatformFile.IsSymlink(*(DirLink + TEXT("/"))) == ESymlinkResult::Symlink);
+	CHECK_MESSAGE(FString::Printf(TEXT("Link with trailing slashes not reported as a symlink: %s//"), *DirLink),
+		PlatformFile.IsSymlink(*(DirLink + TEXT("//"))) == ESymlinkResult::Symlink);
+	CHECK_MESSAGE(FString::Printf(TEXT("Dangling link not reported as a symlink: %s"), *DanglingLink),
+		PlatformFile.IsSymlink(*DanglingLink) == ESymlinkResult::Symlink);
+#if PLATFORM_UNIX || PLATFORM_MAC
+	REQUIRE_MESSAGE(FString::Printf(TEXT("Failed to create link: %s"), *FileLink),
+		TryCreateTestFileLink(FileLink, TargetFile));
+	CHECK_MESSAGE(FString::Printf(TEXT("Link to a file not reported as a symlink: %s"), *FileLink),
+		PlatformFile.IsSymlink(*FileLink) == ESymlinkResult::Symlink);
+#endif
+}
 
 #endif //WITH_TESTS

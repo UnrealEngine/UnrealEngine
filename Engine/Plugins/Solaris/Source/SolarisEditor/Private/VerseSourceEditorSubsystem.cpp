@@ -530,8 +530,8 @@ namespace UE::VerseSourceEditorSubsystem
 	 * operation that follows; documented as a known limitation.
 	 * A symlinked or junctioned entry, file or directory, counts as non-Verse too: the delete/copy that
 	 * follows would cross it into its target (outside the project root), and a directory link can cycle
-	 * the walk. Only effective on Windows, like the IsSymlink check in WalkMatchingNodes, where it covers every
-	 * reparse point: a cloud-placeholder file (OneDrive Files On-Demand) refuses the subtree as well.
+	 * the walk. On Windows the check covers every reparse point, so a cloud-placeholder file (OneDrive
+	 * Files On-Demand) refuses the subtree as well.
 	 */
 	static bool SubtreeContainsNonVerseFile(const FString& AbsoluteDir)
 	{
@@ -1162,12 +1162,6 @@ bool UVerseSourceEditorSubsystem::WalkMatchingNodes(
 			// A symlink bypasses the lexical containment the resolvers rely on, and a directory link can
 			// cycle a walk that is otherwise depth-unlimited, so a linked entry is neither reported nor
 			// descended into. Skipped rather than raised: one stray link must not fail a whole listing.
-			//
-			// This is only effective on Windows, as is the same check inside
-			// ValidateNoSymlinkBeneathRoot that the resolvers use. FUnixPlatformFile::IsSymlink and
-			// FApplePlatformFile::Stat both call stat(), which resolves the link before S_ISLNK is tested, so
-			// they always answer NonSymlink (lstat() is what the check needs). The toolset is Windows-only
-			// today; revisit both the containment escape and the traversal cycle if that ever changes.
 			if (FileManager.IsSymlink(*ChildAbsolutePath))
 			{
 				UE_LOGF(LogVerseSourceEditorSubsystem, Verbose, "Skipping symlinked entry '%ls'.", *ChildAbsolutePath);

@@ -1515,7 +1515,8 @@ FString FWindowsPlatformFile::GetFilenameOnDisk(const TCHAR* Filename)
 
 ESymlinkResult FWindowsPlatformFile::IsSymlink(const TCHAR* Filename)
 {
-	const uint32 Result = GetFileAttributesW(Filename);
+	// Normalize input so long paths still work when Windows long-path support is off.
+	const uint32 Result = GetFileAttributesW(*FNormalizedFilename(Filename));
 	if (Result != 0xFFFFFFFF && (Result & FILE_ATTRIBUTE_REPARSE_POINT))
 	{
 		return ESymlinkResult::Symlink;
