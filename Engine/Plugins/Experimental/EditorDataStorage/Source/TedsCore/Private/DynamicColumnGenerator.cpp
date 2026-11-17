@@ -12,6 +12,7 @@
 #include "UObject/GarbageCollection.h"
 #include "UObject/Package.h"
 #include "Mass/EntityManager.h"
+#include "MassCoreModuleState.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicColumnGenerator)
 
@@ -135,6 +136,9 @@ namespace UE::Editor::DataStorage
 
 		// Deferred because the query store is game-thread only. The struct itself is already usable.
 		ActivePendingQueryStoreNotifications->Add(Index);
+
+		// The next entity manager to initialize registers the new struct with Mass, ahead of its first use.
+		UE::Mass::Private::MarkElementTypeSweepPending();
 
 		return FDynamicColumnGeneratorInfo
 		{

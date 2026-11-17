@@ -46,6 +46,106 @@ namespace UE::Mass::Private
 	static UE::FTransactionallySafeMutex GInitializedEntityManagersLock;
 
 	static void ReclaimAllDrainedArchetypeSlack(FOutputDevice& OutputDevice);
+
+	static std::atomic<uint32> GElementTypeSweepRequestedGeneration = 1;
+	/** The requested generation the last completed sweep covered, 0 until the first sweep completes. */
+	static std::atomic<uint32> GElementTypeSweepCompletedGeneration = 0;
+	/** Held through a sweep, so a manager initializing concurrently waits for it instead of starting with part of the types. */
+	static UE::FTransactionallySafeMutex GElementTypeSweepLock;
+
+	void MarkElementTypeSweepPending()
+	{
+		// open because an atomic write aborts an AutoRTFM transaction, and a request that outlives a rollback only costs one more sweep
+		UE_AUTORTFM_OPEN
+		{
+			GElementTypeSweepRequestedGeneration.fetch_add(1, std::memory_order_release);
+		};
+	}
+
+	/**
+	 * Registers every loaded Mass element type with the element bitsets' struct tracker.
+	 * Tracker lookups are lock-free, so types are registered here rather than on first use, which could land during parallel processing.
+	 * The tracker is shared by every manager of the process, so a sweep can still overlap lookups from another manager's parallel processing.
+	 */
+	static void RegisterAllElementTypes()
+	{
+		// creating these bitset instances to populate the element bitsets' shared struct tracker
+		FMassFragmentBitSet Fragments;
+		FMassTagBitSet Tags;
+		FMassChunkFragmentBitSet ChunkFragments;
+		FMassSharedFragmentBitSet LocalSharedFragments;
+		FMassConstSharedFragmentBitSet LocalConstSharedFragments;
+
+		for (TObjectIterator<UScriptStruct> StructIt; StructIt; ++StructIt)
+		{
+			// every base tested below derives from FMassElement
+			if (!UE::Mass::IsA<FMassElement>(*StructIt))
+			{
+				continue;
+			}
+
+			if (UE::Mass::IsA<FMassFragment>(*StructIt))
+			{
+				if (*StructIt != FMassFragment::StaticStruct())
+				{
+					Fragments.Add(*StructIt);
+				}
+			}
+			else if (UE::Mass::IsA<FMassTag>(*StructIt))
+			{
+				if (*StructIt != FMassTag::StaticStruct())
+				{
+					Tags.Add(*StructIt);
+				}
+			}
+			else if (UE::Mass::IsA<FMassChunkFragment>(*StructIt))
+			{
+				if (*StructIt != FMassChunkFragment::StaticStruct())
+				{
+					ChunkFragments.Add(*StructIt);
+				}
+			}
+			else if (UE::Mass::IsA<FMassSharedFragment>(*StructIt))
+			{
+				if (*StructIt != FMassSharedFragment::StaticStruct())
+				{
+					LocalSharedFragments.Add(*StructIt);
+				}
+			}
+			else if (UE::Mass::IsA<FMassConstSharedFragment>(*StructIt))
+			{
+				if (*StructIt != FMassConstSharedFragment::StaticStruct())
+				{
+					LocalConstSharedFragments.Add(*StructIt);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Runs the element type sweep unless one already covered every type registration the module element ledger reported.
+	 * The sweep walks every script struct, which is too costly to repeat for each manager of a process hosting many worlds.
+	 * The ledger does not report a struct created at runtime, nor one re-parented onto a Mass element base after its module registered.
+	 * Nor does it report a module registered while it is not subscribed: before its deferred off-thread initialization lands, or while retired.
+	 * Such a type is covered by the sweep the next report triggers, and is otherwise registered on first use.
+	 * A first-use registration must not overlap lock-free tracker lookups from parallel processing, so register such a type before processing starts.
+	 */
+	static void RegisterAllElementTypesIfPending()
+	{
+		if (GElementTypeSweepCompletedGeneration.load(std::memory_order_acquire) == GElementTypeSweepRequestedGeneration.load(std::memory_order_acquire))
+		{
+			return;
+		}
+
+		UE::TScopeLock ScopeLock(GElementTypeSweepLock);
+		// read before sweeping: a request made while the sweep runs stays pending for the next manager
+		const uint32 RequestedGeneration = GElementTypeSweepRequestedGeneration.load(std::memory_order_acquire);
+		if (GElementTypeSweepCompletedGeneration.load(std::memory_order_acquire) != RequestedGeneration)
+		{
+			RegisterAllElementTypes();
+			GElementTypeSweepCompletedGeneration.store(RequestedGeneration, std::memory_order_release);
+		}
+	}
 } // namespace UE::Mass::Private
 
 namespace UE::Mass::Tweakables
@@ -320,52 +420,6 @@ void FMassEntityManager::Initialize(const FMassEntityManagerStorageInitParams& I
 		OnPostForkHandle = FCoreDelegates::OnPostFork.AddSP(AsShared(), &FMassEntityManager::OnPostFork);
 	}
 
-	// creating these bitset instances to populate respective bitset types' StructTrackers
-	FMassFragmentBitSet Fragments;
-	FMassTagBitSet Tags;
-	FMassChunkFragmentBitSet ChunkFragments;
-	FMassSharedFragmentBitSet LocalSharedFragments;
-	FMassConstSharedFragmentBitSet LocalConstSharedFragments;
-
-	for (TObjectIterator<UScriptStruct> StructIt; StructIt; ++StructIt)
-	{
-		if (UE::Mass::IsA<FMassFragment>(*StructIt))
-		{
-			if (*StructIt != FMassFragment::StaticStruct())
-			{
-				Fragments.Add(*StructIt);
-			}
-		}
-		else if (UE::Mass::IsA<FMassTag>(*StructIt))
-		{
-			if (*StructIt != FMassTag::StaticStruct())
-			{
-				Tags.Add(*StructIt);
-			}
-		}
-		else if (UE::Mass::IsA<FMassChunkFragment>(*StructIt))
-		{
-			if (*StructIt != FMassChunkFragment::StaticStruct())
-			{
-				ChunkFragments.Add(*StructIt);
-			}
-		}
-		else if (UE::Mass::IsA<FMassSharedFragment>(*StructIt))
-		{
-			if (*StructIt != FMassSharedFragment::StaticStruct())
-			{
-				LocalSharedFragments.Add(*StructIt);
-			}
-		}
-		else if (UE::Mass::IsA<FMassConstSharedFragment>(*StructIt))
-		{
-			if (*StructIt != FMassConstSharedFragment::StaticStruct())
-			{
-				LocalConstSharedFragments.Add(*StructIt);
-			}
-		}
-	}
-
 	InitializationState = EInitializationState::Initialized;
 	bFirstCommandFlush = true;
 
@@ -406,6 +460,10 @@ void FMassEntityManager::Initialize(const FMassEntityManagerStorageInitParams& I
 			}
 			, TEXT("MassEntityManagerInstance"));
 	}
+
+	// after the participant registration: its ledger access can create or revive the ledger, which requests a sweep
+	// off the game thread the ledger defers its initialization, so that request lands later and the next manager sweeps once more
+	UE::Mass::Private::RegisterAllElementTypesIfPending();
 
 #if WITH_MASSENTITY_DEBUG
 	RequirementAccessDetector.Initialize();

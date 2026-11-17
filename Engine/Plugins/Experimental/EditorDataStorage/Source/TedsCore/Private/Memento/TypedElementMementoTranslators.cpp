@@ -3,6 +3,7 @@
 #include "Memento/TypedElementMementoTranslators.h"
 
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "MassCoreModuleState.h"
 #include "StructUtils/PropertyBag.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementMementoTranslators)
@@ -43,6 +44,8 @@ void UTedsDefaultMementoTranslator::PostInitProperties()
 
 	// Need to change the type to a FColumn to appease TEDS/Mass
 	const_cast<UPropertyBag*>(PropertyBag)->SetSuperStruct(UE::Editor::DataStorage::FColumn::StaticStruct());
+	// The next entity manager to initialize registers the memento struct with Mass, ahead of its first use.
+	UE::Mass::Private::MarkElementTypeSweepPending();
 
 	// Create the property mapping
 	for (FProperty* SourceProperty = SourceColumnType->PropertyLink; SourceProperty; SourceProperty = SourceProperty->PropertyLinkNext)

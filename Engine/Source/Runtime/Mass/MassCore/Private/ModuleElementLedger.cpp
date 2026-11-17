@@ -9,6 +9,7 @@
 #include "Mass/EntityElementTypes.h"
 #include "Mass/Processor.h"
 #include "Mass/TestableEnsures.h"
+#include "MassCoreModuleState.h"
 #include "MassLogging.h"
 #include "MassSystem.h"
 #include "HAL/PlatformTime.h"
@@ -295,6 +296,9 @@ void FModuleElementLedger::Initialize()
 	// The backfill is as much a part of revival as of construction: while retired the ledger was unsubscribed from
 	// the registration delegate, so anything that registered in that window can only be recovered by enumerating.
 	BackfillLoadedPackages();
+
+	// types registered while this ledger was not subscribed were never reported to the entity managers' element type sweep
+	Private::MarkElementTypeSweepPending();
 }
 
 void FModuleElementLedger::Retire()
@@ -498,6 +502,8 @@ void FModuleElementLedger::OnCompiledInUObjectsRegistered(const FName ModuleName
 	{
 		return;
 	}
+
+	Private::MarkElementTypeSweepPending();
 
 	if (ModuleName.IsNone())
 	{

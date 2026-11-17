@@ -11,6 +11,7 @@
 #include "Features/IModularFeatures.h"
 #include "ISettingsModule.h"
 #include "Mass/ArchetypeCompositionTypes.h"
+#include "MassCoreModuleState.h"
 #include "Misc/CoreDelegates.h"
 #include "TypedElementDatabase.h"
 #include "TypedElementDatabaseCompatibility.h"
@@ -65,6 +66,9 @@ void ImpersonateMassTagsAndFragments()
 	UE::Editor::DataStorage::FTag::StaticStruct()->SetSuperStruct(FMassTag::StaticStruct());
 
 	FTedsSharedColumn::StaticStruct()->SetSuperStruct(FMassConstSharedFragment::StaticStruct());
+
+	// The structs derived from these bases registered before they were re-parented, so Mass did not see them as elements.
+	UE::Mass::Private::MarkElementTypeSweepPending();
 }
 
 void FEditorDataStorageModule::StartupModule()
