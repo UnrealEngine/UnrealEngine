@@ -307,12 +307,14 @@ int32 BuildBoneBodyMaps(
 void BuildBodyNodesAndPairs(
 	FBakeData& OutBakeData,
 	TArray<bool>& BodyNodeIsDomain,
+	TArray<bool>& BodyNodeIsEdgeOnly,
 	FMeshDescription& MeshDesc,
 	const UPhysicsAsset* PhysAsset,
 	const FReferenceSkeleton& RefSkeleton,
 	int32 CharAnimSourceIdx,
 	const TArray<FName>& DomainBodyNames,
 	const TArray<FName>& ContactBodyNames,
+	const TArray<FName>& EdgeOnlyBodyNames,
 	bool bBakeTrackingFloor,
 	bool bBakeEffectorFloor)
 {
@@ -384,7 +386,23 @@ void BuildBodyNodesAndPairs(
 			BodyIsDomain[BodyIdx] = false;
 		}
 	}
-	
+
+	// Edge-only bodies (derived from NodeNodeEdges, see BuildBakeData): get a node so explicit
+	// NodeNodeEdges entries can resolve, but are excluded below from the automatic body-body
+	// cross-pairing -- only the edges the user explicitly listed will exist for them. Domain/Contact
+	// (BodyIgnore already false) takes priority if a name appears in both.
+	TArray<bool> BodyIsEdgeOnly;
+	BodyIsEdgeOnly.Init(false, NumBodies);
+	for (FName Name : EdgeOnlyBodyNames)
+	{
+		const int32 BodyIdx = FindBodyIdxFromName(Name);
+		if (BodyIdx != INDEX_NONE && BodyIgnore[BodyIdx])
+		{
+			BodyIgnore[BodyIdx] = false;
+			BodyIsEdgeOnly[BodyIdx] = true;
+		}
+	}
+
 	// Emit one graph node per non-ignored body, with skinned mesh source
 	TArray<int32> BodyToGraphMap;
 	BodyToGraphMap.Init(INDEX_NONE, NumBodies);
@@ -456,6 +474,12 @@ void BuildBodyNodesAndPairs(
 			{
 				continue;
 			}
+			// Edge-only bodies opt out of automatic cross-pairing entirely; they only get edges
+			// explicitly requested via NodeNodeEdges.
+			if (BodyIsEdgeOnly[BodyIdxA] || BodyIsEdgeOnly[BodyIdxB])
+			{
+				continue;
+			}
 
 			const int32 NodeA = BodyToGraphMap[BodyIdxA];
 			const int32 NodeB = BodyToGraphMap[BodyIdxB];
@@ -482,11 +506,13 @@ void BuildBodyNodesAndPairs(
 
 	const int32 NumBodyNodes = OutBakeData.AttributeGraph.Nodes.Num();
 	BodyNodeIsDomain.Init(false, NumBodyNodes);
+	BodyNodeIsEdgeOnly.Init(false, NumBodyNodes);
 	for (int32 BodyIdx = 0; BodyIdx < NumBodies; ++BodyIdx)
 	{
 		if (BodyToGraphMap[BodyIdx]!= INDEX_NONE)
 		{
 			BodyNodeIsDomain[BodyToGraphMap[BodyIdx]] = BodyIsDomain[BodyIdx];
+			BodyNodeIsEdgeOnly[BodyToGraphMap[BodyIdx]] = BodyIsEdgeOnly[BodyIdx];
 		}
 	}
 }
@@ -737,6 +763,7 @@ int32 AppendPropToBakeData(
 	USkeletalMesh* CharSkelMesh,
 	const FReferenceSkeleton& CharRefSkel,
 	const TArray<bool>& BodyNodeIsDomain,
+	const TArray<bool>& BodyNodeIsEdgeOnly,
 	int32 NumBodyNodes,
 	bool bBakeFloor)
 {
@@ -812,9 +839,15 @@ int32 AppendPropToBakeData(
 		{},
 		bAnimated);
 	
-	// Emit prop-body edges (one edge per pre-existing body node)
+	// Emit prop-body edges (one edge per pre-existing body node). Edge-only bodies opt out: they only
+	// get edges explicitly requested via NodeNodeEdges (e.g. calf_l<->PropBone), same as they opt out
+	// of automatic body-body cross-pairing in BuildBodyNodesAndPairs.
 	for (int32 BodyNodeIdx = 0; BodyNodeIdx < NumBodyNodes; ++BodyNodeIdx)
 	{
+		if (BodyNodeIsEdgeOnly[BodyNodeIdx])
+		{
+			continue;
+		}
 		int32 NewEdgeIdx = AddBakeEdge(OutBakeData, PropGraphIdx, BodyNodeIdx, ERelativeBodyNodeConstraintType::Full);
 		OutBakeData.AttributeGraph.EdgeNodes[2*NewEdgeIdx+1].bPelvisOffsetAnchor = PropInfo.PropIsPelvisOffsetAnchors && BodyNodeIsDomain[BodyNodeIdx];
 	}
@@ -857,16 +890,45 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 	}
 
 	const FReferenceSkeleton& CharRefSkel = SkelMesh->GetRefSkeleton();
+
+	// NodeNodeEdges can reference a body bone that isn't in DomainBodyNames/ContactBodyNames (e.g. an
+	// explicit hand_l<->calf_l edge where calf_l is otherwise untracked). Rather than requiring it be
+	// added as a full contact body -- which would auto-generate edges to every other body, forcing the
+	// user to then strip the unwanted ones via more NodeNodeEdges -- promote it to an edge-only body:
+	// it gets a node (mesh/volume included) but no automatic body-body cross-pairing.
+	TArray<FName> EdgeOnlyBodyNames;
+	for (const FNodeNodePairs& NodePair : NodeNodeEdges)
+	{
+		if (!NodePair.bBaking)
+		{
+			continue;
+		}
+		for (FName BoneName : {NodePair.NodeA, NodePair.NodeB})
+		{
+			if (DomainBodyNames.Contains(BoneName) || ContactBodyNames.Contains(BoneName) || EdgeOnlyBodyNames.Contains(BoneName))
+			{
+				continue;
+			}
+			if (PhysAsset->FindBodyIndex(BoneName) != INDEX_NONE)
+			{
+				EdgeOnlyBodyNames.Add(BoneName);
+			}
+		}
+	}
+
 	TArray<bool> BodyNodeIsDomain;
+	TArray<bool> BodyNodeIsEdgeOnly;
 	BuildBodyNodesAndPairs(
 		OutBakeData,
 		BodyNodeIsDomain,
+		BodyNodeIsEdgeOnly,
 		MeshDesc,
 		PhysAsset,
 		CharRefSkel,
 		0,
 		DomainBodyNames,
 		ContactBodyNames,
+		EdgeOnlyBodyNames,
 		bBakeTrackingFloor,
 		bBakeEffectorFloor);
 
@@ -884,6 +946,7 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 			SkelMesh,
 			CharRefSkel,
 			BodyNodeIsDomain,
+			BodyNodeIsEdgeOnly,
 			NumBodyNodes,
 			bBakePropFloor));
 	}
@@ -978,6 +1041,54 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 		}
 	}
 
+	// Add floor node/edges if any requests. This must finish before NodeNodeEdges runs below so
+	// "Floor" is a resolvable name and its auto-generated edges exist to be explicitly added to or
+	// removed from (e.g. removing hand_l<->Floor). Both skip conditions below are deliberately `if`
+	// blocks, not early returns: NodeNodeEdges must still run for every other (non-floor) pair even
+	// when floor itself is skipped or unused.
+	if (OutBakeData.BakeFloorEdge.Find(true) != INDEX_NONE)
+	{
+		// Floor node. A hit here (before we've added it ourselves) means a real skeleton bone is
+		// named "Floor" and collided with this reserved synthetic name -- not safe to paper over by
+		// reusing that node (it would apply the floor's Normal/UpVector constraint against a real,
+		// movable body as if it were the immovable floor). Skip floor entirely rather than corrupt it.
+		if (FindNodeIdxForBone(OutBakeData, FName("Floor")) != INDEX_NONE)
+		{
+			FMessageLog(RelativeBodyBakeLogName).Error(LOCTEXT("BakeUtils.FloorNameCollision", "A body/prop bone is already named 'Floor' skipping floor node/edges entirely."));
+		}
+		else
+		{
+			const int32 NumGraphNodes = OutBakeData.AttributeGraph.Nodes.Num();
+			int32 FloorNodeIdx = AddBakeNode(
+				OutBakeData,
+				FName("Floor"),
+				FTransform::Identity,
+				true,
+				false,
+				false,
+				false,
+				false,
+				false);
+
+			// Add floor edges for nodes requesting them
+			for (int32 GraphNodeIdx = 0; GraphNodeIdx < NumGraphNodes; ++GraphNodeIdx)
+			{
+				if (!OutBakeData.BakeFloorEdge[GraphNodeIdx])
+				{
+					continue;
+				}
+
+				// If this is in the bodyfloorpelvisanchor list add (body-side) as anchor
+				const FName NodeName = OutBakeData.AttributeGraph.Nodes[GraphNodeIdx].BoneName;
+				const bool bBakeFloorPelvisAnchor = BodyFloorPelvisAnchors.Contains(NodeName);
+
+				int32 NewEdgeIdx = AddBakeEdge(OutBakeData,GraphNodeIdx,FloorNodeIdx, ERelativeBodyNodeConstraintType::Normal, FVector3f::UpVector);
+				// Set pelvic-anchor for body nodes
+				OutBakeData.AttributeGraph.EdgeNodes[2*NewEdgeIdx+0].bPelvisOffsetAnchor = bBakeFloorPelvisAnchor;
+			}
+		}
+	}
+
 	// Explicit per-pair edge control by node name (body or prop; resolved now that all of them
 	// exist). bBaking true adds the edge if it's missing; bBaking false removes it if present.
 	for (const FNodeNodePairs& NodePair : NodeNodeEdges)
@@ -1021,51 +1132,6 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 				RemoveBakeEdge(OutBakeData, ExistingEdgeIdx);
 			}
 		}
-	}
-
-	// Add floor node/edges if any requests
-	if (OutBakeData.BakeFloorEdge.Find(true) == INDEX_NONE)
-	{
-		return;
-	}
-	
-	// Floor node. A hit here (before we've added it ourselves) means a real skeleton bone is
-	// named "Floor" and collided with this reserved synthetic name -- not safe to paper over by
-	// reusing that node (it would apply the floor's Normal/UpVector constraint against a real,
-	// movable body as if it were the immovable floor). Bail on floor entirely rather than corrupt it.
-	const int32 NumGraphNodes = OutBakeData.AttributeGraph.Nodes.Num();
-	if (FindNodeIdxForBone(OutBakeData, FName("Floor")) != INDEX_NONE)
-	{
-		FMessageLog(RelativeBodyBakeLogName).Error(LOCTEXT("BakeUtils.FloorNameCollision", "A body/prop bone is already named 'Floor' skipping floor node/edges entirely."));
-		return;
-	}
-
-	int32 FloorNodeIdx = AddBakeNode(
-		OutBakeData,
-		FName("Floor"),
-		FTransform::Identity,
-		true,
-		false,
-		false,
-		false,
-		false,
-		false);
-
-	// Add floor edges for nodes requesting them
-	for (int32 GraphNodeIdx = 0; GraphNodeIdx < NumGraphNodes; ++GraphNodeIdx)
-	{
-		if (!OutBakeData.BakeFloorEdge[GraphNodeIdx])
-		{
-			continue;
-		}
-		
-		// If this is in the bodyfloorpelvisanchor list add (body-side) as anchor
-		const FName NodeName = OutBakeData.AttributeGraph.Nodes[GraphNodeIdx].BoneName;
-		const bool bBakeFloorPelvisAnchor = BodyFloorPelvisAnchors.Contains(NodeName);
-		
-		int32 NewEdgeIdx = AddBakeEdge(OutBakeData,GraphNodeIdx,FloorNodeIdx, ERelativeBodyNodeConstraintType::Normal, FVector3f::UpVector);
-		// Set pelvic-anchor for body nodes
-		OutBakeData.AttributeGraph.EdgeNodes[2*NewEdgeIdx+0].bPelvisOffsetAnchor = bBakeFloorPelvisAnchor;
 	}
 }
 
