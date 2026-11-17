@@ -110,23 +110,15 @@ Name | Description
 
 Name | Description
 ---- | -----------
-`analytics` | [AnalyticsConfig](#analyticsconfig)<br>Configuration for the analytics plugin
 `build` | [BuildConfig](#buildconfig)<br>Configuration for the build plugin
+`analytics` | [AnalyticsConfig](#analyticsconfig)<br>Configuration for the analytics plugin
+`compute` | [ComputeConfig](#computeconfig)<br>Configuration for the compute plugin
 `exampleplugin` | [ExamplePluginConfig](#examplepluginconfig)<br>Configuration for the exampleplugin plugin
 `experimental` | [ExperimentalConfig](#experimentalconfig)<br>Configuration for the experimental plugin
 `secrets` | [SecretsConfig](#secretsconfig)<br>Configuration for the secrets plugin
 `storage` | [StorageConfig](#storageconfig)<br>Configuration for the storage plugin
 `symbols` | [SymbolsConfig](#symbolsconfig)<br>Configuration for the symbols plugin
 `tools` | [ToolsConfig](#toolsconfig)<br>Configuration for the tools plugin
-`compute` | [ComputeConfig](#computeconfig)<br>Configuration for the compute plugin
-
-## AnalyticsConfig
-
-Config settings for analytics
-
-Name | Description
----- | -----------
-`stores` | [TelemetryStoreConfig](Telemetry.md)`[]`<br>Metrics to aggregate on the Horde server
 
 ## BuildConfig
 
@@ -319,6 +311,217 @@ Name | Description
 `actions` | `string[]`<br>Actions to include
 `excludeActions` | `string[]`<br>Actions to exclude from the inherited actions
 `extends` | `string[]`<br>Other profiles to extend from
+
+## AnalyticsConfig
+
+Config settings for analytics
+
+Name | Description
+---- | -----------
+`stores` | [TelemetryStoreConfig](Telemetry.md)`[]`<br>Metrics to aggregate on the Horde server
+
+## ComputeConfig
+
+Configuration for the compute system
+
+Name | Description
+---- | -----------
+`include` | [ConfigInclude](#configinclude)`[]`<br>Includes for other configuration files
+`macros` | [ConfigMacro](#configmacro)`[]`<br>Macros within the compute config
+`acl` | [AclConfig](#aclconfig)<br>Inherited root acl
+`versionEnum` | [ConfigVersion](#configversion-enum)<br>Config version number
+`telemetryStoreId` | `string`<br>Telemetry store for lease and compute telemetry data
+`rates` | [AgentRateConfig](#agentrateconfig)`[]`<br>List of costs of a particular agent type
+`clusters` | [ComputeClusterConfig](#computeclusterconfig)`[]`<br>List of compute profiles
+`pools` | [PoolConfig](#poolconfig)`[]`<br>List of pools
+`software` | [AgentSoftwareConfig](#agentsoftwareconfig)`[]`<br>List of costs of a particular agent type
+`networks` | [NetworkConfig](#networkconfig)`[]`<br>List of networks
+
+## ConfigVersion (Enum)
+
+Global version number for running the server. As new features are introduced that require data migrations, this version number indicates the backwards compatibility functionality that must be enabled. When adding a new version here, also add a message to ConfigService.CreateSnapshotAsync describing the steps that need to be taken to upgrade the deployment.
+
+Name | Description
+---- | -----------
+`None` | Not specified
+`Initial` | Initial version number
+`PoolsInConfigFiles` | All pools are managed through config files. Database pool reads are disabled.
+`Latest` | Latest version number
+`LatestPlusOne` | One after the last defined version number
+
+## AgentRateConfig
+
+Describes the monetary cost of agents matching a particular criteria
+
+Name | Description
+---- | -----------
+`condition` | `string`<br>Condition string
+`rate` | `number`<br>Rate for this agent
+
+## ComputeClusterConfig
+
+Profile for executing compute requests
+
+Name | Description
+---- | -----------
+`id` | `string`<br>Name of the partition
+`namespaceId` | `string`<br>Name of the namespace to use
+`requestBucketId` | `string`<br>Name of the input bucket
+`responseBucketId` | `string`<br>Name of the output bucket
+`condition` | `string`<br>Filter for agents to include
+`acl` | [AclConfig](#aclconfig)<br>Access control list
+`uba` | [UbaComputeClusterConfig](#ubacomputeclusterconfig)<br>Configuration settings for Unreal Build Accelerator (UBA) for a compute cluster
+`maxDemandPerSession` | `integer`<br>Most cores one session's reported demand counts for in the demand ledger. Null counts all of it.
+`maxDemandPerUser` | `integer`<br>Most cores one user's reported demand counts for in the demand ledger, across their sessions. Null counts all of it.
+`demandDecayHalfLifeSeconds` | `integer`<br>Half-life in seconds of a session's demand decay. Demand rises at once; when it falls it holds at up to the session's reported remaining work, or decays by this half-life if the session reports none, never below its current need. A session that needs, holds and expects nothing is done and drops out at once. Zero or less turns off both the hold and the decay, so demand follows the current need.
+
+## UbaComputeClusterConfig
+
+Configuration settings for Unreal Build Accelerator (UBA) for a compute cluster Contains cache server connectivity and other UBA-related settings. Set all three cache related fields to activate use of cache, or none of them to have no cache. A partial setting is a config error.
+
+Name | Description
+---- | -----------
+`cacheEndpoint` | `string`<br>Host and port for connecting to the UBA cache server (host:port format) As specified with `-port=[PORT]` to UBA cache process. Serves all cache requests and must be accessible to both agents and initiators running UBA / Unreal Build Tool.
+`cacheHttpEndpoint` | `string`<br>Host and port for HTTP management of UBA cache server (host:port format) As specified with `-http=[PORT]` to UBA cache process. This port is used by Horde to manage the UBA cache, such as adding new cache session keys for initiators For improved security, only allow Horde server to access this port
+`cacheHttpCrypto` | `string`<br>AES encryption key used for secure Horde-to-cache-server communication As specified with `-httpcrypto=[KEY]` to UBA cache process.
+
+## PoolConfig
+
+Mutable configuration for a pool
+
+Name | Description
+---- | -----------
+`id` | `string`<br>Unique id for this pool
+`base` | `string`<br>Base pool config to copy settings from
+`name` | `string`<br>Name of the pool
+`condition` | `string`<br>Condition for agents to automatically be included in this pool
+`properties` | `string` `->` `string`<br>Arbitrary properties related to this pool
+`color` | [PoolColor](#poolcolor-enum)<br>Color to use for this pool on the dashboard
+`enableAutoscaling` | `boolean`<br>Whether to enable autoscaling for this pool
+`minAgents` | `integer`<br>The minimum number of agents to keep in the pool
+`numReserveAgents` | `integer`<br>The minimum number of idle agents to hold in reserve
+`conformInterval` | `string`<br>Interval between conforms. If zero, the pool will not conform on a schedule.
+`scaleOutCooldown` | `string`<br>Cooldown time between scale-out events
+`scaleInCooldown` | `string`<br>Cooldown time between scale-in events
+`shutdownIfDisabledGracePeriod` | `string`<br>Time to wait before shutting down an agent that has been disabled
+`sizeStrategy` | [PoolSizeStrategy](#poolsizestrategy-enum)<br>
+`sizeStrategies` | [PoolSizeStrategyInfo](#poolsizestrategyinfo)`[]`<br>List of pool sizing strategies for this pool. The first strategy with a matching condition will be picked.
+`shadowSizeStrategies` | [PoolSizeStrategyInfo](#poolsizestrategyinfo)`[]`<br>Pool sizing strategies that run every fleet tick alongside the pool's strategy without affecting its size, to compare how they would have sized the pool. Their desired agent counts are reported as metrics.
+`fleetManagers` | [FleetManagerInfo](#fleetmanagerinfo)`[]`<br>List of fleet managers for this pool. The first strategy with a matching condition will be picked. If empty or no conditions match, a default fleet manager will be used.
+`leaseUtilizationSettings` | [LeaseUtilizationSettings](#leaseutilizationsettings)<br>Settings for lease utilization pool sizing strategy (if used)
+`jobQueueSettings` | [JobQueueSettings](#jobqueuesettings)<br>Settings for job queue pool sizing strategy (if used)
+`computeQueueAwsMetricSettings` | [ComputeQueueAwsMetricSettings](#computequeueawsmetricsettings)<br>
+
+## PoolColor (Enum)
+
+Color to use for labels of this pool
+
+Name | Description
+---- | -----------
+`Default` | 
+`Blue` | 
+`Orange` | 
+`Green` | 
+`Gray` | 
+
+## PoolSizeStrategy (Enum)
+
+Available pool sizing strategies
+
+Name | Description
+---- | -----------
+`LeaseUtilization` | Strategy based on lease utilization
+`JobQueue` | Strategy based on size of job build queue
+`NoOp` | No-op strategy used as fallback/default behavior
+`ComputeQueueAwsMetric` | A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
+`LeaseUtilizationAwsMetric` | A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
+`ComputeDemandAwsMetric` | A no-op strategy that publishes compute demand to let an external AWS auto-scaling policy scale the fleet
+
+## PoolSizeStrategyInfo
+
+Metadata for configuring and picking a pool sizing strategy
+
+Name | Description
+---- | -----------
+`type` | [PoolSizeStrategy](#poolsizestrategy-enum)<br>Strategy implementation to use
+`condition` | `string`<br>Condition if this strategy should be enabled (right now, using date/time as a distinguishing factor)
+`config` | `object`<br>Configuration for the strategy, serialized as JSON
+`extraAgentCount` | `integer`<br>Integer to add after pool size has been calculated. Can also be negative.
+
+## FleetManagerInfo
+
+Metadata for configuring and picking a fleet manager
+
+Name | Description
+---- | -----------
+`type` | [FleetManagerType](#fleetmanagertype-enum)<br>Fleet manager type implementation to use
+`condition` | `string`<br>Condition if this strategy should be enabled (right now, using date/time as a distinguishing factor)
+`config` | `object`<br>Configuration for the strategy, serialized as JSON
+
+## FleetManagerType (Enum)
+
+Available fleet managers
+
+Name | Description
+---- | -----------
+`Default` | Default fleet manager
+`NoOp` | No-op fleet manager.
+`Aws` | Fleet manager for handling AWS EC2 instances. Will create and/or terminate instances from scratch.
+`AwsReuse` | Fleet manager for handling AWS EC2 instances. Will start already existing but stopped instances to reuse existing EBS disks.
+`AwsRecycle` | Fleet manager for handling AWS EC2 instances. Will start already existing but stopped instances to reuse existing EBS disks.
+`AwsAsg` | Fleet manager for handling AWS EC2 instances. Uses an EC2 auto-scaling group for controlling the number of running instances.
+
+## LeaseUtilizationSettings
+
+Lease utilization sizing settings for a pool
+
+Name | Description
+---- | -----------
+`sampleTimeSec` | `integer`<br>Time period for each sample
+`numSamples` | `integer`<br>Number of samples to collect for calculating lease utilization
+`numSamplesForResult` | `integer`<br>Min number of samples for a valid result
+`minAgents` | `integer`<br>The minimum number of agents to keep in the pool
+`numReserveAgents` | `integer`<br>The minimum number of idle agents to hold in reserve
+
+## JobQueueSettings
+
+Job queue sizing settings for a pool
+
+Name | Description
+---- | -----------
+`scaleOutFactor` | `number`<br>Factor translating queue size to additional agents to grow the pool with The result is always rounded up to nearest integer. Example: if there are 20 jobs in queue, a factor 0.25 will result in 5 new agents being added (20 * 0.25)
+`scaleInFactor` | `number`<br>Factor by which to shrink the pool size with when queue is empty Applied only to idle agents - busy agents (active lease or status != Ok) are always preserved. Example: with 80 busy and 8 idle agents, a value of 0.9 keeps 80 + (8 * 0.9) = 87 agents.
+`samplePeriodMin` | `integer`<br>Ready batches that have been waiting longer than this are ignored
+`readyTimeThresholdSec` | `integer`<br>Time spent in ready state before considered truly waiting for an agent<br>A job batch can be in ready state before getting picked up and executed. This threshold will help ensure only batches that have been waiting longer than this value will be considered.
+
+## ComputeQueueAwsMetricSettings
+
+Settings for
+
+Name | Description
+---- | -----------
+`computeClusterId` | `string`<br>Compute cluster ID to observe
+`namespace` | `string`<br>AWS CloudWatch namespace to write metrics in
+
+## AgentSoftwareConfig
+
+Selects different agent software versions by evaluating a condition
+
+Name | Description
+---- | -----------
+`toolId` | `string`<br>Tool identifier
+`condition` | `string`<br>Condition for using this channel
+
+## NetworkConfig
+
+Describes a network The ID describes any logical grouping, such as region, availability zone, rack or office location.
+
+Name | Description
+---- | -----------
+`id` | `string`<br>ID for this network
+`cidrBlock` | `string`<br>CIDR block
+`description` | `string`<br>Human-readable description
+`computeId` | `string`<br>Compute ID for this network (used when allocating compute resources)
 
 ## ExamplePluginConfig
 
@@ -560,209 +763,6 @@ Name | Description
 `maxDeployments` | `integer`<br>Maximum number of ready deployments to retain for this tool. When exceeded, the oldest deployments are removed once they are no longer needed to serve any client.
 `maxStagedDeployments` | `integer`<br>Maximum number of deployments which may be waiting to be prepared (or have failed to be) at once. These are not counted against , so that uploading a new deployment never removes one which clients are still using. Further uploads are rejected until a staged deployment becomes ready or is cancelled.
 `acl` | [AclConfig](#aclconfig)<br>Permissions for the tool
-
-## ComputeConfig
-
-Configuration for the compute system
-
-Name | Description
----- | -----------
-`include` | [ConfigInclude](#configinclude)`[]`<br>Includes for other configuration files
-`macros` | [ConfigMacro](#configmacro)`[]`<br>Macros within the compute config
-`acl` | [AclConfig](#aclconfig)<br>Inherited root acl
-`versionEnum` | [ConfigVersion](#configversion-enum)<br>Config version number
-`telemetryStoreId` | `string`<br>Telemetry store for lease and compute telemetry data
-`rates` | [AgentRateConfig](#agentrateconfig)`[]`<br>List of costs of a particular agent type
-`clusters` | [ComputeClusterConfig](#computeclusterconfig)`[]`<br>List of compute profiles
-`pools` | [PoolConfig](#poolconfig)`[]`<br>List of pools
-`software` | [AgentSoftwareConfig](#agentsoftwareconfig)`[]`<br>List of costs of a particular agent type
-`networks` | [NetworkConfig](#networkconfig)`[]`<br>List of networks
-
-## ConfigVersion (Enum)
-
-Global version number for running the server. As new features are introduced that require data migrations, this version number indicates the backwards compatibility functionality that must be enabled. When adding a new version here, also add a message to ConfigService.CreateSnapshotAsync describing the steps that need to be taken to upgrade the deployment.
-
-Name | Description
----- | -----------
-`None` | Not specified
-`Initial` | Initial version number
-`PoolsInConfigFiles` | All pools are managed through config files. Database pool reads are disabled.
-`Latest` | Latest version number
-`LatestPlusOne` | One after the last defined version number
-
-## AgentRateConfig
-
-Describes the monetary cost of agents matching a particular criteria
-
-Name | Description
----- | -----------
-`condition` | `string`<br>Condition string
-`rate` | `number`<br>Rate for this agent
-
-## ComputeClusterConfig
-
-Profile for executing compute requests
-
-Name | Description
----- | -----------
-`id` | `string`<br>Name of the partition
-`namespaceId` | `string`<br>Name of the namespace to use
-`requestBucketId` | `string`<br>Name of the input bucket
-`responseBucketId` | `string`<br>Name of the output bucket
-`condition` | `string`<br>Filter for agents to include
-`acl` | [AclConfig](#aclconfig)<br>Access control list
-`uba` | [UbaComputeClusterConfig](#ubacomputeclusterconfig)<br>Configuration settings for Unreal Build Accelerator (UBA) for a compute cluster
-`maxDemandPerSession` | `integer`<br>Most cores one session's reported demand counts for in the demand ledger. Null counts all of it.
-`maxDemandPerUser` | `integer`<br>Most cores one user's reported demand counts for in the demand ledger, across their sessions. Null counts all of it.
-`demandDecayHalfLifeSeconds` | `integer`<br>Half-life in seconds of a session's demand decay. Demand rises at once; when it falls it holds at up to the session's reported remaining work, or decays by this half-life if the session reports none, never below its current need. A session that needs, holds and expects nothing is done and drops out at once. Zero or less turns off both the hold and the decay, so demand follows the current need.
-
-## UbaComputeClusterConfig
-
-Configuration settings for Unreal Build Accelerator (UBA) for a compute cluster Contains cache server connectivity and other UBA-related settings. Set all three cache related fields to activate use of cache, or none of them to have no cache. A partial setting is a config error.
-
-Name | Description
----- | -----------
-`cacheEndpoint` | `string`<br>Host and port for connecting to the UBA cache server (host:port format) As specified with `-port=[PORT]` to UBA cache process. Serves all cache requests and must be accessible to both agents and initiators running UBA / Unreal Build Tool.
-`cacheHttpEndpoint` | `string`<br>Host and port for HTTP management of UBA cache server (host:port format) As specified with `-http=[PORT]` to UBA cache process. This port is used by Horde to manage the UBA cache, such as adding new cache session keys for initiators For improved security, only allow Horde server to access this port
-`cacheHttpCrypto` | `string`<br>AES encryption key used for secure Horde-to-cache-server communication As specified with `-httpcrypto=[KEY]` to UBA cache process.
-
-## PoolConfig
-
-Mutable configuration for a pool
-
-Name | Description
----- | -----------
-`id` | `string`<br>Unique id for this pool
-`base` | `string`<br>Base pool config to copy settings from
-`name` | `string`<br>Name of the pool
-`condition` | `string`<br>Condition for agents to automatically be included in this pool
-`properties` | `string` `->` `string`<br>Arbitrary properties related to this pool
-`color` | [PoolColor](#poolcolor-enum)<br>Color to use for this pool on the dashboard
-`enableAutoscaling` | `boolean`<br>Whether to enable autoscaling for this pool
-`minAgents` | `integer`<br>The minimum number of agents to keep in the pool
-`numReserveAgents` | `integer`<br>The minimum number of idle agents to hold in reserve
-`conformInterval` | `string`<br>Interval between conforms. If zero, the pool will not conform on a schedule.
-`scaleOutCooldown` | `string`<br>Cooldown time between scale-out events
-`scaleInCooldown` | `string`<br>Cooldown time between scale-in events
-`shutdownIfDisabledGracePeriod` | `string`<br>Time to wait before shutting down an agent that has been disabled
-`sizeStrategy` | [PoolSizeStrategy](#poolsizestrategy-enum)<br>
-`sizeStrategies` | [PoolSizeStrategyInfo](#poolsizestrategyinfo)`[]`<br>List of pool sizing strategies for this pool. The first strategy with a matching condition will be picked.
-`shadowSizeStrategies` | [PoolSizeStrategyInfo](#poolsizestrategyinfo)`[]`<br>Pool sizing strategies that run every fleet tick alongside the pool's strategy without affecting its size, to compare how they would have sized the pool. Their desired agent counts are reported as metrics.
-`fleetManagers` | [FleetManagerInfo](#fleetmanagerinfo)`[]`<br>List of fleet managers for this pool. The first strategy with a matching condition will be picked. If empty or no conditions match, a default fleet manager will be used.
-`leaseUtilizationSettings` | [LeaseUtilizationSettings](#leaseutilizationsettings)<br>Settings for lease utilization pool sizing strategy (if used)
-`jobQueueSettings` | [JobQueueSettings](#jobqueuesettings)<br>Settings for job queue pool sizing strategy (if used)
-`computeQueueAwsMetricSettings` | [ComputeQueueAwsMetricSettings](#computequeueawsmetricsettings)<br>
-
-## PoolColor (Enum)
-
-Color to use for labels of this pool
-
-Name | Description
----- | -----------
-`Default` | 
-`Blue` | 
-`Orange` | 
-`Green` | 
-`Gray` | 
-
-## PoolSizeStrategy (Enum)
-
-Available pool sizing strategies
-
-Name | Description
----- | -----------
-`LeaseUtilization` | Strategy based on lease utilization
-`JobQueue` | Strategy based on size of job build queue
-`NoOp` | No-op strategy used as fallback/default behavior
-`ComputeQueueAwsMetric` | A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
-`LeaseUtilizationAwsMetric` | A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
-`ComputeDemandAwsMetric` | A no-op strategy that publishes compute demand to let an external AWS auto-scaling policy scale the fleet
-
-## PoolSizeStrategyInfo
-
-Metadata for configuring and picking a pool sizing strategy
-
-Name | Description
----- | -----------
-`type` | [PoolSizeStrategy](#poolsizestrategy-enum)<br>Strategy implementation to use
-`condition` | `string`<br>Condition if this strategy should be enabled (right now, using date/time as a distinguishing factor)
-`config` | `object`<br>Configuration for the strategy, serialized as JSON
-`extraAgentCount` | `integer`<br>Integer to add after pool size has been calculated. Can also be negative.
-
-## FleetManagerInfo
-
-Metadata for configuring and picking a fleet manager
-
-Name | Description
----- | -----------
-`type` | [FleetManagerType](#fleetmanagertype-enum)<br>Fleet manager type implementation to use
-`condition` | `string`<br>Condition if this strategy should be enabled (right now, using date/time as a distinguishing factor)
-`config` | `object`<br>Configuration for the strategy, serialized as JSON
-
-## FleetManagerType (Enum)
-
-Available fleet managers
-
-Name | Description
----- | -----------
-`Default` | Default fleet manager
-`NoOp` | No-op fleet manager.
-`Aws` | Fleet manager for handling AWS EC2 instances. Will create and/or terminate instances from scratch.
-`AwsReuse` | Fleet manager for handling AWS EC2 instances. Will start already existing but stopped instances to reuse existing EBS disks.
-`AwsRecycle` | Fleet manager for handling AWS EC2 instances. Will start already existing but stopped instances to reuse existing EBS disks.
-`AwsAsg` | Fleet manager for handling AWS EC2 instances. Uses an EC2 auto-scaling group for controlling the number of running instances.
-
-## LeaseUtilizationSettings
-
-Lease utilization sizing settings for a pool
-
-Name | Description
----- | -----------
-`sampleTimeSec` | `integer`<br>Time period for each sample
-`numSamples` | `integer`<br>Number of samples to collect for calculating lease utilization
-`numSamplesForResult` | `integer`<br>Min number of samples for a valid result
-`minAgents` | `integer`<br>The minimum number of agents to keep in the pool
-`numReserveAgents` | `integer`<br>The minimum number of idle agents to hold in reserve
-
-## JobQueueSettings
-
-Job queue sizing settings for a pool
-
-Name | Description
----- | -----------
-`scaleOutFactor` | `number`<br>Factor translating queue size to additional agents to grow the pool with The result is always rounded up to nearest integer. Example: if there are 20 jobs in queue, a factor 0.25 will result in 5 new agents being added (20 * 0.25)
-`scaleInFactor` | `number`<br>Factor by which to shrink the pool size with when queue is empty Applied only to idle agents - busy agents (active lease or status != Ok) are always preserved. Example: with 80 busy and 8 idle agents, a value of 0.9 keeps 80 + (8 * 0.9) = 87 agents.
-`samplePeriodMin` | `integer`<br>Ready batches that have been waiting longer than this are ignored
-`readyTimeThresholdSec` | `integer`<br>Time spent in ready state before considered truly waiting for an agent<br>A job batch can be in ready state before getting picked up and executed. This threshold will help ensure only batches that have been waiting longer than this value will be considered.
-
-## ComputeQueueAwsMetricSettings
-
-Settings for
-
-Name | Description
----- | -----------
-`computeClusterId` | `string`<br>Compute cluster ID to observe
-`namespace` | `string`<br>AWS CloudWatch namespace to write metrics in
-
-## AgentSoftwareConfig
-
-Selects different agent software versions by evaluating a condition
-
-Name | Description
----- | -----------
-`toolId` | `string`<br>Tool identifier
-`condition` | `string`<br>Condition for using this channel
-
-## NetworkConfig
-
-Describes a network The ID describes any logical grouping, such as region, availability zone, rack or office location.
-
-Name | Description
----- | -----------
-`id` | `string`<br>ID for this network
-`cidrBlock` | `string`<br>CIDR block
-`description` | `string`<br>Human-readable description
-`computeId` | `string`<br>Compute ID for this network (used when allocating compute resources)
 
 ## ExternalRoleConfig
 
