@@ -59,6 +59,41 @@ namespace Geometry
 
 
 	/**
+	 * Fits an oriented bounding box to a point set by testing evenly spaced box angles in [0, pi/2), then refining around the best one.
+	 * O(n * (NumAngles + NumRefineSteps)) in the number of points.
+	 * Use FitOrientedBox2Points for the exact best box.
+	 *
+	 * @param Points			The points to fit
+	 * @param FitFn				Function from (Width, Height) to fit metric. The box with the lowest metric is chosen. Must be symmetric: FitFn(W, H) == FitFn(H, W).
+	 * @param NumAngles			Number of evenly spaced angles to test
+	 * @param NumRefineSteps	Number of search steps that refine the best tested angle.
+	 * @return					A TOrientedBox2 that contains the points. If Points isn't empty, box extents will be at least TMathUtil<RealType>::ZeroTolerance.
+	 */
+	template <typename RealType>
+	TOrientedBox2<RealType> GEOMETRYCORE_API FitOrientedBox2PointsSampledAngles(TArrayView<const TVector2<RealType>> Points, TFunctionRef<RealType(RealType, RealType)> FitFn, int32 NumAngles = 24, int32 NumRefineSteps = 8);
+
+	/** Version of FitOrientedBox2PointsSampledAngles that optimizes one of the EBox2FitCriteria. */
+	template <typename RealType>
+	TOrientedBox2<RealType> FitOrientedBox2PointsSampledAngles(TArrayView<const TVector2<RealType>> Points, EBox2FitCriteria FitMethod = EBox2FitCriteria::Area, int32 NumAngles = 24, int32 NumRefineSteps = 8)
+	{
+		if (FitMethod == EBox2FitCriteria::Area)
+		{
+			return FitOrientedBox2PointsSampledAngles(Points, (TFunctionRef<RealType(RealType, RealType)>)[](RealType W, RealType H) -> RealType
+				{
+					return W * H;
+				}, NumAngles, NumRefineSteps);
+		}
+		else // perimeter
+		{
+			return FitOrientedBox2PointsSampledAngles(Points, (TFunctionRef<RealType(RealType, RealType)>)[](RealType W, RealType H) -> RealType
+				{
+					return W + H;
+				}, NumAngles, NumRefineSteps);
+		}
+	}
+
+
+	/**
 	 * Use the rotating calipers algorithm to find a best-fit oriented bounding box of a simple polygon.
 	 * Note the polygon should not be self-intersecting.  O(n) in the number of points.
 	 *

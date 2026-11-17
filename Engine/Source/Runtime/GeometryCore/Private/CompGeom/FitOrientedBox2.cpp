@@ -240,9 +240,103 @@ TOrientedBox2<RealType> FitOrientedBox2Points(TArrayView<const TVector2<RealType
 		}, FitFn);
 }
 
+namespace FitOrientedBox2Locals
+{
+	/** @return Bounds of Points in box coordinates with unit X axis AxisX and origin Points[0]. */
+	template <typename RealType>
+	TAxisAlignedBox2<RealType> BoundsOnAxis(TArrayView<const TVector2<RealType>> Points, const TVector2<RealType>& AxisX)
+	{
+		TAxisAlignedBox2<RealType> Range;
+		for (const TVector2<RealType>& Pt : Points)
+		{
+			const TVector2<RealType> D = Pt - Points[0];
+			Range.Contain(TVector2<RealType>(D.Dot(AxisX), DotPerp(AxisX, D)));
+		}
+		return Range;
+	}
+}
+
+template <typename RealType>
+TOrientedBox2<RealType> FitOrientedBox2PointsSampledAngles(TArrayView<const TVector2<RealType>> Points, TFunctionRef<RealType(RealType, RealType)> FitFn, int32 NumAngles, int32 NumRefineSteps)
+{
+	if (Points.IsEmpty())
+	{
+		return TOrientedBox2<RealType>(TAxisAlignedBox2<RealType>::Empty());
+	}
+
+	auto ScoreAxis = [Points, FitFn](const TVector2<double>& UnitAxis, TAxisAlignedBox2<RealType>& OutRange) -> RealType
+	{
+		OutRange = FitOrientedBox2Locals::BoundsOnAxis<RealType>(Points, TVector2<RealType>(UnitAxis));
+		return FitFn(OutRange.Width(), OutRange.Height());
+	};
+
+	// Step the axis by a fixed rotation.
+	const double AngleStep = UE_DOUBLE_HALF_PI / (double)FMath::Max(NumAngles, 1);
+	const double CosStep = FMath::Cos(AngleStep), SinStep = FMath::Sin(AngleStep);
+	TVector2<double> Axis(1, 0), BestAxis = Axis;
+	TAxisAlignedBox2<RealType> BestRange, Range;
+	RealType BestScore = ScoreAxis(Axis, BestRange);
+	for (int32 AngleIdx = 1; AngleIdx < NumAngles; ++AngleIdx)
+	{
+		Axis = TVector2<double>(Axis.X * CosStep - Axis.Y * SinStep, Axis.X * SinStep + Axis.Y * CosStep);
+		const RealType Score = ScoreAxis(Axis, Range);
+		if (Score < BestScore)
+		{
+			BestScore = Score;
+			BestAxis = Axis;
+			BestRange = Range;
+		}
+	}
+
+	if (NumRefineSteps > 0)
+	{
+		// Refine by a golden-section search around the best-tested angle
+		const TVector2<double> BestPerp(-BestAxis.Y, BestAxis.X);
+		auto AxisAt = [BestAxis, BestPerp](double Offset) -> TVector2<double>
+		{
+			return FMath::Cos(Offset) * BestAxis + FMath::Sin(Offset) * BestPerp;
+		};
+		// Boxes repeat every pi/2. Cap the bracket at pi/4 either side.
+		double Hi = FMath::Min(AngleStep, .5 * UE_DOUBLE_HALF_PI), Lo = -Hi;
+		double X = Lo + (UE_DOUBLE_GOLDEN_RATIO - 1.0) * (Hi - Lo);
+		TAxisAlignedBox2<RealType> RangeX;
+		RealType ScoreX = ScoreAxis(AxisAt(X), RangeX);
+		for (int32 Step = 0; Step < NumRefineSteps; ++Step)
+		{
+			const double Y = Lo + Hi - X;
+			const RealType ScoreY = ScoreAxis(AxisAt(Y), Range);
+			if (ScoreY < ScoreX)
+			{
+				(Y < X ? Hi : Lo) = X;
+				X = Y;
+				ScoreX = ScoreY;
+				RangeX = Range;
+			}
+			else
+			{
+				(Y < X ? Lo : Hi) = Y;
+			}
+		}
+		if (ScoreX < BestScore)
+		{
+			BestAxis = AxisAt(X);
+			BestRange = RangeX;
+		}
+	}
+
+	const TVector2<RealType> AxisX(BestAxis);
+	const TVector2<RealType> RangeCenter = BestRange.Center();
+	const TVector2<RealType> Center = Points[0] + RangeCenter.X * AxisX - RangeCenter.Y * PerpCW(AxisX);
+	const TVector2<RealType> Extents = BestRange.Extents();
+	const TVector2<RealType> PaddedExtents(FMath::Max(Extents.X, TMathUtil<RealType>::ZeroTolerance), FMath::Max(Extents.Y, TMathUtil<RealType>::ZeroTolerance));
+	return TOrientedBox2<RealType>(Center, AxisX, PaddedExtents);
+}
+
 // explicit instantiations
 template TOrientedBox2<float> GEOMETRYCORE_API FitOrientedBox2Points<float>(TArrayView<const TVector2<float>> Points, TFunctionRef<float(float, float)> FitFn);
 template TOrientedBox2<double> GEOMETRYCORE_API FitOrientedBox2Points<double>(TArrayView<const TVector2<double>> Points, TFunctionRef<double(double, double)> FitFn);
+template TOrientedBox2<float> GEOMETRYCORE_API FitOrientedBox2PointsSampledAngles<float>(TArrayView<const TVector2<float>> Points, TFunctionRef<float(float, float)> FitFn, int32 NumAngles, int32 NumRefineSteps);
+template TOrientedBox2<double> GEOMETRYCORE_API FitOrientedBox2PointsSampledAngles<double>(TArrayView<const TVector2<double>> Points, TFunctionRef<double(double, double)> FitFn, int32 NumAngles, int32 NumRefineSteps);
 template TOrientedBox2<float> GEOMETRYCORE_API FitOrientedBox2SimplePolygon<float>(TArrayView<const TVector2<float>> Points, TFunctionRef<float(float, float)> FitFn);
 template TOrientedBox2<double> GEOMETRYCORE_API FitOrientedBox2SimplePolygon<double>(TArrayView<const TVector2<double>> Points, TFunctionRef<double(double, double)> FitFn);
 template TOrientedBox2<float> GEOMETRYCORE_API FitOrientedBox2ConvexHull<float>(int32 NumPts, TFunctionRef<TVector2<float>(int32)> GetHullPt, TFunctionRef<float(float, float)> FitFn);
