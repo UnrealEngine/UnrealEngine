@@ -8046,26 +8046,27 @@ bool URigHierarchy::RemoveElement(FRigBaseElement* InElement)
 		return SelectedKey.GetElement() == RemovedKey;
 	});
 
+	// if this is a transform element - make sure to allow dependents to store their global transforms
+	// Remove the element as the parent of its dependents before the guard below. Collect the dependents by key,
+	// since each RemoveParent can copy the topology, which moves every element to new memory.
 	{
-		FRigHierarchyMutationGuard TopologyMutationGuard(this, FRigHierarchyMutationGuard::EBumpFlags::TopologyAndStorageLayout);
-		if (TopologyMutationGuard.WasTopologyCopied())
-		{
-			InElement = FindChecked(RemovedKey);
-		}
+		// Defer the notifications until ElementsLock is released, so a listener cannot change an element between the scan and the removal.
+		// Hold ElementsLock from the scan to the removal, so a reader that takes ElementsLock does not see the hierarchy between the two.
+		// One thread changes a hierarchy at a time, so NotifyDeferralDepth and QueuedNotifications do not need ElementsLock.
+		FRigHierarchyNotifyDeferral NotifyDeferral(this);
+		UE::TScopeLock Lock(ElementsLock);
 
-		FRigHierarchyTopology& HierarchyTopology = GetRigHierarchyTopology();
-
-		// if this is a transform element - make sure to allow dependents to store their global transforms
-		if (FRigTransformElement* TransformElement = Cast<FRigTransformElement>(InElement))
+		TArray<FRigElementKey> DependentKeys;
+		// Find the element again under ElementsLock, since the topology can have been replaced before the lock was taken
+		if (const FRigTransformElement* TransformElement = Get<FRigTransformElement>(GetIndex(RemovedKey, false)))
 		{
-			FRigTransformElement::FElementsToDirtyArray PreviousElementsToDirty = TransformElement->ElementsToDirty;
-			for (const FRigTransformElement::FElementToDirty& ElementToDirty : PreviousElementsToDirty)
+			for (const FRigTransformElement::FElementToDirty& ElementToDirty : TransformElement->ElementsToDirty)
 			{
-				if (FRigSingleParentElement* SingleParentElement = Cast<FRigSingleParentElement>(ElementToDirty.Element))
+				if (const FRigSingleParentElement* SingleParentElement = Cast<FRigSingleParentElement>(ElementToDirty.Element))
 				{
-					if (SingleParentElement->GetParentKey() == InElement->GetKey())
+					if (SingleParentElement->GetParentKey() == RemovedKey)
 					{
-						RemoveParent(SingleParentElement, InElement, true);
+						DependentKeys.Add(SingleParentElement->GetKey());
 					}
 				}
 				else if (FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(ElementToDirty.Element))
@@ -8073,9 +8074,9 @@ bool URigHierarchy::RemoveElement(FRigBaseElement* InElement)
 					const TArray<FRigElementParentConstraintTopology>& ParentConstraintsTopology = GetRigElementParentConstraintsTopology(MultiParentElement);
 					for (const FRigElementParentConstraintTopology& ParentConstraint : ParentConstraintsTopology)
 					{
-						if (ParentConstraint.GetParentElementKey() == InElement->GetKey())
+						if (ParentConstraint.GetParentElementKey() == RemovedKey)
 						{
-							RemoveParent(MultiParentElement, InElement, true);
+							DependentKeys.Add(MultiParentElement->GetKey());
 							break;
 						}
 					}
@@ -8083,47 +8084,69 @@ bool URigHierarchy::RemoveElement(FRigBaseElement* InElement)
 			}
 		}
 
-		if (FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(InElement))
+		// Find both elements for each call, since an earlier RemoveParent can have copied the topology.
+		// Skip the key redirector, so each key finds the element that holds it.
+		for (const FRigElementKey& DependentKey : DependentKeys)
 		{
-			TArray<FRigElementParentConstraintTopology>& ParentConstraintsTopology = GetRigElementParentConstraintsTopology(MultiParentElement);
-			for (FRigElementParentConstraintTopology& ParentConstraint : ParentConstraintsTopology)
+			FRigBaseElement* const DependentElement = Get(GetIndex(DependentKey, false));
+			FRigBaseElement* const ParentElement = Get(GetIndex(RemovedKey, false));
+			if (DependentElement && ParentElement)
 			{
-				if (FRigBaseElement* Parent = ParentConstraint.GetParent())
-				{
-					HierarchyTopology.RemoveElementToDirty(Parent, InElement);
-				}
+				RemoveParent(DependentElement, ParentElement, true);
 			}
 		}
 
-		for (FRigBaseElement* Element : HierarchyTopology.GetElements())
 		{
-			if (FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
+			FRigHierarchyMutationGuard TopologyMutationGuard(this, FRigHierarchyMutationGuard::EBumpFlags::TopologyAndStorageLayout);
+
+			// Find the element inside the guard, since the RemoveParent calls above or the guard itself can have copied the topology.
+			// Skip the key redirector, so RemovedKey finds the element that holds it.
+			InElement = Get(GetIndex(RemovedKey, false));
+			check(InElement);
+			FRigHierarchyTopology& HierarchyTopology = GetRigHierarchyTopology();
+
+			if (FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(InElement))
 			{
-				FControlSettingsData& ControlData = GetControlSettingsData(ControlElement);
-
-				const int32 ExistingSpaceIndex = ControlData.Customization.AvailableSpaces.IndexOfByKey(InElement->GetKey());
-				if (ExistingSpaceIndex != INDEX_NONE)
+				TArray<FRigElementParentConstraintTopology>& ParentConstraintsTopology = GetRigElementParentConstraintsTopology(MultiParentElement);
+				for (FRigElementParentConstraintTopology& ParentConstraint : ParentConstraintsTopology)
 				{
-					ControlData.Customization.AvailableSpaces.RemoveAt(ExistingSpaceIndex);
+					if (FRigBaseElement* Parent = ParentConstraint.GetParent())
+					{
+						HierarchyTopology.RemoveElementToDirty(Parent, InElement);
+					}
 				}
-				ControlData.Customization.RemovedSpaces.Remove(InElement->GetKey());
-				ControlData.DrivenControls.Remove(InElement->GetKey());
 			}
+
+			for (FRigBaseElement* Element : HierarchyTopology.GetElements())
+			{
+				if (FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
+				{
+					FControlSettingsData& ControlData = GetControlSettingsData(ControlElement);
+
+					const int32 ExistingSpaceIndex = ControlData.Customization.AvailableSpaces.IndexOfByKey(InElement->GetKey());
+					if (ExistingSpaceIndex != INDEX_NONE)
+					{
+						ControlData.Customization.AvailableSpaces.RemoveAt(ExistingSpaceIndex);
+					}
+					ControlData.Customization.RemovedSpaces.Remove(InElement->GetKey());
+					ControlData.DrivenControls.Remove(InElement->GetKey());
+				}
+			}
+
+			HierarchyTopology.RemoveElement(InElement);
+			COW_TRACEF("Mutated topo=0x%p op=Remove key=%ls owner=%ls",
+				RigHierarchyTopology.Get(),
+				*RemovedKey.ToString(),
+				*GetPathName());
+
+			FRigHierarchyStorage& HierarchyStorage = GetRigHierarchyStorage();
+			InElement->ReleaseStorage(HierarchyTopology, HierarchyStorage);
+
+			// Free the element while topology is still uniquely owned. Notify fires after
+			// the guard releases, so a listener that aliases this topology can no longer
+			// race against FreeElement.
+			DestroyElement_Internal(InElement, true, false, false);
 		}
-
-		HierarchyTopology.RemoveElement(InElement);
-		COW_TRACEF("Mutated topo=0x%p op=Remove key=%ls owner=%ls",
-			RigHierarchyTopology.Get(),
-			*RemovedKey.ToString(),
-			*GetPathName());
-
-		FRigHierarchyStorage& HierarchyStorage = GetRigHierarchyStorage();
-		InElement->ReleaseStorage(HierarchyTopology, HierarchyStorage);
-
-		// Free the element while topology is still uniquely owned. Notify fires after
-		// the guard releases, so a listener that aliases this topology can no longer
-		// race against FreeElement.
-		DestroyElement_Internal(InElement, true, false, false);
 	}
 
 	Notify(ERigHierarchyNotification::ElementRemoved, FRigNotificationSubject(RemovedKey));
@@ -8392,7 +8415,17 @@ bool URigHierarchy::RemoveParent(FRigBaseElement* InChild, FRigBaseElement* InPa
 
 	bool bSuccess = false;
 	{
+		// Read the keys before the guard, so a topology copy cannot free the elements they are read from
+		const FRigElementKey ChildKey = InChild->GetKey();
+		const FRigElementKey ParentKey = ParentTransformElement->GetKey();
+
 		FRigHierarchyMutationGuard TopologyMutationGuard(this, FRigHierarchyMutationGuard::EBumpFlags::Topology);
+		if (TopologyMutationGuard.WasTopologyCopied())
+		{
+			InChild = Get(GetIndex(ChildKey, false));
+			ParentTransformElement = Get<FRigTransformElement>(GetIndex(ParentKey, false));
+			check(InChild && ParentTransformElement);
+		}
 		FRigHierarchyTopology& HierarchyTopology = GetRigHierarchyTopology();
 		FRigHierarchyStorage& HierarchyStorage = GetRigHierarchyStorage();
 
