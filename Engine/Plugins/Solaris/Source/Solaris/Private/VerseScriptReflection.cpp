@@ -3502,6 +3502,38 @@ namespace Private
 			Modules.Num(), ContentRoots.Num(), Scan.ModuleReferences.Num(), Scan.ContentReferences.Num());
 		return AddedPackages;
 	}
+
+	/**
+	 * Makes the UPackage of every source package before the build starts. A lookup loads content in the middle of semantic
+	 * analysis (MaterializeInContent), and that content may import a Verse class this same build is about to generate: a
+	 * Blueprint that Verse derives from, with a function that takes a Verse class. The class generator makes a source
+	 * package's UPackage only when it generates the package's first type, after analysis, so such a load would find none:
+	 * the loader records the package as missing, the linker makes it anyway for the placeholder class it stands in
+	 * (FLinkerLoad::TryCreatePlaceholderClassImport), and the next load to import it warns that a missing package has
+	 * appeared. Made here, as the generator would make it (FSolClassGenerator::FindOrCreateUPackage), the package is
+	 * never missing.
+	 */
+	static void CreateSourceUPackages(const uLang::CSourceProject& SourceProject)
+	{
+#if WITH_ENGINE && WITH_EDITOR
+		for (const uLang::CSourceProject::SPackage& Entry : SourceProject._Packages)
+		{
+			if (!Entry._Package.IsValid() || Entry._Package->GetSettings()._Role != uLang::EPackageRole::Source)
+			{
+				continue;
+			}
+			const FString PackagePath(Verse::Names::GetUPackagePath(FULangConversionUtils::ULangStrToFUtf8StringView(Entry._Package->GetName())));
+			if (PackagePath.Len() >= NAME_SIZE)
+			{
+				continue; // The generator reports it.
+			}
+			if (UPackage* Package = ISolarisModule::Get().GetRuntime()->CreateUClassPackage(*PackagePath))
+			{
+				Package->ClearGarbage();
+			}
+		}
+#endif
+	}
 } // namespace Private
 
 void Startup()
@@ -3580,6 +3612,7 @@ TArray<FName> AddScriptPackagesToProject(uLang::CSourceProject& SourceProject)
 		UE_LOGF(LogVerseScriptReflection, Warning, "The VerseReflectionTypes plugin is not enabled; reflected declarations that use `ue_reflection` types will not compile.");
 	}
 
+	CreateSourceUPackages(SourceProject);
 	return AddStatelessPackages(SourceProject, Scan);
 }
 
