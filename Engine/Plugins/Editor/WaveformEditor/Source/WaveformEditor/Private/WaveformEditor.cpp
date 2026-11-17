@@ -81,20 +81,47 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 	}
 	else
 	{
-		bIsInitialized = true;
-
-		bIsInitialized &= CreateDetailsViews();
-		bIsInitialized &= CreateTransportCoordinator();
-		bIsInitialized &= InitializeZoom();
-		bIsInitialized &= CreateWaveformView();
-		bIsInitialized &= InitializeAudioComponent();
-		bIsInitialized &= CreateTransportController();
-		bIsInitialized &= CreateWaveWriter();
-		bIsInitialized &= BindDelegates();
-		bIsInitialized &= SetUpAssetReimport();
-
-		bIsInitialized &= RegisterToolbar();
-		bIsInitialized &= BindCommands();
+		bIsInitialized = CreateDetailsViews();
+		if (bIsInitialized)
+		{
+			bIsInitialized = CreateTransportCoordinator();
+		}
+		if (bIsInitialized)
+		{
+			bIsInitialized = InitializeZoom();
+		}
+		if (bIsInitialized)
+		{
+			bIsInitialized = CreateWaveformView();
+		}
+		if (bIsInitialized)
+		{
+			bIsInitialized = InitializeAudioComponent();
+		}
+		if (bIsInitialized)
+		{
+			bIsInitialized = CreateTransportController();
+		}
+		if (bIsInitialized)
+		{
+			bIsInitialized = CreateWaveWriter();
+		}
+		if (bIsInitialized)
+		{
+			bIsInitialized = BindDelegates();
+		}
+		if (bIsInitialized)
+		{
+			bIsInitialized = SetUpAssetReimport();
+		}
+		if (bIsInitialized)
+		{
+			bIsInitialized = RegisterToolbar();
+		}
+		if (bIsInitialized)
+		{
+			bIsInitialized = BindCommands();
+		}
 	}
 
 	// Must be initialized whether init succeeds or fails for proper destruction
@@ -1042,6 +1069,7 @@ bool FWaveformEditor::InitializeAudioComponent()
 {
 	if (!ensure(SoundWave))
 	{
+		UE_LOGF(LogWaveformEditor, Warning, "No valid SoundWave");
 		return false;
 	}
 
@@ -1058,6 +1086,7 @@ bool FWaveformEditor::InitializeAudioComponent()
 
 		if (AudioComponent == nullptr)
 		{
+			UE_LOGF(LogWaveformEditor, Warning, "Failed to create AudioComponent");
 			return false;
 		}
 	}
@@ -1081,21 +1110,33 @@ bool FWaveformEditor::CreateTransportController()
 	}
 
 	TransportController = MakeShared<FWaveformEditorTransportController>(AudioComponent);
+	if (!TransportController.IsValid())
+	{
+		UE_LOGF(LogWaveformEditor, Warning, "Failed to create TransportController");
+	}
 	return TransportController != nullptr;
 }
 
 bool FWaveformEditor::InitializeZoom()
 {
+	check(TransportCoordinator.IsValid());
+
 	ZoomManager = MakeShared<FWaveformEditorZoomController>(TransportCoordinator);
 
-	check(TransportCoordinator)
-	ZoomManager->OnZoomRatioChanged.AddSP(TransportCoordinator.ToSharedRef(), &FSparseSampledSequenceTransportCoordinator::SetZoomRatio);
-
+	if (ZoomManager.IsValid())
+	{
+		ZoomManager->OnZoomRatioChanged.AddSP(TransportCoordinator.ToSharedRef(), &FSparseSampledSequenceTransportCoordinator::SetZoomRatio);
+	}
+	else
+	{
+		UE_LOGF(LogWaveformEditor, Warning, "Failed to create ZoomManager");
+	}
 	return ZoomManager != nullptr;
 }
 
 bool FWaveformEditor::BindDelegates()
 {
+	check(TransportCoordinator.IsValid());
 	if (!ensure(AudioComponent))
 	{
 		UE_LOGF(LogWaveformEditor, Warning, "Failed to bind to playback percentage change, audio component is null");
@@ -1112,6 +1153,7 @@ bool FWaveformEditor::SetUpAssetReimport()
 {
 	if (!FReimportManager::Instance())
 	{
+		UE_LOGF(LogWaveformEditor, Warning, "Failed to set up asset reimport: no FReimportManager::Instance()");
 		return false;
 	}
 
@@ -1197,6 +1239,10 @@ void FWaveformEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabMa
 	{
 		return;
 	}
+	if (!WaveformView.IsValid())
+	{
+		return;
+	}
 
 	WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("WorkspaceMenu_WaveformEditor", "Sound Wave Editor"));
 
@@ -1236,6 +1282,7 @@ bool FWaveformEditor::RegisterToolbar()
 
 		if (ToolBar == nullptr)
 		{
+			UE_LOGF(LogWaveformEditor, Warning, "Failed to create ToolBar");
 			return false;
 		}
 
@@ -2232,6 +2279,8 @@ TSharedRef<SDockTab> FWaveformEditor::SpawnTab_Transformations(const FSpawnTabAr
 
 bool FWaveformEditor::CreateWaveformView()
 {
+	check(TransportCoordinator.IsValid());
+	check(ZoomManager.IsValid());
 	if (!ensure(SoundWave))
 	{
 		UE_LOGF(LogWaveformEditor, Warning, "Trying to setup waveform panel from a null SoundWave");
@@ -2244,14 +2293,14 @@ bool FWaveformEditor::CreateWaveformView()
 	}
 
 	WaveformView = FTransformedWaveformViewFactory::Get().GetTransformedView(SoundWave, TransportCoordinator.ToSharedRef(), this, ZoomManager);
-
-	check(ZoomManager)
-
-	BindWaveformViewDelegates(*WaveformView.DataProvider, *WaveformView.ViewWidget);
-
-	ZoomManager->OnZoomRatioChanged.AddSP(TransportCoordinator.ToSharedRef(), &FSparseSampledSequenceTransportCoordinator::SetZoomRatio);
-	TransportCoordinator->OnDisplayRangeUpdated.AddSP(this, &FWaveformEditor::HandleDisplayRangeUpdate);
-
+	if (WaveformView.IsValid())
+	{
+		BindWaveformViewDelegates(*WaveformView.DataProvider, *WaveformView.ViewWidget);
+	}
+	else
+	{
+		UE_LOGF(LogWaveformEditor, Warning, "Failed to create WaveformView");
+	}
 	return WaveformView.IsValid();
 }
 
@@ -2276,6 +2325,10 @@ bool FWaveformEditor::CreateTransportCoordinator()
 	TransportCoordinator = MakeShared<FSparseSampledSequenceTransportCoordinator>();
 	TransportCoordinator->OnDisplayRangeUpdated.AddSP(this, &FWaveformEditor::HandleDisplayRangeUpdate);
 
+	if (!TransportCoordinator.IsValid())
+	{
+		UE_LOGF(LogWaveformEditor, Warning, "Failed to create TransportCoordinator");
+	}
 	return TransportCoordinator != nullptr;
 }
 
@@ -2407,6 +2460,10 @@ bool FWaveformEditor::CreateWaveWriter()
 	}
 
 	WaveWriter = MakeShared<FWaveformEditorWaveWriter>(SoundWave);
+	if (!WaveWriter.IsValid())
+	{
+		UE_LOGF(LogWaveformEditor, Warning, "Failed to create WaveWriter");
+	}
 	return WaveWriter != nullptr;
 }
 
