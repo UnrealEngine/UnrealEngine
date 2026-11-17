@@ -1710,6 +1710,7 @@ void FViewInfo::SetupUniformBufferParameters(
 
 			Flags |= (Fog.bHoldout && Family->EngineShowFlags.AllowPrimitiveAlphaHoldout) ? ENVCOMP_FLAG_EXPONENTIALFOG_HOLDOUT : 0;
 			Flags |= Fog.bRenderInMainPass ? ENVCOMP_FLAG_EXPONENTIALFOG_RENDERINMAIN : 0;
+			Flags |= Fog.bVisibleInReflections ? ENVCOMP_FLAG_EXPONENTIALFOG_VISIBLEINREFLECTIONS : 0;
 		}
 
 		ViewUniformShaderParameters.EnvironmentComponentsFlags.X = Flags;

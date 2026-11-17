@@ -187,6 +187,7 @@ public:
 	bool bRenderInMainPass;
 	bool bVisibleInReflectionCaptures;
 	bool bVisibleInRealTimeSkyCaptures;
+	bool bVisibleInReflections;
 	float VolumetricFogStartDistance;
 	float VolumetricFogNearFadeInDistance;
 

@@ -244,6 +244,10 @@ class UExponentialHeightFogComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Rendering)
 	uint8 bVisibleInRealTimeSkyCaptures : 1;
 
+	/** If true, this component will be visible in traced reflections (Lumen and ray traced). Screen space traces will ignore this flag, as they directly sample SceneColor. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Rendering)
+	uint8 bVisibleInReflections : 1;
+
 
 public:
 	UFUNCTION(BlueprintCallable, Category="Rendering|Components|ExponentialHeightFog")
@@ -333,6 +337,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	ENGINE_API void SetRenderInMainPass(bool bValue);
 
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	ENGINE_API void SetVisibleInReflections(bool bValue);
+
 	UFUNCTION(BlueprintCallable, Category="Rendering|DirectionalInscattering")
 	ENGINE_API void SetSkyAtmosphereAmbientContributionColorScale(FLinearColor NewValue);
 
@@ -396,6 +403,7 @@ struct FExponentialHeightFogDynamicState
 	uint8 bRenderInMainPass : 1 = false;
 	uint8 bVisibleInReflectionCaptures : 1 = false;
 	uint8 bVisibleInRealTimeSkyCaptures : 1 = false;
+	uint8 bVisibleInReflections : 1 = false;
 	float Height = 0.0f;
 };
 

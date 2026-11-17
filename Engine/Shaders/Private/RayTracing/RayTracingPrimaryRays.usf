@@ -329,7 +329,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 			const float3 ReflectionThroughput = EnvBRDF(PayloadSpecularColor, PayloadRoughness, NoV);
 
 			// For reflections, we can only sample the height fog (volumetric fog is only for primary rays)
-			if (HeightFog > 0)
+			if (HeightFog > 0 && IsExponentialFogVisibleInReflections(View.EnvironmentComponentsFlags))
 			{
 				float3 OriginToCollider = ReflectionPayload.TranslatedWorldPos - ReflectionRay.Origin;
 				float4 ReflectionFogInscatteringAndTransmittance = CalculateHeightFog(OriginToCollider);

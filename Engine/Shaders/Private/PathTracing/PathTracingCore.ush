@@ -209,7 +209,14 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			PackedPayload = OpaquePayload;
 		}
 
-		FVolumeIntersectionList VolumeIsectList = VolumeIntersect(PathState.Ray.Origin, PathState.Ray.Direction, PathState.Ray.TMin, PathState.Ray.TMax, PathState.GetPathRoughness(), VolumeFlags);
+		uint PathVolumeFlags = VolumeFlags;
+		if ((VolumeFlags & PATH_TRACER_VOLUME_HIDE_FOG_IN_REFLECTIONS) != 0 && PathState.GetFirstScatterType() == PATHTRACER_SCATTER_SPECULAR)
+		{
+			// Fog is not visible in reflections: skip it on reflection paths, matching the instance mask selection in GetInstanceInclusionMask*()
+			PathVolumeFlags &= ~PATH_TRACER_VOLUME_ENABLE_FOG;
+		}
+
+		FVolumeIntersectionList VolumeIsectList = VolumeIntersect(PathState.Ray.Origin, PathState.Ray.Direction, PathState.Ray.TMin, PathState.Ray.TMax, PathState.GetPathRoughness(), PathVolumeFlags);
 		if (VolumeIsectList.HitBlocker() &&
 			(PathState.GetFirstScatterType() == PATHTRACER_SCATTER_VOLUME ||  (VolumeFlags & PATH_TRACER_VOLUME_SHOW_PLANET_GROUND) != 0) &&
 			(PackedPayload.IsMiss() || VolumeIsectList.BlockerHitT < PackedPayload.HitT))

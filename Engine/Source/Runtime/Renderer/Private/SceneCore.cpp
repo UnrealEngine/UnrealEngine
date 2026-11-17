@@ -405,6 +405,7 @@ FExponentialHeightFogSceneInfo::FExponentialHeightFogSceneInfo(uint64 InId, cons
 	bRenderInMainPass = State.bRenderInMainPass;
 	bVisibleInReflectionCaptures = State.bVisibleInReflectionCaptures;
 	bVisibleInRealTimeSkyCaptures = State.bVisibleInRealTimeSkyCaptures;
+	bVisibleInReflections = State.bVisibleInReflections;
 
 	VolumetricFogStartDistance = State.VolumetricFogStartDistance;
 	VolumetricFogNearFadeInDistance = State.VolumetricFogNearFadeInDistance;

@@ -384,7 +384,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 		TraceResult.Lighting += GetSkylightLeakingForReflections(Ray.Direction, TraceResult.GeometryWorldNormal, TraceResult.OpaqueHitDistance);
 		TraceResult.Lighting *= View.PreExposure;
 
-		if (bNeedsFog && SampleHeightFog > 0)
+		if (bNeedsFog && SampleHeightFog > 0 && IsExponentialFogVisibleInReflections(View.EnvironmentComponentsFlags))
 		{
 			TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TranslatedWorldPosition, Ray.Direction, TraceResult.OpaqueHitDistance, Result.bIsHit);
 		}

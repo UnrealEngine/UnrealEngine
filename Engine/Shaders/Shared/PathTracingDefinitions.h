@@ -81,6 +81,7 @@
 
 // Flags beyond this point are not visible to the cloud callable shader
 #define PATH_TRACER_VOLUME_SHOW_PLANET_GROUND               (65536u)
+#define PATH_TRACER_VOLUME_HIDE_FOG_IN_REFLECTIONS          (131072u) // fog is skipped on paths whose first scatter is specular (same paths that use PATHTRACER_MASK_REFLECTION_*)
 
 // Constants related to debugging
 #define PATH_TRACER_DEBUG_VIZ_RADIANCE					0 

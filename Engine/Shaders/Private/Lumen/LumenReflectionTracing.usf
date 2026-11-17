@@ -665,7 +665,7 @@ void TraceMeshSDFs(FReflectionTracingCoord ReflectionTracingCoord, float TraceHi
 		bHit = true;
 	}
 
-	if (SampleHeightFog > 0)
+	if (SampleHeightFog > 0 && IsExponentialFogVisibleInReflections(View.EnvironmentComponentsFlags))
 	{
 		Lighting.rgb = GetFogOnLuminance(Lighting.rgb, TranslatedWorldPosition, RayData.Direction, TraceResult.OpaqueHitDistance, bHit);
 	}
@@ -872,7 +872,7 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 
 	TraceResult.Lighting *= View.PreExposure;
 
-	if (bNeedsFog && SampleHeightFog > 0)
+	if (bNeedsFog && SampleHeightFog > 0 && IsExponentialFogVisibleInReflections(View.EnvironmentComponentsFlags))
 	{
 		TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TranslatedWorldPosition, RayData.Direction, TraceHitDistance, bHit);
 	}

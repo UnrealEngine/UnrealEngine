@@ -9,7 +9,7 @@
 
 #ifndef __cplusplus
 // Change this to force recompilation of all shaders refeencing this file.
-#pragma message("UESHADERMETADATA_VERSION 8F92177A-03B9-4AA9-A983-3CA04895E84A")
+#pragma message("UESHADERMETADATA_VERSION 32429071-14D7-4C54-983B-9C3ABD41C87D")
 #endif
 
 
@@ -21,6 +21,8 @@
 #define ENVCOMP_FLAG_VOLUMETRICCLOUD_RENDERINMAIN	0x10
 #define ENVCOMP_FLAG_EXPONENTIALFOG_RENDERINMAIN	0x20
 
+#define ENVCOMP_FLAG_EXPONENTIALFOG_VISIBLEINREFLECTIONS	0x40
+
 
 // Using macro functions to avoid having to move the definition in cpp to avoid the multiple definition in different obj files.
 #define IsSkyAtmosphereHoldout(EnvironmentComponentsFlags)   ((EnvironmentComponentsFlags[0] & ENVCOMP_FLAG_SKYATMOSPHERE_HOLDOUT)   > 0)
@@ -30,4 +32,6 @@
 #define IsSkyAtmosphereRenderedInMain(EnvironmentComponentsFlags)   ((EnvironmentComponentsFlags[0] & ENVCOMP_FLAG_SKYATMOSPHERE_RENDERINMAIN)   > 0)
 #define IsVolumetricCloudRenderedInMain(EnvironmentComponentsFlags) ((EnvironmentComponentsFlags[0] & ENVCOMP_FLAG_VOLUMETRICCLOUD_RENDERINMAIN) > 0)
 #define IsExponentialFogRenderedInMain(EnvironmentComponentsFlags)  ((EnvironmentComponentsFlags[0] & ENVCOMP_FLAG_EXPONENTIALFOG_RENDERINMAIN)  > 0)
+
+#define IsExponentialFogVisibleInReflections(EnvironmentComponentsFlags)  ((EnvironmentComponentsFlags[0] & ENVCOMP_FLAG_EXPONENTIALFOG_VISIBLEINREFLECTIONS)  > 0)
 

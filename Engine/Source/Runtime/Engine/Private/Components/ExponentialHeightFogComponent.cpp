@@ -33,6 +33,7 @@
 	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, RenderInMainPass) \
 	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, VisibleInReflectionCaptures) \
 	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, VisibleInRealTimeSkyCaptures) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, VisibleInReflections) \
 	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , SkyLightCaptureAffectsHeightFogStrength) \
 	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , SkyLightCaptureAffectsHeightFogRoughness) \
 	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, EnableFSSS) \
@@ -100,6 +101,7 @@ UExponentialHeightFogComponent::UExponentialHeightFogComponent(const FObjectInit
 	bRenderInMainPass = true;
 	bVisibleInReflectionCaptures = true;
 	bVisibleInRealTimeSkyCaptures = true;
+	bVisibleInReflections = true;
 
 	VolumetricFogScatteringDistribution = .2f;
 	VolumetricFogAlbedo = FColor::White;
@@ -348,6 +350,15 @@ void UExponentialHeightFogComponent::SetRenderInMainPass(bool bValue)
 	if (bRenderInMainPass != bValue)
 	{
 		bRenderInMainPass = bValue;
+		MarkRenderStateDirty();
+	}
+}
+
+void UExponentialHeightFogComponent::SetVisibleInReflections(bool bValue)
+{
+	if (bVisibleInReflections != bValue)
+	{
+		bVisibleInReflections = bValue;
 		MarkRenderStateDirty();
 	}
 }
