@@ -234,8 +234,10 @@ FTestPipeline& OnlineTestBase::GetLoginPipeline(uint32 TestAccountIndex, std::in
 		TestAccountID = TestAccountIndex;
 
 		TArray<UE::Online::FAuthLogin::Params> AuthLoginParams = GetCredentials(TestAccountIndex, NumLocalUsers);
+		LoggedInPlatformUserIds.Reset();
 		for (UE::Online::FAuthLogin::Params AuthLoginParam : AuthLoginParams)
 		{
+			LoggedInPlatformUserIds.Add(AuthLoginParam.PlatformUserId);
 			Pipeline->EmplaceStep<FAuthLoginStep>(MoveTemp(AuthLoginParam));
 		}
 
@@ -245,7 +247,7 @@ FTestPipeline& OnlineTestBase::GetLoginPipeline(uint32 TestAccountIndex, std::in
 		int32 Index = 0;
 		for (FAccountId& AccountId : AccountIds)
 		{
-			UE_LOG_ONLINETESTS(Verbose, TEXT("Account: %s, used InrernalId: %d"), *AuthLoginParams[Index].CredentialsId, AuthLoginParams[Index].PlatformUserId.GetInternalId());
+			UE_LOG_ONLINETESTS(Verbose, TEXT("Assigning account for PlatformUserId %d"), AuthLoginParams[Index].PlatformUserId.GetInternalId());
 			AssignLoginUsers(AuthLoginParams[Index].PlatformUserId.GetInternalId(), AccountId);
 			++Index;
 		}
@@ -282,11 +284,12 @@ void OnlineTestBase::RunToCompletion(bool bLogout) const
 		}
 		else if(NumLocalUsers > 0)
 		{
-			TArray<UE::Online::FAuthLogin::Params> AuthLoginParams = GetCredentials(TestAccountID, NumLocalUsers);
-			for (UE::Online::FAuthLogin::Params AuthLoginParam : AuthLoginParams)
+			// Log out the users GetLoginPipeline logged in; calling GetCredentials again can have side effects (e.g. minting single-use codes).
+			for (const FPlatformUserId& PlatformUserId : LoggedInPlatformUserIds)
 			{
-				Pipeline->EmplaceStep<FAuthLogoutStep>(AuthLoginParam.PlatformUserId);
+				Pipeline->EmplaceStep<FAuthLogoutStep>(PlatformUserId);
 			}
+			LoggedInPlatformUserIds.Reset();
 		}
 	}
 

@@ -111,6 +111,7 @@ private:
 	mutable TSharedPtr<FTestPipeline> Pipeline;
 	mutable uint32 NumLocalUsers = -1;
 	mutable uint32 TestAccountID = -1;
+	mutable TArray<FPlatformUserId> LoggedInPlatformUserIds;
 };
 
 typedef OnlineTestBase* (*OnlineTestConstructor)();
