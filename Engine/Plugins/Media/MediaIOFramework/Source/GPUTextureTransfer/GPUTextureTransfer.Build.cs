@@ -10,10 +10,10 @@ namespace UnrealBuildTool.Rules
 			if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64)
 			{
 				AddEngineThirdPartyPrivateStaticDependencies(Target, "GPUDirect");
-				PublicDefinitions.Add("DVP_SUPPORTED_PLATFORM=1");
 
 				if (Target.bCompileAgainstEngine)
 				{
+					PublicDefinitions.Add("DVP_SUPPORTED_PLATFORM=1");
 					AddEngineThirdPartyPrivateStaticDependencies(Target, "Vulkan", "DX11", "DX12");
 					PrivateDependencyModuleNames.AddRange(["VulkanRHI", "D3D11RHI", "D3D12RHI"]);
 				}

@@ -38,8 +38,8 @@ namespace UE::UAF::Tests::LoadAnimDatabasePoseNotifies
 			for (const TSharedRef<UE::AnimDatabase::FPoseData>& Pose : { PoseData, PrevPoseData })
 			{
 				Pose->Resize(1, 1,
-					TLearningArrayView<1, const EAnimDatabaseAttributeType>(AttributeTypes, { 2 }),
-					TLearningArrayView<1, const FName>(AttributeNames, { 2 }));
+					TLearningArrayView<1, const EAnimDatabaseAttributeType>(AttributeTypes, 2),
+					TLearningArrayView<1, const FName>(AttributeNames, 2));
 
 				Pose->AttributeData.View().SetAttributeActive(0, EventAttributeIdx, true);
 				Pose->AttributeData.View().SetAttributeActive(0, BoolAttributeIdx, true);
