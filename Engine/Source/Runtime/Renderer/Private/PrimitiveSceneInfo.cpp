@@ -1001,15 +1001,15 @@ void FPrimitiveSceneInfo::GetStaticMeshesLODRange(int8& OutMinLOD, int8& OutMaxL
 	}
 }
 
-const FMeshBatch* FPrimitiveSceneInfo::GetMeshBatch(int8 InLODIndex) const
+const FMeshBatch* FPrimitiveSceneInfo::GetMeshBatch(int32 MeshBatchIndex) const
 {
 	if (ScenePrimitiveId.IsValid())
 	{
 		const auto StaticMeshesView = Scene->GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes().GetReadView();
 		const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = StaticMeshesView[ScenePrimitiveId];
-		if (StaticMeshesEntry.Meshes.IsValidIndex(InLODIndex))
+		if (StaticMeshesEntry.Meshes.IsValidIndex(MeshBatchIndex))
 		{
-			return &StaticMeshesEntry.Meshes[InLODIndex];
+			return &StaticMeshesEntry.Meshes[MeshBatchIndex];
 		}
 	}
 

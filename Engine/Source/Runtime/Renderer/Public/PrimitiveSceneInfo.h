@@ -209,10 +209,10 @@ public:
 	RENDERER_API void GetStaticMeshesLODRange(int8& OutMinLOD, int8& OutMaxLOD) const;
 
 	/** 
-	 * Will output the FMeshBatch associated with the specified LODIndex. 
+	 * Will output the static FMeshBatch at the specified index, in [0, GetNumStaticMeshes()).
 	 * NOTE: Only for compatibility/legacy uses, do not use for new code, see FStaticMeshSceneExtension.
 	 */
-	RENDERER_API const FMeshBatch* GetMeshBatch(int8 InLODIndex) const;
+	RENDERER_API const FMeshBatch* GetMeshBatch(int32 MeshBatchIndex) const;
 
 	/** 
 	 * The number of static meshes built for this primitive. 
