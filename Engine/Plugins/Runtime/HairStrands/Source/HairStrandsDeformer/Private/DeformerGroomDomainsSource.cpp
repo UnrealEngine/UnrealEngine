@@ -210,21 +210,26 @@ TArray<FName> UOptimusGroomCollisionComponentSource::GetExecutionDomains() const
 
 int32 UOptimusGroomCollisionComponentSource::GetLodIndex(const UActorComponent* InComponent) const
 {
-	int32 LODIndex = 0;
+	uint32 LODKey = 0;
 	if(const UGroomSolverComponent* GroomSolver = Cast<UGroomSolverComponent>(InComponent))
 	{
-		int32 LODCount = 1;
+		// Persistent buffers are keyed on this value, so it hashes everything the collision element counts depend on: per skinned collider,
+		// in order, its render data and LOD while its geometry can be read, and nothing otherwise (no mesh object, or not GPU skinned).
 		for(const TPair<TObjectPtr<UMeshComponent>, int32>& CollisionComponent : GroomSolver->GetCollisionComponents())
 		{
 			if (USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(CollisionComponent.Key))
 			{
-				LODIndex += SkinnedMeshComponent->GetPredictedLODLevel() * LODCount;
-				LODCount *= SkinnedMeshComponent->GetNumLODs();
+				uint32 ColliderKey = 0;
+				if (const FSkeletalMeshObject* MeshObject = UE::Groom::Private::GetCollisionMeshObject(*SkinnedMeshComponent))
+				{
+					ColliderKey = HashCombineFast(GetTypeHash(&MeshObject->GetSkeletalMeshRenderData()), GetTypeHash(SkinnedMeshComponent->GetPredictedLODLevel() + 1));
+				}
+				LODKey = HashCombineFast(LODKey, ColliderKey);
 			}
 		}
 	}
-	
-	return LODIndex;
+
+	return static_cast<int32>(LODKey);
 }
 
 uint32 UOptimusGroomCollisionComponentSource::GetDefaultNumInvocations(const UActorComponent* ActorComponent, int32 LodIndex) const
