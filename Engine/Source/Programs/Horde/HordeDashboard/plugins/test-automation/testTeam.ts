@@ -257,7 +257,8 @@ export class TestTeamItem {
                 (test, ok, reason) => {
                     if (ok) {
                         this.testEdits.delete(test);
-                        handler.ensureTeamInFilter(edits.get(test) ? team : undefined);
+                        // a leave keeps the filter as is, none would widen it
+                        if (edits.get(test)) handler.ensureTeamInFilter(team);
                     } else {
                         fail(test, reason);
                     }

@@ -2571,6 +2571,8 @@ export class TestDataHandler {
         // refs are shared across streams, so every index follows the refetch and the local patches
         this.testStreams.forEach(stream => stream.refreshTestMeta());
         this.setFilterUpdated();
+        // the url filter may not change, the views recompute on the search signal
+        this.setSearchUpdated();
     }
 
     @action
