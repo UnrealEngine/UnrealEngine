@@ -15,6 +15,7 @@
 #include "UObject/RemoteExecutor.h"
 #include "Engine/GameViewportClient.h"
 #include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 #include "Engine/PendingNetGame.h"
 #include "Misc/Paths.h"
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
@@ -8105,6 +8106,21 @@ bool UWorld::Listen( FURL& InURL )
 	}
 
 	NextSwitchCountdown = NetDriver->ServerTravelPause;
+
+#if WITH_EDITOR
+	// The play session that launched this process as its dedicated server waits for this file.
+	FString ReadyFilename;
+	if (FParse::Value(FCommandLine::Get(), TEXT("PIEServerReadyFile="), ReadyFilename))
+	{
+		// Moved into place, so that the play session never reads a partly written port.
+		const FString TempFilename = ReadyFilename + TEXT(".tmp");
+		if (!FFileHelper::SaveStringToFile(FString::FromInt(InURL.Port), *TempFilename) || !IFileManager::Get().Move(*ReadyFilename, *TempFilename))
+		{
+			UE_LOGF(LogWorld, Warning, "Failed to write the play session ready file %ls", *ReadyFilename);
+		}
+	}
+#endif
+
 	return true;
 #else
 	return false;
