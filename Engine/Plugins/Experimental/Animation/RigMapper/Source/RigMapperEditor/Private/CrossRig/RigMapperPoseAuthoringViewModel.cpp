@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/WorldSettings.h"
+#include "Misc/Paths.h"
 #include "RigMapperAssetAccess.h"
 #include "RigMapperEditorGraphUtils.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
@@ -153,7 +154,7 @@ FRigMapperPoseAuthoringViewModel::FRigMapperPoseAuthoringViewModel(URigMapperDef
 		PreviewMeshesChangedHandle = Definition->OnPreviewMeshesChanged.AddRaw(this, &FRigMapperPoseAuthoringViewModel::AdoptSharedMeshes);
 		AdoptSharedMeshes();
 	}
-	Status = TEXT("Choose source and target rigs. This wizard owns its poses; Preview and Sequencer are not used.");
+	Status = TEXT("Choose source and target rigs.");
 }
 
 FRigMapperPoseAuthoringViewModel::~FRigMapperPoseAuthoringViewModel()
@@ -608,16 +609,16 @@ bool FRigMapperPoseAuthoringViewModel::Configure(
 	AdoptDraftsFromSession();
 	MarkEdited(false);
 	UpdatePlacement();
-	Status = TEXT("Source is on the left; desired target is on the right. Select channels for this example, pose each side, then Add Example.");
+	Status = TEXT("Rigs ready.");
 	const FString SourceWarning = SourceDriver->GetSetupWarning();
 	const FString TargetWarning = TargetDriver->GetSetupWarning();
 	if (!SourceWarning.IsEmpty())
 	{
-		Status += TEXT("\nSource: ") + SourceWarning;
+		Status += TEXT(" Source: ") + SourceWarning;
 	}
 	if (!TargetWarning.IsEmpty())
 	{
-		Status += TEXT("\nTarget: ") + TargetWarning;
+		Status += TEXT(" Target: ") + TargetWarning;
 	}
 	return true;
 }
@@ -698,7 +699,7 @@ bool FRigMapperPoseAuthoringViewModel::SetChannelValues(bool bSource, const TArr
 	}
 	else
 	{
-		Status = TEXT("Live pose updated. Add Example to use these values when creating the mapping.");
+		Status = TEXT("Pose updated.");
 	}
 	return true;
 }
@@ -835,7 +836,7 @@ bool FRigMapperPoseAuthoringViewModel::SetCurrentPoseAsNeutral()
 		}
 	}
 	MarkEdited(true);
-	Status = TEXT("Neutral updated: the current source and target poses are now the starting pose that examples are measured from.");
+	Status = TEXT("Neutral set from current poses.");
 	return true;
 }
 
@@ -859,7 +860,7 @@ bool FRigMapperPoseAuthoringViewModel::RevertNeutralToRest()
 		}
 	}
 	MarkEdited(true);
-	Status = TEXT("Neutral reverted to the rigs' rest poses.");
+	Status = TEXT("Neutral reset to rest poses.");
 	return true;
 }
 
@@ -947,7 +948,7 @@ void FRigMapperPoseAuthoringViewModel::ExcludeChannels(bool bSource, const TArra
 	{
 		NormalizeRuleForBlendEligibility();
 		MarkEdited(false);
-		Status = FString::Printf(TEXT("Deselected %d %s channel(s). Existing examples keep their recorded values."),
+		Status = FString::Printf(TEXT("Deselected %d %s channel(s)."),
 			ExcludedCount, bSource ? TEXT("source") : TEXT("target"));
 	}
 }
@@ -964,7 +965,7 @@ const FRigMapperPoseAuthoringViewModel::FReadiness& FRigMapperPoseAuthoringViewM
 	Result = FReadiness();
 	if (!IsConfigured())
 	{
-		Result.Message = TEXT("Choose the source and target rigs first.");
+		Result.Message = TEXT("Choose source and target rigs.");
 		return Result;
 	}
 
@@ -976,13 +977,13 @@ const FRigMapperPoseAuthoringViewModel::FReadiness& FRigMapperPoseAuthoringViewM
 		if (!FRigMapperPoseMappingService::BuildProposal(Session, Candidate, Error,
 			UE::RigMapper::PoseAuthoring::View::CollectGraphFeatureNames(Graph.Get())))
 		{
-			Result.Message = TEXT("The recorded examples cannot build a mapping yet: ") + Error;
+			Result.Message = TEXT("Can't build mapping: ") + Error;
 			return Result;
 		}
 		Result.bReady = true;
 		Result.Step = 4;
-		Result.Message = FString::Printf(TEXT("Ready: %d source -> %d target channel(s) from %d recorded example(s). "
-			"Review Mapping, or select channels for another example."), Candidate.Inputs.Num(), Candidate.Outputs.Num(), Session.Examples.Num());
+		Result.Message = FString::Printf(TEXT("Ready: %d -> %d channel(s), %d example(s)."),
+			Candidate.Inputs.Num(), Candidate.Outputs.Num(), Session.Examples.Num());
 		return Result;
 	}
 
@@ -999,8 +1000,8 @@ const FRigMapperPoseAuthoringViewModel::FReadiness& FRigMapperPoseAuthoringViewM
 	if (SourceCount == 0 || TargetCount == 0)
 	{
 		Result.Step = 1;
-		Result.Message = FString::Printf(TEXT("Select at least one %s channel for this example."),
-			SourceCount == 0 && TargetCount == 0 ? TEXT("source and one target") : SourceCount == 0 ? TEXT("source") : TEXT("target"));
+		Result.Message = FString::Printf(TEXT("Select %s channels."),
+			SourceCount == 0 && TargetCount == 0 ? TEXT("source and target") : SourceCount == 0 ? TEXT("source") : TEXT("target"));
 		return Result;
 	}
 
@@ -1008,9 +1009,9 @@ const FRigMapperPoseAuthoringViewModel::FReadiness& FRigMapperPoseAuthoringViewM
 	const bool bTargetPosed = IsPosed(Session.Target);
 	Result.Step = bSourcePosed && bTargetPosed ? 3 : 2;
 	Result.Message = Result.Step == 2
-		? FString::Printf(TEXT("Pose %s using the selected channels, then Add Example. A selected zero is also recorded."),
-			!bSourcePosed && !bTargetPosed ? TEXT("both rigs") : !bSourcePosed ? TEXT("the source rig") : TEXT("the target rig"))
-		: FString(TEXT("Add Example to record these poses. The name is optional; a default is generated."));
+		? FString::Printf(TEXT("Pose %s."),
+			!bSourcePosed && !bTargetPosed ? TEXT("both rigs") : !bSourcePosed ? TEXT("source rig") : TEXT("target rig"))
+		: FString(TEXT("Add Example."));
 	return Result;
 }
 
@@ -1034,7 +1035,7 @@ bool FRigMapperPoseAuthoringViewModel::SampleAnimation(bool bSource, double InTi
 	++(bSource ? SourceSideRevision : TargetSideRevision);
 	MarkEdited(false);
 	// Set before the mapped refresh so a comparison message from it takes precedence.
-	Status = FString::Printf(TEXT("Sampled the %s frame at %.3f s. Earlier curve edits on that side were replaced."),
+	Status = FString::Printf(TEXT("Sampled %s frame at %.3f s."),
 		bSource ? TEXT("source") : TEXT("target"), SampledTimeSeconds);
 	if (bShowingMapped)
 	{
@@ -1064,7 +1065,7 @@ bool FRigMapperPoseAuthoringViewModel::FreezeAnimation(bool bSource)
 		Channel.bEditable = true;
 	}
 	MarkEdited(false);
-	Status = TEXT("Frame frozen. Curve edits are layered over this frame; Sample Frame explicitly replaces those edits.");
+	Status = TEXT("Frame frozen.");
 	return true;
 }
 
@@ -1097,7 +1098,7 @@ bool FRigMapperPoseAuthoringViewModel::StartNewExample()
 	}
 	ClearExampleSelection();
 	MarkEdited(false);
-	Status = TEXT("New example: select the channels to record. Poses are unchanged; saved examples are kept.");
+	Status = TEXT("New example: select channels.");
 	return true;
 }
 
@@ -1155,11 +1156,10 @@ bool FRigMapperPoseAuthoringViewModel::AddExample(const FString& InLabel)
 	Session.ExampleReplays.Add(MoveTemp(Replay));
 	ClearExampleSelection();
 	MarkEdited(true);
-	Status = FString::Printf(TEXT("Example '%s' added. Selections cleared for the next example; poses are unchanged."), *Label);
+	Status = FString::Printf(TEXT("Added '%s'."), *Label);
 	if (!AtNeutral.IsEmpty())
 	{
-		Status += FString::Printf(TEXT(" Source %s %s recorded at neutral, not omitted."),
-			*JoinNames(AtNeutral), AtNeutral.Num() == 1 ? TEXT("is") : TEXT("are"));
+		Status += FString::Printf(TEXT(" At neutral: %s."), *JoinNames(AtNeutral));
 	}
 	return true;
 }
@@ -1228,7 +1228,7 @@ bool FRigMapperPoseAuthoringViewModel::UpdateExample(int32 InIndex)
 	}
 	NormalizeRuleForBlendEligibility();
 	MarkEdited(true);
-	Status = FString::Printf(TEXT("Example '%s' updated with the current selected evidence and full pose replay."), *Label);
+	Status = FString::Printf(TEXT("Updated '%s'."), *Label);
 	return true;
 }
 
@@ -1266,7 +1266,7 @@ bool FRigMapperPoseAuthoringViewModel::RenameExample(int32 InIndex, const FStrin
 		Session.ExampleReplays[ReplayIndex].Label = NewLabel;
 	}
 	MarkEdited(true);
-	Status = FString::Printf(TEXT("Example '%s' renamed to '%s' and its replay label was updated."), *OldLabel, *NewLabel);
+	Status = FString::Printf(TEXT("Renamed '%s' to '%s'."), *OldLabel, *NewLabel);
 	return true;
 }
 
@@ -1426,8 +1426,7 @@ bool FRigMapperPoseAuthoringViewModel::RestoreExample(int32 InIndex)
 	++TargetSideRevision;
 	MarkEdited(false);
 	UpdatePlacement();
-	Status = FString::Printf(TEXT("Example '%s' recalled with its recorded selections, original frame and full pose. "
-		"Select channels and Add Example to create another example; its name is optional."), *Label);
+	Status = FString::Printf(TEXT("Recalled '%s'."), *Label);
 	return true;
 }
 
@@ -1484,10 +1483,10 @@ bool FRigMapperPoseAuthoringViewModel::StartNewMappingGroup()
 	}
 	NormalizeRuleForBlendEligibility();
 	MarkEdited(true);
-	Status = TEXT("New mapping group. Both poses reset to neutral; examples and selections cleared. Committed mappings are kept.");
+	Status = TEXT("New group started.");
 	if (bFrozeFrame)
 	{
-		Status += TEXT(" Animation frames were frozen to apply neutral curve values.");
+		Status += TEXT(" Frames frozen at neutral.");
 	}
 	return true;
 }
@@ -1529,7 +1528,7 @@ bool FRigMapperPoseAuthoringViewModel::BuildProposal()
 	}
 	ProposalEvaluator.SetDefinition(ProposalDefinition.Get());
 	bHasProposal = true;
-	Status = TEXT("Proposal ready. Compare its behavior, then Commit Mapping. Nothing has changed in the graph yet.");
+	Status = TEXT("Proposal ready. Review, then commit.");
 	return true;
 }
 
@@ -1623,7 +1622,7 @@ bool FRigMapperPoseAuthoringViewModel::RefreshMappedPose()
 	}
 	bComparisonValid = true;
 	ComparisonSummary = FString::Printf(TEXT("%d targets compared; largest difference %.6g."), ComparedCount, LargestError);
-	Status = TEXT("Left: source. Center: desired target. Right: proposed mapping. ") + ComparisonSummary;
+	Status = ComparisonSummary;
 	return true;
 }
 
@@ -1661,7 +1660,7 @@ bool FRigMapperPoseAuthoringViewModel::CommitProposal(bool bReplaceExistingOutpu
 		return SetError(Error);
 	}
 	InvalidateProposal();
-	Status = TEXT("Mapping committed to the graph as one undo step. Save the definition normally. Start New Group for another mapping.");
+	Status = TEXT("Mapping committed.");
 	return true;
 }
 
@@ -1676,7 +1675,7 @@ void FRigMapperPoseAuthoringViewModel::NotifyGraphEdited()
 	if (bHasProposal && ComputeGraphHash() != ProposalGraphHash)
 	{
 		InvalidateProposal();
-		Status = TEXT("Graph changed. Review the mapping again before committing.");
+		Status = TEXT("Graph changed. Review again.");
 	}
 }
 
@@ -1739,7 +1738,7 @@ bool FRigMapperPoseAuthoringViewModel::SaveSession(const FString& InFilename)
 	bDirty = false;
 	// Dirty state and filename are reported with the revision; a reader must not see them change under it.
 	++Revision;
-	Status = TEXT("Authoring session saved: ") + InFilename;
+	Status = TEXT("Session saved: ") + FPaths::GetCleanFilename(InFilename);
 	return true;
 }
 
@@ -1856,11 +1855,10 @@ bool FRigMapperPoseAuthoringViewModel::LoadSession(const FString& InFilename)
 	// Filled fields differ from the file; keep the session dirty so the upgrade is saved rather than
 	// re-derived from whatever post-process the mesh has on the next load.
 	bDirty = Migration.FilledCount > 0;
-	Status = TEXT("Session restored. Review the mapping against the current graph before committing.");
+	Status = TEXT("Session restored.");
 	if (Migration.FilledCount > 0)
 	{
-		Status += FString::Printf(TEXT(" It used an older format: %d empty post-process field(s) were set to the mesh's own "
-			"AnimBlueprint. Save Session to keep this."), Migration.FilledCount);
+		Status += FString::Printf(TEXT(" Upgraded %d post-process field(s); save to keep."), Migration.FilledCount);
 	}
 	return true;
 }

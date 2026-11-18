@@ -12,12 +12,12 @@ FString FRigMapperPreviewStats::ToString() const
 {
 	if (bEvaluationFailed)
 	{
-		return TEXT("Evaluation failed - see the Output Log (Rig Mapper).");
+		return TEXT("Evaluation failed. See Output Log.");
 	}
 
 	if (DefinitionInputCount == 0)
 	{
-		return TEXT("The definition declares no inputs, so there is nothing to drive.");
+		return TEXT("Definition has no inputs.");
 	}
 
 	// SourceCurveCount is omitted from both messages. On a RigLogic rig it is dominated by that graph's
@@ -25,12 +25,12 @@ FString FRigMapperPreviewStats::ToString() const
 	if (MatchedInputCount == 0)
 	{
 		return FString::Printf(
-			TEXT("Matched 0 of %d inputs. Check, in order: a source animation is selected and playing (the source rig only carries the definition's input curves while an animation drives it); Isolate Selected is off; and only then whether the definition was authored against a different source rig."),
+			TEXT("0/%d inputs matched. Is a source animation playing?"),
 			DefinitionInputCount);
 	}
 
 	return FString::Printf(
-		TEXT("Matched %d of %d inputs; wrote %d output curves. If the target is not moving, check that it has an anim setup consuming these curves."),
+		TEXT("%d/%d inputs matched, %d outputs written."),
 		MatchedInputCount,
 		DefinitionInputCount,
 		WrittenOutputCount);

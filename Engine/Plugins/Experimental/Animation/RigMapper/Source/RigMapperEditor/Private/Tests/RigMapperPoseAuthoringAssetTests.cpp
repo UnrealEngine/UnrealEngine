@@ -855,7 +855,7 @@ bool FRigMapperPoseAuthoringAssetDeformationTest::RunTest(const FString& Paramet
 	const double OriginalTime = Session.GetSide(true).Settings.TimeSeconds;
 	TestTrue(TEXT("Sample another frame"), Session.SampleAnimation(true, 0.75));
 	TestTrue(TEXT("Sampling reports its own status instead of the previous action's"),
-		Session.GetStatus().StartsWith(TEXT("Sampled the source frame")));
+		Session.GetStatus().StartsWith(TEXT("Sampled source frame")));
 	const FRigMapperPoseValue* SampledNeutral = Session.GetSide(true).Neutral.FindValue(FrameChannel);
 	if (!TestNotNull(TEXT("Neutral still present after resampling"), SampledNeutral))
 	{

@@ -47,6 +47,15 @@ namespace UE::RigMapper::PoseWizard
 {
 	static const FRotator FrontViewRotation(0.0, -90.0, 0.0);
 
+	/** Status lines never wrap: errors can span lines, so they are flattened here and shown in full in the tooltip. */
+	static FText ToSingleLine(const FString& InText)
+	{
+		FString Line = InText;
+		Line.ReplaceCharInline(TEXT('\r'), TEXT(' '));
+		Line.ReplaceCharInline(TEXT('\n'), TEXT(' '));
+		return FText::FromString(Line);
+	}
+
 	static bool CalculateRigFraming(const FBox& InBounds, const FIntPoint& InViewportSize, float InHorizontalFOV,
 		float InNearClipPlane, FVector& OutLocation, FVector& OutLookAt)
 	{
@@ -274,7 +283,10 @@ void SRigMapperPosePairsPanel::Construct(
 			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 			.Padding(6.0f)
 			[
-				SNew(STextBlock).Text(this, &SRigMapperPosePairsPanel::GetStatusText).AutoWrapText(true)
+				SNew(STextBlock)
+				.Text(this, &SRigMapperPosePairsPanel::GetStatusText)
+				.ToolTipText_Lambda([this]() { return FText::FromString(ViewModel->GetStatus()); })
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 		]
 	];
@@ -662,12 +674,17 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildProviderPage()
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 12.0f, 0.0f, 6.0f)
 		[
-			SNew(STextBlock).AutoWrapText(true)
+			SNew(STextBlock)
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			.ColorAndOpacity_Lambda([this]()
 			{
 				return FSlateColor(FLinearColor(0.9f, 0.35f, 0.3f));
 			})
 			.Text_Lambda([this]()
+			{
+				return UE::RigMapper::PoseWizard::ToSingleLine(GetSetupError());
+			})
+			.ToolTipText_Lambda([this]()
 			{
 				return FText::FromString(GetSetupError());
 			})
@@ -772,11 +789,16 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildExampleBar()
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
 				[
-					SNew(STextBlock).AutoWrapText(true)
+					SNew(STextBlock)
+					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 					.Text_Lambda([this]()
 					{
 						const FRigMapperPoseAuthoringViewModel::FReadiness& Readiness = ViewModel->GetReadiness();
-						return FText::FromString((Readiness.bReady ? TEXT("✓  ") : TEXT("●  ")) + Readiness.Message);
+						return UE::RigMapper::PoseWizard::ToSingleLine((Readiness.bReady ? TEXT("✓  ") : TEXT("●  ")) + Readiness.Message);
+					})
+					.ToolTipText_Lambda([this]()
+					{
+						return FText::FromString(ViewModel->GetReadiness().Message);
 					})
 					.ColorAndOpacity_Lambda([this]()
 					{
@@ -844,10 +866,11 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildExampleBar()
 			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
-				.Text(LOCTEXT("NeutralLocked",
-					"Locked while examples exist, because they are measured from it. Remove them or start a New Group to change it."))
+				.Text(LOCTEXT("NeutralLocked", "Locked while examples exist."))
+				.ToolTipText(LOCTEXT("NeutralLockedTip",
+					"Examples are measured from the neutral. Remove them or start a New Group to change it."))
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-				.AutoWrapText(true)
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				.Visibility_Lambda([this]()
 				{
 					return ViewModel->GetSession().Examples.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
@@ -1454,7 +1477,7 @@ bool SRigMapperPosePairsPanel::ConfirmClose()
 
 FText SRigMapperPosePairsPanel::GetStatusText() const
 {
-	return FText::FromString(ViewModel->GetStatus());
+	return UE::RigMapper::PoseWizard::ToSingleLine(ViewModel->GetStatus());
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

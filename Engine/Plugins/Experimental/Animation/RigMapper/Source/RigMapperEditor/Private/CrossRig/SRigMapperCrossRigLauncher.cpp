@@ -20,7 +20,7 @@
 
 void SRigMapperCrossRigLauncher::Construct(const FArguments& InArgs)
 {
-	StatusText = LOCTEXT("Idle", "Pick a source and target Skeletal Mesh, then Find Existing or Create Draft.");
+	StatusText = LOCTEXT("Idle", "Pick source and target meshes.");
 
 	ChildSlot
 	[
@@ -112,7 +112,8 @@ void SRigMapperCrossRigLauncher::Construct(const FArguments& InArgs)
 		[
 			SNew(STextBlock)
 			.Text(this, &SRigMapperCrossRigLauncher::GetStatusText)
-			.AutoWrapText(true)
+			.ToolTipText(this, &SRigMapperCrossRigLauncher::GetStatusText)
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 		]
 
 		// Results.
@@ -167,7 +168,7 @@ void SRigMapperCrossRigLauncher::ResetResults()
 		MatchListView->RequestListRefresh();
 	}
 
-	StatusText = LOCTEXT("Idle", "Pick a source and target Skeletal Mesh, then Find Existing or Create Draft.");
+	StatusText = LOCTEXT("Idle", "Pick source and target meshes.");
 }
 
 FReply SRigMapperCrossRigLauncher::OnFindClicked()
@@ -196,8 +197,8 @@ FReply SRigMapperCrossRigLauncher::OnFindClicked()
 	}
 
 	StatusText = Matches.IsEmpty()
-		? LOCTEXT("NoMatches", "No existing definition overlaps this pair. Create a draft, or try a different pair.")
-		: FText::Format(LOCTEXT("FoundMatches", "Found {0} candidate definition(s), best match first. Double-click one to open it."), Matches.Num());
+		? LOCTEXT("NoMatches", "No matching definitions.")
+		: FText::Format(LOCTEXT("FoundMatches", "{0} match(es), best first. Double-click to open."), Matches.Num());
 
 	return FReply::Handled();
 }
@@ -218,12 +219,12 @@ FReply SRigMapperCrossRigLauncher::OnCreateDraftClicked()
 
 	if (URigMapperDefinition* Draft = FRigMapperCrossRigPairFinder::CreateDraftDefinition(SourceDescriptor, TargetDescriptor, PackagePath))
 	{
-		StatusText = FText::Format(LOCTEXT("Created", "Created '{0}'. Opening the definition editor..."), FText::FromString(Draft->GetName()));
+		StatusText = FText::Format(LOCTEXT("Created", "Created '{0}'."), FText::FromString(Draft->GetName()));
 		OpenDefinitionEditor(Draft);
 	}
 	else
 	{
-		StatusText = LOCTEXT("CreateFailed", "Failed to create a draft definition. See the Output Log (Rig Mapper) for details.");
+		StatusText = LOCTEXT("CreateFailed", "Create failed. See Output Log.");
 	}
 
 	return FReply::Handled();
