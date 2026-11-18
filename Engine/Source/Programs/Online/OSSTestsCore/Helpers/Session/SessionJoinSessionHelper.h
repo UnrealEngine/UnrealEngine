@@ -39,7 +39,7 @@ struct FSessionJoinSessionStep : public FTestPipeline::FStep
 
 	FOnJoinSessionCompleteDelegate JoinSessionsDelegate = FOnJoinSessionCompleteDelegate::CreateLambda([this](FName InSessionName, EOnJoinSessionCompleteResult::Type InResult)
 		{
-			REQUIRE(State == EState::JoinSessionCalled);
+			CHECK(State == EState::JoinSessionCalled);
 			CHECK(SessionName == InSessionName);
 			CHECK(InResult == EOnJoinSessionCompleteResult::Type::Success);
 

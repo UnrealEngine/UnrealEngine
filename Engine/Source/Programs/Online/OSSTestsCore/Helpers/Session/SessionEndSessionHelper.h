@@ -30,7 +30,7 @@ struct FSessionEndSessionStep : public FTestPipeline::FStep
 
 	FOnEndSessionCompleteDelegate EndSessionDelegate = FOnEndSessionCompleteDelegate::CreateLambda([this](FName SessionName, bool bWasSuccessful)
 		{
-			REQUIRE(State == EState::EndSessionCalled);
+			CHECK(State == EState::EndSessionCalled);
 			CHECK(bWasSuccessful);
 			CHECK(SessionName.ToString() == TestSessionName.ToString());
 

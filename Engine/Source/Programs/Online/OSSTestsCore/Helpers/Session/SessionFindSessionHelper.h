@@ -33,8 +33,8 @@ struct FSessionFindSessionStep : public FTestPipeline::FStep
 	enum class EState { Init, FindSessionsCall, FindSessionsCalled, ClearDelegates, Done } State = EState::Init;
 	FOnFindSessionsCompleteDelegate FindSessionsDelegate = FOnFindSessionsCompleteDelegate::CreateLambda([this](bool bWasSuccessful)
 		{
-			REQUIRE(State == EState::FindSessionsCalled);
-			REQUIRE(SearchSettings->SearchState == EOnlineAsyncTaskState::Done);
+			CHECK(State == EState::FindSessionsCalled);
+			CHECK(SearchSettings->SearchState == EOnlineAsyncTaskState::Done);
 			CHECK(bWasSuccessful);
 			State = EState::ClearDelegates;
 		});

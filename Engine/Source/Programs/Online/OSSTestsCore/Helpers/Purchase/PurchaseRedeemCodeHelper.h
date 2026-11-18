@@ -23,8 +23,13 @@ struct FPurchaseRedeemCodeStep : public FTestPipeline::FStep
 			CHECK(State == EState::RedeemCodeCall);
 			CHECK(Result.bSucceeded == true);
 
-			CHECK(Receipt->ReceiptOffers[0].LineItems[0].UniqueId == UniqueId);
-			CHECK(Receipt->ReceiptOffers[0].LineItems[0].ItemName == ItemName);
+			const bool bHasLineItem = Receipt->ReceiptOffers.Num() > 0 && Receipt->ReceiptOffers[0].LineItems.Num() > 0;
+			CHECK(bHasLineItem);
+			if (bHasLineItem)
+			{
+				CHECK(Receipt->ReceiptOffers[0].LineItems[0].UniqueId == UniqueId);
+				CHECK(Receipt->ReceiptOffers[0].LineItems[0].ItemName == ItemName);
+			}
 
 			State = EState::RedeemCodeCalled;
 		});

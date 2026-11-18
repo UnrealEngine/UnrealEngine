@@ -26,7 +26,7 @@ struct FIdentityGetUniquePlayerIdStep : public FTestPipeline::FStep
 		IOnlineIdentityPtr OnlineIdentityPtr = OnlineSubsystem->GetIdentityInterface();
 
 		UserId = OnlineIdentityPtr->GetUniquePlayerId(LocalUserNum);
-		CHECK(UserId != nullptr);
+		REQUIRE(UserId != nullptr);
 
 		StateSaver(UserId);
 

@@ -31,7 +31,7 @@ struct FSessionRegisterPlayerStep : public FTestPipeline::FStep
 
 	FOnRegisterPlayersCompleteDelegate RegisterPlayerDelegate = FOnRegisterPlayersCompleteDelegate::CreateLambda([this](FName SessionName, const TArray<FUniqueNetIdRef>& Players,bool bWasSuccessful)
 		{
-			REQUIRE(State == EState::RegisterPlayerCalled);
+			CHECK(State == EState::RegisterPlayerCalled);
 			CHECK(bWasSuccessful);
 			CHECK(SessionName.ToString() == TestSessionName.ToString());
 

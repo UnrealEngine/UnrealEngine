@@ -95,8 +95,9 @@ PURCHASE_TEST_CASE("Verify calling QueryReceipts with valid inputs returns the e
 		.EmplaceStep<FPurchaseGetReceiptsStep>(&LocalUserId, [&PurchaseReceipts](TArray<FPurchaseReceipt>* InPurchaseReceipts) {PurchaseReceipts = InPurchaseReceipts; })
 		.EmplaceLambda([&PurchaseReceipts, bIsShouldBeEmpty, ItemName, Quantity](IOnlineSubsystem* OnlineSubsystem)
 			{
-				CHECK(PurchaseReceipts->IsEmpty() == bIsShouldBeEmpty);
-				CHECK(PurchaseReceipts->GetData()->ReceiptOffers.Num() == Quantity);
+				REQUIRE(PurchaseReceipts->IsEmpty() == bIsShouldBeEmpty);
+				REQUIRE(PurchaseReceipts->GetData()->ReceiptOffers.Num() == Quantity);
+				REQUIRE(PurchaseReceipts->GetData()->ReceiptOffers[0].LineItems.Num() > 0);
 				CHECK(PurchaseReceipts->GetData()->ReceiptOffers[0].LineItems[0].ItemName == ItemName);
 			});
 

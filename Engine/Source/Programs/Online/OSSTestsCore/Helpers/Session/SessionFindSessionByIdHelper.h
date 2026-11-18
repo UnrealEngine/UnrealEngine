@@ -37,23 +37,17 @@ struct FSessionFindSessionByIdStep : public FTestPipeline::FStep
 		}
 	};
 
-	enum class EState { Init, FindSessionByIdCall, FindSessionByIdCalled, ClearDelegates, Done } State = EState::Init;
+	enum class EState { Init, FindSessionByIdCall, FindSessionByIdCalled, FindSessionByIdCompleted, ClearDelegates, Done } State = EState::Init;
 
 	FOnSingleSessionResultCompleteDelegate FindSessionsByIdDelegate = FOnSingleSessionResultCompleteDelegate::CreateLambda([this](int32 InLocalUserNum, bool bWasSuccessful, const FOnlineSessionSearchResult& InSearchResult)
 		{
-			REQUIRE(State == EState::FindSessionByIdCalled);
+			CHECK(State == EState::FindSessionByIdCalled);
 			CHECK(LocalUserNum == InLocalUserNum);
 			CHECK(bWasSuccessful);
-			REQUIRE(NamedOnlineSession != nullptr);
-			REQUIRE(NamedOnlineSession->IsValid() == true);
-			REQUIRE(NamedOnlineSession->ToSharedRef()->SessionInfo.IsValid() == true);
-			REQUIRE(InSearchResult.Session.SessionInfo.IsValid() == true);
-			CHECK(NamedOnlineSession->ToSharedRef()->SessionInfo->GetSessionId() == InSearchResult.Session.SessionInfo->GetSessionId());
 
-			TSharedPtr<FOnlineSessionSearchResult> SearchResultPtr = MakeShared<FOnlineSessionSearchResult>(InSearchResult);
-			StateSaver(MoveTemp(SearchResultPtr));
+			SearchResult = MakeShared<FOnlineSessionSearchResult>(InSearchResult);
 
-			State = EState::ClearDelegates;
+			State = EState::FindSessionByIdCompleted;
 		});
 
 	virtual EContinuance Tick(IOnlineSubsystem* OnlineSubsystem) override
@@ -71,21 +65,34 @@ struct FSessionFindSessionByIdStep : public FTestPipeline::FStep
 		case EState::FindSessionByIdCall:
 		{
 			State = EState::FindSessionByIdCalled;
+			REQUIRE(NamedOnlineSession != nullptr);
+			REQUIRE(NamedOnlineSession->IsValid() == true);
+			REQUIRE((*NamedOnlineSession)->SessionInfo.IsValid() == true);
 
 			bool Result = false;
 			if (bUseOverload)
 			{
-				Result = OnlineSessionPtr->FindSessionById(*SearchingUserId->Get(), NamedOnlineSession->ToSharedRef()->SessionInfo->GetSessionId(), *FriendId->Get(), SessionKey, FindSessionsByIdDelegate);
+				Result = OnlineSessionPtr->FindSessionById(*SearchingUserId->Get(), (*NamedOnlineSession)->SessionInfo->GetSessionId(), *FriendId->Get(), SessionKey, FindSessionsByIdDelegate);
 			}
 			else
 			{
-				Result = OnlineSessionPtr->FindSessionById(*SearchingUserId->Get(), NamedOnlineSession->ToSharedRef()->SessionInfo->GetSessionId(), *FriendId->Get(), FindSessionsByIdDelegate);
+				Result = OnlineSessionPtr->FindSessionById(*SearchingUserId->Get(), (*NamedOnlineSession)->SessionInfo->GetSessionId(), *FriendId->Get(), FindSessionsByIdDelegate);
 			}
 			REQUIRE(Result == true);
 			break;
 		}
 		case EState::FindSessionByIdCalled:
 		{
+			break;
+		}
+		case EState::FindSessionByIdCompleted:
+		{
+			REQUIRE(SearchResult.IsValid() == true);
+			REQUIRE(SearchResult->Session.SessionInfo.IsValid() == true);
+			CHECK((*NamedOnlineSession)->SessionInfo->GetSessionId() == SearchResult->Session.SessionInfo->GetSessionId());
+			StateSaver(MoveTemp(SearchResult));
+
+			State = EState::ClearDelegates;
 			break;
 		}
 		case EState::ClearDelegates:
@@ -109,6 +116,7 @@ protected:
 	TSharedPtr<FNamedOnlineSession>* NamedOnlineSession = nullptr;
 	FString SessionKey = TEXT("");
 	TFunction<void(TSharedPtr<FOnlineSessionSearchResult>)> StateSaver;
+	TSharedPtr<FOnlineSessionSearchResult> SearchResult = nullptr;
 	bool bUseOverload = false;
 	IOnlineSessionPtr OnlineSessionPtr = nullptr;
 };

@@ -31,7 +31,7 @@ struct FSessionFindFriendSessionStep : public FTestPipeline::FStep
 
 	FOnFindFriendSessionCompleteDelegate FindFriendSessionDelegate = FOnFindFriendSessionCompleteDelegate::CreateLambda([this](int32 InLocalUserNum, bool bWasSuccessful, const TArray<FOnlineSessionSearchResult>& InSearchResult)
 		{
-			REQUIRE(State == EState::FindFriendSessionCalled);
+			CHECK(State == EState::FindFriendSessionCalled);
 			CHECK(UserNum == InLocalUserNum);
 			CHECK(bWasSuccessful);
 			CHECK(InSearchResult.Num() > 0);

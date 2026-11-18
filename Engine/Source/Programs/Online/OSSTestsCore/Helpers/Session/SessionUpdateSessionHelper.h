@@ -32,7 +32,7 @@ struct FSessionUpdateSessionStep : public FTestPipeline::FStep
 
 	FOnUpdateSessionCompleteDelegate UpdateSessionDelegate = FOnUpdateSessionCompleteDelegate::CreateLambda([this](FName SessionName, bool bWasSuccessful)
 		{
-			REQUIRE(State == EState::UpdateSessionCalled);
+			CHECK(State == EState::UpdateSessionCalled);
 			CHECK(bWasSuccessful);
 			CHECK(SessionName.ToString() == TestSessionName.ToString());
 

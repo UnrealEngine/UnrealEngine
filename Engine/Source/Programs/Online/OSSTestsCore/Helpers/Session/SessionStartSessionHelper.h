@@ -30,7 +30,7 @@ struct FSessionStartSessionStep : public FTestPipeline::FStep
 
 	FOnStartSessionCompleteDelegate StartSessionDelegate = FOnStartSessionCompleteDelegate::CreateLambda([this](FName InSessionName, bool bWasSuccessful)
 		{
-			REQUIRE(State == EState::StartSessionCalled);
+			CHECK(State == EState::StartSessionCalled);
 			CHECK(bWasSuccessful);
 			CHECK(SessionName.ToString() == InSessionName.ToString());
 	

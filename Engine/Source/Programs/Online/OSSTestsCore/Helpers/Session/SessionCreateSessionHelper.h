@@ -41,12 +41,9 @@ struct FSessionCreateSessionStep : public FTestPipeline::FStep
 
 	FOnCreateSessionCompleteDelegate CreateSessionDelegate = FOnCreateSessionCompleteDelegate::CreateLambda([this](FName SessionName, bool bWasSuccessful)
 	{
-		REQUIRE(State == EState::CreateSessionCalled);
+		CHECK(State == EState::CreateSessionCalled);
 		CHECK(bWasSuccessful);
 		CHECK(SessionName.ToString() == TestSessionName.ToString());
-
-		TSharedPtr<FNamedOnlineSession> NamedOnlineSession = MakeShared<FNamedOnlineSession>(*OnlineSessionPtr->GetNamedSession(TestSessionName));
-		StateSaver(MoveTemp(NamedOnlineSession));
 
 		State = EState::ClearDelegates;
 	});
@@ -89,6 +86,11 @@ struct FSessionCreateSessionStep : public FTestPipeline::FStep
 			case EState::ClearDelegates:
 			{
 				OnlineSessionPtr->ClearOnCreateSessionCompleteDelegate_Handle(OnCreateSessionCompleteDelegateHandle);
+
+				FNamedOnlineSession* CreatedSession = OnlineSessionPtr->GetNamedSession(TestSessionName);
+				REQUIRE(CreatedSession != nullptr);
+				TSharedPtr<FNamedOnlineSession> NamedOnlineSession = MakeShared<FNamedOnlineSession>(*CreatedSession);
+				StateSaver(MoveTemp(NamedOnlineSession));
 
 				State = EState::Done;
 				break;

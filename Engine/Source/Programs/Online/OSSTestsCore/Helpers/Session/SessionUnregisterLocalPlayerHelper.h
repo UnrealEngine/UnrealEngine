@@ -20,7 +20,7 @@ struct FSessionUnregisterLocalPlayerStep : public FTestPipeline::FStep
 
 	FOnUnregisterLocalPlayerCompleteDelegate UnregisterLocalPlayerDelegate = FOnUnregisterLocalPlayerCompleteDelegate::CreateLambda([this](const FUniqueNetId& InPlayer, const bool bWasSuccessful)
 		{
-			REQUIRE(State == EState::UnregisterLocalPlayerCalled);
+			CHECK(State == EState::UnregisterLocalPlayerCalled);
 			CHECK(*Player->Get() == InPlayer);
 			CHECK(bWasSuccessful);
 

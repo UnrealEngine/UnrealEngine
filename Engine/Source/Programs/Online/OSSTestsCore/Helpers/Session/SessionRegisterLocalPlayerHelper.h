@@ -21,7 +21,7 @@ struct FSessionRegisterLocalPlayerStep : public FTestPipeline::FStep
 
 	FOnRegisterLocalPlayerCompleteDelegate RegisterLocalPlayerDelegate = FOnRegisterLocalPlayerCompleteDelegate::CreateLambda([this](const FUniqueNetId& InPlayer, EOnJoinSessionCompleteResult::Type InJoinSessionComplete)
 		{
-			REQUIRE(State == EState::RegisterLocalPlayerCalled);
+			CHECK(State == EState::RegisterLocalPlayerCalled);
 			CHECK(*Player->Get() == InPlayer);
 			CHECK(EOnJoinSessionCompleteResult::Type::Success == InJoinSessionComplete);
 

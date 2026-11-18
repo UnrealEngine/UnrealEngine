@@ -30,7 +30,7 @@ struct FSessionUnregisterPlayerStep : public FTestPipeline::FStep
 
 	FOnUnregisterPlayersCompleteDelegate UnregisterPlayerDelegate = FOnUnregisterPlayersCompleteDelegate::CreateLambda([this](FName SessionName, const TArray<FUniqueNetIdRef>& Players, bool bWasSuccessful)
 		{
-			REQUIRE(State == EState::UnregisterPlayerCalled);
+			CHECK(State == EState::UnregisterPlayerCalled);
 			CHECK(bWasSuccessful);
 			CHECK(SessionName.ToString() == TestSessionName.ToString());
 

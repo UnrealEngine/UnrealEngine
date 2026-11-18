@@ -30,7 +30,7 @@ struct FSessionDestroySessionStep : public FTestPipeline::FStep
 
 	FOnDestroySessionCompleteDelegate DestroySessionDelegate = FOnDestroySessionCompleteDelegate::CreateLambda([this](FName SessionName, bool bWasSuccessful)
 		{
-			REQUIRE(State == EState::DestroySessionCalled);
+			CHECK(State == EState::DestroySessionCalled);
 			CHECK(bWasSuccessful);
 			CHECK(SessionName.ToString() == TestSessionName.ToString());
 

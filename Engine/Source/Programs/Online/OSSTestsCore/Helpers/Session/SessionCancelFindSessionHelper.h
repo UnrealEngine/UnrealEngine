@@ -33,7 +33,7 @@ struct FSessionCancelFindSessionStep : public FTestPipeline::FStep
 
 	FOnCancelFindSessionsCompleteDelegate CancelFindSessionsDelegate = FOnCancelFindSessionsCompleteDelegate::CreateLambda([this](bool bWasSuccessful)
 		{
-			REQUIRE(State == EState::CancelFindSessionCalled);
+			CHECK(State == EState::CancelFindSessionCalled);
 			CHECK(bWasSuccessful);
 
 			State = EState::ClearDelegates;
