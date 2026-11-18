@@ -1003,6 +1003,15 @@ public:
 		return SelectedRevisionId;
 	}
 
+	virtual void SelectInGraph(const FString& InBranchId, const FString& InRevisionId) override
+	{
+		if (!InRevisionId.IsEmpty())
+		{
+			SelectRevision(InBranchId, InRevisionId);
+		}
+		OnSelectedInGraphDelegate.Broadcast(InBranchId, InRevisionId);
+	}
+
 	virtual TSharedRef<ILoreSourceControlBranchExplorerRevisionDetailsController> GetRevisionDetailsController() const override
 	{
 		return RevisionDetailsController;

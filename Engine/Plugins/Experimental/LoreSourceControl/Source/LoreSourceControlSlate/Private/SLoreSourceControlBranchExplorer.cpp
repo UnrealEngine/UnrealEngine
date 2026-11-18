@@ -24,6 +24,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Navigation/SBreadcrumbTrail.h"
@@ -865,6 +866,10 @@ public:
 		BranchRowStyle.SetInactiveBrush(FSlateColorBrush(FStyleColors::SelectParent));
 		BranchRowStyle.SetInactiveHoveredBrush(FSlateColorBrush(FStyleColors::SelectParent));
 
+		SyncedRevisionLinkStyle = FAppStyle::Get().GetWidgetStyle<FHyperlinkStyle>("HoverOnlyHyperlink");
+		SyncedRevisionLinkStyle.TextStyle.SetColorAndOpacity(FStyleColors::AccentBlue);
+		SyncedRevisionLinkStyle.UnderlineStyle.Hovered.TintColor = FStyleColors::AccentBlue;
+
 		ChildSlot
 		[
 			SNew(SVerticalBox)
@@ -1180,7 +1185,15 @@ private:
 		// Buttons pad their content by 6, so a 2 slot padding keeps their content 8 away from the separators
 		TSharedRef<SHorizontalBox> HorizontalBox = SNew(SHorizontalBox);
 		HorizontalBox->AddSlot().AutoWidth().Padding(2.f, 0.f).VAlign(VAlign_Center)[MakeModuleSwitcher()];
-		HorizontalBox->AddSlot().FillWidth(1.f).VAlign(VAlign_Center)[MakeBreadcrumbs()];
+		if (Controller->IsConsolidatedView())
+		{
+			AddSeparator(HorizontalBox);
+			HorizontalBox->AddSlot().FillWidth(1.f).Padding(8.f, 0.f).HAlign(HAlign_Left).VAlign(VAlign_Center)[MakeSyncedBranchIndicator()];
+		}
+		else
+		{
+			HorizontalBox->AddSlot().FillWidth(1.f).VAlign(VAlign_Center)[MakeBreadcrumbs()];
+		}
 		HorizontalBox->AddSlot().AutoWidth().Padding(8.f, 0.f).VAlign(VAlign_Center)[MakeViewSwitcher()];
 		HorizontalBox->AddSlot().AutoWidth().Padding(2.f, 0.f).VAlign(VAlign_Center)[MakeFilterDropDown()];
 		AddSeparator(HorizontalBox);
@@ -1213,7 +1226,7 @@ private:
 
 	TSharedRef<SWidget> MakeModuleSwitcher()
 	{
-		return SNew(SHorizontalBox)
+		TSharedRef<SHorizontalBox> Result = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
@@ -1249,8 +1262,11 @@ private:
 						.ColorAndOpacity(FStyleColors::AccentBlue)
 					]
 				]
-			]
-			+ SHorizontalBox::Slot()
+			];
+
+		if (!Controller->IsConsolidatedView())
+		{
+			Result->AddSlot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			// Spaced like the breadcrumb delimiters
@@ -1260,6 +1276,9 @@ private:
 				.Image(FAppStyle::Get().GetBrush("Icons.ChevronRight"))
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			];
+		}
+
+		return Result;
 	}
 
 	TSharedRef<SWidget> MakeBreadcrumbs()
@@ -1274,6 +1293,43 @@ private:
 				.DelimiterImage(FAppStyle::Get().GetBrush("Icons.ChevronRight"))
 				.TextStyle(FAppStyle::Get(), "NormalText")
 				.Visibility(EVisibility::HitTestInvisible)
+			];
+	}
+
+	/** "Synced to: <branch>@<rev>", a link back to that revision while another branch is viewed */
+	TSharedRef<SWidget> MakeSyncedBranchIndicator()
+	{
+		return SNew(SHorizontalBox)
+			.Visibility(this, &SLoreSourceControlBranchExplorerWidget::GetSyncedBranchIndicatorVisibility)
+			.ToolTipText(this, &SLoreSourceControlBranchExplorerWidget::GetSyncedBranchIndicatorToolTip)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.f, 0.f, 4.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("SyncedBranchIndicator_Label", "Synced to:"))
+			]
+			// Shrinks rather than grows, so a long name ends in an ellipsis and the link stays as wide as its text
+			+ SHorizontalBox::Slot()
+			.FillContentWidth(0.f, 1.f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(this, &SLoreSourceControlBranchExplorerWidget::GetSyncedRevisionText)
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				.Visibility_Lambda([this]() { return IsShowingSyncedRevision() ? EVisibility::Visible : EVisibility::Collapsed; })
+			]
+			+ SHorizontalBox::Slot()
+			.FillContentWidth(0.f, 1.f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SHyperlink)
+				.Style(&SyncedRevisionLinkStyle)
+				.Text(this, &SLoreSourceControlBranchExplorerWidget::GetSyncedRevisionText)
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				.OnNavigate(this, &SLoreSourceControlBranchExplorerWidget::GoToSyncedRevision)
+				.Visibility_Lambda([this]() { return IsShowingSyncedRevision() ? EVisibility::Collapsed : EVisibility::Visible; })
 			];
 	}
 
@@ -1296,6 +1352,12 @@ private:
 				.OnValueChanged_Lambda(
 					[this](ELoreBranchExplorerView InView)
 					{
+						// The graph opens with Revision Details on the synced revision, whatever the history had selected
+						if (InView == ELoreBranchExplorerView::BranchGraph && Controller->GetCurrentView() != ELoreBranchExplorerView::BranchGraph)
+						{
+							const FString RepositoryRoot = Controller->GetRepositoryRoot();
+							Controller->SelectRevision(Controller->GetLocalBranchId(RepositoryRoot), Controller->GetCurrentLocalRevisionId(RepositoryRoot));
+						}
 						Controller->SwitchView(InView);
 					})
 				+ SSegmentedControl<ELoreBranchExplorerView>::Slot(ELoreBranchExplorerView::RevisionHistory)
@@ -2739,26 +2801,32 @@ private:
 
 		if (const TSharedPtr<FLoreBranchExplorerBranchData> Branch = Controller->GetBranchData(InBranchId))
 		{
-			// A row under a collapsed parent can't be selected
-			if (ExpandBranch(InBranchId))
-			{
-				SaveExpandedBranches();
-			}
-			BranchTreeView->SetSelection(Branch, ESelectInfo::Direct);
-			if (!IsBranchTreeShown())
-			{
-				bScrollToSelectedBranchOnExpand = true;
-			}
-			else if (!BranchTreeView->WidgetFromItem(Branch).IsValid())
-			{
-				RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SLoreSourceControlBranchExplorerWidget::ScrollSelectedBranchIntoView));
-			}
+			SelectBranchInTree(Branch.ToSharedRef());
 		}
 
 		// The history would otherwise show another revision than the details once switched to
 		if (!InRevisionId.IsEmpty())
 		{
 			RevisionHistory->ShowRevision(InBranchId, InRevisionId);
+		}
+	}
+
+	/** Selects the given branch's row, expanding its ancestors and scrolling it into view */
+	void SelectBranchInTree(const TSharedRef<FLoreBranchExplorerBranchData>& InBranch)
+	{
+		// A row under a collapsed parent can't be selected
+		if (ExpandBranch(InBranch->Id))
+		{
+			SaveExpandedBranches();
+		}
+		BranchTreeView->SetSelection(InBranch, ESelectInfo::Direct);
+		if (!IsBranchTreeShown())
+		{
+			bScrollToSelectedBranchOnExpand = true;
+		}
+		else if (!BranchTreeView->WidgetFromItem(InBranch).IsValid())
+		{
+			RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SLoreSourceControlBranchExplorerWidget::ScrollSelectedBranchIntoView));
 		}
 	}
 
@@ -2807,6 +2875,63 @@ private:
 		return (Controller->GetLocalRepositoryRoot() == Controller->GetRepositoryRoot())
 			? EVisibility::Visible
 			: EVisibility::Collapsed;
+	}
+
+	EVisibility GetSyncedBranchIndicatorVisibility() const
+	{
+		return !Controller->GetLocalBranchId(Controller->GetRepositoryRoot()).IsEmpty()
+			? EVisibility::Visible
+			: EVisibility::Collapsed;
+	}
+
+	/** The synced branch is viewed, and in the graph Revision Details have its synced revision selected */
+	bool IsShowingSyncedRevision() const
+	{
+		const FString RepositoryRoot = Controller->GetRepositoryRoot();
+		if (Controller->GetSelectedBranchId() != Controller->GetLocalBranchId(RepositoryRoot))
+		{
+			return false;
+		}
+		return Controller->GetCurrentView() != ELoreBranchExplorerView::BranchGraph
+			|| Controller->GetSelectedRevisionId() == Controller->GetCurrentLocalRevisionId(RepositoryRoot);
+	}
+
+	/** The local branch and its synced revision, which on a personal branch is its sync point */
+	FText GetSyncedRevisionText() const
+	{
+		const FString RepositoryRoot = Controller->GetRepositoryRoot();
+		return FText::Format(LOCTEXT("SyncedBranchIndicator_Revision", "{0}@{1}"),
+			Controller->GetBranchDisplayName(RepositoryRoot, Controller->GetLocalBranchId(RepositoryRoot)),
+			FText::AsNumber(Controller->GetRevisionNumber(Controller->GetCurrentLocalRevisionId(RepositoryRoot)), &FNumberFormattingOptions::DefaultNoGrouping()));
+	}
+
+	FText GetSyncedBranchIndicatorToolTip() const
+	{
+		return IsShowingSyncedRevision()
+			? FText::Format(LOCTEXT("SyncedBranchIndicator_SyncedTooltip", "Your local files are synced to {0}."), GetSyncedRevisionText())
+			: FText::Format(LOCTEXT("SyncedBranchIndicator_LinkTooltip", "Go to synced revision {0}."), GetSyncedRevisionText());
+	}
+
+	/** Views the local branch with its synced revision selected, brought into sight by the current view */
+	void GoToSyncedRevision()
+	{
+		const FString RepositoryRoot = Controller->GetRepositoryRoot();
+		const FString LocalBranchId = Controller->GetLocalBranchId(RepositoryRoot);
+		const FString LocalRevisionId = Controller->GetCurrentLocalRevisionId(RepositoryRoot);
+
+		// As a click on the revision in the graph, which is then focused on it
+		if (Controller->GetCurrentView() == ELoreBranchExplorerView::BranchGraph)
+		{
+			Controller->SelectInGraph(LocalBranchId, LocalRevisionId);
+			FocusRevisionInGraph(LocalBranchId, LocalRevisionId);
+			return;
+		}
+
+		Controller->ShowRevisionInView(ELoreBranchExplorerView::RevisionHistory, LocalBranchId, LocalRevisionId);
+		if (const TSharedPtr<FLoreBranchExplorerBranchData> LocalBranch = Controller->GetBranchData(LocalBranchId))
+		{
+			SelectBranchInTree(LocalBranch.ToSharedRef());
+		}
 	}
 
 	EVisibility GetBranchExplorerViewVisibility() const
@@ -2932,6 +3057,7 @@ private:
 	/** We hold the STreeView reference to update it when refresh is needed */
 	TSharedPtr<STreeView<TSharedPtr<FLoreBranchExplorerBranchData>>> BranchTreeView;
 	FTableRowStyle BranchRowStyle;
+	FHyperlinkStyle SyncedRevisionLinkStyle;
 	/** Scrolls the tree horizontally when a deep hierarchy grows wider than the panel */
 	TSharedPtr<SScrollBox> BranchTreeScrollBox;
 	/** Scrolls the tree vertically, which the tree no longer does on its own */

@@ -266,6 +266,8 @@ public:
 	virtual void SelectRevision(const FString& InBranchId, const FString& InRevisionId) = 0;
 	virtual FString GetSelectedRevisionBranchId() const = 0;
 	virtual FString GetSelectedRevisionId() const = 0;
+	/** Views the given branch with the given revision selected, empty for the branch itself, as a click on it in the graph does; the graph is not told */
+	virtual void SelectInGraph(const FString& InBranchId, const FString& InRevisionId) = 0;
 
 	virtual TSharedRef<ILoreSourceControlBranchExplorerRevisionDetailsController> GetRevisionDetailsController() const = 0;
 

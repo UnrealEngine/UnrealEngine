@@ -1287,13 +1287,7 @@ public:
 				return;
 			}
 
-			// Not a highlight, which would focus the graph again on the branch
-			SetSelectedBranch(BranchId);
-			if (!RevisionId.IsEmpty())
-			{
-				SelectRevision(BranchId, RevisionId);
-			}
-			OnSelectedInGraphDelegate.Broadcast(BranchId, RevisionId);
+			SelectInGraph(BranchId, RevisionId);
 		}
 		else
 		{
@@ -1724,6 +1718,17 @@ public:
 	virtual FString GetSelectedRevisionId() const override
 	{
 		return SelectedRevisionId;
+	}
+
+	virtual void SelectInGraph(const FString& InBranchId, const FString& InRevisionId) override
+	{
+		// Not a highlight, which would focus the graph again on the branch
+		SetSelectedBranch(InBranchId);
+		if (!InRevisionId.IsEmpty())
+		{
+			SelectRevision(InBranchId, InRevisionId);
+		}
+		OnSelectedInGraphDelegate.Broadcast(InBranchId, InRevisionId);
 	}
 
 	virtual TSharedRef<ILoreSourceControlBranchExplorerRevisionDetailsController> GetRevisionDetailsController() const override
