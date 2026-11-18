@@ -38,6 +38,8 @@ void FSlateOpenGLTexture::Init( GLenum InTexFormat, const TArray<uint8>& Texture
 	glTexImage2D( GL_TEXTURE_2D, 0, TexFormat, SizeX, SizeY, 0, Format, GL_UNSIGNED_INT_8_8_8_8_REV, TextureData.GetData() );
 	bHasPendingResize = false;
 	CHECK_GL_ERRORS;
+	// Flush uploads before viewport contexts consume the shared texture.
+	glFlush();
 #if PLATFORM_MAC
 	UnlockGLContext([NSOpenGLContext currentContext]);
 #endif

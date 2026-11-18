@@ -10,9 +10,9 @@
 
 #if PLATFORM_WINDOWS
 // buffers
-extern PFNGLGENBUFFERSARBPROC				glGenBuffers;				
-extern PFNGLBINDBUFFERARBPROC				glBindBuffer;	
-extern PFNGLBUFFERDATAARBPROC				glBufferData;	
+extern PFNGLGENBUFFERSARBPROC				glGenBuffers;
+extern PFNGLBINDBUFFERARBPROC				glBindBuffer;
+extern PFNGLBUFFERDATAARBPROC				glBufferData;
 extern PFNGLDELETEBUFFERSARBPROC			glDeleteBuffers;
 extern PFNGLMAPBUFFERARBPROC				glMapBuffer;
 extern PFNGLUNMAPBUFFERARBPROC				glUnmapBuffer;
@@ -71,6 +71,7 @@ extern PFNGLISVERTEXARRAYPROC 				glIsVertexArray;
 	EnumMacro(PFNGLDELETETEXTURESPROC,glDeleteTextures) \
 	EnumMacro(PFNGLDISABLEPROC,glDisable) \
 	EnumMacro(PFNGLENABLEPROC,glEnable) \
+	EnumMacro(PFNGLFLUSHPROC,glFlush) \
 	EnumMacro(PFNGLGENTEXTURESPROC,glGenTextures) \
 	EnumMacro(PFNGLGETERRORPROC,glGetError) \
 	EnumMacro(PFNGLPIXELSTOREIPROC,glPixelStorei) \
