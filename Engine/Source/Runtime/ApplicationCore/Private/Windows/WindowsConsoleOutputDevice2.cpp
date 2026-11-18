@@ -34,6 +34,8 @@
 #include <uxtheme.h>
 #include "Windows/HideWindowsPlatformTypes.h"
 
+#include <atomic>
+
 class FWindowsConsoleOutputDevice2::FConsoleWindow
 {
 public:
@@ -95,25 +97,28 @@ public:
 		// Create Event used to trigger update in log window thread
 		DirtyEvent = CreateEvent(NULL, false, false, NULL);
 
-		// Can't remove this in dtor since it happens after OnExit delegate is destroyed`
-		FCoreDelegates::OnExit.AddLambda([this]
+		// Can't remove this in dtor since it happens after OnExit delegate is destroyed. Callback shares bAlive to know if the window is still around
+		FCoreDelegates::OnExit.AddLambda([this, bAliveRef = bAlive]
 			{
-				bool bSaveIni = bIsVisible;
-				//bIsVisible = false;
-				if (bSaveIni)
+				if (*bAliveRef && bIsVisible)
 					Owner->SaveToINI();
 			});
 	}
 
 	~FConsoleWindow()
 	{
-		FTrackedActivity::UnregisterEventListener();
+		*bAlive = false;
 
-		bExiting = true;
-		PostMessageW(MainHwnd, WM_CLOSE, 0, 0);
-		WaitForSingleObject(Thread, 3000);
-		CloseHandle(Thread);
-		Thread = nullptr;
+		// Window thread owns the window and the tracked activity listener and cleans them up when it sees bExiting
+		if (Thread)
+		{
+			bExiting = true;
+			SetEvent(DirtyEvent);
+			PostThreadMessageW(GetThreadId(Thread), WM_QUIT, 0, 0); // Gets the thread out of modal loops (menu, window move/size) that don't look at bExiting
+			WaitForSingleObject(Thread, INFINITE); // Thread uses this object, so it must be gone before we continue
+			CloseHandle(Thread);
+			Thread = nullptr;
+		}
 
 		CloseHandle(DirtyEvent);
 
@@ -123,9 +128,22 @@ public:
 
 	void AddLogEntry(const FStringView& Text, ELogVerbosity::Type Verbosity, const class FName& Category, double Time, uint16 InTextAttribute)
 	{
-		FScopeLock _(&NewLogEntriesCs);
-		NewLogEntries.Add({FString(Text), Verbosity, Category, Time, InTextAttribute});
-		SetEvent(DirtyEvent);
+		// This is called from the threads that log so it must be cheap and never wait on the window.
+		// The string is allocated outside the lock and the lock is only held for the time it takes to add the entry to an array
+		NewLogEntry Entry{FString(Text), Verbosity, Category, Time, InTextAttribute};
+		bool bWasEmpty;
+		{
+			FScopeLock _(&NewLogEntriesCs);
+			if (NewLogEntries.Num() >= LogHistoryMaxSize) // Window thread is not keeping up, don't let memory grow unbounded
+			{
+				++DroppedLogEntries;
+				return;
+			}
+			bWasEmpty = NewLogEntries.IsEmpty();
+			NewLogEntries.Add(MoveTemp(Entry));
+		}
+		if (bWasEmpty) // Window thread only needs to be told once that there is something to pick up
+			SetEvent(DirtyEvent);
 	}
 
 	// Light 0 = none, 1 = Red, 2 = Yellow, 3 = Green
@@ -208,6 +226,10 @@ public:
 		WndClassEx.lpszClassName = TEXT("FScrollBar");
 		ATOM ScrollBarClassAtom = RegisterClassEx(&WndClassEx);
 
+		WndClassEx.lpfnWndProc = &StaticLogHwndWndProc;
+		WndClassEx.lpszClassName = TEXT("FLogView");
+		ATOM LogViewClassAtom = RegisterClassEx(&WndClassEx);
+
 		NONCLIENTMETRICS NonClientMetrics;
 		NonClientMetrics.cbSize = sizeof(NonClientMetrics);
 		SystemParametersInfo(SPI_GETNONCLIENTMETRICS, sizeof(NonClientMetrics), &NonClientMetrics, 0);
@@ -241,10 +263,8 @@ public:
 		ClearLogButtonHwnd = CreateWindow2(WC_BUTTON, TEXT("Clear Log"), 0, Font, 0, 0, 0, 0, ID_CLEARLOGBUTTON);
 		CheckpointButtonHwnd = CreateWindow2(WC_BUTTON, TEXT("Log CHECKPOINT0"), 0, Font, 0, 0, 0, 0, ID_ADDCHECKPOINTBUTTON);
 
-		DWORD LogHwndStyle = LBS_NOINTEGRALHEIGHT | LBS_EXTENDEDSEL | LBS_WANTKEYBOARDINPUT | LBS_NOTIFY | LBS_HASSTRINGS | LBS_OWNERDRAWFIXED;
-		LogHwnd = CreateWindow2(WC_LISTBOX, NULL, LogHwndStyle, LogFont, 0, 0, 1, 1, ID_LOG);
+		LogHwnd = CreateWindow2(MAKEINTATOM(LogViewClassAtom), NULL, 0, 0, 0, 0, 1, 1, ID_LOG);
 		SetWindowLongPtr(LogHwnd, GWLP_USERDATA, (LONG_PTR)this);
-		LogHwndWndProcPtr = (WNDPROC)SetWindowLongPtr(LogHwnd, GWLP_WNDPROC, (LONG_PTR)StaticLogHwndWndProc);
 
 		const TCHAR* ScrollBarClassName = MAKEINTATOM(ScrollBarClassAtom);
 		LogScrollHwnd = CreateWindow2(ScrollBarClassName, NULL, SBS_VERT, 0);
@@ -295,7 +315,8 @@ public:
 		uint64 lastSeconds = 0;
 		bool bLoop = true;
 		bool bWasVisible = false;
-		while (bLoop)
+		double NextLogHandleTime = 0;
+		while (bLoop && !bExiting)
 		{
 			if (bWasVisible != bIsVisible)
 			{
@@ -323,8 +344,12 @@ public:
 				UpdateTime(seconds);
 			}
 
-			DWORD Timeout = 200;
-			DWORD WaitResult = MsgWaitForMultipleObjects(1, &DirtyEvent, false, Timeout, QS_ALLINPUT);
+			// New log entries are picked up at most once every 15ms. That way lots of logging turns in to few big batches
+			// and few repaints instead of waking up and repainting for every entry. Event stays set while we don't wait on it
+			double TimeUntilLogHandle = NextLogHandleTime - FPlatformTime::Seconds();
+			bool bWaitForLog = TimeUntilLogHandle <= 0;
+			DWORD Timeout = bWaitForLog ? 200 : DWORD(TimeUntilLogHandle * 1000.0) + 1;
+			DWORD WaitResult = MsgWaitForMultipleObjects(bWaitForLog ? 1 : 0, &DirtyEvent, false, Timeout, QS_ALLINPUT);
 
 			{
 				typedef UINT(WINAPI* LPGetDpiForWindow)(HWND Hwnd);
@@ -375,8 +400,7 @@ public:
 								UpdateFont(A.StatusHwnd, Font);
 						}
 
-						UpdateFont(LogHwnd, LogFont);
-						SendMessageW(LogHwnd, LB_SETITEMHEIGHT, 0, MAKELPARAM(LogFontHeight, 0));
+						SetTopVisible(bAutoScrollLog ? MAX_int32 : LogViewTop); // Line height has changed
 
 						WindowBorderPen = CreatePen(PS_INSIDEFRAME, int(ceil(DpiScale)), BorderColor);
 					}
@@ -388,7 +412,8 @@ public:
 
 			HandleActivityModifications();
 
-			HandleNewLogEntries();
+			if (bWaitForLog && HandleNewLogEntries())
+				NextLogHandleTime = FPlatformTime::Seconds() + 0.015;
 
 			MSG Msg;
 			while (PeekMessage(&Msg, NULL, 0, 0, PM_REMOVE))
@@ -400,16 +425,22 @@ public:
 				}
 				if (Msg.message == WM_QUIT)
 				{
-					DestroyWindow(MainHwnd);
-					DeleteObject(LogFont);
-					DeleteObject(Font);
-					UnregisterClass(WindowClassName, HInstance);
-					MainHwnd = 0;
 					bLoop = false;
 					break;
 				}
 			}
 		}
+
+		// Registered by this thread above, so always registered here
+		FTrackedActivity::UnregisterEventListener();
+
+		DestroyWindow(MainHwnd);
+		DeleteObject(LogFont);
+		DeleteObject(Font);
+		UnregisterClass(WindowClassName, HInstance);
+		UnregisterClass(ScrollBarClassName, HInstance);
+		UnregisterClass(MAKEINTATOM(LogViewClassAtom), HInstance);
+		MainHwnd = 0;
 
 		DestroyColors();
 
@@ -417,7 +448,8 @@ public:
 		{
 			Owner->SaveToINI();
 
-			FWindowsPlatformMisc::CallGracefulTerminationHandler();
+			if (!bExiting) // Window was closed by the user, not by the output device being destroyed
+				FWindowsPlatformMisc::CallGracefulTerminationHandler();
 		}
 		else if (!bExiting)
 		{
@@ -432,7 +464,7 @@ public:
 	void CreateColors()
 	{
 		BorderColor = RGB(0,0,0);
-		COLORREF LogBackgroundColor = RGB(0, 0, 0);
+		LogBackgroundColor = RGB(0, 0, 0);
 		switch (ConsoleColor)
 		{
 		default:
@@ -738,9 +770,6 @@ public:
 
 	void UpdateSize(int32 ClientWidth, int32 ClientHeight, bool bRedraw)
 	{
-		if (bRedraw)
-			SendMessageW(LogHwnd, WM_SETREDRAW, false, 0);
-
 		int32 Flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
 		if (!bRedraw)
 			Flags |= SWP_NOREDRAW;
@@ -789,9 +818,6 @@ public:
 		SetWindowPosScale(LogScrollHwnd, 0, ClientWidth - 26, LogTop, 19, LogHeight, Flags);
 		SetWindowPosScale(CommandHwnd, 0, 8, CommandY, ClientWidth - ButtonWidth - 20, 20, CommandFlags);
 		SetWindowPosScale(RunCommandHwnd, 0, ClientWidth - ButtonWidth - 7, CommandY - 1, ButtonWidth, 22, CommandFlags);
-
-		if (bRedraw)
-			SendMessageW(LogHwnd, WM_SETREDRAW, true, 0);
 	}
 
 	int32 UpdateActivityPositions(int32 ClientWidth, int32 ClientHeight, bool bRedraw)
@@ -824,14 +850,68 @@ public:
 
 	struct LogEntry;
 
-	int32 AddEntryToLogHwnd(LogEntry& E, int32 LogVirtualIndex)
+	// The log window is a virtual list. Log holds all lines, LogView holds the ids of the lines that pass the filters and
+	// only the rows on screen are ever formatted/drawn. Adding and removing lines is O(1) and touches no window state.
+	// A line id is LogIndexOffset + index in Log, so ids stay valid when old lines are removed from the front of Log.
+
+	int32 ToLogIndex(uint32 Line) const
 	{
-		for (const ELogVerbosity::Type Verbosity : IncludeVerbosity)
-			if (E.Verbosity != Verbosity)
-				return -1;
-		for (const ELogVerbosity::Type Verbosity : ExcludeVerbosity)
-			if (E.Verbosity == Verbosity)
-				return -1;
+		return int32(Line - LogIndexOffset); // Negative if line has been removed
+	}
+
+	// Returns first row in LogView with a line id that is not before Line (LogView.Num() if there is none)
+	int32 FindLogViewRow(uint32 Line) const
+	{
+		int32 LogIndex = ToLogIndex(Line);
+		int32 First = 0;
+		int32 Count = LogView.Num();
+		while (Count > 0)
+		{
+			int32 Half = Count / 2;
+			if (ToLogIndex(LogView[First + Half]) < LogIndex)
+			{
+				First += Half + 1;
+				Count -= Half + 1;
+			}
+			else
+				Count = Half;
+		}
+		return First;
+	}
+
+	// Number of rows that fit entirely in the log window
+	int32 GetLogPageSize() const
+	{
+		RECT Rect;
+		GetClientRect(LogHwnd, &Rect);
+		return FMath::Max(int32(Rect.bottom) / LogFontHeight, 1);
+	}
+
+	// Returns row in LogView at client y position, -1 if there is no line there
+	int32 GetLogRowFromY(int32 Y) const
+	{
+		int32 Row = LogViewTop + Y / LogFontHeight;
+		return Y >= 0 && Row < LogView.Num() ? Row : -1;
+	}
+
+	bool IsLogLineSelected(uint32 Line) const
+	{
+		if (!bLogHasSelection)
+			return false;
+		int32 Anchor = ToLogIndex(LogSelAnchor);
+		int32 Caret = ToLogIndex(LogSelCaret);
+		int32 LogIndex = ToLogIndex(Line);
+		return LogIndex >= FMath::Min(Anchor, Caret) && LogIndex <= FMath::Max(Anchor, Caret);
+	}
+
+	bool PassesLogFilter(const LogEntry& E)
+	{
+		if (!IncludeVerbosity.IsEmpty() && !IncludeVerbosity.Contains(E.Verbosity))
+			return false;
+		if (ExcludeVerbosity.Contains(E.Verbosity))
+			return false;
+		if (IncludeFilter.IsEmpty() && ExcludeFilter.IsEmpty()) // No text filters, no need to format the line
+			return true;
 
 		TStringBuilder<1024> OutString;
 		CreateLogEntryText(OutString, E, true);
@@ -839,96 +919,84 @@ public:
 		const TCHAR* Str = *OutString;
 		for (const FString& I : IncludeFilter)
 			if (FCString::Stristr(Str, *I) == 0)
-				return -1;
+				return false;
 		for (const FString& I : ExcludeFilter)
 			if (FCString::Stristr(Str, *I) != 0)
-				return -1;
-		AddedEntryLogVirtualIndex = LogVirtualIndex;
-		const TCHAR* Empty = TEXT("");
-		int32 ItemIndex = IntCastChecked<int32>(SendMessageW(LogHwnd, LB_ADDSTRING, 0, (LPARAM)Empty));
-		SendMessageW(LogHwnd, LB_SETITEMDATA, ItemIndex, LogVirtualIndex);
-		AddedEntryLogVirtualIndex = -1;
-		return ItemIndex;
+				return false;
+		return true;
 	}
 
+	void AddLogLine(LogEntry&& E)
+	{
+		if (Log.Num() == LogHistoryMaxSize)
+			RemoveOldestLogLines(1);
+		if (PassesLogFilter(E))
+			LogView.Add(LogIndexOffset + Log.Num());
+		Log.Add(MoveTemp(E));
+	}
+
+	// Note, LogViewTop follows the lines and can be negative after this if the top line was removed. Caller needs to handle that
+	void RemoveOldestLogLines(int32 Count)
+	{
+		Log.PopFront(Count);
+		LogIndexOffset += Count;
+		int32 Removed = 0;
+		while (Removed != LogView.Num() && ToLogIndex(LogView[Removed]) < 0)
+			++Removed;
+		if (!Removed)
+			return;
+		LogView.PopFront(Removed);
+		LogViewTop -= Removed;
+	}
+
+	// Rebuilds the view. Needed when filters have changed
 	void RefreshLogHwnd()
 	{
-		int32 SelectedLogIndex = -1;
-		int32 SelectedItemOffsetFromTop = 0;
-		if (SendMessageW(LogHwnd, LB_GETSELCOUNT, 0, 0) == 1)
+		// Keep the caret line at the same place on screen if it is still there after the refresh
+		int32 CaretOffsetFromTop = bLogHasSelection ? FindLogViewRow(LogSelCaret) - LogViewTop : 0;
+
+		LogView.Reset();
+		uint32 Line = LogIndexOffset;
+		for (const LogEntry& E : Log)
 		{
-			int32 SelectedItemIndex = -1;
-			SendMessageW(LogHwnd, LB_GETSELITEMS, 1, (LPARAM)&SelectedItemIndex);
-			SelectedLogIndex = IntCastChecked<int32>(SendMessageW(LogHwnd, LB_GETITEMDATA, SelectedItemIndex, 0) - LogIndexOffset);
-			SelectedItemOffsetFromTop = IntCastChecked<int32>(SelectedItemIndex - SendMessageW(LogHwnd, LB_GETTOPINDEX, 0, 0));
+			if (PassesLogFilter(E))
+				LogView.Add(Line);
+			++Line;
 		}
 
-		LogIndexOffset = 0;
-
-		SendMessageW(LogHwnd, WM_SETREDRAW, false, 0);
-		SendMessageW(LogHwnd, LB_RESETCONTENT, 0, 0);
-		SendMessageW(LogHwnd, LB_INITSTORAGE, Log.Num(), Log.Num()*256);
-		int32 NewSelectedItemIndex = -1;
-		int32 LogIndex = 0;
-		for (LogEntry& E : Log)
-		{
-			int32 ItemIndex = AddEntryToLogHwnd(E, LogIndex);
-			if (LogIndex == SelectedLogIndex)
-				NewSelectedItemIndex = ItemIndex;
-			++LogIndex;
-		}
-
-		int32 ScrollPos = -1;
-		if (NewSelectedItemIndex != -1)
-		{
-			ScrollPos = NewSelectedItemIndex - SelectedItemOffsetFromTop;
-			SetTopVisible(ScrollPos, false);
-			SendMessageW(LogHwnd, LB_SETSEL, true, NewSelectedItemIndex);
-		}
+		int32 CaretRow = bLogHasSelection ? FindLogViewRow(LogSelCaret) : LogView.Num();
+		if (CaretRow != LogView.Num() && LogView[CaretRow] == LogSelCaret)
+			SetTopVisible(CaretRow - CaretOffsetFromTop);
 		else
 			ScrollToBottom();
-
-		RedrawLogScrollbar();
-
-		SendMessageW(LogHwnd, WM_SETREDRAW, true, 0);
-		RedrawWindow(LogScrollHwnd, NULL, NULL, RDW_INVALIDATE);
 	}
 
-	void ClearSelection()
+	// Moves caret to row and selects it (or everything between anchor and row if bExtend is set). Scrolls row in to view
+	void SelectLogRow(int32 Row, bool bExtend)
 	{
-		TArray<int> SelectedItems;
-		GetSelectedItems(SelectedItems);
-		for (int SelectedItem : SelectedItems)
-			SendMessageW(LogHwnd, LB_SETSEL, false, SelectedItem);;
+		if (LogView.IsEmpty())
+			return;
+		Row = FMath::Clamp(Row, 0, LogView.Num() - 1);
+		LogSelCaret = LogView[Row];
+		if (!bExtend || !bLogHasSelection)
+			LogSelAnchor = LogSelCaret;
+		bLogHasSelection = true;
+		bAutoScrollLog = false;
+
+		int32 PageSize = GetLogPageSize();
+		SetTopVisible(Row < LogViewTop ? Row : FMath::Max(LogViewTop, Row - PageSize + 1));
 	}
 
 	void ScrollToBottom()
 	{
-		int32 ItemCount = (int)SendMessageW(LogHwnd, LB_GETCOUNT, 0, 0);
-
-		// This is here just to force last selection to be at the bottom
-		SendMessageW(LogHwnd, LB_SETSEL, true, ItemCount - 1);
-		SendMessageW(LogHwnd, LB_SETSEL, false, ItemCount - 1);
-		SetTopVisible(ItemCount - 1, true); // Using post to remove weird glitches with smooth scrolling
-	}
-
-	void SuspendAddingEntries()
-	{
-		bSuspendAddingEntries = true;
-	}
-
-	void ResumeAddingEntries()
-	{
-		if (!bSuspendAddingEntries)
-			return;
-		bSuspendAddingEntries = false;
-		SetEvent(DirtyEvent);
+		SetTopVisible(MAX_int32);
 	}
 
 	static LRESULT CALLBACK StaticLogHwndWndProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 	{
-		FConsoleWindow* ThisPtr = (FConsoleWindow*)GetWindowLongPtr(hWnd, GWLP_USERDATA);
-		return ThisPtr->LogHwndWndProc(hWnd, Msg, wParam, lParam);
+		if (FConsoleWindow* ThisPtr = (FConsoleWindow*)GetWindowLongPtr(hWnd, GWLP_USERDATA))
+			return ThisPtr->LogHwndWndProc(hWnd, Msg, wParam, lParam);
+		return DefWindowProc(hWnd, Msg, wParam, lParam);
 	}
 
 	static LRESULT CALLBACK StaticCommandHwndWndProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
@@ -964,7 +1032,7 @@ public:
 	{
 		int32 ButtonHeight = ClientRect.right + ToScale(1);
 
-		int32 TotalCount = (int)SendMessageW(LogHwnd, LB_GETCOUNT, 0, 0);
+		int32 TotalCount = LogView.Num();
 		int32 PageSize = ClientRect.bottom / LogFontHeight;
 
 		int32 TotalScrollCount = TotalCount - PageSize;
@@ -975,7 +1043,7 @@ public:
 		if (TotalScrollCount <= 0)
 			return;
 
-		int32 TopVisible = IntCastChecked<int32>(SendMessageW(LogHwnd, LB_GETTOPINDEX, 0, 0));
+		int32 TopVisible = LogViewTop;
 
 		int32 ThumbHeight = FMath::Max((PageSize * ScrollHeight) / TotalCount, int32(ButtonHeight));
 
@@ -993,36 +1061,46 @@ public:
 	{
 		int32 ButtonHeight = ClientRect.right + ToScale(1);
 
-		int32 TotalCount = (int)SendMessageW(LogHwnd, LB_GETCOUNT, 0, 0);
+		int32 TotalCount = LogView.Num();
 		int32 PageSize = ClientRect.bottom / LogFontHeight;
 
 		int32 TotalScrollCount = TotalCount - PageSize;
 		int32 ScrollHeight = ClientRect.bottom - ButtonHeight * 2;
 
+		if (TotalScrollCount <= 0)
+			return 0;
+
 		int32 ThumbHeight = FMath::Max((PageSize * ScrollHeight) / TotalCount, int32(ButtonHeight));
 
 		int32 MoveSpace = ScrollHeight - ThumbHeight;
+		if (MoveSpace <= 0)
+			return 0;
 
 		return FMath::FloorToInt((float)(ThumbPos - ButtonHeight) * (float)TotalScrollCount / (float)MoveSpace);
 	}
 
-	void SetTopVisible(int32 TopVisible, bool ShouldPost)
+	// Sets the row shown at the top of the log window (clamped so the last page stays full) and redraws log and scrollbar
+	// Hides the tip showing the cut off part of a hovered line
+	void HideLogTip()
 	{
-		SetWindowPos(TipHwnd, MainHwnd, 1, 1, 1, 1, SWP_NOACTIVATE|SWP_NOSENDCHANGING|SWP_NOZORDER|SWP_NOOWNERZORDER);
-		if (ShouldPost)
-			PostMessageW(LogHwnd, LB_SETTOPINDEX, TopVisible, 0);
-		else
-			SendMessageW(LogHwnd, LB_SETTOPINDEX, TopVisible, 0);
+		if (!bTipVisible)
+			return;
+		bTipVisible = false;
+		SetWindowPos(TipHwnd, MainHwnd, 1, 1, 1, 1, SWP_NOACTIVATE | SWP_NOSENDCHANGING | SWP_NOZORDER | SWP_NOOWNERZORDER);
+	}
+
+	void SetTopVisible(int32 TopVisible)
+	{
+		HideLogTip();
+		LogViewTop = FMath::Clamp(TopVisible, 0, FMath::Max(LogView.Num() - GetLogPageSize(), 0));
+		InvalidateRect(LogHwnd, NULL, false);
+		RedrawLogScrollbar();
 	}
 
 	void MoveTopVisible(const RECT& Rect, int32 Offset)
 	{
 		bAutoScrollLog = false;
-		int32 TopVisible = IntCastChecked<int32>(SendMessageW(LogHwnd, LB_GETTOPINDEX, 0, 0));
-		int32 PageSize = Rect.bottom / LogFontHeight;
-		TopVisible = FMath::Max(0, TopVisible + Offset);
-		SetTopVisible(TopVisible, false);
-		RedrawWindow(LogScrollHwnd, NULL, NULL, RDW_INVALIDATE);
+		SetTopVisible(LogViewTop + Offset);
 	}
 
 	int32 HandleMouseWheel(WPARAM wParam)
@@ -1125,7 +1203,7 @@ public:
 			{
 				LogScrollGrabPos = Y - ThumbPos;
 				SetCapture(hWnd);
-				SuspendAddingEntries();
+				bAutoScrollLog = false;
 				break;
 			}
 			if (Y <= ThumbPos)
@@ -1145,7 +1223,6 @@ public:
 		}
 		case WM_LBUTTONUP:
 			ReleaseCapture();
-			ResumeAddingEntries();
 			LogScrollGrabPos = -1;
 			break;
 
@@ -1157,9 +1234,7 @@ public:
 
 				int32 Y = HIWORD(lParam);
 				int32 ThumbPos = Y - LogScrollGrabPos;
-				int32 TopVisible = GetTopVisible(ThumbPos, Rect);
-				SetTopVisible(TopVisible, false);
-				RedrawWindow(hWnd, NULL, NULL, RDW_INVALIDATE);
+				SetTopVisible(GetTopVisible(ThumbPos, Rect));
 			}
 			break;
 
@@ -1295,46 +1370,38 @@ public:
 	void EnableAutoScroll()
 	{
 		bAutoScrollLog = true;
-		ClearSelection();
+		bLogHasSelection = false;
 		ScrollToBottom();
-		RedrawWindow(LogHwnd, NULL, NULL, RDW_ERASE | RDW_INVALIDATE);
-		RedrawLogScrollbar();
 	}
 
 	void ClearLog()
 	{
-		LogIndexOffset = 0;
+		LogIndexOffset += Log.Num(); // Keep line ids unique
 		Log.Reset();
-		RefreshLogHwnd();
+		LogView.Reset();
+		bLogHasSelection = false;
+		SetTopVisible(0);
 		CheckpointIndex = 0;
 		SetDlgItemText(MainHwnd, ID_ADDCHECKPOINTBUTTON, TEXT("Log CHECKPOINT0"));
 	}
 
-	int32 GetSelectedItems(TArray<int>& OutSelectedItems)
-	{
-		int32 SelectionCount = IntCastChecked<int32>(SendMessageW(LogHwnd, LB_GETSELCOUNT, 0, 0));
-		OutSelectedItems.SetNum(SelectionCount);
-		SendMessageW(LogHwnd, LB_GETSELITEMS, SelectionCount, (LPARAM)OutSelectedItems.GetData());
-		return SelectionCount;
-	}
-
 	void CopySelectionToClipboard()
 	{
-		TArray<int> SelectedItems;
-		int32 SelectionCount = GetSelectedItems(SelectedItems);
-		if (!SelectionCount)
+		if (!bLogHasSelection)
 			return;
-		TArray<TCHAR> Buffer;
+		int32 FirstLogIndex = FMath::Max(FMath::Min(ToLogIndex(LogSelAnchor), ToLogIndex(LogSelCaret)), 0);
+		int32 LastLogIndex = FMath::Max(ToLogIndex(LogSelAnchor), ToLogIndex(LogSelCaret));
 		TStringBuilder<512> StringBuilder;
-		for (int32 I = 0; I != SelectionCount; ++I)
+		for (int32 Row = FindLogViewRow(LogIndexOffset + FirstLogIndex); Row < LogView.Num(); ++Row)
 		{
-			int32 Index = SelectedItems[I];
-			int32 LogIndex = IntCastChecked<int32>(SendMessageW(LogHwnd, LB_GETITEMDATA, Index, 0) - LogIndexOffset);
+			int32 LogIndex = ToLogIndex(LogView[Row]);
+			if (LogIndex > LastLogIndex)
+				break;
 			StringBuilder.Append(Log[LogIndex].String);
 			StringBuilder.Append(TEXT("\r\n"));
 		}
-
-		FWindowsPlatformApplicationMisc::ClipboardCopy(*StringBuilder);
+		if (StringBuilder.Len())
+			FWindowsPlatformApplicationMisc::ClipboardCopy(*StringBuilder);
 	}
 
 	void UpdateIncludeFilter(const TCHAR* Str)
@@ -1358,12 +1425,77 @@ public:
 		case WM_MOUSEWHEEL:
 			return HandleMouseWheel(wParam);
 
+		case WM_ERASEBKGND: // WM_PAINT covers every pixel
+			return 1;
+
+		case WM_GETDLGCODE: // Prevent IsDialogMessage from eating the keys we use
+			return DLGC_WANTARROWS | DLGC_WANTCHARS;
+
+		case WM_PAINT:
+		{
+			// Only the lines on screen are formatted and drawn. Each line is drawn with one opaque ExtTextOut so there is no flicker
+			PAINTSTRUCT Ps;
+			HDC Hdc = BeginPaint(hWnd, &Ps);
+			RECT Rect;
+			GetClientRect(hWnd, &Rect);
+			HGDIOBJ OldFont = SelectObject(Hdc, LogFont);
+			int32 MaxCharCount = Rect.right / LogFontWidth + 1;
+			int32 Row = LogViewTop + Ps.rcPaint.top / LogFontHeight;
+			RECT RowRect = Rect;
+			RowRect.top = (Row - LogViewTop) * LogFontHeight;
+			TStringBuilder<1024> OutString;
+			for (; Row < LogView.Num() && RowRect.top < Ps.rcPaint.bottom; ++Row, RowRect.top += LogFontHeight)
+			{
+				uint32 Line = LogView[Row];
+				const LogEntry& Entry = Log[ToLogIndex(Line)];
+				if (IsLogLineSelected(Line))
+				{
+					SetBkColor(Hdc, GetSysColor(COLOR_HIGHLIGHT));
+					SetTextColor(Hdc, GetSysColor(COLOR_HIGHLIGHTTEXT));
+				}
+				else
+				{
+					SetBkColor(Hdc, LogBackgroundColor);
+					if (Entry.TextAttribute == (FOREGROUND_INTENSITY | FOREGROUND_RED))
+						SetTextColor(Hdc, RGB(220, 0, 0));
+					else if (Entry.TextAttribute == (FOREGROUND_INTENSITY | FOREGROUND_RED | FOREGROUND_GREEN))
+						SetTextColor(Hdc, RGB(220, 220, 0));
+					else
+						SetTextColor(Hdc, RGB(204, 204, 204));
+				}
+				OutString.Reset();
+				CreateLogEntryText(OutString, Entry, false);
+				RowRect.bottom = RowRect.top + LogFontHeight;
+				ExtTextOut(Hdc, 0, RowRect.top, ETO_OPAQUE | ETO_CLIPPED, &RowRect, *OutString, FMath::Min(OutString.Len(), MaxCharCount), nullptr);
+			}
+			if (RowRect.top < Ps.rcPaint.bottom) // Area below the last line
+			{
+				RowRect.bottom = Rect.bottom;
+				SetBkColor(Hdc, LogBackgroundColor);
+				ExtTextOut(Hdc, 0, 0, ETO_OPAQUE, &RowRect, nullptr, 0, nullptr);
+			}
+			SelectObject(Hdc, OldFont);
+			EndPaint(hWnd, &Ps);
+			return 0;
+		}
+
+		case WM_SIZE:
+			SetTopVisible(bAutoScrollLog ? MAX_int32 : LogViewTop);
+			break;
+
 		case WM_MOUSEMOVE:
 		{
 			POINT Pos{ ((int)(short)LOWORD(lParam)), ((int)(short)HIWORD(lParam)) };
-			if (Pos.x != TipPosition.x || Pos.y != TipPosition.y)
+			if (bLogSelecting && !LogView.IsEmpty())
 			{
-				SetWindowPos(TipHwnd, MainHwnd, 1, 1, 1, 1, SWP_NOACTIVATE | SWP_NOSENDCHANGING | SWP_NOZORDER | SWP_NOOWNERZORDER);
+				// Rows outside the window are fine, selecting them scrolls them in to view
+				int32 Row = FMath::Clamp(LogViewTop + (Pos.y < 0 ? -1 : int32(Pos.y) / LogFontHeight), 0, LogView.Num() - 1);
+				if (Row >= 0 && LogView[Row] != LogSelCaret)
+					SelectLogRow(Row, true);
+			}
+			else if (Pos.x != TipPosition.x || Pos.y != TipPosition.y)
+			{
+				HideLogTip();
 				TRACKMOUSEEVENT tme;
 				tme.cbSize = sizeof(tme);
 				tme.dwFlags = TME_HOVER;
@@ -1375,40 +1507,47 @@ public:
 		}
 
 		case WM_LBUTTONDOWN:
-			SuspendAddingEntries();
+		{
+			SetFocus(hWnd);
+			int32 Row = GetLogRowFromY((int)(short)HIWORD(lParam));
+			if (Row == -1)
+				break;
+			SelectLogRow(Row, (::GetKeyState(VK_SHIFT) >> 15) != 0);
+			SetCapture(hWnd);
+			bLogSelecting = true;
 			break;
+		}
 
 		case WM_LBUTTONUP:
-			ResumeAddingEntries();
+			if (bLogSelecting)
+				ReleaseCapture();
+			break;
+
+		case WM_CAPTURECHANGED:
+			bLogSelecting = false;
 			break;
 
 		case WM_RBUTTONDOWN:
 		{
+			SetFocus(hWnd);
 			bAutoScrollLog = false;
-			SuspendAddingEntries();
-			RightClickedItem = IntCastChecked<int32>(SendMessageW(hWnd, LB_ITEMFROMPOINT, 0, lParam));
-
-			bool AlreadySelected = false;
-			TArray<int> SelectedItems;
-			GetSelectedItems(SelectedItems);
-			for (int SelectedItem : SelectedItems)
-				AlreadySelected |= RightClickedItem == SelectedItem;
-			if (AlreadySelected)
+			int32 Row = GetLogRowFromY((int)(short)HIWORD(lParam));
+			bHasRightClickedLine = Row != -1;
+			if (!bHasRightClickedLine)
 				break;
-			ClearSelection();
-			SendMessageW(LogHwnd, LB_SETSEL, true, RightClickedItem);
+			RightClickedLine = LogView[Row];
+			if (!IsLogLineSelected(RightClickedLine))
+				SelectLogRow(Row, false);
 			break;
 		}
 
 		case WM_RBUTTONUP:
 		{
-			ResumeAddingEntries();
-
 			POINT MousePos{ ((int)(short)LOWORD(lParam)), ((int)(short)HIWORD(lParam)) };
 			TStringBuilder<1024> OutString;
 
-			int32 LogIndex = IntCastChecked<int32>(SendMessageW(LogHwnd, LB_GETITEMDATA, RightClickedItem, 0) - LogIndexOffset);
-			RightClickedItem = -1;
+			int32 LogIndex = bHasRightClickedLine ? ToLogIndex(RightClickedLine) : -1; // Negative if line has been removed since button went down
+			bHasRightClickedLine = false;
 			if (LogIndex < 0)
 			{
 				RECT Rect;
@@ -1443,6 +1582,22 @@ public:
 
 			AddItem(TEXT("Activate auto scroll"), 101);
 			AddItem(TEXT("Copy selected line(s)"), 102);
+
+			SelectedWord.Empty();
+			SelectedUrl.Empty();
+			FStringView StrView = OutString.ToView();
+			int32 UrlStart = StrView.Find(TEXT("https://"), 0, ESearchCase::IgnoreCase);
+			if (UrlStart != INDEX_NONE)
+			{
+				int32 UrlEnd = StrView.Find(TEXT(" "), UrlStart);
+				if (UrlEnd == INDEX_NONE)
+					UrlEnd = StrView.Len();
+				while (FCString::Strchr(TEXT(".,;:!?)]}>'\""), StrView[UrlEnd - 1])) // Punctuation of the sentence the url is in
+					--UrlEnd;
+				SelectedUrl = StrView.SubStr(UrlStart, UrlEnd - UrlStart);
+				AddItem(*TStringBuilder<64>().Append("Launch '").Append(SelectedUrl).Append("'"), 136);
+			}
+
 			AddSeparator();
 			AddItem(TEXT("Clear all"), 103);
 			AddItem(TEXT("Clear all entries above line"), 104);
@@ -1530,13 +1685,13 @@ public:
 
 			case 104:
 			{
-				int32 SelectedItemIndex = -1;
-				if (SendMessageW(LogHwnd, LB_GETSELITEMS, 1, (LPARAM)&SelectedItemIndex) != 1)
+				if (!bLogHasSelection)
 					break;
-				int32 LogIndex = IntCastChecked<int32>(SendMessageW(LogHwnd, LB_GETITEMDATA, SelectedItemIndex, 0) - LogIndexOffset);
-				LogIndexOffset += LogIndex;
-				Log.PopFront(LogIndex);
-				RefreshLogHwnd();
+				int32 LogIndex = FMath::Min(ToLogIndex(LogSelAnchor), ToLogIndex(LogSelCaret));
+				if (LogIndex <= 0)
+					break;
+				RemoveOldestLogLines(LogIndex);
+				SetTopVisible(LogViewTop);
 				break;
 			}
 			case 120:
@@ -1610,35 +1765,69 @@ public:
 				bConsoleShowVerbosity = 1;
 				RefreshLogHwnd();
 				break;
+			case 136:
+				FPlatformProcess::LaunchURL(*SelectedUrl, NULL, NULL);
+				break;
 			}
 			break;
 		}
 
 		case WM_KEYDOWN:
-			if (wParam == VK_SHIFT)
-				SuspendAddingEntries();
+		{
+			bool bShift = (::GetKeyState(VK_SHIFT) >> 15) != 0;
+			bool bCtrl = (::GetKeyState(VK_CONTROL) >> 15) != 0;
+			int32 Row = bLogHasSelection ? FindLogViewRow(LogSelCaret) : LogViewTop;
+			int32 Step = bLogHasSelection ? 1 : 0; // Without selection the first key press selects the top line
+			switch (wParam)
+			{
+			case VK_UP:
+				SelectLogRow(Row - Step, bShift);
+				break;
+			case VK_DOWN:
+				if (Row < LogView.Num() && LogView[Row] != LogSelCaret)
+					Step = 0; // Caret line is filtered out and Row is already the line after it
+				SelectLogRow(Row + Step, bShift);
+				break;
+			case VK_PRIOR:
+				SelectLogRow(Row - GetLogPageSize(), bShift);
+				break;
+			case VK_NEXT:
+				SelectLogRow(Row + GetLogPageSize(), bShift);
+				break;
+			case VK_HOME:
+				SelectLogRow(0, bShift);
+				break;
+			case VK_END:
+				if (bShift)
+					SelectLogRow(LogView.Num() - 1, true);
+				else
+					EnableAutoScroll(); // Enable auto scrolling and remove selection
+				break;
+			case 'A':
+				if (bCtrl && !LogView.IsEmpty())
+				{
+					SelectLogRow(0, false);
+					SelectLogRow(LogView.Num() - 1, true);
+				}
+				break;
+			case 'C':
+			case VK_INSERT:
+				if (bCtrl)
+					CopySelectionToClipboard();
+				break;
+			}
 			break;
-
-		case WM_KEYUP:
-			if (wParam == VK_SHIFT)
-				ResumeAddingEntries();
-			break;
-
-		case WM_KILLFOCUS:
-			ResumeAddingEntries();
-			break;
+		}
 
 		case WM_MOUSEHOVER:
 			{
 				POINT MousePos{ ((int)(short)LOWORD(lParam)), ((int)(short)HIWORD(lParam)) };
 				TipPosition = MousePos;
-				int32 Res = IntCastChecked<int32>(SendMessageW(hWnd, LB_ITEMFROMPOINT, 0, lParam));
-				int32 ItemIndex = LOWORD(Res);
-				int32 LogIndex = IntCastChecked<int32>(SendMessageW(hWnd, LB_GETITEMDATA, ItemIndex, 0) - LogIndexOffset);
-				if (LogIndex <= 0 || LogIndex >= Log.Num())
+				int32 Row = GetLogRowFromY(MousePos.y);
+				if (Row == -1)
 					break;
 				TStringBuilder<1024> OutString;
-				CreateLogEntryText(OutString, Log[LogIndex], false);
+				CreateLogEntryText(OutString, Log[ToLogIndex(LogView[Row])], false);
 				int32 EntryStrLen = OutString.Len();
 				RECT LogRect;
 				GetClientRect(LogHwnd, &LogRect);
@@ -1654,12 +1843,13 @@ public:
 				MapWindowPoints(LogHwnd, HWND_DESKTOP, &ExtraPos, 1);
 				SetWindowPos(TipHwnd, MainHwnd, ExtraPos.x, ExtraPos.y-1, ExtraLen, LogFontHeight+2, SWP_NOACTIVATE | SWP_NOSENDCHANGING | SWP_NOZORDER | SWP_NOOWNERZORDER);
 				SetWindowText(TipHwnd, Str);
+				bTipVisible = true;
 				RedrawWindow(hWnd, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
 				break;
 			}
 		}
 
-		return LogHwndWndProcPtr(hWnd, Msg, wParam, lParam);
+		return DefWindowProc(hWnd, Msg, wParam, lParam);
 	}
 
 	LRESULT CommandHwndWndProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
@@ -1883,7 +2073,6 @@ public:
 
 		if (bUpdatePositions)
 		{
-			SendMessageW(LogHwnd, WM_SETREDRAW, false, 0);
 			RECT Rect;
 			GetClientRect(MainHwnd, &Rect);
 			Rect = FromScale(Rect);
@@ -1899,7 +2088,6 @@ public:
 				UpdateSize(Rect.right, Rect.bottom, false);
 			}
 			RedrawWindow(MainHwnd, NULL, NULL, RDW_ERASE | RDW_NOINTERNALPAINT | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW); // Don't change flags, very sensitive with glitches during resizing
-			SendMessageW(LogHwnd, WM_SETREDRAW, true, 0);
 		}
 	}
 
@@ -1955,96 +2143,75 @@ public:
 		::LineTo(Dc, ToScale(X), ToScale(Y));
 	}
 
-	void HandleNewLogEntries()
+	// Moves entries queued up by the logging threads into the log. Returns true if there were any
+	bool HandleNewLogEntries()
 	{
-		if (bSuspendAddingEntries)
-			return;
-
+		uint32 Dropped;
 		{
 			FScopeLock _(&NewLogEntriesCs);
 			Swap(NewLogEntries, TempLogEntries);
+			Dropped = DroppedLogEntries;
+			DroppedLogEntries = 0;
 		}
 
 		if (TempLogEntries.IsEmpty())
-			return;
+			return false;
 
-		int32 OldSize = Log.Num();
+		int32 OldViewNum = LogView.Num();
+		int32 OldRowsFromTop = OldViewNum - LogViewTop;
+		uint32 OldViewFirst = OldViewNum ? LogView.First() : 0;
 
 		for (NewLogEntry& E : TempLogEntries)
 		{
 			const TCHAR* SearchStr = *E.String;
-			while (true)
+			const TCHAR* LineBreak = FCString::Strchr(SearchStr, '\n');
+			if (!LineBreak) // The common case, a single line.. just move the string over
 			{
-				if (const TCHAR* LineBreak = FCString::Strchr(SearchStr, '\n'))
-				{
-					int32 Len = UE_PTRDIFF_TO_INT32(LineBreak - SearchStr);
-					if (LineBreak > SearchStr && *(LineBreak - 1) == '\r')
-						--Len;
-					Log.Add({ FString::ConstructFromPtrSize(SearchStr, Len), E.Verbosity, E.Category, E.Time, E.TextAttribute, 1 });
-					SearchStr = LineBreak + 1;
-				}
-				else
-				{
-					if (int32 Len = FCString::Strlen(SearchStr))
-						Log.Add({ SearchStr, E.Verbosity, E.Category, E.Time, E.TextAttribute, 1 });
-					break;
-				}
+				if (!E.String.IsEmpty())
+					AddLogLine({ MoveTemp(E.String), E.Verbosity, E.Category, E.Time, E.TextAttribute, 1 });
+				continue;
 			}
-		}
-
-		int32 NewSize = Log.Num();
-
-		int32 ToAddToHwnd = NewSize - OldSize;
-		int32 LogIndex = OldSize;
-		int32 NewTopIndex = -1;
-		int32 NewCaretIndex = -1;
-
-		SendMessageW(LogHwnd, WM_SETREDRAW, false, 0);
-
-		if (NewSize > LogHistoryMaxSize)
-		{
-			int32 ToRemove = NewSize - LogHistoryMaxSize;
-			Log.PopFront(ToRemove);
-			LogIndexOffset += ToRemove;
-
-			int32 ToChangeInHwnd = FMath::Min(LogHistoryMaxSize, ToRemove);
-
-			int32 ToRemoveFromHwnd = ToChangeInHwnd;
-			if (!bAutoScrollLog)
+			do
 			{
-				int32 TopIndex = IntCastChecked<int32>(SendMessageW(LogHwnd, LB_GETTOPINDEX, 0, 0));
-				NewTopIndex = FMath::Max(TopIndex - ToRemoveFromHwnd, 0);
-				int32 CaretIndex = IntCastChecked<int32>(SendMessageW(LogHwnd, LB_GETCARETINDEX, 0, 0));
-				NewCaretIndex = FMath::Max(CaretIndex - ToRemoveFromHwnd, 0);
+				int32 Len = UE_PTRDIFF_TO_INT32(LineBreak - SearchStr);
+				if (LineBreak > SearchStr && *(LineBreak - 1) == '\r')
+					--Len;
+				AddLogLine({ FString::ConstructFromPtrSize(SearchStr, Len), E.Verbosity, E.Category, E.Time, E.TextAttribute, 1 });
+				SearchStr = LineBreak + 1;
+				LineBreak = FCString::Strchr(SearchStr, '\n');
 			}
-
-			while (ToRemoveFromHwnd--)
-				SendMessageW(LogHwnd, LB_DELETESTRING, 0, 0);
-
-			ToAddToHwnd = ToChangeInHwnd;
-			LogIndex = LogHistoryMaxSize - ToAddToHwnd;
+			while (LineBreak);
+			if (*SearchStr)
+				AddLogLine({ FString(SearchStr), E.Verbosity, E.Category, E.Time, E.TextAttribute, 1 });
 		}
 
-		while (ToAddToHwnd--)
-		{
-			AddEntryToLogHwnd(Log[LogIndex], LogIndexOffset + LogIndex);
-			++LogIndex;
-		}
-		TempLogEntries.Reset(0);
+		if (Dropped)
+			AddLogLine({ FString::Printf(TEXT("Console window could not keep up, %u log entries were dropped"), Dropped), ELogVerbosity::Warning, FName("LogConsole"), TempLogEntries.Last().Time, FOREGROUND_INTENSITY | FOREGROUND_RED | FOREGROUND_GREEN, 1 });
 
+		if (TempLogEntries.Max() > 16 * 1024) // Don't hang on to the memory of a big burst
+			TempLogEntries.Empty();
+		else
+			TempLogEntries.Reset();
+
+		// Lines removed from the front have moved LogViewTop along, so what is on screen only changes if the top line itself got removed
+		bool bTopRemoved = LogViewTop < 0;
+		LogViewTop = FMath::Max(LogViewTop, 0);
+
+		if (!bTopRemoved && LogView.Num() == OldViewNum && (!OldViewNum || LogView.First() == OldViewFirst))
+			return true; // Nothing passed the filters, view is unchanged
+
+		int32 PageSize = GetLogPageSize();
 		if (bAutoScrollLog)
+			LogViewTop = FMath::Max(LogView.Num() - PageSize, 0);
+
+		// When scrolled up with a full page of lines the new ones are all below what is visible
+		if (bAutoScrollLog || bTopRemoved || OldRowsFromTop <= PageSize)
 		{
-			ScrollToBottom();
-		}
-		else if (NewTopIndex != -1)
-		{
-			SendMessageW(LogHwnd, LB_SETCARETINDEX, NewCaretIndex, 0);
-			SendMessageW(LogHwnd, LB_SETSEL, true, NewCaretIndex);
-			SetTopVisible(NewTopIndex, false);
+			HideLogTip(); // The line it belongs to has likely moved
+			InvalidateRect(LogHwnd, NULL, false);
 		}
 		RedrawLogScrollbar();
-
-		SendMessageW(LogHwnd, WM_SETREDRAW, true, 0);
+		return true;
 	}
 
 	void DrawNonClientArea(HWND hWnd, WPARAM wParam)
@@ -2265,30 +2432,6 @@ public:
 			return (INT_PTR)GetStockObject(NULL_BRUSH);
 		}
 
-		case WM_CTLCOLORLISTBOX:
-			if ((HWND)lParam == LogHwnd)
-			{
-				int32 ItemCount = (int)SendMessageW(LogHwnd, LB_GETCOUNT, 0, 0);
-				RECT Rect;
-				GetClientRect(LogHwnd, &Rect);
-				int32 VisibleCount = FMath::CeilToInt(float(Rect.bottom) / (float)LogFontHeight);
-				int32 TopIndex = IntCastChecked<int32>(SendMessageW(LogHwnd, LB_GETTOPINDEX, 0, 0));
-				if (ItemCount - TopIndex < VisibleCount)
-				{
-					Rect.top = (ItemCount - TopIndex) * LogFontHeight;
-					FillRect((HDC)wParam, Rect, LogBackgroundBrush); // Draw the padding below the last line
-				}
-				return (INT_PTR)GetStockObject(NULL_BRUSH);
-			}
-			break;
-
-		case WM_MEASUREITEM:
-		{
-			PMEASUREITEMSTRUCT pmis = (PMEASUREITEMSTRUCT)lParam;
-			pmis->itemHeight = LogFontHeight;
-			return true;
-		}
-
 		case WM_NOTIFY:
 		{
 			LPNMHDR hdr = (LPNMHDR)lParam;
@@ -2386,47 +2529,6 @@ public:
 
 				StrLen = FCString::Strlen(Str);
 				ExtTextOut(Hdc, pdis->rcItem.left, pdis->rcItem.top + TextOffset, 0, &pdis->rcItem, Str, StrLen, 0);
-				break;
-			}
-
-			if (pdis->CtlID != ID_LOG || pdis->itemID == -1)
-				break;
-			switch (pdis->itemAction)
-			{
-			case ODA_SELECT:
-			case ODA_DRAWENTIRE:
-			{
-				uint32 LogVirtualIndex = IntCastChecked<uint32>(pdis->itemData);
-				LogEntry& Entry = Log[LogVirtualIndex - LogIndexOffset];
-
-
-				int Middle = (pdis->rcItem.top + pdis->rcItem.bottom) / 2;
-				int YPos = Middle - LogFontHeight / 2 - (Entry.LineCount - 1) * LogFontHeight / 2;
-
-				if (pdis->itemState & ODS_SELECTED)
-				{
-					FillRect(Hdc, pdis->rcItem, GetSysColorBrush(COLOR_HIGHLIGHT));
-					SetTextColor(Hdc, GetSysColor(COLOR_HIGHLIGHTTEXT));
-				}
-				else
-				{
-					FillRect(Hdc, pdis->rcItem, LogBackgroundBrush);
-					if (Entry.TextAttribute == (FOREGROUND_INTENSITY | FOREGROUND_RED))
-						SetTextColor(Hdc, RGB(220, 0, 0));
-					else if (Entry.TextAttribute == (FOREGROUND_INTENSITY | FOREGROUND_RED | FOREGROUND_GREEN))
-						SetTextColor(Hdc, RGB(220, 220, 0));
-					else
-						SetTextColor(Hdc, RGB(204, 204, 204));
-				}
-
-				TStringBuilder<1024> OutString;
-				CreateLogEntryText(OutString, Entry, false);
-				int32 XPos = 0;
-				TextOut(Hdc, XPos, YPos, *OutString, OutString.Len());
-				return true;
-			}
-			case ODA_FOCUS: // We don't want the focus rectangle at all (dotted rectangle)
-				return true;
 			}
 			break;
 		}
@@ -2458,43 +2560,8 @@ public:
 			PostQuitMessage(0);
 			break;
 
-		case WM_VKEYTOITEM:
-			if ((HWND)lParam == LogHwnd)
-			{
-				if ((LOWORD(wParam) == 0x43 || LOWORD(wParam) == VK_INSERT) && (::GetKeyState(VK_CONTROL) >> 15)) // Copy-paste
-				{
-					TArray<int> SelectedItems;
-					if (int32 SelectionCount = GetSelectedItems(SelectedItems))
-					{
-						TArray<TCHAR> Buffer;
-						TStringBuilder<512> StringBuilder;
-						for (int32 I = 0; I != SelectionCount; ++I)
-						{
-							int32 Index = SelectedItems[I];
-							int32 LogIndex = IntCastChecked<int32>(SendMessageW(LogHwnd, LB_GETITEMDATA, Index, 0) - LogIndexOffset);
-							StringBuilder.Append(Log[LogIndex].String);
-							StringBuilder.Append(TEXT("\r\n"));
-						}
-
-						FWindowsPlatformApplicationMisc::ClipboardCopy(*StringBuilder);
-					}
-				}
-				else if (LOWORD(wParam) == VK_END && !(::GetKeyState(VK_SHIFT) >> 15)) // Enable auto scrolling and remove selection
-				{
-					EnableAutoScroll();
-					return -2;
-				}
-			}
-
-			break;
 		case WM_COMMAND:
-			if (LOWORD(wParam) == ID_LOG && HIWORD(wParam) == LBN_SELCHANGE)
-			{
-				if (SendMessageW(LogHwnd, LB_GETSELCOUNT, 0, 0) != 0)
-					bAutoScrollLog = false;
-				RedrawLogScrollbar();
-			}
-			else if ((LOWORD(wParam) == ID_LOG_INCLUDE_FILTER || LOWORD(wParam) == ID_LOG_EXCLUDE_FILTER) && HIWORD(wParam) == EN_CHANGE)
+			if ((LOWORD(wParam) == ID_LOG_INCLUDE_FILTER || LOWORD(wParam) == ID_LOG_EXCLUDE_FILTER) && HIWORD(wParam) == EN_CHANGE)
 			{
 				TCHAR Str[1024];
 				GetDlgItemText(MainHwnd, LOWORD(wParam), Str, 1024);
@@ -2748,11 +2815,17 @@ public:
 	TArray<FString> ExcludeFilter;
 	TArray<ELogVerbosity::Type> IncludeVerbosity;
 	TArray<ELogVerbosity::Type> ExcludeVerbosity;
-	TRingBuffer<LogEntry> Log;
+	TRingBuffer<LogEntry> Log; // All log lines. Log[0] has line id LogIndexOffset
+	TRingBuffer<uint32> LogView; // Line ids of the lines passing the filters, ascending. This is what the log window shows
+	int32 LogViewTop = 0; // Row in LogView shown at the top of the log window
+	uint32 LogSelAnchor = 0; // Selection is the range of line ids between anchor and caret (inclusive)
+	uint32 LogSelCaret = 0;
+	bool bLogHasSelection = false;
+	bool bLogSelecting = false; // True while dragging a selection with the mouse
+	uint32 DroppedLogEntries = 0; // Protected by NewLogEntriesCs
 	FDateTime StartDateTime;
 	double StartTime;
 	double DpiScale = 1.0;
-	int32 AddedEntryLogVirtualIndex = -1;
 	HICON Icon;
 	HFONT Font;
 	HFONT LogFont;
@@ -2765,11 +2838,12 @@ public:
 	HWND ExcludeFilterHwnd;
 	HWND ClearLogButtonHwnd;
 	HWND CheckpointButtonHwnd;
-	HWND TipHwnd;
+	HWND TipHwnd = nullptr;
+	bool bTipVisible = false;
 	POINT TipPosition;
-	WNDPROC LogHwndWndProcPtr;
 	WNDPROC CommandHwndWndProcPtr;
 	COLORREF BorderColor;
+	COLORREF LogBackgroundColor;
 	COLORREF TextColor;
 	COLORREF BackgroundColor;
 	COLORREF EditBackgroundColor;
@@ -2794,14 +2868,16 @@ public:
 	HPEN WindowBorderPen;
 	HPEN TextPen;
 	HPEN NoPen;
-	int32 LogIndexOffset = 0;
+	uint32 LogIndexOffset = 0;
 	int32 LogFontWidth = 0;
 	int32 LogFontHeight = 0;
 	int32 LogScrollGrabPos = -1;
 	int32 NcButtonHot = -1;
 	int32 NcButtonDown = -1;
-	int32 RightClickedItem = -1;
+	uint32 RightClickedLine = 0;
+	bool bHasRightClickedLine = false;
 	FString SelectedWord;
+	FString SelectedUrl;
 	FString SelectedCategory;
 	ELogVerbosity::Type SelectedVerbosity;
 
@@ -2814,14 +2890,14 @@ public:
 	int32 ActivitiesTotalHeight = 0;
 	HANDLE DirtyEvent;
 	
-	HANDLE Thread;
+	HANDLE Thread = nullptr;
 	bool bAutoScrollLog = true;
-	bool bSuspendAddingEntries = false;
 
 	int32 CheckpointIndex = 0;
 
 	bool bIsVisible = false;
-	bool bExiting = false;
+	std::atomic<bool> bExiting = false; // Set by destructor, read by window thread
+	TSharedRef<bool> bAlive = MakeShared<bool>(true); // Shared with the OnExit callback that outlives the window
 	int32 ConsoleWidth = 160;
 	int32 ConsoleHeight = 4000;
 	int32 ConsolePosX = 0;
