@@ -87,6 +87,8 @@ namespace UE::Mutable::Private
 			ImageObject,
 			ImageObjectParameter, 
 			ImageObjectReference,
+			ImageObjectSwitch,
+			ImageObjectConditional,
 			
 			Bool,
 			BoolConstant,
@@ -94,7 +96,9 @@ namespace UE::Mutable::Private
 			BoolNot,
 			BoolAnd,
 			BoolOr,
-			BoolIsParameterNull,
+			BoolIsSkeletalMeshObjectNull,
+			BoolIsImageObjectNull,
+			BoolIsMaterialObjectNull,
 
 			Color,
 			ColorConstant,
@@ -238,6 +242,8 @@ namespace UE::Mutable::Private
 			MaterialObject,
 			MaterialObjectParameter,
 			MaterialObjectReference,
+			MaterialObjectSwitch,
+			MaterialObjectConditional,
 
 			ImageMaterialBreak,
 			ScalarMaterialBreak,

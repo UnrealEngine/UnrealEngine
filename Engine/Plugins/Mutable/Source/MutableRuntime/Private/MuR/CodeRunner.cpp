@@ -5657,27 +5657,27 @@ namespace UE::Mutable::Private
             break;
         }
 
-    case EOpType::BO_IS_PARAMETER_NULL:
+    case EOpType::BO_IS_STRONGOBJECT_NULL:
         {
-        	FOperation::BoolIsParameterNullArgs Args = Program.GetOpArgs<FOperation::BoolIsParameterNullArgs>(Item.At);
+        	FOperation::BoolIsStrongObjectNullArgs Args = Program.GetOpArgs<FOperation::BoolIsStrongObjectNullArgs>(Item.At);
         	switch(Item.Stage)
         	{
         	case 0:
         		{
         			AddOp(FScheduledOp(Item.At, Item, 1), 
-        				FScheduledOp(Args.Parameter, Item));
+        				FScheduledOp(Args.Object, Item));
 
         			break;
         		}
 
         	case 1:
         		{
-        			// Is Null is generated on the object of a parameter (HO_LOAD of SO_PARAMETER).
-        			check(GetOpDataType(Program.GetOpType(Args.Parameter)) == EDataType::StrongObject);
+        			// Is Null is generated on an object: a load (HO_LOAD), or a switch or conditional of objects.
+        			check(GetOpDataType(Program.GetOpType(Args.Object)) == EDataType::StrongObject);
 
-        			// An unset parameter is the shared null future. A set one is not null, so its load is not waited for, and a
-        			// load that fails still counts as set, whenever it fails.
-        			const UE::Tasks::TTask<TStrongObjectPtr<UObject>> ObjectFuture = LoadObjectFuture(FCacheAddress(Args.Parameter, Item));
+        			// An unset parameter, an empty constant or a missing option is the shared null future. Any other object is not null, so
+        			// its load is not waited for, and a load that fails still counts as not null, whenever it fails.
+        			const UE::Tasks::TTask<TStrongObjectPtr<UObject>> ObjectFuture = LoadObjectFuture(FCacheAddress(Args.Object, Item));
         			StoreBool(Item, ObjectFuture == FProgramCache::GetNullObjectFuture());
         			break;
         		}

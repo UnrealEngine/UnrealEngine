@@ -317,10 +317,10 @@ namespace UE::Mutable::Private
             break;
         }
 
-        case EOpType::BO_IS_PARAMETER_NULL:
+        case EOpType::BO_IS_STRONGOBJECT_NULL:
         {
-        	FOperation::BoolIsParameterNullArgs Args = program.GetOpArgs<FOperation::BoolIsParameterNullArgs>(at);
-			f(Args.Parameter);
+        	FOperation::BoolIsStrongObjectNullArgs Args = program.GetOpArgs<FOperation::BoolIsStrongObjectNullArgs>(at);
+			f(Args.Object);
 	        break;
         }
 

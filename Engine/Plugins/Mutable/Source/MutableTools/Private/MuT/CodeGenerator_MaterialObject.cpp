@@ -1,13 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ASTOpConditional.h"
 #include "ASTOpObjectLoad.h"
 #include "ASTOpParameter.h"
 #include "ASTOpSoftObjectConstant.h"
+#include "ASTOpSwitch.h"
 #include "CodeGenerator.h"
 
 #include "MuT/NodeMaterialObject.h"
+#include "MuT/NodeMaterialObjectConditional.h"
 #include "MuT/NodeMaterialObjectParameter.h"
 #include "MuT/NodeMaterialObjectReference.h"
+#include "MuT/NodeMaterialObjectSwitch.h"
 
 
 namespace UE::Mutable::Private
@@ -37,6 +41,14 @@ namespace UE::Mutable::Private
 
 		case Node::EType::MaterialObjectReference:
 			GenerateMaterialObject_Reference(Result, Options, static_cast<const NodeMaterialObjectReference*>(Node.get()));
+			break;
+
+		case Node::EType::MaterialObjectSwitch:
+			GenerateMaterialObject_Switch(Result, Options, static_cast<const NodeMaterialObjectSwitch*>(Node.get()));
+			break;
+
+		case Node::EType::MaterialObjectConditional:
+			GenerateMaterialObject_Conditional(Result, Options, static_cast<const NodeMaterialObjectConditional*>(Node.get()));
 			break;
 
 		default:
@@ -90,5 +102,61 @@ namespace UE::Mutable::Private
 		LoadOp->SoftObject = SoftObjectOp;
 
 		Result.MaterialObjectOp = LoadOp;
+	}
+
+
+	void CodeGenerator::GenerateMaterialObject_Switch(FMaterialObjectGenerationResult& Result, const FGenericGenerationOptions& Options, const NodeMaterialObjectSwitch* Node)
+	{
+		// Also without options: a switch selecting nothing is a null material
+		Ptr<ASTOpSwitch> SwitchOp = new ASTOpSwitch();
+		SwitchOp->Type = EOpType::HO_SWITCH;
+
+		if (Node->Parameter)
+		{
+			FScalarGenerationResult ParameterResult;
+			GenerateScalar(ParameterResult, Options, Node->Parameter.get());
+			SwitchOp->Variable = ParameterResult.op;
+		}
+		else
+		{
+			SwitchOp->Variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, Node->GetMessageContext());
+		}
+
+		for (int32 OptionIndex = 0; OptionIndex < Node->Options.Num(); ++OptionIndex)
+		{
+			FMaterialObjectGenerationResult OptionResult;
+			GenerateMaterialObject(OptionResult, Options, Node->Options[OptionIndex]);
+			SwitchOp->Cases.Emplace(OptionIndex, SwitchOp, OptionResult.MaterialObjectOp);
+		}
+
+		Result.MaterialObjectOp = SwitchOp;
+	}
+
+
+	void CodeGenerator::GenerateMaterialObject_Conditional(FMaterialObjectGenerationResult& Result, const FGenericGenerationOptions& Options, const NodeMaterialObjectConditional* Node)
+	{
+		Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+		ConditionalOp->type = EOpType::HO_CONDITIONAL;
+
+		if (Node->Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options, Node->Condition);
+			ConditionalOp->condition = ConditionResult.op;
+		}
+		else
+		{
+			ConditionalOp->condition = GenerateMissingBoolCode(TEXT("Conditional condition"), true, Node->GetMessageContext());
+		}
+
+		FMaterialObjectGenerationResult TrueResult;
+		GenerateMaterialObject(TrueResult, Options, Node->True);
+		ConditionalOp->yes = TrueResult.MaterialObjectOp;
+
+		FMaterialObjectGenerationResult FalseResult;
+		GenerateMaterialObject(FalseResult, Options, Node->False);
+		ConditionalOp->no = FalseResult.MaterialObjectOp;
+
+		Result.MaterialObjectOp = ConditionalOp;
 	}
 }

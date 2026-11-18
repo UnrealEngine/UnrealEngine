@@ -97,6 +97,10 @@
 #include "MuT/NodeMaterialObjectParameter.h"
 #include "MuT/NodeMaterialObjectReference.h"
 #include "MuT/NodeImageObjectReference.h"
+#include "MuT/NodeImageObjectSwitch.h"
+#include "MuT/NodeImageObjectConditional.h"
+#include "MuT/NodeMaterialObjectSwitch.h"
+#include "MuT/NodeMaterialObjectConditional.h"
 #include "MuT/NodeScalarSkeletalMeshBreak.h"
 #include "MuT/NodeAnimClassConditional.h"
 #include "MuT/NodeAnimClassConstant.h"
@@ -187,6 +191,8 @@ static const char* MutableNodeNames[] =
 	"ImageObject",
 	"ImageObjectParameter",
 	"ImageObjectReference",
+	"ImageObjectSwitch",
+	"ImageObjectConditional",
 	
 	"Bool",
 	"BoolConstant",
@@ -194,7 +200,9 @@ static const char* MutableNodeNames[] =
 	"BoolNot",
 	"BoolAnd",
 	"BoolOr",
-	"BoolIsParameterNull",
+	"BoolIsSkeletalMeshObjectNull",
+	"BoolIsImageObjectNull",
+	"BoolIsMaterialObjectNull",
 
 	"Color",
 	"ColorConstant",
@@ -338,6 +346,8 @@ static const char* MutableNodeNames[] =
 	"MaterialObject",
 	"MaterialObjectParameter",
 	"MaterialObjectReference",
+	"MaterialObjectSwitch",
+	"MaterialObjectConditional",
 
 	"ImageMaterialBreak",
 	"ScalarMaterialBreak",
@@ -549,6 +559,68 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 
 	const UE::Mutable::Private::FNodeType* ParentNodeType = ParentNode->GetType();
 	
+	// Outside the else-if chain below, which is at the compiler's nesting limit
+	if (ParentNodeType == UE::Mutable::Private::NodeImageObjectSwitch::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeImageObjectSwitch* ImageObjectSwitch = StaticCast<UE::Mutable::Private::NodeImageObjectSwitch*>(ParentNode);
+		AddChildFunc(ImageObjectSwitch->Parameter.get(), TEXT("PARAM"));
+		for (int32 OptionIndex = 0; OptionIndex < ImageObjectSwitch->Options.Num(); ++OptionIndex)
+		{
+			AddChildFunc(ImageObjectSwitch->Options[OptionIndex].get(), FString::Printf(TEXT("OPTION [%d]"), OptionIndex));
+		}
+		return;
+	}
+
+	if (ParentNodeType == UE::Mutable::Private::NodeImageObjectConditional::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeImageObjectConditional* ImageObjectConditional = StaticCast<UE::Mutable::Private::NodeImageObjectConditional*>(ParentNode);
+		AddChildFunc(ImageObjectConditional->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(ImageObjectConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(ImageObjectConditional->False.get(), TEXT("FALSE"));
+		return;
+	}
+
+	if (ParentNodeType == UE::Mutable::Private::NodeMaterialObjectSwitch::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeMaterialObjectSwitch* MaterialObjectSwitch = StaticCast<UE::Mutable::Private::NodeMaterialObjectSwitch*>(ParentNode);
+		AddChildFunc(MaterialObjectSwitch->Parameter.get(), TEXT("PARAM"));
+		for (int32 OptionIndex = 0; OptionIndex < MaterialObjectSwitch->Options.Num(); ++OptionIndex)
+		{
+			AddChildFunc(MaterialObjectSwitch->Options[OptionIndex].get(), FString::Printf(TEXT("OPTION [%d]"), OptionIndex));
+		}
+		return;
+	}
+
+	if (ParentNodeType == UE::Mutable::Private::NodeMaterialObjectConditional::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeMaterialObjectConditional* MaterialObjectConditional = StaticCast<UE::Mutable::Private::NodeMaterialObjectConditional*>(ParentNode);
+		AddChildFunc(MaterialObjectConditional->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(MaterialObjectConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(MaterialObjectConditional->False.get(), TEXT("FALSE"));
+		return;
+	}
+
+	if (ParentNodeType == UE::Mutable::Private::NodeBoolIsSkeletalMeshObjectNull::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeBoolIsSkeletalMeshObjectNull* IsNull = StaticCast<UE::Mutable::Private::NodeBoolIsSkeletalMeshObjectNull*>(ParentNode);
+		AddChildFunc(IsNull->Object.get(), TEXT("OBJECT"));
+		return;
+	}
+
+	if (ParentNodeType == UE::Mutable::Private::NodeBoolIsImageObjectNull::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeBoolIsImageObjectNull* IsNull = StaticCast<UE::Mutable::Private::NodeBoolIsImageObjectNull*>(ParentNode);
+		AddChildFunc(IsNull->Object.get(), TEXT("OBJECT"));
+		return;
+	}
+
+	if (ParentNodeType == UE::Mutable::Private::NodeBoolIsMaterialObjectNull::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeBoolIsMaterialObjectNull* IsNull = StaticCast<UE::Mutable::Private::NodeBoolIsMaterialObjectNull*>(ParentNode);
+		AddChildFunc(IsNull->Object.get(), TEXT("OBJECT"));
+		return;
+	}
+
 	if (ParentNodeType == UE::Mutable::Private::NodeObjectNew::GetStaticType())
 	{
 		UE::Mutable::Private::NodeObjectNew* ObjectNew = StaticCast<UE::Mutable::Private::NodeObjectNew*>(ParentNode);
@@ -1428,12 +1500,6 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(NodeBoolNot->Source.get(), FString::Printf(TEXT("SOURCE")));
 	}
 
-	else if (ParentNodeType == UE::Mutable::Private::NodeBoolIsParameterNull::GetStaticType())
-	{
-		const UE::Mutable::Private::NodeBoolIsParameterNull* NodeBoolIsParameterNull = StaticCast<UE::Mutable::Private::NodeBoolIsParameterNull*>(ParentNode);
-		AddChildFunc(NodeBoolIsParameterNull->Parameter.get(), FString::Printf(TEXT("RESOURCE")));
-	}	
-	
 	else if (ParentNodeType == UE::Mutable::Private::NodeImageObject::GetStaticType())
 	{
 		// Nothing to show 

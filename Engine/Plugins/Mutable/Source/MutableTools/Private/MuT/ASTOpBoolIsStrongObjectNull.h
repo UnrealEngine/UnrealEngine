@@ -12,17 +12,19 @@ namespace UE::Mutable::Private
 {
 	struct FProgram;
 
-	class ASTOpBoolIsParameterNull final : public ASTOp
+	/** Bool op that is true when its strong object op is null. */
+	class ASTOpBoolIsStrongObjectNull final : public ASTOp
 	{
 	public:
-		ASTChild Parameter;
+		/** Strong object op checked for null. */
+		ASTChild Object;
 		
-		ASTOpBoolIsParameterNull();
-		ASTOpBoolIsParameterNull(const ASTOpBoolIsParameterNull&) = delete;
-		~ASTOpBoolIsParameterNull();
+		ASTOpBoolIsStrongObjectNull();
+		ASTOpBoolIsStrongObjectNull(const ASTOpBoolIsStrongObjectNull&) = delete;
+		~ASTOpBoolIsStrongObjectNull();
 
 		// ASTOp interface
-		virtual EOpType GetOpType() const override { return EOpType::BO_IS_PARAMETER_NULL; }
+		virtual EOpType GetOpType() const override { return EOpType::BO_IS_STRONGOBJECT_NULL; }
 		virtual uint32 Hash() const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef) const override;
         virtual void ForEachChild( const TFunctionRef<void(ASTChild&)> Func) override;

@@ -14,7 +14,7 @@
 #include "MuT/ASTOpBoolAnd.h"
 #include "MuT/ASTOpBoolOr.h"
 #include "MuT/ASTOpBoolNot.h"
-#include "MuT/ASTOpBoolIsParameterNull.h"
+#include "MuT/ASTOpBoolIsStrongObjectNull.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/NodeBool.h"
 
@@ -66,10 +66,20 @@ namespace UE::Mutable::Private
 			const NodeBoolOr* From = static_cast<const NodeBoolOr*>(Untyped.get());
 			GenerateBool_Or(Result, Options, From);
 		}
-		else if (Untyped->GetType() == NodeBoolIsParameterNull::GetStaticType())
+		else if (Untyped->GetType() == NodeBoolIsSkeletalMeshObjectNull::GetStaticType())
 		{
-			const NodeBoolIsParameterNull* From = static_cast<const NodeBoolIsParameterNull*>(Untyped.get());
-			GenerateBool_IsParameterNull(Result, Options, From);
+			const NodeBoolIsSkeletalMeshObjectNull* From = static_cast<const NodeBoolIsSkeletalMeshObjectNull*>(Untyped.get());
+			GenerateBool_IsSkeletalMeshObjectNull(Result, Options, From);
+		}
+		else if (Untyped->GetType() == NodeBoolIsImageObjectNull::GetStaticType())
+		{
+			const NodeBoolIsImageObjectNull* From = static_cast<const NodeBoolIsImageObjectNull*>(Untyped.get());
+			GenerateBool_IsImageObjectNull(Result, Options, From);
+		}
+		else if (Untyped->GetType() == NodeBoolIsMaterialObjectNull::GetStaticType())
+		{
+			const NodeBoolIsMaterialObjectNull* From = static_cast<const NodeBoolIsMaterialObjectNull*>(Untyped.get());
+			GenerateBool_IsMaterialObjectNull(Result, Options, From);
 		}
 		else
 		{
@@ -162,16 +172,45 @@ namespace UE::Mutable::Private
 		result.op = op;
 	}
 
-	void CodeGenerator::GenerateBool_IsParameterNull(FBoolGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolIsParameterNull>& Node)
+	void CodeGenerator::GenerateBool_IsSkeletalMeshObjectNull(FBoolGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolIsSkeletalMeshObjectNull>& Node)
 	{
-		Ptr<ASTOpBoolIsParameterNull> IsParameterNullASTop = new ASTOpBoolIsParameterNull;
-		
-		FGenericGenerationResult ParameterGenerationResult;
-		GenerateGeneric(Options, ParameterGenerationResult, Node->Parameter);
-		
-		IsParameterNullASTop->Parameter = ParameterGenerationResult.Op;
-		
-		Result.op = IsParameterNullASTop;
+		FSkeletalMeshObjectGenerationResult ObjectResult;
+		const FSkeletalMeshGenerationOptions ObjectOptions(Options, nullptr);
+		GenerateSkeletalMeshObject(ObjectResult, ObjectOptions, Node->Object);
+
+		GenerateBool_IsStrongObjectNull(Result, ObjectResult.SkeletalMeshOp, Node->GetMessageContext());
+	}
+
+	void CodeGenerator::GenerateBool_IsImageObjectNull(FBoolGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolIsImageObjectNull>& Node)
+	{
+		FImageGenerationOptions ObjectOptions(-1, -1);
+		ObjectOptions.GenericOptions = Options;
+		const Ptr<ASTOp> ObjectOp = GenerateImageObject(ObjectOptions, Node->Object.get());
+
+		GenerateBool_IsStrongObjectNull(Result, ObjectOp, Node->GetMessageContext());
+	}
+
+	void CodeGenerator::GenerateBool_IsMaterialObjectNull(FBoolGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolIsMaterialObjectNull>& Node)
+	{
+		FMaterialObjectGenerationResult ObjectResult;
+		GenerateMaterialObject(ObjectResult, Options, Node->Object);
+
+		GenerateBool_IsStrongObjectNull(Result, ObjectResult.MaterialObjectOp, Node->GetMessageContext());
+	}
+
+	void CodeGenerator::GenerateBool_IsStrongObjectNull(FBoolGenerationResult& Result, const Ptr<ASTOp>& ObjectOp, const void* MessageContext)
+	{
+		// Without an object op the runtime would have no object to check
+		if (!ObjectOp)
+		{
+			Result.op = GenerateMissingBoolCode(TEXT("Is Null object"), true, MessageContext);
+			return;
+		}
+
+		Ptr<ASTOpBoolIsStrongObjectNull> IsNullASTOp = new ASTOpBoolIsStrongObjectNull;
+		IsNullASTOp->Object = ObjectOp;
+
+		Result.op = IsNullASTOp;
 	}
 
 }

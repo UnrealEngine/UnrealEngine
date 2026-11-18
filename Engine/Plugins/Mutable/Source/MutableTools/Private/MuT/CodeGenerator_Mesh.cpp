@@ -17,6 +17,7 @@
 #include "MuR/Mesh.h"
 #include "MuR/MeshPrivate.h"
 #include "MuR/MeshBufferSet.h"
+#include "MuR/MutableRuntimeModule.h"
 #include "MuR/OpMeshPrepareLayout.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
@@ -59,8 +60,12 @@
 #include "MuT/NodeMeshMakeMorph.h"
 #include "MuT/NodeImageObjectParameter.h"
 #include "MuT/NodeImageObjectReference.h"
+#include "MuT/NodeImageObjectSwitch.h"
+#include "MuT/NodeImageObjectConditional.h"
 #include "MuT/NodeMaterialObjectParameter.h"
+#include "MuT/NodeMaterialObjectConditional.h"
 #include "MuT/NodeMaterialObjectReference.h"
+#include "MuT/NodeMaterialObjectSwitch.h"
 #include "MuT/NodeMeshMorph.h"
 #include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshReshape.h"
@@ -756,9 +761,14 @@ namespace UE::Mutable::Private
 	}
 
 
+	static void AddImageObjectToKey(FStableKeyBuilder& Builder, const NodeImageObject* ObjectNode);
+	static void AddMaterialObjectToKey(FStableKeyBuilder& Builder, const NodeMaterialObject* ObjectNode);
+	static void AddSkeletalMeshObjectToKey(FStableKeyBuilder& Builder, const NodeSkeletalMeshObject* ObjectNode);
+
+
 	/**
-	 * Adds the condition of a skeletal mesh object conditional or switch to Builder: bool expressions and scalar parameters
-	 * are followed down to their parameters and constants. Any other node only contributes its type.
+	 * Adds the condition of an object conditional or switch to Builder: bool expressions, scalar parameters and Is Null objects
+	 * are followed down to their parameters, constants and objects. Any other node only contributes its type, and is logged.
 	 */
 	static void AddConditionNodeToKey(FStableKeyBuilder& Builder, const Node* ConditionNode)
 	{
@@ -797,9 +807,17 @@ namespace UE::Mutable::Private
 			AddConditionNodeToKey(Builder, Or->A.get());
 			AddConditionNodeToKey(Builder, Or->B.get());
 		}
-		else if (Type == NodeBoolIsParameterNull::GetStaticType())
+		else if (Type == NodeBoolIsSkeletalMeshObjectNull::GetStaticType())
 		{
-			AddConditionNodeToKey(Builder, static_cast<const NodeBoolIsParameterNull*>(ConditionNode)->Parameter.get());
+			AddSkeletalMeshObjectToKey(Builder, static_cast<const NodeBoolIsSkeletalMeshObjectNull*>(ConditionNode)->Object.get());
+		}
+		else if (Type == NodeBoolIsImageObjectNull::GetStaticType())
+		{
+			AddImageObjectToKey(Builder, static_cast<const NodeBoolIsImageObjectNull*>(ConditionNode)->Object.get());
+		}
+		else if (Type == NodeBoolIsMaterialObjectNull::GetStaticType())
+		{
+			AddMaterialObjectToKey(Builder, static_cast<const NodeBoolIsMaterialObjectNull*>(ConditionNode)->Object.get());
 		}
 		else if (Type == NodeScalarEnumParameter::GetStaticType())
 		{
@@ -820,35 +838,125 @@ namespace UE::Mutable::Private
 			FMemory::Memcpy(&ValueBits, &Value, sizeof(ValueBits));
 			Builder.Add(ValueBits);
 		}
-		else if (Type == NodeSkeletalMeshObjectParameter::GetStaticType())
+		else
 		{
-			const NodeSkeletalMeshObjectParameter* ObjectParameter = static_cast<const NodeSkeletalMeshObjectParameter*>(ConditionNode);
+			UE_LOGF(LogMutableCore, Warning, "The mesh condition key only uses the type of the condition node of type %d, so different nodes of this type share a key.", int32(Type->Type));
+		}
+	}
+
+
+	/** Adds a texture object graph to Builder: parameter names and ids, passthrough ids, and switch and conditional options. */
+	static void AddImageObjectToKey(FStableKeyBuilder& Builder, const NodeImageObject* ObjectNode)
+	{
+		if (!ObjectNode)
+		{
+			Builder.Add(uint64(0));
+			return;
+		}
+
+		const Node::EType ObjectType = ObjectNode->GetType()->Type;
+		Builder.Add(uint64(ObjectType));
+
+		switch (ObjectType)
+		{
+		case Node::EType::ImageObjectParameter:
+		{
+			const NodeImageObjectParameter* ObjectParameter = static_cast<const NodeImageObjectParameter*>(ObjectNode);
 			Builder.Add(ObjectParameter->Name);
 			Builder.Add(ObjectParameter->UID);
+			break;
 		}
-		else if (Type == NodeSkeletalMeshObjectReference::GetStaticType())
+
+		case Node::EType::ImageObjectReference:
 		{
-			Builder.Add(static_cast<const NodeSkeletalMeshObjectReference*>(ConditionNode)->ObjectId);
+			Builder.Add(static_cast<const NodeImageObjectReference*>(ObjectNode)->ObjectId);
+			break;
 		}
-		else if (Type == NodeImageObjectParameter::GetStaticType())
+
+		case Node::EType::ImageObjectSwitch:
 		{
-			const NodeImageObjectParameter* ObjectParameter = static_cast<const NodeImageObjectParameter*>(ConditionNode);
+			const NodeImageObjectSwitch* Switch = static_cast<const NodeImageObjectSwitch*>(ObjectNode);
+			AddConditionNodeToKey(Builder, Switch->Parameter.get());
+			Builder.Add(uint32(Switch->Options.Num()));
+			for (const Ptr<NodeImageObject>& Option : Switch->Options)
+			{
+				AddImageObjectToKey(Builder, Option.get());
+			}
+			break;
+		}
+
+		case Node::EType::ImageObjectConditional:
+		{
+			const NodeImageObjectConditional* Conditional = static_cast<const NodeImageObjectConditional*>(ObjectNode);
+			AddConditionNodeToKey(Builder, Conditional->Condition.get());
+			AddImageObjectToKey(Builder, Conditional->True.get());
+			AddImageObjectToKey(Builder, Conditional->False.get());
+			break;
+		}
+
+		default:
+		{
+			UE_LOGF(LogMutableCore, Warning, "The mesh condition key only uses the type of the texture object node of type %d, so different nodes of this type share a key.", int32(ObjectType));
+			break;
+		}
+		}
+	}
+
+
+	/** Adds a material object graph to Builder: parameter names and ids, passthrough ids, and switch and conditional options. */
+	static void AddMaterialObjectToKey(FStableKeyBuilder& Builder, const NodeMaterialObject* ObjectNode)
+	{
+		if (!ObjectNode)
+		{
+			Builder.Add(uint64(0));
+			return;
+		}
+
+		const Node::EType ObjectType = ObjectNode->GetType()->Type;
+		Builder.Add(uint64(ObjectType));
+
+		switch (ObjectType)
+		{
+		case Node::EType::MaterialObjectParameter:
+		{
+			const NodeMaterialObjectParameter* ObjectParameter = static_cast<const NodeMaterialObjectParameter*>(ObjectNode);
 			Builder.Add(ObjectParameter->Name);
 			Builder.Add(ObjectParameter->UID);
+			break;
 		}
-		else if (Type == NodeImageObjectReference::GetStaticType())
+
+		case Node::EType::MaterialObjectReference:
 		{
-			Builder.Add(static_cast<const NodeImageObjectReference*>(ConditionNode)->ObjectId);
+			Builder.Add(static_cast<const NodeMaterialObjectReference*>(ObjectNode)->ObjectId);
+			break;
 		}
-		else if (Type == NodeMaterialObjectParameter::GetStaticType())
+
+		case Node::EType::MaterialObjectSwitch:
 		{
-			const NodeMaterialObjectParameter* ObjectParameter = static_cast<const NodeMaterialObjectParameter*>(ConditionNode);
-			Builder.Add(ObjectParameter->Name);
-			Builder.Add(ObjectParameter->UID);
+			const NodeMaterialObjectSwitch* Switch = static_cast<const NodeMaterialObjectSwitch*>(ObjectNode);
+			AddConditionNodeToKey(Builder, Switch->Parameter.get());
+			Builder.Add(uint32(Switch->Options.Num()));
+			for (const Ptr<NodeMaterialObject>& Option : Switch->Options)
+			{
+				AddMaterialObjectToKey(Builder, Option.get());
+			}
+			break;
 		}
-		else if (Type == NodeMaterialObjectReference::GetStaticType())
+
+		case Node::EType::MaterialObjectConditional:
 		{
-			Builder.Add(static_cast<const NodeMaterialObjectReference*>(ConditionNode)->ObjectId);
+			const NodeMaterialObjectConditional* Conditional = static_cast<const NodeMaterialObjectConditional*>(ObjectNode);
+			AddConditionNodeToKey(Builder, Conditional->Condition.get());
+			AddMaterialObjectToKey(Builder, Conditional->True.get());
+			AddMaterialObjectToKey(Builder, Conditional->False.get());
+			break;
+		}
+
+		default:
+		{
+			UE_LOGF(LogMutableCore, Warning, "The mesh condition key only uses the type of the material object node of type %d, so different nodes of this type share a key.", int32(ObjectType));
+			break;
+		}
 		}
 	}
 

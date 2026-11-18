@@ -390,31 +390,39 @@ namespace UE::Mutable::Private
 			
 			case EOpType::SO_CONSTANT:
 				{
-					check(!Item.bEvaluate);
-
 					FOperation::FSoftObjectConstantArgs Args = Program.GetOpArgs<FOperation::FSoftObjectConstantArgs>(Item.At);
 					PrefetchPassthroughObject(Args.ObjectID);
 
-					StoreNone(Item);
+					if (Item.bEvaluate)
+					{
+						// As the main pass: an id the provider cannot resolve is also a null object
+						const bool bIsNull = Args.ObjectID == PASSTHROUGH_ID_INVALID || ExternalResourceProvider->GetSoftObject(Args.ObjectID).IsNull();
+						StoreBool(Item, bIsNull);
+					}
+					else
+					{
+						StoreNone(Item);
+					}
+					
 					break;
 				}
 			
-			case EOpType::BO_IS_PARAMETER_NULL:
+			case EOpType::BO_IS_STRONGOBJECT_NULL:
 				{
-					FOperation::BoolIsParameterNullArgs Args = Program.GetOpArgs<FOperation::BoolIsParameterNullArgs>(Item.At);
+					FOperation::BoolIsStrongObjectNullArgs Args = Program.GetOpArgs<FOperation::BoolIsStrongObjectNullArgs>(Item.At);
 					switch(Item.Stage)
 					{
 					case 0:
 						{
 							PushOp(FScheduledOpInline(Item,1));
-							PushOp(FScheduledOpInline(Args.Parameter, Item, true));
+							PushOp(FScheduledOpInline(Args.Object, Item, true));
 
 							break;
 						}
 
 					case 1:
 						{
-							bool bIsNull = LoadBool(Args.Parameter);
+							bool bIsNull = LoadBool(Args.Object);
 							StoreBool(Item, bIsNull);
 							
 							break;
@@ -560,9 +568,20 @@ namespace UE::Mutable::Private
 								case EDataType::AnimClass:
 								case EDataType::Matrix:
 								case EDataType::PrimitiveExpr:
-								case EDataType::StrongObject:
 									StoreNone(Item);
 									break;
+
+								case EDataType::StrongObject:
+									{
+										// Evaluated for Is Null: whether the selected object is null. A missing branch is a null object.
+										bool bIsNull = true;
+										if (Item.CustomState)
+										{
+											bIsNull = LoadBool(Item.CustomState);
+										}
+										StoreBool(Item, bIsNull);
+										break;
+									}
 
 								case EDataType::Bool:
 									check(false);
@@ -770,9 +789,20 @@ namespace UE::Mutable::Private
 								case EDataType::SkeletalMesh:
 								case EDataType::AnimClass:
 								case EDataType::PrimitiveExpr:
-								case EDataType::StrongObject:
 									StoreNone(Item);
 									break;
+
+								case EDataType::StrongObject:
+									{
+										// Evaluated for Is Null: whether the selected object is null. A missing option is a null object.
+										bool bIsNull = true;
+										if (Item.CustomState)
+										{
+											bIsNull = LoadBool(Item.CustomState);
+										}
+										StoreBool(Item, bIsNull);
+										break;
+									}
 
 								default:
 									unimplemented();

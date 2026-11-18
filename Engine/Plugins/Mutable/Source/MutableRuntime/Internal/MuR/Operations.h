@@ -70,8 +70,8 @@ namespace UE::Mutable::Private
         /** Logical not */
         BO_NOT,
         
-    	/** Checks the value of a parameter (null or not null) */
-    	BO_IS_PARAMETER_NULL,
+    	/** Whether a strong object is null */
+    	BO_IS_STRONGOBJECT_NULL,
         
 
         //-----------------------------------------------------------------------------------------
@@ -1060,9 +1060,11 @@ namespace UE::Mutable::Private
             ADDRESS A,B;
         };
 
-    	struct BoolIsParameterNullArgs
+    	/** Arguments of BO_IS_STRONGOBJECT_NULL. */
+    	struct BoolIsStrongObjectNullArgs
     	{
-    		ADDRESS Parameter;
+    		/** Object op checked for null. */
+    		ADDRESS Object;
     	};
 
         struct BoolNotArgs

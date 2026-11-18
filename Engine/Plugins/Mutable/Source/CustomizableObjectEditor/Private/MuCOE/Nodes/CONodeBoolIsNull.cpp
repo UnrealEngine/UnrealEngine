@@ -2,12 +2,7 @@
 
 #include "CONodeBoolIsNull.h"
 
-#include "CustomizableObjectNodeExposePin.h"
-#include "CustomizableObjectNodeMaterialParameter.h"
 #include "CustomizableObjectNodeReroute.h"
-#include "CustomizableObjectNodeSkeletalMeshParameter.h"
-#include "CustomizableObjectNodeTexture.h"
-#include "CustomizableObjectNodeTextureParameter.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 
@@ -40,7 +35,7 @@ FLinearColor UCONodeBoolIsNull::GetNodeTitleColor() const
 
 FText UCONodeBoolIsNull::GetTooltipText() const
 {
-	return LOCTEXT("NodeBoolIsNull_NodeTooltipText", "Returns true/false based on the value currently set for a given . Will return true if the value is not set (null) and false otherwise.");
+	return LOCTEXT("NodeBoolIsNull_NodeTooltipText", "Returns true if the given object is not set (null) and false otherwise.");
 }
 
 
@@ -49,23 +44,15 @@ bool UCONodeBoolIsNull::CanConnect(const UEdGraphPin* InInputPin, const UEdGraph
 	check(InOutputPin);
 	if (UEdGraphNode* ConnectedNode = InOutputPin->GetOwningNode())
 	{
-		const FName OtherPinCategory = InOutputPin->PinType.PinCategory;
+		bOutIsOtherNodeBlocklisted = false;
 		
-		if (ConnectedNode->IsA(UCustomizableObjectNodeSkeletalMeshParameter::StaticClass()) ||
-			ConnectedNode->IsA(UCustomizableObjectNodeTextureParameter::StaticClass()) ||
-			ConnectedNode->IsA(UCustomizableObjectNodeMaterialParameter::StaticClass()))
+		const FName OtherPinCategory = InOutputPin->PinType.PinCategory;
+		if (ConnectedNode->IsA(UCustomizableObjectNodeReroute::StaticClass()))
 		{
-			bOutIsOtherNodeBlocklisted = false;
-			bOutArePinsCompatible = OtherPinCategory == PinType;
-		}
-		else if (ConnectedNode->IsA(UCustomizableObjectNodeReroute::StaticClass()))
-		{
-			bOutIsOtherNodeBlocklisted = false;
 			bOutArePinsCompatible = OtherPinCategory == PinType || OtherPinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard;
 		}
 		else
 		{
-			bOutIsOtherNodeBlocklisted = true;
 			bOutArePinsCompatible = OtherPinCategory == PinType;
 		}
 	}

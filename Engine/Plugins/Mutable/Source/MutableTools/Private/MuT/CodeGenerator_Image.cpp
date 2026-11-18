@@ -79,6 +79,8 @@
 #include "MuT/NodeImageObject.h"
 #include "MuT/NodeImageObjectParameter.h"
 #include "MuT/NodeImageObjectReference.h"
+#include "MuT/NodeImageObjectSwitch.h"
+#include "MuT/NodeImageObjectConditional.h"
 #include "MuT/NodeImageToMutable.h"
 #include "MuT/NodeImageConvert.h"
 #include "MuT/NodeImagePlainColor.h"
@@ -275,61 +277,142 @@ namespace UE::Mutable::Private
 			return nullptr;
 		}
 
-		Ptr<ASTOp> SoftObjectOp;
+		// Only the generic options reach the generated ops (switch variables, conditions)
+		FGeneratedCacheKey Key;
+		Key.Node = Node;
+		Key.Options = Options.GenericOptions;
+		if (TOptional<Ptr<ASTOp>> Found = GeneratedImageObjects.Find(Key))
+		{
+			return *Found;
+		}
 
+		Ptr<ASTOp> Result;
 		switch (Node->GetType()->Type)
 		{
 		case Node::EType::ImageObjectParameter:
 		{
-			const NodeImageObjectParameter* TypedNode = static_cast<const NodeImageObjectParameter*>(Node);
-
-			Ptr<ASTOpParameter> op;
-
-			Ptr<ASTOpParameter>* Found = nullptr;
-			{
-				UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
-				Found = FirstPass.ParameterNodes.GenericParametersCache.Find(TypedNode);
-				if (!Found)
-				{
-					op = new ASTOpParameter();
-					op->Type = EOpType::SO_PARAMETER;
-
-					op->Parameter.Name = TypedNode->Name;
-					bool bParseOk = FGuid::Parse(TypedNode->UID, op->Parameter.UID);
-					check(bParseOk);
-					op->Parameter.Type = EParameterType::Texture;
-					op->Parameter.DefaultValue.Set<FParamSoftObjectType>(FParamSoftObjectType());
-
-					FirstPass.ParameterNodes.GenericParametersCache.Add(TypedNode, op);
-				}
-				else
-				{
-					op = *Found;
-				}
-			}
-
-			SoftObjectOp = op;
+			Result = GenerateImageObject_Parameter(static_cast<const NodeImageObjectParameter*>(Node));
 			break;
 		}
 
 		case Node::EType::ImageObjectReference:
 		{
-			Ptr<ASTOpSoftObjectConstant> ConstantOp = new ASTOpSoftObjectConstant();
-			ConstantOp->ObjectId = static_cast<const NodeImageObjectReference*>(Node)->ObjectId;
+			Result = GenerateImageObject_Reference(static_cast<const NodeImageObjectReference*>(Node));
+			break;
+		}
 
-			SoftObjectOp = ConstantOp;
+		case Node::EType::ImageObjectSwitch:
+		{
+			Result = GenerateImageObject_Switch(Options, static_cast<const NodeImageObjectSwitch*>(Node));
+			break;
+		}
+
+		case Node::EType::ImageObjectConditional:
+		{
+			Result = GenerateImageObject_Conditional(Options, static_cast<const NodeImageObjectConditional*>(Node));
 			break;
 		}
 
 		default:
+		{
 			unimplemented();
+			break;
+		}
 		}
 
-		// Both yield a soft object, so it has to be loaded before it can be used.
-		Ptr<ASTOpObjectLoad> LoadOp = new ASTOpObjectLoad();
-		LoadOp->SoftObject = SoftObjectOp;
+		return GeneratedImageObjects.FindOrAdd(Key, Result);
+	}
 
+
+	Ptr<ASTOp> CodeGenerator::GenerateImageObject_Parameter(const NodeImageObjectParameter* Node)
+	{
+		Ptr<ASTOpParameter> ParameterOp;
+		{
+			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
+			if (Ptr<ASTOpParameter>* Found = FirstPass.ParameterNodes.GenericParametersCache.Find(Node))
+			{
+				ParameterOp = *Found;
+			}
+			else
+			{
+				ParameterOp = new ASTOpParameter();
+				ParameterOp->Type = EOpType::SO_PARAMETER;
+
+				ParameterOp->Parameter.Name = Node->Name;
+				const bool bParseOk = FGuid::Parse(Node->UID, ParameterOp->Parameter.UID);
+				check(bParseOk);
+				ParameterOp->Parameter.Type = EParameterType::Texture;
+				ParameterOp->Parameter.DefaultValue.Set<FParamSoftObjectType>(FParamSoftObjectType());
+
+				FirstPass.ParameterNodes.GenericParametersCache.Add(Node, ParameterOp);
+			}
+		}
+
+		// The parameter is a soft object, so it has to be loaded before it can be used.
+		Ptr<ASTOpObjectLoad> LoadOp = new ASTOpObjectLoad();
+		LoadOp->SoftObject = ParameterOp;
 		return LoadOp;
+	}
+
+
+	Ptr<ASTOp> CodeGenerator::GenerateImageObject_Reference(const NodeImageObjectReference* Node)
+	{
+		Ptr<ASTOpSoftObjectConstant> ConstantOp = new ASTOpSoftObjectConstant();
+		ConstantOp->ObjectId = Node->ObjectId;
+
+		Ptr<ASTOpObjectLoad> LoadOp = new ASTOpObjectLoad();
+		LoadOp->SoftObject = ConstantOp;
+		return LoadOp;
+	}
+
+
+	Ptr<ASTOp> CodeGenerator::GenerateImageObject_Switch(const FImageGenerationOptions& Options, const NodeImageObjectSwitch* Node)
+	{
+		// Also without options: a switch selecting nothing is a null texture
+		Ptr<ASTOpSwitch> SwitchOp = new ASTOpSwitch();
+		SwitchOp->Type = EOpType::HO_SWITCH;
+
+		if (Node->Parameter)
+		{
+			FScalarGenerationResult ParameterResult;
+			GenerateScalar(ParameterResult, Options.GenericOptions, Node->Parameter.get());
+			SwitchOp->Variable = ParameterResult.op;
+		}
+		else
+		{
+			SwitchOp->Variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, Node->GetMessageContext());
+		}
+
+		for (int32 OptionIndex = 0; OptionIndex < Node->Options.Num(); ++OptionIndex)
+		{
+			const Ptr<ASTOp> OptionOp = GenerateImageObject(Options, Node->Options[OptionIndex].get());
+			SwitchOp->Cases.Emplace(OptionIndex, SwitchOp, OptionOp);
+		}
+
+		return SwitchOp;
+	}
+
+
+	Ptr<ASTOp> CodeGenerator::GenerateImageObject_Conditional(const FImageGenerationOptions& Options, const NodeImageObjectConditional* Node)
+	{
+		Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+		ConditionalOp->type = EOpType::HO_CONDITIONAL;
+
+		if (Node->Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options.GenericOptions, Node->Condition);
+			ConditionalOp->condition = ConditionResult.op;
+		}
+		else
+		{
+			ConditionalOp->condition = GenerateMissingBoolCode(TEXT("Conditional condition"), true, Node->GetMessageContext());
+		}
+
+		ConditionalOp->yes = GenerateImageObject(Options, Node->True.get());
+		ConditionalOp->no = GenerateImageObject(Options, Node->False.get());
+
+		return ConditionalOp;
 	}
 
 

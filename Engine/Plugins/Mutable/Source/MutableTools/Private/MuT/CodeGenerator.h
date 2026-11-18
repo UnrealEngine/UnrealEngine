@@ -114,7 +114,10 @@ namespace UE::Mutable::Private
 	class NodeImageMaterialBreak;
 	class NodeImageMipmap;
 	class NodeImageNormalComposite;
+	class NodeImageObjectConditional;
 	class NodeImageObjectParameter;
+	class NodeImageObjectReference;
+	class NodeImageObjectSwitch;
 	class NodeImagePlainColor;
 	class NodeImageResize;
 	class NodeImageSaturate;
@@ -133,8 +136,10 @@ namespace UE::Mutable::Private
 	class NodeMaterialVariation;
 	class NodeMaterialConvert;
 	class NodeMaterialObject;
+	class NodeMaterialObjectConditional;
 	class NodeMaterialObjectParameter;
 	class NodeMaterialObjectReference;
+	class NodeMaterialObjectSwitch;
 	class NodeMeshApplyPose;
 	class NodeMeshClipDeform;
 	class NodeMeshClipMorphPlane;
@@ -683,6 +688,14 @@ namespace UE::Mutable::Private
 		/** Generate the operation resolving an image object node into a loaded engine texture. */
 		Ptr<ASTOp> GenerateImageObject(const FImageGenerationOptions&, const NodeImageObject*);
 
+		/** Image object ops already generated, so that an option shared by several switches is generated once. */
+		TDeterministicCache<FGeneratedCacheKey, Ptr<ASTOp>> GeneratedImageObjects;
+
+		Ptr<ASTOp> GenerateImageObject_Parameter(const NodeImageObjectParameter*);
+		Ptr<ASTOp> GenerateImageObject_Reference(const NodeImageObjectReference*);
+		Ptr<ASTOp> GenerateImageObject_Switch(const FImageGenerationOptions&, const NodeImageObjectSwitch*);
+		Ptr<ASTOp> GenerateImageObject_Conditional(const FImageGenerationOptions&, const NodeImageObjectConditional*);
+
     	void GenerateCrop(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImage&);
 
 		/** */
@@ -1046,6 +1059,8 @@ namespace UE::Mutable::Private
 
     	void GenerateMaterialObject(FMaterialObjectGenerationResult& Result, const FGenericGenerationOptions&, const Ptr<const NodeMaterialObject>&);
     	void GenerateMaterialObject_Parameter(FMaterialObjectGenerationResult& Result, const FGenericGenerationOptions&, const NodeMaterialObjectParameter*);
+    	void GenerateMaterialObject_Switch(FMaterialObjectGenerationResult& Result, const FGenericGenerationOptions&, const NodeMaterialObjectSwitch*);
+    	void GenerateMaterialObject_Conditional(FMaterialObjectGenerationResult& Result, const FGenericGenerationOptions&, const NodeMaterialObjectConditional*);
     	void GenerateMaterialObject_Reference(FMaterialObjectGenerationResult& Result, const FGenericGenerationOptions&, const NodeMaterialObjectReference*);
 
     	//-----------------------------------------------------------------------------------------
@@ -1226,7 +1241,12 @@ namespace UE::Mutable::Private
 		void GenerateBool_Not(FBoolGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeBoolNot>&);
 		void GenerateBool_And(FBoolGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeBoolAnd>&);
     	void GenerateBool_Or(FBoolGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeBoolOr>&);
-    	void GenerateBool_IsParameterNull(FBoolGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeBoolIsParameterNull>&);
+		void GenerateBool_IsSkeletalMeshObjectNull(FBoolGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeBoolIsSkeletalMeshObjectNull>&);
+		void GenerateBool_IsImageObjectNull(FBoolGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeBoolIsImageObjectNull>&);
+		void GenerateBool_IsMaterialObjectNull(FBoolGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeBoolIsMaterialObjectNull>&);
+
+		/** Is Null on ObjectOp, or a compile error and a constant true when there is no ObjectOp. */
+		void GenerateBool_IsStrongObjectNull(FBoolGenerationResult&, const Ptr<ASTOp>& ObjectOp, const void* MessageContext);
     	
 		//-----------------------------------------------------------------------------------------
 		// Scalars

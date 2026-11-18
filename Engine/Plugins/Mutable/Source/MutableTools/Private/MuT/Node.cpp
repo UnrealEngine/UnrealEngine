@@ -25,6 +25,8 @@
 #include "MuT/NodeImageTable.h"
 #include "MuT/NodeImageObjectParameter.h"
 #include "MuT/NodeImageObjectReference.h"
+#include "MuT/NodeImageObjectSwitch.h"
+#include "MuT/NodeImageObjectConditional.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageConform.h"
 #include "MuT/NodeImageBinarise.h"
@@ -140,6 +142,8 @@
 #include "MuT/NodeMaterialObject.h"
 #include "MuT/NodeMaterialObjectParameter.h"
 #include "MuT/NodeMaterialObjectReference.h"
+#include "MuT/NodeMaterialObjectSwitch.h"
+#include "MuT/NodeMaterialObjectConditional.h"
 #include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshTransformInMesh.h"
 #include "MuT/NodeMeshTransformWithBone.h"
@@ -199,7 +203,9 @@ namespace UE::Mutable::Private
 	FNodeType NodeBoolNot::StaticType = FNodeType(Node::EType::BoolNot, NodeBool::GetStaticType());
 	FNodeType NodeBoolAnd::StaticType = FNodeType(Node::EType::BoolAnd, NodeBool::GetStaticType());
 	FNodeType NodeBoolOr::StaticType = FNodeType(Node::EType::BoolOr, NodeBool::GetStaticType());
-	FNodeType NodeBoolIsParameterNull::StaticType = FNodeType(Node::EType::BoolIsParameterNull, NodeBool::GetStaticType());
+	FNodeType NodeBoolIsSkeletalMeshObjectNull::StaticType = FNodeType(Node::EType::BoolIsSkeletalMeshObjectNull, NodeBool::GetStaticType());
+	FNodeType NodeBoolIsImageObjectNull::StaticType = FNodeType(Node::EType::BoolIsImageObjectNull, NodeBool::GetStaticType());
+	FNodeType NodeBoolIsMaterialObjectNull::StaticType = FNodeType(Node::EType::BoolIsMaterialObjectNull, NodeBool::GetStaticType());
 
 	FNodeType NodeScalar::StaticType = FNodeType(Node::EType::Scalar, Node::GetStaticType());
 	FNodeType NodeScalarSwitch::StaticType = FNodeType(Node::EType::ScalarSwitch, NodeScalar::GetStaticType());
@@ -300,6 +306,8 @@ namespace UE::Mutable::Private
 	FNodeType NodeImageObject::StaticType = FNodeType(Node::EType::ImageObject, Node::GetStaticType());
 	FNodeType NodeImageObjectParameter::StaticType = FNodeType(Node::EType::ImageObjectParameter, NodeImageObject::GetStaticType());
 	FNodeType NodeImageObjectReference::StaticType = FNodeType(Node::EType::ImageObjectReference, NodeImageObject::GetStaticType());
+	FNodeType NodeImageObjectSwitch::StaticType = FNodeType(Node::EType::ImageObjectSwitch, NodeImageObject::GetStaticType());
+	FNodeType NodeImageObjectConditional::StaticType = FNodeType(Node::EType::ImageObjectConditional, NodeImageObject::GetStaticType());
 	
 	FNodeType NodeColor::StaticType = FNodeType(Node::EType::Color, Node::GetStaticType());
 	FNodeType NodeColorConstant::StaticType = FNodeType(Node::EType::ColorConstant, NodeColor::GetStaticType());
@@ -388,6 +396,8 @@ namespace UE::Mutable::Private
 	FNodeType NodeMaterialObject::StaticType = FNodeType(Node::EType::MaterialObject, Node::GetStaticType());
 	FNodeType NodeMaterialObjectParameter::StaticType = FNodeType(Node::EType::MaterialObjectParameter, NodeMaterialObject::GetStaticType());
 	FNodeType NodeMaterialObjectReference::StaticType = FNodeType(Node::EType::MaterialObjectReference, NodeMaterialObject::GetStaticType());
+	FNodeType NodeMaterialObjectSwitch::StaticType = FNodeType(Node::EType::MaterialObjectSwitch, NodeMaterialObject::GetStaticType());
+	FNodeType NodeMaterialObjectConditional::StaticType = FNodeType(Node::EType::MaterialObjectConditional, NodeMaterialObject::GetStaticType());
 	
 	FNodeType NodeImageMaterialBreak::StaticType = FNodeType(Node::EType::ImageMaterialBreak, NodeImage::GetStaticType());
 	FNodeType NodeScalarMaterialBreak::StaticType = FNodeType(Node::EType::ScalarMaterialBreak, NodeScalar::GetStaticType());

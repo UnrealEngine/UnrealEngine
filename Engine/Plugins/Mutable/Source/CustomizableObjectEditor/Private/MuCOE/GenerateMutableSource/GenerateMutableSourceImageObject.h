@@ -11,6 +11,6 @@ struct FMutableGraphGenerationContext;
 
 namespace UE::Mutable::Private
 {
-	/** Converts the Texture Object pin of a Texture or Texture Parameter node into a Mutable Image Object node. */
+	/** Converts a Texture Object pin into a Mutable Image Object node. Null, with a logged message, for nodes not supported yet. */
 	Ptr<NodeImageObject> GenerateMutableSourceImageObject(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
 }
