@@ -203,10 +203,6 @@ void ReflectionTraceScreenTexturesCS(
 					HitHistoryScreenUV = clamp(HitHistoryScreenUV, PrevSceneColorBilinearUVMin, PrevSceneColorBilinearUVMax);
 					float3 Lighting = SampleScreenColor(PrevSceneColorTexture, GlobalPointClampedSampler, HitHistoryScreenUV).xyz * PrevSceneColorPreExposureCorrection;
 
-				#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
-					Lighting *= SampleAmbientLightingVolumesFromWorld(TranslatedWorldPosition).SpecularTint;
-				#endif
-
 					float MaxLighting = max3(Lighting.x, Lighting.y, Lighting.z);
 					if (MaxLighting > MaxRayIntensity)
 					{
@@ -667,6 +663,7 @@ void TraceMeshSDFs(FReflectionTracingCoord ReflectionTracingCoord, float TraceHi
 
 	if (bHit)
 	{
+		// Note: ALV specular tint is not applied on SkyLightLeakingForReflections for now.
 		Lighting += GetSkylightLeakingForReflections(TraceResult.GeometryWorldNormal) * View.PreExposure;
 	}
 
@@ -674,10 +671,6 @@ void TraceMeshSDFs(FReflectionTracingCoord ReflectionTracingCoord, float TraceHi
 	{
 		Lighting.rgb = GetFogOnLuminance(Lighting.rgb, TranslatedWorldPosition, RayData.Direction, TraceResult.OpaqueHitDistance, bHit);
 	}
-
-#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
-	Lighting *= SampleAmbientLightingVolumesFromWorld(TranslatedWorldPosition).SpecularTint;
-#endif
 
 	float MaxLighting = max3(Lighting.x, Lighting.y, Lighting.z);
 
@@ -869,12 +862,13 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 #endif
 		{
 			TraceHitDistance = MaxTraceDistance;
-			ApplySkylightToTraceResult(RayData.Direction, TraceResult);
+			ApplySkylightWithALVSpecularTint(TranslatedWorldPosition, RayData.Direction, TraceResult);
 		}
 	}
-
+	
 	if (bApplySkylightLeaking)
 	{
+		// Note: ALV specular tint is not applied on SkyLightLeakingForReflections for now.
 		TraceResult.Lighting += GetSkylightLeakingForReflections(TraceResult.GeometryWorldNormal);
 	}
 
@@ -884,10 +878,6 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 	{
 		TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TranslatedWorldPosition, RayData.Direction, TraceHitDistance, bHit);
 	}
-
-#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
-	TraceResult.Lighting *= SampleAmbientLightingVolumesFromWorld(TranslatedWorldPosition).SpecularTint;
-#endif
 
 	float MaxLighting = max3(TraceResult.Lighting.x, TraceResult.Lighting.y, TraceResult.Lighting.z);
 

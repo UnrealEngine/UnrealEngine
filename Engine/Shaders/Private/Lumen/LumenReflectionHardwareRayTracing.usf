@@ -380,7 +380,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 
 		if ((ApplySkyLight != 0) && !Result.bIsHit)
 		{
-			ApplySkylightToTraceResult(RayData.Direction, TraceResult);
+			ApplySkylightWithALVSpecularTint(TranslatedWorldPosition, RayData.Direction, TraceResult);
 		}
 
 		if (bApplySkylightLeaking)
@@ -395,18 +395,13 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 			TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TranslatedWorldPosition, Ray.Direction, TraceResult.OpaqueHitDistance, Result.bIsHit);
 		}
 
-		#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
-		const FALVSample ALVSample = SampleAmbientLightingVolumesFromWorld(TranslatedWorldPosition);
-		TraceResult.Lighting *= ALVSample.SpecularTint;
-		#endif
-
 		float MaxLighting = max3(TraceResult.Lighting.x, TraceResult.Lighting.y, TraceResult.Lighting.z);
 		if (MaxLighting > MaxRayIntensity)
 		{
 			TraceResult.Lighting *= MaxRayIntensity / MaxLighting;
 		}
 
-		#if DEBUG_VISUALIZE_TRACE_TYPES
+#if DEBUG_VISUALIZE_TRACE_TYPES
 			TraceResult.Lighting = float3(0, 0, .5f) * View.PreExposure;
 		#endif
 

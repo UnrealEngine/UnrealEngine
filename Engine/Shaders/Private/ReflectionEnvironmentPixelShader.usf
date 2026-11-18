@@ -513,10 +513,7 @@ void ReflectionEnvironmentSkyLighting(
 
 	#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
 		const FALVSample ALVSample = SampleAmbientLightingVolumesFromWorld(TranslatedWorldPosition);
-
-		#if REFLECTION_SOURCE_TYPE != REFLECTION_SOURCE_LUMEN_STANDALONE
-		SSRReflection.rgb *= ALVSample.SpecularTint; // Affects SSR.
-		#endif
+		// Note: we do not apply SpecularTint to SSRReflection here, otherwise we would apply the tint on a reflected environment that have already been affected by the ALV (double contribution).
 	#endif
 
 	#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
