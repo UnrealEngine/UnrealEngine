@@ -78,6 +78,11 @@ public:
 	}
 
 private:
+	friend class FEntityMetaDataModule;
+
+	/** Bound to FEditorDelegates::OnPreLoadWorldPackage: with entity metadata enabled, tags the load to leave the world's external entities unloaded. */
+	static void OnPreLoadWorldPackage(FName PackageName, TSet<FName>& LoadTags);
+
 	void OnPackagesChanged(TConstArrayView<UE::EntityMetaData::FPackageChange> Changes);
 	void ApplyChanges(const UE::EntityMetaData::FEntityMetaDataChanges& Changes);
 

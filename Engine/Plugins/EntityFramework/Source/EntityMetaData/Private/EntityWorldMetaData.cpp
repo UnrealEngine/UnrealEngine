@@ -3,6 +3,7 @@
 #include "EntityWorldMetaData.h"
 
 #include "Engine/World.h"
+#include "Entity.h"
 #include "EntityClassMetaData.h"
 #include "EntityMetaDataDump.h"
 #include "EntityMetaDataLog.h"
@@ -132,6 +133,14 @@ UEntityWorldMetaData* UEntityWorldMetaData::Get(const UWorld* InWorld)
 	}
 
 	return nullptr;
+}
+
+void UEntityWorldMetaData::OnPreLoadWorldPackage(FName PackageName, TSet<FName>& LoadTags)
+{
+	if (UE::EntityMetaData::IsEnabled())
+	{
+		LoadTags.Add(UE::EntityPackage::GetDontLoadExternalEntitiesTag());
+	}
 }
 
 bool UEntityWorldMetaData::ShouldCreateSubsystem(UObject* Outer) const
