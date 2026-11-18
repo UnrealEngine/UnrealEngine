@@ -539,11 +539,17 @@ window.ueCompat = (() => {
   // on a device of its own while the game downloads, and is destroyed before the game asks for its device. ms is the fastest
   // sample per draw (benchMs); median_ms the median, for the logs; mpix_per_ms the throughput. The resolution pick maps ms to a
   // screen percentage (pickScreenPercentage)
-  // A timestamp span longer than the round's wall time (submit to onSubmittedWorkDone, plus staleMarginMs for Chrome's 0.1 ms
-  // rounding) cannot be the pass's own: on an Intel Arc A770 (Chrome and Edge, Dawn D3D12) the begin timestamp kept one value
-  // in every round while the end advanced, so the check read 15-29 s per draw and started a deferred-class GPU on forward
-  // (UE-411822). Such a round takes its wall time, as on an adapter without timestamp queries; timer says so ('wall (stale
-  // timestamps)'), and the page logs it once
+  // The stale begin timestamp (UE-411822, as the RHI's UE-413256): on an Intel Arc A770 (Chrome and Edge, Dawn D3D12) the
+  // begin-of-pass timestamp kept one value in every round (even across launches) while the end advanced, so begin to end read
+  // 15-29 s per draw. Each round therefore also opens with an empty compute pass (the anchor) that writes only its end
+  // timestamp, as the RHI's end-anchored timing does: a round's begin is stale when it is 0, earlier than the anchor's end in
+  // the same submission, no later than the round before's begin, or when begin to end is longer than the round's wall time
+  // (submit to onSubmittedWorkDone, plus staleMarginMs for Chrome's 0.1 ms rounding). Such a round is timed from the anchor's
+  // end to the pass's end (timer 'timestamp (end to end)'). Its wall time is the last resort, only where that span is not
+  // positive or is longer than the wall time too (timer 'wall (stale timestamps)'): the wall time adds the queue's and the
+  // browser's overhead (an A770 read 0.51-0.52 ms per draw by the wall time against 0.39 ms by timestamps, above the deferred
+  // class's 0.42), so such a reading stored on a timestamp-query adapter is checked again (checkVersion). The page logs a
+  // stale begin once
   const staleMarginMs = 1;
   const benchShader = `
     @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -581,46 +587,64 @@ window.ueCompat = (() => {
         const module = device.createShaderModule({ code: benchShader });
         const pipeline = await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module, entryPoint: 'vs' },
           fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] }, primitive: { topology: 'triangle-list' } });
-        const querySet = timed ? device.createQuerySet({ type: 'timestamp', count: 2 }) : null;
-        const resolve = timed ? device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }) : null;
-        const read = timed ? device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }) : null;
-        const samples = [];
-        let staleLogged = false, staleSamples = 0;
+        // timestamps: 0 the pass's begin, 1 its end, 2 the anchor's end
+        const querySet = timed ? device.createQuerySet({ type: 'timestamp', count: 3 }) : null;
+        const resolve = timed ? device.createBuffer({ size: 24, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }) : null;
+        const read = timed ? device.createBuffer({ size: 24, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }) : null;
+        // (each sample's timer, so the result names the timer of the sample it reports)
+        const samples = [], timers = [];
+        let staleLogged = false, endSamples = 0, wallSamples = 0, lastBegin = null;
         // No long warm-up: data-center GPUs were at boost clocks during the check and a 400 ms warm-up only pushed one into
         // its power limit, about 10 % slower; round 0 below warms the pipeline
         const warmStart = performance.now();
         for (let round = 0; round < rounds + 1; round++) {
           const encoder = device.createCommandEncoder();
+          if (timed) encoder.beginComputePass({ timestampWrites: { querySet, endOfPassWriteIndex: 2 } }).end();
           const pass = encoder.beginRenderPass({ colorAttachments: [{ view: target.createView(), loadOp: 'clear', storeOp: 'store' }],
             ...(timed ? { timestampWrites: { querySet, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } } : {}) });
           pass.setPipeline(pipeline);
           for (let d = 0; d < draws; d++) pass.draw(3);
           pass.end();
-          if (timed) { encoder.resolveQuerySet(querySet, 0, 2, resolve, 0); encoder.copyBufferToBuffer(resolve, 0, read, 0, 16); }
+          if (timed) { encoder.resolveQuerySet(querySet, 0, 3, resolve, 0); encoder.copyBufferToBuffer(resolve, 0, read, 0, 24); }
           const t0 = performance.now();
           device.queue.submit([encoder.finish()]);
           await device.queue.onSubmittedWorkDone();
           const wall = performance.now() - t0;
           let ms = wall;
+          let timer = timed ? 'timestamp' : 'wall';
           if (timed) {
             await read.mapAsync(GPUMapMode.READ);
-            const [begin, end] = new BigUint64Array(read.getMappedRange());
-            const span = Number(end - begin) / 1e6;
+            const [begin, end, anchor] = new BigUint64Array(read.getMappedRange());
             read.unmap();
-            if (span > wall + staleMarginMs) {
-              if (!staleLogged) console.warn(`GPU check: rejected the GPU timestamps (begin ${begin}, end ${end}: ${span.toFixed(2)} ms in ${wall.toFixed(2)} ms of wall time); timing by the wall time`);
+            const span = Number(end - begin) / 1e6;
+            const fromAnchor = Number(end - anchor) / 1e6;
+            const stale = begin === 0n || begin < anchor || (lastBegin !== null && begin <= lastBegin) || span > wall + staleMarginMs;
+            lastBegin = begin;
+            if (!stale) {
+              if (span > 0) ms = span;
+            } else {
+              const endToEnd = anchor > 0n && fromAnchor > 0 && fromAnchor <= wall + staleMarginMs;
+              if (!staleLogged) {
+                console.warn(`GPU check: the begin-of-pass timestamp is stale (begin ${begin}, end ${end}, anchor end ${anchor}: ${span.toFixed(2)} ms begin to end in ${wall.toFixed(2)} ms of wall time); `
+                  + (endToEnd ? 'timing from the end timestamps' : 'timing by the wall time'));
+              }
               staleLogged = true;
-              if (round > 0) staleSamples++;
-            } else if (span > 0) ms = span;
+              if (endToEnd) ms = fromAnchor;
+              timer = endToEnd ? 'timestamp (end to end)' : 'wall (stale timestamps)';
+              if (round > 0) endToEnd ? endSamples++ : wallSamples++;
+            }
           }
-          if (round > 0) samples.push(ms / draws); // round 0 is the first with timestamps
+          if (round > 0) { samples.push(ms / draws); timers.push(timer); } // round 0 is the first with timestamps
         }
         device.destroy();
-        samples.sort((x, y) => x - y);
         const ms = benchMs(samples);
+        // (with no reading, the timer says what the rounds used)
+        const timer = ms > 0 ? timers[samples.indexOf(ms)]
+          : wallSamples ? 'wall (stale timestamps)' : endSamples ? 'timestamp (end to end)' : timed ? 'timestamp' : 'wall';
+        samples.sort((x, y) => x - y);
         const median = samples[Math.floor(samples.length / 2)];
         return { ms: +ms.toFixed(3), median_ms: +median.toFixed(3), total_ms: Math.round(performance.now() - warmStart), mpix_per_ms: +(width * height / 1e6 / ms).toFixed(2),
-          timer: staleSamples ? 'wall (stale timestamps)' : timed ? 'timestamp' : 'wall', samples: samples.map(x => +x.toFixed(3)) };
+          timer, samples: samples.map(x => +x.toFixed(3)) };
       } catch (e) {
         return { error: String(e) };
       }
@@ -647,8 +671,9 @@ window.ueCompat = (() => {
     const sp = baseSp * Math.sqrt(budgetMs / (sceneFactor * bench.ms));
     let pick = resolutionSteps[0];
     for (const step of resolutionSteps) if (step <= sp) pick = step;
-    // (a check whose stale timestamps fell back to wall time still ran on a timestamp-query adapter: the floor applies to it too)
-    const floor = (timed ?? (bench.timer === 'timestamp' || bench.timer === 'wall (stale timestamps)')) ? resolutionSteps.find((s) => s >= timedFloor) : null;
+    // (a check whose stale timestamps were timed from the end timestamps or by the wall time still ran on a timestamp-query
+    // adapter: the floor applies to it too)
+    const floor = (timed ?? (!!bench.timer && bench.timer !== 'wall')) ? resolutionSteps.find((s) => s >= timedFloor) : null;
     return floor && timedFloor > 0 && floor > pick ? floor : pick;
   }
 
@@ -927,9 +952,14 @@ window.ueCompat = (() => {
   // value. pick() describes the result for the loading screen's step
   let started = null;
   let picked = { source: 'none' };
-  // The stored check's version: 2 from UE-411822 on (gpuBench rejects stale timestamps; the record names its timer). A record
-  // without it, kept on an adapter with timestamp-query, was timed by unchecked timestamps, so it is checked once again
-  const checkVersion = 2;
+  // The stored check's version: 2 from UE-411822 on (gpuBench rejects stale timestamps; the record names its timer), 3 from its
+  // follow-up (a stale begin is timed from the end timestamps). On an adapter with timestamp-query two records are checked
+  // once again: one without a version, timed by unchecked timestamps (15-29 s per draw on an Intel Arc A770), and a version 2
+  // record timed 'wall (stale timestamps)', by the wall time, which read that GPU about 30 % slow (0.51 against 0.39 ms per
+  // draw) and kept it on forward. Other version 2 records were timed as now (begin to end, or the wall time on an adapter
+  // without timestamp-query) and stand
+  const checkVersion = 3;
+  const recheckStored = (stored) => !(stored.version >= 2) || (!(stored.version >= checkVersion) && stored.timer === 'wall (stale timestamps)');
   // Every pick names its tier in full, since the engine starts a tier by itself when the project targets it
   // (bTargetDesktopTier, bTargetMobileDeferredTier, WebGPUDevice.cpp): without -WebGPUNoSM5 a mobile pick on a two-tier stage
   // still ran SM5 (?tier=mobile logged "-WebGPUSM5: the desktop tier runs"). Forward: -WebGPUNoMobileDeferred -WebGPUNoSM5;
@@ -1050,7 +1080,7 @@ window.ueCompat = (() => {
       if (!benchMode) { try { stored = JSON.parse(localStorage.getItem(storageKey('gpucheck')) || 'null'); } catch (e) { stored = null; } }
       const gpu = await probe();
       let fresh = null;
-      if (stored && stored.ms && !(stored.version >= checkVersion) && !gpu.message && gpu.adapter && gpu.adapter.features.includes('timestamp-query')) {
+      if (stored && stored.ms && recheckStored(stored) && !gpu.message && gpu.adapter && gpu.adapter.features.includes('timestamp-query')) {
         fresh = await gpuBench();
         // (the faster of the two readings is kept, as the recheck below keeps its faster one: a busy GPU reads slower)
         if (fresh && fresh.ms > 0 && fresh.ms <= stored.ms) {
@@ -1076,7 +1106,12 @@ window.ueCompat = (() => {
             tier = pickTier(gpu.adapter, ms, stage);
             // the resolution follows the faster reading too (the stored one was picked from the slower timing)
             keptSp = pickScreenPercentage(recheck) || keptSp;
-            try { localStorage.setItem(storageKey('gpucheck'), JSON.stringify({ ...stored, ms, screen_percentage: keptSp, at: Date.now() })); } catch (e) { /* private window */ }
+            // (the record names the reading it now holds: its timer and the current version. A reading without timestamps
+            // keeps the record's version and timer, so a record still due for its timestamp recheck stays due on an adapter
+            // with timestamp-query)
+            const timedReading = recheck.timer === 'timestamp' || recheck.timer === 'timestamp (end to end)';
+            const named = timedReading ? { version: checkVersion, timer: recheck.timer } : {};
+            try { localStorage.setItem(storageKey('gpucheck'), JSON.stringify({ ...stored, ms, screen_percentage: keptSp, at: Date.now(), ...named })); } catch (e) { /* private window */ }
           }
         }
         // with a resolution floor the start is picked again from the kept ms, so a start kept under the floor moves up
