@@ -110,6 +110,24 @@ MEM_JS = """() => {
 # command late.
 EXEC_JS = "a => Date.now() <= a.until && typeof window.ueExec === 'function' && (window.ueExec(a.command), true)"
 EXEC_TIMEOUT_S = 5.0
+# --input mouse=<dx>,<dy>[,<n>]: n mousemove events (default 1), each with movementX/Y = dx,dy, on the pointer-lock element
+# (document.pointerLockElement) or, unlocked, on the element under the pointer, whose position then moves by dx,dy (kept in
+# the viewport) as a real mouse's does; locked it stays where the lock was taken, as Chrome keeps it. A relative move that
+# Playwright's mouse (CDP Input.dispatchMouseEvent: absolute positions only) cannot give under pointer lock: with Xvfb, Chrome
+# computes a locked CDP move's movementX/Y against its own cursor warps (hundreds of pixels). The events are the page's own
+# (isTrusted false), which the engine's listeners do not check. Returns the lock state and where the pointer is.
+MOUSE_JS = """([dx, dy, n, x, y]) => { const locked = document.pointerLockElement; let px = x, py = y, target = null;
+  for (let i = 0; i < n; i++) {
+    if (!locked) { px = Math.max(0, Math.min(innerWidth - 1, px + dx)); py = Math.max(0, Math.min(innerHeight - 1, py + dy)); }
+    target = locked || document.elementFromPoint(px, py) || document.body;
+    target.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, composed: true, view: window,
+      clientX: px, clientY: py, screenX: px, screenY: py, movementX: dx, movementY: dy }));
+  }
+  return { locked: !!locked, x: px, y: py, target: target ? (target.id || target.tagName) : null }; }"""
+# --input unlock=1: the page ends pointer lock (document.exitPointerLock()) as the browser does on Escape, which a CDP key
+# press does not do (the browser keeps Escape for itself only for a key from the OS); the page's lock-loss watch sees a lock
+# the game did not end
+UNLOCK_JS = """() => { const was = !!document.pointerLockElement; if (was) document.exitPointerLock(); return { was_locked: was }; }"""
 PROBE_SETTLE_S = 3.0  # how long a checked probe waits for the canvas to follow a resize before it fails the run
 # probe=<label>: the canvas's drawing buffer against its CSS box and the scale the page sized it with (wasm-loader.js
 # Module.canvasScale; for a page that does not publish it, the template's rule min(devicePixelRatio, ue-max-dpr meta, default 1)),
@@ -480,7 +498,7 @@ def main(argv=None) -> int:
     parser.add_argument("--init-script", action="append", default=[], help="a script file run in the page before its own "
                         "scripts (repeatable), e.g. one that hides adapter features to test the page's texture-set refusal")
     parser.add_argument("--input", default="", help="timed input steps, 'T:action;...' with T in seconds after load and action "
-                        "key=<Key>, down=<Key>, up=<Key>, move=<x>,<y>, click=<x>,<y>, wheel=<dy>, shot=<name>, reload=hard|soft, or stop=1 (end the run after the shots before it) (P5.6), "
+                        "key=<Key>, down=<Key>, up=<Key>, move=<x>,<y>, click=<x>,<y>, mouse=<dx>,<dy>[,<n>] (n mousemove events with movementX/Y dx,dy: on the pointer-lock element while locked, else on the element under the pointer, which moves by dx,dy), unlock=1 (the page ends pointer lock, as the browser does on Escape), wheel=<dy>, shot=<name>, reload=hard|soft, or stop=1 (end the run after the shots before it) (P5.6), "
                         "exec=<console command> (runs it through the page's window.ueExec, one command per game frame; "
                         "not in Shipping builds; the command cannot contain ';'; unlike console keys typed with key= steps, it "
                         "also runs while the game blocks input, for example during a loading screen that outlasts READY; "
@@ -833,6 +851,7 @@ def main(argv=None) -> int:
                     raise
             loaded = time.monotonic()
             steps = []
+            pointer = {"x": 0.0, "y": 0.0}  # where the harness last put the mouse (move=, click=, unlocked mouse= steps)
             for item in filter(None, (part.strip() for part in args.input.split(";"))):
                 when, action = item.split(":", 1)
                 steps.append((float(when), action))
@@ -896,6 +915,25 @@ def main(argv=None) -> int:
                         elif kind in ("move", "click"):
                             x, y = (float(v) for v in value.split(","))
                             page.mouse.move(x, y) if kind == "move" else page.mouse.click(x, y)
+                            pointer.update(x=x, y=y)
+                        elif kind in ("mouse", "unlock"):
+                            # bounded page calls (MOUSE_JS, UNLOCK_JS): a busy page skips the step, logged
+                            budget = max(0.5, min(EXEC_TIMEOUT_S, deadline - time.monotonic()))
+                            try:
+                                if kind == "mouse":
+                                    parts = [float(v) for v in value.split(",")]
+                                    if len(parts) not in (2, 3):
+                                        raise ValueError("mouse=<dx>,<dy>[,<n>]")
+                                    n = int(parts[2]) if len(parts) == 3 else 1
+                                    if not 1 <= n <= 10000:
+                                        raise ValueError("mouse=<dx>,<dy>[,<n>]: n is 1 to 10000")
+                                    seen = bounded_evaluate(page, MOUSE_JS, [parts[0], parts[1], n, pointer["x"], pointer["y"]], budget)
+                                    pointer.update(x=seen["x"], y=seen["y"])
+                                else:
+                                    seen = bounded_evaluate(page, UNLOCK_JS, None, budget)
+                                value = f"{value} ({json.dumps(seen)})"
+                            except Exception as error:
+                                value = f"{value} (not sent within {budget:.1f} s: {str(error).splitlines()[0][:160]})"
                         elif kind == "wheel":
                             page.mouse.wheel(0, float(value))
                         elif kind == "pad":
