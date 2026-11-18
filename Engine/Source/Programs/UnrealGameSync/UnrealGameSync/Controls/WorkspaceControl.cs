@@ -174,6 +174,11 @@ namespace UnrealGameSync
 		[DllImport("user32.dll")]
 		static extern bool FlashWindow(IntPtr hwnd, bool bInvert);
 
+		[DllImport("user32.dll")]
+		static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+		const uint TtmSetmaxtipwidth = 0x400 + 24;
+
 		const int BuildListExpandCount = 250;
 
 		/// <summary>
@@ -6894,6 +6899,15 @@ namespace UnrealGameSync
 
 		private void ShowBuildListToolTip(string text, Point location)
 		{
+			// When BuildListToolTip_Popup resizes the tooltip, WinForms caps the native max tip width at the new width and never resets
+			// it for tooltips shown with Show(). The next tooltip with wider lines would then be wrapped natively, making it too tall,
+			// before Popup widens it back. Restore the max width WinForms sets when it creates the tooltip.
+			IntPtr toolTipHandle = ApplicationThemeManager.GetToolTipHandle(BuildListToolTip);
+			if (toolTipHandle != IntPtr.Zero)
+			{
+				SendMessage(toolTipHandle, TtmSetmaxtipwidth, IntPtr.Zero, (IntPtr)SystemInformation.MaxWindowTrackSize.Width);
+			}
+
 			_buildListToolTipText = text;
 			BuildListToolTip.Show(text, BuildList, location);
 			ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(BuildListToolTip);

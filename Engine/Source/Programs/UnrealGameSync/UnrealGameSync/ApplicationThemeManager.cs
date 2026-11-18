@@ -333,14 +333,23 @@ namespace UnrealGameSync
 		static readonly ConditionalWeakTable<ToolTip, StrongBox<IntPtr>> s_unthemedToolTipHandles = new ConditionalWeakTable<ToolTip, StrongBox<IntPtr>>();
 
 		/// <summary>
+		/// Gets the tooltip's native window handle, which WinForms doesn't expose publicly. Returns IntPtr.Zero if it isn't
+		/// available (no window yet, or the internal property changes in a future WinForms).
+		/// </summary>
+		public static IntPtr GetToolTipHandle(ToolTip item)
+		{
+			return (s_toolTipHandleProperty?.GetValue(item) is IntPtr handle) ? handle : IntPtr.Zero;
+		}
+
+		/// <summary>
 		/// The native tooltip window sometimes paints its own background before the owner draw handler runs. With visual styles
 		/// enabled that background comes from the system theme (near-white) and ignores BackColor, so owner-drawn dark tooltips
 		/// briefly flash white when shown. Removing the visual style makes the native background use BackColor instead.
 		/// </summary>
 		static void DisableNativeToolTipTheme(ToolTip item)
 		{
-			// WinForms doesn't expose the tooltip's window handle publicly; skip the fix if that ever changes
-			if (s_toolTipHandleProperty?.GetValue(item) is not IntPtr handle || handle == IntPtr.Zero)
+			IntPtr handle = GetToolTipHandle(item);
+			if (handle == IntPtr.Zero)
 			{
 				return;
 			}
