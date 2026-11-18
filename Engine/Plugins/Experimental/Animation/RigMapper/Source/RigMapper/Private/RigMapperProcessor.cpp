@@ -172,12 +172,90 @@ bool FRigMapperProcessor::EvaluateFrames(const TArray<FName>& CurveNames, const 
 
 bool FRigMapperProcessor::EvaluateFrames_Interp(const TArray<FName>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FPoseValues>& OutFrameValues, const TArray<FFrameTime>& FrameTimes)
 {
-	// todo
-	if (!IsValid() || !EvaluateFrames(CurveNames, InFrameValues, OutFrameValues))
+	if (!IsValid())
 	{
 		return false;
 	}
-	return true;
+	if (FrameTimes.Num() != InFrameValues.Num())
+	{
+		UE_LOGF(LogRigMapper, Warning, "Cannot interpolate frames: %d frame times were given for %d frames", FrameTimes.Num(), InFrameValues.Num())
+		return false;
+	}
+	for (int32 FrameIndex = 0; FrameIndex < InFrameValues.Num(); ++FrameIndex)
+	{
+		if (InFrameValues[FrameIndex].Num() != CurveNames.Num())
+		{
+			UE_LOGF(LogRigMapper, Warning, "Cannot interpolate frames: frame %d has %d values for %d curves",
+				FrameIndex, InFrameValues[FrameIndex].Num(), CurveNames.Num())
+			return false;
+		}
+	}
+
+	// Frames may be given in any order; gaps are filled along time, while the output keeps the input order.
+	TArray<int32> FrameOrder;
+	FrameOrder.Reserve(InFrameValues.Num());
+	for (int32 FrameIndex = 0; FrameIndex < InFrameValues.Num(); ++FrameIndex)
+	{
+		FrameOrder.Add(FrameIndex);
+	}
+	FrameOrder.StableSort([&FrameTimes](const int32 Lhs, const int32 Rhs)
+	{
+		return FrameTimes[Lhs] < FrameTimes[Rhs];
+	});
+
+	// The difference of two frame times in frames. Computed from the frame numbers in 64 bits and the subframes separately:
+	// converting each time to a double first loses subframes at large frame numbers, and subtracting FFrameTimes narrows
+	// the frame number difference to 32 bits, which overflows for times that are far apart.
+	const auto GetTimeDifference = [](const FFrameTime& Later, const FFrameTime& Earlier)
+	{
+		const int64 FrameDifference = static_cast<int64>(Later.FrameNumber.Value) - static_cast<int64>(Earlier.FrameNumber.Value);
+		return static_cast<double>(FrameDifference) + (static_cast<double>(Later.GetSubFrame()) - static_cast<double>(Earlier.GetSubFrame()));
+	};
+
+	// Matches the editor's sparse key baking: an unset value between two keys of its curve is interpolated by time,
+	// one before the first key or after the last holds that key, and a curve with no key stays unset.
+	TArray<FPoseValues> FilledFrameValues = InFrameValues;
+	for (int32 CurveIndex = 0; CurveIndex < CurveNames.Num(); ++CurveIndex)
+	{
+		int32 PreviousKeyOrder = INDEX_NONE;
+		for (int32 KeyOrder = 0; KeyOrder < FrameOrder.Num(); ++KeyOrder)
+		{
+			const TOptional<float>& Key = InFrameValues[FrameOrder[KeyOrder]][CurveIndex];
+			if (!Key.IsSet())
+			{
+				continue;
+			}
+			const int32 FirstGapOrder = PreviousKeyOrder == INDEX_NONE ? 0 : PreviousKeyOrder + 1;
+			for (int32 GapOrder = FirstGapOrder; GapOrder < KeyOrder; ++GapOrder)
+			{
+				float GapValue = Key.GetValue();
+				if (PreviousKeyOrder != INDEX_NONE)
+				{
+					const float PreviousValue = InFrameValues[FrameOrder[PreviousKeyOrder]][CurveIndex].GetValue();
+					const FFrameTime& PreviousTime = FrameTimes[FrameOrder[PreviousKeyOrder]];
+					const double Span = GetTimeDifference(FrameTimes[FrameOrder[KeyOrder]], PreviousTime);
+					GapValue = PreviousValue;
+					if (Span > 0.0)
+					{
+						const double Alpha = GetTimeDifference(FrameTimes[FrameOrder[GapOrder]], PreviousTime) / Span;
+						GapValue = static_cast<float>(FMath::Lerp(static_cast<double>(PreviousValue), static_cast<double>(Key.GetValue()), Alpha));
+					}
+				}
+				FilledFrameValues[FrameOrder[GapOrder]][CurveIndex] = GapValue;
+			}
+			PreviousKeyOrder = KeyOrder;
+		}
+		if (PreviousKeyOrder != INDEX_NONE)
+		{
+			const float LastValue = InFrameValues[FrameOrder[PreviousKeyOrder]][CurveIndex].GetValue();
+			for (int32 GapOrder = PreviousKeyOrder + 1; GapOrder < FrameOrder.Num(); ++GapOrder)
+			{
+				FilledFrameValues[FrameOrder[GapOrder]][CurveIndex] = LastValue;
+			}
+		}
+	}
+
+	return EvaluateFrames(CurveNames, FilledFrameValues, OutFrameValues);
 }
 
 bool FRigMapperProcessor::EvaluateFrame(const TArray<FName>& CurveNames, const FPoseValues& InCurveValues, FPoseValues& OutCurveValues)

@@ -87,6 +87,10 @@ bool FRigMapperAuthoringSetupMeshDefaultsCacheTest::RunTest(const FString& Param
 {
 	using namespace UE::RigMapper::PoseAuthoring;
 
+	// The editor binds this delegate to the user's Allow Incompatible Skeleton Selection preference, which makes every
+	// skeleton compatible and would hide the incompatible-skeleton check at the end of this test.
+	TGuardValue<FAreAllSkeletonsCompatible> AllSkeletonsCompatibleGuard(USkeleton::AreAllSkeletonsCompatibleDelegate, FAreAllSkeletonsCompatible());
+
 	USkeleton* Skeleton = NewObject<USkeleton>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	USkeletalMesh* Mesh = NewObject<USkeletalMesh>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	UPoseAsset* PoseA = NewObject<UPoseAsset>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);

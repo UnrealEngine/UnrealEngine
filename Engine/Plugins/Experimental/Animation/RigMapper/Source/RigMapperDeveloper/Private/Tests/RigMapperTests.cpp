@@ -2650,6 +2650,52 @@ namespace UE::RigMapper::Tests::Private
 	}
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperReloadDefinitionTest, "RigMapper.RigMapperReloadDefinition",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperReloadDefinitionTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::RigMapper::Tests::Private;
+
+	const URigMapperDefinition* Doubling = MakeScaleDefinition(2.0);
+	const URigMapperDefinition* Tripling = MakeScaleDefinition(3.0);
+	if (!TestNotNull(TEXT("The doubling definition loads"), Doubling) || !TestNotNull(TEXT("The tripling definition loads"), Tripling))
+	{
+		return false;
+	}
+
+	const FName InputName(TEXT("In"));
+	const FName OutputName(TEXT("Out"));
+
+	FacialRigMapping::FRigMapper RigMapper;
+	if (!TestTrue(TEXT("The first definition loads into the rig mapper"), RigMapper.LoadDefinition(Doubling)))
+	{
+		return false;
+	}
+	RigMapper.SetDirectValue(InputName, 1.0);
+	const TMap<FName, double> FirstOutputs = RigMapper.GetOutputValues();
+	const double* FirstOutput = FirstOutputs.Find(OutputName);
+	if (TestNotNull(TEXT("The first definition evaluates"), FirstOutput))
+	{
+		TestEqual(TEXT("The first definition doubles its input"), *FirstOutput, 2.0);
+	}
+
+	// The same rig mapper reloaded: its nodes must come from the second definition only.
+	if (!TestTrue(TEXT("The second definition loads into the same rig mapper"), RigMapper.LoadDefinition(Tripling)))
+	{
+		return false;
+	}
+	RigMapper.SetDirty();
+	RigMapper.SetDirectValue(InputName, 1.0);
+	const TMap<FName, double> ReloadedOutputs = RigMapper.GetOutputValues();
+	const double* ReloadedOutput = ReloadedOutputs.Find(OutputName);
+	if (TestNotNull(TEXT("The reloaded rig mapper evaluates"), ReloadedOutput))
+	{
+		TestEqual(TEXT("The reloaded rig mapper evaluates the second definition, not the first"), *ReloadedOutput, 3.0);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperFailedJsonLoadTest, "RigMapper.RigMapperFailedJsonLoad",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -2740,6 +2786,147 @@ bool FRigMapperFailedJsonLoadTest::RunTest(const FString& Parameters)
 			static_cast<int64>(Definition->GetCacheRevision()), static_cast<int64>(OriginalCacheRevision));
 		TestEqual(TEXT("A valid load is announced once"), CreatedBroadcasts, 1);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperProcessorInterpTest, "RigMapper.RigMapperProcessorInterp",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperProcessorInterpTest::RunTest(const FString& Parameters)
+{
+	// Each output passes its input through, so the outputs show the input values after gap filling.
+	const FString Json = TEXT(R"({
+		"inputs": ["A", "B", "C"],
+		"features": {
+			"PassA": { "type": "weighted_sum", "input_features": ["A"], "params": { "weights": [1.0] } },
+			"PassB": { "type": "weighted_sum", "input_features": ["B"], "params": { "weights": [1.0] } },
+			"PassC": { "type": "weighted_sum", "input_features": ["C"], "params": { "weights": [1.0] } }
+		},
+		"outputs": { "OutA": "PassA", "OutB": "PassB", "OutC": "PassC" }
+	})");
+	URigMapperDefinition* Definition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	if (!TestTrue(TEXT("The pass-through definition loads"), Definition->LoadFromJsonString(Json)))
+	{
+		return false;
+	}
+	FRigMapperProcessor Processor(Definition);
+	if (!TestTrue(TEXT("The processor is valid"), Processor.IsValid()))
+	{
+		return false;
+	}
+
+	const TArray<FName> CurveNames = { TEXT("A"), TEXT("B"), TEXT("C") };
+	// Out of time order on purpose: interpolation follows the frame times, the output keeps the input order.
+	const TArray<FFrameTime> FrameTimes = { FFrameTime(0), FFrameTime(20), FFrameTime(5), FFrameTime(30) };
+	TArray<FRigMapperProcessor::FPoseValues> InFrameValues;
+	InFrameValues.SetNum(FrameTimes.Num());
+	for (FRigMapperProcessor::FPoseValues& Frame : InFrameValues)
+	{
+		Frame.SetNum(CurveNames.Num());
+	}
+	// A is keyed at times 0 and 30, B only at time 20, and C never.
+	InFrameValues[0][0] = 0.0f;
+	InFrameValues[3][0] = 3.0f;
+	InFrameValues[1][1] = 4.0f;
+
+	TArray<FRigMapperProcessor::FPoseValues> OutFrameValues;
+	if (!TestTrue(TEXT("Interpolated evaluation succeeds"),
+			Processor.EvaluateFrames_Interp(CurveNames, InFrameValues, OutFrameValues, FrameTimes))
+		|| !TestEqual(TEXT("One output frame per input frame"), OutFrameValues.Num(), InFrameValues.Num()))
+	{
+		return false;
+	}
+
+	const TArray<FName>& OutputNames = Processor.GetOutputNames();
+	const int32 OutA = OutputNames.Find(TEXT("OutA"));
+	const int32 OutB = OutputNames.Find(TEXT("OutB"));
+	const int32 OutC = OutputNames.Find(TEXT("OutC"));
+	if (!TestTrue(TEXT("All outputs are present"), OutA != INDEX_NONE && OutB != INDEX_NONE && OutC != INDEX_NONE))
+	{
+		return false;
+	}
+
+	const TFunction<void(const TCHAR*, int32, int32, float)> TestValue =
+		[this, &OutFrameValues](const TCHAR* InWhat, int32 InFrame, int32 InOutput, float InExpected)
+	{
+		const TOptional<float>& Value = OutFrameValues[InFrame][InOutput];
+		if (TestTrue(FString::Printf(TEXT("%s is set"), InWhat), Value.IsSet()))
+		{
+			TestEqual(InWhat, Value.GetValue(), InExpected, KINDA_SMALL_NUMBER);
+		}
+	};
+	TestValue(TEXT("A keyed at time 0"), 0, OutA, 0.0f);
+	TestValue(TEXT("A at time 5 is interpolated by time"), 2, OutA, 0.5f);
+	TestValue(TEXT("A at time 20 is interpolated by time"), 1, OutA, 2.0f);
+	TestValue(TEXT("A keyed at time 30"), 3, OutA, 3.0f);
+	TestValue(TEXT("B holds its only key before it (time 0)"), 0, OutB, 4.0f);
+	TestValue(TEXT("B holds its only key before it (time 5)"), 2, OutB, 4.0f);
+	TestValue(TEXT("B keyed at time 20"), 1, OutB, 4.0f);
+	TestValue(TEXT("B holds its only key after it (time 30)"), 3, OutB, 4.0f);
+	for (int32 FrameIndex = 0; FrameIndex < OutFrameValues.Num(); ++FrameIndex)
+	{
+		TestFalse(FString::Printf(TEXT("C, never keyed, stays unset in frame %d"), FrameIndex), OutFrameValues[FrameIndex][OutC].IsSet());
+	}
+	TestFalse(TEXT("The input frames are not modified"), InFrameValues[2][0].IsSet());
+
+	// Subframes at a large frame number: 2^29 + 2^-24 does not fit a double, so converting the times before
+	// subtracting them would make the first two times equal and leave the middle value at its previous key.
+	const FFrameNumber LargeFrame(1 << 29);
+	const TArray<FFrameTime> SubframeTimes =
+	{
+		FFrameTime(LargeFrame, 0.0f),
+		FFrameTime(LargeFrame, 1.0f / 16777216.0f),
+		FFrameTime(LargeFrame, 1.0f / 8388608.0f)
+	};
+	TArray<FRigMapperProcessor::FPoseValues> SubframeValues;
+	SubframeValues.SetNum(SubframeTimes.Num());
+	for (FRigMapperProcessor::FPoseValues& Frame : SubframeValues)
+	{
+		Frame.SetNum(CurveNames.Num());
+	}
+	SubframeValues[0][0] = 0.0f;
+	SubframeValues[2][0] = 1.0f;
+	TArray<FRigMapperProcessor::FPoseValues> SubframeOutValues;
+	if (TestTrue(TEXT("Subframe evaluation succeeds"), Processor.EvaluateFrames_Interp(CurveNames, SubframeValues, SubframeOutValues, SubframeTimes))
+		&& TestEqual(TEXT("One subframe output frame per input frame"), SubframeOutValues.Num(), SubframeValues.Num()))
+	{
+		const TOptional<float>& MiddleValue = SubframeOutValues[1][OutA];
+		if (TestTrue(TEXT("The middle subframe value is set"), MiddleValue.IsSet()))
+		{
+			TestEqual(TEXT("A subframe between two keys is interpolated at a large frame number"), MiddleValue.GetValue(), 0.5f, KINDA_SMALL_NUMBER);
+		}
+	}
+
+	// Keys further apart than a 32 bit frame number can express: their difference must not wrap around.
+	const TArray<FFrameTime> WideTimes =
+	{
+		FFrameTime(FFrameNumber(TNumericLimits<int32>::Min())),
+		FFrameTime(FFrameNumber(0)),
+		FFrameTime(FFrameNumber(TNumericLimits<int32>::Max()))
+	};
+	TArray<FRigMapperProcessor::FPoseValues> WideValues;
+	WideValues.SetNum(WideTimes.Num());
+	for (FRigMapperProcessor::FPoseValues& Frame : WideValues)
+	{
+		Frame.SetNum(CurveNames.Num());
+	}
+	WideValues[0][0] = 0.0f;
+	WideValues[2][0] = 1.0f;
+	TArray<FRigMapperProcessor::FPoseValues> WideOutValues;
+	if (TestTrue(TEXT("Evaluation over a wide time range succeeds"), Processor.EvaluateFrames_Interp(CurveNames, WideValues, WideOutValues, WideTimes))
+		&& TestEqual(TEXT("One wide output frame per input frame"), WideOutValues.Num(), WideValues.Num()))
+	{
+		const TOptional<float>& WideMiddleValue = WideOutValues[1][OutA];
+		if (TestTrue(TEXT("The middle value over a wide time range is set"), WideMiddleValue.IsSet()))
+		{
+			TestEqual(TEXT("Keys further apart than 32 bits of frames are interpolated"), WideMiddleValue.GetValue(), 0.5f, KINDA_SMALL_NUMBER);
+		}
+	}
+
+	AddExpectedMessagePlain(TEXT("frame times were given for"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	const TArray<FFrameTime> TooFewFrameTimes = { FFrameTime(0) };
+	TestFalse(TEXT("A frame time count that does not match the frames is rejected"),
+		Processor.EvaluateFrames_Interp(CurveNames, InFrameValues, OutFrameValues, TooFewFrameTimes));
 	return true;
 }
 
