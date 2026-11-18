@@ -45,6 +45,9 @@ struct FDisplayClusterShadersBloomConvolutionState
 	/** The map convolved with the kernel on the coarse grid, over latitudes 90 to -90 degrees and two rows past each pole */
 	TRefCountPtr<IPooledRenderTarget> Glare;
 
+	/** The boost of the light at each coarse grid texel, made with the glare, which the views' detail takes too */
+	TRefCountPtr<IPooledRenderTarget> BoostFactor;
+
 	/** FSceneViewFamily::FrameCounter of the frame the glare was made in */
 	uint64 FrameCounter = TNumericLimits<uint64>::Max();
 

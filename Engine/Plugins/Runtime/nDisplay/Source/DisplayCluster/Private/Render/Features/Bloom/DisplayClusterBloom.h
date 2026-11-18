@@ -208,9 +208,6 @@ private:
 	/** The ICVFX cameras' maps, by camera name (game thread) */
 	TMap<FName, FMap> CameraMaps;
 
-	/** Whether a view's convolution bloom has been logged (game thread) */
-	bool bConvolutionBloomLogged = false;
-
 	/** Whether a viewport on another GPU has been logged (game thread) */
 	bool bOtherGPULogged = false;
 

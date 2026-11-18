@@ -730,6 +730,10 @@ void ApplyCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	removes, keeps its coarse glare. Two views agree on the detail where each holds every light within R of the other's
 	edge, as when their overscan reaches R.
 
+	The map and the grid place a light smaller than their texels only to within a fraction of a texel, while the view
+	places it exactly. The coarse glare is blurred to a few map texels, so that offset tilts its smooth glow slightly
+	instead of leaving a dark crescent where the detail takes away a blur that is not quite there.
+
 	The kernel is prepared as the engine's (PostProcessFFTBloom.cpp, Bloom/*.usf): its center is its brightest texel,
 	the energy above the level around the center stays in place, and the rest is spread, normalized per channel.
 
@@ -772,6 +776,9 @@ float KernelTexelsPerGridTexel;
 // FFTColumnsCS with COLUMN_MODE 2: the variance, in grid texels squared, of the coarse grid's blur.
 float DetailSigmaSq;
 
+// FFTColumnsCS with COLUMN_MODE 1: the variance, in grid texels squared, of a Gaussian blur on top of the kernel.
+float AddedSigmaSq;
+
 // CoreWindowCS
 float CoreRadius; // R, in grid texels.
 
@@ -779,13 +786,20 @@ float CoreRadius; // R, in grid texels.
 // passes: either.
 RWTexture2DArray<float2> ComplexOutput;
 
-// PanoramaCS
+// BoostMapCS: the map, without pre-exposure, and the engine's Boost Min, Max and Mult on pre-exposed luma, off unless Max is
+// above Min. PanoramaCS: the boosted map, and the map itself as UnboostedMap.
 TextureCube<float4> PanoramaMap;
 SamplerState PanoramaMapSampler;
+float3 Boost;
+float BoostPreExposure;
+RWTexture2DArray<float4> BoostedMapOutput;
+TextureCube<float4> UnboostedMap;
 
-// PanoramaCS, CoreGatherCS
-float3 Boost; // The engine's Boost Min, Max and Mult, on pre-exposed luma. Off unless Max is above Min.
-float BoostPreExposure; // Pre-exposure of the input: the view's for the map, 1 for the view's own image.
+// PanoramaCS writes, and CoreGatherCS reads, the boost of each coarse grid texel's light: the boosted map's luma over the
+// map's there, both read through the grid's tent.
+RWTexture2D<float> BoostFactorOutput;
+Texture2D<float> BoostFactorTexture;
+SamplerState BoostFactorSampler;
 
 // The FFT passes, PackGlareCS, CoreComposeCS
 uint FFTLogSize;
@@ -1023,9 +1037,26 @@ float3 BoostColor(float3 Color)
 }
 
 /**
- * The map on the coarse grid, averaged over four points of each texel, as images 0 to 2 of one tile. Rows run from 180
- * degrees of latitude down to -180, past each pole to the far side. The boost reads the averaged texel, as the engine's
- * reads its downsampled image.
+ * The map with the engine's boost, texel by texel: the boost reads the map's texels, as the engine's reads its downsampled
+ * image. The views' detail takes the same boost (PanoramaCS), so every view boosts a light alike.
+ */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void BoostMapCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId.xy >= MapSize))
+	{
+		return;
+	}
+
+	const float3 Direction = CubeFaceDirection(CubeTexelScaledUV(DispatchThreadId.xy, float(MapSize)), DispatchThreadId.z);
+	BoostedMapOutput[DispatchThreadId] = float4(BoostColor(PanoramaMap.SampleLevel(PanoramaMapSampler, Direction, 0).rgb), 1.0);
+}
+
+/**
+ * The boosted map on the coarse grid, as images 0 to 2 of one tile, read through a tent two texels wide: unlike an
+ * average over the texel, it keeps a light smaller than a texel at its own position. Rows run from 180 degrees of
+ * latitude down to -180, past each pole to the far side. Also the boost of the light there, over the map read the same
+ * way: one factor across a light, so the view's detail keeps its shape and takes the boost the coarse glare gave it.
  */
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void PanoramaCS(uint2 GridTexel : SV_DispatchThreadID)
@@ -1035,21 +1066,35 @@ void PanoramaCS(uint2 GridTexel : SV_DispatchThreadID)
 		return;
 	}
 
+	// The tent's weight over each half texel, sampled at its middle.
+	const float Offsets[4] = { -0.75, -0.25, 0.25, 0.75 };
+	const float Weights[4] = { 0.125, 0.375, 0.375, 0.125 };
 	const float TexelAngle = 2.0 * BLOOM_PI / float(GridSize);
 	float3 Color = 0.0;
+	float3 Unboosted = 0.0;
 	UNROLL
-	for (uint Sample = 0; Sample < 4; ++Sample)
+	for (uint Y = 0; Y < 4; ++Y)
 	{
-		const float2 Position = float2(GridTexel) + 0.25 + 0.5 * float2(Sample & 1u, Sample >> 1u);
-		Color += PanoramaMap.SampleLevel(PanoramaMapSampler, LongitudeLatitudeDirection(Position.x * TexelAngle - BLOOM_PI, BLOOM_PI - Position.y * TexelAngle), 0).rgb;
+		UNROLL
+		for (uint X = 0; X < 4; ++X)
+		{
+			const float2 Position = float2(GridTexel) + 0.5 + float2(Offsets[X], Offsets[Y]);
+			const float3 Direction = LongitudeLatitudeDirection(Position.x * TexelAngle - BLOOM_PI, BLOOM_PI - Position.y * TexelAngle);
+			Color += Weights[X] * Weights[Y] * PanoramaMap.SampleLevel(PanoramaMapSampler, Direction, 0).rgb;
+			Unboosted += Weights[X] * Weights[Y] * UnboostedMap.SampleLevel(PanoramaMapSampler, Direction, 0).rgb;
+		}
 	}
-	Color = BoostColor(ClampToHalfFloatRange(0.25 * Color));
+	const float UnboostedLuma = dot(Unboosted, BOOST_LUMA);
+	BoostFactorOutput[GridTexel] = UnboostedLuma > 0.0 ? dot(Color, BOOST_LUMA) / UnboostedLuma : 1.0;
 	ComplexOutput[uint3(GridTexel, 0)] = Color.rg;
 	ComplexOutput[uint3(GridTexel, 1)] = float2(Color.b, 0.0);
 }
 
 #ifdef CORE_TILES_PER_BATCH
-/** The view's image at a texel of a tile of its core patch, averaged over four points, black past the view's edges. */
+/**
+ * The view's image at a texel of a tile of its core patch, averaged over four points, black past the view's edges, with
+ * the boost the coarse glare gave the light there.
+ */
 float3 GatherCoreTexel(uint Tile, uint2 TileTexel)
 {
 	const int2 PatchTexel = int2(Tile % CoreTiles.x, Tile / CoreTiles.x) * int(CoreTileTexels) - int(CoreTileBorder) + int2(TileTexel);
@@ -1073,7 +1118,12 @@ float3 GatherCoreTexel(uint Tile, uint2 TileTexel)
 			}
 		}
 	}
-	return ClampToHalfFloatRange(BoostColor(0.25 * Color));
+
+	// The boost factors lie on the grid as its rows do, latitudes 180 to -180 degrees.
+	const float Longitude = CoreCenterLongitude + CoreOrigin.x + (float(PatchTexel.x) + 0.5) * CoreTexelAngle;
+	const float Latitude = CoreOrigin.y - (float(PatchTexel.y) + 0.5) * CoreTexelAngle;
+	const float2 FactorUV = float2(Longitude + BLOOM_PI, BLOOM_PI - Latitude) / (2.0 * BLOOM_PI);
+	return ClampToHalfFloatRange(0.25 * Color * BoostFactorTexture.SampleLevel(BoostFactorSampler, FactorUV, 0));
 }
 
 /** A batch's tiles of the view's core patch, two per thread: their six images fill three slices. */
@@ -1205,7 +1255,8 @@ void FFTRowsCS(uint ThreadIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 /**
  * Forward FFT of each column of each slice. With COLUMN_MODE 1, the columns are the half spectra of two images per
  * slice (REAL_PAIRS rows); each is multiplied by the kernel's spectrum for its image's channel (one slice per channel),
- * with the kernel's clamped energy and both inverse transforms' scale, and transformed back. With COLUMN_MODE 2, it
+ * with the kernel's clamped energy and both inverse transforms' scale, blurred by a Gaussian of AddedSigmaSq, and
+ * transformed back. With COLUMN_MODE 2, it
  * keeps only what a Gaussian of DetailSigmaSq takes out, and is transformed back unscaled. One group per column and
  * slice.
  */
@@ -1229,6 +1280,7 @@ void FFTColumnsCS(uint ThreadIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 	const uint Channel = (2u * Slice + Part) % CONVOLUTION_CHANNELS;
 	const float KernelEnergy = KernelInfo[3][Channel];
 	const float Scale = KernelEnergy > 0.0 ? 1.0 / (KernelEnergy * float(GridSize) * float(GridSize)) : 0.0;
+	const float ColumnFrequency = float(Frequency) / float(GridSize);
 #else
 	const float ColumnFrequency = float(WrappedOffset(uint2(Column, 0)).x) / float(GridSize);
 #endif
@@ -1238,11 +1290,13 @@ void FFTColumnsCS(uint ThreadIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 	{
 		const uint Y = ThreadIndex + Slot * FFT_THREADS;
 		const float2 Value = FFTData[min(Y, FFT_MAX_SIZE - 1u)];
-#if COLUMN_MODE == 1
-		Values[Slot] = Y < GridSize ? ComplexMultiply(Value, KernelSpectrum[uint3(Frequency, Y, Channel)]) * Scale : 0.0;
-#else
 		const float RowFrequency = float(WrappedOffset(uint2(0, Y)).y) / float(GridSize);
-		const float Detail = 1.0 - exp(-2.0 * BLOOM_PI * BLOOM_PI * DetailSigmaSq * (ColumnFrequency * ColumnFrequency + RowFrequency * RowFrequency));
+		const float FrequencySq = ColumnFrequency * ColumnFrequency + RowFrequency * RowFrequency;
+#if COLUMN_MODE == 1
+		const float Blur = exp(-2.0 * BLOOM_PI * BLOOM_PI * AddedSigmaSq * FrequencySq);
+		Values[Slot] = Y < GridSize ? ComplexMultiply(Value, KernelSpectrum[uint3(Frequency, Y, Channel)]) * (Scale * Blur) : 0.0;
+#else
+		const float Detail = 1.0 - exp(-2.0 * BLOOM_PI * BLOOM_PI * DetailSigmaSq * FrequencySq);
 		Values[Slot] = Y < GridSize ? Value * Detail : 0.0;
 #endif
 	}

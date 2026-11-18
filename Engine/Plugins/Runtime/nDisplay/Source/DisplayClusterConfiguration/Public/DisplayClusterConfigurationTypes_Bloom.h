@@ -65,12 +65,13 @@ public:
  * from a map of the light around that ViewPoint's eye, which every viewport shares. On a cluster, a map node renders the
  * map and sends it to the render nodes over media; it arrives one frame late. A node that receives no map, and the editor
  * preview, render the map themselves. With Inner Frustum, each ICVFX camera's inner frustum and its tiles do the same
- * with a map at the camera's eye.
+ * with a map at the camera's eye. Convolution bloom convolves the map with the whole kernel, and each view's own image
+ * with the kernel's detail near its center.
  *
  * Bloom sizes are measured against the ViewPoint's frame (its Source Camera's field of view, or 90 degrees without one)
  * rather than each viewport's, and on the inner frustum against its camera's lens. Outer viewports assigned another
- * ViewPoint, viewports rendered on a GPU other than the first, views using Convolution bloom, and the inner frustum
- * without Inner Frustum keep the engine's bloom, as does a view until its first map arrives.
+ * ViewPoint, viewports rendered on a GPU other than the first, and the inner frustum without Inner Frustum keep the
+ * engine's bloom, as does a view until its first map arrives.
  */
 USTRUCT(BlueprintType)
 struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfiguration_BloomSettings
@@ -105,7 +106,9 @@ public:
 	/**
 	 * Face size of the cube rendered for the map, rounded up to a power of two and at least Map Size. Above Map Size it
 	 * supersamples: each map texel averages (Capture Size / Map Size)^2 capture texels, so a light smaller than a map
-	 * texel keeps its glow steady.
+	 * texel keeps its glow steady. A light smaller than a capture texel gets its energy only to within about a quarter at
+	 * 512, which shows in Convolution bloom around small, bright lights; 1024 brings that to about a twentieth, at a higher
+	 * capture cost.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bloom", meta = (ClampMin = 16, ClampMax = 2048, EditCondition = "bEnabled"))
 	int32 CaptureSize = 512;
@@ -124,8 +127,8 @@ public:
 
 	/**
 	 * Also give the inner frustum of each ICVFX camera, and its tiles, this bloom, sized against the camera's lens. Its wide
-	 * stages read from a map at the camera's eye, made with the settings above and sent by a map node over the media set in
-	 * the camera's Bloom Map. A render node of the inner frustum that receives none renders the map itself, a cube capture
+	 * stages, or the convolution's coarse glare, read from a map at the camera's eye, made with the settings above and sent
+	 * by a map node over the media set in the camera's Bloom Map. A render node of the inner frustum that receives none renders the map itself, a cube capture
 	 * per camera every frame. A camera whose eye is at the ViewPoint's reads the ViewPoint's map at no extra cost, unless
 	 * the Outer Viewport Hide List or the camera's own hide list has entries.
 	 */

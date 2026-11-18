@@ -660,21 +660,6 @@ void FDisplayClusterBloom::SetupSceneView(const FDisplayClusterViewport& InViewp
 		return;
 	}
 
-	// An inner frustum keeps the engine's convolution bloom, which is already in the camera's own image.
-	if (bConvolution)
-	{
-		const ADisplayClusterRootActor* RootActor = Configuration->GetRootActor(EDisplayClusterRootActorType::Scene);
-		if (!RootActor || FindInnerFrustumCamera(*RootActor, InViewport))
-		{
-			if (!bConvolutionBloomLogged)
-			{
-				bConvolutionBloomLogged = true;
-				UE_LOGF(LogDisplayClusterViewport, Log, "Seamless bloom is on, and inner frustum viewport '%ls' uses the Convolution bloom method, so it keeps the engine's convolution bloom.", *InViewport.GetId());
-			}
-			return;
-		}
-	}
-
 	// The maps' captures keep every lighting component, so a path-traced view that leaves one out keeps the engine's bloom.
 	if (InOutView.Family && InOutView.Family->EngineShowFlags.PathTracing && !UE::DisplayCluster::Bloom::Private::IncludesAllPathTracingLightingComponents(Settings))
 	{
