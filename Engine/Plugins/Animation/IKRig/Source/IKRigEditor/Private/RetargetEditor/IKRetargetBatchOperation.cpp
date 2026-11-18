@@ -27,6 +27,9 @@
 #include "RigEditor/IKRigAutoCharacterizer.h"
 #include "RigEditor/IKRigAutoFBIK.h"
 #include "RigEditor/IKRigController.h"
+#include "Rig/IKRigDefinition.h"
+#include "Rig/Solvers/IKRigSolverBase.h"
+#include "Retargeter/RetargetOps/CurveRemapOp.h"
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/PinBoneOp.h"
 #include "Retargeter/RetargetOps/RootMotionGeneratorOp.h"
@@ -48,20 +51,51 @@
 
 namespace UE::IKRigEditor::Private
 {
-	// Returns why a batch retarget with these inputs could only produce static reference pose animations, or an empty string if
-	// something can retarget. That is the case when no op is enabled, or when none of the enabled ops can run with these meshes.
+	// Whether an op that is ready to run can make a batch's copies differ from the duplicates they start as. A copy of a sequence already holds
+	// every curve of the source, so two ops that initialize with any meshes can still change nothing: a Run IK Rig op whose IK Rig has no
+	// enabled solver (with no solver it needs no bone, so it initializes on any mesh), and a Remap Curves op that copies every curve and
+	// remaps none (it needs no IK Rig).
+	static bool CanOpChangeTheCopies(const FInstancedStruct& InOpStruct)
+	{
+		if (const FIKRetargetRunIKRigOp* RunIKRigOp = InOpStruct.GetPtr<FIKRetargetRunIKRigOp>())
+		{
+			const UIKRigDefinition* IKRig = RunIKRigOp->Settings.IKRigAsset;
+			return IKRig && IKRig->GetSolverStructs().ContainsByPredicate([](const FInstancedStruct& InSolverStruct)
+			{
+				const FIKRigSolverBase* Solver = InSolverStruct.GetPtr<FIKRigSolverBase>();
+				return Solver && Solver->IsEnabled();
+			});
+		}
+
+		if (const FIKRetargetCurveRemapOp* CurveRemapOp = InOpStruct.GetPtr<FIKRetargetCurveRemapOp>())
+		{
+			const FIKRetargetCurveRemapOpSettings& CurveSettings = CurveRemapOp->Settings;
+			return !CurveSettings.bCopyAllSourceCurves || (CurveSettings.bRemapCurves && !CurveSettings.CurvesToRemap.IsEmpty());
+		}
+
+		return true;
+	}
+
+	// Returns why a batch retarget with this retargeter and these meshes could only produce static reference pose animations, or an empty
+	// string if something can retarget. That is the case when no op is enabled, or when none of the enabled ops can run with these meshes
+	// and change the copies (see CanOpChangeTheCopies). Ops that run but change nothing get their own reason, which names them and says
+	// what would make the retargeter retarget.
 	// Ops that retarget chains cannot run without source and target IK Rigs that match the meshes, but others (pin bone, curve remap, ...)
 	// do not need an IK Rig, so this asks the ops rather than asking for IK Rigs.
 	// The batch applies the override sets it names, and a set can override an op's bEnabled, so an op that is disabled in the asset can still run.
-	static FString GetBatchRetargetBlocker(const FIKRetargetBatchOperationInputs& InInputs)
+	// So can an op that the asset's current profile enables: the batch runs the ops with that profile applied.
+	// A null mesh falls back to the preview mesh of the retargeter's IK Rig, as RunRetarget does.
+	static FString GetBatchRetargetBlocker(
+		const UIKRetargeter& Retargeter,
+		const USkeletalMesh* InSourceMesh,
+		const USkeletalMesh* InTargetMesh,
+		const TArray<FName>& InOverrideSetNames)
 	{
-		const UIKRetargeter& Retargeter = *InInputs.IKRetargetAsset;
-
 		// The ops that an applied override set could change. A set brings its parents, as in the processor. The values are not looked at
 		// (an override can be bound to a curve), because refusing a batch that would have retargeted is worse than letting one through.
 		TSet<FName> OpsAnOverrideCanEnable;
 		TSet<FName> OpsWithAnOverride;
-		for (const FName& OverrideSetName : InInputs.InOverrideSetNames)
+		for (const FName& OverrideSetName : InOverrideSetNames)
 		{
 			TSet<FName> VisitedSets;
 			FName CurrentSetName = OverrideSetName;
@@ -93,14 +127,31 @@ namespace UE::IKRigEditor::Private
 			return Op.IsEnabled() || OpsAnOverrideCanEnable.Contains(Op.GetName());
 		};
 		// a set can also change what an op needs to initialize, such as the IK Rig it uses, and the processor re-initializes after applying them
-		const auto CanBeReady = [&OpsWithAnOverride](const FIKRetargetOpBase& Op)
+		const auto CanBeReady = [&OpsWithAnOverride](const FIKRetargetOpBase& Op, const FInstancedStruct& OpStruct)
 		{
-			return Op.IsInitialized() || OpsWithAnOverride.Contains(Op.GetName());
+			return (Op.IsInitialized() && CanOpChangeTheCopies(OpStruct)) || OpsWithAnOverride.Contains(Op.GetName());
 		};
 
-		bool bAnyOpEnabled = false;
-		for (const FInstancedStruct& OpStruct : Retargeter.GetRetargetOps())
+		// An op entry with no op (its type was removed, for example) cannot go in a profile, which reads every op without checking. Leave such a
+		// retargeter to the batch, as before this check existed, rather than refuse a batch that might retarget.
+		if (Retargeter.GetRetargetOps().ContainsByPredicate([](const FInstancedStruct& InOpStruct) { return !InOpStruct.GetPtr<FIKRetargetOpBase>(); }))
 		{
+			return FString();
+		}
+
+		// the settings the batch runs the ops with: the asset's, with its current profile applied (the processor applies them the same way)
+		FRetargetProfile Profile;
+		Profile.FillProfileWithAssetSettings(&Retargeter);
+
+		bool bAnyOpEnabled = false;
+		for (const FInstancedStruct& AssetOpStruct : Retargeter.GetRetargetOps())
+		{
+			if (!AssetOpStruct.IsValid())
+			{
+				continue;
+			}
+			FInstancedStruct OpStruct = AssetOpStruct;
+			Profile.ApplyOpProfilesToOpStruct(OpStruct, ECopyOpSettingsContext::PreInitialize);
 			const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
 			if (Op && CanBeEnabled(*Op))
 			{
@@ -116,16 +167,14 @@ namespace UE::IKRigEditor::Private
 		// the meshes the batch will use (RunRetarget falls back to the IK Rigs' meshes the same way, and aborts by itself if it still has none)
 		const UIKRigDefinition* SourceIKRig = Retargeter.GetIKRig(ERetargetSourceOrTarget::Source);
 		const UIKRigDefinition* TargetIKRig = Retargeter.GetIKRig(ERetargetSourceOrTarget::Target);
-		const USkeletalMesh* SourceMesh = InInputs.SourceMesh ? InInputs.SourceMesh.Get() : (SourceIKRig ? SourceIKRig->GetPreviewMesh() : nullptr);
-		const USkeletalMesh* TargetMesh = InInputs.TargetMesh ? InInputs.TargetMesh.Get() : (TargetIKRig ? TargetIKRig->GetPreviewMesh() : nullptr);
+		const USkeletalMesh* SourceMesh = InSourceMesh ? InSourceMesh : (SourceIKRig ? SourceIKRig->GetPreviewMesh() : nullptr);
+		const USkeletalMesh* TargetMesh = InTargetMesh ? InTargetMesh : (TargetIKRig ? TargetIKRig->GetPreviewMesh() : nullptr);
 		if (!SourceMesh || !TargetMesh)
 		{
 			return FString();
 		}
 
 		// initialize a processor the way the batch will, and look for an enabled op that is ready to run
-		FRetargetProfile Profile;
-		Profile.FillProfileWithAssetSettings(&Retargeter);
 		FRetargetInitParameters Params;
 		Params.SourceSkeletalMesh = SourceMesh;
 		Params.TargetSkeletalMesh = TargetMesh;
@@ -135,16 +184,60 @@ namespace UE::IKRigEditor::Private
 		const FScopedEditorInstancePointers KeepEditorInstances(Retargeter);
 		FIKRetargetProcessor Processor;
 		Processor.Initialize(Params);
+		// the enabled ops that run but would leave the copies as they are, to name them (the batch would run them, so "cannot run" would be wrong)
+		TArray<FString> OpsThatChangeNothing;
 		for (const FInstancedStruct& OpStruct : Processor.GetRetargetOps())
 		{
 			const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
-			if (Op && CanBeEnabled(*Op) && CanBeReady(*Op))
+			if (!Op || !CanBeEnabled(*Op))
+			{
+				continue;
+			}
+			if (CanBeReady(*Op, OpStruct))
 			{
 				return FString();
 			}
+			if (Op->IsInitialized())
+			{
+				OpsThatChangeNothing.Add(Op->GetName().ToString());
+			}
 		}
 
+		if (!OpsThatChangeNothing.IsEmpty())
+		{
+			return FString::Printf(TEXT("the only enabled ops that can run with these meshes (%s) would leave the animations as they are. To retarget, give it source and target IK Rigs that match the meshes, with an enabled solver for a Run IK Rig op, or give a Remap Curves op curves to remap"),
+				*FString::Join(OpsThatChangeNothing, TEXT(", ")));
+		}
 		return TEXT("none of its enabled ops can run with these meshes (ops that retarget chains need source and target IK Rigs that match them)");
+	}
+
+	// The message a batch refused before anything is duplicated reports, or an empty string if the batch can go on. A retargeter that could only
+	// produce static reference pose animations is refused (see GetBatchRetargetBlocker), but only sequences go through the retargeter's ops, so a
+	// batch whose assets all only need their skeleton swapped (such as Animation Blueprints) is not. A batch with no assets at all is checked,
+	// so it says what is wrong with the retargeter. Logs the refusal.
+	// Shared by RunBatchRetarget (scripts) and RunRetarget (the Retarget Animations window), so the two refuse the same batches.
+	static FString GetBatchRetargetRefusal(
+		const UIKRetargeter& Retargeter,
+		const TArray<UAnimationAsset*>& InAnimationAssets,
+		const TArray<UAnimBlueprint*>& InAnimBlueprints,
+		const USkeletalMesh* InSourceMesh,
+		const USkeletalMesh* InTargetMesh,
+		const TArray<FName>& InOverrideSetNames)
+	{
+		const bool bHasSequences = InAnimationAssets.ContainsByPredicate([](const UAnimationAsset* Asset)
+		{
+			return Asset && Asset->IsA<UAnimSequence>();
+		});
+		const bool bOnlySkeletonSwaps = !bHasSequences && (!InAnimationAssets.IsEmpty() || !InAnimBlueprints.IsEmpty());
+		const FString Blocker = bOnlySkeletonSwaps ? FString() : GetBatchRetargetBlocker(Retargeter, InSourceMesh, InTargetMesh, InOverrideSetNames);
+		if (Blocker.IsEmpty())
+		{
+			return FString();
+		}
+
+		const FString Refusal = FString::Printf(TEXT("The IK Retargeter, %s, cannot retarget anything because %s."), *Retargeter.GetName(), *Blocker);
+		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. %ls", *Refusal);
+		return Refusal;
 	}
 
 	// The package path a batch's target path stands for. A path under a mount point is used as it is, so a package path behaves as it always
@@ -1614,21 +1707,14 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetargetInternal(
 	}
 
 	// A retargeter with nothing to retarget with only ever produces static reference pose animations, so refuse it up front, before
-	// any assets are duplicated. Only sequences go through the retargeter's ops, so there is nothing to refuse when the batch holds
-	// assets that all just need their skeleton swapped, such as Animation Blueprints.
+	// any assets are duplicated (see GetBatchRetargetRefusal, which the Retarget Animations window's RunRetarget uses too).
 	if (Inputs.IKRetargetAsset)
 	{
-		const bool bHasSequences = BatchOperation->AnimationAssetsToRetarget.ContainsByPredicate([](const UAnimationAsset* Asset)
+		const FString Refusal = UE::IKRigEditor::Private::GetBatchRetargetRefusal(*Inputs.IKRetargetAsset, BatchOperation->AnimationAssetsToRetarget, BatchOperation->AnimBlueprintsToRetarget,
+			Inputs.SourceMesh.Get(), Inputs.TargetMesh.Get(), Inputs.InOverrideSetNames);
+		if (!Refusal.IsEmpty())
 		{
-			return Asset && Asset->IsA<UAnimSequence>();
-		});
-		const bool bHasAssets = !BatchOperation->AnimationAssetsToRetarget.IsEmpty() || !BatchOperation->AnimBlueprintsToRetarget.IsEmpty();
-		const bool bOnlySkeletonSwaps = bHasAssets && !bHasSequences;
-		const FString Blocker = bOnlySkeletonSwaps ? FString() : UE::IKRigEditor::Private::GetBatchRetargetBlocker(Inputs);
-		if (!Blocker.IsEmpty())
-		{
-			UE_LOGF(LogTemp, Warning, "Batch retarget aborted. The IK Retargeter, %ls, cannot retarget anything because %ls.", *Inputs.IKRetargetAsset->GetName(), *Blocker);
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: The IK Retargeter, %s, cannot retarget anything because %s."), InFunctionName, *Inputs.IKRetargetAsset->GetName(), *Blocker));
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), InFunctionName, *Refusal));
 			BatchOperation->RemoveFromRoot();
 			return TArray<FAssetData>();
 		}
@@ -1845,7 +1931,24 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 			return;
 		}
 	}
-	
+
+	// refuse a retargeter that could only produce static reference pose animations, before anything is duplicated (RunBatchRetarget refuses it
+	// first for scripts, the same way; see GetBatchRetargetRefusal)
+	const FString Refusal = UE::IKRigEditor::Private::GetBatchRetargetRefusal(*Context.IKRetargetAsset, AnimationAssetsToRetarget, AnimBlueprintsToRetarget,
+		Context.SourceMesh, Context.TargetMesh, Context.OverrideSetNames);
+	if (!Refusal.IsEmpty())
+	{
+		// the batch window shows no other result for a run that stops here
+		if (!IsRunningCommandlet() && !FApp::IsUnattended())
+		{
+			FNotificationInfo Notification(FText::Format(
+				LOCTEXT("RetargeterRefused", "Nothing was retargeted. {0}"), FText::FromString(Refusal)));
+			Notification.ExpireDuration = 8.0f;
+			FSlateNotificationManager::Get().AddNotification(Notification);
+		}
+		return;
+	}
+
 	// show progress bar
 	constexpr int32 NumAdditionalProgressFrames = 4;
 	constexpr int32 NumPassesOverAssets = 3;

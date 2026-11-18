@@ -265,6 +265,8 @@ public:
 	 * settings in the provided IK Retargeter asset.
 	 * Raises a script error, before it duplicates anything, if none of the retargeter's ops can run (no op is enabled, or the enabled ones need
 	 * IK Rigs that are missing or do not match the meshes), unless the batch only holds assets that need no retargeter, such as Animation Blueprints.
+	 * An op that runs but cannot change the copies does not count: a Run IK Rig op whose IK Rig has no enabled solver, or a Remap Curves op that
+	 * copies every curve and remaps none (a copy already holds the source's curves).
 	 * Raises one too if the run creates nothing, including when the user cancels it.
 	 * Raises one, before it duplicates anything, if any sequence in the batch can only come out empty (it has no frames, or no skeleton),
 	 * and names each one; remove them from the batch and run it again.
@@ -353,7 +355,9 @@ public:
 		const bool bIncludeReferencedAssets = true,
 		const bool bOverwriteExistingFiles = false);
 	
-	// Actually run the process to duplicate and retarget the assets for the given context
+	// Actually run the process to duplicate and retarget the assets for the given context.
+	// Duplicates nothing, logs why and notifies the user, when the batch holds a sequence and the retargeter cannot retarget anything with
+	// these meshes, as RunBatchRetarget refuses it.
 	UE_API void RunRetarget(FIKRetargetBatchOperationContext& Context);
 
 private:
