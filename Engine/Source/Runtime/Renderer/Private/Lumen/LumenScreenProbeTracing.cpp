@@ -712,6 +712,12 @@ void TraceScreenProbes(
 	FLumenCardTracingParameters TracingParameters;
 	GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, *Scene->GetLumenSceneData(View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
+	// Disable skylight prefiltering for reference mode
+	if (LumenScreenProbeGather::UseReferenceMode())
+	{
+		TracingParameters.SkylightPrefilterMipBias = 16.0f;
+	}
+
 	FLumenIndirectTracingParameters IndirectTracingParameters;
 	SetupLumenDiffuseTracingParameters(View, IndirectTracingParameters);
 

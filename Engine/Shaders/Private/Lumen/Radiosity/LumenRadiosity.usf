@@ -132,7 +132,7 @@ void LumenRadiosityDistanceFieldTracingCS(
 				}
 				else
 				{
-					Radiance = EvaluateSkyRadiance(WorldRayDirection);
+					Radiance = EvaluateSkyRadiance(WorldRayDirection, HemisphereProbeResolution);
 				}
 
 				float MaxLighting = max3(Radiance.x, Radiance.y, Radiance.z);

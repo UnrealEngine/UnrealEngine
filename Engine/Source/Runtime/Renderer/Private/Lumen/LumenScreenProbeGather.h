@@ -52,6 +52,7 @@ namespace LumenScreenProbeGather
 	extern bool UseProbeSpatialFilter();
 	extern bool UseProbeTemporalFilter();
 	extern bool UseRadianceCache();
+	bool UseReferenceMode();
 	bool UseShortRangeAmbientOcclusion(const FEngineShowFlags& ShowFlags, float LumenAmbientOcclusionIntensity);
 	bool UseRadianceCacheSkyVisibility();
 	bool UseRejectBasedOnNormal();

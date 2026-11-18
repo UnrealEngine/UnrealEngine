@@ -83,7 +83,8 @@ void GetProbeTracingUV(
 	float2 ProbeTexelCenter,
 	float NumSupersamples,
 	out float2 ProbeUV,
-	out float ConeHalfAngle)
+	out float ConeHalfAngle,
+	out float ProbeTraceResolution)
 {
 #if STRUCTURED_IMPORTANCE_SAMPLING
 	uint RayInfo = StructuredImportanceSampledRayInfosForTracing[TraceBufferCoord];
@@ -95,11 +96,13 @@ void GetProbeTracingUV(
 	float InvSupersampledMipSize = 1.0f / (MipSize * NumSupersamples);
 	ProbeUV = (RayTexelCoord * NumSupersamples + ProbeTexelCenter) * InvSupersampledMipSize;
 	ConeHalfAngle = acosFast(1.0f - 1.0f * InvSupersampledMipSize * InvSupersampledMipSize);
+	ProbeTraceResolution = MipSize * NumSupersamples;
 
 #else
 	ProbeUV = (TracingTexelCoord * NumSupersamples + ProbeTexelCenter) / float(ScreenProbeTracingOctahedronResolution * NumSupersamples);
 	// Evenly distributing the sphere solid angle among all cones
 	ConeHalfAngle = acosFast(1.0f - 1.0f / (float)(ScreenProbeTracingOctahedronResolution * ScreenProbeTracingOctahedronResolution * NumSupersamples * NumSupersamples));
+	ProbeTraceResolution = ScreenProbeTracingOctahedronResolution * NumSupersamples;
 #endif
 }
 
@@ -126,10 +129,11 @@ void GetScreenProbeTexelRay(
 	float3 TranslatedWorldPosition,
 	inout float3 RayDirection,
 	inout float TraceDistance,
-	inout float ConeHalfAngle)
+	inout float ConeHalfAngle,
+	out float ProbeTraceResolution)
 {
 	float2 ProbeUV;
-	GetProbeTracingUV(TraceBufferCoord, TraceTexelCoord, GetProbeTexelCenter(ScreenTileCoord), 1, ProbeUV, ConeHalfAngle);
+	GetProbeTracingUV(TraceBufferCoord, TraceTexelCoord, GetProbeTexelCenter(ScreenTileCoord), 1, ProbeUV, ConeHalfAngle, ProbeTraceResolution);
 
 	RayDirection = EquiAreaSphericalMapping(ProbeUV);
 }

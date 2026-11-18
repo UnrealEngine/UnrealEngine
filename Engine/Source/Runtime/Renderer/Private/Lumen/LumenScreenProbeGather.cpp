@@ -693,6 +693,11 @@ bool LumenScreenProbeGather::UseRadianceCacheSkyVisibility()
 	return UseRadianceCache() && CVarScreenProbeGatherRadianceCacheSkyVisibility.GetValueOnAnyThread() != 0;
 }
 
+bool LumenScreenProbeGather::UseReferenceMode()
+{
+	return GLumenScreenProbeGatherReferenceMode != 0;
+}
+
 namespace LumenScreenProbeGatherRadianceCache
 {
 	int32 GetNumClipmaps()
