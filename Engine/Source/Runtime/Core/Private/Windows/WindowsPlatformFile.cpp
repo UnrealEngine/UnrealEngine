@@ -17,6 +17,7 @@
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/AsciiSet.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -1210,8 +1211,44 @@ void FWindowsPlatformFile::NormalizeWindowsPath(FStringBuilderBase& Path, bool b
 		}
 	}
 
+	// Check if the path needs the extended-length prefix
+	auto ShouldAddPrefix = [bIsUNCPath, bIsFilename](const FStringView PathView)
+	{
+		// A directory path can have at most at most MAX_PATH - 12 characters, including the null terminator, without the prefix, since CreateDirectoryW keeps space for an 8.3 file name
+		const int32 MaxShortPath = bIsFilename ? MAX_PATH : (MAX_PATH - 12);
+		if (PathView.Len() < MaxShortPath)
+		{
+			return false;
+		}
+		if (PathView.Len() >= MAX_PATH)
+		{
+			return true;
+		}
+
+		// Below MAX_PATH, add extended-length prefix to a directory path only when the prefix does not change the meaning of the path.
+		
+		// The path must have a drive or be a UNC path
+		const bool bHasDrive = PathView[1] == TEXT(':') && PathView[2] == TEXT('\\');
+		if (!bHasDrive && !bIsUNCPath)
+		{
+			return false;
+		}
+
+		// No name in the path should end with a dot or a space since extended-length prefix prevents their removal
+		constexpr FAsciiSet DotOrSpace(". ");
+		// Walk through each dot or space. It ends a name when the next character is either a path separator, or the last character
+		for (FStringView Rest = FAsciiSet::TrimPrefixWithout(PathView, DotOrSpace); !Rest.IsEmpty(); Rest = FAsciiSet::TrimPrefixWithout(Rest.RightChop(1), DotOrSpace))
+		{
+			if (Rest.Len() == 1 || Rest[1] == TEXT('\\'))
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+
 	// Handle Windows paths with null-terminated length over MAX_PATH
-	if (Path.Len() >= MAX_PATH)
+	if (ShouldAddPrefix(Path.ToView()))
 	{
 		if (bIsUNCPath)
 		{
