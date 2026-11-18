@@ -7,6 +7,7 @@
 
 #include "AnimNode/UAFRunAnimNodeComponent.h"
 #include "AnimNodes/UAFCacheLayerInputNode.h"
+#include "AnimNodes/UAFLayerAnimNode.h"
 #include "AnimNodes/UAFReadCachedLayerInputNode.h"
 #include "AssetRegistry/AssetData.h"
 #include "Layers/UAFBaseLayer.h"
@@ -14,6 +15,7 @@
 #include "Layers/UAFLayer.h"
 #include "Layers/UAFLayerAssetProvider.h"
 #include "Layers/UAFLayerContentProviderBase.h"
+#include "Layers/UAFLayerDefaultBlendProvider.h"
 #include "Layers/UAFMontageProvider.h"
 #include "LayeringUncookedOnlyTypes.h"
 #include "Logging/TokenizedMessage.h"
@@ -30,6 +32,7 @@
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UAF/AnimNodes/UAFUseExternalPoseNode.h"
 #include "UAF/AnimNodes/UAFWritePoseToCacheNode.h"
+#include "UAF/AnimOps/UAFBlendRotationSpace.h"
 #include "UAF/AnimOps/UAFRetargetMethodDesc.h"
 #include "UAF/AnimOps/UAFTranslationRetargetAnimOp.h"
 #include "UAF/UAFAssetFactory.h"
@@ -608,6 +611,64 @@ TEST_CLASS(FUAFLayerAssetProviderTests, "Animation.UAF.Layering")
 			ASSERT_THAT(IsFalse(Provider.SetLayerAsset(InvalidTree), TEXT("SetLayerAsset refuses an invalid tree")));
 			ASSERT_THAT(IsTrue(Provider.SetLayerAsset(StandaloneTree), TEXT("SetLayerAsset takes a standalone tree")));
 		}
+	}
+};
+
+// The rotation space authored on a layer's Default Blend provider is only honoured at runtime if it reaches the compiled layer.
+TEST_CLASS(FUAFDefaultBlendProviderTests, "Animation.UAF.Layering")
+{
+	TStrongObjectPtr<UUAFLayer> Layer;
+
+	BEFORE_EACH()
+	{
+		// A new layer starts with a Default Blend provider.
+		Layer = TStrongObjectPtr<UUAFLayer>(NewObject<UUAFLayer>(GetTransientPackage()));
+		Layer->RenameLayer("BlendLayer");
+	}
+
+	AFTER_EACH()
+	{
+		Layer.Reset();
+	}
+
+	FBindableEnum& GetProviderRotationSpace()
+	{
+		const FProperty* Property = FUAFDefaultBlendProvider::StaticStruct()->FindPropertyByName("BlendRotationSpace");
+		check(Property != nullptr);
+		return *Property->ContainerPtrToValuePtr<FBindableEnum>(Layer->GetLayerBlendProvider().GetMutableMemory());
+	}
+
+	// Unset when the provider fails to create the layer desc.
+	TOptional<EUAFBlendRotationSpace> CompileRotationSpace()
+	{
+		ExternalPoseProviderHelpers::FCompileReportScope Reports;
+		Layering::FLayerAnimNodeCreationContext Context(Reports.Settings);
+		Context.Layer = Layer.Get();
+
+		TInstancedStruct<Layering::FUAFDefaultLayerNodeDesc> LayerDesc;
+		if (!Layer->GetLayerBlendProvider().GetMutable().CreateLayerBlendAnimNodeDesc(Context, LayerDesc) || !LayerDesc.IsValid())
+		{
+			return {};
+		}
+		return LayerDesc.Get().LayerProperties.BlendRotationSpace.GetConstantValue<EUAFBlendRotationSpace>();
+	}
+
+	TEST_METHOD(AnimNodeDesc_BlendRotationSpaceReachesLayerProperties)
+	{
+		for (const EUAFBlendRotationSpace RotationSpace : { EUAFBlendRotationSpace::Local, EUAFBlendRotationSpace::Mesh, EUAFBlendRotationSpace::Root })
+		{
+			GetProviderRotationSpace() = FBindableEnum(RotationSpace);
+			const TOptional<EUAFBlendRotationSpace> Compiled = CompileRotationSpace();
+			ASSERT_THAT(IsTrue(Compiled.IsSet(), TEXT("A Default Blend provider must create a layer desc")));
+			ASSERT_THAT(IsTrue(Compiled.GetValue() == RotationSpace, TEXT("The authored rotation space must reach the compiled layer")));
+		}
+	}
+
+	TEST_METHOD(AnimNodeDesc_DefaultLayerBlendsInAutoSpace)
+	{
+		const TOptional<EUAFBlendRotationSpace> Compiled = CompileRotationSpace();
+		ASSERT_THAT(IsTrue(Compiled.IsSet(), TEXT("A Default Blend provider must create a layer desc")));
+		ASSERT_THAT(IsTrue(Compiled.GetValue() == EUAFBlendRotationSpace::Auto, TEXT("Existing layers must keep blending in Auto")));
 	}
 };
 
