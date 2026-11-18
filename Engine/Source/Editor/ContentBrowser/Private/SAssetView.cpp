@@ -6449,13 +6449,22 @@ void SAssetView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataU
 		ItemToUpdate->CacheCustomColumns(CustomColumns, /* bUpdateSortData */ true, /* bUpdateDisplayText */ true, /* bUpdateExisting */ true);
 	};
 
-	auto RemoveItem = [this, &bRefreshView, &ItemsPendingInplaceFrontendFilter](const FContentBrowserMinimalItemData& ItemDataKey)
+	auto RemoveItem = [this, &bRefreshView, &ItemsPendingInplaceFrontendFilter](const FContentBrowserMinimalItemData& ItemDataKey, const FContentBrowserItemData& RemovedItemData)
 	{
 		TSharedPtr<FAssetViewItem> RemovedItem = Items->RemoveItemData(ItemDataKey);
-		if (RemovedItem.IsValid())
+		if (!RemovedItem.IsValid())
 		{
-			// Need to refresh manually after removing items, as adding relies on the pending filter lists to trigger this
-			bRefreshView = true;
+			return;
+		}
+
+		// Need to refresh manually after removing items, as adding relies on the pending filter lists to trigger this
+		bRefreshView = true;
+
+		// Release the de-duplication entry so a re-added alias of the same asset can be published again
+		FSoftObjectPath AliasedPath;
+		if (FContentBrowserItem(RemovedItemData).GetItemAliasedPath(AliasedPath))
+		{
+			AlreadyAddedOriginalAssets.Remove(AliasedPath);
 		}
 	};
 
@@ -6506,14 +6515,14 @@ void SAssetView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataU
 			}
 			else
 			{
-				RemoveItem(FContentBrowserMinimalItemData(ItemData));
+				RemoveItem(FContentBrowserMinimalItemData(ItemData), ItemData);
 			}
 			break;
 
 		case EContentBrowserItemUpdateType::Moved:
 			{
 				const FContentBrowserMinimalItemData OldItemDataKey(ItemData.GetItemType(), ItemDataUpdate.GetPreviousVirtualPath(), ItemData.GetOwnerDataSource());
-				RemoveItem(OldItemDataKey);
+				RemoveItem(OldItemDataKey, ItemData);
 				if (bItemPassFilter)
 				{
 					AddItem(MoveTemp(ItemData));
@@ -6526,11 +6535,11 @@ void SAssetView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataU
 			break;
 
 		case EContentBrowserItemUpdateType::Removed:
-			RemoveItem(FContentBrowserMinimalItemData(ItemData));
+			RemoveItem(FContentBrowserMinimalItemData(ItemData), ItemData);
 			break;
 
 		case EContentBrowserItemUpdateType::Unmounted:
-			RemoveItem(FContentBrowserMinimalItemData(ItemData));
+			RemoveItem(FContentBrowserMinimalItemData(ItemData), ItemData);
 			break;
 
 		default:

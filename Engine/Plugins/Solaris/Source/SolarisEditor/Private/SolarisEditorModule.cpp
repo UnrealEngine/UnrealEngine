@@ -176,6 +176,9 @@ static IConsoleVariable* CVarCheckVSCodePrerequisites = IConsoleManager::Get().R
 static bool bUseVerseExplorer2 = true;
 static FAutoConsoleVariableRef CVarUseVerseExplorer2(TEXT("sol.UseVerseExplorer2"), bUseVerseExplorer2, TEXT("Use the new VerseExplorer v2.0 widget instead of the legacy VersaTilesIde-based explorer."));
 
+static bool bVerseExplorerRebuildOnAction = true;
+static FAutoConsoleVariableRef CVarVerseExplorerRebuildOnAction(TEXT("sol.VerseExplorer.RebuildOnAction"), bVerseExplorerRebuildOnAction, TEXT("When Verse files are created, moved or deleted in the Verse Explorer, start a Verse build."));
+
 namespace
 {
 bool GetUserVSCodeSettingsPath(FString& OutFilePath)
@@ -2914,11 +2917,11 @@ TSharedRef<SVerseExplorer> FSolarisEditorModule::CreateVerseExplorer()
 	FSolarisEditor* SolarisEditorRef = SolarisEditor.Get();
 
 	TSharedRef<SVerseExplorer> Explorer = SNew(SVerseExplorer)
-		.OnFileAction_Lambda([SolarisEditorRef](const FString& FilePath)
+		.OnVerseFilesChanged_Lambda([SolarisEditorRef]()
 		{
-			if (SolarisEditorRef)
+			if (SolarisEditorRef && bVerseExplorerRebuildOnAction && SolarisEditorRef->CanBuildScripts())
 			{
-				SolarisEditorRef->BuildScriptsOnAssetRegistryVerseFileAction(FilePath, EVerseFileAction::Added);
+				SolarisEditorRef->BuildScripts();
 			}
 		})
 		.OnRebuildRequested_Lambda([SolarisEditorRef]()

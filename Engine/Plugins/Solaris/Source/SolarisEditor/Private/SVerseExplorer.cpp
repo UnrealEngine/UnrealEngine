@@ -28,6 +28,8 @@
 #include "ISolarisEditorModule.h"
 #include "SourceControlOperations.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogVerseExplorer, Log, All);
+
 #define LOCTEXT_NAMESPACE "VerseExplorer"
 
 namespace
@@ -67,7 +69,7 @@ namespace
 
 void SVerseExplorer::Construct(const FArguments& InArgs)
 {
-	OnFileAction = InArgs._OnFileAction;
+	OnVerseFilesChanged = InArgs._OnVerseFilesChanged;
 	OnRebuildRequested = InArgs._OnRebuildRequested;
 	OnNewTemplateRequested = InArgs._OnNewTemplateRequested;
 	OnInvalidateCachedPackages = InArgs._OnInvalidateCachedPackages;
@@ -1194,21 +1196,13 @@ void SVerseExplorer::ContextMenu_CreateVerseFile(TSharedPtr<FVerseExplorerItem> 
 			return;
 		}
 
-		// Notify AR that a verse file was created
-		if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
-		{
-			AssetRegistry->VerseCreated(NewFilePath);
-		}
-
 		// Expand the parent folder so the new file is visible
 		if (TreeView.IsValid())
 		{
 			TreeView->SetItemExpansion(ParentItem, true);
 		}
 
-		// Notify build system to build after AR confirms
-		OnInvalidateCachedPackages.ExecuteIfBound();
-		OnFileAction.ExecuteIfBound(NewFilePath);
+		NotifyVerseFilesChanged({}, MakeArrayView(&NewFilePath, 1));
 	}
 }
 
@@ -1300,9 +1294,7 @@ void SVerseExplorer::ContextMenu_CreateModule(TSharedPtr<FVerseExplorerItem> Par
 		TreeView->RequestTreeRefresh();
 	}
 
-	// Notify build system
 	OnInvalidateCachedPackages.ExecuteIfBound();
-	OnFileAction.ExecuteIfBound(ModuleDir);
 }
 
 void SVerseExplorer::ContextMenu_Rename(TSharedPtr<FVerseExplorerItem> Item)
@@ -1435,42 +1427,13 @@ bool SVerseExplorer::PerformItemMove(const TSharedPtr<FVerseExplorerItem>& Item,
 	// both track individual files, not directories, so a directory move expands to
 	// its file descendants. The tree still holds pre-move disk paths here.
 	TArray<FString> OldFilePaths;
-	TArray<FString> NewFilePaths;
-	if (Item->IsFile())
-	{
-		OldFilePaths.Add(OldDiskPath);
-		NewFilePaths.Add(NewDiskPath);
-	}
-	else
-	{
-		TFunction<void(const TSharedPtr<FVerseExplorerItem>&)> CollectFiles;
-		CollectFiles = [&](const TSharedPtr<FVerseExplorerItem>& DescItem)
-		{
-			if (!DescItem.IsValid())
-			{
-				return;
-			}
-			if (DescItem->IsFile())
-			{
-				OldFilePaths.Add(DescItem->DiskPath);
-				NewFilePaths.Add(NewDiskPath + DescItem->DiskPath.Mid(OldDiskPath.Len()));
-			}
-			for (const TSharedPtr<FVerseExplorerItem>& Child : DescItem->Children)
-			{
-				CollectFiles(Child);
-			}
-		};
-		CollectFiles(Item);
-	}
+	CollectFilePaths(Item, OldFilePaths);
 
-	// Notify AR so the tree rebuild picks up the new paths.
-	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	TArray<FString> NewFilePaths;
+	NewFilePaths.Reserve(OldFilePaths.Num());
+	for (const FString& OldFilePath : OldFilePaths)
 	{
-		for (int32 Index = 0; Index < OldFilePaths.Num(); ++Index)
-		{
-			AssetRegistry->VerseDeleted(OldFilePaths[Index]);
-			AssetRegistry->VerseCreated(NewFilePaths[Index]);
-		}
+		NewFilePaths.Add(NewDiskPath + OldFilePath.Mid(OldDiskPath.Len()));
 	}
 
 #if WITH_EDITOR
@@ -1484,13 +1447,71 @@ bool SVerseExplorer::PerformItemMove(const TSharedPtr<FVerseExplorerItem>& Item,
 	}
 #endif
 
+	// Notify AR before the tree rebuild, which reads the new paths from it.
+	NotifyVerseFilesChanged(OldFilePaths, NewFilePaths);
+
 	// Rebuild the entire tree from scratch rather than trying to patch
 	// descendant paths in-place, which is fragile and error-prone.
 	RebuildTree();
+	return true;
+}
+
+void SVerseExplorer::CollectFilePaths(const TSharedPtr<FVerseExplorerItem>& Item, TArray<FString>& OutFilePaths)
+{
+	if (!Item.IsValid())
+	{
+		return;
+	}
+
+	if (Item->IsFile())
+	{
+		OutFilePaths.Add(Item->DiskPath);
+	}
+
+	for (const TSharedPtr<FVerseExplorerItem>& Child : Item->Children)
+	{
+		CollectFilePaths(Child, OutFilePaths);
+	}
+}
+
+void SVerseExplorer::NotifyVerseFilesChanged(TConstArrayView<FString> RemovedFilePaths, TConstArrayView<FString> AddedFilePaths)
+{
+	// VerseDeleted/VerseCreated update the AR synchronously and return false for files the AR doesn't
+	// track (non-Verse files or paths outside a mounted content root), so OnVerseFilesChanged
+	// listeners already see these changes.
+	bool bAnyVerseFileChanged = false;
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		for (const FString& RemovedFilePath : RemovedFilePaths)
+		{
+			if (AssetRegistry->VerseDeleted(RemovedFilePath))
+			{
+				bAnyVerseFileChanged = true;
+			}
+			else
+			{
+				UE_LOGF(LogVerseExplorer, Verbose, "Asset Registry did not unregister '%ls' (not a Verse file or not under a mounted content root)", *RemovedFilePath);
+			}
+		}
+		for (const FString& AddedFilePath : AddedFilePaths)
+		{
+			if (AssetRegistry->VerseCreated(AddedFilePath))
+			{
+				bAnyVerseFileChanged = true;
+			}
+			else
+			{
+				UE_LOGF(LogVerseExplorer, Verbose, "Asset Registry did not register '%ls' (not a Verse file or not under a mounted content root)", *AddedFilePath);
+			}
+		}
+	}
 
 	OnInvalidateCachedPackages.ExecuteIfBound();
-	OnFileAction.ExecuteIfBound(NewDiskPath);
-	return true;
+
+	if (bAnyVerseFileChanged)
+	{
+		OnVerseFilesChanged.ExecuteIfBound();
+	}
 }
 
 TSharedPtr<FVerseExplorerItem> SVerseExplorer::ResolveDropTargetDir(const TSharedPtr<FVerseExplorerItem>& Target) const
@@ -1604,11 +1625,17 @@ bool SVerseExplorer::ExecuteDelete(const TSharedPtr<FVerseExplorerItem>& Item)
 	}
 
 #if WITH_EDITOR
-	// Mark for SCC delete after disk deletion succeeded
-	if (ISourceControlModule::Get().IsEnabled() && Item->IsFile())
+	// Mark for SCC delete after disk deletion succeeded. SCC tracks individual files,
+	// so a directory delete expands to its file descendants.
+	if (ISourceControlModule::Get().IsEnabled())
 	{
-		ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-		Provider.Execute(ISourceControlOperation::Create<FDelete>(), Item->DiskPath);
+		TArray<FString> DeletedFilePaths;
+		CollectFilePaths(Item, DeletedFilePaths);
+		if (DeletedFilePaths.Num() > 0)
+		{
+			ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+			Provider.Execute(ISourceControlOperation::Create<FDelete>(), DeletedFilePaths);
+		}
 	}
 #endif
 
@@ -1632,15 +1659,9 @@ void SVerseExplorer::NotifyItemRemoved(const TSharedPtr<FVerseExplorerItem>& Ite
 	// Notify AR immediately so the cache updates without waiting for the
 	// directory watcher tick. If the file reappears later (e.g., P4 revert),
 	// the watcher will re-discover it and fire OnVerseAdded.
-	if (Item->IsFile())
-	{
-		if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
-		{
-			AssetRegistry->VerseDeleted(Item->DiskPath);
-		}
-	}
-	OnInvalidateCachedPackages.ExecuteIfBound();
-	OnFileAction.ExecuteIfBound(Item->DiskPath);
+	TArray<FString> RemovedFilePaths;
+	CollectFilePaths(Item, RemovedFilePaths);
+	NotifyVerseFilesChanged(RemovedFilePaths, {});
 }
 
 void SVerseExplorer::ContextMenu_OpenInFileExplorer(TSharedPtr<FVerseExplorerItem> Item)

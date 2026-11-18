@@ -13,7 +13,7 @@ struct FVerseExplorerItem;
 class SInlineEditableTextBlock;
 
 // Delegate signatures for wiring to SolarisEditorModule
-DECLARE_DELEGATE_OneParam(FOnVerseExplorerFileAction, const FString& /*FilePath*/);
+DECLARE_DELEGATE(FOnVerseFilesChanged);
 DECLARE_DELEGATE(FOnVerseRebuildRequested);
 DECLARE_DELEGATE_TwoParams(FOnNewVerseTemplateRequested, const FString& /*Directory*/, FString& /*OutFilePath*/);
 DECLARE_DELEGATE(FOnInvalidateCachedPackages);
@@ -32,8 +32,8 @@ class SVerseExplorer : public SCompoundWidget
 
 public:
 	SLATE_BEGIN_ARGS(SVerseExplorer) {}
-		/** Called after a file is created or deleted, to trigger a build-after-AR-confirmation */
-		SLATE_EVENT(FOnVerseExplorerFileAction, OnFileAction)
+		/** Called after Verse files are created, moved or deleted, once the Asset Registry has been updated */
+		SLATE_EVENT(FOnVerseFilesChanged, OnVerseFilesChanged)
 
 		/** Called when user explicitly requests a Verse rebuild */
 		SLATE_EVENT(FOnVerseRebuildRequested, OnRebuildRequested)
@@ -163,8 +163,14 @@ private:
 	/** Core move logic (no confirmation). Moves Item into DestDir. Returns true on success. */
 	bool ExecuteMove(const TSharedPtr<FVerseExplorerItem>& Item, const TSharedPtr<FVerseExplorerItem>& DestDir);
 
-	/** Shared move primitive: disk move + Asset Registry notify + tree rebuild. Returns true on success. */
+	/** Shared move primitive: disk move + source control + Asset Registry notify + OnVerseFilesChanged + tree rebuild. Returns true on success. */
 	bool PerformItemMove(const TSharedPtr<FVerseExplorerItem>& Item, const FString& NewDiskPath);
+
+	/** Appends the disk path of Item if it is a file, or of every file descendant if it is a directory. */
+	static void CollectFilePaths(const TSharedPtr<FVerseExplorerItem>& Item, TArray<FString>& OutFilePaths);
+
+	/** Updates the Asset Registry with the removed and added files, then fires OnVerseFilesChanged if any of them were Verse files. */
+	void NotifyVerseFilesChanged(TConstArrayView<FString> RemovedFilePaths, TConstArrayView<FString> AddedFilePaths);
 
 	/** Resolve a drop target to the directory the payload would move into (a file resolves to its parent). */
 	TSharedPtr<FVerseExplorerItem> ResolveDropTargetDir(const TSharedPtr<FVerseExplorerItem>& Target) const;
@@ -178,7 +184,7 @@ private:
 	/** Core delete logic without confirmation dialogs. Returns true on success. */
 	bool ExecuteDelete(const TSharedPtr<FVerseExplorerItem>& Item);
 
-	/** Remove an item from its parent, notify AR, invalidate packages, and refresh tree */
+	/** Remove an item from its parent, notify AR, invalidate packages, fire OnVerseFilesChanged, and refresh tree */
 	void NotifyItemRemoved(const TSharedPtr<FVerseExplorerItem>& Item);
 
 	// -- SCC context menu actions --
@@ -279,7 +285,7 @@ private:
 
 	// -- Delegate storage --
 
-	FOnVerseExplorerFileAction OnFileAction;
+	FOnVerseFilesChanged OnVerseFilesChanged;
 	FOnVerseRebuildRequested OnRebuildRequested;
 	FOnNewVerseTemplateRequested OnNewTemplateRequested;
 	FOnInvalidateCachedPackages OnInvalidateCachedPackages;
