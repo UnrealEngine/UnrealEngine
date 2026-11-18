@@ -471,20 +471,36 @@ void FIKRetargetRigMapperUserDataOpSettings::CopySettingsAtRuntime(const FIKReta
 
 void UIKRetargetRigMapperOpController::SetSettings(FIKRetargetRigMapperOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetRigMapperOpSettings::StaticStruct(), InSettings);
 }
 
 FIKRetargetRigMapperOpSettings UIKRetargetRigMapperOpController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetRigMapperOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetRigMapperUserDataOpController::SetSettings(FIKRetargetRigMapperUserDataOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetRigMapperUserDataOpSettings::StaticStruct(), InSettings);
 }
 
 FIKRetargetRigMapperUserDataOpSettings UIKRetargetRigMapperUserDataOpController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetRigMapperUserDataOpSettings*>(OpSettingsToControl);
 }

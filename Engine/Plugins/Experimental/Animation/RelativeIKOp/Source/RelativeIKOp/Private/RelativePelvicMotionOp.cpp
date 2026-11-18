@@ -466,12 +466,20 @@ const UScriptStruct* FIKRetargetRelativePelvicMotionOp::GetType() const
 
 FIKRetargetRelativePelvicMotionOpSettings UIKRetargetRelativePelvicMotionController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetRelativePelvicMotionOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetRelativePelvicMotionController::SetSettings(FIKRetargetRelativePelvicMotionOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetRelativePelvicMotionOpSettings::StaticStruct(), InSettings);
 }
 
 // FIKRetargetRelativePelvicMotionOp private functions
