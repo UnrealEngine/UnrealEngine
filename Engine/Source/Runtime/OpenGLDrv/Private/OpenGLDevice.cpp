@@ -953,7 +953,7 @@ static void InitRHICapabilitiesForGL()
 #endif
 
 #if defined(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS)
-	GRHIGlobals.MaxComputeStorageBuffers = FMath::Min(Value_GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS, Value_GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
+	GRHIGlobals.MaxComputeStorageBuffers = FMath::Min3(Value_GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS, Value_GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, FOpenGL::GetMaxComputeUAVUnits());
 #else
 	// Without the query, the least OpenGL ES 3.1 guarantees.
 	GRHIGlobals.MaxComputeStorageBuffers = 4;
