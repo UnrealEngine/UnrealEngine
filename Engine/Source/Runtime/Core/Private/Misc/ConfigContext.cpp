@@ -308,8 +308,15 @@ bool FConfigContext::Load(const TCHAR* InBaseIniName, FString& OutFinalFilename)
 		bSuccess = PerformLoad();
 		if (bSuccess && ExistingFile != nullptr && TemporaryBranch && Branch->ReplayMethod != EBranchReplayMethod::NoReplay)
 		{
-			// we need to copy the temporary branch's final result back into the output
+			// we need to copy the temporary branch's final result back into the output. But preserve the ExistingFile's
+			// Name and PlatformName; the temporary branch's file is named after the first layer it loaded.
+			const FName LoadedName = ExistingFile->Name;
+			FString LoadedPlatformName = ExistingFile->PlatformName;
+			const bool bLoadedHasPlatformName = ExistingFile->bHasPlatformName;
 			*ExistingFile = TemporaryBranch->InMemoryFile;
+			ExistingFile->Name = LoadedName;
+			ExistingFile->PlatformName = MoveTemp(LoadedPlatformName);
+			ExistingFile->bHasPlatformName = bLoadedHasPlatformName;
 		}
 		// Unload the branch if it is empty. SafeUnload so that we may re-use the branch should it need to be added to later (e.g. by a plugin)
 		if (!bSuccess && ConfigSystem != nullptr && ExistingFile == nullptr && !TemporaryBranch)

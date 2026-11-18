@@ -96,9 +96,15 @@ struct FSection : public FRefCountedObject
 	FNameEntryId SectionName;
 };
 
-/** Function type that for subscribers to AddConfigValueReadCallback. */
-using FConfigValueReadCallbackFunc = TFunction<void(UE::ConfigAccessTracking::FSection* Section,
-	FMinimalName ValueName, const FConfigValue& ConfigValue)>;
+struct FConfigAccessData;
+
+/**
+ * Function type for subscribers to AddConfigValueReadCallback. The reported AccessData has a non-None FileName and
+ * SectionName and a null RequestingPlatform; it may have any LoadType. ConfigFile is the file the value was read from,
+ * or null for a read reported by ReportConfigValueRead.
+ */
+using FConfigValueReadCallbackFunc = TFunction<void(const UE::ConfigAccessTracking::FConfigAccessData& AccessData,
+	const FConfigFile* ConfigFile)>;
 
 /** Handle used to remove a subscriber from AddConfigValueReadCallback. */
 struct FConfigValueReadCallbackId
@@ -111,6 +117,13 @@ struct FConfigValueReadCallbackId
 CORE_API FConfigValueReadCallbackId AddConfigValueReadCallback(FConfigValueReadCallbackFunc Callback);
 /** Remove a subscriber that was added via FConfigValue. */
 CORE_API void RemoveConfigValueReadCallback(FConfigValueReadCallbackId DelegateHandle);
+
+/**
+ * Reports a read of a config value to the AddConfigValueReadCallback subscribers without reading the value, for
+ * example to report again a read that was recorded while computing a cached value. Like a read, it reports nothing
+ * inside an FIgnoreScope.
+ */
+CORE_API void ReportConfigValueRead(const FConfigAccessData& AccessData);
 
 /** Disables recording of ConfigValues read on the current thread while in scope. */
 struct FIgnoreScope

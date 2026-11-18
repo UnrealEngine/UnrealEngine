@@ -268,7 +268,7 @@ static TMap<FString, TSharedPtr<const UE::ConfigAccessTracking::FRecordedConfigR
 
 /**
  * Cooks record config reads per package, so a package that uses the cached overrides must receive the reads that
- * computed them. Replays them, or recomputes into a scratch copy when they cannot be replayed.
+ * computed them. Replays them, or recomputes into a scratch copy when they were not recorded.
  */
 static void ProvideCookOverridesConfigReads(const TCHAR* InPlatformName)
 {
@@ -284,8 +284,9 @@ static void ProvideCookOverridesConfigReads(const TCHAR* InPlatformName)
 		FScopeLock ScopeLock(&CookOverridesCriticalSection);
 		ConfigReads = GetCookOverridesConfigReads().FindRef(PlatformName);
 	}
-	if (ConfigReads && ConfigReads->TryReplay())
+	if (ConfigReads)
 	{
+		ConfigReads->Replay();
 		return;
 	}
 

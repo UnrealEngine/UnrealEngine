@@ -73,8 +73,7 @@ private:
 	void RecordValuesFromFile(const FConfigAccessData& FileOnlyData, const FConfigFile& ConfigFile);
 
 	/** Track object reference reads */
-	static void StaticOnConfigValueRead(UE::ConfigAccessTracking::FSection* Section, FMinimalName ValueName,
-		const FConfigValue& ConfigValue);
+	static void StaticOnConfigValueRead(const FConfigAccessData& ReadData, const FConfigFile* ConfigFile);
 
 	/** Helper function for GetRecords functions. */
 	static void SortRecordsAndFilterByPlatform(TArray<FConfigAccessData>& Records,

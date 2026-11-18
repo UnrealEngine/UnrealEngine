@@ -6,6 +6,7 @@
 #include "AutoRTFM/Testing.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ConfigAccessData.h"
 #include "Misc/ConfigAccessTracking.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Timespan.h"
@@ -54,12 +55,12 @@ bool FAutoRTFMConfigAccessTrackingTest::RunTest(const FString& Parameters)
 		// transaction aborts.
 		AUTORTFM_ENABLE FConfigValueReadCallbackFunc MakeReadCallback()
 		{
-			return [Self = AsShared()] AUTORTFM_OPEN (FSection* Section, FMinimalName ValueName, const FConfigValue& ConfigValue)
+			return [Self = AsShared()] AUTORTFM_OPEN (const FConfigAccessData& AccessData, const FConfigFile* ReadFile)
 			{
-				if (Section->FileAccess->ConfigFile == &Self->ConfigFile)
+				if (ReadFile == &Self->ConfigFile)
 				{
 					++Self->ReadCount;
-					Self->LastValueName = FName(ValueName);
+					Self->LastValueName = AccessData.GetValueName();
 				}
 			};
 		}
@@ -69,9 +70,9 @@ bool FAutoRTFMConfigAccessTrackingTest::RunTest(const FString& Parameters)
 		// soon as the callback asks for it, part way through the callback list.
 		AUTORTFM_ENABLE FConfigValueReadCallbackFunc MakeAbortingReadCallback()
 		{
-			return [Self = AsShared()](FSection* Section, FMinimalName ValueName, const FConfigValue& ConfigValue)
+			return [Self = AsShared()](const FConfigAccessData& AccessData, const FConfigFile* ReadFile)
 			{
-				if (Section->FileAccess->ConfigFile == &Self->ConfigFile)
+				if (ReadFile == &Self->ConfigFile)
 				{
 					AutoRTFM::AbortTransaction();
 				}
@@ -83,9 +84,9 @@ bool FAutoRTFMConfigAccessTrackingTest::RunTest(const FString& Parameters)
 		// OnConfigValueRead first and the unwind happens on that transition instead.
 		AUTORTFM_ENABLE FConfigValueReadCallbackFunc MakeOpenAbortingReadCallback()
 		{
-			return [Self = AsShared()] AUTORTFM_OPEN (FSection* Section, FMinimalName ValueName, const FConfigValue& ConfigValue)
+			return [Self = AsShared()] AUTORTFM_OPEN (const FConfigAccessData& AccessData, const FConfigFile* ReadFile)
 			{
-				if (Section->FileAccess->ConfigFile == &Self->ConfigFile)
+				if (ReadFile == &Self->ConfigFile)
 				{
 					AutoRTFM::AbortTransaction();
 				}

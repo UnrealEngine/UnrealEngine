@@ -375,12 +375,13 @@ FSupportedQualityLevelArray FPerQualityLevelProperty<StructType, ValueType, _Bas
 		}
 	}
 #if UE_WITH_CONFIG_TRACKING
-	if (CachedConfigReads && CachedConfigReads->TryReplay())
+	if (CachedConfigReads)
 	{
+		CachedConfigReads->Replay();
 		FScopeLock ScopeLock(&GCookCriticalSection);
 		return GCachedSupportedQualityLevels.FindChecked(UniqueName).QualityLevels;
 	}
-	// Not cached yet, or its reads cannot be replayed: compute, recording the reads for later packages.
+	// Not cached yet, or cached while reads were not recorded: compute, recording the reads for later packages.
 	TSharedPtr<UE::ConfigAccessTracking::FRecordedConfigReads> RecordedConfigReads;
 	TOptional<UE::ConfigAccessTracking::FConfigReadRecorder> ConfigReadRecorder;
 	if (UE::ConfigAccessTracking::IsConfigReadTrackingActive())

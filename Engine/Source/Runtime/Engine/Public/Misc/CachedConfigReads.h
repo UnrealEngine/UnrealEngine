@@ -16,6 +16,7 @@ bool IsInheritableComponentsEnabled();
 #include "Containers/Array.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
+#include "Misc/ConfigAccessData.h"
 #include "UObject/NameTypes.h"
 
 namespace UE::ConfigAccessTracking
@@ -26,31 +27,22 @@ namespace UE::ConfigAccessTracking
  *
  * Cooks record config reads as dependencies of the package being processed on the reading thread, so without this a
  * cache hit gives the dependency only to the first package per process that computes the value. Replaying the reads
- * (or recomputing when they cannot be replayed) gives it to every package that uses the value.
+ * gives it to every package that uses the value.
  */
 class FRecordedConfigReads
 {
 public:
 	/**
-	 * Reads the recorded values again on the current thread so the config tracker attributes them to the current
-	 * package. Returns false without reading anything if a read cannot be replayed (it came from a temporary or
-	 * external config file, or its file is no longer loaded); the caller must recompute the value instead.
+	 * Reports the recorded reads to the config read callbacks again, on the current thread, without reading the
+	 * values; the cook's config tracker attributes them to the current package.
 	 */
-	bool TryReplay() const;
+	void Replay() const;
 
 private:
 	friend class FConfigReadRecorder;
 
-	struct FRead
-	{
-		FName PlatformName;
-		FString Filename;
-		FName BaseName;
-		FName SectionName;
-		FName ValueName;
-	};
-	TArray<FRead> Reads;
-	bool bReplayable = true;
+	/** Sorted and unique; RequestingPlatform is always null since it comes from the package scope at replay time. */
+	TArray<FConfigAccessData> Reads;
 };
 
 /** Records the config reads made on the current thread while in scope. */
@@ -67,7 +59,11 @@ private:
 	FConfigValueReadCallbackId CallbackId;
 };
 
-/** Whether anything records config reads (the cook's config tracker subscribes when dependency tracking is on). */
+/**
+ * Whether config reads are recorded for cooks: in the cook commandlet (or an automation test) while anything subscribes
+ * to config reads, such as the cook's config tracker when dependency tracking is on. Callers skip recording and
+ * replaying when false.
+ */
 bool IsConfigReadTrackingActive();
 
 /**

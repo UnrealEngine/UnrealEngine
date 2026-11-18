@@ -266,38 +266,12 @@ FString FCookConfigAccessTracker::GetValue(FStringView AccessDataFullPath)
 	return GetValue(FConfigAccessData::Parse(AccessDataFullPath));
 }
 
-void FCookConfigAccessTracker::StaticOnConfigValueRead(UE::ConfigAccessTracking::FSection* Section, FMinimalName ValueName,
-	const FConfigValue& ConfigValue)
+void FCookConfigAccessTracker::StaticOnConfigValueRead(const FConfigAccessData& ReadData, const FConfigFile* ConfigFile)
 {
-	if (!Section)
+	if (!UE::ConfigAccessTracking::IsLoadableLoadType(ReadData.LoadType))
 	{
 		return;
 	}
-	UE::ConfigAccessTracking::FFile* FileAccess = Section->FileAccess.GetReference();
-	if (!FileAccess)
-	{
-		return;
-	}
-	const FConfigFile* ConfigFile = FileAccess->ConfigFile;
-	if (!ConfigFile)
-	{
-		return;
-	}
-	if (!UE::ConfigAccessTracking::IsLoadableLoadType(ConfigFile->LoadType))
-	{
-		return;
-	}
-	FNameEntryId FileName = FileAccess->GetFilenameToLoad().GetComparisonIndex();
-	if (FileName.IsNone())
-	{
-		return;
-	}
-	FNameEntryId SectionName = Section->SectionName;
-	if (SectionName.IsNone())
-	{
-		return;
-	}
-	FNameEntryId ConfigPlatform = FileAccess->GetPlatformName().GetComparisonIndex();
 
 	FName Referencer = NAME_None;
 	const ITargetPlatform* RequestedPlatform = nullptr;
@@ -312,13 +286,14 @@ void FCookConfigAccessTracker::StaticOnConfigValueRead(UE::ConfigAccessTracking:
 		{
 			UE_LOGF(LogConfigBuildDependencyTracker, Warning,
 				"Object %ls is referencing config value %ls inside of a NAME_NoAccessExpected scope. Programmer should narrow the scope or debug the reference.",
-				*Referencer.ToString(), *ToString(FileName, SectionName, ValueName));
+				*Referencer.ToString(), *ToString(ReadData.FileName, ReadData.SectionName, ReadData.ValueName));
 		}
 	}
 #endif
 
 	LLM_SCOPE_BYNAME("ConfigAccessTracking");
-	FConfigAccessData AccessData(ConfigFile->LoadType, ConfigPlatform, FileName, SectionName, ValueName, RequestedPlatform);
+	FConfigAccessData AccessData(ReadData);
+	AccessData.RequestingPlatform = RequestedPlatform;
 	uint32 ReferencerHash = GetTypeHash(Referencer);
 	uint32 AccessDataHash = GetTypeHash(AccessData);
 	FConfigAccessData FileOnlyData = AccessData.GetFileOnlyData();
@@ -326,6 +301,11 @@ void FCookConfigAccessTracker::StaticOnConfigValueRead(UE::ConfigAccessTracking:
 	{
 		UE::TUniqueLock RecordsScopeLock(Singleton.RecordsLock);
 		Singleton.PackageRecords.FindOrAddByHash(ReferencerHash, Referencer).AddByHash(AccessDataHash, MoveTemp(AccessData));
+	}
+	// A read reported by ReportConfigValueRead has no file; GetValue loads the file if it needs the values.
+	if (!ConfigFile)
+	{
+		return;
 	}
 	bool bNeedRecordValuesFromFile = false;
 	{

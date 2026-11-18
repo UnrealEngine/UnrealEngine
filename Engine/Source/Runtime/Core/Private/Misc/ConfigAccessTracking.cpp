@@ -5,6 +5,7 @@
 #if UE_WITH_CONFIG_TRACKING
 #include "AutoRTFM.h"
 #include "Containers/Array.h"
+#include "Misc/ConfigAccessData.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/ScopeRWLock.h"
@@ -187,13 +188,33 @@ struct FConfigReadCallbacks
 		return Callbacks;
 	}
 
-	void OnConfigValueRead(UE::ConfigAccessTracking::FSection* Section, FMinimalName ValueName,
-		const FConfigValue& ConfigValue)
+	void OnConfigValueRead(UE::ConfigAccessTracking::FSection& Section, FMinimalName ValueName)
+	{
+		UE::TReadScopeLock _(HandleLock);
+		if (ConfigValueReadCallbacks.IsEmpty())
+		{
+			return;
+		}
+		FFile& FileAccess = *Section.FileAccess;
+		const FNameEntryId FileName = FileAccess.GetFilenameToLoad().GetComparisonIndex();
+		if (FileName.IsNone() || Section.SectionName.IsNone())
+		{
+			return;
+		}
+		const FConfigAccessData AccessData(FileAccess.ConfigFile->LoadType, FileAccess.GetPlatformName().GetComparisonIndex(),
+			FileName, Section.SectionName, ValueName, nullptr /* RequestingPlatform */);
+		for (auto& Pair : ConfigValueReadCallbacks)
+		{
+			Pair.Value(AccessData, FileAccess.ConfigFile);
+		}
+	}
+
+	void ReportConfigValueRead(const FConfigAccessData& AccessData)
 	{
 		UE::TReadScopeLock _(HandleLock);
 		for (auto& Pair : ConfigValueReadCallbacks)
 		{
-			Pair.Value(Section, ValueName, ConfigValue);
+			Pair.Value(AccessData, nullptr /* ConfigFile */);
 		}
 	}
 
@@ -247,8 +268,6 @@ void OnConfigValueReadInternal(UE::ConfigAccessTracking::FSection* Section, FMin
 {
 	// By contract with FConfigFile::SuppressReporting we guarantee that we do not report reads of FConfigValue of
 	// suppressed ConfigFiles; we implement this by early exiting if the ConfigFile pointer is null.
-	// By contract with AddConfigValueReadCallback, we additionally guarantee that ConfigFile pointer is available in
-	// the reported information.
 	if (!Section || !Section->FileAccess || !Section->FileAccess->ConfigFile)
 	{
 		return;
@@ -260,10 +279,19 @@ void OnConfigValueReadInternal(UE::ConfigAccessTracking::FSection* Section, FMin
 		return;
 	}
 
-	FConfigReadCallbacks::Get().OnConfigValueRead(Section, ValueName, ConfigValue);
+	FConfigReadCallbacks::Get().OnConfigValueRead(*Section, ValueName);
 }
 
 } // namespace Private
+
+void ReportConfigValueRead(const FConfigAccessData& AccessData)
+{
+	if (Private::ConfigValueReadCallbackQuantity.load(std::memory_order_acquire) == 0 || bIgnoreReads)
+	{
+		return;
+	}
+	Private::FConfigReadCallbacks::Get().ReportConfigValueRead(AccessData);
+}
 
 FConfigValueReadCallbackId AddConfigValueReadCallback(FConfigValueReadCallbackFunc Callback)
 {

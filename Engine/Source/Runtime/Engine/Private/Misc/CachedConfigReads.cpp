@@ -15,6 +15,8 @@ bool UE::Engine::Private::IsInheritableComponentsEnabled()
 
 #if UE_WITH_CONFIG_TRACKING
 
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Set.h"
@@ -26,51 +28,12 @@ class ITargetPlatform;
 namespace UE::ConfigAccessTracking
 {
 
-bool FRecordedConfigReads::TryReplay() const
+void FRecordedConfigReads::Replay() const
 {
-	if (!bReplayable)
+	for (const FConfigAccessData& Read : Reads)
 	{
-		return false;
+		ReportConfigValueRead(Read);
 	}
-
-	TArray<const FConfigValue*, TInlineAllocator<32>> Values;
-	Values.Reserve(Reads.Num());
-	for (const FRead& Read : Reads)
-	{
-		FConfigCacheIni* ConfigSystem = FConfigCacheIni::ForPlatform(Read.PlatformName);
-		if (!ConfigSystem)
-		{
-			return false;
-		}
-		FConfigFile* ConfigFile = ConfigSystem->FindConfigFile(Read.Filename);
-		if (!ConfigFile && !Read.BaseName.IsNone())
-		{
-			ConfigFile = ConfigSystem->FindConfigFileWithBaseName(Read.BaseName);
-		}
-		if (!ConfigFile)
-		{
-			return false;
-		}
-		const FConfigSection* Section = ConfigFile->FindSection(Read.SectionName.ToString());
-		if (!Section)
-		{
-			return false;
-		}
-		// A value that was found when recording but is gone now means the config changed; recompute.
-		const FConfigValue* Value = Section->Find(Read.ValueName);
-		if (!Value)
-		{
-			return false;
-		}
-		Values.Add(Value);
-	}
-
-	for (const FConfigValue* Value : Values)
-	{
-		// GetValue reports the read to the config read callbacks, which attribute it to the current package.
-		Value->GetValue();
-	}
-	return true;
 }
 
 FConfigReadRecorder::FConfigReadRecorder(FRecordedConfigReads& InRecording)
@@ -78,37 +41,38 @@ FConfigReadRecorder::FConfigReadRecorder(FRecordedConfigReads& InRecording)
 {
 	const uint32 RecordingThreadId = FPlatformTLS::GetCurrentThreadId();
 	CallbackId = AddConfigValueReadCallback(
-		[this, RecordingThreadId](FSection* Section, FMinimalName ValueName, const FConfigValue& /*ConfigValue*/)
+		[this, RecordingThreadId](const FConfigAccessData& AccessData, const FConfigFile* ConfigFile)
 		{
-			if (FPlatformTLS::GetCurrentThreadId() != RecordingThreadId)
+			if (FPlatformTLS::GetCurrentThreadId() == RecordingThreadId)
 			{
-				return;
+				Recording.Reads.Add(AccessData);
 			}
-			// The callback contract guarantees Section, FileAccess and ConfigFile are valid.
-			const FConfigFile* ConfigFile = Section->FileAccess->ConfigFile;
-			if (ConfigFile->LoadType != ELoadType::ConfigSystem)
-			{
-				// Temporary and external files cannot be looked up again later.
-				Recording.bReplayable = false;
-				return;
-			}
-			FRecordedConfigReads::FRead& Read = Recording.Reads.AddDefaulted_GetRef();
-			Read.PlatformName = Section->FileAccess->GetPlatformName();
-			Read.Filename = Section->FileAccess->GetFilenameToLoad().ToString();
-			Read.BaseName = ConfigFile->Name;
-			Read.SectionName = FName::CreateFromDisplayId(Section->SectionName, NAME_NO_NUMBER_INTERNAL);
-			Read.ValueName = FName(ValueName);
 		});
 }
 
 FConfigReadRecorder::~FConfigReadRecorder()
 {
 	RemoveConfigValueReadCallback(CallbackId);
+	Algo::Sort(Recording.Reads);
+	Recording.Reads.SetNum(Algo::Unique(Recording.Reads));
+}
+
+namespace
+{
+	/**
+	 * Only the cook commandlet's config tracker uses the recorded reads; the editor's tracker is subscribed only until
+	 * it is disabled during editor startup. Automation tests exercise the recording in the editor.
+	 */
+	bool IsConfigReadRecorderEnabled()
+	{
+		static const bool bIsCookCommandlet = IsRunningCookCommandlet();
+		return bIsCookCommandlet || GIsAutomationTesting;
+	}
 }
 
 bool IsConfigReadTrackingActive()
 {
-	return Private::ConfigValueReadCallbackQuantity.load(std::memory_order_relaxed) > 0;
+	return IsConfigReadRecorderEnabled() && Private::ConfigValueReadCallbackQuantity.load(std::memory_order_relaxed) > 0;
 }
 
 namespace
@@ -209,11 +173,185 @@ void ProvideCachedConfigValueRead(FName CacheKey, const TCHAR* Section, const TC
 
 } // namespace UE::ConfigAccessTracking
 
-#if WITH_DEV_AUTOMATION_TESTS && UE_WITH_PACKAGE_ACCESS_TRACKING
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "DeviceProfiles/DeviceProfile.h"
+#include "DeviceProfiles/DeviceProfileManager.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProperties.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+
+namespace UE::ConfigAccessTracking::CachedConfigReadsTest
+{
+
+/** Collects the config reads reported on the constructing thread. */
+class FTrackedReadsCapture
+{
+public:
+	UE_NONCOPYABLE(FTrackedReadsCapture);
+
+	FTrackedReadsCapture()
+	{
+		const uint32 CaptureThreadId = FPlatformTLS::GetCurrentThreadId();
+		CallbackId = AddConfigValueReadCallback(
+			[this, CaptureThreadId](const FConfigAccessData& AccessData, const FConfigFile* ConfigFile)
+			{
+				if (FPlatformTLS::GetCurrentThreadId() == CaptureThreadId)
+				{
+					Reads.Add(AccessData);
+				}
+			});
+	}
+
+	~FTrackedReadsCapture()
+	{
+		RemoveConfigValueReadCallback(CallbackId);
+	}
+
+	TArray<FConfigAccessData> TakeSortedReads()
+	{
+		Algo::Sort(Reads);
+		Reads.SetNum(Algo::Unique(Reads));
+		return MoveTemp(Reads);
+	}
+
+private:
+	TArray<FConfigAccessData> Reads;
+	FConfigValueReadCallbackId CallbackId;
+};
+
+bool ContainsLoadType(TConstArrayView<FConfigAccessData> Reads, ELoadType LoadType)
+{
+	return Reads.ContainsByPredicate([LoadType](const FConfigAccessData& Read) { return Read.LoadType == LoadType; });
+}
+
+} // namespace UE::ConfigAccessTracking::CachedConfigReadsTest
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCachedConfigReadsReplayLoadTypesTest,
+	"System.Core.Cooker.CachedConfigReads.ReplayLoadTypes",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCachedConfigReadsReplayLoadTypesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ConfigAccessTracking;
+	using namespace UE::ConfigAccessTracking::CachedConfigReadsTest;
+
+	const FString Unique = FGuid::NewGuid().ToString();
+	const FString SectionName = TEXT("CachedConfigReadsTest");
+	const FString TempIniPath = FPaths::ConvertRelativePathToFull(
+		FPaths::ProjectIntermediateDir() / FString::Printf(TEXT("CachedConfigReadsTest_%s.ini"), *Unique));
+	if (!TestTrue(TEXT("Writes the temporary ini"),
+		FFileHelper::SaveStringToFile(FString::Printf(TEXT("[%s]\nValue=%s\n"), *SectionName, *Unique), *TempIniPath)))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().Delete(*TempIniPath);
+	};
+
+	FRecordedConfigReads Recording;
+	TArray<FConfigAccessData> RecordedReads;
+	{
+		FTrackedReadsCapture Capture;
+		FConfigReadRecorder Recorder(Recording);
+
+		TArray<FString> Paths;
+		GConfig->GetArray(TEXT("Core.System"), TEXT("Paths"), Paths, GEngineIni);
+		{
+			// Destroyed before the replay, like the platform config files device profiles load locally.
+			FConfigFile LocalFile;
+			FConfigCacheIni::LoadLocalIniFile(LocalFile, *TempIniPath, false /* bIsBaseIniName */);
+			FString Value;
+			TestTrue(TEXT("Reads the temporary ini"), LocalFile.GetString(*SectionName, TEXT("Value"), Value) && Value == Unique);
+		}
+		{
+			FConfigFile ExternalFile;
+			FConfigCacheIni::LoadExternalIniFile(ExternalFile, *TempIniPath, *FPaths::EngineConfigDir(), *FPaths::SourceConfigDir(),
+				false /* bIsBaseIniName */);
+			FString Value;
+			TestTrue(TEXT("Reads the temporary ini as an external file"), ExternalFile.GetString(*SectionName, TEXT("Value"), Value) && Value == Unique);
+		}
+		{
+			FConfigFile LocalHierarchy;
+			FConfigCacheIni::LoadLocalIniFile(LocalHierarchy, TEXT("Engine"), true /* bIsBaseIniName */);
+			TArray<FString> LocalPaths;
+			LocalHierarchy.GetArray(TEXT("Core.System"), TEXT("Paths"), LocalPaths);
+		}
+		RecordedReads = Capture.TakeSortedReads();
+	}
+	TestTrue(TEXT("Records a config system read"), ContainsLoadType(RecordedReads, ELoadType::ConfigSystem));
+	TestTrue(TEXT("Records a local single file read"), ContainsLoadType(RecordedReads, ELoadType::LocalSingleIniFile));
+	TestTrue(TEXT("Records an external single file read"), ContainsLoadType(RecordedReads, ELoadType::ExternalSingleIniFile));
+	TestTrue(TEXT("Records a local hierarchy read"), ContainsLoadType(RecordedReads, ELoadType::LocalIniFile));
+
+	{
+		FTrackedReadsCapture Capture;
+		Recording.Replay();
+		TestTrue(TEXT("The replay reports exactly the reads of the recording, including reads of files no longer in memory"),
+			Capture.TakeSortedReads() == RecordedReads);
+	}
+	{
+		FTrackedReadsCapture Capture;
+		{
+			FIgnoreScope IgnoreScope;
+			Recording.Replay();
+		}
+		TestTrue(TEXT("A replay inside an FIgnoreScope reports nothing"), Capture.TakeSortedReads().IsEmpty());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCachedConfigReadsDeviceProfileReplayTest,
+	"System.Core.Cooker.CachedConfigReads.DeviceProfileReplay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCachedConfigReadsDeviceProfileReplayTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ConfigAccessTracking;
+	using namespace UE::ConfigAccessTracking::CachedConfigReadsTest;
+
+	// The reads FPerQualityLevelProperty::GetSupportedQualityLevels caches: the cvars of every profile of one platform.
+	const FString PlatformName(ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName()));
+	TArray<UDeviceProfile*> PlatformProfiles;
+	for (UDeviceProfile* Profile : UDeviceProfileManager::Get().Profiles)
+	{
+		if (Profile && Profile->DeviceType == PlatformName)
+		{
+			PlatformProfiles.Add(Profile);
+		}
+	}
+	if (!TestFalse(TEXT("Has device profiles"), PlatformProfiles.IsEmpty()))
+	{
+		return false;
+	}
+
+	FRecordedConfigReads Recording;
+	TArray<FConfigAccessData> RecordedReads;
+	{
+		FTrackedReadsCapture Capture;
+		FConfigReadRecorder Recorder(Recording);
+		for (UDeviceProfile* Profile : PlatformProfiles)
+		{
+			UDeviceProfileManager::GetAllReferencedDeviceProfileCVars(Profile);
+		}
+		RecordedReads = Capture.TakeSortedReads();
+	}
+	TestFalse(TEXT("Records device profile reads"), RecordedReads.IsEmpty());
+
+	FTrackedReadsCapture Capture;
+	Recording.Replay();
+	TestTrue(TEXT("The replay reports exactly the reads of the recording"), Capture.TakeSortedReads() == RecordedReads);
+	return true;
+}
+
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
 
 #include "Cooker/CookDependency.h"
-#include "Misc/AutomationTest.h"
-#include "Misc/Guid.h"
 #include "Misc/PackageAccessTrackingOps.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCachedConfigReadsDisabledTrackingScopeTest,
@@ -259,6 +397,8 @@ bool FCachedConfigReadsDisabledTrackingScopeTest::RunTest(const FString& Paramet
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS && UE_WITH_PACKAGE_ACCESS_TRACKING
+#endif // UE_WITH_PACKAGE_ACCESS_TRACKING
+
+#endif // WITH_DEV_AUTOMATION_TESTS
 
 #endif // UE_WITH_CONFIG_TRACKING
