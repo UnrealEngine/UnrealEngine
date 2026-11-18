@@ -146,10 +146,10 @@ bool FOptimusGroomCollisionReadDataProviderProxy::IsValid(FValidationData const&
 		{
 			if(const USkinnedMeshComponent* SkinnedMeshComponent = Cast<const USkinnedMeshComponent>(CollisionComponent.Key))
 			{
-				if(SkinnedMeshComponent->MeshObject)
+				if(const FSkeletalMeshObject* MeshObject = UE::Groom::Private::GetCollisionMeshObject(*SkinnedMeshComponent))
 				{
-					const FSkeletalMeshRenderData& MeshRenderData = SkinnedMeshComponent->MeshObject->GetSkeletalMeshRenderData();
-					NumSections += MeshRenderData.LODRenderData[SkinnedMeshComponent->MeshObject->GetLOD()].RenderSections.Num();
+					const FSkeletalMeshRenderData& MeshRenderData = MeshObject->GetSkeletalMeshRenderData();
+					NumSections += MeshRenderData.LODRenderData[MeshObject->GetLOD()].RenderSections.Num();
 				}
 			}
 		}
@@ -175,7 +175,7 @@ void FOptimusGroomCollisionReadDataProviderProxy::AllocateResources(FRDGBuilder&
 		{
 			if(const USkinnedMeshComponent* SkinnedMeshComponent = Cast<const USkinnedMeshComponent>(CollisionComponent.Key))
 			{
-				const FSkeletalMeshObject* MeshObject = SkinnedMeshComponent->MeshObject;
+				const FSkeletalMeshObject* MeshObject = UE::Groom::Private::GetCollisionMeshObject(*SkinnedMeshComponent);
 				const FSkinnedGeometry SkinnedGeometry = UE::SkinnedGeometry::GetSkinnedGeometry(GraphBuilder, SkinnedMeshComponent->GetScene(), MeshObject);
 
 				if (SkinnedGeometry.IsValid())

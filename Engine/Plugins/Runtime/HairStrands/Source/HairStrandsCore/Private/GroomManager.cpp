@@ -762,7 +762,8 @@ static FHairMeshLODData GetCacheGeometryForHair(
 	FHairMeshLODData Out;
 	if (const FPrimitiveSceneInfo* PrimitiveSceneInfo = GetMeshSceneInfo(Scene, Instance))
 	{
-		if (Instance->Debug.GroomBindingType == EGroomBindingMeshType::SkeletalMesh)
+		const bool bIsNaniteMesh = PrimitiveSceneInfo->Proxy && PrimitiveSceneInfo->Proxy->IsNaniteMesh();
+		if (Instance->Debug.GroomBindingType == EGroomBindingMeshType::SkeletalMesh && !bIsNaniteMesh)
 		{
 			if (const FSkeletalMeshSceneProxy* SceneProxy = static_cast<const FSkeletalMeshSceneProxy*>(PrimitiveSceneInfo->Proxy))
 			{

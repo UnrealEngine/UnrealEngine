@@ -392,6 +392,13 @@ namespace UE::Groom::Private
 		return OverlappingComponents.Num();
 	}
 
+	/** The collider's mesh object if the collision read can read its geometry: only GPU skin mesh objects have skinned or cached geometry. */
+	static const FSkeletalMeshObject* GetCollisionMeshObject(const USkinnedMeshComponent& SkinnedMeshComponent)
+	{
+		const FSkeletalMeshObject* MeshObject = SkinnedMeshComponent.GetMeshObject();
+		return MeshObject && MeshObject->IsGPUSkinMesh() ? MeshObject : nullptr;
+	}
+
 	static int32 GetCollisionNumInvocations(const TArray<TPair<TObjectPtr<UMeshComponent>, int32>>& CollisionComponents)
 	{
 		int32 NumInvocations = 0;
@@ -402,9 +409,9 @@ namespace UE::Groom::Private
 			{
 				if(const USkinnedMeshComponent* SkinnedMeshComponent = Cast<const USkinnedMeshComponent>(CollisionComponent.Key))
 				{
-					if(SkinnedMeshComponent->MeshObject)
+					if(const FSkeletalMeshObject* MeshObject = GetCollisionMeshObject(*SkinnedMeshComponent))
 					{	
-						const FSkeletalMeshRenderData& MeshRenderData = SkinnedMeshComponent->MeshObject->GetSkeletalMeshRenderData();
+						const FSkeletalMeshRenderData& MeshRenderData = MeshObject->GetSkeletalMeshRenderData();
 						{
 							const int32 ValidLod = SkinnedMeshComponent->GetPredictedLODLevel();
 							if(MeshRenderData.LODRenderData.IsValidIndex(ValidLod))
@@ -443,9 +450,9 @@ namespace UE::Groom::Private
 			{
 				if(const USkinnedMeshComponent* SkinnedMeshComponent = Cast<const USkinnedMeshComponent>(CollisionComponent.Key))
 				{
-					if(SkinnedMeshComponent->MeshObject)
+					if(const FSkeletalMeshObject* MeshObject = GetCollisionMeshObject(*SkinnedMeshComponent))
 					{
-						const FSkeletalMeshRenderData& MeshRenderData = SkinnedMeshComponent->MeshObject->GetSkeletalMeshRenderData();
+						const FSkeletalMeshRenderData& MeshRenderData = MeshObject->GetSkeletalMeshRenderData();
 						{
 							const int32 ValidLod = SkinnedMeshComponent->GetPredictedLODLevel();
 							if(MeshRenderData.LODRenderData.IsValidIndex(ValidLod))

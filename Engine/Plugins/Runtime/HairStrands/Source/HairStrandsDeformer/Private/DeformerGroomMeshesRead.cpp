@@ -130,7 +130,9 @@ static void CreateInternalBuffers(const FSkeletalMeshObject* SkeletalMeshObject,
 	if(SkeletalMeshObject && GroupInstance)
 	{
 		const FString BufferName("Hair.Deformer.Strands.BoneTransformMatrices");
-		if(FHairStrandsDeformedResource* DeformedResource = GroupInstance->Strands.DeformedResource)
+		// Cards-only groups have no strands resource, so their guides resource holds the bone buffer.
+		FHairStrandsDeformedResource* DeformedResource = GroupInstance->Strands.DeformedResource ? GroupInstance->Strands.DeformedResource : GroupInstance->Guides.DeformedResource;
+		if (DeformedResource)
 		{
 			FRDGBufferRef TransientBuffer = nullptr;
 			FRDGExternalBuffer* ExternalBuffer = DeformedResource->ExternalBuffers.Find(BufferName);
@@ -192,7 +194,15 @@ void FOptimusGroomMeshesReadDataProviderProxy::AllocateResources(FRDGBuilder& Gr
 	int32 SkelIndex = 0;
 	for (const FSkeletalMeshObject* SkeletalMeshObject : SkeletalMeshObjects)
 	{
+		const int32 NumResources = BoneMatricesResources.Num();
 		CreateInternalBuffers(SkeletalMeshObject, SkeletalMeshTransforms[SkelIndex], BonesRefToLocals[SkelIndex], BindTransforms[SkelIndex], GroupInstances[SkelIndex], GraphBuilder, BoneMatricesResources);
+
+		// One entry per invocation: a group without a bone buffer reads the fallback.
+		if (BoneMatricesResources.Num() == NumResources)
+		{
+			BoneMatricesResources.Add(nullptr);
+		}
+
 		++SkelIndex;
 	}
 }
@@ -205,7 +215,7 @@ void FOptimusGroomMeshesReadDataProviderProxy::GatherDispatchData(FDispatchData 
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		if (const FSkeletalMeshObject* SkeletalMeshObject = SkeletalMeshObjects[InvocationIndex])
+		if (BoneMatricesResources[InvocationIndex])
 		{
 			Parameters.NumBones = BonesRefToLocals[InvocationIndex].Num();
 			Parameters.BoneTransformMatrices = BoneMatricesResources[InvocationIndex];
