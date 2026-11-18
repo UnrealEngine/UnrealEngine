@@ -16,7 +16,8 @@ void USmartObjectTest::PostInitProperties()
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		SmartObjectTestingActor = GetTypedOuter<ASmartObjectTestingActor>();
-		checkf(SmartObjectTestingActor, TEXT("SmartObjectTest are expected to be used only in ASmartObjectTestingActor"));
+		// Scripts can create tests with any outer; such a test stays inert since every entry point checks the actor.
+		UE_CLOGF(SmartObjectTestingActor == nullptr, LogSmartObject, Error, "%ls: SmartObjectTest are expected to be used only in ASmartObjectTestingActor (create it with the testing actor as outer).", *GetPathName());
 	}
 }
 

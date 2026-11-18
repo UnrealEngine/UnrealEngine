@@ -43,7 +43,7 @@
 */
 
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta=(PythonType))
 class UWorldConditionSchema : public UObject
 {
 	GENERATED_BODY()

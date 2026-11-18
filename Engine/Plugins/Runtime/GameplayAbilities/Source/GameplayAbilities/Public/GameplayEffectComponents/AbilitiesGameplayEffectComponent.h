@@ -9,7 +9,7 @@
 #define UE_API GAMEPLAYABILITIES_API
 
 /** Options on how to configure a GameplayAbilitySpec to grant an Actor */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FGameplayAbilitySpecConfig
 {
 	GENERATED_BODY()
