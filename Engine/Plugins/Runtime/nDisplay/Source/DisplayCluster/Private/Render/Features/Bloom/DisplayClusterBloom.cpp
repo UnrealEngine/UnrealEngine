@@ -646,21 +646,33 @@ void FDisplayClusterBloom::SetupSceneView(const FDisplayClusterViewport& InViewp
 		return;
 	}
 
-	// Only the Gaussian bloom is replaced; a view with convolution bloom keeps the engine's.
-	if (Settings.BloomMethod != EBloomMethod::BM_SOG)
+	const bool bConvolution = Settings.BloomMethod == EBloomMethod::BM_FFT;
+	if (!bConvolution && Settings.BloomMethod != EBloomMethod::BM_SOG)
 	{
-		if (!bConvolutionBloomLogged && Settings.BloomMethod == EBloomMethod::BM_FFT && Settings.BloomIntensity > 0.f)
-		{
-			bConvolutionBloomLogged = true;
-			UE_LOGF(LogDisplayClusterViewport, Warning, "Seamless bloom is on, but viewport '%ls' uses the Convolution bloom method, so it keeps the engine's bloom. Set Bloom Method to Standard in its post-process settings to use seamless bloom.", *InViewport.GetId());
-		}
 		return;
 	}
 
-	// Without bloom there is nothing to hand over, and no map to render.
-	if (Settings.BloomIntensity <= 0.f)
+	// Without bloom there is nothing to hand over, and no map to render. A view already handed over carries its
+	// Convolution Intensity negated, so it is left as it is. A Convolution Size of zero keeps the engine's kernel of a pixel.
+	const float MethodIntensity = bConvolution ? Settings.BloomConvolutionIntensity : Settings.BloomGaussianIntensity;
+	if (Settings.BloomIntensity <= 0.f || (bConvolution && (MethodIntensity <= 0.f || Settings.BloomConvolutionSize <= 0.f)))
 	{
 		return;
+	}
+
+	// An inner frustum keeps the engine's convolution bloom, which is already in the camera's own image.
+	if (bConvolution)
+	{
+		const ADisplayClusterRootActor* RootActor = Configuration->GetRootActor(EDisplayClusterRootActorType::Scene);
+		if (!RootActor || FindInnerFrustumCamera(*RootActor, InViewport))
+		{
+			if (!bConvolutionBloomLogged)
+			{
+				bConvolutionBloomLogged = true;
+				UE_LOGF(LogDisplayClusterViewport, Log, "Seamless bloom is on, and inner frustum viewport '%ls' uses the Convolution bloom method, so it keeps the engine's convolution bloom.", *InViewport.GetId());
+			}
+			return;
+		}
 	}
 
 	// The maps' captures keep every lighting component, so a path-traced view that leaves one out keeps the engine's bloom.
@@ -682,7 +694,7 @@ void FDisplayClusterBloom::SetupSceneView(const FDisplayClusterViewport& InViewp
 	// Until a map arrives the view keeps the engine's bloom, so a render node whose map node is missing still has bloom.
 	// This node's own map is queued ahead of the views that read it, so they get it from the first frame, which a movie
 	// render writes to disk.
-	if (!bMapQueued && !HasMap(MapName) && Settings.BloomGaussianIntensity > 0.f)
+	if (!bMapQueued && !HasMap(MapName) && MethodIntensity > 0.f)
 	{
 		if (!bRendersLocalMap)
 		{
@@ -693,6 +705,16 @@ void FDisplayClusterBloom::SetupSceneView(const FDisplayClusterViewport& InViewp
 
 	// A map that stops for a frame or two, as when a camera's map is sent again, is not a missing one.
 	Map->MissingMapSinceSeconds = -1.0;
+
+	// The engine's convolution bloom runs only while BloomConvolutionIntensity is above zero. Negated, it keeps its value
+	// for nDisplay's convolution pass and marks the view as handed over. The renderer falls back to its Gaussian bloom
+	// when it cannot convolve, as before the kernel texture loads, so that is turned off too.
+	if (bConvolution)
+	{
+		Settings.BloomConvolutionIntensity = -MethodIntensity;
+		Settings.BloomGaussianIntensity = 0.f;
+		return;
+	}
 
 	// The engine's Gaussian bloom runs only while BloomGaussianIntensity is above zero. Its scale moves into the stage
 	// tints, which only the Gaussian bloom reads.
@@ -713,9 +735,18 @@ bool FDisplayClusterBloom::IsEnabled(const FDisplayClusterViewport_Context& InCo
 
 bool FDisplayClusterBloom::ShouldAddPass(const FDisplayClusterViewport_Context& InContext, const FSceneView& InView)
 {
-	// SetupSceneView zeroes the Gaussian intensity of a view it hands over; a view it leaves alone keeps the engine's bloom.
+	// SetupSceneView zeroes the Gaussian intensity, or negates the Convolution intensity, of a view it hands over; a view it
+	// leaves alone keeps the engine's bloom.
 	const FFinalPostProcessSettings& Settings = InView.FinalPostProcessSettings;
-	return IsEnabled(InContext) && Settings.BloomMethod == EBloomMethod::BM_SOG && Settings.BloomIntensity > 0.f && Settings.BloomGaussianIntensity <= 0.f;
+	if (!IsEnabled(InContext) || Settings.BloomIntensity <= 0.f)
+	{
+		return false;
+	}
+	if (Settings.BloomMethod == EBloomMethod::BM_FFT)
+	{
+		return Settings.BloomConvolutionIntensity < 0.f;
+	}
+	return Settings.BloomMethod == EBloomMethod::BM_SOG && Settings.BloomGaussianIntensity <= 0.f;
 }
 
 FScreenPassTexture FDisplayClusterBloom::AddPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const FDisplayClusterViewport_Context& InContext)
