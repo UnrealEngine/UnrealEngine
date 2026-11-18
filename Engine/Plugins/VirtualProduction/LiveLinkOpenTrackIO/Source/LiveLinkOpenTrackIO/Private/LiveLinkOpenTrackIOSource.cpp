@@ -76,6 +76,13 @@ void DoJoinMulticastGroup(const TSharedRef<FInternetAddr>& MulticastAddr, const 
 	}
 }
 
+bool CanJoinOnInterface(const FInternetAddr& MulticastAddr, const FInternetAddr& IpAddr)
+{
+	// The IPv4 join reads an IPv6 interface address as the any address, which repeats the join on the default interface. IPv6 waits on an
+	// IPv6 group next to the IPv4 one.
+	return MulticastAddr.GetProtocolType() != FNetworkProtocolTypes::IPv4 || IpAddr.GetProtocolType() == FNetworkProtocolTypes::IPv4;
+}
+
 void JoinedToGroup(const FIPv4Endpoint& UnicastEndpoint, const FIPv4Endpoint& MulticastEndpoint, FSocket* MulticastSocket)
 {
 #if PLATFORM_SUPPORTS_UDP_MULTICAST_GROUP
@@ -84,6 +91,10 @@ void JoinedToGroup(const FIPv4Endpoint& UnicastEndpoint, const FIPv4Endpoint& Mu
 	{
 		TArray<TSharedPtr<FInternetAddr>> LocapIps;
 		ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalAdapterAddresses(LocapIps);
+		LocapIps.RemoveAll([&MulticastAddr](const TSharedPtr<FInternetAddr>& LocalIp)
+		{
+			return LocalIp.IsValid() && !CanJoinOnInterface(*MulticastAddr, *LocalIp);
+		});
 		for (const TSharedPtr<FInternetAddr>& LocalIp : LocapIps)
 		{
 			DoJoinMulticastGroup(MulticastAddr, LocalIp, MulticastSocket);
@@ -93,7 +104,13 @@ void JoinedToGroup(const FIPv4Endpoint& UnicastEndpoint, const FIPv4Endpoint& Mu
 		if (LocapIps.Num() == 0)
 		{
 			bool bCanBindAll = false;
-			DoJoinMulticastGroup(MulticastAddr, ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalHostAddr(*GLog, bCanBindAll), MulticastSocket);
+			TSharedPtr<FInternetAddr> LocalHostAddr = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalHostAddr(*GLog, bCanBindAll);
+			if (!CanJoinOnInterface(*MulticastAddr, *LocalHostAddr))
+			{
+				LocalHostAddr = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr(MulticastAddr->GetProtocolType());
+				LocalHostAddr->SetAnyAddress();
+			}
+			DoJoinMulticastGroup(MulticastAddr, LocalHostAddr, MulticastSocket);
 		}
 	}
 	else
