@@ -205,11 +205,6 @@ PRESENCE_TEST_CASE("Verify that CreatePresenceStruct creates new presence struct
 }
 
 // QueryPresence tests
-//PRESENCE_TEST_CASE("Verify QueryPresence caches the presence of an existing user and displays a Success message") // Already covered
-//{
-//	// TODO
-//}
-
 PRESENCE_TEST_CASE("Verify QueryPresence displays a Fail message when given a nonexistent user")
 {
 	// TODO
@@ -267,11 +262,6 @@ PRESENCE_TEST_CASE("Verify BatchQueryPresence updates an already cached presence
 }
 
 // GetCachedPresence tests
-//PRESENCE_TEST_CASE("Verify GetCachedPresence outputs the presence of the given user to the log if it is cached") // Already covered
-//{
-//	// TODO
-//}
-
 PRESENCE_TEST_CASE("Verify GetCachedPresence outputs the presence of the given user to the log when there is another presence cached")
 {
 	// TODO
@@ -288,11 +278,6 @@ PRESENCE_TEST_CASE("Verify GetCachedPresence outputs the updated presence after 
 }
 
 // UpdatePresence tests
-//PRESENCE_TEST_CASE("Verify UpdatePresence updates the given user with the specified presence detailed in parameters") // Already covered
-//{
-//	// TODO
-//}
-
 PRESENCE_TEST_CASE("Verify UpdatePresence updates the given user with the specified presence by shortname")
 {
 	// TODO
@@ -309,11 +294,6 @@ PRESENCE_TEST_CASE("Verify UpdatePresence displays a Fail message when given a n
 }
 
 // PartialUpdatePresence
-//PRESENCE_TEST_CASE("Verify PartialUpdatePresence updates the given user with the specified presence detailed in parameters") // Already covered
-//{
-//	// TODO
-//}
-
 PRESENCE_TEST_CASE("Verify PartialUpdatePresence updates the given user with the specified presence by shortname")
 {
 	// TODO

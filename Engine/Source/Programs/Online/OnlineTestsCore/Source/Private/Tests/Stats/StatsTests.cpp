@@ -254,11 +254,6 @@ STATS_TEST_CASE("Verify UpdateStats returns a fail message if given a UserStats 
 	// TODO
 }
 
-//STATS_TEST_CASE("Verify UpdateStats updates a user's stats if given one stat to update") // Already covered
-//{
-//	// TODO
-//}
-
 STATS_TEST_CASE("Verify UpdateStats updates a user's stats if given two stats to update")
 {
 	// TODO
@@ -391,27 +386,12 @@ STATS_TEST_CASE("Verify BatchQueryStats returns the correct UserStats for the ta
 	// TODO
 }
 
-//STATS_TEST_CASE("Verify BatchQueryStats returns the correct UserStats for the target users when given multiple valid target user IDs") // Already covered
-//{
-//	// TODO
-//}
-
 STATS_TEST_CASE("Verify BatchQueryStats returns the correct UserStats for the target users when given one valid stat")
 {
 	// TODO
 }
 
-//STATS_TEST_CASE("Verify BatchQueryStats returns the correct UserStats for the target users when given multiple valid stats") // Already covered
-//{
-//	// TODO
-//}
-
 // ResetStats tests
-//STATS_TEST_CASE("Verify ResetStats resets the stats of the given target user and displays a success message") // Already covered
-//{
-//	// TODO
-//}
-
 STATS_TEST_CASE("Verify ResetStats returns a fail message if the local user is not logged in")
 {
 	// TODO
