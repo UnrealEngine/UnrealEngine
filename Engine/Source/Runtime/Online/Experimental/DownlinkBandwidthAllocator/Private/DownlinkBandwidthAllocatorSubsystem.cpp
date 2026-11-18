@@ -102,6 +102,17 @@ namespace DLBW
 		}),
 		ECVF_Default);
 
+	static float GBandwidthProportionToUseNonGameplay = 0.9f;
+	static FAutoConsoleVariableRef CVarDLBWBandwidthProportionNonGameplay(
+		TEXT("net.DLBW.BandwidthProportionNonGameplay"),
+		GBandwidthProportionToUseNonGameplay,
+		TEXT("0 - 1 value used in place of net.DLBW.BandwidthProportion while not in gameplay (IdleGameplay). A negative value uses net.DLBW.BandwidthProportion."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+		{
+			bDefinedConfigNeedsUpdating = true;
+		}),
+		ECVF_Default);
+
 	static int32 GRolloutPercentage = 100;
 	static FAutoConsoleVariableRef CVarDLBWRolloutPercentage(
 		TEXT("net.DLBW.RolloutChance"),
@@ -706,6 +717,7 @@ void UDownlinkBandwidthAllocatorSubsystem::SetDistributionGameplayState(UE::Band
 	{
 		bForceServiceBandwidthCallback = true;// Require an update so that services can act on changing gameplay state
 		CurrentGameplayPriorityState = State;
+		bGameplayStateChangedSinceCapUpdate = true;
 		SortTrackedServicesByPriority();
 		OnAllocatorStateChange.Broadcast(CurrentGameplayPriorityState);
 
@@ -1021,7 +1033,8 @@ void UDownlinkBandwidthAllocatorSubsystem::Tick()
 	// This should be the only place where we look up the specific bandwidth value we want to use
 	{
 		UE::TScopeLock Lock(BandwidthChangedMutex);
-		if (bAvailableBandwidthChanged)
+		const bool bGameplayStateChanged = bGameplayStateChangedSinceCapUpdate.exchange(false);
+		if (bAvailableBandwidthChanged || bGameplayStateChanged)
 		{
 			// Apply bandwidth overrides in priority order if set:
 			// Preset CapOverrideKbps > GBandwidthOverrideAmountKbps > LastBandwidthMeasurementBps > GDefaultBandwidthToAllocate
@@ -1037,7 +1050,7 @@ void UDownlinkBandwidthAllocatorSubsystem::Tick()
 			}
 
 			// Always apply Percentage scaling to total bandwidth use, so we're simulating the size of client bandwidth correctly
-			const float ScaledAvailableBandwidthKbps = static_cast<float>(AvailableBandwidthKbps) * FMath::Clamp(DefinedConfig.BandwidthProportionToUse, 0.0f, 1.0f);
+			const float ScaledAvailableBandwidthKbps = static_cast<float>(AvailableBandwidthKbps) * GetActiveBandwidthProportion();
 			AvailableBandwidthKbps = static_cast<int32>(ScaledAvailableBandwidthKbps);
 			SetIncomingBandwidthCap(AvailableBandwidthKbps);
 			bAvailableBandwidthChanged = false;
@@ -1525,6 +1538,7 @@ void UDownlinkBandwidthAllocatorSubsystem::UpdateDefinedConfigFromCVars()
 
 	DefinedConfig.EnableEnforceBandwidth = DLBW::GEnforceDistributionAllocation;
 	DefinedConfig.BandwidthProportionToUse = DLBW::GBandwidthProportionToUse;
+	DefinedConfig.BandwidthProportionToUseNonGameplay = DLBW::GBandwidthProportionToUseNonGameplay;
 	DefinedConfig.RolloutPercentage = FMath::Clamp(DLBW::GRolloutPercentage, 0, 100);
 	DefinedConfig.PriorityWeightFactor = FMath::Clamp(DLBW::GBandwidthPriorityWeightFactor, 0.0f, 1.0f);
 	DefinedConfig.EnableAdditionalGameplayProtection = DLBW::GEnableAdditionalGameplayProtection;
@@ -1625,6 +1639,16 @@ int32 UDownlinkBandwidthAllocatorSubsystem::GetCapOverrideKbps() const
 		return Preset->CapOverrideKbps.GetValue();
 	}
 	return DLBW::GBandwidthOverrideAmountKbps;
+}
+
+float UDownlinkBandwidthAllocatorSubsystem::GetActiveBandwidthProportion() const
+{
+	UE::TScopeLock Lock(Mutex);
+
+	const bool bUseNonGameplayProportion = CurrentGameplayPriorityState == UE::BandwidthAllocatorInterface::EBandwidthDistributionPriorityState::IdleGameplay
+		&& DefinedConfig.BandwidthProportionToUseNonGameplay >= 0.0f;
+	const float Proportion = bUseNonGameplayProportion ? DefinedConfig.BandwidthProportionToUseNonGameplay : DefinedConfig.BandwidthProportionToUse;
+	return FMath::Clamp(Proportion, 0.0f, 1.0f);
 }
 
 bool UDownlinkBandwidthAllocatorSubsystem::IsGameplayReserveBudgetDisabled() const
@@ -2558,6 +2582,7 @@ void UDownlinkBandwidthAllocatorSubsystem::UpdateCsvMetadata()
 	CSV_METADATA(TEXT("DLBWConfigPreset"), *DLBW::GConfigPresetName);
 	CSV_METADATA(TEXT("DLBWEnforcementEnabled"), IsEnforcementEnabled() ? TEXT("1") : TEXT("0"));
 	CSV_METADATA(TEXT("DLBWBandwidthProportion"), *FString::Printf(TEXT("%.3f"), DefinedConfig.BandwidthProportionToUse));
+	CSV_METADATA(TEXT("DLBWBandwidthProportionNonGameplay"), *FString::Printf(TEXT("%.3f"), DefinedConfig.BandwidthProportionToUseNonGameplay));
 	bCSVMetadataSet = true;
 }
 #endif

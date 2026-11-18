@@ -27,6 +27,7 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		TEXT("net.DLBW.Enforcement"),
 		TEXT("net.DLBW.RolloutChance"),
 		TEXT("net.DLBW.BandwidthProportion"),
+		TEXT("net.DLBW.BandwidthProportionNonGameplay"),
 		TEXT("net.DLBW.EnableDynamicConfig"),
 		TEXT("net.DLBW.PriorityWeightFactor"),
 		TEXT("net.DLBW.EnableAdditionalGameplayProtection"),
@@ -99,6 +100,11 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		{
 			GetAllocator().SetIncomingBandwidthCap(Kbps);
 		}
+		static void SetDistributionGameplayState(UE::BandwidthAllocatorInterface::EBandwidthDistributionPriorityState State)
+		{
+			GetAllocator().SetDistributionGameplayState(State);
+		}
+
 
 		static void UpdateDefinedConfigFromCVars()
 		{

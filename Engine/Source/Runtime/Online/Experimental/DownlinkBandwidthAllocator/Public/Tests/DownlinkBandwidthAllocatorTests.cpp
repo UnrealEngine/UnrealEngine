@@ -37,7 +37,7 @@ namespace DLBWTests
 	// Window timestamps must be positive to count towards the best window
 	constexpr double ReactiveStartTime = 100.0;
 
-	// Preset in BaseEngine.ini with CapOverrideKbps=1000, BandwidthProportionToUse=0.25 and ReactiveGameplayNumRatingSegments=7.
+	// Preset in BaseEngine.ini with CapOverrideKbps=1000, BandwidthProportionToUse=0.25, BandwidthProportionToUseNonGameplay=0.9 and ReactiveGameplayNumRatingSegments=7.
 	// It also throttles DLBWTest.ThrottledService to 64 Kbps and raises both priorities of DLBWTest.PromotedService to High.
 	const TCHAR* const UnitTestPresetName = TEXT("UnitTestConfig");
 	const TCHAR* const PresetThrottledServiceName = TEXT("DLBWTest.ThrottledService");
@@ -104,6 +104,7 @@ namespace DLBWTests
 		FBandwidthAllocatorTestConfig Config;
 		Config.CapOverrideKbps = DistributionCapKbps;
 		Config.DynamicConfig.BandwidthProportionToUse = 1.0f;
+		Config.DynamicConfig.BandwidthProportionToUseNonGameplay = 1.0f;
 		Config.DynamicConfig.PriorityWeightFactor = PriorityWeightFactor;
 		Config.DynamicConfig.EnableAdditionalGameplayProtection = false;
 		Config.DynamicConfig.EnableReactiveGameplayProtection = false;
@@ -461,6 +462,7 @@ bool FDLBWHighPriorityBucketGetsLargestShare::RunTest(const FString& Parameters)
 
 	// The expected totals are exact figures, so the cap must not be scaled and the priority weight factor must not shift under a retune.
 	Config.DynamicConfig.BandwidthProportionToUse = 1.0f;
+	Config.DynamicConfig.BandwidthProportionToUseNonGameplay = 1.0f;
 	Config.DynamicConfig.PriorityWeightFactor = 0.7f;
 	Config.DynamicConfig.EnableAdditionalGameplayProtection = false;
 	Config.DynamicConfig.EnableReactiveGameplayProtection = false;
@@ -721,6 +723,7 @@ bool FDLBWDynamicConfigAppliesEveryField::RunTest(const FString& Parameters)
 	FBandwidthAllocatorTestConfig Config;
 	Config.DynamicConfig.EnableEnforceBandwidth = false;
 	Config.DynamicConfig.BandwidthProportionToUse = 0.375f;
+	Config.DynamicConfig.BandwidthProportionToUseNonGameplay = 0.8125f;
 	Config.DynamicConfig.RolloutPercentage = 42;
 	Config.DynamicConfig.PriorityWeightFactor = 0.625f;
 	Config.DynamicConfig.EnableAdditionalGameplayProtection = false;
@@ -748,6 +751,7 @@ bool FDLBWDynamicConfigAppliesEveryField::RunTest(const FString& Parameters)
 
 	UTEST_FALSE("Enforcement applied", Defined.EnableEnforceBandwidth);
 	UTEST_EQUAL("Bandwidth proportion applied", Defined.BandwidthProportionToUse, 0.375f);
+	UTEST_EQUAL("Non-gameplay bandwidth proportion applied", Defined.BandwidthProportionToUseNonGameplay, 0.8125f);
 	UTEST_EQUAL("Rollout percentage applied", Defined.RolloutPercentage, 42);
 	UTEST_EQUAL("Priority weight factor applied", Defined.PriorityWeightFactor, 0.625f);
 	UTEST_FALSE("Additional gameplay protection applied", Defined.EnableAdditionalGameplayProtection);
@@ -785,6 +789,7 @@ bool FDLBWGameplayReserveReducesTheBudget::RunTest(const FString& Parameters)
 
 	// A whole proportion keeps the expected figures exact, and either protection would otherwise add a time-dependent reduction of its own.
 	IdleConfig.DynamicConfig.BandwidthProportionToUse = 1.0f;
+	IdleConfig.DynamicConfig.BandwidthProportionToUseNonGameplay = 1.0f;
 	IdleConfig.DynamicConfig.EnableAdditionalGameplayProtection = false;
 	IdleConfig.DynamicConfig.EnableReactiveGameplayProtection = false;
 
@@ -918,6 +923,7 @@ bool FDLBWConfigPresetLoadsFromIni::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("CapOverrideKbps", Preset->CapOverrideKbps.Get(0), 1000);
 	UTEST_EQUAL_TOLERANCE("BandwidthProportionToUse", Preset->Overrides.BandwidthProportionToUse.Get(0.0f), 0.25f, 0.0001f);
+	UTEST_EQUAL_TOLERANCE("BandwidthProportionToUseNonGameplay", Preset->Overrides.BandwidthProportionToUseNonGameplay.Get(0.0f), 0.9f, 0.0001f);
 	UTEST_EQUAL("ReactiveGameplayNumRatingSegments", Preset->Overrides.ReactiveGameplayNumRatingSegments.Get(0), 7);
 	UTEST_FALSE("Omitted EnableEnforceBandwidth stays unset", Preset->Overrides.EnableEnforceBandwidth.IsSet());
 	UTEST_FALSE("Omitted ReactiveGameplayWindowCount stays unset", Preset->Overrides.ReactiveGameplayWindowCount.IsSet());
@@ -972,11 +978,37 @@ bool FDLBWConfigPresetCapOverridesCVar::RunTest(const FString& Parameters)
 	FBandwidthAllocatorTestConfig Config;
 	Config.CapOverrideKbps = 8000;
 	Config.ConfigPresetName = FString(DLBWTests::UnitTestPresetName);
+	Config.bInGameplay = true;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, Config);
 	Fixture.Tick();
 
 	UTEST_EQUAL("Preset cap wins over net.DLBW.CapOverrideKbps and is scaled by the preset proportion", FDownlinkBandwidthAllocatorTestAccessor::GetTelemetrySnapshot().EffectiveBandwidthKbps, 250);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetNonGameplayProportionFollowsGameplayState, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.ConfigPreset.NonGameplayProportionFollowsGameplayState", DLBWTests::DLBWTestFlags)
+
+bool FDLBWConfigPresetNonGameplayProportionFollowsGameplayState::RunTest(const FString& Parameters)
+{
+	using UE::BandwidthAllocatorInterface::EBandwidthDistributionPriorityState;
+
+	FBandwidthAllocatorTestConfig Config;
+	Config.ConfigPresetName = FString(DLBWTests::UnitTestPresetName);
+	Config.bInGameplay = false;
+
+	FBandwidthAllocatorTestFixture Fixture(*this, Config);
+	Fixture.Tick();
+	UTEST_EQUAL("Idle scales the preset cap by the non-gameplay proportion", FDownlinkBandwidthAllocatorTestAccessor::GetTelemetrySnapshot().EffectiveBandwidthKbps, 900);
+
+	FDownlinkBandwidthAllocatorTestAccessor::SetDistributionGameplayState(EBandwidthDistributionPriorityState::InGameplay);
+	Fixture.Tick();
+	UTEST_EQUAL("Gameplay scales the preset cap by the gameplay proportion", FDownlinkBandwidthAllocatorTestAccessor::GetTelemetrySnapshot().EffectiveBandwidthKbps, 250);
+
+	FDownlinkBandwidthAllocatorTestAccessor::SetDistributionGameplayState(EBandwidthDistributionPriorityState::IdleGameplay);
+	Fixture.Tick();
+	UTEST_EQUAL("Returning to idle restores the non-gameplay proportion", FDownlinkBandwidthAllocatorTestAccessor::GetTelemetrySnapshot().EffectiveBandwidthKbps, 900);
 
 	return true;
 }

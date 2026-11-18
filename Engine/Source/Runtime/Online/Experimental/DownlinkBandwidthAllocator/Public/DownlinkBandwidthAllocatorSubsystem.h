@@ -135,6 +135,7 @@ namespace UE::BandwidthAllocatorInterface
 #define UE_DLBW_CONFIG_FIELDS(Field) \
 	Field(bool, EnableEnforceBandwidth) \
 	Field(float, BandwidthProportionToUse) \
+	Field(float, BandwidthProportionToUseNonGameplay) \
 	Field(int32, RolloutPercentage) \
 	Field(float, PriorityWeightFactor) \
 	Field(bool, EnableAdditionalGameplayProtection) \
@@ -577,6 +578,10 @@ private:
 	// Returns the connection cap override in effect: the selected preset's CapOverrideKbps if positive, otherwise net.DLBW.CapOverrideKbps. 0 means no override.
 	int32 GetCapOverrideKbps() const;
 
+	// Returns the proportion of available bandwidth to use for the current gameplay state, clamped to 0-1.
+	// Outside gameplay this is BandwidthProportionToUseNonGameplay, unless that is negative, in which case it falls back to BandwidthProportionToUse.
+	float GetActiveBandwidthProportion() const;
+
 	// Returns the selected preset's DisableGameplayReserveBudget if set, otherwise net.DLBW.DisableGameplayReserveBudget
 	bool IsGameplayReserveBudgetDisabled() const;
 
@@ -701,6 +706,10 @@ private:
 
 	// If true, the next Tick() will recalculate the available bandwidth and redistribute it to services (could have been changed by CVar modifications or Dynamic Bandwidth)
 	bool bAvailableBandwidthChanged = true;
+
+	// Set when the gameplay state changes, so the next Tick() recalculates the cap with the proportion for the new state.
+	// Atomic because SetDistributionGameplayState holds Mutex, and BandwidthChangedMutex must be taken before Mutex.
+	std::atomic<bool> bGameplayStateChangedSinceCapUpdate = false;
 
 	// If non-zero, a Measurement was successfully made and can be used as the basis for useable bandwidth, otherwise the default or override can be used
 	uint64 LastBandwidthMeasurementBps = 0;
