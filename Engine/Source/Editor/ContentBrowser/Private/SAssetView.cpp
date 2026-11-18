@@ -6073,6 +6073,12 @@ bool SAssetView::HasSingleCollectionSource() const
 
 void SAssetView::SetUserSearching(bool bInSearching)
 {
+	// Search overrides re-assert this on every filter pass, and the refresh requested below starts another pass, so only act on a change.
+	if (bUserSearching == bInSearching)
+	{
+		return;
+	}
+
 	bUserSearching = bInSearching;
 
 	// If we're changing between recursive and non-recursive data, we need to fully refresh the source items
