@@ -236,6 +236,9 @@ namespace Chaos
 		}
 
 		UE_API void SimulateNode(float DeltaTime, FAllInputs& Inputs, int NodeIdx, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* ParticleHandle);
+
+		/** Runs a simulated module's animation and cluster union transform update, when animation is enabled. */
+		UE_INTERNAL UE_API void AnimateModule(IPhysicsProxyBase* PhysicsProxy, ISimulationModuleBase& Module);
 	protected:
 
 		UE_API void OnContactModificationInternal(int NodeIndex, FCollisionContactModifier& Modifier, IPhysicsProxyBase* PhysicsProxy);

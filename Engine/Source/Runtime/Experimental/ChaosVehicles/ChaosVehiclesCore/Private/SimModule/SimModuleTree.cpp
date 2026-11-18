@@ -286,11 +286,7 @@ void FSimModuleTree::SimulateNode(float DeltaTime, FAllInputs& Inputs, int NodeI
 			{
 				Module->Simulate(PhysicsProxy, ParticleHandle, DeltaTime, Inputs, *this);
 
-				if (IsAnimationEnabled() && Module->IsAnimationEnabled())
-				{
-					Module->Animate();
-					UpdateClusterUnionTransformsIfRequired(PhysicsProxy, Module);
-				}
+				AnimateModule(PhysicsProxy, *Module);
 			}
 		}
 
@@ -308,17 +304,22 @@ void FSimModuleTree::SimulateNode(float DeltaTime, FAllInputs& Inputs, int NodeI
 			{
 				Module->Simulate(PhysicsProxy, ParticleHandle, DeltaTime, Inputs, *this);
 
-				if (IsAnimationEnabled() && Module->IsAnimationEnabled())
-				{
-					Module->Animate();
-					UpdateClusterUnionTransformsIfRequired(PhysicsProxy, Module);
-				}
+				AnimateModule(PhysicsProxy, *Module);
 			}
 		}
 
 	}
 }
 
+
+void FSimModuleTree::AnimateModule(IPhysicsProxyBase* PhysicsProxy, ISimulationModuleBase& Module)
+{
+	if (IsAnimationEnabled() && Module.IsAnimationEnabled())
+	{
+		Module.Animate();
+		UpdateClusterUnionTransformsIfRequired(PhysicsProxy, &Module);
+	}
+}
 
 void FSimModuleTree::UpdateClusterUnionTransformsIfRequired(IPhysicsProxyBase* PhysicsProxy, ISimulationModuleBase* Module)
 {
@@ -391,11 +392,7 @@ void FSimModuleTree::SimulateNodeBFS(float DeltaTime, FAllInputs& Inputs, TConst
 			{
 				Module->Simulate(PhysicsProxy, ParticleHandle, DeltaTime, Inputs, *this);
 
-				if (IsAnimationEnabled() && Module->IsAnimationEnabled())
-				{
-					Module->Animate();
-					UpdateClusterUnionTransformsIfRequired(PhysicsProxy, Module);
-				}
+				AnimateModule(PhysicsProxy, *Module);
 			}
 		}
 	}
