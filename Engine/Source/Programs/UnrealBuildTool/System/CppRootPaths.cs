@@ -12,14 +12,44 @@ namespace UnrealBuildTool
 	public enum CppRootPathFolder
 	{
 		/// <summary>
-		/// Project folder. Can be both inside and outside Root so this must be first
+		/// Target's generated code folder in the project. Can be inside ProjectIntermediate, Project or Root, and its virtual name starts with that of Project, so this must come before them
+		/// </summary>
+		ProjectGenerated,
+
+		/// <summary>
+		/// Target's generated code folder for external plugins in the project. Can be inside ProjectExternalIntermediate, Project or Root, and its virtual name starts with that of Project, so this must come before them
+		/// </summary>
+		ProjectExternalGenerated,
+
+		/// <summary>
+		/// Target's intermediate folder for every configuration in the project. Inside Project or Root, and its virtual name starts with that of Project, so this must come before them
+		/// </summary>
+		ProjectIntermediate,
+
+		/// <summary>
+		/// Target's intermediate folder for every configuration of external plugins in the project. Inside Project or Root, and its virtual name starts with that of Project, so this must come before them
+		/// </summary>
+		ProjectExternalIntermediate,
+
+		/// <summary>
+		/// Project folder. Can be both inside and outside Root so this must come before Root
 		/// </summary>
 		Project,
 
 		/// <summary>
-		/// UE Root folder 
+		/// Generated code folder of the target's app in the engine. Can be inside EngineIntermediateNoArch or Root so this must come before them
 		/// </summary>
-		Root,
+		EngineGenerated,
+
+		/// <summary>
+		/// Intermediate folder without the architecture of the target's app in the engine. UBA matches virtual paths by prefix, so this must come before EngineIntermediate
+		/// </summary>
+		EngineIntermediateNoArch,
+
+		/// <summary>
+		/// Intermediate folder for every configuration of the target's app in the engine. Inside Root so this must come before it
+		/// </summary>
+		EngineIntermediate,
 
 		/// <summary>
 		/// Compiler folder
@@ -40,6 +70,11 @@ namespace UnrealBuildTool
 		/// Additional platform SDK folder (if needed)
 		/// </summary>
 		PlatformSDK,
+
+		/// <summary>
+		/// UE Root folder. Every other folder can be inside it, so this must come last
+		/// </summary>
+		Root,
 
 		/// <summary>
 		/// Number of entries in enum
@@ -151,7 +186,11 @@ namespace UnrealBuildTool
 					string projectName = value.GetDirectoryName();
 					if (!projectName.StartsWith("Clang", StringComparison.Ordinal)) // Lol, there is a project called clang.. which collides with the compiler clang causing two roots to have the same path
 					{
-						AddFolderName(CppRootPathFolder.Project, value.GetDirectoryName());
+						AddFolderName(CppRootPathFolder.Project, projectName);
+						AddFolderName(CppRootPathFolder.ProjectGenerated, $"{projectName}Generated");
+						AddFolderName(CppRootPathFolder.ProjectExternalGenerated, $"{projectName}ExternalGenerated");
+						AddFolderName(CppRootPathFolder.ProjectIntermediate, $"{projectName}Intermediate");
+						AddFolderName(CppRootPathFolder.ProjectExternalIntermediate, $"{projectName}ExternalIntermediate");
 					}
 				}
 				for (int i = 0; i != Lookup.Count; ++i)

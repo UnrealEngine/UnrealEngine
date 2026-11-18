@@ -197,8 +197,16 @@ namespace UnrealBuildTool
 						postCleanScripts.Add(postCleanScript);
 					}
 
+					// External plugins write their intermediates, including their generated code, to the project's Intermediate/External folder
+					List<(DirectoryReference baseDir, bool external)> intermediateBaseDirs = [.. baseDirs.Select(x => (x, false))];
+					DirectoryReference externalBaseDir = target.ProjectFile?.Directory ?? Unreal.EngineDirectory;
+					if (baseDirs.Contains(externalBaseDir))
+					{
+						intermediateBaseDirs.Add((externalBaseDir, true));
+					}
+
 					// Add all the intermediate folders to be deleted
-					foreach (DirectoryReference baseDir in baseDirs)
+					foreach ((DirectoryReference baseDir, bool external) in intermediateBaseDirs)
 					{
 						foreach (string namePrefix in namePrefixes)
 						{
@@ -206,29 +214,27 @@ namespace UnrealBuildTool
 							if (CleanGenerated)
 							{
 								// This path generally isn't used
-								DirectoryReference generatedCodeDir = DirectoryReference.Combine(baseDir, UEBuildTarget.GetPlatformIntermediateFolder(target.Platform, target.Architectures, false), namePrefixWithEnv, "Inc");
+								DirectoryReference generatedCodeDir = DirectoryReference.Combine(baseDir, UEBuildTarget.GetPlatformIntermediateFolder(target.Platform, target.Architectures, external), namePrefixWithEnv, "Inc");
 								if (DirectoryReference.Exists(generatedCodeDir))
 								{
 									directoriesToDelete.Add(generatedCodeDir);
 								}
 
 								// This will cause a rebuild for unity, nonunity and iwyu targets since they share this folder.
-								generatedCodeDir = DirectoryReference.Combine(baseDir, UEBuildTarget.GetPlatformIntermediateFolder(target.Platform, null, false), namePrefix, "Inc");
+								generatedCodeDir = DirectoryReference.Combine(baseDir, UEBuildTarget.GetPlatformIntermediateFolder(target.Platform, null, external), namePrefix, "Inc");
 								if (DirectoryReference.Exists(generatedCodeDir))
 								{
 									directoriesToDelete.Add(generatedCodeDir);
 								}
 							}
 
-							DirectoryReference intermediateDir = DirectoryReference.Combine(baseDir, UEBuildTarget.GetPlatformIntermediateFolder(target.Platform, target.Architectures, false), namePrefixWithEnv, target.Configuration.ToString());
+							DirectoryReference intermediateDir = DirectoryReference.Combine(baseDir, UEBuildTarget.GetPlatformIntermediateFolder(target.Platform, target.Architectures, external), namePrefixWithEnv, target.Configuration.ToString());
 							if (DirectoryReference.Exists(intermediateDir))
 							{
 								directoriesToDelete.Add(intermediateDir);
 							}
 						}
 					}
-
-					// todo: handle external plugin intermediates, written to the Project's Intermediate/External directory
 
 					// List of additional files and directories to clean, specified by the target platform
 					List<FileReference> additionalFilesToDelete = [];

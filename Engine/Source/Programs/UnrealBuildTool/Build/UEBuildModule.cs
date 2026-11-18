@@ -1059,6 +1059,20 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Merges the project root paths into the root paths of a compile environment for this module if the build environment is unique, or if the module's intermediate directory or one of its include paths is under one of them
+		/// </summary>
+		/// <param name="compileEnvironment">The compile environment to merge the project root paths into</param>
+		/// <param name="includePaths">The include paths the module compiles with</param>
+		protected void AddProjectRootPaths(CppCompileEnvironment compileEnvironment, IEnumerable<DirectoryReference> includePaths)
+		{
+			// Project root paths should only be added if the module needs them, to prevent violating shared environment actions
+			if (!compileEnvironment.UseSharedBuildEnvironment || compileEnvironment.ProjectRootPaths.Any(x => IntermediateDirectory.IsUnderDirectory(x.local) || includePaths.Any(y => y.IsUnderDirectory(x.local))))
+			{
+				compileEnvironment.RootPaths.Merge(compileEnvironment.ProjectRootPaths);
+			}
+		}
+
+		/// <summary>
 		/// Compiles the module, and returns a list of files output by the compiler.
 		/// </summary>
 		public virtual List<FileItem> Compile(ReadOnlyTargetRules target, UEToolChain toolChain, CppCompileEnvironment compileEnvironment, ISourceFileWorkingSet workingSet, IActionGraphBuilder graph, ILogger logger)
@@ -1070,10 +1084,7 @@ namespace UnrealBuildTool
 
 			CppCompileEnvironment moduleCompileEnvironment = new(compileEnvironment);
 			IEnumerable<DirectoryReference> allIncludePaths = [.. moduleCompileEnvironment.UserIncludePaths, .. moduleCompileEnvironment.SystemIncludePaths];
-			if (target.ProjectFile != null && (target.BuildEnvironment != TargetBuildEnvironment.Shared || allIncludePaths.Any(x => x.IsUnderDirectory(target.ProjectFile.Directory))))
-			{
-				moduleCompileEnvironment.RootPaths[CppRootPathFolder.Project] = target.ProjectFile.Directory;
-			}
+			AddProjectRootPaths(moduleCompileEnvironment, allIncludePaths);
 
 			moduleCompileEnvironment.RootPaths.AddExtraPath(Rules.ExtraRootPath);
 			moduleCompileEnvironment.RootPaths.AddExtraPath(("System32", Environment.SystemDirectory)); // Needed for cmd.exe

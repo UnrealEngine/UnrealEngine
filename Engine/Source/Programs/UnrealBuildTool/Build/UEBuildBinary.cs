@@ -809,12 +809,6 @@ namespace UnrealBuildTool
 					}
 				}
 
-				// Project root path should only be added if the binary needs it, to prevent violating shared environment actions
-				if (target.ProjectFile != null && binaryLinkEnvironment.InputFiles.Any(x => x.Location.IsUnderDirectory(target.ProjectFile.Directory)))
-				{
-					binaryLinkEnvironment.RootPaths[CppRootPathFolder.Project] = target.ProjectFile.Directory;
-				}
-
 				// Force a reference to initialize module for this binary
 				if (module.Rules.bRequiresImplementModule ?? true)
 				{
@@ -823,6 +817,12 @@ namespace UnrealBuildTool
 
 				// Allow the module to modify the link environment for the binary.
 				module.SetupPrivateLinkEnvironment(this, binaryLinkEnvironment, binaryDependencies, linkEnvironmentVisitedModules, exeDir, logger);
+			}
+
+			// Project root paths should only be added if the binary needs them, to prevent violating shared environment actions
+			if (binaryCompileEnvironment.ProjectRootPaths.Any(x => binaryLinkEnvironment.InputFiles.Any(y => y.Location.IsUnderDirectory(x.local))))
+			{
+				binaryLinkEnvironment.RootPaths.Merge(binaryCompileEnvironment.ProjectRootPaths);
 			}
 
 			// Allow the binary dependencies to modify the link environment.

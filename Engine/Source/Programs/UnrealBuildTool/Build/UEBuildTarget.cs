@@ -1946,7 +1946,6 @@ namespace UnrealBuildTool
 		{
 			ProjectFile = inDescriptor.ProjectFile;
 			TargetName = inRules.Name;
-			AppName = inRules.Name;
 			Platform = inDescriptor.Platform;
 			Configuration = inDescriptor.Configuration;
 			Architectures = inDescriptor.Architectures;
@@ -1968,20 +1967,10 @@ namespace UnrealBuildTool
 
 			// Set the build environment
 			UseSharedBuildEnvironment = (Rules.BuildEnvironment == TargetBuildEnvironment.Shared);
-			if (UseSharedBuildEnvironment)
+			AppName = GetAppName(Rules);
+			if (UseSharedBuildEnvironment && Rules.Type != TargetType.Program && Rules.bReplaceModuleManifests)
 			{
-				if (Rules.Type == TargetType.Program)
-				{
-					AppName = Rules.SharedEnvironmentBaseTargetName ?? TargetName;
-				}
-				else
-				{
-					AppName = Rules.SharedEnvironmentBaseTargetName ?? GetAppNameForTargetType(Rules.Type);
-					if (Rules.bReplaceModuleManifests)
-					{
-						throw new BuildException("{0} cannot use -ReplaceModuleManifests: it shares the {1} build environment, whose module manifests also list the modules of other targets.", TargetName, AppName);
-					}
-				}
+				throw new BuildException("{0} cannot use -ReplaceModuleManifests: it shares the {1} build environment, whose module manifests also list the modules of other targets.", TargetName, AppName);
 			}
 
 			// track where intermediates and receipt files will be saved under (Programs with .uproject files still want to put the receipt
@@ -2096,6 +2085,20 @@ namespace UnrealBuildTool
 					break;
 			}
 			return targetFolderName;
+		}
+
+		/// <summary>
+		/// Gets the app name of a target: its own name in a unique build environment, or the name of the shared build environment
+		/// </summary>
+		/// <param name="rules">The rules of the target</param>
+		/// <returns>The app name of the target</returns>
+		internal static string GetAppName(ReadOnlyTargetRules rules)
+		{
+			if (rules.BuildEnvironment != TargetBuildEnvironment.Shared)
+			{
+				return rules.Name;
+			}
+			return rules.SharedEnvironmentBaseTargetName ?? (rules.Type == TargetType.Program ? rules.Name : GetAppNameForTargetType(rules.Type));
 		}
 
 		/// <summary>
@@ -3981,7 +3984,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		void WriteAutoRTFMModuleDefaultsFiles(UEToolChain targetToolChain, CppCompileEnvironment globalCompileEnvironment, TargetMakefileBuilder makefileBuilder)
 		{
-			AutoRTFMRootPathTables rootPathTables = new(globalCompileEnvironment.RootPaths, Rules.ProjectFile?.Directory, _modules.Values.Select(x => x.Rules.ExtraRootPath));
+			AutoRTFMRootPathTables rootPathTables = new(globalCompileEnvironment.RootPaths, globalCompileEnvironment.ProjectRootPaths, _modules.Values.Select(x => x.Rules.ExtraRootPath));
 
 			// One line per (module, owned directory, spelling), built once and shared. Sorted later so the
 			// contents are byte-stable, which the Unreal Build Accelerator cache keys off.
@@ -4217,7 +4220,7 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Spells each .adm directory to match the include-path arguments of the compile environments that
-		/// reach it. A subdirectory of the project directory is written once through the project root,
+		/// reach it. A subdirectory of the project directory is written once through the project roots,
 		/// which every compile environment reaching it maps, while a subdirectory of an ExtraRootPath is
 		/// written both through that root and by its host path.
 		/// See Engine/Source/Runtime/AutoRTFM/Documentation/ModuleDefaults.md.
@@ -4225,7 +4228,7 @@ namespace UnrealBuildTool
 		internal sealed class AutoRTFMRootPathTables
 		{
 			/// <summary>
-			/// The global table, with the project root when the target has a project.
+			/// The global table, with the project roots when the target has a project.
 			/// </summary>
 			readonly CppRootPaths _primaryRootPaths;
 
@@ -4238,15 +4241,12 @@ namespace UnrealBuildTool
 			/// Constructor
 			/// </summary>
 			/// <param name="globalRootPaths">The global compile environment's root paths</param>
-			/// <param name="projectDirectory">The project directory, or null for a target with no project</param>
+			/// <param name="projectRootPaths">The project root paths that modules merge, empty for a target with no project</param>
 			/// <param name="moduleExtraRootPaths">The ExtraRootPath of every module in the target</param>
-			public AutoRTFMRootPathTables(CppRootPaths globalRootPaths, DirectoryReference? projectDirectory, IEnumerable<(string id, string path)?> moduleExtraRootPaths)
+			public AutoRTFMRootPathTables(CppRootPaths globalRootPaths, CppRootPaths projectRootPaths, IEnumerable<(string id, string path)?> moduleExtraRootPaths)
 			{
 				_primaryRootPaths = new(globalRootPaths);
-				if (projectDirectory != null)
-				{
-					_primaryRootPaths[CppRootPathFolder.Project] = projectDirectory;
-				}
+				_primaryRootPaths.Merge(projectRootPaths);
 
 				foreach ((string id, string path) extraRootPath in moduleExtraRootPaths.OfType<(string id, string path)>().Distinct())
 				{
@@ -6597,6 +6597,16 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Whether a module writes its intermediates to the project's Intermediate/External folder
+		/// </summary>
+		/// <param name="moduleRules">The rules object created for this module</param>
+		/// <returns>True for a module of an external plugin that is not the explicit plugin target</returns>
+		private static bool UsesExternalIntermediateFolder(ModuleRules moduleRules)
+		{
+			return moduleRules._plugin != null && moduleRules._plugin.Type == PluginType.External && !moduleRules._plugin.ExplicitPluginTarget;
+		}
+
+		/// <summary>
 		/// Finds the base output directory for a module
 		/// </summary>
 		/// <param name="moduleRules">The rules object created for this module</param>
@@ -6621,7 +6631,7 @@ namespace UnrealBuildTool
 				moduleConfiguration = UnrealTargetConfiguration.Development;
 			}
 
-			bool useExternalFolder = moduleRules._plugin != null && (moduleRules._plugin.Type == PluginType.External && !moduleRules._plugin.ExplicitPluginTarget);
+			bool useExternalFolder = UsesExternalIntermediateFolder(moduleRules);
 
 			// Per-target modules use a folder named after the target, unless a project target uses the base target's precompiled module
 			string intermediateAppName = AppName;
@@ -8369,13 +8379,15 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// Get the generated code directory. Plugins always write to their own intermediate directory so they can be copied between projects, shared engine
-			// intermediates go in the engine intermediate folder, and anything else goes in the project folder.
+			// Get the generated code directory. In a shared build environment, plugins write to their own intermediate directory so they can be copied between projects,
+			// and engine modules to the engine intermediate directory. External plugins that are not precompiled write to the project's Intermediate/External folder
+			// with their other intermediates, and anything else goes in the project folder.
 			DirectoryReference? generatedCodeDirectory = null;
 			if (rulesObject.Type != ModuleRules.ModuleType.External)
 			{
-				// Get the base directory
-				if (UseSharedBuildEnvironment)
+				// Get the base directory. UHT does not write the generated code of precompiled modules, so they read it from where it was built.
+				bool useExternalFolder = UsesExternalIntermediateFolder(rulesObject) && !rulesObject.bUsePrecompiled;
+				if (UseSharedBuildEnvironment && !useExternalFolder)
 				{
 					generatedCodeDirectory = rulesObject.Context.DefaultOutputBaseDir;
 				}
@@ -8385,7 +8397,7 @@ namespace UnrealBuildTool
 				}
 
 				// Get the subfolder containing generated code - we don't need architecture information since these are shared between all arches for a platform, as well as shared between all intermediate environment variants
-				generatedCodeDirectory = DirectoryReference.Combine(generatedCodeDirectory, PlatformIntermediateFolderNoArch, AppName, "Inc");
+				generatedCodeDirectory = DirectoryReference.Combine(generatedCodeDirectory, GetPlatformIntermediateFolder(Platform, null, useExternalFolder), AppName, "Inc");
 
 				// Append the binaries subfolder, if present. We rely on this to ensure that build products can be filtered correctly.
 				if (rulesObject.BinariesSubFolder != null)

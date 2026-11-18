@@ -8743,10 +8743,10 @@ public class IWYUModeTests
 		string vfs = Slashed(CppRootPaths.VfsRootDirectory.ParentDirectory!);
 		CollectionAssert.AreEqual(new[]
 		{
-			("Root", vfs + "/Root", Slashed(root)),
 			("Clang", vfs + "/Clang", Slashed(DirectoryReference.Combine(root.ParentDirectory!, "LLVM"))),
 			("MSVC", vfs + "/MSVC", Slashed(DirectoryReference.Combine(root.ParentDirectory!, "MSVC"))),
 			("Win64SDK", vfs + "/Win64SDK", Slashed(DirectoryReference.Combine(root, "Engine", "Extras", "WhyInclude"))),
+			("Root", vfs + "/Root", Slashed(root)),
 		}, IWYUMode.GetWhyIncludeVfsRoots(vfsRoots));
 
 		// Without VFS the .wio files spell local paths, and there is nothing to map
@@ -8781,10 +8781,10 @@ public class IWYUModeTests
 		DirectoryReference root = DirectoryReference.Combine(new DirectoryReference(Path.GetTempPath()), "IWYUModeTests", "Root");
 		CppRootPaths vfsRoots = VfsRoots(root);
 		string vfs = Slashed(CppRootPaths.VfsRootDirectory.ParentDirectory!);
-		// The root itself is the root's virtual directory, and WhyInclude's directory is under the root, which comes first
+		// The root itself is the root's virtual directory, and WhyInclude's directory is under the root, which comes last
 		Assert.AreEqual(vfs + "/Root", IWYUMode.ToWhyIncludePath(root, vfsRoots));
 		Assert.AreEqual(vfs + "/Root/Engine/Source/Runtime/Core/Public/CoreMinimal.h", IWYUMode.ToWhyIncludePath(FileReference.Combine(root, "Engine", "Source", "Runtime", "Core", "Public", "CoreMinimal.h"), vfsRoots));
-		Assert.AreEqual(vfs + "/Root/Engine/Extras/WhyInclude/WhyInclude.imp", IWYUMode.ToWhyIncludePath(FileReference.Combine(root, "Engine", "Extras", "WhyInclude", "WhyInclude.imp"), vfsRoots));
+		Assert.AreEqual(vfs + "/Win64SDK/WhyInclude.imp", IWYUMode.ToWhyIncludePath(FileReference.Combine(root, "Engine", "Extras", "WhyInclude", "WhyInclude.imp"), vfsRoots));
 		Assert.AreEqual(vfs + "/Clang/lib/clang/20/include", IWYUMode.ToWhyIncludePath(DirectoryReference.Combine(root.ParentDirectory!, "LLVM", "lib", "clang", "20", "include"), vfsRoots));
 		// A path under no root stays local, and without VFS every path does
 		FileReference outside = FileReference.Combine(root.ParentDirectory!, "Outside", "A.h");
@@ -8807,9 +8807,9 @@ public class IWYUModeTests
 			string vfs = Slashed(CppRootPaths.VfsRootDirectory.ParentDirectory!);
 			IWYUMode.WriteWhyIncludeVfsRoots(manifest, vfsRoots, NullLogger.Instance);
 			Assert.AreEqual("{\"SchemaVersion\":1,\"Roots\":["
-				+ $"{{\"Id\":\"Root\",\"Vfs\":\"{vfs}/Root\",\"Local\":\"{Slashed(root)}\"}},"
 				+ $"{{\"Id\":\"Clang\",\"Vfs\":\"{vfs}/Clang\",\"Local\":\"{Slashed(DirectoryReference.Combine(directory, "LLVM"))}\"}},"
-				+ $"{{\"Id\":\"Win64SDK\",\"Vfs\":\"{vfs}/Win64SDK\",\"Local\":\"{Slashed(DirectoryReference.Combine(root, "Engine", "Extras", "WhyInclude"))}\"}}]}}",
+				+ $"{{\"Id\":\"Win64SDK\",\"Vfs\":\"{vfs}/Win64SDK\",\"Local\":\"{Slashed(DirectoryReference.Combine(root, "Engine", "Extras", "WhyInclude"))}\"}},"
+				+ $"{{\"Id\":\"Root\",\"Vfs\":\"{vfs}/Root\",\"Local\":\"{Slashed(root)}\"}}]}}",
 				FileReference.ReadAllText(location));
 
 			// The same roots leave the file as it is

@@ -291,6 +291,11 @@ namespace UnrealBuildTool
 		public readonly CppRootPaths RootPaths;
 
 		/// <summary>
+		/// Root paths for the project and the target's intermediate folders, merged into RootPaths for modules that are under the project or use it
+		/// </summary>
+		public readonly CppRootPaths ProjectRootPaths;
+
+		/// <summary>
 		/// Templates for shared precompiled headers
 		/// </summary>
 		public readonly List<PrecompiledHeaderTemplate> SharedPCHs;
@@ -889,6 +894,7 @@ namespace UnrealBuildTool
 			Architectures = architectures;
 			MetadataCache = metadataCache;
 			RootPaths = new();
+			ProjectRootPaths = new();
 			SharedPCHs = [];
 			UserIncludePaths = [];
 			SystemIncludePaths = [];
@@ -926,6 +932,7 @@ namespace UnrealBuildTool
 			Architectures = new(other.Architectures);
 			MetadataCache = other.MetadataCache;
 			RootPaths = new(other.RootPaths);
+			ProjectRootPaths = new(other.ProjectRootPaths);
 			SharedPCHs = other.SharedPCHs;
 			PrecompiledHeaderIncludeFilename = other.PrecompiledHeaderIncludeFilename;
 			PrecompiledHeaderAction = other.PrecompiledHeaderAction;
