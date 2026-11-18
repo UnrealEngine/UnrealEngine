@@ -221,6 +221,8 @@ FALVSample SampleBakedAmbientLightingVolumes(float2 SvPosition)
 		// Integer formats can't be gathered on every platform, so load the same texels, clamped like the sampler.
 		uint2 TextureSize;
 		AmbientLightingVolumeBakedTintsTexture.GetDimensions(TextureSize.x, TextureSize.y);
+		// The bit count of OffsetMask is log2 of DownsampleFactor.
+		const int2 Texel00 = PixelPos >> countbits(AmbientLightingVolumeBakedTintsOffsetMask);
 		const int2 Texel11 = min(Texel00 + 1, int2(TextureSize) - 1);
 		const uint2 S01 = AmbientLightingVolumeBakedTintsTexture.Load(int3(Texel00.x, Texel11.y, 0));
 		const uint2 S11 = AmbientLightingVolumeBakedTintsTexture.Load(int3(Texel11, 0));
