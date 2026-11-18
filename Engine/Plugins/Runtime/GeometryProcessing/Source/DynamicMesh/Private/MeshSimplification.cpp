@@ -2129,8 +2129,7 @@ bool TMeshSimplification<QuadricErrorType>::CheckIfCollapseWithinEdgeConstraints
 					FVector3d OtherVertexPos = (EdgeV.A == VID) ? Mesh->GetVertex(EdgeV.B) : Mesh->GetVertex(EdgeV.A);
 					FVector3d NewMidpoint = (OtherVertexPos + NewPosition) * 0.5;
 
-					FVector3d ConstraintProj = EdgeConstraint.Target->Project(NewMidpoint);
-					if (DistanceSquared(NewMidpoint, ConstraintProj) > EdgeConstraint.DistanceToleranceSq)
+					if (!EdgeConstraint.Target->IsWithinDistanceSquared(NewMidpoint, EdgeConstraint.DistanceToleranceSq))
 					{
 						return false;
 					}
@@ -2166,9 +2165,7 @@ bool TMeshSimplification<QuadricErrorType>::CheckIfCollapseWithinGeometricTolera
 			}
 
 			// test new position to see if it is within geometric tolerance of projection surface
-			FVector3d TargetPos = ProjectionTarget()->Project(NewPosition);
-			double DistSqr = DistanceSquared(TargetPos, NewPosition);
-			if (DistSqr > ToleranceSqr)
+			if (!ProjectionTarget()->IsWithinDistanceSquared(NewPosition, ToleranceSqr))
 			{
 				return false;
 			}
@@ -2183,8 +2180,7 @@ bool TMeshSimplification<QuadricErrorType>::CheckIfCollapseWithinGeometricTolera
 						FIndex2i EdgeV = Mesh->GetEdgeV(eid);
 						FVector3d OtherVertexPos = (EdgeV.A == vid) ? Mesh->GetVertex(EdgeV.B) : Mesh->GetVertex(EdgeV.A);
 						FVector3d NewMidpoint = (OtherVertexPos + NewPosition) * 0.5;
-						FVector3d MidpointTargetPos = ProjectionTarget()->Project(NewMidpoint);
-						if (DistanceSquared(NewMidpoint, MidpointTargetPos) > ToleranceSqr)
+						if (!ProjectionTarget()->IsWithinDistanceSquared(NewMidpoint, ToleranceSqr))
 						{
 							return false;
 						}
@@ -2212,8 +2208,7 @@ bool TMeshSimplification<QuadricErrorType>::CheckIfCollapseWithinGeometricTolera
 								NewCentroid += (Tri[j] == vRemove || Tri[j] == vKeep) ? NewPosition : Mesh->GetVertex(Tri[j]);
 							}
 							NewCentroid *= (1.0 / 3.0);
-							FVector3d CentroidTargetPos = ProjectionTarget()->Project(NewCentroid);
-							if (DistanceSquared(NewCentroid, CentroidTargetPos) > ToleranceSqr)
+							if (!ProjectionTarget()->IsWithinDistanceSquared(NewCentroid, ToleranceSqr))
 							{
 								bInTolerance = false;
 							}

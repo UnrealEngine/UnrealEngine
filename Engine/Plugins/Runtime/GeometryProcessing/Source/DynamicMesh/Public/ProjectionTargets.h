@@ -45,7 +45,8 @@ public:
 	 */
 	DYNAMICMESH_API virtual FVector3d Project(const FVector3d& Point, FVector3d& ProjectNormalOut, int Identifier = -1) override;
 
-
+	/** @return true if Point is within sqrt(ThresholdDistanceSqr) of its projection onto the mesh. Uses an early-out tree query. */
+	DYNAMICMESH_API virtual bool IsWithinDistanceSquared(const FVector3d& Point, double ThresholdDistanceSqr, int Identifier = -1) override;
 };
 
 
@@ -104,6 +105,13 @@ public:
 		ProjectNormalOut = ToolMeshLocalToWorld.InverseTransformNormal(ProjectNormalOut);
 
 		return ProjectedPosition;
+	}
+
+	virtual bool IsWithinDistanceSquared(const FVector3d& Point, double ThresholdDistanceSqr, int Identifier = -1) override
+	{
+		// Distance is measured in tool space; the target-space tree query can't account for non-uniform scale.
+		// TODO: fast path for the uniform scale case?
+		return IProjectionTarget::IsWithinDistanceSquared(Point, ThresholdDistanceSqr, Identifier);
 	}
 
 protected:

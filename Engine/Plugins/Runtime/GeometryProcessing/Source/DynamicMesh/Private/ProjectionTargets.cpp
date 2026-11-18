@@ -3,6 +3,9 @@
 #include "ProjectionTargets.h"
 #include "Distance/DistPoint3Triangle3.h"
 
+#include <cmath>
+#include <limits>
+
 using namespace UE::Geometry;
 
 FVector3d FMeshProjectionTarget::Project(const FVector3d& Point, int Identifier)
@@ -26,6 +29,19 @@ FVector3d FMeshProjectionTarget::Project(const FVector3d& Point, int Identifier)
 	{
 		return Point;
 	}
+}
+
+bool FMeshProjectionTarget::IsWithinDistanceSquared(const FVector3d& Point, double ThresholdDistanceSqr, int Identifier)
+{
+	// Project leaves points in place on an empty mesh
+	if (Mesh->TriangleCount() == 0)
+	{
+		return true;
+	}
+	// Bump the threshold one ulp. The tree query only accepts distances strictly below its threshold.
+	const double InclusiveThresholdSqr = std::nextafter(ThresholdDistanceSqr, std::numeric_limits<double>::infinity());
+	int NearTriangleID;
+	return Spatial->IsWithinDistanceSquared(Point, InclusiveThresholdSqr, NearTriangleID);
 }
 
 /**

@@ -160,6 +160,14 @@ public:
 	 * @return position of Point projected onto the target
 	 */
 	virtual FVector3d Project(const FVector3d& Point, int Identifier = -1) = 0;
+
+	/**
+	 * @return true if the distance from Point to Project(Point) is at most sqrt(ThresholdDistanceSqr)
+	 */
+	virtual bool IsWithinDistanceSquared(const FVector3d& Point, double ThresholdDistanceSqr, int Identifier = -1)
+	{
+		return DistanceSquared(Project(Point, Identifier), Point) <= ThresholdDistanceSqr;
+	}
 };
 
 
