@@ -15,7 +15,7 @@ import { roboAnalytics } from './roboanalytics';
 import { RoboArgs } from './roboargs';
 import { SlackInteractivePayload } from './slack';
 import { dispatchSlackInteractivePayload, SlackDispatchContext } from './slack-actions';
-import { Session } from './session';
+import { isPrivileged, Session } from './session';
 import { Status } from './status';
 import { BranchStatus } from './status-types';
 import { trackChange } from './trackchange';
@@ -32,7 +32,7 @@ import { STATUS_VIEWS, StatusView } from './status-views';
 import { LogEntry } from '../common/log-store';
 import { createPathGate, perforceProtectionSource } from './log-protects';
 import { postMessageToChannel } from './notifications';
-import { canSubmitShelfAs, isSlackUserMention } from './shelf-submit';
+import { isSlackUserMention } from './shelf-submit';
 import { submitShelfAsUser } from './shelf-submit-as-user';
 
 // Reminder that RoboMerge variable is null in this file! ${RoboMerge}
@@ -625,15 +625,15 @@ export class IPC {
 	}
 
 	// Requires: shelfCl, user; optional serverId. Like a backout, not tied to a node: submits any
-	// shelf to the stream it is in, owned by user, for callers with the shelfsubmit tag who can
-	// see a node managing its files. Answers once it is submitted or refused.
+	// shelf to the stream it is in, owned by user, for privileged callers who can see a node
+	// managing its files. Answers once it is submitted or refused.
 	private async submitShelfAs(query: Query): Promise<OperationReturnType> {
 		const missingIdentity = IPC.requireIdentity(query)
 		if (missingIdentity) {
 			return missingIdentity
 		}
 		const tags = IPC.tagsFromQuery(query)
-		if (!canSubmitShelfAs(tags)) {
+		if (!isPrivileged(tags)) {
 			return {statusCode: 403, message: `${query.who} is not authorized to submit shelves as another user`}
 		}
 		const shelfCl = /^\s*\d+\s*$/.test(query.shelfCl || '') ? parseInt(query.shelfCl) : NaN
@@ -1053,13 +1053,19 @@ export class IPC {
 		let reason : string
 		let operationResult : OperationResult
 		let target: string
+		// No Slack post for pause, unpause, set_last_cl and the temporary gate (logged as usual).
+		// Privileged callers only: the post is the channel's notice of the change.
+		const silent = query.silent === 'true'
+		if (silent && !(tags && isPrivileged(tags))) {
+			return {statusCode: 403, message: `${query.who} is not authorized to make silent operations`}
+		}
 		switch (operation) {
 		case 'pause':	
-			generalOpTarget.pause(query.msg, query.who)
+			generalOpTarget.pause(query.msg, query.who, silent)
 			return OPERATION_SUCCESS
 
 		case 'unpause':
-			generalOpTarget.unpause(query.who)
+			generalOpTarget.unpause(query.who, silent)
 			return OPERATION_SUCCESS
 
 		case 'retry':
@@ -1097,7 +1103,7 @@ export class IPC {
 			const skipReasonCode = (query.skipReasonCode === 'willredo' || query.skipReasonCode === 'notrelevant')
 				? query.skipReasonCode : undefined
 
-			let prevCl = generalOpTarget.forceSetLastClWithContext(cl, query.who, query.reason, true, query.isSkip === 'true', skipReasonCode)
+			let prevCl = generalOpTarget.forceSetLastClWithContext(cl, query.who, query.reason, true, query.isSkip === 'true', skipReasonCode, silent)
 
 			this.ipcLogger.info(`Forcing last CL=${cl} on ${botname} : ${branch.name} (was CL ${prevCl}), ` +
 														`requested by ${query.who} (Reason: ${query.reason})`)
@@ -1131,7 +1137,7 @@ export class IPC {
 				return {statusCode: 400, message: 'Invalid CL parameter: ' + query.cl}
 			}
 
-			let prevTempGateCl = await generalOpTarget.setTemporaryGate(cl, query.who, query.reason)
+			let prevTempGateCl = await generalOpTarget.setTemporaryGate(cl, query.who, query.reason, silent)
 
 			this.ipcLogger.info(`Setting temporary gate CL=${cl} on ${botname} : ${branch.name} (was CL ${prevTempGateCl}), ` +
 														`requested by ${query.who} (Reason: ${query.reason})`)
@@ -1142,7 +1148,7 @@ export class IPC {
 				return {statusCode: 400, message: 'Only valid to call for an edge'}
 			}
 
-			generalOpTarget.clearTemporaryGate(query.who, query.reason)
+			generalOpTarget.clearTemporaryGate(query.who, query.reason, silent)
 
 			this.ipcLogger.info(`Removing temporary gate on ${botname} : ${branch.name}, ` +
 														`requested by ${query.who} (Reason: ${query.reason})`)

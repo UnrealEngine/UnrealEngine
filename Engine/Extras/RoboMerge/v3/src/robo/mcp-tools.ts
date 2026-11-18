@@ -47,6 +47,14 @@ export const NODE_OP_REQUIRES: {[op: string]: string[]} = {
 	unacknowledge: ['cl']
 }
 
+// Operations whose Slack post a privileged caller (an agent moving an edge often) may leave
+// out with silent: true. They are logged as usual.
+export const SILENT_EDGE_OPS = ['pause', 'unpause', 'set_last_cl', 'set_temp_gate', 'remove_temp_gate']
+export const SILENT_NODE_OPS = SILENT_EDGE_OPS.filter(op => op in NODE_OP_REQUIRES)
+function silentArg(ops: string[]) {
+	return {type: 'boolean', description: `Optional, privileged callers only. For ${ops.join(', ')}: true to make no Slack post about it (the operation is logged as usual).`}
+}
+
 export const EDGE_OP_REQUIRES: {[op: string]: string[]} = {
 	pause: ['msg'],
 	unpause: [],
@@ -242,7 +250,8 @@ GOVERNANCE: These operations affect merge pipelines across the organization. Pau
 					enum: Object.keys(NODE_OP_REQUIRES)
 				},
 				cl: {type: 'integer', minimum: MIN_CL, maximum: MAX_CL, description: 'Changelist number. Required for reconsider, acknowledge, unacknowledge.'},
-				msg: {type: 'string', maxLength: MAX_TEXT, description: 'Reason. Required for pause.'}
+				msg: {type: 'string', maxLength: MAX_TEXT, description: 'Reason. Required for pause.'},
+				silent: silentArg(SILENT_NODE_OPS)
 			},
 			required: ['bot', 'node', 'operation'],
 			additionalProperties: false
@@ -289,7 +298,8 @@ GOVERNANCE: set_last_cl is particularly dangerous as it can cause changelists to
 					type: 'string',
 					maxLength: 120,
 					description: "For acknowledge: record this Slack user mention (<@U012345|Name>) as the acknowledger instead of your user, so nags reach that Slack user: for an automated resolver whose Slack bot isn't its Perforce user's email."
-				}
+				},
+				silent: silentArg(SILENT_EDGE_OPS)
 			},
 			required: ['bot', 'node', 'edge', 'operation'],
 			additionalProperties: false
@@ -375,7 +385,7 @@ GOVERNANCE: set_last_cl is particularly dangerous as it can cause changelists to
 	},
 	{
 		name: 'submit_shelf_as',
-		description: `Submit any shelf to the stream it is in, such as a build fix, with no blockage behind it. RoboMerge unshelves it into its own changelist, submits it and makes the named Perforce user its owner, then tries to delete the shelf. Only for callers whose RoboMerge access includes shelf submit, and only if every shelved file is in one stream that a RoboMerge branch the caller can see manages. Not for resolving a blocked merge: use submit_shelf, as a shelf whose description has #ROBOMERGE-SOURCE is refused. The shelf must have nothing left to resolve, be shelved against the stream's current revisions, and not be restricted. The description is the shelf's, without any #ROBOMERGE- tags (including #ROBOMERGE-OWNER) or source lines such as Merge-CL, plus "#ROBOMERGE-AUTHOR: <user>" and "#ROBOMERGE-SUBMITTED-BY: <caller>"; #ROBOMERGE: commands in it are honoured as the change merges on, and a shelf whose commands RoboMerge can't parse is refused. Answers once the shelf is submitted (with submittedCl and a message, which says if the owner could not be changed) or refused with the reason.`,
+		description: `Submit any shelf to the stream it is in, such as a build fix, with no blockage behind it. RoboMerge unshelves it into its own changelist, submits it and makes the named Perforce user its owner, then tries to delete the shelf. Only for privileged callers (agents such as ART), and only if every shelved file is in one stream that a RoboMerge branch the caller can see manages. Not for resolving a blocked merge: use submit_shelf, as a shelf whose description has #ROBOMERGE-SOURCE is refused. The shelf must have nothing left to resolve, be shelved against the stream's current revisions, and not be restricted. The description is the shelf's, without any #ROBOMERGE- tags (including #ROBOMERGE-OWNER) or source lines such as Merge-CL, plus "#ROBOMERGE-AUTHOR: <user>" and "#ROBOMERGE-SUBMITTED-BY: <caller>"; #ROBOMERGE: commands in it are honoured as the change merges on, and a shelf whose commands RoboMerge can't parse is refused. Answers once the shelf is submitted (with submittedCl and a message, which says if the owner could not be changed) or refused with the reason.`,
 		inputSchema: {
 			type: 'object',
 			properties: {

@@ -328,7 +328,8 @@ export async function runTests(parentLogger: ContextualLogger) {
 	// Writes are governed by the same rule. A caller who cannot see a branch must
 	// not be able to pause it, retry it, or force its last CL.
 	testName = 'node operations are refused on a branch the caller cannot see'
-	const opIpc = new IPC(fakeRoboForOps())
+	const opRobo = fakeRoboForOps()
+	const opIpc = new IPC(opRobo)
 	const pauseHidden = await opIpc.handle({name: 'doNodeOp',
 		args: ['HIDDEN', 'Main', 'pause', {...queryFor('fte'), msg: 'stop'}]})
 	assert(pauseHidden.statusCode === 404, `pausing a hidden bot returned ${pauseHidden.statusCode}`)
@@ -369,6 +370,53 @@ export async function runTests(parentLogger: ContextualLogger) {
 		args: ['RESTRICTED', 'Main', 'pause', {...queryFor('fte'), msg: 'stop'}]})
 	assert(pausePermitted.statusCode !== 404, `a permitted pause returned ${pausePermitted.statusCode}`)
 	assert(pausedNodes.includes('RESTRICTED:Main'), 'a permitted pause reaches the bot')
+
+	testName = 'silent reaches the bot, for privileged callers only'
+	{
+		// a node op goes to the bot, which holds its own copy of the controls; an edge op to the controls
+		const bot = opRobo.getBranchGraph('RESTRICTED').branches[0].bot
+		const controls = bot.getIPCControls()
+		const saved = {...controls}
+		const savedBotPause = bot.pause
+		const seen: string[] = []
+		try {
+			controls.pause = (_message: string, _owner: string, silent?: boolean) => { seen.push(`pause ${silent}`) }
+			controls.unpause = (_requester: string, silent?: boolean) => { seen.push(`unpause ${silent}`) }
+			controls.forceSetLastClWithContext = (_value: number, _culprit: string, _reason: string, _unblock?: boolean, _isSkip?: boolean,
+				_skipReasonCode?: string, silent?: boolean) => { seen.push(`set_last_cl ${silent}`); return 1 }
+			controls.setTemporaryGate = async (_value: number, _culprit: string, _reason: string, silent?: boolean) => { seen.push(`set_temp_gate ${silent}`); return 1 }
+			controls.clearTemporaryGate = (_culprit: string, _reason: string, silent?: boolean) => { seen.push(`remove_temp_gate ${silent}`) }
+			const ops: [string, {[key: string]: string}][] = [['pause', {msg: 'm'}], ['unpause', {}],
+				['set_last_cl', {cl: '5', reason: 'r'}], ['set_temp_gate', {cl: '5', reason: 'r'}], ['remove_temp_gate', {reason: 'r'}]]
+			const run = async (tags: string, extra: {[key: string]: string}) => {
+				seen.length = 0
+				const codes: number[] = []
+				for (const [op, args] of ops) {
+					codes.push((await opIpc.handle({name: 'doEdgeOp', args: ['RESTRICTED', 'Main', 'Dev', op, {...queryFor(tags), ...args, ...extra}]})).statusCode)
+				}
+				return codes
+			}
+			let codes = await run('fte,privileged', {silent: 'true'})
+			assert(codes.every(c => c === 200) && seen.join() === ops.map(([op]) => `${op} true`).join(),
+				`a privileged silent op passes silent to the edge: ${codes.join()} ${seen.join()}`)
+			codes = await run('fte,privileged', {})
+			assert(seen.join() === ops.map(([op]) => `${op} false`).join(), `without silent the edge is told false: ${seen.join()}`)
+			codes = await run('fte', {silent: 'true'})
+			assert(codes.every(c => c === 403) && seen.length === 0, `an unprivileged silent op is a 403 and reaches nothing: ${codes.join()} ${seen.join()}`)
+			codes = await run('fte', {silent: 'false'})
+			assert(codes.every(c => c === 200) && seen.join() === ops.map(([op]) => `${op} false`).join(), 'silent: false needs no privilege')
+			codes = await run('fte,admin', {silent: 'true'})
+			assert(codes.every(c => c === 200), 'admin may make silent ops')
+			bot.pause = controls.pause
+			seen.length = 0
+			await opIpc.handle({name: 'doNodeOp', args: ['RESTRICTED', 'Main', 'pause', {...queryFor('fte,privileged'), msg: 'm', silent: 'true'}]})
+			assert(seen.join() === 'pause true', `a silent node pause passes silent to the node: ${seen.join()}`)
+		}
+		finally {
+			bot.pause = savedBotPause
+			Object.assign(controls, saved)
+		}
+	}
 
 	testName = 'edge operations are refused on a branch the caller cannot see'
 	const edgeHidden = await opIpc.handle({name: 'doEdgeOp',

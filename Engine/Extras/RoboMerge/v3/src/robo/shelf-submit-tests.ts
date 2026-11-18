@@ -4,7 +4,8 @@ import { ContextualLogger } from '../common/logger'
 import { DescribeResult } from '../common/perforce'
 import { ShelfSubmitResult } from './branch-interfaces'
 import { IPC } from './ipc'
-import { canSubmitShelfAs, checkShelfDescription, checkShelfOwnerName, checkShelfSubmitBlockage, checkUnshelvedShelf, perforceRefusal, refusedFiles, SHELF_SUBMIT_AS_TAG,
+import { isPrivileged, PRIVILEGED_TAG } from './session'
+import { checkShelfDescription, checkShelfOwnerName, checkShelfSubmitBlockage, checkUnshelvedShelf, perforceRefusal, refusedFiles,
 	shelfAsMergeDescription, shelfAsUserDescription, shelfSubmitUnavailable, checkResolvedBy, resolvedByName } from './shelf-submit'
 import { nodesHolding, nodesParsing } from './shelf-submit-as-user'
 import { parseDescription } from './targets'
@@ -230,8 +231,8 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(!!asUserLeftOut && /could not be unshelved/.test(asUserLeftOut), `a shelved file the workspace left out is still refused: ${asUserLeftOut}`)
 
 	testName = 'submit_shelf_as permission and user'
-	assert(canSubmitShelfAs(new Set(['fte', SHELF_SUBMIT_AS_TAG])) && canSubmitShelfAs(new Set(['admin'])), 'the shelfsubmit tag or admin may')
-	assert(!canSubmitShelfAs(new Set(['fte'])), 'branch access alone may not')
+	assert(isPrivileged(new Set(['fte', PRIVILEGED_TAG])) && isPrivileged(new Set(['admin'])), 'the privileged tag or admin may')
+	assert(!isPrivileged(new Set(['fte'])), 'branch access alone may not')
 	assert(checkShelfOwnerName('some.user') === null && checkShelfOwnerName('svc-build_1') === null, 'plain user names are accepted')
 	for (const bad of ['', 'two words', 'a...', 'a..b','a\n#ROBOMERGE-OWNER: x', '-flag', 'x'.repeat(65)]) {
 		assert(checkShelfOwnerName(bad) !== null, `"${bad}" is refused`)
@@ -259,10 +260,10 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const asUserOp = (query: { [key: string]: string }) => ipc.handle({ name: 'submitShelfAs',
 		args: [{ who: 'art.agent', tags: 'fte', shelfCl: '200', user: 'some.user', ...query }] })
 	const notAllowed = await asUserOp({})
-	assert(notAllowed.statusCode === 403 && /not authorized/.test(notAllowed.message), `no shelfsubmit tag is a 403: ${notAllowed.statusCode}`)
-	assert((await asUserOp({ tags: `fte,${SHELF_SUBMIT_AS_TAG}`, shelfCl: '12 34' })).statusCode === 400, 'a malformed shelfCl is a 400')
-	assert((await asUserOp({ tags: `fte,${SHELF_SUBMIT_AS_TAG}`, user: '' })).statusCode === 400, 'a missing user is a 400')
-	assert((await asUserOp({ tags: `fte,${SHELF_SUBMIT_AS_TAG}`, serverId: 'nosuchserver' })).statusCode === 400, 'an unknown server is a 400')
+	assert(notAllowed.statusCode === 403 && /not authorized/.test(notAllowed.message), `no privileged tag is a 403: ${notAllowed.statusCode}`)
+	assert((await asUserOp({ tags: `fte,${PRIVILEGED_TAG}`, shelfCl: '12 34' })).statusCode === 400, 'a malformed shelfCl is a 400')
+	assert((await asUserOp({ tags: `fte,${PRIVILEGED_TAG}`, user: '' })).statusCode === 400, 'a missing user is a 400')
+	assert((await asUserOp({ tags: `fte,${PRIVILEGED_TAG}`, serverId: 'nosuchserver' })).statusCode === 400, 'an unknown server is a 400')
 	assert((await ipc.handle({ name: 'submitShelfAs', args: [{ who: 'art.agent', shelfCl: '200', user: 'some.user' }] })).statusCode === 400,
 		'a query without the caller\'s tags is refused')
 

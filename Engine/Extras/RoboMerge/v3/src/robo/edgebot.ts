@@ -593,20 +593,20 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		this.gate.persist()
 	}
 
-	pause(message: string, owner: string) {
+	pause(message: string, owner: string, silent?: boolean) {
 		if (this.isManuallyPaused) {
 			return
 		}
 
 		super.pause(message, owner)
-		this.eventTriggers.reportPause({message, owner, 
+		this.eventTriggers.reportPause({message, owner, silent,
 			nodeOrEdgeName: this.displayName,
 			sourceBranchUpperName: this.sourceBranch.upperName, 
 			targetBranchUpperName: this.branch.upperName
 		})
 	}
 
-	unpause(requester: string) {
+	unpause(requester: string, silent?: boolean) {
 		if (!this.isManuallyPaused) {
 			return
 		}
@@ -615,6 +615,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		this.eventTriggers.reportUnpause({
 			message: "",
 			owner: requester, 
+			silent,
 			nodeOrEdgeName: this.displayName,
 			sourceBranchUpperName: this.sourceBranch.upperName, 
 			targetBranchUpperName: this.branch.upperName
@@ -2085,7 +2086,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		return status as EdgeStatusFields
 	}
 
-	public forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock?: boolean, isSkip?: boolean, skipReasonCode?: string) {
+	public forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock?: boolean, isSkip?: boolean, skipReasonCode?: string, silent?: boolean) {
 		const prevValue = this._forceSetLastCl_NoReset(value)
 
 		if (unblock) {
@@ -2093,7 +2094,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 
 		// trigger events
-		this.sourceNode.onForcedLastCl(this.displayName, this.targetBranch.upperName, value, prevValue, culprit, reason, isSkip, skipReasonCode)
+		this.sourceNode.onForcedLastCl(this.displayName, this.targetBranch.upperName, value, prevValue, culprit, reason, isSkip, skipReasonCode, silent)
 
 		return prevValue
 	}
@@ -2175,7 +2176,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		return this.gate.setGateCl(value, culprit, reason)
 	}
 
-	async setTemporaryGate(value: number, culprit: string, reason: string): Promise<number | null> {
+	async setTemporaryGate(value: number, culprit: string, reason: string, silent?: boolean): Promise<number | null> {
 		const prevCl = this.gate.getTemporaryGateCl()
 		const newGate = await this.gate.setTemporaryGate(value, culprit, reason)
 		// Only notify Slack when the gate CL actually moved. A reason-only edit still
@@ -2189,13 +2190,14 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				reason,
 				nodeOrEdgeName: this.displayName,
 				sourceBranchUpperName: this.sourceBranch.upperName,
-				targetBranchUpperName: this.branch.upperName
+				targetBranchUpperName: this.branch.upperName,
+				silent
 			})
 		}
 		return prevCl
 	}
 
-	clearTemporaryGate(culprit: string, reason: string): void {
+	clearTemporaryGate(culprit: string, reason: string, silent?: boolean): void {
 		const cl = this.gate.getTemporaryGateCl()
 		if (cl) {
 			this.gate.clearTemporaryGate(culprit, reason)
@@ -2206,7 +2208,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				reason,
 				nodeOrEdgeName: this.displayName,
 				sourceBranchUpperName: this.sourceBranch.upperName,
-				targetBranchUpperName: this.branch.upperName
+				targetBranchUpperName: this.branch.upperName,
+				silent
 			})
 		}
 	}

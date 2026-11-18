@@ -830,7 +830,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return this.nodeBotLogger
 	}
 
-	pause(message: string, owner: string) {
+	pause(message: string, owner: string, silent?: boolean) {
 		if (this.isManuallyPaused) {
 			return
 		}
@@ -839,13 +839,14 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this.eventTriggers.reportPause({ 
 			message,
 			owner, 
+			silent,
 			nodeOrEdgeName: this.displayName,
 			sourceBranchUpperName: this.branch.upperName, 
 			targetBranchUpperName: this.branch.upperName
 		})
 	}
 
-	unpause(requester: string) {
+	unpause(requester: string, silent?: boolean) {
 		if (!this.isManuallyPaused) {
 			return
 		}
@@ -853,17 +854,18 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		super.unpause(requester)
 		this.eventTriggers.reportUnpause({
 			owner: requester, 
+			silent,
 			nodeOrEdgeName: this.displayName,
 			sourceBranchUpperName: this.branch.upperName, 
 			targetBranchUpperName: this.branch.upperName
 		})
 	}
 
-	forceSetLastClWithContext(value: number, culprit: string, reason: string, _?: boolean, isSkip?: boolean, skipReasonCode?: string) {
+	forceSetLastClWithContext(value: number, culprit: string, reason: string, _?: boolean, isSkip?: boolean, skipReasonCode?: string, silent?: boolean) {
 		const prevValue = this._forceSetLastCl_NoReset(value)
 
 		if (prevValue !== value) {
-			this.onForcedLastCl(this.displayName, this.branch.upperName, value, prevValue, culprit, reason, isSkip, skipReasonCode)
+			this.onForcedLastCl(this.displayName, this.branch.upperName, value, prevValue, culprit, reason, isSkip, skipReasonCode, silent)
 		}
 		return prevValue
 	}
@@ -886,8 +888,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		throw err
 	}
 
-	onForcedLastCl(nodeOrEdgeName: string, targetBranchUpperName: string, forcedCl: number, previousCl: number, culprit: string, reason: string, isSkip?: boolean, skipReasonCode?: string) {
-		this.conflicts.onForcedLastCl({nodeOrEdgeName, sourceBranchUpperName: this.branch.upperName, targetBranchUpperName, forcedCl, previousCl, culprit, reason, isSkip, skipReasonCode})
+	onForcedLastCl(nodeOrEdgeName: string, targetBranchUpperName: string, forcedCl: number, previousCl: number, culprit: string, reason: string, isSkip?: boolean, skipReasonCode?: string, silent?: boolean) {
+		this.conflicts.onForcedLastCl({nodeOrEdgeName, sourceBranchUpperName: this.branch.upperName, targetBranchUpperName, forcedCl, previousCl, culprit, reason, isSkip, skipReasonCode, silent})
 	}
 
 	persistQueuedChanges() {

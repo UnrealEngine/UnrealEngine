@@ -52,19 +52,20 @@ export interface IPCControls {
 	block(info: BlockagePauseInfoMinimal): void
 	unblock(reason: string): void
 
-	pause(message: string, owner: string): void
-	unpause(requester: string): void
+	// silent: no Slack post (for automated callers); the change is logged as usual
+	pause(message: string, owner: string, silent?: boolean): void
+	unpause(requester: string, silent?: boolean): void
 
 	reconsider(instigator: string, changeCl: number, additionalArgs?: Partial<ReconsiderArgs>): void
 
 	acknowledge(acknowledger: string, changeCl: number) : OperationResult
 	unacknowledge(changeCl: number) : OperationResult
 	
-	forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock?: boolean, isSkip?: boolean, skipReasonCode?: string): number
+	forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock?: boolean, isSkip?: boolean, skipReasonCode?: string, silent?: boolean): number
 	setGateCl(value: number, culprit: string, reason: string): Promise<number | null>
 
-	setTemporaryGate(value: number, culprit: string, reason: string): Promise<number | null>
-	clearTemporaryGate(culprit: string, reason: string): void
+	setTemporaryGate(value: number, culprit: string, reason: string, silent?: boolean): Promise<number | null>
+	clearTemporaryGate(culprit: string, reason: string, silent?: boolean): void
 }
 
 export interface EdgeBotInterface {

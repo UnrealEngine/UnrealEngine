@@ -1288,7 +1288,7 @@ export class BotNotifications implements BotEventHandler {
 	}
 
 	onNonSkipLastClChange(details: ForcedCl) {
-		if (this.slackMessages) {
+		if (this.slackMessages && !details.silent) {
 			const channelsToPostTo = this.getChannelsToPostTo(details.sourceBranchUpperName, details.targetBranchUpperName)
 			for (let slackChannel of channelsToPostTo) {
 				this.slackMessages.postNonConflictMessage({
@@ -1309,7 +1309,7 @@ export class BotNotifications implements BotEventHandler {
 	}
 
 	onPause(details: PauseEvent) {
-		if (this.slackMessages) {
+		if (this.slackMessages && !details.silent) {
 			const channelsToPostTo = this.getChannelsToPostTo(details.sourceBranchUpperName, details.targetBranchUpperName)
 			for (let slackChannel of channelsToPostTo) {
 				this.slackMessages.postNonConflictMessage({
@@ -1328,7 +1328,7 @@ export class BotNotifications implements BotEventHandler {
 	}
 
 	onUnpause(details: PauseEvent) {
-		if (this.slackMessages) {
+		if (this.slackMessages && !details.silent) {
 			const channelsToPostTo = this.getChannelsToPostTo(details.sourceBranchUpperName, details.targetBranchUpperName)
 			for (let slackChannel of channelsToPostTo) {
 				this.slackMessages.postNonConflictMessage({
@@ -1347,7 +1347,7 @@ export class BotNotifications implements BotEventHandler {
 	}
 
 	onTemporaryGate(details: TemporaryGateEvent) {
-		if (this.slackMessages) {
+		if (this.slackMessages && !details.silent) {
 			let title: string
 			switch (details.action) {
 				case 'created': title = `${details.nodeOrEdgeName} temporary gate added`; break
@@ -1795,6 +1795,43 @@ async function testUserNotificationRouting(unitTestLogger: ContextualLogger) {
 	return failed
 }
 
+// A silent pause, unpause, forced last CL or temporary gate change makes no Slack post; the same without silent does.
+function testSilentEvents(unitTestLogger: ContextualLogger) {
+	let posts = 0
+	const fakeSlack = { postNonConflictMessage: () => { ++posts } } as unknown as SlackMessages
+	const notifications = new BotNotifications('bot', 'chan', 'http://x', {} as any, unitTestLogger, fakeSlack)
+	const names = { nodeOrEdgeName: 'Main -> Dev', sourceBranchUpperName: 'MAIN', targetBranchUpperName: 'DEV' }
+	const events: [string, (silent: boolean) => void][] = [
+		['pause', silent => notifications.onPause({...names, owner: 'o', message: 'm', silent})],
+		['unpause', silent => notifications.onUnpause({...names, owner: 'o', silent})],
+		['forced last CL', silent => notifications.onNonSkipLastClChange({...names, forcedCl: 2, previousCl: 1, culprit: 'o', reason: 'r', silent})],
+		['temporary gate', silent => notifications.onTemporaryGate({...names, action: 'moved', cl: 2, previousCl: 1, owner: 'o', reason: 'r', silent})],
+	]
+	// the posts link their changelists, which needs the external URL
+	const savedArgs = RoboArgs.args
+	RoboArgs.Init({ vault: '/nonexistent-vault-for-tests', externalUrl: 'http://x' } as any)
+	let failed = 0
+	try {
+		for (const [name, report] of events) {
+			for (const silent of [false, true]) {
+				posts = 0
+				report(silent)
+				if (posts !== (silent ? 0 : 1)) {
+					++failed
+					unitTestLogger.error(`${name} (silent: ${silent}) made ${posts} Slack post(s)`)
+				}
+			}
+		}
+	}
+	finally {
+		if (savedArgs) {
+			RoboArgs.Init(savedArgs)
+		}
+	}
+	unitTestLogger.info(`Silent events: ${events.length * 2 - failed} out of ${events.length * 2} correct`)
+	return failed
+}
+
 export async function runTests(parentLogger: ContextualLogger) {
 	const unitTestLogger = parentLogger.createChild('Notifications')
 	const conf: PersistentConflict = {
@@ -1868,5 +1905,5 @@ export async function runTests(parentLogger: ContextualLogger) {
 
 	const total = tests.length + shelfTests.length
 	unitTestLogger.info(`Resolution format: ${passed} out of ${total} correct`)
-	return total - passed + await testUserNotificationRouting(unitTestLogger)
+	return total - passed + await testUserNotificationRouting(unitTestLogger) + testSilentEvents(unitTestLogger)
 }

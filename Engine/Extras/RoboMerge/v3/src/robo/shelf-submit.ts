@@ -165,9 +165,6 @@ export function perforceRefusal(shelfCl: number, output: string, workspace?: str
 	return `Perforce refused to submit shelf CL ${shelfCl}:\n${body}`
 }
 
-// submit_shelf_as: RoboMerge submits any shelf to the stream its files are in, owned by a named user (for an
-// agent fixing a build, with no blockage behind it). Callers need this tag, which a bot-group
-// gives, or admin.
 /** A single Slack user mention: <@U012345> or <@U012345|Name>. The label goes unescaped into UGS's JSON and
  * log lines, so no quotes, backslashes or control characters. */
 export function isSlackUserMention(s: string): boolean {
@@ -187,12 +184,6 @@ export function checkResolvedBy(resolvedBy: string): string | null {
 export function resolvedByName(resolvedBy: string): string {
 	const m = /^<@([UW][A-Z0-9]+)(?:\|([^>]*))?>$/.exec(resolvedBy)
 	return m ? (m[2] || m[1]) : resolvedBy
-}
-
-export const SHELF_SUBMIT_AS_TAG = 'shelfsubmit'
-
-export function canSubmitShelfAs(tags: Set<string>) {
-	return tags.has(SHELF_SUBMIT_AS_TAG) || tags.has('admin')
 }
 
 // A Perforce user name, as it goes into the description

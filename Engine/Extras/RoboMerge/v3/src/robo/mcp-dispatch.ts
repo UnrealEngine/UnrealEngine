@@ -2,7 +2,7 @@
 
 import { ContextualLogger } from '../common/logger'
 import { OperationReturnType } from './ipc'
-import { EDGE_OP_REQUIRES, findTool, MCPTool, NODE_OP_REQUIRES } from './mcp-tools'
+import { EDGE_OP_REQUIRES, findTool, MCPTool, NODE_OP_REQUIRES, SILENT_EDGE_OPS, SILENT_NODE_OPS } from './mcp-tools'
 import { Status } from './status'
 
 const dispatchLogger = new ContextualLogger('MCPDispatch')
@@ -277,7 +277,11 @@ export async function dispatchTool(
 			if (opError) {
 				return badRequest(opError)
 			}
-			const query = withArgs(baseQuery(ctx), args, ['cl', 'msg'])
+			// as for edge_op; IPC checks the caller is privileged
+			if (args.silent !== undefined && !SILENT_NODE_OPS.includes(args.operation)) {
+				return badRequest(`silent is only valid for ${SILENT_NODE_OPS.join(', ')}`)
+			}
+			const query = withArgs(baseQuery(ctx), args, ['cl', 'msg', 'silent'])
 			return await ctx.sendMessage('doNodeOp', [args.bot, args.node, args.operation, query])
 		}
 
@@ -294,7 +298,11 @@ export async function dispatchTool(
 			if (args.acknowledgeAs !== undefined && args.operation !== 'acknowledge') {
 				return badRequest('acknowledgeAs is only valid for acknowledge')
 			}
-			const query = withArgs(baseQuery(ctx), args, ['cl', 'msg', 'reason', 'skipReasonCode', 'acknowledgeAs'])
+			// a silent op leaves out its Slack post; only the ops that post about themselves take it
+			if (args.silent !== undefined && !SILENT_EDGE_OPS.includes(args.operation)) {
+				return badRequest(`silent is only valid for ${SILENT_EDGE_OPS.join(', ')}`)
+			}
+			const query = withArgs(baseQuery(ctx), args, ['cl', 'msg', 'reason', 'skipReasonCode', 'acknowledgeAs', 'silent'])
 			return await ctx.sendMessage('doEdgeOp', [args.bot, args.node, args.edge, args.operation, query])
 		}
 

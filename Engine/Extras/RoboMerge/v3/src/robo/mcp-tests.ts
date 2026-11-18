@@ -413,6 +413,18 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(lastCall!.args[4] && lastCall!.args[4].who === 'test.user',
 		'doEdgeOp fifth arg is the query — ipc.handle reads args[4], not args[3]')
 
+	// silent leaves out the Slack post: forwarded for the ops that post about themselves, refused for the rest
+	await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'set_temp_gate', cl: 7, reason: 'r', silent: true}, ctx())
+	assert(lastCall!.args[4].silent === 'true', 'edge_op set_temp_gate forwards silent')
+	await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'set_last_cl', cl: 7, reason: 'r', silent: false}, ctx())
+	assert(lastCall!.args[4].silent === 'false', 'edge_op set_last_cl forwards silent: false')
+	await dispatch('node_op', {bot: 'UE5', node: 'Main', operation: 'pause', msg: 'm', silent: true}, ctx())
+	assert(lastCall!.args[3].silent === 'true', 'node_op pause forwards silent')
+	assert((await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'skip', cl: 7, reason: 'r', silent: true}, ctx())).statusCode === 400,
+		'silent is refused for skip')
+	assert((await dispatch('node_op', {bot: 'UE5', node: 'Main', operation: 'retry', silent: true}, ctx())).statusCode === 400,
+		'silent is refused for retry')
+
 	// The conflict-resolution pairs are separate tools but the same doNodeOp underneath,
 	// so each one's operation name is the only thing distinguishing a verify from the
 	// write it precedes.

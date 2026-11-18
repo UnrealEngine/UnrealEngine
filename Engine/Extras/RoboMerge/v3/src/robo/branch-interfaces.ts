@@ -393,6 +393,8 @@ export interface ForcedCl {
 	reason: string
 	isSkip?: boolean
 	skipReasonCode?: string   // 'willredo' | 'notrelevant'; absent for programmatic skips
+	/** No Slack post for it (a privileged caller's silent op); still logged */
+	silent?: boolean
 }
 
 export type GateInfo = {
@@ -489,6 +491,7 @@ export type PauseEvent = {
 	targetBranchUpperName?: string
 	message?: string
 	owner: string
+	silent?: boolean
 }
 
 export type TemporaryGateEvent = {
@@ -500,4 +503,5 @@ export type TemporaryGateEvent = {
 	nodeOrEdgeName: string
 	sourceBranchUpperName: string
 	targetBranchUpperName?: string
+	silent?: boolean
 }

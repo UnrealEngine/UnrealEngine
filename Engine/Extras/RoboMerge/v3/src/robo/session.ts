@@ -60,6 +60,14 @@ export function getSentryUser(authData : AuthData) : Sentry.User {
 	return user
 }
 
+// A privileged agent (ART, say) may submit_shelf_as and make silent node and edge ops. The tag
+// comes from a bot-group in ldap.cfg.json.
+export const PRIVILEGED_TAG = 'privileged'
+
+export function isPrivileged(tags: Set<string>) {
+	return tags.has(PRIVILEGED_TAG) || tags.has('admin')
+}
+
 const COMMAND_LINE_ARGS: {[param: string]: (Arg<any>)} = {
 	vault: {
 		match: /^-vault_path=(.+)$/,
