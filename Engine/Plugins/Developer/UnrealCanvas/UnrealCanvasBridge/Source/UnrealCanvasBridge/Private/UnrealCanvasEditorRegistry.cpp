@@ -66,6 +66,7 @@ namespace UE::UnrealCanvasBridge::EditorRegistry
 		Json->SetStringField(TEXT("level"), Entry.Level);
 		Json->SetNumberField(TEXT("mcpPort"), Entry.MCPServerPort);
 		Json->SetNumberField(TEXT("viewportPort"), Entry.ViewportStreamPort);
+		Json->SetNumberField(TEXT("windowSharePort"), Entry.WindowSharePort);
 		Json->SetStringField(TEXT("engineVersion"), FEngineVersion::Current().ToString());
 
 		FString Text;
