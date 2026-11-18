@@ -556,6 +556,9 @@ public:
 		// Broadcast 'revision committed' event.
 		BroadcastCommittedBranches(SnapshotOld, SnapshotNew);
 
+		// Broadcast 'branch pushed' event for the repository's first push.
+		BroadcastFirstPushedBranches(SnapshotOld, SnapshotNew);
+
 		// The selected branch stays listed while archived, so its history is kept with it
 		TSet<FString> BranchesForgotten;
 		for (const FString& BranchId : BranchesDeleted)
@@ -1924,6 +1927,16 @@ private:
 			return !InNewHead.IsEmpty() && InNewHead != InBranchPoint && !InOldKnownBranchIds.Contains(InBranchId);
 		};
 
+		// A known branch at revision 0 has both heads empty, unlike one whose local head is just not known yet.
+		auto HasLeftRevisionZero = [&InSnapshotOld](const FString& InBranchId, const FString& InNewHead) -> bool
+		{
+			const FString* OldHeadLocal = InSnapshotOld.LocalHeads.Find(InBranchId);
+			const FString* OldHeadRemote = InSnapshotOld.RemoteHeads.Find(InBranchId);
+			return OldHeadLocal != nullptr && OldHeadLocal->IsEmpty()
+				&& OldHeadRemote != nullptr && OldHeadRemote->IsEmpty()
+				&& !InNewHead.IsEmpty();
+		};
+
 		for (const TPair<FString, FString>& LocalHead : InSnapshotNew.LocalHeads)
 		{
 			// On connect and open every branch is unknown, so skip the check there rather than report a
@@ -1931,11 +1944,30 @@ private:
 			const bool bIsFirstCommit = InSnapshotOld.LiveBranchIds.Num() > 0
 				&& HasBranchFirstCommit(InSnapshotOld.KnownBranchIds, LocalHead.Key, LocalHead.Value, GetBranchPoint(LocalHead.Key));
 
-			const bool bHasCommitted = HasBranchCommitted(InSnapshotOld.LocalHeads, LocalHead.Key, LocalHead.Value);
+			const bool bHasCommitted = HasBranchCommitted(InSnapshotOld.LocalHeads, LocalHead.Key, LocalHead.Value)
+				|| HasLeftRevisionZero(LocalHead.Key, LocalHead.Value);
 
 			if (bIsFirstCommit || bHasCommitted)
 			{
 				OnSourceControlBranchCommitted.Broadcast(CurrentRepositoryRoot, LocalHead.Key, LocalHead.Value);
+			}
+		}
+	}
+
+	/** The repository's first push lands before push notifications can be subscribed to, so only the heads reveal it. */
+	void BroadcastFirstPushedBranches(const FBranchListSnapshot& InSnapshotOld, const FBranchListSnapshot& InSnapshotNew)
+	{
+		for (const TPair<FString, FString>& RemoteHead : InSnapshotNew.RemoteHeads)
+		{
+			// Only a root branch has no remote head until the repository's first push
+			const FString* OldHeadRemote = InSnapshotOld.RemoteHeads.Find(RemoteHead.Key);
+			const bool bIsFirstPush = OldHeadRemote != nullptr && OldHeadRemote->IsEmpty()
+				&& !RemoteHead.Value.IsEmpty()
+				&& GetBranchPoint(RemoteHead.Key).IsEmpty();
+
+			if (bIsFirstPush)
+			{
+				OnSourceControlBranchPushed.Broadcast(CurrentRepositoryRoot, RemoteHead.Key, RemoteHead.Value, LoreSourceControlCached::GetUserId());
 			}
 		}
 	}
