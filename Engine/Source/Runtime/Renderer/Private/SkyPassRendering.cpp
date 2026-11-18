@@ -341,7 +341,7 @@ FRDGTextureDesc FSkyPassMeshProcessor::GetCaptureFrameSkyEnvMapTextureDesc(uint3
 
 FMeshPassProcessor* CreateSkyPassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
-	const FExclusiveDepthStencil::Type SceneBasePassDepthStencilAccess = FScene::ComputeDefaultBasePassDepthStencilAccess(FeatureLevel);
+	const FExclusiveDepthStencil::Type SceneBasePassDepthStencilAccess = FScene::GetOrComputeMeshPassSettings(Scene, FeatureLevel).DefaultBasePassDepthStencilAccess;
 	
 	FMeshPassProcessorRenderState DrawRenderState;
 	FExclusiveDepthStencil::Type BasePassDepthStencilAccess_NoDepthWrite = FExclusiveDepthStencil::Type(SceneBasePassDepthStencilAccess & ~FExclusiveDepthStencil::DepthWrite);

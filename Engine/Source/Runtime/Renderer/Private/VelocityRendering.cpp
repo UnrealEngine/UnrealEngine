@@ -903,8 +903,7 @@ bool FVelocityMeshProcessor::ViewHasVelocity(const FViewInfo& View)
 	return true;
 }
 
-// Mobile only renders the velocity pass when TAA/TSR or when directly rendering OpenXR motion vectors
-static bool ShouldCacheVelocityForMobileAA(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel)
+bool FVelocityRendering::ShouldCacheVelocityForMobileAA(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel)
 {
 	if (!IsMobilePlatform(ShaderPlatform))
 	{
@@ -1010,7 +1009,8 @@ void FOpaqueVelocityMeshProcessor::AddMeshBatch(
 	const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy,
 	int32 StaticMeshId)
 {
-	if (!ShouldCacheVelocityForMobileAA(ShaderPlatform, FeatureLevel) || !PrimitiveCanHaveVelocity(ShaderPlatform, PrimitiveSceneProxy))
+	// Dynamic commands are gated by the view's anti-aliasing method below, like the depth pass that skips the meshes drawn here.
+	if ((!ViewIfDynamicMeshCommand && !FScene::GetOrComputeMeshPassSettings(Scene, FeatureLevel).bCacheVelocityForMobileAA) || !PrimitiveCanHaveVelocity(ShaderPlatform, PrimitiveSceneProxy))
 	{
 		return;
 	}
@@ -1152,7 +1152,8 @@ void FTranslucentVelocityMeshProcessor::AddMeshBatch(
 	const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy,
 	int32 StaticMeshId)
 {
-	if (!ShouldCacheVelocityForMobileAA(ShaderPlatform, FeatureLevel) || !PrimitiveCanHaveVelocity(ShaderPlatform, PrimitiveSceneProxy))
+	// Dynamic commands are gated by the view's anti-aliasing method below, like the depth pass that skips the meshes drawn here.
+	if ((!ViewIfDynamicMeshCommand && !FScene::GetOrComputeMeshPassSettings(Scene, FeatureLevel).bCacheVelocityForMobileAA) || !PrimitiveCanHaveVelocity(ShaderPlatform, PrimitiveSceneProxy))
 	{
 		return;
 	}
@@ -1356,7 +1357,7 @@ bool FVelocityMeshProcessor::CollectPSOInitializersInternal(
 	const bool bIsTranslucentClippedDepthPass = (MeshPassType == EMeshPass::TranslucentVelocityClippedDepth);
 			
 
-	if (!ShouldCacheVelocityForMobileAA(ShaderPlatform, FeatureLevel))
+	if (!FVelocityRendering::ShouldCacheVelocityForMobileAA(ShaderPlatform, FeatureLevel))
 	{
 		return false;
 	}
@@ -1429,9 +1430,9 @@ FOpaqueVelocityMeshProcessor::FOpaqueVelocityMeshProcessor(const FScene* Scene, 
 
 FMeshPassProcessor* CreateVelocityPassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
-	EDepthDrawingMode EarlyZPassMode;
-	bool bEarlyZPassMovable;
-	FScene::ComputeEarlyZPassMode(FeatureLevel, EarlyZPassMode, bEarlyZPassMovable);
+	const FMeshPassSettings MeshPassSettings = FScene::GetOrComputeMeshPassSettings(Scene, FeatureLevel);
+	const EDepthDrawingMode EarlyZPassMode = MeshPassSettings.EarlyZPassMode;
+	const bool bEarlyZPassMovable = MeshPassSettings.bEarlyZPassMovable;
 	
 	FMeshPassProcessorRenderState VelocityPassState;
 	VelocityPassState.SetBlendState(TStaticBlendState<CW_RGBA>::GetRHI());
@@ -1473,23 +1474,3 @@ REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(TranslucentVelocityPass, CreateTrans
 REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(TranslucentVelocityClippedDepthPass, CreateTranslucentVelocityClippedDepthPassProcessor, EShadingPath::Deferred, EMeshPass::TranslucentVelocityClippedDepth, EMeshPassFlags::CachedMeshCommands | EMeshPassFlags::MainView);
 REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(MobileTranslucentVelocityPass, CreateTranslucentVelocityPassProcessor, EShadingPath::Mobile, EMeshPass::TranslucentVelocity, EMeshPassFlags::CachedMeshCommands | EMeshPassFlags::MainView);
 //TODO: Add Mobile translucent velocity clipped depth pass process when it is ready to support.
-
-// r.Mobile.AntiAliasing controls whether the mobile velocity pass is rendered (and therefore whether its mesh draw commands should be cached - see ShouldCacheVelocityForMobileAA)
-static void RecacheVelocityOnMobileAntiAliasingChanged()
-{
-	static IConsoleVariable* MobileAntiAliasingCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.AntiAliasing"));
-	if (MobileAntiAliasingCVar == nullptr)
-	{
-		return;
-	}
-
-	static int32 PrevMobileAntiAliasing = MobileAntiAliasingCVar->GetInt();
-	const int32 CurMobileAntiAliasing = MobileAntiAliasingCVar->GetInt();
-	if (CurMobileAntiAliasing != PrevMobileAntiAliasing)
-	{
-		PrevMobileAntiAliasing = CurMobileAntiAliasing;
-		FGlobalComponentRecreateRenderStateContext RecreateRenderState;
-	}
-}
-
-static FAutoConsoleVariableSink CVarMobileAntiAliasingVelocitySink(FConsoleCommandDelegate::CreateStatic(&RecacheVelocityOnMobileAntiAliasingChanged));

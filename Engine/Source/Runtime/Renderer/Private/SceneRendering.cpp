@@ -5531,17 +5531,8 @@ static void CleanupViewFamilies_RenderThread(FRHICommandListImmediate& RHICmdLis
 #endif
 }
 
-void OnChangeCVarRequiringRecreateRenderState(IConsoleVariable* Var)
-{
-	// Propgate cvar change to static draw lists
-	FGlobalComponentRecreateRenderStateContext Context;
-}
-
 FRendererModule::FRendererModule()
 {
-	static auto EarlyZPassVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.EarlyZPass"));
-	EarlyZPassVar->SetOnChangedCallback(FConsoleVariableDelegate::CreateStatic(&OnChangeCVarRequiringRecreateRenderState));
-
 #if WITH_DEBUG_VIEW_MODES
 	void InitDebugViewModeInterface();
 	InitDebugViewModeInterface();

@@ -1188,9 +1188,9 @@ FDepthPassMeshProcessor::FDepthPassMeshProcessor(
 
 FMeshPassProcessor* CreateDepthPassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
-	EDepthDrawingMode EarlyZPassMode;
-	bool bEarlyZPassMovable;
-	FScene::ComputeEarlyZPassMode(FeatureLevel, EarlyZPassMode, bEarlyZPassMovable);
+	const FMeshPassSettings MeshPassSettings = FScene::GetOrComputeMeshPassSettings(Scene, FeatureLevel);
+	const EDepthDrawingMode EarlyZPassMode = MeshPassSettings.EarlyZPassMode;
+	const bool bEarlyZPassMovable = MeshPassSettings.bEarlyZPassMovable;
 
 	FMeshPassProcessorRenderState DepthPassState;
 	SetupDepthPassState(DepthPassState);
@@ -1203,9 +1203,9 @@ REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(MobileDepthPass, CreateDepthPassProc
 
 FMeshPassProcessor* CreateSecondStageDepthPassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
-	EDepthDrawingMode EarlyZPassMode;
-	bool bEarlyZPassMovable;
-	FScene::ComputeEarlyZPassMode(FeatureLevel, EarlyZPassMode, bEarlyZPassMovable);
+	const FMeshPassSettings MeshPassSettings = FScene::GetOrComputeMeshPassSettings(Scene, FeatureLevel);
+	const EDepthDrawingMode EarlyZPassMode = MeshPassSettings.EarlyZPassMode;
+	const bool bEarlyZPassMovable = MeshPassSettings.bEarlyZPassMovable;
 
 	FMeshPassProcessorRenderState DepthPassState;
 	SetupDepthPassState(DepthPassState);
@@ -1219,9 +1219,9 @@ REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(SecondStageDepthPass, CreateSecondSt
 
 FMeshPassProcessor* CreateDitheredLODFadingOutMaskPassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
-	EDepthDrawingMode EarlyZPassMode;
-	bool bEarlyZPassMovable;
-	FScene::ComputeEarlyZPassMode(FeatureLevel, EarlyZPassMode, bEarlyZPassMovable);
+	const FMeshPassSettings MeshPassSettings = FScene::GetOrComputeMeshPassSettings(Scene, FeatureLevel);
+	const EDepthDrawingMode EarlyZPassMode = MeshPassSettings.EarlyZPassMode;
+	const bool bEarlyZPassMovable = MeshPassSettings.bEarlyZPassMovable;
 
 	FMeshPassProcessorRenderState DrawRenderState;
 

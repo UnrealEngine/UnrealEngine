@@ -335,6 +335,21 @@ struct FViewSceneChangeSet
 	bool bIsRequiresDebugMaterialChanged = false;
 };
 
+/** Settings that mesh pass processors cache mesh draw commands and precache PSOs with, derived from console variables. */
+struct FMeshPassSettings
+{
+	EDepthDrawingMode EarlyZPassMode = DDM_None;
+	bool bEarlyZPassMovable = false;
+	FExclusiveDepthStencil::Type DefaultBasePassDepthStencilAccess = FExclusiveDepthStencil::DepthNop_StencilNop;
+	bool bCacheVelocityForMobileAA = false;
+	/** Not read by the processors: PSO precaching collects render targets with this sample count, so a change has to collect again. */
+	uint32 NumMSAASamples = 1;
+
+	/** Derives the settings from the current console variables. */
+	static FMeshPassSettings Compute(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel);
+
+	bool operator==(const FMeshPassSettings& Other) const = default;
+};
 
 /** 
  * Renderer scene which is private to the renderer module.
@@ -497,18 +512,13 @@ public:
 	TArray<FString> OverflowingDynamicShadowedLights;
 
 private:
-	/**
-	 * Early Z pass state, owned by the render thread. UpdateEarlyZPassMode computes it on the game thread and assigns it
-	 * with a render command, so every renderer sees one consistent value for its whole frame.
-	 */
-	EDepthDrawingMode EarlyZPassMode;
-	bool bEarlyZPassMovable;
-	FExclusiveDepthStencil::Type DefaultBasePassDepthStencilAccess;
+	/** Mesh pass settings as last applied on the game thread, to detect a change without reading the render thread copy. */
+	FMeshPassSettings MeshPassSettings_GameThread;
+
+	/** Mesh pass settings read by renderers and mesh pass processors. Assigned by a render command enqueued by ApplyMeshPassSettings. */
+	FMeshPassSettings MeshPassSettings;
 
 public:
-	/** Default base pass depth stencil access used to cache mesh draw commands. */
-	FExclusiveDepthStencil::Type CachedDefaultBasePassDepthStencilAccess;
-
 	/** Previous frame SkyLight state. */
 	bool bCachedShouldRenderSkylightInBasePass;
 
@@ -1013,22 +1023,37 @@ public:
 
 	virtual void UpdateEarlyZPassMode() override;
 
-	EDepthDrawingMode GetEarlyZPassMode() const
+	/** Returns whether the mesh pass settings derived from the current console variables differ from the applied ones. */
+	bool HaveMeshPassSettingsChanged() const;
+
+	/**
+	 * Applies the mesh pass settings derived from the current console variables. Cached mesh draw commands don't follow, so call it
+	 * inside a render state recreate.
+	 */
+	void ApplyMeshPassSettings();
+
+	const FMeshPassSettings& GetMeshPassSettings() const
 	{
 		check(IsInParallelRenderingThread());
-		return EarlyZPassMode;
+		return MeshPassSettings;
+	}
+
+	/** The scene's mesh pass settings, or the settings computed from the current console variables when there is no scene (PSO precaching). */
+	static FMeshPassSettings GetOrComputeMeshPassSettings(const FScene* Scene, ERHIFeatureLevel::Type InFeatureLevel);
+
+	EDepthDrawingMode GetEarlyZPassMode() const
+	{
+		return GetMeshPassSettings().EarlyZPassMode;
 	}
 
 	bool IsEarlyZPassMovable() const
 	{
-		check(IsInParallelRenderingThread());
-		return bEarlyZPassMovable;
+		return GetMeshPassSettings().bEarlyZPassMovable;
 	}
 
 	FExclusiveDepthStencil::Type GetDefaultBasePassDepthStencilAccess() const
 	{
-		check(IsInParallelRenderingThread());
-		return DefaultBasePassDepthStencilAccess;
+		return GetMeshPassSettings().DefaultBasePassDepthStencilAccess;
 	}
 
 	virtual void Release() override;

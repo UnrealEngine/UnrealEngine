@@ -63,6 +63,9 @@ struct FVelocityRendering
 
 	/** Returns true if the velocity pass is using parallel dispatch. */
 	static bool IsParallelVelocity(EShaderPlatform ShaderPlatform);
+
+	/** Returns true if velocity mesh draw commands are cached. Mobile only renders the velocity pass with TAA/TSR or when directly rendering OpenXR motion vectors. */
+	static bool ShouldCacheVelocityForMobileAA(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel);
 };
 
 class FVelocityVS : public FMeshMaterialShader

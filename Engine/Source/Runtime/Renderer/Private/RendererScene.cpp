@@ -27,6 +27,7 @@
 #include "UniformBuffer.h"
 #include "SceneTypes.h"
 #include "SceneInterface.h"
+#include "SceneUtils.h"
 #include "Components/PrimitiveComponent.h"
 #include "PhysicsField/PhysicsFieldComponent.h"
 #include "PhysicsSyncInsights.h"
@@ -144,6 +145,7 @@
 #include "StateStream/StateStreamSubsystem.h"
 #include "LightSceneExtension.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
+#include "ComponentRecreateRenderStateContext.h"
 
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
@@ -610,44 +612,6 @@ void FScene::OnWorldCleanup()
 	UniformBuffers.Clear();
 }
 
-static void UpdateEarlyZPassModeCVarSinkFunction()
-{
-	static auto* CVarAntiAliasingMethod = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AntiAliasingMethod"));
-	static auto* CVarMSAACount = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MSAACount"));
-	static int32 CachedAntiAliasingMethod = CVarAntiAliasingMethod->GetValueOnGameThread();
-	static int32 CachedMSAACount = CVarMSAACount->GetValueOnGameThread();
-	static int32 CachedEarlyZPass = CVarEarlyZPass.GetValueOnGameThread();
-	static int32 CachedBasePassWriteDepthEvenWithFullPrepass = CVarBasePassWriteDepthEvenWithFullPrepass.GetValueOnGameThread();
-
-	const int32 AntiAliasingMethod = CVarAntiAliasingMethod->GetValueOnGameThread();
-	const int32 MSAACount = CVarMSAACount->GetValueOnGameThread();
-	const int32 EarlyZPass = CVarEarlyZPass.GetValueOnGameThread();
-	const int32 BasePassWriteDepthEvenWithFullPrepass = CVarBasePassWriteDepthEvenWithFullPrepass.GetValueOnGameThread();
-
-	// Switching between MSAA and another AA in forward shading mode requires EarlyZPassMode to update.
-	if (AntiAliasingMethod != CachedAntiAliasingMethod
-		|| MSAACount != CachedMSAACount
-		|| EarlyZPass != CachedEarlyZPass
-		|| BasePassWriteDepthEvenWithFullPrepass != CachedBasePassWriteDepthEvenWithFullPrepass)
-	{
-		for (TObjectIterator<UWorld> It; It; ++It)
-		{
-			UWorld* World = *It;
-			if (World && World->Scene)
-			{
-				World->Scene->UpdateEarlyZPassMode();
-			}
-		}
-
-		CachedAntiAliasingMethod = AntiAliasingMethod;
-		CachedMSAACount = MSAACount;
-		CachedEarlyZPass = EarlyZPass;
-		CachedBasePassWriteDepthEvenWithFullPrepass = BasePassWriteDepthEvenWithFullPrepass;
-	}
-}
-
-static FAutoConsoleVariableSink CVarUpdateEarlyZPassModeSink(FConsoleCommandDelegate::CreateStatic(&UpdateEarlyZPassModeCVarSinkFunction));
-
 int32 FScene::GetMaxPersistentPrimitiveIndex() const 
 { 
 	return PrimitiveData.GetMaxId(); 
@@ -822,9 +786,9 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 		PersistentUniformBuffers->Initialize();
 	});
 
-	// The render thread cannot reach the scene yet, so the initial early Z pass state is assigned directly.
-	DefaultBasePassDepthStencilAccess = ComputeDefaultBasePassDepthStencilAccess(GetFeatureLevel());
-	ComputeEarlyZPassMode(GetFeatureLevel(), EarlyZPassMode, bEarlyZPassMovable);
+	// The render thread cannot reach the scene yet, so the initial mesh pass settings are assigned directly.
+	MeshPassSettings_GameThread = FMeshPassSettings::Compute(GetShaderPlatform(), GetFeatureLevel());
+	MeshPassSettings = MeshPassSettings_GameThread;
 
 	// Make sure we initialize the SceneRenderExtensions last, when the rest of the scene is initialized
 	SceneExtensions.Init(*this);
@@ -3578,24 +3542,71 @@ void FScene::Release()
 		});
 }
 
-void FScene::UpdateEarlyZPassMode()
+bool FScene::HaveMeshPassSettingsChanged() const
+{
+	check(IsInGameThread());
+	return FMeshPassSettings::Compute(GetShaderPlatform(), GetFeatureLevel()) != MeshPassSettings_GameThread;
+}
+
+void FScene::ApplyMeshPassSettings()
 {
 	check(IsInGameThread());
 
-	const FExclusiveDepthStencil::Type NewDefaultBasePassDepthStencilAccess = ComputeDefaultBasePassDepthStencilAccess(GetFeatureLevel());
-	EDepthDrawingMode NewEarlyZPassMode;
-	bool bNewEarlyZPassMovable;
-	ComputeEarlyZPassMode(GetFeatureLevel(), NewEarlyZPassMode, bNewEarlyZPassMovable);
+	const FMeshPassSettings NewMeshPassSettings = FMeshPassSettings::Compute(GetShaderPlatform(), GetFeatureLevel());
+	MeshPassSettings_GameThread = NewMeshPassSettings;
 
-	// Renderers read this state on the render thread for their whole frame; assigning it in order with them keeps it consistent.
-	ENQUEUE_RENDER_COMMAND(UpdateEarlyZPassMode)(
-		[this, NewDefaultBasePassDepthStencilAccess, NewEarlyZPassMode, bNewEarlyZPassMovable](FRHICommandListBase&)
+	ENQUEUE_RENDER_COMMAND(ApplyMeshPassSettings)(
+		[this, NewMeshPassSettings](FRHICommandListBase&)
 	{
-		DefaultBasePassDepthStencilAccess = NewDefaultBasePassDepthStencilAccess;
-		EarlyZPassMode = NewEarlyZPassMode;
-		bEarlyZPassMovable = bNewEarlyZPassMovable;
+		MeshPassSettings = NewMeshPassSettings;
 	});
 }
+
+void FScene::UpdateEarlyZPassMode()
+{
+	if (HaveMeshPassSettingsChanged())
+	{
+		FGlobalComponentRecreateRenderStateContext RecreateRenderState;
+		ApplyMeshPassSettings();
+	}
+}
+
+FMeshPassSettings FMeshPassSettings::Compute(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel)
+{
+	FMeshPassSettings Settings;
+	FScene::ComputeEarlyZPassMode(FeatureLevel, Settings.EarlyZPassMode, Settings.bEarlyZPassMovable);
+	Settings.DefaultBasePassDepthStencilAccess = FScene::ComputeDefaultBasePassDepthStencilAccess(FeatureLevel);
+	Settings.bCacheVelocityForMobileAA = FVelocityRendering::ShouldCacheVelocityForMobileAA(ShaderPlatform, FeatureLevel);
+	Settings.NumMSAASamples = GetDefaultMSAACount(FeatureLevel, GDynamicRHI->RHIGetPlatformTextureMaxSampleCount());
+	return Settings;
+}
+
+FMeshPassSettings FScene::GetOrComputeMeshPassSettings(const FScene* Scene, ERHIFeatureLevel::Type InFeatureLevel)
+{
+	return Scene ? Scene->GetMeshPassSettings() : FMeshPassSettings::Compute(GetFeatureLevelShaderPlatform(InFeatureLevel), InFeatureLevel);
+}
+
+// Cached mesh draw commands and the PSOs precached for them bake in the mesh pass settings, so a change recreates every render
+// state. The scenes take their new settings inside the recreate, before the primitives are added back.
+static void UpdateMeshPassSettingsCVarSinkFunction()
+{
+	TOptional<FGlobalComponentRecreateRenderStateContext> RecreateRenderState;
+	for (FSceneInterface* SceneInterface : GetRendererModule().GetAllocatedScenes())
+	{
+		FScene* Scene = SceneInterface->GetRenderScene();
+		if (Scene && Scene->HaveMeshPassSettingsChanged())
+		{
+			if (!RecreateRenderState.IsSet())
+			{
+				UE_LOGF(LogRenderer, Log, "Recreating render states: mesh pass settings change");
+				RecreateRenderState.Emplace();
+			}
+			Scene->ApplyMeshPassSettings();
+		}
+	}
+}
+
+static FAutoConsoleVariableSink CVarUpdateMeshPassSettingsSink(FConsoleCommandDelegate::CreateStatic(&UpdateMeshPassSettingsCVarSinkFunction));
 
 FExclusiveDepthStencil::Type FScene::ComputeDefaultBasePassDepthStencilAccess(ERHIFeatureLevel::Type InFeatureLevel)
 {
@@ -4679,12 +4690,11 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			GVRSImageManager.SetNeedStaticMeshUpdate(false);
 		}
 
-		if (bScenesPrimitivesNeedStaticMeshElementUpdate || CachedDefaultBasePassDepthStencilAccess != DefaultBasePassDepthStencilAccess)
+		if (bScenesPrimitivesNeedStaticMeshElementUpdate)
 		{
 			PrimitiveData.PrimitivesNeedingStaticMeshUpdate.MarkAllDirty();
 
 			bScenesPrimitivesNeedStaticMeshElementUpdate = false;
-			CachedDefaultBasePassDepthStencilAccess = DefaultBasePassDepthStencilAccess;
 		}
 	}
 

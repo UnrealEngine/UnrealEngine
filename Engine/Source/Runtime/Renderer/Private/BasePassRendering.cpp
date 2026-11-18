@@ -2740,7 +2740,7 @@ FBasePassMeshProcessor::FBasePassMeshProcessor(
 
 FMeshPassProcessor* CreateBasePassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
-	const FExclusiveDepthStencil::Type DefaultBasePassDepthStencilAccess = FScene::ComputeDefaultBasePassDepthStencilAccess(FeatureLevel);
+	const FExclusiveDepthStencil::Type DefaultBasePassDepthStencilAccess = FScene::GetOrComputeMeshPassSettings(Scene, FeatureLevel).DefaultBasePassDepthStencilAccess;
 	
 	FMeshPassProcessorRenderState PassDrawRenderState;
 	SetupBasePassState(DefaultBasePassDepthStencilAccess, false, PassDrawRenderState);
