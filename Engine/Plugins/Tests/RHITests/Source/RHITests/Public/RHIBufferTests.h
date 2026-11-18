@@ -555,7 +555,9 @@ public:
 		RUN_TEST(Test_RHIFirstLockAfterUAVWrite_Buffer(RHICmdList, 0));
 
 		// D3D11 uploads the whole buffer when a non-dynamic write lock is unlocked, so it doesn't keep the bytes outside a partial lock.
-		if (RHIGetInterfaceType() != ERHIInterfaceType::D3D11)
+		// The platform RHIs that report Hidden (NVN, Agc, Gnm) return a fresh allocation for every write lock and only accept offset 0.
+		const ERHIInterfaceType InterfaceType = RHIGetInterfaceType();
+		if (InterfaceType != ERHIInterfaceType::D3D11 && InterfaceType != ERHIInterfaceType::Hidden)
 		{
 			RUN_TEST(Test_RHIFirstLockAfterUAVWrite_Buffer(RHICmdList, 128));
 		}
