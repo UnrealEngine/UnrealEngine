@@ -6651,6 +6651,9 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 	// Invalidate state cache to ensure all root parameters for regular shaders are reset when non-RT work is dispatched later.
 	CommandContext.StateCache.TransitionComputeState(ED3D12PipelineType::RayTracing);
 
+	// Ray tracing shaders read the bindless heap, and the explicit descriptor cache below binds the context's current heap.
+	CommandContext.FlushPendingDescriptorUpdates();
+
 	CommandContext.GraphicsCommandList();
 
 	FD3D12RayTracingShader* RayGenShader = Pipeline->RayGenShaders.Shaders[RayGenShaderIndex];
