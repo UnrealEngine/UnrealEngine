@@ -37,8 +37,9 @@ namespace UE::Private::InterchangeMeshPipeline
 					return;
 				}
 
+				//An empty uid instances nothing, such as a joint FindNamedLodGroupOfJoints took (its mesh moved to that group's SKM instance).
 				FString AssetInstanceUid;
-				if (!SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid))
+				if (!SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid) || AssetInstanceUid.IsEmpty())
 				{
 					return;
 				}
@@ -374,6 +375,191 @@ bool IsImpactingMeshRecursive(const UInterchangeSceneNode* AnimatedNode
 
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+//Returns the root joint of the skeleton that JointNode, instancing MeshBaseNode, belongs to.
+static FString FindInstantiatingJointRootJointUid(const UInterchangeBaseNodeContainer* BaseNodeContainer, const UInterchangeJointNode* JointNode, const UInterchangeMeshBaseNode* MeshBaseNode)
+{
+	FString SkeletonDependencyUid;
+	if (!MeshBaseNode->GetSkeletonDependencyUid(SkeletonDependencyUid))
+	{
+		if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(MeshBaseNode))
+		{
+			TArray<FString> JointDependencies;
+			MeshNode->GetSkeletonDependencies(JointDependencies);
+
+			SkeletonDependencyUid = JointDependencies.Num() ? JointDependencies.Last() : TEXT("");
+		}
+	}
+
+	FString RootJointUid = SkeletonDependencyUid.IsEmpty() ? JointNode->GetUniqueID() : SkeletonDependencyUid;
+	const UInterchangeBaseNode* CurrentNode = SkeletonDependencyUid.IsEmpty() ? JointNode : BaseNodeContainer->GetNode(SkeletonDependencyUid);
+	CurrentNode = CurrentNode ? BaseNodeContainer->GetNode(CurrentNode->GetParentUid()) : nullptr;
+	while (CurrentNode && CurrentNode->IsA<UInterchangeJointNode>())
+	{
+		RootJointUid = CurrentNode->GetUniqueID();
+
+		CurrentNode = BaseNodeContainer->GetNode(CurrentNode->GetParentUid());
+	}
+
+	return RootJointUid;
+}
+
+//FindNamedLodGroup groups joints that instance meshes like any other scene node: into a LODContainer of meshes placed relative to their parent
+//bone, instanced beneath it. Instead, a named LOD group whose members are all joints of one skeleton gets a LODContainer in skeleton space, each
+//mesh skinned to its joint, instanced beneath the skeleton's instantiating scene node, as FFbxSkeletonParseHelper::ProcessSkeletons does for an FBX
+//LOD group in a skeleton. Its joints then instance nothing, and FindNamedLodGroup skips them. Only for translators that do not respect SKM
+//instantiations. Returns the SKM instance nodes it created, which BackwardCompatibilitySKMInstantiationConversion must not convert again.
+static TSet<FString> FindNamedLodGroupOfJoints(UInterchangeBaseNodeContainer* BaseNodeContainer)
+{
+	TSet<FString> SKMInstantiatingNodeUids;
+
+	bool bRespectsSKMInstantiations = false;
+	if (const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(BaseNodeContainer))
+	{
+		SourceNode->GetCustomRespectsSKMInstantiations(bRespectsSKMInstantiations);
+	}
+	if (bRespectsSKMInstantiations)
+	{
+		return SKMInstantiatingNodeUids;
+	}
+
+	//The same candidates as FindNamedLodGroup, joints or not, so that a group mixing joints and scene nodes is left to it.
+	//{ParentNodeUid, LODContainerName} => [{CandidateNode, CandidateLODIndex}..]
+	TMap<TPair<FString, FString>, TArray<TPair<UInterchangeSceneNode*, int32>>> LODContainerCandidates;
+	BaseNodeContainer->IterateNodesOfType<UInterchangeSceneNode>(
+		[&LODContainerCandidates](const FString& NodeUid, UInterchangeSceneNode* SceneNode)
+		{
+			FString AssetInstanceUid;
+			if (!SceneNode->IsEnabled() || !SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid))
+			{
+				return;
+			}
+
+			int32 LODIndex;
+			FString LODContainerName;
+			FString Error;
+			if (UInterchangeMeshLODContainerNode::CheckForLODPattern(SceneNode->GetDisplayLabel(), LODIndex, LODContainerName, Error))
+			{
+				LODContainerCandidates.FindOrAdd(TPair<FString, FString>(SceneNode->GetParentUid(), LODContainerName)).Add(TPair<UInterchangeSceneNode*, int32>(SceneNode, LODIndex));
+			}
+		}
+	);
+
+	for (const TPair<TPair<FString, FString>, TArray<TPair<UInterchangeSceneNode*, int32>>>& LODContainerCandidate : LODContainerCandidates)
+	{
+		const TArray<TPair<UInterchangeSceneNode*, int32>>& Candidates = LODContainerCandidate.Value;
+		if (Candidates.Num() <= 1)
+		{
+			continue;
+		}
+
+		//Every candidate has to be a joint instancing a mesh, all of one skeleton:
+		FString SkeletonUid;
+		bool bIsGroupOfJoints = true;
+		for (const TPair<UInterchangeSceneNode*, int32>& Candidate : Candidates)
+		{
+			const UInterchangeJointNode* JointNode = Cast<UInterchangeJointNode>(Candidate.Key);
+			FString AssetInstanceUid;
+			const UInterchangeMeshBaseNode* MeshBaseNode = (JointNode && JointNode->GetCustomAssetInstanceUid(AssetInstanceUid)) ? Cast<UInterchangeMeshBaseNode>(BaseNodeContainer->GetNode(AssetInstanceUid)) : nullptr;
+			bool bDoNotInstantiateInLevel = false;
+			if (!MeshBaseNode || (JointNode->GetCustomDoNotInstantiateInLevel(bDoNotInstantiateInLevel) && bDoNotInstantiateInLevel))
+			{
+				bIsGroupOfJoints = false;
+				break;
+			}
+
+			const FString JointSkeletonUid = FindInstantiatingJointRootJointUid(BaseNodeContainer, JointNode, MeshBaseNode);
+			if (!SkeletonUid.IsEmpty() && JointSkeletonUid != SkeletonUid)
+			{
+				bIsGroupOfJoints = false;
+				break;
+			}
+			SkeletonUid = JointSkeletonUid;
+		}
+
+		const UInterchangeBaseNode* RootJointNode = bIsGroupOfJoints ? BaseNodeContainer->GetNode(SkeletonUid) : nullptr;
+		if (!RootJointNode)
+		{
+			continue;
+		}
+
+		const FString& ParentUid = LODContainerCandidate.Key.Key;
+		const FString& LODContainerName = LODContainerCandidate.Key.Value;
+		const FString MeshLODContainerNodeUid = UInterchangeMeshLODContainerNode::MakeMeshLODContainerUid((ParentUid.IsEmpty() ? TEXT("_RootSceneNode_") : ParentUid) + TEXT("_") + LODContainerName);
+		const FString InstantiatingNodeUid = TEXT("\\SKMInstance\\") + ParentUid + TEXT("\\MeshLODContainerInstance\\") + LODContainerName;
+		if (BaseNodeContainer->GetNode(MeshLODContainerNodeUid) || BaseNodeContainer->GetNode(InstantiatingNodeUid))
+		{
+			continue;
+		}
+
+		FString AnimationAssetUidToPlay = TEXT("");
+		if (const UInterchangeJointNode* RootJoint = Cast<UInterchangeJointNode>(RootJointNode))
+		{
+			RootJoint->GetCustomAnimationAssetUidToPlay(AnimationAssetUidToPlay);
+		}
+
+		FTransform SkeletonInstantiatingNodeInverseGlobalTransform;
+		const FString SkeletonInstantiatingSceneNodeUid = RootJointNode->GetParentUid();
+		if (const UInterchangeSceneNode* SkeletonInstantiatingSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(SkeletonInstantiatingSceneNodeUid)))
+		{
+			FTransform GlobalTransform;
+			SkeletonInstantiatingSceneNode->GetCustomGlobalTransform(BaseNodeContainer, FTransform::Identity, GlobalTransform);
+			SkeletonInstantiatingNodeInverseGlobalTransform = GlobalTransform.Inverse();
+		}
+
+		UInterchangeMeshLODContainerNode* LODContainerNode = NewObject<UInterchangeMeshLODContainerNode>(BaseNodeContainer);
+		BaseNodeContainer->SetupNode(LODContainerNode, MeshLODContainerNodeUid, LODContainerName, EInterchangeNodeContainerType::TranslatedAsset);
+		LODContainerNode->SetSkeletonDependencyUid(SkeletonUid);
+
+		//Mesh Local -> [joint bind pose GlobalTransform] -> World -> [SkeletonInstantiatingNodeInverseGlobalTransform] -> Skeleton-Relative
+		for (const TPair<UInterchangeSceneNode*, int32>& Candidate : Candidates)
+		{
+			UInterchangeJointNode* JointNode = Cast<UInterchangeJointNode>(Candidate.Key);
+			FString AssetInstanceUid;
+			JointNode->GetCustomAssetInstanceUid(AssetInstanceUid);
+
+			FTransform JointGlobalTransform;
+			FTransform JointGeometricTransform;
+			FTransform JointPivotTransform;
+			JointNode->GetBindPoseGlobalTransform(BaseNodeContainer, FTransform::Identity, JointGlobalTransform);
+			JointNode->GetCustomGeometricTransform(JointGeometricTransform);
+			JointNode->GetCustomPivotNodeTransform(JointPivotTransform);
+
+			FInterchangeLODMeshData SkeletonRelativeMeshData;
+			SkeletonRelativeMeshData.MeshUid = AssetInstanceUid;
+			SkeletonRelativeMeshData.SceneNodeName = JointNode->GetDisplayLabel();
+			SkeletonRelativeMeshData.ContributingNodeUid = JointNode->GetUniqueID();
+			SkeletonRelativeMeshData.Transform = JointGlobalTransform * SkeletonInstantiatingNodeInverseGlobalTransform;
+			SkeletonRelativeMeshData.GeometricTransform = JointGeometricTransform;
+			SkeletonRelativeMeshData.PivotTransform = JointPivotTransform;
+			LODContainerNode->AddLODMeshDataForLODIndex(Candidate.Value, SkeletonRelativeMeshData);
+
+			JointNode->SetCustomAssetInstanceUid(TEXT(""));
+			JointNode->SetCustomDoNotInstantiateInLevel(true);
+		}
+
+		UInterchangeSceneNode* InstantiatingNode = NewObject<UInterchangeSceneNode>(BaseNodeContainer);
+		BaseNodeContainer->SetupNode(InstantiatingNode, InstantiatingNodeUid, LODContainerName, EInterchangeNodeContainerType::TranslatedScene, SkeletonInstantiatingSceneNodeUid);
+		InstantiatingNode->SetAssetName(LODContainerName);
+		InstantiatingNode->SetCustomAssetInstanceUid(MeshLODContainerNodeUid);
+		InstantiatingNode->SetCustomLocalTransform(BaseNodeContainer, FTransform::Identity);
+
+		//The instance stands in for the group's joints, as the conversion's SKM instance does for a single joint: it takes the properties
+		//(material overrides, visibility, tags, ...) of the joint at the lowest LOD index. Accepted limitation of this deprecated path: a higher
+		//LOD's joint whose material overrides differ does not get its own, since only this instance's overrides reach the meshes (the joints
+		//themselves become UInterchangeBoneNodes in the conversion, which carry no material overrides the parser can read).
+		const TPair<UInterchangeSceneNode*, int32>* LowestLODCandidate = &Candidates[0];
+		for (const TPair<UInterchangeSceneNode*, int32>& Candidate : Candidates)
+		{
+			LowestLODCandidate = Candidate.Value < LowestLODCandidate->Value ? &Candidate : LowestLODCandidate;
+		}
+		UInterchangeSceneNode::CopySceneNodeProperties(LowestLODCandidate->Key, InstantiatingNode, AnimationAssetUidToPlay);
+
+		SKMInstantiatingNodeUids.Add(InstantiatingNodeUid);
+	}
+
+	return SKMInstantiatingNodeUids;
+}
+
 //Note0: the decided approach ended up being to keep the UInterchangeJointNode untouched, however deprecated.
 //		Introduced UInterchangeBoneNode instead, which is now inherited from UInterchangeTransformNode correctly.
 //Note1: Everything internally has been swapped to UInterchangeBoneNode.
@@ -386,7 +572,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 //					+ ClassRedirects = (OldName = "/Script/InterchangeNodes.InterchangeJointNode", NewName = "/Script/InterchangeNodes.InterchangeBoneNode")
 //
 //
-void BackwardCompatibilitySKMInstantiationConversion(UInterchangeBaseNodeContainer* BaseNodeContainer)
+void BackwardCompatibilitySKMInstantiationConversion(UInterchangeBaseNodeContainer* BaseNodeContainer, const TSet<FString>& SKMInstantiatingNodeUids)
 {
 	bool bRespectsSKMInstantiations = false;
 	bool bAlignSkeletalMeshInScene = false;
@@ -426,7 +612,7 @@ void BackwardCompatibilitySKMInstantiationConversion(UInterchangeBaseNodeContain
 	TMap<FString, FSKMInstantiatingNodesTracker> RootJointToInstantiatingNodesMap;
 	{
 		BaseNodeContainer->IterateNodesOfType<UInterchangeTransformNode>(
-			[&BaseNodeContainer, &RootJointToInstantiatingNodesMap, &JointNodes](const FString& NodeUid, UInterchangeTransformNode* TransformNode)
+			[&BaseNodeContainer, &SKMInstantiatingNodeUids, &RootJointToInstantiatingNodesMap, &JointNodes](const FString& NodeUid, UInterchangeTransformNode* TransformNode)
 			{
 				if (UInterchangeJointNode* JointNode = Cast<UInterchangeJointNode>(TransformNode))
 				{
@@ -437,30 +623,7 @@ void BackwardCompatibilitySKMInstantiationConversion(UInterchangeBaseNodeContain
 					{
 						if (const UInterchangeMeshBaseNode* MeshBaseNode = Cast<UInterchangeMeshBaseNode>(BaseNodeContainer->GetNode(AssetInstanceUid)))
 						{
-							FString SkeletonDependencyUid;
-							if (!MeshBaseNode->GetSkeletonDependencyUid(SkeletonDependencyUid))
-							{
-								if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(MeshBaseNode))
-								{
-									TArray<FString> JointDependencies;
-									MeshNode->GetSkeletonDependencies(JointDependencies);
-
-									SkeletonDependencyUid = JointDependencies.Num() ? JointDependencies.Last() : TEXT("");
-								}
-							}
-
-							//Get RootJointNode:
-							FString RootJointUid = SkeletonDependencyUid.IsEmpty() ? NodeUid : SkeletonDependencyUid;
-							const UInterchangeBaseNode* CurrentNode = SkeletonDependencyUid.IsEmpty() ? JointNode : BaseNodeContainer->GetNode(SkeletonDependencyUid);
-							CurrentNode = CurrentNode ? BaseNodeContainer->GetNode(CurrentNode->GetParentUid()) : nullptr;
-							while (CurrentNode && CurrentNode->IsA<UInterchangeJointNode>())
-							{
-								RootJointUid = CurrentNode->GetUniqueID();
-
-								CurrentNode = BaseNodeContainer->GetNode(CurrentNode->GetParentUid());
-							}
-
-							RootJointToInstantiatingNodesMap.FindOrAdd(RootJointUid).JointNodes.Add(JointNode);
+							RootJointToInstantiatingNodesMap.FindOrAdd(FindInstantiatingJointRootJointUid(BaseNodeContainer, JointNode, MeshBaseNode)).JointNodes.Add(JointNode);
 						}
 					}
 				}
@@ -468,7 +631,8 @@ void BackwardCompatibilitySKMInstantiationConversion(UInterchangeBaseNodeContain
 				{
 					bool bDoNotInstantiateInLevel = false;
 					SceneNode->GetCustomDoNotInstantiateInLevel(bDoNotInstantiateInLevel);
-					if (bDoNotInstantiateInLevel)
+					//An SKM instance node FindNamedLodGroupOfJoints created is converted already.
+					if (bDoNotInstantiateInLevel || SKMInstantiatingNodeUids.Contains(NodeUid))
 					{
 						return;
 					}
@@ -606,7 +770,7 @@ void BackwardCompatibilitySKMInstantiationConversion(UInterchangeBaseNodeContain
 						SkeletonRelativeMeshData.Transform = OriginalInstantiatingNodeGlobalTransform * SkeletonInstantiatingNodeInverseGlobalTransform; //Transform to push to Skeleton Space.
 						SkeletonRelativeMeshData.GeometricTransform = OriginalInstantiatingNodeGeometricTransform;
 						SkeletonRelativeMeshData.PivotTransform = OriginalInstantiatingNodePivotTransform;
-						LODContainerNode->AddLODMeshDataForLODIndex(0, SkeletonRelativeMeshData);
+						LODContainerNode->AddLODMeshDataForLODIndex(INDEX_NONE, SkeletonRelativeMeshData);
 					}
 
 					//Create new instantiatingNode:
@@ -733,7 +897,15 @@ void BackwardCompatibilitySKMInstantiationConversion(UInterchangeBaseNodeContain
 					SkeletonRelativeMeshData.Transform = OriginalInstantiatingNodeGlobalTransform * SkeletonInstantiatingNodeInverseGlobalTransform; //Transform to push to Skeleton Space.
 					SkeletonRelativeMeshData.GeometricTransform = OriginalInstantiatingNodeGeometricTransform;
 					SkeletonRelativeMeshData.PivotTransform = OriginalInstantiatingNodePivotTransform;
-					LODContainerNode->AddLODMeshDataForLODIndex(0, SkeletonRelativeMeshData);
+
+					//A joint marked DoNotInstantiateInLevel, such as one a named LOD group of joints and scene nodes took (FindNamedLodGroup), contributes its
+					//mesh there as well: the mesh is placed at LOD 0 only, not in every LOD. Otherwise the entry has no LOD index, so a mesh goes to every LOD
+					//and a LOD container keeps its own LOD indices.
+					bool bDoNotInstantiateInLevel = false;
+					OriginalInstantiatingJointNode->GetCustomDoNotInstantiateInLevel(bDoNotInstantiateInLevel);
+					const UInterchangeBaseNode* AssetNode = BaseNodeContainer->GetNode(AssetNodeUid);
+					const bool bIsLODContainer = AssetNode && AssetNode->IsA<UInterchangeMeshLODContainerNode>();
+					LODContainerNode->AddLODMeshDataForLODIndex(bDoNotInstantiateInLevel && !bIsLODContainer ? 0 : INDEX_NONE, SkeletonRelativeMeshData);
 				}
 
 				//Create new instantiatingNode:
@@ -785,6 +957,10 @@ void BackwardCompatibilitySKMInstantiationConversion(UInterchangeBaseNodeContain
 
 	//4. - Technically we could set the RootBoneNode's parent as empty, but this is optional as both systems are handled correctly, so we don't force this for now.
 	//		(also helps indicating that the system came from the conversion)
+
+	//5. - The container now instances its skeletal meshes as SKM instantiation expects, so mark it: running the mesh utilities on it again
+	//		(FindNamedLodGroupOfJoints, this conversion) must not convert it a second time.
+	UInterchangeSourceNode::FindOrCreateUniqueInstance(BaseNodeContainer)->SetCustomRespectsSKMInstantiations(true);
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -799,20 +975,12 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 	//Set the container
 	PipelineMeshesUtilities->BaseNodeContainer = BaseNodeContainer;
 
+	//FindNamedLodGroupOfJoints runs before FindNamedLodGroup, which skips the joints it took.
+	const TSet<FString> SKMInstantiatingNodeUids = FindNamedLodGroupOfJoints(BaseNodeContainer);
 	UE::Private::InterchangeMeshPipeline::FindNamedLodGroup(BaseNodeContainer);
 	
-	//Note: We call FindNamedLodGroup before the BackwardCompatibilitySKMInstantiationConversion, so that we can avoid nested LOD Containers.
-	//		Problem with nested LOD Containers in this specific scenario is that the Child LODContainer drives the final LOD Index.
-	//		Meanwhile here with reversed order we would want the Parent LODContainer to drive the final LOD Index:
-	//					For further context: if the BackwardCompatibilitySKMInstantiationConversion is called first. That would create LODContainers for SKM instances.
-	//										And then the FindNamedLodGroup would encapsulate the newly created LODContainers (for the SKM instances).
-	//										Thus generating a nested LODContainer setup. However the 'parent' LODContainer would be the one that actually drives the desired LOD Index usage.
-	//										Quick example: via 'LodGroup_NameConv_SkeletalMesh.fbx' and the LOD Index compositions:
-	//										NamedLODGroupContainer			Synthesized SKM Instances
-	//											0						=>			0 (LODContainer with 1 entry on LOD Index 0, which overrides index 0)
-	//											1						=>			0 (LODContainer with 1 entry on LOD Index 0, which overrides index 1)
-	//											2						=>			0 (LODContainer with 1 entry on LOD Index 0, which overrides index 2)
-	BackwardCompatibilitySKMInstantiationConversion(BaseNodeContainer);
+	//FindNamedLodGroup runs before BackwardCompatibilitySKMInstantiationConversion, so named LOD groups are found among the authored nodes: the conversion then moves a group whose meshes belong to a skeleton beneath that skeleton as a whole, instead of only its skinned members.
+	BackwardCompatibilitySKMInstantiationConversion(BaseNodeContainer, SKMInstantiatingNodeUids);
 
 	TArray<FString> SkeletonRootNodeUids;
 

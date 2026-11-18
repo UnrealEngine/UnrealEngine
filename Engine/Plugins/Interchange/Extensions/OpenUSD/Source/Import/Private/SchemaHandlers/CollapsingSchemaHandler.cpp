@@ -331,7 +331,7 @@ namespace UE::Interchange::USD
 		if (Bundle)
 		{
 			UE::Interchange::USD::SetPrimPath(*Bundle, Prim.GetPrimPath().GetString());
-			const int32 LODIndex = 0;
+			const int32 LODIndex = INDEX_NONE;
 			Bundle->AddMeshesWithTransformsForLODIndex(LODIndex, CurrentMeshToTransforms);
 
 			// Check if this bundle contains skinned meshes. If so, mark the bundle with the skeleton dependency so

@@ -301,6 +301,8 @@ void UInterchangeSceneNode::CopySceneNodeProperties(
 		return;
 	}
 
+	Destination->SetEnabled(Source->IsEnabled());
+
 	bool bVisible;
 	if (Source->GetCustomActorVisibility(bVisible))     { Destination->SetCustomActorVisibility(bVisible); }
 	if (Source->GetCustomComponentVisibility(bVisible)) { Destination->SetCustomComponentVisibility(bVisible); }
