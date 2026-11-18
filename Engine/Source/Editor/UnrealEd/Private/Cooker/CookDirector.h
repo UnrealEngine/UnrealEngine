@@ -2,11 +2,11 @@
 
 #pragma once
 
+#include "CompactBinaryTCP.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
-#include "Cooker/CompactBinaryTCP.h"
 #include "Cooker/CookSockets.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/MPCollector.h"

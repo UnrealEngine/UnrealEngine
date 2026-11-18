@@ -2,8 +2,8 @@
 
 #include "CookTypes.h"
 
+#include "CompactBinaryTCP.h"
 #include "Containers/StringView.h"
-#include "Cooker/CompactBinaryTCP.h"
 #include "Cooker/CookArtifactView.h"
 #include "Cooker/CookDeterminismManager.h"
 #include "Cooker/CookPackageData.h"

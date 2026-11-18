@@ -10,7 +10,6 @@
 #include "Serialization/CompactBinaryContainerSerialization.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
-#include "UObject/SoftObjectPath.h"
 
 class FSocket;
 
@@ -39,7 +38,7 @@ enum class EConnectionStatus
 	/** The Socket is busy and the operation needs to be retried later */
 	Incomplete,
 };
-const TCHAR* DescribeStatus(EConnectionStatus Status);
+SOCKETS_API const TCHAR* DescribeStatus(EConnectionStatus Status);
 
 /** The atom of data that can be sent through CompactBinaryTCP: guid identifier and compact binary payload. */
 struct FMarshalledMessage
@@ -57,7 +56,7 @@ struct FMarshalledMessage
  * @return EConnectionStatus::Okay on success and EConnectionStatus::Terminated or EConnection::FormatError on error.
  * If EConnectionStatus::Okay is returned, Messages may be empty (no message yet received) or populated.
  */
-EConnectionStatus TryReadPacket(FSocket* Socket, FReceiveBuffer& Buffer,
+SOCKETS_API EConnectionStatus TryReadPacket(FSocket* Socket, FReceiveBuffer& Buffer,
 	TArray<FMarshalledMessage>& Messages, uint64 MaxPacketSize=0);
 
 /**
@@ -72,15 +71,15 @@ EConnectionStatus TryReadPacket(FSocket* Socket, FReceiveBuffer& Buffer,
  * @return EConnectionStatus::Okay on success and all messages have been sent. EConnectionStatus::Incomplete if some
  * messages could not yet be sent. EConnectionStatus::Failed if connection failed and socket is no longer usable.
  */
-EConnectionStatus TryWritePacket(FSocket* Socket, FSendBuffer& Buffer,
+SOCKETS_API EConnectionStatus TryWritePacket(FSocket* Socket, FSendBuffer& Buffer,
 	TArray<FMarshalledMessage>&& AppendMessages, uint64 MaxPacketSize = 0);
-EConnectionStatus TryWritePacket(FSocket* Socket, FSendBuffer& Buffer,
+SOCKETS_API EConnectionStatus TryWritePacket(FSocket* Socket, FSendBuffer& Buffer,
 	FMarshalledMessage&& AppendMessage, uint64 MaxPacketSize = 0);
-void QueueMessage(FSendBuffer& Buffer, FMarshalledMessage&& Message);
+SOCKETS_API void QueueMessage(FSendBuffer& Buffer, FMarshalledMessage&& Message);
 
 
 /** Attempt to finish sending packets that were previously queued by TryWritePacket */
-EConnectionStatus TryFlushBuffer(FSocket* Socket, FSendBuffer& Buffer, uint64 MaxPacketSize = 0);
+SOCKETS_API EConnectionStatus TryFlushBuffer(FSocket* Socket, FSendBuffer& Buffer, uint64 MaxPacketSize = 0);
 
 /**
  * Holds the state of the CompactBinaryTCP communication read from a Socket. Expects the socket to be a
@@ -89,7 +88,7 @@ EConnectionStatus TryFlushBuffer(FSocket* Socket, FSendBuffer& Buffer, uint64 Ma
 struct FReceiveBuffer
 {
 public:
-	void Reset();
+	SOCKETS_API void Reset();
 
 private:
 	FUniqueBuffer Payload;
@@ -106,7 +105,7 @@ private:
 struct FSendBuffer
 {
 public:
-	void Reset();
+	SOCKETS_API void Reset();
 
 private:
 	TArray<FMarshalledMessage> PendingMessages;
@@ -203,25 +202,5 @@ inline FCbWriter& operator<<(FCbWriter& Writer, const UE::CompactBinaryTCP::FMar
 	return Writer;
 }
 
-UNREALED_API bool LoadFromCompactBinary(FCbFieldView Field, UE::CompactBinaryTCP::FMarshalledMessage& Value);
-
-// FSoftObjectPath has an implicit constructor from FString for backwards compatibility; if we
-// try to create an operator<< for it, it will cause operator<< to be ambiguous.
-// This prevents us from using it directly in containers. To hack around this,
-// containers of FSoftObjectPath need to be reinterpret_casted to containers of FSoftObjectPathSerializationWrapper
-struct FSoftObjectPathSerializationWrapper
-{
-	FSoftObjectPath Inner;
-	bool operator==(const FSoftObjectPathSerializationWrapper& Other) const
-	{
-		return Inner == Other.Inner;
-	}
-	friend uint32 GetTypeHash(const FSoftObjectPathSerializationWrapper& Wrapper)
-	{
-		return GetTypeHash(Wrapper.Inner);
-	}
-};
-
-FCbWriter& operator<<(FCbWriter& Writer, const FSoftObjectPathSerializationWrapper& Path);
-bool LoadFromCompactBinary(FCbFieldView Field, FSoftObjectPathSerializationWrapper& Path);
+SOCKETS_API bool LoadFromCompactBinary(FCbFieldView Field, UE::CompactBinaryTCP::FMarshalledMessage& Value);
 

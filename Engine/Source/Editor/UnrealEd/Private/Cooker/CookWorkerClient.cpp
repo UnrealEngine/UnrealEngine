@@ -3,7 +3,7 @@
 #include "CookWorkerClient.h"
 
 #include "AssetRegistry/AssetData.h"
-#include "Cooker/CompactBinaryTCP.h"
+#include "CompactBinaryTCP.h"
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookLogPrivate.h"

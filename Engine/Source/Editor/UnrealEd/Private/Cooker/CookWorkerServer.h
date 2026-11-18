@@ -3,12 +3,12 @@
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
+#include "CompactBinaryTCP.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/RingBuffer.h"
 #include "Containers/Set.h"
-#include "Cooker/CompactBinaryTCP.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookSockets.h"
 #include "Cooker/CookTypes.h"
