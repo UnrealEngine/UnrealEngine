@@ -178,8 +178,26 @@ private:
 		return Config.APIServerET.IsEmpty();
 	}
 
+	/**
+	 * The provider state that decides where an upload is sent and which headers it carries.
+	 * It is captured when events are flushed, so an upload that is deferred until a transaction commits is sent
+	 * exactly as it would have been outside of a transaction, even if the transaction goes on to change the provider.
+	 */
+	struct FUploadTarget
+	{
+		FString URL;
+		FString UnixSocketPath;
+		TMap<FString, FString> Headers;
+		FHttpRetrySystem::FRetryDomainsPtr RetryDomains;
+		/** The number of retries, which matches the number of alternate domains. */
+		uint32 RetryLimit = 0;
+	};
+
+	/** Captures the current upload target for a request to the given URL. */
+	FUploadTarget CaptureUploadTarget(FString&& URL) const;
+
 	/** Create a request utilizing HttpRetry domains */
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateRequest(EAnalyticsRecordEventMode Mode = EAnalyticsRecordEventMode::Cached);
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateRequest(FUploadTarget&& Target, EAnalyticsRecordEventMode Mode);
 
 	bool bSessionInProgress;
 	/** The current configuration (might be updated with respect to the one provided at construction). */
@@ -459,7 +477,19 @@ void FAnalyticsProviderET::EndSession()
 	bSessionInProgress = false;
 }
 
-TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FAnalyticsProviderET::CreateRequest(EAnalyticsRecordEventMode Mode)
+FAnalyticsProviderET::FUploadTarget FAnalyticsProviderET::CaptureUploadTarget(FString&& URL) const
+{
+	return FUploadTarget
+	{
+		MoveTemp(URL),
+		Config.APIUnixSocketPathET,
+		HttpHeaders,
+		RetryServers,
+		static_cast<uint32>(Config.AltAPIServersET.Num())
+	};
+}
+
+TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FAnalyticsProviderET::CreateRequest(FUploadTarget&& Target, EAnalyticsRecordEventMode Mode)
 {
 	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 	if (!ensure(FModuleManager::Get().IsModuleLoaded("HTTP")))
@@ -468,17 +498,25 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FAnalyticsProviderET::CreateReques
 	}
 
 	// TODO add config values for retries, for now, using default
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = HttpRetryManager->CreateRequest(FHttpRetrySystem::FRetryLimitCountSetting(),
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = HttpRetryManager->CreateRequest(FHttpRetrySystem::FRetryLimitCountSetting(Target.RetryLimit),
 		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(),
 		FHttpRetrySystem::FRetryResponseCodes(),
 		FHttpRetrySystem::FRetryVerbs(),
-		RetryServers,
+		Target.RetryDomains,
 		FHttpRetrySystem::FRetryLimitCountSetting(),
 		FHttpRetrySystem::FExponentialBackoffCurve());
-	for (const TPair<FString, FString>& HttpHeader : HttpHeaders)
+	for (const TPair<FString, FString>& HttpHeader : Target.Headers)
 	{
 		HttpRequest->SetHeader(HttpHeader.Key, HttpHeader.Value);
 	}
+	HttpRequest->SetURL(MoveTemp(Target.URL));
+
+#if UE_HTTP_SUPPORT_UNIX_SOCKET
+	if (!Target.UnixSocketPath.IsEmpty())
+	{
+		HttpRequest->SetOption(HttpRequestOptions::UnixSocketPath, Target.UnixSocketPath);
+	}
+#endif //UE_HTTP_SUPPORT_UNIX_SOCKET
 
 	if (Mode == EAnalyticsRecordEventMode::Immediate)
 	{
@@ -490,18 +528,15 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FAnalyticsProviderET::CreateReques
 
 void FAnalyticsProviderET::FlushEvents()
 {
-	UE_AUTORTFM_ONCOMMIT(this)
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_FAnalyticsProviderET_FlushEvents);
-		// Warn if this takes more than 2 ms
-		SCOPE_TIME_GUARD_MS(TEXT("FAnalyticsProviderET::FlushEvents"), 2);
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FAnalyticsProviderET_FlushEvents);
+	// Warn if this takes more than 2 ms
+	SCOPE_TIME_GUARD_MS(TEXT("FAnalyticsProviderET::FlushEvents"), 2);
 
-		// keep flushing until the event cache has cleared its queue.
-		while (EventCache.CanFlush())
-		{
-			FlushEventsOnce();
-		}
-	};
+	// keep flushing until the event cache has cleared its queue.
+	while (EventCache.CanFlush())
+	{
+		FlushEventsOnce();
+	}
 }
 
 void FAnalyticsProviderET::ExecuteRequest(TArray<uint8>& Payload, OUT int32& PayloadSize, OUT int32& EventCount, EAnalyticsRecordEventMode Mode)
@@ -532,25 +567,21 @@ void FAnalyticsProviderET::ExecuteRequest(TArray<uint8>& Payload, OUT int32& Pay
 		*Config.UploadType,
 		Payload.Num(), reinterpret_cast<FGenericPlatformTypes::UTF8CHAR*>(Payload.GetData()));
 
+	// The payload and upload target capture the provider as it is now, which is the context its events were recorded
+	// under. Sending the request is a side effect that cannot be rolled back, so inside a transaction it is deferred
+	// until the transaction commits, and dropped if the transaction aborts. Outside of a transaction it is sent now.
+	AutoRTFM::OnCommit([this, Target = CaptureUploadTarget(Config.APIServerET / URLPath), Payload = MoveTemp(Payload), Mode]() mutable
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FlushEventsHttpRequest);
 
 		// Create/send Http request for an event
-		TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = CreateRequest(Mode);
+		TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = CreateRequest(MoveTemp(Target), Mode);
 		HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json; charset=utf-8"));
 		// Want to avoid putting the project name into the User-Agent, because for some apps (like the editor), the project name is private info.
 		// The analytics User-Agent uses the default User-Agent, but with project name removed.
 		HttpRequest->SetHeader(TEXT("User-Agent"), UserAgentCache.GetUserAgent());
-		HttpRequest->SetURL(Config.APIServerET / URLPath);
 		HttpRequest->SetVerb(TEXT("POST"));
 		HttpRequest->SetContent(MoveTemp(Payload));
-
-#if UE_HTTP_SUPPORT_UNIX_SOCKET
-		if (!Config.APIUnixSocketPathET.IsEmpty())
-		{
-			HttpRequest->SetOption(HttpRequestOptions::UnixSocketPath, Config.APIUnixSocketPathET);
-		}
-#endif //UE_HTTP_SUPPORT_UNIX_SOCKET
 
 		// Don't set a response callback if we are in our destructor, as the instance will no longer be there to call.
 		if (!bInDestructor)
@@ -561,7 +592,7 @@ void FAnalyticsProviderET::ExecuteRequest(TArray<uint8>& Payload, OUT int32& Pay
 		OnPreAnalyticsEventProcessedDelegate.Broadcast(HttpRequest);
 
 		HttpRequest->ProcessRequest();
-	}
+	});
 }
 
 void FAnalyticsProviderET::SendImmediately(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
@@ -586,12 +617,6 @@ void FAnalyticsProviderET::SendImmediately(const FString& EventName, const TArra
 
 void FAnalyticsProviderET::FlushEventsOnce()
 {
-	// FlushEventsOnce cannot be rolled back, so it must not occur inside an AutoRTFM transaction.
-	if (!ensure(!AutoRTFM::IsClosed()))
-	{
-		return;
-	}
-
 	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 	// Make sure we don't try to flush too many times. When we are not caching events it's possible this can be called when there are no events in the array.
 	if (!EventCache.CanFlush())
@@ -882,6 +907,10 @@ void FAnalyticsProviderET::SetHeader(const FString& HeaderName, const FString& H
 
 void FAnalyticsProviderET::BlockUntilFlushed(float InTimeoutSec)
 {
+	// Inside a transaction, uploads are only sent once the transaction commits, so there is nothing yet to wait for and
+	// the promise to return only once everything is flushed cannot be kept.
+	AutoRTFM::UnreachableIfClosed("FAnalyticsProviderET::BlockUntilFlushed cannot be called inside an AutoRTFM transaction");
+
 	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 	FlushEvents();
 	HttpRetryManager->BlockUntilFlushed(InTimeoutSec);
@@ -903,59 +932,52 @@ static inline void AnalyticsProviderETFlushEventLegacyHelper(FString& EventParam
 
 void FAnalyticsProviderET::FlushEventLegacy(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
-	// If we are running transactionally, postpone the HTTP request until our transaction is committed.
-	// We need to explicitly copy the input arguments since they are passed in by reference.
-	UE_AUTORTFM_ONCOMMIT(this, EventName = EventName, Attributes = Attributes)
+	// this is a legacy pathway that doesn't accept batch payloads of cached data. We'll just send one request for each event, which will be slow for a large batch of requests at once.
+	if (ensure(FModuleManager::Get().IsModuleLoaded("HTTP")))
 	{
-		// this is a legacy pathway that doesn't accept batch payloads of cached data. We'll just send one request for each event, which will be slow for a large batch of requests at once.
-		if (ensure(FModuleManager::Get().IsModuleLoaded("HTTP")))
+		LLM_SCOPE_BYNAME(TEXT("Analytics"));
+		// first generate a payload from the eventand attributes
+		FString EventParams;
+		int PayloadNdx = 0;
+		for (int DefaultNdx = 0, NumDefaults = EventCache.GetDefaultAttributeCount(); DefaultNdx < NumDefaults; ++DefaultNdx)
 		{
-			LLM_SCOPE_BYNAME(TEXT("Analytics"));
-			// first generate a payload from the eventand attributes
-			FString EventParams;
-			int PayloadNdx = 0;
-			for (int DefaultNdx = 0, NumDefaults = EventCache.GetDefaultAttributeCount(); DefaultNdx < NumDefaults; ++DefaultNdx)
-			{
-				AnalyticsProviderETFlushEventLegacyHelper(EventParams, PayloadNdx, EventCache.GetDefaultAttribute(DefaultNdx));
-				++PayloadNdx;
-			}
-			for (int AttrNdx = 0; AttrNdx < Attributes.Num(); ++AttrNdx)
-			{
-				AnalyticsProviderETFlushEventLegacyHelper(EventParams, PayloadNdx, Attributes[AttrNdx]);
-				++PayloadNdx;
-			}
+			AnalyticsProviderETFlushEventLegacyHelper(EventParams, PayloadNdx, EventCache.GetDefaultAttribute(DefaultNdx));
+			++PayloadNdx;
+		}
+		for (int AttrNdx = 0; AttrNdx < Attributes.Num(); ++AttrNdx)
+		{
+			AnalyticsProviderETFlushEventLegacyHelper(EventParams, PayloadNdx, Attributes[AttrNdx]);
+			++PayloadNdx;
+		}
 
-			// log out the un-encoded values to make reading the log easier.
-			UE_LOGF(LogAnalytics, VeryVerbose, "[%ls] AnalyticsET URL:SendEvent.1?SessionID=%ls&AppID=%ls&AppVersion=%ls&UserID=%ls&EventName=%ls%ls",
-				*Config.APIKeyET,
-				*SessionID,
-				*Config.APIKeyET,
-				*Config.AppVersionET,
-				*UserID,
-				*EventName,
-				*EventParams);
+		// log out the un-encoded values to make reading the log easier.
+		UE_LOGF(LogAnalytics, VeryVerbose, "[%ls] AnalyticsET URL:SendEvent.1?SessionID=%ls&AppID=%ls&AppVersion=%ls&UserID=%ls&EventName=%ls%ls",
+			*Config.APIKeyET,
+			*SessionID,
+			*Config.APIKeyET,
+			*Config.AppVersionET,
+			*UserID,
+			*EventName,
+			*EventParams);
 
+		// Don't need to URL encode the APIServer or the EventParams, which are already encoded, and contain parameter separaters that we DON'T want encoded.
+		FString URLPath = Config.APIServerET + Config.APIEndpointET;
+		URLPath += TEXT("SendEvent.1?SessionID=") + FPlatformHttp::UrlEncode(SessionID);
+		URLPath += TEXT("&AppID=") + FPlatformHttp::UrlEncode(Config.APIKeyET);
+		URLPath += TEXT("&AppVersion=") + FPlatformHttp::UrlEncode(Config.AppVersionET);
+		URLPath += TEXT("&UserID=") + FPlatformHttp::UrlEncode(UserID);
+		URLPath += TEXT("&EventName=") + FPlatformHttp::UrlEncode(EventName);
+		URLPath += EventParams;
+
+		// The upload target captures the provider as it is now, which is the context the event was recorded under.
+		// Sending the request is a side effect that cannot be rolled back, so inside a transaction it is deferred until
+		// the transaction commits, and dropped if the transaction aborts. Outside of a transaction it is sent now.
+		AutoRTFM::OnCommit([this, Target = CaptureUploadTarget(MoveTemp(URLPath))]() mutable
+		{
 			// Create/send Http request for an event
-			TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = CreateRequest();
+			TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = CreateRequest(MoveTemp(Target), EAnalyticsRecordEventMode::Cached);
 			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
-
-			// Don't need to URL encode the APIServer or the EventParams, which are already encoded, and contain parameter separaters that we DON'T want encoded.
-			FString URLPath = Config.APIServerET + Config.APIEndpointET;
-			URLPath += TEXT("SendEvent.1?SessionID=") + FPlatformHttp::UrlEncode(SessionID);
-			URLPath += TEXT("&AppID=") + FPlatformHttp::UrlEncode(Config.APIKeyET);
-			URLPath += TEXT("&AppVersion=") + FPlatformHttp::UrlEncode(Config.AppVersionET);
-			URLPath += TEXT("&UserID=") + FPlatformHttp::UrlEncode(UserID);
-			URLPath += TEXT("&EventName=") + FPlatformHttp::UrlEncode(EventName);
-			URLPath += EventParams;
-			HttpRequest->SetURL(URLPath);
 			HttpRequest->SetVerb(TEXT("GET"));
-
-#if UE_HTTP_SUPPORT_UNIX_SOCKET
-			if (!Config.APIUnixSocketPathET.IsEmpty())
-			{
-				HttpRequest->SetOption(HttpRequestOptions::UnixSocketPath, Config.APIUnixSocketPathET);
-			}
-#endif //UE_HTTP_SUPPORT_UNIX_SOCKET
 
 			if (!bInDestructor)
 			{
@@ -965,6 +987,6 @@ void FAnalyticsProviderET::FlushEventLegacy(const FString& EventName, const TArr
 			OnPreAnalyticsEventProcessedDelegate.Broadcast(HttpRequest);
 
 			HttpRequest->ProcessRequest();
-		}
-	};
+		});
+	}
 }

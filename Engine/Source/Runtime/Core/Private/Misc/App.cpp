@@ -9,6 +9,7 @@
 #include "Serialization/CompactBinary.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "BuildSettings.h"
+#include "AutoRTFM.h"
 #include "UObject/DevObjectVersion.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/NetworkVersion.h"
@@ -55,7 +56,14 @@ FString FApp::GetBranchName()
 
 const TCHAR* FApp::GetBuildVersion()
 {
-	return BuildSettings::GetBuildVersion();
+	// BuildSettings is not instrumented for AutoRTFM in editor builds, so it has no closed functions to call from a
+	// transaction. The build version is a compile-time constant, so reading it in the open is always safe.
+	const TCHAR* BuildVersion = nullptr;
+	UE_AUTORTFM_OPEN
+	{
+		BuildVersion = BuildSettings::GetBuildVersion();
+	};
+	return BuildVersion;
 }
 
 const TCHAR* FApp::GetBuildURL()
