@@ -36,6 +36,13 @@ BEGIN_DEFINE_SPEC(FBlueprintGraphFormatterToolsetSpec, "AIAssistant.Toolsets.Blu
 		return Summary.Formatted + Summary.AlreadyFormatted + Summary.Skipped + Summary.Failed;
 	}
 
+	/** The tooltip that agents read as the tool's description, built from the function's doc comment. */
+	static FString GetToolDescription(const TCHAR* FunctionName)
+	{
+		const UFunction* Function = UBlueprintGraphFormatterToolset::StaticClass()->FindFunctionByName(FunctionName);
+		return Function ? Function->GetToolTipText().ToString() : FString();
+	}
+
 	TStrongObjectPtr<UBlueprint> Blueprint;
 END_DEFINE_SPEC(FBlueprintGraphFormatterToolsetSpec)
 
@@ -94,6 +101,11 @@ void FBlueprintGraphFormatterToolsetSpec::Define()
 			const FString Error = CaptureError([this]() { UBlueprintGraphFormatterToolset::FormatGraph(Blueprint.Get(), TEXT("NoSuchGraph")); });
 			TestTrue(TEXT("Error names the missing graph"), Error.Contains(TEXT("NoSuchGraph")));
 		});
+
+		It("points agents adding nodes to FormatNodes", [this]()
+		{
+			TestTrue(TEXT("Tool description names FormatNodes"), GetToolDescription(TEXT("FormatGraph")).Contains(TEXT("FormatNodes")));
+		});
 	});
 
 	Describe("FormatAllGraphs", [this]()
@@ -109,6 +121,11 @@ void FBlueprintGraphFormatterToolsetSpec::Define()
 		{
 			const FString Error = CaptureError([]() { UBlueprintGraphFormatterToolset::FormatAllGraphs(nullptr); });
 			TestTrue(TEXT("Error mentions the Blueprint"), Error.Contains(TEXT("Blueprint must not be null")));
+		});
+
+		It("points agents adding nodes to FormatNodes", [this]()
+		{
+			TestTrue(TEXT("Tool description names FormatNodes"), GetToolDescription(TEXT("FormatAllGraphs")).Contains(TEXT("FormatNodes")));
 		});
 	});
 
@@ -191,7 +208,20 @@ void FBlueprintGraphFormatterToolsetSpec::Define()
 
 			Summary = UBlueprintGraphFormatterToolset::FormatNodes(Blueprint.Get(), TEXT("EventGraph"), { EventA });
 			TestEqual(TEXT("Block A formatted"), Summary.Formatted, 1);
-			TestNotEqual(TEXT("Reroute moved with its own block"), FIntPoint(Knot->NodePosX, Knot->NodePosY), KnotBefore);
+			// The press pipeline removes a stale reroute it did not plan; the older headless pass kept it and moved it.
+			// Either way it no longer sits where it was parked, and Print A still runs from Event A.
+			const bool bKnotRemoved = !EventGraph->Nodes.Contains(Knot);
+			TestTrue(TEXT("Stale reroute removed or moved with its own block"), bKnotRemoved || FIntPoint(Knot->NodePosX, Knot->NodePosY) != KnotBefore);
+			// Walk back through any reroutes, planned or kept, to the node that drives Print A.
+			const UEdGraphPin* Upstream = PrintA->FindPin(UEdGraphSchema_K2::PN_Execute);
+			const UEdGraphNode* Driver = nullptr;
+			for (int32 Hop = 0; Upstream && Upstream->LinkedTo.Num() == 1 && Hop < 8; ++Hop)
+			{
+				Driver = Upstream->LinkedTo[0]->GetOwningNode();
+				const UK2Node_Knot* Reroute = Cast<UK2Node_Knot>(Driver);
+				Upstream = Reroute ? Reroute->GetInputPin() : nullptr;
+			}
+			TestTrue(TEXT("Print A still runs from Event A"), Driver == EventA);
 		});
 
 		It("skips with a reason when no execution block contains the nodes", [this]()

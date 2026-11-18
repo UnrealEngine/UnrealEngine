@@ -49,6 +49,8 @@ class UBlueprintGraphFormatterToolset : public UToolsetDefinition
 public:
 	/**
 	 * Formats one event, function, or macro graph and marks the Blueprint dirty. Does not save.
+	 * Lays out every block in the graph again. After adding nodes to a graph that already has a layout, call
+	 * FormatNodes with the new nodes instead, so the blocks you did not touch stay where they are.
 	 * @param Blueprint The Blueprint, Widget Blueprint, or function library that owns the graph.
 	 * @param GraphName The graph's name, such as EventGraph or a function name.
 	 * @return What happened to the graph.
@@ -58,6 +60,8 @@ public:
 
 	/**
 	 * Formats every event, function, and macro graph in the Blueprint and marks it dirty. Does not save.
+	 * Lays out every block in every graph again, so use it for a full reformat. After adding nodes to existing
+	 * graphs, call FormatNodes on each graph you changed instead.
 	 * @param Blueprint The Blueprint, Widget Blueprint, or function library to format.
 	 * @return Per-outcome counts across all of its graphs.
 	 */
