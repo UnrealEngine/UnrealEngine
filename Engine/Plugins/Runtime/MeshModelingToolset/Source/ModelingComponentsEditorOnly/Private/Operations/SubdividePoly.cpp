@@ -1096,6 +1096,52 @@ bool FSubdividePoly::ComputeSubdividedMesh(FDynamicMesh3& OutMesh)
 		}
 	}
 
+	//
+	// Interpolate triangle label layers (face-uniform)
+	//
+	struct FRefinedTriangleLabelLayer
+	{
+		FName Name;
+		TArray<FName> Labels;
+		TArray<int32> RefinedLabelIndices;
+	};
+	TArray<FRefinedTriangleLabelLayer> RefinedTriangleLabelLayers;
+
+	if (bHasAttributes)
+	{
+		// Face-uniform interpolation works on int32 values, so labels go through their index in FRefinedTriangleLabelLayer::Labels
+		struct FTriangleLabelIndices
+		{
+			const FDynamicMeshTriangleLabelAttribute* TriangleLabels;
+			TArray<FName>* Labels;
+			TMap<FName, int32>* LabelToIndex;
+
+			int32 GetValue(int32 TriangleID) const
+			{
+				const FName Label = TriangleLabels->GetValue(TriangleID);
+				if (const int32* LabelIndex = LabelToIndex->Find(Label))
+				{
+					return *LabelIndex;
+				}
+				return LabelToIndex->Add(Label, Labels->Add(Label));
+			}
+		};
+
+		for (const TPair<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>& TriangleLabelsPair : OriginalMesh.Attributes()->GetTriangleLabelAttributes())
+		{
+			FRefinedTriangleLabelLayer& RefinedLayer = RefinedTriangleLabelLayers.AddDefaulted_GetRef();
+			RefinedLayer.Name = TriangleLabelsPair.Key;
+
+			TMap<FName, int32> LabelToIndex;
+			const FTriangleLabelIndices TriangleLabelIndices{ TriangleLabelsPair.Value.Get(), &RefinedLayer.Labels, &LabelToIndex };
+
+			TArray<int32> SourceLabelIndices;
+			CollectFaceUniformAttributeSource(&TriangleLabelIndices, SourceLabelIndices);
+
+			SubdividePolyLocal::InterpolateFaceUniformData(Interpolator, *Refiner->TopologyRefiner, Level, SourceLabelIndices, RefinedLayer.RefinedLabelIndices);
+		}
+	}
+
 	// Now transfer to output mesh
 	OutMesh.Clear();
 
@@ -1110,6 +1156,7 @@ bool FSubdividePoly::ComputeSubdividedMesh(FDynamicMesh3& OutMesh)
 		|| RefinedMorphTargets.Num() > 0
 		|| RefinedWeightLayers.Num() > 0
 		|| RefinedPolygroupLayers.Num() > 0
+		|| RefinedTriangleLabelLayers.Num() > 0
 		|| (bHasAttributes && OriginalMesh.Attributes()->HasBones());
 
 	if (bNeedAttributes)
@@ -1175,6 +1222,20 @@ bool FSubdividePoly::ComputeSubdividedMesh(FDynamicMesh3& OutMesh)
 	if (NumPolygroupLayerAttrs > 0)
 	{
 		OutMesh.Attributes()->SetNumPolygroupLayers(NumPolygroupLayerAttrs);
+		for (int32 LayerIdx = 0; LayerIdx < NumPolygroupLayerAttrs; ++LayerIdx)
+		{
+			FName PolygroupName = OriginalMesh.Attributes()->GetPolygroupLayer(LayerIdx)->GetName();
+			OutMesh.Attributes()->GetPolygroupLayer(LayerIdx)->SetName(PolygroupName);
+		}
+	}
+
+	TArray<FDynamicMeshTriangleLabelAttribute*> OutTriangleLabelLayers;
+	OutTriangleLabelLayers.Reserve(RefinedTriangleLabelLayers.Num());
+	for (const FRefinedTriangleLabelLayer& RefinedLayer : RefinedTriangleLabelLayers)
+	{
+		FDynamicMeshTriangleLabelAttribute* TriangleLabels = new FDynamicMeshTriangleLabelAttribute(&OutMesh);
+		OutMesh.Attributes()->AttachTriangleLabelAttribute(RefinedLayer.Name, TriangleLabels);
+		OutTriangleLabelLayers.Add(TriangleLabels);
 	}
 
 	// Triangulate and output the faces
@@ -1238,6 +1299,20 @@ bool FSubdividePoly::ComputeSubdividedMesh(FDynamicMesh3& OutMesh)
 			if (TriBIndex >= 0)
 			{
 				PolyAttr->SetValue(TriBIndex, GroupValue);
+			}
+		}
+
+		for (int32 LayerIdx = 0; LayerIdx < RefinedTriangleLabelLayers.Num(); ++LayerIdx)
+		{
+			const FRefinedTriangleLabelLayer& RefinedLayer = RefinedTriangleLabelLayers[LayerIdx];
+			const FName Label = RefinedLayer.Labels[RefinedLayer.RefinedLabelIndices[FaceID]];
+			if (TriAIndex >= 0)
+			{
+				OutTriangleLabelLayers[LayerIdx]->SetValue(TriAIndex, Label);
+			}
+			if (TriBIndex >= 0)
+			{
+				OutTriangleLabelLayers[LayerIdx]->SetValue(TriBIndex, Label);
 			}
 		}
 	}
