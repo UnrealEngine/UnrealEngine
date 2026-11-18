@@ -6,6 +6,7 @@
 #include "Containers/StringView.h"
 #include "Dom/JsonObject.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/AsciiSet.h"
@@ -14,6 +15,10 @@
 #include "Policies/PrettyJsonPrintPolicy.h"
 #include "Serialization/JsonWriter.h"
 #include "Templates/SharedPointer.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 #include "ArtifactDownloadManagerLog.h"
 
@@ -86,13 +91,10 @@ void FindParts(const FString& TargetPath, TArray<FString>& OutFiles, TArray<FStr
 	);
 }
 
-/** True when a folder sits where the target, the record, its temp file or the old copy goes. */
+/** True when a folder sits where the target or the record goes. */
 bool FindFolderInPlace(const FString& TargetPath, FString& OutDetail)
 {
-	const FString Paths[] = { TargetPath,
-		                      FArtifactLocalStore::RecordPath(TargetPath),
-		                      FArtifactLocalStore::RecordTempPath(TargetPath),
-		                      FArtifactLocalStore::OldPath(TargetPath) };
+	const FString Paths[] = { TargetPath, FArtifactLocalStore::RecordPath(TargetPath) };
 	for (const FString& Path : Paths)
 	{
 		if (Disk().DirectoryExists(*Path))
@@ -161,21 +163,61 @@ FString RecordToJson(const FArtifactRecord& Record)
 	Writer->Close();
 	return Text;
 }
+#if PLATFORM_WINDOWS
+/** The full Windows path, with the long path prefix. The engine's own helper is private to Core. */
+FString NativePath(const FString& Path)
+{
+	FString Native = FPaths::ConvertRelativePathToFull(Disk().ConvertToAbsolutePathForExternalAppForWrite(*Path));
+	Native.ReplaceInline(TEXT("/"), TEXT("\\"));
+	// Same rule as Core: the prefix only where the path needs it.
+	if (Native.Len() < MAX_PATH || Native.StartsWith(TEXT("\\\\?\\")))
+	{
+		return Native;
+	}
+	return Native.StartsWith(TEXT("\\\\")) ? TEXT("\\\\?\\UNC\\") + Native.Mid(2) : TEXT("\\\\?\\") + Native;
+}
+#endif
+
+/** Renames From onto Target in one step, replacing Target. Both must be in the same folder. */
+bool ReplaceFileWith(const FString& Target, const FString& From, uint32& OutOsError)
+{
+	OutOsError = 0;
+#if PLATFORM_WINDOWS
+	// MoveFile does not replace on Windows. No copy fallback.
+	if (::MoveFileExW(*NativePath(From), *NativePath(Target), MOVEFILE_REPLACE_EXISTING))
+	{
+		return true;
+	}
+	OutOsError = ::GetLastError();
+#else
+	// MoveFile is rename(), which replaces.
+	if (Disk().MoveFile(*Target, *From))
+	{
+		return true;
+	}
+	OutOsError = FPlatformMisc::GetLastError();
+#endif
+	return false;
+}
+
+/** The error for a failed swap onto a target that existed or not. */
+[[nodiscard]] FArtifactError MakeSwapError(const FString& What, const uint32 OsError, const bool bHadTarget)
+{
+	FArtifactError Error = MakeOsError(What, OsError, true);
+#if PLATFORM_WINDOWS
+	// Windows reports a held target as access denied.
+	if (bHadTarget && OsError == ERROR_ACCESS_DENIED)
+	{
+		Error.Code = EArtifactOutcome::TargetInUse;
+	}
+#endif
+	return Error;
+}
 } // namespace UE::ArtifactDownloadManager::LocalStorePrivate
 
 FString FArtifactLocalStore::RecordPath(const FString& TargetPath)
 {
 	return TargetPath + TEXT(".artifact");
-}
-
-FString FArtifactLocalStore::RecordTempPath(const FString& TargetPath)
-{
-	return TargetPath + TEXT(".artifact.tmp");
-}
-
-FString FArtifactLocalStore::OldPath(const FString& TargetPath)
-{
-	return TargetPath + TEXT(".old");
 }
 
 FString FArtifactLocalStore::PartPath(const FString& TargetPath, const FString& Sha256)
@@ -216,38 +258,9 @@ FArtifactResult FArtifactLocalStore::CleanStale(const FString& TargetPath, const
 		return MakeError(MakeArtifactError(EArtifactOutcome::TargetNotWritable, FString::Printf(TEXT("A folder is in the way: %s"), *KeepPart)));
 	}
 
-	uint32 OsError = 0;
-	const FString Old = OldPath(TargetPath);
-	IPlatformFile& PlatformFile = Disk();
-	if (!PlatformFile.FileExists(*TargetPath) && PlatformFile.FileExists(*Old))
-	{
-		// A swap stopped half way: the old copy is the only one.
-		// Its record may not match it, so delete the record first.
-		const FString RecordFile = RecordPath(TargetPath);
-		if (!DeleteStoreFile(RecordFile, OsError))
-		{
-			return MakeError(MakeOsError(FString::Printf(TEXT("Cannot delete %s"), *RecordFile), OsError, true));
-		}
-		if (!PlatformFile.MoveFile(*TargetPath, *Old))
-		{
-			OsError = FPlatformMisc::GetLastError();
-			return MakeError(MakeOsError(FString::Printf(TEXT("Cannot move %s back into place"), *Old), OsError, true));
-		}
-		UE_LOGF(LogArtifactDownloadManager, Log, "Put the old file back: %ls", *TargetPath);
-	}
-	else if (!DeleteStoreFile(Old, OsError))
-	{
-		return MakeError(MakeOsError(FString::Printf(TEXT("Cannot delete %s"), *Old), OsError, true));
-	}
-
-	const FString RecordTemp = RecordTempPath(TargetPath);
-	if (!DeleteStoreFile(RecordTemp, OsError))
-	{
-		UE_LOGF(LogArtifactDownloadManager, Warning, "Cannot delete %ls, OS error %u", *RecordTemp, OsError);
-	}
-
 	if (!KeepPart.IsEmpty())
 	{
+		uint32 OsError = 0;
 		for (const FString& PartFile : PartFiles)
 		{
 			if (PartFile == KeepPart)
@@ -341,6 +354,27 @@ bool FArtifactLocalStore::DeletePart(const FString& TargetPath, const FString& S
 	return true;
 }
 
+bool FArtifactLocalStore::DeleteAllParts(const FString& TargetPath)
+{
+	using namespace UE::ArtifactDownloadManager::LocalStorePrivate;
+
+	TArray<FString> PartFiles;
+	TArray<FString> PartFolders;
+	FindParts(TargetPath, PartFiles, PartFolders);
+
+	bool bAllGone = true;
+	for (const FString& PartFile : PartFiles)
+	{
+		uint32 OsError = 0;
+		if (!DeleteStoreFile(PartFile, OsError))
+		{
+			UE_LOGF(LogArtifactDownloadManager, Warning, "Cannot delete %ls, OS error %u", *PartFile, OsError);
+			bAllGone = false;
+		}
+	}
+	return bAllGone;
+}
+
 FArtifactResult FArtifactLocalStore::Replace(const FString& TargetPath, const FArtifactRecord& Record)
 {
 	using namespace UE::ArtifactDownloadManager;
@@ -359,52 +393,39 @@ FArtifactResult FArtifactLocalStore::Replace(const FString& TargetPath, const FA
 		return MakeError(MakeArtifactError(EArtifactOutcome::TargetNotWritable, Detail));
 	}
 
-	// With no target, an old copy left by a crash is the only copy, so keep it.
-	uint32 OsError = 0;
-	const FString Old = OldPath(TargetPath);
-	const bool bHadTarget = PlatformFile.FileExists(*TargetPath);
-	const bool bHasOld = bHadTarget || PlatformFile.FileExists(*Old);
-	if (bHadTarget && !DeleteStoreFile(Old, OsError))
-	{
-		return MakeError(MakeOsError(FString::Printf(TEXT("Cannot delete %s"), *Old), OsError, true));
-	}
-
-	// The old file moves first. If it is held open, its record stays and still matches it.
-	if (bHadTarget && !PlatformFile.MoveFile(*Old, *TargetPath))
-	{
-		OsError = FPlatformMisc::GetLastError();
-		return MakeError(MakeOsError(FString::Printf(TEXT("Cannot move %s out of the way"), *TargetPath), OsError, true));
-	}
-
+	// The old record must not stay next to the new file. It goes back if the swap fails.
+	const TOptional<FArtifactRecord> OldRecord = ReadRecord(Record.ItemId, TargetPath);
 	const FString RecordFile = RecordPath(TargetPath);
-	bool bSwapped = DeleteStoreFile(RecordFile, OsError);
-	if (!bSwapped)
+	uint32 OsError = 0;
+	if (!DeleteStoreFile(RecordFile, OsError))
 	{
-		Detail = FString::Printf(TEXT("Cannot delete %s"), *RecordFile);
-	}
-	else if (!PlatformFile.MoveFile(*TargetPath, *Part))
-	{
-		bSwapped = false;
-		OsError = FPlatformMisc::GetLastError();
-		Detail = FString::Printf(TEXT("Cannot move %s into place"), *Part);
+		return MakeError(MakeOsError(FString::Printf(TEXT("Cannot delete %s"), *RecordFile), OsError, true));
 	}
 
-	if (!bSwapped)
+	// A read-only file cannot be replaced.
+	const bool bHadTarget = PlatformFile.FileExists(*TargetPath);
+	const bool bWasReadOnly = bHadTarget && PlatformFile.IsReadOnly(*TargetPath);
+	if (bWasReadOnly)
 	{
-		if (bHasOld && !PlatformFile.MoveFile(*TargetPath, *Old))
+		PlatformFile.SetReadOnly(*TargetPath, false);
+	}
+
+	if (!ReplaceFileWith(TargetPath, Part, OsError))
+	{
+		const FArtifactError Error = MakeSwapError(FString::Printf(TEXT("Cannot move %s into place"), *Part), OsError, bHadTarget);
+		if (bWasReadOnly)
 		{
-			UE_LOGF(LogArtifactDownloadManager, Error, "Cannot put the old file back, OS error %u: %ls", FPlatformMisc::GetLastError(), *Old);
+			PlatformFile.SetReadOnly(*TargetPath, true);
 		}
-		return MakeError(MakeOsError(Detail, OsError, true));
+		if (OldRecord.IsSet())
+		{
+			WriteRecord(TargetPath, OldRecord.GetValue());
+		}
+		return MakeError(Error);
 	}
 
 	// The file is in place. A missing record only costs a download.
 	WriteRecord(TargetPath, Record);
-
-	if (!DeleteStoreFile(Old, OsError))
-	{
-		UE_LOGF(LogArtifactDownloadManager, Warning, "Cannot delete %ls, OS error %u", *Old, OsError);
-	}
 	return MakeValue();
 }
 
@@ -413,35 +434,19 @@ bool FArtifactLocalStore::WriteRecord(const FString& TargetPath, const FArtifact
 	using namespace UE::ArtifactDownloadManager::LocalStorePrivate;
 
 	const FString RecordFile = RecordPath(TargetPath);
-	const FString RecordTemp = RecordTempPath(TargetPath);
-	IPlatformFile& PlatformFile = Disk();
-
-	if (PlatformFile.DirectoryExists(*RecordFile) || PlatformFile.DirectoryExists(*RecordTemp))
+	if (Disk().DirectoryExists(*RecordFile))
 	{
 		UE_LOGF(LogArtifactDownloadManager, Warning, "Record not written, a folder is in the way: %ls", *RecordFile);
 		return false;
 	}
 
-	// The rename does not replace a file.
-	uint32 OsError = 0;
-	bool bWritten = DeleteStoreFile(RecordTemp, OsError);
-	if (bWritten && !FFileHelper::SaveStringToFile(RecordToJson(Record), *RecordTemp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	// Written in place: a half-written record does not parse, so it counts as missing.
+	if (!FFileHelper::SaveStringToFile(
+	        RecordToJson(Record), *RecordFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_EvenIfReadOnly
+	    ))
 	{
-		OsError = FPlatformMisc::GetLastError();
-		bWritten = false;
+		UE_LOGF(LogArtifactDownloadManager, Warning, "Record not written, OS error %u: %ls", FPlatformMisc::GetLastError(), *RecordFile);
+		return false;
 	}
-	bWritten = bWritten && DeleteStoreFile(RecordFile, OsError);
-	if (bWritten && !PlatformFile.MoveFile(*RecordFile, *RecordTemp))
-	{
-		OsError = FPlatformMisc::GetLastError();
-		bWritten = false;
-	}
-
-	if (!bWritten)
-	{
-		UE_LOGF(LogArtifactDownloadManager, Warning, "Record not written, OS error %u: %ls", OsError, *RecordFile);
-		uint32 IgnoredOsError = 0;
-		DeleteStoreFile(RecordTemp, IgnoredOsError);
-	}
-	return bWritten;
+	return true;
 }

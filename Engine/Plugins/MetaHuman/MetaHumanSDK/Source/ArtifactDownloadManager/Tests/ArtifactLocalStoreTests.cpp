@@ -12,6 +12,10 @@
 #include "Misc/Paths.h"
 #include "Templates/UniquePtr.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
+
 #include "ArtifactDownloadManagerTestFixture.h"
 #include "ArtifactDownloadManagerTypes.h"
 #include "ArtifactLocalStore.h"
@@ -62,6 +66,47 @@ bool IsFile(const FString& Path)
 	Record.WrittenAt = FDateTime::UtcNow();
 	return Record;
 }
+
+#if PLATFORM_WINDOWS
+/** Holds the file open for reading, sharing read, write and delete. */
+class FHeldWithDeleteSharing
+{
+public:
+	explicit FHeldWithDeleteSharing(const FString& Path)
+	    : Handle(
+	          ::CreateFileW(
+	              *Disk().ConvertToAbsolutePathForExternalAppForRead(*Path),
+	              GENERIC_READ,
+	              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+	              nullptr,
+	              OPEN_EXISTING,
+	              FILE_ATTRIBUTE_NORMAL,
+	              nullptr
+	          )
+	      )
+	{
+	}
+
+	~FHeldWithDeleteSharing()
+	{
+		if (IsValid())
+		{
+			::CloseHandle(Handle);
+		}
+	}
+
+	FHeldWithDeleteSharing(const FHeldWithDeleteSharing&) = delete;
+	FHeldWithDeleteSharing& operator=(const FHeldWithDeleteSharing&) = delete;
+
+	bool IsValid() const
+	{
+		return Handle != INVALID_HANDLE_VALUE;
+	}
+
+private:
+	HANDLE Handle;
+};
+#endif
 } // namespace UE::ArtifactDownloadManager::LocalStoreTestPrivate
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -85,7 +130,6 @@ bool FArtifactLocalStoreRecordTrustedTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TestFalse(TEXT("No temp file after the write"), IsFile(FArtifactLocalStore::RecordTempPath(Store.Target)));
 
 	const TOptional<FArtifactRecord> Record = FArtifactLocalStore::ReadTrustedRecord(ItemId, Store.Target);
 	if (TestTrue(TEXT("Trusted with matching size and item id"), Record.IsSet()))
@@ -120,8 +164,6 @@ bool FArtifactLocalStoreCleanStaleTest::RunTest(const FString& Parameters)
 	using namespace UE::ArtifactDownloadManager::LocalStoreTestPrivate;
 
 	const FTestFolder Store(TEXT("CleanStale"));
-	const FString RecordTempPath = FArtifactLocalStore::RecordTempPath(Store.Target);
-	const FString OldPath = FArtifactLocalStore::OldPath(Store.Target);
 	const FString PartA = FArtifactLocalStore::PartPath(Store.Target, ShaA);
 	const FString PartB = FArtifactLocalStore::PartPath(Store.Target, ShaB);
 
@@ -129,71 +171,20 @@ bool FArtifactLocalStoreCleanStaleTest::RunTest(const FString& Parameters)
 
 	SaveText(Store.Target, TEXT("0123456789"));
 	TestTrue(TEXT("Record written"), FArtifactLocalStore::WriteRecord(Store.Target, MakeRecord(TEXT("1.2.1"), 10, ShaA)));
-	SaveText(RecordTempPath, TEXT("half a record"));
-	SaveText(OldPath, TEXT("old bytes"));
-	Disk().SetReadOnly(*OldPath, true);
 	SaveText(PartA, TEXT("part of A"));
 	SaveText(PartB, TEXT("part of B"));
+	Disk().SetReadOnly(*PartB, true);
 
 	CheckResult(*this, TEXT("Clean with a part to keep"), FArtifactLocalStore::CleanStale(Store.Target, ShaA), EArtifactOutcome::Ok);
-	TestFalse(TEXT("Read-only old copy deleted"), IsFile(OldPath));
-	TestFalse(TEXT("Stale record temp file deleted"), IsFile(RecordTempPath));
-	TestFalse(TEXT("Part with another hash deleted"), IsFile(PartB));
+	TestFalse(TEXT("Read-only part with another hash deleted"), IsFile(PartB));
 	TestEqualSensitive(TEXT("Part with the kept hash stays"), LoadText(PartA), FString(TEXT("part of A")));
 	TestEqualSensitive(TEXT("Target stays"), LoadText(Store.Target), FString(TEXT("0123456789")));
 	TestTrue(TEXT("Record stays"), FArtifactLocalStore::ReadTrustedRecord(ItemId, Store.Target).IsSet());
 
 	// With no hash yet, every part stays.
 	SaveText(PartB, TEXT("part of B"));
-	SaveText(OldPath, TEXT("old bytes"));
-	SaveText(RecordTempPath, TEXT("half a record"));
 	CheckResult(*this, TEXT("Clean with no hash"), FArtifactLocalStore::CleanStale(Store.Target, FString()), EArtifactOutcome::Ok);
-	TestFalse(TEXT("Old copy deleted with no hash"), IsFile(OldPath));
-	TestFalse(TEXT("Record temp file deleted with no hash"), IsFile(RecordTempPath));
 	TestTrue(TEXT("Both parts stay with no hash"), IsFile(PartA) && IsFile(PartB));
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-    FArtifactLocalStoreOldCopyBackTest, "ArtifactDownloadManager.LocalStore.OldCopyBack", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
-)
-
-bool FArtifactLocalStoreOldCopyBackTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::ArtifactDownloadManager::LocalStoreTestPrivate;
-
-	const FTestFolder Store(TEXT("OldCopyBack"));
-	const FString OldPath = FArtifactLocalStore::OldPath(Store.Target);
-
-	// A swap that stopped after the target moved away.
-	TestTrue(TEXT("Old copy saved"), SaveText(OldPath, TEXT("0123456789")));
-	TestTrue(TEXT("Record saved"), FArtifactLocalStore::WriteRecord(Store.Target, MakeRecord(TEXT("1.2.1"), 10, ShaA)));
-	TestFalse(TEXT("Not trusted without a target"), FArtifactLocalStore::ReadTrustedRecord(ItemId, Store.Target).IsSet());
-
-	if (CanHoldFilesOpen(*this))
-	{
-		TUniquePtr<IFileHandle> Held = HoldOpen(OldPath);
-		if (TestTrue(TEXT("Old copy held open"), Held.IsValid()))
-		{
-			CheckResult(
-			    *this, TEXT("Clean while the old copy is held open"), FArtifactLocalStore::CleanStale(Store.Target, ShaA), EArtifactOutcome::TargetInUse
-			);
-			Held.Reset();
-			TestEqualSensitive(TEXT("Held old copy stays"), LoadText(OldPath), FString(TEXT("0123456789")));
-		}
-	}
-
-	CheckResult(*this, TEXT("Clean puts the old copy back"), FArtifactLocalStore::CleanStale(Store.Target, ShaA), EArtifactOutcome::Ok);
-	TestFalse(TEXT("No old copy left"), IsFile(OldPath));
-	TestEqualSensitive(TEXT("Target has the old bytes"), LoadText(Store.Target), FString(TEXT("0123456789")));
-	TestFalse(TEXT("Record deleted before the restore"), IsFile(FArtifactLocalStore::RecordPath(Store.Target)));
-	TestFalse(TEXT("Nothing trusted after the restore"), FArtifactLocalStore::ReadTrustedRecord(ItemId, Store.Target).IsSet());
-
-	// With a target in place, the old copy is stale.
-	TestTrue(TEXT("Stale old copy saved"), SaveText(OldPath, TEXT("older bytes")));
-	CheckResult(*this, TEXT("Clean with a target"), FArtifactLocalStore::CleanStale(Store.Target, ShaA), EArtifactOutcome::Ok);
-	TestFalse(TEXT("Stale old copy deleted"), IsFile(OldPath));
-	TestEqualSensitive(TEXT("Target untouched"), LoadText(Store.Target), FString(TEXT("0123456789")));
 	return true;
 }
 
@@ -326,6 +317,18 @@ bool FArtifactLocalStorePartTest::RunTest(const FString& Parameters)
 	SaveText(PartA, TEXT("0123"));
 	TestTrue(TEXT("Part deleted"), FArtifactLocalStore::DeletePart(Target, ShaA));
 	TestFalse(TEXT("Part gone"), IsFile(PartA));
+
+	// The version is gone and no hash is known: every part goes, other files stay.
+	const FString PartB = FArtifactLocalStore::PartPath(Target, ShaB);
+	const FString OtherFile = Target + TEXT(".download.part");
+	SaveText(PartA, TEXT("0123"));
+	SaveText(PartB, TEXT("4567"));
+	TestTrue(TEXT("Part made read-only"), Disk().SetReadOnly(*PartB, true) && Disk().IsReadOnly(*PartB));
+	SaveText(OtherFile, TEXT("the user's own file"));
+	TestTrue(TEXT("All parts deleted"), FArtifactLocalStore::DeleteAllParts(Target));
+	TestFalse(TEXT("No part left"), FArtifactLocalStore::HasPart(Target, FString()));
+	TestTrue(TEXT("Other file left alone"), IsFile(OtherFile));
+	TestTrue(TEXT("Deleting all parts with none there is fine"), FArtifactLocalStore::DeleteAllParts(Target));
 	return true;
 }
 
@@ -350,8 +353,8 @@ bool FArtifactLocalStoreReplaceTest::RunTest(const FString& Parameters)
 	TestEqualSensitive(TEXT("Target after the first replace"), LoadText(Store.Target), FString(TEXT("old bytes")));
 	TestFalse(TEXT("Part gone after the first replace"), IsFile(PartB));
 
-	// Over the old file, with an old copy left by a crash.
-	SaveText(FArtifactLocalStore::OldPath(Store.Target), TEXT("older bytes"));
+	// Over a read-only old file.
+	TestTrue(TEXT("Target made read-only"), Disk().SetReadOnly(*Store.Target, true) && Disk().IsReadOnly(*Store.Target));
 	SaveText(PartA, TEXT("new bytes!!"));
 	if (!CheckResult(*this, TEXT("Second replace"), FArtifactLocalStore::Replace(Store.Target, MakeRecord(TEXT("1.2.1"), 11, ShaA)), EArtifactOutcome::Ok))
 	{
@@ -359,8 +362,6 @@ bool FArtifactLocalStoreReplaceTest::RunTest(const FString& Parameters)
 	}
 	TestEqualSensitive(TEXT("Target after the second replace"), LoadText(Store.Target), FString(TEXT("new bytes!!")));
 	TestFalse(TEXT("Part gone after the second replace"), IsFile(PartA));
-	TestFalse(TEXT("No old copy"), IsFile(FArtifactLocalStore::OldPath(Store.Target)));
-	TestFalse(TEXT("No record temp file"), IsFile(FArtifactLocalStore::RecordTempPath(Store.Target)));
 
 	const TOptional<FArtifactRecord> Record = FArtifactLocalStore::ReadTrustedRecord(ItemId, Store.Target);
 	if (TestTrue(TEXT("Record trusted after the second replace"), Record.IsSet()))
@@ -385,7 +386,6 @@ bool FArtifactLocalStoreTargetInUseTest::RunTest(const FString& Parameters)
 	}
 
 	const FTestFolder Store(TEXT("TargetInUse"));
-	const FString OldPath = FArtifactLocalStore::OldPath(Store.Target);
 	const FString PartA = FArtifactLocalStore::PartPath(Store.Target, ShaA);
 	const FArtifactRecord NewRecord = MakeRecord(TEXT("1.2.1"), 11, ShaA);
 
@@ -393,7 +393,17 @@ bool FArtifactLocalStoreTargetInUseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Old record written"), FArtifactLocalStore::WriteRecord(Store.Target, MakeRecord(TEXT("1.0.0"), 9, ShaB)));
 	SaveText(PartA, TEXT("new bytes!!"));
 
-	// The target held open: nothing moves.
+	const auto CheckNothingMoved = [this, &Store, &PartA](const FString& What)
+	{
+		TestEqualSensitive(*(What + TEXT(": the part is kept")), LoadText(PartA), FString(TEXT("new bytes!!")));
+		TestEqualSensitive(*(What + TEXT(": the old target stays")), LoadText(Store.Target), FString(TEXT("old bytes")));
+		const TOptional<FArtifactRecord> OldRecord = FArtifactLocalStore::ReadTrustedRecord(ItemId, Store.Target);
+		if (TestTrue(*(What + TEXT(": the old record is trusted")), OldRecord.IsSet()))
+		{
+			TestEqualSensitive(*(What + TEXT(": the old record's version")), OldRecord->Version, FString(TEXT("1.0.0")));
+		}
+	};
+
 	{
 		const TUniquePtr<IFileHandle> Held = HoldOpen(Store.Target);
 		if (!TestTrue(TEXT("Target held open"), Held.IsValid()))
@@ -404,16 +414,26 @@ bool FArtifactLocalStoreTargetInUseTest::RunTest(const FString& Parameters)
 		    *this, TEXT("Replace while the target is held open"), FArtifactLocalStore::Replace(Store.Target, NewRecord), EArtifactOutcome::TargetInUse
 		);
 	}
-	TestEqualSensitive(TEXT("The part is kept"), LoadText(PartA), FString(TEXT("new bytes!!")));
-	TestEqualSensitive(TEXT("The old target is still there"), LoadText(Store.Target), FString(TEXT("old bytes")));
-	TestFalse(TEXT("No old copy"), IsFile(OldPath));
-	const TOptional<FArtifactRecord> OldRecord = FArtifactLocalStore::ReadTrustedRecord(ItemId, Store.Target);
-	if (TestTrue(TEXT("The old record is still trusted"), OldRecord.IsSet()))
-	{
-		TestEqualSensitive(TEXT("The old record's version"), OldRecord->Version, FString(TEXT("1.0.0")));
-	}
+	CheckNothingMoved(TEXT("Held target"));
 
-	// The part held open: the target moves away, the part cannot move in, the old file comes back.
+#if PLATFORM_WINDOWS
+	// Delete sharing lets a rename of the target through, but not a replace.
+	{
+		const FHeldWithDeleteSharing Held(Store.Target);
+		if (!TestTrue(TEXT("Target held open with delete sharing"), Held.IsValid()))
+		{
+			return false;
+		}
+		CheckResult(
+		    *this,
+		    TEXT("Replace while the target is held open with delete sharing"),
+		    FArtifactLocalStore::Replace(Store.Target, NewRecord),
+		    EArtifactOutcome::TargetInUse
+		);
+	}
+	CheckNothingMoved(TEXT("Held target with delete sharing"));
+#endif
+
 	{
 		const TUniquePtr<IFileHandle> Held = HoldOpen(PartA);
 		if (!TestTrue(TEXT("Part held open"), Held.IsValid()))
@@ -422,24 +442,7 @@ bool FArtifactLocalStoreTargetInUseTest::RunTest(const FString& Parameters)
 		}
 		CheckResult(*this, TEXT("Replace while the part is held open"), FArtifactLocalStore::Replace(Store.Target, NewRecord), EArtifactOutcome::TargetInUse);
 	}
-	TestEqualSensitive(TEXT("The old file is back"), LoadText(Store.Target), FString(TEXT("old bytes")));
-	TestFalse(TEXT("No old copy left"), IsFile(OldPath));
-	TestEqualSensitive(TEXT("The part is kept after the held part"), LoadText(PartA), FString(TEXT("new bytes!!")));
-
-	// Only an old copy left by a crash, and the part held open: the old copy comes back as the target.
-	TestTrue(TEXT("Old copy left by a crash"), Disk().MoveFile(*OldPath, *Store.Target));
-	{
-		const TUniquePtr<IFileHandle> Held = HoldOpen(PartA);
-		if (!TestTrue(TEXT("Part held open with only an old copy"), Held.IsValid()))
-		{
-			return false;
-		}
-		CheckResult(
-		    *this, TEXT("Replace with only an old copy and the part held open"), FArtifactLocalStore::Replace(Store.Target, NewRecord), EArtifactOutcome::TargetInUse
-		);
-	}
-	TestEqualSensitive(TEXT("The old copy is back as the target"), LoadText(Store.Target), FString(TEXT("old bytes")));
-	TestFalse(TEXT("No old copy left after the held part"), IsFile(OldPath));
+	CheckNothingMoved(TEXT("Held part"));
 
 	// Once the files are let go, the same part goes in.
 	CheckResult(*this, TEXT("Replace once the files are closed"), FArtifactLocalStore::Replace(Store.Target, NewRecord), EArtifactOutcome::Ok);

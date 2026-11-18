@@ -43,19 +43,13 @@ public:
 	/** <TargetPath>.artifact */
 	static FString RecordPath(const FString& TargetPath);
 
-	/** <TargetPath>.artifact.tmp */
-	static FString RecordTempPath(const FString& TargetPath);
-
-	/** <TargetPath>.old */
-	static FString OldPath(const FString& TargetPath);
-
 	/** <TargetPath>.<first 8 of Sha256, lowercase>.part. Empty unless Sha256 starts with 8 hex. */
 	static FString PartPath(const FString& TargetPath, const FString& Sha256);
 
 	/** The record, if it can be read, is for ItemId and has the target's size on disk. */
 	static TOptional<FArtifactRecord> ReadTrustedRecord(const FString& ItemId, const FString& TargetPath);
 
-	/** Deletes stale files and other-hash parts, all kept for empty KeepSha256. Puts back a lone .old. */
+	/** Deletes parts with another hash, all kept for empty KeepSha256. Fails when a folder is in the way. */
 	static FArtifactResult CleanStale(const FString& TargetPath, const FString& KeepSha256);
 
 	/** True when a part for Sha256 is on disk. Empty Sha256: a part for any hash. */
@@ -67,9 +61,12 @@ public:
 	/** True when the part for Sha256 is gone or never existed. */
 	static bool DeletePart(const FString& TargetPath, const FString& Sha256);
 
-	/** Swaps in the verified part, then writes the record. Errors keep the old target and the part. */
+	/** Deletes the part of every hash, for when the version is gone. True when no part file is left. */
+	static bool DeleteAllParts(const FString& TargetPath);
+
+	/** Swaps in the verified part in one rename, then the record. Errors keep the old target and the part. */
 	static FArtifactResult Replace(const FString& TargetPath, const FArtifactRecord& Record);
 
-	/** Writes the record through its temp file and a rename. False when either fails. */
+	/** Writes the record. False when it cannot. */
 	static bool WriteRecord(const FString& TargetPath, const FArtifactRecord& Record);
 };
