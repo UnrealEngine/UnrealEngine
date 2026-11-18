@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Commandlets/GatherTextCommandletBase.h"
+#include "LocalizationStepTextLocalizationResource.h"
 #include "GenerateTextLocalizationResourceCommandlet.generated.h"
 
 /**
@@ -21,11 +22,22 @@ public:
 	virtual int32 Main(const FString& Params) override;
 	//~ End UCommandlet Interface
 
-	virtual EGatherTextCommandletPhase GetPhase() const override { return EGatherTextCommandletPhase::Compile; }
-	virtual bool CanParallelize() const override { return true; }
-	/** Writes only through WriteFileIfModified, so a dry run writes its _dryrun files. */
+	//~ Begin UGatherTextCommandletBase Interface, forwarded to the step that does the work
+	virtual EGatherTextCommandletPhase GetPhase() const override
+	{
+		return Step.GetPhase();
+	}
+	virtual bool CanParallelize() const override
+	{
+		return Step.CanParallelize();
+	}
 	virtual bool ShouldRunInDryRun(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const override
 	{
-		return true;
+		return Step.ShouldRunInDryRun();
 	}
+	//~ End UGatherTextCommandletBase Interface
+
+private:
+	/** Where the work is, so it can also run without an editor. */
+	UE::Localization::Pipeline::FTextLocalizationResourceStep Step;
 };

@@ -3,6 +3,7 @@
 #include "Commandlets/GatherTextCommandletBase.h"
 #include "GatherTextChangedFiles.h"
 #include "GatherTextLocRecord.h"
+#include "LocalizationConfigReader.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
@@ -48,41 +49,8 @@ static FAutoConsoleVariableRef CVarUseOrderedPathMatcher(
 FGatherTextDelegates::FGetAdditionalGatherPaths FGatherTextDelegates::GetAdditionalGatherPaths;
 FGatherTextDelegates::FGetAdditionalGatherPathsForContext FGatherTextDelegates::GetAdditionalGatherPathsForContext;
 
-const TCHAR* LexToString(EGatherTextCommandletPhase Phase)
-{
-#define GATHERTEXTPHASETOSTRING(PhaseName) case EGatherTextCommandletPhase::PhaseName: return TEXT(#PhaseName)
-	switch (Phase)
-	{
-		GATHERTEXTPHASETOSTRING(PreInitialize);
-		GATHERTEXTPHASETOSTRING(Initialize);
-		GATHERTEXTPHASETOSTRING(PostInitialize);
-		GATHERTEXTPHASETOSTRING(PreUpdateManifests);
-		GATHERTEXTPHASETOSTRING(UpdateManifests);
-		GATHERTEXTPHASETOSTRING(PostUpdateManifests);
-		GATHERTEXTPHASETOSTRING(PreUpdateArchives);
-		GATHERTEXTPHASETOSTRING(UpdateArchives);
-		GATHERTEXTPHASETOSTRING(PostUpdateArchives);
-		GATHERTEXTPHASETOSTRING(PreImport);
-		GATHERTEXTPHASETOSTRING(Import);
-		GATHERTEXTPHASETOSTRING(PostImport);
-		GATHERTEXTPHASETOSTRING(PreExport);
-		GATHERTEXTPHASETOSTRING(Export);
-		GATHERTEXTPHASETOSTRING(PostExport);
-		GATHERTEXTPHASETOSTRING(PreCompile);
-		GATHERTEXTPHASETOSTRING(Compile);
-		GATHERTEXTPHASETOSTRING(PostCompile);
-		GATHERTEXTPHASETOSTRING(PreFinalize);
-		GATHERTEXTPHASETOSTRING(Finalize);
-		GATHERTEXTPHASETOSTRING(PostFinalize);
-		GATHERTEXTPHASETOSTRING(Undefined);
-		default:
-			break;
-	}
-#undef GATHERTEXTPHASETOSTRING
-
-	checkf(false, TEXT("Unknown EGatherTextCommandletPhase!"));
-	return TEXT("Unknown");
-}
+// LexToString for the phase enum now lives with the enum, in the LocalizationPipeline module, and is
+// found by argument-dependent lookup.
 
 //////////////////////////////////////////////////////////////////////////
 //UGatherTextCommandletBase
@@ -214,20 +182,31 @@ bool UGatherTextCommandletBase::GetStringFromConfig( const TCHAR* Section, const
 
 void UGatherTextCommandletBase::ResolveLocalizationPath(FString& InOutPath)
 {
-	static const FString AbsoluteEnginePath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir()) / FString();
-	static const FString AbsoluteProjectPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()) / FString();
+	// One implementation for the commandlets and the pipeline's steps, so both resolve a config's paths the same way
+	UE::Localization::Pipeline::FConfigReader::ResolveLocalizationPath(InOutPath);
+}
 
-	InOutPath.ReplaceInline(TEXT("%LOCENGINEROOT%"), *AbsoluteEnginePath, ESearchCase::CaseSensitive);
-	InOutPath.ReplaceInline(TEXT("%LOCPROJECTROOT%"), *AbsoluteProjectPath, ESearchCase::CaseSensitive);
+UE::Localization::Pipeline::FStepContext UGatherTextCommandletBase::MakeStepContext(const FString& ConfigFilePath, const FString& SectionName,
+	const FString& Params, const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const
+{
+	UE::Localization::Pipeline::FStepContext Context(
+		UE::Localization::Pipeline::FConfigReader(ConfigFilePath, SectionName),
+		GatherManifestHelper.ToSharedRef());
+	Context.SourceControlInfo = SourceControlInfo;
+	Context.CommandletParams = Params;
+	Context.HostContext = EmbeddedContext;
+	Context.bIsRunningDryRun = IsDryRun(Switches);
+	Context.WorkspaceRevision = ParamVals.FindRef(WorkspaceRevisionParam);
 
-	if (FPaths::IsRelative(InOutPath))
+	if (const FString* TimeStampParamVal = ParamVals.Find(TEXT("TimeStamp")); TimeStampParamVal && !TimeStampParamVal->IsEmpty())
 	{
-		static const FString AbsoluteTargetPath = FPaths::ConvertRelativePathToFull(UGatherTextCommandletBase::GetProjectBasePath()) / FString();
-
-		InOutPath.InsertAt(0, AbsoluteTargetPath);
+		if (FDateTime Timestamp; FDateTime::Parse(*TimeStampParamVal, Timestamp))
+		{
+			Context.Timestamp = Timestamp;
+		}
 	}
 
-	FPaths::CollapseRelativeDirectories(InOutPath);
+	return Context;
 }
 
 bool UGatherTextCommandletBase::GetPathFromConfig( const TCHAR* Section, const TCHAR* Key, FString& OutValue, const FString& Filename )
@@ -425,6 +404,5 @@ bool UGatherTextCommandletBase::AddGatheredSourceText( const FLocKey& InNamespac
 
 const FString& UGatherTextCommandletBase::GetProjectBasePath()
 {
-	static const FString ProjectBasePath = FApp::HasProjectName() ? FPaths::ProjectDir() : FPaths::EngineDir();
-	return ProjectBasePath;
+	return UE::Localization::Pipeline::FConfigReader::GetProjectBasePath();
 }

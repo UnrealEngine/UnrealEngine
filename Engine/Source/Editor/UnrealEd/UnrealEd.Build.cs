@@ -79,6 +79,7 @@ public class UnrealEd : ModuleRules
 				"HTTP",
 				"AutomationController",
 				"Localization",
+				"LocalizationPipeline",
 				"NetworkFileSystem",
 				"UMG",
 				"NavigationSystem",

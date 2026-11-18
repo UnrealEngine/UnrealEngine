@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Commandlets/GatherTextCommandletBase.h"
+#include "LocalizationStepTextLocalizationReport.h"
 #include "GenerateTextLocalizationReportCommandlet.generated.h"
 
 UCLASS()
@@ -17,34 +18,22 @@ public:
 	virtual int32 Main(const FString& Params) override;
 	//~ End UCommandlet Interface
 
-	virtual EGatherTextCommandletPhase GetPhase() const override { return EGatherTextCommandletPhase::Finalize; }
-	virtual bool CanParallelize() const override { return true; }
-
-	/** Its reports go through WriteFileIfModified, so a dry run writes their _dryrun versions. */
+	//~ Begin UGatherTextCommandletBase Interface, forwarded to the step that does the work
+	virtual EGatherTextCommandletPhase GetPhase() const override
+	{
+		return Step.GetPhase();
+	}
+	virtual bool CanParallelize() const override
+	{
+		return Step.CanParallelize();
+	}
 	virtual bool ShouldRunInDryRun(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const override
 	{
-		return true;
+		return Step.ShouldRunInDryRun();
 	}
-private:
-	/**
-	 * Collects word count info and writes out a report.
-	 * @param SourcePath - Source path to localization files.
-	 * @param DestinationPath - The destination folder the report will be write to.
-	 * @return True if successful; false oterwise.
-	 */
-	bool ProcessWordCountReport(const FString& SourcePath, const FString& DestinationPath);
+	//~ End UGatherTextCommandletBase Interface
 
-	/**
-	 * Writes out a report representing localization conflicts.  These are conflicts where the namespace
-	 * and key match but the source text differs.
-	 * @param DestinationPath - The destination folder the report will be write to.
-	 * @return True if successful; false oterwise.
-	 */
-	bool ProcessConflictReport(const FString& DestinationPath);
-	
 private:
-	FString GatherTextConfigPath;
-	FString SectionName;
-	FString CmdlineTimeStamp;
-
+	/** Where the work is, so it can also run without an editor. */
+	UE::Localization::Pipeline::FTextLocalizationReportStep Step;
 };

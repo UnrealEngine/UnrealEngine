@@ -1,0 +1,60 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "LocalizationStepRegistry.h"
+
+#include "LocalizationStepPortableObject.h"
+#include "LocalizationStepTextLocalizationReport.h"
+#include "LocalizationStepTextLocalizationResource.h"
+
+namespace UE::Localization::Pipeline
+{
+
+namespace Private
+{
+	/** The CommandletClass values localization configs have always used, with the "Commandlet" suffix those configs
+	 * leave implicit, so a name reaching a host resolver is one it can look up. */
+	static const FName PortableObjectStepName = TEXT("InternationalizationExportCommandlet");
+	static const FName TextLocalizationResourceStepName = TEXT("GenerateTextLocalizationResourceCommandlet");
+	static const FName TextLocalizationReportStepName = TEXT("GenerateTextLocalizationReportCommandlet");
+
+	// Named for its registry rather than just "HostResolver": the vendor registry has one too, and a
+	// unity build puts both in one translation unit where two statics of that name collide.
+	static TFunction<TUniquePtr<IStep>(FName)> StepHostResolver;
+}
+
+TUniquePtr<IStep> FStepRegistry::Create(const FName CommandletClassName)
+{
+	if (CommandletClassName == Private::PortableObjectStepName)
+	{
+		return MakeUnique<FPortableObjectStep>();
+	}
+	if (CommandletClassName == Private::TextLocalizationResourceStepName)
+	{
+		return MakeUnique<FTextLocalizationResourceStep>();
+	}
+	if (CommandletClassName == Private::TextLocalizationReportStepName)
+	{
+		return MakeUnique<FTextLocalizationReportStep>();
+	}
+
+	// Anything else - the gather steps, and whatever a project has added - only exists when a host can
+	// supply it. A headless run deliberately gets nothing back rather than quietly skipping the step.
+	if (Private::StepHostResolver)
+	{
+		return Private::StepHostResolver(CommandletClassName);
+	}
+
+	return nullptr;
+}
+
+bool FStepRegistry::CanCreate(const FName CommandletClassName)
+{
+	return Create(CommandletClassName).IsValid();
+}
+
+void FStepRegistry::SetHostResolver(TFunction<TUniquePtr<IStep>(FName)> InResolver)
+{
+	Private::StepHostResolver = MoveTemp(InResolver);
+}
+
+}

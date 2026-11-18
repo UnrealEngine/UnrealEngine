@@ -1,0 +1,42 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "LocalizationStepPhase.h"
+#include "LocalizationSteps.h"
+
+#define UE_API LOCALIZATIONPIPELINE_API
+
+namespace UE::Localization::Pipeline
+{
+
+/**
+ * Compiles the manifest and archives into the runtime .locres and .locmeta files.
+ * The GenerateTextLocalizationResource commandlet forwards to it; needs no editor.
+ */
+class FTextLocalizationResourceStep : public IStep
+{
+public:
+	virtual EStepPhase GetPhase() const override
+	{
+		return EStepPhase::Compile;
+	}
+
+	virtual bool CanParallelize() const override
+	{
+		return true;
+	}
+
+	/** Compiling reads the archives and writes .locres and .locmeta, all of it through WriteFileIfModified. */
+	virtual bool ShouldRunInDryRun() const override
+	{
+		return true;
+	}
+
+	UE_API virtual bool Run(const FStepContext& Context) override;
+};
+
+}
+
+#undef UE_API

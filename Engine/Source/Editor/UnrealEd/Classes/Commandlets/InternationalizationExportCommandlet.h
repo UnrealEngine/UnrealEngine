@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Commandlets/GatherTextCommandletBase.h"
+#include "LocalizationStepPortableObject.h"
 #include "InternationalizationExportCommandlet.generated.h"
 
 /**
@@ -24,16 +25,23 @@ public:
 	virtual int32 Main(const FString& Params) override;
 	//~ End UCommandlet Interface
 
+	//~ Begin UGatherTextCommandletBase Interface, forwarded to the step that does the work
 	virtual bool ConfigurePhase(const FString& Params) override;
-	virtual EGatherTextCommandletPhase GetPhase() const override;
-	virtual bool CanParallelize() const override { return true; }
-	/** Writes only through WriteFileIfModified, so a dry run writes its _dryrun files. */
+	virtual EGatherTextCommandletPhase GetPhase() const override
+	{
+		return Step.GetPhase();
+	}
+	virtual bool CanParallelize() const override
+	{
+		return Step.CanParallelize();
+	}
 	virtual bool ShouldRunInDryRun(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const override
 	{
-		return true;
+		return Step.ShouldRunInDryRun();
 	}
+	//~ End UGatherTextCommandletBase Interface
 
 private:
-	bool bDoImport = false;
-	bool bDoExport = false;
+	/** Where the work is, so it can also run without an editor. */
+	UE::Localization::Pipeline::FPortableObjectStep Step;
 };
