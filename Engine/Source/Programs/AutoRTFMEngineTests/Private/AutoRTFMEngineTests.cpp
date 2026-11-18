@@ -120,6 +120,8 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 					"LogConfig off, "
 					"LogRHI off, "
 					"AutoRTFMEngineTests on\""));
+		CmdLineOverride += TEXT(" ");
+		CmdLineOverride += OriginalCmdLine;
 		FCommandLine::Set(ToCStr(CmdLineOverride));
 	}
 
@@ -156,6 +158,12 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	GEngine = TestEngine;
 
 	UE_LOGF(LogAutoRTFMEngineTests, Display, "AutoRTFMEngineTests");
+#if AUTORTFM_SANITIZER
+	UE_LOGF(LogAutoRTFMEngineTests, Display,
+		"AutoRTFM sanitizer: mode=%u, closed-write-callstacks=%u",
+		static_cast<uint32>(AutoRTFM::Sanitizer::GetMode()),
+		static_cast<uint32>(AutoRTFM::Sanitizer::RecordClosedWriteCallstacks()));
+#endif
 
 	bool TestsPassed = false;
 

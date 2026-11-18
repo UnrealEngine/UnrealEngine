@@ -26,16 +26,13 @@ FAutomationTestRunner::RunTests(const TCHAR* TestFilter)
 	TestFramework.GetValidTestNames(TestInfos);
 	int TestCount = TestInfos.Num();
 
-	if (TestCount <= 0)
-	{
-		return true;
-	}
-
 	// Stack walking doesn't work properly on Windows when omitting frame pointers. See WindowsPlatformStackWalk.cpp.
 	const bool bCaptureStack = TestFramework.GetCaptureStack();
 	TestFramework.SetCaptureStack(false);
 
 	bool AllPassed = true;
+	int32 PassedCount = 0;
+	int32 FailedCount = 0;
 
 	const double TestStartTime = FPlatformTime::Seconds();
 
@@ -55,6 +52,7 @@ FAutomationTestRunner::RunTests(const TCHAR* TestFilter)
 		}
 
 		constexpr int32 RoleIndex = 0;
+		UE_LOGF(LogAutoRTFMEngineTests, Display, "Running %ls", *TestFullPath);
 		TestFramework.StartTestByName(TestInfo.GetTestName(), RoleIndex);
         TestFramework.ExecuteLatentCommands();
 
@@ -78,6 +76,11 @@ FAutomationTestRunner::RunTests(const TCHAR* TestFilter)
 			}
 
 			AllPassed = false;
+			++FailedCount;
+		}
+		else
+		{
+			++PassedCount;
 		}
 	}
 
@@ -85,6 +88,12 @@ FAutomationTestRunner::RunTests(const TCHAR* TestFilter)
 
 	const double TestTime = TestEndTime - TestStartTime;
 	UE_LOGF(LogAutoRTFMEngineTests, Display, "Tests took %.3lf seconds to execute", TestTime);
+	UE_LOGF(LogAutoRTFMEngineTests, Display, "Tests: %d passed, %d failed", PassedCount, FailedCount);
+	if (PassedCount + FailedCount == 0)
+	{
+		UE_LOGF(LogAutoRTFMEngineTests, Error, "No tests matched the requested filter");
+		AllPassed = false;
+	}
 
 	TestFramework.SetCaptureStack(bCaptureStack);
 
