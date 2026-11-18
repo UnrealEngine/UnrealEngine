@@ -16,12 +16,15 @@
 
 #include "MeshPartitionDefinition.h"
 
+#include "PixelFormat.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
 #include "RHIResources.h"
+#include "RHIGlobals.h"
 #include "RHIStaticStates.h"
 #include "TextureResource.h"
+#include "Containers/Map.h"
 #include "Engine/Texture.h"
 #include "GameFramework/Actor.h"
 
@@ -45,25 +48,12 @@ const TCHAR* UPCGMeshTerrainSamplerDataInterface::GetClassName() const
 
 void UPCGMeshTerrainSamplerDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("MeshTerrain_GetLocalToWorld"))
-		.AddReturnType(EShaderFundamentalType::Float, 4, 4);
+	PCGMeshTerrainSampler::GetSectionLayoutFunctions(TEXT("MeshTerrain_"), OutFunctions);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("MeshTerrain_GetResolution"))
-		.AddReturnType(EShaderFundamentalType::Int, 2);
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("MeshTerrain_GetPointsPerTile"))
-		.AddReturnType(EShaderFundamentalType::Float);
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("MeshTerrain_GetCandidatesPerTile"))
-		.AddReturnType(EShaderFundamentalType::Uint);
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("MeshTerrain_GetSectionSeed"))
-		.AddReturnType(EShaderFundamentalType::Uint);
+		.SetName(TEXT("MeshTerrain_FindSectionAndPointIndex"))
+		.AddReturnType(EShaderFundamentalType::Uint, 2) // Section, point index within the section
+		.AddParam(EShaderFundamentalType::Uint); // InIndex
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("MeshTerrain_GetChannelUVAttributeId"))
@@ -78,27 +68,29 @@ void UPCGMeshTerrainSamplerDataInterface::GetSupportedInputs(TArray<FShaderFunct
 		.AddReturnType(EShaderFundamentalType::Uint);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("MeshTerrain_GetChannel"))
-		.AddReturnType(EShaderFundamentalType::Uint, 2)
-		.AddParam(EShaderFundamentalType::Uint); // InIndex
+		.SetName(TEXT("MeshTerrain_GetChannelAttributeId"))
+		.AddReturnType(EShaderFundamentalType::Uint)
+		.AddParam(EShaderFundamentalType::Uint); // InChannel
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("MeshTerrain_SampleChannel"))
 		.AddReturnType(EShaderFundamentalType::Float)
-		.AddParam(EShaderFundamentalType::Float, 2) // InUV
-		.AddParam(EShaderFundamentalType::Uint); // InSlice
+		.AddParam(EShaderFundamentalType::Uint) // InSection
+		.AddParam(EShaderFundamentalType::Uint) // InChannel
+		.AddParam(EShaderFundamentalType::Float, 2); // InUV
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGMeshTerrainSamplerDataInterfaceParameters,)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, ChannelTexture)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ChannelAttributes)
 	SHADER_PARAMETER_SAMPLER(SamplerState, ChannelSampler)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PackedSectionInfo)
 	SHADER_PARAMETER(uint32, NumChannels)
-	SHADER_PARAMETER(FMatrix44f, LocalToWorld)
-	SHADER_PARAMETER(FIntPoint, Resolution)
-	SHADER_PARAMETER(float, PointsPerTile)
-	SHADER_PARAMETER(uint32, CandidatesPerTile)
-	SHADER_PARAMETER(uint32, SectionSeed)
+	SHADER_PARAMETER(uint32, NumSampledSections)
+	SHADER_PARAMETER(uint32, SampledSectionsOffset)
+	SHADER_PARAMETER(uint32, ChannelAttributesOffset)
+	SHADER_PARAMETER(uint32, ChannelSlicesOffset)
+	SHADER_PARAMETER(uint32, ChannelResolutionsOffset)
+	SHADER_PARAMETER(FVector2f, InvChannelResolution)
 	SHADER_PARAMETER(int32, ChannelUVAttributeId)
 	SHADER_PARAMETER(int32, SurfaceNormalAttributeId)
 END_SHADER_PARAMETER_STRUCT()
@@ -112,29 +104,62 @@ void UPCGMeshTerrainSamplerDataInterface::GetHLSL(FString& OutHLSL, const FStrin
 {
 	const FString Source = TEXT(
 		"Texture2DArray<float4> {DataInterfaceName}_ChannelTexture;\n"
-		"ByteAddressBuffer {DataInterfaceName}_ChannelAttributes;\n"
 		"SamplerState {DataInterfaceName}_ChannelSampler;\n"
+		"ByteAddressBuffer {DataInterfaceName}_PackedSectionInfo;\n"
 		"uint {DataInterfaceName}_NumChannels;\n"
-		"float4x4 {DataInterfaceName}_LocalToWorld;\n"
-		"int2 {DataInterfaceName}_Resolution;\n"
-		"float {DataInterfaceName}_PointsPerTile;\n"
-		"uint {DataInterfaceName}_CandidatesPerTile;\n"
-		"uint {DataInterfaceName}_SectionSeed;\n"
+		"uint {DataInterfaceName}_NumSampledSections;\n"
+		"uint {DataInterfaceName}_SampledSectionsOffset;\n"
+		"uint {DataInterfaceName}_ChannelAttributesOffset;\n"
+		"uint {DataInterfaceName}_ChannelSlicesOffset;\n"
+		"uint {DataInterfaceName}_ChannelResolutionsOffset;\n"
+		"float2 {DataInterfaceName}_InvChannelResolution;\n"
 		"int {DataInterfaceName}_ChannelUVAttributeId;\n"
 		"int {DataInterfaceName}_SurfaceNormalAttributeId;\n"
 		"\n"
-		"float4x4 MeshTerrain_GetLocalToWorld_{DataInterfaceName}() { return {DataInterfaceName}_LocalToWorld; }\n"
-		"int2 MeshTerrain_GetResolution_{DataInterfaceName}() { return {DataInterfaceName}_Resolution; }\n"
-		"float MeshTerrain_GetPointsPerTile_{DataInterfaceName}() { return {DataInterfaceName}_PointsPerTile; }\n"
-		"uint MeshTerrain_GetCandidatesPerTile_{DataInterfaceName}() { return {DataInterfaceName}_CandidatesPerTile; }\n"
-		"uint MeshTerrain_GetSectionSeed_{DataInterfaceName}() { return {DataInterfaceName}_SectionSeed; }\n"
+		"\n"
+		"// Maps an index in the output point buffer back to the section that owns it, and to the point's index within that section.\n"
+		"// Sampled sections are stored as (section, first point) pairs in output order, so the owner is the last pair whose first point is at or before Index.\n"
+		"uint2 MeshTerrain_FindSectionAndPointIndex_{DataInterfaceName}(uint Index)\n"
+		"{\n"
+		"	uint Low = 0;\n"
+		"	uint High = {DataInterfaceName}_NumSampledSections;\n"
+		"	while (High - Low > 1u)\n"
+		"	{\n"
+		"		const uint Mid = (Low + High) / 2u;\n"
+		"		if ({DataInterfaceName}_PackedSectionInfo.Load(({DataInterfaceName}_SampledSectionsOffset + Mid * 2u + 1u) * 4u) <= Index)\n"
+		"		{\n"
+		"			Low = Mid;\n"
+		"		}\n"
+		"		else\n"
+		"		{\n"
+		"			High = Mid;\n"
+		"		}\n"
+		"	}\n"
+		"\n"
+		"	const uint2 SampledSection = {DataInterfaceName}_PackedSectionInfo.Load2(({DataInterfaceName}_SampledSectionsOffset + Low * 2u) * 4u);\n"
+		"	return uint2(SampledSection.x, Index - SampledSection.y);\n"
+		"}\n"
+		"\n"
 		"int MeshTerrain_GetChannelUVAttributeId_{DataInterfaceName}() { return {DataInterfaceName}_ChannelUVAttributeId; }\n"
 		"int MeshTerrain_GetSurfaceNormalAttributeId_{DataInterfaceName}() { return {DataInterfaceName}_SurfaceNormalAttributeId; }\n"
-		"\n"
 		"uint MeshTerrain_GetNumChannels_{DataInterfaceName}() { return {DataInterfaceName}_NumChannels; }\n"
-		"uint2 MeshTerrain_GetChannel_{DataInterfaceName}(uint Index) { return {DataInterfaceName}_ChannelAttributes.Load2(Index * 8u); }\n"
-		"float MeshTerrain_SampleChannel_{DataInterfaceName}(float2 UV, uint Slice) { return {DataInterfaceName}_ChannelTexture.SampleLevel({DataInterfaceName}_ChannelSampler, float3(UV, Slice), 0).r; }\n");
+		"uint MeshTerrain_GetChannelAttributeId_{DataInterfaceName}(uint Channel) { return {DataInterfaceName}_PackedSectionInfo.Load(({DataInterfaceName}_ChannelAttributesOffset + Channel) * 4u); }\n"
+		"\n"
+		"float MeshTerrain_SampleChannel_{DataInterfaceName}(uint Section, uint Channel, float2 UV)\n"
+		"{\n"
+		"	const uint Slice = {DataInterfaceName}_PackedSectionInfo.Load(({DataInterfaceName}_ChannelSlicesOffset + Section * {DataInterfaceName}_NumChannels + Channel) * 4u);\n"
+		"	if (Slice == 0xffffffffu)\n"
+		"	{\n"
+		"		return 0.0f;\n"
+		"	}\n"
+		"\n"
+		"	// The section's channels sit in the low corner of their slices. Clamping half a texel inside that region matches clamp addressing on the section's own channel texture.\n"
+		"	const float2 Resolution = asfloat({DataInterfaceName}_PackedSectionInfo.Load2(({DataInterfaceName}_ChannelResolutionsOffset + Section * 2u) * 4u));\n"
+		"	const float2 CombinedUV = clamp(UV * Resolution, 0.5f, Resolution - 0.5f) * {DataInterfaceName}_InvChannelResolution;\n"
+		"	return {DataInterfaceName}_ChannelTexture.SampleLevel({DataInterfaceName}_ChannelSampler, float3(CombinedUV, Slice), 0).r;\n"
+		"}\n");
 	OutHLSL += Source.Replace(TEXT("{DataInterfaceName}"), *InDataInterfaceName);
+	OutHLSL += PCGMeshTerrainSampler::GetSectionLayoutHLSL(TEXT("MeshTerrain_"), InDataInterfaceName, TEXT("PackedSectionInfo"));
 }
 
 UComputeDataProvider* UPCGMeshTerrainSamplerDataInterface::CreateDataProvider() const
@@ -145,48 +170,62 @@ UComputeDataProvider* UPCGMeshTerrainSamplerDataInterface::CreateDataProvider() 
 void UPCGMeshTerrainSamplerDataProvider::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	UPCGMeshTerrainSamplerDataProvider* This = CastChecked<UPCGMeshTerrainSamplerDataProvider>(InThis);
-	Collector.AddReferencedObject(This->ChannelTexture);
+
+	for (PCGMeshTerrainSampler::FSectionChannels& Channels : This->SectionChannels)
+	{
+		Collector.AddReferencedObject(Channels.Texture);
+	}
+
 	Super::AddReferencedObjects(InThis, Collector);
 }
 
-bool UPCGMeshTerrainSamplerDataProvider::InitializeChannels(const FPCGContext* Context, const UPCGMeshTerrainSamplerSettings* Settings, AActor* Actor)
+bool UPCGMeshTerrainSamplerDataProvider::InitializeChannels(const FPCGContext* InContext, const UPCGMeshTerrainSamplerSettings* InSettings, AActor* InActor, PCGMeshTerrainSampler::FSectionChannels& OutChannels)
 {
-	if (Settings->Channels.IsEmpty())
+	OutChannels.Slices.Init(INDEX_NONE, InSettings->Channels.Num());
+
+	if (InSettings->Channels.IsEmpty())
 	{
 		return true;
 	}
 
-	const UMeshPartitionDefinition* Definition = PCGMeshTerrainHelpers::GetMeshPartitionDefinition(Actor);
-	const TArray<uint8>* ChannelTable = PCGMeshTerrainHelpers::GetChannelTable(Actor);
+	if (!InActor)
+	{
+		return false;
+	}
+
+	const UMeshPartitionDefinition* Definition = PCGMeshTerrainHelpers::GetMeshPartitionDefinition(InActor);
+	const TArray<uint8>* ChannelTable = PCGMeshTerrainHelpers::GetChannelTable(InActor);
 
 	if (!Definition || !ChannelTable)
 	{
-		PCG_KERNEL_VALIDATION_ERR(Context, Settings, LOCTEXT("MissingChannelDefinition", "Cannot resolve terrain channels without a mesh partition definition and section channel table."));
+		PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(LOCTEXT("MissingChannelDefinition", "Cannot resolve terrain channels of section '{0}' without a mesh partition definition and section channel table."), FText::FromString(InActor->GetName())));
 		return false;
 	}
 
 	const TArray<FName> GlobalChannels = Definition->GetChannelNames();
 	bool bNeedsTexture = false;
 
-	for (const FPCGMeshTerrainSamplerChannel& Channel : Settings->Channels)
+	for (int32 ChannelIndex = 0; ChannelIndex < InSettings->Channels.Num(); ++ChannelIndex)
 	{
-		if (!GlobalChannels.Contains(Channel.ChannelName))
+		const FName ChannelName = InSettings->Channels[ChannelIndex].ChannelName;
+
+		if (!GlobalChannels.Contains(ChannelName))
 		{
-			PCG_KERNEL_VALIDATION_WARN(Context, Settings, FText::Format(LOCTEXT("UnknownChannel", "Terrain channel '{0}' is not defined for section '{1}'; its output attribute will be zero."), FText::FromName(Channel.ChannelName), FText::FromString(Actor->GetName())));
+			PCG_KERNEL_VALIDATION_WARN(InContext, InSettings, FText::Format(LOCTEXT("UnknownChannel", "Terrain channel '{0}' is not defined for section '{1}'; its output attribute will be zero."), FText::FromName(ChannelName), FText::FromString(InActor->GetName())));
 		}
 
-		const int32 Slice = PCGMeshTerrainHelpers::ResolveSliceForChannel(Channel.ChannelName, GlobalChannels, *ChannelTable);
-		ChannelSlices.Add(Slice);
+		const int32 Slice = PCGMeshTerrainHelpers::ResolveSliceForChannel(ChannelName, GlobalChannels, *ChannelTable);
+		OutChannels.Slices[ChannelIndex] = Slice;
 		bNeedsTexture |= Slice != INDEX_NONE;
 	}
 
 	if (bNeedsTexture)
 	{
-		ChannelTexture = PCGMeshTerrainHelpers::GetChannelTexture(Actor);
+		OutChannels.Texture = PCGMeshTerrainHelpers::GetChannelTexture(InActor);
 
-		if (!ChannelTexture)
+		if (!OutChannels.Texture)
 		{
-			PCG_KERNEL_VALIDATION_ERR(Context, Settings, LOCTEXT("MissingChannelTexture", "The section has active requested channels but no channel texture."));
+			PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(LOCTEXT("MissingChannelTexture", "Section '{0}' has active requested channels but no channel texture."), FText::FromString(InActor->GetName())));
 			return false;
 		}
 	}
@@ -194,18 +233,83 @@ bool UPCGMeshTerrainSamplerDataProvider::InitializeChannels(const FPCGContext* C
 	return true;
 }
 
-void UPCGMeshTerrainSamplerDataProvider::DisableChannels(int32 NumChannels)
+void UPCGMeshTerrainSamplerDataProvider::DisableChannels(PCGMeshTerrainSampler::FSectionChannels& InOutChannels)
 {
 	// Only restore if the flag is still set. If something else explicitly unpinned the texture while we were using it, preserve that intent rather than re-pinning.
-	if (bPinnedChannelMips && ChannelTexture && ChannelTexture->bForceMiplevelsToBeResident)
+	if (InOutChannels.bPinnedMips && InOutChannels.Texture && InOutChannels.Texture->bForceMiplevelsToBeResident)
 	{
-		ChannelTexture->bForceMiplevelsToBeResident = bPrevChannelForceMipsResident;
+		InOutChannels.Texture->bForceMiplevelsToBeResident = InOutChannels.bPrevForceMipsResident;
 	}
 
-	bPinnedChannelMips = false;
-	ChannelSlices.Init(INDEX_NONE, NumChannels);
-	ChannelTexture = nullptr;
-	ChannelTextureRHI = nullptr;
+	InOutChannels.bPinnedMips = false;
+	InOutChannels.Slices.Init(INDEX_NONE, InOutChannels.Slices.Num());
+	InOutChannels.Texture = nullptr;
+	InOutChannels.TextureRHI = nullptr;
+}
+
+void UPCGMeshTerrainSamplerDataProvider::BuildChannelCopies(const FPCGContext* InContext, const UPCGMeshTerrainSamplerSettings* InSettings)
+{
+	const int32 NumChannels = InSettings->Channels.Num();
+	CombinedSlices.Init(INDEX_NONE, SectionChannels.Num() * NumChannels);
+	Data.ChannelCopies.Reset();
+
+	FIntPoint CombinedResolution = FIntPoint(1, 1);
+	EPixelFormat CombinedFormat = PF_Unknown;
+	bool bWarnedFormatMismatch = false;
+	bool bExceededArrayLayers = false;
+
+	for (int32 SectionIndex = 0; SectionIndex < SectionChannels.Num() && !bExceededArrayLayers; ++SectionIndex)
+	{
+		PCGMeshTerrainSampler::FSectionChannels& Channels = SectionChannels[SectionIndex];
+
+		if (!Channels.TextureRHI)
+		{
+			continue;
+		}
+
+		const FRHITextureDesc& Desc = Channels.TextureRHI->GetDesc();
+
+		// Copies need matching formats. Channel textures are all built in the same format, so this only guards against unexpected content.
+		if (CombinedFormat == PF_Unknown)
+		{
+			CombinedFormat = Desc.Format;
+		}
+		else if (Desc.Format != CombinedFormat)
+		{
+			if (!bWarnedFormatMismatch)
+			{
+				PCG_KERNEL_VALIDATION_WARN(InContext, InSettings, LOCTEXT("ChannelFormatMismatch", "Some sections have channel textures in a different format and cannot be sampled together; their channel attributes will be zero."));
+				bWarnedFormatMismatch = true;
+			}
+
+			DisableChannels(Channels);
+			continue;
+		}
+
+		for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ++ChannelIndex)
+		{
+			const int32 SourceSlice = Channels.Slices[ChannelIndex];
+
+			if (SourceSlice == INDEX_NONE)
+			{
+				continue;
+			}
+
+			if (Data.ChannelCopies.Num() >= GMaxTextureArrayLayers)
+			{
+				PCG_KERNEL_VALIDATION_WARN(InContext, InSettings, LOCTEXT("TooManyChannelSlices", "The requested channels of the overlapping sections exceed the GPU texture array limit; the remaining channel attributes will be zero. Request fewer channels or partition the graph onto a smaller grid size."));
+				bExceededArrayLayers = true;
+				break;
+			}
+
+			CombinedSlices[SectionIndex * NumChannels + ChannelIndex] = Data.ChannelCopies.Num();
+			Data.ChannelCopies.Add({ Channels.TextureRHI, static_cast<uint32>(SourceSlice), static_cast<uint32>(Data.ChannelCopies.Num()) });
+			CombinedResolution = CombinedResolution.ComponentMax(Desc.Extent);
+		}
+	}
+
+	Data.CombinedChannelResolution = CombinedResolution;
+	Data.CombinedChannelFormat = CombinedFormat;
 }
 
 bool UPCGMeshTerrainSamplerDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding)
@@ -219,76 +323,121 @@ bool UPCGMeshTerrainSamplerDataProvider::PerformPreExecuteReadbacks_GameThread(U
 	const UPCGMeshTerrainSamplerSettings* Settings = CastChecked<UPCGMeshTerrainSamplerSettings>(Kernel->GetSettings());
 	FPCGContext::FSharedContext<FPCGContext> SharedContext(InBinding->GetContextHandle());
 	const FPCGContext* Context = SharedContext.Get();
+	const int32 NumChannels = Settings->Channels.Num();
 
-	// The tile count sizes the kernel output, so it must reach the CPU before data descriptions are computed. The tile list itself stays on the GPU.
+	// The tile counts size the kernel output, so they must reach the CPU before data descriptions are computed. The tile lists themselves stay on the GPU.
 	const int32 NumTilesDataIndex = InBinding->GetFirstInputDataIndex(Kernel, PCGMeshTerrainSampler::NumTilesPinLabel);
 	if (NumTilesDataIndex != INDEX_NONE && !InBinding->ReadbackInputDataToCPU(NumTilesDataIndex))
 	{
 		return false;
 	}
 
-	const TArray<int32> InputIndices = InBinding->GetPinInputDataIndices(Kernel, PCGPinConstants::DefaultInputLabel);
-	const UPCGMeshTerrainSectionData* Section = InputIndices.Num() == 1 ? Cast<UPCGMeshTerrainSectionData>(InBinding->GetInputDataCollection().TaggedData[InputIndices[0]].Data) : nullptr;
-	AActor* Actor = Section ? Section->GetSectionActor() : nullptr;
-
 	if (!bHasLayout)
 	{
-		// The analysis kernel already reported why a section cannot be sampled.
-		const TOptional<PCGMeshTerrainSampler::FSectionLayout> Layout = PCGMeshTerrainSampler::ComputeSectionLayout(InBinding, Kernel, /*bLogErrors=*/false);
+		// The analysis kernel already reported why sections cannot be sampled.
+		Data.Layout = PCGMeshTerrainSampler::ComputeSamplerLayout(InBinding, Kernel, /*bLogErrors=*/false);
+		bHasLayout = true;
 
-		if (!Layout)
+		if (Data.Layout.IsEmpty())
 		{
 			bComplete = true;
 			return true;
 		}
 
-		Data.Layout = *Layout;
-		bHasLayout = true;
-
 		const UPCGRawBufferData* NumTilesData = NumTilesDataIndex != INDEX_NONE ? Cast<UPCGRawBufferData>(InBinding->GetInputDataCollection().TaggedData[NumTilesDataIndex].Data) : nullptr;
-		const uint64 NumSelectedTiles = NumTilesData && NumTilesData->GetNumUint32s() > 0 ? NumTilesData->GetConstData()[0] : 0;
+		const TConstArrayView<uint32> NumTilesPerSection = NumTilesData ? MakeConstArrayView(NumTilesData->GetConstData()) : TConstArrayView<uint32>();
+
+		// The counts were written for the sections the analysis kernel laid out, so a different number means a section became invalid in between. Nothing is sampled then.
+		if (NumTilesData && NumTilesPerSection.Num() != Data.Layout.Sections.Num())
+		{
+			PCG_KERNEL_VALIDATION_WARN(Context, Settings, LOCTEXT("SectionsChanged", "Mesh terrain sections changed while they were being sampled, so no points were generated. Generate again to sample them."));
+		}
 
 		// The kernel drops its output in this case, since data descriptions cannot report errors.
-		if (NumSelectedTiles * Layout->CandidatesPerTile > MAX_int32)
+		if (!PCGMeshTerrainSampler::GetSampledSections(Data.Layout, NumTilesPerSection, SampledSections))
 		{
 			PCG_KERNEL_VALIDATION_ERR(Context, Settings, LOCTEXT("TooManyPoints", "Mesh terrain sample count exceeds the supported range. Reduce density or generation bounds."));
+		}
+
+		SectionChannels.SetNum(Data.Layout.Sections.Num());
+
+		for (PCGMeshTerrainSampler::FSectionChannels& Channels : SectionChannels)
+		{
+			Channels.Slices.Init(INDEX_NONE, NumChannels);
 		}
 	}
 
 	if (!bChannelsInitialized)
 	{
-		if (!InitializeChannels(Context, Settings, Actor))
+		for (const PCGMeshTerrainSampler::FSampledSection& SampledSection : SampledSections)
 		{
-			DisableChannels(Settings->Channels.Num());
+			const int32 InputIndex = Data.Layout.Sections[SampledSection.SectionIndex].InputDataIndex;
+			const UPCGMeshTerrainSectionData* Section = Cast<UPCGMeshTerrainSectionData>(InBinding->GetInputDataCollection().TaggedData[InputIndex].Data);
+			PCGMeshTerrainSampler::FSectionChannels& Channels = SectionChannels[SampledSection.SectionIndex];
+
+			if (!InitializeChannels(Context, Settings, Section ? Section->GetSectionActor() : nullptr, Channels))
+			{
+				DisableChannels(Channels);
+			}
 		}
 
 		bChannelsInitialized = true;
 	}
 
-	if (UTexture* Texture = ChannelTexture.Get())
+	bool bAllTexturesReady = true;
+
+	for (PCGMeshTerrainSampler::FSectionChannels& Channels : SectionChannels)
 	{
-		// The sampler reads mip 0, so pin every mip resident until the compute graph has dispatched. The saved value is restored when the channels are disabled or transient resources are released.
-		if (!bPinnedChannelMips)
+		UTexture* Texture = Channels.Texture.Get();
+
+		if (!Texture || Channels.TextureRHI)
 		{
-			bPrevChannelForceMipsResident = Texture->bForceMiplevelsToBeResident;
+			continue;
+		}
+
+		// The sampler reads mip 0, so pin every mip resident until the compute graph has dispatched. The saved value is restored when the channels are disabled or transient resources are released.
+		if (!Channels.bPinnedMips)
+		{
+			Channels.bPrevForceMipsResident = Texture->bForceMiplevelsToBeResident;
 			Texture->bForceMiplevelsToBeResident = true;
-			bPinnedChannelMips = true;
+			Channels.bPinnedMips = true;
 		}
 
 		if (!PCGMeshTerrainHelpers::IsTextureFullyStreamedIn(Texture))
 		{
-			return false;
+			bAllTexturesReady = false;
+			continue;
 		}
 
-		ChannelTextureRHI = Texture->GetResource()->GetTextureRHI();
-		if (!ChannelTextureRHI || ChannelTextureRHI->GetDesc().Dimension != ETextureDimension::Texture2DArray
-			|| ChannelSlices.ContainsByPredicate([this](int32 Slice)
+		Channels.TextureRHI = Texture->GetResource()->GetTextureRHI();
+		if (!Channels.TextureRHI || Channels.TextureRHI->GetDesc().Dimension != ETextureDimension::Texture2DArray
+			|| Channels.Slices.ContainsByPredicate([&Channels](int32 Slice)
 			{
-				return Slice != INDEX_NONE && Slice >= ChannelTextureRHI->GetDesc().ArraySize;
+				return Slice != INDEX_NONE && Slice >= Channels.TextureRHI->GetDesc().ArraySize;
 			}))
 		{
-			PCG_KERNEL_VALIDATION_ERR(Context, Settings, LOCTEXT("InvalidChannelTexture", "The section channel texture array does not contain the requested channel slices."));
-			DisableChannels(Settings->Channels.Num());
+			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("InvalidChannelTexture", "The channel texture array '{0}' does not contain the requested channel slices."), FText::FromName(Texture->GetFName())));
+			DisableChannels(Channels);
+		}
+	}
+
+	if (!bAllTexturesReady)
+	{
+		return false;
+	}
+
+	BuildChannelCopies(Context, Settings);
+
+	// Every copy takes a slice as large as the largest channel texture, so many sections or channels can outgrow GPU memory. Without a sampled section the graph does not run.
+	if (!Data.ChannelCopies.IsEmpty())
+	{
+		const uint64 CombinedChannelBytes = GPixelFormats[Data.CombinedChannelFormat].Get2DImageSizeInBytes(Data.CombinedChannelResolution.X, Data.CombinedChannelResolution.Y) * Data.ChannelCopies.Num();
+
+		if (PCGComputeHelpers::IsBufferSizeTooLarge(CombinedChannelBytes, /*bInLogError=*/false))
+		{
+			PCG_KERNEL_VALIDATION_ERR(Context, Settings, LOCTEXT("ChannelsTooLarge", "The requested channels of the overlapping mesh terrain sections need more GPU memory than is available. Request fewer channels or partition the graph onto a smaller grid size."));
+			Data.ChannelCopies.Reset();
+			SampledSections.Reset();
 		}
 	}
 
@@ -298,10 +447,11 @@ bool UPCGMeshTerrainSamplerDataProvider::PerformPreExecuteReadbacks_GameThread(U
 
 bool UPCGMeshTerrainSamplerDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
 {
-	if (!bHasLayout)
+	if (!bHasLayout || Data.Layout.IsEmpty())
 	{
 		return true;
 	}
+
 	const UPCGComputeKernel* Kernel = GetProducerKernel();
 	const UPCGMeshTerrainSamplerSettings* Settings = CastChecked<UPCGMeshTerrainSamplerSettings>(Kernel->GetSettings());
 	const TSharedPtr<const FPCGDataCollectionDesc> Description = InBinding->GetCachedKernelPinDataDesc(Kernel, PCGPinConstants::DefaultOutputLabel, false);
@@ -311,8 +461,13 @@ bool UPCGMeshTerrainSamplerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 		return true;
 	}
 
-	check(Description->GetDataDescriptions().Num() == 1);
+	// The kernel computes its output description from the same tile counts, a single point data for all sampled sections.
+	if (!ensure(Description->GetDataDescriptions().Num() == 1))
+	{
+		return true;
+	}
 
+	// Every point data has the same attributes, so their IDs can be taken from the first.
 	const FPCGDataDesc& PointDescription = Description->GetDataDescriptions()[0];
 
 	auto GetAttributeId = [&PointDescription](FName Name) -> int32
@@ -327,9 +482,11 @@ bool UPCGMeshTerrainSamplerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 		return INDEX_NONE;
 	};
 
-	Data.ChannelAttributes.Reset();
 	Data.ChannelUVAttributeId = Settings->bOutputChannelUV ? GetAttributeId(Settings->ChannelUVAttributeName) : INDEX_NONE;
 	Data.SurfaceNormalAttributeId = Settings->bOutputSurfaceNormal ? GetAttributeId(Settings->SurfaceNormalAttributeName) : INDEX_NONE;
+
+	TArray<int32> ChannelIndices;
+	TArray<int32> ChannelAttributeIds;
 
 	for (int32 ChannelIndex = 0; ChannelIndex < Settings->Channels.Num(); ++ChannelIndex)
 	{
@@ -341,11 +498,56 @@ bool UPCGMeshTerrainSamplerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 			continue;
 		}
 
-		Data.ChannelAttributes.Add(static_cast<uint32>(ChannelSlices[ChannelIndex]));
-		Data.ChannelAttributes.Add(static_cast<uint32>(AttributeId));
+		ChannelIndices.Add(ChannelIndex);
+		ChannelAttributeIds.Add(AttributeId);
+	}
+
+	const int32 NumSettingsChannels = Settings->Channels.Num();
+	TArray<uint32>& PackedSectionInfo = Data.PackedSectionInfo;
+	PackedSectionInfo = PCGMeshTerrainSampler::PackSectionLayouts(Data.Layout);
+
+	Data.NumSampledSections = static_cast<uint32>(SampledSections.Num());
+	Data.SampledSectionsOffset = static_cast<uint32>(PackedSectionInfo.Num());
+	uint32 FirstPoint = 0;
+	for (const PCGMeshTerrainSampler::FSampledSection& SampledSection : SampledSections)
+	{
+		PackedSectionInfo.Add(static_cast<uint32>(SampledSection.SectionIndex));
+		PackedSectionInfo.Add(FirstPoint);
+		FirstPoint += static_cast<uint32>(SampledSection.NumPoints);
+	}
+
+	Data.ChannelAttributesOffset = static_cast<uint32>(PackedSectionInfo.Num());
+	for (const int32 AttributeId : ChannelAttributeIds)
+	{
+		PackedSectionInfo.Add(static_cast<uint32>(AttributeId));
+	}
+
+	Data.NumChannels = static_cast<uint32>(ChannelIndices.Num());
+	Data.ChannelSlicesOffset = static_cast<uint32>(PackedSectionInfo.Num());
+	for (int32 SectionIndex = 0; SectionIndex < SectionChannels.Num(); ++SectionIndex)
+	{
+		for (const int32 ChannelIndex : ChannelIndices)
+		{
+			const int32 CombinedSlice = CombinedSlices.IsValidIndex(SectionIndex * NumSettingsChannels + ChannelIndex) ? CombinedSlices[SectionIndex * NumSettingsChannels + ChannelIndex] : INDEX_NONE;
+			PackedSectionInfo.Add(CombinedSlice != INDEX_NONE ? static_cast<uint32>(CombinedSlice) : 0xffffffffu);
+		}
+	}
+
+	Data.ChannelResolutionsOffset = static_cast<uint32>(PackedSectionInfo.Num());
+	for (const PCGMeshTerrainSampler::FSectionChannels& Channels : SectionChannels)
+	{
+		const FIntPoint Extent = Channels.TextureRHI ? Channels.TextureRHI->GetDesc().Extent : FIntPoint(1, 1);
+		PackedSectionInfo.Add(FMath::AsUInt(static_cast<float>(Extent.X)));
+		PackedSectionInfo.Add(FMath::AsUInt(static_cast<float>(Extent.Y)));
 	}
 
 	return true;
+}
+
+bool UPCGMeshTerrainSamplerDataProvider::ShouldExecute(const UPCGDataBinding* InBinding) const
+{
+	// Without a sampled section the kernel has no output, and with an empty layout its tile coordinates input was never written, so the graph must not run.
+	return !SampledSections.IsEmpty();
 }
 
 FComputeDataProviderRenderProxy* UPCGMeshTerrainSamplerDataProvider::GetRenderProxy()
@@ -355,8 +557,15 @@ FComputeDataProviderRenderProxy* UPCGMeshTerrainSamplerDataProvider::GetRenderPr
 
 void UPCGMeshTerrainSamplerDataProvider::ReleaseTransientResources(const TCHAR* InReason)
 {
-	DisableChannels(/*NumChannels=*/0);
+	for (PCGMeshTerrainSampler::FSectionChannels& Channels : SectionChannels)
+	{
+		DisableChannels(Channels);
+	}
+
 	Data = {};
+	SampledSections.Reset();
+	SectionChannels.Reset();
+	CombinedSlices.Reset();
 	bHasLayout = false;
 	bChannelsInitialized = false;
 	bComplete = false;
@@ -376,7 +585,6 @@ void UPCGMeshTerrainSamplerDataProvider::BeginDestroy()
 
 FPCGMeshTerrainSamplerDataProviderProxy::FPCGMeshTerrainSamplerDataProviderProxy(const UPCGMeshTerrainSamplerDataProvider& Provider)
 	: Data(Provider.Data)
-	, ChannelTexture(Provider.ChannelTextureRHI)
 {
 }
 
@@ -387,29 +595,60 @@ bool FPCGMeshTerrainSamplerDataProviderProxy::IsValid(const FValidationData& InV
 
 void FPCGMeshTerrainSamplerDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, const FAllocationData& InAllocationData)
 {
-	ChannelTextureRDG = ChannelTexture ? RegisterExternalTexture(GraphBuilder, ChannelTexture.GetReference(), TEXT("PCGMeshTerrainSampler.Channels")) : GSystemTextures.GetBlackArrayDummy(GraphBuilder);
+	if (!Data.ChannelCopies.IsEmpty())
+	{
+		// Regions outside each copy are never written, and the shader never reads them since it clamps to the copied region.
+		const FRDGTextureDesc Desc = FRDGTextureDesc::Create2DArray(Data.CombinedChannelResolution, Data.CombinedChannelFormat, FClearValueBinding::None, TexCreate_ShaderResource, Data.ChannelCopies.Num());
+		ChannelTextureRDG = GraphBuilder.CreateTexture(Desc, TEXT("PCGMeshTerrainSampler.Channels"));
 
-	const uint32 Dummy[] = { 0u, 0u };
-	const TConstArrayView<uint32> Attributes = Data.ChannelAttributes.IsEmpty() ? MakeConstArrayView(Dummy) : MakeConstArrayView(Data.ChannelAttributes);
-	ChannelAttributesSRV = GraphBuilder.CreateSRV(CreateByteAddressBuffer(GraphBuilder, TEXT("PCGMeshTerrainSampler.ChannelAttributes"), Attributes));
+		RDG_EVENT_SCOPE(GraphBuilder, "PCGMeshTerrainCombineChannels");
+
+		// Sections usually contribute several channels from the same texture, which must only be registered once.
+		TMap<FRHITexture*, FRDGTextureRef> SourceTextures;
+
+		for (const PCGMeshTerrainSampler::FChannelCopy& Copy : Data.ChannelCopies)
+		{
+			FRDGTextureRef& Source = SourceTextures.FindOrAdd(Copy.Source.GetReference());
+			if (!Source)
+			{
+				Source = RegisterExternalTexture(GraphBuilder, Copy.Source.GetReference(), TEXT("PCGMeshTerrainSampler.SectionChannels"));
+			}
+
+			FRHICopyTextureInfo CopyInfo;
+			CopyInfo.Size = FIntVector(Copy.Source->GetDesc().Extent.X, Copy.Source->GetDesc().Extent.Y, 1);
+			CopyInfo.SourceSliceIndex = Copy.SourceSlice;
+			CopyInfo.DestSliceIndex = Copy.DestSlice;
+			CopyInfo.NumSlices = 1;
+			AddCopyTexturePass(GraphBuilder, Source, ChannelTextureRDG, CopyInfo);
+		}
+	}
+	else
+	{
+		ChannelTextureRDG = GSystemTextures.GetBlackArrayDummy(GraphBuilder);
+	}
+
+	const uint32 Dummy[] = { 0u };
+	const TConstArrayView<uint32> PackedSectionInfo = Data.PackedSectionInfo.IsEmpty() ? MakeConstArrayView(Dummy) : MakeConstArrayView(Data.PackedSectionInfo);
+	PackedSectionInfoSRV = GraphBuilder.CreateSRV(CreateByteAddressBuffer(GraphBuilder, TEXT("PCGMeshTerrainSampler.PackedSectionInfo"), PackedSectionInfo));
 }
 
 void FPCGMeshTerrainSamplerDataProviderProxy::GatherDispatchData(const FDispatchData& InDispatchData)
 {
-	const PCGMeshTerrainSampler::FSectionLayout& Layout = Data.Layout;
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
+	const FVector2f InvChannelResolution(1.0f / Data.CombinedChannelResolution.X, 1.0f / Data.CombinedChannelResolution.Y);
 
 	for (FParameters& Parameters : ParameterArray)
 	{
 		Parameters.ChannelTexture = ChannelTextureRDG;
-		Parameters.ChannelAttributes = ChannelAttributesSRV;
 		Parameters.ChannelSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI();
-		Parameters.NumChannels = Data.ChannelAttributes.Num() / 2;
-		Parameters.LocalToWorld = Layout.LocalToWorld;
-		Parameters.Resolution = Layout.Resolution;
-		Parameters.PointsPerTile = Layout.PointsPerTile;
-		Parameters.CandidatesPerTile = Layout.CandidatesPerTile;
-		Parameters.SectionSeed = Layout.SectionSeed;
+		Parameters.PackedSectionInfo = PackedSectionInfoSRV;
+		Parameters.NumChannels = Data.NumChannels;
+		Parameters.NumSampledSections = Data.NumSampledSections;
+		Parameters.SampledSectionsOffset = Data.SampledSectionsOffset;
+		Parameters.ChannelAttributesOffset = Data.ChannelAttributesOffset;
+		Parameters.ChannelSlicesOffset = Data.ChannelSlicesOffset;
+		Parameters.ChannelResolutionsOffset = Data.ChannelResolutionsOffset;
+		Parameters.InvChannelResolution = InvChannelResolution;
 		Parameters.ChannelUVAttributeId = Data.ChannelUVAttributeId;
 		Parameters.SurfaceNormalAttributeId = Data.SurfaceNormalAttributeId;
 	}

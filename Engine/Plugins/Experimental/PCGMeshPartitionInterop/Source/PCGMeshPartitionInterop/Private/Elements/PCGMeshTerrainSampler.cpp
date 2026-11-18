@@ -50,7 +50,7 @@ void UPCGMeshTerrainSamplerSettings::CreateKernels(FPCGGPUCompilationContext& In
 TArray<FPCGPinProperties> UPCGMeshTerrainSamplerSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> Pins;
-	Pins.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, FPCGDataTypeInfoMeshTerrainSection::AsId(), /*bAllowMultipleConnections=*/false, /*bAllowMultipleData=*/false).SetRequiredPin();
+	Pins.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, FPCGDataTypeInfoMeshTerrainSection::AsId(), /*bAllowMultipleConnections=*/false, /*bAllowMultipleData=*/true).SetRequiredPin();
 	return Pins;
 }
 

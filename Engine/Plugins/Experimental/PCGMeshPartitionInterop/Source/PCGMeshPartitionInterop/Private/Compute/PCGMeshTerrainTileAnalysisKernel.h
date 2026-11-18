@@ -9,7 +9,7 @@
 
 namespace UE::MeshPartition
 {
-/** Bakes the positions of a mesh terrain section and compacts the tiles that overlap the generation bounds into a list on the GPU. */
+/** Bakes the positions of mesh terrain sections into a positions array and compacts the tiles that overlap the generation bounds into per-section lists on the GPU. */
 UCLASS()
 class UPCGMeshTerrainTileAnalysisKernel : public UPCGComputeKernel
 {

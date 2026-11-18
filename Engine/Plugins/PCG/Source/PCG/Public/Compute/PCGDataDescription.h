@@ -165,9 +165,9 @@ public:
 	FPCGDataDesc() = default;
 	PCG_API FPCGDataDesc(FPCGDataTypeIdentifier InType, int32 InElementCount);
 	PCG_API FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntPoint InElementCount);
-	FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntVector3 InElementCount);
-	FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntVector4 InElementCount);
-	FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBinding* InBinding);
+	PCG_API FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntVector3 InElementCount);
+	PCG_API FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntVector4 InElementCount);
+	PCG_API FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBinding* InBinding);
 
 	bool HasElementsMetadataDomainAttributes() const;
 

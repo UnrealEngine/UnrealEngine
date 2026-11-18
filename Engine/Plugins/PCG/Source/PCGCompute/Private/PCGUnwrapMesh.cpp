@@ -202,7 +202,7 @@ namespace PCGUnwrapMesh
 		TShaderMapRef<FPCGUnwrapMeshPS> PixelShader(ShaderMap, PermutationVector);
 
 		FPCGUnwrapMeshPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPCGUnwrapMeshPS::FParameters>();
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::EClear);
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, Params.bClearOutput ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad, /*InMipIndex=*/0, Params.OutputArraySlice);
 
 		// Meshes can differ in UV precision, UV channel count and tangent precision, so each needs its own declaration.
 		TArray<FVertexDeclarationRHIRef> VertexDecls;

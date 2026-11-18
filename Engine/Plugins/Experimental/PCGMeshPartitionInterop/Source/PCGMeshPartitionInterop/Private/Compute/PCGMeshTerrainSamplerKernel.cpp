@@ -9,6 +9,7 @@
 #include "Compute/PCGMeshTerrainSamplerDataInterface.h"
 #include "Compute/Data/PCGRawBufferData.h"
 #include "Data/PCGMeshTerrainSectionData.h"
+#include "Data/PCGTexture2DArrayData.h"
 #include "Elements/PCGMeshTerrainSampler.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Metadata/PCGMetadataAttribute.h"
@@ -85,25 +86,34 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMeshTerrainSamplerKernel::ComputeOu
 
 	TSharedPtr<FPCGDataCollectionDesc> Description = FPCGDataCollectionDesc::MakeShared();
 
-	const TOptional<PCGMeshTerrainSampler::FSectionLayout> Layout = PCGMeshTerrainSampler::ComputeSectionLayout(InBinding, this, /*bLogErrors=*/false);
+	const PCGMeshTerrainSampler::FSamplerLayout Layout = PCGMeshTerrainSampler::ComputeSamplerLayout(InBinding, this, /*bLogErrors=*/false);
 
-	if (!Layout)
+	if (Layout.IsEmpty())
 	{
 		return Description;
 	}
 
-	// The data provider reads the tile count back before data descriptions are computed.
+	// The data provider reads the tile counts back before data descriptions are computed.
 	const int32 NumTilesDataIndex = InBinding->GetFirstInputDataIndex(this, PCGMeshTerrainSampler::NumTilesPinLabel);
 	const UPCGRawBufferData* NumTilesData = NumTilesDataIndex != INDEX_NONE ? Cast<UPCGRawBufferData>(InBinding->GetInputDataCollection().TaggedData[NumTilesDataIndex].Data) : nullptr;
-	const int64 NumSelectedTiles = NumTilesData && NumTilesData->GetNumUint32s() > 0 ? NumTilesData->GetConstData()[0] : 0;
-	const int64 NumCandidates = NumSelectedTiles * Layout->CandidatesPerTile;
+	const TConstArrayView<uint32> NumTilesPerSection = NumTilesData ? MakeConstArrayView(NumTilesData->GetConstData()) : TConstArrayView<uint32>();
 
-	if (NumCandidates == 0 || NumCandidates > MAX_int32)
+	// The data provider reports the error when the sample count is out of range, since data descriptions cannot.
+	TArray<PCGMeshTerrainSampler::FSampledSection> SampledSections;
+	PCGMeshTerrainSampler::GetSampledSections(Layout, NumTilesPerSection, SampledSections);
+
+	if (SampledSections.IsEmpty())
 	{
 		return Description;
 	}
 
-	FPCGDataDesc& Data = Description->GetDataDescriptionsMutable().Emplace_GetRef(EPCGDataType::Point, static_cast<int32>(NumCandidates));
+	int32 NumPoints = 0;
+	for (const PCGMeshTerrainSampler::FSampledSection& SampledSection : SampledSections)
+	{
+		NumPoints += SampledSection.NumPoints;
+	}
+
+	FPCGDataDesc& Data = Description->GetDataDescriptionsMutable().Emplace_GetRef(EPCGDataType::Point, NumPoints);
 	Data.AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Density | EPCGPointNativeProperties::Seed);
 
 	TArray<FPCGKernelAttributeKey> Attributes;
@@ -114,10 +124,11 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMeshTerrainSamplerKernel::ComputeOu
 		Data.AddAttribute(Attribute, InBinding);
 	}
 
-	const int32 InputIndex = InBinding->GetFirstInputDataIndex(this, PCGPinConstants::DefaultInputLabel);
-
-	if (InBinding->GetInputDataCollection().TaggedData.IsValidIndex(InputIndex))
+	// The points of every section share one data, so it carries the tags of every section that contributes points, as a merge of per-section outputs would.
+	for (const PCGMeshTerrainSampler::FSampledSection& SampledSection : SampledSections)
 	{
+		const int32 InputIndex = Layout.Sections[SampledSection.SectionIndex].InputDataIndex;
+
 		for (const FString& Tag : InBinding->GetInputDataCollection().TaggedData[InputIndex].Tags)
 		{
 			const int32 StringKey = InBinding->GetStringTable().IndexOfByKey(Tag);
@@ -140,8 +151,8 @@ int UPCGMeshTerrainSamplerKernel::ComputeThreadCount(const UPCGDataBinding* InBi
 
 void UPCGMeshTerrainSamplerKernel::GetInputPins(TArray<FPCGPinProperties>& OutPins) const
 {
-	OutPins.Emplace(PCGPinConstants::DefaultInputLabel, FPCGDataTypeInfoMeshTerrainSection::AsId(), false, false);
-	OutPins.Emplace(PCGMeshTerrainSampler::PositionsPinLabel, EPCGDataType::BaseTexture, /*bAllowMultipleConnections=*/false, /*bAllowMultipleData=*/false);
+	OutPins.Emplace(PCGPinConstants::DefaultInputLabel, FPCGDataTypeInfoMeshTerrainSection::AsId(), /*bAllowMultipleConnections=*/false, /*bAllowMultipleData=*/true);
+	OutPins.Emplace(PCGMeshTerrainSampler::PositionsPinLabel, FPCGDataTypeInfoTexture2DArray::AsId(), /*bAllowMultipleConnections=*/false, /*bAllowMultipleData=*/false);
 	OutPins.Emplace(PCGMeshTerrainSampler::TileCoordsPinLabel, FPCGDataTypeInfoRawBuffer::AsId(), /*bAllowMultipleConnections=*/false, /*bAllowMultipleData=*/false);
 	OutPins.Emplace(PCGMeshTerrainSampler::NumTilesPinLabel, FPCGDataTypeInfoRawBuffer::AsId(), /*bAllowMultipleConnections=*/false, /*bAllowMultipleData=*/false);
 }
@@ -160,7 +171,7 @@ FString UPCGMeshTerrainSamplerKernel::GetCookedSource(FPCGGPUCompilationContext&
 
 bool UPCGMeshTerrainSamplerKernel::UploadInputPinDataToGPU(FName InPinLabel) const
 {
-	// The section and the tile count are consumed on the CPU by the data provider.
+	// The sections and the tile counts are consumed on the CPU by the data provider.
 	return InPinLabel == PCGMeshTerrainSampler::PositionsPinLabel || InPinLabel == PCGMeshTerrainSampler::TileCoordsPinLabel;
 }
 

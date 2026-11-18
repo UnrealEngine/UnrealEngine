@@ -59,6 +59,12 @@ namespace PCGUnwrapMesh
 
 		/** Subtracted from local positions before they are written. Keeps the written values small for meshes far from their origin, so they survive low precision formats. */
 		FVector3f PositionOffset = FVector3f::ZeroVector;
+
+		/** Array slice of OutputTexture to draw into. -1 binds every slice, which is only meaningful for non-array textures. */
+		int16 OutputArraySlice = -1;
+
+		/** Clear the bound slice before drawing. Disable when the caller has already cleared the texture, for example to clear every slice of an array in one pass. */
+		bool bClearOutput = true;
 	};
 
 	/** Check params are valid for rendering and log errors if not. */

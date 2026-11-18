@@ -9,7 +9,7 @@
 
 namespace UE::MeshPartition
 {
-/** Scatters points over the tiles selected by the tile analysis kernel, in the section's baked UV space. */
+/** Scatters points over the tiles selected by the tile analysis kernel, in each section's baked UV space. */
 UCLASS()
 class UPCGMeshTerrainSamplerKernel : public UPCGComputeKernel
 {

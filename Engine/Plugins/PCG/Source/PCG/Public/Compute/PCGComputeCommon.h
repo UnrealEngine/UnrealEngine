@@ -172,7 +172,7 @@ namespace PCGComputeHelpers
 #endif
 
 	/** Returns true if the given buffer size is dangerously large. Optionally emits error log. */
-	bool IsBufferSizeTooLarge(uint64 InBufferSizeBytes, bool bInLogError = true);
+	PCG_API bool IsBufferSizeTooLarge(uint64 InBufferSizeBytes, bool bInLogError = true);
 
 	/** True if all data descriptions share the same type and that type is allowed in a GPU data collection. */
 	PCG_API bool CanPackIntoDataCollection(const FPCGDataCollectionDesc& InDataCollectionDesc);

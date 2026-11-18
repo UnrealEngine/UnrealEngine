@@ -14,7 +14,10 @@
 
 #include "PCGMeshTerrainTileAnalysisDataInterface.generated.h"
 
+class AActor;
+class UPCGSettings;
 class UStaticMesh;
+struct FPCGContext;
 struct FPCGDataCollectionDesc;
 struct FStaticMeshLODResources;
 struct IPooledRenderTarget;
@@ -29,7 +32,37 @@ namespace UE::MeshPartition
 class FPCGMeshTerrainTileAnalysisDataInterfaceParameters;
 class UPreviewMeshComponent;
 
-/** Output data interface of the tile analysis Positions pin. It unwraps the section mesh directly into the exported positions texture, which the analysis kernel only reads. */
+namespace PCGMeshTerrainTileAnalysis
+{
+	/** Meshes to unwrap for one section. */
+	struct FSectionSource
+	{
+		/** Every static mesh of the section. */
+		TArray<PCGMeshTerrainHelpers::FPinnedMesh> StaticMeshes;
+
+		/** LOD0 of each entry in StaticMeshes. */
+		TArray<TRefCountPtr<const FStaticMeshLODResources>> LODResources;
+
+#if WITH_EDITOR
+		/** Preview sections without a static mesh are unwrapped from their preview component's buffers. */
+		TObjectPtr<UPreviewMeshComponent> PreviewComponent;
+
+		/** Filled on the render thread from the preview scene proxy. Holds the proxy's buffers by reference count, since the proxy can be destroyed before the compute graph draws the unwrap. */
+		TSharedPtr<PCGUnwrapMesh::FUnwrapMeshBuffers, ESPMode::ThreadSafe> PreviewMeshBuffers;
+#endif
+
+		/** Set once the static meshes or preview component to unwrap have been resolved, so later polls only wait for them to be ready. */
+		bool bSourceMeshSelected = false;
+
+		/** Set while the LODs of StaticMeshes are forced resident so LOD0 stays loaded for the unwrap. The previous flag values are restored on release. */
+		bool bPinnedLOD0 = false;
+
+		/** Set once preparation has finished, whether or not a source was found. */
+		bool bComplete = false;
+	};
+}
+
+/** Output data interface of the tile analysis Positions pin. It unwraps each section's meshes directly into the section's slice of the exported positions array, which the analysis kernel only reads. */
 UCLASS()
 class UPCGMeshTerrainTileAnalysisDataInterface : public UPCGExportableDataInterface
 {
@@ -43,7 +76,7 @@ public:
 	virtual UComputeDataProvider* CreateDataProvider() const override;
 };
 
-/** Resolves the section layout and the mesh to unwrap on the game thread. The unwrap itself is drawn into the compute graph's render graph by the proxy. */
+/** Resolves the sampler layout and the meshes of each section to unwrap on the game thread. The unwraps themselves are drawn into the compute graph's render graph by the proxy. */
 UCLASS()
 class UPCGMeshTerrainTileAnalysisDataProvider : public UPCGExportableDataProvider
 {
@@ -61,23 +94,18 @@ public:
 private:
 	friend class FPCGMeshTerrainTileAnalysisDataProviderProxy;
 
-	PCGMeshTerrainSampler::FSectionLayout Layout;
-	/** Every static mesh of the section, unwrapped together into the positions texture. Subsectioned sections split one surface over several meshes that share its local space and channel UV layout. */
-	TArray<PCGMeshTerrainHelpers::FPinnedMesh> StaticMeshes;
-	/** LOD0 of each entry in StaticMeshes, held by reference count across the hand-off to the render thread. Empty if any mesh failed validation. */
-	TArray<TRefCountPtr<const FStaticMeshLODResources>> LODResources;
-#if WITH_EDITOR
-	/** Preview sections without a static mesh are unwrapped from their preview component's buffers. */
-	TObjectPtr<UPreviewMeshComponent> PreviewComponent;
-	/** Filled on the render thread from the preview scene proxy. Holds the proxy's buffers by reference count, since the proxy can be destroyed before the compute graph draws the unwrap. */
-	TSharedPtr<PCGUnwrapMesh::FUnwrapMeshBuffers, ESPMode::ThreadSafe> PreviewMeshBuffers;
-#endif
+	/** Advances the preparation of one section's mesh sources. Returns false while it should be polled again. */
+	static bool PrepareSectionSource(const FPCGContext* InContext, const UPCGSettings* InSettings, AActor* InActor, PCGMeshTerrainTileAnalysis::FSectionSource& InOutSource);
+
+	PCGMeshTerrainSampler::FSamplerLayout Layout;
+
+	/** One per section of the layout. */
+	TArray<PCGMeshTerrainTileAnalysis::FSectionSource> Sources;
+
 	// Preparation is polled until it completes.
 	bool bHasLayout = false;
-	bool bSourceMeshSelected = false;
-	/** Set while the LODs of StaticMeshes are forced resident so LOD0 stays loaded for the unwrap. The previous flag values are restored on release. */
-	bool bPinnedLOD0 = false;
-	/** Set once preparation has finished, whether or not a source was found. */
+
+	/** Set once every section has finished preparation. */
 	bool bComplete = false;
 };
 
@@ -93,15 +121,18 @@ public:
 private:
 	using FParameters = FPCGMeshTerrainTileAnalysisDataInterfaceParameters;
 
-	/** Hands the positions texture back to the game thread as the Positions pin data. */
+	/** Hands the positions array back to the game thread as the Positions pin data. */
 	void ExportPositions(TRefCountPtr<IPooledRenderTarget> ExportedPositions) const;
 
-	PCGMeshTerrainSampler::FSectionLayout Layout;
-	TArray<TRefCountPtr<const FStaticMeshLODResources>> LODResources;
+	PCGMeshTerrainSampler::FSamplerLayout Layout;
+	/** One list per section of the layout, empty when the section has no static mesh source. */
+	TArray<TArray<TRefCountPtr<const FStaticMeshLODResources>>> LODResources;
 #if WITH_EDITOR
-	TSharedPtr<const PCGUnwrapMesh::FUnwrapMeshBuffers, ESPMode::ThreadSafe> PreviewMeshBuffers;
+	/** One per section of the layout, null when the section has no preview source. */
+	TArray<TSharedPtr<const PCGUnwrapMesh::FUnwrapMeshBuffers, ESPMode::ThreadSafe>> PreviewMeshBuffers;
 #endif
 	FRDGTextureRef PositionsRDG = nullptr;
+	FRDGBufferSRVRef SectionsSRV = nullptr;
 
 	EPCGExportMode ExportMode = EPCGExportMode::NoExport;
 	TSharedPtr<const FPCGDataCollectionDesc> PinDesc;

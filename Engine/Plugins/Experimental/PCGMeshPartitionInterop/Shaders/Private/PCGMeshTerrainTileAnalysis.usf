@@ -7,7 +7,11 @@
 // Set by any texel of the group's tile that lies within the tolerance-expanded bounds.
 groupshared uint TileSelected;
 
-// One group per tile, one thread per texel. The kernel asserts that a tile has exactly as many texels as a group has threads.
+// Section that owns the group's tile, and the tile's coordinates within that section. Resolved once by the first thread, since a tile belongs to a single section.
+groupshared uint TileSection;
+groupshared uint2 TileCoord;
+
+// One group per tile of any section, one thread per texel. The kernel asserts that a tile has exactly as many texels as a group has threads.
 [numthreads(64, 1, 1)]
 void PCGMeshTerrainTileAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
@@ -17,30 +21,34 @@ void PCGMeshTerrainTileAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : 
 	// rather than returning early, since some shader compilers reject a barrier that follows thread-dependent flow control.
 	const bool bInRange = ThreadIndex < GetNumThreads().x;
 
+	const uint TileIndex = ThreadIndex / PCG_TEXELS_PER_TILE;
+	const uint TexelIndex = ThreadIndex % PCG_TEXELS_PER_TILE;
+
 	if (GroupIndex == 0)
 	{
 		TileSelected = 0u;
+
+		const uint OwnerSection = Positions_FindSection(TileIndex);
+		const uint SectionTileIndex = TileIndex - Positions_GetTileOffset(OwnerSection);
+		const uint NumTilesX = uint(Positions_GetResolution(OwnerSection).x) / PCG_TILE_SIZE;
+		TileSection = OwnerSection;
+		TileCoord = uint2(SectionTileIndex % NumTilesX, SectionTileIndex / NumTilesX);
 	}
 
 	GroupMemoryBarrierWithGroupSync();
 
-	const uint TileIndex = ThreadIndex / PCG_TEXELS_PER_TILE;
-	const uint TexelIndex = ThreadIndex % PCG_TEXELS_PER_TILE;
-
-	const int2 Resolution = Positions_GetResolution();
-	const uint NumTilesX = uint(Resolution.x) / PCG_TILE_SIZE;
-	const uint2 TileCoord = uint2(TileIndex % NumTilesX, TileIndex / NumTilesX);
+	const uint Section = TileSection;
 
 	if (bInRange)
 	{
 		const int2 Texel = int2(TileCoord * PCG_TILE_SIZE + uint2(TexelIndex % PCG_TILE_SIZE, TexelIndex / PCG_TILE_SIZE));
-		const float4 Position = Positions_LoadPosition(Texel);
+		const float4 Position = Positions_LoadPosition(Texel, Section);
 
 		// The unwrap bake writes alpha=1 at covered texels (cleared background is 0), so alpha is the validity signal; position (0,0,0) is a legal surface point.
 		if (Position.w != 0.0f)
 		{
-			const float Tolerance = Positions_GetMaskTolerance();
-			const float3 WorldPosition = mul(float4(Position.xyz, 1.0f), Positions_GetLocalToWorld()).xyz;
+			const float Tolerance = Positions_GetMaskTolerance(Section);
+			const float3 WorldPosition = mul(float4(Position.xyz, 1.0f), Positions_GetLocalToWorld(Section)).xyz;
 
 			if (IntersectAABB(WorldPosition, GetComponentBoundsMin() - Tolerance, GetComponentBoundsMax() + Tolerance))
 			{
@@ -55,7 +63,7 @@ void PCGMeshTerrainTileAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : 
 	{
 		// The list order varies between runs, so the sampler derives seeds from the tile coordinates rather than the slot.
 		// @todo_pcg: The output point order follows the slot order, so it is not stable between runs. Compact with a prefix sum over per-tile flags instead of appending to make it deterministic.
-		const uint Slot = NumTiles_AtomicAdd(0, 1u);
+		const uint Slot = Positions_GetTileOffset(Section) + NumTiles_AtomicAdd(Section, 1u);
 		TileCoords_Store(Slot * 2u, TileCoord.x);
 		TileCoords_Store(Slot * 2u + 1u, TileCoord.y);
 	}

@@ -28,7 +28,7 @@ struct FPCGMeshTerrainSamplerChannel
 	FName OutputAttributeName;
 };
 
-/** Generates surface-aligned points on a mesh terrain section using the GPU, clipped to the generation bounds. */
+/** Generates surface-aligned points on mesh terrain sections using the GPU, clipped to the generation bounds. */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGMeshTerrainSamplerSettings : public UPCGSettings
 {

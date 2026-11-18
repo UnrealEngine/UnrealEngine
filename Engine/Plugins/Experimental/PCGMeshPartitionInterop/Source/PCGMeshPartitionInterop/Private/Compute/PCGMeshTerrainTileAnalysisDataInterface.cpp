@@ -11,7 +11,7 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGDataDescription.h"
 #include "Data/PCGMeshTerrainSectionData.h"
-#include "Data/PCGTextureData.h"
+#include "Data/PCGTexture2DArrayData.h"
 
 #include "MeshPartitionCompiledSection.h"
 
@@ -55,29 +55,28 @@ const TCHAR* UPCGMeshTerrainTileAnalysisDataInterface::GetClassName() const
 
 void UPCGMeshTerrainTileAnalysisDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("GetLocalToWorld"))
-		.AddReturnType(EShaderFundamentalType::Float, 4, 4);
+	PCGMeshTerrainSampler::GetSectionLayoutFunctions(TEXT(""), OutFunctions);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("GetMaskTolerance"))
-		.AddReturnType(EShaderFundamentalType::Float);
+		.SetName(TEXT("GetNumSections"))
+		.AddReturnType(EShaderFundamentalType::Uint);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("GetResolution"))
-		.AddReturnType(EShaderFundamentalType::Int, 2);
+		.SetName(TEXT("FindSection"))
+		.AddReturnType(EShaderFundamentalType::Uint)
+		.AddParam(EShaderFundamentalType::Uint); // InTileIndex
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("LoadPosition"))
 		.AddReturnType(EShaderFundamentalType::Float, 4)
-		.AddParam(EShaderFundamentalType::Int, 2);
+		.AddParam(EShaderFundamentalType::Int, 2) // InTexel
+		.AddParam(EShaderFundamentalType::Uint); // InSection
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGMeshTerrainTileAnalysisDataInterfaceParameters,)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, Positions)
-	SHADER_PARAMETER(FMatrix44f, LocalToWorld)
-	SHADER_PARAMETER(float, MaskTolerance)
-	SHADER_PARAMETER(FIntPoint, Resolution)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, Positions)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, Sections)
+	SHADER_PARAMETER(uint32, NumSections)
 END_SHADER_PARAMETER_STRUCT()
 
 void UPCGMeshTerrainTileAnalysisDataInterface::GetShaderParameters(const TCHAR* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
@@ -88,28 +87,53 @@ void UPCGMeshTerrainTileAnalysisDataInterface::GetShaderParameters(const TCHAR* 
 void UPCGMeshTerrainTileAnalysisDataInterface::GetHLSL(FString& OutHLSL, const FString& InDataInterfaceName) const
 {
 	const FString Source = TEXT(
-		"Texture2D<float4> {DataInterfaceName}_Positions;\n"
-		"float4x4 {DataInterfaceName}_LocalToWorld;\n"
-		"float {DataInterfaceName}_MaskTolerance;\n"
-		"int2 {DataInterfaceName}_Resolution;\n"
+		"Texture2DArray<float4> {DataInterfaceName}_Positions;\n"
+		"ByteAddressBuffer {DataInterfaceName}_Sections;\n"
+		"uint {DataInterfaceName}_NumSections;\n"
 		"\n"
-		"float4x4 GetLocalToWorld_{DataInterfaceName}() { return {DataInterfaceName}_LocalToWorld; }\n"
-		"float GetMaskTolerance_{DataInterfaceName}() { return {DataInterfaceName}_MaskTolerance; }\n"
-		"int2 GetResolution_{DataInterfaceName}() { return {DataInterfaceName}_Resolution; }\n"
-		"float4 LoadPosition_{DataInterfaceName}(int2 Texel) { return {DataInterfaceName}_Positions.Load(int3(Texel, 0)); }\n");
+		"uint GetNumSections_{DataInterfaceName}() { return {DataInterfaceName}_NumSections; }\n"
+		"float4 LoadPosition_{DataInterfaceName}(int2 Texel, uint Section) { return {DataInterfaceName}_Positions.Load(int4(Texel, Section, 0)); }\n");
 	OutHLSL += Source.Replace(TEXT("{DataInterfaceName}"), *InDataInterfaceName);
+	OutHLSL += PCGMeshTerrainSampler::GetSectionLayoutHLSL(TEXT(""), InDataInterfaceName, TEXT("Sections"));
+
+	// Tile offsets increase with the section index, so the owner of a tile is the last section whose offset does not exceed it.
+	const FString FindSection = TEXT(
+		"uint FindSection_{DataInterfaceName}(uint TileIndex)\n"
+		"{\n"
+		"	uint Low = 0u;\n"
+		"	uint High = {DataInterfaceName}_NumSections;\n"
+		"	while (High - Low > 1u)\n"
+		"	{\n"
+		"		const uint Middle = (Low + High) / 2u;\n"
+		"		if (GetTileOffset_{DataInterfaceName}(Middle) <= TileIndex)\n"
+		"		{\n"
+		"			Low = Middle;\n"
+		"		}\n"
+		"		else\n"
+		"		{\n"
+		"			High = Middle;\n"
+		"		}\n"
+		"	}\n"
+		"	return Low;\n"
+		"}\n");
+	OutHLSL += FindSection.Replace(TEXT("{DataInterfaceName}"), *InDataInterfaceName);
 }
 
 void UPCGMeshTerrainTileAnalysisDataProvider::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	UPCGMeshTerrainTileAnalysisDataProvider* This = CastChecked<UPCGMeshTerrainTileAnalysisDataProvider>(InThis);
-	for (PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : This->StaticMeshes)
+
+	for (PCGMeshTerrainTileAnalysis::FSectionSource& Source : This->Sources)
 	{
-		Collector.AddReferencedObject(PinnedMesh.Mesh);
-	}
+		for (PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : Source.StaticMeshes)
+		{
+			Collector.AddReferencedObject(PinnedMesh.Mesh);
+		}
 #if WITH_EDITOR
-	Collector.AddReferencedObject(This->PreviewComponent);
+		Collector.AddReferencedObject(Source.PreviewComponent);
 #endif
+	}
+
 	Super::AddReferencedObjects(InThis, Collector);
 }
 
@@ -121,99 +145,122 @@ bool UPCGMeshTerrainTileAnalysisDataProvider::PerformPreExecuteReadbacks_GameThr
 	}
 
 	const UPCGComputeKernel* Kernel = GetProducerKernel();
-	const UPCGSettings* Settings = Kernel->GetSettings();
 	FPCGContext::FSharedContext<FPCGContext> SharedContext(InBinding->GetContextHandle());
-	const FPCGContext* Context = SharedContext.Get();
-
 	const TArray<int32> InputIndices = InBinding->GetPinInputDataIndices(Kernel, PCGPinConstants::DefaultInputLabel);
-	const UPCGMeshTerrainSectionData* Section = InputIndices.Num() == 1 ? Cast<UPCGMeshTerrainSectionData>(InBinding->GetInputDataCollection().TaggedData[InputIndices[0]].Data) : nullptr;
-	AActor* Actor = Section ? Section->GetSectionActor() : nullptr;
 
-	if (!FApp::CanEverRender() || !Actor)
+	auto GetSectionActor = [InBinding](int32 InInputIndex) -> AActor*
+	{
+		const UPCGMeshTerrainSectionData* Section = Cast<UPCGMeshTerrainSectionData>(InBinding->GetInputDataCollection().TaggedData[InInputIndex].Data);
+		return Section ? Section->GetSectionActor() : nullptr;
+	};
+
+	if (!FApp::CanEverRender() || InputIndices.IsEmpty())
 	{
 		bComplete = true;
 		return true;
 	}
 
-#if WITH_EDITOR
-	// Placeholder sections have no mesh or channel metrics yet. Wait for them here, since the output data descriptions are sized from the section layout right after this phase.
-	if (const ACompiledSection* Compiled = Cast<ACompiledSection>(Actor); Compiled && Compiled->IsPlaceholder())
-	{
-		return false;
-	}
-#endif
-
 	if (!bHasLayout)
 	{
-		const TOptional<PCGMeshTerrainSampler::FSectionLayout> SectionLayout = PCGMeshTerrainSampler::ComputeSectionLayout(InBinding, Kernel, /*bLogErrors=*/true);
-		if (!SectionLayout)
+#if WITH_EDITOR
+		// Placeholder sections have no mesh or channel metrics yet. Wait for them here, since the output data descriptions are sized from the layout right after this phase.
+		for (const int32 InputIndex : InputIndices)
 		{
-			bComplete = true;
-			return true;
+			if (const ACompiledSection* Compiled = Cast<ACompiledSection>(GetSectionActor(InputIndex)); Compiled && Compiled->IsPlaceholder())
+			{
+				return false;
+			}
 		}
+#endif
 
-		Layout = *SectionLayout;
+		Layout = PCGMeshTerrainSampler::ComputeSamplerLayout(InBinding, Kernel, /*bLogErrors=*/true);
+		Sources.SetNum(Layout.Sections.Num());
 		bHasLayout = true;
 	}
 
-	// Resolve the source meshes. Either the section's static meshes or, for preview sections without any, the preview mesh component.
-	if (!bSourceMeshSelected)
+	bool bAllSourcesComplete = true;
+
+	for (int32 SectionIndex = 0; SectionIndex < Sources.Num(); ++SectionIndex)
 	{
-		auto CollectNonNullMeshes = [this](TConstArrayView<TObjectPtr<UStaticMesh>> Meshes)
+		PCGMeshTerrainTileAnalysis::FSectionSource& Source = Sources[SectionIndex];
+
+		if (!Source.bComplete)
+		{
+			bAllSourcesComplete &= PrepareSectionSource(SharedContext.Get(), Kernel->GetSettings(), GetSectionActor(Layout.Sections[SectionIndex].InputDataIndex), Source);
+		}
+	}
+
+	bComplete = bAllSourcesComplete;
+	return bComplete;
+}
+
+bool UPCGMeshTerrainTileAnalysisDataProvider::PrepareSectionSource(const FPCGContext* InContext, const UPCGSettings* InSettings, AActor* InActor, PCGMeshTerrainTileAnalysis::FSectionSource& InOutSource)
+{
+	// A slice without a source stays cleared, so its section produces no points.
+	if (!InActor)
+	{
+		InOutSource.bComplete = true;
+		return true;
+	}
+
+	// Resolve the source meshes. Either the section's static meshes or, for preview sections without any, the preview mesh component.
+	if (!InOutSource.bSourceMeshSelected)
+	{
+		auto CollectNonNullMeshes = [&InOutSource](TConstArrayView<TObjectPtr<UStaticMesh>> Meshes)
 		{
 			for (const TObjectPtr<UStaticMesh>& Mesh : Meshes)
 			{
 				if (Mesh)
 				{
-					StaticMeshes.Add({ .Mesh = Mesh });
+					InOutSource.StaticMeshes.Add({ .Mesh = Mesh });
 				}
 			}
 		};
 
-		if (ACompiledSection* Compiled = Cast<ACompiledSection>(Actor))
+		if (ACompiledSection* Compiled = Cast<ACompiledSection>(InActor))
 		{
 			CollectNonNullMeshes(Compiled->GetStaticMeshes());
 		}
 #if WITH_EDITOR
-		else if (APreviewSection* Preview = Cast<APreviewSection>(Actor))
+		else if (APreviewSection* Preview = Cast<APreviewSection>(InActor))
 		{
 			CollectNonNullMeshes(Preview->GetMeshes());
 
-			if (StaticMeshes.IsEmpty())
+			if (InOutSource.StaticMeshes.IsEmpty())
 			{
 				UPreviewMeshComponent* Component = Preview->GetPreviewMeshComponent();
 				TSharedPtr<const FMeshData> PreviewMeshData = Component ? Component->GetMeshData() : nullptr;
 
 				if (PreviewMeshData.IsValid() && PreviewMeshData->VertexCount() > 0)
 				{
-					PreviewComponent = Component;
+					InOutSource.PreviewComponent = Component;
 				}
 			}
 		}
 #endif
 
-		bool bHasAnySource = !StaticMeshes.IsEmpty();
+		bool bHasAnySource = !InOutSource.StaticMeshes.IsEmpty();
 #if WITH_EDITOR
-		bHasAnySource |= PreviewComponent != nullptr;
+		bHasAnySource |= InOutSource.PreviewComponent != nullptr;
 #endif
 
 		if (!bHasAnySource)
 		{
-			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' has no mesh source available; nothing to sample.", *Actor->GetName());
-			bComplete = true;
+			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' has no mesh source available; nothing to sample.", *InActor->GetName());
+			InOutSource.bComplete = true;
 			return true;
 		}
 
-		bSourceMeshSelected = true;
+		InOutSource.bSourceMeshSelected = true;
 	}
 
 #if WITH_EDITOR
-	if (PreviewComponent)
+	if (InOutSource.PreviewComponent)
 	{
-		TSharedPtr<const FMeshData> PreviewMeshData = PreviewComponent->GetMeshData();
+		TSharedPtr<const FMeshData> PreviewMeshData = InOutSource.PreviewComponent->GetMeshData();
 		if (!PreviewMeshData.IsValid())
 		{
-			bComplete = true;
+			InOutSource.bComplete = true;
 			return true;
 		}
 
@@ -222,27 +269,27 @@ bool UPCGMeshTerrainTileAnalysisDataProvider::PerformPreExecuteReadbacks_GameThr
 
 		if (NumTris == 0)
 		{
-			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("PreviewZeroTris", "Section '{0}' preview mesh has zero triangles."), FText::FromString(Actor->GetName())));
-			bComplete = true;
+			PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(LOCTEXT("PreviewZeroTris", "Section '{0}' preview mesh has zero triangles."), FText::FromString(InActor->GetName())));
+			InOutSource.bComplete = true;
 			return true;
 		}
 		else if (NumTexCoords == 0)
 		{
-			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("PreviewNoUVs", "Section '{0}' preview mesh has no UV channels."), FText::FromString(Actor->GetName())));
-			bComplete = true;
+			PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(LOCTEXT("PreviewNoUVs", "Section '{0}' preview mesh has no UV channels."), FText::FromString(InActor->GetName())));
+			InOutSource.bComplete = true;
 			return true;
 		}
 
-		FMegaMeshCustomPreviewSceneProxy* PreviewSceneProxy = PreviewComponent->GetCustomSceneProxy();
+		FMegaMeshCustomPreviewSceneProxy* PreviewSceneProxy = InOutSource.PreviewComponent->GetCustomSceneProxy();
 		if (!PreviewSceneProxy)
 		{
-			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' preview mesh component has no scene proxy yet; deferring.", *Actor->GetName());
+			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' preview mesh component has no scene proxy yet; deferring.", *InActor->GetName());
 			return false;
 		}
 
 		// Scene proxies are deleted by render commands queued from the game thread, so the proxy is still alive when this command runs but may be gone by the time the compute graph draws the unwrap. Take references to its buffers here.
-		PreviewMeshBuffers = MakeShared<PCGUnwrapMesh::FUnwrapMeshBuffers, ESPMode::ThreadSafe>();
-		ENQUEUE_RENDER_COMMAND(PCGMeshTerrainCapturePreviewBuffers)([PreviewSceneProxy, MeshBuffers = PreviewMeshBuffers](FRHICommandListImmediate& RHICmdList)
+		InOutSource.PreviewMeshBuffers = MakeShared<PCGUnwrapMesh::FUnwrapMeshBuffers, ESPMode::ThreadSafe>();
+		ENQUEUE_RENDER_COMMAND(PCGMeshTerrainCapturePreviewBuffers)([PreviewSceneProxy, MeshBuffers = InOutSource.PreviewMeshBuffers](FRHICommandListImmediate& RHICmdList)
 		{
 			MeshBuffers->PositionBufferRHI = PreviewSceneProxy->GetPositionVertexBufferRHI();
 			MeshBuffers->TexCoordBufferRHI = PreviewSceneProxy->GetTexCoordVertexBufferRHI();
@@ -253,48 +300,48 @@ bool UPCGMeshTerrainTileAnalysisDataProvider::PerformPreExecuteReadbacks_GameThr
 			MeshBuffers->NumTexCoords = PreviewSceneProxy->GetNumTexCoords();
 		});
 
-		bComplete = true;
+		InOutSource.bComplete = true;
 		return true;
 	}
 #endif
 
-	for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : StaticMeshes)
+	for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : InOutSource.StaticMeshes)
 	{
 		UStaticMesh* Mesh = PinnedMesh.Mesh.Get();
 		if (!Mesh)
 		{
-			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("MeshDestroyed", "A static mesh of section '{0}' was destroyed before it could be sampled."), FText::FromString(Actor->GetName())));
-			bComplete = true;
+			PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(LOCTEXT("MeshDestroyed", "A static mesh of section '{0}' was destroyed before it could be sampled."), FText::FromString(InActor->GetName())));
+			InOutSource.bComplete = true;
 			return true;
 		}
 
 #if WITH_EDITOR
 		if (Mesh->IsCompiling())
 		{
-			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls' is still compiling; deferring.", *Actor->GetName(), *Mesh->GetName());
+			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls' is still compiling; deferring.", *InActor->GetName(), *Mesh->GetName());
 			return false;
 		}
 #endif
 	}
 
 	// Pin LOD0 resident on the streamer until the compute graph has drawn the unwrap. The saved values are restored when transient resources are released.
-	if (!bPinnedLOD0)
+	if (!InOutSource.bPinnedLOD0)
 	{
-		for (PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : StaticMeshes)
+		for (PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : InOutSource.StaticMeshes)
 		{
 			PinnedMesh.bPrevForceMipsResident = PinnedMesh.Mesh->bForceMiplevelsToBeResident;
 			PinnedMesh.Mesh->bForceMiplevelsToBeResident = true;
 		}
-		bPinnedLOD0 = true;
+		InOutSource.bPinnedLOD0 = true;
 	}
 
-	for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : StaticMeshes)
+	for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : InOutSource.StaticMeshes)
 	{
 		UStaticMesh* Mesh = PinnedMesh.Mesh.Get();
 
 		if (Mesh->HasPendingInitOrStreaming())
 		{
-			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls' has GPU resources still initializing or streaming; deferring.", *Actor->GetName(), *Mesh->GetName());
+			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls' has GPU resources still initializing or streaming; deferring.", *InActor->GetName(), *Mesh->GetName());
 			return false;
 		}
 
@@ -304,7 +351,7 @@ bool UPCGMeshTerrainTileAnalysisDataProvider::PerformPreExecuteReadbacks_GameThr
 			const int32 CurrentFirstLOD = RenderData->GetCurrentFirstLODIdx(/*MinLODIdx=*/0);
 			if (CurrentFirstLOD != 0)
 			{
-				UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls': LOD0 not resident yet (current first LOD=%d); deferring.", *Actor->GetName(), *Mesh->GetName(), CurrentFirstLOD);
+				UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls': LOD0 not resident yet (current first LOD=%d); deferring.", *InActor->GetName(), *Mesh->GetName(), CurrentFirstLOD);
 				return false;
 			}
 		}
@@ -312,53 +359,58 @@ bool UPCGMeshTerrainTileAnalysisDataProvider::PerformPreExecuteReadbacks_GameThr
 
 	// Every mesh must be valid. Unwrapping the rest would leave a hole in the surface that reads as uncovered.
 	TArray<TRefCountPtr<const FStaticMeshLODResources>> ValidLODs;
-	ValidLODs.Reserve(StaticMeshes.Num());
-	for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : StaticMeshes)
+	ValidLODs.Reserve(InOutSource.StaticMeshes.Num());
+	for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : InOutSource.StaticMeshes)
 	{
 		UStaticMesh* Mesh = PinnedMesh.Mesh.Get();
 
 		const FStaticMeshRenderData* RenderData = Mesh->GetRenderData();
 		if (!RenderData || RenderData->LODResources.IsEmpty())
 		{
-			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("NoRenderData", "Static mesh '{0}' has no render data."), FText::FromName(Mesh->GetFName())));
+			PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(LOCTEXT("NoRenderData", "Static mesh '{0}' has no render data."), FText::FromName(Mesh->GetFName())));
 			break;
 		}
 
 		const FStaticMeshLODResources& LOD = RenderData->LODResources[0];
 		if (LOD.GetNumTriangles() == 0)
 		{
-			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("ZeroTris", "Static mesh '{0}' LOD0 has zero triangles (Nanite coarse fallback may be missing)."), FText::FromName(Mesh->GetFName())));
+			PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(LOCTEXT("ZeroTris", "Static mesh '{0}' LOD0 has zero triangles (Nanite coarse fallback may be missing)."), FText::FromName(Mesh->GetFName())));
 			break;
 		}
 		else if (LOD.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords() == 0)
 		{
-			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("NoUVs", "Static mesh '{0}' has no UV channels."), FText::FromName(Mesh->GetFName())));
+			PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(LOCTEXT("NoUVs", "Static mesh '{0}' has no UV channels."), FText::FromName(Mesh->GetFName())));
 			break;
 		}
 		// A non-resident or stripped LOD can report triangles in its metadata while its vertex buffer GPU storage is empty.
 		else if (LOD.GetNumVertices() == 0 || LOD.BuffersSize == 0)
 		{
-			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(LOCTEXT("LODNotResident", "Static mesh '{0}' LOD0 buffers are not resident (NumVerts={1}, BuffersSize={2}). Likely streamed-out or stripped."), FText::FromName(Mesh->GetFName()), LOD.GetNumVertices(), LOD.BuffersSize));
+			PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(LOCTEXT("LODNotResident", "Static mesh '{0}' LOD0 buffers are not resident (NumVerts={1}, BuffersSize={2}). Likely streamed-out or stripped."), FText::FromName(Mesh->GetFName()), LOD.GetNumVertices(), LOD.BuffersSize));
 			break;
 		}
 
 		ValidLODs.Emplace(&LOD);
 	}
 
-	if (ValidLODs.Num() == StaticMeshes.Num())
+	if (ValidLODs.Num() == InOutSource.StaticMeshes.Num())
 	{
-		LODResources = MoveTemp(ValidLODs);
+		InOutSource.LODResources = MoveTemp(ValidLODs);
 	}
 
-	bComplete = true;
+	InOutSource.bComplete = true;
 	return true;
 }
 
 void UPCGMeshTerrainTileAnalysisDataProvider::ReleaseTransientResources(const TCHAR* InReason)
 {
-	if (bPinnedLOD0)
+	for (const PCGMeshTerrainTileAnalysis::FSectionSource& Source : Sources)
 	{
-		for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : StaticMeshes)
+		if (!Source.bPinnedLOD0)
+		{
+			continue;
+		}
+
+		for (const PCGMeshTerrainHelpers::FPinnedMesh& PinnedMesh : Source.StaticMeshes)
 		{
 			// Only restore if the flag is still set. If something else explicitly unpinned the mesh while we were using it, preserve that intent rather than re-pinning.
 			UStaticMesh* Mesh = PinnedMesh.Mesh.Get();
@@ -370,15 +422,8 @@ void UPCGMeshTerrainTileAnalysisDataProvider::ReleaseTransientResources(const TC
 	}
 
 	Layout = {};
-	StaticMeshes.Reset();
-	LODResources.Reset();
-#if WITH_EDITOR
-	PreviewComponent = nullptr;
-	PreviewMeshBuffers.Reset();
-#endif
+	Sources.Reset();
 	bHasLayout = false;
-	bSourceMeshSelected = false;
-	bPinnedLOD0 = false;
 	bComplete = false;
 }
 
@@ -401,10 +446,6 @@ FComputeDataProviderRenderProxy* UPCGMeshTerrainTileAnalysisDataProvider::GetRen
 
 FPCGMeshTerrainTileAnalysisDataProviderProxy::FPCGMeshTerrainTileAnalysisDataProviderProxy(UPCGMeshTerrainTileAnalysisDataProvider& Provider)
 	: Layout(Provider.Layout)
-	, LODResources(Provider.LODResources)
-#if WITH_EDITOR
-	, PreviewMeshBuffers(Provider.PreviewMeshBuffers)
-#endif
 	, ExportMode(Provider.GetExportMode())
 	, PinDesc(Provider.GetPinDescription())
 	, OutputPinLabel(Provider.GetOutputPinLabel())
@@ -412,6 +453,18 @@ FPCGMeshTerrainTileAnalysisDataProviderProxy::FPCGMeshTerrainTileAnalysisDataPro
 	, OriginatingGenerationCount(Provider.GetGenerationCounter())
 	, DataProviderWeakPtr_GT(&Provider)
 {
+	LODResources.Reserve(Provider.Sources.Num());
+#if WITH_EDITOR
+	PreviewMeshBuffers.Reserve(Provider.Sources.Num());
+#endif
+
+	for (const PCGMeshTerrainTileAnalysis::FSectionSource& Source : Provider.Sources)
+	{
+		LODResources.Add(Source.LODResources);
+#if WITH_EDITOR
+		PreviewMeshBuffers.Add(Source.PreviewMeshBuffers);
+#endif
+	}
 }
 
 bool FPCGMeshTerrainTileAnalysisDataProviderProxy::IsValid(const FValidationData& InValidationData) const
@@ -421,11 +474,20 @@ bool FPCGMeshTerrainTileAnalysisDataProviderProxy::IsValid(const FValidationData
 
 void FPCGMeshTerrainTileAnalysisDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, const FAllocationData& InAllocationData)
 {
-	// No description means the section cannot be sampled. Nothing is exported and every tile reads as uncovered, so the sampler produces no points.
+	TArray<uint32> PackedSectionLayouts = PCGMeshTerrainSampler::PackSectionLayouts(Layout);
+
+	if (PackedSectionLayouts.IsEmpty())
+	{
+		PackedSectionLayouts.SetNumZeroed(PCGMeshTerrainSampler::PackedSectionLayoutStride);
+	}
+
+	SectionsSRV = GraphBuilder.CreateSRV(CreateByteAddressBuffer(GraphBuilder, TEXT("PCGMeshTerrainTileAnalysis.Sections"), MakeConstArrayView(PackedSectionLayouts)));
+
+	// Without a description there is no texture to export. No tiles are described either, so no analysis group reads the dummy.
 	const FPCGDataDesc* PositionsDesc = PinDesc && !PinDesc->GetDataDescriptions().IsEmpty() ? &PinDesc->GetDataDescriptions()[0] : nullptr;
 	if (!PositionsDesc)
 	{
-		PositionsRDG = GSystemTextures.GetBlackDummy(GraphBuilder);
+		PositionsRDG = GSystemTextures.GetBlackArrayDummy(GraphBuilder);
 
 		if (ExportMode != EPCGExportMode::NoExport)
 		{
@@ -435,47 +497,58 @@ void FPCGMeshTerrainTileAnalysisDataProviderProxy::AllocateResources(FRDGBuilder
 		return;
 	}
 
-	// The unwrap draws straight into the exported texture and the analysis kernel only reads it, so it never needs a UAV.
-	// The transparent clear keeps texels outside the UV charts at (0,0,0,0), which reads as uncovered.
-	const FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(
+	// The unwraps draw straight into the exported texture and the analysis kernel only reads it, so it never needs a UAV.
+	// Each section is drawn into its own slice, which needs a render target view per slice.
+	const FRDGTextureDesc Desc = FRDGTextureDesc::Create2DArray(
 		FIntPoint(PositionsDesc->GetElementCount().X, PositionsDesc->GetElementCount().Y),
 		PCGComputeHelpers::GetPixelFormatFromPCGRenderTargetFormat(PositionsDesc->GetRenderTargetFormat()),
 		FClearValueBinding(FLinearColor::Transparent),
-		TexCreate_ShaderResource | TexCreate_RenderTargetable);
+		TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_TargetArraySlicesIndependently,
+		PositionsDesc->GetTextureArraySize());
 	PositionsRDG = GraphBuilder.CreateTexture(Desc, TEXT("PCGMeshTerrainTileAnalysis.Positions"));
 
-	PCGUnwrapMesh::FUnwrapParams UnwrapParams;
+	RDG_EVENT_SCOPE(GraphBuilder, "PCGMeshTerrainUnwrap");
+
+	// Texels outside the UV charts, outside a section smaller than its slice, and in the slices of sections without a mesh stay (0,0,0,0) and read as uncovered.
+	FRDGTextureClearInfo ClearInfo;
+	ClearInfo.NumSlices = Desc.ArraySize;
+	AddClearRenderTargetPass(GraphBuilder, PositionsRDG, ClearInfo);
+
+	// Nothing is drawn unless the description still matches the layout. An empty layout is described by a single texel, and a section actor that became invalid after the layout was computed leaves the description with fewer slices, which no longer line up with the layout's sections.
+	const int32 NumSections = Layout.SliceResolution == Desc.Extent && Layout.Sections.Num() == Desc.ArraySize ? Layout.Sections.Num() : 0;
+
+	for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+	{
+		PCGUnwrapMesh::FUnwrapParams UnwrapParams;
 
 #if WITH_EDITOR
-	if (PreviewMeshBuffers)
-	{
-		UnwrapParams.Meshes.Add(*PreviewMeshBuffers);
-	}
-	else
-#endif
-	{
-		UnwrapParams.Meshes.Reserve(LODResources.Num());
-		for (const TRefCountPtr<const FStaticMeshLODResources>& LOD : LODResources)
+		if (PreviewMeshBuffers[SectionIndex])
 		{
-			UnwrapParams.Meshes.Emplace(*LOD);
+			UnwrapParams.Meshes.Add(*PreviewMeshBuffers[SectionIndex]);
 		}
-	}
+		else
+#endif
+		{
+			UnwrapParams.Meshes.Reserve(LODResources[SectionIndex].Num());
+			for (const TRefCountPtr<const FStaticMeshLODResources>& LOD : LODResources[SectionIndex])
+			{
+				UnwrapParams.Meshes.Emplace(*LOD);
+			}
+		}
 
-	UnwrapParams.Attribute = PCGUnwrapMesh::EMeshAttribute::LocalPosition;
-	UnwrapParams.Resolution = Layout.Resolution;
-	UnwrapParams.PositionOffset = Layout.PositionOffset;
+		if (UnwrapParams.Meshes.IsEmpty() || !PCGUnwrapMesh::ValidateParams(UnwrapParams))
+		{
+			continue;
+		}
 
-	bool bUnwrapAdded = false;
-	if (!UnwrapParams.Meshes.IsEmpty() && Layout.Resolution == Desc.Extent && PCGUnwrapMesh::ValidateParams(UnwrapParams))
-	{
-		RDG_EVENT_SCOPE(GraphBuilder, "PCGMeshTerrainUnwrap");
-		bUnwrapAdded = PCGUnwrapMesh::AddUnwrapMeshPass(GraphBuilder, PositionsRDG, UnwrapParams);
-	}
-
-	// Without an unwrap every tile is uncovered, so the sampler produces no points.
-	if (!bUnwrapAdded)
-	{
-		AddClearRenderTargetPass(GraphBuilder, PositionsRDG, FLinearColor::Transparent);
+		const PCGMeshTerrainSampler::FSectionLayout& Section = Layout.Sections[SectionIndex];
+		UnwrapParams.Attribute = PCGUnwrapMesh::EMeshAttribute::LocalPosition;
+		// The section occupies the low corner of its slice, so its texels keep the coordinates they would have in a texture of its own.
+		UnwrapParams.Resolution = Section.Resolution;
+		UnwrapParams.PositionOffset = Section.PositionOffset;
+		UnwrapParams.OutputArraySlice = static_cast<int16>(SectionIndex);
+		UnwrapParams.bClearOutput = false;
+		PCGUnwrapMesh::AddUnwrapMeshPass(GraphBuilder, PositionsRDG, UnwrapParams);
 	}
 
 	if (ExportMode != EPCGExportMode::NoExport)
@@ -499,12 +572,13 @@ void FPCGMeshTerrainTileAnalysisDataProviderProxy::ExportPositions(TRefCountPtr<
 		if (ExportedPositions && Binding && PinDesc && !PinDesc->GetDataDescriptions().IsEmpty())
 		{
 			const FPCGDataDesc& PositionsDesc = PinDesc->GetDataDescriptions()[0];
-			const FTransform& TextureTransform = PositionsDesc.GetTextureTransform();
-			const FVector2D TexelSize = FVector2D(2.0 * TextureTransform.GetScale3D().X, 2.0 * TextureTransform.GetScale3D().Y) / FVector2D(PositionsDesc.GetElementCount().X, PositionsDesc.GetElementCount().Y);
 
-			UPCGTextureData* ExportedData = NewObject<UPCGTextureData>();
-			ExportedData->TexelSize = TexelSize.GetMin();
-			ExportedData->Initialize(ExportedPositions, /*InTextureIndex=*/0, TextureTransform);
+			FPCGTexture2DArrayDataInitParams InitParams;
+			InitParams.Transform = PositionsDesc.GetTextureTransform();
+			InitParams.Filter = PositionsDesc.GetTextureFilter();
+
+			UPCGTexture2DArrayData* ExportedData = NewObject<UPCGTexture2DArrayData>();
+			ExportedData->Initialize(ExportedPositions, InitParams);
 
 			Binding->ReceiveDataFromGPU_GameThread(ExportedData, DataProvider->GetProducerSettings(), ExportMode, OutputPinLabel, OutputPinLabelAlias, PositionsDesc);
 		}
@@ -519,9 +593,8 @@ void FPCGMeshTerrainTileAnalysisDataProviderProxy::GatherDispatchData(const FDis
 	for (FParameters& Parameters : ParameterArray)
 	{
 		Parameters.Positions = PositionsRDG;
-		Parameters.LocalToWorld = Layout.LocalToWorld;
-		Parameters.MaskTolerance = Layout.MaskTolerance;
-		Parameters.Resolution = Layout.Resolution;
+		Parameters.Sections = SectionsSRV;
+		Parameters.NumSections = static_cast<uint32>(Layout.Sections.Num());
 	}
 }
 }
