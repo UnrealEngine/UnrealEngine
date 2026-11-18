@@ -199,6 +199,33 @@ static TAutoConsoleVariable<int32> CVarRayTracingNaniteSkinnedProxyMeshes(
 	TEXT("Include Nanite skinned proxy meshes in ray tracing effects (default = 1 (Nanite proxy meshes enabled in ray tracing))"));
 
 static int32 GNaniteRayTracingMode = 0;
+
+static Nanite::ERayTracingMode ResolveNaniteRayTracingMode(int32 RequestedMode)
+{
+	const Nanite::ERayTracingMode Mode = (Nanite::ERayTracingMode)RequestedMode;
+	if (Mode == Nanite::ERayTracingMode::CLAS && !GRHIGlobals.RayTracing.SupportsClusterOps)
+	{
+		return Nanite::ERayTracingMode::Fallback;
+	}
+
+	return Mode;
+}
+
+// Game thread only. Reads the game thread value: the render thread copy is updated after change callbacks run.
+static void WarnIfNaniteRayTracingModeUnsupported(int32 RequestedMode)
+{
+	// Setting the same unsupported value again runs the change callback again; warn once per value.
+	static int32 LastWarnedMode = INDEX_NONE;
+
+	const bool bUnsupported = ResolveNaniteRayTracingMode(RequestedMode) != (Nanite::ERayTracingMode)RequestedMode;
+	if (bUnsupported && RequestedMode != LastWarnedMode)
+	{
+		UE_LOGF(LogNanite, Warning, "Unable to use ERayTracingMode::CLAS because device doesn't support ray tracing cluster operations.");
+	}
+
+	LastWarnedMode = bUnsupported ? RequestedMode : INDEX_NONE;
+}
+
 static FAutoConsoleVariableRef CVarNaniteRayTracingMode(
 	TEXT("r.RayTracing.Nanite.Mode"),
 	GNaniteRayTracingMode,
@@ -207,10 +234,22 @@ static FAutoConsoleVariableRef CVarNaniteRayTracingMode(
 	TEXT("2 - use CLAS;"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 		{
+			// Ini values arrive before RHI init; GNaniteRayTracingModeIniCheck covers them.
+			if (GIsRHIInitialized)
+			{
+				WarnIfNaniteRayTracingModeUnsupported(InVariable->GetInt());
+			}
+
 			FGlobalComponentRecreateRenderStateContext Context;
 		}),
 	ECVF_RenderThreadSafe
 );
+
+// PostEngineInit rather than EndOfEngineInit: commandlets run it too.
+static FDelayedAutoRegisterHelper GNaniteRayTracingModeIniCheck(EDelayedRegisterRunPhase::PostEngineInit, []()
+{
+	WarnIfNaniteRayTracingModeUnsupported(CVarNaniteRayTracingMode->GetInt());
+});
 
 static bool GNaniteRayTracingSkinnedMeshes = true;
 static FAutoConsoleVariableRef CVarNaniteRayTracingSkinnedMeshes(
@@ -269,22 +308,7 @@ namespace Nanite
 {
 ERayTracingMode GetRayTracingMode()
 {
-	const ERayTracingMode RequestedMode = (ERayTracingMode)GNaniteRayTracingMode;
-	ERayTracingMode Mode = RequestedMode;
-
-	static ERayTracingMode PreviousRequestedMode = ERayTracingMode::Fallback;
-	if (RequestedMode == ERayTracingMode::CLAS && !GRHIGlobals.RayTracing.SupportsClusterOps)
-	{
-		if (PreviousRequestedMode != RequestedMode)
-		{
-			UE_LOGF(LogNanite, Warning, "Unable to use ERayTracingMode::CLAS because device doesn't support ray tracing cluster operations.");
-		}
-
-		Mode = ERayTracingMode::Fallback;
-	}
-	PreviousRequestedMode = RequestedMode;
-
-	return Mode;
+	return ResolveNaniteRayTracingMode(GNaniteRayTracingMode);
 }
 
 bool GetSupportsCustomDepthRendering()

@@ -142,6 +142,14 @@ void FSkeletalMeshObject::UpdateMinDesiredLODLevel(const FSceneView* View, const
 		return;
 	}
 
+	const bool bMultiView = View->Family->AllViews.Num() > 1;
+	// A single view's shadow snapshot repeats a vote already cast serially, but from parallel tasks without the lock.
+	const bool bIsShadowSnapshot = View->GetSnapshotOriginView() != nullptr;
+	if (bIsShadowSnapshot && !bMultiView)
+	{
+		return;
+	}
+
 	static const auto* SkeletalMeshLODRadiusScale = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.SkeletalMeshLODRadiusScale"));
 	float LODScale = FMath::Clamp(SkeletalMeshLODRadiusScale->GetValueOnRenderThread(), 0.25f, 1.0f);
 
@@ -180,7 +188,6 @@ void FSkeletalMeshObject::UpdateMinDesiredLODLevel(const FSceneView* View, const
 	}
 
 	// When rendering multiple views we need to guard the assignment with a mutex since relevance can occur in parallel.
-	const bool bMultiView = View->Family->AllViews.Num() > 1;
 	if (bMultiView)
 	{
 		DesiredLODLevelMutex.Lock();

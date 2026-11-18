@@ -42,6 +42,9 @@ int32 FDynamicSkelMeshObjectDataNanite::Reset()
 	ReferenceToLocal.Reset();
 	Size += ReferenceToLocal.GetAllocatedSize();
 
+	ReferenceToLocalForRayTracing.Reset();
+	Size += ReferenceToLocalForRayTracing.GetAllocatedSize();
+
 	return Size;
 }
 
