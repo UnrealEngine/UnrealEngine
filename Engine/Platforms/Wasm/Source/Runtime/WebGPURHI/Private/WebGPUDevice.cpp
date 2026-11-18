@@ -45,40 +45,42 @@ extern CORE_API bool GIsGPUCrashed;
 
 DEFINE_LOG_CATEGORY(LogWebGPU);
 
-#if PLATFORM_WASM
-/**
- * Ends the program as the web's fatal error output device does (WasmPlatformOutputDevices.cpp): "Fatal error: <Message>", then
- * the harness marker "HARNESS ABORT <Message>", then abort. Unlike it, without the stack walk, the log flush or any allocation,
- * lock or wait, so the browser main thread can call it whatever another thread is doing. Message is one line
- */
-[[noreturn]] static void WebGPUAbortWithoutWaiting(const char* Message)
-{
-	char Line[256];
-	snprintf(Line, sizeof(Line), "Fatal error: %s", Message);
-	emscripten_err(Line);
-	snprintf(Line, sizeof(Line), "HARNESS ABORT %s", Message);
-	emscripten_out(Line);
-	abort();
-}
-#endif
-
 void UE::WebGPU::WebGPUBufferOutOfMemory(uint64 Size)
 {
 #if PLATFORM_WASM
-	if (emscripten_is_main_runtime_thread())
-	{
-		// The browser main thread, the web's executor, must not wait here. FPlatformMemory::OnOutOfMemory runs its report once,
-		// behind a function-local static's guard, and a worker thread that ran out of memory first holds that guard while it
-		// reports and never returns: the main thread would block on it and the page would freeze without its error. UE-412389
-		// fixes that handler and then routes this branch to OnOutOfMemory too. The page's error card keys on "Ran out of memory"
-		char Message[160];
-		snprintf(Message, sizeof(Message), "Ran out of memory: the browser could not create a WebGPU buffer mapped at creation (%llu bytes)",
-			(unsigned long long)Size);
-		WebGPUAbortWithoutWaiting(Message);
-	}
+	// What failed, before the platform's out-of-memory stop, whose own line is the one the page's card reads (this one does not
+	// match it). The stop takes the first error on any thread and does not wait on the browser main thread
+	char Line[160];
+	snprintf(Line, sizeof(Line), "WebGPU: the browser could not create a buffer mapped at creation (%llu bytes)", (unsigned long long)Size);
+	emscripten_err(Line);
 #endif
 	FPlatformMemory::OnOutOfMemory(Size, 0);
 }
+
+#if PLATFORM_WASM
+/**
+ * A graphics device reported out of memory (an uncaptured GPUOutOfMemoryError): the platform's out-of-memory stop, with no
+ * allocation size. Called by the page's device listener (WebGPUWatchPageDevice, which prints its detail line first) with no
+ * argument, so no pointer crosses from JavaScript; the engine's own device callback prints its line and calls it too
+ */
+extern "C" EMSCRIPTEN_KEEPALIVE void WebGPUUncapturedOutOfMemory()
+{
+	FPlatformMemory::OnGraphicsOutOfMemory();
+}
+
+// The page's out-of-memory hook (Build/Template/wasm-play.js, ueOnWebGPUOutOfMemory: it records that the tab's next start
+// runs forward), for a device the engine made, on the browser main thread just before the stop. A page without the hook, or
+// one whose hook throws, still stops
+EM_JS(void, WebGPUCallPageOutOfMemoryHookForEngineDevice, (), {
+	try {
+		if (typeof globalThis['ueOnWebGPUOutOfMemory'] === 'function') {
+			globalThis['ueOnWebGPUOutOfMemory']('engine');
+		}
+	} catch (Error) {
+		console.error(Error);
+	}
+});
+#endif
 
 #if PLATFORM_WASM
 // The page's device (Build/Template/wasm-prewarm.js, Module.preinitializedWebGPUDevice): whether there is one
@@ -91,6 +93,7 @@ EM_JS(int, WebGPUHasPageDevice, (), {
 EM_JS(void, WebGPUWatchPageDevice, (), {
 	var Device = Module['preinitializedWebGPUDevice'];
 	var Count = 0;
+	var Stopped = false;
 	Device.addEventListener('uncapturederror', function(Event) {
 		var Err = Event.error;
 		var Type = (typeof GPUValidationError !== 'undefined' && Err instanceof GPUValidationError) ? 2
@@ -98,6 +101,22 @@ EM_JS(void, WebGPUWatchPageDevice, (), {
 			: (typeof GPUInternalError !== 'undefined' && Err instanceof GPUInternalError) ? 4 : 5;
 		Count++;
 		console.error('WEBGPU ERROR ' + Count + ' type ' + Type + ': ' + String(Err && Err.message).split(String.fromCharCode(10)).join(' '));
+		// Out of memory: the platform's out-of-memory stop, once (the rest of a burst, and anything after the page stopped,
+		// does nothing). The detail line goes out here (the browser's text lowercased and marked, so it cannot open the page's
+		// out-of-memory card itself; the stop's own line does); the call into the module takes no argument
+		if (Type === 3 && !Stopped && !(typeof ABORT !== 'undefined' && ABORT)) {
+			Stopped = true;
+			err("WebGPU: the graphics device (the page's) reported out of memory: " + String(Err && Err.message).split(String.fromCharCode(10)).join(' ').toLowerCase() + " [browser text lowercased]");
+			// the page's out-of-memory hook first (it records the tab's forward fallback); a missing or throwing hook still stops
+			try {
+				if (typeof globalThis['ueOnWebGPUOutOfMemory'] === 'function') {
+					globalThis['ueOnWebGPUOutOfMemory']('page');
+				}
+			} catch (Error) {
+				console.error(Error);
+			}
+			_WebGPUUncapturedOutOfMemory();
+		}
 	});
 	Device.lost.then(function(Info) {
 		if (Info.reason === 'destroyed') {
@@ -1599,6 +1618,47 @@ void FWebGPUDynamicRHI::Init()
 #endif
 			DeviceDesc.uncapturedErrorCallbackInfo.callback = [](WGPUDevice const*, WGPUErrorType Type, WGPUStringView Message, void*, void*)
 			{
+				// Native Dawn (WITH_WEBGPU_DAWN_NATIVE) is this RHI's debug configuration, with no page and no card: an out-of-memory
+				// error there keeps the behaviour from before the web stop (the line below is logged and the run goes on). A native
+				// stop needs its own run with an injected native error, and is a follow-up
+#if PLATFORM_WASM
+				if (Type == WGPUErrorType_OutOfMemory)
+				{
+					// Out of memory: the platform's out-of-memory stop, before any log line or lock (this runs on the browser main
+					// thread, which must not wait). First the harness's line, which every uncaptured error prints on both devices
+					// before any stop (the page's device listener prints it the same way): counted, from a stack buffer, straight
+					// to the console, so the page never classifies the browser's own text. Then one detail line, also from a stack
+					// buffer: the browser's text lowercased and marked, so it cannot open the page's out-of-memory card itself; the
+					// stop's own line does. Once: a later out-of-memory event (the bindings call in again after the page stopped)
+					// prints its harness line and does nothing else
+					const size_t Length = (Message.data && Message.length != WGPU_STRLEN) ? Message.length : (Message.data ? strlen(Message.data) : 0);
+					char Harness[320];
+					int32 HarnessAt = snprintf(Harness, sizeof(Harness), "WEBGPU ERROR %d type %d: ", GWebGPUErrorCount.fetch_add(1) + 1, int32(Type));
+					for (size_t Index = 0; Index < Length && HarnessAt < int32(sizeof(Harness)) - 1; ++Index)
+					{
+						const char C = Message.data[Index];
+						Harness[HarnessAt++] = C == '\n' ? ' ' : C;
+					}
+					Harness[HarnessAt] = '\0';
+					emscripten_console_error(Harness);
+					static std::atomic<bool> bStopped{false};
+					if (bStopped.exchange(true))
+					{
+						return;
+					}
+					char Line[320];
+					int32 At = snprintf(Line, sizeof(Line), "WebGPU: the graphics device (the engine's) reported out of memory: ");
+					for (size_t Index = 0; Index < Length && At < int32(sizeof(Line)) - 32; ++Index)
+					{
+						const char C = Message.data[Index];
+						Line[At++] = C == '\n' ? ' ' : (C >= 'A' && C <= 'Z') ? char(C - 'A' + 'a') : C;
+					}
+					snprintf(Line + At, sizeof(Line) - At, " [browser text lowercased]");
+					emscripten_err(Line);
+					WebGPUCallPageOutOfMemoryHookForEngineDevice();
+					WebGPUUncapturedOutOfMemory();
+				}
+#endif
 				const int32 Count = GWebGPUErrorCount.fetch_add(1) + 1;
 				const FString Text = WebGPUToString(Message);
 				// One console line per error for the harness

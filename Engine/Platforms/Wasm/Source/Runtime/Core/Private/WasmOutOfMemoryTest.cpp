@@ -16,6 +16,10 @@
 //                               its event loop, as fetch, WebSocket or WebGPU callbacks run): its fatal error's exception
 //                               leaves the callback without the crashed mark, so a browser main thread that waits is never
 //                               released. While it is inside the handler, the browser main thread
+// - graphics:                   the game thread calls the stop with no allocation size (FPlatformMemory::OnGraphicsOutOfMemory): the card
+//                               reads "Ran out of memory: the graphics device reported it is out of memory (no allocation size)."
+// - graphics-then-sized:        graphics first; while it is inside the handler, a task worker calls the sized stop, which must
+//                               print the first (graphics) error
 // Each caller prints "WASM_OOM_TEST <which> enters <size>" just before it calls the handler, with console.log on its own
 // thread (not through the browser main thread, as the engine's output is), so a harness sees it when the page is frozen.
 
@@ -122,6 +126,20 @@ namespace UE::Wasm::Memory::Private
 			}
 			return;
 		}
+		if (Mode == TEXT("graphics") || Mode == TEXT("graphics-then-sized"))
+		{
+			// The stop with no allocation size (FPlatformMemory::OnGraphicsOutOfMemory, the WebGPU RHI's uncaptured out-of-memory
+			// error). graphics-then-sized: while it is inside the handler, a task worker calls the sized stop, which must print
+			// the first error, the graphics one
+			if (Mode == TEXT("graphics-then-sized"))
+			{
+				GTestSecondCaller.store(int32(ETestSecondCaller::Worker));
+				GTestFirstStaysSeconds.store(0.5f);
+				FCoreDelegates::GetOutOfMemoryDelegate().AddStatic(&TestOnFirstInsideHandler);
+			}
+			emscripten_console_log("WASM_OOM_TEST first(game) enters graphics");
+			FPlatformMemory::OnGraphicsOutOfMemory();
+		}
 		if (Mode == TEXT("main-second") || Mode == TEXT("main-second-stuck") || Mode == TEXT("worker-second"))
 		{
 			GTestSecondCaller.store(int32(Mode == TEXT("worker-second") ? ETestSecondCaller::Worker : ETestSecondCaller::BrowserMain));
@@ -130,14 +148,14 @@ namespace UE::Wasm::Memory::Private
 		}
 		else if (Mode != TEXT("single"))
 		{
-			emscripten_console_log("WASM_OOM_TEST unknown mode (single, main, main-first, worker-second, main-second, main-second-stuck, callback-first-main-second)");
+			emscripten_console_log("WASM_OOM_TEST unknown mode (single, main, main-first, worker-second, main-second, main-second-stuck, callback-first-main-second, graphics, graphics-then-sized)");
 			return;
 		}
 		TestCallOutOfMemory("first(game)", TestFirstSize, TestFirstAlignment);
 	}
 
 	FAutoConsoleCommand GTestOutOfMemoryCommand(TEXT("wasm.TestOutOfMemory"),
-		TEXT("Test of the out-of-memory stop (not in Shipping): single | main | main-first | worker-second | main-second | main-second-stuck | callback-first-main-second. The page must show the first error"),
+		TEXT("Test of the out-of-memory stop (not in Shipping): single | main | main-first | worker-second | main-second | main-second-stuck | callback-first-main-second | graphics | graphics-then-sized. The page must show the first error"),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&TestOutOfMemory));
 }
 
