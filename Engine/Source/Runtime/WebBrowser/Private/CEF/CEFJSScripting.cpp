@@ -79,18 +79,6 @@ CefRefPtr<CefDictionaryValue> FCEFJSScripting::ConvertObject(UObject* Object)
 	return Result;
 }
 
-
-CefRefPtr<CefDictionaryValue> FCEFJSScripting::CreateBrowserExtraInfo(bool bJSBindingsInMainFrameOnly)
-{
-	if (!bJSBindingsInMainFrameOnly)
-	{
-		return nullptr;
-	}
-	CefRefPtr<CefDictionaryValue> ExtraInfo = CefDictionaryValue::Create();
-	ExtraInfo->SetBool("mainframebindingsonly", true);
-	return ExtraInfo;
-}
-
 bool FCEFJSScripting::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefProcessId SourceProcess, CefRefPtr<CefProcessMessage> Message)
 {
 	bool Result = false;

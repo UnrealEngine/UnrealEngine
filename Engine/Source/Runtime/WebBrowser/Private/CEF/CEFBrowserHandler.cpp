@@ -43,15 +43,27 @@ void LogCEFLoad(const FString &Msg, CefRefPtr<CefRequest> Request)
 // Used to force returning custom content instead of performing a request.
 const FString CustomContentMethod("X-GET-CUSTOM-CONTENT");
 
-FCEFBrowserHandler::FCEFBrowserHandler(bool InUseTransparency, bool InInterceptLoadRequests, const TArray<FString>& InAltRetryDomains, const TArray<FString>& InAuthorizationHeaderAllowListURLS)
-	: bUseTransparency(InUseTransparency), 
-	bAllowAllCookies(false),
-	bInterceptLoadRequests(InInterceptLoadRequests),
-	AltRetryDomains(InAltRetryDomains),
-	AuthorizationHeaderAllowListURLS(InAuthorizationHeaderAllowListURLS)
+FCEFBrowserHandler::FCEFBrowserHandler(bool InUseTransparency, bool InInterceptLoadRequests, bool bInDevToolsDisabled, bool bInRouteAudioThroughEngine, const TArray<FString>& InAltRetryDomains, const TArray<FString>& InAuthorizationHeaderAllowListURLS)
+	: bUseTransparency(InUseTransparency)
+	, bInterceptLoadRequests(InInterceptLoadRequests)
+	, bDevToolsDisabled(bInDevToolsDisabled)
+	, AltRetryDomains(InAltRetryDomains)
+	, AuthorizationHeaderAllowListURLS(InAuthorizationHeaderAllowListURLS)
+#if WITH_ENGINE
+	, AudioHandler(bInRouteAudioThroughEngine ? new FCEFAudioHandler() : nullptr)
+#endif
 {
 	// should we forcefully allow all cookies to be set rather than filtering a couple store side ones
 	bAllowAllCookies = FParse::Param(FCommandLine::Get(), TEXT("CefAllowAllCookies"));
+}
+
+bool FCEFBrowserHandler::RoutesAudioThroughEngine() const
+{
+#if WITH_ENGINE
+	return AudioHandler.get() != nullptr;
+#else
+	return false;
+#endif
 }
 
 void FCEFBrowserHandler::OnTitleChange(CefRefPtr<CefBrowser> Browser, const CefString& Title)
@@ -175,6 +187,13 @@ bool FCEFBrowserHandler::DoClose(CefRefPtr<CefBrowser> Browser)
 
 void FCEFBrowserHandler::OnBeforeClose(CefRefPtr<CefBrowser> Browser)
 {
+#if WITH_ENGINE
+	if (AudioHandler.get())
+	{
+		AudioHandler->Shutdown();
+	}
+#endif
+
 	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
 	if (BrowserWindow.IsValid())
 	{
@@ -201,7 +220,7 @@ bool FCEFBrowserHandler::OnBeforePopup(CefRefPtr<CefBrowser> Browser,
 {
 	// A popup does not inherit its opener's extra_info.
 	TSharedPtr<FCEFWebBrowserWindow> Opener = BrowserWindowPtr.Pin();
-	OutExtraInfo = FCEFJSScripting::CreateBrowserExtraInfo(Opener.IsValid() && Opener->AreJSBindingsInMainFrameOnly());
+	OutExtraInfo = CreateBrowserExtraInfo(Opener.IsValid() && Opener->AreJSBindingsInMainFrameOnly());
 	return OnBeforePopup(Browser, Frame, TargetUrl, TargetFrameName, PopupFeatures, OutWindowInfo, OutClient, OutSettings, OutNoJavascriptAccess);
 }
 
@@ -220,20 +239,16 @@ bool FCEFBrowserHandler::OnBeforePopup(CefRefPtr<CefBrowser> Browser, CefRefPtr<
 	else
 	{
 		TSharedPtr<FCEFBrowserPopupFeatures> NewBrowserPopupFeatures = MakeShareable(new FCEFBrowserPopupFeatures(PopupFeatures));
-		bool bIsDevtools = URL.Contains(TEXT("chrome-devtools"));
-		bool shouldUseTransparency = bIsDevtools ? false : bUseTransparency;
-		NewBrowserPopupFeatures->SetResizable(bIsDevtools); // only have the window for DevTools have resize options
 
-		cef_color_t Alpha = shouldUseTransparency ? 0 : CefColorGetA(OutSettings.background_color);
+		cef_color_t Alpha = bUseTransparency ? 0 : CefColorGetA(OutSettings.background_color);
 		cef_color_t R = CefColorGetR(OutSettings.background_color);
 		cef_color_t G = CefColorGetG(OutSettings.background_color);
 		cef_color_t B = CefColorGetB(OutSettings.background_color);
 		OutSettings.background_color = CefColorSetARGB(Alpha, R, G, B);
 
-		CefRefPtr<FCEFBrowserHandler> NewHandler(new FCEFBrowserHandler(shouldUseTransparency, true /*InterceptLoadRequests*/));
+		CefRefPtr<FCEFBrowserHandler> NewHandler(new FCEFBrowserHandler(bUseTransparency, true /*InterceptLoadRequests*/, bDevToolsDisabled, RoutesAudioThroughEngine()));
 		NewHandler->ParentHandler = this;
 		NewHandler->SetPopupFeatures(NewBrowserPopupFeatures);
-		NewHandler->bDevToolsDisabled = bDevToolsDisabled;
 		OutClient = NewHandler;
 
 		// Always use off screen rendering so we can integrate with our windows
@@ -716,6 +731,28 @@ CefRefPtr<CefResourceRequestHandler> FCEFBrowserHandler::GetResourceRequestHandl
 	return nullptr;
 }
 
+CefRefPtr<CefDictionaryValue> FCEFBrowserHandler::CreateBrowserExtraInfo(bool bJSBindingsInMainFrameOnly) const
+{
+	const bool bRouteAudioThroughEngine = RoutesAudioThroughEngine();
+	if (!bJSBindingsInMainFrameOnly && !bRouteAudioThroughEngine)
+	{
+		return nullptr;
+	}
+
+	CefRefPtr<CefDictionaryValue> ExtraInfo = CefDictionaryValue::Create();
+	if (bJSBindingsInMainFrameOnly)
+	{
+		// Read by EpicWebHelper's render process.
+		ExtraInfo->SetBool("mainframebindingsonly", true);
+	}
+	if (bRouteAudioThroughEngine)
+	{
+		// Read by CEF builds with the audio_capture_for_browser_lifetime patch, ignored by others.
+		ExtraInfo->SetBool("audio_capture_for_browser_lifetime", true);
+	}
+	return ExtraInfo;
+}
+
 void FCEFBrowserHandler::SetBrowserWindow(TSharedPtr<FCEFWebBrowserWindow> InBrowserWindow)
 {
 	BrowserWindowPtr = InBrowserWindow;
@@ -789,9 +826,8 @@ void FCEFBrowserHandler::ShowDevTools(const CefRefPtr<CefBrowser>& Browser)
 #if !UE_BUILD_SHIPPING
 	// The DevTools handler only keeps OnAfterCreated from treating the DevTools browser as a regular popup.
 	// CEF focuses the DevTools window instead of creating a new one when it is already open.
-	CefRefPtr<FCEFBrowserHandler> DevToolsHandler(new FCEFBrowserHandler(false /*InUseTransparency*/, true /*InInterceptLoadRequests*/));
+	CefRefPtr<FCEFBrowserHandler> DevToolsHandler(new FCEFBrowserHandler(false /*InUseTransparency*/, true /*InInterceptLoadRequests*/, true /*bInDevToolsDisabled*/, false /*bInRouteAudioThroughEngine*/));
 	DevToolsHandler->bIsDevToolsHandler = true;
-	DevToolsHandler->bDevToolsDisabled = true;
 
 	Browser->GetHost()->ShowDevTools(CefWindowInfo(), DevToolsHandler, CefBrowserSettings(), CefPoint());
 #endif

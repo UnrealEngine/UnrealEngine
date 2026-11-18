@@ -158,6 +158,7 @@ void SWebBrowser::Construct(const FArguments& InArgs, const TSharedPtr<IWebBrows
 				.BrowserFrameRate(InArgs._BrowserFrameRate)
 				.JSBindingsInMainFrameOnly(InArgs._JSBindingsInMainFrameOnly)
 				.DisableDevTools(InArgs._DisableDevTools)
+				.RouteAudioThroughEngine(InArgs._RouteAudioThroughEngine)
 			]
 			+ SOverlay::Slot()
 			.HAlign(HAlign_Center)

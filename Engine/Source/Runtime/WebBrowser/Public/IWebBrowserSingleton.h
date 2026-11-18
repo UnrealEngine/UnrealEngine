@@ -68,16 +68,20 @@ struct FCreateBrowserWindowSettings
     /** Whether to enable the W3C PaymentRequest API in this WebView. */
     bool bEnablePaymentRequest = false;
 	/**
-	 * Gives UObjects bound with BindUObject to the main frame only: subframes get no window.ue, and their calls are
-	 * refused. Same-origin subframes can still reach them through parent.ue, so keep untrusted content in cross-origin
-	 * or sandboxed frames. CEF only.
+	 * Gives UObjects bound with BindUObject to the main frame only: subframes get no window.ue, and their calls are refused.
+	 * Same-origin subframes can still access through parent.ue, so keep untrusted content in cross-origin frames. CEF only.
 	 */
 	bool bJSBindingsInMainFrameOnly = false;
 	/**
 	 * Forces off the browser dev tools, which can otherwise be opened in a separate window with CTRL/CMD+SHIFT+I.
-	 * Popups opened from this browser inherit the setting. Dev tools are never available in shipping builds.
+	 * Popups opened from this browser inherit the setting. Dev tools are never available in shipping builds. CEF only.
 	 */
 	bool bDisableDevTools = false;
+	/**
+	 * Plays webpage audio through the engine's audio mixer with volume/mute control, instead of directly to the OS device.
+	 * Popups opened from this browser inherit the setting. Only enable for pages expected to play audio. CEF only.
+	 */
+	bool bRouteAudioThroughEngine = false;
 	TOptional<FBrowserContextSettings> Context;
 	TOptional<FString> ContentsToLoad;
 	TOptional<FString> UserAgentApplication;

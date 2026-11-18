@@ -63,6 +63,7 @@ public:
 		, _EnablePaymentRequest(false)
 		, _JSBindingsInMainFrameOnly(false)
 		, _DisableDevTools(false)
+		, _RouteAudioThroughEngine(false)
 		, _ViewportSize(FVector2D::ZeroVector)
 	{ }
 
@@ -113,6 +114,9 @@ public:
 
 		/** Force off the browser dev tools. Ignored when an existing browser window is passed in. See FCreateBrowserWindowSettings::bDisableDevTools. */
 		SLATE_ARGUMENT(bool, DisableDevTools)
+
+		/** Play the page's audio through the engine's audio mixer. Ignored when an existing browser window is passed in. See FCreateBrowserWindowSettings::bRouteAudioThroughEngine. */
+		SLATE_ARGUMENT(bool, RouteAudioThroughEngine)
 
 		/** Desired size of the web browser viewport. */
 		SLATE_ATTRIBUTE(FVector2D, ViewportSize);

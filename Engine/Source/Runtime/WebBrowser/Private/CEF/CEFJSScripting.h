@@ -69,9 +69,6 @@ public:
 
 	bool AreJSBindingsInMainFrameOnly() const { return bJSBindingsInMainFrameOnly; }
 
-	/** CEF extra_info for a new browser or popup (popups do not inherit it). Null when every frame gets the bindings. */
-	static CefRefPtr<CefDictionaryValue> CreateBrowserExtraInfo(bool bJSBindingsInMainFrameOnly);
-
 #if WITH_DEV_AUTOMATION_TESTS
 	/** Changes only the browser process's side of the rule, so tests can check it on its own. */
 	void SetJSBindingsInMainFrameOnlyForTests(bool bMainFrameOnly) { bJSBindingsInMainFrameOnly = bMainFrameOnly; }

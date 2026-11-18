@@ -99,6 +99,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category=Behavior, AdvancedDisplay)
 	bool bDisableDevTools = false;
 
+	/** Play the page's audio through the engine's audio mixer instead of directly to the OS device. Only enable for pages expected to play audio. */
+	UPROPERTY(EditAnywhere, Category=Behavior, AdvancedDisplay)
+	bool bRouteAudioThroughEngine = false;
+
 protected:
 	TSharedPtr<class SWebBrowser> WebBrowserWidget;
 	

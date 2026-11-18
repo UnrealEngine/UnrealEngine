@@ -8,6 +8,7 @@
 
 
 #include "CEFLibCefIncludes.h"
+#include "CEF/CEFAudioHandler.h"
 
 
 #include "IWebBrowserWindow.h"
@@ -43,7 +44,7 @@ class FCEFBrowserHandler
 public:
 
 	/** Default constructor. */
-	FCEFBrowserHandler(bool InUseTransparency, bool InInterceptLoadRequests, const TArray<FString>& AltRetryDomains = TArray<FString>(), const TArray<FString>& AuthorizationHeaderAllowListURLS = TArray<FString>());
+	FCEFBrowserHandler(bool InUseTransparency, bool InInterceptLoadRequests, bool bInDevToolsDisabled, bool bInRouteAudioThroughEngine, const TArray<FString>& AltRetryDomains = TArray<FString>(), const TArray<FString>& AuthorizationHeaderAllowListURLS = TArray<FString>());
 
 	/**
 	 * Pass in a pointer to our Browser Window so that events can be passed on.
@@ -62,11 +63,8 @@ public:
 		BrowserPopupFeatures = InPopupFeatures;
 	}
 
-	/** Forces off the DevTools window that CTRL/CMD+SHIFT+I otherwise opens for this browser in non-shipping builds. */
-	void SetDevToolsDisabled(bool bInDevToolsDisabled)
-	{
-		bDevToolsDisabled = bInDevToolsDisabled;
-	}
+	/** CEF extra_info for a browser using this handler, or a popup opened from it (popups do not inherit their opener's). Null when there is nothing to pass. */
+	CefRefPtr<CefDictionaryValue> CreateBrowserExtraInfo(bool bJSBindingsInMainFrameOnly) const;
 
 	// CefClient Interface
 	virtual CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
@@ -79,6 +77,9 @@ public:
 	virtual CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return this; }
 	virtual CefRefPtr<CefDragHandler> GetDragHandler() override { return this; }
 	virtual CefRefPtr<CefDialogHandler> GetDialogHandler() override { return this; }
+#if WITH_ENGINE
+	virtual CefRefPtr<CefAudioHandler> GetAudioHandler() override { return AudioHandler; }
+#endif
 	virtual CefRefPtr<CefCookieAccessFilter> GetCookieAccessFilter(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request) override;
 	virtual bool OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> frame, CefProcessId SourceProcess, CefRefPtr<CefProcessMessage> Message) override;
 
@@ -197,9 +198,14 @@ private:
 	/** Opens the DevTools window for this browser, or focuses it if already open. Does nothing in shipping builds. */
 	void ShowDevTools(const CefRefPtr<CefBrowser>& Browser);
 
-	bool bUseTransparency;
-	bool bAllowAllCookies;
-	bool bInterceptLoadRequests;
+	bool RoutesAudioThroughEngine() const;
+
+	bool bUseTransparency = false;
+	bool bInterceptLoadRequests = false;
+	bool bDevToolsDisabled = false;
+	bool bAllowAllCookies = false;
+	bool bIsDevToolsHandler = false;
+	bool bWarnedAboutOldHelper = false;
 
 	TArray<FString> AltRetryDomains;
 	uint32 AltRetryDomainIdx = 0;
@@ -234,13 +240,10 @@ private:
 	/** Stores popup window features and settings */
 	TSharedPtr<FCEFBrowserPopupFeatures> BrowserPopupFeatures;
 
-	/** Whether the warning about an EpicWebHelper that ignores bJSBindingsInMainFrameOnly was logged. */
-	bool bWarnedAboutOldHelper = false;
-
-	bool bDevToolsDisabled = false;
-
-	/** True for the handler of a DevTools browser, whose native window is owned by CEF rather than handed to OnCreateWindow. */
-	bool bIsDevToolsHandler = false;
+#if WITH_ENGINE
+	/** Only set for browsers that route their audio through the engine */
+	CefRefPtr<FCEFAudioHandler> AudioHandler;
+#endif
 
 	// Include the default reference counting implementation.
 	IMPLEMENT_REFCOUNTING(FCEFBrowserHandler);
