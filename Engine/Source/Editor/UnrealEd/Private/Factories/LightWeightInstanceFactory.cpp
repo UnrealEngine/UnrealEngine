@@ -93,7 +93,7 @@ bool UDEPRECATED_LightWeightInstanceFactory::ConfigureProperties()
 UObject* UDEPRECATED_LightWeightInstanceFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
 	UObject* LWIManager = nullptr;
-	if (ensure(SupportedClass == Class))
+	if (ensure(ParentClass && ParentClass->IsChildOf<ADEPRECATED_LightWeightInstanceManager>()) && ensure(SupportedClass == Class))
 	{
 		ensure(0 != (RF_Public & Flags));
 
