@@ -785,9 +785,10 @@ namespace uba
 				return everSubstituted;
 
 			// TODO: This is not great, the dirs above the vfs root should be empty except the dir to the roots
+			// Use the shortest local since the longer ones (generated/intermediate dirs) might not exist yet
 			if (path.count < g_vfsMatchingLength)
 			{
-				path.Clear().Append(g_vfsEntries[0].local);
+				path.Clear().Append(g_vfsEntries[g_vfsLocalOrder[g_vfsEntryCount - 1]].local);
 				return true;
 			}
 
