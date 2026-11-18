@@ -86,6 +86,22 @@ namespace UE::RivermaxCore::Private
 		return 0;
 	}
 
+#if PLATFORM_WINDOWS
+	/** Windows 11 ignores the engine's 1ms timer resolution once its window is minimized or occluded, making Rivermax threads oversleep and skip frames. */
+	static void KeepTimerResolutionWhenHidden()
+	{
+		PROCESS_POWER_THROTTLING_STATE PowerThrottling = {};
+		PowerThrottling.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+		PowerThrottling.ControlMask = PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+		PowerThrottling.StateMask = 0;
+
+		if (!::SetProcessInformation(::GetCurrentProcess(), ProcessPowerThrottling, &PowerThrottling, sizeof(PowerThrottling)))
+		{
+			UE_LOGF(LogRivermax, Log, "Could not opt out of Windows timer resolution throttling (error %u).", ::GetLastError());
+		}
+	}
+#endif // PLATFORM_WINDOWS
+
 	FRivermaxManager::FRivermaxManager()
 		: DeviceFinder(MakeUnique<FRivermaxDeviceFinder>())
 	{
@@ -358,6 +374,10 @@ namespace UE::RivermaxCore::Private
 						}
 
 						InitializeTraceMarkupStrings();
+
+#if PLATFORM_WINDOWS
+						KeepTimerResolutionWhenHidden();
+#endif
 
 						bIsLibraryInitialized = true;
 						const TCHAR* GPUDirectSupport = bIsGPUDirectSupported ? TEXT("with GPUDirect support.") : TEXT("without GPUDirect support.");
