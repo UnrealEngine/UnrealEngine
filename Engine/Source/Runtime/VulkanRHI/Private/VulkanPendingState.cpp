@@ -406,8 +406,9 @@ void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& C
 
 	if (CurrentPipeline->UsesBindless())
 	{
-		CurrentState->UpdateBindlessDescriptors(Context);
+		// Bind first, it can bind the descriptor buffers and that discards the descriptors pushed earlier when a buffer backs push descriptors
 		CurrentPipeline->Bind(Context.GetCommandBuffer());
+		CurrentState->UpdateBindlessDescriptors(Context);
 	}
 	else
 	{

@@ -235,7 +235,11 @@ private:
 		VkBindHeapInfoEXT ResourceBindHeapInfo{};
 
 		// Descriptor Buffer specific
-		TStaticArray<VkDescriptorBufferBindingInfoEXT, VulkanBindless::NumBindlessSets> BufferBindingInfo;
+		// One binding for each bindless set, followed by the binding of the push descriptor buffer when there is one
+		TStaticArray<VkDescriptorBufferBindingInfoEXT, VulkanBindless::NumBindlessSets + 1> BufferBindingInfo;
+		// Buffer dedicated to push descriptors, only created when the implementation needs a buffer to back them
+		FDescriptorMemory PushDescriptorMemory;
+		VkDescriptorBufferBindingPushDescriptorBufferHandleEXT PushDescriptorBufferHandle{};
 	};
 	TRHIPipelineArray<FPipe> Pipes;
 
@@ -249,6 +253,7 @@ private:
 		return (&State == &SamplerState) ? PendingDescriptorUpdates.Samplers : PendingDescriptorUpdates.Resources;
 	}
 
+	void AllocateDescriptorMemory(FDescriptorMemory& OutMemory, uint32 Size, VkBufferUsageFlags BufferUsageFlags);
 	void AllocatePipeMemory(BindlessSetState& InOutState, uint32 Size, VkBufferUsageFlags BufferUsageFlags);
 
 	// Writes every pipe's memory directly when immediate, otherwise queues the write on that pipe's context.
@@ -272,6 +277,7 @@ private:
 
 	// Descriptor Buffer specific values
 	VkDescriptorSetLayout SingleUseUBDescriptorSetLayout = VK_NULL_HANDLE;
+	uint32 NumDescriptorBufferBindings = VulkanBindless::NumBindlessSets;
 	uint32_t BufferIndices[VulkanBindless::MaxNumSets];
 	VkPipelineLayout BindlessPipelineLayout = VK_NULL_HANDLE;
 	TStaticArray<VkDescriptorSetLayout, VulkanBindless::MaxNumSets> BindlessDescriptorSetLayouts;

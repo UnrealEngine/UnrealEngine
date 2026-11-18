@@ -258,10 +258,12 @@ static FVulkanBindlessDescriptorManager::EBindlessType VerifyDescriptorBufferSup
 		// - one descriptor set for resources
 		// - one descriptor set for "single use" descriptor buffers
 		// We bind one descriptor buffer for each descriptor set, so we need to support a minimum of 3 for each
+		// When the implementation needs a buffer to back push descriptors, the one dedicated to them counts as a resource descriptor buffer
+		const uint32 NumResourceDescriptorBuffers = (DescriptorBufferProperties.bufferlessPushDescriptors == VK_FALSE) ? 2 : 1;
 		const bool bMeetsPropertiesRequirements =
 			(GpuProps.limits.maxBoundDescriptorSets >= 3) &&
 			(DescriptorBufferProperties.maxDescriptorBufferBindings >= 3) &&
-			(DescriptorBufferProperties.maxResourceDescriptorBufferBindings >= 1) &&
+			(DescriptorBufferProperties.maxResourceDescriptorBufferBindings >= NumResourceDescriptorBuffers) &&
 			(DescriptorBufferProperties.maxSamplerDescriptorBufferBindings >= 1) &&
 			Device.GetDeviceMemoryManager().SupportsMemoryType(GetDescriptorBufferMemoryType(Device));
 
@@ -426,48 +428,52 @@ void FVulkanBindlessDescriptorManager::Init()
 	}
 }
 
-void FVulkanBindlessDescriptorManager::AllocatePipeMemory(BindlessSetState& InOutState, uint32 Size, VkBufferUsageFlags BufferUsageFlags)
+void FVulkanBindlessDescriptorManager::AllocateDescriptorMemory(FDescriptorMemory& OutMemory, uint32 Size, VkBufferUsageFlags BufferUsageFlags)
 {
 	const VkDevice DeviceHandle = Device.GetHandle();
 
+	OutMemory.BufferHandle = Device.CreateBuffer(Size, BufferUsageFlags);
+
+	VkMemoryRequirements BufferMemoryReqs;
+	FMemory::Memzero(BufferMemoryReqs);
+	VulkanRHI::vkGetBufferMemoryRequirements(DeviceHandle, OutMemory.BufferHandle, &BufferMemoryReqs);
+	check(BufferMemoryReqs.size >= Size);
+
+	uint32 MemoryTypeIndex = 0;
+	VERIFYVULKANRESULT(Device.GetDeviceMemoryManager().GetMemoryTypeFromProperties(BufferMemoryReqs.memoryTypeBits, GetDescriptorBufferMemoryType(Device), &MemoryTypeIndex));
+
+	const VkMemoryAllocateFlagsInfo FlagsInfo = {
+		.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
+		.pNext = nullptr,
+		.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT,
+		.deviceMask = 0
+	};
+
+	const VkMemoryAllocateInfo AllocateInfo = {
+		.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+		.pNext = &FlagsInfo,
+		.allocationSize = BufferMemoryReqs.size,
+		.memoryTypeIndex = MemoryTypeIndex
+	};
+
+	VERIFYVULKANRESULT(VulkanRHI::vkAllocateMemory(DeviceHandle, &AllocateInfo, VULKAN_CPU_ALLOCATOR, &OutMemory.MemoryHandle));
+	VERIFYVULKANRESULT(VulkanRHI::vkBindBufferMemory(DeviceHandle, OutMemory.BufferHandle, OutMemory.MemoryHandle, 0));
+	VERIFYVULKANRESULT(VulkanRHI::vkMapMemory(DeviceHandle, OutMemory.MemoryHandle, 0, VK_WHOLE_SIZE, 0, (void**)&OutMemory.MappedPointer));
+	FMemory::Memzero(OutMemory.MappedPointer, AllocateInfo.allocationSize);
+
+	const VkBufferDeviceAddressInfo AddressInfo = {
+		.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
+		.pNext = nullptr,
+		.buffer = OutMemory.BufferHandle
+	};
+	OutMemory.Address = VulkanRHI::vkGetBufferDeviceAddressKHR(DeviceHandle, &AddressInfo);
+}
+
+void FVulkanBindlessDescriptorManager::AllocatePipeMemory(BindlessSetState& InOutState, uint32 Size, VkBufferUsageFlags BufferUsageFlags)
+{
 	for (ERHIPipeline Pipeline : MakeFlagsRange(ConfiguredPipelines))
 	{
-		FDescriptorMemory& Memory = GetPipeMemory(Pipeline, InOutState);
-		Memory.BufferHandle = Device.CreateBuffer(Size, BufferUsageFlags);
-
-		VkMemoryRequirements BufferMemoryReqs;
-		FMemory::Memzero(BufferMemoryReqs);
-		VulkanRHI::vkGetBufferMemoryRequirements(DeviceHandle, Memory.BufferHandle, &BufferMemoryReqs);
-		check(BufferMemoryReqs.size >= Size);
-
-		uint32 MemoryTypeIndex = 0;
-		VERIFYVULKANRESULT(Device.GetDeviceMemoryManager().GetMemoryTypeFromProperties(BufferMemoryReqs.memoryTypeBits, GetDescriptorBufferMemoryType(Device), &MemoryTypeIndex));
-
-		const VkMemoryAllocateFlagsInfo FlagsInfo = {
-			.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
-			.pNext = nullptr,
-			.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT,
-			.deviceMask = 0
-		};
-
-		const VkMemoryAllocateInfo AllocateInfo = {
-			.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-			.pNext = &FlagsInfo,
-			.allocationSize = BufferMemoryReqs.size,
-			.memoryTypeIndex = MemoryTypeIndex
-		};
-
-		VERIFYVULKANRESULT(VulkanRHI::vkAllocateMemory(DeviceHandle, &AllocateInfo, VULKAN_CPU_ALLOCATOR, &Memory.MemoryHandle));
-		VERIFYVULKANRESULT(VulkanRHI::vkBindBufferMemory(DeviceHandle, Memory.BufferHandle, Memory.MemoryHandle, 0));
-		VERIFYVULKANRESULT(VulkanRHI::vkMapMemory(DeviceHandle, Memory.MemoryHandle, 0, VK_WHOLE_SIZE, 0, (void**)&Memory.MappedPointer));
-		FMemory::Memzero(Memory.MappedPointer, AllocateInfo.allocationSize);
-
-		const VkBufferDeviceAddressInfo AddressInfo = {
-			.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
-			.pNext = nullptr,
-			.buffer = Memory.BufferHandle
-		};
-		Memory.Address = VulkanRHI::vkGetBufferDeviceAddressKHR(DeviceHandle, &AddressInfo);
+		AllocateDescriptorMemory(GetPipeMemory(Pipeline, InOutState), Size, BufferUsageFlags);
 	}
 }
 
@@ -965,6 +971,37 @@ void FVulkanBindlessDescriptorManager::InitDescriptorBuffers()
 			SingleUseUBDescriptorSetLayout = CreateDescriptorSetLayout(Infos.DescriptorSetLayoutCreateInfo[VulkanBindless::EDescriptorSets::BindlessSingleUseUniformBufferSet]);
 			VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, SingleUseUBDescriptorSetLayout, TEXT("UBPushDescriptors(%d)"), VulkanBindless::MaxUniformBuffersTotal);
 		}
+
+		// Without bufferless push descriptors, the implementation needs a bound descriptor buffer with the push usage to back the uniform buffers pushed by RegisterUniformBuffers().
+		// How the implementation uses that buffer is not specified, so it is not shared with the bindless descriptors.
+		if (DescriptorBufferProperties.bufferlessPushDescriptors == VK_FALSE)
+		{
+			// The push usage is only valid along with the sampler or resource usage
+			const VkBufferUsageFlags PushBufferUsageFlags =
+				VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+				VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT |
+				VK_BUFFER_USAGE_PUSH_DESCRIPTORS_DESCRIPTOR_BUFFER_BIT_EXT;
+
+			// No size is required for this buffer, give it room for the descriptors of the pushed set
+			const uint32 PushDescriptorBufferSize = VulkanBindless::MaxUniformBuffersTotal * GetDescriptorTypeSize(Device, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+
+			for (ERHIPipeline Pipeline : MakeFlagsRange(ConfiguredPipelines))
+			{
+				FPipe& Pipe = Pipes[Pipeline];
+				AllocateDescriptorMemory(Pipe.PushDescriptorMemory, PushDescriptorBufferSize, PushBufferUsageFlags);
+
+				ZeroVulkanStruct(Pipe.PushDescriptorBufferHandle, VK_STRUCTURE_TYPE_DESCRIPTOR_BUFFER_BINDING_PUSH_DESCRIPTOR_BUFFER_HANDLE_EXT);
+				Pipe.PushDescriptorBufferHandle.buffer = Pipe.PushDescriptorMemory.BufferHandle;
+
+				VkDescriptorBufferBindingInfoEXT& BindingInfo = Pipe.BufferBindingInfo[VulkanBindless::NumBindlessSets];
+				ZeroVulkanStruct(BindingInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_BUFFER_BINDING_INFO_EXT);
+				BindingInfo.address = Pipe.PushDescriptorMemory.Address;
+				BindingInfo.usage = PushBufferUsageFlags;
+				AddToPNext(BindingInfo, Pipe.PushDescriptorBufferHandle);
+			}
+
+			NumDescriptorBufferBindings = VulkanBindless::NumBindlessSets + 1;
+		}
 	}
 
 	// Now create the single pipeline layout used by everything
@@ -1036,6 +1073,7 @@ void FVulkanBindlessDescriptorManager::Deinit()
 		{
 			DestroyDescriptorMemory(Pipe.SamplerMemory);
 			DestroyDescriptorMemory(Pipe.ResourceMemory);
+			DestroyDescriptorMemory(Pipe.PushDescriptorMemory);
 		}
 
 		VulkanRHI::vkDestroyDescriptorSetLayout(DeviceHandle, SingleUseUBDescriptorSetLayout, VULKAN_CPU_ALLOCATOR);
@@ -1048,7 +1086,7 @@ void FVulkanBindlessDescriptorManager::BindDescriptorBuffers(VkCommandBuffer Com
 	checkf(IsSupported(), TEXT("Trying to BindDescriptorBuffers but bindless is not supported!"));
 	check(UseDescriptorBuffers());
 
-	VulkanRHI::vkCmdBindDescriptorBuffersEXT(CommandBuffer, VulkanBindless::NumBindlessSets, Pipes[Pipeline].BufferBindingInfo.GetData());
+	VulkanRHI::vkCmdBindDescriptorBuffersEXT(CommandBuffer, NumDescriptorBufferBindings, Pipes[Pipeline].BufferBindingInfo.GetData());
 
 	VkDeviceSize BufferOffsets[VulkanBindless::NumBindlessSets];
 	FMemory::Memzero(BufferOffsets);

@@ -2244,8 +2244,11 @@ public:
 
 	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		// only enable descriptor buffers if we also support mutable descriptor types (value filled prior)
-		bRequirementsPassed = (DescriptorBufferFeatures.descriptorBuffer == VK_TRUE);
+		// Single use uniform buffers are bound with push descriptors
+		bRequirementsPassed = 
+			(DescriptorBufferFeatures.descriptorBuffer == VK_TRUE) && 
+			(DescriptorBufferFeatures.descriptorBufferPushDescriptors == VK_TRUE) &&
+			ExtensionFlags.HasKHRMaintenance6;
 		ExtensionFlags.HasEXTDescriptorBuffer = bRequirementsPassed;
 	}
 
@@ -2259,21 +2262,6 @@ public:
 		}
 	}
 
-	virtual void PostPhysicalDeviceProperties(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
-	{
-		if (bRequirementsPassed)
-		{
-			const VkPhysicalDeviceDescriptorBufferPropertiesEXT& DescriptorBufferProperties = GetDeviceExtensionProperties().DescriptorBufferProps;
-
-			if (DescriptorBufferProperties.bufferlessPushDescriptors == VK_FALSE)
-			{
-				UE_LOGF(LogVulkanRHI, Display, "Disabling Vulkan Descriptor Buffers because bufferless isn't supported.");
-
-				ExtensionFlags.HasEXTDescriptorBuffer = false;
-			}
-		}
-	}
-
 	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
 	{
 		if (bRequirementsPassed)
@@ -2281,12 +2269,14 @@ public:
 			const VkPhysicalDeviceDescriptorBufferPropertiesEXT& DescriptorBufferProperties = GetDeviceExtensionProperties().DescriptorBufferProps;
 
 			UE_LOGF(LogVulkanRHI, Display, "Enabling Vulkan Descriptor Buffers with: "
+				"bufferlessPushDescriptors=%u, "
 				"allowSamplerImageViewPostSubmitCreation=%u, maxDescriptorBufferBindings=%u, "
 				"maxSamplerDescriptorBufferBindings=%u, maxResourceDescriptorBufferBindings=%u, "
 				"samplerDescriptorBufferAddressSpaceSize=%llu, resourceDescriptorBufferAddressSpaceSize=%llu, "
 				"maxSamplerDescriptorBufferRange=%llu, maxResourceDescriptorBufferRange=%llu, "
 				"descriptorBufferAddressSpaceSize=%llu, descriptorBufferOffsetAlignment=%llu, "
 				"samplerDescriptorSize=%llu",
+				DescriptorBufferProperties.bufferlessPushDescriptors,
 				DescriptorBufferProperties.allowSamplerImageViewPostSubmitCreation, DescriptorBufferProperties.maxDescriptorBufferBindings,
 				DescriptorBufferProperties.maxSamplerDescriptorBufferBindings, DescriptorBufferProperties.maxResourceDescriptorBufferBindings,
 				DescriptorBufferProperties.samplerDescriptorBufferAddressSpaceSize, DescriptorBufferProperties.resourceDescriptorBufferAddressSpaceSize,
@@ -3691,7 +3681,7 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanEXTCalibratedTimestampsExtension); // must be kept AFTER KHRCalibratedTimestampsExtension!
 	ADD_CUSTOM_EXTENSION(FVulkanKHRPresentId2Extension);          // must be kept BEFORE EXTPresentTiming (dependency)!
 	ADD_CUSTOM_EXTENSION(FVulkanEXTPresentTimingExtension);      // must be kept AFTER KHRPresentId2 and KHRCalibratedTimestampsExtension!
-	ADD_CUSTOM_EXTENSION(FVulkanEXTDescriptorBuffer);
+	ADD_CUSTOM_EXTENSION(FVulkanEXTDescriptorBuffer);           // must be kept AFTER KHRMaintenance6
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDeviceFaultExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDeviceAddressBindingReportExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTShaderDemoteToHelperInvocationExtension);
