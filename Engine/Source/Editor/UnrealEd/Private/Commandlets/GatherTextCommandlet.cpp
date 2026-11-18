@@ -5,6 +5,7 @@
 #include "Async/ParallelFor.h"
 #include "Commandlets/GatherTextFromAssetsCommandlet.h"
 #include "Commandlets/GatherTextFromSourceCommandlet.h"
+#include "GatherTextLocRecord.h"
 #include "GeneralProjectSettings.h"
 #include "HAL/FileManager.h"
 #include "LocalizationFileUtil.h"
@@ -469,6 +470,9 @@ bool UGatherTextCommandlet::ScheduleGatherConfig(const FString& GatherTextConfig
 	CommandletGatherManifestHelper->SetCopyrightNotice(CopyrightNotice);
 	CommandletGatherManifestHelper->LoadManifest(ELocTextHelperLoadFlags::Create);
 
+	// The Sites of the manifest's text, which the steps record while adding their text, and GenerateGatherManifest saves next to the manifest
+	const TSharedRef<UE::GatherText::FTextSites> TargetTextSites = MakeShared<UE::GatherText::FTextSites>();
+
 	const FString GatherTextStepPrefix = TEXT("GatherTextStep");
 
 	// Read the list of steps from the config file (they all have the format GatherTextStep{N})
@@ -535,6 +539,7 @@ bool UGatherTextCommandlet::ScheduleGatherConfig(const FString& GatherTextConfig
 		check(Commandlet);
 		Commandlet->SetEmbeddedContext(EmbeddedContext);
 		Commandlet->Initialize( CommandletGatherManifestHelper, CommandletSourceControlInfo );
+		Commandlet->SetTextSites(TargetTextSites);
 		// As of now, all params and switches (with the exception of config) is passed on to child commandlets
 		// Instead of parsing in child commandlets, we'll just pass the params and switches along to determine if we need to run the child commandlet 
 		// In a dry run, a commandlet that has not said it can run as one is skipped, as ShouldRunInDryRun() defaults to false in the base class.
@@ -924,6 +929,15 @@ TSharedPtr<FGatherTextIncrementalGatherContext> UGatherTextCommandlet::DecideInc
 		}
 	}
 
+	// The previous Sites (in the localization record file) tell which previous text to keep, as the manifest only names one Site per text:
+	// without them, the target is gathered in full, which writes them for the next gather (eg, a target last gathered before Sites were recorded)
+	const TSharedRef<UE::GatherText::FTextSites> PreviousTextSites = MakeShared<UE::GatherText::FTextSites>();
+	if (FString Reason; !PreviousTextSites->Load(UE::GatherText::GetLocRecordPath(DestinationPath, ManifestName), Reason))
+	{
+		GatherInFull(Reason);
+		return nullptr;
+	}
+
 	// The previous manifest completes the text gathered again, after the gather: check that it loads now, while the target can still be gathered
 	// in full (it's checked last, as it's the costliest check: GenerateGatherManifest loads it again for the merge)
 	if (FText Error; !FLocTextHelper(LocalizationTargetName, /*InLocFileNotifies*/nullptr).LoadManifest(ManifestPath, ELocTextHelperLoadFlags::Load, &Error))
@@ -936,6 +950,7 @@ TSharedPtr<FGatherTextIncrementalGatherContext> UGatherTextCommandlet::DecideInc
 	TargetIncrementalGatherContext->GatherRevision = GatherRevision;
 	TargetIncrementalGatherContext->WorkspaceRevision = WorkspaceRevision;
 	TargetIncrementalGatherContext->PreviousManifestPath = ManifestPath;
+	TargetIncrementalGatherContext->PreviousTextSites = PreviousTextSites;
 
 	if (bNothingToGatherAgain)
 	{
