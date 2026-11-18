@@ -800,6 +800,46 @@ namespace UnrealGameSync
 			_logger.LogInformation("{ToolName}> Exit code {ExitCode})", toolName, exitCode);
 		}
 
+		/// <summary>
+		/// Checks a command that came from outside UGS (a ugs:// link or the automation port) against an enabled tool. Only commands from links
+		/// go through here. Install and uninstall commands come from the tool definition and use <see cref="RunCommandAsync"/>.
+		/// </summary>
+		public bool TryParseUriCommand(string toolName, string command, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out UriToolCommand? result, [System.Diagnostics.CodeAnalysis.NotNullWhen(false)] out string? error)
+		{
+			DirectoryReference? toolPath = GetToolPath(toolName);
+			if (toolPath == null)
+			{
+				result = null;
+				error = $"tool '{toolName}' is not enabled";
+				return false;
+			}
+			return UriToolCommand.TryParse(toolPath, command, out result, out error);
+		}
+
+		/// <summary>
+		/// Runs a command checked by <see cref="TryParseUriCommand"/>. Callers do not wait for the result, so failures are logged rather than thrown.
+		/// </summary>
+		public async Task RunUriCommandAsync(string toolName, UriToolCommand command, CancellationToken cancellationToken)
+		{
+			// The tool may have been removed while the user was confirming the command
+			DirectoryReference? toolPath = GetToolPath(toolName);
+			if (toolPath == null)
+			{
+				_logger.LogError("Unable to run '{Program}' from tool {ToolName}: the tool is no longer enabled", command.Program, toolName);
+				return;
+			}
+
+			try
+			{
+				int exitCode = await Utility.ExecuteProcessAsync(command.Executable.FullName, toolPath.FullName, command.Arguments, line => _logger.LogInformation("{ToolName}> {Line}", toolName, line), cancellationToken);
+				_logger.LogInformation("{ToolName}> Exit code {ExitCode})", toolName, exitCode);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Unable to run '{Program}' from tool {ToolName}: {Message}", command.Program, toolName, ex.Message);
+			}
+		}
+
 		async Task RemoveToolAsync(ToolInfo tool, CancellationToken cancellationToken)
 		{
 			try

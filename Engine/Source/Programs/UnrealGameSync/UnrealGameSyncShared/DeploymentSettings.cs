@@ -106,6 +106,14 @@ namespace UnrealGameSync
 		/// </summary>
 #pragma warning disable CA2227 // Collection properties should be read only
 		public List<string> StreamPrefixesToExcludeWhenParentRestricted { get; set; } = new List<string>();
+
+		/// <summary>
+		/// Commands that ugs://runcustomtool links may run without asking the user, keyed by tool name. Tool names and paths are not case sensitive. For example:
+		///   { "My Tool": [ { "program": "Launch.bat", "arguments": "-Open [A-Za-z0-9_]+" } ] }
+		/// "program" is relative to the tool's folder or absolute. "arguments" is a regular expression the whole argument string must match; leave it out to accept any arguments.
+		/// Links to other programs inside a tool's folder ask the user first. Links to programs outside a tool's folder are refused unless they are listed here.
+		/// </summary>
+		public Dictionary<string, List<UriToolCommandRule>> UriToolCommands { get; set; } = new Dictionary<string, List<UriToolCommandRule>>();
 #pragma warning restore CA2227 // Collection properties should be read only
 
 		static DeploymentSettings? s_instance;

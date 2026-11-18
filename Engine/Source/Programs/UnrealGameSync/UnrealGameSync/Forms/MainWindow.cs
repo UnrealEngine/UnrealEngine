@@ -275,7 +275,7 @@ namespace UnrealGameSync
 				else if (request.Input.Type == AutomationRequestType.RunCustomTool)
 				{
 					AutomationRequestOutput output = RunCustomTool(request);
-					request.SetOutput(new AutomationRequestOutput(AutomationRequestResult.Ok));
+					request.SetOutput(output);
 				}
 				else
 				{
@@ -547,21 +547,54 @@ namespace UnrealGameSync
 						return new AutomationRequestOutput(AutomationRequestResult.Error);
 					}
 
-					DirectoryReference? toolPath = ToolUpdateMonitor.GetToolPath(toolName);
-					if (toolPath == null)
+					// The command comes from a link anyone can craft. Commands on the deployment's allowlist start straight away. Any other program inside the
+					// tool's folder could be a launcher for arbitrary commands, so the user must confirm. Programs outside the tool's folder are refused.
+					if (!ToolUpdateMonitor.TryParseUriCommand(toolName, command, out UriToolCommand? uriCommand, out string? error))
 					{
-						_logger.LogError("Unable to find path for {ToolName}", toolName);
-						return new AutomationRequestOutput(AutomationRequestResult.Error);
+						return RefuseUriCommand(toolName, command, error);
+					}
+
+					if (uriCommand.IsAllowed(DeploymentSettings.Instance.UriToolCommands, toolName))
+					{
+						_logger.LogInformation("Running allowlisted uri request '{Command}' from tool {ToolName}", command, toolName);
+					}
+					else if (!uriCommand.IsInsideToolDir)
+					{
+						return RefuseUriCommand(toolName, command, $"'{uriCommand.Program}' is not inside the tool's folder (an administrator can allow it with uriToolCommands in Deployment.json)");
+					}
+					else
+					{
+						ShowAndActivate();
+						string prompt = $"A link is asking UnrealGameSync to run this command from the '{toolName}' tool:\n\n{uriCommand.Program} {uriCommand.Arguments}\n\nOnly continue if you opened this link yourself and trust where it came from.\n\nRun this command?";
+						if (MessageBox.Show(this, prompt, "Run Tool Command", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+						{
+							_logger.LogInformation("User declined uri request to run '{Command}' from tool {ToolName}", command, toolName);
+							return new AutomationRequestOutput(AutomationRequestResult.Canceled);
+						}
 					}
 
 					// this is a async method but we do not wait for it as that blocks UGS
-					_ = ToolUpdateMonitor.RunCommandAsync(toolName, command, CancellationToken.None);
+					_ = ToolUpdateMonitor.RunUriCommandAsync(toolName, uriCommand, CancellationToken.None);
 					// we have started the tool, no need to check other workspaces for this command
-					break; 
+					return new AutomationRequestOutput(AutomationRequestResult.Ok);
 				}
 			}
 
 			return new AutomationRequestOutput(AutomationRequestResult.NotFound);
+		}
+
+		AutomationRequestOutput RefuseUriCommand(string toolName, string command, string error)
+		{
+			_logger.LogError("Refused uri request to run '{Command}' from tool {ToolName}: {Error}", command, toolName, error);
+			ShowAndActivate();
+			MessageBox.Show(this, $"A link asked UnrealGameSync to run a command from the '{toolName}' tool, but the command was refused because {error}.\n\n{TruncateForDisplay(command)}", "Command Refused", MessageBoxButtons.OK, MessageBoxIcon.Error);
+			return new AutomationRequestOutput(AutomationRequestResult.Invalid);
+		}
+
+		static string TruncateForDisplay(string text)
+		{
+			const int MaxLength = 2000;
+			return text.Length <= MaxLength ? text : text.Substring(0, MaxLength) + "... (truncated)";
 		}
 
 		protected override void OnHandleCreated(EventArgs e)
