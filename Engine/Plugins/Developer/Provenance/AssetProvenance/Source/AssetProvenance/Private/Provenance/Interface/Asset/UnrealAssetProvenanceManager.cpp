@@ -4,6 +4,7 @@
 
 #include "Interfaces/Interface_AssetUserData.h"
 #include "LogAssetProvenance.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Optional.h"
 #include "Provenance/Interface/Asset/UnrealAssetProvenance.h"
 #include "Provenance/Data/Unreal/UnrealAssetInfo.h"
@@ -176,6 +177,22 @@ static bool HasOpenEdit(const FProvenanceMap& InMap)
 
 	return false;
 }
+
+/** Unbinds and drops every entry. Entries still held elsewhere are marked stale so they no longer write back to their asset. */
+static void ReleaseAll(FProvenanceMap& InOutMap, const FUnrealAssetProvenanceManager& InManager)
+{
+	ensureMsgf(!HasOpenEdit(InOutMap),
+		TEXT("An asset's provenance is still being edited while the module that owns it is going away. ")
+		TEXT("Closing that edit would write through a dead module.")
+		);
+
+	for (const TPair<FObjectKey, TSharedRef<FUnrealAssetProvenance>>& Pair : InOutMap)
+	{
+		Pair.Value->OnSensitiveDataUnstorable().RemoveAll(&InManager);
+		Pair.Value->MarkStale();
+	}
+	InOutMap.Empty();
+}
 }
 
 namespace UE::AssetProvenance
@@ -186,6 +203,7 @@ FUnrealAssetProvenanceManager::FUnrealAssetProvenanceManager(TSharedRef<FSigning
 	FCoreUObjectDelegates::OnObjectRenamed.AddRaw(this, &FUnrealAssetProvenanceManager::OnObjectRenamed);
 	FCoreUObjectDelegates::OnPackageReloaded.AddRaw(this, &FUnrealAssetProvenanceManager::OnPackageReloaded);
 	FCoreUObjectDelegates::GetPostGarbageCollect().AddRaw(this, &FUnrealAssetProvenanceManager::OnPostGarbageCollect);
+	FCoreDelegates::OnPreExit.AddRaw(this, &FUnrealAssetProvenanceManager::OnPreExit);
 }
 
 FUnrealAssetProvenanceManager::~FUnrealAssetProvenanceManager()
@@ -193,17 +211,10 @@ FUnrealAssetProvenanceManager::~FUnrealAssetProvenanceManager()
 	FCoreUObjectDelegates::OnObjectRenamed.RemoveAll(this);
 	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
 	FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
+	FCoreDelegates::OnPreExit.RemoveAll(this);
 
 	// Callers may still hold entries, and a signing call on one would otherwise reach this destroyed manager.
-	for (const TPair<FObjectKey, TSharedRef<FUnrealAssetProvenance>>& Pair : ProvenanceByPackage)
-	{
-		Pair.Value->OnSensitiveDataUnstorable().RemoveAll(this);
-	}
-
-	ensureMsgf(!AccessDetail::HasOpenEdit(ProvenanceByPackage),
-		TEXT("An asset's provenance is still being edited while the module that owns it is going away. ")
-		TEXT("Closing that edit would write through a dead module.")
-		);
+	AccessDetail::ReleaseAll(ProvenanceByPackage, *this);
 }
 
 TValueOrError<TSharedRef<IUnrealAssetProvenance>, FFindProvenanceError> FUnrealAssetProvenanceManager::FindProvenance(UObject& InAsset)
@@ -390,6 +401,13 @@ void FUnrealAssetProvenanceManager::OnPostGarbageCollect()
 			It.RemoveCurrent();
 		}
 	}
+}
+
+void FUnrealAssetProvenanceManager::OnPreExit()
+{
+	// Must run before the exit purge, not at module shutdown: recorded actions hold native UScriptStructs that the purge
+	// frees, and destroying an entry after that reads freed memory.
+	AccessDetail::ReleaseAll(ProvenanceByPackage, *this);
 }
 
 void FUnrealAssetProvenanceManager::HandleSensitiveDataUnstorable(const FUnstorableSensitiveData& InUnstorable)

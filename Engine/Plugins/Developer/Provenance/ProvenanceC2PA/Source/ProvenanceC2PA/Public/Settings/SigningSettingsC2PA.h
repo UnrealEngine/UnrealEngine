@@ -23,12 +23,12 @@ struct PROVENANCEC2PA_API FSigningSettingsC2PA
 	UPROPERTY(EditAnywhere, Category = "Signing")
 	ESigningAlgorithmC2PA Algorithm = ESigningAlgorithmC2PA::Es256;
 
-	/** PEM file holding the public certificate chain to sign with. */
-	UPROPERTY(EditAnywhere, Category = "Signing", meta = (FilePathFilter = "pem"))
+	/** PEM file holding the public certificate chain to sign with. Relative paths are relative to the project directory. */
+	UPROPERTY(EditAnywhere, Category = "Signing", meta = (FilePathFilter = "pem", RelativeToGameDir))
 	FFilePath CertificateChainFile;
 
-	/** PEM file holding the private key that matches CertificateChainFile. */
-	UPROPERTY(EditAnywhere, Category = "Signing", meta = (FilePathFilter = "key"))
+	/** PEM file holding the private key that matches CertificateChainFile. Relative paths are relative to the project directory. */
+	UPROPERTY(EditAnywhere, Category = "Signing", meta = (FilePathFilter = "key", RelativeToGameDir))
 	FFilePath PrivateKeyFile;
 
 	/**
