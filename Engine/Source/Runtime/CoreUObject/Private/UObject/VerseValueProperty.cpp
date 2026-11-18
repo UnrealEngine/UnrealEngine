@@ -323,49 +323,21 @@ void FVRestValueProperty::PostDuplicate(const FField& InField)
 
 namespace
 {
-AUTORTFM_DISABLE EPropertyVisitorControlFlow VisitValue(Verse::FAllocationContext Context, bool bTransactional, const FPropertyVisitorContext& VisitorContext, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc, Verse::VValue Value)
+AUTORTFM_DISABLE EPropertyVisitorControlFlow VisitValue(Verse::FAllocationContext Context, const FPropertyVisitorContext& VisitorContext, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc, Verse::VValue Value)
 {
 	EPropertyVisitorControlFlow RetVal = EPropertyVisitorControlFlow::StepInto;
 
 	if (UObject* Object = Value.ExtractUObject())
 	{
-		auto VisitObject = [&] AUTORTFM_ENABLE {
-			FPropertyVisitorContext SubContext = VisitorContext.VisitPropertyData(Object);
-			RetVal = Object->GetClass()->Visit(SubContext, InFunc);
-		};
-		if (bTransactional)
-		{
-			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close(VisitObject);
-			if (Status != AutoRTFM::ETransactionStatus::Executing)
-			{
-				return EPropertyVisitorControlFlow::Stop;
-			}
-		}
-		else
-		{
-			VisitObject();
-		}
+		FPropertyVisitorContext SubContext = VisitorContext.VisitPropertyData(Object);
+		RetVal = Object->GetClass()->Visit(SubContext, InFunc);
 	}
 	else if (Verse::VNativeStruct* NativeStruct = Value.DynamicCast<Verse::VNativeStruct>())
 	{
 		UScriptStruct* ScriptStruct = Verse::VNativeStruct::GetUScriptStruct(*NativeStruct->GetEmergentType());
 		void* PropertyData = NativeStruct->GetStruct();
-		auto VisitStruct = [&] AUTORTFM_ENABLE {
-			FPropertyVisitorContext SubContext = VisitorContext.VisitPropertyData(PropertyData);
-			RetVal = ScriptStruct->Visit(SubContext, InFunc);
-		};
-		if (bTransactional)
-		{
-			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close(VisitStruct);
-			if (Status != AutoRTFM::ETransactionStatus::Executing)
-			{
-				return EPropertyVisitorControlFlow::Stop;
-			}
-		}
-		else
-		{
-			VisitStruct();
-		}
+		FPropertyVisitorContext SubContext = VisitorContext.VisitPropertyData(PropertyData);
+		RetVal = ScriptStruct->Visit(SubContext, InFunc);
 	}
 	else if (Verse::VValueObject* Struct = Value.DynamicCast<Verse::VValueObject>(); Struct && Struct->IsStruct())
 	{
@@ -374,7 +346,7 @@ AUTORTFM_DISABLE EPropertyVisitorControlFlow VisitValue(Verse::FAllocationContex
 		{
 			Verse::FOpResult LoadResult = Struct->LoadField(Context, *It->Key);
 			V_DIE_UNLESS(LoadResult.IsReturn());
-			RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, LoadResult.Value);
+			RetVal = VisitValue(Context, VisitorContext, InFunc, LoadResult.Value);
 			if (RetVal == EPropertyVisitorControlFlow::Stop)
 			{
 				return EPropertyVisitorControlFlow::Stop;
@@ -392,7 +364,7 @@ AUTORTFM_DISABLE EPropertyVisitorControlFlow VisitValue(Verse::FAllocationContex
 		uint32 ArrayNum = Array->Num();
 		for (int32 Index = 0; Index < ArrayNum; ++Index)
 		{
-			RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Array->GetValue(Index));
+			RetVal = VisitValue(Context, VisitorContext, InFunc, Array->GetValue(Index));
 			if (RetVal == EPropertyVisitorControlFlow::Stop)
 			{
 				return EPropertyVisitorControlFlow::Stop;
@@ -403,13 +375,13 @@ AUTORTFM_DISABLE EPropertyVisitorControlFlow VisitValue(Verse::FAllocationContex
 	{
 		for (TPair<Verse::VValue, Verse::VValue> Pair : *Map)
 		{
-			RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Pair.Key);
+			RetVal = VisitValue(Context, VisitorContext, InFunc, Pair.Key);
 			if (RetVal == EPropertyVisitorControlFlow::Stop)
 			{
 				return EPropertyVisitorControlFlow::Stop;
 			}
 
-			RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Pair.Value);
+			RetVal = VisitValue(Context, VisitorContext, InFunc, Pair.Value);
 			if (RetVal == EPropertyVisitorControlFlow::Stop)
 			{
 				return EPropertyVisitorControlFlow::Stop;
@@ -418,11 +390,11 @@ AUTORTFM_DISABLE EPropertyVisitorControlFlow VisitValue(Verse::FAllocationContex
 	}
 	else if (Verse::VOption* Option = Value.DynamicCast<Verse::VOption>())
 	{
-		RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Option->GetValue());
+		RetVal = VisitValue(Context, VisitorContext, InFunc, Option->GetValue());
 	}
 	else if (Verse::VFunction* Function = Value.DynamicCast<Verse::VFunction>())
 	{
-		RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Function->Self.Get());
+		RetVal = VisitValue(Context, VisitorContext, InFunc, Function->Self.Get());
 	}
 	return RetVal;
 }
@@ -430,19 +402,16 @@ AUTORTFM_DISABLE EPropertyVisitorControlFlow VisitValue(Verse::FAllocationContex
 
 void FVRestValueProperty::VisitProperties(const FPropertyVisitorContext& VisitorContext, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc) const
 {
-	const bool bTransactional = AutoRTFM::IsClosed();
-	AutoRTFM::Open([&] {
-		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 
-		Verse::VRestValue& Slot = *GetPropertyValuePtr(VisitorContext.Data.PropertyData);
-		Verse::VValue Value = Slot.Get(Context);
-		if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
-		{
-			Value = Ref->Get(Context);
-		}
+	Verse::VRestValue& Slot = *GetPropertyValuePtr(VisitorContext.Data.PropertyData);
+	Verse::VValue Value = Slot.Get(Context);
+	if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
+	{
+		Value = Ref->Get(Context);
+	}
 
-		VisitValue(Context, bTransactional, VisitorContext, InFunc, Value);
-	});
+	VisitValue(Context, VisitorContext, InFunc, Value);
 }
 
 #if WITH_EDITORONLY_DATA
