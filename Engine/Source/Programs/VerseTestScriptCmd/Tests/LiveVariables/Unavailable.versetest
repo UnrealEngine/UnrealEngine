@@ -1,0 +1,81 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# The constructs live, var live, set live, await, upon,
+# when and batch exist only in the VVM with Epic-internal access, and the BPVM does not support them.
+# Where a construct is not available, its keyword is an unknown identifier, 3506
+# (ErrSemantic_UnknownIdentifier), as Union.versetest establishes for `union` on the BPVM.
+
+bp_vm_only
+{
+assert_semantic_error(3506):
+    Main():void =
+        var Y:int = 0
+        var live X:int = Y
+
+assert_semantic_error(3506):
+    Main():void =
+        var X:int = 0
+        var Y:int = 0
+        set live X = Y
+
+assert_semantic_error(3506):
+    Main():void =
+        var X:int = 0
+        batch:
+            set X = 1
+
+assert_semantic_error(3506):
+    Main():void =
+        var X:int = 0
+        when(X > 1) { set X = 0 }
+
+assert_semantic_error(3506):
+    Main():void =
+        var X:int = 0
+        upon(X > 1) { set X = 0 }
+
+assert_semantic_error(3506):
+    Main()<suspends>:void =
+        var X:int = 0
+        await{X > 1}
+}
+
+verse_vm_only
+{
+assert_semantic_error(3506):
+    vpackage(P,/NotVerse.org,?Scope:=PublicUser):
+        snippet:
+            Main():void =
+                var Y:int = 0
+                var live X:int = Y
+
+assert_semantic_error(3506):
+    vpackage(P,/NotVerse.org,?Scope:=PublicUser):
+        snippet:
+            Main():void =
+                var X:int = 0
+                var Y:int = 0
+                set live X = Y
+
+assert_semantic_error(3506):
+    vpackage(P,/NotVerse.org,?Scope:=PublicUser):
+        snippet:
+            Main():void =
+                var X:int = 0
+                batch:
+                    set X = 1
+
+assert_semantic_error(3506):
+    vpackage(P,/NotVerse.org,?Scope:=PublicUser):
+        snippet:
+            Main():void =
+                var X:int = 0
+                when(X > 1) { set X = 0 }
+
+assert_semantic_error(3506):
+    vpackage(P,/NotVerse.org,?Scope:=PublicUser):
+        snippet:
+            Main()<suspends>:void =
+                var X:int = 0
+                await{X > 1}
+}

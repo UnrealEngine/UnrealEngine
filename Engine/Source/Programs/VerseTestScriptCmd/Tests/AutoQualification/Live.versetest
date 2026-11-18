@@ -1,0 +1,28 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# Auto-qualification prints `var live` and `set live`:
+# `var live` declares a writable live target, `set live` replaces its
+# expression. Live variables exist only in the VerseVM and need Epic-internal
+# access, hence verse_vm_only and the /Verse.org package.
+# Locals are qualified with (local:), as in AutoQualification.versetest.
+
+using { /Verse.org/Tests/VerseTestScriptCmd }
+
+verse_vm_only
+{
+assert_auto_qualification(
+vpackage(P0, /Verse.org/Test, ?Scope:=InternalAPI):
+  snippet:
+    F():void = 
+        var Input:int = 2
+        var live Output:int = Input * 3
+        set live Output = Input * 2
+){
+(/Verse.org/Test:)F():void = 
+        var (local:)Input:(/Verse.org/Verse:)int = 
+                2
+        var live (local:)Output:(/Verse.org/Verse:)int = 
+                (local:)Input*3
+        set live (local:)Output = (local:)Input*2
+}
+}

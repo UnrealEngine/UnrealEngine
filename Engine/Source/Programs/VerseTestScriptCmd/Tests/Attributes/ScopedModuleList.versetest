@@ -1,0 +1,17 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# `<scoped{M1,M2}>` makes a definition visible to the listed
+# modules, so its clause is a non-empty list of module references.
+
+# Something other than a module reference: 3614 (ErrSemantic_ExpectedModule).
+assert_semantic_error(3614):
+    c<scoped{1}> := class{}
+
+# An empty module list: 3544 (ErrSemantic_MalformedMacro).
+assert_semantic_error(3544):
+    c<scoped{}> := class{}
+
+# Control.
+assert_valid:
+    M := module{}
+    c<scoped{M}> := class{}

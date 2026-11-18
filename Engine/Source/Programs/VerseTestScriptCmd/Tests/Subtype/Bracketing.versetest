@@ -1,0 +1,18 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# The subtype type constructors are written with parentheses:
+# subtype(T), concrete_subtype(t) and castable_subtype(t). They cannot fail, so invoking one with
+# square brackets is 3511 (ErrSemantic_IncompatibleFailure, invoked with incorrect failure
+# bracketing style).
+
+assert_semantic_error(3511):
+    c := class{}
+    F(X:subtype[c]):void = {}
+
+assert_semantic_error(3511):
+    c := class<concrete>{}
+    F(X:concrete_subtype[c]):void = {}
+
+assert_semantic_error(3511):
+    c := class<castable>{}
+    F(X:castable_subtype[c]):void = {}

@@ -1,0 +1,30 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# Digests replace a non-public superinterface by its nearest public ancestors, also when the
+# non-public interface itself only extends another non-public interface, and they name each public
+# interface once. DigestAttributeValues.versetest establishes the replacement for one level.
+#
+
+assert_digest_generated
+{
+    vpackage(P0, /A):
+        snippet:
+            Module<public> := module:
+                I<public> := interface:
+                J := interface(I):
+                K := interface(J):
+                # Two non-public levels between C and I.
+                C<public> := class(K):
+                # I is reached both through J and directly.
+                D<public> := class(J, I):
+
+    expected_digest(Package := P0, ?Variant := PublicOnly):
+        # Verse path: /A
+        # Module import path: /A/Module
+        Module<public> := module:
+            I<public> := interface:
+
+            C<public> := class(I):
+
+            D<public> := class(I):
+}

@@ -1,0 +1,27 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# `A + B` concatenates two arrays. Here the elements are char32 values
+# (char32 is a built-in type), including code points above the BMP.
+
+A()<computes>:[]char32 = array{0u1F600}
+B()<computes>:[]char32 = array{0u1F601, 0u41}
+
+assert:
+    C := A() + B()
+    C.Length = 3
+
+assert:
+    C := A() + B()
+    C[0] = 0u1F600
+
+assert:
+    C := A() + B()
+    C[2] = 0u41
+
+assert:
+    C := B() + A() + B()
+    C = array{0u1F601, 0u41, 0u1F600, 0u1F601, 0u41}
+
+assert:
+    C := A() + array{}
+    C = A()

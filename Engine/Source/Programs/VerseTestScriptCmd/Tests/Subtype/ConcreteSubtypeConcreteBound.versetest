@@ -1,0 +1,14 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# `concrete_subtype` applied to a type variable whose bound is already concrete.
+# The validation of a concrete constraint
+# also accepts `any`, `comparable`, and already-concrete
+# constrained bounds.
+
+assert_valid:
+    c := class{}
+    F(T:concrete_subtype(t) where t:concrete_subtype(c)):void = {}
+
+assert_valid:
+    i := interface{}
+    F(T:concrete_subtype(t) where t:concrete_subtype(i)):void = {}

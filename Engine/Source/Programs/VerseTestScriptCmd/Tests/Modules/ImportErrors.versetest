@@ -1,0 +1,15 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# Import.versetest establishes the form of a module alias: `Alias := import(/Path/To/Module)`, an
+# invocation of a single path literal. An argument that is not a path is 3509
+# (ErrSemantic_IncompatibleArgument).
+
+assert_semantic_error(3509):
+    vmodule(Frank):
+        snippet:
+            Bib := import(1)
+
+assert_semantic_error(3509):
+    vmodule(Frank):
+        snippet:
+            Bib := import("/Verse.org/VerseTests/Frank")

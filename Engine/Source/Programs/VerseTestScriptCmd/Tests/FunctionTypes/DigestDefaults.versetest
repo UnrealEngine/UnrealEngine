@@ -1,0 +1,17 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# A named parameter with a default in a function type keeps its name in the digest, and its default
+# value becomes `external {}`, as default values of fields and data do. DigestGeneration.versetest
+# establishes both forms ("Named parameters in function types keep their names"; `= external {}`);
+# DefaultNamed.versetest establishes function types with defaulted named parameters.
+
+assert_digest_generated
+{
+    vpackage(P0, /Qux, ?Scope := PublicAPI):
+        snippet:
+            Foo<public>(Bar:type{_(?Baz:int = 1):void}):void = {}
+
+    expected_digest(Package := P0, ?Variant := PublicOnly):
+        # Verse path: /Qux
+        Foo<public>(Bar:type{_(?Baz:int = external {}):void}):void = external {}
+}

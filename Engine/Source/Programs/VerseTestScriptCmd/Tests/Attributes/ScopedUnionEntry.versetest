@@ -1,0 +1,21 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# `<scoped{M1,M2}>` makes a definition visible to the listed
+# modules, so each entry of the clause must be a module reference. Attributes/ScopedModuleList.versetest
+# establishes 3614 (ErrSemantic_ExpectedModule) for an entry that is not one, and
+# ExpressionDescriptionsInDiagnostics.versetest does so for identifiers naming an enumeration, a class,
+# a struct or an interface. Here the identifier names a union.
+# Unions are VVM only.
+
+verse_vm_only
+{
+assert_semantic_error(3614):
+    u := union{ N : int, V : void }
+    q<scoped{u}> := class{}
+}
+
+# Control: a module alias names a module (Modules/Import.versetest), so it is a valid entry.
+assert_valid:
+    M := module{}
+    MA := import(/Verse.org/VerseTests/M)
+    q<scoped{MA}> := class{}

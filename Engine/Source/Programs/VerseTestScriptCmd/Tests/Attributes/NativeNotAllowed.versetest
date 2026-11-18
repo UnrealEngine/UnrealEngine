@@ -1,0 +1,17 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+<#>
+    A package built with `?AllowNative:=false` may not use the `<native>` attribute, in the same way
+    that a package built with `?AllowExperimental:=false` may not use `@experimental`
+    (Attributes/experimental.versetest, 3553 ErrSemantic_InvalidAttribute). PackageCycles.versetest
+    uses the same option.
+
+assert_semantic_error(3553):
+    vpackage(P0, /Verse.org/VerseTests/NativeNotAllowed, ?Scope:=InternalUser, ?AllowNative:=false):
+        snippet:
+            F<native>():void
+
+assert_valid:
+    vpackage(P0, /Verse.org/VerseTests/NativeNotAllowed, ?Scope:=InternalUser, ?AllowNative:=false):
+        snippet:
+            F():void = {}

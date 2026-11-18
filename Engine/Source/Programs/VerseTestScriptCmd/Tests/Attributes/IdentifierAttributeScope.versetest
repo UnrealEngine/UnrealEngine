@@ -1,0 +1,13 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+<#>
+    An attribute written on the callee identifier of a call (`F<attr>()`, the form a constructor
+    delegation `Base<constructor>(...)` uses) must be declared for identifiers. An attribute class
+    without `@attribscope_identifier` or `@attribscope_expression` used there is an attribute scope
+    violation, 3596 (ErrSemantic_InvalidAttributeScope), as CustomAttributes.versetest and
+    Attributes/AttributeScopeSources.versetest establish for the other attribute positions.
+
+assert_semantic_error(3596):
+    @attribscope_function @attribscope_name attr := class(attribute){}
+    F():int = 1
+    G():int = F<attr>()

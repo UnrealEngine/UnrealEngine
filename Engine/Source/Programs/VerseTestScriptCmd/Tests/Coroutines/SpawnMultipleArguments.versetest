@@ -1,0 +1,19 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# `spawn` takes a single function call. Passing
+# more than one argument is reported as 3508 (ErrSemantic_UnexpectedNumberOfArguments). The package
+# is a user package so the rule applies on both VMs.
+assert_semantic_error(3508):
+    vpackage(P0, /NotVerse.org/SpawnArgs, ?Scope:=PublicUser):
+        snippet:
+            G()<suspends>:void = {}
+            F():void =
+                spawn{G(), G()}
+
+# Control: a single call is valid.
+assert_valid:
+    vpackage(P0, /NotVerse.org/SpawnArgs, ?Scope:=PublicUser):
+        snippet:
+            G()<suspends>:void = {}
+            F():void =
+                spawn{G()}

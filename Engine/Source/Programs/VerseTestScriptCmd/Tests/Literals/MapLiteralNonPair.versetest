@@ -1,0 +1,16 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# A filled map literal is `map{K=>V, ...}`. An element that is
+# not a `key=>value` pair is an incompatible argument to `map`, reported as 3509.
+assert_semantic_error(3509):
+    F():void =
+        X := map{1}
+
+assert_semantic_error(3509):
+    F():void =
+        X := map{1=>2, 3}
+
+# Control.
+assert_valid:
+    F():void =
+        X := map{1=>2, 3=>4}
