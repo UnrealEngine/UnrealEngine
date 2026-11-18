@@ -110,7 +110,8 @@ bool FSkeletalMeshRenderDataStaticRayTracingRefsReorderedListsTest::RunTest(cons
 	FlushRenderingCommands();
 
 	TestTrue(TEXT("The geometry referenced again stays initialized when its release runs last"), LODData.StaticRayTracingGeometry.IsInitialized());
-	TestEqual(TEXT("Streaming still sees the geometry as referenced"), LODData.NumReferencingStaticSkeletalMeshObjects_RenderThread, 1);
+	// The count only changes in render commands captured by reference, which static analysis can't follow past the guard above.
+	TestEqual(TEXT("Streaming still sees the geometry as referenced"), LODData.NumReferencingStaticSkeletalMeshObjects_RenderThread, 1); //-V547
 #else
 	AddInfo(TEXT("Skipped: needs ray tracing."));
 #endif
