@@ -138,8 +138,10 @@ that can see it.
 Each directory is written the way UnrealBuildTool writes it in the include-path
 arguments, since that is how the compiler names the files it matches against the
 list. Under Unreal Build Accelerator's virtual filesystem that means a directory
-under the project directory is written through the project's own virtual root,
-because every compile environment that reaches it maps that root. A directory
+under the project directory is written through the project's own virtual roots,
+because every compile environment that reaches it maps those roots. The project
+has a root for the project directory and roots for the target's intermediate and
+generated code directories in it. A directory
 under a module's `ExtraRootPath` appears twice, once through that root and once
 by its host path, because a module can reach it either way.
 
