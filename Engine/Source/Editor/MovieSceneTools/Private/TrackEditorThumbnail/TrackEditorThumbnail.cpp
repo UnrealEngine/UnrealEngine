@@ -344,6 +344,13 @@ bool FTrackEditorThumbnailCache::ShouldRegenerateEverything() const
 		return true;
 	}
 
+	// An open range has no size to compare scales with. Revalidate never lays thumbnails out over one, so there is nothing to keep from an open previous range.
+	if (!PreviousCache.TimeRange.HasLowerBound() || !PreviousCache.TimeRange.HasUpperBound()
+		|| !CurrentCache.TimeRange.HasLowerBound() || !CurrentCache.TimeRange.HasUpperBound())
+	{
+		return true;
+	}
+
 	const float PreviousScale = PreviousCache.TimeRange.Size<float>() / PreviousCache.AllottedSize.X;
 	const float CurrentScale = CurrentCache.TimeRange.Size<float>() / CurrentCache.AllottedSize.X;
 	const float Threshold = PreviousScale * 0.01f;
@@ -413,7 +420,9 @@ void FTrackEditorThumbnailCache::Revalidate(double InCurrentTime)
 		return;
 	}
 
-	if (FMath::IsNearlyZero(CurrentCache.TimeRange.Size<float>()) || CurrentCache.TimeRange.IsEmpty())
+	// Unbounded sections have an open range, which has no size to lay thumbnails out over
+	if (!CurrentCache.TimeRange.HasLowerBound() || !CurrentCache.TimeRange.HasUpperBound()
+		|| FMath::IsNearlyZero(CurrentCache.TimeRange.Size<float>()) || CurrentCache.TimeRange.IsEmpty())
 	{
 		// Can't generate thumbnails for this
 		ThumbnailPool.Pin()->RemoveThumbnailsNeedingRedraw(Thumbnails);

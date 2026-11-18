@@ -262,6 +262,12 @@ int32 FThumbnailSection::OnPaintSection( FSequencerSectionPainter& InPainter ) c
 	const TRange<double> VisibleRange = GetVisibleRange();
 	const TRange<double> GenerationRange = GetTotalRange();
 
+	// Unbounded sections have no thumbnails (the cache does not generate any for an open range), and no size to lay them out over
+	if (!GenerationRange.HasLowerBound() || !GenerationRange.HasUpperBound())
+	{
+		return InPainter.LayerId;
+	}
+
 	const float TimePerPx = GenerationRange.Size<double>() / HeaderGeometry.GetLocalSize().X;
 
 	const FFrameRate TickResolution = Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
