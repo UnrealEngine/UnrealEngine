@@ -99,8 +99,10 @@ static bool CanAccessEpicInternal(const uLang::CScope* Scope)
 
 static bool ShouldIncludeInFunctionReport(const uLang::CFunction& Function)
 {
+	const uLang::CScope* Scope = Function.DefinitionAsLogicalScopeNullable();
 	return CVarEnableFunctionReport.GetValueOnAnyThread()
-		&& CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable())
+		&& Scope != nullptr
+		&& Scope->IsAuthoredByEpic()
 		&& !Function.IsBuiltIn();
 }
 
