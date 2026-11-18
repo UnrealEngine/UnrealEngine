@@ -478,6 +478,10 @@ namespace UnrealBuildTool
 			string ErrorOutput = "";
 			using (Process LocalProcess = Process.Start(StartInfo)!)
 			{
+				// Nothing is written to the process: close its standard input so a tool that reads it (clang -cc1 with an option it
+				// does not know, which then compiles standard input) sees end of file instead of waiting for input forever
+				LocalProcess.StandardInput.Close();
+
 				StreamReader OutputReader = LocalProcess.StandardOutput;
 				// trim off any extraneous new lines, helpful for those one-line outputs
 				FullOutput = OutputReader.ReadToEnd().Trim();
