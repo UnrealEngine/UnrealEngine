@@ -6018,10 +6018,16 @@ void UCustomizableObjectScriptingSubsystem::ImportInstanceParameters(UCustomizab
 	}
 
 	// Only members of the descriptor, read without errors, and the whole text, as for SetNodeProperties. "()" is an instance
-	// at its defaults, as a new one exports
+	// at its defaults, as a new one exports. Deprecated members (IntParameters_DEPRECATED is named IntParameters) are
+	// rejected: only loading an instance converts them
+	const UScriptStruct* DescriptorStruct = FCustomizableObjectInstanceDescriptor::StaticStruct();
 	TArray<FString> MemberNames;
 	const bool bIsDescriptorText = GetStructTextMemberNames(Parameters, MemberNames)
-		&& Algo::AllOf(MemberNames, [](const FString& Name) { return FindFProperty<FProperty>(FCustomizableObjectInstanceDescriptor::StaticStruct(), *Name) != nullptr; });
+		&& Algo::AllOf(MemberNames, [DescriptorStruct](const FString& Name) -> bool
+		{
+			const FProperty* Property = FindFProperty<FProperty>(DescriptorStruct, *Name);
+			return Property && !Property->HasAnyPropertyFlags(CPF_Deprecated);
+		});
 
 	FStringOutputDevice ImportErrors;
 	const TCHAR* End = bIsDescriptorText ? DescriptorProperty->ImportText_Direct(*Parameters, Descriptor, nullptr, PPF_None, &ImportErrors) : nullptr;
