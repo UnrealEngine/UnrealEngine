@@ -1320,6 +1320,13 @@ namespace UnrealBuildTool
 		public HashSet<string> CircularlyReferencedDependentModules { get; set; } = [];
 
 		/// <summary>
+		/// Compatibility escape hatch, should not be used in new code. Subset of PublicDependencyModuleNames whose binaries are also linked into every
+		/// module that depends on this module, as if the dependent had listed them itself. Only for keeping dependents linking after types have moved
+		/// out of this module into a new one. Applied transitively. Has no effect when the modules share a binary (monolithic).
+		/// </summary>
+		public List<string> PublicLinkDependencyModuleNames { get; set; } = [];
+
+		/// <summary>
 		/// List of system/library include paths - typically used for External (third party) modules.  These are public stable header file directories that are not checked when resolving header dependencies.
 		/// </summary>
 		public List<string> PublicSystemIncludePaths { get; set; } = [];

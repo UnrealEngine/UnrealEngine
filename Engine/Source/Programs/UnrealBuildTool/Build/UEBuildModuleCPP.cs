@@ -289,6 +289,12 @@ namespace UnrealBuildTool
 				}
 			}
 
+			foreach (string moduleName in Rules.PublicLinkDependencyModuleNames.Except(Rules.PublicDependencyModuleNames))
+			{
+				logger.LogError("{Module} module lists '{Name}' in PublicLinkDependencyModuleNames but not in PublicDependencyModuleNames", Name, moduleName);
+				anyErrors = true;
+			}
+
 			if (Rules.bValidateCircularDependencies || Rules.bTreatAsEngineModule)
 			{
 				foreach (string circularlyReferencedModuleName in Rules.CircularlyReferencedDependentModules)

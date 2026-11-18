@@ -1003,6 +1003,19 @@ namespace UnrealBuildTool
 					}
 				}
 
+				// Compatibility escape hatch: forward selected public dependencies to binaries that link against this module.
+				if (Binary != sourceBinary && Rules.PublicLinkDependencyModuleNames.Count > 0)
+				{
+					foreach (UEBuildModule dependencyModule in PublicDependencyModules!)
+					{
+						if (Rules.PublicLinkDependencyModuleNames.Contains(dependencyModule.Name))
+						{
+							dependencyModule.SetupPublicLinkEnvironment(sourceBinary, libraries, systemLibraryPaths, systemLibraries, runtimeLibraryPaths, frameworks, weakFrameworks,
+								additionalFrameworks, additionalBundleResources, delayLoadDLLs, binaryDependencies, dependenciesToSkip, visitedModules, exeDir, rootPaths, logger);
+						}
+					}
+				}
+
 				// Add this module's public include library paths and additional libraries.
 				libraries.AddRange(PublicLibraries);
 				systemLibraryPaths.AddRange(PublicSystemLibraryPaths);
