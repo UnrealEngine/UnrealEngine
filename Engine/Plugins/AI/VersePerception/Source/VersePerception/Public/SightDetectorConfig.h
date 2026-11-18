@@ -13,6 +13,31 @@ namespace verse
 	class component;
 }
 
+namespace UE::VersePerception
+{
+	/** A sight_detector_component's cone in the units and clamps the sight sense applies. */
+	struct FSightDetectorCone
+	{
+		/** HalfAngle, clamped to 0..180. */
+		float PeripheralVisionAngleDegrees = 0.f;
+
+		/** HalfAngle plus HysteresisAngle. */
+		float LosePeripheralVisionAngleDegrees = 0.f;
+
+		/** Range, clamped at zero. */
+		float SightRadius = 0.f;
+
+		/** Range plus HysteresisRange. */
+		float LoseSightRadius = 0.f;
+
+		/** NearClipRadius, clamped at zero. */
+		float NearClippingRadius = 0.f;
+	};
+
+	/** Reads Detector's cone in the units and clamps the sight sense applies. @return False if Detector is not a sight_detector_component. */
+	VERSEPERCEPTION_API bool ReadSightDetectorCone(const verse::component* Detector, FSightDetectorCone& OutCone);
+}
+
 /** Sight config whose cone comes from a sight_detector_component, written as the sense takes the config. */
 UCLASS(MinimalAPI)
 class USightDetectorConfig : public UAISenseConfig_Sight
@@ -30,19 +55,6 @@ public:
 	bool DiffersFromDetector() const;
 
 private:
-	/** The sight config fields this config derives from the detector. */
-	struct FDetectorCone
-	{
-		float PeripheralVisionAngleDegrees = 0.f;
-		float LosePeripheralVisionAngleDegrees = 0.f;
-		float SightRadius = 0.f;
-		float LoseSightRadius = 0.f;
-		float NearClippingRadius = 0.f;
-	};
-
-	/** Maps the detector's cone onto sight config fields. @return False if the detector has died. */
-	bool ReadDetectorCone(FDetectorCone& OutCone) const;
-
 	/** The detector this config reads. Weak; the registry decides how long the detector lives. */
 	TWeakObjectPtr<verse::component> Detector;
 };

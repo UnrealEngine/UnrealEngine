@@ -51,16 +51,18 @@ FGenericTeamId USpatialSenseProxy::GetPerceptionTeamId() const
 	return FGenericTeamId::NoTeam;
 }
 
-bool USpatialSenseProxy::GetSenseRegion(FSenseRegion& OutRegion) const
+bool UE::VersePerception::ResolveSpatialSenseRegion(const verse::component& Participant, FSenseRegion& OutRegion)
+{
+	TOptional<verse::mesh_component*> VolumeMesh;
+	return ResolveSpatialSenseRegion(Participant, OutRegion, VolumeMesh);
+}
+
+bool UE::VersePerception::ResolveSpatialSenseRegion(const verse::component& Participant, FSenseRegion& OutRegion, TOptional<verse::mesh_component*>& OutVolumeMesh)
 {
 	OutRegion = FSenseRegion{};
+	OutVolumeMesh.Reset();
 
-	verse::component* Comp = Component.Get();
-	if (!Comp)
-	{
-		return false;
-	}
-	verse::entity* Entity = Comp->GetEntity();
+	verse::entity* Entity = Participant.GetEntity();
 	if (!Entity)
 	{
 		return false;
@@ -80,6 +82,7 @@ bool USpatialSenseProxy::GetSenseRegion(FSenseRegion& OutRegion) const
 			OutRegion.AabbMax = FVector3f(Box.Max);
 			OutRegion.bVolume = true;
 			OutRegion.bQueryable = Mesh->IsQueryable({});
+			OutVolumeMesh = Mesh;
 			return true;
 		}
 
@@ -97,6 +100,17 @@ bool USpatialSenseProxy::GetSenseRegion(FSenseRegion& OutRegion) const
 	}
 
 	return false;
+}
+
+bool USpatialSenseProxy::GetSenseRegion(FSenseRegion& OutRegion) const
+{
+	const verse::component* Comp = Component.Get();
+	if (!Comp)
+	{
+		OutRegion = FSenseRegion{};
+		return false;
+	}
+	return UE::VersePerception::ResolveSpatialSenseRegion(*Comp, OutRegion);
 }
 
 FObjectKey USpatialSenseProxy::GetPerceptionOwner() const

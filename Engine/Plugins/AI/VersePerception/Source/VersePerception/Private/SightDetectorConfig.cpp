@@ -21,9 +21,9 @@ void USightDetectorConfig::Initialize(verse::component* InDetector)
 	SyncFromDetector();
 }
 
-bool USightDetectorConfig::ReadDetectorCone(FDetectorCone& OutCone) const
+bool UE::VersePerception::ReadSightDetectorCone(const verse::component* Detector, FSightDetectorCone& OutCone)
 {
-	verse::sight_detector_component* DetectorComp = Cast<verse::sight_detector_component>(Detector.Get());
+	const verse::sight_detector_component* DetectorComp = Cast<verse::sight_detector_component>(Detector);
 	if (!DetectorComp)
 	{
 		return false;
@@ -47,8 +47,8 @@ bool USightDetectorConfig::ReadDetectorCone(FDetectorCone& OutCone) const
 
 void USightDetectorConfig::SyncFromDetector()
 {
-	FDetectorCone Cone;
-	if (!ReadDetectorCone(Cone))
+	UE::VersePerception::FSightDetectorCone Cone;
+	if (!UE::VersePerception::ReadSightDetectorCone(Detector.Get(), Cone))
 	{
 		// A dead detector keeps the cone it last had. Its listener is on its way out either way.
 		return;
@@ -63,8 +63,8 @@ void USightDetectorConfig::SyncFromDetector()
 
 bool USightDetectorConfig::DiffersFromDetector() const
 {
-	FDetectorCone Cone;
-	if (!ReadDetectorCone(Cone))
+	UE::VersePerception::FSightDetectorCone Cone;
+	if (!UE::VersePerception::ReadSightDetectorCone(Detector.Get(), Cone))
 	{
 		return false;
 	}

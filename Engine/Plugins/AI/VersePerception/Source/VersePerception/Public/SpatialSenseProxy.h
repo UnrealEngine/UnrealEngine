@@ -7,6 +7,7 @@
 #include "Templates/NonNullPointer.h"
 #include "Containers/Set.h"
 #include "Misc/NotNull.h"
+#include "Misc/Optional.h"
 #include "Perception/AIPerceivableInterface.h"
 #include "Perception/AIPerceptionSpatialRegistry.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -23,7 +24,17 @@ namespace verse
 {
 	class component;
 	class entity;
+	class mesh_component;
 	class physics_scene_component;
+}
+
+namespace UE::VersePerception
+{
+	/** The region the spatial sense tests for Participant. @return False while the region is unresolved. */
+	VERSEPERCEPTION_API bool ResolveSpatialSenseRegion(const verse::component& Participant, FSenseRegion& OutRegion);
+
+	/** The region the spatial sense tests for Participant; OutVolumeMesh is set to the mesh_component only when the region is a volume. @return False while the region is unresolved. */
+	VERSEPERCEPTION_API bool ResolveSpatialSenseRegion(const verse::component& Participant, FSenseRegion& OutRegion, TOptional<verse::mesh_component*>& OutVolumeMesh);
 }
 
 /**
