@@ -172,7 +172,7 @@ TOptional<FMetasoundMusicSourceTime> UMetasoundMusicSource::GetSongTimeAtPlatfor
 	{
 		return {};
 	}
-	return FMetasoundMusicSourceTime{ At->TickShiftedSeconds(Maps, CurrentMapChain->LoopLengthTicks), At->JumpCounts, At->Speed };
+	return FMetasoundMusicSourceTime{ At->LocalSeconds(Maps, CurrentMapChain->LoopLengthTicks), At->JumpCounts, At->Speed };
 }
 
 TOptional<FVector> UMetasoundMusicSource::TryGetAudioSourceLocation() const
@@ -407,40 +407,32 @@ void UMetasoundMusicSource::RefreshFromHistory()
 	Metasound::FSampleCount ExpectedRenderPosSampleCount = static_cast<Metasound::FSampleCount>(ExpectedRenderedSeconds * static_cast<double>(ClockHistory->SampleRate));
 
 	// Smooth the audio render position
-	const ISongMapEvaluator* Maps = GetCurrentSongMapEvaluator();
-	float SpeedAtSmoothedTime = 1.f;
-	float SmoothedTick = Maps->MsToTick((CurrentPos ? CurrentPos->SecondsIncludingCountIn : 0.f) * 1000.f);
-	float SmoothedTempoMapTick = SmoothedState.TempoMapTick;
-
-	EHistoryFailureType Result = CalculateSmoothedTick(
+	if (const TOptional<FSmoothedTick> Smoothed = CalculateSmoothedTick(
 		ExpectedRenderPosSampleCount, LastRenderPosSampleCount,
-		SmoothedTick, SmoothedTempoMapTick, SpeedAtSmoothedTime,
-		SmoothedClockHistoryCursor, RenderSmoothingLagSeconds);
-
-	if (Result != EHistoryFailureType::None)
+		SmoothedClockHistoryCursor, RenderSmoothingLagSeconds))
 	{
-		if (LastRenderPosSampleCount > static_cast<Metasound::FSampleCount>(RenderSmoothingLagSeconds * ClockHistory->SampleRate * 2))
+		if (Smoothed->TempoMapTick != Smoothed->LocalTick && CurrentMapChain->LoopLengthTicks <= 0)
 		{
-			if (RenderSmoothingLagSeconds < 0.250f)
-			{
-				RenderSmoothingLagSeconds += 0.005f;
-				UE_LOGF(LogMetasoundMusicSource, Verbose, "Bumping smoothing lag to %f", RenderSmoothingLagSeconds);
-			}
+			UpdateSmoothedPositionForOffsetClock(Smoothed->LocalTick, Smoothed->TempoMapTick);
 		}
+		else
+		{
+			UpdateSmoothedPosition(Smoothed->LocalTick, Smoothed->TempoMapTick);
+		}
+
+		Speed = SpeedAtRawRenderTime;
+		CurrentPos->Speed = Speed;
 		return;
 	}
 
-	if (SmoothedTempoMapTick != SmoothedTick && CurrentMapChain->LoopLengthTicks <= 0)
+	if (LastRenderPosSampleCount > static_cast<Metasound::FSampleCount>(RenderSmoothingLagSeconds * ClockHistory->SampleRate * 2))
 	{
-		UpdateSmoothedPositionForOffsetClock(SmoothedTick, SmoothedTempoMapTick);
+		if (RenderSmoothingLagSeconds < 0.250f)
+		{
+			RenderSmoothingLagSeconds += 0.005f;
+			UE_LOGF(LogMetasoundMusicSource, Verbose, "Bumping smoothing lag to %f", RenderSmoothingLagSeconds);
+		}
 	}
-	else
-	{
-		UpdateSmoothedPosition(SmoothedTick, SmoothedTempoMapTick);
-	}
-
-	Speed = SpeedAtRawRenderTime;
-	CurrentPos->Speed = Speed;
 }
 
 void UMetasoundMusicSource::UpdateSmoothedPosition(float SmoothedTick, float SmoothedTempoMapTick)
@@ -541,10 +533,9 @@ bool UMetasoundMusicSource::CheckForSeek(float FirstTick, float NextTick, float 
 
 // ---- Smoothed Tick from History ----
 
-UMetasoundMusicSource::EHistoryFailureType UMetasoundMusicSource::CalculateSmoothedTick(
+TOptional<UMetasoundMusicSource::FSmoothedTick> UMetasoundMusicSource::CalculateSmoothedTick(
 	Metasound::FSampleCount ExpectedRenderPosSampleCount,
 	Metasound::FSampleCount LastRenderPosSampleCount,
-	float& SmoothedLocalTick, float& SmoothedTempoMapTick, float& CurrentSpeed,
 	HarmonixMetasound::Analysis::FMidiClockSongPositionHistory::FReadCursor& ReadCursor,
 	float LookBehindSeconds)
 {
@@ -564,17 +555,14 @@ UMetasoundMusicSource::EHistoryFailureType UMetasoundMusicSource::CalculateSmoot
 
 	if (NumHistoryAvailable == 0)
 	{
-		return EHistoryFailureType::NotEnoughDataInTheHistoryRing;
+		return {};
 	}
 
 	FMidiClockSongPositionHistory::FScopedItemPeekRef PeekNextRef = ReadCursor.PeekNext();
 
 	if (NumHistoryAvailable == 1 || PeekNextRef->SampleCount > LookingForSampleFrame)
 	{
-		SmoothedLocalTick = PeekNextRef->UpToTick;
-		SmoothedTempoMapTick = PeekNextRef->TempoMapTick;
-		CurrentSpeed = PeekNextRef->CurrentSpeed;
-		return EHistoryFailureType::None;
+		return FSmoothedTick{ static_cast<float>(PeekNextRef->UpToTick), static_cast<float>(PeekNextRef->TempoMapTick) };
 	}
 
 	FMidiClockSongPositionHistory::FScopedItemPeekRef PeekOneAheadRef(ReadCursor.PeekAhead(1));
@@ -587,30 +575,15 @@ UMetasoundMusicSource::EHistoryFailureType UMetasoundMusicSource::CalculateSmoot
 
 	if (!PeekOneAheadRef)
 	{
-		return EHistoryFailureType::CaughtUpToRenderPosition;
+		return {};
 	}
 
 	check(LookingForSampleFrame >= PeekNextRef->SampleCount && LookingForSampleFrame < PeekOneAheadRef->SampleCount);
 
 	float LerpAlpha = static_cast<float>(LookingForSampleFrame - PeekNextRef->SampleCount) / (PeekOneAheadRef->SampleCount - PeekNextRef->SampleCount);
-	SmoothedLocalTick = FMath::Lerp<float>(PeekNextRef->UpToTick, PeekOneAheadRef->UpToTick, LerpAlpha);
-	SmoothedTempoMapTick = FMath::Lerp<float>(PeekNextRef->TempoMapTick, PeekOneAheadRef->TempoMapTick, LerpAlpha);
-	CurrentSpeed = PeekNextRef->CurrentSpeed;
-
-	return EHistoryFailureType::None;
-}
-
-FString UMetasoundMusicSource::HistoryFailureTypeToString(EHistoryFailureType Error)
-{
-	switch (Error)
-	{
-	case EHistoryFailureType::None: return TEXT("None");
-	case EHistoryFailureType::NotEnoughDataInTheHistoryRing: return TEXT("NotEnoughDataInTheHistoryRing");
-	case EHistoryFailureType::NotEnoughHistory: return TEXT("NotEnoughHistory");
-	case EHistoryFailureType::LookingForTimeInTheFutureOfWhatHasEvenRendered: return TEXT("LookingForTimeInTheFutureOfWhatHasEvenRendered");
-	case EHistoryFailureType::CaughtUpToRenderPosition: return TEXT("CaughtUpToRenderPosition");
-	}
-	return TEXT("Unrecognized");
+	return FSmoothedTick{
+		FMath::Lerp<float>(PeekNextRef->UpToTick, PeekOneAheadRef->UpToTick, LerpAlpha),
+		FMath::Lerp<float>(PeekNextRef->TempoMapTick, PeekOneAheadRef->TempoMapTick, LerpAlpha) };
 }
 
 // ---- Generator Connection ----

@@ -23,9 +23,43 @@ uint64 FMusicTimer::GetUniqueIdentifier() const
 void FMusicTimer::Reset()
 {
 	StartTime.Reset();
-	PausedTime.Reset();
+	Pause.Reset();
 	UniqueIdentifier = 0;
 	bLooping = false;
+}
+
+void FMusicTimer::SetPaused(bool bPause, const TOptional<FMidiSongPos>& SongPos)
+{
+	if (bPause == IsPaused())
+	{
+		return;
+	}
+
+	if (bPause)
+	{
+		Pause.Emplace();
+		if (SongPos)
+		{
+			Pause->Timestamp = SongPos->Timestamp;
+		}
+		return;
+	}
+
+	if (SongPos && Pause->Timestamp)
+	{
+		// Whole bars move as bars, whatever their meter.
+		StartTime.Bar += SongPos->Timestamp.Bar - Pause->Timestamp->Bar;
+		StartTime.IncrementByBeats(SongPos->Timestamp.Beat - Pause->Timestamp->Beat, SongPos->TimeSignature);
+	}
+	Pause.Reset();
+}
+
+void FMusicTimer::UpdatePaused(const FMidiSongPos& SongPos)
+{
+	if (Pause && !Pause->Timestamp)
+	{
+		Pause->Timestamp = SongPos.Timestamp;
+	}
 }
 
 bool FMusicTimer::Update(const FMidiSongPos& SongPos)

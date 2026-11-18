@@ -578,24 +578,9 @@ FMidiSongPos UMusicClockComponent::CalculateSongPosWithOffset(float SongTimeOffs
 		return Result;
 	}
 
-	// otherwise, use our song maps copy
-	Result.SetByTime((GetSongPosOrNone(Timebase).SecondsIncludingCountIn * 1000.0f) + SongTimeOffsetMs, DefaultMaps);
+	// With no position, the offset counts from zero on our song maps copy.
+	Result.SetByTime(SongTimeOffsetMs, DefaultMaps);
 	return Result;
-}
-
-TOptional<double> UMusicClockComponent::GetSongTimeAtPlatformTime(double PlatformTimeSeconds, double OffsetSeconds) const
-{
-	if (bUsingMusicSourceBackend)
-	{
-		if (const UMetasoundMusicSource* MetasoundSource = Cast<UMetasoundMusicSource>(MusicSource.GetObject()))
-		{
-			const TOptional<FMetasoundMusicSourceTime> Time = MetasoundSource->GetSongTimeAtPlatformTime(PlatformTimeSeconds, OffsetSeconds);
-			return Time.IsSet() ? TOptional<double>(Time->SongSeconds) : TOptional<double>();
-		}
-		return {};
-	}
-
-	return ClockDriver ? ClockDriver->GetSongTimeAtPlatformTime(PlatformTimeSeconds, OffsetSeconds) : TOptional<double>();
 }
 
 void UMusicClockComponent::Activate(bool bReset)
@@ -833,29 +818,33 @@ EMusicClockState UMusicClockComponent::GetState() const
 	return ClockDriver->GetState();
 }
 
-float UMusicClockComponent::GetTicksIncludingCountIn(ECalibratedMusicTimebase Timebase) const
-{
-	const float Seconds = GetSongPosOrNone(Timebase).SecondsIncludingCountIn;
-	return GetSongMaps().MsToTick(Seconds * 1000.0f);
-}
-
 int32 UMusicClockComponent::GetCurrentSectionIndex(ECalibratedMusicTimebase Timebase) const
 {
-	const FMidiSongPos& SongPos = GetSongPosOrNone(Timebase);
-	return GetSongMaps().GetSectionIndexAtTick(SongPos.CurrentSongSection.StartTick);
+	if (const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(Timebase))
+	{
+		return GetSongMaps().GetSectionIndexAtTick(SongPos->CurrentSongSection.StartTick);
+	}
+	return INDEX_NONE;
 }
 
 float UMusicClockComponent::GetCurrentSectionStartMs(ECalibratedMusicTimebase Timebase) const
 {
-	const FMidiSongPos& SongPos = GetSongPosOrNone(Timebase);
-	return GetSongMaps().TickToMs(SongPos.CurrentSongSection.StartTick);
+	if (const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(Timebase))
+	{
+		return GetSongMaps().TickToMs(SongPos->CurrentSongSection.StartTick);
+	}
+	return 0.0f;
 }
 
 float UMusicClockComponent::GetCurrentSectionLengthMs(ECalibratedMusicTimebase Timebase) const
 {
-	const FSongSection& Section = GetSongPosOrNone(Timebase).CurrentSongSection;
-	const ISongMapEvaluator& Maps = GetSongMaps();
-	return Maps.TickToMs(Section.EndTick()) - Maps.TickToMs(Section.StartTick);
+	if (const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(Timebase))
+	{
+		const FSongSection& Section = SongPos->CurrentSongSection;
+		const ISongMapEvaluator& Maps = GetSongMaps();
+		return Maps.TickToMs(Section.EndTick()) - Maps.TickToMs(Section.StartTick);
+	}
+	return 0.0f;
 }
 
 float UMusicClockComponent::GetDeltaBar(ECalibratedMusicTimebase Timebase) const
@@ -979,7 +968,12 @@ float UMusicClockComponent::GetSongLengthBars() const
 float UMusicClockComponent::GetSongRemainingMs(ECalibratedMusicTimebase Timebase) const
 {
 	const float SongLengthMs = GetSongMaps().GetSongLengthMs();
-	return SongLengthMs <= 0.f ? 0.f : SongLengthMs - (GetSongPosOrNone(Timebase).SecondsIncludingCountIn * 1000.0f);
+	if (SongLengthMs <= 0.f)
+	{
+		return 0.f;
+	}
+	const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(Timebase);
+	return SongPos ? SongLengthMs - (SongPos->SecondsIncludingCountIn * 1000.0f) : SongLengthMs;
 }
 
 bool UMusicClockComponent::SeekedThisFrame(ECalibratedMusicTimebase Timebase) const
@@ -1076,7 +1070,10 @@ FMusicTimerHandle UMusicClockComponent::BP_AddTimer(const FMusicTimeInterval& Ti
 
 	if (!StartTime.IsSet())
 	{
-		StartTime = Quantize(GetSongPosOrNone(Timebase).Timestamp, TimeInterval.Interval, EMidiFileQuantizeDirection::Down);
+		// With no position, the timer starts at bar 1.
+		const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(Timebase);
+		const FMusicTimestamp Now = SongPos ? SongPos->Timestamp : FMusicTimestamp{};
+		StartTime = Quantize(Now, TimeInterval.Interval, EMidiFileQuantizeDirection::Down);
 	}
 
 	return MusicTimerManager->BP_AddTimer(TimeInterval, StartTime.GetValue(), Timebase, bLooping, TimerDelegate);
@@ -1092,7 +1089,10 @@ FMusicTimerHandle UMusicClockComponent::AddTimerNative(const FMusicTimeInterval&
 
 	if (!StartTime.IsSet())
 	{
-		StartTime = Quantize(GetSongPosOrNone(Timebase).Timestamp, TimeInterval.Interval, EMidiFileQuantizeDirection::Down);
+		// With no position, the timer starts at bar 1.
+		const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(Timebase);
+		const FMusicTimestamp Now = SongPos ? SongPos->Timestamp : FMusicTimestamp{};
+		StartTime = Quantize(Now, TimeInterval.Interval, EMidiFileQuantizeDirection::Down);
 	}
 
 	return MusicTimerManager->AddTimerNative(TimeInterval, StartTime.GetValue(), Timebase, bLooping, TimerDelegate);
@@ -1160,7 +1160,8 @@ FMidiSongPos UMusicClockComponent::GetPreviousSongPos(bool& bIsValid, ECalibrate
 
 float UMusicClockComponent::MeasureSpanProgress(const FMusicalTimeSpan& Span, ECalibratedMusicTimebase Timebase) const
 {
-	return Span.CalcPositionInSpan(GetSongPosOrNone(Timebase), GetSongMaps());
+	const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(Timebase);
+	return SongPos ? Span.CalcPositionInSpan(*SongPos, GetSongMaps()) : 0.0f;
 }
 
 void UMusicClockComponent::BroadcastSongPosChanges(ECalibratedMusicTimebase Timebase)
@@ -1240,9 +1241,17 @@ void UMusicClockComponent::BroadcastSeekLoopDetections(ECalibratedMusicTimebase 
 	
 	if (const FMusicClockTimeDiscontinuityEvent* Event = GetMusicTimeDiscontinuityEventInternal(Timebase))
 	{
+		const TOptional<FMidiSongPos>& MaybePrevSongPos = TryGetPreviousSongPos(Timebase);
+		const TOptional<FMidiSongPos>& MaybeCurrentSongPos = TryGetSongPos(Timebase);
+		// A discontinuity needs a position on both sides.
+		if (!MaybePrevSongPos || !MaybeCurrentSongPos)
+		{
+			return;
+		}
+
 		// A listener may reset this clock mid-broadcast: work from copies, and stop once a reset has cleared the position.
-		const FMidiSongPos PrevSongPos = GetPreviousSongPosOrNone(Timebase);
-		const FMidiSongPos CurrentSongPos = GetSongPosOrNone(Timebase);
+		const FMidiSongPos PrevSongPos = *MaybePrevSongPos;
+		const FMidiSongPos CurrentSongPos = *MaybeCurrentSongPos;
 		const bool bLooped = LoopedThisFrame(Timebase);
 
 		if (SeekedThisFrame(Timebase))
@@ -1314,16 +1323,6 @@ const TOptional<FMidiSongPos>& UMusicClockComponent::TryGetPreviousSongPos(ECali
 	return NoPosition;
 }
 
-const FMidiSongPos& UMusicClockComponent::GetSongPosOrNone(ECalibratedMusicTimebase Timebase) const
-{
-	return TryGetSongPos(Timebase).Get(FMidiSongPos::NoSongPos);
-}
-
-const FMidiSongPos& UMusicClockComponent::GetPreviousSongPosOrNone(ECalibratedMusicTimebase Timebase) const
-{
-	return TryGetPreviousSongPos(Timebase).Get(FMidiSongPos::NoSongPos);
-}
-
 float UMusicClockComponent::GetPositionSeconds() const
 {
 	if (!HasValidClockDriver())
@@ -1331,8 +1330,8 @@ float UMusicClockComponent::GetPositionSeconds() const
 		return 0.0f;
 	}
 
-	const FMidiSongPos& SongPos = GetSongPosOrNone(ECalibratedMusicTimebase::VideoRenderTime);
-	return SongPos.SecondsIncludingCountIn;
+	const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(ECalibratedMusicTimebase::VideoRenderTime);
+	return SongPos ? SongPos->SecondsIncludingCountIn : 0.0f;
 }
 
 FMusicalTime UMusicClockComponent::GetPositionMusicalTime() const
@@ -1342,29 +1341,39 @@ FMusicalTime UMusicClockComponent::GetPositionMusicalTime() const
 		return FMusicalTime();
 	}
 
-	const FMidiSongPos& SongPos = GetSongPosOrNone(ECalibratedMusicTimebase::VideoRenderTime);
-	if (SongPos.TimeSignature.Denominator < 1)
+	const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(ECalibratedMusicTimebase::VideoRenderTime);
+	if (!SongPos || SongPos->TimeSignature.Denominator < 1)
 	{
 		return FMusicalTime();
 	}
 
-	return GetSongMaps().GetMusicalTimeAtFractionalBar(SongPos.BarsIncludingCountIn);
+	return GetSongMaps().GetMusicalTimeAtFractionalBar(SongPos->BarsIncludingCountIn);
 }
 
 int32 UMusicClockComponent::GetPositionAbsoluteTick() const
 {
 	// Note: Since this is an override of a function in the music environment system we need to
 	// be sure we are using its standard ticks per quarter note units.
+	const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(ECalibratedMusicTimebase::VideoRenderTime);
+	if (!SongPos)
+	{
+		return 0;
+	}
 	const ISongMapEvaluator& MapEvaluator = GetSongMaps();
-	float CurrentTick = MapEvaluator.FractionalBarIncludingCountInToTick(GetSongPosOrNone(ECalibratedMusicTimebase::VideoRenderTime).BarsIncludingCountIn);
+	float CurrentTick = MapEvaluator.FractionalBarIncludingCountInToTick(SongPos->BarsIncludingCountIn);
 	return FMath::FloorToInt32((CurrentTick / MapEvaluator.GetTicksPerQuarterNote()) * MusicalTime::TicksPerQuarterNote);
 }
 
 
 FMusicalTime UMusicClockComponent::GetPositionMusicalTime(const FMusicalTime& SourceSpaceOffset) const
 {
+	const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(ECalibratedMusicTimebase::VideoRenderTime);
+	if (!SongPos)
+	{
+		return FMusicalTime();
+	}
 	const ISongMapEvaluator& MapEvaluator = GetSongMaps();
-	float CurrentTick = MapEvaluator.FractionalBarIncludingCountInToTick(GetSongPosOrNone(ECalibratedMusicTimebase::VideoRenderTime).BarsIncludingCountIn);
+	float CurrentTick = MapEvaluator.FractionalBarIncludingCountInToTick(SongPos->BarsIncludingCountIn);
 	
 	float OffsetTick = MapEvaluator.FractionalBarIncludingCountInToTick(static_cast<float>(SourceSpaceOffset.FractionalBar()));
 	float AdjustedTick = CurrentTick - OffsetTick;
@@ -1376,8 +1385,13 @@ int32 UMusicClockComponent::GetPositionAbsoluteTick(const FMusicalTime& SourceSp
 {
 	// Note: Since this is an override of a function in the music environment system we need to
 	// be sure we are using its standard ticks per quarter note units.
+	const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(ECalibratedMusicTimebase::VideoRenderTime);
+	if (!SongPos)
+	{
+		return 0;
+	}
 	const ISongMapEvaluator& MapEvaluator = GetSongMaps();
-	float CurrentTick = MapEvaluator.FractionalBarIncludingCountInToTick(GetSongPosOrNone(ECalibratedMusicTimebase::VideoRenderTime).BarsIncludingCountIn);
+	float CurrentTick = MapEvaluator.FractionalBarIncludingCountInToTick(SongPos->BarsIncludingCountIn);
 	float OffsetTick = MapEvaluator.FractionalBarIncludingCountInToTick(static_cast<float>(SourceSpaceOffset.FractionalBar()));
 	float AdjustedTick = CurrentTick - OffsetTick;
 	return FMath::FloorToInt32((AdjustedTick / MapEvaluator.GetTicksPerQuarterNote()) * MusicalTime::TicksPerQuarterNote);

@@ -113,7 +113,9 @@ FMusicTimerHandle UMusicClock::AddTimer(const FMusicTimeInterval& TimeInterval, 
 {
 	if (!StartTime.IsSet())
 	{
-		StartTime = Quantize(CurrentPos.Get(FMidiSongPos::NoSongPos).Timestamp, TimeInterval.Interval, EMidiFileQuantizeDirection::Down);
+		// With no position, the timer starts at bar 1.
+		const FMusicTimestamp Now = CurrentPos ? CurrentPos->Timestamp : FMusicTimestamp{};
+		StartTime = Quantize(Now, TimeInterval.Interval, EMidiFileQuantizeDirection::Down);
 	}
 
 	FMusicTimerHandle Handle(GetUniqueTimerId());
@@ -169,29 +171,9 @@ FMusicTimer* UMusicClock::FindTimer(const FMusicTimerHandle& Handle)
 
 void UMusicClock::PauseTimer(const FMusicTimerHandle& Handle, bool bPause)
 {
-	FMusicTimer* Timer = FindTimer(Handle);
-	if (!Timer || bPause == Timer->IsPaused())
+	if (FMusicTimer* Timer = FindTimer(Handle))
 	{
-		return;
-	}
-	
-	const FMidiSongPos& SongPos = CurrentPos.Get(FMidiSongPos::NoSongPos);
-	const FMusicTimestamp CurrentTimestamp = SongPos.Timestamp;
-	if (bPause)
-	{
-		Timer->PausedTime = CurrentTimestamp;
-	}
-	else
-	{
-		const FTimeSignature& LastFrameTimeSignature = SongPos.TimeSignature;
-
-		const FMusicTimestamp& PausedTime = Timer->PausedTime.GetValue();
-		const int32 BeatsPerBar = LastFrameTimeSignature.Numerator;
-		const float CurrentAbsoluteBeats = float(CurrentTimestamp.Bar - 1) * BeatsPerBar + (CurrentTimestamp.Beat - 1.0f);
-		const float PausedAbsoluteBeats = float(PausedTime.Bar - 1) * BeatsPerBar + (PausedTime.Beat - 1.0f);
-		const float PausedDeltaBeats = CurrentAbsoluteBeats - PausedAbsoluteBeats;
-		Harmonix::IncrementTimestampByBeats(Timer->StartTime, PausedDeltaBeats, LastFrameTimeSignature);
-		Timer->PausedTime.Reset();
+		Timer->SetPaused(bPause, CurrentPos);
 	}
 }
 
@@ -212,6 +194,7 @@ void UMusicClock::UpdateTimers(const FMidiSongPos& SongPos)
 
 		if (CurrentTimer->IsPaused())
 		{
+			CurrentTimer->UpdatePaused(SongPos);
 			continue;
 		}
 
@@ -443,15 +426,15 @@ int32 UMusicClock::GetCurrentSectionIndex() const
 	{
 		return Maps->GetSectionIndexAtTick(CurrentPos->CurrentSongSection.StartTick);
 	}
-	return -1;
+	return INDEX_NONE;
 }
 
 float UMusicClock::GetCurrentSectionStartMs() const
 {
 	const ISongMapEvaluator* Maps = GetSongMaps();
-	if (Maps)
+	if (Maps && CurrentPos)
 	{
-		return Maps->TickToMs(CurrentPos.Get(FMidiSongPos::NoSongPos).CurrentSongSection.StartTick);
+		return Maps->TickToMs(CurrentPos->CurrentSongSection.StartTick);
 	}
 	return 0.f;
 }
@@ -459,9 +442,9 @@ float UMusicClock::GetCurrentSectionStartMs() const
 float UMusicClock::GetCurrentSectionLengthMs() const
 {
 	const ISongMapEvaluator* Maps = GetSongMaps();
-	if (Maps)
+	if (Maps && CurrentPos)
 	{
-		const FSongSection& Section = CurrentPos.Get(FMidiSongPos::NoSongPos).CurrentSongSection;
+		const FSongSection& Section = CurrentPos->CurrentSongSection;
 		return Maps->TickToMs(Section.EndTick()) - Maps->TickToMs(Section.StartTick);
 	}
 	return 0.f;
@@ -508,8 +491,7 @@ const ISongMapEvaluator* UMusicClock::GetSongMaps() const
 
 float UMusicClock::GetSongLengthMs() const
 {
-	const ISongMapEvaluator* Maps = GetSongMaps();
-	if (Maps)
+	if (const ISongMapEvaluator* Maps = GetSongMaps())
 	{
 		return Maps->GetSongLengthMs();
 	}
@@ -523,7 +505,11 @@ float UMusicClock::GetSongRemainingMs() const
 	{
 		return 0.f;
 	}
-	return FMath::Max(0.f, LengthMs - (CurrentPos.Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn * 1000.f));
+	if (!CurrentPos)
+	{
+		return LengthMs;
+	}
+	return FMath::Max(0.f, LengthMs - (CurrentPos->SecondsIncludingCountIn * 1000.f));
 }
 
 TOptional<FVector> UMusicClock::TryGetAudioSourceLocation() const
@@ -614,13 +600,14 @@ void UMusicClock::ResetPlayback()
 
 void UMusicClock::BroadcastTimeDiscontinuities()
 {
-	if (!CurrentPos || (!bSeekedThisFrame && !bLoopedThisFrame))
+	// A first position is no discontinuity.
+	if (!CurrentPos || !PrevPos || (!bSeekedThisFrame && !bLoopedThisFrame))
 	{
 		return;
 	}
 
 	// A listener may reset this clock mid-broadcast: work from copies, and stop once a reset has cleared the position.
-	const FMidiSongPos Previous = PrevPos.Get(FMidiSongPos::NoSongPos);
+	const FMidiSongPos Previous(*PrevPos);
 	const FMidiSongPos Current(*CurrentPos);
 	const bool bLooped = bLoopedThisFrame;
 	if (bSeekedThisFrame)

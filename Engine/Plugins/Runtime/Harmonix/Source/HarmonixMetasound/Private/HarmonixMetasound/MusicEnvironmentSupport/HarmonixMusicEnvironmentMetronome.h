@@ -43,6 +43,7 @@ public:
 	UE_API virtual bool IsMuted() const override;
 
 	// vvv BEGIN  IMusicEnvironmentClockSource Implementation vvv
+	// Positions come from the clock component, in the VideoRenderTime timebase.
 	UE_API virtual float GetPositionSeconds() const override;
 	UE_API virtual FMusicalTime GetPositionMusicalTime() const override;
 	UE_API virtual FMusicalTime GetPositionMusicalTime(const FMusicalTime& SourceSpaceOffset) const override;

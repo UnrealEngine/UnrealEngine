@@ -7,8 +7,6 @@ namespace Harmonix
 {
 	namespace
 	{
-		constexpr double MsPerSecond = 1000.0;
-
 		/**
 		 * The beat, counted from the start of the midi data, that Tick falls on.
 		 *
@@ -113,16 +111,16 @@ namespace Harmonix
 		// Ticks are integral, but the trip through milliseconds lands a hair either side of the
 		// grid. TickToMusicTimestamp truncates, so a tick one ULP below a bar line would come back
 		// spelled as the last beat of the bar before it.
-		const float StartTick = FMath::RoundToFloat(Maps.MsToTick(static_cast<float>(TimeRange.GetStart() * MsPerSecond)));
-		const float EndTick = FMath::RoundToFloat(Maps.MsToTick(static_cast<float>(TimeRange.GetEnd() * MsPerSecond)));
+		const float StartTick = FMath::RoundToFloat(Maps.SecondsToTick(TimeRange.GetStart()));
+		const float EndTick = FMath::RoundToFloat(Maps.SecondsToTick(TimeRange.GetEnd()));
 
 		return FMusicTimeRange(Maps.TickToMusicTimestamp(StartTick), Maps.TickToMusicTimestamp(EndTick));
 	}
 
 	FTimeRange FMusicTimeRange::ToTimeRange(const ISongMapEvaluator& Maps) const
 	{
-		const double StartSeconds = Maps.TickToMs(Maps.MusicTimestampToTick(Start)) / MsPerSecond;
-		const double EndSeconds = Maps.TickToMs(Maps.MusicTimestampToTick(End)) / MsPerSecond;
+		const double StartSeconds = Maps.TickToSeconds(Maps.MusicTimestampToTick(Start));
+		const double EndSeconds = Maps.TickToSeconds(Maps.MusicTimestampToTick(End));
 
 		return FTimeRange(StartSeconds, EndSeconds - StartSeconds);
 	}

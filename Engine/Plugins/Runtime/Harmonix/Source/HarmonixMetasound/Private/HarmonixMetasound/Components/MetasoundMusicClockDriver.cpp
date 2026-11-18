@@ -145,11 +145,11 @@ TOptional<FMidiSongPos> FMetasoundMusicClockDriver::CalculateSongPosAtMsForLoopi
 	if (CurrentMapChain->LoopLengthTicks > 0)
 	{
 		float DrivingTick = CurrentMapChain->SongMaps->MsToTick(AbsoluteMs);
-		float TickPastLoop = (float)(CurrentMapChain->FirstTickInLoop + CurrentMapChain->LoopLengthTicks);
+		float TickPastLoop = CurrentMapChain->FirstTickInLoop + CurrentMapChain->LoopLengthTicks;
 		if (DrivingTick >= TickPastLoop)
 		{
-			float WrappedTick = FMath::Fmod(DrivingTick - CurrentMapChain->FirstTickInLoop, (float)CurrentMapChain->LoopLengthTicks);
-			LoopDetected = (PositionTick - WrappedTick) > (float)(CurrentMapChain->LoopLengthTicks - 240);
+			float WrappedTick = FMath::Fmod(DrivingTick - CurrentMapChain->FirstTickInLoop, CurrentMapChain->LoopLengthTicks);
+			LoopDetected = (PositionTick - WrappedTick) > CurrentMapChain->LoopLengthTicks - 240;
 			if (LoopDetected)
 			{
 				UE_LOGF(LogMetasoundMusicClockDriver, VeryVerbose, "Detected loop when calculating song pos (%f -> %f -> %f -> %d )", PositionTick, WrappedTick, PositionTick - WrappedTick, CurrentMapChain->LoopLengthTicks);
@@ -219,27 +219,11 @@ TOptional<FMidiSongPos> FMetasoundMusicClockDriver::CalculateSongPosAtMsForOffse
 	return OutSongPos;
 }
 
-TOptional<double> FMetasoundMusicClockDriver::GetSongTimeAtPlatformTime(double PlatformTimeSeconds, double OffsetSeconds) const
-{
-	if (!ClockHistory || !CurrentMapChain || !CurrentMapChain->SongMaps)
-	{
-		return {};
-	}
-	// On the clock's own ticks, where it reports its position, as UMetasoundMusicSource answers.
-	const TOptional<HarmonixMetasound::Analysis::FAnchoredSongTime> At =
-		ClockHistory->GetSongTimeAtPlatformTime(*CurrentMapChain->SongMaps, PlatformTimeSeconds, OffsetSeconds);
-	if (!At.IsSet())
-	{
-		return {};
-	}
-	return At->TickShiftedSeconds(*CurrentMapChain->SongMaps, CurrentMapChain->LoopLengthTicks);
-}
-
 bool FMetasoundMusicClockDriver::CheckForSeek(float FirstTick, float NextTick, float CurrentTempo, int32 TicksPerQuarter) const
 {
 	float QuartersPerSecond = CurrentTempo / 60.0f;
 	float ExpectedDeltaQuarters = QuartersPerSecond * DeltaSecondsBetweenRefreshes;
-	float ExpectedDeltaTicks = ExpectedDeltaQuarters * (float)TicksPerQuarter;
+	float ExpectedDeltaTicks = ExpectedDeltaQuarters * TicksPerQuarter;
 	return FMath::Abs(ExpectedDeltaTicks - (NextTick - FirstTick)) > (ExpectedDeltaTicks * 2.0f);
 }
 
@@ -520,9 +504,17 @@ void FMetasoundMusicClockDriver::OnGeneratorDetached()
 		{
 			DefaultMaps.Copy(*(CurrentMapChain->SongMaps), 0, LastTickSeen);
 		}
-		const FMidiSongPos& AudioRenderSongPos = TryGetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime).Get(FMidiSongPos::NoSongPos);
-		SongPosOffsetMs = AudioRenderSongPos.SecondsIncludingCountIn * 1000.0f;
-		FreeRunSpeed = AudioRenderSongPos.Speed;
+		if (const TOptional<FMidiSongPos>& AudioRenderSongPos = TryGetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime))
+		{
+			SongPosOffsetMs = AudioRenderSongPos->SecondsIncludingCountIn * 1000.0f;
+			FreeRunSpeed = AudioRenderSongPos->Speed;
+		}
+		else
+		{
+			// Without a position, free running starts from the top.
+			SongPosOffsetMs = 0.0f;
+			FreeRunSpeed = 1.0f;
+		}
 		FreeRunStartTimeSecs = GetWallClockTime();
 	}
 	SetClockHistory(nullptr);
@@ -541,26 +533,8 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromWallClock()
 	AudioRenderSongPos.SetByTime(AudioRenderMs, DefaultMaps, FreeRunSpeed);
 	SetCurrentSongPos(ECalibratedMusicTimebase::RawAudioRenderTime, AudioRenderSongPos);
 	SetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime, AudioRenderSongPos);
-	SetCurrentSongPosByTime(ECalibratedMusicTimebase::ExperiencedTime, AudioRenderMs - FHarmonixModule::GetMeasuredUserExperienceAndReactionToAudioRenderOffsetMs(), FreeRunSpeed);
-	SetCurrentSongPosByTime(ECalibratedMusicTimebase::VideoRenderTime, AudioRenderMs - FHarmonixModule::GetMeasuredVideoToAudioRenderOffsetMs(), FreeRunSpeed);
-}
-
-FString FMetasoundMusicClockDriver::HistoryFailureTypeToString(EHistoryFailureType Error)
-{
-	switch (Error)
-	{
-	case EHistoryFailureType::None:
-		return "None";
-	case EHistoryFailureType::NotEnoughDataInTheHistoryRing:
-		return "NotEnoughDataInTheHistoryRing";
-	case EHistoryFailureType::NotEnoughHistory:
-		return "NotEnoughHistory";
-	case EHistoryFailureType::LookingForTimeInTheFutureOfWhatHasEvenRendered:
-		return "LookingForTimeInTheFutureOfWhatHasEvenRendered";
-	case EHistoryFailureType::CaughtUpToRenderPosition:
-		return "CaughtUpToRenderPosition";
-	}
-	return "Unrecognized";
+	SetCurrentSongPosByTime(ECalibratedMusicTimebase::ExperiencedTime, (AudioRenderMs - FHarmonixModule::GetMeasuredUserExperienceAndReactionToAudioRenderOffsetMs()) / 1000.0f, FreeRunSpeed);
+	SetCurrentSongPosByTime(ECalibratedMusicTimebase::VideoRenderTime, (AudioRenderMs - FHarmonixModule::GetMeasuredVideoToAudioRenderOffsetMs()) / 1000.0f, FreeRunSpeed);
 }
 
 bool FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
@@ -647,7 +621,7 @@ bool FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 		// We are just starting up. We need to create the initial "sync point"...
 		// Wall clock <-> Render Samples...
 		RenderStartSampleCount = LastRenderPosSampleCount;
-		RenderStartWallClockTimeSeconds = GetWallClockTime() - (double)RenderStartSampleCount / (double)ClockHistory->SampleRate;
+		RenderStartWallClockTimeSeconds = GetWallClockTime() - (double)RenderStartSampleCount / ClockHistory->SampleRate;
 		RenderSmoothingLagSeconds = MetasoundMusicClockDriver::SmoothedAudioRenderLagSeconds;
 		ErrorTracker.Reset();
 		LastRefreshWallClockTimeSeconds = RenderStartWallClockTimeSeconds;
@@ -658,7 +632,7 @@ bool FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 	LastRefreshWallClockTimeSeconds = CurrentWallClockSeconds;
 
 	double ExpectedRenderedSeconds = (CurrentWallClockSeconds - RenderStartWallClockTimeSeconds) * SyncSpeed * MetasoundMusicClockDriver::Fudge;
-	double RenderedSeconds = (double)LastRenderPosSampleCount / (double)ClockHistory->SampleRate;
+	double RenderedSeconds = (double)LastRenderPosSampleCount / ClockHistory->SampleRate;
 	double Error = RenderedSeconds - ExpectedRenderedSeconds;
 
 	if (!bClockIsStopped)
@@ -667,9 +641,9 @@ bool FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 
 		if (FMath::Abs(ErrorTracker.Min()) > MetasoundMusicClockDriver::MaxErrorSecondsBeforeJump)
 		{
-			UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "======== MASSIVE ERROR (%f) - SEEKING ===========", (float)Error);
+			UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "======== MASSIVE ERROR (%f) - SEEKING ===========", Error);
 			RenderStartSampleCount = LastRenderPosSampleCount;
-			RenderStartWallClockTimeSeconds = GetWallClockTime() - (double)RenderStartSampleCount / (double)ClockHistory->SampleRate;
+			RenderStartWallClockTimeSeconds = GetWallClockTime() - (double)RenderStartSampleCount / ClockHistory->SampleRate;
 			ExpectedRenderedSeconds = RenderedSeconds;
 			RenderSmoothingLagSeconds = MetasoundMusicClockDriver::SmoothedAudioRenderLagSeconds;
 			ErrorTracker.Reset();
@@ -687,49 +661,43 @@ bool FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 
 	//UE_LOGF(LogMetasoundMusicClockDriver, Log, "Local Minimum Error: %f Average: %f Speed: %f", (float)ErrorTracker.Min(), (float)ErrorTracker.Average(), (float)SyncSpeed);
 
-	Metasound::FSampleCount ExpectedRenderPosSampleCount = (Metasound::FSampleCount)(ExpectedRenderedSeconds * (double)ClockHistory->SampleRate);
+	Metasound::FSampleCount ExpectedRenderPosSampleCount = (Metasound::FSampleCount)(ExpectedRenderedSeconds * ClockHistory->SampleRate);
 
 	// first smoothed render time. This is closest to the actual render time. If we catch up to the render time
 	// it means we are rendering in such large blocks that we need to push up our "look behind" number for smoothing.
-	const FMidiSongPos& CurrentSmoothedAudioRenderSongPos = TryGetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime).Get(FMidiSongPos::NoSongPos);
-	float SpeedAtSmoothRenderedTime = 1.0f;
-	float SmoothedTick = GetCurrentSongMapEvaluator().MsToTick(CurrentSmoothedAudioRenderSongPos.SecondsIncludingCountIn * 1000.0f);
-	float SmoothedTempoMapTick = GetSmoothedClockState(ECalibratedMusicTimebase::AudioRenderTime).TempoMapTick;
-	EHistoryFailureType Result = CalculateSmoothedTick(ExpectedRenderPosSampleCount, LastRenderPosSampleCount,
-		SmoothedTick, SmoothedTempoMapTick, SpeedAtSmoothRenderedTime, SmoothedAudioRenderClockHistoryCursor, RenderSmoothingLagSeconds);
-	if (Result != EHistoryFailureType::None)
+	if (const TOptional<FSmoothedTick> Smoothed = CalculateSmoothedTick(ExpectedRenderPosSampleCount, LastRenderPosSampleCount,
+		SmoothedAudioRenderClockHistoryCursor, RenderSmoothingLagSeconds))
 	{
-		if (LastRenderPosSampleCount >  (RenderSmoothingLagSeconds * ClockHistory->SampleRate * 2))
+		if (Smoothed->TempoMapTick != Smoothed->LocalTick && CurrentMapChain->LoopLengthTicks <= 0)
 		{
-			if (RenderSmoothingLagSeconds < 0.250f)
-			{
-				RenderSmoothingLagSeconds += 0.005f;
-				UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%lld) Smoothed Render Time too close to actual render time. Bumping up smoothing lag! (%f)", LastRenderPosSampleCount, RenderSmoothingLagSeconds);
-			}
-			else
-			{
-				UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%lld) Smoothed Render Time too close to actual render time. ALREADY MAX SMOOTHING LAG! (%f)", LastRenderPosSampleCount, RenderSmoothingLagSeconds);
-			}
+			// The clock is offset from its SongMaps (eg. It is the output of a
+			// clock offset node.)
+			UpdateCurrentTicksForOffsetClock(Smoothed->LocalTick, Smoothed->TempoMapTick, SpeedAtRawRenderTime);
 		}
 		else
 		{
-			UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%lld) Smoothed Render Time too close to actual render time. WAITING!", LastRenderPosSampleCount);
+			// The clock is looping or monotonically increasing... so we deal with it this way...
+			UpdateCurrentTicksForLoopingOrMonotonicClock(Smoothed->TempoMapTick, SpeedAtRawRenderTime);
 		}
 		return true;
 	}
 
-	if (SmoothedTempoMapTick != SmoothedTick && CurrentMapChain->LoopLengthTicks <= 0)
+	if (LastRenderPosSampleCount > (RenderSmoothingLagSeconds * ClockHistory->SampleRate * 2))
 	{
-		// The clock is offset from its SongMaps (eg. It is the output of a
-		// clock offset node.)
-		UpdateCurrentTicksForOffsetClock(SmoothedTick, SmoothedTempoMapTick, SpeedAtRawRenderTime);
+		if (RenderSmoothingLagSeconds < 0.250f)
+		{
+			RenderSmoothingLagSeconds += 0.005f;
+			UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%lld) Smoothed Render Time too close to actual render time. Bumping up smoothing lag! (%f)", LastRenderPosSampleCount, RenderSmoothingLagSeconds);
+		}
+		else
+		{
+			UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%lld) Smoothed Render Time too close to actual render time. ALREADY MAX SMOOTHING LAG! (%f)", LastRenderPosSampleCount, RenderSmoothingLagSeconds);
+		}
 	}
 	else
 	{
-		// The clock is looping or monotonically increasing... so we deal with it this way...
-		UpdateCurrentTicksForLoopingOrMonotonicClock(SmoothedTick, SmoothedTempoMapTick, SpeedAtRawRenderTime);
+		UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%lld) Smoothed Render Time too close to actual render time. WAITING!", LastRenderPosSampleCount);
 	}
-
 	return true;
 }
 
@@ -797,7 +765,7 @@ void FMetasoundMusicClockDriver::UpdateCurrentTicksFromAnchors(const HarmonixMet
 	SetTimebaseFromAnchoredTime(ECalibratedMusicTimebase::VideoRenderTime, VideoAt);
 }
 
-void FMetasoundMusicClockDriver::UpdateCurrentTicksForLoopingOrMonotonicClock(float SmoothedTick, float SmoothedTempoMapTick, float Speed)
+void FMetasoundMusicClockDriver::UpdateCurrentTicksForLoopingOrMonotonicClock(float SmoothedTempoMapTick, float Speed)
 {
 	using namespace MetasoundMusicClockDriverPrivate;
 
@@ -818,8 +786,8 @@ void FMetasoundMusicClockDriver::UpdateCurrentTicksForLoopingOrMonotonicClock(fl
 	}
 }
 
-FMetasoundMusicClockDriver::EHistoryFailureType FMetasoundMusicClockDriver::CalculateSmoothedTick(Metasound::FSampleCount ExpectedRenderPosSampleCount, Metasound::FSampleCount LastRenderPosSampleCount,
-	float& SmoothedLocalTick, float& SmoothedTempoMapTick, float& CurrentSpeed, HarmonixMetasound::Analysis::FMidiClockSongPositionHistory::FReadCursor& ReadCursor, float LookBehindSeconds)
+TOptional<FMetasoundMusicClockDriver::FSmoothedTick> FMetasoundMusicClockDriver::CalculateSmoothedTick(Metasound::FSampleCount ExpectedRenderPosSampleCount, Metasound::FSampleCount LastRenderPosSampleCount,
+	HarmonixMetasound::Analysis::FMidiClockSongPositionHistory::FReadCursor& ReadCursor, float LookBehindSeconds)
 {
 	using namespace HarmonixMetasound::Analysis;
 
@@ -843,17 +811,14 @@ FMetasoundMusicClockDriver::EHistoryFailureType FMetasoundMusicClockDriver::Calc
 
 	if (NumHistoryAvailable == 0)
 	{
-		return EHistoryFailureType::NotEnoughDataInTheHistoryRing;
+		return {};
 	}
 
 	FMidiClockSongPositionHistory::FScopedItemPeekRef PeekNextRef = ReadCursor.PeekNext();
 
 	if (NumHistoryAvailable == 1 || PeekNextRef->SampleCount > LookingForSampleFrame)
 	{
-		SmoothedLocalTick = (float)PeekNextRef->UpToTick;
-		SmoothedTempoMapTick = (float)PeekNextRef->TempoMapTick;
-		CurrentSpeed = PeekNextRef->CurrentSpeed;
-		return EHistoryFailureType::None;
+		return FSmoothedTick{ (float)PeekNextRef->UpToTick, (float)PeekNextRef->TempoMapTick };
 	}
 
 	// OK... or same SHOULD be in the history...
@@ -868,16 +833,14 @@ FMetasoundMusicClockDriver::EHistoryFailureType FMetasoundMusicClockDriver::Calc
 	// Maybe the sample BEFORE our sample is in the history, but the sample AFTER is not, so we can't lerp?
 	if (!PeekOneAheadRef)
 	{
-		return EHistoryFailureType::CaughtUpToRenderPosition;
+		return {};
 	}
 
 	check(LookingForSampleFrame >= PeekNextRef->SampleCount && LookingForSampleFrame < PeekOneAheadRef->SampleCount);
 
 	// We now have enough to lerp!
-	float LerpAlpha = (float)(LookingForSampleFrame - PeekNextRef->SampleCount) / (float)(PeekOneAheadRef->SampleCount - PeekNextRef->SampleCount);
-	SmoothedLocalTick = FMath::Lerp<float>((float)PeekNextRef->UpToTick, (float)PeekOneAheadRef->UpToTick, LerpAlpha);
-	SmoothedTempoMapTick = FMath::Lerp<float>((float)PeekNextRef->TempoMapTick, (float)PeekOneAheadRef->TempoMapTick, LerpAlpha);
-	CurrentSpeed = PeekNextRef->CurrentSpeed;
-
-	return EHistoryFailureType::None;
+	float LerpAlpha = (float)(LookingForSampleFrame - PeekNextRef->SampleCount) / (PeekOneAheadRef->SampleCount - PeekNextRef->SampleCount);
+	return FSmoothedTick{
+		FMath::Lerp<float>(PeekNextRef->UpToTick, PeekOneAheadRef->UpToTick, LerpAlpha),
+		FMath::Lerp<float>(PeekNextRef->TempoMapTick, PeekOneAheadRef->TempoMapTick, LerpAlpha) };
 }

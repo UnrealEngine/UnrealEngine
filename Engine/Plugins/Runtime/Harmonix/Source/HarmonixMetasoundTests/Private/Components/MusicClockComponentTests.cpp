@@ -120,12 +120,14 @@ namespace HarmonixMetasound::MidiStream::Tests
 
 		FMusicTimestamp GetCurrentTimestamp() const
 		{
-			if (!MusicClockComponent)
+			if (MusicClockComponent)
 			{
-				return FMusicTimestamp();
+				if (const TOptional<FMidiSongPos>& SongPos = MusicClockComponent->TryGetSongPos(Timebase))
+				{
+					return SongPos->Timestamp;
+				}
 			}
-
-			return MusicClockComponent->TryGetSongPos(Timebase).Get(FMidiSongPos::NoSongPos).Timestamp;
+			return {};
 		}
 
 		void WaitForTimer(TOptional<FSimpleDelegate> OnTimerFinished)
@@ -305,7 +307,7 @@ namespace HarmonixMetasound::MidiStream::Tests
 			const float StartTimeAbsoluteBeats = float(StartTime.Bar - 1) * BeatsPerBar + (StartTime.Beat - 1.0f);
 			const float PausedbsoluteBeats = float(PauseTime->Bar - 1) * BeatsPerBar + (PauseTime->Beat - 1.0f);
 			const float PausedDeltaBeats = PausedbsoluteBeats - StartTimeAbsoluteBeats;
-			Harmonix::IncrementTimestampByBeats(ExpectedEndTime, PausedDeltaBeats, TimeSignature);
+			ExpectedEndTime.IncrementByBeats(PausedDeltaBeats, TimeSignature);
 
 			TestTrue("Timer triggered at the correct time", CurrentTime.Bar == ExpectedEndTime.Bar && FMath::IsNearlyEqual(CurrentTime.Beat, ExpectedEndTime.Beat, 0.5f));
 		});

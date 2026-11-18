@@ -139,15 +139,15 @@ namespace HarmonixMetasound::Analysis
 			return TickShift != 0.0f && LoopLengthTicks <= 0;
 		}
 
-		// Seconds on the clock's own ticks, where it reports its position. Through ticks, as the consumers set it.
-		double TickShiftedSeconds(const ISongMapEvaluator& Maps, int32 LoopLengthTicks) const
+		// Seconds at the clock's own tick, where it reports its position. A tick shift is musical, so it goes through ticks.
+		double LocalSeconds(const ISongMapEvaluator& Maps, int32 LoopLengthTicks) const
 		{
 			if (!IsTickShifted(LoopLengthTicks))
 			{
 				return TempoMapSeconds;
 			}
-			const float TempoMapTick = Maps.MsToTick((float)(TempoMapSeconds * 1000.0));
-			return Maps.TickToMs(TempoMapTick + TickShift) / 1000.0;
+			const float TempoMapTick = Maps.SecondsToTick((float)TempoMapSeconds);
+			return Maps.TickToSeconds(TempoMapTick + TickShift);
 		}
 	};
 

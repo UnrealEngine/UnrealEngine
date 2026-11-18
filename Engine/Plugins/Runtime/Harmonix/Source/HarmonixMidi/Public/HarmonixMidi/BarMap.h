@@ -10,6 +10,7 @@
 #define UE_API HARMONIXMIDI_API
 
 class UTempoMap;
+struct FTimeSignature;
 
 USTRUCT(BlueprintType)
 struct FMusicTimestamp
@@ -44,6 +45,9 @@ public:
 		Bar = 1;
 		Beat = 1.0f;
 	}
+
+	// Moves by Beats, which may be negative, carrying bars of TimeSignature. Does nothing without a numerator.
+	UE_API void IncrementByBeats(float Beats, const FTimeSignature& TimeSignature);
 
 	bool operator>=(const FMusicTimestamp& Other) const
 	{

@@ -82,7 +82,7 @@ namespace Harmonix::Midi::Ops
 						FPulse NextPulseOff = FPulse::Off(Pulse.Timestamp);
 						const float IntervalBeats = Interval.GetIntervalBeats(CurrentTimeSignature);
 						const float DutyCycleClamped = FMath::Clamp(DutyCycle, 0.0f, 1.0f);
-						IncrementTimestampByBeats(NextPulseOff.Timestamp, IntervalBeats * DutyCycleClamped, CurrentTimeSignature);
+						NextPulseOff.Timestamp.IncrementByBeats(IntervalBeats * DutyCycleClamped, CurrentTimeSignature);
 
 						int32 NextPulseOffTick = MidiClock.GetSongMapEvaluator().MusicTimestampToTick(NextPulseOff.Timestamp);
 

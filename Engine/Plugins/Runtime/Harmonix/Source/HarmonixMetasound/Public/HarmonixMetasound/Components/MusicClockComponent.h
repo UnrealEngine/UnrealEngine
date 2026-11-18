@@ -122,12 +122,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API bool GetRunPastMusicEnd() const;
 
-	// NOTE: Working in ticks is a little risky. Midi files have have different numbers of ticks per quarter note,
-	// Ticks change duration with tempo changes, etc. So we don't expose ticks to blueprints and recommend using them
-	// in c++ code. That said, sometimes there is a use for them... so... 
-	UE_API float GetTicksIncludingCountIn(ECalibratedMusicTimebase Timebase) const;
-
-	/** Returns the index of the current section for the provided time base. [0, Num-1] */
+	/** Returns the index of the current section for the provided time base. [0, Num-1], or INDEX_NONE (-1) without a position. */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API int32 GetCurrentSectionIndex(ECalibratedMusicTimebase Timebase) const;
 
@@ -387,9 +382,10 @@ public:
 	UE_API FMidiSongPos CalculateSongPosWithOffset(float SongTimeOffsetMs, ECalibratedMusicTimebase Timebase) const;
 
 	// vvv BEGIN  IMusicEnvironmentClockSource Implementation vvv
+	// Positions are in the VideoRenderTime timebase.
 	UE_API virtual float GetPositionSeconds() const override;
 	UE_API virtual FMusicalTime GetPositionMusicalTime() const override;
-	UE_API virtual FMusicalTime GetPositionMusicalTime(const FMusicalTime& SourceSpaceOOffset) const override;
+	UE_API virtual FMusicalTime GetPositionMusicalTime(const FMusicalTime& SourceSpaceOffset) const override;
 	UE_API virtual int32 GetPositionAbsoluteTick() const override;
 	UE_API virtual int32 GetPositionAbsoluteTick(const FMusicalTime& SourceSpaceOffset) const override;
 	UE_API virtual FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction = UFrameBasedMusicMap::EQuantizeDirection::Nearest) const override;
@@ -397,10 +393,6 @@ public:
 	// ^^^ END IMusicEnvironmentClockSource Implementation ^^^
 	
 	bool HasValidClockDriver() const { return bUsingMusicSourceBackend ? (MusicSource.GetObject() != nullptr) : ClockDriver.IsValid(); }
-
-	// Song seconds as GetSongPos reports them, minus the loop wrap, at a real time plus delta OffsetSeconds.
-	// Unset with no driver, one that does not track anchors, or before the first anchor.
-	UE_API TOptional<double> GetSongTimeAtPlatformTime(double PlatformTimeSeconds, double OffsetSeconds = 0.0) const;
 
 private:
 	friend class  UMidiClockUpdateSubsystem;
@@ -509,10 +501,6 @@ private:
 	UE_API void BindMusicSourceEvents();
 
 	UE_API void UpdateClock();
-
-	// The position, or what a clock with none reads as.
-	UE_API const FMidiSongPos& GetSongPosOrNone(ECalibratedMusicTimebase Timebase) const;
-	UE_API const FMidiSongPos& GetPreviousSongPosOrNone(ECalibratedMusicTimebase Timebase) const;
 };
 
 #undef UE_API

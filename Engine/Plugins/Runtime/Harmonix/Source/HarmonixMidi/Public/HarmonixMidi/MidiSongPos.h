@@ -21,7 +21,8 @@ struct FMidiSongPos
 	GENERATED_BODY()
 
 public:
-	/** Total seconds from bar 1 beat 1. (negative for count-in and/or pickup bars) */
+	/** Total seconds from bar 1 beat 1. (negative for count-in and/or pickup bars)
+	 * Do NOT pass this into SongMaps.  SongMaps only take times/ticks/bars including countin. */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
 	float SecondsFromBarOne = 0.0f;
 
@@ -39,6 +40,7 @@ public:
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
 	float AuthoredTempo = 0.0f;
+
 	/** Total bars from the beginning of the song. */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
 	float BarsIncludingCountIn = 0.0f;

@@ -27,7 +27,7 @@ float FMusicalTimeSpan::CalcPositionInSpanWithOffset(const FMidiSongPos& Positio
 	using namespace Harmonix::Midi::Constants;
 	FMidiSongPos OffsetPosition;
 
-	int32 UnadjustedTick = Maps.MsToTick(Position.SecondsIncludingCountIn * 1000.0f);
+	int32 UnadjustedTick = Maps.SecondsToTick(Position.SecondsIncludingCountIn);
 	int32 AdjustedTick = -1;
 	switch (OffsetUnits)
 	{
@@ -155,7 +155,7 @@ float FMusicalTimeSpan::CalculateEnclosingVariableSizeSpanExtents(const FMidiSon
 
 float FMusicalTimeSpan::CalculateEnclosingFixedSizeSpanExtents(const FMidiSongPos& Position, const ISongMapEvaluator& Maps) const
 {
-	int32 Tick = Maps.MsToTick(Position.SecondsIncludingCountIn * 1000.0f);
+	int32 Tick = Maps.SecondsToTick(Position.SecondsIncludingCountIn);
 	int32 MidiTTQ = Maps.GetTicksPerQuarterNote();
 	int32 GridUnitTicks = 1;
 	switch (LengthUnits)

@@ -161,14 +161,14 @@ void FMusicClockDriverBase::SetCurrentSongPos(ECalibratedMusicTimebase Timebase,
 	CurrentSongPos[GetArrayIndexForTimebase(Timebase)] = InSongPos;
 }
 
-void FMusicClockDriverBase::SetCurrentSongPosByTime(ECalibratedMusicTimebase Timebase, float InElapsedMs, float InSpeed)
+void FMusicClockDriverBase::SetCurrentSongPosByTime(ECalibratedMusicTimebase Timebase, float InElapsedSeconds, float InSpeed)
 {
 	TOptional<FMidiSongPos>& SongPos = CurrentSongPos[GetArrayIndexForTimebase(Timebase)];
 	if (!SongPos)
 	{
 		SongPos.Emplace();
 	}
-	SongPos->SetByTime(InElapsedMs, GetCurrentSongMapEvaluator(), InSpeed);
+	SongPos->SetByTime(InElapsedSeconds * 1000.0f, GetCurrentSongMapEvaluator(), InSpeed);
 }
 
 void FMusicClockDriverBase::SetCurrentSongPosByTick(ECalibratedMusicTimebase Timebase, float InTick, float InSpeed)

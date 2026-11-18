@@ -25,12 +25,22 @@ public:
 	uint64 GetUniqueIdentifier() const;
 
 	bool IsLooping() const { return bLooping; }
-	bool IsPaused() const { return PausedTime.IsSet(); }
+	bool IsPaused() const { return Pause.IsSet(); }
 
 	// Returns whether or not the timer is finished
 	bool Update(const FMidiSongPos& SongPos);
 	void Reset();
 private:
+	// Resuming moves the start by the time spent paused, given a song position at both ends.
+	void SetPaused(bool bPause, const TOptional<FMidiSongPos>& SongPos);
+	// A pause from before the timebase had a position starts at its first one.
+	void UpdatePaused(const FMidiSongPos& SongPos);
+
+	struct FPause
+	{
+		// Unset until the timebase has a song position.
+		TOptional<FMusicTimestamp> Timestamp;
+	};
 
 	UPROPERTY(EditAnywhere, Category = "Music|Timer")
 	ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime;
@@ -38,7 +48,7 @@ private:
 	FOnMusicalTimerExecuteNative Delegate;
 	FMusicTimeInterval TimeInterval;
 	FMusicTimestamp StartTime;
-	TOptional<FMusicTimestamp> PausedTime;
+	TOptional<FPause> Pause;
 	uint64 UniqueIdentifier = 0;
 	bool bLooping = false;
 };

@@ -144,8 +144,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	float GetSecondsIncludingCountIn() const
 	{
-		UpdateCachedSongPosIfNeeded();
-		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn;
+		return GetSongPosOrNone().SecondsIncludingCountIn;
 	}
 
 	/**
@@ -156,8 +155,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	float GetBarsIncludingCountIn() const
 	{
-		UpdateCachedSongPosIfNeeded();
-		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).BarsIncludingCountIn;
+		return GetSongPosOrNone().BarsIncludingCountIn;
 	}
 
 	/**
@@ -168,8 +166,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	float GetBeatsIncludingCountIn() const
 	{
-		UpdateCachedSongPosIfNeeded();
-		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).BeatsIncludingCountIn;
+		return GetSongPosOrNone().BeatsIncludingCountIn;
 	}
 
 	/**
@@ -179,8 +176,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	float GetSecondsFromBarOne() const
 	{
-		UpdateCachedSongPosIfNeeded();
-		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).SecondsFromBarOne;
+		return GetSongPosOrNone().SecondsFromBarOne;
 	}
 
 	/**
@@ -192,8 +188,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	FMusicTimestamp GetTimestamp() const
 	{
-		UpdateCachedSongPosIfNeeded();
-		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).Timestamp;
+		return GetSongPosOrNone().Timestamp;
 	}
 
 	/**
@@ -202,8 +197,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	float GetBarProgress() const
 	{
-		UpdateCachedSongPosIfNeeded();
-		return FMath::Fractional(CurrentSongPos.Get(FMidiSongPos::NoSongPos).BarsIncludingCountIn);
+		return FMath::Fractional(GetSongPosOrNone().BarsIncludingCountIn);
 	}
 
 	/**
@@ -212,8 +206,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	float GetBeatProgress() const
 	{
-		UpdateCachedSongPosIfNeeded();
-		return FMath::Fractional(CurrentSongPos.Get(FMidiSongPos::NoSongPos).BeatsIncludingCountIn);
+		return FMath::Fractional(GetSongPosOrNone().BeatsIncludingCountIn);
 	}
 
 	/**
@@ -222,8 +215,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	FTimeSignature GetTimeSignature() const
 	{
-		UpdateCachedSongPosIfNeeded();
-		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).TimeSignature;
+		return GetSongPosOrNone().TimeSignature;
 	}
 
 	/**
@@ -232,8 +224,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	float GetTempo() const
 	{
-		UpdateCachedSongPosIfNeeded();
-		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).AuthoredTempo;
+		return GetSongPosOrNone().AuthoredTempo;
 	}
 
 	/**
@@ -316,6 +307,13 @@ private:
 
 	UE_API void UpdateCachedSongPos() const;
 	UE_API void UpdateCachedSongPosIfNeeded() const;
+
+	// The current position, or the empty one the Blueprint getters read with none.
+	const FMidiSongPos& GetSongPosOrNone() const
+	{
+		UpdateCachedSongPosIfNeeded();
+		return CurrentSongPos.Get(FMidiSongPos::NoSongPos);
+	}
 
 	mutable TOptional<FMidiSongPos> CurrentSongPos;
 	mutable TOptional<FMidiSongPos> PreviousSongPos;

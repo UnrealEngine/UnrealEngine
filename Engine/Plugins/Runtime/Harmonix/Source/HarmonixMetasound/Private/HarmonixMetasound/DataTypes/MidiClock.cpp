@@ -323,7 +323,7 @@ namespace HarmonixMetasound
 		if (NextMidiTickToProcess != Tick)
 		{
 			AddSeekToBlock(BlockFrameIndex, Tick, TempoMapTick);
-			SampleCount = FMath::Max<FSampleCount>(FSampleCount(SongMapEvaluator->TickToMs(NextMidiTickToProcess) / 1000.0f * SampleRate), 0);
+			SampleCount = FMath::Max<FSampleCount>(FSampleCount(SongMapEvaluator->TickToSeconds(NextMidiTickToProcess) * SampleRate), 0);
 		}
 	}
 
@@ -490,7 +490,7 @@ namespace HarmonixMetasound
 				bDidLoop = true;
 			}
 		}
-		SampleCount = FMath::Max<FSampleCount>(FSampleCount(SongMapEvaluator->TickToMs(NextMidiTickToProcess) / 1000.0f * SampleRate), 0);
+		SampleCount = FMath::Max<FSampleCount>(FSampleCount(SongMapEvaluator->TickToSeconds(NextMidiTickToProcess) * SampleRate), 0);
 		return bDidLoop;
 	}
 
@@ -546,7 +546,7 @@ namespace HarmonixMetasound
 			}
 
 			// Because we did some looping, we need to update our SampleCount so it is "wrapped" appropriately...
-			SampleCount = FMath::Max<FSampleCount>(FSampleCount(SongMapEvaluator->TickToMs(NextMidiTickToProcess) / 1000.0f * SampleRate), 0);
+			SampleCount = FMath::Max<FSampleCount>(FSampleCount(SongMapEvaluator->TickToSeconds(NextMidiTickToProcess) * SampleRate), 0);
 		}
 		else
 		{

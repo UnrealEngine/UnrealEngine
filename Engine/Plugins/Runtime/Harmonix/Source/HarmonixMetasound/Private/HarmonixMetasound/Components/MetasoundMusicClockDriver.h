@@ -45,10 +45,6 @@ public:
 
 	bool RunPastMusicEnd = false;
 
-	// Anchor-based mapping from platform time to song seconds on the clock's own ticks.
-	// Forwards to the shared implementation on the history, which UMetasoundMusicSource also uses.
-	virtual TOptional<double> GetSongTimeAtPlatformTime(double PlatformTimeSeconds, double OffsetSeconds = 0.0) const override;
-
 protected:
 	void OnGeneratorAttached();
 	void OnGeneratorDetached();
@@ -126,7 +122,7 @@ private:
 	void UpdateCurrentTicksForOffsetClock(float SmoothedTick, float SmoothedTempoMapTick, float Speed);
 	void UpdateCurrentTicksFromAnchors(const HarmonixMetasound::Analysis::FAnchoredSongTime& AudioAt,
 		const HarmonixMetasound::Analysis::FAnchoredSongTime& ExperiencedAt, const HarmonixMetasound::Analysis::FAnchoredSongTime& VideoAt);
-	void UpdateCurrentTicksForLoopingOrMonotonicClock(float SmoothedTick, float SmoothedTempoMapTick, float Speed);
+	void UpdateCurrentTicksForLoopingOrMonotonicClock(float SmoothedTempoMapTick, float Speed);
 
 	bool AttemptToConnectToAudioComponentsMetasound(
 		UAudioComponent* InAudioComponent,
@@ -138,18 +134,13 @@ private:
 	// always go through this to change ClockHistory
 	void SetClockHistory(const UMidiClockUpdateSubsystem::FClockHistoryPtr&);
 
-	enum class EHistoryFailureType : uint8
+	struct FSmoothedTick
 	{
-		None,
-		NotEnoughDataInTheHistoryRing,
-		NotEnoughHistory,
-		LookingForTimeInTheFutureOfWhatHasEvenRendered,
-		CaughtUpToRenderPosition
+		float LocalTick = 0.0f;
+		float TempoMapTick = 0.0f;
 	};
 
-	EHistoryFailureType CalculateSmoothedTick(Metasound::FSampleCount ExpectedRenderPosSampleCount, Metasound::FSampleCount LastRenderPosSampleCount,
-		float& SmoothedTick, float& SmoothedTempoMapTick, float& CurrentSpeed, HarmonixMetasound::Analysis::FMidiClockSongPositionHistory::FReadCursor& ReadCursor,
-		float LookBehindSeconds);
-
-	static FString HistoryFailureTypeToString(FMetasoundMusicClockDriver::EHistoryFailureType Error);
+	// Unset when the history can't answer yet.
+	TOptional<FSmoothedTick> CalculateSmoothedTick(Metasound::FSampleCount ExpectedRenderPosSampleCount, Metasound::FSampleCount LastRenderPosSampleCount,
+		HarmonixMetasound::Analysis::FMidiClockSongPositionHistory::FReadCursor& ReadCursor, float LookBehindSeconds);
 };

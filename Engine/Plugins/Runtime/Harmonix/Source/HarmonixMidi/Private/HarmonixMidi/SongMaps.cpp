@@ -367,7 +367,7 @@ float ISongMapEvaluator::GetCountInSeconds() const
 
 float ISongMapEvaluator::GetSongLengthMs() const
 {
-	return TickToMs(float(GetSongLengthData().LengthTicks));
+	return TickToMs(GetSongLengthData().LengthTicks);
 }
 
 int32 ISongMapEvaluator::GetSongLengthBeats() const
@@ -1110,9 +1110,9 @@ void FSongMaps::SetLengthTotalBars(int32 Bars)
 	LengthData.LengthFractionalBars = Bars;
 }
 
-void FSongMaps::AddTempoChange(int32 Tick, float TempoBPM)
+void FSongMaps::AddTempoChange(int32 Tick, float QuarterNotesPerMinute)
 {
-	int32 MidiTempo = Harmonix::Midi::Constants::BPMToMidiTempo(TempoBPM);
+	int32 MidiTempo = Harmonix::Midi::Constants::BPMToMidiTempo(QuarterNotesPerMinute);
 	AddTempoInfoPoint(MidiTempo, Tick);
 }
 

@@ -42,11 +42,6 @@ namespace Harmonix
 			FMusicTimestamp& Timestamp,
 			const FMusicTimeInterval& Interval,
 			const FTimeSignature& TimeSignature);
-
-	HARMONIXMETASOUND_API void IncrementTimestampByBeats(
-		FMusicTimestamp& Timestamp,
-		float Beats,
-		const FTimeSignature& TimeSignature);
 }
 
 #undef UE_API

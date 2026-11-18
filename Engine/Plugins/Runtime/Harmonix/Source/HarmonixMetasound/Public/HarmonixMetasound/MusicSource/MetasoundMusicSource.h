@@ -226,26 +226,18 @@ private:
 	/** Detect a seek by comparing actual tick delta to expected delta based on tempo and frame time. */
 	UE_API bool CheckForSeek(float FirstTick, float NextTick, float CurrentTempo, int32 TicksPerQuarter) const;
 
-	enum class EHistoryFailureType : uint8
+	struct FSmoothedTick
 	{
-		None,
-		NotEnoughDataInTheHistoryRing,
-		NotEnoughHistory,
-		LookingForTimeInTheFutureOfWhatHasEvenRendered,
-		CaughtUpToRenderPosition
+		float LocalTick = 0.f;
+		float TempoMapTick = 0.f;
 	};
 
-	/** Interpolate the clock history ring buffer to find the smoothed tick at the expected render position. */
-	UE_API EHistoryFailureType CalculateSmoothedTick(
+	/** Interpolate the clock history ring buffer to find the smoothed tick at the expected render position. Unset when the history can't answer yet. */
+	UE_API TOptional<FSmoothedTick> CalculateSmoothedTick(
 		Metasound::FSampleCount ExpectedRenderPosSampleCount,
 		Metasound::FSampleCount LastRenderPosSampleCount,
-		float& SmoothedLocalTick,
-		float& SmoothedTempoMapTick,
-		float& CurrentSpeed,
 		HarmonixMetasound::Analysis::FMidiClockSongPositionHistory::FReadCursor& ReadCursor,
 		float LookBehindSeconds);
-
-	static FString HistoryFailureTypeToString(EHistoryFailureType Error);
 };
 
 #undef UE_API

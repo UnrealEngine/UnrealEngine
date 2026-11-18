@@ -122,7 +122,7 @@ public:
 
 	// ---- Sections ----
 
-	/** Index of the current section in the section map. */
+	/** Index of the current section in the section map, or INDEX_NONE (-1) without a position. */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API int32 GetCurrentSectionIndex() const;
 
@@ -203,7 +203,7 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
 	FMusicClockPlayStateEvent PlayStateEvent;
 	
-	/** Broadcast on a seek or loop with the position before the jump (PreviousPos) and after it (NewPos). PreviousPos is FMidiSongPos::NoSongPos when there was none. */
+	/** Broadcast on a seek or loop with the position before the jump (PreviousPos) and after it (NewPos). */
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
 	FMusicClockTimeDiscontinuityEvent MusicTimeDiscontinuityEvent;
 

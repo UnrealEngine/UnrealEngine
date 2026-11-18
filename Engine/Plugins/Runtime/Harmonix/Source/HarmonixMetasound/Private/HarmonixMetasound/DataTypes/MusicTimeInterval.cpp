@@ -34,26 +34,6 @@ float FMusicTimeInterval::GetOffsetBeats(const FTimeSignature& TimeSignature) co
 
 namespace Harmonix
 {
-	void IncrementTimestampByBeats(FMusicTimestamp& Timestamp, float Beats, const FTimeSignature& TimeSignature)
-	{
-
-        if(TimeSignature.Numerator == 0)
-        {
-            return;
-        }
-
-		// Add the beats
-		Timestamp.Beat += Beats;
-
-		// Add bars until the beat is within the bar
-		// Beats and bars are 1-indexed, so, for example, in 4/4, Beat 4.999... is within the bar.
-		while (Timestamp.Beat >= static_cast<float>(TimeSignature.Numerator + 1))
-		{
-			++Timestamp.Bar;
-			Timestamp.Beat -= TimeSignature.Numerator;
-		}
-	}
-	
 	void IncrementTimestampByInterval(
 		FMusicTimestamp& Timestamp,
 		const FMusicTimeInterval& Interval,
@@ -67,7 +47,7 @@ namespace Harmonix
 			return;
 		}
 
-		IncrementTimestampByBeats(Timestamp, IntervalBeats, TimeSignature);
+		Timestamp.IncrementByBeats(IntervalBeats, TimeSignature);
 	}
 
 	void IncrementTimestampByOffset(
@@ -83,6 +63,6 @@ namespace Harmonix
 			return;
 		}
 
-		IncrementTimestampByBeats(Timestamp, OffsetBeats, TimeSignature);
+		Timestamp.IncrementByBeats(OffsetBeats, TimeSignature);
 	}
 }

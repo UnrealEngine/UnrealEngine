@@ -341,7 +341,7 @@ void FMusicClockHistoryDebugLog::Capture(
 					DST.SampleCountSecondsPlatformTime = Entry.DebugPlatformTime - GStartTime;
 					DST.EntryStampSeconds = Entry.DebugEntryStamp - GStartTime;
 					DST.UpToTickSeconds = (MapChain && MapChain->SongMaps)
-						? (double)MapChain->SongMaps->TickToMs((float)Entry.UpToTick) / 1000.0
+						? MapChain->SongMaps->TickToSeconds(Entry.UpToTick)
 						: 0.0;
 					DST.LastInBlock = Entry.bDebugEndBlock;
 

@@ -63,7 +63,7 @@ namespace HarmonixMetasound::Analysis
 		// since tick rate depends on tempo too.
 		auto SongTimeFor = [&SongMaps](const FMidiClockSongPosition& Pos) -> double
 		{
-			return (double)SongMaps.TickToMs((float)Pos.TempoMapTick) / 1000.0;
+			return SongMaps.TickToSeconds(Pos.TempoMapTick);
 		};
 
 		if (BeforeAnchor.IsSet() && AfterAnchor.IsSet())

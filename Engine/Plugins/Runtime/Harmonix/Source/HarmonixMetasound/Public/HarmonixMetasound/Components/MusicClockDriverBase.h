@@ -23,13 +23,6 @@ public:
 
 	UE_API void UpdateClockForGameFrame();
 
-	// Maps a raw FPlatformTime::Seconds() value, plus OffsetSeconds, to song seconds on the clock's own ticks.
-	// Anchor-aware overrides interpolate between anchors; unset here, and until the first anchor.
-	virtual TOptional<double> GetSongTimeAtPlatformTime(double PlatformTimeSeconds, double OffsetSeconds = 0.0) const
-	{
-		return {};
-	}
-
 	UE_API double GetWallClockTime() const;
 
 	EMusicClockState GetState() const { return MusicClockState; }
@@ -73,7 +66,8 @@ protected:
 	UE_API int32 GetArrayIndexForTimebase(ECalibratedMusicTimebase Timebase) const;
 
 	UE_API void SetCurrentSongPos(ECalibratedMusicTimebase Timebase, const TOptional<FMidiSongPos>& InSongPos);
-	UE_API void SetCurrentSongPosByTime(ECalibratedMusicTimebase Timebase, float InElapsedMs, float InSpeed = 1.0f);
+	// Seconds from the start of the song, including any count-in.
+	UE_API void SetCurrentSongPosByTime(ECalibratedMusicTimebase Timebase, float InElapsedSeconds, float InSpeed = 1.0f);
 	UE_API void SetCurrentSongPosByTick(ECalibratedMusicTimebase Timebase, float InTick, float InSpeed = 1.0f);
 
 

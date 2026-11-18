@@ -44,15 +44,16 @@ void UMusicTimerManager::UpdateForGameFrame(const TStaticArray<TOptional<FMidiSo
 			continue;
 		}
 
-		if (CurrentTimer->IsPaused())
-		{
-			continue;
-		}
-
 		// Timers wait while their timebase has no position.
 		const TOptional<FMidiSongPos>& SongPos = CurrentSongPositions[static_cast<int32>(CurrentTimer->GetTimebase())];
 		if (!SongPos)
 		{
+			continue;
+		}
+
+		if (CurrentTimer->IsPaused())
+		{
+			CurrentTimer->UpdatePaused(*SongPos);
 			continue;
 		}
 
@@ -95,26 +96,9 @@ void UMusicTimerManager::PauseTimer(const FMusicTimerHandle& Handle, bool bPause
 		FoundTimer = ActiveTimers.FindByPredicate(MatchesHandleLambda);
 	}
 
-	FMusicTimer* Timer = FoundTimer ? (*FoundTimer).Get() : nullptr;
-	if (!Timer || bPause == Timer->IsPaused())
+	if (FMusicTimer* Timer = FoundTimer ? (*FoundTimer).Get() : nullptr)
 	{
-		return;
-	}
-
-	const FMidiSongPos& LastFrameMidiSongPos = LastUpdateFrameSongPositions[static_cast<int32>(Timer->GetTimebase())].Get(FMidiSongPos::NoSongPos);
-	if (bPause)
-	{
-		Timer->PausedTime = LastFrameMidiSongPos.Timestamp;
-	}
-	else
-	{
-		const FMusicTimestamp& PausedTime = Timer->PausedTime.GetValue();
-		const int32 BeatsPerBar = LastFrameMidiSongPos.TimeSignature.Numerator;
-		const float CurrentAbsoluteBeats = float(LastFrameMidiSongPos.Timestamp.Bar - 1) * BeatsPerBar + (LastFrameMidiSongPos.Timestamp.Beat - 1.0f);
-		const float PausedbsoluteBeats = float(PausedTime.Bar - 1) * BeatsPerBar + (PausedTime.Beat - 1.0f);
-		const float PausedDeltaBeats = CurrentAbsoluteBeats - PausedbsoluteBeats;
-		Harmonix::IncrementTimestampByBeats(Timer->StartTime, PausedDeltaBeats, LastFrameMidiSongPos.TimeSignature);
-		Timer->PausedTime.Reset();
+		Timer->SetPaused(bPause, LastUpdateFrameSongPositions[static_cast<int32>(Timer->GetTimebase())]);
 	}
 }
 

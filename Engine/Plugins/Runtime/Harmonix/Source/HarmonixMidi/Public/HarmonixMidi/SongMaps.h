@@ -82,7 +82,9 @@ struct ISongMapEvaluator
 public:
 	UE_API int32 GetTicksPerQuarterNote() const;
 	UE_API float TickToMs(float Tick) const;
+	float TickToSeconds(float Tick) const { return TickToMs(Tick) / 1000.0f; }
 	UE_API float MsToTick(float Ms) const;
+	float SecondsToTick(float Seconds) const { return MsToTick(Seconds * 1000.0f); }
 	UE_API float GetCountInSeconds() const;
 
 	// tempo
@@ -274,7 +276,7 @@ public:
 	UE_API void SetSongLengthTicks(int32 NewLengthTicks);
 	UE_API void FinalizeBarMap(int32 InLastTick);
 
-	UE_API void AddTempoChange(int32 Tick, float TempoBPM);
+	UE_API void AddTempoChange(int32 Tick, float QuarterNotesPerMinute);
 	UE_API void AddTimeSigChange(int32 Tick, int32 TimeSigNum, int32 TimeSigDenom);
 
 	UE_API bool AddTempoInfoPoint(int32 MicrosecondsPerQuarterNote, int32 Tick, bool SortNow = true);

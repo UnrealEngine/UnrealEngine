@@ -16,7 +16,7 @@ namespace HarmonixMetasoundTests::MidiClockSongPos
 	double WriteEntry(FMidiClockSongPositionHistory& History, const FSongMaps& Maps, double PlatformTime, double SongSeconds,
 		bool bDiscontinuous, FJumpCounts JumpCounts = {})
 	{
-		const int32 Tick = FMath::RoundToInt32(Maps.MsToTick(static_cast<float>(SongSeconds * 1000.0)));
+		const int32 Tick = FMath::RoundToInt32(Maps.SecondsToTick(static_cast<float>(SongSeconds)));
 		FMidiClockSongPositionHistory::FScopedItemWriteRef Slot = History.Positions.GetNextAtomicWriteSlot();
 		Slot->UpToTick = Tick;
 		Slot->TempoMapTick = Tick;
@@ -25,7 +25,7 @@ namespace HarmonixMetasoundTests::MidiClockSongPos
 		Slot->AnchorPlatformTime = PlatformTime;
 		Slot->bDiscontinuous = bDiscontinuous;
 		Slot->JumpCounts = JumpCounts;
-		return Maps.TickToMs(static_cast<float>(Tick)) / 1000.0;
+		return Maps.TickToSeconds(Tick);
 	}
 
 	// Three anchors 50ms apart, a seek from song time 10.1 to 30, then two more anchors on the new timeline.
