@@ -417,6 +417,13 @@ void FSolarisRuntime::SetLastBuildFingerprint(FName VersePackageName, const uLan
 	CompiledPackageRegistry->SetLastBuildFingerprint(VersePackageName, Fingerprint, BuildParams);
 }
 
+void FSolarisRuntime::SetLastBuildPackageFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint)
+{
+	AutoRTFM::UnreachableIfClosed();
+	EnsureCompiledPackageRegistryExists();
+	CompiledPackageRegistry->SetLastBuildPackageFingerprint(VersePackageName, Fingerprint);
+}
+
 void FSolarisRuntime::ReleaseAllCompiledPackages()
 {
 	AutoRTFM::UnreachableIfClosed();
@@ -576,6 +583,59 @@ bool FSolarisRuntime::SetPackageLocalizationInfo(const FName VersePackageName, u
 	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->SetPackageLocalizationInfo(VersePackageName, MoveTemp(LocalizationInfo), MoveTemp(StringInfo));
+}
+
+namespace UE::VersePackage
+{
+	class FPackageStateSnapshot
+	{
+	public:
+		TMap<FName, uLang::FSolFingerprint> PackageFingerprints;
+	};
+}
+
+TSharedRef<const UE::VersePackage::FPackageStateSnapshot> FSolarisRuntime::CreatePackageStateSnapshot() const
+{
+	TSharedRef<UE::VersePackage::FPackageStateSnapshot> Snapshot = MakeShared<UE::VersePackage::FPackageStateSnapshot>();
+	if (CompiledPackageRegistry)
+	{
+		Snapshot->PackageFingerprints = CompiledPackageRegistry->GetLastBuildPackageFingerprints();
+	}
+	return Snapshot;
+}
+
+bool FSolarisRuntime::GetPackagesChangedSince(const UE::VersePackage::FPackageStateSnapshot& Snapshot, TArray<FName>& OutPackageNames) const
+{
+	OutPackageNames.Reset();
+
+#if WITH_VERSE_VM
+	const int32 UseFingerprintsValue = false;
+#else
+	const int32 UseFingerprintsValue = Verse::CVarUseIncrementalBuildFingerprints.GetValueOnAnyThread();
+#endif
+	if (!UseFingerprintsValue)
+	{
+		return false;
+	}
+
+	const TMap<FName, uLang::FSolFingerprint> PackageFingerprints = CompiledPackageRegistry ? CompiledPackageRegistry->GetLastBuildPackageFingerprints() : TMap<FName, uLang::FSolFingerprint>();
+
+	for (const TPair<FName, uLang::FSolFingerprint>& Pair : PackageFingerprints)
+	{
+		const uLang::FSolFingerprint* SnapshotFingerprint = Snapshot.PackageFingerprints.Find(Pair.Key);
+		if (!SnapshotFingerprint || *SnapshotFingerprint != Pair.Value)
+		{
+			OutPackageNames.Add(Pair.Key);
+		}
+	}
+	for (const TPair<FName, uLang::FSolFingerprint>& Pair : Snapshot.PackageFingerprints)
+	{
+		if (!PackageFingerprints.Contains(Pair.Key))
+		{
+			OutPackageNames.Add(Pair.Key);
+		}
+	}
+	return true;
 }
 
 #endif // WITH_VERSE_COMPILER

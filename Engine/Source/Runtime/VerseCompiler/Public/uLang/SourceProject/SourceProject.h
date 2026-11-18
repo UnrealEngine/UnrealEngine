@@ -271,6 +271,7 @@ public:
     AUTORTFM_ENABLE virtual const CUTF8String& GetFilePath() const { return CUTF8String::GetEmpty(); }
     AUTORTFM_ENABLE VERSECOMPILER_API int32_t GetNumSnippets() const;
     AUTORTFM_ENABLE const FSolFingerprint& GetFingerprint() const { return _Fingerprint; }
+    AUTORTFM_ENABLE const FSolFingerprint& GetPackageFingerprint() const { return _PackageFingerprint; }
 
     VERSECOMPILER_API void GenerateFingerprint(TSRef<ISolFingerprintGenerator>& Generator) const;
 
@@ -283,6 +284,7 @@ public:
     void SetRole(const EPackageRole Role) { _Settings._Role = Role; }
     void SetTreatDefinitionsAsImplicit(bool bTreatAsImplicit) { _Settings._bTreatModulesAsImplicit = bTreatAsImplicit; }
     void SetFingerprint(FSolFingerprint Fingerprint) { _Fingerprint = Fingerprint; }
+    void SetPackageFingerprint(FSolFingerprint Fingerprint) { _PackageFingerprint = Fingerprint; }
     VERSECOMPILER_API void SetDependencyPackages(TArray<CUTF8String>&& PackageNames);
     VERSECOMPILER_API void AddDependencyPackage(const CUTF8StringView& PackageName);
     VERSECOMPILER_API void TruncateVniDestDir(); // Strip parent path from VniDestDir
@@ -299,6 +301,9 @@ private:
 
     /// Fingerprint of this package
     FSolFingerprint _Fingerprint;
+
+    /// This package's initial fingerprint without its dependencies
+    FSolFingerprint _PackageFingerprint;
 
 protected:
 

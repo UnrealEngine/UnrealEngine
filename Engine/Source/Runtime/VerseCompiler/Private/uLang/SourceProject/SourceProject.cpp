@@ -356,6 +356,7 @@ void CSourceProject::GeneratePackageFingerprints(TSRef<ISolFingerprintGenerator>
             Generator->Reset();
             SourcePackage->GenerateFingerprint(Generator);
             Fingerprint = Generator->Finalize(CUTF8String("GeneratePackageFingerprints_InitialPackageFingerprint - %s", SourcePackage->GetName().AsCString()).AsCString());
+            SourcePackage->SetPackageFingerprint(Fingerprint);
         }
 
         PackageInitialFingerprints.Insert(SourcePackage, Fingerprint);

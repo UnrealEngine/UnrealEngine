@@ -41,6 +41,8 @@ struct FCompiledPackageRegistry : FGCObject
 	// Records fingerprint for compiled packages
 	const uLang::FSolFingerprint& GetLastBuildFingerprint(FName VersePackageName, const uLang::SBuildParams& BuildParams) const;
 	AUTORTFM_DISABLE void SetLastBuildFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint, const uLang::SBuildParams& BuildParams);
+	AUTORTFM_DISABLE void SetLastBuildPackageFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint);
+	AUTORTFM_DISABLE TMap<FName, uLang::FSolFingerprint> GetLastBuildPackageFingerprints() const;
 
 	// Removes all registered packages in the registry.
 	AUTORTFM_DISABLE void Empty();
@@ -184,7 +186,7 @@ struct FCompiledPackageRegistry : FGCObject
 	// Copies the manifest out of a cooked digest without retaining the digest or its package.
 	void CacheManifestFromDigest(FName VersePackageName, const UVerseDigest* Digest);
 	const uLang::CUTF8String* GetManifest(FName VersePackageName, TSet<uLang::CUTF8String>* Dependencies, TSet<FSoftObjectPath>* ClassImports);
-	void ResetManifest(FName VersePackageName);
+	AUTORTFM_DISABLE void ResetManifest(FName VersePackageName);
 
 #if WITH_VERSE_COMPILER
 	void AllowCookedEpicInternalDigestForPackage(FName VersePackageName);
@@ -250,6 +252,8 @@ private:
 		uLang::FSolFingerprint DigestGenerationFingerprint;
 		// Fingerprint of the package when code is generated and linked (SBuildParams::_bGenerateCode=true and SBuildParams::_bGenerateDigests=true)
 		uLang::FSolFingerprint CodeGenerationFingerprint;
+		// Fingerprint of the package without its dependencies, as of its last build
+		uLang::FSolFingerprint PackageFingerprint;
 
 #if WITH_VERSE_COMPILER
 		/// Diagnostics emitted the last time this package was compiled from source, replayed while

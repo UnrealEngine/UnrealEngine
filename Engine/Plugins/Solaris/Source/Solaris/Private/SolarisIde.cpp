@@ -830,14 +830,15 @@ void FSolarisIde::SetLastBuildFingerprintsForProject(const uLang::TSRef<uLang::C
 	{
 		uLang::CSourcePackage& Package = *SourceProject->_Packages[Index]._Package;
 
-		const uLang::FSolFingerprint& PackageFingerprint = Package.GetFingerprint();
-		if (PackageFingerprint == uLang::FSolFingerprint::Zero)
+		const uLang::FSolFingerprint& CompleteFingerprint = Package.GetFingerprint();
+		if (CompleteFingerprint == uLang::FSolFingerprint::Zero)
 		{
 			continue;
 		}
 
 		FName PackageName(*Package.GetName());
-		(*TargetRuntime)->SetLastBuildFingerprint(PackageName, PackageFingerprint, BuildParams);
+		(*TargetRuntime)->SetLastBuildFingerprint(PackageName, CompleteFingerprint, BuildParams);
+		(*TargetRuntime)->SetLastBuildPackageFingerprint(PackageName, Package.GetPackageFingerprint());
 	}
 }
 

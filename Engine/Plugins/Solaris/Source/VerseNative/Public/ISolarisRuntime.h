@@ -28,6 +28,9 @@ namespace UE::VersePackage
 	class FPackageSet;
 	class IAssetUsageGraph; // IVerseAssetUsageGraph.h
 
+	/** The state of the user Verse packages at one point in time.  Opaque outside the Solaris module. */
+	class FPackageStateSnapshot;
+
 	/**
 	 * Appends Path's UPackage to InOutPackages unless it is the one most recently appended.  Fed every path of a
 	 * lexically ordered sequence (e.g. ISolarisRuntime::ForEachSoftObjectPathReachableFrom), this collects each
@@ -188,6 +191,16 @@ public:
 	virtual int32 ClearAllPackagesExportedMetadata() = 0;
 
 #if WITH_VERSE_COMPILER
+	/** Captures the user Verse packages as the last compiles left them. */
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual TSharedRef<const UE::VersePackage::FPackageStateSnapshot> CreatePackageStateSnapshot() const = 0;
+
+	/**
+	 * The user Verse packages whose Verse source, or asset manifest for an assets package, differs between the snapshot and the
+	 * state the compiles since then left, including packages added or removed since.  Returns `false` if the changes cannot be
+	 * determined, in which case OutPackageNames is empty.
+	 */
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual bool GetPackagesChangedSince(const UE::VersePackage::FPackageStateSnapshot& Snapshot, TArray<FName>& OutPackageNames) const = 0;
+
 	/**
 	 * Gets the diagnostics recorded when the package was last compiled from source. Incremental builds
 	 * skip unchanged packages, so these are replayed on behalf of a package that was not recompiled.

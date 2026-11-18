@@ -122,6 +122,10 @@ public:
 
 	virtual bool GetPackagePersistentWeakMaps(const FName VersePackageName, TArray<FName>& OutWeakMaps, TArray<FName>& OutExternalWriteWeakMaps) override;
 	virtual bool SetPackagePersistentWeakMaps(const FName VersePackageName, const TArray<FName>& WeakMaps, const TArray<FName>& ExternalWriteWeakMaps) override;
+#if WITH_VERSE_COMPILER
+	AUTORTFM_DISABLE virtual TSharedRef<const UE::VersePackage::FPackageStateSnapshot> CreatePackageStateSnapshot() const override;
+	AUTORTFM_DISABLE virtual bool GetPackagesChangedSince(const UE::VersePackage::FPackageStateSnapshot& Snapshot, TArray<FName>& OutPackageNames) const override;
+#endif // WITH_VERSE_COMPILER
 	//~ End ISolarisRuntime interface
 
 	static UPackage* FindOrCreateMetadataPackage(const TCHAR* VersePackageName, const TCHAR* MetadataName);
@@ -136,6 +140,7 @@ public:
 	const uLang::CUTF8String* GetManifest(FName VersePackageName, TSet<uLang::CUTF8String>* Dependencies, TSet<FSoftObjectPath>* ClassImports);
 	const uLang::FSolFingerprint& GetLastBuildFingerprint(FName VersePackageName, const uLang::SBuildParams& BuildParams);
 	void SetLastBuildFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint, const uLang::SBuildParams& BuildParams);
+	void SetLastBuildPackageFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint);
 
 	// Removes all compiled packages from the CompiledPackageRegistry
 	void ReleaseAllCompiledPackages();

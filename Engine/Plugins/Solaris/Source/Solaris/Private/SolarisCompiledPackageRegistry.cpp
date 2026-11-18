@@ -616,6 +616,27 @@ void FCompiledPackageRegistry::SetLastBuildFingerprint(FName VersePackageName, c
 	}
 }
 
+void FCompiledPackageRegistry::SetLastBuildPackageFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint)
+{
+	if (FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		CompiledPackage->PackageFingerprint = Fingerprint;
+	}
+}
+
+TMap<FName, uLang::FSolFingerprint> FCompiledPackageRegistry::GetLastBuildPackageFingerprints() const
+{
+	TMap<FName, uLang::FSolFingerprint> Fingerprints;
+	for (const TPair<FName, FCompiledPackage>& Pair : Packages)
+	{
+		if (Pair.Value.PackageFingerprint != uLang::FSolFingerprint::Zero)
+		{
+			Fingerprints.Add(Pair.Key, Pair.Value.PackageFingerprint);
+		}
+	}
+	return Fingerprints;
+}
+
 void FCompiledPackageRegistry::Empty()
 {
 	for (TPair<FName, FCompiledPackage>& Pair : Packages)
@@ -1381,6 +1402,11 @@ void FCompiledPackageRegistry::ResetManifest(FName VersePackageName)
 	if (FAssetsPackage* CompiledPackage = AssetsPackages.Find(VersePackageName))
 	{
 		CompiledPackage->Manifest.Reset();
+	}
+	// An assets package without a manifest has no assets left, so it no longer counts as a user package
+	if (FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		CompiledPackage->PackageFingerprint = uLang::FSolFingerprint::Zero;
 	}
 }
 
