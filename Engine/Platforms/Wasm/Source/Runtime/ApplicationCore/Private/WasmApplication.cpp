@@ -303,8 +303,13 @@ namespace
 		return false;
 	}
 
-	bool OnPointerLockChange(int, const EmscriptenPointerlockChangeEvent*, void*)
+	/** Whether the canvas holds pointer lock, from the browser's pointerlockchange events. They reach this thread in order with
+	 *  the mouse events (both are proxied to it), so each mouse event carries the lock it was sent under (FEvent::bPointerLocked) */
+	bool bCanvasPointerLocked = false;
+
+	bool OnPointerLockChange(int, const EmscriptenPointerlockChangeEvent* Event, void*)
 	{
+		bCanvasPointerLocked = Event && Event->isActive && FCStringAnsi::Strcmp(Event->id, "canvas") == 0;
 		bResetRawMouseBaseline = true;
 		return false;
 	}
@@ -323,6 +328,7 @@ namespace
 		Out.Y = float(double(Event->targetY) * GCanvasScale);
 		Out.DX = float(double(Event->movementX) * GCanvasScale);
 		Out.DY = float(double(Event->movementY) * GCanvasScale);
+		Out.bPointerLocked = bCanvasPointerLocked;
 		if (Out.Type == EType::MouseMove && bResetRawMouseBaseline)
 		{
 			bResetRawMouseBaseline = false;
@@ -595,6 +601,17 @@ void FWasmApplication::SetHighPrecisionMouseMode(const bool Enable, const TShare
 	}
 	bHighPrecisionMouse = Enable;
 	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: mouse capture %s"), Enable ? TEXT("on (pointer lock)") : TEXT("off (cursor)"));
+	// The cursor stood still while the mouse was captured (PumpMessages): it goes back to where the pointer is on the page
+	// (where the lock was taken, where a pointer that was never locked last was), through a move with no movement on the next
+	// pump, so a menu's cursor starts under the pointer. Slate is no longer captured then, so the jump turns nothing
+	// The move takes FreePointerPosition when it is handled (bCursorRestore), so a newer free move before it wins
+	if (!Enable && bFreePointerSeen)
+	{
+		FEvent Move;
+		Move.Type = FEvent::EType::MouseMove;
+		Move.bCursorRestore = true;
+		Pending.Add(Move);
+	}
 	// Async: the main thread runs it within the input event's user activation, which requestPointerLock needs
 	emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
 		[](void* Arg) { WasmApplication_SetPointerCapture(int(UPTRINT(Arg))); }, reinterpret_cast<void*>(UPTRINT(Enable ? 1 : 0)));
@@ -768,24 +785,69 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 			}
 			MessageHandler->OnKeyChar(TCHAR(Event.Character), Event.bRepeat);
 			break;
+		// Mouse look (UE-415874). In high-precision mode (Slate captured the mouse: the game's mouse look) Slate takes only raw
+		// movement, as natively: Windows registers raw input only in that mode and hands Slate no WM_MOUSEMOVE in it
+		// (FWindowsApplication), so the cursor does not move. On the web the canvas's pointer lock is that capture, and the
+		// browser's movementX/Y are raw movement only under it: without the lock (before the click that takes it, after Escape
+		// ended it, while the browser refuses it) the pointer is free over the page, and its moves turn nothing. The cursor
+		// stays put in that mode: a cursor that moved would reach the captured viewport as mouse look as well (Slate's
+		// OnMouseMove delta from its last position, FSceneViewport's captured MouseDelta), and from (0,0) at start-up the
+		// first move or click turned the camera by the pointer's distance from the canvas's corner. Where the pointer is
+		// is kept (FreePointerPosition) for the cursor to take when the mode ends
 		case FEvent::EType::MouseDown:
-			bMouseSeen = true;
-			Cursor->SetPosition(FMath::RoundToInt(Event.X), FMath::RoundToInt(Event.Y));
-			MessageHandler->OnMouseDown(NoWindow, MouseButton(Event.Code), FVector2D(Event.X, Event.Y));
-			break;
 		case FEvent::EType::MouseUp:
+		{
 			bMouseSeen = true;
-			Cursor->SetPosition(FMath::RoundToInt(Event.X), FMath::RoundToInt(Event.Y));
-			MessageHandler->OnMouseUp(MouseButton(Event.Code), FVector2D(Event.X, Event.Y));
-			break;
-		case FEvent::EType::MouseMove:
-			bMouseSeen = true;
-			Cursor->SetPosition(FMath::RoundToInt(Event.X), FMath::RoundToInt(Event.Y));
-			if (Event.DX != 0.0f || Event.DY != 0.0f)
+			if (!Event.bPointerLocked)
 			{
-				MessageHandler->OnRawMouseMove(FMath::RoundToInt(Event.DX), FMath::RoundToInt(Event.DY));
+				FreePointerPosition = FVector2D(Event.X, Event.Y);
+				bFreePointerSeen = true;
 			}
-			MessageHandler->OnMouseMove();
+			if (!bHighPrecisionMouse)
+			{
+				Cursor->SetPosition(FMath::RoundToInt(Event.X), FMath::RoundToInt(Event.Y));
+			}
+			// Under the lock the pointer does not move, so a click is where the cursor stands; captured without the lock (the
+			// browser refused it) the pointer is free and the click is where it is
+			const FVector2D Position = (bHighPrecisionMouse && Event.bPointerLocked) ? Cursor->GetPosition() : FVector2D(Event.X, Event.Y);
+			if (Event.Type == FEvent::EType::MouseDown)
+			{
+				MessageHandler->OnMouseDown(NoWindow, MouseButton(Event.Code), Position);
+			}
+			else
+			{
+				MessageHandler->OnMouseUp(MouseButton(Event.Code), Position);
+			}
+			break;
+		}
+		case FEvent::EType::MouseMove:
+			if (Event.bCursorRestore)
+			{
+				if (!bHighPrecisionMouse)
+				{
+					Cursor->SetPosition(FMath::RoundToInt(FreePointerPosition.X), FMath::RoundToInt(FreePointerPosition.Y));
+					MessageHandler->OnMouseMove();
+				}
+				break;
+			}
+			bMouseSeen = true;
+			if (!Event.bPointerLocked)
+			{
+				FreePointerPosition = FVector2D(Event.X, Event.Y);
+				bFreePointerSeen = true;
+			}
+			if (bHighPrecisionMouse)
+			{
+				if (Event.bPointerLocked && (Event.DX != 0.0f || Event.DY != 0.0f))
+				{
+					MessageHandler->OnRawMouseMove(FMath::RoundToInt(Event.DX), FMath::RoundToInt(Event.DY));
+				}
+			}
+			else
+			{
+				Cursor->SetPosition(FMath::RoundToInt(Event.X), FMath::RoundToInt(Event.Y));
+				MessageHandler->OnMouseMove();
+			}
 			break;
 		case FEvent::EType::Wheel:
 			bMouseSeen = true;
