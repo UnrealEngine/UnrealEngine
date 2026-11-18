@@ -133,6 +133,12 @@ public:
 	/** Set the IK Rig to use as the source or target (to copy animation FROM/TO)
 	 * The ops that use their own target IK Rig keep it. In the editor, setting the IK Rig asks whether to assign it to all ops; a call from a script
 	 * does not ask, so call AssignIKRigToAllOps to do that.
+	 * Raises a script error, and changes nothing, if the editor's asset reference filter does not let this retargeter reference the IK Rig (the
+	 * asset pickers in the editor would not offer it). Passing None, or the IK Rig the retargeter already has, is always allowed. The filter can
+	 * only be asked on the game thread, so called on another thread while a filter is bound, it raises and changes nothing.
+	 * The IK Rig's preview mesh is copied to the retargeter, unless the filter does not let the retargeter reference the mesh: then the IK Rig is
+	 * still set, the retargeter keeps showing the preview mesh it showed (storing it as its own preview mesh if it came from the previous IK
+	 * Rig), and a warning naming the mesh and the reason is logged (no script error is raised). If it showed none, no preview mesh is set.
 	 * @param SourceOrTarget an enum specifying either "Source" or "Target"
 	 * @param the IK Rig asset to apply as either the "Source" (to copy FROM) or "Target" (to copy TO)*/
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe, DisplayName = "Set IK Rig"))
@@ -150,6 +156,9 @@ public:
 	UE_API TArray<UIKRigDefinition*> GetAllTargetIKRigs() const;
 
 	/** Set the preview skeletal mesh for either source or target
+	* Raises a script error, and changes nothing, if the editor's asset reference filter does not let this retargeter reference the mesh (the
+	* asset pickers in the editor would not offer it), or, while a filter is bound, if called on another thread than the game thread.
+	* Passing None, or the preview mesh the retargeter already stores, is always allowed.
 	* @param SourceOrTarget an enum specifying either "Source" or "Target"
 	* @param InPreviewMesh a skeletal mesh asset to use as the preview mesh in the retarget editor (may be used on other meshes at runtime) */
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
@@ -245,6 +254,9 @@ public:
 
 	/** Force all ops to use the assigned IK Rig and update their chain mappings.
 	 * NOTE: some ops may not reference an IK Rig at all; the exact behavior is op-dependent
+	 * Raises a script error, and changes nothing, if the editor's asset reference filter does not let this retargeter reference the IK Rig from
+	 * an op that it would change, or, while a filter is bound, if that check would have to run on another thread than the game thread. Ops
+	 * that already have the IK Rig, and None, are not checked.
 	 * @param InSourceOrTarget whether to assign the provided IK Rig as a source or target IK Rig
 	 * @param InIKRig the IK Rig asset to assign */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
@@ -765,7 +777,9 @@ public:
 
 	/** Set the value of a property override from text, in the form GetPropertyOverrideValue() returns.
 	* Raises a script error, and changes nothing, if the override set does not exist or has no override of that property on that op, or the text
-	* is not a value of the property's type.
+	* is not a value of the property's type. It also raises, and changes nothing, if the text holds an asset reference (directly, or nested in a
+	* struct, array, set or map), other than the one in the same place in the override's value, that the editor's asset reference filter does
+	* not let this retargeter reference. A soft reference is judged by its path, without loading the asset, even when no asset is there.
 	* @param InOverrideSetName The name of the override set.
 	* @param InOpName The name of the op.
 	* @param InPropertyPath The path of the overridden property.
@@ -966,7 +980,9 @@ public:
 	/** Change the type of a variable, as picking a type in the Variables tab does. Bindings to properties of a type the variable can no longer bind to
 	 * are removed.
 	 * Raises a script error, and changes nothing, if there is no variable with that name, InValueType is None, or InValueTypeObject does not suit the
-	 * type: Enum takes an enum, Struct a struct, Object, SoftObject, Class and SoftClass a class, and the other types take none.
+	 * type: Enum takes an enum, Struct a struct, Object, SoftObject, Class and SoftClass a class, and the other types take none. It also raises,
+	 * and changes nothing, if the editor's asset reference filter does not let this retargeter reference InValueTypeObject; the type object the
+	 * variable already has is not checked again.
 	 * @param InVariableName The name of the variable.
 	 * @param InValueType The new type.
 	 * @param InValueTypeObject The enum, struct or class that completes the type, if it needs one.
@@ -983,6 +999,9 @@ public:
 
 	/** Set the default value of a variable from text, in the form GetVariableDefaultValue() returns.
 	 * Raises a script error, and changes nothing, if there is no variable with that name or the text is not a value of the variable's type.
+	 * It also raises, and changes nothing, if the text holds an asset reference (directly, or nested in a struct, array, set or map), other than
+	 * the one in the same place in the variable's value, that the editor's asset reference filter does not let this retargeter reference. A soft
+	 * reference is judged by its path, without loading the asset, even when no asset is there.
 	 * @param InVariableName The name of the variable.
 	 * @param InValue The new default value as text.
 	 * @return True if the value was set. */

@@ -2,6 +2,10 @@
 
 #pragma once
 #include "IKRigObjectVersion.h"
+#include "Containers/ArrayView.h"
+#include "Delegates/Delegate.h"
+#include "Templates/Function.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "IKRetargetOps.generated.h"
 
@@ -507,6 +511,38 @@ protected:
 	bool bIsInitialized = false;
 };
 
+#if WITH_EDITOR
+/**
+ * Asks whether InReferencingAsset may reference the asset at InReferencedAsset from a property, as the editor's asset pickers ask for that
+ * property. InPropertyChain is the property that holds the reference preceded by the properties that contain it, outermost first: the pickers
+ * tell the filter whether the reference is soft and whether any of these properties is editor-only. When it may not, returns false and sets
+ * OutRefusal to a sentence naming the asset and the reason. The editor binds UIKRetargetOpControllerBase::OnCheckAssetReference() to its asset
+ * reference filter.
+ */
+using FIKRetargetCheckAssetReference = TDelegate<bool(const UObject* InReferencingAsset, const FSoftObjectPath& InReferencedAsset, TConstArrayView<const FProperty*> InPropertyChain, FString& OutRefusal)>;
+
+namespace UE::IKRig
+{
+	/**
+	 * Visits each non-null object reference (object, class, soft object, soft class, weak or lazy) in InRequested, a value of InProperty, that
+	 * differs from the reference in the same place in InCurrent. References are found through structs, fixed-size arrays, and arrays, sets and
+	 * maps of structs or references. Array elements are compared by index, set elements and map pairs with the identical element or key in
+	 * InCurrent; a reference with no counterpart in InCurrent (a new element, or a null InCurrent) counts as changed. Soft references are visited
+	 * by path, so nothing is loaded.
+	 * @param InProperty the property InRequested and InCurrent are values of (all of its fixed-size array elements)
+	 * @param InRequested the requested value
+	 * @param InCurrent the current value, or null to visit every reference in InRequested
+	 * @param InVisit called with the path of each changed reference and InPropertyChain (see FIKRetargetCheckAssetReference) that leads to it from
+	 *        InProperty; return false to stop
+	 * @return false if InVisit returned false */
+	UE_API bool ForEachChangedObjectReference(
+		const FProperty& InProperty,
+		const void* InRequested,
+		const void* InCurrent,
+		TFunctionRef<bool(const FSoftObjectPath& InReferencedAsset, TConstArrayView<const FProperty*> InPropertyChain)> InVisit);
+}
+#endif
+
 /**
  * This is the base class for defining a custom controller for a given retarget op type.
  * Controllers provide an API for editing ops from blueprint or python.
@@ -522,6 +558,11 @@ protected:
  * A controller edits the settings of one op in memory. When those settings are replaced (an undo or redo that restores the retargeter, removing
  * the op, reloading the asset), the controller's functions raise a script error and change nothing: get the controller again from
  * UIKRetargeterController::GetOpController().
+ *
+ * In the editor, setters that change an asset reference (an op's IK Rig, also one nested in its settings such as the FK Chains op's chain
+ * mapping) first ask the editor's asset reference filter whether the owning retargeter may reference the asset, as the editor's asset pickers do
+ * for that property, and refuse an asset it does not allow, changing nothing. A reference that does not change, or is cleared, is not checked.
+ * The filter can only be asked on the game thread: called on another thread while a filter is bound, such a setter refuses, changing nothing.
  *
  * NOTE: these controllers are necessary because the op UStructs do not support UFunctions
 */
@@ -543,6 +584,12 @@ public:
 	// (unset for a controller on a retarget profile's settings, which are a copy that belongs to no asset)
 	TWeakObjectPtr<UIKRetargeter> OwningRetargeter = nullptr;
 
+#if WITH_EDITOR
+	// The check the setters make before they assign an asset reference, with the owning retargeter as the referencing asset. The IK Rig editor
+	// module binds it to the editor's asset reference filter while it is loaded. Unbound, every reference is allowed.
+	static UE_API FIKRetargetCheckAssetReference& OnCheckAssetReference();
+#endif
+
 protected:
 
 	// call from a setter before it changes the op settings: marks the owning retargeter as modified, so the edit is saved and recorded in the
@@ -555,15 +602,26 @@ protected:
 	// call from SetSettings instead of copying the settings yourself: marks the owning retargeter as modified, copies what the op takes while it
 	// runs, and raises a script error naming each requested setting the copy did not take (the rest are applied): a chain entry for a chain the
 	// op does not have, or a field the op only lets this controller's own functions change.
+	// It first refuses the whole call, raising a script error and changing nothing, if an asset reference in the settings, at the top level or
+	// nested in structs and containers (see UE::IKRig::ForEachChangedObjectReference), changes to an asset the asset reference check (see
+	// OnCheckAssetReference) refuses. References that do not change, or are cleared, are not checked.
 	// A controller on a retarget profile (no owning retargeter) only copies, and reports nothing, as SetSettings always did.
 	UE_API void ApplySettings(const TCHAR* InFunctionName, const UScriptStruct* InSettingsType, const FIKRetargetOpSettingsBase& InSettings) const;
+
+	// false, after raising a script error that names the function, the asset and the reason, if the asset reference check (see
+	// OnCheckAssetReference) does not let the owning retargeter reference InReferencedAsset from the property at the end of InPropertyChain
+	// (outermost first). True for a null asset, for a controller with no owning retargeter, and when the check is unbound (always, outside the
+	// editor).
+	UE_API bool PassesAssetReferenceCheck(const TCHAR* InFunctionName, const FSoftObjectPath& InReferencedAsset, TConstArrayView<const FProperty*> InPropertyChain) const;
 
 	// the op whose settings this controller edits, found in the owning retargeter, and that op's parent (null if it has none).
 	// Null for a controller on a retarget profile's settings, which belong to no op.
 	UE_API FIKRetargetOpBase* FindOwnedOp(const FIKRetargetOpBase*& OutParentOp) const;
 
 	// assigns InIKRig as the op's target IK Rig: the op and then its child ops update their chains, as with the editor's Assign IK Rig, and the
-	// owning retargeter is marked as modified (undoable inside the caller's transaction, like the other setters). False, after raising a script error that names the function, for a controller that edits no op in a retargeter.
+	// owning retargeter is marked as modified (undoable inside the caller's transaction, like the other setters). False, after raising a script error that names the function, for a controller that edits no op in a retargeter,
+	// or, changing nothing, for an IK Rig the asset reference check (see OnCheckAssetReference) does not let the owning retargeter reference
+	// from the op's settings. The IK Rig the op already has is not checked.
 	UE_API bool AssignTargetIKRigToOp(const TCHAR* InFunctionName, const UIKRigDefinition* InIKRig) const;
 };
 
