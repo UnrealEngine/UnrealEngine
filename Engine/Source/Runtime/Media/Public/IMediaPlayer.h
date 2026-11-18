@@ -98,7 +98,7 @@ public:
 	 * Get playback information about the player and currently opened media.
 	 *
 	 * @return Information string.
-	 * @see GetStats
+	 * @see GetPlaybackInfo
 	 */
 	virtual FString GetInfo() const = 0;
 
@@ -126,7 +126,11 @@ public:
 	 * @return Information string.
 	 * @see GetInfo
 	 */
-	virtual FString GetStats() const = 0;
+	UE_DEPRECATED(6.0, "Nothing reads GetStats anymore; report playback values through GetPlaybackInfo instead.")
+	virtual FString GetStats() const
+	{
+		return FString();
+	}
 
 	/**
 	 * Get the player's track collection.

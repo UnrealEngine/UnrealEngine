@@ -631,16 +631,6 @@ IMediaSamples& FAvfMediaPlayer::GetSamples()
 }
 
 
-FString FAvfMediaPlayer::GetStats() const
-{
-	FString Result;
-
-	Tracks->AppendStats(Result);
-
-	return Result;
-}
-
-
 void FAvfMediaPlayer::GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const
 {
 	Tracks->GetPlaybackInfo(OutSections);

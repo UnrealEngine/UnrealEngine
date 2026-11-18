@@ -135,11 +135,6 @@ IMediaSamples& FAvfMediaCapturePlayer::GetSamples()
 	return *MediaSamples.Get();
 }
 
-FString FAvfMediaCapturePlayer::GetStats() const
-{
-	return FString("");
-}
-
 IMediaTracks& FAvfMediaCapturePlayer::GetTracks()
 {
 	return *this;

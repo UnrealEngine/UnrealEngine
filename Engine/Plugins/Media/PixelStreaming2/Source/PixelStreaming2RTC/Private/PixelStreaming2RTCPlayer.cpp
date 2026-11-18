@@ -392,11 +392,6 @@ namespace UE::PixelStreaming2
 		return ModulePtr->GetPlayerPluginGUID();
 	}
 
-	FString FPixelStreaming2RTCStreamPlayer::GetStats() const
-	{
-		return TEXT("FPixelStreaming2RTCStreamPlayer stats information not implemented yet");
-	}
-
 	IMediaView& FPixelStreaming2RTCStreamPlayer::GetView()
 	{
 		return *this;

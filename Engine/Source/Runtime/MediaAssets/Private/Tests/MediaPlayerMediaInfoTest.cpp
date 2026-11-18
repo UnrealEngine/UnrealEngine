@@ -95,11 +95,6 @@ namespace UE::MediaAssets::Tests::MediaInfo
 			return Samples;
 		}
 
-		virtual FString GetStats() const override
-		{
-			return FString();
-		}
-
 		virtual IMediaTracks& GetTracks() override
 		{
 			return *this;

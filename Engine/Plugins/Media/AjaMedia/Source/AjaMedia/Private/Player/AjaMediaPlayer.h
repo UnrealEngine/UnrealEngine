@@ -70,7 +70,6 @@ public:
 	virtual void TickFetch(FTimespan DeltaTime, FTimespan Timecode) override;
 	virtual void TickInput(FTimespan DeltaTime, FTimespan Timecode) override;
 
-	virtual FString GetStats() const override;
 	virtual void GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const override;
 
 	bool SetRate(float Rate) override;

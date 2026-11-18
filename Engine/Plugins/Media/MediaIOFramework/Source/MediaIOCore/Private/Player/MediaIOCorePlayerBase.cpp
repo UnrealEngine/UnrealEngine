@@ -223,11 +223,6 @@ const FMediaIOCoreSamples& FMediaIOCorePlayerBase::GetSamples() const
 	return *Samples;
 }
 
-FString FMediaIOCorePlayerBase::GetStats() const
-{
-	return FString();
-}
-
 bool FMediaIOCorePlayerBase::GetPlayerFeatureFlag(EFeatureFlag Flag) const
 {
 	// PlayerSelectsDefaultTracks lets the facade start from GetSelectedTrack, which selects every track the player

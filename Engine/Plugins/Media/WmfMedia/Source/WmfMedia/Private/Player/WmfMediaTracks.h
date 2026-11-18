@@ -101,13 +101,6 @@ public:
 public:
 
 	/**
-	 * Append track statistics information to the given string.
-	 *
-	 * @param OutStats The string to append the statistics to.
-	 */
-	void AppendStats(FString& OutStats) const;
-
-	/**
 	 * Clear the streams flags.
 	 *
 	 * @see GetFlags

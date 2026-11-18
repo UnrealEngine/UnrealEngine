@@ -158,11 +158,6 @@ namespace UE::MediaAssets::Tests::MediaClock
 			return Samples;
 		}
 
-		virtual FString GetStats() const override
-		{
-			return FString();
-		}
-
 		virtual IMediaTracks& GetTracks() override
 		{
 			return *this;

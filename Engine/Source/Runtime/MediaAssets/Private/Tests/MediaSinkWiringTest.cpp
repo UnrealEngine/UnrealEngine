@@ -177,11 +177,6 @@ namespace UE::MediaAssets::Tests::SinkWiring
 			return Samples;
 		}
 
-		virtual FString GetStats() const override
-		{
-			return FString();
-		}
-
 		virtual IMediaTracks& GetTracks() override
 		{
 			return *this;

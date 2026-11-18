@@ -72,13 +72,6 @@ public:
 public:
 
 	/**
-	 * Append track statistics information to the given string.
-	 *
-	 * @param OutStats The string to append the statistics to.
-	 */
-	void AppendStats(FString &OutStats) const;
-
-	/**
 	 * Adds the selected video track's estimated bitrate to a media player's playback info.
 	 *
 	 * @param OutSections The playback info to add the AVF section to.

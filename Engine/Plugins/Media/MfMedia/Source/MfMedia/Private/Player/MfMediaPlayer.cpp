@@ -127,15 +127,6 @@ IMediaSamples& FMfMediaPlayer::GetSamples()
 }
 
 
-FString FMfMediaPlayer::GetStats() const
-{
-	FString Result;
-	Tracks->AppendStats(Result);
-
-	return Result;
-}
-
-
 IMediaTracks& FMfMediaPlayer::GetTracks()
 {
 	return *Tracks;

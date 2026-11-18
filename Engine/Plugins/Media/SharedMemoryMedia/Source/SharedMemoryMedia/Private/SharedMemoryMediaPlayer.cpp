@@ -245,11 +245,6 @@ FGuid FSharedMemoryMediaPlayer::GetPlayerPluginGUID() const
 	return UE::SharedMemoryMedia::PlayerGuid;
 }
 
-FString FSharedMemoryMediaPlayer::GetStats() const
-{
-	return FString();
-}
-
 FTimespan FSharedMemoryMediaPlayer::GetTime() const
 {
 	// We fabricate a time based on the frame number, to control what sample is used for which frame.

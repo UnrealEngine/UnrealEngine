@@ -64,7 +64,6 @@ public:
 	virtual void GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const override;
 	virtual FGuid GetPlayerPluginGUID() const override;
 	virtual IMediaSamples& GetSamples() override;
-	virtual FString GetStats() const override;
 	virtual IMediaTiledSequence* GetTiledSequence() override;
 	virtual IMediaTracks& GetTracks() override;
 	UE_API virtual FString GetUrl() const override;

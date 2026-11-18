@@ -2903,11 +2903,6 @@ IMediaSamples& FElectraPlayer::GetSamples()
 	return Player.IsValid() ? *Player->AdaptivePlayer->GetMediaSamples() : *EmptyMediaSamples;
 }
 
-FString FElectraPlayer::GetStats() const
-{
-	return FString();
-}
-
 FString FElectraPlayer::GetUrl() const
 {
 	return MediaUrl;

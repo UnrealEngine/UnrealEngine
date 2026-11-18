@@ -63,8 +63,6 @@ public:
 	virtual void TickInput(FTimespan DeltaTime, FTimespan Timecode) override;
 	virtual bool GetPlayerFeatureFlag(EFeatureFlag Flag) const override;
 
-	virtual FString GetStats() const override;
-
 	virtual IMediaSamples& GetSamples() override;
 
 	virtual IMediaCache& GetCache() override;

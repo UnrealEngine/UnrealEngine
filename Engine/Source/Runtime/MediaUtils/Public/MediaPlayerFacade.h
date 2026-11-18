@@ -249,7 +249,7 @@ public:
 	 * Get playback information about the player and currently opened media.
 	 *
 	 * @return Information string.
-	 * @see GetStats
+	 * @see GetPlaybackInfo
 	 */
 	MEDIAUTILS_API FString GetInfo() const;
 
@@ -338,6 +338,7 @@ public:
 	 * @return Information string.
 	 * @see GetInfo
 	 */
+	UE_DEPRECATED(6.0, "Use GetPlaybackInfo instead.")
 	MEDIAUTILS_API FString GetStats() const;
 
 	/**

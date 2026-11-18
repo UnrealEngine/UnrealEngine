@@ -252,11 +252,6 @@ FString FElectraProtronPlayer::GetInfo() const
 	return FString();
 }
 
-FString FElectraProtronPlayer::GetStats() const
-{
-	return FString();
-}
-
 bool FElectraProtronPlayer::CanControl(EMediaControl InControl) const
 {
 	if (InControl == EMediaControl::BlockOnFetch)

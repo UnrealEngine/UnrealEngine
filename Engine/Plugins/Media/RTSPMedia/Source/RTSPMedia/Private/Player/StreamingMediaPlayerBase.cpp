@@ -36,12 +36,6 @@ FString FStreamingMediaPlayerBase::GetInfo() const
 	return FString();
 }
 
-FString FStreamingMediaPlayerBase::GetStats() const
-{
-	// Subclass could override to display stats
-	return FString();
-}
-
 IMediaTracks& FStreamingMediaPlayerBase::GetTracks()
 {
 	return *this;

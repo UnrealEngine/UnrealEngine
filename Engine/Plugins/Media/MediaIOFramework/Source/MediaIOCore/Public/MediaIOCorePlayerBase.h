@@ -114,7 +114,6 @@ public:
 	UE_API virtual bool GetPlayerFeatureFlag(EFeatureFlag Flag) const override;
 	UE_API virtual IMediaSamples& GetSamples() override;
 	UE_API const FMediaIOCoreSamples& GetSamples() const;
-	UE_API virtual FString GetStats() const override;
 	UE_API virtual IMediaTracks& GetTracks() override;
 	UE_API virtual FString GetUrl() const override;
 	UE_API virtual IMediaView& GetView() override;

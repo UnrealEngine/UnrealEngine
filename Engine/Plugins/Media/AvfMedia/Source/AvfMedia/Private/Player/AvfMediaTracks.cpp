@@ -341,48 +341,6 @@ FAvfMediaTracks::~FAvfMediaTracks()
 /* FAvfMediaTracks interface
  *****************************************************************************/
 
-void FAvfMediaTracks::AppendStats(FString &OutStats) const
-{
-	FScopeLock Lock(&CriticalSection);
-
-	// audio tracks
-	OutStats += TEXT("Audio Tracks\n");
-
-	if (AudioTracks.Num() == 0)
-	{
-		OutStats += TEXT("    none\n");
-	}
-	else
-	{
-		for (uint32 TrackIndex = 0; TrackIndex < AudioTracks.Num(); TrackIndex++)
-		{
-			const FTrack& Track = AudioTracks[TrackIndex];
-
-			OutStats += FString::Printf(TEXT("    %s\n"), *GetTrackDisplayName(EMediaTrackType::Audio, TrackIndex).ToString());
-			OutStats += FString::Printf(TEXT("        Not implemented yet"));
-		}
-	}
-
-	// video tracks
-	OutStats += TEXT("Video Tracks\n");
-
-	if (VideoTracks.Num() == 0)
-	{
-		OutStats += TEXT("    none\n");
-	}
-	else
-	{
-		for (uint32 TrackIndex = 0; TrackIndex < VideoTracks.Num(); TrackIndex++)
-		{
-			const FTrack& Track = VideoTracks[TrackIndex];
-
-			OutStats += FString::Printf(TEXT("    %s\n"), *GetTrackDisplayName(EMediaTrackType::Video, TrackIndex).ToString());
-			OutStats += FString::Printf(TEXT("        BitRate: %i\n"), int([Track.AssetTrack estimatedDataRate]));
-		}
-	}
-}
-
-
 void FAvfMediaTracks::GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const
 {
 	FScopeLock Lock(&CriticalSection);

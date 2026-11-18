@@ -237,13 +237,6 @@ IMediaSamples& FImgMediaPlayer::GetSamples()
 }
 
 
-FString FImgMediaPlayer::GetStats() const
-{
-	// Reported through GetPlaybackInfo instead.
-	return FString();
-}
-
-
 void FImgMediaPlayer::GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const
 {
 #if IMGMEDIA_PLAYBACK_STATS

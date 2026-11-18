@@ -496,6 +496,7 @@ float FMediaPlayerFacade::GetRate() const
 }
 
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FString FMediaPlayerFacade::GetStats() const
 {
 	TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> CurrentPlayer(Player);
@@ -505,6 +506,7 @@ FString FMediaPlayerFacade::GetStats() const
 	}
 	return CurrentPlayer->GetStats();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 void FMediaPlayerFacade::GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const

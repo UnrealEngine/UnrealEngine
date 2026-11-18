@@ -73,7 +73,6 @@ public:
 	FString GetInfo() const override;
 	FGuid GetPlayerPluginGUID() const override;
 	IMediaSamples& GetSamples() override;
-	FString GetStats() const override;
 	IMediaTracks& GetTracks() override
 	{ return *this; }
 	FString GetUrl() const override;

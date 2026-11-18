@@ -62,7 +62,6 @@ namespace UE::PixelStreaming2
 		virtual IMediaControls& GetControls() override;
 		virtual FString			GetInfo() const override;
 		virtual FGuid			GetPlayerPluginGUID() const override;
-		virtual FString			GetStats() const override;
 		virtual IMediaView&		GetView() override;
 		virtual void			TickFetch(FTimespan DeltaTime, FTimespan Timecode) override;
 		// End IMediaPlayer

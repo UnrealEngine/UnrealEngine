@@ -166,11 +166,6 @@ IMediaSamples& FWebMMediaPlayer::GetSamples()
 	return *Samples.Get();
 }
 
-FString FWebMMediaPlayer::GetStats() const
-{
-	return TEXT("WebMMedia stats information not implemented yet");
-}
-
 IMediaTracks& FWebMMediaPlayer::GetTracks()
 {
 	return *this;

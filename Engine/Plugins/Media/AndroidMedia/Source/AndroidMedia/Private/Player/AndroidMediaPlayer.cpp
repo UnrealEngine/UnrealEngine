@@ -224,12 +224,6 @@ IMediaSamples& FAndroidMediaPlayer::GetSamples()
 }
 
 
-FString FAndroidMediaPlayer::GetStats() const
-{
-	return TEXT("AndroidMedia stats information not implemented yet");
-}
-
-
 IMediaTracks& FAndroidMediaPlayer::GetTracks()
 {
 	return *this;

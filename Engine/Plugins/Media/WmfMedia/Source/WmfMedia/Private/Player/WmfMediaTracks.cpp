@@ -75,44 +75,6 @@ FWmfMediaTracks::~FWmfMediaTracks()
 /* FWmfMediaTracks interface
  *****************************************************************************/
 
-void FWmfMediaTracks::AppendStats(FString &OutStats) const
-{
-	FScopeLock Lock(&CriticalSection);
-
-	// audio tracks
-	OutStats += TEXT("Audio Tracks\n");
-	
-	if (AudioTracks.Num() == 0)
-	{
-		OutStats += TEXT("\tnone\n");
-	}
-	else
-	{
-		for (const FTrack& Track : AudioTracks)
-		{
-			OutStats += FString::Printf(TEXT("\t%s\n"), *Track.DisplayName.ToString());
-			OutStats += TEXT("\t\tNot implemented yet");
-		}
-	}
-
-	// video tracks
-	OutStats += TEXT("Video Tracks\n");
-
-	if (VideoTracks.Num() == 0)
-	{
-		OutStats += TEXT("\tnone\n");
-	}
-	else
-	{
-		for (const FTrack& Track : VideoTracks)
-		{
-			OutStats += FString::Printf(TEXT("\t%s\n"), *Track.DisplayName.ToString());
-			OutStats += TEXT("\t\tNot implemented yet");
-		}
-	}
-}
-
-
 void FWmfMediaTracks::ClearFlags()
 {
 	FScopeLock Lock(&CriticalSection);

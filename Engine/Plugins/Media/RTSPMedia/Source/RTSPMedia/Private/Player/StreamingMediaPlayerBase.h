@@ -30,7 +30,6 @@ public:
 	IMediaCache& GetCache() override;
 	IMediaControls& GetControls() override;
 	FString GetInfo() const override;
-	FString GetStats() const override;
 	IMediaTracks& GetTracks() override;
 	FString GetUrl() const override;
 	IMediaView& GetView() override;

@@ -170,50 +170,6 @@ FGuid FAjaMediaPlayer::GetPlayerPluginGUID() const
 }
 
 
-FString FAjaMediaPlayer::GetStats() const
-{
-	FString Stats;
-
-	Stats += FString::Printf(TEXT("		Input port: %s\n"), *GetUrl());
-	Stats += FString::Printf(TEXT("		Frame rate: %s\n"), *VideoFrameRate.ToPrettyText().ToString());
-	Stats += FString::Printf(TEXT("		  AJA Mode: %s\n"), *VideoTrackFormat.TypeName);
-
-	Stats += TEXT("\n\n");
-	Stats += TEXT("Status\n");
-	
-	if (bUseFrameTimecode)
-	{
-		const uint64 Timecode = AjaThreadNewestTimecode.load();
-		Stats += FString::Printf(TEXT("		Newest Timecode: %02u:%02u:%02u:%02u\n"), uint32((Timecode >> 48) & 0x7FFF), uint32((Timecode >> 32) & 0xFFFF), uint32((Timecode >> 16) & 0xFFFF), uint32(Timecode & 0xFFFF));
-	}
-	else
-	{
-		Stats += FString::Printf(TEXT("		Timecode: Not Enabled\n"));
-	}
-
-	if (bUseVideo)
-	{
-		Stats += FString::Printf(TEXT("		Buffered video frames: %d\n"), GetSamples().NumVideoSamples());
-	}
-	else
-	{
-		Stats += FString::Printf(TEXT("		Buffered video frames: Not enabled\n"));
-	}
-	
-	if (bUseAudio)
-	{
-		Stats += FString::Printf(TEXT("		Buffered audio frames: %d\n"), GetSamples().NumAudioSamples());
-	}
-	else
-	{
-		Stats += FString::Printf(TEXT("		Buffered audio frames: Not enabled\n"));
-	}
-	
-	Stats += FString::Printf(TEXT("		Frames dropped: %d"), LastFrameDropCount);
-
-	return Stats;
-}
-
 void FAjaMediaPlayer::GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const
 {
 	// The media player's own sections already show the input, its video format and the queued video frames.

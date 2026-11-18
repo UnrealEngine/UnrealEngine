@@ -200,12 +200,6 @@ IMediaSamples& FAndroidCameraPlayer::GetSamples()
 }
 
 
-FString FAndroidCameraPlayer::GetStats() const
-{
-	return TEXT("AndroidCamera stats information not implemented yet");
-}
-
-
 IMediaTracks& FAndroidCameraPlayer::GetTracks()
 {
 	return *this;

@@ -504,27 +504,6 @@ void FNDIMediaStreamPlayer::Close()
 	Super::Close();
 }
 
-FString FNDIMediaStreamPlayer::GetStats() const
-{
-	FString Stats;
-
-	if (Receiver)
-	{
-		const FNDIMediaReceiverPerformanceData PerformanceData = Receiver->GetPerformanceData();
-		Stats += FString::Printf(TEXT("Video Frames: %lld"), PerformanceData.VideoFrames);
-		Stats += FString::Printf(TEXT("Dropped Video Frames: %lld"), PerformanceData.DroppedVideoFrames);
-		Stats += FString::Printf(TEXT("Audio Frames: %lld"), PerformanceData.AudioFrames);
-		Stats += FString::Printf(TEXT("Dropped Audio Frames: %lld"), PerformanceData.DroppedAudioFrames);
-		Stats += FString::Printf(TEXT("Metadata Frames: %lld"), PerformanceData.MetadataFrames);
-		Stats += FString::Printf(TEXT("Dropped Metadata Frames: %lld"), PerformanceData.DroppedMetadataFrames);
-	}
-	else
-	{
-		Stats = FString(TEXT("Receiver not available."));
-	}
-	return Stats;
-}
-
 void FNDIMediaStreamPlayer::GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const
 {
 	if (!Receiver)

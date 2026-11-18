@@ -63,7 +63,6 @@ public:
 	virtual FString GetInfo() const override;
 	virtual FGuid GetPlayerPluginGUID() const override;
 	virtual IMediaSamples& GetSamples() override;
-	virtual FString GetStats() const override;
 	virtual void GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const override;
 	virtual IMediaTracks& GetTracks() override;
 	virtual FString GetUrl() const override;
