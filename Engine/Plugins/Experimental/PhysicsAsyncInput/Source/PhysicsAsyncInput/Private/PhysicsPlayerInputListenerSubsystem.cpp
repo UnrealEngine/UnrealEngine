@@ -961,6 +961,8 @@ void UPhysicsPlayerInputListenerSubsystem::EvaluateInput_PhysicsThread(float Del
 
 	const bool bGamePaused = ThreadState->bGamePaused.load(std::memory_order_relaxed);
 
+	PhysicsThreadEvaluationCount.fetch_add(1, std::memory_order_relaxed);
+
 	for (FPhysicsInputRegistration& Registration : Registrations)
 	{
 		if (Registration.PlayerInput == nullptr || Registration.Mirror == nullptr || !Registration.PlatformConsumer.IsValid() || !Registration.GameConsumer.IsValid())

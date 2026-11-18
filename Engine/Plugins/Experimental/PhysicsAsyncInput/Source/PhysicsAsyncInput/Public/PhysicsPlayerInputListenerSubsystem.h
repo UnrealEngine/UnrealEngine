@@ -9,6 +9,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include <atomic>
+
 #include "PhysicsPlayerInputListenerSubsystem.generated.h"
 
 class APlayerController;
@@ -195,6 +197,17 @@ public:
 
 	PHYSICSASYNCINPUT_API uint64 GetLastPressEventCycles() const;
 
+	/**
+	 * The number of physics-thread input evaluations that have started. An evaluation increments it before any handler fires,
+	 * so a handler can record which evaluation made a write. A physics step skips its evaluation while garbage collection
+	 * holds its lock, during resimulation, and while the physics route is inactive, so the count does not advance on every
+	 * step. Call from any thread.
+	 */
+	uint64 GetPhysicsThreadEvaluationCount() const
+	{
+		return PhysicsThreadEvaluationCount.load(std::memory_order_relaxed);
+	}
+
 protected:
 	//~ Begin UWorldSubsystem interface
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
@@ -281,6 +294,9 @@ private:
 	FDelegateHandle PlayerInputFlushedHandle;
 
 	bool bPhysicsRouteActive = false;
+
+	/** Only EvaluateInput_PhysicsThread writes it, under the evaluation lock. */
+	std::atomic<uint64> PhysicsThreadEvaluationCount { 0 };
 
 	/** Contexts registered/pushed since the last tick, pending the deferred starvation check. */
 	TArray<FString> PendingStarvationChecks;
