@@ -106,7 +106,9 @@ void AllocatePageIndex(uint2 DispatchThreadId : SV_DispatchThreadID)
 			}
 			else
 			{
-				PageIndexResolution = ceil(MacroGroupSize / PageWorldSize);
+				// PackVoxelNode stores 8 bits per axis. Matches GetPageIndexResolution on the CPU: NaN gives 0 (min(NaN, 255) would give 255).
+				const float3 Resolution = MacroGroupSize / PageWorldSize;
+				PageIndexResolution = select(Resolution > 0, min(ceil(Resolution), 255.f), 0.f);
 			}
 			Bound.Max = (PageIndexResolution * PageWorldSize) + Bound.Min; // Snap Bound's Max to page size
 		}

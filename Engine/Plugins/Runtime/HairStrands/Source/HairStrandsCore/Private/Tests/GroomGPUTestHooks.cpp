@@ -99,6 +99,26 @@ namespace UE::Groom::Test
 		return OutCurrent.Num() > 0;
 	}
 
+	bool ReadBackBuffer(TRefCountPtr<FRDGPooledBuffer>&& Buffer, uint32 NumBytes, TArray<uint8>& Out)
+	{
+		if (!Buffer)
+		{
+			return false;
+		}
+		ENQUEUE_RENDER_COMMAND(GroomReadBackBuffer)([&Out, NumBytes, Buffer = MoveTemp(Buffer)](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			FRHIGPUBufferReadback Readback(TEXT("GroomGPUTest.Buffer"));
+			EnqueueReadback(GraphBuilder, &Readback, GraphBuilder.RegisterExternalBuffer(Buffer), NumBytes);
+			GraphBuilder.Execute();
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			ReadBack(Readback, NumBytes, Out);
+			Buffer.SafeRelease();
+		});
+		FlushRenderingCommands();
+		return true;
+	}
+
 	bool RunMeshesRBFPass(UGroomAsset* Groom, UGroomBindingAsset* Binding, int32 MeshLODIndex, TArray<uint8>& OutPrevious, TArray<uint8>& OutCurrent)
 	{
 		if (!Groom->GetHairGroupsResources().IsValidIndex(GroupIndex))

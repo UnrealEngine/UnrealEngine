@@ -16,6 +16,11 @@
 #include "ScenePrivate.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "SceneViewState.h"
+#include "HairStrandsTestHooks.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+UE::HairStrands::Test::FVoxelNodeDescCapture UE::HairStrands::Test::GVoxelNodeDescCapture;
+#endif
 
 DECLARE_GPU_STAT(HairStrandsIndVoxelPageClear);
 DECLARE_GPU_STAT(HairStrandsVoxelize);
@@ -523,7 +528,7 @@ static void AddAllocateVoxelPagesPass(
 	const float CPUPageWorldSize = PageResolution * CPUMinVoxelWorldSize;
 
 	OutTotalPageIndexCount = 0;
-	TArray<FCPUMacroGroupAllocation> CPUAllocationDescs;	
+	TArray<FCPUMacroGroupAllocation> CPUAllocationDescs;
 	for (FHairStrandsMacroGroupData& MacroGroup : MacroGroupDatas)
 	{
 		// Snap the max AABB to the voxel size
@@ -744,6 +749,15 @@ static void AddAllocateVoxelPagesPass(
 			}
 		}
 	}
+
+#if WITH_DEV_AUTOMATION_TESTS
+	if (UE::HairStrands::Test::GVoxelNodeDescCapture.bRequested)
+	{
+		UE::HairStrands::Test::GVoxelNodeDescCapture.bRequested = false;
+		UE::HairStrands::Test::GVoxelNodeDescCapture.MacroGroupCount = MacroGroupCount;
+		GraphBuilder.QueueBufferExtraction(NodeDescBuffer, &UE::HairStrands::Test::GVoxelNodeDescCapture.NodeDescBuffer);
+	}
+#endif
 
 	// Allocate pages
 	{

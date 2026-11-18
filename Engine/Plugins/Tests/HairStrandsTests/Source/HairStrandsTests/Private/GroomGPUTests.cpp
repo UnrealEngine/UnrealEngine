@@ -19,7 +19,9 @@
 #include "GroomComponent.h"
 #include "GroomResources.h"
 #include "GroomTestUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "HairStrandsInterface.h"
+#include "HairStrandsTestHooks.h"
 #include "LegacyScreenPercentageDriver.h"
 #include "Misc/ScopedCVar.h"
 #include "RendererInterface.h"
@@ -170,14 +172,18 @@ namespace UE::Groom::Test
 			GetRendererModule().BeginRenderingViewFamily(&Canvas, &ViewFamily);
 		}
 
-		/** Macro group bounds wider than the MarkValidPageIndex dispatch limit (~50 km at default page size) must not assert (UE-412820). */
-		TEST_METHOD(VoxelizationHugeBounds)
-		{
-			if (SkipWithoutGPU(EHairStrandsShaderType::Strands))
-			{
-				return;
-			}
+		// FPackedVirtualVoxelNodeDesc (HairStrandsVoxelPageCommonStruct.ush): float3 Min, uint PackedPageIndexResolution, float3 Max, uint
+		static constexpr uint32 NodeDescSize = 32;
 
+		static void TickAndRender(UWorld& World, UTextureRenderTarget2D& Target)
+		{
+			World.Tick(LEVELTICK_All, 1.0f / 30.0f);
+			RenderTopDown(World, Target);
+		}
+
+		/** Voxelizes a groom stretched along X to WidthX cm and checks it reached page allocation. With OutNodeDesc, reads back its voxel node desc. */
+		void RenderStretchedGroom(double WidthX, int32 GPUDriven, TArray<uint8>* OutNodeDesc)
+		{
 			FActorTestSpawner Spawner;
 			UWorld& World = Spawner.GetWorld();
 			World.BeginPlay();
@@ -190,35 +196,121 @@ namespace UE::Groom::Test
 			UGroomComponent* GroomComponent = NewObject<UGroomComponent>(&Actor);
 			Actor.SetRootComponent(GroomComponent);
 			GroomComponent->SetGroomAsset(Groom.Get());
-			// Only X exceeds the limit, so the clamped page index buffer stays small. Centered: at 1e7 scale the view culls the groom.
-			GroomComponent->SetWorldScale3D(FVector(2.0e6, 1.0, 1.0));
-			GroomComponent->SetWorldLocation(FVector(-3.0e6, 0.0, 0.0));
 			GroomComponent->RegisterComponent();
-			ASSERT_THAT(IsTrue(GroomComponent->Bounds.BoxExtent.X > 2.6e6, TEXT("Bounds wider than the dispatch limit")));
+			GroomComponent->SetWorldScale3D(FVector(WidthX / (2.0 * GroomComponent->Bounds.BoxExtent.X), 1.0, 1.0));
+			// The top-down view culls far off-center hair
+			GroomComponent->SetWorldLocation(GroomComponent->GetComponentLocation() - GroomComponent->Bounds.Origin);
+			// Bounds carry a fixed padding that does not scale
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(2.0 * GroomComponent->Bounds.BoxExtent.X, WidthX, WidthX * 1.0e-2), FString::Printf(TEXT("Groom stretched to %f"), 2.0 * GroomComponent->Bounds.BoxExtent.X)));
 
 			// These CVars are read on the render thread without ECVF_RenderThreadSafe
 			FlushRenderingCommands();
 			const FScopedCVar<int32> VoxelizationCVar(TEXT("r.HairStrands.Voxelization"), 1, CVarTag);
-			ASSERT_THAT(IsTrue(HasCVarValue(TEXT("r.HairStrands.Voxelization"), 1), TEXT("Voxelization override applied")));
+			const FScopedCVar<int32> GPUDrivenCVar(TEXT("r.HairStrands.Voxelization.GPUDriven"), GPUDriven, CVarTag);
 			const FScopedCVar<float> AABBScaleCVar(TEXT("r.HairStrands.Voxelization.AABBScale"), 1.0f, CVarTag);
+			// Adaptive allocation picks the voxel size per macro group, so the page count would not follow WidthX
+			const FScopedCVar<int32> AdaptiveCVar(TEXT("r.HairStrands.Voxelization.Virtual.Adaptive"), 0, CVarTag);
+			const FScopedCVar<float> VoxelWorldSizeCVar(TEXT("r.HairStrands.Voxelization.Virtual.VoxelWorldSize"), VoxelWorldSize, CVarTag);
+			const FScopedCVar<int32> PageResolutionCVar(TEXT("r.HairStrands.Voxelization.Virtual.VoxelPageResolution"), PageResolution, CVarTag);
+			const IConsoleVariable* VoxelWorldSizeVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HairStrands.Voxelization.Virtual.VoxelWorldSize"));
+			ASSERT_THAT(IsTrue(HasCVarValue(TEXT("r.HairStrands.Voxelization"), 1) && HasCVarValue(TEXT("r.HairStrands.Voxelization.GPUDriven"), GPUDriven)
+				&& HasCVarValue(TEXT("r.HairStrands.Voxelization.Virtual.Adaptive"), 0) && HasCVarValue(TEXT("r.HairStrands.Voxelization.Virtual.VoxelPageResolution"), PageResolution)
+				&& VoxelWorldSizeVar && VoxelWorldSizeVar->GetFloat() == VoxelWorldSize, TEXT("Voxelization overrides applied")));
 
 			// The first frame requests the groom material shaders; hair is not drawn (nor voxelized) until they are compiled
-			World.Tick(LEVELTICK_All, 1.0f / 30.0f);
-			RenderTopDown(World, *Target);
+			TickAndRender(World, *Target);
 			FlushRenderingCommands();
 			GShaderCompilingManager->FinishAllCompilation();
+			TickAndRender(World, *Target);
+			TickAndRender(World, *Target);
 
-			for (const int32 GPUDriven : { 1, 0 })
+			using UE::HairStrands::Test::GVoxelNodeDescCapture;
+			ENQUEUE_RENDER_COMMAND(GroomVoxelNodeDescRequest)([](FRHICommandListImmediate&) { GVoxelNodeDescCapture.bRequested = true; });
+			TickAndRender(World, *Target);
+			TRefCountPtr<FRDGPooledBuffer> NodeDescBuffer;
+			uint32 MacroGroupCount = 0;
+			// Reset even if unconsumed, so a later voxelization does not capture
+			ENQUEUE_RENDER_COMMAND(GroomVoxelNodeDescTake)([&NodeDescBuffer, &MacroGroupCount](FRHICommandListImmediate&)
 			{
-				const FScopedCVar<int32> GPUDrivenCVar(TEXT("r.HairStrands.Voxelization.GPUDriven"), GPUDriven, CVarTag);
-				ASSERT_THAT(IsTrue(HasCVarValue(TEXT("r.HairStrands.Voxelization.GPUDriven"), GPUDriven), TEXT("GPUDriven override applied")));
-				for (int32 Frame = 0; Frame < 3; ++Frame)
-				{
-					World.Tick(LEVELTICK_All, 1.0f / 30.0f);
-					RenderTopDown(World, *Target);
-				}
-				FlushRenderingCommands();
+				NodeDescBuffer = MoveTemp(GVoxelNodeDescCapture.NodeDescBuffer);
+				MacroGroupCount = GVoxelNodeDescCapture.MacroGroupCount;
+				GVoxelNodeDescCapture = {};
+			});
+			FlushRenderingCommands();
+			ASSERT_THAT(IsTrue(MacroGroupCount == 1, TEXT("One macro group voxelized")));
+			if (OutNodeDesc)
+			{
+				ASSERT_THAT(IsTrue(ReadBackBuffer(MoveTemp(NodeDescBuffer), NodeDescSize, *OutNodeDesc), TEXT("Node desc read back")));
 			}
+		}
+
+		/** The bounds are snapped to Resolution * PageWorldSize, so a wrapped resolution gives a different page size per axis. */
+		void CheckNodeDescCapped(const TArray<uint8>& NodeDesc)
+		{
+			ASSERT_THAT(IsTrue(NodeDesc.Num() == NodeDescSize, TEXT("Node desc captured")));
+			const float* Floats = reinterpret_cast<const float*>(NodeDesc.GetData());
+			const uint32 PackedResolution = reinterpret_cast<const uint32*>(NodeDesc.GetData())[3];
+			const FVector3f Resolution(PackedResolution & 0xFF, (PackedResolution >> 8) & 0xFF, (PackedResolution >> 16) & 0xFF);
+			const FVector3f PageSize = (FVector3f(Floats[4], Floats[5], Floats[6]) - FVector3f(Floats[0], Floats[1], Floats[2])) / Resolution;
+			const FString Description = FString::Printf(TEXT("resolution %s, page size %s"), *Resolution.ToString(), *PageSize.ToString());
+			ASSERT_THAT(IsTrue(Resolution.GetMin() >= 1.0f, TEXT("Node valid: ") + Description));
+			ASSERT_THAT(IsTrue(Resolution.X == 255.0f, TEXT("X resolution capped: ") + Description));
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(PageSize.X, PageSize.Y, PageSize.Y * 1.0e-3f) && FMath::IsNearlyEqual(PageSize.X, PageSize.Z, PageSize.Z * 1.0e-3f), TEXT("Resolution matches bounds: ") + Description));
+		}
+
+		// Defaults, pinned so the page counts below hold
+		static constexpr float VoxelWorldSize = 0.3f;
+		static constexpr int32 PageResolution = 32;
+		static constexpr double PageWorldSize = double(VoxelWorldSize) * PageResolution;
+		// Past the MarkValidPageIndex dispatch limit (65535 groups * 8 pages = 50 km, UE-412820)
+		static constexpr double HugeWidth = 6.0e6;
+		// Past the 8 bits per axis of PackVoxelNode, within the +-21 km of the GPU int AABBs
+		static constexpr double WideWidth = 600.0 * PageWorldSize;
+
+		void RenderWideGroom(int32 GPUDriven)
+		{
+			TArray<uint8> NodeDesc;
+			RenderStretchedGroom(WideWidth, GPUDriven, &NodeDesc);
+			CheckNodeDescCapped(NodeDesc);
+		}
+
+		TEST_METHOD(VoxelizationHugeBoundsCPUDriven)
+		{
+			if (SkipWithoutGPU(EHairStrandsShaderType::Strands))
+			{
+				return;
+			}
+			TArray<uint8> NodeDesc;
+			RenderStretchedGroom(HugeWidth, 0, &NodeDesc);
+			CheckNodeDescCapped(NodeDesc);
+		}
+
+		/** No node desc check: the GPU macro group AABB is stored as int(cm * 1000), which overflows past ~21 km. */
+		TEST_METHOD(VoxelizationHugeBoundsGPUDriven)
+		{
+			if (SkipWithoutGPU(EHairStrandsShaderType::Strands))
+			{
+				return;
+			}
+			RenderStretchedGroom(HugeWidth, 1, nullptr);
+		}
+
+		TEST_METHOD(VoxelizationWideBoundsCPUDriven)
+		{
+			if (SkipWithoutGPU(EHairStrandsShaderType::Strands))
+			{
+				return;
+			}
+			RenderWideGroom(0);
+		}
+
+		TEST_METHOD(VoxelizationWideBoundsGPUDriven)
+		{
+			if (SkipWithoutGPU(EHairStrandsShaderType::Strands))
+			{
+				return;
+			}
+			RenderWideGroom(1);
 		}
 	};
 }
