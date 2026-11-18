@@ -28,6 +28,7 @@
 
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "uLang/Common/Text/FilePathUtils.h"
+#include "uLang/Common/Text/Unicode.h"
 #include "uLang/CompilerPasses/CompilerTypes.h" // for SBuildContext
 #include "uLang/Toolchain/Toolchain.h"
 #include "uLang/SemanticAnalyzer/DigestGenerator.h"
@@ -465,7 +466,11 @@ AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 				// in-memory snippets (e.g. `snippet{}`-macro `SnippetNNNN`) have no file under the dir and
 				// stay as their already-relative path. A dir-rooted package should never store an absolute path.
 				const uLang::CUTF8String& StoredSnippetPath = RelativeSnippetPath.IsFilled() ? RelativeSnippetPath : NormalizedSnippetPath;
-				ULANG_ENSUREF(VstPackage._DirPath.IsEmpty() || uLang::FilePathUtils::IsPathRelative(StoredSnippetPath), "Snippet path `%s` is not a subpath of package directory `%s`.", *SnippetPath, *VstPackage._DirPath);
+				// A snippet on a different drive from its package (e.g. a writable copy on D: of a package on G:) has no relative form.
+				auto HasDriveLetter = [](const uLang::CUTF8String& Path) { return Path.ByteLen() >= 2 && Path[1] == ':'; };
+				const bool bOnDifferentDrive = HasDriveLetter(NormalizedSnippetPath) && HasDriveLetter(VstPackage._DirPath)
+					&& uLang::CUnicode::ToUpper_ASCII(NormalizedSnippetPath[0]) != uLang::CUnicode::ToUpper_ASCII(VstPackage._DirPath[0]);
+				ULANG_ENSUREF(VstPackage._DirPath.IsEmpty() || bOnDifferentDrive || uLang::FilePathUtils::IsPathRelative(StoredSnippetPath), "Snippet path `%s` is not a subpath of package directory `%s`.", *SnippetPath, *VstPackage._DirPath);
 				FName VersePackageName(*Package._Name);
 				TSharedPtr<FSolarisDebugDatabase> DebugDatabase = TargetRuntime->GetOrCreateDebugDatabase();
 				FSolarisDebugDatabase::EPackageId PackageId = DebugDatabase->FindOrAddPackage(VersePackageName);

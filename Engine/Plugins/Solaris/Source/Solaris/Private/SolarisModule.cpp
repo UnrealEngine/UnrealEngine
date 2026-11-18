@@ -1158,6 +1158,11 @@ bool FSolarisModule::GetDebugCallstack(
 	}
 	return SolRuntime->GetDebugCallstack(MoveTemp(AddDiagnosticEntry), [VersePackages](FName VersePackageName, const uLang::CUTF8String& PackageRelativePath) -> uLang::CUTF8String
 		{
+			// A snippet on a different drive from its package is stored absolute.
+			if (!uLang::FilePathUtils::IsPathRelative(PackageRelativePath))
+			{
+				return PackageRelativePath;
+			}
 			FVersePackageDesc* const* Package = VersePackages->Lookup.Find(VersePackageName);
 			return Package != nullptr ? uLang::CUTF8String("%s/%s", *(*Package)->_DirPath, *PackageRelativePath) : uLang::CUTF8String();
 		}, Options, StackFrame);
