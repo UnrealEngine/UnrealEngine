@@ -303,8 +303,12 @@ public:
 	/** 
 	 *	Connect a material expression output to one of the material property inputs (e.g. diffuse color, opacity etc)
 	 *	@param	FromExpression		Expression to make connection from
-	 *	@param	FromOutputName		Name of output of FromExpression to make connection from
+	 *	@param	FromOutputName		Name of output of FromExpression to make connection from, as ConnectMaterialExpressions takes it.
+	 *								Leave empty to use first output.
 	 *	@param	Property			Property input on material to make connection to
+	 *	@return	true if the connection was made. false, with nothing connected, if FromExpression is null or not in a Material,
+	 *			or if FromExpression has no output named FromOutputName. Raises, and returns false, if the material has no
+	 *			input for Property.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API bool ConnectMaterialProperty(UMaterialExpression* FromExpression, FString FromOutputName, EMaterialProperty Property);
@@ -312,10 +316,14 @@ public:
 	/**
 	 *	Create connection between two material expressions
 	 *	@param	FromExpression		Expression to make connection from
-	 *	@param	FromOutputName		Name of output of FromExpression to make connection from. Leave empty to use first output.
+	 *	@param	FromOutputName		Name of output of FromExpression to make connection from, as listed by
+	 *								GetMaterialExpressionOutputNames, ignoring case (e.g. "RGB" or "A" on a VertexColor).
+	 *								Leave empty to use first output.
 	 *	@param	ToExpression		Expression to make connection to
 	 *	@param	ToInputName			Name of input of ToExpression to make connection to, as listed by GetMaterialExpressionInputNames.
 	 *								The full property name of a shortened pin also works (e.g. "Coordinates" for "UVs"). Leave empty to use first input.
+	 *	@return	true if the connection was made. false, with nothing connected, if either expression is null, if FromExpression
+	 *			has no output named FromOutputName, or if ToExpression has no input named ToInputName.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API bool ConnectMaterialExpressions(UMaterialExpression* FromExpression, FString FromOutputName, UMaterialExpression* ToExpression, FString ToInputName);
@@ -423,7 +431,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API TArray<int32> GetMaterialExpressionInputTypes(UMaterialExpression* MaterialExpression);
 
-	/** Get the array of output pin names for a material expression. For a MaterialFunctionCall, GetMaterialFunctionOutputs also gives each pin's description. */
+	/**
+	 * Get the array of output pin names for a material expression, as ConnectMaterialExpressions accepts them. An output with
+	 * no name of its own goes by the channels it masks: R, G, B or A for one channel and RGB for the first three, so a
+	 * VertexColor lists RGB, R, G, B, A. Any other output with no name gives "", such as a Constant's only output.
+	 * For a MaterialFunctionCall, GetMaterialFunctionOutputs also gives each pin's description.
+	 */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API TArray<FString> GetMaterialExpressionOutputNames(UMaterialExpression* MaterialExpression);
 
