@@ -1169,7 +1169,11 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 			RemainingDependencies.Reserve(Dependencies.Num());
 			for (UGameFeaturePluginStateMachine* Dependency : Dependencies)
 			{
-				ensureMsgf(bAllowAsyncLoading || !GameFeaturesSubsystem.AllowAsyncLoading(Dependency), 
+				// A dependency that is idle and already within the required range completes in SetDestination without ticking,
+				// so its async loading setting can't break this plugin's synchronous loading
+				const bool bDependencyNeedsTransition = GameFeaturesSubsystem.IsRunning(Dependency)
+					|| !TransitionPolicy::GetDependencyStateRange().Contains(GameFeaturesSubsystem.GetCurrentState(Dependency));
+				ensureMsgf(bAllowAsyncLoading || !bDependencyNeedsTransition || !GameFeaturesSubsystem.AllowAsyncLoading(Dependency),
 					TEXT("FGameFeaturePluginState::AllowAsyncLoading is false for %s but true for dependency being waited on %s"), 
 					*StateProperties.PluginName, *GameFeaturesSubsystem.GetPluginURL(Dependency));
 
