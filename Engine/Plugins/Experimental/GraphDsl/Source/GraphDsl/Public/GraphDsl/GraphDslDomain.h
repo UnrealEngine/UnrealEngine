@@ -89,6 +89,11 @@ namespace UE::GraphDsl
 		 *  deletes only that entry instead of rebuilding the document. */
 		bool bStatementMatching = false;
 
+		/** The dialect accepts a statement of exactly (Head :!delete) inside an entry body and documents
+		 *  what it deletes. The service passes that form through to the dialect instead of refusing it as a
+		 *  misplaced tombstone; any other nested :!delete is still refused. */
+		bool bStatementDeleteForms = false;
+
 		/** The ':!' keywords this domain owns. Only this domain's lookups see them, so another
 		 *  domain may own the same name. The table must outlive the domain, so use static storage. */
 		TConstArrayView<Meta::FDslMetaKeywordDesc> MetaKeywords;

@@ -11,7 +11,6 @@ namespace UE::GraphDsl::BlueprintDsl::ErrorCodes
 	using namespace UE::GraphDsl::ErrorCodes;
 
 	// --- Asset and entry routing ---
-	inline constexpr FLazyName MacroLibraryUnsupported(TEXT("macro-library-unsupported"));
 	inline constexpr FLazyName UnsupportedGraph(TEXT("unsupported-graph"));
 	inline constexpr FLazyName WidgetDesignerUnsupported(TEXT("widget-designer-unsupported"));
 	// A function a Widget Blueprint's designer binding names may not be deleted, or have its signature changed, from text.
@@ -22,6 +21,10 @@ namespace UE::GraphDsl::BlueprintDsl::ErrorCodes
 	inline constexpr FLazyName EventDeleteNeedsScope(TEXT("event-delete-needs-scope"));
 	inline constexpr FLazyName EntrySharesNodes(TEXT("entry-shares-nodes"));
 	inline constexpr FLazyName FnGraphMissing(TEXT("fn-graph-missing"));
+	// A (macro ...) or (collapsed ...) entry names a graph the Blueprint does not have.
+	inline constexpr FLazyName TunnelGraphMissing(TEXT("tunnel-graph-missing"));
+	// A (macro ...) or (collapsed ...) entry cannot be deleted from text.
+	inline constexpr FLazyName EntryDeleteUnsupported(TEXT("entry-delete-unsupported"));
 	inline constexpr FLazyName NoEventGraph(TEXT("no-event-graph"));
 	inline constexpr FLazyName EntryCreateFailed(TEXT("entry-create-failed"));
 	inline constexpr FLazyName CompileErrors(TEXT("compile-errors"));
@@ -45,11 +48,21 @@ namespace UE::GraphDsl::BlueprintDsl::ErrorCodes
 	inline constexpr FLazyName UnknownArrivalPin(TEXT("unknown-arrival-pin"));
 	inline constexpr FLazyName NodeRefTakesKeywordsOnly(TEXT("node-ref-takes-keywords-only"));
 	inline constexpr FLazyName AnchorRestated(TEXT("anchor-restated"));
+	// A (Head :!delete) statement names no anchored node kind, or contradicts another statement of the document.
+	inline constexpr FLazyName AnchorDeleteInvalid(TEXT("anchor-delete-invalid"));
+	// A timeline statement's (tracks ...) section is malformed or its tracks cannot be set.
+	inline constexpr FLazyName TimelineTracksInvalid(TEXT("timeline-tracks-invalid"));
+	// An (exit ...) statement is malformed or sits in a graph with no exit tunnel.
+	inline constexpr FLazyName ExitMalformed(TEXT("exit-malformed"));
 	inline constexpr FLazyName TypeMetaNotApplicable(TEXT("type-meta-not-applicable"));
 	inline constexpr FLazyName PureMetaNotApplicable(TEXT("pure-meta-not-applicable"));
 	inline constexpr FLazyName CastPurityMismatch(TEXT("cast-purity-mismatch"));
 	inline constexpr FLazyName WildcardPinValue(TEXT("wildcard-pin-value"));
 	inline constexpr FLazyName ValueFormMisplaced(TEXT("value-form-misplaced"));
+	// A (links ...) form is malformed or stands where no input pin takes it.
+	inline constexpr FLazyName LinksFormInvalid(TEXT("links-form-invalid"));
+	// A (links ...) form names several sources for a pin that holds one link.
+	inline constexpr FLazyName SeveralLinksRefused(TEXT("several-links-refused"));
 	inline constexpr FLazyName UnknownStringTableEntry(TEXT("unknown-string-table-entry"));
 	inline constexpr FLazyName EmptyExpression(TEXT("empty-expression"));
 	inline constexpr FLazyName AddComponentExhausted(TEXT("add-component-exhausted"));
@@ -106,7 +119,6 @@ namespace UE::GraphDsl::BlueprintDsl::ErrorCodes
 	inline constexpr FLazyName ExecReentry(TEXT("exec-reentry"));
 	inline constexpr FLazyName ExecArrivalUnspellable(TEXT("exec-arrival-unspellable"));
 	inline constexpr FLazyName TunnelEscape(TEXT("tunnel-escape"));
-	inline constexpr FLazyName MultiGateUnsupported(TEXT("multigate-unsupported"));
 	inline constexpr FLazyName CollapsedGraphUnreadable(TEXT("collapsed-graph-unreadable"));
 	inline constexpr FLazyName StaleUnbound(TEXT("stale-unbound"));
 	inline constexpr FLazyName BreakUnspellable(TEXT("break-unspellable"));

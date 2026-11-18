@@ -2,15 +2,19 @@
 
 #include "BlueprintDslOps.h"
 
+#include "BlueprintDslGraphForms.h"
 #include "BlueprintDslShared.h"
 #include "BlueprintDslSupport.h"
 #include "BlueprintProbeScope.h"
+#include "BlueprintToolset.h"
 
 #include "Algo/Compare.h"
 #include "Algo/LevenshteinDistance.h"
 #include "Algo/StableSort.h"
 #include "Animation/AnimBlueprint.h"
 #include "BlueprintEditorLibrary.h"
+#include "BlueprintEditorLibrary/BlueprintGraphEditor.h"
+#include "BlueprintEditorLibrary/BlueprintGraphPin.h"
 #include "BlueprintFunctionNodeSpawner.h"
 #include "BlueprintNodeBinder.h"
 #include "BlueprintReferences/BlueprintReferenceGrammar.h"
@@ -19,13 +23,15 @@
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
-#include "GameFramework/Actor.h"
 #include "BlueprintTypePromotion.h"
 #include "K2Node.h"
+#include "K2Node_AddComponent.h"
 #include "K2Node_AddPinInterface.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_CommutativeAssociativeBinaryOperator.h"
 #include "K2Node_CreateDelegate.h"
 #include "K2Node_CustomEvent.h"
+#include "K2Node_DoOnceMultiInput.h"
 #include "K2Node_DynamicCast.h"
 #include "K2Node_EditablePinBase.h"
 #include "K2Node_FormatText.h"
@@ -33,6 +39,7 @@
 #include "K2Node_FunctionResult.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_MakeContainer.h"
+#include "K2Node_Message.h"
 #include "K2Node_Select.h"
 #include "K2Node_StructOperation.h"
 #include "K2Node_PromotableOperator.h"
@@ -54,6 +61,7 @@
 #include "Misc/ITransaction.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringOutputDevice.h"
+#include "Settings/BlueprintEditorProjectSettings.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Interface.h"
 #include "StructUtils/UserDefinedStruct.h"
@@ -62,8 +70,40 @@
 
 namespace UE::GraphDsl::BlueprintDsl
 {
+	UK2Node_CallFunction* TogglableCall(UEdGraphNode* Node)
+	{
+		UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node);
+		return Call && !Call->IsA<UK2Node_Message>() ? Call : nullptr;
+	}
+
 	namespace
 	{
+		/** The editor's Show/Hide Exec pins action asks the node's CanToggleNodePurity, which is
+		 *  protected; naming it through this class makes it callable, and the call stays virtual. */
+		struct FCallPurityToggleAccess : UK2Node_CallFunction
+		{
+			using UK2Node_CallFunction::CanToggleNodePurity;
+		};
+
+		// Mirrors the base UK2Node_CallFunction::CanToggleNodePurity: what the function itself allows.
+		bool FunctionAllowsPurityOverride(const UK2Node_CallFunction& Call)
+		{
+			bool bHasOutput = false;
+			if (const UFunction* Function = Call.GetTargetFunction())
+			{
+				for (TFieldIterator<FProperty> It(Function); It && It->HasAnyPropertyFlags(CPF_Parm) && !bHasOutput; ++It)
+				{
+					bHasOutput = It->HasAnyPropertyFlags(CPF_ReturnParm | CPF_OutParm);
+				}
+			}
+			return bHasOutput && (Call.bDefaultsToPureFunc || GetDefault<UBlueprintEditorProjectSettings>()->bAllowImpureToPureNodeConversion);
+		}
+
+		bool CanToggleCallPurity(const UK2Node_CallFunction& Call)
+		{
+			return FunctionAllowsPurityOverride(Call) && !CallNodeRefusesPurityOverride(Call);
+		}
+
 		// Pin identity uses visible pins in declaration order.
 
 		TArray<UEdGraphPin*> VisiblePins(const UEdGraphNode* Node, EEdGraphPinDirection Direction)
@@ -512,8 +552,15 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		/** Whether Node takes configuration: an entry whose class declares a row's property. Value
 		 *  getters such as the input axis ones declare some of the same flags, and are not entries. */
+		// The function-entry keyword that makes the function thread-safe, as the details panel's Thread Safe flag does.
+		const TCHAR* ThreadSafeKey = TEXT("threadsafe");
+
 		bool HasNodeConfig(const UEdGraphNode& Node, const FString& TypeId)
 		{
+			if (Node.IsA<UK2Node_FunctionEntry>())
+			{
+				return true;
+			}
 			if (!IsEntryTypeId(TypeId))
 			{
 				return false;
@@ -602,6 +649,12 @@ namespace UE::GraphDsl::BlueprintDsl
 		// The text of entry Key in string table TableId, loading an asset table the id names.
 		bool StringTableText(const FString& TableId, const FString& Key, FText& OutText, FString& OutError)
 		{
+			FString TooLong;
+			if (!UE::BlueprintReferences::CheckNameLength(TableId, TooLong))
+			{
+				OutError = FString::Printf(TEXT("The string table id %s Spell a registered table id or a string table asset's path"), *TooLong);
+				return false;
+			}
 			FName TableName(*TableId);
 			FStringTableConstPtr Table = FStringTableRegistry::Get().FindStringTable(TableName);
 			if (!Table.IsValid() && IStringTableEngineBridge::CanFindOrLoadStringTableAsset())
@@ -629,48 +682,6 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			const UEdGraph* Graph = Entry.GetGraph();
 			return Graph && Blueprint.SkeletonGeneratedClass ? FindUField<UFunction>(Blueprint.SkeletonGeneratedClass, Graph->GetFName()) : nullptr;
-		}
-
-		/** FBlueprintEditorUtils::ChangeLocalVariableType without its confirmation: it asks through a modal
-		 *  dialog whenever a node reads the local, which nothing answers during a write. */
-		void RetypeLocal(UBlueprint& Blueprint, UK2Node_FunctionEntry& Entry, FBPVariableDescription& Local, const FEdGraphPinType& Type)
-		{
-			Blueprint.Modify();
-			Entry.Modify();
-			Local.VarType = Type;
-			Local.DefaultValue.Empty();
-			// An actor reference default would point into one level from a template every level shares.
-			const UClass* Class = Cast<UClass>(Type.PinSubCategoryObject.Get());
-			const bool bObject = Type.PinCategory == UEdGraphSchema_K2::PC_Object || Type.PinCategory == UEdGraphSchema_K2::PC_Interface
-				|| Type.PinCategory == UEdGraphSchema_K2::PC_SoftObject;
-			if (bObject && Class)
-			{
-				if (Class->IsChildOf(AActor::StaticClass()))
-				{
-					Local.PropertyFlags |= CPF_DisableEditOnTemplate;
-				}
-				else
-				{
-					Local.PropertyFlags &= ~CPF_DisableEditOnTemplate;
-				}
-			}
-			const FName VarName = Local.VarName;
-			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(&Blueprint);
-			TArray<UEdGraph*> Graphs = { Entry.GetGraph() };
-			Entry.GetGraph()->GetAllChildrenGraphs(Graphs);
-			const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
-			for (UEdGraph* Graph : Graphs)
-			{
-				TArray<UK2Node_Variable*> VariableNodes;
-				Graph->GetNodesOfClass(VariableNodes);
-				for (UK2Node_Variable* Node : VariableNodes)
-				{
-					if (Node->VariableReference.IsLocalScope() && Node->GetVarName() == VarName)
-					{
-						Schema->ReconstructNode(*Node, /*bIsBatchRequest*/ true);
-					}
-				}
-			}
 		}
 
 		FBlueprintDslBoolResult DeclareLocals(UBlueprint& Blueprint, UK2Node_EditablePinBase& EntryNode,
@@ -735,7 +746,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				}
 				else if (Declaration.Type.IsSet() && !IsSameSpelledType(Local->VarType, *Declaration.Type))
 				{
-					RetypeLocal(Blueprint, *Entry, *Local, *Declaration.Type);
+					UBlueprintToolset::RetypeLocalVariable(Blueprint, *Entry, *Local, SkeletonFunction(Blueprint, *Entry), *Declaration.Type);
 					bChanged = true;
 				}
 			}
@@ -820,6 +831,16 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 	}
 
+	bool CallNodeRefusesPurityOverride(const UK2Node_CallFunction& Call)
+	{
+		// A commutative operator offers the toggle, but its compile validation and expansion count the exec pins as operands.
+		if (Call.IsA<UK2Node_CommutativeAssociativeBinaryOperator>())
+		{
+			return true;
+		}
+		return FunctionAllowsPurityOverride(Call) && !(Call.*(&FCallPurityToggleAccess::CanToggleNodePurity))();
+	}
+
 	// Graph operations
 
 	TArray<FBlueprintDslGraphInfo> FBlueprintDslOps::GetGraphInfos(UObject* BlueprintAsset)
@@ -894,6 +915,72 @@ namespace UE::GraphDsl::BlueprintDsl
 		};
 		Append(Pages, false);
 		Append(Functions, true);
+
+		// Macro graphs read as (macro ...) entries; a macro library holds nothing else.
+		TArray<UEdGraph*> Macros;
+		for (UEdGraph* Graph : Blueprint->MacroGraphs)
+		{
+			if (Graph && Graph->Schema == UEdGraphSchema_K2::StaticClass())
+			{
+				Macros.Add(Graph);
+			}
+		}
+		Macros.Sort([](const UEdGraph& A, const UEdGraph& B)
+		{
+			return A.GetName().ToLower() < B.GetName().ToLower();
+		});
+		for (UEdGraph* Graph : Macros)
+		{
+			FBlueprintDslGraphInfo Info;
+			Info.Graph = Graph;
+			Info.Name = Graph->GetName();
+			Info.bMacroGraph = true;
+			Infos.Add(MoveTemp(Info));
+		}
+
+		// Collapsed graphs read as (collapsed ...) entries, each after the graph that holds its node.
+		TArray<UEdGraph*> Holders;
+		for (const FBlueprintDslGraphInfo& Info : Infos)
+		{
+			Holders.Add(Info.Graph);
+		}
+		TSet<const UEdGraph*> Seen(Holders);
+		for (int32 Index = 0; Index < Holders.Num(); ++Index)
+		{
+			TArray<UEdGraph*> Collapsed;
+			/** A pure collapsed graph reads inline in its holder, so it is no entry, but a collapsed graph with exec pins
+			 *  inside it is one; the scan goes through pure collapsed graphs to find those. */
+			TArray<const UEdGraph*> Scanned = { Holders[Index] };
+			for (int32 ScanIndex = 0; ScanIndex < Scanned.Num(); ++ScanIndex)
+			{
+				for (const UEdGraphNode* Node : Scanned[ScanIndex]->Nodes)
+				{
+					UEdGraph* Bound = CollapsedGraphOf(Node);
+					if (!Bound || Seen.Contains(Bound) || Bound->Schema != Holders[Index]->Schema)
+					{
+						continue;
+					}
+					Seen.Add(Bound);
+					if (IsCollapsedAnchor(Node))
+					{
+						Collapsed.Add(Bound);
+					}
+					else
+					{
+						Scanned.Add(Bound);
+					}
+				}
+			}
+			for (UEdGraph* Bound : Collapsed)
+			{
+				FBlueprintDslGraphInfo Info;
+				Info.Graph = Bound;
+				Info.Name = Bound->GetName();
+				Info.bCollapsedGraph = true;
+				Infos.Add(MoveTemp(Info));
+				Holders.Add(Bound);
+			}
+		}
 		return Infos;
 	}
 
@@ -1032,6 +1119,11 @@ namespace UE::GraphDsl::BlueprintDsl
 						Property->GetPropertyValue_InContainer(Node) ? TEXT("true") : TEXT("false"));
 				}
 			}
+			const UK2Node_FunctionEntry* FunctionEntry = Cast<UK2Node_FunctionEntry>(Node);
+			if (FunctionEntry && FunctionEntry->MetaData.bThreadSafe)
+			{
+				Info.Config.Emplace(ThreadSafeKey, TEXT("true"));
+			}
 		}
 		/** The callee's world context pin. A Blueprint whose class has a world hides it (VisiblePins
 		 *  drops it), so a pin that shows keeps out of the positions the hidden one never took. */
@@ -1167,6 +1259,15 @@ namespace UE::GraphDsl::BlueprintDsl
 		return UE::BlueprintReferences::MakeReference(VerbForMemberOpKind(Kind), TypeId);
 	}
 
+	namespace
+	{
+		// Whether Node grows and sheds pins the way GrowNodePin adds them: elements, options, outputs, cases or arguments.
+		bool HasDynamicPins(UEdGraphNode& Node)
+		{
+			return Node.IsA<UK2Node_Switch>() || Node.IsA<UK2Node_FormatText>() || Cast<IK2Node_AddPinInterface>(&Node) != nullptr;
+		}
+	}
+
 	FBlueprintDslOpResult FBlueprintDslOps::ResetNodeForReuse(UEdGraphNode* Node)
 	{
 		FBlueprintDslOpResult Result;
@@ -1188,6 +1289,59 @@ namespace UE::GraphDsl::BlueprintDsl
 					Schema->RecombinePin(Pin->SubPins[0]);
 					bRecombined = true;
 					break;
+				}
+			}
+		}
+		/** A DoOnce MultiInput's own input removal leaves the paired output and renames the pins after it, so it goes back to a
+		 *  fresh node's pins by rebuilding with no extra pair, which takes each extra input with its output. */
+		if (UK2Node_DoOnceMultiInput* Once = Cast<UK2Node_DoOnceMultiInput>(Node))
+		{
+			if (Once->NumAdditionalInputs > 0)
+			{
+				const FName BasePins[] = { TEXT("A In"), TEXT("A Out"), TEXT("Reset In"), TEXT("Reset Out") };
+				for (UEdGraphPin* Pin : Once->Pins)
+				{
+					if (Pin && Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec && !MakeArrayView(BasePins).Contains(Pin->PinName))
+					{
+						Pin->BreakAllPinLinks();
+					}
+				}
+				Once->NumAdditionalInputs = 0;
+				Once->ReconstructNode();
+			}
+		}
+		/** Back to a fresh node's count of dynamic pins, so the text grows exactly the pins it writes and a pin deleted from the
+		 *  text leaves the node. The last pin goes first; the text rewires the pins that remain, so later pins shift down. */
+		else if (HasDynamicPins(*Node))
+		{
+			const FBlueprintDslNodeInfoResult Fresh = GetNodeTypePins(Node->GetGraph(), GetNodeInfo(Node).TypeId);
+			UBlueprintGraphEditor* Editor = Fresh.bSuccess ? UBlueprintGraphEditor::GetGraphEditor(Node->GetGraph()) : nullptr;
+			for (const EEdGraphPinDirection Direction : { EGPD_Input, EGPD_Output })
+			{
+				int32 FreshCount = (Direction == EGPD_Input ? Fresh.NodeInfo.InputPins : Fresh.NodeInfo.OutputPins).Num();
+				// A fresh switch has its Default pin, so one whose Default pin is off keeps one output fewer.
+				const UK2Node_Switch* Switch = Cast<UK2Node_Switch>(Node);
+				if (Switch && Direction == EGPD_Output && !Switch->bHasDefaultPin)
+				{
+					FreshCount = FMath::Max(0, FreshCount - 1);
+				}
+				// Bounded by the pins the node has; each pass removes one or stops.
+				for (int32 Pass = Node->Pins.Num(); Editor && Pass > 0; --Pass)
+				{
+					const FBlueprintDslNodeInfo Live = GetNodeInfo(Node);
+					const TArray<FBlueprintDslPinInfo>& Pins = Direction == EGPD_Input ? Live.InputPins : Live.OutputPins;
+					bool bRemoved = false;
+					for (int32 Index = Pins.Num() - 1; Index >= 0 && Pins.Num() > FreshCount && !bRemoved; --Index)
+					{
+						UEdGraphPin* Pin = Node->FindPin(FName(*Pins[Index].Name), Direction);
+						const int32 CountBefore = Node->Pins.Num();
+						bRemoved = Pin && Editor->RemoveNodePin(Node, UBlueprintGraphPinLibrary::FromNativePin(Pin))
+							&& Node->Pins.Num() < CountBefore;
+					}
+					if (!bRemoved)
+					{
+						break;
+					}
 				}
 			}
 		}
@@ -1244,6 +1398,41 @@ namespace UE::GraphDsl::BlueprintDsl
 		return Result;
 	}
 
+	FBlueprintDslBoolResult FBlueprintDslOps::RetargetNodeClass(UEdGraphNode* Node, const FString& TypeId, EBpMemberOpKind Kind)
+	{
+		FBlueprintDslBoolResult Result;
+		UK2Node_DynamicCast* CastNode = Cast<UK2Node_DynamicCast>(Node);
+		UBlueprint* Blueprint = Node ? Node->GetTypedOuter<UBlueprint>() : nullptr;
+		Result.bSuccess = true;
+		const bool bCastForm = Kind == EBpMemberOpKind::Cast || Kind == EBpMemberOpKind::ClassCast;
+		if (!bCastForm || !CastNode || !Blueprint || !CastNode->TargetType)
+		{
+			return Result;
+		}
+		// The class the form names, read off the node it would create; the probe scope removes that node again.
+		UClass* NewClass = nullptr;
+		{
+			UE::BlueprintToolsets::FBlueprintProbeScope ProbeScope(*Blueprint);
+			FString Error;
+			const UK2Node_DynamicCast* Probe = Cast<UK2Node_DynamicCast>(RouteCreate(Node->GetGraph(), Blueprint, TypeId, FIntPoint::ZeroValue, Kind, Error));
+			NewClass = Probe && Probe->GetClass() == CastNode->GetClass() ? Probe->TargetType.Get() : nullptr;
+		}
+		if (!NewClass || NewClass == CastNode->TargetType)
+		{
+			return Result;
+		}
+		UBlueprintGraphEditor* Editor = UBlueprintGraphEditor::GetGraphEditor(Node->GetGraph());
+		if (!Editor || !Editor->RetargetNodeClass(Node, CastNode->TargetType, NewClass))
+		{
+			Result.bSuccess = false;
+			Result.Error = FString::Printf(TEXT("Could not move the cast to %s onto %s; delete the statement and write it again."),
+				*CastNode->TargetType->GetName(), *NewClass->GetName());
+			return Result;
+		}
+		Result.bValue = true;
+		return Result;
+	}
+
 	FBlueprintDslNodeResult FBlueprintDslOps::CreateNode(UEdGraph* Graph, const FString& TypeId,
 		FIntPoint Position)
 	{
@@ -1291,6 +1480,24 @@ namespace UE::GraphDsl::BlueprintDsl
 			Result.Error = FString::Printf(TEXT("node \"%s\" is not user-deletable"),
 				*Node->GetNodeTitle(ENodeTitleType::ListView).BuildSourceString());
 			return Result;
+		}
+		/** Several add-component nodes can name one template, and a node's own destroy path removes the template it names.
+		 *  While another node still uses the template, the deleted node lets go of it first, so the template stays. */
+		if (UK2Node_AddComponent* AddComponent = Cast<UK2Node_AddComponent>(Node))
+		{
+			const UActorComponent* Template = AddComponent->GetTemplateFromNode();
+			UEdGraphPin* TemplateNamePin = AddComponent->GetTemplateNamePin();
+			TArray<UK2Node_AddComponent*> AddComponentNodes;
+			FBlueprintEditorUtils::GetAllNodesOfClass(Blueprint, AddComponentNodes);
+			const bool bShared = Template && AddComponentNodes.ContainsByPredicate([AddComponent, Template](const UK2Node_AddComponent* Other)
+			{
+				return Other != AddComponent && Other->GetTemplateFromNode() == Template;
+			});
+			if (bShared && TemplateNamePin)
+			{
+				AddComponent->Modify();
+				TemplateNamePin->DefaultValue.Reset();
+			}
 		}
 		/**
 		 * NodeCausesStructuralBlueprintChange lives on UK2Node; a non-K2 node (a comment
@@ -1587,16 +1794,18 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			PreTyped->ResolvedWildcardType.ResetToDefaults();
 		}
+		// An object value of a parent class needs a downcast, which a connection never inserts.
 		const UEdGraphNode* OutNode = Out->GetOwningNode();
 		const UEdGraphNode* InNode = In->GetOwningNode();
 		if (const UClass* Needed = DowncastTarget(Out, In))
 		{
 			const FString NeededReference = UE::BlueprintReferences::GetTypeReference(*Needed);
-			Result.Error = FString::Printf(TEXT("Could not connect \"%s\".%s to \"%s\".%s: the input needs a %s, a subclass of the value's class. ")
-				TEXT("Cast the value first: (cast `%s` value), or (cast `%s` value :!pure true) for the pure cast without exec pins."),
+			Result.Error = FString::Printf(TEXT("Could not connect \"%s\".%s to \"%s\".%s: the value is %s, and the input needs a %s, a subclass of the value's class. ")
+				TEXT("Cast the value first: (bind _value (cast `%s` value)), or (cast `%s` value :!pure true) for the pure cast without exec pins. ")
+				TEXT("To choose between values of that class, use (select ...), which keeps their class."),
 				*OutNode->GetNodeTitle(ENodeTitleType::ListView).BuildSourceString(), *PinLabel(Out, OutputPin.IndexId),
 				*InNode->GetNodeTitle(ENodeTitleType::ListView).BuildSourceString(), *PinLabel(In, InputPin.IndexId),
-				*NeededReference, *NeededReference, *NeededReference);
+				*PinTypeDisplay(Out), *NeededReference, *NeededReference, *NeededReference);
 			return Result;
 		}
 		const bool bOutExec = PinTypeDisplay(Out).Equals(TEXT("Exec"), ESearchCase::CaseSensitive);
@@ -1621,6 +1830,16 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		Result.Error = FString::Join(Lines, TEXT("\n"));
 		return Result;
+	}
+
+	bool FBlueprintDslOps::AcceptsSeveralLinks(const FBlueprintDslPinRef& InputPin) const
+	{
+		FString Error;
+		const UEdGraphPin* Pin = ResolvePin(InputPin, Error);
+		const UK2Node* Node = Pin ? Cast<UK2Node>(Pin->GetOwningNode()) : nullptr;
+		// Mirrors UEdGraphSchema_K2::DetermineConnectionResponseOfCompatibleTypedPins' multiple-self exception.
+		return Node && Pin->Direction == EGPD_Input && GetDefault<UEdGraphSchema_K2>()->IsSelfPin(*Pin)
+			&& Node->AllowMultipleSelfs(/*bInputAsArray*/ false) && !Pin->PinType.IsContainer();
 	}
 
 	FBlueprintDslOpResult FBlueprintDslOps::DisconnectPins(const FBlueprintDslPinRef& OutputPin,
@@ -2202,6 +2421,31 @@ namespace UE::GraphDsl::BlueprintDsl
 			CastNode->SetPurity(bPure);
 			Result.bValue = true;
 		}
+		else if (UK2Node_CallFunction* Call = TogglableCall(Node))
+		{
+			/** The function's own purity needs no override; the other one needs a function with an
+			 *  output and, for an impure function, the project setting the editor's toggle checks. */
+			const bool bIsPure = Call->IsNodePure();
+			const bool bDefault = bPure == static_cast<bool>(Call->bDefaultsToPureFunc);
+			Result.bValue = bIsPure == bPure || bDefault || CanToggleCallPurity(*Call);
+			if (Result.bValue && bIsPure != bPure)
+			{
+				// The override is private to the node; the editor's own toggle opens a transaction of its own.
+				const FEnumProperty* Override = FindFProperty<FEnumProperty>(UK2Node_CallFunction::StaticClass(), TEXT("NodePurityOverride"));
+				if (!Override)
+				{
+					Result.bSuccess = false;
+					Result.Error = FString::Printf(TEXT("Cannot change the purity of \"%s\": this engine's call node has no NodePurityOverride property."),
+						*Call->GetNodeTitle(ENodeTitleType::ListView).ToString());
+					return Result;
+				}
+				const ENodePurityOverride Value = bDefault ? ENodePurityOverride::Unset
+					: bPure ? ENodePurityOverride::Pure : ENodePurityOverride::Impure;
+				Call->Modify();
+				Override->GetUnderlyingProperty()->SetIntPropertyValue(Override->ContainerPtrToValuePtr<void>(Call), static_cast<int64>(Value));
+				Call->ReconstructNode();
+			}
+		}
 		return Result;
 	}
 
@@ -2443,6 +2687,9 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		const UObject* Defaults = Node->GetClass()->GetDefaultObject();
 		Node->Modify();
+		UK2Node_FunctionEntry* FunctionEntry = Cast<UK2Node_FunctionEntry>(Node);
+		const bool bWasThreadSafe = FunctionEntry && FunctionEntry->MetaData.bThreadSafe;
+		bool bThreadSafe = false;
 		TSet<FString> Written;
 		TSet<FString> Named;
 		for (const TPair<FString, FString>& Pair : Pairs)
@@ -2454,6 +2701,17 @@ namespace UE::GraphDsl::BlueprintDsl
 				return Result;
 			}
 			Named.Add(Pair.Key.ToLower());
+			const bool bBoolValue = Pair.Value.Equals(TEXT("true"), ESearchCase::IgnoreCase);
+			if (FunctionEntry && Pair.Key.Equals(ThreadSafeKey, ESearchCase::IgnoreCase))
+			{
+				if (!bBoolValue && !Pair.Value.Equals(TEXT("false"), ESearchCase::IgnoreCase))
+				{
+					Result.Error = FString::Printf(TEXT(":%s takes true or false, got \"%s\"."), *Pair.Key, *Pair.Value);
+					return Result;
+				}
+				bThreadSafe = bBoolValue;
+				continue;
+			}
 			const FBoolProperty* Property = nullptr;
 			for (const FBpNodeConfigRow& Row : GNodeConfigRows)
 			{
@@ -2466,6 +2724,10 @@ namespace UE::GraphDsl::BlueprintDsl
 			if (!Property)
 			{
 				TArray<FString> Available;
+				if (FunctionEntry)
+				{
+					Available.Add(ThreadSafeKey);
+				}
 				for (const FBpNodeConfigRow& Row : GNodeConfigRows)
 				{
 					if (FindFProperty<FBoolProperty>(Node->GetClass(), Row.Property))
@@ -2496,6 +2758,14 @@ namespace UE::GraphDsl::BlueprintDsl
 			if (Property && !Written.Contains(Property->GetName()))
 			{
 				Property->SetPropertyValue_InContainer(Node, Property->GetPropertyValue_InContainer(Defaults));
+			}
+		}
+		if (FunctionEntry && bThreadSafe != bWasThreadSafe)
+		{
+			FunctionEntry->MetaData.bThreadSafe = bThreadSafe;
+			if (UBlueprint* Blueprint = Node->GetTypedOuter<UBlueprint>())
+			{
+				FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
 			}
 		}
 		Result.bSuccess = true;
@@ -2778,6 +3048,18 @@ namespace UE::GraphDsl::BlueprintDsl
 		if (UBlueprint* Blueprint = Graph ? Graph->GetTypedOuter<UBlueprint>() : nullptr)
 		{
 			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+			/** Nodes in other Blueprints that call into this one keep the old signature, and an output that came back
+			 *  stays an orphan that fails their compile, until they are rebuilt against the new skeleton. */
+			UClass* GeneratedClass = Blueprint->GeneratedClass;
+			TArray<UBlueprint*> Dependents;
+			if (GeneratedClass)
+			{
+				FBlueprintEditorUtils::GetDependentBlueprints(Blueprint, Dependents);
+			}
+			for (UBlueprint* Dependent : Dependents)
+			{
+				FBlueprintEditorUtils::RefreshExternalBlueprintDependencyNodes(Dependent, GeneratedClass);
+			}
 		}
 	}
 
@@ -2789,6 +3071,15 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			Result.Error = TEXT("Node is invalid.");
 			return Result;
+		}
+		for (const FString& CaseName : CaseNames)
+		{
+			FString TooLong;
+			if (!UE::BlueprintReferences::CheckNameLength(CaseName, TooLong))
+			{
+				Result.Error = FString::Printf(TEXT("The case %s Spell a shorter case."), *TooLong);
+				return Result;
+			}
 		}
 		// String and Name switches carry their case names verbatim.
 		if (UK2Node_SwitchString* StringNode = Cast<UK2Node_SwitchString>(Node))
@@ -2877,6 +3168,12 @@ namespace UE::GraphDsl::BlueprintDsl
 			Result.Error = FString::Printf(
 				TEXT(":!event is only valid on a Create Event node (|CreateDelegate), not \"%s\"."),
 				Node ? *Node->GetNodeTitle(ENodeTitleType::ListView).BuildSourceString() : TEXT("<null>"));
+			return Result;
+		}
+		FString TooLong;
+		if (!UE::BlueprintReferences::CheckNameLength(FunctionName, TooLong))
+		{
+			Result.Error = FString::Printf(TEXT("The :!event name %s Name an event or function of the Blueprint."), *TooLong);
 			return Result;
 		}
 		CreateDelegate->Modify();
@@ -2992,6 +3289,32 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 	}
 
+	namespace
+	{
+		// A transactional comment box with Text at Position and Size, added to Graph; members are the caller's to register.
+		UEdGraphNode_Comment* SpawnCommentBox(UBlueprint& Blueprint, UEdGraph& Graph, const FString& Text, const FIntPoint& Position, const FIntPoint& Size)
+		{
+			UEdGraphNode_Comment* CommentNode = NewObject<UEdGraphNode_Comment>(&Graph);
+			CommentNode->SetFlags(RF_Transactional);
+			CommentNode->NodePosX = Position.X;
+			CommentNode->NodePosY = Position.Y;
+			CommentNode->NodeWidth = Size.X;
+			CommentNode->NodeHeight = Size.Y;
+			/**
+			 * PostPlacedNewNode only syncs display properties and assigns no NodeGuid; the text is
+			 * set after it, which resets NodeComment to a default.
+			 */
+			CommentNode->CreateNewGuid();
+			CommentNode->PostPlacedNewNode();
+			CommentNode->AllocateDefaultPins();
+			CommentNode->NodeComment = Text;
+			Graph.Modify();
+			Graph.AddNode(CommentNode, /*bFromUI*/ true, /*bSelectNewNode*/ false);
+			FBlueprintEditorUtils::MarkBlueprintAsModified(&Blueprint);
+			return CommentNode;
+		}
+	}
+
 	FBlueprintDslNodeResult FBlueprintDslOps::AddCommentBox(UEdGraph* Graph, const FString& Text,
 		const TArray<UEdGraphNode*>& Nodes)
 	{
@@ -3010,28 +3333,26 @@ namespace UE::GraphDsl::BlueprintDsl
 			Result.Error = TEXT("A comment box needs member nodes to wrap.");
 			return Result;
 		}
-		UEdGraphNode_Comment* CommentNode = NewObject<UEdGraphNode_Comment>(Graph);
-		CommentNode->SetFlags(RF_Transactional);
-		CommentNode->NodePosX = Position.X;
-		CommentNode->NodePosY = Position.Y;
-		CommentNode->NodeWidth = Size.X;
-		CommentNode->NodeHeight = Size.Y;
-		/**
-		 * PostPlacedNewNode only syncs display properties and assigns no NodeGuid; the text is
-		 * set after it, which resets NodeComment to a default.
-		 */
-		CommentNode->CreateNewGuid();
-		CommentNode->PostPlacedNewNode();
-		CommentNode->AllocateDefaultPins();
-		CommentNode->NodeComment = Text;
-		Graph->Modify();
-		Graph->AddNode(CommentNode, /*bFromUI*/ true, /*bSelectNewNode*/ false);
-		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+		UEdGraphNode_Comment* CommentNode = SpawnCommentBox(*Blueprint, *Graph, Text, Position, Size);
 		for (UK2Node* Member : Members)
 		{
 			CommentNode->AddNodeUnderComment(Member);
 		}
 		Result.Node = CommentNode;
+		Result.bSuccess = true;
+		return Result;
+	}
+
+	FBlueprintDslNodeResult FBlueprintDslOps::AddFreeCommentBox(UEdGraph* Graph, const FString& Text, const FIntPoint& Position)
+	{
+		FBlueprintDslNodeResult Result;
+		UBlueprint* Blueprint = Graph ? Graph->GetTypedOuter<UBlueprint>() : nullptr;
+		if (!Blueprint)
+		{
+			Result.Error = TEXT("Graph has no owning Blueprint.");
+			return Result;
+		}
+		Result.Node = SpawnCommentBox(*Blueprint, *Graph, Text, Position, FIntPoint(FreeCommentBoxWidth, FreeCommentBoxHeight));
 		Result.bSuccess = true;
 		return Result;
 	}
@@ -3062,11 +3383,13 @@ namespace UE::GraphDsl::BlueprintDsl
 			Result.Error = TEXT("A comment box needs member nodes to wrap.");
 			return Result;
 		}
+		// Keep the title clearance SetCommentFontSize gave a box whose font is larger than the creation size.
+		const int32 TitleExtension = CommentTitleExtension(GetDefault<UEdGraphNode_Comment>()->GetFontSize(), Box->GetFontSize());
 		Box->Modify();
 		Box->NodePosX = Position.X;
-		Box->NodePosY = Position.Y;
+		Box->NodePosY = Position.Y - TitleExtension;
 		Box->NodeWidth = Size.X;
-		Box->NodeHeight = Size.Y;
+		Box->NodeHeight = Size.Y + TitleExtension;
 		Result.bSuccess = true;
 		return Result;
 	}
@@ -3117,12 +3440,10 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		Box->Modify();
 		/**
-		 * The title bar renders inside the rect and grows with the font (~2px per point); the
-		 * creation rect's padding only clears the default size, so growing the font extends the
-		 * rect top to keep members out from under the title. Boxes are created at the default
-		 * size and sized once, so the extension never compounds.
+		 * Growing the font extends the rect top to keep members out from under the title. Boxes are
+		 * created at the default size and sized once, so the extension never compounds.
 		 */
-		const int32 Extra = FMath::Clamp((FontSize - Box->GetFontSize()) * 2, 0, 250);
+		const int32 Extra = CommentTitleExtension(Box->GetFontSize(), FontSize);
 		Box->NodePosY -= Extra;
 		Box->NodeHeight += Extra;
 		Box->FontSize = FontSize;

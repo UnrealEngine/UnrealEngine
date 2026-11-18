@@ -3,6 +3,7 @@
 #include "BlueprintDslDomain.h"
 
 #include "BlueprintDslDomainInternal.h"
+#include "BlueprintDslGraphForms.h"
 #include "BlueprintDslLayout.h"
 #include "BlueprintDslLower.h"
 #include "BlueprintDslOps.h"
@@ -610,6 +611,28 @@ namespace UE::GraphDsl::BlueprintDsl
 			return IsExactBind(Form) && !Form.InternalNodeId.IsEmpty();
 		};
 
+		/** A free-standing box prints as a header over _ and has no node to partition by, so an entry that writes one,
+		 *  or holds one the edit may drop, takes the full lower. */
+		for (const FDslForm& Item : EntryForm.Items)
+		{
+			if (IsSymbolNamed(Item, TEXT("_")) && !Item.LeadingCommentLines.IsEmpty())
+			{
+				return EGraphDslOpResult::NotImplemented;
+			}
+		}
+		{
+			const TArray<UEdGraphNode*> GraphNodes = Ops->GetNodes(Graph);
+			const TArray<UEdGraphNode*> BodyEntries = FreeCommentBoxEntries(*Ops, Graph);
+			for (UEdGraphNode* Box : Ops->ListCommentBoxes(Graph))
+			{
+				const UEdGraphNode* Owner = IsFreeCommentBox(Box, GraphNodes) ? FreeCommentBoxEntry(Box, BodyEntries) : nullptr;
+				if (Owner && EntryLabelFor(Ops->GetNodeInfo(const_cast<UEdGraphNode*>(Owner))).Equals(Ctx.Entry, ESearchCase::IgnoreCase))
+				{
+					return EGraphDslOpResult::NotImplemented;
+				}
+			}
+		}
+
 		// Composite output can contain synthesized headers with no corresponding live box.
 		for (UEdGraphNode* Node : Ops->GetNodes(Graph))
 		{
@@ -1012,6 +1035,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			RaiseSetup.Graph = Graph;
 			RaiseSetup.bWithTypePins = true;
 			RaiseSetup.bWithCommentBoxes = false;
+			RaiseSetup.bWithFreeCommentBoxes = true;
 			RaiseSetup.bWithCreateDelegate = true;
 			RaiseSetup.OutFormNodes = &Records;
 			FBlueprintDslRaise Raiser(RaiseSetup);
@@ -1068,10 +1092,11 @@ namespace UE::GraphDsl::BlueprintDsl
 			TArray<UEdGraphNode*> Nodes;
 			for (const UEdGraphNode* Node : Record.FormNodes[RecordIndex])
 			{
-				// Collapsed graphs and math expressions own nodes of another graph, which a rewrite cannot take back.
+				/** Collapsed graphs and math expressions own nodes of another graph, which a rewrite cannot take back. A
+				 *  collapsed node with exec pins is claimed by its name, so its statement still matches. */
 				const FString NodeClass = Node ? Ops->GetNodeInfo(const_cast<UEdGraphNode*>(Node)).NodeClass : FString();
 				if (!Node || Node->GetGraph() != Graph
-					|| NodeClassIs(NodeClass, *UK2Node_Composite::StaticClass())
+					|| (NodeClassIs(NodeClass, *UK2Node_Composite::StaticClass()) && !IsCollapsedAnchor(Node))
 					|| NodeClassIs(NodeClass, *UK2Node_MathExpression::StaticClass())
 					|| NodeClassIs(NodeClass, *UK2Node_Tunnel::StaticClass()))
 				{

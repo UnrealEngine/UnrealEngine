@@ -33,16 +33,17 @@ namespace UE::GraphDsl::BlueprintDsl
 		switch (Record.Kind)
 		{
 		case EBlueprintDslNodeKind::Timeline: return EShape::MultiCont;
-		case EBlueprintDslNodeKind::Composite: return EShape::Composite;
 		case EBlueprintDslNodeKind::Tunnel: return EShape::Refusal;
-		case EBlueprintDslNodeKind::Return: return EShape::Return;
+		case EBlueprintDslNodeKind::Return:
+		case EBlueprintDslNodeKind::Exit: return EShape::Return;
 		case EBlueprintDslNodeKind::Branch: return EShape::Branch;
 		case EBlueprintDslNodeKind::ForLoop:
 		case EBlueprintDslNodeKind::ForLoopBreak:
 		case EBlueprintDslNodeKind::ForEach:
 		case EBlueprintDslNodeKind::ForEachBreak:
 		case EBlueprintDslNodeKind::While: return EShape::Loop;
-		case EBlueprintDslNodeKind::MultiGate: return EShape::Refusal;
+		// A MultiGate fires one output per arrival; its outputs read as named sections, as a switch's cases do.
+		case EBlueprintDslNodeKind::MultiGate: return EShape::MultiCont;
 		case EBlueprintDslNodeKind::Switch: return EShape::Switch;
 		case EBlueprintDslNodeKind::AddComponent: return EShape::Call;
 		default: break;
@@ -359,7 +360,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			return false;
 		}
-		return Snapshot->KindOf(Node.Key.Node) != EBlueprintDslNodeKind::Return;
+		const EBlueprintDslNodeKind Kind = Snapshot->KindOf(Node.Key.Node);
+		return Kind != EBlueprintDslNodeKind::Return && Kind != EBlueprintDslNodeKind::Exit;
 	}
 
 	int32 FBlueprintDslRaiseStructure::ReachMeet(int32 X, int32 Y) const
@@ -474,7 +476,7 @@ namespace UE::GraphDsl::BlueprintDsl
 	void FBlueprintDslRaiseStructure::FailReentry(const UEdGraphNode* Target)
 	{
 		FailStructure(ErrorCodes::ExecReentry, EGraphDslErrorKind::Schema, FString::Printf(
-			TEXT("Exec flow re-enters %s, which cannot carry a ':!label' for a (goto ...) spelling - entry nodes, elif-folded branches, collapsed graphs, and reroute-only cycles are not labelable. Restructure so the shared chain sits where the flows rejoin, after the branching statement."),
+			TEXT("Exec flow re-enters %s, which cannot carry a ':!label' for a (goto ...) spelling - entry nodes, elif-folded branches, and reroute-only cycles are not labelable. Restructure so the shared chain sits where the flows rejoin, after the branching statement."),
 			*Snapshot->NodeFor(Target).Info.TypeId));
 	}
 
@@ -484,8 +486,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			return false;
 		}
-		// A collapsed graph dissolves on write, so its header node cannot anchor a label.
-		return Snapshot->KindOf(Target) != EBlueprintDslNodeKind::Composite;
+		// A collapsed node is kept on write like any other node, so it can anchor a label.
+		return true;
 	}
 
 	bool FBlueprintDslRaiseStructure::FallsThroughAt(const FCfgEdge& Edge, int32 BoundaryId) const
@@ -555,9 +557,9 @@ namespace UE::GraphDsl::BlueprintDsl
 				Leaf.Node = Key.Node;
 				Leaf.ArrivalIdx = Key.Sub;
 				Leaf.PreBoxOpens = MoveTemp(Cur.KnotBoxOpens);
-				if (Record.Kind == EBlueprintDslNodeKind::Return)
+				if (Record.Kind == EBlueprintDslNodeKind::Return || Record.Kind == EBlueprintDslNodeKind::Exit)
 				{
-					// Each arriving flow needs its own self-contained return form.
+					// Each arriving flow needs its own self-contained return or exit form.
 					Leaf.Kind = FBlueprintDslRegionStmt::EKind::ReturnCopy;
 				}
 				else if (!BreakStack.IsEmpty() && BreakStack.Last() == Cur.Target)
@@ -591,18 +593,10 @@ namespace UE::GraphDsl::BlueprintDsl
 			switch (Shape)
 			{
 			case EShape::Refusal:
-				if (Record.Kind == EBlueprintDslNodeKind::MultiGate)
-				{
-					FailStructure(ErrorCodes::MultiGateUnsupported, EGraphDslErrorKind::Schema,
-						TEXT("MultiGate cannot be decompiled: it fires one branch per call."));
-				}
-				else
-				{
-					/** A boundary tunnel reached out of statement order (an entry tunnel,
-					 *  or an exit tunnel of an unscanned composite). */
-					FailStructure(ErrorCodes::TunnelEscape, EGraphDslErrorKind::Schema,
-						TEXT("Exec flow escapes through a collapsed-graph boundary tunnel out of statement order; this shape has no text spelling. Expand the collapsed graph in the editor instead."));
-				}
+				/** A boundary tunnel reached out of statement order (an entry tunnel,
+				 *  or an exit tunnel of an unscanned composite). */
+				FailStructure(ErrorCodes::TunnelEscape, EGraphDslErrorKind::Schema,
+					TEXT("Exec flow escapes through a collapsed-graph boundary tunnel out of statement order; this shape has no text spelling. Expand the collapsed graph in the editor instead."));
 				return false;
 
 			case EShape::Return:

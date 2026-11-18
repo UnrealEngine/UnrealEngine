@@ -93,12 +93,14 @@ namespace UE::BlueprintReferences
 		 */
 		FString NativeSpellingFor(ETypeName Name, const FString& Spelling)
 		{
-			if (!Spelling.Contains(TEXT(" ")) || Spelling.StartsWith(TEXT("/")))
+			// Only a native name is looked up: one holds no '/', and resolving a path, however it was spaced, can load an asset.
+			const FString JoinedSpelling = Spelling.Replace(TEXT(" "), TEXT(""));
+			if (!Spelling.Contains(TEXT(" ")) || JoinedSpelling.Contains(TEXT("/")))
 			{
 				return FString();
 			}
 			FString Ignored;
-			const UObject* Joined = ResolveTypeName(Name, Spelling.Replace(TEXT(" "), TEXT("")), Ignored);
+			const UObject* Joined = ResolveTypeName(Name, JoinedSpelling, Ignored);
 			return Joined ? GetTypeReference(*Joined) : FString();
 		}
 

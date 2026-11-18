@@ -69,6 +69,9 @@ namespace UE::GraphDsl::BlueprintDsl
 			UEdGraph* Graph = nullptr;
 			bool bWithTypePins = false;
 			bool bWithCommentBoxes = false;
+			/** Print free-standing boxes, which hold no node, as headers over _ even without bWithCommentBoxes, so a
+			 *  statement-aligned edit sees the same body items as the read it aligns against. */
+			bool bWithFreeCommentBoxes = false;
 			bool bWithCreateDelegate = false;
 			TArray<FFormNodeRecord>* OutFormNodes = nullptr;
 		};
@@ -181,6 +184,8 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		// Expression emission.
 		FDslForm EmitExpr(const FBlueprintDslPinInfo& PinInfo, FBindings& Bindings, TSet<FOutKey>* Visiting = nullptr);
+		// The form for one resolved source of PinInfo; Source is null when the snapshot has none.
+		FDslForm EmitResolvedSource(const FBlueprintDslPinInfo& PinInfo, const FBlueprintDslDataSource* Source, FBindings& Bindings, TSet<FOutKey>* Visiting);
 		// A pin's stored default as a form; an unreadable struct default fails the read.
 		FDslForm DefaultForm(const FBlueprintDslPinInfo& Pin);
 		FDslForm EmitBinopExpr(const FString& Op, const FBlueprintDslNodeInfo& SrcInfo, FBindings& Bindings, TSet<FOutKey>& Visiting);
@@ -325,6 +330,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		// Anchors use keyword arguments because their existing pin shape is authoritative.
 		void AppendAnchorKeywordArgs(const FBlueprintDslNodeInfo& Info, FDslForm& Call, FBindings& Bindings);
 		void EmitReturn(const FBlueprintDslNodeInfo& Info, FEmitState& State);
+		// (exit `Pin` :`Output` value ...) for a flow into the exit tunnel through ArrivalIdx.
+		void EmitExit(const FBlueprintDslNodeInfo& Info, int32 ArrivalIdx, FEmitState& State);
 		void PrintBranch(const FBlueprintDslRegionStmt& Stmt, const FBlueprintDslNodeInfo& Info, FEmitState& State);
 		// Recursively emit an elif chain; the last link owns the terminal else.
 		FDslForm PrintElifForm(const FBlueprintDslRegionStmt& Stmt, int32 ElifIdx, FEmitState& State);
@@ -382,6 +389,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		TMap<FDslName, TMap<FDslName, FString>> TypeDefaults;
 		TMap<FDslName, TSharedPtr<FBlueprintDslNodeInfo>> FreshTypeInfos;
 		TMap<FDslName, FString> EntryLabelByFunc;
+		// The free-standing comment boxes of each statement-body entry, in text order; see FreeCommentBoxEntry.
+		TMap<FNodeKey, TArray<UEdGraphNode*>> FreeBoxesByEntry;
 		TArray<FString> Unresolved;
 		TSet<FOutKey> NeededOutputs;
 		TSet<FDslName> AllocatedTmpNames;

@@ -2,6 +2,9 @@
 
 #include "GraphDsl/DslNames.h"
 
+#include "Containers/StringView.h"
+#include "UObject/NameTypes.h"
+
 namespace UE::GraphDsl::Names
 {
 	namespace
@@ -97,6 +100,19 @@ namespace UE::GraphDsl::Names
 	FString EncodeScopeSegment(const FString& Name)
 	{
 		return EncodeSegmentImpl(Name, [](TCHAR Char) { return IsSegmentUnsafe(Char) || Char == TEXT('/'); });
+	}
+
+	FName FindExistingName(const FString& Name)
+	{
+		const FName Found(*Name, FNAME_Find);
+		if (Found.IsNone() || !Found.GetComparisonIndex().IsNone())
+		{
+			return Found;
+		}
+		int32 Underscore = INDEX_NONE;
+		const bool bBaseIsNone = Name.FindLastChar(TEXT('_'), Underscore)
+			&& FStringView(Name).Left(Underscore).Equals(TEXT("None"), ESearchCase::IgnoreCase);
+		return bBaseIsNone ? Found : FName();
 	}
 
 	FString CanonicalScope(const FString& Scope)

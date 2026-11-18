@@ -13,6 +13,7 @@
 #include "Engine/LevelScriptBlueprint.h"
 #include "Engine/LevelStreaming.h"
 #include "Engine/World.h"
+#include "GraphDsl/DslNames.h"
 #include "Misc/Guid.h"
 #include "UObject/Class.h"
 #include "UObject/TopLevelAssetPath.h"
@@ -215,9 +216,9 @@ namespace UE::BlueprintDsl
 		{
 			return true;
 		}
-		// FName comparison is case-insensitive, as scope segments are. FNAME_Find: a name never interned names no widget,
-		// and FNAME_Add would assert on an overlong guess.
-		const FName MemberName = Name.Len() < NAME_SIZE ? FName(*Name, FNAME_Find) : NAME_None;
+		// FName comparison is case-insensitive, as scope segments are. A name no FName holds names no member,
+		// and finding rather than adding keeps a name too long for an FName from being fatal.
+		const FName MemberName = UE::GraphDsl::Names::FindExistingName(Name);
 		if (MemberName.IsNone())
 		{
 			return false;

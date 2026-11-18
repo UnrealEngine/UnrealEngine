@@ -149,6 +149,26 @@ public:
 	TObjectPtr<UObject> PartRef;
 };
 
+// Reference properties whose written text names an object or class path.
+UCLASS()
+class UGraphDslCodecTestReferences : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TObjectPtr<UObject> ObjectRef;
+
+	UPROPERTY()
+	TSubclassOf<UObject> ClassRef;
+
+	UPROPERTY()
+	TSoftObjectPtr<UObject> SoftObjectRef;
+
+	UPROPERTY()
+	TSoftClassPtr<UObject> SoftClassRef;
+};
+
 // Owner pairing a class selector with an instanced property, like engine renderer templates.
 UCLASS()
 class UGraphDslCodecTestSelectorOwner : public UObject

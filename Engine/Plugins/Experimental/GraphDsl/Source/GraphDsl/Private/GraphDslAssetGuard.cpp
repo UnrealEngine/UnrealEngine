@@ -8,6 +8,7 @@
 #include "GraphDsl/GraphDslErrorCodes.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "UObject/NameTypes.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
@@ -67,6 +68,13 @@ namespace UE::GraphDsl
 		if (AssetPath.IsEmpty())
 		{
 			return {};
+		}
+		// An object path is held in names, and building a name this long is fatal.
+		if (AssetPath.Len() >= NAME_SIZE)
+		{
+			return FGraphDslError::Make(ErrorCodes::AssetLoadFailed, EGraphDslErrorKind::BadArgs, FString::Printf(
+				TEXT("'%s...' is %d characters long; an asset path can hold at most %d. Spell it as /Path/To/Package.AssetName."),
+				*AssetPath.Left(40), AssetPath.Len(), NAME_SIZE - 1));
 		}
 		const FSoftObjectPath ObjectPath(AssetPath);
 		if (ObjectPath.IsNull())

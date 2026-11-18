@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "BlueprintDslTestFixture.h"
+#include "BlueprintDslTestPermissionProvider.h"
 #include "BlueprintDslToolset.h"
 
 #include "Editor.h"
@@ -13,6 +14,7 @@
 #include "K2Node_Self.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "UObject/Package.h"
 
 // Unity builds concatenate files; scoping keeps these using-directives out of later files.
 namespace BlueprintDslToolsetTestScope
@@ -515,21 +517,31 @@ void FBlueprintDslToolsetSpec::Define()
 					Others.Add(PosOf(Node));
 				}
 			}
-			int32 ExpectedY = 0;
-			for (const FIntPoint& Other : Others)
+			// The new value has only literal inputs, so it goes one column left and one row below the node it feeds.
+			const UEdGraphNode* Fed = nullptr;
+			for (const UEdGraphPin* Pin : NewNode ? NewNode->Pins : TArray<UEdGraphPin*>())
 			{
-				ExpectedY = FMath::Max(ExpectedY, Other.Y);
+				if (!Fed && Pin->Direction == EGPD_Output && !Pin->LinkedTo.IsEmpty())
+				{
+					Fed = Pin->LinkedTo[0]->GetOwningNode();
+				}
 			}
-			ExpectedY += 400;
+			if (!TestNotNull(TEXT("the new node feeds a node"), Fed))
+			{
+				return;
+			}
+			const FIntPoint Consumer = PosOf(Fed);
+			const int32 ExpectedX = Consumer.X - 350;
+			int32 ExpectedY = Consumer.Y + 250;
 			for (bool bStepped = true; bStepped;)
 			{
-				bStepped = Others.ContainsByPredicate([ExpectedY](const FIntPoint& Other)
+				bStepped = Others.ContainsByPredicate([ExpectedX, ExpectedY](const FIntPoint& Other)
 				{
-					return FMath::Abs(Other.X) < 175 && FMath::Abs(Other.Y - ExpectedY) < 250;
+					return FMath::Abs(Other.X - ExpectedX) < 175 && FMath::Abs(Other.Y - ExpectedY) < 250;
 				});
 				ExpectedY += bStepped ? 250 : 0;
 			}
-			TestEqual(TEXT("placed by the incremental rule"), NewNode ? PosOf(NewNode) : FIntPoint::NoneValue, FIntPoint(0, ExpectedY));
+			TestEqual(TEXT("placed by the incremental rule"), NewNode ? PosOf(NewNode) : FIntPoint::NoneValue, FIntPoint(ExpectedX, ExpectedY));
 		});
 
 		// Comment-header edits redraw boxes around existing nodes; statement paths survive.
@@ -758,7 +770,8 @@ void FBlueprintDslToolsetSpec::Define()
 			Box->NodeWidth = 400;
 			Box->NodeHeight = 200;
 			const FGraphDslReadResult Baseline = Read(Blueprint, Scope);
-			TestFalse(TEXT("the document does not show the box"), Baseline.Dsl.Contains(TEXT("Standalone box")));
+			// A box that wraps no node prints in its entry as a header over _, so writing the text back restates it.
+			TestTrue(FString::Printf(TEXT("the document shows the box over _:\n%s"), *Baseline.Dsl), Baseline.Dsl.Contains(TEXT("; Standalone box\n  _")));
 			Write(Blueprint, Baseline.Dsl, Scope);
 			TestTrue(TEXT("the box survives a scoped write"), Boxes(*Blueprint).Contains(Box));
 			Edit(Blueprint, TEXT("\"one\""), TEXT("\"two\""), Read(Blueprint, Scope).Revision, Scope);
@@ -876,6 +889,20 @@ void FBlueprintDslToolsetSpec::Define()
 			TestTrue(TEXT("same Branch"), Nodes(*Blueprint).Contains(Branch));
 			TestEqual(TEXT("comment kept"), Branch->NodeComment, FString(TEXT("hand note")));
 			TestTrue(TEXT("bubble kept"), Branch->bCommentBubbleVisible);
+		});
+	});
+
+	Describe(TEXT("Visibility"), [this]()
+	{
+		It(TEXT("is hidden from a restricted provider and visible to an unrestricted one"), [this]()
+		{
+			UBlueprintDslTestPermissionProvider* Provider = NewObject<UBlueprintDslTestPermissionProvider>(GetTransientPackage());
+			const UBlueprintDslToolset* Toolset = GetDefault<UBlueprintDslToolset>();
+
+			Provider->bRestricted = false;
+			TestFalse(TEXT("visible when unrestricted"), Toolset->IsToolsetHidden_Implementation(Provider));
+			Provider->bRestricted = true;
+			TestTrue(TEXT("hidden when restricted"), Toolset->IsToolsetHidden_Implementation(Provider));
 		});
 	});
 }

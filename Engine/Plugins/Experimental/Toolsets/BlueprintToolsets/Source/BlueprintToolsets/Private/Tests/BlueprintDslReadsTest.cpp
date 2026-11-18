@@ -300,7 +300,7 @@ void FBlueprintDslReadsSpec::Define()
 				return Created;
 			}));
 		UBlueprint* Blueprint = Temp.Assets.Last()->Asset;
-		TestTrue(TEXT("the toolset serves the class"), UBlueprintDslToolset::ServesBlueprintClass(Blueprint));
+		TestTrue(TEXT("the toolset serves the class"), UE::BlueprintDsl::IsServedBlueprintClass(Blueprint->GetClass()));
 		if (!TestEqual(TEXT("the factory gives the ability one event graph page"), Blueprint->UbergraphPages.Num(), 1))
 		{
 			return;

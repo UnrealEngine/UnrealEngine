@@ -2,10 +2,12 @@
 
 #include "BlueprintDslLower.h"
 
+#include "BlueprintDslGraphForms.h"
 #include "BlueprintDslShared.h"
 #include "BlueprintDslSupport.h"
 #include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "BlueprintReferences/BlueprintReferenceGrammar.h"
+#include "BlueprintToolset.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraphSchema_K2.h"
@@ -14,6 +16,7 @@
 #include "GraphDsl/DslNames.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_FunctionResult.h"
+#include "K2Node_Tunnel.h"
 
 namespace UE::GraphDsl::BlueprintDsl
 {
@@ -378,7 +381,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 			/** An entry the library names, or a function entry; an entry shaped node the library cannot name reads
 			 *  as unresolved and is left alone. */
-			const bool bEntry = IsEntryTypeId(Info.TypeId) || (IsFunctionEntryInfo(Info) && IsEntryNode(Info));
+			const bool bEntry = IsEntryTypeId(Info.TypeId) || (IsFunctionEntryInfo(Info) && IsEntryNode(Info)) || IsTunnelEntryInfo(Info);
 			if (bEntry && Names::EqualsNoCase(EntryLabelFor(Info), Name))
 			{
 				Matches.Add(Node);
@@ -404,8 +407,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			return nullptr;
 		}
-		/** Rebuilding dissolves collapsed graphs, so first adopt a nested custom event into the
-		 *  containing graph without changing its name or identity. */
+		/** A custom event the text places in this graph but that sits in one of its collapsed graphs
+		 *  moves here without changing its name or identity. */
 		if (UEdGraphNode* Adopted = bFailed ? nullptr : Setup.Ops->AdoptCollapsedEvent(Setup.Graph, Name))
 		{
 			PreexistingCustomEvents.Add(Adopted);
@@ -879,7 +882,8 @@ namespace UE::GraphDsl::BlueprintDsl
 	bool FBlueprintDslLower::DeclareSignature(UEdGraphNode* EntryNode, const FDslForm& Form, const FString& EntryHead,
 		const FString& EntryName, const FString& SignatureSpelling, const FSignatureSections& Sections)
 	{
-		const bool bEditable = SignatureSpelling.IsEmpty() && Setup.Ops->IsSignatureEditable(EntryNode);
+		// A macro's or collapsed graph's pins are edited in the editor; its (params ...) only describes them.
+		const bool bEditable = SignatureSpelling.IsEmpty() && !IsTunnelEntryHead(EntryHead) && Setup.Ops->IsSignatureEditable(EntryNode);
 		// An override's label is the reference of the function it overrides.
 		const FString InheritedFrom = SignatureSpelling.IsEmpty() ? EntryName : SignatureSpelling;
 		const TPair<int32, EBpSignatureSection> Present[] = {
@@ -960,6 +964,15 @@ namespace UE::GraphDsl::BlueprintDsl
 					Fail(ErrorCodes::TypeMetaNotApplicable, EGraphDslErrorKind::BadArgs, FString::Printf(
 						TEXT("%s declares :type %s, which %s - spell a pin type as a read prints one, such as \"Integer\" or \"Actor Object Reference\""),
 						*Context, *DescribeForm(**TypeForm), Why.IsEmpty() ? TEXT("names no pin type") : *Why), Decl.Line);
+					return false;
+				}
+				// The toolset's type refusals; an item keeping its live type, however the text spells it, is left as it is.
+				const bool bKeepsLiveType = Live && DeclaredTypeMatches(**TypeForm, Live->TypeId);
+				const FString Refusal = bKeepsLiveType ? FString() : UBlueprintToolset::FindVariableTypeRefusal(Type, TypeText);
+				if (!Refusal.IsEmpty())
+				{
+					Fail(ErrorCodes::TypeMetaNotApplicable, EGraphDslErrorKind::BadArgs, FString::Printf(
+						TEXT("%s declares :type %s: %s"), *Context, *DescribeForm(**TypeForm), *Refusal), Decl.Line);
 					return false;
 				}
 				Declaration.Type = Type;
@@ -1161,7 +1174,11 @@ namespace UE::GraphDsl::BlueprintDsl
 		bFailed = false;
 		FirstError = FGraphDslError();
 		PlacedEntries.Reset();
+		FreeBoxes.Reset();
+		ReusedFreeBoxes.Reset();
+		HeldFreeBoxes.Reset();
 		AuthoredPosPaths.Reset();
+		UnreadPaths.Reset();
 		Warnings.Reset();
 		bScopedEntryOverlap = false;
 		DeferredCreateDelegate.Reset();
@@ -1169,6 +1186,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		StaleLedgers.Reset();
 		CurrentLedgerKey.Reset();
 		PendingStaleWires.Reset();
+		PendingLinksOrders.Reset();
 		Labels.Reset();
 		PendingGotoWires.Reset();
 		PendingStmtLabel.Reset();
@@ -1180,12 +1198,26 @@ namespace UE::GraphDsl::BlueprintDsl
 		GhostClaims.Reset();
 		PreexistingCustomEvents.Reset();
 		AdoptedNodes.Reset();
+		ExitOutputValues.Reset();
 		ActiveClaims = nullptr;
 		StmtDepth = 0;
 		HeldKnots.Reset();
 		ReusableByEntry.Reset();
+		EntryFootprints.Reset();
 		CurrentEntryNode = nullptr;
 		PreexistingNodes = OpGetNodes();
+		if (Setup.bWithCommentBoxes)
+		{
+			for (UEdGraphNode* Entry : StatementBodyEntries())
+			{
+				TArray<UEdGraphNode*> Boxes = FreeCommentBoxesOf(Entry);
+				if (!Boxes.IsEmpty())
+				{
+					SortFreeCommentBoxes(*Entry, Boxes);
+					HeldFreeBoxes.Add(Entry, MoveTemp(Boxes));
+				}
+			}
+		}
 		for (UEdGraphNode* Existing : PreexistingNodes)
 		{
 			if (IsCustomEventNode(Existing))
@@ -1206,6 +1238,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			Snapshot.Emplace();
 			BuildSnapshot(Snapshot.GetValue());
+			UnreadPaths = Snapshot->UnreadPaths;
 		}
 		if (Setup.StatementClaims != nullptr)
 		{
@@ -1238,6 +1271,14 @@ namespace UE::GraphDsl::BlueprintDsl
 					return false;
 				}
 				RestrictBoxPaths = OwnedBoxPaths(RestrictPaths.GetValue());
+				// The entry's free-standing boxes print in its body, so its write owns them too.
+				if (Setup.bWithCommentBoxes)
+				{
+					for (UEdGraphNode* Box : FreeCommentBoxesOf(Target))
+					{
+						RestrictBoxPaths->Add(Box->GetPathName());
+					}
+				}
 			}
 			else
 			{
@@ -1293,9 +1334,9 @@ namespace UE::GraphDsl::BlueprintDsl
 				return FailAndRollback();
 			}
 			const FDslForm& Head = Form.Items[0];
-			if (!IsSymbolNamed(Head, TEXT("event")) && !IsSymbolNamed(Head, TEXT("fn")))
+			if (!IsSymbolNamed(Head, TEXT("event")) && !IsSymbolNamed(Head, TEXT("fn")) && !(IsSymbolForm(Head) && IsTunnelEntryHead(Head.StringValue)))
 			{
-				Fail(ErrorCodes::UnknownTopLevelForm, EGraphDslErrorKind::UnknownHead, FString::Printf(TEXT("Top-level form must start with \"event\" or \"fn\", got: %s"), *DescribeForm(Head)), Form.Line);
+				Fail(ErrorCodes::UnknownTopLevelForm, EGraphDslErrorKind::UnknownHead, FString::Printf(TEXT("Top-level form must start with \"event\", \"fn\", \"macro\" or \"collapsed\", got: %s"), *DescribeForm(Head)), Form.Line);
 				return FailAndRollback();
 			}
 
@@ -1443,8 +1484,8 @@ namespace UE::GraphDsl::BlueprintDsl
 					if (SectionIndex != INDEX_NONE)
 					{
 						Fail(ErrorCodes::SectionNotApplicable, EGraphDslErrorKind::BadArgs, FString::Printf(
-							TEXT("(event %s ...) cannot carry a (%s ...) section - outputs and local variables belong to a function, so declare them on (fn ...)"),
-							*Name, *Form.Items[SectionIndex].Head()), Form.Items[SectionIndex].Line);
+							TEXT("(%s %s ...) cannot carry a (%s ...) section - outputs and local variables belong to a function, so declare them on (fn ...)"),
+							*Head.StringValue, *Name, *Form.Items[SectionIndex].Head()), Form.Items[SectionIndex].Line);
 						return FailAndRollback();
 					}
 				}
@@ -1470,6 +1511,16 @@ namespace UE::GraphDsl::BlueprintDsl
 				Occurrence = RepeatedLabelCounts.FindOrAdd(Name.ToLower())++;
 			}
 			UEdGraphNode* EventNode = FindEntryNode(Name, Occurrence);
+			// A macro's or collapsed graph's entry tunnel answers only to its own head.
+			if (EventNode && !bFailed && !IsTunnelEntryHead(Head.StringValue) && IsTunnelEntryInfo(OpNodeInfo(EventNode)))
+			{
+				const TCHAR* TunnelHead = TunnelEntryHead(*Setup.Graph);
+				Fail(ErrorCodes::UnsupportedGraph, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("(%s `%s` ...) names the entry of the %s \"%s\"; write (%s `%s` ...)."),
+					*Head.StringValue, *Name, FCString::Strcmp(TunnelHead, MacroHead) == 0 ? TEXT("macro") : TEXT("collapsed graph"),
+					*Setup.Graph->GetName(), TunnelHead, *Name), Form.Line);
+				return FailAndRollback();
+			}
 			if (EventNode && !bFailed)
 			{
 				/** One spelling per node: the entry and the node it adopts must agree on the
@@ -1509,7 +1560,14 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				const FString MarkedName = Name.StartsWith(UE::BlueprintReferences::CustomEventPrefix, ESearchCase::CaseSensitive)
 					? Name.Mid(FCString::Strlen(UE::BlueprintReferences::CustomEventPrefix)) : FString();
-				if (!Head.StringValue.Equals(TEXT("event"), ESearchCase::CaseSensitive))
+				if (IsTunnelEntryHead(Head.StringValue))
+				{
+					// A macro or collapsed graph is made in the editor; its text only fills it.
+					Fail(ErrorCodes::EntryCreateFailed, EGraphDslErrorKind::ApplyFailed, FString::Printf(
+						TEXT("(%s `%s` ...) found no entry tunnel in the graph \"%s\"; create the %s in the Blueprint editor first."),
+						*Head.StringValue, *Name, *Setup.Graph->GetName(), Head.StringValue.Equals(MacroHead, ESearchCase::CaseSensitive) ? TEXT("macro") : TEXT("collapsed graph")));
+				}
+				else if (!Head.StringValue.Equals(TEXT("event"), ESearchCase::CaseSensitive))
 				{
 					// A function graph exists before its text is written, so its entry is never created here.
 					Fail(ErrorCodes::EntryCreateFailed, EGraphDslErrorKind::ApplyFailed, FString::Printf(
@@ -1544,7 +1602,8 @@ namespace UE::GraphDsl::BlueprintDsl
 				const FBlueprintDslNodeInfo EventInfo = OpNodeInfo(EventNode);
 				// Remember where this entry sits so the caller can restore it after compiling.
 				PlacedEntries.Emplace(EventNode, EventInfo.Position);
-				if (EventNode->IsAutomaticallyPlacedGhostNode() && SpelledState.Get(ENodeEnabledState::Enabled) == ENodeEnabledState::Enabled)
+				// A placeholder is taken over whatever state the text spells; the claim applies that state.
+				if (EventNode->IsAutomaticallyPlacedGhostNode())
 				{
 					PlanGhostClaim(EventNode, SpelledState);
 				}
@@ -1627,9 +1686,15 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 			for (UEdGraphNode* Node : PreexistingNodes)
 			{
-				if (!Written.Contains(Node) && IsRootNode(Node))
+				if (IsRootNode(Node))
 				{
-					KeptReach.Append(DirectedFootprint(Node));
+					// A delete in a body may name only what its own entry reaches, measured before any body rewires.
+					TSet<UEdGraphNode*> Footprint = DirectedFootprint(Node);
+					if (!Written.Contains(Node))
+					{
+						KeptReach.Append(Footprint);
+					}
+					EntryFootprints.Emplace(Node, MoveTemp(Footprint));
 				}
 			}
 			if (bFailed)
@@ -1721,12 +1786,13 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 
 			/** A held entry's old flow goes, whatever the body runs now: an empty body would otherwise leave it wired, and
-			 *  the first statement relinks the then pin in any case. */
-			if (!bFailed && ThenPin.IsSet() && PreexistingNodes.Contains(Entry.EventNode))
+			 *  the first statement relinks the then pin in any case. A then-less entry takes its flow in sections, and a
+			 *  section the text leaves out or leaves bare runs nothing. */
+			if (!bFailed && PreexistingNodes.Contains(Entry.EventNode))
 			{
 				for (const FBlueprintDslPinInfo& Pin : EventInfo.OutputPins)
 				{
-					if (IsExecPin(Pin) && Pin.Name.Equals(PinThen, ESearchCase::CaseSensitive))
+					if (IsExecPin(Pin) && (!ThenPin.IsSet() || Pin.Name.Equals(PinThen, ESearchCase::CaseSensitive)))
 					{
 						for (const FBlueprintDslPinRef& Linked : Pin.ConnectedPins)
 						{
@@ -1740,6 +1806,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				CurrentBodyStart = Entry.BodyStart;
 				bCurrentBodyClaims = Setup.StatementClaims != nullptr && ThenPin.IsSet();
+				bCurrentBodyTakesFreeBoxes = ThenPin.IsSet();
 				if (ThenPin.IsSet())
 				{
 					ProcessStmts(Entry.BodyStmts, Bindings, ChildCtx);
@@ -1766,6 +1833,7 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		// Resolve deferred wires after all producer bindings are known.
 		ResolveStaleWires(/*bScopedWrite*/ !EntryName.IsEmpty());
+		RestoreLinksOrder();
 		if (bFailed)
 		{
 			return FailAndRollback();
@@ -1805,12 +1873,23 @@ namespace UE::GraphDsl::BlueprintDsl
 			RestoreKnots();
 		}
 
+		DeleteAnchors();
+		if (bFailed)
+		{
+			return FailAndRollback();
+		}
+
 		if (Snapshot.IsSet())
 		{
 			DeleteStale(Snapshot.GetValue(), RestrictPaths.IsSet() ? &RestrictPaths.GetValue() : nullptr);
 			if (Setup.bWithCommentBoxes && !Snapshot->PreExistingCommentPaths.IsEmpty())
 			{
-				DeleteStaleComments(Snapshot.GetValue(), RestrictBoxPaths.IsSet() ? &RestrictBoxPaths.GetValue() : nullptr);
+				TSet<UEdGraphNode*> WrittenEntries;
+				for (const FPreparedEntry& Entry : Prepared)
+				{
+					WrittenEntries.Add(Entry.EventNode);
+				}
+				DeleteStaleComments(Snapshot.GetValue(), RestrictBoxPaths.IsSet() ? &RestrictBoxPaths.GetValue() : nullptr, WrittenEntries);
 			}
 			if (bFailed)
 			{
@@ -1866,11 +1945,46 @@ namespace UE::GraphDsl::BlueprintDsl
 			OutSnapshot.NodeNotes.Add(Path, { Info.Note, Info.bNotePinned });
 			OutSnapshot.EnabledStates.Add(Path, { Node->GetDesiredEnabledState(), Node->HasUserSetTheEnabledState() });
 		}
+		/** A read shows what an entry reaches, so a node no root reaches and a box around none of those nodes are not in the
+		 *  text: a write cannot have deleted them, and they stay. */
+		TSet<UEdGraphNode*> Reached;
+		for (UEdGraphNode* Node : OpGetNodes())
+		{
+			if (IsRootNode(Node))
+			{
+				Reached.Append(DirectedFootprint(Node));
+			}
+		}
+		for (UEdGraphNode* Node : OpGetNodes())
+		{
+			if (!Reached.Contains(Node))
+			{
+				OutSnapshot.UnreadPaths.Add(Node->GetPathName());
+			}
+		}
 		if (Setup.bWithCommentBoxes)
 		{
+			// A box is in the text only when it holds a reached node the read prints it for.
+			const auto PrintsBox = [this, &Reached](UEdGraphNode* Member)
+			{
+				return Reached.Contains(Member) && PrintsCommentBox(OpNodeInfo(Member));
+			};
+			// A free-standing box prints in the body of the entry it belongs to, when there is one.
+			const TArray<UEdGraphNode*> Nodes = OpGetNodes();
+			const TArray<UEdGraphNode*> Entries = StatementBodyEntries();
 			for (UEdGraphNode* Box : OpListCommentBoxes())
 			{
 				OutSnapshot.PreExistingCommentPaths.Add(Box->GetPathName());
+				UEdGraphNode* FreeOwner = IsFreeCommentBox(Box, Nodes) ? FreeCommentBoxEntry(Box, Entries) : nullptr;
+				const bool bPrintedFree = FreeOwner != nullptr;
+				if (bPrintedFree)
+				{
+					OutSnapshot.FreeBoxOwners.Add(Box->GetPathName(), FreeOwner);
+				}
+				if (!bPrintedFree && !CommentBoxMembers(Box).ContainsByPredicate(PrintsBox))
+				{
+					OutSnapshot.UnreadCommentPaths.Add(Box->GetPathName());
+				}
 			}
 		}
 	}
@@ -2010,16 +2124,22 @@ namespace UE::GraphDsl::BlueprintDsl
 		FirstError = SavedError;
 	}
 
-	void FBlueprintDslLower::DeleteStaleComments(const FGraphSnapshot& Snapshot, const TSet<FString>* RestrictBoxPaths)
+	void FBlueprintDslLower::DeleteStaleComments(const FGraphSnapshot& Snapshot, const TSet<FString>* RestrictBoxPaths, const TSet<UEdGraphNode*>& WrittenEntries)
 	{
 		for (UEdGraphNode* Box : OpListCommentBoxes())
 		{
 			const FString Path = Box->GetPathName();
-			if (!Snapshot.PreExistingCommentPaths.Contains(Path))
+			if (!Snapshot.PreExistingCommentPaths.Contains(Path) || Snapshot.UnreadCommentPaths.Contains(Path))
 			{
 				continue;
 			}
-			if (RestrictBoxPaths && !RestrictBoxPaths->Contains(Path))
+			if ((RestrictBoxPaths && !RestrictBoxPaths->Contains(Path)) || ReusedFreeBoxes.Contains(Box))
+			{
+				continue;
+			}
+			// A free-standing box prints in its entry's body, so only a write that holds that entry can leave it out.
+			UEdGraphNode* const* FreeOwner = Snapshot.FreeBoxOwners.Find(Path);
+			if (FreeOwner && !WrittenEntries.Contains(*FreeOwner))
 			{
 				continue;
 			}
@@ -2040,8 +2160,11 @@ namespace UE::GraphDsl::BlueprintDsl
 			const FBlueprintDslNodeInfo Info = OpNodeInfo(Node);
 			TypeIdByPath.Add(Path, Info.TypeId);
 			/** Anchors cannot be recreated, so they are never deleted. They are not roots: an anchor
-			 *  the document omits keeps none of its old producers or successors. */
-			if (AnchorKindOfClass(Info.NodeClass) != EBpAnchorKind::None)
+			 *  the document omits keeps none of its old producers or successors. A macro's or collapsed
+			 *  graph's tunnels are its boundary, which only the editor changes, so they are kept too, and
+			 *  so is a pure collapsed node holding a collapsed graph that reads as an entry of its own. */
+			if (AnchorKindOfClass(Info.NodeClass) != EBpAnchorKind::None || IsCollapsedAnchor(Node) || HoldsCollapsedAnchor(Node)
+				|| NodeClassIs(Info.NodeClass, *UK2Node_Tunnel::StaticClass()))
 			{
 				AnchorPaths.Add(Path);
 			}
@@ -2109,6 +2232,15 @@ namespace UE::GraphDsl::BlueprintDsl
 				RootPaths.Add(Pair.Key);
 			}
 		}
+		/** A node the read did not show stays, so what it runs and the values it reads stay with it, even when a written
+		 *  entry reached them before and reaches them no longer. An anchor is no root even then, as above. */
+		for (const FString& Path : Snapshot.UnreadPaths)
+		{
+			if (NeighborsByPath.Contains(Path) && !AnchorPaths.Contains(Path))
+			{
+				RootPaths.Add(Path);
+			}
+		}
 
 		TSet<FString> Visited;
 		TArray<FString> Queue = RootPaths; // Pop() takes from the end: depth-first order
@@ -2129,7 +2261,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		TSet<FString> StalePaths;
 		for (const FString& Path : Snapshot.PreExistingPaths)
 		{
-			if (!Visited.Contains(Path) && !AnchorPaths.Contains(Path) && TypeIdByPath.Contains(Path))
+			if (!Visited.Contains(Path) && !AnchorPaths.Contains(Path) && TypeIdByPath.Contains(Path) && !Snapshot.UnreadPaths.Contains(Path))
 			{
 				StalePaths.Add(Path);
 			}

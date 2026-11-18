@@ -153,7 +153,7 @@ void FBlueprintDslClassesSpec::Define()
 				TestTrue(FString::Printf(TEXT("%s is served"), Case.BlueprintClass), UE::BlueprintDsl::IsServedBlueprintClass(BlueprintClass));
 				UBlueprint* Blueprint = MakeOfClass(Case.TestName, ParentClass, BlueprintClass);
 				TestTrue(TEXT("the asset has the class"), Blueprint->GetClass() == BlueprintClass);
-				TestTrue(TEXT("the toolset serves the asset"), UBlueprintDslToolset::ServesBlueprintClass(Blueprint));
+				TestTrue(TEXT("the toolset serves the asset"), UE::BlueprintDsl::IsServedBlueprintClass(Blueprint->GetClass()));
 				ExpectRoundTrip(*Blueprint, ProbeDoc, TEXT("KismetSystemLibrary.CollectGarbage"));
 			});
 		}

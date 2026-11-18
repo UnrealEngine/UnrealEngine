@@ -51,6 +51,8 @@ namespace UE::GraphDsl::BlueprintDsl
 			FString Signature;
 		};
 		TArray<FBoundSignature> BoundSignatures;
+		// Object paths of the graphs this mutation has lowered entries into, so an anchor delete cannot remove one.
+		TSet<FString> WrittenGraphPaths;
 	};
 
 	/** Blueprint domain with a conservative granular tier: any operation that cannot preserve
@@ -110,6 +112,9 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		// The refusal of Asset's running mutation, or null when it may proceed.
 		const FGraphDslError* FindMutationRefusal(const UObject* Asset);
+
+		// The graphs the mutation of Asset in progress has lowered entries into; null outside a mutation.
+		TSet<FString>* FindWrittenGraphPaths(const UObject* Asset);
 
 	protected:
 		// Capture the verification's compile-error baseline; see VerifyAfterMutation.

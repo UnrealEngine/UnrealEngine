@@ -7,8 +7,6 @@
 
 #include "BlueprintDslToolset.generated.h"
 
-class UBlueprint;
-
 /**
  * Graph DSL tools for Blueprint assets, including Level Blueprints, whose path is
  * "<MapPath>.<MapName>:PersistentLevel.<MapName>".
@@ -109,8 +107,8 @@ public:
 	static FString Schema(const FString& AssetPath, const FString& NodeType);
 
 	/**
-	 * Returns a line diff of two Blueprints: their graphs as DSL, their macro graphs as one line per
-	 * node, and their class defaults. A line that differs only in whitespace or letter case is shown
+	 * Returns a line diff of two Blueprints: their graphs as DSL, their collapsed nodes' outputs as one
+	 * line per pin, their macro graphs as one line per node, and their class defaults. A line that differs only in whitespace or letter case is shown
 	 * old and new, each between bars. Empty when they match.
 	 *
 	 * @param OldAssetPath Path to the Blueprint on the old side of the diff.
@@ -129,14 +127,6 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GraphDsl")
 	static FString FindNodeReferences(const FString& AssetPath, const FString& Query);
-
-	/**
-	 * Whether the C++ Blueprint Graph DSL serves this Blueprint's class.
-	 *
-	 * @param Blueprint The Blueprint to check.
-	 */
-	UFUNCTION(meta = (PythonCallable), Category = "GraphDsl")
-	static bool ServesBlueprintClass(const UBlueprint* Blueprint);
 
 	//~ Begin UToolsetDefinition interface
 	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;

@@ -128,11 +128,18 @@ void FBlueprintDslErrorsSpec::Define()
 
 	Describe(TEXT("Scopes"), [this]()
 	{
-		It(TEXT("refuses a macro graph scope as an unsupported graph"), [this]()
+		// A macro graph reads as its own entry; this one has no pins, so it has no flow to print, but the entry still shows.
+		It(TEXT("reads a macro graph scope instead of refusing it"), [this]()
 		{
 			UBlueprint* Blueprint = Make(TEXT("MacroScope"));
 			AddMacroGraph(*Blueprint, TEXT("MyMacro"));
-			ExpectRefused(Read(*Blueprint, TEXT("MyMacro")), BlueprintDsl::ErrorCodes::UnsupportedGraph, { TEXT("\"MyMacro\""), TEXT("macro graph") });
+			const TValueOrError<FGraphDslResult, FGraphDslError> Result = Read(*Blueprint, TEXT("MyMacro"));
+			if (!TestFalse(FString::Printf(TEXT("the macro graph scope reads (got: %s)"), Result.HasError() ? *Result.GetError().FormatForModel() : TEXT("")), Result.HasError()))
+			{
+				return;
+			}
+			const FString Dsl = Result.GetValue().Dsl;
+			TestTrue(FString::Printf(TEXT("the read shows the macro's entry (got: %s)"), *Dsl), Dsl.Contains(TEXT("(macro `MyMacro`"), ESearchCase::CaseSensitive));
 		});
 
 		It(TEXT("refuses a child graph scope as an unsupported graph and names its parent"), [this]()
@@ -147,9 +154,9 @@ void FBlueprintDslErrorsSpec::Define()
 			UBlueprint* Blueprint = Make(TEXT("MacroFn"));
 			AddMacroGraph(*Blueprint, TEXT("MyMacro"));
 			ExpectRefused(BlueprintDslTest::WriteDoc(*Blueprint, TEXT("(fn MyMacro\n\t(KismetSystemLibrary.PrintString \"a\"))\n")),
-				BlueprintDsl::ErrorCodes::UnsupportedGraph, { TEXT("\"MyMacro\""), TEXT("macro graph") });
+				BlueprintDsl::ErrorCodes::UnsupportedGraph, { TEXT("\"MyMacro\""), TEXT("macro graph"), TEXT("(macro `MyMacro` ...)") });
 			ExpectRefused(BlueprintDslTest::WriteDoc(*Blueprint, TEXT("(fn MyMacro\n\t(KismetSystemLibrary.PrintString \"a\"))\n"), TEXT("MyMacro")),
-				BlueprintDsl::ErrorCodes::UnsupportedGraph, { TEXT("\"MyMacro\""), TEXT("macro graph") });
+				BlueprintDsl::ErrorCodes::UnsupportedGraph, { TEXT("\"MyMacro\""), TEXT("macro graph"), TEXT("(macro `MyMacro` ...)") });
 		});
 
 		It(TEXT("refuses an fn entry naming a child graph as an unsupported graph"), [this]()

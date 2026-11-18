@@ -6,6 +6,7 @@
 #include "BlueprintDslDocs.h"
 #include "BlueprintDslShared.h"
 
+#include "AI/Navigation/NavAgentSelector.h"
 #include "BlueprintActionDatabase.h"
 #include "BlueprintEditorLibrary.h"
 #include "Editor.h"
@@ -1215,6 +1216,33 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 				},
 				GraphScope() },
 
+			// The editor places as many events for one key as asked, and each one binds, so the label may repeat.
+			{ TEXT("two key events for the same key"), TEXT(
+				"(event `Key|F5`\n"
+				"  (params (Key :type \"Key Structure\"))\n"
+				"  (:`Pressed`\n"
+				"    (`KismetSystemLibrary.PrintString` \"first\")))\n"
+				"\n"
+				"(event `Key|F5`\n"
+				"  (params (Key :type \"Key Structure\"))\n"
+				"  (:`Released`\n"
+				"    (`KismetSystemLibrary.PrintString` \"second\")))\n"), true, WholeGraph,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					int32 KeyNodes = 0;
+					for (UEdGraphNode* Node : PageNodes(*Result.Asset))
+					{
+						if (const UK2Node_InputKey* KeyNode = Cast<UK2Node_InputKey>(Node))
+						{
+							Test.TestEqual(TEXT("each node binds F5"), KeyNode->InputKey.GetFName(), FName(TEXT("F5")));
+							Test.TestFalse(TEXT("without modifiers"), KeyNode->bControl || KeyNode->bAlt || KeyNode->bShift || KeyNode->bCommand);
+							++KeyNodes;
+						}
+					}
+					Test.TestEqual(TEXT("two F5 nodes"), KeyNodes, 2);
+				},
+				GraphScope() },
+
 			// Operator sugar with a promotable form creates the promotable operator node, never a plain call.
 			{ TEXT("promotable operator sugar creating promotable operator nodes"), TEXT(
 				"(event `DslPromotable`\n"
@@ -1476,6 +1504,59 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 		AfterEach([this]()
 		{
 			Temp.Release();
+		});
+
+		// A declaration gets the toolset's type refusals, in its wording, before anything is written.
+		It(TEXT("refuses a declared type the toolset refuses"), [this]()
+		{
+			const TPair<const TCHAR*, const TCHAR*> Cases[] = {
+				{ TEXT("a local set of Boolean"), TEXT("(fn `DslTyped` (locals (S :type \"Set of Boolean\")))\n") },
+				{ TEXT("a param set of Text"), TEXT("(fn `DslTyped` (params (K :type \"Set of Text\")))\n") },
+			};
+			for (int32 Index = 0; Index < UE_ARRAY_COUNT(Cases); ++Index)
+			{
+				const TPair<const TCHAR*, const TCHAR*>& Case = Cases[Index];
+				UBlueprint* Blueprint = Temp.Make(TEXT("DslSignatures"), *FString::Printf(TEXT("RefusedType%d"), Index));
+				AddOwnFunction(*Blueprint, TEXT("DslTyped"), TEXT("Test"));
+				FKismetEditorUtilities::CompileBlueprint(Blueprint);
+				const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, Case.Value, TEXT("DslTyped"));
+				const FString Message = Written.HasError() ? Written.GetError().FormatForModel() : FString();
+				const UK2Node_FunctionEntry* Entry = FunctionEntryOf(*Blueprint, TEXT("DslTyped"));
+				AddInfo(FString::Printf(TEXT("%s: refused %d, Blueprint status %d, params %d, locals %d, message: %s"), Case.Key,
+					Written.HasError() ? 1 : 0, static_cast<int32>(Blueprint->Status), Entry ? Entry->UserDefinedPins.Num() : -1,
+					Entry ? Entry->LocalVariables.Num() : -1, *Message));
+				TestTrue(FString::Printf(TEXT("%s: the refusal is the type refusal (got: %s)"), Case.Key, *Message),
+					TestKit::HasErrorCode(Message, BlueprintDsl::ErrorCodes::TypeMetaNotApplicable));
+				TestTrue(FString::Printf(TEXT("%s: the toolset's wording (got: %s)"), Case.Key, *Message),
+					Message.Contains(TEXT("and it can't be. Use an Array"), ESearchCase::CaseSensitive));
+				TestTrue(FString::Printf(TEXT("%s: nothing was declared"), Case.Key),
+					Entry && Entry->UserDefinedPins.IsEmpty() && Entry->LocalVariables.IsEmpty());
+				TestTrue(FString::Printf(TEXT("%s: the Blueprint is not left in error"), Case.Key), Blueprint->Status != BS_Error);
+				Temp.Release();
+			}
+		});
+
+		// A live type the toolset would refuse is kept however the declaration spells it.
+		It(TEXT("keeps a live type that is not a Blueprint type when the declaration spells it another way"), [this]()
+		{
+			const TCHAR* const Spellings[] = { TEXT("NavAgentSelector Structure"), TEXT("/Script/Engine.NavAgentSelector Structure") };
+			for (int32 Index = 0; Index < UE_ARRAY_COUNT(Spellings); ++Index)
+			{
+				UBlueprint* Blueprint = Temp.Make(TEXT("DslSignatures"), *FString::Printf(TEXT("LiveSpelling%d"), Index));
+				AddOwnFunction(*Blueprint, TEXT("DslTyped"), TEXT("Test"));
+				FEdGraphPinType SelectorType;
+				SelectorType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+				SelectorType.PinSubCategoryObject = FNavAgentSelector::StaticStruct();
+				AddLocal(*Blueprint, TEXT("DslTyped"), TEXT("Selector"), SelectorType);
+				FKismetEditorUtilities::CompileBlueprint(Blueprint);
+				const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint,
+					FString::Printf(TEXT("(fn `DslTyped` (locals (Selector :type \"%s\")))\n"), Spellings[Index]), TEXT("DslTyped"));
+				const FString Message = Written.HasError() ? Written.GetError().FormatForModel() : FString();
+				TestFalse(FString::Printf(TEXT("%s: the declaration is accepted (got: %s)"), Spellings[Index], *Message), Written.HasError());
+				const FBPVariableDescription* Selector = LocalOf(*Blueprint, TEXT("DslTyped"), TEXT("Selector"));
+				TestTrue(FString::Printf(TEXT("%s: the local keeps its type"), Spellings[Index]), Selector && Selector->VarType == SelectorType);
+				Temp.Release();
+			}
 		});
 
 		/** Some types read back in a spelling other than the one they were declared with, so a write that
@@ -1917,6 +1998,46 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 			if (TestFalse(TEXT("the second write succeeds"), Again.HasError()))
 			{
 				TestEqual(TEXT("a second round trip is stable"), ReadEventGraph(*this, *Child), Doc);
+			}
+		});
+
+		It(TEXT("writing an event with a spelled enabled state claims its ghost"), [this]()
+		{
+			for (const TPair<const TCHAR*, ENodeEnabledState>& State : {
+				TPair<const TCHAR*, ENodeEnabledState>(TEXT("Disabled"), ENodeEnabledState::Disabled),
+				TPair<const TCHAR*, ENodeEnabledState>(TEXT("DevelopmentOnly"), ENodeEnabledState::DevelopmentOnly) })
+			{
+				// Each state starts from a fresh child; the Blueprints share their package names.
+				Temp.Release();
+				UBlueprint* Child = MakeChildWithGhostOverride(Temp, *this);
+				if (!Child)
+				{
+					return;
+				}
+				const FString Doc = FString::Printf(TEXT("(event `self.ReceiveBeginPlay` :!enabledstate %s\n  (`KismetSystemLibrary.PrintString` \"hi\"))\n"), State.Key);
+				const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Child, Doc, GraphScope());
+				if (!TestFalse(FString::Printf(TEXT("%s: the write succeeds (got: %s)"), State.Key, Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError()))
+				{
+					continue;
+				}
+				const TArray<UK2Node_Event*> Events = EventsOf(*Child).FilterByPredicate([](const UK2Node_Event* Event)
+				{
+					return Event->EventReference.GetMemberName() == FName(TEXT("ReceiveBeginPlay"));
+				});
+				if (TestEqual(FString::Printf(TEXT("%s: one BeginPlay event"), State.Key), Events.Num(), 1))
+				{
+					TestEqual(FString::Printf(TEXT("%s: the event takes the spelled state"), State.Key), Events[0]->GetDesiredEnabledState(), State.Value);
+					TestFalse(FString::Printf(TEXT("%s: the event is no longer a placeholder"), State.Key), Events[0]->IsAutomaticallyPlacedGhostNode());
+					TestTrue(FString::Printf(TEXT("%s: the placeholder's comment is cleared"), State.Key), Events[0]->NodeComment.IsEmpty());
+				}
+				TestEqual(FString::Printf(TEXT("%s: no node calls the parent's BeginPlay"), State.Key), CallParentCount(*Child), 0);
+				const FString Read = ReadEventGraph(*this, *Child);
+				TestEqual(FString::Printf(TEXT("%s: the read spells the written text"), State.Key), Read, Doc);
+				const TValueOrError<FGraphDslResult, FGraphDslError> Again = WriteDoc(*Child, Read, GraphScope());
+				if (TestFalse(FString::Printf(TEXT("%s: the second write succeeds"), State.Key), Again.HasError()))
+				{
+					TestEqual(FString::Printf(TEXT("%s: a second round trip is stable"), State.Key), ReadEventGraph(*this, *Child), Doc);
+				}
 			}
 		});
 

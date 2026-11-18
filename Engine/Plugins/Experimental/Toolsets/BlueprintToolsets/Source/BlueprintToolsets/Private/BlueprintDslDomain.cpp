@@ -4,6 +4,7 @@
 
 #include "BlueprintDslDocs.h"
 #include "BlueprintDslDomainInternal.h"
+#include "BlueprintDslGraphForms.h"
 
 #include "BlueprintDslLayout.h"
 #include "BlueprintDslLower.h"
@@ -53,8 +54,10 @@ namespace UE::GraphDsl::BlueprintDsl
 			const ULevelScriptBlueprint* LevelScript = World->PersistentLevel->GetLevelScriptBlueprint(/*bDontCreate*/ true);
 			const FString LevelScriptPath = LevelScript ? LevelScript->GetPathName() : FString::Printf(TEXT("%s.%s"),
 				*World->PersistentLevel->GetPathName(), *FPackageName::GetShortName(World->GetPackage()->GetFName().GetPlainNameString()));
-			OutError = FGraphDslError::Make(ErrorCodes::WrongAssetClass, EGraphDslErrorKind::BadArgs, FString::Printf(
-				TEXT("\"%s\" is a map; its Level Blueprint is at '%s'."), *World->GetPathName(), *LevelScriptPath));
+			OutError = FGraphDslError::Make(ErrorCodes::WrongAssetClass, EGraphDslErrorKind::BadArgs, LevelScript
+				? FString::Printf(TEXT("\"%s\" is a map; its Level Blueprint is at '%s'."), *World->GetPathName(), *LevelScriptPath)
+				: FString::Printf(TEXT("\"%s\" is a map that has no Level Blueprint yet. Create it in the editor with Open Level Blueprint ")
+					TEXT("(the Blueprints menu of the level editor toolbar); it will then be at '%s'."), *World->GetPathName(), *LevelScriptPath));
 			return nullptr;
 		}
 		if (const FString Reason = Asset ? UE::BlueprintDsl::GetAssetClassRefusalReason(Asset->GetClass()) : FString(); Asset && !Reason.IsEmpty())
@@ -80,14 +83,6 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			OutError = FGraphDslError::Make(ErrorCodes::LevelNotOpen, EGraphDslErrorKind::BadArgs, FString::Printf(
 				TEXT("\"%s\" belongs to a level that isn't open in the editor; open the map first."),
-				*Blueprint->GetName()));
-			return nullptr;
-		}
-		// Macro libraries contain only macro graphs, which the DSL cannot represent.
-		if (Blueprint->BlueprintType == BPTYPE_MacroLibrary)
-		{
-			OutError = FGraphDslError::Make(ErrorCodes::MacroLibraryUnsupported, EGraphDslErrorKind::BadArgs, FString::Printf(
-				TEXT("\"%s\" is a macro library; macro graphs have no Graph DSL representation."),
 				*Blueprint->GetName()));
 			return nullptr;
 		}
@@ -296,13 +291,15 @@ namespace UE::GraphDsl::BlueprintDsl
 		Info.DomainName = TEXT("blueprint");
 		Info.AssetClasses = UE::BlueprintDsl::GetServedBlueprintClasses();
 		// Entries are keyed by head and name; statement-body edits require a full rebuild.
-		Info.ContainerHeads = { TEXT("event"), TEXT("fn") };
-		Info.Vocabulary = { TEXT("event"), TEXT("fn") };
+		Info.ContainerHeads = { TEXT("event"), TEXT("fn"), MacroHead, CollapsedHead };
+		Info.Vocabulary = { TEXT("event"), TEXT("fn"), MacroHead, CollapsedHead };
 		Info.MetaKeywords = Meta::Keywords();
 		Info.AcceptedCoreMetaKeywords = { TEXT("pos"), TEXT("pinned") };
 		Info.bExecStatementBodies = true;
 		// A changed entry keeps the nodes of the statements it keeps; see LowerEntryMatched.
 		Info.bStatementMatching = true;
+		// (`Timeline|Name` :!delete) and the other anchored kinds remove the node they name; see ProcessAnchorDelete.
+		Info.bStatementDeleteForms = true;
 		Info.DialectDocs = UsageDocs();
 		// Blueprint layout handles execution flow and authored :!pos values.
 		Info.bDomainOwnsLayout = true;
@@ -374,7 +371,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		bool EntryFormsOf(const TArray<FDslForm>& Forms, TArray<Forms::FDslDocument>& OutEntries, FGraphDslError& OutError)
 		{
 			// An event the editor lets a graph hold more than once may repeat; each occurrence is its own node.
-			return Forms::PartitionDocuments(Forms, { TEXT("event"), TEXT("fn") },
+			return Forms::PartitionDocuments(Forms, { TEXT("event"), TEXT("fn"), MacroHead, CollapsedHead },
 				[](const FString& Head, const FString& Name)
 				{
 					return Head.Equals(TEXT("event"), ESearchCase::CaseSensitive) && IsRepeatableEntryLabel(Name);
@@ -389,6 +386,21 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				const FBlueprintDslNodeInfo Info = Ops.GetNodeInfo(Node);
 				if (IsEntryNode(Info))
+				{
+					Labels.Add(EntryLabelFor(Info));
+				}
+			}
+			return Labels;
+		}
+
+		// The labels of Graph's events, leaving out a macro's or collapsed graph's entry tunnel, which only its own head names.
+		TArray<FString> EventLabelsIn(FBlueprintDslOps& Ops, UEdGraph* Graph)
+		{
+			TArray<FString> Labels;
+			for (UEdGraphNode* Node : Ops.GetNodes(Graph))
+			{
+				const FBlueprintDslNodeInfo Info = Ops.GetNodeInfo(Node);
+				if (IsEntryNode(Info) && !IsTunnelEntryInfo(Info))
 				{
 					Labels.Add(EntryLabelFor(Info));
 				}
@@ -439,6 +451,48 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	namespace
 	{
+		// The macro or collapsed graph a (macro ...) or (collapsed ...) entry names; null with OutError set when there is none.
+		UEdGraph* FindTunnelGraphIn(const TArray<FBlueprintDslGraphInfo>& Infos, const Forms::FDslDocument& Entry, FGraphDslError& OutError)
+		{
+			const bool bMacro = Entry.Head.Equals(MacroHead, ESearchCase::CaseSensitive);
+			TArray<FString> Available;
+			for (const FBlueprintDslGraphInfo& Info : Infos)
+			{
+				if (bMacro ? Info.bMacroGraph : Info.bCollapsedGraph)
+				{
+					if (Names::EqualsNoCase(Info.Name, Entry.Name))
+					{
+						return Info.Graph;
+					}
+					Available.Add(Info.Name);
+				}
+			}
+			const TCHAR* What = bMacro ? TEXT("macro") : TEXT("collapsed graph");
+			OutError = FGraphDslError::Make(ErrorCodes::TunnelGraphMissing, EGraphDslErrorKind::ApplyFailed, FString::Printf(
+				TEXT("(%s %s ...): this Blueprint has no %s named \"%s\"; create it in the Blueprint editor first. Available: %s"),
+				*Entry.Head, *Entry.Name, What, *Entry.Name, *NameListText(Available)), Entry.Name, Entry.Form->Line);
+			return nullptr;
+		}
+
+		/** The refusal for an fn entry that names a macro or collapsed graph, by name or by the graph its scope selects:
+		 *  those graphs read and write under their own heads. False if the graph is neither. */
+		bool FindFnOnTunnelGraphMessage(const TArray<FBlueprintDslGraphInfo>& Infos, const UEdGraph* ScopeGraph, const FString& Name,
+			FString& OutMessage)
+		{
+			for (const FBlueprintDslGraphInfo& Info : Infos)
+			{
+				const bool bNamed = ScopeGraph ? Info.Graph == ScopeGraph : Names::EqualsNoCase(Info.Name, Name);
+				if (bNamed && (Info.bMacroGraph || Info.bCollapsedGraph))
+				{
+					OutMessage = FString::Printf(TEXT("Graph \"%s\" is a %s, not a function graph; write its entry as (%s `%s` ...)."),
+						*Info.Name, Info.bMacroGraph ? TEXT("macro graph") : TEXT("collapsed graph"),
+						Info.bMacroGraph ? MacroHead : CollapsedHead, *Info.Name);
+					return true;
+				}
+			}
+			return false;
+		}
+
 		FString TargetGraphNamesRepr(const TArray<FBlueprintDslGraphInfo>& Infos)
 		{
 			TArray<FString> Names;
@@ -644,8 +698,38 @@ namespace UE::GraphDsl::BlueprintDsl
 			const TArray<FLowerJob>& Plan, TArray<FString>& OutWarnings, FGraphDslError& OutError,
 			bool* bOutScopedEntryOverlap = nullptr, TArray<UEdGraphNode*>* OutCreated = nullptr)
 		{
+			/** Every graph of the plan is recorded first, so a collapsed node's delete sees a later job's graph too. The
+			 *  mutation keeps the set across the per-entry lowers of one Edit; a direct call outside one keeps its own. */
+			TSet<FString> LocalWrittenGraphPaths;
+			TSet<FString>* MutationWrittenGraphPaths = FBlueprintDslDomain::Get().FindWrittenGraphPaths(Asset);
+			TSet<FString>& WrittenGraphPaths = MutationWrittenGraphPaths ? *MutationWrittenGraphPaths : LocalWrittenGraphPaths;
+			for (const FLowerJob& Job : Plan)
+			{
+				WrittenGraphPaths.Add(Job.Graph->GetPathName());
+			}
 			// Lowering may compile and reset entries that are not part of this write.
 			const TArray<TPair<UEdGraphNode*, FIntPoint>> EntrySnapshot = SnapshotEntryPositions(Ops, Asset);
+			// Each free-standing box the graphs hold before the write, with its entry and its offset from it, so it moves with that entry.
+			struct FHeldFreeBox
+			{
+				UEdGraphNode* Box = nullptr;
+				UEdGraphNode* Entry = nullptr;
+				FIntPoint Offset;
+			};
+			TArray<FHeldFreeBox> HeldFreeBoxes;
+			for (const FLowerJob& Job : Plan)
+			{
+				const TArray<UEdGraphNode*> GraphNodes = Ops.GetNodes(Job.Graph);
+				const TArray<UEdGraphNode*> BodyEntries = FreeCommentBoxEntries(Ops, Job.Graph);
+				for (UEdGraphNode* Box : Ops.ListCommentBoxes(Job.Graph))
+				{
+					UEdGraphNode* Owner = IsFreeCommentBox(Box, GraphNodes) ? FreeCommentBoxEntry(Box, BodyEntries) : nullptr;
+					if (Owner && Job.Claims == nullptr)
+					{
+						HeldFreeBoxes.Add({ Box, Owner, FIntPoint(Box->NodePosX - Owner->NodePosX, Box->NodePosY - Owner->NodePosY) });
+					}
+				}
+			}
 
 			struct FLayoutJob
 			{
@@ -676,6 +760,8 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 			TArray<TPair<UEdGraphNode*, FIntPoint>> Placed;
 			TArray<FLayoutJob> LayoutJobs;
+			// Free-standing boxes with their entries, placed once the entries have their final positions.
+			TArray<TPair<UEdGraphNode*, UEdGraphNode*>> FreeBoxes;
 			for (const FLowerJob& Job : Plan)
 			{
 				FLayoutJob LayoutJob;
@@ -695,6 +781,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				Setup.bWithGrowPin = true;
 				Setup.bWithCreateDelegate = true;
 				Setup.StatementClaims = Job.Claims;
+				Setup.WrittenGraphPaths = &WrittenGraphPaths;
 				const TArray<UEdGraphNode*> NodesBefore = ObjectPtrDecay(Job.Graph->Nodes);
 				FBlueprintDslLower Lower(Setup);
 				if (!Lower.LowerForms(Job.Forms, Job.EntryName, OutError))
@@ -707,11 +794,14 @@ namespace UE::GraphDsl::BlueprintDsl
 				}
 				OutWarnings.Append(Lower.Warnings);
 				Placed.Append(Lower.PlacedEntries);
+				FreeBoxes.Append(Lower.FreeBoxes);
 				for (const TPair<UEdGraphNode*, FIntPoint>& Entry : Lower.PlacedEntries)
 				{
 					LayoutJob.Written.Add(Entry.Key);
 				}
 				LayoutJob.Pinned = Lower.AuthoredPosPaths;
+				// What the text does not show keeps its place.
+				LayoutJob.Pinned.Append(Lower.UnreadPaths);
 				if (Job.Claims != nullptr)
 				{
 					// Held nodes stay where they are; the caller places the created ones beside their neighbours, except where the text authors a position.
@@ -719,7 +809,8 @@ namespace UE::GraphDsl::BlueprintDsl
 					{
 						for (UEdGraphNode* Node : Job.Graph->Nodes)
 						{
-							if (Node && !NodesBefore.Contains(Node) && !Lower.AuthoredPosPaths.Contains(Node->GetPathName()))
+							if (Node && !NodesBefore.Contains(Node) && !Lower.AuthoredPosPaths.Contains(Node->GetPathName())
+								&& !Lower.FreeBoxes.ContainsByPredicate([Node](const TPair<UEdGraphNode*, UEdGraphNode*>& Free) { return Free.Key == Node; }))
 							{
 								OutCreated->Add(Node);
 							}
@@ -767,6 +858,37 @@ namespace UE::GraphDsl::BlueprintDsl
 					}
 				}
 			}
+
+			// A box the write kept moves with its entry, which the layout may have moved, so it stays that entry's.
+			for (const FHeldFreeBox& Held : HeldFreeBoxes)
+			{
+				UEdGraph* Graph = Held.Box->GetGraph();
+				const FIntPoint Moved(Held.Entry->NodePosX + Held.Offset.X, Held.Entry->NodePosY + Held.Offset.Y);
+				if (Graph && Graph->Nodes.Contains(Held.Box) && Graph->Nodes.Contains(Held.Entry)
+					&& (Held.Box->NodePosX != Moved.X || Held.Box->NodePosY != Moved.Y))
+				{
+					Held.Box->Modify();
+					Held.Box->NodePosX = Moved.X;
+					Held.Box->NodePosY = Moved.Y;
+				}
+			}
+			// Free-standing boxes the write created go beside their entries, which now sit where the layout put them.
+			TMap<UEdGraphNode*, TArray<UEdGraphNode*>> FreeBoxesByEntry;
+			for (const TPair<UEdGraphNode*, UEdGraphNode*>& Free : FreeBoxes)
+			{
+				FreeBoxesByEntry.FindOrAdd(Free.Value).Add(Free.Key);
+			}
+			for (const TPair<UEdGraphNode*, TArray<UEdGraphNode*>>& Pair : FreeBoxesByEntry)
+			{
+				if (!PlaceFreeCommentBoxes(Ops, Pair.Value[0]->GetGraph(), *Pair.Key, Pair.Value))
+				{
+					OutError = FGraphDslError::Make(ErrorCodes::CommentBoxFailed, EGraphDslErrorKind::ApplyFailed, FString::Printf(
+						TEXT("no room for a free-standing comment box under entry \"%s\": every slot beside it overlaps another box,")
+						TEXT(" encloses a node or sits nearer to another entry; move the entries apart and write again"),
+						*Ops.GetNodeInfo(Pair.Key).Title));
+					return false;
+				}
+			}
 			return true;
 		}
 
@@ -804,9 +926,12 @@ namespace UE::GraphDsl::BlueprintDsl
 					}
 					else
 					{
+						// A macro's or collapsed graph's own entry is named by its graph, which may also hold events.
+						UEdGraphNode* EntryNode = EntryNodeByLabel(Ops, Graph, Label);
+						const bool bTunnelEntry = EntryNode && IsTunnelEntryInfo(Ops.GetNodeInfo(EntryNode));
 						Warnings.Add(UpsertKeptWarning(
 							FString::Printf(TEXT("entry \"%s\" in graph \"%s\""), *Label, *Graph->GetName()),
-							Head, Label));
+							bTunnelEntry ? TunnelEntryHead(*Graph) : Head, Label));
 					}
 				}
 			}
@@ -835,13 +960,19 @@ namespace UE::GraphDsl::BlueprintDsl
 		TArray<UEdGraph*> WarnGraphs;
 		if (Scope.IsEmpty())
 		{
-			// Functions target their graph; events stay on their page or use the first page.
+			/** Functions, macros and collapsed graphs target their graph; events stay on their page, which can
+			 *  be a collapsed graph, or use the first page. */
 			TArray<const FBlueprintDslGraphInfo*> Pages;
+			TArray<const FBlueprintDslGraphInfo*> EventHolders;
 			for (const FBlueprintDslGraphInfo& Info : Infos)
 			{
-				if (!Info.bFunctionGraph)
+				if (!Info.bFunctionGraph && !Info.bMacroGraph && !Info.bCollapsedGraph)
 				{
 					Pages.Add(&Info);
+				}
+				if (!Info.bFunctionGraph && !Info.bMacroGraph)
+				{
+					EventHolders.Add(&Info);
 				}
 			}
 			TMap<FString, int32> JobIndexByPath;
@@ -867,7 +998,8 @@ namespace UE::GraphDsl::BlueprintDsl
 					if (!Graph)
 					{
 						FString UnsupportedMessage;
-						if (FindUnsupportedGraphMessage(*CastChecked<UBlueprint>(Asset), Infos, Entry.Name, UnsupportedMessage))
+						if (FindFnOnTunnelGraphMessage(Infos, /*ScopeGraph*/ nullptr, Entry.Name, UnsupportedMessage)
+							|| FindUnsupportedGraphMessage(*CastChecked<UBlueprint>(Asset), Infos, Entry.Name, UnsupportedMessage))
 						{
 							OutError = FGraphDslError::Make(ErrorCodes::UnsupportedGraph, EGraphDslErrorKind::ApplyFailed,
 								FString::Printf(TEXT("(fn %s ...): %s"), *Entry.Name, *UnsupportedMessage), Entry.Name, Entry.Form->Line);
@@ -877,6 +1009,15 @@ namespace UE::GraphDsl::BlueprintDsl
 						OutError = FGraphDslError::Make(ErrorCodes::FnGraphMissing, EGraphDslErrorKind::ApplyFailed, FString::Printf(
 							TEXT("(fn %s ...): no function graph named \"%s\" exists in this Blueprint. Create the function first. Graphs: %s"),
 							*Entry.Name, *Entry.Name, *TargetGraphNamesRepr(Infos)), Entry.Name, Entry.Form->Line);
+						return false;
+					}
+					AddToPlan(Graph, *Entry.Form);
+				}
+				else if (IsTunnelEntryHead(Entry.Head))
+				{
+					UEdGraph* Graph = FindTunnelGraphIn(Infos, Entry, OutError);
+					if (!Graph)
+					{
 						return false;
 					}
 					AddToPlan(Graph, *Entry.Form);
@@ -892,9 +1033,9 @@ namespace UE::GraphDsl::BlueprintDsl
 					}
 					// The page of each node the label names, in read order; the k-th occurrence of a repeatable label goes to the k-th.
 					TArray<UEdGraph*> Owners;
-					for (const FBlueprintDslGraphInfo* Page : Pages)
+					for (const FBlueprintDslGraphInfo* Page : EventHolders)
 					{
-						for (const FString& Label : EntryLabelsIn(*Ops, Page->Graph))
+						for (const FString& Label : EventLabelsIn(*Ops, Page->Graph))
 						{
 							if (Names::EqualsNoCase(Label, Entry.Name))
 							{
@@ -932,6 +1073,13 @@ namespace UE::GraphDsl::BlueprintDsl
 			Job.Graph = Graph;
 			for (const Forms::FDslDocument& EntryRef : Entries)
 			{
+				FString TunnelMessage;
+				if (EntryRef.Head.Equals(TEXT("fn"), ESearchCase::CaseSensitive) && FindFnOnTunnelGraphMessage(Infos, Graph, EntryRef.Name, TunnelMessage))
+				{
+					OutError = FGraphDslError::Make(ErrorCodes::UnsupportedGraph, EGraphDslErrorKind::ApplyFailed,
+						FString::Printf(TEXT("(fn %s ...): %s"), *EntryRef.Name, *TunnelMessage), EntryRef.Name, EntryRef.Form->Line);
+					return false;
+				}
 				Job.Forms.Add(*EntryRef.Form);
 			}
 			Job.EntryName = Entry;
@@ -993,12 +1141,27 @@ namespace UE::GraphDsl::BlueprintDsl
 				return EBpLowerEntryStatus::Failed;
 			}
 			Graph = Targets[0].Key;
+			FString TunnelMessage;
+			if (EntryRef.Head.Equals(TEXT("fn"), ESearchCase::CaseSensitive) && FindFnOnTunnelGraphMessage(Infos, Graph, EntryRef.Name, TunnelMessage))
+			{
+				OutError = FGraphDslError::Make(ErrorCodes::UnsupportedGraph, EGraphDslErrorKind::ApplyFailed,
+					FString::Printf(TEXT("(fn %s ...): %s"), *EntryRef.Name, *TunnelMessage), EntryRef.Name, EntryRef.Form->Line);
+				return EBpLowerEntryStatus::Failed;
+			}
 			/** An entry scope admits only its own entry. Any other entry goes to the whole-document lower,
 			 *  which refuses it as it would without this per-entry rewrite. */
 			FGraphDslError DiscardedError;
 			if (Segments.Num() > 1 && Forms::MatchScopedDocument(Entries, Scope, Segments[1], FString(), DiscardedError) == nullptr)
 			{
 				return EBpLowerEntryStatus::NotImplemented;
+			}
+		}
+		else if (IsTunnelEntryHead(EntryRef.Head))
+		{
+			Graph = FindTunnelGraphIn(Infos, EntryRef, OutError);
+			if (!Graph)
+			{
+				return EBpLowerEntryStatus::Failed;
 			}
 		}
 		else if (EntryRef.Head.Equals(TEXT("fn"), ESearchCase::CaseSensitive))
@@ -1008,7 +1171,8 @@ namespace UE::GraphDsl::BlueprintDsl
 			if (!Graph)
 			{
 				FString UnsupportedMessage;
-				if (FindUnsupportedGraphMessage(*CastChecked<UBlueprint>(Asset), Infos, EntryRef.Name, UnsupportedMessage))
+				if (FindFnOnTunnelGraphMessage(Infos, /*ScopeGraph*/ nullptr, EntryRef.Name, UnsupportedMessage)
+					|| FindUnsupportedGraphMessage(*CastChecked<UBlueprint>(Asset), Infos, EntryRef.Name, UnsupportedMessage))
 				{
 					OutError = FGraphDslError::Make(ErrorCodes::UnsupportedGraph, EGraphDslErrorKind::ApplyFailed,
 						FString::Printf(TEXT("(fn %s ...): %s"), *EntryRef.Name, *UnsupportedMessage), EntryRef.Name, EntryRef.Form->Line);
@@ -1028,7 +1192,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				const FBlueprintDslGraphInfo* FirstPage = nullptr;
 				for (const FBlueprintDslGraphInfo& Info : Infos)
 				{
-					if (!Info.bFunctionGraph)
+					if (!Info.bFunctionGraph && !Info.bMacroGraph && !Info.bCollapsedGraph)
 					{
 						FirstPage = &Info;
 						break;
@@ -1080,6 +1244,14 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		FBlueprintDslOps* Ops = &NativeOps();
 		const TArray<FBlueprintDslGraphInfo> Infos = Ops->GetGraphInfos(Asset);
+
+		if (IsTunnelEntryHead(Head))
+		{
+			OutError = FGraphDslError::Make(ErrorCodes::EntryDeleteUnsupported, EGraphDslErrorKind::BadArgs, FString::Printf(
+				TEXT("(%s %s :!delete): macros and collapsed graphs are removed in the Blueprint editor; to empty one, write its entry with no statements."),
+				*Head, *Name));
+			return EGraphDslDeleteEntry::Failed;
+		}
 
 		// Deleting a function removes its graph; scope does not affect function routing.
 		if (Head.Equals(TEXT("fn"), ESearchCase::CaseSensitive))
@@ -1204,6 +1376,19 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 		}
 
+		// The entry's free-standing boxes print in its body, so they go with it.
+		{
+			const TArray<UEdGraphNode*> GraphNodes = Ops->GetNodes(Graph);
+			const TArray<UEdGraphNode*> BodyEntries = FreeCommentBoxEntries(*Ops, Graph);
+			for (UEdGraphNode* Box : Ops->ListCommentBoxes(Graph))
+			{
+				if (IsFreeCommentBox(Box, GraphNodes) && FreeCommentBoxEntry(Box, BodyEntries) == Entry)
+				{
+					Ops->RemoveCommentBox(Box);
+				}
+			}
+		}
+
 		// Delete boxes only when every registered member is deleted.
 		for (UEdGraphNode* Box : Ops->ListCommentBoxes(Graph))
 		{
@@ -1220,6 +1405,11 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		for (const UEdGraphNode* Node : Doomed)
 		{
+			// A collapsed node's graph reads as an entry of its own, so deleting another entry keeps it, as a write that omits it does.
+			if (IsCollapsedAnchor(Node))
+			{
+				continue;
+			}
 			const FBlueprintDslOpResult Result = Ops->DeleteNode(const_cast<UEdGraphNode*>(Node));
 			if (!Result.bSuccess)
 			{
@@ -1239,6 +1429,12 @@ namespace UE::GraphDsl::BlueprintDsl
 		return Scratch && Scratch->LevelActorRefusal.IsSet() ? &Scratch->LevelActorRefusal.GetValue() : nullptr;
 	}
 
+	TSet<FString>* FBlueprintDslDomain::FindWrittenGraphPaths(const UObject* Asset)
+	{
+		FBpMutationScratch* Scratch = FindScratch(Asset);
+		return Scratch ? &Scratch->WrittenGraphPaths : nullptr;
+	}
+
 	void FBlueprintDslDomain::OnBeginMutation(UBlueprint* Blueprint, const FString& Scope)
 	{
 		FBlueprintDslOps* Ops = GranularOps(Blueprint);
@@ -1252,6 +1448,9 @@ namespace UE::GraphDsl::BlueprintDsl
 		if (Blueprint->IsA<ULevelScriptBlueprint>())
 		{
 			TArray<const UEdGraph*> Graphs;
+			// An entry scope writes only what its entry reaches, so only that can drop a reference.
+			TSet<const UEdGraphNode*> EntryScopeNodes;
+			bool bEntryScoped = false;
 			if (Scope.IsEmpty())
 			{
 				for (const FBlueprintDslGraphInfo& GraphInfo : Ops->GetGraphInfos(Blueprint))
@@ -1268,11 +1467,23 @@ namespace UE::GraphDsl::BlueprintDsl
 					for (const TPair<UEdGraph*, FString>& Target : Targets)
 					{
 						Graphs.Add(Target.Key);
+						if (!Target.Value.IsEmpty())
+						{
+							bEntryScoped = true;
+							auto InfoFor = [Ops](const UEdGraphNode* Node)
+							{
+								return Ops->GetNodeInfo(const_cast<UEdGraphNode*>(Node));
+							};
+							for (const UEdGraphNode* Entry : EntryNodesByLabel(*Ops, Target.Key, Target.Value))
+							{
+								EntryScopeNodes.Append(UndirectedReachableNodes(Entry, InfoFor));
+							}
+						}
 					}
 				}
 			}
 			FGraphDslError Refusal;
-			if (!CheckNoLevelActorReferences(Graphs, /*ScopeNodes*/ nullptr, Refusal))
+			if (!CheckNoLevelActorReferences(Graphs, bEntryScoped ? &EntryScopeNodes : nullptr, Refusal))
 			{
 				ScratchFor(Blueprint).LevelActorRefusal = MoveTemp(Refusal);
 				return;
@@ -1325,6 +1536,25 @@ namespace UE::GraphDsl::BlueprintDsl
 				Info.Title, Info.InputPins.Num(), Info.OutputPins.Num(), MaxIn, MaxOut).X;
 		};
 
+		auto Place = [&Ops, &Placed](UEdGraphNode* Node, const TOptional<FIntPoint>& Anchor, int32 AnchorWidth)
+		{
+			Placed.Add(Node);
+			TArray<FIntPoint> Occupied;
+			for (UEdGraphNode* Other : Ops->GetNodes(Node->GetGraph()))
+			{
+				if (Other && Other != Node)
+				{
+					Occupied.Add(Ops->GetNodeInfo(Other).Position);
+				}
+			}
+			const FIntPoint Pos = LayeredLayout::PlaceCreatedNode(Anchor, AnchorWidth, Occupied);
+			Node->Modify();
+			Node->NodePosX = Pos.X;
+			Node->NodePosY = Pos.Y;
+		};
+
+		// A node no placed node feeds, such as a value with only literal inputs, waits to go beside the node it feeds.
+		TArray<UEdGraphNode*> ByConsumer;
 		for (const TWeakObjectPtr<UEdGraphNode>& Weak : Scratch->PendingPlacements)
 		{
 			UEdGraphNode* Node = Weak.Get();
@@ -1338,8 +1568,6 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				continue;
 			}
-			Unplaced.Remove(Node);
-			Placed.Add(Node);
 
 			// Anchor to the rightmost already placed input source.
 			const FBlueprintDslNodeInfo NodeInfo = Ops->GetNodeInfo(Node);
@@ -1361,19 +1589,47 @@ namespace UE::GraphDsl::BlueprintDsl
 					}
 				}
 			}
-
-			TArray<FIntPoint> Occupied;
-			for (UEdGraphNode* Other : GraphNodes)
+			if (!Deepest.IsSet() && NodeInfo.OutputPins.ContainsByPredicate([](const FBlueprintDslPinInfo& Pin) { return !Pin.ConnectedPins.IsEmpty(); }))
 			{
-				if (Other && Other != Node)
+				ByConsumer.Add(Node);
+				continue;
+			}
+			Unplaced.Remove(Node);
+			Place(Node, Deepest, DeepestWidth);
+		}
+
+		// Each waiting node goes below and left of a placed node it feeds; a chain of them places from its consumer back.
+		for (bool bPlacedAny = true; bPlacedAny && !ByConsumer.IsEmpty();)
+		{
+			bPlacedAny = false;
+			for (int32 Index = 0; Index < ByConsumer.Num(); ++Index)
+			{
+				UEdGraphNode* Node = ByConsumer[Index];
+				TOptional<FIntPoint> Consumer;
+				for (const FBlueprintDslPinInfo& Pin : Ops->GetNodeInfo(Node).OutputPins)
 				{
-					Occupied.Add(Ops->GetNodeInfo(Other).Position);
+					for (const FBlueprintDslPinRef& Target : Pin.ConnectedPins)
+					{
+						if (!Consumer.IsSet() && Target.Node && Target.Node != Node && !Unplaced.Contains(Target.Node))
+						{
+							Consumer = Ops->GetNodeInfo(Target.Node).Position;
+						}
+					}
+				}
+				if (Consumer.IsSet())
+				{
+					// PlaceCreatedNode puts a node one column right of its anchor, so anchoring two columns left lands one left.
+					Unplaced.Remove(Node);
+					Place(Node, FIntPoint(Consumer->X - 2 * LayeredLayout::ColumnStride, Consumer->Y + LayeredLayout::RowStride), LayeredLayout::NodeWidth);
+					ByConsumer.RemoveAt(Index--);
+					bPlacedAny = true;
 				}
 			}
-			const FIntPoint Pos = LayeredLayout::PlaceCreatedNode(Deepest, DeepestWidth, Occupied);
-			Node->Modify();
-			Node->NodePosX = Pos.X;
-			Node->NodePosY = Pos.Y;
+		}
+		for (UEdGraphNode* Node : ByConsumer)
+		{
+			Unplaced.Remove(Node);
+			Place(Node, TOptional<FIntPoint>(), LayeredLayout::NodeWidth);
 		}
 
 		// Boxes were sized around their members before placement moved them, so they enclose them where placement left them.

@@ -2,6 +2,7 @@
 
 #include "BlueprintDslRaise.h"
 
+#include "BlueprintDslGraphForms.h"
 #include "BlueprintDslShared.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -238,6 +239,11 @@ namespace UE::GraphDsl::BlueprintDsl
 					State.Headers.Queue(CommentHeaderLines(Box));
 				}
 			}
+			if (SnapFor(Stmt.Node).Kind == EBlueprintDslNodeKind::Exit)
+			{
+				EmitExit(InfoFor(Stmt.Node), Stmt.ArrivalIdx, State);
+				return;
+			}
 			EmitReturn(InfoFor(Stmt.Node), State);
 			return;
 		}
@@ -285,6 +291,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		 *  take named live-pin arguments; the call form is built here and printed by kind below. */
 		const EBpAnchorKind Anchor = Record.Kind == EBlueprintDslNodeKind::Timeline ? EBpAnchorKind::Timeline
 			: Record.Kind == EBlueprintDslNodeKind::AddComponent ? EBpAnchorKind::AddComponent
+			: IsCollapsedAnchor(Stmt.Node) ? EBpAnchorKind::Collapsed
 			: EBpAnchorKind::None;
 		TOptional<FDslForm> AnchorCall;
 		if (Anchor != EBpAnchorKind::None)
@@ -297,6 +304,14 @@ namespace UE::GraphDsl::BlueprintDsl
 				return;
 			}
 			AnchorCall.Emplace(FDslForm::MakeList({ GraphName(AnchorHead(Anchor, Name)) }));
+			// A timeline's tracks print as a section ahead of its pin keywords.
+			FBlueprintDslTimelineTracks Tracks;
+			FDslForm TracksSection;
+			if (Anchor == EBpAnchorKind::Timeline && Setup.Ops->GetTimelineTracks(Stmt.Node, Tracks).bSuccess
+				&& MakeTracksSection(Tracks, TracksSection))
+			{
+				AnchorCall->Items.Add(MoveTemp(TracksSection));
+			}
 			AppendAnchorKeywordArgs(Info, *AnchorCall, State.Bindings);
 			if (bFailed)
 			{
@@ -315,6 +330,11 @@ namespace UE::GraphDsl::BlueprintDsl
 			PrintComposite(Run, Info, State);
 			return;
 		case FBlueprintDslRegionStmt::EKind::Return:
+			if (Record.Kind == EBlueprintDslNodeKind::Exit)
+			{
+				EmitExit(Info, Stmt.ArrivalIdx, State);
+				return;
+			}
 			EmitReturn(Info, State);
 			return;
 		case FBlueprintDslRegionStmt::EKind::Branch:
@@ -679,6 +699,24 @@ namespace UE::GraphDsl::BlueprintDsl
 				Call.TrailingComment = Refs::EncodeNoteText(Info.Note);
 			}
 			State.Emit(MoveTemp(Call));
+		}
+	}
+
+	void FBlueprintDslRaise::EmitExit(const FBlueprintDslNodeInfo& Info, int32 ArrivalIdx, FEmitState& State)
+	{
+		// The arrival index names the exec input a flow enters; INDEX_NONE is the first one.
+		const int32 ArrivalPin = ArrivalIdx == INDEX_NONE ? FirstExecInputIndex(Info) : ArrivalIdx;
+		if (!Info.InputPins.IsValidIndex(ArrivalPin))
+		{
+			Fail(ErrorCodes::InternalInvariant, EGraphDslErrorKind::Internal,
+				TEXT("A flow enters an exit tunnel through no exec input - raise bookkeeping bug."));
+			return;
+		}
+		FDslForm Form = FDslForm::MakeList({ FDslForm::MakeSymbol(ExitHead), FDslForm::MakeExternalName(Info.InputPins[ArrivalPin].Name) });
+		AppendAnchorKeywordArgs(Info, Form, State.Bindings);
+		if (!bFailed)
+		{
+			State.Emit(MoveTemp(Form));
 		}
 	}
 

@@ -409,6 +409,15 @@ public:
 	static UE_API bool CanReparentBlueprint(const UBlueprint* Blueprint, UClass* NewParentClass);
 
 	/**
+	 * Returns the nearest native class the Blueprint's class derives from, also when its parent class is missing: it is
+	 * taken from the classes last compiled from the Blueprint or, failing that, from the Blueprint's saved asset data.
+	 *
+	 * @param Blueprint			The Blueprint to query
+	 * @return					The native class, or null if it is not known
+	 */
+	static UE_API const UClass* GetLastNativeParentClass(const UBlueprint* Blueprint);
+
+	/**
 	* Gathers any unused blueprint variables and populates the given array of FPropertys
 	*
 	* @param Blueprint			The blueprint to check

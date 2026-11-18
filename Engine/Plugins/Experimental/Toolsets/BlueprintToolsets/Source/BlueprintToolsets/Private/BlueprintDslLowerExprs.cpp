@@ -4,23 +4,28 @@
 
 #include "BlueprintDslLower.h"
 
+#include "BlueprintDslGraphForms.h"
 #include "BlueprintDslShared.h"
 #include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
+#include "Engine/Blueprint.h"
 #include "GraphDsl/DslNames.h"
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/GraphDslPropertyCodec.h"
 #include "GraphDsl/DslOperatorTokens.h"
 #include "GraphDsl/DslValueForms.h"
+#include "K2Node_CallFunction.h"
 #include "K2Node_CastByteToEnum.h"
 #include "K2Node_ClassDynamicCast.h"
 #include "K2Node_DynamicCast.h"
 #include "K2Node_Knot.h"
 #include "K2Node_VariableSet.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/DefaultValueHelper.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::GraphDsl::BlueprintDsl
 {
@@ -131,6 +136,21 @@ namespace UE::GraphDsl::BlueprintDsl
 				return Outs[0];
 			}
 			return PinNamed(Info.OutputPins, OutputDelegatePin);
+		}
+
+		// For an undefined bare name that is a member variable of Graph's Blueprint, how to spell the member; empty otherwise.
+		FString MemberSpellingHint(const FString& Name, const UEdGraph* Graph)
+		{
+			const UBlueprint* Blueprint = Graph ? FBlueprintEditorUtils::FindBlueprintForGraph(Graph) : nullptr;
+			const UClass* Class = Blueprint ? Blueprint->SkeletonGeneratedClass.Get() : nullptr;
+			FString Ignored;
+			const FProperty* Property = Class && UE::BlueprintReferences::CheckNameLength(Name, Ignored)
+				? FindFProperty<FProperty>(Class, FName(*Name)) : nullptr;
+			if (!Property || !Property->HasAnyPropertyFlags(CPF_BlueprintVisible))
+			{
+				return FString();
+			}
+			return FString::Printf(TEXT(". A bare name is a local; \"%s\" is a member variable, read as (`self.%s`)"), *Name, *Name);
 		}
 	}
 
@@ -334,6 +354,239 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 	}
 
+	TOptional<FBlueprintDslPinRef> FBlueprintDslLower::PreEvalArg(const FDslForm& Arg, FBindings& Bindings, FLowerCtx& Ctx)
+	{
+		if (IsExprForm(Arg))
+		{
+			return EvalExpr(Arg, Bindings, Ctx);
+		}
+		if (IsLinksForm(Arg))
+		{
+			TArray<TOptional<FBlueprintDslPinRef>> Outs;
+			for (int32 Index = 1; Index < Arg.Items.Num() && !bFailed; ++Index)
+			{
+				Outs.Add(IsExprForm(Arg.Items[Index]) ? EvalExpr(Arg.Items[Index], Bindings, Ctx) : TOptional<FBlueprintDslPinRef>());
+			}
+			PreLinkSources.Add(&Arg, MoveTemp(Outs));
+		}
+		return {};
+	}
+
+	void FBlueprintDslLower::WireLinks(const FDslForm& Links, const FBlueprintDslPinInfo& Pin, FBindings& Bindings, FLowerCtx& Ctx)
+	{
+		TArray<TOptional<FBlueprintDslPinRef>> PreOuts;
+		const bool bHasPreOuts = PreLinkSources.RemoveAndCopyValue(&Links, PreOuts);
+		if (Links.Items.Num() < 3)
+		{
+			Fail(ErrorCodes::LinksFormInvalid, EGraphDslErrorKind::BadArgs, FString::Printf(
+				TEXT("pin \"%s\": (links ...) takes two or more sources; write a single source without it"), *Pin.Name));
+			return;
+		}
+		for (int32 Index = 1; Index < Links.Items.Num(); ++Index)
+		{
+			const FDslForm& Item = Links.Items[Index];
+			const bool bNamesSource = (IsSymbolForm(Item) && !Item.StringValue.Equals(TEXT("_"), ESearchCase::CaseSensitive)
+					&& !Item.StringValue.Equals(TEXT("null"), ESearchCase::CaseSensitive))
+				|| IsStaleForm(Item) || IsExprForm(Item);
+			if (!bNamesSource)
+			{
+				Fail(ErrorCodes::LinksFormInvalid, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("pin \"%s\": each (links ...) source is a wired value - a bound name, a call, or (stale ...) - not %s"),
+					*Pin.Name, *DescribeForm(Item)));
+				return;
+			}
+		}
+		if (!Setup.Ops->AcceptsSeveralLinks(Pin.PinId))
+		{
+			Fail(ErrorCodes::SeveralLinksRefused, EGraphDslErrorKind::BadArgs, FString::Printf(
+				TEXT("pin \"%s\" holds one link, so it cannot take the %d sources of (links ...); only a call's target pin takes several, running the call once per object"),
+				*Pin.Name, Links.Items.Num() - 1));
+			return;
+		}
+		// The pin's links now, read live: wiring a source can reshape the node.
+		const auto LiveLinks = [this, &Pin]()
+		{
+			const FBlueprintDslNodeInfo Info = OpNodeInfo(ToRawPtr(Pin.PinId.Node));
+			const FBlueprintDslPinInfo* Live = PinNamed(Info.InputPins, Pin.Name);
+			return Live ? Live->ConnectedPins : TArray<FBlueprintDslPinRef>();
+		};
+		const auto SameRef = [](const FBlueprintDslPinRef& A, const FBlueprintDslPinRef& B)
+		{
+			return A.Node == B.Node && A.IndexId == B.IndexId && A.Direction == B.Direction;
+		};
+		/** A pin links to a source once, so a source named twice would wire one link where the text asks for
+		 *  two. A bound name or a pre-evaluated call resolves here; any other call makes a node of its own. */
+		TArray<TPair<FBlueprintDslPinRef, int32>> ResolvedSources;
+		TArray<TPair<FString, int32>> StaleTexts;
+		for (int32 Index = 1; Index < Links.Items.Num(); ++Index)
+		{
+			const FDslForm& Item = Links.Items[Index];
+			int32 Earlier = INDEX_NONE;
+			if (IsStaleForm(Item))
+			{
+				const FString Text = DescribeForm(Item);
+				const TPair<FString, int32>* Same = StaleTexts.FindByPredicate([&Text](const TPair<FString, int32>& Other)
+				{
+					return Other.Key.Equals(Text, ESearchCase::CaseSensitive);
+				});
+				Earlier = Same ? Same->Value : INDEX_NONE;
+				StaleTexts.Emplace(Text, Index);
+			}
+			else
+			{
+				const FBlueprintDslPinRef* Bound = IsSymbolForm(Item) ? Bindings.Find(FDslName(Item.StringValue)) : nullptr;
+				const bool bPreEvaluated = bHasPreOuts && PreOuts.Num() == Links.Items.Num() - 1 && IsExprForm(Item) && PreOuts[Index - 1].IsSet();
+				const FBlueprintDslPinRef* Source = Bound ? Bound : bPreEvaluated ? &PreOuts[Index - 1].GetValue() : nullptr;
+				if (Source)
+				{
+					const TPair<FBlueprintDslPinRef, int32>* Same = ResolvedSources.FindByPredicate([&SameRef, Source](const TPair<FBlueprintDslPinRef, int32>& Other)
+					{
+						return SameRef(Other.Key, *Source);
+					});
+					Earlier = Same ? Same->Value : INDEX_NONE;
+					ResolvedSources.Emplace(*Source, Index);
+				}
+			}
+			if (Earlier != INDEX_NONE)
+			{
+				const FString Repeated = DescribeForm(Item);
+				const FString First = DescribeForm(Links.Items[Earlier]);
+				const FString SameAs = Repeated.Equals(First, ESearchCase::CaseSensitive) ? FString() : FString::Printf(TEXT(" (the same output as %s)"), *First);
+				Fail(ErrorCodes::LinksFormInvalid, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("pin \"%s\": (links ...) repeats the source %s%s, but a pin links to a source once, so the write would make one link where the text asks for two; list each source once"),
+					*Pin.Name, *Repeated, *SameAs));
+				return;
+			}
+		}
+		int32 StaleSources = 0;
+		for (int32 Index = 1; Index < Links.Items.Num(); ++Index)
+		{
+			StaleSources += IsStaleForm(Links.Items[Index]) ? 1 : 0;
+		}
+		FPendingLinksOrder Order;
+		Order.DstNode = ToRawPtr(Pin.PinId.Node);
+		Order.DstPinName = Pin.Name;
+		const int32 LinksBefore = LiveLinks().Num();
+		for (int32 Index = 1; Index < Links.Items.Num() && !bFailed; ++Index)
+		{
+			const FDslForm& Item = Links.Items[Index];
+			const TArray<FBlueprintDslPinRef> Before = StaleSources > 0 ? LiveLinks() : TArray<FBlueprintDslPinRef>();
+			// A form lowered without pre-evaluation evaluates its sources here, after the consumer node.
+			const bool bPreEvaluated = bHasPreOuts && PreOuts.Num() == Links.Items.Num() - 1 && IsExprForm(Item);
+			if (bPreEvaluated)
+			{
+				if (PreOuts[Index - 1].IsSet())
+				{
+					OpConnect(PreOuts[Index - 1].GetValue(), Pin.PinId);
+				}
+			}
+			else
+			{
+				WireArg(Item, Pin, Bindings, Ctx);
+			}
+			if (StaleSources > 0 && !bFailed)
+			{
+				TOptional<FBlueprintDslPinRef>& Source = Order.Sources.AddDefaulted_GetRef();
+				for (const FBlueprintDslPinRef& Linked : IsStaleForm(Item) ? TArray<FBlueprintDslPinRef>() : LiveLinks())
+				{
+					if (!Before.ContainsByPredicate([&SameRef, &Linked](const FBlueprintDslPinRef& Old) { return SameRef(Old, Linked); }))
+					{
+						Source = Linked;
+						break;
+					}
+				}
+			}
+		}
+		/** A source can take the pin from the others, as an array does: it runs the call once per element and holds the
+		 *  pin alone. The text would then lose a source without a word, so the write is refused. */
+		const int32 Wired = LiveLinks().Num() - LinksBefore;
+		if (!bFailed && Wired < Links.Items.Num() - 1 - StaleSources)
+		{
+			Fail(ErrorCodes::SeveralLinksRefused, EGraphDslErrorKind::BadArgs, FString::Printf(
+				TEXT("pin \"%s\" kept %d of the %d sources of (links ...): a source that is an array runs the call once per element and holds the pin alone. Write the array as the pin's only source, or make one array of every target first"),
+				*Pin.Name, Wired, Links.Items.Num() - 1 - StaleSources));
+			return;
+		}
+		if (StaleSources > 0 && !bFailed)
+		{
+			PendingLinksOrders.Add(MoveTemp(Order));
+		}
+	}
+
+	void FBlueprintDslLower::RestoreLinksOrder()
+	{
+		const auto SameRef = [](const FBlueprintDslPinRef& A, const FBlueprintDslPinRef& B)
+		{
+			return A.Node == B.Node && A.IndexId == B.IndexId && A.Direction == B.Direction;
+		};
+		for (const FPendingLinksOrder& Order : PendingLinksOrders)
+		{
+			if (bFailed)
+			{
+				return;
+			}
+			const FBlueprintDslNodeInfo Info = OpNodeInfo(Order.DstNode);
+			const FBlueprintDslPinInfo* Dst = PinNamed(Info.InputPins, Order.DstPinName);
+			if (!Dst)
+			{
+				continue;
+			}
+			// The links no source of the text wired at once came from its stale sources, in the order they were wired.
+			const auto IsImmediate = [&Order, &SameRef](const FBlueprintDslPinRef& Linked)
+			{
+				return Order.Sources.ContainsByPredicate([&SameRef, &Linked](const TOptional<FBlueprintDslPinRef>& Source)
+				{
+					return Source.IsSet() && SameRef(Source.GetValue(), Linked);
+				});
+			};
+			TArray<FBlueprintDslPinRef> Late;
+			for (const FBlueprintDslPinRef& Linked : Dst->ConnectedPins)
+			{
+				if (!IsImmediate(Linked))
+				{
+					Late.Add(Linked);
+				}
+			}
+			TArray<FBlueprintDslPinRef> Wanted;
+			int32 NextLate = 0;
+			for (const TOptional<FBlueprintDslPinRef>& Source : Order.Sources)
+			{
+				if (!Source.IsSet())
+				{
+					if (Late.IsValidIndex(NextLate))
+					{
+						Wanted.Add(Late[NextLate++]);
+					}
+				}
+				else if (Dst->ConnectedPins.ContainsByPredicate([&SameRef, &Source](const FBlueprintDslPinRef& Linked) { return SameRef(Linked, Source.GetValue()); }))
+				{
+					Wanted.Add(Source.GetValue());
+				}
+			}
+			for (; NextLate < Late.Num(); ++NextLate)
+			{
+				Wanted.Add(Late[NextLate]);
+			}
+			bool bInOrder = Wanted.Num() == Dst->ConnectedPins.Num();
+			for (int32 Index = 0; bInOrder && Index < Wanted.Num(); ++Index)
+			{
+				bInOrder = SameRef(Wanted[Index], Dst->ConnectedPins[Index]);
+			}
+			if (bInOrder)
+			{
+				continue;
+			}
+			for (const FBlueprintDslPinRef& Linked : Dst->ConnectedPins)
+			{
+				OpDisconnect(Linked, Dst->PinId);
+			}
+			for (const FBlueprintDslPinRef& Source : Wanted)
+			{
+				OpConnect(Source, Dst->PinId);
+			}
+		}
+	}
+
 	void FBlueprintDslLower::WireWithPre(const FDslForm& Expr, const FBlueprintDslPinInfo& Pin, const TOptional<FBlueprintDslPinRef>& PreOut, FBindings& Bindings, FLowerCtx& Ctx)
 	{
 		// Value forms need the destination pin's type and therefore cannot be pre-evaluated.
@@ -374,6 +627,11 @@ namespace UE::GraphDsl::BlueprintDsl
 		if (PreOut.IsSet())
 		{
 			OpConnect(PreOut.GetValue(), CondPin->PinId);
+		}
+		else if (IsLinksForm(Cond))
+		{
+			Fail(ErrorCodes::SeveralLinksRefused, EGraphDslErrorKind::BadArgs,
+				TEXT("a condition holds one link, so it cannot take the sources of (links ...)"));
 		}
 		else if (IsStaleForm(Cond))
 		{
@@ -475,8 +733,9 @@ namespace UE::GraphDsl::BlueprintDsl
 					return;
 				}
 				const FString Available = BindingKeysRepr(Bindings, /*bSkipUnderscored*/ true);
-				Fail(ErrorCodes::UnknownReference, EGraphDslErrorKind::BadArgs, FString::Printf(TEXT("Undefined variable \"%s\". Available: %s"), *Src.StringValue,
-					*(Available.Equals(TEXT("[]"), ESearchCase::CaseSensitive) ? BindingKeysRepr(Bindings, false) : Available)));
+				Fail(ErrorCodes::UnknownReference, EGraphDslErrorKind::BadArgs, FString::Printf(TEXT("Undefined variable \"%s\". Available: %s%s"), *Src.StringValue,
+					*(Available.Equals(TEXT("[]"), ESearchCase::CaseSensitive) ? BindingKeysRepr(Bindings, false) : Available),
+					*MemberSpellingHint(Src.StringValue, Setup.Graph)));
 				return;
 			}
 			OpConnect(*PinId, Pin.PinId);
@@ -485,6 +744,10 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			// The producer may lower later, so defer this connection.
 			RecordStaleWire(Src, Pin);
+		}
+		else if (IsLinksForm(Src))
+		{
+			WireLinks(Src, Pin, Bindings, Ctx);
 		}
 		else if (IsStringTableForm(Src))
 		{
@@ -704,7 +967,9 @@ namespace UE::GraphDsl::BlueprintDsl
 				TEXT("%s names a node that is already in the graph, which an expression cannot take over"), *TypeId));
 			return nullptr;
 		}
-		const TCHAR* What = Kind == EBpAnchorKind::Timeline ? TEXT("timeline") : TEXT("add-component template");
+		const TCHAR* What = Kind == EBpAnchorKind::Timeline ? TEXT("timeline")
+			: Kind == EBpAnchorKind::Collapsed ? TEXT("collapsed graph")
+			: TEXT("add-component template");
 		if (AnchorName.IsEmpty())
 		{
 			Fail(ErrorCodes::UnknownNodeType, EGraphDslErrorKind::BadArgs, FString::Printf(
@@ -721,7 +986,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				return nullptr;
 			}
-			if (AnchorKindOfClass(Info.NodeClass) != Kind)
+			if ((IsCollapsedAnchor(Node) ? EBpAnchorKind::Collapsed : AnchorKindOfClass(Info.NodeClass)) != Kind)
 			{
 				continue;
 			}
@@ -735,11 +1000,24 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				continue;
 			}
+			if (DeletedAnchors.Contains(Node) && Kind == EBpAnchorKind::AddComponent)
+			{
+				// Another node of the same template may still be free.
+				bAllClaimed = true;
+				continue;
+			}
+			if (DeletedAnchors.Contains(Node))
+			{
+				Fail(ErrorCodes::AnchorDeleteInvalid, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("(%s ...) and (%s %s) cannot both appear in one document; keep the node or delete it."),
+					*TypeId, *TypeId, Meta::DeleteToken));
+				return nullptr;
+			}
 			if (ClaimedAnchors.Contains(Node))
 			{
-				if (Kind == EBpAnchorKind::Timeline)
+				if (Kind == EBpAnchorKind::Timeline || Kind == EBpAnchorKind::Collapsed)
 				{
-					// One statement per node: another flow into the timeline is a goto.
+					// One statement per node: another flow into the timeline or collapsed node is a goto.
 					Fail(ErrorCodes::AnchorRestated, EGraphDslErrorKind::BadArgs, FString::Printf(
 						TEXT("%s already has a statement in this document; enter another of its inputs with (goto _label %s `Pin`)"),
 						*TypeId, Meta::ViaToken));
@@ -774,6 +1052,157 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 		}
 		return Match;
+	}
+
+	bool FBlueprintDslLower::CheckAnchorDeleteHead(const FDslForm& Form)
+	{
+		FString TypeId;
+		FString AnchorName;
+		const EBpAnchorKind Kind = Forms::TryNameText(Form.Items[0], TypeId) ? ParseAnchorHead(TypeId, AnchorName) : EBpAnchorKind::None;
+		if (Kind != EBpAnchorKind::None && !AnchorName.IsEmpty())
+		{
+			return true;
+		}
+		Fail(ErrorCodes::AnchorDeleteInvalid, EGraphDslErrorKind::BadArgs, FString::Printf(
+			TEXT("(%s %s): only an anchored statement takes %s: a timeline (`Timeline|Name`), an add-component call (`AddComponent|Name`) or a collapsed node (`Collapsed|Name`). To remove any other node, leave its statement out of the write."),
+			*DescribeForm(Form.Items[0]), Meta::DeleteToken, Meta::DeleteToken));
+		return false;
+	}
+
+	void FBlueprintDslLower::ProcessAnchorDelete(const FDslForm& Form, const FString* StmtNote)
+	{
+		if (!CheckAnchorDeleteHead(Form))
+		{
+			return;
+		}
+		FString TypeId;
+		FString AnchorName;
+		Forms::TryNameText(Form.Items[0], TypeId);
+		const EBpAnchorKind Kind = ParseAnchorHead(TypeId, AnchorName);
+		if (StmtNote != nullptr)
+		{
+			Diags.Warn(FString::Printf(TEXT("the note \"; %s\" on (%s %s) was dropped with the node"), **StmtNote, *TypeId, Meta::DeleteToken));
+		}
+		UEdGraphNode* Match = nullptr;
+		bool bStated = false;
+		for (UEdGraphNode* Node : OpGetNodes())
+		{
+			const EBpAnchorKind NodeKind = IsCollapsedAnchor(Node) ? EBpAnchorKind::Collapsed : AnchorKindOfClass(OpNodeInfo(Node).NodeClass);
+			if (bFailed)
+			{
+				return;
+			}
+			if (NodeKind != Kind || !AnchorNodeName(Kind, Node).Equals(AnchorName, ESearchCase::CaseSensitive))
+			{
+				continue;
+			}
+			// Each delete takes one node, so two deletes of an add-component template remove two of its nodes.
+			if (DeletedAnchors.Contains(Node))
+			{
+				continue;
+			}
+			if (ClaimedAnchors.Contains(Node))
+			{
+				bStated = true;
+				continue;
+			}
+			Match = Node;
+			break;
+		}
+		if (!Match)
+		{
+			if (bStated)
+			{
+				Fail(ErrorCodes::AnchorDeleteInvalid, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("(%s ...) and (%s %s) cannot both appear in one document; keep the node or delete it."),
+					*TypeId, *TypeId, Meta::DeleteToken));
+				return;
+			}
+			// As with an entry tombstone, the node being gone already is the state the delete asks for.
+			Diags.Warn(FString::Printf(TEXT("(%s %s): no such node in this graph, so nothing was deleted"), *TypeId, Meta::DeleteToken));
+			return;
+		}
+		// A node another entry reaches is that entry's to delete; a node no entry reaches, or one this entry shares, is this one's too.
+		if (UEdGraphNode* Owner = OtherEntryHolding(Match))
+		{
+			Fail(ErrorCodes::AnchorDeleteInvalid, EGraphDslErrorKind::BadArgs, FString::Printf(
+				TEXT("(%s %s) names a node of entry \"%s\", which this entry does not reach. Delete it in that entry's body."),
+				*TypeId, Meta::DeleteToken, *EntryLabelFor(OpNodeInfo(Owner))));
+			return;
+		}
+		if (Kind == EBpAnchorKind::Collapsed && Setup.WrittenGraphPaths != nullptr)
+		{
+			// Removing the node removes its graph and every graph nested in it, so none of them may be one this document writes.
+			TArray<const UEdGraph*> Doomed;
+			if (const UEdGraph* Collapsed = CollapsedGraphOf(Match))
+			{
+				Doomed.Add(Collapsed);
+			}
+			for (int32 Index = 0; Index < Doomed.Num(); ++Index)
+			{
+				const UEdGraph* Graph = Doomed[Index];
+				if (Setup.WrittenGraphPaths->Contains(Graph->GetPathName()))
+				{
+					Fail(ErrorCodes::AnchorDeleteInvalid, EGraphDslErrorKind::BadArgs, Index == 0
+						? FString::Printf(
+							TEXT("(%s %s) and (%s `%s` ...) cannot both appear in one document: deleting the node removes its graph. Keep the collapsed graph or delete its node."),
+							*TypeId, Meta::DeleteToken, CollapsedHead, *AnchorName)
+						: FString::Printf(
+							TEXT("(%s %s) and (%s `%s` ...) cannot both appear in one document: deleting the node removes the collapsed graph `%s` nested in its graph. Keep that graph or delete the node."),
+							*TypeId, Meta::DeleteToken, CollapsedHead, *Graph->GetName(), *Graph->GetName()));
+					return;
+				}
+				for (const UEdGraph* SubGraph : Graph->SubGraphs)
+				{
+					if (SubGraph)
+					{
+						Doomed.AddUnique(SubGraph);
+					}
+				}
+			}
+		}
+		// Not a claim: a comment box open around the statement must not take a node the write removes.
+		DeletedAnchors.Add(Match);
+	}
+
+	UEdGraphNode* FBlueprintDslLower::OtherEntryHolding(UEdGraphNode* Node) const
+	{
+		UEdGraphNode* Other = nullptr;
+		for (const TPair<UEdGraphNode*, TSet<UEdGraphNode*>>& Entry : EntryFootprints)
+		{
+			if (!Entry.Value.Contains(Node))
+			{
+				continue;
+			}
+			if (Entry.Key == CurrentEntryNode)
+			{
+				return nullptr;
+			}
+			Other = Other ? Other : Entry.Key;
+		}
+		return Other;
+	}
+
+	void FBlueprintDslLower::RefuseNestedAnchorDelete(const FDslForm& Form)
+	{
+		Fail(ErrorCodes::AnchorDeleteInvalid, EGraphDslErrorKind::BadArgs, FString::Printf(
+			TEXT("(%s %s) deletes a node only as a statement directly in an entry's body or one of its section bodies, not inside a control-flow body or a value. Put the delete there."),
+			*DescribeForm(Form.Items[0]), Meta::DeleteToken));
+	}
+
+	void FBlueprintDslLower::DeleteAnchors()
+	{
+		/** DeleteNode runs the node's own destroy path: a timeline removes its template through
+		 *  FBlueprintEditorUtils::RemoveTimeline, and a collapsed node removes its graph. */
+		for (UEdGraphNode* Node : DeletedAnchors)
+		{
+			OpDeleteNode(Node);
+			if (bFailed)
+			{
+				return;
+			}
+		}
+		DeletedAnchors.Reset();
 	}
 
 	TSet<UEdGraphNode*> FBlueprintDslLower::DirectedFootprint(UEdGraphNode* Root)
@@ -916,6 +1345,24 @@ namespace UE::GraphDsl::BlueprintDsl
 				return nullptr;
 			}
 			if (bSameNode)
+			{
+				return TakeOver(Node);
+			}
+		}
+		// A class change on a matched statement keeps its node: a claimed node of the kind the form creates takes the new class.
+		for (UEdGraphNode* Node : *ActiveClaims)
+		{
+			if (AdoptedNodes.Contains(Node) || !Setup.Graph->Nodes.Contains(Node))
+			{
+				continue;
+			}
+			const FBlueprintDslBoolResult Retargeted = Setup.Ops->RetargetNodeClass(Node, TypeId, Kind);
+			if (!Retargeted.bSuccess)
+			{
+				Fail(ErrorCodes::NodeCreateFailed, EGraphDslErrorKind::ApplyFailed, Retargeted.Error);
+				return nullptr;
+			}
+			if (Retargeted.bValue)
 			{
 				return TakeOver(Node);
 			}
@@ -1099,11 +1546,26 @@ namespace UE::GraphDsl::BlueprintDsl
 		TMap<FDslName, FDslForm> MetaArgs;
 		TSet<FDslName> SeenKw;
 		TArray<TPair<FString, TArray<FDslForm>>> ExecConts; // (pin name, stmts)
+		// A timeline statement's (tracks ...) section, applied once the statement claims its node.
+		FString TimelineName;
+		const bool bTimelineHead = ParseAnchorHead(TypeId, TimelineName) == EBpAnchorKind::Timeline;
+		const FDslForm* TracksSection = nullptr;
 		int32 Index = 1;
 		while (Index < Items.Num())
 		{
 			const FDslForm& Arg = Items[Index];
-			if (IsExecContForm(Arg))
+			if (bTimelineHead && IsTracksSection(Arg))
+			{
+				if (TracksSection)
+				{
+					Fail(ErrorCodes::TimelineTracksInvalid, EGraphDslErrorKind::BadArgs, FString::Printf(
+						TEXT("(%s ...) carries more than one (tracks ...) section; list every track in one."), *TypeId));
+					return FBlueprintDslNodeInfo();
+				}
+				TracksSection = &Arg;
+				++Index;
+			}
+			else if (IsExecContForm(Arg))
 			{
 				ExecConts.Emplace(Arg.Items[0].KeywordBody(), SliceBody(Arg, 1));
 				++Index;
@@ -1160,7 +1622,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		TArray<TOptional<FBlueprintDslPinRef>> PrePos;
 		for (const FDslForm& Arg : PosArgs)
 		{
-			PrePos.Add(IsExprForm(Arg) ? EvalExpr(Arg, Bindings, Ctx) : TOptional<FBlueprintDslPinRef>());
+			PrePos.Add(PreEvalArg(Arg, Bindings, Ctx));
 			if (bFailed)
 			{
 				return FBlueprintDslNodeInfo();
@@ -1169,8 +1631,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		TMap<FDslName, TOptional<FBlueprintDslPinRef>> PreKw;
 		for (const TPair<FString, FDslForm>& Kw : KwArgs)
 		{
-			PreKw.Add(FDslName(Kw.Key),
-				IsExprForm(Kw.Value) ? EvalExpr(Kw.Value, Bindings, Ctx) : TOptional<FBlueprintDslPinRef>());
+			PreKw.Add(FDslName(Kw.Key), PreEvalArg(Kw.Value, Bindings, Ctx));
 			if (bFailed)
 			{
 				return FBlueprintDslNodeInfo();
@@ -1204,6 +1665,22 @@ namespace UE::GraphDsl::BlueprintDsl
 				return FBlueprintDslNodeInfo();
 			}
 			Node = ClaimAnchorNode(AnchorKind, AnchorName, TypeId);
+			if (Node && TracksSection && !bFailed)
+			{
+				FBlueprintDslTimelineTracks Tracks;
+				FString TracksError;
+				if (!ParseTracksSection(*TracksSection, Tracks, TracksError))
+				{
+					Fail(ErrorCodes::TimelineTracksInvalid, EGraphDslErrorKind::BadArgs, FString::Printf(TEXT("%s: %s"), *TypeId, *TracksError));
+					return FBlueprintDslNodeInfo();
+				}
+				const FBlueprintDslOpResult Applied = Setup.Ops->SetTimelineTracks(Node, Tracks);
+				if (!Applied.bSuccess)
+				{
+					Fail(ErrorCodes::TimelineTracksInvalid, EGraphDslErrorKind::ApplyFailed, FString::Printf(TEXT("%s: %s"), *TypeId, *Applied.Error));
+					return FBlueprintDslNodeInfo();
+				}
+			}
 		}
 		else
 		{
@@ -1249,7 +1726,42 @@ namespace UE::GraphDsl::BlueprintDsl
 		const bool bObjectCast = NodeClassIs(Info.NodeClass, *UK2Node_DynamicCast::StaticClass())
 			|| NodeClassIs(Info.NodeClass, *UK2Node_ClassDynamicCast::StaticClass());
 		const bool bPure = PureMeta.Keyword && PureMeta.bFlag;
-		if (PureMeta.Keyword && !bObjectCast)
+		/** A call takes its function's purity unless :!pure states the other form; omitting it
+		 *  returns a matched node to the function's own. */
+		const UK2Node_CallFunction* Call = TogglableCall(Node);
+		if (Call)
+		{
+			// Continuations need exec pins, which a pure call has none of; the written form is not overridden.
+			if (bPure && !ExecConts.IsEmpty())
+			{
+				Fail(ErrorCodes::PureMetaNotApplicable, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("%s with %s true cannot take (:`%s` ...): a pure call has no exec pins. Drop %s true to call it with exec pins, or drop the continuation and use its value."),
+					*TypeId, Meta::PureToken, *ExecConts[0].Key, Meta::PureToken));
+				return FBlueprintDslNodeInfo();
+			}
+			const bool bWantPure = PureMeta.Keyword ? PureMeta.bFlag : static_cast<bool>(Call->bDefaultsToPureFunc);
+			if (Call->IsNodePure() != bWantPure)
+			{
+				if (!OpSetPurity(Node, bWantPure))
+				{
+					if (!bFailed)
+					{
+						Fail(ErrorCodes::PureMetaNotApplicable, EGraphDslErrorKind::BadArgs, CallNodeRefusesPurityOverride(*Call)
+							? FString::Printf(TEXT("%s cannot take %s %s: this node can't change form between pure and impure, unlike a plain function call. Drop %s from this call"),
+								*TypeId, Meta::PureToken, bWantPure ? TEXT("true") : TEXT("false"), Meta::PureToken)
+							: FString::Printf(TEXT("%s cannot take %s %s: only a call to a function with an output can change form, and a call to an impure function turns pure only when the project allows it. Drop %s from this call"),
+								*TypeId, Meta::PureToken, bWantPure ? TEXT("true") : TEXT("false"), Meta::PureToken));
+					}
+					return FBlueprintDslNodeInfo();
+				}
+				Info = OpNodeInfo(Node);
+				if (bFailed)
+				{
+					return FBlueprintDslNodeInfo();
+				}
+			}
+		}
+		else if (PureMeta.Keyword && !bObjectCast)
 		{
 			// A byte-to-enum cast has only the pure form, so stating it is redundant but true.
 			const bool bByteToEnum = NodeClassIs(Info.NodeClass, *UK2Node_CastByteToEnum::StaticClass());
@@ -1257,7 +1769,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				Fail(ErrorCodes::PureMetaNotApplicable, EGraphDslErrorKind::BadArgs, bByteToEnum
 					? FString::Printf(TEXT("The cast to `%s` is a byte-to-enum cast, which is always pure; drop %s false"), *TypeId, Meta::PureToken)
-					: FString::Printf(TEXT("%s cannot carry %s - only an object or class cast takes %s. Drop %s from this call"), *TypeId, Meta::PureToken, Meta::PureToken, Meta::PureToken));
+					: FString::Printf(TEXT("%s cannot carry %s - only an object or class cast or a function call takes %s. Drop %s from this call"), *TypeId, Meta::PureToken, Meta::PureToken, Meta::PureToken));
 				return FBlueprintDslNodeInfo();
 			}
 		}
@@ -1857,6 +2369,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				Message += FString::Printf(TEXT(". Continuation outputs in scope: %s"), *NameListText(ContVars));
 			}
+			Message += MemberSpellingHint(Expr.StringValue, Setup.Graph);
 			Fail(ErrorCodes::UnknownReference, EGraphDslErrorKind::BadArgs, Message);
 			return {};
 		}
@@ -1866,6 +2379,20 @@ namespace UE::GraphDsl::BlueprintDsl
 			if (Expr.Items.IsEmpty())
 			{
 				Fail(ErrorCodes::EmptyExpression, EGraphDslErrorKind::BadArgs, TEXT("Empty expression ()"));
+				return {};
+			}
+			if (IsAnchorDeleteForm(Expr))
+			{
+				if (CheckAnchorDeleteHead(Expr))
+				{
+					RefuseNestedAnchorDelete(Expr);
+				}
+				return {};
+			}
+			if (IsLinksForm(Expr))
+			{
+				Fail(ErrorCodes::LinksFormInvalid, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("(links ...) wires several sources into one input pin, so it can only be a call argument, not a value: %s"), *DescribeForm(Expr)));
 				return {};
 			}
 			if (IsPinValueForm(Expr))
@@ -2085,7 +2612,11 @@ namespace UE::GraphDsl::BlueprintDsl
 				return; // an operation wrapper failed while applying pinned metadata
 			}
 		}
-		if (bOwnsNode || SpelledState.IsSet())
+		/** A node an edit takes back for a matched statement keeps the state the statement does not spell, and so does the
+		 *  collapsed node of a matched statement, which the statement claims by name rather than takes back. */
+		const bool bKeepsState = !SpelledState.IsSet() && Setup.StatementClaims != nullptr
+			&& (AdoptedNodes.Contains(Node) || (IsCollapsedAnchor(Node) && ActiveClaims != nullptr && ActiveClaims->Contains(Node)));
+		if ((bOwnsNode || SpelledState.IsSet()) && !bKeepsState)
 		{
 			ApplyEnabledState(Node, SpelledState);
 		}
@@ -2105,7 +2636,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		else if (Meta::SpellsEnabledState(*Node))
 		{
 			Node->Modify();
-			Node->SetEnabledState(ENodeEnabledState::Enabled, /*bUserAction*/ false);
+			Node->SetEnabledState(Meta::DefaultEnabledState(*Node), /*bUserAction*/ false);
 		}
 	}
 
@@ -2218,12 +2749,12 @@ namespace UE::GraphDsl::BlueprintDsl
 		TArray<TOptional<FBlueprintDslPinRef>> Pres;
 		for (const FDslForm& Operand : Operands)
 		{
-			Pres.Add(IsExprForm(Operand) ? EvalExpr(Operand, Bindings, Ctx) : TOptional<FBlueprintDslPinRef>());
+			Pres.Add(PreEvalArg(Operand, Bindings, Ctx));
 		}
 		TArray<TOptional<FBlueprintDslPinRef>> KwPres;
 		for (const TPair<FString, FDslForm>& Kw : KwArgs)
 		{
-			KwPres.Add(IsExprForm(Kw.Value) ? EvalExpr(Kw.Value, Bindings, Ctx) : TOptional<FBlueprintDslPinRef>());
+			KwPres.Add(PreEvalArg(Kw.Value, Bindings, Ctx));
 		}
 		if (bFailed)
 		{
@@ -2547,27 +3078,36 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		// Operands lower before the node exists, so their nodes never sit inside its pin refs.
 		const FDslForm& ValueExpr = Clean.Items[2];
-		const TOptional<FBlueprintDslPinRef> ValuePre = IsExprForm(ValueExpr) ? EvalExpr(ValueExpr, Bindings, Ctx) : TOptional<FBlueprintDslPinRef>();
+		const TOptional<FBlueprintDslPinRef> ValuePre = PreEvalArg(ValueExpr, Bindings, Ctx);
 		TArray<const FDslForm*> CaseForms;
 		TArray<TOptional<FBlueprintDslPinRef>> CasePre;
 		for (const TPair<FString, const FDslForm*>& Case : Cases)
 		{
 			CaseForms.Add(Case.Value);
-			CasePre.Add(IsExprForm(*Case.Value) ? EvalExpr(*Case.Value, Bindings, Ctx) : TOptional<FBlueprintDslPinRef>());
+			CasePre.Add(PreEvalArg(*Case.Value, Bindings, Ctx));
 		}
 		if (bFailed)
 		{
 			return {};
 		}
-		// The head's index type is the node's identity, so a type the library cannot index by is an unresolved head.
-		const FBlueprintDslNodeResult Created = Setup.Ops->CreateMemberNode(Setup.Graph, IndexType, EBpMemberOpKind::SelectOnType, FIntPoint(0, 0));
-		if (!Created.bSuccess)
+		// A matched statement keeps its Select, reset to a fresh one's two options.
+		UEdGraphNode* Node = TakeStatementClaim(IndexType, EBpMemberOpKind::SelectOnType);
+		if (bFailed)
 		{
-			Fail(ErrorCodes::UnresolvedNodeType, EGraphDslErrorKind::BadArgs, Created.Error);
 			return {};
 		}
-		UEdGraphNode* Node = Created.Node;
-		RunCreatedNodes.Add(Node);
+		if (!Node)
+		{
+			// The head's index type is the node's identity, so a type the library cannot index by is an unresolved head.
+			const FBlueprintDslNodeResult Created = Setup.Ops->CreateMemberNode(Setup.Graph, IndexType, EBpMemberOpKind::SelectOnType, FIntPoint(0, 0));
+			if (!Created.bSuccess)
+			{
+				Fail(ErrorCodes::UnresolvedNodeType, EGraphDslErrorKind::BadArgs, Created.Error);
+				return {};
+			}
+			Node = Created.Node;
+			RunCreatedNodes.Add(Node);
+		}
 		// A fresh Select carries two options; a numbered head grows it to the cases named.
 		for (int32 Have = 2; bNumbered && Have < CaseCount && !bFailed; ++Have)
 		{
@@ -2642,7 +3182,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			return {};
 		}
 		const FDslForm& Operand = Clean.Items[1];
-		const TOptional<FBlueprintDslPinRef> Pre = IsExprForm(Operand) ? EvalExpr(Operand, Bindings, Ctx) : TOptional<FBlueprintDslPinRef>();
+		const TOptional<FBlueprintDslPinRef> Pre = PreEvalArg(Operand, Bindings, Ctx);
 		const FString NotType = NotBooleanType();
 		UEdGraphNode* Node = Create(NotType);
 		if (bFailed || !Node)

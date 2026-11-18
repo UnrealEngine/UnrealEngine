@@ -171,7 +171,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			Loop,
 			Composite,
 			Return,
-			// MultiGate or an out-of-order boundary tunnel; rejected when reached.
+			// An out-of-order boundary tunnel; rejected when reached.
 			Refusal,
 		};
 

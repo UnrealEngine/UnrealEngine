@@ -50,6 +50,7 @@
 #include "K2Node_GetClassDefaults.h"
 #include "K2Node_GetNumEnumEntries.h"
 #include "K2Node_GetSubsystem.h"
+#include "K2Node_InputKey.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_MakeStruct.h"
 #include "K2Node_Message.h"
@@ -832,9 +833,13 @@ namespace UE::BlueprintReferences::Private
 				}
 				return nullptr;
 			}
-			// One per identity per Blueprint, like every other entry point.
+			/** One per identity per Blueprint, like every other entry point, except a key event: the editor places any number of
+			 *  events for one key and binds each of them. */
 			TArray<UK2Node*> AllNodes;
-			FBlueprintEditorUtils::GetAllNodesOfClass<UK2Node>(&Context.Blueprint, AllNodes);
+			if (!NodeClass->IsChildOf<UK2Node_InputKey>())
+			{
+				FBlueprintEditorUtils::GetAllNodesOfClass<UK2Node>(&Context.Blueprint, AllNodes);
+			}
 			for (const UK2Node* Existing : AllNodes)
 			{
 				const IK2Node_EventNodeInterface* Named = Existing->GetClass() == NodeClass ? Cast<IK2Node_EventNodeInterface>(Existing) : nullptr;
@@ -1867,6 +1872,13 @@ namespace UE::BlueprintReferences
 		if (!Blueprint || !FBlueprintEditorUtils::DoesSupportTimelines(Blueprint) || !FBlueprintEditorUtils::IsEventGraph(&EventGraph))
 		{
 			OutError = FString::Printf(TEXT("Timelines live only in event graphs of Blueprints that support them; \"%s\" is not such a graph."), *EventGraph.GetName());
+			return nullptr;
+		}
+		// The engine creates the timeline template inside the generated class and asserts that one exists.
+		if (!Blueprint->GeneratedClass)
+		{
+			OutError = FString::Printf(TEXT("%s has no generated class to hold the timeline; compile it with CompileBlueprint, then add the timeline."),
+				*Blueprint->GetName());
 			return nullptr;
 		}
 		if (Name.IsEmpty())

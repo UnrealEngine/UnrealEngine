@@ -1105,6 +1105,13 @@ namespace UE::GraphDsl
 			Forms.RemoveAt(Index);
 		}
 
+		// A dialect that opts in takes a nested (Head :!delete) statement itself.
+		auto IsStatementDelete = [&Info, &IsDeleteSymbol](const FDslForm& Item)
+		{
+			return Info.bStatementDeleteForms && Item.Kind == EDslFormKind::List && Item.Items.Num() == 2
+				&& Item.Items[0].Kind == EDslFormKind::Symbol && IsDeleteSymbol(Item.Items[1]);
+		};
+
 		// Reject contradictions and any :!delete that a dialect would otherwise drop silently.
 		TFunction<bool(const FDslForm&)> RejectStray = [&](const FDslForm& Form) -> bool
 		{
@@ -1112,10 +1119,18 @@ namespace UE::GraphDsl
 			{
 				if (IsDeleteSymbol(Item))
 				{
-					OutError = FGraphDslError::Make(ErrorCodes::MalformedDeleteTombstone, EGraphDslErrorKind::BadArgs, FString::Printf(
-						TEXT(":!delete marks a top-level entry for deletion; write it as its own (head Name :!delete) form at top level (near line %d)."),
-						Form.Line));
+					OutError = FGraphDslError::Make(ErrorCodes::MalformedDeleteTombstone, EGraphDslErrorKind::BadArgs, Info.bStatementDeleteForms
+						? FString::Printf(
+							TEXT(":!delete is either a top-level entry tombstone, (head Name :!delete), or a statement of exactly (Head :!delete) with nothing else in it (near line %d)."),
+							Form.Line)
+						: FString::Printf(
+							TEXT(":!delete marks a top-level entry for deletion; write it as its own (head Name :!delete) form at top level (near line %d)."),
+							Form.Line));
 					return false;
+				}
+				if (IsStatementDelete(Item))
+				{
+					continue;
 				}
 				if ((Item.Kind == EDslFormKind::List || Item.Kind == EDslFormKind::Array) && !RejectStray(Item))
 				{

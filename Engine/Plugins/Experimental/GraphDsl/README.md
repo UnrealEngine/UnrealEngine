@@ -336,10 +336,10 @@ person:
   work — barely applies.
 
 **If you want a lenient mode, put it on the entry point, not inside your ops.**
-Strict by default, with an explicit opt-in the caller chooses per call — the
-`allow_unresolved_references` flag on the Python Blueprint DSL's `read_graph_dsl` is
-the shape. That is better than deciding inside a domain op which failures a caller
-can tolerate, because the caller knows and you do not.
+Strict by default, with an explicit opt-in the caller chooses per call: the shape is
+a per-call flag on the public read, off unless the caller sets it. That is better
+than deciding inside a domain op which failures a caller can tolerate, because the
+caller knows and you do not.
 
 **Fail in batches.** `FGraphDslError` carries a `TArray<FGraphDslErrorItem>`;
 `FLowerDiagnostics::Fail` records the first failure and `AddItem` appends the rest.

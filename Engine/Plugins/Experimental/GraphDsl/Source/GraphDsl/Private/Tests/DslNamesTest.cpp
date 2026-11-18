@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "GraphDsl/DslNames.h"
+#include "Misc/Guid.h"
 #include "Tests/GraphDslTestFixture.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -179,6 +180,21 @@ void FGraphDslNamesSpec::Define()
 			TestEqualSensitive(TEXT("plain spelling quotes"), Canonical, TEXT("`My Graph`/Custom|X"));
 			TestEqualSensitive(TEXT("canonical form is a fixed point"), Names::CanonicalScope(Canonical), Canonical);
 			TestEqualSensitive(TEXT("empty scope stays empty"), Names::CanonicalScope(FString()), FString());
+		});
+	});
+
+	Describe(TEXT("FindExistingName"), [this]()
+	{
+		It(TEXT("finds a numbered name only when its base is a name"), [this]()
+		{
+			const FName Numbered(TEXT("None_7"));
+			TestEqual(TEXT("None_7 finds None_7"), Names::FindExistingName(TEXT("None_7")), Numbered);
+			const FName AlphaNumbered(TEXT("Alpha_7"));
+			TestEqual(TEXT("a numbered name with an existing base is found"), Names::FindExistingName(TEXT("Alpha_7")), AlphaNumbered);
+			// A fresh base per run, so no earlier test or run can have made it a name.
+			const FString Missing = FString::Printf(TEXT("Missing%s_7"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+			TestTrue(TEXT("a numbered name whose base is not a name is not found"), Names::FindExistingName(Missing).IsNone());
+			TestTrue(TEXT("a name too long for an FName is not found"), Names::FindExistingName(FString::ChrN(1100, TEXT('L'))).IsNone());
 		});
 	});
 }

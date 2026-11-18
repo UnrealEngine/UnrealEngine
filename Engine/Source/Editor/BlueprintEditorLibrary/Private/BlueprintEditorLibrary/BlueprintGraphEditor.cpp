@@ -15,6 +15,7 @@
 #include "EdGraphSchema_K2.h"
 #include "EdGraphSchema_K2_Actions.h"
 #include "EdGraphUtilities.h"
+#include "Engine/InheritableComponentHandler.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SCS_Node.h"
 #include "K2Node_ActorBoundEvent.h"
@@ -50,6 +51,7 @@
 #include "K2Node_VariableSet.h"
 #include "BlueprintTypePromotion.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/ComponentEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Logging/StructuredLog.h"
@@ -1498,6 +1500,57 @@ TArray<FName> UBlueprintGraphEditor::ListComponentEvents(UActorComponent* Compon
 	return Result;
 }
 
+// Returns the skeleton class variable that holds Component: a component template from the construction script of the
+// Blueprint or of a parent Blueprint, a child Blueprint's override of an inherited template, or a native component of a
+// class the Blueprint derives from.
+static FObjectProperty* FindComponentVariable(UBlueprint& Blueprint, UActorComponent& Component)
+{
+	UClass* SkeletonClass = Blueprint.SkeletonGeneratedClass;
+	TArray<UBlueprint*> Hierarchy;
+	UBlueprint::GetBlueprintHierarchyFromClass(Blueprint.GeneratedClass, Hierarchy);
+	Hierarchy.AddUnique(&Blueprint);
+	for (UBlueprint* EachBlueprint : Hierarchy)
+	{
+		if (EachBlueprint->SimpleConstructionScript)
+		{
+			for (USCS_Node* SCSNode : EachBlueprint->SimpleConstructionScript->GetAllNodes())
+			{
+				if (SCSNode->ComponentTemplate == &Component)
+				{
+					return FindFProperty<FObjectProperty>(SkeletonClass, SCSNode->GetVariableName());
+				}
+			}
+		}
+		if (const UInheritableComponentHandler* Handler = EachBlueprint->GetInheritableComponentHandler(false))
+		{
+			const FComponentKey Key = Handler->FindKey(&Component);
+			if (Key.IsSCSKey())
+			{
+				return FindFProperty<FObjectProperty>(SkeletonClass, Key.GetSCSVariableName());
+			}
+		}
+	}
+	const UObject* Owner = Component.GetOuter();
+	if (Owner && Owner->HasAnyFlags(RF_ClassDefaultObject) && Blueprint.GeneratedClass && Blueprint.GeneratedClass->IsChildOf(Owner->GetClass()))
+	{
+		// The editor's component event menu binds the variable it finds for the component whether or not Blueprints can see it,
+		// except an editor-only one, which a cooked class does not have.
+		FObjectProperty* EditorVariable = FindFProperty<FObjectProperty>(SkeletonClass, FComponentEditorUtils::FindVariableNameGivenComponentInstance(&Component));
+		if (EditorVariable && !EditorVariable->IsEditorOnlyProperty())
+		{
+			return EditorVariable;
+		}
+		for (TFieldIterator<FObjectProperty> It(Owner->GetClass()); It; ++It)
+		{
+			if (It->HasAnyPropertyFlags(CPF_BlueprintVisible) && It->GetObjectPropertyValue_InContainer(Owner) == &Component)
+			{
+				return FindFProperty<FObjectProperty>(SkeletonClass, It->GetFName());
+			}
+		}
+	}
+	return nullptr;
+}
+
 UK2Node_ComponentBoundEvent* UBlueprintGraphEditor::AddComponentBoundEventNode(
 	UActorComponent* Component, FName EventName)
 {
@@ -1517,19 +1570,7 @@ UK2Node_ComponentBoundEvent* UBlueprintGraphEditor::AddComponentBoundEventNode(
 		return nullptr;
 	}
 
-	// Walk the SCS to find the FObjectProperty corresponding to this component template
-	FObjectProperty* ComponentProperty = nullptr;
-	if (Blueprint->SimpleConstructionScript)
-	{
-		for (USCS_Node* SCSNode : Blueprint->SimpleConstructionScript->GetAllNodes())
-		{
-			if (SCSNode->ComponentTemplate == Component)
-			{
-				ComponentProperty = FindFProperty<FObjectProperty>(Blueprint->SkeletonGeneratedClass, SCSNode->GetVariableName());
-				break;
-			}
-		}
-	}
+	FObjectProperty* ComponentProperty = FindComponentVariable(*Blueprint, *Component);
 	if (!ComponentProperty)
 	{
 		UE_LOGFMT(LogBlueprint, Warning, "Could not find a Blueprint property for component {Component}", Component->GetName());

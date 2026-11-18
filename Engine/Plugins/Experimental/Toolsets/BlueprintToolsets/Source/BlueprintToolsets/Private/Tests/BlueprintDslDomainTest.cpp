@@ -2041,12 +2041,11 @@ void FBlueprintDslDomainSpec::Define()
 				DeadError.FormatForModel().Contains(TEXT("unreachable"), ESearchCase::CaseSensitive));
 		});
 
-		It(TEXT("refuses entries that share a label"), [this]()
+		It(TEXT("reads repeated key events, and refuses entries that share a label the editor keeps unique"), [this]()
 		{
 			if (!Ready()) { return; }
-			/** The engine allows two input-key nodes for one key; text cannot address them,
-			 *  so the read refuses, and a document repeating a name refuses on the write. Creation
-			 *  refuses the second node, so both are placed directly, as the editor's menu can. */
+			/** The engine allows two input-key nodes for one key and binds both, so the read prints one entry per node.
+			 *  They are placed directly, as the editor's menu can. */
 			for (const int32 PosY : { 0, 400 })
 			{
 				UK2Node_InputKey* Key = NewObject<UK2Node_InputKey>(EventGraph);
@@ -2059,10 +2058,14 @@ void FBlueprintDslDomainSpec::Define()
 			}
 			TArray<FDslForm> Forms;
 			FGraphDslError ReadError;
-			TestFalse(TEXT("the read refuses the shared label"),
+			TestTrue(FString::Printf(TEXT("the read accepts the repeated key (got: %s)"), *ReadError.FormatForModel()),
 				Domain().Raise(Blueprint, FString(), Forms, ReadError));
-			TestTrue(FString::Printf(TEXT("error names the label (got: %s)"), *ReadError.FormatForModel()),
-				ReadError.FormatForModel().Contains(TEXT("Key|F5"), ESearchCase::CaseSensitive));
+			int32 KeyEntries = 0;
+			for (const FDslForm& Form : Forms)
+			{
+				KeyEntries += Form.Items.Num() > 1 && Form.Items[1].StringValue.Equals(TEXT("Key|F5"), ESearchCase::CaseSensitive) ? 1 : 0;
+			}
+			TestEqual(TEXT("one entry per key node"), KeyEntries, 2);
 			TValueOrError<TArray<FDslForm>, FDslParseError> Parsed = FDslParser::Parse(TEXT(
 				"(event `DupA`\n  (`KismetSystemLibrary.PrintString` \"a\"))\n"
 				"(event `DupA`\n  (`KismetSystemLibrary.PrintString` \"b\"))\n"));
@@ -2235,7 +2238,7 @@ void FBlueprintDslSubclassSpec::Define()
 			}
 			UBlueprint* Blueprint = MakeOfClass(TEXT("EditorUtility"), ParentClass, BlueprintClass);
 			BlueprintDslTest::ClearEventGraphs(*Blueprint);
-			TestTrue(TEXT("the toolset serves the class"), UBlueprintDslToolset::ServesBlueprintClass(Blueprint));
+			TestTrue(TEXT("the toolset serves the class"), UE::BlueprintDsl::IsServedBlueprintClass(Blueprint->GetClass()));
 			ExpectRoundTrip(*Blueprint, TEXT(
 				"(event Probe\n"
 				"\t(EditorAssetLibrary.DoesAssetExist \"/Engine/BasicShapes/Cube\"))\n"),
@@ -2263,7 +2266,7 @@ void FBlueprintDslSubclassSpec::Define()
 			UEdGraph* AbilityGraph = FBlueprintEditorUtils::CreateNewGraph(Blueprint, TEXT("Gameplay Ability Graph"), GraphClass, SchemaClass);
 			FBlueprintEditorUtils::RemoveGraphs(Blueprint, TArray<UEdGraph*>(Blueprint->UbergraphPages));
 			FBlueprintEditorUtils::AddUbergraphPage(Blueprint, AbilityGraph);
-			TestTrue(TEXT("the toolset serves the class"), UBlueprintDslToolset::ServesBlueprintClass(Blueprint));
+			TestTrue(TEXT("the toolset serves the class"), UE::BlueprintDsl::IsServedBlueprintClass(Blueprint->GetClass()));
 			ExpectRoundTrip(*Blueprint, TEXT(
 				"(event self.K2_ActivateAbility\n"
 				"\t(self.K2_EndAbility))\n"),
@@ -2277,7 +2280,7 @@ void FBlueprintDslSubclassSpec::Define()
 			UAnimBlueprint* Blueprint = CastChecked<UAnimBlueprint>(MakeOfClass(TEXT("AnimServed"),
 				UAnimInstance::StaticClass(), UAnimBlueprint::StaticClass(), UAnimBlueprintGeneratedClass::StaticClass()));
 			Blueprint->bIsTemplate = true;
-			TestTrue(TEXT("the toolset serves the class"), UBlueprintDslToolset::ServesBlueprintClass(Blueprint));
+			TestTrue(TEXT("the toolset serves the class"), UE::BlueprintDsl::IsServedBlueprintClass(Blueprint->GetClass()));
 		});
 
 		It(TEXT("Unlisted"), [this]()
@@ -2286,7 +2289,7 @@ void FBlueprintDslSubclassSpec::Define()
 			ExpectRefusal(*Blueprint, BlueprintDsl::ErrorCodes::UnsupportedAssetClass, TEXT("assets are not supported by the blueprint domain"));
 			ExpectRefusal(*Blueprint, BlueprintDsl::ErrorCodes::UnsupportedAssetClass, TEXT("supported: Blueprint, "));
 			ExpectRefusal(*Blueprint, BlueprintDsl::ErrorCodes::UnsupportedAssetClass, TEXT("Level Blueprint"));
-			TestFalse(TEXT("the toolset does not serve the class"), UBlueprintDslToolset::ServesBlueprintClass(Blueprint));
+			TestFalse(TEXT("the toolset does not serve the class"), UE::BlueprintDsl::IsServedBlueprintClass(Blueprint->GetClass()));
 		});
 
 		It(TEXT("PluginClasses"), [this]()
@@ -2306,8 +2309,6 @@ void FBlueprintDslSubclassSpec::Define()
 					continue;
 				}
 				TestTrue(FString::Printf(TEXT("%s is served"), Entry[1]), UE::BlueprintDsl::IsServedBlueprintClass(BlueprintClass));
-				TestTrue(FString::Printf(TEXT("the toolset serves %s"), Entry[1]),
-					UBlueprintDslToolset::ServesBlueprintClass(BlueprintClass->GetDefaultObject<UBlueprint>()));
 			}
 		});
 	});
@@ -2322,7 +2323,7 @@ void FBlueprintDslSubclassSpec::Define()
 		It(TEXT("RoundTrip"), [this]()
 		{
 			const UE::BlueprintDsl::Private::FScopedOpenLevelOverride OpenLevel(LevelScript->World->PersistentLevel);
-			TestTrue(TEXT("the toolset serves the class"), UBlueprintDslToolset::ServesBlueprintClass(LevelScript->Blueprint));
+			TestTrue(TEXT("the toolset serves the class"), UE::BlueprintDsl::IsServedBlueprintClass(LevelScript->Blueprint->GetClass()));
 			BlueprintDslTest::ClearEventGraphs(*LevelScript->Blueprint);
 			ExpectRoundTrip(*LevelScript->Blueprint, LevelScriptDoc, TEXT("KismetSystemLibrary.PrintString"));
 		});

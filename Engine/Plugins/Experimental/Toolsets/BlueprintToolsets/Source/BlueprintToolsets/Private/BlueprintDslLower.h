@@ -40,6 +40,9 @@ namespace UE::GraphDsl::BlueprintDsl
 			/** Find or create the entries and apply their signature sections, then stop before any body
 			 *  lowers, so a later pass over other graphs can call what this one declares. */
 			bool bDeclareOnly = false;
+			/** Object paths of the graphs the current mutation writes entries into. A (`Collapsed|Name` :!delete)
+			 *  refuses to remove a graph listed here, since that would discard what the write put there. */
+			const TSet<FString>* WrittenGraphPaths = nullptr;
 		};
 
 		explicit FBlueprintDslLower(const FSetup& InSetup);
@@ -56,11 +59,19 @@ namespace UE::GraphDsl::BlueprintDsl
 		 *  restore positions after compiling. */
 		TArray<TPair<UEdGraphNode*, FIntPoint>> PlacedEntries;
 
+		/** The free-standing comment boxes this lower created, each with the entry whose body spelled it, in text
+		 *  order; the caller places them beside their entries once the layout has run. */
+		TArray<TPair<UEdGraphNode*, UEdGraphNode*>> FreeBoxes;
+
 		// A scoped write needs whole-document lowering because it overlaps another entry.
 		bool bScopedEntryOverlap = false;
 
 		// Object paths of nodes with an authored :!pos (the layout pass leaves these in place).
 		TSet<FString> AuthoredPosPaths;
+
+		/** Object paths of nodes that were in the graph before this lower and that no read shows, because no entry reaches
+		 *  them. The lower never deletes them, and the layout pass leaves them in place. */
+		TSet<FString> UnreadPaths;
 
 		// Non-fatal metadata and dropped-comment warnings from a successful lower.
 		TArray<FString> Warnings;
@@ -92,6 +103,8 @@ namespace UE::GraphDsl::BlueprintDsl
 			// The statement's index in the list PrepareStmtItems was given; INDEX_NONE for a header.
 			int32 SourceIndex = INDEX_NONE;
 			bool bHeader = false;
+			// A header over the empty statement _, which makes a free-standing box in an entry's own body.
+			bool bOverEmpty = false;
 			FDslCommentHeader Header;
 			FDslForm Stmt;
 			FString Note;
@@ -146,6 +159,11 @@ namespace UE::GraphDsl::BlueprintDsl
 			};
 			TMap<FString, FEnabledState> EnabledStates;
 			TSet<FString> PreExistingCommentPaths;
+			// Nodes and comment boxes no read shows: no entry reaches the nodes, nor any member of the boxes.
+			TSet<FString> UnreadPaths;
+			TSet<FString> UnreadCommentPaths;
+			// Each free-standing box the read prints, by path, with the entry whose body prints it.
+			TMap<FString, UEdGraphNode*> FreeBoxOwners;
 		};
 
 		void Fail(FName ErrorCode, EGraphDslErrorKind Kind, const FString& Message, int32 Line = 0);
@@ -275,7 +293,13 @@ namespace UE::GraphDsl::BlueprintDsl
 		bool IsRootNode(UEdGraphNode* Node);
 		// Indexes the held nodes of Entry's Footprint by reference for AdoptPreexisting; entries and anchors are never taken over.
 		void CollectReusableNodes(UEdGraphNode* Entry, const TSet<UEdGraphNode*>& Footprint);
+		/** Evaluates an argument ahead of its consumer node, so the nodes it makes come first. An
+		 *  expression form returns its output; a (links ...) form evaluates each expression source
+		 *  and keeps the outputs for WireLinks, returning none. Any other form returns none. */
+		TOptional<FBlueprintDslPinRef> PreEvalArg(const FDslForm& Arg, FBindings& Bindings, FLowerCtx& Ctx);
 		void WireWithPre(const FDslForm& Expr, const FBlueprintDslPinInfo& Pin, const TOptional<FBlueprintDslPinRef>& PreOut, FBindings& Bindings, FLowerCtx& Ctx);
+		// Wires every source of a (links ...) form into Pin, refusing a pin that holds one link.
+		void WireLinks(const FDslForm& Links, const FBlueprintDslPinInfo& Pin, FBindings& Bindings, FLowerCtx& Ctx);
 		void WireCondition(const FBlueprintDslNodeInfo& Info, const FDslForm& Cond, FBindings& Bindings, const TOptional<FBlueprintDslPinRef>& PreOut);
 
 
@@ -307,6 +331,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		/** Resolve deferred cross-scope wires. A scoped write requests whole-document lowering
 		 *  when its target cannot be resolved locally. */
 		void ResolveStaleWires(bool bScopedWrite);
+		// Put each (links ...) pin with a source wired late back in the text's source order; see FPendingLinksOrder.
+		void RestoreLinksOrder();
 
 
 		// A (goto ...) whose sources and target resolve after every statement has lowered.
@@ -334,6 +360,24 @@ namespace UE::GraphDsl::BlueprintDsl
 		FString ConsumeStmtMeta(UEdGraphNode* Node);
 		// Queue a (goto Label) statement; it drains the pending execution sources.
 		void ProcessGoto(const FDslForm& Form, FLowerCtx& Ctx);
+		// True when a (Head :!delete) statement's head is one of the anchored node families; otherwise refuses it, naming the head.
+		bool CheckAnchorDeleteHead(const FDslForm& Form);
+		// (`Timeline|Name` :!delete) and its add-component and collapsed kinds: claims the node for DeleteAnchors.
+		void ProcessAnchorDelete(const FDslForm& Form, const FString* StmtNote);
+		/** Refuses a (Head :!delete) statement anywhere but directly in an entry's body or one of its section bodies: inside a
+		 *  control-flow body or as a value. The core lets the form through at any depth, so the dialect keeps the contract. */
+		void RefuseNestedAnchorDelete(const FDslForm& Form);
+		/** The first other entry whose footprint holds Node when the current entry's does not; null when Node is in the
+		 *  current entry's footprint or in none, which a delete from this entry may then take. */
+		UEdGraphNode* OtherEntryHolding(UEdGraphNode* Node) const;
+		// Removes the nodes ProcessAnchorDelete claimed, with what each owns: a timeline's template, a collapsed node's graph.
+		void DeleteAnchors();
+		// Creates the free-standing box a one-semicolon header over _ spells in an entry's own body.
+		void CreateFreeCommentBox(const FDslCommentHeader& Header);
+		// The entries free-standing boxes belong to, the set Read measures against too; see FreeCommentBoxEntries.
+		TArray<UEdGraphNode*> StatementBodyEntries();
+		// The graph's free-standing boxes that belong to Entry; see FreeCommentBoxEntry.
+		TArray<UEdGraphNode*> FreeCommentBoxesOf(const UEdGraphNode* Entry);
 		// Wire queued gotos once every labeled statement's node exists.
 		void ResolveGotoWires();
 
@@ -458,6 +502,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		void ProcessStmts(const TArray<FDslForm>& Stmts, FBindings& Bindings, FLowerCtx& Ctx);
 		void ProcessBind(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const FString* StmtNote = nullptr);
 		void ProcessReturn(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx);
+		// (exit `Pin` :`Output` value ...): wires the flow and the output values into the exit tunnel of a macro or collapsed graph.
+		void ProcessExit(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx);
 		void ProcessIf(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx);
 		void ProcessFor(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx);
 		void ProcessLoopBody(const TOptional<FBlueprintDslPinRef>& BodyOut, const TOptional<FBlueprintDslPinRef>& DoneOut,
@@ -477,7 +523,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		void BuildSnapshot(FGraphSnapshot& OutSnapshot);
 		void RollbackSnapshot(const FGraphSnapshot& Snapshot);
 		void DeleteStale(const FGraphSnapshot& Snapshot, const TSet<FString>* RestrictPaths);
-		void DeleteStaleComments(const FGraphSnapshot& Snapshot, const TSet<FString>* RestrictBoxPaths);
+		// WrittenEntries are the entries the document holds; a free-standing box of any other entry stays with it.
+		void DeleteStaleComments(const FGraphSnapshot& Snapshot, const TSet<FString>* RestrictBoxPaths, const TSet<UEdGraphNode*>& WrittenEntries);
 
 		FSetup Setup;
 		bool bFailed = false;
@@ -497,6 +544,10 @@ namespace UE::GraphDsl::BlueprintDsl
 		// ClaimAnchorNode then refuses every anchor, so the text cannot take over a node already in the graph.
 		bool bExpressionInput = false;
 		TSet<UEdGraphNode*> SeveredAnchors;
+		// Anchored nodes a (Head :!delete) statement removes once the bodies have lowered, in document order.
+		TArray<UEdGraphNode*> DeletedAnchors;
+		// The value this write gives each output of the graph's exit tunnel, by output name, from the first (exit ...) that names it.
+		TMap<FString, FDslForm> ExitOutputValues;
 		// The graph's nodes when the write began, in graph order.
 		TArray<UEdGraphNode*> PreexistingNodes;
 		struct FGhostClaim
@@ -506,8 +557,12 @@ namespace UE::GraphDsl::BlueprintDsl
 			TSet<UEdGraphNode*> Ghosts;
 		};
 		TArray<FGhostClaim> GhostClaims;
+		// The outputs PreEvalArg made for each (links ...) form's sources, by form, until WireLinks wires them.
+		TMap<const FDslForm*, TArray<TOptional<FBlueprintDslPinRef>>> PreLinkSources;
 		// Per entry of the document, its held nodes by reference, each list in node path order.
 		TMap<UEdGraphNode*, TMap<FString, TArray<UEdGraphNode*>>> ReusableByEntry;
+		// Each root the graph held before the bodies lowered, in graph order, with the nodes it reached then.
+		TArray<TPair<UEdGraphNode*, TSet<UEdGraphNode*>>> EntryFootprints;
 		// The entry whose body is being lowered; forms take over only its held nodes.
 		UEdGraphNode* CurrentEntryNode = nullptr;
 		// Held nodes a form has taken over; each satisfies one form.
@@ -519,6 +574,12 @@ namespace UE::GraphDsl::BlueprintDsl
 		// The item index of the current entry's first body statement, and whether its body takes claims.
 		int32 CurrentBodyStart = 0;
 		bool bCurrentBodyClaims = false;
+		// Whether the body being lowered is an entry's own statement list, where a header over _ is a free-standing box.
+		bool bCurrentBodyTakesFreeBoxes = false;
+		// The free-standing boxes each entry held when the write began, in text order, which a restating header takes back.
+		TMap<UEdGraphNode*, TArray<UEdGraphNode*>> HeldFreeBoxes;
+		// Held free-standing boxes a header took back; stale comment cleanup keeps them.
+		TSet<UEdGraphNode*> ReusedFreeBoxes;
 		// A held knot's links by node and pin name, which survive the pin reallocation a reconnect can cause.
 		struct FKnotEnd
 		{
@@ -540,6 +601,16 @@ namespace UE::GraphDsl::BlueprintDsl
 		TMap<FString, TMap<FDslName, FStaleSource>> StaleLedgers;
 		FString CurrentLedgerKey;
 		TArray<FPendingStaleWire> PendingStaleWires;
+		/** A (links ...) pin with a (stale ...) source, which wires after the rest. Link order is the order a call with
+		 *  several targets runs them in, so once every source is wired the pin takes the text's order again. */
+		struct FPendingLinksOrder
+		{
+			UEdGraphNode* DstNode = nullptr;
+			FString DstPinName;
+			// Per source in text order: the output a source wired at once connected; unset for a stale source.
+			TArray<TOptional<FBlueprintDslPinRef>> Sources;
+		};
+		TArray<FPendingLinksOrder> PendingLinksOrders;
 		// Label name -> the labeled statement's node.
 		TMap<FDslName, UEdGraphNode*> Labels;
 		TArray<FPendingGotoWire> PendingGotoWires;

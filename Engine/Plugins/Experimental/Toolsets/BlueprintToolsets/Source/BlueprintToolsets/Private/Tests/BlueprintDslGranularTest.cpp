@@ -11,6 +11,7 @@
 #include "BlueprintReferences/BlueprintReferenceGrammar.h"
 #include "EdGraphNode_Comment.h"
 #include "GameFramework/Actor.h"
+#include "GraphDsl/DslCommentHeader.h"
 #include "K2Node_Composite.h"
 #include "K2Node_CreateDelegate.h"
 #include "K2Node_IfThenElse.h"
@@ -1369,6 +1370,53 @@ void FBlueprintDslGranularSpec::Define()
 					&& Node->NodePosX < Box->NodePosX + Box->NodeWidth && Node->NodePosY < Box->NodePosY + Box->NodeHeight);
 			}
 		}
+	});
+
+	// A large-title comment box the matched rewrite refits keeps its members below the title, as SetCommentFontSize places them.
+	It(TEXT("MatchedRewriteBoxKeepsTitleClearance"), [this]()
+	{
+		UBlueprint& Blueprint = *Make(TEXT("BoxTitle"));
+		UEdGraph& Graph = EventGraphOf(Blueprint);
+		Write(Blueprint,
+			TEXT("(event `DslBoxTitle`\n")
+			TEXT("  (`KismetSystemLibrary.PrintString` \"s1\")\n")
+			TEXT("  ; [1 1 1 1 48] Big\n")
+			TEXT("  (`KismetSystemLibrary.PrintString` \"b1\")\n")
+			TEXT("  (`KismetSystemLibrary.PrintString` \"b2\"))\n"));
+		const FString Line = ReadLine(Blueprint, TEXT("\"b1\""));
+		if (!TestFalse(TEXT("the b1 statement reads back"), Line.IsEmpty()))
+		{
+			return;
+		}
+		// A statement joins the box, so the post-placement pass refits it.
+		ExpectGranular(Edit(Blueprint, Line, Line + TEXT("\n") + Line.Replace(TEXT("\"b1\""), TEXT("\"bnew\""))));
+		const UEdGraphNode_Comment* Box = nullptr;
+		for (const UEdGraphNode* Node : Graph.Nodes)
+		{
+			if (const UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node))
+			{
+				Box = Comment;
+			}
+		}
+		const UEdGraphNode* Added = PrintOf(Graph, TEXT("bnew"));
+		if (!TestNotNull(TEXT("the Big box"), Box) || !TestNotNull(TEXT("the inserted print"), Added))
+		{
+			return;
+		}
+		TestEqual(TEXT("the box keeps its 48pt title"), Box->GetFontSize(), 48);
+		TestTrue(TEXT("bnew is a member of the box"), Box->GetNodesUnderComment().Contains(Added));
+		// The 50px creation padding plus the 2px per point above the default size SetCommentFontSize adds.
+		const int32 Clearance = 50 + 2 * (48 - UE::GraphDsl::DefaultCommentFontSize);
+		int32 TopY = MAX_int32;
+		for (const UObject* Member : Box->GetNodesUnderComment())
+		{
+			if (const UEdGraphNode* Node = Cast<UEdGraphNode>(Member))
+			{
+				TopY = FMath::Min(TopY, Node->NodePosY);
+			}
+		}
+		TestTrue(FString::Printf(TEXT("the top member at y %d sits at least %d below the box top at y %d"), TopY, Clearance, Box->NodePosY),
+			TopY != MAX_int32 && TopY - Box->NodePosY >= Clearance);
 	});
 
 	// A knot two exec paths run into survives a matched rewrite of its entry, with every link.

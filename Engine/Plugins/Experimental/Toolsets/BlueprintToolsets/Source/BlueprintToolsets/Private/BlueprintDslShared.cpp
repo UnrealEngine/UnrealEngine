@@ -2,10 +2,13 @@
 
 #include "BlueprintDslShared.h"
 
+#include "BlueprintDslGraphForms.h"
 #include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "BlueprintTypePromotion.h"
+#include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
+#include "EdGraphSchema_K2.h"
 #include "GraphDsl/DslAtomClassify.h"
 #include "GraphDsl/DslFormArgs.h"
 #include "GraphDsl/GraphDslPropertyCodec.h"
@@ -19,11 +22,14 @@
 #include "GraphDsl/GraphDslSchemaForms.h"
 #include "GraphDsl/DslValueForms.h"
 #include "K2Node_AddComponent.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_CallParentFunction.h"
 #include "K2Node_CreateDelegate.h"
 #include "K2Node_ExecutionSequence.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
 #include "K2Node_IfThenElse.h"
+#include "K2Node_InputKey.h"
 #include "K2Node_Knot.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_MakeArray.h"
@@ -116,13 +122,22 @@ namespace UE::GraphDsl::BlueprintDsl
 				const FRotator& R = *static_cast<const FRotator*>(Memory);
 				return Triple(R.Pitch, R.Yaw, R.Roll);
 			}
+			// The engine's ToString prints six decimals; these spell its layout at full precision, which InitFromString reads.
 			if (&Struct == TBaseStructure<FTransform>::Get())
 			{
-				return static_cast<const FTransform*>(Memory)->ToString();
+				const FTransform& Transform = *static_cast<const FTransform*>(Memory);
+				const FVector Location = Transform.GetTranslation();
+				const FRotator Rotation = Transform.Rotator();
+				const FVector Scale = Transform.GetScale3D();
+				return FString::Printf(TEXT("%s|%s|%s"), *Triple(Location.X, Location.Y, Location.Z),
+					*Triple(Rotation.Pitch, Rotation.Yaw, Rotation.Roll), *Triple(Scale.X, Scale.Y, Scale.Z));
 			}
 			if (&Struct == TBaseStructure<FLinearColor>::Get())
 			{
-				return static_cast<const FLinearColor*>(Memory)->ToString();
+				const FLinearColor& Color = *static_cast<const FLinearColor*>(Memory);
+				// The channels are floats, spelled as the shortest text that reads back as the same float.
+				return FString::Printf(TEXT("(R=%s,G=%s,B=%s,A=%s)"), *CanonicalFloatText(Color.R), *CanonicalFloatText(Color.G),
+					*CanonicalFloatText(Color.B), *CanonicalFloatText(Color.A));
 			}
 			/** Exported against itself every field is written, as FBlueprintEditorUtils::PropertyValueToString does. Against
 			 *  null a field holding zero is left out, and importing into constructed memory then restores the
@@ -837,6 +852,11 @@ namespace UE::GraphDsl::BlueprintDsl
 	FString EntryLabelFor(const FBlueprintDslNodeInfo& Info)
 	{
 		using UE::BlueprintReferences::EReferenceVerb;
+		// A macro's or collapsed graph's entry tunnel is named by its graph.
+		if (IsTunnelEntryInfo(Info) && Info.Node && Info.Node->GetGraph())
+		{
+			return Info.Node->GetGraph()->GetName();
+		}
 		FString SignatureSpelling, SignatureName;
 		if (SplitSignatureEntry(Info.TypeId, SignatureSpelling, SignatureName))
 		{
@@ -897,8 +917,10 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	bool IsRepeatableEntryLabel(const FString& Label)
 	{
-		// The family prefix is canonical, as entry creation reads it; only the label after it folds case, like the duplicate checks.
-		return Label.StartsWith(UE::BlueprintReferences::WidgetAnimationEventPrefix, ESearchCase::CaseSensitive);
+		/** The family prefix is canonical, as entry creation reads it; only the label after it folds case, like the duplicate checks.
+		 *  The editor places any number of events for one widget animation action or one key, and binds each of them. */
+		return Label.StartsWith(UE::BlueprintReferences::WidgetAnimationEventPrefix, ESearchCase::CaseSensitive)
+			|| Label.StartsWith(GetDefault<UK2Node_InputKey>()->GetReferenceFamily(), ESearchCase::CaseSensitive);
 	}
 
 	namespace
@@ -1057,6 +1079,11 @@ namespace UE::GraphDsl::BlueprintDsl
 			OutName = TypeId.Mid(FCString::Strlen(AddComponentAnchorPrefix));
 			return EBpAnchorKind::AddComponent;
 		}
+		if (TypeId.StartsWith(CollapsedAnchorPrefix, ESearchCase::CaseSensitive))
+		{
+			OutName = TypeId.Mid(FCString::Strlen(CollapsedAnchorPrefix));
+			return EBpAnchorKind::Collapsed;
+		}
 		return EBpAnchorKind::None;
 	}
 
@@ -1068,6 +1095,8 @@ namespace UE::GraphDsl::BlueprintDsl
 			return TimelineAnchorPrefix + Name;
 		case EBpAnchorKind::AddComponent:
 			return AddComponentAnchorPrefix + Name;
+		case EBpAnchorKind::Collapsed:
+			return CollapsedAnchorPrefix + Name;
 		default:
 			return Name;
 		}
@@ -1075,6 +1104,11 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	FString AnchorNodeName(EBpAnchorKind Kind, const UEdGraphNode* Node)
 	{
+		if (Kind == EBpAnchorKind::Collapsed)
+		{
+			const UEdGraph* Collapsed = CollapsedGraphOf(Node);
+			return Collapsed ? Collapsed->GetName() : FString();
+		}
 		return Kind != EBpAnchorKind::None && Node ? UE::BlueprintReferences::GetNodeAnchorName(*Node) : FString();
 	}
 
@@ -1233,6 +1267,11 @@ namespace UE::GraphDsl::BlueprintDsl
 		return IsListLike(Form) && !Form.Items.IsEmpty() && IsSymbolNamed(Form.Items[0], TEXT("stale"));
 	}
 
+	bool IsLinksForm(const FDslForm& Form)
+	{
+		return IsListLike(Form) && !Form.Items.IsEmpty() && IsSymbolNamed(Form.Items[0], LinksHead);
+	}
+
 	bool PinValueFormText(const FDslForm& Form, const FBpPinFacts& Facts, const FString& TypeId,
 		FString& OutText, FString& OutError)
 	{
@@ -1305,7 +1344,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				{ TEXT("valuetype"),    ValueTypeToken,    EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ false, TEXT("a pin type like \"Actor Object Reference\": the second terminal type of a two-terminal container, such as a map's value type") },
 				{ TEXT("signature"),    SignatureToken,    EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("a function reference like `Owner.Member` whose parameters the entry borrows") },
 				{ TEXT("via"),          ViaToken,          EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("the exec input pin the flow enters, when it is not the node's first one") },
-				{ TEXT("pure"),         PureToken,         EDslMetaValueShape::Bool, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("true for the pure form of a node that has both, such as a cast: no exec pins, and the value plus a success output") },
+				{ TEXT("pure"),         PureToken,         EDslMetaValueShape::Bool, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("true for the pure form of a cast (no exec pins, the value plus a success output); on a function call, true or false for the form other than the function's own") },
 				{ TEXT("enabledstate"), EnabledStateToken, EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("Disabled, or DevelopmentOnly set by the user: the node's enabled state; omitted otherwise") },
 			};
 			return Table;
@@ -1348,10 +1387,10 @@ namespace UE::GraphDsl::BlueprintDsl
 			Items.Add(FDslForm::MakeExternalName(Spelling));
 		}
 
-		void AppendPure(TArray<FDslForm>& Items)
+		void AppendPure(TArray<FDslForm>& Items, bool bPure)
 		{
 			Items.Add(FDslForm::MakeSymbol(PureToken));
-			Items.Add(FDslForm::MakeBool(true));
+			Items.Add(FDslForm::MakeBool(bPure));
 		}
 
 		void AppendEnabledState(TArray<FDslForm>& Items, ENodeEnabledState State)
@@ -1364,7 +1403,20 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			const ENodeEnabledState State = Node.GetDesiredEnabledState();
 			return State == ENodeEnabledState::Disabled
-				|| (State == ENodeEnabledState::DevelopmentOnly && Node.HasUserSetTheEnabledState());
+				|| (Node.HasUserSetTheEnabledState() && (State == ENodeEnabledState::DevelopmentOnly || State != DefaultEnabledState(Node)));
+		}
+
+		ENodeEnabledState DefaultEnabledState(const UEdGraphNode& Node)
+		{
+			// A fresh parent call is Enabled whatever its function says; only a plain call takes DevelopmentOnly from it.
+			if (Node.IsA<UK2Node_CallParentFunction>())
+			{
+				return ENodeEnabledState::Enabled;
+			}
+			const UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(&Node);
+			const UFunction* Function = Call ? Call->GetTargetFunction() : nullptr;
+			return Function && Function->HasMetaData(FBlueprintMetadata::MD_DevelopmentOnly)
+				? ENodeEnabledState::DevelopmentOnly : ENodeEnabledState::Enabled;
 		}
 
 		bool ParseEnabledState(const FString& Text, ENodeEnabledState& OutState)

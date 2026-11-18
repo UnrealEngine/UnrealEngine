@@ -29,6 +29,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		Tunnel,
 		AddComponent,
 		Return,
+		// The exit tunnel of the macro or collapsed graph being read; its flows end in (exit ...).
+		Exit,
 		Branch,
 		Sequence,
 		While,
@@ -136,12 +138,20 @@ namespace UE::GraphDsl::BlueprintDsl
 		// The node's kind, including nodes read on demand.
 		EBlueprintDslNodeKind KindOf(const UEdGraphNode* Node) { return NodeFor(Node).Kind; }
 
-		/** The resolved source behind a connected data input pin. Null for pins with no
-		 *  connection. The pin must belong to
-		 *  a snapshot-owned info. */
+		/** The resolved source behind a connected data input pin's first link. Null for pins with
+		 *  no connection. The pin must belong to a snapshot-owned info. */
 		const FBlueprintDslDataSource* DataSourceFor(const FBlueprintDslPinInfo& Pin) const
 		{
-			return DataSources.Find(&Pin);
+			const TArray<FBlueprintDslDataSource>* Sources = DataSources.Find(&Pin);
+			return Sources && !Sources->IsEmpty() ? &(*Sources)[0] : nullptr;
+		}
+
+		/** The resolved sources behind every link of a connected data input pin, in link order.
+		 *  More than one only on a pin that accepts several links, such as a call's target. */
+		TConstArrayView<FBlueprintDslDataSource> DataSourcesFor(const FBlueprintDslPinInfo& Pin) const
+		{
+			const TArray<FBlueprintDslDataSource>* Sources = DataSources.Find(&Pin);
+			return Sources ? TConstArrayView<FBlueprintDslDataSource>(*Sources) : TConstArrayView<FBlueprintDslDataSource>();
 		}
 
 		/** The resolved source behind (node, output index) when the output sits on a
@@ -207,8 +217,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		TArray<UEdGraphNode*> MainGraphNodes;
 		TArray<UEdGraphNode*> InnerGraphNodes;
 		TMap<const UEdGraphNode*, TUniquePtr<FBlueprintDslSnapNode>> Nodes;
-		// Connected data input pin -> resolved source.
-		TMap<const FBlueprintDslPinInfo*, FBlueprintDslDataSource> DataSources;
+		// Connected data input pin -> resolved source of each of its links.
+		TMap<const FBlueprintDslPinInfo*, TArray<FBlueprintDslDataSource>> DataSources;
 		// Composite data outputs' resolved feeds (identity entries omitted).
 		TMap<FOutKey, FBlueprintDslDataSource> OutKeyRedirects;
 		TMap<const UEdGraphNode*, FBlueprintDslCompositeRegion> CompositeRegions;

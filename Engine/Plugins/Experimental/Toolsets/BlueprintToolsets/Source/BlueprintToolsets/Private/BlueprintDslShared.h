@@ -50,8 +50,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		 *  carries its own name (a handler named after the event it answers). */
 		void AppendSignature(TArray<FDslForm>& Items, const FString& Spelling);
 
-		// Appends :!pure true, marking the pure form of a node that also has an exec form.
-		void AppendPure(TArray<FDslForm>& Items);
+		// Appends :!pure bPure: a cast's pure form, or a call's form when it differs from its function's.
+		void AppendPure(TArray<FDslForm>& Items, bool bPure = true);
 
 		// Appends :!enabledstate with State spelled as the engine names it.
 		void AppendEnabledState(TArray<FDslForm>& Items, ENodeEnabledState State);
@@ -59,10 +59,13 @@ namespace UE::GraphDsl::BlueprintDsl
 		// Reads a state's spelling, ignoring case. False when Text names no state.
 		bool ParseEnabledState(const FString& Text, ENodeEnabledState& OutState);
 
-		/** Whether a node's enabled state is one a text has to spell: anything but Enabled, except the
-		 *  development-only state the engine gives a node on its own, such as a call to a development-only
-		 *  function, which every fresh node of that kind already has. */
+		/** Whether a node's enabled state is one a text has to spell: anything but the state the engine gives a fresh node
+		 *  of its kind. That is Enabled, or DevelopmentOnly for a call to a development-only function, so a user's
+		 *  Enabled on such a call is spelled. */
 		bool SpellsEnabledState(const UEdGraphNode& Node);
+
+		// The state the engine gives a fresh node of Node's kind: DevelopmentOnly for a call to a development-only function.
+		ENodeEnabledState DefaultEnabledState(const UEdGraphNode& Node);
 	}
 
 	inline constexpr const TCHAR* ExecType = TEXT("Exec");
@@ -149,8 +152,11 @@ namespace UE::GraphDsl::BlueprintDsl
 		None,
 		Timeline,
 		AddComponent,
+		// A collapsed node with exec pins, named by its collapsed graph; see IsCollapsedAnchor.
+		Collapsed,
 	};
 
+	// The anchor kind of a node class; a collapsed node's kind depends on its pins, so it reads None here.
 	EBpAnchorKind AnchorKindOfClass(const FString& NodeClass);
 
 	EBpAnchorKind ParseAnchorHead(const FString& TypeId, FString& OutName);
@@ -315,7 +321,8 @@ namespace UE::GraphDsl::BlueprintDsl
 	FString CustomEventFuncNameForLabel(const FString& Label);
 
 	/** Whether an (event Label ...) names an entry kind the editor lets one graph hold more than once with
-	 *  the same identity: a widget animation event, whose palette action places as often as it is used.
+	 *  the same identity: a widget animation event, whose palette action places as often as it is used, or a
+	 *  key event, which the editor places for one key as often as asked and binds each time.
 	 *  A document may repeat such a label; each occurrence is its own node, matched to the existing nodes
 	 *  of that label in read order (SortEntryNodesInReadOrder). */
 	bool IsRepeatableEntryLabel(const FString& Label);
@@ -372,10 +379,17 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	bool IsStaleForm(const FDslForm& Form);
 
+	// The head of (links source ...), the argument form that wires several sources into one input pin.
+	inline constexpr const TCHAR* LinksHead = TEXT("links");
+
+	/** Whether Form is headed links. It fills a pin rather than making a node, so it is no
+	 *  expression form; each of its sources is. */
+	bool IsLinksForm(const FDslForm& Form);
+
 	// A list-like form that evaluation turns into a node and output connection.
 	inline bool IsExprForm(const FDslForm& Form)
 	{
-		return IsListLike(Form) && !IsPinValueForm(Form) && !IsStaleForm(Form);
+		return IsListLike(Form) && !IsPinValueForm(Form) && !IsStaleForm(Form) && !IsLinksForm(Form);
 	}
 
 	/** Render a tuple or (struct ...) form as the pin's default text through the shared property

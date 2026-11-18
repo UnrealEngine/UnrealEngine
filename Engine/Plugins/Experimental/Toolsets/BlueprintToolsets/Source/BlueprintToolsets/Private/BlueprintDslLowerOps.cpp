@@ -5,10 +5,15 @@
 #include "BlueprintDslLower.h"
 
 #include "BlueprintDslShared.h"
+#include "BlueprintReferences/BlueprintReferenceGrammar.h"
 #include "CoreGlobals.h"
+#include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
+#include "Engine/Blueprint.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/ITransaction.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::GraphDsl::BlueprintDsl
 {
@@ -62,6 +67,91 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 			return true;
 		}
+
+		/** For a Get<Property> head that names no function, the reference that reads the owner's
+		 *  Blueprint-visible property of that name; empty when there is none. */
+		FString PropertyReadHint(const FString& Head, const UEdGraph* Graph)
+		{
+			namespace Refs = UE::BlueprintReferences;
+			Refs::EReferenceVerb Verb = Refs::EReferenceVerb::None;
+			FString Body;
+			FString Owner;
+			FString Member;
+			FString Ignored;
+			if (!Refs::ParseReference(Head, Verb, Body, Ignored) || Verb != Refs::EReferenceVerb::None
+				|| !Refs::SplitMemberReference(Body, Owner, Member, Ignored)
+				|| Member.Len() <= 3 || !Member.StartsWith(TEXT("Get"), ESearchCase::CaseSensitive))
+			{
+				return FString();
+			}
+			const UClass* Class = nullptr;
+			if (Owner.Equals(Refs::SelfOwner, ESearchCase::CaseSensitive))
+			{
+				const UBlueprint* Blueprint = Graph ? FBlueprintEditorUtils::FindBlueprintForGraph(Graph) : nullptr;
+				Class = Blueprint ? Blueprint->SkeletonGeneratedClass.Get() : nullptr;
+			}
+			else if (!Refs::IsReservedOwnerWord(Owner))
+			{
+				Class = Refs::ResolveOwnerReference(Owner, Ignored);
+			}
+			const FString PropertyName = Member.RightChop(3);
+			const FProperty* Property = Class && Refs::CheckNameLength(PropertyName, Ignored)
+				? FindFProperty<FProperty>(Class, FName(*PropertyName)) : nullptr;
+			if (!Property || !Property->HasAnyPropertyFlags(CPF_BlueprintVisible))
+			{
+				return FString();
+			}
+			return FString::Printf(TEXT(" `%s` is not a Blueprint function; read the %s property as (`%s.%s` target) instead."),
+				*Head, *PropertyName, *Owner, *PropertyName);
+		}
+
+		/** For an Owner.Variable.Member head whose variable holds a struct, the break that selects the
+		 *  member, spelled by its authored name; empty when the head names no struct member. */
+		FString StructMemberHint(const FString& Head, const UEdGraph* Graph)
+		{
+			namespace Refs = UE::BlueprintReferences;
+			Refs::EReferenceVerb Verb = Refs::EReferenceVerb::None;
+			FString Body;
+			FString Owner;
+			FString Member;
+			FString Ignored;
+			FString VariableName;
+			FString FieldName;
+			if (!Refs::ParseReference(Head, Verb, Body, Ignored) || Verb != Refs::EReferenceVerb::None
+				|| !Refs::SplitMemberReference(Body, Owner, Member, Ignored)
+				|| !Member.Split(Refs::MemberSeparator, &VariableName, &FieldName) || VariableName.IsEmpty() || FieldName.IsEmpty())
+			{
+				return FString();
+			}
+			const UClass* Class = nullptr;
+			if (Owner.Equals(Refs::SelfOwner, ESearchCase::CaseSensitive))
+			{
+				const UBlueprint* Blueprint = Graph ? FBlueprintEditorUtils::FindBlueprintForGraph(Graph) : nullptr;
+				Class = Blueprint ? Blueprint->SkeletonGeneratedClass.Get() : nullptr;
+			}
+			else if (!Refs::IsReservedOwnerWord(Owner))
+			{
+				Class = Refs::ResolveOwnerReference(Owner, Ignored);
+			}
+			const FStructProperty* Variable = Class && Refs::CheckNameLength(VariableName, Ignored)
+				? FindFProperty<FStructProperty>(Class, FName(*VariableName)) : nullptr;
+			if (!Variable || !Variable->Struct)
+			{
+				return FString();
+			}
+			const FProperty* Field = nullptr;
+			for (TFieldIterator<FProperty> It(Variable->Struct); It && !Field; ++It)
+			{
+				Field = It->GetName().Equals(FieldName, ESearchCase::CaseSensitive) || It->GetAuthoredName().Equals(FieldName, ESearchCase::CaseSensitive)
+					? *It : nullptr;
+			}
+			if (!Field)
+			{
+				return FString();
+			}
+			return FString::Printf(TEXT(" `%s.%s` holds a struct, whose members are not Blueprint members; select one with (.%s (break `%s` (`%s.%s`)))."),
+				*Owner, *VariableName, *Field->GetAuthoredName(), *Refs::GetTypeReference(*Variable->Struct), *Owner, *VariableName);
+		}
 	}
 
 	void FBlueprintDslLower::AppendRefusalHint()
@@ -73,7 +163,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		/** Listing the palette can load assets, and the write's transaction is still open until the caller aborts it, so
 		 *  nothing the listing touches may be recorded for that undo. */
 		TGuardValue<ITransaction*> NoTransaction(GUndo, nullptr);
-		FString Hint = Setup.Ops->SimilarReferencesHint(Setup.Graph, RefusedHead);
+		FString Hint = PropertyReadHint(RefusedHead, Setup.Graph) + StructMemberHint(RefusedHead, Setup.Graph)
+			+ Setup.Ops->SimilarReferencesHint(Setup.Graph, RefusedHead);
 		if (bRefusedHeadWasWritten && LooksLikePaletteTypeId(RefusedHead))
 		{
 			Hint += TEXT(" This looks like a palette type id; Graph DSL call heads are references such as `KismetSystemLibrary.PrintString`. Use FindNodeReferences to look one up.");

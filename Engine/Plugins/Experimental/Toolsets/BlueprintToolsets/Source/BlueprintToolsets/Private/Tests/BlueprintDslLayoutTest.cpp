@@ -114,6 +114,79 @@ void FBlueprintDslLayoutSpec::Define()
 			Nodes(*A).FilterByPredicate([](UEdGraphNode* Node) { return PosOf(Node) == FIntPoint(3000, 900); }).Num(), 1);
 	});
 
+	/** The Write guidance tells agents what moves: a write scoped to one entry moves nothing outside that entry, while a write
+	 *  without an entry scope can lay out the whole graph again. Each starts from First and Second at known positions. */
+	Describe(TEXT("what a write moves"), [this]()
+	{
+		auto PlaceIslands = [this](UBlueprint* A)
+		{
+			Write(A, LayoutFirstSecondDsl);
+			UEdGraphNode* Second = EventOf(*A, TEXT("Second"));
+			UEdGraphNode* Beta = PrintOf(*A, TEXT("beta"));
+			if (!TestNotNull(TEXT("Second"), Second) || !TestNotNull(TEXT("beta"), Beta))
+			{
+				return false;
+			}
+			Second->NodePosX = 4000;
+			Second->NodePosY = 3000;
+			Beta->NodePosX = 4400;
+			Beta->NodePosY = 3000;
+			return true;
+		};
+		const TCHAR* const FirstWithGamma = TEXT(
+			"(event First\n"
+			"\t(KismetSystemLibrary.PrintString \"alpha\")\n"
+			"\t(KismetSystemLibrary.PrintString \"gamma\"))\n");
+
+		for (const bool bReadFirst : { true, false })
+		{
+			It(FString::Printf(TEXT("moves no node outside the entry on a scoped write%s"), bReadFirst ? TEXT(" after a read") : TEXT("")),
+				[this, PlaceIslands, FirstWithGamma, bReadFirst]()
+			{
+				UBlueprint* A = Make(TEXT("A"));
+				if (!PlaceIslands(A))
+				{
+					return;
+				}
+				const FString Scope = TEXT("EventGraph/First");
+				if (bReadFirst)
+				{
+					const TValueOrError<UE::GraphDsl::FGraphDslResult, UE::GraphDsl::FGraphDslError> Read = UE::GraphDsl::FGraphDslService::Get().Read(
+						UE::GraphDsl::BlueprintDsl::FBlueprintDslDomain::Get(), A->GetPathName(), Scope, /*bIncludePositions*/ false);
+					TestTrue(TEXT("the read succeeded"), Read.HasValue());
+				}
+				const TValueOrError<UE::GraphDsl::FGraphDslResult, UE::GraphDsl::FGraphDslError> Result = WriteDoc(*A, FirstWithGamma, Scope);
+				if (!TestTrue(FString::Printf(TEXT("the write succeeded (%s)"), Result.HasError() ? *Result.GetError().FormatForModel() : TEXT("")), Result.HasValue()))
+				{
+					return;
+				}
+				UEdGraphNode* Second = EventOf(*A, TEXT("Second"));
+				UEdGraphNode* Beta = PrintOf(*A, TEXT("beta"));
+				TestNotNull(TEXT("the new statement was written"), PrintOf(*A, TEXT("gamma")));
+				TestTrue(TEXT("the other entry keeps its position"), Second && PosOf(Second) == FIntPoint(4000, 3000));
+				TestTrue(TEXT("the other entry's statement keeps its position"), Beta && PosOf(Beta) == FIntPoint(4400, 3000));
+			});
+		}
+
+		It(TEXT("lays out the other entries again on a write without an entry scope"), [this, PlaceIslands, FirstWithGamma]()
+		{
+			UBlueprint* A = Make(TEXT("A"));
+			if (!PlaceIslands(A))
+			{
+				return;
+			}
+			Write(A, FirstWithGamma);
+			UEdGraphNode* Second = EventOf(*A, TEXT("Second"));
+			UEdGraphNode* Beta = PrintOf(*A, TEXT("beta"));
+			if (!TestNotNull(TEXT("Second after"), Second) || !TestNotNull(TEXT("beta after"), Beta))
+			{
+				return;
+			}
+			TestNotEqual(TEXT("the untouched event is laid out again"), PosOf(Second), FIntPoint(4000, 3000));
+			TestNotEqual(TEXT("the untouched statement is laid out again"), PosOf(Beta), FIntPoint(4400, 3000));
+		});
+	});
+
 	It(TEXT("wraps a comment box around its members after layout"), [this]()
 	{
 		UBlueprint* A = Make(TEXT("A"));

@@ -10,6 +10,7 @@
 #include "GraphDsl/GraphDslPropertyCodec.h"
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/DslNames.h"
+#include "K2Node_CallFunction.h"
 #include "K2Node_DynamicCast.h"
 #include "K2Node_FormatText.h"
 #include "K2Node_GetClassDefaults.h"
@@ -64,8 +65,24 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 
 		/** The snapshot resolves reroutes and composite boundaries before emission. Dead ends
-		 *  become literals, and malformed cycles retain an error result. */
-		const FBlueprintDslDataSource* Source = Snapshot.DataSourceFor(PinInfo);
+		 *  become literals, and malformed cycles retain an error result. Emission may read nodes on
+		 *  demand, which can invalidate the snapshot's view, so the sources are copied. */
+		const TArray<FBlueprintDslDataSource> Sources(Snapshot.DataSourcesFor(PinInfo));
+		if (Sources.Num() < 2)
+		{
+			return EmitResolvedSource(PinInfo, Sources.IsEmpty() ? nullptr : &Sources[0], Bindings, Visiting);
+		}
+		// A pin with several links, such as a call's target, reads every source so a write keeps them all.
+		FDslForm Links = FDslForm::MakeList({ FDslForm::MakeSymbol(LinksHead) });
+		for (const FBlueprintDslDataSource& Source : Sources)
+		{
+			Links.Items.Add(EmitResolvedSource(PinInfo, &Source, Bindings, Visiting));
+		}
+		return Links;
+	}
+
+	FDslForm FBlueprintDslRaise::EmitResolvedSource(const FBlueprintDslPinInfo& PinInfo, const FBlueprintDslDataSource* Source, FBindings& Bindings, TSet<FOutKey>* Visiting)
+	{
 		if (!Source)
 		{
 			// Every connected pin should have a resolved snapshot source.
@@ -89,7 +106,6 @@ namespace UE::GraphDsl::BlueprintDsl
 			return Source->LiteralPin ? DefaultForm(*Source->LiteralPin) : PinDefaultForm(FString(), PinInfo.TypeId, PinInfo.Facts);
 		}
 
-		// Further snapshot lookups may invalidate the source pointer.
 		const FNodeKey SrcNode = Source->Node;
 		const int32 OutputIdx = Source->OutputIdx;
 		const FBlueprintDslNodeInfo& SrcInfo = InfoFor(SrcNode);
@@ -380,6 +396,13 @@ namespace UE::GraphDsl::BlueprintDsl
 		if (CastNode && CastNode->IsNodePure())
 		{
 			Meta::AppendPure(CallForm.Items);
+		}
+		// A call prints its purity only when it differs from the function's own.
+		const UK2Node_CallFunction* Call = TogglableCall(Info.Node);
+		const bool bCallIsPure = Call && Call->IsNodePure();
+		if (Call && bCallIsPure != static_cast<bool>(Call->bDefaultsToPureFunc))
+		{
+			Meta::AppendPure(CallForm.Items, bCallIsPure);
 		}
 	}
 

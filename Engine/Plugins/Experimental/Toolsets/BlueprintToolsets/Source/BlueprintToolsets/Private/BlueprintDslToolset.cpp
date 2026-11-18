@@ -5,7 +5,6 @@
 #include "BlueprintDslDomain.h"
 #include "BlueprintDslDomainInternal.h"
 #include "BlueprintDslOps.h"
-#include "BlueprintDslSupport.h"
 #include "Algo/StableSort.h"
 #include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "Containers/Set.h"
@@ -13,6 +12,7 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
+#include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -21,6 +21,8 @@
 #include "GraphDsl/GraphDslAssetGuard.h"
 #include "GraphDsl/GraphDslDocs.h"
 #include "GraphDsl/GraphDslService.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_Composite.h"
 #include "K2Node_MacroInstance.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -221,12 +223,17 @@ namespace
 		return MakeShared<FJsonValueObject>(Result);
 	}
 
+	// The graphs Diff compares as DSL. Macro graphs read as DSL entries too, but Diff compares them node by node
+	// in their own sections, which also show what their DSL does not, such as a comment bubble.
 	TArray<FString> GraphNames(UBlueprint* Blueprint)
 	{
 		TArray<FString> Names;
 		for (const UE::GraphDsl::BlueprintDsl::FBlueprintDslGraphInfo& Info : UE::GraphDsl::BlueprintDsl::NativeOps().GetGraphInfos(Blueprint))
 		{
-			Names.Add(Info.Name);
+			if (!Info.bMacroGraph)
+			{
+				Names.Add(Info.Name);
+			}
 		}
 		return Names;
 	}
@@ -404,6 +411,13 @@ namespace
 
 	void AppendMacroGraphLines(const UEdGraph& Graph, TSet<const UEdGraph*>& VisitedGraphs, TArray<FString>& OutLines);
 
+	/** A pin's direction, name and type. A tunnel's or macro instance's pin can change direction alone. */
+	FString PinSignatureText(const UEdGraphPin& Pin)
+	{
+		return FString::Printf(TEXT("%s %s %s"), Pin.Direction == EGPD_Input ? TEXT("in") : TEXT("out"),
+			*Pin.PinName.ToString(), *UE::BlueprintReferences::PinTypeToText(Pin.PinType));
+	}
+
 	FMacroNodeText MakeMacroNodeText(const UEdGraphNode& Node, TSet<const UEdGraph*>& VisitedGraphs)
 	{
 		FMacroNodeText Text;
@@ -437,7 +451,7 @@ namespace
 			{
 				continue;
 			}
-			FString PinText = FString::Printf(TEXT(" (%s %s"), *Pin->PinName.ToString(), *UE::BlueprintReferences::PinTypeToText(Pin->PinType));
+			FString PinText = TEXT(" (") + PinSignatureText(*Pin);
 			const FString Default = Pin->LinkedTo.IsEmpty() ? Pin->GetDefaultAsString() : FString();
 			if (!Default.IsEmpty())
 			{
@@ -456,6 +470,26 @@ namespace
 		return Text;
 	}
 
+	/**
+	 * Whether the order of Pin's links changes what the graph does. A call runs once per link of its target
+	 * pin, in link order. Any other input holds one link, and an output's links run the same in any order.
+	 */
+	bool HasOrderedLinks(const UEdGraphPin& Pin)
+	{
+		const UEdGraphNode* Node = Pin.GetOwningNodeUnchecked();
+		return Pin.Direction == EGPD_Input && Node && Node->IsA<UK2Node_CallFunction>() && GetDefault<UEdGraphSchema_K2>()->IsSelfPin(Pin);
+	}
+
+	/** The place of the link between Pin and Linked among the links of the end that orders them, or INDEX_NONE. */
+	int32 OrderedLinkIndex(const UEdGraphPin& Pin, const UEdGraphPin& Linked)
+	{
+		if (HasOrderedLinks(Pin))
+		{
+			return Pin.LinkedTo.IndexOfByKey(&Linked);
+		}
+		return HasOrderedLinks(Linked) ? Linked.LinkedTo.IndexOfByKey(&Pin) : INDEX_NONE;
+	}
+
 	/** The node's own text: everything on its line and under it except its links. */
 	FString OwnText(const FMacroNodeText& Text)
 	{
@@ -469,8 +503,8 @@ namespace
 
 	/**
 	 * Names each node by its title, numbered when several nodes share it. Same-titled nodes are
-	 * numbered in the order of their own text, ties broken by what they link to, so the names do
-	 * not depend on the order the nodes and links were made in.
+	 * numbered in the order of their own text, ties broken by what they link to and where an ordered
+	 * link sits, so the names do not depend on the order the nodes and links were made in.
 	 */
 	void NameMacroNodes(TArray<FMacroNodeText>& Texts)
 	{
@@ -505,8 +539,9 @@ namespace
 					{
 						if (const int32* LinkedIndex = Linked ? IndexOfNode.Find(Linked->GetOwningNodeUnchecked()) : nullptr)
 						{
-							LinkHashes.Add(HashCombineFast(HashCombineFast(GetTypeHash(PinText.Key->PinName.ToString()),
-								GetTypeHash(Linked->PinName.ToString())), Texts[*LinkedIndex].Label));
+							const uint32 PinsHash = HashCombineFast(HashCombineFast(GetTypeHash(PinText.Key->PinName.ToString()),
+								GetTypeHash(Linked->PinName.ToString())), GetTypeHash(OrderedLinkIndex(*PinText.Key, *Linked)));
+							LinkHashes.Add(HashCombineFast(PinsHash, Texts[*LinkedIndex].Label));
 						}
 					}
 				}
@@ -590,7 +625,8 @@ namespace
 			{
 				Line += PinText.Value;
 				TArray<FString> Links;
-				if (PinText.Key->Direction == EGPD_Output)
+				const bool bOrdered = PinText.Key->LinkedTo.Num() > 1 && HasOrderedLinks(*PinText.Key);
+				if (PinText.Key->Direction == EGPD_Output || bOrdered)
 				{
 					for (const UEdGraphPin* Linked : PinText.Key->LinkedTo)
 					{
@@ -600,10 +636,13 @@ namespace
 						}
 					}
 				}
-				Links.Sort(&LessCaseSensitive);
+				if (!bOrdered)
+				{
+					Links.Sort(&LessCaseSensitive);
+				}
 				if (!Links.IsEmpty())
 				{
-					Line += TEXT(" -> ") + FString::Join(Links, TEXT(", "));
+					Line += (bOrdered ? TEXT(" <- ") : TEXT(" -> ")) + FString::Join(Links, TEXT(", "));
 				}
 				Line += TEXT(")");
 			}
@@ -616,9 +655,10 @@ namespace
 	}
 
 	/**
-	 * A macro graph, which has no DSL form, as one sorted line per node: its name, its state and
-	 * comment, then each pin with its type and its default value, or for an output the pins it
-	 * links to. A node's name is its title, numbered when several nodes share it, and a collapsed
+	 * A macro graph as one sorted line per node, for Diff: its name, its state and
+	 * comment, then each pin with its direction, its type and its default value, or for an output the pins it
+	 * links to. A call's target pin with several links also lists them in link order, as the call runs once per
+	 * link in that order. A node's name is its title, numbered when several nodes share it, and a collapsed
 	 * graph's lines follow under its node's name.
 	 */
 	FString MacroGraphText(const UEdGraph& Graph)
@@ -628,6 +668,40 @@ namespace
 		AppendMacroGraphLines(Graph, VisitedGraphs, Lines);
 		Lines.Sort(&LessCaseSensitive);
 		return Lines.IsEmpty() ? FString() : FString::Join(Lines, TEXT("\n")) + TEXT("\n");
+	}
+
+	/** The collapsed graphs Diff reads as DSL, by the name GraphNames gives them. */
+	TMap<FString, const UEdGraph*> CollapsedGraphsByName(UBlueprint* Blueprint)
+	{
+		TMap<FString, const UEdGraph*> Collapsed;
+		for (const UE::GraphDsl::BlueprintDsl::FBlueprintDslGraphInfo& Info : UE::GraphDsl::BlueprintDsl::NativeOps().GetGraphInfos(Blueprint))
+		{
+			if (Info.bCollapsedGraph && Info.Graph)
+			{
+				Collapsed.Add(Info.Name, Info.Graph);
+			}
+		}
+		return Collapsed;
+	}
+
+	/**
+	 * A collapsed node's outputs, one line each with its direction, name and type. A collapsed graph's DSL
+	 * shows an output only where an exit gives it a value, so an unwired output's type would not show.
+	 */
+	FString CollapsedOutputsText(const UEdGraph& Graph)
+	{
+		FString Text;
+		if (const UK2Node_Composite* Collapsed = Cast<UK2Node_Composite>(Graph.GetOuter()))
+		{
+			for (const UEdGraphPin* Pin : Collapsed->Pins)
+			{
+				if (Pin && Pin->Direction == EGPD_Output)
+				{
+					Text += PinSignatureText(*Pin) + TEXT("\n");
+				}
+			}
+		}
+		return Text;
 	}
 
 	TMap<FString, const UEdGraph*> MacroGraphsByName(const UBlueprint& Blueprint)
@@ -674,6 +748,8 @@ FString UBlueprintDslToolset::Diff(const FString& OldAssetPath, const FString& N
 		AllGraphs.AddUnique(Name);
 	}
 
+	const TMap<FString, const UEdGraph*> OldCollapsedGraphs = CollapsedGraphsByName(OldBlueprint);
+	const TMap<FString, const UEdGraph*> NewCollapsedGraphs = CollapsedGraphsByName(NewBlueprint);
 	FString Sections;
 	for (const FString& Name : AllGraphs)
 	{
@@ -688,6 +764,14 @@ FString UBlueprintDslToolset::Diff(const FString& OldAssetPath, const FString& N
 		if (!GraphDiff.IsEmpty())
 		{
 			Sections += FString::Printf(TEXT("graph %s\n%s"), *Name, *GraphDiff);
+		}
+		const UEdGraph* const* OldCollapsed = OldCollapsedGraphs.Find(Name);
+		const UEdGraph* const* NewCollapsed = NewCollapsedGraphs.Find(Name);
+		const FString OutputsDiff = DiffText(OldCollapsed ? CollapsedOutputsText(**OldCollapsed) : FString(),
+			NewCollapsed ? CollapsedOutputsText(**NewCollapsed) : FString());
+		if (!OutputsDiff.IsEmpty())
+		{
+			Sections += FString::Printf(TEXT("collapsed %s outputs\n%s"), *Name, *OutputsDiff);
 		}
 	}
 
@@ -764,11 +848,6 @@ FString UBlueprintDslToolset::FindNodeReferences(const FString& AssetPath, const
 		Result += FString::Printf(TEXT("%d more matches; refine the query.\n"), Matches.Num() - MaxMatches);
 	}
 	return Result;
-}
-
-bool UBlueprintDslToolset::ServesBlueprintClass(const UBlueprint* Blueprint)
-{
-	return Blueprint && UE::BlueprintDsl::IsServedBlueprintClass(Blueprint->GetClass());
 }
 
 bool UBlueprintDslToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const

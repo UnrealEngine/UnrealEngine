@@ -96,6 +96,7 @@
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CoreDelegates.h"
 #include "Interfaces/IPluginManager.h"
 #include "Interfaces/IProjectManager.h"
 #include "HAL/PlatformTime.h"
@@ -620,6 +621,21 @@ void FBlueprintReferencesSpec::Define()
 			TestFalse(TEXT("refuses"), UE::BlueprintReferences::PinTypeFromText(Name + TEXT(" Structure"), Type, Error));
 			TestTrue(TEXT("keeps the prefix"), Error.Contains(TEXT("names no pin type")));
 			TestTrue(TEXT("carries the resolution reason"), Error.Contains(TEXT("More than one native struct")));
+		});
+
+		It(TEXT("builds the hint for malformed asset text without loading anything"), [this]()
+		{
+			// Leading whitespace keeps the spelling from starting with '/', and joining its spaces for the native-name hint used to make it an asset path.
+			TArray<FString> LoadedPackages;
+			const FDelegateHandle Handle = FCoreDelegates::OnSyncLoadPackage.AddLambda([&LoadedPackages](const FString& PackageName) { LoadedPackages.Add(PackageName); });
+			for (const TCHAR* Text : { TEXT(" /Game/PinTypeTextHintProbe/NoSuchAsset Object Reference"), TEXT("  /Game/PinTypeTextHintProbe/No Such Asset Class Reference") })
+			{
+				FEdGraphPinType Type;
+				FString Error;
+				TestFalse(FString::Printf(TEXT("refuses '%s'"), Text), UE::BlueprintReferences::PinTypeFromText(Text, Type, Error));
+			}
+			FCoreDelegates::OnSyncLoadPackage.Remove(Handle);
+			TestEqual(FString::Printf(TEXT("no package is loaded (loaded: %s)"), *FString::Join(LoadedPackages, TEXT(", "))), LoadedPackages.Num(), 0);
 		});
 	});
 
@@ -1593,15 +1609,31 @@ void FBlueprintReferencesSpec::Define()
 				}
 			}
 			FString Error;
+			const FString KeyFamily = FamilyOf(UK2Node_InputKey::StaticClass());
 			for (const FString& Identity : Identities)
 			{
+				// The editor places any number of events for one key and binds each of them; every other entry is one per identity.
+				if (Identity.StartsWith(KeyFamily, ESearchCase::CaseSensitive))
+				{
+					UEdGraphNode* Second = CreateEntryPoint(*Graph, EntrySpelling(Identity), FVector2D::ZeroVector, Error);
+					if (TestNotNull(FString::Printf(TEXT("a second %s is created (%s)"), *Identity, *Error), Second))
+					{
+						check(Second);
+						TestEqual(FString::Printf(TEXT("the second reads back %s"), *Identity), UBlueprintEditorLibrary::GetNodeReference(Second), EntrySpelling(Identity));
+					}
+					continue;
+				}
 				TestNull(FString::Printf(TEXT("a second %s is refused"), *Identity), CreateEntryPoint(*Graph, Identity, FVector2D::ZeroVector, Error));
 				TestTrue(FString::Printf(TEXT("naming the graph for %s"), *Identity), Error.Contains(FString::Printf(TEXT("already implemented in graph \"%s\""), *Graph->GetName())) || Error.Contains(TEXT("Fire")));
 			}
 			TestNull(TEXT("a taken custom event name is refused"), CreateEntryPoint(*Graph, CustomEvent(TEXT("Fire")), FVector2D::ZeroVector, Error));
 			TestTrue(TEXT("the message names the event"), Error.Contains(TEXT("Fire")));
-			TestNull(TEXT("the same chord in another modifier order is a duplicate"), CreateEntryPoint(*Graph, EntrySpelling(ReversedModifiers(KeyChord)), FVector2D::ZeroVector, Error));
-			TestTrue(TEXT("and says so"), Error.Contains(TEXT("already implemented in graph")));
+			UEdGraphNode* SameChord = CreateEntryPoint(*Graph, EntrySpelling(ReversedModifiers(KeyChord)), FVector2D::ZeroVector, Error);
+			if (TestNotNull(TEXT("the same chord in another modifier order is one more event for that chord"), SameChord))
+			{
+				check(SameChord);
+				TestEqual(TEXT("and reads back in the fixed order"), UBlueprintEditorLibrary::GetNodeReference(SameChord), EntrySpelling(KeyChord));
+			}
 			const FString Written = ReversedModifiers(KeyIdentity(EKeys::F7, true, true));
 			UEdGraphNode* Reordered = CreateEntryPoint(*Graph, EntrySpelling(Written), FVector2D::ZeroVector, Error);
 			if (TestNotNull(TEXT("modifiers may be written in any order"), Reordered))
@@ -1609,7 +1641,6 @@ void FBlueprintReferencesSpec::Define()
 				check(Reordered);
 				TestEqual(TEXT("and read back in the fixed order"), UBlueprintEditorLibrary::GetNodeReference(Reordered), EntrySpelling(KeyIdentity(EKeys::F7, true, true)));
 			}
-			const FString KeyFamily = FamilyOf(UK2Node_InputKey::StaticClass());
 			TestNull(TEXT("an unknown modifier is refused"), CreateEntryPoint(*Graph, EntrySpelling(KeyFamily + TEXT("Hyper+") + EKeys::F5.GetFName().ToString()), FVector2D::ZeroVector, Error));
 			TestTrue(TEXT("naming the word"), Error.Contains(TEXT("\"Hyper\"")));
 			TestTrue(TEXT("and listing the valid ones"), Error.Contains(TEXT("Ctrl, Alt, Shift and Cmd")));
@@ -3131,8 +3162,14 @@ void FBlueprintReferencesSpec::Define()
 					TestEqual(TEXT("reads back"), GetNodeReference(*Node), EntrySpelling(Spelled[Index]));
 					TestEqual(TEXT("at the location"), FIntPoint(Node->NodePosX, Node->NodePosY), FIntPoint(10, 20));
 				}
-				TestNull(TEXT("a second creation is refused"), CreateEntryPoint(*Graph, Typed, FVector2D::ZeroVector, Error));
-				TestTrue(TEXT("naming the graph"), Error.Contains(TEXT("already implemented in graph")));
+				// Unlike other families, the editor places any number of events for one key.
+				UEdGraphNode* Second = CreateEntryPoint(*Graph, Typed, FVector2D::ZeroVector, Error);
+				if (TestNotNull(FString::Printf(TEXT("a second %s is another event for the key (%s)"), *Typed, *Error), Second))
+				{
+					check(Second);
+					TestEqual(TEXT("which reads back the same"), GetNodeReference(*Second), EntrySpelling(Spelled[Index]));
+					TestTrue(TEXT("and is a node of its own, beside the first"), Second != Node && Node != nullptr && Graph->Nodes.Contains(Node) && Graph->Nodes.Contains(Second));
+				}
 			}
 			TestNull(TEXT("an event graph is required"), CreateEntryPoint(*Function, Spelled[0], FVector2D::ZeroVector, Error));
 			TestTrue(TEXT("and named"), Error.Contains(TEXT("event graph")));
@@ -4439,6 +4476,24 @@ void FBlueprintReferencesSpec::Define()
 			TestTrue(TEXT("taken name message lists the timelines"), Error.Contains(TEXT("Fade")));
 			// The fixture outlives this test, and until it is compiled its skeleton offers the timeline's stub functions as callable.
 			UBlueprintEditorLibrary::CompileBlueprint(Blueprint);
+		});
+
+		It(TEXT("AddTimeline refuses a Blueprint without a generated class"), [this]()
+		{
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefTimelineNoClass"));
+			UEdGraph* EventGraph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
+			const TSubclassOf<UObject> GeneratedClass = Blueprint->GeneratedClass;
+			Blueprint->GeneratedClass = nullptr;
+			AddExpectedMessage(TEXT("has no generated class to hold the timeline"), EAutomationExpectedMessageFlags::Contains, 1);
+			const UEdGraphNode* Node = UBlueprintEditorLibrary::AddTimeline(EventGraph, TEXT("Fade"), FVector2D::ZeroVector);
+			FString Error;
+			UE::BlueprintReferences::AddTimeline(*EventGraph, TEXT("Fade"), FVector2D::ZeroVector, Error);
+			const bool bAdded = Blueprint->FindTimelineTemplateByVariableName(TEXT("Fade")) != nullptr;
+			Blueprint->GeneratedClass = GeneratedClass;
+			TestNull(TEXT("the library refuses"), Node);
+			TestTrue(FString::Printf(TEXT("the refusal names the missing class and the compile step: %s"), *Error),
+				Error.Contains(TEXT("no generated class")) && Error.Contains(TEXT("CompileBlueprint")));
+			TestFalse(TEXT("no timeline is added"), bAdded);
 		});
 
 		It(TEXT("AddComponentNode creates a template whose name is the anchor"), [this]()

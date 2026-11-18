@@ -15,6 +15,7 @@
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "GraphDsl/GraphDslErrorCodes.h"
 #include "GraphDsl/GraphDslService.h"
 #include "GraphDsl/GraphDslTestKit.h"
 #include "K2Node_CallFunction.h"
@@ -243,7 +244,7 @@ void FBlueprintDslWidgetSpec::Define()
 	It(TEXT("RoundTripWidget"), [this]()
 	{
 		UWidgetBlueprint* Blueprint = MakeWidget(TEXT("RoundTrip"));
-		TestTrue(TEXT("the toolset serves the class"), UBlueprintDslToolset::ServesBlueprintClass(Blueprint));
+		TestTrue(TEXT("the toolset serves the class"), UE::BlueprintDsl::IsServedBlueprintClass(Blueprint->GetClass()));
 		// A function made in the Widget Blueprint editor gets the widget schema, not exactly K2.
 		UEdGraph* Function = FBlueprintEditorUtils::CreateNewGraph(
 			Blueprint, TEXT("DslWidgetFn"), UEdGraph::StaticClass(), UWidgetGraphSchema::StaticClass());
@@ -266,7 +267,7 @@ void FBlueprintDslWidgetSpec::Define()
 		{
 			return;
 		}
-		TestTrue(TEXT("the toolset serves the class"), UBlueprintDslToolset::ServesBlueprintClass(Blueprint));
+		TestTrue(TEXT("the toolset serves the class"), UE::BlueprintDsl::IsServedBlueprintClass(Blueprint->GetClass()));
 		/** An editor-only library call, which only an editor-only Blueprint can make. The widget class
 		 *  shows the world context pin, which leads PrintString's inputs and still takes no positional argument. */
 		ExpectRoundTrip(*Blueprint, TEXT(
@@ -790,6 +791,33 @@ void FBlueprintDslWidgetSpec::Define()
 		TestEqual(TEXT("the refused writes changed nothing"), ReadOk(*Blueprint), Before);
 	});
 
+	// A name too long for an FName can't be a designer member; the check must not build one.
+	It(TEXT("OverlongSelfHeadRefused"), [this]()
+	{
+		UWidgetBlueprint* Blueprint = MakeWidget(TEXT("OverlongSelfHead"));
+		if (!WriteOk(*Blueprint, PrintDoc, TEXT("the seed document")))
+		{
+			return;
+		}
+		const FString Before = ReadOk(*Blueprint);
+		const FString TooLong = FString::ChrN(1100, TEXT('W'));
+		const TValueOrError<FGraphDslResult, FGraphDslError> Written = BlueprintDslTest::WriteDoc(*Blueprint, FString::Printf(TEXT(
+			"(event Probe\n"
+			"\t(KismetSystemLibrary.PrintString (KismetSystemLibrary.GetDisplayName (self.%s))))\n"), *TooLong));
+		TestTrue(TEXT("a self head too long for a name is refused"), Written.HasError());
+		TestEqual(TEXT("the refused write changed nothing"), ReadOk(*Blueprint), Before);
+	});
+
+	It(TEXT("OverlongScopeRefused"), [this]()
+	{
+		UWidgetBlueprint* Blueprint = MakeWidget(TEXT("OverlongScope"));
+		if (!WriteOk(*Blueprint, PrintDoc, TEXT("the seed document")))
+		{
+			return;
+		}
+		ExpectScopeRefused(*Blueprint, FString::ChrN(1100, TEXT('W')), UE::GraphDsl::ErrorCodes::UnknownScopeSegment, TEXT("No graph named"));
+	});
+
 	It(TEXT("InterchangeEditorPipelineServed"), [this]()
 	{
 		UClass* BlueprintClass = FindClass(TEXT("/Script/InterchangeEditorPipelines"), TEXT("InterchangeEditorBlueprintPipelineBase"));
@@ -801,7 +829,7 @@ void FBlueprintDslWidgetSpec::Define()
 		}
 		TestTrue(TEXT("the class is served"), UE::BlueprintDsl::IsServedBlueprintClass(BlueprintClass));
 		UBlueprint* Blueprint = MakeOfClass(TEXT("InterchangeEditorPipeline"), ParentClass, BlueprintClass);
-		TestTrue(TEXT("the toolset serves the class"), UBlueprintDslToolset::ServesBlueprintClass(Blueprint));
+		TestTrue(TEXT("the toolset serves the class"), UE::BlueprintDsl::IsServedBlueprintClass(Blueprint->GetClass()));
 		ExpectRoundTrip(*Blueprint, PrintDoc, { TEXT("`KismetSystemLibrary.PrintString`") });
 	});
 }
