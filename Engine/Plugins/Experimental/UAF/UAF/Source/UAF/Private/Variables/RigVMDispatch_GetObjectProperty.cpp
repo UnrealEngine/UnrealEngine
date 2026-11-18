@@ -19,7 +19,11 @@ FName FRigVMDispatch_GetObjectProperty::GetArgumentNameForOperandIndex(int32 InO
 		PropertyName,
 		ValueName,
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	// NAME_None, not an assert: InTotalOperands comes from bytecode and ValidateOperandTypes_NoLock reports a mismatch.
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= (int32)UE_ARRAY_COUNT(ArgumentNames))
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 

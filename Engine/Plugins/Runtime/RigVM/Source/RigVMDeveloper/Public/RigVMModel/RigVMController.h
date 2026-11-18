@@ -28,6 +28,7 @@
 #define UE_API RIGVMDEVELOPER_API
 
 class URigVMActionStack;
+class URigVMDispatchNode;
 class IRigVMClientHost;
 struct FRigVMGraphFunctionArgument;
 struct FRigVMGraphFunctionHeader;
@@ -1668,6 +1669,9 @@ protected:
 	UE_API FRigVMClientPatchResult PatchRerouteNodesOnLoad();
 	UE_API FRigVMClientPatchResult PatchUnitNodesOnLoad();
 	UE_API FRigVMClientPatchResult PatchDispatchNodesOnLoad();
+	// Re-derives a fully resolved dispatch node's function from its pins when its stored name resolves to another
+	// user-defined type. Returns true when the node changed.
+	UE_API bool ResolveDispatchNodeFromPins(URigVMDispatchNode* InDispatchNode);
 	UE_API FRigVMClientPatchResult PatchBranchNodesOnLoad();
 	UE_API FRigVMClientPatchResult PatchIfSelectNodesOnLoad();
 	UE_API FRigVMClientPatchResult PatchArrayNodesOnLoad();

@@ -2397,6 +2397,10 @@ bool FRigVMTemplate::UpdateAllArgumentTypesSlow(FRigVMRegistryHandle& InRegistry
 	}
 #endif
 
+	// The bulk refresh registers its types with per-type propagation suppressed, so the functions created before
+	// the refresh have not followed their types yet.
+	RemapCachedPermutations_NoLock(InRegistry);
+
 	return bResult;
 }
 
@@ -2408,6 +2412,15 @@ bool FRigVMTemplate::UpdateArgumentTypes_Impl(
 	TArray<FRigVMTemplateTypeMap, TInlineAllocator<1>>& InOutTypesArray)
 {
 	InOutTypesArray.Reset();
+
+	// A type registered after the template was built still has to pass the primary argument's filter; its
+	// category views apply the filter on every query, so a permutation added here would be one the argument
+	// never reports. Other category arguments are not checked here; no template filters more than one.
+	if(InPrimaryArgument.FilterType && !InPrimaryArgument.FilterType(InPrimaryTypeIndex, InRegistry))
+	{
+		return true;
+	}
+
 	if(InFactory)
 	{
 		InFactory->GetPermutationsFromArgumentType(InPrimaryArgument.Name, InPrimaryTypeIndex, InOutTypesArray, InRegistry);
@@ -2538,9 +2551,17 @@ bool FRigVMTemplate::HandlePropagatedArgumentType(const TRigVMTypeIndex InTypeIn
 	}
 #endif
 
-	// we may need to update the template permutations since we have have registered a new type
-	// in between other types - especially if the template uses multiple categories somewhere
-	bool bUsesMultipleCategories = false; 
+	RemapCachedPermutations_NoLock(InRegistry);
+
+	return bResult;
+}
+
+void FRigVMTemplate::RemapCachedPermutations_NoLock(FRigVMRegistryHandle& InRegistry)
+{
+	check(InRegistry.GetRegistry() == OwnerRegistry);
+
+	// A single category only ever appends, so its indices are stable.
+	bool bUsesMultipleCategories = false;
 	for(int32 ArgumentIndex = 0; ArgumentIndex < Arguments.Num(); ArgumentIndex++)
 	{
 		FRigVMTemplateArgument& Argument = Arguments[ArgumentIndex];
@@ -2550,61 +2571,61 @@ bool FRigVMTemplate::HandlePropagatedArgumentType(const TRigVMTypeIndex InTypeIn
 			break;
 		}
 	}
-	if(bUsesMultipleCategories)
+	if(!bUsesMultipleCategories)
 	{
-		TArray<int32> ValidFunctionIndices;
-		bool bHasChangedPermutations = false;
+		return;
+	}
 
-		for(int32 PermutationIndex = 0; PermutationIndex < Permutations.Num(); PermutationIndex++)
+	TArray<int32> ValidFunctionIndices;
+	bool bHasChangedPermutations = false;
+
+	for(int32 PermutationIndex = 0; PermutationIndex < Permutations.Num(); PermutationIndex++)
+	{
+		const int32& FunctionIndex = Permutations[PermutationIndex];
+		if(FunctionIndex == INDEX_NONE)
 		{
-			const int32& FunctionIndex = Permutations[PermutationIndex];
-			if(FunctionIndex == INDEX_NONE)
-			{
-				continue;
-			}
-			ValidFunctionIndices.Add(FunctionIndex);
+			continue;
+		}
+		ValidFunctionIndices.Add(FunctionIndex);
 
-			// Use func get args as it lazily updates arg names & we need precise results for type / permutation index
-			const FRigVMFunction& Function = OwnerRegistry->Functions[FunctionIndex];
-			TArray<TRigVMTypeIndex> FunctionTypeIndices;
-			Function.GetArgumentTypeIndices_NoLock(InRegistry, FunctionTypeIndices);
+		// Use func get args as it lazily updates arg names & we need precise results for type / permutation index
+		const FRigVMFunction& Function = OwnerRegistry->Functions[FunctionIndex];
+		TArray<TRigVMTypeIndex> FunctionTypeIndices;
+		Function.GetArgumentTypeIndices_NoLock(InRegistry, FunctionTypeIndices);
 
-			FRigVMTemplateTypeMap Types;
-			Types.Reserve(FunctionTypeIndices.Num());
-			for(int32 ArgumentIndex = 0; ArgumentIndex < FunctionTypeIndices.Num(); ArgumentIndex++)
-			{
-				const TRigVMTypeIndex TypeIndex = FunctionTypeIndices[ArgumentIndex];
-				check(TypeIndex != INDEX_NONE);
-				Types.Add(Function.Arguments[ArgumentIndex].Name, TypeIndex);
-			}
-			
-			const int32 NewPermutationIndex = FindPermutation_NoLock(Types, InRegistry);
-			if(NewPermutationIndex != PermutationIndex)
-			{
-				OwnerRegistry->Functions[FunctionIndex].PermutationIndex = NewPermutationIndex;
-				check(OwnerRegistry->Functions[FunctionIndex].PermutationIndex != INDEX_NONE);
-
-				bHasChangedPermutations = true;
-			}
+		FRigVMTemplateTypeMap Types;
+		Types.Reserve(FunctionTypeIndices.Num());
+		for(int32 ArgumentIndex = 0; ArgumentIndex < FunctionTypeIndices.Num(); ArgumentIndex++)
+		{
+			const TRigVMTypeIndex TypeIndex = FunctionTypeIndices[ArgumentIndex];
+			check(TypeIndex != INDEX_NONE);
+			Types.Add(Function.Arguments[ArgumentIndex].Name, TypeIndex);
 		}
 
-		if(bHasChangedPermutations)
+		const int32 NewPermutationIndex = FindPermutation_NoLock(Types, InRegistry);
+		if(NewPermutationIndex != PermutationIndex)
 		{
-			for(int32 PermutationIndex = 0; PermutationIndex < Permutations.Num(); PermutationIndex++)
-			{
-				Permutations[PermutationIndex] = INDEX_NONE;
-				UpdateTypesIndicesToPermutationIndices(PermutationIndex, InRegistry);
-			}
-			for(int32 FunctionIndex : ValidFunctionIndices)
-			{
-				int32 PermutationIndex = OwnerRegistry->Functions[FunctionIndex].PermutationIndex;
-				Permutations[PermutationIndex] = FunctionIndex;
-				UpdateTypesIndicesToPermutationIndices(PermutationIndex, InRegistry);
-			}
+			OwnerRegistry->Functions[FunctionIndex].PermutationIndex = NewPermutationIndex;
+			check(OwnerRegistry->Functions[FunctionIndex].PermutationIndex != INDEX_NONE);
+
+			bHasChangedPermutations = true;
 		}
 	}
 
-	return bResult;
+	if(bHasChangedPermutations)
+	{
+		for(int32 PermutationIndex = 0; PermutationIndex < Permutations.Num(); PermutationIndex++)
+		{
+			Permutations[PermutationIndex] = INDEX_NONE;
+			UpdateTypesIndicesToPermutationIndices(PermutationIndex, InRegistry);
+		}
+		for(int32 FunctionIndex : ValidFunctionIndices)
+		{
+			int32 PermutationIndex = OwnerRegistry->Functions[FunctionIndex].PermutationIndex;
+			Permutations[PermutationIndex] = FunctionIndex;
+			UpdateTypesIndicesToPermutationIndices(PermutationIndex, InRegistry);
+		}
+	}
 }
 
 void FRigVMTemplate::UpdateTypesIndicesToPermutationIndices(int32 InPermutationIndex, const FRigVMRegistryHandle& InRegistry)
