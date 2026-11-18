@@ -92,6 +92,8 @@ namespace UE::Editor::CrashDiagnostics::Private
 			{
 				if (const TSharedPtr<SNotificationItem> PinnedNotification = Notification->Pin())
 				{
+					PinnedNotification->SetExpireDuration(0.0f);
+					PinnedNotification->SetFadeOutDuration(0.5f);
 					PinnedNotification->ExpireAndFadeout();
 				}
 			}),
