@@ -674,13 +674,28 @@ void UE::WebGPU::ReleaseTimestampQueries()
 	T.QuerySetCheck.store(uint8(EQuerySetCheck::None));
 }
 
+// The GPU frame time (stat unit's GPU Time and the GPU profiler's frame time, given to the profiler at RHIEndFrame) is the
+// RHI's pass timing, on every tier: it does not depend on GSupportsTimestampRenderQueries, which only says whether the engine's
+// RQT_AbsoluteTime queries are GPU timestamps and stays off on the mobile tiers so the GPU benchmark (SM5-only shaders) does
+// not draw there (WebGPUDevice.cpp). Without the device's timestamp-query feature no pass is timed and no frame time publishes.
+// Off by default in Shipping, which has no stat unit or GPU profiler to read it (dynamic resolution and -WebGPUGPUTime still
+// turn the timing on there)
+static TAutoConsoleVariable<int32> CVarWebGPUGPUFrameTime(
+	TEXT("r.WebGPU.GPUFrameTime"),
+	UE_BUILD_SHIPPING ? 0 : 1,
+	TEXT("1 (default outside Shipping): measure the GPU frame time (stat unit's GPU Time, the GPU profiler's frame time) from ")
+	TEXT("pass timestamps on every tier where the device has the timestamp-query feature. 0 (default in Shipping): only with ")
+	TEXT("-WebGPUGPUTime or while dynamic resolution runs (r.DynamicRes.OperationMode > 0); stat unit's GPU Time is then blank."),
+	ECVF_Default);
+
 bool UE::WebGPU::GPUFrameTimeRequested()
 {
 	static const bool bRequested = FParse::Param(FCommandLine::Get(), TEXT("WebGPUGPUTime"));
-	// Also whenever dynamic resolution runs (r.DynamicRes.OperationMode > 0): this GPU time is its only input on this RHI. Read
-	// each call, as the mode can be turned on after start-up; with the default mode 0 no timestamps are written
+	// Also with r.WebGPU.GPUFrameTime (on by default) and whenever dynamic resolution runs (r.DynamicRes.OperationMode > 0):
+	// this GPU time is its only input on this RHI. Read each call, as either can change after start-up; with both off (and no
+	// -WebGPUGPUTime or -WebGPUTimestamps) no pass timestamps are written
 	static IConsoleVariable* const DynamicResMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"));
-	const bool bNow = bRequested || (DynamicResMode && DynamicResMode->GetInt() > 0);
+	const bool bNow = bRequested || CVarWebGPUGPUFrameTime.GetValueOnAnyThread() > 0 || (DynamicResMode && DynamicResMode->GetInt() > 0);
 	if (!bNow)
 	{
 		// Timing is off (or was just turned off): no frame time, so no reader keeps acting on the last one measured, and
