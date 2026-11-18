@@ -218,7 +218,23 @@ static void CreateAssetName(
 	AssetTools.CreateUniqueAssetName(TemplatePackageName, InSuffixToAdd, OutNewPackageName, OutNewAssetName);
 }
 
-static bool ConvertSingleMeshToSkeletalMesh(
+void GetConvertedAssetPackageNames(
+	const UStaticMeshToSkeletalMeshConvertOptions* InOptions,
+	const UStaticMesh* InStaticMesh,
+	FString& OutSkeletonPackageName,
+	FString& OutSkeletalMeshPackageName
+	)
+{
+	FString AssetName;
+	OutSkeletonPackageName.Reset();
+	if (InOptions->SkeletonImportOption == EReferenceSkeletonImportOption::CreateNew)
+	{
+		CreateAssetName(InStaticMesh->GetPackage(), InOptions->DestinationPath.Path, InOptions->PrefixToRemove, InOptions->SkeletonPrefixToAdd, InOptions->SkeletonSuffixToAdd, AssetName, OutSkeletonPackageName);
+	}
+	CreateAssetName(InStaticMesh->GetPackage(), InOptions->DestinationPath.Path, InOptions->PrefixToRemove, InOptions->SkeletalMeshPrefixToAdd, InOptions->SkeletalMeshSuffixToAdd, AssetName, OutSkeletalMeshPackageName);
+}
+
+bool ConvertSingleMeshToSkeletalMesh(
 	const UStaticMeshToSkeletalMeshConvertOptions* InOptions,
 	UStaticMesh* InStaticMesh,
 	TArray<UObject*>& OutObjectsAdded
@@ -337,6 +353,21 @@ static bool ConvertMultipleMeshesToSkeletalMesh(
 	return true;
 }
 
+bool IsValidConvertedAssetNamePart(const FString& InNamePart, FStringView InNamePartName, FText* OutFailureReason)
+{
+	const FText FailureContext = FText::FromStringView(InNamePartName);
+	return FName::IsValidXName(InNamePart, INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS, OutFailureReason, &FailureContext);
+}
+
+void DeleteConvertedAssets(const TArray<UObject*>& InObjectsAdded)
+{
+	for (UObject* ObjectToDelete: InObjectsAdded)
+	{
+		FAssetRegistryModule::AssetDeleted(ObjectToDelete);
+		ObjectToDelete->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+	}
+}
+
 static void DoConversion(
 	UStaticMeshToSkeletalMeshConvertOptions* InOptions,
 	const TArray<UStaticMesh*>& InMeshesToConvert
@@ -345,8 +376,7 @@ static void DoConversion(
 	auto IsValidPathPart = [](const FString& InPathPart, FStringView InPathPartName, const FText& InMessage)-> bool
 	{
 		FText FailureReason;
-		const FText FailureContext = FText::FromStringView(InPathPartName);
-		if (!FName::IsValidXName(InPathPart, INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS, &FailureReason, &FailureContext))
+		if (!IsValidConvertedAssetNamePart(InPathPart, InPathPartName, &FailureReason))
 		{
 			ShowEditorMessage(ELogVerbosity::Error, InMessage, &FailureReason); 
 			return false;
@@ -386,11 +416,7 @@ static void DoConversion(
 	}
 	else
 	{
-		for (UObject* ObjectToDelete: ObjectsAdded)
-		{
-			FAssetRegistryModule::AssetDeleted(ObjectToDelete);
-			ObjectToDelete->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
-		}
+		DeleteConvertedAssets(ObjectsAdded);
 	}
 }
 
