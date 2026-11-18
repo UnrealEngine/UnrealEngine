@@ -418,27 +418,9 @@ struct FLoadPlanner
 				CreatePlan(Mapping);
 			}
 
-			// Make load plans for type-erased/ExplicitBindName structs needed by already created load plans
 			if (LoadIds.NumMappings() > 0)
 			{
-				Plans.Reserve(NumPlans + LoadIds.NumMappings());
-				SubsetSchemaSizes.Reserve(NumPlans + LoadIds.NumMappings());
-				for (int32 Idx = 0; Idx < LoadIds.NumMappings(); ++Idx)
-				{
-					check(LoadIds.GetMapping(Idx).LoadId.Idx == static_cast<uint32>(Plans.Num()));
-					Plans.AddUninitialized();
-					SubsetSchemaSizes.AddUninitialized();
-					CreatePlan(LoadIds.GetMapping(Idx)); // LoadIds might grow
-				}
-
-				// Strip all UnboundSaveIds that were bound by some load plan,
-				// and set set the load plan to GLoadTypeErasedError to mark it as bound.
-				for (int32 Idx = 0; !UnboundSaveIds.IsEmpty() && Idx < LoadIds.NumMappings(); ++Idx)
-				{
-					FStructSchemaId ReadId = LoadIds.GetMapping(Idx).ReadId;
-					Plans[ReadId.Idx] = FLoadStructPlan(GLoadTypeErasedError);
-					UnboundSaveIds.Remove(ReadId);
-				}
+				CreateMappedPlans(nullptr);
 			}
 
 			// TODO: Bring back check for verifying that all structs are bound when we can reliably identify late-bound structs
@@ -476,26 +458,10 @@ struct FLoadPlanner
 			}
 		}
 
-		// Make load plans for type-erased/ExplicitBindName structs needed by the new load plans
+		// Make load plans for any new type-erased/ExplicitBindName structs
 		if (LoadIds.NumMappings() > 0)
 		{
-			Plans.Reserve(Batch.NumPlans + LoadIds.NumMappings());
-			SubsetSchemaSizes.Reserve(Batch.NumPlans + LoadIds.NumMappings());
-			for (int32 Idx = 0; Idx < LoadIds.NumMappings(); ++Idx)
-			{
-				check(LoadIds.GetMapping(Idx).LoadId.Idx == static_cast<uint32>(Plans.Num()));
-				Plans.AddUninitialized();
-				SubsetSchemaSizes.AddUninitialized();
-				CreatePlan(LoadIds.GetMapping(Idx)); // LoadIds might grow
-			}
-
-			// Remove all UnboundSaveIds for type erased structs that have now been bound by some load plan
-			for (int32 Idx = 0; !UnboundSaveIds.IsEmpty() && Idx < LoadIds.NumMappings(); ++Idx)
-			{
-				FStructSchemaId ReadId = LoadIds.GetMapping(Idx).ReadId;
-				Plans[ReadId.Idx] = FLoadStructPlan(GLoadTypeErasedError);
-				UnboundSaveIds.Remove(ReadId);
-			}
+			CreateMappedPlans(Batch.Plans);
 		}
 
 		// Update load batch, copy new plans and subset schemas, and fixup new subset schema plans
@@ -503,6 +469,34 @@ struct FLoadPlanner
 	}
 
 private:
+
+	void CreateMappedPlans(const FLoadStructPlan* ExistingPlans)
+	{
+		// Make load plans for type-erased/ExplicitBindName structs needed by already created load plans
+		Plans.Reserve(Plans.Num() + LoadIds.NumMappings());
+		SubsetSchemaSizes.Reserve(Plans.Num() + LoadIds.NumMappings());
+		for (int32 Idx = 0; Idx < LoadIds.NumMappings(); ++Idx)
+		{
+			check(LoadIds.GetMapping(Idx).LoadId.Idx == static_cast<uint32>(Plans.Num()));
+			Plans.AddUninitialized();
+			SubsetSchemaSizes.AddUninitialized();
+			CreatePlan(LoadIds.GetMapping(Idx)); // LoadIds might grow
+		}
+
+		// Mark unbound read schemas that have a bound mapped load plan with GLoadTypeErasedError,
+		// and strip them from UnboundSaveIds. Read schemas with a direct load plan keep it.
+		for (int32 Idx = 0; !UnboundSaveIds.IsEmpty() && Idx < LoadIds.NumMappings(); ++Idx)
+		{
+			const FLoadIdMapping Mapping = LoadIds.GetMapping(Idx);
+			const FStructSchemaId ReadId = Mapping.ReadId;
+			const bool bHasDirectPlan = IsBound(Plans[ReadId.Idx]) || (ExistingPlans && IsBound(ExistingPlans[ReadId.Idx]));
+			const bool bBoundByLoadIdOnly = IsBound(Plans[Mapping.LoadId.Idx]) && !bHasDirectPlan;
+			if (bBoundByLoadIdOnly && UnboundSaveIds.Remove(ReadId))
+			{
+				Plans[ReadId.Idx] = FLoadStructPlan(GLoadTypeErasedError);
+			}
+		}
+	}
 
 	FLoadBatchPtr CreateBatch() const
 	{
@@ -990,11 +984,7 @@ private:
 			check(From.NumInnerSchemas == To.NumInnerIds);
 			check(From.NumRangeTypes == To.NumInnerRanges);
 
-			if (From.NumInnerSchemas > 0)
-			{
-				CloneBindingWithReplacedStructIds(From.GetInnerSchemas(), To);
-			}
-			// else reuse existing bindings
+			CloneBindingWithReplacedStructIds(From.GetInnerSchemas(), To);
 		}
 
 		// Pointer to created subset load schema will be remapped later

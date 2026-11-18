@@ -546,7 +546,7 @@ struct FPartialAnchor
 	int32 Own = 0;
 	bool operator==(const FPartialAnchor&) const = default;
 };
-NESS_REFLECT_STRUCT(Ness::Test, FPartialAnchor, void, Own); // Only used for the typename, the schema is bound manually
+NESS_NAME_STRUCT(Ness::Test, FPartialAnchor);
 struct FPartialMemory
 {
 	int32			Front = 0;
@@ -559,6 +559,72 @@ static FPartialMemory LoadPartialMemory(FBatchLoader& Batch, FPartialMemory Out 
 {
 	Batch.LoadInto(Out.Anchor);
 	return Out;
+}
+
+struct FRecompiled
+{
+	int32			A = 0;
+	int32			B = 0;
+	TArray<int32>	C;
+	bool operator==(const FRecompiled&) const = default;
+};
+NESS_NAME_STRUCT(Ness::Test, FRecompiled);
+
+static void BindRecompiled(bool bNewLayout)
+{
+	const FDualStructId Id = IndexStruct<FIds, FRecompiled>();
+	FMemberId Names[] = { FIds::IndexMember("A"), FIds::IndexMember("B"), FIds::IndexMember("C") };
+	FMemberSpec Specs[3];
+	FMemberBinding Members[] = {
+		BindMember<int32, FDefaultRuntime>(bNewLayout ? offsetof(FRecompiled, B) : offsetof(FRecompiled, A), Specs[0]),
+		BindMember<int32, FDefaultRuntime>(bNewLayout ? offsetof(FRecompiled, A) : offsetof(FRecompiled, B), Specs[1]),
+		BindMember<TArray<int32>, FDefaultRuntime>(offsetof(FRecompiled, C), Specs[2]),
+	};
+	GSchemas.BindStruct(Id, Members, FStructSpec{Id, NoId, 0, EMemberPresence::AllowSparse, Names, Specs});
+}
+
+// No inner schemas; the array prevents a memcpy load plan
+struct FIntAndArray
+{
+	int32			Value = 0;
+	TArray<int32>	Values;
+	bool operator==(const FIntAndArray&) const = default;
+};
+NESS_NAME_STRUCT(Ness::Test, FIntAndArray);
+
+static void BindIntAndArray(FSplitStructId Id)
+{
+	FMemberId Names[] = { FIds::IndexMember("Value"), FIds::IndexMember("Values") };
+	FMemberSpec Specs[2];
+	FMemberBinding Members[] = {
+		BindMember<int32, FDefaultRuntime>(offsetof(FIntAndArray, Value), Specs[0]),
+		BindMember<TArray<int32>, FDefaultRuntime>(offsetof(FIntAndArray, Values), Specs[1]),
+	};
+	GSchemas.BindStruct(Id.BindId, Members, FStructSpec{Id.DeclId, NoId, 0, EMemberPresence::AllowSparse, Names, Specs});
+}
+
+static FStructId IndexSiblingStruct(FAnsiStringView Name)
+{
+	return FIds::IndexStruct({GNames.Resolve(FStructId(IndexStruct<FIds, FIntAndArray>())).Scope, FTypenameId(FIds::IndexTypename(Name))});
+}
+
+struct FLoweredMembers
+{
+	FIntAndArray			LoweredToDirect;	// Lowered to the FIntAndArray decl, which is also bound as itself
+	FIntAndArray			LoweredOnly;		// Lowered to a decl that is never bound as itself
+	bool operator==(const FLoweredMembers&) const = default;
+};
+NESS_NAME_STRUCT(Ness::Test, FLoweredMembers);
+
+static void BindLoweredMembers(FSplitStructId LoweredToDirect, FSplitStructId LoweredOnly)
+{
+	const FDualStructId Id = IndexStruct<FIds, FLoweredMembers>();
+	FMemberId Names[] = { FIds::IndexMember("LoweredToDirect"), FIds::IndexMember("LoweredOnly") };
+	FMemberSpec Specs[2];
+	FMemberBinding Members[] = { FMemberBinding(offsetof(FLoweredMembers, LoweredToDirect)), FMemberBinding(offsetof(FLoweredMembers, LoweredOnly)) };
+	Members[0].InnermostType = BindInnerStruct(Members[0].InnermostId, Specs[0], LoweredToDirect);
+	Members[1].InnermostType = BindInnerStruct(Members[1].InnermostId, Specs[1], LoweredOnly);
+	GSchemas.BindStruct(Id, Members, FStructSpec{Id, NoId, 0, EMemberPresence::AllowSparse, Names, Specs});
 }
 
 enum class EFlat1 : int8 { A = -1, B = 3 };
@@ -1509,6 +1575,61 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::Ness::Core", "[Co
 			});
 
 		GSchemas.DropStruct(Id);
+	}
+
+	// A struct's layout changes while a mounted batch still has plans for it, like a data-defined struct being recompiled.
+	SECTION("DroppedSchemaLoadPlan")
+	{
+		BindRecompiled(/*bNewLayout*/ false);
+
+		Run([](FBatchSaver& Batch)
+			{
+				Batch.Save(FRecompiled{1, 2, {3}});
+			},
+			[](FBatchLoader& Batch)
+			{
+				const FDualStructId Id = IndexStruct<FIds, FRecompiled>();
+				// Swap offsets in the existing schema binding to make sure load plans don't use it after free
+				int32* Offsets = const_cast<int32*>(GSchemas.GetStruct(Id).GetOffsets());
+				Swap(Offsets[0], Offsets[1]);
+				// Drop and rebind the struct with a new layout without impacting the existing load plans
+				GSchemas.DropStruct(Id);
+				BindRecompiled(/*bNewLayout*/ true);
+				CHECK(Batch.Load<FRecompiled>() == FRecompiled{1, 2, {3}});
+
+				GSchemas.DropStruct(Id);
+				BindRecompiled(/*bNewLayout*/ false);
+			});
+
+		GSchemas.DropStruct(IndexStruct<FIds, FRecompiled>());
+	}
+
+	// A lowered binding must not replace the shared schema's direct load plan.
+	SECTION("LoweredBindingPreservesDirectLoadPlan")
+	{
+		const FDualStructId IntAndArray = IndexStruct<FIds, FIntAndArray>();
+		const FSplitStructId LoweredToDirect(FBindId(IndexSiblingStruct("FLoweredIntAndArray")), IntAndArray);
+		const FSplitStructId LoweredOnly(FBindId(IndexSiblingStruct("FLoweredOnlyIntAndArray")), FDeclId(IndexSiblingStruct("FLoweredOnlyDecl")));
+		BindIntAndArray(IntAndArray);						// FIntAndArray schema gets its own load plan
+		BindIntAndArray(LoweredToDirect);					// FIntAndArray schema also gets a mapped load plan
+		BindIntAndArray(LoweredOnly);						// FLoweredOnlyDecl schema only gets a mapped load plan and stays unbound
+		BindLoweredMembers(LoweredToDirect, LoweredOnly);	// LoweredOnly member second, so FLoweredOnlyDecl is still unbound when FIntAndArray is mapped
+
+		Run([](FBatchSaver& Batch)
+			{
+				Batch.Save(FLoweredMembers{{1, {2}}, {3, {4}}});	// Saves the FLoweredMembers, FIntAndArray and FLoweredOnlyDecl schemas
+				Batch.Save(FIntAndArray{5, {6}});					// Reuses the FIntAndArray schema
+			},
+			[](FBatchLoader& Batch)
+			{
+				CHECK(Batch.Load<FLoweredMembers>() == FLoweredMembers{{1, {2}}, {3, {4}}});	// Loads both members with mapped load plans
+				CHECK(Batch.Load<FIntAndArray>() == FIntAndArray{5, {6}});						// Loads with FIntAndArray's own load plan
+			});
+
+		GSchemas.DropStruct(IndexStruct<FIds, FLoweredMembers>());
+		GSchemas.DropStruct(LoweredOnly.BindId);
+		GSchemas.DropStruct(LoweredToDirect.BindId);
+		GSchemas.DropStruct(IntAndArray);
 	}
 }
 
