@@ -316,6 +316,12 @@ namespace Chaos
 		int32 ChaosSolverParticlePoolNumFrameUntilShrink = 30;
 		FAutoConsoleVariableRef CVarChaosSolverParticlePoolNumFrameUntilShrink(TEXT("p.Chaos.Solver.ParticlePoolNumFrameUntilShrink"), ChaosSolverParticlePoolNumFrameUntilShrink, TEXT("Num Frame until we can potentially shrink the pool"));
 
+		bool bChaosSolverDynamicMiscSingleSOAUpdate = false;
+		FAutoConsoleVariableRef CVarChaosSolverDynamicMiscSingleSOAUpdate(TEXT("p.Chaos.Solver.DynamicMiscSingleSOAUpdate"), bChaosSolverDynamicMiscSingleSOAUpdate, TEXT("When setting the dynamic misc data of a non-clustered particle, move it to its SOAs/lists only once (in the object state update) unless the sleep type also changes the object state"));
+
+		bool bChaosSolverDynamicMiscSkipUnchangedObjectState = false;
+		FAutoConsoleVariableRef CVarChaosSolverDynamicMiscSkipUnchangedObjectState(TEXT("p.Chaos.Solver.DynamicMiscSkipUnchangedObjectState"), bChaosSolverDynamicMiscSkipUnchangedObjectState, TEXT("When setting the dynamic misc data of an enabled, non-clustered particle whose object state and disabled flag do not change, skip the SOA/list move and the view update of the object state update. A sleeping or kinematic particle is still marked transient dirty, as the object state update does."));
+
 		// Enable/Disable collisions
 		bool bChaosSolverCollisionEnabled = true;
 		FAutoConsoleVariableRef CVarChaosSolverCollisionDisable(TEXT("p.Chaos.Solver.Collision.Enabled"), bChaosSolverCollisionEnabled, TEXT("Enable/Disable collisions in the main scene."));
@@ -3650,6 +3656,8 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 			return;
 		}
 
+		const bool bDisabledUnchanged = (Rigid->Disabled() == DynamicMisc.Disabled());
+
 		// Enable or disable the particle
 		if (Rigid->Disabled() != DynamicMisc.Disabled())
 		{
@@ -3689,9 +3697,47 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 		Rigid->SetControlFlags(DynamicMisc.ControlFlags());
 		Rigid->SetIterationSettings(DynamicMisc.IterationSettings());
 
-		TArrayView<FPBDRigidParticleHandle*> RigidParticles(&Rigid, 1);
-		GetEvolution()->SetParticlesObjectState(RigidParticles, DynamicMisc.ObjectState(), bUpdateViews);
-		GetEvolution()->SetParticleSleepType(Rigid, DynamicMisc.SleepType(), bUpdateViews);
+		// With the same object state and disabled flag, SetParticlesObjectState only moves the particle to the SOA/lists it is
+		// already in and refreshes the views. A disabled particle keeps the call, because it also removes the particle from the
+		// transient dirty list. A clustered particle keeps it, because its SOA also depends on the sleeping flag. A particle whose
+		// active-list membership does not match its object state keeps it too: a low-level state change (e.g. the wake in
+		// FieldVectorForceUpdate) does not update the lists, and the object state update repairs them.
+		const bool bInActiveList = EnumHasAnyFlags(Rigid->ListMask(), EGeometryParticleListMask::ActiveParticlesMapArray);
+		const bool bSkipObjectStateUpdate = CVars::bChaosSolverDynamicMiscSkipUnchangedObjectState
+			&& bDisabledUnchanged
+			&& !DynamicMisc.Disabled()
+			&& (Rigid->ObjectState() == DynamicMisc.ObjectState())
+			&& (bInActiveList == (DynamicMisc.ObjectState() == EObjectStateType::Dynamic))
+			&& (Rigid->CastToClustered() == nullptr);
+		if (bSkipObjectStateUpdate)
+		{
+			// The object state update marks an inactive particle transient dirty (RemoveFromActiveArray with bStillDirty).
+			// Keep that mark, so the rewind data and the results see the same dirty particles as without the skip.
+			if (Rigid->ObjectState() != EObjectStateType::Dynamic)
+			{
+				GetEvolution()->GetParticles().MarkTransientDirtyParticle(Rigid, bUpdateViews);
+			}
+		}
+		else
+		{
+			TArrayView<FPBDRigidParticleHandle*> RigidParticles(&Rigid, 1);
+			GetEvolution()->SetParticlesObjectState(RigidParticles, DynamicMisc.ObjectState(), bUpdateViews);
+		}
+
+		// The particle is in the SOAs/lists for its object state (moved by SetParticlesObjectState above, or already there
+		// when that call was skipped), so the SOA update in SetParticleSleepType would repeat the same work. It is only required when the
+		// sleep type changes the object state (NeverSleep wakes a sleeping particle), or for clustered
+		// particles, whose SOA update also depends on the sleeping flag.
+		const bool bSleepTypeChangesObjectState = (DynamicMisc.SleepType() == ESleepType::NeverSleep) && (Rigid->ObjectState() == EObjectStateType::Sleeping);
+		if (CVars::bChaosSolverDynamicMiscSingleSOAUpdate && !bSleepTypeChangesObjectState && (Rigid->CastToClustered() == nullptr))
+		{
+			Rigid->SetSleepType(DynamicMisc.SleepType());
+			GetEvolution()->GetIslandManager().UpdateParticleMaterial(Rigid);
+		}
+		else
+		{
+			GetEvolution()->SetParticleSleepType(Rigid, DynamicMisc.SleepType(), bUpdateViews);
+		}
 
 		GetEvolution()->GetIslandManager().FlagParticleUpdated(Rigid->Handle());
 	}

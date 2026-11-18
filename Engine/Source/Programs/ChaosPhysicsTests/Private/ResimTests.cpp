@@ -113,6 +113,7 @@ namespace
 			EObjectStateType ObjectState = EObjectStateType::Uninitialized;
 			bool bDisabled = false;
 			FReal InvM = 0;
+			FReal LinearEtherDrag = 0;
 			ESleepType SleepType = ESleepType::MaterialSleep;
 			int32 NumCollisions = 0;
 		};
@@ -138,6 +139,7 @@ namespace
 				State.ObjectState = Rigid->ObjectState();
 				State.bDisabled = Rigid->Disabled();
 				State.InvM = Rigid->InvM();
+				State.LinearEtherDrag = Rigid->LinearEtherDrag();
 				State.SleepType = Rigid->SleepType();
 				State.NumCollisions = Rigid->ParticleCollisions().Num();
 			}
@@ -368,6 +370,10 @@ namespace
 			{
 				INFO(Body << " SleepType, " << Where << " frame " << Frame);
 				CHECK((static_cast<int32>(Expected.SleepType)) == (static_cast<int32>(Actual.SleepType)));
+			}
+			{
+				INFO(Body << " LinearEtherDrag, " << Where << " frame " << Frame);
+				CHECK(FMath::Abs(Expected.LinearEtherDrag - Actual.LinearEtherDrag) <= StateTolerance);
 			}
 			if (bCheckInvM)
 			{
@@ -1676,5 +1682,428 @@ namespace
 		}
 	}
 
+	/** Tests for p.Chaos.Solver.DynamicMiscSingleSOAUpdate: SetParticleDynamicMisc moves a non-clustered particle to its SOAs and lists only
+	  * once. SetParticleDynamicMisc runs for game thread changes in the forward run and in the resim, and for the history at the rewind. Every
+	  * run must match the run with the CVar off: the head state, the state before and after each resim step, and the particle views. */
+	namespace DynamicMiscSingleSOAUpdateTest
+	{
+		using namespace ResimDriverTest;
+		using RewindSkipUnchangedTest::FBodyState;
+		using RewindSkipUnchangedTest::ExpectSameBodyState;
+		using ResimConsistencyTest::FResimScenarioResult;
+
+		enum class EMiscBody : int32
+		{
+			NeverSleepDynamic,
+			NeverSleepSleeping,
+			PutToSleep,
+			WokenUp,
+			KinematicAndBack,
+			DisabledAndBack,
+			DragOnSleeping,
+			DragOnKinematic,
+			/** Gets NeverSleep, then the game thread sets it to sleep: the pushed data has Sleeping and NeverSleep, the case that keeps the
+			  * second SOA update. */
+			SleepWithNeverSleep,
+			DragOnDynamic,
+			/** Gets a kinematic target every frame, so it is in the moving kinematics list when the drag changes. */
+			DragOnMovingKinematic,
+			Num
+		};
+
+		const char* const MiscBodyNames[] = { "NeverSleepDynamic", "NeverSleepSleeping", "PutToSleep", "WokenUp", "KinematicAndBack", "DisabledAndBack",
+			"DragOnSleeping", "DragOnKinematic", "SleepWithNeverSleep", "DragOnDynamic", "DragOnMovingKinematic" };
+		static_assert(UE_ARRAY_COUNT(MiscBodyNames) == static_cast<int32>(EMiscBody::Num));
+
+		constexpr int32 NumForwardSteps = 16;
+		constexpr int32 SleepTypeFrame = 3;
+		constexpr int32 ObjectStateFrame = 4;
+		constexpr int32 LeaveFrame = 5;
+		constexpr int32 DragFrame = 6;
+		constexpr int32 ReturnFrame = 8;
+
+		FRigidBodyHandle_External& GameThreadAPI(const TArray<FSingleParticlePhysicsProxy*>& Proxies, EMiscBody Body)
+		{
+			return Proxies[static_cast<int32>(Body)]->GetGameThreadAPI();
+		}
+
+		void AddMiscBodies(FPBDRigidsSolver& Solver, TArray<FSingleParticlePhysicsProxy*>& OutProxies)
+		{
+			const EObjectStateType States[] = { EObjectStateType::Dynamic, EObjectStateType::Sleeping, EObjectStateType::Dynamic, EObjectStateType::Sleeping,
+				EObjectStateType::Dynamic, EObjectStateType::Dynamic, EObjectStateType::Sleeping, EObjectStateType::Kinematic, EObjectStateType::Dynamic,
+				EObjectStateType::Dynamic, EObjectStateType::Kinematic };
+			static_assert(UE_ARRAY_COUNT(States) == static_cast<int32>(EMiscBody::Num));
+			for (int32 Body = 0; Body < static_cast<int32>(EMiscBody::Num); ++Body)
+			{
+				const bool bDynamic = States[Body] == EObjectStateType::Dynamic;
+				OutProxies.Add(ResimConsistencyTest::AddSphere(Solver, FVec3(1000 * Body, 0, 100), States[Body], bDynamic ? FVec3(0, 0, 1) : FVec3(0),
+					/*bGravity=*/States[Body] != EObjectStateType::Kinematic));
+			}
+		}
+
+		/** Every change pushes the full dynamic misc data of the particle, so SetParticleDynamicMisc runs with and without an object state change. */
+		void ChangeMiscOnGameThread(const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 Frame)
+		{
+			const FReal MovingKinematicX = 1000 * static_cast<int32>(EMiscBody::DragOnMovingKinematic);
+			GameThreadAPI(Proxies, EMiscBody::DragOnMovingKinematic).SetKinematicTarget(FRigidTransform3(FVec3(MovingKinematicX, 5 * Frame, 100), FRotation3::Identity));
+
+			if (Frame == SleepTypeFrame)
+			{
+				GameThreadAPI(Proxies, EMiscBody::NeverSleepDynamic).SetSleepType(ESleepType::NeverSleep);
+				/** Also wakes the particle. */
+				GameThreadAPI(Proxies, EMiscBody::NeverSleepSleeping).SetSleepType(ESleepType::NeverSleep);
+				GameThreadAPI(Proxies, EMiscBody::SleepWithNeverSleep).SetSleepType(ESleepType::NeverSleep);
+			}
+			else if (Frame == ObjectStateFrame)
+			{
+				GameThreadAPI(Proxies, EMiscBody::PutToSleep).SetObjectState(EObjectStateType::Sleeping);
+				GameThreadAPI(Proxies, EMiscBody::WokenUp).SetObjectState(EObjectStateType::Dynamic);
+				GameThreadAPI(Proxies, EMiscBody::SleepWithNeverSleep).SetObjectState(EObjectStateType::Sleeping);
+			}
+			else if (Frame == LeaveFrame)
+			{
+				GameThreadAPI(Proxies, EMiscBody::KinematicAndBack).SetObjectState(EObjectStateType::Kinematic);
+				GameThreadAPI(Proxies, EMiscBody::DisabledAndBack).SetDisabled(true);
+			}
+			else if (Frame == DragFrame)
+			{
+				GameThreadAPI(Proxies, EMiscBody::DragOnSleeping).SetLinearEtherDrag(0.5);
+				GameThreadAPI(Proxies, EMiscBody::DragOnKinematic).SetLinearEtherDrag(0.5);
+				GameThreadAPI(Proxies, EMiscBody::DragOnDynamic).SetLinearEtherDrag(0.5);
+				GameThreadAPI(Proxies, EMiscBody::DragOnMovingKinematic).SetLinearEtherDrag(0.5);
+			}
+			else if (Frame == ReturnFrame)
+			{
+				GameThreadAPI(Proxies, EMiscBody::KinematicAndBack).SetObjectState(EObjectStateType::Dynamic);
+				GameThreadAPI(Proxies, EMiscBody::DisabledAndBack).SetDisabled(false);
+			}
+		}
+
+		struct FMiscRunVariant
+		{
+			bool bOptimizedRewindData = true;
+			bool bCoalescing = false;
+			/** With p.Resim.DeferParticleViewUpdates, the rewind calls SetParticleDynamicMisc with the view updates off. */
+			bool bDeferViews = false;
+			/** Without p.Resim.RewindMarkDirtyOnlyOnChange, the rewind marks every particle with history dirty, which hides the dirty marks of the
+			  * pushes in the views before the first resim step. */
+			bool bMarkDirtyOnlyOnChange = false;
+
+			static FMiscRunVariant FromIndex(int32 Index)
+			{
+				FMiscRunVariant Variant;
+				Variant.bOptimizedRewindData = (Index & 1) != 0;
+				Variant.bCoalescing = (Index & 2) != 0;
+				Variant.bDeferViews = (Index & 4) != 0;
+				Variant.bMarkDirtyOnlyOnChange = (Index & 8) != 0;
+				return Variant;
+			}
+		};
+		constexpr int32 NumMiscRunVariants = 16;
+
+		[[nodiscard]] bool RunMiscScenario(bool bSingleSOAUpdate, const FMiscRunVariant& Variant, FResimScenarioResult& Out, bool bSkipUnchangedObjectState = false)
+		{
+			const bool bOptimizedRewindData = Variant.bOptimizedRewindData;
+			const bool bCoalescing = Variant.bCoalescing;
+			ResimConsistencyTest::FResimScenarioSettings Settings;
+			Settings.NumForwardSteps = NumForwardSteps;
+			Settings.Gravity = FVec3(0, 0, -100);
+			Settings.bOptimizedRewindData = bOptimizedRewindData;
+			Settings.bCoalescing = bCoalescing;
+			Settings.CVars = {
+				{ TEXT("p.Chaos.Solver.DynamicMiscSingleSOAUpdate"), bSingleSOAUpdate ? TEXT("1") : TEXT("0") },
+				{ TEXT("p.Chaos.Solver.DynamicMiscSkipUnchangedObjectState"), bSkipUnchangedObjectState ? TEXT("1") : TEXT("0") },
+				{ TEXT("p.Resim.DeferParticleViewUpdates"), Variant.bDeferViews ? TEXT("1") : TEXT("0") },
+				{ TEXT("p.Resim.RewindMarkDirtyOnlyOnChange"), Variant.bMarkDirtyOnlyOnChange ? TEXT("1") : TEXT("0") } };
+			Settings.GameThreadInputs = ChangeMiscOnGameThread;
+			return ResimConsistencyTest::RunResimScenario(Settings, AddMiscBodies, nullptr, Out);
+		}
+
+		/** The run with the CVar off must reach the changed paths, or a match proves nothing. */
+		void ExpectScenarioChangesMisc(const FResimScenarioResult& Result)
+		{
+			auto HeadState = [&Result](EMiscBody Body) -> const FBodyState& { return Result.HeadStates[static_cast<int32>(Body)]; };
+			CHECK((static_cast<int32>(HeadState(EMiscBody::NeverSleepDynamic).SleepType)) == (static_cast<int32>(ESleepType::NeverSleep)));
+			CHECK((static_cast<int32>(HeadState(EMiscBody::NeverSleepSleeping).ObjectState)) == (static_cast<int32>(EObjectStateType::Dynamic)));
+			CHECK((static_cast<int32>(HeadState(EMiscBody::PutToSleep).ObjectState)) == (static_cast<int32>(EObjectStateType::Sleeping)));
+			CHECK((static_cast<int32>(HeadState(EMiscBody::WokenUp).ObjectState)) == (static_cast<int32>(EObjectStateType::Dynamic)));
+			CHECK((static_cast<int32>(HeadState(EMiscBody::KinematicAndBack).ObjectState)) == (static_cast<int32>(EObjectStateType::Dynamic)));
+			CHECK_FALSE((HeadState(EMiscBody::DisabledAndBack).bDisabled));
+
+			/** The drag-only pushes are the main case of the skip: they must reach the physics thread, in the forward run and in the resim. */
+			for (EMiscBody Body : { EMiscBody::DragOnSleeping, EMiscBody::DragOnKinematic, EMiscBody::DragOnDynamic, EMiscBody::DragOnMovingKinematic })
+			{
+				INFO(MiscBodyNames[static_cast<int32>(Body)] << ": the drag push did not reach the physics thread");
+				CHECK(FMath::Abs(HeadState(Body).LinearEtherDrag - 0.5) <= RewindSkipUnchangedTest::StateTolerance);
+				for (int32 Step : Result.ResimSteps)
+				{
+					if (Step > DragFrame)
+					{
+						INFO("Start of resim step " << Step);
+						CHECK(FMath::Abs(Result.PreStepStates.FindChecked(Step)[static_cast<int32>(Body)].LinearEtherDrag - 0.5) <= RewindSkipUnchangedTest::StateTolerance);
+					}
+				}
+			}
+			{
+				/** Both start with the same velocity under gravity; only DragOnDynamic has drag. */
+				INFO("The drag did not slow DragOnDynamic down");
+				CHECK(FMath::Abs(HeadState(EMiscBody::DragOnDynamic).V.Z) < FMath::Abs(HeadState(EMiscBody::NeverSleepDynamic).V.Z) - 1);
+			}
+
+			/** The rewind to frame 2 restores the state from before every change. */
+			const TArray<FBodyState>& Rewound = Result.PreStepStates.FindChecked(Result.ResimSteps[0]);
+			CHECK((static_cast<int32>(Rewound[static_cast<int32>(EMiscBody::NeverSleepSleeping)].ObjectState)) == (static_cast<int32>(EObjectStateType::Sleeping)));
+			CHECK((static_cast<int32>(Rewound[static_cast<int32>(EMiscBody::NeverSleepDynamic)].SleepType)) == (static_cast<int32>(ESleepType::MaterialSleep)));
+			CHECK((static_cast<int32>(Rewound[static_cast<int32>(EMiscBody::PutToSleep)].ObjectState)) == (static_cast<int32>(EObjectStateType::Dynamic)));
+			CHECK((static_cast<int32>(Rewound[static_cast<int32>(EMiscBody::WokenUp)].ObjectState)) == (static_cast<int32>(EObjectStateType::Sleeping)));
+		}
+
+		void ExpectSameViews(const TArray<uint32>& Expected, const TArray<uint32>& Actual, const char* Where, int32 Step)
+		{
+			REQUIRE((Expected.Num()) == (static_cast<int32>(EMiscBody::Num) + ResimConsistencyTest::NumResimViews));
+			REQUIRE((Actual.Num()) == (Expected.Num()));
+			for (int32 Idx = 0; Idx < Expected.Num(); ++Idx)
+			{
+				if (Idx < static_cast<int32>(EMiscBody::Num))
+				{
+					{
+						INFO(MiscBodyNames[Idx] << " particle views, " << Where << " " << Step);
+						CHECK((Expected[Idx]) == (Actual[Idx]));
+					}
+				}
+				else
+				{
+					{
+						INFO("Cached size of view " << Idx - static_cast<int32>(EMiscBody::Num) << ", " << Where << " " << Step);
+						CHECK((Expected[Idx]) == (Actual[Idx]));
+					}
+				}
+			}
+		}
+
+		void ExpectSameMiscRuns(const FResimScenarioResult& ResultOff, const FResimScenarioResult& ResultOn)
+		{
+			for (int32 Body = 0; Body < static_cast<int32>(EMiscBody::Num); ++Body)
+			{
+				ExpectSameBodyState(ResultOff.HeadStates[Body], ResultOn.HeadStates[Body], MiscBodyNames[Body], "head", NumForwardSteps, /*bCheckInvM=*/true);
+			}
+			ExpectSameViews(ResultOff.HeadViews, ResultOn.HeadViews, "head", NumForwardSteps);
+
+			REQUIRE((ResultOff.ResimSteps) == (ResultOn.ResimSteps));
+			for (int32 Step : ResultOff.ResimSteps)
+			{
+				const TArray<FBodyState>& StatesOff = ResultOff.PreStepStates.FindChecked(Step);
+				const TArray<FBodyState>& StatesOn = ResultOn.PreStepStates.FindChecked(Step);
+				for (int32 Body = 0; Body < static_cast<int32>(EMiscBody::Num); ++Body)
+				{
+					ExpectSameBodyState(StatesOff[Body], StatesOn[Body], MiscBodyNames[Body], "start of resim step", Step, /*bCheckInvM=*/true);
+				}
+				ExpectSameViews(ResultOff.PreStepViews.FindChecked(Step), ResultOn.PreStepViews.FindChecked(Step), "start of resim step", Step);
+			}
+			ResimConsistencyTest::ExpectSameResimSteps(ResultOff, ResultOn, MiscBodyNames);
+		}
+
+		TEST_CASE("Resim - DynamicMiscSingleSOAUpdate_MatchesTwoSOAUpdates", "[Chaos][Resim][unit]")
+		{
+			for (int32 VariantIndex = 0; VariantIndex < NumMiscRunVariants; ++VariantIndex)
+			{
+				const FMiscRunVariant Variant = FMiscRunVariant::FromIndex(VariantIndex);
+				INFO((Variant.bOptimizedRewindData ? "RewindDataOptimization 1" : "RewindDataOptimization 0"));
+				INFO((Variant.bCoalescing ? "Coalescing on" : "Coalescing off"));
+				INFO((Variant.bDeferViews ? "DeferParticleViewUpdates 1" : "DeferParticleViewUpdates 0"));
+				INFO((Variant.bMarkDirtyOnlyOnChange ? "RewindMarkDirtyOnlyOnChange 1" : "RewindMarkDirtyOnlyOnChange 0"));
+				FResimScenarioResult ResultOff;
+				FResimScenarioResult ResultOn;
+				REQUIRE((RunMiscScenario(/*bSingleSOAUpdate=*/false, Variant, ResultOff)));
+				REQUIRE((RunMiscScenario(/*bSingleSOAUpdate=*/true, Variant, ResultOn)));
+				ExpectScenarioChangesMisc(ResultOff);
+				ExpectSameMiscRuns(ResultOff, ResultOn);
+			}
+		}
+
+		/** p.Chaos.Solver.DynamicMiscSkipUnchangedObjectState skips the object state update of the bodies whose state does not change (the drag
+		  * changes, and every push of a body that changes something else). The transient dirty list and the cached view sizes must still
+		  * match, also with p.Chaos.Solver.DynamicMiscSingleSOAUpdate, where no SOA update at all runs for these bodies. */
+		TEST_CASE("Resim - DynamicMiscSkipUnchangedObjectState_MatchesFullUpdate", "[Chaos][Resim][unit]")
+		{
+			for (int32 VariantIndex = 0; VariantIndex < 2 * NumMiscRunVariants; ++VariantIndex)
+			{
+				const FMiscRunVariant Variant = FMiscRunVariant::FromIndex(VariantIndex % NumMiscRunVariants);
+				const bool bSingleSOAUpdate = VariantIndex >= NumMiscRunVariants;
+				INFO((Variant.bOptimizedRewindData ? "RewindDataOptimization 1" : "RewindDataOptimization 0"));
+				INFO((Variant.bCoalescing ? "Coalescing on" : "Coalescing off"));
+				INFO((Variant.bDeferViews ? "DeferParticleViewUpdates 1" : "DeferParticleViewUpdates 0"));
+				INFO((Variant.bMarkDirtyOnlyOnChange ? "RewindMarkDirtyOnlyOnChange 1" : "RewindMarkDirtyOnlyOnChange 0"));
+				INFO((bSingleSOAUpdate ? "DynamicMiscSingleSOAUpdate 1" : "DynamicMiscSingleSOAUpdate 0"));
+				FResimScenarioResult ResultOff;
+				FResimScenarioResult ResultOn;
+				REQUIRE((RunMiscScenario(bSingleSOAUpdate, Variant, ResultOff, /*bSkipUnchangedObjectState=*/false)));
+				REQUIRE((RunMiscScenario(bSingleSOAUpdate, Variant, ResultOn, /*bSkipUnchangedObjectState=*/true)));
+				ExpectScenarioChangesMisc(ResultOff);
+				{
+					INFO("The moving kinematic did not move, so its skip proves nothing");
+					CHECK((ResultOff.HeadStates[static_cast<int32>(EMiscBody::DragOnMovingKinematic)].X.Y) > (0));
+				}
+				ExpectSameMiscRuns(ResultOff, ResultOn);
+			}
+		}
+
+		const char* const LowLevelWakeBodyNames[] = { "LowLevelWoken" };
+		constexpr int32 LowLevelWakeFrame = 4;
+		constexpr int32 LowLevelWakePushFrame = 5;
+
+		void AddLowLevelWakeBody(FPBDRigidsSolver& Solver, TArray<FSingleParticlePhysicsProxy*>& OutProxies)
+		{
+			OutProxies.Add(ResimConsistencyTest::AddSphere(Solver, FVec3(0, 0, 100), EObjectStateType::Sleeping, FVec3(0), /*bGravity=*/true));
+		}
+
+		/** The same wake as FieldVectorForceUpdate: the object state only, without the SOA and list update. */
+		void WakeAtLowLevel(FPBDRigidsSolver& Solver, const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 PhysicsStep)
+		{
+			if (PhysicsStep == LowLevelWakeFrame)
+			{
+				Proxies[0]->GetHandle_LowLevel()->CastToRigidParticle()->SetObjectStateLowLevel(EObjectStateType::Dynamic);
+			}
+		}
+
+		/** The game thread still has the particle asleep, so it wakes it too; the pushed object state then matches the low-level one. */
+		void WakeOnGameThread(const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 Frame)
+		{
+			if (Frame == LowLevelWakePushFrame)
+			{
+				Proxies[0]->GetGameThreadAPI().SetObjectState(EObjectStateType::Dynamic);
+				Proxies[0]->GetGameThreadAPI().SetLinearEtherDrag(0.1);
+			}
+		}
+
+		/** A sleeping particle without contacts (no island node, so the island manager does not repair it) is woken at low level, like a force
+		  * field does, and stays out of the active list. The game thread then wakes it too, so the pushed object state (Dynamic) equals the
+		  * low-level one, and only the object state update repairs the lists. With both p.Chaos.Solver.DynamicMiscSingleSOAUpdate and
+		  * p.Chaos.Solver.DynamicMiscSkipUnchangedObjectState, the skip must not take that repair away: the particle must fall exactly like with
+		  * both CVars off. */
+		TEST_CASE("Resim - DynamicMiscSkipUnchangedObjectState_LowLevelWakeRepaired", "[Chaos][Resim][unit]")
+		{
+			for (int32 Optimized = 0; Optimized < 2; ++Optimized)
+			{
+				INFO((Optimized ? "RewindDataOptimization 1" : "RewindDataOptimization 0"));
+				FResimScenarioResult Results[2];
+				for (int32 CVarsOn = 0; CVarsOn < 2; ++CVarsOn)
+				{
+					ResimConsistencyTest::FResimScenarioSettings Settings;
+					Settings.NumForwardSteps = NumForwardSteps;
+					Settings.Gravity = FVec3(0, 0, -100);
+					Settings.bOptimizedRewindData = Optimized == 1;
+					Settings.CVars = {
+						{ TEXT("p.Chaos.Solver.DynamicMiscSingleSOAUpdate"), CVarsOn ? TEXT("1") : TEXT("0") },
+						{ TEXT("p.Chaos.Solver.DynamicMiscSkipUnchangedObjectState"), CVarsOn ? TEXT("1") : TEXT("0") } };
+					Settings.GameThreadInputs = WakeOnGameThread;
+					REQUIRE((ResimConsistencyTest::RunResimScenario(Settings, AddLowLevelWakeBody, WakeAtLowLevel, Results[CVarsOn])));
+				}
+				const FResimScenarioResult& ResultOff = Results[0];
+				const FResimScenarioResult& ResultOn = Results[1];
+				{
+					INFO("With both CVars off, the push must repair the lists, so the particle falls");
+					CHECK((ResultOff.HeadStates[0].V.Z) < (-1.0));
+					CHECK((static_cast<int32>(ResultOff.HeadStates[0].ObjectState)) == (static_cast<int32>(EObjectStateType::Dynamic)));
+				}
+				ExpectSameBodyState(ResultOff.HeadStates[0], ResultOn.HeadStates[0], LowLevelWakeBodyNames[0], "head", NumForwardSteps, /*bCheckInvM=*/true);
+				{
+					INFO("Particle views at the head");
+					CHECK((ResultOff.HeadViews) == (ResultOn.HeadViews));
+				}
+				REQUIRE((ResultOff.ResimSteps) == (ResultOn.ResimSteps));
+				for (int32 Step : ResultOff.ResimSteps)
+				{
+					INFO("Start of resim step " << Step);
+					CHECK((ResultOff.PreStepViews.FindChecked(Step)) == (ResultOn.PreStepViews.FindChecked(Step)));
+					ExpectSameBodyState(ResultOff.PreStepStates.FindChecked(Step)[0], ResultOn.PreStepStates.FindChecked(Step)[0], LowLevelWakeBodyNames[0],
+						"start of resim step", Step, /*bCheckInvM=*/true);
+				}
+				ResimConsistencyTest::ExpectSameResimSteps(ResultOff, ResultOn, LowLevelWakeBodyNames);
+			}
+		}
+
+		const char* const IslandBodyNames[] = { "Floor", "MaterialSleepBox", "NeverSleepBox", "SleepAgainBox" };
+		constexpr int32 MaterialSleepBox = 1;
+		constexpr int32 NeverSleepBox = 2;
+		/** Starts with NeverSleep, so its island node caches thresholds that never sleep, and gets MaterialSleep back from the game thread. */
+		constexpr int32 SleepAgainBox = 3;
+
+		void AddIslandBodies(FPBDRigidsSolver& Solver, TArray<FSingleParticlePhysicsProxy*>& OutProxies)
+		{
+			/** The collision filter must be on the shapes before the proxy is registered. */
+			FSingleParticlePhysicsProxy* Floor = FSingleParticlePhysicsProxy::Create(FGeometryParticle::CreateParticle());
+			Floor->GetGameThreadAPI().SetGeometry(FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-1000, -1000, -20), FVec3(1000, 1000, 0))));
+			SetParticleSimDataToCollide({ Floor->GetParticle_LowLevel() });
+			Solver.RegisterObject(Floor);
+			OutProxies.Add(Floor);
+
+			for (const FVec3& X : { FVec3(0, 0, 10), FVec3(300, 0, 10), FVec3(600, 0, 10) })
+			{
+				constexpr FReal Mass = 1;
+				constexpr FReal HalfExtent = 10;
+				FSingleParticlePhysicsProxy* Proxy = FSingleParticlePhysicsProxy::Create(FPBDRigidParticle::CreateParticle());
+				FRigidBodyHandle_External& Particle = Proxy->GetGameThreadAPI();
+				Particle.SetGeometry(FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-HalfExtent), FVec3(HalfExtent))));
+				SetParticleSimDataToCollide({ Proxy->GetParticle_LowLevel() });
+				Solver.RegisterObject(Proxy);
+				const FReal Inertia = Mass * 4 * HalfExtent * HalfExtent / 6;
+				Particle.SetM(Mass);
+				Particle.SetInvM(1 / Mass);
+				Particle.SetI(TVec3<FRealSingle>(static_cast<FRealSingle>(Inertia)));
+				Particle.SetInvI(TVec3<FRealSingle>(static_cast<FRealSingle>(1 / Inertia)));
+				Particle.SetGravityEnabled(true);
+				Particle.SetX(X);
+				OutProxies.Add(Proxy);
+			}
+			OutProxies[SleepAgainBox]->GetGameThreadAPI().SetSleepType(ESleepType::NeverSleep);
+		}
+
+		/** A box in contact is a node of an island, and the island manager caches the sleep thresholds of its nodes. With the CVar on,
+		  * SetParticleDynamicMisc must still refresh this cache (UpdateParticleMaterial). The island manager also reads NeverSleep from the
+		  * particle, so a stale cache shows only on the box that goes back from NeverSleep to MaterialSleep: it would never fall asleep. */
+		TEST_CASE("Resim - DynamicMiscSingleSOAUpdate_NeverSleepInIsland", "[Chaos][Resim][unit]")
+		{
+			FResimScenarioResult Results[2];
+			for (int32 SingleSOAUpdate = 0; SingleSOAUpdate < 2; ++SingleSOAUpdate)
+			{
+				INFO((SingleSOAUpdate ? "DynamicMiscSingleSOAUpdate 1" : "DynamicMiscSingleSOAUpdate 0"));
+				ResimConsistencyTest::FResimScenarioSettings Settings;
+				Settings.Dt = FReal(1) / 30;
+				Settings.Gravity = FVec3(0, 0, -980);
+				Settings.NumForwardSteps = 90;
+				Settings.ResimFrame = 75;
+				Settings.CVars = { { TEXT("p.Chaos.Solver.DynamicMiscSingleSOAUpdate"), SingleSOAUpdate ? TEXT("1") : TEXT("0") } };
+				Settings.GameThreadInputs = [](const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 Frame)
+				{
+					if (Frame == SleepTypeFrame)
+					{
+						Proxies[NeverSleepBox]->GetGameThreadAPI().SetSleepType(ESleepType::NeverSleep);
+						Proxies[SleepAgainBox]->GetGameThreadAPI().SetSleepType(ESleepType::MaterialSleep);
+					}
+				};
+				FResimScenarioResult& Result = Results[SingleSOAUpdate];
+				REQUIRE((ResimConsistencyTest::RunResimScenario(Settings, AddIslandBodies, nullptr, Result)));
+
+				{
+					INFO("The resting box did not fall asleep, so the NeverSleep box proves nothing");
+					CHECK((static_cast<int32>(Result.HeadStates[MaterialSleepBox].ObjectState)) == (static_cast<int32>(EObjectStateType::Sleeping)));
+				}
+				CHECK((static_cast<int32>(Result.HeadStates[NeverSleepBox].ObjectState)) == (static_cast<int32>(EObjectStateType::Dynamic)));
+				CHECK((static_cast<int32>(Result.HeadStates[NeverSleepBox].SleepType)) == (static_cast<int32>(ESleepType::NeverSleep)));
+				CHECK((Result.HeadStates[NeverSleepBox].NumCollisions) > (0));
+				{
+					INFO("The island did not use the MaterialSleep thresholds after the change from NeverSleep");
+					CHECK((static_cast<int32>(Result.HeadStates[SleepAgainBox].ObjectState)) == (static_cast<int32>(EObjectStateType::Sleeping)));
+				}
+			}
+
+			for (int32 Body = 0; Body < UE_ARRAY_COUNT(IslandBodyNames); ++Body)
+			{
+				ExpectSameBodyState(Results[0].HeadStates[Body], Results[1].HeadStates[Body], IslandBodyNames[Body], "head", 0, /*bCheckInvM=*/true);
+			}
+			ResimConsistencyTest::ExpectSameResimSteps(Results[0], Results[1], IslandBodyNames);
+		}
+	}
 } // namespace
 } // namespace ChaosResimTests
