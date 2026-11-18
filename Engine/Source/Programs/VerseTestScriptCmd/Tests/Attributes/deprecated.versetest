@@ -482,6 +482,129 @@ assert_valid:
         Caller<public>():void = Helper()
 
 # -----------------------------------------------------------------------
+# @deprecated on a `using` acknowledges importing a deprecated module
+# -----------------------------------------------------------------------
+
+# The acknowledged `using` does not warn.
+assert_valid:
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            @deprecated{Message := "Use NewModule instead."}
+            DeprecatedModule<public> := module{}
+            @deprecated
+            using{/Verse.org/A/DeprecatedModule}
+
+# The acknowledgment covers the `using` only: a use of the module's members still warns.
+assert_semantic_error(2009):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            @deprecated{Message := "Use NewModule instead."}
+            DeprecatedModule<public> := module:
+                Helper<public>():void = {}
+            @deprecated
+            using{/Verse.org/A/DeprecatedModule}
+            F():void = Helper()
+
+# A deprecated definition may use the acknowledged module's members, as it may use any deprecated definition.
+assert_valid:
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            @deprecated{Message := "Use NewModule instead."}
+            DeprecatedModule<public> := module:
+                Helper<public>():void = {}
+            @deprecated
+            using{/Verse.org/A/DeprecatedModule}
+            @deprecated{Message := "Use NewF instead."}
+            F():void = Helper()
+
+# The identifier form of `using` and the message form of the attribute are acknowledged the same way.
+assert_valid:
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            @deprecated{Message := "Use NewModule instead."}
+            DeprecatedModule<public> := module{}
+            @deprecated{Message := "Acknowledged."}
+            using{DeprecatedModule}
+
+# The acknowledgment covers every segment the `using` names, so a dotted path through a deprecated module is silent.
+assert_valid:
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            @deprecated{Message := "Use NewModule instead."}
+            Outer<public> := module:
+                Inner<public> := module{}
+            @deprecated
+            using{Outer.Inner}
+
+# The acknowledgment covers the import, so a deprecated value referenced in the attributes of the `using` still warns.
+assert_semantic_error(2009):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            @deprecated{Message := "Use NewModule instead."}
+            Old<public> := module:
+                Reason<public>:string = "Use NewModule instead."
+            @deprecated{Message := Reason}
+            using{Old}
+
+# `deprecated` is an @attribute, so the <specifier> form is rejected on a `using` as it is on a definition, and the import still warns.
+assert_semantic_error(3604, 2009):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            @deprecated{Message := "Use NewModule instead."}
+            Old<public> := module{}
+            using{Old}<deprecated>
+
+# The attributes are checked even when the `using` does not resolve.
+assert_semantic_error(3587, 3604):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            using{/Verse.org/Native}
+            @doc("Not an acknowledgment.")
+            using{/Verse.org/A/Missing}
+
+# Acknowledging one deprecated module does not silence another `using`.
+assert_semantic_error(2009):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            @deprecated{Message := "Use NewModule instead."}
+            DeprecatedModule<public> := module{}
+            @deprecated{Message := "Use NewOther instead."}
+            OtherModule<public> := module{}
+            @deprecated
+            using{/Verse.org/A/DeprecatedModule}
+            using{/Verse.org/A/OtherModule}
+
+# @deprecated on a `using` of a module that is not deprecated warns.
+assert_semantic_error(2309):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            LiveModule<public> := module{}
+            @deprecated
+            using{/Verse.org/A/LiveModule}
+
+# Other attributes are still not allowed on a `using`, and the unacknowledged deprecated `using` warns.
+assert_semantic_error(3604, 2009):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            using{/Verse.org/Native}
+            @deprecated{Message := "Use NewModule instead."}
+            DeprecatedModule<public> := module{}
+            @doc("Not an acknowledgment.")
+            using{/Verse.org/A/DeprecatedModule}
+
+# A creator package cannot acknowledge a deprecation: `deprecated` is epic_internal, and the `using` still warns.
+assert_semantic_error(2009, 3593):
+    vpackage(P0, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            @deprecated{Message := "Use NewModule instead."}
+            DeprecatedModule<public> := module:
+                Helper<public>():void = {}
+    vpackage(P1, /Creator, ?Scope:=PublicUser, ?Dependencies:=(P0)):
+        snippet:
+            @deprecated
+            using{/Verse.org/A/DeprecatedModule}
+
+# -----------------------------------------------------------------------
 # Overriding deprecated functions/members: warn only when override is not deprecated
 # -----------------------------------------------------------------------
 

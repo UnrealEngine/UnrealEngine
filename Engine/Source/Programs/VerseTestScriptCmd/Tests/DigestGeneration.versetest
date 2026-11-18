@@ -1154,3 +1154,29 @@ assert_digest_generated
         quux<public> := class:
             Corge<public>(X:(/Foo:)Bar.baz):void = external {}
 }
+
+# A `using` of a deprecated module is emitted with @deprecated, so compiling the digest does not warn.
+assert_digest_generated
+{
+    vpackage(P0, /Foo, ?Scope := InternalUser):
+        snippet:
+            @deprecated{Message := "Use NewBar instead."}
+            Bar<public> := module:
+                baz<public> := int
+
+    vpackage(P1, /Qux, ?Scope := InternalUser, ?Dependencies := (P0)):
+        snippet:
+            @deprecated
+            using { /Foo/Bar }
+            quux<public> := class:
+                @deprecated{Message := "Use NewCorge instead."}
+                Corge<public>(X:baz):void = {}
+
+    expected_digest(Package := P1, ?Variant := PublicOnly):
+        # Verse path: /Qux
+        @deprecated
+        using {/Foo/Bar}
+        quux<public> := class:
+            @deprecated {Message := "Use NewCorge instead."}
+            Corge<public>(X:baz):void = external {}
+}

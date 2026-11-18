@@ -7666,9 +7666,15 @@ private:
 
         TSRef<CExprUsing> UsingExpr = TSRef<CExprUsing>::New(Move(Clause.Exprs()[0]));
         const Vst::Node*  VstNode   = MacroCallAst.GetMappedVstNode();
+        TArray<SAttribute> UsingAttributes = Move(MacroCallAst._Attributes);
 
         if (bControlScope)
         {
+            if (!UsingAttributes.IsEmpty())
+            {
+                AppendAttributesNotAllowedError(MacroCallAst);
+            }
+
             // Specified `using` in a local scope - this generally occurs during the `Deferred_OpenFunctionBodyExpressions` phase
             SExprCtx ContextExprCtx = ExprCtx.With(InUsingContext).WithResultIsDotted();
             TSPtr<CExpressionBase> AnalyzedContext = AnalyzeExpressionAst(UsingExpr->_Context, ContextExprCtx);
@@ -7803,7 +7809,7 @@ private:
             // that will get defined only later, e.g.
             // using { A } A = module{}
             // using { /path/to/the/end/of/the/galaxy }
-            EnqueueDeferredTask(Deferred_ModuleReferences, [this, UsingExpr, VstNode, ExprCtx]()
+            EnqueueDeferredTask(Deferred_ModuleReferences, [this, UsingExpr, VstNode, ExprCtx, UsingAttributes = Move(UsingAttributes)]() mutable
             {
                 const CModule* Module = nullptr;
                 // Is the argument a path literal?
@@ -7862,6 +7868,8 @@ private:
                         AppendGlitch(VstNode, EDiagnostic::ErrSemantic_ExpectedModule);
                     }
                 }
+
+                AnalyzeUsingAttributes(Move(UsingAttributes), Module, VstNode);
 
                 if (Module)
                 {
@@ -11411,7 +11419,7 @@ private:
         const SExprArgs& ExprArgs = {})
     {
         const EAstNodeType NodeType = AstNode->GetNodeType();
-        if (!AstNode->MayHaveAttributes())
+        if (!AstNode->MayHaveAttributes() && !IsUsingMacroCall(*AstNode))
         {
             MaybeAppendAttributesNotAllowedError(*AstNode);
         }
@@ -13087,6 +13095,56 @@ private:
         return {};
     }
 
+    // The only attribute a `using` takes is @deprecated, which acknowledges that the imported module is deprecated and
+    // silences the deprecation warning on the `using` itself. Uses of the module's members still warn.
+    // Module is null when the `using` did not resolve, the attributes are still checked then.
+    void AnalyzeUsingAttributes(TArray<SAttribute>&& UsingAttributes, const CModule* Module, const Vst::Node* VstNode)
+    {
+        if (UsingAttributes.IsEmpty())
+        {
+            return;
+        }
+        DeferredAnalyzeAttributes(Deferred_Attributes, _Context._Scope, Move(UsingAttributes), [this, Module, VstNode, Scope = _Context._Scope](TArray<SAttribute>& Attributes)
+        {
+            CAttributable Attributable;
+            Attributable._Attributes = Move(Attributes);
+            bool bHasOtherAttribute = false;
+            for (const SAttribute& Attribute : Attributable._Attributes)
+            {
+                // Attributes that failed to analyze have already been reported.
+                if (Attribute._Expression->GetNodeType() == EAstNodeType::Error_)
+                {
+                    continue;
+                }
+                const CTypeBase* AttributeType = GetAttributeType(*Attribute._Expression);
+                if (!AttributeType || SemanticTypeUtils::IsUnknownType(AttributeType))
+                {
+                    continue;
+                }
+                bHasOtherAttribute = bHasOtherAttribute
+                    || Attribute._Type != SAttribute::EType::Attribute
+                    || AttributeType->GetNormalType().AsNullable<CClass>() != _Program->_deprecatedClass;
+            }
+            if (bHasOtherAttribute)
+            {
+                AppendGlitch(VstNode, EDiagnostic::ErrSemantic_AttributeNotAllowed, "Only `@deprecated` is allowed on a `using`, to acknowledge importing a deprecated module.");
+                return;
+            }
+            // Only Epic code can acknowledge a deprecation. A creator package already got the access error for `deprecated`.
+            if (!Module || !Attributable.HasAttributeClass(_Program->_deprecatedClass, *_Program) || !Scope->CanAccessEpicInternal())
+            {
+                return;
+            }
+            if (!Module->IsDeprecatedIncludingEnclosing())
+            {
+                AppendGlitch(VstNode, EDiagnostic::WarnSemantic_DeprecatedUsingOfLiveModule,
+                    CUTF8String("`@deprecated` on a `using` acknowledges importing a deprecated module, but `%s` is not deprecated.", GetQualifiedNameString(*Module).AsCString()));
+                return;
+            }
+            _AcknowledgedDeprecatedUsingNodes.Add(VstNode);
+        });
+    }
+
     void ValidateDefinitionUseOrOverride(const CDefinition& Definition, const Vst::Node* VstNode, const CDefinition* OverridingDefinition = nullptr)
     {
         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Definition, VstNode, OverridingDefinition]
@@ -13115,6 +13173,24 @@ private:
                 if (OverridingDefinition)
                 {
                     bAllowDeprecated = bAllowDeprecated || OverridingDefinition->IsDeprecatedIncludingEnclosing();
+                }
+
+                // A `using` marked @deprecated acknowledges the deprecated modules it names: references inside that macro do not warn.
+                // The attributes of the `using` hang off the same node and are references like any other, so the walk stops at their holder.
+                if (bIsDeprecated && !bAllowDeprecated && !_AcknowledgedDeprecatedUsingNodes.IsEmpty())
+                {
+                    for (const Vst::Node* Node = VstNode; Node && !bAllowDeprecated; Node = Node->GetParent())
+                    {
+                        if (Node->IsA<Vst::Clause>())
+                        {
+                            const Vst::Clause::EForm Form = Node->As<Vst::Clause>().GetForm();
+                            if (Form == Vst::Clause::EForm::IsPrependAttributeHolder || Form == Vst::Clause::EForm::IsAppendAttributeHolder)
+                            {
+                                break;
+                            }
+                        }
+                        bAllowDeprecated = _AcknowledgedDeprecatedUsingNodes.Contains(Node);
+                    }
                 }
 
                 // When the source of the marker is not the leaf reference itself (i.e. the
@@ -23856,6 +23932,24 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    // `using` is the one macro that takes an attribute: @deprecated acknowledges importing a deprecated module.
+    bool IsUsingMacroCall(const CExpressionBase& ExpressionAst) const
+    {
+        if (ExpressionAst.GetNodeType() != EAstNodeType::MacroCall)
+        {
+            return false;
+        }
+        // The name is still unresolved when the expression is first analyzed, and a built-in macro identifier afterwards.
+        const CExpressionBase& MacroName = *static_cast<const CExprMacroCall&>(ExpressionAst).Name();
+        if (MacroName.GetNodeType() == EAstNodeType::Identifier_Unresolved)
+        {
+            return static_cast<const CExprIdentifierUnresolved&>(MacroName)._Symbol == _InnateMacros._using;
+        }
+        return MacroName.GetNodeType() == EAstNodeType::Identifier_BuiltInMacro
+            && static_cast<const CExprIdentifierBuiltInMacro&>(MacroName)._Symbol == _InnateMacros._using;
+    }
+
+    //-------------------------------------------------------------------------------------------------
     void MaybeAppendAttributesNotAllowedError(const CExpressionBase& ExpressionAst)
     {
         // Produce an error if an expression that doesn't support attributes has attributes.
@@ -24266,6 +24360,9 @@ private:
         CSymbol _using;
         CSymbol _when;
     } _InnateMacros;
+
+    // The `using` macros marked @deprecated, which acknowledge the deprecation of the modules they name.
+    TArray<const Vst::Node*> _AcknowledgedDeprecatedUsingNodes;
 
     TArray<CSymbol> _NamesReservedForFuture;
 

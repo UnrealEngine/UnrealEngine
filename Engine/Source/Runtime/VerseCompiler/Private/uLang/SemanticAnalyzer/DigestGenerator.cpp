@@ -63,6 +63,7 @@ public:
         TNodeRef<Snippet> DigestSnippet = TNodeRef<Snippet>::New(_Package._Name);
 
         TGuardValue UsingsGuard{_Usings, {}};
+        TGuardValue DeprecatedUsingsGuard{_DeprecatedUsings, {}};
 
         // Do the actual generation work
         GenerateForScope(*_Package._RootModule->GetModule(), DigestSnippet);
@@ -156,6 +157,7 @@ private:
 
         {
             TGuardValue UsingsGuard{_Usings, {}};
+            TGuardValue DeprecatedUsingsGuard{_DeprecatedUsings, {}};
 
             if (GenerateForScope(Module, InnerClause))
             {
@@ -223,6 +225,13 @@ private:
                     Verse::Vst::TNodeRef<Verse::Vst::PathLiteral>::New(UsingPath, NullWhence()).As<Verse::Vst::Node>(),
                     NullWhence(),
                     Verse::Vst::Clause::EForm::NoSemicolonOrNewline)});
+            if (_DeprecatedUsings.Contains(UsingPath))
+            {
+                // `@deprecated` on the `using` acknowledges the deprecated module, so compiling the digest does not warn.
+                Verse::Vst::TNodeRef<Verse::Vst::Identifier> DeprecatedIdentifier = GenerateUseOfIntrinsic("deprecated");
+                DeprecatedIdentifier->SetNewLineAfter(true);
+                UsingMacro->AppendAux(Verse::Vst::TNodeRef<Verse::Vst::Clause>::New(DeprecatedIdentifier.As<Verse::Vst::Node>(), NullWhence(), Verse::Vst::Clause::EForm::IsPrependAttributeHolder));
+            }
             UsingMacro->SetNewLineAfter(true);
             Node.AppendChildAt(UsingMacro, 0);
         }
@@ -2448,6 +2457,7 @@ private:
             && UsingModule != _Program._VerseModule)
         {
             CUTF8String UsingVersePath;
+            const CModule* ImportedModule = nullptr;
             const TArray<const CModule*> ModuleHierarchyLimitedByAvailable = GetModuleHierarchyLimitedByAvailableAttribute(UsingModule);
             if (!ModuleHierarchyLimitedByAvailable.IsEmpty())
             {
@@ -2455,6 +2465,7 @@ private:
                 if (const CScope* ModuleParentScope = ModuleInAvailableHierarchy->GetParentScope())
                 {
                     UsingVersePath = ModuleParentScope->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+                    ImportedModule = ModuleParentScope->GetModule();
                 }
                 else
                 {
@@ -2469,6 +2480,7 @@ private:
             else
             {
                 UsingVersePath = UsingModule->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+                ImportedModule = UsingModule;
             }
 
             if (_Usings.Find(UsingVersePath) == IndexNone)
@@ -2488,6 +2500,11 @@ private:
                 else
                 {
                     _Usings.Add(UsingVersePath);
+                    // `deprecated` is epic_internal, so the digest acknowledges the import only when its own compile may use the attribute.
+                    if (ImportedModule && ImportedModule->IsDeprecatedIncludingEnclosing() && _Package._RootModule->CanAccessEpicInternal())
+                    {
+                        _DeprecatedUsings.Add(UsingVersePath);
+                    }
                 }
             }
         }
@@ -2759,6 +2776,8 @@ private:
     bool _bIncludeInternalDefinitions;
     bool _bIncludeEpicInternalDefinitions;
     mutable TArray<CUTF8String> _Usings;
+    // The entries of `_Usings` whose module is deprecated, emitted with @deprecated so the digest acknowledges the deprecation.
+    mutable TArray<CUTF8String> _DeprecatedUsings;
     mutable TSet<const CAstPackage*> _DependencyPackages;
     mutable const CModule* _CurrentModule;
     mutable const CScope* _CurrentScope;
