@@ -100,5 +100,10 @@ public class MovieRenderPipelineEditor : ModuleRules
 				"LevelEditor",
 			}
 		);
+
+		// Editor plugin modules default to Uninstrumented. UMovieGraphCollectionPreviewSubsystem subscribes to
+		// OnObjectModified / OnObjectPropertyChanged / OnActorMoved, which are broadcast from closed Verse VM
+		// transactions during cooks, so this module must be AutoRTFM-instrumented.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
     }
 }
