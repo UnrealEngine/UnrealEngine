@@ -25,8 +25,10 @@ public:
 };
 
 // Has a partial in its own module and partials in FoundationTests. Its generated code only knows about the one in its own module
-UCLASS(Partial)
-class FOUNDATIONTESTSPARTIALOWNER_API UCrossModulePartialOwnerObject : public UObject
+// MinimalAPI instead of an exported class: FoundationTests has a subclass, whose generated code takes the address of StaticClass.
+// Modular test builds merge both modules into the executable, where the inline functions of an exported class are not emitted
+UCLASS(MinimalAPI, Partial)
+class UCrossModulePartialOwnerObject : public UObject
 {
 	GENERATED_BODY()
 public:

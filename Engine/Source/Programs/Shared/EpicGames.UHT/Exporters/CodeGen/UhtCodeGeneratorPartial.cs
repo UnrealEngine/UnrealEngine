@@ -157,6 +157,16 @@ static class UhtCodeGeneratorPartial
 			{
 				builder.Append($"\tstatic int32* GetPartialOffsetPtr() {{ return &{partialFullName}::PartialOffset; }}\r\n");
 			}
+			// The same goes for the construct function of the class when the class is in another module: the address of an imported function
+			// is not a constant, and the params below are constinit
+			bool isOwnerInOtherModule = partial.OwnerClass!.Module != partial.Module;
+			if (isOwnerInOtherModule)
+			{
+				builder.AppendParamsBlock(session, () =>
+				{
+					builder.Append($"\tstatic UClass* GetOwnerClass(ETypeConstructPhase Phase) {{ return {partial.OwnerClass.RegisteredSingletonName}(Phase); }}\r\n");
+				});
+			}
 			bool hasPostInitProperties = partial.HasPostInitPropertiesInHierarchy;
 			bool hasPostLoad = partial.HasPostLoadInHierarchy;
 			bool hasBeginDestroy = partial.HasBeginDestroyInHierarchy;
@@ -271,7 +281,7 @@ static class UhtCodeGeneratorPartial
 
 			builder.AppendParamsBlock(session, () =>
 			{
-				builder.Append($"\t.Class = {partial.OwnerClass!.RegisteredSingletonName},\r\n");
+				builder.Append($"\t.Class = {(isOwnerInOtherModule ? "&UHT_STATICS::GetOwnerClass" : partial.OwnerClass!.RegisteredSingletonName)},\r\n");
 				if (partial.Properties.Count > 0)
 				{
 					bool allIsEditorOnly = partial.Properties.All(p => p.PropertyFlags.HasAnyFlags(EPropertyFlags.EditorOnly));
