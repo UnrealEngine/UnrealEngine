@@ -66,7 +66,7 @@ body: zlib( 'CR1', <folder> and <folder>.uecrash as 260-character ANSI arrays (i
 `json`: one POST of `application/json`: `WasmCrashInfo.json`'s fields and `context` (the context as it leaves).
 
 `WasmCrashInfo.json` (version 3): `version`, `project` (the `ue-project` name), `kind` (the page's: `abort`, `out-of-memory`,
-`device-lost`, `page`, `ensure`), the context's `crash_type`, `crash_guid`, `error_message` and `callstack`,
+`device-lost`, `network`, `mismatch`, `page`, `ensure`), the context's `crash_type`, `crash_guid`, `error_message` and `callstack`,
 `context_source`, `files` (the staged binaries' file names and sha1s, the build's public file hashes) and `symbols` (the
 symbol map's name).
 
@@ -91,8 +91,12 @@ other engine data value, the game data (`FGenericCrashContext::SetGameData`), th
   expression, which the file and line name in the build's source, and without the message a fatal log or a `checkf` formats,
   which can hold anything the game printed), or a WebAssembly trap's kind, one of the browser engines' own trap texts
   (`trapKinds`: `RuntimeError: memory access out of bounds`). Any other message (an abort's or a script's text, a script's
-  own `RuntimeError`, the browser's other text) is sent empty. The reduced line then passes the page's line mask
-  ([PageContract.md](PageContract.md), Log masking): a source path in `[File:]` is kept, a token-like run in it is masked.
+  own `RuntimeError`, the browser's other text) is sent empty. `[File:]` keeps a path the build mapped (`/Engine/...`,
+  `/Project/...`, relative with `./` or `../`, or from `Engine/Source`'s `Runtime/`, `Developer/`, `Editor/` or `ThirdParty/`) when it is
+  one run of letters, digits and `_ . + / -`; any other path (an
+  absolute one from `-WasmKeepSourcePaths` or `-WasmSeparateDwarf`, or one with a space, `,`, `@` or a letter outside ASCII)
+  is reduced to its file name (`<file>` when that is not a source file name), so the message still says where. The reduced
+  line then passes the page's line mask ([PageContract.md](PageContract.md), Log masking): a token-like run is masked.
 - `CallStack` keeps only its frames: `at <function> (<file>:<line>:<column>)`, `at <file>:wasm-function[<n>]:0x<offset>` (V8)
   or `<function>@<file>:<location>` (SpiderMonkey, JavaScriptCore), each URL reduced to its file name (no host, folders or
   query); a function name that is not an identifier path reads `<function>`. An exception's message lines are left out.
@@ -100,6 +104,16 @@ other engine data value, the game data (`FGenericCrashContext::SetGameData`), th
 
 Nothing else leaves: no cookies (`credentials: 'omit'`), no Referer, no storage contents, no log, no engine lines, no page
 address, title or query string, and no list of the files that differed from `wasm-cache.json`.
+
+The browser itself sends, with every upload as with any request: the `Origin` header (the hosting site's scheme, host and
+port), the player's IP address and the browser's full `User-Agent` string. The page cannot leave these out. The `User-Agent`
+says more than the report's `Wasm.Browser` field (the full browser and OS versions). An endpoint that stores requests keeps
+them; Data Router stores the IP address and `User-Agent`, as it does for every platform's crash reports.
+
+Each field's value must have the form of what the engine writes (its own words by name, names and build labels as one run
+of letters, digits and `_ . + -`, build labels also `* @`; no space, `:`, `/` or quote), so a field cannot carry free text.
+A section of the context that holds anything but plain `<Name>value</Name>` elements (a game key with `<` or `>`, which the
+engine writes unescaped, could write an element of its own) is sent empty.
 
 The report is built when the game stops, under both consents, so an error after the stop (a render-fence timeout after a
 stopped main thread, say) does not become its context; under consent `ask` the click uploads it (a retry after a failed
