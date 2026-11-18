@@ -342,7 +342,7 @@ namespace uba
 
 	StringBufferBase& ReplaceEnd(StringBufferBase& sb, const tchar* str)
 	{
-		u64 len = Min(u64(TStrlen(str)), u64(sb.capacity - 1));
+		u32 len = Min(u32(TStrlen(str)), sb.capacity - 1u);
 		if (sb.count > sb.capacity - len - 1)
 			sb.count = sb.capacity - len - 1;
 		return sb.Append(str, len);
