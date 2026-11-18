@@ -27,6 +27,8 @@ namespace UnrealGameSync
 		class TabData
 		{
 			public string _name;
+			// Shown on hover instead of _name, such as the full text of a shortened name. Null shows _name.
+			public string? _toolTip;
 			public object _data;
 			public int _minX;
 			public int _width;
@@ -181,7 +183,7 @@ namespace UnrealGameSync
 			_tabToolTip.SetToolTip(this, null);
 			if (_hoverTabIdx >= 0 && _hoverTabIdx < _tabs.Count)
 			{
-				_tabToolTip.SetToolTip(this, _tabs[_hoverTabIdx]._name);
+				_tabToolTip.SetToolTip(this, _tabs[_hoverTabIdx]._toolTip ?? _tabs[_hoverTabIdx]._name);
 			}
 		}
 
@@ -229,7 +231,7 @@ namespace UnrealGameSync
 			}
 		}
 
-		public int InsertTab(int insertIdx, string name, object data, Color? tintColor)
+		public int InsertTab(int insertIdx, string name, object data, Color? tintColor, string? toolTip = null)
 		{
 			int idx = _tabs.Count - 1;
 			if (insertIdx >= 0 && insertIdx < _tabs.Count - 1)
@@ -241,7 +243,7 @@ namespace UnrealGameSync
 				_selectedTabIdx++;
 			}
 
-			_tabs.Insert(idx, new TabData(name, data) { _tintColor = tintColor });
+			_tabs.Insert(idx, new TabData(name, data) { _tintColor = tintColor, _toolTip = toolTip });
 			LayoutTabs();
 			Invalidate();
 			return idx;
@@ -252,9 +254,10 @@ namespace UnrealGameSync
 			return _tabs.Count - 1;
 		}
 
-		public void SetTabName(int tabIdx, string name)
+		public void SetTabName(int tabIdx, string name, string? toolTip = null)
 		{
 			_tabs[tabIdx]._name = name;
+			_tabs[tabIdx]._toolTip = toolTip;
 			LayoutTabs();
 			Invalidate();
 		}

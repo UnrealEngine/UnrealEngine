@@ -324,7 +324,10 @@ Adds a fifth label type, **Custom**, to UGS tab labels — right-click a tab > *
 A dialog opens letting you set a per-tab name and per-tab colour tint. Both are saved per workspace
 and persist across restarts.
 
-- Custom names are limited to 255 characters, truncated to 25 with an ellipsis on the tab itself
+- Custom names are limited to 255 characters, truncated to 25 with an ellipsis on the tab itself;
+  hovering a truncated tab shows the full name
+- Custom names can include [placeholders](#placeholders) such as `{Stream}`, which expand to the
+  same text the other label types show
 - The colour tint is applied as a gradient on the tab background, plus a matching stripe under the
   selected tab only
 - A **Reset** button next to the colour picker clears the colour back to default
@@ -344,6 +347,27 @@ and persist across restarts.
 The colour button doubles as the swatch: with no colour set it matches the themed input background
 (the same colour as the name field beside it); once a colour is picked it fills with that colour and
 displays the hex value, with black or white text chosen for contrast.
+
+## Placeholders
+
+A custom name can mix fixed text with these placeholders. The dialog lists them under the name field.
+
+| # | Placeholder | Expands to | With `:short` |
+|---|---|---|---|
+| 1 | `{Stream}` | The stream path, such as `//Project/Main` | The last part, such as `Main` |
+| 2 | `{WorkspaceName}` | The Perforce client name | The same client name |
+| 3 | `{WorkspaceRoot}` | The workspace root, such as `D:\Work\MyGame` | The last folder, such as `MyGame` |
+| 4 | `{ProjectFile}` | The full path of the opened project file | The file name, such as `Game.uproject` |
+
+For example, `{WorkspaceRoot:short}: {Stream:short}` shows `MyGame: Main`, and shows
+`MyGame: Release-1.0` after that workspace switches to a release stream.
+
+- Placeholders and `:short` are case-insensitive
+- An unknown placeholder or suffix stays as typed
+- `{Stream}` expands to nothing in a workspace without a stream
+- `{WorkspaceRoot:short}` shows the whole root, such as `D:\`, for a workspace at a drive root
+- The 25-character limit applies to the expanded name; hover the tab to see the full name
+- The name updates whenever the tab reopens, such as after a stream switch
 
 ## Where settings are stored
 
@@ -708,7 +732,7 @@ Build succeeded.
 Output lands at:
 
 ```
-Engine\Source\Programs\UnrealGameSync\UnrealGameSync\bin\Debug\net10.0-windows\UnrealGameSync.exe
+Engine\Source\Programs\UnrealGameSync\UnrealGameSync\bin\Debug\net10.0-windows10.0.17763.0\UnrealGameSync.exe
 ```
 
 ## 3. Launch
@@ -716,7 +740,7 @@ Engine\Source\Programs\UnrealGameSync\UnrealGameSync\bin\Debug\net10.0-windows\U
 ```cmd
 set DOTNET_ROOT=<workspace_root>\Engine\Binaries\ThirdParty\DotNet\10.0\win-x64
 
-start "" "<workspace_root>\Engine\Source\Programs\UnrealGameSync\UnrealGameSync\bin\Debug\net10.0-windows\UnrealGameSync.exe"
+start "" "<workspace_root>\Engine\Source\Programs\UnrealGameSync\UnrealGameSync\bin\Debug\net10.0-windows10.0.17763.0\UnrealGameSync.exe"
 ```
 
 UGS starts minimised to the system tray (the `^` overflow arrow at the bottom-right of the taskbar).
@@ -762,7 +786,7 @@ set, otherwise the exe can't find the .NET 10 runtime and exits silently.
 
 **A feature doesn't appear at all**
 You're running the deployed UGS rather than your local build. Check you launched the exe under
-`bin\Debug\net10.0-windows\` and that its timestamp matches your build.
+`bin\Debug\net10.0-windows10.0.17763.0\` and that its timestamp matches your build.
 
 ## Bisect
 
@@ -828,7 +852,7 @@ confirm — the feature reads per-tab, with no cross-workspace caching.
 
 **"Custom..." menu item doesn't appear**
 You're running the old UGS exe. Verify the build output timestamp and that you launched the path
-under `bin\Debug\net10.0-windows\`.
+under `bin\Debug\net10.0-windows10.0.17763.0\`.
 
 **Tab colour doesn't update after picking one**
 The tint only applies while the **Custom** label type is active. Switching to another label type

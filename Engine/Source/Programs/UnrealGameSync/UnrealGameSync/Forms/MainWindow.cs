@@ -1361,12 +1361,12 @@ namespace UnrealGameSync
 			newWorkspace.Hide();
 
 			// Add the tab
-			string newTabName = GetTabName(newWorkspace);
+			string newTabName = GetTabName(newWorkspace, out string? newTabToolTip);
 			Color? tintColor = GetTabTintColor(newWorkspace);
 
 			if (replaceTabIdx == -1)
 			{
-				int newTabIdx = TabControl.InsertTab(-1, newTabName, newWorkspace, tintColor);
+				int newTabIdx = TabControl.InsertTab(-1, newTabName, newWorkspace, tintColor, newTabToolTip);
 				ThemeManager?.ApplyThemeRecursively(newWorkspace);
 				_logger.LogInformation("  Inserted tab {TabIdx}", newTabIdx);
 				return newTabIdx;
@@ -1374,7 +1374,7 @@ namespace UnrealGameSync
 			else
 			{
 				_logger.LogInformation("  Replacing tab {TabIdx}", replaceTabIdx);
-				TabControl.InsertTab(replaceTabIdx + 1, newTabName, newWorkspace, tintColor);
+				TabControl.InsertTab(replaceTabIdx + 1, newTabName, newWorkspace, tintColor, newTabToolTip);
 				ThemeManager?.ApplyThemeRecursively(newWorkspace);
 				TabControl.RemoveTab(replaceTabIdx);
 				return replaceTabIdx;
@@ -1434,8 +1434,10 @@ namespace UnrealGameSync
 			}
 		}
 
-		string GetTabName(WorkspaceControl workspace)
+		/// <param name="toolTip">The full name when the returned name is shortened, otherwise null.</param>
+		string GetTabName(WorkspaceControl workspace, out string? toolTip)
 		{
+			toolTip = null;
 			string tabName = "";
 			switch (_settings.TabLabels)
 			{
@@ -1455,7 +1457,11 @@ namespace UnrealGameSync
 					string? customName = workspace.WorkspaceSettings?.CustomTabName;
 					if (!String.IsNullOrEmpty(customName))
 					{
-						tabName = customName.Length > 25 ? customName.Substring(0, 25) + "..." : customName;
+						customName = TabNamePlaceholders.Expand(customName, workspace.StreamName, workspace.ClientName, workspace.BranchDirectoryName.FullName, workspace.SelectedFileName.FullName).Trim();
+					}
+					if (!String.IsNullOrEmpty(customName))
+					{
+						tabName = TabNameLabel.Shorten(customName, out toolTip);
 					}
 					else
 					{
@@ -1693,7 +1699,8 @@ namespace UnrealGameSync
 					object tabData = TabControl.GetTabData(idx);
 					if (tabData is WorkspaceControl workspace)
 					{
-						TabControl.SetTabName(idx, GetTabName(workspace));
+						string tabName = GetTabName(workspace, out string? toolTip);
+						TabControl.SetTabName(idx, tabName, toolTip);
 					}
 					else if (tabData is ErrorPanel error)
 					{
@@ -1768,7 +1775,8 @@ namespace UnrealGameSync
 					int tabIdx = TabControl.FindTabIndex(workspace);
 					if (tabIdx != -1)
 					{
-						TabControl.SetTabName(tabIdx, GetTabName(workspace));
+						string tabName = GetTabName(workspace, out string? toolTip);
+						TabControl.SetTabName(tabIdx, tabName, toolTip);
 						// Not dialog.TabColor: resetting the colour leaves that null, which would strip the tab of
 						// the workspace tint it would otherwise have rather than falling back to it.
 						TabControl.SetTint(tabIdx, GetTabTintColor(workspace));
