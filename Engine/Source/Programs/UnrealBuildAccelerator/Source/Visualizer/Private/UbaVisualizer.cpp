@@ -2742,8 +2742,8 @@ namespace uba
 					sendPerS = u64(float(updateSend - session.prevSend) / duration);
 					recvPerS = u64(float(updateRecv - session.prevRecv) / duration);
 				}
-				drawText(TC("Recv: %s (%sit/s)"), BytesToText(updateRecv), BytesToText(recvPerS*8));
-				drawText(TC("Send: %s (%sit/s)"), BytesToText(updateSend), BytesToText(sendPerS*8));
+				drawText(TC("Recv: %s (%sit/s)"), BytesToText(updateRecv).str, BytesToText(recvPerS*8).str);
+				drawText(TC("Send: %s (%sit/s)"), BytesToText(updateSend).str, BytesToText(sendPerS*8).str);
 			}
 
 			int fileWidth = 700;
@@ -2752,7 +2752,7 @@ namespace uba
 				{
 					textRect.left = posX;
 					textRect.right = posX + fileWidth;
-					drawText(TC("%s Files: %u (%u) %s"), fileType, u32(count), u32(activeCount), BytesToText(bytes));
+					drawText(TC("%s Files: %u (%u) %s"), fileType, u32(count), u32(activeCount), BytesToText(bytes).str);
 					u32 fileCount = 0;
 					for (auto rit = files.rbegin(), rend = files.rend(); rit != rend; ++rit)
 					{
@@ -2820,8 +2820,8 @@ namespace uba
 						recvPerS = u64(float(updateRecv - session.prevRecv) / duration);
 					}
 
-					drawText(TC("Recv: %s (%sit/s)"), BytesToText(updateRecv), BytesToText(recvPerS*8));
-					drawText(TC("Send: %s (%sit/s)"), BytesToText(updateSend), BytesToText(sendPerS*8));
+					drawText(TC("Recv: %s (%sit/s)"), BytesToText(updateRecv).str, BytesToText(recvPerS*8).str);
+					drawText(TC("Send: %s (%sit/s)"), BytesToText(updateSend).str, BytesToText(sendPerS*8).str);
 				}
 			}
 
