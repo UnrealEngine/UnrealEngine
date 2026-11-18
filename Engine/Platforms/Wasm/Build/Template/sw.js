@@ -49,7 +49,8 @@ const starting = new Map();  // url?v=sha1 -> a promise of its arriving entry, o
 // finished, the containers started about 14 s after the card and 259 MB were stored. The stop is that page's only: the whole-file
 // loads (and their staged pieces) that no other page asked for are aborted, their queued cache writes are dropped, and from then
 // on that page's prefetch messages and timers start nothing, its reads start no load and store nothing (they are answered from
-// what is cached or loading, else from the network, a code file checked as one this worker cannot store: uncachedCode), and its
+// what is cached or loading, else from the network, a code file checked as one this worker cannot store: uncachedCode; a read under
+// way when the page stopped, which the page aborted, downloads nothing more, and a stop aborts such a check, UE-414784), and its
 // module copy into the HTTP cache is aborted. Other pages' loads, reads and writes go on; what an aborted load stored is left to
 // the next visit (an index entry is written last, so a partial file is never read, and its pieces are reused or pruned)
 const stoppedPages = new Set();   // window client ids
@@ -73,9 +74,14 @@ const loadAborted = (load) => !!(load && load.abort && load.abort.signal.aborted
 // a load's fetch options, with its stop signal
 const signalled = (key, init) => { const load = loads.get(key); return load && load.abort ? { ...init, signal: load.abort.signal } : init; };
 const pageAborts = new Map();   // page -> the AbortController of its module copy into the HTTP cache (fillHttpCache)
+// (the order of the pages' stops and of the reads' arrivals: a read whose page stopped before it came in is one the page made
+// after its stop, whatever step resolves the read's page)
+let eventSeq = 0;
+const stoppedSeq = new Map();   // window client id -> eventSeq at its stop
 function stopLoads(page, why) {
   if (!page) return;
   stoppedPages.add(page);
+  if (!stoppedSeq.has(page)) stoppedSeq.set(page, ++eventSeq);
   if (pageAborts.has(page)) pageAborts.get(page).abort();
   const aborted = [];
   for (const [key, load] of [...loads]) {
@@ -84,6 +90,12 @@ function stopLoads(page, why) {
     for (const piece of [...tails.keys()]) if (piece.startsWith(key + '#')) tails.delete(piece);
     if (!load.settled) loads.delete(key);   // (staged pieces only: no load to settle)
     if (pending.has(key)) aborted.push(key.split('?')[0].split('/').pop());
+  }
+  // (UE-414784: and a code file's check outside a load (uncachedCode) that this page waits for, once only stopped pages do)
+  for (const [key, check] of [...uncachedLoads]) {
+    if (loadAborted(check) || !check.pages.has(page) || ![...check.pages].every((id) => stoppedPages.has(id))) continue;
+    if (check.abort) check.abort.abort();
+    aborted.push(key.split('?')[0].split('/').pop());
   }
   post({ type: 'log', text: `SW STOP ${why || 'page'}: ${aborted.length} load(s) of this page aborted${aborted.length ? ' (' + aborted.join(', ') + ')' : ''}; it starts no load and stores nothing from now on` });
 }
@@ -1278,9 +1290,9 @@ async function hashAlong(progress, hasher) {
   }
 }
 // A whole body of a file, hashed as it arrives: {parts, got: {size, sha1}}, got null when the fetch failed (logged)
-// (hashOwner: the whole-file load whose own second fetch of its code body this call is, set by refetchCode just before it calls;
-// a stop of that load aborts the fetch, which then gives no verdict. Any other call, a check outside a load (uncachedCode)
-// included, is no load's and is never aborted)
+// (hashOwner: the whole-file load whose own second fetch of its code body this call is, set by refetchCode just before it calls,
+// or the check outside a load (uncachedCode) this fetch is for, set by uncachedCode; a stop of that load or check aborts the
+// fetch, which then gives no verdict. Any other call is no load's and is never aborted)
 let hashOwner = null;
 const refetchOwners = new WeakMap();   // the first body's {size, sha1} -> the load it came from (fill)
 async function fetchHashed(key, url, entry, cacheMode) {
@@ -1289,8 +1301,8 @@ async function fetchHashed(key, url, entry, cacheMode) {
   const tag = cacheMode === 'reload' ? 'SW MISMATCH' : 'SW UNCACHED_CODE';
   const parts = [];
   let got = null;
-  // (the second fetch of a load's own code body: that load's stop aborts it, and that gives no verdict. A check outside a load
-  // (uncachedCode) is no load's and is never aborted, so a read always gets its verdict)
+  // (the second fetch of a load's own code body, or a check outside a load (uncachedCode): that load's or check's stop aborts it,
+  // and that gives no verdict; the check's reads then get none either, since only stopped pages wait for them)
   const load = hashOwner;
   hashOwner = null;   // (read at once: only the call refetchCode makes right after setting it gets it)
   try {
@@ -1312,7 +1324,8 @@ async function fetchHashed(key, url, entry, cacheMode) {
       post({ type: 'log', text: `${tag} ${name}: ${which} answered HTTP ${response.status}` });
     }
   } catch (e) {
-    post({ type: 'log', text: `${tag} ${name}: ${which} failed: ${e}` });
+    // (a stop's abort is no failure: the caller logs it as stopped)
+    if (!loadAborted(load)) post({ type: 'log', text: `${tag} ${name}: ${which} failed: ${e}` });
   }
   return { parts, got, aborted: !got && loadAborted(load) };
 }
@@ -1344,24 +1357,35 @@ async function refetchCode(key, url, entry, first) {
 // A code file this worker can't store (no room, a store that failed, over MAX_CACHED_FILE_BYTES) loads once into memory, hashed,
 // so no read is answered before its verdict: a match answers this visit's reads from memory (blobs), a mismatch goes the way
 // of a stored file's (refetchCode). false for a data file, one with no sha1 listed or over the limit: read from the network
-const uncachedLoads = new Map();
-function uncachedCode(key, url, entry) {
+// UE-414784: the check is a load of the pages whose reads wait for it (page: the read's, '' for a client that never stops), and a
+// stop aborts it once only stopped pages wait (stopLoads): it then answers 'stopped' (no verdict, nothing kept), and the reads
+// waiting for it are cut off (the fetch handler's unstored). It downloaded a 41.5 MB module after the card: the page's early
+// module read that its stop cut off came here, and nothing could stop it. A read after an aborted check starts a new one
+const uncachedLoads = new Map();   // url?v=sha1 -> {abort, pages, promise}
+function uncachedCode(key, url, entry, page = '') {
   if (!isCode(url) || !/^[0-9a-f]{40}$/i.test(entry.sha1 || '') || entry.size > MAX_CACHED_FILE_BYTES) return Promise.resolve(false);
   if (blobs.has(key)) return Promise.resolve(true);
-  if (!uncachedLoads.has(key)) {
-    uncachedLoads.set(key, (async () => {
-      const first = await fetchHashed(key, url, entry, 'default');
-      if (first.got && !differs(first.got, entry)) {
-        blobs.set(key, memoryFile(first.parts, first.got.size, null));
-        report(url, first.got.size, false);
-        return true;
-      }
-      if (!first.got) return false;   // the download failed: no verdict, the read goes to the network as before
-      await refetchCode(key, url, entry, first.got);
-      return blobs.has(key);
-    })().finally(() => uncachedLoads.delete(key)));
-  }
-  return uncachedLoads.get(key);
+  const running = uncachedLoads.get(key);
+  if (running && !loadAborted(running)) { running.pages.add(page || ''); return running.promise; }
+  // (once the aborted check has ended; not for a page that stopped meanwhile: a new check would download the module for no reader)
+  if (running) return running.promise.then(() => (page && stoppedPages.has(page) ? 'stopped' : uncachedCode(key, url, entry, page)));
+  const check = { abort: typeof AbortController === 'function' ? new AbortController() : null, pages: new Set([page || '']), promise: null };
+  check.promise = (async () => {
+    hashOwner = check;   // (its fetch is this check's: a stop aborts it, fetchHashed)
+    const first = await fetchHashed(key, url, entry, 'default');
+    if (first.aborted) { first.parts.length = 0; return 'stopped'; }
+    if (first.got && !differs(first.got, entry)) {
+      blobs.set(key, memoryFile(first.parts, first.got.size, null));
+      report(url, first.got.size, false);
+      return true;
+    }
+    if (!first.got) return false;   // the download failed: no verdict, the read goes to the network as before
+    refetchOwners.set(first.got, check);   // (its second fetch is this check's too)
+    await refetchCode(key, url, entry, first.got);
+    return blobs.has(key) ? true : loadAborted(check) ? 'stopped' : false;
+  })().finally(() => { if (uncachedLoads.get(key) === check) uncachedLoads.delete(key); });
+  uncachedLoads.set(key, check);
+  return check.promise;
 }
 
 // a cached file is stored as pieces <key>&part=<i> and an index <key>&parts ({parts, size}); an entry stored whole by
@@ -2261,6 +2285,9 @@ self.addEventListener('fetch', (event) => {
   // The fetch backend asks for <directory>//<name>: collapse repeated slashes in the path before the lookup
   const url = request.url.split('?')[0].split('#')[0].replace(/([^:\/])\/{2,}/g, '$1/');
   let listed = null;
+  // (when the read came in: whether its page had stopped by then is asked of the page the read is tracked as, stoppedBefore below;
+  // a read under way when its page stops is one the page aborted)
+  const arrivedSeq = ++eventSeq;
   event.respondWith((async () => {
     const map = await manifestFor(event.clientId);
     const entry = listed = killed ? null : map.get(url);
@@ -2280,6 +2307,7 @@ self.addEventListener('fetch', (event) => {
     // a file this worker does not store
     const page = pageOf(event.clientId);
     const stopped = () => stoppedPages.has(page);   // (asked at each step: the page may stop while its read waits)
+    const stoppedBefore = !!page && stoppedSeq.has(page) && stoppedSeq.get(page) < arrivedSeq;   // (its page stopped before it came in)
     const storing = () => !stopped();
     const live = () => pending.has(key) && !loadAborted(pending.get(key).load);   // a load under way that no stop aborted
     // a code file that still differed from the list after its second fetch is refused; a data file that differed is read from
@@ -2315,10 +2343,24 @@ self.addEventListener('fetch', (event) => {
     // (a file whose load is under way, a tier prefetch's for one, joins that load: its bytes are being stored already and never
     // count against the room again)
     // a code file this worker can't store is still checked before any read gets its bytes (uncachedCode)
+    // UE-414784: but not for a read under way when its page stopped. The page aborted it (wasm-loader.js stopLoads aborts the
+    // page's own loads, then posts the stop), and this worker cannot see that abort (Chrome 158 does not abort FetchEvent.request
+    // .signal), so the check downloaded the whole module for no reader: a stop that aborted the read's load before its first
+    // bytes (no MODULE_FAILED: the read never joined the module's stream) sent it here. Such a read, or one whose check a stop
+    // aborted, gets a network error and nothing is fetched for it; a read the stopped page makes later is checked as before
+    const cutOff = () => {
+      post({ type: 'log', text: `SW STOPPED ${url.split('/').pop()}: its read was cut off by its page's stop; not downloaded` });
+      return Response.error();
+    };
     const unstored = async () => {
       const prior = loads.get(key);
       if (loadAborted(prior) && prior.settled) await prior.settled;   // (so the code check's fetches are not the aborted load's)
-      if (await uncachedCode(key, url, entry)) {
+      // (it may still join a check another page's read runs: that download goes on for that page anyway)
+      if (stopped() && !stoppedBefore && isCode(url) && !blobs.has(key) && !(uncachedLoads.has(key) && !loadAborted(uncachedLoads.get(key)))) return cutOff();
+      // (a read its page made after its stop waits as a reader that never stops: another page's stop does not abort its check)
+      const checked = await uncachedCode(key, url, entry, stoppedBefore ? '' : page);
+      if (checked === 'stopped') return cutOff();
+      if (checked) {
         const held = blobs.get(key);
         const answer = await slice(key, null, range, url, event.clientId);
         // (a page that stopped leaves a copy in memory that is no stored file: a later page's load stores it, fill)
