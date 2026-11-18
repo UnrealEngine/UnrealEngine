@@ -1459,6 +1459,12 @@ bool FPythonScriptPlugin::InitializePython()
 		PyProgramName = PyUtil::TCHARToPyApiBuffer(*ProgramName);
 	}
 
+	// Set-up the path that Python reports as sys.executable. The path names the Python interpreter, so a script, or
+	// a module such as multiprocessing, that starts a child process from sys.executable runs Python
+	{
+		PyExecutablePath = PyUtil::TCHARToPyApiBuffer(*PyUtil::GetInterpreterExecutablePath());
+	}
+
 	// Set-up the correct home path
 	{
 		// Build the full Python directory (UE_PYTHON_DIR may be relative to the engine directory for portability)
@@ -1536,6 +1542,7 @@ bool FPythonScriptPlugin::InitializePython()
 
 #if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 11
 		ModulePyConfig.program_name = PyProgramName.GetData();
+		ModulePyConfig.executable = PyExecutablePath.GetData();
 		ModulePyConfig.home = PyHomePath.GetData();
 		ModulePyConfig.install_signal_handlers = 0;
 		ModulePyConfig.safe_path = 0;

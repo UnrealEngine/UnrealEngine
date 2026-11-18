@@ -541,6 +541,7 @@ private:
 #endif	// WITH_EDITOR
 
 	PyUtil::FPyApiBuffer PyProgramName;
+	PyUtil::FPyApiBuffer PyExecutablePath;
 	PyUtil::FPyApiBuffer PyHomePath;
 	FPyObjectPtr PyDefaultGlobalDict;
 	FPyObjectPtr PyDefaultLocalDict;
