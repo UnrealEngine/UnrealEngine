@@ -477,8 +477,11 @@ Engine\Binaries\ThirdParty\Python3\Win64\python.exe -I Engine\Platforms\Wasm\Bui
 ```
 
 `update_stage_binaries.py` copies the `.wasm` and `.js` files that changed into the stage, removes their stale `.br`
-copies, and rewrites their size and sha1 in `wasm-cache.json`, so the page's cache fetches the new build. Reload the
-page; nothing else is restaged. It refuses (and changes nothing) when the build has a file the stage doesn't list, so
+copies, and rewrites their size and sha1 in `wasm-cache.json`, so the page's cache fetches the new build. It also reads
+the new game module's memory and rewrites the staged `index.html`'s `ue-memory64` tag as packaging writes it (a build
+whose Memory64 was lowered at link has it, one with real Memory64 has none; `index.html.br` goes when it does), so
+switching `-WasmLowerMemory64` / `-NoWasmLowerMemory64` needs no restage either. Reload the page; nothing else is
+restaged. It refuses (and changes nothing) when the build has a file the stage doesn't list, so
 stage once first. The stage it leaves has no compressed copy of the new module; that is fine for a local `serve.py`,
 but do a full restage before you publish a build.
 
