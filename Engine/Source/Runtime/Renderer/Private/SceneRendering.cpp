@@ -249,6 +249,7 @@
 #include "VT/VirtualTextureSystem.h"
 #include "WideCustomResolveShaders.h"
 #include "SceneViewState.h"
+#include "Shadows/ShadowDebugDump.h"
 #include <type_traits>
 #include "MaterialCache/IMaterialCacheVirtualTextureAllocation.h"
 #include "MaterialCache/MaterialCacheVirtualTextureAllocator.h"
@@ -5168,6 +5169,9 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 	}
 
 	FTaskGraphInterface::Get().WaitUntilTasksComplete(TasksToWait, ENamedThreads::GetRenderThread_Local());
+
+	// Every shadow depth pass setup task has completed above, and the graph has not executed yet: the shadow data is complete and alive.
+	UE::Shadow::Debug::DumpRendererShadows(*this);
 
 	for (const FViewInfo& View : Views)
 	{
