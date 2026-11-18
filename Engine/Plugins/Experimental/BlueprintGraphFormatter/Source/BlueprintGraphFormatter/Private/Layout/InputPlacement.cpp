@@ -280,7 +280,8 @@ namespace Private
 
 	/**
 	 * A pure node with several consumers sits left of the leftmost one, level with the topmost pin it feeds so that
-	 * wire runs straight (WIRE-002); the router carries the other wires to their pins on a bus.
+	 * wire runs straight (WIRE-002); the router carries the other wires to their pins on a bus. When that puts it across a
+	 * level exec wire into the leftmost consumer, it hangs under that consumer instead.
 	 */
 	void PlaceSharedPureNode(FLayoutState& S, int32 Node, int32 Block)
 	{
@@ -307,6 +308,48 @@ namespace Private
 
 		const float X = S.SnapDown(MinConsumerX - SharedInputGapX(S) - S.Node(Node).Size.X);
 		S.TranslateInputSubtree(Node, FVector2f(X, Y) - S.Pos[Node]);
+
+		// Level with its topmost pin, the node can land on the exec row, across a level exec wire into its leftmost
+		// consumer (WIRE-003). It then hangs under that consumer, still left of it, and its wires rise to the pins.
+		// Each move is down and the new place is checked again. A sloped exec wire is a curve the router plans around, so only
+		// level ones are checked. The bubble above the node counts as part of it.
+		// Of consumers stacked in the leftmost column, the top one is the one whose row the node can sit on: it is level with the
+		// topmost pin it feeds.
+		int32 Leftmost = INDEX_NONE;
+		for (int32 EdgeIndex : S.SharedInputEdges[Node])
+		{
+			const int32 Consumer = S.InputEdges[EdgeIndex].ConsumerNode;
+			if (S.BlockOf[Consumer] == Block && S.Pos[Consumer].X <= MinConsumerX + 0.5f && (Leftmost == INDEX_NONE || S.Pos[Consumer].Y < S.Pos[Leftmost].Y))
+			{
+				Leftmost = Consumer;
+			}
+		}
+		constexpr int32 MaxSteps = 8;
+		for (int32 Step = 0; Step < MaxSteps; ++Step)
+		{
+			const FSlateRect Body = S.InputSubtreeBounds(Node);
+			const float Top = Body.Top - S.Node(Node).BubbleHeight;
+			float Below = -TNumericLimits<float>::Max();
+			for (const FExecEdge& Edge : S.ExecEdges)
+			{
+				if (Edge.bLoop || S.BlockOf[Edge.SourceNode] != Block || Edge.TargetNode != Leftmost)
+				{
+					continue;
+				}
+				const float FromY = S.PinY(Edge.SourcePin);
+				const float ToY = S.PinY(Edge.TargetPin);
+				const bool bLevel = FMath::Abs(FromY - ToY) <= S.P.GridSize;
+				if (bLevel && Body.Left < S.PinX(Edge.TargetPin) && Body.Right > S.PinX(Edge.SourcePin) && Top <= FMath::Max(FromY, ToY) && Body.Bottom >= FMath::Min(FromY, ToY))
+				{
+					Below = FMath::Max(Below, S.SnapUp(S.Bottom(Edge.TargetNode) + S.P.StackGapY + S.Node(Node).BubbleHeight));
+				}
+			}
+			if (Below <= Body.Top)
+			{
+				break;
+			}
+			S.TranslateInputSubtree(Node, FVector2f(0.f, Below - Body.Top));
+		}
 	}
 
 	/** The exec node or root a pure node's input chain ends at; a shared node answers itself. */
