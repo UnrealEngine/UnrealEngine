@@ -89,6 +89,17 @@ static void ApplyPrimitiveOptionsToMesh(
 	}
 }
 
+// Sweep generators produce no vertices when their buffer sizes would exceed int32
+static bool ReportEmptySweep(const FMeshShapeGenerator& Generator, const FText& Message, UGeometryScriptDebug* Debug)
+{
+	if (Generator.Vertices.IsEmpty())
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::OperationFailed, Message);
+		return true;
+	}
+	return false;
+}
+
 static void AppendPrimitive(
 	UDynamicMesh* TargetMesh, 
 	FMeshShapeGenerator* Generator, 
@@ -665,6 +676,10 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendCylinder(
 	CylinderGenerator.bCapped = bCapped;
 	CylinderGenerator.bPolygroupPerQuad = (PrimitiveOptions.PolygroupMode == EGeometryScriptPrimitivePolygroupMode::PerQuad);
 	CylinderGenerator.Generate();
+	if (ReportEmptySweep(CylinderGenerator, LOCTEXT("AppendCylinder_TooLarge", "AppendCylinder: the swept mesh would exceed the int32 buffer size limit"), Debug))
+	{
+		return TargetMesh;
+	}
 
 	FVector3d OriginShift = (Origin == EGeometryScriptPrimitiveOriginMode::Center) ? FVector3d(0, 0, -(Height/2)) : FVector3d::Zero();
 	AppendPrimitive(TargetMesh, &CylinderGenerator, Transform, PrimitiveOptions, OriginShift);
@@ -702,6 +717,10 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendCone(
 	CylinderGenerator.bCapped = bCapped;
 	CylinderGenerator.bPolygroupPerQuad = (PrimitiveOptions.PolygroupMode == EGeometryScriptPrimitivePolygroupMode::PerQuad);
 	CylinderGenerator.Generate();
+	if (ReportEmptySweep(CylinderGenerator, LOCTEXT("AppendCone_TooLarge", "AppendCone: the swept mesh would exceed the int32 buffer size limit"), Debug))
+	{
+		return TargetMesh;
+	}
 
 	FVector3d OriginShift = (Origin == EGeometryScriptPrimitiveOriginMode::Center) ? FVector3d(0, 0, -(Height/2)) : FVector3d::Zero();
 	AppendPrimitive(TargetMesh, &CylinderGenerator, Transform, PrimitiveOptions, OriginShift);
@@ -946,9 +965,10 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendSweepPolyline
 		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendSweepPolyline_InvalidPolygon", "AppendSweepPolyline: Polyline array requires at least 2 positions"));
 		return TargetMesh;
 	}
-	if (SweepPath.Num() < 2)
+	if (SweepPath.Num() < (bLoop ? 3 : 2))
 	{
-		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendSweepPolyline_InvalidSweepPath", "AppendSweepPolyline: SweepPath array requires at least 2 positions"));
+		// A 2-point loop would duplicate the same segment, creating non-manifold rung edges
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendSweepPolyline_InvalidSweepPath", "AppendSweepPolyline: SweepPath array requires at least 2 positions, or 3 for a loop"));
 		return TargetMesh;
 	}
 	if (PolylineTexParamU.Num() != 0 && PolylineTexParamU.Num() != PolylineVertices.Num())
@@ -999,6 +1019,10 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendSweepPolyline
 	}
 
 	SweepGen.Generate();
+	if (ReportEmptySweep(SweepGen, LOCTEXT("AppendSweepPolyline_TooLarge", "AppendSweepPolyline: the swept mesh would exceed the int32 buffer size limit"), Debug))
+	{
+		return TargetMesh;
+	}
 
 	AppendPrimitive(TargetMesh, &SweepGen, Transform, PrimitiveOptions);
 	return TargetMesh;
@@ -1035,10 +1059,9 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendSimpleExtrude
 	}
 
 	int32 NumDivisions = FMath::Max(1, HeightSteps - 1);
-	int32 NumPathSteps = NumDivisions + 1;
 	double StepSize = (double)Height / (double)NumDivisions;
 
-	for (int32 k = 0; k < NumPathSteps; ++k)
+	for (int32 k = 0; k <= NumDivisions; ++k)
 	{
 		double StepHeight = (k == NumDivisions) ? Height : ((double)k * StepSize);
 		ExtrudeGen.Path.Add(FVector3d(0, 0, StepHeight));
@@ -1048,6 +1071,10 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendSimpleExtrude
 	ExtrudeGen.bCapped = bCapped;
 	ExtrudeGen.bPolygroupPerQuad = (PrimitiveOptions.PolygroupMode == EGeometryScriptPrimitivePolygroupMode::PerQuad);
 	ExtrudeGen.Generate();
+	if (ReportEmptySweep(ExtrudeGen, LOCTEXT("AppendSimpleExtrudePolygon_TooLarge", "AppendSimpleExtrudePolygon: the swept mesh would exceed the int32 buffer size limit"), Debug))
+	{
+		return TargetMesh;
+	}
 
 	FVector3d OriginShift = (Origin == EGeometryScriptPrimitiveOriginMode::Center) ? FVector3d(0, 0, -(Height/2)) : FVector3d::Zero();
 	AppendPrimitive(TargetMesh, &ExtrudeGen, Transform, PrimitiveOptions, OriginShift);
@@ -1080,9 +1107,10 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendSimpleSweptPo
 		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendSimpleSweptPolygon_InvalidPolygon", "AppendSimpleSweptPolygon: PolygonVertices array requires at least 3 positions"));
 		return TargetMesh;
 	}
-	if (SweepPath.Num() < 2)
+	if (SweepPath.Num() < (bLoop ? 3 : 2))
 	{
-		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendSimpleSweptPolygon_InvalidSweepPath", "AppendSimpleSweptPolygon: SweepPath array requires at least 2 positions"));
+		// A 2-point loop would duplicate the same segment, creating non-manifold rung edges
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendSimpleSweptPolygon_InvalidSweepPath", "AppendSimpleSweptPolygon: SweepPath array requires at least 2 positions, or 3 for a loop"));
 		return TargetMesh;
 	}
 
@@ -1109,6 +1137,10 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendSimpleSweptPo
 	}
 
 	SweepGen.Generate();
+	if (ReportEmptySweep(SweepGen, LOCTEXT("AppendSimpleSweptPolygon_TooLarge", "AppendSimpleSweptPolygon: the swept mesh would exceed the int32 buffer size limit"), Debug))
+	{
+		return TargetMesh;
+	}
 
 	AppendPrimitive(TargetMesh, &SweepGen, Transform, PrimitiveOptions);
 	return TargetMesh;
@@ -1140,9 +1172,10 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendSweepPolygon(
 		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendSweepPolygon_InvalidPolygon", "AppendSweepPolygon: PolygonVertices array requires at least 3 positions"));
 		return TargetMesh;
 	}
-	if (SweepPath.Num() < 2)
+	if (SweepPath.Num() < (bLoop ? 3 : 2))
 	{
-		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendSweepPolygon_InvalidSweepPath", "AppendSweepPolygon: SweepPath array requires at least 2 positions"));
+		// A 2-point loop would duplicate the same segment, creating non-manifold rung edges
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendSweepPolygon_InvalidSweepPath", "AppendSweepPolygon: SweepPath array requires at least 2 positions, or 3 for a loop"));
 		return TargetMesh;
 	}
 
@@ -1175,6 +1208,10 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendSweepPolygon(
 	}
 
 	SweepGen.Generate();
+	if (ReportEmptySweep(SweepGen, LOCTEXT("AppendSweepPolygon_TooLarge", "AppendSweepPolygon: the swept mesh would exceed the int32 buffer size limit"), Debug))
+	{
+		return TargetMesh;
+	}
 
 	AppendPrimitive(TargetMesh, &SweepGen, Transform, PrimitiveOptions);
 	return TargetMesh;
@@ -1946,9 +1983,16 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendVoronoiDiagra
 	}
 	else
 	{
+		// Duplicate requests would append the same cell geometry again
+		TSet<int32> AddedCells;
 		for (int32 PolyIdx : VoronoiOptions.CreateCells)
 		{
-			AddCell(PolyIdx);
+			bool bAlreadyAdded = false;
+			AddedCells.Add(PolyIdx, &bAlreadyAdded);
+			if (!bAlreadyAdded)
+			{
+				AddCell(PolyIdx);
+			}
 		}
 	}
 
@@ -2072,7 +2116,8 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendDelaunayTrian
 TArray<FIntPoint> UGeometryScriptLibrary_MeshPrimitiveFunctions::CreateConstrainedEdgesLoop(int32 NumVertices, int32 Start)
 {
 	TArray<FIntPoint> Loop;
-	if (NumVertices < 3)
+	// The largest emitted index is Start + NumVertices - 1, which must fit in int32
+	if (NumVertices < 3 || Start < 0 || (int64)Start + NumVertices - 1 > MAX_int32)
 	{
 		return Loop;
 	}
@@ -2088,7 +2133,8 @@ TArray<FIntPoint> UGeometryScriptLibrary_MeshPrimitiveFunctions::CreateConstrain
 TArray<FIntPoint> UGeometryScriptLibrary_MeshPrimitiveFunctions::CreateConstrainedEdgesChain(int32 NumVertices, int32 Start)
 {
 	TArray<FIntPoint> Chain;
-	if (NumVertices < 2)
+	// The largest emitted index is Start + NumVertices - 1, which must fit in int32
+	if (NumVertices < 2 || Start < 0 || (int64)Start + NumVertices - 1 > MAX_int32)
 	{
 		return Chain;
 	}
@@ -2096,7 +2142,7 @@ TArray<FIntPoint> UGeometryScriptLibrary_MeshPrimitiveFunctions::CreateConstrain
 	Chain.Reserve(NumVertices - 1);
 	for (int32 Idx = 0; Idx + 1 < NumVertices; ++Idx)
 	{
-		Chain.Emplace(Idx, Idx + 1);
+		Chain.Emplace(Start + Idx, Start + Idx + 1);
 	}
 	return Chain;
 }
