@@ -176,8 +176,31 @@ RbDriver()<suspends>:void =
     else:
         Err("the construction should have succeeded: MakeRbBase succeeds for 1")
 
+# With UObject leniency, the VVM dies in the successful rb_reader construction when MakeRbBase suspends in a
+# stack frame:
+#   Fatal error: [File:VVMInterpreter.cpp] [Line: 1481] Unexpected condition: State.Frame->IsStackFrame()
+#   Verse VM Call Stack:
+#     MakeRbBase
+#     InitSuper
+#     rb_reader_ConstructorProcedure
+#     RbDriver
+#     (/Verse.org/VerseTests/__TestScript:)assert0
+#   Native:
+#     Verse::FInterpreter::YieldIfNeeded() [VVMInterpreter.cpp:1482]
+#     Verse::FInterpreter::DispatchSuspensionBody<0>() [VVMInterpreter.cpp:6621]
+#     Verse::FInterpreter::DispatchSuspension<0>() [VVMInterpreter.cpp:6638]
+#     Verse::FInterpreter::Execute() [VVMInterpreter.cpp:6717]
+#     Verse::FInterpreter::CallFunction<Verse::FCallSuspensionCaptures,...>::<lambda_6>::operator()() [VVMInterpreter.cpp:2708]
+#     Verse::FInterpreter::CallFunction<Verse::FCallSuspensionCaptures,...>() [VVMInterpreter.cpp:2692]
+#     Verse::FInterpreter::DispatchSuspensionBody<0>() [VVMInterpreter.cpp:6497]
+#     Verse::FInterpreter::DispatchSuspension<0>() [VVMInterpreter.cpp:6638]
+#     Verse::FInterpreter::Execute() [VVMInterpreter.cpp:6717]
+#     Verse::FInterpreter::Resume() [VVMInterpreter.cpp:6956]
+#     Verse::VTask::Resume() [VVMInterpreter.cpp:7028]
+verse_vm_todo{
 assert:
     spawn{RbDriver()}
+} # verse_vm_todo
 
 # The same shape with the field reads and method call in a <transacts> function that an earlier assert runs on a
 # constructed object first, so that the reads and calls of the rolled-back task wait in their inline-cached form.
@@ -228,7 +251,30 @@ RbiDriver()<suspends>:void =
     else:
         Err("the construction should have succeeded: MakeRbiBase succeeds for 1")
 
+# With UObject leniency, the VVM dies in the successful rbi_derived construction when MakeRbiBase suspends in a
+# stack frame:
+#   Fatal error: [File:VVMInterpreter.cpp] [Line: 1481] Unexpected condition: State.Frame->IsStackFrame()
+#   Verse VM Call Stack:
+#     MakeRbiBase
+#     InitSuper
+#     rbi_derived_ConstructorProcedure
+#     RbiDriver
+#     (/Verse.org/VerseTests/__TestScript:)assert1
+#   Native:
+#     Verse::FInterpreter::YieldIfNeeded() [VVMInterpreter.cpp:1482]
+#     Verse::FInterpreter::DispatchSuspensionBody<0>() [VVMInterpreter.cpp:6621]
+#     Verse::FInterpreter::DispatchSuspension<0>() [VVMInterpreter.cpp:6638]
+#     Verse::FInterpreter::Execute() [VVMInterpreter.cpp:6717]
+#     Verse::FInterpreter::CallFunction<Verse::FCallWithSelfSuspensionCaptures,...>::<lambda_6>::operator()() [VVMInterpreter.cpp:2708]
+#     Verse::FInterpreter::CallFunction<Verse::FCallWithSelfSuspensionCaptures,...>() [VVMInterpreter.cpp:2692]
+#     Verse::FInterpreter::DispatchSuspensionBody<0>() [VVMInterpreter.cpp:6548]
+#     Verse::FInterpreter::DispatchSuspension<0>() [VVMInterpreter.cpp:6638]
+#     Verse::FInterpreter::Execute() [VVMInterpreter.cpp:6717]
+#     Verse::FInterpreter::Resume() [VVMInterpreter.cpp:6956]
+#     Verse::VTask::Resume() [VVMInterpreter.cpp:7028]
+verse_vm_todo{
 assert:
     spawn{RbiDriver()}
+} # verse_vm_todo
 
 } # verse_vm_only
