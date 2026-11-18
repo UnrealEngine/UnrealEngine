@@ -45926,7 +45926,7 @@
     <File Name="Engine/Content/EngineMaterials/BaseFlattenLinearColor_VT.uasset" Hash="286c94d441839bac3733b1df2a3028d23243a9b8" />
     <File Name="Engine/Content/EngineMaterials/BaseFlattenMaterial.uasset" Hash="25e6a6cb37b4ad6a1a644d548384d5a24e9dd078" />
     <File Name="Engine/Content/EngineMaterials/BaseFlattenMaterial_VT.uasset" Hash="f1cb01dded24568dffb7d1d39d9db3b6e84cdbf0" />
-    <File Name="Engine/Content/EngineMaterials/BaseFlattenNormalMap.uasset" Hash="57c9ea1404b1b92c738b3cdcf9ff2c05b99c22dd" />
+    <File Name="Engine/Content/EngineMaterials/BaseFlattenNormalMap.uasset" Hash="869551a54ac806e9a626f6daf91565a4615e52a3" />
     <File Name="Engine/Content/EngineMaterials/BaseFlattenNormalMap_VT.uasset" Hash="2db75e54c6aa1c8deef44235e27c505a55e3e3f0" />
     <File Name="Engine/Content/EngineMaterials/Black_1x1_EXR_Texture_VT.uasset" Hash="4008d5dd98f2eae5163ab0e661b40eceba39f0f2" />
     <File Name="Engine/Content/EngineMaterials/BlendFunc_DefBase.uasset" Hash="388e11828bbc86bcafb0213a576fcc7c2a01b51f" />
@@ -166806,7 +166806,6 @@
     <Blob Hash="57c89a838b5eeea905c4962786cc7443a20fcec0" Size="21253" PackHash="aa19ca68454484082bba309b1d4586b3b39c3838" PackOffset="43829" />
     <Blob Hash="57c9ce056c49de563d75a393a9d8684caf4c6f60" Size="10594" PackHash="86a0db8a8ba563c4d814b67cf083b4c3d2782f06" PackOffset="2073764" />
     <Blob Hash="57c9e4e2bf58a5ad8b2b11bea5c8008cfa7c7a59" Size="8915804" PackHash="330e36e8900273e3d431b4205f5a3b69fc9abeba" PackOffset="8" />
-    <Blob Hash="57c9ea1404b1b92c738b3cdcf9ff2c05b99c22dd" Size="3597" PackHash="745e7e2426a5ce3073f7ad6464b76cea086bf168" PackOffset="936257" />
     <Blob Hash="57ccdd2c023725bc8d75c85b7db27747e0bed4ec" Size="100" PackHash="a40c2da9bc751e5ef872e3cc681149619ad2d0f4" PackOffset="303856" />
     <Blob Hash="57cd3e93d32365e28e2b23698be0bf3f632d793f" Size="8273088" PackHash="f11d3895fa03d366c8c810c73ac9763836337d7a" PackOffset="8" />
     <Blob Hash="57cf2f2614be956bdd5a6e12980ba709a3d2d15a" Size="2588" PackHash="8ee462967df9618a28865b29f95c6bd87ea44719" PackOffset="1921501" />
@@ -183156,6 +183155,7 @@
     <Blob Hash="86953b133121ff98507ce462088457efdf2c5a0d" Size="4523" PackHash="9e67a4d9d67c9ab9d3a273e481d2e596777d69d9" PackOffset="1489243" />
     <Blob Hash="8695511544864f29beb33e28b3e019b1b0698dc0" Size="4581" PackHash="085df615816e25c3d28347fad06392ddf398c167" PackOffset="1333547" />
     <Blob Hash="8695516224b0998ca0c1a8c0420d63d9af1c17d0" Size="4372" PackHash="345c925745e4085bbe563c6ba70d0f90d8313db0" PackOffset="804108" />
+    <Blob Hash="869551a54ac806e9a626f6daf91565a4615e52a3" Size="4477" PackHash="5544219d5b93d219a978a919daa9139f6c33ce90" PackOffset="8" />
     <Blob Hash="8695f8cf1500bd4b95a6daac4b7e276f2bfcd640" Size="168887" PackHash="7a0bf7a2bbbdaf71bf7346dcf89e9cf45bbd1b5c" PackOffset="1857587" />
     <Blob Hash="86961a882646513463d15d92e595c9b6053714ed" Size="16176" PackHash="428c767407e4988ce84e7b4afa8b653f284a4b0d" PackOffset="1742966" />
     <Blob Hash="86998f39f674f42eb8074514921f17e0ab35baa2" Size="88" PackHash="01d26cddb178f064c3cd74a09430970bf6cc12b7" PackOffset="2086524" />
@@ -230006,6 +230006,7 @@
     <Pack Hash="553cf9b0a09ab5cc317e54ca90a854f8b54692f0" Size="2094270" CompressedSize="796180" RemotePath="UnrealEngine-33808901" />
     <Pack Hash="55414e732d8cd87120086710552223f31248c0ea" Size="1190284" CompressedSize="143454" RemotePath="UnrealEngine-52607825" />
     <Pack Hash="5541ce403493a0c98b2a524846e8f6f6830adbcf" Size="4970" CompressedSize="1495" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="5544219d5b93d219a978a919daa9139f6c33ce90" Size="4485" CompressedSize="2058" RemotePath="UnrealEngine-60851647" />
     <Pack Hash="5549a2cd97d070d6baa31d9261f1a99714464e15" Size="18747912" CompressedSize="7843178" RemotePath="UnrealEngine-38617747" />
     <Pack Hash="5553402f60ee19347a71008f9d5fb5bd76bac79d" Size="1725" CompressedSize="728" RemotePath="UnrealEngine-39909812" />
     <Pack Hash="5557b0556184e1e1a9fe48685f17a5c90b2c5c14" Size="2804120" CompressedSize="1111033" RemotePath="UnrealEngine-25328963" />
