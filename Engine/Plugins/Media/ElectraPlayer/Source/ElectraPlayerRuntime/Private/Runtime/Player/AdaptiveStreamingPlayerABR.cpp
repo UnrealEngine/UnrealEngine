@@ -297,9 +297,9 @@ namespace Electra
 				UE::BandwidthAllocatorInterface::FBandwidthServiceInitialData TestConfig;
 				TestConfig.ServiceName = BAServiceName;
 				TestConfig.bActiveConnection = bActiveInstances;
-				TestConfig.GuaranteedBandwidthInKbps = static_cast<int32>(BandwidthSum / 1000);
-				TestConfig.InGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
-				TestConfig.IdleGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
+				TestConfig.Config.GuaranteedBandwidthInKbps = static_cast<int32>(BandwidthSum / 1000);
+				TestConfig.Config.InGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
+				TestConfig.Config.IdleGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
 
 				BAInterface->InitiateAllocatorSignup(MoveTemp(TestConfig));
 

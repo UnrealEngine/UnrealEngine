@@ -75,9 +75,9 @@ namespace DLBWTests
 	}
 
 	// Uses the same priority for both gameplay states so the result does not depend on the allocator's current state
-	UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData MakeServiceConfig(UE::BandwidthAllocatorInterface::EBandwidthPriority Priority, int32 ThrottleLimitKbps = 0, int32 GuaranteedKbps = 0)
+	UE::BandwidthAllocatorInterface::FBandwidthServiceConfig MakeServiceConfig(UE::BandwidthAllocatorInterface::EBandwidthPriority Priority, int32 ThrottleLimitKbps = 0, int32 GuaranteedKbps = 0)
 	{
-		UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData ServiceConfig;
+		UE::BandwidthAllocatorInterface::FBandwidthServiceConfig ServiceConfig;
 		ServiceConfig.InGameplayPriority = Priority;
 		ServiceConfig.IdleGameplayPriority = Priority;
 		ServiceConfig.BandwidthThrottleLimitInKbps = ThrottleLimitKbps;
@@ -93,8 +93,8 @@ namespace DLBWTests
 		UE::BandwidthAllocatorInterface::FBandwidthServiceInitialData Signup;
 		Signup.ServiceName = ServiceName;
 		Signup.bActiveConnection = true;
-		Signup.InGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
-		Signup.IdleGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
+		Signup.Config.InGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
+		Signup.Config.IdleGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
 		return Signup;
 	}
 
@@ -137,7 +137,7 @@ bool FDLBWRegisteredServiceReceivesAllocation::RunTest(const FString& Parameters
 {
 	FBandwidthAllocatorTestFixture Fixture(*this);
 
-	UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData ServiceConfig;
+	UE::BandwidthAllocatorInterface::FBandwidthServiceConfig ServiceConfig;
 	ServiceConfig.InGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
 	ServiceConfig.IdleGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
 

@@ -294,18 +294,16 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		 */
 		UE::BandwidthAllocatorInterface::FServiceHandleID RegisterService(
 			const FString& ServiceName,
-			const UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData& ServiceConfig,
+			const UE::BandwidthAllocatorInterface::FBandwidthServiceConfig& ServiceConfig,
 			bool bStartActive)
 		{
-			UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData ServiceConfigCopy = ServiceConfig;
-
 			// Shared with the callback, so it outlives a fixture the allocator still holds.
 			TSharedRef<FServiceResponseData> ResponseData = MakeShared<FServiceResponseData>();
 
 			const UE::BandwidthAllocatorInterface::FServiceHandleID Handle =
 				Allocator->RegisterMonitoredService(
 					ServiceName,
-					ServiceConfigCopy,
+					ServiceConfig,
 					bStartActive,
 					MakeResponseCallback(ResponseData));
 

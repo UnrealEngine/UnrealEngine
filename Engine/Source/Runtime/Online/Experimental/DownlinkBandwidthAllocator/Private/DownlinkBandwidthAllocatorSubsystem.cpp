@@ -487,10 +487,10 @@ namespace DLBWServiceConfig
 		UE::BandwidthAllocatorInterface::FBandwidthServiceInitialData ServiceData;
 		ServiceData.ServiceName = ConfigData.ServiceName;
 		ServiceData.bActiveConnection = ConfigData.bActiveConnection;
-		ServiceData.BandwidthThrottleLimitInKbps = ConfigData.BandwidthThrottleLimitInKbps;
-		ServiceData.GuaranteedBandwidthInKbps = ConfigData.GuaranteedBandwidthInKbps;
-		ServiceData.IdleGameplayPriority = StringToLex(ConfigData.IdlePriorityString);
-		ServiceData.InGameplayPriority = StringToLex(ConfigData.GameplayPriorityString);
+		ServiceData.Config.BandwidthThrottleLimitInKbps = ConfigData.BandwidthThrottleLimitInKbps;
+		ServiceData.Config.GuaranteedBandwidthInKbps = ConfigData.GuaranteedBandwidthInKbps;
+		ServiceData.Config.IdleGameplayPriority = StringToLex(ConfigData.IdlePriorityString);
+		ServiceData.Config.InGameplayPriority = StringToLex(ConfigData.GameplayPriorityString);
 		return ServiceData;
 	}
 }
@@ -1176,7 +1176,6 @@ void UDownlinkBandwidthAllocatorSubsystem::SetInterfaceReady(bool bIsReady)
 		bAllocatorReady = true;
 
 		TArray<UE::BandwidthAllocatorInterface::FBandwidthServiceInitialData> Signups = MoveTemp(PendingSignups);
-		PendingSignups.Reset();
 		for (UE::BandwidthAllocatorInterface::FBandwidthServiceInitialData& Signup : Signups)
 		{
 			ApplyServiceSignup(MoveTemp(Signup));
@@ -1192,31 +1191,18 @@ void UDownlinkBandwidthAllocatorSubsystem::SetInterfaceReady(bool bIsReady)
 
 void UDownlinkBandwidthAllocatorSubsystem::ApplyServiceSignup(UE::BandwidthAllocatorInterface::FBandwidthServiceInitialData&& ServiceData)
 {
-	UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData BandwidthConfig;
-	BandwidthConfig.BandwidthThrottleLimitInKbps = ServiceData.BandwidthThrottleLimitInKbps;
-	BandwidthConfig.GuaranteedBandwidthInKbps = ServiceData.GuaranteedBandwidthInKbps;
-	BandwidthConfig.InGameplayPriority = ServiceData.InGameplayPriority;
-	BandwidthConfig.IdleGameplayPriority = ServiceData.IdleGameplayPriority;
-
-	UE::BandwidthAllocatorInterface::FOnBandwidthUpdateCallback Callback = MoveTemp(ServiceData.OnBandwidthUpdate);
-	if (Callback.IsSet())
-	{
-		PendingServiceCallbacks.Remove(ServiceData.ServiceName);
-	}
-	else
-	{
-		PendingServiceCallbacks.RemoveAndCopyValue(ServiceData.ServiceName, Callback);
-	}
+	UE::BandwidthAllocatorInterface::FOnBandwidthUpdateCallback Callback;
+	PendingServiceCallbacks.RemoveAndCopyValue(ServiceData.ServiceName, Callback);
 
 	// Re-signup of a known service (e.g. config hotfix) refreshes its config rather than being ignored
 	UE::BandwidthAllocatorInterface::FServiceHandleID ServiceID = GetServiceHandleByName(ServiceData.ServiceName);
 	if (ServiceID != UE::BandwidthAllocatorInterface::InvalidServiceHandle)
 	{
-		UpdateServiceConfig(ServiceID, BandwidthConfig);
+		UpdateServiceConfig(ServiceID, ServiceData.Config);
 	}
 	else
 	{
-		ServiceID = RegisterMonitoredService(ServiceData.ServiceName, BandwidthConfig, ServiceData.bActiveConnection);
+		ServiceID = RegisterMonitoredService(ServiceData.ServiceName, ServiceData.Config, ServiceData.bActiveConnection);
 	}
 
 	if (Callback.IsSet())
@@ -1243,10 +1229,10 @@ void UDownlinkBandwidthAllocatorSubsystem::SignUpConfiguredServices()
 		UE::BandwidthAllocatorInterface::FBandwidthServiceInitialData TestConfig;
 		TestConfig.ServiceName = TEXT("HttpDispatcher");
 		TestConfig.bActiveConnection = true;
-		TestConfig.BandwidthThrottleLimitInKbps = 0;
-		TestConfig.GuaranteedBandwidthInKbps = 0;
-		TestConfig.InGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::LowPriority;
-		TestConfig.IdleGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
+		TestConfig.Config.BandwidthThrottleLimitInKbps = 0;
+		TestConfig.Config.GuaranteedBandwidthInKbps = 0;
+		TestConfig.Config.InGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::LowPriority;
+		TestConfig.Config.IdleGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
 
 		InitiateAllocatorSignup(MoveTemp(TestConfig));
 	}
@@ -1278,11 +1264,6 @@ void UDownlinkBandwidthAllocatorSubsystem::InitiateAllocatorSignup(UE::Bandwidth
 		return;
 	}
 
-	// Keep the most recent signup per service, without losing a callback that only the earlier one carried
-	if (!ServiceData.OnBandwidthUpdate.IsSet())
-	{
-		ServiceData.OnBandwidthUpdate = MoveTemp(ExistingServiceData->OnBandwidthUpdate);
-	}
 	*ExistingServiceData = MoveTemp(ServiceData);
 }
 
@@ -1293,18 +1274,6 @@ void UDownlinkBandwidthAllocatorSubsystem::SetServiceCallback(const FString& Ser
 	const UE::BandwidthAllocatorInterface::FServiceHandleID ServiceID = bAllocatorReady ? GetServiceHandleByName(ServiceName) : UE::BandwidthAllocatorInterface::InvalidServiceHandle;
 	if (ServiceID == UE::BandwidthAllocatorInterface::InvalidServiceHandle)
 	{
-		// A queued signup would otherwise apply its own, older callback over this one
-		if (UE::BandwidthAllocatorInterface::FBandwidthServiceInitialData* PendingSignup = PendingSignups.FindByPredicate(
-			[&ServiceName](const UE::BandwidthAllocatorInterface::FBandwidthServiceInitialData& Candidate)
-			{
-				return Candidate.ServiceName == ServiceName;
-			}))
-		{
-			PendingSignup->OnBandwidthUpdate = MoveTemp(AllocationCallback);
-			PendingServiceCallbacks.Remove(ServiceName);
-			return;
-		}
-
 		PendingServiceCallbacks.Add(ServiceName, MoveTemp(AllocationCallback));
 		return;
 	}
@@ -1661,9 +1630,9 @@ bool UDownlinkBandwidthAllocatorSubsystem::IsGameplayReserveBudgetDisabled() con
 	return DLBW::GDisableGameplayReserveBudget;
 }
 
-UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData UDownlinkBandwidthAllocatorSubsystem::GetConfigurableDataFromServiceOrOverride(const FManagedService& Service) const
+UE::BandwidthAllocatorInterface::FBandwidthServiceConfig UDownlinkBandwidthAllocatorSubsystem::GetConfigurableDataFromServiceOrOverride(const FManagedService& Service) const
 {
-	UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData ReturnConfig = Service.ConfigData;
+	UE::BandwidthAllocatorInterface::FBandwidthServiceConfig ReturnConfig = Service.ConfigData;
 
 	const FBandwidthAllocatorConfigPreset* Preset = FindSelectedConfigPreset();
 	if (Preset == nullptr)
@@ -2158,7 +2127,7 @@ void UDownlinkBandwidthAllocatorSubsystem::RecalculateCurrentBandwidthUsage()
 
 UE::BandwidthAllocatorInterface::FServiceHandleID UDownlinkBandwidthAllocatorSubsystem::RegisterMonitoredService(
 	const FString& ServiceName,
-	UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData& ServiceConfigData,
+	const UE::BandwidthAllocatorInterface::FBandwidthServiceConfig& ServiceConfigData,
 	bool StartActive /* = false*/,
 	UE::BandwidthAllocatorInterface::FOnBandwidthUpdateCallback&& Callback /* = nullptr*/)
 {
@@ -2204,7 +2173,7 @@ void UDownlinkBandwidthAllocatorSubsystem::UnregisterMonitoredService(UE::Bandwi
 	}
 }
 
-void UDownlinkBandwidthAllocatorSubsystem::UpdateServiceConfig(const UE::BandwidthAllocatorInterface::FServiceHandleID& ServiceID, const UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData& NewConfigData)
+void UDownlinkBandwidthAllocatorSubsystem::UpdateServiceConfig(const UE::BandwidthAllocatorInterface::FServiceHandleID& ServiceID, const UE::BandwidthAllocatorInterface::FBandwidthServiceConfig& NewConfigData)
 {
 	UE::TScopeLock Lock(Mutex);
 
@@ -2215,7 +2184,7 @@ void UDownlinkBandwidthAllocatorSubsystem::UpdateServiceConfig(const UE::Bandwid
 
 	if (FManagedService* Service = TrackedServices.Find(ServiceID))
 	{
-		const UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData& OldConfig = Service->ConfigData;
+		const UE::BandwidthAllocatorInterface::FBandwidthServiceConfig& OldConfig = Service->ConfigData;
 		const bool bPriorityChanged = OldConfig.InGameplayPriority != NewConfigData.InGameplayPriority
 			|| OldConfig.IdleGameplayPriority != NewConfigData.IdleGameplayPriority;
 		const bool bBandwidthChanged = OldConfig.GuaranteedBandwidthInKbps != NewConfigData.GuaranteedBandwidthInKbps
@@ -2670,7 +2639,7 @@ void UDownlinkBandwidthAllocatorSubsystem::CalculatePriorityBucketsAndDistribute
 
 			// Guaranteed minimum can be 0, but BandwidthThrottle maximum defines 0 as unlimited
 			FManagedService& ServiceRef = TrackedServices[ServiceHandle];
-			FManagedServiceConfigurableData ServiceConfigData = GetConfigurableDataFromServiceOrOverride(ServiceRef);
+			FBandwidthServiceConfig ServiceConfigData = GetConfigurableDataFromServiceOrOverride(ServiceRef);
 			const int32 GuaranteedBandwidthInBytes = ServiceConfigData.GuaranteedBandwidthInKbps * UE::BandwidthAllocatorInterface::KilobitsToBytesConversionValue;
 			int32 BandwidthThrottleLimitInBytes = ServiceConfigData.BandwidthThrottleLimitInKbps > 0 ? ServiceConfigData.BandwidthThrottleLimitInKbps * UE::BandwidthAllocatorInterface::KilobitsToBytesConversionValue : MAX_int32;
 			BandwidthThrottleLimitInBytes = FMath::Max(BandwidthThrottleLimitInBytes, GuaranteedBandwidthInBytes); // ThrottleLimit cannot be less than GuaranteedBandwidth
@@ -2714,7 +2683,7 @@ void UDownlinkBandwidthAllocatorSubsystem::CalculatePriorityBucketsAndDistribute
 
 UE::BandwidthAllocatorInterface::EBandwidthPriority UDownlinkBandwidthAllocatorSubsystem::GetPriorityValueForService(const FManagedService& MonitoredService) const
 {
-	const UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData ServiceConfig = GetConfigurableDataFromServiceOrOverride(MonitoredService);
+	const UE::BandwidthAllocatorInterface::FBandwidthServiceConfig ServiceConfig = GetConfigurableDataFromServiceOrOverride(MonitoredService);
 	return (CurrentGameplayPriorityState == UE::BandwidthAllocatorInterface::EBandwidthDistributionPriorityState::IdleGameplay) ? ServiceConfig.IdleGameplayPriority : ServiceConfig.InGameplayPriority;
 }
 
@@ -2838,7 +2807,7 @@ void UDownlinkBandwidthAllocatorSubsystem::LogAllocatorState(bool bPrint)
 		PrintMsg = FString::Printf(TEXT("Tracked Service ID: %i, Name: %ls"), static_cast<int>(ServiceData.Key), *ServiceData.Value.ServiceName);
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
-		const UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData ServiceConfig = GetConfigurableDataFromServiceOrOverride(ServiceData.Value);
+		const UE::BandwidthAllocatorInterface::FBandwidthServiceConfig ServiceConfig = GetConfigurableDataFromServiceOrOverride(ServiceData.Value);
 
 		PrintMsg = FString::Printf(TEXT("Service Gameplay Priority Value: %ls"), *LexToString(ServiceConfig.InGameplayPriority));
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
@@ -2907,7 +2876,7 @@ void UDownlinkBandwidthAllocatorSubsystem::PublishAllocationSnapshot()
 
 		auto MakeDebugServiceAllocation = [this](UE::BandwidthAllocatorInterface::FServiceHandleID ServiceID, const FManagedService& Service)
 		{
-			const UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData ServiceConfig = GetConfigurableDataFromServiceOrOverride(Service);
+			const UE::BandwidthAllocatorInterface::FBandwidthServiceConfig ServiceConfig = GetConfigurableDataFromServiceOrOverride(Service);
 
 			FDebugServiceAllocation Allocation;
 			Allocation.ServiceID = ServiceID;

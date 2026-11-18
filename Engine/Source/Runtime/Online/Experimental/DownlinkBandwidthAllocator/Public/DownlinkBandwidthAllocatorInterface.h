@@ -14,7 +14,7 @@
 namespace UE::BandwidthAllocatorInterface
 {
 	// Usage for this callback will receive a parameter in Kbps
-	using FOnBandwidthUpdateCallback = TFunction<void(int32&&)>;
+	using FOnBandwidthUpdateCallback = TUniqueFunction<void(int32&&)>;
 
 	enum EBandwidthPriority : uint8
 	{
@@ -39,28 +39,28 @@ namespace UE::BandwidthAllocatorInterface
 	// Smallest value to report back to services when bandwidth is being throttle for gameplay
 	constexpr int32 MinimumEnforcementBandwidthKbps = 1;
 
-	// Service Configuration Data structure
-	struct FBandwidthServiceInitialData
+	// The bandwidth limits and priorities a service registers with. Config presets can override each field per service.
+	struct FBandwidthServiceConfig
 	{
-		FString ServiceName;
-		bool bActiveConnection = false;
-
-		// The allocator will prefer the minimum between this and the distributed bandwidth,
-		// and is intended for usage with items such as write protection.
+		// The allocator will not allocate more than this value for this service (upper limit)
 		int32 BandwidthThrottleLimitInKbps = 0;
 
-		// This will be preferred over the distributed bandwidth, if the distribution
-		// is too low and if the bandwidth is available. Can lead to starvation.
+		// The allocator will allocate at least this value for this service (lower limit) - can cause oversubscription if too high
 		int32 GuaranteedBandwidthInKbps = 0;
 
 		// The priority to use when the client is considered in active gameplay
 		EBandwidthPriority InGameplayPriority = EBandwidthPriority::WhenAvailable;
 
-		// The priority to use when the client is considered in less active gameplay
+		// The priority to use when the client is considered to be out of gameplay (e.g FrontEnd)
 		EBandwidthPriority IdleGameplayPriority = EBandwidthPriority::WhenAvailable;
+	};
 
-		// Optional callback for the subscriber to handle the new allotment, reported back in Kbps. SetServiceCallback can also provide it later.
-		FOnBandwidthUpdateCallback OnBandwidthUpdate;
+	// Signup data for InitiateAllocatorSignup. SetServiceCallback provides the allocation callback.
+	struct FBandwidthServiceInitialData
+	{
+		FString ServiceName;
+		bool bActiveConnection = false;
+		FBandwidthServiceConfig Config;
 	};
 }
 

@@ -60,32 +60,6 @@ namespace UE::BandwidthAllocatorInterface
 
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnAllocatorReady, const bool);
 
-	struct FManagedServiceConfigurableData
-	{
-		FManagedServiceConfigurableData()
-			: InGameplayPriority(EBandwidthPriority::WhenAvailable),
-			IdleGameplayPriority(EBandwidthPriority::WhenAvailable) {
-		};
-
-		FManagedServiceConfigurableData(const FManagedServiceConfigurableData& Copyable)
-			: BandwidthThrottleLimitInKbps(Copyable.BandwidthThrottleLimitInKbps),
-			GuaranteedBandwidthInKbps(Copyable.GuaranteedBandwidthInKbps),
-			InGameplayPriority(Copyable.InGameplayPriority),
-			IdleGameplayPriority(Copyable.IdleGameplayPriority) {
-		};
-
-		// The allocator will prefer the minimum between this and the distributed bandwidth,
-		// and is intended for usage with items such as write protection.
-		int32 BandwidthThrottleLimitInKbps = 0;
-		// This will be preferred over the distributed bandwidth, if the distribution
-		// is too low and if the bandwidth is available. Can lead to starvation.
-		int32 GuaranteedBandwidthInKbps = 0;
-		// The priority to use when the client is considered in active gameplay
-		EBandwidthPriority InGameplayPriority;
-		// The priority to use when the client is considered in less active gameplay
-		EBandwidthPriority IdleGameplayPriority;
-	};
-
 	// Structure that is a collection of networking performance data to score and determine if additional gameplay padding is needed
 	struct FGameplayBandwidthProtectionScoring
 	{
@@ -186,10 +160,10 @@ struct FManagedService
 
 	FString ServiceName;
 	bool bActiveConnection;
-	UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData ConfigData;
+	UE::BandwidthAllocatorInterface::FBandwidthServiceConfig ConfigData;
 	int32 AllotedBandwidthKbps;
 	int32 BandwidthUtilizedByServiceKbps;
-	/** Callback for subscriber to handle the new allotment, reported back in Kbps. Owned by value so the TFunction's captured state remains valid for the lifetime of this service entry. */
+	/** Callback for the subscriber to handle the new allotment, reported back in Kbps. */
 	UE::BandwidthAllocatorInterface::FOnBandwidthUpdateCallback OnBandwidthUpdate;
 };
 
@@ -425,7 +399,7 @@ private:
 	// Service Initialization and registration, the callback will report back in Kbps
 	UE::BandwidthAllocatorInterface::FServiceHandleID RegisterMonitoredService(
 		const FString& ServiceName,
-		UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData& ServiceConfigData,
+		const UE::BandwidthAllocatorInterface::FBandwidthServiceConfig& ServiceConfigData,
 		bool StartActive = false,
 		UE::BandwidthAllocatorInterface::FOnBandwidthUpdateCallback&& Callback = nullptr);
 
@@ -433,7 +407,7 @@ private:
 	void UnregisterMonitoredService(UE::BandwidthAllocatorInterface::FServiceHandleID& ServiceID);
 
 	// Applies a full config refresh (e.g. from hotfix) to an already registered service. Does not alter active state.
-	void UpdateServiceConfig(const UE::BandwidthAllocatorInterface::FServiceHandleID& ServiceID, const UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData& NewConfigData);
+	void UpdateServiceConfig(const UE::BandwidthAllocatorInterface::FServiceHandleID& ServiceID, const UE::BandwidthAllocatorInterface::FBandwidthServiceConfig& NewConfigData);
 
 	// Updates a currently registered system's allocation callback
 	void UpdateServiceAllocationCallback(const UE::BandwidthAllocatorInterface::FServiceHandleID& ServiceID, UE::BandwidthAllocatorInterface::FOnBandwidthUpdateCallback&& AllocationCallback);
@@ -586,7 +560,7 @@ private:
 	bool IsGameplayReserveBudgetDisabled() const;
 
 	// Returns the config the service registered with, with the selected preset's override for that service name applied on top
-	UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData GetConfigurableDataFromServiceOrOverride(const FManagedService& Service) const;
+	UE::BandwidthAllocatorInterface::FBandwidthServiceConfig GetConfigurableDataFromServiceOrOverride(const FManagedService& Service) const;
 
 	// Compare the CurrentWindow's Ping/PacketLoss stats against Best and determine if the network quality is better, worse or equal. Updates the Diff stats in CurrentWindow.
 	UE::BandwidthAllocatorInterface::ENetworkQualityDifference CalculateNetworkQualityChange(UE::BandwidthAllocatorInterface::FReactiveBandwidthWindowMeasurement& CurrentWindow, float InBestAvgPing, float InBestAvgPacketLoss);
