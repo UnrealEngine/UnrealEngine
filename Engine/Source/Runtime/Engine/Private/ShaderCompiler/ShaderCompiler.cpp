@@ -437,7 +437,8 @@ static TAutoConsoleVariable<int32> CVarShadersGenerateSymbols(
 	TEXT("r.Shaders.GenerateSymbols"),
 	0,
 	TEXT("Enables generation of data for shader debugging when compiling shaders. This explicitly does not write any shader symbols to disk.\n")
-	TEXT("This setting can be overriden in any Engine.ini under the [ShaderCompiler] section."),
+	TEXT("Set it in any Engine.ini under [ShaderCompiler] ([ShaderCompiler_BuildMachine] for build machines), or under a shader format section such as [PCD3D_SM6]. Specific shader formats take precedence.\n")
+	TEXT("A negative value always turns symbol generation off. In [ShaderCompiler] or [ShaderCompiler_BuildMachine] it applies to every shader format, even those with their own section."),
 	ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarShadersWriteSymbols(

@@ -883,6 +883,36 @@ bool ShouldGenerateShaderSymbols(FName ShaderFormat)
 	UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigTrackingScope;
 	static const FShaderSymbolSettingHelper Symbols(TEXT("r.Shaders.Symbols"));
 	static const FShaderSymbolSettingHelper GenerateSymbols(TEXT("r.Shaders.GenerateSymbols"), true);
+
+	// A negative r.Shaders.GenerateSymbols turns symbol generation off: for that format in a shader format section,
+	// for every format of the platform in [ShaderCompiler] / [ShaderCompiler_BuildMachine].
+#if WITH_EDITOR
+	int32 Value = 0;
+	if (FConfigCacheIni* PlatformConfig = FShaderSettingHelper::GetPlatformConfigForFormat(ShaderFormat))
+	{
+		// Check per format negative value first to ensure -1 means the same thing everywhere
+		TStringBuilder<128> ShaderFormatSection;
+		ShaderFormat.ToString(ShaderFormatSection);
+		if (PlatformConfig->GetValue(ShaderFormatSection.ToString(), GenerateSymbols.SettingName, Value, GEngineIni) && Value < 0)
+		{
+			return false;
+		}
+
+		const bool bBuildMachineDisabled = GIsBuildMachine && GenerateSymbols.SettingSectionBuildMachine
+			&& PlatformConfig->GetValue(GenerateSymbols.SettingSectionBuildMachine, GenerateSymbols.SettingName, Value, GEngineIni) && Value < 0;
+
+		if (!bBuildMachineDisabled)
+		{
+			PlatformConfig->GetValue(GenerateSymbols.SettingSection, GenerateSymbols.SettingName, Value, GEngineIni);
+		}
+
+		if (Value < 0)
+		{
+			return false;
+		}
+	}
+#endif
+
 	return Symbols.IsEnabled(ShaderFormat) || GenerateSymbols.IsEnabled(ShaderFormat);
 }
 
