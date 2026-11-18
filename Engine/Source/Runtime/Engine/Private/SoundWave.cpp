@@ -2972,6 +2972,14 @@ bool USoundWave::InitAudioResource(FName Format)
 		else
 		{
 			UE_LOGF(LogAudio, Warning, "Soundwave: %ls doesn't have compressed data! Format = %ls", *GetName(), *WriteToString<64>(Format));
+#if !WITH_EDITOR
+			// A wave whose source didn't parse cooks with no audio. Flag it so playback rejects it, rather than the proxy's assert
+			// treating it as a no-data bug. Servers and templates never hold compressed data, so they're left alone.
+			if (!IsTemplate() && !IsRunningDedicatedServer())
+			{
+				SetError(TEXT("No compressed data for this format"));
+			}
+#endif
 		}
 	}
 
@@ -5965,7 +5973,8 @@ TFuture<FSharedBuffer> USoundWave::FEditorAudioBulkData::GetPayload(const EPaylo
 	{
 		if (!WaveInfo.ReadWaveInfo((const uint8*)MutablePayload.GetData(), MutablePayload.GetSize())) 
 		{
-			UE_LOGF(LogAudio, Error, "Sound wave payload in asset %ls failed to parse as a wave!", *SoundWave->GetName());
+			// The cook falls back to no audio for this wave.
+			UE_LOGF(LogAudio, Warning, "Sound wave payload in asset %ls failed to parse as a wave! The sound will be silent.", *SoundWave->GetName());
 		}
 		else if (*WaveInfo.pFormatTag == FWaveModInfo::WAVE_INFO_FORMAT_OODLE_WAVE)
 		{
