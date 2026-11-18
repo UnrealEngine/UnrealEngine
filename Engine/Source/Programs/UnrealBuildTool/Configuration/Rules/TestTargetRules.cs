@@ -263,24 +263,9 @@ namespace UnrealBuildTool
 				}
 				if (File != null)
 				{
-					FileReference outputTestFile = FileReference.Combine(GetOutputDirectory(), "Binaries", target.Platform.ToString(), ExeBinariesSubFolder, $"{outputName}.exe.is_unreal_test");
-					PostBuildSteps.Add("echo > " + outputTestFile.FullName);
+					PostBuildSteps.Add($"echo > \"$(BinaryDir)\\{outputName}.exe.is_unreal_test\"");
 				}
 			}
-		}
-
-		private DirectoryReference GetOutputDirectory()
-		{
-			DirectoryReference outputDirectory;
-			if (ProjectFile != null && File!.IsUnderDirectory(ProjectFile.Directory))
-			{
-				outputDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(ProjectFile.Directory, File);
-			}
-			else
-			{
-				outputDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(Unreal.EngineDirectory, File!);
-			}
-			return outputDirectory;
 		}
 
 		/// <summary>
