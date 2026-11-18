@@ -1520,7 +1520,7 @@ void UPoseSearchDatabase::TestSynchronizeWithExternalDependencies()
 
 	if (DatabaseAnimationAssetsCopy != DatabaseAnimationAssets)
 	{
-		UE_LOGF(LogPoseSearch, Error, "TestSynchronizeWithExternalDependencies failed");
+		UE_LOGF(LogPoseSearch, Error, "TestSynchronizeWithExternalDependencies failed for '%ls'", *GetPathName());
 		DatabaseAnimationAssets = DatabaseAnimationAssetsCopy;
 	}
 }
