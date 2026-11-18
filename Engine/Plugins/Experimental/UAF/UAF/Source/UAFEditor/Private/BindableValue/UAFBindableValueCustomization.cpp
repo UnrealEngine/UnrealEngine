@@ -1250,6 +1250,13 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 		}));
 	}
 
+	const FProperty* Property = PropertyHandle->GetProperty();
+	const bool bIsBoolValue = ConstantValueHandle.IsValid() && ConstantValueHandle->GetPropertyClass() == FBoolProperty::StaticClass();
+	if (Property && bIsBoolValue && !PropertyHandle->HasMetaData(TEXT("DisplayName")) && PropertyHandle->GetPropertyDisplayName().EqualTo(Property->GetDisplayNameText()))
+	{
+		PropertyHandle->SetPropertyDisplayName(FText::FromString(FName::NameToDisplayString(Property->GetAuthoredName(), /*bIsBool=*/true)));
+	}
+
 	// Generate the custom row widgets
 	InHeaderRow.NameContent()
 	[
