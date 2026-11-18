@@ -337,8 +337,10 @@ const engineLines = [];
 // more characters or one that does not read as words, outside [File:], are masked as before. Kept paths count toward the 300-character line cap
 // and the 400-character card cap. The browser console has the whole line
 const FILE_FIELD = /\[File:([^\]\n]*)\]/g;
-const FILE_FIELD_PATH = /^(?:\.{1,2}[\\/]|[A-Za-z]:[\\/]|\/(?:Engine|Project|emsdk)\/|(?:Runtime|Developer|Editor|ThirdParty)[\\/])[A-Za-z0-9_.+\\/-]*\.(?:c|cc|cpp|cxx|h|hh|hpp|hpp11|hxx|inl|inc|ipp|def|isph|ih|out|prebuilt)$/;
-const FILE_FIELD_ABSOLUTE = /^\/[A-Za-z0-9_.+\/-]*\.(?:c|cc|cpp|cxx|h|hh|hpp|hpp11|hxx|inl|inc|ipp|def|isph|ih|out|prebuilt)$/;
+// the source file extensions a [File:] field ends in, for the line mask and the crash report's ErrorMessage (reportFile) alike
+const SOURCE_EXT = '(?:c|cc|cpp|cxx|h|hh|hpp|hpp11|hxx|inl|inc|ipp|def|isph|ih|ispc|m|mm|out|prebuilt)';
+const FILE_FIELD_PATH = new RegExp('^(?:\\.{1,2}[\\\\/]|[A-Za-z]:[\\\\/]|\\/(?:Engine|Project|emsdk)\\/|(?:Runtime|Developer|Editor|ThirdParty)[\\\\/])[A-Za-z0-9_.+\\\\/-]*\\.' + SOURCE_EXT + '$');
+const FILE_FIELD_ABSOLUTE = new RegExp('^\\/[A-Za-z0-9_.+\\/-]*\\.' + SOURCE_EXT + '$');
 const fileFieldKept = (p) => FILE_FIELD_PATH.test(p)
   || (FILE_FIELD_ABSOLUTE.test(p) && p.indexOf('/Source/') > 0 && p.split('/').every((n) => n.length < 32));
 const PATH_ROOTS = new Set(['Game', 'Engine', 'Script', 'Memory', 'Temp', 'Config', 'Project', 'emsdk']);
@@ -601,30 +603,52 @@ const trapKinds = new Set(['unreachable', 'unreachable executed', 'unreachable c
   'out of bounds call_indirect', 'call_indirect to a null table entry', 'call_indirect to a signature that does not match',
   'operation does not support unaligned accesses', 'data segment out of bounds', 'array element access out of bounds',
   'dereferencing a null pointer', 'illegal cast']);
+// The [File:] of that line: a path the build mapped (/Engine/..., /Project/..., or relative, the default) is kept as it is
+// when it is one run of letters, digits and _ . + / -; any other path (an absolute one from -WasmKeepSourcePaths or
+// -WasmSeparateDwarf, one with a space, ',', '@' or a letter outside ASCII) is reduced to its file name, or <file> when that
+// does not read as a source file name, so the report keeps a place to bucket on without the builder's folders
+// A kept path is relative to the engine's or project's source tree as the engine's own lines write it: /Engine/, /Project/,
+// ./ or ../, or Engine/Source's Runtime/, Developer/, Editor/ or ThirdParty/ (the roots the line mask keeps, FILE_FIELD_PATH);
+// a reduced file name is one run of letters, digits and _ . + - and needs no further mask
+const reportFile = (path) => {
+  if (/^(?:\/Engine\/|\/Project\/|\.\.?\/|(?:Runtime|Developer|Editor|ThirdParty)\/)[\w.+\/-]{1,280}$/.test(path)
+    && !/(?:^|\/)\.\.?(?:\/|$)/.test(path.replace(/^(?:\.\.\/)+|^\.\//, ''))) return { file: path, mapped: true };
+  const file = path.split(/[\/\\]/).pop();
+  return { file: new RegExp('^[\\w.+-]{1,100}\\.' + SOURCE_EXT + '$', 'i').test(file) ? file : '<file>', mapped: false };
+};
 function reportError(text) {
   const first = String(text).split('\n')[0].trim();
-  const m = /^(Fatal error:|Assertion failed:|Ensure condition failed:)(?: .*?)? ?(\[File:[\w .\/\\:+()-]{1,300}\] \[Line: \d+\])(?:\s|$)/.exec(first);
-  if (m) return redactLine(m[1] + ' ' + m[2]);
+  const m = /^(Fatal error:|Assertion failed:|Ensure condition failed:)(?: .*?)? ?\[File:([^\]\n]{1,300})\] \[Line: (\d{1,9})\](?:\s|$)/.exec(first);
+  if (m) {
+    const where = reportFile(m[2]);
+    const line = m[1] + ' [File:' + where.file + '] [Line: ' + m[3] + ']';
+    return where.mapped ? redactLine(line) : line;
+  }
   const trap = /^(?:Uncaught )?RuntimeError: (.{1,80})$/.exec(first);
   return trap && trapKinds.has(trap[1].toLowerCase()) ? first : '';
 }
 // The crash context's fields a report sends, by section, each with the form its value must have (a RegExp) or the reduction it
-// goes through (a function); a field that is not listed, or whose value does not have its form, is left out. MemoryStats.*: every
-// memory figure the engine writes (numbers). version: a build label (EngineVersion, BuildVersion, Symbols: the build's branch,
-// changelist and SymbolsVersion), one run of printable characters without a space, a quote, "<", ">", "=" or "?"
-const num = /^-?\d{1,20}(?:\.\d{1,6})?$/, flag = /^(?:true|false|0|1)$/i, word = /^[\w .+*:()/-]{0,128}$/, version = /^[^\s"'<>=?&]{0,256}$/;
+// goes through (a function); a field that is not listed, or whose value does not have its form, is left out. Each form is the
+// shape of the values the engine writes, so a field cannot carry free text: the engine's own words (CrashType, EngineMode,
+// BuildConfiguration) by name; names (GameName UE-<Project>, ExecutableName, PlatformName, the RHI's) one run of letters,
+// digits and _ . + -; version: a build label (EngineVersion, BuildVersion, Symbols: the build's branch, changelist and
+// SymbolsVersion), one run of letters, digits and _ . + * @ - (no ':' or '/', so no URL, path or credentials). MemoryStats.*:
+// every memory figure the engine writes (numbers). The page's own fields (Wasm.*) have the forms the page gives them
+const num = /^-?\d{1,20}(?:\.\d{1,6})?$/, flag = /^(?:true|false|0|1)$/i, name = /^[\w.+-]{1,64}$/, version = /^[\w.+*@-]{0,160}$/;
+const crashTypes = /^(?:Crash|Assert|Ensure|Stall|GPUCrash|Hang|AbnormalShutdown|OutOfMemory|VerseRuntimeError)$/;
 const reportFields = {
   RuntimeProperties: { CrashVersion: num, ExecutionGuid: /^[0-9A-F]{32}$/i, CrashGUID: /^UECC-\w+-[0-9A-F]{32}_\d+$/, IsEnsure: flag, IsStall: flag,
-    IsAssert: flag, CrashType: word, ErrorMessage: reportError, CrashReporterMessage: /^(?:Attended|Unattended)?$/, SecondsSinceStart: num,
+    IsAssert: flag, CrashType: crashTypes, ErrorMessage: reportError, CrashReporterMessage: /^(?:Attended|Unattended)?$/, SecondsSinceStart: num,
     IsInternalBuild: flag, IsPerforceBuild: flag, IsWithDebugInfo: flag, IsSourceDistribution: flag, IsUERelease: flag, IsRequestingExit: flag,
-    GameName: word, ExecutableName: word, BuildConfiguration: word, PlatformName: word, PlatformFullName: word, PlatformNameIni: word,
-    EngineMode: word, EngineModeEx: word, EngineVersion: version, EngineCompatibleVersion: version, BuildVersion: version, Symbols: version,
+    GameName: name, ExecutableName: name, BuildConfiguration: /^(?:Debug|DebugGame|Development|Test|Shipping)$/, PlatformName: name,
+    PlatformFullName: name, PlatformNameIni: name, EngineMode: /^(?:Game|Editor|Server|Commandlet)$/, EngineModeEx: /^(?:Unset|Dirty|Vanilla)$/, EngineVersion: version, EngineCompatibleVersion: version, BuildVersion: version, Symbols: version,
     CrashDumpMode: num, NumMinidumpFramesToIgnore: num, 'MemoryStats.*': num, CallStack: reportStack,
     PCallStack: (v) => '\n' + v.split('\n').filter((l) => /^\s*[\w.+-]{1,128}\s+0x[0-9a-f]{16} \+ [0-9a-f]{1,16}\s*$/i.test(l)).join('\n') + '\n',
     PCallStackHash: /^(?:[0-9A-F]{40})?$/i },
-  PlatformProperties: { 'Wasm.Module': word, 'Wasm.Symbols': word, 'Wasm.ContextSource': word, 'Wasm.PageKind': word, 'Wasm.JsThread': word,
-    'Wasm.Browser': word, 'Wasm.Pointer64': num, 'Wasm.IsGameThread': num, 'Wasm.IsOutOfMemory': num, 'Wasm.HeapBytes': num, 'Wasm.HeapMaxBytes': num },
-  EngineData: { 'RHI.RHIName': word, 'RHI.FeatureLevel': word },
+  PlatformProperties: { 'Wasm.Module': /^[\w.+-]{1,100}\.wasm$/, 'Wasm.Symbols': /^[\w.+-]{1,256}$/, 'Wasm.ContextSource': /^(?:engine|session|page)$/,
+    'Wasm.PageKind': /^(?:abort|out-of-memory|device-lost|network|mismatch|page|ensure)$/, 'Wasm.JsThread': /^(?:main|pthread|unknown)$/,
+    'Wasm.Browser': /^[\w .]{0,64}$/, 'Wasm.Pointer64': num, 'Wasm.IsGameThread': num, 'Wasm.IsOutOfMemory': num, 'Wasm.HeapBytes': num, 'Wasm.HeapMaxBytes': num },
+  EngineData: { 'RHI.RHIName': name, 'RHI.FeatureLevel': name },
 };
 // The crash context as it leaves the page: a new FGenericCrashContext of the listed fields (reportFields), in the engine's order
 function reportContext(xml) {
@@ -632,7 +656,18 @@ function reportContext(xml) {
   for (const [section, fields] of Object.entries(reportFields)) {
     out.push('<' + section + '>');
     const body = (new RegExp('<' + section + '>([^]*?)</' + section + '>').exec(xml) || ['', ''])[1];
-    for (const m of body.matchAll(/<([\w.]+)>([^<]*)<\/\1>/g)) {
+    // The engine writes property names as given (AddCrashPropertyInternal escapes values only), so a game's SetEngineData or
+    // SetGameData key with '<' or '>' could write an element of its own here. Such a key is written twice around its escaped
+    // value, which always leaves text that is not a plain element: a section with any is sent empty. (A name may repeat: the
+    // engine writes CrashReporterMessage twice, and Wasm.Module comes from the engine and from the page)
+    // (a name may hold '-', as an XML name may: <Build-Flavor> from a game's own data is a plain element)
+    const elements = [...body.matchAll(/<([\w.-]+)>([^<]*)<\/\1>/g)];
+    if (body.replace(/<([\w.-]+)>([^<]*)<\/\1>/g, '').trim()) {
+      console.log('PAGE CRASH_REPORT ' + section + ' left out: it holds more than plain elements');
+      out.push('</' + section + '>');
+      continue;
+    }
+    for (const m of elements) {
       const rule = Object.hasOwn(fields, m[1]) ? fields[m[1]] : m[1].startsWith('MemoryStats.') ? fields['MemoryStats.*'] : null;
       const value = xmlUnescape(m[2]);
       const kept = !rule ? null : typeof rule === 'function' ? rule(value) : rule.test(value) ? value : null;
@@ -1624,9 +1659,14 @@ $('log').addEventListener('click', async () => {
   let game = '';
   let why = '';
   try {
+    // only this page load's log: the engine opens its log anew when it starts, so a file there when the engine did not start
+    // in this load is an earlier session's
+    if (!engineRan) throw Object.assign(new Error('the game did not start in this page load'), { name: 'NotFoundError' });
     const root = await navigator.storage.getDirectory();
     const logs = await (await root.getDirectoryHandle('logs')).getFileHandle(name);
-    game = await (await logs.getFile()).text();
+    // without the engine's start-up line of the ID it keeps for this browser (App.cpp: "MachineId=<LoginId>", the field a crash
+    // report leaves out), and any line that names the login or Epic account ID
+    game = (await (await logs.getFile()).text()).split('\n').filter((l) => !/\b(?:MachineId|LoginId|EpicAccountId)\s*[=:]/i.test(l)).join('\n');
   } catch (e) {
     // No OPFS log: the game never started, or it did and keeps Saved in memory (?saved=memory, iOS, or the browser refused
     // OPFS: wasm-loader.js set ueSavedInMemory), out of the page's reach

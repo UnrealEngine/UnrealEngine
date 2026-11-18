@@ -114,7 +114,9 @@ device the page completes the context for is `CrashType` `GPUCrash`. `-nocrashre
 **Log masking:** one line mask (`redactLine`) covers every line the page writes out of what the engine or the page printed:
 the error card's fatal line, the debug panel's engine lines, the report's reduced `ErrorMessage`, and every part of the error
 card's "Download the log" file (its first line, the card's message and the game's log line by line, the page's log entry by
-entry; the page address without its query). The game's log file in OPFS keeps the unmasked lines. A line with the command
+entry; the page address without its query). The download holds the game's log only when the engine started in this page load
+(the engine opens its log anew when it starts, so an earlier session's file is not taken), and without the engine's
+`MachineId=` start-up line or any line naming a login or Epic account ID. The game's log file in OPFS keeps the unmasked lines. A line with the command
 line (`LogInit: Command Line`, the CSV profiler's `commandline=`, `UE_RUN CONFIG`) is replaced by `[command line removed]`;
 URL queries and `key=value` secrets (`auth*`, `token`, `*_token`, `password`, `secret`, `key`, `*_key`, `code`, `ticket`,
 `sig`, `signature`, `session*`, `epicapp*`, `exchangecode`; the key bare or quoted as in JSON, the value bare or in
