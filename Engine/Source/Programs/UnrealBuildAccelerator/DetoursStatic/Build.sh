@@ -172,9 +172,10 @@ CFLAGS_COMMON=(
 
 # Disable auto-vectorization: clang otherwise emits SSE movdqu over .rodata which faults inside stub-patched Go binaries early in
 # DetourCore (vectorized prologue + Go's stack/register state).
+# Sized deallocation is only the default from clang 19; the stub defines only the sized operator deletes.
 CXXFLAGS_STUB=(
     -std=c++20 -nostdlib++ -fno-exceptions -fno-rtti
-    -fno-threadsafe-statics
+    -fno-threadsafe-statics -fsized-deallocation
     -fno-vectorize -fno-slp-vectorize
 )
 

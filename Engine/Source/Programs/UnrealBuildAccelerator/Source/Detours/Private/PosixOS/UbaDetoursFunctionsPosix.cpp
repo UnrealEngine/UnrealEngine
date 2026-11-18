@@ -2433,8 +2433,9 @@ UBA_EXPORT int UBA_WRAPPER(stat)(const char* file, struct stat* attr)
 template<typename TrueGetXattr>
 static ssize_t GetVirtualXattr(const char* path, const char* name, void* value, size_t size, bool follow, const TrueGetXattr& trueGetXattr)
 {
-	if (!path || !*path || !name || !*name || strnlen(name, 256) == 256)
+	if (!path || !*path || !name)
 		return trueGetXattr(path, name, value, size);
+	bool invalidName = !*name || strnlen(name, 256) == 256;
 	// Bound the absolute path before normalization; retain it for kernel symlink/.. traversal.
 	StringBuffer<PATH_MAX> absolutePath;
 	if (*path != '/')
@@ -2459,7 +2460,8 @@ static ssize_t GetVirtualXattr(const char* path, const char* name, void* value, 
 	// Match listxattr's empty attribute set without mistaking virtual objects for missing files.
 	DirectoryTableEntryInformation info;
 	bool exists = Rpc_GetEntryInformation(info, ToFilenameKey(fixedPath), fixedPath, false, follow) || vfsParent;
-	errno = exists ? ENODATA : ENOENT;
+	// Kernels before 6.13 resolve the path before validating the name; either order is valid for a missing path.
+	errno = !exists ? ENOENT : invalidName ? ERANGE : ENODATA;
 	return -1;
 }
 

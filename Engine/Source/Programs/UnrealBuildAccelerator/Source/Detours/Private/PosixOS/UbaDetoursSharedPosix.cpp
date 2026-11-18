@@ -698,7 +698,8 @@ namespace uba
 		}
 		size_t pathlen = strlen(path);
 		StringBuffer<> fixedName;
-		if (!FixPath(fixedName, StringView(path, pathlen)))
+		// FixPath grows its buffer, so it no longer enforces the kernel's PATH_MAX.
+		if (pathlen >= PATH_MAX || !FixPath(fixedName, StringView(path, pathlen)))
 		{
 			error = ENAMETOOLONG;
 			return -1;

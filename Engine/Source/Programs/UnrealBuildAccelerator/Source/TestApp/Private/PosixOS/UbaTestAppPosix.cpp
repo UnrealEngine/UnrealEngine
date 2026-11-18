@@ -1407,10 +1407,13 @@ static int VRunVerb(const char* arg)
 					errno = 0;
 					ssize_t result = api == 0 ? getxattr(path, names[n], size ? buffer : nullptr, size)
 						: api == 1 ? lgetxattr(path, names[n], size ? buffer : nullptr, size) : fgetxattr(fd, names[n], size ? buffer : nullptr, size);
-					int want = n >= 2 ? ERANGE : present || (dangling && api == 1) ? ENODATA : ENOENT;
+					bool resolves = present || (dangling && api == 1);
+					int want = !resolves ? ENOENT : n >= 2 ? ERANGE : ENODATA;
 					// Linux filesystems may report unsupported ACLs on a symlink instead of absence.
 					bool unsupported = link && api == 1 && n == 1 && errno == EOPNOTSUPP;
-					if (result != -1 || (errno != want && !unsupported))
+					// Kernels from 6.13 validate the name before resolving the path.
+					bool nameFirst = !resolves && n >= 2 && errno == ERANGE;
+					if (result != -1 || (errno != want && !unsupported && !nameFirst))
 					{
 						int error = VErr("xattr %s api=%d name=%d size=%zu got=%zd expected errno=%d", path, api, n, size, result, want);
 						if (fd >= 0) close(fd);
