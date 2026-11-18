@@ -254,6 +254,19 @@ void UUAFSkeletonBlendMask::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	Super::PreSave(ObjectSaveContext);
 }
 
+void UUAFSkeletonBlendMask::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	// Undo restores the table and the serialized weights, but not the runtime-only curve and attribute weights.
+	// The restored table can also predate a skeleton change that no transaction recorded, so it is fitted to the skeleton first.
+	if (Table && Table->GetTableMetadata<FHierarchyTable_TableType_Skeleton>().Skeleton)
+	{
+		UpdateHierarchy();
+		UpdateCachedData();
+	}
+}
+
 void UUAFSkeletonBlendMask::SetSkeleton(TObjectPtr<USkeleton> InSkeleton)
 {
 	if (Skeleton)
