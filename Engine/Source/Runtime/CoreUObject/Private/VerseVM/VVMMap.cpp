@@ -167,6 +167,42 @@ void VMapBase::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisit
 			}
 		});
 	}
+	else if (Visitor.IsModifying())
+	{
+		// Unlike loading, the map already exists. The iterator only yields pairs by value, so visit a copy and write the visited values
+		// back into the existing entries, as arrays and options do when visited in place. Keys are not written back.
+		Visitor.Visit(NumElements, TEXT("NumElements"));
+
+		TArray<TPair<VValue, VValue>> Elements;
+		TArray<TPair<VValue, VValue>> OldElements;
+		{
+			FCellUniqueLock Lock(Mutex);
+			Elements.Reserve(NumElements);
+			for (RangedForIterator It = begin(); It != end(); ++It)
+			{
+				Elements.Add(*It);
+			}
+			OldElements = Elements;
+		}
+		Visitor.Visit(Elements.GetData(), Elements.Num(), TEXT("Elements"));
+
+		for (int32 Index = 0; Index < Elements.Num(); ++Index)
+		{
+			ensureMsgf(Elements[Index].Key == OldElements[Index].Key, TEXT("%s replaced a Verse map key, which is not supported. The key is left unchanged."), *Visitor.GetArchiveName());
+		}
+
+		FCellUniqueLock Lock(Mutex);
+		PairType* PairTable = GetPairTable();
+		SequenceType* SequenceTable = GetSequenceTable();
+		for (int32 Index = 0; Index < Elements.Num() && Index < static_cast<int32>(NumElements); ++Index)
+		{
+			PairType& StoredPair = PairTable[SequenceTable[Index]];
+			if (StoredPair.Value.Follow() == OldElements[Index].Value)
+			{
+				StoredPair.Value.Set(Context, Elements[Index].Value);
+			}
+		}
+	}
 	else
 	{
 		Visitor.Visit(NumElements, TEXT("NumElements"));

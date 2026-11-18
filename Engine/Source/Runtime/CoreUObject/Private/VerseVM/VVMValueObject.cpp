@@ -282,6 +282,20 @@ void VValueObject::SerializeImpl(FAllocationContext Context, FStructuredArchiveV
 		// However, the class constructor is not guaranteed to be invokable by this point.
 		// This guarantee may be simpler to provide for imported classes only.
 	}
+	else if (Visitor.IsModifying())
+	{
+		// Unlike loading, this object already exists, so the fields aren't rebuilt. The archive visited a copy of the fields above,
+		// so write the visited values back into the existing slots, as arrays and options do when visited in place.
+		VEmergentType* EmergentType = GetEmergentType();
+		int32 FieldIndex = 0;
+		for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
+		{
+			if (It->Value.Type == EFieldType::Offset)
+			{
+				GetFieldData(StaticCppClassInfo)[It->Value.Index].Set(Context, Fields[FieldIndex++].Value.Get());
+			}
+		}
+	}
 }
 } // namespace Verse
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

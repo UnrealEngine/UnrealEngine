@@ -2,6 +2,8 @@
 
 #include "Containers/StringConv.h"
 #include "Containers/Utf8String.h"
+#include "HAL/IConsoleManager.h"
+#include "Serialization/ArchiveReplaceObjectRef.h"
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/Formatters/BinaryArchiveFormatter.h"
 #include "Serialization/Formatters/JsonArchiveInputFormatter.h"
@@ -10,6 +12,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/StructuredArchiveAdapters.h"
 #include "TestHelpers.h"
+#include "Tests/EnsureScope.h"
 #include "UObject/Class.h"
 #include "UObject/GCObject.h"
 #include "UObject/GarbageCollectionSchema.h"
@@ -21,11 +24,14 @@
 #include "VerseRuntimeTests.h"
 #include "VerseVM/Inline/VVMClassInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
+#include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/Inline/VVMPackageInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMBytecode.h"
+#include "VerseVM/VVMBytecodeEmitter.h"
 #include "VerseVM/VVMCell.h"
+#include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMFloat.h"
 #include "VerseVM/VVMGlobalProgram.h"
@@ -80,6 +86,7 @@ public:
 	}
 
 	DECLARE_FARCHIVE_SERIALIZER(USerializationTestUObject, NO_API)
+
 	virtual void Serialize(FStructuredArchive::FRecord Record) override
 	{
 		UObject::Serialize(Record);
@@ -981,6 +988,93 @@ AUTORTFM_DISABLE VCycleTest* CreateComplexTreeWithoutParentPointers(FRunningCont
 	return Cells[0];
 }
 
+#if !UE_WITH_CONSTINIT_UOBJECT
+// Roots a holder object, plus an old and a new object to replace references to it with, for the lifetime of the scope.
+struct FReplaceReferencesTestObjects
+{
+	FReplaceReferencesTestObjects()
+		: Holder(NewObject<USerializationTestUObject>())
+		, Old(NewObject<USerializationTestUObject>())
+		, New(NewObject<USerializationTestUObject>())
+	{
+		Holder->AddToRoot();
+		Old->AddToRoot();
+		New->AddToRoot();
+	}
+
+	~FReplaceReferencesTestObjects()
+	{
+		Holder->RemoveFromRoot();
+		Old->RemoveFromRoot();
+		New->RemoveFromRoot();
+	}
+
+	USerializationTestUObject* Holder;
+	USerializationTestUObject* Old;
+	USerializationTestUObject* New;
+};
+
+// Runs the kind of archive that object replacement (e.g. on reinstancing) uses over the holder.
+AUTORTFM_DISABLE void ReplaceObjectReferences(UObject* Holder, UObject* Old, UObject* New)
+{
+	const TMap<UObject*, UObject*> ReplacementMap{
+		{Old, New}
+    };
+	FArchiveReplaceObjectRef<UObject> ReplaceAr(Holder, ReplacementMap);
+}
+
+// Creates an instance of the Verse struct `s := struct{ObjectField:UObject, IntField:int}`.
+AUTORTFM_DISABLE VValueObject& CreateStructWithObjectField(FRunningContext Context, UObject* ObjectField, int32 IntField)
+{
+	VPackage& Package = VPackage::New(Context, VUniqueString::New(Context, ""), VUniqueString::New(Context, ""), 0);
+
+	TArray<VArchetype::VEntry> Entries{
+		VArchetype::VEntry::Field(Context, VUniqueString::New(Context, "(s:)ObjectField"), VValue()),
+		VArchetype::VEntry::Field(Context, VUniqueString::New(Context, "(s:)IntField"), VValue()),
+	};
+
+	FEmptyLocationOpEmitter Emitter(Context, 0, 0);
+	Emitter.Return(Emitter.AllocateConstant(GlobalFalse()));
+	VProcedure& Constructor = Emitter.MakeProcedure(Context);
+
+	VArchetype& NewArchetype = VArchetype::New(Context, VValue(), Entries);
+	VClass& NewClass = VClass::New(
+		Context,
+		&Package,
+		&VArray::New(Context, ""),
+		&VArray::New(Context, "s"),
+		nullptr,
+		nullptr,
+		VValue(),
+		false,
+		VClass::EKind::Struct,
+		VClass::EFlags::None,
+		{},
+		NewArchetype,
+		Constructor);
+
+	VValueObject& Struct = NewClass.NewVObject(Context, NewClass.GetArchetype());
+	Struct.SetField(Context, VUniqueString::New(Context, "(s:)ObjectField"), VValue(ObjectField));
+	Struct.SetField(Context, VUniqueString::New(Context, "(s:)IntField"), VValue::FromInt32(IntField));
+	return Struct;
+}
+
+AUTORTFM_DISABLE VValue LoadStructField(FRunningContext Context, VValueObject& Struct, const char* FieldName)
+{
+	FOpResult Result = Struct.LoadField(Context, VUniqueString::New(Context, FieldName));
+	check(Result.IsReturn());
+	return Result.Value.Follow();
+}
+
+AUTORTFM_DISABLE VMap& CreateMapOfOneEntry(FRunningContext Context, VValue Key, VValue Value)
+{
+	TArray<TPair<VValue, VValue>> Pairs = {
+		{Key, Value}
+    };
+	return VMapBase::New<VMap>(Context, Pairs.Num(), [&](uint32 I) { return Pairs[I]; }).StaticCast<VMap>();
+}
+#endif // !UE_WITH_CONSTINIT_UOBJECT
+
 } // namespace SerializerTest
 
 void FVerseVMSerializationTestFixture::Define()
@@ -1174,6 +1268,110 @@ void FVerseVMSerializationTestFixture::Define()
 
 				SerializerTest::TestUObjectSerialization(Context, []() { return VValue(); });
 			});
+		});
+	});
+
+	Describe("Reference-replacing archives", [this]() FORCENOINLINE {
+		It("replaces an object reference held by a struct field", [this]() FORCENOINLINE {
+			WithRunningContextAndFrankenGC([this](FRunningContext Context) FORCENOINLINE {
+				SerializerTest::FReplaceReferencesTestObjects Objects;
+				VValueObject& Struct = SerializerTest::CreateStructWithObjectField(Context, Objects.Old, 42);
+				Objects.Holder->RestValue.Set(Context, VValue(Struct));
+
+				SerializerTest::ReplaceObjectReferences(Objects.Holder, Objects.Old, Objects.New);
+
+				VValue ObjectField = SerializerTest::LoadStructField(Context, Struct, "(s:)ObjectField");
+				TestTrue("Object field is still an object", ObjectField.IsUObject());
+				TestTrue("Object field holds the replacement", ObjectField.ExtractUObject() == Objects.New);
+				VValue IntField = SerializerTest::LoadStructField(Context, Struct, "(s:)IntField");
+				TestTrue("Int field is unchanged", IntField.IsInt32() && IntField.AsInt32() == 42);
+
+				Objects.Holder->RestValue.Set(Context, VValue());
+			});
+			SerializerTest::ForceGC();
+		});
+
+		It("replaces an object reference held by a map value", [this]() FORCENOINLINE {
+			WithRunningContextAndFrankenGC([this](FRunningContext Context) FORCENOINLINE {
+				SerializerTest::FReplaceReferencesTestObjects Objects;
+				VMap& Map = SerializerTest::CreateMapOfOneEntry(Context, VValue(VInt(1)), VValue(Objects.Old));
+				Objects.Holder->RestValue.Set(Context, VValue(Map));
+
+				SerializerTest::ReplaceObjectReferences(Objects.Holder, Objects.Old, Objects.New);
+
+				TestEqual("Map size is unchanged", Map.Num(), 1u);
+				VValue Value = Map.Find(Context, VValue(VInt(1)));
+				TestTrue("Map value is an object", Value.IsUObject());
+				TestTrue("Map value holds the replacement", Value.ExtractUObject() == Objects.New);
+
+				Objects.Holder->RestValue.Set(Context, VValue());
+			});
+			SerializerTest::ForceGC();
+		});
+
+		It("ensures and leaves a map key unchanged when the archive replaces it", [this]() FORCENOINLINE {
+			// Replacing a key would change its hash, so keys are not written back. The value in the same entry still is.
+			WithRunningContextAndFrankenGC([this](FRunningContext Context) FORCENOINLINE {
+				SerializerTest::FReplaceReferencesTestObjects Objects;
+				VMap& Map = SerializerTest::CreateMapOfOneEntry(Context, VValue(Objects.Old), VValue(Objects.Old));
+				Objects.Holder->RestValue.Set(Context, VValue(Map));
+
+				{
+					// Re-arm ensures so the expected one fires even if this test already ran in this process, and keep a
+					// handled ensure from breaking into an attached debugger.
+					ResetEnsureState();
+					IConsoleVariable* EnsureBreakCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("core.EnsureBreakEnabled"));
+					const bool bEnsureBreakEnabled = EnsureBreakCVar && EnsureBreakCVar->GetBool();
+					if (EnsureBreakCVar)
+					{
+						EnsureBreakCVar->Set(false);
+					}
+
+					{
+						// Captures the expected ensure, so it isn't counted as a failure by the test program.
+						FEnsureScope EnsureScope([](const FEnsureHandlerArgs& Args) {
+							return Args.Message && FCString::Strstr(Args.Message, TEXT("replaced a Verse map key"));
+						});
+						SerializerTest::ReplaceObjectReferences(Objects.Holder, Objects.Old, Objects.New);
+#if DO_ENSURE
+						TestEqual("Replacing a map key ensures", EnsureScope.GetCount(), 1);
+#endif
+					}
+
+					if (EnsureBreakCVar)
+					{
+						EnsureBreakCVar->Set(bEnsureBreakEnabled);
+					}
+				}
+
+				TestEqual("Map size is unchanged", Map.Num(), 1u);
+				TestTrue("Stored key is unchanged", Map.GetKey(0).ExtractUObject() == Objects.Old);
+				VValue OldKeyLookup = Map.Find(Context, VValue(Objects.Old));
+				TestTrue("Lookup by the original key finds the entry", OldKeyLookup.IsUObject());
+				TestTrue("Value in the same entry holds the replacement", OldKeyLookup.ExtractUObject() == Objects.New);
+				VValue NewKeyLookup = Map.Find(Context, VValue(Objects.New));
+				TestTrue("Lookup by the replacement key finds nothing", NewKeyLookup.IsUninitialized());
+
+				Objects.Holder->RestValue.Set(Context, VValue());
+			});
+			SerializerTest::ForceGC();
+		});
+
+		It("replaces an object reference held by an array element", [this]() FORCENOINLINE {
+			WithRunningContextAndFrankenGC([this](FRunningContext Context) FORCENOINLINE {
+				SerializerTest::FReplaceReferencesTestObjects Objects;
+				VArray& Array = VArray::New(Context, {VValue::FromInt32(7), VValue(Objects.Old)});
+				Objects.Holder->RestValue.Set(Context, VValue(Array));
+
+				SerializerTest::ReplaceObjectReferences(Objects.Holder, Objects.Old, Objects.New);
+
+				TestEqual("Array size is unchanged", Array.Num(), 2u);
+				TestTrue("Non-object element is unchanged", Array.GetValue(0).IsInt32() && Array.GetValue(0).AsInt32() == 7);
+				TestTrue("Object element holds the replacement", Array.GetValue(1).ExtractUObject() == Objects.New);
+
+				Objects.Holder->RestValue.Set(Context, VValue());
+			});
+			SerializerTest::ForceGC();
 		});
 	});
 #endif // !UE_WITH_CONSTINIT_UOBJECT
