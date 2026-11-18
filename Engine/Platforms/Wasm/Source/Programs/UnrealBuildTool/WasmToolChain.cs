@@ -148,12 +148,12 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// UBA stores the objects it runs compressed (bStoreObjFilesCompressed, Target.bAllowUbaCompression) only on a Windows
-		/// host: there, Wasm compiles stay out of UBA (CompileCPPFile). Elsewhere it never compresses: the POSIX detours'
-		/// CouldBeCompressedFile returns false, and every session, cache and storage path also requires
-		/// GlobalRules::FileCanBeCompressed, which is false off Windows (UbaApplicationRules.cpp)
+		/// With UBA object compression on (bStoreObjFilesCompressed, Target.bAllowUbaCompression), Wasm compiles stay out of UBA on
+		/// every host (CompileCPPFile): wasm-ld reads the objects outside UBA and cannot read UBA's compressed ones. This does not
+		/// depend on which hosts UBA compresses on today (it leaves Mac objects uncompressed), so a host that starts compressing
+		/// does not break the link
 		/// </summary>
-		bool bCompileOutsideUba => Target.bAllowUbaCompression && BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64;
+		bool bCompileOutsideUba => Target.bAllowUbaCompression;
 
 		/// <summary>Whether this build runs its actions through the UBA executor (-NoUBA or bAllowUBAExecutor=false turn it off)</summary>
 		static bool IsUbaExecutorAllowed()
