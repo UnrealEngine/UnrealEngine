@@ -321,7 +321,15 @@ void UTransformGizmo::SetupIndirectBehaviors()
 		MultiIndirectClickDragBehavior->EnableButton(EKeys::MiddleMouseButton);
 	}
 	MultiIndirectClickDragBehavior->EnableButton(EKeys::RightMouseButton);
-	MultiIndirectClickDragBehavior->ModifierCheckFunc = FInputDeviceState::IsCtrlKeyDown;
+	// Ctrl+Alt+LMB is the marquee chord -- only Ctrl without Alt should drag indirectly.
+	// Decided on the button press, so releasing Alt mid-marquee doesn't hand the drag over to the gizmo.
+	MultiIndirectClickDragBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InInputDeviceState)
+	{
+		const FMouseInputDeviceState& Mouse = InInputDeviceState.Mouse;
+		const bool bMiddlePressed = bSequentialIndirectAxesButtons && Mouse.Middle.bPressed;
+		const bool bButtonPressed = Mouse.Left.bPressed || bMiddlePressed || Mouse.Right.bPressed;
+		return bButtonPressed && FInputDeviceState::IsCtrlKeyDown(InInputDeviceState) && !FInputDeviceState::IsAltKeyDown(InInputDeviceState);
+	};
 	MultiIndirectClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& PressPos)
 	{
 		if (OnPreCanInteractDelegate.IsBound())
