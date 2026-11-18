@@ -54,6 +54,19 @@ struct FWasmPlatformMemory : public FGenericPlatformMemory
 	{
 		return 2 * 1024 * 1024;
 	}
+	/**
+	 * The same stop for an out-of-memory error with no allocation size: the graphics device reported it (the WebGPU RHI's
+	 * uncaptured out-of-memory error). It ends the page with "Ran out of memory: the graphics device reported it is out of
+	 * memory (no allocation size)." instead of a size of 0; the first-caller rule and the report are OnOutOfMemory's, and a
+	 * later caller of either prints the first error, this cause included.
+	 */
+	[[noreturn]] static CORE_API void OnGraphicsOutOfMemory();
+
+private:
+	/** OnOutOfMemory and OnGraphicsOutOfMemory: Cause is null for a sized error, else a static literal that is the whole message */
+	[[noreturn]] static void EndWithOutOfMemory(uint64 Size, uint32 Alignment, const char* Cause);
+
+public:
 
 	/**
 	 * WebAssembly has no virtual memory: a "reservation" is one aligned malloc of the whole size, and commit and decommit do
