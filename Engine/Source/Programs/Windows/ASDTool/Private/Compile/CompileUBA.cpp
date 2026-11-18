@@ -11,6 +11,9 @@
 #include "HAL/PlatformProcess.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 #include "Misc/Paths.h"
 #include "Async/Future.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -101,20 +104,77 @@ struct FUbaDispatchState
 	UE::Tasks::FTaskEvent SubmittedAndComplete{TEXT("ASD UBA submission sealed and drained")};
 };
 
+static FString QuoteCommandLineArgument(const FString& Argument)
+{
+	FString Quoted(TEXT("\""));
+	int32 BackslashCount = 0;
+	for (TCHAR Character : Argument)
+	{
+		if (Character == TEXT('\\'))
+		{
+			++BackslashCount;
+			continue;
+		}
+
+		const int32 EscapedBackslashCount = Character == TEXT('"') ? BackslashCount * 2 + 1 : BackslashCount;
+		for (int32 Index = 0; Index < EscapedBackslashCount; ++Index)
+		{
+			Quoted.AppendChar(TEXT('\\'));
+		}
+		Quoted.AppendChar(Character);
+		BackslashCount = 0;
+	}
+	for (int32 Index = 0; Index < BackslashCount * 2; ++Index)
+	{
+		Quoted.AppendChar(TEXT('\\'));
+	}
+	Quoted.AppendChar(TEXT('"'));
+	return Quoted;
+}
+
 static FString BuildCompileArgs(const FString& SODBPath, const FUbaBatch& Batch,
 	const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& Common, bool bSubset)
 {
 	FString Args = FString::Printf(
-		TEXT("compileworker -traceautostart=0 -notracethreading -SODBPath=\"%s\" -OutputPath=\"%s\" -Plugin=\"%s\" -AdapterFamily=\"%s\" -ABI=%llu -Name=\"%s\" -ExeFilename=\"%s\" -AppVersion=%llu -Engine=\"%s\" -EngineVersion=%llu -RequestId=\"%s\" -BatchId=\"%s\""),
-		*SODBPath, *Batch.OutputPath, *Job.PluginDLL, *Job.AdapterFamily, Job.ABI,
-		*Common.AppName, *Common.ExeFilename, Common.AppVersion, *Common.EngineName, Common.EngineVersion,
-		*Batch.RequestId, *Batch.BatchId);
+		TEXT("compileworker -traceautostart=0 -notracethreading -SODBPath=%s -OutputPath=%s -Plugin=%s -AdapterFamily=%s -ABI=%llu -Name=%s -ExeFilename=%s -AppVersion=%llu -Engine=%s -EngineVersion=%llu -RequestId=%s -BatchId=%s"),
+		*QuoteCommandLineArgument(SODBPath), *QuoteCommandLineArgument(Batch.OutputPath),
+		*QuoteCommandLineArgument(Job.PluginDLL), *QuoteCommandLineArgument(Job.AdapterFamily), Job.ABI,
+		*QuoteCommandLineArgument(Common.AppName), *QuoteCommandLineArgument(Common.ExeFilename), Common.AppVersion,
+		*QuoteCommandLineArgument(Common.EngineName), Common.EngineVersion,
+		*QuoteCommandLineArgument(Batch.RequestId), *QuoteCommandLineArgument(Batch.BatchId));
 	if (bSubset)
 	{
-		Args += FString::Printf(TEXT(" -SelectionPath=\"%s\""), *Batch.Command.InputFileName);
+		Args += FString::Printf(TEXT(" -SelectionPath=%s"), *QuoteCommandLineArgument(Batch.Command.InputFileName));
 	}
 	return Args;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FASDUBACommandLineEscapingTest, "System.ASD.UBA.CommandLineEscaping",
+	EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+
+bool FASDUBACommandLineEscapingTest::RunTest(const FString& Parameters)
+{
+	FString Input = TEXT("Game");
+	Input.AppendChar(TEXT('\\'));
+	Input.AppendChar(TEXT('"'));
+	Input += TEXT(" -CmdLineFile=secrets.txt");
+
+	FString Expected = TEXT("\"Game");
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		Expected.AppendChar(TEXT('\\'));
+	}
+	Expected += TEXT("\" -CmdLineFile=secrets.txt\"");
+	TestEqual(TEXT("Embedded quotes cannot terminate the worker argument"), QuoteCommandLineArgument(Input), Expected);
+
+	FString TrailingBackslash = TEXT("path");
+	TrailingBackslash.AppendChar(TEXT('\\'));
+	Expected = TEXT("\"path\\\\\"");
+	TestEqual(TEXT("Trailing backslashes cannot escape the closing quote"), QuoteCommandLineArgument(TrailingBackslash), Expected);
+	return true;
+}
+#endif
 
 static bool PrepareBatches(FUbaDispatchState& State, const TArray<FSODBEntry>& Entries,
 	TConstArrayView<int32> Indices, const FSharedSODBSplit& Split,

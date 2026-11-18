@@ -134,6 +134,9 @@ public:
 	/** Returns whether the request is considered successful or not. */
 	UE_API bool IsOk() const;
 
+	/** True only for a completed GET returning HTTP 404 with S3's NoSuchKey error. */
+	UE_API bool IsMissingObject() const;
+
 	/** Opaque ETag from the final response, including quotes; empty if absent or transport failed. */
 	const FString& GetETag() const
 	{

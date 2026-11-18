@@ -19,6 +19,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
+#include "Misc/StringBuilder.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -119,6 +120,8 @@ static void PrintDownloadManifestUsage()
 	UE_LOGF(LogASDTool, Display, "    -CredentialsFile=<path>     AWS shared-credentials file");
 	UE_LOGF(LogASDTool, Display, "    -CredentialsProfile=<name>  Profile in the credentials file");
 	UE_LOGF(LogASDTool, Display, "    -OutputFile=<path>          Local output manifest path");
+	UE_LOGF(LogASDTool, Display, "Optional:");
+	UE_LOGF(LogASDTool, Display, "    -AllowMissing              Write JSON null if S3 confirms no manifest exists");
 }
 
 struct FDownloadManifestArgs
@@ -129,6 +132,7 @@ struct FDownloadManifestArgs
 	FString CredentialsFile;
 	FString CredentialsProfile;
 	FString OutputFile;
+	bool bAllowMissing = false;
 };
 
 static bool ParseDownloadManifestArgs(const TCHAR* CmdLine, FDownloadManifestArgs& OutArgs)
@@ -139,6 +143,7 @@ static bool ParseDownloadManifestArgs(const TCHAR* CmdLine, FDownloadManifestArg
 	FParse::Value(CmdLine, TEXT("-CredentialsFile="),    OutArgs.CredentialsFile);
 	FParse::Value(CmdLine, TEXT("-CredentialsProfile="), OutArgs.CredentialsProfile);
 	FParse::Value(CmdLine, TEXT("-OutputFile="),         OutArgs.OutputFile);
+	OutArgs.bAllowMissing = FParse::Param(CmdLine, TEXT("AllowMissing"));
 
 	// Same normalization as uploadpsdbs, so both commands address the same manifest key.
 	OutArgs.UploadPath.RemoveFromStart(TEXT("/"));
@@ -184,15 +189,33 @@ int32 DownloadManifest()
 	UE::FS3Client Client(Config, Credentials);
 
 	const FString ManifestKey = Args.UploadPath / TEXT("manifest.json");
-	FS3ObjectData ManifestObject;
-	FString ReadError;
-	if (!ReadS3Object(Client, Args.Bucket, ManifestKey, ManifestObject, ReadError))
+	const UE::FS3GetObjectResponse Response = Client.GetObject(UE::FS3GetObjectRequest
 	{
-		UE_LOGF(LogASDTool, Error, "downloadmanifest: failed to read 's3://%ls/%ls': %ls", *Args.Bucket, *ManifestKey, *ReadError);
+		.BucketName = Args.Bucket,
+		.Key = EncodeS3ObjectKeyForUrl(ManifestKey)
+	});
+	if (Args.bAllowMissing && Response.IsMissingObject())
+	{
+		// Persist confirmed absence; a missing local file must never imply an initial publication.
+		const uint8 MissingManifest[] = { 'n', 'u', 'l', 'l', '\n' };
+		if (!ASDCore::WriteBufferToFileAtomically(MissingManifest, Args.OutputFile))
+		{
+			UE_LOGF(LogASDTool, Error, "downloadmanifest: could not write missing-manifest result to '%ls'", *Args.OutputFile);
+			return 1;
+		}
+		UE_LOGF(LogASDTool, Display, "downloadmanifest: no manifest at 's3://%ls/%ls'; recorded initial publication in '%ls'",
+			*Args.Bucket, *ManifestKey, *Args.OutputFile);
+		return 0;
+	}
+	if (!Response.IsOk())
+	{
+		TStringBuilder<512> ReadError;
+		Response.GetErrorResponse(ReadError);
+		UE_LOGF(LogASDTool, Error, "downloadmanifest: failed to read 's3://%ls/%ls': %ls", *Args.Bucket, *ManifestKey, ReadError.ToString());
 		return 1;
 	}
 
-	const FSharedBuffer& Body = ManifestObject.Body;
+	const FSharedBuffer Body = Response.GetBody();
 	if (Body.GetSize() == 0 || Body.GetSize() > uint64(MAX_int32))
 	{
 		UE_LOGF(LogASDTool, Error, "downloadmanifest: 's3://%ls/%ls' has an invalid size (%llu bytes)",

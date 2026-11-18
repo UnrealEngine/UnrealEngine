@@ -574,7 +574,8 @@ namespace AutomationTool
 		/// <summary>
 		/// Downloads and validates the PSDB manifest published in S3, writing its bytes unchanged so the
 		/// update upload can compare them against the manifest in S3. Reads the origin, not the CDN.
-		/// Fails the build if the published manifest cannot be downloaded or validated.
+		/// Fails on download or validation errors. With allowMissing, a confirmed absent object is recorded
+		/// as JSON null; use ReadDownloadedManifest to resolve the result before compiling or publishing.
 		/// </summary>
 		/// <param name="bucket">S3 bucket the manifest is published to.</param>
 		/// <param name="uploadPath">S3 key prefix holding manifest.json.</param>
@@ -582,13 +583,15 @@ namespace AutomationTool
 		/// <param name="credentialsFile">AWS credentials file.</param>
 		/// <param name="credentialsProfile">AWS credentials profile.</param>
 		/// <param name="outputFile">Local file to write the manifest to.</param>
+		/// <param name="allowMissing">Record JSON null when S3 returns NoSuchKey, allowing initial publication.</param>
 		public static void DownloadManifest(
 			string bucket,
 			string uploadPath,
 			string region,
 			string credentialsFile,
 			string credentialsProfile,
-			FileReference outputFile)
+			FileReference outputFile,
+			bool allowMissing = false)
 		{
 			if (string.IsNullOrEmpty(bucket) || string.IsNullOrEmpty(region) || string.IsNullOrEmpty(uploadPath))
 			{
@@ -609,11 +612,37 @@ namespace AutomationTool
 				$"-CredentialsProfile={credentialsProfile}",
 				$"-OutputFile=\"{outputFile}\"",
 			};
-			RunAsdTool(args);
-			if (!FileReference.Exists(outputFile))
+			if (allowMissing)
 			{
-				throw new AutomationException("ASDTool downloadmanifest did not produce the required baseline manifest: {0}", outputFile);
+				args.Add("-AllowMissing");
 			}
+			RunAsdTool(args);
+			ReadDownloadedManifest(outputFile, allowMissing);
+		}
+
+		/// <summary>
+		/// Resolves a persisted download result to its unchanged manifest file, or null for confirmed
+		/// absence when allowMissing is true. A lost or invalid result always fails, including on node retries.
+		/// </summary>
+		public static FileReference ReadDownloadedManifest(FileReference outputFile, bool allowMissing = false)
+		{
+			try
+			{
+				using JsonDocument result = JsonDocument.Parse(FileReference.ReadAllText(outputFile));
+				if (result.RootElement.ValueKind == JsonValueKind.Object)
+				{
+					return outputFile;
+				}
+				if (allowMissing && result.RootElement.ValueKind == JsonValueKind.Null)
+				{
+					return null;
+				}
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+			{
+				throw new AutomationException(ex, "Missing or invalid ASD manifest fetch result {0}. Rerun the manifest fetch node: {1}", outputFile, ex.Message);
+			}
+			throw new AutomationException("Unexpected ASD manifest fetch result in {0}. Rerun the manifest fetch node.", outputFile);
 		}
 
 		/// <summary>

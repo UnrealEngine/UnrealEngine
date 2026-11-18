@@ -5,6 +5,11 @@
 #include "Utils/ASDD3D12Utils.h"
 #include "ShaderCodeArchive.h"
 
+namespace ASDCore
+{
+struct FApplicationDesc;
+}
+
 namespace ASDTool
 {
 
@@ -200,6 +205,9 @@ class FD3D12SODBFile : public ISODBFile
 {
 public:
 	~FD3D12SODBFile();
+
+	/** Read the stored identity through the D3D12 API without modifying the database. */
+	bool ReadApplicationDesc(ASDCore::FApplicationDesc& OutDesc, FString& OutError);
 
 	/** Set the factory to use. Must be called before Open(). */
 	void SetFactory(FSODBFactory* InFactory)

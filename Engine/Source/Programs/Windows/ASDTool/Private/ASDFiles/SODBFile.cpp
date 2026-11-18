@@ -3,6 +3,7 @@
 #include "SODBFile.h"
 #include "Commands/ASDToolCommands.h"   // LogASDTool
 #include "ASDCompression.h"
+#include "ASDUtils.h"
 #include "Utils/ASDToolUtil.h"
 #include "Utils/ASDSqlUtils.h"
 
@@ -373,6 +374,54 @@ bool FD3D12SODBFile::Open(const FString& Path, ESODBOpenMode Mode)
 
 	Database = Factory->CreateDatabase(Path, Mode == ESODBOpenMode::Read);
 	return Database != nullptr;
+}
+
+bool FD3D12SODBFile::ReadApplicationDesc(ASDCore::FApplicationDesc& OutDesc, FString& OutError)
+{
+	OutDesc = ASDCore::FApplicationDesc();
+	OutError.Reset();
+	if (!Database)
+	{
+		OutError = TEXT("Reading SODB identity requires an open database.");
+		return false;
+	}
+
+	struct FReadContext
+	{
+		ASDCore::FApplicationDesc Identity;
+		int32 NumDescriptions = 0;
+	};
+	FReadContext Context;
+	const HRESULT Result = Database->GetApplicationDesc(
+		[](const D3D12_APPLICATION_DESC* Description, void* UserContext)
+		{
+			FReadContext& ReadContext = *static_cast<FReadContext*>(UserContext);
+			++ReadContext.NumDescriptions;
+			if (Description)
+			{
+				// The API owns the descriptor strings; copy them before the callback returns.
+				ReadContext.Identity.ExeFilename = Description->pExeFilename ? Description->pExeFilename : TEXT("");
+				ReadContext.Identity.AppName = Description->pName ? Description->pName : TEXT("");
+				ReadContext.Identity.EngineName = Description->pEngineName ? Description->pEngineName : TEXT("");
+				ReadContext.Identity.AppVersion = Description->Version.Version;
+				ReadContext.Identity.EngineVersion = Description->EngineVersion.Version;
+			}
+		}, &Context);
+	if (FAILED(Result))
+	{
+		OutError = FString::Printf(TEXT("Cannot read application identity from SODB '%s': 0x%08X."), *FilePath, Result);
+		return false;
+	}
+	if (Context.NumDescriptions != 1
+		|| Context.Identity.ExeFilename.TrimStartAndEnd().IsEmpty()
+		|| Context.Identity.AppName.TrimStartAndEnd().IsEmpty()
+		|| Context.Identity.EngineName.TrimStartAndEnd().IsEmpty())
+	{
+		OutError = FString::Printf(TEXT("SODB '%s' must contain one application identity with nonblank executable, application and engine names."), *FilePath);
+		return false;
+	}
+	OutDesc = MoveTemp(Context.Identity);
+	return true;
 }
 
 void FD3D12SODBFile::SetApplicationDesc(const D3D12_APPLICATION_DESC& AppDesc)

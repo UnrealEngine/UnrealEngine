@@ -6,6 +6,7 @@
 #include "Compile/CompilerContext.h"
 #include "Setup/ASDCompileJobList.h"
 #include "Utils/ASDToolUtil.h"
+#include "ASDFiles/SODBFile.h"
 #include "CompileDiscovery.h"
 #include "CompileInputs.h"
 #include "CompileProfile.h"
@@ -944,6 +945,46 @@ static bool ShouldCompilePlugin(const FCompilerPlugin& Plugin, const TOptional<F
 		&& Profile->DriverVersionList.Contains(Plugin.CompilerVersion);
 }
 
+bool ResolveCompileApplicationDesc(
+	const FString& SODBPath,
+	const FIoHash& SODBId,
+	const ASDCore::FASDPSDBManifest* Baseline,
+	const FString& ExePath,
+	FApplicationDesc& OutDesc,
+	FString& OutError)
+{
+	OutDesc = FApplicationDesc();
+	OutError.Reset();
+	if (Baseline && Baseline->SODBId == SODBId)
+	{
+		OutDesc = Baseline->Identity;
+	}
+	else
+	{
+		FSODBFactory Factory;
+		if (!Factory.Initialize())
+		{
+			OutError = TEXT("Cannot initialize D3D12 to read the original SODB application identity.");
+			return false;
+		}
+		FD3D12SODBFile SODB;
+		SODB.SetFactory(&Factory);
+		if (!SODB.Open(SODBPath, ESODBOpenMode::Read))
+		{
+			OutError = FString::Printf(TEXT("Cannot open SODB '%s' to read the original application identity."), *SODBPath);
+			return false;
+		}
+		if (!SODB.ReadApplicationDesc(OutDesc, OutError))
+		{
+			return false;
+		}
+		UE_LOGF(LogASDTool, Display, "Using SODB identity: app='%ls', exe='%ls', engine='%ls', appVersion=%llu, engineVersion=%llu",
+			*OutDesc.AppName, *OutDesc.ExeFilename, *OutDesc.EngineName, OutDesc.AppVersion, OutDesc.EngineVersion);
+	}
+	OutDesc.ExePath = ExePath;
+	return true;
+}
+
 bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJobList& OutJobList, FASDPublishPlan& OutPlan, FString& OutError)
 {
 	// Phase 1 -- resolve profile, discover plugins, collect SODB files.
@@ -1025,13 +1066,11 @@ bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJo
 		}
 	}
 
-	// A same-SODB update keeps the baseline identity so compile identity stays consistent across
-	// incremental runs. ExePath is not serialized in the manifest; retain the caller's local path.
-	FApplicationDesc AppDesc = EffectiveSetup.AppDesc;
-	if (Baseline.IsSet() && Baseline->SODBId == SODBId)
+	// Resolve before hashing compile inputs or querying driver profiles; the tool may be from a later build.
+	FApplicationDesc AppDesc;
+	if (!ResolveCompileApplicationDesc(SODBFiles[0], SODBId, Baseline.GetPtrOrNull(), EffectiveSetup.AppDesc.ExePath, AppDesc, OutError))
 	{
-		AppDesc = Baseline->Identity;
-		AppDesc.ExePath = EffectiveSetup.AppDesc.ExePath;
+		return false;
 	}
 
 	TArray<FASDPublishPlanGroup> Groups;

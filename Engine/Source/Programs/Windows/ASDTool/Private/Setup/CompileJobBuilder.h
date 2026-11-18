@@ -23,7 +23,7 @@ struct FBuildCompileJobListParams
 	// Preview plugin folders, each holding the vendor's D3D12StateObjectCompilerPlugin.json; compiled instead of the store.
 	TArray<FString> PreviewPluginDirs;
 
-	// Application identity for initial/replacement compiles; same-SODB updates reuse the baseline identity.
+	// Caller context. Stored SODB/baseline identity is authoritative; only the local ExePath is retained.
 	ASDCore::FApplicationDesc AppDesc;
 
 	FString AdapterFamily;        // Single-family override (bypasses the profile); empty = all
@@ -49,6 +49,16 @@ bool BuildCompileJobList(
 	const FBuildCompileJobListParams& Params,
 	ASDCore::FASDCompileJobList& OutJobList,
 	FASDPublishPlan& OutPlan,
+	FString& OutError);
+
+/** Use the same-SODB baseline identity, or read the original identity from the uncompressed SODB.
+ *  The caller supplies only the machine-local ExePath. Missing SODB identity is fatal. */
+bool ResolveCompileApplicationDesc(
+	const FString& SODBPath,
+	const FIoHash& SODBId,
+	const ASDCore::FASDPSDBManifest* Baseline,
+	const FString& ExePath,
+	ASDCore::FApplicationDesc& OutDesc,
 	FString& OutError);
 
 bool ApplyCompileProfile(

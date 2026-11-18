@@ -490,6 +490,39 @@ bool FS3Response::IsOk() const
 	return ApiStatusCode == CURLE_OK && HttpStatusCode > 199 && HttpStatusCode < 299;
 }
 
+bool FS3Response::IsMissingObject() const
+{
+	if (ApiStatusCode != CURLE_OK || HttpStatusCode != 404)
+	{
+		return false;
+	}
+
+	FString XmlResponse = ToString();
+	XmlResponse.TrimStartInline();
+	if (XmlResponse.StartsWith(TEXT("<?xml")))
+	{
+		const int32 DeclarationEnd = XmlResponse.Find(TEXT("?>"));
+		if (DeclarationEnd == INDEX_NONE)
+		{
+			return false;
+		}
+		// FXmlFile drops the entire declaration line, including an Error element on that line.
+		XmlResponse.RightChopInline(DeclarationEnd + 2);
+	}
+	FXmlFile XmlFile;
+	if (!XmlFile.LoadFile(XmlResponse, EConstructMethod::ConstructFromBuffer))
+	{
+		return false;
+	}
+	const FXmlNode* RootNode = XmlFile.GetRootNode();
+	if (!RootNode || RootNode->GetTag() != TEXT("Error"))
+	{
+		return false;
+	}
+	const FXmlNode* CodeNode = RootNode->FindChildNode(TEXT("Code"));
+	return CodeNode && CodeNode->GetContent() == TEXT("NoSuchKey");
+}
+
 FSharedBuffer FS3Response::GetBody() const
 {
 	return Body;
