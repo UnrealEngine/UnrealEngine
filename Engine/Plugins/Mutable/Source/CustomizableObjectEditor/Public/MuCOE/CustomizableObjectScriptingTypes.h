@@ -460,6 +460,59 @@ struct FCustomizableObjectScriptingObjectInfo
 	TArray<FCustomizableObjectScriptingStateInfo> States;
 };
 
+/** An input or output of a macro: a pin of the macro's instance nodes, and of the macro graph's Inputs or Outputs node. */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectScriptingMacroVariableInfo
+{
+	GENERATED_BODY()
+
+	/** Unique among the macro's inputs, and among its outputs: an input and an output can have the same Name. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString Name;
+
+	/** "Input" or "Output". */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString Direction;
+
+	/** Pin type, as AddMacroVariable takes it, e.g. "mesh". */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FName PinType;
+};
+
+/** A macro of a Macro Library: a reusable graph, used in Customizable Objects through Macro Instance nodes. */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectScriptingMacroInfo
+{
+	GENERATED_BODY()
+
+	/** Unique within its library, ignoring case. The macro functions address it by Name. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString Name;
+
+	/** As the Macro Library editor shows and edits it; set with SetMacroProperties. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString Description;
+
+	/** In the order of the instance nodes' input pins. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FCustomizableObjectScriptingMacroVariableInfo> Inputs;
+
+	/** In the order of the instance nodes' output pins. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FCustomizableObjectScriptingMacroVariableInfo> Outputs;
+};
+
+/** A Macro Library and its macros. */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectScriptingMacroLibraryInfo
+{
+	GENERATED_BODY()
+
+	/** In the order of the Macro Library editor's list. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FCustomizableObjectScriptingMacroInfo> Macros;
+};
+
 /** The outcome of compiling a Customizable Object. */
 USTRUCT(BlueprintType)
 struct FCustomizableObjectScriptingCompileResult

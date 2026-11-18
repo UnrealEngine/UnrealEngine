@@ -22,7 +22,7 @@ class UMutableGraphEditingSkill : public UAgentSkill
 public:
 	UMutableGraphEditingSkill()
 	{
-		Description = TEXT("Creating, deleting or editing a Mutable Customizable Object (CO) and its graph: nodes, pins, parameters, UV layouts, child objects and compilation.");
+		Description = TEXT("Creating, deleting or editing a Mutable Customizable Object (CO) and its graph: nodes, pins, parameters, UV layouts, child objects and compilation; and Macro Libraries.");
 	}
 
 protected:
@@ -96,6 +96,14 @@ protected:
 		Prompt += TEXT("    the left of them, and explain a single node with SetNodeComment. Comment boxes are not UCustomizableObjectNode types:\n");
 		Prompt += TEXT("    AddNode does not create them. Change a box's size (NodeWidth, NodeHeight), color, font size, bubble or move mode\n");
 		Prompt += TEXT("    with SetNodeProperties, like any node's properties.\n");
+		Prompt += TEXT("  - Macro Libraries hold macros: reusable graphs whose inputs and outputs (variables) are the pins of the Macro Instance\n");
+		Prompt += TEXT("    nodes that use them. Create one with CreateMacroLibrary, read it with GetMacroLibraryInfo, and edit its macros by Name\n");
+		Prompt += TEXT("    with AddMacro, RemoveMacro and SetMacroProperties, and their variables with AddMacroVariable, RemoveMacroVariable and\n");
+		Prompt += TEXT("    SetMacroVariableProperties. Names are unique: a macro's within its library, a variable's among its macro's inputs, or\n");
+		Prompt += TEXT("    among its outputs. A variable's pin type is one of those the errors list (e.g. \"mesh\").\n");
+		Prompt += TEXT("    Edit a macro's graph with the same graph functions, passing the macro (GetMacro) instead\n");
+		Prompt += TEXT("    of an object: its Inputs and Outputs nodes, which cannot be removed, have a pin for each variable.\n");
+		Prompt += TEXT("    Refer to a macro by its Name, as a Macro Instance's ParentMacro too; the Macro handle is only for the graph functions.\n");
 		Prompt += TEXT("  - Nothing is saved: tell the user to save the assets when the work is done.\n\n");
 
 		Prompt += TEXT("Node types the graph editor's context menu offers, by menu category:\n");

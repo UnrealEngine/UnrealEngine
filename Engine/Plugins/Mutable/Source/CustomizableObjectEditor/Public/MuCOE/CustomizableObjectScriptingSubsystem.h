@@ -26,6 +26,8 @@
 class UAnimInstance;
 class UCustomizableObject;
 class UCustomizableObjectInstance;
+class UCustomizableObjectMacro;
+class UCustomizableObjectMacroLibrary;
 class UMaterialInterface;
 class USkeletalMesh;
 class USkeletalMeshComponent;
@@ -38,7 +40,7 @@ namespace UE::Toolset { class FToolsetRegistration; }
 // toolset off; Python can still call the functions.
 
 /**
- * Creates, edits, inspects and compiles Customizable Objects and their graphs.
+ * Creates, edits, inspects and compiles Customizable Objects and their graphs, and creates and edits Macro Libraries.
  *
  * A Customizable Object graph flows into its base Object node, which cannot be removed: component nodes link to its
  * Components pin. A child Customizable Object is attached to a Group node of its parent's graph.
@@ -49,6 +51,8 @@ namespace UE::Toolset { class FToolsetRegistration; }
  * are one type with a property preset: a switch is a UCONodeSwitch with a PinType, a boolean AND or OR a UCONodeBoolLogicOp
  * with an Operation.
  *
+ * The graph functions take a Customizable Object, or a macro of a Macro Library (GetMacro), whose graph they edit.
+ *
  * Nodes and pins are addressed by name, as the functions return them:
  * - Node: the node's name, e.g. "CustomizableObjectNodeObject_0", not its title
  * - Pin:  "NodeName.PinName", e.g. "CustomizableObjectNodeObject_0.Components"; the pin's display name is also accepted.
@@ -58,6 +62,7 @@ namespace UE::Toolset { class FToolsetRegistration; }
  *
  * Node types are node class names from ListNodeTypes, e.g. "UCustomizableObjectNodeFloatParameter".
  * Values are in Unreal text export format, e.g. "0.5", "(R=1,G=0,B=0,A=1)" or "/Game/Meshes/SKM_Body.SKM_Body".
+ * A macro (a Macro Instance node's ParentMacro) is given and returned by its Name, in the node's ParentMacroLibrary.
  * Asset paths may be content browser virtual paths (e.g. "/All/Game/...").
  * The object's own settings (compile options...) are GetCustomizableObjectInfo's Properties, set with SetCustomizableObjectProperties.
  * UV layouts are read with GetLayoutInfo and GetLayoutUVInfo, and edited with SetLayoutProperties and the layout block functions.
@@ -168,6 +173,95 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
 	UE_API UCustomizableObjectScriptingCompileAsyncResult* CompileCustomizableObject(UCustomizableObject* Object, bool bGatherReferences = false);
 
+	// Macro Libraries
+
+	/**
+	 * Creates a Macro Library asset holding one macro, with an empty graph and no inputs or outputs.
+	 * @param AssetPath Path of the new asset, e.g. "/Game/Macros/ML_Body".
+	 * @param MacroName Name of its macro.
+	 * @param bMakeUniqueName If an asset exists at AssetPath, create the new one next to it with a free name, as for
+	 *                        CreateCustomizableObject, rather than fail.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API UCustomizableObjectMacroLibrary* CreateMacroLibrary(const FString& AssetPath, const FString& MacroName, bool bMakeUniqueName = false);
+
+	/**
+	 * Returns the macros of a Macro Library, with their inputs and outputs.
+	 * @param MacroLibrary The Macro Library to read.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API FCustomizableObjectScriptingMacroLibraryInfo GetMacroLibraryInfo(UCustomizableObjectMacroLibrary* MacroLibrary);
+
+	/**
+	 * Returns a macro of a Macro Library, to pass to the graph functions to edit its graph, as a Customizable Object is passed.
+	 * @param MacroLibrary The Macro Library to read.
+	 * @param MacroName Name of the macro.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API UCustomizableObjectMacro* GetMacro(UCustomizableObjectMacroLibrary* MacroLibrary, const FString& MacroName);
+
+	/**
+	 * Adds a macro to a Macro Library, with an empty graph and no inputs or outputs, as one undo step.
+	 * @param MacroLibrary The Macro Library to edit.
+	 * @param MacroName Name of the new macro, unique as FCustomizableObjectScriptingMacroInfo::Name states.
+	 * @return The macro.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API FCustomizableObjectScriptingMacroInfo AddMacro(UCustomizableObjectMacroLibrary* MacroLibrary, const FString& MacroName);
+
+	/**
+	 * Removes a macro from a Macro Library, as one undo step. Closes the library's open editors. Macro Instance nodes using it
+	 * are left without a macro, as when the Macro Library editor removes it.
+	 * @param MacroLibrary The Macro Library to edit.
+	 * @param MacroName Name of the macro.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void RemoveMacro(UCustomizableObjectMacroLibrary* MacroLibrary, const FString& MacroName);
+
+	/**
+	 * Sets settings of a macro, as one undo step. Nothing is set if any setting cannot be.
+	 * @param MacroLibrary The Macro Library to edit.
+	 * @param MacroName Name of the macro.
+	 * @param Properties Setting to value: "Name" (as for AddMacro) or "Description".
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetMacroProperties(UCustomizableObjectMacroLibrary* MacroLibrary, const FString& MacroName, const TMap<FString, FString>& Properties);
+
+	/**
+	 * Adds an input or an output to a macro, as one undo step.
+	 * @param MacroLibrary The Macro Library to edit.
+	 * @param MacroName Name of the macro.
+	 * @param VariableName Name of the new variable, unique as FCustomizableObjectScriptingMacroVariableInfo::Name states.
+	 * @param Direction "Input" or "Output".
+	 * @param PinType Pin type, e.g. "mesh": one of those the Macro Library editor offers for a variable.
+	 * @return The variable.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API FCustomizableObjectScriptingMacroVariableInfo AddMacroVariable(UCustomizableObjectMacroLibrary* MacroLibrary, const FString& MacroName, const FString& VariableName, const FString& Direction, FName PinType);
+
+	/**
+	 * Removes an input or an output of a macro, as one undo step. The links of its pins in the macro's graph and in its loaded
+	 * Macro Instance nodes are removed.
+	 * @param MacroLibrary The Macro Library to edit.
+	 * @param MacroName Name of the macro.
+	 * @param VariableName Name of the variable.
+	 * @param Direction "Input" or "Output". Can be left empty unless the macro has an input and an output with that name.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void RemoveMacroVariable(UCustomizableObjectMacroLibrary* MacroLibrary, const FString& MacroName, const FString& VariableName, const FString& Direction = TEXT(""));
+
+	/**
+	 * Sets settings of an input or an output of a macro, as one undo step. Nothing is set if any setting cannot be.
+	 * @param MacroLibrary The Macro Library to edit.
+	 * @param MacroName Name of the macro.
+	 * @param VariableName Name of the variable.
+	 * @param Properties Setting to value: "Name" (as for AddMacroVariable) or "PinType" (as for AddMacroVariable; linked pins
+	 *                   become orphan pins, with their links, as in the Macro Library editor).
+	 * @param Direction "Input" or "Output". Can be left empty unless the macro has an input and an output with that name.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetMacroVariableProperties(UCustomizableObjectMacroLibrary* MacroLibrary, const FString& MacroName, const FString& VariableName, const TMap<FString, FString>& Properties, const FString& Direction = TEXT(""));
+
 	// Discovery
 
 	/**
@@ -191,36 +285,36 @@ public:
 	// Graph
 
 	/**
-	 * Returns the nodes of a Customizable Object graph, with their pins, and its links.
-	 * @param Object The Customizable Object to read.
+	 * Returns the nodes of the graph of a Customizable Object or macro, with their pins, and its links.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to read.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
-	UE_API FCustomizableObjectScriptingGraphInfo GetGraphInfo(UCustomizableObject* Object);
+	UE_API FCustomizableObjectScriptingGraphInfo GetGraphInfo(UObject* ObjectOrMacro);
 
 	// Nodes
 
 	/**
 	 * Returns a node with its pins, their links, and its settable properties.
-	 * @param Object The Customizable Object to read.
-	 * @param NodeName Name of a node of Object, as GetGraphInfo returns it (e.g. "CustomizableObjectNodeFloatParameter_0"), not its title.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to read.
+	 * @param NodeName Name of a node of the graph, as GetGraphInfo returns it (e.g. "CustomizableObjectNodeFloatParameter_0"), not its title.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
-	UE_API FCustomizableObjectScriptingNodeInfo GetNodeInfo(UCustomizableObject* Object, const FString& NodeName);
+	UE_API FCustomizableObjectScriptingNodeInfo GetNodeInfo(UObject* ObjectOrMacro, const FString& NodeName);
 
 	/**
 	 * Adds a node.
-	 * @param Object The Customizable Object to edit.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
 	 * @param NodeType Node type from ListNodeTypes, e.g. "UCustomizableObjectNodeFloatParameter".
 	 * @param Properties Property name to value, set before the node builds its pins (e.g. a switch's pin type), as the
 	 *                   graph editor's context menu does. Nothing is added if any property cannot be set.
 	 *                   A value cannot reference an object private to another package (e.g. a subobject of another
 	 *                   Customizable Object), as the object could not be saved then, nor an asset the project's asset
-	 *                   reference policy does not let Object reference, as the editor's asset pickers would not offer it.
+	 *                   reference policy does not let its asset reference, as the editor's asset pickers would not offer it.
 	 * @param Position Graph editor position, layout only.
 	 * @return The node, with its pins and properties.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API FCustomizableObjectScriptingNodeInfo AddNode(UCustomizableObject* Object, const FString& NodeType, const TMap<FString, FString>& Properties, FVector2D Position);
+	UE_API FCustomizableObjectScriptingNodeInfo AddNode(UObject* ObjectOrMacro, const FString& NodeType, const TMap<FString, FString>& Properties, FVector2D Position);
 
 	/**
 	 * Sets properties of a node, as listed in its Properties, as one undo step. The node updates as when the details
@@ -230,39 +324,39 @@ public:
 	 * Also sets the settings of a comment box: NodeWidth, NodeHeight (at least 1), CommentColor, FontSize (1 to 1000),
 	 * bCommentBubbleVisible_InDetailsPanel ("Show Bubble When Zoomed"), bColorCommentBubble ("Color Bubble"), MoveMode
 	 * (GroupMovement moves the nodes inside the box with it, NoGroupMovement does not) and NodeDetails (its tooltip).
-	 * @param Object The Customizable Object to edit.
-	 * @param NodeName Name of a node or comment box of Object, as GetGraphInfo returns it.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
+	 * @param NodeName Name of a node or comment box of the graph, as GetGraphInfo returns it.
 	 * @param Properties Property name to value. A partial struct value (e.g. "(R=1)") only sets the fields it lists.
 	 *                   A value cannot reference an object private to another package, as for AddNode.
 	 * @return The node, with its updated pins.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API FCustomizableObjectScriptingNodeInfo SetNodeProperties(UCustomizableObject* Object, const FString& NodeName, const TMap<FString, FString>& Properties);
+	UE_API FCustomizableObjectScriptingNodeInfo SetNodeProperties(UObject* ObjectOrMacro, const FString& NodeName, const TMap<FString, FString>& Properties);
 
 	/**
 	 * Moves a node in the graph editor.
-	 * @param Object The Customizable Object to edit.
-	 * @param NodeName Name of a node or comment box of Object, as GetGraphInfo returns it.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
+	 * @param NodeName Name of a node or comment box of the graph, as GetGraphInfo returns it.
 	 * @param Position Graph editor position, layout only.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API void SetNodePosition(UCustomizableObject* Object, const FString& NodeName, FVector2D Position);
+	UE_API void SetNodePosition(UObject* ObjectOrMacro, const FString& NodeName, FVector2D Position);
 
 	/**
 	 * Sets the comment of a node: the text of a comment box, or the comment bubble shown above any other node.
-	 * @param Object The Customizable Object to edit.
-	 * @param NodeName Name of a node or comment box of Object, as GetGraphInfo returns it.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
+	 * @param NodeName Name of a node or comment box of the graph, as GetGraphInfo returns it.
 	 * @param Comment An empty comment removes the bubble.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API void SetNodeComment(UCustomizableObject* Object, const FString& NodeName, const FString& Comment);
+	UE_API void SetNodeComment(UObject* ObjectOrMacro, const FString& NodeName, const FString& Comment);
 
 	/**
 	 * Adds a comment box: a frame with a title, to group and describe the nodes inside it. It has no pins. Its other
 	 * settings (font size, bubble, move mode...) start as the graph editor's preferences set them; read them in its
 	 * Properties and change them, or its size and color, with SetNodeProperties. Move it with SetNodePosition, retitle it
 	 * with SetNodeComment, remove it with RemoveNodes.
-	 * @param Object The Customizable Object to edit.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
 	 * @param Comment Title of the box.
 	 * @param Position Graph editor position of its top left corner, layout only. To frame nodes, start about 50 above and
 	 *                 to the left of them.
@@ -271,65 +365,65 @@ public:
 	 * @return The comment box, with its properties.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API FCustomizableObjectScriptingNodeInfo AddComment(UCustomizableObject* Object, const FString& Comment, FVector2D Position, FVector2D Size, FLinearColor Color);
+	UE_API FCustomizableObjectScriptingNodeInfo AddComment(UObject* ObjectOrMacro, const FString& Comment, FVector2D Position, FVector2D Size, FLinearColor Color);
 
 	/**
 	 * Removes nodes and comment boxes, and their links, as the graph editor's Delete command does, as one undo step. Nothing
 	 * is removed if any node is not found or cannot be removed (bCanDelete false, e.g. the base Object node).
-	 * @param Object The Customizable Object to edit.
-	 * @param NodeNames Names of nodes or comment boxes of Object, as GetGraphInfo returns them.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
+	 * @param NodeNames Names of nodes or comment boxes of the graph, as GetGraphInfo returns them.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API void RemoveNodes(UCustomizableObject* Object, const TArray<FString>& NodeNames);
+	UE_API void RemoveNodes(UObject* ObjectOrMacro, const TArray<FString>& NodeNames);
 
 	// Pins
 
 	/**
 	 * Adds a pin to a node that has an "Add pin" button in the graph editor (bCanAddPin), as pressing it does: e.g. a LOD
 	 * input of a Skeletal Mesh Make node, or a morph input of a Mesh Morph Stack Definition node.
-	 * @param Object The Customizable Object to edit.
-	 * @param NodeName Name of a node of Object with bCanAddPin.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
+	 * @param NodeName Name of a node of the graph with bCanAddPin.
 	 * @return The pins added.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API TArray<FCustomizableObjectScriptingPinInfo> AddPin(UCustomizableObject* Object, const FString& NodeName);
+	UE_API TArray<FCustomizableObjectScriptingPinInfo> AddPin(UObject* ObjectOrMacro, const FString& NodeName);
 
 	/**
 	 * Removes a pin the node allows to remove (bCanRemove), as the graph editor's "Remove pin" menu entry does: usually a
 	 * pin added with AddPin. Some nodes keep at least one such pin, or refuse to remove a linked pin: remove the link first.
-	 * @param Object The Customizable Object to edit.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
 	 * @param PinPath Path of an input or output pin.
 	 * @param Direction "Input" or "Output". Required when the node has an input and an output pin of that name, which is
 	 *                  rejected as ambiguous otherwise; empty to find the pin in either direction.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API void RemovePin(UCustomizableObject* Object, const FString& PinPath, const FString& Direction = TEXT(""));
+	UE_API void RemovePin(UObject* ObjectOrMacro, const FString& PinPath, const FString& Direction = TEXT(""));
 
 	/**
 	 * Sets the name typed in a pin's name box in the graph editor (EditableName), for pins that have one (bCanRename): e.g.
 	 * the morph a Mesh Morph Stack Definition input applies. Its pin path does not change.
-	 * @param Object The Customizable Object to edit.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
 	 * @param PinPath Path of an input or output pin.
 	 * @param Name The name to type in the pin's name box.
 	 * @param Direction "Input" or "Output". Required when the node has an input and an output pin of that name, which is
 	 *                  rejected as ambiguous otherwise; empty to find the pin in either direction.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API void SetPinName(UCustomizableObject* Object, const FString& PinPath, const FString& Name, const FString& Direction = TEXT(""));
+	UE_API void SetPinName(UObject* ObjectOrMacro, const FString& PinPath, const FString& Name, const FString& Direction = TEXT(""));
 
 	/**
 	 * Sets settings of a pin, as listed in its Properties, as the node's Pin Viewer edits them, as one undo step: e.g. the
 	 * PinMode of a Mesh Section's texture pin ("Mutable" when Mutable must modify the texture, as images projected or added
 	 * by modifiers need), its UVLayoutMode or its ReferenceTexture. Some settings cannot change while the pin is linked
 	 * (e.g. PinMode): set them before linking. The node may rebuild its pins. Nothing is set if any setting cannot be.
-	 * @param Object The Customizable Object to edit.
-	 * @param PinPath Path of an input or output pin of Object: "NodeName.PinName".
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
+	 * @param PinPath Path of an input or output pin of the graph: "NodeName.PinName".
 	 * @param Properties Setting name to value, in the format of SetNodeProperties.
 	 * @param Direction "Input" or "Output", as for SetPinName.
 	 * @return The node, with its rebuilt pins.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API FCustomizableObjectScriptingNodeInfo SetPinProperties(UCustomizableObject* Object, const FString& PinPath, const TMap<FString, FString>& Properties, const FString& Direction = TEXT(""));
+	UE_API FCustomizableObjectScriptingNodeInfo SetPinProperties(UObject* ObjectOrMacro, const FString& PinPath, const TMap<FString, FString>& Properties, const FString& Direction = TEXT(""));
 
 	/**
 	 * Changes the type or subtype of a pin, as the "Pin Type" and "Pin Subtype" entries of the pin's context menu in the graph
@@ -338,8 +432,8 @@ public:
 	 * node (Overlay or Override). As in the graph editor, a linked pin cannot change its type, but can change its subtype. The
 	 * node rebuilds its pins, as one undo step: the pin may get other settings and another path. Nothing is set if any value
 	 * cannot be.
-	 * @param Object The Customizable Object to edit.
-	 * @param PinPath Path of an input or output pin of Object: "NodeName.PinName".
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
+	 * @param PinPath Path of an input or output pin of the graph: "NodeName.PinName".
 	 * @param PinType One of the pin's AllowedPinTypes, or None to keep its type.
 	 * @param PinSubType One of the pin's AllowedPinSubTypes, or None to keep its subtype. Checked against the pin before its
 	 *                   type changes.
@@ -347,18 +441,18 @@ public:
 	 * @return The node, with its rebuilt pins.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API FCustomizableObjectScriptingNodeInfo SetPinType(UCustomizableObject* Object, const FString& PinPath, FName PinType, FName PinSubType = NAME_None, const FString& Direction = TEXT(""));
+	UE_API FCustomizableObjectScriptingNodeInfo SetPinType(UObject* ObjectOrMacro, const FString& PinPath, FName PinType, FName PinSubType = NAME_None, const FString& Direction = TEXT(""));
 
 	/**
 	 * Hides or shows a pin, as the visibility box of the node's Pin Viewer does. Only unlinked pins of nodes with a Pin
 	 * Viewer can be hidden, and some nodes keep some pins visible; any pin can be shown.
-	 * @param Object The Customizable Object to edit.
-	 * @param PinPath Path of an input or output pin of Object: "NodeName.PinName".
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
+	 * @param PinPath Path of an input or output pin of the graph: "NodeName.PinName".
 	 * @param bHidden True to hide the pin, false to show it.
 	 * @param Direction "Input" or "Output", as for SetPinName.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API void SetPinHidden(UCustomizableObject* Object, const FString& PinPath, bool bHidden, const FString& Direction = TEXT(""));
+	UE_API void SetPinHidden(UObject* ObjectOrMacro, const FString& PinPath, bool bHidden, const FString& Direction = TEXT(""));
 
 	/**
 	 * Sets settings of a UV layout (its Properties), as its layout editor does, as one undo step: a mesh pin's layout, or a
@@ -367,53 +461,53 @@ public:
 	 * MaxGridSize. A new GridSize scales the blocks to keep covering the same UVs; one that would make two blocks without a
 	 * mask overlap that did not before is refused, as only the first would get the vertices of the shared cells. Blocks are
 	 * edited with the block functions. Nothing is set if any setting cannot be.
-	 * @param Object The Customizable Object to edit.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
 	 * @param NodeNameOrPinPath The node, for its own layouts, or the path of a mesh pin.
 	 * @param LayoutIndex From 0 to the node's or the pin's NumLayouts - 1.
 	 * @param Properties Setting name to value, as for SetNodeProperties, e.g. GridSize "(X=8,Y=8)".
 	 * @param Direction "Input" or "Output", for a pin path, as for SetPinName.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API void SetLayoutProperties(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TMap<FString, FString>& Properties, const FString& Direction = TEXT(""));
+	UE_API void SetLayoutProperties(UObject* ObjectOrMacro, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TMap<FString, FString>& Properties, const FString& Direction = TEXT(""));
 
 	/**
 	 * Returns a UV layout: its settings and its blocks, with the Ids the block functions take.
-	 * @param Object The Customizable Object to read.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to read.
 	 * @param NodeNameOrPinPath The node or the mesh pin, as for SetLayoutProperties.
 	 * @param LayoutIndex From 0 to the node's or the pin's NumLayouts - 1.
 	 * @param Direction "Input" or "Output", for a pin path, as for SetPinName.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
-	UE_API FCustomizableObjectScriptingLayoutInfo GetLayoutInfo(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction = TEXT(""));
+	UE_API FCustomizableObjectScriptingLayoutInfo GetLayoutInfo(UObject* ObjectOrMacro, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction = TEXT(""));
 
 	/**
 	 * Returns what a UV layout's layout editor shows of its mesh: the grid cells its UVs fall in, those no block covers, and
 	 * the automatic blocks. Loads the mesh if needed.
-	 * @param Object The Customizable Object to read.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to read.
 	 * @param NodeNameOrPinPath The node or the mesh pin, as for SetLayoutProperties.
 	 * @param LayoutIndex From 0 to the node's or the pin's NumLayouts - 1.
 	 * @param Direction "Input" or "Output", for a pin path, as for SetPinName.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
-	UE_API FCustomizableObjectScriptingLayoutUVInfo GetLayoutUVInfo(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction = TEXT(""));
+	UE_API FCustomizableObjectScriptingLayoutUVInfo GetLayoutUVInfo(UObject* ObjectOrMacro, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction = TEXT(""));
 
 	/**
 	 * Adds the automatic blocks (GetLayoutUVInfo's AutomaticBlocks) to a UV layout's blocks, as the layout editor's Consolidate
 	 * Blocks does, as one undo step, so that they can be edited. Compiling makes them anyway. Every block gets a new Id. Needs
 	 * a mesh (a modifier's layout has none), the Rectangles AutomaticBlocksStrategy and a PackingStrategy other than Overlay.
-	 * @param Object The Customizable Object to edit.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
 	 * @param NodeNameOrPinPath The node or the mesh pin, as for SetLayoutProperties.
 	 * @param LayoutIndex From 0 to the node's or the pin's NumLayouts - 1.
 	 * @param Direction "Input" or "Output", for a pin path, as for SetPinName.
 	 * @return The layout's blocks, the added ones last.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API TArray<FCustomizableObjectScriptingLayoutBlockInfo> AddAutomaticLayoutBlocks(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction = TEXT(""));
+	UE_API TArray<FCustomizableObjectScriptingLayoutBlockInfo> AddAutomaticLayoutBlocks(UObject* ObjectOrMacro, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction = TEXT(""));
 
 	/**
 	 * Adds a block to a UV layout, with a new Id, as the layout editor's Add Block does, as one undo step. Not for an Overlay
 	 * layout. Nothing is added if any value cannot be set.
-	 * @param Object The Customizable Object to edit.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
 	 * @param NodeNameOrPinPath The node or the mesh pin, as for SetLayoutProperties.
 	 * @param LayoutIndex From 0 to the node's or the pin's NumLayouts - 1.
 	 * @param Min Top left cell.
@@ -423,25 +517,25 @@ public:
 	 * @return The new block.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API FCustomizableObjectScriptingLayoutBlockInfo AddLayoutBlock(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, FIntPoint Min, FIntPoint Max, const TMap<FString, FString>& Properties, const FString& Direction = TEXT(""));
+	UE_API FCustomizableObjectScriptingLayoutBlockInfo AddLayoutBlock(UObject* ObjectOrMacro, const FString& NodeNameOrPinPath, int32 LayoutIndex, FIntPoint Min, FIntPoint Max, const TMap<FString, FString>& Properties, const FString& Direction = TEXT(""));
 
 	/**
 	 * Removes blocks of a UV layout, as the layout editor's Delete does, as one undo step. Not for an Overlay layout. Nothing
 	 * is removed if any block is not found.
-	 * @param Object The Customizable Object to edit.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
 	 * @param NodeNameOrPinPath The node or the mesh pin, as for SetLayoutProperties.
 	 * @param LayoutIndex From 0 to the node's or the pin's NumLayouts - 1.
 	 * @param BlockIds The Ids of the blocks.
 	 * @param Direction "Input" or "Output", for a pin path, as for SetPinName.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API void RemoveLayoutBlocks(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TArray<FString>& BlockIds, const FString& Direction = TEXT(""));
+	UE_API void RemoveLayoutBlocks(UObject* ObjectOrMacro, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TArray<FString>& BlockIds, const FString& Direction = TEXT(""));
 
 	/**
 	 * Sets the same field values on blocks of a UV layout, as the layout editor does on the selected blocks, as one undo step,
 	 * keeping their Ids. A value can give only some fields: e.g. Max "(X=2)" keeps each block's Max.Y. Not for an Overlay
 	 * layout. Nothing is set if any block is not found or any value cannot be set.
-	 * @param Object The Customizable Object to edit.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
 	 * @param NodeNameOrPinPath The node or the mesh pin, as for SetLayoutProperties.
 	 * @param LayoutIndex From 0 to the node's or the pin's NumLayouts - 1.
 	 * @param BlockIds The Ids of the blocks.
@@ -449,52 +543,52 @@ public:
 	 * @param Direction "Input" or "Output", for a pin path, as for SetPinName.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API void SetLayoutBlockProperties(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TArray<FString>& BlockIds, const TMap<FString, FString>& Properties, const FString& Direction = TEXT(""));
+	UE_API void SetLayoutBlockProperties(UObject* ObjectOrMacro, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TArray<FString>& BlockIds, const TMap<FString, FString>& Properties, const FString& Direction = TEXT(""));
 
 	/**
 	 * Sets the Expose Pin node an External Pin node takes its value from, as its details panel does: the External Pin's
 	 * output then carries what is linked to the Expose Pin's input, in the same or another object. Both nodes must have the
 	 * same PinType. The node info of an External Pin reports its current source.
-	 * @param Object The Customizable Object to edit.
-	 * @param NodeName An External Pin node (UCustomizableObjectNodeExternalPin) of Object.
-	 * @param SourceObject The object of the Expose Pin node; it can be Object.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
+	 * @param NodeName An External Pin node (UCustomizableObjectNodeExternalPin) of the graph.
+	 * @param SourceObject The object of the Expose Pin node; it can be the edited object.
 	 * @param ExposePinNodeName An Expose Pin node (UCustomizableObjectNodeExposePin) of SourceObject. Empty to only set the
 	 *                          object, without an Expose Pin, as choosing the object in the details panel does.
 	 * @return The External Pin node.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API FCustomizableObjectScriptingNodeInfo SetExternalPinSource(UCustomizableObject* Object, const FString& NodeName, UCustomizableObject* SourceObject, const FString& ExposePinNodeName);
+	UE_API FCustomizableObjectScriptingNodeInfo SetExternalPinSource(UObject* ObjectOrMacro, const FString& NodeName, UCustomizableObject* SourceObject, const FString& ExposePinNodeName);
 
 	// Links
 
 	/**
 	 * Links an output pin to an input pin, as the graph editor does. An input pin that is not an array loses its previous link.
 	 * A hidden pin (e.g. a material parameter of a Mesh Section node, hidden until used) is shown, as a linked pin cannot be hidden.
-	 * @param Object The Customizable Object to edit.
-	 * @param OutputPinPath Path of an output pin of Object: "NodeName.PinName".
-	 * @param InputPinPath Path of an input pin of Object: "NodeName.PinName".
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
+	 * @param OutputPinPath Path of an output pin of the graph: "NodeName.PinName".
+	 * @param InputPinPath Path of an input pin of the graph: "NodeName.PinName".
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API void AddLink(UCustomizableObject* Object, const FString& OutputPinPath, const FString& InputPinPath);
+	UE_API void AddLink(UObject* ObjectOrMacro, const FString& OutputPinPath, const FString& InputPinPath);
 
 	/**
 	 * Removes the link between an output pin and an input pin.
-	 * @param Object The Customizable Object to edit.
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
 	 * @param OutputPinPath Path of the linked output pin: "NodeName.PinName".
 	 * @param InputPinPath Path of the linked input pin: "NodeName.PinName".
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API void RemoveLink(UCustomizableObject* Object, const FString& OutputPinPath, const FString& InputPinPath);
+	UE_API void RemoveLink(UObject* ObjectOrMacro, const FString& OutputPinPath, const FString& InputPinPath);
 
 	/**
 	 * Removes every link of a pin, as the graph editor's "Break All Pin Links" menu entry does.
-	 * @param Object The Customizable Object to edit.
-	 * @param PinPath Path of an input or output pin of Object: "NodeName.PinName".
+	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
+	 * @param PinPath Path of an input or output pin of the graph: "NodeName.PinName".
 	 * @param Direction "Input" or "Output", as for SetPinName.
 	 * @return Number of links removed; 0 if the pin had none.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API int32 RemoveAllLinks(UCustomizableObject* Object, const FString& PinPath, const FString& Direction = TEXT(""));
+	UE_API int32 RemoveAllLinks(UObject* ObjectOrMacro, const FString& PinPath, const FString& Direction = TEXT(""));
 
 	// Instances
 

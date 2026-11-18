@@ -9,8 +9,11 @@
 #include "MuR/Model.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCOE/CompilationOptions.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 
 #include "Algo/AllOf.h"
 #include "Algo/Transform.h"
@@ -143,6 +146,46 @@ BEGIN_DEFINE_SPEC(FCustomizableObjectScriptingSubsystemSpec, "System.Plugins.Mut
 	FString GetPackageName(const UObject* Object) const
 	{
 		return Object ? Object->GetPackage()->GetName() : FString();
+	}
+
+
+	/** Creates a Macro Library in the test folder, holding one macro. */
+	UCustomizableObjectMacroLibrary* CreateLibrary(const FString& Name, const FString& MacroName)
+	{
+		UCustomizableObjectMacroLibrary* Library = Scripting->CreateMacroLibrary(Folder / Name, MacroName);
+		ObjectsToDelete.Add(Library);
+		return Library;
+	}
+
+
+	/** The names of the pins of a macro graph's Inputs or Outputs node, in order. */
+	TArray<FString> GetIONodePinNames(const UCustomizableObjectMacroLibrary* Library, const FString& MacroName, ECOMacroIOType Type) const
+	{
+		TArray<FString> Names;
+		if (!Library)
+		{
+			return Names;
+		}
+
+		const UCustomizableObjectMacro* Macro = Library->FindMacro(FName(MacroName));
+		if (!Macro)
+		{
+			return Names;
+		}
+
+		const UCustomizableObjectNodeTunnel* IONode = Macro->GetIONode(Type);
+		if (!IONode)
+		{
+			return Names;
+		}
+
+		for (const UEdGraphPin* Pin : IONode->Pins)
+		{
+			FString PinName = Pin->PinName.ToString();
+			Names.Add(MoveTemp(PinName));
+		}
+
+		return Names;
 	}
 
 
@@ -788,7 +831,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			{
 				FScopedHiddenFolder Hidden(Folder);
 
-				AddExpectedErrorPlain(TEXT("[NotFound:Object]"));
+				AddExpectedErrorPlain(TEXT("[NotFound:ObjectOrMacro]"));
 				TestEqual(TEXT("Graph not read"), Scripting->GetGraphInfo(Object).Nodes.Num(), 0);
 
 				AddExpectedErrorPlain(TEXT("[NotFound:AssetPath]"));
@@ -807,7 +850,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				FScopedReadOnlyFolder ReadOnly(Folder);
 				TestEqual(TEXT("Graph read"), Scripting->GetGraphInfo(Object).Nodes.Num(), 1);
 
-				AddExpectedErrorPlain(TEXT("[ReadOnly:Object] Asset '"));
+				AddExpectedErrorPlain(TEXT("[ReadOnly:ObjectOrMacro] Asset '"));
 				TestTrue(TEXT("Node not added"), Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeFloatParameter"), {}, FVector2D::ZeroVector).Name.IsEmpty());
 
 				AddExpectedErrorPlain(TEXT("[ReadOnly:AssetPath] Folder '"));
@@ -2362,6 +2405,446 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			TestTrue(TEXT("No links"), Scripting->GetGraphInfo(Object).Links.IsEmpty());
 		});
 	});
+
+	Describe(TEXT("MacroLibraries"), [this]() -> void
+	{
+		It(TEXT("creates a library holding one macro with the given name"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Create"), TEXT("Arm"));
+			if (!TestNotNull(TEXT("Library"), Library))
+			{
+				return;
+			}
+
+			const FCustomizableObjectScriptingMacroLibraryInfo Info = Scripting->GetMacroLibraryInfo(Library);
+			if (TestEqual(TEXT("One macro"), Info.Macros.Num(), 1))
+			{
+				TestEqual(TEXT("Its name"), Info.Macros[0].Name, FString(TEXT("Arm")));
+				TestTrue(TEXT("No variables"), Info.Macros[0].Inputs.IsEmpty() && Info.Macros[0].Outputs.IsEmpty());
+			}
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:AssetPath] An asset already exists"));
+			TestNull(TEXT("Second library at a taken path"), Scripting->CreateMacroLibrary(Folder / TEXT("ML_Create"), TEXT("Arm")));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:MacroName]"));
+			TestNull(TEXT("No macro name"), Scripting->CreateMacroLibrary(Folder / TEXT("ML_NoName"), TEXT("")));
+		});
+
+		It(TEXT("adds, renames and removes macros, keeping their names unique"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Macros"), TEXT("Arm"));
+			if (!TestNotNull(TEXT("Library"), Library))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Added"), Scripting->AddMacro(Library, TEXT("Leg")).Name, FString(TEXT("Leg")));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:MacroName] Another macro of this library is named"));
+			TestTrue(TEXT("Taken name refused, ignoring case"), Scripting->AddMacro(Library, TEXT("leg")).Name.IsEmpty());
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:MacroName] A name can have at most"));
+			TestTrue(TEXT("Too long name refused"), Scripting->AddMacro(Library, FString::ChrN(NAME_SIZE + 10, TEXT('a'))).Name.IsEmpty());
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Another macro of this library is named"));
+			Scripting->SetMacroProperties(Library, TEXT("Leg"), { { TEXT("Name"), TEXT("Arm") } });
+
+			Scripting->SetMacroProperties(Library, TEXT("Leg"), { { TEXT("Name"), TEXT("Legs") }, { TEXT("Description"), TEXT("Both legs") } });
+			const FCustomizableObjectScriptingMacroLibraryInfo Info = Scripting->GetMacroLibraryInfo(Library);
+			if (TestEqual(TEXT("Two macros"), Info.Macros.Num(), 2))
+			{
+				TestEqual(TEXT("Renamed"), Info.Macros[1].Name, FString(TEXT("Legs")));
+				TestEqual(TEXT("Description set"), Info.Macros[1].Description, FString(TEXT("Both legs")));
+			}
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestNotNull(TEXT("Rename undone"), Library->FindMacro(TEXT("Leg")));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Macros have no setting"));
+			Scripting->SetMacroProperties(Library, TEXT("Leg"), { { TEXT("Color"), TEXT("Red") } });
+
+			Scripting->RemoveMacro(Library, TEXT("Leg"));
+			TestNull(TEXT("Removed"), Library->FindMacro(TEXT("Leg")));
+
+			AddExpectedErrorPlain(TEXT("[NotFound:MacroName] No macro 'Leg'"));
+			Scripting->RemoveMacro(Library, TEXT("Leg"));
+		});
+
+		It(TEXT("puts back a refused name set directly on the macro's property"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_SafetyNet"), TEXT("Arm"));
+			if (!TestNotNull(TEXT("Library"), Library))
+			{
+				return;
+			}
+
+			Scripting->AddMacro(Library, TEXT("Leg"));
+			UCustomizableObjectMacro* Macro = Library->FindMacro(TEXT("Leg"));
+			FProperty* NameProperty = UCustomizableObjectMacro::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UCustomizableObjectMacro, Name));
+			if (!TestNotNull(TEXT("Macro"), Macro) || !TestNotNull(TEXT("Name property"), NameProperty))
+			{
+				return;
+			}
+
+			AddExpectedMessagePlain(TEXT("keeps its name"), ELogVerbosity::Warning);
+			Macro->PreEditChange(NameProperty);
+			Macro->Name = TEXT("Arm");
+			FPropertyChangedEvent Event(NameProperty);
+			Macro->PostEditChangeProperty(Event);
+			TestEqual(TEXT("Name put back"), Macro->Name.ToString(), FString(TEXT("Leg")));
+
+			// The library's first macro, which FindMacro finds before the other macro with its new Name
+			UCustomizableObjectMacro* FirstMacro = Library->FindMacro(TEXT("Arm"));
+			if (!TestNotNull(TEXT("First macro"), FirstMacro))
+			{
+				return;
+			}
+
+			AddExpectedMessagePlain(TEXT("keeps its name"), ELogVerbosity::Warning);
+			FirstMacro->PreEditChange(NameProperty);
+			FirstMacro->Name = TEXT("Leg");
+			FirstMacro->PostEditChangeProperty(Event);
+			TestEqual(TEXT("First macro's name put back"), FirstMacro->Name.ToString(), FString(TEXT("Arm")));
+		});
+
+		It(TEXT("trims names, as the property editor does"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Trim"), TEXT("Arm"));
+			if (!TestNotNull(TEXT("Library"), Library))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Added trimmed"), Scripting->AddMacro(Library, TEXT(" Leg ")).Name, FString(TEXT("Leg")));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:MacroName] Another macro of this library is named Arm."));
+			TestTrue(TEXT("Padded duplicate refused"), Scripting->AddMacro(Library, TEXT(" Arm ")).Name.IsEmpty());
+		});
+
+		It(TEXT("adds, edits and removes variables, unique per direction"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Variables"), TEXT("Arm"));
+			if (!TestNotNull(TEXT("Library"), Library))
+			{
+				return;
+			}
+
+			const FCustomizableObjectScriptingMacroVariableInfo Input = Scripting->AddMacroVariable(Library, TEXT("Arm"), TEXT("Mesh"), TEXT("Input"), TEXT("Mesh"));
+			TestEqual(TEXT("Input added"), Input.Name, FString(TEXT("Mesh")));
+			TestEqual(TEXT("Pin type in the editor's case"), Input.PinType.ToString(), FString(TEXT("mesh")));
+			TestEqual(TEXT("Output with the same name added"), Scripting->AddMacroVariable(Library, TEXT("Arm"), TEXT("Mesh"), TEXT("Output"), TEXT("mesh")).Direction, FString(TEXT("Output")));
+			TestEqual(TEXT("Inputs node pin"), GetIONodePinNames(Library, TEXT("Arm"), ECOMacroIOType::COMVT_Input), TArray<FString>({ TEXT("Mesh") }));
+			TestEqual(TEXT("Outputs node pin"), GetIONodePinNames(Library, TEXT("Arm"), ECOMacroIOType::COMVT_Output), TArray<FString>({ TEXT("Mesh") }));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:VariableName] Another input of this macro is named"));
+			Scripting->AddMacroVariable(Library, TEXT("Arm"), TEXT("mesh"), TEXT("Input"), TEXT("mesh"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:PinType] A macro variable cannot have the pin type"));
+			Scripting->AddMacroVariable(Library, TEXT("Arm"), TEXT("Other"), TEXT("Input"), TEXT("NoSuchType"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Direction] A new variable needs a Direction"));
+			Scripting->AddMacroVariable(Library, TEXT("Arm"), TEXT("Other"), TEXT(""), TEXT("mesh"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Direction] Macro 'Arm' has an input and an output named 'Mesh'"));
+			Scripting->RemoveMacroVariable(Library, TEXT("Arm"), TEXT("Mesh"));
+
+			Scripting->SetMacroVariableProperties(Library, TEXT("Arm"), TEXT("Mesh"), { { TEXT("Name"), TEXT("Body") }, { TEXT("PinType"), TEXT("float") } }, TEXT("Input"));
+			const FCustomizableObjectScriptingMacroLibraryInfo Info = Scripting->GetMacroLibraryInfo(Library);
+			if (TestEqual(TEXT("One macro"), Info.Macros.Num(), 1) && TestEqual(TEXT("One input"), Info.Macros[0].Inputs.Num(), 1))
+			{
+				TestEqual(TEXT("Input renamed"), Info.Macros[0].Inputs[0].Name, FString(TEXT("Body")));
+				TestEqual(TEXT("Input retyped"), Info.Macros[0].Inputs[0].PinType.ToString(), FString(TEXT("float")));
+			}
+
+			TestEqual(TEXT("Inputs node pin renamed"), GetIONodePinNames(Library, TEXT("Arm"), ECOMacroIOType::COMVT_Input), TArray<FString>({ TEXT("Body") }));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Macro variables have no setting"));
+			Scripting->SetMacroVariableProperties(Library, TEXT("Arm"), TEXT("Body"), { { TEXT("Color"), TEXT("Red") } });
+
+			Scripting->RemoveMacroVariable(Library, TEXT("Arm"), TEXT("Mesh"));
+			TestTrue(TEXT("Output removed"), GetIONodePinNames(Library, TEXT("Arm"), ECOMacroIOType::COMVT_Output).IsEmpty());
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestEqual(TEXT("Output back"), GetIONodePinNames(Library, TEXT("Arm"), ECOMacroIOType::COMVT_Output), TArray<FString>({ TEXT("Mesh") }));
+
+			AddExpectedErrorPlain(TEXT("[NotFound:VariableName] No variable 'Leg'"));
+			Scripting->RemoveMacroVariable(Library, TEXT("Arm"), TEXT("Leg"));
+		});
+
+		It(TEXT("places a Macro Instance in an object by the macro's Name, and links its pins"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Instance"), TEXT("Tint"));
+			UCustomizableObject* Object = CreateObject(TEXT("CO_MacroInstance"));
+			if (!TestNotNull(TEXT("Library"), Library) || !TestNotNull(TEXT("Object"), Object))
+			{
+				return;
+			}
+
+			Scripting->AddMacroVariable(Library, TEXT("Tint"), TEXT("Color"), TEXT("Input"), TEXT("color"));
+			Scripting->AddMacroVariable(Library, TEXT("Tint"), TEXT("Result"), TEXT("Output"), TEXT("color"));
+
+			const FCustomizableObjectScriptingNodeInfo Node = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), Library->GetPathName() }, { TEXT("ParentMacro"), TEXT("tint") } }, FVector2D::ZeroVector);
+			const FCustomizableObjectScriptingPropertyInfo* ParentMacro = FindProperty(Node.Properties, TEXT("ParentMacro"));
+			TestTrue(TEXT("ParentMacro read back as its Name"), ParentMacro && ParentMacro->Value == TEXT("Tint"));
+
+			const FCustomizableObjectScriptingPinInfo* ColorPin = FindPin(Node, TEXT("Color"), TEXT("Input"));
+			TestNotNull(TEXT("Output pin"), FindPin(Node, TEXT("Result"), TEXT("Output")));
+			if (TestNotNull(TEXT("Input pin"), ColorPin))
+			{
+				const FCustomizableObjectScriptingNodeInfo Color = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeColorConstant"), {}, FVector2D(-300.0, 0.0));
+				const FCustomizableObjectScriptingPinInfo* ColorOutput = Color.Pins.FindByPredicate([](const FCustomizableObjectScriptingPinInfo& Pin) -> bool
+				{
+					return Pin.Direction == TEXT("Output");
+				});
+				if (TestNotNull(TEXT("Color output"), ColorOutput))
+				{
+					Scripting->AddLink(Object, ColorOutput->Path, ColorPin->Path);
+					TestEqual(TEXT("Linked"), Scripting->GetGraphInfo(Object).Links.Num(), 1);
+				}
+			}
+
+			TestEqual(TEXT("Its info's value set back"), Scripting->SetNodeProperties(Object, Node.Name, { { TEXT("ParentMacro"), TEXT("Tint") } }).Name, Node.Name);
+
+			// The instance is out of date once its macro's variables change, until it is refreshed
+			UEdGraph* Source = Object->GetPrivate()->GetSource();
+			UCustomizableObjectNodeMacroInstance* Instance = FindObject<UCustomizableObjectNodeMacroInstance>(Source, Node.Name);
+			if (!TestNotNull(TEXT("Instance node"), Instance))
+			{
+				return;
+			}
+
+			auto HasInstanceInput = [this, Object, &Node](const FString& PinName) -> bool
+			{
+				const FCustomizableObjectScriptingNodeInfo NodeInfo = Scripting->GetNodeInfo(Object, Node.Name);
+				return FindPin(NodeInfo, PinName, TEXT("Input")) != nullptr;
+			};
+
+			TestFalse(TEXT("Up to date"), Instance->IsNodeOutDatedAndNeedsRefresh());
+
+			Scripting->AddMacroVariable(Library, TEXT("Tint"), TEXT("Strength"), TEXT("Input"), TEXT("float"));
+			TestTrue(TEXT("Out of date after a new variable"), Instance->IsNodeOutDatedAndNeedsRefresh());
+			Instance->ReconstructNode();
+			TestTrue(TEXT("New variable's pin once refreshed"), HasInstanceInput(TEXT("Strength")));
+			TestFalse(TEXT("Up to date once refreshed"), Instance->IsNodeOutDatedAndNeedsRefresh());
+
+			Scripting->SetMacroVariableProperties(Library, TEXT("Tint"), TEXT("Color"), { { TEXT("Name"), TEXT("Base") } });
+			TestTrue(TEXT("Out of date after a rename"), Instance->IsNodeOutDatedAndNeedsRefresh());
+			Instance->ReconstructNode();
+			TestTrue(TEXT("Renamed variable's pin once refreshed"), HasInstanceInput(TEXT("Base")));
+			TestEqual(TEXT("Its link kept, matched by variable"), Scripting->GetGraphInfo(Object).Links.Num(), 1);
+
+			Scripting->RemoveMacroVariable(Library, TEXT("Tint"), TEXT("Base"));
+			TestEqual(TEXT("A removed variable's links removed from the instance"), Scripting->GetGraphInfo(Object).Links.Num(), 0);
+
+			AddExpectedErrorPlain(TEXT("[NotFound:Properties] No macro 'NoSuchMacro'"));
+			Scripting->SetNodeProperties(Object, Node.Name, { { TEXT("ParentMacro"), TEXT("NoSuchMacro") } });
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] ParentMacro takes the Name of a macro of the node's Macro Library, not a path"));
+			Scripting->SetNodeProperties(Object, Node.Name, { { TEXT("ParentMacro"), Library->GetPathName() + TEXT(":NewMacro_0") } });
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] ParentMacro 'Tint' is the Name of a macro of a Macro Library"));
+			Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"), { { TEXT("ParentMacro"), TEXT("Tint") } }, FVector2D::ZeroVector);
+
+			// The instance is out of date once its macro is removed, also when a reload leaves it without the macro. A warning it
+			// already has for changed variables is replaced.
+			Scripting->AddMacroVariable(Library, TEXT("Tint"), TEXT("Extra"), TEXT("Input"), TEXT("float"));
+			Instance->SetRefreshNodeWarning();
+			Scripting->RemoveMacro(Library, TEXT("Tint"));
+			TestTrue(TEXT("Out of date once its macro is removed"), Instance->IsNodeOutDatedAndNeedsRefresh());
+			TestTrue(TEXT("Its message says the macro was removed"), Instance->GetRefreshMessage().Contains(TEXT("was removed")));
+			TestTrue(TEXT("Its warning replaced"), Instance->ErrorMsg.Contains(TEXT("was removed")));
+			Instance->ParentMacro = nullptr;
+			TestTrue(TEXT("Still out of date without the macro, with its variables' pins"), Instance->IsNodeOutDatedAndNeedsRefresh());
+		});
+
+		It(TEXT("edits a macro's graph with the graph functions"), [this]() -> void
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Graph"), TEXT("Tint"));
+			if (!TestNotNull(TEXT("Library"), Library))
+			{
+				return;
+			}
+
+			Scripting->AddMacroVariable(Library, TEXT("Tint"), TEXT("Color"), TEXT("Input"), TEXT("color"));
+			Scripting->AddMacroVariable(Library, TEXT("Tint"), TEXT("Result"), TEXT("Output"), TEXT("color"));
+			UCustomizableObjectMacro* Macro = Scripting->GetMacro(Library, TEXT("Tint"));
+			if (!TestNotNull(TEXT("Macro"), Macro))
+			{
+				return;
+			}
+
+
+			// The Inputs and Outputs nodes, whose pins are the variables
+			const FCustomizableObjectScriptingGraphInfo Graph = Scripting->GetGraphInfo(Macro);
+			TestEqual(TEXT("Inputs and Outputs nodes"), Graph.Nodes.Num(), 2);
+			FString ColorPath;
+			FString ResultPath;
+			for (const FCustomizableObjectScriptingNodeInfo& Node : Graph.Nodes)
+			{
+				TestFalse(TEXT("Inputs and Outputs nodes cannot be removed"), Node.bCanDelete);
+				for (const FCustomizableObjectScriptingPinInfo& Pin : Node.Pins)
+				{
+					if (Pin.Path.EndsWith(TEXT(".Color")) && Pin.Direction == TEXT("Output"))
+					{
+						ColorPath = Pin.Path;
+					}
+					else if (Pin.Path.EndsWith(TEXT(".Result")) && Pin.Direction == TEXT("Input"))
+					{
+						ResultPath = Pin.Path;
+					}
+				}
+			}
+
+			if (TestFalse(TEXT("Color pin of the Inputs node"), ColorPath.IsEmpty()) && TestFalse(TEXT("Result pin of the Outputs node"), ResultPath.IsEmpty()))
+			{
+				Scripting->AddLink(Macro, ColorPath, ResultPath);
+				TestEqual(TEXT("Linked"), Scripting->GetGraphInfo(Macro).Links.Num(), 1);
+
+				TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+				TestEqual(TEXT("Link undone"), Scripting->GetGraphInfo(Macro).Links.Num(), 0);
+			}
+
+			TestFalse(TEXT("Node added"), Scripting->AddNode(Macro, TEXT("UCustomizableObjectNodeColorConstant"), {}, FVector2D::ZeroVector).Name.IsEmpty());
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:NodeType] A 'UCustomizableObjectNodeObject' node cannot be added to this graph."));
+			TestTrue(TEXT("Object node refused in a macro"), Scripting->AddNode(Macro, TEXT("UCustomizableObjectNodeObject"), {}, FVector2D::ZeroVector).Name.IsEmpty());
+
+			AddExpectedErrorPlain(TEXT("[NotFound:MacroName] No macro 'NoSuchMacro'"));
+			TestNull(TEXT("Unknown macro"), Scripting->GetMacro(Library, TEXT("NoSuchMacro")));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:ObjectOrMacro] No Customizable Object or macro provided."));
+			Scripting->GetGraphInfo(nullptr);
+
+			{
+				FScopedReadOnlyFolder ReadOnly(Folder);
+				AddExpectedErrorPlain(TEXT("[ReadOnly:ObjectOrMacro] Asset '"));
+				TestTrue(TEXT("Not added in a read-only library"), Scripting->AddNode(Macro, TEXT("UCustomizableObjectNodeColorConstant"), {}, FVector2D::ZeroVector).Name.IsEmpty());
+			}
+
+			Scripting->RemoveMacro(Library, TEXT("Tint"));
+			AddExpectedErrorPlain(TEXT("[NotFound:ObjectOrMacro] Macro 'Tint' is not in its Macro Library: it was removed."));
+			TestTrue(TEXT("Removed macro's graph not read"), Scripting->GetGraphInfo(Macro).Nodes.IsEmpty());
+		});
+
+		It(TEXT("does not let scripts turn a macro's Inputs node into an Outputs node"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Tunnel"), TEXT("Tint"));
+			UCustomizableObjectMacro* Macro = Scripting->GetMacro(Library, TEXT("Tint"));
+			if (!TestNotNull(TEXT("Macro"), Macro))
+			{
+				return;
+			}
+
+			const UCustomizableObjectNodeTunnel* InputNode = Macro->GetIONode(ECOMacroIOType::COMVT_Input);
+			if (!TestNotNull(TEXT("Inputs node"), InputNode))
+			{
+				return;
+			}
+
+			AddExpectedErrorPlain(TEXT("[NotFound:Properties]"));
+			Scripting->SetNodeProperties(Macro, InputNode->GetName(), { { TEXT("bIsInputNode"), TEXT("False") } });
+			TestTrue(TEXT("Still the Inputs node"), InputNode->bIsInputNode);
+		});
+
+		It(TEXT("does not let a macro use itself"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Recursion"), TEXT("Tint"));
+			Scripting->AddMacro(Library, TEXT("Other"));
+			UCustomizableObjectMacro* Macro = Scripting->GetMacro(Library, TEXT("Tint"));
+			if (!TestNotNull(TEXT("Macro"), Macro))
+			{
+				return;
+			}
+
+			const FString LibraryPath = Library->GetPathName();
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Macro 'Tint' cannot use itself"));
+			TestTrue(TEXT("Itself refused"), Scripting->AddNode(Macro, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), LibraryPath }, { TEXT("ParentMacro"), TEXT("Tint") } }, FVector2D::ZeroVector).Name.IsEmpty());
+			TestFalse(TEXT("Another macro of the library used"), Scripting->AddNode(Macro, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), LibraryPath }, { TEXT("ParentMacro"), TEXT("Other") } }, FVector2D::ZeroVector).Name.IsEmpty());
+		});
+
+		It(TEXT("does not list the macros of a hidden library when a ParentMacro is not found"), [this]() -> void
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("Hidden/ML_Hidden"), TEXT("Tint"));
+			UCustomizableObject* Object = CreateObject(TEXT("CO_HiddenMacro"));
+			if (!TestNotNull(TEXT("Library"), Library) || !TestNotNull(TEXT("Object"), Object))
+			{
+				return;
+			}
+
+			const FString LibraryPath = Library->GetPathName();
+			FScopedHiddenFolder Hidden(Folder / TEXT("Hidden"));
+			AddExpectedErrorPlain(TEXT("[NotFound:Properties] No asset at '"));
+			TestTrue(TEXT("Not added"), Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), LibraryPath }, { TEXT("ParentMacro"), TEXT("NoSuchMacro") } }, FVector2D::ZeroVector).Name.IsEmpty());
+		});
+
+		It(TEXT("does not remove a variable linked in an object the user cannot write to"), [this]() -> void
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_ReadOnlyInstance"), TEXT("Tint"));
+			UCustomizableObject* Object = CreateObject(TEXT("ReadOnly/CO_ReadOnlyInstance"));
+			if (!TestNotNull(TEXT("Library"), Library) || !TestNotNull(TEXT("Object"), Object))
+			{
+				return;
+			}
+
+			Scripting->AddMacroVariable(Library, TEXT("Tint"), TEXT("Color"), TEXT("Input"), TEXT("color"));
+			const FCustomizableObjectScriptingNodeInfo Node = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), Library->GetPathName() }, { TEXT("ParentMacro"), TEXT("Tint") } }, FVector2D::ZeroVector);
+			const FCustomizableObjectScriptingNodeInfo Color = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeColorConstant"), {}, FVector2D(-300.0, 0.0));
+			const FCustomizableObjectScriptingPinInfo* ColorPin = FindPin(Node, TEXT("Color"), TEXT("Input"));
+			const FCustomizableObjectScriptingPinInfo* ColorOutput = Color.Pins.FindByPredicate([](const FCustomizableObjectScriptingPinInfo& Pin) -> bool
+			{
+				return Pin.Direction == TEXT("Output");
+			});
+			if (!TestNotNull(TEXT("Instance pin"), ColorPin) || !TestNotNull(TEXT("Color output"), ColorOutput))
+			{
+				return;
+			}
+
+			Scripting->AddLink(Object, ColorOutput->Path, ColorPin->Path);
+
+			FScopedReadOnlyFolder ReadOnly(Folder / TEXT("ReadOnly"));
+			AddExpectedErrorPlain(TEXT("[ReadOnly:VariableName] Asset '"));
+			Scripting->RemoveMacroVariable(Library, TEXT("Tint"), TEXT("Color"));
+			TestEqual(TEXT("Variable kept"), Scripting->GetMacroLibraryInfo(Library).Macros[0].Inputs.Num(), 1);
+			TestEqual(TEXT("Link kept"), Scripting->GetGraphInfo(Object).Links.Num(), 1);
+		});
+
+		It(TEXT("reads but does not edit libraries in folders the user cannot write to, and does not find hidden ones"), [this]() -> void
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Permissions"), TEXT("Arm"));
+			if (!TestNotNull(TEXT("Library"), Library))
+			{
+				return;
+			}
+
+			{
+				FScopedReadOnlyFolder ReadOnly(Folder);
+				TestEqual(TEXT("Read"), Scripting->GetMacroLibraryInfo(Library).Macros.Num(), 1);
+
+				AddExpectedErrorPlain(TEXT("[ReadOnly:MacroLibrary] Asset '"));
+				TestTrue(TEXT("Macro not added"), Scripting->AddMacro(Library, TEXT("Leg")).Name.IsEmpty());
+			}
+
+			{
+				FScopedHiddenFolder Hidden(Folder);
+				AddExpectedErrorPlain(TEXT("[NotFound:MacroLibrary]"));
+				TestTrue(TEXT("Not read"), Scripting->GetMacroLibraryInfo(Library).Macros.IsEmpty());
+			}
+		});
+	});
+
 	Describe(TEXT("Instances"), [this]()
 	{
 		It(TEXT("creates an instance asset of an object, which need not be compiled"), [this]()
@@ -3010,7 +3493,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			}
 
 			// Unreadable, not struct text, or members the descriptor does not have, which importing would skip
-			for (const TCHAR* Text : { TEXT("(NotAParameter"), TEXT(""), TEXT("(R=1,G=0,B=0,A=1)"), TEXT("(IntParamters=())") })
+			for (const TCHAR* Text : { TEXT("(NotAParameter"), TEXT(""), TEXT("(R=1,G=0,B=0,A=1)"), TEXT("(IntParameters=())") })
 			{
 				AddExpectedErrorPlain(TEXT("[InvalidArgument:Parameters]"));
 				Scripting->ImportInstanceParameters(Instance, Text);

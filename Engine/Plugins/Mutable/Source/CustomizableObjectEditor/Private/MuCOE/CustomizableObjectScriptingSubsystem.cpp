@@ -13,11 +13,15 @@
 #include "MuCO/LoadUtils.h"
 #include "MuCOE/CustomizableObjectFactory.h"
 #include "MuCOE/CustomizableObjectLayout.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibraryFactory.h"
 #include "MuCOE/CustomizableObjectSchemaActions.h"
+#include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExposePin.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPin.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierEditMeshSectionBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
@@ -59,6 +63,7 @@
 #include "ScopedTransaction.h"
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/StructuredArchiveAdapters.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Subsystems/EditorAssetSubsystem.h"
 #include "Templates/Greater.h"
 #include "ToolsetCore/ToolsetPermissionProvider.h"
@@ -390,6 +395,63 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
+	/** The asset the graph of a graph function's ObjectOrMacro is saved in: the Customizable Object, or the macro's Macro Library. Null for anything else. */
+	UObject* GetGraphAsset(UObject* ObjectOrMacro)
+	{
+		if (const UCustomizableObjectMacro* Macro = Cast<UCustomizableObjectMacro>(ObjectOrMacro))
+		{
+			return Cast<UCustomizableObjectMacroLibrary>(Macro->GetOuter());
+		}
+
+		return Cast<UCustomizableObject>(ObjectOrMacro);
+	}
+
+
+	/** The graph of a Customizable Object, or of a macro (GetMacro), as the graph functions take them. Raises if there is none. */
+	UEdGraph* ResolveObjectOrMacroGraph(UObject* ObjectOrMacro)
+	{
+		if (UCustomizableObject* Object = Cast<UCustomizableObject>(ObjectOrMacro))
+		{
+			return ResolveGraph(Object, TEXT("ObjectOrMacro"));
+		}
+
+		if (!ObjectOrMacro)
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("ObjectOrMacro"), TEXT("No Customizable Object or macro provided."));
+			return nullptr;
+		}
+
+		const UCustomizableObjectMacro* Macro = Cast<UCustomizableObjectMacro>(ObjectOrMacro);
+		if (!Macro)
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("ObjectOrMacro"), FString::Printf(TEXT("'%s' is a %s, not a Customizable Object or a macro (GetMacro returns one)."),
+				*ObjectOrMacro->GetPathName(), *ObjectOrMacro->GetClass()->GetName()));
+			return nullptr;
+		}
+
+		const UCustomizableObjectMacroLibrary* Library = Cast<UCustomizableObjectMacroLibrary>(Macro->GetOuter());
+		if (!ValidateVisible(Macro, TEXT("ObjectOrMacro")))
+		{
+			return nullptr;
+		}
+
+		// A removed macro stays in memory while something references it
+		if (!Library || !Library->Macros.Contains(Macro))
+		{
+			RaiseError(ErrorCode::NotFound, TEXT("ObjectOrMacro"), FString::Printf(TEXT("Macro '%s' is not in its Macro Library: it was removed."), *Macro->Name.ToString()));
+			return nullptr;
+		}
+
+		if (!Macro->Graph)
+		{
+			RaiseError(ErrorCode::NotFound, TEXT("ObjectOrMacro"), FString::Printf(TEXT("Macro '%s' of '%s' has no graph."), *Macro->Name.ToString(), *Library->GetPathName()));
+			return nullptr;
+		}
+
+		return Macro->Graph;
+	}
+
+
 	UEdGraphNode* FindNode(const UEdGraph* Graph, const FString& NodeName)
 	{
 		for (UEdGraphNode* Node : Graph->Nodes)
@@ -701,9 +763,11 @@ namespace UE::CustomizableObjectScripting::Private
 	TArray<FProperty*> GetSettableProperties(const UClass* NodeClass)
 	{
 		// bIsBase is set by the node type. The parent, which the base Object node's details panel hides for its own parent picker,
-		// is set by SetParentObject and CreateCustomizableObject, which check the group, cycles and the reference policy
+		// is set by SetParentObject and CreateCustomizableObject, which check the group, cycles and the reference policy. A macro's
+		// Inputs and Outputs nodes are created by the macro.
 		static const FName ExcludedProperties[] = { GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeObject, bIsBase),
-			GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeObject, ParentObject), GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeObject, ParentObjectGroupId) };
+			GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeObject, ParentObject), GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeObject, ParentObjectGroupId),
+			GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeTunnel, bIsInputNode) };
 
 		const bool bIsCommentBox = NodeClass->IsChildOf(UEdGraphNode_Comment::StaticClass());
 		TArray<FProperty*> Properties;
@@ -1007,12 +1071,76 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
+	TArray<FString> GetMacroNames(const UCustomizableObjectMacroLibrary& Library)
+	{
+		TArray<FString> Names;
+		Names.Reserve(Library.Macros.Num());
+		for (const UCustomizableObjectMacro* Macro : Library.Macros)
+		{
+			if (Macro)
+			{
+				FString MacroName = Macro->Name.ToString();
+				Names.Add(MoveTemp(MacroName));
+			}
+		}
+
+		return Names;
+	}
+
+
+	/** The macro of a Macro Library with that Name. Raises, listing the library's macros, if there is none. */
+	UCustomizableObjectMacro* ResolveMacro(const UCustomizableObjectMacroLibrary& Library, const FString& MacroName, const TCHAR* ArgumentName = TEXT("MacroName"))
+	{
+		FName Name;
+		FText Reason;
+		if (UCustomizableObjectMacroLibrary::TextToName(MacroName, Name, Reason))
+		{
+			if (UCustomizableObjectMacro* Macro = Library.FindMacro(Name))
+			{
+				return Macro;
+			}
+		}
+
+		RaiseError(ErrorCode::NotFound, ArgumentName, FString::Printf(TEXT("No macro '%s' in '%s'. Macros: %s"),
+			*MacroName, *Library.GetPathName(), *JoinNames(GetMacroNames(Library))));
+		return nullptr;
+	}
+
+
+	/** Whether a property holds a macro (e.g. a Macro Instance's ParentMacro). */
+	bool IsMacroProperty(const FProperty* Property)
+	{
+		const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property);
+		return ObjectProperty && ObjectProperty->PropertyClass && ObjectProperty->PropertyClass->IsChildOf(UCustomizableObjectMacro::StaticClass());
+	}
+
+
+	/** The macro a property of a macro type holds (e.g. a Macro Instance's ParentMacro). Null for another property, or no macro. */
+	const UCustomizableObjectMacro* GetMacroValue(const FProperty* Property, const void* Value)
+	{
+		if (!IsMacroProperty(Property))
+		{
+			return nullptr;
+		}
+
+		const FObjectPropertyBase* ObjectProperty = CastFieldChecked<FObjectPropertyBase>(Property);
+		return Cast<UCustomizableObjectMacro>(ObjectProperty->GetObjectPropertyValue(Value));
+	}
+
+
 	FString ExportPropertyValue(const FProperty* Property, const UObject* Container)
 	{
 		auto ExportElement = [Property, Container](int32 Index)
 		{
+			// A macro by its Name, as GetMacroLibraryInfo lists it and AddNode and SetNodeProperties take it
+			const void* ElementValue = Property->ContainerPtrToValuePtr<void>(Container, Index);
+			if (const UCustomizableObjectMacro* Macro = GetMacroValue(Property, ElementValue))
+			{
+				return Macro->Name.ToString();
+			}
+
 			FString Value;
-			Property->ExportTextItem_Direct(Value, Property->ContainerPtrToValuePtr<void>(Container, Index), nullptr, const_cast<UObject*>(Container), PPF_None);
+			Property->ExportTextItem_Direct(Value, ElementValue, nullptr, const_cast<UObject*>(Container), PPF_None);
 			// An empty container exports as nothing, which it cannot import back
 			if (Value.IsEmpty() && IsContainerProperty(Property))
 			{
@@ -1181,7 +1309,8 @@ namespace UE::CustomizableObjectScripting::Private
 
 	/**
 	 * A new node of a class, as AddNode or AddComment creates it, to tell which values of a node are modified. Built once per
-	 * class in a transient object kept for the editor session, outside of any asset and undo history.
+	 * class in a transient object kept for the editor session, outside of any asset and undo history. Null for a class that
+	 * cannot be added.
 	 */
 	const UEdGraphNode* GetNewNode(const UClass* NodeClass)
 	{
@@ -1218,7 +1347,8 @@ namespace UE::CustomizableObjectScripting::Private
 		{
 			Node = FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(Graph, NewObject<UEdGraphNode_Comment>(), FVector2D::ZeroVector, /*bSelectNewNode*/ false);
 		}
-		else if (NodeClass->IsChildOf(UCustomizableObjectNode::StaticClass()))
+		// Not a type that cannot be added (e.g. a macro graph's Inputs and Outputs nodes, which crash without their macro)
+		else if (IsSpawnableNodeClass(NodeClass))
 		{
 			Node = SpawnNode(Graph, NewObject<UCustomizableObjectNode>(GetTransientPackage(), const_cast<UClass*>(NodeClass)), FVector2D::ZeroVector);
 		}
@@ -1446,6 +1576,28 @@ namespace UE::CustomizableObjectScripting::Private
 
 	using FPropertyValues = TArray<TPair<FProperty*, FDefaultConstructedPropertyElement>>;
 
+
+	/**
+	 * Raises and returns false if Values set a Macro Instance's macro to the macro whose graph is Graph, as the Macro Instance's
+	 * macro picker does not offer it.
+	 * TODO: Longer loops (macro A uses B, which uses A) are not refused, here or in the editor, and recurse when compiling.
+	 */
+	bool ValidateNotOwnMacro(const UEdGraph& Graph, const FPropertyValues& Values)
+	{
+		for (const TPair<FProperty*, FDefaultConstructedPropertyElement>& Value : Values)
+		{
+			const UCustomizableObjectMacro* Macro = GetMacroValue(Value.Key, Value.Value.GetObjAddress());
+			if (Macro && Macro->Graph == &Graph)
+			{
+				RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(TEXT("Macro '%s' cannot use itself: the Macro Instance node is in its graph."),
+					*Macro->Name.ToString()));
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	/**
 	 * Whether Text is a decimal integer that the integer property holds, e.g. "-12" for an int32. The engine's integer import
 	 * also reads value names of any enum (e.g. "two" as 1) and hex (as 0), and wraps values out of the type's range.
@@ -1650,6 +1802,68 @@ namespace UE::CustomizableObjectScripting::Private
 
 
 	/**
+	 * For a Macro Instance's ParentMacro, the path of the macro a text names by its Name, in the node's ParentMacroLibrary:
+	 * the value converted in the same call, or else the current one. "None" and other properties are kept. Raises and returns
+	 * false if the text is an object path, the Macro Library has no such macro, or there is no Macro Library.
+	 */
+	bool MacroNameToPath(const FProperty* Property, const FString& Text, const UObject* Container, const FPropertyValues& Values, FString& OutText)
+	{
+		OutText = Text;
+		const FString TrimmedText = Text.TrimStartAndEnd();
+		const UCustomizableObjectNodeMacroInstance* Node = Cast<UCustomizableObjectNodeMacroInstance>(Container);
+		if (!Node || !IsMacroProperty(Property) || TrimmedText.IsEmpty() || TrimmedText.Equals(TEXT("None"), ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+
+		// Object paths start with a slash; a macro Name may contain one
+		if (TrimmedText.StartsWith(TEXT("/")))
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(TEXT("%s takes the Name of a macro of the node's Macro Library, not a path: '%s'."),
+				*Property->GetName(), *TrimmedText));
+			return false;
+		}
+
+		// The library set in the same call, or else the node's current one
+		const FName LibraryPropertyName = GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeMacroInstance, ParentMacroLibrary);
+		const FProperty* FoundLibraryProperty = UCustomizableObjectNodeMacroInstance::StaticClass()->FindPropertyByName(LibraryPropertyName);
+		const FObjectPropertyBase* LibraryProperty = CastFieldChecked<FObjectPropertyBase>(FoundLibraryProperty);
+		const void* LibraryValue = LibraryProperty->ContainerPtrToValuePtr<void>(Node);
+		const TPair<FProperty*, FDefaultConstructedPropertyElement>* Converted = Values.FindByPredicate(
+			[LibraryProperty](const TPair<FProperty*, FDefaultConstructedPropertyElement>& Pair) -> bool
+			{
+				return Pair.Key == LibraryProperty;
+			});
+		if (Converted)
+		{
+			LibraryValue = Converted->Value.GetObjAddress();
+		}
+
+		const UCustomizableObjectMacroLibrary* Library = Cast<UCustomizableObjectMacroLibrary>(LibraryProperty->GetObjectPropertyValue(LibraryValue));
+		if (!Library)
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(TEXT("%s '%s' is the Name of a macro of a Macro Library: set ParentMacroLibrary first, in the same call or before."),
+				*Property->GetName(), *TrimmedText));
+			return false;
+		}
+
+		if (!ValidateVisible(Library, TEXT("Properties")))
+		{
+			return false;
+		}
+
+		const UCustomizableObjectMacro* Macro = ResolveMacro(*Library, TrimmedText, TEXT("Properties"));
+		if (!Macro)
+		{
+			return false;
+		}
+
+		OutText = Macro->GetPathName();
+		return true;
+	}
+
+
+	/**
 	 * Converts the text values of properties of a node or of a pin's data, starting from the current values of Container so
 	 * that a partial struct merges into it. Nothing is set. Raises and returns false if any property cannot be converted.
 	 * The values are in the order the class declares the properties, whatever the order of Properties, so that a property
@@ -1692,9 +1906,16 @@ namespace UE::CustomizableObjectScripting::Private
 				continue;
 			}
 
+			// A macro may be given by its Name
+			FString Text;
+			if (!MacroNameToPath(Property, **FoundText, Container, OutValues, Text))
+			{
+				return false;
+			}
+
 			void* Value = OutValues.Emplace_GetRef(Property, FDefaultConstructedPropertyElement(Property)).Value.GetObjAddress();
 			Property->CopyCompleteValue(Value, Property->ContainerPtrToValuePtr<void>(Container));
-			if (!ImportGivenValue(Property, **FoundText, Value))
+			if (!ImportGivenValue(Property, Text, Value))
 			{
 				return false;
 			}
@@ -2368,10 +2589,10 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
-	void NotifyGraphEdited(UCustomizableObject* Object, UEdGraph* Graph)
+	void NotifyGraphEdited(UEdGraph* Graph)
 	{
 		Graph->NotifyGraphChanged();
-		Object->MarkPackageDirty();
+		Graph->MarkPackageDirty();
 	}
 
 
@@ -3030,12 +3251,13 @@ namespace UE::CustomizableObjectScripting::Private
 
 	/**
 	 * Finds a layout by its node, or the path of its mesh pin, and its index. Raises and returns false if there is none.
-	 * @param bForWriting Also raises if Object cannot be edited.
+	 * @param bForWriting Also raises if the asset of ObjectOrMacro cannot be edited.
 	 */
-	bool ResolveLayout(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction, bool bForWriting, FResolvedLayout& OutResolved)
+	bool ResolveLayout(UObject* ObjectOrMacro, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction, bool bForWriting, FResolvedLayout& OutResolved)
 	{
-		OutResolved.Graph = ResolveGraph(Object);
-		if (!OutResolved.Graph || (bForWriting && !ValidateWritable(Object, TEXT("Object"))))
+		OutResolved.Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+		UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+		if (!OutResolved.Graph || (bForWriting && !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro"))))
 		{
 			return false;
 		}
@@ -3216,7 +3438,7 @@ namespace UE::CustomizableObjectScripting::Private
 
 
 	/** Sets checked values on a layout, as its layout editor does, as one undo step. */
-	void SetLayoutValues(UCustomizableObject* Object, const FResolvedLayout& Resolved, const FPropertyValues& Values, const FText& TransactionName)
+	void SetLayoutValues(const FResolvedLayout& Resolved, const FPropertyValues& Values, const FText& TransactionName)
 	{
 		const FScopedTransaction Transaction(TransactionName);
 		Resolved.Node->Modify();
@@ -3226,7 +3448,244 @@ namespace UE::CustomizableObjectScripting::Private
 			Value.Key->CopyCompleteValue(Value.Key->ContainerPtrToValuePtr<void>(Resolved.Layout), Value.Value.GetObjAddress());
 		}
 
-		NotifyGraphEdited(Object, Resolved.Graph);
+		NotifyGraphEdited(Resolved.Graph);
+	}
+
+
+	/** Checks that a Macro Library is given and that the user can see it, as the content browser would. */
+	bool ValidateMacroLibrary(const UCustomizableObjectMacroLibrary* Library)
+	{
+		if (!Library)
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("MacroLibrary"), TEXT("No Macro Library provided."));
+			return false;
+		}
+
+		return ValidateVisible(Library, TEXT("MacroLibrary"));
+	}
+
+
+	/** The macro of a writable Macro Library by its Name. Raises and returns null if the library is missing, hidden or read-only, or has no such macro. */
+	UCustomizableObjectMacro* ResolveWritableMacro(UCustomizableObjectMacroLibrary* MacroLibrary, const FString& MacroName)
+	{
+		if (!ValidateMacroLibrary(MacroLibrary) || !ValidateWritable(MacroLibrary, TEXT("MacroLibrary")))
+		{
+			return nullptr;
+		}
+
+		return ResolveMacro(*MacroLibrary, MacroName);
+	}
+
+
+	/** Reads a name argument as an FName (UCustomizableObjectMacroLibrary::TextToName). Raises and returns false if it is too long. */
+	bool ParseName(const FString& Text, const TCHAR* ArgumentName, FName& OutName)
+	{
+		FText Reason;
+		if (!UCustomizableObjectMacroLibrary::TextToName(Text, OutName, Reason))
+		{
+			RaiseError(ErrorCode::InvalidArgument, ArgumentName, Reason.ToString());
+			return false;
+		}
+
+		return true;
+	}
+
+
+	/**
+	 * Reads a macro Name: ParseName, then the library's IsValidMacroName. Raises and returns false if it cannot be one.
+	 * @param Macro The macro of Library to rename, or null for a new one.
+	 */
+	bool ParseMacroName(const UCustomizableObjectMacroLibrary& Library, const FString& Text, const UCustomizableObjectMacro* Macro, const TCHAR* ArgumentName, FName& OutName)
+	{
+		if (!ParseName(Text, ArgumentName, OutName))
+		{
+			return false;
+		}
+
+		FText Reason;
+		if (!Library.IsValidMacroName(OutName, Macro, Reason))
+		{
+			RaiseError(ErrorCode::InvalidArgument, ArgumentName, Reason.ToString());
+			return false;
+		}
+
+		return true;
+	}
+
+
+	/**
+	 * Reads a variable Name: ParseName, then the macro's IsValidVariableName. Raises and returns false if it cannot be one.
+	 * @param Variable The variable of Macro to rename, or null for a new one.
+	 */
+	bool ParseVariableName(const UCustomizableObjectMacro& Macro, const FString& Text, ECOMacroIOType Type, const UCustomizableObjectMacroInputOutput* Variable, const TCHAR* ArgumentName, FName& OutName)
+	{
+		if (!ParseName(Text, ArgumentName, OutName))
+		{
+			return false;
+		}
+
+		FText Reason;
+		if (!Macro.IsValidVariableName(OutName, Type, Variable, Reason))
+		{
+			RaiseError(ErrorCode::InvalidArgument, ArgumentName, Reason.ToString());
+			return false;
+		}
+
+		return true;
+	}
+
+
+	const TCHAR* GetMacroDirectionName(ECOMacroIOType Type)
+	{
+		if (Type == ECOMacroIOType::COMVT_Input)
+		{
+			return TEXT("Input");
+		}
+
+		return TEXT("Output");
+	}
+
+
+	/** Reads a macro variable direction argument: "Input", "Output", or empty for either. Raises and returns false for any other value. */
+	bool ParseMacroDirection(const FString& Direction, TOptional<ECOMacroIOType>& OutType)
+	{
+		TOptional<EEdGraphPinDirection> PinDirection;
+		if (!ParsePinDirection(Direction, TEXT("Direction"), PinDirection))
+		{
+			return false;
+		}
+
+		OutType.Reset();
+		if (!PinDirection.IsSet())
+		{
+			return true;
+		}
+
+		if (*PinDirection == EGPD_Input)
+		{
+			OutType = ECOMacroIOType::COMVT_Input;
+		}
+		else
+		{
+			OutType = ECOMacroIOType::COMVT_Output;
+		}
+
+		return true;
+	}
+
+
+	/**
+	 * The input or output of a macro with that Name, of Type if set. Raises if there is none, listing the macro's variables, or if
+	 * an input and an output have it and Type is not set.
+	 */
+	UCustomizableObjectMacroInputOutput* ResolveMacroVariable(const UCustomizableObjectMacro& Macro, const FString& VariableName, const TOptional<ECOMacroIOType>& Type)
+	{
+		TArray<UCustomizableObjectMacroInputOutput*> Matches;
+		FName Name;
+		FText Reason;
+		if (UCustomizableObjectMacroLibrary::TextToName(VariableName, Name, Reason))
+		{
+			for (const ECOMacroIOType Candidate : { ECOMacroIOType::COMVT_Input, ECOMacroIOType::COMVT_Output })
+			{
+				UCustomizableObjectMacroInputOutput* Variable = Macro.FindVariable(Name, Candidate);
+				if (Variable && (!Type.IsSet() || *Type == Candidate))
+				{
+					Matches.Add(Variable);
+				}
+			}
+		}
+
+		if (Matches.Num() == 1)
+		{
+			return Matches[0];
+		}
+
+		if (Matches.Num() > 1)
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("Direction"), FString::Printf(TEXT("Macro '%s' has an input and an output named '%s': give the Direction, \"Input\" or \"Output\"."),
+				*Macro.Name.ToString(), *VariableName));
+			return nullptr;
+		}
+
+		TArray<FString> Names;
+		for (const UCustomizableObjectMacroInputOutput* Variable : Macro.InputOutputs)
+		{
+			if (Variable)
+			{
+				FString VariableDescription = FString::Printf(TEXT("%s (%s)"), *Variable->Name.ToString(), GetMacroDirectionName(Variable->Type));
+				Names.Add(MoveTemp(VariableDescription));
+			}
+		}
+
+		RaiseError(ErrorCode::NotFound, TEXT("VariableName"), FString::Printf(TEXT("No variable '%s' in macro '%s'. Variables: %s"),
+			*VariableName, *Macro.Name.ToString(), *JoinNames(Names)));
+		return nullptr;
+	}
+
+
+	/** The pin type a macro variable can have, as the Macro Library editor offers it, with the editor's case. Raises, listing them, if PinType is not one. */
+	bool ResolveMacroPinType(FName PinType, FName& OutPinType)
+	{
+		if (const FName* Found = UEdGraphSchema_CustomizableObject::SupportedMacroPinTypes.FindByKey(PinType))
+		{
+			OutPinType = *Found;
+			return true;
+		}
+
+		TArray<FString> Names;
+		for (const FName& Supported : UEdGraphSchema_CustomizableObject::SupportedMacroPinTypes)
+		{
+			FString SupportedName = Supported.ToString();
+			Names.Add(MoveTemp(SupportedName));
+		}
+
+		RaiseError(ErrorCode::InvalidArgument, TEXT("PinType"), FString::Printf(TEXT("A macro variable cannot have the pin type '%s'. Pin types: %s"), *PinType.ToString(), *JoinNames(Names)));
+		return false;
+	}
+
+
+	/** Rebuilds the pins of a macro's variables, in its graph and in its loaded instances, as the Macro Library editor does. */
+	void NotifyMacroVariablesChanged(UCustomizableObjectMacro& Macro)
+	{
+		Macro.NotifyVariablesChanged();
+		Macro.MarkPackageDirty();
+	}
+
+
+	FCustomizableObjectScriptingMacroVariableInfo MakeMacroVariableInfo(const UCustomizableObjectMacroInputOutput& Variable)
+	{
+		FCustomizableObjectScriptingMacroVariableInfo Info;
+		Info.Name = Variable.Name.ToString();
+		Info.Direction = GetMacroDirectionName(Variable.Type);
+		Info.PinType = Variable.PinCategoryType;
+		return Info;
+	}
+
+
+	FCustomizableObjectScriptingMacroInfo MakeMacroInfo(const UCustomizableObjectMacro& Macro)
+	{
+		FCustomizableObjectScriptingMacroInfo Info;
+		Info.Name = Macro.Name.ToString();
+		Info.Description = Macro.Description;
+		for (const UCustomizableObjectMacroInputOutput* Variable : Macro.InputOutputs)
+		{
+			if (!Variable)
+			{
+				continue;
+			}
+
+			FCustomizableObjectScriptingMacroVariableInfo VariableInfo = MakeMacroVariableInfo(*Variable);
+			if (Variable->Type == ECOMacroIOType::COMVT_Input)
+			{
+				Info.Inputs.Add(MoveTemp(VariableInfo));
+			}
+			else
+			{
+				Info.Outputs.Add(MoveTemp(VariableInfo));
+			}
+		}
+
+		return Info;
 	}
 
 
@@ -3589,6 +4048,304 @@ UCustomizableObjectScriptingCompileAsyncResult* UCustomizableObjectScriptingSubs
 }
 
 
+// Macro Libraries
+
+UCustomizableObjectMacroLibrary* UCustomizableObjectScriptingSubsystem::CreateMacroLibrary(const FString& AssetPath, const FString& MacroName, bool bMakeUniqueName)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	// Checked before creating anything. The default library has no macros for the Name to clash with.
+	FString PackageName;
+	FName Name;
+	if (!ValidateNewAssetPath(AssetPath, bMakeUniqueName, PackageName)
+		|| !ParseMacroName(*GetDefault<UCustomizableObjectMacroLibrary>(), MacroName, nullptr, TEXT("MacroName"), Name))
+	{
+		return nullptr;
+	}
+
+	// The factory adds a macro, as when created from the content browser
+	UCustomizableObjectMacroLibraryFactory* Factory = NewObject<UCustomizableObjectMacroLibraryFactory>();
+	const FString AssetName = FPackageName::GetLongPackageAssetName(PackageName);
+	const FString PackagePath = FPackageName::GetLongPackagePath(PackageName);
+	UObject* NewAsset = IAssetTools::Get().CreateAsset(AssetName, PackagePath, UCustomizableObjectMacroLibrary::StaticClass(), Factory);
+	UCustomizableObjectMacroLibrary* Library = Cast<UCustomizableObjectMacroLibrary>(NewAsset);
+	if (!Library)
+	{
+		RaiseError(ErrorCode::OperationFailed, TEXT("AssetPath"), FString::Printf(TEXT("Could not create a Macro Library at '%s'."), *AssetPath));
+		return nullptr;
+	}
+
+	check(Library->Macros.Num() == 1);
+	UCustomizableObjectMacro* Macro = Library->Macros[0];
+
+	Macro->Name = Name;
+	Library->MarkPackageDirty();
+	return Library;
+}
+
+
+FCustomizableObjectScriptingMacroLibraryInfo UCustomizableObjectScriptingSubsystem::GetMacroLibraryInfo(UCustomizableObjectMacroLibrary* MacroLibrary)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	if (!ValidateMacroLibrary(MacroLibrary))
+	{
+		return {};
+	}
+
+	FCustomizableObjectScriptingMacroLibraryInfo Info;
+	Info.Macros.Reserve(MacroLibrary->Macros.Num());
+	for (UCustomizableObjectMacro* Macro : MacroLibrary->Macros)
+	{
+		if (Macro)
+		{
+			FCustomizableObjectScriptingMacroInfo MacroInfo = MakeMacroInfo(*Macro);
+			Info.Macros.Add(MoveTemp(MacroInfo));
+		}
+	}
+
+	return Info;
+}
+
+
+UCustomizableObjectMacro* UCustomizableObjectScriptingSubsystem::GetMacro(UCustomizableObjectMacroLibrary* MacroLibrary, const FString& MacroName)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	if (!ValidateMacroLibrary(MacroLibrary))
+	{
+		return nullptr;
+	}
+
+	return ResolveMacro(*MacroLibrary, MacroName);
+}
+
+
+FCustomizableObjectScriptingMacroInfo UCustomizableObjectScriptingSubsystem::AddMacro(UCustomizableObjectMacroLibrary* MacroLibrary, const FString& MacroName)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	FName Name;
+	if (!ValidateMacroLibrary(MacroLibrary) || !ValidateWritable(MacroLibrary, TEXT("MacroLibrary"))
+		|| !ParseMacroName(*MacroLibrary, MacroName, nullptr, TEXT("MacroName"), Name))
+	{
+		return {};
+	}
+
+	// As the Macro Library editor's Add Macro button. An open editor lists it once reopened: its list only refreshes on undo.
+	const FScopedTransaction Transaction(LOCTEXT("AddMacro", "Add Macro"));
+	MacroLibrary->Modify();
+	UCustomizableObjectMacro* Macro = MacroLibrary->AddMacro();
+	Macro->Name = Name;
+	MacroLibrary->MarkPackageDirty();
+	return MakeMacroInfo(*Macro);
+}
+
+
+void UCustomizableObjectScriptingSubsystem::RemoveMacro(UCustomizableObjectMacroLibrary* MacroLibrary, const FString& MacroName)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	UCustomizableObjectMacro* Macro = ResolveWritableMacro(MacroLibrary, MacroName);
+	if (!Macro)
+	{
+		return;
+	}
+
+	// An open editor would still show the removed macro's graph
+	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
+	if (GEditor)
+	{
+		AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	}
+
+	if (AssetEditorSubsystem)
+	{
+		AssetEditorSubsystem->CloseAllEditorsForAsset(MacroLibrary);
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RemoveMacro", "Remove Macro"));
+	MacroLibrary->Modify();
+	MacroLibrary->RemoveMacro(Macro);
+	MacroLibrary->MarkPackageDirty();
+}
+
+
+void UCustomizableObjectScriptingSubsystem::SetMacroProperties(UCustomizableObjectMacroLibrary* MacroLibrary, const FString& MacroName, const TMap<FString, FString>& Properties)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	UCustomizableObjectMacro* Macro = ResolveWritableMacro(MacroLibrary, MacroName);
+	if (!Macro)
+	{
+		return;
+	}
+
+	// All values are checked before any is set
+	FName NewName = Macro->Name;
+	FString NewDescription = Macro->Description;
+	for (const TPair<FString, FString>& Property : Properties)
+	{
+		if (Property.Key.Equals(TEXT("Name"), ESearchCase::IgnoreCase))
+		{
+			if (!ParseMacroName(*MacroLibrary, Property.Value, Macro, TEXT("Properties"), NewName))
+			{
+				return;
+			}
+		}
+		else if (Property.Key.Equals(TEXT("Description"), ESearchCase::IgnoreCase))
+		{
+			NewDescription = Property.Value;
+		}
+		else
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(TEXT("Macros have no setting '%s'. Settings: Name, Description"), *Property.Key));
+			return;
+		}
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetMacroProperties", "Set Macro Properties"));
+	Macro->Modify();
+	Macro->Name = NewName;
+	Macro->Description = NewDescription;
+	MacroLibrary->MarkPackageDirty();
+}
+
+
+FCustomizableObjectScriptingMacroVariableInfo UCustomizableObjectScriptingSubsystem::AddMacroVariable(UCustomizableObjectMacroLibrary* MacroLibrary, const FString& MacroName, const FString& VariableName, const FString& Direction, FName PinType)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	UCustomizableObjectMacro* Macro = ResolveWritableMacro(MacroLibrary, MacroName);
+	FName Name;
+	TOptional<ECOMacroIOType> Type;
+	FName NewPinType;
+	if (!Macro || !ParseMacroDirection(Direction, Type) || !ResolveMacroPinType(PinType, NewPinType))
+	{
+		return {};
+	}
+
+	if (!Type.IsSet())
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("Direction"), TEXT("A new variable needs a Direction: \"Input\" or \"Output\"."));
+		return {};
+	}
+
+	if (!ParseVariableName(*Macro, VariableName, *Type, nullptr, TEXT("VariableName"), Name))
+	{
+		return {};
+	}
+
+	// As the Macro Library editor's add variable button, then its name box and pin type selector
+	const FScopedTransaction Transaction(LOCTEXT("AddMacroVariable", "Add Macro Variable"));
+	Macro->Modify();
+	UCustomizableObjectMacroInputOutput* Variable = Macro->AddVariable(*Type);
+	Variable->Name = Name;
+	Variable->PinCategoryType = NewPinType;
+	NotifyMacroVariablesChanged(*Macro);
+	return MakeMacroVariableInfo(*Variable);
+}
+
+
+void UCustomizableObjectScriptingSubsystem::RemoveMacroVariable(UCustomizableObjectMacroLibrary* MacroLibrary, const FString& MacroName, const FString& VariableName, const FString& Direction)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	UCustomizableObjectMacro* Macro = ResolveWritableMacro(MacroLibrary, MacroName);
+	TOptional<ECOMacroIOType> Type;
+	if (!Macro || !ParseMacroDirection(Direction, Type))
+	{
+		return;
+	}
+
+	UCustomizableObjectMacroInputOutput* Variable = ResolveMacroVariable(*Macro, VariableName, Type);
+	if (!Variable)
+	{
+		return;
+	}
+
+	// Its linked pins are in the macro's graph and in the loaded Macro Instance nodes, which can be in other assets
+	const TArray<UEdGraphPin*> VariablePins = Macro->FindVariablePins(*Variable);
+	for (const UEdGraphPin* Pin : VariablePins)
+	{
+		const UEdGraphNode* Node = Pin->GetOwningNode();
+		if (!Pin->LinkedTo.IsEmpty() && !ValidateWritable(Node->GetOutermostObject(), TEXT("VariableName")))
+		{
+			return;
+		}
+	}
+
+	// As RemovePin: the links are broken first so that the linked nodes are notified, in the macro's graph and in its instances
+	const FScopedTransaction Transaction(LOCTEXT("RemoveMacroVariable", "Remove Macro Variable"));
+	Macro->Modify();
+	for (UEdGraphPin* Pin : VariablePins)
+	{
+		if (!Pin->LinkedTo.IsEmpty())
+		{
+			UEdGraphNode* Node = Pin->GetOwningNode();
+			Node->Modify();
+			const UEdGraphSchema* Schema = Node->GetSchema();
+			Schema->BreakPinLinks(*Pin, /*bSendsNodeNotification*/ true);
+		}
+	}
+
+	Macro->RemoveVariable(Variable);
+	NotifyMacroVariablesChanged(*Macro);
+}
+
+
+void UCustomizableObjectScriptingSubsystem::SetMacroVariableProperties(UCustomizableObjectMacroLibrary* MacroLibrary, const FString& MacroName, const FString& VariableName, const TMap<FString, FString>& Properties, const FString& Direction)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	UCustomizableObjectMacro* Macro = ResolveWritableMacro(MacroLibrary, MacroName);
+	TOptional<ECOMacroIOType> Type;
+	if (!Macro || !ParseMacroDirection(Direction, Type))
+	{
+		return;
+	}
+
+	UCustomizableObjectMacroInputOutput* Variable = ResolveMacroVariable(*Macro, VariableName, Type);
+	if (!Variable)
+	{
+		return;
+	}
+
+	// All values are checked before any is set
+	FName NewName = Variable->Name;
+	FName NewPinType = Variable->PinCategoryType;
+	for (const TPair<FString, FString>& Property : Properties)
+	{
+		if (Property.Key.Equals(TEXT("Name"), ESearchCase::IgnoreCase))
+		{
+			if (!ParseVariableName(*Macro, Property.Value, Variable->Type, Variable, TEXT("Properties"), NewName))
+			{
+				return;
+			}
+		}
+		else if (Property.Key.Equals(TEXT("PinType"), ESearchCase::IgnoreCase))
+		{
+			FName PinType;
+			if (!ParseName(Property.Value, TEXT("Properties"), PinType) || !ResolveMacroPinType(PinType, NewPinType))
+			{
+				return;
+			}
+		}
+		else
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(TEXT("Macro variables have no setting '%s'. Settings: Name, PinType"), *Property.Key));
+			return;
+		}
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetMacroVariableProperties", "Set Macro Variable Properties"));
+	Variable->Modify();
+	Variable->Name = NewName;
+	Variable->PinCategoryType = NewPinType;
+	NotifyMacroVariablesChanged(*Macro);
+}
+
+
 // Discovery
 
 TArray<FCustomizableObjectScriptingNodeTypeInfo> UCustomizableObjectScriptingSubsystem::ListNodeTypes(const FString& Filter, bool bOnlyRecommended)
@@ -3678,12 +4435,12 @@ FCustomizableObjectScriptingNodeTypeInfo UCustomizableObjectScriptingSubsystem::
 
 // Graph
 
-FCustomizableObjectScriptingGraphInfo UCustomizableObjectScriptingSubsystem::GetGraphInfo(UCustomizableObject* Object)
+FCustomizableObjectScriptingGraphInfo UCustomizableObjectScriptingSubsystem::GetGraphInfo(UObject* ObjectOrMacro)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
 	FCustomizableObjectScriptingGraphInfo Info;
-	const UEdGraph* Graph = ResolveGraph(Object);
+	const UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
 	if (!Graph)
 	{
 		return Info;
@@ -3724,22 +4481,23 @@ FCustomizableObjectScriptingGraphInfo UCustomizableObjectScriptingSubsystem::Get
 
 // Nodes
 
-FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::GetNodeInfo(UCustomizableObject* Object, const FString& NodeName)
+FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::GetNodeInfo(UObject* ObjectOrMacro, const FString& NodeName)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	const UEdGraph* Graph = ResolveGraph(Object);
+	const UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
 	const UEdGraphNode* Node = Graph ? ResolveNode(Graph, NodeName) : nullptr;
 	return Node ? MakeNodeInfo(Node, /*bWithProperties*/ true) : FCustomizableObjectScriptingNodeInfo();
 }
 
 
-FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::AddNode(UCustomizableObject* Object, const FString& NodeType, const TMap<FString, FString>& Properties, FVector2D Position)
+FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::AddNode(UObject* ObjectOrMacro, const FString& NodeType, const TMap<FString, FString>& Properties, FVector2D Position)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return {};
 	}
@@ -3759,7 +4517,7 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::AddN
 	// The values are set on the template, before the node builds its pins from them, as the context menu does (e.g. a switch's pin type)
 	UCustomizableObjectNode* Template = NewObject<UCustomizableObjectNode>(GetTransientPackage(), NodeClass);
 	FPropertyValues Values;
-	if (!ConvertPropertyValues(Template, Properties, Values) || !ValidateObjectReferences(Template, Object, Values)
+	if (!ConvertPropertyValues(Template, Properties, Values) || !ValidateNotOwnMacro(*Graph, Values) || !ValidateObjectReferences(Template, GraphAsset, Values)
 		|| !ValidateEditable(Template, Values, FString::Printf(TEXT("a new '%s' node"), *GetNodeTypeName(NodeClass))))
 	{
 		return {};
@@ -3773,17 +4531,18 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::AddN
 	const FScopedTransaction Transaction(LOCTEXT("AddNode", "Add Node"));
 	Graph->Modify();
 	const UCustomizableObjectNode* Node = SpawnNode(Graph, Template, Position);
-	NotifyGraphEdited(Object, Graph);
+	NotifyGraphEdited(Graph);
 	return MakeNodeInfo(Node, /*bWithProperties*/ true);
 }
 
 
-FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetNodeProperties(UCustomizableObject* Object, const FString& NodeName, const TMap<FString, FString>& Properties)
+FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetNodeProperties(UObject* ObjectOrMacro, const FString& NodeName, const TMap<FString, FString>& Properties)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return {};
 	}
@@ -3809,7 +4568,7 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetN
 
 	// Every value is converted and checked before any is set
 	FPropertyValues Values;
-	if (!ConvertPropertyValues(Node, Properties, Values) || !ValidateObjectReferences(Node, Object, Values)
+	if (!ConvertPropertyValues(Node, Properties, Values) || !ValidateNotOwnMacro(*Graph, Values) || !ValidateObjectReferences(Node, GraphAsset, Values)
 		|| !ValidateEditable(Node, Values, FString::Printf(TEXT("node '%s'"), *NodeName)) || (bIsCommentBox && !ValidateCommentBoxValues(Values)))
 	{
 		return {};
@@ -3826,17 +4585,18 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetN
 		TypedNode->ReconstructNode();
 	}
 
-	NotifyGraphEdited(Object, Graph);
+	NotifyGraphEdited(Graph);
 	return MakeNodeInfo(Node, /*bWithProperties*/ true);
 }
 
 
-void UCustomizableObjectScriptingSubsystem::SetNodePosition(UCustomizableObject* Object, const FString& NodeName, FVector2D Position)
+void UCustomizableObjectScriptingSubsystem::SetNodePosition(UObject* ObjectOrMacro, const FString& NodeName, FVector2D Position)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return;
 	}
@@ -3851,16 +4611,17 @@ void UCustomizableObjectScriptingSubsystem::SetNodePosition(UCustomizableObject*
 	Node->Modify();
 	Node->NodePosX = Position.X;
 	Node->NodePosY = Position.Y;
-	NotifyGraphEdited(Object, Graph);
+	NotifyGraphEdited(Graph);
 }
 
 
-void UCustomizableObjectScriptingSubsystem::SetNodeComment(UCustomizableObject* Object, const FString& NodeName, const FString& Comment)
+void UCustomizableObjectScriptingSubsystem::SetNodeComment(UObject* ObjectOrMacro, const FString& NodeName, const FString& Comment)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return;
 	}
@@ -3880,16 +4641,17 @@ void UCustomizableObjectScriptingSubsystem::SetNodeComment(UCustomizableObject* 
 		Node->bCommentBubbleVisible = !Comment.IsEmpty();
 	}
 
-	NotifyGraphEdited(Object, Graph);
+	NotifyGraphEdited(Graph);
 }
 
 
-FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::AddComment(UCustomizableObject* Object, const FString& Comment, FVector2D Position, FVector2D Size, FLinearColor Color)
+FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::AddComment(UObject* ObjectOrMacro, const FString& Comment, FVector2D Position, FVector2D Size, FLinearColor Color)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return {};
 	}
@@ -3906,7 +4668,7 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::AddC
 	UEdGraphNode_Comment* Node = FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(Graph, NewObject<UEdGraphNode_Comment>(), Position, /*bSelectNewNode*/ false);
 	if (!Node)
 	{
-		RaiseError(ErrorCode::OperationFailed, TEXT("Object"), TEXT("Failed to add the comment box."));
+		RaiseError(ErrorCode::OperationFailed, TEXT("ObjectOrMacro"), TEXT("Failed to add the comment box."));
 		return {};
 	}
 
@@ -3916,17 +4678,18 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::AddC
 	Node->NodeHeight = FMath::RoundToInt32(Size.Y);
 	Node->NodeComment = Comment;
 	Node->CommentColor = Color;
-	NotifyGraphEdited(Object, Graph);
+	NotifyGraphEdited(Graph);
 	return MakeNodeInfo(Node, /*bWithProperties*/ true);
 }
 
 
-void UCustomizableObjectScriptingSubsystem::RemoveNodes(UCustomizableObject* Object, const TArray<FString>& NodeNames)
+void UCustomizableObjectScriptingSubsystem::RemoveNodes(UObject* ObjectOrMacro, const TArray<FString>& NodeNames)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return;
 	}
@@ -3971,16 +4734,17 @@ void UCustomizableObjectScriptingSubsystem::RemoveNodes(UCustomizableObject* Obj
 		Node->DestroyNode();
 	}
 
-	NotifyGraphEdited(Object, Graph);
+	NotifyGraphEdited(Graph);
 }
 
 
-TArray<FCustomizableObjectScriptingPinInfo> UCustomizableObjectScriptingSubsystem::AddPin(UCustomizableObject* Object, const FString& NodeName)
+TArray<FCustomizableObjectScriptingPinInfo> UCustomizableObjectScriptingSubsystem::AddPin(UObject* ObjectOrMacro, const FString& NodeName)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return {};
 	}
@@ -4001,7 +4765,7 @@ TArray<FCustomizableObjectScriptingPinInfo> UCustomizableObjectScriptingSubsyste
 	const TSet<UEdGraphPin*> PinsBefore(Node->Pins);
 	const FScopedTransaction Transaction(LOCTEXT("AddPin", "Add Pin"));
 	Node->AddPinFromUI(); // As the node's "Add pin" button does (SCustomizableObjectNode::OnAddPin)
-	NotifyGraphEdited(Object, Graph);
+	NotifyGraphEdited(Graph);
 
 	TSet<FString> AddedPaths;
 	for (UEdGraphPin* Pin : Node->Pins)
@@ -4023,12 +4787,13 @@ TArray<FCustomizableObjectScriptingPinInfo> UCustomizableObjectScriptingSubsyste
 }
 
 
-void UCustomizableObjectScriptingSubsystem::RemovePin(UCustomizableObject* Object, const FString& PinPath, const FString& Direction)
+void UCustomizableObjectScriptingSubsystem::RemovePin(UObject* ObjectOrMacro, const FString& PinPath, const FString& Direction)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return;
 	}
@@ -4070,16 +4835,17 @@ void UCustomizableObjectScriptingSubsystem::RemovePin(UCustomizableObject* Objec
 	}
 
 	Graph->NotifyNodeChanged(Node);
-	NotifyGraphEdited(Object, Graph);
+	NotifyGraphEdited(Graph);
 }
 
 
-void UCustomizableObjectScriptingSubsystem::SetPinName(UCustomizableObject* Object, const FString& PinPath, const FString& Name, const FString& Direction)
+void UCustomizableObjectScriptingSubsystem::SetPinName(UObject* ObjectOrMacro, const FString& PinPath, const FString& Name, const FString& Direction)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return;
 	}
@@ -4118,7 +4884,7 @@ void UCustomizableObjectScriptingSubsystem::SetPinName(UCustomizableObject* Obje
 	const FString After = Renamed && Node->CanRenamePin(*Renamed) ? Node->GetPinEditableName(*Renamed).ToString() : Name;
 	if (After != Before)
 	{
-		NotifyGraphEdited(Object, Graph);
+		NotifyGraphEdited(Graph);
 	}
 
 	if (After != Name && After == Before)
@@ -4129,12 +4895,13 @@ void UCustomizableObjectScriptingSubsystem::SetPinName(UCustomizableObject* Obje
 }
 
 
-FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetPinProperties(UCustomizableObject* Object, const FString& PinPath, const TMap<FString, FString>& Properties, const FString& Direction)
+FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetPinProperties(UObject* ObjectOrMacro, const FString& PinPath, const TMap<FString, FString>& Properties, const FString& Direction)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return {};
 	}
@@ -4170,7 +4937,7 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetP
 	// Every value is converted and checked before any is set
 	FPropertyValues Values;
 	if (!ConvertPropertyValues(PinData, SettableProperties, FString::Printf(TEXT("Pin '%s'"), *GetPinPath(Pin)), Properties, Values)
-		|| !ValidateObjectReferences(PinData, Object, Values))
+		|| !ValidateObjectReferences(PinData, GraphAsset, Values))
 	{
 		return {};
 	}
@@ -4210,17 +4977,18 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetP
 		RaiseError(ErrorCode::OperationFailed, TEXT("PinPath"), FString::Printf(TEXT("Pin '%s' was removed while setting its settings."), *PinPath));
 	}
 
-	NotifyGraphEdited(Object, Graph);
+	NotifyGraphEdited(Graph);
 	return MakeNodeInfo(Node, /*bWithProperties*/ true);
 }
 
 
-FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetPinType(UCustomizableObject* Object, const FString& PinPath, FName PinType, FName PinSubType, const FString& Direction)
+FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetPinType(UObject* ObjectOrMacro, const FString& PinPath, FName PinType, FName PinSubType, const FString& Direction)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return {};
 	}
@@ -4329,17 +5097,18 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetP
 	}
 
 	Graph->NotifyNodeChanged(Node);
-	NotifyGraphEdited(Object, Graph);
+	NotifyGraphEdited(Graph);
 	return MakeNodeInfo(Node, /*bWithProperties*/ true);
 }
 
 
-void UCustomizableObjectScriptingSubsystem::SetPinHidden(UCustomizableObject* Object, const FString& PinPath, bool bHidden, const FString& Direction)
+void UCustomizableObjectScriptingSubsystem::SetPinHidden(UObject* ObjectOrMacro, const FString& PinPath, bool bHidden, const FString& Direction)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return;
 	}
@@ -4366,19 +5135,21 @@ void UCustomizableObjectScriptingSubsystem::SetPinHidden(UCustomizableObject* Ob
 
 	// As the Pin Viewer's visibility box (SPinViewerListRow), which makes its own undo step
 	Node->SetPinHidden(*Pin, bHidden);
-	NotifyGraphEdited(Object, Graph);
+	NotifyGraphEdited(Graph);
 }
 
 
-void UCustomizableObjectScriptingSubsystem::SetLayoutProperties(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TMap<FString, FString>& Properties, const FString& Direction)
+void UCustomizableObjectScriptingSubsystem::SetLayoutProperties(UObject* ObjectOrMacro, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TMap<FString, FString>& Properties, const FString& Direction)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
 	FResolvedLayout Resolved;
-	if (!ResolveLayout(Object, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ true, Resolved))
+	if (!ResolveLayout(ObjectOrMacro, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ true, Resolved))
 	{
 		return;
 	}
+
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
 
 	if (Properties.IsEmpty())
 	{
@@ -4408,22 +5179,22 @@ void UCustomizableObjectScriptingSubsystem::SetLayoutProperties(UCustomizableObj
 		ScaledBlocks = &Blocks;
 	}
 
-	if (!ValidateObjectReferences(Resolved.Layout, Object, Values) || !ValidateEditable(Resolved.Layout, Values, Resolved.Description)
+	if (!ValidateObjectReferences(Resolved.Layout, GraphAsset, Values) || !ValidateEditable(Resolved.Layout, Values, Resolved.Description)
 		|| !ValidateLayoutValues(Resolved.Layout, Values) || (ScaledBlocks && !ValidateScaledBlocksDoNotOverlap(Resolved.Layout->Blocks, *ScaledBlocks)))
 	{
 		return;
 	}
 
-	SetLayoutValues(Object, Resolved, Values, LOCTEXT("SetLayoutProperties", "Set Layout"));
+	SetLayoutValues(Resolved, Values, LOCTEXT("SetLayoutProperties", "Set Layout"));
 }
 
 
-FCustomizableObjectScriptingLayoutInfo UCustomizableObjectScriptingSubsystem::GetLayoutInfo(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction)
+FCustomizableObjectScriptingLayoutInfo UCustomizableObjectScriptingSubsystem::GetLayoutInfo(UObject* ObjectOrMacro, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
 	FResolvedLayout Resolved;
-	if (!ResolveLayout(Object, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ false, Resolved))
+	if (!ResolveLayout(ObjectOrMacro, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ false, Resolved))
 	{
 		return {};
 	}
@@ -4435,12 +5206,15 @@ FCustomizableObjectScriptingLayoutInfo UCustomizableObjectScriptingSubsystem::Ge
 }
 
 
-FCustomizableObjectScriptingLayoutUVInfo UCustomizableObjectScriptingSubsystem::GetLayoutUVInfo(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction)
+FCustomizableObjectScriptingLayoutUVInfo UCustomizableObjectScriptingSubsystem::GetLayoutUVInfo(UObject* ObjectOrMacro, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
+	// Null for a macro
+	const UCustomizableObject* Object = Cast<UCustomizableObject>(ObjectOrMacro);
+
 	FResolvedLayout Resolved;
-	if (!ResolveLayout(Object, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ false, Resolved) || !ValidateHasRootObject(Object))
+	if (!ResolveLayout(ObjectOrMacro, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ false, Resolved) || (Object && !ValidateHasRootObject(Object)))
 	{
 		return {};
 	}
@@ -4510,7 +5284,8 @@ FCustomizableObjectScriptingLayoutUVInfo UCustomizableObjectScriptingSubsystem::
 		}
 	}
 
-	if (!IsLayoutVisible(*Resolved.Layout))
+	// No automatic blocks are made in a macro's graph (GenerateAutomaticBlocksFromUVs)
+	if (!Object || !IsLayoutVisible(*Resolved.Layout))
 	{
 		return Info;
 	}
@@ -4525,13 +5300,24 @@ FCustomizableObjectScriptingLayoutUVInfo UCustomizableObjectScriptingSubsystem::
 }
 
 
-TArray<FCustomizableObjectScriptingLayoutBlockInfo> UCustomizableObjectScriptingSubsystem::AddAutomaticLayoutBlocks(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction)
+TArray<FCustomizableObjectScriptingLayoutBlockInfo> UCustomizableObjectScriptingSubsystem::AddAutomaticLayoutBlocks(UObject* ObjectOrMacro, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
 	FResolvedLayout Resolved;
-	if (!ResolveLayout(Object, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ true, Resolved) || !ValidateBlocksEditable(Resolved)
-		|| !ValidateHasRootObject(Object))
+	if (!ResolveLayout(ObjectOrMacro, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ true, Resolved) || !ValidateBlocksEditable(Resolved))
+	{
+		return {};
+	}
+
+	const UCustomizableObject* Object = Cast<UCustomizableObject>(ObjectOrMacro);
+	if (!Object)
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("ObjectOrMacro"), FString::Printf(TEXT("%s is in a macro's graph, where no automatic blocks are made."), *Resolved.Description));
+		return {};
+	}
+
+	if (!ValidateHasRootObject(Object))
 	{
 		return {};
 	}
@@ -4565,7 +5351,7 @@ TArray<FCustomizableObjectScriptingLayoutBlockInfo> UCustomizableObjectScripting
 	Layout->GenerateAutomaticBlocksFromUVs();
 	Layout->ConsolidateAutomaticBlocks();
 
-	NotifyGraphEdited(Object, Resolved.Graph);
+	NotifyGraphEdited(Resolved.Graph);
 
 	TArray<FCustomizableObjectScriptingLayoutBlockInfo> Blocks;
 	Algo::Transform(Layout->Blocks, Blocks, &MakeLayoutBlockInfo);
@@ -4573,37 +5359,39 @@ TArray<FCustomizableObjectScriptingLayoutBlockInfo> UCustomizableObjectScripting
 }
 
 
-FCustomizableObjectScriptingLayoutBlockInfo UCustomizableObjectScriptingSubsystem::AddLayoutBlock(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, FIntPoint Min, FIntPoint Max, const TMap<FString, FString>& Properties, const FString& Direction)
+FCustomizableObjectScriptingLayoutBlockInfo UCustomizableObjectScriptingSubsystem::AddLayoutBlock(UObject* ObjectOrMacro, const FString& NodeNameOrPinPath, int32 LayoutIndex, FIntPoint Min, FIntPoint Max, const TMap<FString, FString>& Properties, const FString& Direction)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
 	FResolvedLayout Resolved;
-	if (!ResolveLayout(Object, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ true, Resolved) || !ValidateBlocksEditable(Resolved))
+	if (!ResolveLayout(ObjectOrMacro, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ true, Resolved) || !ValidateBlocksEditable(Resolved))
 	{
 		return {};
 	}
+
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
 
 	// Min and Max are given typed
 	FPropertyValues Values;
 	FCustomizableObjectLayoutBlock& Block = AddBlocksValue(Resolved.Layout, Values).Emplace_GetRef(Min, Max);
 	if (!ImportBlockFields(Properties, Block, { GET_MEMBER_NAME_CHECKED(FCustomizableObjectLayoutBlock, Min), GET_MEMBER_NAME_CHECKED(FCustomizableObjectLayoutBlock, Max) })
-		|| !ValidateObjectReferences(Resolved.Layout, Object, Values) || !ValidateLayoutValues(Resolved.Layout, Values))
+		|| !ValidateObjectReferences(Resolved.Layout, GraphAsset, Values) || !ValidateLayoutValues(Resolved.Layout, Values))
 	{
 		return {};
 	}
 
-	SetLayoutValues(Object, Resolved, Values, LOCTEXT("AddLayoutBlock", "Add Block"));
+	SetLayoutValues(Resolved, Values, LOCTEXT("AddLayoutBlock", "Add Block"));
 	return MakeLayoutBlockInfo(Resolved.Layout->Blocks.Last());
 }
 
 
-void UCustomizableObjectScriptingSubsystem::RemoveLayoutBlocks(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TArray<FString>& BlockIds, const FString& Direction)
+void UCustomizableObjectScriptingSubsystem::RemoveLayoutBlocks(UObject* ObjectOrMacro, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TArray<FString>& BlockIds, const FString& Direction)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
 	FResolvedLayout Resolved;
 	TArray<int32> Indices;
-	if (!ResolveLayout(Object, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ true, Resolved) || !ValidateBlocksEditable(Resolved)
+	if (!ResolveLayout(ObjectOrMacro, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ true, Resolved) || !ValidateBlocksEditable(Resolved)
 		|| !ResolveBlockIndices(Resolved, BlockIds, Indices))
 	{
 		return;
@@ -4617,21 +5405,23 @@ void UCustomizableObjectScriptingSubsystem::RemoveLayoutBlocks(UCustomizableObje
 		Blocks.RemoveAt(Index);
 	}
 
-	SetLayoutValues(Object, Resolved, Values, LOCTEXT("RemoveLayoutBlocks", "Remove Block"));
+	SetLayoutValues(Resolved, Values, LOCTEXT("RemoveLayoutBlocks", "Remove Block"));
 }
 
 
-void UCustomizableObjectScriptingSubsystem::SetLayoutBlockProperties(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TArray<FString>& BlockIds, const TMap<FString, FString>& Properties, const FString& Direction)
+void UCustomizableObjectScriptingSubsystem::SetLayoutBlockProperties(UObject* ObjectOrMacro, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TArray<FString>& BlockIds, const TMap<FString, FString>& Properties, const FString& Direction)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
 	FResolvedLayout Resolved;
 	TArray<int32> Indices;
-	if (!ResolveLayout(Object, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ true, Resolved) || !ValidateBlocksEditable(Resolved)
+	if (!ResolveLayout(ObjectOrMacro, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ true, Resolved) || !ValidateBlocksEditable(Resolved)
 		|| !ResolveBlockIndices(Resolved, BlockIds, Indices))
 	{
 		return;
 	}
+
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
 
 	if (Properties.IsEmpty())
 	{
@@ -4650,21 +5440,22 @@ void UCustomizableObjectScriptingSubsystem::SetLayoutBlockProperties(UCustomizab
 		}
 	}
 
-	if (!ValidateObjectReferences(Resolved.Layout, Object, Values) || !ValidateLayoutValues(Resolved.Layout, Values))
+	if (!ValidateObjectReferences(Resolved.Layout, GraphAsset, Values) || !ValidateLayoutValues(Resolved.Layout, Values))
 	{
 		return;
 	}
 
-	SetLayoutValues(Object, Resolved, Values, LOCTEXT("SetLayoutBlockProperties", "Edit Block"));
+	SetLayoutValues(Resolved, Values, LOCTEXT("SetLayoutBlockProperties", "Edit Block"));
 }
 
 
-FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetExternalPinSource(UCustomizableObject* Object, const FString& NodeName, UCustomizableObject* SourceObject, const FString& ExposePinNodeName)
+FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetExternalPinSource(UObject* ObjectOrMacro, const FString& NodeName, UCustomizableObject* SourceObject, const FString& ExposePinNodeName)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return {};
 	}
@@ -4684,7 +5475,7 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetE
 	}
 
 	UEdGraph* SourceGraph = ResolveGraph(SourceObject, TEXT("SourceObject"));
-	if (!SourceGraph || !ValidateReference(FAssetData(Object), SourceObject, TEXT("SourceObject")))
+	if (!SourceGraph || !ValidateReference(FAssetData(GraphAsset), SourceObject, TEXT("SourceObject")))
 	{
 		return {};
 	}
@@ -4722,19 +5513,20 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetE
 	Node->Modify();
 	Node->ExternalObject = SourceObject;
 	Node->SetExternalObjectNodeId(ExposePin ? ExposePin->NodeGuid : FGuid()); // Hooks the Expose Pin, reconstructs and propagates the connection
-	NotifyGraphEdited(Object, Graph);
+	NotifyGraphEdited(Graph);
 	return MakeNodeInfo(Node, /*bWithProperties*/ true);
 }
 
 
 // Links
 
-void UCustomizableObjectScriptingSubsystem::AddLink(UCustomizableObject* Object, const FString& OutputPinPath, const FString& InputPinPath)
+void UCustomizableObjectScriptingSubsystem::AddLink(UObject* ObjectOrMacro, const FString& OutputPinPath, const FString& InputPinPath)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return;
 	}
@@ -4807,16 +5599,17 @@ void UCustomizableObjectScriptingSubsystem::AddLink(UCustomizableObject* Object,
 		}
 	}
 
-	NotifyGraphEdited(Object, Graph);
+	NotifyGraphEdited(Graph);
 }
 
 
-void UCustomizableObjectScriptingSubsystem::RemoveLink(UCustomizableObject* Object, const FString& OutputPinPath, const FString& InputPinPath)
+void UCustomizableObjectScriptingSubsystem::RemoveLink(UObject* ObjectOrMacro, const FString& OutputPinPath, const FString& InputPinPath)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return;
 	}
@@ -4836,16 +5629,17 @@ void UCustomizableObjectScriptingSubsystem::RemoveLink(UCustomizableObject* Obje
 
 	// Opens its own transaction and notifies both nodes
 	Graph->GetSchema()->BreakSinglePinLink(OutputPin, InputPin);
-	NotifyGraphEdited(Object, Graph);
+	NotifyGraphEdited(Graph);
 }
 
 
-int32 UCustomizableObjectScriptingSubsystem::RemoveAllLinks(UCustomizableObject* Object, const FString& PinPath, const FString& Direction)
+int32 UCustomizableObjectScriptingSubsystem::RemoveAllLinks(UObject* ObjectOrMacro, const FString& PinPath, const FString& Direction)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	UEdGraph* Graph = ResolveObjectOrMacroGraph(ObjectOrMacro);
+	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
+	if (!Graph || !ValidateWritable(GraphAsset, TEXT("ObjectOrMacro")))
 	{
 		return 0;
 	}
@@ -4871,7 +5665,7 @@ int32 UCustomizableObjectScriptingSubsystem::RemoveAllLinks(UCustomizableObject*
 	// As the graph editor's "Break All Pin Links" menu entry does: the schema notifies the linked nodes
 	const FScopedTransaction Transaction(LOCTEXT("RemoveAllLinks", "Break Pin Links"));
 	Graph->GetSchema()->BreakPinLinks(*Pin, /*bSendsNodeNotification*/ true);
-	NotifyGraphEdited(Object, Graph);
+	NotifyGraphEdited(Graph);
 	return NumLinks;
 }
 
