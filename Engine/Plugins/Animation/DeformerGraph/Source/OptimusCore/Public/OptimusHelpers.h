@@ -178,5 +178,5 @@ namespace Optimus
 	 * override weights are respected, falling back to the LOD render data buffer for mesh objects that don't provide one.
 	 * If no buffer can be found, the returned InputWeightStreamSRV is invalid; it is up to the caller to handle that.
 	 */
-	FSkinWeightVertexBufferInfo GetSkinWeightBufferInfo(const FSkeletalMeshObject& InMeshObject, int32 InLodIndex, const FSkeletalMeshLODRenderData& InLodRenderData, FName InSkinWeightProfile = NAME_None);
+	OPTIMUSCORE_API FSkinWeightVertexBufferInfo GetSkinWeightBufferInfo(const FSkeletalMeshObject& InMeshObject, int32 InLodIndex, const FSkeletalMeshLODRenderData& InLodRenderData, FName InSkinWeightProfile = NAME_None);
 }

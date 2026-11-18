@@ -218,14 +218,20 @@ namespace UE::VertexDeltaModel
 		FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 		const FSkeletalMeshRenderData& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		const FSkeletalMeshLODRenderData* LodRenderData = SkeletalMeshRenderData.GetPendingFirstLOD(0);
+
+		// The vertex map and the ground truth are LOD 0's; other LODs draw without the ground truth.
+		const bool bGroundTruthMatchesLOD = SkeletalMeshObject->GetLOD() == 0;
+		const bool bGroundTruthHeatMap = HeatMapMode == static_cast<int32>(EMLDeformerHeatMapMode::GroundTruth);
+		const bool bHeatMapDisabled = bGroundTruthHeatMap && !bGroundTruthMatchesLOD;
+
 		const TStridedView<FVertexDeltaGraphDebugDataInterfaceParameters> ParameterArray = MakeStridedParameterView<FVertexDeltaGraphDebugDataInterfaceParameters>(InDispatchData);
 		for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 		{
 			FVertexDeltaGraphDebugDataInterfaceParameters& Parameters = ParameterArray[InvocationIndex];
 			Parameters.NumVertices = LodRenderData->GetNumVertices();
-			Parameters.HeatMapMode = HeatMapMode;
-			Parameters.HeatMapMax = HeatMapMax;
-			Parameters.GroundTruthLerp = GroundTruthLerp;
+			Parameters.HeatMapMode = bHeatMapDisabled ? -1 : HeatMapMode;
+			Parameters.HeatMapMax = bHeatMapDisabled ? 0.0f : HeatMapMax;
+			Parameters.GroundTruthLerp = bGroundTruthMatchesLOD ? GroundTruthLerp : 0.0f;
 			Parameters.GroundTruthBufferSize = GroundTruthPositions.Num();
 			Parameters.PositionGroundTruthBuffer = GroundTruthBufferSRV;
 			Parameters.VertexMapBuffer = VertexMapBufferSRV;

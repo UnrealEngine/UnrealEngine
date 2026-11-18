@@ -169,7 +169,7 @@ namespace UE::MLDeformer
 			VertexMapBufferSRV = Model->GetVertexMapBuffer().ShaderResourceViewRHI;
 			HeatMapMode = static_cast<int32>(VizSettings->GetHeatMapMode());
 			HeatMapMax = 1.0f / FMath::Max(VizSettings->GetHeatMapMax(), 0.00001f);
-			GroundTruthLerp = (ModelInstance && ModelInstance->GetSkeletalMeshComponent() && ModelInstance->GetSkeletalMeshComponent()->GetPredictedLODLevel() == 0) ? VizSettings->GetGroundTruthLerp() : 0.0f;
+			GroundTruthLerp = VizSettings->GetGroundTruthLerp();
 		}
 	}
 
@@ -226,14 +226,20 @@ namespace UE::MLDeformer
 		FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 		const FSkeletalMeshRenderData& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		const FSkeletalMeshLODRenderData* LodRenderData = SkeletalMeshRenderData.GetPendingFirstLOD(0);
+
+		// The vertex map and the ground truth are LOD 0's; other LODs draw without the ground truth.
+		const bool bGroundTruthMatchesLOD = SkeletalMeshObject->GetLOD() == 0;
+		const bool bGroundTruthHeatMap = HeatMapMode == static_cast<int32>(EMLDeformerHeatMapMode::GroundTruth);
+		const bool bHeatMapDisabled = bGroundTruthHeatMap && !bGroundTruthMatchesLOD;
+
 		const TStridedView<FMLDeformerGraphDebugDataInterfaceParameters> ParameterArray = MakeStridedParameterView<FMLDeformerGraphDebugDataInterfaceParameters>(InDispatchData);
 		for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 		{
 			FMLDeformerGraphDebugDataInterfaceParameters& Parameters = ParameterArray[InvocationIndex];
 			Parameters.NumVertices = LodRenderData->GetNumVertices();
-			Parameters.HeatMapMode = HeatMapMode;
-			Parameters.HeatMapMax = HeatMapMax;
-			Parameters.GroundTruthLerp = GroundTruthLerp;
+			Parameters.HeatMapMode = bHeatMapDisabled ? -1 : HeatMapMode;
+			Parameters.HeatMapMax = bHeatMapDisabled ? 0.0f : HeatMapMax;
+			Parameters.GroundTruthLerp = bGroundTruthMatchesLOD ? GroundTruthLerp : 0.0f;
 			Parameters.GroundTruthBufferSize = GroundTruthPositions.Num();
 			Parameters.PositionGroundTruthBuffer = GroundTruthBufferSRV;
 			Parameters.VertexMapBuffer = VertexMapBufferSRV;

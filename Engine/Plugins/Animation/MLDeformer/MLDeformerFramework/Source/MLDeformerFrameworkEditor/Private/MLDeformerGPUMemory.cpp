@@ -60,7 +60,7 @@ FString UMLDeformerScriptingSubsystem::GetGPUMemoryStats(UMLDeformerAsset* Asset
 			Result->SetNumberField(TEXT("component_lod"), ComponentLOD);
 		}
 		ENQUEUE_RENDER_COMMAND(ReadMLDeformerMemory)(
-			[Result, VertexMap, MorphSets = MoveTemp(MorphSets), MeshObject, ComponentLOD, bReadComponent](FRHICommandListImmediate& RHICmdList)
+			[Result, VertexMap, MorphSets = MoveTemp(MorphSets), MeshObject, bReadComponent](FRHICommandListImmediate& RHICmdList)
 			{
 				TSet<FRHIBuffer*> CountedBuffers;
 				CountedBuffers.Reserve(MorphSets.Num() + 4);
@@ -108,12 +108,14 @@ FString UMLDeformerScriptingSubsystem::GetGPUMemoryStats(UMLDeformerAsset* Asset
 				uint64 OutputBytes = 0;
 				if (bReadComponent && MeshObject)
 				{
+					const int32 CurrentLOD = MeshObject->GetLOD();
+					Result->SetNumberField(TEXT("component_current_lod"), CurrentLOD);
 					FRDGBuilder GraphBuilder(RHICmdList);
 					FRDGBuffer* Buffers[] =
 					{
-						FSkeletalMeshDeformerHelpers::GetAllocatedPositionBuffer(GraphBuilder, MeshObject, ComponentLOD),
-						FSkeletalMeshDeformerHelpers::GetAllocatedTangentBuffer(GraphBuilder, MeshObject, ComponentLOD),
-						FSkeletalMeshDeformerHelpers::GetAllocatedColorBuffer(GraphBuilder, MeshObject, ComponentLOD)
+						FSkeletalMeshDeformerHelpers::GetAllocatedPositionBuffer(GraphBuilder, MeshObject, CurrentLOD),
+						FSkeletalMeshDeformerHelpers::GetAllocatedTangentBuffer(GraphBuilder, MeshObject, CurrentLOD),
+						FSkeletalMeshDeformerHelpers::GetAllocatedColorBuffer(GraphBuilder, MeshObject, CurrentLOD)
 					};
 					const TCHAR* Names[] = { TEXT("position_output_bytes"), TEXT("tangent_output_bytes"), TEXT("color_output_bytes") };
 					for (int32 BufferIndex = 0; BufferIndex < UE_ARRAY_COUNT(Buffers); ++BufferIndex)

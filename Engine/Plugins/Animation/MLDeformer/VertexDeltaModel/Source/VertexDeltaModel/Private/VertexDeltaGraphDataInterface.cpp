@@ -163,12 +163,13 @@ namespace UE::VertexDeltaModel
 		FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 		const FSkeletalMeshRenderData& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		const FSkeletalMeshLODRenderData* LodRenderData = SkeletalMeshRenderData.GetPendingFirstLOD(0);
+		const bool bVertexMapMatchesLOD = SkeletalMeshObject->GetLOD() == 0;
 		const TStridedView<FVertexDeltaGraphDataInterfaceParameters> ParameterArray = MakeStridedParameterView<FVertexDeltaGraphDataInterfaceParameters>(InDispatchData);
 		for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 		{
 			FVertexDeltaGraphDataInterfaceParameters& Parameters = ParameterArray[InvocationIndex];
 			Parameters.NumVertices = LodRenderData->GetNumVertices();
-			Parameters.Weight = Weight;
+			Parameters.Weight = bVertexMapMatchesLOD ? Weight : 0.0f;
 			Parameters.PositionDeltaBuffer = BufferSRV;
 			Parameters.VertexMapBuffer = VertexMapBufferSRV;
 		}

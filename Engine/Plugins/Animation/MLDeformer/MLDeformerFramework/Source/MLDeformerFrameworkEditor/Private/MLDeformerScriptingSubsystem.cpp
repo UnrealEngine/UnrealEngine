@@ -692,9 +692,16 @@ namespace UE::MLDeformer::Scripting
 		TArray<uint8> TangentBytes;
 		bool bHasPositions = false;
 		bool bHasTangents = false;
+		int32 CurrentLODIndex = INDEX_NONE;
 		ENQUEUE_RENDER_COMMAND(MLDeformerScriptingReadback)(
-			[MeshObject, LODIndex, &PositionBytes, &TangentBytes, &bHasPositions, &bHasTangents](FRHICommandListImmediate& RHICmdList)
+			[MeshObject, LODIndex, &PositionBytes, &TangentBytes, &bHasPositions, &bHasTangents, &CurrentLODIndex](FRHICommandListImmediate& RHICmdList)
 			{
+				CurrentLODIndex = MeshObject->GetLOD();
+				if (CurrentLODIndex != LODIndex)
+				{
+					return;
+				}
+
 				FRDGBuilder GraphBuilder(RHICmdList);
 				FRDGBuffer* PositionBuffer = FSkeletalMeshDeformerHelpers::GetAllocatedPositionBuffer(GraphBuilder, MeshObject, LODIndex);
 				FRDGBuffer* TangentBuffer = FSkeletalMeshDeformerHelpers::GetAllocatedTangentBuffer(GraphBuilder, MeshObject, LODIndex);
@@ -739,6 +746,11 @@ namespace UE::MLDeformer::Scripting
 			});
 		FlushRenderingCommands();
 
+		if (CurrentLODIndex != LODIndex)
+		{
+			OutError = FString::Printf(TEXT("The component renders LOD %d, not LOD %d; deformer output exists only for the current LOD."), CurrentLODIndex, LODIndex);
+			return false;
+		}
 		if (!bHasPositions && !bHasTangents)
 		{
 			OutError = TEXT("No deformer output buffers are allocated for this component; it has not been rendered with a deformer graph.");
