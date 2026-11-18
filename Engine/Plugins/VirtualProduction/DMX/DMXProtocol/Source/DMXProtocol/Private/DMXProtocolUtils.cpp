@@ -4,6 +4,7 @@
 
 #include "IPAddress.h"
 #include "SocketSubsystem.h" 
+#include "SocketTypes.h"
 
 
 #define LOCTEXT_NAMESPACE "FDMXProtocolUtils"
@@ -25,6 +26,12 @@ TArray<TSharedPtr<FString>> FDMXProtocolUtils::GetLocalNetworkInterfaceCardIPs()
 	bool bFoundLocalHost = false;
 	for (TSharedPtr<FInternetAddr> Address : Addresses)
 	{
+		// Art-Net is IPv4 only; sACN over IPv6 waits on the E1.31 IPv6 multicast groups and FInternetAddr endpoints in the protocol sockets
+		if (Address->GetProtocolType() != FNetworkProtocolTypes::IPv4)
+		{
+			continue;
+		}
+
 		// Add unique, so in ase the OS call returns with the local host or default route IP, we don't add it twice
 		LocalNetworkInterfaceCardIPs.AddUnique(MakeShared<FString>(Address->ToString(false)));
 	}
@@ -40,11 +47,14 @@ TSharedPtr<FInternetAddr> FDMXProtocolUtils::CreateInternetAddr(const FString& I
 	}
 
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	TSharedPtr<FInternetAddr> InternetAddr = SocketSubsystem->CreateInternetAddr();
+	TSharedPtr<FInternetAddr> InternetAddr = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
 
 	bool bIsValidIP = false;
 	InternetAddr->SetIp(*IPAddress, bIsValidIP);
-	if (!bIsValidIP)
+
+	// The Art-Net and sACN sockets are FIPv4Endpoint, which would turn an IPv6 address into 0.0.0.0 and bind every interface; IPv6 waits on
+	// them taking FInternetAddr (Art-Net has no IPv6)
+	if (!bIsValidIP || InternetAddr->GetProtocolType() != FNetworkProtocolTypes::IPv4)
 	{
 		return nullptr;
 	}
