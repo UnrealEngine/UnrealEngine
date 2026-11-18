@@ -57,6 +57,7 @@ namespace uba
 	VN(DirectoryCloseOnExec, TC("mkdir=dir dircloexec=dir"))
 	#endif
 	#if PLATFORM_LINUX
+	VN(SyscallDispatch, TC("syscallabi=1"))
 	VN(DirectoryPathOnly, TC("mkdir=dir dirpath=dir"))
 	VN(DirectoryOpenLimit, TC("mkdir=dir diropenlimit=dir"))
 	VN(FdopendirPathOnly, TC("mkdir=dir dirpathstream=dir"))

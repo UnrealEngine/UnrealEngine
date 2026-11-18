@@ -361,6 +361,15 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"syscallabi"))
+	{
+		mode_t savedMask = umask(0);
+		long previousMask = syscall(SYS_umask, savedMask);
+		umask(savedMask);
+		if (previousMask != 0) return VErr("syscallabi umask returned %ld", previousMask);
+		if (syscall(SYS_getpgid, 0) != getpgrp()) return VErr("syscallabi getpgid");
+		return 0;
+	}
 	if (VEq(arg,nL,"dirpath"))
 	{
 		int fd = open(v, O_PATH | O_DIRECTORY | O_CLOEXEC);

@@ -649,7 +649,7 @@ UBA_EXPORT int UBA_WRAPPER(rmdir)(const char* path)
 	return rc;
 }
 
-// Also called from raw-syscall dispatcher (case 161); no UBA_INIT_DETOUR here.
+// Also called from raw-syscall dispatcher; no UBA_INIT_DETOUR here.
 static int Shared_chroot(const char* path)
 {
 	StringBuffer<> abs;
@@ -3667,7 +3667,7 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 		errno = ENOSYS;
 		return -1;
 
-	case 262: // SYS_newfstatat — AL2025 glibc bypasses __fxstatat; need the tmpfs EAGAIN backoff here
+	case SYS_newfstatat: // AL2025 glibc bypasses __fxstatat; need the tmpfs EAGAIN backoff here
 	{
 		long res = TRUE_WRAPPER(syscall)(number, a1, a2, a3, a4, a5, a6);
 		if (res < 0 && errno == EAGAIN)
@@ -3691,11 +3691,11 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 	case 165: // SYS_mount  (source, target, fstype, flags, data)
 		return Shared_mount((const char*)a1, (const char*)a2,
 			(const char*)a3, (unsigned long)(uintptr_t)a4, (const void*)a5);
-	case 155: // SYS_pivot_root  (new_root, put_old)
+	case SYS_pivot_root:
 		return Shared_pivot_root((const char*)a1, (const char*)a2);
-	case 166: // SYS_umount2  (target, flags)
+	case SYS_umount2:
 		return Shared_umount2((const char*)a1, (int)(uintptr_t)a2);
-	case 161: // SYS_chroot  (path)
+	case SYS_chroot:
 		return Shared_chroot((const char*)a1);
 
 	case 435: // SYS_clone3 — a1=`struct clone_args*`, flags=first u64.
