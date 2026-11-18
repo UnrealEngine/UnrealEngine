@@ -5373,6 +5373,13 @@ void FEngineLoop::Exit()
 #if WITH_EDITOR
 		if (GIsEditor)
 		{
+			// PIE is still running if exit was requested without the editor close path (e.g. a signal).
+			// End it before PreExit starts tearing down the systems its teardown uses.
+			if (GEditor && GEditor->PlayWorld)
+			{
+				GEditor->EndPlayMap();
+			}
+
 			SCOPED_NAMED_EVENT_TEXT("FCoreDelegates::OnEditorPreExit", CoreDelegatesColor);
 			FEditorDelegates::OnEditorPreExit.Broadcast();
 		}
