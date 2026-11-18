@@ -35,6 +35,8 @@ namespace UnrealBuildTool.Rules
 						"ImageCore",
 						"ImageWrapper",
 						"Engine",
+						"Media",
+						"MediaUtils",
 					});
 			}
 		}

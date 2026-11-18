@@ -8,10 +8,14 @@
 #include "Transcoder/TmvMediaFrameProducer.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
 
+#include <atomic>
+
 #include "TmvMediaPlayerFrameProducer.generated.h"
 
+class FRunnableThread;
 class FTmvMediaPlayerFrameProducerResource;
-namespace UE::TmvMedia::Private { class FDeliveredSamplesSink; }
+namespace UE::TmvMedia::Private { class FDeliveredSamplesSink; class FFrameStepRunnable; }
+class IMediaClockDriver;
 class IMediaTextureSample;
 class UMediaPlayer;
 class UMediaSource;
@@ -27,9 +31,11 @@ struct FTmvMediaFrameTimeInfo;
  * It also uses the media texture rendering callback to capture the rendered media samples and
  * feed it to the following transcoder stage (which should be the converter).
  *
- * The media clock ticks the player and the media texture once per engine frame, so on its own the job reads one frame
- * per tick. For a player whose facade picks one sample per block range (V2 timing), the producer drives both itself
- * within each tick (see PumpFrames), and reads as fast as the player decodes.
+ * By default the player and the media texture run on a media clock of the job's own, which a thread of the job ticks
+ * frame by frame from the player's opening to the end of the media (see RunStepThread): waits for decodes never reach
+ * the game thread. Otherwise (TmvMedia.Transcode.MediaPlayer.StepOnThread at 0, a video overlay, a player with V1
+ * timing or one that can't block on a fetch), they run on the engine's media clock, which ticks them once per engine
+ * frame, and for a player with V2 timing the producer drives both itself within each tick (see PumpFrames).
  *
  * Refactor notes:
  * - The player controller aspect could be made into its own class to be more reusable.
@@ -41,6 +47,12 @@ class UTmvMediaPlayerFrameProducer : public UTmvMediaFrameProducer
 	GENERATED_BODY()
 public:
 	UTmvMediaPlayerFrameProducer();
+	UTmvMediaPlayerFrameProducer(FVTableHelper& Helper);
+	virtual ~UTmvMediaPlayerFrameProducer() override;
+
+	//~ Begin UObject
+	virtual void BeginDestroy() override;
+	//~ End UObject
 
 	//~ Begin UTmvMediaTranscodeStage
 	virtual bool Start(UTmvMediaTranscodeJob* InParentJob) override;
@@ -68,6 +80,61 @@ protected:
 
 	/** Ends frame production on the player side: the remaining frames finish in the later stages. */
 	void CompleteMedia();
+
+	/**
+	 * Takes the first rendered frame as the start of the media, sets the block on range on the next frame and starts
+	 * playback. Sets CurrentState to Failed and returns false if no frame duration is known.
+	 */
+	bool StartPlayingFromFirstFrame(const FTimespan& InRenderedFrameTime);
+
+	/**
+	 * Moves this producer's media clock by InDelta and runs its input and fetch stages, where the player delivers samples
+	 * and a fetch with a block on range waits for its frame. Touches no UObject of this producer's own. No-op without a
+	 * clock of the job's own.
+	 */
+	void TickMediaClockPlayer(const FTimespan& InDelta);
+
+	/** Runs the render and output stages of this producer's media clock, where the media texture renders the delivered frame. */
+	void TickMediaClockOutputs();
+
+	/** Starts the step thread, which owns the player from its opening until the media completes or the job stops. */
+	void StartStepThread(UTmvMediaTranscodeJob* InParentJob);
+
+	/**
+	 * Starts the step thread once the player exists. A media player lifecycle manager can defer the open; the player
+	 * is then created on the game thread when it submits it, and the thread mustn't tick the player before that.
+	 *
+	 * @return Whether the step thread was started.
+	 */
+	bool TryStartStepThread(UTmvMediaTranscodeJob* InParentJob);
+
+	/** Stops the step thread if it runs and waits for it, at most for the player's current fetch. */
+	void StopStepThread();
+
+	/**
+	 * Step thread body. Waits for the first frame and starts playback (StartPlaybackOnStepThread), then steps the media
+	 * clock frame by frame with a waiting block on range for as long as the pipeline has room and the media plays. The
+	 * player's fetches block this thread, never the game thread.
+	 */
+	void RunStepThread(UTmvMediaTranscodeJob* InParentJob, const std::atomic<bool>& bInStopRequested);
+
+	/**
+	 * The step thread's part of the Opening, Open and Preparing states: waits for the media to open and for the first
+	 * frame, starts playback, and waits for the memory limit and for the player to accept blocking on a fetch.
+	 * @return false if the job stopped or failed meanwhile (CurrentState says which), or if the player turns out to
+	 *         need the game thread's path (bStepsOnThread is then cleared).
+	 */
+	bool StartPlaybackOnStepThread(UTmvMediaTranscodeJob* InParentJob, const std::atomic<bool>& bInStopRequested, FTimespan& OutFrameDuration);
+
+	/**
+	 * On the step thread, once the player reported its end without delivering the frame asked for: asks again for the
+	 * frame after the last one delivered, as HandlePlaying does, or completes the media.
+	 * @return true if the frame asked for again arrived, and stepping goes on from it.
+	 */
+	bool HandleEndOnStepThread(const std::atomic<bool>& bInStopRequested);
+
+	/** Moves the player and the media texture back to the engine's media clock, for the game thread's path. */
+	void HandBackToGameThread();
 
 	/** Opens the media player on MediaSource, showing its frames in MediaTexture. */
 	bool OpenMediaPlayer();
@@ -230,6 +297,44 @@ protected:
 	/** Render Resource for the frame producer. */
 	TSharedPtr<FTmvMediaPlayerFrameProducerResource> ProducerResource;
 
+	/** Drives the job's own clock, which the player and the media texture run on while the step thread runs them. */
+	TSharedPtr<IMediaClockDriver, ESPMode::ThreadSafe> MediaClockDriver;
+
+	/** Timecode of MediaClockDriver. */
+	FTimespan MediaClockTime;
+
+	/** The frame the step thread last moved the clock forward for, so a retry of the same frame does not move it again. */
+	FTimespan ClockSteppedFrameTime = FTimespan::MinValue();
+
+	/**
+	 * Whether the player runs on the step thread, from its opening to the end of the media, with a waiting block on range
+	 * (TmvMedia.Transcode.MediaPlayer.StepOnThread). Decided when the job starts; cleared if the player opens with V1
+	 * playback timing or plays without blocking on a fetch.
+	 */
+	bool bStepsOnThread = false;
+
+	/**
+	 * Set when the job starts on the step thread, for the whole job: the player's events then reach this producer through
+	 * HandleMediaPlayerEvent only, on whichever thread ticks the player, and the UFUNCTION handlers are not bound.
+	 */
+	bool bHandlesEventsNatively = false;
+
+	/** Body of the step thread, and the thread. Only the game thread starts and stops them. */
+	TUniquePtr<UE::TmvMedia::Private::FFrameStepRunnable> StepRunnable;
+	TUniquePtr<FRunnableThread> StepThread;
+
+	/** Set by the step thread when it stops stepping on its own, for the game thread to join it. */
+	std::atomic<bool> bStepThreadFinished = false;
+
+	/** What the step thread waited on, logged when it finishes to show what limits throughput. */
+	struct FStepStats
+	{
+		int32 Frames = 0;
+		int32 PipelineWaits = 0;
+		int32 FetchRetries = 0;
+	};
+	FStepStats StepStats;
+
 	/** The render resource of a stopping stage, until the frames it submitted are done. */
 	TSharedPtr<FTmvMediaPlayerFrameProducerResource> StoppingResource;
 
@@ -348,8 +453,9 @@ protected:
 	int32 LastSubmittedCount = 0;
 
 	/**
-	 * Passed once the render thread has run what was enqueued before the media completed. PumpFrames completes the media
-	 * as soon as it has enqueued the last frame's render, and a frame counts as submitted only once that render ran.
+	 * Passed once the render thread has run what was enqueued before the media completed. PumpFrames and the step thread
+	 * complete the media as soon as they have enqueued the last frame's render, and a frame counts as submitted only once
+	 * that render ran. Begun on the game thread only: after the step thread is joined when it completed the media.
 	 */
 	FRenderCommandFence MediaCompletedFence;
 
@@ -368,8 +474,8 @@ protected:
 		Errored
 	};
 
-	/** Current state of the frame producer. */
-	EState CurrentState = EState::Closed;
+	/** Current state of the frame producer. Atomic: the step thread changes it while it steps. */
+	std::atomic<EState> CurrentState = EState::Closed;
 
 	/** Watch dog counter for states that can get stuck and time out. */
 	float WatchdogTimeRemaining = 0.0f;
