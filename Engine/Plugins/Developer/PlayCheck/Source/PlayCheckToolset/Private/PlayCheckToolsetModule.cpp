@@ -18,7 +18,6 @@ class FPlayCheckToolsetModule : public IModuleInterface
 		UToolsetRegistry::RegisterToolsetClass(UPlayCheckCameraToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UPlayCheckDriveToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UPlayCheckSessionToolset::StaticClass());
-		UToolsetRegistry::EnableCookedRuntimeSupport(TEXT("PlayCheck"));
 
 		// One always-on line in every connected agent's instructions, so an agent knows PlayCheck is here before it ever
 		// searches the toolsets. The registry is absent only where its module is not loaded, and then no agent is connected.
