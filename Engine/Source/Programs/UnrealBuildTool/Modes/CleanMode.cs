@@ -371,6 +371,9 @@ namespace UnrealBuildTool
 				FileUtils.ForceDeleteDirectory(makefileDirectory);
 			}
 
+			// A rebuild goes on to build in this process, and finding the paths to clean cached info for files that are now deleted
+			DirectoryItem.ResetAllCachedInfo_SLOW();
+
 			// Also clean all the remote targets
 			for (int idx = 0; idx < targetDescriptors.Count; idx++)
 			{
