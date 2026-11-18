@@ -3,6 +3,7 @@
 #include "NessLoad.h"
 #include "NessLoadMember.h"
 #include "NessBind.h"
+#include "NessDeclareMember.h"
 #include "NessMount.h"
 #include "NessInternalBind.h"
 #include "NessInternalFormat.h"
@@ -35,7 +36,7 @@ struct FCustomLoadPlan
 {
 	const ICustomBinding*	Binding;
 	uint32					NumLoadIds;
-	FStructSchemaId			LoadIds[0];
+	FStructSchemaId			LoadIds[0];	// One per inner schema of the saved struct, including enums, but only read for static struct schema indices
 };
 
 // Describes how to load a saved struct into the matching in-memory representation
@@ -654,7 +655,7 @@ private:
 		FInnerStructSchemaIterator(const FStructSchema& Schema)
 			: FInnerStructSchemaIterator(Schema, UsesSuper(Schema.Inheritance)) {}
 
-		FOptionalStructSchemaId GrabMemberStruct(int32& OutNameIdx)
+		FOptionalStructSchemaId GrabMemberStruct(int32& OutNameIdx, int32& OutInnerIdx)
 		{
 			while (MemberIdx < Types.Num())
 			{
@@ -666,6 +667,7 @@ private:
 					if (InnermostType.IsStruct())
 					{
 						OutNameIdx = MemberIdx++;
+						OutInnerIdx = InnerSchemaIdx;
 						return FStructSchemaId{InnerSchemas[InnerSchemaIdx++]};
 					}
 					++InnerSchemaIdx;
@@ -688,7 +690,9 @@ private:
 		: Types(Schema.GetMemberTypes().RightChop(bSkipSuper))
 		, InnerRangeTypes(Schema.GetRangeTypes())
 		, InnerSchemas(Schema.GetInnerSchemas(), Schema.NumInnerSchemas)
-		, InnerSchemaIdx(bSkipSuper && !Schema.GetMemberTypes()[0].AsStruct().IsDynamic)
+		// Skip the declared super, which is written separately unless the super member reuses it, and the
+		// schema of a static super member. Both exist when the super member is a static non-direct ancestor.
+		, InnerSchemaIdx(SkipDeclaredSuperSchema(Schema.Inheritance) + (bSkipSuper && !Schema.GetMemberTypes()[0].AsStruct().IsDynamic))
 		{
 		}
 
@@ -698,17 +702,29 @@ private:
 		}
 	};
 
-	// Get load ids for all inner structs present in schema being read from
+	// Get load ids of the static struct members in Schema
+	//
+	// @param Out Enum ids and declared super ids get a default constructed invalid FStructSchemaId
 	void GetLoadIds(const FStructSchema& Schema, TConstArrayView<FInnerStruct> Inners, TArray<FStructSchemaId, TInlineAllocator<16>>& Out)
 	{
+		Out.SetNum(Schema.NumInnerSchemas);
+
+		// Supers are never lowered
+		if (UsesSuper(Schema.Inheritance) && !Schema.GetMemberTypes()[0].AsStruct().IsDynamic)
+		{
+			const int32 SuperIdx = SkipDeclaredSuperSchema(Schema.Inheritance);
+			Out[SuperIdx] = FStructSchemaId{Schema.GetInnerSchemas()[SuperIdx]};
+		}
+
 		const TConstArrayView<FMemberId> Names = Schema.GetMemberNames();
 		int32 InnerIdx = 0;
 		int32 NameIdx;
+		int32 SchemaIdx;
 		FInnerStructSchemaIterator SchemaIt(Schema);
-		while (FOptionalStructSchemaId ReadId = SchemaIt.GrabMemberStruct(NameIdx))
+		while (FOptionalStructSchemaId ReadId = SchemaIt.GrabMemberStruct(NameIdx, SchemaIdx))
 		{
 			bool bLowered = InnerIdx < Inners.Num() && Names[NameIdx] == Inners[InnerIdx].Name;
-			Out.Add(bLowered ? LoadIds.BindLoadId(ReadId.Get(), Inners[InnerIdx].Id) : ReadId.Get());
+			Out[SchemaIdx] = bLowered ? LoadIds.BindLoadId(ReadId.Get(), Inners[InnerIdx].Id) : ReadId.Get();
 			InnerIdx += bLowered;
 		}
 		check(InnerIdx == Inners.Num());
@@ -1468,25 +1484,32 @@ static FStructView ToReadView(FStructLoadView In)
 	return { ReadSchema, In.Values };
 }
 
+struct FMemberReaderAccess : FMemberReader
+{
+	static uint32 PeekInnerSchemaIdx(const FMemberReader& Reader) { return Reader.*(&FMemberReaderAccess::InnerSchemaIdx); }
+};
+
 FMemberLoader::FMemberLoader(FStructLoadView In)
 : Reader(ToReadView(In))
-, LoadIdIt(In.Schema.Batch[In.Schema.LoadId].GetInnerLoadIds())
+, LoadIds(In.Schema.Batch[In.Schema.LoadId].GetInnerLoadIds())
 , Batch(In.Schema.Batch) //-V1041 In.Schema.Batch is itself a reference; binds to the external FLoadBatch, not to In
 
 {}
 
 FRangeLoadView FMemberLoader::GrabRange()
 {
+	const uint32 InnerIdx = FMemberReaderAccess::PeekInnerSchemaIdx(Reader);
 	const FRangeView In = Reader.GrabRange();
 
 	// Replace ReadId with LoadId
 	FRangeSchema InSchema = GetSchema(In);
 	FOptionalSchemaId InnermostId = InSchema.InnermostSchema;
-	if (LoadIdIt && InnermostId && GetInnermostType(InSchema).IsStruct())
+	if (LoadIds && InnermostId && GetInnermostType(InSchema) == DefaultStructType)
 	{
-		check(LoadIdIt->Idx >= InnermostId.Get().Idx);
-		check(InnermostId == Batch.GetReadId(*LoadIdIt));
-		InnermostId = *LoadIdIt++;
+		const FStructSchemaId LoadId = LoadIds[InnerIdx];
+		check(LoadId.Idx >= InnermostId.Get().Idx);
+		check(InnermostId == Batch.GetReadId(LoadId));
+		InnermostId = LoadId;
 	}
 
 	FRangeLoadSchema OutSchema = { InSchema.ItemType, InnermostId, InSchema.NestedItemTypes, Batch };
@@ -1495,8 +1518,11 @@ FRangeLoadView FMemberLoader::GrabRange()
 
 FStructLoadView FMemberLoader::GrabStruct()
 {
+	// Dynamic structs lack both an inner schema and a load id
+	const bool bLoadId = LoadIds && !Reader.PeekType().AsStruct().IsDynamic;
+	const uint32 InnerIdx = FMemberReaderAccess::PeekInnerSchemaIdx(Reader);
 	const FStructView In = Reader.GrabStruct();
-	FStructSchemaId LoadId = LoadIdIt ? *LoadIdIt++ : In.Schema.Id;
+	FStructSchemaId LoadId = bLoadId ? LoadIds[InnerIdx] : In.Schema.Id;
 	check(In.Schema.Id == Batch.GetReadId(LoadId));
 
 	return { {LoadId, Batch}, In.Values };
@@ -1535,34 +1561,31 @@ void FSchemaLoadHandle::GetInnerLoadIds(TArrayView<FOptionalSchemaId> Out) const
 	TConstArrayView<FMemberType> RangeTypes = ReadSchema.GetRangeTypes();
 	check(Out.Num() == MemberTypes.Num());
 
-	FOptionalSchemaId*  OutIt = Out.GetData();
+	// Load ids are parallel to the inner schemas, both are indexed like FMemberReader indexes inner schemas
+	const FStructSchemaId* InnerLoadIds = Batch[LoadId].GetInnerLoadIds();
+	const FSchemaId* InnerSchemas = ReadSchema.GetInnerSchemas();
+	uint32 InnerIdx = SkipDeclaredSuperSchema(ReadSchema.Inheritance);
+
+	FOptionalSchemaId* OutIt = Out.GetData();
 	uint32 RangeTypeIdx = 0;
-	if (const FStructSchemaId* InnerLoadIds = Batch[LoadId].GetInnerLoadIds())
+	for (FMemberType Member : MemberTypes)
 	{
-		for (FMemberType Member : MemberTypes)
+		FMemberType Innermost = Member.IsRange() ? GrabInnerRangeTypes(RangeTypes, /* in-out */ RangeTypeIdx).Last() : Member;
+		if (Innermost.IsStruct())
 		{
-			FMemberType Innermost = Member.IsRange() ? GrabInnerRangeTypes(RangeTypes, /* in-out */ RangeTypeIdx).Last() : Member;
-			*OutIt++ = Innermost.IsStruct() ? ToOptional(FSchemaId(*InnerLoadIds++)) : NoId;	
+			// Dynamic structs store their schema in the value stream
+			const bool bStatic = !Innermost.AsStruct().IsDynamic;
+			*OutIt++ = !bStatic ? NoId : InnerLoadIds ? ToOptional(FSchemaId(InnerLoadIds[InnerIdx])) : ToOptional(InnerSchemas[InnerIdx]);
+			InnerIdx += bStatic;
+		}
+		else
+		{
+			*OutIt++ = NoId;
+			InnerIdx += Innermost.AsLeaf().Type == ELeafType::Enum;
 		}
 	}
-	else
-	{
-		const FSchemaId* InnerIdIt = ReadSchema.GetInnerSchemas();
-		for (FMemberType Member : MemberTypes)
-		{
-			FMemberType Innermost = Member.IsRange() ? GrabInnerRangeTypes(RangeTypes, /* in-out */ RangeTypeIdx).Last() : Member;
-			if (Innermost.IsStruct())
-			{
-				*OutIt++ = *InnerIdIt++;
-			}
-			else
-			{
-				*OutIt++ = NoId;
-				InnerIdIt += Innermost.AsLeaf().Type == ELeafType::Enum;
-			}
-		}
-	}
-	check (OutIt == Out.end());
+	check(OutIt == Out.end());
+	check(InnerIdx == ReadSchema.NumInnerSchemas);
 }
 
 void LoadSoleStruct(void* Dst, FStructLoadView Src)

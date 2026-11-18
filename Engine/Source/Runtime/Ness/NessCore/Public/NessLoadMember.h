@@ -219,7 +219,7 @@ public:
 	UE_API FStructLoadView			GrabStruct();				// @pre PeekKind() == EMemberKind::Struct
 private:
 	FMemberReader			Reader;
-	const FStructSchemaId*	LoadIdIt;
+	const FStructSchemaId*	LoadIds;	// Null or one per inner schema of the struct being read
 	const FLoadBatch&		Batch;
 };
 
