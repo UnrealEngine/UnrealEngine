@@ -14,8 +14,10 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "Misc/Timespan.h"
 
 #include "Algo/AllOf.h"
+#include "Async/Async.h"
 
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonSerializer.h"
@@ -23,8 +25,9 @@
 
 #include "Sockets.h"
 #include "Common/TcpSocketBuilder.h"
-#include "IPAddressAsyncResolve.h"
+#include "IPAddress.h"
 #include "SocketSubsystem.h"
+#include "SocketTypes.h"
 
 namespace UE::Learning
 {
@@ -735,32 +738,29 @@ namespace UE::Learning
 
 		if (IsHostname)
 		{
-			FResolveInfo* ResolveInfo = SocketSubsystem->GetHostByName(TCHAR_TO_ANSI(IpAddressOrHostname));
-			
-			const float SleepTime = 0.001f;
-			float WaitTime = 0.0f;
-			while (!ResolveInfo->IsComplete())
+			// The trainer listens on IPv4 only, and an IPv6 first result would read as 0.0.0.0 through GetIp(uint32&); IPv6 waits on a dual-stack
+			// trainer and an FInternetAddr connect here
+			const FString Hostname = IpAddressOrHostname;
+			TFuture<FAddressInfoResult> ResolveFuture = Async(EAsyncExecution::ThreadPool, [SocketSubsystem, Hostname]()
 			{
-				FPlatformProcess::Sleep(SleepTime);
-				WaitTime += SleepTime;
+				return SocketSubsystem->GetAddressInfo(*Hostname, nullptr, EAddressInfoFlags::Default, FNetworkProtocolTypes::IPv4);
+			});
 
-				if (WaitTime > Timeout)
-				{
-					UE_LOGF(LogLearning, Warning, "Timed-out waiting for DNS...");
-					break;
-				}
+			if (!ResolveFuture.WaitFor(FTimespan::FromSeconds(Timeout)))
+			{
+				UE_LOGF(LogLearning, Warning, "Timed-out waiting for DNS...");
 			}
 
-			if (ResolveInfo->IsComplete() && ResolveInfo->GetErrorCode() == 0)
+			const FAddressInfoResult* ResolveResult = ResolveFuture.IsReady() ? &ResolveFuture.Get() : nullptr;
+			if (ResolveResult && ResolveResult->ReturnCode == SE_NO_ERROR && !ResolveResult->Results.IsEmpty())
 			{
 				uint32 Ip;
-				const FInternetAddr& ResolvedAddress = ResolveInfo->GetResolvedAddress();
-				ResolvedAddress.GetIp(Ip);
+				ResolveResult->Results[0].Address->GetIp(Ip);
 				Address->SetIp(Ip);
 			}
 			else
 			{
-				UE_LOGF(LogLearning, Error, "Unable to resolve hostname %ls. Error code %d...", IpAddressOrHostname, ResolveInfo->GetErrorCode());
+				UE_LOGF(LogLearning, Error, "Unable to resolve hostname %ls. Error code %d...", IpAddressOrHostname, ResolveResult ? static_cast<int32>(ResolveResult->ReturnCode) : 0);
 				OutResponse = ETrainerResponse::Unexpected;
 				return;
 			}
