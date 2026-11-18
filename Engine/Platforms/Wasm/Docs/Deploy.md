@@ -116,6 +116,10 @@ python Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --url https://game.ex
 - **Precompressed `.gz` files** (`gzip_static`, a CDN's stored objects): compress each file as one gzip member (`gzip -k`).
   A file of several members (`bgzip`, `pigz --independent`, `cat a.gz b.gz`) is valid gzip, but Chromium and Firefox decode
   only its first member and drop the rest, so the page gets a cut file; `webdoctor.py` reports the bytes after the first member.
+- **Query strings and URL rules:** with its data cache the page asks every listed file at `<url>?v=<sha1>`, and without it
+  (`?sw=0`, `{"sw": "off"}`) at the bare URL; the engine's fallback file backend asks `<root>//<path below the root>`. A CDN
+  or firewall rule that refuses unknown query strings, or a path rule that does not match those shapes, breaks the game;
+  `webdoctor.py` asks the same URLs.
 - **Cloudflare Pages:** 25 MiB per file and 20,000 files; Range requests get 200 with the whole body, so the page relies on its
   service worker; Pages compresses at the edge (no `.br` objects). Large stages fit better on R2 behind `worker.js`.
 - **S3 + CloudFront:** a response headers policy carries the `_headers` rules; CloudFront compresses only 1 KB-10 MB files;
