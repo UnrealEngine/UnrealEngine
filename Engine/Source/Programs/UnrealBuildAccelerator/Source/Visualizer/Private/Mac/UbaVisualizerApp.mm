@@ -558,8 +558,8 @@ namespace uba
 			if (args.count > 1)
 			{
 				auto filePath = [args[1] UTF8String];
-				char fixedPath[512];
-				GetFullPathNameW(filePath, 512, fixedPath, nullptr);
+				StringBuffer<> fixedPath;
+				GetFullPathNameW(fixedPath, filePath);
 
 				m_fileName.Append(fixedPath);
 				NewTrace(0, false);
@@ -998,9 +998,9 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 	if (self)
 	{
 		using namespace uba;
-		char fixedPath[512];
-		GetFullPathNameW("~/.epic/UbaVisualizerConfig.toml", 512, fixedPath, nullptr);
-		VisualizerConfig config(fixedPath);
+		StringBuffer<> fixedPath;
+		GetFullPathNameW(fixedPath, "~/.epic/UbaVisualizerConfig.toml");
+		VisualizerConfig config(fixedPath.data);
 		config.boxHeight = 14;
 		config.horizontalScaleValue = 1.0f;
 		config.DarkMode = true;
@@ -1362,8 +1362,8 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 	visualizer.m_listenThread.Wait();
 
 	visualizer.m_usingNamed = false;
-	char fixedPath[512];
-	GetFullPathNameW([filename UTF8String], 512, fixedPath, nullptr);
+	StringBuffer<> fixedPath;
+	GetFullPathNameW(fixedPath, [filename UTF8String]);
 	visualizer.m_fileName.Clear().Append(fixedPath); // Init already appended a command line file, which also arrives here
 	visualizer.NewTrace(0, false);
     return YES;
