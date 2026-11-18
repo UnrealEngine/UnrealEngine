@@ -259,8 +259,13 @@ namespace BuildPatchServices
 				{
 					ManifestFutures.Add(AsyncLoadManifest(CloudDirectory / AllManifestFilenames.Pop()));
 				}
-				// Wait for any manifest to complete (with defensive max 20s).
-				ManifestLoadedEvent->Wait(2000);
+				// Wait for any manifest to complete. A load task triggers ManifestLoadedEvent as its lambda returns, just before its future
+				// is set, so a wake-up can find no future ready yet; waiting on the spent event again then slept the whole timeout with the
+				// manifest already loaded. Wait in short slices instead, re-checking the futures, and only while loads are outstanding.
+				while (ManifestFutures.Num() > 0 && !ManifestFutures.ContainsByPredicate([](const TFuture<FBuildPatchAppManifestPtr>& ManifestFuture) { return ManifestFuture.IsReady(); }))
+				{
+					ManifestLoadedEvent->Wait(5);
+				}
 			}
 		}
 		else
