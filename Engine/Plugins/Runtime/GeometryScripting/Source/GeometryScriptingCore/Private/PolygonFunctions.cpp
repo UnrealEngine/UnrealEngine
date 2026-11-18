@@ -471,7 +471,8 @@ namespace
 		case EGeometryScriptPolyOffsetJoinType::Miter:
 			return EPolygonOffsetJoinType::Miter;
 		default:
-			checkNoEntry();
+			// Out-of-range enum byte (possible from C++/script callers); fall back to Square
+			ensureMsgf(false, TEXT("ConvertJoinTypeEnum: unknown join type %d"), (int32)GeometryScriptJoinType);
 		}
 		return EPolygonOffsetJoinType::Square;
 	}
@@ -489,7 +490,8 @@ namespace
 		case EGeometryScriptPathOffsetEndType::Round:
 			return EPolygonOffsetEndType::Round;
 		default:
-			checkNoEntry();
+			// Out-of-range enum byte (possible from C++/script callers); fall back to Square
+			ensureMsgf(false, TEXT("ConvertEndTypeEnum: unknown end type %d"), (int32)GeometryScriptEndType);
 		}
 		return EPolygonOffsetEndType::Square;
 	}
