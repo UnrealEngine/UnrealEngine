@@ -214,6 +214,15 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 #if WITH_EDITOR
 	HiddenEditorViews = InComponent->GetHiddenEditorViews();
 	OverlayColor = InComponent->OverlayColor;
+
+	// An editor visualization's stencil replaces the saved custom depth properties in the proxy only.
+	const TOptional<uint8>& EditorCustomStencilOverride = InComponent->GetEditorCustomStencilOverride();
+	if (EditorCustomStencilOverride.IsSet())
+	{
+		bRenderCustomDepth = true;
+		CustomDepthStencilValue = EditorCustomStencilOverride.GetValue();
+		CustomDepthStencilWriteMask = ERendererStencilMask::ERSM_Default;
+	}
 #endif
 	
 	AdditionalStatObjectPtr = InComponent->AdditionalStatObject();

@@ -2784,6 +2784,23 @@ public:
 	
 	ENGINE_API void SetOverlayColor(FColor OverlayColor);
 	ENGINE_API void RemoveOverlayColor();
+
+	/**
+	 * Draws this primitive into custom depth with StencilValue, every stencil bit written, for an editor visualization.
+	 * The saved custom depth properties are left alone, so saving, copying, undo and PIE never see the override.
+	 * The override belongs to this component only; a replacement, such as one a construction script rerun creates, starts without it.
+	 * Rebuilds the render state when the override starts; a later value change only updates the drawn stencil.
+	 */
+	ENGINE_API void SetEditorCustomStencilOverride(uint8 StencilValue);
+
+	/** Ends SetEditorCustomStencilOverride, so the saved custom depth properties are drawn again. Rebuilds the render state if one was set. */
+	ENGINE_API void ClearEditorCustomStencilOverride();
+
+	/** Returns the stencil SetEditorCustomStencilOverride forces, or unset when the saved properties are drawn. */
+	const TOptional<uint8>& GetEditorCustomStencilOverride() const
+	{
+		return EditorCustomStencilOverride;
+	}
 #endif// WITH_EDITOR
 
 	/** Resets the cached scene velocity. Useful to prevent motion blur when teleporting components. See also SetIsBeingMovedByEditor(). */
@@ -3363,6 +3380,11 @@ private:
 	/** SSAM handle for this component. Aliases the proxy's SSAMPrimitiveHandle when both are
 	 *  live. Same atomicity reasoning as the proxy-side field -- see PrimitiveSceneProxy.h. */
 	FSSAMAtomicPrimitiveHandle SSAMPrimitiveHandle;
+
+#if WITH_EDITOR
+	/** The stencil SetEditorCustomStencilOverride forces, unset when none; not a UPROPERTY, per that function's contract. */
+	TOptional<uint8> EditorCustomStencilOverride;
+#endif
 protected:
 
 	UFUNCTION()

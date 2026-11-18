@@ -2573,6 +2573,44 @@ void UPrimitiveComponent::RemoveOverlayColor()
 	}
 }
 
+void UPrimitiveComponent::SetEditorCustomStencilOverride(uint8 StencilValue)
+{
+	const bool bWasAlreadyOverridden = EditorCustomStencilOverride.IsSet();
+	if (bWasAlreadyOverridden && *EditorCustomStencilOverride == StencilValue)
+	{
+		return;
+	}
+
+	EditorCustomStencilOverride = StencilValue;
+
+	if (!bWasAlreadyOverridden)
+	{
+		// The override draws custom depth with every stencil bit written; precache as SetRenderCustomDepth does.
+		const bool bSavedPropertiesDrawOverride = bRenderCustomDepth && CustomDepthStencilWriteMask == ERendererStencilMask::ERSM_Default;
+		if (!bSavedPropertiesDrawOverride && UPSOPrecacheSettingsManager::GetSettings().CustomDepthMode == 1)
+		{
+			PrecachePSOs();
+		}
+
+		// First override: custom depth and the write mask change, so the proxy must be rebuilt.
+		MarkRenderStateDirty();
+	}
+	else if (SceneProxy)
+	{
+		// Only the stencil value changes; the proxy already draws the override, or its rebuild is pending.
+		SceneProxy->SetCustomDepthStencilValue_GameThread(StencilValue);
+	}
+}
+
+void UPrimitiveComponent::ClearEditorCustomStencilOverride()
+{
+	if (EditorCustomStencilOverride.IsSet())
+	{
+		EditorCustomStencilOverride.Reset();
+		MarkRenderStateDirty();
+	}
+}
+
 #endif// WITH_EDITOR
 
 void UPrimitiveComponent::ResetSceneVelocity()
@@ -5343,6 +5381,15 @@ void UPrimitiveComponent::SetCustomDepthStencilValue(int32 Value)
 	if (CustomDepthStencilValue != ClampedValue)
 	{
 		CustomDepthStencilValue = ClampedValue;
+
+#if WITH_EDITOR
+		// The proxy keeps drawing an editor visualization's override; the new value is drawn once the override ends.
+		if (EditorCustomStencilOverride.IsSet())
+		{
+			return;
+		}
+#endif
+
 		if (SceneProxy)
 		{
 			SceneProxy->SetCustomDepthStencilValue_GameThread(CustomDepthStencilValue);
@@ -5566,6 +5613,15 @@ void UPrimitiveComponent::SetupPrecachePSOParams(FPSOPrecacheParams& Params)
 	Params.bCastShadowAsTwoSided = bCastShadowAsTwoSided;
 	Params.SetMobility(Mobility);	
 	Params.SetStencilWriteMask(FRendererStencilMaskEvaluation::ToStencilMask(CustomDepthStencilWriteMask));
+
+#if WITH_EDITOR
+	// The proxy draws an editor stencil override with custom depth on and every stencil bit written.
+	if (EditorCustomStencilOverride.IsSet())
+	{
+		Params.bRenderCustomDepth = true;
+		Params.SetStencilWriteMask(FRendererStencilMaskEvaluation::ToStencilMask(ERendererStencilMask::ERSM_Default));
+	}
+#endif
 
 	TArray<UMaterialInterface*> UsedMaterials;
 	GetUsedMaterials(UsedMaterials);
