@@ -895,6 +895,40 @@ static int VRunVerb(const char* arg)
 		if (!S_ISREG(st.st_mode) || (size_t)st.st_size != n) return VErr("dupclosereverse %s mode=0%o size=%lld want=%zu", p, st.st_mode, (long long)st.st_size, n);
 		return 0;
 	}
+	if (VEq(arg,nL,"dupcloseconcurrent"))
+	{
+		struct State { int fd; std::atomic<bool> failed{false}; pthread_mutex_t start = PTHREAD_MUTEX_INITIALIZER; } state;
+		state.fd = open(v, O_CREAT | O_TRUNC | O_WRONLY, 0600);
+		if (state.fd < 0) return VErr("dupcloseconcurrent open %s", v);
+		auto worker = [](void* opaque) -> void*
+		{
+			auto& state = *(State*)opaque;
+			pthread_mutex_lock(&state.start);
+			pthread_mutex_unlock(&state.start);
+			for (unsigned i = 0; i != 10000; ++i)
+			{
+				int copy = dup(state.fd);
+				if (copy < 0 || close(copy) != 0)
+				{
+					state.failed = true;
+					break;
+				}
+			}
+			return nullptr;
+		};
+		pthread_t threads[8];
+		unsigned count = 0;
+		pthread_mutex_lock(&state.start);
+		for (; count != 8; ++count)
+			if (pthread_create(&threads[count], nullptr, worker, &state)) break;
+		pthread_mutex_unlock(&state.start);
+		for (unsigned i = 0; i != count; ++i)
+			pthread_join(threads[i], nullptr);
+		pthread_mutex_destroy(&state.start);
+		bool passed = count == 8 && !state.failed && write(state.fd, "done", 4) == 4;
+		int result = close(state.fd);
+		return passed && result == 0 ? 0 : VErr("dupcloseconcurrent %s", v);
+	}
 	// dup refCount inverse: close orig first then write via dup then close dup; LAST close finalizes.
 	if (VEq(arg,nL,"dupcloseinorder"))
 	{

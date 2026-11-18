@@ -2013,11 +2013,12 @@ namespace uba
 		FileObject* fo = h.fileObject;
 		UBA_ASSERTF(fo->refCount >= 1, "FileObject needs to have ref count when closed");
 		g_fileHandles.erase(findIt);
+		u32 refCount = --fo->refCount;
 		lock.Leave();
 
 		// Multiple fds (e.g. via dup) reference the same FileObject. Only
 		// finalize the file (and notify the host) when the last fd is gone.
-		if (--fo->refCount)
+		if (refCount)
 			return runClose();
 
 		auto dg = MakeGuard([fo]() { delete fo->dirInfo; delete fo; });

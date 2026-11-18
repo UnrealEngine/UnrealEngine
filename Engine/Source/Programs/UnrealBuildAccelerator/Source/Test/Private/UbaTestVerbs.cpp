@@ -1224,6 +1224,7 @@ namespace uba
 	VN(DupCloseReverse,             TC("dupclosereverse=dcr_o,REVERSED read=dcr_o,REVERSED"))
 	// Dup close-order, original FIRST: first close must NOT finalize (dup still open); second close finalizes with final size.
 	VN(DupCloseInOrder,             TC("dupcloseinorder=dci_o,AB read=dci_o,AB"))
+	VN(DupCloseConcurrent, TC("dupcloseconcurrent=concurrent.txt"), TC("read=concurrent.txt,done"))
 #if 0
 	// TODO: We need to re-enable this and fix the bug.
 	// The bug is that if the child process inherit a handle and does nothing.. while the parent closes the handle before the child exits (and automatically closes it)
