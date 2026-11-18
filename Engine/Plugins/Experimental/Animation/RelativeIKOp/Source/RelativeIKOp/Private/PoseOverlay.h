@@ -24,6 +24,9 @@ public:
 
 	// Check if index exists in base/overlay pose
 	bool IsValidIndex(int32 Index) const;
+	
+	// Apply translation to all overlays matching bitmask
+	void ApplyOverlayTranslation(const FVector& Delta, const TBitArray<>& MatchBones);
 
 private:
 	const TArray<FTransform>* Pose;

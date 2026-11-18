@@ -458,15 +458,15 @@ void FIKRetargetRelativeIKOp::Run(
 	// Update ik goals from pose overlay data (pure copy)
 	if (!Settings.bDryRun || !Settings.bDebugDraw)
 	{
-		// Body-Floor PushOut (computed in Run(), via IntersectPushOut)
+		// Update overlay target pins
+		TargetPoseOverlay.ApplyOverlayTranslation(PendingBodyFloorDelta, TargetPelvisSubtree);
+		// Apply op-blended pelvic pushout nudge to pelvic subtree
 		if (TargetPelvisBoneIndex != INDEX_NONE && !FMath::IsNearlyZero(PendingBodyFloorPushoutMag))
 		{
 			const FVector ApplyDelta = PendingBodyFloorDelta * OpBlendAlpha;
-			TargetPoseOverlay.OverlayTransform(TargetPelvisBoneIndex).AddToTranslation(PendingBodyFloorDelta);
 			OutTargetGlobalPose[TargetPelvisBoneIndex].AddToTranslation(ApplyDelta);
 			for (TConstSetBitIterator<> It(TargetPelvisSubtree); It; ++It)
 			{
-				TargetPoseOverlay.OverlayTransform(It.GetIndex()).AddToTranslation(PendingBodyFloorDelta);
 				OutTargetGlobalPose[It.GetIndex()].AddToTranslation(ApplyDelta);
 			}
 		}

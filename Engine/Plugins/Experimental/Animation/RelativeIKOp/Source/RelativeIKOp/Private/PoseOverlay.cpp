@@ -41,3 +41,16 @@ bool FPoseOverlay::IsValidIndex(int32 Index) const
 {
 	return Pose->IsValidIndex(Index);
 }
+
+void FPoseOverlay::ApplyOverlayTranslation(const FVector& Delta, const TBitArray<>& MatchBones)
+{
+	for (TPair<int32, FTransform>& PosePair : PoseUpdate)
+	{
+		if (!MatchBones[PosePair.Key])
+		{
+			continue;
+		}
+			
+		PosePair.Value.AddToTranslation(Delta);
+	}
+}
