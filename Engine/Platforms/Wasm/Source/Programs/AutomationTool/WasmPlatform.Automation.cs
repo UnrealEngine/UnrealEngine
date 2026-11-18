@@ -122,6 +122,15 @@ public class WasmPlatform : Platform
 		Logger.LogInformation("Wasm: {Project} is a content-only project: it runs {Engine} UnrealGame", ProjectName, bInstalled ? "this engine's prebuilt" : "the engine's");
 	}
 
+	/// <summary>The game's script (.js) in a Wasm game receipt: the executable em++ links, the .wasm beside it. Null for a receipt
+	/// that lists no game code, such as the partial receipt UnrealBuildTool writes at the target's receipt path when the build
+	/// stops before it compiles (UEBuildTarget.PrepareAndWritePartialReceipt: a Target.cs setting that fails the shared
+	/// build-environment validation)</summary>
+	static BuildProduct GetGameScript(TargetReceipt Receipt)
+	{
+		return Receipt.BuildProducts.FirstOrDefault(x => x.Type == BuildProductType.Executable && x.Path.HasExtension(".js"));
+	}
+
 	/// <summary>BuildProjectCommand calls this for each platform in its client and server lists, a Wasm client included when -server
 	/// picks another platform's dedicated server (PlatformSetupParams then runs for the server's platform only, so the check runs
 	/// here too). Only an agenda that builds a Wasm target is checked</summary>
@@ -1070,6 +1079,18 @@ public class WasmPlatform : Platform
 		StagedFileReference InProject(FileReference File) => new StagedFileReference($"{SC.ShortProjectName}/Binaries/Wasm/{File.GetFileName()}");
 		foreach (StageTarget Target in SC.StageTargets)
 		{
+			// The game module is the receipt's .js (and the .wasm beside it, checked below): a stage without it is a page with no game,
+			// so a receipt that lists none, or names one that is not there, fails the package here instead of BUILD SUCCESSFUL
+			// (UE-415267: the partial receipt of a build that stopped before it compiled). Not for -prestaged (UAT makes up its receipt) or
+			// -skipstage (the stage there is reused, not built from the receipt)
+			BuildProduct GameScript = GetGameScript(Target.Receipt);
+			if (!Params.PreStaged && !Params.SkipStage && (GameScript == null || !FileReference.Exists(GameScript.Path)))
+			{
+				throw new AutomationException(UnrealBuildBase.ExitCode.Error_MissingExecutable, "Wasm: the {0} {1} {2} receipt {3}, so the stage would have no game code (the page stops with \"The game script could not be loaded\"). Build {0} (BuildCookRun -build) and package again.",
+					Target.Receipt.TargetName, Target.Receipt.Platform, Target.Receipt.Configuration,
+					GameScript == null ? "lists no game script (.js): it is the partial receipt of a build that stopped before it compiled" : $"names {GameScript.Path}, which is not there")
+					{ OutputFormat = AutomationExceptionOutputFormat.MinimalError };
+			}
 			if (!bEngineGame)
 			{
 				SC.StageBuildProductsFromReceipt(Target.Receipt, Target.RequireFilesExist, Params.bTreatNonShippingBinariesAsDebugFiles);
