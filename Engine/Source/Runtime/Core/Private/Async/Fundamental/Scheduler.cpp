@@ -23,6 +23,7 @@ extern CORE_API int32 GTaskGraphGameThreadBoostWorkerThreadPriority;
 extern CORE_API std::atomic<int32> GTaskGraphWorkerSpinCycles;
 
 CSV_DEFINE_CATEGORY(Scheduler, true);
+CSV_DEFINE_CATEGORY(SchedulerTasks, false);
 
 namespace LowLevelTasks
 {
@@ -402,6 +403,8 @@ namespace LowLevelTasks
 		FTask* ParentTask = FTask::ActiveTask;
 		FTask::ActiveTask = InTask;
 		FTask* OutTask;
+
+		CSV_SCOPED_TIMING_STAT(SchedulerTasks, ExecuteTask);
 
 		if (!InTask->IsBackgroundTask())
 		{
