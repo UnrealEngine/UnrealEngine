@@ -220,6 +220,7 @@
 	actions (pause, skip, reconsider, ...) and reads that run p4 are counted under the user.
 	Requests from people not signed in (e.g. /preview) show as <em>(not signed in)</em>. Agent is the name a
 	client gives itself, so it is not checked. Click a row for its operations and p4 commands.
+	Group by agent sums each agent's callers into one row; click it for the users under it.
 	In-memory; resets on restart.</p>
 	<div class="form-inline" style="margin-bottom: 0.5em;">
 		<label for="callerWindow" style="margin-right: 0.5em;">Window</label>
@@ -241,6 +242,7 @@
 		<input type="text" id="callerUserFilter" class="form-control form-control-sm" placeholder="e.g. jane or j*doe" style="margin-right: 1em;">
 		<label for="callerAgentFilter" style="margin-right: 0.5em;">Agent</label>
 		<input type="text" id="callerAgentFilter" class="form-control form-control-sm" placeholder="e.g. claude" style="margin-right: 1em;">
+		<label style="margin-right: 1em;"><input type="checkbox" id="callerGroupByAgent" style="margin-right: 0.3em;">Group by agent</label>
 		<span id="callerShown" class="text-muted"></span>
 	</div>
 	<table class="table" id="callerStatsTable">

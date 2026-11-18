@@ -280,7 +280,8 @@ const callerTable = {
 	addDraft: null,  // what is typed in Add timeout, while it is open
 	sortKey: 'p4Ms',
 	descending: true,
-	expanded: new Set() // rows left open stay open across a refresh or a re-sort
+	expanded: new Set(), // rows left open stay open across a refresh or a re-sort
+	expandedAgents: new Set() // the same for agents' rows, when grouped by agent
 };
 
 const callerRowKey = r => r.channel + '\n' + r.user + '\n' + r.agent;
@@ -369,11 +370,13 @@ function renderCallerStats() {
 
 	const col = CALLER_COLUMNS.find(c => c.key === callerTable.sortKey);
 	const direction = callerTable.descending ? -1 : 1;
-	rows.sort((a, b) => {
+	const order = (a, b) => {
 		const va = col.value(a), vb = col.value(b);
-		const order = col.text ? String(va).localeCompare(String(vb)) : (va || 0) - (vb || 0);
-		return direction * order || b.totals.p4Ms - a.totals.p4Ms;
-	});
+		// numeric so that "10 users" sorts after "2 users"
+		const byColumn = col.text ? String(va).localeCompare(String(vb), undefined, { numeric: true }) : (va || 0) - (vb || 0);
+		return direction * byColumn || b.totals.p4Ms - a.totals.p4Ms;
+	};
+	rows.sort(order);
 
 	$('#callerShown').text(all.length === 0 ? '' : `Showing ${rows.length} of ${all.length}`);
 	if (rows.length === 0) {
@@ -382,40 +385,19 @@ function renderCallerStats() {
 		return;
 	}
 
-	rows.forEach(r => {
-		const key = callerRowKey(r);
-		const $row = $('<tr>').css('cursor', 'pointer');
-		// rows that stand for many people rather than one, greyed out so they don't read as a user
-		const groupTooltip = isSharedWebRow(r)
-			? 'Every signed-in user\'s page loads and dashboard refreshes, counted together rather than per user. ' +
-				'Only reads that ran no p4 commands land here. Anything a user does (pause, skip, reconsider, ...) ' +
-				'or any read that ran p4 (e.g. Track Change) is counted under that user\'s own row.'
-			: r.channel === 'web' && !r.user
-				? 'Requests from people who were not signed in, e.g. the branch map preview page. ' +
-					'There is no user to put them down to, so they are counted together here, p4 commands included.'
-				: null;
-		if (groupTooltip) {
-			$row.addClass('text-muted').css('font-style', 'italic').attr('title', groupTooltip);
-		}
-		CALLER_COLUMNS.forEach(c => {
-			const v = c.value(r);
-			$('<td>').text(c.show ? c.show(v, r) : v).appendTo($row);
+	if ($('#callerGroupByAgent').prop('checked')) {
+		agentGroups(rows).sort(order).forEach(g => {
+			const open = callerTable.expandedAgents.has(g.agent);
+			$body.append(agentRow(g, open));
+			if (open) {
+				// already in sort order, as rows was sorted before grouping
+				g.members.forEach(r => appendCallerRow($body, r, true));
+			}
 		});
-		$row.append(timeoutCell(r, key));
-
-		const $cell = $('<td>').attr('colspan', CALLER_COLUMNS.length + 1).append(callerBreakdown(r));
-		const $detail = $('<tr>').append($cell).toggle(callerTable.expanded.has(key));
-		$row.on('click', () => {
-			$detail.toggle();
-			if (callerTable.expanded.has(key)) callerTable.expanded.delete(key);
-			else callerTable.expanded.add(key);
-		});
-		$body.append($row);
-		if (callerTable.timingOut === key) {
-			$body.append(timeoutEditor(r));
-		}
-		$body.append($detail);
-	});
+	}
+	else {
+		rows.forEach(r => appendCallerRow($body, r, false));
+	}
 
 	// Totals for the rows shown
 	const sum = field => rows.reduce((total, r) => total + r.totals[field], 0);
@@ -431,6 +413,93 @@ function renderCallerStats() {
 	CALLER_COLUMNS.forEach(c => $('<td>').text(totals[c.key]).appendTo($total));
 	$('<td>').appendTo($total);
 	$body.append($total);
+}
+
+// One caller's row, then its timeout editor if open, then its breakdown (shown once clicked). nested indents it
+// under its agent's row.
+function appendCallerRow($body, r, nested) {
+	const key = callerRowKey(r);
+	const $row = $('<tr>').css('cursor', 'pointer');
+	// rows that stand for many people rather than one, greyed out so they don't read as a user
+	const groupTooltip = isSharedWebRow(r)
+		? 'Every signed-in user\'s page loads and dashboard refreshes, counted together rather than per user. ' +
+			'Only reads that ran no p4 commands land here. Anything a user does (pause, skip, reconsider, ...) ' +
+			'or any read that ran p4 (e.g. Track Change) is counted under that user\'s own row.'
+		: r.channel === 'web' && !r.user
+			? 'Requests from people who were not signed in, e.g. the branch map preview page. ' +
+				'There is no user to put them down to, so they are counted together here, p4 commands included.'
+			: null;
+	if (groupTooltip) {
+		$row.addClass('text-muted').css('font-style', 'italic').attr('title', groupTooltip);
+	}
+	CALLER_COLUMNS.forEach((c, index) => {
+		const v = c.value(r);
+		const $td = $('<td>').text(c.show ? c.show(v, r) : v).appendTo($row);
+		if (nested && index === 0) {
+			$td.css('padding-left', '2em');
+		}
+	});
+	$row.append(timeoutCell(r, key));
+
+	const $cell = $('<td>').attr('colspan', CALLER_COLUMNS.length + 1).append(callerBreakdown(r));
+	const $detail = $('<tr>').append($cell).toggle(callerTable.expanded.has(key));
+	$row.on('click', () => {
+		$detail.toggle();
+		if (callerTable.expanded.has(key)) callerTable.expanded.delete(key);
+		else callerTable.expanded.add(key);
+	});
+	$body.append($row);
+	if (callerTable.timingOut === key) {
+		$body.append(timeoutEditor(r));
+	}
+	$body.append($detail);
+}
+
+// One row per agent name, whatever the channel, summing its callers' rows. Rows with no agent go together under ''.
+function agentGroups(rows) {
+	const byAgent = new Map();
+	rows.forEach(r => {
+		if (!byAgent.has(r.agent)) byAgent.set(r.agent, []);
+		byAgent.get(r.agent).push(r);
+	});
+	return [...byAgent].map(([agent, members]) => {
+		const totals = {};
+		Object.keys(members[0].totals).forEach(field => totals[field] = members.reduce((sum, m) => sum + m.totals[field], 0));
+		const shares = members.filter(m => m.share !== null);
+		return {
+			agent, members, totals,
+			channel: [...new Set(members.map(m => m.channel))].join(', '),
+			// rows, not people: core, (not signed in) and the dashboard refresh row aren't one user each
+			user: members.length + (members.length === 1 ? ' caller' : ' callers'),
+			share: shares.length > 0 ? shares.reduce((sum, m) => sum + m.share, 0) : null,
+			lastSeen: Math.max(...members.map(m => m.lastSeen || 0)) || null
+		};
+	});
+}
+
+// An agent's row: click to show or hide its callers under it
+function agentRow(g, open) {
+	const $row = $('<tr>').css({ cursor: 'pointer', 'font-weight': 'bold' })
+		.on('click', () => {
+			if (open) callerTable.expandedAgents.delete(g.agent);
+			else callerTable.expandedAgents.add(g.agent);
+			renderCallerStats();
+		});
+	CALLER_COLUMNS.forEach((c, index) => {
+		const v = c.value(g);
+		const $td = $('<td>').appendTo($row);
+		if (index === 0) {
+			$('<i>').addClass('fas ' + (open ? 'fa-caret-down' : 'fa-caret-right')).css({ width: '1em', 'margin-right': '0.3em' }).appendTo($td);
+		}
+		if (c.key === 'agent' && !v) {
+			$('<span>').addClass('text-muted').text('(no agent)').appendTo($td);
+		}
+		else {
+			$td.append(document.createTextNode(c.show ? c.show(v, g) : v));
+		}
+	});
+	$('<td>').appendTo($row); // timeouts are set on the callers' rows
+	return $row;
 }
 
 function loadCallerStats() {
@@ -703,4 +772,5 @@ $(function() {
 		if (e.key === 'Escape') $('#callerChannelMenu').removeAttr('open');
 	});
 	$('#callerUserFilter, #callerAgentFilter').on('input', renderCallerStats);
+	$('#callerGroupByAgent').on('change', renderCallerStats);
 });
