@@ -27,6 +27,13 @@ namespace UE::UdpMessaging::Private
 		ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalAdapterAddresses(Addresses);
 		for (TSharedPtr<FInternetAddr> Address : Addresses)
 		{
+			// The endpoint is parsed as IPv4, so an IPv6 adapter address would fall back to binding every adapter; IPv6 waits on the transport's
+			// FIPv4Endpoint sockets taking FInternetAddr
+			if (Address->GetProtocolType() != FNetworkProtocolTypes::IPv4)
+			{
+				continue;
+			}
+
 			// Add unique, so in ase the OS call returns with the local host or default route IP, we don't add it twice
 			LocalNetworkInterfaceCardIPs.AddUnique(MakeShared<FString>(Address->ToString(false) + ":0"));
 		}

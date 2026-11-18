@@ -234,15 +234,25 @@ void JoinedToGroup(const FIPv4Endpoint& UnicastEndpoint, const FIPv4Endpoint& Mu
 {
 #if PLATFORM_SUPPORTS_UDP_MULTICAST_GROUP
 	TSharedRef<FInternetAddr> MulticastAddr = MulticastEndpoint.ToInternetAddr();
+	// An IPv4 group membership names its interface by IPv4 address; an IPv6 address there is misread as the default interface. IPv6 waits on
+	// an IPv6 group next to the IPv4 one.
+	const bool bIsIPv4Group = MulticastAddr->GetProtocolType() == FNetworkProtocolTypes::IPv4;
 	if (UnicastEndpoint.Address == FIPv4Address::Any)
 	{
 		TArray<TSharedPtr<FInternetAddr>> LocalAdapterAddresses;
 		ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalAdapterAddresses(LocalAdapterAddresses);
+		if (bIsIPv4Group)
+		{
+			LocalAdapterAddresses.RemoveAll([](const TSharedPtr<FInternetAddr>& Address)
+			{
+				return Address->GetProtocolType() != FNetworkProtocolTypes::IPv4;
+			});
+		}
 
 		const bool bShouldBindToLocalHostAddr = LocalAdapterAddresses.Num() == 0;
 		
 		// The loopback address is not included in the call to GetLocalAdapterAddresses. Make sure we add it so that loopback address is included in the group.
-		TSharedRef<FInternetAddr> Loopback = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr();
+		TSharedRef<FInternetAddr> Loopback = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr(MulticastAddr->GetProtocolType());
 		Loopback->SetLoopbackAddress();
 		LocalAdapterAddresses.Add(Loopback.ToSharedPtr());
 
@@ -255,7 +265,13 @@ void JoinedToGroup(const FIPv4Endpoint& UnicastEndpoint, const FIPv4Endpoint& Mu
 		if (bShouldBindToLocalHostAddr)
 		{
 			bool bCanBindAll = false;
-			DoJoinMulticastGroup(MulticastAddr, ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalHostAddr(*GLog, bCanBindAll), MulticastSocket);			
+			TSharedRef<FInternetAddr> LocalHostAddr = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalHostAddr(*GLog, bCanBindAll);
+			if (bIsIPv4Group && LocalHostAddr->GetProtocolType() != FNetworkProtocolTypes::IPv4)
+			{
+				LocalHostAddr = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+				LocalHostAddr->SetAnyAddress();
+			}
+			DoJoinMulticastGroup(MulticastAddr, LocalHostAddr, MulticastSocket);
 		}
 	}
 	else
