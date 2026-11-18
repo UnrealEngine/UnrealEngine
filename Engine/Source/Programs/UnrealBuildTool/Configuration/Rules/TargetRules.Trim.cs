@@ -208,7 +208,8 @@ namespace UnrealBuildTool
 		/// be overridden on the next line. A profile names TargetRules members: booleans, strings, enums by name, and string lists
 		/// (appended); "Shipping" holds members applied only to Shipping, "Platforms": { "Wasm": { ... } } per platform. An
 		/// unknown member name is an error, so a typo never passes silently. Switches that need a unique build environment are
-		/// skipped (with a warning) on an installed engine.
+		/// skipped (with a warning) on an installed engine; the plugin lists still apply there, as a monolithic target compiles the
+		/// Projects module for itself. A profile cannot set LinkType. The profile file is a makefile dependency of the target.
 		/// </summary>
 		/// <param name="ProfileName">Profile name, e.g. "WebMinimal" or "DesktopMinimal"</param>
 		public void ApplyTrimProfile(string ProfileName)
@@ -224,6 +225,12 @@ namespace UnrealBuildTool
 			if (ProfileFile == null)
 			{
 				throw new BuildException("Trim profile '{0}' not found (looked for {1})", ProfileName, String.Join(", ", Candidates.Select(x => x.FullName)));
+			}
+
+			// a change to the profile makes a new makefile, as a change to the Target.cs does
+			if (!ExternalDependencies.Contains(ProfileFile.FullName))
+			{
+				ExternalDependencies.Add(ProfileFile.FullName);
 			}
 
 			using JsonDocument Document = JsonDocument.Parse(System.IO.File.ReadAllText(ProfileFile.FullName),
@@ -278,6 +285,11 @@ namespace UnrealBuildTool
 				if (Member == null)
 				{
 					throw new BuildException("Trim profile {0}: '{1}' is not a TargetRules member", ProfileFile, Name);
+				}
+				// the link type decides the build environment and the binaries, which is the target's own decision; set it in the Target.cs
+				if (Member.Name == nameof(LinkType))
+				{
+					throw new BuildException("Trim profile {0}: '{1}' cannot be set by a trim profile; set it in the Target.cs", ProfileFile, Name);
 				}
 				if (!bUnique && Member.GetCustomAttribute<RequiresUniqueBuildEnvironmentAttribute>() != null)
 				{
