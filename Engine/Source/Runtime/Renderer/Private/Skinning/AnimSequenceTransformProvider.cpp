@@ -1025,7 +1025,7 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 	for (int32 LODIndex = MinLODIndex; LODIndex < NumLODs; ++LODIndex)
 	{
 		FProxyUserData::FLOD& LOD = ProxyUserData->LODs[LODIndex];
-		BuildBoneTables(LOD.BoneTables, SkinnedAsset, MeshRenderData->LODRenderData[LODIndex], ExtensionProxy->GetBoneMap(), ExtensionProxy->HasSocketsInBoneMap(), MirrorSnapshot);
+		BuildBoneTables(LOD.BoneTables, SkinnedAsset, MeshRenderData->LODRenderData[LODIndex], ExtensionProxy->GetBoneMap(LODIndex), ExtensionProxy->HasSocketsInBoneMap(), MirrorSnapshot);
 		ensureMsgf(LOD.BoneTables.NumCompactBones <= uint32(MaxBonesPerGroup), TEXT("AnimSequenceTransformProvider: LOD %d of '%s' evaluates %u bones; IsValidFor should have rejected it."), LODIndex, *SkinnedAsset->GetPathName(), LOD.BoneTables.NumCompactBones);
 		if (MirrorSnapshot.IsValid())
 		{
@@ -2290,10 +2290,11 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 	{
 		FProxyUserData::FLOD& LOD;
 		const FInstancedSkinningSceneExtensionProxy& ExtensionProxy;
+		uint32 LODIndex = 0;
 	};
 
 	TArray<FLODUploadRequest, SceneRenderingAllocator> LODUploadRequests;
-	const auto RequestLODUpload = [&LODUploadRequests, &Context](FProxyUserData::FLOD& UploadLOD, const FInstancedSkinningSceneExtensionProxy& UploadExtensionProxy)
+	const auto RequestLODUpload = [&LODUploadRequests, &Context](FProxyUserData::FLOD& UploadLOD, uint32 UploadLODIndex, const FInstancedSkinningSceneExtensionProxy& UploadExtensionProxy)
 	{
 		if (UploadLOD.bUploaded)
 		{
@@ -2310,6 +2311,7 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 		{
 			  .LOD = UploadLOD
 			, .ExtensionProxy = UploadExtensionProxy
+			, .LODIndex = UploadLODIndex
 		});
 	};
 
@@ -2450,7 +2452,7 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 			if (BoundsLOD.bHasValidMirrorData)
 			{
 				// Mirrored fits read the bounds LOD's mirror table even when it never renders.
-				RequestLODUpload(BoundsLOD, *ExtensionProxy);
+				RequestLODUpload(BoundsLOD, BoundsLODIndex, *ExtensionProxy);
 			}
 
 			for (int32 SequenceIndex = 0; SequenceIndex < ProxyUserData.Sequences.Num(); ++SequenceIndex)
@@ -2468,7 +2470,7 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 
 		if (NumSubTracks > 0)
 		{
-			RequestLODUpload(LOD, *ExtensionProxy);
+			RequestLODUpload(LOD, LODIndex, *ExtensionProxy);
 		}
 	}
 
@@ -2888,7 +2890,7 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 			for (const FLODUploadRequest& Request : LODUploadRequests)
 			{
 				FProxyUserData::FLOD& LOD = Request.LOD;
-				TConstArrayView<FBoneIndexType> BoneMap = Request.ExtensionProxy.GetBoneMap();
+				TConstArrayView<FBoneIndexType> BoneMap = Request.ExtensionProxy.GetBoneMap(Request.LODIndex);
 				const FBoneTables& BoneTables = LOD.BoneTables;
 
 				TArrayView<UE::HLSL::FBoneHierarchyData> DstBuffer = ScatterUploader.Add_GetRef<UE::HLSL::FBoneHierarchyData>(LOD.BoneMapBufferAllocation.Offset, LOD.BoneMapBufferAllocation.Count);
