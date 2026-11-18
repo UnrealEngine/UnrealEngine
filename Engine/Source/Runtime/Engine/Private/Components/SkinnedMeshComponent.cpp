@@ -5600,17 +5600,17 @@ void USkinnedMeshComponent::SetSkinWeightOverride(int32 LODIndex, const TArray<F
 		ensure(LODInfo.Num() == SkelMeshRenderData->LODRenderData.Num());
 
 		FSkelMeshComponentLODInfo& Info = LODInfo[LODIndex];
-		if (Info.OverrideSkinWeights != nullptr)
-		{
-			Info.ReleaseOverrideSkinWeightsAndBlock();
-		}
-
 		FSkeletalMeshLODRenderData& LODData = SkelMeshRenderData->LODRenderData[LODIndex];
 		const int32 ExpectedNumVerts = LODData.GetNumVertices();
 
-		// Only proceed if we have enough weights (we can proceed if we have too many)
+		// Only proceed if we have enough weights (we can proceed if we have too many); otherwise the previous override stays bound.
 		if (SkinWeights.Num() >= ExpectedNumVerts)
 		{
+			if (Info.OverrideSkinWeights != nullptr)
+			{
+				Info.ReleaseOverrideSkinWeightsAndBlock();
+			}
+
 			if (SkinWeights.Num() > ExpectedNumVerts)
 			{
 				UE_LOGF(LogSkinnedMeshComp, Warning, "SetSkinWeightOverride: Too many weights - expected %d, got %d - truncating", ExpectedNumVerts, SkinWeights.Num());

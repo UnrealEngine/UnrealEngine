@@ -258,12 +258,16 @@ protected:
 	{
 		FSectionElementInfo(IMaterial* InMaterial, bool bInEnableShadowCasting, int32 InUseMaterialIndex, IMaterial* InPerSectionOverlayMaterial)
 		: Material( InMaterial )
+		, StreamingMaterial( InMaterial )
 		, bEnableShadowCasting( bInEnableShadowCasting )
 		, UseMaterialIndex( InUseMaterialIndex )
 		, PerSectionOverlayMaterial(InPerSectionOverlayMaterial)
 		{}
 		
 		IMaterial* Material;
+
+		/** Material as constructed, never rewritten: the streaming gather reads it from any thread while the render thread may swap Material. */
+		IMaterial* StreamingMaterial;
 		
 		/** Whether shadow casting is enabled for this section. */
 		bool bEnableShadowCasting;

@@ -97,7 +97,7 @@ static FAutoConsoleVariableRef CVarForceUpdateMorphTargets(
 	TEXT("Force morph target deltas to be calculated every frame.\n")
 	TEXT(" 0: Default\n")
 	TEXT(" 1: Force Update\n"),
-	ECVF_Default
+	ECVF_RenderThreadSafe
 	);
 
 static int32 GGPUSkinBoneTransformAllocationMode = 1;
@@ -138,7 +138,7 @@ static FAutoConsoleVariableRef CVarMorphTargetWeightThreshold(
 	TEXT("r.MorphTarget.WeightThreshold"),
 	GMorphTargetWeightThreshold,
 	*FString::Printf(TEXT("Set MorphTarget Weight Threshold (Default : %f).\n"), UE_SMALL_NUMBER), 
-	ECVF_Default
+	ECVF_RenderThreadSafe
 );
 
 static int32 GetRayTracingSkeletalMeshGlobalLODBias()
@@ -226,7 +226,7 @@ void FMorphVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 		.AddUsage(EBufferUsageFlags::ShaderResource)
 		.AddUsage(bUseGPUMorphTargets ? (EBufferUsageFlags)(EBufferUsageFlags::Static | EBufferUsageFlags::UnorderedAccess) : EBufferUsageFlags::Dynamic)
 		.SetOwnerName(GetOwnerName())
-		.SetInitialState(ERHIAccess::UAVCompute);
+		.SetInitialState(bUseGPUMorphTargets ? ERHIAccess::UAVCompute : ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
 
 	if (!bUseGPUMorphTargets)
 	{
@@ -1640,6 +1640,16 @@ void FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer(FRHICommandList& RHICmd
 		RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer->GetUAV(), ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 		RHICmdList.ClearUAVUint(MorphVertexBuffer->GetUAV(), FUintVector4(0, 0, 0, 0));
 		RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer->GetUAV(), ERHIAccess::UAVCompute, RHICmdList.IsAsyncCompute() ? ERHIAccess::SRVCompute : ERHIAccess::SRVMask));
+	}
+	else if (MorphVertexBuffer->bNeedsInitialClear && !UseGPUMorphTargets(FeatureLevel))
+	{
+		// CPU-blended buffers have no UAV, and deformers still read them (GetMorphTargetBufferForReading): write zero deltas.
+		FSkeletalMeshObjectLOD& LOD = LODs[DynamicData->GetLODIndex(EGPUSkinCacheEntryMode::Raster)];
+		const FMorphTargetWeightMap NoMorphTargets;
+		const TArray<float> NoMorphTargetWeights;
+		const TArray<int32> NoSectionIds;
+		const bool bSkinCacheEnabled = IsSkinCacheEnabled(EGPUSkinCacheEntryMode::Raster);
+		LOD.UpdateMorphVertexBufferCPU(RHICmdList, NoMorphTargets, NoMorphTargetWeights, NoSectionIds, bSkinCacheEnabled, *MorphVertexBuffer);
 	}
 
 	MorphVertexBuffer->bNeedsInitialClear = false;

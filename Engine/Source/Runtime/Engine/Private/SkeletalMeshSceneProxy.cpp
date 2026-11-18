@@ -205,6 +205,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 	bool bAnySectionCastsShadow = false;
 	bool bAnySectionHasSkelMeshUsage = false;
 	bool bAnySectionHasMeshDeformerUsage = false;
+	bool bAnySectionDrawsGlobalOverlay = false;
 	LODSections.Reserve(RenderData->LODRenderData.Num());
 	LODSections.AddZeroed(RenderData->LODRenderData.Num());
 	for(int32 LODIdx=MinLODLevel; LODIdx < RenderData->LODRenderData.Num(); LODIdx++)
@@ -315,6 +316,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 					SectionOverlayMaterial
 					));
 			MaterialsInUse_GameThread.Add(Material);
+			bAnySectionDrawsGlobalOverlay |= (SectionOverlayMaterial == nullptr);
 		}
 	}
 
@@ -339,6 +341,12 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 		{
 			OverlayMaterial = nullptr;
 		}
+	}
+
+	// The component's relevance leaves out the global overlay when every slot has an overlay, but a rejected slot overlay falls back to it.
+	if (OverlayMaterial != nullptr && bAnySectionDrawsGlobalOverlay)
+	{
+		MaterialRelevance |= OverlayMaterial->GetSourceAsset()->GetRelevance_Concurrent(GetScene().GetShaderPlatform());
 	}
 
 	bCastDynamicShadow = bCastDynamicShadow && bAnySectionCastsShadow;
@@ -429,7 +437,7 @@ void FSkeletalMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBound
 	{
 		for (const FSectionElementInfo& Section : LOD.SectionElements)
 		{
-			if (const IMaterial* ShadingMaterial = Section.Material)
+			if (const IMaterial* ShadingMaterial = Section.StreamingMaterial)
 			{
 				const static FMeshUVChannelInfo Fallback(1.0f);
 				const FMeshUVChannelInfo* UVChannelData = SkinnedAsset->GetUVChannelData(Section.UseMaterialIndex);
@@ -586,7 +594,8 @@ HHitProxy* FSkeletalMeshSceneProxy::CreateHitProxies(UPrimitiveComponent* Compon
 				{
 					HHitProxy* ActorHitProxy;
 
-					int32 MaterialIndex = LODData.RenderSections[SectionIndex].MaterialIndex;
+					// The slot the section renders with, after the LOD material map.
+					const int32 MaterialIndex = LODSection.SectionElements[SectionIndex].UseMaterialIndex;
 					if ( Component->GetOwner()->IsA(ABrush::StaticClass()) && Component->IsA(UBrushComponent::StaticClass()) )
 					{
 						ActorHitProxy = new HActor(Component->GetOwner(), Component, HPP_Wireframe, SectionIndex, MaterialIndex);
