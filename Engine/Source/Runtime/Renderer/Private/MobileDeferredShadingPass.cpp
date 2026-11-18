@@ -22,6 +22,7 @@
 #include "DistanceFieldAmbientOcclusion.h"
 #include "ClearQuad.h"
 #include "AmbientLightingVolumeRendering.h"
+#include "StereoRenderUtils.h"
 
 static TAutoConsoleVariable<bool> CVarReflectionCaptureRuntimeSkyLightPixels(
 	TEXT("r.ReflectionCapture.Runtime.SkyLightPixels"),
@@ -267,6 +268,32 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 };
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FMobileDirectionalLightFunctionPS, TEXT("/Engine/Private/MobileDeferredShading.usf"), TEXT("MobileDirectionalLightPS"), SF_Pixel);
+
+static bool UseMobileDirectionalLightVS(EShaderPlatform Platform)
+{
+	// With mobile multi-view the pixel shader reconstructs the position itself, see MobileDirectionalLightPS.
+	return !UE::StereoRenderUtils::FStereoShaderAspects(Platform).IsMobileMultiViewEnabled();
+}
+
+/** Full screen vertex shader of the directional light pass, outputs the view ray of each pixel. */
+class FMobileDirectionalLightVS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FMobileDirectionalLightVS);
+	SHADER_USE_PARAMETER_STRUCT(FMobileDirectionalLightVS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FDrawFullScreenRectangleParameters, FullScreenRect)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsMobilePlatform(Parameters.Platform) && IsMobileDeferredShadingEnabled(Parameters.Platform) && UseMobileDirectionalLightVS(Parameters.Platform);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FMobileDirectionalLightVS, "/Engine/Private/MobileDeferredShading.usf", "MobileDirectionalLightVS", SF_Vertex);
 
 /**
  * A pixel shader for projecting a light function onto the scene.
@@ -810,7 +837,17 @@ static void RenderDirectionalLight(
 	RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 	GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
 
-	TShaderMapRef<FPostProcessVS> VertexShader(View.ShaderMap);
+	TShaderRef<FShader> VertexShader;
+	TShaderRef<FMobileDirectionalLightVS> DirectionalLightVS;
+	if (UseMobileDirectionalLightVS(View.GetShaderPlatform()))
+	{
+		DirectionalLightVS = TShaderMapRef<FMobileDirectionalLightVS>(View.ShaderMap);
+		VertexShader = DirectionalLightVS;
+	}
+	else
+	{
+		VertexShader = TShaderMapRef<FPostProcessVS>(View.ShaderMap);
+	}
 
 	// When sampling the atlas, the default light function material is used with the atlas permutation.
 	const bool bUseLightFunctionAtlas = MobileLightUsesLightFunctionAtlas(View, DirectionalLight.Proxy);
@@ -915,6 +952,20 @@ static void RenderDirectionalLight(
 		SetShaderParametersMixedPS(RHICmdList, PixelShader, PassParameters, View, LightMaterial.MaterialProxy, *LightMaterial.Material);
 
 		const FIntPoint TargetSize = View.GetSceneTexturesConfig().Extent;
+
+		if (DirectionalLightVS.IsValid())
+		{
+			FMobileDirectionalLightVS::FParameters ParametersVS;
+			ParametersVS.View = View.ViewUniformBuffer;
+			ParametersVS.FullScreenRect = FDeferredLightVS::GetFullScreenRectParameters(
+				0, 0,
+				View.ViewRect.Width(), View.ViewRect.Height(),
+				View.ViewRect.Min.X, View.ViewRect.Min.Y,
+				View.ViewRect.Width(), View.ViewRect.Height(),
+				FIntPoint(View.ViewRect.Width(), View.ViewRect.Height()),
+				TargetSize);
+			SetShaderParameters(RHICmdList, DirectionalLightVS, DirectionalLightVS.GetVertexShader(), ParametersVS);
+		}
 
 		DrawRectangle(
 			RHICmdList,
@@ -1480,7 +1531,15 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 				return;
 			}
 
-			TShaderMapRef<FPostProcessVS> VertexShader(GetGlobalShaderMap(ShaderPlatform));
+			TShaderRef<FShader> VertexShader;
+			if (UseMobileDirectionalLightVS(ShaderPlatform))
+			{
+				VertexShader = TShaderMapRef<FMobileDirectionalLightVS>(GetGlobalShaderMap(ShaderPlatform));
+			}
+			else
+			{
+				VertexShader = TShaderMapRef<FPostProcessVS>(GetGlobalShaderMap(ShaderPlatform));
+			}
 			if (!VertexShader.IsValid())
 			{
 				return;

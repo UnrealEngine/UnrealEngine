@@ -1066,7 +1066,9 @@ FMobileAmbientLightingVolumeBakedTintsParameters GetMobileAmbientLightingVolumeB
 		Parameters.AmbientLightingVolumeBakedTintsTexture = GSystemTextures.GetDefaultTexture2D(GraphBuilder, PF_R32G32_UINT, 0u);
 		Parameters.AmbientLightingVolumeBakedTintsEnabled = 0;
 	}
-	Parameters.AmbientLightingVolumeBakedTintsDownsampleFactor = GetMobileAmbientLightingVolumeBakedTintsDownsampleFactor();
+	const uint32 DownsampleFactor = GetMobileAmbientLightingVolumeBakedTintsDownsampleFactor();
+	Parameters.AmbientLightingVolumeBakedTintsOffsetMask = DownsampleFactor - 1;
+	Parameters.AmbientLightingVolumeBakedTintsGatherOffset = 0.75f * DownsampleFactor;
 	return Parameters;
 }
 

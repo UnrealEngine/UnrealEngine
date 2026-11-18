@@ -163,8 +163,11 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileAmbientLightingVolumeBakedTintsParameters, 
 	// Baked by RenderMobileAmbientLightingVolumeBakedTints(), see PackALVBakedTintsAndSelectionBits().
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint2>, AmbientLightingVolumeBakedTintsTexture)
 	SHADER_PARAMETER(uint32, AmbientLightingVolumeBakedTintsEnabled)
-	// Either 1 or 2. Texel N of the baked tints texture holds the full resolution pixel N * DownsampleFactor.
-	SHADER_PARAMETER(uint32, AmbientLightingVolumeBakedTintsDownsampleFactor)
+	// Texel N of the baked tints texture holds the full resolution pixel N * DownsampleFactor, which is either 1 or 2.
+	// DownsampleFactor - 1, the bits of a pixel position within its texel.
+	SHADER_PARAMETER(uint32, AmbientLightingVolumeBakedTintsOffsetMask)
+	// 0.75 * DownsampleFactor, in full resolution pixels from the first pixel of a texel to the gather corner shared with the next texels.
+	SHADER_PARAMETER(float, AmbientLightingVolumeBakedTintsGatherOffset)
 END_SHADER_PARAMETER_STRUCT()
 
 // Sets up the parameters from a view's texture baked by RenderMobileAmbientLightingVolumeBakedTints(), binding a dummy texture with Enabled = 0 when not produced.
