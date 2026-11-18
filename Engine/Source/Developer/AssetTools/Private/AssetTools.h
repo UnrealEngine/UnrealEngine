@@ -168,6 +168,7 @@ public:
 	virtual TSharedRef<FNamePermissionList>& GetAssetPermissionList() override;
 	virtual bool IsAssetVisible(const FAssetData& AssetData, bool bCheckAliases = true) const override;
 	virtual bool IsAssetReadOnly(const FAssetData& AssetData) const override;
+	virtual FAssetData FindAssetByObjectPath(const FSoftObjectPath& ObjectPath) const override;
 	virtual FAssetData FindAssetByVersePath(const UE::Core::FVersePath& VersePath, bool bIncludeOnlyOnDiskAssets = false, bool bSkipARFilteredAssets = true) const override;
 	virtual bool ShowingContentVersePath() const override;
 	virtual UE::AssetTools::FShowingContentVersePath& GetOnShowingContentVersePath() override;

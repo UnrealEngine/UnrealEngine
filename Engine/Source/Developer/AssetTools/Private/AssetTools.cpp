@@ -8,6 +8,7 @@
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopedSlowTask.h"
@@ -7561,6 +7562,41 @@ bool UAssetToolsImpl::IsAssetReadOnly(const FAssetData& AssetData) const
 	}
 
 	return false;
+}
+
+FAssetData UAssetToolsImpl::FindAssetByObjectPath(const FSoftObjectPath& ObjectPath) const
+{
+	if (ObjectPath.IsNull() || ObjectPath.GetAssetFName().IsNone())
+	{
+		return {};
+	}
+	const FSoftObjectPath AssetPath = FSoftObjectPath::ConstructFromAssetPath(ObjectPath.GetAssetPath());
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(AssetPath);
+	if (AssetData.IsValid())
+	{
+		return AssetData;
+	}
+	FAssetData UnusedAssetData;
+	if (AssetRegistry.TryGetAssetByObjectPath(AssetPath, UnusedAssetData) != UE::AssetRegistry::EExists::Unknown)
+	{
+		return {};
+	}
+	// A synchronous scan pauses the gatherer and waits on in-memory objects, which is only safe on the game thread.
+	if (!IsInGameThread())
+	{
+		return {};
+	}
+	// A package written or synced after the registry was populated is on disk but unknown to it until something scans it.
+	// DoesPackageExist warns on a name it cannot map to a mount point, so reject those first.
+	const FString PackageName = AssetPath.GetLongPackageName();
+	FString PackageFilename;
+	if (!FPackageName::IsValidLongPackageName(PackageName) || !FPackageName::DoesPackageExist(PackageName, &PackageFilename))
+	{
+		return {};
+	}
+	AssetRegistry.ScanFilesSynchronous({ PackageFilename });
+	return AssetRegistry.GetAssetByObjectPath(AssetPath);
 }
 
 FAssetData UAssetToolsImpl::FindAssetByVersePath(const UE::Core::FVersePath& VersePath, bool bIncludeOnlyOnDiskAssets, bool bSkipARFilteredAssets) const

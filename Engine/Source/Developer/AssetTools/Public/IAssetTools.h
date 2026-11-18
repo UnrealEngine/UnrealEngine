@@ -1146,6 +1146,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Syncs the primary content browser to the specified assets, whether or not it is locked. Most syncs that come from AssetTools -feel- like they came from the content browser, so this is okay. */
 	virtual void SyncBrowserToAssets(const TArray<UObject*>& AssetsToSync) = 0;
 	virtual void SyncBrowserToAssets(const TArray<FAssetData>& AssetsToSync) = 0;
+
+	/**
+	 * Find the asset data for an asset's object path, including an asset whose package is on disk but not yet in the asset
+	 * registry. When the registry cannot tell whether the asset exists, because it has not searched all assets or is still
+	 * gathering, and the call is on the game thread, the package is scanned synchronously if it exists on disk and the lookup
+	 * is repeated. In-memory assets are found as by IAssetRegistry::GetAssetByObjectPath, a redirector is returned unresolved,
+	 * and an asset the registry filters out reads as missing.
+	 *
+	 * @param ObjectPath the object path of the asset, or of an object inside it; a package path without an asset name finds nothing
+	 * @return the asset data; invalid if the asset does not exist
+	 */
+	UE_INTERNAL virtual FAssetData FindAssetByObjectPath(const FSoftObjectPath& ObjectPath) const = 0;
 	
 };
 
