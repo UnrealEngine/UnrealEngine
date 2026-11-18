@@ -61,8 +61,12 @@ struct FLayoutState
 
 	/** Working positions. Starts as a copy of the snapshot positions. */
 	TArray<FVector2f> Pos;
-	/** Nodes outside the selected blocks. Never moved, never reported. */
+	/** Nodes outside the selected blocks. Never moved, never reported, unless their whole block is pushed clear (Pushed). */
 	TArray<bool> Frozen;
+	/** Blocks left out of a selection. A selected block that reaches into one pushes it and the blocks below it down whole. */
+	TArray<FFormatBlock> FrozenBlocks;
+	/** Per node: frozen, and moved down with its block to clear a selected block. Reported like any other moved node. */
+	TArray<bool> Pushed;
 
 	TArray<FExecEdge> ExecEdges;
 	TArray<FInputEdge> InputEdges;

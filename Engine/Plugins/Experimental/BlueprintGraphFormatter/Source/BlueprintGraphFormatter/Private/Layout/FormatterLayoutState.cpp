@@ -62,6 +62,7 @@ FLayoutState::FLayoutState(const FGraphSnapshot& InSnapshot, const FFormatParams
 		}
 	}
 	Frozen.Init(false, NumNodes);
+	Pushed.Init(false, NumNodes);
 	BlockOf.Init(INDEX_NONE, NumNodes);
 	ExecParent.Init(INDEX_NONE, NumNodes);
 	ExecChildEdges.SetNum(NumNodes);

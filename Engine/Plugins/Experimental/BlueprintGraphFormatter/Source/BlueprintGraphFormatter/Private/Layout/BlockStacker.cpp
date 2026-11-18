@@ -410,14 +410,282 @@ namespace Private
 			S.Pos[Comment.Comment] = FVector2f(Fitted.Left, Fitted.Top);
 		}
 	}
+
+	/** A frozen block's footprint where it stands now: its nodes and comment boxes, and the bubbles that hang above them. */
+	FSlateRect FrozenBlockBounds(const FLayoutState& S, const FFormatBlock& Block)
+	{
+		FSlateRect Bounds = FLayoutState::EmptyRect();
+		for (int32 Node : Block.Nodes)
+		{
+			FSlateRect Rect = S.Rect(Node);
+			Rect.Top -= S.Node(Node).BubbleHeight;
+			Bounds = FLayoutState::Union(Bounds, Rect);
+		}
+		for (int32 Comment : Block.Comments)
+		{
+			FSlateRect Rect = CommentRect(S, Comment);
+			Rect.Top -= S.CommentBubbleHeight(Comment);
+			Bounds = FLayoutState::Union(Bounds, Rect);
+		}
+		return Bounds;
+	}
+
+	/** A selected block's footprint before the format, from the snapshot positions. Existing reroutes never size a block. */
+	FSlateRect OriginalBlockBounds(const FLayoutState& S, const FFormatBlock& Block)
+	{
+		FSlateRect Bounds = FLayoutState::EmptyRect();
+		for (int32 Node : Block.Nodes)
+		{
+			if (!S.IsDisposable(Node))
+			{
+				Bounds = FLayoutState::Union(Bounds, FSlateRect(S.Node(Node).Pos.X, S.Node(Node).Pos.Y, S.Node(Node).Pos.X + S.Node(Node).Size.X, S.Node(Node).Pos.Y + S.Node(Node).Size.Y));
+			}
+		}
+		for (int32 Comment : Block.Comments)
+		{
+			Bounds = FLayoutState::Union(Bounds, FSlateRect(S.Node(Comment).Pos.X, S.Node(Comment).Pos.Y, S.Node(Comment).Pos.X + S.Node(Comment).Size.X, S.Node(Comment).Pos.Y + S.Node(Comment).Size.Y));
+		}
+		return Bounds;
+	}
+
+	bool SpansOverlap(float LeftA, float RightA, float LeftB, float RightB)
+	{
+		return LeftA < RightB && LeftB < RightA;
+	}
+
+	/** Where a frozen block's own nodes start: its top node or comment box, not a bubble or an existing reroute above it. */
+	float FrozenBlockAnchorTop(const FLayoutState& S, const FFormatBlock& Block)
+	{
+		float Top = TNumericLimits<float>::Max();
+		for (int32 Node : Block.Nodes)
+		{
+			if (S.Node(Node).Kind != EFormatNodeKind::Knot)
+			{
+				Top = FMath::Min(Top, S.Rect(Node).Top);
+			}
+		}
+		for (int32 Comment : Block.Comments)
+		{
+			Top = FMath::Min(Top, CommentRect(S, Comment).Top);
+		}
+		return Top;
+	}
+
+	/**
+	 * With a selection, a formatted block that reaches into an unselected block below it pushes that block, and every
+	 * unselected block under it in the same column, down by one shared offset (LAYOUT-005, LAYOUT-008). Each moves whole,
+	 * so its own layout is kept. A block is also pushed when the selected block grew past where it ended before the format
+	 * and now comes within the column gap of it. Blocks the user spaced by hand keep their spacing, and a second press
+	 * moves nothing. Blocks under one comment box move together with the box, and the pushed blocks step over nodes that
+	 * belong to no block, as stacking does.
+	 */
+	void PushBlocksBelowSelection(FLayoutState& S)
+	{
+		if (S.FrozenBlocks.IsEmpty())
+		{
+			return;
+		}
+		const int32 NumNodes = S.Snapshot.Nodes.Num();
+		TArray<int32> FrozenBlockOf;
+		FrozenBlockOf.Init(INDEX_NONE, NumNodes);
+		for (int32 Index = 0; Index < S.FrozenBlocks.Num(); ++Index)
+		{
+			for (int32 Node : S.FrozenBlocks[Index].Nodes)
+			{
+				FrozenBlockOf[Node] = Index;
+			}
+			for (int32 Comment : S.FrozenBlocks[Index].Comments)
+			{
+				FrozenBlockOf[Comment] = Index;
+			}
+		}
+
+		// A frozen comment box that spans several frozen blocks ties them into one group, which moves as one with the box.
+		TArray<int32> GroupOf;
+		for (int32 Index = 0; Index < S.FrozenBlocks.Num(); ++Index)
+		{
+			GroupOf.Add(Index);
+		}
+		TArray<TPair<int32, int32>> GroupComments;
+		for (const TPair<int32, TArray<int32>>& Entry : S.SpanningCommentContents)
+		{
+			if (!S.Frozen[Entry.Key])
+			{
+				continue;
+			}
+			int32 Group = INDEX_NONE;
+			for (int32 Inner : Entry.Value)
+			{
+				const int32 Block = FrozenBlockOf[Inner];
+				if (Block == INDEX_NONE)
+				{
+					continue;
+				}
+				if (Group == INDEX_NONE)
+				{
+					Group = GroupOf[Block];
+					continue;
+				}
+				const int32 Old = GroupOf[Block];
+				for (int32& Other : GroupOf)
+				{
+					Other = Other == Old ? Group : Other;
+				}
+			}
+			if (Group != INDEX_NONE)
+			{
+				FrozenBlockOf[Entry.Key] = INDEX_NONE;
+				GroupComments.Add(TPair<int32, int32>(Entry.Key, Group));
+			}
+		}
+
+		// Nodes in no frozen block or group stay where they are, so a pushed block steps over them instead of onto them.
+		TSet<int32> GroupCommentNodes;
+		for (const TPair<int32, int32>& Entry : GroupComments)
+		{
+			GroupCommentNodes.Add(Entry.Key);
+		}
+		TArray<FSlateRect> Static;
+		for (int32 Node = 0; Node < NumNodes; ++Node)
+		{
+			if (S.Frozen[Node] && FrozenBlockOf[Node] == INDEX_NONE && !GroupCommentNodes.Contains(Node) && S.Node(Node).Kind != EFormatNodeKind::Knot)
+			{
+				FSlateRect Obstacle = S.Rect(Node);
+				Obstacle.Top -= S.Node(Node).BubbleHeight;
+				Static.Add(Obstacle);
+			}
+		}
+
+		TArray<FStackUnit> Units;
+		CollectUnits(S, Units);
+		Units.Sort([](const FStackUnit& A, const FStackUnit& B) { return A.Bounds.Top < B.Bounds.Top; });
+
+		for (const FStackUnit& Unit : Units)
+		{
+			const FSlateRect Before = OriginalBlockBounds(S, S.Blocks[Unit.Block]);
+			const float Bottom = Unit.Bounds.Bottom + Unit.RoomBelow;
+			if (FLayoutState::IsEmptyRect(Before))
+			{
+				continue;
+			}
+			const bool bGrew = Bottom > Before.Bottom + 0.5f;
+			// The column is where the formatted block now stands; the room it left behind is no longer in anyone's way.
+			float ColumnLeft = Unit.Bounds.Left;
+			float ColumnRight = Unit.Bounds.Right;
+
+			// Frozen blocks whose own nodes start below the selected block, in its column, and that it now reaches into or crowds.
+			float Delta = 0.f;
+			float FirstTop = TNumericLimits<float>::Max();
+			for (const FFormatBlock& FrozenBlock : S.FrozenBlocks)
+			{
+				const FSlateRect Bounds = FrozenBlockBounds(S, FrozenBlock);
+				const float AnchorTop = FrozenBlockAnchorTop(S, FrozenBlock);
+				if (FLayoutState::IsEmptyRect(Bounds) || AnchorTop <= Before.Top || !SpansOverlap(ColumnLeft, ColumnRight, Bounds.Left, Bounds.Right))
+				{
+					continue;
+				}
+				const float Gap = (Unit.bHasComment && !FrozenBlock.Comments.IsEmpty()) ? S.P.CommentStackGapY : S.P.EventColumnGapY;
+				const float Needed = Bottom + Gap - Bounds.Top;
+				const bool bReachedInto = Bounds.Top < Bottom - 0.5f;
+				if (Needed > 0.5f && (bGrew || bReachedInto))
+				{
+					Delta = FMath::Max(Delta, Needed);
+					FirstTop = FMath::Min(FirstTop, AnchorTop);
+				}
+			}
+			if (Delta <= 0.f)
+			{
+				continue;
+			}
+
+			// That block and every frozen block under it in the column move by the same offset, so their order and spacing are kept.
+			// A block joins the column when it overlaps it horizontally, and widens it for the blocks further down.
+			TArray<int32> Order;
+			TArray<FSlateRect> Bounds;
+			for (int32 Index = 0; Index < S.FrozenBlocks.Num(); ++Index)
+			{
+				Order.Add(Index);
+				Bounds.Add(FrozenBlockBounds(S, S.FrozenBlocks[Index]));
+			}
+			Order.Sort([&Bounds](int32 A, int32 B) { return Bounds[A].Top < Bounds[B].Top; });
+			TSet<int32> MovedGroups;
+			for (int32 Index : Order)
+			{
+				const FSlateRect& Rect = Bounds[Index];
+				if (FLayoutState::IsEmptyRect(Rect) || FrozenBlockAnchorTop(S, S.FrozenBlocks[Index]) < FirstTop - 0.5f
+					|| !SpansOverlap(ColumnLeft, ColumnRight, Rect.Left, Rect.Right))
+				{
+					continue;
+				}
+				ColumnLeft = FMath::Min(ColumnLeft, Rect.Left);
+				ColumnRight = FMath::Max(ColumnRight, Rect.Right);
+				MovedGroups.Add(GroupOf[Index]);
+			}
+
+			// What moves: every block of every moved group, and the comment boxes that tie the groups together.
+			TArray<FSlateRect> MovedRects;
+			TArray<int32> MovedNodes;
+			for (int32 Index = 0; Index < S.FrozenBlocks.Num(); ++Index)
+			{
+				if (MovedGroups.Contains(GroupOf[Index]))
+				{
+					MovedRects.Add(Bounds[Index]);
+					MovedNodes.Append(S.FrozenBlocks[Index].Nodes);
+					MovedNodes.Append(S.FrozenBlocks[Index].Comments);
+				}
+			}
+			for (const TPair<int32, int32>& Entry : GroupComments)
+			{
+				if (MovedGroups.Contains(Entry.Value))
+				{
+					MovedRects.Add(S.Rect(Entry.Key));
+					MovedNodes.Add(Entry.Key);
+				}
+			}
+
+			// A whole-grid shift keeps every pushed block on the grid it already had. It grows until no moved block lands on a
+			// node that stays.
+			Delta = S.SnapUp(Delta);
+			constexpr int32 MaxSteps = 64;
+			for (int32 Step = 0; Step < MaxSteps; ++Step)
+			{
+				float Clear = Delta;
+				for (const FSlateRect& Rect : MovedRects)
+				{
+					const FSlateRect Candidate = Rect.OffsetBy(FVector2D(0.f, Delta));
+					for (const FSlateRect& Other : Static)
+					{
+						if (RectsOverlap(Candidate, Other))
+						{
+							Clear = FMath::Max(Clear, S.SnapUp(Other.Bottom + S.P.EventColumnGapY - Rect.Top));
+						}
+					}
+				}
+				if (Clear <= Delta)
+				{
+					break;
+				}
+				Delta = Clear;
+			}
+
+			for (int32 Node : MovedNodes)
+			{
+				S.Pos[Node].Y += Delta;
+				S.Pushed[Node] = true;
+			}
+			S.Infos.Add(FString::Printf(TEXT("Moved %d node(s) down %.0f units so they clear the formatted block of '%s'."),
+				MovedNodes.Num(), Delta, *S.Node(S.Blocks[Unit.Block].Root).DebugTitle));
+		}
+	}
 }
 
 void StackBlocks(FLayoutState& S)
 {
 	using namespace Private;
-	// With a selection, unselected blocks stay where they are and must not be stacked into.
+	// With a selection, unselected blocks are not stacked. One a selected block reaches into moves down whole instead (LAYOUT-005).
 	if (S.Snapshot.bSelectionScope)
 	{
+		PushBlocksBelowSelection(S);
 		return;
 	}
 

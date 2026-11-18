@@ -4310,4 +4310,209 @@ bool FBlueprintGraphFormatterExecWiresStraightenedTest::RunTest(const FString& P
 	return true;
 }
 
+namespace
+{
+	/** The 11/06 request graph: a formatted block grows into the block below it when only the upper block is selected. */
+	struct FBlockOverlapGraph
+	{
+		int32 Upper = INDEX_NONE;
+		TArray<int32> UpperNodes;
+		/** The block right below the upper one, the next block below that, and a block in another column. */
+		TArray<int32> Below;
+		TArray<int32> Further;
+		TArray<int32> Aside;
+	};
+
+	void BuildBlockOverlapGraph(FSyntheticGraphBuilder& G, FBlockOverlapGraph& N)
+	{
+		// OnClicked(Btn_PlayNow): Is Valid, each output calls Request Play with one pure input. Drawn on one row before the format.
+		N.Upper = G.AddExecNode(FVector2f(0.f, 0.f), 1, 0, 0, TEXT("OnClicked PlayNow"), EFormatNodeKind::Entry);
+		const int32 IsValid = G.AddExecNode(FVector2f(320.f, 0.f), 2, 1, 0, TEXT("Is Valid"));
+		const int32 PlayValid = G.AddExecNode(FVector2f(640.f, 0.f), 1, 1, 0, TEXT("Request Play"));
+		const int32 PlayNotValid = G.AddExecNode(FVector2f(960.f, 0.f), 1, 1, 0, TEXT("Request Play 2"));
+		const int32 Target = G.AddPureNode(FVector2f(160.f, 96.f), 0, TEXT("Get Selected Item"));
+		const int32 AutoReady = G.AddPureNode(FVector2f(480.f, 96.f), 0, TEXT("Should Auto Ready Up on Play"));
+		const int32 AutoReady2 = G.AddPureNode(FVector2f(800.f, 96.f), 0, TEXT("Should Auto Ready Up on Play 2"));
+		G.LinkExec(N.Upper, 0, IsValid);
+		G.LinkExec(IsValid, 0, PlayValid);
+		G.LinkExec(IsValid, 1, PlayNotValid);
+		G.LinkData(Target, IsValid, 0);
+		G.LinkData(AutoReady, PlayValid, 0);
+		G.LinkData(AutoReady2, PlayNotValid, 0);
+		N.UpperNodes = { N.Upper, IsValid, PlayValid, PlayNotValid, Target, AutoReady, AutoReady2 };
+
+		// OnClicked(Btn_IslandOptions), 224 units below the upper event with its call under Request Play, and one more block further down.
+		const int32 BelowEvent = G.AddExecNode(FVector2f(0.f, 224.f), 1, 0, 0, TEXT("OnClicked IslandOptions"), EFormatNodeKind::Entry);
+		const int32 Bind = G.AddExecNode(FVector2f(640.f, 224.f), 1, 0, 0, TEXT("Bind Event to On Confirm Event"));
+		G.LinkExec(BelowEvent, 0, Bind);
+		N.Below = { BelowEvent, Bind };
+		const int32 FurtherEvent = G.AddExecNode(FVector2f(0.f, 480.f), 1, 0, 0, TEXT("OnClicked Back"), EFormatNodeKind::Entry);
+		const int32 Close = G.AddExecNode(FVector2f(640.f, 480.f), 1, 0, 0, TEXT("Close Page"));
+		G.LinkExec(FurtherEvent, 0, Close);
+		N.Further = { FurtherEvent, Close };
+
+		// A block far to the right shares no column with the upper block and is never in its way.
+		const int32 AsideEvent = G.AddExecNode(FVector2f(4000.f, 224.f), 1, 0, 0, TEXT("OnClicked Aside"), EFormatNodeKind::Entry);
+		const int32 AsideCall = G.AddExecNode(FVector2f(4320.f, 224.f), 1, 0, 0, TEXT("Aside Call"));
+		G.LinkExec(AsideEvent, 0, AsideCall);
+		N.Aside = { AsideEvent, AsideCall };
+
+		G.Select({ N.Upper });
+	}
+
+	FSlateRect BoundsAfter(const FSyntheticGraphBuilder& G, const FLayoutResult& R, const TArray<int32>& Nodes)
+	{
+		FSlateRect Bounds(TNumericLimits<float>::Max(), TNumericLimits<float>::Max(), -TNumericLimits<float>::Max(), -TNumericLimits<float>::Max());
+		for (int32 Node : Nodes)
+		{
+			const FVector2f Pos = G.PositionOf(Node, R);
+			const FVector2f Size = G.Snapshot.Nodes[Node].Size;
+			Bounds = FSlateRect(FMath::Min(Bounds.Left, Pos.X), FMath::Min(Bounds.Top, Pos.Y), FMath::Max(Bounds.Right, Pos.X + Size.X), FMath::Max(Bounds.Bottom, Pos.Y + Size.Y));
+		}
+		return Bounds;
+	}
+
+	/** Every node of the block moved by the same offset, which is straight down and never up. */
+	void CheckMovedAsUnit(FAutomationTestBase& Test, const TCHAR* Label, const FSyntheticGraphBuilder& G, const FLayoutResult& R, const TArray<int32>& Nodes, float& OutDeltaY)
+	{
+		const FVector2f Delta = G.PositionOf(Nodes[0], R) - G.Snapshot.Nodes[Nodes[0]].Pos;
+		OutDeltaY = Delta.Y;
+		Test.TestEqual(*FString::Printf(TEXT("%s: moves straight down"), Label), Delta.X, 0.f);
+		Test.TestTrue(*FString::Printf(TEXT("%s: never moves up"), Label), Delta.Y >= 0.f);
+		for (int32 Node : Nodes)
+		{
+			const FVector2f NodeDelta = G.PositionOf(Node, R) - G.Snapshot.Nodes[Node].Pos;
+			Test.TestTrue(*FString::Printf(TEXT("%s: '%s' moves with its block"), Label, *G.Snapshot.Nodes[Node].DebugTitle), NodeDelta.Equals(Delta, 0.01f));
+		}
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterSelectionPushesBlocksBelowTest, "Editor.BlueprintGraphFormatter.SelectionPushesOverlappedBlocksDown", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterSelectionPushesBlocksBelowTest::RunTest(const FString& Parameters)
+{
+	FSyntheticGraphBuilder G;
+	FBlockOverlapGraph N;
+	BuildBlockOverlapGraph(G, N);
+	const FFormatParams P = TestParams();
+	const FLayoutResult R = Run(G, P);
+
+	// The formatted block is taller than the one row it started on, and the block below keeps the standard gap from it.
+	const FSlateRect Upper = BoundsAfter(G, R, N.UpperNodes);
+	const FSlateRect Below = BoundsAfter(G, R, N.Below);
+	TestTrue(TEXT("the formatted block reaches past where the block below started"), Upper.Bottom > G.Snapshot.Nodes[N.Below[0]].Pos.Y);
+	TestTrue(TEXT("the block below starts EventColumnGapY under the formatted block"), Below.Top >= Upper.Bottom + P.EventColumnGapY - 0.01f);
+	TestTrue(TEXT("the block below is pushed no further than one grid past the gap"), Below.Top <= Upper.Bottom + P.EventColumnGapY + P.GridSize + 0.01f);
+	for (int32 UpperNode : N.UpperNodes)
+	{
+		for (const TArray<int32>* Other : { &N.Below, &N.Further, &N.Aside })
+		{
+			for (int32 OtherNode : *Other)
+			{
+				const FSlateRect A = BoundsAfter(G, R, { UpperNode });
+				const FSlateRect B = BoundsAfter(G, R, { OtherNode });
+				TestFalse(*FString::Printf(TEXT("'%s' does not overlap '%s'"), *G.Snapshot.Nodes[UpperNode].DebugTitle, *G.Snapshot.Nodes[OtherNode].DebugTitle), RectsOverlap(A, B));
+			}
+		}
+	}
+
+	// The block below and every block under it move down by one shared offset, each as a unit, so their own layout is kept.
+	float BelowDelta = 0.f;
+	float FurtherDelta = 0.f;
+	float AsideDelta = 0.f;
+	CheckMovedAsUnit(*this, TEXT("block below"), G, R, N.Below, BelowDelta);
+	CheckMovedAsUnit(*this, TEXT("block further below"), G, R, N.Further, FurtherDelta);
+	CheckMovedAsUnit(*this, TEXT("block aside"), G, R, N.Aside, AsideDelta);
+	TestTrue(TEXT("the block below is pushed"), BelowDelta > 0.f);
+	TestEqual(TEXT("the block further below moves by the same offset"), FurtherDelta, BelowDelta);
+	TestTrue(TEXT("the offset keeps the grid"), IsOnGrid(BelowDelta, P.GridSize));
+	TestEqual(TEXT("a block in another column stays"), AsideDelta, 0.f);
+
+	// Presses 2 and 3 with the same selection find the graph formatted.
+	CheckStableRounds(*this, TEXT("block overlap"), G, P);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterSelectionKeepsClearBlocksTest, "Editor.BlueprintGraphFormatter.SelectionLeavesBlocksThatAreClear", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterSelectionKeepsClearBlocksTest::RunTest(const FString& Parameters)
+{
+	// With the block below already far enough away, formatting the upper block moves nothing outside it.
+	FSyntheticGraphBuilder G;
+	FBlockOverlapGraph N;
+	BuildBlockOverlapGraph(G, N);
+	for (const TArray<int32>* Block : { &N.Below, &N.Further })
+	{
+		for (int32 Node : *Block)
+		{
+			G.Snapshot.Nodes[Node].Pos.Y += 1600.f;
+		}
+	}
+	const FLayoutResult R = Run(G, TestParams());
+	for (const TArray<int32>* Block : { &N.Below, &N.Further, &N.Aside })
+	{
+		for (int32 Node : *Block)
+		{
+			TestFalse(*FString::Printf(TEXT("'%s' stays"), *G.Snapshot.Nodes[Node].DebugTitle), R.NewPositions.Contains(Node));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterSelectionPushesFromFormattedBlockTest, "Editor.BlueprintGraphFormatter.SelectionPushesBlocksAnAlreadyFormattedBlockReachesInto", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterSelectionPushesFromFormattedBlockTest::RunTest(const FString& Parameters)
+{
+	// The request graph as saved: the upper block is already formatted and its lower Request Play reaches into the block below.
+	// A press on the upper block has nothing to lay out there, and still pushes the block below clear.
+	FSyntheticGraphBuilder G;
+	FBlockOverlapGraph N;
+	BuildBlockOverlapGraph(G, N);
+	const FFormatParams P = TestParams();
+	const FLayoutResult First = Run(G, P);
+	for (int32 Node : N.UpperNodes)
+	{
+		G.Snapshot.Nodes[Node].Pos = G.PositionOf(Node, First);
+	}
+	const FLayoutResult R = Run(G, P);
+	for (int32 Node : N.UpperNodes)
+	{
+		TestFalse(*FString::Printf(TEXT("'%s' is already formatted"), *G.Snapshot.Nodes[Node].DebugTitle), R.NewPositions.Contains(Node));
+	}
+	const FSlateRect Upper = BoundsAfter(G, R, N.UpperNodes);
+	const FSlateRect Below = BoundsAfter(G, R, N.Below);
+	TestTrue(TEXT("the block below starts EventColumnGapY under the formatted block"), Below.Top >= Upper.Bottom + P.EventColumnGapY - 0.01f);
+	float BelowDelta = 0.f;
+	float FurtherDelta = 0.f;
+	CheckMovedAsUnit(*this, TEXT("block below"), G, R, N.Below, BelowDelta);
+	CheckMovedAsUnit(*this, TEXT("block further below"), G, R, N.Further, FurtherDelta);
+	TestTrue(TEXT("the block below is pushed"), BelowDelta > 0.f);
+	TestEqual(TEXT("the block further below moves by the same offset"), FurtherDelta, BelowDelta);
+	CheckStableRounds(*this, TEXT("formatted block overlap"), G, P);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterSelectionPushesSpanningCommentTest, "Editor.BlueprintGraphFormatter.SelectionPushesACommentBoxWithTheBlocksItHolds", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterSelectionPushesSpanningCommentTest::RunTest(const FString& Parameters)
+{
+	// One comment box holds both blocks below the formatted one. The box moves with them, by the same offset.
+	FSyntheticGraphBuilder G;
+	FBlockOverlapGraph N;
+	BuildBlockOverlapGraph(G, N);
+	TArray<int32> Held = N.Below;
+	Held.Append(N.Further);
+	const FSlateRect HeldBounds = BoundsAfter(G, FLayoutResult(), Held);
+	const int32 Comment = G.AddComment(FVector2f(HeldBounds.Left - 32.f, HeldBounds.Top - 64.f),
+		FVector2f(HeldBounds.Right - HeldBounds.Left + 64.f, HeldBounds.Bottom - HeldBounds.Top + 96.f), Held);
+	const FFormatParams P = TestParams();
+	const FLayoutResult R = Run(G, P);
+
+	float BelowDelta = 0.f;
+	float FurtherDelta = 0.f;
+	CheckMovedAsUnit(*this, TEXT("block below"), G, R, N.Below, BelowDelta);
+	CheckMovedAsUnit(*this, TEXT("block further below"), G, R, N.Further, FurtherDelta);
+	TestTrue(TEXT("the blocks in the box are pushed"), BelowDelta > 0.f);
+	TestEqual(TEXT("both blocks in the box move together"), FurtherDelta, BelowDelta);
+	TestEqual(TEXT("the box moves with its blocks"), G.PositionOf(Comment, R).Y - G.Snapshot.Nodes[Comment].Pos.Y, BelowDelta);
+	CheckStableRounds(*this, TEXT("comment box over pushed blocks"), G, P);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

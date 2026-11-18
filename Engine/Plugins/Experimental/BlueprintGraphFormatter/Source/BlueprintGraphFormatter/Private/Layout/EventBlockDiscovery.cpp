@@ -653,6 +653,7 @@ void RestrictToSelectedBlocks(FLayoutState& S)
 			S.Frozen[Comment] = true;
 			S.CommentContents.Remove(Comment);
 		}
+		S.FrozenBlocks.Add(Block);
 	}
 
 	for (int32& Block : S.BlockOf)

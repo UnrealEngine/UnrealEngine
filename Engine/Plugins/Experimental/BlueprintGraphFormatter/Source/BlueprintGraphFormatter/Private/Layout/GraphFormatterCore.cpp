@@ -45,7 +45,7 @@ namespace
 		for (int32 NodeIndex = 0; NodeIndex < NumBaseNodes; ++NodeIndex)
 		{
 			const FFormatNode& Node = Snapshot.Nodes[NodeIndex];
-			if (!Node.bMovable || S.Frozen[NodeIndex] || Node.Kind == EFormatNodeKind::Other || S.KnotsToRemove.Contains(NodeIndex))
+			if (!Node.bMovable || (S.Frozen[NodeIndex] && !S.Pushed[NodeIndex]) || Node.Kind == EFormatNodeKind::Other || S.KnotsToRemove.Contains(NodeIndex))
 			{
 				continue;
 			}
@@ -169,35 +169,79 @@ namespace
 				BlockIndex, *Snapshot.Nodes[Block.Root].DebugTitle, RootKind, Exec, Pure, Knots, Block.SharedPureNodes.Num(), Block.Comments.Num(), Moved));
 		}
 	}
+
+	void FormatWithGetters(const FGraphSnapshot& Snapshot, const FFormatParams& Params, FLayoutResult& OutResult)
+	{
+		// Far consumers get their own Get, which moves nodes, so the passes rerun until the router asks for no more.
+		// Splits are only added, so the runs end.
+		constexpr int32 MaxGetterRuns = 4;
+		const int32 NumBaseNodes = Snapshot.Nodes.Num();
+		TArray<FGetterSplit> Splits;
+		for (int32 Run = 0; Run < MaxGetterRuns; ++Run)
+		{
+			FGraphSnapshot WithGetters;
+			if (!Splits.IsEmpty())
+			{
+				BlueprintGraphFormatter::AddDuplicateGetters(Snapshot, Splits, WithGetters);
+			}
+			FLayoutResult RunResult;
+			TArray<FGetterSplit> More;
+			FormatOnce(Splits.IsEmpty() ? Snapshot : WithGetters, NumBaseNodes, Splits, Params, RunResult, More);
+			const bool bLastRun = More.IsEmpty() || Run + 1 == MaxGetterRuns;
+			if (bLastRun && !More.IsEmpty())
+			{
+				RunResult.Notes.Add(TEXT("Some Gets still have consumers too far from them after several rounds of reading them again; their wires run direct."));
+			}
+			if (bLastRun)
+			{
+				OutResult = MoveTemp(RunResult);
+				return;
+			}
+			Splits.Append(More);
+		}
+	}
 }
 
 void FGraphFormatterCore::Format(const FGraphSnapshot& Snapshot, const FFormatParams& Params, FLayoutResult& OutResult)
 {
-	// Far consumers get their own Get, which moves nodes, so the passes rerun until the router asks for no more.
-	// Splits are only added, so the runs end.
-	constexpr int32 MaxGetterRuns = 4;
-	const int32 NumBaseNodes = Snapshot.Nodes.Num();
-	TArray<FGetterSplit> Splits;
-	for (int32 Run = 0; Run < MaxGetterRuns; ++Run)
+	FormatWithGetters(Snapshot, Params, OutResult);
+	if (!Snapshot.bSelectionScope || OutResult.Frozen.Num() != Snapshot.Nodes.Num())
 	{
-		FGraphSnapshot WithGetters;
-		if (!Splits.IsEmpty())
-		{
-			BlueprintGraphFormatter::AddDuplicateGetters(Snapshot, Splits, WithGetters);
-		}
-		FLayoutResult RunResult;
-		TArray<FGetterSplit> More;
-		FormatOnce(Splits.IsEmpty() ? Snapshot : WithGetters, NumBaseNodes, Splits, Params, RunResult, More);
-		const bool bLastRun = More.IsEmpty() || Run + 1 == MaxGetterRuns;
-		if (bLastRun && !More.IsEmpty())
-		{
-			RunResult.Notes.Add(TEXT("Some Gets still have consumers too far from them after several rounds of reading them again; their wires run direct."));
-		}
-		if (bLastRun)
-		{
-			OutResult = MoveTemp(RunResult);
-			return;
-		}
-		Splits.Append(More);
+		return;
 	}
+
+	// A block pushed clear of a selected block stood in its old place while the selected block was laid out, so it was an
+	// obstacle there. The selected block is laid out again with the pushed blocks moved, the way the next press sees them.
+	FGraphSnapshot Pushed = Snapshot;
+	TMap<int32, FVector2f> PushedPositions;
+	for (const TPair<int32, FVector2f>& Entry : OutResult.NewPositions)
+	{
+		if (OutResult.Frozen[Entry.Key])
+		{
+			Pushed.Nodes[Entry.Key].Pos = Entry.Value;
+			PushedPositions.Add(Entry.Key, Entry.Value);
+		}
+	}
+	if (PushedPositions.IsEmpty())
+	{
+		return;
+	}
+	FLayoutResult Relaid;
+	FormatWithGetters(Pushed, Params, Relaid);
+	// Positions are absolute, so a pushed node the second layout leaves alone keeps the position the first one gave it.
+	for (const TPair<int32, FVector2f>& Entry : PushedPositions)
+	{
+		if (!Relaid.NewPositions.Contains(Entry.Key))
+		{
+			Relaid.NewPositions.Add(Entry.Key, Entry.Value);
+		}
+	}
+	for (const FString& Info : OutResult.Infos)
+	{
+		if (Info.Contains(TEXT("so they clear the formatted block")))
+		{
+			Relaid.Infos.Add(Info);
+		}
+	}
+	OutResult = MoveTemp(Relaid);
 }
