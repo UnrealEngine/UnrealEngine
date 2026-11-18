@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.IO;
 using HordeCommon.Rpc.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using LoreDriver.Execution;
@@ -111,6 +112,76 @@ namespace LoreDriver.Tests.Execution
 			// Assert - Should fallback to "lore" (PATH lookup) or find it in Tools/
 			// The actual result depends on the environment, but should not throw
 			Assert.IsFalse(String.IsNullOrEmpty(result));
+		}
+
+		[TestMethod]
+		public void GetLoreDirectory_ReturnsNull_ForBareNameNotOnPath()
+		{
+			string emptyDir = Directory.CreateTempSubdirectory().FullName;
+			try
+			{
+				Assert.IsNull(LoreMaterializerOptions.GetLoreDirectory("lore", emptyDir));
+				Assert.IsNull(LoreMaterializerOptions.GetLoreDirectory("lore", null));
+			}
+			finally
+			{
+				Directory.Delete(emptyDir);
+			}
+		}
+
+		[TestMethod]
+		public void GetLoreDirectory_FindsBareNameOnPath()
+		{
+			string emptyDir = Directory.CreateTempSubdirectory().FullName;
+			string loreDir = Directory.CreateTempSubdirectory().FullName;
+			string loreFile = Path.Combine(loreDir, OperatingSystem.IsWindows() ? "lore.exe" : "lore");
+			File.WriteAllText(loreFile, String.Empty);
+			try
+			{
+				Assert.AreEqual(loreDir, LoreMaterializerOptions.GetLoreDirectory("lore", emptyDir + Path.PathSeparator + loreDir));
+			}
+			finally
+			{
+				File.Delete(loreFile);
+				Directory.Delete(loreDir);
+				Directory.Delete(emptyDir);
+			}
+		}
+
+		[TestMethod]
+		public void GetLoreDirectory_ReturnsFullPath_ForRelativePathEntry()
+		{
+			// Under the working directory, since a relative path can't reach another drive
+			string loreDir = Directory.CreateDirectory(Path.Combine(Directory.GetCurrentDirectory(), "lore-" + Guid.NewGuid().ToString("N"))).FullName;
+			string loreFile = Path.Combine(loreDir, OperatingSystem.IsWindows() ? "lore.exe" : "lore");
+			File.WriteAllText(loreFile, String.Empty);
+			try
+			{
+				string relativeDir = Path.GetRelativePath(Directory.GetCurrentDirectory(), loreDir);
+				Assert.IsFalse(Path.IsPathRooted(relativeDir));
+				Assert.AreEqual(loreDir, LoreMaterializerOptions.GetLoreDirectory("lore", relativeDir));
+			}
+			finally
+			{
+				File.Delete(loreFile);
+				Directory.Delete(loreDir);
+			}
+		}
+
+		[TestMethod]
+		public void GetLoreDirectory_ResolvesRelativePathAgainstWorkingDirectory()
+		{
+			string expected = Path.GetFullPath("Tools");
+			Assert.AreEqual(expected, LoreMaterializerOptions.GetLoreDirectory(Path.Combine("Tools", "lore"), null));
+			Assert.IsTrue(LoreMaterializerOptions.IsExplicitLocation(Path.Combine("Tools", "lore")));
+			Assert.IsFalse(LoreMaterializerOptions.IsExplicitLocation("lore"));
+		}
+
+		[TestMethod]
+		public void GetLoreDirectory_ReturnsDirectory_ForResolvedPath()
+		{
+			string executable = Path.Combine(Path.GetTempPath(), "Tools", "lore");
+			Assert.AreEqual(Path.GetDirectoryName(executable), LoreMaterializerOptions.GetLoreDirectory(executable, null));
 		}
 
 		#endregion

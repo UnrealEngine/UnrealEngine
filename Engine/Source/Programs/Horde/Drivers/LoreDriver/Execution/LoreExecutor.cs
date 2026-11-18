@@ -111,6 +111,12 @@ class LoreExecutor : JobExecutor
 			EnvVars[key] = value;
 		}
 
+		if (_workspace is LoreMaterializer { LoreDirectory: string loreDirectory } loreMaterializer)
+		{
+			// Lore found on PATH is only added when missing, so it can't shadow tools the agent type or step put earlier on PATH
+			(loreMaterializer.LoreDirectoryIsFromPath ? PathSuffixDirectories : PathPrefixDirectories).Add(loreDirectory);
+		}
+
 		if (_autoSdkWorkspace != null)
 		{
 			EnvVars["UE_SDKS_ROOT"] = _autoSdkWorkspace.SyncDir.FullName;

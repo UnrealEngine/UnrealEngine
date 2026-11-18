@@ -115,6 +115,36 @@ public record LoreMaterializerOptions(
 	}
 
 	/// <summary>
+	/// Whether the executable is given by location (absolute or relative path) rather than as a bare name to be found on PATH.
+	/// </summary>
+	internal static bool IsExplicitLocation(string executable)
+		=> Path.IsPathRooted(executable) || executable.Contains('/') || executable.Contains(Path.DirectorySeparatorChar);
+
+	/// <summary>
+	/// Gets the directory holding the Lore executable. A bare name is looked up on the given PATH value, as the process start would;
+	/// null when it is not found there.
+	/// </summary>
+	internal static string? GetLoreDirectory(string executable, string? path)
+	{
+		if (IsExplicitLocation(executable))
+		{
+			return Path.GetDirectoryName(Path.GetFullPath(executable));
+		}
+
+		string fileName = OperatingSystem.IsWindows() && !executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? executable + ".exe" : executable;
+		foreach (string dir in (path ?? String.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+		{
+			// A relative entry is relative to the driver's working directory, so steps need it as a full path
+			string fullDir = Path.GetFullPath(dir);
+			if (File.Exists(Path.Combine(fullDir, fileName)))
+			{
+				return fullDir;
+			}
+		}
+		return null;
+	}
+
+	/// <summary>
 	/// Global CLI options appended to every materializing lore invocation (clone, sync, reset).
 	/// Always includes --non-interactive and --no-pager: a prompt or a pager on an agent hangs
 	/// the lease until the timeout kills it. The parallelism caps and --cache are appended only
@@ -355,6 +385,16 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 	/// <inheritdoc/>
 	public IReadOnlyDictionary<string, string> EnvironmentVariables { get; private set; }
+
+	/// <summary>
+	/// Directory of the Lore executable the driver runs, or null when it can't be located. Job steps get it on their PATH.
+	/// </summary>
+	public string? LoreDirectory => LoreMaterializerOptions.GetLoreDirectory(_options.GetLoreExecutable(), Environment.GetEnvironmentVariable("PATH"));
+
+	/// <summary>
+	/// Whether <see cref="LoreDirectory"/> was found by searching PATH, as opposed to being the driver's own staged or configured binary.
+	/// </summary>
+	public bool LoreDirectoryIsFromPath => !LoreMaterializerOptions.IsExplicitLocation(_options.GetLoreExecutable());
 
 	/// <inheritdoc/>
 	public bool IsPerforceWorkspace => false;

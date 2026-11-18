@@ -323,6 +323,16 @@ namespace JobDriver.Execution
 		protected JobRpc.JobRpcClient JobRpc { get; private set; }
 		protected Dictionary<string, string> RemapAgentTypes { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		protected Dictionary<string, string> EnvVars { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+		/// <summary>
+		/// Directories put first on the PATH of every step process, ahead of any PATH set by the agent type or the step.
+		/// </summary>
+		protected List<string> PathPrefixDirectories { get; } = new List<string>();
+
+		/// <summary>
+		/// Directories added to the end of the PATH of every step process, unless the PATH already has them.
+		/// </summary>
+		protected List<string> PathSuffixDirectories { get; } = new List<string>();
 #pragma warning restore CS1591
 
 		/// <summary>
@@ -2319,6 +2329,44 @@ namespace JobDriver.Execution
 			return dirs;
 		}
 
+		/// <summary>
+		/// Puts directories first on the PATH in an environment, and adds others to the end unless already there. Keeps whatever PATH it has.
+		/// </summary>
+		internal static void AddToPath(Dictionary<string, string> environment, IReadOnlyList<string> prefixDirectories, IReadOnlyList<string> suffixDirectories)
+		{
+			if (prefixDirectories.Count == 0 && suffixDirectories.Count == 0)
+			{
+				return;
+			}
+
+			// Environment variable names are case-sensitive except on Windows, where every spelling present is updated
+			// so that whichever one the process gets has the directories
+			List<string> keys = new List<string>();
+			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+			{
+				keys.AddRange(environment.Keys.Where(x => String.Equals(x, "PATH", StringComparison.OrdinalIgnoreCase)));
+			}
+			else if (environment.ContainsKey("PATH"))
+			{
+				keys.Add("PATH");
+			}
+			if (keys.Count == 0)
+			{
+				keys.Add("PATH");
+			}
+
+			foreach (string key in keys)
+			{
+				environment.TryGetValue(key, out string? existing);
+				string[] existingEntries = (existing ?? String.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+
+				List<string> entries = new List<string>(prefixDirectories);
+				entries.AddRange(existingEntries);
+				entries.AddRange(suffixDirectories.Where(x => !existingEntries.Contains(x, StringComparer.Ordinal)));
+				environment[key] = String.Join(Path.PathSeparator, entries);
+			}
+		}
+
 		private static string ConformEnvironmentVariableName(string name)
 		{
 			if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -2449,6 +2497,17 @@ namespace JobDriver.Execution
 				}
 			}
 
+			// Containers have their own PATH, and the host directories are not mounted in them
+			bool useContainer = RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && JobOptions?.Container?.Enabled is true;
+			if (!useContainer)
+			{
+				AddToPath(newEnvVars, PathPrefixDirectories, PathSuffixDirectories);
+				if (PathPrefixDirectories.Count > 0 || PathSuffixDirectories.Count > 0)
+				{
+					jobLogger.LogInformation("Added directories to PATH. Prefix: {Prefix}, suffix: {Suffix}", String.Join(Path.PathSeparator, PathPrefixDirectories), String.Join(Path.PathSeparator, PathSuffixDirectories));
+				}
+			}
+
 			// Clear out the telemetry directory
 			if (DirectoryReference.Exists(telemetryDir))
 			{
@@ -2462,7 +2521,7 @@ namespace JobDriver.Execution
 				await ExecuteCleanupScriptAsync(cleanupScript, filter, jobLogger);
 				try
 				{
-					if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && JobOptions?.Container?.Enabled is true)
+					if (useContainer)
 					{
 						List<DirectoryReference> mountDirs = GetContainerMountDirs(workspaceDir, newEnvVars);
 						exitCode = await ExecuteProcessInContainerAsync(arguments, mountDirs, newEnvVars, filter, jobLogger, cancellationToken);
