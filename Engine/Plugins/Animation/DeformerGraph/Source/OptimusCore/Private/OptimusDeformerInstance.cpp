@@ -394,9 +394,6 @@ void UOptimusDeformerInstance::SetupFromDeformer(UOptimusDeformer* InDeformer)
 		WeakComponentSources.Add(ComponentBinding->GetComponentSource());
 	}
 	
-	// Create the persistent buffer pool
-	BufferPool = MakeShared<FOptimusPersistentBufferPool>();
-	
 	// Create local storage for deformer graph constants/variables
 	ValueMap = InDeformer->ValueMap;
 	DataInterfacePropertyOverrideMap = InDeformer->DataInterfacePropertyOverrideMap;
@@ -404,9 +401,6 @@ void UOptimusDeformerInstance::SetupFromDeformer(UOptimusDeformer* InDeformer)
 	// (Re)Create and bind data providers.
 	ComputeGraphExecInfos.Reset();
 	GraphsToRunOnNextTick.Reset();
-
-	// Setup graphs are scheduled by EnqueueWork whenever the binding LODs differ from the last successful setup.
-	LastSetupLodIndexPerBinding.Reset();
 	
 	for (int32 GraphIndex = 0; GraphIndex < InDeformer->ComputeGraphs.Num(); ++GraphIndex)
 	{
@@ -440,12 +434,6 @@ void UOptimusDeformerInstance::SetupFromDeformer(UOptimusDeformer* InDeformer)
 
 		for(TObjectPtr<UComputeDataProvider> DataProvider: Info.ComputeGraphInstance.GetDataProviders())
 		{
-			// Make the persistent buffer data provider aware of the buffer pool and current LOD index.
-			if (IOptimusPersistentBufferProvider* PersistentBufferProvider = Cast<IOptimusPersistentBufferProvider>(DataProvider))
-			{
-				PersistentBufferProvider->SetBufferPool(BufferPool);
-			}
-
 			// Set this instance on the graph data provider so that it can query variables.
 			if (IOptimusDeformerInstanceAccessor* InstanceAccessor = Cast<IOptimusDeformerInstanceAccessor>(DataProvider))
 			{
@@ -469,6 +457,7 @@ void UOptimusDeformerInstance::SetupFromDeformer(UOptimusDeformer* InDeformer)
 		}
 	}
 	
+	AllocateResources();
 
 	if (UMeshComponent* Ptr = MeshComponent.Get())
 	{
@@ -534,15 +523,31 @@ const FShaderValueContainer& UOptimusDeformerInstance::GetShaderValue(
 
 void UOptimusDeformerInstance::AllocateResources()
 {
+	if (BufferPool)
+	{
+		return;
+	}
+
+	BufferPool = MakeShared<FOptimusPersistentBufferPool>();
+	for (FOptimusDeformerInstanceExecInfo& Info : ComputeGraphExecInfos)
+	{
+		for (TObjectPtr<UComputeDataProvider> DataProvider : Info.ComputeGraphInstance.GetDataProviders())
+		{
+			if (IOptimusPersistentBufferProvider* PersistentBufferProvider = Cast<IOptimusPersistentBufferProvider>(DataProvider))
+			{
+				PersistentBufferProvider->SetBufferPool(BufferPool);
+			}
+		}
+	}
+
+	LastSetupLodIndexPerBinding.Reset();
 }
 
 void UOptimusDeformerInstance::ReleaseResources()
 {
-	LastSetupLodIndexPerBinding.Reset();
-
 	if (Scene || BufferPool)
 	{
-		ENQUEUE_RENDER_COMMAND(OptimusReleaseResources)([BufferPool = BufferPool, Scene = Scene, OwnerPointer = this] (FRHICommandListImmediate& InCmdList)
+		ENQUEUE_RENDER_COMMAND(OptimusReleaseResources)([BufferPool=MoveTemp(BufferPool), Scene = Scene, OwnerPointer = this] (FRHICommandListImmediate& InCmdList)
 		{
 			if (Scene)
 			{
