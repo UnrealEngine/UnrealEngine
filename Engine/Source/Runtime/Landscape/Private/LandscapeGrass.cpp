@@ -192,6 +192,8 @@ static FAutoConsoleVariableRef CVarGrassCreationPrioritizedMultipler(
 	GGrassCreationPrioritizedMultipler,
 	TEXT("Multiplier applied to MaxCreatePerFrame and MaxAsyncTasks when grass creation is prioritized."));
 
+extern float GGrassCameraCutPrioritizeSeconds;
+
 static TAutoConsoleVariable<int32> CVarRayTracingLandscapeGrass(
 	TEXT("r.RayTracing.Geometry.LandscapeGrass"),
 	0,
@@ -2981,7 +2983,7 @@ void ALandscapeProxy::UpdateGrass(const TArray<FVector>& Cameras, int32& InOutNu
 	UWorld* World = GetWorld();
 	ULandscapeSubsystem* LandscapeSubsystem = World ? World->GetSubsystem<ULandscapeSubsystem>() : nullptr;
 	const bool bIsGrassCreationPrioritized = LandscapeSubsystem ? LandscapeSubsystem->IsGrassCreationPrioritized() : false;
-	const bool bWaitAsyncTasks = bForceSync || bIsGrassCreationPrioritized;
+	const bool bWaitAsyncTasks = bForceSync || (LandscapeSubsystem && LandscapeSubsystem->ShouldWaitForAsyncGrassTasks());
 	const ALandscape* Landscape = GetLandscapeActor();
 
 	// Check for IsGrassEnabled() here even though it's tested internally by ShouldGenerateGrass(). That is because ShouldGenerateGrass() is forced to return true in the editor
@@ -3541,7 +3543,9 @@ void ALandscapeProxy::ProcessAsyncGrassInstanceTasks(bool bWaitAsyncTasks, bool 
 				Existing->Touch();
 			}
 			delete Task;
-			if (!bWaitAsyncTasks)
+			// Camera-cut prioritization can queue more than grass.MaxAsyncTasks: finalize until new tasks can start again
+			const bool bHasCameraCutBacklog = GGrassCameraCutPrioritizeSeconds > 0.0f && AsyncFoliageTasks.Num() >= GMaxAsyncTasks;
+			if (!bWaitAsyncTasks && !bHasCameraCutBacklog)
 			{
 				break; // one per frame is fine
 			}

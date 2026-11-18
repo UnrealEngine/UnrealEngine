@@ -74,6 +74,13 @@ static FAutoConsoleVariableRef CVarUseStreamingManagerForCameras(
 	GUseStreamingManagerForCameras,
 	TEXT("1: Use Streaming Manager; 0: Use ViewLocationsRenderedLastFrame"));
 
+float GGrassCameraCutPrioritizeSeconds = 0.0f;
+static FAutoConsoleVariableRef CVarGrassCameraCutPrioritizeSeconds(
+	TEXT("grass.CameraCutPrioritizeSeconds"),
+	GGrassCameraCutPrioritizeSeconds,
+	TEXT("When > 0, in game worlds, a grass camera moving farther than grass.GrassMap.CameraCutTranslationThreshold between two updates (teleport, respawn, camera cut) ")
+	TEXT("prioritizes grass creation for this many seconds, updating grass every frame regardless of grass.TickInterval. 0 disables."));
+
 static TAutoConsoleVariable<bool> CVarGrassVisualLogCameraLocations(
 	TEXT("grass.VisualLog.CameraLocations"),
 	false,
@@ -103,6 +110,7 @@ static FAutoConsoleVariableRef CVarLandscapeMaxSimultaneousMultithreadNaniteBuil
 	TEXT("Max number of simultaneous Nanite static mesh tasks (-1 = unlimited )"));
 
 extern int32 GGrassEnable;
+extern float GGrassMapCameraCutTranslationThreshold;
 
 DECLARE_CYCLE_STAT(TEXT("LandscapeSubsystem Tick"), STAT_LandscapeSubsystemTick, STATGROUP_Landscape);
 
@@ -731,6 +739,24 @@ bool ULandscapeSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType)
 	return Super::DoesSupportWorldType(WorldType) || WorldType == EWorldType::Inactive;
 }
 
+// Returns a camera farther than grass.GrassMap.CameraCutTranslationThreshold from every camera of the previous update, if any
+static const FVector* FindJumpedGrassCamera(TConstArrayView<FVector> Cameras, TConstArrayView<FVector> PreviousCameras)
+{
+	if (PreviousCameras.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	const double ThresholdSquared = FMath::Square(static_cast<double>(GGrassMapCameraCutTranslationThreshold));
+	return Cameras.FindByPredicate([PreviousCameras, ThresholdSquared](const FVector& Camera)
+	{
+		return !PreviousCameras.ContainsByPredicate([&Camera, ThresholdSquared](const FVector& PreviousCamera)
+		{
+			return FVector::DistSquared(Camera, PreviousCamera) <= ThresholdSquared;
+		});
+	});
+}
+
 void ULandscapeSubsystem::Tick(float DeltaTime)
 {
 	SCOPE_CYCLE_COUNTER(STAT_LandscapeSubsystemTick);
@@ -803,6 +829,23 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 			Cameras = &OldCameras;
 		}
 	}
+
+	const bool bPrioritizeGrassOnCameraCut = bIsGameWorld && GGrassCameraCutPrioritizeSeconds > 0.0f;
+	if (!bPrioritizeGrassOnCameraCut)
+	{
+		PreviousGrassCameras.Reset();
+		GrassCameraCutPrioritizedEndTime = 0.0;
+	}
+	else if (Cameras != nullptr)
+	{
+		if (const FVector* JumpedCamera = FindJumpedGrassCamera(*Cameras, PreviousGrassCameras))
+		{
+			GrassCameraCutPrioritizedEndTime = FPlatformTime::Seconds() + GGrassCameraCutPrioritizeSeconds;
+			UE_LOGF(LogGrass, Log, "Grass camera jumped to %ls: prioritizing grass creation for %.1f s", *JumpedCamera->ToString(), GGrassCameraCutPrioritizeSeconds);
+		}
+		PreviousGrassCameras = *Cameras;
+	}
+	bIsGrassCreationPrioritizedByCameraCut = bPrioritizeGrassOnCameraCut && FPlatformTime::Seconds() < GrassCameraCutPrioritizedEndTime;
 
 	// run early update on Proxies, and determine if all of the proxies are ready for grass generation to start
 	bool bAllProxiesReadyForGrassMapGeneration = true;
@@ -890,7 +933,7 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 
 	bool bAllowStartGrassMapGeneration = bAllProxiesReadyForGrassMapGeneration && !bGrassMapGenerationDisabled && (!bIsGameWorld || (UE::Landscape::GetUseRuntimeGrassGeneration() != ELandscapeGrassRuntimeGeneration::NoRuntimeGeneration));
 
-	GrassMapsBuilder->AmortizedUpdateGrassMaps(Cameras ? *Cameras : TArray<FVector>(), bIsGrassCreationPrioritized, bAllowStartGrassMapGeneration, bAnyLandscapeActorHasGrassEnabled);
+	GrassMapsBuilder->AmortizedUpdateGrassMaps(Cameras ? *Cameras : TArray<FVector>(), IsGrassCreationPrioritized(), bAllowStartGrassMapGeneration, bAnyLandscapeActorHasGrassEnabled);
 
 	// run edge fixup for streaming proxies, which only exist in partitioned worlds
 	// TODO [chris.tchou] : remove this check once we support edge fixup on non-partitioned worlds (requires removing heightmap sharing between components)
@@ -937,7 +980,7 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 #endif //WITH_EDITOR
 
 		// TODO [chris.tchou] : this stops all async task processing if cameras go away, which might leave tasks dangling
-		bool bShouldTickGrass = Proxy->ShouldTickGrass();
+		bool bShouldTickGrass = Proxy->ShouldTickGrass() || (bIsGrassCreationPrioritizedByCameraCut && Proxy->GrassTypeSummary.bHasAnyGrass);
 #if WITH_EDITOR
 		bShouldTickGrass &= !DisallowedGrassTickLandscapes.Contains(Proxy->GetLandscapeActor());
 #endif // WITH_EDITOR

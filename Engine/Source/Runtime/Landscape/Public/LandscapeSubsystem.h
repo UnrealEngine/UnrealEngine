@@ -107,7 +107,9 @@ public:
 
 	// setting this to true causes grass instance generation to go wider (multiplies the limits by GGrassCreationPrioritizedMultipler)
 	void PrioritizeGrassCreation(bool bPrioritizeGrassCreation) { bIsGrassCreationPrioritized = bPrioritizeGrassCreation; }
-	bool IsGrassCreationPrioritized() const { return bIsGrassCreationPrioritized; }
+	bool IsGrassCreationPrioritized() const { return bIsGrassCreationPrioritized || bIsGrassCreationPrioritizedByCameraCut; }
+	// Only explicit prioritization waits for async grass tasks: camera-cut prioritization runs during gameplay and must not stall the game thread
+	bool ShouldWaitForAsyncGrassTasks() const { return bIsGrassCreationPrioritized; }
 	FLandscapeGrassMapsBuilder* GetGrassMapBuilder() { return GrassMapsBuilder; }
 	FLandscapeTextureStreamingManager* GetTextureStreamingManager() { return TextureStreamingManager; }
 
@@ -277,6 +279,11 @@ private:
 	bool bIsGrassCreationPrioritized = false;
 	bool bReregisteringAllComponents = false;
 	TArray<FRegenerateGrassParams> DeferredRegenerateGrassParams;
+
+	// Grass creation stays prioritized for grass.CameraCutPrioritizeSeconds after a grass camera jumps, in game worlds
+	bool bIsGrassCreationPrioritizedByCameraCut = false;
+	double GrassCameraCutPrioritizedEndTime = 0.0;
+	TArray<FVector> PreviousGrassCameras;
 
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
 	TArray<TObjectPtr<ALandscape>> LandscapeActors;

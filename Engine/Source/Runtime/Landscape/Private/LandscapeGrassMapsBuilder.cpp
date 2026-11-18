@@ -138,7 +138,7 @@ static FAutoConsoleVariableRef CVarGrassMapGuardBandDiscardMultiplier(
 	GGrassMapGuardBandDiscardMultiplier,
 	TEXT("Used to control discarding in the grass map runtime generation system. Approximate range, 1-4. Multiplied by the cull distance to control when we discard grass maps."));
 
-static float GGrassMapCameraCutTranslationThreshold = 10000.0f;
+float GGrassMapCameraCutTranslationThreshold = 10000.0f;
 static FAutoConsoleVariableRef CVarCameraCutTranslationThreshold(
 	TEXT("grass.GrassMap.CameraCutTranslationThreshold"),
 	GGrassMapCameraCutTranslationThreshold,
