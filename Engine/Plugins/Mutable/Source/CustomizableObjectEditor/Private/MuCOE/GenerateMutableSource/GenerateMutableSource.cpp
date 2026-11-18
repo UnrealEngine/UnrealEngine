@@ -639,7 +639,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 		const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = GenerationContext.MacroNodesStack.Pop();
 		check(MacroInstanceNode);
 
-		if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin->PinName, EEdGraphPinDirection::EGPD_Input))
+		if (const UEdGraphPin* InputPin = MacroInstanceNode->GetVariablePin(*Pin))
 		{
 			if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
 			{
@@ -1010,8 +1010,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 
 				ChildNode = GenerateMutableSource(ConnectedChildrenPins[ChildIndex], GenerationContext);
 				GroupNode->Children[ChildIndex] = ChildNode;
-
-				if (CustomizableObjectNodeObject)
+				
+				if (CustomizableObjectNodeObject && ChildNode)
 				{
 					FString LeftSplit = CustomizableObjectNodeObject->GetPathName();
 					LeftSplit.Split(".", &LeftSplit, nullptr);
@@ -1038,7 +1038,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 
 			if ((TypedNodeGroup->GroupType == ECustomizableObjectGroupType::COGT_ONE ||
 				TypedNodeGroup->GroupType == ECustomizableObjectGroupType::COGT_ONE_OR_NONE)
-				&& TypedNodeGroup->DefaultValue == ChildNode->GetName())
+				&& ChildNode && TypedNodeGroup->DefaultValue == ChildNode->GetName())
 			{
 				GroupNode->DefaultValue = ChildIndex;
 			}

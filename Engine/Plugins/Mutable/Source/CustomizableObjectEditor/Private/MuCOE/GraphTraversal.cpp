@@ -565,7 +565,7 @@ const UEdGraphPin* GraphTraversal::FindIOPinSourceThroughMacroContext(const UEdG
 
 			if (MacroInstanceNode)
 			{
-				if (const UEdGraphPin* FollowPin = MacroInstanceNode->FindPin(Pin.PinName, NodeTunnel->bIsInputNode ? EEdGraphPinDirection::EGPD_Input : EEdGraphPinDirection::EGPD_Output))
+				if (const UEdGraphPin* FollowPin = MacroInstanceNode->GetVariablePin(Pin))
 				{
 					if (const UEdGraphPin* ConnectedPin = NodeTunnel->bIsInputNode ? FollowInputPin(*FollowPin) : FollowOutputPin(*FollowPin))
 					{
@@ -758,12 +758,13 @@ const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLo
 
 	else if (const UCustomizableObjectNodeMacroInstance* NodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
 	{
-		const UEdGraphPin* OutputPin = NodeMacro->GetMacroTunnelPin(ECOMacroIOType::COMVT_Output, Pin.PinName);
-
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*OutputPin))
+		if (const UEdGraphPin* OutputPin = NodeMacro->GetMacroTunnelPin(ECOMacroIOType::COMVT_Output, Pin.PinName))
 		{
-			MacroContext.Push(NodeMacro);
-			return FindMeshBaseSource(*ConnectedPin, bOnlyLookForStaticMesh, MacroContext);
+			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*OutputPin))
+			{
+				MacroContext.Push(NodeMacro);
+				return FindMeshBaseSource(*ConnectedPin, bOnlyLookForStaticMesh, MacroContext);
+			}
 		}
 	}
 
@@ -772,7 +773,7 @@ const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLo
 		const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = MacroContext.Pop();
 		check(MacroInstanceNode);
 
-		if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin.PinName, EEdGraphPinDirection::EGPD_Input))
+		if (const UEdGraphPin* InputPin = MacroInstanceNode->GetVariablePin(Pin))
 		{
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*InputPin))
 			{
@@ -994,7 +995,7 @@ namespace GraphTraversal::BackwardsCompatible
 						FMacroContext OuterContext = MacroContext;
 						const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = OuterContext.Pop();
 
-						if (const UEdGraphPin* InstancePin = MacroInstanceNode->FindPin(LinkedPin->PinName, EGPD_Output))
+						if (const UEdGraphPin* InstancePin = MacroInstanceNode->GetVariablePin(*LinkedPin))
 						{
 							PinsToVisit.Emplace(InstancePin, MoveTemp(OuterContext));
 						}
@@ -1010,7 +1011,7 @@ namespace GraphTraversal::BackwardsCompatible
 								continue;
 							}
 
-							if (const UEdGraphPin* InstancePin = MacroInstanceNode->FindPin(LinkedPin->PinName, EGPD_Output))
+							if (const UEdGraphPin* InstancePin = MacroInstanceNode->GetVariablePin(*LinkedPin))
 							{
 								PinsToVisit.Emplace(InstancePin, FMacroContext());
 							}

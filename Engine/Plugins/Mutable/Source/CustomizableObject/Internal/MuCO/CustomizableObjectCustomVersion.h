@@ -330,6 +330,10 @@ struct FCustomizableObjectCustomVersion
 
 		MaterialModifyNodeEmptyPinsLeaveUnchanged, // An unconnected Material Modify parameter pin leaves the parameter unchanged. The pins unconnected before keep resetting it through the Reset To Default pin option.
 
+		UniqueMacroAndVariableNames, // Macro names are unique within a Macro Library, and variable names are unique among a macro's inputs and among its outputs.
+
+		MacroPinsFollowUniqueVariableNames, // The pins of the macro input and output nodes and of the Macro Instance nodes take the variable names made unique by UniqueMacroAndVariableNames.
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
