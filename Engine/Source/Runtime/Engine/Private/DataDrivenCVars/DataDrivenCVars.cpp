@@ -1,164 +1,186 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataDrivenCVars/DataDrivenCVars.h"
-#include "HAL/ConsoleManager.h"
 #include "Engine/Engine.h"
-#include "Subsystems/SubsystemCollection.h"
+#include "HAL/ConsoleManager.h"
+#include "Logging/StructuredLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataDrivenCVars)
 
-FDataDrivenConsoleVariable::~FDataDrivenConsoleVariable()
+DEFINE_LOG_CATEGORY_STATIC(LogDataDrivenCVars, Log, All);
+
+const FString& FDataDrivenConsoleVariable::GetToolTip() const
 {
-	if (!Name.IsEmpty())
-	{
-		UnRegister();
-	}
-}
-
-void FDataDrivenConsoleVariable::Register()
-{
-	if (!Name.IsEmpty() && !bIsRegistered)
-	{
-		IConsoleVariable* CVarToAdd = IConsoleManager::Get().FindConsoleVariable(*Name);
-		if (CVarToAdd == nullptr)
-		{
-			if (Type == FDataDrivenCVarType::CVarInt)
-			{
-				CVarToAdd = IConsoleManager::Get().RegisterConsoleVariable(*Name, DefaultValueInt, *ToolTip, ECVF_Default | ECVF_Scalability);
-			}
-			else if (Type == FDataDrivenCVarType::CVarBool)
-			{
-				CVarToAdd = IConsoleManager::Get().RegisterConsoleVariable(*Name, DefaultValueBool, *ToolTip, ECVF_Default | ECVF_Scalability);
-			}
-			else
-			{
-				CVarToAdd = IConsoleManager::Get().RegisterConsoleVariable(*Name, DefaultValueFloat, *ToolTip, ECVF_Default | ECVF_Scalability);
-			}
-		}
-		CVarToAdd->SetOnChangedCallback(FConsoleVariableDelegate::CreateStatic(UDataDrivenConsoleVariableSettings::OnDataDrivenChange));
-		ShadowName = Name;
-		ShadowToolTip = ToolTip;
-		ShadowType = Type;
-		bIsRegistered = true;
-	}
-}
-
-void FDataDrivenConsoleVariable::UnRegister(bool bUseShadowName)
-{
-	const FString& NameToUnregister = bUseShadowName ? ShadowName : Name;
-	if (!NameToUnregister.IsEmpty() && bIsRegistered)
-	{
-		IConsoleVariable* CVarToRemove = IConsoleManager::Get().FindConsoleVariable(*NameToUnregister);
-		if (CVarToRemove)
-		{
-			FConsoleVariableDelegate NullCallback;
-			CVarToRemove->SetOnChangedCallback(NullCallback);
-			IConsoleManager::Get().UnregisterConsoleObject(CVarToRemove, false);
-		}
-
-		bIsRegistered = false;
-	}
-}
-
-#if WITH_EDITOR
-void FDataDrivenConsoleVariable::Refresh()
-{
-	if (ShadowName != Name)
-	{
-		// unregister old cvar name
-		if (!ShadowName.IsEmpty())
-		{
-			UnRegister(true);
-		}
-		ShadowName = Name;
-	}
-	else if (ShadowToolTip != ToolTip)
-	{
-		UnRegister(true);
-		ShadowToolTip = ToolTip;
-	}
-	else if (ShadowType != Type)
-	{
-		UnRegister(true);
-		ShadowType = Type;
-	}
-
-	// make sure the cvar is registered
-	Register();
-
-	//Ensure the default value is applied, assuming no other external changes to the CVar.
-	IConsoleVariable* CVarToRefresh = IConsoleManager::Get().FindConsoleVariable(*Name);
-	if (CVarToRefresh)
-	{
-		switch (Type)
-		{
-		case FDataDrivenCVarType::CVarBool: CVarToRefresh->Set(DefaultValueBool, ECVF_SetByConstructor); break;
-		case FDataDrivenCVarType::CVarInt: CVarToRefresh->Set(DefaultValueInt, ECVF_SetByConstructor); break;
-		case FDataDrivenCVarType::CVarFloat: CVarToRefresh->Set(DefaultValueFloat, ECVF_SetByConstructor); break;
-		}
-	}
-}
+#if DATADRIVENCVAR_WITH_TOOLTIPS
+	return ToolTip;
+#else
+	static FString Empty;
+	return Empty;
 #endif
-
-void UDataDrivenConsoleVariableSettings::PostInitProperties()
-{
-	Super::PostInitProperties();
-
-	if (GetDefault<UDataDrivenConsoleVariableSettings>() != this)
-	{
-		// We are a temp copy so there's no need to re-register our cvars.
-		// i.e. FSettingsEditorCustomization::CacheResetDefaultPropertyValues makes a temp copy to check defaults.
-		return;
-	}
-
-
-	for (FDataDrivenConsoleVariable& CVar : CVarsArray)
-	{
-		CVar.Register();
-	}
-}
-
-void UDataDrivenConsoleVariableSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
-{
-	Super::PostReloadConfig(PropertyThatWasLoaded);
-
-	// Re-register all CVars after a config reload (e.g. from a plugin INI dynamic layer).
-	// PostInitProperties only runs once at construction, so new entries added via plugin INIs
-	// would otherwise never have Register() called on them.
-	// Register() is safe to call on already-registered CVars since it skips creation if the CVar exists.
-	for (FDataDrivenConsoleVariable& CVar : CVarsArray)
-	{
-		CVar.Register();
-	}
 }
 
 void UDataDrivenConsoleVariableSettings::OnDataDrivenChange(IConsoleVariable* CVar)
 {
-	if (GEngine != nullptr)
+	if (UDataDrivenCVarEngineSubsystem* Subsystem = GEngine ? GEngine->GetEngineSubsystem<UDataDrivenCVarEngineSubsystem>() : nullptr)
 	{
-		UDataDrivenCVarEngineSubsystem* Subsystem = GEngine->GetEngineSubsystem<UDataDrivenCVarEngineSubsystem>();
-		if (Subsystem)
-		{
-			const IConsoleManager& ConsoleManager = IConsoleManager::Get();
-			Subsystem->OnDataDrivenCVarDelegate.Broadcast(ConsoleManager.FindConsoleObjectName(CVar));
-		}
+		Subsystem->OnDataDrivenCVarDelegate.Broadcast(IConsoleManager::Get().FindConsoleObjectName(CVar));
 	}
 }
-
-#if WITH_EDITOR
-void UDataDrivenConsoleVariableSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	for (FDataDrivenConsoleVariable& CVar : CVarsArray)
-	{
-		CVar.Refresh();
-	}
-}
-#endif // #if WITH_EDITOR
 
 FName UDataDrivenConsoleVariableSettings::GetCategoryName() const
 {
 	return FName("Engine");
 }
 
+void UDataDrivenConsoleVariableSettings::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	if (!RegisteredCVars.IsEmpty())
+	{
+		IConsoleManager& ConsoleManager = IConsoleManager::Get();
+		for (const FName& RegisteredCVar : RegisteredCVars)
+		{
+			ConsoleManager.UnregisterConsoleObject(*RegisteredCVar.ToString(), false);
+		}
+
+		RegisteredCVars.Empty();
+	}
+}
+
+void UDataDrivenConsoleVariableSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+	RegisterCVars();
+}
+
+void UDataDrivenConsoleVariableSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
+{
+	Super::PostReloadConfig(PropertyThatWasLoaded);
+	RegisterCVars();
+}
+
+#if WITH_EDITOR
+void UDataDrivenConsoleVariableSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	RegisterCVars();
+}
+#endif // #if WITH_EDITOR
+
+void UDataDrivenConsoleVariableSettings::RegisterCVars()
+{
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		// Only work with the default copy
+		return;
+	}
+
+	IConsoleManager& ConsoleManager = IConsoleManager::Get();
+
+	TSet<FName> BackupCVars = MoveTemp(RegisteredCVars);
+	RegisteredCVars.Empty(CVarsArray.Num());
+
+	for (FDataDrivenConsoleVariable& CVar : CVarsArray)
+	{
+		if (CVar.Name.IsNone())
+		{
+			UE_LOGFMT(LogDataDrivenCVars, Verbose, "DataDrivenCvar missing name: Tooltip({Tooltip}), Type({Type})", CVar.GetToolTip(), UEnum::GetValueAsName(CVar.Type));
+			continue;
+		}
+
+		const FString CVarNameString = CVar.Name.ToString();
+		const bool bWasRegistered = BackupCVars.Remove(CVar.Name) > 0;
+
+		// Check for previous registration and if it can be reused
+		IConsoleVariable* ConsoleVariable = ConsoleManager.FindConsoleVariable(*CVarNameString);
+
+		if (ConsoleVariable)
+		{
+			if (!bWasRegistered)
+			{
+				if (RegisteredCVars.Contains(CVar.Name))
+				{
+					UE_LOGFMT(LogDataDrivenCVars, Log, "DataDrivenCvar ({Name}) already exists. Ignoring", CVar.Name);
+				}
+				else
+				{
+					UE_LOGFMT(LogDataDrivenCVars, Log, "CVar ({Name}) already exists. Ignoring", CVar.Name);
+				}
+				continue;
+			}
+
+			const bool bIsSameType =
+				CVar.Type == FDataDrivenCVarType::CVarFloat ? ConsoleVariable->IsVariableFloat() :
+				CVar.Type == FDataDrivenCVarType::CVarInt ? ConsoleVariable->IsVariableInt() :
+				ConsoleVariable->IsVariableBool();
+
+			if (bIsSameType)
+			{
+				// Don't call set if the value didn't change, there's no internal check so this could fire the callback
+				// hundreds of times in row for nothing
+				auto TrySetCVar = [ConsoleVariable](const FString& NewValue)
+				{
+					// GetDefaultValue converts to FString, but we'll take the temporary hit over calling the callback for each one since that can lead into unknown
+					// amounts of BP callbacks. Set would already have converted to a string so there's no extra cost there.
+					if (ConsoleVariable->GetDefaultValue() != NewValue)
+					{
+						ConsoleVariable->Set(*NewValue, ECVF_SetByConstructor);
+					}
+				};
+
+				// Refresh default value
+				switch (CVar.Type)
+				{
+					case FDataDrivenCVarType::CVarBool: TrySetCVar(CVar.DefaultValueBool ? TEXT("1") : TEXT("0")); break;
+					case FDataDrivenCVarType::CVarInt: TrySetCVar(*FString::Printf(TEXT("%d"), CVar.DefaultValueInt)); break;
+					case FDataDrivenCVarType::CVarFloat: TrySetCVar(*FString::Printf(TEXT("%g"), CVar.DefaultValueFloat)); break;
+				}
+
+				ConsoleVariable->SetHelp(*CVar.GetToolTip());
+			}
+			else
+			{
+				if (RegisteredCVars.Contains(CVar.Name))
+				{
+					UE_LOGFMT(LogDataDrivenCVars, Verbose, "Type mismatch, replacing duplicate DataDrivenCvar ({Name})", CVar.Name);
+				}
+				else
+				{
+					UE_LOGFMT(LogDataDrivenCVars, Verbose, "Type mismatch, replacing with DataDrivenCvar ({Name})", CVar.Name);
+				}
+				
+				// If anything changed unregister it now so we can re-register it with the correct data
+				ConsoleManager.UnregisterConsoleObject(*CVarNameString, false);
+				ConsoleVariable = nullptr;
+			}
+		}
+
+		// Register it it didn't already exist
+		if (!ConsoleVariable)
+		{
+			if (CVar.Type == FDataDrivenCVarType::CVarInt)
+			{
+				ConsoleVariable = ConsoleManager.RegisterConsoleVariable(*CVarNameString, CVar.DefaultValueInt, *CVar.GetToolTip(), ECVF_Scalability);
+			}
+			else if (CVar.Type == FDataDrivenCVarType::CVarBool)
+			{
+				ConsoleVariable = ConsoleManager.RegisterConsoleVariable(*CVarNameString, CVar.DefaultValueBool, *CVar.GetToolTip(), ECVF_Scalability);
+			}
+			else
+			{
+				ConsoleVariable = ConsoleManager.RegisterConsoleVariable(*CVarNameString, CVar.DefaultValueFloat, *CVar.GetToolTip(), ECVF_Scalability);
+			}
+
+			ConsoleVariable->SetOnChangedCallback(FConsoleVariableDelegate::CreateStatic(UDataDrivenConsoleVariableSettings::OnDataDrivenChange));
+		}
+
+		RegisteredCVars.Add(CVar.Name);
+	}
+
+	// Cleanup any unused cvars
+	for (const FName& RegisteredCVar : BackupCVars)
+	{
+		ConsoleManager.UnregisterConsoleObject(*RegisteredCVar.ToString(), false);
+	}
+}

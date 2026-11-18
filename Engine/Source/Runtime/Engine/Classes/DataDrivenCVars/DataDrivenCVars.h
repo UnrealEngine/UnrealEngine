@@ -2,17 +2,16 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "UObject/Object.h"
-#include "HAL/IConsoleManager.h"
-#include "Subsystems/EngineSubsystem.h"
 #include "Engine/DeveloperSettings.h"
+#include "Subsystems/EngineSubsystem.h"
+
 #include "DataDrivenCVars.generated.h"
 
-class UUserDefinedStruct;
+#define DATADRIVENCVAR_WITH_TOOLTIPS WITH_EDITORONLY_DATA
 
 /**
- *
+ * The DataDrivenCVarEngineSubsystem allows users to bind a callback that's fired any time a data driven cvar changes value
+ * This can be useful to catch changes from a data driven cvar that hasn't been registered yet or to bind from blueprint
  */
 UCLASS(DisplayName = "DataDrivenCVars", MinimalAPI)
 class UDataDrivenCVarEngineSubsystem : public UEngineSubsystem
@@ -20,9 +19,6 @@ class UDataDrivenCVarEngineSubsystem : public UEngineSubsystem
 	GENERATED_BODY()
 
 public:
-
-	UDataDrivenCVarEngineSubsystem() {}
-
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDataDrivenCVarChanged, FString, CVarName);
 
 	UPROPERTY(BlueprintAssignable, Category = "DataDrivenCVar")
@@ -30,7 +26,7 @@ public:
 };
 
 /**
- *
+ * What cvar type this data driven cvar will represent
  */
 UENUM(BlueprintType)
 enum class FDataDrivenCVarType : uint8
@@ -40,75 +36,64 @@ enum class FDataDrivenCVarType : uint8
 	CVarBool
 };
 
+/**
+ * A single data driven cvar regisration
+ */
 USTRUCT(BlueprintType)
 struct FDataDrivenConsoleVariable
 {
 	GENERATED_BODY()
 
-	FDataDrivenConsoleVariable() {}
-	ENGINE_API ~FDataDrivenConsoleVariable();
+	UPROPERTY(EditAnywhere, config, Category = "DataDrivenCVar")
+	FName Name;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, config, Category = "DataDrivenCVar")
+	FString ToolTip;
+#endif
 
 	UPROPERTY(EditAnywhere, config, Category = "DataDrivenCVar", meta = (InlineCategoryProperty))
 	FDataDrivenCVarType Type = FDataDrivenCVarType::CVarInt;
 
-	UPROPERTY(EditAnywhere, config, Category = "DataDrivenCVar")
-	FString Name;
-
-	UPROPERTY(EditAnywhere, config, Category = "DataDrivenCVar")
-	FString ToolTip;
-
-	UPROPERTY(EditAnywhere, config, Category = "DataDrivenCVar", meta = (EditCondition = "Type == FDataDrivenCVarType::CVarFloat", EditConditionHides))
-	float DefaultValueFloat = 0.0f;
+	UPROPERTY(EditAnywhere, config, Category = "DataDrivenCVar", meta = (EditCondition = "Type == FDataDrivenCVarType::CVarBool", EditConditionHides))
+	bool DefaultValueBool = false;
 
 	UPROPERTY(EditAnywhere, config, Category = "DataDrivenCVar", meta = (EditCondition = "Type == FDataDrivenCVarType::CVarInt", EditConditionHides))
 	int32 DefaultValueInt = 0;
 
-	UPROPERTY(EditAnywhere, config, Category = "DataDrivenCVar", meta = (EditCondition = "Type == FDataDrivenCVarType::CVarBool", EditConditionHides))
-	bool DefaultValueBool = false;
+	UPROPERTY(EditAnywhere, config, Category = "DataDrivenCVar", meta = (EditCondition = "Type == FDataDrivenCVarType::CVarFloat", EditConditionHides))
+	float DefaultValueFloat = 0.0f;
 
-#if WITH_EDITOR
-	ENGINE_API void Refresh();
-#endif
-
-	ENGINE_API void Register();
-	ENGINE_API void UnRegister(bool bUseShadowName = false);
-
-	bool bIsRegistered = false;
-
-	FString ShadowName;
-	FString ShadowToolTip;
-	FDataDrivenCVarType ShadowType;
+	const FString& GetToolTip() const;
 };
 
 /**
  * 
  */
-UCLASS(config = Engine, defaultconfig, meta = (DisplayName = "Data Driven CVars"), MinimalAPI)
+UCLASS(config = Engine, defaultconfig, meta = (DisplayName = "Data Driven CVars"))
 class UDataDrivenConsoleVariableSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
+	static ENGINE_API void OnDataDrivenChange(IConsoleVariable* CVar);
 
-	DECLARE_EVENT_OneParam(UDataDrivenConsoleVariableSettings, FOnStageChanged, const FString&);
-	FOnStageChanged OnStageChanged;
+protected:
+	virtual FName GetCategoryName() const override;
+
+	virtual void BeginDestroy() override;
+	virtual void PostInitProperties() override;
+	virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
+
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
+	void RegisterCVars();
 
 	UPROPERTY(config, EditAnywhere, Category = "DataDrivenCVar")
 	TArray<FDataDrivenConsoleVariable> CVarsArray;
 
-	static ENGINE_API void OnDataDrivenChange(IConsoleVariable* CVar);
-
-	//~ Begin UObject Interface
-	ENGINE_API virtual void PostInitProperties() override;
-	ENGINE_API virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
-
-#if WITH_EDITOR
-	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-#endif
-
-	ENGINE_API virtual FName GetCategoryName() const override;
-
-protected:
-
-	TArray<FString> ShadowCVars;
+	// Used to back up the current state before any changes
+	TSet<FName> RegisteredCVars;
 };
