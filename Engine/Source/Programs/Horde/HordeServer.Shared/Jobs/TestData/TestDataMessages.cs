@@ -364,6 +364,16 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// Test ids to get
 		/// </summary>
 		public List<string>? TestIds { get; set; }
+
+		/// <summary>
+		/// Phase keys to get
+		/// </summary>
+		public List<string>? PhaseKeys { get; set; }
+
+		/// <summary>
+		/// Phase ids to get
+		/// </summary>
+		public List<string>? PhaseIds { get; set; }
 	}
 
 	/// <summary>
@@ -1439,6 +1449,11 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// The related phase id
 		/// </summary>
 		public string PhaseId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The related phase key
+		/// </summary>
+		public string? PhaseKey { get; set; }
 	}
 
 	/// <summary>

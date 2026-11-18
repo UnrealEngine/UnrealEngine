@@ -768,7 +768,10 @@ namespace HordeServer.Jobs.TestData
 			string[]? testKeys = request.TestKeys?.ToHashSet().ToArray();
 			TestId[]? testIds = request.TestIds?.Select(x => TestId.Parse(x)).ToHashSet().ToArray();
 			IReadOnlyList<ITestNameRef> testNameRefs = await _testDataService.FindTestNameRefsV2Async(testIds, testKeys, cancellationToken);
-			IReadOnlyList<ITestPhaseRef> phaseValues = await _testDataService.FindTestPhasesV2Async(testNameRefs.Select(t => t.Id).ToArray(), null, cancellationToken);
+			string[]? phaseKeys = request.PhaseKeys?.ToHashSet().ToArray();
+			TestPhaseId[]? phaseIds = request.PhaseIds?.Where(x => TestPhaseId.TryParse(x, out _)).Select(x => TestPhaseId.Parse(x)).ToHashSet().ToArray();
+			bool noPhaseMatches = request.PhaseIds is { Count: > 0 } && phaseIds is { Length: 0 };
+			IReadOnlyList<ITestPhaseRef> phaseValues = noPhaseMatches ? [] : await _testDataService.FindTestPhasesV2Async(testNameRefs.Select(t => t.Id).ToArray(), phaseKeys, phaseIds, cancellationToken);
 
 			List<GetTestPhaseResponse> response = new List<GetTestPhaseResponse>();
 
@@ -1655,6 +1658,7 @@ namespace HordeServer.Jobs.TestData
 			}
 
 			IReadOnlyList<ITestIssue> issues = await _testDataService.FindTestIssuesAsync(minCreateTime.UtcDateTime, cleanTestIds, cleanPhaseIds, errorFingerprints, cancellationToken);
+			await _testDataService.ResolveTestIssuePhaseKeysAsync(issues, cancellationToken);
 
 			return issues.Select(i => GetNewTestIssueResponse(i)).ToList();
 		}
@@ -1674,6 +1678,7 @@ namespace HordeServer.Jobs.TestData
 				{
 					TestId = p.TestId.ToString(),
 					PhaseId = p.PhaseId.ToString(),
+					PhaseKey = p.PhaseKey,
 				}).ToList()
 			};
 		}
@@ -1701,6 +1706,7 @@ namespace HordeServer.Jobs.TestData
 				return NotFound("Test issue not found");
 			}
 
+			await _testDataService.ResolveTestIssuePhaseKeysAsync([issue], cancellationToken);
 			return GetNewTestIssueResponse(issue);
 		}
 
@@ -1744,6 +1750,56 @@ namespace HordeServer.Jobs.TestData
 			if (request is null)
 			{
 				return BadRequest("Missing request");
+			}
+
+			// Resolve and validate phases before anything is created
+			List<(string TestId, List<ITestPhaseRef> Phases)> resolvedPhases = new List<(string, List<ITestPhaseRef>)>();
+			if (request.Phases is not null)
+			{
+				foreach (IGrouping<string, IssuePhaseOccurenceEntry> group in request.Phases.GroupBy(p => p.TestId))
+				{
+					if (!TestId.TryParse(group.Key, out TestId parsedTestId))
+					{
+						return BadRequest($"Bad test id '{group.Key}'");
+					}
+
+					IReadOnlyList<ITestPhaseRef> testPhases = await _testDataService.FindTestPhasesV2Async([parsedTestId], null, null, cancellationToken);
+					List<ITestPhaseRef> phaseRefs = new List<ITestPhaseRef>();
+					foreach (IssuePhaseOccurenceEntry entry in group)
+					{
+						bool hasId = !String.IsNullOrEmpty(entry.PhaseId);
+						bool hasKey = !String.IsNullOrEmpty(entry.PhaseKey);
+						if (!hasId && !hasKey)
+						{
+							return BadRequest($"Phase of test {entry.TestId} has neither phase id nor phase key");
+						}
+
+						ITestPhaseRef? phaseRef = null;
+						if (hasId)
+						{
+							if (!TestPhaseId.TryParse(entry.PhaseId, out TestPhaseId parsedPhaseId))
+							{
+								return BadRequest($"Bad phase id '{entry.PhaseId}' for test {entry.TestId}");
+							}
+							phaseRef = testPhases.FirstOrDefault(p => p.Id == parsedPhaseId);
+						}
+						else
+						{
+							phaseRef = testPhases.FirstOrDefault(p => p.Key == entry.PhaseKey);
+						}
+
+						if (phaseRef is null)
+						{
+							return BadRequest($"Phase '{(hasId ? entry.PhaseId : entry.PhaseKey)}' not found in test {entry.TestId}");
+						}
+						if (hasId && hasKey && phaseRef.Key != entry.PhaseKey)
+						{
+							return BadRequest($"Phase id '{entry.PhaseId}' and phase key '{entry.PhaseKey}' disagree in test {entry.TestId}");
+						}
+						phaseRefs.Add(phaseRef);
+					}
+					resolvedPhases.Add((group.Key, phaseRefs));
+				}
 			}
 
 			bool bUpdateOptional = request.Notes is not null || request.Summary is not null || request.ExternalIssueKey is not null || request.JobIssueIds is not null;
@@ -1831,21 +1887,10 @@ namespace HordeServer.Jobs.TestData
 			}
 
 			// Update occurences
-			if (request.Phases is not null && request.Phases.Length > 0)
+			foreach ((string testId, List<ITestPhaseRef> phaseRefs) in resolvedPhases)
 			{
-				foreach (string testId in request.Phases.Select(p => p.TestId).ToHashSet())
-				{
-					TestId parsedTestId;
-					if (TestId.TryParse(testId, out parsedTestId))
-					{
-						TestPhaseId[] parsedPhaseIds = request.Phases.Where(p => p.TestId == testId && TestPhaseId.TryParse(p.PhaseId, out _)).Select(p => TestPhaseId.Parse(p.PhaseId)).ToArray();
-						if (parsedPhaseIds.Length > 0)
-						{
-							await _testDataService.UpdateTestIssueOccurrenceAsync(issue.Id, parsedTestId, parsedPhaseIds, cancellationToken);
-							logger.LogInformation("Issue associated by user: {User} with test: {TestId} and phases: {PhaseIds}", User.GetUser(), testId, String.Join(", ", parsedPhaseIds.Select(p => p.ToString())));
-						}
-					}
-				}
+				await _testDataService.UpdateTestIssueOccurrenceAsync(issue.Id, phaseRefs, cancellationToken);
+				logger.LogInformation("Issue associated by user: {User} with test: {TestId} and phases: {PhaseIds}", User.GetUser(), testId, String.Join(", ", phaseRefs.Select(p => p.Id.ToString())));
 			}
 
 			return new PatchTestIssueResponse() { IssueId = issue.Id.ToString() };

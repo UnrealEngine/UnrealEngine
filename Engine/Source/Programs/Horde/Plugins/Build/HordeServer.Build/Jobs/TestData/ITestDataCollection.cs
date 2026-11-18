@@ -225,9 +225,10 @@ namespace HordeServer.Jobs.TestData
 		/// </summary>
 		/// <param name="testIds"></param>
 		/// <param name="keys"></param>
+		/// <param name="phaseIds"></param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
-		Task<IReadOnlyList<ITestPhaseRef>> FindTestPhasesAsync(TestId[] testIds, string[]? keys = null, CancellationToken cancellationToken = default);
+		Task<IReadOnlyList<ITestPhaseRef>> FindTestPhasesAsync(TestId[] testIds, string[]? keys = null, TestPhaseId[]? phaseIds = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Find test tag references
@@ -355,11 +356,18 @@ namespace HordeServer.Jobs.TestData
 		/// Update the test issue occurrence information
 		/// </summary>
 		/// <param name="issue"></param>
-		/// <param name="test"></param>
-		/// <param name="phases"></param>
+		/// <param name="phases">Phases reproducing the issue, the stored key comes from the phase</param>
 		/// <param name="cancellationToken"></param>
 		/// <returns></returns>
-		Task UpdateTestIssueOccurrenceAsync(TestIssueId issue, TestId test, TestPhaseId[] phases, CancellationToken cancellationToken = default);
+		Task UpdateTestIssueOccurrenceAsync(TestIssueId issue, IReadOnlyList<ITestPhaseRef> phases, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Fill the phase key of the issue entries written without one, in memory and in the store
+		/// </summary>
+		/// <param name="issues"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task ResolveTestIssuePhaseKeysAsync(IReadOnlyList<ITestIssue> issues, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Unlink phase occurrences from test issue. Remove test issue if phases count reach zero
@@ -470,6 +478,13 @@ namespace HordeServer.Jobs.TestData
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		Task<bool> UpdateAsync(int retainMonths, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Repairs stored test data left in an old or inconsistent state
+		/// </summary>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task SelfHealAsync(CancellationToken cancellationToken = default);
 	}
 
 	/// <summary>

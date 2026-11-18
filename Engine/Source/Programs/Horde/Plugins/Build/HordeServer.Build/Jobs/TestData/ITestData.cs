@@ -980,6 +980,11 @@ namespace HordeServer.Jobs.TestData
 		/// The phase id related to the phase
 		/// </summary>
 		TestPhaseId PhaseId { get; }
+
+		/// <summary>
+		/// The key of the phase, null for entries written before the key was stored
+		/// </summary>
+		string? PhaseKey { get; }
 	}
 
 	/// <summary>

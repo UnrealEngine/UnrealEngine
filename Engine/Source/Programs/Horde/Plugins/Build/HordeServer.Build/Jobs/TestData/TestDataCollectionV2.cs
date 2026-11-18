@@ -820,10 +820,14 @@ namespace HordeServer.Jobs.TestData
 			[BsonRequired, BsonElement("p")]
 			public TestPhaseId PhaseId { get; set; }
 
-			public IssuePhaseEntryDocument(TestId test, TestPhaseId phase)
+			[BsonIgnoreIfNull, BsonElement("k")]
+			public string? PhaseKey { get; set; }
+
+			public IssuePhaseEntryDocument(TestId test, TestPhaseId phase, string? phaseKey)
 			{
 				TestId = test;
 				PhaseId = phase;
+				PhaseKey = phaseKey;
 			}
 		}
 
@@ -945,6 +949,8 @@ namespace HordeServer.Jobs.TestData
 		readonly IAuditLog<TestIssueId> _issueLog;
 		readonly IAuditLog<TestTeamId> _teamLog;
 		DateTime _lastTeamExpireUtc;
+		DateTime _lastSelfHealUtc;
+		const int MaxPhaseIdsPerIssueQuery = 1000;
 
 		/// <summary>
 		/// Constructor
@@ -1199,7 +1205,7 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <inheritdoc/>
-		public async Task<IReadOnlyList<ITestPhaseRef>> FindTestPhasesAsync(TestId[] testIds, string[]? keys = null, CancellationToken cancellationToken = default)
+		public async Task<IReadOnlyList<ITestPhaseRef>> FindTestPhasesAsync(TestId[] testIds, string[]? keys = null, TestPhaseId[]? phaseIds = null, CancellationToken cancellationToken = default)
 		{
 			FilterDefinition<TestPhaseDocument> filter = FilterDefinition<TestPhaseDocument>.Empty;
 			FilterDefinitionBuilder<TestPhaseDocument> filterBuilder = Builders<TestPhaseDocument>.Filter;
@@ -1211,7 +1217,17 @@ namespace HordeServer.Jobs.TestData
 				filter &= filterBuilder.In(x => x.Key, keys);
 			}
 
+			if (phaseIds != null && phaseIds.Length > 0)
+			{
+				filter &= filterBuilder.In(x => x.Id, phaseIds);
+			}
+
 			return await _testPhases.Find(filter).ToListAsync(cancellationToken);
+		}
+
+		private async Task<IReadOnlyList<ITestPhaseRef>> FindTestPhasesByIdAsync(TestPhaseId[] phaseIds, CancellationToken cancellationToken)
+		{
+			return await _testPhases.Find(Builders<TestPhaseDocument>.Filter.In(x => x.Id, phaseIds)).ToListAsync(cancellationToken);
 		}
 
 		/// <inheritdoc/>
@@ -1639,7 +1655,7 @@ namespace HordeServer.Jobs.TestData
 						if (lastIssue is not null)
 						{
 							GetTestIssueLogger(lastIssue.Id).LogInformation("Issue reproduced during job: {JobId} step: {StepId} test: {Test} phase: {Phase} (id: {PhaseId})", job.Id, step.Id, testRef.Name, phaseRef.Name, phaseRef.Id);
-							await UpdateTestIssueOccurrenceAsync(lastIssue.Id, testRef.Id, [phaseRef.Id], cancellationToken);
+							await UpdateTestIssueOccurrenceAsync(lastIssue.Id, [phaseRef], cancellationToken);
 						}
 					}
 				}
@@ -2299,17 +2315,124 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <inheritdoc/>
-		public async Task UpdateTestIssueOccurrenceAsync(TestIssueId issue, TestId test, TestPhaseId[] phases, CancellationToken cancellationToken = default)
+		public async Task UpdateTestIssueOccurrenceAsync(TestIssueId issue, IReadOnlyList<ITestPhaseRef> phases, CancellationToken cancellationToken = default)
 		{
-			FilterDefinitionBuilder<TestIssueDocument> filterBuilder = Builders<TestIssueDocument>.Filter;
 			UpdateDefinitionBuilder<TestIssueDocument> updateBuilder = Builders<TestIssueDocument>.Update;
-			UpdateDefinition<TestIssueDocument> update = updateBuilder.Set(i => i.LastSeenUtc, DateTime.UtcNow);
-			if (phases.Length > 0)
+
+			await SetIssuePhaseKeysAsync(issue, phases, cancellationToken);
+
+			// AddToSet skips an identical entry; an old entry naming another test stays beside the new one
+			await _testIssues.UpdateOneAsync(
+				Builders<TestIssueDocument>.Filter.Eq(i => i.Id, issue),
+				updateBuilder.Set(i => i.LastSeenUtc, DateTime.UtcNow).AddToSetEach(i => i.Phases, phases.DistinctBy(p => p.Id).Select(p => new IssuePhaseEntryDocument(p.TestNameRef, p.Id, p.Key))), null, cancellationToken);
+		}
+
+		/// <summary>
+		/// Finds the phases of the entries stored without a key
+		/// </summary>
+		private async Task<Dictionary<TestPhaseId, ITestPhaseRef>> FindKeylessEntryPhasesAsync(IEnumerable<IIssuePhaseEntry> entries, CancellationToken cancellationToken)
+		{
+			TestPhaseId[] keyless = entries.Where(p => p.PhaseKey is null).Select(p => p.PhaseId).Distinct().ToArray();
+			if (keyless.Length == 0)
 			{
-				update = update.AddToSetEach(i => i.Phases, phases.Select(p => new IssuePhaseEntryDocument(test, p)).ToList());
+				return new Dictionary<TestPhaseId, ITestPhaseRef>();
+			}
+			return (await FindTestPhasesByIdAsync(keyless, cancellationToken)).ToDictionary(p => p.Id);
+		}
+
+		/// <inheritdoc/>
+		public async Task ResolveTestIssuePhaseKeysAsync(IReadOnlyList<ITestIssue> issues, CancellationToken cancellationToken = default)
+		{
+			Dictionary<TestPhaseId, ITestPhaseRef> found = await FindKeylessEntryPhasesAsync(issues.SelectMany(i => i.Phases), cancellationToken);
+			long filled = 0;
+			foreach (ITestIssue issue in issues)
+			{
+				Dictionary<TestPhaseId, ITestPhaseRef> refs = new Dictionary<TestPhaseId, ITestPhaseRef>();
+				foreach (IIssuePhaseEntry entry in issue.Phases.Where(p => p.PhaseKey is null))
+				{
+					if (found.TryGetValue(entry.PhaseId, out ITestPhaseRef? phase) && entry is IssuePhaseEntryDocument document)
+					{
+						document.PhaseKey = phase.Key;
+						refs[phase.Id] = phase;
+					}
+				}
+				if (refs.Count > 0)
+				{
+					filled += await SetIssuePhaseKeysAsync(issue.Id, refs.Values.ToList(), cancellationToken);
+				}
 			}
 
-			await _testIssues.UpdateOneAsync(filterBuilder.Eq(i => i.Id, issue), update, null, cancellationToken);
+			if (filled > 0)
+			{
+				_logger.LogInformation("Filled the phase key of {Count} test issue phase entries", filled);
+			}
+		}
+
+		/// <summary>
+		/// Fills the key on existing key-less entries, never adds an entry
+		/// </summary>
+		/// <returns>The number of entries filled</returns>
+		private async Task<long> SetIssuePhaseKeysAsync(TestIssueId issue, IReadOnlyList<ITestPhaseRef> phases, CancellationToken cancellationToken)
+		{
+			FilterDefinitionBuilder<TestIssueDocument> filterBuilder = Builders<TestIssueDocument>.Filter;
+			FilterDefinitionBuilder<IssuePhaseEntryDocument> entryFilterBuilder = Builders<IssuePhaseEntryDocument>.Filter;
+
+			long filled = 0;
+			foreach (ITestPhaseRef phase in phases.DistinctBy(p => p.Id))
+			{
+				// Skipped when the phase already has a keyed entry; the self-heal drops the key-less one
+				UpdateResult result = await _testIssues.UpdateOneAsync(
+					filterBuilder.Eq(i => i.Id, issue) & filterBuilder.ElemMatch(i => i.Phases, entryFilterBuilder.Eq(p => p.PhaseId, phase.Id) & entryFilterBuilder.Exists(p => p.PhaseKey, false))
+						& !filterBuilder.ElemMatch(i => i.Phases, entryFilterBuilder.Eq(p => p.PhaseId, phase.Id) & entryFilterBuilder.Exists(p => p.PhaseKey, true)),
+					Builders<TestIssueDocument>.Update.Set("p.$.k", phase.Key), null, cancellationToken);
+				filled += result.ModifiedCount;
+			}
+			return filled;
+		}
+
+		/// <summary>
+		/// Removes the entries of the given phases and the entries of the given tests from an issue, deleting the issue when none is left
+		/// </summary>
+		private async Task<bool> RemoveTestIssuePhaseEntriesAsync(TestIssueId issue, TestPhaseId[] phases, TestId[] tests, string reason, CancellationToken cancellationToken)
+		{
+			FilterDefinitionBuilder<TestIssueDocument> filterBuilder = Builders<TestIssueDocument>.Filter;
+			FilterDefinitionBuilder<IssuePhaseEntryDocument> entryFilterBuilder = Builders<IssuePhaseEntryDocument>.Filter;
+			FilterDefinition<IssuePhaseEntryDocument> entryFilter = entryFilterBuilder.In(o => o.PhaseId, phases);
+			if (tests.Length > 0)
+			{
+				entryFilter = phases.Length > 0 ? entryFilter | entryFilterBuilder.In(o => o.TestId, tests) : entryFilterBuilder.In(o => o.TestId, tests);
+			}
+			UpdateDefinition<TestIssueDocument> update = Builders<TestIssueDocument>.Update.PullFilter(i => i.Phases, entryFilter);
+			FindOneAndUpdateOptions<TestIssueDocument> options = new FindOneAndUpdateOptions<TestIssueDocument> { ReturnDocument = ReturnDocument.After };
+
+			TestIssueDocument? result = await _testIssues.FindOneAndUpdateAsync(filterBuilder.Eq(i => i.Id, issue), update, options, cancellationToken);
+			if (result is null)
+			{
+				return false;
+			}
+
+			bool deleted = result.Phases.Count == 0 && await DeleteTestIssueIfEmptyAsync(issue, cancellationToken);
+			List<string> removed = new List<string>();
+			if (phases.Length > 0)
+			{
+				removed.Add($"phases {String.Join(", ", phases.Select(p => p.ToString()))}");
+			}
+			if (tests.Length > 0)
+			{
+				removed.Add($"the entries of tests {String.Join(", ", tests.Select(t => t.ToString()))}");
+			}
+			GetTestIssueLogger(issue).LogInformation("Removed {Entries} from the issue: {Reason}, issue deleted: {Deleted}", String.Join(" and ", removed), reason, deleted);
+			return deleted;
+		}
+
+		/// <summary>
+		/// Deletes an issue unless it has gained a phase entry since it was last read
+		/// </summary>
+		internal async Task<bool> DeleteTestIssueIfEmptyAsync(TestIssueId issue, CancellationToken cancellationToken)
+		{
+			FilterDefinitionBuilder<TestIssueDocument> filterBuilder = Builders<TestIssueDocument>.Filter;
+			DeleteResult result = await _testIssues.DeleteOneAsync(filterBuilder.Eq(i => i.Id, issue) & (filterBuilder.Size(i => i.Phases, 0) | filterBuilder.Exists(i => i.Phases, false)), cancellationToken);
+			return result.DeletedCount > 0;
 		}
 
 		/// <inheritdoc/>
@@ -2364,7 +2487,80 @@ namespace HordeServer.Jobs.TestData
 		{
 			await ExpireTestDataAsync(retainMonths, cancellationToken);
 
+			if (_lastSelfHealUtc < DateTime.UtcNow.AddDays(-1))
+			{
+				await SelfHealAsync(cancellationToken);
+				_lastSelfHealUtc = DateTime.UtcNow;
+			}
+
 			return true;
+		}
+
+		/// <inheritdoc/>
+		public async Task SelfHealAsync(CancellationToken cancellationToken = default)
+		{
+			// Test issue phase entries: fill the phase key missing on entries written before the key existed, drop duplicates left by a server rollback, remove entries whose phase is gone
+			{
+				FilterDefinitionBuilder<TestIssueDocument> filterBuilder = Builders<TestIssueDocument>.Filter;
+				FilterDefinitionBuilder<IssuePhaseEntryDocument> entryFilterBuilder = Builders<IssuePhaseEntryDocument>.Filter;
+
+				List<TestIssueDocument> issues = await _testIssues.Find(filterBuilder.ElemMatch(i => i.Phases, entryFilterBuilder.Exists(p => p.PhaseKey, false))).ToListAsync(cancellationToken);
+				Dictionary<TestPhaseId, ITestPhaseRef> found = await FindKeylessEntryPhasesAsync(issues.SelectMany(i => i.Phases), cancellationToken);
+
+				int filled = 0;
+				int duplicates = 0;
+				int orphans = 0;
+				int deletedIssues = 0;
+				foreach (TestIssueDocument issue in issues)
+				{
+					HashSet<TestPhaseId> keyed = issue.Phases.Where(p => p.PhaseKey is not null).Select(p => p.PhaseId).ToHashSet();
+					List<ITestPhaseRef> toFill = new List<ITestPhaseRef>();
+					List<TestPhaseId> duplicated = new List<TestPhaseId>();
+					List<TestPhaseId> gone = new List<TestPhaseId>();
+					foreach (IGrouping<TestPhaseId, IssuePhaseEntryDocument> group in issue.Phases.Where(p => p.PhaseKey is null).GroupBy(p => p.PhaseId))
+					{
+						bool hasKeyed = keyed.Contains(group.Key);
+						int extra = group.Count() - (hasKeyed ? 0 : 1);
+						if (extra > 0)
+						{
+							duplicated.Add(group.Key);
+							duplicates += extra;
+						}
+						if (hasKeyed)
+						{
+							continue;
+						}
+						if (found.TryGetValue(group.Key, out ITestPhaseRef? phase))
+						{
+							toFill.Add(phase);
+							filled++;
+						}
+						else
+						{
+							gone.Add(group.Key);
+							orphans++;
+						}
+					}
+
+					if (toFill.Count > 0)
+					{
+						await SetIssuePhaseKeysAsync(issue.Id, toFill, cancellationToken);
+					}
+					if (duplicated.Count > 0)
+					{
+						await _testIssues.UpdateOneAsync(filterBuilder.Eq(i => i.Id, issue.Id), Builders<TestIssueDocument>.Update.PullFilter(i => i.Phases, entryFilterBuilder.In(p => p.PhaseId, duplicated) & entryFilterBuilder.Exists(p => p.PhaseKey, false)), null, cancellationToken);
+					}
+					if (gone.Count > 0 && await RemoveTestIssuePhaseEntriesAsync(issue.Id, gone.ToArray(), [], "phase no longer exists", cancellationToken))
+					{
+						deletedIssues++;
+					}
+				}
+
+				if (filled > 0 || duplicates > 0 || orphans > 0 || deletedIssues > 0)
+				{
+					_logger.LogInformation("Test issue phase entries healed in {Issues} issues: {Filled} keys filled, {Duplicates} duplicates dropped, {Orphans} orphans removed, {Deleted} issues deleted", issues.Count, filled, duplicates, orphans, deletedIssues);
+				}
+			}
 		}
 
 		static async Task<long> ExpireCollectionAsync<DocType>(IMongoCollection<DocType> collection, DateTime expireTime, CancellationToken cancellationToken) where DocType : ITestExpire
@@ -2388,11 +2584,25 @@ namespace HordeServer.Jobs.TestData
 
 			// expire and prune root test data
 			long testsExpired = await ExpireCollectionAsync(_tests, expireTime, cancellationToken);
+			List<TestPhaseId> expiringPhaseIds = await _testPhases.Find(Builders<TestPhaseDocument>.Filter.Lte(x => x.LastSeenUtc, expireTime)).Project(x => x.Id).ToListAsync(cancellationToken);
 			long phasesExpired = await ExpireCollectionAsync(_testPhases, expireTime, cancellationToken);
 			long metadataExpired = await ExpireCollectionAsync(_testMeta, expireTime, cancellationToken);
 			long tagsExpired = await ExpireCollectionAsync(_testTags, expireTime, cancellationToken);
 			long recipesExpired = await ExpireCollectionAsync(_testRecipes, expireTime, cancellationToken);
 			long issuesExpired = await ExpireCollectionAsync(_testIssues, expireTime, cancellationToken);
+
+			// remove issue entries of the expired phases
+			foreach (TestPhaseId[] chunk in expiringPhaseIds.Chunk(MaxPhaseIdsPerIssueQuery))
+			{
+				FilterDefinitionBuilder<TestIssueDocument> filterBuilder = Builders<TestIssueDocument>.Filter;
+				List<TestIssueDocument> issues = await _testIssues.Find(filterBuilder.ElemMatch(i => i.Phases, Builders<IssuePhaseEntryDocument>.Filter.In(p => p.PhaseId, chunk))).ToListAsync(cancellationToken);
+				HashSet<TestPhaseId> chunkIds = chunk.ToHashSet();
+				foreach (TestIssueDocument issue in issues)
+				{
+					TestPhaseId[] held = issue.Phases.Select(p => p.PhaseId).Where(chunkIds.Contains).Distinct().ToArray();
+					await RemoveTestIssuePhaseEntriesAsync(issue.Id, held, [], "phase expired", cancellationToken);
+				}
+			}
 
 			// After the test names expired, and daily for the teams edited away from their tests
 			if (testsExpired > 0 || _lastTeamExpireUtc < DateTime.UtcNow.AddDays(-1))
@@ -2572,6 +2782,37 @@ namespace HordeServer.Jobs.TestData
 				if (result.DeletedCount > 0)
 				{
 					_logger.LogInformation("Pruned {NumDeleted} test health report documents", result.DeletedCount);
+				}
+			}
+			// pruned all test issue phase entries related to tests or phases that were NOT kept
+			{
+				// The issues are read first: a test or a phase created after this read is not in them, so it is never taken for a missing one
+				List<TestIssueDocument> issues = await _testIssues.Find(Builders<TestIssueDocument>.Filter.Empty).ToListAsync(cancellationToken);
+				TestId[] entryTestIds = issues.SelectMany(i => i.Phases).Select(p => p.TestId).Distinct().ToArray();
+				TestPhaseId[] entryPhaseIds = issues.SelectMany(i => i.Phases).Select(p => p.PhaseId).Distinct().ToArray();
+				HashSet<TestId> keptTestIds = (await _tests.Find(Builders<TestNameDocument>.Filter.In(x => x.Id, entryTestIds)).Project(x => x.Id).ToListAsync(cancellationToken)).ToHashSet();
+				HashSet<TestPhaseId> keptPhaseIds = (await FindTestPhasesByIdAsync(entryPhaseIds, cancellationToken)).Select(p => p.Id).ToHashSet();
+
+				int entriesRemoved = 0;
+				int issuesDeleted = 0;
+				foreach (TestIssueDocument issue in issues)
+				{
+					TestId[] goneTests = issue.Phases.Select(p => p.TestId).Where(t => !keptTestIds.Contains(t)).Distinct().ToArray();
+					TestPhaseId[] gonePhases = issue.Phases.Select(p => p.PhaseId).Where(p => !keptPhaseIds.Contains(p)).Distinct().ToArray();
+					if (goneTests.Length == 0 && gonePhases.Length == 0)
+					{
+						continue;
+					}
+
+					entriesRemoved += issue.Phases.Count(p => !keptTestIds.Contains(p.TestId) || !keptPhaseIds.Contains(p.PhaseId));
+					if (await RemoveTestIssuePhaseEntriesAsync(issue.Id, gonePhases, goneTests, "test or phase no longer exists", cancellationToken))
+					{
+						issuesDeleted++;
+					}
+				}
+				if (entriesRemoved > 0)
+				{
+					_logger.LogInformation("Pruned {NumRemoved} test issue phase entries, {NumDeleted} test issues deleted", entriesRemoved, issuesDeleted);
 				}
 			}
 		}

@@ -1867,6 +1867,484 @@ namespace HordeServer.Tests.Jobs.TestData
 			CollectionAssert.AreEqual(new List<int> { 107, 106 }, noTestIdsResult.Value!.Select(s => s.CommitOrder).ToList());
 		}
 
+		private async Task<(string TestId, string PhaseId, string PhaseKey, string Fingerprint, (string Key, BsonDocument Data)[] Data)> IngestFailingPhaseAsync()
+		{
+			string[] streamIds = [_mainStreamId.ToString(), _releaseStreamId.ToString()];
+			IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+			IJob job2 = CreateJob(_releaseStreamId, 105, "Test Build", _graph);
+
+			BsonDocument testData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines5));
+			(string Key, BsonDocument Data)[] data = testData.GetValue("items").AsBsonArray
+				.Select(item => (item.AsBsonDocument.GetValue("key").AsString, item.AsBsonDocument.GetValue("data").AsBsonDocument)).ToArray();
+
+			await TestDataCollectionV2.AddAsync(job, job.Batches[0].Steps[0], data);
+			await TestDataCollectionV2.AddAsync(job2, job2.Batches[0].Steps[0], data);
+			await TestDataService.TickForTestingAsync();
+
+			GetTestPhasesRequest phaseRequest = new GetTestPhasesRequest() { TestKeys = ["UE.Automation(Group:Editor) Lyra"] };
+			ActionResult<List<GetTestPhaseResponse>> phaseResult = await TestDataController.GetTestPhaseRefFromTestV2Async(phaseRequest);
+			GetTestPhaseResponse test = phaseResult.Value!.Single();
+			GetPhaseResponse phase = test.Phases.First(i => i.Name == "EditConditionParser.EvaluateBool");
+
+			GetPhaseSessionsRequest sessionsRequest = new GetPhaseSessionsRequest() { StreamIds = streamIds.ToList(), PhaseIds = [phase.Id] };
+			string fingerprint = (await TestDataController.GetTestPhaseSessionsV2Async(sessionsRequest)).Value![0].ErrorFingerprint!;
+			return (test.TestId, phase.Id, phase.Key, fingerprint, data);
+		}
+
+		[TestMethod]
+		public async Task TestIssuePhaseKeyStoredOnLinkAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			(string testId, string phaseId, string phaseKey, string fingerprint, _) = await IngestFailingPhaseAsync();
+			Assert.IsFalse(String.IsNullOrEmpty(phaseKey));
+
+			PatchTestIssueRequest request = new PatchTestIssueRequest() { ErrorFingerprints = [fingerprint], Phases = [new IssuePhaseOccurenceEntry() { PhaseId = phaseId, TestId = testId }] };
+			string issueId = (await TestDataController.LinkTestIssuePhaseAsync(request)).Value!.IssueId!;
+
+			GetTestIssuesResponse issue = (await TestDataController.GetTestIssuesAsync(DateTime.UtcNow.AddDays(-1), [testId])).Value!.Single(i => i.Id == issueId);
+			IssuePhaseOccurenceEntry entry = issue.Phases.Single();
+			Assert.AreEqual(phaseId, entry.PhaseId);
+			Assert.AreEqual(phaseKey, entry.PhaseKey);
+		}
+
+		[TestMethod]
+		public async Task TestIssuePhaseKeyNoDuplicateAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			(string testId, string phaseId, string phaseKey, string fingerprint, (string Key, BsonDocument Data)[] data) = await IngestFailingPhaseAsync();
+
+			PatchTestIssueRequest request = new PatchTestIssueRequest() { ErrorFingerprints = [fingerprint], Phases = [new IssuePhaseOccurenceEntry() { PhaseId = phaseId, TestId = testId }] };
+			string issueId = (await TestDataController.LinkTestIssuePhaseAsync(request)).Value!.IssueId!;
+
+			// Entry as written before the key existed
+			IMongoCollection<BsonDocument> issues = ServiceProvider.GetRequiredService<IMongoService>().GetCollection<BsonDocument>("TestDataV2.TestIssues");
+			await issues.UpdateOneAsync(Builders<BsonDocument>.Filter.Empty, Builders<BsonDocument>.Update.Unset("p.$[].k"));
+
+			async Task<GetTestIssuesResponse> ReadAsync() => (await TestDataController.GetTestIssuesAsync(DateTime.UtcNow.AddDays(-1), [testId])).Value!.Single(i => i.Id == issueId);
+			IssuePhaseOccurenceEntry legacy = (await ReadAsync()).Phases.Single();
+			Assert.AreEqual(phaseId, legacy.PhaseId);
+
+			await TestDataController.LinkTestIssuePhaseAsync(request, issueId);
+			IssuePhaseOccurenceEntry linked = (await ReadAsync()).Phases.Single();
+			Assert.AreEqual(phaseId, linked.PhaseId);
+			Assert.AreEqual(phaseKey, linked.PhaseKey);
+
+			await issues.UpdateOneAsync(Builders<BsonDocument>.Filter.Empty, Builders<BsonDocument>.Update.Unset("p.$[].k"));
+			IJob job4 = CreateJob(_mainStreamId, 107, "Test Build", _graph);
+			await TestDataCollectionV2.AddAsync(job4, job4.Batches[0].Steps[0], data);
+			await TestDataService.TickForTestingAsync();
+
+			IssuePhaseOccurenceEntry reproduced = (await ReadAsync()).Phases.Single();
+			Assert.AreEqual(phaseId, reproduced.PhaseId);
+			Assert.AreEqual(phaseKey, reproduced.PhaseKey);
+		}
+
+		[TestMethod]
+		public async Task TestIssueExpiredPhasePrunedAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			(string testId, string phaseId, _, string fingerprint, _) = await IngestFailingPhaseAsync();
+
+			GetTestPhaseResponse test = (await TestDataController.GetTestPhaseRefFromTestV2Async(new GetTestPhasesRequest() { TestKeys = ["UE.Automation(Group:Editor) Lyra"] })).Value!.Single();
+			GetPhaseResponse expiring = test.Phases.First(p => p.Id != phaseId);
+
+			PatchTestIssueRequest request = new PatchTestIssueRequest() { ErrorFingerprints = [fingerprint], Phases = [new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = phaseId }, new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = expiring.Id }] };
+			string issueId = (await TestDataController.LinkTestIssuePhaseAsync(request)).Value!.IssueId!;
+
+			IMongoService mongo = ServiceProvider.GetRequiredService<IMongoService>();
+			IMongoCollection<BsonDocument> phases = mongo.GetCollection<BsonDocument>("TestDataV2.TestPhases");
+			async Task ExpirePhaseAsync(string id) => await phases.UpdateOneAsync(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(id)), Builders<BsonDocument>.Update.Set("s", DateTime.UtcNow.AddMonths(-12)));
+			async Task<List<GetTestIssuesResponse>> ReadAsync() => (await TestDataController.GetTestIssuesAsync(DateTime.UtcNow.AddDays(-1), [testId])).Value!;
+
+			// One of two phases expires: the issue keeps the live one
+			await ExpirePhaseAsync(expiring.Id);
+			await TestDataCollectionV2.UpdateAsync(6);
+			IssuePhaseOccurenceEntry kept = (await ReadAsync()).Single(i => i.Id == issueId).Phases.Single();
+			Assert.AreEqual(phaseId, kept.PhaseId);
+
+			// The only phase of an issue expires: the issue is deleted
+			await ExpirePhaseAsync(phaseId);
+			await TestDataCollectionV2.UpdateAsync(6);
+			Assert.AreEqual(0, (await ReadAsync()).Count(i => i.Id == issueId));
+		}
+
+		[TestMethod]
+		public async Task TestIssueDeleteIfEmptyKeepsNonEmptyAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			(string testId, string phaseId, _, string fingerprint, _) = await IngestFailingPhaseAsync();
+			string issueId = (await TestDataController.LinkTestIssuePhaseAsync(new PatchTestIssueRequest() { ErrorFingerprints = [fingerprint], Phases = [new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = phaseId }] })).Value!.IssueId!;
+
+			IMongoCollection<BsonDocument> issues = ServiceProvider.GetRequiredService<IMongoService>().GetCollection<BsonDocument>("TestDataV2.TestIssues");
+			FilterDefinition<BsonDocument> byId = Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(issueId));
+
+			// An entry that arrived after the prune read the issue keeps it
+			Assert.IsFalse(await ((TestDataCollectionV2)TestDataCollectionV2).DeleteTestIssueIfEmptyAsync(TestIssueId.Parse(issueId), CancellationToken.None));
+			Assert.AreEqual(1, await issues.CountDocumentsAsync(byId));
+
+			// An issue with no entry left is deleted
+			await issues.UpdateOneAsync(byId, Builders<BsonDocument>.Update.Set("p", new BsonArray()));
+			Assert.IsTrue(await ((TestDataCollectionV2)TestDataCollectionV2).DeleteTestIssueIfEmptyAsync(TestIssueId.Parse(issueId), CancellationToken.None));
+			Assert.AreEqual(0, await issues.CountDocumentsAsync(byId));
+		}
+
+		[TestMethod]
+		public async Task TestIssuePruneMissingTestOrPhaseAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			(string testId, string phaseId, string phaseKey, string fingerprint, _) = await IngestFailingPhaseAsync();
+
+			GetTestPhaseResponse test = (await TestDataController.GetTestPhaseRefFromTestV2Async(new GetTestPhasesRequest() { TestKeys = ["UE.Automation(Group:Editor) Lyra"] })).Value!.Single();
+			GetPhaseResponse missing = test.Phases.First(p => p.Id != phaseId);
+
+			PatchTestIssueRequest request = new PatchTestIssueRequest() { ErrorFingerprints = [fingerprint], Phases = [new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = phaseId }, new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = missing.Id }] };
+			string issueId = (await TestDataController.LinkTestIssuePhaseAsync(request)).Value!.IssueId!;
+
+			IMongoService mongo = ServiceProvider.GetRequiredService<IMongoService>();
+			IMongoCollection<BsonDocument> issues = mongo.GetCollection<BsonDocument>("TestDataV2.TestIssues");
+			FilterDefinition<BsonDocument> byId = Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(issueId));
+			async Task<BsonArray> EntriesAsync() => (await issues.Find(byId).SingleAsync())["p"].AsBsonArray;
+
+			// Nothing is missing: the entries are kept
+			await TestDataCollectionV2.PruneDataAsync();
+			Assert.AreEqual(2, (await EntriesAsync()).Count);
+
+			// A keyed entry whose phase is gone is removed
+			await mongo.GetCollection<BsonDocument>("TestDataV2.TestPhases").DeleteOneAsync(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(missing.Id)));
+			await TestDataCollectionV2.PruneDataAsync();
+			Assert.AreEqual(phaseId, (await EntriesAsync()).Single()["p"].AsObjectId.ToString());
+
+			// An entry naming a test that is gone is removed, the entry of the same phase with its live test is kept
+			await issues.UpdateOneAsync(byId, Builders<BsonDocument>.Update.Push("p", new BsonDocument { { "t", ObjectId.GenerateNewId() }, { "p", ObjectId.Parse(phaseId) }, { "k", phaseKey } }));
+			await TestDataCollectionV2.PruneDataAsync();
+			BsonDocument kept = (await EntriesAsync()).Single().AsBsonDocument;
+			Assert.AreEqual(testId, kept["t"].AsObjectId.ToString());
+			Assert.AreEqual(phaseId, kept["p"].AsObjectId.ToString());
+
+			// The test of the last entry is gone: the issue is deleted
+			await mongo.GetCollection<BsonDocument>("TestDataV2.TestNames").DeleteOneAsync(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(testId)));
+			await TestDataCollectionV2.PruneDataAsync();
+			Assert.AreEqual(0, await issues.CountDocumentsAsync(byId));
+		}
+
+		[TestMethod]
+		public async Task TestIssueSelfHealAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			(string testId, string phaseId, string phaseKey, string fingerprint, _) = await IngestFailingPhaseAsync();
+
+			GetTestPhaseResponse test = (await TestDataController.GetTestPhaseRefFromTestV2Async(new GetTestPhasesRequest() { TestKeys = ["UE.Automation(Group:Editor) Lyra"] })).Value!.Single();
+			GetPhaseResponse duplicated = test.Phases.First(p => p.Id != phaseId);
+			GetPhaseResponse orphan = test.Phases.First(p => p.Id != phaseId && p.Id != duplicated.Id);
+
+			PatchTestIssueRequest first = new PatchTestIssueRequest() { ErrorFingerprints = [fingerprint], Phases = [new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = phaseId }, new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = duplicated.Id }] };
+			string issueId = (await TestDataController.LinkTestIssuePhaseAsync(first)).Value!.IssueId!;
+			PatchTestIssueRequest second = new PatchTestIssueRequest() { ErrorFingerprints = ["other"], Phases = [new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = orphan.Id }] };
+			string orphanIssueId = (await TestDataController.LinkTestIssuePhaseAsync(second)).Value!.IssueId!;
+
+			// First issue: a key-less entry with a live phase, a key-less duplicate of a keyed entry, a key-less entry with a deleted phase
+			IMongoService mongo = ServiceProvider.GetRequiredService<IMongoService>();
+			IMongoCollection<BsonDocument> issues = mongo.GetCollection<BsonDocument>("TestDataV2.TestIssues");
+			FilterDefinitionBuilder<BsonDocument> filter = Builders<BsonDocument>.Filter;
+			UpdateOptions liveOnly = new UpdateOptions() { ArrayFilters = [new BsonDocumentArrayFilterDefinition<BsonDocument>(new BsonDocument("e.p", ObjectId.Parse(phaseId)))] };
+			await issues.UpdateOneAsync(filter.Eq("_id", ObjectId.Parse(issueId)), Builders<BsonDocument>.Update.Unset("p.$[e].k"), liveOnly);
+			await issues.UpdateOneAsync(filter.Eq("_id", ObjectId.Parse(issueId)), Builders<BsonDocument>.Update.PushEach("p", [new BsonDocument { { "t", ObjectId.Parse(testId) }, { "p", ObjectId.Parse(duplicated.Id) } }, new BsonDocument { { "t", ObjectId.Parse(testId) }, { "p", ObjectId.Parse(orphan.Id) } }]));
+			await issues.UpdateOneAsync(filter.Eq("_id", ObjectId.Parse(orphanIssueId)), Builders<BsonDocument>.Update.Unset("p.$[].k"));
+			await mongo.GetCollection<BsonDocument>("TestDataV2.TestPhases").DeleteOneAsync(filter.Eq("_id", ObjectId.Parse(orphan.Id)));
+			BsonDateTime lastSeen = (await issues.Find(filter.Eq("_id", ObjectId.Parse(issueId))).SingleAsync())["dl"].AsBsonDateTime;
+
+			await TestDataCollectionV2.SelfHealAsync();
+
+			BsonDocument healed = await issues.Find(filter.Eq("_id", ObjectId.Parse(issueId))).SingleAsync();
+			BsonArray entries = healed["p"].AsBsonArray;
+			Assert.AreEqual(2, entries.Count);
+			Assert.AreEqual(phaseKey, entries.Single(e => e["p"].AsObjectId.ToString() == phaseId)["k"].AsString);
+			Assert.AreEqual(duplicated.Key, entries.Single(e => e["p"].AsObjectId.ToString() == duplicated.Id)["k"].AsString);
+			Assert.AreEqual(lastSeen, healed["dl"].AsBsonDateTime);
+			Assert.AreEqual(0, await issues.CountDocumentsAsync(filter.Eq("_id", ObjectId.Parse(orphanIssueId))));
+
+			// Nothing left to repair
+			List<BsonDocument> before = await issues.Find(FilterDefinition<BsonDocument>.Empty).ToListAsync();
+			await TestDataCollectionV2.SelfHealAsync();
+			CollectionAssert.AreEqual(before, await issues.Find(FilterDefinition<BsonDocument>.Empty).ToListAsync());
+		}
+
+		[TestMethod]
+		public async Task TestIssueSelfHealKeylessDuplicatesAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			(string testId, string phaseId, string phaseKey, string fingerprint, _) = await IngestFailingPhaseAsync();
+			string issueId = (await TestDataController.LinkTestIssuePhaseAsync(new PatchTestIssueRequest() { ErrorFingerprints = [fingerprint], Phases = [new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = phaseId }] })).Value!.IssueId!;
+
+			// Three key-less entries for one phase id, no keyed entry
+			IMongoCollection<BsonDocument> issues = ServiceProvider.GetRequiredService<IMongoService>().GetCollection<BsonDocument>("TestDataV2.TestIssues");
+			FilterDefinition<BsonDocument> byId = Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(issueId));
+			await issues.UpdateOneAsync(byId, Builders<BsonDocument>.Update.Unset("p.$[].k"));
+			BsonDocument keyless = new BsonDocument { { "t", ObjectId.Parse(testId) }, { "p", ObjectId.Parse(phaseId) } };
+			await issues.UpdateOneAsync(byId, Builders<BsonDocument>.Update.PushEach("p", [keyless, keyless]));
+			Assert.AreEqual(3, (await issues.Find(byId).SingleAsync())["p"].AsBsonArray.Count);
+
+			await TestDataCollectionV2.SelfHealAsync();
+
+			BsonArray entries = (await issues.Find(byId).SingleAsync())["p"].AsBsonArray;
+			Assert.AreEqual(1, entries.Count);
+			Assert.AreEqual(phaseId, entries[0]["p"].AsObjectId.ToString());
+			Assert.AreEqual(phaseKey, entries[0]["k"].AsString);
+		}
+
+		[TestMethod]
+		public async Task TestIssueSelfHealThrottledAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			(string testId, string phaseId, _, string fingerprint, _) = await IngestFailingPhaseAsync();
+			await TestDataController.LinkTestIssuePhaseAsync(new PatchTestIssueRequest() { ErrorFingerprints = [fingerprint], Phases = [new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = phaseId }] });
+
+			IMongoCollection<BsonDocument> issues = ServiceProvider.GetRequiredService<IMongoService>().GetCollection<BsonDocument>("TestDataV2.TestIssues");
+			async Task<bool> HasKeyAsync() => (await issues.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync())["p"].AsBsonArray.Single().AsBsonDocument.Contains("k");
+			async Task StripKeyAsync() => await issues.UpdateOneAsync(FilterDefinition<BsonDocument>.Empty, Builders<BsonDocument>.Update.Unset("p.$[].k"));
+
+			// A fresh instance stands for a process that has not ticked yet
+			TestDataCollectionV2 collection = ActivatorUtilities.CreateInstance<TestDataCollectionV2>(ServiceProvider);
+			await StripKeyAsync();
+			await collection.UpdateAsync(0, CancellationToken.None);
+			Assert.IsTrue(await HasKeyAsync());
+
+			await StripKeyAsync();
+			await collection.UpdateAsync(0, CancellationToken.None);
+			Assert.IsFalse(await HasKeyAsync());
+		}
+
+		[TestMethod]
+		public async Task TestIssueLinkByKeyAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			(string testId, string phaseId, string phaseKey, string fingerprint, _) = await IngestFailingPhaseAsync();
+
+			// Key alone
+			PatchTestIssueRequest request = new PatchTestIssueRequest() { ErrorFingerprints = [fingerprint], Phases = [new IssuePhaseOccurenceEntry() { TestId = testId, PhaseKey = phaseKey }] };
+			string issueId = (await TestDataController.LinkTestIssuePhaseAsync(request)).Value!.IssueId!;
+			IssuePhaseOccurenceEntry entry = (await TestDataController.GetTestIssuesAsync(DateTime.UtcNow.AddDays(-1), [testId])).Value!.Single(i => i.Id == issueId).Phases.Single();
+			Assert.AreEqual(phaseId, entry.PhaseId);
+			Assert.AreEqual(phaseKey, entry.PhaseKey);
+
+			// Id plus key, on a second issue
+			request = new PatchTestIssueRequest() { ErrorFingerprints = ["other"], Phases = [new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = phaseId, PhaseKey = phaseKey }] };
+			string issueId2 = (await TestDataController.LinkTestIssuePhaseAsync(request)).Value!.IssueId!;
+			entry = (await TestDataController.GetTestIssuesAsync(DateTime.UtcNow.AddDays(-1), [testId])).Value!.Single(i => i.Id == issueId2).Phases.Single();
+			Assert.AreEqual(phaseId, entry.PhaseId);
+			Assert.AreEqual(phaseKey, entry.PhaseKey);
+		}
+
+		[TestMethod]
+		public async Task TestIssueReadFillsPhaseKeyAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			(string testId, string phaseId, string phaseKey, string fingerprint, _) = await IngestFailingPhaseAsync();
+
+			GetTestPhaseResponse test = (await TestDataController.GetTestPhaseRefFromTestV2Async(new GetTestPhasesRequest() { TestKeys = ["UE.Automation(Group:Editor) Lyra"] })).Value!.Single();
+			GetPhaseResponse orphan = test.Phases.First(p => p.Id != phaseId);
+
+			PatchTestIssueRequest request = new PatchTestIssueRequest() { ErrorFingerprints = [fingerprint], Phases = [new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = phaseId }, new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = orphan.Id }] };
+			string issueId = (await TestDataController.LinkTestIssuePhaseAsync(request)).Value!.IssueId!;
+
+			IMongoService mongo = ServiceProvider.GetRequiredService<IMongoService>();
+			IMongoCollection<BsonDocument> issues = mongo.GetCollection<BsonDocument>("TestDataV2.TestIssues");
+			async Task<BsonDocument> StoredAsync() => await issues.Find(Builders<BsonDocument>.Filter.Empty).SingleAsync();
+			async Task StripKeysAsync() => await issues.UpdateOneAsync(Builders<BsonDocument>.Filter.Empty, Builders<BsonDocument>.Update.Unset("p.$[].k"));
+
+			await StripKeysAsync();
+			BsonDateTime lastSeen = (await StoredAsync())["dl"].AsBsonDateTime;
+			await mongo.GetCollection<BsonDocument>("TestDataV2.TestPhases").DeleteOneAsync(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(orphan.Id)));
+
+			// List route fills the key of the live phase, keeps the orphan without a key
+			GetTestIssuesResponse listed = (await TestDataController.GetTestIssuesAsync(DateTime.UtcNow.AddDays(-1), [testId])).Value!.Single();
+			Assert.AreEqual(phaseKey, listed.Phases.Single(p => p.PhaseId == phaseId).PhaseKey);
+			Assert.IsNull(listed.Phases.Single(p => p.PhaseId == orphan.Id).PhaseKey);
+
+			BsonDocument stored = await StoredAsync();
+			BsonArray entries = stored["p"].AsBsonArray;
+			Assert.AreEqual(2, entries.Count);
+			Assert.AreEqual(phaseKey, entries.Single(e => e["p"].AsObjectId.ToString() == phaseId)["k"].AsString);
+			Assert.IsFalse(entries.Single(e => e["p"].AsObjectId.ToString() == orphan.Id).AsBsonDocument.Contains("k"));
+			Assert.AreEqual(lastSeen, stored["dl"].AsBsonDateTime);
+
+			// Details route does the same
+			await StripKeysAsync();
+			GetTestIssuesResponse detail = (await TestDataController.GetTestIssueAsync(issueId)).Value!;
+			Assert.AreEqual(phaseKey, detail.Phases.Single(p => p.PhaseId == phaseId).PhaseKey);
+			Assert.IsNull(detail.Phases.Single(p => p.PhaseId == orphan.Id).PhaseKey);
+			Assert.AreEqual(phaseKey, (await StoredAsync())["p"].AsBsonArray.Single(e => e["p"].AsObjectId.ToString() == phaseId)["k"].AsString);
+			Assert.AreEqual(lastSeen, (await StoredAsync())["dl"].AsBsonDateTime);
+		}
+
+		[TestMethod]
+		public async Task TestIssueReadKeepsDuplicateRepairableAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			(string testId, string phaseId, string phaseKey, string fingerprint, (string Key, BsonDocument Data)[] data) = await IngestFailingPhaseAsync();
+
+			PatchTestIssueRequest request = new PatchTestIssueRequest() { ErrorFingerprints = [fingerprint], Phases = [new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = phaseId }] };
+			string issueId = (await TestDataController.LinkTestIssuePhaseAsync(request)).Value!.IssueId!;
+
+			IMongoCollection<BsonDocument> issues = ServiceProvider.GetRequiredService<IMongoService>().GetCollection<BsonDocument>("TestDataV2.TestIssues");
+			FilterDefinition<BsonDocument> byId = Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(issueId));
+			BsonDocument keyless = new BsonDocument { { "t", ObjectId.Parse(testId) }, { "p", ObjectId.Parse(phaseId) } };
+
+			// What a server rollback leaves: one keyed entry plus one key-less entry of the same phase id
+			async Task SeedAsync()
+			{
+				await issues.UpdateOneAsync(byId, Builders<BsonDocument>.Update.Set("p", new BsonArray { new BsonDocument { { "t", ObjectId.Parse(testId) }, { "p", ObjectId.Parse(phaseId) }, { "k", phaseKey } }, keyless }));
+			}
+			async Task<int> KeyedAsync() => (await issues.Find(byId).SingleAsync())["p"].AsBsonArray.Count(e => e["p"].AsObjectId.ToString() == phaseId && e.AsBsonDocument.Contains("k"));
+			async Task AssertHealedAsync()
+			{
+				await TestDataCollectionV2.SelfHealAsync();
+				BsonArray entries = (await issues.Find(byId).SingleAsync())["p"].AsBsonArray;
+				Assert.AreEqual(1, entries.Count(e => e["p"].AsObjectId.ToString() == phaseId));
+				Assert.AreEqual(phaseKey, entries.Single(e => e["p"].AsObjectId.ToString() == phaseId)["k"].AsString);
+			}
+
+			await SeedAsync();
+			await TestDataController.GetTestIssuesAsync(DateTime.UtcNow.AddDays(-1), [testId]);
+			Assert.AreEqual(1, await KeyedAsync());
+			await AssertHealedAsync();
+
+			await SeedAsync();
+			await TestDataController.GetTestIssueAsync(issueId);
+			Assert.AreEqual(1, await KeyedAsync());
+			await AssertHealedAsync();
+
+			// Link and ingestion writes
+			await SeedAsync();
+			await TestDataController.LinkTestIssuePhaseAsync(request, issueId);
+			Assert.AreEqual(1, await KeyedAsync());
+			IJob job = CreateJob(_mainStreamId, 108, "Test Build", _graph);
+			await TestDataCollectionV2.AddAsync(job, job.Batches[0].Steps[0], data);
+			await TestDataService.TickForTestingAsync();
+			Assert.AreEqual(1, await KeyedAsync());
+			await AssertHealedAsync();
+		}
+
+		[TestMethod]
+		public async Task TestIssueRepairDoesNotRelinkAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			(string testId, string phaseId, _, string fingerprint, _) = await IngestFailingPhaseAsync();
+
+			PatchTestIssueRequest request = new PatchTestIssueRequest() { ErrorFingerprints = [fingerprint], Phases = [new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = phaseId }] };
+			string issueId = (await TestDataController.LinkTestIssuePhaseAsync(request)).Value!.IssueId!;
+
+			IMongoCollection<BsonDocument> issues = ServiceProvider.GetRequiredService<IMongoService>().GetCollection<BsonDocument>("TestDataV2.TestIssues");
+			await issues.UpdateOneAsync(Builders<BsonDocument>.Filter.Empty, Builders<BsonDocument>.Update.Unset("p.$[].k"));
+			IReadOnlyList<ITestIssue> stale = await TestDataCollectionV2.FindTestIssuesAsync(DateTime.UtcNow.AddDays(-1), null, null, null);
+			Assert.IsNull(stale.Single().Phases.Single().PhaseKey);
+
+			// The entry is unlinked after the read, before the repair writes
+			await issues.UpdateOneAsync(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(issueId)), Builders<BsonDocument>.Update.PullFilter("p", Builders<BsonDocument>.Filter.Eq("p", ObjectId.Parse(phaseId))));
+
+			await TestDataCollectionV2.ResolveTestIssuePhaseKeysAsync(stale);
+
+			BsonDocument stored = await issues.Find(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(issueId))).SingleAsync();
+			Assert.AreEqual(0, stored["p"].AsBsonArray.Count);
+		}
+
+		[TestMethod]
+		public async Task TestIssueUnlinkKeylessEntryAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			(string testId, string phaseId, _, string fingerprint, _) = await IngestFailingPhaseAsync();
+
+			GetTestPhaseResponse test = (await TestDataController.GetTestPhaseRefFromTestV2Async(new GetTestPhasesRequest() { TestKeys = ["UE.Automation(Group:Editor) Lyra"] })).Value!.Single();
+			GetPhaseResponse other = test.Phases.First(p => p.Id != phaseId);
+
+			PatchTestIssueRequest request = new PatchTestIssueRequest() { ErrorFingerprints = [fingerprint], Phases = [new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = phaseId }, new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = other.Id }] };
+			string issueId = (await TestDataController.LinkTestIssuePhaseAsync(request)).Value!.IssueId!;
+
+			IMongoCollection<BsonDocument> issues = ServiceProvider.GetRequiredService<IMongoService>().GetCollection<BsonDocument>("TestDataV2.TestIssues");
+			UpdateOptions keylessOnly = new UpdateOptions() { ArrayFilters = [new BsonDocumentArrayFilterDefinition<BsonDocument>(new BsonDocument("e.p", ObjectId.Parse(phaseId)))] };
+			await issues.UpdateOneAsync(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(issueId)), Builders<BsonDocument>.Update.Unset("p.$[e].k"), keylessOnly);
+			BsonArray before = (await issues.Find(Builders<BsonDocument>.Filter.Empty).SingleAsync())["p"].AsBsonArray;
+			Assert.AreEqual(1, before.Count(e => !e.AsBsonDocument.Contains("k")));
+
+			await TestDataController.UnlinkTestIssuePhaseAsync(issueId, new PatchTestIssueRequest() { Phases = [new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = phaseId }, new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = other.Id }] });
+
+			Assert.AreEqual(0, await issues.CountDocumentsAsync(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(issueId))));
+		}
+
+		[TestMethod]
+		public async Task TestPhasesRouteFiltersAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			await IngestFailingPhaseAsync();
+
+			async Task<List<GetPhaseResponse>> QueryAsync(List<string>? keys, List<string>? ids)
+			{
+				GetTestPhasesRequest request = new GetTestPhasesRequest() { TestKeys = ["UE.Automation(Group:Editor) Lyra"], PhaseKeys = keys, PhaseIds = ids };
+				return (await TestDataController.GetTestPhaseRefFromTestV2Async(request)).Value!.Single().Phases;
+			}
+
+			List<GetPhaseResponse> all = await QueryAsync(null, null);
+			Assert.AreEqual(3, all.Count);
+
+			List<GetPhaseResponse> byKey = await QueryAsync([all[0].Key], null);
+			Assert.AreEqual(all[0].Id, byKey.Single().Id);
+
+			List<GetPhaseResponse> byId = await QueryAsync(null, [all[1].Id, "not an id"]);
+			Assert.AreEqual(all[1].Key, byId.Single().Key);
+
+			Assert.AreEqual(0, (await QueryAsync(null, ["not an id"])).Count);
+		}
+
+		[TestMethod]
+		public async Task TestIssueLinkRejectsBadPhaseAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			(string testId, string phaseId, string phaseKey, string fingerprint, _) = await IngestFailingPhaseAsync();
+
+			GetTestPhaseResponse test = (await TestDataController.GetTestPhaseRefFromTestV2Async(new GetTestPhasesRequest() { TestKeys = ["UE.Automation(Group:Editor) Lyra"] })).Value!.Single();
+			GetPhaseResponse other = test.Phases.First(p => p.Id != phaseId);
+
+			// A second test holding a phase of the same key
+			IJob otherJob = CreateJob(_mainStreamId, 106, "Test Build", _graph);
+			BsonDocument otherTestData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines2));
+			(string, BsonDocument)[] otherData = otherTestData.GetValue("items").AsBsonArray
+				.Select(item => (item.AsBsonDocument.GetValue("key").AsString, item.AsBsonDocument.GetValue("data").AsBsonDocument)).ToArray();
+			await TestDataCollectionV2.AddAsync(otherJob, otherJob.Batches[0].Steps[0], otherData);
+			await TestDataService.TickForTestingAsync();
+			GetTestPhaseResponse otherTest = (await TestDataController.GetTestPhaseRefFromTestV2Async(new GetTestPhasesRequest() { TestKeys = ["UE.Automation(Group:Editor) EngineTest"] })).Value!.Single();
+			Assert.AreNotEqual(testId, otherTest.TestId);
+			Assert.IsTrue(otherTest.Phases.Any(p => p.Key == phaseKey));
+
+			IssuePhaseOccurenceEntry[] bad =
+			[
+				new IssuePhaseOccurenceEntry() { TestId = otherTest.TestId, PhaseId = phaseId },
+				new IssuePhaseOccurenceEntry() { TestId = otherTest.TestId, PhaseId = phaseId, PhaseKey = phaseKey },
+				new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = "69fbac734a1dae70646858f7" },
+				new IssuePhaseOccurenceEntry() { TestId = "69fbac734a1dae70617858f7", PhaseId = phaseId },
+				new IssuePhaseOccurenceEntry() { TestId = testId, PhaseId = phaseId, PhaseKey = other.Key },
+				new IssuePhaseOccurenceEntry() { TestId = testId, PhaseKey = "no such key" },
+				new IssuePhaseOccurenceEntry() { TestId = testId },
+				new IssuePhaseOccurenceEntry() { TestId = "not an id", PhaseId = phaseId },
+			];
+			foreach (IssuePhaseOccurenceEntry entry in bad)
+			{
+				PatchTestIssueRequest request = new PatchTestIssueRequest() { ErrorFingerprints = [fingerprint], Phases = [entry] };
+				ActionResult<PatchTestIssueResponse> result = await TestDataController.LinkTestIssuePhaseAsync(request);
+				Assert.IsInstanceOfType<BadRequestObjectResult>(result.Result, $"{entry.TestId} {entry.PhaseId} {entry.PhaseKey}");
+			}
+
+			List<GetTestIssuesResponse> issues = (await TestDataController.GetTestIssuesAsync(DateTime.UtcNow.AddDays(-1), null, null, [fingerprint])).Value!;
+			Assert.AreEqual(0, issues.Count);
+
+			// Rejected on an existing issue: nothing stored
+			string issueId = (await TestDataController.LinkTestIssuePhaseAsync(new PatchTestIssueRequest() { ErrorFingerprints = [fingerprint] })).Value!.IssueId!;
+			ActionResult<PatchTestIssueResponse> existing = await TestDataController.LinkTestIssuePhaseAsync(new PatchTestIssueRequest() { Summary = "x", Phases = [bad[0]] }, issueId);
+			Assert.IsInstanceOfType<BadRequestObjectResult>(existing.Result);
+			GetTestIssuesResponse stored = (await TestDataController.GetTestIssuesAsync(DateTime.UtcNow.AddDays(-1), null, null, [fingerprint])).Value!.Single();
+			Assert.AreEqual(0, stored.Phases.Count);
+			Assert.IsNull(stored.Summary);
+		}
+
 		[TestMethod]
 		public async Task SessionReportTestV2IssueAsync()
 		{
@@ -1949,7 +2427,8 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.IsNotNull(issuePatchResult.Value.IssueId);
 			string issueId = issuePatchResult.Value.IssueId;
 
-			IssuePhaseOccurenceEntry[] extraPhases = [new IssuePhaseOccurenceEntry() { PhaseId = "69fbac734a1dae70646858f7", TestId = "69fbac734a1dae70617858f7" }, new IssuePhaseOccurenceEntry() { PhaseId = "69fbac734a1dae70646958f7", TestId = "69fbac734a1dae70617858f7" }];
+			IssuePhaseOccurenceEntry[] extraPhases = tests[0].Phases.Where(p => p.Id != phaseId).Select(p => new IssuePhaseOccurenceEntry() { PhaseId = p.Id, TestId = testId }).ToArray();
+			Assert.AreEqual(2, extraPhases.Length);
 
 			issuePatchRequest = new PatchTestIssueRequest() { Summary = "A Summary", Notes = "Some notes", ExternalIssueKey = "UE-12345", Phases = extraPhases };
 			issuePatchResult = await TestDataController.LinkTestIssuePhaseAsync(issuePatchRequest, issueId);
@@ -1968,6 +2447,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual("UE-12345", issue.ExternalIssueKey);
 			Assert.AreEqual(3, issue.Phases.Count);
 			Assert.IsTrue(issue.Phases.Any(p => p.PhaseId == phaseId && p.TestId == testId));
+			Assert.IsTrue(extraPhases.All(e => issue.Phases.Any(p => p.PhaseId == e.PhaseId && p.TestId == testId)));
 			Assert.AreEqual(1, issue.ErrorFingerprints.Length);
 			Assert.AreEqual(errorFingerprint, issue.ErrorFingerprints[0]);
 

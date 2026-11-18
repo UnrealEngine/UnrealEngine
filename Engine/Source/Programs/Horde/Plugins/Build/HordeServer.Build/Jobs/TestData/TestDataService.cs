@@ -276,11 +276,12 @@ namespace HordeServer.Jobs.TestData
 		/// </summary>
 		/// <param name="testIds"></param>
 		/// <param name="keys"></param>
+		/// <param name="phaseIds"></param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
-		public async Task<IReadOnlyList<ITestPhaseRef>> FindTestPhasesV2Async(TestId[] testIds, string[]? keys = null, CancellationToken cancellationToken = default)
+		public async Task<IReadOnlyList<ITestPhaseRef>> FindTestPhasesV2Async(TestId[] testIds, string[]? keys = null, TestPhaseId[]? phaseIds = null, CancellationToken cancellationToken = default)
 		{
-			return await _testDataV2.FindTestPhasesAsync(testIds, keys, cancellationToken);
+			return await _testDataV2.FindTestPhasesAsync(testIds, keys, phaseIds, cancellationToken);
 		}
 
 		/// <summary>
@@ -426,13 +427,23 @@ namespace HordeServer.Jobs.TestData
 		/// Update the test issue occurrence in phases
 		/// </summary>
 		/// <param name="issue"></param>
-		/// <param name="test"></param>
 		/// <param name="phases"></param>
 		/// <param name="cancellationToken"></param>
 		/// <returns></returns>
-		public async Task UpdateTestIssueOccurrenceAsync(TestIssueId issue, TestId test, TestPhaseId[] phases, CancellationToken cancellationToken = default)
+		public async Task UpdateTestIssueOccurrenceAsync(TestIssueId issue, IReadOnlyList<ITestPhaseRef> phases, CancellationToken cancellationToken = default)
 		{
-			await _testDataV2.UpdateTestIssueOccurrenceAsync(issue, test, phases, cancellationToken);
+			await _testDataV2.UpdateTestIssueOccurrenceAsync(issue, phases, cancellationToken);
+		}
+
+		/// <summary>
+		/// Fill the phase key of the issue entries written without one
+		/// </summary>
+		/// <param name="issues"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task ResolveTestIssuePhaseKeysAsync(IReadOnlyList<ITestIssue> issues, CancellationToken cancellationToken = default)
+		{
+			await _testDataV2.ResolveTestIssuePhaseKeysAsync(issues, cancellationToken);
 		}
 
 		/// <summary>
