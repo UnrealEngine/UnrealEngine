@@ -57,6 +57,7 @@ SamplerState MetalStaticTrilinearClampedSampler   : register(s5, space1000);
 */
 
 #define COMPILER_SUPPORTS_MINMAX3 0
+#define COMPILER_SUPPORTS_GATHER_UINT 1
 
 #if IOS && PIXELSHADER 
 	// The load operation here will be patched by the MetalShaderCompiler,

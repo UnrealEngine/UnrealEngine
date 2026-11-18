@@ -9,4 +9,4 @@
 // Update this GUID to invalidate shader recompilation for only GL shaders
 #pragma message("UESHADERMETADATA_VERSION CE7F533A-EFA7-4EA0-B2CF-15B195E67095")
 
-
+#define COMPILER_SUPPORTS_GATHER_UINT 1
