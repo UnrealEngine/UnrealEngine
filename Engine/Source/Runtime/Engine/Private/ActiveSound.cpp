@@ -6,6 +6,8 @@
 #include "Misc/App.h"
 #include "AudioDevice.h"
 #include "AudioLinkSettingsAbstract.h"
+#include "Components/AudioComponent.h"
+#include "Misc/ScopeLock.h"
 #include "Sound/SoundConcurrency.h"
 #include "Sound/SoundCue.h"
 #include "Engine/Engine.h"
@@ -543,12 +545,20 @@ void FActiveSound::SetAudioComponent(const UAudioComponent& Component)
 	SetOwner(Owner);
 }
 
+uint64 FActiveSound::CreateComponentlessAudioComponentID()
+{
+	// The counter and lock UAudioComponent's constructor takes its id under. The id-to-component map is left alone:
+	// there is no component to register, and every engine site resolving a component from an id tolerates finding none.
+	UE::TScopeLock Lock(UAudioComponent::AudioIDToComponentMapLock);
+	return ++UAudioComponent::AudioComponentIDCounter;
+}
+
 void FActiveSound::SetComponentlessAudioComponentID(const uint64 InAudioComponentID, const FName InAudioComponentName)
 {
 	check(IsInGameThread());
 
 	// Zero is the "no component" sentinel every id-keyed device map is gated on, so it would silently make the sound unreachable.
-	checkf(InAudioComponentID > 0, TEXT("A componentless audio component id must be created from UAudioComponent::AudioComponentIDCounter"));
+	checkf(InAudioComponentID > 0, TEXT("A componentless audio component id must be created with FActiveSound::CreateComponentlessAudioComponentID"));
 
 	AudioComponentID = InAudioComponentID;
 	AudioComponentName = InAudioComponentName;

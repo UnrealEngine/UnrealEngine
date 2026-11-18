@@ -1,0 +1,398 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "ActiveSound.h"
+#include "Audio/ActiveSoundCompletion.h"
+#include "AudioDevice.h"
+#include "AudioDeviceManager.h"
+#include "AudioThread.h"
+#include "Components/AudioComponent.h"
+#include "Misc/ScopeExit.h"
+#include "Sound/SoundCue.h"
+#include "Sound/SoundWaveProcedural.h"
+#include "UObject/Package.h"
+
+namespace ActiveSoundCompletionTest
+{
+	struct FCompletion
+	{
+		uint64 AudioComponentID = 0;
+		bool bFailedToStart = false;
+	};
+
+	/** What a test records, and the ids it registered, which it unregisters when it goes. */
+	struct FTestState
+	{
+		TArray<uint64> RegisteredIds;
+		TArray<FCompletion> Completions;
+
+		~FTestState()
+		{
+			for (const uint64 AudioComponentID : RegisteredIds)
+			{
+				Audio::UnregisterOnActiveSoundComplete(AudioComponentID);
+			}
+		}
+	};
+
+	/**
+	 * A device of the test's own, or an invalid handle, with a warning saying why the test is skipped.
+	 * Non-realtime, so nothing renders behind the test's back.
+	 */
+	FAudioDeviceHandle RequestUniqueDevice(FAutomationTestBase& Test)
+	{
+		FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+		if (!DeviceManager)
+		{
+			Test.AddWarning(TEXT("Audio is disabled in this process; skipping."));
+			return FAudioDeviceHandle();
+		}
+
+		FAudioDeviceParams Params;
+		Params.Scope = EAudioDeviceScope::Unique;
+		Params.RenderMode = Audio::EDeviceRenderMode::NonRealtime;
+		FAudioDeviceHandle Device = DeviceManager->RequestAudioDevice(Params);
+		if (!Test.TestTrue(TEXT("Created a non-realtime audio device"), Device.IsValid()))
+		{
+			return FAudioDeviceHandle();
+		}
+
+		// A module that can't create more than one device hands back the main one, which this test shouldn't touch.
+		if (Device.GetDeviceID() == DeviceManager->GetMainAudioDeviceID())
+		{
+			Test.AddWarning(TEXT("The default audio module can't create a separate device; skipping."));
+			return FAudioDeviceHandle();
+		}
+
+		return Device;
+	}
+
+	/** Records every completion delivered for the id into the state, which unregisters the id when it goes. */
+	void RegisterRecorder(FTestState& State, const uint64 AudioComponentID)
+	{
+		State.RegisteredIds.AddUnique(AudioComponentID);
+		Audio::RegisterOnActiveSoundComplete(AudioComponentID, Audio::FOnActiveSoundComplete::CreateLambda(
+			[&State](const uint64 InAudioComponentID, const bool bInFailedToStart)
+			{
+				State.Completions.Add({ InAudioComponentID, bInFailedToStart });
+			}));
+	}
+
+	/** A cue with no nodes, which the device refuses to start. */
+	USoundBase* MakeUnplayableSound()
+	{
+		return NewObject<USoundCue>(GetTransientPackage());
+	}
+
+	/** A procedural wave of no fixed length, which the device starts and keeps until it is stopped. */
+	USoundBase* MakePlayableSound()
+	{
+		USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(GetTransientPackage());
+		Wave->SetSampleRate(48000);
+		Wave->NumChannels = 1;
+		Wave->Duration = INDEFINITELY_LOOPING_DURATION;
+		Wave->SoundGroup = SOUNDGROUP_Default;
+		return Wave;
+	}
+
+	/** Starts Sound on Device under the id, with no UAudioComponent behind it, as a non-spatialized UI sound. */
+	void StartComponentlessSound(FAudioDevice& Device, const uint64 AudioComponentID, USoundBase* Sound)
+	{
+		const TSharedRef<FActiveSound> ActiveSound = MakeShared<FActiveSound>();
+		ActiveSound->SetComponentlessAudioComponentID(AudioComponentID, TEXT("ActiveSoundCompletionTest"));
+		ActiveSound->SetSound(Sound);
+		ActiveSound->bIsUISound = true;
+		Device.AddNewActiveSound(ActiveSound, TArray<FAudioParameter>());
+	}
+
+	/** A component on the given device that plays Sound when asked. */
+	UAudioComponent* MakeComponent(const FAudioDeviceHandle& Device, USoundBase* Sound)
+	{
+		UAudioComponent* Component = NewObject<UAudioComponent>(GetTransientPackage());
+		Component->AudioDeviceID = Device.GetDeviceID();
+		Component->bAutoDestroy = false;
+		Component->SetSound(Sound);
+		return Component;
+	}
+} // namespace ActiveSoundCompletionTest
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FActiveSoundCompletionComponentlessIdsTest,
+	"Audio.Engine.ActiveSound.Completion.ComponentlessIds",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FActiveSoundCompletionComponentlessIdsTest::RunTest(const FString& Parameters)
+{
+	const uint64 First = FActiveSound::CreateComponentlessAudioComponentID();
+	const uint64 Second = FActiveSound::CreateComponentlessAudioComponentID();
+
+	TestTrue(TEXT("An id is never zero"), First != 0 && Second != 0);
+	TestTrue(TEXT("Each id is new"), Second > First);
+	TestNull(TEXT("No component is registered under the first id"), UAudioComponent::GetAudioComponentFromID(First));
+	TestNull(TEXT("No component is registered under the second id"), UAudioComponent::GetAudioComponentFromID(Second));
+
+	// A component constructed afterwards takes the next value of the same counter, so it can't land on either.
+	UAudioComponent* Component = NewObject<UAudioComponent>(GetTransientPackage());
+	TestTrue(TEXT("A component's id follows the componentless ones"), Component->GetAudioComponentID() > Second);
+	Component->MarkAsGarbage();
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FActiveSoundCompletionFailedStartTest,
+	"Audio.Engine.ActiveSound.Completion.FailedStart",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FActiveSoundCompletionFailedStartTest::RunTest(const FString& Parameters)
+{
+	using namespace ActiveSoundCompletionTest;
+
+	// Also runs the commands the device sends to the audio thread inline, and the completions it sends back with them.
+	FAudioThreadSuspendContext AudioThreadSuspend;
+
+	FAudioDeviceHandle Device = RequestUniqueDevice(*this);
+	if (!Device.IsValid())
+	{
+		return true;
+	}
+
+	FTestState State;
+	const uint64 AudioComponentID = FActiveSound::CreateComponentlessAudioComponentID();
+	RegisterRecorder(State, AudioComponentID);
+
+	StartComponentlessSound(*Device, AudioComponentID, MakeUnplayableSound());
+
+	if (TestEqual(TEXT("The refused start reports one completion"), State.Completions.Num(), 1))
+	{
+		TestEqual(TEXT("It is reported under the sound's id"), State.Completions[0].AudioComponentID, AudioComponentID);
+		TestTrue(TEXT("It is reported as a failed start"), State.Completions[0].bFailedToStart);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FActiveSoundCompletionStopTest,
+	"Audio.Engine.ActiveSound.Completion.Stop",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FActiveSoundCompletionStopTest::RunTest(const FString& Parameters)
+{
+	using namespace ActiveSoundCompletionTest;
+
+	FAudioThreadSuspendContext AudioThreadSuspend;
+
+	FAudioDeviceHandle Device = RequestUniqueDevice(*this);
+	if (!Device.IsValid())
+	{
+		return true;
+	}
+
+	FTestState State;
+	const uint64 AudioComponentID = FActiveSound::CreateComponentlessAudioComponentID();
+	RegisterRecorder(State, AudioComponentID);
+
+	StartComponentlessSound(*Device, AudioComponentID, MakePlayableSound());
+	TestEqual(TEXT("A sound the device accepted reports nothing on its own"), State.Completions.Num(), 0);
+
+	// The stop is only queued; the device's next update ends the sound, which is when it reports.
+	Device->StopActiveSound(AudioComponentID);
+	for (int32 UpdateIndex = 0; UpdateIndex < 8 && State.Completions.IsEmpty(); ++UpdateIndex)
+	{
+		Device->Update(true);
+	}
+
+	if (TestEqual(TEXT("The stopped sound reports one completion"), State.Completions.Num(), 1))
+	{
+		TestEqual(TEXT("It is reported under the sound's id"), State.Completions[0].AudioComponentID, AudioComponentID);
+		TestFalse(TEXT("A stopped sound did not fail to start"), State.Completions[0].bFailedToStart);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FActiveSoundCompletionUnregisterTest,
+	"Audio.Engine.ActiveSound.Completion.Unregister",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FActiveSoundCompletionUnregisterTest::RunTest(const FString& Parameters)
+{
+	using namespace ActiveSoundCompletionTest;
+
+	FAudioThreadSuspendContext AudioThreadSuspend;
+
+	FAudioDeviceHandle Device = RequestUniqueDevice(*this);
+	if (!Device.IsValid())
+	{
+		return true;
+	}
+
+	// An id whose delegate was dropped hears nothing.
+	{
+		FTestState State;
+		const uint64 AudioComponentID = FActiveSound::CreateComponentlessAudioComponentID();
+		RegisterRecorder(State, AudioComponentID);
+		Audio::UnregisterOnActiveSoundComplete(AudioComponentID);
+
+		StartComponentlessSound(*Device, AudioComponentID, MakeUnplayableSound());
+		TestEqual(TEXT("An unregistered id reports nothing"), State.Completions.Num(), 0);
+	}
+
+	// A delegate may unregister the id it is called for, from inside the call.
+	{
+		const uint64 AudioComponentID = FActiveSound::CreateComponentlessAudioComponentID();
+		int32 NumCalls = 0;
+		Audio::RegisterOnActiveSoundComplete(AudioComponentID, Audio::FOnActiveSoundComplete::CreateLambda(
+			[&NumCalls](const uint64 InAudioComponentID, bool)
+			{
+				++NumCalls;
+				Audio::UnregisterOnActiveSoundComplete(InAudioComponentID);
+			}));
+		ON_SCOPE_EXIT
+		{
+			Audio::UnregisterOnActiveSoundComplete(AudioComponentID);
+		};
+
+		StartComponentlessSound(*Device, AudioComponentID, MakeUnplayableSound());
+		StartComponentlessSound(*Device, AudioComponentID, MakeUnplayableSound());
+		TestEqual(TEXT("A delegate that unregisters itself hears only the first completion"), NumCalls, 1);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FActiveSoundCompletionStatefulDelegateTest,
+	"Audio.Engine.ActiveSound.Completion.StatefulDelegate",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FActiveSoundCompletionStatefulDelegateTest::RunTest(const FString& Parameters)
+{
+	using namespace ActiveSoundCompletionTest;
+
+	FAudioThreadSuspendContext AudioThreadSuspend;
+
+	FAudioDeviceHandle Device = RequestUniqueDevice(*this);
+	if (!Device.IsValid())
+	{
+		return true;
+	}
+
+	// Each call records how many times this one delegate instance has been called, which only counts up if every
+	// delivery runs the registered instance rather than a copy of it.
+	const uint64 AudioComponentID = FActiveSound::CreateComponentlessAudioComponentID();
+	TArray<int32> CallCounts;
+	Audio::RegisterOnActiveSoundComplete(AudioComponentID, Audio::FOnActiveSoundComplete::CreateLambda(
+		[&CallCounts, NumCalls = 0](uint64, bool) mutable
+		{
+			CallCounts.Add(++NumCalls);
+		}));
+	ON_SCOPE_EXIT
+	{
+		Audio::UnregisterOnActiveSoundComplete(AudioComponentID);
+	};
+
+	StartComponentlessSound(*Device, AudioComponentID, MakeUnplayableSound());
+	StartComponentlessSound(*Device, AudioComponentID, MakeUnplayableSound());
+
+	if (TestEqual(TEXT("Both completions are delivered"), CallCounts.Num(), 2))
+	{
+		TestEqual(TEXT("The first call sees one call"), CallCounts[0], 1);
+		TestEqual(TEXT("The second call sees the state the first left"), CallCounts[1], 2);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FActiveSoundCompletionComponentTest,
+	"Audio.Engine.ActiveSound.Completion.Component",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FActiveSoundCompletionComponentTest::RunTest(const FString& Parameters)
+{
+	using namespace ActiveSoundCompletionTest;
+
+	FAudioThreadSuspendContext AudioThreadSuspend;
+
+	FAudioDeviceHandle Device = RequestUniqueDevice(*this);
+	if (!Device.IsValid())
+	{
+		return true;
+	}
+
+	UAudioComponent* Component = MakeComponent(Device, MakeUnplayableSound());
+	ON_SCOPE_EXIT
+	{
+		Component->MarkAsGarbage();
+	};
+
+	// A delegate registered under a component's own id hears the completion after the component does.
+	FTestState State;
+	bool bComponentStoppedFirst = false;
+	State.RegisteredIds.Add(Component->GetAudioComponentID());
+	Audio::RegisterOnActiveSoundComplete(Component->GetAudioComponentID(), Audio::FOnActiveSoundComplete::CreateLambda(
+		[&State, &bComponentStoppedFirst, Component](const uint64 InAudioComponentID, const bool bInFailedToStart)
+		{
+			bComponentStoppedFirst = !Component->IsPlaying();
+			State.Completions.Add({ InAudioComponentID, bInFailedToStart });
+		}));
+
+	// The component counts the play before handing it to the device, and only its completion takes the count back down.
+	Component->Play();
+
+	TestFalse(TEXT("The component heard its refused start and is no longer playing"), Component->IsPlaying());
+	if (TestEqual(TEXT("The delegate heard the same completion"), State.Completions.Num(), 1))
+	{
+		TestTrue(TEXT("It is reported as a failed start"), State.Completions[0].bFailedToStart);
+		TestTrue(TEXT("The component heard it before the delegate"), bComponentStoppedFirst);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FActiveSoundCompletionLateRegistrationTest,
+	"Audio.Engine.ActiveSound.Completion.LateRegistration",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FActiveSoundCompletionLateRegistrationTest::RunTest(const FString& Parameters)
+{
+	using namespace ActiveSoundCompletionTest;
+
+	FAudioThreadSuspendContext AudioThreadSuspend;
+
+	FAudioDeviceHandle Device = RequestUniqueDevice(*this);
+	if (!Device.IsValid())
+	{
+		return true;
+	}
+
+	UAudioComponent* Component = MakeComponent(Device, MakeUnplayableSound());
+	ON_SCOPE_EXIT
+	{
+		Component->OnAudioPlayStateChangedNative.Clear();
+		Component->MarkAsGarbage();
+	};
+
+	// The component's own callback registers a delegate for its id while hearing the completion. That completion was
+	// reported before the delegate existed, so the delegate doesn't hear it; the next one it does.
+	FTestState State;
+	const uint64 AudioComponentID = Component->GetAudioComponentID();
+	Component->OnAudioPlayStateChangedNative.AddLambda([&State, AudioComponentID](const UAudioComponent*, EAudioComponentPlayState)
+	{
+		if (!State.RegisteredIds.Contains(AudioComponentID))
+		{
+			RegisterRecorder(State, AudioComponentID);
+		}
+	});
+
+	Component->Play();
+	TestTrue(TEXT("The component's callback registered the delegate"), State.RegisteredIds.Contains(AudioComponentID));
+	TestEqual(TEXT("A delegate registered while its id's completion was being delivered doesn't hear that completion"), State.Completions.Num(), 0);
+
+	Component->Play();
+	TestEqual(TEXT("The next completion under the id reaches the delegate"), State.Completions.Num(), 1);
+
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

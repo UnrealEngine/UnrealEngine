@@ -4,6 +4,7 @@
 
 #include "Algo/AllOf.h"
 #include "Algo/Transform.h"
+#include "Audio/ActiveSoundCompletion.h"
 #include "Audio/ActorSoundParameterInterface.h"
 #include "Audio/AudioTraceUtil.h"
 #include "AudioDevice.h"
@@ -1147,20 +1148,12 @@ void UAudioComponent::SetPaused(bool bPause)
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UAudioComponent::PlaybackCompleted(uint64 AudioComponentID, bool bFailedToStart)
 {
-	check(IsInAudioThread());
-
-	DECLARE_CYCLE_STAT(TEXT("FGameThreadAudioTask.PlaybackCompleted"), STAT_AudioPlaybackCompleted, STATGROUP_TaskGraphTasks);
-
-	FAudioThread::RunCommandOnGameThread([AudioComponentID, bFailedToStart]()
-	{
-		if (UAudioComponent* AudioComponent = GetAudioComponentFromID(AudioComponentID))
-		{
-			AudioComponent->PlaybackCompleted(bFailedToStart);
-		}
-	}, GET_STATID(STAT_AudioPlaybackCompleted));
+	Audio::ReportActiveSoundComplete(AudioComponentID, bFailedToStart);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UAudioComponent::PlaybackCompleted(bool bFailedToStart)
 {

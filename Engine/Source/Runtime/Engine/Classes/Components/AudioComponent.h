@@ -32,6 +32,13 @@ class USoundWave;
 struct FAudioComponentParam;
 using FSharedISourceBufferListenerPtr = TSharedPtr<ISourceBufferListener, ESPMode::ThreadSafe>;
 
+namespace Audio
+{
+	// Declared in Engine/Internal/Audio/ActiveSoundCompletion.h, which a public header can't include. Named here only so
+	// UAudioComponent can make it a friend.
+	ENGINE_API void ReportActiveSoundComplete(uint64 AudioComponentID, bool bFailedToStart);
+}
+
 
 // Enum describing the audio component play state
 UENUM(BlueprintType)
@@ -825,12 +832,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Audio|Components|Audio", DisplayName = "Get Modulators")
 	ENGINE_API UPARAM(DisplayName = "Modulators") TSet<USoundModulatorBase*> GetModulators(const EModulationDestination Destination);
 
+	UE_DEPRECATED(6.0,
+		"Only FAudioDevice reports a completion, and it now does so through the engine-internal "
+		"Audio::ReportActiveSoundComplete, which still reaches the component registered under the id. "
+		"There is no public replacement.")
 	static ENGINE_API void PlaybackCompleted(uint64 AudioComponentID, bool bFailedToStart);
-
 
 	bool GetDisableParameterUpdatesWhilePlaying() const override { return static_cast<bool>(bDisableParameterUpdatesWhilePlaying); }
 
 private:
+	/** Delivers the component half of a completion, which is why it reaches PlaybackCompleted below. */
+	friend ENGINE_API void Audio::ReportActiveSoundComplete(uint64 AudioComponentID, bool bFailedToStart);
+
 	/** Called by the ActiveSound to inform the component that playback is finished */
 	ENGINE_API void PlaybackCompleted(bool bFailedToStart);
 

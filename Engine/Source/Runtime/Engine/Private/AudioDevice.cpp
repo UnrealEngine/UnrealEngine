@@ -6,6 +6,7 @@
 #include "AudioDecompress.h"
 #include "AudioEffect.h"
 #include "AudioPluginUtilities.h"
+#include "Audio/ActiveSoundCompletion.h"
 #include "Audio/AudioDebug.h"
 #include "Audio/AudioTraceUtil.h"
 #include "GameFramework/GameUserSettings.h"
@@ -5938,7 +5939,7 @@ void FAudioDevice::ReportSoundFailedToStart(const uint64 AudioComponentID, FAudi
 	else
 	{
 		const bool bFailedToStart = true;
-		UAudioComponent::PlaybackCompleted(AudioComponentID, bFailedToStart);
+		Audio::ReportActiveSoundComplete(AudioComponentID, bFailedToStart);
 	}
 }
 
@@ -6060,7 +6061,7 @@ bool FAudioDevice::RemoveVirtualLoop(FActiveSound& InActiveSound)
 		check(InActiveSound.bIsStopping);
 
 		const uint64 ComponentID = InActiveSound.GetAudioComponentID();
-		UAudioComponent::PlaybackCompleted(ComponentID, false);
+		Audio::ReportActiveSoundComplete(ComponentID, false);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (InActiveSound.Sound)
@@ -6425,7 +6426,7 @@ void FAudioDevice::RemoveActiveSound(FActiveSound* ActiveSound)
 
 	// Perform the notification if not sound not set to re-trigger
 	const uint64 ComponentID = ActiveSound->GetAudioComponentID();
-	UAudioComponent::PlaybackCompleted(ComponentID, false);
+	Audio::ReportActiveSoundComplete(ComponentID, false);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
