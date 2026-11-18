@@ -558,6 +558,14 @@ private:
 #if WITH_EDITOR
 	void EnsureValidGuids();
 	void UpdatePropertyBindings();
+
+	/**
+	 * Gives slots and definition data missing or duplicated IDs new ones (logging a warning for a duplicate), and sets the definition's
+	 * schema on queries whose schema is missing or is not the definition's schema or one of its bases, as PostLoad does for missing ones.
+	 * The editor's Add Slot does this through ArrayAdd; a script replaces the whole Slots array instead.
+	 * @return true if a query's schema was changed, so the queries need compiling again.
+	 */
+	bool EnsureValidSlotsAndQuerySchemas();
 #endif // WITH_EDITOR
 
 	/** Used internally by USmartObjectDefinition to store a variation of a definition asset. */

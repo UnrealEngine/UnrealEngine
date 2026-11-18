@@ -18,6 +18,7 @@ namespace UnrealBuildTool.Rules
 				"AdvancedPreviewScene",
 				"Core",
 				"CoreUObject",
+				"EditorSubsystem",
 				"Engine",
 				"GameplayTags",
 				"SmartObjectsModule",
