@@ -740,6 +740,16 @@ IFileHandle* FApplePlatformFile::OpenRead(const TCHAR* Filename, bool bAllowWrit
 	return GFileRegistry.InitialOpenFile(*NormalizeFilename(Filename));
 }
 
+FFileOpenResult FApplePlatformFile::OpenRead(const TCHAR* Filename, EOpenReadFlags Flags)
+{
+	IFileHandle* Handle = OpenRead(Filename, EnumHasAnyFlags(Flags, EOpenReadFlags::AllowWrite));
+	if (Handle == nullptr)
+	{
+		return MakeError(TEXT("Failed to open file for reading"));
+	}
+	return MakeValue(Handle);
+}
+
 IFileHandle* FApplePlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, bool bAllowRead)
 {
 	int Flags = O_CREAT | O_CLOEXEC;
