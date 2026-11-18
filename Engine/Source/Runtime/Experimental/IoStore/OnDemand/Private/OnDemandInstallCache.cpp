@@ -127,6 +127,13 @@ namespace CVars
 		TEXT("Verify all referenced chunks are in the cache when purging")
 	);
 
+	static bool GIoStoreOnDemandVerifyCachedShaderChunks = true;
+	static FAutoConsoleVariableRef CVar_IoStoreOnDemandVerifyCachedShaderChunks(
+		TEXT("iostore.VerifyCachedShaderChunks"),
+		GIoStoreOnDemandVerifyCachedShaderChunks,
+		TEXT("Hash cached shader chunks when an install pins them and download again any that do not match")
+	);
+
 	static TAutoConsoleVariable<FString> CVar_IoStoreOnDemandEagerDefragBlockCount(
 		TEXT("iostore.EagerDefragBlockCount"),
 		FString(),
@@ -3407,6 +3414,7 @@ private:
 	FResult										FlushCas(FCacheState& CacheState);
 	void										AddDeferredPin(FInstallCacheHandle& Handle, FOnDemandChunkInfoList& Chunks, int32 EntryIndex);
 	void										ApplyDeferredPins(const FCacheState& CacheState);
+	bool										VerifyCachedChunk(FCacheState& CacheState, const FOnDemandChunkInfoList& Chunks, int32 EntryIndex, const FCasLocation& CasLoc, FIoBuffer& Buffer);
 	FString										GetJournalFilename() const { return CacheDirectory / TEXT("cas.jrn"); }
 	FString										GetSnapshotFilename() const { return CacheDirectory / TEXT("cas.snp"); }
 	FCacheState*								GetCacheState(EOnDemandInstallCasType CacheType);
@@ -3443,6 +3451,10 @@ private:
 	// References to MMap chunks that were only in the pending buffer, added once a flush writes them to disk
 	TArray<FDeferredPin>		DeferredPins;
 	FMutex						DeferredPinsMutex;
+	// Cached chunks read back and verified this session, keyed by hash with the location that was read
+	TMap<FCasAddr, FCasLocation>	VerifiedChunks;
+	FMutex							VerifiedChunksMutex;
+	static constexpr int32			MaxVerifiedChunks = 16 * 1024;
 
 #if UE_IAD_DEBUG_CONSOLE_CMDS
 	TArray<IConsoleCommand*> ConsoleCommands;
@@ -4551,6 +4563,7 @@ void FOnDemandInstallCache::PinCachedChunks(
 	TConstArrayView<FSharedInstallCache> AllCachesForRead = IoStore.GetInstallCachesForRead();
 
 	TStaticArray<int32, EOnDemandInstallCasType::Count> DefragContainerChunksIndex(EInPlace::InPlace, INDEX_NONE);
+	FIoBuffer VerifyBuffer;
 
 	for (FOnDemandChunkInfoIndex& Idx : Chunks)
 	{
@@ -4565,6 +4578,7 @@ void FOnDemandInstallCache::PinCachedChunks(
 
 			const FCacheState* FoundCacheState = nullptr;
 			bool bFoundOnlyPending = false;
+			FCasLocation FoundLoc;
 			for (const FCacheState& CacheState : ReadCache->CacheStates)
 			{
 				// Do not check for EOnDemandInstallCasFlags::AllowReadFromPendingChunks here because if the chunk
@@ -4585,19 +4599,31 @@ void FOnDemandInstallCache::PinCachedChunks(
 				if (Loc.IsValid())
 				{
 					FoundCacheState = &CacheState;
-
-					if (bAllowWrite && CacheState.EagerDefragBlockCount > 0)
-					{
-						const EOnDemandInstallCasType CasType = CacheState.Cas.GetType();
-						int32& DefragContainerIndex = DefragContainerChunksIndex[CasType];
-						if (DefragContainerIndex == INDEX_NONE)
-						{
-							DefragContainerIndex = Handle->EagerDefragCandidateChunks[CasType].Emplace(Chunks.SharedContainer);
-						}
-						Handle->EagerDefragCandidateChunks[CasType][DefragContainerIndex].Add(EntryIndex);
-					}
-
+					FoundLoc = Loc;
 					break;
+				}
+			}
+
+			if (FoundCacheState && FoundLoc.IsValid() && bAllowWrite)
+			{
+				const EOnDemandInstallCasType CasType = FoundCacheState->Cas.GetType();
+
+				// A cached chunk is otherwise trusted without being read, and shader reads have no recovery path.
+				// A chunk that fails is no longer cached, so look in the next cache or download it
+				const bool bVerifyChunk = CVars::GIoStoreOnDemandVerifyCachedShaderChunks && Chunks.Id(EntryIndex).GetChunkType() == EIoChunkType::ShaderCode;
+				if (bVerifyChunk && !VerifyCachedChunk(*GetCacheState(CasType), Chunks, EntryIndex, FoundLoc, VerifyBuffer))
+				{
+					continue;
+				}
+
+				if (FoundCacheState->EagerDefragBlockCount > 0)
+				{
+					int32& DefragContainerIndex = DefragContainerChunksIndex[CasType];
+					if (DefragContainerIndex == INDEX_NONE)
+					{
+						DefragContainerIndex = Handle->EagerDefragCandidateChunks[CasType].Emplace(Chunks.SharedContainer);
+					}
+					Handle->EagerDefragCandidateChunks[CasType][DefragContainerIndex].Add(EntryIndex);
 				}
 			}
 
@@ -4627,6 +4653,72 @@ void FOnDemandInstallCache::PinCachedChunks(
 
 		OnChunkFound(EntryIndex, bCached);
 	}
+}
+
+bool FOnDemandInstallCache::VerifyCachedChunk(FCacheState& CacheState, const FOnDemandChunkInfoList& Chunks, int32 EntryIndex, const FCasLocation& CasLoc, FIoBuffer& Buffer)
+{
+	const FOnDemandChunkHash& Hash = Chunks.Hash(EntryIndex);
+	{
+		// A chunk that was purged and downloaded again, or moved by defrag or compaction, has a new location and is read again
+		TUniqueLock Lock(VerifiedChunksMutex);
+		if (const FCasLocation* VerifiedLoc = VerifiedChunks.Find(Hash); VerifiedLoc && *VerifiedLoc == CasLoc)
+		{
+			return true;
+		}
+	}
+
+	// A chunk that cannot be read stays cached, so an I/O error cannot drop an installed chunk from a request that does not download, such as a dry run
+	const uint32 DiskSize = Chunks.DiskSize(EntryIndex);
+	const bool bAllowReadFromMMapCas = true;
+	TResult<FSharedFileHandle> OpenResult = CacheState.Cas.OpenRead(CasLoc.BlockId, bAllowReadFromMMapCas);
+	if (OpenResult.HasError())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "Could not open the cache block to verify a cached chunk, ChunkId='%ls', CasType=%ls, BlockId=%u, Error='%ls'",
+			*LexToString(Chunks.Id(EntryIndex)), LexToString(CacheState.Cas.GetType()), CasLoc.BlockId.Id, *OpenResult.GetError().GetErrorMessage(true).ToString());
+		return true;
+	}
+
+	FSharedFileHandle FileHandle = OpenResult.GetValue();
+	if (Buffer.GetSize() < DiskSize)
+	{
+		Buffer = FIoBuffer(DiskSize);
+	}
+
+	if (FileHandle->Seek(int64(CasLoc.BlockOffset)) == false || FileHandle->Read(Buffer.GetData(), DiskSize) == false)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "Could not read a cached chunk to verify it, ChunkId='%ls', CasType=%ls, BlockId=%u, BlockOffset=%u, DiskSize=%u",
+			*LexToString(Chunks.Id(EntryIndex)), LexToString(CacheState.Cas.GetType()), CasLoc.BlockId.Id, CasLoc.BlockOffset, DiskSize);
+		return true;
+	}
+
+	const FOnDemandChunkHash ActualHash = FOnDemandChunkHash::HashBuffer(Buffer.GetView().Left(DiskSize));
+	FileHandle.Reset();
+
+	if (ActualHash == Hash)
+	{
+		TUniqueLock Lock(VerifiedChunksMutex);
+		if (VerifiedChunks.Num() >= MaxVerifiedChunks)
+		{
+			VerifiedChunks.Reset();
+		}
+		VerifiedChunks.Add(Hash, CasLoc);
+		return true;
+	}
+
+	UE_LOGF(LogIoStoreOnDemand, Error, "Cached chunk failed verification and will be downloaded again, ChunkId='%ls', Type=%ls, Hash='%ls', ActualHash='%ls', CasType=%ls, BlockId=%u, BlockOffset=%u, DiskSize=%u",
+		*LexToString(Chunks.Id(EntryIndex)), *LexToString(Chunks.Id(EntryIndex).GetChunkType()), *LexToString(Hash), *LexToString(ActualHash), LexToString(CacheState.Cas.GetType()), CasLoc.BlockId.Id, CasLoc.BlockOffset, DiskSize);
+
+	if (CacheState.Cas.RemoveChunkLocation(Hash))
+	{
+		FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
+		Transaction.ChunkLocation(FCasLocation::Invalid, Hash, FCasMetadata{});
+		if (FResult Result = FCasJournal::Commit(MoveTemp(Transaction)); Result.HasError())
+		{
+			UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to journal the removal of a cached chunk that failed verification ({Error})", Result.GetError());
+		}
+	}
+
+	return false;
 }
 
 FResult FOnDemandInstallCache::PinPendingChunks(FInstallCacheHandle& Handle)
