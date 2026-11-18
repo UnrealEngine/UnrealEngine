@@ -1,596 +1,483 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraEmitterInheritanceTests.h"
-#include "NiagaraScriptMergeManager.h"
-#include "NiagaraEmitter.h"
-#include "NiagaraNodeFunctionCall.h"
-#include "NiagaraNodeAssignment.h"
-#include "NiagaraEditorTestUtilities.h"
-
 #include "Misc/AutomationTest.h"
-#include "NiagaraEditorModule.h"
 
-FString TestDataRoot = TEXT("/Game/Developers/FrankFella/AutomatedTestEmitters/");
+#if WITH_DEV_AUTOMATION_TESTS
 
-bool CheckDiffResults(const FNiagaraScriptStackDiffResults& DiffResults, 
-	int32 RemovedModuleCount, int32 AddedModuleCount, int32 MovedModuleCount,
-	int32 RemovedInputOverrideCount, int32 AddedInputOverrideCount, int32 ModifiedInputOverrideCount,
-	FString& ErrorMessage)
+#include "Editor.h"
+#include "Editor/TransBuffer.h"
+#include "NiagaraDataInterfaceCurve.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraEmitterInheritanceTestFixture.h"
+#include "NiagaraNodeAssignment.h"
+#include "NiagaraNodeFunctionCall.h"
+#include "NiagaraScript.h"
+#include "NiagaraScriptMergeManager.h"
+#include "UObject/StrongObjectPtr.h"
+
+namespace NiagaraEmitterInheritanceTestsPrivate
 {
-	bool bMatches = true;
-
-	if (DiffResults.RemovedBaseModules.Num() != RemovedModuleCount)
+	/** Expected per-stack diff counts; each comes from the fixture edits that a test applies. */
+	struct FExpectedStackDiff
 	{
-		ErrorMessage += FString::Printf(TEXT("\nRemoved module count - Expected: %i Actual: %i"), RemovedModuleCount, DiffResults.RemovedBaseModules.Num());
-		bMatches = false;
-	}
-	if (DiffResults.AddedOtherModules.Num() != AddedModuleCount)
-	{
-		ErrorMessage += FString::Printf(TEXT("\nAdded module count - Expected: %i Actual: %i"), AddedModuleCount, DiffResults.AddedOtherModules.Num());
-		bMatches = false;
-	}
-	if (DiffResults.MovedBaseModules.Num() != MovedModuleCount || DiffResults.MovedOtherModules.Num() != MovedModuleCount)
-	{
-		ErrorMessage += FString::Printf(TEXT("\nMoved module count - Expected: %i Actual Base: %i Other Base: %i"), MovedModuleCount, DiffResults.MovedBaseModules.Num(), DiffResults.MovedOtherModules.Num());
-		bMatches = false;
-	}
-
-	if (DiffResults.RemovedBaseInputOverrides.Num() != RemovedInputOverrideCount)
-	{
-		ErrorMessage += FString::Printf(TEXT("\nRemoved input override count - Expected: %i Actual: %i"), RemovedInputOverrideCount, DiffResults.RemovedBaseInputOverrides.Num());
-		bMatches = false;
-	}
-	if (DiffResults.AddedOtherInputOverrides.Num() != AddedInputOverrideCount)
-	{
-		ErrorMessage += FString::Printf(TEXT("\nAdded input override count - Expected: %i Actual: %i"), AddedInputOverrideCount, DiffResults.AddedOtherInputOverrides.Num());
-		bMatches = false;
-	}
-	if (DiffResults.ModifiedBaseInputOverrides.Num() != ModifiedInputOverrideCount || DiffResults.ModifiedOtherInputOverrides.Num() != ModifiedInputOverrideCount)
-	{
-		ErrorMessage += FString::Printf(TEXT("\nModified input override count - Expected: %i Actual Base: %i Actual Other: %i"),
-			ModifiedInputOverrideCount, DiffResults.ModifiedBaseInputOverrides.Num(), DiffResults.ModifiedOtherInputOverrides.Num());
-		bMatches = false;
-	}
-
-	return bMatches;
+		int32 RemovedModules = 0;
+		int32 AddedModules = 0;
+		int32 MovedModules = 0;
+		int32 RemovedOverrides = 0;
+		int32 AddedOverrides = 0;
+		int32 ModifiedOverrides = 0;
+	};
 }
 
-bool CheckModuleListsMatch(TArray<TSharedRef<FNiagaraStackFunctionMergeAdapter>> ModuleListA, TArray<TSharedRef<FNiagaraStackFunctionMergeAdapter>> ModuleListB, FString& ErrorMessage)
-{
-	if (ModuleListA.Num() != ModuleListB.Num())
+BEGIN_DEFINE_SPEC(FNiagaraEmitterInheritanceSpec, "Niagara.Editor.Inheritance", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	TUniquePtr<UE::Niagara::EmitterInheritanceTest::FFixture> Fixture;
+	TStrongObjectPtr<UTransactor> OriginalTransactor;
+	TStrongObjectPtr<UTransBuffer> Transactions;
+
+	void TestStackDiff(const TCHAR* StackName, const FNiagaraScriptStackDiffResults& Diff, const NiagaraEmitterInheritanceTestsPrivate::FExpectedStackDiff& Expected)
 	{
-		ErrorMessage = TEXT("Module list counts don't match");
-		return false;
+		TestTrue(FString::Printf(TEXT("%s: the stack diff is valid"), StackName), Diff.IsValid());
+		TestEqual(FString::Printf(TEXT("%s: removed module count"), StackName), Diff.RemovedBaseModules.Num(), Expected.RemovedModules);
+		TestEqual(FString::Printf(TEXT("%s: added module count"), StackName), Diff.AddedOtherModules.Num(), Expected.AddedModules);
+		TestEqual(FString::Printf(TEXT("%s: moved module count (base side)"), StackName), Diff.MovedBaseModules.Num(), Expected.MovedModules);
+		TestEqual(FString::Printf(TEXT("%s: moved module count (other side)"), StackName), Diff.MovedOtherModules.Num(), Expected.MovedModules);
+		TestEqual(FString::Printf(TEXT("%s: removed input override count"), StackName), Diff.RemovedBaseInputOverrides.Num(), Expected.RemovedOverrides);
+		TestEqual(FString::Printf(TEXT("%s: added input override count"), StackName), Diff.AddedOtherInputOverrides.Num(), Expected.AddedOverrides);
+		TestEqual(FString::Printf(TEXT("%s: modified input override count"), StackName), Diff.ModifiedOtherInputOverrides.Num(), Expected.ModifiedOverrides);
+		TestEqual(FString::Printf(TEXT("%s: modified base input override count"), StackName), Diff.ModifiedBaseInputOverrides.Num(), Expected.ModifiedOverrides);
+		TestTrue(FString::Printf(TEXT("%s: no unexpected version, enable or usage changes"), StackName), Diff.ChangedVersionBaseModules.IsEmpty() && Diff.ChangedVersionOtherModules.IsEmpty() && Diff.EnabledChangedBaseModules.IsEmpty() && Diff.EnabledChangedOtherModules.IsEmpty() && !Diff.ChangedBaseUsage.IsSet() && !Diff.ChangedOtherUsage.IsSet());
 	}
 
-	TSharedRef<FNiagaraScriptMergeManager> MergeManager = FNiagaraScriptMergeManager::Get();
-	for (int32 i = 0; i < ModuleListA.Num(); i++)
+	void TestStackDiffEmpty(const TCHAR* StackName, const FNiagaraScriptStackDiffResults& Diff)
 	{
-		TSharedRef<FNiagaraStackFunctionMergeAdapter> ModuleA = ModuleListA[i];
-		TSharedRef<FNiagaraStackFunctionMergeAdapter> ModuleB = ModuleListB[i];
+		TestStackDiff(StackName, Diff, NiagaraEmitterInheritanceTestsPrivate::FExpectedStackDiff());
+		TestTrue(FString::Printf(TEXT("%s: the stack diff is empty"), StackName), Diff.IsEmpty());
+	}
 
-		if (ModuleA->GetStackIndex() != ModuleB->GetStackIndex())
+	/**
+	 * Modules added on both sides have different node ids, so a diff reports them as removed and added. Each removed and added pair
+	 * must still be the same module at the same stack index with the same inputs.
+	 */
+	void TestModuleListsMatch(const TCHAR* StackName, const TArray<TSharedRef<FNiagaraStackFunctionMergeAdapter>>& ModulesA, const TArray<TSharedRef<FNiagaraStackFunctionMergeAdapter>>& ModulesB)
+	{
+		if (TestEqual(FString::Printf(TEXT("%s: the merged and expected added module lists have the same length"), StackName), ModulesA.Num(), ModulesB.Num()) == false)
 		{
-			ErrorMessage = FString::Printf(TEXT("Modules at list index %i had different stack indices."), i);
-			return false;
+			return;
 		}
-
-		UNiagaraNodeAssignment* AssignmentNodeA = Cast<UNiagaraNodeAssignment>(ModuleA->GetFunctionCallNode());
-		UNiagaraNodeAssignment* AssignmentNodeB = Cast<UNiagaraNodeAssignment>(ModuleB->GetFunctionCallNode());
-
-		if ((AssignmentNodeA == nullptr && AssignmentNodeB != nullptr) || (AssignmentNodeA != nullptr && AssignmentNodeB == nullptr))
+		for (int32 Index = 0; Index < ModulesA.Num(); ++Index)
 		{
-			ErrorMessage = FString::Printf(TEXT("Modules at list index %i had different function call node types."), i);
-			return false;
-		}
+			const TSharedRef<FNiagaraStackFunctionMergeAdapter>& ModuleA = ModulesA[Index];
+			const TSharedRef<FNiagaraStackFunctionMergeAdapter>& ModuleB = ModulesB[Index];
+			TestEqual(FString::Printf(TEXT("%s: added module %d is at the expected stack index"), StackName, Index), ModuleA->GetStackIndex(), ModuleB->GetStackIndex());
 
-		if (AssignmentNodeA != nullptr)
-		{
-			// Assignment nodes have generated scripts based on the assignment target so check that instead of the script directly.
-			if (AssignmentNodeA->GetAssignmentTargets().Num() != AssignmentNodeB->GetAssignmentTargets().Num())
+			const UNiagaraNodeAssignment* AssignmentA = Cast<UNiagaraNodeAssignment>(ModuleA->GetFunctionCallNode());
+			const UNiagaraNodeAssignment* AssignmentB = Cast<UNiagaraNodeAssignment>(ModuleB->GetFunctionCallNode());
+			if (TestTrue(FString::Printf(TEXT("%s: added module %d has the expected node type"), StackName, Index), (AssignmentA != nullptr) == (AssignmentB != nullptr)) == false)
 			{
-				ErrorMessage = FString::Printf(TEXT("Modules at list index %i were assignment nodes but had different assignment target counts."), i);
-				return false;
+				continue;
+			}
+			if (AssignmentA != nullptr && AssignmentB != nullptr)
+			{
+				// Assignment modules generate their script from their targets, so the targets identify the module.
+				TestTrue(FString::Printf(TEXT("%s: added module %d assigns the expected targets"), StackName, Index), AssignmentA->GetAssignmentTargets() == AssignmentB->GetAssignmentTargets());
+				TestTrue(FString::Printf(TEXT("%s: added module %d has the expected assignment defaults"), StackName, Index), AssignmentA->GetAssignmentDefaults() == AssignmentB->GetAssignmentDefaults());
+			}
+			else
+			{
+				TestTrue(FString::Printf(TEXT("%s: added module %d calls the expected script"), StackName, Index), ModuleA->GetFunctionCallNode()->FunctionScript == ModuleB->GetFunctionCallNode()->FunctionScript);
 			}
 
-			for (int32 k = 0; k < AssignmentNodeA->GetAssignmentTargets().Num(); k++)
+			FNiagaraScriptStackDiffResults InputDiff;
+			FNiagaraScriptMergeManager::Get()->DiffFunctionInputs(ModuleA, ModuleB, InputDiff);
+			TestTrue(FString::Printf(TEXT("%s: added module %d has the expected inputs"), StackName, Index),
+				InputDiff.RemovedBaseInputOverrides.Num() == 0 && InputDiff.AddedOtherInputOverrides.Num() == 0 && InputDiff.ModifiedOtherInputOverrides.Num() == 0);
+		}
+	}
+
+	FNiagaraEmitterDiffResults Diff(UNiagaraEmitter* Base, UNiagaraEmitter* Other)
+	{
+		using namespace UE::Niagara::EmitterInheritanceTest;
+		FNiagaraEmitterDiffResults Results = FNiagaraScriptMergeManager::Get()->DiffEmitters(FFixture::Versioned(Base), FFixture::Versioned(Other));
+		TestTrue(FString::Printf(TEXT("The emitter diff is valid: %s"), *Results.GetErrorMessagesString()), Results.IsValid());
+		TestTrue(TEXT("The emitter diff has no property or scratch-pad changes"), Results.DifferentEmitterProperties.IsEmpty() && !Results.bScratchPadModified);
+		TestTrue(TEXT("The emitter diff has no event-handler changes"), Results.RemovedBaseEventHandlers.IsEmpty() && Results.AddedOtherEventHandlers.IsEmpty() && Results.ModifiedEventHandlers.IsEmpty());
+		TestTrue(TEXT("The emitter diff has no simulation-stage changes"), Results.RemovedBaseSimulationStages.IsEmpty() && Results.AddedOtherSimulationStages.IsEmpty() && Results.ModifiedSimulationStages.IsEmpty());
+		TestTrue(TEXT("The emitter diff has no renderer changes"), Results.RemovedBaseRenderers.IsEmpty() && Results.AddedOtherRenderers.IsEmpty() && Results.ModifiedBaseRenderers.IsEmpty() && Results.ModifiedOtherRenderers.IsEmpty());
+		TestTrue(TEXT("The emitter diff has no editor presentation changes"), Results.AddedSummaryEntriesInOther.IsEmpty() && Results.AddedSummarySectionsInOther.IsEmpty() && Results.ModifiedStackEntryDisplayNames.IsEmpty() && Results.AddedOrModifiedStackNotesInOther.IsEmpty());
+		return Results;
+	}
+
+	/** Merges the parent's changes into the instance and returns the merged copy, or null if the merge did not apply differences. */
+	UNiagaraEmitter* Merge(UNiagaraEmitter* Parent, UNiagaraEmitter* ParentAtLastMerge, UNiagaraEmitter* Instance)
+	{
+		using namespace UE::Niagara::EmitterInheritanceTest;
+		INiagaraMergeManager::FMergeEmitterResults Results = FNiagaraScriptMergeManager::Get()->MergeEmitter(FFixture::Versioned(Parent), FFixture::Versioned(ParentAtLastMerge), FFixture::Versioned(Instance));
+		Fixture->Track(Results.MergedInstance);
+		const bool bApplied = TestTrue(FString::Printf(TEXT("The merge applies the differences: %s"), *Results.GetErrorMessagesString()),
+			Results.MergeResult == INiagaraMergeManager::EMergeEmitterResult::SucceededDifferencesApplied);
+		TestTrue(TEXT("The merge reports a modified graph"), Results.bModifiedGraph);
+		return bApplied && TestNotNull(TEXT("The merge returns the merged instance"), Results.MergedInstance) ? Results.MergedInstance : nullptr;
+	}
+END_DEFINE_SPEC(FNiagaraEmitterInheritanceSpec)
+
+void FNiagaraEmitterInheritanceSpec::Define()
+{
+	using namespace UE::Niagara::EmitterInheritanceTest;
+	using NiagaraEmitterInheritanceTestsPrivate::FExpectedStackDiff;
+
+	BeforeEach([this]()
+	{
+		// Graph edits open transactions; a private buffer keeps them out of the editor's undo history.
+		OriginalTransactor.Reset(GEditor->Trans.Get());
+		Transactions.Reset(CastChecked<UTransBuffer>(GEditor->CreateTrans()));
+		GEditor->Trans = Transactions.Get();
+		// The merge adapter cache is keyed by emitter; fixture emitters from another test must not be found in it.
+		FNiagaraScriptMergeManager::Get()->ClearMergeAdapterCache();
+		Fixture = MakeUnique<FFixture>(*this);
+	});
+
+	AfterEach([this]()
+	{
+		FNiagaraScriptMergeManager::Get()->ClearMergeAdapterCache();
+		Fixture.Reset();
+		GEditor->Trans = OriginalTransactor.Get();
+		Transactions.Reset();
+		OriginalTransactor.Reset();
+	});
+
+	It("Create Emitter Merge Adapter", [this]()
+	{
+		// The merge adapter mirrors each stack in order and classifies every input override, since diffs and merges read only the adapter.
+		UNiagaraEmitter* Base = Fixture->CreateBase();
+		const TOptional<FFixture::FLocalValueStringOverride> LocalString = Base != nullptr ? Fixture->ApplyLocalValueStringOverride(*Base) : TOptional<FFixture::FLocalValueStringOverride>();
+		if (Fixture->IsValid() == false || LocalString.IsSet() == false)
+		{
+			return;
+		}
+		const FNiagaraEmitterMergeAdapter Adapter(FFixture::Versioned(Base));
+		if (!TestTrue(TEXT("Every script stack adapter is valid"), Adapter.GetEmitterSpawnStack().IsValid() && Adapter.GetEmitterUpdateStack().IsValid() && Adapter.GetParticleSpawnStack().IsValid() && Adapter.GetParticleUpdateStack().IsValid()))
+		{
+			return;
+		}
+		TestEqual(TEXT("Emitter Spawn module count"), Adapter.GetEmitterSpawnStack()->GetModuleFunctions().Num(), BaseEmitterSpawnModuleCount);
+		TestEqual(TEXT("Particle Spawn module count"), Adapter.GetParticleSpawnStack()->GetModuleFunctions().Num(), BaseParticleSpawnModuleCount);
+		TestEqual(TEXT("Particle Update module count"), Adapter.GetParticleUpdateStack()->GetModuleFunctions().Num(), BaseParticleUpdateModuleCount);
+		const TArray<TSharedRef<FNiagaraStackFunctionMergeAdapter>>& EmitterUpdate = Adapter.GetEmitterUpdateStack()->GetModuleFunctions();
+		if (!TestEqual(TEXT("Emitter Update module count"), EmitterUpdate.Num(), BaseEmitterUpdateModuleCount))
+		{
+			return;
+		}
+
+		// Module identity and order.
+		TestTrue(TEXT("Emitter Update module 0 calls EmitterState"), EmitterUpdate[0]->GetFunctionCallNode()->FunctionScript == LoadObject<UNiagaraScript>(nullptr, EmitterStatePath));
+		TestTrue(TEXT("Emitter Update module 1 calls SpawnRate"), EmitterUpdate[1]->GetFunctionCallNode()->FunctionScript == LoadObject<UNiagaraScript>(nullptr, SpawnRatePath));
+		const FGuid SpawnIds[] = { Fixture->GetIds().SpawnA, Fixture->GetIds().SpawnB, Fixture->GetIds().SpawnC, Fixture->GetIds().SpawnD, Fixture->GetIds().SpawnE };
+		const TArray<TSharedRef<FNiagaraStackFunctionMergeAdapter>>& ParticleSpawn = Adapter.GetParticleSpawnStack()->GetModuleFunctions();
+		for (int32 Index = 0; Index < ParticleSpawn.Num() && Index < UE_ARRAY_COUNT(SpawnIds); ++Index)
+		{
+			TestTrue(FString::Printf(TEXT("Particle Spawn module %d is the module added at that position"), Index), ParticleSpawn[Index]->GetFunctionCallNode()->NodeGuid == SpawnIds[Index]);
+			TestEqual(FString::Printf(TEXT("Particle Spawn module %d reports its stack index"), Index), ParticleSpawn[Index]->GetStackIndex(), Index);
+		}
+
+		// A float local value is a rapid iteration parameter, not an override pin. A bool or enum local value is the override pin's
+		// default string; a merge that loses it would reset the child's value to the module default.
+		const TArray<TSharedRef<FNiagaraStackFunctionInputOverrideMergeAdapter>>& EmitterStateOverrides = EmitterUpdate[0]->GetInputOverrides();
+		if (TestEqual(TEXT("EmitterState has two input overrides (Loop Duration and the local value string input)"), EmitterStateOverrides.Num(), 2))
+		{
+			const TSharedRef<FNiagaraStackFunctionInputOverrideMergeAdapter>* LoopDuration = EmitterStateOverrides.FindByPredicate(
+				[](const TSharedRef<FNiagaraStackFunctionInputOverrideMergeAdapter>& Override) { return Override->GetInputName() == TEXT("Loop Duration"); });
+			if (TestNotNull(TEXT("EmitterState has a Loop Duration override"), LoopDuration))
 			{
-				if (AssignmentNodeA->GetAssignmentTarget(k) != AssignmentNodeB->GetAssignmentTarget(k))
+				TestTrue(TEXT("Loop Duration override is a rapid iteration local value"), (*LoopDuration)->GetLocalValueRapidIterationParameter().IsSet());
+				TestNull(TEXT("Loop Duration override has no override pin"), (*LoopDuration)->GetOverridePin());
+				TestFalse(TEXT("Loop Duration override has no local value string"), (*LoopDuration)->GetLocalValueString().IsSet());
+			}
+
+			const FString LocalStringInputName = LocalString->InputName;
+			AddInfo(FString::Printf(TEXT("Local value string override: %s = '%s'"), *LocalStringInputName, *LocalString->Value));
+			const TSharedRef<FNiagaraStackFunctionInputOverrideMergeAdapter>* LocalStringOverride = EmitterStateOverrides.FindByPredicate(
+				[&LocalStringInputName](const TSharedRef<FNiagaraStackFunctionInputOverrideMergeAdapter>& Override) { return Override->GetInputName() == LocalStringInputName; });
+			if (TestNotNull(FString::Printf(TEXT("EmitterState has an override for %s"), *LocalStringInputName), LocalStringOverride))
+			{
+				const TSharedRef<FNiagaraStackFunctionInputOverrideMergeAdapter>& Override = *LocalStringOverride;
+				TestNotNull(TEXT("Local value string override has an override pin"), Override->GetOverridePin());
+				if (TestTrue(TEXT("Local value string override is classified as a local value string"), Override->GetLocalValueString().IsSet()))
 				{
-					ErrorMessage = FString::Printf(TEXT("Modules at list index %i were assignment nodes but had different assignment targets at %d."), i, k);
-					return false;
+					TestEqual(TEXT("Local value string override keeps the authored value"), Override->GetLocalValueString().GetValue(), LocalString->Value);
+				}
+				TestFalse(TEXT("Local value string override has no rapid iteration local value"), Override->GetLocalValueRapidIterationParameter().IsSet());
+				TestFalse(TEXT("Local value string override has no linked value"), Override->GetLinkedValueData().IsSet());
+				TestNull(TEXT("Local value string override has no data interface value"), Override->GetDataInterfaceValue());
+				TestFalse(TEXT("Local value string override is not a dynamic input"), Override->GetDynamicValueFunction().IsValid());
+			}
+		}
+
+		// A dynamic input is an override pin linked to a function call, with the nested function's own overrides.
+		const TArray<TSharedRef<FNiagaraStackFunctionInputOverrideMergeAdapter>>& SpawnRateOverrides = EmitterUpdate[1]->GetInputOverrides();
+		if (TestEqual(TEXT("SpawnRate has one input override"), SpawnRateOverrides.Num(), 1))
+		{
+			const TSharedRef<FNiagaraStackFunctionInputOverrideMergeAdapter>& Override = SpawnRateOverrides[0];
+			TestNotNull(TEXT("SpawnRate override has an override pin"), Override->GetOverridePin());
+			TestNotNull(TEXT("SpawnRate override has an override node"), Override->GetOverrideNode());
+			TestFalse(TEXT("SpawnRate override has no local value string"), Override->GetLocalValueString().IsSet());
+			TestFalse(TEXT("SpawnRate override has no rapid iteration local value"), Override->GetLocalValueRapidIterationParameter().IsSet());
+			TestFalse(TEXT("SpawnRate override has no linked value"), Override->GetLinkedValueData().IsSet());
+			TestNull(TEXT("SpawnRate override has no data interface value"), Override->GetDataInterfaceValue());
+			const TSharedPtr<FNiagaraStackFunctionMergeAdapter> DynamicInput = Override->GetDynamicValueFunction();
+			if (TestTrue(TEXT("SpawnRate override is a dynamic input"), DynamicInput.IsValid()))
+			{
+				TestTrue(TEXT("SpawnRate dynamic input calls UniformRangedFloat"), DynamicInput->GetFunctionCallNode()->FunctionScript == LoadObject<UNiagaraScript>(nullptr, UniformRangedFloatPath));
+				TestEqual(TEXT("SpawnRate dynamic input has two overrides (Minimum, Maximum)"), DynamicInput->GetInputOverrides().Num(), 2);
+			}
+		}
+
+		const TArray<TSharedRef<FNiagaraStackFunctionMergeAdapter>>& ParticleUpdate = Adapter.GetParticleUpdateStack()->GetModuleFunctions();
+		if (ParticleSpawn.Num() == BaseParticleSpawnModuleCount && ParticleUpdate.Num() == BaseParticleUpdateModuleCount)
+		{
+			TestEqual(TEXT("Particle Spawn module 4 has no overrides"), ParticleSpawn[4]->GetInputOverrides().Num(), 0);
+			TestEqual(TEXT("Particle Update module 2 has no overrides"), ParticleUpdate[2]->GetInputOverrides().Num(), 0);
+
+			// A linked value names the parameter it reads.
+			const TArray<TSharedRef<FNiagaraStackFunctionInputOverrideMergeAdapter>>& LinkedOverrides = ParticleUpdate[0]->GetInputOverrides();
+			if (TestEqual(TEXT("Particle Update module 0 has one override"), LinkedOverrides.Num(), 1))
+			{
+				const TOptional<FNiagaraStackLinkedValueData> Linked = LinkedOverrides[0]->GetLinkedValueData();
+				if (TestTrue(TEXT("Particle Update module 0 override is a linked value"), Linked.IsSet()))
+				{
+					TestEqual(TEXT("Particle Update module 0 links Emitter.InheritanceLinkA"), Linked->LinkedParameterValue.GetName(), FName("Emitter.InheritanceLinkA"));
+				}
+				TestFalse(TEXT("Particle Update module 0 override is not a dynamic input"), LinkedOverrides[0]->GetDynamicValueFunction().IsValid());
+			}
+
+			// A data interface value is classified on the nested dynamic input's override.
+			const TArray<TSharedRef<FNiagaraStackFunctionInputOverrideMergeAdapter>>& CurveOverrides = ParticleUpdate[1]->GetInputOverrides();
+			if (TestEqual(TEXT("Particle Update module 1 has one override"), CurveOverrides.Num(), 1))
+			{
+				const TSharedPtr<FNiagaraStackFunctionMergeAdapter> FloatFromCurve = CurveOverrides[0]->GetDynamicValueFunction();
+				if (TestTrue(TEXT("Particle Update module 1 override is a dynamic input"), FloatFromCurve.IsValid()) &&
+					TestEqual(TEXT("FloatFromCurve has one override"), FloatFromCurve->GetInputOverrides().Num(), 1))
+				{
+					TestTrue(TEXT("FloatFromCurve override is a curve data interface value"), Cast<UNiagaraDataInterfaceCurve>(FloatFromCurve->GetInputOverrides()[0]->GetDataInterfaceValue()) != nullptr);
 				}
 			}
 		}
-		else
+	});
+
+	It("Diff same emitters", [this]()
+	{
+		// A diff against an exact copy reports nothing; anything else would make every unchanged child look edited.
+		UNiagaraEmitter* Base = Fixture->CreateBase();
+		UNiagaraEmitter* Copy = Fixture->Duplicate(*Base);
+		if (Fixture->IsValid() == false)
 		{
-			// Module isn't an assignment so a function script pointer check validates they are the same.
-			if (ModuleA->GetFunctionCallNode()->FunctionScript != ModuleB->GetFunctionCallNode()->FunctionScript)
+			return;
+		}
+		const FNiagaraEmitterDiffResults Results = Diff(Base, Copy);
+		TestStackDiffEmpty(TEXT("Emitter Spawn"), Results.EmitterSpawnDiffResults);
+		TestStackDiffEmpty(TEXT("Emitter Update"), Results.EmitterUpdateDiffResults);
+		TestStackDiffEmpty(TEXT("Particle Spawn"), Results.ParticleSpawnDiffResults);
+		TestStackDiffEmpty(TEXT("Particle Update"), Results.ParticleUpdateDiffResults);
+	});
+
+	It("Diff emitters with added modules", [this]()
+	{
+		// Added modules are reported per stack; base modules that an insertion shifts are reported as moved.
+		UNiagaraEmitter* Base = Fixture->CreateBase();
+		UNiagaraEmitter* Added = Fixture->Duplicate(*Base);
+		Fixture->ApplyAddedModules(*Added);
+		if (Fixture->IsValid() == false)
+		{
+			return;
+		}
+		const FNiagaraEmitterDiffResults Results = Diff(Base, Added);
+		TestStackDiff(TEXT("Emitter Spawn"), Results.EmitterSpawnDiffResults, { .AddedModules = 1 });
+		TestStackDiff(TEXT("Emitter Update"), Results.EmitterUpdateDiffResults, { .AddedModules = 2 });
+		TestStackDiff(TEXT("Particle Spawn"), Results.ParticleSpawnDiffResults, { .AddedModules = 3 });
+		// The insert before Update E shifts Update E and F; the three appended modules shift nothing.
+		TestStackDiff(TEXT("Particle Update"), Results.ParticleUpdateDiffResults, { .AddedModules = 4, .MovedModules = 2 });
+	});
+
+	It("Diff emitters with removed modules", [this]()
+	{
+		// Removed modules are reported per stack and untouched stacks stay empty.
+		UNiagaraEmitter* Base = Fixture->CreateBase();
+		UNiagaraEmitter* Removed = Fixture->Duplicate(*Base);
+		Fixture->ApplyRemovedModules(*Removed);
+		if (Fixture->IsValid() == false)
+		{
+			return;
+		}
+		const FNiagaraEmitterDiffResults Results = Diff(Base, Removed);
+		TestStackDiffEmpty(TEXT("Emitter Spawn"), Results.EmitterSpawnDiffResults);
+		TestStackDiff(TEXT("Emitter Update"), Results.EmitterUpdateDiffResults, { .RemovedModules = 1 });
+		TestStackDiffEmpty(TEXT("Particle Spawn"), Results.ParticleSpawnDiffResults);
+		TestStackDiff(TEXT("Particle Update"), Results.ParticleUpdateDiffResults, { .RemovedModules = 2 });
+	});
+
+	It("Diff emitters with moved modules", [this]()
+	{
+		// Moves are reported as base and other pairs, sorted by base index, including modules that only shifted.
+		UNiagaraEmitter* Base = Fixture->CreateBase();
+		UNiagaraEmitter* Moved = Fixture->Duplicate(*Base);
+		Fixture->ApplyMovedModules(*Moved);
+		if (Fixture->IsValid() == false)
+		{
+			return;
+		}
+		const FNiagaraEmitterDiffResults Results = Diff(Base, Moved);
+		TestStackDiffEmpty(TEXT("Emitter Spawn"), Results.EmitterSpawnDiffResults);
+		TestStackDiffEmpty(TEXT("Particle Spawn"), Results.ParticleSpawnDiffResults);
+
+		auto TestMovedPairs = [this](const TCHAR* StackName, const FNiagaraScriptStackDiffResults& StackDiff, const TArray<TPair<int32, int32>>& ExpectedPairs)
+		{
+			TestStackDiff(StackName, StackDiff, { .MovedModules = ExpectedPairs.Num() });
+			if (StackDiff.MovedBaseModules.Num() != ExpectedPairs.Num() || StackDiff.MovedOtherModules.Num() != ExpectedPairs.Num())
 			{
-				ErrorMessage = FString::Printf(TEXT("Modules at list index %i had different function scripts."), i);
-				return false;
+				return;
 			}
-		}
+			for (int32 Index = 0; Index < ExpectedPairs.Num(); ++Index)
+			{
+				TestEqual(FString::Printf(TEXT("%s: moved pair %d base index"), StackName, Index), StackDiff.MovedBaseModules[Index]->GetStackIndex(), ExpectedPairs[Index].Key);
+				TestEqual(FString::Printf(TEXT("%s: moved pair %d other index"), StackName, Index), StackDiff.MovedOtherModules[Index]->GetStackIndex(), ExpectedPairs[Index].Value);
+			}
+		};
+		// EmitterState, SpawnRate -> SpawnRate, EmitterState.
+		TestMovedPairs(TEXT("Emitter Update"), Results.EmitterUpdateDiffResults, { { 0, 1 }, { 1, 0 } });
+		// A B C D E F -> C B A F D E: A 0->2, C 2->0, D 3->4, E 4->5, F 5->3; B keeps index 1.
+		TestMovedPairs(TEXT("Particle Update"), Results.ParticleUpdateDiffResults, { { 0, 2 }, { 2, 0 }, { 3, 4 }, { 4, 5 }, { 5, 3 } });
+	});
 
-		FNiagaraScriptStackDiffResults FunctionInputDiffResults;
-		MergeManager->DiffFunctionInputs(ModuleA, ModuleB, FunctionInputDiffResults);
-		FString InputDiffErrorMessage;
-		if (CheckDiffResults(FunctionInputDiffResults, 0, 0, 0, 0, 0, 0, InputDiffErrorMessage) == false)
+	It("Diff emitters with changed input overrides", [this]()
+	{
+		// Override changes are classified as removed (reset to default), added (newly overridden) or modified (any change of value or kind).
+		UNiagaraEmitter* Base = Fixture->CreateBase();
+		UNiagaraEmitter* Changed = Fixture->Duplicate(*Base);
+		Fixture->ApplyChangedInputs(*Changed);
+		if (Fixture->IsValid() == false)
 		{
-			ErrorMessage = InputDiffErrorMessage;
-			return false;
+			return;
 		}
-	}
-	return true;
+		const FNiagaraEmitterDiffResults Results = Diff(Base, Changed);
+		TestStackDiffEmpty(TEXT("Emitter Spawn"), Results.EmitterSpawnDiffResults);
+		// Loop Duration reset to default; Loop Delay newly set.
+		TestStackDiff(TEXT("Emitter Update"), Results.EmitterUpdateDiffResults, { .RemovedOverrides = 1, .AddedOverrides = 1 });
+		// A local value changed; B switched dynamic input; C dynamic input to local value; D local value to dynamic input.
+		TestStackDiff(TEXT("Particle Spawn"), Results.ParticleSpawnDiffResults, { .ModifiedOverrides = 4 });
+		// A linked to another parameter; B's curve data interface changed.
+		TestStackDiff(TEXT("Particle Update"), Results.ParticleUpdateDiffResults, { .ModifiedOverrides = 2 });
+	});
+
+	It("Merge emitter with changed input overrides", [this]()
+	{
+		// Merging parent changes into a child keeps the child's override edits and applies the parent's other edits.
+		UNiagaraEmitter* Base = Fixture->CreateBase();
+		UNiagaraEmitter* NewSource = Fixture->Duplicate(*Base);
+		Fixture->ApplyNewSourceChanges(*NewSource);
+		UNiagaraEmitter* Instance = Fixture->Duplicate(*Base);
+		Fixture->ApplyChangedInputs(*Instance);
+		// The expected result is the new parent with the child's edits applied again; the parent's own modules keep their node ids.
+		UNiagaraEmitter* Expected = Fixture->Duplicate(*NewSource);
+		Fixture->ApplyChangedInputs(*Expected);
+		if (Fixture->IsValid() == false)
+		{
+			return;
+		}
+		if (UNiagaraEmitter* Merged = Merge(NewSource, Base, Instance))
+		{
+			const FNiagaraEmitterDiffResults Results = Diff(Merged, Expected);
+			TestStackDiffEmpty(TEXT("Merged vs expected, Emitter Spawn"), Results.EmitterSpawnDiffResults);
+			TestStackDiffEmpty(TEXT("Merged vs expected, Emitter Update"), Results.EmitterUpdateDiffResults);
+			TestStackDiffEmpty(TEXT("Merged vs expected, Particle Spawn"), Results.ParticleSpawnDiffResults);
+			TestStackDiffEmpty(TEXT("Merged vs expected, Particle Update"), Results.ParticleUpdateDiffResults);
+		}
+	});
+
+	It("Merge emitter with removed modules", [this]()
+	{
+		// Modules the child removed stay removed after merging parent changes.
+		UNiagaraEmitter* Base = Fixture->CreateBase();
+		UNiagaraEmitter* NewSource = Fixture->Duplicate(*Base);
+		Fixture->ApplyNewSourceChanges(*NewSource);
+		UNiagaraEmitter* Instance = Fixture->Duplicate(*Base);
+		Fixture->ApplyRemovedModules(*Instance);
+		// The expected result is the new parent with the child's edits applied again; the parent's own modules keep their node ids.
+		UNiagaraEmitter* Expected = Fixture->Duplicate(*NewSource);
+		Fixture->ApplyRemovedModules(*Expected);
+		if (Fixture->IsValid() == false)
+		{
+			return;
+		}
+		if (UNiagaraEmitter* Merged = Merge(NewSource, Base, Instance))
+		{
+			const FNiagaraEmitterDiffResults Results = Diff(Merged, Expected);
+			TestStackDiffEmpty(TEXT("Merged vs expected, Emitter Spawn"), Results.EmitterSpawnDiffResults);
+			TestStackDiffEmpty(TEXT("Merged vs expected, Emitter Update"), Results.EmitterUpdateDiffResults);
+			TestStackDiffEmpty(TEXT("Merged vs expected, Particle Spawn"), Results.ParticleSpawnDiffResults);
+			TestStackDiffEmpty(TEXT("Merged vs expected, Particle Update"), Results.ParticleUpdateDiffResults);
+		}
+	});
+
+	It("Merge emitter with added modules", [this]()
+	{
+		// Modules the child added survive the merge at their index with the same targets and inputs. They have different node ids from
+		// the independently added expected modules, so each stack diff lists them once as removed and once as added.
+		UNiagaraEmitter* Base = Fixture->CreateBase();
+		UNiagaraEmitter* NewSource = Fixture->Duplicate(*Base);
+		Fixture->ApplyNewSourceChanges(*NewSource);
+		UNiagaraEmitter* Instance = Fixture->Duplicate(*Base);
+		Fixture->ApplyAddedModules(*Instance);
+		// The expected result is the new parent with the child's edits applied again; the parent's own modules keep their node ids.
+		UNiagaraEmitter* Expected = Fixture->Duplicate(*NewSource);
+		Fixture->ApplyAddedModules(*Expected);
+		if (Fixture->IsValid() == false)
+		{
+			return;
+		}
+		if (UNiagaraEmitter* Merged = Merge(NewSource, Base, Instance))
+		{
+			const FNiagaraEmitterDiffResults Results = Diff(Merged, Expected);
+			TestStackDiff(TEXT("Merged vs expected, Emitter Spawn"), Results.EmitterSpawnDiffResults, { .RemovedModules = 1, .AddedModules = 1 });
+			TestModuleListsMatch(TEXT("Merged vs expected, Emitter Spawn"), Results.EmitterSpawnDiffResults.RemovedBaseModules, Results.EmitterSpawnDiffResults.AddedOtherModules);
+			TestStackDiff(TEXT("Merged vs expected, Emitter Update"), Results.EmitterUpdateDiffResults, { .RemovedModules = 2, .AddedModules = 2 });
+			TestModuleListsMatch(TEXT("Merged vs expected, Emitter Update"), Results.EmitterUpdateDiffResults.RemovedBaseModules, Results.EmitterUpdateDiffResults.AddedOtherModules);
+			TestStackDiff(TEXT("Merged vs expected, Particle Spawn"), Results.ParticleSpawnDiffResults, { .RemovedModules = 3, .AddedModules = 3 });
+			TestModuleListsMatch(TEXT("Merged vs expected, Particle Spawn"), Results.ParticleSpawnDiffResults.RemovedBaseModules, Results.ParticleSpawnDiffResults.AddedOtherModules);
+			TestStackDiff(TEXT("Merged vs expected, Particle Update"), Results.ParticleUpdateDiffResults, { .RemovedModules = 4, .AddedModules = 4 });
+			TestModuleListsMatch(TEXT("Merged vs expected, Particle Update"), Results.ParticleUpdateDiffResults.RemovedBaseModules, Results.ParticleUpdateDiffResults.AddedOtherModules);
+		}
+	});
+
+	It("Merge Emitter With Modified Duplicate Dynamic Inptus", [this]()
+	{
+		// One module uses the same dynamic input script on two inputs and the child changes each; the merge keeps each value on its own input.
+		UNiagaraEmitter* Base = Fixture->CreateBase(true);
+		UNiagaraEmitter* NewSource = Fixture->Duplicate(*Base);
+		Fixture->ApplyNewSourceChanges(*NewSource);
+		UNiagaraEmitter* Instance = Fixture->Duplicate(*Base);
+		Fixture->ApplyDuplicateDynamicInputChanges(*Instance);
+		// The expected result is the new parent with the child's edits applied again; the parent's own modules keep their node ids.
+		UNiagaraEmitter* Expected = Fixture->Duplicate(*NewSource);
+		Fixture->ApplyDuplicateDynamicInputChanges(*Expected);
+		if (Fixture->IsValid() == false)
+		{
+			return;
+		}
+		if (UNiagaraEmitter* Merged = Merge(NewSource, Base, Instance))
+		{
+			const FNiagaraEmitterDiffResults Results = Diff(Merged, Expected);
+			TestStackDiffEmpty(TEXT("Merged vs expected, Emitter Spawn"), Results.EmitterSpawnDiffResults);
+			TestStackDiffEmpty(TEXT("Merged vs expected, Emitter Update"), Results.EmitterUpdateDiffResults);
+			TestStackDiffEmpty(TEXT("Merged vs expected, Particle Spawn"), Results.ParticleSpawnDiffResults);
+			TestStackDiffEmpty(TEXT("Merged vs expected, Particle Update"), Results.ParticleUpdateDiffResults);
+
+			const FGuid ModuleId = Fixture->GetIds().UpdateDuplicateDynamicInputs;
+			const TOptional<float> MinimumA = Fixture->GetNestedLocalValue(*Merged, ENiagaraScriptUsage::ParticleUpdateScript, ModuleId, TEXT("Particles.InheritanceDuplicateA"), TEXT("Minimum"));
+			const TOptional<float> MinimumB = Fixture->GetNestedLocalValue(*Merged, ENiagaraScriptUsage::ParticleUpdateScript, ModuleId, TEXT("Particles.InheritanceDuplicateB"), TEXT("Minimum"));
+			TestEqual(TEXT("The merged first input keeps the child's Minimum"), MinimumA.Get(-1.0f), InstanceDuplicateMinimumA);
+			TestEqual(TEXT("The merged second input keeps the child's Minimum"), MinimumB.Get(-1.0f), InstanceDuplicateMinimumB);
+		}
+	});
 }
 
-/*
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraEditorCreateEmitterMergeAdapterTest, "Niagara.Editor.Inheritance.Create Emitter Merge Adapter", EAutomationTestFlags::EditorContext | EAutomationTestFlags::CriticalPriority | EAutomationTestFlags::EngineFilter)
-
-bool FNiagaraEditorCreateEmitterMergeAdapterTest::RunTest(const FString& Parameters)
-{
-	UNiagaraEmitter* TestEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestEmitter.TestEmitter"));
-	ASSERT_TRUE(TestEmitter != nullptr, TEXT("Could not load test emitter"));
-
-	FNiagaraEmitterMergeAdapter MergeAdapter(*TestEmitter);
-
-	// Emitter spawn
-	ASSERT_TRUE(MergeAdapter.GetEmitterSpawnStack().IsValid(), TEXT("Stack was invalid"));
-
-	TSharedPtr<FNiagaraScriptStackMergeAdapter> EmitterSpawnStackAdapter = MergeAdapter.GetEmitterSpawnStack();
-	ASSERT_TRUE(EmitterSpawnStackAdapter->GetModuleFunctions().Num() == 0, TEXT("Stack module count was wrong"));
-
-	// Emitter update
-	ASSERT_TRUE(MergeAdapter.GetEmitterUpdateStack().IsValid(), TEXT("Stack was invalid"));
-
-	TSharedPtr<FNiagaraScriptStackMergeAdapter> EmitterUpdateStackAdapter = MergeAdapter.GetEmitterUpdateStack();
-	ASSERT_TRUE(EmitterUpdateStackAdapter->GetModuleFunctions().Num() == 2, TEXT("Stack module count was wrong"));
-
-	TSharedPtr<FNiagaraStackFunctionMergeAdapter> EmitterLifetimeAdapter = EmitterUpdateStackAdapter->GetModuleFunctions()[0];
-	ASSERT_TRUE(EmitterLifetimeAdapter->GetFunctionCallNode() != nullptr, TEXT("Module function call node was null"));
-	ASSERT_TRUE(EmitterLifetimeAdapter->GetFunctionCallNode()->GetFunctionName() == TEXT("EmitterLifetime"), TEXT("Module function call was incorrect"));
-	ASSERT_TRUE(EmitterLifetimeAdapter->GetInputOverrides().Num() == 4, TEXT("Wrong number of input overrides"));
-
-	TSharedPtr<FNiagaraStackFunctionMergeAdapter> EmitterSpawnRateAdapter = EmitterUpdateStackAdapter->GetModuleFunctions()[1];
-	ASSERT_TRUE(EmitterSpawnRateAdapter->GetFunctionCallNode() != nullptr, TEXT("Module function call node was null"));
-	ASSERT_TRUE(EmitterSpawnRateAdapter->GetFunctionCallNode()->GetFunctionName() == TEXT("SpawnRate"), TEXT("Module function call was incorrect"));
-	ASSERT_TRUE(EmitterSpawnRateAdapter->GetInputOverrides().Num() == 1, TEXT("Module function had the wrong number of input overrides"));
-
-	TSharedPtr<FNiagaraStackFunctionInputOverrideMergeAdapter> EmitterSpawnRateSpawnRateInputAdapter = EmitterSpawnRateAdapter->GetInputOverrides()[0];
-	ASSERT_TRUE(EmitterSpawnRateSpawnRateInputAdapter->GetOverridePin() != nullptr, TEXT("Input override pin was null"));
-	ASSERT_TRUE(EmitterSpawnRateSpawnRateInputAdapter->GetOverrideNode() != nullptr, TEXT("Input override node was null"));
-	ASSERT_FALSE(EmitterSpawnRateSpawnRateInputAdapter->GetLocalValueString().IsSet(), TEXT("Input local value string was incorrect"));
-	ASSERT_FALSE(EmitterSpawnRateSpawnRateInputAdapter->GetLocalValueRapidIterationParameter().IsSet(), TEXT("Input local value rapid iteration parameter was incorrect"));
-	ASSERT_FALSE(EmitterSpawnRateSpawnRateInputAdapter->GetLinkedValueHandle().IsSet(), TEXT("Input linked value handle was incorrect"));
-	ASSERT_TRUE(EmitterSpawnRateSpawnRateInputAdapter->GetDataValueObject() == nullptr, TEXT("Input data value node was incorrect"));
-	ASSERT_TRUE(EmitterSpawnRateSpawnRateInputAdapter->GetDynamicValueFunction().IsValid(), TEXT("Input dynamic value function was incorrect"));
-
-	TSharedPtr<FNiagaraStackFunctionMergeAdapter> EmitterSpawnRateSpawnRateInputDynamicInputFunction = EmitterSpawnRateSpawnRateInputAdapter->GetDynamicValueFunction();
-	ASSERT_TRUE(EmitterSpawnRateSpawnRateInputDynamicInputFunction->GetFunctionCallNode() != nullptr, TEXT("Dynamic input function call node was null"));
-	ASSERT_TRUE(EmitterSpawnRateSpawnRateInputDynamicInputFunction->GetFunctionCallNode()->GetFunctionName() == TEXT("UniformRangedFloat001"), TEXT("Dynamic input function call was incorrect"));
-	ASSERT_TRUE(EmitterSpawnRateSpawnRateInputDynamicInputFunction->GetInputOverrides().Num() == 2, TEXT("Dynamic input function had the wrong number of input overrides"));
-
-	// Particle spawn
-	ASSERT_TRUE(MergeAdapter.GetParticleSpawnStack().IsValid(), TEXT("Stack was invalid"));
-
-	TSharedPtr<FNiagaraScriptStackMergeAdapter> ParticleSpawnStackAdapter = MergeAdapter.GetParticleSpawnStack();
-	ASSERT_TRUE(ParticleSpawnStackAdapter->GetModuleFunctions().Num() == 5, TEXT("Stack module count was wrong"));
-
-	// Particle update
-	ASSERT_TRUE(MergeAdapter.GetParticleUpdateStack().IsValid(), TEXT("Stack was invalid"));
-
-	TSharedPtr<FNiagaraScriptStackMergeAdapter> ParticleUpdateStackAdapter = MergeAdapter.GetParticleUpdateStack();
-	ASSERT_TRUE(ParticleUpdateStackAdapter->GetModuleFunctions().Num() == 6, TEXT("Stack module count was wrong"));
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraEditorDiffSameEmittersTest, "Niagara.Editor.Inheritance.Diff same emitters", EAutomationTestFlags::EditorContext | EAutomationTestFlags::CriticalPriority | EAutomationTestFlags::EngineFilter)
-
-bool FNiagaraEditorDiffSameEmittersTest::RunTest(const FString& Parameters)
-{
-	UNiagaraEmitter* TestEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestEmitter.TestEmitter"));
-	ASSERT_TRUE(TestEmitter != nullptr, TEXT("Could not load test emitter"));
-
-	UNiagaraEmitter* TestEmitterCopy = CastChecked<UNiagaraEmitter>(StaticDuplicateObject(TestEmitter, (UObject*)GetTransientPackage()));
-
-	FNiagaraEmitterDiffResults DiffResults = FNiagaraScriptMergeManager::Get()->DiffEmitters(*TestEmitter, *TestEmitterCopy);
-
-	ASSERT_TRUE(DiffResults.IsValid(), *FString::Printf(TEXT("Emitter diff failed.  Message: %s"), *DiffResults.GetErrorMessagesString()));
-
-	ASSERT_TRUE(DiffResults.EmitterSpawnDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-	ASSERT_TRUE(DiffResults.EmitterUpdateDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-	ASSERT_TRUE(DiffResults.ParticleSpawnDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-	ASSERT_TRUE(DiffResults.ParticleUpdateDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraEditorDiffEmittersWithAddedModulesTest, "Niagara.Editor.Inheritance.Diff emitters with added modules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::CriticalPriority | EAutomationTestFlags::EngineFilter)
-
-bool FNiagaraEditorDiffEmittersWithAddedModulesTest::RunTest(const FString& Parameters)
-{
-	UNiagaraEmitter* DefaultEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestEmitter.TestEmitter"));
-	ASSERT_TRUE(DefaultEmitter != nullptr, TEXT("Could not load default emitter"));
-	UNiagaraEmitter* EmitterWithAddedModules = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestAddedModules.TestAddedModules"));
-	ASSERT_TRUE(EmitterWithAddedModules != nullptr, TEXT("Could not load emitter with added modules"));
-
-	// Changes
-	//   Emitter Spawn
-	//     Added SetParticles.NewNiagaraFloat0
-	//   Emitter Update
-	//     Added SetParticles.NewNiagaraFloat1
-	//     Added SetParticles.NewNiagaraFloat2
-	//   Particle Spawn
-	//     Added SetParticles.NewNiagaraFloat3
-	//     Added SetParticles.NewNiagaraFloat4
-	//     Added SetParticles.NewNiagaraFloat5
-	//   Particle Update
-	//     Added SetParticles.NewNiagaraFloat6 (moved 6 -> 4)
-	//     Added SetParticles.NewNiagaraFloat7
-	//     Added SetParticles.NewNiagaraFloat8
-	//     Added SetParticles.NewNiagaraFloat9
-	FNiagaraEmitterDiffResults DiffResults = FNiagaraScriptMergeManager::Get()->DiffEmitters(*DefaultEmitter, *EmitterWithAddedModules);
-
-	ASSERT_TRUE(DiffResults.IsValid(), *FString::Printf(TEXT("Emitter diff failed.  Message: %s"), *DiffResults.GetErrorMessagesString()));
-
-	FString EmitterSpawnDiffErrors;
-	bool EmitterSpawnDiffMatches = CheckDiffResults(DiffResults.EmitterSpawnDiffResults, 0, 1, 0, 0, 0, 0, EmitterSpawnDiffErrors);
-	ASSERT_TRUE(EmitterSpawnDiffMatches, *FString::Printf(TEXT("Script stack diff was wrong.%s"), *EmitterSpawnDiffErrors));
-
-	FString EmitterUpdateDiffErrors;
-	bool EmitterUpdateDiffMatches = CheckDiffResults(DiffResults.EmitterUpdateDiffResults, 0, 2, 0, 0, 0, 0, EmitterUpdateDiffErrors);
-	ASSERT_TRUE(EmitterUpdateDiffMatches, *FString::Printf(TEXT("Script stack diff was wrong.%s"), *EmitterUpdateDiffErrors));
-
-	FString ParticleSpawnDiffErrors;
-	bool ParticleSpawnDiffMatches = CheckDiffResults(DiffResults.ParticleSpawnDiffResults, 0, 3, 0, 0, 0, 0, ParticleSpawnDiffErrors);
-	ASSERT_TRUE(ParticleSpawnDiffMatches, *FString::Printf(TEXT("Script stack diff was wrong.%s"), *ParticleSpawnDiffErrors));
-
-	FString ParticleUpdateDiffErrors;
-	bool ParticleUpdateDiffMatches = CheckDiffResults(DiffResults.ParticleUpdateDiffResults, 0, 4, 2, 0, 0, 0, ParticleUpdateDiffErrors);
-	ASSERT_TRUE(ParticleUpdateDiffMatches, *FString::Printf(TEXT("Script stack diff was wrong.%s"), *ParticleUpdateDiffErrors));
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraEditorDiffEmittersWithRemovedModulesTest, "Niagara.Editor.Inheritance.Diff emitters with removed modules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::CriticalPriority | EAutomationTestFlags::EngineFilter)
-
-bool FNiagaraEditorDiffEmittersWithRemovedModulesTest::RunTest(const FString& Parameters)
-{
-	UNiagaraEmitter* DefaultEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestEmitter.TestEmitter"));
-	ASSERT_TRUE(DefaultEmitter != nullptr, TEXT("Could not load default emitter"));
-	UNiagaraEmitter* EmitterWithRemovedModules = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestRemovedModules.TestRemovedModules"));
-	ASSERT_TRUE(EmitterWithRemovedModules != nullptr, TEXT("Could not load emitter with removed modules"));
-
-	// Changes
-	// Remove EmitterUpdate->SpawnRate
-	// Remove ParticleUpdate->ApplyVelocity
-	// Remove ParticleUpdate->ScaleSizeByVelocity
-	FNiagaraEmitterDiffResults DiffResults = FNiagaraScriptMergeManager::Get()->DiffEmitters(*DefaultEmitter, *EmitterWithRemovedModules);
-
-	ASSERT_TRUE(DiffResults.IsValid(), *FString::Printf(TEXT("Emitter diff failed.  Message: %s"), *DiffResults.GetErrorMessagesString()));
-
-	ASSERT_TRUE(DiffResults.EmitterSpawnDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-
-	FString EmitterUpdateDiffErrors;
-	bool EmitterUpdateDiffMatches = CheckDiffResults(DiffResults.EmitterUpdateDiffResults, 1, 0, 0, 0, 0, 0, EmitterUpdateDiffErrors);
-	ASSERT_TRUE(EmitterUpdateDiffMatches, *FString::Printf(TEXT("Script stack diff was wrong.%s"), *EmitterUpdateDiffErrors));
-
-	ASSERT_TRUE(DiffResults.ParticleSpawnDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-
-	FString ParticleUpdateDiffErrors;
-	bool ParticleUpdateDiffMatches = CheckDiffResults(DiffResults.ParticleUpdateDiffResults, 2, 0, 0, 0, 0, 0, ParticleUpdateDiffErrors);
-	ASSERT_TRUE(ParticleUpdateDiffMatches, *FString::Printf(TEXT("Script stack diff was wrong.%s"), *ParticleUpdateDiffErrors));
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraEditorDiffEmittersWithMovedModulesTest, "Niagara.Editor.Inheritance.Diff emitters with moved modules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::CriticalPriority | EAutomationTestFlags::EngineFilter)
-
-bool FNiagaraEditorDiffEmittersWithMovedModulesTest::RunTest(const FString& Parameters)
-{
-	UNiagaraEmitter* DefaultEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestEmitter.TestEmitter"));
-	ASSERT_TRUE(DefaultEmitter != nullptr, TEXT("Could not load default emitter"));
-	UNiagaraEmitter* EmitterWithMovedModules = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestMovedModules.TestMovedModules"));
-	ASSERT_TRUE(EmitterWithMovedModules != nullptr, TEXT("Could not load emitter with Moved modules"));
-
-	// Changes
-	// Emitter Update
-	//   Move SpawnRate 1 -> 0
-	//   Move EmitterLifetime 0 -> 1 (side effect)
-	// Particle Update
-	//   Move AnimatedColor 2 -> 0 (swap)
-	//   Move Lifetime to index 0 -> 2 (swap)
-	//   Move SclaeSizeByVelocty 5 -> 3
-	//   Move ApplyAcceleration to index 3 -> 4 (side effect)
-	//   Move ApplyVelocity to index 4 -> 5 (side effect)
-	FNiagaraEmitterDiffResults DiffResults = FNiagaraScriptMergeManager::Get()->DiffEmitters(*DefaultEmitter, *EmitterWithMovedModules);
-
-	ASSERT_TRUE(DiffResults.IsValid(), *FString::Printf(TEXT("Emitter diff failed.  Message: %s"), *DiffResults.GetErrorMessagesString()));
-
-	ASSERT_TRUE(DiffResults.EmitterSpawnDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-
-	FString EmitterUpdateDiffErrors;
-	bool EmitterUpdateDiffMatches = CheckDiffResults(DiffResults.EmitterUpdateDiffResults, 0, 0, 2, 0, 0, 0, EmitterUpdateDiffErrors);
-	ASSERT_TRUE(EmitterUpdateDiffMatches, *FString::Printf(TEXT("Script stack diff was wrong.%s"), *EmitterUpdateDiffErrors));
-	ASSERT_TRUE(DiffResults.EmitterUpdateDiffResults.MovedBaseModules[0]->GetStackIndex() == 0, TEXT("Diff results moved module indices were wrong."));
-	ASSERT_TRUE(DiffResults.EmitterUpdateDiffResults.MovedOtherModules[0]->GetStackIndex() == 1, TEXT("Diff results moved module indices were wrong."));
-	ASSERT_TRUE(DiffResults.EmitterUpdateDiffResults.MovedBaseModules[1]->GetStackIndex() == 1, TEXT("Diff results moved module indices were wrong."));
-	ASSERT_TRUE(DiffResults.EmitterUpdateDiffResults.MovedOtherModules[1]->GetStackIndex() == 0, TEXT("Diff results moved module indices were wrong."));
-
-	ASSERT_TRUE(DiffResults.ParticleSpawnDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-
-	FString ParticleUpdateDiffErrors;
-	bool ParticleUpdateDiffMatches = CheckDiffResults(DiffResults.ParticleUpdateDiffResults, 0, 0, 5, 0, 0, 0, ParticleUpdateDiffErrors);
-	ASSERT_TRUE(ParticleUpdateDiffMatches, *FString::Printf(TEXT("Script stack diff was wrong.%s"), *ParticleUpdateDiffErrors));
-	ASSERT_TRUE(DiffResults.ParticleUpdateDiffResults.MovedBaseModules[0]->GetStackIndex() == 0, TEXT("Diff results moved module indices were wrong."));
-	ASSERT_TRUE(DiffResults.ParticleUpdateDiffResults.MovedOtherModules[0]->GetStackIndex() == 2, TEXT("Diff results moved module indices were wrong."));
-	ASSERT_TRUE(DiffResults.ParticleUpdateDiffResults.MovedBaseModules[1]->GetStackIndex() == 2, TEXT("Diff results moved module indices were wrong."));
-	ASSERT_TRUE(DiffResults.ParticleUpdateDiffResults.MovedOtherModules[1]->GetStackIndex() == 0, TEXT("Diff results moved module indices were wrong."));
-	ASSERT_TRUE(DiffResults.ParticleUpdateDiffResults.MovedBaseModules[2]->GetStackIndex() == 3, TEXT("Diff results moved module indices were wrong."));
-	ASSERT_TRUE(DiffResults.ParticleUpdateDiffResults.MovedOtherModules[2]->GetStackIndex() == 4, TEXT("Diff results moved module indices were wrong."));
-	ASSERT_TRUE(DiffResults.ParticleUpdateDiffResults.MovedBaseModules[3]->GetStackIndex() == 4, TEXT("Diff results moved module indices were wrong."));
-	ASSERT_TRUE(DiffResults.ParticleUpdateDiffResults.MovedOtherModules[3]->GetStackIndex() == 5, TEXT("Diff results moved module indices were wrong."));
-	ASSERT_TRUE(DiffResults.ParticleUpdateDiffResults.MovedBaseModules[4]->GetStackIndex() == 5, TEXT("Diff results moved module indices were wrong."));
-	ASSERT_TRUE(DiffResults.ParticleUpdateDiffResults.MovedOtherModules[4]->GetStackIndex() == 3, TEXT("Diff results moved module indices were wrong."));
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraEditorDiffEmittersWithChangedInputOverridesTest, "Niagara.Editor.Inheritance.Diff emitters with changed input overrides", EAutomationTestFlags::EditorContext | EAutomationTestFlags::CriticalPriority | EAutomationTestFlags::EngineFilter)
-
-bool FNiagaraEditorDiffEmittersWithChangedInputOverridesTest::RunTest(const FString& Parameters)
-{
-	UNiagaraEmitter* DefaultEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestEmitter.TestEmitter"));
-	ASSERT_TRUE(DefaultEmitter != nullptr, TEXT("Could not load default emitter"));
-	UNiagaraEmitter* EmitterWithChangedInputs = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestChangedInputs.TestChangedInputs"));
-	ASSERT_TRUE(EmitterWithChangedInputs != nullptr, TEXT("Could not load emitter with changed input overrides."));
-
-	FNiagaraEmitterDiffResults DiffResults = FNiagaraScriptMergeManager::Get()->DiffEmitters(*DefaultEmitter, *EmitterWithChangedInputs);
-
-	ASSERT_TRUE(DiffResults.IsValid(), *FString::Printf(TEXT("Emitter diff failed.  Message: %s"), *DiffResults.GetErrorMessagesString()));
-
-	FString EmitterUpdateDiffErrors;
-	// EmitterLifetime->DelayFirstLoopOnly - Reset to default - 1 removed input override.
-	// EmitterLifetime->DurationRecalcEachLoop - Change local value - 1 added input override.
-	bool EmitterUpdateDiffMatches = CheckDiffResults(DiffResults.EmitterUpdateDiffResults, 0, 0, 0, 1, 1, 0, EmitterUpdateDiffErrors);
-	ASSERT_TRUE(EmitterUpdateDiffMatches, *FString::Printf(TEXT("Script stack diff was wrong.%s"), *EmitterUpdateDiffErrors));
-
-	FString ParticleSpawnDiffErrors;
-	// BoxLocation->BoxSize - Change local value (20) - 1 modified input override
-	// SetParticles.Lifetime->Input - Change to different dynamic input (mod) - 1 modified input override
-	// SetParticles.SpriteSize - Remove dynamic input (ranged float) - 1 modified input override
-	// SetParticles.SpriteRotation->Value - Change To Dynamic Input (ranged float) - 1 modified input override
-	bool ParticleSpawnDiffMatches = CheckDiffResults(DiffResults.ParticleSpawnDiffResults, 0, 0, 0, 0, 0, 4, ParticleSpawnDiffErrors);
-	ASSERT_TRUE(ParticleSpawnDiffMatches, *FString::Printf(TEXT("Script stack diff was wrong.%s"), *ParticleSpawnDiffErrors));
-
-	// Lifetime->Lifetime - Change linked parameter handle - 1 modified input override
-	// AnimatedColor->Animation - Change curve value - 1 modified input override
-	FString ParticleUpdateDiffErrors;
-	bool ParticleUpdateDiffMatches = CheckDiffResults(DiffResults.ParticleUpdateDiffResults, 0, 0, 0, 0, 0, 2, ParticleUpdateDiffErrors);
-	ASSERT_TRUE(ParticleUpdateDiffMatches, *FString::Printf(TEXT("Script stack diff was wrong.%s"), *ParticleUpdateDiffErrors));
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraEditorMergeEmitterWithChangedInputOverridesTest, "Niagara.Editor.Inheritance.Merge emitter with changed input overrides", EAutomationTestFlags::EditorContext | EAutomationTestFlags::CriticalPriority | EAutomationTestFlags::EngineFilter)
-
-bool FNiagaraEditorMergeEmitterWithChangedInputOverridesTest::RunTest(const FString& Parameters)
-{
-	TSharedRef<FNiagaraScriptMergeManager> MergeManager = FNiagaraScriptMergeManager::Get();
-
-	// Changes to source
-	//   Emitter Update
-	//	   EmitterLifetime->NextLoopDuration - Changed to 3
-	//   Particle Spawn
-	//     SetParticles.SpriteSize->Input->Minimum - changed to 10
-	//	   SetParticles.SpriteRotation - removed.
-	//	   UniformDistributionColor - Added and moved up 2 spaces.
-	// Changes to instance
-	//   Emitter Update
-	//     EmitterLifetime->DelayFirstLoopOnly - Reset to default - 1 removed input override.
-	//     EmitterLifetime->DurationRecalcEachLoop - Change local value - 1 added input override.
-	//    Particle Spawn
-	//      BoxLocation->BoxSize - Change local value (20) - 1 modified input override
-	//      SetParticles.Lifetime->Input - Change to different dynamic input (mod) - 1 modified input override
-	//      SetParticles.SpriteSize - Remove dynamic input (ranged float) - 1 modified input override
-	//      SetParticles.SpriteRotation->Value - Change To Dynamic Input (ranged float) - 1 modified input override
-	//   Particle Update
-	//     Lifetime->Lifetime - Change linked parameter handle - 1 modified input override
-	//     AnimatedColor->Animation - Change curve value - 1 modified input override
-	UNiagaraEmitter* DefaultEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestEmitter.TestEmitter"));
-	ASSERT_TRUE(DefaultEmitter != nullptr, TEXT("Could not load default emitter"));
-	UNiagaraEmitter* EmitterWithChangedInputs = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestChangedInputs.TestChangedInputs"));
-	ASSERT_TRUE(EmitterWithChangedInputs != nullptr, TEXT("Could not load emitter with changed input overrides."));
-	UNiagaraEmitter* MergeSourceEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestMergeSource.TestMergeSource"));
-	ASSERT_TRUE(MergeSourceEmitter != nullptr, TEXT("Could not load emitter with changed input overrides merge source."));
-	UNiagaraEmitter* MergeTargetEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestMergeTarget.TestMergeTarget"));
-	ASSERT_TRUE(MergeTargetEmitter != nullptr, TEXT("Could not load emitter with changed input overrides merge target."));
-
-	INiagaraModule::FMergeEmitterResults MergeResults = MergeManager->MergeEmitter(*MergeSourceEmitter, *DefaultEmitter, *EmitterWithChangedInputs);
-
-	ASSERT_TRUE(MergeResults.bSucceeded, *FString::Printf(TEXT("Merge failed.  Message: %s"), *MergeResults.GetErrorMessagesString()));
-	ASSERT_TRUE(MergeResults.bModifiedGraph, TEXT("Merge reported success, but reported that the graph wasn't modified."));
-
-	FNiagaraEmitterDiffResults MergedEmitterDiffResults = MergeManager->DiffEmitters(*MergeResults.MergedInstance, *MergeTargetEmitter);
-
-	ASSERT_TRUE(MergedEmitterDiffResults.EmitterSpawnDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-	ASSERT_TRUE(MergedEmitterDiffResults.EmitterUpdateDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-	ASSERT_TRUE(MergedEmitterDiffResults.ParticleSpawnDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-	ASSERT_TRUE(MergedEmitterDiffResults.ParticleUpdateDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraEditorMergeEmitterWithRemovedModulesTest, "Niagara.Editor.Inheritance.Merge emitter with removed modules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::CriticalPriority | EAutomationTestFlags::EngineFilter)
-
-bool FNiagaraEditorMergeEmitterWithRemovedModulesTest::RunTest(const FString& Parameters)
-{
-	TSharedRef<FNiagaraScriptMergeManager> MergeManager = FNiagaraScriptMergeManager::Get();
-
-	// Changes to source
-	//   Emitter Update
-	//	   EmitterLifetime->NextLoopDuration - Changed to 3
-	//   Particle Spawn
-	//     SetParticles.SpriteSize->Input->Minimum - changed to 10
-	//	   SetParticles.SpriteRotation - removed.
-	//	   UniformDistributionColor - Added and moved up 2 spaces.
-	// Changes to instance
-	//   Emitter Update
-	//     Remove SpawnRate
-	//   Particle Update
-	//     Remove ApplyVelocity
-	//     Remove ScaleSizeByVelocity
-	UNiagaraEmitter* DefaultEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestEmitter.TestEmitter"));
-	ASSERT_TRUE(DefaultEmitter != nullptr, TEXT("Could not load default emitter"));
-	UNiagaraEmitter* EmitterWithRemovedModules = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestRemovedModules.TestRemovedModules"));
-	ASSERT_TRUE(EmitterWithRemovedModules != nullptr, TEXT("Could not load emitter with removed modules."));
-	UNiagaraEmitter* MergeSourceEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestMergeSource.TestMergeSource"));
-	ASSERT_TRUE(MergeSourceEmitter != nullptr, TEXT("Could not load emitter with removed modules merge source."));
-	UNiagaraEmitter* MergeTargetEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("RemovedModulesMergeTarget.RemovedModulesMergeTarget"));
-	ASSERT_TRUE(MergeTargetEmitter != nullptr, TEXT("Could not load emitter with removed modules merge target."));
-
-	INiagaraModule::FMergeEmitterResults MergeResults = MergeManager->MergeEmitter(*MergeSourceEmitter, *DefaultEmitter, *EmitterWithRemovedModules);
-
-	ASSERT_TRUE(MergeResults.bSucceeded, *FString::Printf(TEXT("Merge failed.  Message: %s"), *MergeResults.GetErrorMessagesString()));
-	ASSERT_TRUE(MergeResults.bModifiedGraph, TEXT("Merge reported success, but reported that the graph wasn't modified."));
-
-	FNiagaraEmitterDiffResults MergedEmitterDiffResults = MergeManager->DiffEmitters(*MergeResults.MergedInstance, *MergeTargetEmitter);
-
-	ASSERT_TRUE(MergedEmitterDiffResults.EmitterSpawnDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-	ASSERT_TRUE(MergedEmitterDiffResults.EmitterUpdateDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-	ASSERT_TRUE(MergedEmitterDiffResults.ParticleSpawnDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-	ASSERT_TRUE(MergedEmitterDiffResults.ParticleUpdateDiffResults.IsEmpty(), TEXT("Script stack diff results weren't empty"));
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraEditorMergeEmitterWithAddedModulesTest, "Niagara.Editor.Inheritance.Merge emitter with added modules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::CriticalPriority | EAutomationTestFlags::EngineFilter)
-
-bool FNiagaraEditorMergeEmitterWithAddedModulesTest::RunTest(const FString& Parameters)
-{
-	TSharedRef<FNiagaraScriptMergeManager> MergeManager = FNiagaraScriptMergeManager::Get();
-
-	// Changes to source
-	//   Emitter Update
-	//	   EmitterLifetime->NextLoopDuration - Changed to 3
-	//   Particle Spawn
-	//     SetParticles.SpriteSize->Input->Minimum - changed to 10
-	//	   SetParticles.SpriteRotation - removed.
-	//	   UniformDistributionColor - Added and moved up 2 spaces.
-	// Changes to instance
-	//   Emitter Spawn
-	//     Added SetParticles.NewNiagaraFloat0
-	//   Emitter Update
-	//     Added SetParticles.NewNiagaraFloat1
-	//     Added SetParticles.NewNiagaraFloat2
-	//   Particle Spawn
-	//     Added SetParticles.NewNiagaraFloat3
-	//     Added SetParticles.NewNiagaraFloat4
-	//     Added SetParticles.NewNiagaraFloat5
-	//   Particle Update
-	//     Added SetParticles.NewNiagaraFloat6 (moved 6 -> 4)
-	//     Added SetParticles.NewNiagaraFloat7
-	//     Added SetParticles.NewNiagaraFloat8
-	//     Added SetParticles.NewNiagaraFloat9
-	UNiagaraEmitter* DefaultEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestEmitter.TestEmitter"));
-	ASSERT_TRUE(DefaultEmitter != nullptr, TEXT("Could not load default emitter"));
-	UNiagaraEmitter* EmitterWithAddedModules = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestAddedModules.TestAddedModules"));
-	ASSERT_TRUE(EmitterWithAddedModules != nullptr, TEXT("Could not load emitter with added modules."));
-	UNiagaraEmitter* MergeSourceEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("TestMergeSource.TestMergeSource"));
-	ASSERT_TRUE(MergeSourceEmitter != nullptr, TEXT("Could not load emitter with added modules merge source."));
-	UNiagaraEmitter* MergeTargetEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / TEXT("AddedModulesMergeTarget.AddedModulesMergeTarget"));
-	ASSERT_TRUE(MergeTargetEmitter != nullptr, TEXT("Could not load emitter with added modules merge target."));
-
-	INiagaraModule::FMergeEmitterResults MergeResults = MergeManager->MergeEmitter(*MergeSourceEmitter, *DefaultEmitter, *EmitterWithAddedModules);
-
-	ASSERT_TRUE(MergeResults.bSucceeded, *FString::Printf(TEXT("Merge failed.  Message: %s"), *MergeResults.GetErrorMessagesString()));
-	ASSERT_TRUE(MergeResults.bModifiedGraph, TEXT("Merge reported success, but reported that the graph wasn't modified."));
-
-	FNiagaraEmitterDiffResults MergedEmitterDiffResults = MergeManager->DiffEmitters(*MergeResults.MergedInstance, *MergeTargetEmitter);
-
-	// We don't end up with an empty diff here because the Guids for the added modules in the instance and target won't
-	// match.  Instead we verify that they are at the correct index and the correct nodes.
-	
-	// Emitter Spawn
-	FString EmitterSpawnDiffErrors;
-	bool EmitterSpawnDiffMatches = CheckDiffResults(MergedEmitterDiffResults.EmitterSpawnDiffResults, 1, 1, 0, 0, 0, 0, EmitterSpawnDiffErrors);
-	ASSERT_TRUE(EmitterSpawnDiffMatches, *FString::Printf(TEXT("Script stack diff was wrong.%s"), *EmitterSpawnDiffErrors));
-
-	FString EmitterSpawnModuleListErrors;
-	bool EmitterSpawnModuleListsMatch = CheckModuleListsMatch(
-		MergedEmitterDiffResults.EmitterSpawnDiffResults.RemovedBaseModules, MergedEmitterDiffResults.EmitterSpawnDiffResults.AddedOtherModules,
-		EmitterSpawnModuleListErrors);
-	ASSERT_TRUE(EmitterSpawnModuleListsMatch, *FString::Printf(TEXT("Added and removed module lists were different: %s"), *EmitterSpawnModuleListErrors));
-
-	// Emitter Update
-	FString EmitterUpdateDiffErrors;
-	bool EmitterUpdateDiffMatches = CheckDiffResults(MergedEmitterDiffResults.EmitterUpdateDiffResults, 2, 2, 0, 0, 0, 0, EmitterUpdateDiffErrors);
-	ASSERT_TRUE(EmitterUpdateDiffMatches, *FString::Printf(TEXT("Script stack diff was wrong.%s"), *EmitterUpdateDiffErrors));
-
-	FString EmitterUpdateModuleListErrors;
-	bool EmitterUpdateModuleListsMatch = CheckModuleListsMatch(
-		MergedEmitterDiffResults.EmitterUpdateDiffResults.RemovedBaseModules, MergedEmitterDiffResults.EmitterUpdateDiffResults.AddedOtherModules,
-		EmitterUpdateModuleListErrors);
-	ASSERT_TRUE(EmitterUpdateModuleListsMatch, *FString::Printf(TEXT("Added and removed module lists were different: %s"), *EmitterUpdateModuleListErrors));
-
-	// Particle Spawn
-	FString ParticleSpawnDiffErrors;
-	bool ParticleSpawnDiffMatches = CheckDiffResults(MergedEmitterDiffResults.ParticleSpawnDiffResults, 3, 3, 0, 0, 0, 0, ParticleSpawnDiffErrors);
-	ASSERT_TRUE(ParticleSpawnDiffMatches, *FString::Printf(TEXT("Script stack diff was wrong.%s"), *ParticleSpawnDiffErrors));
-
-	FString ParticleSpawnModuleListErrors;
-	bool ParticleSpawnModuleListsMatch = CheckModuleListsMatch(
-		MergedEmitterDiffResults.ParticleSpawnDiffResults.RemovedBaseModules, MergedEmitterDiffResults.ParticleSpawnDiffResults.AddedOtherModules,
-		ParticleSpawnModuleListErrors);
-	ASSERT_TRUE(ParticleSpawnModuleListsMatch, *FString::Printf(TEXT("Added and removed module lists were different: %s"), *ParticleSpawnModuleListErrors));
-
-	// Particle Update
-	FString ParticleUpdateDiffErrors;
-	bool ParticleUpdateDiffMatches = CheckDiffResults(MergedEmitterDiffResults.ParticleUpdateDiffResults, 4, 4, 0, 0, 0, 0, ParticleUpdateDiffErrors);
-	ASSERT_TRUE(ParticleUpdateDiffMatches, *FString::Printf(TEXT("Script stack diff was wrong.%s"), *ParticleUpdateDiffErrors));
-
-	FString ParticleUpdateModuleListErrors;
-	bool ParticleUpdateModuleListsMatch = CheckModuleListsMatch(
-		MergedEmitterDiffResults.ParticleUpdateDiffResults.RemovedBaseModules, MergedEmitterDiffResults.ParticleUpdateDiffResults.AddedOtherModules,
-		ParticleUpdateModuleListErrors);
-	ASSERT_TRUE(ParticleUpdateModuleListsMatch, *FString::Printf(TEXT("Added and removed module lists were different: %s"), *ParticleUpdateModuleListErrors));
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraEditorMergeEmitterWithModifiedDuplicateDynamicInptus, "Niagara.Editor.Inheritance.Merge Emitter With Modified Duplicate Dynamic Inptus", EAutomationTestFlags::EditorContext | EAutomationTestFlags::CriticalPriority | EAutomationTestFlags::EngineFilter)
-
-bool FNiagaraEditorMergeEmitterWithModifiedDuplicateDynamicInptus::RunTest(const FString& Parameters)
-{
-	TSharedRef<FNiagaraScriptMergeManager> MergeManager = FNiagaraScriptMergeManager::Get();
-
-	FString SubDirectory = "ModifiedDuplicateDynamicInputs";
-
-	UNiagaraEmitter* OriginalSourceEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / SubDirectory / TEXT("OriginalSource.OriginalSource"));
-	ASSERT_TRUE(OriginalSourceEmitter != nullptr, TEXT("Could not load original source emitter"));
-
-	UNiagaraEmitter* InstanceEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / SubDirectory / TEXT("Instance.Instance"));
-	ASSERT_TRUE(InstanceEmitter != nullptr, TEXT("Could not load instance emitter"));
-
-	UNiagaraEmitter* NewSourceEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / SubDirectory / TEXT("NewSource.NewSource"));
-	ASSERT_TRUE(NewSourceEmitter != nullptr, TEXT("Could not load new source emitter"));
-
-	UNiagaraEmitter* MergedEmitter = FNiagaraEditorTestUtilities::LoadEmitter(TestDataRoot / SubDirectory / TEXT("Merged.Merged"));
-	ASSERT_TRUE(MergedEmitter != nullptr, TEXT("Could not load new source emitter"));
-
-	INiagaraModule::FMergeEmitterResults MergeResults = MergeManager->MergeEmitter(*NewSourceEmitter, *OriginalSourceEmitter, *InstanceEmitter);
-	ASSERT_TRUE(MergeResults.bSucceeded, *FString::Printf(TEXT("Merge failed.  Message: %s"), *MergeResults.GetErrorMessagesString()));
-	ASSERT_TRUE(MergeResults.bModifiedGraph, TEXT("Merge reported success, but reported that the graph wasn't modified."));
-
-	FNiagaraEmitterDiffResults MergedEmitterDiffResults = MergeManager->DiffEmitters(*MergeResults.MergedInstance, *MergedEmitter);
-	ASSERT_TRUE(MergedEmitterDiffResults.IsEmpty(), TEXT("Actual merged emitter was different from the expected merged emitter"));
-
-	return true;
-}
-*/
-
-
-
-
-
+#endif // WITH_DEV_AUTOMATION_TESTS

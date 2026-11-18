@@ -1,81 +1,144 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraStackViewModelTests.h"
-#include "ViewModels/NiagaraSystemViewModel.h"
-#include "ViewModels/NiagaraEmitterHandleViewModel.h"
-#include "ViewModels/NiagaraEmitterViewModel.h"
-#include "ViewModels/Stack/NiagaraStackViewModel.h"
-#include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
-#include "ViewModels/Stack/NiagaraStackRoot.h"
-#include "ViewModels/Stack/NiagaraStackScriptItemGroup.h"
-#include "ViewModels/Stack/NiagaraStackModuleItem.h"
-#include "ViewModels/Stack/NiagaraStackValueCollection.h"
-#include "ViewModels/Stack/NiagaraStackFunctionInput.h"
-#include "NiagaraNodeFunctionCall.h"
-#include "NiagaraEditorTestUtilities.h"
-
 #include "Misc/AutomationTest.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
 
-/*
-UNiagaraStackViewModel* CreateStackViewModelForEmitter(UNiagaraEmitter* Emitter)
+#include "Editor.h"
+#include "Editor/TransBuffer.h"
+#include "Internationalization/Text.h"
+#include "NiagaraEditorTestUtilities.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraGraph.h"
+#include "NiagaraNodeAssignment.h"
+#include "NiagaraNodeFunctionCall.h"
+#include "NiagaraNodeOutput.h"
+#include "NiagaraScriptSource.h"
+#include "NiagaraSystem.h"
+#include "UObject/StrongObjectPtr.h"
+#include "ViewModels/NiagaraEmitterHandleViewModel.h"
+#include "ViewModels/NiagaraEmitterViewModel.h"
+#include "ViewModels/NiagaraSystemViewModel.h"
+#include "ViewModels/Stack/NiagaraStackFunctionInput.h"
+#include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
+#include "ViewModels/Stack/NiagaraStackModuleItem.h"
+#include "ViewModels/Stack/NiagaraStackScriptItemGroup.h"
+#include "ViewModels/Stack/NiagaraStackViewModel.h"
+#include "ViewModels/Stack/INiagaraStackItemGroupAddUtilities.h"
+
+BEGIN_DEFINE_SPEC(FNiagaraStackViewModelSpec, "Niagara.Editor.StackViewModel", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel;
+	TStrongObjectPtr<UTransactor> OriginalTransactor;
+	TStrongObjectPtr<UTransBuffer> Transactions;
+END_DEFINE_SPEC(FNiagaraStackViewModelSpec)
+
+void FNiagaraStackViewModelSpec::Define()
 {
-	TSharedRef<FNiagaraSystemViewModel> SystemViewModel = FNiagaraEditorTestUtilities::CreateTestSystemViewModelForEmitter(Emitter);
-	TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = SystemViewModel->GetEmitterHandleViewModels()[0];
-	UNiagaraStackViewModel* StackViewModel = NewObject<UNiagaraStackViewModel>();
-	StackViewModel->Initialize(SystemViewModel, EmitterHandleViewModel);
-	return StackViewModel;
+	BeforeEach([this]()
+	{
+		// Graph edits open transactions; a private buffer keeps them out of the editor's undo history.
+		OriginalTransactor.Reset(GEditor->Trans.Get());
+		Transactions.Reset(CastChecked<UTransBuffer>(GEditor->CreateTrans()));
+		GEditor->Trans = Transactions.Get();
+		UNiagaraSystem* System = FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
+		FNiagaraSystemViewModelOptions Options;
+		Options.bCanAutoCompile = false;
+		Options.bCanSimulate = false;
+		Options.bCompileForEdit = false;
+		SystemViewModel = MakeShared<FNiagaraSystemViewModel>();
+		SystemViewModel->Initialize(*System, Options);
+	});
+
+	AfterEach([this]()
+	{
+		if (SystemViewModel.IsValid())
+		{
+			SystemViewModel->GetSystem().KillAllActiveCompilations();
+			SystemViewModel->Cleanup();
+		}
+		SystemViewModel.Reset();
+		GEditor->Trans = OriginalTransactor.Get();
+		Transactions.Reset();
+		OriginalTransactor.Reset();
+	});
+
+	It("Add Parameter Modules", [this]()
+	{
+		// Parameter (set) modules added to an emitter stack must appear in that stack's group as module items, each exposing an input
+		// for the parameter it assigns, or users cannot see or edit them.
+		TSharedRef<FNiagaraEmitterHandleViewModel> HandleViewModel = SystemViewModel->GetEmitterHandleViewModels()[0];
+		UNiagaraStackViewModel* StackViewModel = HandleViewModel->GetEmitterStackViewModel();
+		const FVersionedNiagaraEmitter Emitter = HandleViewModel->GetEmitterViewModel()->GetEmitter();
+		const UNiagaraScriptSource* Source = Emitter.GetEmitterData() != nullptr ? Cast<UNiagaraScriptSource>(Emitter.GetEmitterData()->GraphSource) : nullptr;
+		UNiagaraNodeOutput* OutputNode = Source != nullptr ? Source->NodeGraph->FindOutputNode(ENiagaraScriptUsage::EmitterSpawnScript) : nullptr;
+		if (!TestNotNull(TEXT("The emitter stack view model exists"), StackViewModel) || !TestNotNull(TEXT("The emitter has an Emitter Spawn output node"), OutputNode))
+		{
+			return;
+		}
+
+		for (const TCHAR* ParameterName : { TEXT("Emitter.MyFloat1"), TEXT("Emitter.MyFloat2") })
+		{
+			FNiagaraStackGraphUtilities::AddParameterModuleToStack({ FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), ParameterName) }, *OutputNode, INDEX_NONE, { TEXT("0.0") });
+		}
+		StackViewModel->GetRootEntry()->RefreshChildren();
+
+		TArray<UNiagaraStackScriptItemGroup*> Groups;
+		StackViewModel->GetRootEntry()->GetUnfilteredChildrenOfType(Groups, true);
+		UNiagaraStackScriptItemGroup* const* EmitterSpawnGroup = Groups.FindByPredicate([](const UNiagaraStackScriptItemGroup* Group) { return Group->GetScriptUsage() == ENiagaraScriptUsage::EmitterSpawnScript; });
+		if (!TestNotNull(TEXT("The stack has an Emitter Spawn group"), EmitterSpawnGroup))
+		{
+			return;
+		}
+
+		TArray<UNiagaraStackModuleItem*> Modules;
+		(*EmitterSpawnGroup)->GetUnfilteredChildrenOfType(Modules);
+		auto FindModule = [&Modules](const TCHAR* Name) -> UNiagaraStackModuleItem*
+		{
+			UNiagaraStackModuleItem* const* Module = Modules.FindByPredicate([Name](const UNiagaraStackModuleItem* Item)
+			{
+				const UNiagaraNodeAssignment* Assignment = Cast<UNiagaraNodeAssignment>(&Item->GetModuleNode());
+				return Assignment != nullptr && Assignment->GetAssignmentTargets().ContainsByPredicate([Name](const FNiagaraVariable& Target) { return Target.GetName() == FName(Name); });
+			});
+			return Module != nullptr ? *Module : nullptr;
+		};
+		TestEqual(TEXT("The Emitter Spawn group lists both parameter modules"), Modules.Num(), 2);
+		UNiagaraStackModuleItem* MyFloat1Module = FindModule(TEXT("Emitter.MyFloat1"));
+		UNiagaraStackModuleItem* MyFloat2Module = FindModule(TEXT("Emitter.MyFloat2"));
+		if (!TestNotNull(TEXT("The Emitter Spawn group lists the MyFloat2 parameter module"), MyFloat2Module))
+		{
+			return;
+		}
+		if (!TestNotNull(TEXT("The Emitter Spawn group lists the MyFloat1 parameter module"), MyFloat1Module))
+		{
+			return;
+		}
+
+		TArray<UNiagaraStackFunctionInput*> Inputs;
+		MyFloat1Module->GetUnfilteredChildrenOfType(Inputs, true);
+		const bool bHasInput = Inputs.ContainsByPredicate([](const UNiagaraStackFunctionInput* Input) { return Input->GetInputParameterHandle().GetName().ToString().EndsWith(TEXT("MyFloat1")); });
+		TestTrue(TEXT("The MyFloat1 module exposes an input for the MyFloat1 parameter"), bHasInput);
+		Inputs.Reset();
+		MyFloat2Module->GetUnfilteredChildrenOfType(Inputs, true);
+		TestTrue(TEXT("The MyFloat2 module exposes an input for the MyFloat2 parameter"), Inputs.ContainsByPredicate([](const UNiagaraStackFunctionInput* Input) { return Input->GetInputParameterHandle().GetName().ToString().EndsWith(TEXT("MyFloat2")); }));
+
+		INiagaraStackItemGroupAddUtilities* AddUtilities = (*EmitterSpawnGroup)->GetAddUtilities();
+		if (!TestNotNull(TEXT("The stack exposes its editor add action utilities"), AddUtilities))
+		{
+			return;
+		}
+		TArray<TSharedRef<INiagaraStackItemGroupAddAction>> Actions;
+		AddUtilities->GenerateAddActions(Actions);
+		const TSharedRef<INiagaraStackItemGroupAddAction>* AddAction = Actions.FindByPredicate([](const TSharedRef<INiagaraStackItemGroupAddAction>& Action) { return FTextInspector::GetSourceStringRef(Action->GetDisplayName()) == TEXT("Set new or existing parameter directly"); });
+		if (!TestNotNull(TEXT("The parameter-module add action is available"), AddAction))
+		{
+			return;
+		}
+		AddUtilities->ExecuteAddAction(*AddAction, INDEX_NONE);
+		Modules.Reset();
+		(*EmitterSpawnGroup)->GetUnfilteredChildrenOfType(Modules);
+		TestEqual(TEXT("The editor add action updates the group without a forced refresh"), Modules.Num(), 3);
+	});
 }
-*/
 
-/*
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraEditorStackViewModelAddParameterModulesTest, "Niagara.Editor.StackViewModel.Add Parameter Modules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::CriticalPriority | EAutomationTestFlags::EngineFilter)
-
-bool FNiagaraEditorStackViewModelAddParameterModulesTest::RunTest(const FString& Parameters)
-{
-
-	UNiagaraEmitter* Emitter = FNiagaraEditorTestUtilities::CreateEmptyTestEmitter();
-	UNiagaraStackViewModel* StackViewModel = CreateStackViewModelForEmitter(Emitter);
-
-	UNiagaraStackRoot* StackRoot = CastChecked<UNiagaraStackRoot>(StackViewModel->GetRootEntries()[0]);
-	ASSERT_TRUE(StackRoot != nullptr, TEXT("Get root entry failed"));
-
-	UNiagaraStackScriptItemGroup* EmitterSpawnGroup = StackRoot->FindChildOfTypeByPredicate<UNiagaraStackScriptItemGroup>(
-		[](UNiagaraStackScriptItemGroup* Group) { return Group->GetScriptUsage() == ENiagaraScriptUsage::EmitterSpawnScript; });
-	ASSERT_TRUE(EmitterSpawnGroup != nullptr, TEXT("Get group entry failed"));
-
-	UNiagaraStackAddModuleItem* EmitterSpawnAddModuleItem = EmitterSpawnGroup->FindChildOfTypeByPredicate<UNiagaraStackAddModuleItem>(
-		[](UNiagaraStackAddModuleItem* AddItem) { return true; });
-	ASSERT_TRUE(EmitterSpawnAddModuleItem != nullptr, TEXT("Get add module item entry failed"));
-
-	EmitterSpawnAddModuleItem->AddParameterModule(
-		FNiagaraVariable(
-			FNiagaraTypeDefinition::GetFloatDef(), 
-			FName(FNiagaraParameterHandle(FNiagaraParameterHandle::EmitterNamespace, TEXT("MyFloat1")).GetParameterHandleString())),
-		false);
-
-	EmitterSpawnAddModuleItem->AddParameterModule(
-		FNiagaraVariable(
-			FNiagaraTypeDefinition::GetFloatDef(),
-			FName(FNiagaraParameterHandle(FNiagaraParameterHandle::EmitterNamespace, TEXT("MyFloat2")).GetParameterHandleString())),
-		false);
-
-	UNiagaraStackModuleItem* MyFloat1Module = EmitterSpawnGroup->FindChildOfTypeByPredicate<UNiagaraStackModuleItem>(
-		[](UNiagaraStackModuleItem* ModuleItem) { return ModuleItem->GetModuleNode().GetFunctionName().Contains(TEXT("MyFloat1")); });
-	ASSERT_TRUE(MyFloat1Module != nullptr, TEXT("Get module entry failed"));
-
-	UNiagaraStackModuleItem* MyFloat2Module = EmitterSpawnGroup->FindChildOfTypeByPredicate<UNiagaraStackModuleItem>(
-		[](UNiagaraStackModuleItem* ModuleItem) { return ModuleItem->GetModuleNode().GetFunctionName().Contains(TEXT("MyFloat2")); });
-	ASSERT_TRUE(MyFloat2Module != nullptr, TEXT("Get module entry failed"));
-
-	UNiagaraStackFunctionInputCollection* MyFloat1ModuleInputs = MyFloat1Module->FindChildOfTypeByPredicate<UNiagaraStackFunctionInputCollection>(
-		[](UNiagaraStackFunctionInputCollection* InputCollection) { return InputCollection->GetDisplayName().ToString() == TEXT("Inputs"); });
-	ASSERT_TRUE(MyFloat1ModuleInputs != nullptr, TEXT("Get input collection entry failed"));
-
-	UNiagaraStackFunctionInput* MyFloatInput = MyFloat1ModuleInputs->FindChildOfTypeByPredicate<UNiagaraStackFunctionInput>(
-		[](UNiagaraStackFunctionInput* Input) { return Input->GetInputParameterHandle().GetName() == TEXT("MyFloat1"); });
-	ASSERT_TRUE(MyFloatInput != nullptr, TEXT("Get input entry failed"));
-
-	return true;
-}
-*/
+#endif // WITH_DEV_AUTOMATION_TESTS
