@@ -104,6 +104,9 @@ class LoreExecutor : JobExecutor
 		EnvVars["uebp_BuildRoot_Escaped"] = Batch.StreamName.Replace('/', '+');
 		EnvVars["uebp_CL"] = Batch.Change.ToString();
 		EnvVars["uebp_CodeCL"] = Batch.CodeChange.ToString();
+		EnvVars["UE_HORDE_CHANGE"] = Batch.Change.ToString();
+		EnvVars["UE_HORDE_COMMITID"] = Batch.CommitId;
+		EnvVars["UE_HORDE_PREFLIGHT_COMMITID"] = Batch.PreflightCommitId;
 
 		// Copy environment variables from the materializer
 		foreach ((string key, string value) in _workspace.EnvironmentVariables)

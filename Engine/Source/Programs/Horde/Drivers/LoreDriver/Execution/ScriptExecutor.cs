@@ -97,10 +97,6 @@ class ScriptExecutor : LoreExecutor
 			throw new ArgumentException($"Script file '{ScriptFileName}' must not be a symlink or be under a symlinked directory");
 		}
 		_script = script;
-
-		EnvVars["UE_HORDE_CHANGE"] = Batch.Change.ToString();
-		EnvVars["UE_HORDE_COMMITID"] = Batch.CommitId;
-		EnvVars["UE_HORDE_PREFLIGHT_COMMITID"] = Batch.PreflightCommitId;
 	}
 
 	// IsUnderDirectory only compares paths, so a symlink between the workspace and the script could lead outside the workspace
