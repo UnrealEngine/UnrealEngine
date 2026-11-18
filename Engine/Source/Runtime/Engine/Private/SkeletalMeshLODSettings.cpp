@@ -268,7 +268,7 @@ int32 USkeletalMeshLODSettings::SetLODSettingsFromMesh(USkeletalMesh* InMesh)
 #if WITH_EDITOR
 			// copy the shared setting to mesh setting
 			// make sure we have the section in the mesh 
-			const FSkeletalMeshLODModel& LodModel = InMesh->GetImportedModel()->LODModels[Index];
+			const FSkeletalMeshLODModel* LodModel = InMesh->GetImportedModel()->LODModels.IsValidIndex(Index) ? &(InMesh->GetImportedModel()->LODModels[Index]) : nullptr;
 #endif
 			Setting.SectionsToPrioritize.Reset();
 			for (const FSectionReference& SectionReference : LODInfo->SectionsToPrioritize)
@@ -276,7 +276,7 @@ int32 USkeletalMeshLODSettings::SetLODSettingsFromMesh(USkeletalMesh* InMesh)
 				int32 FinalSettingSectionIndex = SectionReference.SectionIndex;
 #if WITH_EDITOR
 				//In editor we can validate the prioritized sections
-				if (!SectionReference.IsValidToEvaluate(LodModel))
+				if (LodModel && !SectionReference.IsValidToEvaluate(*LodModel))
 				{
 					FinalSettingSectionIndex = INDEX_NONE;
 				}
