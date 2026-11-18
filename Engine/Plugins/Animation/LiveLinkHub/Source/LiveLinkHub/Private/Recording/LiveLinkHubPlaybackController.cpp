@@ -584,6 +584,9 @@ void FLiveLinkHubPlaybackController::OnSelectRecording()
 	{
 		GEditor->EditorAddModalWindow(RecordingPickerWindow.ToSharedRef());
 	}
+
+	// The modal has closed. Holding the window past this point keeps its asset view alive until module shutdown, after UObjects are destroyed.
+	RecordingPickerWindow.Reset();
 }
 
 void FLiveLinkHubPlaybackController::GoToTime(FQualifiedFrameTime InTime)
