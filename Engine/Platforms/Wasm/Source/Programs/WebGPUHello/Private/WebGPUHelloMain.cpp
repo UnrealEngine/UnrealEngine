@@ -893,6 +893,303 @@ struct Out { @builtin(position) Pos : vec4f, @location(0) Uv : vec2f };
 		Report(TEXT("T11-bc1"), Near(C, FColor(255, 0, 0, 255), 4), ColorText(C));
 	}
 
+	/**
+	 * T29 (UE-415364): ReadSurfaceData and ReadSurfaceFloatData of block-compressed textures (BC1-BC7; ASTC with -WebGPUASTC
+	 * or on an adapter without BC). Before the fix the RHI read the readback's blocks as if each were one pixel: a W x H read
+	 * walked W*H*BlockBytes bytes of a W/4*H/4*BlockBytes array (16x past it for 4x4 blocks), so it returned wrong colours or
+	 * crashed. Every texture below is made of blocks whose decoded texels are exact (per block colours, plus in-block index
+	 * patterns for BC1-BC5 and BC7), and every texel read is compared: full reads, a read not aligned to blocks, mip 1, array
+	 * slice 1, sRGB, the 1024x1024 PF_DXT1 read of the bug (last: before the fix it can trap), and the float reads
+	 */
+	namespace T29
+	{
+		struct FBits
+		{
+			uint8 Bytes[16] = {};
+			void Put(uint32 Bit, uint32 Count, uint64 Value)
+			{
+				for (uint32 Index = 0; Index < Count; ++Index)
+				{
+					if ((Value >> Index) & 1) { Bytes[(Bit + Index) >> 3] |= uint8(1u << ((Bit + Index) & 7)); }
+				}
+			}
+		};
+
+		uint8 Expand5(uint32 V) { return uint8((V << 3) | (V >> 2)); }
+		uint8 Expand6(uint32 V) { return uint8((V << 2) | (V >> 4)); }
+		// a block's endpoint colour from its position and the texture's seed: R5 >= 1, so color0 > color1 (0) and BC1 is in 4-colour mode
+		uint32 R5(int32 BX, int32 BY, int32 Seed) { return 1 + uint32(BX * 3 + BY + Seed) % 31; }
+		uint32 G6(int32 BX, int32 BY, int32 Seed) { return uint32(BY * 5 + BX + Seed) % 64; }
+		uint32 B5(int32 BX, int32 BY, int32 Seed) { return uint32(BX + BY * 2 + Seed) % 32; }
+		uint8 A8(int32 BX, int32 BY, int32 Seed) { return uint8(40 + (BX * 13 + BY * 7 + Seed) % 200); }
+		uint8 C7(int32 BX, int32 BY, int32 Seed, int32 Channel) { return uint8((BX * (5 + Channel) + BY * (3 + 2 * Channel) + Seed * (Channel + 1)) % 128); }
+		uint32 E10(int32 BX, int32 BY, int32 Seed, int32 Channel) { return Channel == 0 ? 495u : 40u + uint32(BX * (37 + Channel) + BY * (53 - Channel) + Seed) % 900; }   // 495: 1.0; 40 and up: no half denormals
+
+		void ColorBlock(uint8* Out, int32 BX, int32 BY, int32 Seed)
+		{
+			const uint16 C0 = uint16((R5(BX, BY, Seed) << 11) | (G6(BX, BY, Seed) << 5) | B5(BX, BY, Seed)), C1 = 0;
+			uint32 Indices = 0;
+			for (int32 T = 0; T < 16; ++T) { Indices |= uint32(((T & 3) + (T >> 2)) & 1) << (2 * T); }   // checkerboard of color0 / color1
+			FMemory::Memcpy(Out, &C0, 2); FMemory::Memcpy(Out + 2, &C1, 2); FMemory::Memcpy(Out + 4, &Indices, 4);
+		}
+		/** BC3 alpha / BC4 / BC5 channel block: endpoint0 V, endpoint1 0, index 1 (endpoint1) on the block's diagonal */
+		void ChannelBlock(uint8* Out, uint8 V)
+		{
+			FBits Bits; Bits.Put(0, 8, V); Bits.Put(8, 8, 0);
+			for (int32 T = 0; T < 16; ++T) { Bits.Put(16 + 3 * T, 3, (T & 3) == (T >> 2) ? 1 : 0); }
+			FMemory::Memcpy(Out, Bits.Bytes, 8);
+		}
+
+		/** One block of Format at block (BX, BY) */
+		void MakeBlock(EPixelFormat Format, uint8* Out, int32 BX, int32 BY, int32 Seed)
+		{
+			switch (Format)
+			{
+			case PF_DXT1: ColorBlock(Out, BX, BY, Seed); break;
+			case PF_DXT3:
+			{
+				uint64 Alpha = 0;
+				for (int32 T = 0; T < 16; ++T) { Alpha |= uint64(T) << (4 * T); }
+				FMemory::Memcpy(Out, &Alpha, 8); ColorBlock(Out + 8, BX, BY, Seed); break;
+			}
+			case PF_DXT5: ChannelBlock(Out, A8(BX, BY, Seed)); ColorBlock(Out + 8, BX, BY, Seed); break;
+			case PF_BC4: ChannelBlock(Out, A8(BX, BY, Seed)); break;
+			case PF_BC5: ChannelBlock(Out, A8(BX, BY, Seed)); ChannelBlock(Out + 8, A8(BY, BX, Seed + 3)); break;
+			case PF_BC7:
+			{
+				// mode 6: one subset, RGBA 7.7.7.7 endpoints with a p-bit each, 4-bit indices; endpoint1 black, alpha 255
+				FBits Bits; Bits.Put(6, 1, 1);
+				for (int32 C = 0; C < 4; ++C) { Bits.Put(7 + 14 * C, 7, C == 3 ? 100 + C7(BX, BY, Seed, C) % 27 : C7(BX, BY, Seed, C)); Bits.Put(14 + 14 * C, 7, C == 3 ? 127 : 0); }
+				Bits.Put(63, 1, 1); Bits.Put(64, 1, 1);
+				for (int32 T = 1; T < 16; ++T) { Bits.Put(68 + 4 * (T - 1), 4, (((T & 3) + (T >> 2)) & 1) ? 15 : 0); }   // texel 0 (the anchor, 3 bits) is 0
+				FMemory::Memcpy(Out, Bits.Bytes, 16); break;
+			}
+			case PF_BC6H:
+			{
+				// mode 11: one region, 10-bit endpoints untransformed, all indices 0: the texels are endpoint 0
+				FBits Bits; Bits.Put(0, 5, 0x03);
+				for (int32 C = 0; C < 3; ++C) { Bits.Put(5 + 10 * C, 10, E10(BX, BY, Seed, C)); }
+				FMemory::Memcpy(Out, Bits.Bytes, 16); break;
+			}
+			default:
+			{
+				// ASTC void-extent block (LDR): a constant UNORM16 colour, V * 257 so the 8-bit decode is V
+				const uint64 Low = 0xFFFFFFFFFFFFFDFCull;
+				const uint16 Rgba[4] = { uint16(Expand5(R5(BX, BY, Seed)) * 257), uint16(Expand6(G6(BX, BY, Seed)) * 257), uint16(Expand5(B5(BX, BY, Seed)) * 257), uint16(A8(BX, BY, Seed) * 257) };
+				FMemory::Memcpy(Out, &Low, 8); FMemory::Memcpy(Out + 8, Rgba, 8); break;
+			}
+			}
+		}
+
+		bool IsASTC(EPixelFormat Format) { return Format >= PF_ASTC_4x4 && Format <= PF_ASTC_12x12; }
+
+		/** The texel (X, Y) decodes to, as ReadSurfaceData returns it (BC4 as an R8 read: grey, opaque; BC5 as R8G8) */
+		FColor Expected(EPixelFormat Format, int32 X, int32 Y, int32 Seed)
+		{
+			const int32 BW = GPixelFormats[Format].BlockSizeX, BH = GPixelFormats[Format].BlockSizeY;
+			const int32 BX = X / BW, BY = Y / BH, T = (Y % BH) * 4 + (X % BW);
+			const bool bOdd = (((X % BW) + (Y % BH)) & 1) != 0;
+			const bool bDiagonal = (X % BW) == (Y % BH);
+			const FColor Color(Expand5(R5(BX, BY, Seed)), Expand6(G6(BX, BY, Seed)), Expand5(B5(BX, BY, Seed)), 255);
+			const FColor Black(0, 0, 0, 255);
+			switch (Format)
+			{
+			case PF_DXT1: return bOdd ? Black : Color;
+			case PF_DXT3: { FColor C = bOdd ? Black : Color; C.A = uint8(T * 17); return C; }
+			case PF_DXT5: { FColor C = bOdd ? Black : Color; C.A = bDiagonal ? 0 : A8(BX, BY, Seed); return C; }
+			case PF_BC4: { const uint8 R = bDiagonal ? 0 : A8(BX, BY, Seed); return FColor(R, R, R, 255); }
+			case PF_BC5: return FColor(bDiagonal ? 0 : A8(BX, BY, Seed), bDiagonal ? 0 : A8(BY, BX, Seed + 3), 0, 255);
+			case PF_BC7:
+			{
+				if (bOdd) { return FColor(1, 1, 1, 255); }
+				auto E = [&](int32 C) { return uint8((uint32(C == 3 ? 100 + C7(BX, BY, Seed, C) % 27 : C7(BX, BY, Seed, C)) << 1) | 1); };
+				return FColor(E(0), E(1), E(2), E(3));
+			}
+			case PF_BC6H:
+			{
+				auto H = [&](int32 C) { FFloat16 F; F.Encoded = uint16(((E10(BX, BY, Seed, C) * 64 + 32) * 31) >> 6); return F.GetFloat(); };
+				return FLinearColor(H(0), H(1), H(2), 1.0f).QuantizeRound();
+			}
+			default: return FColor(Color.R, Color.G, Color.B, A8(BX, BY, Seed));
+			}
+		}
+
+		FTextureRHIRef Make(FRHICommandListImmediate& RHICmdList, EPixelFormat Format, int32 Size, int32 Mips, int32 Slices, bool bSRGB, int32 Seed)
+		{
+			const FPixelFormatInfo& Info = GPixelFormats[Format];
+			const TCHAR* Name = TEXT("T29BC");
+			FRHITextureCreateDesc Desc = Slices > 1 ? FRHITextureCreateDesc::Create2DArray(Name, FIntPoint(Size, Size), uint16(Slices), Format) : FRHITextureCreateDesc::Create2D(Name, Size, Size, Format);
+			Desc.SetNumMips(uint8(Mips)).SetFlags(ETextureCreateFlags::ShaderResource | (bSRGB ? ETextureCreateFlags::SRGB : ETextureCreateFlags::None))
+				.SetInitialState(ERHIAccess::SRVMask).SetInitActionInitializer();
+			FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc);
+			for (int32 Slice = 0; Slice < Slices; ++Slice)
+			{
+				for (int32 Mip = 0; Mip < Mips; ++Mip)
+				{
+					FRHITextureSubresourceInitializer Sub = Slices > 1 ? Initializer.GetTexture2DArraySubresource(Slice, Mip) : Initializer.GetTexture2DSubresource(Mip);
+					const int32 MipSize = FMath::Max(Size >> Mip, 1);
+					const int32 Columns = FMath::DivideAndRoundUp(MipSize, int32(Info.BlockSizeX)), Rows = FMath::DivideAndRoundUp(MipSize, int32(Info.BlockSizeY));
+					for (int32 BY = 0; BY < Rows; ++BY)
+					{
+						for (int32 BX = 0; BX < Columns; ++BX)
+						{
+							MakeBlock(Format, static_cast<uint8*>(Sub.Data) + uint64(BY) * Sub.Stride + uint64(BX) * Info.BlockBytes, BX, BY, Seed + Mip * 17 + Slice * 29);
+						}
+					}
+				}
+			}
+			return Initializer.Finalize();
+		}
+
+		/** Reads Rect of (Mip, Slice) and compares every texel; one line per case */
+		void Check(FRHICommandListImmediate& RHICmdList, const FString& Case, FRHITexture* Texture, EPixelFormat Format, FIntRect Rect, int32 Mip, int32 Slice, int32 Seed, int32 Tolerance)
+		{
+			TArray<FColor> Pixels;
+			FReadSurfaceDataFlags Flags;
+			Flags.SetMip(uint8(Mip));
+			Flags.SetArrayIndex(Slice);
+			const double Start = FPlatformTime::Seconds();
+			RHICmdList.ReadSurfaceData(Texture, Rect, Pixels, Flags);
+			const double Ms = (FPlatformTime::Seconds() - Start) * 1000.0;
+			const int32 Count = Rect.Width() * Rect.Height();
+			int32 Bad = 0, FirstBad = -1;
+			FColor Got(0, 0, 0, 0), Want(0, 0, 0, 0);
+			for (int32 Index = 0; Index < Count && Pixels.Num() == Count; ++Index)
+			{
+				const int32 X = Rect.Min.X + Index % Rect.Width(), Y = Rect.Min.Y + Index / Rect.Width();
+				const FColor E = Expected(Format, X, Y, Seed + Mip * 17 + Slice * 29);
+				if (!Near(Pixels[Index], E, Tolerance))
+				{
+					if (Bad++ == 0) { FirstBad = Index; Got = Pixels[Index]; Want = E; }
+				}
+			}
+			const bool bPassed = Pixels.Num() == Count && Bad == 0;
+			Report(*FString::Printf(TEXT("T29-%s"), *Case), bPassed, FString::Printf(TEXT("%s %dx%d at (%d,%d) mip %d slice %d: texels %d of %d, wrong %d, first wrong %d got %s want %s, texel 0 %s, %.1f ms"),
+				GPixelFormats[Format].Name, Rect.Width(), Rect.Height(), Rect.Min.X, Rect.Min.Y, Mip, Slice, Pixels.Num(), Count, Bad, FirstBad,
+				*ColorText(Got), *ColorText(Want), Pixels.Num() > 0 ? *ColorText(Pixels[0]) : TEXT("-"), Ms));
+		}
+
+		/** ReadSurfaceFloatData of Rect (mip 0, slice 0) against the decoded values within Tolerance */
+		void CheckFloat(FRHICommandListImmediate& RHICmdList, const FString& Case, FRHITexture* Texture, EPixelFormat Format, FIntRect Rect, int32 Seed, float Tolerance)
+		{
+			TArray<FFloat16Color> Pixels;
+			RHICmdList.ReadSurfaceFloatData(Texture, Rect, Pixels, CubeFace_PosX, 0, 0);
+			const int32 Count = Rect.Width() * Rect.Height();
+			int32 Bad = 0;
+			FLinearColor First(0, 0, 0, 0), FirstWant(0, 0, 0, 0);
+			for (int32 Index = 0; Index < Count && Pixels.Num() == Count; ++Index)
+			{
+				const int32 X = Rect.Min.X + Index % Rect.Width(), Y = Rect.Min.Y + Index / Rect.Width();
+				FLinearColor Want;
+				if (Format == PF_BC6H)
+				{
+					const int32 BX = X / 4, BY = Y / 4;
+					auto H = [&](int32 C) { FFloat16 F; F.Encoded = uint16(((E10(BX, BY, Seed, C) * 64 + 32) * 31) >> 6); return F.GetFloat(); };
+					Want = FLinearColor(H(0), H(1), H(2), 1.0f);
+				}
+				else
+				{
+					// the decoded texel as a shader sees it: BC4 is (R, 0, 0, 1), not the grey of the FColor read
+					const FColor E = Expected(Format, X, Y, Seed);
+					Want = Format == PF_BC4 ? FLinearColor(E.R / 255.0f, 0.0f, 0.0f, 1.0f) : FLinearColor(E.R / 255.0f, E.G / 255.0f, E.B / 255.0f, E.A / 255.0f);
+				}
+				const FLinearColor Got(Pixels[Index].R.GetFloat(), Pixels[Index].G.GetFloat(), Pixels[Index].B.GetFloat(), Pixels[Index].A.GetFloat());
+				if (!(FMath::Abs(Got.R - Want.R) <= Tolerance && FMath::Abs(Got.G - Want.G) <= Tolerance && FMath::Abs(Got.B - Want.B) <= Tolerance && FMath::Abs(Got.A - Want.A) <= Tolerance))
+				{
+					if (Bad++ == 0) { First = Got; FirstWant = Want; }
+				}
+			}
+			const bool bPassed = Pixels.Num() == Count && Bad == 0;
+			Report(*FString::Printf(TEXT("T29-%s"), *Case), bPassed, FString::Printf(TEXT("%s %dx%d float: texels %d of %d, wrong %d, first wrong got %s want %s"),
+				GPixelFormats[Format].Name, Rect.Width(), Rect.Height(), Pixels.Num(), Count, Bad, *First.ToString(), *FirstWant.ToString()));
+		}
+	}
+
+	void T29BCReadback(FRHICommandListImmediate& RHICmdList)
+	{
+		using namespace T29;
+		const EPixelFormat Formats[] = { PF_DXT1, PF_DXT3, PF_DXT5, PF_BC4, PF_BC5, PF_BC7, PF_BC6H, PF_ASTC_4x4, PF_ASTC_6x6, PF_ASTC_8x8, PF_ASTC_10x10, PF_ASTC_12x12 };
+		int32 Tested = 0;
+		for (EPixelFormat Format : Formats)
+		{
+			if (!GPixelFormats[Format].Supported)
+			{
+				continue;
+			}
+			++Tested;
+			const int32 BW = GPixelFormats[Format].BlockSizeX;
+			const int32 Size = BW * 10;   // 40 texels for 4x4 blocks, whole blocks for every ASTC size
+			const int32 Tolerance = Format == PF_BC6H ? 1 : 2;   // BC1-3: the 565 expansion and the 1/3 interpolation rounding
+			const FString Name = GPixelFormats[Format].Name;
+			FTextureRHIRef Texture = Make(RHICmdList, Format, Size, 2, 1, false, 5);
+			Check(RHICmdList, Name + TEXT("-full"), Texture, Format, FIntRect(0, 0, Size, Size), 0, 0, 5, Tolerance);
+			Check(RHICmdList, Name + TEXT("-unaligned"), Texture, Format, FIntRect(3, 5, Size - 2, Size - 1), 0, 0, 5, Tolerance);
+			Check(RHICmdList, Name + TEXT("-mip1"), Texture, Format, FIntRect(0, 0, Size / 2, Size / 2), 1, 0, 5, Tolerance);
+			if (Format == PF_DXT1 || Format == PF_BC6H || Format == PF_BC4)
+			{
+				CheckFloat(RHICmdList, Name + TEXT("-float"), Texture, Format, FIntRect(0, 0, Size, Size), 5, Format == PF_BC6H ? 0.0f : 2.5f / 255.0f);
+			}
+			if (Format == PF_DXT1 || Format == PF_BC7 || Format == PF_ASTC_4x4)
+			{
+				FTextureRHIRef Array = Make(RHICmdList, Format, Size, 1, 2, false, 9);
+				Check(RHICmdList, Name + TEXT("-slice1"), Array, Format, FIntRect(0, 0, Size, Size), 0, 1, 9, Tolerance);
+			}
+			if (Format == PF_DXT1 || Format == PF_DXT3 || Format == PF_DXT5 || Format == PF_BC7 || IsASTC(Format))
+			{
+				FTextureRHIRef Srgb = Make(RHICmdList, Format, Size, 1, 1, true, 11);
+				Check(RHICmdList, Name + TEXT("-srgb"), Srgb, Format, FIntRect(0, 0, Size, Size), 0, 0, 11, Tolerance);
+			}
+		}
+		if (GPixelFormats[PF_DXT1].Supported)
+		{
+			// the bug's read: a whole 1024x1024 PF_DXT1 texture (DMXFixtureComponent's GetTextureCenterColors reads its texture whole).
+			// -T29BigSize=<N> (a multiple of 4, up to 8192) reads N x N instead: before the fix a large one read past the end of the
+			// wasm memory (the web build's form of the editor's access violation)
+			int32 BigSize = 1024;
+			FParse::Value(FCommandLine::Get(), TEXT("T29BigSize="), BigSize);
+			BigSize = FMath::Clamp(BigSize / 4 * 4, 4, 8192);
+			FTextureRHIRef Big = Make(RHICmdList, PF_DXT1, BigSize, 1, 1, false, 7);
+			Check(RHICmdList, FString::Printf(TEXT("PF_DXT1-%d"), BigSize), Big, PF_DXT1, FIntRect(0, 0, BigSize, BigSize), 0, 0, 7, 2);
+		}
+		if (GPixelFormats[PF_DXT1].Supported)
+		{
+			// a read the RHI cannot decode returns zeros of the rect's size (and a warning line), never reads past an array: a mip the
+			// texture lacks, and a 3D texture (where the device takes BC volume textures)
+			// (the output arrays already hold texels of the right count: a refused read clears them, it keeps none of an earlier read)
+			FTextureRHIRef OneMip = Make(RHICmdList, PF_DXT1, 16, 1, 1, false, 3);
+			TArray<FColor> Pixels;
+			Pixels.Init(FColor(1, 2, 3, 4), 256);
+			FReadSurfaceDataFlags Flags;
+			Flags.SetMip(4);
+			RHICmdList.ReadSurfaceData(OneMip, FIntRect(0, 0, 16, 16), Pixels, Flags);
+			int32 NonZero = 0;
+			for (const FColor& C : Pixels) { NonZero += C.DWColor() != 0 ? 1 : 0; }
+			Report(TEXT("T29-refused-mip"), Pixels.Num() == 256 && NonZero == 0, FString::Printf(TEXT("mip 4 of a 1-mip DXT1 texture: texels %d of 256, not zero %d"), Pixels.Num(), NonZero));
+			if (GWebGPU.bBCSliced3D)
+			{
+				const FRHITextureCreateDesc Desc3D = FRHITextureCreateDesc::Create3D(TEXT("T29BC3D"), 8, 8, 4, PF_DXT1).SetFlags(ETextureCreateFlags::ShaderResource).SetInitialState(ERHIAccess::SRVMask);
+				FTextureRHIRef Volume = RHICmdList.CreateTexture(Desc3D);
+				TArray<FColor> VolumePixels;
+				VolumePixels.Init(FColor(1, 2, 3, 4), 64);
+				RHICmdList.ReadSurfaceData(Volume, FIntRect(0, 0, 8, 8), VolumePixels, FReadSurfaceDataFlags());
+				int32 VolumeNonZero = 0;
+				for (const FColor& C : VolumePixels) { VolumeNonZero += C.DWColor() != 0 ? 1 : 0; }
+				Report(TEXT("T29-refused-3d"), VolumePixels.Num() == 64 && VolumeNonZero == 0,
+					FString::Printf(TEXT("3D DXT1 8x8x4: texels %d of 64, not zero %d"), VolumePixels.Num(), VolumeNonZero));
+			}
+			// a float read with the flags' defaults (CubeFace_MAX) of a plain 2D texture reads its layer 0: the face is a cube's only
+			FTextureRHIRef Plain = Make(RHICmdList, PF_DXT1, 16, 1, 1, false, 5);
+			TArray<FFloat16Color> Halves;
+			RHICmdList.ReadSurfaceFloatData(Plain, FIntRect(0, 0, 16, 16), Halves, FReadSurfaceDataFlags());
+			int32 HalvesSet = 0;
+			for (const FFloat16Color& H : Halves) { HalvesSet += (H.R.Encoded | H.G.Encoded | H.B.Encoded) != 0 ? 1 : 0; }
+			Report(TEXT("T29-float-default-flags"), Halves.Num() == 256 && HalvesSet > 0,
+				FString::Printf(TEXT("ReadSurfaceFloatData of a 2D DXT1 with default flags: texels %d of 256, decoded %d"), Halves.Num(), HalvesSet));
+		}
+		Report(TEXT("T29-formats"), true, FString::Printf(TEXT("%d block-compressed formats read back (bc %d, astc %d)"), Tested,
+			GPixelFormats[PF_DXT1].Supported ? 1 : 0, GPixelFormats[PF_ASTC_4x4].Supported ? 1 : 0));
+	}
+
 	// T13 (the GPU Scene test): UE 6.0 makes GPU Scene mandatory. Its two patterns: a compute scatter
 	// upload (an upload buffer of (index, value) pairs written into the scene buffer by a compute shader) and an instanced
 	// draw whose vertex shader reads per-instance data from a read-only storage buffer by instance index.
@@ -3799,6 +4096,8 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	T10Draws(RHICmdList);
 	GCurrentTest = TEXT("T11BC1");
 	T11BC1(RHICmdList);
+	GCurrentTest = TEXT("T29BCReadback");
+	T29BCReadback(RHICmdList);
 	GCurrentTest = TEXT("T12DepthSample");
 	T12DepthSample(RHICmdList);
 	GCurrentTest = TEXT("T13GPUScene");

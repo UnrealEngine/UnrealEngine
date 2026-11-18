@@ -851,15 +851,305 @@ void FWebGPUDynamicRHI::ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect
 	FPlatformProcess::ReturnSynchEventToPool(Done);
 }
 
+namespace
+{
+	/** Block-compressed formats (BC1-BC7, ASTC): a readback holds blocks, not texels */
+	bool IsBlockCompressed(EPixelFormat Format)
+	{
+		const FPixelFormatInfo& Info = GPixelFormats[Format];
+		return WebGPUGetFormat(Format).bCompressed || Info.BlockSizeX > 1 || Info.BlockSizeY > 1 || Info.BlockSizeZ > 1;
+	}
+
+	/** UE-415364: the decode pass of a block-compressed readback. A full-target triangle; each fragment is one texel of the band,
+	 *  decoded by the device (textureLoad) into an RGBA8 target in FColor's byte order (B, G, R, A; BC4 as grey, as an R8 read
+	 *  here) or an RGBA16F one (an FFloat16Color, the texel as a shader sees it). In a fragment shader, not a compute one: SwiftShader (Chrome without a GPU) returns zeros for compressed
+	 *  texels read in compute shaders and decodes them in fragment shaders, the stage every device samples them in. An sRGB
+	 *  texture's texels are encoded back to sRGB: the read returns the stored values, as a read of an sRGB RGBA8 texture does.
+	 *  Reads are clamped to the mip: a rect past its edge repeats the last texel, never reads outside the texture */
+	const char* DecodeBlocksWGSL = R"WGSL(
+struct Params { Origin : vec2u, Flags : u32, Pad : u32 };   // Flags: 1 sRGB, 2 FColor's byte order, 4 one channel as grey
+@group(0) @binding(0) var Source : texture_2d<f32>;
+@group(0) @binding(1) var<uniform> P : Params;
+@vertex fn vs(@builtin(vertex_index) Vertex : u32) -> @builtin(position) vec4f {
+	let Corner = vec2f(f32((Vertex << 1u) & 2u), f32(Vertex & 2u));
+	return vec4f(Corner * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
+}
+fn ToSrgb(C : f32) -> f32 {
+	let L = clamp(C, 0.0, 1.0);
+	return select(1.055 * pow(L, 1.0 / 2.4) - 0.055, L * 12.92, L <= 0.0031308);
+}
+@fragment fn fs(@builtin(position) Position : vec4f) -> @location(0) vec4f {
+	let Last = textureDimensions(Source, 0) - vec2u(1u, 1u);
+	var V = textureLoad(Source, min(P.Origin + vec2u(Position.xy), Last), 0);
+	if ((P.Flags & 1u) != 0u) { V = vec4f(ToSrgb(V.r), ToSrgb(V.g), ToSrgb(V.b), V.a); }
+	if ((P.Flags & 4u) != 0u) { V = vec4f(V.r, V.r, V.r, 1.0); }
+	if ((P.Flags & 2u) != 0u) { V = V.bgra; }
+	return V;
+}
+)WGSL";
+
+	struct FDecodePipeline
+	{
+		WGPURenderPipeline Pipeline = nullptr;
+		WGPUBindGroupLayout Layout = nullptr;
+	};
+
+	/** The pipeline writing TargetFormat (RGBA8Unorm or RGBA16Float), made on first use; executor */
+	FDecodePipeline& DecodePipeline(WGPUTextureFormat TargetFormat)
+	{
+		static FDecodePipeline Decode[2];
+		FDecodePipeline& Entry = Decode[TargetFormat == WGPUTextureFormat_RGBA16Float ? 1 : 0];
+		if (!Entry.Pipeline)
+		{
+			WGPUShaderSourceWGSL Code = WGPU_SHADER_SOURCE_WGSL_INIT;
+			Code.code = WebGPUString(DecodeBlocksWGSL);
+			WGPUShaderModuleDescriptor ModuleDesc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+			ModuleDesc.nextInChain = &Code.chain;
+			WGPUShaderModule Module = wgpuDeviceCreateShaderModule(GWebGPU.Device, &ModuleDesc);
+			WGPUColorTargetState Target = WGPU_COLOR_TARGET_STATE_INIT;
+			Target.format = TargetFormat;
+			WGPUFragmentState Fragment = WGPU_FRAGMENT_STATE_INIT;
+			Fragment.module = Module;
+			Fragment.entryPoint = WebGPUString("fs");
+			Fragment.targetCount = 1;
+			Fragment.targets = &Target;
+			WGPURenderPipelineDescriptor Desc = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+			Desc.label = WebGPUString("UE59ReadbackDecodeBlocks");
+			Desc.vertex.module = Module;
+			Desc.vertex.entryPoint = WebGPUString("vs");
+			Desc.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+			Desc.fragment = &Fragment;
+			Entry.Pipeline = wgpuDeviceCreateRenderPipeline(GWebGPU.Device, &Desc);
+			Entry.Layout = wgpuRenderPipelineGetBindGroupLayout(Entry.Pipeline, 0);
+			wgpuShaderModuleRelease(Module);
+		}
+		return Entry;
+	}
+
+	/** A refused block-compressed read: a warning naming the texture and why, for the first 16 (a caller may read every frame) */
+	void LogRefusedCompressedRead(const TCHAR* Function, FWebGPUTexture* Texture, FIntRect Rect, uint32 MipIndex, uint32 ArraySlice, const TCHAR* Reason)
+	{
+		static std::atomic<int32> Logged { 0 };
+		const int32 Count = Logged.fetch_add(1);
+		if (Count < 16)
+		{
+			UE_LOGF(LogWebGPU, Warning, "%ls of block-compressed texture %ls (%ls %dx%d) rect %dx%d at (%d,%d) mip %u slice %u refused: %ls; it returns zeros%ls",
+				Function, *Texture->GetName().ToString(), GPixelFormats[Texture->GetDesc().Format].Name, Texture->GetDesc().Extent.X, Texture->GetDesc().Extent.Y,
+				Rect.Width(), Rect.Height(), Rect.Min.X, Rect.Min.Y, MipIndex, ArraySlice, Reason, Count == 15 ? TEXT(" (further refusals are not logged)") : TEXT(""));
+		}
+	}
+}
+
+bool FWebGPUDynamicRHI::ReadCompressedRegion(FWebGPUTexture* Texture, FIntRect Rect, uint32 MipIndex, uint32 ArraySlice, bool bHalf, uint8* Out, const TCHAR* Function)
+{
+	static_assert(PLATFORM_LITTLE_ENDIAN, "the decode writes FColor's bytes as B, G, R, A");
+	const FRHITextureDesc& Desc = Texture->GetDesc();
+	const uint32 Width = uint32(FMath::Max(Rect.Width(), 0)), Height = uint32(FMath::Max(Rect.Height(), 0));
+	const uint32 TexelBytes = bHalf ? 8u : 4u;
+	const uint64 TightBytes = uint64(Width) * Height * TexelBytes;
+	if (TightBytes == 0)
+	{
+		return true;
+	}
+	// the device's limits (WebGPU's defaults where they were not read)
+	const uint64 BufferLimit = GWebGPU.Limits.maxBufferSize ? GWebGPU.Limits.maxBufferSize : (256ull << 20);
+	const uint32 TextureLimit = GWebGPU.Limits.maxTextureDimension2D ? GWebGPU.Limits.maxTextureDimension2D : 8192u;
+	const uint32 Pitch = Align(Width * TexelBytes, 256u);
+	const uint32 Layers = Desc.IsTextureCube() ? uint32(Desc.ArraySize) * 6u : uint32(Desc.ArraySize);
+	const TCHAR* Refusal = nullptr;
+	if (Desc.IsTexture3D())
+	{
+		Refusal = TEXT("3D textures are not decoded");
+	}
+	else if (Rect.Min.X < 0 || Rect.Min.Y < 0 || MipIndex >= uint32(Desc.NumMips) || ArraySlice >= FMath::Max(Layers, 1u))
+	{
+		Refusal = TEXT("the rect, mip or slice is outside the texture");
+	}
+	else if (Width > TextureLimit || TightBytes > uint64(MAX_int32) || uint64(Pitch) * Height > BufferLimit)
+	{
+		Refusal = TEXT("the decoded rect is larger than one readback buffer");
+	}
+	if (Refusal)
+	{
+		LogRefusedCompressedRead(Function, Texture, Rect, MipIndex, ArraySlice, Refusal);
+		return false;
+	}
+	{
+		static TSet<EPixelFormat> LoggedFormats;
+		static FCriticalSection LoggedSection;
+		FScopeLock Lock(&LoggedSection);
+		if (!LoggedFormats.Contains(Desc.Format))
+		{
+			LoggedFormats.Add(Desc.Format);
+			UE_LOGF(LogWebGPU, Display, "WEBGPU_READBACK_DECODE %ls: reads of block-compressed %ls textures are decoded on the GPU (first: %ls %dx%d)",
+				Function, GPixelFormats[Desc.Format].Name, *Texture->GetName().ToString(), int32(Width), int32(Height));
+		}
+	}
+	Context->Flush();
+	// Bands of rows (the decode target within 64 MB and the device's 2D size), each rendered then copied into one map-read buffer
+	const uint32 BandRows = uint32(FMath::Clamp<uint64>((64ull << 20) / Pitch, 1, FMath::Min(Height, TextureLimit)));
+	std::atomic<bool> bRead { false };
+	FEvent* Done = FPlatformProcess::GetSynchEventFromPool(true);
+	const uint32 Flags = bHalf ? 0u : (2u | (Desc.Format == PF_BC4 ? 4u : 0u));
+	GWebGPUExecutor.BeginAsync();
+	GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUTexture>(Texture), Rect, MipIndex, ArraySlice, Width, Height, TexelBytes, Pitch, BandRows, bHalf, Flags, Out, Done, &bRead]()
+	{
+		// Here, not on the caller's thread: the executor makes the texture object (and sets its format) on first use
+		WGPUTexture Source = Keep->GetTexture();
+		const FWebGPUFormatInfo& Info = WebGPUGetFormat(Keep->GetDesc().Format);
+		const bool bSrgb = Keep->Format != Info.Format && Keep->Format == Info.SrgbFormat;
+		const WGPUTextureFormat TargetFormat = bHalf ? WGPUTextureFormat_RGBA16Float : WGPUTextureFormat_RGBA8Unorm;
+		FDecodePipeline& Decode = DecodePipeline(TargetFormat);
+		WGPUTextureViewDescriptor ViewDesc = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
+		ViewDesc.format = Keep->Format;
+		ViewDesc.dimension = WGPUTextureViewDimension_2D;
+		ViewDesc.baseMipLevel = MipIndex;
+		ViewDesc.mipLevelCount = 1;
+		ViewDesc.baseArrayLayer = ArraySlice;
+		ViewDesc.arrayLayerCount = 1;
+		WGPUTextureView View = wgpuTextureCreateView(Source, &ViewDesc);
+		WGPUTextureDescriptor TargetDesc = WGPU_TEXTURE_DESCRIPTOR_INIT;
+		TargetDesc.label = WebGPUString("UE59ReadbackDecodeTarget");
+		TargetDesc.size = { Width, BandRows, 1 };
+		TargetDesc.format = TargetFormat;
+		TargetDesc.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
+		WGPUTexture Target = wgpuDeviceCreateTexture(GWebGPU.Device, &TargetDesc);
+		WGPUTextureView TargetView = wgpuTextureCreateView(Target, nullptr);
+		WGPUBufferDescriptor StagingDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
+		StagingDesc.size = uint64(Pitch) * Height;
+		StagingDesc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+		WGPUBuffer Staging = wgpuDeviceCreateBuffer(GWebGPU.Device, &StagingDesc);
+		WGPUCommandEncoder Encoder = wgpuDeviceCreateCommandEncoder(GWebGPU.Device, nullptr);
+		for (uint32 First = 0; First < Height; First += BandRows)
+		{
+			const uint32 Rows = FMath::Min(BandRows, Height - First);
+			const uint32 Params[4] = { uint32(Rect.Min.X), uint32(Rect.Min.Y) + First, Flags | (bSrgb ? 1u : 0u), 0 };
+			WGPUBuffer ParamsBuffer = WebGPUCreateBufferWithData(WGPUBufferUsage_Uniform, sizeof(Params), 0, Params, sizeof(Params));
+			WGPUBindGroupEntry Entries[2] = { WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT };
+			Entries[0].binding = 0; Entries[0].textureView = View;
+			Entries[1].binding = 1; Entries[1].buffer = ParamsBuffer; Entries[1].offset = 0; Entries[1].size = sizeof(Params);
+			WGPUBindGroupDescriptor GroupDesc = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+			GroupDesc.layout = Decode.Layout;
+			GroupDesc.entryCount = 2;
+			GroupDesc.entries = Entries;
+			WGPUBindGroup Group = wgpuDeviceCreateBindGroup(GWebGPU.Device, &GroupDesc);
+			WGPURenderPassColorAttachment Attachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+			Attachment.view = TargetView;
+			Attachment.loadOp = WGPULoadOp_Clear;
+			Attachment.storeOp = WGPUStoreOp_Store;
+			WGPURenderPassDescriptor PassDesc = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+			PassDesc.colorAttachmentCount = 1;
+			PassDesc.colorAttachments = &Attachment;
+			WGPURenderPassEncoder Pass = wgpuCommandEncoderBeginRenderPass(Encoder, &PassDesc);
+			wgpuRenderPassEncoderSetPipeline(Pass, Decode.Pipeline);
+			wgpuRenderPassEncoderSetBindGroup(Pass, 0, Group, 0, nullptr);
+			wgpuRenderPassEncoderSetViewport(Pass, 0.0f, 0.0f, float(Width), float(Rows), 0.0f, 1.0f);
+			wgpuRenderPassEncoderSetScissorRect(Pass, 0, 0, Width, Rows);
+			wgpuRenderPassEncoderDraw(Pass, 3, 1, 0, 0);
+			wgpuRenderPassEncoderEnd(Pass);
+			wgpuRenderPassEncoderRelease(Pass);
+			// the band's rows, in order after its pass (the next band's pass draws into the same target)
+			WGPUTexelCopyTextureInfo Band = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+			Band.texture = Target;
+			WGPUTexelCopyBufferInfo Destination = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
+			Destination.buffer = Staging;
+			Destination.layout.offset = uint64(First) * Pitch;
+			Destination.layout.bytesPerRow = Pitch;
+			Destination.layout.rowsPerImage = Rows;
+			const WGPUExtent3D Extent = { Width, Rows, 1 };
+			wgpuCommandEncoderCopyTextureToBuffer(Encoder, &Band, &Destination, &Extent);
+			wgpuBindGroupRelease(Group);
+			wgpuBufferRelease(ParamsBuffer);   // the encoder keeps it until the pass ran
+		}
+		WGPUCommandBuffer Commands = wgpuCommandEncoderFinish(Encoder, nullptr);
+		wgpuQueueSubmit(GWebGPU.Queue, 1, &Commands);
+		wgpuCommandBufferRelease(Commands);
+		wgpuCommandEncoderRelease(Encoder);
+		wgpuTextureViewRelease(TargetView);
+		wgpuTextureViewRelease(View);
+		WebGPUDeferDestroy(Target);
+		struct FMapRequest { WGPUBuffer Staging; uint8* Out; uint32 Rows; uint32 Columns; uint32 Pitch; uint32 TightPitch; bool bHalf; FEvent* Done; std::atomic<bool>* bRead; };
+		FMapRequest* Request = new FMapRequest{ Staging, Out, Height, Width, Pitch, Width * TexelBytes, bHalf, Done, &bRead };
+		WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+		Callback.mode = WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h); this waiter holds the async count
+		Callback.userdata1 = Request;
+		Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView Message, void* User1, void*)
+		{
+			FMapRequest* Map = static_cast<FMapRequest*>(User1);
+			if (Status == WGPUMapAsyncStatus_Success)
+			{
+				// the rows without their padding, as an RGBA8 or RGBA16F readback (no conversion), without the bindings' wasm-heap copy
+				if (WebGPUReadStoredRows(Map->Staging, Map->bHalf ? PF_FloatRGBA : PF_R8G8B8A8, Map->Rows, Map->Columns, Map->Pitch, Map->Out, Map->TightPitch))
+				{
+					Map->bRead->store(true);
+				}
+				else
+				{
+					FMemory::Memzero(Map->Out, uint64(Map->TightPitch) * Map->Rows);
+				}
+				wgpuBufferUnmap(Map->Staging);
+			}
+			else
+			{
+				UE_LOGF(LogWebGPU, Error, "Readback decode map failed (%d): %ls", int32(Status), *WebGPUToString(Message));
+			}
+			WebGPUDeferDestroy(Map->Staging);
+			Map->Done->Trigger();
+			delete Map;
+		};
+		wgpuBufferMapAsync(Staging, WGPUMapMode_Read, 0, uint64(Pitch) * Height, Callback);
+	});
+	{
+		check(!GWebGPUExecutor.IsExecutorThread());   // the executor delivers the callback this waits for: it would deadlock
+		FWebGPUScopedWait Timed(EWebGPUWait::ReadSurface);
+		Done->Wait();
+	}
+	GWebGPUExecutor.EndAsync();
+	FPlatformProcess::ReturnSynchEventToPool(Done);
+	if (!bRead.load())
+	{
+		LogRefusedCompressedRead(Function, Texture, Rect, MipIndex, ArraySlice, TEXT("the decoded texels could not be read back"));
+		return false;
+	}
+	return true;
+}
+
+/** The texture's array layer for a read: a cube's six faces per array index (a face past the last, the flags' default, reads face 0) */
+static uint32 ReadLayer(const FWebGPUTexture* Texture, int32 ArrayIndex, ECubeFace CubeFace)
+{
+	return Texture->GetDesc().IsTextureCube() ? uint32(ArrayIndex * 6 + (CubeFace < CubeFace_MAX ? int32(CubeFace) : 0)) : uint32(ArrayIndex);
+}
+
 void FWebGPUDynamicRHI::RHIReadSurfaceData(FRHITexture* TextureRHI, FIntRect Rect, TArray<FColor>& OutData, FReadSurfaceDataFlags InFlags)
 {
 	FWebGPUTexture* Texture = static_cast<FWebGPUTexture*>(TextureRHI);
+	const int32 Count = Rect.Width() * Rect.Height();
+	const EPixelFormat Format = Texture->GetDesc().Format;
+	const uint32 Layer = ReadLayer(Texture, InFlags.GetArrayIndex(), InFlags.GetCubeFace());
+	if (IsBlockCompressed(Format))
+	{
+		// UE-415364: the readback of a block-compressed texture holds blocks (8 or 16 bytes per 4x4 or larger block), which the
+		// convert loop below read as one pixel each, Width x Height of them: 16x past the array for 4x4 blocks. Decoded on the
+		// GPU instead, straight into OutData, every texel of the rect (block-aligned or not): BC4 (one channel) grey and opaque as
+		// an R8 read here, BC5 as R8G8 (blue 0), the others as RGBA. Zeros and a warning line when refused (OutData is cleared
+		// first: a reused array keeps no earlier read's texels)
+		OutData.SetNumUninitialized(FMath::Max(Count, 0));
+		FMemory::Memzero(OutData.GetData(), OutData.Num() * sizeof(FColor));
+		ReadCompressedRegion(Texture, Rect, InFlags.GetMip(), Layer, false, reinterpret_cast<uint8*>(OutData.GetData()), TEXT("ReadSurfaceData"));
+		return;
+	}
 	TArray<uint8> Bytes;
 	uint32 BytesPerPixel = 0;
-	ReadTextureRegion(Texture, Rect, InFlags.GetMip(), InFlags.GetArrayIndex(), Bytes, BytesPerPixel);
-	const int32 Count = Rect.Width() * Rect.Height();
+	ReadTextureRegion(Texture, Rect, InFlags.GetMip(), Layer, Bytes, BytesPerPixel);
 	OutData.SetNumUninitialized(Count);
-	const EPixelFormat Format = Texture->GetDesc().Format;
+	if (uint64(Bytes.Num()) < uint64(FMath::Max(Count, 0)) * BytesPerPixel)
+	{
+		// never read past the readback (its rows are whole blocks of the format; only 1x1 blocks get here)
+		UE_LOGF(LogWebGPU, Error, "ReadSurfaceData of %ls (%ls): the readback holds %d bytes, %d texels of %u bytes need more; it returns zeros",
+			*Texture->GetName().ToString(), GPixelFormats[Format].Name, Bytes.Num(), Count, BytesPerPixel);
+		FMemory::Memzero(OutData.GetData(), OutData.Num() * sizeof(FColor));
+		return;
+	}
 	const bool bBackBufferBGRA = Texture->bIsBackBuffer && Texture->Viewport && Texture->Viewport->SurfaceFormat == WGPUTextureFormat_BGRA8Unorm;
 	// The back buffer is PF_B8G8R8A8 to UE whatever the surface's format; an rgba8unorm surface (the browser's
 	// preferred format on Linux) reads back in RGBA order
@@ -911,12 +1201,23 @@ void FWebGPUDynamicRHI::RHIReadSurfaceData(FRHITexture* TextureRHI, FIntRect Rec
 void FWebGPUDynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRect Rect, TArray<FFloat16Color>& OutData, ECubeFace CubeFace, int32 ArrayIndex, int32 MipIndex)
 {
 	FWebGPUTexture* Texture = static_cast<FWebGPUTexture*>(TextureRHI);
+	const int32 Count = Rect.Width() * Rect.Height();
+	// (cleared first: a reused array keeps no earlier read's texels when this read is refused or fails)
+	OutData.SetNumUninitialized(FMath::Max(Count, 0));
+	FMemory::Memzero(OutData.GetData(), OutData.Num() * sizeof(FFloat16Color));
+	const uint32 Slice = ReadLayer(Texture, ArrayIndex, CubeFace);
+	if (IsBlockCompressed(Texture->GetDesc().Format))
+	{
+		// UE-415364: a BC1 or BC4 block is 8 bytes, sizeof(FFloat16Color), so the copy below took Width x Height of them from an
+		// array of blocks (16x past it). Decoded on the GPU into halves instead, the texels a shader sampling it sees (BC6H keeps
+		// its range above 1; an sRGB texture's stored values, as ReadSurfaceData)
+		ReadCompressedRegion(Texture, Rect, uint32(MipIndex), Slice, true, reinterpret_cast<uint8*>(OutData.GetData()), TEXT("ReadSurfaceFloatData"));
+		return;
+	}
 	TArray<uint8> Bytes;
 	uint32 BytesPerPixel = 0;
-	ReadTextureRegion(Texture, Rect, MipIndex, uint32(ArrayIndex * (Texture->GetDesc().IsTextureCube() ? 6 : 1) + CubeFace), Bytes, BytesPerPixel);
-	const int32 Count = Rect.Width() * Rect.Height();
-	OutData.SetNumZeroed(Count);
-	if (BytesPerPixel == sizeof(FFloat16Color))
+	ReadTextureRegion(Texture, Rect, uint32(MipIndex), Slice, Bytes, BytesPerPixel);
+	if (BytesPerPixel == sizeof(FFloat16Color) && uint64(Bytes.Num()) >= uint64(FMath::Max(Count, 0)) * sizeof(FFloat16Color))
 	{
 		FMemory::Memcpy(OutData.GetData(), Bytes.GetData(), Count * sizeof(FFloat16Color));
 	}
