@@ -234,7 +234,7 @@ public:
 	COREUOBJECT_API UE::VersePathRegistry::FPathHandle GetVersePathHandle() const;
 
 #if WITH_EDITORONLY_DATA
-	UE_INTERNAL COREUOBJECT_API void TrackDefaultInitializedProperties(void* DefaultData) const;
+	UE_INTERNAL AUTORTFM_DISABLE COREUOBJECT_API void TrackDefaultInitializedProperties(void* DefaultData) const;
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	AUTORTFM_DISABLE COREUOBJECT_API static void TrackDefaultInitializedPropertiesOfGlobalField(
@@ -248,7 +248,7 @@ public:
 	 * Computes the `VCLASS_HasTransientSubobjects` class trait from the CDO's default-initialized subobject
 	 * references and updates post-load subobject instancing to match.
 	 */
-	UE_INTERNAL COREUOBJECT_API void ComputeTransientSubobjectsTrait(UObject* InCDO);
+	UE_INTERNAL AUTORTFM_DISABLE COREUOBJECT_API void ComputeTransientSubobjectsTrait(UObject* InCDO);
 
 	//~ Begin UObject interface
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
@@ -422,7 +422,7 @@ public:
 	 * Renames default sub-objects on a CDO so that they're unique (named after properties they are assigned to)
 	 * @param  InObject Object (usually a CDO) whose default sub-objects are to be renamed
 	 */
-	COREUOBJECT_API static void RenameDefaultSubobjects(UObject* InObject);
+	AUTORTFM_DISABLE COREUOBJECT_API static void RenameDefaultSubobjects(UObject* InObject);
 
 	/**
 	 * Pre-populates verse fields on a CDO by reading properties tagged with the @field attribute
@@ -447,7 +447,7 @@ public:
 	 * @param  InObject Object whose default sub-objects we are validating
 	 * @param  InArchetype The archetype of InObject
 	 */
-	COREUOBJECT_API static bool ValidateSubobjectArchetypes(UObject* InObject, UObject* InArchetype);
+	AUTORTFM_DISABLE COREUOBJECT_API static bool ValidateSubobjectArchetypes(UObject* InObject, UObject* InArchetype);
 
 	void SetNeedsSubobjectInstancingForLoadedInstances(bool bNeedsInstancing)
 	{
