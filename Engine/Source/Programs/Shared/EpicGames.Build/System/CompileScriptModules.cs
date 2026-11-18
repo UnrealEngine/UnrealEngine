@@ -699,6 +699,24 @@ namespace UnrealBuildBase
 				return false;
 			}
 
+			// AutomationTool loads a script module's dependencies from its deps.json, which no recorded dependency covers. A
+			// build deletes one that this check rejects, since the SDK wouldn't otherwise write it again.
+			if (buildRecord.IsPluginProject)
+			{
+				string depsRelativePath = Path.ChangeExtension(targetRelativePath, ".deps.json");
+				if (!File.Exists(Path.ChangeExtension(normalizedPath, ".deps.json")))
+				{
+					validationFailureMessage = $"{depsRelativePath} not found";
+					return false;
+				}
+				if (buildRecord.DepsFileHash == null
+					|| hook.GetFileHash(projectDirectory.FullName, Path.ChangeExtension(buildRecord.TargetPath!, ".deps.json")) != buildRecord.DepsFileHash)
+				{
+					validationFailureMessage = $"{depsRelativePath} isn't the one its last build recorded";
+					return false;
+				}
+			}
+
 			DateTime targetWriteTime = hook.GetLastWriteTime(projectDirectory, buildRecord.TargetPath!);
 			if (buildRecord.TargetBuildTime != targetWriteTime)
 			{
