@@ -62,9 +62,10 @@ modifier_stack_entry<epic_internal><native> := class<epic_internal>(cancelable):
 
     # The modifier we hold
     @replicated("RepNotify")
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     Modifier<epic_internal><native>:modifier(any)
 
     # Owner stack
     @replicated("")
+    @validator_ignore_access_specifiers
     Stack<epic_internal><native>:modifier_stack(any)
