@@ -541,6 +541,14 @@ namespace UnrealBuildTool
 		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules InTarget, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
 		{
 			base.SetUpGlobalEnvironment(InTarget, GlobalCompileEnvironment, GlobalLinkEnvironment);
+			// The emsdk's clang is built without the static analyzer: "clang -cc1 -analyzer-checker-help" lists no checkers, and
+			// with no input it reads its source from standard input, so ClangToolChain's checker query (ClangWarnings) never returns
+			// and the build hangs. A static analysis build (-StaticAnalyzer=Default) compiles Wasm without the analysis instead
+			if (StaticAnalyzer == StaticAnalyzer.Default)
+			{
+				Logger.LogInformation("Wasm: the emsdk's clang has no static analyzer; {Target} compiles without static analysis", InTarget.Name);
+				StaticAnalyzer = StaticAnalyzer.None;
+			}
 			GlobalLinkEnvironment.RootPaths.bUseVfs = false;
 			if (bCompileOutsideUba)
 			{
