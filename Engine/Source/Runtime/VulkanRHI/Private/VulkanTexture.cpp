@@ -227,9 +227,8 @@ void FVulkanTexture::InternalLockWrite(FVulkanContextCommon& Context, FVulkanTex
 
 	if (bNeedsTransitions)
 	{
-		const bool bIsTargetable = EnumHasAnyFlags(Surface->GetDesc().Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable);
 		const ERHIAccess DefaultAccess = RHIGetDefaultResourceState(Surface->GetDesc().Flags, false);
-		const VkImageLayout DestLayout = GetInitialLayoutFromRHIAccess(DefaultAccess, bIsTargetable && Surface->IsDepthOrStencilAspect(), Surface->SupportsSampling(), Surface->SupportsRenderingLocalRead());
+		const VkImageLayout DestLayout = GetInitialLayoutFromRHIAccess(DefaultAccess, Surface->IsDepthStencilTarget(), Surface->SupportsSampling(), Surface->SupportsRenderingLocalRead());
 
 		FVulkanPipelineBarrier Barrier;
 		Barrier.AddImageLayoutTransition(Surface->Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, DestLayout, SubresourceRange);
@@ -673,7 +672,7 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 		const VkImageSubresourceRange FullSubresourceRange = FVulkanPipelineBarrier::MakeSubresourceRange(FullAspectMask);
 
 		const ERHIAccess OriginalAccess = GetTrackedAccess_Unsafe();
-		const VkImageLayout OriginalLayout = GetInitialLayoutFromRHIAccess(OriginalAccess, IsDepthOrStencilAspect(), SupportsSampling(), SupportsRenderingLocalRead());
+		const VkImageLayout OriginalLayout = GetInitialLayoutFromRHIAccess(OriginalAccess, IsDepthStencilTarget(), SupportsSampling(), SupportsRenderingLocalRead());
 
 		// Transition to copying layouts
 		{
@@ -1195,7 +1194,7 @@ FVulkanDynamicRHI::FCreateTextureResult FVulkanDynamicRHI::BeginCreateTextureInt
 
 	FCreateTextureResult Result{};
 	Result.Texture = Texture;
-	Result.DefaultLayout = GetInitialLayoutFromRHIAccess(CreateDesc.InitialState, bIsTargetable && Texture->IsDepthOrStencilAspect(), Texture->SupportsSampling(), Texture->SupportsRenderingLocalRead());
+	Result.DefaultLayout = GetInitialLayoutFromRHIAccess(CreateDesc.InitialState, Texture->IsDepthStencilTarget(), Texture->SupportsSampling(), Texture->SupportsRenderingLocalRead());
 	Result.bTransientResource = bIsTransientResource;
 	Result.bClear = bDoInitialClear;
 
@@ -1230,6 +1229,9 @@ FVulkanTexture* FVulkanDynamicRHI::FinalizeCreateTextureInternal(FRHICommandList
 			Texture->SetInitialImageState(RHICmdList, CreateResult.DefaultLayout, CreateResult.bClear, Desc.ClearValue, CreateResult.bTransientResource);
 		}
 	}
+
+	// Must come after SetInitialImageState in the same command list (see EnableDefrag).
+	Texture->EnableDefrag(RHICmdList);
 
 	return Texture;
 }
@@ -2062,8 +2064,8 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 
 	InitViews(ImageUsageFlags);
 
-	// Now that everything is set, make the texture eligible for defrag by setting the owner
-	Device->GetMemoryManager().SetPoolAllocationOwner(Allocation, this);
+	// Not defrag-eligible yet: the image is still VK_IMAGE_LAYOUT_UNDEFINED and its initial layout transition is only
+	// recorded when the creating command list is translated. FinalizeCreateTextureInternal publishes the owner after that.
 }
 
 FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, VkImage InImage, const FVulkanRHIExternalImageDeleteCallbackInfo& InExternalImageDeleteCallbackInfo)
@@ -2597,25 +2599,15 @@ void FVulkanTexture::UpdateLinkedViews(const FVulkanContextArray& Contexts)
 	FVulkanViewableResource::UpdateLinkedViews(Contexts);
 }
 
-bool FVulkanTexture::OnAllocationMoved(const FRHIPoolMoveRequest& InRequest)
+bool FVulkanTexture::CanDefragMove() const
 {
-	if (AliasedTexture != nullptr || CpuReadbackBuffer != nullptr)
-	{
-		return false;
-	}
-
+	// CPU readback textures are backed by buffer memory, and buffer pool defrag treats every owner as an FVulkanBuffer.
 	const ETextureCreateFlags UEFlags = GetDesc().Flags;
 	if (EnumHasAnyFlags(UEFlags, TexCreate_External | TexCreate_CPUReadback))
 	{
 		return false;
 	}
 	if (EnumHasAnyFlags(UEFlags, TexCreate_Memoryless) && Device->GetDeviceMemoryManager().SupportsMemoryless())
-	{
-		return false;
-	}
-
-	const bool bRenderTarget = EnumHasAnyFlags(UEFlags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable | TexCreate_DepthStencilResolveTarget);
-	if (bRenderTarget && !GVulkanPoolDefragRenderTargets)
 	{
 		return false;
 	}
@@ -2627,6 +2619,29 @@ bool FVulkanTexture::OnAllocationMoved(const FRHIPoolMoveRequest& InRequest)
 
 	// Optimal tiling is what makes the mip by mip copy valid.
 	if (Tiling != VK_IMAGE_TILING_OPTIMAL)
+	{
+		return false;
+	}
+
+	// The move derives the current layout from the tracked access, but a depth texture that isn't targetable
+	// can be in SHADER_READ_ONLY (creation) or READ_ONLY (later transitions), which the access doesn't tell apart.
+	if (IsDepthOrStencilAspect() && !IsDepthStencilTarget())
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool FVulkanTexture::OnAllocationMoved(const FRHIPoolMoveRequest& InRequest)
+{
+	if (AliasedTexture != nullptr)
+	{
+		return false;
+	}
+
+	const bool bRenderTarget = EnumHasAnyFlags(GetDesc().Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable | TexCreate_DepthStencilResolveTarget);
+	if (bRenderTarget && !GVulkanPoolDefragRenderTargets)
 	{
 		return false;
 	}
@@ -2656,6 +2671,29 @@ bool FVulkanTexture::OnAllocationMoved(const FRHIPoolMoveRequest& InRequest)
 void FVulkanTexture::MakeAllocationUnmovable()
 {
 	Device->GetMemoryManager().SetAllocationUnmovable(Allocation);
+}
+
+void FVulkanTexture::EnableDefrag(FRHICommandListBase& RHICmdList)
+{
+	if (!Allocation.bPoolAllocated || Allocation.bUnmovable)
+	{
+		return;
+	}
+
+	// Allocations without an owner are never offered for defrag.
+	if (!CanDefragMove())
+	{
+		return;
+	}
+
+	// Publish the owner at translate time, after the creation commands enqueued before it (initial layout transition).
+	// Publishing it from the constructor let the RHI thread's end-of-frame TickPoolDefrag move a texture the render thread
+	// had just created: InternalMoveSurface takes the tracked access (the create desc InitialState, e.g. SRVMask) as the
+	// image's current layout, but the image was still UNDEFINED because SetInitialImageState had not been translated yet.
+	RHICmdList.EnqueueLambda(TEXT("FVulkanTexture::EnableDefrag"), [VulkanTexture = TRefCountPtr<FVulkanTexture>(this)](FRHICommandListBase&)
+	{
+		VulkanTexture->Device->GetMemoryManager().SetPoolAllocationOwner(VulkanTexture->Allocation, VulkanTexture);
+	});
 }
 
 bool FVulkanTexture::GetTextureResourceInfo(FRHIResourceInfo& OutResourceInfo) const

@@ -707,6 +707,12 @@ public:
 
 	void MakeAllocationUnmovable();
 
+	// Makes a pooled allocation eligible for defrag once the commands already enqueued on RHICmdList have been translated.
+	void EnableDefrag(FRHICommandListBase& RHICmdList);
+
+	// Whether the texture's fixed properties allow a defrag move. Conditions that change at runtime are checked by OnAllocationMoved.
+	bool CanDefragMove() const;
+
 	bool GetTextureResourceInfo(FRHIResourceInfo& OutResourceInfo) const;
 
 	void* GetNativeResource() const override final { return (void*)Image; }
@@ -812,6 +818,12 @@ public:
 	bool IsDepthOrStencilAspect() const
 	{
 		return (FullAspectMask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
+	}
+
+	// Depth/stencil targets are read in READ_ONLY_OPTIMAL; other depth/stencil textures start in SHADER_READ_ONLY_OPTIMAL.
+	bool IsDepthStencilTarget() const
+	{
+		return IsDepthOrStencilAspect() && EnumHasAnyFlags(GetDesc().Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable);
 	}
 
 	bool IsImageOwner() const
