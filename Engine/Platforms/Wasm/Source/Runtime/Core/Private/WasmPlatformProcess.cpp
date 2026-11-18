@@ -11,6 +11,7 @@
 #include "HAL/PThreadEvent.h"
 #include "HAL/PThreadRunnableThread.h"
 #include "Misc/CString.h"
+#include "Misc/CoreDelegates.h"
 #include <emscripten/emscripten.h>
 #include <emscripten/threading.h>
 #include <stdio.h>
@@ -278,6 +279,29 @@ namespace
 	{
 		return Url.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase) || Url.StartsWith(TEXT("http://"), ESearchCase::IgnoreCase);
 	}
+
+	/** Whether the URL's authority (between "://" and the first '/', '?', '#' or backslash) has user info, "user:password@host" */
+	bool HasUserInfo(const FString& Url)
+	{
+		const int32 Start = Url.Find(TEXT("://"));
+		if (Start == INDEX_NONE)
+		{
+			return false;
+		}
+		for (int32 Index = Start + 3; Index < Url.Len(); ++Index)
+		{
+			const TCHAR Char = Url[Index];
+			if (Char == TEXT('/') || Char == TEXT('?') || Char == TEXT('#') || Char == TEXT('\\'))
+			{
+				return false;
+			}
+			if (Char == TEXT('@'))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 }
 
 void FWasmPlatformProcess::LaunchURL(const TCHAR* URL, const TCHAR* Parms, FString* Error)
@@ -293,6 +317,25 @@ void FWasmPlatformProcess::LaunchURL(const TCHAR* URL, const TCHAR* Parms, FStri
 		if (Error)
 		{
 			*Error = TEXT("Only http and https URLs open in the browser build");
+		}
+		return;
+	}
+	// A domain filter reads the host up to the first ':', where the browser reads what comes before an '@' as user info and opens
+	// the host after it ("https://allowed.example:443@other.example/" opens other.example), so a URL with user info is refused
+	if (HasUserInfo(Url))
+	{
+		if (Error)
+		{
+			*Error = TEXT("A URL with user info (user:password@) does not open in the browser build");
+		}
+		return;
+	}
+	// as on the other platforms: a project's ShouldLaunchUrl (its allowed domains, for one) decides
+	if (FCoreDelegates::ShouldLaunchUrl.IsBound() && !FCoreDelegates::ShouldLaunchUrl.Execute(*Url))
+	{
+		if (Error)
+		{
+			*Error = TEXT("LaunchURL cancelled by delegate");
 		}
 		return;
 	}
