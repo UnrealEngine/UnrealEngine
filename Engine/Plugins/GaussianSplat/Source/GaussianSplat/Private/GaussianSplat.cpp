@@ -117,7 +117,7 @@ void UGaussianSplat::Serialize(FArchive& Ar)
 		{
 			if (Ar.IsLoading())
 			{
-				UE_LOGF(LogTemp, Error, "Gaussian Splat '%ls' could not be loaded.", *GetPathName());
+				UE_LOGF(LogGaussianSplat, Error, "Gaussian Splat '%ls' could not be loaded.", *GetPathName());
 				Ar.SetError();
 			}
 
@@ -184,7 +184,7 @@ void UGaussianSplat::PostLoad()
 		bUpgradedOnLoad = false;
 		MarkPackageDirty();
 
-		UE_LOGF(LogTemp, Warning, "Gaussian splat asset '%ls' was built with an older version. Resave to upgrade the asset.", *GetPathName());
+		UE_LOGF(LogGaussianSplat, Warning, "Gaussian splat asset '%ls' was built with an older version. Resave to upgrade the asset.", *GetPathName());
 	}
 }
 

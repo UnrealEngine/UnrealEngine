@@ -23,8 +23,6 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogNiagaraSplatRenderer, Log, All);
-
 // The conversion pass is added from the proxy collection broadcast, which runs before the splat pipeline opens its own
 // scope, so without a stat of its own the cost lands in the unaccounted remainder rather than against this renderer.
 DECLARE_GPU_STAT(NiagaraSplatRenderer);
@@ -100,7 +98,7 @@ namespace NiagaraRendererSplatsLocal
 		if (GLogSubmissions > 0)
 		{
 			--GLogSubmissions;
-			UE_LOGF(LogNiagaraSplatRenderer, Display, "%ls %ls", *DebugName, *Message);
+			UE_LOGF(LogGaussianSplat, Display, "%ls %ls", *DebugName, *Message);
 		}
 	}
 }

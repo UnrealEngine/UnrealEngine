@@ -138,7 +138,7 @@ void FGaussianSplatRenderResource::InitRHI(FRHICommandListBase& RHICmdList)
 	TArray<FGaussianSplatFormat::FDataRange> LevelTable;
 	if (!Format->BuildLevelTable(LevelTable))
 	{
-		UE_LOGF(LogTemp, Warning, "Invalid cluster table for GaussianSplat '%ls'", *AssetName.ToString());
+		UE_LOGF(LogGaussianSplat, Warning, "Invalid cluster table for GaussianSplat '%ls'", *AssetName.ToString());
 		InitNullBuffer(RHICmdList);
 		return;
 	}
@@ -280,7 +280,7 @@ void FGaussianSplatRenderResource::InitClusterBuffer(FRHICommandListBase& RHICmd
 		const bool bParentValid = Cluster.ParentIndex == ~0u || Cluster.ParentIndex < NumClusters;
 		if (Cluster.SplatCount == 0 || SplatIndexEnd > uint64(NumSplats) || SplatCountSum > uint64(NumSplats) || !bParentValid)
 		{
-			UE_LOGF(LogTemp, Error, "Corrupted cluster table for GaussianSplat: %ls", *AssetName.ToString());
+			UE_LOGF(LogGaussianSplat, Error, "Corrupted cluster table for GaussianSplat: %ls", *AssetName.ToString());
 			ensureMsgf(false, TEXT("Corrupted cluster table for GaussianSplat: %s"), *AssetName.ToString());
 
 			InitNullBuffer(RHICmdList);

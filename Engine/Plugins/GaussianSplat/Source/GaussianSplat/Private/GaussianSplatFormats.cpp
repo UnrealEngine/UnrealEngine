@@ -2,6 +2,7 @@
 
 #include "GaussianSplatFormats.h"
 #include "GaussianSplatCluster.h"
+#include "GaussianSplatCommon.h"
 #include "GaussianSplatCustomVersion.h"
 #include "GaussianSplatShared.h"
 
@@ -625,7 +626,7 @@ void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& Float
 	SHScaleBias[0] = SHScaleBias[0] / float((1 << 8) - 1);
 
 	const float ScaleRelativeError = (FMath::Exp(ScaleError) - 1.0f) * 100.0f;
-	UE_LOGF(LogTemp, Log, "Quantization Errors: Position(%f) Scale(%.2f%%) Color(%f) Rotation(%f) SH(%f)", PositionError, ScaleRelativeError, ColorError, RotationError, SHError);
+	UE_LOGF(LogGaussianSplat, Log, "Quantization Errors: Position(%f) Scale(%.2f%%) Color(%f) Rotation(%f) SH(%f)", PositionError, ScaleRelativeError, ColorError, RotationError, SHError);
 }
 
 #endif

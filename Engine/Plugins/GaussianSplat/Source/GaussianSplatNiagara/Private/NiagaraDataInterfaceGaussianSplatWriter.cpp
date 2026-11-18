@@ -36,7 +36,6 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraDataInterfaceGaussianSplatWriter"
 
-DEFINE_LOG_CATEGORY_STATIC(LogNiagaraGaussianSplatWriter, Log, All);
 DECLARE_GPU_STAT(NiagaraSplatWriterBuildClusters);
 
 namespace NDIGaussianSplatWriterLocal
@@ -544,7 +543,7 @@ bool UNiagaraDataInterfaceGaussianSplatWriter::InitPerInstanceData(void* PerInst
 	if (Config.GetSplatBufferBytes() > ResourceSizeLimit || Config.GetPositionBufferBytes() > ResourceSizeLimit
 		|| Config.GetClusterBufferBytes() > ResourceSizeLimit)
 	{
-		UE_LOGF(LogNiagaraGaussianSplatWriter, Error, "%ls: %d splats (%u bytes) exceed the splat resource size limit", *Config.DebugName, Config.NumSplats, Config.Stride);
+		UE_LOGF(LogGaussianSplat, Error, "%ls: %d splats (%u bytes) exceed the splat resource size limit", *Config.DebugName, Config.NumSplats, Config.Stride);
 		Config.NumSplats = 0;
 	}
 

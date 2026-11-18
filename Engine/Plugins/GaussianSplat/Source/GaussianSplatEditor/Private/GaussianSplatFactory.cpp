@@ -827,7 +827,7 @@ UObject* UGaussianSplatFactory::ImportBuffer(
 	ON_SCOPE_EXIT
 	{
 		Event.ImportDurationMs = (FPlatformTime::Seconds() - StartSeconds) * 1000.0;
-		UE_LOGF(LogTemp, Log, "Splat import took %f seconds", Event.ImportDurationMs / 1000.0);
+		UE_LOGF(LogGaussianSplat, Log, "Splat import took %f seconds", Event.ImportDurationMs / 1000.0);
 	};
 
 	UGaussianSplat* SplatData = NewObject<UGaussianSplat>(InParent, InClass, InName, Flags);
