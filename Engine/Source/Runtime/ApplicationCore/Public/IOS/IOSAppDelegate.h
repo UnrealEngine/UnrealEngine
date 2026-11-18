@@ -57,9 +57,15 @@ FString LexToString(EAudioFeature Feature);
 // Predicate to decide whether a push notification message should be processed
 DECLARE_DELEGATE_RetVal_OneParam(bool, FPushNotificationFilter, NSDictionary*);
 
+// Must call OnComplete exactly once. May run before engine init.
+typedef void (*FIOSEarlyRemoteNotificationHandler)(NSDictionary* UserInfo, void (^OnComplete)(void));
+
 class FIOSCoreDelegates
 {
 public:
+	/** Runs on every remote notification. The fetch completion handler waits for OnComplete. */
+	static APPLICATIONCORE_API void AddEarlyRemoteNotificationHandler(FIOSEarlyRemoteNotificationHandler Handler);
+
 	// Broadcast when this application is opened from an external source.
 	DECLARE_MULTICAST_DELEGATE_FourParams(FOnOpenURL, UIApplication*, NSURL*, NSString*, id);
 	static APPLICATIONCORE_API FOnOpenURL OnOpenURL;

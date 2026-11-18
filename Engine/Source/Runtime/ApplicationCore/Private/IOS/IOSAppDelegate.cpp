@@ -240,6 +240,17 @@ bool FIOSCoreDelegates::PassesPushNotificationFilters(NSDictionary* Payload)
 	});
 }
 
+static TArray<FIOSEarlyRemoteNotificationHandler>& GetEarlyRemoteNotificationHandlers()
+{
+	static TArray<FIOSEarlyRemoteNotificationHandler> Handlers;
+	return Handlers;
+}
+
+void FIOSCoreDelegates::AddEarlyRemoteNotificationHandler(FIOSEarlyRemoteNotificationHandler Handler)
+{
+	GetEarlyRemoteNotificationHandlers().Add(Handler);
+}
+
 @interface IOSNotificationHandler : NSObject
 +(void)handleWhenReady:(UNNotification*)notification withCompletionHandler:(void (^)()) completionHandler;
 @end
@@ -2062,8 +2073,17 @@ extern double GCStartTime;
 -(void)application:(UIApplication *)application didReceiveRemoteNotification:(NSDictionary *)userInfo fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler
 {
 	UE_LOGF(LogTemp, Display, "Received RemoteNotification");
+
+	dispatch_group_t Group = dispatch_group_create();
+	for (FIOSEarlyRemoteNotificationHandler Handler : GetEarlyRemoteNotificationHandlers())
+	{
+		dispatch_group_enter(Group);
+		Handler(userInfo, ^{ dispatch_group_leave(Group); });
+	}
+	dispatch_group_notify(Group, dispatch_get_main_queue(), ^{ completionHandler(UIBackgroundFetchResultNewData); });
+	dispatch_release(Group);
+
 	FIOSCoreDelegates::OnRemoteNotificationReceived.Broadcast(userInfo);
-	completionHandler(UIBackgroundFetchResultNewData);
 }
 
 - (void)application:(UIApplication *)application didRegisterForRemoteNotificationsWithDeviceToken:(NSData *)deviceToken
