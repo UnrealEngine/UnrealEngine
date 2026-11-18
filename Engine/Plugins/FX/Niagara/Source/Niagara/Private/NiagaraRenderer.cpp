@@ -14,6 +14,7 @@
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraSystemInstanceController.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialParameters.h"
 #include "PrimitiveViewRelevance.h"
 
 DECLARE_CYCLE_STAT(TEXT("Sort Particles"), STAT_NiagaraSortParticles, STATGROUP_Niagara);
@@ -487,8 +488,115 @@ bool FNiagaraRenderer::ViewFamilySupportLowLatencyTranslucency(const FSceneViewF
 		!ViewFamily.Views.ContainsByPredicate([](const FSceneView* SceneView) { return SceneView->IsUnderwater(); });
 }
 
+namespace NiagaraRendererPrivate
+{
+	void ApplyBoundMaterialParameter(UMaterialInstanceDynamic* MatDyn, const FNiagaraRendererMaterialParameter& Parameter, const FNiagaraEmitterInstance* InEmitter, FNiagaraSystemInstance* SystemInstance)
+	{
+		const FNiagaraVariableBase& BoundVariable = Parameter.Binding.ResolvedParameter;
+		FNiagaraVariableBase ExposedVariable;
+		if (BoundVariable.IsDataInterface())
+		{
+			if (Parameter.ExposedVariableName.IsNone())
+			{
+				return;
+			}
+			ExposedVariable = FNiagaraVariableBase(Parameter.Binding.GetValueType(), Parameter.ExposedVariableName);
+		}
+
+		const FName MaterialParameterName = Parameter.MaterialParameterName;
+		switch (Parameter.GetMaterialParameterType())
+		{
+			case EMaterialParameterType::Scalar:
+			{
+				float Value = 1.0f;
+				InEmitter->GetBoundRendererValue_GT(BoundVariable, ExposedVariable, &Value);
+				MatDyn->SetScalarParameterValue(MaterialParameterName, Value);
+				break;
+			}
+
+			case EMaterialParameterType::Vector:
+			{
+				FLinearColor Value(1.0f, 1.0f, 1.0f, 1.0f);
+				InEmitter->GetBoundRendererValue_GT(BoundVariable, ExposedVariable, &Value);
+				MatDyn->SetVectorParameterValue(MaterialParameterName, Value);
+				break;
+			}
+
+			case EMaterialParameterType::DoubleVector:
+			{
+				FNiagaraPosition Value(ForceInitToZero);
+				InEmitter->GetBoundRendererValue_GT(BoundVariable, ExposedVariable, &Value);
+				const FVector WorldPosition = SystemInstance->GetLWCConverter(false).ConvertSimulationPositionToWorld(Value);
+				MatDyn->SetDoubleVectorParameterValue(MaterialParameterName, WorldPosition);
+				MatDyn->SetVectorParameterValue(MaterialParameterName, WorldPosition);
+				break;
+			}
+
+			case EMaterialParameterType::Texture:
+			{
+				UObject* Value = nullptr;
+				InEmitter->GetBoundRendererValue_GT(BoundVariable, ExposedVariable, &Value);
+				UTexture* Texture = Cast<UTexture>(Value);
+				if (Texture && Texture->GetResource())
+				{
+					MatDyn->SetTextureParameterValue(MaterialParameterName, Texture);
+				}
+				// Setting nullptr does not remove the override, so restore the parent material default manually
+				else if (const UMaterial* ParentMaterial = MatDyn->GetMaterial())
+				{
+					ParentMaterial->GetTextureParameterValue(MaterialParameterName, Texture, false);
+					MatDyn->SetTextureParameterValue(MaterialParameterName, Texture);
+				}
+				break;
+			}
+
+			default:
+				break;
+		}
+	}
+
+	void ApplyConstantMaterialParameter(UMaterialInstanceDynamic* MatDyn, const FNiagaraRendererMaterialParameter& Parameter)
+	{
+		const FNiagaraParameterBindingWithInlineValue& Binding = Parameter.Binding;
+		const FName MaterialParameterName = Parameter.MaterialParameterName;
+		switch (Parameter.GetMaterialParameterType())
+		{
+			case EMaterialParameterType::Scalar:
+			{
+				MatDyn->SetScalarParameterValue(MaterialParameterName, Binding.GetInlineValue<float>());
+				break;
+			}
+
+			case EMaterialParameterType::Vector:
+			{
+				// Match the bound path where components not provided by the type default to one
+				const FVector4f InlineValue = Binding.GetInlineValue<FVector4f>();
+				FLinearColor Value(1.0f, 1.0f, 1.0f, 1.0f);
+				FMemory::Memcpy(&Value, &InlineValue, FMath::Min<int32>(Binding.GetValueType().GetSize(), sizeof(FLinearColor)));
+				MatDyn->SetVectorParameterValue(MaterialParameterName, Value);
+				break;
+			}
+
+			case EMaterialParameterType::Texture:
+			{
+				UTexture* Texture = Cast<UTexture>(Binding.GetInlineObject());
+				if (IsValid(Texture))
+				{
+					MatDyn->SetTextureParameterValue(MaterialParameterName, Texture);
+				}
+				break;
+			}
+
+			default:
+				break;
+		}
+	}
+}
+
 void FNiagaraRenderer::ProcessMaterialParameterBindings(const FNiagaraRendererMaterialParameters& MaterialParameters, const FNiagaraEmitterInstance* InEmitter, TConstArrayView<UMaterialInterface*> InMaterials) const
 {
+	using namespace NiagaraRendererPrivate;
+
 	if (MaterialParameters.HasAnyBindings() == false || !InEmitter)
 	{
 		return;
@@ -506,93 +614,20 @@ void FNiagaraRenderer::ProcessMaterialParameterBindings(const FNiagaraRendererMa
 				UMaterialInstanceDynamic* MatDyn = Cast<UMaterialInstanceDynamic>(Mat);
 				if (MatDyn)
 				{
-					for (const FNiagaraMaterialAttributeBinding& Binding : MaterialParameters.AttributeBindings)
+					for (const FNiagaraRendererMaterialParameter& Parameter : MaterialParameters.Parameters)
 					{
-						if (Binding.GetParamMapBindableVariable().GetType() == FNiagaraTypeDefinition::GetVec4Def() ||
-							(Binding.GetParamMapBindableVariable().GetType().IsDataInterface() && Binding.NiagaraChildVariable.GetType() == FNiagaraTypeDefinition::GetVec4Def()))
+						if (Parameter.MaterialParameterName.IsNone())
 						{
-							FLinearColor Var(1.0f, 1.0f, 1.0f, 1.0f);
-							InEmitter->GetBoundRendererValue_GT(Binding.GetParamMapBindableVariable(), Binding.NiagaraChildVariable, &Var);
-							MatDyn->SetVectorParameterValue(Binding.MaterialParameterName, Var);
+							continue;
 						}
-						else if (Binding.GetParamMapBindableVariable().GetType() == FNiagaraTypeDefinition::GetColorDef() ||
-							(Binding.GetParamMapBindableVariable().GetType().IsDataInterface() && Binding.NiagaraChildVariable.GetType() == FNiagaraTypeDefinition::GetColorDef()))
-						{
-							FLinearColor Var(1.0f, 1.0f, 1.0f, 1.0f);
-							InEmitter->GetBoundRendererValue_GT(Binding.GetParamMapBindableVariable(), Binding.NiagaraChildVariable, &Var);
-							MatDyn->SetVectorParameterValue(Binding.MaterialParameterName, Var);
-						}
-						else if (Binding.GetParamMapBindableVariable().GetType() == FNiagaraTypeDefinition::GetVec3Def() ||
-							(Binding.GetParamMapBindableVariable().GetType().IsDataInterface() && Binding.NiagaraChildVariable.GetType() == FNiagaraTypeDefinition::GetVec3Def()))
-						{
-							FLinearColor Var(1.0f, 1.0f, 1.0f, 1.0f);
-							InEmitter->GetBoundRendererValue_GT(Binding.GetParamMapBindableVariable(), Binding.NiagaraChildVariable, &Var);
-							MatDyn->SetVectorParameterValue(Binding.MaterialParameterName, Var);
-						}
-						else if (Binding.GetParamMapBindableVariable().GetType() == FNiagaraTypeDefinition::GetPositionDef() ||
-							(Binding.GetParamMapBindableVariable().GetType().IsDataInterface() && Binding.NiagaraChildVariable.GetType() == FNiagaraTypeDefinition::GetPositionDef()))
-						{
-							FNiagaraPosition Var(ForceInitToZero);
-							InEmitter->GetBoundRendererValue_GT(Binding.GetParamMapBindableVariable(), Binding.NiagaraChildVariable, &Var);
-							const FNiagaraLWCConverter LwcConverter = SystemInstance->GetLWCConverter(false);
-							const FVector WorldPos = LwcConverter.ConvertSimulationPositionToWorld(Var);
 
-							MatDyn->SetDoubleVectorParameterValue(Binding.MaterialParameterName, WorldPos);
-							MatDyn->SetVectorParameterValue(Binding.MaterialParameterName, WorldPos);
-						}
-						else if (Binding.GetParamMapBindableVariable().GetType() == FNiagaraTypeDefinition::GetVec2Def() ||
-							(Binding.GetParamMapBindableVariable().GetType().IsDataInterface() && Binding.NiagaraChildVariable.GetType() == FNiagaraTypeDefinition::GetVec2Def()))
+						if (Parameter.Binding.IsBound())
 						{
-							FLinearColor Var(1.0f, 1.0f, 1.0f, 1.0f);
-							InEmitter->GetBoundRendererValue_GT(Binding.GetParamMapBindableVariable(), Binding.NiagaraChildVariable, &Var);
-							MatDyn->SetVectorParameterValue(Binding.MaterialParameterName, Var);
+							ApplyBoundMaterialParameter(MatDyn, Parameter, InEmitter, SystemInstance);
 						}
-						else if (Binding.GetParamMapBindableVariable().GetType() == FNiagaraTypeDefinition::GetFloatDef() ||
-							(Binding.GetParamMapBindableVariable().GetType().IsDataInterface() && Binding.NiagaraChildVariable.GetType() == FNiagaraTypeDefinition::GetFloatDef()))
+						else
 						{
-							float Var = 1.0f;
-							InEmitter->GetBoundRendererValue_GT(Binding.GetParamMapBindableVariable(), Binding.NiagaraChildVariable, &Var);
-							MatDyn->SetScalarParameterValue(Binding.MaterialParameterName, Var);
-						}
-						else if (
-							Binding.GetParamMapBindableVariable().GetType() == FNiagaraTypeDefinition::GetUObjectDef() ||
-							Binding.GetParamMapBindableVariable().GetType() == FNiagaraTypeDefinition::GetUTextureDef() ||
-							Binding.GetParamMapBindableVariable().GetType() == FNiagaraTypeDefinition::GetUTextureRenderTargetDef() ||
-							(Binding.GetParamMapBindableVariable().GetType().IsDataInterface() && Binding.NiagaraChildVariable.GetType() == FNiagaraTypeDefinition::GetUTextureDef())
-							)
-						{
-							UObject* Var = nullptr;
-							InEmitter->GetBoundRendererValue_GT(Binding.GetParamMapBindableVariable(), Binding.NiagaraChildVariable, &Var);
-							UTexture* Tex = Cast<UTexture>(Var);
-							if (Tex && Tex->GetResource())
-							{
-								MatDyn->SetTextureParameterValue(Binding.MaterialParameterName, Tex);
-							}
-							// Not a valid texture?  Setting nullptr will not remove the override and set to default.
-							// We have to do this manually getting the parent material default.
-							else if ( const UMaterial* ParentMaterial = MatDyn->GetMaterial() )
-							{
-								ParentMaterial->GetTextureParameterValue(Binding.MaterialParameterName, Tex, false);
-								MatDyn->SetTextureParameterValue(Binding.MaterialParameterName, Tex);
-							}
-						}
-					}
-
-					for (const FNiagaraRendererMaterialScalarParameter& ScalarParameter : MaterialParameters.ScalarParameters)
-					{
-						MatDyn->SetScalarParameterValue(ScalarParameter.MaterialParameterName, ScalarParameter.Value);
-					}
-
-					for (const FNiagaraRendererMaterialVectorParameter& VectorParameter : MaterialParameters.VectorParameters)
-					{
-						MatDyn->SetVectorParameterValue(VectorParameter.MaterialParameterName, VectorParameter.Value);
-					}
-
-					for (const FNiagaraRendererMaterialTextureParameter& TextureParameter : MaterialParameters.TextureParameters)
-					{
-						if (IsValid(TextureParameter.Texture))
-						{
-							MatDyn->SetTextureParameterValue(TextureParameter.MaterialParameterName, TextureParameter.Texture);
+							ApplyConstantMaterialParameter(MatDyn, Parameter);
 						}
 					}
 				}

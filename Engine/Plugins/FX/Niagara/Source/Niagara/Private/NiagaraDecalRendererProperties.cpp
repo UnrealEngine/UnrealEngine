@@ -123,7 +123,7 @@ void UNiagaraDecalRendererProperties::PostLoad()
 	ChangeToPositionBinding(PositionBinding);
 #endif
 	PostLoadBindings(ENiagaraRendererSourceDataMode::Particles);
-	MaterialParameters.ConditionalPostLoad();
+	MaterialParameters.ConditionalPostLoad(this);
 }
 
 void UNiagaraDecalRendererProperties::PostInitProperties()
@@ -276,19 +276,6 @@ void UNiagaraDecalRendererProperties::CacheFromCompiledData(const FNiagaraDataSe
 	InitParticleDataSetAccessor(RendererVisibilityTagAccessor, CompiledData, RendererVisibilityTagBinding);
 }
 
-void UNiagaraDecalRendererProperties::UpdateSourceModeDerivates(ENiagaraRendererSourceDataMode InSourceMode, bool bFromPropertyEdit)
-{
-	Super::UpdateSourceModeDerivates(InSourceMode, bFromPropertyEdit);
-
-	if ( UNiagaraEmitterBase* SrcEmitter = GetTypedOuter<UNiagaraEmitterBase>() )
-	{
-		for (FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-		{
-			MaterialParamBinding.CacheValues(SrcEmitter);
-		}
-	}
-}
-
 bool UNiagaraDecalRendererProperties::PopulateRequiredBindings(FNiagaraParameterStore& InParameterStore)
 {
 	bool bAnyAdded = Super::PopulateRequiredBindings(InParameterStore);
@@ -302,11 +289,7 @@ bool UNiagaraDecalRendererProperties::PopulateRequiredBindings(FNiagaraParameter
 		}
 	}
 
-	for (const FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-	{
-		InParameterStore.AddParameter(MaterialParamBinding.GetParamMapBindableVariable(), false);
-		bAnyAdded = true;
-	}
+	bAnyAdded |= MaterialParameters.PopulateRequiredBindings(InParameterStore);
 
 	return bAnyAdded;
 }
@@ -380,7 +363,7 @@ void UNiagaraDecalRendererProperties::GetRendererFeedback(const FVersionedNiagar
 		}
 	}
 
-	if (MaterialParameters.HasAnyBindings())
+	if (MaterialParameters.Parameters.Num() > 0)
 	{
 		TArray<UMaterialInterface*> Materials;
 		GetUsedMaterials(nullptr, Materials);
@@ -391,12 +374,7 @@ void UNiagaraDecalRendererProperties::GetRendererFeedback(const FVersionedNiagar
 TArray<FNiagaraVariable> UNiagaraDecalRendererProperties::GetBoundAttributes() const
 {
 	TArray<FNiagaraVariable> BoundAttributes = Super::GetBoundAttributes();
-	BoundAttributes.Reserve(BoundAttributes.Num() + MaterialParameters.AttributeBindings.Num() + 1);
-
-	for (const FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-	{
-		BoundAttributes.AddUnique(MaterialParamBinding.GetParamMapBindableVariable());
-	}
+	MaterialParameters.AppendBoundAttributes(BoundAttributes);
 
 	if (MaterialParameterBinding.IsSetToDefault() == false)
 	{
@@ -404,22 +382,6 @@ TArray<FNiagaraVariable> UNiagaraDecalRendererProperties::GetBoundAttributes() c
 	}
 
 	return BoundAttributes;
-}
-
-void UNiagaraDecalRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter)
-{
-	Super::RenameVariable(OldVariable, NewVariable, InEmitter);
-#if WITH_EDITORONLY_DATA
-	MaterialParameters.RenameVariable(OldVariable, NewVariable, InEmitter, GetCurrentSourceMode());
-#endif
-}
-
-void UNiagaraDecalRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter)
-{
-	Super::RemoveVariable(OldVariable, InEmitter);
-#if WITH_EDITORONLY_DATA
-	MaterialParameters.RemoveVariable(OldVariable, InEmitter, GetCurrentSourceMode());
-#endif
 }
 #endif // WITH_EDITORONLY_DATA
 

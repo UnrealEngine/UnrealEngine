@@ -253,4 +253,29 @@ bool FNiagaraParameterBindingWithValue::SetConstantValue(FConstStructView Value)
 	SetDefaultValueEditorOnly(Value.GetMemory());
 	return true;
 }
+
+bool FNiagaraParameterBindingWithInlineValue::HasDefaultValueEditorOnly() const
+{
+	return true;
+}
+
+TConstArrayView<uint8> FNiagaraParameterBindingWithInlineValue::GetDefaultValueEditorOnly() const
+{
+	const FNiagaraTypeDefinition& ValueType = GetValueType();
+	const int32 ValueSize = ValueType.IsUObject() ? 0 : FMath::Min<int32>(ValueType.GetSize(), sizeof(InlineValue));
+	return MakeArrayView(reinterpret_cast<const uint8*>(&InlineValue), ValueSize);
+}
+
+void FNiagaraParameterBindingWithInlineValue::SetDefaultValueEditorOnly(TConstArrayView<uint8> Memory)
+{
+	check(Memory.Num() <= sizeof(InlineValue));
+	FVector4f NewValue = FVector4f::Zero();
+	FMemory::Memcpy(&NewValue, Memory.GetData(), Memory.Num());
+	InlineValue = NewValue;
+}
+
+void FNiagaraParameterBindingWithInlineValue::SetDefaultValueEditorOnly(const uint8* Memory)
+{
+	SetDefaultValueEditorOnly(MakeArrayView(Memory, GetDefaultValueEditorOnly().Num()));
+}
 #endif

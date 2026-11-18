@@ -74,6 +74,27 @@ TArray<FNiagaraParameterPanelCategory> FNiagaraScriptToolkitParameterPanelViewMo
 TArray<FNiagaraParameterPanelCategory> FNiagaraScriptToolkitParameterPanelViewModel::DefaultAdvancedCategories;
 TArray<FNiagaraParameterPanelCategory> FNiagaraParameterDefinitionsToolkitParameterPanelViewModel::DefaultCategories;
 
+namespace NiagaraParameterPanelViewModelPrivate
+{
+	// User created parameters and bindings leave empty reference collections behind, so only real references count
+	bool IsParameterReferencedByGraph(const UNiagaraGraph* Graph, const FNiagaraVariableBase& Parameter)
+	{
+		const FNiagaraGraphParameterReferenceCollection* ReferenceCollection = Graph ? Graph->GetParameterReferenceMap().Find(FNiagaraVariable(Parameter)) : nullptr;
+		return ReferenceCollection != nullptr && ReferenceCollection->ParameterReferences.Num() > 0;
+	}
+
+	// Use the changed emitter when known, deleting a module selects the module rather than its emitter
+	bool IsEmitterAffected(FNiagaraEmitterHandleViewModel& EmitterHandleViewModel, const UNiagaraEmitter* ChangedEmitter, const TArray<FGuid>& SelectedEmitterHandleIds)
+	{
+		if (ChangedEmitter != nullptr)
+		{
+			const FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel.GetEmitterHandle();
+			return EmitterHandle != nullptr && EmitterHandle->GetInstance().Emitter == ChangedEmitter;
+		}
+		return SelectedEmitterHandleIds.Contains(EmitterHandleViewModel.GetId());
+	}
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 /// System Toolkit Parameter Panel Utilities								///
 ///////////////////////////////////////////////////////////////////////////////
@@ -2500,6 +2521,8 @@ void FNiagaraSystemToolkitParameterPanelViewModel::OnGraphChanged(const UNiagara
 
 void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRenamedExternally(const FNiagaraVariableBase& InOldVar, const FNiagaraVariableBase& InNewVar, UNiagaraEmitter* InOptionalEmitter)
 {
+	using namespace NiagaraParameterPanelViewModelPrivate;
+
 	// See if this was the last reference to that parameter being renamed, if so, we need to update to a full rename and rename all locations where it was used that are downstream, like renderer bindings.
 
 	// Emitter & Particle namespaces are just for the ones actively being worked on.
@@ -2508,38 +2531,34 @@ void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRenamedExternally(
 	{
 		const TArray<FGuid>& SelectedEmitterHandleIds = SystemViewModel->GetSelectionViewModel()->GetSelectedEmitterHandleIds();
 
-		// Note that we might have multiple selections and don't know explicitly which one changed, so we have to go through all independently and examine them.
-		if (SelectedEmitterHandleIds.Num() > 0)
+		// When the emitter is not known we might have multiple selections, so we have to go through all independently and examine them.
 		{
 			const TArray<TSharedRef<FNiagaraEmitterHandleViewModel>>& EmitterHandleViewModels = SystemViewModel->GetEmitterHandleViewModels();
 			for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterHandleViewModel : EmitterHandleViewModels)
 			{
-				if (SelectedEmitterHandleIds.Contains(EmitterHandleViewModel->GetId()))
+				if (!IsEmitterAffected(EmitterHandleViewModel.Get(), InOptionalEmitter, SelectedEmitterHandleIds))
 				{
-					bool bFound = false;
-					FVersionedNiagaraEmitter VersionedEmitter = EmitterHandleViewModel->GetEmitterHandle()->GetInstance();
-					UNiagaraGraph* Graph = static_cast<UNiagaraScriptSource*>(VersionedEmitter.GetEmitterData()->GraphSource)->NodeGraph;
-					if (Graph)
-					{
-						const TMap<FNiagaraVariable, FNiagaraGraphParameterReferenceCollection>& RefMap = Graph->GetParameterReferenceMap();
-						const FNiagaraGraphParameterReferenceCollection* Coll = RefMap.Find(InOldVar);
-						if (Coll)
-						{
-							bFound = true;
-							break;
-						}
-					}
-
-					if (!bFound)
-					{
-						if (const FNiagaraParameterPanelItem* FoundItemPtr = CachedViewedItems.FindByPredicate([&InOldVar](const FNiagaraParameterPanelItem& Item) { return !Item.bExternallyReferenced && static_cast<const FNiagaraVariableBase&>(Item.GetVariable()) == InOldVar; }))
-						{
-							RenameParameter(*FoundItemPtr, InNewVar.GetName());
-						}
-					}
+					continue;
 				}
+
+				FVersionedNiagaraEmitter VersionedEmitter = EmitterHandleViewModel->GetEmitterHandle()->GetInstance();
+				FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData();
+				UNiagaraGraph* Graph = EmitterData ? static_cast<UNiagaraScriptSource*>(EmitterData->GraphSource)->NodeGraph : nullptr;
+				if (Graph == nullptr || IsParameterReferencedByGraph(Graph, InOldVar))
+				{
+					continue;
+				}
+
+				if (const FNiagaraParameterPanelItem* FoundItemPtr = CachedViewedItems.FindByPredicate([&InOldVar](const FNiagaraParameterPanelItem& Item) { return !Item.bExternallyReferenced && static_cast<const FNiagaraVariableBase&>(Item.GetVariable()) == InOldVar; }))
+				{
+					RenameParameter(*FoundItemPtr, InNewVar.GetName());
+				}
+
+				// The graph references are already renamed so RenameParameter finds nothing to forward, rename the downstream users directly
+				VersionedEmitter.Emitter->HandleVariableRenamed(FNiagaraVariable(InOldVar), FNiagaraVariable(InNewVar), true, VersionedEmitter.Version);
+				EmitterHandleViewModel->GetEmitterStackViewModel()->RequestRefreshDeferred();
 			}
-		}		
+		}
 	}
 	// User and System need to be checked for all graphs as they could be used anywhere.
 	else if (InOldVar.IsInNameSpace(FNiagaraConstants::UserNamespaceString) ||
@@ -2559,24 +2578,16 @@ void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRenamedExternally(
 			}
 		}
 
-		bool bFound = false;
-		for (UNiagaraGraph* Graph : Graphs)
-		{
-			const TMap<FNiagaraVariable, FNiagaraGraphParameterReferenceCollection>& RefMap = Graph->GetParameterReferenceMap();
-			const FNiagaraGraphParameterReferenceCollection* Coll = RefMap.Find(InOldVar);
-			if (Coll)
-			{
-				bFound = true;
-				break;
-			}
-		}
-
+		const bool bFound = Graphs.ContainsByPredicate([&InOldVar](const UNiagaraGraph* Graph) { return IsParameterReferencedByGraph(Graph, InOldVar); });
 		if (!bFound)
 		{
 			if (const FNiagaraParameterPanelItem* FoundItemPtr = CachedViewedItems.FindByPredicate([&InOldVar](const FNiagaraParameterPanelItem& Item) { return !Item.bExternallyReferenced && static_cast<const FNiagaraVariableBase&>(Item.GetVariable()) == InOldVar; }))
 			{
 				RenameParameter(*FoundItemPtr, InNewVar.GetName());
 			}
+
+			// The graph references are already renamed so RenameParameter finds nothing to forward, rename the downstream users directly
+			SystemViewModel->GetSystem().HandleVariableRenamed(FNiagaraVariable(InOldVar), FNiagaraVariable(InNewVar), true);
 		}
 	}
 
@@ -2585,7 +2596,9 @@ void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRenamedExternally(
 
 void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRemovedExternally(const FNiagaraVariableBase& InOldVar,  UNiagaraEmitter* InOptionalEmitter)
 {
-	// See if this was the last reference to that parameter being renamed, if so, we need to update to a full rename and rename all locations where it was used that are downstream, like renderer bindings.
+	using namespace NiagaraParameterPanelViewModelPrivate;
+
+	// See if this was the last reference to the parameter being removed, if so, remove it from all locations downstream, like renderer bindings.
 
 	// Emitter & Particle namespaces are just for the ones actively being worked on.
 	if (InOldVar.IsInNameSpace(FNiagaraConstants::EmitterNamespaceString) ||
@@ -2593,33 +2606,26 @@ void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRemovedExternally(
 	{
 		const TArray<FGuid>& SelectedEmitterHandleIds = SystemViewModel->GetSelectionViewModel()->GetSelectedEmitterHandleIds();
 
-		// Note that we might have multiple selections and don't know explicitly which one changed, so we have to go through all independently and examine them.
-		if (SelectedEmitterHandleIds.Num() > 0)
+		// When the emitter is not known we might have multiple selections, so we have to go through all independently and examine them.
 		{
 			const TArray<TSharedRef<FNiagaraEmitterHandleViewModel>>& EmitterHandleViewModels = SystemViewModel->GetEmitterHandleViewModels();
 			for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterHandleViewModel : EmitterHandleViewModels)
 			{
-				if (SelectedEmitterHandleIds.Contains(EmitterHandleViewModel->GetId()))
+				if (!IsEmitterAffected(EmitterHandleViewModel.Get(), InOptionalEmitter, SelectedEmitterHandleIds))
 				{
-					bool bFound = false;
-					FVersionedNiagaraEmitter VersionedEmitter = EmitterHandleViewModel->GetEmitterHandle()->GetInstance();
-					UNiagaraGraph* Graph = static_cast<UNiagaraScriptSource*>(VersionedEmitter.GetEmitterData()->GraphSource)->NodeGraph;
-					if (Graph)
-					{
-						const TMap<FNiagaraVariable, FNiagaraGraphParameterReferenceCollection>& RefMap = Graph->GetParameterReferenceMap();
-						const FNiagaraGraphParameterReferenceCollection* Coll = RefMap.Find(InOldVar);
-						if (Coll)
-						{
-							bFound = true;
-							break;
-						}
-					}
-
-					if (!bFound)
-					{
-						VersionedEmitter.Emitter->HandleVariableRemoved(InOldVar, true, VersionedEmitter.Version);
-					}
+					continue;
 				}
+
+				FVersionedNiagaraEmitter VersionedEmitter = EmitterHandleViewModel->GetEmitterHandle()->GetInstance();
+				FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData();
+				UNiagaraGraph* Graph = EmitterData ? static_cast<UNiagaraScriptSource*>(EmitterData->GraphSource)->NodeGraph : nullptr;
+				if (Graph == nullptr || IsParameterReferencedByGraph(Graph, InOldVar))
+				{
+					continue;
+				}
+
+				VersionedEmitter.Emitter->HandleVariableRemoved(InOldVar, true, VersionedEmitter.Version);
+				EmitterHandleViewModel->GetEmitterStackViewModel()->RequestRefreshDeferred();
 			}
 		}
 	}
@@ -2643,18 +2649,7 @@ void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRemovedExternally(
 			}
 		}
 
-		bool bFound = false;
-		for (UNiagaraGraph* Graph : Graphs)
-		{
-			const TMap<FNiagaraVariable, FNiagaraGraphParameterReferenceCollection>& RefMap = Graph->GetParameterReferenceMap();
-			const FNiagaraGraphParameterReferenceCollection* Coll = RefMap.Find(InOldVar);
-			if (Coll)
-			{
-				bFound = true;
-				break;
-			}
-		}
-
+		const bool bFound = Graphs.ContainsByPredicate([&InOldVar](const UNiagaraGraph* Graph) { return IsParameterReferencedByGraph(Graph, InOldVar); });
 		if (!bFound)
 		{
 			SystemViewModel->GetSystem().HandleVariableRemoved(InOldVar, true);

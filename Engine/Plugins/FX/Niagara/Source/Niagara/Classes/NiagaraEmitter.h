@@ -409,9 +409,6 @@ struct FVersionedNiagaraEmitterData
 	UPROPERTY()
 	TArray<FNiagaraExternalUObjectInfo> RendererBindingsExternalObjects;
 
-	UPROPERTY()
-	TMap<FNiagaraVariableBase, FNiagaraVariableBase> ResolvedDIBindings;
-
 	NIAGARA_API void CopyFrom(const FVersionedNiagaraEmitterData& Source);
 	NIAGARA_API void PostLoad(UNiagaraEmitter& Emitter, int32 NiagaraVer);
 
@@ -694,7 +691,6 @@ public:
 	//End UObject Interface
 
 	// Begin UNiagaraEmitterBase Interface
-	virtual FNiagaraVariableBase GetResolvedDIBinding(const FNiagaraVariableBase& InVariable) const override;
 	virtual bool CanObtainParticleAttribute(const FNiagaraVariableBase& InVar, const FGuid& EmitterVersion, FNiagaraTypeDefinition& OutBoundType) const override;
 	virtual bool CanObtainEmitterAttribute(const FNiagaraVariableBase& InVarWithUniqueNameNamespace, FNiagaraTypeDefinition& OutBoundType) const override;
 #if WITH_EDITORONLY_DATA

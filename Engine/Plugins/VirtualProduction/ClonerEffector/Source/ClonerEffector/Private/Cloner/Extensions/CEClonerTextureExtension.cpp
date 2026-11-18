@@ -7,6 +7,7 @@
 #include "Cloner/Extensions/CEClonerDisplacementExtension.h"
 #include "Cloner/Layouts/CEClonerGridLayout.h"
 #include "Cloner/Layouts/CEClonerLayoutBase.h"
+#include "Engine/Texture.h"
 #include "NiagaraMeshRendererProperties.h"
 
 #if WITH_EDITOR
@@ -155,51 +156,28 @@ void UCEClonerTextureExtension::OnExtensionParametersChanged(UCEClonerComponent*
 		return;
 	}
 
-	FNiagaraRendererMaterialScalarParameter* TextureEnabledParameter = MeshRenderer->MaterialParameters.ScalarParameters.FindByPredicate(
-		[](const FNiagaraRendererMaterialScalarParameter& InMaterialParameter)
-		{
-			return InMaterialParameter.MaterialParameterName == TEXT("ClonerTextureEnabled");
-		}
-	);
+	FNiagaraRendererMaterialParameter& TextureEnabledParameter = MeshRenderer->MaterialParameters.FindOrAddConstant("ClonerTextureEnabled", FNiagaraTypeDefinition::GetFloatDef());
+	TextureEnabledParameter.Binding.SetInlineValue(bTextureEnabled ? 1.0f : 0.0f);
 
-	if (!TextureEnabledParameter)
-	{
-		TextureEnabledParameter = &MeshRenderer->MaterialParameters.ScalarParameters.AddDefaulted_GetRef();
-		TextureEnabledParameter->MaterialParameterName = TEXT("ClonerTextureEnabled");
-	}
-
-	TextureEnabledParameter->Value = bTextureEnabled ? 1.0 : 0.0;
-
-	FNiagaraRendererMaterialTextureParameter* MaterialTextureParameter = MeshRenderer->MaterialParameters.TextureParameters.FindByPredicate(
-		[](const FNiagaraRendererMaterialTextureParameter& InMaterialParameter)
-		{
-			return InMaterialParameter.MaterialParameterName == TEXT("ClonerTexture");
-		}
-	);
-
-	if (!MaterialTextureParameter)
-	{
-		MaterialTextureParameter = &MeshRenderer->MaterialParameters.TextureParameters.AddDefaulted_GetRef();
-		MaterialTextureParameter->MaterialParameterName = TEXT("ClonerTexture");
-	}
+	FNiagaraRendererMaterialParameter& MaterialTextureParameter = MeshRenderer->MaterialParameters.FindOrAddConstant("ClonerTexture", FNiagaraTypeDefinition::GetUTextureDef());
 
 	if (TextureProvider == ECEClonerTextureProvider::Constraint)
 	{
 		if (const UCEClonerConstraintExtension* ConstraintExtension = InComponent->GetExtension<UCEClonerConstraintExtension>())
 		{
-			MaterialTextureParameter->Texture = ConstraintExtension->GetTextureAsset();
+			MaterialTextureParameter.Binding.SetInlineObject(ConstraintExtension->GetTextureAsset());
 		}
 	}
 	else if (TextureProvider == ECEClonerTextureProvider::Displacement)
 	{
 		if (const UCEClonerDisplacementExtension* DisplacementExtension = InComponent->GetExtension<UCEClonerDisplacementExtension>())
 		{
-			MaterialTextureParameter->Texture = DisplacementExtension->GetDisplacementTextureAsset();
+			MaterialTextureParameter.Binding.SetInlineObject(DisplacementExtension->GetDisplacementTextureAsset());
 		}
 	}
 	else
 	{
-		MaterialTextureParameter->Texture = CustomTextureAsset;
+		MaterialTextureParameter.Binding.SetInlineObject(CustomTextureAsset);
 	}
 
 	FNiagaraUserRedirectionParameterStore& ExposedParameters = InComponent->GetOverrideParameters();

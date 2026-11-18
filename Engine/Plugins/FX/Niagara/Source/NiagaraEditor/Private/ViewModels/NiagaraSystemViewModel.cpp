@@ -2247,6 +2247,21 @@ void FNiagaraSystemViewModel::OnModuleRemoved(UNiagaraSystem& OwningSystem, UNia
 {
 	if (System == &OwningSystem)
 	{
+		// Parameters only written by a removed assignment are also removed from downstream users like renderer bindings
+		if (const UNiagaraNodeAssignment* AssignmentNode = Cast<UNiagaraNodeAssignment>(&ModuleNode))
+		{
+			UNiagaraEmitter* Emitter = ModuleNode.GetTypedOuter<UNiagaraEmitter>();
+			// Targets authored in the stack context namespace are bound downstream by the namespace of the stage they run in
+			const TOptional<FName> StackContextNamespace = FNiagaraStackGraphUtilities::GetNamespaceForOutputNode(FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(ModuleNode));
+			for (FNiagaraVariable AssignmentTarget : AssignmentNode->GetAssignmentTargets())
+			{
+				if (StackContextNamespace.IsSet())
+				{
+					AssignmentTarget.ReplaceRootNamespace(FNiagaraConstants::StackContextNamespaceString, StackContextNamespace.GetValue().ToString());
+				}
+				NotifyParameterRemovedExternally(AssignmentTarget, Emitter);
+			}
+		}
 		NotifyDataObjectChanged(RemovedDataInterfaces, ENiagaraDataObjectChange::Removed);
 	}
 }

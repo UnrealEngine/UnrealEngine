@@ -8,11 +8,15 @@
 #include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
 #include "AssetOperations/NiagaraStatelessAssetOperations.h"
 #include "Editor.h"
+#include "Engine/Texture2D.h"
 #include "EditApi/NiagaraEditApiTypes.h"
 #include "EditApi/NiagaraEditApiParameterBindings.h"
 #include "EditApi/NiagaraEditApiSubsystem.h"
 #include "Editor/Transactor.h"
 #include "Misc/ScopeExit.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "NiagaraComponentRendererProperties.h"
 #include "NiagaraConstants.h"
 #include "NiagaraDataInterfaceGrid2DCollection.h"
@@ -26,6 +30,7 @@
 #include "NiagaraParameterBindingInterface.h"
 #include "NiagaraParameterPanelTypes.h"
 #include "NiagaraParameterReferences.h"
+#include "NiagaraRendererProperties.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraScriptVariable.h"
 #include "NiagaraSimulationStageBase.h"
@@ -134,6 +139,7 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 			Variable(IntType.ToStaticDef(), TEXT("Emitter.LOD")), Variable(IntType.ToStaticDef(), TEXT("Emitter.OtherLOD")),
 			Variable(BoolType.ToStaticDef(), TEXT("Emitter.StaticFlag")), Variable(FNiagaraTypeDefinition::GetPositionDef(), TEXT("Emitter.Position")),
 			Variable(FNiagaraTypeDefinition::GetColorDef(), TEXT("Particles.Color")), Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Scalar")),
+			Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Particles.Scalar")),
 			Variable(FNiagaraTypeDefinition::GetFloatDef().ToStaticDef(), TEXT("Emitter.StaticScalar")),
 			Variable(IntType, TEXT("Emitter.Dual")), Variable(IntType.ToStaticDef(), TEXT("Emitter.Dual")),
 		};
@@ -1067,6 +1073,160 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 
 			TestTrue("The reset succeeds", UE::Niagara::AssetOperations::ResetParameterBinding(*NaniteRenderer, Entry(1)));
 			TestTrue("It is at its default", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*NaniteRenderer, Entry(1)));
+		});
+	});
+
+	Describe("Renderer material parameters", [this]()
+	{
+		It("load a value type over the float default without keeping the float's cached size", [this]()
+		{
+			const FNiagaraTypeDefinition Saved = FNiagaraTypeDefinition::GetColorDef();
+			TArray<uint8> Bytes;
+			{
+				FMemoryWriter Writer(Bytes, true);
+				FObjectAndNameAsStringProxyArchive Proxy(Writer, false);
+				FNiagaraTypeDefinition ToSave = Saved;
+				ToSave.Serialize(Proxy);
+			}
+
+			FNiagaraParameterBindingWithInlineValue Loaded;
+			FNiagaraTypeDefinition LoadedType = Loaded.GetValueType();
+			TestEqual("The default is a float with its size cached", LoadedType.GetSize(), 4);
+			{
+				FMemoryReader Reader(Bytes, true);
+				FObjectAndNameAsStringProxyArchive Proxy(Reader, false);
+				LoadedType.Serialize(Proxy);
+			}
+			TestTrue("The loaded type is the color", LoadedType == Saved);
+			TestEqual("With the color's size, so a vector constant is applied whole", LoadedType.GetSize(), Saved.GetSize());
+		});
+
+		It("are bindings the asset operations can bind, set, rename, remove and reset", [this]()
+		{
+			using namespace UE::Niagara;
+
+			UNiagaraSpriteRendererProperties* Sprite = NewObject<UNiagaraSpriteRendererProperties>(Source.Get(), NAME_None, RF_Transactional);
+			FNiagaraRendererMaterialParameters& MaterialParameters = Sprite->MaterialParameters;
+			MaterialParameters.FindOrAddParameter(FName("ScalarParameter"), FNiagaraTypeDefinition::GetFloatDef());
+			MaterialParameters.FindOrAddParameter(FName("TextureParameter"), FNiagaraTypeDefinition::GetUTextureDef());
+			MaterialParameters.FindOrAddParameter(FName("SwitchParameter"), FNiagaraTypeDefinition::GetBoolDef().ToStaticDef());
+			FNiagaraRendererMaterialParameter& Scalar = MaterialParameters.Parameters[0];
+			FNiagaraRendererMaterialParameter& Texture = MaterialParameters.Parameters[1];
+			FNiagaraRendererMaterialParameter& Switch = MaterialParameters.Parameters[2];
+
+			TArray<FString> Paths;
+			for (const ParameterBindings::FParameterBindingLocation& Location : ParameterBindings::GetParameterBindingLocations(*Sprite))
+			{
+				Paths.Add(Location.ToDisplayString());
+			}
+			TestTrue("Each parameter in the nested list is enumerated", Paths.Contains(TEXT("MaterialParameters.Parameters[0]")) && Paths.Contains(TEXT("MaterialParameters.Parameters[2]")));
+			TestFalse("The inner binding is not enumerated separately", Paths.ContainsByPredicate([](const FString& Path) { return Path.EndsWith(TEXT(".Binding")); }));
+
+			const FNiagaraTypeDefinition GridType(UNiagaraDataInterfaceGrid2DCollection::StaticClass());
+			const FNiagaraVariableBase EmitterScalar = Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Scalar"));
+			const FNiagaraVariableBase GridTexture = Variable(GridType, TEXT("Emitter.Grid.RenderTarget"));
+			const FNiagaraVariableBase StaticFlag = Variable(FNiagaraTypeDefinition::GetBoolDef().ToStaticDef(), TEXT("Emitter.StaticFlag"));
+
+			const TArray<FNiagaraVariableBase> ScalarCandidates = ParameterBindings::GatherParameterBindingCandidates(*Sprite, Scalar);
+			TestTrue("A scalar offers a float", ScalarCandidates.Contains(EmitterScalar));
+			TestFalse("A scalar does not offer a particle float", ScalarCandidates.Contains(Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Particles.Scalar"))));
+			TestFalse("A scalar does not offer a position", ScalarCandidates.Contains(Variable(FNiagaraTypeDefinition::GetPositionDef(), TEXT("Emitter.Position"))));
+			TestFalse("A scalar does not offer a texture exposed by a data interface", ScalarCandidates.Contains(GridTexture));
+
+			const TArray<FNiagaraVariableBase> TextureCandidates = ParameterBindings::GatherParameterBindingCandidates(*Sprite, Texture);
+			TestTrue("A texture offers the variable a data interface exposes", TextureCandidates.Contains(GridTexture));
+			TestFalse("A texture does not offer the data interface itself", TextureCandidates.Contains(Variable(GridType, TEXT("Emitter.Grid"))));
+			TestTrue("A static switch offers a static bool", ParameterBindings::GatherParameterBindingCandidates(*Sprite, Switch).Contains(StaticFlag));
+
+			TestFalse("A scalar refuses a static bool", AssetOperations::SetParameterBinding(*Sprite, Scalar, StaticFlag));
+			TestFalse("A scalar refuses a static float", AssetOperations::SetParameterBinding(*Sprite, Scalar, Variable(FNiagaraTypeDefinition::GetFloatDef().ToStaticDef(), TEXT("Emitter.StaticScalar"))));
+			TestFalse("A texture refuses the bare data interface", AssetOperations::SetParameterBinding(*Sprite, Texture, Variable(GridType, TEXT("Emitter.Grid"))));
+			TestFalse("A texture refuses a variable the data interface does not expose", AssetOperations::SetParameterBinding(*Sprite, Texture, Variable(GridType, TEXT("Emitter.Grid.Missing"))));
+
+			TestTrue("A scalar binds", AssetOperations::SetParameterBinding(*Sprite, Scalar, EmitterScalar));
+			TestTrue("It reports the parameter", Scalar.GetAliasedParameter() == EmitterScalar);
+			TestEqual("It resolves the emitter namespace", Scalar.Binding.ResolvedParameter.GetName(), FName(*(Source->GetUniqueEmitterName() + TEXT(".Scalar"))));
+
+			const FNiagaraTypeDefinition FloatType = FNiagaraTypeDefinition::GetFloatDef();
+			const FString UniqueEmitterName = Source->GetUniqueEmitterName();
+			Sprite->RenameVariable(FNiagaraVariableBase(FloatType, FName(*(UniqueEmitterName + TEXT(".Scalar")))), FNiagaraVariableBase(FloatType, FName(*(UniqueEmitterName + TEXT(".RenamedScalar")))), EmitterBase);
+			TestTrue("A rename reported with the emitter's unique name follows", Scalar.GetAliasedParameter() == Variable(FloatType, TEXT("Emitter.RenamedScalar")));
+			Sprite->RenameVariable(Variable(FloatType, TEXT("Emitter.RenamedScalar")), EmitterScalar, EmitterBase);
+			TestTrue("And renames back", Scalar.GetAliasedParameter() == EmitterScalar);
+			Sprite->RenameVariable(Variable(FloatType.ToStaticDef(), TEXT("Emitter.Scalar")), Variable(FloatType.ToStaticDef(), TEXT("Emitter.StaticRenamed")), EmitterBase);
+			TestTrue("A rename of a static variable of the same name leaves a non-static binding alone", Scalar.GetAliasedParameter() == EmitterScalar);
+
+			TestTrue("A texture binds through the exposed variable", AssetOperations::SetParameterBinding(*Sprite, Texture, GridTexture));
+			TestTrue("It reports the exposed variable as the panel shows it", Texture.GetAliasedParameter() == GridTexture);
+			TestTrue("It stores the data interface", Texture.Binding.AliasedParameter == Variable(GridType, TEXT("Emitter.Grid")));
+			TestEqual("It stores the exposed variable name", Texture.ExposedVariableName, FName("RenderTarget"));
+			TestEqual("It sets texture parameters", Texture.GetMaterialParameterType(), EMaterialParameterType::Texture);
+
+			TestTrue("A static switch binds", AssetOperations::SetParameterBinding(*Sprite, Switch, StaticFlag));
+			TestEqual("It stays a static switch", Switch.GetMaterialParameterType(), EMaterialParameterType::StaticSwitch);
+			Sprite->RenameVariable(Variable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emitter.StaticFlag")), Variable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emitter.RenamedFlag")), EmitterBase);
+			TestTrue("It follows a rename reported without the static flag, keeping its static type", Switch.Binding.AliasedParameter == Variable(FNiagaraTypeDefinition::GetBoolDef().ToStaticDef(), TEXT("Emitter.RenamedFlag")));
+			Switch.Binding.AliasedParameter = Variable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emitter.StaticFlag"));
+			Switch.Binding.ResolvedParameter = Switch.Binding.AliasedParameter;
+			TestEqual("It stays a static switch when the bound variable lost its static flag", Switch.GetMaterialParameterType(), EMaterialParameterType::StaticSwitch);
+			Switch.Binding.AliasedParameter = FNiagaraVariableBase();
+			Switch.Binding.ResolvedParameter = FNiagaraVariableBase();
+			FNiagaraBool True;
+			True.SetValue(true);
+			TestTrue("A static switch constant is set", Switch.SetConstantValue(FConstStructView::Make(True)));
+			const FNiagaraRendererMaterialParameter SwitchCopy = Switch;
+			TestTrue("A true static switch is identical to its copy, its bits are a NaN as a float", FNiagaraRendererMaterialParameter::StaticStruct()->CompareScriptStruct(&SwitchCopy, &Switch, PPF_None));
+
+			int32 ScalarReported = 0;
+			int32 InnerReported = 0;
+			FNiagaraParameterReferenceWalk::ForEachReference(Sprite, [&](const FNiagaraParameterReference& Reference)
+			{
+				ScalarReported += Reference.Binding == &Scalar && Reference.Kind == ENiagaraParameterBindingKind::BindingInterface && Reference.AliasedParameter == EmitterScalar ? 1 : 0;
+				InnerReported += Reference.Binding == &Scalar.Binding ? 1 : 0;
+			});
+			TestEqual("The reference walk reports the parameter once", ScalarReported, 1);
+			TestEqual("The reference walk does not report the inner binding", InnerReported, 0);
+
+			const FNiagaraVariableBase RenamedGrid = Variable(GridType, TEXT("Emitter.RenamedGrid"));
+			Sprite->RenameVariable(Variable(GridType, TEXT("Emitter.Grid")), RenamedGrid, EmitterBase);
+			TestTrue("A renamed data interface keeps the exposed variable", Texture.GetAliasedParameter() == Variable(GridType, TEXT("Emitter.RenamedGrid.RenderTarget")));
+
+			Sprite->RemoveVariable(RenamedGrid, EmitterBase);
+			TestFalse("Removing the data interface unbinds", Texture.Binding.IsBound());
+			TestTrue("And clears the exposed variable", Texture.ExposedVariableName.IsNone());
+			TestTrue("And returns to a texture constant", Texture.GetConstantTypeDef() == FNiagaraTypeDefinition::GetUTextureDef());
+
+			UTexture2D* ConstantTexture = NewObject<UTexture2D>(GetTransientPackage());
+			TestTrue("A texture constant is set", AssetOperations::SetParameterBindingConstantObject(*Sprite, Texture, ConstantTexture));
+			TestTrue("And reads back", Texture.GetConstantObject() == ConstantTexture);
+			TestFalse("An object of the wrong class is refused", AssetOperations::SetParameterBindingConstantObject(*Sprite, Texture, Sprite));
+			Texture.Binding.SetValueType(FNiagaraTypeDefinition::GetUObjectDef());
+			TestTrue("A texture with a generic object type takes texture constants", Texture.GetConstantTypeDef() == FNiagaraTypeDefinition::GetUTextureDef());
+			TestFalse("And refuses other objects", Texture.SetConstantObject(Sprite));
+			TestTrue("The texture binds again", AssetOperations::SetParameterBinding(*Sprite, Texture, GridTexture));
+			TestTrue("And no longer references its constant texture", Texture.Binding.GetInlineObject() == nullptr);
+			TestFalse("A scalar refuses an object constant", AssetOperations::SetParameterBindingConstantObject(*Sprite, Scalar, ConstantTexture));
+
+			TestTrue("A scalar clears", AssetOperations::ClearParameterBinding(*Sprite, Scalar));
+			FNiagaraFloat Quarter;
+			Quarter.Value = 0.25f;
+			TestTrue("A scalar constant is set", AssetOperations::SetParameterBindingConstant(*Sprite, Scalar, FConstStructView::Make(Quarter)));
+			TestEqual("And reads back", Scalar.Binding.GetInlineValue<float>(), 0.25f);
+			TestFalse("A constant away from the material default is not at default", AssetOperations::IsParameterBindingAtDefault(*Sprite, Scalar));
+
+			TestTrue("The scalar binds over its constant", AssetOperations::SetParameterBinding(*Sprite, Scalar, EmitterScalar));
+			Sprite->RemoveVariable(EmitterScalar, EmitterBase);
+			TestFalse("Removing its parameter unbinds it", Scalar.Binding.IsBound());
+			TestTrue("And the material's value applies again, not the constant from before it was bound", AssetOperations::IsParameterBindingAtDefault(*Sprite, Scalar));
+
+			TestTrue("The scalar binds once more", AssetOperations::SetParameterBinding(*Sprite, Scalar, EmitterScalar));
+			TestTrue("Adding a constant finds the bound entry", &MaterialParameters.FindOrAddConstant(FName("ScalarParameter"), FloatType) == &Scalar);
+			TestFalse("And unbinds it so its value applies", Scalar.Binding.IsBound());
+
+			TestTrue("The scalar resets", AssetOperations::ResetParameterBinding(*Sprite, Scalar));
+			TestTrue("It is at its default", AssetOperations::IsParameterBindingAtDefault(*Sprite, Scalar));
+			TestTrue("The texture resets", AssetOperations::ResetParameterBinding(*Sprite, Texture));
+			TestTrue("Its object constant is cleared with no material to take a default from", Texture.GetConstantObject() == nullptr);
 		});
 	});
 

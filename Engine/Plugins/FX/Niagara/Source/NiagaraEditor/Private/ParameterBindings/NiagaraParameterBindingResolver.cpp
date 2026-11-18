@@ -55,13 +55,39 @@ namespace ResolverPrivate
 
 	void AddContainerBindings(UObject& Owner, const FProperty& Container, const UScriptStruct& ContainerStruct, int32 ContainerIndex, TArray<FParameterBindingLocation>& OutLocations)
 	{
-		for (TFieldIterator<FStructProperty> FieldIt(&ContainerStruct); FieldIt; ++FieldIt)
+		for (TFieldIterator<FProperty> FieldIt(&ContainerStruct); FieldIt; ++FieldIt)
 		{
 			if (IsParameterBindingProperty(**FieldIt))
 			{
 				FPropertyBindingPath Path;
 				Path.AddPathSegment(Container.GetFName(), ContainerIndex);
 				Path.AddPathSegment(FieldIt->GetFName());
+				AddLocation(Owner, Path, OutLocations);
+				continue;
+			}
+
+			// A binding array in the struct, such as a renderer's material parameter list
+			const FArrayProperty* BindingArray = CastField<const FArrayProperty>(*FieldIt);
+			if (BindingArray == nullptr || BindingArray->Inner == nullptr || !IsParameterBindingProperty(*BindingArray->Inner))
+			{
+				continue;
+			}
+
+			FPropertyBindingPath ArrayPath;
+			ArrayPath.AddPathSegment(Container.GetFName(), ContainerIndex);
+			ArrayPath.AddPathSegment(BindingArray->GetFName());
+			TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
+			if (!ArrayPath.ResolveIndirectionsWithValue(FPropertyBindingDataView(&Owner), Indirections) || Indirections.IsEmpty())
+			{
+				continue;
+			}
+
+			const FScriptArrayHelper ArrayHelper(BindingArray, Indirections.Last().GetPropertyAddress());
+			for (int32 Index = 0; Index < ArrayHelper.Num(); ++Index)
+			{
+				FPropertyBindingPath Path;
+				Path.AddPathSegment(Container.GetFName(), ContainerIndex);
+				Path.AddPathSegment(BindingArray->GetFName(), Index);
 				AddLocation(Owner, Path, OutLocations);
 			}
 		}
@@ -405,7 +431,7 @@ TArray<FNiagaraVariableBase> GatherParameterBindingCandidates(UObject& Owner, co
 			return;
 		}
 		Expanded.Reset();
-		Binding.ExpandCandidate(AliasedVariable, Expanded);
+		Binding.ExpandCandidateWithContext(AliasedVariable, Context, Expanded);
 		for (const FNiagaraVariableBase& Candidate : Expanded)
 		{
 			if (Binding.IsSupportedParameter(Candidate, Context))

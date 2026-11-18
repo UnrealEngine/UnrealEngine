@@ -3,6 +3,7 @@
 #include "Customizations/NiagaraParameterBindingInterfaceCustomization.h"
 
 #include "AssetOperations/NiagaraParameterBindingAssetOperations.h"
+#include "AssetThumbnail.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Framework/Application/SlateApplication.h"
@@ -10,6 +11,7 @@
 #include "NiagaraEditorModule.h"
 #include "NiagaraParameterBindingInterface.h"
 #include "ParameterBindings/NiagaraParameterBindingResolver.h"
+#include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "SGraphActionMenu.h"
@@ -38,14 +40,30 @@ namespace NiagaraParameterBindingInterfaceCustomizationPrivate
 		FNiagaraVariableBase Candidate;
 	};
 
+	bool HasConstantObject(const FNiagaraParameterBindingInterface& Binding)
+	{
+		const FNiagaraTypeDefinition ConstantType = Binding.AllowConstantValue() ? Binding.GetConstantTypeDef() : FNiagaraTypeDefinition();
+		return ConstantType.IsValid() && ConstantType.IsUObject() && !ConstantType.IsDataInterface();
+	}
+
+	FText GetConstantText(const FNiagaraParameterBindingInterface& Binding)
+	{
+		if (HasConstantObject(Binding))
+		{
+			const UObject* ConstantObject = Binding.GetConstantObject();
+			return ConstantObject != nullptr ? FText::FromString(ConstantObject->GetName()) : LOCTEXT("NoConstantObject", "None");
+		}
+		const FConstStructView ConstantValue = Binding.AllowConstantValue() ? Binding.GetConstantValue() : FConstStructView();
+		return ConstantValue.IsValid() ? FText::FromString(Binding.GetConstantTypeDef().ToString(ConstantValue.GetMemory())) : FText();
+	}
+
 	TSharedRef<FBindingAction> MakeClearAction(const FNiagaraParameterBindingInterface& Binding)
 	{
 		TSharedPtr<FBindingAction> Action;
-		const FConstStructView ConstantValue = Binding.AllowConstantValue() ? Binding.GetConstantValue() : FConstStructView();
-		if (ConstantValue.IsValid())
+		if (HasConstantObject(Binding) || (Binding.AllowConstantValue() && Binding.GetConstantValue().IsValid()))
 		{
 			Action = MakeShared<FBindingAction>(
-				FText::Format(LOCTEXT("ConstantFormat", "Constant Value \"{0}\""), FText::FromString(Binding.GetConstantTypeDef().ToString(ConstantValue.GetMemory()))),
+				FText::Format(LOCTEXT("ConstantFormat", "Constant Value \"{0}\""), GetConstantText(Binding)),
 				LOCTEXT("ConstantTooltip", "Use user defined constant value, not bound to any parameter.")
 			);
 		}
@@ -90,6 +108,7 @@ void FNiagaraParameterBindingInterfaceCustomization::CustomizeHeader(TSharedRef<
 {
 	PropertyHandle = InPropertyHandle;
 	WeakOwner.Reset();
+	bHasConstantEditor = false;
 
 	TArray<UObject*> OuterObjects;
 	PropertyHandle->GetOuterObjects(OuterObjects);
@@ -144,6 +163,7 @@ void FNiagaraParameterBindingInterfaceCustomization::CustomizeHeader(TSharedRef<
 			ConstantValueParameterEditor->UpdateInternalValueFromStruct(FConstStructView(ConstantValueData));
 			ConstantValueParameterEditor->SetOnValueChanged(SNiagaraParameterEditor::FOnValueChange::CreateSP(this, &FNiagaraParameterBindingInterfaceCustomization::OnConstantValueChanged));
 
+			bHasConstantEditor = true;
 			ParameterPanel->AddSlot()
 			[
 				SNew(SBox)
@@ -172,6 +192,49 @@ void FNiagaraParameterBindingInterfaceCustomization::CustomizeHeader(TSharedRef<
 			];
 		}
 	}
+	else if (Binding != nullptr && NiagaraParameterBindingInterfaceCustomizationPrivate::HasConstantObject(*Binding))
+	{
+		ThumbnailPool = CustomizationUtils.GetThumbnailPool();
+		if (!ThumbnailPool.IsValid())
+		{
+			ThumbnailPool = MakeShared<FAssetThumbnailPool>(1);
+		}
+
+		bHasConstantEditor = true;
+		ParameterPanel->AddSlot()
+		[
+			// Entry boxes collapse to just the combo arrow inside the auto sized value row without a minimum width
+			SNew(SBox)
+			.MinDesiredWidth(250.0f)
+			.VAlign(VAlign_Center)
+			.IsEnabled(this, &FNiagaraParameterBindingInterfaceCustomization::IsConstantEnabled)
+			.Visibility(this, &FNiagaraParameterBindingInterfaceCustomization::GetConstantVisibility)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				[
+					SNew(SObjectPropertyEntryBox)
+					.AllowedClass(Binding->GetConstantTypeDef().GetClass())
+					.ObjectPath(this, &FNiagaraParameterBindingInterfaceCustomization::GetConstantObjectPath)
+					.OnObjectChanged(this, &FNiagaraParameterBindingInterfaceCustomization::OnConstantObjectChanged)
+					.ThumbnailPool(ThumbnailPool)
+					.DisplayThumbnail(true)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Right)
+				[
+					SAssignNew(ConstantComboButton, SComboButton)
+					.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+					.ForegroundColor(FSlateColor::UseForeground())
+					.OnGetMenuContent(this, &FNiagaraParameterBindingInterfaceCustomization::OnGetMenuContent)
+					.ContentPadding(2)
+					.MenuPlacement(MenuPlacement_BelowRightAnchor)
+					.ToolTipText(this, &FNiagaraParameterBindingInterfaceCustomization::GetTooltipText)
+				]
+			]
+		];
+	}
 
 	ParameterPanel->AddSlot()
 	.AutoWidth()
@@ -190,13 +253,7 @@ void FNiagaraParameterBindingInterfaceCustomization::CustomizeHeader(TSharedRef<
 		]
 	];
 
-	HeaderRow
-	.NameContent()
-	[
-		PropertyHandle->CreatePropertyNameWidget()
-	]
-	.ValueContent()
-	[
+	TSharedRef<SWidget> ValueContent =
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
@@ -221,7 +278,21 @@ void FNiagaraParameterBindingInterfaceCustomization::CustomizeHeader(TSharedRef<
 				.Image(FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault"))
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
-		]
+		];
+
+	BuildHeaderRow(HeaderRow, ValueContent);
+}
+
+void FNiagaraParameterBindingInterfaceCustomization::BuildHeaderRow(FDetailWidgetRow& HeaderRow, const TSharedRef<SWidget>& ValueContent)
+{
+	HeaderRow
+	.NameContent()
+	[
+		PropertyHandle->CreatePropertyNameWidget()
+	]
+	.ValueContent()
+	[
+		ValueContent
 	];
 }
 
@@ -238,7 +309,7 @@ FNiagaraParameterBindingInterface* FNiagaraParameterBindingInterfaceCustomizatio
 bool FNiagaraParameterBindingInterfaceCustomization::IsSetToConstant() const
 {
 	const FNiagaraParameterBindingInterface* Binding = GetBinding();
-	return Binding != nullptr && ConstantValueParameterEditor.IsValid() && Binding->GetResolvedParameter().GetName().IsNone();
+	return Binding != nullptr && bHasConstantEditor && Binding->GetResolvedParameter().GetName().IsNone();
 }
 
 bool FNiagaraParameterBindingInterfaceCustomization::IsBindingEnabled() const
@@ -292,9 +363,7 @@ FText FNiagaraParameterBindingInterfaceCustomization::GetTooltipText() const
 	}
 	else if (IsSetToConstant())
 	{
-		const FConstStructView ConstantValue = Binding->GetConstantValue();
-		const FNiagaraTypeDefinition ConstantType = Binding->GetConstantTypeDef();
-		Lines.Add(FText::Format(LOCTEXT("BindingTooltip_BoundConstant", "Bound to constant value \"{0}\" type \"{1}\""), FText::FromString(ConstantValue.IsValid() ? ConstantType.ToString(ConstantValue.GetMemory()) : FString()), FText::FromString(ConstantType.GetName())));
+		Lines.Add(FText::Format(LOCTEXT("BindingTooltip_BoundConstant", "Bound to constant value \"{0}\" type \"{1}\""), GetConstantValueText(), FText::FromString(Binding->GetConstantTypeDef().GetName())));
 	}
 	else
 	{
@@ -357,6 +426,35 @@ void FNiagaraParameterBindingInterfaceCustomization::OnConstantValueChanged()
 	CommitEdit(LOCTEXT("SetConstant", "Change Parameter Value"), bWillChange, [this](UObject& Owner, FNiagaraParameterBindingInterface& Binding)
 	{
 		return UE::Niagara::AssetOperations::SetParameterBindingConstant(Owner, Binding, FConstStructView(ConstantValueData), false);
+	});
+}
+
+FText FNiagaraParameterBindingInterfaceCustomization::GetConstantValueText() const
+{
+	const FNiagaraParameterBindingInterface* Binding = GetBinding();
+	return Binding != nullptr ? NiagaraParameterBindingInterfaceCustomizationPrivate::GetConstantText(*Binding) : FText();
+}
+
+FString FNiagaraParameterBindingInterfaceCustomization::GetConstantObjectPath() const
+{
+	const FNiagaraParameterBindingInterface* Binding = GetBinding();
+	const UObject* ConstantObject = Binding != nullptr ? Binding->GetConstantObject() : nullptr;
+	return ConstantObject != nullptr ? ConstantObject->GetPathName() : FString();
+}
+
+void FNiagaraParameterBindingInterfaceCustomization::OnConstantObjectChanged(const FAssetData& AssetData)
+{
+	UObject* NewObject = AssetData.GetAsset();
+	if (AssetData.IsValid() && NewObject == nullptr)
+	{
+		// The asset failed to load, keep the current object rather than clearing it
+		return;
+	}
+	const FNiagaraParameterBindingInterface* CurrentBinding = GetBinding();
+	const bool bWillChange = CurrentBinding != nullptr && CurrentBinding->GetConstantObject() != NewObject;
+	CommitEdit(LOCTEXT("SetConstantObject", "Change Parameter Value"), bWillChange, [NewObject](UObject& Owner, FNiagaraParameterBindingInterface& Binding)
+	{
+		return UE::Niagara::AssetOperations::SetParameterBindingConstantObject(Owner, Binding, NewObject, false);
 	});
 }
 

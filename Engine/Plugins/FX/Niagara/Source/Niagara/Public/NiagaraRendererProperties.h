@@ -8,7 +8,9 @@
 #include "NiagaraTypes.h"
 #include "NiagaraCommon.h"
 #include "NiagaraMergeable.h"
+#include "NiagaraParameterBinding.h"
 #include "NiagaraPlatformSet.h"
+#include "NiagaraRendererMaterialParameters.h"
 #include "NiagaraSystemRuntimeRequirement.h"
 #include "PSOPrecache.h"
 #include "NiagaraRendererProperties.generated.h"
@@ -16,6 +18,8 @@
 struct FVersionedNiagaraEmitterData;
 class FNiagaraRenderer;
 class FNiagaraSystemInstanceController;
+class UNiagaraRendererProperties;
+struct FNiagaraParameterStore;
 class FVertexFactoryType;
 class UMaterial;
 class UMaterialInterface;
@@ -31,6 +35,7 @@ struct FStaticParameterSet;
 struct FStreamingRenderAssetPrimitiveInfo;
 enum EMaterialUsage : int;
 enum EMaterialDomain : int;
+enum class EMaterialParameterType : uint8;
 
 #define WITH_NIAGARA_RENDERER_DEBUGDRAW	WITH_EDITORONLY_DATA
 
@@ -191,100 +196,6 @@ enum class ENiagaraRendererGpuTranslucentLatency : uint8
 	Immediate,
 	/** Gpu simulations will read the previous frames data if the simulation has to run in PostRenderOpaque. */
 	Latent,
-};
-
-USTRUCT()
-struct FNiagaraRendererMaterialScalarParameter
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	FName MaterialParameterName;
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	float Value = 0.0f;
-};
-
-USTRUCT()
-struct FNiagaraRendererMaterialVectorParameter
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	FName MaterialParameterName;
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	FLinearColor Value = FLinearColor::Black;
-};
-
-USTRUCT()
-struct FNiagaraRendererMaterialTextureParameter
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	FName MaterialParameterName;
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	TObjectPtr<UTexture> Texture;
-};
-
-USTRUCT()
-struct FNiagaraRendererMaterialStaticBoolParameter
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	FName MaterialParameterName;
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	FName StaticVariableName;
-
-	UPROPERTY()
-	TOptional<bool> StaticValue;
-};
-
-
-/**
-* Parameters to apply to the material, these are both constant and dynamic bindings
-* Having any bindings set will cause a MID to be generated
-*/
-USTRUCT()
-struct FNiagaraRendererMaterialParameters
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	TArray<FNiagaraMaterialAttributeBinding> AttributeBindings;
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	TArray<FNiagaraRendererMaterialScalarParameter> ScalarParameters;
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	TArray<FNiagaraRendererMaterialVectorParameter> VectorParameters;
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	TArray<FNiagaraRendererMaterialTextureParameter> TextureParameters;
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	TArray<FNiagaraRendererMaterialStaticBoolParameter> StaticBoolParameters;
-
-	NIAGARA_API void ConditionalPostLoad();
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.7, "Please change to use FVersionedNiagaraEmitterBase from FVersionedNiagaraEmitter")
-	NIAGARA_API void RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitter& InEmitter, ENiagaraRendererSourceDataMode SourceMode);
-	UE_DEPRECATED(5.7, "Please change to use FVersionedNiagaraEmitterBase from FVersionedNiagaraEmitter")
-	NIAGARA_API void RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitter& InEmitter, ENiagaraRendererSourceDataMode SourceMode);
-
-	NIAGARA_API void RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter, ENiagaraRendererSourceDataMode SourceMode);
-	NIAGARA_API void RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter, ENiagaraRendererSourceDataMode SourceMode);
-	NIAGARA_API void GetFeedback(TArrayView<UMaterialInterface*> Materials, TArray<FNiagaraRendererFeedback>& OutWarnings) const;
-#endif
-
-	bool HasAnyBindings() const
-	{
-		return AttributeBindings.Num() > 0 || ScalarParameters.Num() > 0 || VectorParameters.Num() > 0 || TextureParameters.Num() > 0;
-	}
 };
 
 /**

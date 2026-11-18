@@ -175,3 +175,76 @@ protected:
 	UPROPERTY()
 	TArray<uint8> DefaultValue;
 };
+
+/**
+* Binding that stores its constant value inline rather than in an allocation.
+* Unlike FNiagaraParameterBindingWithValue the value type is serialized, so each instance can hold a different type.
+* Value types up to 16 bytes are stored in InlineValue, object types in InlineObject.
+*/
+USTRUCT()
+struct FNiagaraParameterBindingWithInlineValue : public FNiagaraParameterBinding
+{
+	GENERATED_USTRUCT_BODY()
+
+#if WITH_EDITORONLY_DATA
+	NIAGARA_API virtual bool HasDefaultValueEditorOnly() const override;
+	NIAGARA_API virtual TConstArrayView<uint8> GetDefaultValueEditorOnly() const override;
+	NIAGARA_API virtual void SetDefaultValueEditorOnly(TConstArrayView<uint8> Memory) override;
+	NIAGARA_API virtual void SetDefaultValueEditorOnly(const uint8* Memory) override;
+#endif
+
+	bool IsBound() const { return ResolvedParameter.GetName().IsNone() == false; }
+
+	const FNiagaraTypeDefinition& GetValueType() const { return InlineValueType; }
+	void SetValueType(const FNiagaraTypeDefinition& InTypeDef) { InlineValueType = InTypeDef; }
+
+	template<typename T> T GetInlineValue() const
+	{
+		static_assert(sizeof(T) <= sizeof(InlineValue), "Type is too large to be stored inline");
+		T Value;
+		FMemory::Memcpy(&Value, &InlineValue, sizeof(T));
+		return Value;
+	}
+
+	template<typename T> void SetInlineValue(const T& InValue)
+	{
+		static_assert(sizeof(T) <= sizeof(InlineValue), "Type is too large to be stored inline");
+		InlineValue = FVector4f::Zero();
+		FMemory::Memcpy(&InlineValue, &InValue, sizeof(T));
+	}
+
+	UObject* GetInlineObject() const { return InlineObject; }
+	void SetInlineObject(UObject* InObject) { InlineObject = InObject; }
+
+	// The inline value is compared as bytes, a true FNiagaraBool is a NaN as a float and never equals itself
+	bool IsInlineValueIdentical(const FVector4f& OtherValue) const { return FMemory::Memcmp(&InlineValue, &OtherValue, sizeof(InlineValue)) == 0; }
+
+	bool operator==(const FNiagaraParameterBindingWithInlineValue& Other) const
+	{
+		return
+			FNiagaraParameterBinding::operator==(Other) &&
+			InlineValueType == Other.InlineValueType &&
+			IsInlineValueIdentical(Other.InlineValue) &&
+			InlineObject == Other.InlineObject;
+	}
+
+protected:
+	// Not a FNiagaraTypeDefinitionHandle, which as a property saves the registry index of this process rather than the type
+	UPROPERTY()
+	FNiagaraTypeDefinition InlineValueType = FNiagaraTypeDefinition::GetFloatDef();
+
+	UPROPERTY()
+	FVector4f InlineValue = FVector4f::Zero();
+
+	UPROPERTY()
+	TObjectPtr<UObject> InlineObject;
+};
+
+template<>
+struct TStructOpsTypeTraits<FNiagaraParameterBindingWithInlineValue> : public TStructOpsTypeTraitsBase2<FNiagaraParameterBindingWithInlineValue>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
+};

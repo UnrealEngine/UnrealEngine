@@ -49,8 +49,6 @@ public:
 	NIAGARA_API const FString& GetUniqueEmitterName() const;
 	NIAGARA_API bool SetUniqueEmitterName(const FString& InName);
 
-	virtual FNiagaraVariableBase GetResolvedDIBinding(const FNiagaraVariableBase& InVariable) const { return InVariable; }
-
 	virtual bool CanObtainParticleAttribute(const FNiagaraVariableBase& InVariable, const FGuid& EmitterVersion, FNiagaraTypeDefinition& OutBoundType) const { return false; }
 	virtual bool CanObtainEmitterAttribute(const FNiagaraVariableBase& InVariableWithUniqueNameNamespace, FNiagaraTypeDefinition& OutBoundType) const { return false; }
 	bool CanObtainSystemAttribute(const FNiagaraVariableBase& InVariable, FNiagaraTypeDefinition& OutBoundType) const;

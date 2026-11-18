@@ -27,7 +27,7 @@ struct FNiagaraMaterialBindingHit
 
 	TWeakObjectPtr<UNiagaraRendererProperties> Renderer;
 
-	// Index into the renderer's FNiagaraRendererMaterialParameters::AttributeBindings.
+	// Index into the renderer's FNiagaraRendererMaterialParameters::Parameters.
 	int32 BindingIndex = INDEX_NONE;
 
 	FName MaterialParameterName;

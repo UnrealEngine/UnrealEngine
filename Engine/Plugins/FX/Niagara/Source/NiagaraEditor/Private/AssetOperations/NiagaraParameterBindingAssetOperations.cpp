@@ -225,6 +225,31 @@ bool SetParameterBindingConstant(UObject& Owner, FNiagaraParameterBindingInterfa
 	return WorkingCopy.Commit(Resolved, FText::Format(LOCTEXT("SetParameterBindingConstant", "Set {0} value"), FText::FromString(Resolved.GetLocation().ToDisplayString())), bShouldTransact);
 }
 
+bool SetParameterBindingConstantObject(UObject& Owner, FNiagaraParameterBindingInterface& Binding, UObject* Object, bool bShouldTransact)
+{
+	using namespace ParameterBindingPrivate;
+
+	const FResolvedParameterBinding Resolved(Owner, Binding);
+	if (!Resolved.IsValid() || !Resolved.IsEditable() || !Resolved.GetBinding().AllowConstantValue())
+	{
+		return false;
+	}
+
+	FWorkingCopy WorkingCopy(Resolved);
+	FNiagaraParameterBindingInterface& Result = WorkingCopy.Get();
+	if (!Result.SetConstantObject(Object))
+	{
+		return false;
+	}
+
+	if (WorkingCopy.IsUnchanged(Resolved))
+	{
+		return true;
+	}
+
+	return WorkingCopy.Commit(Resolved, FText::Format(LOCTEXT("SetParameterBindingConstantObject", "Set {0} object"), FText::FromString(Resolved.GetLocation().ToDisplayString())), bShouldTransact);
+}
+
 }
 
 #undef LOCTEXT_NAMESPACE

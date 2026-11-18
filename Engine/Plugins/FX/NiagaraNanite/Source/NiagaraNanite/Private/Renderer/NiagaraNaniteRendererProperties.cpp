@@ -92,7 +92,7 @@ void UNiagaraNaniteRendererProperties::PostLoad()
 	Super::PostLoad();
 	
 	PostLoadBindings(SourceMode);
-	MaterialParameters.ConditionalPostLoad();
+	MaterialParameters.ConditionalPostLoad(this);
 }
 
 void UNiagaraNaniteRendererProperties::PostInitProperties()
@@ -312,11 +312,6 @@ void UNiagaraNaniteRendererProperties::UpdateSourceModeDerivates(ENiagaraRendere
 
 	FVersionedNiagaraEmitterBase OwnerEmitter = GetOuterEmitterBase();
 	UpdatePreviousBindings(OwnerEmitter);
-
-	for (FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-	{
-		MaterialParamBinding.CacheValues(OwnerEmitter.Emitter);
-	}
 }
 
 bool UNiagaraNaniteRendererProperties::PopulateRequiredBindings(FNiagaraParameterStore& InParameterStore)
@@ -341,11 +336,7 @@ bool UNiagaraNaniteRendererProperties::PopulateRequiredBindings(FNiagaraParamete
 		}
 	}
 
-	for (const FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-	{
-		InParameterStore.AddParameter(MaterialParamBinding.GetParamMapBindableVariable(), false);
-		bAnyAdded = true;
-	}
+	bAnyAdded |= MaterialParameters.PopulateRequiredBindings(InParameterStore);
 
 	for (const FNiagaraFloatParameterComponentBinding& PerInstanceBinding : PerInstanceDataBindings)
 	{
@@ -421,7 +412,7 @@ void UNiagaraNaniteRendererProperties::GetRendererFeedback(const FVersionedNiaga
 {
 	Super::GetRendererFeedback(InEmitter, OutErrors, OutWarnings, OutInfo);
 
-	if (MaterialParameters.HasAnyBindings())
+	if (MaterialParameters.Parameters.Num() > 0)
 	{
 		TArray<UMaterialInterface*> Materials;
 		GetUsedMaterials(nullptr, Materials);
@@ -442,12 +433,8 @@ void UNiagaraNaniteRendererProperties::GetRendererFeedback(const FVersionedNiaga
 TArray<FNiagaraVariable> UNiagaraNaniteRendererProperties::GetBoundAttributes() const
 {
 	TArray<FNiagaraVariable> BoundAttributes = Super::GetBoundAttributes();
-	BoundAttributes.Reserve(BoundAttributes.Num() + MaterialParameters.AttributeBindings.Num() + PerInstanceDataBindings.Num());
-
-	for (const FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-	{
-		BoundAttributes.AddUnique(MaterialParamBinding.GetParamMapBindableVariable());
-	}
+	BoundAttributes.Reserve(BoundAttributes.Num() + PerInstanceDataBindings.Num());
+	MaterialParameters.AppendBoundAttributes(BoundAttributes);
 
 	for (const FNiagaraFloatParameterComponentBinding& ComponentBinding : PerInstanceDataBindings)
 	{
@@ -479,21 +466,6 @@ TArray<FNiagaraVariable> UNiagaraNaniteRendererProperties::GetBoundAttributes() 
 	return BoundAttributes;
 }
 
-void UNiagaraNaniteRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter)
-{
-	Super::RenameVariable(OldVariable, NewVariable, InEmitter);
-#if WITH_EDITORONLY_DATA
-	MaterialParameters.RenameVariable(OldVariable, NewVariable, InEmitter, GetCurrentSourceMode());
-#endif
-}
-
-void UNiagaraNaniteRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter)
-{
-	Super::RemoveVariable(OldVariable, InEmitter);
-#if WITH_EDITORONLY_DATA
-	MaterialParameters.RemoveVariable(OldVariable, InEmitter, GetCurrentSourceMode());
-#endif
-}
 #endif // WITH_EDITORONLY_DATA
 
 void UNiagaraNaniteRendererProperties::GetMeshUsedMaterials(const FNiagaraNaniteMeshRendererMeshProperties& MeshProperties, const FNiagaraEmitterInstance* InEmitter, TArray<UMaterialInterface*>& OutMaterials) const

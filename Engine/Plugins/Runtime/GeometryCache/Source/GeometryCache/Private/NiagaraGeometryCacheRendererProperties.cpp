@@ -78,7 +78,7 @@ void UNiagaraGeometryCacheRendererProperties::PostLoad()
 {
 	Super::PostLoad();
 	PostLoadBindings(ENiagaraRendererSourceDataMode::Particles);
-	MaterialParameters.ConditionalPostLoad();
+	MaterialParameters.ConditionalPostLoad(this);
 	for (const FNiagaraGeometryCacheReference& GeoCache : GeometryCaches)
 	{
 		for (UMaterialInterface* Material : GeoCache.OverrideMaterials)
@@ -306,19 +306,6 @@ void UNiagaraGeometryCacheRendererProperties::GetUsedMeshes(const FNiagaraEmitte
 	}
 }
 
-void UNiagaraGeometryCacheRendererProperties::UpdateSourceModeDerivates(ENiagaraRendererSourceDataMode InSourceMode, bool bFromPropertyEdit)
-{
-	Super::UpdateSourceModeDerivates(InSourceMode, bFromPropertyEdit);
-
-	if (UNiagaraEmitterBase* SrcEmitter = GetTypedOuter<UNiagaraEmitterBase>())
-	{
-		for (FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-		{
-			MaterialParamBinding.CacheValues(SrcEmitter);
-		}
-	}
-}
-
 bool UNiagaraGeometryCacheRendererProperties::PopulateRequiredBindings(FNiagaraParameterStore& InParameterStore)
 {
 	bool bAnyAdded = Super::PopulateRequiredBindings(InParameterStore);
@@ -342,11 +329,7 @@ bool UNiagaraGeometryCacheRendererProperties::PopulateRequiredBindings(FNiagaraP
 		}
 	}
 
-	for (const FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-	{
-		InParameterStore.AddParameter(MaterialParamBinding.GetParamMapBindableVariable(), false);
-		bAnyAdded = true;
-	}
+	bAnyAdded |= MaterialParameters.PopulateRequiredBindings(InParameterStore);
 
 	return bAnyAdded;
 }
@@ -447,7 +430,7 @@ void UNiagaraGeometryCacheRendererProperties::GetRendererFeedback(const FVersion
 {
 	OutInfo.Add(FText::FromString(TEXT("The geometry cache renderer is still an experimental feature.")));
 
-	if (MaterialParameters.HasAnyBindings())
+	if (MaterialParameters.Parameters.Num() > 0)
 	{
 		TArray<UMaterialInterface*> Materials;
 		GetUsedMaterials(nullptr, Materials);
@@ -458,12 +441,7 @@ void UNiagaraGeometryCacheRendererProperties::GetRendererFeedback(const FVersion
 TArray<FNiagaraVariable> UNiagaraGeometryCacheRendererProperties::GetBoundAttributes() const
 {
 	TArray<FNiagaraVariable> BoundAttributes = Super::GetBoundAttributes();
-	BoundAttributes.Reserve(BoundAttributes.Num() + MaterialParameters.AttributeBindings.Num());
-
-	for (const FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-	{
-		BoundAttributes.AddUnique(MaterialParamBinding.GetParamMapBindableVariable());
-	}
+	MaterialParameters.AppendBoundAttributes(BoundAttributes);
 
 	for (const FNiagaraGeometryCacheReference& GeometryCache : GeometryCaches)
 	{
@@ -474,22 +452,6 @@ TArray<FNiagaraVariable> UNiagaraGeometryCacheRendererProperties::GetBoundAttrib
 	}
 
 	return BoundAttributes;
-}
-
-void UNiagaraGeometryCacheRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter)
-{
-	Super::RenameVariable(OldVariable, NewVariable, InEmitter);
-#if WITH_EDITORONLY_DATA
-	MaterialParameters.RenameVariable(OldVariable, NewVariable, InEmitter, GetCurrentSourceMode());
-#endif
-}
-
-void UNiagaraGeometryCacheRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter)
-{
-	Super::RemoveVariable(OldVariable, InEmitter);
-#if WITH_EDITORONLY_DATA
-	MaterialParameters.RemoveVariable(OldVariable, InEmitter, GetCurrentSourceMode());
-#endif
 }
 #endif
 

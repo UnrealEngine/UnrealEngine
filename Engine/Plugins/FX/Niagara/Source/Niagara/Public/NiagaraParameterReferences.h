@@ -17,7 +17,6 @@ enum class ENiagaraParameterBindingKind : uint8
 	ParameterBinding,
 	UserParameterBinding,
 	VariableAttributeBinding,
-	MaterialAttributeBinding,
 	VariableDataInterfaceBinding,
 	/** Carries no type, so match these on name alone. */
 	ScriptVariableBinding,

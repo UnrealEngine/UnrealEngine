@@ -2604,12 +2604,6 @@ void FVersionedNiagaraEmitterData::GatherCompiledParticleAttributes(TArray<FNiag
 
 }
 
-FNiagaraVariableBase UNiagaraEmitter::GetResolvedDIBinding(const FNiagaraVariableBase& InVariable) const
-{
-	const FNiagaraVariableBase* ResolvedDIBinding = GetLatestEmitterData()->ResolvedDIBindings.Find(InVariable);
-	return ResolvedDIBinding ? *ResolvedDIBinding : InVariable;
-}
-
 bool UNiagaraEmitter::CanObtainParticleAttribute(const FNiagaraVariableBase& InVar, const FGuid& EmitterVersion, FNiagaraTypeDefinition& OutBoundType) const
 {
 	check(!HasAnyFlags(RF_NeedPostLoad));

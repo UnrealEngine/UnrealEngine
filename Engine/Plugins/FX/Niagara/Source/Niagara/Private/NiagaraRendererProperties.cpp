@@ -4,6 +4,7 @@
 #include "NiagaraCommon.h"
 #include "NiagaraDataSet.h"
 #include "NiagaraConstants.h"
+#include "NiagaraDataInterface.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraParameterBinding.h"
 #include "NiagaraRendererPropertiesPrivate.h"
@@ -18,10 +19,12 @@
 
 #include "Algo/Copy.h"
 #include "Hash/xxhash.h"
+#include "Engine/Texture.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialParameters.h"
 #include "MaterialDomain.h"
 #include "Misc/StringBuilder.h"
 #include "SceneInterface.h"
@@ -303,194 +306,6 @@ void FNiagaraRendererLayout::Finalize()
 
 //////////////////////////////////////////////////////////////////////////
 
-void FNiagaraRendererMaterialParameters::ConditionalPostLoad()
-{
-	for (const FNiagaraRendererMaterialTextureParameter& TextureParameter : TextureParameters)
-	{
-		if (TextureParameter.Texture)
-		{
-			TextureParameter.Texture->ConditionalPostLoad();
-		}
-	}
-}
-
-#if WITH_EDITORONLY_DATA
-void FNiagaraRendererMaterialParameters::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitter& InEmitter, ENiagaraRendererSourceDataMode SourceMode)
-{
-	RenameVariable(OldVariable, NewVariable, FVersionedNiagaraEmitterBase(InEmitter.Emitter, InEmitter.Version), SourceMode);
-}
-
-void FNiagaraRendererMaterialParameters::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitter& InEmitter, ENiagaraRendererSourceDataMode SourceMode)
-{
-	RemoveVariable(OldVariable, FVersionedNiagaraEmitterBase(InEmitter.Emitter, InEmitter.Version), SourceMode);
-}
-
-void FNiagaraRendererMaterialParameters::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter, ENiagaraRendererSourceDataMode SourceMode)
-{
-	for (FNiagaraMaterialAttributeBinding& Binding : AttributeBindings)
-	{
-		Binding.RenameVariableIfMatching(OldVariable, NewVariable, InEmitter.Emitter, SourceMode);
-	}
-
-	if ( OldVariable.GetType() == FNiagaraTypeDefinition::GetBoolDef().ToStaticDef() )
-	{
-		for (FNiagaraRendererMaterialStaticBoolParameter& Binding : StaticBoolParameters)
-		{
-			if (Binding.StaticVariableName == OldVariable.GetName())
-			{
-				Binding.StaticVariableName = NewVariable.GetName();
-			}
-		}
-	}
-}
-
-void FNiagaraRendererMaterialParameters::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter, ENiagaraRendererSourceDataMode SourceMode)
-{
-	for (FNiagaraMaterialAttributeBinding& Binding : AttributeBindings)
-	{
-		if (Binding.Matches(OldVariable, InEmitter.Emitter, SourceMode))
-		{
-			Binding.NiagaraVariable = FNiagaraVariable();
-			Binding.CacheValues(InEmitter.Emitter);
-		}
-	}
-
-	if (OldVariable.GetType() == FNiagaraTypeDefinition::GetBoolDef().ToStaticDef())
-	{
-		for (FNiagaraRendererMaterialStaticBoolParameter& Binding : StaticBoolParameters)
-		{
-			if (Binding.StaticVariableName == OldVariable.GetName())
-			{
-				Binding.StaticVariableName = FName();
-			}
-		}
-	}
-}
-
-void FNiagaraRendererMaterialParameters::GetFeedback(TArrayView<UMaterialInterface*> Materials, TArray<FNiagaraRendererFeedback>& OutWarnings) const
-{
-	TArray<bool> AttributeBindingsValid;
-	TArray<bool> ScalarParametersValid;
-	TArray<bool> VectorParametersValid;
-	TArray<bool> TextureParametersValid;
-	AttributeBindingsValid.AddDefaulted(AttributeBindings.Num());
-	ScalarParametersValid.AddDefaulted(ScalarParameters.Num());
-	VectorParametersValid.AddDefaulted(VectorParameters.Num());
-	TextureParametersValid.AddDefaulted(TextureParameters.Num());
-
-	TArray<FMaterialParameterInfo> TempParameterInfo;
-	TArray<FGuid> TempParameterIds;
-	auto ContainsParameter =
-		[&TempParameterInfo](FName InName)
-		{
-			for ( const FMaterialParameterInfo& Parameter : TempParameterInfo )
-			{
-				if (Parameter.Name == InName)
-				{
-					return true;
-				}
-			}
-			return false;
-		};
-
-	for (UMaterialInterface* Material : Materials)
-	{
-		if (Material == nullptr)
-		{
-			continue;
-		}
-		
-		if (AttributeBindingsValid.Num() > 0 || ScalarParametersValid.Num() > 0)
-		{
-			Material->GetAllScalarParameterInfo(TempParameterInfo, TempParameterIds);
-			for (int32 i = 0; i < AttributeBindings.Num(); ++i)
-			{
-				AttributeBindingsValid[i] |= ContainsParameter(AttributeBindings[i].MaterialParameterName);
-			}
-			for (int32 i = 0; i < ScalarParameters.Num(); ++i)
-			{
-				ScalarParametersValid[i] |= ContainsParameter(ScalarParameters[i].MaterialParameterName);
-			}
-		}
-		if (AttributeBindingsValid.Num() > 0 || VectorParametersValid.Num() > 0)
-		{
-			Material->GetAllVectorParameterInfo(TempParameterInfo, TempParameterIds);
-			for (int32 i = 0; i < AttributeBindings.Num(); ++i)
-			{
-				AttributeBindingsValid[i] |= ContainsParameter(AttributeBindings[i].MaterialParameterName);
-			}
-			for (int32 i = 0; i < VectorParameters.Num(); ++i)
-			{
-				VectorParametersValid[i] |= ContainsParameter(VectorParameters[i].MaterialParameterName);
-			}
-		}
-		if (AttributeBindingsValid.Num() > 0)
-		{
-			Material->GetAllDoubleVectorParameterInfo(TempParameterInfo, TempParameterIds);
-			for (int32 i = 0; i < AttributeBindings.Num(); ++i)
-			{
-				AttributeBindingsValid[i] |= ContainsParameter(AttributeBindings[i].MaterialParameterName);
-			}
-		}
-		if (AttributeBindingsValid.Num() > 0 || TextureParametersValid.Num() > 0)
-		{
-			Material->GetAllTextureParameterInfo(TempParameterInfo, TempParameterIds);
-			for (int32 i=0; i < AttributeBindings.Num(); ++i)
-			{
-				AttributeBindingsValid[i] |= ContainsParameter(AttributeBindings[i].MaterialParameterName);
-			}
-			for (int32 i = 0; i < TextureParameters.Num(); ++i)
-			{
-				TextureParametersValid[i] |= ContainsParameter(TextureParameters[i].MaterialParameterName);
-			}
-		}
-	}
-
-	for (int32 i=0; i < AttributeBindingsValid.Num(); ++i)
-	{
-		if (AttributeBindingsValid[i] == false)
-		{
-			OutWarnings.Emplace(
-				FText::Format(LOCTEXT("AttributeBindingMissingDesc", "AttributeBinding '{0}' could not be found in the renderer materials.  We will still create the MID which may be unnecessary."), FText::FromName(AttributeBindings[i].MaterialParameterName)),
-				FText::Format(LOCTEXT("AttributeBindingMissing", "AttributeBinding '{0}' not found on materials."), FText::FromName(AttributeBindings[i].MaterialParameterName))
-			);
-		}
-	}
-	for (int32 i = 0; i < ScalarParametersValid.Num(); ++i)
-	{
-		if (ScalarParametersValid[i] == false)
-		{
-			OutWarnings.Emplace(
-				FText::Format(LOCTEXT("ScalarParameterMissingDesc", "ScalarParameter '{0}' could not be found in the renderer materials.  We will still create the MID which may be unnecessary."), FText::FromName(ScalarParameters[i].MaterialParameterName)),
-				FText::Format(LOCTEXT("ScalarParameterMissing", "ScalarParameter '{0}' not found on materials."), FText::FromName(ScalarParameters[i].MaterialParameterName))
-			);
-		}
-	}
-	for (int32 i = 0; i < VectorParametersValid.Num(); ++i)
-	{
-		if (VectorParametersValid[i] == false)
-		{
-			OutWarnings.Emplace(
-				FText::Format(LOCTEXT("VectorParameterMissingDesc", "VectorParameter '{0}' could not be found in the renderer materials.  We will still create the MID which may be unnecessary."), FText::FromName(VectorParameters[i].MaterialParameterName)),
-				FText::Format(LOCTEXT("VectorParameterMissing", "VectorParameter '{0}' not found on materials."), FText::FromName(VectorParameters[i].MaterialParameterName))
-			);
-		}
-	}
-	for (int32 i = 0; i < TextureParametersValid.Num(); ++i)
-	{
-		if (TextureParametersValid[i] == false)
-		{
-			OutWarnings.Emplace(
-				FText::Format(LOCTEXT("TextureParameterMissingDesc", "TextureParameter '{0}' could not be found in the renderer materials.  We will still create the MID which may be unnecessary."), FText::FromName(TextureParameters[i].MaterialParameterName)),
-				FText::Format(LOCTEXT("TextureParameterMissing", "TextureParameter '{0}' not found on materials."), FText::FromName(TextureParameters[i].MaterialParameterName))
-			);
-		}
-	}
-}
-#endif //WITH_EDITORONLY_DATA
-
-//////////////////////////////////////////////////////////////////////////
-
 #if WITH_EDITORONLY_DATA
 bool UNiagaraRendererProperties::IsSupportedVariableForBinding(const FNiagaraVariableBase& InSourceForBinding, const FName& InTargetBindingName) const
 {
@@ -560,7 +375,6 @@ bool UNiagaraRendererProperties::BuildMaterialStaticParameterSet(const FNiagaraR
 	{
 		return false;
 	}
-	UNiagaraEmitter* NiagaraEmitter = GetTypedOuter<UNiagaraEmitter>();
 
 	TArray<FMaterialParameterInfo> AllStaticSwitchParameterInfos;
 	{
@@ -614,35 +428,28 @@ bool UNiagaraRendererProperties::BuildMaterialStaticParameterSet(const FNiagaraR
 			}
 		};
 
-	for (const FNiagaraRendererMaterialStaticBoolParameter& ParameterBinding : MaterialParameters.StaticBoolParameters)
+	for (const FNiagaraRendererMaterialParameter& Parameter : MaterialParameters.Parameters)
 	{
-		if (ParameterBinding.StaticValue.IsSet())
+		if (!Parameter.IsStaticSwitch())
 		{
-			SetMaterialStaticParameter(ParameterBinding.MaterialParameterName, ParameterBinding.StaticValue.GetValue());
+			continue;
+		}
+
+		if (!Parameter.Binding.IsBound())
+		{
+			SetMaterialStaticParameter(Parameter.MaterialParameterName, Parameter.Binding.GetInlineValue<FNiagaraBool>().GetValue());
 		}
 		else
 		{
 			NiagaraSystem->ForEachScript(
-				[&](UNiagaraScript* NiagaraScript)
+				[&Parameter, &SetMaterialStaticParameter](UNiagaraScript* NiagaraScript)
 				{
 					for (const FNiagaraVariable& StaticVariable : NiagaraScript->GetVMExecutableData().StaticVariablesWritten)
 					{
-						if (StaticVariable.GetType() != FNiagaraTypeDefinition::GetBoolDef().ToStaticDef())
+						if (StaticVariable.GetName() == Parameter.Binding.ResolvedParameter.GetName() && StaticVariable.GetType().RemoveStaticDef() == FNiagaraTypeDefinition::GetBoolDef())
 						{
-							continue;
+							SetMaterialStaticParameter(Parameter.MaterialParameterName, StaticVariable.GetValue<bool>());
 						}
-
-						FNiagaraVariableBase ResolvedStaticVariable = StaticVariable;
-						if (NiagaraEmitter)
-						{
-							ResolvedStaticVariable.ReplaceRootNamespace(NiagaraEmitter->GetUniqueEmitterName(), FNiagaraConstants::EmitterNamespaceString);
-						}
-						if (ResolvedStaticVariable.GetName() != ParameterBinding.StaticVariableName)
-						{
-							continue;
-						}
-
-						SetMaterialStaticParameter(ParameterBinding.MaterialParameterName, StaticVariable.GetValue<bool>());
 					}
 				}
 			);
@@ -697,7 +504,7 @@ void UNiagaraRendererProperties::UpdateMaterialParametersMIC(const FNiagaraRende
 		}
 	};
 
-	if (Materials.Num() == 0 || MaterialParameters.StaticBoolParameters.Num() == 0)
+	if (Materials.Num() == 0 || !MaterialParameters.HasAnyStaticSwitches())
 	{
 		return;
 	}
@@ -1447,6 +1254,9 @@ void UNiagaraRendererProperties::UpdateSourceModeDerivates(ENiagaraRendererSourc
 		RendererEnabledBinding.CacheValues(SrcEmitter, InSourceMode);
 
 #if WITH_EDITORONLY_DATA
+		// Renderers copied between emitters keep the previous emitter's resolved names until re-resolved
+		UE::Niagara::ParameterBindings::RenameEmitter(*this, SrcEmitter);
+
 		// If we added or removed any valid bindings to a non-particle source during editing, we need to reset to prevent hazards and
 		// to ensure new ones get bound by the simulation
 		if (bFromPropertyEdit)

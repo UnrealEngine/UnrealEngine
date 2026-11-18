@@ -479,10 +479,9 @@ bool FNiagaraMixedParameterBindingsTest::RunTest(const FString& Parameters)
 		Mesh->OverrideMaterials.SetNum(3);
 		Mesh->OverrideMaterials[1].UserParamBinding.Parameter = Material;
 		Mesh->OverrideMaterials[2].UserParamBinding.Parameter = UnrelatedMaterial;
-		FNiagaraMaterialAttributeBinding& MaterialBinding = Mesh->MaterialParameters.AttributeBindings.AddDefaulted_GetRef();
-		MaterialBinding.MaterialParameterName = FName("ScalarValue");
-		MaterialBinding.NiagaraVariable = MaterialAttribute;
-		MaterialBinding.CacheValues(Emitter.Emitter);
+		FNiagaraRendererMaterialParameter& MaterialParameter = Mesh->MaterialParameters.FindOrAddParameter(FName("ScalarValue"), FNiagaraTypeDefinition::GetFloatDef());
+		MaterialParameter.Binding.AliasedParameter = MaterialAttribute;
+		MaterialParameter.Binding.ResolvedParameter = MaterialAttribute;
 		Emitter.Emitter->AddRenderer(Mesh, Emitter.Version);
 		Meshes.Add(Mesh);
 	}
@@ -568,7 +567,7 @@ bool FNiagaraMixedParameterBindingsTest::RunTest(const FString& Parameters)
 		for (UNiagaraMeshRendererProperties* Mesh : Meshes)
 		{
 			TestEqual(TEXT("Nested mesh material binding follows the operation"), Mesh->OverrideMaterials[1].UserParamBinding.Parameter, ExpectedMaterial);
-			TestEqual(TEXT("Nested material attribute binding follows the operation"), Mesh->MaterialParameters.AttributeBindings[0].GetParamMapBindableVariable(), FNiagaraVariableBase(ExpectedMaterialAttribute));
+			TestEqual(TEXT("Nested material attribute binding follows the operation"), Mesh->MaterialParameters.Parameters[0].Binding.ResolvedParameter, FNiagaraVariableBase(ExpectedMaterialAttribute));
 			TestEqual(TEXT("Unrelated nested material binding is preserved"), Mesh->OverrideMaterials[2].UserParamBinding.Parameter, UnrelatedMaterial);
 		}
 		TestEqual(TEXT("Unrelated data interface binding is preserved"), OtherTexture->TextureUserParameter.Parameter, UnrelatedTexture);

@@ -132,6 +132,7 @@
 #include "Customizations/NiagaraFunctionCallNodeDetails.h"
 #include "Customizations/NiagaraParameterBindingInterfaceCustomization.h"
 #include "Customizations/NiagaraPlatformSetCustomization.h"
+#include "Customizations/NiagaraRendererMaterialParametersCustomization.h"
 #include "Customizations/NiagaraScriptVariableCustomization.h"
 #include "Customizations/NiagaraScriptDetails.h"
 #include "Customizations/NiagaraStaticSwitchNodeDetails.h"
@@ -1418,10 +1419,6 @@ void FNiagaraEditorModule::StartupModule()
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraParameterBindingInterfaceCustomization::MakeInstance));
 	
 	PropertyModule.RegisterCustomPropertyTypeLayout(
-		FNiagaraMaterialAttributeBinding::StaticStruct()->GetFName(),
-		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraMaterialAttributeBindingCustomization::MakeInstance));
-
-	PropertyModule.RegisterCustomPropertyTypeLayout(
 	    FNiagaraVariableDataInterfaceBinding::StaticStruct()->GetFName(),
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraParameterBindingInterfaceCustomization::MakeInstance));
 
@@ -1478,20 +1475,12 @@ void FNiagaraEditorModule::StartupModule()
 #endif
 	
 	PropertyModule.RegisterCustomPropertyTypeLayout(
-		FNiagaraRendererMaterialScalarParameter::StaticStruct()->GetFName(),
-		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraRendererMaterialScalarParameterCustomization::MakeInstance));
+		FNiagaraRendererMaterialParameters::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraRendererMaterialParametersCustomization::MakeInstance));
 
 	PropertyModule.RegisterCustomPropertyTypeLayout(
-		FNiagaraRendererMaterialVectorParameter::StaticStruct()->GetFName(),
-		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraRendererMaterialVectorParameterCustomization::MakeInstance));
-
-	PropertyModule.RegisterCustomPropertyTypeLayout(
-		FNiagaraRendererMaterialTextureParameter::StaticStruct()->GetFName(),
-		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraRendererMaterialTextureParameterCustomization::MakeInstance));
-
-	PropertyModule.RegisterCustomPropertyTypeLayout(
-		FNiagaraRendererMaterialStaticBoolParameter::StaticStruct()->GetFName(),
-		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraRendererMaterialStaticBoolParameterCustomization::MakeInstance));
+		FNiagaraRendererMaterialParameter::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraRendererMaterialParameterBindingCustomization::MakeInstance));
 
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		FNiagaraDataChannelReference::StaticStruct()->GetFName(),

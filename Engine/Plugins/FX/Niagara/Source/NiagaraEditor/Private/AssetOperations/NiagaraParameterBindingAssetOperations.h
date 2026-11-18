@@ -85,4 +85,11 @@ namespace UE::Niagara::AssetOperations
 	 * @return					Whether the binding now holds the value.
 	 */
 	bool SetParameterBindingConstant(UObject& Owner, FNiagaraParameterBindingInterface& Binding, FConstStructView Value, bool bShouldTransact = true);
+
+	/**
+	 * Sets the object an unbound binding uses, for a binding whose constant type is an object. Otherwise as SetParameterBindingConstant.
+	 * @param Object			Null, or an instance of the binding's constant type class.
+	 * @return					Whether the binding now holds the object.
+	 */
+	bool SetParameterBindingConstantObject(UObject& Owner, FNiagaraParameterBindingInterface& Binding, UObject* Object, bool bShouldTransact = true);
 }

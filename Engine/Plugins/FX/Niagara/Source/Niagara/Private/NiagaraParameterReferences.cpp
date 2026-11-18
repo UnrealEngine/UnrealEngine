@@ -65,17 +65,6 @@ namespace NiagaraParameterReferencesPrivate
 			return true;
 		}
 
-		if (Struct->IsChildOf(FNiagaraMaterialAttributeBinding::StaticStruct()))
-		{
-			const FNiagaraMaterialAttributeBinding* Binding = static_cast<const FNiagaraMaterialAttributeBinding*>(ValuePtr);
-			Visit(State, Reference, Binding->GetParamMapBindableVariable(), ENiagaraParameterBindingKind::MaterialAttributeBinding);
-			if (Binding->NiagaraChildVariable.IsValid())
-			{
-				Visit(State, Reference, Binding->NiagaraChildVariable, ENiagaraParameterBindingKind::MaterialAttributeBinding);
-			}
-			return true;
-		}
-
 		if (Struct->IsChildOf(FNiagaraVariableDataInterfaceBinding::StaticStruct()))
 		{
 			const FNiagaraVariableDataInterfaceBinding* Binding = static_cast<const FNiagaraVariableDataInterfaceBinding*>(ValuePtr);

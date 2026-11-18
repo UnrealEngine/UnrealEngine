@@ -1625,6 +1625,10 @@ bool FNiagaraTypeDefinition::ImportTextItem(const TCHAR*& Buffer, int32 PortFlag
 	//We call back into the standard ImportText but prevent it from using the custom import and re-entering this function with the last arg.
 	StaticStruct()->ImportText(Buffer, this, nullptr, PPF_None, ErrorText, StaticStruct()->GetName(), false);
 
+	// The cached layout belongs to the type this held before the import
+	Size = INDEX_NONE;
+	Alignment = INDEX_NONE;
+
 	//Now we're imported we can generate our derived values.
 	GeneratePathNameHash();
 
@@ -1671,6 +1675,9 @@ bool FNiagaraTypeDefinition::Serialize(FArchive& Ar)
 	if (Ar.IsLoading())
 	{
 		InvalidateCachedIndex();
+		// The cached layout belongs to the type this held before loading, i.e. a float default loaded over by a vector
+		Size = INDEX_NONE;
+		Alignment = INDEX_NONE;
 
 #if WITH_EDITORONLY_DATA
 		if (Ar.CustomVer(FNiagaraCustomVersion::GUID) < FNiagaraCustomVersion::MemorySaving)

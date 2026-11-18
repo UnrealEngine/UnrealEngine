@@ -104,6 +104,8 @@ struct FNiagaraParameterBindingInterface
 
 	/** The candidates one graph parameter offers this binding: the parameter itself, or several, such as one per vector component. */
 	virtual void ExpandCandidate(const FNiagaraVariableBase& AliasedParameter, TArray<FNiagaraVariableBase>& OutCandidates) const { OutCandidates.Add(AliasedParameter); }
+	/** As ExpandCandidate, for bindings whose candidates depend on the owner, such as variables exposed by a data interface instance. */
+	virtual void ExpandCandidateWithContext(const FNiagaraVariableBase& AliasedParameter, const FNiagaraParameterBindingContext& Context, TArray<FNiagaraVariableBase>& OutCandidates) const { ExpandCandidate(AliasedParameter, OutCandidates); }
 
 	/** Emitter.X rather than NamedEmitter.X. */
 	virtual FNiagaraVariableBase GetAliasedParameter() const { return FNiagaraVariableBase(); }
@@ -137,6 +139,10 @@ struct FNiagaraParameterBindingInterface
 	virtual FNiagaraTypeDefinition GetConstantTypeDef() const { return FNiagaraTypeDefinition(); }
 	virtual FConstStructView GetConstantValue() const { return FConstStructView(); }
 	virtual bool SetConstantValue(FConstStructView Value) { return false; }
+
+	/** Used in place of GetConstantValue when the constant type is an object, which has no struct to view. */
+	virtual UObject* GetConstantObject() const { return nullptr; }
+	virtual bool SetConstantObject(UObject* Object) { return false; }
 
 	/** Re-resolves an Emitter namespace binding against the context's emitter after that emitter is renamed. */
 	virtual void RenameEmitter(const FNiagaraParameterBindingContext& Context) {}

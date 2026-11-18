@@ -179,13 +179,9 @@ void UNiagaraRibbonRendererProperties::PostLoad()
 	}
 
 #if WITH_EDITORONLY_DATA
-	if (MaterialParameterBindings_DEPRECATED.Num() > 0)
-	{
-		MaterialParameters.AttributeBindings = MaterialParameterBindings_DEPRECATED;
-		MaterialParameterBindings_DEPRECATED.Empty();
-	}
+	MaterialParameters.AttributeBindings_DEPRECATED.Append(MoveTemp(MaterialParameterBindings_DEPRECATED));
 #endif
-	MaterialParameters.ConditionalPostLoad();
+	MaterialParameters.ConditionalPostLoad(this);
 }
 
 FNiagaraBoundsCalculator* UNiagaraRibbonRendererProperties::CreateBoundsCalculator()
@@ -257,17 +253,13 @@ bool UNiagaraRibbonRendererProperties::IsBackfaceCullingDisabled() const
 TArray<FNiagaraVariable> UNiagaraRibbonRendererProperties::GetBoundAttributes() const 
 {
 	TArray<FNiagaraVariable> BoundAttributes = Super::GetBoundAttributes();
-	BoundAttributes.Reserve(BoundAttributes.Num() + MaterialParameters.AttributeBindings.Num() + 2);
 
 	if (bLinkOrderUseUniqueID)
 	{
 		BoundAttributes.AddUnique(NiagaraRibbonRendererPropertiesPrivate::GetUniqueIDVariable());
 	}
 
-	for (const FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-	{
-		BoundAttributes.AddUnique(MaterialParamBinding.GetParamMapBindableVariable());
-	}
+	MaterialParameters.AppendBoundAttributes(BoundAttributes);
 
 	if (MaterialUserParamBinding.Parameter.IsValid())
 	{
@@ -307,11 +299,7 @@ bool UNiagaraRibbonRendererProperties::PopulateRequiredBindings(FNiagaraParamete
 		}
 	}
 
-	for (FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-	{
-		InParameterStore.AddParameter(MaterialParamBinding.GetParamMapBindableVariable(), false);
-		bAnyAdded = true;
-	}
+	bAnyAdded |= MaterialParameters.PopulateRequiredBindings(InParameterStore);
 
 	return bAnyAdded;
 }
@@ -326,11 +314,6 @@ void UNiagaraRibbonRendererProperties::UpdateSourceModeDerivates(ENiagaraRendere
 	#if WITH_EDITORONLY_DATA
 		RibbonInterfaceBinding.OnRenameEmitter(SrcEmitter.Emitter->GetUniqueEmitterName());
 	#endif
-
-		for (FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-		{
-			MaterialParamBinding.CacheValues(SrcEmitter.Emitter);
-		}
 	}
 }
 
@@ -805,7 +788,7 @@ void UNiagaraRibbonRendererProperties::GetRendererFeedback(const FVersionedNiaga
 		OutWarnings.Add(FNiagaraRendererFeedback(ErrorDescription, ErrorSummary, ErrorFix, MultiPlaneFix, true));
 	}
 
-	if (MaterialParameters.HasAnyBindings())
+	if (MaterialParameters.Parameters.Num() > 0)
 	{
 		TArray<UMaterialInterface*> Materials;
 		GetUsedMaterials(nullptr, Materials);
@@ -817,22 +800,6 @@ void UNiagaraRibbonRendererProperties::GetRendererMaterialUsageFeedback(TArray<F
 {
 	Super::GetRendererMaterialUsageFeedback(OutFeedback);
 	GetMaterialUsageFeedback(MATUSAGE_NiagaraRibbons, OutFeedback);
-}
-
-void UNiagaraRibbonRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter)
-{
-	Super::RenameVariable(OldVariable, NewVariable, InEmitter);
-#if WITH_EDITORONLY_DATA
-	MaterialParameters.RenameVariable(OldVariable, NewVariable, InEmitter, GetCurrentSourceMode());
-#endif
-}
-
-void UNiagaraRibbonRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter)
-{
-	Super::RemoveVariable(OldVariable, InEmitter);
-#if WITH_EDITORONLY_DATA
-	MaterialParameters.RemoveVariable(OldVariable, InEmitter, GetCurrentSourceMode());
-#endif
 }
 
 #endif // WITH_EDITORONLY_DATA

@@ -1508,6 +1508,7 @@ protected:
 #endif
 };
 
+/** Saved data of the deprecated renderer material attribute bindings, migrated into FNiagaraRendererMaterialParameter on load. */
 USTRUCT()
 struct FNiagaraMaterialAttributeBinding
 {
@@ -1524,12 +1525,6 @@ struct FNiagaraMaterialAttributeBinding
 
 	UPROPERTY(EditAnywhere, Category = "Variable")
 	FNiagaraVariableBase NiagaraChildVariable;
-
-	NIAGARA_API void CacheValues(const UNiagaraEmitterBase* InEmitter);
-	NIAGARA_API const FNiagaraVariableBase& GetParamMapBindableVariable() const;
-
-	NIAGARA_API bool RenameVariableIfMatching(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const UNiagaraEmitterBase* InEmitter, ENiagaraRendererSourceDataMode InSourceMode);
-	NIAGARA_API bool Matches(const FNiagaraVariableBase& OldVariable, const UNiagaraEmitterBase* InEmitter, ENiagaraRendererSourceDataMode InSourceMode);
 };
 
 USTRUCT()

@@ -149,7 +149,7 @@ namespace NiagaraFindAndReplaceMaterialBindingLocal
 		}
 
 		FNiagaraRendererMaterialParameters* Params = FNiagaraFindAndReplaceMaterialBinding::FindMaterialParametersStruct(Renderer);
-		if (Params == nullptr || Params->AttributeBindings.Num() == 0)
+		if (Params == nullptr || Params->Parameters.Num() == 0)
 		{
 			return;
 		}
@@ -161,10 +161,10 @@ namespace NiagaraFindAndReplaceMaterialBindingLocal
 			return;
 		}
 
-		for (int32 Index = 0; Index < Params->AttributeBindings.Num(); ++Index)
+		for (int32 Index = 0; Index < Params->Parameters.Num(); ++Index)
 		{
-			const FNiagaraMaterialAttributeBinding& Binding = Params->AttributeBindings[Index];
-			if (!ParameterNameMatches(Binding.MaterialParameterName, Criteria.OldParameterNamePattern, Criteria.MatchMode))
+			const FNiagaraRendererMaterialParameter& Parameter = Params->Parameters[Index];
+			if (!Parameter.Binding.IsBound() || !ParameterNameMatches(Parameter.MaterialParameterName, Criteria.OldParameterNamePattern, Criteria.MatchMode))
 			{
 				continue;
 			}
@@ -174,8 +174,8 @@ namespace NiagaraFindAndReplaceMaterialBindingLocal
 			Hit.Emitter = Emitter;
 			Hit.Renderer = Renderer;
 			Hit.BindingIndex = Index;
-			Hit.MaterialParameterName = Binding.MaterialParameterName;
-			Hit.NiagaraVariable = Binding.NiagaraVariable;
+			Hit.MaterialParameterName = Parameter.MaterialParameterName;
+			Hit.NiagaraVariable = Parameter.Binding.AliasedParameter;
 			Hit.RendererMaterial = RendererMaterial;
 			OutHits.Add(MoveTemp(Hit));
 		}
@@ -407,15 +407,21 @@ int32 FNiagaraFindAndReplaceMaterialBinding::ApplyRename(const TArray<FNiagaraMa
 		}
 
 		FNiagaraRendererMaterialParameters* Params = FindMaterialParametersStruct(Renderer);
-		if (Params == nullptr || !Params->AttributeBindings.IsValidIndex(Hit.BindingIndex))
+		if (Params == nullptr || !Params->Parameters.IsValidIndex(Hit.BindingIndex))
 		{
 			continue;
 		}
 
-		FNiagaraMaterialAttributeBinding& Binding = Params->AttributeBindings[Hit.BindingIndex];
-		if (Binding.MaterialParameterName != Hit.MaterialParameterName)
+		FNiagaraRendererMaterialParameter& Parameter = Params->Parameters[Hit.BindingIndex];
+		if (Parameter.MaterialParameterName != Hit.MaterialParameterName)
 		{
 			// Array shifted underneath us between scan and apply — skip rather than mis-rename.
+			continue;
+		}
+
+		// Only the last entry for a name is applied, so as in the details panel a name already set by another entry is refused
+		if (Params->Parameters.ContainsByPredicate([&Parameter, NewName](const FNiagaraRendererMaterialParameter& Other) { return &Other != &Parameter && Other.MaterialParameterName == NewName; }))
+		{
 			continue;
 		}
 
@@ -427,11 +433,20 @@ int32 FNiagaraFindAndReplaceMaterialBinding::ApplyRename(const TArray<FNiagaraMa
 		}
 		Renderer->Modify();
 
-		Binding.MaterialParameterName = NewName;
+		Parameter.MaterialParameterName = NewName;
 
-		FProperty* AttributeBindingsProperty = FNiagaraRendererMaterialParameters::StaticStruct()->FindPropertyByName(
-			GET_MEMBER_NAME_CHECKED(FNiagaraRendererMaterialParameters, AttributeBindings));
-		FPropertyChangedEvent ChangedEvent(AttributeBindingsProperty, EPropertyChangeType::ValueSet);
+		FProperty* ParametersProperty = FNiagaraRendererMaterialParameters::StaticStruct()->FindPropertyByName(
+			GET_MEMBER_NAME_CHECKED(FNiagaraRendererMaterialParameters, Parameters));
+		FPropertyChangedEvent ChangedEvent(ParametersProperty, EPropertyChangeType::ValueSet);
+		// Renderers rebuild their material instances and bindings on changes to their MaterialParameters member
+		for (TFieldIterator<FStructProperty> It(Renderer->GetClass()); It; ++It)
+		{
+			if (It->Struct == FNiagaraRendererMaterialParameters::StaticStruct())
+			{
+				ChangedEvent.SetActiveMemberProperty(*It);
+				break;
+			}
+		}
 		Renderer->PostEditChangeProperty(ChangedEvent);
 
 		++RenamedCount;

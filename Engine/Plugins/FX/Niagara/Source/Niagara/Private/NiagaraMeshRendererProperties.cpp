@@ -804,11 +804,6 @@ void UNiagaraMeshRendererProperties::UpdateSourceModeDerivates(ENiagaraRendererS
 		MeshesBinding.OnRenameEmitter(SrcEmitter.Emitter->GetUniqueEmitterName());
 	#endif
 
-		for (FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-		{
-			MaterialParamBinding.CacheValues(SrcEmitter.Emitter);
-		}
-
 		SetPreviousBindings(SrcEmitter, InSourceMode);
 
 #if WITH_EDITORONLY_DATA
@@ -1347,12 +1342,7 @@ void UNiagaraMeshRendererProperties::GetStreamingMeshInfo(const FBoxSphereBounds
 TArray<FNiagaraVariable> UNiagaraMeshRendererProperties::GetBoundAttributes() const 
 {
 	TArray<FNiagaraVariable> BoundAttributes = Super::GetBoundAttributes();
-	BoundAttributes.Reserve(BoundAttributes.Num() + MaterialParameters.AttributeBindings.Num());
-
-	for (const FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-	{
-		BoundAttributes.AddUnique(MaterialParamBinding.GetParamMapBindableVariable());
-	}
+	MaterialParameters.AppendBoundAttributes(BoundAttributes);
 
 	if (MeshesBinding.IsSetToDefault() == false)
 	{
@@ -1401,11 +1391,7 @@ bool UNiagaraMeshRendererProperties::PopulateRequiredBindings(FNiagaraParameterS
 		}
 	}
 
-	for (FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-	{
-		InParameterStore.AddParameter(MaterialParamBinding.GetParamMapBindableVariable(), false);
-		bAnyAdded = true;
-	}
+	bAnyAdded |= MaterialParameters.PopulateRequiredBindings(InParameterStore);
 
 	for (FNiagaraMeshRendererMeshProperties& Binding : Meshes)
 	{
@@ -1482,13 +1468,9 @@ void UNiagaraMeshRendererProperties::PostLoad()
 	}
 
 #if WITH_EDITORONLY_DATA
-	if (MaterialParameterBindings_DEPRECATED.Num() > 0)
-	{
-		MaterialParameters.AttributeBindings = MaterialParameterBindings_DEPRECATED;
-		MaterialParameterBindings_DEPRECATED.Empty();
-	}
+	MaterialParameters.AttributeBindings_DEPRECATED.Append(MoveTemp(MaterialParameterBindings_DEPRECATED));
 #endif
-	MaterialParameters.ConditionalPostLoad();
+	MaterialParameters.ConditionalPostLoad(this);
 }
 
 #if WITH_EDITORONLY_DATA
@@ -1594,7 +1576,7 @@ void UNiagaraMeshRendererProperties::GetRendererFeedback(const FVersionedNiagara
 {
 	Super::GetRendererFeedback(InEmitter, OutErrors, OutWarnings, OutInfo);
 
-	if (MaterialParameters.HasAnyBindings())
+	if (MaterialParameters.Parameters.Num() > 0)
 	{
 		TArray<UMaterialInterface*> Materials;
 		GetUsedMaterials(nullptr, Materials);
@@ -1664,16 +1646,12 @@ void UNiagaraMeshRendererProperties::PostEditChangeProperty(FPropertyChangedEven
 			UpdateSourceModeDerivates(SourceMode, true);
 		}
 	}
-	else if (FArrayProperty* ArrayProp = CastField<FArrayProperty>(PropertyChangedEvent.Property))
+
+	// A new binding can need data the compiled scripts do not provide yet, a constant only needs the MID updated
+	const bool bBoundMaterialParametersChanged = MaterialParameters.UpdateBoundParametersHash();
+	if (bBoundMaterialParametersChanged && MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraMeshRendererProperties, MaterialParameters))
 	{
-		if (ArrayProp->Inner)
-		{
-			FStructProperty* ChildStructProp = CastField<FStructProperty>(ArrayProp->Inner);
-			if (ChildStructProp->Struct == FNiagaraMaterialAttributeBinding::StaticStruct())
-			{
-				UpdateSourceModeDerivates(SourceMode, true);
-			}
-		}
+		UpdateSourceModeDerivates(SourceMode, true);
 	}
 
 	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraMeshRendererProperties, Meshes))
@@ -1701,22 +1679,6 @@ void UNiagaraMeshRendererProperties::PostEditChangeProperty(FPropertyChangedEven
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-void UNiagaraMeshRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter)
-{
-	Super::RenameVariable(OldVariable, NewVariable, InEmitter);
-#if WITH_EDITORONLY_DATA
-	MaterialParameters.RenameVariable(OldVariable, NewVariable, InEmitter, GetCurrentSourceMode());
-#endif
-}
-
-void UNiagaraMeshRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter)
-{
-	Super::RemoveVariable(OldVariable, InEmitter);
-#if WITH_EDITORONLY_DATA
-	MaterialParameters.RemoveVariable(OldVariable, InEmitter, GetCurrentSourceMode());
-#endif
 }
 
 void UNiagaraMeshRendererProperties::CheckMaterialUsage()

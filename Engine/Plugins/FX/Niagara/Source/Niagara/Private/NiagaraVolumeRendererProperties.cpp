@@ -98,7 +98,7 @@ void UNiagaraVolumeRendererProperties::PostLoad()
 	ChangeToPositionBinding(PositionBinding);
 #endif
 	PostLoadBindings(ENiagaraRendererSourceDataMode::Particles);
-	MaterialParameters.ConditionalPostLoad();
+	MaterialParameters.ConditionalPostLoad(this);
 }
 
 void UNiagaraVolumeRendererProperties::PostInitProperties()
@@ -258,19 +258,6 @@ void UNiagaraVolumeRendererProperties::CacheFromCompiledData(const FNiagaraDataS
 	VolumeWorldSpaceSizeAccessor.Init(CompiledData, VolumeWorldSpaceSizeBinding.GetDataSetBindableVariable().GetName());
 }
 
-void UNiagaraVolumeRendererProperties::UpdateSourceModeDerivates(ENiagaraRendererSourceDataMode InSourceMode, bool bFromPropertyEdit)
-{
-	Super::UpdateSourceModeDerivates(InSourceMode, bFromPropertyEdit);
-
-	if (UNiagaraEmitterBase* SrcEmitter = GetTypedOuter<UNiagaraEmitterBase>() )
-	{
-		for (FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-		{
-			MaterialParamBinding.CacheValues(SrcEmitter);
-		}
-	}
-}
-
 bool UNiagaraVolumeRendererProperties::PopulateRequiredBindings(FNiagaraParameterStore& InParameterStore)
 {
 	bool bAnyAdded = Super::PopulateRequiredBindings(InParameterStore);
@@ -284,11 +271,7 @@ bool UNiagaraVolumeRendererProperties::PopulateRequiredBindings(FNiagaraParamete
 		}
 	}
 
-	for (const FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-	{
-		InParameterStore.AddParameter(MaterialParamBinding.GetParamMapBindableVariable(), false);
-		bAnyAdded = true;
-	}
+	bAnyAdded |= MaterialParameters.PopulateRequiredBindings(InParameterStore);
 
 	return bAnyAdded;
 }
@@ -316,7 +299,7 @@ void UNiagaraVolumeRendererProperties::GetRendererFeedback(const FVersionedNiaga
 {
 	Super::GetRendererFeedback(InEmitter, OutErrors, OutWarnings, OutInfo);
 
-	if (MaterialParameters.HasAnyBindings())
+	if (MaterialParameters.Parameters.Num() > 0)
 	{
 		TArray<UMaterialInterface*> Materials;
 		GetUsedMaterials(nullptr, Materials);
@@ -327,12 +310,7 @@ void UNiagaraVolumeRendererProperties::GetRendererFeedback(const FVersionedNiaga
 TArray<FNiagaraVariable> UNiagaraVolumeRendererProperties::GetBoundAttributes() const
 {
 	TArray<FNiagaraVariable> BoundAttributes = Super::GetBoundAttributes();
-	BoundAttributes.Reserve(BoundAttributes.Num() + MaterialParameters.AttributeBindings.Num() + 1);
-
-	for (const FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-	{
-		BoundAttributes.AddUnique(MaterialParamBinding.GetParamMapBindableVariable());
-	}
+	MaterialParameters.AppendBoundAttributes(BoundAttributes);
 
 	if (MaterialParameterBinding.IsSetToDefault() == false)
 	{
@@ -340,22 +318,6 @@ TArray<FNiagaraVariable> UNiagaraVolumeRendererProperties::GetBoundAttributes() 
 	}
 
 	return BoundAttributes;
-}
-
-void UNiagaraVolumeRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter)
-{
-	Super::RenameVariable(OldVariable, NewVariable, InEmitter);
-#if WITH_EDITORONLY_DATA
-	MaterialParameters.RenameVariable(OldVariable, NewVariable, InEmitter, GetCurrentSourceMode());
-#endif
-}
-
-void UNiagaraVolumeRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter)
-{
-	Super::RemoveVariable(OldVariable, InEmitter);
-#if WITH_EDITORONLY_DATA
-	MaterialParameters.RemoveVariable(OldVariable, InEmitter, GetCurrentSourceMode());
-#endif
 }
 #endif // WITH_EDITORONLY_DATA
 

@@ -8,6 +8,8 @@
 #include "Layout/Visibility.h"
 #include "StructUtils/InstancedStruct.h"
 
+struct FAssetData;
+class FAssetThumbnailPool;
 class FDetailWidgetRow;
 class IDetailChildrenBuilder;
 class IPropertyTypeCustomizationUtils;
@@ -27,8 +29,19 @@ public:
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override {}
 
-private:
+protected:
+	/** Fills the header row around the binding widgets, by default the property name and the binding widgets as the value. */
+	virtual void BuildHeaderRow(FDetailWidgetRow& HeaderRow, const TSharedRef<SWidget>& ValueContent);
+
+	/** Called after the binding property changes, by an edit here or elsewhere. */
+	virtual void OnBindingValueChanged();
+
 	FNiagaraParameterBindingInterface* GetBinding() const;
+
+	TSharedPtr<IPropertyHandle> PropertyHandle;
+	TWeakObjectPtr<UObject> WeakOwner;
+
+private:
 
 	bool IsSetToConstant() const;
 	bool IsBindingEnabled() const;
@@ -37,11 +50,13 @@ private:
 	EVisibility GetConstantVisibility() const;
 
 	FName GetBoundParameterName() const;
+	FText GetConstantValueText() const;
 	FText GetTooltipText() const;
 
 	void OnConstantValueChanged();
 	void UpdateConstantEditor() const;
-	void OnBindingValueChanged();
+	FString GetConstantObjectPath() const;
+	void OnConstantObjectChanged(const FAssetData& AssetData);
 	void CommitEdit(const FText& TransactionText, bool bWillChange, TFunctionRef<bool(UObject& Owner, FNiagaraParameterBindingInterface& Binding)> Edit);
 
 	TSharedRef<SWidget> OnGetMenuContent();
@@ -52,9 +67,8 @@ private:
 	EVisibility GetResetToDefaultVisibility() const;
 	FReply OnResetToDefaultClicked();
 
-	TSharedPtr<IPropertyHandle> PropertyHandle;
-	TWeakObjectPtr<UObject> WeakOwner;
 	TSharedPtr<SNiagaraParameterEditor> ConstantValueParameterEditor;
+	TSharedPtr<FAssetThumbnailPool> ThumbnailPool;
 	TSharedPtr<SComboButton> ConstantComboButton;
 	TSharedPtr<SComboButton> BindingComboButton;
 	TSharedPtr<SGraphActionMenu> ActionMenu;
@@ -65,4 +79,7 @@ private:
 	/** The owner's default for bindings that use one, resolved once: building it constructs a transient owner. */
 	FInstancedStruct DefaultBinding;
 	bool bIsRevertingIncompatibleBinding = false;
+
+	/** A constant value or object editor was built, so an unbound binding shows it. */
+	bool bHasConstantEditor = false;
 };

@@ -196,13 +196,9 @@ void UNiagaraSpriteRendererProperties::PostLoad()
 	// Fix up these bindings from their loaded source bindings
 	SetPreviousBindings(FVersionedNiagaraEmitterBase(), SourceMode);
 
-	if (MaterialParameterBindings_DEPRECATED.Num() > 0)
-	{
-		MaterialParameters.AttributeBindings = MaterialParameterBindings_DEPRECATED;
-		MaterialParameterBindings_DEPRECATED.Empty();
-	}
+	MaterialParameters.AttributeBindings_DEPRECATED.Append(MoveTemp(MaterialParameterBindings_DEPRECATED));
 #endif
-	MaterialParameters.ConditionalPostLoad();
+	MaterialParameters.ConditionalPostLoad(this);
 }
 
 void UNiagaraSpriteRendererProperties::PostInitProperties()
@@ -429,12 +425,7 @@ void UNiagaraSpriteRendererProperties::CacheFromCompiledData(const FNiagaraDataS
 TArray<FNiagaraVariable> UNiagaraSpriteRendererProperties::GetBoundAttributes() const
 {
 	TArray<FNiagaraVariable> BoundAttributes = Super::GetBoundAttributes();
-	BoundAttributes.Reserve(BoundAttributes.Num() + MaterialParameters.AttributeBindings.Num() + 2);
-
-	for (const FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-	{
-		BoundAttributes.AddUnique(MaterialParamBinding.GetParamMapBindableVariable());
-	}
+	MaterialParameters.AppendBoundAttributes(BoundAttributes);
 
 	if (MaterialUserParamBinding.Parameter.IsValid())
 	{
@@ -463,11 +454,7 @@ bool UNiagaraSpriteRendererProperties::PopulateRequiredBindings(FNiagaraParamete
 		}
 	}
 
-	for (FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-	{
-		InParameterStore.AddParameter(MaterialParamBinding.GetParamMapBindableVariable(), false);
-		bAnyAdded = true;
-	}
+	bAnyAdded |= MaterialParameters.PopulateRequiredBindings(InParameterStore);
 
 	return bAnyAdded;
 }
@@ -475,15 +462,10 @@ bool UNiagaraSpriteRendererProperties::PopulateRequiredBindings(FNiagaraParamete
 void UNiagaraSpriteRendererProperties::UpdateSourceModeDerivates(ENiagaraRendererSourceDataMode InSourceMode, bool bFromPropertyEdit)
 {
 	Super::UpdateSourceModeDerivates(InSourceMode, bFromPropertyEdit);
-	
+
 	UNiagaraEmitterBase* SrcEmitter = GetTypedOuter<UNiagaraEmitterBase>();
 	if (SrcEmitter)
 	{
-		for (FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
-		{
-			MaterialParamBinding.CacheValues(SrcEmitter);
-		}
-
 		SetPreviousBindings(FVersionedNiagaraEmitterBase(), InSourceMode);
 	}
 }
@@ -549,35 +531,15 @@ void UNiagaraSpriteRendererProperties::PostEditChangeProperty(struct FPropertyCh
 			UpdateSourceModeDerivates(SourceMode, true);
 		}
 	}
-	else if (FArrayProperty* ArrayProp = CastField<FArrayProperty>(PropertyChangedEvent.Property))
+
+	// A new binding can need data the compiled scripts do not provide yet, a constant only needs the MID updated
+	const bool bBoundMaterialParametersChanged = MaterialParameters.UpdateBoundParametersHash();
+	if (bBoundMaterialParametersChanged && MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSpriteRendererProperties, MaterialParameters))
 	{
-		if (ArrayProp->Inner)
-		{
-			FStructProperty* ChildStructProp = CastField<FStructProperty>(ArrayProp->Inner);
-			if (ChildStructProp->Struct == FNiagaraMaterialAttributeBinding::StaticStruct())
-			{
-				UpdateSourceModeDerivates(SourceMode, true);
-			}
-		}
+		UpdateSourceModeDerivates(SourceMode, true);
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-void UNiagaraSpriteRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter)
-{
-	Super::RenameVariable(OldVariable, NewVariable, InEmitter);
-#if WITH_EDITORONLY_DATA
-	MaterialParameters.RenameVariable(OldVariable, NewVariable, InEmitter, GetCurrentSourceMode());
-#endif
-}
-
-void UNiagaraSpriteRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter)
-{
-	Super::RemoveVariable(OldVariable, InEmitter);
-#if WITH_EDITORONLY_DATA
-	MaterialParameters.RemoveVariable(OldVariable, InEmitter, GetCurrentSourceMode());
-#endif
 }
 
 const TArray<FNiagaraVariable>& UNiagaraSpriteRendererProperties::GetOptionalAttributes()
@@ -657,7 +619,7 @@ void UNiagaraSpriteRendererProperties::GetRendererFeedback(const FVersionedNiaga
 {
 	Super::GetRendererFeedback(InEmitter, OutErrors, OutWarnings, OutInfo);
 
-	if (MaterialParameters.HasAnyBindings())
+	if (MaterialParameters.Parameters.Num() > 0)
 	{
 		TArray<UMaterialInterface*> Materials;
 		GetUsedMaterials(nullptr, Materials);
