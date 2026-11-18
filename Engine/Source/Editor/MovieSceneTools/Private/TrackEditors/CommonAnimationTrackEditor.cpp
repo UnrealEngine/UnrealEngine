@@ -64,6 +64,7 @@
 
 #include "Baker/SequencerBakerSubsystem.h"
 #include "Baker/AnimSequenceBaker.h"
+#include "Baker/SequencerBaker.h"
 #include "Editor.h"
 
 #include "ClassViewerFilter.h"
@@ -1697,6 +1698,7 @@ void FCommonAnimationTrackEditor::SaveAnimSequenceLink(FLevelSequenceAnimSequenc
 		AESP.RootToLocalTransform = RootToLocalTransform;
 		AESP.MovieSceneSequence = MovieSceneSequence;
 		AESP.RootMovieSceneSequence = RootMovieSceneSequence;
+		AESP.SequenceID = SequencerPtr->GetFocusedTemplateID();
 		AESP.bForceUseOfMovieScenePlaybackRange = SequencerPtr.Get()->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
 		//make sure all spanwables are present
 		SequencerPtr->ForceEvaluate();
@@ -1754,6 +1756,41 @@ void FCommonAnimationTrackEditor::UpdateLinkedAnimSectionRange(const TWeakPtr<IS
 	}
 }
 
+/** Drops the links whose anim sequence is gone, as saving does not bake them */
+static void RemoveUnresolvedAnimSequenceLinks(ULevelSequenceAnimSequenceLink& InLevelAnimLink)
+{
+	for (int32 Index = InLevelAnimLink.AnimSequenceLinks.Num() - 1; Index >= 0; --Index)
+	{
+		if (InLevelAnimLink.AnimSequenceLinks[Index].ResolveAnimSequence() == nullptr)
+		{
+			InLevelAnimLink.AnimSequenceLinks.RemoveAt(Index);
+		}
+	}
+}
+
+/**
+ * Splits the bindings of the linked anim sequences into proxies of a spawnable outside the focused sequence and the rest.
+ * Each group bakes in its own FSequencerBakingSetupRestore scope: proxies need the sequence that owns their spawnable to
+ * evaluate, while the rest keep evaluating in isolation, which also bakes them over the focused sequence's own range.
+ */
+static void GetLinkedAnimSequenceBindings(ISequencer& InSequencer, const ULevelSequenceAnimSequenceLink& InLevelAnimLink, TArray<FGuid>& OutBindings, TArray<FGuid>& OutProxyBindings)
+{
+	for (const FLevelSequenceAnimSequenceLinkItem& Item : InLevelAnimLink.AnimSequenceLinks)
+	{
+		if (!OutBindings.Contains(Item.SkelTrackGuid) && !OutProxyBindings.Contains(Item.SkelTrackGuid))
+		{
+			if (UE::Sequencer::FSequencerBakingSetupRestore::IsProxyForSpawnableOutsideFocusedSequence(InSequencer, Item.SkelTrackGuid))
+			{
+				OutProxyBindings.Add(Item.SkelTrackGuid);
+			}
+			else
+			{
+				OutBindings.Add(Item.SkelTrackGuid);
+			}
+		}
+	}
+}
+
 TAutoConsoleVariable<bool> CVarUseOldSaveLinkedAnims(TEXT("Sequencer.UseOldSaveLinkedAnimsWhenSaving"), false, TEXT("When true use old system when saving linked anims, if false use new, faster system (default false) "));
 
 void FCommonAnimationTrackEditor::OnSequencerSaved(ISequencer& )
@@ -1776,19 +1813,24 @@ void FCommonAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 				if (LevelAnimLink && LevelAnimLink->AnimSequenceLinks.Num() > 0)
 				{
 
-					//if in subsquence and we want to, turn on ShouldEvaluateSubSequencesInIsolation, use the following object for that
+					RemoveUnresolvedAnimSequenceLinks(*LevelAnimLink);
+					TArray<FGuid> Bindings;
+					TArray<FGuid> ProxyBindings;
+					GetLinkedAnimSequenceBindings(*SequencerPtr, *LevelAnimLink, Bindings, ProxyBindings);
+					for (const TArray<FGuid>* GroupBindings : { &Bindings, &ProxyBindings })
 					{
-						UE::Sequencer::FSequencerBakingSetupRestore RestoreBaking(SequencerPtr);
+						if (GroupBindings->IsEmpty())
+						{
+							continue;
+						}
+						UE::Sequencer::FSequencerBakingSetupRestore RestoreBaking(SequencerPtr, *GroupBindings);
 						for (int32 Index = LevelAnimLink->AnimSequenceLinks.Num() - 1; Index >= 0; --Index)
 						{
 							FLevelSequenceAnimSequenceLinkItem& Item = LevelAnimLink->AnimSequenceLinks[Index];
-							UAnimSequence* AnimSequence = Item.ResolveAnimSequence();
-							if (AnimSequence == nullptr)
+							if (GroupBindings->Contains(Item.SkelTrackGuid))
 							{
-								LevelAnimLink->AnimSequenceLinks.RemoveAt(Index);
-								continue;
+								SaveAnimSequenceLink(Item);
 							}
-							SaveAnimSequenceLink(Item);
 						}
 					}//restore bake settings
 
@@ -1808,46 +1850,77 @@ void FCommonAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 			TSharedPtr<UE::Sequencer::FSequencerBaker> SequencerBaker = SequencerBakeSubsystem ? SequencerBakeSubsystem->GetSequencerBaker(SequencerPtr) : nullptr;
 			//ones not linked up to do smart baking, still add them to system
 			TArray<TPair<UAnimSequence*, FGuid>> TempsToSave;
-			UE::Sequencer::FSequencerBakingSetupRestore RestoreBaking(SequencerPtr);
 
 			if (IInterface_AssetUserData* AssetUserDataInterface = Cast< IInterface_AssetUserData >(LevelSequence))
 			{
 				ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData< ULevelSequenceAnimSequenceLink >();
 				if (LevelAnimLink && LevelAnimLink->AnimSequenceLinks.Num() > 0)
 				{
-					for (int32 Index = LevelAnimLink->AnimSequenceLinks.Num() - 1; Index >= 0; --Index)
+					RemoveUnresolvedAnimSequenceLinks(*LevelAnimLink);
+					TArray<FGuid> Bindings;
+					TArray<FGuid> ProxyBindings;
+					GetLinkedAnimSequenceBindings(*SequencerPtr, *LevelAnimLink, Bindings, ProxyBindings);
+					// One-shot recorders queued for one group that a previous group's filter dropped from the queue
+					TArray<TSharedPtr<ISequencerBakeRecorder>> ExtraRecordersForLaterGroup;
+					for (const TArray<FGuid>* GroupBindings : { &Bindings, &ProxyBindings })
 					{
-						FLevelSequenceAnimSequenceLinkItem& Item = LevelAnimLink->AnimSequenceLinks[Index];
-						UAnimSequence* AnimSequence = Item.ResolveAnimSequence();
-						if (AnimSequence == nullptr)
+						const bool bIsProxyGroup = GroupBindings == &ProxyBindings;
+						// The other group also bakes the recorders that are not for a linked anim sequence
+						if (bIsProxyGroup && GroupBindings->IsEmpty())
 						{
-							LevelAnimLink->AnimSequenceLinks.RemoveAt(Index);
 							continue;
 						}
-						if (Item.bAutoBake && SequencerBaker.IsValid())
+						UE::Sequencer::FSequencerBakingSetupRestore RestoreBaking(SequencerPtr, *GroupBindings);
+						for (int32 Index = LevelAnimLink->AnimSequenceLinks.Num() - 1; Index >= 0; --Index)
 						{
-							if (SequencerBaker->FindRecorder(Item.SkelTrackGuid, AnimSequence) == nullptr)
+							FLevelSequenceAnimSequenceLinkItem& Item = LevelAnimLink->AnimSequenceLinks[Index];
+							if (!GroupBindings->Contains(Item.SkelTrackGuid))
 							{
-								TPair<UAnimSequence*, FGuid> Pair;
-								Pair.Key = AnimSequence;
-								Pair.Value = Item.SkelTrackGuid;
-								TempsToSave.Add(Pair);
+								continue;
+							}
+							UAnimSequence* AnimSequence = Item.ResolveAnimSequence();
+							if (Item.bAutoBake && SequencerBaker.IsValid())
+							{
+								if (SequencerBaker->FindRecorder(Item.SkelTrackGuid, AnimSequence) == nullptr)
+								{
+									TPair<UAnimSequence*, FGuid> Pair;
+									Pair.Key = AnimSequence;
+									Pair.Value = Item.SkelTrackGuid;
+									TempsToSave.Add(Pair);
+								}
+							}
+							else
+							{
+								//mz todo and test
+								//	TSharedPtr<ISequencerBakeRecorder> Recorder = MakeShared<UE::Sequencer::FAnimSequenceBakeRecorder>(*SequencerBaker, Item.SkelTrackGuid, AnimSequence, Item);
+								//Add to extra recordes and use that system.
+								SaveAnimSequenceLink(Item);
 							}
 						}
-						else
+						if (SequencerBaker)
 						{
-							//mz todo and test
-							//	TSharedPtr<ISequencerBakeRecorder> Recorder = MakeShared<UE::Sequencer::FAnimSequenceBakeRecorder>(*SequencerBaker, Item.SkelTrackGuid, AnimSequence, Item);
-							//Add to extra recordes and use that system.
-							SaveAnimSequenceLink(Item);
+							//bake it all out
+							SequencerBaker->AddExtraRecordersToBake(ExtraRecordersForLaterGroup);
+							ExtraRecordersForLaterGroup = SequencerBaker->SetRecordersToBake([&ProxyBindings, bIsProxyGroup](ISequencerBakeRecorder& Recorder)
+							{
+								const bool bIsProxyRecorder = ProxyBindings.ContainsByPredicate([&Recorder](const FGuid& ProxyBinding)
+								{
+									return Recorder.HasSequencerBinding(ProxyBinding);
+								});
+								return bIsProxyRecorder == bIsProxyGroup;
+							});
+							SequencerBaker->BakeFullRange();
 						}
-					}
+					}//restore bake settings
 					if (SequencerBaker)
 					{
-						//bake it all out
-						SequencerBaker->AddAllRecordersToBake();
-						SequencerBaker->BakeFullRange();
+						// Every recorder belongs to exactly one group, so this is empty; should that change, keep the
+						// recorders queued for the next bake rather than lose them
+						SequencerBaker->AddExtraRecordersToBake(ExtraRecordersForLaterGroup);
+					}
 
+					if (SequencerBaker)
+					{
 						//now make sure it's all good
 						for (TPair<UAnimSequence*, FGuid>& Pair : TempsToSave)
 						{
@@ -1942,9 +2015,9 @@ bool FCommonAnimationTrackEditor::BakeAndLinkAnimSequence(UAnimSequence* AnimSeq
 				UMovieSceneSequence* MovieSceneSequence = ParentSequencer->GetFocusedMovieSceneSequence();
 				UMovieSceneSequence* RootMovieSceneSequence = ParentSequencer->GetRootMovieSceneSequence();
 				FMovieSceneSequenceTransform RootToLocalTransform = ParentSequencer->GetFocusedMovieSceneSequenceTransformUnwarped();
-				//if in subsquence and we want to, turn on ShouldEvaluateSubSequencesInIsolation, use the following object for that
+				// Evaluates in isolation from a focused sub-sequence unless Binding proxies a spawnable outside it
 				{
-					UE::Sequencer::FSequencerBakingSetupRestore RestoreBaking(ParentSequencer);
+					UE::Sequencer::FSequencerBakingSetupRestore RestoreBaking(ParentSequencer, MakeArrayView(&Binding, 1));
 					//reacquire the above function may force spawnables to get rebound.
 					SkelMeshComp = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(Binding,ParentSequencer);
 
@@ -1953,6 +2026,7 @@ bool FCommonAnimationTrackEditor::BakeAndLinkAnimSequence(UAnimSequence* AnimSeq
 					AESP.RootToLocalTransform = RootToLocalTransform;
 					AESP.MovieSceneSequence = MovieSceneSequence;
 					AESP.RootMovieSceneSequence = RootMovieSceneSequence;
+					AESP.SequenceID = ParentSequencer->GetFocusedTemplateID();
 					AESP.bForceUseOfMovieScenePlaybackRange = ParentSequencer->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
 					AnimSeqExportOption->CustomDisplayRate = ParentSequencer->GetFocusedDisplayRate();
 

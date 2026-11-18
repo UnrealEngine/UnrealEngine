@@ -330,6 +330,32 @@ void FSequencerBaker::AddAllRecordersToBake()
 	}
 }
 
+TArray<TSharedPtr<ISequencerBakeRecorder>> FSequencerBaker::SetRecordersToBake(TFunctionRef<bool(ISequencerBakeRecorder&)> InFilter)
+{
+	TArray<TSharedPtr<ISequencerBakeRecorder>> DroppedExtraRecorders;
+	for (TSet<TSharedPtr<ISequencerBakeRecorder>>::TIterator It = BakingRecorders.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid() || !InFilter(**It))
+		{
+			// Registered recorders can be queued again from Recorders, but a one-shot extra recorder only lives in the queue
+			const TSharedPtr<ISequencerBakeRecorder>* Registered = It->IsValid() ? Recorders.Find((*It)->GetHash()) : nullptr;
+			if (It->IsValid() && (!Registered || *Registered != *It))
+			{
+				DroppedExtraRecorders.Add(*It);
+			}
+			It.RemoveCurrent();
+		}
+	}
+	for (TPair<uint32, TSharedPtr<ISequencerBakeRecorder>>& Pair : Recorders)
+	{
+		if (Pair.Value.IsValid() && InFilter(*Pair.Value))
+		{
+			BakingRecorders.Add(Pair.Value);
+		}
+	}
+	return DroppedExtraRecorders;
+}
+
 void FSequencerBaker::BakeFramesTillDone()
 {
 	while (bIsBaking && BakingRecorders.Num() > 0)
@@ -398,7 +424,8 @@ bool FSequencerBaker::TickFrameInternal(const FFrameNumber& FrameNumber, float D
 		FFrameTime GlobalTime(FrameNumber);
 		GlobalTime = LocalToRootTransform.TryTransformTime(GlobalTime).Get(GlobalTime); //player evals in root time so need to go back to it.
 
-		FMovieSceneContext MovieSceneContext = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, BakeInterval.TimeRange.TickResolution), Sequencer->GetPlaybackStatus()).SetHasJumped(true);
+		// GlobalTime is in the root sequence's ticks, which can differ from the focused sequence's
+		FMovieSceneContext MovieSceneContext = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, Sequencer->GetRootTickResolution()), Sequencer->GetPlaybackStatus()).SetHasJumped(true);
 		Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(MovieSceneContext);
 
 		if (World)

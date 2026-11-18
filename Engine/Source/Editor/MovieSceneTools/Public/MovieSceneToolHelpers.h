@@ -76,6 +76,12 @@ struct FAnimExportSequenceParameters
 	IMovieScenePlayer* Player;
 	FMovieSceneSequenceTransform RootToLocalTransform;
 	bool bForceUseOfMovieScenePlaybackRange = false;
+	/**
+	 * The instance of MovieSceneSequence in RootMovieSceneSequence's hierarchy being baked, such as ISequencer::GetFocusedTemplateID.
+	 * Unless bForceUseOfMovieScenePlaybackRange is set, the bake covers this instance's play range. If invalid, the bake uses
+	 * the first instance of MovieSceneSequence that the player has evaluated.
+	 */
+	FMovieSceneSequenceID SequenceID = MovieSceneSequenceID::Invalid;
 };
 
 /** Describes where an animation coming from an external file should be placed inside a Level Sequence. */

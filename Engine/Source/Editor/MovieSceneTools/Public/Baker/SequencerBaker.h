@@ -7,6 +7,7 @@
 #include "ISequencerBaker.h"
 #include "MovieSceneSequenceID.h"
 #include "MovieSceneSignedObject.h"
+#include "Templates/Function.h"
 #include "TickableEditorObject.h"
 
 class FSequencerBakeRecorder;
@@ -60,6 +61,10 @@ namespace UE::Sequencer
 	
 		//add all existing recorders to get baked
 		UE_API void AddAllRecordersToBake();
+		//replace the bake queue with the existing recorders that InFilter accepts, dropping already queued recorders it rejects.
+		//returns the dropped recorders that are not registered, such as ones from AddExtraRecordersToBake, which would
+		//otherwise never bake: queue them again with AddExtraRecordersToBake before baking the group they belong to
+		[[nodiscard]] UE_API TArray<TSharedPtr<ISequencerBakeRecorder>> SetRecordersToBake(TFunctionRef<bool(ISequencerBakeRecorder&)> InFilter);
 		//add extra recorders to get baked just once on next bake
 		UE_API void AddExtraRecordersToBake(const TArray<TSharedPtr<ISequencerBakeRecorder>>& InExtraRecorders);
 		//bake everything and will remove recorders from bake queue

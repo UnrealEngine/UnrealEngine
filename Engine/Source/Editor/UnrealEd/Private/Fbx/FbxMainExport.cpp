@@ -1937,7 +1937,10 @@ void FLevelSequenceAnimTrackAdapter::UpdateAnimation( int32 LocalFrame )
 
 	if (GlobalTime)
 	{
-		FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime.GetValue(), TickResolution), MovieScenePlayer->GetPlaybackStatus()).SetHasJumped(true);
+		// GlobalTime is in the root sequence's ticks, which can differ from the focused sequence's
+		const UMovieScene* const RootMovieScene = RootMovieSceneSequence ? RootMovieSceneSequence->GetMovieScene() : nullptr;
+		const FFrameRate RootTickResolution = RootMovieScene ? RootMovieScene->GetTickResolution() : TickResolution;
+		FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime.GetValue(), RootTickResolution), MovieScenePlayer->GetPlaybackStatus()).SetHasJumped(true);
 		MovieScenePlayer->GetEvaluationTemplate().EvaluateSynchronousBlocking( Context );
 	}
 }

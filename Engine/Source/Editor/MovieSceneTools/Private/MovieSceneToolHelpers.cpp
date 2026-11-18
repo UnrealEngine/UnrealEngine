@@ -59,6 +59,8 @@
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Evaluation/MovieSceneEvaluationTrack.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
+#include "Evaluation/MovieSceneSequenceHierarchy.h"
+#include "MovieSceneTimeHelpers.h"
 #include "EntitySystem/MovieSceneSequenceInstance.h"
 #include "IMovieScenePlayer.h"
 #include "TrackEditors/TransformTrackEditor.h"
@@ -4477,6 +4479,55 @@ static void GatherSkelMeshCompsToTick(USkeletalMeshComponent* InSkelMeshComp, bo
 	});
 }
 
+/**
+ * The play range of a sub-sequence instance in the space that its RootToUnwarpedLocalTransform maps root time to, which is what
+ * GetFocusedMovieSceneSequenceTransformUnwarped returns and FLevelSequenceAnimTrackAdapter samples in. The hierarchy's PlayRange
+ * doesn't fit: at every level it goes through the sub-section's OuterToInnerTransform, which includes the time-warp inside that
+ * sub-sequence, and it is clamped by the parent's PlayRange, so a warped ancestor scales it too. RootToUnwarpedLocalTransform
+ * chains every level's transform without its inner time-warp. So this repeats the hierarchy's computation the same way, from the
+ * root down to the instance: each sub-section's range, clamped by the range found for its parent (the root's children are
+ * unclamped), through OuterToInnerTransform_NoInnerTimeWarp. Unset if a sub-section can't be found or the range is empty.
+ */
+static TOptional<TRange<FFrameNumber>> GetUnwarpedPlayRange(const FMovieSceneSequenceHierarchy& Hierarchy, FMovieSceneSequenceIDRef SequenceID, UMovieSceneSequence* RootSequence)
+{
+	// The instance and its ancestors, up to the root's child
+	TArray<FMovieSceneSequenceID, TInlineAllocator<8>> InstancePath;
+	for (FMovieSceneSequenceID InstanceID = SequenceID; InstanceID != MovieSceneSequenceID::Root; )
+	{
+		const FMovieSceneSequenceHierarchyNode* const Node = Hierarchy.FindNode(InstanceID);
+		if (!Node)
+		{
+			return TOptional<TRange<FFrameNumber>>();
+		}
+		InstancePath.Add(InstanceID);
+		InstanceID = Node->ParentID;
+	}
+
+	TRange<FFrameNumber> Range = TRange<FFrameNumber>::All();
+	UMovieSceneSequence* ParentSequence = RootSequence;
+	for (int32 Index = InstancePath.Num() - 1; Index >= 0; --Index)
+	{
+		// Found the way FSequencer::FindSubSection finds it
+		const FMovieSceneSubSequenceData* const SubSequenceData = Hierarchy.FindSubData(InstancePath[Index]);
+		UMovieScene* const ParentMovieScene = ParentSequence ? ParentSequence->GetMovieScene() : nullptr;
+		const UMovieSceneSubSection* const SubSection = SubSequenceData && ParentMovieScene ? FindObject<UMovieSceneSubSection>(ParentMovieScene, *SubSequenceData->SectionPath.ToString()) : nullptr;
+		if (!SubSection || SubSection->GetSequence() != SubSequenceData->GetSequence())
+		{
+			return TOptional<TRange<FFrameNumber>>();
+		}
+
+		// Both in the parent's local time, as RootToUnwarpedLocalTransform reaches it
+		const TRange<FFrameNumber> OuterRange = TRange<FFrameNumber>::Intersection(SubSequenceData->ParentPlayRange.Value, Range);
+		if (OuterRange.IsEmpty())
+		{
+			return TOptional<TRange<FFrameNumber>>();
+		}
+		Range = UE::MovieScene::ConvertToDiscreteRange(SubSection->OuterToInnerTransform_NoInnerTimeWarp().ComputeTraversedHull(OuterRange));
+		ParentSequence = SubSequenceData->GetSequence();
+	}
+	return Range;
+}
+
 static void TickFrame(const FFrameNumber& FrameNumber,float DeltaTime, UMovieScene* MovieScene, UnFbx::FLevelSequenceAnimTrackAdapter& AnimTrackAdapter,
 	const TArray<IMovieSceneToolsAnimationBakeHelper*>& BakeHelpers, const TArray< USkeletalMeshComponent*>& SkelMeshComps, 
 	ILiveLinkClient* LiveLinkClient, TMap<FGuid, ELiveLinkSourceMode>& SourceAndMode)
@@ -4582,6 +4633,22 @@ bool MovieSceneToolHelpers::BakeToSkelMeshToCallbacks(const FAnimExportSequenceP
 			EndFrameInTick = StartFrameInTick;
 		}
 		AnimTrackAdapter.SetRange(StartFrameInTick,EndFrameInTick);
+	}
+	else if (!AESP.bForceUseOfMovieScenePlaybackRange && AESP.SequenceID != MovieSceneSequenceID::Invalid && AESP.SequenceID != MovieSceneSequenceID::Root)
+	{
+		// Left alone, the adapter takes the play range of the first instance of the sequence it finds, which is the wrong
+		// one when the root plays the same sequence more than once, so give it the range of the instance being baked.
+		FMovieSceneSequenceHierarchy Hierarchy;
+		UMovieSceneCompiledDataManager::CompileHierarchy(AESP.RootMovieSceneSequence, &Hierarchy, EMovieSceneServerClientMask::All);
+		const FMovieSceneSubSequenceData* SubSequenceData = Hierarchy.FindSubData(AESP.SequenceID);
+		if (SubSequenceData && SubSequenceData->GetSequence() == AESP.MovieSceneSequence)
+		{
+			const TOptional<TRange<FFrameNumber>> PlayRange = GetUnwarpedPlayRange(Hierarchy, AESP.SequenceID, AESP.RootMovieSceneSequence);
+			if (PlayRange.IsSet() && PlayRange->HasLowerBound() && PlayRange->HasUpperBound())
+			{
+				AnimTrackAdapter.SetRange(UE::MovieScene::DiscreteInclusiveLower(PlayRange.GetValue()), UE::MovieScene::DiscreteExclusiveUpper(PlayRange.GetValue()));
+			}
+		}
 	}
 	if (ExportOptions->bUseCustomFrameRate)
 	{

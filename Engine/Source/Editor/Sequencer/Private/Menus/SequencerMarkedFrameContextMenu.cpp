@@ -548,7 +548,7 @@ static bool ExportCreatedAnimationSequencesForMarkRange(TArray<UObject*> InNewAs
 		AnimExportSequenceParameters.bForceUseOfMovieScenePlaybackRange = SequencerSettings && SequencerSettings->ShouldEvaluateSubSequencesInIsolation();
 
 		{
-			FSequencerBakingSetupRestore RestoreBaking(Sequencer);
+			FSequencerBakingSetupRestore RestoreBaking(Sequencer, MakeArrayView(&InExportContexts[Index].Binding, 1));
 
 			// Re-acquire after FSequencerBakingSetupRestore. The baking setup re-evaluates the sequence, which
 			// can respawn spawnables and invalidate the component acquired for the early-out above.
