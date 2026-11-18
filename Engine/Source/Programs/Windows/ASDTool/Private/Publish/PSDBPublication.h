@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 #include "IO/IoHash.h"
 #include "ASDUtils.h"   // ASDCore::FApplicationDesc
-#include "ASDFiles/PSDBFile.h"
 #include "Setup/ASDCompileJobList.h"
 
 namespace ASDTool
@@ -50,7 +49,7 @@ bool IsDeterministicEmptyResult(const FPSDBJobCounts& Counts, int32 NumEntries);
 bool IsPartialResult(const FPSDBJobCounts& Counts, int32 NumWritten);
 
 //--------------------------------------------------------------------------------------------------
-// Publication: seeds, immutable staging and the delta manifest for complete (family, ABI) groups.
+// Publication: immutable staging and the delta manifest for complete (family, ABI) groups.
 //--------------------------------------------------------------------------------------------------
 
 /** A finished compile job as publication sees it. */
@@ -61,7 +60,6 @@ struct FPSDBPublishJob
 	FIoHash CompileInputsId;
 	FString CompilerVersion;
 	FString OutputPath;        // Written PSDB, before staging
-	FPSDBMetadata Metadata;    // Reused for the group's empty.psdb
 	FIoHash SODBId;
 	FIoHash PSDBId;
 	int64   PSDBSize = 0;
@@ -76,28 +74,25 @@ struct FPSDBPublishConfig
 	FString ScratchRoot;       // Bpt only: run-owned, removed after publishing; must not contain the publish root or sit in PSDBData/
 	FString SourceBuild;
 	ASDCore::FApplicationDesc Identity;
-	bool    bWriteEmptyPSDB = false;
-	// Bpt: each payload becomes a package in PSDBData/<PublishFolderId>/; seeds stay whole files.
+	// Bpt: each payload becomes a package in PSDBData/<PublishFolderId>/.
 	ASDCore::EPSDBDelivery Delivery = ASDCore::EPSDBDelivery::File;
 };
 
 struct FPSDBPublishResult
 {
-	int32 NumEmptyPSDBFailures = 0;
-	// Groups withheld because a payload could not be packaged; like seed failures, the run only fails
-	// when no group is left.
+	// Groups withheld because a payload could not be packaged; the run only fails when no group is left.
 	int32 NumBptPackageFailures = 0;
 	// OutputPath of every job in a group the manifest publishes; empty unless the manifest was written.
 	TArray<FString> PublishedOutputPaths;
 	bool  bSucceeded = false;
 };
 
-/** Publishes every group whose jobs are all publishable: writes seeds, packages BPT payloads in
- *  scratch, moves whole files and packages into PSDBData and writes the delta manifest. A group whose
- *  seed or package fails is withheld entirely. An existing whole file with the expected hash is
- *  reused; any other existing destination fails before anything moves. Fails on mixed
- *  CompileInputsIds within a group, when no group is publishable, when Bpt lacks a manifest path or
- *  scratch root, or when staging or the manifest write fails. */
+/** Publishes every group whose jobs are all publishable: packages BPT payloads in scratch, moves
+ *  whole files and packages into PSDBData and writes the delta manifest. A group whose package fails
+ *  is withheld entirely. An existing whole file with the expected hash is reused; any other existing
+ *  destination fails before anything moves. Fails on mixed CompileInputsIds within a group, when no
+ *  group is publishable, when Bpt lacks a manifest path or scratch root, or when staging or the
+ *  manifest write fails. */
 FPSDBPublishResult PublishCompletedJobs(TConstArrayView<FPSDBPublishJob> Jobs, const FPSDBPublishConfig& Config);
 
 } // namespace ASDTool

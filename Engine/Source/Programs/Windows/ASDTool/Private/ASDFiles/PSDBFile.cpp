@@ -209,7 +209,7 @@ struct FGroupedValueKey
 /** Writes the four content tables with value keys ordered by the leading bytes and size of their
  *  object code, so similar shader binaries are adjacent in the image and compress together.
  *  Rows, values and associations match the insertion-order writer; only row ids and physical order
- *  differ. Readers find rows through the key indexes, and the downloader merge copies ids verbatim. */
+ *  differ. Readers find rows through the key indexes. */
 static bool WriteGroupedPSDBRows(sqlite3* DB, TConstArrayView<FPSDBEntry> Entries)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(WriteGroupedPSDBRows);

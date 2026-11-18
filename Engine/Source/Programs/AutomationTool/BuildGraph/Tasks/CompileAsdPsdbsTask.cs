@@ -50,12 +50,6 @@ namespace AutomationTool.Tasks
 		public string PluginDir { get; set; }
 
 		/// <summary>
-		/// Emit a PSDB even when a compile job produces no entries.
-		/// </summary>
-		[TaskParameter(Optional = true)]
-		public bool WriteEmptyPsdb { get; set; } = false;
-
-		/// <summary>
 		/// Fetch cached PSOs from DDC but never put compiled ones.
 		/// </summary>
 		[TaskParameter(Optional = true)]
@@ -116,7 +110,6 @@ namespace AutomationTool.Tasks
 				_parameters.ExeFilename,
 				_parameters.BuildVersion,
 				_parameters.Profile,
-				_parameters.WriteEmptyPsdb,
 				traceFile,
 				string.IsNullOrEmpty(_parameters.PluginDir) ? null : ResolveDirectory(_parameters.PluginDir),
 				ddcFetchOnly: _parameters.DdcFetchOnly,

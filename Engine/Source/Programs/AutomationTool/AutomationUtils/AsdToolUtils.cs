@@ -420,7 +420,6 @@ namespace AutomationTool
 		/// <param name="exeFilename">Exe filename string the SODB was generated with.</param>
 		/// <param name="buildVersion">Source build identity recorded in the PSDBs.</param>
 		/// <param name="profile">Single compile profile to run, or null for every profile.</param>
-		/// <param name="writeEmptyPsdb">Whether each compiled group also produces an empty.psdb seed.</param>
 		/// <param name="traceFile">Insights trace to write, or null for no trace.</param>
 		/// <param name="pluginDirOverride">ASD compiler plugin store directory, when not the AutoSDK one.</param>
 		/// <param name="sodbDirOverride">SODB input directory, when not the conventional one.</param>
@@ -435,7 +434,6 @@ namespace AutomationTool
 			string exeFilename,
 			string buildVersion,
 			string profile = null,
-			bool writeEmptyPsdb = false,
 			FileReference traceFile = null,
 			DirectoryReference pluginDirOverride = null,
 			DirectoryReference sodbDirOverride = null,
@@ -479,11 +477,6 @@ namespace AutomationTool
 			if (existingManifest != null)
 			{
 				setupArgs.Add($"-ExistingManifest=\"{existingManifest}\"");
-			}
-
-			if (writeEmptyPsdb)
-			{
-				setupArgs.Add("-WriteEmptyPSDB");
 			}
 			if (!string.IsNullOrEmpty(psdbDelivery))
 			{

@@ -18,8 +18,7 @@ namespace ASDCore
 
 inline constexpr int32 ASDPSDBManifestVersion = 3;
 
-/** How one entry's PSDB is fetched. Serialized as "psdb" or "bpt". Set per entry, so a manifest can
- *  mix kinds: the producer's run-level delivery setting only applies to payloads, seeds stay "psdb". */
+/** How one entry's PSDB is fetched. Serialized as "psdb" or "bpt". Set per entry. */
 enum class EASDPSDBArtifactKind : uint8
 {
 	// Path is the (optionally compressed) PSDB file itself.

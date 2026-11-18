@@ -628,7 +628,6 @@ static bool HashSODB(const FString& SODBFile, FIoHash& OutSODBId, FString& OutEr
 static bool BuildCompileGroups(
 	TArray<FASDCompileJobItem>& Jobs,
 	const FApplicationDesc& AppDesc,
-	bool bWriteEmptyPSDB,
 	const FIoHash& SODBId,
 	TArray<FASDPublishPlanGroup>& OutGroups,
 	FString& OutError)
@@ -728,10 +727,6 @@ static bool BuildCompileGroups(
 				return false;
 			}
 		}
-		if (bWriteEmptyPSDB && !AddOutput(TEXT("empty.psdb"), FString(), FIoHash()))
-		{
-			return false;
-		}
 
 		FASDPublishPlanGroup& Group = OutGroups.AddDefaulted_GetRef();
 		Group.AdapterFamily = First.AdapterFamily;
@@ -782,11 +777,6 @@ static bool TryGetBaselineDelivery(const ASDCore::FASDPSDBManifest& Baseline, AS
 	bool bHasBpt = false;
 	for (const ASDCore::FASDPSDBManifestEntry& Entry : Baseline.Files)
 	{
-		// Seeds are whole-file "psdb" entries under either delivery.
-		if (ASDCore::GetASDPSDBLogicalFilename(Entry).Equals(TEXT("empty.psdb"), ESearchCase::IgnoreCase))
-		{
-			continue;
-		}
 		bHasPsdb |= Entry.Kind == ASDCore::EASDPSDBArtifactKind::Psdb;
 		bHasBpt |= Entry.Kind == ASDCore::EASDPSDBArtifactKind::Bpt;
 	}
@@ -815,11 +805,6 @@ bool ValidateBaselineDelivery(
 	int32 NumOther = 0;
 	for (const ASDCore::FASDPSDBManifestEntry& Entry : Baseline.Files)
 	{
-		// Seeds are whole-file "psdb" entries under either delivery.
-		if (ASDCore::GetASDPSDBLogicalFilename(Entry).Equals(TEXT("empty.psdb"), ESearchCase::IgnoreCase))
-		{
-			continue;
-		}
 		++(Entry.Kind == RequestedKind ? NumMatching : NumOther);
 	}
 	if (NumOther == 0)
@@ -1050,7 +1035,7 @@ bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJo
 	}
 
 	TArray<FASDPublishPlanGroup> Groups;
-	if (!BuildCompileGroups(Jobs, AppDesc, EffectiveSetup.bWriteEmptyPSDB, SODBId, Groups, OutError))
+	if (!BuildCompileGroups(Jobs, AppDesc, SODBId, Groups, OutError))
 	{
 		return false;
 	}
@@ -1083,7 +1068,6 @@ bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJo
 		Jobs.Num(), NumFilteredJobs, NumDeduplicatedJobs, JobsBeforePlan - Jobs.Num(), TotalCandidates);
 
 	OutJobList.AppDesc = AppDesc;
-	OutJobList.bWriteEmptyPSDB = EffectiveSetup.bWriteEmptyPSDB;
 	OutJobList.Delivery = EffectiveSetup.Delivery;
 	OutJobList.Jobs = MoveTemp(Jobs);
 	return true;

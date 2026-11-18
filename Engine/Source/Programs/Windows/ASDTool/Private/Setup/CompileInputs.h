@@ -16,12 +16,12 @@ namespace ASDTool
 /** Bump when an ASDTool change alters the produced PSDB content for identical inputs. */
 inline constexpr uint32 ASDCompileFormatVersion = 1;
 
-/** One output file of a group. Generated outputs (empty.psdb) have no SODB. */
+/** One output file of a group. */
 struct FCompileInputsOutput
 {
 	FString Name;       // Output filename, e.g. "default.psdb"
-	FString SODBName;   // Source SODB base name; empty for generated outputs
-	FIoHash SODBId;     // Hash of the uncompressed SODB; zero for generated outputs
+	FString SODBName;   // Source SODB base name
+	FIoHash SODBId;     // Hash of the uncompressed SODB
 };
 
 struct FCompileInputsDesc

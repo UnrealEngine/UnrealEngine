@@ -324,8 +324,8 @@ bool ApplyASDPSDBManifestDelta(
 		Final = Delta;
 	}
 
-	// Distinguish seed and payload by installed filename, so a psdb and a bpt entry for the same file
-	// collide; FString keys also reject case-only collisions.
+	// Key by installed filename, so a psdb and a bpt entry for the same file collide; FString keys
+	// also reject case-only collisions.
 	TSet<TTuple<FString, uint64, FString>> CoveredArtifacts;
 	TSet<FString> Paths;
 	for (const FASDPSDBManifestEntry& Entry : Final.Files)

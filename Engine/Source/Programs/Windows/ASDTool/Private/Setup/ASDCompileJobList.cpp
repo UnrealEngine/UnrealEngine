@@ -22,8 +22,7 @@ namespace JsonFields
 	static const TCHAR* Version = TEXT("Version");
 	static const TCHAR* Common  = TEXT("Common");
 	static const TCHAR* Jobs    = TEXT("Jobs");
-	static const TCHAR* WriteEmptyPSDB = TEXT("WriteEmptyPSDB");
-	static const TCHAR* PSDBDelivery   = TEXT("PSDBDelivery");
+	static const TCHAR* PSDBDelivery = TEXT("PSDBDelivery");
 
 	// Common (application identity -- ASDCore::FApplicationDesc)
 	static const TCHAR* AppName       = TEXT("AppName");
@@ -94,7 +93,6 @@ bool WriteASDCompileJobList(const FString& FilePath, const FASDCompileJobList& L
 	CommonObj->SetStringField(JsonFields::AppVersion,    FString::Printf(TEXT("%llu"), List.AppDesc.AppVersion));
 	CommonObj->SetStringField(JsonFields::EngineVersion, FString::Printf(TEXT("%llu"), List.AppDesc.EngineVersion));
 	Root->SetObjectField(JsonFields::Common, CommonObj);
-	Root->SetBoolField(JsonFields::WriteEmptyPSDB, List.bWriteEmptyPSDB);
 	Root->SetStringField(JsonFields::PSDBDelivery, GetPSDBDeliveryName(List.Delivery));
 
 	TArray<TSharedPtr<FJsonValue>> JobsArray;
@@ -179,13 +177,6 @@ bool ReadASDCompileJobList(const FString& FilePath, FASDCompileJobList& OutList,
 		OutError = FString::Printf(
 			TEXT("Compile job list '%s' schema version %d is not supported (expected %d); rerun setupcompilejobs"),
 			*FilePath, Version, ASDCompileJobListVersion);
-		return false;
-	}
-
-	if (!Root->TryGetBoolField(JsonFields::WriteEmptyPSDB, OutList.bWriteEmptyPSDB))
-	{
-		OutError = FString::Printf(TEXT("Compile job list '%s' is missing the '%s' field"),
-			*FilePath, JsonFields::WriteEmptyPSDB);
 		return false;
 	}
 

@@ -1607,7 +1607,6 @@ static bool IsJobPublishable(const FJobState& S)
 
 static void LogRunSummary(
 	const TArray<TUniquePtr<FJobState>>& States,
-	int32                                NumEmptyPSDBFailures,
 	int32                                NumBptPackageFailures,
 	bool                                 bDDCEnabled,
 	bool                                 bDDCFetchOnly,
@@ -1711,11 +1710,6 @@ static void LogRunSummary(
 				static_cast<long long>(TotalPutFailed));
 		}
 	}
-	if (NumEmptyPSDBFailures > 0)
-	{
-		UE_LOGF(LogASDTool, Display,
-			"  empty.psdb: %d (AdapterFamily, ABI) pair(s) failed to produce one", NumEmptyPSDBFailures);
-	}
 	if (NumBptPackageFailures > 0)
 	{
 		UE_LOGF(LogASDTool, Display,
@@ -1736,9 +1730,8 @@ static void LogRunSummary(
 // Job-list validation (before any job is submitted).
 // ================================================================================================
 
-/** Reject job lists whose outputs would clobber each other: a shared PSDB path, or (with empty PSDB
- *  generation on) one output directory serving two (AdapterFamily, ABI) pairs. */
-static bool ValidateCompileJobPaths(const FASDCompileJobList& JobList, bool bWriteEmptyPSDB)
+/** Reject job lists whose outputs would clobber each other through a shared PSDB path. */
+static bool ValidateCompileJobPaths(const FASDCompileJobList& JobList)
 {
 	// Lowercased because TMap key equality is case-sensitive but these paths are not.
 	auto NormalizePath = [](const FString& Path)
@@ -1760,47 +1753,6 @@ static bool ValidateCompileJobPaths(const FASDCompileJobList& JobList, bool bWri
 			return false;
 		}
 		OutputPathOwners.Add(NormalizedOutputPath, Job.SODBPath);
-	}
-
-	if (!bWriteEmptyPSDB)
-	{
-		return true;
-	}
-
-	TMap<FString, FString> EmptyDirectoryOwners;
-	for (const FASDCompileJobItem& Job : JobList.Jobs)
-	{
-		if (FPaths::GetBaseFilename(Job.SODBPath).Equals(TEXT("empty"), ESearchCase::IgnoreCase))
-		{
-			UE_LOGF(LogASDTool, Error, "Cannot generate empty.psdb because input SODB is also named empty.sodb");
-			return false;
-		}
-
-		// The generated file is named from the output directory, not from the SODB, so a job that
-		// writes empty.psdb itself would be overwritten after its manifest hashes were recorded.
-		if (FPaths::GetCleanFilename(Job.OutputPath).Equals(TEXT("empty.psdb"), ESearchCase::IgnoreCase))
-		{
-			UE_LOGF(LogASDTool, Error,
-				"Cannot generate empty.psdb: job '%ls' already writes that filename", *Job.OutputPath);
-			return false;
-		}
-
-		const FString NormalizedOutputDirectory = NormalizePath(FPaths::GetPath(Job.OutputPath));
-		const FString PairKey = Job.AdapterFamily + TEXT("|") + LexToString(Job.ABI);
-		if (const FString* ExistingPair = EmptyDirectoryOwners.Find(NormalizedOutputDirectory))
-		{
-			if (*ExistingPair != PairKey)
-			{
-				UE_LOGF(LogASDTool, Error,
-					"Cannot generate empty.psdb: output directory '%ls' is shared by pairs '%ls' and '%ls'",
-					*FPaths::GetPath(Job.OutputPath), **ExistingPair, *PairKey);
-				return false;
-			}
-		}
-		else
-		{
-			EmptyDirectoryOwners.Add(NormalizedOutputDirectory, PairKey);
-		}
 	}
 
 	return true;
@@ -2232,7 +2184,7 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 
 	const double RunStart    = FPlatformTime::Seconds();
 	const int32  NumJobs     = JobList.Jobs.Num();
-	if (!ValidateCompileJobPaths(JobList, Config.bWriteEmptyPSDB))
+	if (!ValidateCompileJobPaths(JobList))
 	{
 		return 1;
 	}
@@ -2284,13 +2236,11 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 	const double PutWaitStart = FPlatformTime::Seconds();
 	PutOwner.Wait();
 	const double PutWaitSeconds = FPlatformTime::Seconds() - PutWaitStart;
-	int32 NumEmptyPSDBFailures = 0;
 	int32 NumBptPackageFailures = 0;
 	int32 NumManifestFailures = 0;
 	TArray<FString> PublishedOutputPaths;
 	if (HasProfileVersionMismatch())
 	{
-		// A run that cannot publish must not leave a fresh empty.psdb behind.
 		UE_LOGF(LogASDTool, Error,
 			"Application profile version mismatch detected during compilation; not publishing the PSDB manifest.");
 		NumManifestFailures = 1;
@@ -2308,7 +2258,6 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 			PublishJob.CompileInputsId = S.Job->CompileInputsId;
 			PublishJob.CompilerVersion = S.Job->CompilerVersion;
 			PublishJob.OutputPath = S.Job->OutputPath;
-			PublishJob.Metadata = S.Metadata;
 			PublishJob.SODBId = S.SODBId;
 			PublishJob.PSDBId = S.PSDBId;
 			PublishJob.PSDBSize = S.PSDBSize;
@@ -2323,18 +2272,16 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 		PublishConfig.ScratchRoot = Config.TempRoot / TEXT("bpt_scratch");
 		PublishConfig.SourceBuild = Config.SourceBuild;
 		PublishConfig.Identity = JobList.AppDesc;
-		PublishConfig.bWriteEmptyPSDB = Config.bWriteEmptyPSDB;
 		PublishConfig.Delivery = Config.Delivery;
 
 		const FPSDBPublishResult PublishResult = PublishCompletedJobs(PublishJobs, PublishConfig);
-		NumEmptyPSDBFailures = PublishResult.NumEmptyPSDBFailures;
 		NumBptPackageFailures = PublishResult.NumBptPackageFailures;
 		NumManifestFailures = PublishResult.bSucceeded ? 0 : 1;
 		PublishedOutputPaths = PublishResult.PublishedOutputPaths;
 	}
 
 	CleanupHostTemps(SharedSplits, States);
-	LogRunSummary(States, NumEmptyPSDBFailures, NumBptPackageFailures, Config.bUseDDCCache, Config.bDDCFetchOnly, PutWaitSeconds,
+	LogRunSummary(States, NumBptPackageFailures, Config.bUseDDCCache, Config.bDDCFetchOnly, PutWaitSeconds,
 		FPlatformTime::Seconds() - RunStart);
 
 	// Published groups lose their job folders; failed and withheld groups keep their reports for -FailFile

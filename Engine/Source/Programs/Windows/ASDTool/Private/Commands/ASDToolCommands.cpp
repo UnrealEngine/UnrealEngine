@@ -89,7 +89,6 @@ static bool ParseBuildJobListParams(const TCHAR* CmdLine, FBuildCompileJobListPa
 	FParse::Value(CmdLine, TEXT("-Profile="),            OutParams.ProfileName);
 	FParse::Value(CmdLine, TEXT("-ExistingManifest="),   OutParams.ExistingManifestPath);
 	OutParams.bLocalAdapter = FParse::Param(CmdLine, TEXT("LocalAdapter"));
-	OutParams.bWriteEmptyPSDB = FParse::Param(CmdLine, TEXT("WriteEmptyPSDB"));
 	OutParams.bRequireSameSODB = FParse::Param(CmdLine, TEXT("RequireSameSODB"));
 	OutParams.bAllowCoverageLoss = FParse::Param(CmdLine, TEXT("AllowCoverageLoss"));
 
@@ -238,7 +237,7 @@ int32 DownloadManifest()
 //           the store; -PluginDir is ignored when -PreviewPlugin is given)
 //          [-AdapterFamily=<name>] [-ABI=<uint64>]
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
-//          [-ExistingManifest=<path>] [-WriteEmptyPSDB] [-RequireSameSODB] [-AllowCoverageLoss]
+//          [-ExistingManifest=<path>] [-RequireSameSODB] [-AllowCoverageLoss]
 //          [-PSDBDelivery=File|BPT]  (default: the baseline's delivery, else File; must match a same-SODB baseline, a new SODB may switch)
 // ================================================================================================
 static bool WritePublishPlanToOutputDir(const FString& OutputDir, const FASDPublishPlan& Plan, const TCHAR* CommandLabel)
@@ -304,7 +303,7 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 //          (-PluginDir=<store_dir> | -PreviewPlugin=<dir>[;<dir>...])  (see setupcompilejobs)
 //          [-AdapterFamily=<name>] [-ABI=<uint64>]
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
-//          [-ExistingManifest=<path>] [-RequireSameSODB] [-AllowCoverageLoss] [-WriteEmptyPSDB] (job-list input)
+//          [-ExistingManifest=<path>] [-RequireSameSODB] [-AllowCoverageLoss] (job-list input)
 //          [-PSDBDelivery=File|BPT] (job-list input)
 //          [-DDCCache] [-DDCFetchOnly] [-CompressChunkSize=<MB>] [-CompressLevel=Normal|Optimal2] [-NoCompress]
 //          (also writes publish_plan.json to -OutputDir)
@@ -336,11 +335,6 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 		if (!ASDCore::ReadASDCompileJobList(JobListFile, JobList, LoadError))
 		{
 			UE_LOGF(LogASDTool, Error, "compilepsdbs: %ls", *LoadError);
-			return 1;
-		}
-		if (FParse::Param(CmdLine, TEXT("WriteEmptyPSDB")) && !JobList.bWriteEmptyPSDB)
-		{
-			UE_LOGF(LogASDTool, Error, "compilepsdbs: -WriteEmptyPSDB conflicts with the job list; rerun setupcompilejobs with -WriteEmptyPSDB.");
 			return 1;
 		}
 		ASDCore::EPSDBDelivery RequestedDelivery = JobList.Delivery;
@@ -381,7 +375,7 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 
 	FCompilePSDBPipelineConfig Config;
 
-	// Compile-time config knobs are CLI-owned; WriteEmptyPSDB comes from the job list.
+	// Compile-time config knobs are CLI-owned; delivery comes from the job list.
 	Config.bCompress = !FParse::Param(CmdLine, TEXT("NoCompress"));
 	Config.bGroupPSDBValues = FParse::Param(CmdLine, TEXT("GroupPSDBValues"));
 	if (FParse::Param(CmdLine, TEXT("CompressLegacy")))
@@ -417,8 +411,7 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 	}
 	Config.bDDCFetchOnly = FParse::Param(CmdLine, TEXT("DDCFetchOnly"));
 	Config.bUseDDCCache = Config.bDDCFetchOnly || FParse::Param(CmdLine, TEXT("DDCCache"));
-	// These output-set choices are defined when the job list is created.
-	Config.bWriteEmptyPSDB = JobList.bWriteEmptyPSDB;
+	// Delivery is defined when the job list is created.
 	Config.Delivery = JobList.Delivery;
 	Config.bKeepReports = FParse::Param(CmdLine, TEXT("KeepReports"));
 	// An empty -ManifestPath= counts as absent: it would fall back to the derived path below.

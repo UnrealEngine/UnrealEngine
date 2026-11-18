@@ -58,7 +58,6 @@ struct FCompilePSDBPipelineConfig
 	int32 CompressChunkSizeMB = 0;
 	bool  bUseDDCCache = false;
 	bool  bDDCFetchOnly = false;
-	bool  bWriteEmptyPSDB = false;
 	ASDCore::EPSDBDelivery Delivery = ASDCore::EPSDBDelivery::File;
 	FString ManifestPath;
 	FString OutputDir;

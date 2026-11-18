@@ -111,14 +111,20 @@ struct FASDPSDBFinalizeResult
 	}
 };
 
-/** Validate, install, and record one downloaded artifact, distinguishing failure stages.
+/** Validate one downloaded artifact and decompress it in place, distinguishing failure stages.
  *  Psdb: DownloadedArtifactPath is the fetched object and is checked against ArtifactId/ArtifactSize.
  *  Bpt: ArtifactId/ArtifactSize describe the package .manifest, so the caller must have verified it
  *  before installing; DownloadedArtifactPath is the PSDB file BuildPatchServices reconstructed.
  *  Both kinds are then decompressed if compressed (an uncompressed file is left as is) and checked
- *  against PSDBId/PSDBSize.
- *  Decompression modifies the input in place. Installation moves it and may delete it on failure.
- *  The caller owns cleanup of any remaining input file. */
+ *  against PSDBId/PSDBSize. Returns Succeeded or a validation failure, never an install status. The
+ *  caller owns the input file on every exit. */
+ASDCORE_API FASDPSDBFinalizeResult VerifyPSDBDownload(
+	const FASDPSDBManifestEntry& Entry,
+	const FString& DownloadedArtifactPath);
+
+/** VerifyPSDBDownload, then install the result as Artifact.InstalledPath and record it in a sidecar.
+ *  Installation moves the input and may delete it on failure. The caller owns cleanup of any
+ *  remaining input file. */
 ASDCORE_API FASDPSDBFinalizeResult FinalizePSDBDownload(
 	const FASDPSDBDownloadPlan& Plan,
 	const FASDPSDBDownloadArtifact& Artifact,

@@ -109,15 +109,14 @@ static bool CollectPublishableGroups(TConstArrayView<FPSDBPublishJob> Jobs, TSet
 //--------------------------------------------------------------------------------------------------
 
 /** The groups still publishable and the manifest entries they publish. Entry paths are absolute until
- *  the manifest is written, and point into the job folder (whole files, seeds) or the scratch package
+ *  the manifest is written, and point into the job folder (whole files) or the scratch package
  *  (Bpt) until staging moves them. */
 struct FPublishSet
 {
 	TSet<FString> Groups;
 	TArray<ASDCore::FASDPSDBManifestEntry> Entries;
 
-	/** Drop the group and every entry it contributed (payloads and seed), so the manifest never
-	 *  publishes part of a group. */
+	/** Drop the group and every entry it contributed, so the manifest never publishes part of a group. */
 	void WithholdGroup(const FString& GroupKey)
 	{
 		Groups.Remove(GroupKey);
@@ -136,52 +135,6 @@ static ASDCore::FASDPSDBManifestEntry MakeGroupEntry(const FPSDBPublishJob& Job)
 	Entry.CompileInputsId = Job.CompileInputsId;
 	Entry.CompilerVersion = Job.CompilerVersion;
 	return Entry;
-}
-
-//--------------------------------------------------------------------------------------------------
-// Seeds
-//--------------------------------------------------------------------------------------------------
-
-/** Write one content-free empty.psdb per publishable (AdapterFamily, ABI) pair, reusing a job's
- *  metadata so the empty database shares its identity. Never compressed, so PSDBId/PSDBSize serve
- *  as both artifact and installed identity. A group whose seed cannot be written is withheld.
- *  Returns the number of pairs that failed. */
-static int32 WriteSeeds(TConstArrayView<FPSDBPublishJob> Jobs, FPublishSet& InOutSet)
-{
-	int32 NumFailed = 0;
-	TSet<FString> SeenGroups;
-	for (const FPSDBPublishJob& Job : Jobs)
-	{
-		const FString GroupKey = MakePSDBGroupKey(Job.AdapterFamily, Job.ABI);
-		bool bAlreadySeen = false;
-		SeenGroups.Add(GroupKey, &bAlreadySeen);
-		if (bAlreadySeen || !InOutSet.Groups.Contains(GroupKey))
-		{
-			continue;
-		}
-
-		const FString Path = FPaths::ConvertRelativePathToFull(FPaths::GetPath(Job.OutputPath) / TEXT("empty.psdb"));
-		FIoHash PSDBId;
-		int64   PSDBSize = 0;
-		if (!WritePSDBEntries(Path, EPSDBBackend::Sql, Job.Metadata, TConstArrayView<FPSDBEntry>())
-			|| !ASDCore::HashFileContents(Path, PSDBId, PSDBSize))
-		{
-			UE_LOGF(LogASDTool, Error, "  Failed to write or hash empty PSDB: %ls", *Path);
-			++NumFailed;
-			InOutSet.WithholdGroup(GroupKey);
-			continue;
-		}
-		UE_LOGF(LogASDTool, Display, "  Wrote empty PSDB: %ls (%lld bytes)", *Path, static_cast<long long>(PSDBSize));
-
-		ASDCore::FASDPSDBManifestEntry& Entry = InOutSet.Entries.Add_GetRef(MakeGroupEntry(Job));
-		Entry.Kind         = ASDCore::EASDPSDBArtifactKind::Psdb;
-		Entry.Path         = Path;
-		Entry.ArtifactSize = PSDBSize;
-		Entry.ArtifactId   = PSDBId;
-		Entry.PSDBSize     = PSDBSize;
-		Entry.PSDBId       = PSDBId;
-	}
-	return NumFailed;
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -294,7 +247,7 @@ static void DeletePackagedInputs(TConstArrayView<FPSDBPublishJob> Jobs, const TS
 //--------------------------------------------------------------------------------------------------
 // Staging
 //
-// Whole files (File payloads and seeds) are written next to their job in <family>/abi_N/ and moved to
+// Whole files (File payloads) are written next to their job in <family>/abi_N/ and moved to
 // PSDBData/<PublishFolderId>/<name> only here, because:
 //  - the folder id is derived from CompileInputsId and ArtifactId, known only once the file is written;
 //  - content-addressed paths keep uploads immutable (objects are put with IfNoneMatch), so different
@@ -506,18 +459,8 @@ FPSDBPublishResult PublishCompletedJobs(TConstArrayView<FPSDBPublishJob> Jobs, c
 	}
 	if (Set.Groups.IsEmpty())
 	{
-		UE_LOGF(LogASDTool, Error, "No (family, ABI) group is publishable; skipping empty-PSDB and manifest writes.");
+		UE_LOGF(LogASDTool, Error, "No (family, ABI) group is publishable; skipping the manifest write.");
 		return Result;
-	}
-
-	if (Config.bWriteEmptyPSDB)
-	{
-		Result.NumEmptyPSDBFailures = WriteSeeds(Jobs, Set);
-		if (Set.Groups.IsEmpty())
-		{
-			UE_LOGF(LogASDTool, Error, "No (family, ABI) group remains publishable after empty-PSDB generation.");
-			return Result;
-		}
 	}
 	if (Config.ManifestPath.IsEmpty())
 	{
