@@ -32,15 +32,17 @@ static FAutoConsoleVariableRef CVarD3DUseAllowTearing(
 
 uint32 FD3D11Viewport::GSwapChainFlags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
 
-FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat, bool bInIsHDR)
-	: D3DRHI       (InD3DRHI)
-	, WindowHandle (InWindowHandle)
-	, PixelFormat  (InD3DRHI->GetDisplayFormat(InPreferredPixelFormat))
-	, SizeX        (InSizeX)
-	, SizeY        (InSizeY)
-	, bIsFullscreen(bInIsFullscreen)
-	, bIsHDR       (bInIsHDR)
+FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, const FRHIViewportCreateDesc& CreateDesc)
+	: FRHIViewport (CreateDesc)
+	, D3DRHI       (InD3DRHI)
+	, WindowHandle ((HWND)CreateDesc.WindowHandle)
 {
+	// What the swap chain is created with. Make sure we use a format the current device supports.
+	const EPixelFormat PixelFormat = InD3DRHI->GetDisplayFormat(CreateDesc.PixelFormat);
+	const uint32 SizeX = CreateDesc.Size.X;
+	const uint32 SizeY = CreateDesc.Size.Y;
+	const bool bIsFullscreen = CreateDesc.bFullScreen;
+
 	check(IsInGameThread());
 	D3DRHI->Viewports.Add(this);
 
@@ -198,11 +200,6 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, 
 #if UE_INPUT_LATENCY_TRACKING
 				FRHIFrameFlipStatTrackingRunnable::Create(SwapChain1);
 #endif
-
-				if (bIsHDR)
-				{
-					EnableHDR();
-				}
 			}
 			else
 			{
@@ -220,7 +217,7 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, 
 			DXGI_SWAP_CHAIN_DESC SwapChainDesc;
 			FMemory::Memzero(&SwapChainDesc, sizeof(DXGI_SWAP_CHAIN_DESC));
 
-			SwapChainDesc.BufferDesc = SetupDXGI_MODE_DESC();
+			SwapChainDesc.BufferDesc = SetupDXGI_MODE_DESC(FIntPoint(SizeX, SizeY), PixelFormat);
 			// MSAA Sample count
 			SwapChainDesc.SampleDesc.Count = 1;
 			SwapChainDesc.SampleDesc.Quality = 0;
@@ -266,8 +263,26 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, 
 		// Set the DXGI message hook to not change the window behind our back.
 		D3DRHI->GetFactory()->MakeWindowAssociation(WindowHandle,DXGI_MWA_NO_WINDOW_CHANGES);
 	}
-	// Create a RHI surface to represent the viewport's back buffer.
-	BackBuffer = GetSwapChainSurface(D3DRHI, PixelFormat, SizeX, SizeY, SwapChain);
+
+	// Seed the viewport's desc with what was actually created, so Configure only changes what differs from the
+	// request. The stereo swap chain, for example, is always created windowed at the window's size.
+	FRHIViewportDesc CreatedDesc(FIntPoint(SizeX, SizeY), PixelFormat, false, FRHIViewportHDRDesc());
+	if (SwapChain)
+	{
+		DXGI_SWAP_CHAIN_DESC CreatedSwapChainDesc;
+		if (SUCCEEDED(SwapChain->GetDesc(&CreatedSwapChainDesc)))
+		{
+			CreatedDesc.Size = FIntPoint(CreatedSwapChainDesc.BufferDesc.Width, CreatedSwapChainDesc.BufferDesc.Height);
+		}
+
+		BOOL bSwapChainFullscreen = FALSE;
+		CreatedDesc.bFullScreen = SUCCEEDED(SwapChain->GetFullscreenState(&bSwapChainFullscreen, nullptr)) && bSwapChainFullscreen;
+	}
+	UpdateViewportDesc(CreatedDesc);
+	bTargetFullscreen = CreatedDesc.bFullScreen;
+
+	// Sets the color space, creates the RHI surface to represent the viewport's back buffer, and stores the applied desc.
+	Configure(CreateDesc);
 
 	// Tell the window to redraw when they can.
 	// @todo: For Slate viewports, it doesn't make sense to post WM_PAINT messages (we swallow those.)
@@ -293,17 +308,18 @@ static const FString GetDXGIColorSpaceString(DXGI_COLOR_SPACE_TYPE ColorSpace)
 	return FString::FromInt(ColorSpace);
 };
 
-inline void EnsureColorSpace(IDXGISwapChain* SwapChain, DXGI_COLOR_SPACE_TYPE NewColorSpace)
+// Returns true if the color space was set on the swap chain.
+inline bool EnsureColorSpace(IDXGISwapChain* SwapChain, DXGI_COLOR_SPACE_TYPE NewColorSpace)
 {
 	if (SwapChain == nullptr)
 	{
-		return;
+		return false;
 	}
 
 	TRefCountPtr<IDXGISwapChain3> swapChain3;
 	if (FAILED(SwapChain->QueryInterface(IID_PPV_ARGS(swapChain3.GetInitReference()))))
 	{
-		return;
+		return false;
 	}
 
 	{
@@ -312,12 +328,14 @@ inline void EnsureColorSpace(IDXGISwapChain* SwapChain, DXGI_COLOR_SPACE_TYPE Ne
 		FString ColorSpaceName = GetDXGIColorSpaceString(NewColorSpace);
 		if (SUCCEEDED(hr) && (ColorSpaceSupport & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT))
 		{
-			swapChain3->SetColorSpace1(NewColorSpace);
+			const bool bColorSpaceSet = SUCCEEDED(swapChain3->SetColorSpace1(NewColorSpace));
 			UE_LOGF(LogD3D11RHI, Verbose, "Setting color space on swap chain: %ls", *ColorSpaceName);
+			return bColorSpaceSet;
 		}
 		else
 		{
 			UE_LOGF(LogD3D11RHI, Error, "Warning: unable to set color space %ls to the swapchain: verify EDisplayOutputFormat / swapchain format", *ColorSpaceName);
+			return false;
 		}
 	}
 }
@@ -327,12 +345,12 @@ void FD3D11Viewport::CheckHDRMonitorStatus()
 {
 }
 
-void FD3D11Viewport::EnableHDR()
+bool FD3D11Viewport::EnableHDR()
 {
-	EnsureColorSpace(SwapChain, DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
+	return EnsureColorSpace(SwapChain, DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
 }
 
-void FD3D11Viewport::ShutdownHDR()
+void FD3D11Viewport::ShutdownHDR(EPixelFormat PixelFormat)
 {
 	// Make sure to set the appropriate color space even if GRHISupportsHDROutput is false because we 
 	// might have toggled HDR on and off in the windows settings
@@ -351,22 +369,26 @@ void FD3D11Viewport::ShutdownHDR()
 void FD3D11Viewport::ConditionalResetSwapChain(bool bIgnoreFocus)
 {
 	uint32 Valid = ValidState;
-	if(0 != (Valid & VIEWPORT_INVALID))
+	if(0 != (Valid & VIEWPORT_INVALID) && SwapChain)
 	{
 		if(0 != (Valid & VIEWPORT_FULLSCREEN_LOST))
 		{
 			FlushRenderingCommands();
 			ValidState &= ~(VIEWPORT_FULLSCREEN_LOST);
-			Resize(SizeX, SizeY, false, PixelFormat, bIsHDR);
+
+			FRHIViewportDesc WindowedDesc = GetDesc();
+			WindowedDesc.bFullScreen = false;
+			WindowedDesc.HDR = TargetHDR;
+			Configure(WindowedDesc);
 		}
 		else
 		{
-			ResetSwapChainInternal(bIgnoreFocus);
+			ResetSwapChainInternal(bIgnoreFocus, GetDesc().PixelFormat);
 		}
 	}
 }
 
-void FD3D11Viewport::ResetSwapChainInternal(bool bIgnoreFocus)
+void FD3D11Viewport::ResetSwapChainInternal(bool bIgnoreFocus, EPixelFormat PixelFormat)
 {
 	if (0 != (ValidState & VIEWPORT_INVALID))
 	{
@@ -379,12 +401,19 @@ void FD3D11Viewport::ResetSwapChainInternal(bool bIgnoreFocus)
 			FlushRenderingCommands();
 
 			// Explicit output selection in fullscreen only (commandline or HDR enabled)
-			bool bNeedsForcedDisplay = bIsFullscreen && (bForcedFullscreenDisplay || PixelFormat == PF_FloatRGBA);
-			HRESULT Result = SwapChain->SetFullscreenState(bIsFullscreen, bNeedsForcedDisplay ? ForcedFullscreenOutput : nullptr);
+			bool bNeedsForcedDisplay = bTargetFullscreen && (bForcedFullscreenDisplay || PixelFormat == PF_FloatRGBA);
+			HRESULT Result = SwapChain->SetFullscreenState(bTargetFullscreen, bNeedsForcedDisplay ? ForcedFullscreenOutput : nullptr);
 
 			if (SUCCEEDED(Result))
 			{
 				ValidState &= ~(VIEWPORT_INVALID);
+
+				// Configure stores the desc itself once it has finished. Otherwise this is a deferred change being applied
+				// from RHITick, so record the swap chain's new fullscreen state.
+				if (!bResizeInProgress)
+				{
+					UpdateViewportDesc(GetAppliedDesc(GetDesc().PixelFormat, GetDesc().HDR.bEnabled));
+				}
 			}
 			else if (Result != DXGI_ERROR_NOT_CURRENTLY_AVAILABLE && Result != DXGI_STATUS_MODE_CHANGE_IN_PROGRESS)
 			{

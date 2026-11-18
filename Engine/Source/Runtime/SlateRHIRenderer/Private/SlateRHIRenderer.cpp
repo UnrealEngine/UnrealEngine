@@ -304,6 +304,23 @@ private:
 	void CreateTexture2D();
 };
 
+// Builds the RHI viewport HDR descriptor from the window's HDR metadata. The metadata's output format / gamut can
+// describe an HDR display even when HDR output is off, so the default (SDR) descriptor is returned in that case.
+static FRHIViewportHDRDesc GetViewportHDRDesc(const FHDRMetaData& HDRMetaData, bool bHDREnabled)
+{
+	if (!bHDREnabled)
+	{
+		return FRHIViewportHDRDesc{};
+	}
+
+	return FRHIViewportHDRDesc
+	{
+		.DisplayColorGamut   = HDRMetaData.DisplayColorGamut,
+		.DisplayOutputFormat = HDRMetaData.DisplayOutputFormat,
+		.bEnabled            = true,
+	};
+}
+
 FSlateViewportInfo::FSlateViewportInfo(FSlateRHIRenderer& InRenderer, const TSharedRef<SWindow> InWindow, FIntPoint InExtent)
 	: Renderer(InRenderer)
 	, Window(InWindow)
@@ -325,7 +342,7 @@ FSlateViewportInfo::FSlateViewportInfo(FSlateRHIRenderer& InRenderer, const TSha
 	}
 	else
 	{
-		GetViewportRHI() = RHICreateViewport(OSWindow, Extent.X, Extent.Y, bFullscreen, PixelFormat, IsDisplayFormatHDR());
+		GetViewportRHI() = RHICreateViewport(FRHIViewportCreateDesc(OSWindow, Extent, PixelFormat, bFullscreen, GetViewportHDRDesc(HDRMetaData, IsDisplayFormatHDR())));
 	}
 
 	BeginInitResource(this);
@@ -581,7 +598,7 @@ void FSlateViewportInfo::ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFull
 		if (IsViewportRHI())
 		{
 			ensureMsgf(GetViewportRHI()->GetRefCount() == 1, TEXT("Viewport backbuffer was not properly released"));
-			RHIResizeViewport(GetViewportRHI(), Extent.X, Extent.Y, bFullscreen, PixelFormat, IsDisplayFormatHDR());
+			RHIReconfigureViewport(GetViewportRHI(), FRHIViewportDesc(Extent, PixelFormat, bFullscreen, GetViewportHDRDesc(HDRMetaData, IsDisplayFormatHDR())));
 		}
 		else
 		{

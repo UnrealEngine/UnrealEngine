@@ -95,15 +95,17 @@ FVulkanBackBuffer::~FVulkanBackBuffer()
 	ReleaseAcquiredImage();
 }
 
-FVulkanViewport::FVulkanViewport(FVulkanDevice& InDevice, void* InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat)
-	: Device(InDevice)
-	, SizeX(InSizeX)
-	, SizeY(InSizeY)
-	, bIsFullscreen(bInIsFullscreen)
-	, PixelFormat(InPreferredPixelFormat)
+FVulkanViewport::FVulkanViewport(FVulkanDevice& InDevice, const FRHIViewportCreateDesc& CreateDesc)
+	: FRHIViewport(CreateDesc)
+	, Device(InDevice)
+	, SizeX(CreateDesc.Size.X)
+	, SizeY(CreateDesc.Size.Y)
+	, bIsFullscreen(CreateDesc.bFullScreen)
+	, PixelFormat(CreateDesc.PixelFormat)
+	, LastRequestedPixelFormat(CreateDesc.PixelFormat)
 	, AcquiredImageIndex(-1)
 	, SwapChain(nullptr)
-	, WindowHandle(InWindowHandle)
+	, WindowHandle(CreateDesc.WindowHandle)
 	, PresentCount(0)
 {
 	check(IsInGameThread());
@@ -116,7 +118,7 @@ FVulkanViewport::FVulkanViewport(FVulkanDevice& InDevice, void* InWindowHandle, 
 	// Make sure Instance is created
 	FVulkanDynamicRHI::Get().InitInstance();
 
-	FVulkanPlatformWindowContext WindowContext(InWindowHandle);
+	FVulkanPlatformWindowContext WindowContext(CreateDesc.WindowHandle);
 
 	ENQUEUE_RENDER_COMMAND(CreateSwapchain)(
 		[&WindowContext, VulkanViewport = this](FRHICommandListImmediate& RHICmdList)
@@ -129,10 +131,26 @@ FVulkanViewport::FVulkanViewport(FVulkanDevice& InDevice, void* InWindowHandle, 
 		});
 	FlushRenderingCommands();
 
+	UpdateViewportDesc(GetAppliedDesc());
+
 	if (SupportsStandardSwapchain())
 	{
 		FCoreDelegates::OnSystemResolutionChanged.AddRaw(this, &FVulkanViewport::OnSystemResolutionChanged);
 	}
+}
+
+FRHIViewportDesc FVulkanViewport::GetAppliedDesc() const
+{
+	check(IsInGameThread());
+
+	// The RHI back buffer textures are created at SizeX x SizeY in the negotiated PixelFormat. The fullscreen flag is
+	// as requested: full-screen-exclusive is only ever allowed, never acquired. The HDR color space follows
+	// r.HDR.Display.OutputDevice rather than the requested desc, so this can report HDR10 for an SDR request.
+	return FRHIViewportDesc(
+		FIntPoint(SizeX, SizeY),
+		PixelFormat,
+		bIsFullscreen,
+		bHDR10ColorSpace ? FRHIViewportHDRDesc::HDR10() : FRHIViewportHDRDesc());
 }
 
 FVulkanViewport::~FVulkanViewport()
@@ -198,6 +216,8 @@ bool FVulkanViewport::DoCheckedSwapChainJob(FVulkanCommandListContext& Context)
 	int32 AttemptsPending = FVulkanPlatform::RecreateSwapchainOnFail() ? 4 : 0;
 	int32 Status = SwapChainJob();
 
+	// Recreating here, on the RHI thread, doesn't update the viewport's desc (that's game thread only). The surface and
+	// requested format are the same, so negotiation normally picks the same format again.
 	while (FVulkanPlatformWindowContext::CanCreateSwapchainOnDemand() && Status < 0 && AttemptsPending > 0)
 	{
 		// Don't attempt to recreate if the window has been destroyed.
@@ -377,6 +397,9 @@ void FVulkanViewport::CheckSwapChain()
 
 	if (bPlatformRequestsRecreate || bVsyncChanged)
 	{
+		// This recreates with the same size and already negotiated pixel format, so the viewport's desc stays valid
+		// and isn't updated here (that would need a flush every time vsync is toggled).
+		//
 		// Capture the context by value. A reference to a local is only valid if the game thread
 		// blocks here until the command has run.
 		ENQUEUE_RENDER_COMMAND(UpdateVsync)(
@@ -504,10 +527,13 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 		}
 
 		RHIBackBuffer = new FVulkanBackBuffer(Device, this, PixelFormat, SizeX, SizeY, TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_ResolveTargetable);
+
+		bHDR10ColorSpace = SwapChain && SwapChain->IsHDR10ColorSpace();
 	}
 	else
 	{
 		PixelFormat = GetPixelFormatForNonDefaultSwapchain();
+		bHDR10ColorSpace = false;
 	}
 
 	if (RecreateInfo != nullptr)
@@ -937,6 +963,7 @@ void FVulkanViewport::OnSystemResolutionChanged(uint32 ResX, uint32 ResY)
 		check(IsInGameThread());
 		FVulkanPlatformWindowContext WindowContext(GetWindowHandle());
 
+		// Recreates with the same size and pixel format, so the viewport's desc doesn't change.
 		ENQUEUE_RENDER_COMMAND(RecreateSwapchain)(
 			[this,&WindowContext](FRHICommandListImmediate& RHICmdList)
 			{
@@ -950,19 +977,28 @@ void FVulkanViewport::OnSystemResolutionChanged(uint32 ResX, uint32 ResY)
 /*=============================================================================
  *	The following RHI functions must be called from the main thread.
  *=============================================================================*/
-FViewportRHIRef FVulkanDynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
+FViewportRHIRef FVulkanDynamicRHI::RHICreateViewport(const FRHIViewportCreateDesc& CreateDesc)
 {
 	check(IsInGameThread());
-	return new FVulkanViewport(*Device, WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
+	return new FVulkanViewport(*Device, CreateDesc);
 }
 
-void FVulkanDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
+void FVulkanDynamicRHI::RHIReconfigureViewport(FRHIViewport* ViewportRHI, const FRHIViewportDesc& NewDesc)
 {
 	check(IsInGameThread());
 	FVulkanViewport* Viewport = ResourceCast(ViewportRHI);
 
-	if (Viewport->GetSizeXY() != FIntPoint(SizeX, SizeY) || Viewport->IsFullscreen() != bIsFullscreen || Viewport->PixelFormat != PixelFormat)
+	const uint32 SizeX = NewDesc.Size.X;
+	const uint32 SizeY = NewDesc.Size.Y;
+	const bool bIsFullscreen = NewDesc.bFullScreen;
+	const EPixelFormat PixelFormat = NewDesc.PixelFormat;
+
+	// Compare against the last requested format, not the negotiated one: a request for a format the surface doesn't
+	// support would otherwise recreate the swap chain on every call.
+	if (Viewport->GetSizeXY() != FIntPoint(SizeX, SizeY) || Viewport->IsFullscreen() != bIsFullscreen || Viewport->LastRequestedPixelFormat != PixelFormat)
 	{
+		Viewport->LastRequestedPixelFormat = PixelFormat;
+
 		FVulkanPlatformWindowContext WindowContext(Viewport->WindowHandle);
 
 		ENQUEUE_RENDER_COMMAND(ResizeViewport)(
@@ -971,6 +1007,9 @@ void FVulkanDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 Size
 				Viewport->Resize(RHICmdList, SizeX, SizeY, bIsFullscreen, PixelFormat, WindowContext);
 			});
 		FlushRenderingCommands();
+
+		// FVulkanDynamicRHI is a friend of FVulkanViewport.
+		Viewport->UpdateViewportDesc(Viewport->GetAppliedDesc());
 	}
 }
 

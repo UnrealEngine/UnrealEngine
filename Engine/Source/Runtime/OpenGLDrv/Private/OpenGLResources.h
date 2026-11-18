@@ -1342,15 +1342,18 @@ class FOpenGLViewport : public FRHIViewport
 {
 public:
 
-	FOpenGLViewport(class FOpenGLDynamicRHI* InOpenGLRHI,void* InWindowHandle,uint32 InSizeX,uint32 InSizeY,bool bInIsFullscreen,EPixelFormat PreferredPixelFormat);
+	FOpenGLViewport(class FOpenGLDynamicRHI* InOpenGLRHI, const FRHIViewportCreateDesc& CreateDesc);
 	~FOpenGLViewport();
 
-	void Resize(uint32 InSizeX,uint32 InSizeY,bool bInIsFullscreen);
+	/**
+	 * Resizes the viewport if the size or fullscreen state changed, then stores the desc that was actually applied (see GetDesc()).
+	 * The pixel format and HDR settings are not used: the back buffer keeps the format the viewport was created with, and
+	 * OpenGL has no HDR output. Called from RHIReconfigureViewport. Game thread.
+	 */
+	void Reconfigure(const FRHIViewportDesc& TargetDesc);
 
 	// Accessors.
-	FIntPoint GetSizeXY() const { return FIntPoint(SizeX, SizeY); }
 	FOpenGLTexture* GetBackBuffer() const { return BackBuffer; }
-	bool IsFullscreen( void ) const { return bIsFullscreen; }
 
 	virtual void WaitForFrameEventCompletion() override;
 	virtual void IssueFrameEvent() override;
@@ -1374,14 +1377,16 @@ private:
 
 	friend class FOpenGLDynamicRHI;
 
+	/** Recreates the back buffer and resizes the context for TargetDesc, waits for that, then stores the applied desc. Game thread. */
+	void Configure(const FRHIViewportDesc& TargetDesc, bool bWasFullscreen);
+
 	FOpenGLDynamicRHI* OpenGLRHI;
 	struct FPlatformOpenGLContext* OpenGLContext;
 	FPlatformOpenGLSurfaceContext* OpenGLSurfaceContext;
-	uint32 SizeX;
-	uint32 SizeY;
-	bool bIsFullscreen;
-	EPixelFormat PixelFormat;
-	bool bIsValid;
+
+	// The format of the off-screen back buffer used when the platform has no built-in one. Fixed at creation.
+	const EPixelFormat CreatePixelFormat;
+
 	TRefCountPtr<FOpenGLTexture> BackBuffer;
 	TUniquePtr<FOpenGLEventQuery> FrameSyncEvent;
 	FCustomPresentRHIRef CustomPresent;

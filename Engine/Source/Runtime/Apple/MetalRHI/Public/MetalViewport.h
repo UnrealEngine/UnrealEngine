@@ -69,10 +69,13 @@ public:
 	static FCriticalSection ViewportsMutex;
 	static TSet<FMetalViewport*> Viewports;
 
-	FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen,EPixelFormat InFormat, bool bInIsHDR);
+	FMetalViewport(FMetalDevice& InDevice, const FRHIViewportCreateDesc& CreateDesc);
 	~FMetalViewport();
 
 	void Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen,EPixelFormat Format, bool bInIsHDR, bool bWaitForRenderingThread = true);
+
+	/** Resizes the viewport to match NewDesc. Resize stores the desc that was actually applied (see GetDesc()). Game thread. */
+	void Reconfigure(const FRHIViewportDesc& NewDesc);
 	
 	TRefCountPtr<FMetalSurface> GetBackBuffer(EMetalViewportAccessFlag Accessor, 
 											  TOptional<int32> DrawLayerIndex = TOptional<int32>()) const;

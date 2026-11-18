@@ -706,6 +706,7 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 	*InOutDesiredNumBackBuffers = NumSwapChainImages;
 
 	FVulkanSwapChain* NewSwapChain = new FVulkanSwapChain(InInstance, Device, Surface, SwapChain, PreTransform, Width, Height, bIsFullScreen, NumSwapChainImages, LockToVsync, WindowContext);
+	NewSwapChain->bHDR10ColorSpace = (CurrFormat.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT);
 
 #if UE_INPUT_LATENCY_TRACKING
 	if (bEnablePresentTiming)

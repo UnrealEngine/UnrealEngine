@@ -670,24 +670,11 @@ public:
 
 	//  must be called from the main thread.
 	// FlushType: Thread safe
-	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) = 0;
-
-	// HDR and SDR can share a pixel format; select HDR explicitly.
-	// RHIs without explicit HDR selection retain their existing behavior.
-	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
-	{
-		return RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
-	}
+	virtual FViewportRHIRef RHICreateViewport(const FRHIViewportCreateDesc& CreateDesc) = 0;
 
 	//  must be called from the main thread.
 	// FlushType: Thread safe
-	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) = 0;
-
-	// HDR and SDR can share a pixel format; select HDR explicitly.
-	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
-	{
-		RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PixelFormat);
-	}
+	virtual void RHIReconfigureViewport(FRHIViewport* Viewport, const FRHIViewportDesc& NewDesc) = 0;
 
 	// Enqueues the presentation of the given viewport, and advances the viewport's swapchain to the next available back buffer.
 	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, FRHIPresentArgsWithStats const& PresentArgs) = 0;
@@ -1231,28 +1218,54 @@ inline uint32 RHIGetHTilePlatformConfig(const FRHITextureDesc& DepthDesc)
 
 RHI_API uint32 RHIGetGPUFrameCycles(uint32 GPUIndex = 0);
 
+inline FViewportRHIRef RHICreateViewport(const FRHIViewportCreateDesc& CreateDesc)
+{
+	LLM_SCOPE(ELLMTag::RenderTargets);
+	check(CreateDesc.IsValid());
+
+	return GDynamicRHI->RHICreateViewport(CreateDesc);
+}
+
+inline void RHIReconfigureViewport(FRHIViewport* Viewport, const FRHIViewportDesc& NewDesc)
+{
+	LLM_SCOPE(ELLMTag::RenderTargets);
+	check(NewDesc.IsValid());
+
+	GDynamicRHI->RHIReconfigureViewport(Viewport, NewDesc);
+}
+
+namespace UE::RHI::Private
+{
+	// Maps the legacy bIsHDR viewport argument to an HDR descriptor (HDR10: PQ / Rec.2020).
+	inline FRHIViewportHDRDesc GetLegacyViewportHDRDesc(bool bIsHDR)
+	{
+		return bIsHDR ? FRHIViewportHDRDesc::HDR10() : FRHIViewportHDRDesc{};
+	}
+}
+
+UE_DEPRECATED(6.0, "RHICreateViewport with separate arguments is deprecated. Use the overload that takes an FRHIViewportCreateDesc.")
 inline FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
-	LLM_SCOPE(ELLMTag::RenderTargets);
-	return GDynamicRHI->RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
+	return RHICreateViewport(FRHIViewportCreateDesc(WindowHandle, FIntPoint(SizeX, SizeY), PixelFormat, bIsFullscreen, {}));
 }
 
+UE_DEPRECATED(6.0, "RHICreateViewport with separate arguments is deprecated. Use the overload that takes an FRHIViewportCreateDesc.")
 inline FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
 {
-	LLM_SCOPE(ELLMTag::RenderTargets);
-	return GDynamicRHI->RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR);
+	return RHICreateViewport(FRHIViewportCreateDesc(WindowHandle, FIntPoint(SizeX, SizeY), PixelFormat, bIsFullscreen, UE::RHI::Private::GetLegacyViewportHDRDesc(bIsHDR)));
 }
 
+UE_DEPRECATED(6.0, "RHIResizeViewport is deprecated. Use RHIReconfigureViewport instead.")
 inline void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
-	LLM_SCOPE(ELLMTag::RenderTargets);
-	GDynamicRHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PixelFormat);
+	// Keeps the viewport's current HDR state. GetDesc() is what the RHI applied, so HDR the platform declined stays off.
+	RHIReconfigureViewport(Viewport, FRHIViewportDesc(FIntPoint(SizeX, SizeY), PixelFormat, bIsFullscreen, Viewport->GetDesc().HDR));
 }
 
+UE_DEPRECATED(6.0, "RHIResizeViewport is deprecated. Use RHIReconfigureViewport instead.")
 inline void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
 {
-	LLM_SCOPE(ELLMTag::RenderTargets);
-	GDynamicRHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR);
+	RHIReconfigureViewport(Viewport, FRHIViewportDesc(FIntPoint(SizeX, SizeY), PixelFormat, bIsFullscreen, UE::RHI::Private::GetLegacyViewportHDRDesc(bIsHDR)));
 }
 
 // UE_DEPRECATED(5.5, "This method is no longer used.")

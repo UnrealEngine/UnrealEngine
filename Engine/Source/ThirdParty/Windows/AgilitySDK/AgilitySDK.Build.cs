@@ -87,7 +87,6 @@ public class AgilitySDK : ModuleRules
 			PublicDefinitions.Add("D3D12_SUPPORTS_DXGI_DEBUG=1");
 			PublicDefinitions.Add("D3D12_SUPPORTS_DEBUG_COMMAND_LIST=1");
 			PublicDefinitions.Add("DXGI_MAX_FACTORY_INTERFACE=7");
-			PublicDefinitions.Add("DXGI_MAX_SWAPCHAIN_INTERFACE=4");
 			PublicDefinitions.Add("D3D12_SUPPORTS_PARTIAL_PROGRAMS=1");
 			PublicDefinitions.Add("D3D12_SUPPORTS_EXPLICIT_PSDBS=1");
 

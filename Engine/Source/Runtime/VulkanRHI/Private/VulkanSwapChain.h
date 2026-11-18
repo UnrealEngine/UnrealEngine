@@ -59,6 +59,9 @@ public:
 	/** Reset the current image index when a present is skipped (e.g. window destroyed). */
 	void ResetCurrentImageIndex() { CurrentImageIndex = -1; }
 
+	/** Whether the swap chain was created with the HDR10 (ST.2084) color space. */
+	inline bool IsHDR10ColorSpace() const { return bHDR10ColorSpace; }
+
 protected:
 	const VkInstance Instance;
 	FVulkanDevice& Device;
@@ -71,6 +74,7 @@ protected:
 	uint32 InternalWidth = 0;
 	uint32 InternalHeight = 0;
 	bool bInternalFullScreen = false;
+	bool bHDR10ColorSpace = false;
 
 	void* WindowHandle = nullptr;
 	// Platform window id captured at creation (0 if untracked). Used to release per-window RHI

@@ -896,6 +896,14 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			}
 			PushRows(/* RowsCount = */ 1);
 		}
+
+		{
+			// Total frames that flipped after their deadline, since the last r.FramePacing.ResetLateFrames.
+			const uint64 LateFrames = UE::FramePacing::GLateFrames.load(std::memory_order_relaxed);
+			DrawTitleString(TEXT("Late"), NoUnitGraphColor);
+			DrawDefaultAvgCell(FString::Printf(TEXT("%llu"), LateFrames), LateFrames > 0 ? StatRed : StatGreen);
+			PushRows(/* RowsCount = */ 1);
+		}
 	#endif
 
 		{

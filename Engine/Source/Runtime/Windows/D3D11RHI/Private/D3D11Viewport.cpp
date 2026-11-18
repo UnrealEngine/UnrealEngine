@@ -10,6 +10,7 @@
 #include "Engine/RendererSettings.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "RHIUtilities.h"
+#include "RHIFramePacing.h"
 
 #ifndef D3D11_WITH_DWMAPI
 #define D3D11_WITH_DWMAPI	1
@@ -226,12 +227,12 @@ FD3D11Viewport::~FD3D11Viewport()
 	D3DRHI->Viewports.Remove(this);
 }
 
-DXGI_MODE_DESC FD3D11Viewport::SetupDXGI_MODE_DESC() const
+DXGI_MODE_DESC FD3D11Viewport::SetupDXGI_MODE_DESC(FIntPoint Size, EPixelFormat PixelFormat)
 {
 	DXGI_MODE_DESC Ret;
 
-	Ret.Width = SizeX;
-	Ret.Height = SizeY;
+	Ret.Width = Size.X;
+	Ret.Height = Size.Y;
 	Ret.RefreshRate.Numerator = 0;	// illamas: use 0 to avoid a potential mismatch with hw
 	Ret.RefreshRate.Denominator = 0;	// illamas: ditto
 	Ret.Format = GetRenderTargetFormat(PixelFormat);
@@ -241,8 +242,36 @@ DXGI_MODE_DESC FD3D11Viewport::SetupDXGI_MODE_DESC() const
 	return Ret;
 }
 
-void FD3D11Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat PreferredPixelFormat, bool bInIsHDR)
+FRHIViewportDesc FD3D11Viewport::GetAppliedDesc(EPixelFormat PixelFormat, bool bHDR) const
 {
+	// Without a swap chain (-RenderOffScreen), there's nothing to be fullscreen or HDR on.
+	FRHIViewportDesc AppliedDesc(GetDesc().Size, PixelFormat, false, FRHIViewportHDRDesc());
+
+	// The back buffer's size is the swap chain's actual size, which differs from the request for the stereo swap chain.
+	if (IsValidRef(BackBuffer))
+	{
+		AppliedDesc.Size = BackBuffer->GetDesc().Extent;
+	}
+
+	if (SwapChain)
+	{
+		BOOL bSwapChainFullscreen = FALSE;
+		AppliedDesc.bFullScreen = SUCCEEDED(SwapChain->GetFullscreenState(&bSwapChainFullscreen, nullptr)) && bSwapChainFullscreen;
+
+		if (bHDR)
+		{
+			AppliedDesc.HDR = FRHIViewportHDRDesc::HDR10();
+		}
+	}
+
+	return AppliedDesc;
+}
+
+void FD3D11Viewport::Configure(const FRHIViewportDesc& TargetDesc)
+{
+	check(IsInGameThread());
+	check(TargetDesc.IsValid());
+
 	if (bResizeInProgress)
 	{
 		return;
@@ -253,6 +282,11 @@ void FD3D11Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 	{
 		bResizeInProgress = false;
 	};
+
+	TargetHDR = TargetDesc.HDR;
+
+	// Flush the outstanding GPU work before touching the immediate context, which the RHI thread uses.
+	FlushRenderingCommands();
 
 	// Unbind any dangling references to resources
 	D3DRHI->SetRenderTargets(0, nullptr, nullptr);
@@ -278,21 +312,20 @@ void FD3D11Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 	// Flush the outstanding GPU work and wait for it to complete.
 	FlushRenderingCommands();
 
+	// The desc as last applied. Not updated until the end of this function.
+	const FRHIViewportDesc CurrentDesc = GetDesc();
+
 	// Make sure we use a format the current device supports.
-	PreferredPixelFormat = D3DRHI->GetDisplayFormat(PreferredPixelFormat);
+	const EPixelFormat PixelFormat = D3DRHI->GetDisplayFormat(TargetDesc.PixelFormat);
+	const FIntPoint Size = TargetDesc.Size;
+	const uint32 SizeX = Size.X;
+	const uint32 SizeY = Size.Y;
 
-	const FD3D11ResizeViewportState OldState{ SizeX, SizeY, GetRenderTargetFormat(PixelFormat), bIsFullscreen };
-	const FD3D11ResizeViewportState NewState{ InSizeX, InSizeY, GetRenderTargetFormat(PreferredPixelFormat), bInIsFullscreen };
+	const FD3D11ResizeViewportState OldState{ uint32(CurrentDesc.Size.X), uint32(CurrentDesc.Size.Y), GetRenderTargetFormat(CurrentDesc.PixelFormat), bTargetFullscreen };
+	const FD3D11ResizeViewportState NewState{ SizeX, SizeY, GetRenderTargetFormat(PixelFormat), TargetDesc.bFullScreen };
 
-	if(SizeX != InSizeX || SizeY != InSizeY || PixelFormat != PreferredPixelFormat)
+	if (CurrentDesc.Size != Size || CurrentDesc.PixelFormat != PixelFormat)
 	{
-		SizeX = InSizeX;
-		SizeY = InSizeY;
-		PixelFormat = PreferredPixelFormat;
-
-		check(SizeX > 0);
-		check(SizeY > 0);
-
 		if (bNeedSwapChain)
 		{
 			// Resize the swap chain.
@@ -303,31 +336,33 @@ void FD3D11Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 			// Resize all existing buffers, don't change count
 			VERIFYD3D11RESIZEVIEWPORTRESULT(SwapChain->ResizeBuffers(0, SizeX, SizeY, RenderTargetFormat, SwapChainFlags), OldState, NewState, D3DRHI->GetDevice());
 
-			if (bInIsFullscreen)
+			if (TargetDesc.bFullScreen)
 			{
-				DXGI_MODE_DESC BufferDesc = SetupDXGI_MODE_DESC();
+				DXGI_MODE_DESC BufferDesc = SetupDXGI_MODE_DESC(Size, PixelFormat);
 
 				if (FAILED(SwapChain->ResizeTarget(&BufferDesc)))
 				{
-					ResetSwapChainInternal(true);
+					ResetSwapChainInternal(true, PixelFormat);
 					VERIFYD3D11RESIZEVIEWPORTRESULT(SwapChain->ResizeBuffers(0, SizeX, SizeY, RenderTargetFormat, SwapChainFlags), OldState, NewState, D3DRHI->GetDevice());
 				}
 			}
 		}
 	}
 
-	if(bIsFullscreen != bInIsFullscreen)
+	if (bTargetFullscreen != TargetDesc.bFullScreen)
 	{
-		bIsFullscreen = bInIsFullscreen;
-		ValidState = VIEWPORT_INVALID;
+		bTargetFullscreen = TargetDesc.bFullScreen;
 
+		// Without a swap chain there's no fullscreen state to change, so the viewport stays valid.
 		if (bNeedSwapChain)
 		{
+			ValidState = VIEWPORT_INVALID;
+
 			// Use ConditionalResetSwapChain to call SetFullscreenState, to handle the failure case.
 			// Ignore the viewport's focus state; since Resize is called as the result of a user action we assume authority without waiting for Focus.
-			ResetSwapChainInternal(true);
+			ResetSwapChainInternal(true, PixelFormat);
 
-			if (!bIsFullscreen)
+			if (!bTargetFullscreen)
 			{
 				// When exiting fullscreen, make sure that the window has the correct size. This is necessary in the following scenario:
 				//	* we enter exclusive fullscreen with a resolution lower than the monitor's native resolution, or from windowed with a window size smaller than the screen
@@ -335,7 +370,7 @@ void FD3D11Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 				//	* InSizeX and InSizeY are given to us as the monitor resolution, so we resize the buffers to the correct resolution below
 				//	* however, the target still has the smaller size, because Slate doesn't know it has to resize the window too (as far as it's concerned, it's already the right size)
 				//	* therefore, we need to call ResizeTarget, which in windowed mode behaves like SetWindowPos.
-				const DXGI_MODE_DESC BufferDesc = SetupDXGI_MODE_DESC();
+				const DXGI_MODE_DESC BufferDesc = SetupDXGI_MODE_DESC(Size, PixelFormat);
 				SwapChain->ResizeTarget(&BufferDesc);
 			}
 
@@ -344,19 +379,25 @@ void FD3D11Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 		}
 	}
 
-	bIsHDR = bInIsHDR;
-
-	if (bIsHDR)
+	bool bHDRApplied = false;
+	if (TargetDesc.HDR.bEnabled)
 	{
-		EnableHDR();
+		bHDRApplied = EnableHDR();
 	}
 	else
 	{
-		ShutdownHDR();
+		ShutdownHDR(PixelFormat);
 	}
 
 	// Create a RHI surface to represent the viewport's back buffer.
 	BackBuffer = GetSwapChainSurface(D3DRHI, PixelFormat, SizeX, SizeY, SwapChain);
+
+	UpdateViewportDesc(GetAppliedDesc(PixelFormat, bHDRApplied));
+}
+
+void FD3D11Viewport::Reconfigure(const FRHIViewportDesc& TargetDesc)
+{
+	Configure(TargetDesc);
 }
 
 /** Returns true if desktop composition is enabled. */
@@ -395,7 +436,7 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 			TRefCountPtr<IDXGIOutput> SwapChainOutput;
 			SwapChain->GetFullscreenState(&bSwapChainFullscreenState, SwapChainOutput.GetInitReference());
 			// Can't compare BOOL with bool...
-			if ((!!bSwapChainFullscreenState) != bIsFullscreen)
+			if ((!!bSwapChainFullscreenState) != GetDesc().bFullScreen)
 			{
 				ValidState = (VIEWPORT_INVALID | VIEWPORT_FULLSCREEN_LOST);
 			}
@@ -403,7 +444,7 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 			{
 			// Present the back buffer to the viewport window.
 			uint32 Flags = 0;
-			if( (GetSwapChainFlags() & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) != 0 && !SyncInterval && !bIsFullscreen )
+			if( (GetSwapChainFlags() & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) != 0 && !SyncInterval && !GetDesc().bFullScreen )
 			{
 				Flags |= DXGI_PRESENT_ALLOW_TEARING;
 			}
@@ -650,7 +691,7 @@ bool FD3D11Viewport::Present(IRHICommandContext& RHICmdContext, bool bLockToVsyn
 		TRefCountPtr<IDXGIOutput> SwapChainOutput;
 		VERIFYD3D11RESULT_EX(SwapChain->GetFullscreenState(&bSwapChainFullscreenState,SwapChainOutput.GetInitReference()), D3DRHI->GetDevice());
 		// Can't compare BOOL with bool...
-		if ( (!!bSwapChainFullscreenState)  != bIsFullscreen )
+		if ( (!!bSwapChainFullscreenState)  != GetDesc().bFullScreen )
 		{
 			ValidState = VIEWPORT_INVALID;
 		}
@@ -670,7 +711,7 @@ bool FD3D11Viewport::Present(IRHICommandContext& RHICmdContext, bool bLockToVsyn
 	// When desktop composition is enabled, locking to vsync via the Present
 	// call is unreliable. Instead, communicate with the desktop window manager
 	// directly to enable vsync.
-	const bool bSyncWithDWM = bLockToVsync && !bIsFullscreen && RHIConsoleVariables::bSyncWithDWM && IsCompositionEnabled();
+	const bool bSyncWithDWM = bLockToVsync && !GetDesc().bFullScreen && RHIConsoleVariables::bSyncWithDWM && IsCompositionEnabled();
 	if (bSyncWithDWM)
 	{
 		PresentWithVsyncDWM(RHICmdContext);
@@ -717,26 +758,16 @@ void FD3D11Viewport::IssueFrameEvent()
 /*=============================================================================
  *	The following RHI functions must be called from the main thread.
  *=============================================================================*/
-FViewportRHIRef FD3D11DynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
-{
-	return RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat, false);
-}
-
-FViewportRHIRef FD3D11DynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
+FViewportRHIRef FD3D11DynamicRHI::RHICreateViewport(const FRHIViewportCreateDesc& CreateDesc)
 {
 	check(IsInGameThread());
-	return new FD3D11Viewport(this, (HWND)WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR);
+	return new FD3D11Viewport(this, CreateDesc);
 }
 
-void FD3D11DynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
-{
-	RHIResizeViewport(ViewportRHI, SizeX, SizeY, bIsFullscreen, PixelFormat, false);
-}
-
-void FD3D11DynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
+void FD3D11DynamicRHI::RHIReconfigureViewport(FRHIViewport* ViewportRHI, const FRHIViewportDesc& NewDesc)
 {
 	check(IsInGameThread());
-	ResourceCast(ViewportRHI)->Resize(SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR);
+	ResourceCast(ViewportRHI)->Reconfigure(NewDesc);
 }
 
 void FD3D11DynamicRHI::RHITick(float DeltaTime)
@@ -811,8 +842,7 @@ void FD3D11DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLis
 
 		if (bNativelyPresented)
 		{ 
-			static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
-			int32 FinishCurrentFrame = CFinishFrameVar->GetValueOnRenderThread();
+			int32 FinishCurrentFrame = UE::FramePacing::ReadCvarWithOverride(UE::FramePacing::EPacingCvar::FinishCurrentFrame);
 
 			if (FinishCurrentFrame == 0)
 			{

@@ -27,8 +27,6 @@ typedef ID3D12GraphicsCommandList ID3D12CopyCommandList;
 #define D3D12RHI_NEEDS_SHADER_FEATURE_CHECKS 1
 
 #define D3D12RHI_USE_DUMMY_BACKBUFFER		1
-#define D3D12RHI_USE_SDR_BACKBUFFER			0
-#define D3D12RHI_SUPPORTS_UAV_BACKBUFFER	0
 #define D3D12RHI_USE_DXGI_COLOR_SPACE		1
 
 // Only enable pipeline statistics if we've got the stats system enabled to display them

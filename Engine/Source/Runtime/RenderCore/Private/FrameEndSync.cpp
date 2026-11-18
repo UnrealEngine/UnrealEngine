@@ -2,6 +2,7 @@
 
 #include "RenderingThread.h"
 #include "RenderCommandFence.h"
+#include "RHIFramePacing.h"
 
 TAutoConsoleVariable<int32> CVarAllowOneFrameThreadLag(
 	TEXT("r.OneFrameThreadLag"),
@@ -67,7 +68,7 @@ namespace FFrameEndSync
 
 		// The "r.OneFrameThreadLag" cvar forces a full sync, meaning the game thread will
 		// not start work until all the rendering work for the previous frame has completed.
-		bFullSync |= CVarAllowOneFrameThreadLag.GetValueOnAnyThread() <= 0;
+		bFullSync |= UE::FramePacing::ReadCvarWithOverride(UE::FramePacing::EPacingCvar::OneFrameThreadLag) <= 0;
 
 		SCOPE_CYCLE_COUNTER(STAT_FrameSyncTime);
 
@@ -84,7 +85,7 @@ namespace FFrameEndSync
 		ESyncDepth SyncDepth;
 		int32 NumFramesOverlap;
 
-		int32 const GTSyncType = CVarGTSyncType.GetValueOnAnyThread();
+		int32 const GTSyncType = UE::FramePacing::ReadCvarWithOverride(UE::FramePacing::EPacingCvar::GTSyncType);
 
 		if (bFullSync)
 		{

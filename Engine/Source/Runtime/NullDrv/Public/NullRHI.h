@@ -429,14 +429,29 @@ public:
 
 	}
 
-	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) final override
-	{ 
-		return new FRHIViewport(); 
+	// The null RHI presents nothing, so there is nothing for a request to be adjusted against: the viewport's desc is
+	// whatever was last requested. (RHIGetViewportBackBuffer hands out the same 1x1 texture whatever the desc says.)
+	class FNullViewport final : public FRHIViewport
+	{
+	public:
+		FNullViewport(const FRHIViewportCreateDesc& CreateDesc)
+			: FRHIViewport(CreateDesc)
+		{}
+
+		void Reconfigure(const FRHIViewportDesc& NewDesc)
+		{
+			UpdateViewportDesc(NewDesc);
+		}
+	};
+
+	virtual FViewportRHIRef RHICreateViewport(const FRHIViewportCreateDesc& CreateDesc) final override
+	{
+		return new FNullViewport(CreateDesc);
 	}
 
-	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) final override
+	virtual void RHIReconfigureViewport(FRHIViewport* Viewport, const FRHIViewportDesc& NewDesc) final override
 	{
-
+		static_cast<FNullViewport*>(Viewport)->Reconfigure(NewDesc);
 	}
 
 	virtual void RHITick(float DeltaTime) final override

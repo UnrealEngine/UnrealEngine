@@ -9,6 +9,7 @@
 #include "HAL/IConsoleManager.h"
 #include "RenderingThread.h"
 #include "RHI.h"
+#include "RHIFramePacing.h"
 #include "OpenGLDrv.h"
 #include "OpenGLDrvPrivate.h"
 #if PLATFORM_ANDROID
@@ -82,16 +83,16 @@ bool FOpenGLDynamicRHI::RHIGetAvailableResolutions(FScreenResolutionArray& Resol
 /*=============================================================================
  *	The following RHI functions must be called from the main thread.
  *=============================================================================*/
-FViewportRHIRef FOpenGLDynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
+FViewportRHIRef FOpenGLDynamicRHI::RHICreateViewport(const FRHIViewportCreateDesc& CreateDesc)
 {
 	check(IsInGameThread());
-	return new FOpenGLViewport(this, WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
+	return new FOpenGLViewport(this, CreateDesc);
 }
 
-void FOpenGLDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat /* PixelFormat */)
+void FOpenGLDynamicRHI::RHIReconfigureViewport(FRHIViewport* ViewportRHI, const FRHIViewportDesc& NewDesc)
 {
 	check(IsInGameThread());
-	ResourceCast(ViewportRHI)->Resize(SizeX, SizeY, bIsFullscreen);
+	ResourceCast(ViewportRHI)->Reconfigure(NewDesc);
 }
 
 void FOpenGLDynamicRHI::RHITick(float DeltaTime)
@@ -139,8 +140,7 @@ void FOpenGLDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 
 			if (bNeedFinishFrame)
 			{
-				static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
-				int32 FinishCurrentFrame = CFinishFrameVar->GetValueOnRenderThread();
+				int32 FinishCurrentFrame = UE::FramePacing::ReadCvarWithOverride(UE::FramePacing::EPacingCvar::FinishCurrentFrame);
 
 				if (FinishCurrentFrame == 0)
 				{
@@ -174,19 +174,16 @@ FTextureRHIRef FOpenGLDynamicRHI::RHIGetViewportBackBuffer(FRHIViewport* Viewpor
 }
 
 
-FOpenGLViewport::FOpenGLViewport(FOpenGLDynamicRHI* InOpenGLRHI,void* InWindowHandle,uint32 InSizeX,uint32 InSizeY,bool bInIsFullscreen,EPixelFormat PreferredPixelFormat)
-	: OpenGLRHI(InOpenGLRHI)
+FOpenGLViewport::FOpenGLViewport(FOpenGLDynamicRHI* InOpenGLRHI, const FRHIViewportCreateDesc& CreateDesc)
+	: FRHIViewport(CreateDesc)
+	, OpenGLRHI(InOpenGLRHI)
 	, OpenGLContext(NULL)
-	, SizeX(0)
-	, SizeY(0)
-	, bIsFullscreen(false)
-	, PixelFormat(PreferredPixelFormat)
-	, bIsValid(true)
-	, WindowHandle(InWindowHandle)
+	, CreatePixelFormat(CreateDesc.PixelFormat)
+	, WindowHandle(CreateDesc.WindowHandle)
 {
 	check(OpenGLRHI);
 #if !PLATFORM_ANDROID
-	check(InWindowHandle);
+	check(CreateDesc.WindowHandle);
 #endif
 	check(IsInGameThread());
 
@@ -213,12 +210,13 @@ FOpenGLViewport::FOpenGLViewport(FOpenGLDynamicRHI* InOpenGLRHI,void* InWindowHa
 		OpenGLSurfaceContext = PlatformCreateOpenGLSurfaceContext(OpenGLContext, WindowHandle);
 	}
 
-	Resize(InSizeX, InSizeY, bInIsFullscreen);
-
 	{
 		FOpenGLDynamicRHI::FGLViewportContainer Viewports = FOpenGLDynamicRHI::Get().GetViewportContainer();
 		Viewports.Get().Add(this);
 	}
+
+	// The context starts out windowed.
+	Configure(CreateDesc, false);
 
 	ENQUEUE_RENDER_COMMAND(CreateFrameSyncEvent)([this](FRHICommandListImmediate& RHICmdList)
 	{
@@ -238,7 +236,7 @@ FOpenGLViewport::~FOpenGLViewport()
 		Viewports.Get().Remove(this);
 	}
 
-	if (bIsFullscreen)
+	if (GetDesc().bFullScreen)
 	{
 		PlatformRestoreDesktopDisplayMode();
 	}
@@ -266,20 +264,29 @@ void FOpenGLViewport::IssueFrameEvent()
 	FrameSyncEvent->IssueEvent();
 }
 
-void FOpenGLViewport::Resize(uint32 InSizeX,uint32 InSizeY,bool bInIsFullscreen)
+void FOpenGLViewport::Reconfigure(const FRHIViewportDesc& TargetDesc)
 {
 	check(IsInGameThread());
-	if ((InSizeX == SizeX) && (InSizeY == SizeY) && (bInIsFullscreen == bIsFullscreen))
+
+	// Only the size and fullscreen state are applied, so only they are compared. Comparing the whole desc against the
+	// applied one would recreate the back buffer on every call that requests HDR or a format other than the back buffer's.
+	const FRHIViewportDesc& CurrentDesc = GetDesc();
+	if (TargetDesc.Size != CurrentDesc.Size || TargetDesc.bFullScreen != CurrentDesc.bFullScreen)
 	{
-		return;
+		Configure(TargetDesc, CurrentDesc.bFullScreen);
 	}
+}
 
-	SizeX = InSizeX;
-	SizeY = InSizeY;
-	bool bWasFullscreen = bIsFullscreen;
-	bIsFullscreen = bInIsFullscreen;
+void FOpenGLViewport::Configure(const FRHIViewportDesc& TargetDesc, bool bWasFullscreen)
+{
+	check(IsInGameThread());
 
-	ENQUEUE_RENDER_COMMAND(ResizeViewport)([this, InSizeX, InSizeY, bInIsFullscreen, bWasFullscreen](FRHICommandListImmediate& RHICmdList)
+	const uint32 InSizeX = TargetDesc.Size.X;
+	const uint32 InSizeY = TargetDesc.Size.Y;
+	const bool bInIsFullscreen = TargetDesc.bFullScreen;
+	const EPixelFormat PixelFormat = CreatePixelFormat;
+
+	ENQUEUE_RENDER_COMMAND(ResizeViewport)([this, InSizeX, InSizeY, bInIsFullscreen, bWasFullscreen, PixelFormat](FRHICommandListImmediate& RHICmdList)
 	{
 		if (IsValidRef(CustomPresent))
 		{
@@ -306,6 +313,17 @@ void FOpenGLViewport::Resize(uint32 InSizeX,uint32 InSizeY,bool bInIsFullscreen)
 			PlatformResizeGLContext(OpenGLRHI->PlatformDevice, OpenGLContext, OpenGLSurfaceContext, InSizeX, InSizeY, bInIsFullscreen, bWasFullscreen, BackBuffer->Target, BackBuffer->GetResource());
 		});
 	});	
+
+	// Wait for the new back buffer, so the stored desc has its actual format (the platform's built-in back buffer can use
+	// its own, e.g. BGRA8 on Android). OpenGL has no HDR output.
+	FlushRenderingCommands();
+
+	FRHIViewportDesc AppliedDesc(TargetDesc.Size, PixelFormat, bInIsFullscreen, FRHIViewportHDRDesc());
+	if (IsValidRef(BackBuffer))
+	{
+		AppliedDesc.PixelFormat = BackBuffer->GetDesc().Format;
+	}
+	UpdateViewportDesc(AppliedDesc);
 }
 
 void* FOpenGLViewport::GetNativeWindow(void** AddParam) const

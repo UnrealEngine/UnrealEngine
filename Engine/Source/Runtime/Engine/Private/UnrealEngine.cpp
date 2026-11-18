@@ -828,9 +828,8 @@ void CalculateFPSTimings()
 	float FrameTimeMS = (float)((CurrentTime - LastTime) * 1000.0);
 
 	static auto CVarVsync      = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VSync"));
-	static auto CVarGTSyncType = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GTSyncType"));
-	
-	if (CVarGTSyncType->GetInt() == 2 && CVarVsync->GetInt() != 0)
+
+	if (UE::FramePacing::ReadCvarWithOverride(UE::FramePacing::EPacingCvar::GTSyncType) == 2 && CVarVsync->GetInt() != 0)
 	{
 		float RHIFrameTime = RHIGetFrameTime();
 		if (RHIFrameTime != 0)

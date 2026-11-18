@@ -43,7 +43,7 @@ private:
 class FVulkanViewport : public FRHIViewport
 {
 public:
-	FVulkanViewport(FVulkanDevice& InDevice, void* InWindowHandle, uint32 InSizeX,uint32 InSizeY,bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat);
+	FVulkanViewport(FVulkanDevice& InDevice, const FRHIViewportCreateDesc& CreateDesc);
 	~FVulkanViewport();
 
 	FTextureRHIRef GetBackBuffer(FRHICommandListImmediate& RHICmdList);
@@ -131,10 +131,20 @@ protected:
 	/** narrow-scoped section that locks access to back buffer during its recreation*/
 	FCriticalSection RecreatingSwapchain;
 
+	// The size, fullscreen state and pixel format the swap chain was last created with. Written on the RHI thread; the
+	// pixel format is the one surface format negotiation picked, which can differ from the one requested.
 	uint32 SizeX;
 	uint32 SizeY;
 	bool bIsFullscreen;
 	EPixelFormat PixelFormat;
+
+	// Whether the swap chain uses the HDR10 color space (chosen from r.HDR.Display.OutputDevice). Written on the RHI thread.
+	bool bHDR10ColorSpace = false;
+
+	// The pixel format last requested by RHICreateViewport / RHIReconfigureViewport. Game thread. Compared against
+	// requests instead of PixelFormat, so a request for an unsupported format doesn't recreate the swap chain every time.
+	EPixelFormat LastRequestedPixelFormat = PF_Unknown;
+
 	int32 AcquiredImageIndex;
 	FVulkanSwapChain* SwapChain;
 	void* WindowHandle;
@@ -159,6 +169,9 @@ protected:
 		RecreateSwapchainFromRT(RHICmdList, PixelFormat, WindowContext);
 	}
 	void Resize(FRHICommandListImmediate& RHICmdList, uint32 InSizeX, uint32 InSizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat, FVulkanPlatformWindowContext& WindowContext);
+
+	/** The desc the swap chain was created with. Game thread, with the render and RHI threads flushed. */
+	FRHIViewportDesc GetAppliedDesc() const;
 
 	bool DoCheckedSwapChainJob(FVulkanCommandListContext& Context);
 	bool SupportsStandardSwapchain();

@@ -2604,10 +2604,110 @@ struct FRHIPresentArgsWithStats : public FRHIPresentArgs
 	TOptional<uint64> DeadlineCycles;
 };
 
+struct FRHIViewportHDRDesc
+{
+	EDisplayColorGamut   DisplayColorGamut   = EDisplayColorGamut::sRGB_D65;
+	EDisplayOutputFormat DisplayOutputFormat = EDisplayOutputFormat::SDR_sRGB;
+
+	bool bEnabled = false;
+
+	bool operator == (const FRHIViewportHDRDesc& RHS) const
+	{
+		return DisplayColorGamut   == RHS.DisplayColorGamut
+			&& DisplayOutputFormat == RHS.DisplayOutputFormat
+			&& bEnabled            == RHS.bEnabled;
+	}
+
+	bool operator != (const FRHIViewportHDRDesc& RHS) const
+	{
+		return !(*this == RHS);
+	}
+
+	/** HDR10: ST.2084 (PQ) with Rec.2020 primaries. The default-constructed descriptor is SDR. */
+	static FRHIViewportHDRDesc HDR10()
+	{
+		return FRHIViewportHDRDesc{ .DisplayColorGamut = EDisplayColorGamut::Rec2020_D65, .DisplayOutputFormat = EDisplayOutputFormat::HDR_ST2084, .bEnabled = true };
+	}
+};
+
+struct FRHIViewportDesc
+{
+	FRHIViewportHDRDesc HDR;
+
+	FIntPoint Size = {};
+	EPixelFormat PixelFormat = PF_Unknown;
+	bool bFullScreen = false;
+
+	FRHIViewportDesc() = default;
+
+	FRHIViewportDesc(FIntPoint InSize, EPixelFormat InPixelFormat, bool bInFullScreen, const FRHIViewportHDRDesc& InHDR)
+		: HDR(InHDR)
+		, Size(InSize)
+		, PixelFormat(InPixelFormat)
+		, bFullScreen(bInFullScreen)
+	{}
+
+	bool IsValid() const
+	{
+		return Size.X > 0 && Size.Y > 0 && PixelFormat != PF_Unknown;
+	}
+
+	bool operator == (const FRHIViewportDesc& RHS) const
+	{
+		return HDR         == RHS.HDR
+			&& Size        == RHS.Size
+			&& PixelFormat == RHS.PixelFormat
+			&& bFullScreen == RHS.bFullScreen;
+	}
+
+	bool operator != (const FRHIViewportDesc& RHS) const
+	{
+		return !(*this == RHS);
+	}
+
+	enum class ETextureOptions
+	{
+		None = 0,
+
+		// The back buffer textures support UAV access
+		UAVSupport       = 1 << 0,
+
+		// The back buffer textures are created as a 2D array of 2 slices, for stereo rendering.
+		QuadBufferStereo = 1 << 1,
+	};
+	FRIEND_ENUM_CLASS_FLAGS(ETextureOptions);
+
+	/** Returns an RHI texture create descriptor compatible with the viewport's descriptor. */
+	RHI_API FRHITextureCreateDesc ToStandardTextureCreateDesc(const TCHAR* DebugName, ETextureOptions Options) const;
+
+	/** Returns an RHI texture create descriptor compatible with the viewport's descriptor, with the Presentable texture create flag added. */
+	RHI_API FRHITextureCreateDesc ToPresentableTextureCreateDesc(const TCHAR* DebugName, ETextureOptions Options) const;
+};
+
+ENUM_CLASS_FLAGS(FRHIViewportDesc::ETextureOptions);
+
+struct FRHIViewportCreateDesc : public FRHIViewportDesc
+{
+	void* WindowHandle = nullptr;
+
+	FRHIViewportCreateDesc(void* InWindowHandle, FIntPoint InSize, EPixelFormat InPixelFormat, bool bInFullScreen, const FRHIViewportHDRDesc& InHDR)
+		: FRHIViewportDesc(InSize, InPixelFormat, bInFullScreen, InHDR)
+		, WindowHandle(InWindowHandle)
+	{}
+};
+
 class FRHIViewport : public FRHIResource 
 {
 public:
-	FRHIViewport() : FRHIResource(RRT_Viewport) {}
+	FRHIViewport(const FRHIViewportDesc& InDesc)
+		: FRHIResource(RRT_Viewport)
+		, ViewportDesc(InDesc)
+	{}
+
+	const FRHIViewportDesc& GetDesc() const
+	{
+		return ViewportDesc;
+	}
 
 	/**
 	 * Returns access to the platform-specific native resource pointer.  This is designed to be used to provide plugins with access
@@ -2688,8 +2788,13 @@ public:
 	}
 
 protected:
+	RHI_API void UpdateViewportDesc(const FRHIViewportDesc& NewDesc);
+
 	TFunction<void()> PresentBeginLatencyCallback;
 	TFunction<void()> PresentEndLatencyCallback;
+
+private:
+	FRHIViewportDesc ViewportDesc;
 };
 
 /** Used to specify a texture metadata plane when creating a view. */

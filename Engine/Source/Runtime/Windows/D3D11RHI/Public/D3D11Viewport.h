@@ -23,10 +23,11 @@ public:
 
 	};
 
-	D3D11RHI_API FD3D11Viewport(class FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat, bool bInIsHDR);
+	D3D11RHI_API FD3D11Viewport(class FD3D11DynamicRHI* InD3DRHI, const FRHIViewportCreateDesc& CreateDesc);
 	D3D11RHI_API ~FD3D11Viewport();
 
-	D3D11RHI_API virtual void Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat PreferredPixelFormat, bool bInIsHDR);
+	/** Applies TargetDesc to the swap chain, then stores the desc that was actually applied (see GetDesc()). Called from RHIReconfigureViewport. Game thread. */
+	D3D11RHI_API void Reconfigure(const FRHIViewportDesc& TargetDesc);
 
 	/**
 	 * If the swap chain has been invalidated by DXGI, resets the swap chain to the expected state; otherwise, does nothing.
@@ -47,7 +48,6 @@ public:
 	D3D11RHI_API bool Present(IRHICommandContext& RHICmdContext, bool bLockToVsync);
 
 	// Accessors.
-	FIntPoint GetSizeXY() const { return FIntPoint(SizeX, SizeY); }
 	FD3D11Texture* GetBackBuffer() const { return BackBuffer; }
 
 	virtual void WaitForFrameEventCompletion() override;
@@ -75,7 +75,14 @@ public:
 
 protected:
 
-	D3D11RHI_API void ResetSwapChainInternal(bool bIgnoreFocus);
+	/** Applies TargetDesc to the swap chain, then stores the desc that was actually applied. Game thread. */
+	D3D11RHI_API void Configure(const FRHIViewportDesc& TargetDesc);
+
+	/** Builds the viewport desc from the back buffer and the swap chain's actual state. */
+	D3D11RHI_API FRHIViewportDesc GetAppliedDesc(EPixelFormat PixelFormat, bool bHDR) const;
+
+	/** Calls SetFullscreenState(bTargetFullscreen) for back buffers of the given format. */
+	D3D11RHI_API void ResetSwapChainInternal(bool bIgnoreFocus, EPixelFormat PixelFormat);
 
 	/** Gets the swap chain flags */
 	D3D11RHI_API uint32 GetSwapChainFlags();
@@ -89,21 +96,23 @@ protected:
 	 */
 	D3D11RHI_API bool PresentChecked(IRHICommandContext& RHICmdContext, int32 SyncInterval);
 
-	/** Enable HDR meta data transmission and set the necessary color space. */
-	void EnableHDR();
+	/** Enable HDR meta data transmission and set the necessary color space. Returns true if the HDR color space was set. */
+	bool EnableHDR();
 
-	/** Disable HDR meta data transmission and set the necessary color space. */
-	void ShutdownHDR();
+	/** Disable HDR meta data transmission and set the necessary color space for back buffers of the given format. */
+	void ShutdownHDR(EPixelFormat PixelFormat);
 
 
 	FD3D11DynamicRHI* const D3DRHI;
 	HWND const WindowHandle;
 
-	EPixelFormat PixelFormat;
-	uint32 SizeX;
-	uint32 SizeY;
-	bool bIsFullscreen;
-	bool bIsHDR;
+	// The fullscreen state last requested. Game thread. GetDesc().bFullScreen is the state the swap chain is actually in;
+	// the two differ while DXGI defers a fullscreen change (ValidState is VIEWPORT_INVALID until ConditionalResetSwapChain applies it).
+	bool bTargetFullscreen = false;
+
+	// The HDR state last requested. Game thread. GetDesc().HDR is what the swap chain's color space actually is, so
+	// re-requests (fullscreen loss recovery) use this to retry HDR the swap chain previously declined.
+	FRHIViewportHDRDesc TargetHDR;
 
 	uint64 LastFlipTime = 0;
 	uint64 LastFrameComplete = 0;
@@ -136,7 +145,7 @@ protected:
 
 	FCustomPresentRHIRef CustomPresent;
 
-	D3D11RHI_API DXGI_MODE_DESC SetupDXGI_MODE_DESC() const;
+	static D3D11RHI_API DXGI_MODE_DESC SetupDXGI_MODE_DESC(FIntPoint Size, EPixelFormat PixelFormat);
 
 };
 

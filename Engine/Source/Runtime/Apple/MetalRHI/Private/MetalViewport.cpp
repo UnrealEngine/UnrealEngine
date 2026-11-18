@@ -182,22 +182,23 @@ static void DetachLayerResidencySetDeferred(FMetalDevice& InDevice, MTLResidency
 	});
 }
 
-FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InFormat, bool bInIsHDR)
-	: Device(InDevice)
+FMetalViewport::FMetalViewport(FMetalDevice& InDevice, const FRHIViewportCreateDesc& CreateDesc)
+	: FRHIViewport(CreateDesc)
+	, Device(InDevice)
 	, Mutex{}
 	, DisplayID{0}
 	, Block{nullptr}
 	, FrameAvailable{0}
-	, bIsFullScreen{bInIsFullscreen}
+	, bIsFullScreen{CreateDesc.bFullScreen}
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
-	, SizeX(InSizeX)
-	, SizeY(InSizeY)
-	, Format(InFormat)
-	, bIsHDR(bInIsHDR)
+	, SizeX(CreateDesc.Size.X)
+	, SizeY(CreateDesc.Size.Y)
+	, Format(CreateDesc.PixelFormat)
+	, bIsHDR(CreateDesc.HDR.bEnabled)
 #endif
 	, DefaultNativeLayer{std::numeric_limits<int32>::min()}
 #if PLATFORM_MAC
-	, WindowHandle{(FCocoaWindow*)WindowHandle}
+	, WindowHandle{(FCocoaWindow*)CreateDesc.WindowHandle}
 #endif
 #if !WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
 	, Drawable{nullptr}
@@ -227,7 +228,7 @@ FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint3
 	});
 #endif
 	
-	Resize(InSizeX, InSizeY, bInIsFullscreen, InFormat, bInIsHDR);
+	Resize(CreateDesc.Size.X, CreateDesc.Size.Y, CreateDesc.bFullScreen, CreateDesc.PixelFormat, CreateDesc.HDR.bEnabled);
 #endif
 
 #if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
@@ -727,6 +728,25 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 		ResizeBackBuffer(std::numeric_limits<int32>::min(), Index, InSizeX, InSizeY, InFormat);
 #endif
 	}
+
+	// Store what was applied, here rather than in Reconfigure, so the constructor, CreateNativeLayer and the iOS
+	// orientation handler are covered too. This always runs on the game thread (see GetViewportIndex above).
+	// The back buffers are InSizeX x InSizeY (unscaled) in InFormat. The layer only gets extended dynamic range, and
+	// so HDR output, where ResizeMetalLayer can enable it.
+	bool bHDRApplied = false;
+#if !PLATFORM_TVOS
+	if (@available(macOS 10.11, iOS 16.0, visionOS 1.0, *))
+	{
+		bHDRApplied = bInIsHDR;
+	}
+#endif
+	UpdateViewportDesc(FRHIViewportDesc(FIntPoint(InSizeX, InSizeY), InFormat, bInIsFullscreen, bHDRApplied ? FRHIViewportHDRDesc::HDR10() : FRHIViewportHDRDesc()));
+}
+
+void FMetalViewport::Reconfigure(const FRHIViewportDesc& NewDesc)
+{
+	// Resize stores the applied desc.
+	Resize(NewDesc.Size.X, NewDesc.Size.Y, NewDesc.bFullScreen, NewDesc.PixelFormat, NewDesc.HDR.bEnabled);
 }
 
 TRefCountPtr<FMetalSurface> FMetalViewport::GetBackBuffer(EMetalViewportAccessFlag Accessor,
@@ -1460,28 +1480,18 @@ void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersivePa
 /*=============================================================================
  *	The following RHI functions must be called from the main thread.
  *=============================================================================*/
-FViewportRHIRef FMetalDynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
-{
-	return RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat, false);
-}
-
-FViewportRHIRef FMetalDynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
+FViewportRHIRef FMetalDynamicRHI::RHICreateViewport(const FRHIViewportCreateDesc& CreateDesc)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
 	check(IsInGameThread());
-	return new FMetalViewport(*Device, WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR);
+	return new FMetalViewport(*Device, CreateDesc);
 }
 
-void FMetalDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
-{
-	RHIResizeViewport(ViewportRHI, SizeX, SizeY, bIsFullscreen, PixelFormat, false);
-}
-
-void FMetalDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
+void FMetalDynamicRHI::RHIReconfigureViewport(FRHIViewport* ViewportRHI, const FRHIViewportDesc& NewDesc)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
 	check(IsInGameThread());
-	ResourceCast(ViewportRHI)->Resize(SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR);
+	ResourceCast(ViewportRHI)->Reconfigure(NewDesc);
 }
 
 void FMetalDynamicRHI::RHITick( float DeltaTime )

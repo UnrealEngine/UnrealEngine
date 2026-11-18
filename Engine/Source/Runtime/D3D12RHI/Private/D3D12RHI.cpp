@@ -760,12 +760,19 @@ void FD3D12DynamicRHI::FD3D12FrameTimingThread::Tick()
 		{
 			// The pacer must not take phase from flips timed from their own deadlines.
 			bool bDeadlineFlips = Frame->FlipRequests.Num() > 0;
+
+			// Every flip the pacer placed in this frame shares the frame's deadline.
+			TOptional<uint64> Deadline;
 			for (TSharedRef<FD3D12FlipRequest> const& Request : Frame->FlipRequests)
 			{
 				bDeadlineFlips &= Request->IsTimedFromDeadline();
+				if (Request->Stats.IsSet() && Request->Stats->DeadlineCycles.IsSet())
+				{
+					Deadline = Request->Stats->DeadlineCycles;
+				}
 			}
 
-			UE::FramePacing::CloseFrame(*Frame->FrameSerial, bDeadlineFlips);
+			UE::FramePacing::CloseFrame(*Frame->FrameSerial, bDeadlineFlips, Deadline);
 		}
 		PendingFrames.Dequeue();
 	}
@@ -833,7 +840,8 @@ FD3D12DynamicRHI::FD3D12ScheduledFence FD3D12DynamicRHI::FD3D12ScheduledFenceThr
 
 uint32 FD3D12DynamicRHI::FD3D12ScheduledFenceThread::Run()
 {
-	// Opt out of power throttling, which would make the timer wake late.
+#if PLATFORM_WINDOWS
+	// Opt out of power throttling, which would make the timer wake late. Thread power throttling is a Windows desktop API.
 	THREAD_POWER_THROTTLING_STATE PowerThrottling
 	{
 		.Version     = THREAD_POWER_THROTTLING_CURRENT_VERSION,
@@ -841,6 +849,7 @@ uint32 FD3D12DynamicRHI::FD3D12ScheduledFenceThread::Run()
 		.StateMask   = 0,
 	};
 	SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &PowerThrottling, sizeof(PowerThrottling));
+#endif
 
 	const double SecondsPerCycle = FPlatformTime::GetSecondsPerCycle64();
 

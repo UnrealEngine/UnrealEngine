@@ -458,6 +458,39 @@ RHI_API FRHIViewDesc::FTextureUAV::FViewInfo FRHIViewDesc::FTextureUAV::GetViewI
 	return Info;
 }
 
+FRHITextureCreateDesc FRHIViewportDesc::ToStandardTextureCreateDesc(const TCHAR* DebugName, ETextureOptions Options) const
+{
+	ETextureCreateFlags CreateFlags = ETextureCreateFlags::RenderTargetable;
+
+	if (EnumHasAnyFlags(Options, ETextureOptions::UAVSupport))
+	{
+		CreateFlags |= ETextureCreateFlags::UAV;
+	}
+
+	// Active stereoscopy uses RHI resources with 2DArray type
+	bool bQuadBufferStereo = EnumHasAnyFlags(Options, ETextureOptions::QuadBufferStereo);
+
+	return FRHITextureCreateDesc::Create(DebugName, bQuadBufferStereo ? ETextureDimension::Texture2DArray : ETextureDimension::Texture2D)
+		.SetArraySize(bQuadBufferStereo ? 2 : 1)
+		.SetExtent(Size.X, Size.Y)
+		.SetFormat(PixelFormat)
+		.SetFlags(CreateFlags)
+		.SetInitialState(ERHIAccess::Present);
+}
+
+FRHITextureCreateDesc FRHIViewportDesc::ToPresentableTextureCreateDesc(const TCHAR* DebugName, ETextureOptions Options) const
+{
+	FRHITextureCreateDesc CreateDesc = ToStandardTextureCreateDesc(DebugName, Options);
+	CreateDesc.AddFlags(ETextureCreateFlags::Presentable);
+	return CreateDesc;
+}
+
+void FRHIViewport::UpdateViewportDesc(const FRHIViewportDesc& NewDesc)
+{
+	check(IsInGameThread());
+	ViewportDesc = NewDesc;
+}
+
 static_assert(offsetof(FRHIUniformBufferResource, MemberOffset) == offsetof(FRHIUniformBufferResourceInitializer, MemberOffset), "FRHIUniformBufferResource must be identical to FRHIUniformBufferResourceInitializer");
 static_assert(offsetof(FRHIUniformBufferResource, MemberType  ) == offsetof(FRHIUniformBufferResourceInitializer, MemberType  ), "FRHIUniformBufferResource must be identical to FRHIUniformBufferResourceInitializer");
 static_assert(sizeof(FRHIUniformBufferResource) == sizeof(FRHIUniformBufferResourceInitializer), "FRHIUniformBufferResource must be identical to FRHIUniformBufferResourceInitializer");
