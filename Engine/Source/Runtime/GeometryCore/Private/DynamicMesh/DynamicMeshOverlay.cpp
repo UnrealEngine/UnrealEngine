@@ -8,6 +8,60 @@
 
 using namespace UE::Geometry;
 
+namespace UE::Geometry::DynamicMeshOverlayLocals
+{
+	// True if the edge between two adjacent fan triangles is a seam. Both use the same element at VertexID,
+	// so the edge is a seam if they use different elements at its far end.
+	static bool IsSeamBetween(const int32 VertexID, const FIndex3i& VerticesA, const FIndex3i& ElementsA, const FIndex3i& VerticesB, const FIndex3i& ElementsB)
+	{
+		for (int32 CornerA = 0; CornerA < 3; ++CornerA)
+		{
+			if (VerticesA[CornerA] != VertexID)
+			{
+				const int32 CornerB = VerticesB.IndexOf(VerticesA[CornerA]);
+				if (CornerB != IndexConstants::InvalidID)
+				{
+					return ElementsA[CornerA] != ElementsB[CornerB];
+				}
+			}
+		}
+		return true;
+	}
+
+	// True if all triangles of a contiguous fan use one element at VertexID and seams don't cut the fan into
+	// separate islands. A closed fan stays connected across one seam that ends at the vertex.
+	template<typename OverlayType>
+	bool IsUnsplitSingleElementFan(const OverlayType& Overlay, const int32 VertexID, TConstArrayView<int32> FanTriangles, const bool bIsLoop)
+	{
+		const FDynamicMesh3* const ParentMesh = Overlay.GetParentMesh();
+		const int32 NumTriangles = FanTriangles.Num();
+		const bool bCountAsLoop = bIsLoop && NumTriangles > 2;
+		const int32 MaxSeams = bCountAsLoop ? 1 : 0;
+		int32 NumSeams = 0;
+		const FIndex3i FirstVertices = ParentMesh->GetTriangle(FanTriangles[0]);
+		const FIndex3i FirstElements = Overlay.GetTriangle(FanTriangles[0]);
+		const int32 FanElement = FirstElements[FirstVertices.IndexOf(VertexID)];
+		FIndex3i PreviousVertices = FirstVertices;
+		FIndex3i PreviousElements = FirstElements;
+		for (int32 FanIndex = 1; FanIndex < NumTriangles; ++FanIndex)
+		{
+			const FIndex3i Vertices = ParentMesh->GetTriangle(FanTriangles[FanIndex]);
+			const FIndex3i Elements = Overlay.GetTriangle(FanTriangles[FanIndex]);
+			if (Elements[Vertices.IndexOf(VertexID)] != FanElement)
+			{
+				return false;
+			}
+			if (IsSeamBetween(VertexID, PreviousVertices, PreviousElements, Vertices, Elements) && ++NumSeams > MaxSeams)
+			{
+				return false;
+			}
+			PreviousVertices = Vertices;
+			PreviousElements = Elements;
+		}
+		return !(bCountAsLoop && IsSeamBetween(VertexID, PreviousVertices, PreviousElements, FirstVertices, FirstElements) && ++NumSeams > MaxSeams);
+	}
+}
+
 
 template<typename RealType, int ElementSize>
 void TDynamicMeshOverlay<RealType, ElementSize>::ClearElements()
@@ -409,22 +463,11 @@ void TDynamicMeshOverlay<RealType, ElementSize>::SplitBowtiesAtVertex(int32 Vert
 		return TriEIDs[SubIdx];
 	};
 
-	// Early out in the easy non-bowtie case of 1 element, 1 contiguous group
-	if (NumTris > 0 && ContiguousGroupLengths.Num() == 1)
+	// Early out in the easy non-bowtie case of 1 element, 1 contiguous group not split by seams
+	if (NumTris > 0 && ContiguousGroupLengths.Num() == 1
+		&& DynamicMeshOverlayLocals::IsUnsplitSingleElementFan(*this, VertexID, TrianglesOut, GroupIsLoop[0]))
 	{
-		int32 FirstElSeen = ElementIDFromTriangle(TrianglesOut[0]);
-		bool bSingleElement = true;
-		for (int32 Idx = 1; Idx < TrianglesOut.Num(); ++Idx)
-		{
-			if (FirstElSeen != ElementIDFromTriangle(TrianglesOut[Idx]))
-			{
-				bSingleElement = false;
-			}
-		}
-		if (bSingleElement)
-		{
-			return;
-		}
+		return;
 	}
 
 	ElementIDSeen.Reset();
@@ -925,22 +968,11 @@ bool TDynamicMeshOverlay<RealType, ElementSize>::IsBowtieInOverlay(int32 VertexI
 		return TriEIDs[SubIdx];
 	};
 
-	// Handle the easy case of 1 element, 1 contiguous group
-	if (NumTris > 0 && ContiguousGroupLengths.Num() == 1)
+	// Handle the easy case of 1 element, 1 contiguous group not split by seams
+	if (NumTris > 0 && ContiguousGroupLengths.Num() == 1
+		&& DynamicMeshOverlayLocals::IsUnsplitSingleElementFan(*this, VertexID, TrianglesOut, GroupIsLoop[0]))
 	{
-		int32 FirstElSeen = ElementIDFromTriangle(TrianglesOut[0]);
-		bool bSingleElement = true;
-		for (int32 Idx = 1; Idx < TrianglesOut.Num(); ++Idx)
-		{
-			if (FirstElSeen != ElementIDFromTriangle(TrianglesOut[Idx]))
-			{
-				bSingleElement = false;
-			}
-		}
-		if (bSingleElement)
-		{
-			return false;
-		}
+		return false;
 	}
 
 	// More complex case: Iterate through each contiguous group looking for a re-used element across groups
