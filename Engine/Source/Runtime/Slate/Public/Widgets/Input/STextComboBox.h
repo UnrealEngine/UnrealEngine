@@ -126,9 +126,10 @@ private:
 	/** Called when selection changes in the combo pop-up */
 	SLATE_API void OnSelectionChanged (TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo);
 
-	/** Helper method to get the text for a given item in the combo box */
+	/** Helper method to get the text for the currently selected item in the combo box */
 	SLATE_API FText GetSelectedTextLabel() const;
 
+	/** Helper method to get the text for a given item in the combo box */
 	SLATE_API FText GetItemTextLabel(TSharedPtr<FString> StringItem) const;
 
 private:

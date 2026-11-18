@@ -288,10 +288,10 @@ private:
 	/** The amount of blank space left around the edges of text area. */
 	TAttribute< FMargin > Margin;
 
-	/** The amount to scale each lines height by. */
+	/** How the text should be aligned with the margin. */
 	TAttribute< ETextJustify::Type > Justification; 
 
-	/** How the text should be aligned with the margin. */
+	/** The amount to scale each lines height by. */
 	TAttribute< float > LineHeightPercentage;
 
 	/** Whether to leave extra space below the last line due to line height. */

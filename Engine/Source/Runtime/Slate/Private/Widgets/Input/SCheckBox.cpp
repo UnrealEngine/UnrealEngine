@@ -330,7 +330,7 @@ FSlateColor SCheckBox::GetForegroundColorInternal() const
 
 /**
  * Gets the check image to display for the current state of the check box
- * @return	The name of the image to display
+ * @return	The brush of the image to display
  */
 const FSlateBrush* SCheckBox::OnGetCheckImage() const
 {

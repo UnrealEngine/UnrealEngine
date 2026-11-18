@@ -28,7 +28,7 @@ TSharedRef< ISlateRun > FWidgetDecorator::Create(const TSharedRef<class FTextLay
 {
 	FTextRange ModelRange;
 	ModelRange.BeginIndex = InOutModelText->Len();
-	*InOutModelText += TEXT('\u00A0'); // Zero-Width Breaking Space
+	*InOutModelText += TEXT('\u00A0'); // No-Break Space
 	ModelRange.EndIndex = InOutModelText->Len();
 
 	FTextRunInfo RunInfo( RunParseResult.Name, FText::FromString( OriginalText.Mid( RunParseResult.ContentRange.BeginIndex, RunParseResult.ContentRange.EndIndex - RunParseResult.ContentRange.BeginIndex ) ) );

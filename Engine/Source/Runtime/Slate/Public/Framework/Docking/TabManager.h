@@ -1368,7 +1368,7 @@ protected:
 		 * It sets the desired (or all) tabs in the FTabManager::FLayoutNode to the desired value.
 		 * @param SomeNode The area whose tabs will be modified.
 		 * @param NewTabState The new TabState value.
-		 * @param OriginalTabState Only the tabs with this value will be modified. Use ETabState::AnyTab to modify them all.
+		 * @param OriginalTabState Only the tabs with exactly this value will be modified.
 		 */
 		SLATE_API void SetTabsTo(const TSharedRef<FTabManager::FLayoutNode>& SomeNode, const ETabState::Type NewTabState, const ETabState::Type OriginalTabState) const;
 

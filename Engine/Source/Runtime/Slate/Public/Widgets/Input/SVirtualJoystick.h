@@ -27,10 +27,10 @@ public:
 		/** If true, this joystick will be treated as a simple press-release button */
 		bool bTreatAsButton = false;
 
-		/** The brush to use to draw the background for joysticks, or unclicked for buttons */
+		/** The brush to use to draw the thumb for joysticks (drawn at ThumbSize around the thumb position) */
 		TSharedPtr< ISlateBrushSource > Image1;
 
-		/** The brush to use to draw the thumb for joysticks, or clicked for buttons */
+		/** The brush to use to draw the background for joysticks (drawn at VisualSize around the visual center) */
 		TSharedPtr< ISlateBrushSource > Image2;
 
 		/** The actual center of the control */
@@ -206,7 +206,7 @@ protected:
 	/** If true, ignore re-centering */
 	uint32 bPreventReCenter:1;
 
-	/** Target opacity */
+	/** Current opacity, lerped towards the target opacity returned by GetBaseOpacity() */
 	float CurrentOpacity = InactiveOpacity;
 
 	/* Countdown until next state change */

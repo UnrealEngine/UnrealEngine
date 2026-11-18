@@ -38,7 +38,7 @@ struct TWidgetTypeTraits<class SWrapBox>
   * With EOrientation::Orient_Vertical
   * Arranges widgets top-to-bottom.
   * When the widgets exceed the PreferredSize
-  * the SVerticalWrapBox will place widgets on the next line.
+  * the SWrapBox will place widgets on the next line.
   *
   * Illustration:
   *
@@ -203,7 +203,7 @@ public:
 	/** Set the size at which the wrap panel should wrap its content. */
 	SLATE_API void SetWrapSize(TAttribute<float> InWrapSize );
 
-	/** When true, use the WrapSize property to determine where to wrap to the next line. */
+	/** When true, use the allotted size (instead of the WrapSize/PreferredSize) to determine where to wrap to the next line. */
 	SLATE_API void SetUseAllottedSize(bool bInUseAllottedSize);
 
 	/** Set the Orientation to determine if the wrap box needs to arrange the slots left-to-right or top-to-bottom */

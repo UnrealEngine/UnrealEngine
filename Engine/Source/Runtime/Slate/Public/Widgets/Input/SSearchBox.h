@@ -106,7 +106,10 @@ public:
 		/** Callback delegate to have first chance handling of the OnKeyDown event */
 		SLATE_EVENT(FOnKeyDown, OnKeyDownHandler)
 
-		/** Optional callback to allow for special functionality to be invoked when the search glass button is clicked */
+		/**
+		 * Optional callback to allow for special functionality to be invoked when the search glass button is clicked.
+		 * Note: currently not bound by SSearchBox::Construct (the search glass is a non-clickable image).
+		 */
 		SLATE_EVENT(FOnClicked, OnSearchGlassClicked)
 	SLATE_END_ARGS()
 

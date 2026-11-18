@@ -63,7 +63,8 @@ void SUniformWrapPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FA
 		NumRows = FMath::CeilToInt ( (float) NumVisibleChildren / (float) NumColumns );
 
 		// If we have to have N rows, try to distribute the items across the rows evenly
-		int32 AdjNumColumns = EvenRowDistribution.Get() ? FMath::CeilToInt( (float) NumVisibleChildren / (float) NumRows ) : NumColumns;
+		// NumRows is 0 when there are no visible children; avoid converting 0/0 (NaN) to an int.
+		int32 AdjNumColumns = (EvenRowDistribution.Get() && NumRows > 0) ? FMath::CeilToInt( (float) NumVisibleChildren / (float) NumRows ) : NumColumns;
 
 		float LeftSlop = 0.0f;
 

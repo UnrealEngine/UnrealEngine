@@ -217,7 +217,7 @@ struct FMenuEntryParams : public FMultiBlock::FMultiBlockParams
 
 	/** In the case where a command is not bound, the user interface action type to use.  If a command is bound, we
 		simply use the action type associated with that command. */
-	EUserInterfaceActionType UserInterfaceActionType;
+	EUserInterfaceActionType UserInterfaceActionType = EUserInterfaceActionType::Button;
 
 	/** True if the menu should close itself and all its children or the entire open menu stack */
 	bool bCloseSelfOnly = false;
@@ -257,7 +257,7 @@ public:
 	 * @param	InCommand			The command associated with this menu entry
 	 * @param	InExtensionHook		The section hook. Can be NAME_None
 	 * @param	InLabelOverride		Optional label override.  If omitted, then the action's label will be used instead.
-	 * @param	InToolTipOverride	Optional tool tip override.	 If omitted, then the action's label will be used instead.
+	 * @param	InToolTipOverride	Optional tool tip override.	 If omitted, then the command's description (if any) will be used instead.
 	 * @param	InIconOverride		Optional name of the slate brush to use for the tool bar image.  If omitted, then the command's icon will be used instead.
 	 * @param	InTutorialHighlightName	Optional name to identify this widget and highlight during tutorials
 	 * @param   InVisibility Optional Visibility Override. Can be used to show/hide this entry dynamically.
@@ -584,7 +584,7 @@ public:
 	 * @param	InCommand				The command associated with this tool bar button
 	 * @param	InExtensionHook			The section hook. Can be NAME_None.
 	 * @param	InLabelOverride			Optional label override.  If omitted, then the action's label will be used instead.
-	 * @param	InToolTipOverride		Optional tool tip override.	 If omitted, then the action's label will be used instead.
+	 * @param	InToolTipOverride		Optional tool tip override.	 If omitted, then the command's description (if any) will be used instead.
 	 * @param	InIconOverride			Optional name of the slate brush to use for the tool bar image.  If omitted, then the action's icon will be used instead.
 	 * @param	InTutorialHighlightName	Name to identify this widget and highlight during tutorials
 	 * @param	InCustomMenuDelegate	Optional custom menu delegate for cases where the toolbar is compressed into a menu
@@ -611,7 +611,7 @@ public:
 	 * @param	InAction				Actions to execute on this menu item.
 	 * @param	InExtensionHook			The section hook. Can be NAME_None.
 	 * @param	InLabelOverride			Optional label override.  If omitted, then the action's label will be used instead.
-	 * @param	InToolTipOverride		Optional tool tip override.	 If omitted, then the action's label will be used instead.
+	 * @param	InToolTipOverride		Optional tool tip override.	 If omitted, then the command's description (if any) will be used instead.
 	 * @param	InIconOverride			Optional icon to use for the tool bar image.  If omitted, then the action's icon will be used instead.
 	 * @param	UserInterfaceActionType	Type of interface action
 	 * @param	InTutorialHighlightName	Name to identify this widget and highlight during tutorials
@@ -638,7 +638,7 @@ public:
 	 * @param	InAction					UI action that sets the enabled state for this combo button
 	 * @param	InMenuContentGenerator		Delegate that generates a widget for this combo button's menu content. Called when the menu is summoned.
 	 * @param	InLabelOverride				Optional label override.  If omitted, then the action's label will be used instead.
-	 * @param	InToolTipOverride			Optional tool tip override.	 If omitted, then the action's label will be used instead.
+	 * @param	InToolTipOverride			Optional tool tip override.	 If omitted, then the command's description (if any) will be used instead.
 	 * @param	InIconOverride				Optional icon to use for the tool bar image.  If omitted, then the action's icon will be used instead.
 	 * @param	bInSimpleComboBox			If true, the icon and label won't be displayed
 	 * @param	InTutorialHighlightName		Name to identify this widget and highlight during tutorials
@@ -741,8 +741,8 @@ public:
 	 *
 	 * @param InExtensionHook				The section hook. Can be NAME_None
 	 * @param bInSectionShouldHaveSeparator	Whether this section should have a separator to its left (this doesn't apply
+	 *										to the first section added, because that never gets a separator).
 	 * @param InResizeParams				Optional resize parameters to control how this section behaves during toolbar resizing. Note that this currently only supports wrapping options.
-	 * to the first section added, because that never gets a separator).
 	 */
 	SLATE_API void BeginSection(FName InExtensionHook, bool bInSectionShouldHaveSeparator = true, const TAttribute<FMenuEntryResizeParams>& InResizeParams = TAttribute<FMenuEntryResizeParams>());
 
@@ -886,7 +886,7 @@ public:
 	 *
 	 * @param	InCommand				The command associated with this tool bar button
 	 * @param	InLabelOverride			Optional label override.  If omitted, then the action's label will be used instead.
-	 * @param	InToolTipOverride		Optional tool tip override.	 If omitted, then the action's label will be used instead.
+	 * @param	InToolTipOverride		Optional tool tip override.	 If omitted, then the command's description (if any) will be used instead.
 	 * @param	InIconOverride			Optional icon to use for the tool bar image.  If omitted, then the action's icon will be used instead.
 	 */
 	SLATE_API void AddButton(const TSharedPtr< const FUICommandInfo > InCommand, const TAttribute<FText>& InLabelOverride = TAttribute<FText>(), const TAttribute<FText>& InToolTipOverride = TAttribute<FText>(), const FSlateIcon& InIconOverride = FSlateIcon());

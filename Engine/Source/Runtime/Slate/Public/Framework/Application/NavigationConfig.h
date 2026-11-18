@@ -72,7 +72,7 @@ public:
 
 	/** Called when the navigation config is registered with Slate Application */
 	SLATE_API virtual void OnRegister();
-	/** Called when the navigation config is registered with Slate Application */
+	/** Called when the navigation config is unregistered from Slate Application */
 	SLATE_API virtual void OnUnregister();
 	/** Notified when users are removed from the system, good chance to clean up any user specific state. */
 	SLATE_API virtual void OnUserRemoved(int32 UserIndex);

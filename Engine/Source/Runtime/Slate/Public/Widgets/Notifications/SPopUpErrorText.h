@@ -22,7 +22,10 @@ public:
 		: _ShowInNewWindow( false )
 		, _Font()
 	{}
-		/** The popup appears in a new window instead of in the same window that this widget is in */
+		/**
+		 * The popup appears in a new window instead of in the same window that this widget is in.
+		 * Note: currently ignored by SPopupErrorText::Construct.
+		 */
 		SLATE_ARGUMENT( bool, ShowInNewWindow )
  		SLATE_ATTRIBUTE( FSlateFontInfo, Font )
 	SLATE_END_ARGS()

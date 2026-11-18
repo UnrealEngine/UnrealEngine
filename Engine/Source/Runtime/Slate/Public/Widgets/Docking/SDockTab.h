@@ -81,7 +81,7 @@ public:
 	/** Invoked when a tab is renamed */
 	DECLARE_DELEGATE_OneParam(FOnTabRenamed, TSharedRef<SDockTab>);
 
-	/** Invoked w`en this tab should save some information about its content. */
+	/** Invoked when this tab should save some information about its content. */
 	DECLARE_DELEGATE(FOnPersistVisualState);
 
 	/** Delegate called before a tab is closed.  Returning false will prevent the tab from closing */
@@ -306,7 +306,7 @@ public:
 
 	/** 
 	 * Make this tab active in its tabwell 
-	 * @param	InActivationMethod	How this tab was activated.
+	 * @param	InActivationCause	How this tab was activated.
 	 */
 	SLATE_API void ActivateInParent(ETabActivationCause InActivationCause);
 

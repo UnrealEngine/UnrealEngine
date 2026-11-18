@@ -73,15 +73,14 @@ public:
 	 * Extend the area identified by the specified extension ID
 	 *
 	 * @param ExtensionId			The ID of the area to extend (FTabManager::FArea::ExtensionId)
-	 * @param AreaExtensions		A callback to call with the default layout for the desired area
+	 * @param AreaExtension			A callback to call with the default layout for the desired area
 	 */
 	SLATE_API void ExtendArea(FName ExtensionId, const FAreaExtension& AreaExtension);
 
 	/**
 	 * Extend the tab stack identified by the specified extension ID
 	 *
-	 * @param ExtensionId			The ID of the area to extend (FTabManager::FStack::ExtensionId)
-	 * @param AreaExtensions		A callback to call with the default layout for the desired area
+	 * @param ExtensionId			The ID of the stack to extend (FTabManager::FStack::ExtensionId)
 	 * @param Position				Whether to place the new tab at the start or end of this stack. Above and below are not used for this case.
 	 * @param TabToAdd				The new tab definition
 	 * @param bShouldBeForegrounded	Whether the tab should be foregrounded, first foreground tab found when applying extension will be used. So competing foregrounded tabs are not handled.
@@ -116,7 +115,7 @@ public:
 	/**
 	 * Populate the specified container with the tabs that relate to the specified stack
 	 *
-	 * @param TabId					The existing tab that may be extended
+	 * @param ExtensionID			The extension ID of the stack that may be extended (FTabManager::FStack::ExtensionId)
 	 * @param Position				The position to acquire extensions for (before/after)
 	 * @param OutValues				The container to populate with extended tabs
 	 */

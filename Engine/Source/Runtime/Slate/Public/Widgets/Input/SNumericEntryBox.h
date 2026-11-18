@@ -118,7 +118,7 @@ public:
 		/** Style to use for the spin box within this widget */
 		SLATE_STYLE_ARGUMENT( FSpinBoxStyle, SpinBoxStyle )
 
-		/** Slot for this button's content (optional) */
+		/** Optional label content, displayed outside or inside the value box depending on LabelLocation */
 		SLATE_NAMED_SLOT( FArguments, Label )
 		/** Vertical alignment of the label content */
 		SLATE_ARGUMENT( EVerticalAlignment, LabelVAlign )
@@ -136,7 +136,7 @@ public:
 		SLATE_ATTRIBUTE( TOptional<NumericType>, Value )
 		/** The string to display if the value cannot be determined */
 		SLATE_ARGUMENT( FText, UndeterminedString )
-		/** Font color and opacity */
+		/** Font used for the value text (defaults to the font of EditableTextBoxStyle) */
 		SLATE_ATTRIBUTE( FSlateFontInfo, Font )
 		/** Whether or not the user should be able to change the value by dragging with the mouse cursor */
 		SLATE_ARGUMENT( bool, AllowSpin )

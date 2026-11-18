@@ -38,10 +38,9 @@ public:
 	 * @param	InCommand			The command associated with this menu entry
 	 * @param	InCommandList		The list of commands that are mapped to delegates so that we know what to execute when this menu entry is activated
 	 * @param	InLabelOverride		Optional label override.  If omitted, then the action's label will be used instead.
-	 * @param	InToolTipOverride	Optional tool tip override.	 If omitted, then the action's label will be used instead.
+	 * @param	InToolTipOverride	Optional tool tip override.	 If omitted, then the action's description will be used instead.
 	 * @param	InIconOverride		Optional icon to use for the tool bar image.  If omitted, then the action's icon will be used instead.
 	 * @param	bInShouldCloseWindowAfterMenuSelection	In the case of a submenu, whether it should close after an item is selected
-	 * @param	bInInvertLabelOnHover	Whether to invert the label text's color on hover
 	 */
 	FMenuEntryBlock( const FName& InExtensionHook, const TSharedPtr< const FUICommandInfo > InCommand, TSharedPtr< const FUICommandList > InCommandList, const TAttribute<FText>& InLabelOverride = TAttribute<FText>(), const TAttribute<FText>& InToolTipOverride = TAttribute<FText>(), const FSlateIcon& InIconOverride = FSlateIcon(), bool bInCloseSelfOnly = false, bool bInShouldCloseWindowAfterMenuSelection = true);
 
@@ -58,7 +57,6 @@ public:
 	 * @param	InCommandList		The list of commands bound to delegates that should be executed for menu entries
 	 * @param	InIcon				The icon to display to the left of the label
 	 * @param	bInShouldCloseWindowAfterMenuSelection	In the case of a submenu, whether it should close after an item is selected
-	 * @param	bInInvertLabelOnHover	Whether to invert the label text's color on hover
 	 */
 	FMenuEntryBlock( const FName& InExtensionHook, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const FNewMenuDelegate& InEntryBuilder, TSharedPtr<FExtender> InExtender, bool bInSubMenu, bool bInSubMenuOnClick, TSharedPtr< const FUICommandList > InCommandList, bool bInCloseSelfOnly, const FSlateIcon& InIcon = FSlateIcon(), bool bInShouldCloseWindowAfterMenuSelection = true);
 	
@@ -75,7 +73,6 @@ public:
 	 * @param	InCommandList		The list of commands bound to delegates that should be executed for menu entries
 	 * @param	InIcon				The icon to display to the left of the label
 	 * @param	bInShouldCloseWindowAfterMenuSelection	In the case of a submenu, whether it should close after an item is selected
-	 * @param	bInInvertLabelOnHover	Whether to invert the label text's color on hover
 	 */
 	FMenuEntryBlock( const FName& InExtensionHook, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const FOnGetContent& InMenuBuilder, TSharedPtr<FExtender> InExtender, bool bInSubMenu, bool bInSubMenuOnClick, TSharedPtr< const FUICommandList > InCommandList, bool bInCloseSelfOnly, const FSlateIcon& InIcon = FSlateIcon(), bool bInShouldCloseWindowAfterMenuSelection = true);
 
@@ -91,7 +88,6 @@ public:
 	 * @param	InCommandList		The list of commands bound to delegates that should be executed for menu entries
 	 * @param	InIcon				The icon to display to the left of the label
 	 * @param	bInShouldCloseWindowAfterMenuSelection	In the case of a submenu, whether it should close after an item is selected
-	 * @param	bInInvertLabelOnHover	Whether to invert the label text's color on hover
 	 */
 	FMenuEntryBlock( const FName& InExtensionHook, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const TSharedPtr<SWidget>& InEntryWidget, TSharedPtr<FExtender> InExtender, bool bInSubMenu, bool bInSubMenuOnClick, TSharedPtr< const FUICommandList > InCommandList, bool bInCloseSelfOnly, const FSlateIcon& InIcon = FSlateIcon(), bool bInShouldCloseWindowAfterMenuSelection = true);
 
@@ -105,7 +101,6 @@ public:
 	 * @param	InUIAction			UI action to take when this menu item is clicked as well as to determine if the menu entry can be executed or appears "checked"
 	 * @param	InUserInterfaceActionType	Type of interface action
 	 * @param	bInShouldCloseWindowAfterMenuSelection	In the case of a submenu, whether it should close after an item is selected
-	 * @param	bInInvertLabelOnHover	Whether to invert the label text's color on hover
 	 * @param	InCommandList		The list of commands bound to delegates that should be executed for menu entries
 	 * @param	InInputBindingOverride		Optional overridden input binding text for this menu entry
 	 */
@@ -295,7 +290,7 @@ protected:
 	/**
 	 * Called by slate to determine if this menu entry should appear checked
 	 *
-	 * @return true if it should be checked, false if not.
+	 * @return ECheckBoxState::Checked if it should be checked, ECheckBoxState::Unchecked if not.
 	 */
 	SLATE_API ECheckBoxState IsChecked() const;
 

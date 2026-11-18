@@ -16,7 +16,7 @@ class UScrollBarWidgetStyle : public USlateWidgetStyleContainerBase
 	GENERATED_BODY()
 
 public:
-	/** The actual data describing the scrollbox's appearance. */
+	/** The actual data describing the scrollbar's appearance. */
 	UPROPERTY(Category=Appearance, EditAnywhere, meta=(ShowOnlyInnerProperties))
 	FScrollBarStyle ScrollBarStyle;
 

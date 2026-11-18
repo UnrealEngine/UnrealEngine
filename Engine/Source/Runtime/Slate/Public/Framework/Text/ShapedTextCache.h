@@ -159,7 +159,7 @@ SLATE_API FVector2D MeasureShapedText(const FShapedTextCacheRef& InShapedTextCac
  *
  * @param InShapedTextCache		The shaped text cache to use
  * @param InRunKey				The key identifying the cached shaped text for the run
- * @param InTextRange			The range of text that should be extracted into its own shaped glyph sequence
+ * @param InTextRange			The range of text that should be searched for the character
  * @param InText				The text to shape if we can't find the shaped text in the cache. InTextRange may specify a sub-section of the entire text
  * @param InHorizontalOffset	The horizontal offset to get the character index for
  *

@@ -22,7 +22,7 @@ struct TWidgetTypeTraits<class SThrobber>
 };
 
 /**
- * A throbber widget that uses 5 zooming circles in a row.
+ * A throbber widget that uses a row of zooming circles (3 by default, see NumPieces).
  */
 class SThrobber
 	: public SCompoundWidget
@@ -61,8 +61,8 @@ public:
 	SLATE_API void SetPieceImage(const FSlateBrush* InPieceImage);
 
 	/**
-	 * Invalidate the SCircularThrobber with the correct reason.
-	 * You should invalidate when you are changing a property of SlateBrush after the SlateBrush was set to the SCircularThrobber.
+	 * Invalidate the SThrobber with the correct reason.
+	 * You should invalidate when you are changing a property of SlateBrush after the SlateBrush was set to the SThrobber.
 	 */
 	SLATE_API void InvalidatePieceImage();
 

@@ -19,8 +19,8 @@
  * Slots require a templated value to return when the segment is selected by the user.
  * Users can specify text, icon or provide custom content to each Segment.
  *
- * Note: It is currently not possible to add segments after initialization
- *  (i.e. there is no AddSlot).
+ * Note: Segments can be added after initialization with AddSlot (which rebuilds the children by default),
+ *  but it is currently not possible to remove segments.
  */
 
 template< typename OptionType >

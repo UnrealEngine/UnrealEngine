@@ -62,7 +62,7 @@ public:
 	/** Called when 'OK' button is pressed */
 	SLATE_API FReply OnOK();
 
-	/** focuses the control on the OK button */
+	/** Focuses the combo box control */
 	SLATE_API void FocusDefaultWidget();
 
 private:

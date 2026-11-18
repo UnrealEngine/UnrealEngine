@@ -58,7 +58,7 @@ public:
 		/** Highlight this text in the text block */
 		SLATE_ATTRIBUTE(FText, HighlightText)
 
-		/** Minimum width that a spin box should be */
+		/** Minimum width that the label should be */
 		SLATE_ATTRIBUTE( float, MinDesiredWidth )
 
 		/** Shadow color and opacity */

@@ -630,10 +630,11 @@ EVisibility SToolBarButtonBlock::GetBlockVisibility() const
 	}
 
 	TSharedPtr<const FUICommandList> ActionList = MultiBlock->GetActionList();
+	TSharedPtr<const FUICommandInfo> Action = MultiBlock->GetAction();
 	const FUIAction& DirectActions = MultiBlock->GetDirectActions();
-	if( ActionList.IsValid() )
+	if( ActionList.IsValid() && Action.IsValid() )
 	{
-		return ActionList->GetVisibility( MultiBlock->GetAction().ToSharedRef() );
+		return ActionList->GetVisibility( Action.ToSharedRef() );
 	}
 	else if(DirectActions.IsActionVisibleDelegate.IsBound())
 	{

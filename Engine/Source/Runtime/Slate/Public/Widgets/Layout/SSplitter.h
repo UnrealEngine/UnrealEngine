@@ -205,7 +205,7 @@ public:
 	/**
 	 * Get the slot at the specified index
 	 *
-	 * @param SlotIndex    Replace the child at this index.
+	 * @param SlotIndex    The index of the slot to return.
 	 *
 	 * @return Slot at the index specified by SlotIndex
 	 */
@@ -596,7 +596,7 @@ private:
 
 	const FSplitterStyle* Style = nullptr;
 
-	/** The axis currently being resized or INDEX_NONE if no resizing */
+	/** The axis currently being resized or EResizingAxis::None if no resizing */
 	EResizingAxis ResizingAxisMask;
 
 	/** true if a splitter axis is currently being resized. */

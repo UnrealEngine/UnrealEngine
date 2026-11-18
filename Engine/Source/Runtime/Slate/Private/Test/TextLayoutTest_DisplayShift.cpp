@@ -333,6 +333,10 @@ void FTextLayoutDisplayShift::TestBlocksUnchanged(const TArray<FBlockSnapshot>& 
 
 void FTextLayoutDisplayShift::TestModelOffsetsUnchanged(const TArray<FTextLayout::FLineModel>& Models, const TArray<float>& Before)
 {
+	if (!TestEqual(TEXT("LineModel count must match between Before and After"), Models.Num(), Before.Num()))
+	{
+		return;
+	}
 	for (int32 m = 0; m < Models.Num(); ++m)
 	{
 		TestEqual(FString::Printf(TEXT("Model[%d] EstimatedVerticalOffset"), m),

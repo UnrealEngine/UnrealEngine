@@ -408,7 +408,7 @@ public:
 	SLATE_API FTextLocation TranslatedLocation(const FTextLocation& CurrentLocation, int8 Direction) const;
 
 	/**
-	 * Given a location and a Direction to offset, return a new location.
+	 * Given a location and a number of lines to move vertically, compute the new cursor location.
 	 *
 	 * @param Location              Cursor location from which to offset
 	 * @param NumLinesToMove        Number of lines to move in a given direction. Positive means down, negative means up.

@@ -59,7 +59,6 @@ public:
 	*
 	* @param InNewText  The new text
 	* @param TextEntryType What type of text update is being provided
-	* @param CommitType If we are sending a TextCommitted event, what commit type is it
 	*/
 	virtual void SetTextFromVirtualKeyboard(const FText& InNewText, ETextEntryType TextEntryType) = 0;
 

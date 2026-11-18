@@ -74,7 +74,7 @@ public:
 	 *
 	 * @param NodeToPlace        The node to insert.
 	 * @param Direction          Where to insert relative to the other node
-	 * @param RelativeToMove     Insert relative to this node.
+	 * @param RelativeToMe       Insert relative to this node.
 	 */
 	SLATE_API void PlaceNode( const TSharedRef<SDockingNode>& NodeToPlace, SDockingNode::RelativeDirection Direction, const TSharedRef<SDockingNode>& RelativeToMe );
 

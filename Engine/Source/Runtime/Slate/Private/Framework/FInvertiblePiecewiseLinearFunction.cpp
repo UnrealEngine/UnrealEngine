@@ -59,6 +59,13 @@ FInvertiblePiecewiseLinearFunction::FInvertiblePiecewiseLinearFunction(const TAr
 		}
 		PrevSlope = Slope;
 	}
+
+	// All segments were duplicates or flat (e.g. {(0,0),(0,0)}): fall back to the identity function,
+	// the lookups below require at least one sub function.
+	if (SubFunctions.IsEmpty())
+	{
+		SubFunctions.Emplace(FVector2f{0.f,0.f}, 1.f);
+	}
 }
 
 float FInvertiblePiecewiseLinearFunction::SolveForY(float X) const

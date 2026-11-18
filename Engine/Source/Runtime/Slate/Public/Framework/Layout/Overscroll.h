@@ -53,6 +53,9 @@ public:
 	/** Resets the overscroll amout. */
 	SLATE_API void ResetOverscroll();
 private:
-	/** How much we've over-scrolled above/below the beginning/end of the list, stored in log form */
+	/**
+	 * How much we've over-scrolled above/below the beginning/end of the list, stored as a linear screen-space amount.
+	 * The logarithmic resistance is applied when it is read in GetOverscroll().
+	 */
 	float OverscrollAmount;
 };

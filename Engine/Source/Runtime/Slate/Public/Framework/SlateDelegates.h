@@ -226,7 +226,7 @@ public:
 	/** Called when the user clicks on an item in a tree or list */
 	DECLARE_DELEGATE_OneParam(
 		FOnMouseButtonClick,
-			/** param: The item that was double-clicked on */
+			/** param: The item that was clicked on */
 			ArgumentType
 			)
 

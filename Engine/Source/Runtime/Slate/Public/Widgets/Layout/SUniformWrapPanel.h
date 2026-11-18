@@ -87,10 +87,10 @@ public:
 		/** The minimum desired height of the slots */
 		SLATE_ATTRIBUTE(float, MinDesiredSlotHeight)
 
-		/** The minimum desired width of the slots */
+		/** The maximum desired width of the slots */
 		SLATE_ATTRIBUTE(float, MaxDesiredSlotWidth)
 
-		/** The minimum desired height of the slots */
+		/** The maximum desired height of the slots */
 		SLATE_ATTRIBUTE(float, MaxDesiredSlotHeight)
 
 		/** If the distribution to evenly distribute down rows */
@@ -120,10 +120,10 @@ public:
 	/** See NumColumnsOverride attribute */
 	SLATE_API void SetNumColumnsOverride(TAttribute<int32> InNumColumnsOverride);
 	
-	/** See MinDesiredSlotWidth attribute */
+	/** See MaxDesiredSlotWidth attribute */
 	SLATE_API void SetMaxDesiredSlotWidth(TAttribute<float> InMaxDesiredSlotWidth);
 
-	/** See MinDesiredSlotHeight attribute */
+	/** See MaxDesiredSlotHeight attribute */
 	SLATE_API void SetMaxDesiredSlotHeight(TAttribute<float> InMaxDesiredSlotHeight);
 
 	/** See HAlign attribute */

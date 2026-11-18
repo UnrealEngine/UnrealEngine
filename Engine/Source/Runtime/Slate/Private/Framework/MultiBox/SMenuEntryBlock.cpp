@@ -1373,7 +1373,7 @@ void SMenuEntryBlock::OnMouseEnter( const FGeometry& MyGeometry, const FPointerE
 
 	SMultiBlockBaseWidget::OnMouseEnter( MyGeometry, MouseEvent );
 
-	// Button was clicked, so trigger the action!
+	// The menu entry block this widget represents
 	TSharedRef< const FMenuEntryBlock > MenuEntryBlock = StaticCastSharedRef< const FMenuEntryBlock >( MultiBlock.ToSharedRef() );
 	
 	TSharedPtr< SMultiBoxWidget > PinnedOwnerMultiBoxWidget( OwnerMultiBoxWidget.Pin() );

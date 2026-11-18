@@ -158,7 +158,8 @@ bool FAndroidPlatformTextField::EnableNewKeyboardConfig() const
 	static bool bEnableNewKeyboardConfig = false;
 	GConfig->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bEnableNewKeyboard"), bEnableNewKeyboardConfig, GEngineIni);
 
-	// use integrated keyboard if the runtime setting is set or the console variable is set to 1
+	// Only the runtime (ini) setting is returned here. The Android.NewKeyboard console variable override is
+	// applied separately by ShowVirtualKeyboard; AllowMoveCursor uses this ini value as-is.
 	return bEnableNewKeyboardConfig;
 }
 #endif

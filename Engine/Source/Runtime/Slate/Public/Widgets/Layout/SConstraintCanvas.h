@@ -106,7 +106,7 @@ public:
 		TAttribute<FMargin> OffsetAttr;
 		/** Anchors */
 		TAttribute<FAnchors> AnchorsAttr;
-		/** Size */
+		/** Alignment (pivot) */
 		TAttribute<FVector2D> AlignmentAttr;
 		/** Auto-Size */
 		TAttribute<bool> AutoSizeAttr;

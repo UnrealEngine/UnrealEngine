@@ -66,9 +66,8 @@ void SVirtualKeyboardEntry::SetTextFromVirtualKeyboard(const FText& InNewText, E
 	{
 		EditedText = InNewText;
 
-		// This method is called from the main thread (i.e. not the game thread) of the device with the virtual keyboard
-		// This causes the app to crash on those devices, so we're using polling here to ensure delegates are
-		// fired on the game thread in Tick.
+		// Historically this method was called from the device's main (non-game) thread, which crashed when firing delegates.
+		// It is now required to run on the game thread (see the check above), but delegates are still deferred to Tick via polling.
 		bNeedsUpdate = true;
 	}
 }

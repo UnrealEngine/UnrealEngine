@@ -62,7 +62,7 @@ public:
 		/** Minimum width that a text block should be */
 		SLATE_ATTRIBUTE( float, MinDesiredWidth )
 
-		/** Sets the text content for this editable text widget */
+		/** The type of virtual keyboard to summon for this widget */
 		SLATE_ATTRIBUTE( EKeyboardType, KeyboardType )
 
 		/** Sets additional arguments to be used by the virtual keyboard summoned by this widget */
@@ -226,6 +226,6 @@ private:
 
 	FVirtualKeyboardOptions VirtualKeyboardOptions;
 
-	bool bNeedsUpdate;
+	bool bNeedsUpdate = false;
 
 };

@@ -25,7 +25,10 @@ void SSearchableComboBox::Construct(const FArguments& InArgs)
 	OptionsSource = InArgs._OptionsSource;
 	CustomScrollbar = InArgs._CustomScrollbar;
 
-	FilteredOptionsSource.Append(*OptionsSource);
+	if (OptionsSource)
+	{
+		FilteredOptionsSource.Append(*OptionsSource);
+	}
 
 	TAttribute<EVisibility> SearchVisibility = InArgs._SearchVisibility;
 	const EVisibility CurrentSearchVisibility = SearchVisibility.Get();
@@ -134,7 +137,11 @@ void SSearchableComboBox::RefreshOptions()
 	// Need to refresh filtered list whenever options change
 	FilteredOptionsSource.Reset();
 
-	if (SearchText.IsEmpty())
+	if (!OptionsSource)
+	{
+		// No options source provided (OptionsSource is optional and defaults to nullptr)
+	}
+	else if (SearchText.IsEmpty())
 	{
 		FilteredOptionsSource.Append(*OptionsSource);
 	}
@@ -170,7 +177,10 @@ void SSearchableComboBox::SetOptionsSource(const TArray<TSharedPtr<FString>>* In
 	OptionsSource = InOptionsSource;
 
 	FilteredOptionsSource.Empty();
-	FilteredOptionsSource.Append(*OptionsSource);
+	if (OptionsSource)
+	{
+		FilteredOptionsSource.Append(*OptionsSource);
+	}
 }
 
 TSharedRef<ITableRow> SSearchableComboBox::GenerateMenuItemRow(TSharedPtr<FString> InItem, const TSharedRef<STableViewBase>& OwnerTable)

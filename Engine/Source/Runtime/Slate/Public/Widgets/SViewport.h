@@ -123,9 +123,9 @@ public:
 	SLATE_API void SetViewportInterface( TSharedRef<ISlateViewport> InViewportInterface );
 
 	/**
-	 * Sets the interface to be used by this viewport for rendering and I/O
+	 * Gets the interface used by this viewport for rendering and I/O
 	 *
-	 * @param InViewportInterface The interface to use
+	 * @return The viewport interface (may be invalid)
 	 */
 	TWeakPtr<ISlateViewport> GetViewportInterface()
 	{
@@ -179,7 +179,7 @@ public:
 	 * If true, the viewport's texture alpha is ignored when performing blending.  In this case only the viewport tint opacity is used
 	 * If false, the texture alpha is used during blending
 	 * 
-	 * @param bIgnoreTextureAlpha If texture alpha should be ignored when blending.
+	 * @param bInIgnoreTextureAlpha If texture alpha should be ignored when blending.
 	 */
 	SLATE_API void SetIgnoreTextureAlpha(const bool bInIgnoreTextureAlpha);
 
@@ -286,7 +286,7 @@ private:
 	/** Whether or not to enable stereo rendering. */
 	bool bEnableStereoRendering;
 
-	/** Whether or not to allow texture alpha to be used in blending calculations. */
+	/** Whether or not to ignore texture alpha in blending calculations (only the viewport tint opacity is used when true). */
 	bool bIgnoreTextureAlpha;
 
 	/** True if the viewport texture has pre-multiplied alpha */

@@ -296,10 +296,10 @@ struct FMenuEntryResizeParams
 		/** Override to specify a wrap priority, where a higher priority means the entry will be wrapped to the next line first. */
 		TAttribute<int32> Priority;
 
-		/** Override to specify the wrap mode. By default, this is "Preferred". */
+		/** Override to specify the wrap mode. By default, this is "Parent" (see DefaultMode). */
 		TAttribute<UE::Slate::PrioritizedWrapBox::EWrapMode> Mode;
 
-		/** Override to specify the vertical overflow behavior. By default, this is "ClipOrExpandProportional". */
+		/** Override to specify the vertical overflow behavior. By default, this is "Clip" (see DefaultVerticalOverflowBehavior). */
 		TOptional<UE::Slate::PrioritizedWrapBox::EVerticalOverflowBehavior> VerticalOverflowBehavior;
 
 		/** If true (default is false), the entry should always be placed on a new line. Other entries can appear to it's right, but never to it's left. */

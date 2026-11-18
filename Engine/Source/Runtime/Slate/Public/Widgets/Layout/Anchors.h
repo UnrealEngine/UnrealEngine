@@ -27,7 +27,7 @@ public:
 	/**
 	 * Default constructor.
 	 *
-	 * The default margin size is zero on all four sides..
+	 * The default anchors are zero for both the minimum and maximum (top-left point).
 	 */
 	FAnchors()
 		: Minimum(0.0f, 0.0f)

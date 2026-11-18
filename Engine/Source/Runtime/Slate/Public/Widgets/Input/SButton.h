@@ -364,7 +364,7 @@ private:
 	/** Delegate triggered when a user's drag leaves the bounds of this button */
 	FOnDragLeave OnSlateButtonDragLeave;
 
-	/** Delegate triggered when a user's drag leaves the bounds of this button */
+	/** Delegate triggered when a user's drag moves over the bounds of this button */
 	FOnDragOver OnSlateButtonDragOver;
 
 	/** Delegate triggered when a user's drag is dropped in the bounds of this button */
@@ -412,6 +412,6 @@ private:
 	TSlateAttribute<FMargin> NormalPaddingAttribute;
 	/** Pressed padding override specified by the user, or the button style's pressed padding if not being overridden. */
 	TSlateAttribute<FMargin> PressedPaddingAttribute;
-	/** Optional foreground color that will be inherited by all of this widget's contents */
+	/** When true, the button looks pressed even if it is not actually being pressed (see IsPressed and SetAppearPressed). */
 	TSlateAttribute<bool> AppearPressedAttribute;
 };

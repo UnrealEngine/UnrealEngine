@@ -196,7 +196,7 @@ public:
 		SLATE_ATTRIBUTE(ETextJustify::Type, Justification)
 		/** What keyboard to display. */
 		SLATE_ATTRIBUTE(EKeyboardType, KeyboardType)
-		/** What keyboard to display. */
+		/** What action to take when the virtual keyboard is dismissed. */
 		SLATE_ATTRIBUTE(EVirtualKeyboardDismissAction, VirtualKeyboardDismissAction)
 		/** Provide custom type conversion functionality to this spin box */
 		SLATE_ATTRIBUTE(TSharedPtr< INumericTypeInterface<NumericType> >, TypeInterface)
@@ -588,7 +588,7 @@ private:
 
 	/*
 	* Gets the default amount to change the slider when delta is not applicable.
-	* Control takes priority over shift
+	* Shift takes priority over control
 	*/
 	double GetDefaultStepSize(const FInputEvent& InputEvent, EStepMode InStepMode);
 

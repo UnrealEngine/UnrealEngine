@@ -52,7 +52,7 @@ private:
 
 };
 
-/** A panel that */
+/** A box that reports the same desired size as every other SLinkedBox registered with the same FLinkedBoxManager. */
 class SLinkedBox: public SBox
 {
 
@@ -114,8 +114,7 @@ public:
 	SLATE_API virtual FVector2D ComputeDesiredSize(float) const override;
 
 	/**
-	 * Most panels do not create widgets as part of their implementation, so
-	 * they do not need to implement a Construct()
+	 * Construct the box and register it with InManager, which computes the uniform size shared by all of its linked boxes.
 	 */
 	SLATE_API void Construct( const FArguments& InArgs, TSharedRef<FLinkedBoxManager> InManager ); 
 

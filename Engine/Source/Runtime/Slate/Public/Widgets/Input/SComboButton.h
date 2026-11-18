@@ -99,7 +99,7 @@ public:
 		WidgetToFocusPtr = InWidgetToFocusPtr;
 	}
 
-	/** See the padding for button content. */
+	/** Set the padding for button content. */
 	SLATE_API void SetButtonContentPadding(FMargin InPadding);
 
 	/** add/remove the expanding arrow. */

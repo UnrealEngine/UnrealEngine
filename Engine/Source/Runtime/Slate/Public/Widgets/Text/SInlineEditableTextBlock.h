@@ -134,7 +134,7 @@ class SInlineEditableTextBlock: public SCompoundWidget
 			as a SListView or STreeView. */
 		SLATE_EVENT( FIsSelected, IsSelected )
 
-		/** Called whenever the text is changed programmatically or interactively by the user */
+		/** Called whenever the text is changed to verify it. Return false and fill in the error message to report the text as invalid. */
 		SLATE_EVENT( FOnVerifyTextChanged, OnVerifyTextChanged )
 
 		/** Determines what happens to text that is clipped and doesn't fit within the clip rect for this widget */
@@ -149,7 +149,6 @@ class SInlineEditableTextBlock: public SCompoundWidget
 	 * Construct this widget.  Called by the SNew() Slate macro.
 	 *
 	 * @param	InArgs				Declaration used by the SNew() macro to construct this widget
-	 * @param	InViewModel			The UI logic not specific to slate
 	 */
 	SLATE_API void Construct( const FArguments& InArgs );
 

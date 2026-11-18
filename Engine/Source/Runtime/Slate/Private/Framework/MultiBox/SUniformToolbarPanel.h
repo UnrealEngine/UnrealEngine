@@ -105,7 +105,7 @@ public:
 	SLATE_API void SetSlotPadding(TAttribute<FMargin> InSlotPadding);
 
 	/**
-	 * Used by declarative syntax to create a Slot in the specified Column, Row.
+	 * Used by declarative syntax to create a Slot.
 	 */
 	static SLATE_API FSlot::FSlotArguments Slot();
 
@@ -126,7 +126,7 @@ public:
 	SLATE_API bool RemoveSlot( const TSharedRef<SWidget>& SlotWidget );
 	
 	/**
-	 * Return the index to the first widget cli
+	 * Return the index of the first clipped child widget, or INDEX_NONE if no child is clipped
 	 */
 	int32 GetClippedIndex() const { return ClippedIndex; }
 

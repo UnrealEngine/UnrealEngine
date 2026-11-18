@@ -366,7 +366,7 @@ private:
 
 	/**
 	 * This is the actual menu object creation method for FMenuInPopup menus.
-	 * It creates a new FMenuInWindow and adds it into the overlay layer on the host window.
+	 * It creates a new FMenuInPopup and adds it into the overlay layer on the host window.
 	 *
 	 * @param InParentMenu			The parent menu for this menu
 	 * @param InPrePushResults		The results of the pre-push stage
@@ -396,7 +396,7 @@ private:
 	/** The parent widget of the root menu in the stack */
 	TWeakPtr<SWidget> HostWidget;
 
-	/** The parent window of the root menu in the stack. NOT the actual menu window if it's a CreateNewWindow */
+	/** The overlay panel, shown in the host window's popup layer, that holds the content of UseCurrentWindow menus */
 	TSharedPtr<SMenuPanel> HostWindowPopupPanel;
 
 	/** The popup layer that contains our HostWindowPopupPanel. */

@@ -631,7 +631,7 @@ void FTextLayoutLazyGeneration::Define()
 
 					const int32 ViewsForModel1 = LineViews.Num();
 					TestGreaterThan(TEXT("Model 1 should produce multiple views with wrapping"), ViewsForModel1, 1);
-					if (!TestEqual(TEXT("All initial views should belong to model 1"), LineViews[0].ModelIndex, 1))
+					if (LineViews.IsEmpty() || !TestEqual(TEXT("All initial views should belong to model 1"), LineViews[0].ModelIndex, 1))
 					{
 						return;
 					}
@@ -819,6 +819,10 @@ void FTextLayoutLazyGeneration::Define()
 					const TArray<FLineView>&  LineViews  = TextLayout.GetLineViews();
 
 					TestGreaterThan(TEXT("Expected more than 3 views with wrapping as oracle precondition"), LineViews.Num(), 3);
+					if (LineViews.IsEmpty() || !TestTrue(TEXT("Expected at least 2 line models as oracle precondition"), LineModels.IsValidIndex(1)))
+					{
+						return;
+					}
 
 					// A freshly built layout must pass
 					TestTrue(TEXT("ValidateLineLayout() must return true for a clean wrapped layout"), TextLayout.ValidateLineLayout());

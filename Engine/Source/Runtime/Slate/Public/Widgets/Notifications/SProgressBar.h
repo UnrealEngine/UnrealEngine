@@ -180,7 +180,7 @@ private:
 	 */
 	FProgressBarStyle Style;
 
-	/** The text displayed over the progress bar */
+	/** The fill fraction of the progress bar (0..1); when unset the marquee is displayed */
 	TSlateAttribute< TOptional<float> > Percent;
 
 	EProgressBarFillType::Type BarFillType;

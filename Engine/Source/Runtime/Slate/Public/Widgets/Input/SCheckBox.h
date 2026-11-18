@@ -262,7 +262,7 @@ protected:
 
 	/**
 	 * Gets the check image to display for the current state of the check box
-	 * @return	The name of the image to display
+	 * @return	The brush of the image to display
 	 */
 	SLATE_API const FSlateBrush* OnGetCheckImage() const;
 	
@@ -429,7 +429,7 @@ protected:
 #endif
 
 protected:
-	/** When in toggle button mode, this will hold the pointer to the toggle button's border */
+	/** Border holding the user content: the toggle button's border in toggle button mode, or the border next to the check image in check box mode */
 	TSharedPtr<SBorder> ContentContainer;
 
 private:

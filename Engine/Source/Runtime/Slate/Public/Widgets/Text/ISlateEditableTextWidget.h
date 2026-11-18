@@ -85,7 +85,7 @@ public:
 	 * Creates a MoveCursor action that describes moving by a single character in any of the cardinal directions.
 	 *
 	 * @param Granularity    Move one character at a time, or on word boundaries (e.g. Ctrl is held down, or double-click mouse+drag)
-	 * @param Direction      Axis-aligned unit vector along which to move. e.g. Move right: (0,1) or Move Up: (-1, 0)
+	 * @param Direction      Axis-aligned unit vector (X, Y) along which to move. e.g. Move right: (1, 0) or Move Up: (0, -1)
 	 * @param Action         Just move or also select text?
 	 */
 	static FMoveCursor Cardinal(ECursorMoveGranularity Granularity, FIntPoint Direction, ECursorAction Action);

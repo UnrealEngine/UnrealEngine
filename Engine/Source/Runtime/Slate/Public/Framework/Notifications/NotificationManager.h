@@ -32,7 +32,7 @@ public:
 
 	/**
 	 * Called when a notification should be updated. 
-	 * @param InHandle				Handle to the notification that was previously created with StartProgressNotification
+	 * @param Handle				Handle to the notification that was previously created with StartProgressNotification
 	 * @param TotalWorkDone			The total number of work units done for the notification.
  	 * @param UpdatedTotalWorkToDo	UpdatedTotalWorkToDo. This value will be 0 if the total work did not change
 	 * @param UpdatedDisplayText	Updated display text of the notification. This value will be empty if the text did not change
@@ -91,7 +91,6 @@ public:
 	 * @param TotalWorkDone		The total number of work uits done for the notification. This is NOT an incremental value. 
  	 * @param UpdatedTotalWorkToDo	(Optional) If the total work to do changes you can update the value here. Note that if the total work left increases but the total work done does not, the progress bar may go backwards
 	 * @param UpdatedDisplayText	(Optional) Updated display text of the notification
-	 * @return NotificationHandle	A handle that can be used to update the progress or cancel the notification
 	 */
 	SLATE_API void UpdateProgressNotification(FProgressNotificationHandle InHandle, int32 TotalWorkDone, int32 UpdatedTotalWorkToDo = 0, FText UpdatedDisplayText = FText::GetEmpty());
 
@@ -110,7 +109,7 @@ public:
 	 * Called back from the SlateApplication when a window is activated/resized
 	 * We need to keep notifications topmost in the z-order so we manage it here directly
 	 * as there isn't a cross-platform OS-level way of making a 'topmost child'.
-	 * @param ActivateEvent 	Information about the activation event
+	 * @param InWindow 	The window that was activated/resized
 	 */
 	SLATE_API void ForceNotificationsInFront(const TSharedRef<SWindow> InWindow);
 

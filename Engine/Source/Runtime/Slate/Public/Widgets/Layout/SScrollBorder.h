@@ -37,7 +37,7 @@ public:
 		/** The distance in normalized coordinate to begin fading the scroll border. */
 		SLATE_ATTRIBUTE( FVector2D, BorderFadeDistance )
 
-		/** Arbitrary content to be displayed in the overlay under the shadow layers; if not specified, the associated ScrollableWidget will be used instead. */
+		/** Arbitrary content to be displayed in the overlay under the shadow layers. */
 		SLATE_DEFAULT_SLOT( FArguments, Content )
 	SLATE_END_ARGS()
 

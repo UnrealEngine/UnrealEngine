@@ -40,7 +40,7 @@ public:
 
 		SLATE_SLOT_ARGUMENT(FSlot, Slots)
 
-		/** Holds the index of the initial widget to be displayed (INDEX_NONE = default). */
+		/** Holds the index of the initial widget to be displayed (defaults to 0; an out-of-range index such as INDEX_NONE displays no widget). */
 		SLATE_ATTRIBUTE(int32, WidgetIndex)
 
 	SLATE_END_ARGS()
@@ -73,7 +73,7 @@ public:
 	/**
 	 * Gets the slot index of the currently active widget.
 	 *
-	 * @return The slot index, or INDEX_NONE if no widget is active.
+	 * @return The requested slot index; it is not validated, so it can be out of range (e.g. INDEX_NONE) when no widget is active.
 	 */
 	int32 GetActiveWidgetIndex( ) const
 	{
@@ -109,7 +109,7 @@ public:
 	/**
 	 * Removes a slot with the corresponding widget in it.  Returns the index where the widget was found, otherwise -1.
 	 *
-	 * @param Widget The widget to find and remove.
+	 * @param WidgetToRemove The widget to find and remove.
 	 */
 	SLATE_API int32 RemoveSlot( TSharedRef<SWidget> WidgetToRemove );
 

@@ -17,7 +17,6 @@ class FInertialScrollManager
 public:
 	/**
 	  * Constructor
-	  * @param ScrollDecceleration	The acceleration against the velocity causing it to decay.
 	  * @param SampleTimeout		Samples older than this amount of time will be discarded.
 	  */
 	SLATE_API FInertialScrollManager(double SampleTimeout = 0.1f);

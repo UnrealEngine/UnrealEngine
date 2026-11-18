@@ -237,7 +237,7 @@ bool FUICommandList::ConditionalProcessCommandBindings( const FKey Key, bool bCt
 						}
 						else
 						{
-							// An action wasn't bound to the command but a chord was found or an action was found but cant be executed
+							// An action was found for the chord but it cannot be executed (or cannot be repeated for a repeated key press)
 							return false;
 						}
 					}

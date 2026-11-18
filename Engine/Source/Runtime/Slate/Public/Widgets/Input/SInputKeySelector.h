@@ -52,7 +52,7 @@ public:
 		/** The currently selected key */
 		SLATE_ATTRIBUTE( FInputChord, SelectedKey )
 
-		/** The font used to display the currently selected key. */
+		/** The font used to display the currently selected key. Note: currently ignored by Construct; use TextStyle to set the font. */
 		SLATE_ATTRIBUTE( FSlateFontInfo, Font )
 
 		/** The margin around the selected key text. */

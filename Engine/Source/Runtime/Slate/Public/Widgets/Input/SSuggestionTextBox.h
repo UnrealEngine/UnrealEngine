@@ -88,7 +88,7 @@ public:
 		/** Provides an alternative mechanism for error reporting. */
 		SLATE_ARGUMENT(TSharedPtr<class IErrorReportingWidget>, ErrorReporting)
 
-		/** Font color and opacity. */
+		/** The font used to display the text. */
 		SLATE_ATTRIBUTE(FSlateFontInfo, Font)
 
 		/** Text color and opacity. */

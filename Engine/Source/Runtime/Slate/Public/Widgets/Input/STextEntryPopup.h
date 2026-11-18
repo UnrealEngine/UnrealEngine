@@ -65,7 +65,7 @@ public:
 
 	SLATE_API void Construct( const FArguments& InArgs );
 
-	/** @return the widget that we want to be focused when the popup is shown  */
+	/** Sets keyboard focus to the widget that we want to be focused when the popup is shown (the text entry box) */
 	SLATE_API void FocusDefaultWidget();
 
 	/**

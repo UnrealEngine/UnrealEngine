@@ -250,7 +250,7 @@ int32 FTextSearchHighlighter::OnPaint(const FPaintArgs& Args, const FTextLayout:
 	// Offset is already in absolute screen space (scroll + margin + justification applied by the caller).
 	const FVector2D Location(Offset.X, Offset.Y);
 
-	// If we've not been set to an explicit color, calculate a suitable one from the linked color
+	// Use the highlight color from the text style, made mostly transparent so the text remains readable
 	FLinearColor SelectionBackgroundColorAndOpacity = DefaultStyle.HighlightColor.GetColor(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint();
 	SelectionBackgroundColorAndOpacity.A *= 0.2f;
 

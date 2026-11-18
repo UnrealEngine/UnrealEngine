@@ -82,7 +82,7 @@ class SSafeZone : public SBox
 		/** Force a particular screen size to be used instead of the reported device size. */
 		SLATE_ARGUMENT( TOptional<FVector2D>, OverrideScreenSize )
 
-		/** Force a particular screen size to be used instead of the reported device size. */
+		/** Force a particular DPI scale to be used instead of the layout scale of the allotted geometry. */
 		SLATE_ARGUMENT(TOptional<float>, OverrideDpiScale )
 #endif
 

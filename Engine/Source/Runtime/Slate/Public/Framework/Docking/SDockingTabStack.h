@@ -316,20 +316,23 @@ private:
 	/** Moves the foreground tab to a sidebar */
 	SLATE_API void MoveForegroundTabToSidebar();
 	
-	/** Moves the foreground tab to a sidebar */
+	/** Moves the given tab to a sidebar */
 	void MoveTabToSidebar(TSharedPtr<SDockTab> InTab);
 
 	/** Unhides the tab well, revealing all tab headers */
 	SLATE_API FReply UnhideTabWell();
 
-	/** Only allow closing the tab well when the tab allows it. */
+	/** Only allow closing the foreground tab when the tab allows it. */
 	SLATE_API bool CanCloseForegroundTab() const;
 	
 	bool CanAttemptCloseTab(TSharedPtr<SDockTab> InTab) const;
 
 	static int32 GetIncrementFromCloseTabsDirection(ECloseTabsDirection);
 
-	/** Only allow closing tabs to the right when there is more than one tab open, the tab is of type Document or Major, and the tab is not furthest to the right. */
+	/**
+	 * Only allow closing tabs in the given direction when the foreground tab is of type Document or Major,
+	 * and there is at least one closeable tab on that side of it.
+	 */
 	SLATE_API bool CanCloseTabsInDirectionOfForegroundTab(ECloseTabsDirection Direction) const;
 	
 	bool CanCloseTabsInDirectionOfTab(TSharedPtr<SDockTab> InTab, ECloseTabsDirection InDirection) const;

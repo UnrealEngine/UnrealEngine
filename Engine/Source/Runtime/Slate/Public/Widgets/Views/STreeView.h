@@ -22,10 +22,10 @@
 struct FSparseItemInfo
 {
 	/**
-	 * Construct a new FTreeItem.
+	 * Construct a new FSparseItemInfo.
 	 *
-	 * @param InItemToVisualize   The DateItem pointer being wrapped by this FTreeItem
-	 * @param InHasChildren       Does this item have children? True if yes.
+	 * @param InIsExpanded            Is this tree item expanded? True if yes.
+	 * @param InHasExpandedChildren   Does this tree item have any expanded children? True if yes.
 	 */
 	FSparseItemInfo( bool InIsExpanded, bool InHasExpandedChildren )
 	: bIsExpanded( InIsExpanded )
@@ -59,7 +59,7 @@ struct FItemInfo
 	/**
 	 * Flags for whether we need a wire drawn for this level of the tree.
 	 *
-	 * NeedsVerticalWrite.Num() is the nesting level within the tree. e.g. 0 is root-level, 1 is children of root, etc.
+	 * NeedsVerticalWire.Num() - 1 is the nesting level within the tree (see GetNestingLevel). e.g. 0 is root-level, 1 is children of root, etc.
 	 */
 	TBitArray<> NeedsVerticalWire;
 
@@ -755,7 +755,7 @@ public:
 	 * @param ItemsSource          An array of data items each of which may have 0 or more children.
 	 * @param LinearizedItems      Array to populate with items based on expanded/collapsed state.
 	 * @param NewDenseItemInfos    Array representing how nested each item in the Linearized items is, and whether it has children.
-	 * @param TreeLevel            The current level of indentation.
+	 * @param NeedsParentWire      Per-depth flags for whether a parent wire is needed; its Num() is the current level of indentation.
 	 * @param OutNewSelectedItems  Selected items minus any items that are no longer observed by the list.
 	 * @param NewSparseItemInfo    Expanded items and items that have expanded children minus any items that are no longer observed by the list.
 	 * @param bAddingItems         Are we adding encountered items to the linearized items list or just testing them for existence.
@@ -996,7 +996,7 @@ public:
 	 * Set whether some data item is expanded or not.
 	 * 
 	 * @param InItem         The item whose expansion state to control.
-	 * @param InExpandItem   If true the item should be expanded; otherwise collapsed.
+	 * @param InShouldExpandItem   If true the item should be expanded; otherwise collapsed.
 	 */
 	void SetItemExpansion( const ItemType& InItem, bool InShouldExpandItem )
 	{
@@ -1179,7 +1179,7 @@ protected:
 	/** The delegate that is invoked to recursively expand/collapse a tree items children. */
 	FOnSetExpansionRecursive OnSetExpansionRecursive;
 
-	UE_DEPRECATED(5.3, "Protected access to TreeItemsSource is deprecated. Please use GetTreeItems, SetTreeItemsSource or HasValidTreeItemsSource.")
+	UE_DEPRECATED(5.3, "Protected access to TreeItemsSource is deprecated. Please use GetRootItems, SetTreeItemsSource or HasValidRootItemsSource.")
 	/** A pointer to the items being observed by the tree view. */
 	const TArray<ItemType>* TreeItemsSource;		
 		

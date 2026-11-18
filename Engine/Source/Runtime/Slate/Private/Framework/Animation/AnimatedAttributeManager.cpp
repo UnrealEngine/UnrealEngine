@@ -52,10 +52,18 @@ void FAnimatedAttributeManager::Tick(float InDeltaTime)
 		return !Attribute.IsValid();
 	});
 
-	// at this point we expect the remaining attributes to be valid
-	for(const TWeakPtr<TAnimatedAttributeBase>& Attribute : Attributes)
+	// Iterate over a copy: ticking an attribute can run user code (getter delegates, interpolation events)
+	// that registers / unregisters attributes or destroys the owners of other attributes.
+	// The inline allocator keeps the copy off the heap for the usual handful of registered attributes.
+	const TArray<TWeakPtr<TAnimatedAttributeBase>, TInlineAllocator<16>> AttributesToTick(Attributes);
+	for(const TWeakPtr<TAnimatedAttributeBase>& Attribute : AttributesToTick)
 	{
-		Attribute.Pin()->Tick(InDeltaTime);
+		// Also skip attributes that an earlier tick unregistered: the copy still holds them.
+		const TSharedPtr<TAnimatedAttributeBase> PinnedAttribute = Attribute.Pin();
+		if(PinnedAttribute.IsValid() && PinnedAttribute->bIsRegistered)
+		{
+			PinnedAttribute->Tick(InDeltaTime);
+		}
 	}
 }
 

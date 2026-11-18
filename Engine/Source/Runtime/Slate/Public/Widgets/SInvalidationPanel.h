@@ -109,8 +109,8 @@ private:
 
 	mutable TOptional<FSlateClippingState> LastClippingState;
 	mutable FGeometry LastAllottedGeometry;
-	mutable FVector2D LastClipRectSize;
-	mutable int32 LastIncomingLayerId;
+	mutable FVector2D LastClipRectSize = FVector2D::ZeroVector;
+	mutable int32 LastIncomingLayerId = INDEX_NONE;
 	mutable FLinearColor LastIncomingColorAndOpacity;
 
 	bool bCanCache;

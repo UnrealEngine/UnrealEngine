@@ -81,7 +81,7 @@ public:
 		/** Text to search for (a new search is triggered whenever this text changes) */
 		SLATE_ATTRIBUTE( FText, SearchText )
 
-		/** Font color and opacity (overrides Style) */
+		/** Sets the font used to draw the text (overrides Style) */
 		SLATE_ATTRIBUTE( FSlateFontInfo, Font )
 
 		/** Text color and opacity (overrides Style) */
@@ -138,7 +138,7 @@ public:
 		/** Called whenever the user's selection or cursor position of the text in the text field has changed. */
 		SLATE_EVENT( FOnCursorMovedWithSelection, OnCursorMovedWithSelection )
 
-		/** Called whenever the text is changed programmatically or interactively by the user */
+		/** Called whenever the text is changed to verify it. Return false and fill in the error message to report the text as invalid. */
 		SLATE_EVENT( FOnVerifyTextChanged, OnVerifyTextChanged )
 
 		/** Minimum width that a text block should be */
@@ -219,7 +219,7 @@ public:
 	/**
 	 * Sets the text block style currently used
 	 *
-	 * @param  InTextStyle  The new text string
+	 * @param  InTextStyle  The new text block style
 	 */
 	SLATE_API void SetTextBlockStyle(const FTextBlockStyle* InTextStyle);
 

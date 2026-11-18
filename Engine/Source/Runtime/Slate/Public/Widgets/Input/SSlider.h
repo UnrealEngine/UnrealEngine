@@ -78,10 +78,10 @@ public:
 		/** The style used to draw the slider. */
 		SLATE_STYLE_ARGUMENT( FSliderStyle, Style )
 
-		/** The input mode while using the controller. */
+		/** The amount to adjust the value by when using a controller or keyboard. */
 		SLATE_ATTRIBUTE(float, StepSize)
 
-		/** A value that drives where the slider handle appears. Value is normalized between 0 and 1. */
+		/** A value that drives where the slider handle appears. Value is expected to be between MinValue and MaxValue. */
 		SLATE_ATTRIBUTE( float, Value )
 
 		/** The minimum value that can be specified by using the slider. */
@@ -225,7 +225,7 @@ protected:
 	SLATE_API const FSlateBrush* GetThumbImage() const;
 
 protected:
-	/** @return an attribute reference of IndentHandle */
+	/** @return an attribute reference of Value */
 	TSlateAttributeRef<float> GetValueAttribute() const
 	{
 		return TSlateAttributeRef<float>(SharedThis(this), ValueSlateAttribute);
@@ -283,7 +283,7 @@ protected:
 	/** Sets whether we have to lock input to change the slider value. */
 	bool bRequiresControllerLock;
 
-	/** When true, this slider will be keyboard focusable. Defaults to false. */
+	/** When true, this slider will be keyboard focusable. Defaults to true (see the IsFocusable argument). */
 	bool bIsFocusable;
 
 	/*

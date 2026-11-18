@@ -223,6 +223,17 @@ void STableViewBase::ConstructChildren( const TAttribute<float>& InItemWidth, co
 	Orientation = InHeaderRow ? Orient_Vertical : InScrollOrientation;
 	UE_CLOGF(InScrollOrientation != Orientation, LogSlate, Error, "STableViewBase does not support horizontal scrolling when displaying a header row");
 
+	// The scroll bar slot is only exposed when we create the scroll bar ourselves. Reset it so that SetScrollbarPadding
+	// does not dereference an indeterminate pointer when an external scroll bar is used.
+	if (Orientation == Orient_Vertical)
+	{
+		VerticalScrollBarSlot = nullptr;
+	}
+	else
+	{
+		HorizontalScrollBarSlot = nullptr;
+	}
+
 	ItemAlignment = InItemAlignment;
 
 	ItemsPanel = SNew(SListPanel)
@@ -623,7 +634,8 @@ FReply STableViewBase::OnMouseButtonDown( const FGeometry& MyGeometry, const FPo
 
 	if (bEnableRightClickScrolling)
 	{
-		if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton && ScrollBar->IsNeeded())
+		// ScrollBar is null when SListView::Construct rejected its arguments and only shows an error message.
+		if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton && ScrollBar.IsValid() && ScrollBar->IsNeeded())
 		{
 			AmountScrolledWhileRightMouseDown = 0;
 
@@ -890,7 +902,10 @@ FReply STableViewBase::OnTouchEnded( const FGeometry& MyGeometry, const FPointer
 	AmountScrolledWhileRightMouseDown = 0;
 	bStartedTouchInteraction = false;
 
-	ScrollBar->EndScrolling();
+	if (ScrollBar.IsValid())
+	{
+		ScrollBar->EndScrolling();
+	}
 
 	NotifyTouchEnd();
 
@@ -987,13 +1002,14 @@ TSharedPtr<SHeaderRow> STableViewBase::GetHeaderRow() const
 
 bool STableViewBase::IsRightClickScrolling() const
 {
-	return bEnableScrolling && AmountScrolledWhileRightMouseDown >= FSlateApplication::Get().GetDragTriggerDistance() &&
+	// ScrollBar is null when SListView::Construct rejected its arguments and only shows an error message.
+	return bEnableScrolling && ScrollBar.IsValid() && AmountScrolledWhileRightMouseDown >= FSlateApplication::Get().GetDragTriggerDistance() &&
 		(this->ScrollBar->IsNeeded() || AllowOverscroll == EAllowOverscroll::Yes);
 }
 
 bool STableViewBase::IsUserScrolling() const
 {
-	bool bUserScroll = this->ScrollBar->IsNeeded() && this->ScrollBar->IsScrolling();
+	bool bUserScroll = this->ScrollBar.IsValid() && this->ScrollBar->IsNeeded() && this->ScrollBar->IsScrolling();
 	return bUserScroll || IsRightClickScrolling();
 }
 
@@ -1077,6 +1093,7 @@ STableViewBase::STableViewBase( ETableViewMode::Type InTableViewMode )
 	, ShowSoftwareCursorAttribute(*this, false)
 {
 	FixedLineScrollOffset = 0.25f;
+	VerticalScrollBarSlot = nullptr;
 }
 
 STableViewBase::~STableViewBase() = default;
@@ -1134,9 +1151,11 @@ void STableViewBase::UpdateSmoothDeltaTime(float InDeltaTime)
 	{
 		DeltaTimeQueue.Add(InDeltaTime);
 	}
-	DeltaTimeCircularIndex = (DeltaTimeCircularIndex + 1) % MaxNumberOfDeltaTimes;
+	// Slate.InertialScrolling.MaxNumberOfDeltaTimes is a console variable, guard against 0 or negative values.
+	const int32 SafeMaxNumberOfDeltaTimes = FMath::Max(1, MaxNumberOfDeltaTimes);
+	DeltaTimeCircularIndex = (DeltaTimeCircularIndex + 1) % SafeMaxNumberOfDeltaTimes;
 	
-	SortedDeltaTimes.Empty(MaxNumberOfDeltaTimes);
+	SortedDeltaTimes.Empty(SafeMaxNumberOfDeltaTimes);
 	SortedDeltaTimes.Append(DeltaTimeQueue);
 	SortedDeltaTimes.Sort();
 
@@ -1149,6 +1168,12 @@ void STableViewBase::UpdateSmoothDeltaTime(float InDeltaTime)
 	const int32 EndIndex = SortedDeltaTimes.Num() - HalfNumberOfOutliers;
 
 	ensure(EndIndex - StartIndex > 0);
+	if (EndIndex <= StartIndex)
+	{
+		// Slate.InertialScrolling.RatioOfOutliers removed every sample, avoid dividing by zero (NaN would propagate into the scroll offset).
+		SmoothDeltaTime = InDeltaTime;
+		return;
+	}
 
 	for (int32 i = StartIndex; i < EndIndex; ++i)
 	{
@@ -1768,7 +1793,11 @@ TSharedRef<class SWidget> STableViewBase::GetScrollWidget()
 
 void STableViewBase::OnClippingChanged()
 {
-	ItemsPanel->SetClipping(GetClipping());
+	// ItemsPanel is null when SListView::Construct rejected its arguments.
+	if (ItemsPanel.IsValid())
+	{
+		ItemsPanel->SetClipping(GetClipping());
+	}
 }
 
 FSlateColor STableViewBase::GetStartShadowOpacity() const

@@ -54,7 +54,7 @@ class STabDrawer : public SCompoundWidget
 		SLATE_EVENT(FOnDrawerFocusLost, OnDrawerFocusLost)
 		/** Called when the drawer is completely closed (i.e will be called once the close animation completes */
 		SLATE_EVENT(FOnDrawerClosed, OnDrawerClosed)
-		/** The side of the drop shadow surrounding the drawer */
+		/** The size of the drop shadow surrounding the drawer */
 		SLATE_ARGUMENT(FVector2D, ShadowOffset)
 	SLATE_END_ARGS()
 
@@ -99,7 +99,7 @@ private:
 	FGeometry GetResizeHandleGeometry(const FGeometry& AllottedGeometry) const;
 	EActiveTimerReturnType UpdateAnimation(double CurrentTime, float DeltaTime);
 	void OnGlobalFocusChanging(const FFocusEvent& FocusEvent, const FWeakWidgetPath& OldFocusedWidgetPath, const TSharedPtr<SWidget>& OldFocusedWidget, const FWidgetPath& NewFocusedWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget);
-	void OnActiveTabChanged(TSharedPtr<SDockTab> NewlyActivated, TSharedPtr<SDockTab> PreviouslyActive);
+	void OnActiveTabChanged(TSharedPtr<SDockTab> PreviouslyActive, TSharedPtr<SDockTab> NewlyActivated);
 
 private:
 	FGeometry InitialResizeGeometry;

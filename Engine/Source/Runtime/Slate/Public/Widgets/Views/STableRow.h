@@ -1310,7 +1310,7 @@ protected:
 	FOnTableRowDrop OnDrop_Handler;
 
 	/** The slot that contains the inner content for this row. If this is set, SetContent populates this slot with the new content rather than replace the content wholesale */
-	FSlotBase* InnerContentSlot;
+	FSlotBase* InnerContentSlot = nullptr;
 
 	/** The widget in the content slot for this row */
 	TWeakPtr<SWidget> Content;
@@ -1324,9 +1324,9 @@ protected:
 	/** Whether or not to visually show that this row is selected */
 	bool bShowSelection;
 
-	bool bChangedSelectionOnMouseDown;
+	bool bChangedSelectionOnMouseDown = false;
 
-	bool bDragWasDetected;
+	bool bDragWasDetected = false;
 
 	/** Did the current a touch interaction start in this item?*/
 	bool bProcessingSelectionTouch;

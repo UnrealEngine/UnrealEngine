@@ -156,7 +156,7 @@ struct FInputChord
 	 * Compares this input chord with another for inequality.
 	 *
 	 * @param Other The other chord to compare with.
-	 * @return true if the chords are equal, false otherwise.
+	 * @return true if the chords are not equal, false otherwise.
 	 */
 	bool operator!=( const FInputChord& Other ) const
 	{

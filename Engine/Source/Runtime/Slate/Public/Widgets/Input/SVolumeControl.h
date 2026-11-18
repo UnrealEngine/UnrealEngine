@@ -41,7 +41,7 @@ public:
 
 		/** The volume to display */
 		SLATE_ATTRIBUTE( float, Volume )
-		/** Called when the volume is changed by slider or muting */
+		/** Called when the volume is changed by the slider (muting only fires OnMuteChanged) */
 		SLATE_EVENT( FOnFloatValueChanged, OnVolumeChanged )
 
 		/** The mute state to display */

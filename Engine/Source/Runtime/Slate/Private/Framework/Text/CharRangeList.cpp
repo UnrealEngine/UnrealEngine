@@ -40,7 +40,10 @@ bool FCharRange::InitializeFromString(const FString& InDefinitionString, int32 I
 	Last = First;
 
 	// Parse the range's last character, if present.
-	if ((Index < Length) && (InDefinitionString[Index] == CharRangeConstants::RangeSeparator))
+	// A range separator at the very end ("a-") does not start a range: it is left for the next range, which reads it as a literal '-',
+	// like a trailing '-' in a regular expression character class. Reading past the end used to assert, and failing the parse would leave an empty list,
+	// which callers such as SPropertyEditorText treat as "no restriction".
+	if ((Index + 1 < Length) && (InDefinitionString[Index] == CharRangeConstants::RangeSeparator))
 	{
 		Index++;
 

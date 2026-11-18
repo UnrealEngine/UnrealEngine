@@ -118,7 +118,8 @@ TSharedRef< ILayoutBlock > FSlateHyperlinkRun::CreateBlock( int32 StartIndex, in
 
 void FSlateHyperlinkRun::OnNavigate()
 {
-	NavigateDelegate.Execute( RunInfo.MetaData );
+	// The delegate may be unbound (e.g. a decorator created without a navigate handler, or a CreateSP whose owner has died)
+	NavigateDelegate.ExecuteIfBound( RunInfo.MetaData );
 }
 
 int32 FSlateHyperlinkRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& TextArgs, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const

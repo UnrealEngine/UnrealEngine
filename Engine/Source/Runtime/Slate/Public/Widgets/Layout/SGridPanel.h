@@ -261,7 +261,8 @@ public:
 	 * GetDesiredSize of a subregion in the graph.
 	 *
 	 * @param StartCell   The cell (inclusive) in the upper left of the region.
-	 * @param Size        Number of cells in the X and Y directions to get the size for.
+	 * @param Width       Number of cells in the X direction to get the size for.
+	 * @param Height      Number of cells in the Y direction to get the size for.
 	 *
 	 * @return FVector2D  The desired size of the region of cells specified.
 	 */
@@ -299,7 +300,7 @@ private:
 	 * Given an array of values, re-populate the array such that every contains the partial sums up to that element.
 	 * i.e. Array[N] = Array.Sum(0 .. N-1)
 	 *
-	 * The resulting array is 1-element longer.
+	 * The array keeps its size; the caller must provide a trailing 0-valued element so the last entry holds the total.
 	 */
 	static SLATE_API void ComputePartialSums( TArray<float>& TurnMeIntoPartialSums );
 	
@@ -334,14 +335,14 @@ private:
 	TPanelChildren<FSlot> Slots;
 
 	/**
-	 * Offsets of each column from the beginning of the grid.
-	 * Includes a faux value at the end of the array for finding the size of the last cell.
+	 * Desired size of each column.
+	 * Includes a faux 0-sized entry at the end of the array, used when converting to offsets for finding the size of the last cell.
 	 */
 	TArray<float> Columns;
 	
 	/**
-	 * Offsets of each row from the beginning of the grid.
-	 * Includes a faux value at the end of the array for finding the size of the last cell.
+	 * Desired size of each row.
+	 * Includes a faux 0-sized entry at the end of the array, used when converting to offsets for finding the size of the last cell.
 	 */
 	TArray<float> Rows;
 

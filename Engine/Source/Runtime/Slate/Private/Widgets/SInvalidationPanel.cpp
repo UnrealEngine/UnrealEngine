@@ -140,7 +140,8 @@ void ConsoleVariableEnableInvalidationPanelsChanged(IConsoleVariable*)
 {
 	// If the cache changed, the parent's InvalidationRoot need to rebuild its list
 	//since InvalidationPanel cannot be nested in regular mode.
-	if (!GSlateEnableGlobalInvalidation)
+	// The CVar can be set from ini/command line before Slate is initialized (or in programs without Slate), so guard the access.
+	if (!GSlateEnableGlobalInvalidation && FSlateApplicationBase::IsInitialized())
 	{
 		FSlateApplicationBase::Get().OnGlobalInvalidationToggled().Broadcast(GSlateEnableGlobalInvalidation);
 	}
@@ -160,7 +161,7 @@ void SInvalidationPanel::EnableInvalidationPanels(bool bEnable)
 
 		// If the cache changed, the parent's InvalidationRoot need to rebuild its list
 		//since InvalidationPanel cannot be nested in regular mode.
-		if (!GSlateEnableGlobalInvalidation)
+		if (!GSlateEnableGlobalInvalidation && FSlateApplicationBase::IsInitialized())
 		{
 			FSlateApplicationBase::Get().OnGlobalInvalidationToggled().Broadcast(GSlateEnableGlobalInvalidation);
 		}

@@ -25,7 +25,7 @@ struct FLayoutSaveRestore
 	 * @param InDefaultLayout The layout to be used if the file does not exist.
 	 * @param InPrimaryAreaOutputCanBeNullptr Analog to the EOutputCanBeNullptr argument of FTabManager::RestoreFrom(), but only applied to the PrimaryArea. It
 	 * specifies if the primary area can still be nullptr even if no valid tabs (or opened tabs) are found. By default, set to EOutputCanBeNullptr::Never.
-	 * @param InOutRemovedOlderLayoutVersions If this TArray is not added, default behavior. If it is added as an argument, older versions of this layout field
+	 * @param OutRemovedOlderLayoutVersions If this TArray is not added, default behavior. If it is added as an argument, older versions of this layout field
 	 * will be also cleaned from the layout ini file and their names returned in OutRemovedOlderLayoutVersions. To be precise, it will remove fields with a
 	 * name that contains the same characters, other than the final number(s) and dot(s). E.g., for "UnrealEd_Layout_v1.4", any layout field starting by
 	 * "UnrealEd_Layout_v" with some numbers and/or dots after the final "v".
@@ -54,7 +54,7 @@ struct FLayoutSaveRestore
 	/**
 	 * Read the desired FText value from the desired section of a named config file.
 	 * This function should only be used to load localization names (e.g., LayoutName, LayoutDescription).
-	 * For loading the FTabManager::FLayout, check SaveToConfig.
+	 * For loading the FTabManager::FLayout, check LoadFromConfig.
 	 *
 	 * @param InConfigFileName file to be used to load an existing layout.
 	 * @param InSectionName the name of the section to be read.

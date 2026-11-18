@@ -63,7 +63,7 @@ public:
 	 * @param	InCommand				The command associated with this tool bar button
 	 * @param	InCommandList			The list of commands that are mapped to delegates so that we know what to execute for this button
 	 * @param	InLabelOverride			Optional label override.  If omitted, then the action's label will be used instead.
-	 * @param	InToolTipOverride		Optional tool tip override.	 If omitted, then the action's label will be used instead.
+	 * @param	InToolTipOverride		Optional tool tip override.	 If omitted, then the action's description will be used instead.
 	 * @param	InIconOverride			Optional icon to use for the tool bar image.  If omitted, then the action's icon will be used instead.
 	 * @param	InToolbarLabelOverride	Optional label to use when the block appears in a toolbar. If omitted, then the label override or command name will be used instead.
 	 */

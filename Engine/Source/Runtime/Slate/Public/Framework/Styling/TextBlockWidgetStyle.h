@@ -16,7 +16,7 @@ class UTextBlockWidgetStyle : public USlateWidgetStyleContainerBase
 	GENERATED_BODY()
 
 public:
-	/** The actual data describing the button's appearance. */
+	/** The actual data describing the text block's appearance. */
 	UPROPERTY(Category=Appearance, EditAnywhere, meta=(ShowOnlyInnerProperties))
 	FTextBlockStyle TextBlockStyle;
 

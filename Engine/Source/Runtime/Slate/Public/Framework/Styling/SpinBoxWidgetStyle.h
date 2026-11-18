@@ -16,7 +16,7 @@ class USpinBoxWidgetStyle : public USlateWidgetStyleContainerBase
 	GENERATED_BODY()
 
 public:
-	/** The actual data describing the button's appearance. */
+	/** The actual data describing the spin box's appearance. */
 	UPROPERTY(Category = Appearance, EditAnywhere, meta = (ShowOnlyInnerProperties))
 	FSpinBoxStyle SpinBoxStyle;
 

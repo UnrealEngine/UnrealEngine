@@ -784,7 +784,10 @@ void FTextLayoutTextEditing::Define()
 				EnsureLineModelTextIs(*this, TextLayout, 0, Text2);
 				const TArray<FTextLayout::FLineView>& Views = TextLayout.GetLineViews();
 				TestEqual(TEXT("Views remaining"), Views.Num(), 1);
-				TestEqual(TEXT("Surviving view ModelIndex shifted to 0"), Views[0].ModelIndex, 0);
+				if (Views.Num() >= 1)
+				{
+					TestEqual(TEXT("Surviving view ModelIndex shifted to 0"), Views[0].ModelIndex, 0);
+				}
 				EnsureLineViewOffsetsMatch(*this, TextLayout);
 				TestTrue(TEXT("ValidateLineLayout"), TextLayout.ValidateLineLayout());
 			});
@@ -801,8 +804,11 @@ void FTextLayoutTextEditing::Define()
 				EnsureLineModelTextIs(*this, TextLayout, 3, Text5);
 				const TArray<FTextLayout::FLineView>& Views = TextLayout.GetLineViews();
 				TestEqual(TEXT("Views untouched"), Views.Num(), 2);
-				TestEqual(TEXT("View[0] ModelIndex"), Views[0].ModelIndex, 0);
-				TestEqual(TEXT("View[1] ModelIndex"), Views[1].ModelIndex, 1);
+				if (Views.Num() >= 2)
+				{
+					TestEqual(TEXT("View[0] ModelIndex"), Views[0].ModelIndex, 0);
+					TestEqual(TEXT("View[1] ModelIndex"), Views[1].ModelIndex, 1);
+				}
 				EnsureLineViewOffsetsMatch(*this, TextLayout);
 				TestTrue(TEXT("ValidateLineLayout"), TextLayout.ValidateLineLayout());
 			});
@@ -821,7 +827,10 @@ void FTextLayoutTextEditing::Define()
 				EnsureLineModelTextIs(*this, TextLayout, 1, Text1.Mid(5));
 				const TArray<FTextLayout::FLineView>& Views = TextLayout.GetLineViews();
 				TestEqual(TEXT("Views remaining"), Views.Num(), 1);
-				TestEqual(TEXT("Surviving view ModelIndex shifted to 2"), Views[0].ModelIndex, 2);
+				if (Views.Num() >= 1)
+				{
+					TestEqual(TEXT("Surviving view ModelIndex shifted to 2"), Views[0].ModelIndex, 2);
+				}
 				EnsureLineViewOffsetsMatch(*this, TextLayout);
 				TestTrue(TEXT("ValidateLineLayout"), TextLayout.ValidateLineLayout());
 			});
@@ -839,8 +848,11 @@ void FTextLayoutTextEditing::Define()
 				EnsureLineModelTextIs(*this, TextLayout, 4, Text4.Mid(5));
 				const TArray<FTextLayout::FLineView>& Views = TextLayout.GetLineViews();
 				TestEqual(TEXT("Views untouched"), Views.Num(), 2);
-				TestEqual(TEXT("View[0] ModelIndex"), Views[0].ModelIndex, 0);
-				TestEqual(TEXT("View[1] ModelIndex"), Views[1].ModelIndex, 1);
+				if (Views.Num() >= 2)
+				{
+					TestEqual(TEXT("View[0] ModelIndex"), Views[0].ModelIndex, 0);
+					TestEqual(TEXT("View[1] ModelIndex"), Views[1].ModelIndex, 1);
+				}
 				EnsureLineViewOffsetsMatch(*this, TextLayout);
 				TestTrue(TEXT("ValidateLineLayout"), TextLayout.ValidateLineLayout());
 			});
@@ -855,7 +867,10 @@ void FTextLayoutTextEditing::Define()
 				EnsureLineModelTextIs(*this, TextLayout, 0, FString().AppendChar(TEXT('X')).Append(Text1));
 				const TArray<FTextLayout::FLineView>& Views = TextLayout.GetLineViews();
 				TestEqual(TEXT("Views remaining"), Views.Num(), 1);
-				TestEqual(TEXT("Surviving view ModelIndex unchanged"), Views[0].ModelIndex, 1);
+				if (Views.Num() >= 1)
+				{
+					TestEqual(TEXT("Surviving view ModelIndex unchanged"), Views[0].ModelIndex, 1);
+				}
 				EnsureLineViewOffsetsMatch(*this, TextLayout);
 				TestTrue(TEXT("ValidateLineLayout"), TextLayout.ValidateLineLayout());
 			});
@@ -870,8 +885,11 @@ void FTextLayoutTextEditing::Define()
 				EnsureLineModelTextIs(*this, TextLayout, 2, Text3.Left(5) + Inserted + Text3.Mid(5));
 				const TArray<FTextLayout::FLineView>& Views = TextLayout.GetLineViews();
 				TestEqual(TEXT("Views untouched"), Views.Num(), 2);
-				TestEqual(TEXT("View[0] ModelIndex"), Views[0].ModelIndex, 0);
-				TestEqual(TEXT("View[1] ModelIndex"), Views[1].ModelIndex, 1);
+				if (Views.Num() >= 2)
+				{
+					TestEqual(TEXT("View[0] ModelIndex"), Views[0].ModelIndex, 0);
+					TestEqual(TEXT("View[1] ModelIndex"), Views[1].ModelIndex, 1);
+				}
 				EnsureLineViewOffsetsMatch(*this, TextLayout);
 				TestTrue(TEXT("ValidateLineLayout"), TextLayout.ValidateLineLayout());
 			});
@@ -889,7 +907,10 @@ void FTextLayoutTextEditing::Define()
 				EnsureLineModelTextIs(*this, TextLayout, 1, Text2 + Text3);
 				const TArray<FTextLayout::FLineView>& Views = TextLayout.GetLineViews();
 				TestEqual(TEXT("Views remaining"), Views.Num(), 1);
-				TestEqual(TEXT("Surviving view ModelIndex unchanged"), Views[0].ModelIndex, 0);
+				if (Views.Num() >= 1)
+				{
+					TestEqual(TEXT("Surviving view ModelIndex unchanged"), Views[0].ModelIndex, 0);
+				}
 				EnsureLineViewOffsetsMatch(*this, TextLayout);
 				TestTrue(TEXT("ValidateLineLayout"), TextLayout.ValidateLineLayout());
 			});
@@ -906,8 +927,11 @@ void FTextLayoutTextEditing::Define()
 				EnsureLineModelTextIs(*this, TextLayout, 3, Text4 + Text5);
 				const TArray<FTextLayout::FLineView>& Views = TextLayout.GetLineViews();
 				TestEqual(TEXT("Views untouched"), Views.Num(), 2);
-				TestEqual(TEXT("View[0] ModelIndex"), Views[0].ModelIndex, 0);
-				TestEqual(TEXT("View[1] ModelIndex"), Views[1].ModelIndex, 1);
+				if (Views.Num() >= 2)
+				{
+					TestEqual(TEXT("View[0] ModelIndex"), Views[0].ModelIndex, 0);
+					TestEqual(TEXT("View[1] ModelIndex"), Views[1].ModelIndex, 1);
+				}
 				EnsureLineViewOffsetsMatch(*this, TextLayout);
 				TestTrue(TEXT("ValidateLineLayout"), TextLayout.ValidateLineLayout());
 			});

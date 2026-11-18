@@ -606,7 +606,7 @@ protected:
 	/** Whether to select word on mouse double click */
 	TAttribute<bool> bSelectWordOnMouseDoubleClick;
 
-	/** Whether to disable the context menu */
+	/** Whether to allow the context menu */
 	TAttribute<bool> bAllowContextMenu;
 
 	/** Whether to enable integrated keyboard */

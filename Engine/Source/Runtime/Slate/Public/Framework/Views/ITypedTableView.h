@@ -57,7 +57,7 @@ public:
 	/**
 	 * Test if the item passed in has selector focus.
 	 *
-	 * @param InItem The item to test.
+	 * @param TheItem The item to test.
 	 *
 	 * @return true if the item has selector focus in this list; false otherwise.
 	 */
@@ -66,7 +66,7 @@ public:
 	/**
 	 * Test if the current item is selected.
 	 *
-	 * @param InItem The item to test.
+	 * @param TheItem The item to test.
 	 *
 	 * @return true if the item is selected in this list; false otherwise.
 	 */
@@ -75,7 +75,7 @@ public:
 	/**
 	 * Test if the current item can be selected or navigated to.
 	 *
-	 * @param InItem The item to test.
+	 * @param TheItem The item to test.
 	 *
 	 * @return true if the item is selectable or navigable; false otherwise.
 	 */
@@ -93,8 +93,8 @@ public:
 	/**
 	 * Set the selection state of an item. Does not cause an OnSelectionChanged()!
 	 *
-	 * @param InItem			The Item whose selection state to modify
-	 * @param bSelected			true to select the item; false to unselect
+	 * @param TheItem			The Item whose selection state to modify
+	 * @param bShouldBeSelected	true to select the item; false to unselect
 	 * @param bWasUserDirected	true if the user specifically, directly selected this item; false otherwise
 	 */
 	virtual void Private_SetItemSelection( ItemType TheItem, bool bShouldBeSelected, bool bWasUserDirected = false ) = 0;
@@ -132,16 +132,16 @@ public:
 	/**
 	 * Set whether some data item is expanded or not.
 	 * 
-	 * @param InItem         The item whose expansion state to control
-	 * @param InExpandItem   If true the item should be expanded; otherwise collapsed
+	 * @param TheItem           The item whose expansion state to control
+	 * @param bShouldBeExpanded If true the item should be expanded; otherwise collapsed
 	 */
 	virtual void Private_SetItemExpansion( ItemType TheItem, bool bShouldBeExpanded ) = 0;
 
 	/**
 	 * Called when the expander arrow for the given item is shift+clicked.
 	 * 
-	 * @param InItem         The item whose expansion state to control
-	 * @param InExpandItem   If true the item should be expanded; otherwise collapsed
+	 * @param TheItem           The item whose expansion state to control
+	 * @param bShouldBeExpanded If true the item should be expanded; otherwise collapsed
 	 */
 	virtual void Private_OnExpanderArrowShiftClicked( ItemType TheItem, bool bShouldBeExpanded ) = 0;
 
@@ -154,7 +154,7 @@ public:
 	virtual void Private_OnExpanderArrowControlClicked( ItemType TheItem, bool bShouldBeExpanded ) = 0;
 
 	/**
-	 * @param InItem   The data item whose expansion state to query
+	 * @param TheItem  The data item whose expansion state to query
 	 *
 	 * @return true if the item is expanded; false otherwise.
 	 */

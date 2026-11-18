@@ -16,7 +16,7 @@ class UProgressWidgetStyle : public USlateWidgetStyleContainerBase
 	GENERATED_BODY()
 
 public:
-	/** The actual data describing the button's appearance. */
+	/** The actual data describing the progress bar's appearance. */
 	UPROPERTY(Category="Style", EditAnywhere, BlueprintReadWrite, meta=(ShowOnlyInnerProperties))
 	FProgressBarStyle ProgressBarStyle;
 
