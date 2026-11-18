@@ -7757,7 +7757,10 @@ bool RunInvoke(
 	{
 		FScopedCall Call(TEXT("LoreSourceControlAPI::RunInvoke(lore_branch_info)"), *InCorrelationId);
 
-		const FLoreGlobalArgs Globals = MakeGlobalArgs(InRepositoryRoot, Call.CorrelationId());
+		FLoreGlobalArgs Globals = MakeGlobalArgs(InRepositoryRoot, Call.CorrelationId());
+		Globals
+			.SetLocal(GetFlag(TEXT("local")))
+			.SetRemote(GetFlag(TEXT("remote")));
 
 		FLoreBranchInfoArgs Args{};
 		Args.SetBranch(GetString(TEXT("branch")));
