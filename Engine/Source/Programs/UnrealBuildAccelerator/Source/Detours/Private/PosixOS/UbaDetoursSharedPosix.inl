@@ -624,15 +624,27 @@ namespace uba
 	template<typename TrueOpen>
 	int CreateDirFd(const SharedOpenPrep& prep, int flags, const char* funcName, const TrueOpen& trueOpen)
 	{
-		StringBuffer<> forHash(prep.fileName);
-		if (forHash.count == 1)
-			forHash.Resize(0);
-		if (CaseInsensitiveFs)
-			forHash.MakeLower();
-		DirHash hash(forHash);
+		int backingFlags = O_RDONLY | (flags & O_CLOEXEC);
+		#if PLATFORM_LINUX
+		backingFlags |= flags & O_PATH;
+		#endif
+		int fd = (int)trueOpen("/dev/null", backingFlags, 0);
+		if (fd < 0)
+			return fd;
 
-		DirInfo* newDirInfo = new DirInfo();
+		DirInfo* newDirInfo = nullptr;
+		#if PLATFORM_LINUX
+		if (!(flags & O_PATH))
+		#endif
 		{
+			StringBuffer<> forHash(prep.fileName);
+			if (forHash.count == 1)
+				forHash.Resize(0);
+			if (CaseInsensitiveFs)
+				forHash.MakeLower();
+			DirHash hash(forHash);
+
+			newDirInfo = new DirInfo();
 			auto& dirTable = *g_directoryTable;
 			SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookLock);
 			auto dirInsres = dirTable.EmplaceDirectoryNoLock(hash.key);
@@ -648,8 +660,6 @@ namespace uba
 			for (auto& pair : dir.files)
 				newDirInfo->fileTableOffsets[i++] = pair.second;
 		}
-
-		int fd = (int)trueOpen("/dev/null", O_RDONLY, 0);
 
 		auto& dh = CreateFileTableEntry(fd, prep, true, funcName, prep.fileName.data);
 		dh.fileObject->dirInfo = newDirInfo;

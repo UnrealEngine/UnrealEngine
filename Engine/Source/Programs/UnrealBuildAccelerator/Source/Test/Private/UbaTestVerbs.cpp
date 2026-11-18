@@ -53,7 +53,13 @@ namespace uba
 	VN(LongNames,               TC("longnames=1100"))
 	VN(StdoutBinary,            TC("stdoutbinary=40000")) // Fills the detour's stdout line buffer with chars that are 3 bytes in utf8
 	#endif
+	#if !PLATFORM_WINDOWS
+	VN(DirectoryCloseOnExec, TC("mkdir=dir dircloexec=dir"))
+	#endif
 	#if PLATFORM_LINUX
+	VN(DirectoryPathOnly, TC("mkdir=dir dirpath=dir"))
+	VN(DirectoryOpenLimit, TC("mkdir=dir diropenlimit=dir"))
+	VN(FdopendirPathOnly, TC("mkdir=dir dirpathstream=dir"))
 	UBA_TEST(Verb, DirectoryBackingState)
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* wd, const RunProcessFunction& rp, uintptr_t)

@@ -2343,10 +2343,7 @@ UBA_EXPORT DIR* UBA_WRAPPER(fdopendir)(int fd)
 		DEBUG_LOG_TRUE("fdopendir", "(%i) -> %p (%s)", fd, res, StrError(res != nullptr, errno));
 		return res;
 	}
-	DetouredHandle& h = findIt->second;
-	lock.Leave();
-	FileObject* fo = h.fileObject;
-	FileInfo& info = *fo->fileInfo;
+	FileObject* fo = findIt->second.fileObject;
 	if (!fo->isDirectory)
 	{
 		DEBUG_LOG_DETOURED("fdopendir", "(%i) -> nullptr (ENOTDIR)", fd);
@@ -2354,8 +2351,18 @@ UBA_EXPORT DIR* UBA_WRAPPER(fdopendir)(int fd)
 		return nullptr;
 	}
 
+	#if PLATFORM_LINUX
+	if (!fo->dirInfo) // O_PATH directory descriptors cannot become readable streams.
+	{
+		errno = EBADF;
+		return nullptr;
+	}
+	#endif
+
+	const char* originalName = fo->fileInfo->originalName;
+	lock.Leave();
 	DEBUG_LOG_DETOURED("fdopendir", "(%i)", fd);
-	return opendir(info.originalName);
+	return opendir(originalName);
 }
 
 UBA_EXPORT int UBA_WRAPPER(glob)(const char* pattern, int flags, int (*errfunc)(const char* epath, int eerrno), glob_t* pglob)

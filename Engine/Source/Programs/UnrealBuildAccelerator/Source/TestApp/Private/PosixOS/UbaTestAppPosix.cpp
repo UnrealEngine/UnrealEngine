@@ -32,6 +32,7 @@ typedef int (*uba_AddVfsEntry_fn)(const char*, unsigned int, const char*, unsign
 #include <signal.h>
 #include <sys/mount.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/xattr.h>
 extern "C" int pivot_root(const char* new_root, const char* put_old); // no glibc wrapper
 extern "C" ssize_t __readlink_chk(const char*, char*, size_t, size_t);
@@ -346,6 +347,70 @@ static int VRunVerb(const char* arg)
 		free(expected); free(actual);
 		return 0;
 	}
+	if (VEq(arg,nL,"dircloexec"))
+	{
+		for (int flags : {0, O_CLOEXEC})
+		{
+			int fd = open(v, O_RDONLY | O_DIRECTORY | flags);
+			if (fd < 0) return VErr("dircloexec open %s", v);
+			int actual = fcntl(fd, F_GETFD);
+			int result = close(fd);
+			if (actual != (flags ? FD_CLOEXEC : 0) || result != 0)
+				return VErr("dircloexec flags=%d got=%d close=%d", flags, actual, result);
+		}
+		return 0;
+	}
+	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"dirpath"))
+	{
+		int fd = open(v, O_PATH | O_DIRECTORY | O_CLOEXEC);
+		if (fd < 0) return VErr("dirpath open %s", v);
+		char buffer[1024];
+		int flags = fcntl(fd, F_GETFL);
+		bool passed = flags >= 0 && (flags & O_PATH) && fcntl(fd, F_GETFD) == FD_CLOEXEC;
+		passed &= read(fd, buffer, sizeof(buffer)) == -1 && errno == EBADF;
+		passed &= lseek(fd, 0, SEEK_SET) == -1 && errno == EBADF;
+		passed &= syscall(SYS_getdents64, fd, buffer, sizeof(buffer)) == -1 && errno == EBADF;
+		int result = close(fd);
+		return passed && result == 0 ? 0 : VErr("dirpath flags=%x close=%d", flags, result);
+	}
+	if (VEq(arg,nL,"dirpathstream"))
+	{
+		int fd = open(v, O_PATH | O_DIRECTORY);
+		if (fd < 0) return VErr("dirpathstream open %s", v);
+		DIR* dir = fdopendir(fd);
+		bool passed = !dir && errno == EBADF;
+		if (dir) closedir(dir);
+		int result = close(fd);
+		return passed && result == 0 ? 0 : VErr("dirpathstream %s", v);
+	}
+	if (VEq(arg,nL,"diropenlimit"))
+	{
+		int reserved = open(v, O_RDONLY | O_DIRECTORY);
+		if (reserved < 0) return VErr("diropenlimit warmup %s", v);
+		struct rlimit saved;
+		if (getrlimit(RLIMIT_NOFILE, &saved) != 0) { close(reserved); return VErr("diropenlimit getrlimit"); }
+		struct rlimit limit = saved;
+		// The warmup open filled the lowest free descriptor slot.
+		limit.rlim_cur = reserved + 1;
+		if (setrlimit(RLIMIT_NOFILE, &limit) != 0) { close(reserved); return VErr("diropenlimit setrlimit"); }
+		bool passed = true;
+		for (int i = 0; i != 2; ++i)
+		{
+			int fd = open(v, O_RDONLY | O_DIRECTORY);
+			passed &= fd == -1 && errno == EMFILE;
+			if (fd >= 0) close(fd);
+		}
+		char buffer[256];
+		passed &= syscall(SYS_getdents64, -1, buffer, sizeof(buffer)) == -1 && errno == EBADF;
+		passed &= close(reserved) == 0;
+		int fd = open(v, O_RDONLY | O_DIRECTORY);
+		passed &= fd >= 0;
+		if (fd >= 0) passed &= close(fd) == 0;
+		int result = setrlimit(RLIMIT_NOFILE, &saved);
+		return passed && result == 0 ? 0 : VErr("diropenlimit %s restore=%d", v, result);
+	}
+	#endif
 	if (VEq(arg,nL,"stat"))      { struct stat st; return stat(v, &st) == 0 ? 0 : VErr("stat %s", v); }
 	#if PLATFORM_LINUX
 	if (VEq(arg,nL,"statxcheck"))
