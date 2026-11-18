@@ -6,7 +6,9 @@
 
 #if WITH_RECAST
 
+#include "AutoRTFM.h"
 #include "NavMesh/RecastHelpers.h"
+#include "NavMesh/RecastNonTransactionalNavQuery.h"
 #include "NavMesh/RecastVersion.h"
 #include "Detour/DetourNode.h"
 #include "Detour/DetourNavMesh.h"
@@ -479,6 +481,16 @@ FPImplRecastNavMesh::FPImplRecastNavMesh(ARecastNavMesh* Owner)
 FPImplRecastNavMesh::~FPImplRecastNavMesh()
 {
 	ReleaseDetourNavMesh();
+
+	// If the transaction that destroys this object aborts, the object comes back, so free the scratch only on commit.
+	FNonTransactionalNavQuery* const QueryToFree = NonTransactionalNavQuery;
+	if (QueryToFree != nullptr)
+	{
+		AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([QueryToFree]()
+		{
+			delete QueryToFree;
+		});
+	}
 
 	DEC_DWORD_STAT_BY( STAT_NavigationMemory, sizeof(*this) );
 };
@@ -1359,6 +1371,19 @@ ENavigationQueryResult::Type FPImplRecastNavMesh::FindPath(const FVector& StartL
 		return ENavigationQueryResult::Error;
 	}
 
+	if (AutoRTFM::IsClosed() && UE::NavMesh::Private::CanSolveNonTransactionally(InQueryFilter, *FilterImplementation))
+	{
+		const FNonTransactionalSolveInput Input(*DetourNavMesh, *QueryFilter, Path.PathCorridor, StartLoc, EndLoc,
+			NavMeshOwner->GetModifiedQueryExtent(NavMeshOwner->GetDefaultQueryExtent()),
+			CostLimit, InQueryFilter.GetMaxSearchNodes(), bRequireNavigableEndLocation);
+
+		ENavigationQueryResult::Type Result = ENavigationQueryResult::Error;
+		if (FindPathNonTransactionally(Input, Path, QueryFilter, StringPullingHeightTolerance, Result))
+		{
+			return Result;
+		}
+	}
+
 	FRecastSpeciaLinkFilter LinkFilter(FNavigationSystem::GetCurrent<UNavigationSystemV1>(NavMeshOwner->GetWorld()), Owner);
 	INITIALIZE_NAVQUERY(NavQuery, InQueryFilter.GetMaxSearchNodes(), LinkFilter);
 	NavQuery.setRequireNavigableEndLocation(bRequireNavigableEndLocation);
@@ -1379,14 +1404,41 @@ ENavigationQueryResult::Type FPImplRecastNavMesh::FindPath(const FVector& StartL
 }
 
 //deprecated
-ENavigationQueryResult::Type FPImplRecastNavMesh::PostProcessPathInternal(dtStatus FindPathStatus, FNavMeshPath& Path, 
-	const dtNavMeshQuery& NavQuery, const dtQueryFilter* QueryFilter, 
-	NavNodeRef StartPolyID, NavNodeRef EndPolyID, 
+ENavigationQueryResult::Type FPImplRecastNavMesh::PostProcessPathInternal(dtStatus FindPathStatus, FNavMeshPath& Path,
+	const dtNavMeshQuery& NavQuery, const dtQueryFilter* QueryFilter,
+	NavNodeRef StartPolyID, NavNodeRef EndPolyID,
 	const FVector& RecastStartPos, const FVector& RecastEndPos,
 	dtQueryResult& PathResult) const
 {
 	return PostProcessPathInternal(FindPathStatus, Path, NavQuery, QueryFilter, StartPolyID, EndPolyID, RecastStartPos, RecastEndPos, -1, PathResult);
 }
+
+bool FPImplRecastNavMesh::FindPathNonTransactionally(const FNonTransactionalSolveInput& Input, FNavMeshPath& Path,
+	const dtQueryFilter* QueryFilter, const FVector::FReal StringPullingHeightTolerance, ENavigationQueryResult::Type& OutResult) const
+{
+	FNonTransactionalNavQuery* const LeasedQuery = FNonTransactionalNavQuery::LeaseAndSolve(NonTransactionalNavQuery, Input);
+	if (LeasedQuery == nullptr)
+	{
+		return false;
+	}
+
+	// Set in the transaction, so an abort restores the old pointer while LeaseAndSolve frees a new scratch.
+	NonTransactionalNavQuery = LeasedQuery;
+
+	// A failed projection or a link filter call falls back to the normal solve, which reports the error or runs the link filter.
+	const bool bUseNonTransactionalResult = LeasedQuery->bProjectedStartAndEnd && !LeasedQuery->NavLinkTripwire.bReachedNavLink;
+	if (bUseNonTransactionalResult)
+	{
+		OutResult = PostProcessPathInternal(LeasedQuery->FindPathStatus, Path, LeasedQuery->Query, QueryFilter,
+			LeasedQuery->StartPoly, LeasedQuery->EndPoly, LeasedQuery->RecastStart, LeasedQuery->RecastEnd,
+			StringPullingHeightTolerance, LeasedQuery->PathResult);
+	}
+
+	LeasedQuery->Release();
+
+	return bUseNonTransactionalResult;
+}
+
 
 ENavigationQueryResult::Type FPImplRecastNavMesh::PostProcessPathInternal(dtStatus FindPathStatus, FNavMeshPath& Path, 
 	const dtNavMeshQuery& NavQuery, const dtQueryFilter* QueryFilter, 
@@ -1957,18 +2009,28 @@ bool FPImplRecastNavMesh::FindStraightPath(const FVector& StartLoc, const FVecto
 
 bool FPImplRecastNavMesh::FindStraightPath(const FVector& StartLoc, const FVector& EndLoc, const TArray<NavNodeRef>& PathCorridor, const FVector::FReal HeightTolerance, TArray<FNavPathPoint>& PathPoints, TArray<FNavLinkId>* CustomLinks) const
 {
-	INITIALIZE_NAVQUERY_SIMPLE(NavQuery, RECAST_MAX_SEARCH_NODES);
-
 	const FVector RecastStartPos = Unreal2RecastPoint(StartLoc);
 	const FVector RecastEndPos = Unreal2RecastPoint(EndLoc);
 	bool bResult = false;
 
-	// String pulling only reasons in 2D, so ask Detour for the extra crossings needed to keep the path
-	const int32 StringPullOptions = DT_STRAIGHTPATH_AREA_CROSSINGS | (HeightTolerance > 0 ? DT_STRAIGHTPATH_HEIGHT_CROSSINGS : 0);
+	dtQueryResult LocalStringPullResult;
+	const dtQueryResult* StringPullResultPtr = &LocalStringPullResult;
+	dtStatus StringPullStatus = 0;
+	// Only the game thread creates and leases the scratch, and only FindPath's own string pulling finds it leased for this corridor.
+	FNonTransactionalNavQuery* const LeasedQuery = AutoRTFM::IsClosed() && IsInGameThread() ? NonTransactionalNavQuery : nullptr;
+	if (LeasedQuery != nullptr && LeasedQuery->IsLeasedFor(DetourNavMesh, PathCorridor))
+	{
+		StringPullStatus = LeasedQuery->FindStraightPath(RecastStartPos, RecastEndPos, HeightTolerance);
+		StringPullResultPtr = &LeasedQuery->StringPullResult;
+	}
+	else
+	{
+		INITIALIZE_NAVQUERY_SIMPLE(NavQuery, RECAST_MAX_SEARCH_NODES);
+		StringPullStatus = UE::NavMesh::Private::FindStraightPathInCorridor(NavQuery, RecastStartPos, RecastEndPos, PathCorridor,
+			HeightTolerance, LocalStringPullResult);
+	}
 
-	dtQueryResult StringPullResult;
-	const dtStatus StringPullStatus = NavQuery.findStraightPath(&RecastStartPos.X, &RecastEndPos.X,
-		PathCorridor.GetData(), PathCorridor.Num(), StringPullResult, StringPullOptions, HeightTolerance);
+	const dtQueryResult& StringPullResult = *StringPullResultPtr;
 
 	PathPoints.Reset();
 	if (dtStatusSucceed(StringPullStatus))

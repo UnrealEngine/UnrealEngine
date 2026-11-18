@@ -35,6 +35,9 @@ struct FNavLinkId;
 /** Engine Private! - Private Implementation details of ARecastNavMesh */
 class FPImplRecastNavMesh
 {
+	struct FNonTransactionalNavQuery;
+	struct FNonTransactionalSolveInput;
+
 public:
 
 	/** Constructor */
@@ -92,7 +95,7 @@ public:
 
 	UE_DEPRECATED(5.9, "Use the version with StringPullingHeightTolerance instead.")
 	NAVIGATIONSYSTEM_API ENavigationQueryResult::Type FindPath(const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal CostLimit, const bool bRequireNavigableEndLocation, FNavMeshPath& Path, const FNavigationQueryFilter& Filter, const UObject* Owner) const;
-	/** Generates path from the given query. Synchronous. */
+	/** Generates path from the given query. Synchronous. In closed AutoRTFM code, an eligible query runs Detour in AutoRTFM::Open. */
 	NAVIGATIONSYSTEM_API ENavigationQueryResult::Type FindPath(const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal CostLimit, const bool bRequireNavigableEndLocation, const FVector::FReal StringPullingHeightTolerance, FNavMeshPath& Path, const FNavigationQueryFilter& Filter, const UObject* Owner) const;
 
 	/** Check if path exists */
@@ -291,6 +294,16 @@ public:
 
 	/** query used for searching data on game thread */
 	mutable dtNavMeshQuery SharedNavQuery;
+
+private:
+	/** Runs FindPath in AutoRTFM::Open on the scratch query. Returns false if the caller must run the normal solve. */
+	bool FindPathNonTransactionally(const FNonTransactionalSolveInput& Input, FNavMeshPath& Path,
+		const dtQueryFilter* QueryFilter, const FVector::FReal StringPullingHeightTolerance, ENavigationQueryResult::Type& OutResult) const;
+
+	/** Scratch query for FindPath calls that run Detour in AutoRTFM::Open. The first such call creates it on the game thread. */
+	mutable FNonTransactionalNavQuery* NonTransactionalNavQuery = nullptr;
+
+public:
 
 	/** Helper function to serialize a single Recast tile. */
 	static NAVIGATIONSYSTEM_API void SerializeRecastMeshTile(FArchive& Ar, int32 NavMeshVersion, unsigned char*& TileData, int32& TileDataSize);
