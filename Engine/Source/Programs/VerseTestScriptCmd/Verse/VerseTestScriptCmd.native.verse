@@ -34,6 +34,13 @@ ToComparable<public><native>(Any:any)<computes>:comparable
 MakeNull<public><native>(t:type)<converges>:t
 MakeNullFunction<public><native>():any
 
+# Returns an unbound logic variable of type `t`. Code that needs its value waits until a unification binds it, which is
+# how a test reaches the VerseVM's lenient execution: the code the compiler accepts otherwise almost never waits. The
+# BPVM has no logic variables.
+verse_vm_only {
+MakePlaceholder<public><native>(t:type)<converges><predicts>:t
+}
+
 TestForEachSubobject<public><native>(Value:any, Callback(Subobject:any):void):void
 
 ToUtf8CodeUnit<public><native>(Char:char)<computes>:int
