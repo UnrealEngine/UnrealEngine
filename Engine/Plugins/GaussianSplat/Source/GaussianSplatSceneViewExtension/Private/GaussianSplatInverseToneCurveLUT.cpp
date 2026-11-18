@@ -9,8 +9,6 @@
 #include "RenderResource.h"
 #include "RHITextureReference.h"
 
-DEFINE_LOG_CATEGORY(LogGaussianSplat);
-
 namespace GaussianSplat
 {
 	namespace

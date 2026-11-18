@@ -8,6 +8,8 @@
 
 #include "GaussianSplatCommon.generated.h"
 
+GAUSSIANSPLAT_API DECLARE_LOG_CATEGORY_EXTERN(LogGaussianSplat, Log, All);
+
 // Coordinate space used for SH evaluation.
 UENUM()
 enum class EGaussianSplatCoordinateSpace : uint8

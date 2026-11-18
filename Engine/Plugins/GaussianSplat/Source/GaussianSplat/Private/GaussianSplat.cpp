@@ -14,13 +14,14 @@
 #include "Hash/Blake3.h"
 #include "Misc/AxisDisplayInfo.h"
 #include "ProfilingDebugging/ResourceSize.h"
-#include "Serialization/MemoryReader.h"
-#include "Serialization/MemoryWriter.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Package.h"
 
 #if WITH_EDITORONLY_DATA
+#include "GaussianSplatDerivedData.h"
+#include "DerivedDataCache.h"
 #include "DerivedDataCacheInterface.h"
+#include "HAL/PlatformTime.h"
 #include "Interfaces/ITargetPlatform.h"
 #endif
 
@@ -485,14 +486,18 @@ void UGaussianSplat::BuildDerivedData()
 	const int32 SHDimension = GetSHDimension();
 
 	// Copy editor data, then permute it
+	const double CopyStartTime = FPlatformTime::Seconds();
 	FGaussianSplatFormatFloat RuntimeData = EditorData;
 	RuntimeData.NumSplats = NumSplats;
+	const double CopyEndTime = FPlatformTime::Seconds();
 
 	TArray<FGaussianSplatCluster> Clusters;
 	GaussianSplat::BuildClusters(RuntimeData, NumSplats, MaxSplatsPerCluster, ClusterGrouping, Clusters);
 	RuntimeData.Clusters = MoveTemp(Clusters);
+	const double ClusterEndTime = FPlatformTime::Seconds();
 
 	GaussianSplat::BuildLevelsOfDetail(RuntimeData, LODAggregation);
+	const double LODEndTime = FPlatformTime::Seconds();
 
 	if (bUseQuantizedFormat)
 	{
@@ -514,6 +519,12 @@ void UGaussianSplat::BuildDerivedData()
 		Runtime.NumSplats	= RuntimeData.NumSplats;
 		Runtime.SHDegree = SHDegree;
 	}
+	const double FormatEndTime = FPlatformTime::Seconds();
+	UE_LOGF(LogGaussianSplat, Verbose,
+		"Derived-data build for '%ls': Copy %.3f sec, Clusters %.3f sec, LODs %.3f sec, %ls %.3f sec (%d source splats, %d runtime splats).",
+		*GetPathName(), CopyEndTime - CopyStartTime, ClusterEndTime - CopyEndTime, LODEndTime - ClusterEndTime,
+		bUseQuantizedFormat ? TEXT("Quantization") : TEXT("Float finalization"), FormatEndTime - LODEndTime,
+		NumSplats, RuntimeDataStruct.Get<FGaussianSplatFormat>().NumSplats);
 }
 
 void UGaussianSplat::CacheDerivedData()
@@ -534,33 +545,29 @@ void UGaussianSplat::CacheDerivedData()
 	}
 
 	const FString DerivedDataKey = BuildDerivedDataKey();
-
-	TArray<uint8> DerivedDataBytes;
-	if (GetDerivedDataCacheRef().GetSynchronous(*DerivedDataKey, DerivedDataBytes, GetPathName()))
+	const uint64 ChunkSizeInBytes = GaussianSplat::DerivedData::DefaultChunkSizeInBytes;
+	FSharedStruct CachedData = FSharedStruct::Make<FGaussianSplatFormatQuantized>();
+	const double CacheReadStartTime = FPlatformTime::Seconds();
+	if (GaussianSplat::DerivedData::ReadCache(UE::DerivedData::GetCache(), DerivedDataKey, GetPathName(), ChunkSizeInBytes,
+		CachedData.Get<FGaussianSplatFormatQuantized>()))
 	{
-		FMemoryReader Reader(DerivedDataBytes);
-
-		RuntimeDataStruct.InitializeAs(GetRuntimeFormatStruct(), nullptr);
-		RuntimeDataStruct.Get<FGaussianSplatFormat>().DerivedDataRead(Reader);
+		RuntimeDataStruct = MoveTemp(CachedData);
 	}
 	else
 	{
+		UE_LOGF(LogGaussianSplat, Verbose, "DDC miss for '%ls' after %.3f sec. Rebuilding derived data.",
+			*GetPathName(), FPlatformTime::Seconds() - CacheReadStartTime);
+		const double BuildStartTime = FPlatformTime::Seconds();
 		BuildDerivedData();
+		UE_LOGF(LogGaussianSplat, Verbose, "Built derived data for '%ls' in %.3f sec.", *GetPathName(), FPlatformTime::Seconds() - BuildStartTime);
 
 		const FGaussianSplatFormatQuantized& Quantized = RuntimeDataStruct.Get<FGaussianSplatFormatQuantized>();
-		const uint64 DerivedDataSize = FGaussianSplatBuilder::GetQuantizedDerivedDataSize(Quantized.NumSplats, Quantized.Clusters.Num(), GetSHDimension());
-		const uint64 MaxDerivedDataSizeInBytes = FGaussianSplatBuilder::GetMaxDerivedDataSizeInBytes();
-		if (DerivedDataSize > MaxDerivedDataSizeInBytes)
+		if (!GaussianSplat::DerivedData::WriteCache(UE::DerivedData::GetCache(), DerivedDataKey, GetPathName(), Quantized, ChunkSizeInBytes))
 		{
-			UE_LOGF(LogTemp, Warning,
-				"Cannot write derived-data cache for Gaussian Splat '%ls'. Derived-data size (%llu bytes) exceeds limit (%llu bytes).",
-				*GetPathName(), DerivedDataSize, MaxDerivedDataSizeInBytes);
-			return;
+			UE_LOGF(LogGaussianSplat, Warning,
+				"Cannot write derived-data cache for Gaussian Splat '%ls'. Chunked cache storage failed; runtime data remains available.",
+				*GetPathName());
 		}
-
-		FMemoryWriter Writer(DerivedDataBytes);
-		RuntimeDataStruct.Get<FGaussianSplatFormat>().DerivedDataWrite(Writer);
-		GetDerivedDataCacheRef().Put(*DerivedDataKey, DerivedDataBytes, GetPathName());
 	}
 }
 #endif //WITH_EDITORONLY_DATA
