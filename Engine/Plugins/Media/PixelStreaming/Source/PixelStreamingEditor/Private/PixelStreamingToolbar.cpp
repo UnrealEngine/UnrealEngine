@@ -397,6 +397,12 @@ namespace UE::EditorPixelStreaming
 			{
 				for (TSharedPtr<FInternetAddr> AdapterAddress : AdapterAddresses)
 				{
+					// The embedded signalling server listens on IPv4 only; IPv6 URLs wait on it binding dual-stack
+					if (AdapterAddress->GetProtocolType() != FNetworkProtocolTypes::IPv4)
+					{
+						continue;
+					}
+
 					MenuBuilder.AddWidget(SNew(SBox)
 											  .Padding(FMargin(32.0f, 3.0f))
 												  [SNew(STextBlock)
