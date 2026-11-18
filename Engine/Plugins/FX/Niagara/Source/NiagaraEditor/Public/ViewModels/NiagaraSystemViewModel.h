@@ -107,6 +107,9 @@ struct FNiagaraSystemViewModelOptions
 	/** The stack can be browsed, searched and copied from, but nothing in it can be changed; emitter, parameter and timeline edits through the view model are refused too. */
 	bool bIsReadOnly = false;
 
+	/** Initialize neither compiles nor resets the system, and the view never changes its compile-for-edit mode; explicit edits still compile. */
+	bool bSkipCompileAndResetOnInitialize = false;
+
 	/**
 	Should we compile the system for edit or not, this is only relevant if it's allowed.
 	For example when bIsForDataProcessingOnly is true we won't allow edit mode.

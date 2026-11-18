@@ -2,6 +2,7 @@
 
 #include "EditApi/NiagaraEditApiSubsystem.h"
 
+#include "EditApi/NiagaraEditApiCompilation.h"
 #include "EditApi/NiagaraEditApiLightweight.h"
 #include "EditApi/NiagaraEditApiParameterBindings.h"
 #include "EditApi/NiagaraEditApiRenderers.h"
@@ -12,6 +13,7 @@
 void UNiagaraEditApiSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	Compilation = NewObject<UNiagaraEditApiCompilation>(this);
 	Lightweight = NewObject<UNiagaraEditApiLightweight>(this);
 	ParameterBindings = NewObject<UNiagaraEditApiParameterBindings>(this);
 	Renderers = NewObject<UNiagaraEditApiRenderers>(this);

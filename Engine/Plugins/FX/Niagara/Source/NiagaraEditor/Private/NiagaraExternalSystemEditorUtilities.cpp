@@ -8,6 +8,7 @@
 #include "StructUtils/StructView.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessEmitterData.h"
+#include "NiagaraCompileReadiness.h"
 #include "NiagaraSystemEditorData.h"
 #include "NiagaraScriptMergeManager.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
@@ -674,6 +675,8 @@ namespace
 		TSharedPtr<FNiagaraSystemViewModel> VM = MakeShared<FNiagaraSystemViewModel>();
 		FNiagaraSystemViewModelOptions Options;
 		Options.bCanModifyEmittersFromTimeline = false;
+		// Reading stack issues must not recompile, reset instances or take compile-for-edit mode from an open asset editor.
+		Options.bSkipCompileAndResetOnInitialize = true;
 		// We don't want to compile for edit mode. This also bypasses an ensure in which we hit OnSystemCompiled with a partially destructed VM.
 		Options.bCompileForEdit                = false;
 		Options.bCanSimulate                   = false;
@@ -3496,7 +3499,7 @@ namespace
 		}
 	}
 
-	FNiagaraExt_ScriptCompileInfo BuildScriptCompileInfo(UNiagaraScript* Script, FName EmitterName)
+	FNiagaraExt_ScriptCompileInfo BuildScriptCompileInfo(UNiagaraScript* Script, FName EmitterName, bool bCompiledBySystem)
 	{
 		FNiagaraExt_ScriptCompileInfo Info;
 		Info.EmitterName = EmitterName;
@@ -3507,6 +3510,11 @@ namespace
 
 		const FNiagaraVMExecutableData& VMData = Script->GetVMExecutableData();
 		Info.LastCompileStatus = MapScriptCompileStatus(VMData.LastCompileStatus);
+		// The last compile's status is not updated by an edit, so it reads up to date until the next compile; a failure stays an error.
+		if (bCompiledBySystem && Info.LastCompileStatus != ENiagaraExt_ScriptCompileStatus::Error && UE::Niagara::CompileReadiness::GetScriptState(*Script) == UE::Niagara::CompileReadiness::EScriptState::Stale)
+		{
+			Info.LastCompileStatus = ENiagaraExt_ScriptCompileStatus::Dirty;
+		}
 
 #if WITH_EDITORONLY_DATA
 		Info.ErrorSummary = VMData.ErrorMsg;
@@ -3532,14 +3540,20 @@ void UNiagaraExternalEditUtilities::EnumerateSystemScripts(
 	UNiagaraSystem* System,
 	TArray<FNiagaraExt_ScriptCompileInfo>& OutScripts)
 {
+	TSet<const UNiagaraScript*> CompiledScripts;
+	for (const UE::Niagara::CompileReadiness::FCompiledScript& CompiledScript : UE::Niagara::CompileReadiness::GetCompiledScripts(*System))
+	{
+		CompiledScripts.Add(CompiledScript.Script);
+	}
+
 	// System-level scripts first.
 	if (UNiagaraScript* SpawnScript = System->GetSystemSpawnScript())
 	{
-		OutScripts.Add(BuildScriptCompileInfo(SpawnScript, NAME_None));
+		OutScripts.Add(BuildScriptCompileInfo(SpawnScript, NAME_None, CompiledScripts.Contains(SpawnScript)));
 	}
 	if (UNiagaraScript* UpdateScript = System->GetSystemUpdateScript())
 	{
-		OutScripts.Add(BuildScriptCompileInfo(UpdateScript, NAME_None));
+		OutScripts.Add(BuildScriptCompileInfo(UpdateScript, NAME_None, CompiledScripts.Contains(UpdateScript)));
 	}
 
 	// Then each emitter's scripts, in handle order.
@@ -3574,7 +3588,7 @@ void UNiagaraExternalEditUtilities::EnumerateSystemScripts(
 				continue;
 			}
 
-			OutScripts.Add(BuildScriptCompileInfo(Script, Handle.GetName()));
+			OutScripts.Add(BuildScriptCompileInfo(Script, Handle.GetName(), CompiledScripts.Contains(Script)));
 		}
 	}
 }

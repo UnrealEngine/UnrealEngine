@@ -173,7 +173,7 @@ enum class ENiagaraRendererMotionVectorSetting : uint8
 	Disable
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraSimTarget : uint8
 {
 	CPUSim,

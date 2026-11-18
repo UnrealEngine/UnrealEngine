@@ -33,6 +33,8 @@ void FNiagaraSystemScriptViewModel::Initialize(TSharedRef<FNiagaraSystemViewMode
 	{
 		SetScript(FVersionedNiagaraScript(System->GetSystemSpawnScript()));
 		System->OnSystemCompiled().AddSP(this, &FNiagaraSystemScriptViewModel::OnSystemVMCompiled);
+		// SetScript only reads the spawn script's status; the rest would stay unknown until the next compile.
+		RefreshCompileStatusFromScripts(*System);
 	}
 }
 
@@ -71,6 +73,16 @@ void FNiagaraSystemScriptViewModel::OnSystemVMCompiled(UNiagaraSystem* InSystem)
 		}
 	}
 
+	RefreshCompileStatusFromScripts(*InSystem);
+
+	if (OnSystemCompiledDelegate.IsBound())
+	{
+		OnSystemCompiledDelegate.Broadcast();
+	}
+}
+
+void FNiagaraSystemScriptViewModel::RefreshCompileStatusFromScripts(UNiagaraSystem& InSystem)
+{
 	TArray<ENiagaraScriptCompileStatus> InCompileStatuses;
 	TArray<FString> InCompileErrors;
 	TArray<FString> InCompilePaths;
@@ -81,12 +93,12 @@ void FNiagaraSystemScriptViewModel::OnSystemVMCompiled(UNiagaraSystem* InSystem)
 
 	TArray<UNiagaraScript*> SystemScripts;
 	TArray<bool> ScriptsEnabled;
-	SystemScripts.Add(InSystem->GetSystemSpawnScript());
-	SystemScripts.Add(InSystem->GetSystemUpdateScript());
+	SystemScripts.Add(InSystem.GetSystemSpawnScript());
+	SystemScripts.Add(InSystem.GetSystemUpdateScript());
 	ScriptsEnabled.Add(true);
 	ScriptsEnabled.Add(true);
-	
-	for (const FNiagaraEmitterHandle& Handle : InSystem->GetEmitterHandles())
+
+	for (const FNiagaraEmitterHandle& Handle : InSystem.GetEmitterHandles())
 	{
 		//-TODO:Stateless: Do we need stateless support here?
 		FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterData();
@@ -166,11 +178,6 @@ void FNiagaraSystemScriptViewModel::OnSystemVMCompiled(UNiagaraSystem* InSystem)
 	UpdateCompileStatus(AggregateStatus, AggregateErrors, InCompileStatuses, InCompileErrors, InCompilePaths, SystemScripts);
 
 	LastCompileStatus = AggregateStatus;
-
-	if (OnSystemCompiledDelegate.IsBound())
-	{
-		OnSystemCompiledDelegate.Broadcast();
-	}
 }
 
 FNiagaraSystemScriptViewModel::FOnSystemCompiled& FNiagaraSystemScriptViewModel::OnSystemCompiled()

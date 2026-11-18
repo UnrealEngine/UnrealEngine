@@ -38,7 +38,7 @@ struct FSharedShaderCompilerEnvironment;
 struct FSimulationStageMetaData;
 
 /** Defines the compile event types for translation/compilation.*/
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraCompileEventSeverity : uint8
 {
 	Log = 0,

@@ -34,6 +34,9 @@ private:
 
 	void OnSystemVMCompiled(UNiagaraSystem* InSystem);
 
+	/** Reads every system and emitter script's status from its last compile. */
+	void RefreshCompileStatusFromScripts(UNiagaraSystem& InSystem);
+
 	FORCEINLINE UNiagaraSystem* GetSystem() const
 	{
 		if (const TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = SystemViewModelWeak.Pin())

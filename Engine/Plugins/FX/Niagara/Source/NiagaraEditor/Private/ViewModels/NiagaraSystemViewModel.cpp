@@ -235,7 +235,7 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 	PreviewMovieViewModel = MakeShared<FNiagaraPreviewMovieViewModel>();
 	PreviewMovieViewModel->Initialize();
 	
-	bSupportCompileForEdit = !bIsForDataProcessingOnly && (EditMode == ENiagaraSystemViewModelEditMode::SystemAsset || EditMode == ENiagaraSystemViewModelEditMode::EmitterAsset);
+	bSupportCompileForEdit = !bIsForDataProcessingOnly && !InOptions.bSkipCompileAndResetOnInitialize && (EditMode == ENiagaraSystemViewModelEditMode::SystemAsset || EditMode == ENiagaraSystemViewModelEditMode::EmitterAsset);
 	bIsCompileForEdit = false;
 	if (bSupportCompileForEdit)
 	{
@@ -269,7 +269,10 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 		}
 	});
 	
-	RefreshAll();
+	{
+		TGuardValue<bool> SuppressRefreshSideEffects(bSuppressRefreshCompileAndReset, InOptions.bSkipCompileAndResetOnInitialize);
+		RefreshAll();
+	}
 	AddSystemEventHandlers();
 	UE::Niagara::AssetOperations::OnGraphChanged().AddSP(this, &FNiagaraSystemViewModel::GraphChanged);
 	UE::Niagara::AssetOperations::OnModuleRemoved().AddSP(this, &FNiagaraSystemViewModel::OnModuleRemoved);
