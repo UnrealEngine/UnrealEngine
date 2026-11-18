@@ -455,9 +455,14 @@ void FVerseTask::Await(verse::FExecutionContext ExecContext, AUTORTFM_IMPLICIT_E
 #endif
 
 	ExecContext.GetContext().EnterVM([&] {
-		_Task->Await(ExecContext.GetContext(), [F = Forward<TFunc>(F)](Verse::FAccessContext Context, Verse::VTask* Task) {
+		Verse::FOpResult::EKind AwaitResult = _Task->Await(ExecContext.GetContext(), [F = Forward<TFunc>(F)](Verse::FAccessContext Context, Verse::VTask* Task) {
 			F(FVerseTask(Context, Task));
 		});
+		if (AwaitResult == Verse::FOpResult::Error)
+		{
+			// Returning from Open resumes AutoRTFM unwinding.
+			return;
+		}
 	});
 }
 
@@ -532,7 +537,13 @@ FVerseResult TVerseCall<TResult>::Return(verse::FExecutionContext ExecContext, T
 
 			if (_Task->bRunning)
 			{
-				_Task->ExecNativeDefer(Context);
+				Verse::FOpResult::EKind DeferResult = _Task->ExecNativeDefer(Context);
+				if (DeferResult == Verse::FOpResult::Error)
+				{
+					Result.Kind = FVerseResult::Error;
+					return;
+				}
+
 				Result = {FVerseResult::Resume, Argument};
 				return;
 			}
@@ -563,7 +574,13 @@ FVerseResult TVerseCall<TResult>::Return(verse::FExecutionContext ExecContext) c
 
 			if (_Task->bRunning)
 			{
-				_Task->ExecNativeDefer(Context);
+				Verse::FOpResult::EKind DeferResult = _Task->ExecNativeDefer(Context);
+				if (DeferResult == Verse::FOpResult::Error)
+				{
+					Result.Kind = FVerseResult::Error;
+					return;
+				}
+
 				Result = {FVerseResult::Resume, Argument};
 				return;
 			}

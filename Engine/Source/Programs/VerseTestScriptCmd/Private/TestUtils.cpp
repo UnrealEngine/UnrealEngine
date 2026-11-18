@@ -94,6 +94,14 @@ FVerseResult TestUtils::SuspendThenRetryOnCancel(TVerseCall<void> Call)
     return Call.Suspend(ExecContext);
 }
 
+void TestUtils::AwaitThenRetry(FVerseTask Task)
+{
+    Task.Await(FExecutionContext::GetActiveContext(), [](FVerseTask) {
+        static bool bDoRetry = true;
+        CauseAutoRTFMRetryTransactionOnce(bDoRetry);
+    });
+}
+
 TNonNullPtr<verse::autortfm_some_class> TestUtils::MakeAutoRTFMObject() { return NewObject<autortfm_some_class>(); }
 
 int64 TestUtils::GetAndSetNativeStatic(int64 I)

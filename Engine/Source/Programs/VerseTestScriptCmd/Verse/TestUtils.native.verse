@@ -1,5 +1,6 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
+using { /Verse.org/Concurrency }
 using { /Verse.org/Native }
 
 # Utility functionality used in VerseTestScriptCmd
@@ -32,6 +33,10 @@ TestUtils<public> := module:
     # Suspend forever, with a native defer that behaves like `CauseAutoRTFMRetryTransaction` when
     # the calling task is canceled.
     SuspendThenRetryOnCancel<native><public>()<suspends>:void
+
+    # Register a native `Await` on `Task` that behaves like `CauseAutoRTFMRetryTransaction` when
+    # `Task` completes, or immediately if it has already completed.
+    AwaitThenRetry<native><public>(Task:task(t) where t:type)<transacts>:void
 
     # Invoke a <decides> script function passed into a native function and returns true if it succeeds
     InvokeDecides<native><public>(Decide(Arg:int)<computes><decides>:void, Arg:int):logic

@@ -1540,7 +1540,6 @@ assert:
     if (IsAutoRTFMEnabled[]):
         spawn{TestCancelChildrenRetry()}
 
-verse_vm_todo{
 # Cascading aborts and retries from native defers during task cancellation should end cancellation early.
 TestCancelChildrenNativeDeferRetryTask(Go:event())<suspends>:void =
     E := event(){}
@@ -1569,7 +1568,34 @@ TestCancelChildrenNativeDeferRetry()<suspends>:void =
 assert:
     if (IsAutoRTFMEnabled[]):
         spawn{TestCancelChildrenNativeDeferRetry()}
-} #verse_vm_todo
+
+# BPVM: a native `Await` on an already-completed task runs in the open, and retrying from it repeats forever.
+verse_vm_only{
+# Cascading aborts and retries from native awaits should propagate out of task completion and `Await`.
+TestNativeAwaitRetry()<suspends>:void =
+    Go := event(){}
+    Task := spawn{Go.Await()}
+
+    # Pending: the native await runs when the task completes.
+    TestUtils.AwaitThenRetry(Task)
+
+    # Commit the native await.
+    NextTick()
+
+    # Complete the task, which runs the native await, triggering the retry.
+    Go.Signal()
+    Task.Completed[] or Err("Task did not complete")
+
+    # Commit, so the native await's retry flag is reset.
+    NextTick()
+
+    # Completed: the native await runs immediately, triggering the retry.
+    TestUtils.AwaitThenRetry(Task)
+
+assert:
+    if (IsAutoRTFMEnabled[]):
+        spawn{TestNativeAwaitRetry()}
+} #verse_vm_only
 
 # Cascading aborts and retries during task cancellation should end Cancel early.
 

@@ -366,11 +366,11 @@ int64 VTask::GetNumChildrenRecursively() const
 	return Num;
 }
 
-void VTask::Await(FAllocationContext Context, VTaskNativeHook& Hook)
+FOpResult::EKind VTask::Await(FAllocationContext Context, VTaskNativeHook& Hook)
 {
 	if (Completed())
 	{
-		Hook.InvokeTransactionally(Context, this);
+		return Hook.InvokeTransactionally(Context, this);
 	}
 	else
 	{
@@ -384,27 +384,38 @@ void VTask::Await(FAllocationContext Context, VTaskNativeHook& Hook)
 			NativeAwaitsHead.SetTransactionally(Context, &Hook);
 		}
 	}
+	return FOpResult::Return;
 }
 
-void VTask::ExecNativeDefer(FAllocationContext Context)
+FOpResult::EKind VTask::ExecNativeDefer(FAllocationContext Context)
 {
 	while (NativeDefers)
 	{
 		VTaskNativeHook& Hook = *NativeDefers;
 		NativeDefers.SetTransactionally(Context, Hook.Next.Get());
-		Hook.InvokeTransactionally(Context, this);
+		FOpResult::EKind HookResult = Hook.InvokeTransactionally(Context, this);
+		if (HookResult == FOpResult::Error)
+		{
+			return FOpResult::Error;
+		}
 	}
+	return FOpResult::Return;
 }
 
-void VTask::ExecNativeAwaits(FAllocationContext Context)
+FOpResult::EKind VTask::ExecNativeAwaits(FAllocationContext Context)
 {
 	while (NativeAwaitsHead)
 	{
 		VTaskNativeHook& Hook = *NativeAwaitsHead;
 		NativeAwaitsHead.SetTransactionally(Context, Hook.Next.Get());
-		Hook.InvokeTransactionally(Context, this);
+		FOpResult::EKind HookResult = Hook.InvokeTransactionally(Context, this);
+		if (HookResult == FOpResult::Error)
+		{
+			return FOpResult::Error;
+		}
 	}
 	NativeAwaitsTail.ResetTransactionally();
+	return FOpResult::Return;
 }
 
 namespace

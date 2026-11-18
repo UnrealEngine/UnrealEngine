@@ -217,17 +217,15 @@ struct AUTORTFM_DISABLE VTask : VValueObject
 		NativeDefers.ResetTransactionally();
 	}
 
-	template <
-		typename FunctorType
-			UE_REQUIRES(
-				!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAccessContext, VTask*>)>
-	void Await(FRunningContext Context, AUTORTFM_IMPLICIT_ENABLE FunctorType&& Func)
+	template <typename FunctorType>
+		requires(!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAccessContext, VTask*>)
+	FOpResult::EKind Await(FRunningContext Context, AUTORTFM_IMPLICIT_ENABLE FunctorType&& Func)
 	{
-		Await(Context, VTaskNativeHook::New(Context, Func));
+		return Await(Context, VTaskNativeHook::New(Context, Func));
 	}
 
-	COREUOBJECT_API void ExecNativeDefer(FAllocationContext);
-	COREUOBJECT_API void ExecNativeAwaits(FAllocationContext);
+	COREUOBJECT_API FOpResult::EKind ExecNativeDefer(FAllocationContext);
+	COREUOBJECT_API FOpResult::EKind ExecNativeAwaits(FAllocationContext);
 
 	struct FCallerSpec
 	{
@@ -252,7 +250,7 @@ private:
 
 	COREUOBJECT_API VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VHeapFrame* InRootFrame);
 
-	COREUOBJECT_API void Await(FAllocationContext Context, VTaskNativeHook& Hook);
+	COREUOBJECT_API FOpResult::EKind Await(FAllocationContext Context, VTaskNativeHook& Hook);
 
 	COREUOBJECT_API void TerminateRecursively(FAllocationContext Context);
 };

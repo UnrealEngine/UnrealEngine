@@ -1446,8 +1446,7 @@ class AUTORTFM_DISABLE FInterpreter
 				FOpResult::EKind CancelResult = Task->CancelChildren(Context);
 				if (CancelResult == FOpResult::Return)
 				{
-					BeginUnwind(NextPC);
-					return FOpResult::Return;
+					return BeginUnwind(NextPC);
 				}
 				if (CancelResult == FOpResult::Error)
 				{
@@ -1465,8 +1464,7 @@ class AUTORTFM_DISABLE FInterpreter
 					if (CancelResult == FOpResult::Return)
 					{
 						Task->Resume(Context);
-						BeginUnwind(NextPC);
-						return FOpResult::Return;
+						return BeginUnwind(NextPC);
 					}
 					if (CancelResult == FOpResult::Error)
 					{
@@ -1502,12 +1500,17 @@ class AUTORTFM_DISABLE FInterpreter
 
 	// Jump from PC to its associated unwind label, in the current function or some transitive caller.
 	// There must always be some unwind label, because unwinding always terminates at EndTask.
-	void BeginUnwind(FOp* PC)
+	// Returns FOpResult::Error if a native defer aborted the transaction.
+	FOpResult::EKind BeginUnwind(FOp* PC)
 	{
 		V_DIE_UNLESS(Task->bRunning);
 
 		Task->SetPhaseTransactionally(VTask::EPhase::CancelUnwind);
-		Task->ExecNativeDefer(Context);
+		FOpResult::EKind DeferResult = Task->ExecNativeDefer(Context);
+		if (DeferResult == FOpResult::Error)
+		{
+			return FOpResult::Error;
+		}
 
 		for (VFrame* Frame = State.Frame; Frame != nullptr; PC = Frame->CallerPC, Frame = Frame->CallerFrame)
 		{
@@ -1522,7 +1525,7 @@ class AUTORTFM_DISABLE FInterpreter
 				if (Offset <= UnwindEdge->End)
 				{
 					State = FExecutionState(UnwindEdge->OnUnwind.GetLabeledPC(), Frame);
-					return;
+					return FOpResult::Return;
 				}
 			}
 		}
@@ -5967,7 +5970,11 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 		}
 
-		Task->ExecNativeAwaits(Context);
+		FOpResult::EKind AwaitsResult = Task->ExecNativeAwaits(Context);
+		if (AwaitsResult == FOpResult::Error)
+		{
+			return FOpResult::Error;
+		}
 		Task->Suspend(Context);
 		Task->RemoveFromTaskGroup(Context);
 		Task->DetachTransactionally(Context);
@@ -6019,7 +6026,11 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 
 			ResumeAwaiter(Awaiter);
-			Task->ExecNativeDefer(Context);
+			FOpResult::EKind DeferResult = Task->ExecNativeDefer(Context);
+			if (DeferResult == FOpResult::Error)
+			{
+				return FOpResult::Error;
+			}
 			if (DefReturnSlotTrailed(GetTrailFor(Op), Task->ResumeSlot, Result) != ECompares::Eq)
 			{
 				V_DIE("Failed unifying the result of `Await` or `Cancel`");
@@ -6261,7 +6272,11 @@ class AUTORTFM_DISABLE FInterpreter
 
 	BEGIN_OP_CASE(ResumeUnwind)
 	{
-		BeginUnwind(NextPC);
+		FOpResult::EKind UnwindResult = BeginUnwind(NextPC);
+		if (UnwindResult == FOpResult::Error)
+		{
+			return FOpResult::Error;
+		}
 		NextPC = State.PC;
 	}
 	END_OP_CASE(ResumeUnwind)
@@ -6931,7 +6946,11 @@ public:
 			&Task,
 			NativeFrame->BatchedRefs);
 
-		Task.ExecNativeDefer(Context);
+		FOpResult::EKind DeferResult = Task.ExecNativeDefer(Context);
+		if (DeferResult == FOpResult::Error)
+		{
+			return FOpResult::Error;
+		}
 
 		bool bExecute = true;
 		switch (Interpreter.DefReturnSlotTrailed(Interpreter.FailureContext()->Trail, Task.ResumeSlot, ResumeArgument))
@@ -6992,7 +7011,11 @@ public:
 			&Task,
 			NativeFrame->BatchedRefs);
 
-		Interpreter.BeginUnwind(Interpreter.State.PC);
+		FOpResult::EKind UnwindResult = Interpreter.BeginUnwind(Interpreter.State.PC);
+		if (UnwindResult == FOpResult::Error)
+		{
+			return FOpResult::Error;
+		}
 		FOpResult::EKind Result = Interpreter.Execute(Context.GetStackPointer());
 
 		NativeFrame->EffectToken = Interpreter.EffectToken.Get(Context);

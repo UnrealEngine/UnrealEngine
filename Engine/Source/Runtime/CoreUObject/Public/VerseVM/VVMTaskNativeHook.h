@@ -4,10 +4,9 @@
 
 #include "AutoRTFM.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-
-#include "AutoRTFM/Defines.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
+#include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
@@ -30,9 +29,9 @@ struct AUTORTFM_DISABLE VTaskNativeHook : VCell
 	{
 		Invoker(Context, this, Task);
 	}
-	void InvokeTransactionally(FAllocationContext Context, VTask* Task)
+	FOpResult::EKind InvokeTransactionally(FAllocationContext Context, VTask* Task)
 	{
-		TransactionalInvoker(Context, this, Task);
+		return TransactionalInvoker(Context, this, Task);
 	}
 
 	// WARNING 1: The destructor of the lambda passed in must be thread safe since it can be invoked on the GC thread
@@ -46,13 +45,13 @@ struct AUTORTFM_DISABLE VTaskNativeHook : VCell
 	static VTaskNativeHook& NewOpen(FAllocationContext Context, AUTORTFM_IMPLICIT_DISABLE FunctorType&& Func);
 
 protected:
-	using InvokerType = void (*)(FAllocationContext, VTaskNativeHook*, VTask*);
+	using InvokerType = FOpResult::EKind (*)(FAllocationContext, VTaskNativeHook*, VTask*);
 	using DestructorType = void (*)(VTaskNativeHook*);
 
 	VTaskNativeHook(FAllocationContext Context)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
-		, Invoker([](FAllocationContext, VTaskNativeHook*, VTask*) { VERSE_UNREACHABLE(); })
-		, TransactionalInvoker([](FAllocationContext, VTaskNativeHook*, VTask*) { VERSE_UNREACHABLE(); })
+		, Invoker([](FAllocationContext, VTaskNativeHook*, VTask*) -> FOpResult::EKind { VERSE_UNREACHABLE(); })
+		, TransactionalInvoker([](FAllocationContext, VTaskNativeHook*, VTask*) -> FOpResult::EKind { VERSE_UNREACHABLE(); })
 		, Destructor([](VTaskNativeHook*) {})
 	{
 	}
@@ -86,17 +85,25 @@ struct TTaskNativeHook : VTaskNativeHook
 		Destructor = DestructorImpl;
 	}
 
-	static void InvokerImpl(FAllocationContext Context, VTaskNativeHook* InThis, VTask* Task)
+	static FOpResult::EKind InvokerImpl(FAllocationContext Context, VTaskNativeHook* InThis, VTask* Task)
 	{
 		TTaskNativeHook* This = static_cast<TTaskNativeHook*>(InThis);
 		This->Func.GetValue()(Context, Task);
 		This->Func.Reset();
+		return FOpResult::Return;
 	}
 
-	AUTORTFM_DISABLE static void TransactionalInvokerImpl(FAllocationContext Context, VTaskNativeHook* This, VTask* Task)
+	AUTORTFM_DISABLE static FOpResult::EKind TransactionalInvokerImpl(FAllocationContext Context, VTaskNativeHook* This, VTask* Task)
 	{
-		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] { InvokerImpl(Context, This, Task); });
-		V_DIE_UNLESS(Status == AutoRTFM::ETransactionStatus::Executing);
+		FOpResult Result = Context.Close([&] { InvokerImpl(Context, This, Task); });
+		if (Result.IsError())
+		{
+			return FOpResult::Error;
+		}
+
+		// Native awaits and defers should only use cascading aborts.
+		V_DIE_UNLESS(Result.IsReturn());
+		return FOpResult::Return;
 	}
 
 	static void DestructorImpl(VTaskNativeHook* This)
