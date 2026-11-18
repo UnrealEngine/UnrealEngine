@@ -73,4 +73,7 @@ private:
 };
 
 	APlayerController* GetPlaybackController(const UObject* PlaybackContext);
+
+	// Opt-in behavior, gated on Sequencer.CameraCutPerPlayerController: each player controller gets the camera cuts of the sequences it owns
+	bool ShouldApplyCameraCutsPerPlayerController();
 }  // namespace UE::MovieScene

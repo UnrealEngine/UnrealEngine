@@ -412,6 +412,45 @@ void UMovieSceneCameraCutTrackInstance::OnAnimate()
 {
 	using namespace UE::MovieScene;
 
+	if (!ShouldApplyCameraCutsPerPlayerController())
+	{
+		AnimateCameraCuts(TOptional<const APlayerController*>(), CameraCutCache);
+		return;
+	}
+
+	// Opt-in behavior, gated on Sequencer.CameraCutPerPlayerController: each player controller gets the camera cut of its own sequences
+	UMovieSceneEntitySystemLinker* Linker = GetLinker();
+	const FInstanceRegistry* InstanceRegistry = Linker ? Linker->GetInstanceRegistry() : nullptr;
+	if (InstanceRegistry == nullptr)
+	{
+		return;
+	}
+
+	for (auto It = PlaybackControllerCameraCutCaches.CreateIterator(); It; ++It)
+	{
+		if (It.Key().IsStale())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	TArray<const APlayerController*, TInlineAllocator<4>> PlaybackControllers;
+
+	for (const FCameraCutInputInfo& InputInfo : SortedInputInfos)
+	{
+		PlaybackControllers.AddUnique(GetPlaybackController(InstanceRegistry->GetInstance(InputInfo.Input.InstanceHandle).GetSharedPlaybackState()->GetPlaybackContext()));
+	}
+
+	for (const APlayerController* PlaybackController : PlaybackControllers)
+	{
+		AnimateCameraCuts(PlaybackController, PlaybackControllerCameraCutCaches.FindOrAdd(PlaybackController));
+	}
+}
+
+void UMovieSceneCameraCutTrackInstance::AnimateCameraCuts(TOptional<const APlayerController*> OnlyPlaybackController, FCameraCutCache& Cache)
+{
+	using namespace UE::MovieScene;
+
 	// Gather active camera cuts, and triage pre-rolls from actual cuts.
 	TArray<FPreRollCameraCut> CameraCutPreRolls;
 	TArray<FBlendedCameraCut> CameraCutParams;
@@ -419,9 +458,19 @@ void UMovieSceneCameraCutTrackInstance::OnAnimate()
 	UMovieSceneEntitySystemLinker* Linker = GetLinker();
 	const FInstanceRegistry* InstanceRegistry = Linker->GetInstanceRegistry();
 
+	auto IsForOtherController = [&OnlyPlaybackController, InstanceRegistry](const FMovieSceneTrackInstanceInput& Input)
+	{
+		return OnlyPlaybackController.IsSet() && GetPlaybackController(InstanceRegistry->GetInstance(Input.InstanceHandle).GetSharedPlaybackState()->GetPlaybackContext()) != OnlyPlaybackController.GetValue();
+	};
+
 	for (const FCameraCutInputInfo& InputInfo : SortedInputInfos)
 	{
 		const FMovieSceneTrackInstanceInput& Input = InputInfo.Input;
+		if (IsForOtherController(Input))
+		{
+			continue;
+		}
+
 		const FSequenceInstance& SequenceInstance = InstanceRegistry->GetInstance(Input.InstanceHandle);
 		const FSequenceInstance& RootSequenceInstance = InstanceRegistry->GetInstance(SequenceInstance.GetRootInstanceHandle());
 		const FMovieSceneContext& Context = SequenceInstance.GetContext();
@@ -513,7 +562,7 @@ void UMovieSceneCameraCutTrackInstance::OnAnimate()
 		}
 	}
 
-	FCameraCutAnimator Animator(CameraCutCache);
+	FCameraCutAnimator Animator(Cache);
 #if WITH_EDITOR
 	Animator.SetViewportPreviewer(ViewportPreviewer.Get());
 #endif
@@ -623,7 +672,10 @@ void UMovieSceneCameraCutTrackInstance::OnAnimate()
 	// Mark all existing inputs as not needing to have their pre-animated state saved anymore.
 	for (FCameraCutInputInfo& InputInfo : SortedInputInfos)
 	{
-		InputInfo.bSavePreAnimatedValue = false;
+		if (!IsForOtherController(InputInfo.Input))
+		{
+			InputInfo.bSavePreAnimatedValue = false;
+		}
 	}
 }
 

@@ -29,6 +29,24 @@ FAutoConsoleVariableRef CVarCameraCutSetViewTargetThroughPlayerController(
 	TEXT("When true (default), camera cut tracks will call SetViewTarget on the affected player controller instead of that controller's camera manager.\n")
 );
 
+static bool bCameraCutPerPlayerController = false;
+FAutoConsoleVariableRef CVarCameraCutPerPlayerController(TEXT("Sequencer.CameraCutPerPlayerController"), bCameraCutPerPlayerController, TEXT("When true, camera cuts are picked and applied separately for each player controller that owns playing sequences, so each split screen player sees the camera cuts of their own sequences and gets their own camera back afterwards.\n"));
+
+bool ShouldApplyCameraCutsPerPlayerController()
+{
+	return bCameraCutPerPlayerController;
+}
+
+static uint8 GetPreAnimatedCameraCutKey(const UObject* PlaybackContext)
+{
+	const APlayerController* PC = bCameraCutPerPlayerController ? GetPlaybackController(PlaybackContext) : nullptr;
+	const ULocalPlayer* LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
+	const UGameInstance* GameInstance = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+	const int32 LocalPlayerIndex = GameInstance ? GameInstance->GetLocalPlayers().IndexOfByKey(LocalPlayer) : INDEX_NONE;
+
+	return LocalPlayerIndex > 0 ? static_cast<uint8>(LocalPlayerIndex) : 0;
+}
+
 APlayerController* GetPlaybackController(const UObject* PlaybackContext)
 {
 	UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
@@ -216,11 +234,11 @@ void FCameraCutGameHandler::ForcePreAnimatedValueRestore(
 	Params.Linker = Linker;
 	Params.TerminalInstanceHandle = SequenceInstance.GetRootInstanceHandle();
 
-	FPreAnimatedStorageIndex StorageIndex = PreAnimatedStorage->FindStorageIndex(0);
+	FPreAnimatedStorageIndex StorageIndex = PreAnimatedStorage->FindStorageIndex(GetPreAnimatedCameraCutKey(SequenceInstance.GetSharedPlaybackState()->GetPlaybackContext()));
 	if (StorageIndex.IsValid())
 	{		
 		PreAnimatedStorage->RestorePreAnimatedStateStorage(
-				(uint8)0,  // See comment below
+				StorageIndex,
 				EPreAnimatedStorageRequirement::Transient, 
 				EPreAnimatedStorageRequirement::Persistent,
 				Params);
@@ -235,7 +253,7 @@ void FCameraCutGameHandler::CachePreAnimatedValue(
 
 	UObject* PlaybackContext = SequenceInstance.GetSharedPlaybackState()->GetPlaybackContext();
 	PreAnimatedStorage->CachePreAnimatedValue(
-			(uint8)0,  // Later this can be an index for split-screen player
+			GetPreAnimatedCameraCutKey(PlaybackContext),
 			[PlaybackContext](uint8 InKey) { return FPreAnimatedCameraCutTraits::CachePreAnimatedValue(PlaybackContext, InKey); },
 			EPreAnimatedCaptureSourceTracking::AlwaysCache);
 }
@@ -311,7 +329,7 @@ void FCameraCutGameHandler::SetCameraCut(
 	if (CameraObject == nullptr)
 	{
 		TSharedPtr<FPreAnimatedCameraCutStorage> PreAnimatedStorage = Linker->PreAnimatedState.FindStorage(FPreAnimatedCameraCutStorage::StorageID);
-		FPreAnimatedStorageIndex StorageIndex = PreAnimatedStorage ? PreAnimatedStorage->FindStorageIndex(0) : FPreAnimatedStorageIndex();
+		FPreAnimatedStorageIndex StorageIndex = PreAnimatedStorage ? PreAnimatedStorage->FindStorageIndex(GetPreAnimatedCameraCutKey(PlaybackContext)) : FPreAnimatedStorageIndex();
 		if (ensureMsgf(StorageIndex.IsValid(), TEXT("Blending camera back to gameplay but can't find pre-animated camera info!")))
 		{
 			FPreAnimatedCameraCutState CachedValue = PreAnimatedStorage->GetCachedValue(StorageIndex);

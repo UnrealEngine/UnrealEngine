@@ -11,6 +11,7 @@
 
 #define UE_API MOVIESCENETRACKS_API
 
+class APlayerController;
 class IMovieScenePlayer;
 class UMovieSceneCameraCutSection;
 
@@ -85,7 +86,13 @@ private:
 		bool bSavePreAnimatedValue = false;
 	};
 
+	// Picks and applies the camera cut of the sequences played for the given controller, or of every sequence when no controller is given
+	void AnimateCameraCuts(TOptional<const APlayerController*> OnlyPlaybackController, FCameraCutCache& Cache);
+
 	FCameraCutCache CameraCutCache;
+
+	// One cache per player controller, used instead of CameraCutCache when camera cuts are applied per player controller
+	TMap<TWeakObjectPtr<const APlayerController>, FCameraCutCache, FDefaultSetAllocator, TWeakObjectPtrMapKeyFuncs<TWeakObjectPtr<const APlayerController>, FCameraCutCache>> PlaybackControllerCameraCutCaches;
 	TArray<FCameraCutInputInfo> SortedInputInfos;
 
 #if WITH_EDITOR
