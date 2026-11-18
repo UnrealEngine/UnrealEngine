@@ -160,7 +160,14 @@ FText UE::EntityEditor::AccessSpecifier::DescribeAccessDenial(
 
 	if (const IVerseAccessSpecifierProvider* Provider = Private::GetProvider())
 	{
-		return Provider->DescribeDenial(Storage, Decision.Denial);
+		FText Reason = Provider->DescribeDenial(Storage, Decision.Denial);
+		if (Decision.Denial.AncestorRow == InvalidRowHandle)
+		{
+			return Reason;
+		}
+
+		// The reason is about the ancestor's field, not the target's
+		return FText::Format(LOCTEXT("DeniedByAncestor", "An ancestor is hidden: {0}"), MoveTemp(Reason));
 	}
 
 	// Without a provider, only CanInheritClassFromScope's own <final> check denies.
@@ -384,11 +391,13 @@ UE::Editor::DataStorage::FVerseAccessDecision UE::EntityEditor::AccessSpecifier:
 		const FVerseAccessResult AncestorResult = Provider->CanRead(Storage, AncestorScopeVerseRow, AncestorFieldRow);
 		if (AncestorResult.HasError())
 		{
-			return FVerseAccessDecision{ .Denial = FVerseAccessDenial{ .SubjectRow = AncestorFieldRow } };
+			return FVerseAccessDecision{ .Denial = FVerseAccessDenial{ .SubjectRow = AncestorFieldRow, .AncestorRow = Ancestor } };
 		}
 		if (!AncestorResult.GetValue().bAllowed)
 		{
-			return AncestorResult.GetValue();
+			FVerseAccessDecision AncestorDecision = AncestorResult.GetValue();
+			AncestorDecision.Denial.AncestorRow = Ancestor;
+			return AncestorDecision;
 		}
 	}
 

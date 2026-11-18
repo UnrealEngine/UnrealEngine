@@ -248,6 +248,16 @@ namespace
 		return FText::GetEmpty();
 	}
 
+	// "'Field' is declared in 'DeclaringClass', which is only accessible <Scope>.", or a plain refusal when Scope is empty.
+	FText FormatDeclaredInDenial(const FText& Field, const FText& DeclaringClass, const FText& Scope)
+	{
+		return Scope.IsEmpty()
+			? FText::Format(LOCTEXT("DeclaredInDeniedHere", "'{0}' is declared in '{1}',\nwhich is not accessible from here."),
+				Field, DeclaringClass)
+			: FText::Format(LOCTEXT("DeclaredInDenied", "'{0}' is declared in '{1}',\nwhich is only accessible {2}."),
+				Field, DeclaringClass, Scope);
+	}
+
 } // namespace
 
 UTedsVersePathRegistryFactory::FAccessProviderImpl::FAccessProviderImpl(const FInit& Init)
@@ -553,11 +563,15 @@ FText UTedsVersePathRegistryFactory::FAccessProviderImpl::DescribeDenial(ICorePr
 					? FText::Format(LOCTEXT("InheritDeniedHere", "'{0}' cannot be inherited from here."), Subject)
 					: FText::Format(LOCTEXT("InheritDenied", "'{0}' can only be inherited {1}."), Subject, Scope);
 			}
-			return FormatVerbDenial(Denial.Verb, Subject, Scope);
+			return Denial.DeclaredFieldRow != InvalidRowHandle
+				? FormatDeclaredInDenial(GetSubjectLabel(Storage, Denial.DeclaredFieldRow, VersePathChildOfRelation), Subject, Scope)
+				: FormatVerbDenial(Denial.Verb, Subject, Scope);
 		}
 
 	case EVerseAccessDenial::Unspecified:
-		return FormatVerbDenial(Denial.Verb, Subject, FText::GetEmpty());
+		return Denial.DeclaredFieldRow != InvalidRowHandle
+			? FormatDeclaredInDenial(GetSubjectLabel(Storage, Denial.DeclaredFieldRow, VersePathChildOfRelation), Subject, FText::GetEmpty())
+			: FormatVerbDenial(Denial.Verb, Subject, FText::GetEmpty());
 
 	default:
 		ensureMsgf(false, TEXT("DescribeDenial: unhandled EVerseAccessDenial %d."), static_cast<int32>(Denial.Reason));
@@ -792,6 +806,11 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 		if (TOptional<FVerseAccessDenial> DeclaringClassDenial =
 			CheckVprRowAccess(Storage, ScopeVersePathRow, DeclaringClassVersePathRow, EAccessVerb::Read))
 		{
+			// Record the field when its own class hides it, so the denial names both. Denials from something enclosing the class are left as is.
+			if (DeclaringClassDenial->SubjectRow == DeclaringClassVersePathRow)
+			{
+				DeclaringClassDenial->DeclaredFieldRow = FieldRow;
+			}
 			return DeclaringClassDenial;
 		}
 	}

@@ -96,6 +96,12 @@ namespace UE::Editor::DataStorage
 
 		/** The class that declares SubjectRow, when SubjectRow is a Field row. */
 		RowHandle DeclaringClassRow = InvalidRowHandle;
+
+		/** The field that was asked about, when SubjectRow is the class that declares it. */
+		RowHandle DeclaredFieldRow = InvalidRowHandle;
+		
+		/** The ancestor whose field hides the target, when the target's own field doesn't. */
+		RowHandle AncestorRow = InvalidRowHandle;
 	};
 
 	/** The answer to an access query. */
