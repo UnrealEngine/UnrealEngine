@@ -72,6 +72,8 @@
 #include "Styling/AppStyle.h"
 #include "Engine/Blueprint.h"
 #include "Engine/Engine.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ToolMenus.h"
@@ -4536,7 +4538,29 @@ void FPythonScriptPlugin::OnPreGarbageCollect()
 
 void FPythonScriptPlugin::OnPrepareToCleanseEditorObject(UObject* InObject)
 {
-	FPyReferenceCollector::Get().PurgeUnrealObjectReferences(InObject, true);
+	TArray<const UObject*, TInlineAllocator<2>> ObjectsToPurge;
+	ObjectsToPurge.Add(InObject);
+
+	// A world's package is its outer, not one of its inner objects, so a Python reference to the package would otherwise keep it
+	// alive and fail the editor's world leak check. That includes the argument of the script call replacing the level
+	// (eg, unload_packages or reload_packages on the open level), which the script can't release before the call.
+	// The editor cleanses a world or level right before unloading it, so when that world is its package's main asset,
+	// the package is about to be unloaded too.
+	const UWorld* World = Cast<UWorld>(InObject);
+	if (const ULevel* Level = Cast<ULevel>(InObject))
+	{
+		World = Level->GetTypedOuter<UWorld>();
+	}
+	if (World)
+	{
+		UPackage* WorldPackage = World->GetPackage();
+		if (WorldPackage && UWorld::FindWorldInPackage(WorldPackage) == World)
+		{
+			ObjectsToPurge.Add(WorldPackage);
+		}
+	}
+
+	FPyReferenceCollector::Get().PurgeUnrealObjectReferences(ObjectsToPurge, /*bIncludeInnerObjects*/true);
 }
 
 void FPythonScriptPlugin::OnPIEEnd(const bool bIsSimulating)
