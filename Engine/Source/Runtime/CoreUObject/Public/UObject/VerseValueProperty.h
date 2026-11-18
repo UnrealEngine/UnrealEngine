@@ -3,6 +3,7 @@
 #pragma once
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "Async/Mutex.h"
 #include "HAL/Platform.h"
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMValue.h"
@@ -113,6 +114,7 @@ class FVRestValueProperty : public TWriteBarrierProperty<Verse::VValue>
 	DECLARE_FIELD_API(FVRestValueProperty, TWriteBarrierProperty<Verse::VValue>, CASTCLASS_FVRestValueProperty, COREUOBJECT_API)
 
 	Verse::TWriteBarrier<Verse::VValue> Type;
+	mutable UE::FMutex LegacyPropertyMutex;
 	FProperty* LegacyProperty = nullptr;
 	// See CDataDefinition::IsNativeRepresentation for the meaning of this flag.
 	bool bNativeRepresentation = true;
@@ -196,7 +198,7 @@ class FVRestValueProperty : public TWriteBarrierProperty<Verse::VValue>
 	template <typename NativeType>
 	NativeType GetVersePropertyValue_InContainer(const void* Container) const;
 
-	COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FAllocationContext Context);
 	AUTORTFM_DISABLE void* AllocateAndInitializeLegacyValue(Verse::FAllocationContext Context);
 
 #if WITH_EDITORONLY_DATA
