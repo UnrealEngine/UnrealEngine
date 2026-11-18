@@ -474,9 +474,15 @@ IMPLEMENT_GLOBAL_SHADER(FVoxelAddIndirectBufferCS, "/Engine/Private/HairStrands/
 IMPLEMENT_GLOBAL_SHADER(FVoxelIndPageClearCS, "/Engine/Private/HairStrands/HairStrandsVoxelRasterCompute.usf", "VoxelIndPageClearCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FVoxelAdaptiveFeedbackCS, "/Engine/Private/HairStrands/HairStrandsVoxelRasterCompute.usf", "FeedbackCS", SF_Compute);
 
-inline FIntVector CeilToInt(const FVector& V)
+// PackVoxelNode stores 8 bits per axis. Clamped in double: huge bounds would overflow int32 and the dispatch limits, NaN gives 0
+static FIntVector GetPageIndexResolution(const FVector& MacroGroupSize, float PageWorldSize)
 {
-	return FIntVector(FMath::CeilToInt(V.X), FMath::CeilToInt(V.Y), FMath::CeilToInt(V.Z));
+	auto GetAxisResolution = [](double Resolution) -> int32
+	{
+		return Resolution > 0.0 ? int32(FMath::Min(FMath::CeilToDouble(Resolution), 255.0)) : 0;
+	};
+	const FVector Resolution = MacroGroupSize / PageWorldSize;
+	return FIntVector(GetAxisResolution(Resolution.X), GetAxisResolution(Resolution.Y), GetAxisResolution(Resolution.Z));
 }
 
 static void AddAllocateVoxelPagesPass(
@@ -529,7 +535,7 @@ static void AddAllocateVoxelPagesPass(
 
 		// Allocate enough pages to cover the AABB, where page (0,0,0) origin sit on MinAABB.
 		FVector MacroGroupSize = TranslatedMaxAABB - TranslatedMinAABB;
-		const FIntVector PageIndexResolution = CeilToInt(MacroGroupSize / CPUPageWorldSize);
+		const FIntVector PageIndexResolution = GetPageIndexResolution(MacroGroupSize, CPUPageWorldSize);
 		MacroGroupSize = FVector(PageIndexResolution) * CPUPageWorldSize;
 		TranslatedMaxAABB = MacroGroupSize + TranslatedMinAABB;
 

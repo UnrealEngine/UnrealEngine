@@ -3,26 +3,38 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Algo/AllOf.h"
+#include "CanvasTypes.h"
+#include "Components/ActorTestSpawner.h"
 #include "CQTest.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
+#include "EngineModule.h"
+#include "GameFramework/Actor.h"
 #include "GroomAsset.h"
 #include "GroomAssetCards.h"
 #include "GroomAssetMeshes.h"
 #include "GroomBindingAsset.h"
+#include "GroomComponent.h"
 #include "GroomResources.h"
 #include "GroomTestUtils.h"
 #include "HairStrandsInterface.h"
+#include "LegacyScreenPercentageDriver.h"
+#include "Misc/ScopedCVar.h"
+#include "RendererInterface.h"
+#include "RenderingThread.h"
 #include "RHIGlobals.h"
+#include "RHIShaderPlatform.h"
+#include "SceneView.h"
+#include "ShaderCompiler.h"
 #include "Tests/GroomGPUTestHooks.h"
+#include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace UE::Groom::Test
 {
-	/**
-	 * Without the SampleCount guard in InternalAddHairRBFInterpolationPass, a binding with no RBF samples binds an unallocated sample buffer (fatal).
-	 * Needs a GPU RHI: run without -nullrhi.
-	 */
+	/** Needs a GPU RHI: run without -nullrhi. */
 	TEST_CLASS_WITH_FLAGS(GPU, "Editor.Groom", GroomTestFlags)
 	{
 		TStrongObjectPtr<UGroomAsset> Groom;
@@ -53,7 +65,7 @@ namespace UE::Groom::Test
 				return true;
 			}
 			// Disabled geometry types never create their GPU resources
-			if (!IsHairStrandsEnabled(Type))
+			if (!IsHairStrandsEnabled(Type, GMaxRHIShaderPlatform))
 			{
 				TestRunner->AddWarning(TEXT("Skipped: geometry type disabled by r.HairStrands.Meshes/Cards"));
 				return true;
@@ -67,6 +79,7 @@ namespace UE::Groom::Test
 			return Floats.Num() > 0 && Algo::AllOf(Floats, [Value](float X) { return X == Value; });
 		}
 
+		/** Without the SampleCount guard in InternalAddHairRBFInterpolationPass, a binding with no RBF samples binds an unallocated sample buffer (fatal). */
 		UGroomBindingAsset* BuildZeroSampleBinding()
 		{
 			UGroomBindingAsset* BindingAsset = CreateBinding(Groom.Get(), Mesh.Get());
@@ -122,6 +135,90 @@ namespace UE::Groom::Test
 			ASSERT_THAT(IsTrue(RunCardsRBFPass(Groom.Get(), BindingAsset, 0, Previous, Current), TEXT("Cards LOD built")));
 			ASSERT_THAT(IsTrue(IsFilledWith(Current, RBFTestSeedValue), TEXT("Pose held")));
 			ASSERT_THAT(IsTrue(Previous == Current, TEXT("Previous pose updated")));
+		}
+
+		static void RenderTopDown(UWorld& World, UTextureRenderTarget2D& Target)
+		{
+			World.SendAllEndOfFrameUpdates();
+
+			FTextureRenderTargetResource* Resource = Target.GameThread_GetRenderTargetResource();
+			FEngineShowFlags ShowFlags(ESFIM_Game);
+			ShowFlags.SetHair(true);
+			FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(Resource, World.Scene, ShowFlags).SetTime(World.GetTime()).SetRealtimeUpdate(true));
+			ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, 1.0f));
+
+			const FIntPoint Size(Target.SizeX, Target.SizeY);
+			const FVector ViewOrigin(0.0, 0.0, 50.0);
+			FSceneViewInitOptions ViewInitOptions;
+			ViewInitOptions.SetViewRectangle(FIntRect(FIntPoint::ZeroValue, Size));
+			ViewInitOptions.ViewFamily = &ViewFamily;
+			ViewInitOptions.ViewOrigin = ViewOrigin;
+			ViewInitOptions.ViewRotationMatrix = FInverseRotationMatrix(FRotator(-90.0f, 0.0f, 0.0f)) * FMatrix(
+				FPlane(0, 0, 1, 0),
+				FPlane(1, 0, 0, 0),
+				FPlane(0, 1, 0, 0),
+				FPlane(0, 0, 0, 1));
+			ViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(FMath::DegreesToRadians(45.0f), float(Size.X), float(Size.Y), 1.0f);
+			ViewInitOptions.FOV = 90.0f;
+
+			FSceneView* View = new FSceneView(ViewInitOptions);
+			ViewFamily.Views.Add(View);
+			View->StartFinalPostprocessSettings(ViewOrigin);
+			View->EndFinalPostprocessSettings(ViewInitOptions);
+
+			FCanvas Canvas(Resource, nullptr, &World, World.GetShaderPlatform(), FCanvas::CDM_DeferDrawing, 1.0f);
+			GetRendererModule().BeginRenderingViewFamily(&Canvas, &ViewFamily);
+		}
+
+		/** Macro group bounds wider than the MarkValidPageIndex dispatch limit (~50 km at default page size) must not assert (UE-412820). */
+		TEST_METHOD(VoxelizationHugeBounds)
+		{
+			if (SkipWithoutGPU(EHairStrandsShaderType::Strands))
+			{
+				return;
+			}
+
+			FActorTestSpawner Spawner;
+			UWorld& World = Spawner.GetWorld();
+			World.BeginPlay();
+
+			TStrongObjectPtr<UTextureRenderTarget2D> Target(NewObject<UTextureRenderTarget2D>());
+			Target->InitCustomFormat(64, 64, PF_FloatRGBA, false);
+			Target->UpdateResourceImmediate(true);
+
+			AActor& Actor = Spawner.SpawnActor<AActor>();
+			UGroomComponent* GroomComponent = NewObject<UGroomComponent>(&Actor);
+			Actor.SetRootComponent(GroomComponent);
+			GroomComponent->SetGroomAsset(Groom.Get());
+			// Only X exceeds the limit, so the clamped page index buffer stays small. Centered: at 1e7 scale the view culls the groom.
+			GroomComponent->SetWorldScale3D(FVector(2.0e6, 1.0, 1.0));
+			GroomComponent->SetWorldLocation(FVector(-3.0e6, 0.0, 0.0));
+			GroomComponent->RegisterComponent();
+			ASSERT_THAT(IsTrue(GroomComponent->Bounds.BoxExtent.X > 2.6e6, TEXT("Bounds wider than the dispatch limit")));
+
+			// These CVars are read on the render thread without ECVF_RenderThreadSafe
+			FlushRenderingCommands();
+			const FScopedCVar<int32> VoxelizationCVar(TEXT("r.HairStrands.Voxelization"), 1, CVarTag);
+			ASSERT_THAT(IsTrue(HasCVarValue(TEXT("r.HairStrands.Voxelization"), 1), TEXT("Voxelization override applied")));
+			const FScopedCVar<float> AABBScaleCVar(TEXT("r.HairStrands.Voxelization.AABBScale"), 1.0f, CVarTag);
+
+			// The first frame requests the groom material shaders; hair is not drawn (nor voxelized) until they are compiled
+			World.Tick(LEVELTICK_All, 1.0f / 30.0f);
+			RenderTopDown(World, *Target);
+			FlushRenderingCommands();
+			GShaderCompilingManager->FinishAllCompilation();
+
+			for (const int32 GPUDriven : { 1, 0 })
+			{
+				const FScopedCVar<int32> GPUDrivenCVar(TEXT("r.HairStrands.Voxelization.GPUDriven"), GPUDriven, CVarTag);
+				ASSERT_THAT(IsTrue(HasCVarValue(TEXT("r.HairStrands.Voxelization.GPUDriven"), GPUDriven), TEXT("GPUDriven override applied")));
+				for (int32 Frame = 0; Frame < 3; ++Frame)
+				{
+					World.Tick(LEVELTICK_All, 1.0f / 30.0f);
+					RenderTopDown(World, *Target);
+				}
+				FlushRenderingCommands();
+			}
 		}
 	};
 }
