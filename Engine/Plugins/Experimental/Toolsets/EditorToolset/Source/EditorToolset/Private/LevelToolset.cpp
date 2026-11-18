@@ -21,6 +21,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetScriptingUtils.h"
 #include "Components/SceneComponent.h"
 #include "Containers/Ticker.h"
 #include "Components/SkyAtmosphereComponent.h"
@@ -35,6 +36,8 @@
 #include "LevelInstance/LevelInstanceActor.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
+#include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "StaticMeshEditorSubsystem.h"
 #include "StaticMeshEditorSubsystemHelpers.h"
 #include "Subsystems/EditorActorSubsystem.h"
@@ -45,12 +48,15 @@
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/StrongObjectPtr.h"
+#include "WorldPartition/ActorDescContainer.h"
 #include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/ActorDescContainerInstanceCollection.h"
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionActorDesc.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
+#include "WorldPartition/WorldPartitionActorDescUtils.h"
 
 namespace
 {
@@ -464,6 +470,7 @@ TArray<FName> ULevelToolset::GetToolsToHide_Implementation(const TScriptInterfac
 			GET_FUNCTION_NAME_CHECKED(ULevelToolset, UnloadLevelInstance),
 			GET_FUNCTION_NAME_CHECKED(ULevelToolset, IsLevelInstanceLoaded),
 			GET_FUNCTION_NAME_CHECKED(ULevelToolset, GetParentLevelInstance),
+			GET_FUNCTION_NAME_CHECKED(ULevelToolset, GetLevelInstanceLevel),
 		};
 	}
 	return {};
@@ -562,12 +569,44 @@ TArray<FActorDesc> ULevelToolset::FindActors(const FActorSearchFilter& Filter)
 		DataLayerPath = Asset->GetPathName();
 	}
 
+	if (!Filter.LevelPackage.IsEmpty())
+	{
+		if (Root || !Filter.Tag.IsEmpty() || !Filter.CollisionChannels.IsEmpty() || Filter.bLoadedOnly)
+		{
+			UKismetSystemLibrary::RaiseScriptError(
+				TEXT("LevelPackage can't be combined with Root, Tag, CollisionChannels or bLoadedOnly, which need loaded actors."));
+			return {};
+		}
+		// The path is resolved as LoadLevel resolves it, so object paths and content browser virtual paths name the
+		// same level, and a level the caller can't see reads as missing rather than listing its actors.
+		// FName asserts on names of NAME_SIZE characters or more, and the virtual path conversion and the checks after
+		// it build one. The external actors check reads the asset registry without loading the package, and a level
+		// that keeps its actors inside its own package has no descriptors to read. It also scans the package into the
+		// asset registry, so it runs before the visibility check, which only applies asset class rules to known assets.
+		FString LevelPackage;
+		const bool bIsSavedExternalActorsLevel = Filter.LevelPackage.Len() < NAME_SIZE
+			&& AssetScriptingUtils::TryConvertToInternalPath(
+				UE::ToolsetRegistry::ToPackagePath(Filter.LevelPackage), LevelPackage)
+			&& LevelPackage.Len() < NAME_SIZE && ULevel::GetExternalActorsPath(LevelPackage).Len() < NAME_SIZE
+			&& FPackageName::IsValidLongPackageName(LevelPackage)
+			&& FPackageName::DoesPackageExist(LevelPackage)
+			&& ULevel::GetIsLevelUsingExternalActorsFromPackage(FName(*LevelPackage))
+			&& UE::ToolsetRegistry::IsPathVisible(LevelPackage);
+		if (!bIsSavedExternalActorsLevel)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%s isn't a saved level that uses external actors (one file per actor)."), *Filter.LevelPackage));
+			return {};
+		}
+		return QuerySavedLevelActors(LevelPackage, Filter.Name, ActorType, Filter.Bounds, DataLayerPath);
+	}
+
 	TArray<FActorDesc> Descs = QueryLoadedActors(
 		Root, Filter.Name, ActorType, Filter.Tag, Filter.Bounds, Filter.CollisionChannels, DataLayerPath);
 	// Unloaded actors can only be filtered on descriptor-available fields, so the filters that
 	// need a live actor (Root, Tag, CollisionChannels) restrict the result to loaded actors when
 	// any is set. The descriptors belong to the editor world, which is not queryable during PIE.
-	if (!IsPie() && !Root && Filter.Tag.IsEmpty() && Filter.CollisionChannels.IsEmpty())
+	if (!IsPie() && !Filter.bLoadedOnly && !Root && Filter.Tag.IsEmpty() && Filter.CollisionChannels.IsEmpty())
 	{
 		Descs.Append(QueryUnloadedActors(Filter.Name, ActorType, Filter.Bounds, DataLayerPath));
 	}
@@ -1267,6 +1306,94 @@ bool ULevelToolset::IsLevelInstanceLoaded(AActor* LevelInstance)
 	return IsLevelInstanceContentLoaded(*Interface);
 }
 
+FString ULevelToolset::GetLevelInstanceLevel(const FActorDesc& LevelInstance)
+{
+	if (!LevelInstance.NativeClass || !LevelInstance.NativeClass->ImplementsInterface(ULevelInstanceInterface::StaticClass()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("%s is not a level instance."), *LevelInstance.Label.ToString()));
+		return FString();
+	}
+
+	FName LevelPackage;
+	const FGuid InstanceGuid = GetInstanceGuid(LevelInstance);
+	// A loaded level instance answers with its current level, unsaved changes included. A repeated level's descriptors
+	// share an actor path, so this can find another placement's actor.
+	const AActor* LoadedActor = Cast<AActor>(FSoftObjectPath(LevelInstance.ActorPath.ToString()).ResolveObject());
+	if (!LoadedActor || LoadedActor->GetActorInstanceGuid() != InstanceGuid)
+	{
+		// Loading an actor inside a level instance can move it to another path, so it is looked up by instance guid. A copy
+		// of a map keeps its actor guids, so the actor only answers from its own package, or from an instanced level, whose
+		// package is a temporary one that can't be compared.
+		const TMap<FGuid, AActor*> LoadedActors = FindLoadedActors({ InstanceGuid });
+		AActor* const* Found = LoadedActors.Find(InstanceGuid);
+		const bool bIsSameActor = Found && (LevelInstance.ActorPackage.IsNone()
+			|| LevelInstance.ActorPackage == (*Found)->GetPackage()->GetFName()
+			|| ((*Found)->GetLevel() && (*Found)->GetLevel()->IsInstancedLevel()));
+		LoadedActor = bIsSameActor ? *Found : nullptr;
+	}
+	if (LoadedActor)
+	{
+		// The world asset's path, read without resolving the soft pointer, so nothing is loaded.
+		const ILevelInstanceInterface* Interface = Cast<ILevelInstanceInterface>(LoadedActor);
+		if (Interface && Interface->IsWorldAssetValid())
+		{
+			LevelPackage = FName(Interface->GetWorldAssetPackage());
+		}
+	}
+	// A loaded actor without a valid world asset may still have a descriptor that names its level.
+	if (LevelPackage.IsNone())
+	{
+		// A copy of a map keeps its actor guids, so an editor-world descriptor only answers when its package matches. The
+		// package of an actor in an instanced level is a temporary one that can't be compared, so it matches any descriptor.
+		const bool bIsTempPackage = !LevelInstance.ActorPackage.IsNone() && FPackageName::IsTempPackage(LevelInstance.ActorPackage.ToString());
+		const auto IsSameActor = [&LevelInstance, bIsTempPackage](const FWorldPartitionActorDescInstance* Candidate)
+		{
+			return Candidate && (LevelInstance.ActorPackage.IsNone() || bIsTempPackage || LevelInstance.ActorPackage == Candidate->GetActorPackage());
+		};
+		const FWorldPartitionActorDescInstance* Desc = FindLevelInstanceDesc(InstanceGuid);
+		if (IsSameActor(Desc))
+		{
+			LevelPackage = Desc->GetChildContainerPackage();
+		}
+		// The saved descriptor is checked before a search of every editor-world descriptor, which is slow on a large map.
+		// It also answers for a level instance that isn't in the editor world, such as one FindActors read from a level
+		// that isn't open. A temporary package has no saved descriptor.
+		if (LevelPackage.IsNone() && !LevelInstance.ActorPackage.IsNone() && !bIsTempPackage)
+		{
+			TArray<FAssetData> AssetDataList;
+			IAssetRegistry::GetChecked().GetAssetsByPackageName(LevelInstance.ActorPackage, AssetDataList, /*bIncludeOnlyOnDiskAssets=*/true);
+			for (const FAssetData& AssetData : AssetDataList)
+			{
+				const TUniquePtr<FWorldPartitionActorDesc> SavedDesc = FWorldPartitionActorDescUtils::GetActorDescriptorFromAssetData(AssetData);
+				if (SavedDesc && SavedDesc->GetGuid() == LevelInstance.Guid)
+				{
+					LevelPackage = SavedDesc->GetChildContainerPackage();
+					break;
+				}
+			}
+		}
+		// A level instance that streams its level has no child container, and one without a package has no saved
+		// descriptor to find, so only a search of every descriptor finds them.
+		if (LevelPackage.IsNone())
+		{
+			Desc = FindActorDescByInstanceGuid(InstanceGuid);
+			if (IsSameActor(Desc))
+			{
+				LevelPackage = Desc->GetChildContainerPackage();
+			}
+		}
+	}
+
+	if (LevelPackage.IsNone())
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("No level found for level instance %s."), *LevelInstance.Label.ToString()));
+		return FString();
+	}
+	return LevelPackage.ToString();
+}
+
 FActorDesc ULevelToolset::GetParentLevelInstance(const FActorDesc& Actor)
 {
 	// Every descriptor made by the toolset records its parent, so one that doesn't is malformed.
@@ -1867,7 +1994,56 @@ TArray<FActorDesc> ULevelToolset::QueryUnloadedActors(
 	{
 		return {};
 	}
+	TArray<FActorDesc> Result = FilterActorDescs(Descs, Name, ActorType, Bounds, DataLayer);
 
+	// Skip currently-loaded actors, since the loaded query already returns them.
+	TSet<FGuid> Candidates;
+	for (const FActorDesc& Desc : Result)
+	{
+		Candidates.Add(GetInstanceGuid(Desc));
+	}
+	const TMap<FGuid, AActor*> LoadedActors = FindLoadedActors(Candidates);
+	Result.RemoveAll([&LoadedActors](const FActorDesc& Desc)
+	{
+		return LoadedActors.Contains(GetInstanceGuid(Desc)) || IsDestroyedPendingSave(Desc.ActorPath.ToString(), Desc.ActorPackage);
+	});
+	return Result;
+}
+
+TArray<FActorDesc> ULevelToolset::QuerySavedLevelActors(
+	const FString& LevelPackage, const FString& Name, UClass* ActorType, const FBox& Bounds, const FString& DataLayer)
+{
+	// A container instance of its own reads the level's saved descriptors without loading any actor.
+	const TStrongObjectPtr<UActorDescContainerInstance> ContainerInstance(
+		NewObject<UActorDescContainerInstance>(GetTransientPackage()));
+	ContainerInstance->Initialize({ FName(*LevelPackage) });
+	ON_SCOPE_EXIT
+	{
+		ContainerInstance->Uninitialize();
+	};
+
+	// The container skips the actors it can't read, such as one whose class is from a disabled plugin.
+	const UActorDescContainer* Container = ContainerInstance->GetContainer();
+	if (Container && !Container->GetInvalidActors().IsEmpty())
+	{
+		const TArray<FAssetData>& InvalidActors = Container->GetInvalidActors();
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Cannot read %d of the saved actors of %s, such as %s."),
+			InvalidActors.Num(), *LevelPackage, *InvalidActors[0].PackageName.ToString()));
+		return {};
+	}
+
+	TArray<FActorDesc> Descs;
+	for (UActorDescContainerInstance::TConstIterator<> It(ContainerInstance.Get()); It; ++It)
+	{
+		Descs.Emplace(**It);
+	}
+	return FilterActorDescs(Descs, Name, ActorType, Bounds, DataLayer);
+}
+
+TArray<FActorDesc> ULevelToolset::FilterActorDescs(
+	const TArray<FActorDesc>& Descs, const FString& Name, UClass* ActorType, const FBox& Bounds, const FString& DataLayer)
+{
 	const bool bIsInterface = IsInterfaceClass(ActorType);
 	TSet<FTopLevelAssetPath> SubclassPaths;
 	if (ActorType && !bIsInterface)
@@ -1920,18 +2096,6 @@ TArray<FActorDesc> ULevelToolset::QueryUnloadedActors(
 		}
 		Result.Add(Desc);
 	}
-
-	// Skip currently-loaded actors; the loaded query already returns them.
-	TSet<FGuid> Candidates;
-	for (const FActorDesc& Desc : Result)
-	{
-		Candidates.Add(GetInstanceGuid(Desc));
-	}
-	const TMap<FGuid, AActor*> LoadedActors = FindLoadedActors(Candidates);
-	Result.RemoveAll([&LoadedActors](const FActorDesc& Desc)
-	{
-		return LoadedActors.Contains(GetInstanceGuid(Desc)) || IsDestroyedPendingSave(Desc.ActorPath.ToString(), Desc.ActorPackage);
-	});
 	return Result;
 }
 
