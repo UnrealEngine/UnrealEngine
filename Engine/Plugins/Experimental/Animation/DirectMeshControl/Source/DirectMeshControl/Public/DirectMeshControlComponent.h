@@ -21,8 +21,8 @@ class UDirectMeshControlComponent : public USkeletalMeshComponent
 	GENERATED_BODY()
 
 public:
-	/** UPrimitiveComponent override. Creates a proxy that suppresses the editor selection outline for the DMC visualization meshes. */
-	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	/** The DMC visualization meshes draw no editor selection outline. */
+	UE_API UDirectMeshControlComponent(const FObjectInitializer& ObjectInitializer);
 
 	/** UActorComponent override. Keeps the bounds in sync with the source mesh as it animates, and falls back when the source is destroyed. */
 	UE_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
