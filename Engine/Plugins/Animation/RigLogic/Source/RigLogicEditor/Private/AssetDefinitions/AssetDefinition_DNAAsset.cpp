@@ -23,13 +23,28 @@ namespace MenuExtention_SkelMeshDNAAsset
 {
 	static void ExecuteDNAImport(const UContentBrowserAssetContextMenuContext* InCBContext)
 	{
-		UDNAImporter* DNAImporter = NewObject<UDNAImporter>();
+		// Content Browser selections come from the asset registry and may reference packages that fail to load,
+		// in which case GetAsset() returns nullptr. Only pass loadable meshes to the importer.
 		TArray<USkeletalMesh*> SkeletalMeshes;
-		for(const FAssetData& SelectedSkeletalMesh : InCBContext->SelectedAssets)
+		SkeletalMeshes.Reserve(InCBContext->SelectedAssets.Num());
+		for (const FAssetData& SelectedSkeletalMesh : InCBContext->SelectedAssets)
 		{
-			SkeletalMeshes.Add(Cast<USkeletalMesh>(SelectedSkeletalMesh.GetAsset()));
+			if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(SelectedSkeletalMesh.GetAsset()))
+			{
+				SkeletalMeshes.Add(SkelMesh);
+			}
+			else
+			{
+				UE_LOGFMT(LogDNAAssetDefinition, Warning, "Skipping DNA import for '{Asset}': the Skeletal Mesh could not be loaded.", SelectedSkeletalMesh.GetObjectPathString());
+			}
 		}
 
+		if (SkeletalMeshes.IsEmpty())
+		{
+			return;
+		}
+
+		UDNAImporter* DNAImporter = NewObject<UDNAImporter>();
 		if(!DNAImporter->ImportDNAWithPrompt(SkeletalMeshes))
 		{
 			const FText Message = LOCTEXT("DNAImportFromSkeletalMeshMenuFail", "Importing of DNA failed");
@@ -52,7 +67,7 @@ namespace MenuExtention_SkelMeshDNAAsset
 		for (const FAssetData& SelectedSkeletalMesh : InCBContext->SelectedAssets)
 		{
 			USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(SelectedSkeletalMesh.GetAsset());
-			if(SkelMesh->GetAssetUserData<UDNAAsset>())
+			if (SkelMesh && SkelMesh->GetAssetUserData<UDNAAsset>())
 			{
 				DNAImporter->ConvertFromLegacyAssetUserData(SkelMesh);
 			}
@@ -91,10 +106,11 @@ namespace MenuExtention_SkelMeshDNAAsset
 												SubSection.AddMenuEntry(TEXT("DNAAsset_Import"), Label, Tooltip, Icon, UIAction);
 											}
 											{
-												for (FAssetData SelectedSkeletalMesh : Context->SelectedAssets)
+												for (const FAssetData& SelectedSkeletalMesh : Context->SelectedAssets)
 												{
+													// GetAsset() returns nullptr if the selected registry entry's package cannot be loaded.
 													USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(SelectedSkeletalMesh.GetAsset());
-													if(SkelMesh->GetAssetUserData<UDNAAsset>())
+													if (SkelMesh && SkelMesh->GetAssetUserData<UDNAAsset>())
 													{
 														const FText Label = LOCTEXT("DNAAsset_Convert", "Create DNA Asset");
 														const FText Tooltip = LOCTEXT("DNAAsset_ConvertTooltip", "Convert DNA asset user data to full DNA asset which is attached to this Skeletal Mesh");
