@@ -5,6 +5,8 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSequenceTransformProviderData.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "Engine/DataTable.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
 #include "InstanceDataTypes.h"
@@ -14,6 +16,7 @@
 #include "Math/MathFwd.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/MTAccessDetector.h"
+#include "UObject/NameTypes.h"
 #include "UObject/ObjectKey.h"
 
 #include "MassSkinnedMeshRepresentationTypes.generated.h"
@@ -315,7 +318,7 @@ struct FSkinnedMeshInstanceVisualizationDesc : public FTableRowBase
 	UE_API bool IsValid() const;
 };
 
-/** Validates attachment configuration (range, self-ref, cycles, LOD containment) for a skinned mesh
+/** Validates attachment configuration (range, self-ref, missing socket, cycles, LOD containment) for a skinned mesh
  * visualization desc's meshes array. Returns true if any issues were found. Issues are logged as errors
  * under LogMassRepresentation with ContextName identifying the caller. */
 UE_API bool ValidateSkinnedMeshAttachmentConfig(
@@ -492,6 +495,17 @@ struct FMassInstancedSkinnedMeshComponentSharedData
 
 	uint16 GetComponentInstanceIdTouchCounter() const { return ComponentInstanceIdTouchCounter; }
 
+	TConstArrayView<FInstancedSkinnedMeshComponentSharedDataKey> GetAttachmentChildKeys() const
+	{
+		return AttachmentChildKeys;
+	}
+
+	/** True for a mesh attached to a parent mesh in its own desc, or attached per entity outside it. */
+	bool IsAttachmentChild() const
+	{
+		return bIsAttachmentChild || EntityAttachmentSocketName != NAME_None;
+	}
+
 protected:
 	friend FMassLODInstancedSkinnedMeshSignificanceRange;
 	friend UMassVisualizationComponent;
@@ -509,7 +523,7 @@ protected:
 
 	TArray<FMassEntityHandle> EntitiesRequiringRemoval;
 
-	/** Entities added this frame that need bone attachment resolution.
+	/** Entities whose instances need bone attachment resolution: added this frame, detached from a removed parent, or waiting on a parent instance.
 	 * Not cleared by ResetAccumulatedData since the post-pass runs after reset. */
 	TArray<FMassEntityHandle> EntitiesRequiringAttachmentUpdate;
 
@@ -523,9 +537,19 @@ protected:
 
 	int32 InstancedSkinnedMeshComponentReferencesCount = 0;
 
-	/** When true, newly added instances are tracked in EntitiesRequiringAttachmentUpdate
-	 * for bone attachment resolution. Only set for child meshes that specify AttachParentMeshIndex. */
+	/** When true, instances are queued in EntitiesRequiringAttachmentUpdate when added and when their parent instance is removed.
+	 *  Only set for child meshes that specify AttachParentMeshIndex. */
 	bool bIsAttachmentChild = false;
+
+	/** Components of the meshes attached to this one. Removing an instance here detaches the entity's instances in them. */
+	TArray<FInstancedSkinnedMeshComponentSharedDataKey> AttachmentChildKeys;
+
+	/** Parent component per entity, set through UMassVisualizationComponent::SetEntityAttachment. */
+	TMap<FMassEntityHandle, FInstancedSkinnedMeshComponentSharedDataKey> EntityAttachmentParents;
+
+	/** Attach settings of a mesh that attaches outside its desc, set when the component is built. */
+	FName EntityAttachmentSocketName;
+	FName EntityAttachmentChildBoneName;
 
 private:
 	/** Indicates that mutating changes, that can affect MassInstanceIdToComponentInstanceIdMap, have been performed.

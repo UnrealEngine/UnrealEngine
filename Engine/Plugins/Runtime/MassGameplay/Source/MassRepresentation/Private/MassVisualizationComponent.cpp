@@ -333,6 +333,57 @@ namespace UE::Mass::Representation
 #endif // STATS
 }  // UE::Mass::Representation
 
+namespace UE::Mass::Representation::Private
+{
+	/** Offset of an attached instance from the parent bone: child bone alignment, then LocalTransform, then the parent socket. */
+	static FTransform3f ComputeAttachmentSocketOffset(const UInstancedSkinnedMeshComponent& ParentComponent
+		, const UInstancedSkinnedMeshComponent& ChildComponent
+		, const FName SocketName
+		, const FName ChildBoneName
+		, const FTransform& LocalTransform)
+	{
+		// SocketName can be a socket or a bone, and a bone has no socket offset.
+		FTransform3f SocketOffset = FTransform3f::Identity;
+		if (const USkinnedAsset* ParentAsset = ParentComponent.GetSkinnedAsset())
+		{
+			if (const USkeletalMeshSocket* MeshSocket = ParentAsset->FindSocket(SocketName))
+			{
+				SocketOffset = FTransform3f(FQuat4f(MeshSocket->RelativeRotation.Quaternion()), FVector3f(MeshSocket->RelativeLocation));
+			}
+		}
+
+		// Without a child bone, the child's root aligns to the socket.
+		FTransform3f ChildBoneOffset = FTransform3f::Identity;
+		if (ChildBoneName != NAME_None)
+		{
+			if (const USkinnedAsset* ChildAsset = ChildComponent.GetSkinnedAsset())
+			{
+				const int32 ChildBoneIndex = ChildAsset->GetRefSkeleton().FindBoneIndex(ChildBoneName);
+				if (ChildBoneIndex != INDEX_NONE)
+				{
+					TConstArrayView<FMatrix44f> ChildInvRefMatrices = ChildAsset->GetRefBasesInvMatrix();
+					if (ChildInvRefMatrices.IsValidIndex(ChildBoneIndex))
+					{
+						ChildBoneOffset = FTransform3f(ChildInvRefMatrices[ChildBoneIndex]);
+					}
+				}
+				else
+				{
+					UE_LOGF(LogMassRepresentation, Warning, "ResolveBoneAttachments: AttachChildBoneName '%ls' not found on '%ls'",
+						*ChildBoneName.ToString(), *ChildAsset->GetPathName());
+				}
+			}
+		}
+
+		FTransform3f SocketLocalOffset = ChildBoneOffset;
+		if (!LocalTransform.Equals(FTransform::Identity))
+		{
+			SocketLocalOffset = SocketLocalOffset * FTransform3f(LocalTransform);
+		}
+		return SocketLocalOffset * SocketOffset;
+	}
+}  // UE::Mass::Representation::Private
+
 void UMassVisualizationComponent::PostInitProperties()
 {
 	Super::PostInitProperties();
@@ -997,6 +1048,8 @@ void UMassVisualizationComponent::EndVisualChanges()
 
 	// Batch update gathered instance transforms
 	int32 PendingAttachmentCount = 0;
+	// Detaching waits for every component's removals, so children removed in the same frame are skipped.
+	TArray<TPair<FInstancedSkinnedMeshComponentSharedDataKey, TArray<FMassEntityHandle>>> RemovedParentEntities;
 	const UWorld* World = GetWorld();
 	const double CurrentWorldTime = World ? World->GetTimeSeconds() : 0.0;
 	const double TrackReleaseDelaySeconds = FMath::Max(0.0f, UE::Mass::Representation::GISKMTrackReleaseDelaySeconds);
@@ -1121,6 +1174,7 @@ void UMassVisualizationComponent::EndVisualChanges()
 					// Collect unwanted items & remove
 					TArray<FPrimitiveInstanceId> RemovedInstancedSkinnedMeshInstanceIds;
 					RemovedInstancedSkinnedMeshInstanceIds.Reserve(Unprocessed.Num());
+					TArray<FMassEntityHandle> RemovedEntities;
 					{
 						for (TConstSetBitIterator<> BitIt(Unprocessed); BitIt; ++BitIt)
 						{
@@ -1139,11 +1193,20 @@ void UMassVisualizationComponent::EndVisualChanges()
 								{
 									ReleaseAnimationTrack(TrackMap, EntityHandle, SharedData.TracksToRelease, InstancedSkinnedMeshComponentSharedData, ResolvedAnimStates);
 								}
+								if (!SharedData.AttachmentChildKeys.IsEmpty())
+								{
+									RemovedEntities.Add(EntityHandle);
+								}
 								SharedIdMap.RemoveByElementId(ElementId);
 								RemovedInstancedSkinnedMeshInstanceIds.Add(InstanceId);
 							}
 						}
 						INC_DWORD_STAT_BY(STAT_Mass_VisualizationComponent_InstancesRemovedNum, RemovedInstancedSkinnedMeshInstanceIds.Num());
+						if (!RemovedEntities.IsEmpty())
+						{
+							RemovedParentEntities.Emplace(FInstancedSkinnedMeshComponentSharedDataKey(InstancedSkinnedMeshComponent)
+								, MoveTemp(RemovedEntities));
+						}
 						InstancedSkinnedMeshComponent->RemoveInstances(RemovedInstancedSkinnedMeshInstanceIds);
 					}
 					// Process deferred adds.
@@ -1159,7 +1222,7 @@ void UMassVisualizationComponent::EndVisualChanges()
 							SharedData.TrackReleaseTimes.Remove(SharedIdMap.GetByElementId(AddItem.ElementId).Key);
 						}
 
-						if (SharedData.bIsAttachmentChild)
+						if (SharedData.IsAttachmentChild())
 						{
 							SharedData.EntitiesRequiringAttachmentUpdate.Add(SharedIdMap.GetByElementId(AddItem.ElementId).Key);
 							++PendingAttachmentCount;
@@ -1227,16 +1290,24 @@ void UMassVisualizationComponent::EndVisualChanges()
 		SharedData.ResetAccumulatedData();
 	}
 
-	// Run attachment resolution if new attachment children were added this frame,
-	// or if any child SharedData still has re-queued entities from a previous frame
-	// (e.g. parent instance wasn't available yet).
+	for (const TPair<FInstancedSkinnedMeshComponentSharedDataKey, TArray<FMassEntityHandle>>& ParentRemovals : RemovedParentEntities)
+	{
+		if (const FMassInstancedSkinnedMeshComponentSharedData* const ParentSharedData
+			= InstancedSkinnedMeshComponentSharedData.GetDataForKey(ParentRemovals.Key))
+		{
+			DetachChildInstances(*ParentSharedData, ParentRemovals.Value);
+		}
+	}
+
+	// Run attachment resolution if attachment children were added this frame, or if any child SharedData
+	// still has queued entities: detached from a removed parent this frame, or waiting on a parent instance from an earlier one.
 	bool bHasPendingAttachments = (PendingAttachmentCount > 0);
 	if (!bHasPendingAttachments)
 	{
 		for (int32 Idx = 0; Idx < InstancedSkinnedMeshComponentSharedData.Num(); ++Idx)
 		{
 			const FMassInstancedSkinnedMeshComponentSharedData* SharedDataPtr = InstancedSkinnedMeshComponentSharedData.GetDataForIndex(Idx);
-			if (SharedDataPtr && SharedDataPtr->bIsAttachmentChild && !SharedDataPtr->EntitiesRequiringAttachmentUpdate.IsEmpty())
+			if (SharedDataPtr && SharedDataPtr->IsAttachmentChild() && !SharedDataPtr->EntitiesRequiringAttachmentUpdate.IsEmpty())
 			{
 				bHasPendingAttachments = true;
 				break;
@@ -1558,6 +1629,7 @@ void UMassVisualizationComponent::FreeSkinnedMeshInstanceVisualDesc(const FSkinn
 	FMassInstancedSkinnedMeshInfo& Info = InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()];
 	if (Info.IsValid())
 	{
+		TArray<FInstancedSkinnedMeshComponentSharedDataKey, TInlineAllocator<32>> RemovedChildKeys;
 		for (TWeakObjectPtr<UInstancedSkinnedMeshComponent> InstancedSkinnedMeshComponent : InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()].InstancedSkinnedMeshComponents)
 		{
 			if (!InstancedSkinnedMeshComponent.IsValid())
@@ -1595,9 +1667,28 @@ void UMassVisualizationComponent::FreeSkinnedMeshInstanceVisualDesc(const FSkinn
 						ASTPDI->DeallocateTrack(TrackId);
 					}
 				}
+
+				if (SharedData->IsAttachmentChild())
+				{
+					RemovedChildKeys.Add(FInstancedSkinnedMeshComponentSharedDataKey(InstancedSkinnedMeshComponent.Get()));
+				}
 			}
 
 			InstancedSkinnedMeshComponentSharedData.Remove(InstancedSkinnedMeshComponent.Get());
+		}
+
+		// Parents in other descs can list these children.
+		if (!RemovedChildKeys.IsEmpty())
+		{
+			for (int32 SharedDataIndex = 0; SharedDataIndex < InstancedSkinnedMeshComponentSharedData.Num(); ++SharedDataIndex)
+			{
+				FMassInstancedSkinnedMeshComponentSharedData& ParentSharedData = InstancedSkinnedMeshComponentSharedData.GetAtIndex(SharedDataIndex);
+				TArray<FInstancedSkinnedMeshComponentSharedDataKey>& ChildKeys = ParentSharedData.AttachmentChildKeys;
+				for (const FInstancedSkinnedMeshComponentSharedDataKey RemovedChildKey : RemovedChildKeys)
+				{
+					ChildKeys.RemoveSwap(RemovedChildKey, EAllowShrinking::No);
+				}
+			}
 		}
 	}
 	else 
@@ -1626,7 +1717,7 @@ void UMassVisualizationComponent::ResolveBoneAttachments()
 		for (int32 MeshIdx = 0; MeshIdx < MeshInfo.Desc.Meshes.Num(); ++MeshIdx)
 		{
 			const FMassSkinnedMeshInstanceVisualizationMeshDesc& MeshDesc = MeshInfo.Desc.Meshes[MeshIdx];
-			if (MeshDesc.AttachParentMeshIndex == INDEX_NONE || MeshDesc.AttachSocketName == NAME_None)
+			if (MeshDesc.AttachParentMeshIndex == INDEX_NONE)
 			{
 				continue;
 			}
@@ -1653,6 +1744,13 @@ void UMassVisualizationComponent::ResolveBoneAttachments()
 				continue;
 			}
 
+			// The add path queues every attachment child, and a child without a socket never attaches.
+			if (MeshDesc.AttachSocketName == NAME_None)
+			{
+				ChildSharedData->EntitiesRequiringAttachmentUpdate.Reset();
+				continue;
+			}
+
 			// Move pending entities to a local so we can iterate without aliasing issues.
 			TArray<FMassEntityHandle> EntitiesToAttach = MoveTemp(ChildSharedData->EntitiesRequiringAttachmentUpdate);
 			ChildSharedData->EntitiesRequiringAttachmentUpdate.Reset();
@@ -1673,50 +1771,12 @@ void UMassVisualizationComponent::ResolveBoneAttachments()
 			const FMassInstancedSkinnedMeshComponentSharedData::FEntityToPrimitiveIdMap& ChildIdMap = ChildSharedData->GetEntityToPrimitiveIdMap();
 			const FMassInstancedSkinnedMeshComponentSharedData::FEntityToPrimitiveIdMap& ParentIdMap = ParentSharedData->GetEntityToPrimitiveIdMap();
 
-			// Compute the socket local offset once from asset data (per-asset, not per-entity).
-			// Composed order: child bone alignment -> user LocalTransform -> parent socket offset.
-			FTransform3f SocketLocalOffset = FTransform3f::Identity;
-			{
-				FTransform3f SocketOffset = FTransform3f::Identity;
-				if (const USkinnedAsset* ParentAsset = ParentComp->GetSkinnedAsset())
-				{
-					if (const USkeletalMeshSocket* MeshSocket = ParentAsset->FindSocket(MeshDesc.AttachSocketName))
-					{
-						SocketOffset = FTransform3f(
-							FQuat4f(MeshSocket->RelativeRotation.Quaternion()),
-							FVector3f(MeshSocket->RelativeLocation));
-					}
-				}
-
-				FTransform3f ChildBoneOffset = FTransform3f::Identity;
-				if (MeshDesc.AttachChildBoneName != NAME_None)
-				{
-					if (const USkinnedAsset* ChildAsset = ChildComp->GetSkinnedAsset())
-					{
-						const int32 ChildBoneIndex = ChildAsset->GetRefSkeleton().FindBoneIndex(MeshDesc.AttachChildBoneName);
-						if (ChildBoneIndex != INDEX_NONE)
-						{
-							TConstArrayView<FMatrix44f> ChildInvRefMatrices = ChildAsset->GetRefBasesInvMatrix();
-							if (ChildInvRefMatrices.IsValidIndex(ChildBoneIndex))
-							{
-								ChildBoneOffset = FTransform3f(ChildInvRefMatrices[ChildBoneIndex]);
-							}
-						}
-						else
-						{
-							UE_LOGF(LogMassRepresentation, Warning, "ResolveBoneAttachments: AttachChildBoneName '%ls' not found on '%ls'",
-								*MeshDesc.AttachChildBoneName.ToString(), *ChildAsset->GetPathName());
-						}
-					}
-				}
-
-				SocketLocalOffset = ChildBoneOffset;
-				if (!MeshDesc.LocalTransform.Equals(FTransform::Identity))
-				{
-					SocketLocalOffset = SocketLocalOffset * FTransform3f(MeshDesc.LocalTransform);
-				}
-				SocketLocalOffset = SocketLocalOffset * SocketOffset;
-			}
+			// Per asset, so computed once for every entity.
+			const FTransform3f SocketLocalOffset = UE::Mass::Representation::Private::ComputeAttachmentSocketOffset(*ParentComp
+				, *ChildComp
+				, MeshDesc.AttachSocketName
+				, MeshDesc.AttachChildBoneName
+				, MeshDesc.LocalTransform);
 
 			bool bLocalOffsetApplied = false;
 			for (const FMassEntityHandle& EntityHandle : EntitiesToAttach)
@@ -1764,6 +1824,177 @@ void UMassVisualizationComponent::ResolveBoneAttachments()
 			}
 		}
 	}
+
+	ResolveEntityAttachments();
+}
+
+void UMassVisualizationComponent::ResolveEntityAttachments()
+{
+	for (int32 ChildIndex = 0; ChildIndex < InstancedSkinnedMeshComponentSharedData.Num(); ++ChildIndex)
+	{
+		FMassInstancedSkinnedMeshComponentSharedData& ChildSharedData = InstancedSkinnedMeshComponentSharedData.GetAtIndex(ChildIndex);
+		UInstancedSkinnedMeshComponent* const ChildComponent = ChildSharedData.GetMutableInstancedSkinnedMeshComponent();
+		if (ChildSharedData.EntitiesRequiringAttachmentUpdate.IsEmpty() || ChildComponent == nullptr)
+		{
+			continue;
+		}
+		if (ChildSharedData.EntityAttachmentParents.IsEmpty())
+		{
+			if (!ChildSharedData.bIsAttachmentChild)
+			{
+				ChildSharedData.EntitiesRequiringAttachmentUpdate.Reset();
+			}
+			continue;
+		}
+
+		TArray<FMassEntityHandle> EntitiesToAttach = MoveTemp(ChildSharedData.EntitiesRequiringAttachmentUpdate);
+		ChildSharedData.EntitiesRequiringAttachmentUpdate.Reset();
+		const FMassInstancedSkinnedMeshComponentSharedData::FEntityToPrimitiveIdMap& ChildIdMap = ChildSharedData.GetEntityToPrimitiveIdMap();
+		// One socket per parent component, so each socket's offset is computed once per pass.
+		TArray<int32, TInlineAllocator<32>> OffsetSocketIndices;
+
+		for (const FMassEntityHandle Entity : EntitiesToAttach)
+		{
+			const FInstancedSkinnedMeshComponentSharedDataKey* const ParentKey = ChildSharedData.EntityAttachmentParents.Find(Entity);
+			if (ParentKey == nullptr && ChildSharedData.bIsAttachmentChild)
+			{
+				// Queued for the parent in its own desc, which the desc pass resolves.
+				ChildSharedData.EntitiesRequiringAttachmentUpdate.Add(Entity);
+				continue;
+			}
+
+			const FPrimitiveInstanceId* const ChildId = ChildIdMap.Find(Entity);
+			if (ParentKey == nullptr || ChildId == nullptr || !ChildId->IsValid()
+				|| ChildComponent->GetInstanceBoneAttachmentSocketIndex(*ChildId) != INDEX_NONE)
+			{
+				continue;
+			}
+
+			// SetEntityAttachment requires built components, so a missing parent was removed with its desc.
+			FMassInstancedSkinnedMeshComponentSharedData* const ParentSharedData = InstancedSkinnedMeshComponentSharedData.Find(*ParentKey);
+			UInstancedSkinnedMeshComponent* const ParentComponent = ParentSharedData
+				? ParentSharedData->GetMutableInstancedSkinnedMeshComponent()
+				: nullptr;
+			if (ParentComponent == nullptr)
+			{
+				continue;
+			}
+
+			const FPrimitiveInstanceId* const ParentId = ParentSharedData->GetEntityToPrimitiveIdMap().Find(Entity);
+			if (ParentId == nullptr || !ParentId->IsValid())
+			{
+				ChildSharedData.EntitiesRequiringAttachmentUpdate.Add(Entity);
+				continue;
+			}
+
+			const int32 SocketIndex = ChildComponent->SetInstanceBoneAttachment(*ChildId, *ParentId, ParentComponent
+				, ChildSharedData.EntityAttachmentSocketName);
+			if (SocketIndex != INDEX_NONE && !OffsetSocketIndices.Contains(SocketIndex))
+			{
+				OffsetSocketIndices.Add(SocketIndex);
+				const FTransform3f SocketLocalOffset = UE::Mass::Representation::Private::ComputeAttachmentSocketOffset(*ParentComponent
+					, *ChildComponent
+					, ChildSharedData.EntityAttachmentSocketName
+					, ChildSharedData.EntityAttachmentChildBoneName
+					, ChildSharedData.LocalTransform);
+				ChildComponent->SetBoneAttachmentSocketLocalOffset(SocketIndex, SocketLocalOffset.GetTranslation(), SocketLocalOffset.GetRotation());
+			}
+		}
+	}
+}
+
+bool UMassVisualizationComponent::SetEntityAttachment(const FMassEntityHandle Entity
+	, const FSkinnedMeshInstanceVisualizationDescHandle ChildHandle
+	, const FSkinnedMeshInstanceVisualizationDescHandle ParentHandle
+	, TConstArrayView<int32> ParentMeshIndices)
+{
+	check(IsInGameThread());
+	UE_MT_SCOPED_READ_ACCESS(InstancedSkinnedMeshInfosDetector);
+
+	if (!InstancedSkinnedMeshInfos.IsValidIndex(ChildHandle.ToIndex()) || !InstancedSkinnedMeshInfos.IsValidIndex(ParentHandle.ToIndex()))
+	{
+		return false;
+	}
+	const FMassInstancedSkinnedMeshInfo& ChildInfo = InstancedSkinnedMeshInfos[ChildHandle.ToIndex()];
+	const FMassInstancedSkinnedMeshInfo& ParentInfo = InstancedSkinnedMeshInfos[ParentHandle.ToIndex()];
+	if (!ChildInfo.IsValid() || !ParentInfo.IsValid() || ParentMeshIndices.Num() != ChildInfo.InstancedSkinnedMeshComponents.Num())
+	{
+		return false;
+	}
+	for (int32 ChildMeshIndex = 0; ChildMeshIndex < ParentMeshIndices.Num(); ++ChildMeshIndex)
+	{
+		const int32 ParentMeshIndex = ParentMeshIndices[ChildMeshIndex];
+		if (!ParentInfo.InstancedSkinnedMeshComponents.IsValidIndex(ParentMeshIndex)
+			|| !ParentInfo.InstancedSkinnedMeshComponents[ParentMeshIndex].IsValid()
+			|| ChildInfo.Desc.Meshes[ChildMeshIndex].AttachSocketName == NAME_None
+			|| ChildInfo.Desc.Meshes[ChildMeshIndex].AttachParentMeshIndex != INDEX_NONE
+			|| (ChildHandle == ParentHandle && ParentMeshIndex == ChildMeshIndex))
+		{
+			return false;
+		}
+	}
+
+	for (int32 ChildMeshIndex = 0; ChildMeshIndex < ChildInfo.InstancedSkinnedMeshComponents.Num(); ++ChildMeshIndex)
+	{
+		UInstancedSkinnedMeshComponent* const ChildComponent = ChildInfo.InstancedSkinnedMeshComponents[ChildMeshIndex].Get();
+		FMassInstancedSkinnedMeshComponentSharedData* const ChildSharedData = ChildComponent
+			? InstancedSkinnedMeshComponentSharedData.Find(FInstancedSkinnedMeshComponentSharedDataKey(ChildComponent))
+			: nullptr;
+		const int32 ParentMeshIndex = ParentMeshIndices[ChildMeshIndex];
+		const FInstancedSkinnedMeshComponentSharedDataKey ParentKey(ParentInfo.InstancedSkinnedMeshComponents[ParentMeshIndex].Get());
+		FMassInstancedSkinnedMeshComponentSharedData* const ParentSharedData = InstancedSkinnedMeshComponentSharedData.Find(ParentKey);
+		if (ChildSharedData == nullptr || ParentSharedData == nullptr)
+		{
+			continue;
+		}
+
+		const FInstancedSkinnedMeshComponentSharedDataKey* const RecordedParentKey = ChildSharedData->EntityAttachmentParents.Find(Entity);
+		if (RecordedParentKey == nullptr || *RecordedParentKey != ParentKey)
+		{
+			const FPrimitiveInstanceId* const ChildId = ChildSharedData->GetEntityToPrimitiveIdMap().Find(Entity);
+			if (RecordedParentKey != nullptr && ChildId != nullptr && ChildId->IsValid()
+				&& ChildComponent->GetInstanceBoneAttachmentSocketIndex(*ChildId) != INDEX_NONE)
+			{
+				ChildComponent->ClearInstanceBoneAttachment(*ChildId);
+			}
+			ChildSharedData->EntityAttachmentParents.Add(Entity, ParentKey);
+			ParentSharedData->AttachmentChildKeys.AddUnique(FInstancedSkinnedMeshComponentSharedDataKey(ChildComponent));
+		}
+		ChildSharedData->EntitiesRequiringAttachmentUpdate.Add(Entity);
+	}
+	return true;
+}
+
+void UMassVisualizationComponent::ClearEntityAttachment(const FMassEntityHandle Entity, const FSkinnedMeshInstanceVisualizationDescHandle ChildHandle)
+{
+	check(IsInGameThread());
+	UE_MT_SCOPED_READ_ACCESS(InstancedSkinnedMeshInfosDetector);
+
+	if (!InstancedSkinnedMeshInfos.IsValidIndex(ChildHandle.ToIndex()))
+	{
+		return;
+	}
+
+	const FMassInstancedSkinnedMeshInfo& ChildInfo = InstancedSkinnedMeshInfos[ChildHandle.ToIndex()];
+	for (const TWeakObjectPtr<UInstancedSkinnedMeshComponent>& WeakChildComponent : ChildInfo.InstancedSkinnedMeshComponents)
+	{
+		UInstancedSkinnedMeshComponent* const ChildComponent = WeakChildComponent.Get();
+		FMassInstancedSkinnedMeshComponentSharedData* const ChildSharedData = ChildComponent
+			? InstancedSkinnedMeshComponentSharedData.Find(FInstancedSkinnedMeshComponentSharedDataKey(ChildComponent))
+			: nullptr;
+		if (ChildSharedData == nullptr || ChildSharedData->EntityAttachmentParents.Remove(Entity) == 0)
+		{
+			continue;
+		}
+
+		ChildSharedData->EntitiesRequiringAttachmentUpdate.Remove(Entity);
+
+		const FPrimitiveInstanceId* const ChildId = ChildSharedData->GetEntityToPrimitiveIdMap().Find(Entity);
+		if (ChildId != nullptr && ChildId->IsValid() && ChildComponent->GetInstanceBoneAttachmentSocketIndex(*ChildId) != INDEX_NONE)
+		{
+			ChildComponent->ClearInstanceBoneAttachment(*ChildId);
+		}
+	}
 }
 
 void UMassVisualizationComponent::ProcessRemovesForComponent(UInstancedSkinnedMeshComponent& InstancedSkinnedMeshComponent, FMassInstancedSkinnedMeshComponentSharedData& SharedData)
@@ -1776,6 +2007,7 @@ void UMassVisualizationComponent::ProcessRemovesForComponent(UInstancedSkinnedMe
 		INC_DWORD_STAT_BY(STAT_Mass_VisualizationComponent_InstancesRemovedNum, SharedData.GetEntitiesRequiringRemoval().Num());
 
 		TConstArrayView<FMassEntityHandle> EntityHandles = SharedData.GetEntitiesRequiringRemoval();
+		DetachChildInstances(SharedData, EntityHandles);
 
 		TArray<FPrimitiveInstanceId> InstancedSkinnedMeshInstanceIds;
 		InstancedSkinnedMeshInstanceIds.Reserve(EntityHandles.Num());
@@ -1796,6 +2028,46 @@ void UMassVisualizationComponent::ProcessRemovesForComponent(UInstancedSkinnedMe
 		}
 
 		InstancedSkinnedMeshComponent.RemoveInstances(InstancedSkinnedMeshInstanceIds);
+	}
+}
+
+void UMassVisualizationComponent::DetachChildInstances(const FMassInstancedSkinnedMeshComponentSharedData& ParentSharedData
+	, TConstArrayView<FMassEntityHandle> RemovedEntities)
+{
+	if (ParentSharedData.AttachmentChildKeys.IsEmpty() || RemovedEntities.IsEmpty())
+	{
+		return;
+	}
+
+	const FInstancedSkinnedMeshComponentSharedDataKey ParentKey(ParentSharedData.GetInstancedSkinnedMeshComponent());
+	for (const FInstancedSkinnedMeshComponentSharedDataKey ChildKey : ParentSharedData.AttachmentChildKeys)
+	{
+		FMassInstancedSkinnedMeshComponentSharedData* const ChildSharedData = InstancedSkinnedMeshComponentSharedData.Find(ChildKey);
+		UInstancedSkinnedMeshComponent* const ChildComponent = ChildSharedData ? ChildSharedData->GetMutableInstancedSkinnedMeshComponent() : nullptr;
+		if (ChildComponent == nullptr)
+		{
+			continue;
+		}
+
+		const FMassInstancedSkinnedMeshComponentSharedData::FEntityToPrimitiveIdMap& ChildIdMap = ChildSharedData->GetEntityToPrimitiveIdMap();
+		for (const FMassEntityHandle Entity : RemovedEntities)
+		{
+			const FPrimitiveInstanceId* const ChildId = ChildIdMap.Find(Entity);
+			if (ChildId == nullptr || !ChildId->IsValid() || ChildComponent->GetInstanceBoneAttachmentSocketIndex(*ChildId) == INDEX_NONE)
+			{
+				continue;
+			}
+
+			// An entity attachment may name another parent, so its instance stays attached.
+			const FInstancedSkinnedMeshComponentSharedDataKey* const EntityParentKey = ChildSharedData->EntityAttachmentParents.Find(Entity);
+			if (EntityParentKey != nullptr && *EntityParentKey != ParentKey)
+			{
+				continue;
+			}
+
+			ChildComponent->ClearInstanceBoneAttachment(*ChildId);
+			ChildSharedData->EntitiesRequiringAttachmentUpdate.Add(Entity);
+		}
 	}
 }
 
@@ -1934,7 +2206,28 @@ void UMassVisualizationComponent::ConstructSkinnedMeshComponentsForDesc(const FS
 		{
 			SharedData->bIsAttachmentChild = true;
 		}
+		else if (InstancedSkinnedMeshDesc.AttachSocketName != NAME_None)
+		{
+			SharedData->EntityAttachmentSocketName = InstancedSkinnedMeshDesc.AttachSocketName;
+			SharedData->EntityAttachmentChildBoneName = InstancedSkinnedMeshDesc.AttachChildBoneName;
+		}
 		Info.AddInstancedSkinnedMeshComponent(*SharedData);
+	}
+
+	for (int32 MeshIndex = 0; MeshIndex < Info.Desc.Meshes.Num(); ++MeshIndex)
+	{
+		const int32 ParentMeshIndex = Info.Desc.Meshes[MeshIndex].AttachParentMeshIndex;
+		if (!TransientInstancedSkinnedMeshComponents.IsValidIndex(ParentMeshIndex)
+			|| !TransientInstancedSkinnedMeshComponents.IsValidIndex(MeshIndex))
+		{
+			continue;
+		}
+		const FInstancedSkinnedMeshComponentSharedDataKey ParentKey(TransientInstancedSkinnedMeshComponents[ParentMeshIndex]);
+		if (FMassInstancedSkinnedMeshComponentSharedData* const ParentSharedData = InstancedSkinnedMeshComponentSharedData.Find(ParentKey))
+		{
+			const FInstancedSkinnedMeshComponentSharedDataKey ChildKey(TransientInstancedSkinnedMeshComponents[MeshIndex]);
+			ParentSharedData->AttachmentChildKeys.AddUnique(ChildKey);
+		}
 	}
 
 	// Build the LOD significance ranges
@@ -2076,9 +2369,9 @@ void FMassLODInstancedSkinnedMeshSignificanceRange::AddBatchedTransform(const FM
 			SharedData->EntitiesRequiringUpdate.Add(EntityHandle);
 
 			// Bone-attached children have their transform driven by the attachment socket,
-			// so skip the LocalTransform multiply. A valid transform is still needed for the
-			// initial AddInstance call, but the attachment will override it immediately.
-			if (SharedData->bIsAttachmentChild)
+			// so skip the LocalTransform multiply. A valid transform is still needed for
+			// AddInstance, and a child waiting on its parent renders at it until it attaches.
+			if (SharedData->IsAttachmentChild())
 			{
 				SharedData->MeshInstanceTransforms.Add(Transform);
 				SharedData->MeshInstancePrevTransforms.Add(PrevTransform);

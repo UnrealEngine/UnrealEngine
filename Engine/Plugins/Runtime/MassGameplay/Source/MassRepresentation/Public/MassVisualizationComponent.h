@@ -5,6 +5,7 @@
 #include "MassRepresentationTypes.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
 #include "Components/ActorComponent.h"
+#include "Containers/ArrayView.h"
 #include "Misc/MTAccessDetector.h"
 #include "MassVisualizationComponent.generated.h"
 
@@ -173,6 +174,16 @@ public:
 	/** Releases one pin. The last unpin of a desc removed while pinned removes it. */
 	MASSREPRESENTATION_API void UnpinSkinnedMeshInstanceVisualDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle);
 
+	/** Game thread. Attaches Entity's instance of child mesh i to its instance of parent mesh ParentMeshIndices[i] until ClearEntityAttachment.
+	 *  The caller places both. False for an unbuilt desc or mismatched indices. A child mesh holds at most 254 parents at once. */
+	MASSREPRESENTATION_API bool SetEntityAttachment(FMassEntityHandle Entity
+		, FSkinnedMeshInstanceVisualizationDescHandle ChildHandle
+		, FSkinnedMeshInstanceVisualizationDescHandle ParentHandle
+		, TConstArrayView<int32> ParentMeshIndices);
+
+	/** Detaches Entity's instances in ChildHandle's meshes and drops what SetEntityAttachment recorded for them. Game thread. */
+	MASSREPRESENTATION_API void ClearEntityAttachment(FMassEntityHandle Entity, FSkinnedMeshInstanceVisualizationDescHandle ChildHandle);
+
 	/**
 	 * Releases the tracks kept through the release delay that use SequenceIndex on TransformProvider.
 	 * Call before TransformProvider releases that sequence.
@@ -213,8 +224,16 @@ protected:
 	/** Removes all data associated with VisualizationHandle. The caller holds write access on InstancedSkinnedMeshInfosDetector. */
 	MASSREPRESENTATION_API void FreeSkinnedMeshInstanceVisualDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle);
 
-	/** Resolve bone attachments for all ISKM descs that specify AttachParentMeshIndex. */
+	/** Resolve bone attachments for ISKM descs that specify AttachParentMeshIndex, and for entity attachments. */
 	MASSREPRESENTATION_API void ResolveBoneAttachments();
+
+	/** The ResolveBoneAttachments pass for components with entity attachments. */
+	MASSREPRESENTATION_API void ResolveEntityAttachments();
+
+	/** Detaches RemovedEntities' attached instances in ParentSharedData's child meshes and queues them to attach again once a parent
+	 *  instance exists. Children whose instance is already removed are skipped. */
+	MASSREPRESENTATION_API void DetachChildInstances(const FMassInstancedSkinnedMeshComponentSharedData& ParentSharedData
+		, TConstArrayView<FMassEntityHandle> RemovedEntities);
 
 	/** Recreate all the instanced skinned mesh components from the InstancedSkinnedMeshInfos */
 	MASSREPRESENTATION_API void ConstructSkinnedMeshComponents();

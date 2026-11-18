@@ -62,6 +62,14 @@ bool ValidateSkinnedMeshAttachmentConfig(
 			continue;
 		}
 
+		if (MeshDesc.AttachSocketName == NAME_None)
+		{
+			UE_LOGF(LogMassRepresentation, Error,
+				"%ls: Meshes[%d] sets AttachParentMeshIndex %d but no AttachSocketName, so it never attaches.",
+				ContextName, MeshIdx, MeshDesc.AttachParentMeshIndex);
+			bIssuesFound = true;
+		}
+
 		// Walk the parent chain to detect cycles
 		{
 			int32 Current = MeshDesc.AttachParentMeshIndex;
