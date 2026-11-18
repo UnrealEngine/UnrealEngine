@@ -47,6 +47,8 @@
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintFactory.h"
 #include "GameFramework/Actor.h"
+#include "Components/ChildActorComponent.h"
+#include "Engine/StaticMeshActor.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/WorldSettings.h"
 #include "GameFramework/PlayerController.h"
@@ -518,6 +520,57 @@ void FEditorAppToolsetSpec::Define()
 		UEditorAppToolset::SelectActors({TempActor});
 		TestTrue("TempActor is selected",
 			UEditorAppToolset::GetSelectedActors().Contains(TempActor));
+	});
+
+	It(TEXT("SelectActors selects the parent of a child actor only when asked"), [this]()
+	{
+		UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+		if (!World)
+		{
+			return;
+		}
+
+		TArray<AActor*> OriginalSelection = UEditorAppToolset::GetSelectedActors();
+
+		AActor* ParentActor = World->SpawnActor<AActor>(AActor::StaticClass());
+		if (!TestNotNull("ParentActor", ParentActor))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT
+		{
+			UEditorAppToolset::SelectActors(OriginalSelection);
+			ParentActor->Destroy();
+		};
+
+		UChildActorComponent* ChildActorComponent =
+			NewObject<UChildActorComponent>(ParentActor, TEXT("ChildActor"));
+		ParentActor->SetRootComponent(ChildActorComponent);
+		ChildActorComponent->RegisterComponent();
+		// A child actor of its parent's class would be refused as a cycle
+		ChildActorComponent->SetChildActorClass(AStaticMeshActor::StaticClass());
+		AActor* ChildActor = ChildActorComponent->GetChildActor();
+		if (!TestNotNull("ChildActor", ChildActor))
+		{
+			return;
+		}
+		// With per-instance child actor properties allowed, a child actor is selected on its own rather than through
+		// its parent, so there is no parent selection to test.
+		if (ChildActor->GetRootSelectionParent() != ParentActor)
+		{
+			AddInfo(TEXT("Skipped: the child actor isn't selected through its parent, as when ")
+				TEXT("UChildActorComponent::ExperimentalAllowPerInstanceChildActorProperties() is on."));
+			return;
+		}
+
+		UEditorAppToolset::SelectActors({ChildActor});
+		TestFalse("ParentActor isn't selected by default",
+			UEditorAppToolset::GetSelectedActors().Contains(ParentActor));
+		TestFalse("ChildActor isn't selected by default",
+			UEditorAppToolset::GetSelectedActors().Contains(ChildActor));
+
+		UEditorAppToolset::SelectActors({ChildActor}, true);
+		TestTrue("ParentActor is selected", UEditorAppToolset::GetSelectedActors().Contains(ParentActor));
 	});
 
 	It(TEXT("GetPivotLocation and SetPivotLocation round-trip"), [this]()

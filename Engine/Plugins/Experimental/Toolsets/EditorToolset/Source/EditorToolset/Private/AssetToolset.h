@@ -54,6 +54,10 @@ struct FAssetSearchFilter
 	UPROPERTY()
 	TArray<FAssetTagFilter> Tags;
 
+	/** If set, only return assets whose packages have (true) or lack (false) the PKG_EditorOnly flag. */
+	UPROPERTY()
+	TOptional<bool> bEditorOnly;
+
 	/** The maximum number of results to return, or 0 for no limit. */
 	UPROPERTY()
 	int32 MaxResults = 100;

@@ -258,9 +258,11 @@ public:
 	/*
 	 * Selects the specified actors in the current scene.
 	 * @param Actors The actors to select.
+	 * @param bSelectSelectionParents Whether an actor with a selection parent, such as a child actor or an actor
+	 *   inside a level instance, selects that parent. Otherwise that actor isn't selected.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
-	static void SelectActors(const TArray<AActor*>& Actors);
+	static void SelectActors(const TArray<AActor*>& Actors, bool bSelectSelectionParents = false);
 
 	/*
 	 * Gets the folder paths selected across all open scene outliners.

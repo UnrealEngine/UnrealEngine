@@ -334,6 +334,19 @@ void FPluginToolsetSpec::Define()
 			ExpectNoException();
 		});
 
+		It(TEXT("Reports root plugins as the plugin manager does"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetDiscoveredPlugins())
+				{
+					const FPluginToolsetInfo Info = UPluginToolset::GetPluginInfo(Plugin->GetName());
+					TestEqual(*FString::Printf(TEXT("%s is a root plugin"), *Plugin->GetName()), Info.bIsRootPlugin, Plugin->IsRootPlugin());
+				}
+			});
+			ExpectNoException();
+		});
+
 		It(TEXT("Raises error for nonexistent plugin"), [this]()
 		{
 			ExceptionHandler->CaptureErrorsIn([this]()
@@ -756,6 +769,54 @@ void FPluginToolsetSpec::Define()
 				UPluginToolset::GetPluginDependencies(TEXT("NonexistentXYZ12345"));
 			});
 			ExpectExceptionContains(TEXT("PluginToolset"));
+		});
+
+		It(TEXT("Returns only the entries in effect when bEffectiveOnly is set"), [this]()
+		{
+			const FString TestPluginName = TEXT("PluginToolsetEffectiveTest");
+			const FString TestPluginDir = FPaths::ProjectSavedDir() / TEXT("Temp") / TEXT("PluginToolsetTest") / FGuid::NewGuid().ToString();
+			const FString TestDescriptorFileName = TestPluginDir / TestPluginName + TEXT(".uplugin");
+
+			FText FailReason;
+			FPluginDescriptor TestDescriptor;
+			TestDescriptor.Plugins.Emplace(TEXT("ToolsetRegistry"), true);
+			TestDescriptor.Plugins.Emplace(TEXT("PluginUtils"), false);
+			TestDescriptor.Plugins.Emplace_GetRef(TEXT("PluginToolset"), true).PlatformDenyList.Add(FPlatformMisc::GetUBTPlatform());
+			TestDescriptor.Plugins.Emplace(TEXT("NonexistentXYZ12345"), true);
+			if (!TestTrue(TEXT("Test descriptor written"), TestDescriptor.Save(TestDescriptorFileName, FailReason)))
+			{
+				ExceptionHandler.Reset();
+				return;
+			}
+			if (!TestTrue(TEXT("Test plugin registered"), IPluginManager::Get().AddToPluginsList(TestDescriptorFileName, &FailReason)))
+			{
+				IFileManager::Get().DeleteDirectory(*TestPluginDir, /*RequireExists=*/false, /*Tree=*/true);
+				ExceptionHandler.Reset();
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				IPluginManager::Get().RemoveFromPluginsList(TestDescriptorFileName);
+				IFileManager::Get().DeleteDirectory(*TestPluginDir, /*RequireExists=*/false, /*Tree=*/true);
+			};
+
+			ExceptionHandler->CaptureErrorsIn([this, &TestPluginName]()
+			{
+				const auto Names = [](const TArray<FPluginDependencyToolsetInfo>& Dependencies)
+				{
+					TArray<FString> Result;
+					for (const FPluginDependencyToolsetInfo& Dependency : Dependencies)
+					{
+						Result.Add(Dependency.Name);
+					}
+					return Result;
+				};
+				TestEqual(TEXT("Every entry by default"), Names(UPluginToolset::GetPluginDependencies(TestPluginName)),
+					TArray<FString>({ TEXT("ToolsetRegistry"), TEXT("PluginUtils"), TEXT("PluginToolset"), TEXT("NonexistentXYZ12345") }));
+				TestEqual(TEXT("Only the enabled entry for this platform naming an enabled plugin"),
+					Names(UPluginToolset::GetPluginDependencies(TestPluginName, true)), TArray<FString>({ TEXT("ToolsetRegistry") }));
+			});
+			ExpectNoException();
 		});
 	});
 
