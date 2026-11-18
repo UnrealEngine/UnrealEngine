@@ -966,6 +966,14 @@ void replication_component::SetAlwaysRelevant(bool InAlwaysRelevant)
 	}
 }
 
+void replication_component::SetSubtreeAlwaysRelevant(bool bInSubtreeAlwaysRelevant)
+{
+	if (ensureMsgf(!bIsAddedToIris, TEXT("%s: SetSubtreeAlwaysRelevant cannot be modified once the entity is replicating"), *GetNameSafe(GetEntity())))
+	{
+		bSubtreeAlwaysRelevant = bInSubtreeAlwaysRelevant;
+	}
+}
+
 void replication_component::RegisterTransformConnector()
 {
 	if (CachedTransformComponent && !OnTransformChangedConnector.IsConnected())
@@ -1015,7 +1023,21 @@ void replication_component::OnTransformChanged(float DeltaTime)
 bool replication_component::IsAlwaysRelevant() const
 {
 	// Replicate to all from anywhere when true
-	return AlwaysRelevant.Get() || !HasLocation();
+	if (AlwaysRelevant.Get() || !HasLocation())
+	{
+		return true;
+	}
+
+	for (const entity* Ancestor = GetEntity(); Ancestor != nullptr; Ancestor = Ancestor->GetParentNative())
+	{
+		const replication_component* AncestorReplicationComponent = Ancestor->GetComponentByType<replication_component>();
+		if (AncestorReplicationComponent && AncestorReplicationComponent->bSubtreeAlwaysRelevant)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 bool replication_component::HasLocation() const

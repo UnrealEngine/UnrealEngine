@@ -183,6 +183,13 @@ public:
 	/** Enable or disable replication */
 	ENTITY_API void SetAlwaysRelevant(bool InAlwaysRelevant);
 
+	/**
+	 * Make this entity and every descendant always relevant, even when they have a transform.
+	 * Descendants pick it up when they start replicating, so it must be set before this entity replicates.
+	 * The subtree doesn't keep its ancestors relevant, so it should sit under entities that aren't spatially culled.
+	 */
+	ENTITY_API void SetSubtreeAlwaysRelevant(bool bInSubtreeAlwaysRelevant);
+
 	/** The list of subobjects replicated with the entity */
 	const UE::Net::Private::FReplicatedDataRegistry& GetReplicatedSubObjects() const
 	{
@@ -388,6 +395,9 @@ private:
 
 	/** If we have an async load request for this entity's assets. */
 	bool bRunningAsyncLoadRequests:1 = false;
+
+	/** *Server only* This entity and its descendants are always relevant. */
+	bool bSubtreeAlwaysRelevant:1 = false;
 
 	//TODO: Would be nice if these were bitfields...
 	/** Defaults to true, users can set to false to prevent the entity from replicating.  */
