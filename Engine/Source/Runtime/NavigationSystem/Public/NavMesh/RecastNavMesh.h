@@ -41,7 +41,7 @@
 #define TIME_SLICE_NAV_REGEN (ALLOW_TIME_SLICE_NAV_REGEN && !RECAST_ASYNC_REBUILDING)
 
 // Gathering for the tile state grid overlay.
-#define WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW (WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
+#define WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW (WITH_RECAST && (WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST)))
 
 // LWC_TODO_AI Note we are using int32 here for X and Y which does mean that we could overflow the limit of an int for LWCoords
 // unless fairly large tile sizes are used.As WORLD_MAX is currently in flux until we have a better idea of what we are

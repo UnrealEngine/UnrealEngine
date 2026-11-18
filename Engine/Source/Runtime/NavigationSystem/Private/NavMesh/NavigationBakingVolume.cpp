@@ -33,10 +33,12 @@ namespace UE::Navigation::Private
 				continue;
 			}
 
+#if WITH_RECAST
 			for (TActorIterator<ARecastNavMesh> It(World); It; ++It)
 			{
 				It->RefreshBakingVolumeTiles();
 			}
+#endif // WITH_RECAST
 		}
 	}
 
