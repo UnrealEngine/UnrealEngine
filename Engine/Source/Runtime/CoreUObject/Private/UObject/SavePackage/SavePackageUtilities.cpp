@@ -1497,7 +1497,19 @@ void TryFindNativeClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPa
 			InOutStatus->bClassDataIsSet = true;
 			return;
 		}
-		else
+		else if (Path.GetSubPathString().IsEmpty())
+		{
+			// The registry holds the class of a package's main asset. If this soft path is the main asset can use that and avoid having to read the header.
+			FAssetData AssetData;
+			IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr();
+			if (AssetRegistry && AssetRegistry->TryGetAssetByObjectPath(Path, AssetData) == UE::AssetRegistry::EExists::Exists)
+			{
+				InOutStatus->ClassPathOfTarget = AssetData.AssetClassPath;
+				InOutStatus->bClassPathDataIsSet = true;
+			}
+		}
+
+		if (!InOutStatus->bClassPathDataIsSet)
 		{
 			// When we have a cache miss on the class data for any object in a package, read the entire package and store
 			// class data on all of its exports, to avoid reading the package multiple times.
