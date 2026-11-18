@@ -305,7 +305,7 @@ struct TAutoRTFMWriteFlagsFor<TWriteBarrier<T>>
 } // namespace Detail
 
 // The AutoRTFM::EWriteFlags to use for a call to AutoRTFM::RecordOpenWrite()
-// when recording a change to a TWriteBarrier. The flags will have the
+// when recording a change to a TWriteBarrier or a VFramePtr. The flags will have the
 // AutoRTFM::EWriteFlags::CustomRollback bit set, which will trigger a call to
 // RollbackAutoRTFMWrite() if the transaction is aborted.
 // The flags may also contain one or more AutoRTFM::EWriteFlags::CustomFlagX
@@ -316,8 +316,8 @@ static constexpr AutoRTFM::EWriteFlags AutoRTFMWriteFlagsFor = Detail::TAutoRTFM
 
 // Called by AutoRTFM when a transaction is aborted that contains writes with
 // the AutoRTFM::EWriteFlags::CustomRollback flag. This flag is used exclusively
-// by TWriteBarrier so that write-barriers are performed for rollbacks of the
-// TWriteBarrier value.
+// by TWriteBarrier and VFramePtr so that write-barriers are performed for
+// rollbacks of their values.
 AUTORTFM_DISABLE COREUOBJECT_API void RollbackAutoRTFMWrite(void* LogicalAddress, const void* Data, size_t Size, autortfm_write_flags Flags);
 
 template <typename T>

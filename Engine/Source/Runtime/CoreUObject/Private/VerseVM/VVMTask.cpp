@@ -22,7 +22,7 @@ namespace Verse
 DEFINE_DERIVED_VCPPCLASSINFO(VTask);
 TGlobalHeapPtr<VEmergentType> VTask::EmergentType;
 
-VTask::VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VFrame* InRootFrame)
+VTask::VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VHeapFrame* InRootFrame)
 	: VValueObject(Context, TaskEmergentType)
 	, TIntrusiveTree(Context, Parent, EWriteMode::Transactional)
 	, ResumeSlot(Context, nullptr)
@@ -445,7 +445,7 @@ VTask::FCallerSpec VTask::MakeFrameForSpawn(FAllocationContext Context)
 {
 	COREUOBJECT_API extern FOpErr StopInterpreterSentry;
 
-	VFrame& EndTaskFrame = VFrame::New(Context, &StopInterpreterSentry, nullptr, nullptr, *EndTaskHelper.Procedure);
+	VHeapFrame& EndTaskFrame = VHeapFrame::New(Context, &StopInterpreterSentry, nullptr, nullptr, *EndTaskHelper.Procedure);
 	return {
 		.PC = EndTaskHelper.EndTaskPC,
 		.Frame = &EndTaskFrame,

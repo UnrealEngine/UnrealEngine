@@ -9,6 +9,7 @@
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMDebugger.h"
+#include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMNativeProcedure.h"
@@ -63,18 +64,18 @@ struct AUTORTFM_DISABLE VTask : VValueObject
 
 	// Where execution should continue when resuming.
 	FOp* ResumePC{nullptr};
-	TWriteBarrier<VFrame> ResumeFrame;
+	TWriteBarrier<VHeapFrame> ResumeFrame;
 	FReturnSlot ResumeSlot; // May point into ResumeFrame or one of its ancestors.
 
 	// Where execution should continue when suspending.
 	FOp* YieldPC;
-	TWriteBarrier<VFrame> YieldFrame;
+	VFramePtr YieldFrame;
 	TWriteBarrier<VTask> YieldTask;
 
 	// First VFrame of this task (created with null CallerFrame by CallTask).
 	// When walking VFrame::CallerFrame's we need this to determine where a task
 	// boundary is via 'CurrentFrame == RootFrame' in which case we follow our tasks YieldFrame
-	TWriteBarrier<VFrame> RootFrame;
+	TWriteBarrier<VHeapFrame> RootFrame;
 
 	// Where execution should continue when complete.
 	TWriteBarrier<VValue> Result;
@@ -92,7 +93,7 @@ struct AUTORTFM_DISABLE VTask : VValueObject
 	COREUOBJECT_API static void BindStruct(FAllocationContext Context, VClass& TaskClass);
 	COREUOBJECT_API static void BindStructTrivial(FAllocationContext Context);
 
-	static VTask& New(FAllocationContext Context, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VFrame* InRootFrame = nullptr)
+	static VTask& New(FAllocationContext Context, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VHeapFrame* InRootFrame = nullptr)
 	{
 		VEmergentType& TaskEmergentType = *EmergentType;
 		uint64 NumIndexedFields = TaskEmergentType.Shape->NumIndexedFields;
@@ -231,7 +232,7 @@ struct AUTORTFM_DISABLE VTask : VValueObject
 	struct FCallerSpec
 	{
 		FOp* PC;
-		VFrame* Frame;
+		VHeapFrame* Frame;
 		VRestValue* ReturnSlot;
 	};
 	COREUOBJECT_API static FCallerSpec MakeFrameForSpawn(FAllocationContext Context);
@@ -249,7 +250,7 @@ private:
 		__MAX
 	};
 
-	COREUOBJECT_API VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VFrame* InRootFrame);
+	COREUOBJECT_API VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VHeapFrame* InRootFrame);
 
 	COREUOBJECT_API void Await(FAllocationContext Context, VTaskNativeHook& Hook);
 

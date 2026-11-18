@@ -23,6 +23,9 @@ struct AUTORTFM_DISABLE FDebugger
 {
 	virtual ~FDebugger() = default;
 	virtual void Notify(FRunningContext, const FOp&, VFrame&, VTask&) = 0;
+	// Called when an interpreter returns, since no `Notify` follows the frames it popped.  Interpreters nest, so others
+	// may still be running further up the native stack.
+	virtual void NotifyExitInterpreter(FRunningContext) = 0;
 	virtual bool IsAttached() = 0;
 
 	// Adds each line of the procedure's code.  Called by `AddProcedure`, and by debuggers for each procedure from

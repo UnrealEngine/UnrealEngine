@@ -47,6 +47,11 @@ struct AUTORTFM_DISABLE FOpEmitter
 		UnwindStack.Push(FUnwindRegion{FLabel(0), 0, false});
 	}
 
+	void RequireHeapFrame()
+	{
+		bNeedsHeapFrame = true;
+	}
+
 	VUniqueString& GetFilePath()
 	{
 		return *FilePath;
@@ -237,6 +242,10 @@ struct AUTORTFM_DISABLE FOpEmitter
 		}
 		RegisterJumpRelocation(*NewOp);
 		MaybeNoteUnwind(*NewOp);
+		if (CanYield(*NewOp))
+		{
+			RequireHeapFrame();
+		}
 		return Offset;
 	}
 
@@ -266,6 +275,9 @@ private:
 	TArray<FUnwindEdge> UnwindEdges;
 	uint32 NextFailureContextId{0};
 	bool bEnableRegisterAllocation{true};
+
+	// Set for <suspends> functions, and for any other procedure with an instruction that can yield.
+	bool bNeedsHeapFrame{false};
 
 	// An open region of the program with an associated unwind label. Nested regions wrap this label with their own.
 	// As code generation proceeds, this stack is flattened into a series of non-overlapping "unwind edges."
@@ -392,6 +404,22 @@ private:
 		{
 			NoteUnwind();
 		}
+	}
+
+	template <typename OpType>
+	static bool CanYield(OpType&)
+	{
+		return OpType::bYields;
+	}
+
+	static bool CanYield(FOpCall& Op)
+	{
+		return Op.bCalleeYields;
+	}
+
+	static bool CanYield(FOpCallWithSelf& Op)
+	{
+		return Op.bCalleeYields;
 	}
 };
 } // namespace Verse

@@ -58,6 +58,10 @@ struct AUTORTFM_DISABLE FVmCodeGeneratorConfig
 
 	// We cache one unique VTupleType for each tuple type per package
 	mutable TMap<const uLang::CTupleType*, VTupleType*> TupleTypeCache;
+
+	// Set while compiling a package from before ConcurrencyAddScope. There `spawn` is a task scope inside its function,
+	// so a function that cannot suspend can yield and needs a heap frame, and so do all of its callers.
+	mutable bool bAllProceduresNeedHeapFrames{false};
 };
 
 /**

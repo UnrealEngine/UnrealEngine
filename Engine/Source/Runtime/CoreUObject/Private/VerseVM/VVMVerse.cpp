@@ -47,7 +47,7 @@ void VerseVM::Startup()
 	VFunctionType::Initialize(Context);
 	VPersistableType::Initialize(Context);
 
-	VFrame::InitializeGlobals(Context);
+	VHeapFrame::InitializeGlobals(Context);
 	VTask::InitializeGlobals(Context);
 	VTask::BindStructTrivial(Context);
 

@@ -403,6 +403,21 @@ struct AUTORTFM_DISABLE FAccessContext : FContext
 		GetImpl()->StopAllocators();
 	}
 
+	V_FORCEINLINE void PopStackFramesTo(void* NewSP) const
+	{
+		GetImpl()->GetStackAllocator().PopTo(NewSP);
+	}
+
+	V_FORCEINLINE void* GetStackPointer() const
+	{
+		return GetImpl()->GetStackAllocator().GetPointer();
+	}
+
+	V_FORCEINLINE bool IsStackFramePointer(const void* P) const
+	{
+		return GetImpl()->GetStackAllocator().Contains(P);
+	}
+
 	FMarkStack& GetMarkStack() const
 	{
 		return GetImpl()->MarkStack;
@@ -838,6 +853,12 @@ struct AUTORTFM_DISABLE FAllocationContext : FAccessContext
 	{
 		CheckInvariants();
 		return GetImpl()->TryAllocateAuxCell(NumBytes);
+	}
+
+	AUTORTFM_DISABLE V_FORCEINLINE void* AllocateStackFrame(size_t NumBytes) const
+	{
+		CheckInvariants();
+		return GetImpl()->GetStackAllocator().Allocate(NumBytes);
 	}
 
 	// Special reservation for EmergentTypes where offset fits in 32 bits.

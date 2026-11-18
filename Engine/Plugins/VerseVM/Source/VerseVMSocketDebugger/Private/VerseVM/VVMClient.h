@@ -44,6 +44,9 @@ struct FClient final
 	// Called by the interpreter at each op while attached.  Stops it until resumed, if it should stop there.
 	void Notify(FRunningContext, const FOp&, VFrame&, VTask&);
 
+	// Called when an interpreter returns.  Interpreters nest, so others may still be running.
+	void NotifyExitInterpreter(FRunningContext);
+
 	// Waits until a debug adapter has attached and configured its first breakpoints.  Called without heap access, as
 	// `FDebuggerScope::WaitForAttach` requires.
 	void WaitForAttach();
@@ -115,6 +118,9 @@ private:
 	bool SetPrevLocation(VFrame&, const FLocation&);
 
 	bool IsFrameOnStack(FRunningContext, const VFrame& Caller);
+
+	// Forgets `PrevFrame` and `PrevStoppedFrame` if they have been popped.  Called while holding `Mutex`.
+	void ForgetPoppedFrames(FRunningContext);
 
 	// Sends a stopped event and waits until resumed, including by `Detach`.  Called while holding `Mutex`, which
 	// waiting releases.
@@ -204,8 +210,8 @@ private:
 	TArray<TWriteBarrier<VValue>> Values;
 
 	// Where the interpreter last was, and last stopped, for stepping.  Reset by `Detach`.  The frames are weak, so that
-	// they don't keep old code alive, which is fine since they're only compared by identity.  Census clears them once
-	// dead, before their addresses can be reused.
+	// they don't keep old code alive, which is fine since they're only compared by identity.  Census clears heap frames
+	// once dead, and `ForgetPoppedFrames` clears stack frames once popped, before their addresses can be reused.
 	VFrame* PrevFrame{nullptr};
 	FLocation PrevLocation{0};
 	VFrame* PrevStoppedFrame{nullptr};

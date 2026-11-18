@@ -25,14 +25,15 @@ UE_TRACE_MINIMAL_CHANNEL_CUSTOM_EXTERN(VerseChannel, FVerseChannel, COREUOBJECT_
 
 struct AUTORTFM_DISABLE FSampledFrame
 {
-	TWriteBarrier<VFrame> Frame;
+	// Do not retain VFrame; stack frames do not outlive the sample.
 	bool bIsNativeCall{false};
 	TArray<TWriteBarrier<VUniqueString>> Callstack;
-	uint32 BytecodeOffset;
-	uint64 Cycles;
+	TWriteBarrier<VProcedure> Procedure; // top frame, for bytecode samples (null for native)
+	uint32 BytecodeOffset{0};            // top frame PC offset within Procedure
+	uint64 Cycles{0};
 	void MarkReferencedCells(FMarkStack& MarkStack)
 	{
-		MarkStack.Mark(Frame.Get());
+		MarkStack.Mark(Procedure.Get());
 		for (uint32 Index = 0; Index < Callstack.Num(); ++Index)
 		{
 			MarkStack.MarkNonNull(Callstack[Index].Get());
@@ -78,6 +79,9 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 	FProcessor Processor;
 
 	TArray<FSampledFrame> Samples; // Written by Sample() under SampleMutex
+
+	// Preallocated so Sample() avoids malloc while the sampled thread is stopped.
+	TArray<TWriteBarrier<VUniqueString>> NextSampleCallstackBuffer;
 
 	// Strings already declared to trace. Ids stay stable while a tail buffer exists.
 	uint32 StringIdCounter = 0;

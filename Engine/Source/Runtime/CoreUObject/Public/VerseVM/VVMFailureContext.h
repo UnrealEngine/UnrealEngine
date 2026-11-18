@@ -39,7 +39,7 @@ struct AUTORTFM_DISABLE VFailureContext : VCell
 
 	// Used to restore state when failure is encountered in *this* failure context.
 	TWriteBarrier<VTask> Task;
-	TWriteBarrier<VFrame> Frame;
+	VFramePtr Frame;
 	TWriteBarrier<VValue> IncomingEffectToken; // Used to restore the effect token when failure is encountered. Used both during lenient and non-lenient execution.
 	TWriteBarrier<VBatchedRefs> BatchedRefs;
 	FOp* FailurePC;
@@ -59,6 +59,9 @@ struct AUTORTFM_DISABLE VFailureContext : VCell
 	bool bEnteredVMFromNative{false};
 	FTrail Trail;
 	FTransaction Transaction;
+
+	// Per-context VStackFrame SP at BeginFailureContext.
+	void* SavedStackPointer{nullptr};
 
 	static VFailureContext& New(
 		FAllocationContext Context,
@@ -160,11 +163,12 @@ struct AUTORTFM_DISABLE VFailureContext : VCell
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, TIntrusiveTree(Context, Parent)
 		, Task(Context, Task)
-		, Frame(Context, Frame)
+		, Frame(Context, &Frame)
 		, IncomingEffectToken(Context, IncomingEffectToken)
 		, BatchedRefs(Context, BatchedRefs)
 		, FailurePC(FailurePC)
 		, Trail(Parent ? &Parent->Trail : nullptr)
+		, SavedStackPointer(Context.GetStackPointer())
 	{
 	}
 };

@@ -52,7 +52,7 @@ void FContextImpl::WalkCallstack(const FrameCallback& OnFrame)
 			else
 			{
 				PC = Frame->CallerPC;
-				Frame = Frame->CallerFrame.Get();
+				Frame = Frame->CallerFrame;
 			}
 		}
 

@@ -86,6 +86,8 @@ struct AUTORTFM_DISABLE VProcedure : VCell
 	uint32 NumOpLocations;
 	uint32 NumRegisterNames;
 
+	bool bNeedsHeapFrame = false;
+
 	TWriteBarrier<VCell> Trailing[];
 
 	// Trailing array layout computation

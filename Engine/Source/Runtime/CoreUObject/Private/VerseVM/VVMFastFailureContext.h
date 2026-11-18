@@ -19,7 +19,7 @@ struct AUTORTFM_DISABLE VFastFailureContext : VCell
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	TWriteBarrier<VFastFailureContext> Parent;
-	TWriteBarrier<VFrame> Frame;
+	TWriteBarrier<VHeapFrame> LenientFrame;
 	TWriteBarrier<VBatchedRefs> BatchedRefs;
 	TWriteBarrier<VFailureContext> EnclosingFailureContext;
 

@@ -22,6 +22,7 @@
 #include "VerseVM/VVMLocalAllocator.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMMarkStack.h"
+#include "VerseVM/VVMStackAllocator.h"
 #include "VerseVM/VVMSubspace.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMVerse.h"
@@ -330,6 +331,9 @@ struct AUTORTFM_DISABLE FContextImpl
 		return TryAllocateFastCell_Internal(NumBytes, AuxSpaceAllocators, FHeap::AuxSpace);
 	}
 
+	V_FORCEINLINE FStackAllocator& GetStackAllocator() { return StackAllocator; }
+	V_FORCEINLINE const FStackAllocator& GetStackAllocator() const { return StackAllocator; }
+
 	COREUOBJECT_API void StopAllocators();
 
 	// If we enable manual stack scan, it stays enabled until we destroy the context.
@@ -621,6 +625,8 @@ private:
 
 	FastAllocatorArray FastSpaceAllocators;
 	FastAllocatorArray AuxSpaceAllocators;
+
+	FStackAllocator StackAllocator;
 
 	// The context for the current thread. Even if the thread stops passing around a context and forgets
 	// it has one, we must remember that it had one, because of the affinity between our notion of

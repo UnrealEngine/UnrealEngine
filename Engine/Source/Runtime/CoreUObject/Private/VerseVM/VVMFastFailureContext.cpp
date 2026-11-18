@@ -20,7 +20,7 @@ template <typename TVisitor>
 void VFastFailureContext::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Parent, TEXT("Parent"));
-	Visitor.Visit(Frame, TEXT("Frame"));
+	Visitor.Visit(LenientFrame, TEXT("LenientFrame"));
 	Visitor.Visit(BatchedRefs, TEXT("BatchedRefs"));
 	Visitor.Visit(EnclosingFailureContext, TEXT("EnclosingFailureContext"));
 	Visitor.Visit(IncomingEffectToken, TEXT("IncomingEffectToken"));

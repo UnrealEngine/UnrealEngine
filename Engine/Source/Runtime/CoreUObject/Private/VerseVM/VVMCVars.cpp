@@ -51,6 +51,10 @@ TAutoConsoleVariable<bool> CVarEnableFastArrayAppend(TEXT("verse.EnableFastArray
 TAutoConsoleVariable<bool> CVarEnableVerseUnions(TEXT("verse.EnableUnions"), false, TEXT("When true, the union macro is available to every Verse program compiled in this process, bypassing the epic-internal access check. VerseVM only."), ECVF_Default);
 TAutoConsoleVariable<bool> CVarEnableFunctionReport(TEXT("verse.EnableFunctionReport"), true, TEXT("When false, codegen doesn't add functions to the Verse function report. Only affects code compiled afterwards."), ECVF_Default);
 
+// Set this before any Verse code runs: a VHeapFrame must not be called from a VStackFrame.
+bool GAlwaysAllocateHeapFrames = false;
+static FAutoConsoleVariableRef CVarAlwaysAllocateHeapFrames(TEXT("verse.AlwaysAllocateHeapFrames"), GAlwaysAllocateHeapFrames, TEXT("When true, every Verse call allocates its frame on the GC heap instead of the Verse stack. Set it before any Verse code runs."), ECVF_Default);
+
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 // Map removal is landing in pieces, so it stays off outside of tests until every case works. Delete

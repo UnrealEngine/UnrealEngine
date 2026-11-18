@@ -702,6 +702,10 @@ public:
 		, GlobalInitializers(GlobalInitializers)
 		, bIsCurrentlyCompilingConstructorBody(bIsCurrentlyCompilingConstructorBody)
 	{
+		if (Config.bAllProceduresNeedHeapFrames)
+		{
+			Emitter.RequireHeapFrame();
+		}
 	}
 
 	FVmCodeGeneratorImpl MakeNested(VUniqueString& ProcedureName, uint32 NumPositionalParams, uint32 NumNamedParams)
@@ -942,6 +946,11 @@ public:
 	// definitions found into a flat array for the native thunk and wrap named parameters in optionals as native expects them as such
 	void CompileNativeProcedureWrapper(const uLang::CFunction& Function, VNativeProcedure& NativeProcedure)
 	{
+		if (Function._Signature.GetEffects()[uLang::EEffect::suspends])
+		{
+			Emitter.RequireHeapFrame();
+		}
+
 		TArray<FValueOperand> UnpackedParams;
 		const uLang::TArray<uLang::CDataDefinition*>& Params = Function._Signature.GetParams();
 		for (uint32 i = 0, j = Function._Signature.NumParams(); i != j; ++i)
@@ -977,7 +986,12 @@ public:
 
 	void CompileFunctionBody(const uLang::CFunction& Function)
 	{
-		TGuardValue<bool> GuardReturnTrailed(bMustTrailReturn, Function._Signature.GetEffects()[uLang::EEffect::suspends]);
+		const bool bFunctionSuspends = Function._Signature.GetEffects()[uLang::EEffect::suspends];
+		TGuardValue<bool> GuardReturnTrailed(bMustTrailReturn, bFunctionSuspends);
+		if (bFunctionSuspends)
+		{
+			Emitter.RequireHeapFrame();
+		}
 		TGuardValue<const uLang::CCaptureScope*> GuardCaptureScope{CaptureScope, &Function};
 		if (ShouldIncludeInFunctionReport(Function))
 		{
@@ -3173,20 +3187,38 @@ public:
 				ParentScope);
 		}
 		FRegisterIndex Task = Emitter.AllocateRegister(Location);
-		CompileTaskScope(Location, FValueOperand(), Emitter.NoRegister(), Emitter.NoRegister(), FValueOperand(), FValueOperand(), [&] {
-			Emitter.SelfTask(Location, Task);
-			Emitter.CallTask(
-				Location,
-				Emitter.AllocateRegister(Location),
-				/*Parent*/ Task,
-				/*Callee*/ LoopFunction,
-				/*Arguments*/ TArray<FValueOperand>{LoopFunction, Task, Emitter.AllocateConstant(GlobalTrue())});
-			FOpEmitter::FLabel ResumeLabel = Emitter.AllocateLabel();
-			Emitter.Yield(Location, ResumeLabel);
-			Emitter.BindLabel(ResumeLabel);
-			Emitter.NoteUnwind();
-			return CCodeResult{};
-		});
+		auto GetSpawnedFunction = [&]() -> VFunction& {
+			const uint32 NumParams = 2;
+			const uint32 NumNamedParams = 0;
+			FVmCodeGeneratorImpl SpawnCodeGenerator = MakeNested(VUniqueString::New(Config.Context, "__SpawnedFunction__"), NumParams, NumNamedParams);
+
+			FRegisterIndex NoRegister = SpawnCodeGenerator.Emitter.NoRegister();
+			SpawnCodeGenerator.CompileTaskBody(Location, NoRegister, NoRegister, FValueOperand(), FValueOperand(), [&] {
+				FRegisterIndex InnerLoopFunction = SpawnCodeGenerator.Emitter.Argument(0);
+				FRegisterIndex InnerTask = SpawnCodeGenerator.Emitter.Argument(1);
+				SpawnCodeGenerator.Emitter.SelfTask(Location, InnerTask);
+
+				SpawnCodeGenerator.Emitter.CallTask(
+					Location,
+					SpawnCodeGenerator.Emitter.AllocateRegister(Location),
+					/*Parent*/ InnerTask,
+					InnerLoopFunction,
+					TArray<FValueOperand>{InnerLoopFunction, InnerTask, SpawnCodeGenerator.Emitter.AllocateConstant(GlobalTrue())});
+				FOpEmitter::FLabel ResumeLabel = SpawnCodeGenerator.Emitter.AllocateLabel();
+				SpawnCodeGenerator.Emitter.Yield(Location, ResumeLabel);
+				SpawnCodeGenerator.Emitter.BindLabel(ResumeLabel);
+				return CCodeResult{};
+			});
+
+			return VFunction::New(Config.Context, VValue(SpawnCodeGenerator.MakeProcedure()), /*Self*/ VValue());
+		};
+
+		Emitter.CallTask(
+			Location,
+			Emitter.AllocateRegister(Location),
+			/*Parent*/ FValueOperand(),
+			Emitter.AllocateConstant(GetSpawnedFunction()),
+			/*Arguments*/ TArray<FValueOperand>{LoopFunction, Task});
 		return Task;
 	}
 
@@ -3671,20 +3703,60 @@ public:
 				/*ParentScope*/ FValueOperand{});
 		}
 		FRegisterIndex Task = Emitter.AllocateRegister(Location);
-		CompileTaskScope(Location, FValueOperand(), Emitter.NoRegister(), Emitter.NoRegister(), FValueOperand(), FValueOperand(), [&] {
-			Emitter.SelfTask(Location, Task);
-			Emitter.CallTask(
-				Location,
-				Emitter.AllocateRegister(Location),
-				/*Parent*/ Task,
-				LoopFunction,
-				/*Arguments*/ TArray<FValueOperand>{LoopFunction, RightFunction, Task, ExtraArgs...});
-			FOpEmitter::FLabel ResumeLabel = Emitter.AllocateLabel();
-			Emitter.Yield(Location, ResumeLabel);
-			Emitter.BindLabel(ResumeLabel);
-			Emitter.NoteUnwind();
-			return CCodeResult{};
-		});
+
+		// F(ExtraArgs...) := Right(ExtraArgs...)
+		// Loop(Loop, F, Task, ExtraArgs...) :=
+		//   loop:
+		//     X := await. F(ExtraArgs...)
+		//     Y := Freeze(Get(ExtraArgs...))
+		//     if (Y <> X):
+		//       break
+		//   branch(Task). Loop(Loop, F, Task, ExtraArgs...)
+		//   Set(Melt(X), Task, ExtraArgs...)
+		// X := F()
+		// spawn:
+		//   Task := SelfTask
+		//   branch(Task). Loop(Loop, F, Task, ExtraArgs...)
+		//   yield
+		// Set(Melt(X), Task, ExtraArgs...)
+		// X
+
+		auto GetSpawnedFunction = [&]() -> VFunction& {
+			const uint32 NumParams = 3 + sizeof...(TExtraArgs);
+			const uint32 NumNamedParams = 0;
+			FVmCodeGeneratorImpl SpawnCodeGenerator = MakeNested(VUniqueString::New(Config.Context, "__SpawnedFunction__"), NumParams, NumNamedParams);
+			FRegisterIndex NoRegister = SpawnCodeGenerator.Emitter.NoRegister();
+			SpawnCodeGenerator.CompileTaskBody(Location, NoRegister, NoRegister, FValueOperand(), FValueOperand(), [&] {
+				FRegisterIndex InnerLoopFunction = SpawnCodeGenerator.Emitter.Argument(0);
+				FRegisterIndex InnerTask = SpawnCodeGenerator.Emitter.Argument(2);
+				SpawnCodeGenerator.Emitter.SelfTask(Location, InnerTask);
+				TArray<FValueOperand> Arguments;
+				for (uint32 I = 0; I < NumParams; ++I)
+				{
+					Arguments.Push(SpawnCodeGenerator.Emitter.Argument(I));
+				}
+
+				SpawnCodeGenerator.Emitter.CallTask(
+					Location,
+					SpawnCodeGenerator.Emitter.AllocateRegister(Location),
+					/*Parent*/ InnerTask,
+					InnerLoopFunction,
+					Arguments);
+				FOpEmitter::FLabel ResumeLabel = SpawnCodeGenerator.Emitter.AllocateLabel();
+				SpawnCodeGenerator.Emitter.Yield(Location, ResumeLabel);
+				SpawnCodeGenerator.Emitter.BindLabel(ResumeLabel);
+				return CCodeResult{};
+			});
+
+			return VFunction::New(Config.Context, VValue(SpawnCodeGenerator.MakeProcedure()), /*Self*/ VValue());
+		};
+
+		Emitter.CallTask(
+			Location,
+			Emitter.AllocateRegister(Location),
+			/*Parent*/ FValueOperand(),
+			Emitter.AllocateConstant(GetSpawnedFunction()),
+			/*Arguments*/ TArray<FValueOperand>{LoopFunction, RightFunction, Task, ExtraArgs...});
 		FRegisterIndex FrozenRight = Emitter.AllocateRegister(Location);
 		Emitter.Call(
 			Location,
@@ -6844,6 +6916,10 @@ public:
 		VPackage& Package,
 		VMutableArray& AllProcedures)
 	{
+		TGuardValue<bool> GuardAllProceduresNeedHeapFrames(
+			Config.bAllProceduresNeedHeapFrames,
+			!VerseFN::UploadedAtFNVersion::ConcurrencyAddScope(AstPackage->_UploadedAtFNVersion));
+
 		TSet<const uLang::CModulePart*> ModuleParts;
 		for (const uLang::CDefinition* Definition : Definitions)
 		{
@@ -7231,6 +7307,11 @@ public:
 
 		if (Scope->GetKind() == uLang::CScope::EKind::ModulePart)
 		{
+			// The module initializer of a package from before ConcurrencyAddScope has a heap frame, so its caller needs one.
+			if (!VerseFN::UploadedAtFNVersion::ConcurrencyAddScope(Scope->GetPackage()->_UploadedAtFNVersion))
+			{
+				Emitter.RequireHeapFrame();
+			}
 			FLocation Location = EmptyLocation();
 			Emitter.Call(
 				Location,

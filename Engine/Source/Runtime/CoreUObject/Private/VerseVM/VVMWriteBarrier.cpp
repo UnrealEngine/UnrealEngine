@@ -9,6 +9,7 @@
 #include "HAL/Platform.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMLog.h"
 #include <cstdint>
 
@@ -19,6 +20,7 @@ void RollbackAutoRTFMWrite(void* LogicalAddress, const void* Data, size_t Size, 
 {
 	using Word = uintptr_t;
 	static_assert(sizeof(TWriteBarrier<VValue>) == sizeof(Word));
+	static_assert(sizeof(VFramePtr) == sizeof(Word));
 	constexpr size_t WordSize = sizeof(Word);
 	constexpr size_t WordBits = sizeof(Word) * 8;
 
@@ -42,6 +44,12 @@ void RollbackAutoRTFMWrite(void* LogicalAddress, const void* Data, size_t Size, 
 			{
 				TWriteBarrier<VCell>* ValueSlot = reinterpret_cast<TWriteBarrier<VCell>*>(Target);
 				ValueSlot->Set(Context, BitCast<VCell*>(Data));
+				break;
+			}
+			case AutoRTFMWriteFlagsFor<VFramePtr>:
+			{
+				VFramePtr* FrameSlot = reinterpret_cast<VFramePtr*>(Target);
+				FrameSlot->Set(Context, BitCast<VFrame*>(Data));
 				break;
 			}
 			default:

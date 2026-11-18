@@ -266,6 +266,8 @@ void FSamplingProfiler::StopAndWaitForExit()
 	}
 }
 
+static constexpr uint32 ExpectedMaxCallstackDepth = 64;
+
 uint32 FSamplingProfiler::Run()
 {
 	// The Verse channel can be enabled before the VM heap exists (e.g. an early Insights connection),
@@ -318,6 +320,10 @@ uint32 FSamplingProfiler::Run()
 					// drops our sample ~1ms rate per context We really need to request all
 					// handshakes at once and then wait for them but we need to be careful
 					// not to lock around 'HandshakeMutex'
+					{
+						UE::TUniqueLock Lock(SampleMutex);
+						NextSampleCallstackBuffer.Reserve(ExpectedMaxCallstackDepth);
+					}
 					SampleRequested.store(true, std::memory_order_seq_cst);
 					FRunningContext LiveContext(Impl, EIsInHandshake::No);
 					Context.PairHandshake(LiveContext, [](FHandshakeContext HandshakeContext) {});
@@ -362,7 +368,7 @@ void FSamplingProfiler::Sample(FRunningContext Context)
 	VFrame* Frame = nullptr;
 	VTask* Task = nullptr;
 	Context.GetCurrentPC(PC, Frame, Task);
-	if (PC == &StopInterpreterSentry || Frame == VFrame::GlobalEmptyFrame.Get())
+	if (PC == &StopInterpreterSentry || Frame == VHeapFrame::GlobalEmptyFrame.Get())
 	{
 		// Top-level task wrap-up: State.Frame is GlobalEmptyFrame and the only
 		// native frame is the EnterVM root with Callee=null, which would produce an
@@ -370,7 +376,18 @@ void FSamplingProfiler::Sample(FRunningContext Context)
 		return;
 	}
 
+	const bool bIsNativeCall = !!Context.NativeFrame()->Callee;
+
+	if (!bIsNativeCall && !Frame)
+	{
+		return;
+	}
+
 	TArray<TWriteBarrier<VUniqueString>> Callstack;
+	{
+		UE::TUniqueLock Lock(SampleMutex);
+		Callstack = MoveTemp(NextSampleCallstackBuffer);
+	}
 	Context.WalkCallstack([&Callstack](VValue Callee, FOp*, VFrame* Frame) {
 		if (VProcedure* Procedure = Callee.DynamicCast<VProcedure>())
 		{
@@ -389,14 +406,23 @@ void FSamplingProfiler::Sample(FRunningContext Context)
 		return false;
 	});
 
+	// Do not retain Frame; stack frames do not outlive the sample.
+	VProcedure* TopProcedure = nullptr;
+	uint32 BytecodeOffset = 0;
+	if (!bIsNativeCall)
+	{
+		TopProcedure = Frame->Procedure.Get();
+		BytecodeOffset = TopProcedure->BytecodeOffset(*PC);
+	}
+
 	UE::TUniqueLock Lock(SampleMutex);
 	Samples.Add(FSampledFrame{
-		.Frame = {Context, Frame},
-		.bIsNativeCall = !!Context.NativeFrame()->Callee,
+		.bIsNativeCall = bIsNativeCall,
 		.Callstack = MoveTemp(Callstack),
-		.BytecodeOffset = Frame ? Frame->Procedure->BytecodeOffset(*PC) : 0,
-		.Cycles = FPlatformTime::Cycles64()
-    });
+		.Procedure = {Context, TopProcedure},
+		.BytecodeOffset = BytecodeOffset,
+		.Cycles = FPlatformTime::Cycles64(),
+	});
 }
 
 void FSamplingProfiler::MarkReferencedCells(FMarkStack& MarkStack)
@@ -465,10 +491,9 @@ void FSamplingProfiler::ProcessSamples()
 				<< NativeSample.Cycles(Sample.Cycles)
 				<< NativeSample.Callstack(CallstackIds.GetData(), CallstackIds.Num());
 		}
-		else if (VFrame* F = Sample.Frame.Get())
+		else if (VProcedure* Procedure = Sample.Procedure.Get())
 		{
-			const FLocation* Location =
-				F->Procedure->GetLocation(Sample.BytecodeOffset);
+			const FLocation* Location = Procedure->GetLocation(Sample.BytecodeOffset);
 			UE_TRACE_MINIMAL_LOG(Verse, BytecodeSample, VerseChannel)
 				<< BytecodeSample.Cycles(Sample.Cycles)
 				<< BytecodeSample.BytecodeOffset(Sample.BytecodeOffset)

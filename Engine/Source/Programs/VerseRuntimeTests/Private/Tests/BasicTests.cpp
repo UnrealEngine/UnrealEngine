@@ -10,6 +10,7 @@
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMMutableArrayInline.h"
 #include "VerseVM/Inline/VVMObjectInline.h"
+#include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/Inline/VVMScopeInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
@@ -496,6 +497,39 @@ void FVerseVMBasicTestFixture::Define()
 {
 	using namespace Verse;
 	using namespace UE;
+
+	Describe("Stack frames", [this]() {
+		It("only restores and promotes trailed registers of frames that are still on the stack", [this]() {
+			FRunningContext::Create([](FRunningContext Context) {
+				VProcedure& Procedure = VProcedure::NewUninitialized(Context, 0, 0, 0, 0, 0, 0, 0, 0);
+				Procedure.NumRegisters = 1;
+				VStackFrame* Frame = VStackFrame::TryNew(Context, nullptr, nullptr, nullptr, Procedure);
+				check(Frame && Frame->IsStackFrame());
+				check(!VHeapFrame::GlobalEmptyFrame.Get()->IsStackFrame());
+
+				FTrail Parent(nullptr);
+				FTrail Child(&Parent);
+				Frame->Registers[0].Set(Context, VValue(VInt(42)));
+				Frame->Registers[0].ResetTrailed(Context, Child, 0);
+				Child.Log.Backtrack(Context);
+				check(Frame->Registers[0].Get(Context).AsInt32() == 42);
+
+				Frame->Registers[0].Set(Context, VValue(VInt(99)));
+				Context.PopStackFramesTo(Frame);
+				Child.Log.Backtrack(Context);
+				check(Frame->Registers[0].Get(Context).AsInt32() == 99);
+				Child.Exit(Context);
+				check(Parent.Log.IsEmpty());
+
+				VStackFrame* Reused = VStackFrame::TryNew(Context, nullptr, nullptr, nullptr, Procedure);
+				check(Reused == Frame);
+				Reused->Registers[0].ResetTrailed(Context, Child, 0);
+				Child.Exit(Context);
+				check(!Parent.Log.IsEmpty());
+				Context.PopStackFramesTo(Reused);
+			});
+		});
+	});
 
 	Describe("The VerseVM plugin", [this]() {
 		It("should initialize uLang", [this]() {
@@ -3770,11 +3804,11 @@ void FVerseVMBasicTestFixture::Define()
 	Describe("VTaskGroup can add and remove VTasks and supports rollback", [this]() {
 		It("Checks should all pass", [this]() {
 			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
-				VTask& Task1 = VTask::New(Context, /*YieldPC*/ nullptr, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
-				VTask& Task2 = VTask::New(Context, /*YieldPC*/ nullptr, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
-				VTask& Task3 = VTask::New(Context, /*YieldPC*/ nullptr, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
-				VTask& Task4 = VTask::New(Context, /*YieldPC*/ nullptr, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
-				VTask& ChildOfTask1 = VTask::New(Context, /*YieldPC*/ nullptr, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ &Task1);
+				VTask& Task1 = VTask::New(Context, /*YieldPC*/ nullptr, VHeapFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
+				VTask& Task2 = VTask::New(Context, /*YieldPC*/ nullptr, VHeapFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
+				VTask& Task3 = VTask::New(Context, /*YieldPC*/ nullptr, VHeapFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
+				VTask& Task4 = VTask::New(Context, /*YieldPC*/ nullptr, VHeapFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
+				VTask& ChildOfTask1 = VTask::New(Context, /*YieldPC*/ nullptr, VHeapFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ &Task1);
 
 				VTaskGroup& TaskGroup = VTaskGroup::New(Context);
 
@@ -3848,11 +3882,11 @@ void FVerseVMBasicTestFixture::Define()
 					FTransaction Transaction;
 					Transaction.Start(Context);
 
-					VTask& Task1 = VTask::New(Context, /*YieldPC*/ nullptr, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
-					VTask& Task2 = VTask::New(Context, /*YieldPC*/ nullptr, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
-					VTask& Task3 = VTask::New(Context, /*YieldPC*/ nullptr, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
-					VTask& Task4 = VTask::New(Context, /*YieldPC*/ nullptr, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
-					VTask& ChildOfTask1 = VTask::New(Context, /*YieldPC*/ nullptr, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ &Task1);
+					VTask& Task1 = VTask::New(Context, /*YieldPC*/ nullptr, VHeapFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
+					VTask& Task2 = VTask::New(Context, /*YieldPC*/ nullptr, VHeapFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
+					VTask& Task3 = VTask::New(Context, /*YieldPC*/ nullptr, VHeapFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
+					VTask& Task4 = VTask::New(Context, /*YieldPC*/ nullptr, VHeapFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
+					VTask& ChildOfTask1 = VTask::New(Context, /*YieldPC*/ nullptr, VHeapFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ &Task1);
 
 					VTaskGroup& TaskGroup = VTaskGroup::New(Context);
 					VTaskGroup* PreviousTaskGroup = Context.CurrentTaskGroup();

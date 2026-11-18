@@ -290,6 +290,30 @@ private:
 
 struct AUTORTFM_DISABLE FTrailLog : FWriteLog<FTrailLogEntry>
 {
+	// A logged location can be a register of a VStackFrame that is popped before the log is used. Such an entry is
+	// neither restored nor passed on to the parent trail. An entry below the stack pointer can be stale too, if another
+	// frame has reused the address, but that frame was pushed inside the failure context that is failing, which is
+	// about to unwind it.
+	void Backtrack(FAccessContext Context)
+	{
+		ForEach([&](FTrailLogEntry Entry) {
+			if (IsLive(Context, Entry))
+			{
+				Entry.Backtrack(Context);
+			}
+		});
+	}
+
+	void Append(FAllocationContext Context, FTrailLog& Child)
+	{
+		Child.ForEach([&](const FTrailLogEntry& Entry) {
+			if (IsLive(Context, Entry))
+			{
+				AddImpl(Context, Entry);
+			}
+		});
+	}
+
 	void Add(FAllocationContext Context, VPlaceholder::EMode& Mode)
 	{
 		AddImpl(Context, FTrailLogEntry{Mode});
@@ -303,6 +327,13 @@ struct AUTORTFM_DISABLE FTrailLog : FWriteLog<FTrailLogEntry>
 	void Add(FAllocationContext Context, VCell* Value)
 	{
 		AddImpl(Context, FTrailLogEntry{Value});
+	}
+
+private:
+	static bool IsLive(FAccessContext Context, const FTrailLogEntry& Entry)
+	{
+		const void* Address = BitCast<const void*>(Entry.Key());
+		return !Context.IsStackFramePointer(Address) || Address < Context.GetStackPointer();
 	}
 };
 

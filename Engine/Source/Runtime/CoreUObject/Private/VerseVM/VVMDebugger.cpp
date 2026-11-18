@@ -132,7 +132,7 @@ void Debugger::ForEachStackFrame(
 				return false;
 			}
 			FRegisters Registers;
-			VValue SelfValue = Frame->Registers[FRegisterIndex::SELF].Get(Context);
+			VValue SelfValue = Frame->GetRegisters()[FRegisterIndex::SELF].Get(Context);
 			V_DIE_IF_MSG(
 				SelfValue.IsUninitialized(),
 				"`Self` should have been bound by now for methods, and set to `GlobalFalse()` for functions. "
@@ -144,7 +144,7 @@ void Debugger::ForEachStackFrame(
 			else
 			{
 				Registers.Reserve(Procedure->NumRegisterNames + 1);
-				Registers.Emplace(SelfName, Frame->Registers[FRegisterIndex::SELF].Get(Context));
+				Registers.Emplace(SelfName, Frame->GetRegisters()[FRegisterIndex::SELF].Get(Context));
 			}
 
 			uint32 BytecodeOffset = Procedure->BytecodeOffset(*CurrentOp);
@@ -153,7 +153,7 @@ void Debugger::ForEachStackFrame(
 				VValue RegisterValue;
 				if (I->LiveRange.Contains(BytecodeOffset))
 				{
-					RegisterValue = Frame->Registers[I->Index.Index].Get(Context);
+					RegisterValue = Frame->GetRegisters()[I->Index.Index].Get(Context);
 				}
 				Registers.Emplace(I->Name, RegisterValue);
 			}

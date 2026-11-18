@@ -13,8 +13,8 @@
 namespace Verse
 {
 
-DEFINE_DERIVED_VCPPCLASSINFO(VFrame);
-TGlobalTrivialEmergentTypePtr<&VFrame::StaticCppClassInfo> VFrame::GlobalTrivialEmergentType;
+DEFINE_DERIVED_VCPPCLASSINFO(VHeapFrame);
+TGlobalTrivialEmergentTypePtr<&VHeapFrame::StaticCppClassInfo> VHeapFrame::GlobalTrivialEmergentType;
 
 void VFrame::GetStackDescription(FStringBuilderBase& StringBuilder, const FOp* PC) const
 {
@@ -38,20 +38,22 @@ void VFrame::GetStackDescription(FStringBuilderBase& StringBuilder, const FOp* P
 }
 
 template <typename TVisitor>
-void VFrame::VisitReferencesImpl(TVisitor& Visitor)
+void VHeapFrame::VisitReferencesImpl(TVisitor& Visitor)
 {
-	Visitor.Visit(CallerFrame, TEXT("CallerFrame"));
+	VCell* CallerCell = static_cast<VHeapFrame*>(CallerFrame);
+	Visitor.Visit(CallerCell, TEXT("CallerFrame"));
 	Visitor.Visit(ReturnSlot, TEXT("ReturnSlot"));
 	Visitor.Visit(Procedure, TEXT("Procedure"));
 	Visitor.Visit(Registers, NumRegisters, TEXT("Registers"));
 }
 
-TGlobalHeapPtr<VFrame> VFrame::GlobalEmptyFrame;
+TGlobalHeapPtr<VHeapFrame> VHeapFrame::GlobalEmptyFrame;
 
-void VFrame::InitializeGlobals(FAllocationContext Context)
+void VHeapFrame::InitializeGlobals(FAllocationContext Context)
 {
 	VProcedure& EmptyProcedure = VProcedure::NewUninitialized(Context, 0, 0, 0, 0, 0, 0, 0, 0);
-	GlobalEmptyFrame.Set(Context, &VFrame::New(Context, nullptr, nullptr, nullptr, EmptyProcedure));
+	EmptyProcedure.bNeedsHeapFrame = true;
+	GlobalEmptyFrame.Set(Context, &VHeapFrame::New(Context, nullptr, nullptr, nullptr, EmptyProcedure));
 }
 
 } // namespace Verse

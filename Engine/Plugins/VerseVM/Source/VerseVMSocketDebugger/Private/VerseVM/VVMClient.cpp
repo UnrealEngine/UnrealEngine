@@ -248,6 +248,9 @@ void FClient::WaitForAttach()
 
 void FClient::Notify(FRunningContext Context, const FOp& PC, VFrame& Frame, VTask& Task)
 {
+	UE::TUniqueLock Lock{Mutex};
+	// Before returning early: a call from an op without a location can reuse the address of a popped frame.
+	ForgetPoppedFrames(Context);
 	VProcedure& Procedure = *Frame.Procedure;
 	VFilePath* FilePath = Procedure.FilePath.Get();
 	if (!FilePath || FilePath->Num() == 0)
@@ -259,7 +262,6 @@ void FClient::Notify(FRunningContext Context, const FOp& PC, VFrame& Frame, VTas
 	{
 		return;
 	}
-	UE::TUniqueLock Lock{Mutex};
 	switch (State)
 	{
 	case EState::Continue:
@@ -326,6 +328,27 @@ bool FClient::SetPrevLocation(VFrame& Frame, const FLocation& Location)
 	PrevFrame = &Frame;
 	PrevLocation = Location;
 	return true;
+}
+
+void FClient::NotifyExitInterpreter(FRunningContext Context)
+{
+	UE::TUniqueLock Lock{Mutex};
+	ForgetPoppedFrames(Context);
+}
+
+void FClient::ForgetPoppedFrames(FRunningContext Context)
+{
+	auto IsPopped = [&](const VFrame* Frame) {
+		return Frame && Frame->IsStackFrame() && Frame >= Context.GetStackPointer();
+	};
+	if (IsPopped(PrevFrame))
+	{
+		PrevFrame = nullptr;
+	}
+	if (IsPopped(PrevStoppedFrame))
+	{
+		PrevStoppedFrame = nullptr;
+	}
 }
 
 bool FClient::IsFrameOnStack(FRunningContext Context, const VFrame& Caller)
@@ -401,11 +424,11 @@ void FClient::AddLocation(VFilePath& FilePath, const FLocation& Location, VProce
 void FClient::ConductCensus()
 {
 	UE::TUniqueLock Lock{Mutex};
-	if (PrevFrame && !FHeap::IsMarked(PrevFrame))
+	if (VHeapFrame* HeapFrame = VHeapFrame::TryCast(PrevFrame); HeapFrame && !FHeap::IsMarked(HeapFrame))
 	{
 		PrevFrame = nullptr;
 	}
-	if (PrevStoppedFrame && !FHeap::IsMarked(PrevStoppedFrame))
+	if (VHeapFrame* HeapFrame = VHeapFrame::TryCast(PrevStoppedFrame); HeapFrame && !FHeap::IsMarked(HeapFrame))
 	{
 		PrevStoppedFrame = nullptr;
 	}

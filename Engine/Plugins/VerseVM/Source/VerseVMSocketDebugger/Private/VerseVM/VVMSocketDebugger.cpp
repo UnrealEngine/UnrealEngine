@@ -136,6 +136,11 @@ private:
 			Outer->Client.Notify(Context, PC, Frame, Task);
 		}
 
+		void NotifyExitInterpreter(FRunningContext Context) override
+		{
+			Outer->Client.NotifyExitInterpreter(Context);
+		}
+
 		void AddLocations(VProcedure& Procedure) override
 		{
 			Outer->Client.AddLocations(Procedure);

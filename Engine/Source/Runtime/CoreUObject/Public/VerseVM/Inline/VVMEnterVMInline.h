@@ -77,12 +77,12 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 			// and the interpreter is expected to create a new task in BeginTask instead of using this.
 			// (However, it's valid for the interpreter to just stay in this task and never BeginTask,
 			// if we're just running non-task-y code that never uses spawn/sync/race/etc.)
-			VTask* Task = &VTask::New(*this, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
+			VTask* Task = &VTask::New(*this, &StopInterpreterSentry, VHeapFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
 			VFailureContext* FailureContext = &VFailureContext::New(
 				*this,
 				Task,
 				/*Parent*/ nullptr,
-				*VFrame::GlobalEmptyFrame.Get(),
+				*VHeapFrame::GlobalEmptyFrame.Get(),
 				/*IncomingEffectToken*/ {},
 				/*BatchedRefs*/ nullptr,
 				&StopInterpreterSentry);
@@ -104,7 +104,7 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 				*this,
 				NativeFrame->Task,
 				NativeFrame->GetFailureContextForVMEntry(),
-				*VFrame::GlobalEmptyFrame.Get(),
+				*VHeapFrame::GlobalEmptyFrame.Get(),
 				/*IncomingEffectToken*/ {},
 				/*BatchedRefs*/ nullptr,
 				&StopInterpreterSentry);
@@ -138,6 +138,11 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 	if (bTopLevel)
 	{
 		Impl->PauseComputationWatchdog();
+
+		V_DIE_UNLESS_MSG(
+			Impl->GetStackAllocator().IsEmpty(),
+			"VStackFrame region not empty at top-level VM exit: %llu bytes still allocated",
+			static_cast<unsigned long long>(Impl->GetStackAllocator().GetUsedBytes()));
 	}
 }
 
