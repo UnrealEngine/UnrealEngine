@@ -9,7 +9,7 @@
 #include "SlateSound.generated.h"
 
 /**
- * An intermediary to make UBaseSound available for Slate to play sounds
+ * An intermediary to make USoundBase available for Slate to play sounds
  */
 USTRUCT(BlueprintType)
 struct FSlateSound

@@ -46,7 +46,7 @@ template<typename WidgetType> struct TSlateBaseNamedArgs;
 
 
 /**
- * Widget authors can use SLATE_BEGIN_ARGS and SLATE_END_ARS to add support
+ * Widget authors can use SLATE_BEGIN_ARGS and SLATE_END_ARGS to add support
  * for widget construction via SNew and SAssignNew.
  * e.g.
  * 
@@ -78,7 +78,7 @@ template<typename WidgetType> struct TSlateBaseNamedArgs;
  *    {}
  *    SLATE_END_ARGS()
  *    
- *    virtual void DoStuff() = nullptr;
+ *    virtual void DoStuff() = 0;
  *
  *   SMyWidget.cpp:
  *   ----------------------------------------------------------------

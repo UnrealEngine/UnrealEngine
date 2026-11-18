@@ -20,7 +20,7 @@ struct FSlateIcon
 	 * Creates and initializes a new icon from a style set and style name
 	 *
 	 * @param InStyleSetName The name of the style set the icon can be found in.
-	 * @param StyleName The name of the style for the icon
+	 * @param InStyleName The name of the style for the icon
 	 * @param InSmallStyleName The name of the style for the small icon
 	 * @param InStatusOverlayStyleName The name of the style for a status icon to overlay on the base image
 	 */
@@ -83,9 +83,9 @@ public:
 	SLATECORE_API const FSlateBrush* GetOverlayIcon() const;
 
 	/**
-	 * Gets the name of the style for the icon.
+	 * Gets the name of the style for the small icon.
 	 *
-	 * @return Style name.
+	 * @return Small style name.
 	 * @see GetStyleName, GetStyleSet, GetStyleSetName
 	 */
 	const FName& GetSmallStyleName() const

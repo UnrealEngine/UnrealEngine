@@ -26,12 +26,12 @@ public:
 	static SLATECORE_API void ArrangeWindowToFront( TArray<TSharedRef<SWindow>>& Windows, const TSharedRef<SWindow>& WindowToBringToFront );
 
 	/**
-	 * Put 'BringMeToFront' at the font of the list of 'WindowsToReorder'.
+	 * Put 'BringMeToFront' at the front of the list of 'Windows'.
 	 *
 	 * The top-most (front-most) window is last in Z-order and therefore is added to the end of the list.
 	 *
 	 * @param Windows An ordered list of windows.
-	 * @param BingMeToFront The window to bring to front.
+	 * @param BringMeToFront The window to bring to front.
 	 */
 	static SLATECORE_API void BringWindowToFront( TArray<TSharedRef<SWindow>>& Windows, const TSharedRef<SWindow>& BringMeToFront );
 

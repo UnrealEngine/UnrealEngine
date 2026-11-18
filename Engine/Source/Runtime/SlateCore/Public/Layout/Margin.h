@@ -130,7 +130,7 @@ public:
 	/**
 	 * Adds another margin to this margin.
 	 *
-	 * @param Other The margin to add.
+	 * @param InDelta The margin to add.
 	 * @return A margin that represents this margin plus the other margin.
 	 */
 	FMargin operator+( const FMargin& InDelta ) const
@@ -204,7 +204,7 @@ public:
 	/**
 	 * Gets the total horizontal or vertical margin.
 	 *
-	 * @return Cumulative horizontal margin.
+	 * @return Cumulative margin along Orientation (Left + Right for horizontal, Top + Bottom for vertical).
 	 */
 	template<EOrientation Orientation>
 	float GetTotalSpaceAlong( ) const

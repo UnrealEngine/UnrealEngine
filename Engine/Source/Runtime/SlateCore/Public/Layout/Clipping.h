@@ -12,7 +12,7 @@
  * This enum controls clipping of widgets in Slate.  By default all SWidgets do not need to clip their children.
  * Most of the time, you don't need to clip, the only times it becomes important is when something might become hidden
  * due to panning.  You should use this wisely, as Slate can not batch across clipping areas, so if widget A and widget B
- * are set to EWidgetClipping::Yes, no drawing that happens inside their widget trees will ever be batch together, adding
+ * are set to EWidgetClipping::ClipToBounds, no drawing that happens inside their widget trees will ever be batch together, adding
  * additional GPU overhead.
  */
 UENUM(BlueprintType)
@@ -30,7 +30,7 @@ enum class EWidgetClipping : uint8
 	 * This widget clips to its bounds.  It does NOT intersect with any existing clipping geometry, it pushes a new clipping 
 	 * state.  Effectively allowing it to render outside the bounds of hierarchy that does clip.
 	 * 
-	 * NOTE: This will NOT allow you ignore the clipping zone that is set to [Yes - Always].
+	 * NOTE: This will NOT allow you ignore the clipping zone that is set to [Clip To Bounds - Always].
 	 */
 	ClipToBoundsWithoutIntersecting UMETA(DisplayName = "Clip To Bounds - Without Intersecting (Advanced)"),
 	/**
@@ -42,11 +42,11 @@ enum class EWidgetClipping : uint8
 	ClipToBoundsAlways UMETA(DisplayName = "Clip To Bounds - Always (Advanced)"),
 	/**
 	 * This widget clips to its bounds when it's Desired Size is larger than the allocated geometry 
-	 * the widget is given.  If that occurs, it work like [Yes].
+	 * the widget is given.  If that occurs, it works like [Clip To Bounds].
 	 * 
 	 * NOTE: This mode was primarily added for Text, which is often placed into containers that eventually 
 	 * are resized to not be able to support the length of the text.  So rather than needing to tag every 
-	 * container that could contain text with [Yes], which would result in almost no batching, this mode 
+	 * container that could contain text with [Clip To Bounds], which would result in almost no batching, this mode 
 	 * was added to dynamically adjust the clipping if needed.  The reason not every panel is set to OnDemand, 
 	 * is because not every panel returns a Desired Size that matches what it plans to render at.
 	 */
@@ -189,7 +189,7 @@ enum class EClippingMethod : uint8
 };
 
 /**
- * Indicates the method of clipping that should be used on the GPU.
+ * Flags that describe special behavior of a clipping state.
  */
 enum class EClippingFlags : uint8
 {

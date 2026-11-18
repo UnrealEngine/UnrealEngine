@@ -610,7 +610,7 @@ public:
 	/** @returns the index of the Container with the corresponding name. */
 	SLATECORE_API int32 IndexOfContainer(FName AttributeName) const;
 
-	/** @returns the index of a SlateAttribute that have the corresponding memory offset. */
+	/** @returns the index of the Attribute with the corresponding name. */
 	SLATECORE_API int32 IndexOfAttribute(FName AttributeName) const;
 
 	/** @returns the index of a SlateAttribute that have the corresponding memory offset. */

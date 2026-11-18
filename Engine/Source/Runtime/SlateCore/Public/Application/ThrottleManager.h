@@ -95,6 +95,6 @@ private:
 	/** Number of active throttle requests */
 	uint32 ThrottleCount;
 
-	/** If false, then throttling is explicitly disabled. */
+	/** Number of active DisableThrottle(true) requests. If greater than zero, then throttling is explicitly disabled. */
 	int32 DisableThrottleCount;
 };

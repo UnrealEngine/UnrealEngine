@@ -86,7 +86,7 @@ public:
 	void GetStrikeMetrics(const FSlateFontInfo& InFontInfo, const float InScale, int16& OutStrikeLinePos, int16& OutStrikeLineThickness) const;
 
 	/**
-	 * @param Whether or not the font has kerning
+	 * @return Whether or not the font has kerning
 	 */
 	bool HasKerning(const FFontData& InFontData) const;
 
@@ -136,13 +136,10 @@ public:
 	/** 
 	 * Creates render data for a specific character 
 	 * 
-	 * @param InFontData		Raw font data to render the character with
-	 * @param InSize			The size of the font to draw
-	 * @param InOutlineSettings	Outline settings to apply when rendering the characer
-	 * @param Char				The character to render
+	 * @param InShapedGlyph		The shaped glyph to render (provides the font face, glyph index, size, and scale)
+	 * @param InOutlineSettings	Outline settings to apply when rendering the character
 	 * @param OutRenderData		Will contain the created render data
-	 * @param InScale			The scale of the font
-	 * @param OutFallbackLevel	Outputs the fallback level of the font
+	 * @return					True if the glyph was rendered, false otherwise
 	 */
 	bool GetRenderData(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings, FCharacterRenderData& OutRenderData) const;
 

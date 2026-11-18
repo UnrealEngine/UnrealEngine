@@ -24,9 +24,8 @@ class FArrangedChildren
 	/**
 	 * Construct a new container for arranged children that only accepts children that match the VisibilityFilter.
 	 * e.g.
-	 *  FArrangedChildren ArrangedChildren( VIS_All ); // Children will be included regardless of visibility
+	 *  FArrangedChildren ArrangedChildren( EVisibility::All ); // Children will be included regardless of visibility
 	 *  FArrangedChildren ArrangedChildren( EVisibility::Visible ); // Only visible children will be included
-	 *  FArrangedChildren ArrangedChildren( EVisibility::Collapsed | EVisibility::Hidden ); // Only hidden and collapsed children will be included.
 	 */
 	FArrangedChildren( EVisibility InVisibilityFilter, bool bInAllow3DWidgets = false )
 	: VisibilityFilter( InVisibilityFilter )

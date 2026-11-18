@@ -87,7 +87,7 @@ public:
 	/**
 	 * Sets the current position (and target position) for the spring
 	 *
-	 * @param  InTarget  New position
+	 * @param  InPosition  New position
 	 */
 	void SetPosition( FloatType InPosition )
 	{

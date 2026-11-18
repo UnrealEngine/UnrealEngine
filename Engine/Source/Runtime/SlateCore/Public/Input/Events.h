@@ -420,7 +420,7 @@ public:
 	/**
 	 * Constructor.  Events are immutable once constructed.
 	 *
-	 * @param  InKeyName  Character name
+	 * @param  InKey  The key that this event is for
 	 * @param  InModifierKeys  Modifier key state for this event
 	 * @param  bInIsRepeat  True if this key is an auto-repeated keystroke
 	 */
@@ -532,7 +532,7 @@ public:
 	/**
 	 * Constructor.  Events are immutable once constructed.
 	 *
-	 * @param  InKeyName  Character name
+	 * @param  InKey  The key that this event is for
 	 * @param  InModifierKeys  Modifier key state for this event
 	 * @param  bInIsRepeat  True if this key is an auto-repeated keystroke
 	 */
@@ -938,7 +938,7 @@ private:
 	bool bIsDirectionInvertedFromDevice;
 	bool bIsTouchForceChanged;
 	bool bIsTouchFirstMove;
-	// NOTE: If you add a new member, make sure you add it to the assignment operator.
+	// NOTE: This struct relies on the compiler-generated copy/assignment; new members must be copyable.
 };
 
 

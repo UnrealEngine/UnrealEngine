@@ -232,7 +232,7 @@ public:
 	 *
 	 * @param InFontObject The font instance to use.
 	 * @param InSize The size of the font.
-	 * @param InFamilyFontName The name of the font to use from the default typeface (None will use the first entry)
+	 * @param InTypefaceFontName The name of the font to use from the default typeface (None will use the first entry)
 	 */
 	SLATECORE_API FSlateFontInfo( const UObject* InFontObject, const float InSize, const FName& InTypefaceFontName = NAME_None, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
 
@@ -317,6 +317,7 @@ public:
 	/**
 	 * Get the composite font pointer associated with this font info (either directly or via a UFont)
 	 * @note This function will return the fallback font if this font info itself does not contain a valid font. If you want to test whether this font info is empty, use HasValidFont
+	 * @note The fallback font is the last resort font, which is not available in all builds (eg, cooked builds), so this function may return null.
 	 */
 	SLATECORE_API const FCompositeFont* GetCompositeFont() const;
 

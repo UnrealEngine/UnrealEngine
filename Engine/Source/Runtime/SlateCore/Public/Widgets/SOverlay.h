@@ -103,13 +103,16 @@ public:
 	SLATECORE_API bool RemoveSlot( TSharedRef< SWidget > Widget );
 
 	using FScopedWidgetSlotArguments = TPanelChildren<FOverlaySlot>::FScopedWidgetSlotArguments;
-	/** Adds a slot at the specified location (ignores Z-order) */
+	/**
+	 * Adds a slot with the specified z-order, inserted before the first slot with a greater z-order.
+	 * With INDEX_NONE, the slot is added at the end with a z-order one greater than the last slot's.
+	 */
 	SLATECORE_API FScopedWidgetSlotArguments AddSlot(int32 ZOrder=INDEX_NONE);
 
 	/** Returns true if there is a child slot with the specified z-order */
 	SLATECORE_API bool HasSlotWithZOrder(int32 ZOrder) const;
 
-	/** Removes a slot at the specified location */
+	/** Removes the first slot with the specified z-order. With INDEX_NONE, removes the last slot. */
 	SLATECORE_API void RemoveSlot(int32 ZOrder=INDEX_NONE);
 
 	/** Removes all children from the overlay */

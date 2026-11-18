@@ -97,7 +97,7 @@ struct FCheckBoxStyle : public FSlateWidgetStyle
 	FSlateBrush UncheckedHoveredImage;
 	FCheckBoxStyle& SetUncheckedHoveredImage( const FSlateBrush& InUncheckedHoveredImage ){ UncheckedHoveredImage = InUncheckedHoveredImage; return *this; }
 
-	/* CheckBox appearance when the CheckBox is unchecked and hovered */
+	/* CheckBox appearance when the CheckBox is unchecked and pressed */
 	UPROPERTY( EditAnywhere, BlueprintReadWrite, Category = Appearance )
 	FSlateBrush UncheckedPressedImage;
 	FCheckBoxStyle& SetUncheckedPressedImage( const FSlateBrush& InUncheckedPressedImage ){ UncheckedPressedImage = InUncheckedPressedImage; return *this; }
@@ -172,7 +172,7 @@ struct FCheckBoxStyle : public FSlateWidgetStyle
 	FSlateColor CheckedForeground;
 	FCheckBoxStyle& SetCheckedForegroundColor(const FSlateColor& InCheckedForeground) { CheckedForeground = InCheckedForeground; return *this; }
 
-	/** Foreground Color when checked and pressed */
+	/** Foreground Color when checked and hovered */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Appearance)
 	FSlateColor CheckedHoveredForeground;
 	FCheckBoxStyle& SetCheckedHoveredForegroundColor(const FSlateColor& InCheckedHoveredForeground) { CheckedHoveredForeground = InCheckedHoveredForeground; return *this; }
@@ -551,7 +551,7 @@ struct FEditableTextStyle : public FSlateWidgetStyle
 	FSlateColor SelectedBackgroundColor;
 	FEditableTextStyle& SetSelectedBackgroundColor( const FSlateColor& InSelectedBackgroundColor ){ SelectedBackgroundColor = InSelectedBackgroundColor; return *this; }
 
-	/** Background image for the selected text */
+	/** Background image for the text being composed by an IME */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
 	FSlateBrush BackgroundImageComposing;
 	FEditableTextStyle& SetBackgroundImageComposing( const FSlateBrush& InBackgroundImageComposing ){ BackgroundImageComposing = InBackgroundImageComposing; return *this; }	
@@ -1123,7 +1123,7 @@ struct FInlineTextImageStyle : public FSlateWidgetStyle
 
 	static SLATECORE_API const FInlineTextImageStyle& GetDefault();
 
-	/** Image to use when the slider thumb is in its normal state */
+	/** Image to draw inline in the rich text */
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FSlateBrush Image;
 	FInlineTextImageStyle& SetImage( const FSlateBrush& InImage ){ Image = InImage; return *this; }
@@ -1270,7 +1270,7 @@ struct FTableViewStyle : public FSlateWidgetStyle
 
 	static SLATECORE_API const FTableViewStyle& GetDefault();
 
-	/** Brush used when a selected row is active */
+	/** Brush used to draw the background of the table view */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
 	FSlateBrush BackgroundBrush;
 	FTableViewStyle& SetBackgroundBrush( const FSlateBrush& InBackgroundBrush ){ BackgroundBrush = InBackgroundBrush; return *this; }
@@ -1395,7 +1395,7 @@ struct FTableRowStyle : public FSlateWidgetStyle
 	FSlateBrush ActiveHighlightedBrush;
 	FTableRowStyle& SetActiveHighlightedBrush( const FSlateBrush& InActiveHighlightedBrush ){ ActiveHighlightedBrush = InActiveHighlightedBrush; return *this; }
 	
-	/** Brush used when a highlighted row is inactive and hovered */
+	/** Brush used when a highlighted row is inactive */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FSlateBrush InactiveHighlightedBrush;
 	FTableRowStyle& SetInactiveHighlightedBrush( const FSlateBrush& InInactiveHighlightedBrush){ InactiveHighlightedBrush = InInactiveHighlightedBrush; return *this; }
@@ -1783,7 +1783,7 @@ struct FWindowStyle : public FSlateWidgetStyle
 	int32 WindowCornerRadius;
 	FWindowStyle& SetCornerRadius(int32 InCornerRadius) { WindowCornerRadius = InCornerRadius; return *this; }
 
-	/** Window corner rounding.  If this value is <= 0 no rounding will occur.   Used for regular, non-maximized windows only (not tool-tips or decorators.) */
+	/** The padding around the edges of the window applied to its content. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
 	FMargin BorderPadding;
 	FWindowStyle& SetBorderPadding(FMargin InBorderPadding) { BorderPadding = InBorderPadding; return *this; }

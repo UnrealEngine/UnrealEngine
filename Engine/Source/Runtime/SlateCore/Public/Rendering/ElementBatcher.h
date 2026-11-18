@@ -252,7 +252,7 @@ public:
 	/** 
 	 * Batches elements to be rendered 
 	 * 
-	 * @param DrawElements	The elements to batch
+	 * @param ElementList	The window element list whose elements to batch
 	 */
 	SLATECORE_API void AddElements( FSlateWindowElementList& ElementList );
 

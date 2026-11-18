@@ -18,7 +18,7 @@ TAutoConsoleVariable<float> GlobalScrollAmount(
 	32.0f,
 	TEXT("How much to scroll for each click of the mouse wheel (in Slate Screen Units)."));
 
-/** How much to scroll for each click of the mouse wheel (in Slate Screen Units). */
+/** How much to multiply the scroll amount by when scrolling with a gamepad. */
 TAutoConsoleVariable<float> GlobalGamepadScrollMultiplier(
 	TEXT("Slate.GlobalGamepadScrollMultiplier"),
 	1.0f,
@@ -101,7 +101,7 @@ FAutoConsoleVariable CVarInvalidationDebugging(
 	}));
 
 bool GSlateHitTestGridDebugging = false;
-/** True if we should allow widgets to be cached in the UI at all. */
+/** True if we should show a visualization of everything in the hit test grid. */
 FAutoConsoleVariableRef CVarHitTestGridDebugging(
 	TEXT("Slate.HitTestGridDebugging"),
 	GSlateHitTestGridDebugging,

@@ -64,7 +64,8 @@ public:
 	TSharedPtr<const FCompositeFont> GetLastResortFont();
 
 	/**
-	 * Get (or create) the last resort fallback font
+	 * Get (or create) the font data of the last resort fallback font
+	 * (the font data has an empty filename if the last resort font is not available).
 	 */
 	const FFontData& GetLastResortFontData(const FFallbackContext& InContext);
 

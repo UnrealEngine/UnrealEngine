@@ -131,7 +131,7 @@ public:
 		/**
 		 * The previous location of the swapped elements (if any) before the swap.
 		 * The index is not valid anymore.
-		 * Set to INDEX_NONE, if no element was moved.
+		 * If no element was moved, it is set to the previous number of elements in the array (an out of bound index).
 		 */
 		SizeType PreviousMovedElmenentIndex;
 	};

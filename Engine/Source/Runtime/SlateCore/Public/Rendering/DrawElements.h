@@ -245,7 +245,6 @@ public:
 	 * Construct a new list of elements with which to paint a window.
 	 *
 	 * @param InPaintWindow		The window that owns the widgets being painted.  This is almost most always the same window that is being rendered to
-	 * @param InRenderWindow	The window that we will be rendering to.
 	 */
 	SLATECORE_API explicit FSlateWindowElementList(const TSharedPtr<SWindow>& InPaintWindow);
 
@@ -406,7 +405,7 @@ public:
 
 	/**
 	 * Pops the current painted widget off the stack
-	 * @return true if an element was added while the widget was pushed
+	 * @return The cached elements handle of the popped widget, or FSlateCachedElementsHandle::Invalid if no cached element data is active
 	 */
 	SLATECORE_API FSlateCachedElementsHandle PopPaintingWidget(const SWidget& CurrentWidget);
 

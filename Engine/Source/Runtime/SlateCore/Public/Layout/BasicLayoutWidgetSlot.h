@@ -145,7 +145,7 @@ protected:
 	}
 
 public:
-	// HAlign will be deprecated soon. Use SetVerticalAlignment or construct a new slot with FSlotArguments
+	// HAlign will be deprecated soon. Use SetHorizontalAlignment or construct a new slot with FSlotArguments
 	MixedIntoType& HAlign(EHorizontalAlignment InHAlignment)
 	{
 		HAlignment = InHAlignment;
@@ -580,7 +580,10 @@ protected:
 	/** The actual value this size parameter stores. */
 	TSlateSlotAttribute<float> SizeValue;
 
-	/** The actual value this size parameter stores, used for shrinking (negative if not defined, use SizeValue). */
+	/**
+	 * The actual value this size parameter stores, used for shrinking. Only used by SizeRule_StretchContent;
+	 * when no shrink value is specified it is a copy of SizeValue, and it is reset to 1 for other size rules.
+	 */
 	TSlateSlotAttribute<float> ShrinkSizeValue;
 
 	/** The min size that this slot can be */

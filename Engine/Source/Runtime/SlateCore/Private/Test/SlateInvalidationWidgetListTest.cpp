@@ -426,7 +426,7 @@ bool FSlateInvalidationWidgetListTest::RunTest(const FString& Parameters)
 							bool bIsIncluded = Range.Include(Element.Get<1>());
 							if (bIsIncluded != Element.Get<2>())
 							{
-								Self->AddError(FString::Printf(TEXT("'%s' should be %s in the PreChildRemove range"), *Element.Get<0>(), (bIsIncluded ? TEXT("included") : TEXT("not be included"))));
+								Self->AddError(FString::Printf(TEXT("'%s' should be %s in the PreChildRemove range"), *Element.Get<0>(), (!bIsIncluded ? TEXT("included") : TEXT("not be included"))));
 							}
 						}
 					}
@@ -449,7 +449,7 @@ bool FSlateInvalidationWidgetListTest::RunTest(const FString& Parameters)
 							bool bIsIncluded = Operation.GetRange().Include(Element.Get<1>());
 							if (bIsIncluded != Element.Get<2>())
 							{
-								Self->AddError(FString::Printf(TEXT("'%s' should be %s in the ProxiesReIndexed range"), *Element.Get<0>(), (bIsIncluded ? TEXT("included") : TEXT("not be included"))));
+								Self->AddError(FString::Printf(TEXT("'%s' should be %s in the ProxiesReIndexed range"), *Element.Get<0>(), (!bIsIncluded ? TEXT("included") : TEXT("not be included"))));
 							}
 						}
 					}
@@ -472,7 +472,7 @@ bool FSlateInvalidationWidgetListTest::RunTest(const FString& Parameters)
 							bool bIsIncluded = Operation.GetRange().Include(Element.Get<1>());
 							if (bIsIncluded != Element.Get<2>())
 							{
-								Self->AddError(FString::Printf(TEXT("'%s' should be %s in the ProxiesPreResort range"), *Element.Get<0>(), (bIsIncluded ? TEXT("included") : TEXT("not be included"))));
+								Self->AddError(FString::Printf(TEXT("'%s' should be %s in the ProxiesPreResort range"), *Element.Get<0>(), (!bIsIncluded ? TEXT("included") : TEXT("not be included"))));
 							}
 						}
 					}

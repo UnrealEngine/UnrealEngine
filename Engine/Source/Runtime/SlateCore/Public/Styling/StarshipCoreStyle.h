@@ -35,7 +35,7 @@ public:
 		return FAppStyle::Get();
 	}
 
-	/** @return the singleton instance of the style created in . */
+	/** @return the singleton instance of the core style created by ResetToDefault() (via Create()). */
 	static const ISlateStyle& GetCoreStyle()
 	{
 		return *(Instance.Get());

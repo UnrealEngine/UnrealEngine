@@ -161,7 +161,7 @@ public:
 	SLATECORE_API TSharedRef<class FSlateFontMeasure> GetFontMeasureService() const;
 
 	/**
-	 * Get access to the font measure service for the current thread
+	 * Get access to the font measure service for the game thread
 	 */
 	TSharedRef<class FSlateFontMeasure> GetGameThreadFontMeasureService() const 
 	{
@@ -169,7 +169,7 @@ public:
 	}
 
 	/**
-	 * Get access to the font measure service for the current thread
+	 * Get access to the font measure service for the render thread
 	 */
 	TSharedRef<class FSlateFontMeasure> GetRenderThreadFontMeasureService() const 
 	{
@@ -318,9 +318,9 @@ public:
 	/**
 	 * Requests that a rendering viewport be resized
 	 *
-	 * @param Window		The window to resize
-	 * @param Width			The new width of the window
-	 * @param Height		The new height of the window
+	 * @param InWindow		The window to resize
+	 * @param NewSizeX		The new width of the window
+	 * @param NewSizeY		The new height of the window
 	 */
 	virtual void RequestResize( const TSharedPtr<SWindow>& InWindow, uint32 NewSizeX, uint32 NewSizeY ) = 0;
 
@@ -353,7 +353,7 @@ public:
 	/** 
 	 * Creates necessary resources to render a window and sends draw commands to the rendering thread
 	 *
-	 * @param WindowDrawBuffer	The buffer containing elements to draw 
+	 * @param InWindowDrawBuffer	The buffer containing elements to draw 
 	 */
 	virtual void DrawWindows( FSlateDrawBuffer& InWindowDrawBuffer ) = 0;
 
@@ -553,7 +553,7 @@ public:
 
 	/** 
 	 * Prepares the renderer to take a screenshot of the UI.  The Rect is portion of the rendered output
-	 * that will be stored into the TArray of FColors.
+	 * that will be stored into the TArray of FLinearColors.
 	 */
 	virtual void PrepareToTakeHDRScreenshot(const FIntRect& Rect, TArray<FLinearColor>* OutColorData, SWindow* InScreenshotWindow) {}
 

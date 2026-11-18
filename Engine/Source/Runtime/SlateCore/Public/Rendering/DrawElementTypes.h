@@ -148,7 +148,9 @@ public:
 	 * @param PaintGeometry         DrawSpace position and dimensions; see FPaintGeometry
 	 * @param InShapedGlyphSequence The shaped glyph sequence to draw
 	 * @param InDrawEffects         Optional draw effects to apply
-	 * @param InTint                Color to tint the element
+	 * @param BaseTint              Color to tint the element
+	 * @param OutlineTint           Color to tint the outline
+	 * @param TextOverflowArgs      Overflow (ellipsis) settings to apply when the text is clipped
 	 */
 	SLATECORE_API static void MakeShapedText( FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, const FShapedGlyphSequenceRef& InShapedGlyphSequence, ESlateDrawEffect InDrawEffects, const FLinearColor& BaseTint, const FLinearColor& OutlineTint, FTextOverflowArgs TextOverflowArgs = FTextOverflowArgs());
 
@@ -200,10 +202,11 @@ public:
 	 * @param ElementList			The list in which to add elements
 	 * @param InLayer               The layer to draw the element on
 	 * @param PaintGeometry         DrawSpace position and dimensions; see FPaintGeometry
-	 * @param InStart               The start point of the spline (local space)
-	 * @param InStartDir            The direction of the spline from the start point
-	 * @param InEnd                 The end point of the spline (local space)
-	 * @param InEndDir              The direction of the spline to the end point
+	 * @param P0                    The start point of the spline (local space)
+	 * @param P1                    The first control point of the spline (local space)
+	 * @param P2                    The second control point of the spline (local space)
+	 * @param P3                    The end point of the spline (local space)
+	 * @param InThickness           The thickness of the spline
 	 * @param InDrawEffects         Optional draw effects to apply
 	 * @param InTint                Color to tint the element
 	 */
@@ -286,7 +289,6 @@ public:
 	 * @param InLayer                  The layer to draw the element on
 	 * @param PaintGeometry            DrawSpace position and dimensions; see FPaintGeometry
 	 * @param Viewport                 Interface for drawing the viewport
-	 * @param InScale                  Draw scale to apply to the entire element
 	 * @param InDrawEffects            Optional draw effects to apply
 	 * @param InTint                   Color to tint the element
 	 */
@@ -297,7 +299,6 @@ public:
 	 *
 	 * @param ElementList		   The list in which to add elements
 	 * @param InLayer                  The layer to draw the element on
-	 * @param PaintGeometry            DrawSpace position and dimensions; see FPaintGeometry
 	 * @param CustomDrawer		   Interface to a drawer which will be called when Slate renders this element
 	 */
 	SLATECORE_API static void MakeCustom( FSlateWindowElementList& ElementList, uint32 InLayer, TSharedPtr<ICustomSlateElement, ESPMode::ThreadSafe> CustomDrawer );
@@ -315,7 +316,7 @@ public:
 	 * @param PaintGeometry			DrawSpace position and dimensions; see FPaintGeometry
 	 * @param Params				Shader params for blur, should be tuple of KernelSize, Strength, Width, & Height
 	 * @param DownSampleAmount		Amount we can downsample for the blur based on kernel size / strength
-	 * @param CornerRadius			Amount pixels will be weighted in any direction
+	 * @param CornerRadius			Rounds the corners of the blurred area by the specified radius
 	 */
 	SLATECORE_API static void MakePostProcessBlur(FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, const FVector4f& Params, int32 DownsampleAmount, const FVector4f CornerRadius = FVector4f(0.0f));
 

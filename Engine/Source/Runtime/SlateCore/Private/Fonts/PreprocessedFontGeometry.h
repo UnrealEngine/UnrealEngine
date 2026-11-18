@@ -60,9 +60,9 @@ private:
 	uint8 Flags;
 	/** The number of contours the glyph has. May be zero if preprocessed data is not present. */
 	int32 ContourCount;
-	/** Pointer to the beginning of FGlyphGeometryFingerprint::ContourData */
+	/** Pointer to the beginning of FPreprocessedGlyphGeometry::ContourData */
 	const uint8* ContourDataPtr;
-	/** Pointer to the beginning of FGlyphGeometryFingerprint::CoordinateData */
+	/** Pointer to the beginning of FPreprocessedGlyphGeometry::CoordinateData */
 	const int16* CoordinateDataPtr;
 	/** Number of elements of the contour data array */
 	int32 ContourDataLength;

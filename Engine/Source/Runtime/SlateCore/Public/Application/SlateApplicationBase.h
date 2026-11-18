@@ -487,7 +487,7 @@ public:
 	/**
 	 * Sets the focus for all users to the specified widget unless that user is focused on a descendant.  The widget must be allowed to receive focus.
 	 *
-	 * @param InWidget WidgetPath to the Widget to being focused.
+	 * @param InFocusPath WidgetPath to the Widget to being focused.
 	 * @param InCause The reason that focus is changing.
 	 */
 	virtual void SetAllUserFocusAllowingDescendantFocus(const FWidgetPath& InFocusPath, const EFocusCause InCause) = 0;
@@ -697,6 +697,6 @@ protected:
 	/** Safe Zone ratio to override platform settings */
 	FMargin CustomSafeZoneRatio;
 
-	/** Whether any active timers are pending for this Slate tick. Updated once a tick in AnyActiveTimersArePending(). */
+	/** Whether any active timers are pending for this Slate tick. Updated once a tick in UpdateAnyActiveTimersArePending(). */
 	bool bAnyActiveTimersPending = false;
 };

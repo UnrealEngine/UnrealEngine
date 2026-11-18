@@ -126,7 +126,7 @@ protected:
 
 	/**
 	 * Create a new window for the decorator content.  If this is false,
-	 * SlateApplication will draw the decorator directly using the 
+	 * SlateApplication will draw the decorator directly using the widget returned by GetDefaultDecorator().
 	 */
 	bool bCreateNewWindow;
 

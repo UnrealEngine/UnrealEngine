@@ -38,7 +38,7 @@ public:
 	SLATECORE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	//~ End SWidget Interface
 
-	/** Adds a new layer to the top of the Image given a brush and color. Use White as the default color. */
+	/** Adds a new layer to the top of the Image given a brush. The layer uses White as its color. */
 	SLATECORE_API void AddLayer(TAttribute<const FSlateBrush*> Brush);
 
 	/** Adds a new layer to the top of the Image given a brush and color */

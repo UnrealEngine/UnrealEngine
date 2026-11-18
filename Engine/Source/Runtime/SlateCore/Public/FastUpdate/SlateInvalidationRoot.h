@@ -116,7 +116,7 @@ public:
 	/** @return the widget that is the root of the InvalidationRoot. */
 	SLATECORE_API const TSharedPtr<SWidget> GetFastPathWidgetListRoot() const;
 
-	/** @return the cached draw elements for this window and its widget hierarchy */
+	/** Paint the widgets of the InvalidationRoot, using the fast path when possible. @return the view offset, the max layer id painted and if any widget was repainted. */
 	SLATECORE_API FSlateInvalidationResult PaintInvalidationRoot(const FSlateInvalidationContext& Context);
 
 	/** @return if the InvalidationRoot is currently updating the attributes. */

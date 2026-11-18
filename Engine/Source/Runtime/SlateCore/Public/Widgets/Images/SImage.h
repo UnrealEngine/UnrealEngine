@@ -114,7 +114,7 @@ private:
 	/** The slate brush to draw for the ImageAttribute that we can invalidate. */
 	TSlateAttribute<const FSlateBrush*> ImageAttribute;
 
-	/** When specified, ignore the content's desired size and report the HeightOverride as the Box's desired height. */
+	/** When specified, ignore the brush's image size and report the DesiredSizeOverride as the image's desired size. */
 	TSlateAttribute<TOptional<FVector2D>> DesiredSizeOverrideAttribute;
 
 	/** Color and opacity scale for this ImageAttribute */

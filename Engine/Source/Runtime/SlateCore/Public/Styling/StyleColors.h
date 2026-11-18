@@ -78,9 +78,10 @@ enum class EStyleColor : uint8
 
 	/** Only user colors should be below this line
 	 * To use user colors:
-	 * 1. Set an unused user enum value below as the color value for an FSlateColor. E.g. FSlateColor MyCustomColor(EStyleColors::User1)
+	 * 1. Set an unused user enum value below as the color value for an FSlateColor. E.g. FSlateColor MyCustomColor(EStyleColor::User1)
 	 * 2. Set the actual color. E.g USlateThemeManager::Get().SetDefaultColor(EStyleColor::User1, FLinearColor::White)
-	 * 3. Give it a display name if you want it to be configurable by editor users. E.g.  UStyleColorTable::Get().SetColorDisplayName(EUserStyleColor::User1, "My Color Name")
+	 * 3. Give it a display name if you want it to be configurable by editor users.
+	 *    E.g. USlateThemeManager::Get().SetColorDisplayName(EStyleColor::User1, FText::FromString("My Color Name"))
 	 */
 	User1,
 	User2,
@@ -162,15 +163,6 @@ public:
 	}
 
 	SLATECORE_API USlateThemeManager();
-
-	/**
-	 * Initializes default colors
-	 */
-	UE_DEPRECATED(5.8, "Use the properly spelled version InitializeDefaults")
-	void InitalizeDefaults()
-	{
-		InitializeDefaults();
-	}
 
 	/**
 	 * Initializes default colors

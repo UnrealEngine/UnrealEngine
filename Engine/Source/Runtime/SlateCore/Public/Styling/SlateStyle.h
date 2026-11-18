@@ -77,15 +77,15 @@ public:
 	SLATECORE_API virtual const FSlateSound& GetSound(const FName PropertyName, const ANSICHAR* Specifier = nullptr, const ISlateStyle* RequestingStyle = nullptr) const override;
 	SLATECORE_API virtual FSlateFontInfo GetFontStyle(const FName PropertyName, const ANSICHAR* Specifier = nullptr) const override;
 
-	/** Name a Parent Style to fallback on if the requested styles are specified in this style **/
+	/** Name a Parent Style to fallback on if the requested styles are not specified in this style **/
 	SLATECORE_API void SetParentStyleName(const FName& InParentStyleName);
 public:
 
 	template< typename DefinitionType >
-	FORCENOINLINE void Set(const FName PropertyName, const DefinitionType& InStyleDefintion)
+	FORCENOINLINE void Set(const FName PropertyName, const DefinitionType& InStyleDefinition)
 	{
 		LLM_SCOPE_BYTAG(UI_Style);
-		WidgetStyleValues.Add(PropertyName, MakeShared<DefinitionType>(InStyleDefintion));
+		WidgetStyleValues.Add(PropertyName, MakeShared<DefinitionType>(InStyleDefinition));
 		KnownWidgetStyles.Add(DefinitionType::TypeName);
 	}
 
@@ -190,7 +190,7 @@ public:
 	 * Set FSlateFontInfo properties
 	 *
 	 * @param PropertyName  Name of the property to set
-	 * @param InFontStyle   The value to set
+	 * @param InFontInfo    The value to set
 	 */
 	FORCENOINLINE void Set(FName PropertyName, const FSlateFontInfo& InFontInfo)
 	{

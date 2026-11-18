@@ -22,7 +22,7 @@ public:
 
 protected:
 	/**
-	 * Checks whether this drag and drop operation can cast safely to the specified type.
+	 * Checks whether this metadata can cast safely to the specified type.
 	 */
 	virtual bool IsOfTypeImpl(const FName& Type) const
 	{

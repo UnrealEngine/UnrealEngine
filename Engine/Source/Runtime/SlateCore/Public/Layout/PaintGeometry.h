@@ -138,7 +138,7 @@ public:
 	/**
 	 * Special case method to replace the render transform on a paint geometry.
 	 * 
-	 * @param RenderTransform	An additional layout transform to append to this paint geometry.
+	 * @param RenderTransform	The render transform that replaces the accumulated render transform of this paint geometry.
 	 */
 	void SetRenderTransform(const FSlateRenderTransform& RenderTransform)
 	{

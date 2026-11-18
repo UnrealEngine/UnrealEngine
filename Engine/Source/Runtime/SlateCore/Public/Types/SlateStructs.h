@@ -90,7 +90,7 @@ private:
  * Available space is space remaining after all the peers' SizeRule_Auto requirements have been satisfied.
  * The available space is distributed proportionally between the peer widgets depending on the Value property.
  *
- * FSizeParam cannot be constructed directly - see FStretch, FStretchContent, FAuto, and FAspectRatio
+ * FSizeParam cannot be constructed directly - see FStretch, FStretchContent, and FAuto
  */
 struct FSizeParam
 {
@@ -124,9 +124,9 @@ protected:
 	/**
 	 * Hidden constructor.
 	 *
-	 * Use FAspectRatio, FAuto, FStretch to instantiate size parameters.
+	 * Use FAuto, FStretch, FStretchContent to instantiate size parameters.
 	 *
-	 * @see FAspectRatio, FAuto, FStretch
+	 * @see FAuto, FStretch, FStretchContent
 	 */
 	FSizeParam( ESizeRule InTypeOfSize, const TAttribute<float>& InValue, const TAttribute<float>& InShrinkValue )
 		: SizeRule(InTypeOfSize)
@@ -139,7 +139,7 @@ protected:
 /**
  * Structure for size parameters with SizeRule = SizeRule_Stretch.
  *
- * @see FStretchContent, FAspectRatio, FAuto
+ * @see FStretchContent, FAuto
  */
 struct FStretch
 	: public FSizeParam
@@ -156,7 +156,7 @@ struct FStretch
 /**
  * Structure for size parameters with SizeRule = SizeRule_StretchContent.
  *
- * @see FStretch, FAspectRatio, FAuto
+ * @see FStretch, FAuto
  */
 struct FStretchContent
 	: public FSizeParam
@@ -177,7 +177,7 @@ struct FStretchContent
 /**
  * Structure for size parameters with SizeRule = SizeRule_Auto.
  *
- * @see FAspectRatio, FStretch, FStretchContent
+ * @see FStretch, FStretchContent
  */
 struct FAuto
 	: public FSizeParam

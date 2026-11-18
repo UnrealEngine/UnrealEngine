@@ -42,7 +42,7 @@ private:
 
 struct SWidgetWithNestedAttributes : public SCompoundWidget
 {
-	SLATE_DECLARE_WIDGET(SWidgetWithNestedAttributes, SWidget)
+	SLATE_DECLARE_WIDGET(SWidgetWithNestedAttributes, SCompoundWidget)
 public:
 	SLATE_BEGIN_ARGS( SWidgetWithNestedAttributes )
 		{}

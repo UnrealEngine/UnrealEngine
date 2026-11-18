@@ -150,7 +150,7 @@ struct FSlateBoxBrush
 	/**
 	 * Make a 3x3 box that stretches the texture.
 	 *
-	 * @param InImageName       The name of image to make into a box
+	 * @param InResourceObject	The image to render for this brush, can be a UTexture, UMaterialInterface, or AtlasedTextureInterface
 	 * @param ImageSize         The size of the resource as we want it to appear in slate units.
 	 * @param InMargin          The size of corners and sides in texture space.
 	 * @param InColorAndOpacity	Color and opacity scale. Note of the image type is ImageType_TintMask, this value should be in HSV

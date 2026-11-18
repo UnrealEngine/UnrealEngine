@@ -514,8 +514,10 @@ protected:
 	 * @param InMargin        Margin to use in border and box modes
 	 * @param InTiling        Tile horizontally/vertically or both? (only in image mode)
 	 * @param InImageType	  The type of image
+	 * @param InImageSize     Size of the resource in Slate Units
 	 * @param InTint		  Tint to apply to the element.
-	 * @param InOutlineSettings Optional Outline Border Settings for RoundedBox mode
+	 * @param InObjectResource Optional UObject resource (texture or material) to render
+	 * @param bInDynamicallyLoaded Whether the brush resource is loaded dynamically
 	 */
 	 SLATECORE_API FORCENOINLINE FSlateBrush( ESlateBrushDrawType::Type InDrawType, const FName InResourceName, const FMargin& InMargin, ESlateBrushTileType::Type InTiling, ESlateBrushImageType::Type InImageType, const UE::Slate::FDeprecateVector2DParameter& InImageSize, const FLinearColor& InTint = FLinearColor::White, UObject* InObjectResource = nullptr, bool bInDynamicallyLoaded = false);
 

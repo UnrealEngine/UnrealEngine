@@ -11,8 +11,6 @@
 
 class SWidget;
 
-// @todo Slate: this is highly sketchy, as FDragDropOperation is declared in Slate,
-// but cannot currently be brought into SlateCore due to dependencies to SWindow.
 class FDragDropOperation;
 
 /**
@@ -108,7 +106,7 @@ public:
 	}
 
 	/** 
-	 * An event should return a FReply::Handled().ReleaseMouse() to ask the system to release mouse capture
+	 * An event should return a FReply::Handled().ReleaseMouseCapture() to ask the system to release mouse capture
 	 * NOTE: Deactivates high precision mouse movement if activated.
 	 */
 	FReply& ReleaseMouseCapture()

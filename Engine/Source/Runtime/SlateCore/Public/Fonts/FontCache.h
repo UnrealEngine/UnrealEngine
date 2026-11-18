@@ -659,9 +659,7 @@ struct FCharacterEntry
 
 /**
  * Manages a potentially large list of non-shaped characters
- * Uses a directly indexed by TCHAR array until space runs out and then maps the rest to conserve memory
- * Every character indexed by TCHAR could potentially cost a lot of memory of a lot of empty entries are created
- * because characters being used are far apart
+ * Characters are cached on demand in a map keyed by TCHAR, so only the characters actually used cost memory
  */
 class FCharacterList
 {
@@ -761,8 +759,8 @@ public:
 	/**
 	 * Constructor
 	 *
-	 * @param InTextureSize The size of the atlas texture
-	 * @param InFontAlas	Platform specific font atlas resource
+	 * @param InFontAtlasFactory	Platform specific factory used to create the font atlas textures
+	 * @param InOwningThread		The thread (game or render) that owns and uses this font cache
 	 */
 	SLATECORE_API FSlateFontCache( TSharedRef<ISlateFontAtlasFactory> InFontAtlasFactory, ESlateTextureAtlasThreadId InOwningThread);
 	SLATECORE_API virtual ~FSlateFontCache();
@@ -836,7 +834,8 @@ public:
 	 * 
 	 * @param InFontInfo		Information about the font that the string is drawn with
 	 * @param FontScale			The scale to apply to the font
-	 * @param OutCharacterEntries	Populated array of character entries. Indices of characters in Text match indices in this array
+	 * @param InOutlineSettings	The outline settings to cache the characters for
+	 * @return The character list for the given font, scale and outline settings (owned by this cache, invalidated when the cache is flushed)
 	 */
 	SLATECORE_API class FCharacterList& GetCharacterList( const FSlateFontInfo &InFontInfo, float FontScale, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings::NoOutline);
 
@@ -1054,10 +1053,10 @@ private:
 	/**
 	 * Add a new entries into a cache atlas
 	 *
-	 * @param InFontInfo	Information about the font being used for the characters
-	 * @param Characters	The characters to cache
-	 * @param FontScale		The font scale to use
-	 * @return true if the characters could be cached. false if the cache is full
+	 * @param InShapedGlyph		The shaped glyph to render and cache
+	 * @param InOutlineSettings	The outline settings to render the glyph with
+	 * @param OutAtlasData		Filled with the atlas data of the cached glyph
+	 * @return true if the glyph could be cached. false if it could not be rendered or the cache is full
 	 */
 	SLATECORE_API bool AddNewEntry(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings, FShapedGlyphFontAtlasData& OutAtlasData);
 

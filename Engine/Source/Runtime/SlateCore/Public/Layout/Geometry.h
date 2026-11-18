@@ -534,11 +534,12 @@ public:
 	}
 
 	/**
-	 * Get the local position on the surface of the geometry using normalized coordinates.
+	 * Get the position on the surface of the geometry using normalized coordinates, expressed in the local space of the parent geometry.
+	 * The result is Position + NormalCoordinates * LocalSize, so it does not account for any scale between this geometry and its parent.
 	 *   (0,0) - upper left
 	 *   (1,1) - bottom right
 	 *
-	 * Example: Say you wanted to know the center of the widget in local space, GetLocalPositionAtCoordinates(FVector2f(0.5f, 0.5f));
+	 * Example: Say you wanted to know the center of the widget in its parent's local space, GetLocalPositionAtCoordinates(FVector2f(0.5f, 0.5f));
 	 */
 	inline UE::Slate::FDeprecateVector2DResult GetLocalPositionAtCoordinates(const UE::Slate::FDeprecateVector2DParameter& NormalCoordinates) const
 	{

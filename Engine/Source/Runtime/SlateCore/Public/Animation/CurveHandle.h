@@ -52,7 +52,6 @@ public:
 	 * Gets the linearly interpolated value between 0 and 1 for this curve.
 	 *
 	 * @return Lerp value.
-	 * @see GetLerpLooping
 	 */
 	SLATECORE_API float GetLerp( ) const;
 

@@ -161,7 +161,7 @@ namespace SlateAttributePrivate
 
 	void FSlateAttributeImpl::ProtectedMoveAttribute(SWidget& OwningWidget, ESlateAttributeType AttributeType, const FSlateAttributeBase* Other)
 	{
-		checkf(AttributeType == ESlateAttributeType::Managed, TEXT("Only Managed Attribute cannot be moved."));
+		checkf(AttributeType == ESlateAttributeType::Managed, TEXT("Only Managed Attribute can be moved."));
 
 		// Other can't be pass as ref because it's already moved.
 		//We only need it's pointer to make sure it's not also used in FSlateAttributeMetaData (as a void*).

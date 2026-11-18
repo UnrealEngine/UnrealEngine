@@ -191,7 +191,7 @@ public:
 	/**
 	 * Return a rectangle that is offset by the amount specified .
 	 *
-	 * @param OffsetAmount The amount to contract the geometry.
+	 * @param OffsetAmount The amount to offset the rectangle by.
 	 *
 	 * @return An offset rectangle.
 	 */
@@ -201,7 +201,8 @@ public:
 	}
 
 	/**
-	 * Return a rectangle that is scaled by the amount specified.
+	 * Return a rectangle that is scaled around its center by the amount specified.
+	 * Each side is extended by half the size times ScaleBy, so the resulting size is Size * (1 + ScaleBy) (e.g. 0 leaves it unchanged).
 	 *
 	 * @param ScaleBy The amount to scale the geometry.
 	 *
@@ -359,7 +360,7 @@ public:
 	SLATECORE_API FString ToString() const;
 
 	/**
-	* Returns a string of containing the coordinates of the rect
+	* Initializes the coordinates of the rect from a string, as produced by ToString().
 	*
 	* @param InSourceString A string containing the values to initialize this rect in format Left=Value Top=Value...
 	*

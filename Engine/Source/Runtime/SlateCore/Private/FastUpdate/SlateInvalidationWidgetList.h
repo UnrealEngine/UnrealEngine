@@ -321,7 +321,7 @@ public:
 		/** Advance the iterator to the next valid widget index. */
 		void Advance();
 
-		/** Advance the iterator to the next valid widget index that is a child of this widget. */
+		/** Advance the iterator to the next valid widget index that is not a child of this widget (skips this widget's children). */
 		void AdvanceToNextSibling();
 
 		/** Advance the iterator to the next valid widget index that is a sibling of this widget's parent. */
@@ -430,7 +430,7 @@ public:
 	/** Increment a widget index to the next entry in the WidgetList. */
 	[[nodiscard]] FSlateInvalidationWidgetIndex IncrementIndex(FSlateInvalidationWidgetIndex Index) const;
 
-	/** Decrement a widget index to the next entry in the WidgetList. */
+	/** Decrement a widget index to the previous entry in the WidgetList. */
 	[[nodiscard]] FSlateInvalidationWidgetIndex DecrementIndex(FSlateInvalidationWidgetIndex Index) const;
 
 	/** Find the next widget index that share the same parent. Return Invalid if there is no sibling. */

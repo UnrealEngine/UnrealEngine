@@ -420,7 +420,7 @@ struct FDockTabStyle : public FSlateWidgetStyle
 	FSlateBrush ColorOverlayTabBrush;
 	FDockTabStyle& SetColorOverlayTabBrush( const FSlateBrush& InColorOverlayBrush ){ ColorOverlayTabBrush = InColorOverlayBrush; return *this; }
 
-	/** Brush used to overlay a given color onto this tab */
+	/** Brush used to overlay a given color onto this tab's icon */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush ColorOverlayIconBrush;
 	FDockTabStyle& SetColorOverlayIconBrush(const FSlateBrush& InColorOverlayBrush) { ColorOverlayIconBrush = InColorOverlayBrush; return *this; }
@@ -440,7 +440,7 @@ struct FDockTabStyle : public FSlateWidgetStyle
 	FSlateBrush ContentAreaBrush;
 	FDockTabStyle& SetContentAreaBrush( const FSlateBrush& InContentAreaBrush ){ ContentAreaBrush = InContentAreaBrush; return *this; }
 
-	/** Brush used by the SDockingTabStack to draw the content associated with this tab; Documents, Apps, and Tool Panels have different backgrounds */
+	/** Brush used by the SDockingTabStack to draw the tab well (the area behind the row of tabs) when this tab is the foreground tab */
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FSlateBrush TabWellBrush;
 	FDockTabStyle& SetTabWellBrush( const FSlateBrush& InTabWellBrush ){ TabWellBrush = InTabWellBrush; return *this; }

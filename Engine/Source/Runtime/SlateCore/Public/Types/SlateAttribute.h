@@ -95,7 +95,7 @@
  *			// If the TAttribute is bound, copy the TSlateAttribute to the TAttribute getter, update the value, test if the value have changed and, if so, invalidate the widget.
  *			// It the TAttribute is set, remove previous getter, set the TSlateAttribute value, test if the value changed and, if so, invalidate the widget.
  *			// Else, nothing (use the previous value).
- *			NewWays.Assign(*this, InArgs._Color); // Always use the "this" pointer.
+ *			NewWay.Assign(*this, InArgs._Color); // Always use the "this" pointer.
  *		}
  *
  *		// If NewWay is bounded and the values changed from the previous frame, the widget will be invalidated.
@@ -107,7 +107,7 @@
  *		//but you need to use one and one of the 2 methods. Compile and runtime check will check if you did it properly.
  *		//Setting the reason as a template argument is less error prone (ie. missing from the PrivateRegisterAttributes, bad copy paste, bad reason...)
  *		//Setting the reason in PrivateRegisterAttributes enable override and ease debugging later (ie. the attribute will be named)
- *		//TSlateAttribute<FLinearColor, EInvalidationReason::Paint> NewWayWithout_SLATE_DECLARE_WIDGET_;
+ *		//TSlateAttribute<FLinearColor, EInvalidateWidgetReason::Paint> NewWayWithout_SLATE_DECLARE_WIDGET_;
  *	};
  *
  *  .cpp
@@ -118,11 +118,11 @@
  *	SLATE_IMPLEMENT_WIDGET(SMyNewWidget)
  *	void SMyNewWidget::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
  *	{
- *		SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, NewWay, EInvalidationReason::Paint)
- *			.SetPrerequisite("bEnabled"); // SetPrerequisite is not needed here. This is just an example to show how you could do it if needed.
+ *		SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, NewWay, EInvalidateWidgetReason::Paint)
+ *			.UpdatePrerequisite("EnabledState"); // UpdatePrerequisite is not needed here. This is just an example to show how you could do it if needed.
  *
- *		//bEnabled invalidate paint, we need it to invalidate the Layout.
- *		AttributeInitializer.OverrideInvalidationReason("bEnabled",
+ *		//EnabledState invalidate paint, we need it to invalidate the Layout.
+ *		AttributeInitializer.OverrideInvalidationReason("EnabledState",
 			FSlateAttributeDescriptor::FInvalidateWidgetReasonAttribute{EInvalidateWidgetReason::Layout | EInvalidateWidgetReason::Paint});
  *	}
  *
@@ -144,7 +144,7 @@
  *				OutDrawElements,
  *				LayerId,
  *				AllottedGeometry.ToPaintGeometry(),
- *				OldWay.Get(FLinearColor::White)		// Fetch the value of OldWays and use White, if the value is not set.
+ *				OldWay.Get(FLinearColor::White)		// Fetch the value of OldWay and use White, if the value is not set.
  *			);
  *			return LayerId;
  *		}
@@ -153,7 +153,7 @@
  *
  *		void Construct(const FArguments& InArgs)
  *		{
- *			NewWays = InArgs._Color;
+ *			OldWay = InArgs._Color;
  *		}
  *
  *	private:

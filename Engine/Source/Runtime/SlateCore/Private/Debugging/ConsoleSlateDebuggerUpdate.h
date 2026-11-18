@@ -21,7 +21,7 @@ class FSlateWindowElementList;
 class SWidget;
 
 /**
- * Allows debugging the behavior of SWidget::Paint from the console.
+ * Allows debugging the widget updates (tick, active timer, repaint and volatile paint) from the console.
  * Basics:
  *   Start - SlateDebugger.Update.Start
  *   Stop  - SlateDebugger.Update.Stop

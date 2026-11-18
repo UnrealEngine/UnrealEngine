@@ -131,7 +131,8 @@ struct FSlateRoundedBoxBrush
 	/**
 	 * Creates and initializes a new instance with the specified color and rounds based on height
 	 *
-	 * @param InColor 		 Linear Fill Color
+	 * @param InFillResourceName The name of the image used to fill the box
+	 * @param FillColorTint  Tint applied to the fill image
 	 * @param InOutlineColor Outline Color
 	 * @param InOutlineWidth Outline Width or Thickness
 	 */
@@ -180,7 +181,8 @@ struct FSlateRoundedBoxBrush
 	/**
 	 * Creates and initializes a new instance with the specified color and corner radius
 	 *
-	 * @param InColor 		 Linear Fill Color
+	 * @param InFillResourceName The name of the image used to fill the box
+	 * @param FillColorTint  Tint applied to the fill image
 	 * @param InRadius      Corner Radius in Slate Units applied to the outline at each corner. X = Top Left, Y = Top Right, Z = Bottom Right, W = Bottom Left
 	 * @param InOutlineColor Outline Color
 	 * @param InOutlineWidth Outline Width or Thickness

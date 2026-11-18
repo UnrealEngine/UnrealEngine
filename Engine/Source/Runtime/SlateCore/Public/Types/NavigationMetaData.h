@@ -80,8 +80,8 @@ public:
 	 * Set the navigation behavior for the provided navigation type to be a custom delegate
 	 * 
 	 * @param InNavigation the type of navigation to set custom
-	 * @param InCustomBoundaryRule
-	 * @param InFocusRecipient the delegate used when the system requests the destination for the custom navigation
+	 * @param InCustomBoundaryRule the boundary rule to use, either EUINavigationRule::Custom or EUINavigationRule::CustomBoundary
+	 * @param InFocusDelegate the delegate used when the system requests the destination for the custom navigation
 	 */
 	void SetNavigationCustom(EUINavigation InNavigation, EUINavigationRule InCustomBoundaryRule, FNavigationDelegate InFocusDelegate)
 	{ 
@@ -104,7 +104,7 @@ public:
 	}
 
 	/**
-	 * An event should return a FNavigationReply::Explicit() to let the system know to stop at the bounds of this widget.
+	 * An event should return a FNavigationReply::Stop() to let the system know to stop at the bounds of this widget.
 	 */
 	void SetNavigationStop(EUINavigation InNavigation)
 	{

@@ -62,7 +62,6 @@ public:
 	 * @param InStartTimeSeconds   When to start this curve.
 	 * @param InDurationSeconds    How long this curve lasts.
 	 * @param InEaseFunction       Easing function to use for this curve.  Defaults to Linear.  Use this to smooth out your animation transitions.
-	 * @return A FCurveHandle that can be used to get the value of this curve after the animation starts playing.
 	 */
 	SLATECORE_API FCurveSequence( const float InStartTimeSeconds, const float InDurationSeconds, const ECurveEaseFunction InEaseFunction = ECurveEaseFunction::Linear  );
 

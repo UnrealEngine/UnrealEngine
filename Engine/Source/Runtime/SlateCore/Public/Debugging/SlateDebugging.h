@@ -295,7 +295,7 @@ public:
 class FSlateDebugging
 {
 public:
-	/** Called when a widget begins painting. */
+	/** Called when a window begins painting. */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FBeginWindow, const FSlateWindowElementList& /*ElementList*/);
 	static SLATECORE_API FBeginWindow BeginWindow;
 

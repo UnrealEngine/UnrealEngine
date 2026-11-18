@@ -93,7 +93,7 @@ public:
 	 * Adds a new item to the array at the sorted location if it doesn't exist, possibly reallocating the whole array to fit.
 	 *
 	 * @param Item The item to add
-	 * @return Index to the new item
+	 * @return Index to the new item, or 0 if the item was already in the array (the existing index is not returned).
 	 */
 	SizeType InsertUnique(ElementParamType Item)
 	{
@@ -135,12 +135,10 @@ public:
 	}
 
 	/**
-	 * Removes an element (or elements) at given location optionally shrinking
-	 * the array.
+	 * Removes an element (or elements) at given location. The array is never shrunk.
 	 *
 	 * @param Index Location in array of the element to remove.
-	 * @param Count (Optional) Number of elements to remove. Default is 1.
-	 * @param bAllowShrinking (Optional) Tells if this call can shrink array if suitable after remove. Default is true.
+	 * @param Count Number of elements to remove.
 	 */
 	template <typename CountType>
 	FORCEINLINE void RemoveAt(SizeType Index, CountType Count)

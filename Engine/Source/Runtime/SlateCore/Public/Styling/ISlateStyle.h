@@ -123,7 +123,7 @@ public:
 	 * @param Specifier      An optional string to append to the property name
 	 * @param DefaultValue	 The default value to return if the property cannot be found
 	 *
-	 * @return a FLinearColor property.
+	 * @return a FSlateColor property.
 	 */
 	virtual const FSlateColor GetSlateColor(const FName PropertyName, const ANSICHAR* Specifier = nullptr, const FSlateColor& DefaultValue = FStyleDefaults::GetSlateColor(), const ISlateStyle* RequestingStyle = nullptr) const = 0;
 
@@ -171,10 +171,10 @@ public:
 	virtual const FSlateSound& GetSound( const FName PropertyName, const ANSICHAR* Specifier = nullptr , const ISlateStyle* RequestingStyle = nullptr) const = 0;
 
 	/**
-	 * @param Propertyname   Name of the property to get
-	 * @param InFontInfo     The value to set
+	 * @param PropertyName   Name of the property to get
+	 * @param Specifier      An optional string to append to the property name
 	 *
-	 * @return a InFontInfo property.
+	 * @return a FSlateFontInfo property.
 	 */		
 	virtual FSlateFontInfo GetFontStyle( const FName PropertyName, const ANSICHAR* Specifier = nullptr ) const = 0;
 

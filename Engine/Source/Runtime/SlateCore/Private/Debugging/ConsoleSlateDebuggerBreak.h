@@ -18,7 +18,8 @@ class SWidget;
  * Allows debugging events from the console.
  * Basics:
  *   SlateDebugger.Break.OnWidgetInvalidation [WidgetPtr=0x123456789] [WidgetId=123456] [Reason=All]
- *   SlateDebugger.Break.OnWidgetPaint [WidgetPointer=0x123456789] [WidgetId=123456]
+ *   SlateDebugger.Break.OnWidgetBeginPaint [WidgetPtr=0x123456789] [WidgetId=123456]
+ *   SlateDebugger.Break.OnWidgetEndPaint [WidgetPtr=0x123456789] [WidgetId=123456]
  */
 class FConsoleSlateDebuggerBreak
 {

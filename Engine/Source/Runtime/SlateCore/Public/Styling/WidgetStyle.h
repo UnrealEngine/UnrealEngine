@@ -39,7 +39,7 @@ public:
 	/**
 	 * Blends the current tint color with the specified alpha.
 	 *
-	 * @param InTint The color to blend with.
+	 * @param InOpacity The opacity to multiply the current tint's alpha with.
 	 * @return This instance (for method chaining).
 	 */
 	FWidgetStyle& BlendOpacity( float InOpacity )

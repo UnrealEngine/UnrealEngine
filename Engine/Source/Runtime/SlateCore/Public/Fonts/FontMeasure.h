@@ -43,7 +43,7 @@ public:
 	 * 
 	 * @param Text			The string to measure
 	 * @param StartIndex	The inclusive index to start measuring the string at
-	 * @param EndIndex		The inclusive index to stop measuring the string at
+	 * @param EndIndex		The exclusive index to stop measuring the string at
 	 * @param InFontInfo	Information about the font that the string is drawn with
 	 * @param FontScale	The scale to apply to the font
 	 * @return The width and height of the string.
@@ -53,7 +53,7 @@ public:
 	/** 
 	 * Finds the last whole character index before the specified position in pixels along the string horizontally
 	 * 
-	 * @param String				The string to measure
+	 * @param Text				The string to measure
 	 * @param InFontInfo	Information about the font used to draw the string
 	 * @param HorizontalOffset  Offset horizontally into the string, in pixels
 	 *
@@ -64,7 +64,7 @@ public:
 	/** 
 	 * Finds the last whole character index before the specified position in pixels along the string horizontally
 	 * 
-	 * @param String				The string to measure
+	 * @param Text				The string to measure
 	 * @param InFontInfo	Information about the font used to draw the string
 	 * @param HorizontalOffset  Offset horizontally into the string, in pixels
 	 *
@@ -77,7 +77,7 @@ public:
 	 * 
 	 * @param Text			The text to measure
 	 * @param StartIndex	The inclusive index to start measuring the string at
-	 * @param EndIndex		The inclusive index to stop measuring the string at
+	 * @param EndIndex		The exclusive index to stop measuring the string at
 	 * @param InFontInfo	Information about the font used to draw the string
 	 * @param HorizontalOffset  Offset horizontally into the string, in pixels
 	 *
@@ -88,7 +88,7 @@ public:
 	/** 
 	 * Finds the first whole character index after the specified position in pixels along the string horizontally
 	 * 
-	 * @param String				The string to measure
+	 * @param Text				The string to measure
 	 * @param InFontInfo	Information about the font used to draw the string
 	 * @param HorizontalOffset  Offset horizontally into the string, in pixels
 	 *
@@ -99,7 +99,7 @@ public:
 	/** 
 	 * Finds the first whole character index after the specified position in pixels along the string horizontally
 	 * 
-	 * @param String				The string to measure
+	 * @param Text				The string to measure
 	 * @param InFontInfo	Information about the font used to draw the string
 	 * @param HorizontalOffset  Offset horizontally into the string, in pixels
 	 *
@@ -110,9 +110,9 @@ public:
 	/** 
 	 * Finds the first whole character index after the specified position in pixels along the string horizontally
 	 * 
-	 * @param String				The string to measure
+	 * @param Text				The string to measure
 	 * @param StartIndex	The inclusive index to start measuring the string at
-	 * @param EndIndex		The inclusive index to stop measuring the string at
+	 * @param EndIndex		The exclusive index to stop measuring the string at
 	 * @param InFontInfo	Information about the font used to draw the string
 	 * @param HorizontalOffset  Offset horizontally into the string, in pixels
 	 *
@@ -124,8 +124,7 @@ public:
 	 * Finds the character index at the specified position in pixels along the string horizontally
 	 * 
 	 * @param Text	The string to measure
-	 * @param FontName	The name of the font the string is drawn with
-	 * @param FontSize	The size of the font
+	 * @param InFontInfo	Information about the font that the string is drawn with
 	 * @param HorizontalOffset  Offset horizontally into the string, in pixels
 	 * @param FontScale	The scale to apply to the font
 	 *
@@ -137,8 +136,7 @@ public:
 	 * Finds the character index at the specified position in pixels along the text horizontally
 	 * 
 	 * @param Text	The text to measure
-	 * @param FontName	The name of the font the text is drawn with
-	 * @param FontSize	The size of the font
+	 * @param InFontInfo	Information about the font that the text is drawn with
 	 * @param HorizontalOffset  Offset horizontally into the text, in pixels
 	 * @param FontScale	The scale to apply to the font
 	 *
@@ -151,9 +149,8 @@ public:
 	 * 
 	 * @param Text	The string to measure
 	 * @param StartIndex	The inclusive index to start measuring the string at
-	 * @param EndIndex		The inclusive index to stop measuring the string at
-	 * @param FontName	The name of the font the string is drawn with
-	 * @param FontSize	The size of the font
+	 * @param EndIndex		The exclusive index to stop measuring the string at
+	 * @param InFontInfo	Information about the font that the string is drawn with
 	 * @param HorizontalOffset  Offset horizontally into the string, in pixels
 	 * @param FontScale	The scale to apply to the font
 	 *
@@ -215,9 +212,8 @@ private:
 	 * 
 	 * @param Text	The string to measure
 	 * @param StartIndex	The inclusive index to start measuring the string at
-	 * @param EndIndex	The inclusive index to stop measuring the string at
-	 * @param FontName	The name of the font the string is drawn with
-	 * @param FontSize	The size of the font
+	 * @param EndIndex	The exclusive index to stop measuring the string at
+	 * @param InFontInfo	Information about the font that the string is drawn with
 	 * @param StopAfterHorizontalOffset  Offset horizontally into the string to stop measuring characters after, in pixels (or INDEX_NONE)
 	 * @param CharIndexFormat  Behavior to use for StopAfterHorizontalOffset
 	 * @param OutCharacterIndex  The index of the last character processed (used with StopAfterHorizontalOffset)

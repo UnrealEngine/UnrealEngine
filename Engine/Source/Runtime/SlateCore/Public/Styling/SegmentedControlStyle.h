@@ -42,7 +42,7 @@ struct FSegmentedControlStyle: public FSlateWidgetStyle
 	FSegmentedControlStyle& SetFirstControlStyle( const FCheckBoxStyle& InStyle ){ FirstControlStyle = InStyle; return *this; }
 
 	/**
-	 * The style to use for our Left Control
+	 * The style to use for our Right Control
 	 */	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
 	FCheckBoxStyle LastControlStyle;
