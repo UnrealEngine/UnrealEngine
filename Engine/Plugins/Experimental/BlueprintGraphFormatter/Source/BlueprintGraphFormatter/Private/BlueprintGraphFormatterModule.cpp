@@ -9,12 +9,9 @@
 #include "Editor/ActiveGraphResolver.h"
 #include "Editor/FormatterKeyTrace.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Editor/GraphFormatterApplier.h"
-#include "Editor/SlateGraphGeometryProvider.h"
+#include "Editor/GraphFormatPress.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "Layout/GraphFormatterCore.h"
-#include "Layout/GraphSnapshotBuilder.h"
 #include "EdGraph/EdGraph.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
@@ -224,18 +221,18 @@ void FBlueprintGraphFormatterModule::ExecuteFormatOn(const FActiveGraphContext& 
 		UE_LOGF(LogBlueprintGraphFormatter, Warning, "Format Graph: graph '%ls' has no panel widget; node sizes are measured off screen.", *Context.Graph->GetName());
 	}
 
-	FSlateGraphGeometryProvider Geometry(Context.Panel);
-	FGraphSnapshot Snapshot;
-	FGraphSnapshotBuilder::Build(Context.Graph, Context.Selection, Geometry, Snapshot);
+	const FGraphFormatPressResult Press = FGraphFormatPress::Run(Context, Params);
+	const FGraphSnapshot& Snapshot = Press.Snapshot;
+	const FLayoutResult& Result = Press.Layout;
+	const int32 Changed = Press.NumChanged;
+	const int32 Heuristic = Press.NumEstimated;
 
 	int32 Counts[6] = { 0, 0, 0, 0, 0, 0 };
 	int32 Selected = 0;
-	int32 Heuristic = 0;
 	for (const FFormatNode& Node : Snapshot.Nodes)
 	{
 		++Counts[static_cast<int32>(Node.Kind)];
 		Selected += Node.bSelected ? 1 : 0;
-		Heuristic += Node.bUsedHeuristicGeometry ? 1 : 0;
 	}
 	const FString Scope = Snapshot.bSelectionScope ? FString::Printf(TEXT("%d selected, formatting their execution paths"), Selected) : FString(TEXT("whole graph"));
 	UE_LOGF(LogBlueprintGraphFormatter, Log,
@@ -250,9 +247,6 @@ void FBlueprintGraphFormatterModule::ExecuteFormatOn(const FActiveGraphContext& 
 		UE_LOGF(LogBlueprintGraphFormatter, Warning, "Format Graph: the graph is empty.");
 		return;
 	}
-
-	FLayoutResult Result;
-	FGraphFormatterCore::Format(Snapshot, Params, Result);
 
 	if (Result.NumBlocks == 0)
 	{
@@ -278,7 +272,6 @@ void FBlueprintGraphFormatterModule::ExecuteFormatOn(const FActiveGraphContext& 
 		UE_LOGF(LogBlueprintGraphFormatter, Warning, "  %ls", *Note);
 	}
 
-	const int32 Changed = FGraphFormatterApplier::Apply(Context, Snapshot, Result);
 	int32 Computed = Result.NewPositions.Num() + Result.NewCommentBounds.Num() + Result.CommentsToShowBubble.Num();
 	for (const FNewReroute& Reroute : Result.NewReroutes)
 	{

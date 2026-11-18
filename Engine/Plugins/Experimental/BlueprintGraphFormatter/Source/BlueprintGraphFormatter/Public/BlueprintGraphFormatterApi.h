@@ -89,7 +89,10 @@ struct FBlueprintGraphNodeLayout
 	bool bEstimated = false;
 };
 
-/** Runs the Format Graph layout on a graph without a focused editor or any input. */
+/**
+ * Runs Format Graph without a focused editor or any input, through the same pipeline as the Format Graph key.
+ * The graph ends up exactly as a press leaves it, with the same reroutes added and removed.
+ */
 class FBlueprintGraphFormatterApi
 {
 public:
