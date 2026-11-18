@@ -189,7 +189,7 @@ class FVRestValueProperty : public TWriteBarrierProperty<Verse::VValue>
 	}
 
 	// Like FProperty::Visit, but not an override because this can easily cause stack overflows on cycles in unsuspecting callers.
-	AUTORTFM_DISABLE COREUOBJECT_API void VisitProperties(const FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc) const;
+	COREUOBJECT_API void VisitProperties(const FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc) const;
 
 	// Defined in VVMNativeConverter.h
 	// TODO(SOL-9134): Consider moving this to FVerseValue so consumers don't need to care about FVRestValueProperty.
