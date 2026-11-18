@@ -155,7 +155,9 @@ void FSkinningCacheHistoryValidation::Validate(FRDGBuilder& GraphBuilder, FRDGBu
 	}
 
 	const int32 NumSamples = FMath::Min(Samples.Num(), MaxSamplesPerFrame);
-	FRDGBufferRef Staging = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(NumSamples * SampleBytes), TEXT("Skinning.HistoryValidationStaging"));
+	FRDGBufferDesc StagingDesc = FRDGBufferDesc::CreateByteAddressDesc(NumSamples * SampleBytes);
+	StagingDesc.Usage |= EBufferUsageFlags::SourceCopy;
+	FRDGBufferRef Staging = GraphBuilder.CreateBuffer(StagingDesc, TEXT("Skinning.HistoryValidationStaging"));
 
 	for (int32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
 	{
@@ -383,7 +385,9 @@ void FSkinningCache::ReadBackPoses(
 
 		{
 			const uint32 NumCopyBytes = bHasPreviousPose ? 2 * Location.NumPoseBytes : Location.NumPoseBytes;
-			FRDGBufferRef PoseCopy = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(NumCopyBytes), TEXT("SkinningCache.PoseReadbackCopy"));
+			FRDGBufferDesc PoseCopyDesc = FRDGBufferDesc::CreateByteAddressDesc(NumCopyBytes);
+			PoseCopyDesc.Usage |= EBufferUsageFlags::SourceCopy;
+			FRDGBufferRef PoseCopy = GraphBuilder.CreateBuffer(PoseCopyDesc, TEXT("SkinningCache.PoseReadbackCopy"));
 			const uint32 NumPoseWords = Location.NumPoseBytes / sizeof(uint32);
 			MemcpyResource(GraphBuilder, PoseCopy, StorageBuffer, { .Count = NumPoseWords, .SrcOffset = Location.CurrentPoseOffset / uint32(sizeof(uint32)), .DstOffset = 0 });
 
@@ -428,7 +432,9 @@ void FSkinningCache::ReadBackPoses(
 			Pending.CurrentTransformSlot = Source.CurrentTransformSlot;
 			Pending.BoneReadback = MakeUnique<FRHIGPUBufferReadback>(TEXT("SkinningCache.BoneReadback"));
 
-			FRDGBufferRef BoneCopy = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(NumBoneBytes), TEXT("SkinningCache.BoneReadbackCopy"));
+			FRDGBufferDesc BoneCopyDesc = FRDGBufferDesc::CreateByteAddressDesc(NumBoneBytes);
+			BoneCopyDesc.Usage |= EBufferUsageFlags::SourceCopy;
+			FRDGBufferRef BoneCopy = GraphBuilder.CreateBuffer(BoneCopyDesc, TEXT("SkinningCache.BoneReadbackCopy"));
 			GraphBuilder.UseInternalAccessMode(BoneBuffer);
 			AddCopyBufferPass(GraphBuilder, BoneCopy, 0, BoneBuffer, FirstBone * sizeof(FMatrix3x4), NumBoneBytes);
 			AddEnqueueCopyPass(GraphBuilder, Pending.BoneReadback.Get(), BoneCopy, NumBoneBytes);

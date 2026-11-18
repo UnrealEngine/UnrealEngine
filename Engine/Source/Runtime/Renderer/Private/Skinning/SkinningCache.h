@@ -228,7 +228,8 @@ namespace UE::SkinningCache
 	{
 		bool IsRasterCacheLOD(int32 LODIndex) const
 		{
-			return (LODMask & (1u << LODIndex)) != 0;
+			// Shifting by the mask width or more is undefined; LODs past the mask are never raster cache LODs.
+			return uint32(LODIndex) < sizeof(LODMask) * 8 && (LODMask & (1u << LODIndex)) != 0;
 		}
 
 		uint16 LODMask = MAX_uint16;

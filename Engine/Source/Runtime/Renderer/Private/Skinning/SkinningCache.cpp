@@ -318,14 +318,15 @@ void FSkinningCache::HandOffPrimitive(int32 PrimitiveIndex)
 
 TArray<FSkinningCache::FVertexFactoryChange> FSkinningCache::TakeVertexFactoryChanges()
 {
-	// A primitive removed, or registered again with another mesh object, since the plan decided keeps its raster mode.
+	// A primitive removed or registered again since the plan decided keeps its raster mode. Registering resets the pending mode, which a
+	// plan's change always matches, so this also catches a primitive registered again at the same index with the same mesh object.
 	TArray<FVertexFactoryChange> Changes;
 	Changes.Reserve(VertexFactoryChanges.Num());
 
 	for (const FVertexFactoryChange& Change : VertexFactoryChanges)
 	{
 		FPrimitive* Primitive = FindPrimitive(Change.PrimitiveIndex);
-		if (!Primitive || Primitive->MeshObject != Change.MeshObject)
+		if (!Primitive || Primitive->MeshObject != Change.MeshObject || Primitive->Raster.PendingMode != Change.RasterMode)
 		{
 			continue;
 		}

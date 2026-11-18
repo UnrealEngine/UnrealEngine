@@ -323,6 +323,13 @@ bool FSkinningLODLookupTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("A LOD without a handle has no entry (reference pose), not another LOD's"), LODSelection::FindLODHandle(LODHandles, 1), int32(INDEX_NONE));
 	TestEqual(TEXT("A LOD past the handles has none"), LODSelection::FindLODHandle(LODHandles, 5), int32(INDEX_NONE));
 	TestEqual(TEXT("A negative LOD has none"), LODSelection::FindLODHandle(LODHandles, -1), int32(INDEX_NONE));
+
+	const int32 LastMaskLOD = 15;
+	const int32 LODPastShiftWidth = 40;
+	const FRasterState Raster;
+	TestTrue(TEXT("The last mask LOD is a raster cache LOD"), Raster.IsRasterCacheLOD(LastMaskLOD));
+	TestFalse(TEXT("A LOD past the shift width is no raster cache LOD"), Raster.IsRasterCacheLOD(LODPastShiftWidth));
+	TestFalse(TEXT("A negative LOD is no raster cache LOD"), Raster.IsRasterCacheLOD(INDEX_NONE));
 	return true;
 }
 

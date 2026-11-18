@@ -1422,7 +1422,9 @@ void FSkinningDeformationInputs::ReadBackInputs(FRDGBuilder& GraphBuilder, FRDGB
 
 		check(StorageBuffer);
 
-		FRDGBufferRef CopyBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(NumCopyFloats * sizeof(float)), TEXT("Skinning.DeformationInputReadbackCopy"));
+		FRDGBufferDesc CopyBufferDesc = FRDGBufferDesc::CreateByteAddressDesc(NumCopyFloats * sizeof(float));
+		CopyBufferDesc.Usage |= EBufferUsageFlags::SourceCopy;
+		FRDGBufferRef CopyBuffer = GraphBuilder.CreateBuffer(CopyBufferDesc, TEXT("Skinning.DeformationInputReadbackCopy"));
 		uint32 DestinationFloat = 0;
 
 		for (const FCopy& Copy : Copies)

@@ -6,6 +6,7 @@
 #include "Skinning/SkinningDeformationInputs.h"
 
 #include "InstanceDataSceneProxy.h"
+#include "InstanceLODOverrideDefinitions.h"
 #include "LogRenderer.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
@@ -1005,6 +1006,7 @@ uint32 FSkinningCache::GatherLODBoneTransforms(FUpdatePacket& Packet, const FPri
 void FSkinningCache::PublishInstanceStates(const FPrimitive& Primitive, FSkinningCacheInstances::FGetSceneInstances GetSceneInstances)
 {
 	const bool bIsRasterFromCache = Primitive.IsRasterFromCache();
+	const bool bIsSingleMesh = (Primitive.MeshKind == UE::SkinningCache::EMeshKind::Single);
 
 	const TConstArrayView<FSkinningCacheInstances::FInstance> PrimitiveInstances = Instances.GetInstances(Primitive.Instances);
 	const TArrayView<uint32> StateWords = Instances.PublishStates(Primitive.PrimitiveIndex, Primitive.Instances, GetSceneInstances(Primitive.PrimitiveIndex));
@@ -1022,7 +1024,8 @@ void FSkinningCache::PublishInstanceStates(const FPrimitive& Primitive, FSkinnin
 			EntryBits = UE::SkinningCache::Layout::GetInstanceStateEntryBits(LOD->Entries[Instance.Slot]);
 		}
 
-		StateWords[InstanceIndex] = FSkinningCacheInstances::PackState(Instance.LODIndex) | EntryBits;
+		const int32 StateLOD = bIsSingleMesh ? FMath::Min(InstanceLOD, int32(INSTANCE_LOD_OVERRIDE_MAX_LODS) - 1) : InstanceLOD;
+		StateWords[InstanceIndex] = FSkinningCacheInstances::PackState(StateLOD) | EntryBits;
 	}
 }
 
