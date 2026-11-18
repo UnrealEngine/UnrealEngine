@@ -543,7 +543,11 @@ namespace UnrealBuildTool
 					arguments.Add("-vctoolsdir=.");
 					arguments.Add("-winsdkdir=.");
 					arguments.Add("-winsysroot=.");
-					arguments.Add("-Xclang -gno-codeview-command-line");
+					// Live++ reads the compiler path and arguments from the codeview command line to recompile patches.
+					if (!Target.bWithLiveCoding)
+					{
+						arguments.Add("-Xclang -gno-codeview-command-line");
+					}
 					arguments.Add("-fintegrated-cc1");
 				}
 
