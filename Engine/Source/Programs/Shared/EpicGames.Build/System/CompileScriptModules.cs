@@ -194,7 +194,7 @@ namespace UnrealBuildBase
 			string? scriptsForProjectFileName, List<string>? additionalScriptsFolders, List<string>? automationProjectIncludeFilter, bool forceCompile, bool noCompile, bool useBuildRecords,
 			out bool buildSuccess, ILogger logger)
 		{
-			if (!TryFindScriptModuleProjects(rulesFileType, scriptsForProjectFileName, additionalScriptsFolders, automationProjectIncludeFilter,
+			if (!TryFindScriptModuleProjects(rulesFileType, scriptsForProjectFileName, additionalScriptsFolders, automationProjectIncludeFilter, noCompile,
 				out HashSet<FileReference> foundProjects, out List<DirectoryReference> baseDirectories, logger))
 			{
 				buildSuccess = false;
@@ -303,6 +303,7 @@ namespace UnrealBuildBase
 				scriptsForProjectFileName,
 				additionalScriptsFolders,
 				automationProjectIncludeFilter,
+				noCompile: false,
 				out HashSet<FileReference> foundProjects,
 				out _,
 				logger))
@@ -318,11 +319,19 @@ namespace UnrealBuildBase
 
 		/// <summary>
 		/// Finds the script module projects to build, and the base directories whose Intermediate folders hold their build
-		/// records
+		/// records. Without compiling, the records alone decide which script modules load, so projects are only searched for
+		/// when one the include filter names has no record they would load it from, to report it if it doesn't exist.
 		/// </summary>
 		/// <returns>False if a project named by the include filter was not found</returns>
-		static bool TryFindScriptModuleProjects(Rules.RulesFileType rulesFileType, string? scriptsForProjectFileName, List<string>? additionalScriptsFolders,
-			List<string>? automationProjectIncludeFilter, out HashSet<FileReference> foundProjects, out List<DirectoryReference> baseDirectories, ILogger logger)
+		private static bool TryFindScriptModuleProjects(
+			Rules.RulesFileType rulesFileType,
+			string? scriptsForProjectFileName,
+			List<string>? additionalScriptsFolders,
+			List<string>? automationProjectIncludeFilter,
+			bool noCompile,
+			out HashSet<FileReference> foundProjects,
+			out List<DirectoryReference> baseDirectories,
+			ILogger logger)
 		{
 			Stopwatch timer = Stopwatch.StartNew();
 			List<DirectoryReference> gameDirectories = GetGameDirectories(scriptsForProjectFileName, logger);
@@ -338,6 +347,19 @@ namespace UnrealBuildBase
 			];
 			baseDirectories = [.. baseDirectories.Distinct()];
 			logger.LogDebug("Find {Count} directories time: {TimeSeconds:0.00} s", baseDirectories.Count, timer.Elapsed.TotalSeconds);
+			HashSet<string> loadableNames = new(StringComparer.OrdinalIgnoreCase);
+			if (noCompile)
+			{
+				if (automationProjectIncludeFilter != null)
+				{
+					loadableNames = GetProjectsLoadableWithoutCompiling(rulesFileType, baseDirectories, automationProjectIncludeFilter, logger);
+				}
+				if (automationProjectIncludeFilter == null || automationProjectIncludeFilter.All(loadableNames.Contains))
+				{
+					foundProjects = [];
+					return true;
+				}
+			}
 
 			timer.Restart();
 			foundProjects =
@@ -351,7 +373,7 @@ namespace UnrealBuildBase
 				foundProjects = [.. foundProjects.Where(x => (automationProjectIncludeFilter.Contains(x.GetFileNameWithoutAnyExtensions(), StringComparer.OrdinalIgnoreCase)))];
 
 				HashSet<string> foundProjectNames = new(foundProjects.Select(x => x.GetFileNameWithoutAnyExtensions()), StringComparer.OrdinalIgnoreCase);
-				foreach (string projectName in automationProjectIncludeFilter.Where(x => !foundProjectNames.Contains(x)))
+				foreach (string projectName in automationProjectIncludeFilter.Where(x => !foundProjectNames.Contains(x) && !loadableNames.Contains(x)))
 				{
 					logger.LogError("Script module project \"{ProjectName}\" was requested but not found", projectName);
 					foundIncludedProjects = false;
@@ -359,6 +381,64 @@ namespace UnrealBuildBase
 			}
 			logger.LogDebug("Find {Count} projects time: {TimeSeconds:0.00} s", foundProjects.Count, timer.Elapsed.TotalSeconds);
 			return foundIncludedProjects;
+		}
+
+		/// <summary>
+		/// Find the named projects that can be loaded without compiling.
+		/// </summary>
+		private static HashSet<string> GetProjectsLoadableWithoutCompiling(
+			Rules.RulesFileType rulesFileType,
+			List<DirectoryReference> baseDirectories,
+			List<string> projectNames,
+			ILogger logger)
+		{
+			HashSet<string> requestedNames = new(projectNames, StringComparer.OrdinalIgnoreCase);
+			HashSet<string> loadableNames = new(StringComparer.OrdinalIgnoreCase);
+			string recordExtension = GetBuildRecordExtension(rulesFileType);
+			Hook hook = new(logger, rulesFileType);
+			foreach (DirectoryReference recordDirectory in baseDirectories.Select(hook.GetBuildRecordDirectory).Where(DirectoryReference.Exists))
+			{
+				// A build record is named after its project's file, so only those of the named projects need reading
+				IEnumerable<FileReference> relevantRecordFiles = DirectoryReference.EnumerateFiles(recordDirectory, "*.json")
+					.Where(x => x.HasExtension(recordExtension) && requestedNames.Contains(x.GetFileNameWithoutAnyExtensions()));
+				foreach (FileReference recordFile in relevantRecordFiles)
+				{
+					CsProjBuildRecord? record;
+					try
+					{
+						record = JsonSerializer.Deserialize<CsProjBuildRecord>(FileReference.ReadAllText(recordFile));
+					}
+					catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+					{
+						// Loading the records reports this one, and loads nothing from it
+						continue;
+					}
+
+					if (record?.ProjectPath != null && record.TargetPath != null)
+					{
+						FileReference projectFile = new(Path.GetFullPath(record.ProjectPath, recordFile.Directory.FullName));
+						if (FileReference.Exists(FileReference.Combine(projectFile.Directory, record.TargetPath)))
+						{
+							loadableNames.Add(projectFile.GetFileNameWithoutAnyExtensions());
+						}
+					}
+				}
+			}
+			return loadableNames;
+		}
+
+		/// <summary>
+		/// The extension of the build records of script modules of a rules file type, which tells them apart from the
+		/// records of the projects they reference
+		/// </summary>
+		static string GetBuildRecordExtension(Rules.RulesFileType rulesFileType)
+		{
+			return rulesFileType switch
+			{
+				Rules.RulesFileType.AutomationModule => ".Automation.json",
+				Rules.RulesFileType.UbtPlugin => ".ubtplugin.json",
+				_ => throw new Exception("Unsupported rules file type"),
+			};
 		}
 
 		/// <summary>
@@ -393,17 +473,53 @@ namespace UnrealBuildBase
 		/// <param name="baseDirectories">Base directories for all the projects</param>
 		/// <param name="customGlobalProperties">Additional MSBuild global properties to set while building projects</param>
 		/// <param name="buildFlags">Collection of flags to customize compilation</param>
-		/// <param name="buildSuccess"></param>
-		/// <param name="logger"></param>
-		/// <returns>Collection of all the projects.  They will have been compiled.</returns>
-		public static Dictionary<FileReference, CsProjBuildRecordEntry> Build(Rules.RulesFileType rulesFileType,
-			HashSet<FileReference> foundProjects, IEnumerable<DirectoryReference> baseDirectories, IReadOnlyDictionary<string, IEnumerable<string>>? customGlobalProperties,
-			BuildFlags buildFlags, out bool buildSuccess, ILogger logger)
+		/// <param name="buildSuccess">Whether the build succeeded</param>
+		/// <param name="logger">Logger to write relevant information to</param>
+		/// <returns>Collection of all the projects. They will have been compiled.</returns>
+		public static Dictionary<FileReference, CsProjBuildRecordEntry> Build(
+			Rules.RulesFileType rulesFileType,
+			HashSet<FileReference> foundProjects,
+			IEnumerable<DirectoryReference> baseDirectories,
+			IReadOnlyDictionary<string, IEnumerable<string>>? customGlobalProperties,
+			BuildFlags buildFlags,
+			out bool buildSuccess,
+			ILogger logger)
 		{
 			ICsProjBuildHook hook = new Hook(logger, rulesFileType);
 
 			// Load existing build records, validating them only if (re)compiling script projects is an option
 			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords = LoadExistingBuildRecords(hook, baseDirectories, logger);
+
+			// If we are not compiling, use every record whose target exists, valid or not
+			if (buildFlags.HasFlag(BuildFlags.NoCompile))
+			{
+				string filterExtension = GetBuildRecordExtension(rulesFileType);
+				Dictionary<FileReference, CsProjBuildRecordEntry> outRecords = new(buildRecords.Count);
+				foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> record in buildRecords.Where(x => x.Value.BuildRecordFile.HasExtension(filterExtension)))
+				{
+					FileReference targetPath = FileReference.Combine(record.Key.Directory, record.Value.BuildRecord.TargetPath!);
+
+					if (FileReference.Exists(targetPath))
+					{
+						outRecords.Add(record.Key, record.Value);
+					}
+					else
+					{
+						if (!buildFlags.HasFlag(BuildFlags.ErrorOnMissingTarget))
+						{
+							// when -NoCompile is on the command line, try to run with whatever is available
+							logger.LogWarning("Script module \"{TargetPath}\" not found for record \"{BuildRecordPath}\"", targetPath, record.Value.BuildRecordFile);
+						}
+						else
+						{
+							// when the engine is installed, expect to find a built target assembly for every record that was found
+							throw new Exception($"Script module \"{targetPath}\" not found for record \"{record.Value.BuildRecordFile}\"");
+						}
+					}
+				}
+				buildSuccess = true;
+				return outRecords;
+			}
 
 			// Only validate the build records if requested
 			if (buildFlags.HasFlag(BuildFlags.UseBuildRecords))
@@ -436,58 +552,14 @@ namespace UnrealBuildBase
 				buildFlags |= BuildFlags.ForceCompile;
 			}
 
-			// If we are not compiling, then test to see if the targets exist
-			if (buildFlags.HasFlag(BuildFlags.NoCompile))
+			// when the engine is not installed, delete any build record .json file that is not valid.
+			// InvalidReference records are kept: their structure is reused and they are rewritten after the build
+			foreach (CsProjBuildRecordEntry entry in buildRecords.Values.Where(x => x.Status == CsProjBuildRecordStatus.Invalid))
 			{
-				string filterExtension = String.Empty;
-				switch (rulesFileType)
+				if (entry.BuildRecordFile != null)
 				{
-					case Rules.RulesFileType.AutomationModule:
-						filterExtension = ".Automation.json";
-						break;
-					case Rules.RulesFileType.UbtPlugin:
-						filterExtension = ".ubtplugin.json";
-						break;
-					default:
-						throw new Exception("Unsupported rules file type");
-				}
-				Dictionary<FileReference, CsProjBuildRecordEntry> outRecords = new(buildRecords.Count);
-				foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> record in buildRecords.Where(x => x.Value.BuildRecordFile.HasExtension(filterExtension)))
-				{
-					FileReference targetPath = FileReference.Combine(record.Key.Directory, record.Value.BuildRecord.TargetPath!);
-
-					if (FileReference.Exists(targetPath))
-					{
-						outRecords.Add(record.Key, record.Value);
-					}
-					else
-					{
-						if (!buildFlags.HasFlag(BuildFlags.ErrorOnMissingTarget))
-						{
-							// when -NoCompile is on the command line, try to run with whatever is available
-							logger.LogWarning("Script module \"{TargetPath}\" not found for record \"{BuildRecordPath}\"", targetPath, record.Value.BuildRecordFile);
-						}
-						else
-						{
-							// when the engine is installed, expect to find a built target assembly for every record that was found
-							throw new Exception($"Script module \"{targetPath}\" not found for record \"{record.Value.BuildRecordFile}\"");
-						}
-					}
-				}
-				buildSuccess = true;
-				return outRecords;
-			}
-			else
-			{
-				// when the engine is not installed, delete any build record .json file that is not valid.
-				// InvalidReference records are kept: their structure is reused and they are rewritten after the build
-				foreach (CsProjBuildRecordEntry entry in buildRecords.Values.Where(x => x.Status == CsProjBuildRecordStatus.Invalid))
-				{
-					if (entry.BuildRecordFile != null)
-					{
-						logger.LogDebug("Deleting invalid build record \"{BuildRecordPath}\": {Reason}", entry.BuildRecordFile, entry.InvalidReason ?? "unknown reason");
-						FileReference.Delete(entry.BuildRecordFile);
-					}
+					logger.LogDebug("Deleting invalid build record \"{BuildRecordPath}\": {Reason}", entry.BuildRecordFile, entry.InvalidReason ?? "unknown reason");
+					FileReference.Delete(entry.BuildRecordFile);
 				}
 			}
 
