@@ -603,17 +603,30 @@ namespace UE::EditorPixelStreaming2
 		ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalAdapterAddresses(AdapterAddresses);
 		for (TSharedPtr<FInternetAddr> AdapterAddress : AdapterAddresses)
 		{
+			constexpr bool bAppendPort = false;
+			FString Host = AdapterAddress->ToString(bAppendPort);
+			if (AdapterAddress->GetProtocolType() == FNetworkProtocolTypes::IPv6)
+			{
+				// A link-local address (fe80::/10) needs an interface zone, which browsers do not accept in a URL
+				const TArray<uint8> RawIp = AdapterAddress->GetRawIp();
+				if (RawIp.Num() == 16 && RawIp[0] == 0xfe && (RawIp[1] & 0xc0) == 0x80)
+				{
+					continue;
+				}
+				Host = FString::Printf(TEXT("[%s]"), *Host);
+			}
+
 		    AdapterBox->AddSlot()
 		    .AutoHeight()
 		    .Padding(FMargin(32.f, 3.f, 0.f, 3.f))
 		    [
 		        SNew(STextBlock)
 		        	.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-		        	.Text_Lambda([AdapterAddress]() {
+					.Text_Lambda([Host]() {
 		        	    return FText::FromString(FString::Printf(
 		        	        TEXT("%s://%s:%d"),
 		        	        GetServeHttps() ? TEXT("https") : TEXT("http"),
-		        	        *AdapterAddress->ToString(false),
+							*Host,
 		        	        IPixelStreaming2EditorModule::Get().GetViewerPort()
 		        	    ));
 		        	})
