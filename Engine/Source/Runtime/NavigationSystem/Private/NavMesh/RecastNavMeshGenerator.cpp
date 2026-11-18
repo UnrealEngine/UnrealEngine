@@ -287,6 +287,7 @@ static void ExportGeomToOBJFile(const FString& InFileName, const TNavStatArray<F
 		}
 		UE_LOGF(LogNavigation, Error, "UncompressedBuffer size:: %d ", AllDataChunks[0].UncompressedBuffer.Num() + AllDataChunks[1].UncompressedBuffer.Num() + AllDataChunks[2].UncompressedBuffer.Num());
 		FileAr->Close();
+		delete FileAr;
 	}
 
 #else
@@ -310,6 +311,7 @@ static void ExportGeomToOBJFile(const FString& InFileName, const TNavStatArray<F
 		auto AnsiAdditionalData = StringCast<ANSICHAR>(*AdditionalData);
 		FileAr->Serialize((ANSICHAR*)AnsiAdditionalData.Get(), AnsiAdditionalData.Length());
 		FileAr->Close();
+		delete FileAr;
 	}
 #endif
 
