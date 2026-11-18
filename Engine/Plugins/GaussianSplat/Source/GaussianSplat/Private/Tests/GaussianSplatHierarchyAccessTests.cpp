@@ -11,6 +11,7 @@
 #include "GaussianSplatRenderResource.h"
 
 #include "HAL/IConsoleManager.h"
+#include "IO/IoHash.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "RenderingThread.h"
@@ -378,6 +379,69 @@ bool FGaussianSplatClusterCapacityTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGaussianSplatBuildDeterminismTest, "GaussianSplat.HierarchyAccess.BuildDeterminism",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGaussianSplatBuildDeterminismTest::RunTest(const FString& Parameters)
+{
+	using namespace GaussianSplat::HierarchyAccessTests;
+	for (int32 Count : { 0, 1, 17, 4095, 4097, 32769 })
+	{
+		for (int32 SHDegree = 0; SHDegree <= 3; ++SHDegree)
+		{
+			FGaussianSplatFormatFloat Source = MakeSplats(Count, SHDegree);
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				FGaussianSplatFormatFloat::FBaseData& Splat = Source.BaseData[Index];
+				Splat.Scale = FVector3f(float(Index % 11), float(Index % 7), float(Index % 3)) * 0.1f;
+				Splat.Rotation = FQuat4f(FVector3f(1.0f, 2.0f, 3.0f).GetSafeNormal(), float(Index % 17) * 0.1f);
+				Splat.Opacity = float(Index % 5) * 0.2f;
+			}
+
+			for (int32 ClusterSize : { 16, 64, 1024 })
+			{
+				for (EGaussianSplatAggregation Aggregation : { EGaussianSplatAggregation::Average, EGaussianSplatAggregation::MomentPreserving })
+				{
+					TArray<uint8> ExpectedHierarchy;
+					TArray<uint8> ExpectedQuantized;
+					for (int32 Iteration = 0; Iteration < 2; ++Iteration)
+					{
+						FGaussianSplatFormatFloat Built = Source;
+						GaussianSplat::BuildClusters(Built, Count, ClusterSize, EGaussianSplatClusterGrouping::Sequential, Built.Clusters);
+						GaussianSplat::BuildLevelsOfDetail(Built, Aggregation);
+						// Existing builders leave cluster padding unspecified; compare the actual hierarchy fields.
+						for (FGaussianSplatCluster& Cluster : Built.Clusters)
+						{
+							Cluster.Padding = 0;
+						}
+
+						FGaussianSplatFormatQuantized Quantized = Quantize(Built);
+						TArray<uint8> HierarchyBytes = GetDerivedDataBytes(Built);
+						TArray<uint8> QuantizedBytes = GetDerivedDataBytes(Quantized);
+						if (Iteration == 0)
+						{
+							ExpectedHierarchy = MoveTemp(HierarchyBytes);
+							ExpectedQuantized = MoveTemp(QuantizedBytes);
+						}
+						else
+						{
+							TestTrue(TEXT("Repeated builds preserve all hierarchy data"), HierarchyBytes == ExpectedHierarchy);
+							TestTrue(TEXT("Repeated builds preserve quantized bytes and metadata"), QuantizedBytes == ExpectedQuantized);
+						}
+					}
+
+					// Compare these digests between normal and -onethread runs, and against the serial implementation.
+					AddInfo(FString::Printf(TEXT("BuildDigest Count=%d SH=%d ClusterSize=%d Mode=%d Hierarchy=%s Quantized=%s"),
+						Count, SHDegree, ClusterSize, int32(Aggregation),
+						*LexToString(FIoHash::HashBuffer(MakeMemoryView(ExpectedHierarchy))),
+						*LexToString(FIoHash::HashBuffer(MakeMemoryView(ExpectedQuantized)))));
+				}
+			}
+		}
+	}
 	return true;
 }
 

@@ -7,6 +7,7 @@
 
 #if WITH_EDITORONLY_DATA
 
+#include "Async/ParallelFor.h"
 #include "MatrixUtil.h"
 
 using FBaseData = FGaussianSplatFormatFloat::FBaseData;
@@ -312,8 +313,8 @@ namespace GaussianSplat
 			const int32 OutClusterBegin = Splats.Clusters.Num();
 			Splats.Clusters.AddDefaulted(ParentClusterCount);
 
-			// TODO: Iterate over parent clusters in parallel
-			for (int32 ParentClusterIndex = 0; ParentClusterIndex < ParentClusterCount; ++ParentClusterIndex)
+			constexpr int32 MinParentClustersPerTask = 32;
+			ParallelFor(TEXT("GaussianSplat.BuildNextLevel"), ParentClusterCount, MinParentClustersPerTask, [&](int32 ParentClusterIndex)
 			{
 				const int32 ChildClusterBegin = ParentClusterIndex * BranchingFactor;
 				const int32 ChildClusterEnd   = FMath::Min(ChildClusterBegin + BranchingFactor, ClusterCount);
@@ -354,7 +355,7 @@ namespace GaussianSplat
 				{
 					Splats.Clusters[InClusterBegin + ChildClusterIndex].ParentIndex = OutClusterBegin + ParentClusterIndex;
 				}
-			}
+			});
 
 			return ParentClusterCount;
 		}

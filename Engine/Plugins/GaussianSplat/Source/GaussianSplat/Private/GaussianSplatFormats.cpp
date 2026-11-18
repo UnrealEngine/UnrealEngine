@@ -6,6 +6,7 @@
 #include "GaussianSplatCustomVersion.h"
 #include "GaussianSplatShared.h"
 
+#include "Async/ParallelFor.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -508,7 +509,7 @@ void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& Float
 
 	// Helper functions
 	auto QuantizeFloat =
-		[](const uint32 NumBits, float Value, float RangeScale, float RangeBias, float& OutError) -> uint32
+		[](const uint32 NumBits, float Value, float RangeScale, float RangeBias) -> uint32
 		{
 			if (RangeScale == 0.0f)
 			{
@@ -518,18 +519,16 @@ void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& Float
 			const uint32 iQ = (1 << NumBits) - 1;
 			const float Q = float(iQ);
 			const uint32 V = FMath::Clamp(FMath::RoundToInt((Value - RangeBias) / RangeScale * Q), 0, iQ);
-			const float R = ((float(V) / Q) * RangeScale) + RangeBias;
-			OutError = FMath::Max(OutError, FMath::Abs(R - Value));
 			return V;
 		};
 
 	// Mirrors FGaussianSplatShared::Unpack_21_21_21
 	auto QuantizePosition =
-		[&QuantizeFloat](const FVector3f& Value, const FVector3f& RangeScale, const FVector3f& RangeBias, float& OutError, uint32& OutWord0, uint32& OutWord1)
+		[&QuantizeFloat](const FVector3f& Value, const FVector3f& RangeScale, const FVector3f& RangeBias, uint32& OutWord0, uint32& OutWord1)
 		{
-			const uint32 QX = QuantizeFloat(21, Value.X, RangeScale.X, RangeBias.X, OutError);
-			const uint32 QY = QuantizeFloat(21, Value.Y, RangeScale.Y, RangeBias.Y, OutError);
-			const uint32 QZ = QuantizeFloat(21, Value.Z, RangeScale.Z, RangeBias.Z, OutError);
+			const uint32 QX = QuantizeFloat(21, Value.X, RangeScale.X, RangeBias.X);
+			const uint32 QY = QuantizeFloat(21, Value.Y, RangeScale.Y, RangeBias.Y);
+			const uint32 QZ = QuantizeFloat(21, Value.Z, RangeScale.Z, RangeBias.Z);
 			const uint64 P = (uint64(QX) << 42) | (uint64(QY) << 21) | uint64(QZ);
 			OutWord0 = uint32(P & 0xFFFFFFFFull);
 			OutWord1 = uint32(P >> 32);
@@ -537,28 +536,28 @@ void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& Float
 
 	// Mirrors FGaussianSplatShared::Unpack_11_11_10_Exp
 	auto QuantizeScaleLog =
-		[&QuantizeFloat](const FVector3f& LogValue, const FVector3f& RangeScale, const FVector3f& RangeBias, float& OutError) -> uint32
+		[&QuantizeFloat](const FVector3f& LogValue, const FVector3f& RangeScale, const FVector3f& RangeBias) -> uint32
 		{
 			uint32 V;
-			V  = QuantizeFloat(11, LogValue.X, RangeScale.X, RangeBias.X, OutError) << 21;
-			V |= QuantizeFloat(11, LogValue.Y, RangeScale.Y, RangeBias.Y, OutError) << 10;
-			V |= QuantizeFloat(10, LogValue.Z, RangeScale.Z, RangeBias.Z, OutError) << 0;
+			V  = QuantizeFloat(11, LogValue.X, RangeScale.X, RangeBias.X) << 21;
+			V |= QuantizeFloat(11, LogValue.Y, RangeScale.Y, RangeBias.Y) << 10;
+			V |= QuantizeFloat(10, LogValue.Z, RangeScale.Z, RangeBias.Z) << 0;
 			return V;
 		};
 
 	auto QuantizeVec4 =
-		[&QuantizeFloat](const uint32 NumBits, const FVector4f& Value, const FVector4f& RangeScale, const FVector4f& RangeBias, float& OutError) -> uint32
+		[&QuantizeFloat](const uint32 NumBits, const FVector4f& Value, const FVector4f& RangeScale, const FVector4f& RangeBias) -> uint32
 		{
 			uint32 V;
-			V  = QuantizeFloat(NumBits, Value.X, RangeScale.X, RangeBias.X, OutError) << (NumBits * 3);
-			V |= QuantizeFloat(NumBits, Value.Y, RangeScale.Y, RangeBias.Y, OutError) << (NumBits * 2);
-			V |= QuantizeFloat(NumBits, Value.Z, RangeScale.Z, RangeBias.Z, OutError) << (NumBits * 1);
-			V |= QuantizeFloat(NumBits, Value.W, RangeScale.W, RangeBias.W, OutError) << (NumBits * 0);
+			V  = QuantizeFloat(NumBits, Value.X, RangeScale.X, RangeBias.X) << (NumBits * 3);
+			V |= QuantizeFloat(NumBits, Value.Y, RangeScale.Y, RangeBias.Y) << (NumBits * 2);
+			V |= QuantizeFloat(NumBits, Value.Z, RangeScale.Z, RangeBias.Z) << (NumBits * 1);
+			V |= QuantizeFloat(NumBits, Value.W, RangeScale.W, RangeBias.W) << (NumBits * 0);
 			return V;
 		};
 
 	auto QuantizeQuat =
-		[&QuantizeFloat](const FQuat4f& InValue, float& OutError) -> uint32
+		[&QuantizeFloat](const FQuat4f& InValue) -> uint32
 		{
 			FQuat4f Value = InValue;
 			if (Value.W < 0.0f)
@@ -571,21 +570,17 @@ void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& Float
 			Value.Normalize();
 
 			uint32 V = 0;
-			V  = QuantizeFloat(11, Value.X, 2.0f, -1.0f, OutError) << 21;
-			V |= QuantizeFloat(11, Value.Y, 2.0f, -1.0f, OutError) << 10;
-			V |= QuantizeFloat(10, Value.Z, 2.0f, -1.0f, OutError) << 0;
+			V  = QuantizeFloat(11, Value.X, 2.0f, -1.0f) << 21;
+			V |= QuantizeFloat(11, Value.Y, 2.0f, -1.0f) << 10;
+			V |= QuantizeFloat(10, Value.Z, 2.0f, -1.0f) << 0;
 			return V;
 		};
 
 	// Write compressed data
-	float PositionError = 0.0f;
-	float ScaleError = 0.0f;
-	float ColorError = 0.0f;
-	float RotationError = 0.0f;
-	float SHError = 0.0f;
-
-	for (const FGaussianSplatCluster& Cluster : FloatData.Clusters)
+	constexpr int32 MinClustersPerTask = 64;
+	ParallelFor(TEXT("GaussianSplat.Quantize"), FloatData.Clusters.Num(), MinClustersPerTask, [&](int32 ClusterIndex)
 	{
+		const FGaussianSplatCluster& Cluster = FloatData.Clusters[ClusterIndex];
 		const int32 SplatBegin = int32(Cluster.SplatOffset);
 		const int32 SplatEnd = SplatBegin + int32(Cluster.SplatCount);
 		const FVector3f PositionScale = Cluster.BoundsMax - Cluster.BoundsMin;
@@ -602,21 +597,20 @@ void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& Float
 				BaseData.Position,
 				PositionScale,
 				PositionBias,
-				PositionError,
 				Data[OutputOffset + 0],
 				Data[OutputOffset + 1]
 			);
-			Data[OutputOffset + 2] = QuantizeScaleLog(LogScale(BaseData.Scale), ScaleScaleBias[0], ScaleScaleBias[1], ScaleError);
-			Data[OutputOffset + 3] = QuantizeQuat(BaseData.Rotation, RotationError);
-			Data[OutputOffset + 4] = QuantizeVec4(8, Color, ColorScaleBias[0], ColorScaleBias[1], ColorError);
+			Data[OutputOffset + 2] = QuantizeScaleLog(LogScale(BaseData.Scale), ScaleScaleBias[0], ScaleScaleBias[1]);
+			Data[OutputOffset + 3] = QuantizeQuat(BaseData.Rotation);
+			Data[OutputOffset + 4] = QuantizeVec4(8, Color, ColorScaleBias[0], ColorScaleBias[1]);
 
 			// Note: not efficient we waste a byte per coef
 			for (int32 iSHCoef = 1; iSHCoef < SHDimension; ++iSHCoef)
 			{
-				Data[(OutputOffset + 4) + iSHCoef] = QuantizeVec4(8, FloatData.SHData[SHDataOffset + iSHCoef], SHScaleBias[0], SHScaleBias[1], SHError);
+				Data[(OutputOffset + 4) + iSHCoef] = QuantizeVec4(8, FloatData.SHData[SHDataOffset + iSHCoef], SHScaleBias[0], SHScaleBias[1]);
 			}
 		}
-	}
+	}, NumSplats < 4096 ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None);
 
 	PositionScaleBias[0] = PositionScaleBias[0] / float(FGaussianSplatShared::EQuantized_PositionMax);
 	ScaleScaleBias[0].X = ScaleScaleBias[0].X / float((1 << 11) - 1);
@@ -625,8 +619,7 @@ void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& Float
 	ColorScaleBias[0] = ColorScaleBias[0] / float((1 << 8) - 1);
 	SHScaleBias[0] = SHScaleBias[0] / float((1 << 8) - 1);
 
-	const float ScaleRelativeError = (FMath::Exp(ScaleError) - 1.0f) * 100.0f;
-	UE_LOGF(LogGaussianSplat, Log, "Quantization Errors: Position(%f) Scale(%.2f%%) Color(%f) Rotation(%f) SH(%f)", PositionError, ScaleRelativeError, ColorError, RotationError, SHError);
+	// TODO: Reinstate quantization error reporting as telemetry data
 }
 
 #endif
