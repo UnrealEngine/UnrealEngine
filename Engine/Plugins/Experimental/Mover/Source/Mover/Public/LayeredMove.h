@@ -235,7 +235,9 @@ struct FLayeredMoveGroup
 	}
 
 	// Generates active layered move list (by calling FlushMoveArrays) and returns the an array of all currently active layered moves
-	UE_API TArray<TSharedPtr<FLayeredMoveBase>> GenerateActiveMoves(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard);
+	// Pass bRemoveFinishedMoves = false when re-running a substep whose time was fully refunded (e.g. by a mode transition): moves that
+	// expire after this frame's contribution would otherwise be removed before they could contribute to the re-run.
+	UE_API TArray<TSharedPtr<FLayeredMoveBase>> GenerateActiveMoves(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bRemoveFinishedMoves = true);
 	UE_API TArray<TSharedPtr<FLayeredMoveBase>> GenerateActiveMoves_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard);
 
 	/** Serialize all moves and their states for this group */
@@ -317,8 +319,9 @@ struct FLayeredMoveGroup
 	UE_API void Reset();
 
 protected:
-	// Clears out any finished or invalid active moves and adds any queued moves to the active moves
-	UE_API void FlushMoveArrays(const FMoverSimContext& SimContext, UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime, bool bIsAsync);
+	// Clears out any finished or invalid active moves and adds any queued moves to the active moves. Unless bRemoveFinishedMoves,
+	// finished moves that started at this time are kept.
+	UE_API void FlushMoveArrays(const FMoverSimContext& SimContext, UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime, bool bIsAsync, bool bRemoveFinishedMoves = true);
 
 	// Helper function for gathering any residual velocity settings from layered moves that just ended
 	UE_API void GatherResidualVelocitySettings(const TSharedPtr<FLayeredMoveBase>& Move, bool& bResidualVelocityOverriden, bool& bClampVelocityOverriden);

@@ -247,7 +247,9 @@ struct FMovementModifierGroup
 	UE_API void CancelModifiersByTag(FGameplayTag Tag, bool bRequiresExactMatch=false);
 	
 	// Generates active modifier list (by calling FlushModifierArrays) and returns the an array of all currently active modifiers
-	UE_API TArray<TSharedPtr<FMovementModifierBase>> GenerateActiveModifiers(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+	// Pass bRemoveFinishedModifiers = false when re-running a substep whose time was fully refunded (e.g. by a mode transition): modifiers
+	// started at that time, like zero-duration ones, would otherwise be ended before they could take effect in the re-run.
+	UE_API TArray<TSharedPtr<FMovementModifierBase>> GenerateActiveModifiers(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState, bool bRemoveFinishedModifiers = true);
 	
 	UE_API TArray<TSharedPtr<FMovementModifierBase>> GenerateActiveModifiers_Async(const FMovementModifierParams_Async& Params);
 
@@ -288,8 +290,9 @@ protected:
 	/** Movement modifiers that are queued to become active next sim frame */
 	TArray< TSharedPtr<FMovementModifierBase> > QueuedModifiers;
 	
-	// Clears out any finished or invalid modifiers and adds any queued modifiers to the active modifiers
-	UE_API void FlushModifierArrays(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+	// Clears out any finished or invalid modifiers and adds any queued modifiers to the active modifiers. Unless bRemoveFinishedModifiers,
+	// no active modifiers are removed: finished and invalid ones stay until a later flush.
+	UE_API void FlushModifierArrays(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState, bool bRemoveFinishedModifiers = true);
 	
 	UE_API void FlushModifierArrays_Async(const FMovementModifierParams_Async& Params);
 

@@ -306,7 +306,7 @@ void FLayeredMoveInstanceGroup::GetActiveMoveTags(FGameplayTagContainer& InOutTa
 }
 
 
-void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bIsAsync)
+void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bIsAsync, bool bRemoveFinishedMoves)
 {
 	bool bResidualVelocityOverridden = false;
 	bool bClampVelocityOverridden = false;
@@ -345,12 +345,14 @@ void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, 
 	}
 
 	{
-
-		// Process completion of any active moves that are finished
-		ActiveMoves.RemoveAll([&TimeStep, &SimBlackboard, &bResidualVelocityOverridden, &bClampVelocityOverridden, bIsAsync, this]
+		// Process completion of any active moves that are finished. When finished moves are being kept, only those started at this
+		// time are kept: one started earlier that is finished now either was already removed when this time first ran, or finished
+		// during that run (e.g. its logic's IsFinished depends on state the run changed).
+		ActiveMoves.RemoveAll([&TimeStep, &SimBlackboard, &bResidualVelocityOverridden, &bClampVelocityOverridden, bIsAsync, bRemoveFinishedMoves, this]
 			(const TSharedPtr<FLayeredMoveInstance>& Move)
 			{
-				if (Move.IsValid() && Move->IsFinished(TimeStep, SimBlackboard))
+				const bool bMayRemoveFinished = Move.IsValid() && (bRemoveFinishedMoves || Move->GetStartingTimeMs() < TimeStep.BaseSimTimeMs);
+				if (bMayRemoveFinished && Move->IsFinished(TimeStep, SimBlackboard))
 				{
 					ProcessFinishedMove(*Move, bResidualVelocityOverridden, bClampVelocityOverridden);
 					if (bIsAsync)

@@ -171,9 +171,9 @@ void FLayeredMoveGroup::CancelMovesByTag(FGameplayTag Tag, bool bRequireExactMat
 	TagCancellationRequests.Add(TPair<FGameplayTag, bool>(Tag, bRequireExactMatch));
 }
 
-TArray<TSharedPtr<FLayeredMoveBase>> FLayeredMoveGroup::GenerateActiveMoves(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard)
+TArray<TSharedPtr<FLayeredMoveBase>> FLayeredMoveGroup::GenerateActiveMoves(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bRemoveFinishedMoves)
 {
-	FlushMoveArrays(SimContext, SimBlackboard, TimeStep.ToStartTime(), /* bIsAsync = */ false);
+	FlushMoveArrays(SimContext, SimBlackboard, TimeStep.ToStartTime(), /* bIsAsync = */ false, bRemoveFinishedMoves);
 	return ActiveLayeredMoves;
 }
 
@@ -395,7 +395,7 @@ const FLayeredMoveBase* FLayeredMoveGroup::FindQueuedMove(const UScriptStruct* L
 	return nullptr;
 }
 
-void FLayeredMoveGroup::FlushMoveArrays(const FMoverSimContext& SimContext, UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime, bool bIsAsync)
+void FLayeredMoveGroup::FlushMoveArrays(const FMoverSimContext& SimContext, UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime, bool bIsAsync, bool bRemoveFinishedMoves)
 {
 	const double CurrentSimTimeMs = SimTime.TimeMs;
 
@@ -434,13 +434,16 @@ void FLayeredMoveGroup::FlushMoveArrays(const FMoverSimContext& SimContext, UMov
 	}
 
 	
-	// Remove any finished moves
-	ActiveLayeredMoves.RemoveAll([&SimContext, SimBlackboard, &SimTime, CurrentSimTimeMs, &bResidualVelocityOverridden, &bClampVelocityOverridden, bIsAsync, this]
+	// Remove any finished moves. When finished moves are being kept, only those started at this time are kept: one started earlier
+	// that is finished now either was already removed when this time first ran, or finished itself during that run (e.g. by
+	// zeroing its duration). Invalid moves are always dropped.
+	ActiveLayeredMoves.RemoveAll([&SimContext, SimBlackboard, &SimTime, CurrentSimTimeMs, &bResidualVelocityOverridden, &bClampVelocityOverridden, bIsAsync, bRemoveFinishedMoves, this]
 		(const TSharedPtr<FLayeredMoveBase>& Move)
 		{
 			if (Move.IsValid())
 			{
-				if (Move->IsFinished(CurrentSimTimeMs))
+				const bool bMayRemoveFinished = bRemoveFinishedMoves || Move->StartSimTimeMs < CurrentSimTimeMs;
+				if (bMayRemoveFinished && Move->IsFinished(CurrentSimTimeMs))
 				{
 					GatherResidualVelocitySettings(Move, bResidualVelocityOverridden, bClampVelocityOverridden);
 					if (bIsAsync)

@@ -294,6 +294,11 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 	const int32 MaxConsecutiveFullRefundedSubsteps = GetDefault<UMoverDeveloperSettings>()->MaxTimesToRefundSubstep;
 	int32 NumConsecutiveFullRefundedSubsteps = 0;
 
+	// A substep whose time was fully refunded (e.g. by a transition) is re-run from the same sim time, as if it never happened.
+	// Layered moves already started in it, like a single-tick move, would test as finished at that same time, so their removal
+	// is deferred to the next substep that starts later. Otherwise their contribution to this frame would be lost.
+	bool bRemoveFinishedLayeredMoves = true;
+
 	float TotalUsedMs = 0.0f;
 	while (TotalUsedMs < TimeStep.StepMs)
 	{
@@ -377,7 +382,13 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 					return Modifier.IsValid() && Modifier->HasGameplayTag(TagCancellation.Key, TagCancellation.Value);
 				});
 		}
-		CurrentInstancedModifiers.DeactivateFinishedModifiers(SimContext, SubTimeStep, WorkingSubstepStartData, OutputState.SyncState, OutputState.AuxState);
+		// Like finished layered moves, finished modifiers are kept through a fully refunded substep's re-run: one started in it, like
+		// a zero-duration modifier, would test as finished against its own start time and lose its effect for this frame.
+		// Cancellations above are explicit, so they still apply.
+		if (bRemoveFinishedLayeredMoves)
+		{
+			CurrentInstancedModifiers.DeactivateFinishedModifiers(SimContext, SubTimeStep, WorkingSubstepStartData, OutputState.SyncState, OutputState.AuxState);
+		}
 
 		const TArray<TSharedPtr<FMovementModifierInstance>> ModifiersToActivate = MoveTemp(QueuedInstancedModifiers);
 		QueuedInstancedModifiers.Reset();
@@ -407,7 +418,7 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 
 		FMovementModifierGroup& CurrentModifiers = OutputState.SyncState.MovementModifiers;
 		FlushModifierCancellationsToGroup(CurrentModifiers);
-		TArray<TSharedPtr<FMovementModifierBase>> ActiveModifiers = CurrentModifiers.GenerateActiveModifiers(SimContext, SubTimeStep, WorkingSubstepStartData.SyncState, WorkingSubstepStartData.AuxState);
+		TArray<TSharedPtr<FMovementModifierBase>> ActiveModifiers = CurrentModifiers.GenerateActiveModifiers(SimContext, SubTimeStep, WorkingSubstepStartData.SyncState, WorkingSubstepStartData.AuxState, /* bRemoveFinishedModifiers = */ bRemoveFinishedLayeredMoves);
 
 		// Built once per substep rather than per modifier, since every modifier receives the same values.
 		FMovementModifierPreMovementParams PreMovementParams;
@@ -429,9 +440,16 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 		bool bHasLayeredMoveContributions = false;
 		MovementMixer.ResetMixerState();
 		
-		TArray<TSharedPtr<FLayeredMoveBase>> ActiveMoves = CurrentLayeredMoves.GenerateActiveMoves(SimContext, SubTimeStep, SimBlackboard);
-		CurrentActiveLayeredMoves.FlushMoveArrays(SubTimeStep, SimBlackboard);
+		TArray<TSharedPtr<FLayeredMoveBase>> ActiveMoves = CurrentLayeredMoves.GenerateActiveMoves(SimContext, SubTimeStep, SimBlackboard, bRemoveFinishedLayeredMoves);
+		CurrentActiveLayeredMoves.FlushMoveArrays(SubTimeStep, SimBlackboard, /* bIsAsync = */ false, bRemoveFinishedLayeredMoves);
 		bHasLayeredMoveContributions = CurrentActiveLayeredMoves.GenerateMixedMove(WorkingSubstepStartData, SubTimeStep, MovementMixer, SimBlackboard, CombinedLayeredMove);
+
+		// As for the legacy moves below, instanced moves don't propose their preferred mode again when re-running a fully refunded
+		// substep: it was already applied when the substep first ran, and re-applying it could undo the transition that refunded it.
+		if (!bRemoveFinishedLayeredMoves)
+		{
+			CombinedLayeredMove.PreferredMode = NAME_None;
+		}
 
 		// Tick and accumulate all active moves
 		// Gather all proposed moves and distill this into a cumulative movement report. May include separate additive vs override moves.
@@ -444,8 +462,10 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 
 			if (ActiveMove->GenerateMove(GenerateMoveParams, MoveStep))
 			{
-				// If this active move is already past it's first tick we don't need to set the preferred mode again
-				if (ActiveMove->StartSimTimeMs < SubTimeStep.BaseSimTimeMs)
+				// If this active move is already past it's first tick we don't need to set the preferred mode again.
+				// Nor when re-running a fully refunded substep: it was already proposed at this time, and whatever refunded the
+				// substep (e.g. a transition) may have left that mode on purpose.
+				if (ActiveMove->StartSimTimeMs < SubTimeStep.BaseSimTimeMs || !bRemoveFinishedLayeredMoves)
 				{
 					MoveStep.PreferredMode = NAME_None;
 				}
@@ -665,6 +685,8 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 		
 		SubTimeStep.BaseSimTimeMs += SubstepUsedMs;
 		SubTimeStep.StepMs = RemainingMs;
+
+		bRemoveFinishedLayeredMoves = (SubstepUsedMs > 0.0f);
 
 		bIsWorkingStartStateReady = false;
 		++SubStepCount;

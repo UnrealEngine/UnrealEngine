@@ -102,8 +102,11 @@ struct FLayeredMoveInstanceGroup
 	/** Cancel any active or queued moves with a matching tag */
 	void CancelMovesByTag(FGameplayTag Tag, bool bRequireExactMatch); 
 
-	// Clears out any finished or invalid active moves and adds any queued moves to the active moves
-	UE_API void FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bIsAsync = false);
+	// Clears out any finished or invalid active moves and adds any queued moves to the active moves. Unless bRemoveFinishedMoves,
+	// finished moves that started at this time are kept.
+	// Pass bRemoveFinishedMoves = false when re-running a substep whose time was fully refunded (e.g. by a mode transition): moves that
+	// expire after this frame's contribution would otherwise be removed before they could contribute to the re-run.
+	UE_API void FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bIsAsync = false, bool bRemoveFinishedMoves = true);
 
 	// Flushes move arrays using async start/end calls, then returns only moves whose logic SupportsAsync()
 	UE_API TArray<TSharedPtr<FLayeredMoveInstance>> GenerateActiveMoves_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard);

@@ -182,9 +182,9 @@ void FMovementModifierGroup::CancelModifiersByTag(FGameplayTag Tag, bool bRequir
 }
 
 
-TArray<TSharedPtr<FMovementModifierBase>> FMovementModifierGroup::GenerateActiveModifiers(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
+TArray<TSharedPtr<FMovementModifierBase>> FMovementModifierGroup::GenerateActiveModifiers(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState, bool bRemoveFinishedModifiers)
 {
-	FlushModifierArrays(SimContext, TimeStep, SyncState, AuxState);
+	FlushModifierArrays(SimContext, TimeStep, SyncState, AuxState, bRemoveFinishedModifiers);
 	return ActiveModifiers;
 }
 
@@ -372,29 +372,34 @@ TArray<TSharedPtr<FMovementModifierBase>>::TConstIterator FMovementModifierGroup
 	return QueuedModifiers.CreateConstIterator();
 }
 
-void FMovementModifierGroup::FlushModifierArrays(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
+void FMovementModifierGroup::FlushModifierArrays(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState, bool bRemoveFinishedModifiers)
 {
-	// Deactivate and remove any finished moves
-	FMovementModifierDeactivatedParams DeactivatedParams{ SimContext, TimeStep, SyncState, AuxState };
+	// Deactivate and remove any finished moves. A re-run of a refunded substep skips this: anything that finished earlier was already
+	// removed when this time first ran, and modifiers started at this time must stay to take effect. Modifiers cancelled since, and
+	// invalid entries, are removed by the next flush that removes finished modifiers.
+	if (bRemoveFinishedModifiers)
+	{
+		FMovementModifierDeactivatedParams DeactivatedParams{ SimContext, TimeStep, SyncState, AuxState };
 
-	ActiveModifiers.RemoveAll([&DeactivatedParams, &TimeStep, this]
-		(const TSharedPtr<FMovementModifierBase>& Modifier)
-		{
-			if (Modifier.IsValid())
+		ActiveModifiers.RemoveAll([&DeactivatedParams, &TimeStep, this]
+			(const TSharedPtr<FMovementModifierBase>& Modifier)
 			{
-				if (Modifier->IsFinished(TimeStep.BaseSimTimeMs))
+				if (Modifier.IsValid())
 				{
-					Modifier->OnDeactivated(DeactivatedParams);
-					return true;
+					if (Modifier->IsFinished(TimeStep.BaseSimTimeMs))
+					{
+						Modifier->OnDeactivated(DeactivatedParams);
+						return true;
+					}
 				}
-			}
-			else
-			{
-				return true;	
-			}
+				else
+				{
+					return true;	
+				}
 
-			return false;
-		});
+				return false;
+			});
+	}
 
 	// Activate any queued moves
 	FMovementModifierActivatedParams ActivatedParams{ SimContext, TimeStep, SyncState, AuxState };
