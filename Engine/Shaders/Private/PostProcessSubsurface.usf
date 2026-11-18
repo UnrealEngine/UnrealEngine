@@ -1013,6 +1013,55 @@ void MainIndirectDispatchCS(
 
 #endif
  
+#if SUBSURFACE_HALF_RES_DETAIL_RECOVERY
+float HalfResDetailRecovery;
+
+// SubsurfaceInput1 holds the scattered color, SubsurfaceInput2 the setup diffuse (same extent and viewport).
+// Passthrough texels are only written to SubsurfaceInput1, so their low-pass diffuse is read from there.
+float3 UpsampleHalfResSetupDiffuse(float2 BufferUV)
+{
+	// When all four setup texels are valid the low-pass is a plain bilinear sample of the setup diffuse.
+	const float2 UV = clamp(BufferUV, SubsurfaceInput1_UVViewportBilinearMin, SubsurfaceInput1_UVViewportBilinearMax);
+	const float3 FilteredSetup = Texture2DSampleLevel(SubsurfaceInput2_Texture, SharedSubsurfaceSampler1, UV, 0).rgb;
+	const float4 SetupDepth = SubsurfaceInput2_Texture.GatherAlpha(SharedSubsurfaceSampler1, UV);
+
+	float3 LowPassDiffuse = FilteredSetup;
+
+	BRANCH
+	if (!all(SetupDepth > 0.0f))
+	{
+		const float2 TexelPos = BufferUV * SubsurfaceInput1_Extent - 0.5f;
+		const int2 BasePos = int2(floor(TexelPos));
+		const float2 Frac = TexelPos - BasePos;
+
+		float4 LowPassAccum = 0;
+
+		LOOP
+		for (uint i = 0; i < 4; ++i)
+		{
+			const int2 Corner = int2(i & 1, i >> 1);
+			const int2 Pos = clamp(BasePos + Corner, int2(SubsurfaceInput1_ViewportMin), int2(SubsurfaceInput1_ViewportMax) - 1);
+			const float Weight = (Corner.x ? Frac.x : 1.0f - Frac.x) * (Corner.y ? Frac.y : 1.0f - Frac.y);
+
+			const float4 Setup = SubsurfaceInput2_Texture.Load(int3(Pos, 0));
+			float4 LowPass = float4(Setup.rgb, 1.0f);
+			BRANCH
+			if (Setup.a <= 0.0f)
+			{
+				const float4 Scattered = SubsurfaceInput1_Texture.Load(int3(Pos, 0));
+				LowPass = float4(Scattered.rgb, 1.0f) * Scattered.a;
+			}
+
+			LowPassAccum += Weight * LowPass;
+		}
+
+		LowPassDiffuse = LowPassAccum.rgb / max(LowPassAccum.a, 0.00001f);
+	}
+
+	return LowPassDiffuse;
+}
+#endif
+
 // Recombines the half res Subsurface filtered lighting contribution (upsampled and renormalized with the alpha)
 // with the SceneColor.
 void SubsurfaceRecombinePS(in FScreenVertexOutput Input, out float4 OutColor : SV_Target0)
@@ -1081,6 +1130,29 @@ void SubsurfaceRecombinePS(in FScreenVertexOutput Input, out float4 OutColor : S
 		// renormalize to dilate RGB to fix half res upsampling artifacts
 		SSSColor = SSSColorWithAlpha.rgb / max(SSSColorWithAlpha.a, 0.00001f);
 	}
+
+#if SUBSURFACE_HALF_RES_DETAIL_RECOVERY
+	// Expands lerp(Diffuse, SSSColor + RecoveryWeight * (Diffuse - LowPass), FadedTint).
+	const float3 RecoveryFadedTint = Tint * LerpFactor;
+	float3 RecoveryDiffuseScale = 1.0f - RecoveryFadedTint;
+	float3 RecoveryOffset = RecoveryFadedTint * SSSColor;
+	// Always true in this permutation; the branch keeps the lighting reconstruction loads out of this block.
+	BRANCH
+	if (HalfResDetailRecovery > 0.0f)
+	{
+	#if SUBSTRATE_GBUFFER_FORMAT==1
+		FBurleyParameter RecoveryBurleyParameter = GetBurleyParameters(SSSData);
+	#else
+		FBurleyParameter RecoveryBurleyParameter = GetBurleyParameters(ProfileId, ScreenSpaceData.GBuffer);
+	#endif
+
+		// Fraction of the scattered energy that stays inside the full res pixel.
+		const float3 RecoveryWeight = saturate(CalculateCenterSampleWeight(CalcSceneDepth(BufferUV), RecoveryBurleyParameter)) * HalfResDetailRecovery;
+
+		RecoveryDiffuseScale += RecoveryFadedTint * RecoveryWeight;
+		RecoveryOffset -= RecoveryFadedTint * RecoveryWeight * UpsampleHalfResSetupDiffuse(BufferUV);
+	}
+#endif
 #else // SUBSURFACE_RECOMBINE_MODE == SUBSURFACE_RECOMBINE_MODE_NO_SCATTERING
 	// Scalability requests no Scatter, but we still need to reconstruct a color
 	LerpFactor = 0;
@@ -1113,7 +1185,11 @@ void SubsurfaceRecombinePS(in FScreenVertexOutput Input, out float4 OutColor : S
 	float3 FadedTint = Tint * LerpFactor;
 
 	// combine potentially half res with full res
+#if SUBSURFACE_HALF_RES_DETAIL_RECOVERY
+	float3 SubsurfaceLighting = max(DiffuseAndSpecular.Diffuse * RecoveryDiffuseScale + RecoveryOffset, 0.0f);
+#else
 	float3 SubsurfaceLighting = lerp(DiffuseAndSpecular.Diffuse, SSSColor, FadedTint);
+#endif
 
 	OutColor = float4(SubsurfaceLighting * StoredBaseColor + ExtractedNonSubsurface, 0.0f);
 }

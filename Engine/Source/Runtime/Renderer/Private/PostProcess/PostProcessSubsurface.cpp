@@ -59,6 +59,12 @@ namespace
 		TEXT(" 1: Force to use separable filter in HalfRes mode (default)."),
 		ECVF_RenderThreadSafe | ECVF_Scalability);
 
+	TAutoConsoleVariable<float> CVarSSSHalfResDetailRecovery(
+		TEXT("r.SSS.HalfRes.DetailRecovery"),
+		1.0f,
+		TEXT("Scale of the full resolution lighting detail restored in the half resolution recombine, 0..1 (default 1, 0 disables)."),
+		ECVF_RenderThreadSafe | ECVF_Scalability);
+
 	TAutoConsoleVariable<int32> CVarSSSQuality(
 		TEXT("r.SSS.Quality"),
 		0,
@@ -997,9 +1003,11 @@ class FSubsurfaceRecombinePS : public FSubsurfaceShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSubsurfaceTilePassVS::FParameters, TileParameters)
 		SHADER_PARAMETER_STRUCT(FSubsurfaceInput, SubsurfaceInput0)
 		SHADER_PARAMETER_STRUCT(FSubsurfaceInput, SubsurfaceInput1)
+		SHADER_PARAMETER_STRUCT(FSubsurfaceInput, SubsurfaceInput2)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SubsurfaceSampler0)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SubsurfaceSampler1)
 		SHADER_PARAMETER(uint32, CheckerboardNeighborSSSValidation)
+		SHADER_PARAMETER(float, HalfResDetailRecovery)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT();
 
@@ -1026,10 +1034,17 @@ class FSubsurfaceRecombinePS : public FSubsurfaceShader
 	class FDimensionCheckerboard : SHADER_PERMUTATION_BOOL("SUBSURFACE_PROFILE_CHECKERBOARD");
 	class FDimensionHalfRes : SHADER_PERMUTATION_BOOL("SUBSURFACE_HALF_RES");
 	class FRunningInSeparable : SHADER_PERMUTATION_BOOL("SUBSURFACE_FORCE_SEPARABLE");
-	using FPermutationDomain = TShaderPermutationDomain<FDimensionMode, FDimensionQuality, FDimensionCheckerboard, FDimensionHalfRes, FRunningInSeparable>;
+	class FDimensionHalfResDetailRecovery : SHADER_PERMUTATION_BOOL("SUBSURFACE_HALF_RES_DETAIL_RECOVERY");
+	using FPermutationDomain = TShaderPermutationDomain<FDimensionMode, FDimensionQuality, FDimensionCheckerboard, FDimensionHalfRes, FRunningInSeparable, FDimensionHalfResDetailRecovery>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FDimensionHalfResDetailRecovery>()
+			&& (!PermutationVector.Get<FDimensionHalfRes>() || PermutationVector.Get<FDimensionMode>() == ESubsurfaceMode::Bypass))
+		{
+			return false;
+		}
 		return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5;
 	}
 
@@ -1832,6 +1847,14 @@ void AddSubsurfaceViewPass(
 				PassParameters->SubsurfaceSampler1 = BilinearBorderSampler;
 			}
 
+			const float HalfResDetailRecovery = FMath::Clamp(CVarSSSHalfResDetailRecovery.GetValueOnRenderThread(), 0.0f, 1.0f);
+			const bool bHalfResDetailRecovery = bHalfRes && SubsurfaceMode != ESubsurfaceMode::Bypass && HalfResDetailRecovery > 0.0f;
+			if (bHalfResDetailRecovery)
+			{
+				PassParameters->SubsurfaceInput2 = GetSubsurfaceInput(SetupTexture, SubsurfaceViewportParameters);
+				PassParameters->HalfResDetailRecovery = HalfResDetailRecovery;
+			}
+
 			SetupSubsurfaceDiffuseReadParameters(GraphBuilder, View, PassParameters->SubsurfaceDiffuseParameters);
 
 			const FSubsurfaceRecombinePS::EQuality RecombineQuality = FSubsurfaceRecombinePS::GetQuality(View);
@@ -1842,6 +1865,7 @@ void AddSubsurfaceViewPass(
 			PixelShaderPermutationVector.Set<FSubsurfaceRecombinePS::FDimensionCheckerboard>(bCheckerboard);
 			PixelShaderPermutationVector.Set<FSubsurfaceRecombinePS::FDimensionHalfRes>(bHalfRes);
 			PixelShaderPermutationVector.Set<FSubsurfaceRecombinePS::FRunningInSeparable>(bForceRunningInSeparable);
+			PixelShaderPermutationVector.Set<FSubsurfaceRecombinePS::FDimensionHalfResDetailRecovery>(bHalfResDetailRecovery);
 
 			TShaderMapRef<FSubsurfaceRecombinePS> PixelShader(View.ShaderMap, PixelShaderPermutationVector);
 			TShaderMapRef<FSubsurfaceTilePassVS> VertexShader(View.ShaderMap);
