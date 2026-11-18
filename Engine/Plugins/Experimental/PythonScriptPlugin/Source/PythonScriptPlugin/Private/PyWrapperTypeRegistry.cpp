@@ -1558,6 +1558,9 @@ void FPyWrapperTypeRegistry::RemoveGenerateWrappedTypeForDelete(const FSoftObjec
 	check(GeneratedWrappedType.IsValid());
 	const FString PythonTypeName = UTF8_TO_TCHAR(GeneratedWrappedType->TypeName.GetData());
 
+	// Held until the rebuild is done, as Python threads must not see the type half-built
+	FPyScopedGIL GIL;
+
 	// Python must not keep instances of a deleted class alive, but GC only drops our references to them if it eliminates references to garbage
 	// (which projects can disable), so purge them explicitly while the type still has the meta-data to report them. This finds them via their
 	// wrapper type, as deleting the asset has already replaced our reference to the class.
@@ -1685,6 +1688,13 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 		EnumRemoveFlags(SuperGenerationFlags, EPyTypeGenerationFlags::OverwriteExisting);
 
 		SuperPyType = GenerateWrappedClassType(SuperClass, OutGeneratedWrappedTypeReferences, OutDirtyModules, SuperGenerationFlags);
+	}
+
+	// Held until the rebuild is done, as Python threads must not see the type half-built
+	TOptional<FPyScopedGIL> RebuildGIL;
+	if (!bIsNewType)
+	{
+		RebuildGIL.Emplace();
 	}
 
 	// On reparent, rebase the existing type so references to it stay valid, if that fails retire it and generate a new one
@@ -2868,6 +2878,8 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 		bIsNewType = false;
 	}
 
+	TOptional<FPyScopedGIL> RebuildGIL;
+
 	// Startup does not ask for Blueprint generated structs, the CVar can veto them, and a struct that is not up to date cannot be wrapped
 	const bool bIsBlueprintGeneratedType = PyGenUtil::IsBlueprintGeneratedStruct(InStruct);
 	if (bIsBlueprintGeneratedType
@@ -2883,6 +2895,8 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 			TSharedPtr<PyGenUtil::FGeneratedWrappedType> StaleWrappedType = GeneratedWrappedTypes.FindRef(TypeRegistryName);
 			if (StaleWrappedType.IsValid() && StaleWrappedType->bIsReadyForUse)
 			{
+				// Held until the rebuild is done, as Python threads must not see the type half-built
+				RebuildGIL.Emplace();
 				const FString PythonTypeName = UTF8_TO_TCHAR(StaleWrappedType->TypeName.GetData());
 				StaleWrappedType->bIsReadyForUse = false;
 				StaleWrappedType->Reset();
@@ -2924,6 +2938,9 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 		// this should never happen during the boot phase since we're multithreaded and we don't support
 		// handling new type since all threads rely on forward progress from other threads.
 		check(!UE::Python::Private::GIsInMultithreadedGeneration);
+
+		// Held until the rebuild is done, as Python threads must not see the type half-built
+		RebuildGIL.Emplace();
 		GeneratedWrappedType->bIsReadyForUse = false;
 		GeneratedWrappedType->Reset();
 	}
@@ -3267,11 +3284,15 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedEnumType(const UEnum* InEnu
 			)
 		);
 
+	TOptional<FPyScopedGIL> RebuildGIL;
 	if (!bIsNewType)
 	{
 		// this should never happen during the boot phase since we're multithreaded and we don't support
 		// handling new type since all threads rely on forward progress from other threads.
 		check(!UE::Python::Private::GIsInMultithreadedGeneration);
+
+		// Held until the rebuild is done, as Python threads must not see the type half-built
+		RebuildGIL.Emplace();
 		GeneratedWrappedType->bIsReadyForUse = false;
 		GeneratedWrappedType->Reset();
 	}
@@ -3471,6 +3492,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 			}
 		);
 
+	TOptional<FPyScopedGIL> RebuildGIL;
 	if (!bIsNewType)
 	{
 		// if nothing changed between the old one and the new one return early
@@ -3481,6 +3503,9 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 
 		// Rebuilds come from recompiles, never from the multithreaded boot generation
 		check(!UE::Python::Private::GIsInMultithreadedGeneration);
+
+		// Held until the rebuild is done, as Python threads must not see the type half-built
+		RebuildGIL.Emplace();
 
 		if (GeneratedWrappedType->MetaData)
 		{
