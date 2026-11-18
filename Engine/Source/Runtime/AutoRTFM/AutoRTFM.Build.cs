@@ -54,6 +54,18 @@ namespace UnrealBuildTool.Rules
 			{
 				AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Linux.aem");
 
+				// UnrealBuildTool compiles PGO and PGI builds for size, see StdLib.Linux.SizeOptimized.aem.
+				if (Target.bPGOOptimize || Target.bPGOProfile)
+				{
+					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Linux.SizeOptimized.aem");
+				}
+
+				// PGO instrumented builds call the profile runtime, see PGOProfile.aem.
+				if (Target.bPGOProfile)
+				{
+					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/PGOProfile.aem");
+				}
+
 				if (Target.LinuxPlatform.bEnableAddressSanitizer)
 				{
 					AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/ASAN.aem");

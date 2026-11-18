@@ -707,6 +707,14 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM_fstat(int Fd, struct stat*
 	return fstat(Fd, StatBuf);
 }
 
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM_lstat(const char* Path, struct stat* StatBuf) throw()
+{
+	FContext* Context = FContext::Get();
+	Context->RecordWrite(StatBuf, sizeof(*StatBuf));
+
+	return lstat(Path, StatBuf);
+}
+
 extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM___xstat(int Ver, const char* Path, struct stat* StatBuf) throw()
 {
 	FContext* Context = FContext::Get();
@@ -721,6 +729,14 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM___fxstat(int Ver, int Fd, 
 	Context->RecordWrite(StatBuf, sizeof(*StatBuf));
 
 	return __fxstat(Ver, Fd, StatBuf);
+}
+
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM___lxstat(int Ver, const char* Path, struct stat* StatBuf) throw()
+{
+	FContext* Context = FContext::Get();
+	Context->RecordWrite(StatBuf, sizeof(*StatBuf));
+
+	return __lxstat(Ver, Path, StatBuf);
 }
 
 extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API float RTFM_strtof32(const char* String, char** EndPtr) throw()
