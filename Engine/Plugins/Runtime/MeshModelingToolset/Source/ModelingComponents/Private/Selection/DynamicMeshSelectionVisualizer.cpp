@@ -89,7 +89,7 @@ void UDynamicMeshSelectionVisualizer::SetShowBackFaces(bool bInShowBackFaces)
 void UDynamicMeshSelectionVisualizer::HandleSelectablesChanged(
 	const FDynamicMeshChangeInfo& InChangeInfo, FDynamicMeshSelectables& InOutSelectables)
 {
-	if (IsDeformationOnlyChange(InChangeInfo))
+	if (FDynamicMeshSelectables::IsDeformationOnlyChange(InChangeInfo))
 	{
 		return;
 	}
@@ -120,6 +120,14 @@ void UDynamicMeshSelectionVisualizer::SetLocalToWorld(const FTransform& InLocalT
 	if (ViewExtension.IsValid())
 	{
 		ViewExtension->SetLocalToWorld(InLocalToWorld);
+	}
+}
+
+void UDynamicMeshSelectionVisualizer::SetMeshComponent(const UPrimitiveComponent* InMeshComponent)
+{
+	if (ViewExtension.IsValid())
+	{
+		ViewExtension->SetMeshComponent(InMeshComponent);
 	}
 }
 

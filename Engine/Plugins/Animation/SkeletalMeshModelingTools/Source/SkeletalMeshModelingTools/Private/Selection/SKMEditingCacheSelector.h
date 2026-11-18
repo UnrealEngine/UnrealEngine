@@ -28,6 +28,7 @@ public:
 	const UE::Geometry::FDynamicSubmesh3* IsolationSubmeshMapping = nullptr;
 	const UE::Geometry::FGroupTopology* PreviewGroupTopology = nullptr;
 	UE_API virtual void BeginTransform(const UE::Geometry::FGeometrySelection& Selection) override;
+	UE_API TArray<int32> GetTransformedEditingMeshVertices() const;
 };
 
 class FSkeletalMeshEditingCachePolygroupTransformer : public FDynamicMeshPolygroupTransformer
@@ -36,6 +37,7 @@ public:
 	const UE::Geometry::FDynamicSubmesh3* IsolationSubmeshMapping = nullptr;
 	const UE::Geometry::FGroupTopology* PreviewGroupTopology = nullptr;
 	UE_API virtual void BeginTransform(const UE::Geometry::FGeometrySelection& Selection) override;
+	UE_API TArray<int32> GetTransformedEditingMeshVertices() const;
 };
 
 
@@ -70,6 +72,7 @@ public:
 	// --- Lifecycle ---
 
 	UE_API virtual void Shutdown() override;
+	UE_API virtual bool Restore() override;
 
 	// --- Selection topology overrides (use EditingMesh) ---
 
@@ -99,6 +102,9 @@ public:
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	// --- Rendering overrides (remap editing IDs to preview IDs for visualization) ---
+
+	/** Also passes the preview mesh component, which is what the visualizer draws over. */
+	UE_API virtual TScriptInterface<IGeometrySelectionVisualizer> CreateVisualizer(UObject* Outer, UWorld* World) override;
 
 	UE_API virtual void UpdateVisualizerSelection(
 		IGeometrySelectionVisualizer* InVisualizer,
@@ -150,6 +156,17 @@ public:
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut) override;
 
+	// --- Loop override (walks the preview mesh while isolated, emits editing-mesh IDs) ---
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.9, "Loop selection is experimental while the API is under active development.")
+	UE_API virtual void UpdateSelectionViaLoop(
+		uint64 FromElement,
+		uint64 ToElement,
+		FGeometrySelectionEditor& SelectionEditor,
+		FGeometrySelectionUpdateResult& ResultOut) override;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 	// --- Transformation ---
 
 	UE_API virtual IGeometrySelectionTransformer* InitializeTransformation(const FGeometrySelection& Selection) override;
@@ -162,9 +179,18 @@ protected:
 	FDelegateHandle EditingMesh_OnMeshChangedHandle;
 	FGeometryIdentifier EditingMeshIdentifier;
 	TPimplPtr<UE::Geometry::FGroupTopology> EditingGroupTopology;
+	// Set while CommitMeshTransform writes to the editing mesh; such commits never change topology.
+	bool bCommittingVertexOnlyEdit = false;
 
 	UE_API const UE::Geometry::FGroupTopology* GetEditingMeshGroupTopology();
 	UE_API void InvalidateEditingMeshCaches();
+
+	// --- Preview Group Topology ---
+
+	/** Replaces the base class preview mesh-changed binding so the preview group topology is rebuilt right after it is reset. */
+	UE_API void BindPreviewMeshChangedHandler();
+	/** While isolated, fills an empty preview group topology with the editing mesh corners forced, keeping corners and group edges one-to-one with the editing topology. */
+	UE_API void RebuildPreviewGroupTopologyIfNeeded();
 
 	// --- Submesh Mapping ---
 
@@ -192,7 +218,7 @@ protected:
 	TWeakObjectPtr<USkeletalMeshEditingCache> WeakEditingCache;
 	TFunction<FName()> GetEditingMorphTargetFunc;
 	TSharedPtr<FBasicDynamicMeshSelectionTransformer> ActiveTransformer;
-	UE_API void CommitMeshTransform();
+	UE_API void CommitMeshTransform(const TArray<int32>& TransformedEditingMeshVertices);
 
 	friend class FSkeletalMeshEditingCacheSelectorFactory;
 };

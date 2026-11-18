@@ -9,6 +9,7 @@
 #include "ModelingToolsManagerActions.h"
 #include "InteractiveToolManager.h"
 #include "ModelingToolsEditorModeSettings.h"
+#include "Selection/DynamicMeshElementSelectionUserSettings.h"
 #include "ModelingToolsEditorModeStyle.h"
 #include "ModelingToolsEditorMode.h"
 
@@ -18,6 +19,7 @@
 #include "Toolkits/AssetEditorModeUILayer.h"
 
 #include "SSimpleButton.h"
+#include "SDynamicMeshElementSelectionOverlayWidget.h"
 #include "STransformGizmoNumericalUIOverlay.h"
 #include "Tools/UEdMode.h"
 #include "Widgets/Layout/SExpandableArea.h"
@@ -661,10 +663,14 @@ void FModelingToolsEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitT
 	MakeGizmoNumericalUIOverlayWidget();
 	GetToolkitHost()->AddViewportOverlayWidget(GizmoNumericalUIOverlayWidget.ToSharedRef());
 
+	ElementSelectionOverlayWidget = SNew(SDynamicMeshElementSelectionOverlayWidget)
+		.DefaultLeftPadding(15.0f)
+		.DefaultVerticalPadding(50.0f)
+		.bPositionRelativeToBottom(false);
+
 	CurrentPresetPath = FSoftObjectPath(); // Default to the default collection by leaving this null.
 
-	UModelingToolsModeCustomizationSettings* ModelingCustomizationSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
-	ModelingCustomizationSettings->OnSettingChanged().AddSP(SharedThis(this),  &FModelingToolsEditorModeToolkit::UpdateSelectionColors);
+	GetMutableDefault<UDynamicMeshElementSelectionUserSettings>()->OnDisplaySettingsChanged.AddSP(SharedThis(this), &FModelingToolsEditorModeToolkit::UpdateSelectionColors);
 
 #if ENABLE_STYLUS_SUPPORT
 	if (StylusInputHandler && InitToolkitHost)
@@ -2306,6 +2312,14 @@ void FModelingToolsEditorModeToolkit::BindGizmoNumericalUI()
 	}
 }
 
+void FModelingToolsEditorModeToolkit::BindElementSelectionOverlay()
+{
+	if (ensure(ElementSelectionOverlayWidget.IsValid()))
+	{
+		ensure(ElementSelectionOverlayWidget->BindToContextObject(GetScriptableEditorMode()->GetInteractiveToolsContext(EToolsContextScope::EdMode)));
+	}
+}
+
 
 UGeometrySelectionManager* FModelingToolsEditorModeToolkit::GetMeshSelectionManager()
 {
@@ -2389,6 +2403,7 @@ void FModelingToolsEditorModeToolkit::OnToolStarted(UInteractiveToolManager* Man
 
 
 	GetToolkitHost()->AddViewportOverlayWidget(ToolShutdownViewportOverlayWidget.ToSharedRef());
+	GetToolkitHost()->AddViewportOverlayWidget(ElementSelectionOverlayWidget.ToSharedRef());
 
 	// disable LOD level picker once Tool is active
 	AssetLODMode->SetEnabled(false);
@@ -2413,6 +2428,7 @@ void FModelingToolsEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Manag
 	if (IsHosted())
 	{
 		GetToolkitHost()->RemoveViewportOverlayWidget(ToolShutdownViewportOverlayWidget.ToSharedRef());
+		GetToolkitHost()->RemoveViewportOverlayWidget(ElementSelectionOverlayWidget.ToSharedRef());
 	}
 
 	ModeDetailsView->SetObject(nullptr);
@@ -2455,6 +2471,11 @@ void FModelingToolsEditorModeToolkit::OnActiveViewportChanged(TSharedPtr<IAssetV
 			{
 				GetToolkitHost()->RemoveViewportOverlayWidget(GizmoNumericalUIOverlayWidget.ToSharedRef(), OldViewport);
 			}
+
+			if (ElementSelectionOverlayWidget.IsValid())
+			{
+				GetToolkitHost()->RemoveViewportOverlayWidget(ElementSelectionOverlayWidget.ToSharedRef(), OldViewport);
+			}
 		}
 
 		// Add the hud to the new viewport
@@ -2463,6 +2484,11 @@ void FModelingToolsEditorModeToolkit::OnActiveViewportChanged(TSharedPtr<IAssetV
 		if (GizmoNumericalUIOverlayWidget.IsValid())
 		{
 			GetToolkitHost()->AddViewportOverlayWidget(GizmoNumericalUIOverlayWidget.ToSharedRef(), NewViewport);
+		}
+
+		if (ElementSelectionOverlayWidget.IsValid())
+		{
+			GetToolkitHost()->AddViewportOverlayWidget(ElementSelectionOverlayWidget.ToSharedRef(), NewViewport);
 		}
 	}
 
@@ -2620,12 +2646,12 @@ void FModelingToolsEditorModeToolkit::UpdateCategoryButtonLabelVisibility(UObjec
 	ToolkitBuilder->RefreshCategoryToolbarWidget();
 }
 
-void FModelingToolsEditorModeToolkit::UpdateSelectionColors(UObject* Obj, FPropertyChangedEvent& ChangeEvent) const
+void FModelingToolsEditorModeToolkit::UpdateSelectionColors() const
 {
 	if (CachedSelectionManager)
 	{
-		const UModelingToolsModeCustomizationSettings* UISettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
-		CachedSelectionManager->SetSelectionColors(UISettings->UnselectedColor, UISettings->HoverOverSelectedColor, UISettings->HoverOverUnselectedColor, UISettings->GeometrySelectedColor, UISettings->GeometrySoftSelectedColor);
+		const UE::Geometry::FGeometrySelectionVisualizerStyle SelectionStyle = GetDefault<UDynamicMeshElementSelectionUserSettings>()->GetVisualizerStyle();
+		CachedSelectionManager->SetSelectionColors(SelectionStyle.Unselected, SelectionStyle.HoverOverSelected, SelectionStyle.HoverOverUnselected, SelectionStyle.Selected, SelectionStyle.SoftSelected);
 	}
 }
 

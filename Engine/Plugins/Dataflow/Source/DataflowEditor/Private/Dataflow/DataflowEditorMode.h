@@ -136,6 +136,7 @@ private:
 	UE_API virtual void Exit() override;
 	UE_API virtual void ModeTick(float DeltaTime) override;
 	UE_API virtual bool ShouldToolStartBeAllowed(const FString& ToolIdentifier) const override;
+	UE_API virtual EEditAction::Type GetActionDragDuplicate() override;
 	UE_API virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
 	UE_API virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
 	UE_API virtual void CreateToolkit() override;

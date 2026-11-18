@@ -14,6 +14,7 @@ namespace ETextCommit { enum Type : int; }
 #define LOCTEXT_NAMESPACE "ModelingToolsEditorModeToolkit"
 
 class STransformGizmoNumericalUIOverlay;
+class SDynamicMeshElementSelectionOverlayWidget;
 class IDetailsView;
 class SButton;
 class STextBlock;
@@ -103,6 +104,8 @@ public:
 	// created gizmos are bound to the numerical UI.
 	void BindGizmoNumericalUI();
 
+	void BindElementSelectionOverlay();
+
 	// get cached UGeometrySelectionManager pointer for the current Mode
 	UGeometrySelectionManager* GetMeshSelectionManager();
 
@@ -151,6 +154,8 @@ private:
 	
 	void MakeGizmoNumericalUIOverlayWidget();
 	TSharedPtr<STransformGizmoNumericalUIOverlay> GizmoNumericalUIOverlayWidget;
+
+	TSharedPtr<SDynamicMeshElementSelectionOverlayWidget> ElementSelectionOverlayWidget;
 
 	TSharedRef<SWidget> MakeMenu_ModelingModeConfigSettings();
 
@@ -219,7 +224,7 @@ private:
 	/**
 	 *  Updates the mesh element selection colors based off of the current editor preference for it
 	 */
-	void UpdateSelectionColors(UObject* Obj, FPropertyChangedEvent& ChangeEvent) const;
+	void UpdateSelectionColors() const;
 
 	TArray<TSharedPtr<FString>> AssetLODModes;
 	TSharedPtr<STextBlock> AssetLODModeLabel;

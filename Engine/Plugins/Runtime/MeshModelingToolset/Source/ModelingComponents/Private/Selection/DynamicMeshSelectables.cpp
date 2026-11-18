@@ -383,6 +383,11 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 			return OverlayLayers;
 		}
 
+		// X-ray draws lines and points into one layer with shared depth, so a dimmed back vertex cannot cover a front edge
+		FRDGTextureRef XRayDepth = InOverlayInputs.bXRay
+			? CreateDynamicMeshSelectableXRayDepth(InOutGraphBuilder, InOverlayInputs)
+			: nullptr;
+
 		FRDGBufferRef VertexPositionPairPerWireframeLine = RegisterDerivedBuffer(InOutGraphBuilder, InVertexPositionPairPerWireframeLine);
 		if (VertexPositionPairPerWireframeLine != nullptr && InVertexIDPairPerWireframeLine.IsValid()
 			&& InSelectableVertexPairPerWireframeLine.IsValid())
@@ -393,7 +398,7 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 				VertexPositionPairPerWireframeLine,
 				InOutGraphBuilder.RegisterExternalBuffer(InVertexIDPairPerWireframeLine),
 				bWireframeSelectableIndexIsLineIndex, InOutGraphBuilder.RegisterExternalBuffer(InSelectableVertexPairPerWireframeLine), 2u,
-				EDynamicMeshSelectableLineSelectionRule::AllSelectables);
+				EDynamicMeshSelectableLineSelectionRule::AllSelectables, XRayDepth);
 		}
 
 		if (InOverlayInputs.VisibilityBuffer.VertexPositionPerPoint == nullptr)
@@ -415,9 +420,31 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 			TInPlaceType<FDynamicMeshSelectableCollectInRegionOperation>(), FDynamicMeshSelectableCollectInRegionOperation{ VisibleSelectableMask });
 		AddDynamicMeshSelectableVertexRegionTestPass(InOutGraphBuilder, RegionTestInputs, CollectVisibleSelectables, InOverlayInputs.VisibilityBuffer);
 
-		OverlayLayers.Add(CreateOverlayLayer(InOutGraphBuilder, InOverlayInputs, TEXT("DynamicMeshSelection.PointOverlayLayer")));
+		// Same test with occlusion ignored, so the points drawn dimmed are exactly the ones picking rejects as occluded
+		FRDGBufferRef DrawnSelectableMask = nullptr;
+		if (InOverlayInputs.bXRay)
+		{
+			DrawnSelectableMask = InOutGraphBuilder.CreateBuffer(
+				FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(1, FMath::DivideAndRoundUp(InNumSelectables, 32))),
+				TEXT("DynamicMeshSelection.DrawnSelectableMask"));
+			AddClearUAVPass(InOutGraphBuilder, InOutGraphBuilder.CreateUAV(DrawnSelectableMask), 0u);
+
+			FDynamicMeshSelectableRegionTestInputs IncludeOccludedRegionTestInputs = RegionTestInputs;
+			IncludeOccludedRegionTestInputs.bIncludeOccluded = true;
+
+			const FDynamicMeshSelectableRegionTestOperation CollectDrawnSelectables(
+				TInPlaceType<FDynamicMeshSelectableCollectInRegionOperation>(), FDynamicMeshSelectableCollectInRegionOperation{ DrawnSelectableMask });
+			AddDynamicMeshSelectableVertexRegionTestPass(
+				InOutGraphBuilder, IncludeOccludedRegionTestInputs, CollectDrawnSelectables, InOverlayInputs.VisibilityBuffer);
+		}
+
+		if (XRayDepth == nullptr || OverlayLayers.IsEmpty())
+		{
+			OverlayLayers.Add(CreateOverlayLayer(InOutGraphBuilder, InOverlayInputs, TEXT("DynamicMeshSelection.PointOverlayLayer")));
+		}
 		AddDynamicMeshSelectablePointOverlayPass(
-			InOutGraphBuilder, InView, InOverlayInputs, OverlayLayers.Last(), VertexPositionPerPoint, VisibleSelectableMask);
+			InOutGraphBuilder, InView, InOverlayInputs, OverlayLayers.Last(), VertexPositionPerPoint, VisibleSelectableMask,
+			DrawnSelectableMask, XRayDepth);
 		return OverlayLayers;
 	};
 }
@@ -459,7 +486,8 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 			bInSelectableIndexIsLineIndex,
 			bInSelectableIndexIsLineIndex ? nullptr : InOutGraphBuilder.RegisterExternalBuffer(InSelectableEdgePerLine),
 			bInSelectableIndexIsLineIndex ? 0u : 1u,
-			EDynamicMeshSelectableLineSelectionRule::AnySelectable);
+			EDynamicMeshSelectableLineSelectionRule::AnySelectable,
+			InOverlayInputs.bXRay ? CreateDynamicMeshSelectableXRayDepth(InOutGraphBuilder, InOverlayInputs) : nullptr);
 		return OverlayLayers;
 	};
 }
@@ -512,7 +540,8 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 				VertexPositionPairPerWireframeLine,
 				InOutGraphBuilder.RegisterExternalBuffer(InVertexIDPairPerWireframeLine),
 				bWireframeSelectableIndexIsLineIndex, InOutGraphBuilder.RegisterExternalBuffer(InSelectableFacePairPerWireframeLine), 2u,
-				EDynamicMeshSelectableLineSelectionRule::AnySelectable);
+				EDynamicMeshSelectableLineSelectionRule::AnySelectable,
+				InOverlayInputs.bXRay ? CreateDynamicMeshSelectableXRayDepth(InOutGraphBuilder, InOverlayInputs) : nullptr);
 		}
 		return OverlayLayers;
 	};
@@ -521,12 +550,6 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 } // namespace DynamicMeshSelectablesLocals
 
 using namespace DynamicMeshSelectablesLocals;
-
-bool IsDeformationOnlyChange(const FDynamicMeshChangeInfo& InChangeInfo)
-{
-	return InChangeInfo.Type == EDynamicMeshChangeType::MeshVertexChange
-		|| InChangeInfo.Type == EDynamicMeshChangeType::DeformationEdit;
-}
 
 void FDynamicMeshSelectables::FMeshData::FRenderData::UploadTopology_RenderThread(
 	FRDGBuilder& InOutGraphBuilder, TConstArrayView<uint32> InMeshVertexIDs)
@@ -569,6 +592,17 @@ uint32 FDynamicMeshSelectableModeData::AllocateSerial()
 
 	static uint32 NextSerial = 1u;
 	return NextSerial++;
+}
+
+void FDynamicMeshSelectableModeData::AppendSelectionIDs(int32 InSelectableIndex, TArray<uint64>& InOutSelectionIDs) const
+{
+	check(SelectionIDPerSelectable.IsValidIndex(InSelectableIndex));
+	InOutSelectionIDs.Add(SelectionIDPerSelectable[InSelectableIndex].Encoded());
+
+	if (OtherTriEdgeSelectionIDPerSelectable.IsValidIndex(InSelectableIndex) && OtherTriEdgeSelectionIDPerSelectable[InSelectableIndex].IsSet())
+	{
+		InOutSelectionIDs.Add(OtherTriEdgeSelectionIDPerSelectable[InSelectableIndex].GetValue().Encoded());
+	}
 }
 
 FDynamicMeshSelectableBitMaskGPU::FDynamicMeshSelectableBitMaskGPU(const FDynamicMeshSelectableModeData& InModeData)
@@ -634,6 +668,24 @@ bool FDynamicMeshSelectables::IsModeSupported(const FSelectionMode& InMode)
 			|| InMode.ElementType == EGeometryElementType::Face);
 }
 
+bool FDynamicMeshSelectables::IsSelectionSystemRelevantChange(const FDynamicMeshChangeInfo& InChangeInfo)
+{
+	if (InChangeInfo.Type != EDynamicMeshChangeType::AttributeEdit || InChangeInfo.Flags == EDynamicMeshAttributeChangeFlags::Unknown)
+	{
+		return true;
+	}
+
+	constexpr EDynamicMeshAttributeChangeFlags IrrelevantFlags =
+		EDynamicMeshAttributeChangeFlags::NormalsTangents | EDynamicMeshAttributeChangeFlags::VertexColors | EDynamicMeshAttributeChangeFlags::UVs;
+	return EnumHasAnyFlags(InChangeInfo.Flags, ~IrrelevantFlags);
+}
+
+bool FDynamicMeshSelectables::IsDeformationOnlyChange(const FDynamicMeshChangeInfo& InChangeInfo)
+{
+	return InChangeInfo.Type == EDynamicMeshChangeType::MeshVertexChange
+		|| InChangeInfo.Type == EDynamicMeshChangeType::DeformationEdit;
+}
+
 FDynamicMeshSelectables::FDynamicMeshSelectables(
 	TUniqueFunction<const FDynamicMesh3*()> InGetMeshFunc,
 	TUniqueFunction<const FGroupTopology*()> InGetGroupTopologyFunc)
@@ -645,6 +697,11 @@ FDynamicMeshSelectables::FDynamicMeshSelectables(
 void FDynamicMeshSelectables::HandleMeshChanged(const FDynamicMeshChangeInfo& InChangeInfo)
 {
 	check(IsInGameThread());
+
+	if (IsSelectionSystemRelevantChange(InChangeInfo) == false)
+	{
+		return;
+	}
 
 	if (IsDeformationOnlyChange(InChangeInfo))
 	{
@@ -1104,6 +1161,7 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 	TArray<int32>& SelectablePerMeshID = MeshData.SelectableEdgePerMeshID;
 	SelectablePerMeshID.Init(INDEX_NONE, InMesh.MaxEdgeID());
 	ModeData->SelectionIDPerSelectable.Reserve(ModeData->NumSelectables);
+	ModeData->OtherTriEdgeSelectionIDPerSelectable.Reserve(ModeData->NumSelectables);
 
 	int32 NumSelectableEdges = 0;
 	for (int32 EdgeID : InMesh.EdgeIndicesItr())
@@ -1112,7 +1170,19 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 		MeshVertexIDs.Add((uint32)EdgeVertices.A);
 		MeshVertexIDs.Add((uint32)EdgeVertices.B);
 		SelectablePerMeshID[EdgeID] = NumSelectableEdges++;
-		ModeData->SelectionIDPerSelectable.Add(FGeoSelectionID::MeshEdge(InMesh.GetTriEdgeIDFromEdgeID(EdgeID)));
+
+		const FMeshTriEdgeID TriEdgeID = InMesh.GetTriEdgeIDFromEdgeID(EdgeID);
+		ModeData->SelectionIDPerSelectable.Add(FGeoSelectionID::MeshEdge(TriEdgeID));
+
+		TOptional<FGeoSelectionID> OtherTriEdgeSelectionID;
+		InMesh.EnumerateTriEdgeIDsFromEdgeID(EdgeID, [&TriEdgeID, &OtherTriEdgeSelectionID](const FMeshTriEdgeID InOtherTriEdgeID)
+		{
+			if (InOtherTriEdgeID.TriangleID != TriEdgeID.TriangleID)
+			{
+				OtherTriEdgeSelectionID = FGeoSelectionID::MeshEdge(InOtherTriEdgeID);
+			}
+		});
+		ModeData->OtherTriEdgeSelectionIDPerSelectable.Add(OtherTriEdgeSelectionID);
 	}
 
 	TArray<uint32> SelectableEdgePerTriangleEdge;

@@ -380,6 +380,9 @@ public:
 
 class FDynamicMeshSelectableOverlayLayerCount : SHADER_PERMUTATION_SPARSE_INT("OVERLAY_LAYER_COUNT", 1, 2);
 
+/** X-ray overlay for wireframe view modes: occluded elements are drawn dimmed and depth-sorted instead of hidden. */
+class FDynamicMeshSelectableOverlayXRay : SHADER_PERMUTATION_BOOL("OVERLAY_XRAY");
+
 BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOverlayCommonParameters, )
 	SHADER_PARAMETER(FMatrix44f, LocalToClip)
 	SHADER_PARAMETER(FVector2f, ViewSize)
@@ -394,6 +397,11 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOverlayCommonParameters, )
 	SHADER_PARAMETER(float, SceneDeviceDepthMinimumTolerance)
 	SHADER_PARAMETER(float, SceneDeviceDepthRelativeTolerance)
 	SHADER_PARAMETER(float, OcclusionSlopeWeight)
+
+	SHADER_PARAMETER(float, OccludedBrightness)
+	SHADER_PARAMETER(float, DepthNudgeViewUnitsPerPixel)
+	SHADER_PARAMETER(float, OrthoDeviceDepthPerViewUnit)
+	SHADER_PARAMETER(uint32, bPerspectiveView)
 
 	SHADER_PARAMETER(uint32, NumSelectableWords)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SelectionMask)
@@ -414,6 +422,8 @@ public:
 	static constexpr uint32 NumVerticesPerPoint = 1;
 	static constexpr uint32 NumTrianglesPerQuad = 2;
 
+	using FPermutationDomain = TShaderPermutationDomain<FDynamicMeshSelectableOverlayXRay>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectableOverlayCommonParameters, Common)
 
@@ -429,6 +439,8 @@ class FDynamicMeshSelectablePointOverlayPS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectablePointOverlayPS, FGlobalShader);
 
 public:
+	using FPermutationDomain = TShaderPermutationDomain<FDynamicMeshSelectableOverlayXRay>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectableOverlayCommonParameters, Common)
 
@@ -437,6 +449,7 @@ public:
 		SHADER_PARAMETER(float, SelectedPointSizePixels)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleSelectableMask)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, DrawnSelectableMask)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
@@ -555,6 +568,8 @@ class FDynamicMeshSelectableLineOverlayPS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableLineOverlayPS, FGlobalShader);
 
 public:
+	using FPermutationDomain = TShaderPermutationDomain<FDynamicMeshSelectableOverlayXRay>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectableOverlayCommonParameters, Common)
 		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, Occlusion)
@@ -587,6 +602,8 @@ class FDynamicMeshSelectableTriangleOverlayPS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableTriangleOverlayPS, FGlobalShader);
 
 public:
+	using FPermutationDomain = TShaderPermutationDomain<FDynamicMeshSelectableOverlayXRay>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectableOverlayCommonParameters, Common)
 

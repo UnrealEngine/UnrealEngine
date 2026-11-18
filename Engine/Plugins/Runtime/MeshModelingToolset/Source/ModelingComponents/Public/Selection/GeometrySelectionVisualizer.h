@@ -9,6 +9,7 @@
 #include "GeometrySelectionVisualizer.generated.h"
 
 class IToolsContextRenderAPI;
+class UPrimitiveComponent;
 class UWorld;
 
 namespace UE
@@ -63,6 +64,12 @@ public:
 	virtual void SetStyle(const UE::Geometry::FGeometrySelectionVisualizerStyle& Style) = 0;
 
 	virtual void SetShowBackFaces(bool bShowBackFaces) { }
+
+	/**
+	 * Set the component that renders the selected geometry. Visualizers that draw the geometry's edges may hide it in
+	 * wireframe view modes while they are shown.
+	 */
+	virtual void SetMeshComponent(const UPrimitiveComponent* MeshComponent) { }
 
 	virtual void Render(IToolsContextRenderAPI* RenderAPI) { }
 };

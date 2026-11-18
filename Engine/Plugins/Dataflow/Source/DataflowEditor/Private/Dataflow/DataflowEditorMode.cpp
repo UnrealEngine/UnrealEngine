@@ -10,6 +10,7 @@
 #include "SkeletalMeshGizmoUtils.h"
 #include "Components/DynamicMeshComponent.h"
 #include "ContextObjectStore.h"
+#include "Selection/DynamicMeshElementSelectionMechanicContextObject.h"
 #include "DataflowEditorTools/DataflowEditorVertexAttributePaintTool.h"
 #include "Dataflow/DataflowComponentToolTarget.h"
 #include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
@@ -522,6 +523,11 @@ void UDataflowEditorMode::RegisterTools()
 
 }
 
+EEditAction::Type UDataflowEditorMode::GetActionDragDuplicate()
+{
+	return EEditAction::Halt;
+}
+
 bool UDataflowEditorMode::ShouldToolStartBeAllowed(const FString& ToolIdentifier) const
 {
 	// Allow switching away from tool if no changes have been made in the tool yet (which we infer from the CanAccept status)
@@ -664,6 +670,8 @@ void UDataflowEditorMode::Exit()
 {
 	if (UInteractiveToolsContext* ToolsContext = GetInteractiveToolsContext())
 	{
+		UDynamicMeshElementSelectionMechanicContextObject::Deregister(ToolsContext);
+
 		if (UInteractiveGizmoManager* GizmoManager = ToolsContext->ToolManager->GetPairedGizmoManager())
 		{
 			GizmoManager->DeregisterGizmoType(UEditorInteractiveGizmoManager::TransformBuilderIdentifier());

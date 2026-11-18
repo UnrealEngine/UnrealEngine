@@ -103,6 +103,7 @@ public:
 						return FText::FromName(Item->Name);
 					})
 					.HighlightText(Manager,  &SMorphTargetManager::GetHighlightText, MorphNameText)
+					.OnVerifyTextChanged(this, &SMorphTargetManagerListRow::OnVerifyMorphTargetRename)
 					.OnTextCommitted(this, &SMorphTargetManagerListRow::OnRenameMorphTarget)
 					.IsSelected(this, &SMorphTargetManagerListRow::IsSelected)
 					.IsReadOnly_Lambda([this]() { return !Item->bIsRenaming; })
@@ -234,6 +235,16 @@ private:
 	{
 		return Manager->GetMorphTargetWeight(Item->Name);
 	};
+
+	bool OnVerifyMorphTargetRename(const FText& InNewName, FText& OutErrorMessage)
+	{
+		if (InNewName.ToString().TrimStartAndEnd().IsEmpty())
+		{
+			OutErrorMessage = LOCTEXT("EmptyMorphTargetNameError", "Morph target name cannot be empty.");
+			return false;
+		}
+		return true;
+	}
 
 	void OnRenameMorphTarget(const FText& InNewName, ETextCommit::Type)
 	{
@@ -738,6 +749,17 @@ void SMorphTargetManager::SetMorphTargetWeight(FName MorphTarget, float Weight)
 	}
 	FScopedTransaction Transaction(LOCTEXT("OverrideMorphTargetWeight", "Override Morph Target Weight"));
 	DataSource->SetMorphTargetWeight(MorphTarget, Weight);
+
+	// Keep the row's cached override weight in sync for callers other than the slider (toggle weight, enabling
+	// a zero-weight morph for editing); the auto-fill checkbox restores this value when the override is re-enabled.
+	for (const FMorphTargetInfoPtr& Info : List)
+	{
+		if (Info.IsValid() && Info->Name == MorphTarget)
+		{
+			Info->Weight = Weight;
+			break;
+		}
+	}
 }
 
 float SMorphTargetManager::GetMorphTargetWeight(FName MorphTarget)
@@ -781,6 +803,13 @@ void SMorphTargetManager::SetEditingMorphTarget(FName MorphTarget)
 	}
 	FText Title = MorphTarget != NAME_None ? LOCTEXT("EnabledMorphTargetEditing", "Enable Morph Target for editing") : LOCTEXT("DisabledMorphTargetEditing", "Disabled Morph Target For Editing");
 	FScopedTransaction Transaction(Title);
+
+	// A morph at zero weight shows none of its deltas, so edits to it would be invisible; bump it to full weight.
+	if (MorphTarget != NAME_None && DataSource->GetMorphTargetWeight(MorphTarget) == 0.0f)
+	{
+		SetMorphTargetWeight(MorphTarget, 1.0f);
+	}
+
 	DataSource->SetEditingMorphTarget(MorphTarget);
 }
 

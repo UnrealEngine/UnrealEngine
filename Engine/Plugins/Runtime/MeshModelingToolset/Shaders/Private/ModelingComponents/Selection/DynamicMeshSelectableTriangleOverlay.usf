@@ -43,6 +43,18 @@ void TriangleOverlayPS(FTriangleOverlayInterpolants In, in bool bInIsFrontFace :
 		: SelectableFacePerTriangle[In.TriangleIndex];
 	const bool bSelected = IsBitSet(SelectionMask, SelectableIndex);
 	const bool bHovered = IsBitSet(HoverMask, SelectableIndex);
+
+#if OVERLAY_XRAY
+	// Discard rather than write transparent, otherwise unselected faces write overlay depth and hide selected faces behind them
+	if (!bSelected && !bHovered)
+	{
+		discard;
+	}
+
+	const float4 OverlayColor = GetOverlayColor(bSelected, bHovered, UnselectedColor);
+	const bool bOccluded = IsBehindTargetSurface(In.Position.z, In.Position.xy);
+	OutColor = PremultiplyOverlayColor(bOccluded ? DimOccludedOverlayColor(OverlayColor) : OverlayColor, TriangleOpacity);
+#else
 	if (!bSelected && !bHovered)
 	{
 		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -55,4 +67,5 @@ void TriangleOverlayPS(FTriangleOverlayInterpolants In, in bool bInIsFrontFace :
 	}
 
 	OutColor = PremultiplyOverlayColor(GetOverlayColor(bSelected, bHovered, UnselectedColor), TriangleOpacity);
+#endif
 }

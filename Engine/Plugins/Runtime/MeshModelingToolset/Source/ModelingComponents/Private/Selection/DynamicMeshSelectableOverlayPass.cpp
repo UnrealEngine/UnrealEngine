@@ -26,9 +26,9 @@ namespace UE::Geometry
 namespace DynamicMeshSelectableOverlayPassLocals
 {
 
-static constexpr float UnselectedPointSizeUnscaledPixels = 8.0f;
-static constexpr float SelectedPointSizeUnscaledPixels = 8.0f;
-static constexpr float LineWidthUnscaledPixels = 1.5f;
+static float PointSizeUnscaledPixels_RenderThread = 8.0f;
+static float LineWidthUnscaledPixels_RenderThread = 1.5f;
+static float OccludedBrightness_RenderThread = 0.5f;
 
 static TAutoConsoleVariable<float> CVarLineWidthMultiplier(
 	TEXT("modeling.Selection.Visualizer.LineWidthMultiplier"), 1.0f,
@@ -43,6 +43,11 @@ static TAutoConsoleVariable<float> CVarPointSizeMultiplier(
 static TAutoConsoleVariable<float> CVarOcclusionSlopeWeight(
 	TEXT("modeling.Selection.Visualizer.OcclusionSlopeWeight"), 2.0f,
 	TEXT("Scales the local scene-depth gradient used to tolerate subpixel target-depth sampling differences."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarXRayDepthNudgeScale(
+	TEXT("modeling.Selection.Visualizer.XRayDepthNudgeScale"), 1.0f,
+	TEXT("Scales how far points and selected lines are moved toward the camera when the x-ray overlay depth-sorts them, so they stay on top of the edges that meet them."),
 	ECVF_RenderThreadSafe);
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPointOverlayPassParameters, )
@@ -125,6 +130,16 @@ static bool TryMakeCommonParameters(
 		: 0.0f;
 	OutCommon.OcclusionSlopeWeight = FMath::Max(0.0f, CVarOcclusionSlopeWeight.GetValueOnRenderThread());
 
+	OutCommon.OccludedBrightness = OccludedBrightness_RenderThread;
+
+	// One pixel in view units: at unit view distance for perspective, absolute for orthographic
+	const FMatrix& Projection = InView.ViewMatrices.GetViewToClipNoAA();
+	const double ProjectionScaleY = FMath::Max(FMath::Abs(Projection.M[1][1]), UE_SMALL_NUMBER);
+	OutCommon.DepthNudgeViewUnitsPerPixel = (float)(2.0 / (FMath::Max(ViewSize.Y, 1) * ProjectionScaleY))
+		* FMath::Max(0.0f, CVarXRayDepthNudgeScale.GetValueOnRenderThread());
+	OutCommon.OrthoDeviceDepthPerViewUnit = (float)FMath::Abs(Projection.M[2][2]);
+	OutCommon.bPerspectiveView = InView.IsPerspectiveProjection() ? 1u : 0u;
+
 	if (bInUseSelection)
 	{
 		OutCommon.NumSelectableWords = (uint32)InOverlayInputs.SelectionMask->NumWords();
@@ -159,6 +174,13 @@ static FDepthStencilBinding CreateOverlayDepthBinding(FRDGBuilder& InOutGraphBui
 		FExclusiveDepthStencil::DepthWrite_StencilNop);
 }
 
+static FDepthStencilBinding MakeXRayDepthBinding(FRDGTextureRef InXRayDepth)
+{
+	return FDepthStencilBinding(
+		InXRayDepth, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ENoAction,
+		FExclusiveDepthStencil::DepthWrite_StencilNop);
+}
+
 static void SetOverlayViewport(FRHICommandList& InOutRHICmdList, const FIntPoint& InOverlaySize)
 {
 	InOutRHICmdList.SetViewport(0.0f, 0.0f, 0.0f, (float)InOverlaySize.X, (float)InOverlaySize.Y, 1.0f);
@@ -168,12 +190,26 @@ static void SetOverlayViewport(FRHICommandList& InOutRHICmdList, const FIntPoint
 
 using namespace DynamicMeshSelectableOverlayPassLocals;
 
+void SetDynamicMeshSelectableDisplaySettings(float InPointSizeUnscaledPixels, float InLineWidthUnscaledPixels, float InOccludedBrightness)
+{
+	check(IsInGameThread());
+
+	ENQUEUE_RENDER_COMMAND(SetDynamicMeshSelectableDisplaySettings)(
+		[PointSizeUnscaledPixels = FMath::Max(0.0f, InPointSizeUnscaledPixels), LineWidthUnscaledPixels = FMath::Max(0.0f, InLineWidthUnscaledPixels),
+			OccludedBrightness = FMath::Clamp(InOccludedBrightness, 0.0f, 1.0f)](FRHICommandListImmediate&)
+		{
+			PointSizeUnscaledPixels_RenderThread = PointSizeUnscaledPixels;
+			LineWidthUnscaledPixels_RenderThread = LineWidthUnscaledPixels;
+			OccludedBrightness_RenderThread = OccludedBrightness;
+		});
+}
+
 float GetDynamicMeshSelectableMaxPointSizePixels(const FDynamicMeshSelectionPixelSpace& InPixelSpace)
 {
 	check(IsInRenderingThread());
 
 	const float SizeMultiplier = FMath::Max(0.0f, CVarPointSizeMultiplier.GetValueOnRenderThread());
-	return InPixelSpace.UnscaledToViewPixels(FMath::Max(UnselectedPointSizeUnscaledPixels, SelectedPointSizeUnscaledPixels) * SizeMultiplier);
+	return InPixelSpace.UnscaledToViewPixels(PointSizeUnscaledPixels_RenderThread * SizeMultiplier);
 }
 
 float GetDynamicMeshSelectableLineWidthPixels(const FDynamicMeshSelectionPixelSpace& InPixelSpace)
@@ -181,7 +217,19 @@ float GetDynamicMeshSelectableLineWidthPixels(const FDynamicMeshSelectionPixelSp
 	check(IsInRenderingThread());
 
 	const float SizeMultiplier = FMath::Max(0.0f, CVarLineWidthMultiplier.GetValueOnRenderThread());
-	return InPixelSpace.UnscaledToViewPixels(LineWidthUnscaledPixels * SizeMultiplier);
+	return InPixelSpace.UnscaledToViewPixels(LineWidthUnscaledPixels_RenderThread * SizeMultiplier);
+}
+
+FRDGTextureRef CreateDynamicMeshSelectableXRayDepth(
+	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectableOverlayInputs& InOverlayInputs)
+{
+	FRDGTextureRef XRayDepth = InOutGraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2D(
+			InOverlayInputs.VisibilityBuffer.PixelSpace.ViewRect.Size(), PF_DepthStencil, FClearValueBinding::DepthFar,
+			TexCreate_DepthStencilTargetable),
+		TEXT("DynamicMeshSelection.XRayDepth"));
+	AddClearDepthStencilPass(InOutGraphBuilder, XRayDepth);
+	return XRayDepth;
 }
 
 void AddDynamicMeshSelectablePointOverlayPass(
@@ -190,18 +238,22 @@ void AddDynamicMeshSelectablePointOverlayPass(
 	const FDynamicMeshSelectableOverlayInputs& InOverlayInputs,
 	FRDGTextureRef InOutOverlayLayer,
 	FRDGBufferRef InVertexPositionPerPoint,
-	FRDGBufferRef InVisibleSelectableMask)
+	FRDGBufferRef InVisibleSelectableMask,
+	FRDGBufferRef InDrawnSelectableMask,
+	FRDGTextureRef InOutXRayDepth)
 {
 	check(IsInRenderingThread());
 	check(InOutOverlayLayer != nullptr);
 	check(InVertexPositionPerPoint != nullptr);
 	check(InVisibleSelectableMask != nullptr);
+	check(InOverlayInputs.bXRay == false || InDrawnSelectableMask != nullptr);
+	check(InOverlayInputs.bXRay == (InOutXRayDepth != nullptr));
 
 	const uint32 NumPoints = (uint32)(InVertexPositionPerPoint->GetSize()
 		/ (sizeof(FVector3f) * FDynamicMeshSelectablePointOverlayVS::NumVerticesPerPoint));
 
 	const float SizeMultiplier = FMath::Max(0.0f, CVarPointSizeMultiplier.GetValueOnRenderThread());
-	if (SizeMultiplier <= 0.0f)
+	if (SizeMultiplier <= 0.0f || PointSizeUnscaledPixels_RenderThread <= 0.0f)
 	{
 		return;
 	}
@@ -222,18 +274,28 @@ void AddDynamicMeshSelectablePointOverlayPass(
 
 	PassParameters->PS.Common = Common;
 	PassParameters->PS.MaxPointSizePixels = MaxPointSizePixels;
-	PassParameters->PS.UnselectedPointSizePixels = PixelSpace.UnscaledToViewPixels(UnselectedPointSizeUnscaledPixels * SizeMultiplier);
-	PassParameters->PS.SelectedPointSizePixels = PixelSpace.UnscaledToViewPixels(SelectedPointSizeUnscaledPixels * SizeMultiplier);
+	PassParameters->PS.UnselectedPointSizePixels = MaxPointSizePixels;
+	PassParameters->PS.SelectedPointSizePixels = MaxPointSizePixels;
 	PassParameters->PS.VisibleSelectableMask = InOutGraphBuilder.CreateSRV(InVisibleSelectableMask);
+	// Outside x-ray the drawn points are exactly the visible ones
+	PassParameters->PS.DrawnSelectableMask = InDrawnSelectableMask != nullptr
+		? InOutGraphBuilder.CreateSRV(InDrawnSelectableMask)
+		: PassParameters->PS.VisibleSelectableMask;
 
 	PassParameters->VertexPositionPerPoint = InVertexPositionPerPoint;
 
 	const FIntPoint OverlaySize = InOverlayInputs.VisibilityBuffer.PixelSpace.ViewRect.Size();
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(InOutOverlayLayer, ERenderTargetLoadAction::ELoad);
-	PassParameters->RenderTargets.DepthStencil = CreateOverlayDepthBinding(InOutGraphBuilder, OverlaySize);
+	PassParameters->RenderTargets.DepthStencil = InOutXRayDepth != nullptr
+		? MakeXRayDepthBinding(InOutXRayDepth)
+		: CreateOverlayDepthBinding(InOutGraphBuilder, OverlaySize);
 
-	TShaderMapRef<FDynamicMeshSelectablePointOverlayVS> VertexShader(GetGlobalShaderMap(InView.GetShaderPlatform()));
-	TShaderMapRef<FDynamicMeshSelectablePointOverlayPS> PixelShader(GetGlobalShaderMap(InView.GetShaderPlatform()));
+	FDynamicMeshSelectablePointOverlayVS::FPermutationDomain VertexPermutationVector;
+	VertexPermutationVector.Set<FDynamicMeshSelectableOverlayXRay>(InOverlayInputs.bXRay);
+	FDynamicMeshSelectablePointOverlayPS::FPermutationDomain PixelPermutationVector;
+	PixelPermutationVector.Set<FDynamicMeshSelectableOverlayXRay>(InOverlayInputs.bXRay);
+	TShaderMapRef<FDynamicMeshSelectablePointOverlayVS> VertexShader(GetGlobalShaderMap(InView.GetShaderPlatform()), VertexPermutationVector);
+	TShaderMapRef<FDynamicMeshSelectablePointOverlayPS> PixelShader(GetGlobalShaderMap(InView.GetShaderPlatform()), PixelPermutationVector);
 
 	InOutGraphBuilder.AddPass(
 		RDG_EVENT_NAME("DynamicMeshSelection.DrawOverlayPoints"),
@@ -273,7 +335,8 @@ void AddDynamicMeshSelectableLineOverlayPass(
 	bool bInSelectableIndexIsLineIndex,
 	FRDGBufferRef InSelectablesPerLine,
 	uint32 InNumSelectablesPerLine,
-	EDynamicMeshSelectableLineSelectionRule InSelectionRule)
+	EDynamicMeshSelectableLineSelectionRule InSelectionRule,
+	FRDGTextureRef InOutXRayDepth)
 {
 	check(IsInRenderingThread());
 	check(InOutOverlayLayer != nullptr);
@@ -281,6 +344,7 @@ void AddDynamicMeshSelectableLineOverlayPass(
 	check(InVertexIDPairPerLine != nullptr);
 	check(InNumSelectablesPerLine <= FDynamicMeshSelectableDeriveLineOverlayAttributesCS::MaxSelectablesPerLine);
 	check(bInSelectableIndexIsLineIndex == false || (InSelectablesPerLine == nullptr && InNumSelectablesPerLine == 0));
+	check(InOverlayInputs.bXRay == (InOutXRayDepth != nullptr));
 
 	const bool bUseSelectablesPerLine = InNumSelectablesPerLine > 0;
 	const bool bUseSelection = bInSelectableIndexIsLineIndex || bUseSelectablesPerLine;
@@ -293,7 +357,7 @@ void AddDynamicMeshSelectableLineOverlayPass(
 	check(bUseSelectablesPerLine == false || InSelectablesPerLine->Desc.NumElements == NumLines * InNumSelectablesPerLine);
 
 	const float SizeMultiplier = FMath::Max(0.0f, CVarLineWidthMultiplier.GetValueOnRenderThread());
-	if (SizeMultiplier <= 0.0f)
+	if (SizeMultiplier <= 0.0f || LineWidthUnscaledPixels_RenderThread <= 0.0f)
 	{
 		return;
 	}
@@ -352,7 +416,7 @@ void AddDynamicMeshSelectableLineOverlayPass(
 
 	FLineOverlayPassParameters* PassParameters = InOutGraphBuilder.AllocParameters<FLineOverlayPassParameters>();
 	PassParameters->VS.Common = Common;
-	PassParameters->VS.LineWidthPixels = InOverlayInputs.VisibilityBuffer.PixelSpace.UnscaledToViewPixels(LineWidthUnscaledPixels * SizeMultiplier);
+	PassParameters->VS.LineWidthPixels = InOverlayInputs.VisibilityBuffer.PixelSpace.UnscaledToViewPixels(LineWidthUnscaledPixels_RenderThread * SizeMultiplier);
 	PassParameters->VS.bDrawSelected = 0u;
 
 	PassParameters->PS.Common = Common;
@@ -365,15 +429,22 @@ void AddDynamicMeshSelectableLineOverlayPass(
 
 	const FIntPoint OverlaySize = InOverlayInputs.VisibilityBuffer.PixelSpace.ViewRect.Size();
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(InOutOverlayLayer, ERenderTargetLoadAction::ELoad);
+	const bool bXRay = InOutXRayDepth != nullptr;
+	if (bXRay)
+	{
+		PassParameters->RenderTargets.DepthStencil = MakeXRayDepthBinding(InOutXRayDepth);
+	}
 
+	FDynamicMeshSelectableLineOverlayPS::FPermutationDomain PixelPermutationVector;
+	PixelPermutationVector.Set<FDynamicMeshSelectableOverlayXRay>(bXRay);
 	TShaderMapRef<FDynamicMeshSelectableLineOverlayVS> VertexShader(GetGlobalShaderMap(InView.GetShaderPlatform()));
-	TShaderMapRef<FDynamicMeshSelectableLineOverlayPS> PixelShader(GetGlobalShaderMap(InView.GetShaderPlatform()));
+	TShaderMapRef<FDynamicMeshSelectableLineOverlayPS> PixelShader(GetGlobalShaderMap(InView.GetShaderPlatform()), PixelPermutationVector);
 
 	InOutGraphBuilder.AddPass(
 		RDG_EVENT_NAME("DynamicMeshSelection.DrawOverlayLines"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[PassParameters, VertexShader, PixelShader, OverlaySize, InVertexPositionPairPerLine, LineOverlayAttributes, NumLines, bUseSelection](FRHICommandList& InOutRHICmdList)
+		[PassParameters, VertexShader, PixelShader, OverlaySize, InVertexPositionPairPerLine, LineOverlayAttributes, NumLines, bUseSelection, bXRay](FRHICommandList& InOutRHICmdList)
 		{
 			SetOverlayViewport(InOutRHICmdList, OverlaySize);
 
@@ -381,8 +452,12 @@ void AddDynamicMeshSelectableLineOverlayPass(
 			InOutRHICmdList.ApplyCachedRenderTargets(PSOInit);
 			PSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha,
 				BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
+			// Lines of one surface layer barely overlap, so draw order is enough; x-ray stacks layers and needs depth
 			constexpr bool bEnableDepthWrite = false;
-			PSOInit.DepthStencilState = TStaticDepthStencilState<bEnableDepthWrite, CF_Always>::GetRHI();
+			constexpr bool bEnableXRayDepthWrite = true;
+			PSOInit.DepthStencilState = bXRay
+				? TStaticDepthStencilState<bEnableXRayDepthWrite, CF_DepthNearOrEqual>::GetRHI()
+				: TStaticDepthStencilState<bEnableDepthWrite, CF_Always>::GetRHI();
 			PSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 			PSOInit.PrimitiveType = PT_TriangleStrip;
 			PSOInit.BoundShaderState.VertexDeclarationRHI = GetDynamicMeshSelectableLineOverlayVertexDeclaration();
@@ -452,7 +527,9 @@ void AddDynamicMeshSelectableTriangleOverlayPass(
 	PassParameters->RenderTargets.DepthStencil = CreateOverlayDepthBinding(InOutGraphBuilder, OverlaySize);
 
 	TShaderMapRef<FDynamicMeshSelectableTriangleOverlayVS> VertexShader(GetGlobalShaderMap(InView.GetShaderPlatform()));
-	TShaderMapRef<FDynamicMeshSelectableTriangleOverlayPS> PixelShader(GetGlobalShaderMap(InView.GetShaderPlatform()));
+	FDynamicMeshSelectableTriangleOverlayPS::FPermutationDomain PixelPermutationVector;
+	PixelPermutationVector.Set<FDynamicMeshSelectableOverlayXRay>(InOverlayInputs.bXRay);
+	TShaderMapRef<FDynamicMeshSelectableTriangleOverlayPS> PixelShader(GetGlobalShaderMap(InView.GetShaderPlatform()), PixelPermutationVector);
 
 	InOutGraphBuilder.AddPass(
 		RDG_EVENT_NAME("DynamicMeshSelection.DrawOverlayTriangles"),

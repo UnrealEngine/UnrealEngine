@@ -459,6 +459,22 @@ public:
 	{
 	}
 
+	/**
+	 * Add the loop between two elements of the active selection, eg the last two clicked ones.
+	 * The shortest run between the elements is added, or the whole loop if they are neighbors on it.
+	 * Uses the provided SelectionEditor to do the update
+	 * Information about any changes actually made to the selection via the SelectionEditor are returned in ResultOut
+	 */
+	UE_EXPERIMENTAL(5.9, "Loop selection is experimental while the API is under active development.")
+	virtual void UpdateSelectionViaLoop(
+		uint64 FromElement,
+		uint64 ToElement,
+		FGeometrySelectionEditor& SelectionEditor,
+		FGeometrySelectionUpdateResult& ResultOut
+	)
+	{
+	}
+
 
 	enum class UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.") ESoftSelectionDistanceMode : uint8
 	{
@@ -645,7 +661,6 @@ public:
 	 */
 	virtual TUniquePtr<IGeometrySelector> BuildForTarget(FGeometryIdentifier TargetIdentifier) const = 0;
 };
-
 
 
 

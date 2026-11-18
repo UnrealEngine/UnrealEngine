@@ -10,6 +10,7 @@
 #include "ISkeletalMeshEditor.h"
 #include "ModelingToolsEditorModeStyle.h"
 #include "ModelingToolsManagerActions.h"
+#include "ModelingWidgets/DynamicMeshElementSelectionDisplayControls.h"
 #include "Selection/GeometrySelectionManager.h"
 #include "SkeletalMesh/SkeletalMeshModelingToolsEditorSettings.h"
 #include "SkeletalMesh/SkinWeightsPaintTool.h"
@@ -582,6 +583,28 @@ namespace UE::SkeletalMeshModelingTools
 										"SoftSelectionDistanceMode",
 										SoftSelectionDistanceModeWidget,
 										LOCTEXT("SoftSelectionDistanceModeLabel", "Mode")));
+							}
+
+							// Section for selection display settings, the same controls as the element selection overlay's Display section
+							{
+								FToolMenuSection& DisplaySection =
+								Submenu->FindOrAddSection("Selection Display", LOCTEXT("SelectionDisplayLabel", "Display"));
+								const TSharedPtr<SWidget> NoColorPickerParent;
+								for (const UE::ModelingUI::FDynamicMeshElementSelectionDisplayControl& Control :
+									UE::ModelingUI::MakeDynamicMeshElementSelectionDisplayControls(NoColorPickerParent))
+								{
+									const TSharedRef<SWidget> ControlWidget =
+										SNew(SHorizontalBox)
+										+ SHorizontalBox::Slot()
+										.FillWidth(0.9f)
+										[
+											Control.Widget
+										]
+										+ SHorizontalBox::Slot()
+										.FillWidth(0.1f);
+
+									DisplaySection.AddEntry(FToolMenuEntry::InitWidget(Control.Name, ControlWidget, Control.Label));
+								}
 							}
 
 							// Section for Morph Target actions

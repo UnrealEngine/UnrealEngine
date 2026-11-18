@@ -15,8 +15,11 @@
 #include "Changes/ValueWatcher.h"
 #include "Mechanics/RectangleMarqueeMechanic.h"
 #include "Misc/EnumClassFlags.h"
-#include "Selection/MeshTopologySelectionMechanic.h"
 #include "Framework/Commands/Commands.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Selection/MeshTopologySelectionMechanic.h"
+#endif
 
 #include "SkeletonEditingTool.generated.h"
 
@@ -31,6 +34,7 @@ class USkeletonTransformProxy;
 class USkeletalMeshGizmoContextObjectBase;
 class USkeletalMeshGizmoWrapperBase;
 class UPolygonSelectionMechanic;
+class UDynamicMeshElementSelectionMechanic;
 class ISkeletonCommitter;
 
 namespace SkeletonEditingTool
@@ -163,8 +167,6 @@ public:
 	virtual bool HasAccept() const override { return true; }
 	virtual bool CanAccept() const override { return true; }
 
-	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
-
 	// ICLickDragBehaviorTarget overrides
 	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
 	
@@ -244,13 +246,17 @@ public:
 	UPROPERTY()
 	TObjectPtr<UOrientingProperties> OrientingProperties;
 
-	UPROPERTY()
+	UE_DEPRECATED(5.9, "Component selection now uses a UDynamicMeshElementSelectionMechanic, this mechanic is no longer created.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Component selection now uses a UDynamicMeshElementSelectionMechanic, this mechanic is no longer created."))
 	TObjectPtr<UPolygonSelectionMechanic> SelectionMechanic;
 	
 protected:
 	
 	UPROPERTY()
 	TObjectPtr<USkeletonModifier> Modifier = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UDynamicMeshElementSelectionMechanic> ComponentSelectionMechanic = nullptr;
 	
 	UPROPERTY()
 	TObjectPtr<USingleClickInputBehavior> LeftClickBehavior = nullptr;
@@ -368,6 +374,7 @@ private:
 	
 	TValueWatcher<TArray<FName>> SelectionWatcher;
 	TValueWatcher<EToolContextCoordinateSystem> CoordinateSystemWatcher; 
+	TValueWatcher<bool> ComponentSelectionWatcher;
 	
 	int32 ParentIndex = INDEX_NONE;
 
@@ -375,10 +382,10 @@ private:
 	TFunction<void()> PendingReleaseFunction;
 	TFunction<void()> DeferredFocusFunction;
 
-	TUniquePtr<UE::Geometry::FTriangleGroupTopology> Topology = nullptr;
-
 	// Defer pending function on tick to allow other external notification to be handled. 
 	bool bDeferUntilFocused = false;
+
+	bool bShutdownForMissingGizmo = false;
 
 	TWeakObjectPtr<USkeletalMesh> WeakMesh = nullptr;
 

@@ -712,7 +712,7 @@ void UMorphTargetMaskTool::OnTick(float DeltaTime)
 		if (GetEditingMode() == EMeshVertexAttributePaintToolEditMode::Mesh && bMeshSelectorNeedsUpdate)
 		{
 			bMeshSelectorNeedsUpdate = false;
-			MeshSelector->UpdateAfterMeshDeformation();	
+			NotifySelectionMechanicMeshDeformed();
 		}
 
 		if (bRebuildOctree)

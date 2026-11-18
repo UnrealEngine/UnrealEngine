@@ -13,7 +13,6 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "InteractiveToolManager.h"
 #include "ModelingToolsEditorModeStyle.h"
-#include "Selection/PolygonSelectionMechanic.h"
 
 
 #define LOCTEXT_NAMESPACE "SkeletonEditingToolCustomization"
@@ -985,27 +984,6 @@ void FSkeletonEditingToolDetailCustomization::CustomizeComponentSelection(IDetai
 		]
 	]
 	.Visibility(VisibilityAttribute);
-	
-	// add selection properties
-	TObjectPtr<UMeshTopologySelectionMechanicProperties> SelectionMechanicProperties = Tool->SelectionMechanic->Properties;
-	if (IDetailPropertyRow* SelectionMechanicRow = SnapCategory.AddExternalObjects({SelectionMechanicProperties}))
-	{
-		TSharedPtr<SWidget> NameWidget, ValueWidget;
-		SelectionMechanicRow->GetDefaultWidgets(NameWidget, ValueWidget);
-		SelectionMechanicRow->CustomWidget()
-		.NameContent()
-		[
-			SNew(STextBlock)
-				.Text(FText::FromString(TEXT("Options")))
-				.Font(IDetailLayoutBuilder::GetDetailFont())
-		]
-		.ValueContent()
-		[
-			ValueWidget->AsShared()
-		];
-		SelectionMechanicRow->ShouldAutoExpand(false);
-		SelectionMechanicRow->Visibility(VisibilityAttribute);
-	}
 }
 
 void FSkeletonEditingToolDetailCustomization::CustomizeEditAction(IDetailCategoryBuilder& InActionCategory) const

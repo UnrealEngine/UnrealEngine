@@ -35,7 +35,7 @@ class USkeletalMeshComponentReadOnlyToolTarget;
 struct FMeshDescription;
 class USkinWeightsPaintTool;
 class UMeshElementsVisualizer;
-class UPolygonSelectionMechanic;
+class UDynamicMeshElementSelectionMechanic;
 class UPersonaEditorModeManagerContext;
 class FEditorViewportClient;
 class UVolumetricBrushStampIndicator;
@@ -476,8 +476,8 @@ public:
 	EWeightEditOperation BrushMode;
 	EWeightEditOperation PriorBrushMode; // when toggling with modifier key
 
-	// are we selecting vertices, edges or faces
-	UPROPERTY(Config)
+	UE_DEPRECATED(5.9, "The selection mode is owned by the selection mechanic, use USkinWeightsPaintTool::GetMainSelectionMechanic instead.")
+	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "The selection mode is owned by the selection mechanic, use USkinWeightsPaintTool::GetMainSelectionMechanic instead."))
 	EComponentSelectionMode ComponentSelectionMode = EComponentSelectionMode::Faces;
 
 	// weight color properties
@@ -588,7 +588,7 @@ public:
 	// pointer back to paint tool
 	TObjectPtr<USkinWeightsPaintTool> WeightTool;
 
-	UE_DEPRECATED(5.8, "Instead use SetComponentSelectionMode")
+	UE_DEPRECATED(5.8, "The selection mode is owned by the selection mechanic, use USkinWeightsPaintTool::GetMainSelectionMechanic instead.")
 	UE_API void SetComponentMode(EComponentSelectionMode InComponentMode);
 	
 	/** 
@@ -597,6 +597,7 @@ public:
 	 * @param InComponentMode		The component selection mode to set
 	 * @param bInConvertSelection	When set to true, converts the current selection to the new mode
 	 */
+	UE_DEPRECATED(5.9, "The selection mode is owned by the selection mechanic, use USkinWeightsPaintTool::GetMainSelectionMechanic instead.")
 	UE_API void SetComponentSelectionMode(const EComponentSelectionMode InComponentMode, const bool bInConvertSelection);
 	
 	UE_API void SetFalloffMode(EWeightBrushFalloffMode InFalloffMode);
@@ -675,8 +676,14 @@ public:
 	// get the preview mesh for the source mesh
 	UPreviewMesh* GetPreviewMesh() const { return SourcePreviewMesh; };
 	
-	// get the mesh selector for the source mesh
-	UToolMeshSelector* GetMeshSelector() const { return MeshSelector; };
+	UE_DEPRECATED(5.9, "The source mesh selection uses UDynamicMeshElementSelectionMechanic, use GetSelectionMechanic instead.")
+	UToolMeshSelector* GetMeshSelector() const { return nullptr; };
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	// get the selection mechanic for the source mesh
+	UE_EXPERIMENTAL(5.9, "The dynamic mesh element selection mechanic is experimental while the API is under active development.")
+	UDynamicMeshElementSelectionMechanic* GetSelectionMechanic() const { return SelectionMechanic; };
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	
 	// called when tool settings are modified
 	UE_API void OnPropertyModified(const USkinWeightsPaintToolProperties* WeightToolProperties, const FProperty* ModifiedProperty);
@@ -700,8 +707,10 @@ private:
 	TObjectPtr<USkeletalMesh> SourceSkeletalMesh = nullptr;
 	UPROPERTY()
 	TObjectPtr<UToolTarget> SourceTarget = nullptr;
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UPROPERTY()
-	TObjectPtr<UToolMeshSelector> MeshSelector;
+	TObjectPtr<UDynamicMeshElementSelectionMechanic> SelectionMechanic;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	TWeakObjectPtr<USkinWeightsPaintTool> WeightTool;
 };
 
@@ -892,10 +901,18 @@ public:
 	// update the state of the mesh selectors
 	UE_API void UpdateSelectorState() const;
 	
-	// get access to the mesh selector for the main mesh
+	UE_DEPRECATED(5.9, "The main mesh selection uses UDynamicMeshElementSelectionMechanic, use GetMainSelectionMechanic instead.")
 	UE_API UToolMeshSelector* GetMainMeshSelector();
-	// get access to the currently active mesh selector (may be on the transfer source mesh)
+	UE_DEPRECATED(5.9, "The mesh selection uses UDynamicMeshElementSelectionMechanic, use GetActiveSelectionMechanic instead.")
 	UE_API UToolMeshSelector* GetActiveMeshSelector();
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	// get access to the selection mechanic for the main mesh
+	UE_EXPERIMENTAL(5.9, "The dynamic mesh element selection mechanic is experimental while the API is under active development.")
+	UE_API UDynamicMeshElementSelectionMechanic* GetMainSelectionMechanic() const;
+	// get access to the currently active selection mechanic (may be on the transfer source mesh)
+	UE_EXPERIMENTAL(5.9, "The dynamic mesh element selection mechanic is experimental while the API is under active development.")
+	UE_API UDynamicMeshElementSelectionMechanic* GetActiveSelectionMechanic() const;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	// does the main mesh have an active selection ("active" meaning the selection is currently being rendered in the view and is editable)
 	UE_API bool HasActiveSelectionOnMainMesh();
 	// select all vertices affected by the currently selected bone(s)
@@ -1136,9 +1153,15 @@ protected:
 	/** Renders the selection axis, only when its drawing is enabled */
 	UE_API void RenderSelectionAxis(IToolsContextRenderAPI* RenderAPI) const;
 
-	// the selection system for the main mesh
-	UPROPERTY()
+	UE_DEPRECATED(5.9, "The main mesh selection uses UDynamicMeshElementSelectionMechanic, use SelectionMechanic instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "The main mesh selection uses UDynamicMeshElementSelectionMechanic, use SelectionMechanic instead."))
 	TObjectPtr<UToolMeshSelector> MeshSelector;
+
+	// the selection system for the main mesh
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UPROPERTY()
+	TObjectPtr<UDynamicMeshElementSelectionMechanic> SelectionMechanic;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	// skin weight layer
 	UE_API void OnActiveSkinWeightProfileChanged();

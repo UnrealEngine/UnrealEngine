@@ -7,14 +7,13 @@
 #include "DetailWidgetRow.h"
 #include "Drawing/MeshElementsVisualizer.h"
 #include "IDetailPropertyRow.h"
-#include "ModelingToolsEditorModeStyle.h"
 #include "PropertyHandle.h"
+#include "Selection/DynamicMeshElementSelectionMechanic.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "SkeletalMesh/SkinWeightsPaintTool.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SNumericEntryBox.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SkeletalMesh/SReferenceSkeletonTree.h"
 #include "SkeletalMeshModelingToolsStyle.h"
 
@@ -526,59 +525,6 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 	IDetailCategoryBuilder& EditSelectionCategory = DetailBuilder.EditCategory("Edit Selection", FText::GetEmpty(), ECategoryPriority::Important);
 	EditSelectionCategory.InitiallyCollapsed(true);
 
-	// create a toolbar for the selection filter
-	FSlimHorizontalToolBarBuilder ToolbarBuilder(MakeShared<FUICommandList>(), FMultiBoxCustomization::None);
-	ToolbarBuilder.SetStyle(FModelingToolsEditorModeStyle::Get().Get(), "PolyEd.SelectionToolbar");
-	ToolbarBuilder.SetLabelVisibility(EVisibility::Collapsed);
-
-	ToolbarBuilder.BeginSection("SelectionFilter");
-	ToolbarBuilder.BeginBlockGroup();
-	
-	auto AddToggleButtonForBool = [&ToolbarBuilder, this](EComponentSelectionMode Mode, const FText& Label, const FText& Tooltip, const FName IconName)
-	{
-		ToolbarBuilder.AddToolBarButton(FUIAction(
-		FExecuteAction::CreateLambda([this, Mode]()
-		{
-			if (ToolSettings.IsValid())
-			{
-				const bool bConvertSelection = FSlateApplication::Get().GetModifierKeys().IsControlDown();
-				ToolSettings->SetComponentSelectionMode(Mode, bConvertSelection);
-			}
-		}),
-		FCanExecuteAction::CreateLambda([this]()
-		{
-			return ToolSettings.IsValid() ? ToolSettings->EditingMode == EWeightEditMode::Mesh : false;
-		}),
-		FIsActionChecked::CreateLambda([this, Mode]()
-		{
-			return ToolSettings.IsValid() ? ToolSettings->ComponentSelectionMode == Mode : false;
-		})),
-		NAME_None,	// Extension hook
-		Label,		// Label
-		Tooltip,	// Tooltip
-		FSlateIcon(FModelingToolsEditorModeStyle::Get()->GetStyleSetName(), IconName),
-		EUserInterfaceActionType::ToggleButton);
-	};
-
-	AddToggleButtonForBool(
-		EComponentSelectionMode::Vertices,
-		LOCTEXT("VerticesLabel", "Vertices"),
-		LOCTEXT("VerticesTooltip", "Select mesh vertices. Ctrl-clicking converts the current selection to vertices."),
-		"PolyEd.SelectCorners");
-	AddToggleButtonForBool(
-		EComponentSelectionMode::Edges,
-		LOCTEXT("EdgesLabel", "Edges"),
-		LOCTEXT("EdgesTooltip", "Select mesh edges. Ctrl-clicking converts the current selection to edges."),
-		"PolyEd.SelectEdges");
-	AddToggleButtonForBool(
-		EComponentSelectionMode::Faces,
-		LOCTEXT("FacesLabel", "Faces"),
-		LOCTEXT("FacesTooltip", "Select mesh faces. Ctrl-clicking converts the current selection to faces."),
-		"PolyEd.SelectFaces");
-
-	ToolbarBuilder.EndBlockGroup();
-	ToolbarBuilder.EndSection();
-
 	// edit selection category
 	EditSelectionCategory.AddCustomRow(LOCTEXT("EditSelectionRow", "Edit Selection"), false)
 	.WholeRowContent()
@@ -595,12 +541,6 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 			.Padding(2.0f, WeightEditVerticalPadding)
 			[
 				SNew(SHorizontalBox)
-				
-				// Selection Modes
-				+SHorizontalBox::Slot()
-				[
-					ToolbarBuilder.MakeWidget()
-				]
 
 				// Isolate selection
 				+SHorizontalBox::Slot()
@@ -619,7 +559,7 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 						if (Tool.IsValid())
 						{
 							// isolated selection only available on main mesh (for now)
-						   const bool bHasSelection = Tool->GetMainMeshSelector()->IsAnyComponentSelected();
+						   const bool bHasSelection = Tool->GetMainSelectionMechanic()->HasSelection();
 						   const bool bAlreadyIsolatingSelection = !Tool->GetSelectionIsolator()->CanIsolate();
 						   return bHasSelection ||  bAlreadyIsolatingSelection;
 						}
@@ -664,81 +604,6 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 			]
 		]
 
-		// GROW / SHRINK / FLOOD
-		+SVerticalBox::Slot()
-		[
-			SNew(SHorizontalBox)
-		
-			+SHorizontalBox::Slot()
-			.Padding(2.f, WeightEditVerticalPadding)
-			[
-				SNew(SButton)
-				.IsEnabled_Lambda([this]
-				{
-					return Tool.IsValid() ? Tool->GetActiveMeshSelector()->IsAnyComponentSelected() : false;
-				})
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.Text(LOCTEXT("GrowSelectionButtonLabel", "Grow"))
-				.ToolTipText(LOCTEXT("GrowSelectionTooltip",
-						"Grow the current selection by adding connected neighbors to current selection.\n"))
-				.OnClicked_Lambda([this]()
-				{
-					if (Tool.IsValid())
-					{
-						Tool->GetActiveMeshSelector()->GrowSelection();
-					}
-					return FReply::Handled();
-				})
-			]
-
-			+SHorizontalBox::Slot()
-			.Padding(2.f, WeightEditVerticalPadding)
-			[
-				SNew(SButton)
-				.IsEnabled_Lambda([this]
-				{
-					return Tool.IsValid() ? Tool->GetActiveMeshSelector()->IsAnyComponentSelected() : false;
-				})
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.Text(LOCTEXT("ShrinkSelectionButtonLabel", "Shrink"))
-				.ToolTipText(LOCTEXT("ShrinkSelectionTooltip",
-						"Shrink the current selection by removing components on the border of the current selection.\n"))
-				.OnClicked_Lambda([this]()
-				{
-					if (Tool.IsValid())
-					{
-						Tool->GetActiveMeshSelector()->ShrinkSelection();
-					}
-					return FReply::Handled();
-				})
-			]
-
-			+SHorizontalBox::Slot()
-			.Padding(2.f, WeightEditVerticalPadding)
-			[
-				SNew(SButton)
-				.IsEnabled_Lambda([this]
-				{
-					return Tool.IsValid() ? Tool->GetActiveMeshSelector()->IsAnyComponentSelected() : false;
-				})
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.Text(LOCTEXT("FloodSelectionButtonLabel", "Flood"))
-				.ToolTipText(LOCTEXT("FloodSelectionTooltip",
-						"Flood the current selection by adding all connected components to the current selection.\n"))
-				.OnClicked_Lambda([this]()
-				{
-					if (Tool.IsValid())
-					{
-						Tool->GetActiveMeshSelector()->FloodSelection();
-					}
-					return FReply::Handled();
-				})
-			]
-		]
-
 		// SELECT AFFECTED VERTICES
 		+SVerticalBox::Slot()
 		[
@@ -764,28 +629,6 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 					if (Tool.IsValid())
 					{
 						Tool->SelectAffected();
-					}
-					return FReply::Handled();
-				})
-			]
-
-			+SHorizontalBox::Slot()
-			.Padding(2.f, WeightEditVerticalPadding)
-			[
-				SNew(SButton)
-				.IsEnabled_Lambda([this]
-				{
-					return Tool.IsValid() ? Tool->GetActiveMeshSelector()->IsAnyComponentSelected() : false;
-				})
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.Text(LOCTEXT("BorderSelectionButtonLabel", "Convert to Border"))
-				.ToolTipText(LOCTEXT("BorderSelectionTooltip", "Select vertices on the border of the current selection."))
-				.OnClicked_Lambda([this]()
-				{
-					if (Tool.IsValid())
-					{
-						Tool->GetActiveMeshSelector()->SelectBorder();
 					}
 					return FReply::Handled();
 				})
@@ -959,7 +802,7 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 									  Value,
 									  0, // iterations
 									  ToolSettings->DirectEditState.EditMode,
-									  Tool->GetMainMeshSelector()->GetSelectedVertices(),
+									  Tool->GetMainSelectionMechanic()->GetSelectedVertices(),
 									  bShouldTransact);
 						   }
 					   }
@@ -979,7 +822,7 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 									NewValue,
 									0, // iterations
 									ToolSettings->DirectEditState.EditMode,
-									Tool->GetMainMeshSelector()->GetSelectedVertices(),
+									Tool->GetMainSelectionMechanic()->GetSelectedVertices(),
 									bShouldTransact);
 							}
 						}
@@ -1066,7 +909,7 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 								ToolSettings->AddStrength,
 								0, // iterations 
 								EWeightEditOperation::Add,
-								Tool->GetMainMeshSelector()->GetSelectedVertices(),
+								Tool->GetMainSelectionMechanic()->GetSelectedVertices(),
 								bShouldTransact);
 						}
 						return FReply::Handled();
@@ -1137,7 +980,7 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 								ToolSettings->ReplaceValue,
 								0, // iterations
 								EWeightEditOperation::Replace,
-								Tool->GetMainMeshSelector()->GetSelectedVertices(),
+								Tool->GetMainSelectionMechanic()->GetSelectedVertices(),
 								bShouldTransact);
 						}
 						return FReply::Handled();
@@ -1268,7 +1111,7 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 							   ToolSettings->RelaxStrength,
 							   DefaultRelaxIterations, 
 							   EWeightEditOperation::Relax,
-							   Tool->GetMainMeshSelector()->GetSelectedVertices(),
+							   Tool->GetMainSelectionMechanic()->GetSelectedVertices(),
 							   bShouldTransact);
 						}
 						return FReply::Handled();
@@ -1774,7 +1617,7 @@ TSharedRef<SWidget> SVertexWeightItem::GenerateWidgetForColumn(const FName& Colu
 				return 0.f;
 			}
 			
-			return ParentTable->Tool->GetAverageWeightOnBone(Element->BoneIndex, ParentTable->Tool->GetMainMeshSelector()->GetSelectedVertices());
+			return ParentTable->Tool->GetAverageWeightOnBone(Element->BoneIndex, ParentTable->Tool->GetMainSelectionMechanic()->GetSelectedVertices());
 		})
 		.OnValueChanged_Lambda([this](float NewValue)
 		{
@@ -1794,7 +1637,7 @@ TSharedRef<SWidget> SVertexWeightItem::GenerateWidgetForColumn(const FName& Colu
 					   RelativeScale,
 					   0, // iterations
 					   EWeightEditOperation::RelativeScale,
-					   ParentTable->Tool->GetMainMeshSelector()->GetSelectedVertices(),
+					   ParentTable->Tool->GetMainSelectionMechanic()->GetSelectedVertices(),
 					   bShouldTransact);
 				}
 			}
@@ -1811,7 +1654,7 @@ TSharedRef<SWidget> SVertexWeightItem::GenerateWidgetForColumn(const FName& Colu
 					   NewValue,
 					   0, // iterations,
 					   EWeightEditOperation::Replace,
-					   ParentTable->Tool->GetMainMeshSelector()->GetSelectedVertices(),
+					   ParentTable->Tool->GetMainSelectionMechanic()->GetSelectedVertices(),
 					   bShouldTransact);
 				}
 			}
@@ -1822,7 +1665,7 @@ TSharedRef<SWidget> SVertexWeightItem::GenerateWidgetForColumn(const FName& Colu
 			if (ParentTable->Tool.IsValid())
 			{
 				ParentTable->Tool->BeginChange();
-				ValueAtStartOfSlide = ParentTable->Tool->GetAverageWeightOnBone(Element->BoneIndex, ParentTable->Tool->GetMainMeshSelector()->GetSelectedVertices());
+				ValueAtStartOfSlide = ParentTable->Tool->GetAverageWeightOnBone(Element->BoneIndex, ParentTable->Tool->GetMainSelectionMechanic()->GetSelectedVertices());
 			}
 			ValueDuringSlide = ValueAtStartOfSlide;
 			bInTransaction = true;
@@ -1896,7 +1739,7 @@ void SVertexWeightEditor::Construct(const FArguments& InArgs, USkinWeightsPaintT
 			SAssignNew( ListView, SWeightEditorListViewType )
 			.Visibility_Lambda([this]()
 			{
-				return Tool.IsValid() && !Tool->GetMainMeshSelector()->GetSelectedVertices().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
+				return Tool.IsValid() && !Tool->GetMainSelectionMechanic()->GetSelectedVertices().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
 			})
 			.SelectionMode(ESelectionMode::Single)
 			.OnSelectionChanged(this, &SVertexWeightEditor::OnSelectionChanged)
@@ -1937,7 +1780,7 @@ void SVertexWeightEditor::RefreshView()
 	
 	// get all bones affecting the selected vertices
 	TArray<int32> Influences;
-	Tool->GetInfluences(Tool->GetMainMeshSelector()->GetSelectedVertices(), Influences);
+	Tool->GetInfluences(Tool->GetMainSelectionMechanic()->GetSelectedVertices(), Influences);
 
 	// Preserve existing items's widget if possible to avoid their spinbox's destruction triggering false value commits.
 	TArray<TSharedPtr<FWeightEditorElement>> PreviousItems = MoveTemp(ListViewItems);
