@@ -4,8 +4,8 @@ using { /Verse.org/Native }
 using { /Verse.org/SceneGraph }
 
 @doc("An event sent up the scene graph to find the teams that own this entity, directly or through its ancestors.")
-@available{MinUploadedAtFNVersion := 4400}
-find_owning_teams_event<native><epic_internal> := class(scene_event):
+@available{MinUploadedAtFNVersion := 4500}
+find_owning_teams_event<native><public> := class(scene_event):
 
     # Native so that C++ can send the event and read what it found.
     @doc("Owning teams found by the event.")
@@ -20,14 +20,14 @@ find_owning_teams_event<native><epic_internal> := class(scene_event):
 @doc("An event sent down the scene graph when an entity's owning team changes. {
      }Receivers should send `find_owning_teams_event` to get their current owning teams, which may be unchanged. {
      }Entities and components are not sent this event when they are added to the scene, so they should also send `find_owning_teams_event` then.")
-@available{MinUploadedAtFNVersion := 4400}
-owning_team_changed_event<native><epic_internal> := class(scene_event):
+@available{MinUploadedAtFNVersion := 4500}
+owning_team_changed_event<native><public> := class(scene_event):
 
 @doc("Tracks which teams an entity is owned by. {
      }Ownership is intended to be one-way, the `agent_group_interface` does not know the entities it owns. {
      }If a team needs to reference an entity, store the entity on the team itself.")
-@available{MinUploadedAtFNVersion := 4400}
-team_ownership_component<native><epic_internal> := class<final_super>(component):
+@available{MinUploadedAtFNVersion := 4500}
+team_ownership_component<native><public> := class<final_super>(component):
 
     # Send owning_team_changed_event down when a component with teams enters or leaves the scene.
     OnAddedToSceneInternal<native><override>():void
@@ -70,9 +70,9 @@ team_ownership_component<native><epic_internal> := class<final_super>(component)
     SendDownInternal<private><native>(SceneEvent:scene_event)<transacts>:void
 
 @doc("Returned by `team_ownership_component.AddTeam` when the entity could not be owned by a team.")
-@available{MinUploadedAtFNVersion := 4400}
-team_ownership_add_error<epic_internal> := class<computes>():
+@available{MinUploadedAtFNVersion := 4500}
+team_ownership_add_error<public> := class<computes>():
 
 @doc("Returned by `team_ownership_component.RemoveTeam` when the entity's owning team could not be removed.")
-@available{MinUploadedAtFNVersion := 4400}
-team_ownership_remove_error<epic_internal> := class<computes>():
+@available{MinUploadedAtFNVersion := 4500}
+team_ownership_remove_error<public> := class<computes>():
