@@ -77,6 +77,17 @@ void FPoleVectorChainCache::BuildChainCaches(
 		ChainCache.ChainEndIdx = Chain->BoneIndices.Last();
 		ChainCache.PoleBodies = MoveTemp(ChainPoleBodies);
 
+		// Rest-pose sum of segment lengths: bones are rigid, so this is the chain's maximum possible
+		// end-to-end distance regardless of pose, letting runtime measure how close to fully extended
+		// the chain currently is (CurrentChainLength / MaxChainLength).
+		const TArray<FTransform>& RefGlobalPose = TargetSkeleton.RetargetPoses.GetGlobalRetargetPose();
+		for (int32 ChainIdx = 1; ChainIdx < Chain->BoneIndices.Num(); ++ChainIdx)
+		{
+			const FVector PosA = RefGlobalPose[Chain->BoneIndices[ChainIdx-1]].GetLocation();
+			const FVector PosB = RefGlobalPose[Chain->BoneIndices[ChainIdx]].GetLocation();
+			ChainCache.MaxChainLength += FVector::Distance(PosB, PosA);
+		}
+
 		// cache indices of bones in chain (and their children recursively) excluding the end bone and its children
 		TArray<int32> AllChildrenIndices;
 		TargetSkeleton.GetChildrenIndicesRecursive(ChainCache.ChainStartIdx, AllChildrenIndices);
@@ -102,11 +113,31 @@ void FPoleVectorChainCache::ApplyIntersectRotation(
 	const FRelativeNodeVolumesContainer& IntersectVolumes,
 	double FadeStartAngleDeg,
 	double FadeEndAngleDeg,
+	double StretchFadeStartRatio,
+	double StretchFadeEndRatio,
 	TArray<FTransform>& InOutTargetGlobalPose,
 	TArray<TTuple<float,FTransform>>* OutDebugPoleTfms) const
 {
-	const FVector TargetChainAxisNorm = GetChainAxisNormalized(InOutTargetGlobalPose);
 	const FVector ChainOriginLoc = InOutTargetGlobalPose[ChainStartIdx].GetLocation();
+	const FVector ChainAxis = InOutTargetGlobalPose[ChainEndIdx].GetLocation() - ChainOriginLoc;
+	const FVector TargetChainAxisNorm = ChainAxis.GetSafeNormal();
+
+	// How close to fully extended the chain currently is: straight-line start->end distance divided by
+	// the rest-pose rigid-bone reach. Triangle inequality only guarantees this stays <= 1.0 if the chain's
+	// bones are still at rest length -- an earlier-running retarget op (e.g. StretchChainOp) can lengthen
+	// them to compensate for source/target proportion differences, in which case a ratio > 1.0 is a real,
+	// expected result (the chain is stretched past natural length, with even less rotational leverage than
+	// "fully extended"), not a numerical edge case. Only floor at 0, no upper clamp.
+	const double CurrentChainLength = ChainAxis.Size();
+	const double StretchRatio = (MaxChainLength > UE_DOUBLE_SMALL_NUMBER) ? FMath::Max(CurrentChainLength / MaxChainLength, 0.0) : 0.0;
+
+	// Fade the whole chain's rotation toward zero as it approaches full extension: unlike the per-body
+	// angle compression above, there's no useful bounded correction to preserve here -- a fully-stretched
+	// limb has ~zero leverage to move its elbow/knee via axis rotation, so fading to zero is correct.
+	// Same reversed-threshold safety as the angle fade: a degenerate pair degrades to a hard cutoff.
+	const double EffectiveStretchFadeEndRatio = FMath::Max(StretchFadeEndRatio, StretchFadeStartRatio);
+	const double StretchFadeRange = FMath::Max(EffectiveStretchFadeEndRatio - StretchFadeStartRatio, UE_DOUBLE_SMALL_NUMBER);
+	const double StretchFadeAlpha = 1.0 - FMath::Clamp((StretchRatio - StretchFadeStartRatio) / StretchFadeRange, 0.0, 1.0);
 
 	double TotalWeight = 0.0;
 	double TotalAngle = 0.0;
@@ -151,35 +182,36 @@ void FPoleVectorChainCache::ApplyIntersectRotation(
 		const FVector DesiredNorm = DesiredLoc.GetSafeNormal();
 		const double Angle = FMath::Atan2(FVector::DotProduct(DesiredNorm, RotDir), FVector::DotProduct(DesiredNorm, PoleNorm));
 
-		// Fade out as the required angle grows: large angles are both a visually jarring whole-chain
-		// twist and sit close to atan2's branch cut, where per-frame noise in the intersection direction
-		// can flip the computed angle's sign -- exactly where the rotation is already largest.
+		// Compress the required angle above FadeStartAngleDeg so it saturates at EffectiveFadeEndAngleDeg
+		// instead of growing toward the unstable atan2 branch-cut at 180: maps [FadeStartAngleDeg, 180]
+		// onto [FadeStartAngleDeg, EffectiveFadeEndAngleDeg]. Large angles still get a bounded, safe
+		// correction this way, rather than being faded out to no correction at all.
 		// FadeStart/FadeEnd are independently user-editable (no cross-property min/max), so a reversed
-		// pair (End <= Start) must degrade to a safe hard cutoff at Start rather than flip the ratio's
-		// sign -- otherwise End<Start can leave the fade fully inactive for every angle (e.g. Start=180
-		// makes (AbsAngleDeg-Start) <= 0 always, so the fade would never engage at all).
+		// pair (End <= Start) must degrade to a safe hard clamp at Start rather than flip the ratio's
+		// sign -- otherwise End<Start can leave this fully inactive for every angle (e.g. Start=180
+		// makes (AbsAngleDeg-Start) <= 0 always).
 		const double AbsAngleDeg = FMath::Abs(FMath::RadiansToDegrees(Angle));
 		const double EffectiveFadeEndAngleDeg = FMath::Max(FadeEndAngleDeg, FadeStartAngleDeg);
-		const double FadeRange = FMath::Max(EffectiveFadeEndAngleDeg - FadeStartAngleDeg, UE_DOUBLE_SMALL_NUMBER);
-		const double AngleFadeAlpha = 1.0 - FMath::Clamp((AbsAngleDeg - FadeStartAngleDeg) / FadeRange, 0.0, 1.0);
-		if (FMath::IsNearlyZero(AngleFadeAlpha))
+		double MappedAbsAngleDeg = AbsAngleDeg;
+		if (AbsAngleDeg > FadeStartAngleDeg)
 		{
-			continue;
+			const double InputRange = FMath::Max(180.0 - FadeStartAngleDeg, UE_DOUBLE_SMALL_NUMBER);
+			const double OutputRange = EffectiveFadeEndAngleDeg - FadeStartAngleDeg;
+			const double CompressAlpha = FMath::Clamp((AbsAngleDeg - FadeStartAngleDeg) / InputRange, 0.0, 1.0);
+			MappedAbsAngleDeg = FadeStartAngleDeg + CompressAlpha * OutputRange;
 		}
+		const double MappedAngle = FMath::DegreesToRadians(MappedAbsAngleDeg) * FMath::Sign(Angle);
 
-		// TotalWeight must stay unfaded: it only governs each body's relative influence when averaging
-		// directions across multiple contributing bodies. If fade scaled both numerator and denominator,
-		// a single contributing body's fade would cancel out of TotalAngle/TotalWeight entirely.
-		TotalAngle += Angle * AngleFadeAlpha;
+		TotalAngle += MappedAngle;
 		TotalWeight += 1.0;
 	}
 
-	if (!FMath::IsNearlyZero(TotalWeight))
+	if (!FMath::IsNearlyZero(TotalWeight) && !FMath::IsNearlyZero(StretchFadeAlpha))
 	{
 		// Get all child local bone transforms
 		const TArray<FTransform> AllChildrenInputLocalTransforms = TargetSkeleton.GetLocalTransformsOfMultipleBones(AllChildrenWithinChain, InOutTargetGlobalPose);
 
-		const double BlendAngle = TotalAngle * BlendAlpha;
+		const double BlendAngle = TotalAngle * BlendAlpha * StretchFadeAlpha;
 		const FQuat Rotation(TargetChainAxisNorm, BlendAngle / TotalWeight);
 
 		// rotate the base of the chain to match the pole vectors
@@ -237,13 +269,6 @@ FVector FPoleVectorChainCache::GetIntersectDelta(
 	}
 
 	return TotalDelta;
-}
-
-FVector FPoleVectorChainCache::GetChainAxisNormalized(const TArray<FTransform>& GlobalPose) const
-{
-	const FVector ChainOrigin = GlobalPose[ChainStartIdx].GetLocation();
-	const FVector ChainAxis = GlobalPose[ChainEndIdx].GetLocation() - ChainOrigin;
-	return ChainAxis.GetSafeNormal();
 }
 
 }

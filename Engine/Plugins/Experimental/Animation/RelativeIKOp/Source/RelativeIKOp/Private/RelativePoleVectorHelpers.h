@@ -61,9 +61,13 @@ struct FPoleVectorChainCache
 
 	// Rotate the chain about its root->end axis to push pole bodies out of the intersect volumes.
 	// IntersectBodySkelIdx and IntersectVolumes are indexed by intersect body.
-	// FadeStartAngleDeg/FadeEndAngleDeg fade out a pole body's contribution to the rotation as its
-	// required angle grows -- large angles both look visually jarring and sit close to the atan2
-	// branch cut, where noise in the intersection direction can make the angle jump.
+	// FadeStartAngleDeg/FadeEndAngleDeg compress a pole body's required rotation angle as it grows --
+	// large angles both look visually jarring and sit close to the atan2 branch cut, where noise in
+	// the intersection direction can make the angle jump.
+	// StretchFadeStartRatio/StretchFadeEndRatio fade the whole chain's rotation toward zero as it
+	// approaches full extension (CurrentChainLength/MaxChainLength -> 1.0): a nearly-straight limb has
+	// ~zero leverage to move its elbow/knee via axis rotation, and the pole direction itself becomes
+	// numerically ill-defined right as the chain straightens -- a second, independent noise source.
 	// OutDebugPoleTfms: (radius, sphere transform) per pole body; pass nullptr to skip debug collection
 	void ApplyIntersectRotation(
 		double BlendAlpha,
@@ -73,6 +77,8 @@ struct FPoleVectorChainCache
 		const FRelativeNodeVolumesContainer& IntersectVolumes,
 		double FadeStartAngleDeg,
 		double FadeEndAngleDeg,
+		double StretchFadeStartRatio,
+		double StretchFadeEndRatio,
 		TArray<FTransform>& InOutTargetGlobalPose,
 		TArray<TTuple<float,FTransform>>* OutDebugPoleTfms) const;
 
@@ -84,10 +90,12 @@ private:
 		const FRelativeNodeVolumesContainer& IntersectVolumes,
 		const TArray<FTransform>& TargetGlobalPose) const;
 
-	FVector GetChainAxisNormalized(const TArray<FTransform>& GlobalPose) const;
-
 	int32 ChainStartIdx = INDEX_NONE;
 	int32 ChainEndIdx = INDEX_NONE;
+
+	// Rest-pose (unstretched) sum of segment lengths along the chain; used at runtime to measure how
+	// close to fully extended the chain currently is. Pose-invariant (rigid bones), so computed once here.
+	double MaxChainLength = 0.0;
 
 	TArray<FPoleBodyCache> PoleBodies;
 

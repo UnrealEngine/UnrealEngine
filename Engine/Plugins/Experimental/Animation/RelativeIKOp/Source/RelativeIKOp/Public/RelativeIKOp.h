@@ -318,18 +318,33 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vectors", meta=(ReinitializeOnEdit,TitleProperty="BodyName"))
 	TArray<FIKRelativePoleVectorSettings> PoleVectorSettings;
 
-	// Required rotation angle (degrees) at/below which pole-vector push-out is applied at full strength.
+	// Required rotation angle (degrees) at/below which pole-vector push-out uses the angle as-is.
 	// Large angles mean the escape direction is nearly opposite the limb's current pole direction, which
 	// both makes the resulting rotation visually large and sits close to the atan2 branch cut, where small
 	// per-frame changes in intersection direction can make the computed angle jump/noise.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vectors", meta=(ClampMin="0.0", ClampMax="180.0"))
 	float PoleVectorFadeStartAngle = 90.0f;
 
-	// Required rotation angle (degrees) at/above which pole-vector push-out is fully faded out (0 contribution).
-	// Keep below 180 so the fade reaches zero before the unstable angle wraparound point.
+	// Angle (degrees) that PoleVectorFadeStartAngle..180 compresses onto: angles beyond the start
+	// threshold still get a bounded, safe rotation (not zeroed out), saturating here instead of growing
+	// toward the unstable 180 wraparound point.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vectors", meta=(ClampMin="0.0", ClampMax="180.0"))
 	float PoleVectorFadeEndAngle = 165.0f;
-	
+
+	// Chain stretch ratio (current end-to-end distance / rest-pose rigid-bone reach) at/below which
+	// pole-vector push-out is applied at full strength. Can exceed 1.0 if an earlier retarget op (e.g.
+	// Stretch Chain) lengthens this chain's bones past rest length to compensate for source/target
+	// proportion differences -- 1.0 is not a hard ceiling here.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vectors", meta=(ClampMin="0.0", ClampMax="2.0"))
+	float PoleVectorStretchFadeStartRatio = 0.9f;
+
+	// Chain stretch ratio at/above which pole-vector push-out is fully faded out (0 contribution). A
+	// nearly-straight (or stretched past rest length) limb has ~zero (or negative) rotational leverage,
+	// and the pole direction itself becomes numerically ill-defined right as the chain approaches full
+	// extension -- unlike the angle fade above, there's no useful bounded correction to preserve here.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vectors", meta=(ClampMin="0.0", ClampMax="2.0"))
+	float PoleVectorStretchFadeEndRatio = 1.2f;
+
 	// TODO: Should all of this be editoronly?
 	// Draw source and target body pair relationships for current animation
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
