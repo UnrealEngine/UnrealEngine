@@ -9,6 +9,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Player.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "GameFramework/CheatManager.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
@@ -25,6 +26,7 @@
 #include "LiveDebugViewLog.h"
 #include "LiveDebugViewReplicator.h"
 #include "LiveDebugViewSendScheduler.h"
+#include "LiveDebugViewShapeComponent.h"
 #include "Misc/App.h"
 #include "Misc/Parse.h"
 #include "Misc/StringOutputDevice.h"
@@ -1544,6 +1546,7 @@ void ULiveDebugViewSubsystem::Deinitialize()
 		UDebugDrawService::Unregister(DebugDrawHandle);
 		DebugDrawHandle.Reset();
 	}
+	DestroyShapeActor();
 	Views.Reset();
 	Trackers.Reset();
 	EntryKeys.Reset();
@@ -1615,24 +1618,81 @@ void ULiveDebugViewSubsystem::Tick(float DeltaTime)
 	// client worlds draw through replication, the same path a separate server uses.
 	if (HasLocalPlayer())
 	{
-		for (const TSharedRef<FActiveView>& View : Views)
+		DrawWorldShapes();
+	}
+	else if (HasShapeComponentShapes())
+	{
+		UpdateShapeComponent({});
+	}
+}
+
+void ULiveDebugViewSubsystem::DrawWorldShapes()
+{
+	using namespace UE::LiveDebugView;
+
+	TArray<FShape> Shapes;
+	for (const TSharedRef<FActiveView>& View : Views)
+	{
+		if (IsVisibleLocally(View->Key))
 		{
-			if (IsVisibleLocally(View->Key))
-			{
-				UE::LiveDebugView::DrawShapes(*GetWorld(), View->Result);
-			}
-		}
-		for (const TPair<FString, UE::LiveDebugView::FViewResult>& Replicated : ReplicatedResults)
-		{
-			UE::LiveDebugView::DrawShapes(*GetWorld(), Replicated.Value);
+			Shapes.Append(View->Result.Shapes);
 		}
 	}
+	for (const TPair<FString, FViewResult>& Replicated : ReplicatedResults)
+	{
+		Shapes.Append(Replicated.Value.Shapes);
+	}
+	UpdateShapeComponent(MoveTemp(Shapes));
+}
+
+void ULiveDebugViewSubsystem::UpdateShapeComponent(TArray<UE::LiveDebugView::FShape>&& Shapes)
+{
+	if (!IsValid(ShapeComponent))
+	{
+		if (Shapes.IsEmpty())
+		{
+			return;
+		}
+
+		FActorSpawnParameters SpawnParameters;
+		SpawnParameters.ObjectFlags |= RF_Transient;
+		SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+#if WITH_EDITOR
+		SpawnParameters.bHideFromSceneOutliner = true;
+#endif
+		ShapeActor = GetWorld()->SpawnActor<AActor>(SpawnParameters);
+		if (ShapeActor == nullptr)
+		{
+			return;
+		}
+		ShapeComponent = NewObject<ULiveDebugViewShapeComponent>(ShapeActor, TEXT("Shapes"));
+		ShapeActor->SetRootComponent(ShapeComponent);
+		ShapeComponent->RegisterComponent();
+	}
+	ShapeComponent->SetShapes(MoveTemp(Shapes));
+}
+
+bool ULiveDebugViewSubsystem::HasShapeComponentShapes() const
+{
+	return IsValid(ShapeComponent) && ShapeComponent->HasShapes();
+}
+
+void ULiveDebugViewSubsystem::DestroyShapeActor()
+{
+	const UWorld* World = GetWorld();
+	if (IsValid(ShapeActor) && World != nullptr && !World->bIsTearingDown)
+	{
+		ShapeActor->Destroy();
+	}
+	ShapeActor = nullptr;
+	ShapeComponent = nullptr;
 }
 
 bool ULiveDebugViewSubsystem::IsTickable() const
 {
+	// HasShapeComponentShapes: one more tick clears what the component draws once the last view is gone.
 	return !Views.IsEmpty() || !Trackers.IsEmpty() || !Replicators.IsEmpty() || !RequestedViewers.IsEmpty() || !ReplicatedResults.IsEmpty()
-		|| !CompletedResponses.IsEmpty() || WantsAutoConnect();
+		|| !CompletedResponses.IsEmpty() || WantsAutoConnect() || HasShapeComponentShapes();
 }
 
 bool ULiveDebugViewSubsystem::IsTickableWhenPaused() const

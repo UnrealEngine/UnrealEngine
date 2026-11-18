@@ -29,7 +29,7 @@ Where views are evaluated (every reply has a `mode` field):
 - Dev/test servers run console commands sent by connected clients (engine `ServerExec`), so a server ignores a remote `LiveDebugView.Run` unless launched with `-LiveDebugViewAllowServerConsole`. Forwarded tools don't need it.
 - Busy limit: at most 4 forwarded requests in flight per player; extra ones get a `busy` error.
 - If a connect times out, the client asks again with back-off (10 s, doubling to 60 s); `not_forwarded_because` says when.
-- Requires **Development** builds (Test compiles out debug drawing; tables still draw).
+- Development and Test builds (not Shipping). Shapes draw through a debug scene proxy, so they show in Test too; a point is a sphere whose `size` is its radius in cm.
 - Ports: one per process; client 6566 (server 6565 if you start one there).
 - Bandwidth: each view has one payload in flight (client acks); sends pause while the connection is saturated and use at most `LiveDebugView.ConnectionShare` (0.25) of its net speed, capped by `LiveDebugView.MaxBytesPerSecondPerViewer` (32 KB/s). Fast-changing views show slightly older data rather than backing up. Shapes keep drawing while the game is paused (evaluation pauses).
 - Shared views and trackers (added on the server itself) that use `$Viewer` are evaluated for each connected player, so each sees results relative to their own pawn. A shared tracker's per-player stats start when that player connects; `get_stats` on the server reports the first player's.

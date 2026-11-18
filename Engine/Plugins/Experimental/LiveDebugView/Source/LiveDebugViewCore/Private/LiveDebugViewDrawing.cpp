@@ -3,7 +3,7 @@
 #include "LiveDebugViewDrawing.h"
 
 #include "CanvasItem.h"
-#include "DrawDebugHelpers.h"
+#include "DebugRenderSceneProxy.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -17,6 +17,16 @@ namespace Private
 constexpr float ScreenMargin = 20.0f;
 constexpr float CellPadding = 10.0f;
 constexpr EScreenAnchor ErrorOnlyAnchor = EScreenAnchor::TopRight;
+
+float ArrowHeadSize(const FShape& Shape)
+{
+	return FMath::Clamp(static_cast<float>(FVector::Dist(Shape.A, Shape.B)) * 0.1f, 20.0f, 80.0f);
+}
+
+FQuat ShapeRotation(const FShape& Shape)
+{
+	return FRotator(Shape.B.X, Shape.B.Y, Shape.B.Z).Quaternion();
+}
 
 /** One line of text; clipped at the canvas edge rather than wrapped, since layout measures it unwrapped. */
 void DrawShadowedText(UCanvas& Canvas, const UFont& Font, const FString& Text, float X, float Y, const FColor& Color)
@@ -237,45 +247,72 @@ void DrawResultOnCanvas(UCanvas& Canvas, const UFont& Font, float LineHeight, TM
 
 } // namespace Private
 
-void DrawShapes(const UWorld& InWorld, const FViewResult& Result)
+void AddShapesToSceneProxy(TConstArrayView<FShape> Shapes, FDebugRenderSceneProxy& SceneProxy)
 {
-	const UWorld* World = &InWorld;
-	for (const FShape& Shape : Result.Shapes)
+	using EDrawType = FDebugRenderSceneProxy::EDrawType;
+
+	for (const FShape& Shape : Shapes)
 	{
 		switch (Shape.Type)
 		{
 		case EShapeType::Line:
-			DrawDebugLine(World, Shape.A, Shape.B, Shape.Color, false, -1.0f, 0, Shape.Thickness);
+			SceneProxy.Lines.Emplace(Shape.A, Shape.B, Shape.Color, Shape.Thickness);
 			break;
 		case EShapeType::Arrow:
 		{
-			const float ArrowSize = FMath::Clamp(static_cast<float>(FVector::Dist(Shape.A, Shape.B)) * 0.1f, 20.0f, 80.0f);
-			DrawDebugDirectionalArrow(World, Shape.A, Shape.B, ArrowSize, Shape.Color, false, -1.0f, 0, Shape.Thickness);
+			// The proxy's own arrows ignore thickness, so build the shaft and two fins from lines.
+			SceneProxy.Lines.Emplace(Shape.A, Shape.B, Shape.Color, Shape.Thickness);
+			FVector Direction = (Shape.B - Shape.A).GetSafeNormal();
+			if (Direction.IsZero())
+			{
+				break;
+			}
+			FVector Up = FVector::UpVector;
+			FVector Right = Direction ^ Up;
+			if (!Right.IsNormalized())
+			{
+				Direction.FindBestAxisVectors(Up, Right);
+			}
+			const FMatrix Axes(Direction, Right, Up, FVector::ZeroVector);
+			const float FinSize = FMath::Sqrt(Private::ArrowHeadSize(Shape));
+			SceneProxy.Lines.Emplace(Shape.B, Shape.B + Axes.TransformPosition(FVector(-FinSize, FinSize, 0.0)), Shape.Color, Shape.Thickness);
+			SceneProxy.Lines.Emplace(Shape.B, Shape.B + Axes.TransformPosition(FVector(-FinSize, -FinSize, 0.0)), Shape.Color, Shape.Thickness);
 			break;
 		}
 		case EShapeType::Sphere:
-			DrawDebugSphere(World, Shape.A, Shape.Radius, 16, Shape.Color, false, -1.0f, 0, Shape.Thickness);
+			SceneProxy.Spheres.Emplace(Shape.Radius, Shape.A, Shape.Color);
 			break;
 		case EShapeType::Cone:
 		{
-			const float HalfAngleRadians = FMath::DegreesToRadians(Shape.HalfAngleDegrees);
-			DrawDebugCone(World, Shape.A, Shape.B, Shape.Length, HalfAngleRadians, HalfAngleRadians, 16, Shape.Color, false, -1.0f, 0, Shape.Thickness);
+			FVector YAxis;
+			FVector ZAxis;
+			const FVector Direction = Shape.B.GetSafeNormal();
+			Direction.FindBestAxisVectors(YAxis, ZAxis);
+			const FMatrix ConeToWorld = FScaleMatrix(FVector(Shape.Length)) * FMatrix(Direction, YAxis, ZAxis, Shape.A);
+			SceneProxy.Cones.Emplace(ConeToWorld, Shape.HalfAngleDegrees, Shape.HalfAngleDegrees, FLinearColor(Shape.Color), EDrawType::Invalid, Shape.Thickness);
 			break;
 		}
 		case EShapeType::Circle:
-			DrawDebugCircle(World, Shape.A, Shape.Radius, 64, Shape.Color, false, -1.0f, 0, Shape.Thickness, FVector(1.0, 0.0, 0.0), FVector(0.0, 1.0, 0.0), false);
+			// Circles lie in the XY plane.
+			SceneProxy.Circles.Emplace(Shape.A, FVector::UpVector, Shape.Radius, Shape.Color, EDrawType::Invalid, Shape.Thickness);
 			break;
 		case EShapeType::Capsule:
-			DrawDebugCapsule(World, Shape.A, Shape.Length, Shape.Radius, FRotator(Shape.B.X, Shape.B.Y, Shape.B.Z).Quaternion(), Shape.Color, false, -1.0f, 0, Shape.Thickness);
+		{
+			// FCapsule starts from the bottom of the capsule; shapes carry its center.
+			const FQuat Rotation = Private::ShapeRotation(Shape);
+			const FVector ZAxis = Rotation.GetAxisZ();
+			SceneProxy.Capsules.Emplace(Shape.A - ZAxis * Shape.Length, Shape.Radius, Rotation.GetAxisX(), Rotation.GetAxisY(), ZAxis, Shape.Length,
+				FLinearColor(Shape.Color), EDrawType::Invalid, Shape.Thickness);
 			break;
+		}
 		case EShapeType::Box:
-			DrawDebugBox(World, Shape.A, Shape.Extent, FRotator(Shape.B.X, Shape.B.Y, Shape.B.Z).Quaternion(), Shape.Color, false, -1.0f, 0, Shape.Thickness);
+			SceneProxy.Boxes.Emplace(FBox(-Shape.Extent, Shape.Extent), Shape.Color, FTransform(Private::ShapeRotation(Shape), Shape.A), EDrawType::Invalid, Shape.Thickness);
 			break;
 		case EShapeType::Point:
-			DrawDebugPoint(World, Shape.A, Shape.Radius, Shape.Color, false, -1.0f, 0);
+			// The proxy has no screen-space point, so a point is a sphere whose size is its radius in cm.
+			SceneProxy.Spheres.Emplace(Shape.Radius, Shape.A, Shape.Color);
 			break;
 		default:
-			// Text is drawn on the canvas by DrawResultsOnCanvas.
 			break;
 		}
 	}
@@ -304,19 +341,6 @@ void DrawResultsOnCanvas(UCanvas& Canvas, TConstArrayView<const FViewResult*> Re
 			Private::DrawResultOnCanvas(Canvas, *Font, LineHeight, AnchorOffsets, *Result);
 		}
 	}
-
-#if !UE_ENABLE_DEBUG_DRAWING
-	// DrawDebug* helpers are compiled out here (e.g. Test builds), so say why lines and shapes are missing.
-	const bool bHasWorldShapes = Results.ContainsByPredicate([](const FViewResult* Result)
-	{
-		return Result != nullptr && Result->Shapes.ContainsByPredicate([](const FShape& Shape) { return Shape.Type != EShapeType::Text; });
-	});
-	if (bHasWorldShapes)
-	{
-		const float Y = Canvas.ClipY - Private::ScreenMargin - LineHeight;
-		Private::DrawShadowedText(Canvas, *Font, TEXT("Live Debug View: world shapes aren't drawn in this build (debug drawing is compiled out); tables and labels still are."), Private::ScreenMargin, Y, FColor::Yellow);
-	}
-#endif
 }
 
 } // namespace UE::LiveDebugView

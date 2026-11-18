@@ -326,8 +326,10 @@ drawn.
 
 When the world has a local player (standalone, PIE, a listen-server host, or a client), `Tick` draws:
 
-- **World shapes.** `DrawShapes` (`LiveDebugViewDrawing.cpp`) calls the engine's `DrawDebugLine`,
-  `DrawDebugSphere`, `DrawDebugCone` and so on, for one frame, every frame.
+- **World shapes.** Each frame the subsystem hands its visible shapes to a `ULiveDebugViewShapeComponent` on a
+  transient local actor. `AddShapesToSceneProxy` (`LiveDebugViewDrawing.cpp`) turns them into an
+  `FDebugRenderSceneProxy`, the way the gameplay debugger draws, rebuilt only when the shapes change. Unlike
+  `DrawDebug*`, that also renders in Test builds.
 - **Tables and labels.** `DrawCanvas` is registered with `UDebugDrawService` on the `Game` channel and calls
   `DrawResultsOnCanvas`, which stacks tables at their screen anchors and projects text labels.
 
@@ -402,8 +404,8 @@ else's stats.
 ## 9. What it costs when nobody is using it
 
 - **Shipping:** the plugin is not built (denied in Shipping). It's Development/Test only, Win64 and Linux only, and
-  off by default: a project enables it and `LiveDebugViewMcp`, both Optional, in its `.uproject`. Test builds compile
-  out the engine's debug drawing, so only tables draw there.
+  off by default: a project enables it and `LiveDebugViewMcp`, both Optional, in its `.uproject`. Shapes and tables draw
+  in Test builds as well as Development.
 - **Development/Test:** the subsystem doesn't tick until a view or tracker is added, a client connects, or (on a
   client) its MCP server is running, which makes it ask the server for a replicator. No replicators exist until a
   player with cheats connects. The tools are only reachable while the MCP server runs

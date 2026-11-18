@@ -11,10 +11,12 @@
 
 #include "LiveDebugViewSubsystem.generated.h"
 
+class AActor;
 class ALiveDebugViewReplicator;
 class APlayerController;
 class FJsonObject;
 class UCanvas;
+class ULiveDebugViewShapeComponent;
 
 /**
  * Live debug views and trackers for one world: lifecycle, ownership, request dispatch and replication to remote viewers.
@@ -228,6 +230,14 @@ private:
 	void DrawCanvas(UCanvas* Canvas, APlayerController* PlayerController);
 	bool HasLocalPlayer() const;
 
+	/** Hands this frame's local and replicated world shapes to the shape component. */
+	void DrawWorldShapes();
+
+	/** Hands the shapes to the shape component, spawning its actor on first use; empty clears what it draws. */
+	void UpdateShapeComponent(TArray<UE::LiveDebugView::FShape>&& Shapes);
+	bool HasShapeComponentShapes() const;
+	void DestroyShapeActor();
+
 	/** Client: true while an agent transport is serving or LiveDebugView.AutoConnect is on. */
 	bool WantsAutoConnect() const;
 	void PruneCompletedResponses();
@@ -258,6 +268,13 @@ private:
 	TArray<TObjectPtr<ALiveDebugViewReplicator>> Replicators;
 
 	TMap<FString, UE::LiveDebugView::FViewResult> ReplicatedResults;
+
+	/** Local actor holding ShapeComponent, spawned when shapes are first drawn. */
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> ShapeActor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULiveDebugViewShapeComponent> ShapeComponent;
 
 	/** Owners of private views and trackers, by key; replicated only to them, with them as $Viewer. */
 	TMap<FString, TWeakObjectPtr<APlayerController>> PrivateOwners;

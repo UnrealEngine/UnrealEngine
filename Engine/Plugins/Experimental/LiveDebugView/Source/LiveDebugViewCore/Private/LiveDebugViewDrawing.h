@@ -5,14 +5,14 @@
 #include "Containers/ArrayView.h"
 #include "LiveDebugViewResult.h"
 
+class FDebugRenderSceneProxy;
 class UCanvas;
-class UWorld;
 
 namespace UE::LiveDebugView
 {
 
-/** Draws a result's world shapes for this frame. Text shapes are drawn by DrawResultsOnCanvas. */
-void DrawShapes(const UWorld& World, const FViewResult& Result);
+/** Adds world shapes to a debug scene proxy, which also draws in Test builds. Skips text shapes (see DrawResultsOnCanvas). */
+void AddShapesToSceneProxy(TConstArrayView<FShape> Shapes, FDebugRenderSceneProxy& SceneProxy);
 
 /** Draws the results' text labels and tables on a debug canvas, stacking tables per screen anchor. Skips nulls. */
 void DrawResultsOnCanvas(UCanvas& Canvas, TConstArrayView<const FViewResult*> Results);
