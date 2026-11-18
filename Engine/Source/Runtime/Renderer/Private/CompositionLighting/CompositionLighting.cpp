@@ -34,7 +34,7 @@ static TAutoConsoleVariable<int32> CVarGTAODownsample(
 	0,
 	TEXT("Perform GTAO at Halfres \n ")
 	TEXT("0: Off \n ")
-	TEXT("1: On (default)\n "),
+	TEXT("1: On\n "),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static TAutoConsoleVariable<int32> CVarGTAOTemporalFilter(

@@ -256,7 +256,7 @@ struct FGaussianSumBloomSettings
 
 	/**
 	 * minimum brightness the bloom starts having effect
-	 * -1:all pixels affect bloom equally (physically correct, faster as a threshold pass is omitted), 0:all pixels affect bloom brights more, 1(default), >1 brighter
+	 * -1(default):all pixels affect bloom equally (physically correct, faster as a threshold pass is omitted), 0:all pixels affect bloom brights more, >1 brighter
 	 */
 	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Bloom|Gaussian", meta=(ClampMin = "-1.0", UIMax = "8.0", DisplayName = "Threshold"))
 	float Threshold;
@@ -429,7 +429,7 @@ struct FLensBloomSettings
 {
 	GENERATED_USTRUCT_BODY()
 	
-	/** Multiplier for all bloom contributions >=0: off, 1(default), >1 brighter */
+	/** Multiplier for all bloom contributions >=0: off, 0.675(default), >1 brighter */
 	UPROPERTY(Interp, BlueprintReadWrite, Category="Lens|Bloom", meta=(ClampMin = "0.0", UIMax = "8.0", DisplayName = "Intensity"))
 	float Intensity;
 
@@ -1628,7 +1628,7 @@ struct FPostProcessSettings
 	UPROPERTY(interp, BlueprintReadWrite, Category = "Lens|Chromatic Aberration", meta = (UIMin = "0.0", UIMax = "1.0", editcondition = "bOverride_ChromaticAberrationStartOffset", DisplayName = "Start Offset"))
 	float ChromaticAberrationStartOffset;
 
-	/** Multiplier for all bloom contributions >=0: off, 1(default), >1 brighter */
+	/** Multiplier for all bloom contributions >=0: off, 0.675(default), >1 brighter */
 	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Bloom", meta=(ClampMin = "0.0", UIMax = "8.0", editcondition = "bOverride_BloomIntensity", DisplayName = "Intensity"))
 	float BloomIntensity;
 	
@@ -1638,7 +1638,7 @@ struct FPostProcessSettings
 
 	/**
 	 * minimum brightness the bloom starts having effect
-	 * -1:all pixels affect bloom equally (physically correct, faster as a threshold pass is omitted), 0:all pixels affect bloom brights more, 1(default), >1 brighter
+	 * -1(default):all pixels affect bloom equally (physically correct, faster as a threshold pass is omitted), 0:all pixels affect bloom brights more, >1 brighter
 	 */
 	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Bloom|Gaussian", meta=(ClampMin = "-1.0", UIMax = "8.0", editcondition = "bOverride_BloomThreshold", DisplayName = "Threshold"))
 	float BloomThreshold;

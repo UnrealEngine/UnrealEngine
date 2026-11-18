@@ -4025,7 +4025,7 @@ static TAutoConsoleVariable<int32> CVarMobileEnabledShadingModelsMask(
 static TAutoConsoleVariable<int32> CVarMobileForwardEnableLocalLights(
 	TEXT("r.Mobile.Forward.EnableLocalLights"),
 	1,
-	TEXT("0: Local Lights Disabled (default)\n"
+	TEXT("0: Local Lights Disabled\n"
 		"1: Local Lights Enabled\n"),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
@@ -4119,7 +4119,7 @@ static TAutoConsoleVariable<int32> CVarMotionBlurQuality(
 	TEXT("r.MotionBlurQuality"),
 	4,
 	TEXT("Defines the motion blur method which allows to adjust for quality or performance.\n"
-		 " 0:off, 1:low, 2:medium, 3:high (default), 4: very high"),
+		 " 0:off, 1:low, 2:medium, 3:high, 4: very high"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarFullscreenMode(
@@ -4310,8 +4310,7 @@ static TAutoConsoleVariable<int32> CVarNetMontageDebug(
 static TAutoConsoleVariable<int32> CVarRenderTargetPoolMin(
 	TEXT("r.RenderTargetPoolMin"),
 	400,
-	TEXT("If the render target pool size (in MB) is below this number there is no deallocation of rendertargets"
-		 "Default is 200 MB."),
+	TEXT("If the render target pool size (in MB) is below this number there is no deallocation of rendertargets."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarIdleWhenNotForeground(
@@ -4504,8 +4503,8 @@ static TAutoConsoleVariable<int32> CVarEyeAdaptationQuality(
 	2,
 	TEXT("Defines the eye adaptation quality which allows to adjust for quality or performance.\n"
 		 "<=0: off (fastest)\n"
-		 "  1: low quality (e.g. non histogram based, not yet implemented)\n"
-		 "  2: normal quality (default)\n"
+		 "  1: low quality (non histogram based: Auto Exposure Basic replaces every Metering Mode except Manual, unless r.EyeAdaptation.MethodOverride sets another method)\n"
+		 "  2: normal quality\n"
 		 "  3: high quality (e.g. screen position localized, not yet implemented)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
