@@ -229,6 +229,9 @@ FContext::~FContext()
 
 void* FContext::PushStackStart(void* TransactionStackStart)
 {
+	// Normalize stack boundaries under ASan.
+	TransactionStackStart = ToRealStackAddress(TransactionStackStart);
+
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 	AUTORTFM_ASSERT(Stack.Contains(TransactionStackStart));
 	AUTORTFM_ASSERT(CurrentStackStart == nullptr || TransactionStackStart <= CurrentStackStart);

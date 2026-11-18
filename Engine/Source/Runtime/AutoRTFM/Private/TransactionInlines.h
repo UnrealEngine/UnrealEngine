@@ -34,6 +34,25 @@
 namespace AutoRTFM
 {
 
+// ASan moves address-taken locals onto a fake stack.
+// This maps them back to their real address.
+UE_AUTORTFM_FORCEINLINE void* ToRealStackAddress(void* Address)
+{
+#if AUTORTFM_CHECK_ASAN_FAKE_STACKS
+	if (void* FakeStack = __asan_get_current_fake_stack())
+	{
+		void* Beg = nullptr;
+		void* End = nullptr;
+		if (void* RealAddress = __asan_addr_is_in_fake_stack(FakeStack, Address, &Beg, &End))
+		{
+			return RealAddress;
+		}
+	}
+#endif  // AUTORTFM_CHECK_ASAN_FAKE_STACKS
+
+	return Address;
+}
+
 UE_AUTORTFM_FORCEINLINE bool FTransaction::IsOnStack(const void* LogicalAddress) const
 {
 	if (StackRange.Contains(LogicalAddress))
@@ -42,12 +61,9 @@ UE_AUTORTFM_FORCEINLINE bool FTransaction::IsOnStack(const void* LogicalAddress)
 	}
 
 #if AUTORTFM_CHECK_ASAN_FAKE_STACKS
-	if (void* FakeStack = __asan_get_current_fake_stack())
+	if (void* RealLogicalAddress = ToRealStackAddress(const_cast<void*>(LogicalAddress)))
 	{
-		void* Beg = nullptr;
-		void* End = nullptr;
-		void* RealAddress = __asan_addr_is_in_fake_stack(FakeStack, const_cast<void*>(LogicalAddress), &Beg, &End);
-		return RealAddress && StackRange.Contains(RealAddress);
+		return StackRange.Contains(RealLogicalAddress);
 	}
 #endif  // AUTORTFM_CHECK_ASAN_FAKE_STACKS
 
