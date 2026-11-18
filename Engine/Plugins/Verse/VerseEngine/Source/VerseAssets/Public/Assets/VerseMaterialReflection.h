@@ -8,6 +8,7 @@
 
 #include "Assets/VersePropertyReflection.h"
 
+class IMaterial;
 class UMaterialInstanceDynamic;
 class UClass;
 class FProperty;
@@ -91,6 +92,9 @@ namespace MaterialReflection
 	 * parameter's current alpha in Material.
 	 */
 	VERSEASSETS_API void ConditionallySetColorAlphaFromMaterial(UMaterialInstanceDynamic* Material, bool bMaterialPreservesColorAlpha, FName ParameterName, FLinearColor& InOutColor);
+
+	/** The flavor above for callers that hold the runtime material rather than a UMaterialInstanceDynamic; InOutColor's alpha is left as-is when Material has no such parameter. */
+	VERSEASSETS_API void ConditionallySetColorAlphaFromMaterial(const IMaterial* Material, bool bMaterialPreservesColorAlpha, FName ParameterName, FLinearColor& InOutColor);
 }
 
 }
