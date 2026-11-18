@@ -504,8 +504,8 @@ namespace uba
 		ProcessStartInfoHolder info;
 		info.applicationStr = TC("tool");
 		info.workingDirStr.assign(5000, 'w');
-		StackBinaryWriter<4096> small;
-		CHECK_TRUE(!info.TryWrite(small, {}, 64) && small.GetPosition() == 0);
+		StackBinaryWriter<4096> tooSmall;
+		CHECK_TRUE(!info.TryWrite(tooSmall, {}, 64) && tooSmall.GetPosition() == 0);
 		StackBinaryWriter<16384> writer;
 		CHECK_TRUE(info.TryWrite(writer, {}, 64));
 		BinaryReader reader(writer.GetData(), 0, writer.GetPosition());
@@ -817,6 +817,18 @@ namespace uba
 			u64* mem = (u64*)block.Allocate(8, 1, TC("Foo"));
 			*mem = 0x1234;
 			block.Free(mem);
+		}
+
+		{
+			// Reinitializing a block must start allocating from the beginning again
+			MemoryBlock block(TC("TestMemoryBlockReinit"), 1024 * 1024);
+			block.Allocate(768 * 1024, 1, TC("Foo"));
+			block.Deinit();
+			CHECK_TRUE(block.Init(1024 * 1024));
+			CHECK_TRUE(block.writtenSize == 0);
+			u64* mem = (u64*)block.Allocate(768 * 1024, 1, TC("Foo"));
+			CHECK_TRUE((u8*)mem == block.memory);
+			*mem = 0x1234;
 		}
 
 		if (GetHugePageCount())

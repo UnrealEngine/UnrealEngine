@@ -49,11 +49,11 @@ namespace uba
 			StringBufferBase& self = assigned;
 			assigned = self;
 			CHECK_TRUE(assigned.Equals(value));
-			StringBuffer<2> small(copy);
-			CHECK_TRUE(small.Equals(value));
-			StringBufferBase& base = small;
+			StringBuffer<2> tiny(copy);
+			CHECK_TRUE(tiny.Equals(value));
+			StringBufferBase& base = tiny;
 			base.Append(TCV("!"));
-			CHECK_TRUE(small.count == copy.count + 1 && copy.Equals(value));
+			CHECK_TRUE(tiny.count == copy.count + 1 && copy.Equals(value));
 		}
 		return true;
 	}
@@ -130,8 +130,8 @@ namespace uba
 		writer.Reset();
 		writer.Write7BitEncoded(1000000);
 		BinaryReader malformed(writer.GetData(), 0, writer.GetPosition());
-		StringBuffer<4> small;
-		CHECK_TRUE(!malformed.TryReadString(small) && small.capacity == 4);
+		StringBuffer<4> inlineOnly;
+		CHECK_TRUE(!malformed.TryReadString(inlineOnly) && inlineOnly.capacity == 4);
 		return true;
 	}
 

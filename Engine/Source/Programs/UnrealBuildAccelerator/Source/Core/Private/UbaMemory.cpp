@@ -84,6 +84,8 @@ namespace uba
 			FatalError(9885, "munmap failed to free %llu bytes in %s (%s)", reserveSize, name, strerror(errno));
 		#endif
 		memory = nullptr;
+		writtenSize = 0;
+		committedSize = 0;
 	}
 
 	void* MemoryBlock::Allocate(u64 bytes, u64 alignment, const tchar* hint)

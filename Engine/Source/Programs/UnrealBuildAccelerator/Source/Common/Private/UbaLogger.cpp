@@ -125,6 +125,7 @@ namespace uba
 		printf(TC("UBA FATAL ERROR %u: %s\n"), code, buffer.data);
 		fflush(stdout);
 		kill(getpid(), SIGKILL);
+		_Exit(int(code)); // SIGKILL to self is ignored when running as pid 1 (e.g. in a container)
 #endif
 	}
 
