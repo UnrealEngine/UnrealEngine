@@ -3045,12 +3045,11 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 			SetupFallbackRayTracingMaterials(LODIndex, bUseStaticRayTracingGeometry, bWillCacheInstance, OutMeshBatches);
 
 			const TArray<FSkelMeshRenderSection>& Sections = RenderData->LODRenderData[LODIndex].RenderSections;
-			const FSkinnedFallbackLODInfo& FallbackLOD = RayTracingFallbackLODs[LODIndex];
 
-			OutMeshBatches.RemoveAll([this, LODIndex, &Sections, &FallbackLOD](const FMeshBatch& MeshBatch)
+			OutMeshBatches.RemoveAll([this, LODIndex, &Sections](const FMeshBatch& MeshBatch)
 			{
 				const int32 SectionIndex = MeshBatch.SegmentIndex;
-				return Sections[SectionIndex].bDisabled || MeshObject->IsMaterialHidden(LODIndex, FallbackLOD.Sections[SectionIndex].MaterialIndex);
+				return Sections[SectionIndex].bDisabled || MeshObject->IsSectionHidden(LODIndex, SectionIndex);
 			});
 		});
 		return;
@@ -3249,6 +3248,15 @@ void FSkinnedSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances
 		StaticRayTracingGeometry = &RenderData->LODRenderData[LODIndex].StaticRayTracingGeometry;
 
 		SetupFallbackRayTracingMaterials(LODIndex, /*bUseStaticRayTracingGeometry*/ true, /*bWillCacheInstance*/ true, RayTracingMaterials);
+
+		const TArray<FSkelMeshRenderSection>& Sections = RenderData->LODRenderData[LODIndex].RenderSections;
+
+		// The static geometry LOD indexes render data, which can have more LODs than the mesh object; IsSectionHidden handles that.
+		RayTracingMaterials.RemoveAll([this, LODIndex, &Sections](const FMeshBatch& MeshBatch)
+		{
+			const int32 SectionIndex = MeshBatch.SegmentIndex;
+			return Sections[SectionIndex].bDisabled || MeshObject->IsSectionHidden(LODIndex, SectionIndex);
+		});
 	}
 
 	FStaticRayTracingInstancesLOD& StaticRayTracingInstancesLOD = OutRayTracingInstances.LODs.AddDefaulted_GetRef();
