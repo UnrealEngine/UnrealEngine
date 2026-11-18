@@ -266,7 +266,8 @@ FSkeletalMeshObject* FSkinnedMeshSceneProxyDesc::CreateMeshObject(const FSkinned
 		}
 		else
 		{
-			delete NaniteMeshObject;
+			NaniteMeshObject->ReleaseResources();
+			BeginCleanup(NaniteMeshObject);
 		}
 	}
 

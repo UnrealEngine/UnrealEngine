@@ -112,16 +112,16 @@ void FFastGeoSkinnedMeshComponentBase::InitializeSceneProxyDescDynamicProperties
 	// Destroy any existing mesh object
 	DestroyMeshObject();
 
-	// Create mesh object
-	MeshObject = CreateMeshObject();
-
 	// Initialize non-serialized properties
 	FSkinnedMeshSceneProxyDesc& SceneProxyDesc = GetSkinnedMeshSceneProxyDesc();
 	SceneProxyDesc.SetOverrideMaterials(OverrideMaterials);
 	SceneProxyDesc.SkinCacheUsage = SkinCacheUsage;
 	SceneProxyDesc.MaterialRelevance = GetMaterialRelevance(GetScene()->GetShaderPlatform());
-	SceneProxyDesc.MeshObject = MeshObject;
 	SceneProxyDesc.MinLODLevel = FSkinnedMeshComponentHelper::ComputeMinLOD(*this);
+
+	// Create mesh object
+	MeshObject = CreateMeshObject();
+	SceneProxyDesc.MeshObject = MeshObject;
 }
 
 FPrimitiveSceneProxy* FFastGeoSkinnedMeshComponentBase::CreateSceneProxy(ESceneProxyCreationError* OutError)
