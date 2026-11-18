@@ -15,6 +15,10 @@
 #include "MeshBuild.h"
 #include "Algo/LevenshteinDistance.h"
 
+#if PLATFORM_APPLE
+#include <mach/vm_types.h>
+#endif
+
 class AActor;
 class ACameraActor;
 class ALight;
