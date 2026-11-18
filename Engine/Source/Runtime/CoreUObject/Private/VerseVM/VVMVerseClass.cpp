@@ -1692,6 +1692,7 @@ static bool PrePopulateVerseFields_Inner(const UVerseClass* VerseClass, UObject*
 {
 	bool bHasFieldAttribute = false;
 	TSet<FProperty*> SetupDestinationProperty;
+	TSet<FProperty*> ReportedBadDestinations;
 	for (FProperty* Property = VerseClass->RefLink; Property; Property = Property->NextRef)
 	{
 		FProperty* FieldProperty = nullptr;
@@ -1724,51 +1725,52 @@ static bool PrePopulateVerseFields_Inner(const UVerseClass* VerseClass, UObject*
 			continue;
 		}
 
-		int32 Num = Property->ArrayDim;
-		for (int32 StaticIndex = 0; StaticIndex < Num; ++StaticIndex)
+		if (FArrayProperty* FieldArrayProperty = CastField<FArrayProperty>(FieldProperty))
 		{
-			// Retrieve the value of the property
-			UObject* Object = nullptr;
-			UClass* ObjectClass = nullptr;
-
-			if (ObjectProperty)
+			FScriptArrayHelper ArrayHelper(FieldArrayProperty, FieldArrayProperty->ContainerPtrToValuePtr<void>(InObject));
+			if (const FObjectPropertyBase* InnerObjectProperty = CastField<FObjectPropertyBase>(FieldArrayProperty->Inner))
 			{
-				const void* PropertyValue = Property->ContainerPtrToValuePtr<void>(InObject, StaticIndex);
-				if (OptionalProperty)
+				const int32 Num = Property->ArrayDim;
+				for (int32 StaticIndex = 0; StaticIndex < Num; ++StaticIndex)
 				{
-					PropertyValue = OptionalProperty->GetValuePointerForReadIfSet(PropertyValue);
-				}
-				Object = PropertyValue ? ObjectProperty->GetObjectPropertyValue(PropertyValue) : nullptr;
-				ObjectClass = ObjectProperty->PropertyClass;
-			}
+					// Retrieve the value of the property
+					UObject* Object = nullptr;
+					UClass* ObjectClass = nullptr;
 
-			if (Object)
-			{
-				if (FArrayProperty* FieldArrayProperty = CastField<FArrayProperty>(FieldProperty))
-				{
-					FScriptArrayHelper ArrayHelper(FieldArrayProperty, FieldArrayProperty->ContainerPtrToValuePtr<void>(InObject));
-					if (const FObjectPropertyBase* InnerObjectProperty = CastField<FObjectPropertyBase>(FieldArrayProperty->Inner))
+					if (ObjectProperty)
 					{
-						// Check for class compatibility
-						if (ObjectClass == InnerObjectProperty->PropertyClass || ObjectClass->IsChildOf(InnerObjectProperty->PropertyClass))
+						const void* PropertyValue = Property->ContainerPtrToValuePtr<void>(InObject, StaticIndex);
+						if (OptionalProperty)
 						{
-							// Clear anything that comes from super classes and rebuild it here once
-							if (!SetupDestinationProperty.Contains(FieldArrayProperty))
+							PropertyValue = OptionalProperty->GetValuePointerForReadIfSet(PropertyValue);
+						}
+						Object = PropertyValue ? ObjectProperty->GetObjectPropertyValue(PropertyValue) : nullptr;
+						ObjectClass = ObjectProperty->PropertyClass;
+					}
+
+					// Check for class compatibility
+					if (ObjectClass == InnerObjectProperty->PropertyClass || ObjectClass->IsChildOf(InnerObjectProperty->PropertyClass))
+					{
+						// Clear anything that comes from super classes and rebuild it here once. This also runs when the source is unset:
+						// the inherited entry is the super class default object's own subobject, and every instance would share it.
+						if (!SetupDestinationProperty.Contains(FieldArrayProperty))
+						{
+							if (ArrayHelper.Num() > 0)
 							{
-								if (ArrayHelper.Num() > 0)
-								{
-									// Clear any values previous values
-									ArrayHelper.EmptyValues(1);
-								}
-
-								if (!FieldArrayProperty->HasAnyPropertyFlags(CPF_ForcePostConstructLink))
-								{
-									UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) need to be setup with CPF_ForcePostConstructLink for it to work", *FieldProperty->GetName(), *VerseClass->GetName());
-								}
-
-								SetupDestinationProperty.Add(FieldArrayProperty);
+								// Clear any values previous values
+								ArrayHelper.EmptyValues(1);
 							}
 
+							if (!FieldArrayProperty->HasAnyPropertyFlags(CPF_ForcePostConstructLink))
+							{
+								UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) need to be setup with CPF_ForcePostConstructLink for it to work", *FieldProperty->GetName(), *VerseClass->GetName());
+							}
+
+							SetupDestinationProperty.Add(FieldArrayProperty);
+						}
+
+						if (Object)
+						{
 							// Inserting at 0 because the RefLink are in reverse order of declaration.
 							ArrayHelper.InsertValues(0);
 							InnerObjectProperty->SetObjectPropertyValue(ArrayHelper.GetRawPtr(0), Object);
@@ -1781,21 +1783,25 @@ static bool PrePopulateVerseFields_Inner(const UVerseClass* VerseClass, UObject*
 								}
 							}
 						}
-						else
-						{
-							UE_LOGF(LogSolGeneratedClass, Error, "The verse field source(%ls) and destination property(%ls) of class(%ls) class type are not compatible", *Property->GetName(), *FieldProperty->GetName(), *VerseClass->GetName());
-						}
 					}
-					else
+					else if (Object)
 					{
-						UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) only works on an array of objects", *FieldProperty->GetName(), *VerseClass->GetName());
+						UE_LOGF(LogSolGeneratedClass, Error, "The verse field source(%ls) and destination property(%ls) of class(%ls) class type are not compatible", *Property->GetName(), *FieldProperty->GetName(), *VerseClass->GetName());
 					}
-				}
-				else
-				{
-					UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) only works on an array of objects", *FieldProperty->GetName(), *VerseClass->GetName());
 				}
 			}
+			else if (!ReportedBadDestinations.Contains(FieldProperty))
+			{
+				// Report a bad destination once, however many sources map to it.
+				ReportedBadDestinations.Add(FieldProperty);
+				UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) only works on an array of objects", *FieldProperty->GetName(), *VerseClass->GetName());
+			}
+		}
+		else if (!ReportedBadDestinations.Contains(FieldProperty))
+		{
+			// Report a bad destination once, however many sources map to it.
+			ReportedBadDestinations.Add(FieldProperty);
+			UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) only works on an array of objects", *FieldProperty->GetName(), *VerseClass->GetName());
 		}
 	}
 

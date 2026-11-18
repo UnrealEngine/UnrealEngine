@@ -8,6 +8,8 @@
 #include "SceneGraphEditorWorkflows.field_override_test_component.gen.h"
 #include "SceneGraphEditorWorkflows.field_override_test_child_entity.gen.h"
 #include "SceneGraphEditorWorkflows.field_override_test_middle_entity.gen.h"
+#include "SceneGraphEditorWorkflows.field_override_test_optional_entity.gen.h"
+#include "SceneGraphEditorWorkflows.field_override_test_unset_entity.gen.h"
 #include "SceneGraphEditorWorkflows.field_override_test_entity.gen.h"
 
 namespace verse
@@ -37,6 +39,20 @@ public:
 	TVal<TNonNullPtr<field_override_test_child_entity>> GrandChild{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 };
 
+class field_override_test_optional_entity : public entity
+{
+	FIELD_OVERRIDE_TEST_OPTIONAL_ENTITY_DEF()
+
+public:
+	TVal<TOptional<TNonNullPtr<entity>>> OptionalChild;
+	TVal<TOptional<TNonNullPtr<field_override_test_component>>> OptionalComponent;
+};
+
+class field_override_test_unset_entity : public field_override_test_optional_entity
+{
+	FIELD_OVERRIDE_TEST_UNSET_ENTITY_DEF()
+};
+
 class field_override_test_entity : public entity
 {
 	FIELD_OVERRIDE_TEST_ENTITY_DEF()
@@ -46,6 +62,7 @@ public:
 	TVal<TNonNullPtr<field_override_test_child_entity>> DefaultChild{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 	TVal<TNonNullPtr<field_override_test_middle_entity>> OverriddenMiddle{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 	TVal<TNonNullPtr<field_override_test_middle_entity>> DefaultMiddle{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+	TVal<TNonNullPtr<field_override_test_optional_entity>> UnsetChild{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 };
 
 } // verse
