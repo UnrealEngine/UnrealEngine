@@ -170,10 +170,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "WidgetAnimationToolset",
-			"Enabled": true
-		},
-		{
 			"Name": "WidgetFinder",
 			"Enabled": true
 		},
