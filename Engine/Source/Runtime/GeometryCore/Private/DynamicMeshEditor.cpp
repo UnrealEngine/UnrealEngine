@@ -2128,6 +2128,17 @@ void FDynamicMeshEditor::AppendMesh(const FDynamicMesh3* AppendMesh,
 			}
 		}
 
+		for (const TPair<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>& FromLabelsPair : AppendMesh->Attributes()->GetTriangleLabelAttributes())
+		{
+			if (FDynamicMeshTriangleLabelAttribute* ToLabels = Mesh->Attributes()->FindTriangleLabelAttribute(FromLabelsPair.Key))
+			{
+				for (const TPair<int32, int32>& MapTID : TriangleMap.GetForwardMap())
+				{
+					ToLabels->SetValue(MapTID.Value, FromLabelsPair.Value->GetValue(MapTID.Key));
+				}
+			}
+		}
+
 		int NumWeightLayers = FMath::Min(Mesh->Attributes()->NumWeightLayers(), AppendMesh->Attributes()->NumWeightLayers());
 		for (int WeightLayerIndex = 0; WeightLayerIndex < NumWeightLayers; WeightLayerIndex++)
 		{
@@ -2447,16 +2458,17 @@ static int AppendTriangleColorAttribute(const FDynamicMesh3* FromMesh, int FromE
 // Utility function for ::AppendTriangles()
 static void AppendTriangleAttributes(const FDynamicMesh3* FromMesh, int FromTriangleID, FDynamicMesh3* ToMesh, int ToTriangleID, FMeshIndexMappings& IndexMaps, FDynamicMeshEditResult& ResultOut)
 {
-	if (FromMesh->HasAttributes() == false || ToMesh->HasAttributes() == false)
+	const FDynamicMeshAttributeSet* FromAttributes = FromMesh->Attributes();
+	FDynamicMeshAttributeSet* ToAttributes = ToMesh->Attributes();
+	if (!FromAttributes || !ToAttributes)
 	{
 		return;
 	}
 
-
-	for (int UVLayerIndex = 0; UVLayerIndex < FMath::Min(FromMesh->Attributes()->NumUVLayers(), ToMesh->Attributes()->NumUVLayers()); UVLayerIndex++)
+	for (int UVLayerIndex = 0; UVLayerIndex < FMath::Min(FromAttributes->NumUVLayers(), ToAttributes->NumUVLayers()); UVLayerIndex++)
 	{
-		const FDynamicMeshUVOverlay* FromUVOverlay = FromMesh->Attributes()->GetUVLayer(UVLayerIndex);
-		FDynamicMeshUVOverlay* ToUVOverlay = ToMesh->Attributes()->GetUVLayer(UVLayerIndex);
+		const FDynamicMeshUVOverlay* FromUVOverlay = FromAttributes->GetUVLayer(UVLayerIndex);
+		FDynamicMeshUVOverlay* ToUVOverlay = ToAttributes->GetUVLayer(UVLayerIndex);
 		if (FromUVOverlay->IsSetTriangle(FromTriangleID))
 		{
 			FIndex3i FromElemTri = FromUVOverlay->GetTriangle(FromTriangleID);
@@ -2472,10 +2484,10 @@ static void AppendTriangleAttributes(const FDynamicMesh3* FromMesh, int FromTria
 	}
 
 
-	for (int NormalLayerIndex = 0; NormalLayerIndex < FMath::Min(FromMesh->Attributes()->NumNormalLayers(), ToMesh->Attributes()->NumNormalLayers()); NormalLayerIndex++)
+	for (int NormalLayerIndex = 0; NormalLayerIndex < FMath::Min(FromAttributes->NumNormalLayers(), ToAttributes->NumNormalLayers()); NormalLayerIndex++)
 	{
-		const FDynamicMeshNormalOverlay* FromNormalOverlay = FromMesh->Attributes()->GetNormalLayer(NormalLayerIndex);
-		FDynamicMeshNormalOverlay* ToNormalOverlay = ToMesh->Attributes()->GetNormalLayer(NormalLayerIndex);
+		const FDynamicMeshNormalOverlay* FromNormalOverlay = FromAttributes->GetNormalLayer(NormalLayerIndex);
+		FDynamicMeshNormalOverlay* ToNormalOverlay = ToAttributes->GetNormalLayer(NormalLayerIndex);
 		if (FromNormalOverlay->IsSetTriangle(FromTriangleID))
 		{
 			FIndex3i FromElemTri = FromNormalOverlay->GetTriangle(FromTriangleID);
@@ -2490,10 +2502,10 @@ static void AppendTriangleAttributes(const FDynamicMesh3* FromMesh, int FromTria
 		}
 	}
 
-	if (FromMesh->Attributes()->HasPrimaryColors() && ToMesh->Attributes()->HasPrimaryColors())
+	if (FromAttributes->HasPrimaryColors() && ToAttributes->HasPrimaryColors())
 	{
-		const FDynamicMeshColorOverlay* FromOverlay = FromMesh->Attributes()->PrimaryColors();
-		FDynamicMeshColorOverlay* ToOverlay = ToMesh->Attributes()->PrimaryColors();
+		const FDynamicMeshColorOverlay* FromOverlay = FromAttributes->PrimaryColors();
+		FDynamicMeshColorOverlay* ToOverlay = ToAttributes->PrimaryColors();
 		if (FromOverlay->IsSetTriangle(FromTriangleID))
 		{
 			FIndex3i FromElemTri = FromOverlay->GetTriangle(FromTriangleID);
@@ -2508,20 +2520,28 @@ static void AppendTriangleAttributes(const FDynamicMesh3* FromMesh, int FromTria
 		}
 	}
 
-	if (FromMesh->Attributes()->HasMaterialID() && ToMesh->Attributes()->HasMaterialID())
+	if (FromAttributes->HasMaterialID() && ToAttributes->HasMaterialID())
 	{
-		const FDynamicMeshMaterialAttribute* FromMaterialIDs = FromMesh->Attributes()->GetMaterialID();
-		FDynamicMeshMaterialAttribute* ToMaterialIDs = ToMesh->Attributes()->GetMaterialID();
+		const FDynamicMeshMaterialAttribute* FromMaterialIDs = FromAttributes->GetMaterialID();
+		FDynamicMeshMaterialAttribute* ToMaterialIDs = ToAttributes->GetMaterialID();
 		ToMaterialIDs->SetValue(ToTriangleID, FromMaterialIDs->GetValue(FromTriangleID));
 	}
 
-	int NumPolygroupLayers = FMath::Min(FromMesh->Attributes()->NumPolygroupLayers(), ToMesh->Attributes()->NumPolygroupLayers());
+	int NumPolygroupLayers = FMath::Min(FromAttributes->NumPolygroupLayers(), ToAttributes->NumPolygroupLayers());
 	for (int PolygroupLayerIndex = 0; PolygroupLayerIndex < NumPolygroupLayers; PolygroupLayerIndex++)
 	{
 		// TODO: remap groups? this will be somewhat expensive...
-		const FDynamicMeshPolygroupAttribute* FromPolygroups = FromMesh->Attributes()->GetPolygroupLayer(PolygroupLayerIndex);
-		FDynamicMeshPolygroupAttribute* ToPolygroups = ToMesh->Attributes()->GetPolygroupLayer(PolygroupLayerIndex);
+		const FDynamicMeshPolygroupAttribute* FromPolygroups = FromAttributes->GetPolygroupLayer(PolygroupLayerIndex);
+		FDynamicMeshPolygroupAttribute* ToPolygroups = ToAttributes->GetPolygroupLayer(PolygroupLayerIndex);
 		ToPolygroups->SetValue(ToTriangleID, FromPolygroups->GetValue(FromTriangleID));
+	}
+
+	for (const TPair<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>& FromLabelsPair : FromAttributes->GetTriangleLabelAttributes())
+	{
+		if (FDynamicMeshTriangleLabelAttribute* ToLabels = ToAttributes->FindTriangleLabelAttribute(FromLabelsPair.Key))
+		{
+			ToLabels->SetValue(ToTriangleID, FromLabelsPair.Value->GetValue(FromTriangleID));
+		}
 	}
 }
 
