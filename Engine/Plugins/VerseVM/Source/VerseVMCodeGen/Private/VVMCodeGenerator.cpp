@@ -946,11 +946,6 @@ public:
 	// definitions found into a flat array for the native thunk and wrap named parameters in optionals as native expects them as such
 	void CompileNativeProcedureWrapper(const uLang::CFunction& Function, VNativeProcedure& NativeProcedure)
 	{
-		if (Function._Signature.GetEffects()[uLang::EEffect::suspends])
-		{
-			Emitter.RequireHeapFrame();
-		}
-
 		TArray<FValueOperand> UnpackedParams;
 		const uLang::TArray<uLang::CDataDefinition*>& Params = Function._Signature.GetParams();
 		for (uint32 i = 0, j = Function._Signature.NumParams(); i != j; ++i)
@@ -988,10 +983,6 @@ public:
 	{
 		const bool bFunctionSuspends = Function._Signature.GetEffects()[uLang::EEffect::suspends];
 		TGuardValue<bool> GuardReturnTrailed(bMustTrailReturn, bFunctionSuspends);
-		if (bFunctionSuspends)
-		{
-			Emitter.RequireHeapFrame();
-		}
 		TGuardValue<const uLang::CCaptureScope*> GuardCaptureScope{CaptureScope, &Function};
 		if (ShouldIncludeInFunctionReport(Function))
 		{

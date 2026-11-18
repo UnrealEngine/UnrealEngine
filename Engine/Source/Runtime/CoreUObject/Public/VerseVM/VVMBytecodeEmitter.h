@@ -276,7 +276,8 @@ private:
 	uint32 NextFailureContextId{0};
 	bool bEnableRegisterAllocation{true};
 
-	// Set for <suspends> functions, and for any other procedure with an instruction that can yield.
+	// Set for any procedure with an instruction that can yield: a <suspends> function that calls another
+	// <suspends> function, and compiler-generated code such as a task body.
 	bool bNeedsHeapFrame{false};
 
 	// An open region of the program with an associated unwind label. Nested regions wrap this label with their own.

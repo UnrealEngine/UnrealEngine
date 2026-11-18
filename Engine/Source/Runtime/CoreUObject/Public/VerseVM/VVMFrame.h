@@ -27,9 +27,11 @@ struct VStackFrame;
 // GC-managed. VFrame cannot contain Registers[] because clang forbids inheriting from a class
 // with a flexible array member.
 //
-// A <suspends> function, or any other procedure that can yield, runs on a VHeapFrame, because a
-// suspended task keeps its frames. Every other procedure runs on a VStackFrame, which is gone once
-// it returns or is unwound. Only a procedure that can yield can call one that can, so:
+// A procedure runs on a VHeapFrame if it has an instruction that can yield, meaning suspend the
+// running task: a call to a <suspends> function, or a task instruction such as EndTask. A suspended
+// task keeps its frames. Every other procedure runs on a VStackFrame, which is gone once it returns
+// or is unwound; that includes a <suspends> function that calls no other. Only a procedure that can
+// yield can call one that can, so:
 // - A VHeapFrame's CallerFrame is null or a VHeapFrame.
 // - A VStackFrame's CallerFrame is null, a VStackFrame or a VHeapFrame.
 //
