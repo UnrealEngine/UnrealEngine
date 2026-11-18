@@ -352,7 +352,13 @@ static void ApplySolveOptions(UMetaHumanPerformance* Performance, const FMetaHum
     const bool bGenerateBlinksBaseline = bUseExistingBaseline ? Performance->bGenerateBlinks : true;
     const bool bDiagnosticsBaseline = bUseExistingBaseline ? !Performance->bSkipDiagnostics : true;
 
-    Performance->SetBodyTracking(ResolveOption(Params, EMetaHumanPerformanceSolveOption::BodyTracking, bBodyTrackingBaseline));
+    // SetBodyTracking re-derives MonocularAnimationPipelineModels from the body tracking state, so it is only called
+    // on a real change: otherwise it would replace any user-assigned mono face models with the defaults.
+    const bool bBodyTracking = ResolveOption(Params, EMetaHumanPerformanceSolveOption::BodyTracking, bBodyTrackingBaseline);
+    if (bBodyTracking != Performance->bBodyTracking)
+    {
+        Performance->SetBodyTracking(bBodyTracking);
+    }
     Performance->bFaceTracking = ResolveOption(Params, EMetaHumanPerformanceSolveOption::FaceTracking, bFaceTrackingBaseline);
     Performance->bSkipPreview = !ResolveOption(Params, EMetaHumanPerformanceSolveOption::Preview, bPreviewBaseline);
     Performance->bSkipFiltering = !ResolveOption(Params, EMetaHumanPerformanceSolveOption::Filtering, bFilteringBaseline);

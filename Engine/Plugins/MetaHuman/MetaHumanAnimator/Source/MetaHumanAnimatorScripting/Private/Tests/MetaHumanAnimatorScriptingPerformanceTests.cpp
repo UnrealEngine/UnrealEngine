@@ -330,6 +330,55 @@ bool FMetaHumanAnimatorScriptingPerformance_ProcessingReadiness::RunTest(const F
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanAnimatorScriptingPerformance_PreservesMonoModels,
+	"MetaHuman.Performance.Scripting.PreservesMonoModels",
+	UE::MetaHumanAnimatorScripting::Private::PerformanceTestUtils::TestFlags)
+
+bool FMetaHumanAnimatorScriptingPerformance_PreservesMonoModels::RunTest(const FString& InParameters)
+{
+	using namespace UE::MetaHumanAnimatorScripting::Private::PerformanceTestUtils;
+
+	UMetaHumanAnimatorScriptingSubsystem* Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Subsystem"), Subsystem) || !Subsystem)
+	{
+		return false;
+	}
+
+	// A mono Performance with custom face models. Its footage has no views, so ProcessPerformance passes validation and
+	// configures the asset, then StartPipeline refuses it: the configuration it leaves behind is what is checked.
+	auto MakeCustomMonoPerformance = [](bool bInBodyTracking)
+	{
+		UMetaHumanPerformance* Performance = NewObject<UMetaHumanPerformance>(GetTransientPackage(), NAME_None, RF_Transient);
+		Performance->FootageCaptureData = NewObject<UFootageCaptureData>(GetTransientPackage(), NAME_None, RF_Transient);
+		Performance->InputType = EDataInputType::MonoFootage;
+		Performance->bBodyTracking = bInBodyTracking;
+		Performance->MonocularAnimationPipelineModels.FaceDetector = FSoftObjectPath(TEXT("/Game/CustomModels/FaceDetector.FaceDetector"));
+		Performance->MonocularAnimationPipelineModels.FaceHeadPoseTracker = FSoftObjectPath(TEXT("/Game/CustomModels/HeadPoseTracker.HeadPoseTracker"));
+		Performance->MonocularAnimationPipelineModels.FaceSolver = FSoftObjectPath(TEXT("/Game/CustomModels/FaceSolver.FaceSolver"));
+		return Performance;
+	};
+
+	FMetaHumanPerformanceParams Mono;
+	Mono.InputType = EMetaHumanPerformanceInputType::MonoFootage;
+
+	UMetaHumanPerformance* Unchanged = MakeCustomMonoPerformance(false);
+	TestRejected(*this, TEXT("Processing footage without views"), Subsystem->ProcessPerformance(Unchanged, Mono), TEXT("[PipelineStartFailed]"));
+	TestEqual(TEXT("The custom face detector is kept"), Unchanged->MonocularAnimationPipelineModels.FaceDetector.ToString(), FString(TEXT("/Game/CustomModels/FaceDetector.FaceDetector")));
+	TestEqual(TEXT("The custom head pose tracker is kept"), Unchanged->MonocularAnimationPipelineModels.FaceHeadPoseTracker.ToString(), FString(TEXT("/Game/CustomModels/HeadPoseTracker.HeadPoseTracker")));
+	TestEqual(TEXT("The custom face solver is kept"), Unchanged->MonocularAnimationPipelineModels.FaceSolver.ToString(), FString(TEXT("/Game/CustomModels/FaceSolver.FaceSolver")));
+
+	// Turning body tracking off is a real change, which selects the models that match the new state.
+	FMetaHumanPerformanceParams DisableBodyTracking = Mono;
+	DisableBodyTracking.DisableOptions.Add(EMetaHumanPerformanceSolveOption::BodyTracking);
+	UMetaHumanPerformance* Changed = MakeCustomMonoPerformance(true);
+	TestRejected(*this, TEXT("Processing footage without views, disabling body tracking"), Subsystem->ProcessPerformance(Changed, DisableBodyTracking), TEXT("[PipelineStartFailed]"));
+	TestFalse(TEXT("Body tracking is off"), Changed->bBodyTracking);
+	const FMonocularAnimationPipelineModels DefaultModels;
+	TestEqual(TEXT("The default face detector is selected"), Changed->MonocularAnimationPipelineModels.FaceDetector.ToString(), DefaultModels.FaceDetector.ToString());
+	TestEqual(TEXT("The default face solver is selected"), Changed->MonocularAnimationPipelineModels.FaceSolver.ToString(), DefaultModels.FaceSolver.ToString());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanAnimatorScriptingPerformance_ApiContract,
 	"MetaHuman.Performance.Scripting.ApiContract",
 	UE::MetaHumanAnimatorScripting::Private::PerformanceTestUtils::TestFlags)
