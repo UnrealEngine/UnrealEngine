@@ -93,6 +93,7 @@ namespace CruncherSharp
 		public bool _RestrictToSymbolsImportedFromCSV = false;
 		private ulong _PrefetchStartOffset = 0;
 		private SearchType _SearchCategory = SearchType.None;
+		private string _sourceEditorCommand = string.Empty;
 
 		private SymbolInfo _SelectedSymbol;
 
@@ -125,6 +126,7 @@ namespace CruncherSharp
 				checkBoxMatchWholeExpression.Checked = IniFileHelper.ReadBool(section, nameof(checkBoxMatchWholeExpression), checkBoxMatchWholeExpression.Checked, SettingsFilePath);
 				checkBoxMatchCase.Checked = IniFileHelper.ReadBool(section, nameof(checkBoxMatchCase), checkBoxMatchCase.Checked, SettingsFilePath);
 				checkBoxSmartCacheLines.Checked = IniFileHelper.ReadBool(section, nameof(checkBoxSmartCacheLines), checkBoxSmartCacheLines.Checked, SettingsFilePath);
+				_sourceEditorCommand = IniFileHelper.Read(section, "SourceEditorCommand", string.Empty, SettingsFilePath);
 			}
 			catch (Exception ex)
 			{
@@ -148,6 +150,7 @@ namespace CruncherSharp
 				IniFileHelper.WriteBool(section, nameof(checkBoxMatchWholeExpression), checkBoxMatchWholeExpression.Checked, SettingsFilePath);
 				IniFileHelper.WriteBool(section, nameof(checkBoxMatchCase), checkBoxMatchCase.Checked, SettingsFilePath);
 				IniFileHelper.WriteBool(section, nameof(checkBoxSmartCacheLines), checkBoxSmartCacheLines.Checked, SettingsFilePath);
+				IniFileHelper.Write(section, "SourceEditorCommand", _sourceEditorCommand, SettingsFilePath);
 			}
 			catch (Exception ex)
 			{
@@ -263,7 +266,7 @@ namespace CruncherSharp
 
 		private void loadPDBToolStripMenuItem_Click(object sender, EventArgs e)
 		{
-			if (loadPDBBackgroundWorker.IsBusy || loadCSVBackgroundWorker.IsBusy)
+			if (loadPDBBackgroundWorker.IsBusy || loadCSVBackgroundWorker.IsBusy || loadFunctionsBackgroundWorker.IsBusy)
 				return;
 
 			OpenPDB();
@@ -635,18 +638,6 @@ namespace CruncherSharp
 				ShowSelectedSymbolInfo();
 		}
 
-		private void dataGridSymbols_DerivedClassSelected(object sender, EventArgs e)
-		{
-			dataGridSymbols.ClearSelection();
-			if (TrySelectSymbol(sender.ToString()) == false)
-			{
-				var symbolInfo = CurrentSymbolAnalyzer.FindSymbolInfo(sender.ToString());
-				if (symbolInfo != null)
-				{
-					ShowSymbolInfo(symbolInfo);
-				}
-			}
-		}
 
 		private void dataGridSymbols_CellMouseDoubleClick(object sender, DataGridViewCellMouseEventArgs e)
 		{
@@ -725,6 +716,12 @@ namespace CruncherSharp
 				_RedoNavigationStack.Clear();
 
 				_SelectedSymbol = info;
+
+				if (!info.HasSourceLocation && CurrentSymbolAnalyzer != null &&
+					CurrentSymbolAnalyzer.GetTypeSourceLocation(info.Name, out string sourceFile, out uint _))
+				{
+					info.SourceFile = sourceFile;
+				}
 			}
 
 			UpdateSymbolGrid();
@@ -852,7 +849,7 @@ namespace CruncherSharp
 			}
 		}
 
-		private void RefreshDerivedClassesGrid()
+		private void RefreshDerivedClassesGrid(HashSet<string> additionalExpandedNodes = null)
 		{
 			// Save current expanded state
 			var expandedNodes = new HashSet<string>();
@@ -860,16 +857,25 @@ namespace CruncherSharp
 			{
 				var node = row.Tag as DerivedClassNode;
 				if (node != null && node.IsExpanded)
-				{
 					expandedNodes.Add(node.SymbolInfo.Name);
-				}
 			}
+
+			if (additionalExpandedNodes != null)
+				expandedNodes.UnionWith(additionalExpandedNodes);
 
 			// Rebuild grid
 			dataGridViewDerivedClasses.Rows.Clear();
 			if (_SelectedSymbol?.DerivedClasses != null && _SelectedSymbol.DerivedClasses.Count > 0)
-			{
 				AddDerivedClassesToGridRecursive(_SelectedSymbol.DerivedClasses, 0, expandedNodes);
+		}
+
+		private static void CollectAllDerivedDescendants(SymbolInfo symbol, HashSet<string> names)
+		{
+			if (symbol.DerivedClasses == null) return;
+			foreach (var child in symbol.DerivedClasses)
+			{
+				names.Add(child.Name);
+				CollectAllDerivedDescendants(child, names);
 			}
 		}
 
@@ -971,7 +977,7 @@ namespace CruncherSharp
 				{
 					object[] row =
 					{
-						function.Signature, function.Virtual, function.IsPure, function.IsOverride, function.IsOverloaded,
+						function.Signature, function.Virtual, function.IsPure, function.IsOverride, function.OverrideCount,
 						function.IsMasking
 					};
 					dataGridViewFunctionsInfo.Rows.Add(row);
@@ -1341,6 +1347,18 @@ namespace CruncherSharp
 			if (info != null) Clipboard.SetText(info.ToString());
 		}
 
+		private void openSymbolFileToolStripMenuItem_Click(object sender, EventArgs e)
+		{
+			if (_SelectedSymbol != null && _SelectedSymbol.HasSourceLocation)
+				OpenFileAtLine(_SelectedSymbol.SourceFile, 0);
+		}
+
+		private void copySymbolFileNameToolStripMenuItem_Click(object sender, EventArgs e)
+		{
+			if (_SelectedSymbol != null && _SelectedSymbol.HasSourceLocation)
+				Clipboard.SetText(_SelectedSymbol.SourceFile);
+		}
+
 		private void textBoxCache_KeyPress(object sender, KeyPressEventArgs e)
 		{
 			if (e.KeyChar == (char)Keys.Enter || e.KeyChar == (char)Keys.Escape)
@@ -1411,6 +1429,16 @@ namespace CruncherSharp
 			if (node != null)
 			{
 				var currentSymbolInfo = node.MemberInfo;
+				if (currentSymbolInfo != null && e.ColumnIndex == 1)
+				{
+					if (_SelectedSymbol != null &&
+						CurrentSymbolAnalyzer.GetTypeSourceLocation(_SelectedSymbol.Name, out string file, out uint classLine))
+					{
+						uint memberLine = FindMemberLineInFile(file, classLine, currentSymbolInfo.Name);
+						OpenFileAtLine(file, memberLine);
+						return;
+					}
+				}
 				if (currentSymbolInfo != null && currentSymbolInfo.Category != SymbolMemberInfo.MemberCategory.Member)
 				{
 					var typeName = currentSymbolInfo.TypeName;
@@ -1434,7 +1462,7 @@ namespace CruncherSharp
 								RefreshSymbolGrid(e.RowIndex);
 							}
 						}
-						else
+						else if (e.ColumnIndex == 2)
 						{
 							ShowSymbolInfo(jumpToSymbolInfo);
 							TrySelectSymbol(typeName, false);
@@ -1661,7 +1689,7 @@ namespace CruncherSharp
 
 		private void compareWithPDBToolStripMenuItem_Click(object sender, EventArgs e)
 		{
-			if (loadPDBBackgroundWorker.IsBusy || loadCSVBackgroundWorker.IsBusy)
+			if (loadPDBBackgroundWorker.IsBusy || loadCSVBackgroundWorker.IsBusy || loadFunctionsBackgroundWorker.IsBusy)
 				return;
 			if (openPdbDialog.ShowDialog() == DialogResult.OK)
 			{
@@ -1786,11 +1814,54 @@ namespace CruncherSharp
 			PopulateDataTable();
 		}
 
+		private void CopySelectedFunctionSignatures()
+		{
+			var signatures = dataGridViewFunctionsInfo.SelectedRows
+				.Cast<DataGridViewRow>()
+				.OrderBy(r => r.Index)
+				.Select(r => (r.Tag as SymbolFunctionInfo)?.Signature ?? string.Empty)
+				.Where(s => !string.IsNullOrEmpty(s));
+			var text = string.Join("\n", signatures);
+			if (!string.IsNullOrEmpty(text))
+				Clipboard.SetText(text);
+		}
+
+		private void dataGridViewFunctionsInfo_KeyDown(object sender, KeyEventArgs e)
+		{
+			if (e.KeyCode == Keys.C && e.Control)
+			{
+				CopySelectedFunctionSignatures();
+				e.Handled = true;
+			}
+		}
+
+		private void copySignatureToolStripMenuItem_Click(object sender, EventArgs e)
+		{
+			CopySelectedFunctionSignatures();
+		}
+
+		private void copyFunctionNameToolStripMenuItem_Click(object sender, EventArgs e)
+		{
+			var names = dataGridViewFunctionsInfo.SelectedRows
+				.Cast<DataGridViewRow>()
+				.OrderBy(r => r.Index)
+				.Select(r => (r.Tag as SymbolFunctionInfo)?.Name ?? string.Empty)
+				.Where(s => !string.IsNullOrEmpty(s));
+			var text = string.Join("\n", names);
+			if (!string.IsNullOrEmpty(text))
+				Clipboard.SetText(text);
+		}
+
 		private void dataGridViewFunctionsInfo_CellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
 		{
 			var row = dataGridViewFunctionsInfo.Rows[e.RowIndex];
 			var info = row.Tag as SymbolFunctionInfo;
+			if (info == null)
+				return;
 
+			// Show source location in tooltip (set once per row, not per cell)
+			if (e.ColumnIndex == 0 && info.HasSourceLocation)
+				row.Cells[e.ColumnIndex].ToolTipText = $"{info.SourceFile}:{info.SourceLine}";
 
 			if (_FunctionsToIgnore.Contains(info.Name))
 				e.CellStyle.BackColor = UIColors.CacheLineBoundary;
@@ -1825,7 +1896,7 @@ namespace CruncherSharp
 
 								break;
 							default:
-								if (info.Virtual && !info.IsOverride && !info.IsOverloaded)
+								if (info.Virtual && !info.IsOverride && info.OverrideCount == 0)
 									e.CellStyle.BackColor = Color.IndianRed;
 
 								break;
@@ -1877,6 +1948,242 @@ namespace CruncherSharp
 			else if (e.Button == MouseButtons.XButton2)
 			{
 				ShowNextSymbolInfo();
+			}
+		}
+
+		private void dataGridViewFunctionsInfo_CellMouseDoubleClick(object sender, DataGridViewCellMouseEventArgs e)
+		{
+			if (e.RowIndex < 0)
+				return;
+			var row = dataGridViewFunctionsInfo.Rows[e.RowIndex];
+			var info = row.Tag as SymbolFunctionInfo;
+			if (info == null || !info.HasSourceLocation)
+				return;
+			OpenFileAtLine(info.SourceFile, info.SourceLine);
+		}
+
+		/// <summary>
+		/// Searches forward in <paramref name="filePath"/> from <paramref name="classLine"/> for a line
+		/// that contains <paramref name="memberName"/> as a whole word.
+		/// Returns the 1-based line number of the match, or <paramref name="classLine"/> if not found.
+		/// </summary>
+		private static uint FindMemberLineInFile(string filePath, uint classLine, string memberName)
+		{
+			if (string.IsNullOrEmpty(memberName) || classLine == 0 || !File.Exists(filePath))
+				return classLine;
+
+			try
+			{
+				string[] lines = File.ReadAllLines(filePath);
+				var pattern = new System.Text.RegularExpressions.Regex(
+					@"\b" + System.Text.RegularExpressions.Regex.Escape(memberName) + @"\b");
+
+				int startIdx = (int)classLine - 1; // classLine is 1-based
+				int endIdx = Math.Min(lines.Length, startIdx + 1000);
+
+				for (int i = startIdx; i < endIdx; i++)
+				{
+					string trimmed = lines[i].TrimStart();
+					// Skip comment lines
+					if (trimmed.StartsWith("//") || trimmed.StartsWith("/*") || trimmed.StartsWith("*"))
+						continue;
+					if (pattern.IsMatch(lines[i]))
+						return (uint)(i + 1); // convert back to 1-based
+				}
+			}
+			catch { }
+
+			return classLine;
+		}
+
+		/// <summary>
+		/// Opens the given source file.
+		/// If a source editor command is configured (File > Set source editor...) it is used with
+		/// {file} and {line} substituted; otherwise the OS default application is used (no line navigation).
+		/// </summary>
+		private void OpenFileAtLine(string filePath, uint lineNumber)
+		{
+			if (string.IsNullOrEmpty(filePath))
+				return;
+
+			if (!string.IsNullOrEmpty(_sourceEditorCommand))
+			{
+				// Split template into executable and argument template (handle quoted exe)
+				string exe, argTemplate;
+				string cmd = _sourceEditorCommand.Trim();
+				if (cmd.StartsWith("\""))
+				{
+					int closeQuote = cmd.IndexOf('"', 1);
+					if (closeQuote > 0)
+					{
+						exe = cmd.Substring(1, closeQuote - 1);
+						argTemplate = cmd.Substring(closeQuote + 1).TrimStart();
+					}
+					else
+					{
+						exe = cmd.Trim('"');
+						argTemplate = string.Empty;
+					}
+				}
+				else
+				{
+					int spacePos = cmd.IndexOf(' ');
+					if (spacePos > 0)
+					{
+						exe = cmd.Substring(0, spacePos);
+						argTemplate = cmd.Substring(spacePos + 1);
+					}
+					else
+					{
+						exe = cmd;
+						argTemplate = string.Empty;
+					}
+				}
+
+				string args = argTemplate
+					.Replace("{file}", filePath)
+					.Replace("{line}", lineNumber.ToString());
+
+				try
+				{
+					System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+					{
+						FileName = exe,
+						Arguments = args,
+						UseShellExecute = true,
+					});
+					return;
+				}
+				catch (Exception ex)
+				{
+					MessageBox.Show(
+						$"Could not open file with configured editor:\n{_sourceEditorCommand}\n\n{ex.Message}",
+						"Open Source File",
+						MessageBoxButtons.OK,
+						MessageBoxIcon.Warning);
+					return;
+				}
+			}
+
+			// No editor configured: open with the OS default application (no line navigation)
+			try
+			{
+				System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(filePath) { UseShellExecute = true });
+			}
+			catch (Exception ex)
+			{
+				MessageBox.Show(
+					$"Could not open file:\n{filePath}\n\n{ex.Message}",
+					"Open Source File",
+					MessageBoxButtons.OK,
+					MessageBoxIcon.Warning);
+			}
+		}
+
+		private void setSourceEditorToolStripMenuItem_Click(object sender, EventArgs e)
+		{
+			// Load presets from app.config [SourceEditors] section
+			var presets = new List<KeyValuePair<string, string>>();
+			var editorsSection = (NameValueCollection)ConfigurationManager.GetSection("SourceEditors");
+			if (editorsSection != null)
+			{
+				foreach (string key in editorsSection.AllKeys)
+					presets.Add(new KeyValuePair<string, string>(key, editorsSection[key]));
+			}
+
+			using (var form = new Form())
+			{
+				form.Text = "Set Source Editor";
+				form.Size = new System.Drawing.Size(540, 210);
+				form.FormBorderStyle = FormBorderStyle.FixedDialog;
+				form.StartPosition = FormStartPosition.CenterParent;
+				form.MaximizeBox = false;
+				form.MinimizeBox = false;
+
+				var label = new Label
+				{
+					Text = "Command template: use {file} for the file path and {line} for the line number.\n" +
+						   "Leave empty to use the OS default application (no line navigation).",
+					Location = new System.Drawing.Point(12, 10),
+					Size = new System.Drawing.Size(500, 36),
+					AutoSize = false,
+				};
+
+				var presetLabel = new Label
+				{
+					Text = "Preset editor:",
+					Location = new System.Drawing.Point(12, 58),
+					AutoSize = true,
+				};
+
+				var comboBox = new ComboBox
+				{
+					Location = new System.Drawing.Point(110, 55),
+					Size = new System.Drawing.Size(402, 23),
+					DropDownStyle = ComboBoxStyle.DropDownList,
+				};
+				comboBox.Items.Add("(Custom)");
+				foreach (var preset in presets)
+					comboBox.Items.Add(preset.Key);
+				comboBox.SelectedIndex = 0;
+
+				var commandLabel = new Label
+				{
+					Text = "Command:",
+					Location = new System.Drawing.Point(12, 90),
+					AutoSize = true,
+				};
+
+				var textBox = new TextBox
+				{
+					Text = _sourceEditorCommand,
+					Location = new System.Drawing.Point(110, 87),
+					Size = new System.Drawing.Size(402, 23),
+				};
+
+				// Pre-select the matching preset, if any
+				for (int i = 0; i < presets.Count; i++)
+				{
+					if (presets[i].Value == _sourceEditorCommand)
+					{
+						comboBox.SelectedIndex = i + 1; // +1 because index 0 is "(Custom)"
+						break;
+					}
+				}
+
+				// Selecting a preset fills the command text box
+				comboBox.SelectedIndexChanged += (s, args) =>
+				{
+					int idx = comboBox.SelectedIndex - 1;
+					if (idx >= 0)
+						textBox.Text = presets[idx].Value;
+				};
+
+				var okButton = new Button
+				{
+					Text = "OK",
+					DialogResult = DialogResult.OK,
+					Location = new System.Drawing.Point(352, 120),
+					Size = new System.Drawing.Size(75, 23),
+				};
+
+				var cancelButton = new Button
+				{
+					Text = "Cancel",
+					DialogResult = DialogResult.Cancel,
+					Location = new System.Drawing.Point(437, 120),
+					Size = new System.Drawing.Size(75, 23),
+				};
+
+				form.Controls.AddRange(new Control[] { label, presetLabel, comboBox, commandLabel, textBox, okButton, cancelButton });
+				form.AcceptButton = okButton;
+				form.CancelButton = cancelButton;
+
+				if (form.ShowDialog(this) == DialogResult.OK)
+				{
+					_sourceEditorCommand = textBox.Text.Trim();
+					IniFileHelper.Write("UI", "SourceEditorCommand", _sourceEditorCommand, SettingsFilePath);
+				}
 			}
 		}
 
@@ -1985,27 +2292,15 @@ namespace CruncherSharp
 						selectedRow.Selected = false;
 					dataGridSymbols.Rows[currentMouseOverRow].Selected = true;
 
-					toolStripMenuItemDerivedClasses.DropDownItems.Clear();
 					var info = FindSelectedSymbolInfo();
 					if (info != null)
 					{
-						if (info.DerivedClasses != null)
-						{
-							toolStripMenuItemDerivedClasses.Enabled = true;
-							foreach (var DerivedClass in info.DerivedClasses)
-							{
-								toolStripMenuItemDerivedClasses.DropDownItems.Add(DerivedClass.Name, null, dataGridSymbols_DerivedClassSelected);
-							}
-
-						}
-						else
-						{
-							toolStripMenuItemDerivedClasses.Enabled = false;
-						}
-
 						ShowSymbolInfo(info);
 					}
 
+					bool hasSourceFile = _SelectedSymbol != null && _SelectedSymbol.HasSourceLocation;
+					openSymbolFileToolStripMenuItem.Enabled = hasSourceFile;
+					copySymbolFileNameToolStripMenuItem.Enabled = hasSourceFile;
 					contextMenuStripClassInfo.Show(dataGridSymbols, new Point(e.X, e.Y));
 				}
 			}
@@ -2416,7 +2711,30 @@ namespace CruncherSharp
 
 		private void dataGridViewDerivedClasses_MouseClick(object sender, MouseEventArgs e)
 		{
-			if (e.Button == MouseButtons.XButton1)
+			if (e.Button == MouseButtons.Right)
+			{
+				var currentMouseOverRow = dataGridViewDerivedClasses.HitTest(e.X, e.Y).RowIndex;
+				if (currentMouseOverRow >= 0)
+				{
+					// If the right-clicked row isn't already part of the selection, replace selection with it
+					if (!dataGridViewDerivedClasses.Rows[currentMouseOverRow].Selected)
+					{
+						foreach (DataGridViewRow r in dataGridViewDerivedClasses.SelectedRows)
+							r.Selected = false;
+						dataGridViewDerivedClasses.Rows[currentMouseOverRow].Selected = true;
+					}
+
+					bool anyHasChildren = dataGridViewDerivedClasses.SelectedRows
+						.Cast<DataGridViewRow>()
+						.Any(r => {
+							var n = r.Tag as DerivedClassNode;
+							return n?.SymbolInfo.DerivedClasses != null && n.SymbolInfo.DerivedClasses.Count > 0;
+						});
+					expandDerivedClassToolStripMenuItem.Enabled = anyHasChildren;
+					contextMenuStripDerivedClasses.Show(dataGridViewDerivedClasses, new Point(e.X, e.Y));
+				}
+			}
+			else if (e.Button == MouseButtons.XButton1)
 			{
 				ShowPreviousSymbolInfo();
 			}
@@ -2424,6 +2742,61 @@ namespace CruncherSharp
 			{
 				ShowNextSymbolInfo();
 			}
+		}
+
+		private void expandDerivedClassToolStripMenuItem_Click(object sender, EventArgs e)
+		{
+			var toExpand = new HashSet<string>();
+			foreach (DataGridViewRow row in dataGridViewDerivedClasses.SelectedRows)
+			{
+				var node = row.Tag as DerivedClassNode;
+				if (node != null && node.SymbolInfo.DerivedClasses != null && node.SymbolInfo.DerivedClasses.Count > 0)
+				{
+					toExpand.Add(node.SymbolInfo.Name);
+					CollectAllDerivedDescendants(node.SymbolInfo, toExpand);
+				}
+			}
+			if (toExpand.Count > 0)
+				RefreshDerivedClassesGrid(toExpand);
+		}
+
+		private void expandAllDerivedClassesToolStripMenuItem_Click(object sender, EventArgs e)
+		{
+			if (_SelectedSymbol?.DerivedClasses == null) return;
+			var toExpand = new HashSet<string>();
+			CollectAllDerivedDescendants(_SelectedSymbol, toExpand);
+			if (toExpand.Count > 0)
+				RefreshDerivedClassesGrid(toExpand);
+		}
+
+		private void copyDerivedClassesToolStripMenuItem_Click(object sender, EventArgs e)
+		{
+			var names = dataGridViewDerivedClasses.SelectedRows
+				.Cast<DataGridViewRow>()
+				.OrderBy(r => r.Index)
+				.Select(r => (r.Tag as DerivedClassNode)?.SymbolInfo.Name)
+				.Where(n => n != null);
+			var text = string.Join("\n", names);
+			if (!string.IsNullOrEmpty(text))
+				Clipboard.SetText(text);
+		}
+
+		private void copyDerivedClassPathsToolStripMenuItem_Click(object sender, EventArgs e)
+		{
+			var paths = new List<string>();
+			foreach (var row in dataGridViewDerivedClasses.SelectedRows
+				.Cast<DataGridViewRow>()
+				.OrderBy(r => r.Index))
+			{
+				var node = row.Tag as DerivedClassNode;
+				if (node != null && CurrentSymbolAnalyzer != null &&
+					CurrentSymbolAnalyzer.GetTypeSourceLocation(node.SymbolInfo.Name, out string file, out uint _))
+				{
+					paths.Add(file);
+				}
+			}
+			if (paths.Count > 0)
+				Clipboard.SetText(string.Join("\n", paths));
 		}
 
 

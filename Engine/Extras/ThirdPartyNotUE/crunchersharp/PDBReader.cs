@@ -172,6 +172,31 @@ namespace PDBReader
 			TPIRecord* fieldListRecord,
 			[In, Out, MarshalAs(UnmanagedType.LPArray)] FunctionMemberInfo[] functions
 			);
+
+		[DllImport(LibraryName)]
+		internal static extern void BuildFunctionSourceLocations(PDBHandle* handle);
+
+		[DllImport(LibraryName)]
+		[return: MarshalAs(UnmanagedType.I1)]
+		internal static extern bool GetFunctionSourceLocation(
+			PDBHandle* handle,
+			[MarshalAs(UnmanagedType.LPStr)] string className,
+			[MarshalAs(UnmanagedType.LPStr)] string functionName,
+			out IntPtr outFile,
+			out uint outLine
+			);
+
+		[DllImport(LibraryName)]
+		internal static extern void BuildTypeSourceLocations(PDBHandle* handle);
+
+		[DllImport(LibraryName)]
+		[return: MarshalAs(UnmanagedType.I1)]
+		internal static extern bool GetTypeSourceLocation(
+			PDBHandle* handle,
+			[MarshalAs(UnmanagedType.LPStr)] string typeName,
+			out IntPtr outFile,
+			out uint outLine
+			);
 	}
 
 	[Flags]

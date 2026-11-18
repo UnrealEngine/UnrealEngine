@@ -60,7 +60,7 @@ namespace CruncherSharp
 		{
 			get
 			{
-				return Category == FunctionCategory.Function && Virtual && !IsOverloaded && !IsOverride;
+				return Category == FunctionCategory.Function && Virtual && OverrideCount == 0 && !IsOverride;
 			}
 		}
 
@@ -69,7 +69,7 @@ namespace CruncherSharp
 		public bool Virtual { get; set; }
 		public bool IsPure { get; set; }
 		public bool IsOverride { get; set; }
-		public bool IsOverloaded { get; set; }
+		public int OverrideCount { get; set; }
 		public bool IsMasking { get; set; }
 		public bool IsConst { get; set; }
 		public bool WasInlineRemoved { get; set; }
@@ -77,5 +77,8 @@ namespace CruncherSharp
 		public string ReturnType { get; set; }
 		public string Parameters { get; set; }
 
+		public string SourceFile { get; set; }
+		public uint SourceLine { get; set; }
+		public bool HasSourceLocation => !string.IsNullOrEmpty(SourceFile);
 	}
 }

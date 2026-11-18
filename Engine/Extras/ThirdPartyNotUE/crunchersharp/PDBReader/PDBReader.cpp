@@ -12,8 +12,14 @@
 #include "raw_pdb/PDB.h"
 #include "raw_pdb/PDB_RawFile.h"
 #include "raw_pdb/PDB_InfoStream.h"
+#include "raw_pdb/PDB_IPIStream.h"
 #include "raw_pdb/PDB_TPIStream.h"
 #include "raw_pdb/PDB_DBIStream.h"
+#include "raw_pdb/PDB_ModuleSymbolStream.h"
+#include "raw_pdb/PDB_ModuleLineStream.h"
+#include "raw_pdb/Foundation/PDB_PointerUtil.h"
+
+#include <unordered_map>
 
 enum class EModifierFlags : uint16_t
 {
@@ -522,6 +528,12 @@ namespace StringBuffers
 	}
 }
 
+struct FSourceLocation
+{
+	std::string File;
+	uint32_t Line;
+};
+
 struct PDBHandle
 {
 	PDBHandle(MemoryMappedFile::Handle handle, PDB::RawFile rawFile);
@@ -534,6 +546,12 @@ struct PDBHandle
 	PDB::TPIStream TPIStream;
 	PDB::RawFile RawFile;
 	MemoryMappedFile::Handle FileHandle;
+
+	// Built by BuildFunctionSourceLocations; keyed by "FullClassName::FunctionName"
+	std::unordered_map<std::string, FSourceLocation> FunctionSourceLocations;
+
+	// Built by BuildTypeSourceLocations; keyed by fully-qualified UDT name (e.g. "FMyStruct")
+	std::unordered_map<std::string, FSourceLocation> TypeSourceLocations;
 };
 
 PDBHandle::PDBHandle(MemoryMappedFile::Handle handle, PDB::RawFile rawFile)
@@ -1496,4 +1514,338 @@ extern "C" PDBREADER_API void ReadFunctionMembers(
 	const PDB::CodeView::TPI::Record* record = reinterpret_cast<const PDB::CodeView::TPI::Record*>(fieldListRecord);
 	FReadFunctionMemberOperations op(handle, outFunctions);
 	WalkFieldList(handle, record, op);
+}
+
+// Parses an MSVC-decorated name and builds a fully qualified key "Outer::Inner::FuncName".
+// Handles regular methods (?funcName@class@ns@@...), constructors (??0class@ns@@...),
+// and destructors (??1class@ns@@...).
+// Returns false if the name cannot be parsed or is not a member function.
+static bool ParseDecoratedName(const char* name, std::string& outKey)
+{
+	if (!name || name[0] != '?')
+		return false;
+
+	std::string funcName;
+	bool isConstructor = false;
+	bool isDestructor = false;
+	const char* p = name;
+
+	if (p[1] == '?')
+	{
+		// Special name: ??0 = constructor, ??1 = destructor, others = skip
+		if (p[2] == '0')
+			isConstructor = true;
+		else if (p[2] == '1')
+			isDestructor = true;
+		else
+			return false;
+		p += 3; // skip ??0 / ??1
+	}
+	else
+	{
+		// Regular method: ?funcName@...
+		p += 1; // skip leading '?'
+		const char* funcEnd = strchr(p, '@');
+		if (!funcEnd)
+			return false;
+		funcName.assign(p, funcEnd - p);
+		p = funcEnd + 1;
+	}
+
+	// Parse scope segments: inner@outer@...@@ (double @ terminates)
+	std::vector<std::string> segments;
+	while (*p != '\0')
+	{
+		if (*p == '@')
+			break; // double @@ = end of scope
+		const char* segEnd = strchr(p, '@');
+		if (!segEnd)
+			break;
+		segments.emplace_back(p, segEnd - p);
+		p = segEnd + 1;
+	}
+
+	if (segments.empty())
+		return false;
+
+	// For constructors/destructors the immediate class name is segments[0]
+	if (isConstructor)
+		funcName = segments[0];
+	else if (isDestructor)
+		funcName = "~" + segments[0];
+
+	// Build "outermost::...::innermost::funcName"
+	outKey.clear();
+	for (int i = (int)segments.size() - 1; i >= 0; --i)
+	{
+		if (!outKey.empty()) outKey += "::";
+		outKey += segments[i];
+	}
+	outKey += "::";
+	outKey += funcName;
+	return true;
+}
+
+// Iterates all DBI module symbol + line streams and the public symbol stream to build
+// a map from "FullClassName::FunctionName" to the source file and first line number.
+// Uses a two-pass approach to handle LTCG builds where the linker module contains
+// S_LPROC32 symbols but has no C13 line info (c13Size == 0).
+// Call this once before querying GetFunctionSourceLocation.
+extern "C" PDBREADER_API void BuildFunctionSourceLocations(PDBHandle* handle)
+{
+	const PDB::InfoStream infoStream(handle->RawFile);
+	if (!infoStream.HasNamesStream())
+		return;
+
+	const PDB::NamesStream namesStream = infoStream.CreateNamesStream(handle->RawFile);
+	const PDB::DBIStream dbiStream = PDB::CreateDBIStream(handle->RawFile);
+	const PDB::ModuleInfoStream moduleInfoStream = dbiStream.CreateModuleInfoStream(handle->RawFile);
+	const PDB::ArrayView<PDB::ModuleInfoStream::Module> modules = moduleInfoStream.GetModules();
+	const PDB::CoalescedMSFStream symbolRecordStream = dbiStream.CreateSymbolRecordStream(handle->RawFile);
+
+	// Fully-resolved line info stored in the global map (avoids dangling pointers into
+	// per-module stream memory after the module loop ends).
+	struct ResolvedLineInfo { std::string filename; uint32_t line; };
+	std::unordered_map<uint64_t, ResolvedLineInfo> addrToLine;
+
+	// Pass 1: build a global addrToLine from ALL modules that have C13 line info.
+	// Deliberately does NOT require HasSymbolStream() so that .obj modules whose
+	// S_LPROC32 records were merged into the linker module still contribute line data.
+	for (const PDB::ModuleInfoStream::Module& module : modules)
+	{
+		if (!module.HasLineStream())
+			continue;
+
+		const PDB::ModuleLineStream lineStream = module.CreateLineStream(handle->RawFile);
+
+		// Collect pending entries first; S_FILECHECKSUMS may appear before or after S_LINES.
+		struct PendingLine { uint64_t addrKey; uint32_t fileChecksumOffset; uint32_t lineNum; };
+		std::vector<PendingLine> pending;
+		const PDB::CodeView::DBI::FileChecksumHeader* checksumBase = nullptr;
+
+		lineStream.ForEachSection([&](const PDB::CodeView::DBI::LineSection* section)
+		{
+			if (section->header.kind == PDB::CodeView::DBI::DebugSubsectionKind::S_LINES)
+			{
+				lineStream.ForEachLinesBlock(section,
+					[&](const PDB::CodeView::DBI::LinesFileBlockHeader* blockHeader,
+					    const PDB::CodeView::DBI::Line* lines,
+					    const PDB::CodeView::DBI::Column*)
+					{
+						if (blockHeader->numLines == 0) return;
+						uint64_t key = ((uint64_t)section->linesHeader.sectionIndex << 32)
+						             | (uint64_t)section->linesHeader.sectionOffset;
+						pending.push_back({key, blockHeader->fileChecksumOffset, lines[0].linenumStart});
+					});
+			}
+			else if (section->header.kind == PDB::CodeView::DBI::DebugSubsectionKind::S_FILECHECKSUMS)
+			{
+				checksumBase = &section->checksumHeader;
+			}
+		});
+
+		if (!checksumBase)
+			continue;
+
+		for (const PendingLine& p : pending)
+		{
+			if (addrToLine.count(p.addrKey))
+				continue; // first occurrence wins
+
+			const PDB::CodeView::DBI::FileChecksumHeader* checksumHeader =
+				PDB::Pointer::Offset<const PDB::CodeView::DBI::FileChecksumHeader*>(
+					checksumBase, p.fileChecksumOffset);
+			const char* filename = namesStream.GetFilename(checksumHeader->filenameOffset);
+			if (!filename)
+				continue;
+
+			addrToLine.emplace(p.addrKey, ResolvedLineInfo{std::string(filename), p.lineNum});
+		}
+	}
+
+	// Helper: parse decorated name, look up address in addrToLine, store result.
+	auto tryStore = [&](const char* decoratedName, uint16_t section, uint32_t offset)
+	{
+		std::string key;
+		if (!ParseDecoratedName(decoratedName, key))
+			return;
+		if (handle->FunctionSourceLocations.count(key))
+			return; // first occurrence wins
+
+		uint64_t addrKey = ((uint64_t)section << 32) | (uint64_t)offset;
+		auto lineIt = addrToLine.find(addrKey);
+		if (lineIt == addrToLine.end())
+			return;
+
+		handle->FunctionSourceLocations.emplace(
+			key, FSourceLocation{lineIt->second.filename, lineIt->second.line});
+	};
+
+	// Pass 2a: function symbols from per-module symbol streams.
+	for (const PDB::ModuleInfoStream::Module& module : modules)
+	{
+		if (!module.HasSymbolStream())
+			continue;
+
+		const PDB::ModuleSymbolStream symbolStream = module.CreateSymbolStream(handle->RawFile);
+		symbolStream.ForEachSymbol([&](const PDB::CodeView::DBI::Record* record)
+		{
+			using Kind = PDB::CodeView::DBI::SymbolRecordKind;
+			if (record->header.kind == Kind::S_LPROC32)
+				tryStore(record->data.S_LPROC32.name, record->data.S_LPROC32.section, record->data.S_LPROC32.offset);
+			else if (record->header.kind == Kind::S_GPROC32)
+				tryStore(record->data.S_GPROC32.name, record->data.S_GPROC32.section, record->data.S_GPROC32.offset);
+			else if (record->header.kind == Kind::S_LPROC32_ID)
+				tryStore(record->data.S_LPROC32_ID.name, record->data.S_LPROC32_ID.section, record->data.S_LPROC32_ID.offset);
+			else if (record->header.kind == Kind::S_GPROC32_ID)
+				tryStore(record->data.S_GPROC32_ID.name, record->data.S_GPROC32_ID.section, record->data.S_GPROC32_ID.offset);
+		});
+	}
+
+	// Pass 2b: function symbols from the public symbol stream.
+	// LTCG builds consolidate many S_LPROC32 records into the linker module which has
+	// no C13 line stream, so Pass 2a alone misses them. Public symbols cover this gap.
+	const PDB::PublicSymbolStream publicStream = dbiStream.CreatePublicSymbolStream(handle->RawFile);
+	const PDB::ArrayView<PDB::HashRecord> hashRecords = publicStream.GetRecords();
+	for (const PDB::HashRecord& hashRecord : hashRecords)
+	{
+		const PDB::CodeView::DBI::Record* record = publicStream.GetRecord(symbolRecordStream, hashRecord);
+		if (record->header.kind != PDB::CodeView::DBI::SymbolRecordKind::S_PUB32)
+			continue;
+		if ((PDB_AS_UNDERLYING(record->data.S_PUB32.flags) &
+		     PDB_AS_UNDERLYING(PDB::CodeView::DBI::PublicSymbolFlags::Function)) == 0u)
+			continue;
+
+		tryStore(record->data.S_PUB32.name,
+		         record->data.S_PUB32.section,
+		         record->data.S_PUB32.offset);
+	}
+}
+
+// Looks up the source location for the given fully-qualified class name + function name.
+// Returns true and fills *outFile / *outLine on success.
+// *outFile points into a string stored in the handle and is valid for the handle's lifetime.
+extern "C" PDBREADER_API bool GetFunctionSourceLocation(
+	PDBHandle*   handle,
+	const char*  className,
+	const char*  functionName,
+	const char** outFile,
+	uint32_t*    outLine)
+{
+	std::string key = std::string(className) + "::" + functionName;
+	auto it = handle->FunctionSourceLocations.find(key);
+	if (it == handle->FunctionSourceLocations.end())
+		return false;
+
+	*outFile = it->second.File.c_str();
+	*outLine = it->second.Line;
+	return true;
+}
+
+// Reads the IPI stream to build a map from fully-qualified UDT name to the source file
+// and line where that UDT (class/struct/union) is declared.
+// LF_UDT_SRC_LINE  - compiler-generated; stringIndex is an IPI type index for LF_STRING_ID.
+// LF_UDT_MOD_SRC_LINE - linker-generated (LTCG); stringIndex is an offset into the /names stream.
+// Call this once before querying GetTypeSourceLocation.
+extern "C" PDBREADER_API void BuildTypeSourceLocations(PDBHandle* handle)
+{
+	if (PDB::HasValidIPIStream(handle->RawFile) != PDB::ErrorCode::Success)
+		return;
+
+	const PDB::IPIStream ipiStream = PDB::CreateIPIStream(handle->RawFile);
+	const PDB::ArrayView<const PDB::CodeView::IPI::Record*> ipiRecords = ipiStream.GetTypeRecords();
+	const uint32_t ipiBegin = ipiStream.GetFirstTypeIndex();
+
+	const PDB::InfoStream infoStream(handle->RawFile);
+	if (!infoStream.HasNamesStream())
+		return;
+	const PDB::NamesStream namesStream = infoStream.CreateNamesStream(handle->RawFile);
+
+	using IpiKind = PDB::CodeView::IPI::TypeRecordKind;
+	using TpiKind = PDB::CodeView::TPI::TypeRecordKind;
+
+	for (size_t i = 0; i < ipiRecords.GetLength(); ++i)
+	{
+		const PDB::CodeView::IPI::Record* ipiRecord = ipiRecords[i];
+
+		const char* filename = nullptr;
+		uint32_t typeIndex = 0;
+		uint32_t line = 0;
+
+		if (ipiRecord->header.kind == IpiKind::LF_UDT_SRC_LINE)
+		{
+			typeIndex = ipiRecord->data.LF_UDT_SRC_LINE.typeIndex;
+			line = ipiRecord->data.LF_UDT_SRC_LINE.line;
+
+			// stringIndex is an IPI type index pointing to a LF_STRING_ID record
+			const uint32_t stringIndex = ipiRecord->data.LF_UDT_SRC_LINE.stringIndex;
+			if (stringIndex < ipiBegin || stringIndex >= ipiBegin + (uint32_t)ipiRecords.GetLength())
+				continue;
+			const PDB::CodeView::IPI::Record* stringRecord = ipiRecords[stringIndex - ipiBegin];
+			if (stringRecord->header.kind != IpiKind::LF_STRING_ID)
+				continue;
+			filename = stringRecord->data.LF_STRING_ID.name;
+		}
+		else if (ipiRecord->header.kind == IpiKind::LF_UDT_MOD_SRC_LINE)
+		{
+			typeIndex = ipiRecord->data.LF_UDT_MOD_SRC_LINE.typeIndex;
+			line = ipiRecord->data.LF_UDT_MOD_SRC_LINE.line;
+
+			// stringIndex is a byte offset into the /names stream
+			filename = namesStream.GetFilename(ipiRecord->data.LF_UDT_MOD_SRC_LINE.stringIndex);
+		}
+		else
+		{
+			continue;
+		}
+
+		if (!filename || *filename == '\0' || line == 0)
+			continue;
+
+		// Resolve the UDT name from the TPI stream
+		const PDB::CodeView::TPI::Record* typeRecord = handle->TypeTablePtr->GetTypeRecord(typeIndex);
+		if (!typeRecord)
+			continue;
+
+		const char* typeName = nullptr;
+		if (typeRecord->header.kind == TpiKind::LF_CLASS || typeRecord->header.kind == TpiKind::LF_STRUCTURE)
+		{
+			if (typeRecord->data.LF_CLASS.property.fwdref)
+				continue; // skip forward declarations
+			typeName = GetLeafName(typeRecord->data.LF_CLASS.data, typeRecord->data.LF_CLASS.lfEasy.kind);
+		}
+		else if (typeRecord->header.kind == TpiKind::LF_UNION)
+		{
+			typeName = GetLeafName(typeRecord->data.LF_UNION.data, static_cast<TpiKind>(0));
+		}
+		else
+		{
+			continue;
+		}
+
+		if (!typeName || *typeName == '\0')
+			continue;
+
+		// First occurrence wins (compiler record before linker record in iteration order)
+		handle->TypeSourceLocations.emplace(
+			std::string(typeName), FSourceLocation{std::string(filename), line});
+	}
+}
+
+// Looks up the source file and line where the given UDT (class/struct/union) is declared.
+// Returns true and fills *outFile / *outLine on success.
+// *outFile points into a string stored in the handle and is valid for the handle's lifetime.
+extern "C" PDBREADER_API bool GetTypeSourceLocation(
+	PDBHandle*   handle,
+	const char*  typeName,
+	const char** outFile,
+	uint32_t*    outLine)
+{
+	auto it = handle->TypeSourceLocations.find(typeName);
+	if (it == handle->TypeSourceLocations.end())
+		return false;
+
+	*outFile = it->second.File.c_str();
+	*outLine = it->second.Line;
+	return true;
 }

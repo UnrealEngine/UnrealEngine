@@ -32,6 +32,8 @@ namespace CruncherSharp
         public List<SymbolFunctionInfo> Functions { get; set; }
         public List<SymbolInfo> DerivedClasses { get; set; }
 		public List<SymbolInfo> UsedBy { get; set; }
+		public string SourceFile { get; set; }
+		public bool HasSourceLocation => !string.IsNullOrEmpty(SourceFile);
 
 		public SymbolInfo(string name, string typeName, ulong size, List<uint> MemPools)
         {
@@ -653,21 +655,23 @@ namespace CruncherSharp
 			if (Functions == null) return;
             foreach (var function in Functions)
             {
-				// Check if this function is overloaded by derived classes
-                if (function.Virtual &&
-					function.IsOverloaded == false &&
+				// Count derived classes that override this function.
+				// Accumulate locally and assign once so a concurrent CheckOverride
+				// (background loader + UI lazy load) cannot observe or produce a partial count.
+				int overrideCount = 0;
+
+				if (function.Virtual &&
 					function.Category == SymbolFunctionInfo.FunctionCategory.Function &&
 					DerivedClasses != null)
                 {
                     foreach(var derivedClass in DerivedClasses)
                     {
                         if (derivedClass.IsOverloadingFunction(function))
-                        {
-                            function.IsOverloaded = true;
-                            break;
-                        }
+                            overrideCount++;
                     }
                 }
+
+				function.OverrideCount = overrideCount;
             }
         }
 

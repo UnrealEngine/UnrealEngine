@@ -18,16 +18,80 @@ namespace CruncherSharp
 	{
 		PDB pdbFile = null;
 
+		private volatile bool _sourceLocationsBuilt = false;
+		private readonly object _sourceLocationsLock = new object();
+
+		private volatile bool _typeSourceLocationsBuilt = false;
+		private readonly object _typeSourceLocationsLock = new object();
+
+		/// <summary>
+		/// Builds the C++ source-location map once (thread-safe). No-op on subsequent calls.
+		/// </summary>
+		private void EnsureSourceLocationsBuilt()
+		{
+			if (_sourceLocationsBuilt) return;
+			lock (_sourceLocationsLock)
+			{
+				if (_sourceLocationsBuilt) return;
+				if (pdbFile != null)
+					pdbFile.BuildFunctionSourceLocations();
+				_sourceLocationsBuilt = true;
+			}
+		}
+
+		/// <summary>
+		/// Builds the UDT source-location map once (thread-safe). No-op on subsequent calls.
+		/// </summary>
+		private void EnsureTypeSourceLocationsBuilt()
+		{
+			if (_typeSourceLocationsBuilt) return;
+			lock (_typeSourceLocationsLock)
+			{
+				if (_typeSourceLocationsBuilt) return;
+				if (pdbFile != null)
+					pdbFile.BuildTypeSourceLocations();
+				_typeSourceLocationsBuilt = true;
+			}
+		}
+
+		public override bool GetTypeSourceLocation(string typeName, out string file, out uint line)
+		{
+			if (pdbFile == null)
+			{
+				file = null;
+				line = 0;
+				return false;
+			}
+			EnsureTypeSourceLocationsBuilt();
+			return pdbFile.GetTypeSourceLocation(typeName, out file, out line);
+		}
+
+		/// <summary>
+		/// Replaces the current PDB, releasing the previous native handle and
+		/// invalidating the source-location maps so they get rebuilt for the new file.
+		/// </summary>
+		private void SetPdb(string filename)
+		{
+			lock (_sourceLocationsLock)
+			lock (_typeSourceLocationsLock)
+			{
+				pdbFile?.Dispose();
+				pdbFile = new PDB(filename);
+				_sourceLocationsBuilt = false;
+				_typeSourceLocationsBuilt = false;
+			}
+		}
+
 		public override void OpenAsync(string filename)
 		{
-			pdbFile = new PDB(filename);
+			SetPdb(filename);
 		}
 
 		public override bool LoadPdb(object sender, LoadPDBTask task)
 		{
 			if (task.SecondPDB || pdbFile == null)
 			{
-				pdbFile = new PDB(task.FileName);
+				SetPdb(task.FileName);
 			}
 
 			if (!LoadSymbols(sender, task))
@@ -388,6 +452,15 @@ namespace CruncherSharp
 				// Skip duplicates (compiler generates multiple destructor variants with same visible signature)
 				if (addedFunctions.Add(signature))
 				{
+					// Populate source location if the map has already been built
+					if (_sourceLocationsBuilt)
+					{
+						if (pdbFile.GetFunctionSourceLocation(outSymbolInfo.Name, functionMember.Name, out string srcFile, out uint srcLine))
+						{
+							info.SourceFile = srcFile;
+							info.SourceLine = srcLine;
+						}
+					}
 					outSymbolInfo.AddFunction(info);
 				}
 
@@ -402,9 +475,10 @@ namespace CruncherSharp
 			if (pdbFile == null)
 			{
 				// PDB was closed, reopen it
-				pdbFile = new PDB(FileName);
+				SetPdb(FileName);
 			}
 
+			EnsureSourceLocationsBuilt();
 			EnsureFunctionsLoaded(symbolInfo);
 			symbolInfo.CheckOverride();
 			symbolInfo.CheckMasking();
@@ -468,9 +542,11 @@ namespace CruncherSharp
 		/// <summary>
 		/// Thread-safe flat load: loads functions for this symbol only, no cascade.
 		/// Used by the parallel bulk loader in LoadAllFunctions.
+		/// Ensures the source-location map is built before populating functions.
 		/// </summary>
 		protected override void LoadFunctionsForSymbolOnly(SymbolInfo symbolInfo)
 		{
+			EnsureSourceLocationsBuilt();
 			LoadFunctionsForSymbol(symbolInfo);
 		}
 	}

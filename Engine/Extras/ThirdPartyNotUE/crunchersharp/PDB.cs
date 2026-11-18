@@ -509,6 +509,60 @@ namespace PDBReader
 				Parameters = "()" // Simplified for now
 			};
 		}
+
+		/// <summary>
+		/// Iterates DBI module symbol and line streams to populate the source-location map.
+		/// Call this once before querying GetFunctionSourceLocation.
+		/// </summary>
+		public void BuildFunctionSourceLocations()
+		{
+			unsafe
+			{
+				PDBReader.BuildFunctionSourceLocations(_handle);
+			}
+		}
+
+		/// <summary>
+		/// Looks up the source file and line for the given fully-qualified class name + function name.
+		/// Returns true and sets outFile/outLine on success; returns false if not found.
+		/// </summary>
+		public bool GetFunctionSourceLocation(string className, string functionName, out string outFile, out uint outLine)
+		{
+			unsafe
+			{
+				bool found = PDBReader.GetFunctionSourceLocation(
+					_handle, className, functionName, out IntPtr filePtr, out outLine);
+				outFile = found ? Marshal.PtrToStringAnsi(filePtr) : null;
+				return found;
+			}
+		}
+
+		/// <summary>
+		/// Reads the IPI stream to populate the type source-location map.
+		/// Call this once before querying GetTypeSourceLocation.
+		/// </summary>
+		public void BuildTypeSourceLocations()
+		{
+			unsafe
+			{
+				PDBReader.BuildTypeSourceLocations(_handle);
+			}
+		}
+
+		/// <summary>
+		/// Looks up the source file and line where the given UDT is declared.
+		/// Returns true and sets outFile/outLine on success; returns false if not found.
+		/// </summary>
+		public bool GetTypeSourceLocation(string typeName, out string outFile, out uint outLine)
+		{
+			unsafe
+			{
+				bool found = PDBReader.GetTypeSourceLocation(
+					_handle, typeName, out IntPtr filePtr, out outLine);
+				outFile = found ? Marshal.PtrToStringAnsi(filePtr) : null;
+				return found;
+			}
+		}
 	}
 
 	public struct FunctionSignature

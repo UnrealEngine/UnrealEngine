@@ -44,6 +44,7 @@ namespace CruncherSharp
             this.compareWithPDBToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.loadInstanceCountToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.exportCsvToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.setSourceEditorToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.exitToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.findToolStripMenuItem1 = new System.Windows.Forms.ToolStripMenuItem();
             this.findUnusedVtablesToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -116,7 +117,7 @@ namespace CruncherSharp
             this.dataGridViewTextBoxVirtual = new System.Windows.Forms.DataGridViewCheckBoxColumn();
             this.Pure = new System.Windows.Forms.DataGridViewCheckBoxColumn();
             this.IsOverride = new System.Windows.Forms.DataGridViewCheckBoxColumn();
-            this.Overloaded = new System.Windows.Forms.DataGridViewCheckBoxColumn();
+            this.Overloaded = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.IsMasking = new System.Windows.Forms.DataGridViewCheckBoxColumn();
             this.tabUsedBy = new System.Windows.Forms.TabPage();
             this.dataGridViewUsedBy = new System.Windows.Forms.DataGridView();
@@ -131,8 +132,16 @@ namespace CruncherSharp
             this.colDerivedDeltaMemPool = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colDerivedInstances = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.contextMenuStripClassInfo = new System.Windows.Forms.ContextMenuStrip(this.components);
-            this.toolStripMenuItemDerivedClasses = new System.Windows.Forms.ToolStripMenuItem();
+            this.openSymbolFileToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.copySymbolFileNameToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.contextMenuStripDerivedClasses = new System.Windows.Forms.ContextMenuStrip(this.components);
+            this.expandDerivedClassToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.expandAllDerivedClassesToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.copyDerivedClassesToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.copyDerivedClassPathsToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.contextMenuStripFunctions = new System.Windows.Forms.ContextMenuStrip(this.components);
+            this.copySignatureToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.copyFunctionNameToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.ignoreFunctionToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.bindingSourceSymbols = new System.Windows.Forms.BindingSource(this.components);
             this.mainMenu.SuspendLayout();
@@ -161,6 +170,7 @@ namespace CruncherSharp
             this.tabDerivedClasses.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.dataGridViewDerivedClasses)).BeginInit();
             this.contextMenuStripClassInfo.SuspendLayout();
+            this.contextMenuStripDerivedClasses.SuspendLayout();
             this.contextMenuStripFunctions.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.bindingSourceSymbols)).BeginInit();
             this.SuspendLayout();
@@ -184,6 +194,7 @@ namespace CruncherSharp
             this.compareWithPDBToolStripMenuItem,
             this.loadInstanceCountToolStripMenuItem,
             this.exportCsvToolStripMenuItem,
+            this.setSourceEditorToolStripMenuItem,
             this.exitToolStripMenuItem});
             this.fileToolStripMenuItem.Name = "fileToolStripMenuItem";
             this.fileToolStripMenuItem.Size = new System.Drawing.Size(37, 20);
@@ -227,6 +238,13 @@ namespace CruncherSharp
             this.exitToolStripMenuItem.Size = new System.Drawing.Size(190, 22);
             this.exitToolStripMenuItem.Text = "Exit";
             this.exitToolStripMenuItem.Click += new System.EventHandler(this.exitToolStripMenuItem_Click);
+            //
+            // setSourceEditorToolStripMenuItem
+            //
+            this.setSourceEditorToolStripMenuItem.Name = "setSourceEditorToolStripMenuItem";
+            this.setSourceEditorToolStripMenuItem.Size = new System.Drawing.Size(190, 22);
+            this.setSourceEditorToolStripMenuItem.Text = "Set source editor...";
+            this.setSourceEditorToolStripMenuItem.Click += new System.EventHandler(this.setSourceEditorToolStripMenuItem_Click);
             // 
             // findToolStripMenuItem1
             // 
@@ -978,7 +996,7 @@ namespace CruncherSharp
             this.dataGridViewFunctionsInfo.Dock = System.Windows.Forms.DockStyle.Fill;
             this.dataGridViewFunctionsInfo.Font = new System.Drawing.Font("Segoe UI", 9F);
             this.dataGridViewFunctionsInfo.Location = new System.Drawing.Point(0, 0);
-            this.dataGridViewFunctionsInfo.MultiSelect = false;
+            this.dataGridViewFunctionsInfo.MultiSelect = true;
             this.dataGridViewFunctionsInfo.Name = "dataGridViewFunctionsInfo";
             this.dataGridViewFunctionsInfo.ReadOnly = true;
             this.dataGridViewFunctionsInfo.RowHeadersVisible = false;
@@ -986,6 +1004,8 @@ namespace CruncherSharp
             this.dataGridViewFunctionsInfo.Size = new System.Drawing.Size(773, 532);
             this.dataGridViewFunctionsInfo.TabIndex = 2;
             this.dataGridViewFunctionsInfo.CellFormatting += new System.Windows.Forms.DataGridViewCellFormattingEventHandler(this.dataGridViewFunctionsInfo_CellFormatting);
+            this.dataGridViewFunctionsInfo.CellMouseDoubleClick += new System.Windows.Forms.DataGridViewCellMouseEventHandler(this.dataGridViewFunctionsInfo_CellMouseDoubleClick);
+            this.dataGridViewFunctionsInfo.KeyDown += new System.Windows.Forms.KeyEventHandler(this.dataGridViewFunctionsInfo_KeyDown);
             this.dataGridViewFunctionsInfo.MouseClick += new System.Windows.Forms.MouseEventHandler(this.dataGridViewFunctionsInfo_MouseClick);
             // 
             // dataGridViewTextBoxFunction
@@ -1022,9 +1042,9 @@ namespace CruncherSharp
             this.IsOverride.Width = 67;
             // 
             // Overloaded
-            // 
+            //
             this.Overloaded.AutoSizeMode = System.Windows.Forms.DataGridViewAutoSizeColumnMode.ColumnHeader;
-            this.Overloaded.HeaderText = "Overloaded";
+            this.Overloaded.HeaderText = "Overrides";
             this.Overloaded.Name = "Overloaded";
             this.Overloaded.ReadOnly = true;
             this.Overloaded.Width = 74;
@@ -1111,7 +1131,7 @@ namespace CruncherSharp
             this.dataGridViewDerivedClasses.Dock = System.Windows.Forms.DockStyle.Fill;
             this.dataGridViewDerivedClasses.Font = new System.Drawing.Font("Segoe UI", 9F);
             this.dataGridViewDerivedClasses.Location = new System.Drawing.Point(3, 3);
-            this.dataGridViewDerivedClasses.MultiSelect = false;
+            this.dataGridViewDerivedClasses.MultiSelect = true;
             this.dataGridViewDerivedClasses.Name = "dataGridViewDerivedClasses";
             this.dataGridViewDerivedClasses.ReadOnly = true;
             this.dataGridViewDerivedClasses.RowHeadersVisible = false;
@@ -1163,30 +1183,93 @@ namespace CruncherSharp
             // contextMenuStripClassInfo
             // 
             this.contextMenuStripClassInfo.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
-            this.toolStripMenuItemDerivedClasses});
+            this.openSymbolFileToolStripMenuItem,
+            this.copySymbolFileNameToolStripMenuItem});
             this.contextMenuStripClassInfo.Name = "contextMenuStripClassInfo";
-            this.contextMenuStripClassInfo.Size = new System.Drawing.Size(154, 26);
-            // 
-            // toolStripMenuItemDerivedClasses
-            // 
-            this.toolStripMenuItemDerivedClasses.Name = "toolStripMenuItemDerivedClasses";
-            this.toolStripMenuItemDerivedClasses.Size = new System.Drawing.Size(153, 22);
-            this.toolStripMenuItemDerivedClasses.Text = "Derived classes";
+            this.contextMenuStripClassInfo.Size = new System.Drawing.Size(181, 48);
+            //
+            // openSymbolFileToolStripMenuItem
+            //
+            this.openSymbolFileToolStripMenuItem.Name = "openSymbolFileToolStripMenuItem";
+            this.openSymbolFileToolStripMenuItem.Size = new System.Drawing.Size(180, 22);
+            this.openSymbolFileToolStripMenuItem.Text = "Open file";
+            this.openSymbolFileToolStripMenuItem.Click += new System.EventHandler(this.openSymbolFileToolStripMenuItem_Click);
+            //
+            // copySymbolFileNameToolStripMenuItem
+            //
+            this.copySymbolFileNameToolStripMenuItem.Name = "copySymbolFileNameToolStripMenuItem";
+            this.copySymbolFileNameToolStripMenuItem.Size = new System.Drawing.Size(180, 22);
+            this.copySymbolFileNameToolStripMenuItem.Text = "Copy file name";
+            this.copySymbolFileNameToolStripMenuItem.Click += new System.EventHandler(this.copySymbolFileNameToolStripMenuItem_Click);
             // 
             // contextMenuStripFunctions
             // 
             this.contextMenuStripFunctions.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.copySignatureToolStripMenuItem,
+            this.copyFunctionNameToolStripMenuItem,
             this.ignoreFunctionToolStripMenuItem});
             this.contextMenuStripFunctions.Name = "contextMenuStripFunctions";
-            this.contextMenuStripFunctions.Size = new System.Drawing.Size(157, 26);
-            // 
+            this.contextMenuStripFunctions.Size = new System.Drawing.Size(181, 70);
+            //
+            // copySignatureToolStripMenuItem
+            //
+            this.copySignatureToolStripMenuItem.Name = "copySignatureToolStripMenuItem";
+            this.copySignatureToolStripMenuItem.Size = new System.Drawing.Size(180, 22);
+            this.copySignatureToolStripMenuItem.Text = "Copy signature(s)";
+            this.copySignatureToolStripMenuItem.Click += new System.EventHandler(this.copySignatureToolStripMenuItem_Click);
+            //
+            // copyFunctionNameToolStripMenuItem
+            //
+            this.copyFunctionNameToolStripMenuItem.Name = "copyFunctionNameToolStripMenuItem";
+            this.copyFunctionNameToolStripMenuItem.Size = new System.Drawing.Size(180, 22);
+            this.copyFunctionNameToolStripMenuItem.Text = "Copy function name(s)";
+            this.copyFunctionNameToolStripMenuItem.Click += new System.EventHandler(this.copyFunctionNameToolStripMenuItem_Click);
+            //
             // ignoreFunctionToolStripMenuItem
-            // 
+            //
             this.ignoreFunctionToolStripMenuItem.Name = "ignoreFunctionToolStripMenuItem";
-            this.ignoreFunctionToolStripMenuItem.Size = new System.Drawing.Size(156, 22);
+            this.ignoreFunctionToolStripMenuItem.Size = new System.Drawing.Size(180, 22);
             this.ignoreFunctionToolStripMenuItem.Text = "Ignore function";
             this.ignoreFunctionToolStripMenuItem.Click += new System.EventHandler(this.ignoreFunctionToolStripMenuItem_Click);
-            // 
+            //
+            // contextMenuStripDerivedClasses
+            //
+            this.contextMenuStripDerivedClasses.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.expandDerivedClassToolStripMenuItem,
+            this.expandAllDerivedClassesToolStripMenuItem,
+            this.copyDerivedClassesToolStripMenuItem,
+            this.copyDerivedClassPathsToolStripMenuItem});
+            this.contextMenuStripDerivedClasses.Name = "contextMenuStripDerivedClasses";
+            this.contextMenuStripDerivedClasses.Size = new System.Drawing.Size(181, 92);
+            //
+            // expandDerivedClassToolStripMenuItem
+            //
+            this.expandDerivedClassToolStripMenuItem.Name = "expandDerivedClassToolStripMenuItem";
+            this.expandDerivedClassToolStripMenuItem.Size = new System.Drawing.Size(180, 22);
+            this.expandDerivedClassToolStripMenuItem.Text = "Expand";
+            this.expandDerivedClassToolStripMenuItem.Click += new System.EventHandler(this.expandDerivedClassToolStripMenuItem_Click);
+            //
+            // expandAllDerivedClassesToolStripMenuItem
+            //
+            this.expandAllDerivedClassesToolStripMenuItem.Name = "expandAllDerivedClassesToolStripMenuItem";
+            this.expandAllDerivedClassesToolStripMenuItem.Size = new System.Drawing.Size(180, 22);
+            this.expandAllDerivedClassesToolStripMenuItem.Text = "Expand all";
+            this.expandAllDerivedClassesToolStripMenuItem.Click += new System.EventHandler(this.expandAllDerivedClassesToolStripMenuItem_Click);
+            //
+            // copyDerivedClassesToolStripMenuItem
+            //
+            this.copyDerivedClassesToolStripMenuItem.Name = "copyDerivedClassesToolStripMenuItem";
+            this.copyDerivedClassesToolStripMenuItem.Size = new System.Drawing.Size(180, 22);
+            this.copyDerivedClassesToolStripMenuItem.Text = "Copy classes";
+            this.copyDerivedClassesToolStripMenuItem.Click += new System.EventHandler(this.copyDerivedClassesToolStripMenuItem_Click);
+            //
+            // copyDerivedClassPathsToolStripMenuItem
+            //
+            this.copyDerivedClassPathsToolStripMenuItem.Name = "copyDerivedClassPathsToolStripMenuItem";
+            this.copyDerivedClassPathsToolStripMenuItem.Size = new System.Drawing.Size(180, 22);
+            this.copyDerivedClassPathsToolStripMenuItem.Text = "Copy paths";
+            this.copyDerivedClassPathsToolStripMenuItem.Click += new System.EventHandler(this.copyDerivedClassPathsToolStripMenuItem_Click);
+            //
             // CruncherSharpForm
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
@@ -1230,6 +1313,7 @@ namespace CruncherSharp
             this.tabDerivedClasses.ResumeLayout(false);
             ((System.ComponentModel.ISupportInitialize)(this.dataGridViewDerivedClasses)).EndInit();
             this.contextMenuStripClassInfo.ResumeLayout(false);
+            this.contextMenuStripDerivedClasses.ResumeLayout(false);
             this.contextMenuStripFunctions.ResumeLayout(false);
             ((System.ComponentModel.ISupportInitialize)(this.bindingSourceSymbols)).EndInit();
             this.ResumeLayout(false);
@@ -1243,6 +1327,7 @@ namespace CruncherSharp
         private System.Windows.Forms.ToolStripMenuItem fileToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem loadPDBToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem exitToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem setSourceEditorToolStripMenuItem;
         private System.Windows.Forms.OpenFileDialog openPdbDialog;
         private System.Windows.Forms.OpenFileDialog openCsvDialog;
         private System.Windows.Forms.SaveFileDialog saveCsvDialog;
@@ -1271,7 +1356,13 @@ namespace CruncherSharp
         private System.Windows.Forms.ToolStripMenuItem exportCsvToolStripMenuItem;
         private System.Windows.Forms.CheckBox checkBoxSmartCacheLines;
         private System.Windows.Forms.ContextMenuStrip contextMenuStripClassInfo;
-        private System.Windows.Forms.ToolStripMenuItem toolStripMenuItemDerivedClasses;
+        private System.Windows.Forms.ToolStripMenuItem openSymbolFileToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem copySymbolFileNameToolStripMenuItem;
+        private System.Windows.Forms.ContextMenuStrip contextMenuStripDerivedClasses;
+        private System.Windows.Forms.ToolStripMenuItem expandDerivedClassToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem expandAllDerivedClassesToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem copyDerivedClassesToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem copyDerivedClassPathsToolStripMenuItem;
         private System.Windows.Forms.Button btnReset;
         private System.Windows.Forms.ToolStripMenuItem findMSVCExtraPaddingToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem findMSVCEmptyBaseClassToolStripMenuItem;
@@ -1296,10 +1387,12 @@ namespace CruncherSharp
         private System.Windows.Forms.DataGridViewCheckBoxColumn dataGridViewTextBoxVirtual;
         private System.Windows.Forms.DataGridViewCheckBoxColumn Pure;
         private System.Windows.Forms.DataGridViewCheckBoxColumn IsOverride;
-        private System.Windows.Forms.DataGridViewCheckBoxColumn Overloaded;
+        private System.Windows.Forms.DataGridViewTextBoxColumn Overloaded;
         private System.Windows.Forms.DataGridViewCheckBoxColumn IsMasking;
         private System.Windows.Forms.ToolStripMenuItem findMaskingFunctionsToolStripMenuItem;
         private System.Windows.Forms.ContextMenuStrip contextMenuStripFunctions;
+        private System.Windows.Forms.ToolStripMenuItem copySignatureToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem copyFunctionNameToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem ignoreFunctionToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem findRemovedInlineToolStripMenuItem;
         private System.Windows.Forms.Button btnLoad;

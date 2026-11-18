@@ -54,3 +54,22 @@ extern "C" PDBREADER_API void ReadFunctionMembers(
 	const void* fieldListRecord,
 	FFunctionMemberInfo* outFunctions
 	);
+
+extern "C" PDBREADER_API void BuildFunctionSourceLocations(PDBHandle* handle);
+
+extern "C" PDBREADER_API bool GetFunctionSourceLocation(
+	PDBHandle*   handle,
+	const char*  className,
+	const char*  functionName,
+	const char** outFile,
+	uint32_t*    outLine
+	);
+
+extern "C" PDBREADER_API void BuildTypeSourceLocations(PDBHandle* handle);
+
+extern "C" PDBREADER_API bool GetTypeSourceLocation(
+	PDBHandle*   handle,
+	const char*  typeName,
+	const char** outFile,
+	uint32_t*    outLine
+	);

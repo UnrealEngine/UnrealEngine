@@ -186,6 +186,17 @@ namespace CruncherSharp
 		}
 
 		/// <summary>
+		/// Returns the source file and line where the given UDT (class/struct/union) is declared.
+		/// Override in derived classes to provide PDB-backed lookup.
+		/// </summary>
+		public virtual bool GetTypeSourceLocation(string typeName, out string file, out uint line)
+		{
+			file = null;
+			line = 0;
+			return false;
+		}
+
+		/// <summary>
 		/// Virtual method to ensure functions are loaded for a symbol (used for lazy loading)
 		/// </summary>
 		protected virtual void EnsureFunctionsLoadedForSymbol(SymbolInfo symbolInfo)
