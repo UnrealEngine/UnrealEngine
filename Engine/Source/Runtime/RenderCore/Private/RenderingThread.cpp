@@ -107,15 +107,17 @@ inline ERenderCommandPipeMode GetValidatedRenderCommandPipeMode(int32 CVarValue)
 		break;
 	}
 
-	const bool bAllowThreading = !GRHICommandList.Bypass() && FApp::ShouldUseThreadingForPerformance() && GIsThreadedRendering;
+
+
+	// Pipes running outside the render thread create RHI resources there, which the OpenGL RHI only supports for buffers.
+	const bool bAllowThreading = !GRHICommandList.Bypass() && FApp::ShouldUseThreadingForPerformance() && GIsThreadedRendering && !IsOpenGLPlatform(GMaxRHIShaderPlatform);
 
 	if (Mode == ERenderCommandPipeMode::All && !bAllowThreading)
 	{
 		Mode = ERenderCommandPipeMode::RenderThread;
 	}
 
-	if (!FApp::CanEverRender() ||
-		(IsMobilePlatform(GMaxRHIShaderPlatform) && !IsPCPlatform(GMaxRHIShaderPlatform)))
+	if (!FApp::CanEverRender())
 	{
 		Mode = ERenderCommandPipeMode::None;
 	}
