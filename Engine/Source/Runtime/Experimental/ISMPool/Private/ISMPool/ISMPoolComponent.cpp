@@ -364,7 +364,7 @@ bool FISMPool::BatchUpdateInstancesTransforms(FISMPoolMeshInfo& MeshInfo, int32 
 	for (int InstanceIndex = StartInstanceIndex; InstanceIndex < StartInstanceIndex + NumTransforms; ++InstanceIndex)
 	{
 		FPrimitiveInstanceId InstanceId = ISM.InstanceIds[InstanceGroup.Start + InstanceIndex];
-		FTransform const& Transform = NewInstancesTransforms[InstanceIndex];
+		FTransform const& Transform = NewInstancesTransforms[InstanceIndex - StartInstanceIndex];
 
 		if (bAllowPerInstanceRemoval)
 		{
