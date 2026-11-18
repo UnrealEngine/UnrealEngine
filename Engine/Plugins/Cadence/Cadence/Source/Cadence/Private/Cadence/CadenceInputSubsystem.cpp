@@ -6,6 +6,7 @@
 #include "CadenceMemory.h"
 #include "Cadence/CadenceClientManager.h"
 #include "Cadence/CadenceInputMerge.h"
+#include "Cadence/CadenceInputPerPart.h"
 #include "Cadence/CadenceInputWeigh.h"
 #include "Cadence/CadenceStateCacheSubsystem.h"
 #include "Cadence/CadenceSubStepInput.h"
@@ -2061,9 +2062,14 @@ void UCadenceInputSubsystem::FireWeightedSubStepInput(TConstArrayView<FPendingSu
 	{
 		const FPendingSubStepInput& Part = Due[Index];
 		const UInputAction* Action = Part.Action.Get();
-		/** Bools keep their edges and cumulative actions their amounts: per part. */
-		if (Action == nullptr || Action->ValueType == EInputActionValueType::Boolean || IsCumulativeAction(Action))
+		/** Bools keep their edges, cumulative actions their amounts and position actions (cadence.Input.PerPartActions) the values the owner raised: per part. */
+		if (Action == nullptr || Action->ValueType == EInputActionValueType::Boolean || IsCumulativeAction(Action) || CadenceIsPerPartAction(Action))
 		{
+			/** A level this action left while it was weighted is not the level before its next weighted frame. */
+			if (CadenceIsPerPartAction(Action))
+			{
+				SubStepLevels.Remove(FSubStepLevelKey{ Part.SourcePlayerId, Action });
+			}
 			FireSubStepPart(Part, bLog);
 			continue;
 		}
