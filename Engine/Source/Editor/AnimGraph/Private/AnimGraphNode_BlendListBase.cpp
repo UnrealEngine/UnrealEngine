@@ -18,25 +18,39 @@ UAnimGraphNode_BlendListBase::UAnimGraphNode_BlendListBase(const FObjectInitiali
 
 void UAnimGraphNode_BlendListBase::Serialize(FArchive& Ar)
 {
+	// Some subclasses use a runtime node that does not derive from FAnimNode_BlendListBase (for example
+	// UAnimGraphNode_LayeredBoneBlend), so check the node type before the cast.
+	auto GetBlendListNode = [this]() -> FAnimNode_BlendListBase*
+	{
+		const UScriptStruct* NodeType = GetFNodeType();
+		if (NodeType != nullptr && NodeType->IsChildOf(FAnimNode_BlendListBase::StaticStruct()))
+		{
+			return static_cast<FAnimNode_BlendListBase*>(GetFNode());
+		}
+		return nullptr;
+	};
+
 	// Handle change of default blend type
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 	if (Ar.IsLoading())
 	{
-		FAnimNode_BlendListBase* Node = static_cast<FAnimNode_BlendListBase*>(GetFNode());
 		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
 		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
 		{
-			// Switch the default back to Linear so old data remains the same
-			// Important: this is done before loading so if data has changed from default it still works
-			Node->BlendType = EAlphaBlendOption::Linear;
+			if (FAnimNode_BlendListBase* Node = GetBlendListNode())
+			{
+				// Switch the default back to Linear so old data remains the same
+				// Important: this is done before loading so if data has changed from default it still works
+				Node->BlendType = EAlphaBlendOption::Linear;
+			}
 		}
 	}
-	
+
 	Super::Serialize(Ar);
 
 	if (Ar.IsLoading())
 	{
-		FAnimNode_BlendListBase* Node = static_cast<FAnimNode_BlendListBase*>(GetFNode());
+		FAnimNode_BlendListBase* Node = GetBlendListNode();
 
 		if (Node != nullptr)
 		{
