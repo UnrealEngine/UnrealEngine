@@ -12,6 +12,7 @@ public class AutoRTFMEngineTests : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AIModule",
 				"ApplicationCore",
 				"AutomationController",
 				"AutomationWorker",
@@ -26,6 +27,8 @@ public class AutoRTFMEngineTests : ModuleRules
 				"MoviePlayer",
 				"MoviePlayerProxy",
 				"MovieScene",
+				"Navmesh",
+				"NavigationSystem",
 				"PreLoadScreen",
 				"Projects",
 				"SessionServices",
