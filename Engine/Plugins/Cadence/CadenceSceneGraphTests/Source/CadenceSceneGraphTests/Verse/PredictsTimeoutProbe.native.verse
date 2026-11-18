@@ -23,6 +23,15 @@ predicts_timeout_probe<native><epic_internal> := class<final_super>(component):
     var MoveOnClient<predicts>:logic = false
     var HeartbeatOn<predicts>:logic = false
 
+    # Where along Forward every client run puts the entity while not 0.0: a pose the client derives again every frame, as a follower does from a target the client sees elsewhere than the server.
+    var HoldForwardOnClient<predicts>:float = 0.0
+
+    # Runs left in which a client run moves the entity as MoveOnClient does. Every run counts it down, the server's included, so the count stays confirmed and the move ends on its own, in the same frames whenever a resim runs them again.
+    var MoveRunsLeft<predicts>:int = 0
+
+    # Not 0.0: a counted run moves the entity only while it stands short of this along Forward, so only a run that finds it where the server keeps it moves it. A resim from a correction's landing then writes the entity in the landing's own frame and in no later one.
+    var MoveRunsShortOfForward<predicts>:float = 0.0
+
     # Microseconds each client run of the handler burns, set on the server by the budget spec: the cost of a <predicts> handler a resim re-runs.
     var BurnMicroseconds<predicts>:int = 0
 
@@ -51,6 +60,19 @@ predicts_timeout_probe<native><epic_internal> := class<final_super>(component):
     SetHeartbeatOn<native_callable>(Value:logic):void =
         set HeartbeatOn = Value
 
+    # The client holds the entity Offset centimetres ahead of where it stands now, which the server's copy keeps.
+    SetHoldOffsetOnClient<native_callable>(Offset:float):void =
+        set HoldForwardOnClient = Entity.GetGlobalTransform().Translation.Forward + Offset
+
+    # The client moves the entity in each of the next Runs runs of the handler, then stops on its own.
+    SetMoveRunsOnClient<native_callable>(Runs:int):void =
+        set MoveRunsLeft = Runs
+
+    # As SetMoveRunsOnClient, but only a run that finds the entity where it stands now, as the server keeps it, moves it.
+    SetMoveRunsFromHereOnClient<native_callable>(Runs:int):void =
+        set MoveRunsShortOfForward = Entity.GetGlobalTransform().Translation.Forward + 0.5
+        set MoveRunsLeft = Runs
+
     SetBurnMicroseconds<native_callable>(Value:int):void =
         set BurnMicroseconds = Value
 
@@ -69,6 +91,9 @@ predicts_timeout_probe<native><epic_internal> := class<final_super>(component):
     ReadHeartbeat<native_callable>():int =
         Heartbeat
 
+    ReadMoveRunsLeft<native_callable>():int =
+        MoveRunsLeft
+
     ReadLookupOnChange<native_callable>():int =
         LookupOnChange
 
@@ -86,12 +111,21 @@ predicts_timeout_probe<native><epic_internal> := class<final_super>(component):
                 set Lookup = 0
             if (Lookup <> LookupOnChange):
                 set LookupOnChange = Lookup
+        if (MoveRunsLeft > 0):
+            set MoveRunsLeft -= 1
+            if (IsClientRun()?):
+                Pushed := Entity.GetGlobalTransform()
+                if (MoveRunsShortOfForward = 0.0 or Pushed.Translation.Forward < MoveRunsShortOfForward):
+                    Entity.SetGlobalTransform(transform{Translation := Pushed.Translation + vector3{Forward := 10.0}, Rotation := Pushed.Rotation, Scale := Pushed.Scale})
         if (IsClientRun()?):
             if (BumpOnClient?):
                 set ClientOnly += 1
             if (MoveOnClient?):
                 Current := Entity.GetGlobalTransform()
                 Entity.SetGlobalTransform(transform{Translation := Current.Translation + vector3{Forward := 10.0}, Rotation := Current.Rotation, Scale := Current.Scale})
+            if (HoldForwardOnClient <> 0.0):
+                Held := Entity.GetGlobalTransform()
+                Entity.SetGlobalTransform(transform{Translation := vector3{Forward := HoldForwardOnClient, Left := Held.Translation.Left, Up := Held.Translation.Up}, Rotation := Held.Rotation, Scale := Held.Scale})
 
     # Whether this run is a client's speculative one: a test-only question, which a <predicts> function is otherwise not meant to ask.
     IsClientRun<private><native>()<predicts><transacts>:logic

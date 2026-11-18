@@ -498,6 +498,8 @@ struct FCadenceStateCacheCounters
 	/** Of those, the var payloads (opaque states). */
 	uint64 NumPastHistoryOpaqueArrivals = 0;
 	uint64 NumVisualSnaps = 0;
+	/** Corrections that landed in the live slot and moved the source: nothing was resimulated, so the state shows at once and the source's fading render offset is dropped (EndVisualCorrection). */
+	uint64 NumVisualLiveLandings = 0;
 	/** Captures a coalesced resim marked stale though a server state or a timeout correction had landed in them: a group stepped across a boundary, which the group cut prevents. */
 	uint64 NumBoundaryCapturesMarkedStale = 0;
 	/** Rewinds not queued because every capture at or before the target's frame was one a coalesced resim stepped over, or the source has no slot at the one that was not: the landed state waits in its slot for the next. */
@@ -645,7 +647,7 @@ public:
 	/** Render smoothing: read what every drawing source shows before a correction, so the jump the correction makes can be faded out of view instead of snapping. */
 	CADENCE_API void BeginVisualCorrection();
 
-	/** Render smoothing: after the correction, the difference between what was shown and what is now simulated becomes a render-only offset that decays by cadence.RenderSmoothing.*. */
+	/** Render smoothing: after the correction, the difference between what was shown and what is now simulated becomes a render-only offset that decays by cadence.RenderSmoothing.*; a source whose correction landed in the live slot, with nothing resimulated, shows its state at once and loses the offset it had. */
 	CADENCE_API void EndVisualCorrection();
 
 	/** Render smoothing: age every render offset by DeltaSeconds and push what remains, clearing those that have faded; once per frame on the client. */
@@ -723,7 +725,7 @@ public:
 	/** Take every queued request older than OldestRestorableFrame off the queue, since no rewind could honour it; a source with a real state is corrected at LiveFrame (head + 1) from it instead, unless the request was queued to record captures, and the rest is dropped with a Warning; returns the count taken off. */
 	CADENCE_API int32 AgeOutPendingGTResims(uint64 OldestRestorableFrame, uint64 LiveFrame);
 
-	/** Client, after the frame's capture: a tracked source whose live state left its last real server state, with no real state arriving for the slot it left at though the server has demonstrably sent past it and the source's own delivery time has passed, is taken to hold that real state at the newest capture the server is known past and is resimulated from there (at the live slot, head + 1, with nothing to resim when that is the coverage or under cadence.StateCache.MispredictTimeout.Resim 0); returns the count queued (cadence.StateCache.MispredictTimeout.Enable). */
+	/** Client, after the frame's capture: a tracked source whose live state left its last real server state, with no real state arriving for the slot it left at though the server has demonstrably sent past it and the source's own delivery time has passed, is taken to hold that real state at the newest capture the server is known past, the head frame's at the latest, and is resimulated from there; a correction with no such capture past its channel's baseline waits for a later frame's (cadence.StateCache.MispredictTimeout.WaitForCapture; in the live slot, head + 1, with nothing to resim, under cadence.StateCache.MispredictTimeout.Resim 0 and once the source's last predicted write left the history while its correction waited); returns the count queued (cadence.StateCache.MispredictTimeout.Enable). */
 	CADENCE_API int32 CorrectTimedOutPredictions(uint64 HeadFrame);
 
 	/** Oldest frame per-source rings can still restore, given the newest captured slot (the head frame + 1). A rewind request below this cannot be honoured for any object, which bounds how far back a replay may start. */
@@ -890,6 +892,8 @@ private:
 		/** What the source showed when the current correction began, remainder included, and its simulated pose then; unset outside a correction. */
 		TOptional<FTransform> VisualBeforeCorrection;
 		TOptional<FTransform> VisualSimBeforeCorrection;
+		/** The live slot the source's last correction landed in with nothing to resim, Max when none did: the correction that restores that slot drops the source's render offset instead of adding the jump to it. */
+		uint64 VisualLiveLandingFrame = TNumericLimits<uint64>::Max();
 	};
 
 	/** Render smoothing: drop a source's fading offset and take it off its mesh; all of them when the driver stops or the cache goes away. */
@@ -1122,7 +1126,7 @@ private:
 	/** Whether Summary lies past the compare thresholds from Baseline on the fields Source is judged on. */
 	static bool SummaryLeftBaseline(const ICadenceStateSource& Source, const FCadenceBodyState& Summary, const FCadenceBodyState& Baseline);
 
-	/** Writes the source's last real summary and/or its last real opaque state as timeout-corrected authoritative states into the newest capture at or before SummaryFrame and OpaqueFrame (Max: not that channel) that lies past the channel's baseline, within the restorable history and that this source captured, else into LiveFrame, and queues the object at the older landing; false when it has none to write or no slot. */
+	/** Writes the source's last real summary and/or its last real opaque state as timeout-corrected authoritative states into the newest capture at or before SummaryFrame and OpaqueFrame (Max: not that channel) that lies past the channel's baseline, within the restorable history and that this source captured, and queues the object at the older landing; with no such capture a channel asked for LiveFrame, or whose capture aged out of that history, lands in LiveFrame, and any other waits (cadence.StateCache.MispredictTimeout.WaitForCapture); false when it has none to write, no slot, or every channel waits. */
 	bool ApplyMispredictTimeoutCorrection(int32 SourceId, uint64 LiveFrame, uint64 SummaryFrame, uint64 OpaqueFrame, const TCHAR* Why);
 	/** A frame before every capture still held has no state to compare with or rewind to. */
 	bool IsOlderThanHistory(uint64 LocalFrame) const;
