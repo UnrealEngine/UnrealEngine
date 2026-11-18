@@ -1655,6 +1655,21 @@ private:
 	friend struct FMeshDescriptionBulkData; 
 };
 
+/** Outcome of FMeshDescriptionBulkData::LoadMeshDescription. */
+enum class EMeshDescriptionLoadResult : uint8
+{
+	/** The payload was read and deserialized into the mesh description. */
+	Loaded,
+	/** The bulk data holds no payload; the mesh description is left empty. */
+	NoPayload,
+	/**
+	 * The bulk data records a payload whose bytes could not be obtained, such as a virtualized payload that failed
+	 * to pull; the mesh description is left empty. Code that derives data from the mesh description must treat this
+	 * as a failure rather than as an empty mesh.
+	 */
+	PayloadUnavailable,
+};
+
 #if WITH_EDITORONLY_DATA
 
 /**
@@ -1701,8 +1716,8 @@ public:
 	/** Store a new mesh description in the bulk data */
 	MESHDESCRIPTION_API void SaveMeshDescription(FMeshDescription& MeshDescription);
 
-	/** Load the mesh description from the bulk data */
-	MESHDESCRIPTION_API void LoadMeshDescription(FMeshDescription& MeshDescription);
+	/** Load the mesh description from the bulk data. It is left empty unless the result is Loaded. */
+	MESHDESCRIPTION_API EMeshDescriptionLoadResult LoadMeshDescription(FMeshDescription& MeshDescription);
 
 	/** Empties the bulk data */
 	MESHDESCRIPTION_API void Empty();

@@ -338,9 +338,12 @@ bool FSkeletalMeshSourceModel::LoadMeshDescriptionFromBulkData(
 	{
 		return false;
 	}
-	
-	MeshDescriptionBulkData->GetBulkData().LoadMeshDescription(OutMeshDescription);
-	
+
+	if (MeshDescriptionBulkData->GetBulkData().LoadMeshDescription(OutMeshDescription) != EMeshDescriptionLoadResult::Loaded)
+	{
+		return false;
+	}
+
 	// If this mesh is stored with the older representation, update it now.
 	UpgradeMorphTargets(OutMeshDescription);
 	
@@ -530,9 +533,10 @@ void FSkeletalMeshSourceModel::UpdateCachedMeshStatisticsFromBulkIfNeeded()
 		// Temporarily load the mesh description from the bulk data, we don't care about fixing up the morph targets
 		// in this instance (as would be the case with LoadMeshDescriptionFromBulkData).
 		FMeshDescription MeshDescription;
-		MeshDescriptionBulkData->GetBulkData().LoadMeshDescription(MeshDescription);
+		const bool bLoaded = MeshDescriptionBulkData->GetBulkData().LoadMeshDescription(MeshDescription) == EMeshDescriptionLoadResult::Loaded;
 
-		UpdateCachedMeshStatistics(&MeshDescription);
+		// An unreadable payload is recorded like a missing one, not as an empty mesh with its own color GUID.
+		UpdateCachedMeshStatistics(bLoaded ? &MeshDescription : nullptr);
 	}
 }
 

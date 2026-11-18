@@ -103,15 +103,17 @@ bool UMeshDescriptionBaseBulkData::CacheMeshDescription()
 	if (!BulkData->IsEmpty())
 	{
 		FMeshDescription NewMeshDescription;
-		BulkData->LoadMeshDescription(NewMeshDescription);
-		MeshDescription->SetMeshDescription(MoveTemp(NewMeshDescription));
-		return true;
+		if (BulkData->LoadMeshDescription(NewMeshDescription) == EMeshDescriptionLoadResult::Loaded)
+		{
+			MeshDescription->SetMeshDescription(MoveTemp(NewMeshDescription));
+			return true;
+		}
 	}
-	else
-	{
-		RemoveMeshDescription();
-		return false;
-	}
+
+	// Nothing to cache, or the payload exists but could not be read. Caching the empty description in the latter
+	// case would let callers mistake it for the asset's geometry.
+	RemoveMeshDescription();
+	return false;
 }
 
 

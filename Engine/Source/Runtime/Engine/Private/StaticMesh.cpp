@@ -4790,7 +4790,33 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 		const bool bNaniteRecordComplete = !bUsesNaniteBuild || (!NaniteResourcesBuffer.IsNull() && !NaniteBuildInfoBuffer.IsNull());
 
 		bool bLoadedFromCache = false;
-		bool bDiscardedEmptyNaniteFallback = false;
+
+		// An LOD0 without sections is only legitimate when the source LOD0 has no triangles either, and a Nanite
+		// mesh always needs its fallback. Render data violating this is neither trusted from the cache nor
+		// written to it. The count cache is populated before key computation (EnsureMeshDescriptionCountCache)
+		// and stays unknown when the source payload could not be read; a payload that exists is then assumed to hold geometry.
+		const uint32 SourceLOD0Triangles = Owner->GetNumSourceModels() > 0 ? Owner->GetSourceModel(0).CacheMeshDescriptionTrianglesCount : 0;
+		const bool bSourceLOD0HasTriangles = SourceLOD0Triangles == MAX_uint32 ? Owner->IsMeshDescriptionValid(0) : SourceLOD0Triangles > 0;
+		auto IsEmptyLOD0Rejected = [this, bUsesNaniteBuild, bSourceLOD0HasTriangles]()
+		{
+			return (LODResources.IsEmpty() || LODResources[0].Sections.IsEmpty()) && (bUsesNaniteBuild || bSourceLOD0HasTriangles);
+		};
+		// Returns to the empty state a fresh miss starts from, so neither a discarded cache record nor a
+		// partially built LOD set survives into the render data the asset ends up with.
+		auto ResetRenderData = [this]()
+		{
+			FreeLODResources();
+			LODVertexFactories.Empty();
+			if (RayTracingProxy != nullptr)
+			{
+				delete RayTracingProxy;
+				RayTracingProxy = nullptr;
+			}
+			// Replaces the object the NaniteResources reference was bound to; the rebuild path
+			// below must use NaniteData->Resources rather than that now-stale reference.
+			NaniteData = MakeUnique<FStaticMeshNaniteData>();
+		};
+		bool bDiscardedEmptyLOD0 = false;
 		if (!MeshDataBuffer.IsNull() && bNaniteRecordComplete)
 		{
 			FMemoryReaderView Ar(MeshDataBuffer.GetView(), /*bIsPersistent=*/ true);
@@ -4909,9 +4935,9 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				}
 			}
 
-			bDiscardedEmptyNaniteFallback = bUsesNaniteBuild && NaniteData->HasValidNaniteData() && (LODResources.IsEmpty() || LODResources[0].Sections.IsEmpty());
-			UE_CLOGF(bDiscardedEmptyNaniteFallback, LogStaticMesh, Warning, "Discarding cached render data with an empty Nanite fallback LOD0 for '%ls'. Rebuilding.", *Owner->GetPathName());
-			if (bAllLODRecordsComplete && !bDiscardedEmptyNaniteFallback)
+			bDiscardedEmptyLOD0 = IsEmptyLOD0Rejected();
+			UE_CLOGF(bDiscardedEmptyLOD0, LogStaticMesh, Warning, "Discarding cached render data with an empty LOD0 for '%ls' (source LOD0 triangles: %u). Rebuilding.", *Owner->GetPathName(), SourceLOD0Triangles);
+			if (bAllLODRecordsComplete && !bDiscardedEmptyLOD0)
 			{
 				COOK_STAT(Timer.AddHit(MeshDataBuffer.GetSize()));
 
@@ -4927,16 +4953,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 			{
 				// Incomplete per-LOD records: discard the deserialized render data so the build
 				// below starts from a clean (empty) render data, as a fresh miss would.
-				FreeLODResources();
-				LODVertexFactories.Empty();
-				if (RayTracingProxy != nullptr)
-				{
-					delete RayTracingProxy;
-					RayTracingProxy = nullptr;
-				}
-				// Replaces the object the NaniteResources reference was bound to; the rebuild path
-				// below must use NaniteData->Resources rather than that now-stale reference.
-				NaniteData = MakeUnique<FStaticMeshNaniteData>();
+				ResetRenderData();
 			}
 		}
 
@@ -4974,7 +4991,14 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 							return;
 						}
 
-						Owner->BuildFromMeshDescription(*Owner->GetMeshDescription(LodIndex), LODResources[LodIndex]);
+						const FMeshDescription* MeshDescription = Owner->GetMeshDescription(LodIndex);
+						if (MeshDescription == nullptr)
+						{
+							UE_LOGF(LogStaticMesh, Error, "Cannot build static mesh %ls: the LOD %d source mesh description could not be read. See previous line(s) for details.", *GetPathNameSafe(Owner), LodIndex);
+							ResetRenderData();
+							return;
+						}
+						Owner->BuildFromMeshDescription(*MeshDescription, LODResources[LodIndex]);
 					}
 					else
 					{
@@ -5002,6 +5026,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 					}
 
 					UE_LOGF(LogStaticMesh, Error, "Failed to build static mesh. See previous line(s) for details.");
+					ResetRenderData();
 					return;
 				}
 
@@ -5067,9 +5092,9 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 			// the composition key); the composition stream above already carries only LOD metadata
 			// and inlined buffers. The legacy framing appends the streamed buffers to the
 			// composition stream. The two are never confused because the framing token re-keys.
-			const bool bRejectEmptyNaniteLOD0 = bUsesNaniteBuild && (LODResources.IsEmpty() || LODResources[0].Sections.IsEmpty());
+			const bool bRejectEmptyLOD0 = IsEmptyLOD0Rejected();
 			const bool bPerLODRecords = CVarStaticMeshPerLODCacheRecords.GetValueOnAnyThread();
-			const bool bSuppressLODRecordPut = (GIsAutomationTesting && Owner->BuildCacheAutomationTestGuid.IsValid()) || bRejectEmptyNaniteLOD0;
+			const bool bSuppressLODRecordPut = (GIsAutomationTesting && Owner->BuildCacheAutomationTestGuid.IsValid()) || bRejectEmptyLOD0;
 			FRequestOwner LODRecordPutOwner(EPriority::Normal);
 			for (int32 LODIdx = 0; LODIdx < LODResources.Num(); ++LODIdx)
 			{
@@ -5115,7 +5140,12 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				bSaveDDC = false;
 			}
 #endif
-			if (bSaveDDC && bRejectEmptyNaniteLOD0)
+			if (bSaveDDC && bRejectEmptyLOD0 && !bUsesNaniteBuild)
+			{
+				UE_LOGFMT(LogStaticMesh, Warning, "Not saving render data with an empty LOD0 to DDC: the source LOD0 has {Triangles} triangles. Asset: {Asset}. Cache Key: {CacheKey}", SourceLOD0Triangles, UE::FAssetLog(Owner), CacheKey);
+				bSaveDDC = false;
+			}
+			if (bSaveDDC && bRejectEmptyLOD0)
 			{
 				UE_LOGFMT(LogStaticMesh, Warning, "Not saving render data with an empty LOD0 for a Nanite mesh to DDC. Asset: {Asset}. Cache Key: {CacheKey}", UE::FAssetLog(Owner), CacheKey);
 
@@ -5178,7 +5208,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 						NaniteData->Resources.DropBulkData();
 					}
 
-					if (!MeshDataBuffer.IsNull() && !bDiscardedEmptyNaniteFallback)
+					if (!MeshDataBuffer.IsNull() && !bDiscardedEmptyLOD0)
 					{
 						// The mesh data record in cache differs from what we tried to put, so we'll override it with what's in the cache.
 						// The uncooked stream does not contain the Nanite resources, so this cannot disturb the Nanite state.
@@ -8848,74 +8878,78 @@ void UStaticMesh::RebuildSectionInfoMap()
 		return false;
 	};
 
+	// A failed build leaves no LODs. Keep the persisted map in that case: clearing it here would
+	// replace the section assignments and user-edited flags with nothing, and a save would persist that.
+	if (GetRenderData() == nullptr || GetRenderData()->LODResources.IsEmpty())
+	{
+		return;
+	}
+
 	FMeshSectionInfoMap TempOldSectionInfoMap = GetSectionInfoMap();
 	GetSectionInfoMap().Clear();
-	if (GetRenderData())
+	bool bUsedRenderDataFallback = false;
+	for (int32 LODResourceIndex = 0; LODResourceIndex < GetRenderData()->LODResources.Num(); ++LODResourceIndex)
 	{
-		bool bUsedRenderDataFallback = false;
-		for (int32 LODResourceIndex = 0; LODResourceIndex < GetRenderData()->LODResources.Num(); ++LODResourceIndex)
+		FStaticMeshLODResources& LOD = GetRenderData()->LODResources[LODResourceIndex];
+		for (int32 SectionIndex = 0; SectionIndex < LOD.Sections.Num(); ++SectionIndex)
 		{
-			FStaticMeshLODResources& LOD = GetRenderData()->LODResources[LODResourceIndex];
-			for (int32 SectionIndex = 0; SectionIndex < LOD.Sections.Num(); ++SectionIndex)
-			{
-				int32 OriginalMaterialIndex = INDEX_NONE;
-				const bool bHasOriginalMaterial = GetOriginalSectionMaterialIndex(LODResourceIndex, SectionIndex, OriginalMaterialIndex);
+			int32 OriginalMaterialIndex = INDEX_NONE;
+			const bool bHasOriginalMaterial = GetOriginalSectionMaterialIndex(LODResourceIndex, SectionIndex, OriginalMaterialIndex);
 
-				if (TempOldSectionInfoMap.IsValidSection(LODResourceIndex, SectionIndex))
+			if (TempOldSectionInfoMap.IsValidSection(LODResourceIndex, SectionIndex))
+			{
+				FMeshSectionInfo Info = TempOldSectionInfoMap.Get(LODResourceIndex, SectionIndex);
+				if (GetStaticMaterials().IsValidIndex(Info.MaterialIndex))
 				{
-					FMeshSectionInfo Info = TempOldSectionInfoMap.Get(LODResourceIndex, SectionIndex);
-					if (GetStaticMaterials().IsValidIndex(Info.MaterialIndex))
-					{
-						//Reuse the valid persisted data (includes user-edited section flags)
-						GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, Info);
-					}
-					else if (bHasOriginalMaterial)
-					{
-						//The persisted material index is stale; restore it from the import-time
-						//source assignment while keeping the persisted flags.
-						Info.MaterialIndex = OriginalMaterialIndex;
-						GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, Info);
-					}
-					else
-					{
-						//Legacy fallback: neither the persisted nor the import-time material index
-						//is usable, so derive from the render data (load-dependent — resave to fix).
-						const int32 MaterialIndex = LOD.Sections[SectionIndex].MaterialIndex;
-						if (GetStaticMaterials().IsValidIndex(MaterialIndex))
-						{
-							Info.MaterialIndex = MaterialIndex;
-							GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, Info);
-							bUsedRenderDataFallback = true;
-						}
-					}
+					//Reuse the valid persisted data (includes user-edited section flags)
+					GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, Info);
 				}
 				else if (bHasOriginalMaterial)
 				{
-					//No persisted entry: derive from the import-time source assignment.
-					GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, GetOriginalSectionInfoMap().Get(LODResourceIndex, SectionIndex));
+					//The persisted material index is stale; restore it from the import-time
+					//source assignment while keeping the persisted flags.
+					Info.MaterialIndex = OriginalMaterialIndex;
+					GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, Info);
 				}
 				else
 				{
-					//Legacy fallback: create from the render data.
+					//Legacy fallback: neither the persisted nor the import-time material index
+					//is usable, so derive from the render data (load-dependent — resave to fix).
 					const int32 MaterialIndex = LOD.Sections[SectionIndex].MaterialIndex;
 					if (GetStaticMaterials().IsValidIndex(MaterialIndex))
 					{
-						GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, FMeshSectionInfo(MaterialIndex));
+						Info.MaterialIndex = MaterialIndex;
+						GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, Info);
 						bUsedRenderDataFallback = true;
 					}
 				}
-				//Make sure the OriginalSectionInfoMap has some information, the post load only add missing slot, this data should be set when importing/re-importing the asset
-				if (!GetOriginalSectionInfoMap().IsValidSection(LODResourceIndex, SectionIndex))
+			}
+			else if (bHasOriginalMaterial)
+			{
+				//No persisted entry: derive from the import-time source assignment.
+				GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, GetOriginalSectionInfoMap().Get(LODResourceIndex, SectionIndex));
+			}
+			else
+			{
+				//Legacy fallback: create from the render data.
+				const int32 MaterialIndex = LOD.Sections[SectionIndex].MaterialIndex;
+				if (GetStaticMaterials().IsValidIndex(MaterialIndex))
 				{
-					GetOriginalSectionInfoMap().Set(LODResourceIndex, SectionIndex, GetSectionInfoMap().Get(LODResourceIndex, SectionIndex));
+					GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, FMeshSectionInfo(MaterialIndex));
+					bUsedRenderDataFallback = true;
 				}
 			}
+			//Make sure the OriginalSectionInfoMap has some information, the post load only add missing slot, this data should be set when importing/re-importing the asset
+			if (!GetOriginalSectionInfoMap().IsValidSection(LODResourceIndex, SectionIndex))
+			{
+				GetOriginalSectionInfoMap().Set(LODResourceIndex, SectionIndex, GetSectionInfoMap().Get(LODResourceIndex, SectionIndex));
+			}
 		}
+	}
 
-		if (bUsedRenderDataFallback)
-		{
-			//UE_LOGF(LogStaticMesh, Warning, "Mesh %ls derived section material assignments from cached render data because its source section info is incomplete. Please resave %ls so it builds deterministically.", *GetName(), *GetPathName());
-		}
+	if (bUsedRenderDataFallback)
+	{
+		//UE_LOGF(LogStaticMesh, Warning, "Mesh %ls derived section material assignments from cached render data because its source section info is incomplete. Please resave %ls so it builds deterministically.", *GetName(), *GetPathName());
 	}
 }
 #endif // WITH_EDITOR

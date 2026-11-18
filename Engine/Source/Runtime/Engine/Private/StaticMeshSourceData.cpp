@@ -218,6 +218,13 @@ bool FStaticMeshSourceModel::IsSourceModelInitialized() const
 
 bool FStaticMeshSourceModel::LoadMeshDescription(FMeshDescription& OutMeshDescription) const
 {
+	// If there is an error deserializing, then the mesh description will be empty.
+	return TryLoadMeshDescription(OutMeshDescription) == EMeshDescriptionLoadResult::Loaded && !OutMeshDescription.IsEmpty();
+}
+
+
+EMeshDescriptionLoadResult FStaticMeshSourceModel::TryLoadMeshDescription(FMeshDescription& OutMeshDescription) const
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshSourceModel::LoadMeshDescription);
 
 	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
@@ -230,16 +237,14 @@ bool FStaticMeshSourceModel::LoadMeshDescription(FMeshDescription& OutMeshDescri
 	// If we have valid MeshDescriptionBulkData, unpack it and return it...
 	if (StaticMeshDescriptionBulkData->IsBulkDataValid())
 	{
-		// Unpack MeshDescription from the bulk data which was deserialized. If there is an error deserializing, then the mesh description will be empty.
-		StaticMeshDescriptionBulkData->GetBulkData().LoadMeshDescription(OutMeshDescription);
-		return !OutMeshDescription.IsEmpty();
+		return StaticMeshDescriptionBulkData->GetBulkData().LoadMeshDescription(OutMeshDescription);
 	}
 
 	// RawMeshBulkData should always be empty now (soon to be deprecated)
 	check(RawMeshBulkData->IsEmpty());
 
-	// This LOD doesn't have a MeshDescriptionBulkData, or a RawMesh, so we presume that it's a generated LOD (and return false)
-	return false;
+	// This LOD doesn't have a MeshDescriptionBulkData, or a RawMesh, so we presume that it's a generated LOD
+	return EMeshDescriptionLoadResult::NoPayload;
 }
 
 
@@ -257,6 +262,23 @@ bool FStaticMeshSourceModel::CloneMeshDescription(FMeshDescription& OutMeshDescr
 	}
 
 	return LoadMeshDescription(OutMeshDescription);
+}
+
+
+EMeshDescriptionLoadResult FStaticMeshSourceModel::TryCloneMeshDescription(FMeshDescription& OutMeshDescription) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshSourceModel::CloneMeshDescription);
+
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
+
+	check(StaticMeshDescriptionBulkData != nullptr);
+	if (StaticMeshDescriptionBulkData->HasCachedMeshDescription())
+	{
+		OutMeshDescription = StaticMeshDescriptionBulkData->GetMeshDescription()->GetMeshDescription();
+		return EMeshDescriptionLoadResult::Loaded;
+	}
+
+	return TryLoadMeshDescription(OutMeshDescription);
 }
 
 

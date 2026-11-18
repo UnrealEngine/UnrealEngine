@@ -15,6 +15,7 @@
 
 struct FMeshDescription;
 class UStaticMeshDescription;
+enum class EMeshDescriptionLoadResult : uint8;
 
 
 /**
@@ -117,6 +118,18 @@ public:
 	 * Otherwise unpack the mesh description from bulk data and return the result (without caching it).
 	 */
 	ENGINE_API bool CloneMeshDescription(FMeshDescription& OutMeshDescription) const;
+
+	/**
+	 * Same as LoadMeshDescription, but reports why no mesh description was produced, so that a source model whose
+	 * payload exists but could not be read is not mistaken for one without source geometry.
+	 */
+	ENGINE_API EMeshDescriptionLoadResult TryLoadMeshDescription(FMeshDescription& OutMeshDescription) const;
+
+	/**
+	 * Same as CloneMeshDescription, but reports why no mesh description was produced. A cached mesh description
+	 * always reports Loaded.
+	 */
+	ENGINE_API EMeshDescriptionLoadResult TryCloneMeshDescription(FMeshDescription& OutMeshDescription) const;
 
 	/**
 	 * Gets the cached mesh description if there was one, otherwise loads, caches and returns it.

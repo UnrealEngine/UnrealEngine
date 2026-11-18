@@ -187,6 +187,13 @@ struct FStaticMeshNaniteBuildContext
 	bool bHiResSourceModel 		: 1	= false;
 	bool bTargetSupportsNanite	: 1	= false;
 
+	/**
+	 * Set when a source mesh description of this mesh, or of one of its assembly parts, exists but could not be
+	 * read. The static mesh build must then fail instead of continuing without Nanite: building from what remains
+	 * would produce, and cache, render data that does not match the asset.
+	 */
+	bool bSourceMeshUnavailable	: 1	= false;
+
 	bool IsValid() const { return StaticMesh != nullptr; }
 };
 
@@ -224,7 +231,8 @@ static bool PrepareNaniteStaticMeshBuild(
 	const FMeshDescription* LOD0MeshDescription = LOD0SourceModel.GetOrCacheMeshDescription();
 	if (LOD0MeshDescription == nullptr)
 	{
-		UE_LOGF(LogStaticMeshBuilder, Error, "Invalid mesh description during Nanite build [%ls].", *StaticMesh->GetFullName());
+		UE_LOGF(LogStaticMeshBuilder, Error, "Cannot build static mesh [%ls]: the LOD 0 source mesh description could not be read. See previous line(s) for details.", *StaticMesh->GetFullName());
+		OutContext.bSourceMeshUnavailable = true;
 		return false;
 	}
 	if (LOD0MeshDescription->IsEmpty())
@@ -276,6 +284,12 @@ static bool PrepareNaniteStaticMeshBuild(
 				}
 			}
 		}
+		else
+		{
+			UE_LOGF(LogStaticMeshBuilder, Error, "Cannot build static mesh [%ls]: the hi-res source mesh description could not be read. See previous line(s) for details.", *StaticMesh->GetFullName());
+			OutContext.bSourceMeshUnavailable = true;
+			return false;
+		}
 	}
 	
 	OutContext.Settings = StaticMesh->GetNaniteSettings();
@@ -320,11 +334,16 @@ static bool InitNaniteBuildInput(
 	OutData.DebugName = Context.StaticMesh->GetPathName();
 
 	FMeshDescription MeshDescription;
-	if (!Context.SourceModel->CloneMeshDescription(MeshDescription))
+	const EMeshDescriptionLoadResult LoadResult = Context.SourceModel->TryCloneMeshDescription(MeshDescription);
+	if (LoadResult != EMeshDescriptionLoadResult::Loaded)
 	{
 		UE_LOGF(LogStaticMeshBuilder, Error,
 			"Failed to clone mesh description during Nanite build [%ls].",
 			*Context.StaticMesh->GetFullName());
+		if (LoadResult == EMeshDescriptionLoadResult::PayloadUnavailable)
+		{
+			Context.bSourceMeshUnavailable = true;
+		}
 		return false;
 	}
 
@@ -427,14 +446,24 @@ static bool InitNaniteBuildInput(
 static Nanite::FAssemblyPartResourceRef BuildNaniteAssemblyPart(FStaticMeshNaniteBuildContext& ParentContext, UStaticMesh* PartMesh)
 {
 	FStaticMeshNaniteBuildContext ChildContext;
-	if (!PrepareNaniteStaticMeshBuild(ChildContext, PartMesh, ParentContext.TargetPlatform, &ParentContext))
+	const bool bPrepared = PrepareNaniteStaticMeshBuild(ChildContext, PartMesh, ParentContext.TargetPlatform, &ParentContext);
+	if (ChildContext.bSourceMeshUnavailable)
+	{
+		ParentContext.bSourceMeshUnavailable = true;
+	}
+	if (!bPrepared)
 	{
 		return nullptr;
 	}
 
 	Nanite::IBuilderModule::FInputMeshData InputMeshData;
 	FBoxSphereBounds VertexBounds;
-	if (!InitNaniteBuildInput(ChildContext, InputMeshData, VertexBounds))
+	const bool bInputReady = InitNaniteBuildInput(ChildContext, InputMeshData, VertexBounds);
+	if (ChildContext.bSourceMeshUnavailable)
+	{
+		ParentContext.bSourceMeshUnavailable = true;
+	}
+	if (!bInputReady)
 	{
 		return nullptr;
 	}
@@ -1257,6 +1286,10 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 
 	FStaticMeshNaniteBuildContext NaniteBuildContext;
 	const bool bBuildNanite = PrepareNaniteStaticMeshBuild(NaniteBuildContext, StaticMesh, BuildParameters.TargetPlatform);
+	if (NaniteBuildContext.bSourceMeshUnavailable)
+	{
+		return false;
+	}
 
 	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 	{
@@ -1322,6 +1355,11 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 				++NaniteBuiltLevels;
 			}
 		}
+		else if (NaniteBuildContext.bSourceMeshUnavailable)
+		{
+			UE_LOGF(LogStaticMeshBuilder, Error, "Cannot build static mesh [%ls]: a Nanite source mesh description could not be read. See previous line(s) for details.", *StaticMesh->GetFullName());
+			return false;
+		}
 	}
 
 	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
@@ -1359,8 +1397,20 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 		FMeshBuildSettings LODBuildSettings = SrcModel.BuildSettings;
 
 		float MaxDeviation = 0.0f;
-		bool bIsMeshDescriptionValid = StaticMesh->CloneMeshDescription(LodIndex, MeshDescriptions[LodIndex]);
-		bIsMeshDescriptionValid &= !MeshDescriptions[LodIndex].IsEmpty();
+		const EMeshDescriptionLoadResult LoadResult = SrcModel.TryCloneMeshDescription(MeshDescriptions[LodIndex]);
+		if (LoadResult == EMeshDescriptionLoadResult::PayloadUnavailable)
+		{
+			// Not a generated LOD: the source geometry exists, and building empty render data in its place would
+			// cache a record that does not match the asset.
+			UE_LOGF(LogStaticMeshBuilder, Error, "Cannot build static mesh [%ls]: the LOD %d source mesh description could not be read. See previous line(s) for details.", *StaticMesh->GetFullName(), LodIndex);
+			return false;
+		}
+		const bool bIsMeshDescriptionValid = LoadResult == EMeshDescriptionLoadResult::Loaded && !MeshDescriptions[LodIndex].IsEmpty();
+		if (!bIsMeshDescriptionValid && LodIndex == 0)
+		{
+			UE_LOGF(LogStaticMeshBuilder, Error, "Cannot build static mesh [%ls]: LOD 0 has no source geometry and cannot be generated from another LOD.", *StaticMesh->GetFullName());
+			return false;
+		}
 		FMeshDescriptionHelper MeshDescriptionHelper(&LODBuildSettings);
 
 		FMeshReductionSettings ReductionSettings = LODGroup.GetSettings(SrcModel.ReductionSettings, LodIndex);

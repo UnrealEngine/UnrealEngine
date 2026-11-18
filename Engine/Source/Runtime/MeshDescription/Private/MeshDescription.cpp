@@ -2620,38 +2620,43 @@ void FMeshDescriptionBulkData::SaveMeshDescription( FMeshDescription& MeshDescri
 	bBulkDataUpdated = true;
 }
 
-void FMeshDescriptionBulkData::LoadMeshDescription( FMeshDescription& MeshDescription)
+EMeshDescriptionLoadResult FMeshDescriptionBulkData::LoadMeshDescription( FMeshDescription& MeshDescription)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMeshDescriptionBulkData::LoadMeshDescription);
 
 	MeshDescription.Empty();
 
-	if (BulkData.HasPayloadData())
+	if (!BulkData.HasPayloadData())
 	{
+		return EMeshDescriptionLoadResult::NoPayload;
+	}
+
 #if WITH_EDITOR
-		// TODO: Remove this once VirtualizedBulkData can be shown to be thread safe
-		// A lock is required so we can clone the mesh description from multiple threads
-		UE::TWriteScopeLock ScopeLock(BulkDataLock);
+	// TODO: Remove this once VirtualizedBulkData can be shown to be thread safe
+	// A lock is required so we can clone the mesh description from multiple threads
+	UE::TWriteScopeLock ScopeLock(BulkDataLock);
 #endif //WITH_EDITOR
 
-		constexpr bool bIsPersistent = true;
-		UE::Serialization::FEditorBulkDataReader Ar(BulkData, bIsPersistent);
-	
-		// Only attempt to load the mesh description if the payload actually exists. HasPayloadData only checks if the payload size is greater
-		// than zero, not that the payload actually got loaded (which can happen asynchronously). 
-		
-		if (Ar.IsValid())
-		{
-			// Propagate the version information from the package to the bulk data, so that the MeshDescription
-			// is serialized with the same versioning.
-			Ar.SetUEVer(UEVersion);
-			Ar.SetLicenseeUEVer(LicenseeUEVersion);
-			Ar.SetCustomVersions(CustomVersions);
-			Ar << MeshDescription;
-		}
+	constexpr bool bIsPersistent = true;
+	UE::Serialization::FEditorBulkDataReader Ar(BulkData, bIsPersistent);
 
+	// HasPayloadData only checks that the payload size is greater than zero. The reader is invalid when the payload
+	// bytes could not be obtained, for example a virtualized payload that failed to pull.
+	if (!Ar.IsValid())
+	{
 		BulkData.UnloadData();
+		return EMeshDescriptionLoadResult::PayloadUnavailable;
 	}
+
+	// Propagate the version information from the package to the bulk data, so that the MeshDescription
+	// is serialized with the same versioning.
+	Ar.SetUEVer(UEVersion);
+	Ar.SetLicenseeUEVer(LicenseeUEVersion);
+	Ar.SetCustomVersions(CustomVersions);
+	Ar << MeshDescription;
+
+	BulkData.UnloadData();
+	return EMeshDescriptionLoadResult::Loaded;
 }
 
 void FMeshDescriptionBulkData::UpdateMeshDescriptionFormat()
