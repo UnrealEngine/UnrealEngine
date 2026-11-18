@@ -24,6 +24,11 @@ namespace UE::nDisplay::TimeManagement::Private
 	{
 		return FrameRate.IsValid() && FrameRate.Numerator > 0;
 	}
+
+	/** How long the primary looks for a frame rate before it warns: long enough for the media provider, which binds on
+	 *  the first rendered frame, to have answered even after a slow first frame. */
+	static constexpr double NoFrameRateWarningSeconds = 5.0;
+	static constexpr int32 NoFrameRateWarningUpdates = 30;
 }
 
 
@@ -60,7 +65,10 @@ bool UDisplayClusterCustomTimeStep::Initialize(class UEngine* InEngine)
 	}
 
 	// Detection is in progress. The actual frame rate will be determined later when data becomes available.
-	CurrentSyncState = ECustomTimeStepSynchronizationState::Synchronizing;
+	CurrentSyncState     = ECustomTimeStepSynchronizationState::Synchronizing;
+	SynchronizingSince   = FPlatformTime::Seconds();
+	SynchronizingUpdates = 0;
+	bWarnedNoFrameRate   = false;
 
 	UE_LOGF(LogDisplayClusterTimeManagement, Log, "DCCustomTimeStep: Initializing...");
 
@@ -107,6 +115,19 @@ bool UDisplayClusterCustomTimeStep::UpdateTimeStep(class UEngine* InEngine)
 	{
 		// Update and return false, so the engine won't calculate on its own
 		return UpdateEngineTime(ActiveFrameRate);
+	}
+
+	// Only the primary's frame rate paces the cluster, so until it finds one the whole cluster is on the engine's own time
+	// step. Say so once rather than let the configured time step do nothing silently.
+	if (!bWarnedNoFrameRate
+		&& ++SynchronizingUpdates >= UE::nDisplay::TimeManagement::Private::NoFrameRateWarningUpdates
+		&& FPlatformTime::Seconds() - SynchronizingSince >= UE::nDisplay::TimeManagement::Private::NoFrameRateWarningSeconds)
+	{
+		bWarnedNoFrameRate = true;
+		UE_LOGF(LogDisplayClusterTimeManagement, Warning,
+			"DCCustomTimeStep: No frame rate yet from the GPU or media output synchronization after %.1f s (%d frames), so the cluster runs on the engine's own time step until one reports it. "
+			"A media output still starting reports it once it captures. Turn on Use Explicit Frame Rate in the nDisplay TimeStep to pace the cluster regardless.",
+			FPlatformTime::Seconds() - SynchronizingSince, SynchronizingUpdates);
 	}
 
 	// Being here means we couldn't update the time step. Let the engine do that.

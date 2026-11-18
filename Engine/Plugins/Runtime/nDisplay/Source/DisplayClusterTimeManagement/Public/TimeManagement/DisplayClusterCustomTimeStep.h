@@ -86,4 +86,11 @@ private:
 
 	/** Frame rate based on the runtime cluster synchronization */
 	FFrameRate ActiveFrameRate = FFrameRate(24, 1);
+
+	/** Platform time when detection started, and how many primary updates have found no frame rate since */
+	double SynchronizingSince = 0.0;
+	int32 SynchronizingUpdates = 0;
+
+	/** Whether the primary has warned that no frame rate was found */
+	bool bWarnedNoFrameRate = false;
 };
