@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Render/Synchronization/DisplayClusterRenderSyncPolicyNvidiaBase.h"
+#include "Render/Synchronization/DisplayClusterRenderSyncHelper.h"
 
+#include "HAL/IConsoleManager.h"
 #include "Misc/DisplayClusterLog.h"
 
 #if WITH_NVAPI
@@ -144,5 +146,36 @@ FDisplayClusterRenderSyncPolicyNvidiaBase::~FDisplayClusterRenderSyncPolicyNvidi
 
 bool FDisplayClusterRenderSyncPolicyNvidiaBase::Initialize()
 {
-	return bNvLibraryInitialized;
+	if (Super::Initialize())
+	{
+		return bNvLibraryInitialized;
+	}
+
+	return false;
+}
+
+bool FDisplayClusterRenderSyncPolicyNvidiaBase::CanProvideSyncFrameRate() const
+{
+	// Without NVIDIA sync the display refresh rate says nothing about the cluster output, and must not hide a media provider
+	return bNvLibraryInitialized && FDisplayClusterRenderSyncHelper::Get().DoesProvideSyncFrameRate();
+}
+
+TOptional<FFrameRate> FDisplayClusterRenderSyncPolicyNvidiaBase::GetSyncFrameRate() const
+{
+	const TOptional<FFrameRate> RefreshRate = FDisplayClusterRenderSyncHelper::Get().GetSyncFrameRate();
+	if (!RefreshRate.IsSet())
+	{
+		return RefreshRate;
+	}
+
+	// Frames are presented once every VSync interval, so the output runs at the refresh rate divided by it.
+	// An interval of 0 doesn't tie presentation to the refresh at all.
+	const IConsoleVariable* const VSyncIntervalVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("nDisplay.render.VSyncInterval"));
+	const int32 VSyncInterval = VSyncIntervalVariable ? VSyncIntervalVariable->GetInt() : 1;
+	if (VSyncInterval < 1)
+	{
+		return { };
+	}
+
+	return FFrameRate(RefreshRate->Numerator, RefreshRate->Denominator * VSyncInterval);
 }

@@ -21,6 +21,7 @@ public class DisplayClusterConfiguration : ModuleRules
 				"MediaAssets",
 				"MediaIOCore",
 				"OpenColorIO",
+				"TimeManagement",
 			});
 
 		PrivateDependencyModuleNames.AddRange(

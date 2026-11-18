@@ -58,6 +58,12 @@ public:
 		return MediaCapture;
 	}
 
+	/** Returns the current synchronization policy, if any. */
+	UDisplayClusterMediaOutputSynchronizationPolicy* GetSyncPolicy() const
+	{
+		return SyncPolicy;
+	}
+
 protected:
 
 	/** Media capture data */
