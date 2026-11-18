@@ -337,12 +337,14 @@ private:
 	// per-tick by the property grid and the underlying SoundCue node walk is non-trivial.
 	bool bSoundIsPlayUntilFinishedCompatible = false;
 
+	// Python edits this and the other editable fields below only through set_*, so the checks those make can't be bypassed
+
 	/** The sound cue or wave that this section plays */
-	UPROPERTY(EditAnywhere, Category="Audio", BlueprintGetter=GetSound, BlueprintSetter=SetSound)
+	UPROPERTY(EditAnywhere, Category="Audio", BlueprintGetter=GetSound, BlueprintSetter=SetSound, meta=(ScriptNoExport))
 	TObjectPtr<USoundBase> Sound;
 
 	/** The offset into the beginning of the audio clip */
-	UPROPERTY(EditAnywhere, Category="Audio", meta=(UIFrameDisplayAs="NonMusical|Position"))
+	UPROPERTY(EditAnywhere, Category="Audio", meta=(ScriptNoExport, UIFrameDisplayAs="NonMusical|Position"))
 	FFrameNumber StartFrameOffset;
 
 	/** The offset into the beginning of the audio clip */
@@ -385,12 +387,12 @@ private:
 	FMovieSceneActorReferenceChannel AttachActorData;
 
 	/* Allow looping if the section length is greater than the sound duration */
-	UPROPERTY(EditAnywhere, Category = "Audio", meta = (EditCondition = "!IsRepeatingCVarEnabled()"))
+	UPROPERTY(EditAnywhere, Category = "Audio", meta = (ScriptNoExport, EditCondition = "!IsRepeatingCVarEnabled()"))
 	bool bLooping;
 
 	/** Restart a one-shot sound at frame boundaries when section length exceeds sound duration.
 	  * Active when Sequencer.Audio.UseRepeating CVAR is enabled. */
-	UPROPERTY(EditAnywhere, Category = "Audio", meta = (EditCondition = "IsRepeatingCVarEnabled()"))
+	UPROPERTY(EditAnywhere, Category = "Audio", meta = (ScriptNoExport, EditCondition = "IsRepeatingCVarEnabled()"))
 	bool bRepeating;
 
 	/**
@@ -398,7 +400,7 @@ private:
 	 * to completion while remaining under sequencer control (pause, volume/pitch keyframes still apply).
 	 * Only used for one-shot sounds. Active when Sequencer.Audio.UsePlayUntilFinished CVAR is enabled. 
 	 */
-	UPROPERTY(EditAnywhere, Category = "Audio", DisplayName = "Play Until Finished", meta = (EditCondition = "IsPlayUntilFinishedEditable()"))
+	UPROPERTY(EditAnywhere, Category = "Audio", DisplayName = "Play Until Finished", meta = (ScriptNoExport, EditCondition = "IsPlayUntilFinishedEditable()"))
 	bool bPlayUntilFinished = false;
 
 	/**
@@ -406,18 +408,18 @@ private:
 	 * 0 stops the sound immediately. This does not apply when the section ends while the sequence
 	 * keeps playing -- use the section's ease-out for that.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Audio", DisplayName = "Fade Out on Sequence Stop/End", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "5.0", Units = "s"))
+	UPROPERTY(EditAnywhere, Category = "Audio", DisplayName = "Fade Out on Sequence Stop/End", meta = (ScriptNoExport, ClampMin = "0.0", UIMin = "0.0", UIMax = "5.0", Units = "s"))
 	float EarlyExitFadeOutDuration = 0.f;
 
-	UPROPERTY(EditAnywhere, Category = "Audio")
+	UPROPERTY(EditAnywhere, Category = "Audio", meta = (ScriptNoExport))
 	bool bSuppressSubtitles;
 
 	/** Should the attenuation settings on this section be used. */
-	UPROPERTY( EditAnywhere, Category="Attenuation" )
+	UPROPERTY( EditAnywhere, Category="Attenuation", meta = (ScriptNoExport) )
 	bool bOverrideAttenuation;
 
 	/** The attenuation settings to use. */
-	UPROPERTY( EditAnywhere, Category="Attenuation", meta = (EditCondition = "bOverrideAttenuation") )
+	UPROPERTY( EditAnywhere, Category="Attenuation", meta = (ScriptNoExport, EditCondition = "bOverrideAttenuation") )
 	TObjectPtr<class USoundAttenuation> AttenuationSettings;
 
 	/** Called when subtitles are sent to the SubtitleManager.  Set this delegate if you want to hijack the subtitles for other purposes */
