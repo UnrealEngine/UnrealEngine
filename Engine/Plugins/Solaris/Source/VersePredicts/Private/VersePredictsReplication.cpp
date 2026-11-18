@@ -10,6 +10,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
 #include "Net/Core/PushModel/PushModel.h"
+#include "TimerManager.h"
+#include "VersePredictsContext.h"
 #include "VersePredictsNetAnalytics.h"
 #include "WorldTickDriver.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -47,6 +49,9 @@ static FAutoConsoleVariableRef CVarPredictsReplicationDelaySeconds(
 using FRepContext = VersePredictsNet::FReplicationContext;
 
 #if WITH_ENGINE
+/** Longest a re-armed client keeps Cadence off waiting for its resync. */
+static constexpr float MaxRearmResyncWaitSeconds = 30.0f;
+
 
 void UE::VersePredicts::ClientReceiveDefinitions(UNetConnection& Connection, TConstArrayView64<uint8> Payload)
 {
@@ -77,6 +82,12 @@ void UE::VersePredicts::ClientReceiveDefinitions(UNetConnection& Connection, TCo
 	}
 	if (AVersePredictsClientConnection* Client = PredictsHooks::ClientFindStreamConnection(Connection, Header.NodeID))
 	{
+		// Built on the client's state from before a re-arm, which the resync replaced.
+		if (Header.SyncEpoch != Client->GetAppliedServerCutOffCount())
+		{
+			UE_LOGF(LogVersePredicts, Verbose, "<predicts> definitions for node %d from before its re-arm (epoch %u, now %u); dropped", Header.NodeID, Header.SyncEpoch, Client->GetAppliedServerCutOffCount());
+			return;
+		}
 		Client->ClientReceiveDefinitions(Payload, /*bCountStats*/ true);
 		Client->bJoinedSharedState |= Header.bJoinsShared != 0;
 		return;
@@ -218,17 +229,41 @@ void FVersePredictsReplication::OnPlayerJoined(APlayerController* Player)
 		}
 	}
 
-	if (NetConn && bWantsStreams && Transport)
+	const uint32 ParentConnectionId = NetConn ? NetConn->GetConnectionHandle().GetParentConnectionId() : 0;
+	const FOverloadedConnection* Overloaded = NetConn ? OverloadedConnections.Find(ParentConnectionId) : nullptr;
+	const FStreamConnection* ExistingStreams = NetConn ? StreamConnections.Find(ParentConnectionId) : nullptr;
+	// Also a connection whose breaker just tripped and whose players' cut-offs are still pending.
+	const bool bJoinsOverloadedConnection = (Overloaded && Overloaded->NetConnection.Get() == ParentConn && !ExistingStreams)
+		|| (ExistingStreams && ExistingStreams->NetConnection.Get() == ParentConn && ExistingStreams->NetBreaker.IsTripped());
+	if (bJoinsOverloadedConnection && bWantsStreams)
+	{
+		// The connection's <predicts> is off until a reset re-arms it, and the player is re-armed with it.
+		Info.bUsesStreams = true;
+		Info.ParentConnectionId = ParentConnectionId;
+		Info.State = FClientInfo::EState::CutOff;
+		Info.CutOffReason = Overloaded ? Overloaded->Reason : EClientCircuitBreakerTripReason::ConnectionOverload;
+		Conn->Server_SetCutOff(true);
+		PREDICTS_LOG(Log, FVersePredictsNode::Server(), "%ls joins a connection whose <predicts> is cut off for overload", *DebugStr(Conn->NodeID()));
+	}
+	else if (NetConn && bWantsStreams && Transport && ParentConn && Transport->AreStreamsClosing(*ParentConn))
+	{
+		// The connection's last player was just cut off or left: the streams open again once this player's client asks for its sync.
+		Info.bUsesStreams = true;
+		Info.ParentConnectionId = ParentConnectionId;
+		Info.bReopenStreamsOnReady = true;
+	}
+	else if (NetConn && bWantsStreams && Transport)
 	{
 		Info.bUsesStreams = Transport->ServerOpenStreams(*NetConn);
 		if (Info.bUsesStreams)
 		{
-			Info.ParentConnectionId = NetConn->GetConnectionHandle().GetParentConnectionId();
+			Info.ParentConnectionId = ParentConnectionId;
 			FStreamConnection& StreamConnection = StreamConnections.FindOrAdd(Info.ParentConnectionId);
 			if (StreamConnection.NetConnection.Get() != ParentConn)
 			{
 				StreamConnection = FStreamConnection{};
 				StreamConnection.NetConnection = ParentConn;
+				StreamConnection.DefinitionsMaxEnqueuedBytes = FMath::Max(Verse::GPredictsDefinitionsMaxEnqueuedBytes, 0);
 			}
 			StreamConnection.Nodes.AddUnique(Conn->NodeID());
 		}
@@ -282,11 +317,40 @@ void FVersePredictsReplication::OnClientConnectionReady(AVersePredictsClientConn
 		return;
 	}
 
+	if (Client->State == FClientInfo::EState::CutOff)
+	{
+		return;
+	}
+
 	check(Client->State == FClientInfo::EState::WaitForConnection);
 	Client->State = FClientInfo::EState::WaitForInitialSync;
 	bAllClientsHadInitialSync = false;
 
 #if WITH_ENGINE
+	if (UNetConnection* NetConn = Connection->GetNetConnection(); NetConn && Client->bReopenStreamsOnReady)
+	{
+		Client->bReopenStreamsOnReady = false;
+		UChildConnection* ChildConn = NetConn->GetUChildConnection();
+		UNetConnection* ParentConn = ChildConn ? ChildConn->GetParentConnection() : NetConn;
+		IVersePredictsStreamTransport* Transport = UE::VersePredicts::GetStreamTransport();
+		if (Transport && Transport->ServerOpenStreams(*NetConn))
+		{
+			FStreamConnection& StreamConnection = StreamConnections.FindOrAdd(Client->ParentConnectionId);
+			if (StreamConnection.NetConnection.Get() != ParentConn)
+			{
+				StreamConnection = FStreamConnection{};
+				StreamConnection.NetConnection = ParentConn;
+				StreamConnection.DefinitionsMaxEnqueuedBytes = FMath::Max(Verse::GPredictsDefinitionsMaxEnqueuedBytes, 0);
+			}
+			StreamConnection.Nodes.AddUnique(Connection->NodeID());
+		}
+		else
+		{
+			Client->bUsesStreams = false;
+			PREDICTS_LOG(Warning, FVersePredictsNode::Server(), "%ls resyncs over the reliable RPC: its <predicts> data streams couldn't reopen", *DebugStr(Connection->NodeID()));
+		}
+	}
+
 	if (UNetConnection* NetConn = Connection->GetNetConnection())
 	{
 		// Iris reuses connection IDs: a node whose client is gone belongs to an earlier connection on this ID.
@@ -309,6 +373,12 @@ bool FVersePredictsReplication::IsKnownClientConnection(FVersePredictsNode NodeI
 bool FVersePredictsReplication::HasClients()
 {
 	return !AllClients.IsEmpty();
+}
+
+bool FVersePredictsReplication::IsClientConnection(FVersePredictsNode ClientNode, const AVersePredictsClientConnection* Connection) const
+{
+	const FClientInfo* Client = AllClients.Find(ClientNode);
+	return Client && Connection && Client->Connection.Get() == Connection;
 }
 
 UNetConnection* FVersePredictsReplication::GetClientConnection(FVersePredictsNode ClientNode)
@@ -490,42 +560,189 @@ void FVersePredictsReplication::ServerRemoveStaleClients()
 	PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), "%s", __FUNCTION__);
 
 	VersePredictsNet::FNodeSet DeadNodes;
-
-	for (auto It = AllClients.CreateIterator(); It; ++It)
+	bool bAnyDead = false;
+	for (const auto& [Node, Client] : AllClients)
 	{
-		auto& [Node, Client] = *It;
-		if (Client.IsValid())
+		if (!Client.IsValid())
 		{
-			continue;
-		}
-
-		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "apparently disconnected: %ls", *DebugStr(Node));
-
-		DeadNodes.Add(Node);
-		for (auto MapIt = NodesByConnectionID.CreateIterator(); MapIt; ++MapIt)
-		{
-			if (MapIt->Value.Remove(Node) > 0 && MapIt->Value.IsEmpty())
-			{
-				MapIt.RemoveCurrent();
-			}
-		}
-#if WITH_ENGINE
-		ServerForgetStreamNode(Node);
-#endif
-		It.RemoveCurrent();
-	}
-
-	for (auto It = OutgoingPayloads.CreateIterator(); It; ++It)
-	{
-		if (!AllClients.Contains(It->Node))
-		{
-			It.RemoveCurrent();
+			PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "apparently disconnected: %ls", *DebugStr(Node));
+			DeadNodes.Add(Node);
+			bAnyDead = true;
 		}
 	}
+	if (!bAnyDead)
+	{
+		return;
+	}
 
+	ServerDetachClients(DeadNodes);
+	DeadNodes.ForEach([this](FVersePredictsNode Node) { AllClients.Remove(Node); });
 	PredictsHooks::RemoveStaleClients(DeadNodes);
 	FreeClientIDs.Add(DeadNodes);
 }
+
+void FVersePredictsReplication::ServerDetachClients(const VersePredictsNet::FNodeSet& Nodes)
+{
+	OutgoingPayloads.RemoveAll([&Nodes](const FOutgoingPayload& Payload) { return Nodes.Contains(Payload.Node); });
+	// Scope changes on the connection would otherwise keep queuing relevancy changes for the nodes.
+	for (auto MapIt = NodesByConnectionID.CreateIterator(); MapIt; ++MapIt)
+	{
+		Nodes.ForEach([&MapIt](FVersePredictsNode Node) { MapIt->Value.Remove(Node); });
+		if (MapIt->Value.IsEmpty())
+		{
+			MapIt.RemoveCurrent();
+		}
+	}
+#if WITH_ENGINE
+	Nodes.ForEach([this](FVersePredictsNode Node) { ServerForgetStreamNode(Node); });
+#endif
+	PredictsHooks::ServerUnlinkClients(Nodes);
+}
+
+void FVersePredictsReplication::ServerCutOffClient(FVersePredictsNode ClientNode, EClientCircuitBreakerTripReason Reason)
+{
+	FClientInfo* Client = AllClients.Find(ClientNode);
+	if (!Client || Client->State == FClientInfo::EState::CutOff)
+	{
+		return;
+	}
+	if (!Verse::GPredictsCircuitBreakerCutOffServerData)
+	{
+		Client->bCutOffPending = false;
+		return;
+	}
+
+	// The client already saw its own trip; an overload cut-off is the server's call alone.
+	if (IsServerTripReason(Reason))
+	{
+		UE_LOGF(LogVersePredicts, Warning, "%ls: <predicts> circuit breaker tripped (%ls); the server sends this client no more <predicts> data", *DebugStr(ClientNode), LexToString(Reason));
+	}
+	else
+	{
+		UE_LOGF(LogVersePredicts, Log, "%ls: <predicts> circuit breaker tripped (%ls); the server sends this client no more <predicts> data", *DebugStr(ClientNode), LexToString(Reason));
+	}
+	Client->State = FClientInfo::EState::CutOff;
+	Client->CutOffReason = Reason;
+	// A reset that arrived while this cut-off was pending still applies after it.
+	Client->bCutOffPending = false;
+	Client->bReopenStreamsOnReady = false;
+	++Stats.NumClientsCutOff;
+
+	VersePredictsNet::FNodeSet CutNodes;
+	CutNodes.Add(ClientNode);
+	ServerDetachClients(CutNodes);
+
+#if WITH_ENGINE
+	if (AVersePredictsClientConnection* Connection = Client->Connection.Get())
+	{
+		Connection->Server_SetCutOff(true);
+	}
+#endif
+}
+
+bool FVersePredictsReplication::IsClientCutOff(FVersePredictsNode ClientNode) const
+{
+	const FClientInfo* Client = AllClients.Find(ClientNode);
+	return Client && Client->State == FClientInfo::EState::CutOff;
+}
+
+void FVersePredictsReplication::ServerRequestRearm(FVersePredictsNode ClientNode)
+{
+#if WITH_ENGINE
+	FClientInfo* Client = AllClients.Find(ClientNode);
+	if (!Client)
+	{
+		return;
+	}
+	// A trip the server didn't act on, or one it is about to: the reset that follows it in the same order of RPCs is the client's own.
+	if (Client->State != FClientInfo::EState::CutOff && !Client->bCutOffPending)
+	{
+		if (AVersePredictsClientConnection* Connection = Client->Connection.Get())
+		{
+			Connection->Client_ResetCircuitBreaker();
+		}
+		return;
+	}
+
+	Client->bRearmRequested = true;
+	Client->bRearmWaitLogged = false;
+	ServerTryRearm(ClientNode, *Client);
+#endif
+}
+
+#if WITH_ENGINE
+bool FVersePredictsReplication::ServerTryRearm(FVersePredictsNode ClientNode, FClientInfo& Client)
+{
+	AVersePredictsClientConnection* Connection = Client.Connection.Get();
+	UNetConnection* NetConn = Connection ? Connection->GetNetConnection() : nullptr;
+	const UNetDriver* Driver = NetConn ? NetConn->GetDriver() : nullptr;
+	if (!Client.bRearmRequested || Client.State != FClientInfo::EState::CutOff || !Driver)
+	{
+		return false;
+	}
+
+	auto Wait = [&Client, ClientNode](const TCHAR* Why)
+	{
+		if (!Client.bRearmWaitLogged)
+		{
+			Client.bRearmWaitLogged = true;
+			UE_LOGF(LogVersePredicts, Log, "%ls: <predicts> stays off after its circuit breaker reset until %ls", *DebugStr(ClientNode), Why);
+		}
+		return false;
+	};
+
+	const double NowSeconds = Driver->GetElapsedTime();
+	if (Client.LastRearmSeconds >= 0.0 && NowSeconds - Client.LastRearmSeconds < Verse::GPredictsCircuitBreakerMinRearmIntervalSeconds)
+	{
+		return Wait(TEXT("Verse.Predicts.CircuitBreaker.MinRearmIntervalSeconds have passed since its last re-arm"));
+	}
+
+	FStreamConnection* StreamConnection = Client.bUsesStreams ? StreamConnections.Find(Client.ParentConnectionId) : nullptr;
+	if (Client.bUsesStreams && !StreamConnection)
+	{
+		UChildConnection* ChildConn = NetConn->GetUChildConnection();
+		UNetConnection* ParentConn = ChildConn ? ChildConn->GetParentConnection() : NetConn;
+		// Whichever player's trip closed the streams, the connection's overload decides whether they reopen.
+		const FOverloadedConnection* Overloaded = OverloadedConnections.Find(Client.ParentConnectionId);
+		if (Overloaded && Overloaded->NetConnection.Get() == ParentConn)
+		{
+			if (Overloaded->NumTrips >= 2 || Overloaded->NumInitialSyncOverflows >= 2)
+			{
+				Client.bRearmRequested = false;
+				UE_LOGF(LogVersePredicts, Log, "%ls: <predicts> stays off until reconnect: %s twice", *DebugStr(ClientNode), Overloaded->NumTrips >= 2 ? "its connection tripped for overload" : "the definitions stream couldn't take its initial sync");
+				return false;
+			}
+			if (!Overloaded->Health.IsHealthy(UE::VersePredicts::Private::FNetBreakerParams::FromConsoleVariables()))
+			{
+				return Wait(TEXT("its connection has looked healthy for Verse.Predicts.NetBreaker.RearmHealthySeconds"));
+			}
+		}
+		IVersePredictsStreamTransport* Transport = UE::VersePredicts::GetStreamTransport();
+		if (!Transport || !ParentConn || Transport->AreStreamsClosing(*ParentConn))
+		{
+			return Wait(TEXT("its connection's old <predicts> streams have closed"));
+		}
+		Client.bReopenStreamsOnReady = true;
+	}
+	else if (StreamConnection)
+	{
+		if (StreamConnection->NetBreaker.IsTripped())
+		{
+			return Wait(TEXT("its connection's pending overload cut-off has applied"));
+		}
+		StreamConnection->Nodes.AddUnique(ClientNode);
+	}
+
+	UE_LOGF(LogVersePredicts, Log, "%ls: <predicts> circuit breaker reset; the server resyncs this client", *DebugStr(ClientNode));
+	Client.bRearmRequested = false;
+	Client.LastRearmSeconds = NowSeconds;
+	Client.State = FClientInfo::EState::WaitForConnection;
+	Client.bSentOwnStreamState = false;
+	Client.bJoinedSharedStreamState = false;
+	Connection->Server_SetCutOff(false);
+	return true;
+}
+#endif
 
 void FVersePredictsReplication::ServerReplicateToClients()
 {
@@ -540,6 +757,9 @@ void FVersePredictsReplication::ServerReplicateToClients()
 	bReplicating = false;
 
 	ServerRemoveStaleClients();
+#if WITH_ENGINE
+	ServerApplyPendingCutOffs();
+#endif
 
 	if (AllClients.IsEmpty())
 	{
@@ -573,8 +793,13 @@ void FVersePredictsReplication::ServerReplicateToClients()
 #endif
 		for (auto& [Node, Client] : AllClients)
 		{
+			if (Client.bCutOffPending)
+			{
+				continue;
+			}
 			switch (Client.State)
 			{
+			case FClientInfo::EState::CutOff:
 			case FClientInfo::EState::WaitForConnection:
 				// skip
 				break;
@@ -638,16 +863,20 @@ void FVersePredictsReplication::ServerReplicateToClients()
 			return false;
 		}
 
+		FClientInfo* Client = AllClients.Find(Payload.Node);
+		check(Client && Client->IsValid());
+
 		TArray<uint8> Packet;
 		FMemoryWriter PacketWriter{Packet};
+#if WITH_ENGINE
+		uint32 SyncEpoch = Client->Connection->GetServerCutOffCount();
+		PacketWriter << SyncEpoch;
+#endif
 		ServerWriteOneOutgoingPayloadChunk(PacketWriter, Payload);
 		if (Packet.IsEmpty())
 		{
 			return false;
 		}
-
-		FClientInfo* Client = AllClients.Find(Payload.Node);
-		check(Client && Client->IsValid());
 		Stats.BytesSent += Packet.Num();
 
 #if WITH_ENGINE
@@ -681,9 +910,16 @@ void FVersePredictsReplication::ServerReplicateToClients()
 				if (!Lane.bSkippingPass)
 				{
 					ServerSendOversizeFields(*Client, Lane);
-					if (!Verse::GPredictsFieldLaneCoalesceFrames)
+					const UNetConnection* ParentConn = StreamConnection->NetConnection.Get();
+					const UNetDriver* Driver = ParentConn ? ParentConn->GetDriver() : nullptr;
+					const double NowSeconds = Driver ? Driver->GetElapsedTime() : 0.0;
+					if (Verse::GPredictsFieldLaneCoalesceFrames)
 					{
-						ServerQueueFieldFrames(Lane);
+						ServerStampCoalescedFieldChanges(Lane, NowSeconds);
+					}
+					else
+					{
+						ServerQueueFieldFrames(Lane, NowSeconds);
 					}
 				}
 				// Field values go out on the field stream, so a pass that only harvested them, or skipped them, still needs the next tick's pass.
@@ -749,6 +985,9 @@ bool FVersePredictsReplication::ServerSendToStreams(FOutgoingPayload& Payload)
 	Header.bJoinsShared = (Payload.bAddressed && Client.bJoinedSharedStreamState) ? 1 : 0;
 	Header.NodeID = Payload.Node.Value;
 	Header.OOBBytes = Payload.OOBChunk.Data.Num();
+	// TODO: Untested with splitscreen. A shared payload carries no epoch: stream order and bJoinedSharedState keep it from a re-armed player until its resync.
+	// Cover one player re-armed while its sibling keeps the streams.
+	Header.SyncEpoch = (Payload.bAddressed && Client.Connection.IsValid()) ? Client.Connection->GetServerCutOffCount() : 0;
 
 	TArray64<uint8> Framed;
 	FMemoryWriter64 Writer{Framed};
@@ -771,9 +1010,37 @@ void FVersePredictsReplication::ServerEnqueueDefinitionsOrClose(FClientInfo& Cli
 	UNetConnection* ParentConn = ChildConn ? ChildConn->GetParentConnection() : NetConn;
 	const int64 FramedBytes = Framed.Num();
 	IVersePredictsStreamTransport* Transport = UE::VersePredicts::GetStreamTransport();
+	if (Client.bCutOffPending)
+	{
+		return;
+	}
+
+	FStreamConnection* StreamConnection = FindStreamConnection(Client);
+	const bool bCanCutOff = StreamConnection && ParentConn && CanNetBreakerCutOff(ParentConn->GetWorld());
+	// Checked here too, so one large payload can't take the backlog past the limit between two samples.
+	const double HardBacklogFraction = UE::VersePredicts::Private::FNetBreakerParams::FromConsoleVariables().HardBacklogFraction;
+	if (bCanCutOff && Transport && StreamConnection->NetBreaker.IsPastInitialSync() && HardBacklogFraction > 0.0 && StreamConnection->DefinitionsMaxEnqueuedBytes > 0)
+	{
+		IVersePredictsStreamTransport::FStreamsHealth Health;
+		if (Transport->ServerGetStreamsHealth(*ParentConn, Health)
+			&& static_cast<double>(Health.DefinitionsQueuedBytes + FramedBytes) >= HardBacklogFraction * static_cast<double>(StreamConnection->DefinitionsMaxEnqueuedBytes))
+		{
+			UE_LOGF(LogVersePredicts, Warning, "%ls: <predicts> definitions backlog would reach %lld of its %lld bytes; cutting <predicts> off for the connection", *DebugStr(Node), Health.DefinitionsQueuedBytes + FramedBytes, StreamConnection->DefinitionsMaxEnqueuedBytes);
+			ServerQueueOverloadCutOff(Client.ParentConnectionId, *StreamConnection, EClientCircuitBreakerTripReason::ConnectionOverload);
+			return;
+		}
+	}
+
 	if (NetConn && Transport && Transport->ServerEnqueueDefinitions(*NetConn, MoveTemp(Framed)))
 	{
 		Stats.BytesSent += FramedBytes;
+	}
+	else if (bCanCutOff)
+	{
+		// The client stops applying the stream when it's cut off, so the definitions lost here don't matter.
+		const bool bInitialSync = !StreamConnection->NetBreaker.IsPastInitialSync();
+		UE_LOGF(LogVersePredicts, Warning, "%ls: <predicts> definitions stream can't take more data%s; cutting <predicts> off for the connection", *DebugStr(Node), bInitialSync ? " during an initial sync" : "");
+		ServerQueueOverloadCutOff(Client.ParentConnectionId, *StreamConnection, bInitialSync ? EClientCircuitBreakerTripReason::InitialSyncOverflow : EClientCircuitBreakerTripReason::ConnectionOverload);
 	}
 	else
 	{
@@ -896,6 +1163,7 @@ void AVersePredictsClientConnection::GetLifetimeReplicatedProps(TArray<FLifetime
 	FDoRepLifetimeParams Params;
 	Params.bIsPushBased = true;
 	DOREPLIFETIME_WITH_PARAMS_FAST(AVersePredictsClientConnection, RawNodeID, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(AVersePredictsClientConnection, ServerCutOffCount, Params);
 }
 #endif
 
@@ -938,10 +1206,34 @@ void AVersePredictsClientConnection::TryRequestInitialSyncFromServer()
 		return;
 	}
 
+#if WITH_ENGINE
+	// The server opens the streams again once this client asks for its sync: a create reaching a stream still closing here would fail the connection.
+	IVersePredictsStreamTransport* Transport = UE::VersePredicts::GetStreamTransport();
+	UNetConnection* NetConn = GetNetConnection();
+	if (Transport && NetConn && Transport->AreStreamsClosing(*NetConn))
+	{
+		if (!bInitialSyncRetryScheduled)
+		{
+			bInitialSyncRetryScheduled = true;
+			World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				bInitialSyncRetryScheduled = false;
+				TryRequestInitialSyncFromServer();
+			}));
+		}
+		return;
+	}
+#endif
+
 	PREDICTS_LOG(Verbose, NodeID(), "predicts-net-ready; telling server");
 	State = EState::Connected;
 	PredictsHooks::OnClientConnectionReady(NodeID(), this);
 	Server_OnClientConnectionReady();
+	// A player that joined a cut-off connection learns of it before it has a client state to trip.
+	if (IsServerCutOff())
+	{
+		PredictsHooks::ClientOnServerCutOff(NodeID());
+	}
 }
 
 /** Returns false, with OutData unspecified, when the payload is too short to hold its size or doesn't decompress. */
@@ -1003,6 +1295,16 @@ void AVersePredictsClientConnection::Client_ReceiveDataFromServer_Implementation
 	}
 
 	FMemoryReader PacketReader{Packet};
+#if WITH_ENGINE
+	// A reliable chunk sent before a re-arm can land after it: it continues a payload the resync replaced.
+	uint32 SyncEpoch = 0;
+	PacketReader << SyncEpoch;
+	if (SyncEpoch != AppliedServerCutOffCount)
+	{
+		PREDICTS_LOG(Verbose, NodeID(), "ignore server packet from before the re-arm (epoch %u, now %u)", SyncEpoch, AppliedServerCutOffCount);
+		return;
+	}
+#endif
 	bool bHaveCompletePayload = false;
 	bool bHaveCompleteOOB = false;
 	if (!ReadOnePayloadChunk(PacketReader, PendingPayload, bHaveCompletePayload)
@@ -1205,20 +1507,150 @@ void AVersePredictsClientConnection::ClientHandleDataStreamDesync()
 	PREDICTS_LOG(Error, NodeID(), "the server's <predicts> data stream is out of step; no longer applying <predicts> data from the server");
 
 	const FVersePredictsNode Node = NodeID();
+	ClientStopApplyingServerData();
+	PredictsHooks::ClientOnDataStreamDesync(Node);
+}
+
+void AVersePredictsClientConnection::ClientStopApplyingServerData()
+{
 	PendingPayload = {};
 	PendingOOBPayload = {};
 	CurrentPayload = {};
+	CurrentPayloadServerFrame = 0;
 	QueuedCompressedPayloads.Empty();
 	DiscardPendingClientUpdate();
+	// Their timers are the client state's, which a resync replaces: a later retry must be able to schedule again.
+	bRetryScheduled = false;
+#if WITH_ENGINE
+	// A re-arm's resync starts from nothing, as a new connection's does.
+	PendingRecords.Empty();
+	ReliableRecords.Empty();
+	LastReliableSeqs.Empty();
+	ObjectSequences.Empty();
+	MissingRecordSeqs.Empty();
+	HighestKnownRecordSeqs.Empty();
+	ObjectsAwaitingFullRecord.Empty();
+	UnframedFields.Empty();
+	PendingFields.Empty();
+	CurrentPayloadFieldSerial = 0;
+	CurrentPayloadObjectBases.Empty();
+	AppliedFieldSerials.Empty();
+	IrrelevantRefFields.Empty();
+	RemovedObjectCells.Empty();
+	NextRemovedObjectCellsPruneSeconds = 0.0;
+	ReceivedFieldLayouts.Empty();
+	bDefinitionsOverStreams = false;
+	bJoinedSharedState = false;
+	bHeldRecordsRetryScheduled = false;
+#endif
+	bAwaitingRearmResync = false;
 	MarkStale();
-	PredictsHooks::ClientOnDataStreamDesync(Node);
 }
+
+void AVersePredictsClientConnection::ClientRestartAfterRearm()
+{
+	if (IsServerCutOff() || State == EState::Connecting)
+	{
+		return;
+	}
+	if (State != EState::Stale)
+	{
+		ClientStopApplyingServerData();
+	}
+	State = EState::Connecting;
+	bAwaitingRearmResync = true;
+#if WITH_ENGINE
+	// A resync with nothing in it sends no payload to end the wait.
+	if (UWorld* World = GetWorld())
+	{
+		FTimerHandle WaitHandle;
+		World->GetTimerManager().SetTimer(WaitHandle, FTimerDelegate::CreateWeakLambda(this, [this, RearmCount = ServerCutOffCount]()
+		{
+			if (ServerCutOffCount == RearmCount)
+			{
+				ClientEndRearmResyncWait();
+			}
+		}), MaxRearmResyncWaitSeconds, false);
+	}
+#endif
+	TryRequestInitialSyncFromServer();
+}
+
+#if WITH_ENGINE
+void AVersePredictsClientConnection::ClientEndRearmResyncWait()
+{
+	if (bAwaitingRearmResync)
+	{
+		bAwaitingRearmResync = false;
+		verse::FPredictsContextDelegates::OnClientCircuitBreakerChanged.Broadcast(GetWorld());
+	}
+}
+#endif
+
+void AVersePredictsClientConnection::Client_ResetCircuitBreaker_Implementation()
+{
+	PredictsHooks::ClientResetOwnCircuitBreaker(NodeID());
+}
+
+void AVersePredictsClientConnection::Server_OnCircuitBreakerTripped_Implementation(uint8 Reason)
+{
+#if WITH_ENGINE
+	// Overload is the server's own verdict.
+	if (Reason >= static_cast<uint8>(EClientCircuitBreakerTripReason::ConnectionOverload))
+	{
+		PREDICTS_LOG(Warning, NodeID(), "ignoring a client circuit breaker trip with reason %u", Reason);
+		return;
+	}
+	if (FVersePredictsReplication* Rep = PredictsHooks::GetServerReplication(); Rep && Rep->IsClientConnection(NodeID(), this))
+	{
+		Rep->ServerCutOffClient(NodeID(), static_cast<EClientCircuitBreakerTripReason>(Reason));
+	}
+#endif
+}
+
+void AVersePredictsClientConnection::Server_RequestCircuitBreakerReset_Implementation()
+{
+#if WITH_ENGINE
+	if (FVersePredictsReplication* Rep = PredictsHooks::GetServerReplication(); Rep && Rep->IsClientConnection(NodeID(), this))
+	{
+		Rep->ServerRequestRearm(NodeID());
+	}
+#endif
+}
+
+void AVersePredictsClientConnection::OnRep_ServerCutOff()
+{
+	if (ServerCutOffCount == AppliedServerCutOffCount)
+	{
+		return;
+	}
+	AppliedServerCutOffCount = ServerCutOffCount;
+	if (IsServerCutOff())
+	{
+		PredictsHooks::ClientOnServerCutOff(NodeID());
+	}
+	else
+	{
+		PredictsHooks::ClientOnServerRearm(NodeID(), *this);
+	}
+}
+
+#if WITH_ENGINE
+void AVersePredictsClientConnection::Server_SetCutOff(bool bCutOff)
+{
+	if (IsServerCutOff() != bCutOff)
+	{
+		++ServerCutOffCount;
+		MARK_PROPERTY_DIRTY_FROM_NAME(AVersePredictsClientConnection, ServerCutOffCount, this);
+	}
+}
+#endif
 
 void AVersePredictsClientConnection::TryAdvancePayloadQueue()
 {
 	PREDICTS_LOG_SCOPE(Verbose, NodeID(), "%s", __FUNCTION__);
 
-	if (State == EState::Stale)
+	if (!ShouldApplyServerData())
 	{
 		return;
 	}
@@ -1373,6 +1805,9 @@ void AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive* Ar)
 #endif
 	PendingClientUpdate = {};
 	CurrentPayload = {};
+#if WITH_ENGINE
+	ClientEndRearmResyncWait();
+#endif
 }
 
 bool AVersePredictsClientConnection::ApplyStagedFields(FRepContext& RepContext, FVersePredictsID SelfID, TMap<FAnsiString, VersePredictsNet::FValueRef>& StagedVars, uint64 ServerFrame)

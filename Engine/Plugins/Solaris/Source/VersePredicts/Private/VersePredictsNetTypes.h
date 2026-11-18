@@ -11,6 +11,41 @@
 
 class UWorld;
 
+/** Why a client's circuit breaker tripped; picks what is reported to the server. Sent from client to server as a uint8. */
+enum class EClientCircuitBreakerTripReason : uint8
+{
+	/** Client <predicts> calls timed out, ran out of frame time, or raised runtime errors. */
+	ExecutionFailures,
+	/** The client lost part of the server's <predicts> data stream and stopped applying it. */
+	DataStreamDesync,
+	/** The server found the client's connection can't carry its <predicts> data streams. */
+	ConnectionOverload,
+	/** The definitions stream couldn't take a player's initial <predicts> sync: the state is too large for the stream, not the link too slow. */
+	InitialSyncOverflow,
+};
+
+/** A reason only the server trips on: the client never reports it. */
+inline bool IsServerTripReason(EClientCircuitBreakerTripReason Reason)
+{
+	return Reason == EClientCircuitBreakerTripReason::ConnectionOverload || Reason == EClientCircuitBreakerTripReason::InitialSyncOverflow;
+}
+
+inline const TCHAR* LexToString(EClientCircuitBreakerTripReason Reason)
+{
+	switch (Reason)
+	{
+	case EClientCircuitBreakerTripReason::ExecutionFailures:
+		return TEXT("ExecutionFailures");
+	case EClientCircuitBreakerTripReason::DataStreamDesync:
+		return TEXT("DataStreamDesync");
+	case EClientCircuitBreakerTripReason::ConnectionOverload:
+		return TEXT("ConnectionOverload");
+	case EClientCircuitBreakerTripReason::InitialSyncOverflow:
+		return TEXT("InitialSyncOverflow");
+	}
+	return TEXT("Unknown");
+}
+
 namespace VersePredictsNet
 {
 	namespace Config
@@ -120,10 +155,12 @@ namespace VersePredictsNet
 		uint8 bJoinsShared{0};
 		int32 NodeID{FVersePredictsNode::InvalidID};
 		int32 OOBBytes{0};
+		/** On a payload for NodeID only: the node's cut-off count when it was built, so one built before a re-arm isn't applied after it. */
+		uint32 SyncEpoch{0};
 
 		friend FArchive& operator<<(FArchive& Ar, FDefinitionsPayloadHeader& Header)
 		{
-			Ar << Header.Magic << Header.Kind << Header.bShared << Header.bJoinsShared << Header.NodeID << Header.OOBBytes;
+			Ar << Header.Magic << Header.Kind << Header.bShared << Header.bJoinsShared << Header.NodeID << Header.OOBBytes << Header.SyncEpoch;
 			if (Ar.IsLoading() && (Header.Magic != ExpectedMagic || Header.Kind >= EDefinitionsPayloadKind::Count || Header.OOBBytes < 0))
 			{
 				Ar.SetError();

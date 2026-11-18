@@ -33,6 +33,16 @@ struct PredictsHooks
 	static bool ClientHasFieldsReceivedListener();
 	/// Trips the client node's circuit breaker for as long as its connection lasts after that connection stopped reading a server data stream it can no longer follow, and reports it to the server.
 	static void ClientOnDataStreamDesync(FVersePredictsNode ClientNode);
+	/** Client: the server stopped replicating to ClientNode, so its circuit breaker trips for ConnectionOverload unless it already has. */
+	static void ClientOnServerCutOff(FVersePredictsNode ClientNode);
+	/** Client: the server re-armed ClientNode after a breaker reset, perhaps after a cut-off the client never saw: Connection restarts its sync on a fresh client state with an untripped breaker. */
+	static void ClientOnServerRearm(FVersePredictsNode ClientNode, AVersePredictsClientConnection& Connection);
+	/** Client: the server didn't cut ClientNode off for its reported trip, so its circuit breaker reset is its own. */
+	static void ClientResetOwnCircuitBreaker(FVersePredictsNode ClientNode);
+	/** Whether World runs a vkedit session, where a network trip only logs. */
+	static bool IsVkEditWorld(const UWorld* World);
+	/** Server: forgets what each of Nodes still has to be sent and its relevancy, as for a client that left, while keeping the nodes allocated. */
+	static void ServerUnlinkClients(VersePredictsNet::FNodeSet Nodes);
 	static void ClientOnFieldsReceived(const UObject* WorldContext, UObject& Object, TArrayView<FPredictsReceivedField> Fields, uint64 ServerFrame);
 
 	/** Each field IVersePredictsModule::RegisterNativeReplicatedField registered for Class or a super class, a subclass's registration first. */

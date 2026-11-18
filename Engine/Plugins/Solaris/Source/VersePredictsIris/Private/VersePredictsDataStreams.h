@@ -26,15 +26,23 @@ class UVersePredictsDefinitionsDataStream final : public UChunkedDataStream
 {
 	GENERATED_BODY()
 
+public:
+	/** Server: sends nothing more, not even payloads already queued or in flight, so the stream can close at once. */
+	void AbandonQueuedPayloads() { bAbandoned = true; }
+
 protected:
 	virtual void Init(const UDataStream::FInitParameters& Params) override;
 	virtual void Update(const FUpdateParameters& Params) override;
+	virtual EWriteResult BeginWrite(const FBeginWriteParameters& Params) override;
+	virtual EWriteResult WriteData(UE::Net::FNetSerializationContext& Context, FDataStreamRecord const*& OutRecord) override;
 	virtual void ReadData(UE::Net::FNetSerializationContext& Context) override;
+	virtual bool HasAcknowledgedAllReliableData() const override;
 
 private:
 	void DispatchReceivedDefinitions();
 
 	bool bIsServer = false;
+	bool bAbandoned = false;
 };
 
 /** Latest-value <predicts> field state for one connection: a lost packet's fields are sent again with their current value, never queued behind newer ones. */

@@ -112,4 +112,45 @@ FAutoConsoleVariableRef CVarPredictsFieldLaneDebugSkipPassChance(
 	TEXT("Server, for tests: chance, 0 to 1, that a replication pass sends no field values to a data-stream client, drawn from a fixed seed per client."),
 	ECVF_Cheat);
 
+bool GPredictsCircuitBreakerCutOffServerData = true;
+FAutoConsoleVariableRef CVarPredictsCircuitBreakerCutOffServerData(
+	TEXT("Verse.Predicts.CircuitBreaker.CutOffServerData"),
+	GPredictsCircuitBreakerCutOffServerData,
+	TEXT("Server: a client whose <predicts> circuit breaker trips gets no more <predicts> data until a breaker reset re-arms it, and stops applying what is still on its way. ")
+	TEXT("0 keeps replicating to tripped clients."));
+
+float GPredictsCircuitBreakerMinRearmIntervalSeconds = 30.0f;
+FAutoConsoleVariableRef CVarPredictsCircuitBreakerMinRearmIntervalSeconds(
+	TEXT("Verse.Predicts.CircuitBreaker.MinRearmIntervalSeconds"),
+	GPredictsCircuitBreakerMinRearmIntervalSeconds,
+	TEXT("Server: fewest seconds between two re-arms of one client after circuit breaker resets, each of which costs a full resync. A reset that comes sooner waits."));
+
+int32 GPredictsNetBreakerMode = 2;
+FAutoConsoleVariableRef CVarPredictsNetBreakerMode(
+	TEXT("Verse.Predicts.NetBreaker.Mode"),
+	GPredictsNetBreakerMode,
+	TEXT("Server: whether the <predicts> data streams of a connection that can't carry them trip the connection's circuit breakers. ")
+	TEXT("0 doesn't watch connections, 1 logs where it would trip, 2 trips. A vkedit session only logs."));
+
+float GPredictsNetBreakerCapacity = 15.0f;
+FAutoConsoleVariableRef CVarPredictsNetBreakerCapacity(
+	TEXT("Verse.Predicts.NetBreaker.Capacity"),
+	GPredictsNetBreakerCapacity,
+	TEXT("Server: seconds of overload in a connection's leaky bucket that trip it. It leaks 0.25 s a second, so about 20 s of continuous overload trips, and a connection overloaded less than a quarter of the time never does."));
+
+float GPredictsNetBreakerRearmHealthySeconds = 10.0f;
+FAutoConsoleVariableRef CVarPredictsNetBreakerRearmHealthySeconds(
+	TEXT("Verse.Predicts.NetBreaker.RearmHealthySeconds"),
+	GPredictsNetBreakerRearmHealthySeconds,
+	TEXT("Server: seconds a connection cut off for overload must look healthy, each unhealthy second taking two back, before a circuit breaker reset re-arms it; ")
+	TEXT("a reset before then waits for it. A second overload trip on the connection is final."));
+
+int32 GPredictsNetBreakerDebugAssumeOverloadedLink = 0;
+FAutoConsoleVariableRef CVarPredictsNetBreakerDebugAssumeOverloadedLink(
+	TEXT("Verse.Predicts.NetBreaker.Debug.AssumeOverloadedLink"),
+	GPredictsNetBreakerDebugAssumeOverloadedLink,
+	TEXT("Server, for tests: 1 samples a connection every tick from the end of its initial sync, without a grace period, with its send rate taken as at its floor and its route as congested, ")
+	TEXT("so only <predicts> falling behind decides. 2 also counts any field lag as falling behind. With Verse.Predicts.NetBreaker.Capacity 0 the first such sample trips."),
+	ECVF_Cheat);
+
 }

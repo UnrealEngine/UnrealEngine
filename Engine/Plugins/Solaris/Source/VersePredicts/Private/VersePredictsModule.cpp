@@ -2,6 +2,7 @@
 
 #include "IVersePredictsModule.h"
 
+#include "Algo/Count.h"
 #include "Async/TransactionallySafeRecursiveMutex.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Containers/SparseArray.h"
@@ -1447,6 +1448,11 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		PREDICTS_LOG(Verbose, Node.NodeID, "connection ready: %ls", *DebugStr(Connection->NodeID()));
 
 		FVersePredictsNode ClientNode = Connection->NodeID();
+		// Marked cells would stay dirty for good: nothing is replicated to a cut-off client.
+		if (Rep()->IsClientCutOff(ClientNode))
+		{
+			return;
+		}
 		for (int32 KindIdx = 0; KindIdx < FVersePredictsID::NumKinds; ++KindIdx)
 		{
 			EPredictsKind Kind = static_cast<EPredictsKind>(KindIdx);
@@ -2260,6 +2266,15 @@ static FLoadPackageAsyncDelegate MakeClassPackageLoadDelegate(const TSharedRef<F
 		});
 }
 
+#if WITH_ENGINE && WITH_EDITOR && WITH_AUTOMATION_WORKER
+/** Test-only: the class paths whose client loads stall, and the package loads held for them. */
+namespace ClassLoadStall
+{
+	static TSet<FSoftObjectPath> StalledClassPaths;
+	static TArray<TPair<TWeakPtr<FClassLoadState>, FName>> HeldPackageLoads;
+}
+#endif
+
 static UObject* ClientNewObjectShell(FVersePredictsNode Node, UClass* Class, UObject* Outer)
 {
 	check(Class);
@@ -2278,15 +2293,6 @@ static UObject* ClientNewObjectShell(FVersePredictsNode Node, UClass* Class, UOb
 
 	return Obj;
 }
-
-/** Why a client's circuit breaker tripped; picks what is reported to the server. */
-enum class EClientCircuitBreakerTripReason : uint8
-{
-	/** Client <predicts> calls timed out, ran out of frame time, or raised runtime errors. */
-	ExecutionFailures,
-	/** The client lost part of the server's <predicts> data stream and stopped applying it. */
-	DataStreamDesync,
-};
 
 struct FClientCircuitBreaker
 {
@@ -2523,8 +2529,37 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 	uint64 BytesReceivedAtFrameStart = 0;
 	FDelegateHandle _OnScriptExceptionHandle;
 
-	/** Set once the connection stops reading the server's data stream; the breaker then stays tripped, because the stream can't be resumed. A replacement connection gets a new client state and a full resync. */
+	/**
+	 * Set once the connection stops reading the server's data, after a desync or once the server cut the client off; the breaker then stays tripped.
+	 * Only a server re-arm or a replacement connection resumes it, with a new client state and a full resync.
+	 */
 	bool bLostServerDataStream{false};
+	/** A trip went to the server, which answers a reset of it: with a re-arm if it cut the client off, or with Client_ResetCircuitBreaker. */
+	bool bTripReportedToServer{false};
+
+	bool IsCircuitBreakerTrippedOrAwaitingResync() const
+	{
+		const AVersePredictsClientConnection* Conn = Connection.Get();
+		return CircuitBreaker.IsTripped() || (Conn && Conn->IsAwaitingRearmResync());
+	}
+
+	/** A reset the client makes on its own: not cut off, or the server didn't act on its trip. A lost data stream stays lost. */
+	void ResetOwnCircuitBreaker()
+	{
+		bTripReportedToServer = false;
+		if (bLostServerDataStream)
+		{
+			return;
+		}
+		[[maybe_unused]] const bool bWasTripped = CircuitBreaker.IsTripped();
+		CircuitBreaker.Reset();
+#if WITH_ENGINE
+		if (const UObject* Context = WorldContext.Get(); Context && bWasTripped)
+		{
+			verse::FPredictsContextDelegates::OnClientCircuitBreakerChanged.Broadcast(Context->GetWorld());
+		}
+#endif
+	}
 
 	bool IsVkEdit() const
 	{
@@ -2555,6 +2590,9 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		case EClientCircuitBreakerTripReason::DataStreamDesync:
 			// The stream can't be resumed, so client <predicts> goes off in vkedit too.
 			break;
+		case EClientCircuitBreakerTripReason::ConnectionOverload:
+		case EClientCircuitBreakerTripReason::InitialSyncOverflow:
+			break;
 		}
 
 		if (bWarnOnly)
@@ -2578,10 +2616,22 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		{
 			verse::FPredictsContextDelegates::OnClientCircuitBreakerChanged.Broadcast(Context->GetWorld());
 		}
+
+		// The server decides whether to cut the client off; the client stops applying its data once told so.
+		AVersePredictsClientConnection* Conn = Connection.Get();
+		if (Conn && !IsServerTripReason(Reason))
+		{
+			Conn->Server_OnCircuitBreakerTripped(static_cast<uint8>(Reason));
+			bTripReportedToServer = true;
+		}
 #endif
 
-		SendErrorReport(Frame, Reason);
+		if (!IsServerTripReason(Reason))
+		{
+			SendErrorReport(Frame, Reason);
+		}
 	}
+
 
 	void SendErrorReport(const FFrame* Frame, EClientCircuitBreakerTripReason Reason)
 	{
@@ -2598,6 +2648,11 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			case EClientCircuitBreakerTripReason::DataStreamDesync:
 				Report.Diagnostic = Verse::ERuntimeDiagnostic::ErrRuntime_Internal;
 				Report.Message = "Client lost part of the server's <predicts> data stream and stopped applying it";
+				break;
+			case EClientCircuitBreakerTripReason::ConnectionOverload:
+			case EClientCircuitBreakerTripReason::InitialSyncOverflow:
+				Report.Diagnostic = Verse::ERuntimeDiagnostic::ErrRuntime_Internal;
+				Report.Message = "Client connection can't carry the server's <predicts> data streams";
 				break;
 			}
 			if (Frame && IVersePredictsModule::ClientGetRuntimeErrorCallstack.IsBound())
@@ -2635,18 +2690,16 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		}
 	}
 
-	using FFuncRegListenerDelegate = TMulticastDelegate<void(const FPredictsFuncRegistration&)>;
-	TMap<FVersePredictsID, FFuncRegListenerDelegate> FuncRegListeners;
-
 	void DispatchFuncRegistrations(const TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>>& FuncCells)
 	{
-		if (FuncRegListeners.IsEmpty())
+		TMap<FVersePredictsID, IVersePredictsModule::FFuncRegListenerDelegate>* Listeners = Node.Module._FuncRegListeners.Find(Node.NodeID.Value);
+		if (!Listeners || Listeners->IsEmpty())
 		{
 			return;
 		}
 		for (const auto& [FuncID, FuncVal] : FuncCells)
 		{
-			FFuncRegListenerDelegate* Delegate = FuncRegListeners.Find(FuncVal.Context);
+			IVersePredictsModule::FFuncRegListenerDelegate* Delegate = Listeners->Find(FuncVal.Context);
 			if (!Delegate)
 			{
 				continue;
@@ -2785,7 +2838,10 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			Node.IDFromObject.Remove(Obj);
 			Node.Module._NodeFromObject.Remove(Obj);
 		}
-		FuncRegListeners.Remove(DeadID);
+		if (TMap<FVersePredictsID, IVersePredictsModule::FFuncRegListenerDelegate>* Listeners = Node.Module._FuncRegListeners.Find(Node.NodeID.Value))
+		{
+			Listeners->Remove(DeadID);
+		}
 
 		Node.RemoveCell(DeadID);
 	}
@@ -2818,7 +2874,12 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		FSoftObjectPath ClassObjectPath{ClassPath};
 		ClassObjectPath.FixupCoreRedirects();
 
-		if (UClass* Class = FindLoadedClass(ClassObjectPath))
+#if WITH_ENGINE && WITH_EDITOR && WITH_AUTOMATION_WORKER
+		const bool bStalled = ClassLoadStall::StalledClassPaths.Contains(ClassObjectPath);
+#else
+		constexpr bool bStalled = false;
+#endif
+		if (UClass* Class = bStalled ? nullptr : FindLoadedClass(ClassObjectPath))
 		{
 			ClassLoadState->PinnedClasses.Add(Class);
 			return Class;
@@ -2832,6 +2893,13 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		}
 
 		ClassLoadState->PendingPackageClassPaths.Add(PackageName, TSet<FSoftObjectPath>{ClassObjectPath});
+#if WITH_ENGINE && WITH_EDITOR && WITH_AUTOMATION_WORKER
+		if (bStalled)
+		{
+			ClassLoadStall::HeldPackageLoads.Emplace(ClassLoadState, PackageName);
+			return nullptr;
+		}
+#endif
 		LoadPackageAsync(PackageName.ToString(), MakeClassPackageLoadDelegate(ClassLoadState, PackageName));
 
 		return nullptr;
@@ -3335,6 +3403,21 @@ void IVersePredictsModule::SetIsVkEditHook(TFunction<bool(UWorld*)>&& Hook)
 	_IsVkEditHook = MoveTemp(Hook);
 }
 
+#if WITH_ENGINE
+AVersePredictsClientConnection* IVersePredictsModule::FindCutOffClientConnection(const UWorld* World) const
+{
+	for (const auto& [NodeID, CutOff] : _CutOffClients)
+	{
+		AVersePredictsClientConnection* Connection = CutOff.Connection.Get();
+		if (Connection && Connection->GetWorld() == World)
+		{
+			return Connection;
+		}
+	}
+	return nullptr;
+}
+#endif
+
 bool IVersePredictsModule::IsRunnable(const UObject* WorldContext) const
 {
 	RETURN_UNLESS(Verse::CVarPredictsEnabled.GetValueOnAnyThread(), false);
@@ -3429,6 +3512,8 @@ void IVersePredictsModule::ResetAllDataAndCallbacks()
 		delete ClientPtr;
 	}
 	_Clients = {};
+	_FuncRegListeners.Empty();
+	_CutOffClients.Empty();
 
 #if !WITH_ENGINE
 	TestEnv::NodeID = FVersePredictsNode::Server();
@@ -3514,13 +3599,15 @@ void IVersePredictsModule::StartupModule()
 		for (auto&& [NodeID, Client] : _Clients.Nodes)
 		{
 			const UObject* WorldContext = Client ? Client->WorldContext.Get() : nullptr;
-			if (WorldContext && WorldContext->GetWorld() == World && Client->CircuitBreaker.IsTripped())
+			if (WorldContext && WorldContext->GetWorld() == World && Client->IsCircuitBreakerTrippedOrAwaitingResync())
 			{
 				return true;
 			}
 		}
-#endif
+		return FindCutOffClientConnection(World) != nullptr;
+#else
 		return false;
+#endif
 	});
 	verse::FPredictsContextDelegates::GetClientCircuitBreakerState.BindLambda([this](const UWorld* World, verse::FClientCircuitBreakerState& OutState)
 	{
@@ -3533,6 +3620,12 @@ void IVersePredictsModule::StartupModule()
 				Client->CircuitBreaker.GetState(OutState);
 				return true;
 			}
+		}
+		if (FindCutOffClientConnection(World))
+		{
+			OutState = verse::FClientCircuitBreakerState{};
+			OutState.bTripped = true;
+			return true;
 		}
 #endif
 		return false;
@@ -3585,6 +3678,17 @@ void IVersePredictsModule::StartupModule()
 
 #if WITH_ENGINE
 	/** A block lasts for its world's life: the entry goes as the world is cleaned up. */
+	_WorldPostActorTickHandle = FWorldDelegates::OnWorldPostActorTick.AddLambda([](UWorld* World, ELevelTick /*TickType*/, float /*DeltaSeconds*/)
+	{
+		if (World && World->GetNetMode() != NM_Client && World->GetNetMode() != NM_Standalone)
+		{
+			if (FVersePredictsReplication* Rep = PredictsHooks::GetServerReplication())
+			{
+				Rep->ServerTickConnections(World);
+			}
+		}
+	});
+
 	_WorldCleanupHandle = FWorldDelegates::OnWorldCleanup.AddLambda([this](UWorld* World, bool /*bSessionEnded*/, bool /*bCleanupResources*/)
 	{
 		check(IsInGameThread());
@@ -3614,6 +3718,7 @@ void IVersePredictsModule::ShutdownModule()
 	_DismountedMountPoints.Reset();
 #if WITH_ENGINE
 	FWorldDelegates::OnWorldCleanup.Remove(_WorldCleanupHandle);
+	FWorldDelegates::OnWorldPostActorTick.Remove(_WorldPostActorTickHandle);
 #endif
 	_BlockedWorlds.Reset();
 }
@@ -3703,23 +3808,31 @@ void IVersePredictsModule::ClientResetCircuitBreaker()
 {
 	for (auto&& [NodeID, ClientPtr] : _Clients.Nodes)
 	{
-		if (ClientPtr && !ClientPtr->bLostServerDataStream)
+#if WITH_ENGINE
+		// The server decides whether it replicates to the client again, also for a trip whose cut-off is still on its way: its re-arm restarts the
+		// client's sync, and a trip it didn't act on comes back as Client_ResetCircuitBreaker.
+		AVersePredictsClientConnection* Conn = ClientPtr ? ClientPtr->Connection.Get() : nullptr;
+		if (Conn && (Conn->IsServerCutOff() || ClientPtr->bTripReportedToServer))
 		{
-#if WITH_ENGINE
-			const bool bWasTripped = ClientPtr->CircuitBreaker.IsTripped();
+			Conn->Server_RequestCircuitBreakerReset();
+			continue;
+		}
 #endif
-			ClientPtr->CircuitBreaker.Reset();
-#if WITH_ENGINE
-			if (bWasTripped)
-			{
-				if (const UObject* Context = ClientPtr->WorldContext.Get())
-				{
-					verse::FPredictsContextDelegates::OnClientCircuitBreakerChanged.Broadcast(Context->GetWorld());
-				}
-			}
-#endif
+		if (ClientPtr)
+		{
+			ClientPtr->ResetOwnCircuitBreaker();
 		}
 	}
+#if WITH_ENGINE
+	for (const auto& [NodeID, CutOff] : _CutOffClients)
+	{
+		AVersePredictsClientConnection* Connection = CutOff.Connection.Get();
+		if (Connection && Connection->IsServerCutOff())
+		{
+			Connection->Server_RequestCircuitBreakerReset();
+		}
+	}
+#endif
 }
 
 FVersePredictsClientStats IVersePredictsModule::ConsumeLocalClientStats()
@@ -3733,6 +3846,11 @@ FVersePredictsClientStats IVersePredictsModule::ConsumeLocalClientStats()
 			Client->Stats = FVersePredictsClientStats{};
 			Client->BytesReceivedAtFrameStart = 0;
 		}
+	}
+	for (auto& [NodeID, CutOff] : _CutOffClients)
+	{
+		Result.Accumulate(CutOff.Stats);
+		CutOff.Stats = FVersePredictsClientStats{};
 	}
 	return Result;
 }
@@ -3803,7 +3921,7 @@ FDelegateHandle IVersePredictsModule::ClientAddPredictsFuncRegistrationListener(
 	FClientState* ClientState = GetOrCreateClient(*Node);
 	RETURN_UNLESS(IsRunnable(ClientState->WorldContext.Get()), {});
 	FVersePredictsID ContextID = ClientState->Node.IDFromObject.FindChecked(ContextObject);
-	FClientState::FFuncRegListenerDelegate& Entry = ClientState->FuncRegListeners.FindOrAdd(ContextID);
+	FFuncRegListenerDelegate& Entry = _FuncRegListeners.FindOrAdd(Node->Value).FindOrAdd(ContextID);
 	return Entry.Add(::MoveTemp(Delegate));
 }
 
@@ -3812,13 +3930,31 @@ void IVersePredictsModule::ClientRemovePredictsFuncRegistrationListener(
 {
 	RETURN_UNLESS(Verse::CVarPredictsEnabled.GetValueOnAnyThread());
 	FVersePredictsNode* Node = _NodeFromObject.Find(ContextObject);
-	checkf(Node && Node->IsClient(),
-		TEXT("ContextObject %s not registered on any client; must be called after (or from within) ClientSetObjectID"),
-		*DebugStr(ContextObject));
+	if (!Node)
+	{
+		// A cut-off node keeps its listeners, but knows ContextObject again only once the resync after its re-arm brings it back.
+		for (auto& [NodeID, Listeners] : _FuncRegListeners)
+		{
+			for (auto It = Listeners.CreateIterator(); It; ++It)
+			{
+				if (It->Value.Remove(Handle))
+				{
+					if (!It->Value.IsBound())
+					{
+						It.RemoveCurrent();
+					}
+					return;
+				}
+			}
+		}
+		return;
+	}
+	checkf(Node->IsClient(), TEXT("ContextObject %s is the server's, not a client's"), *DebugStr(ContextObject));
 	FClientState* ClientState = GetOrCreateClient(*Node);
 	RETURN_UNLESS(IsRunnable(ClientState->WorldContext.Get()));
 	FVersePredictsID ContextID = ClientState->Node.IDFromObject.FindChecked(ContextObject);
-	FClientState::FFuncRegListenerDelegate* Entry = ClientState->FuncRegListeners.Find(ContextID);
+	TMap<FVersePredictsID, FFuncRegListenerDelegate>* Listeners = _FuncRegListeners.Find(Node->Value);
+	FFuncRegListenerDelegate* Entry = Listeners ? Listeners->Find(ContextID) : nullptr;
 	if (!Entry)
 	{
 		return;
@@ -3826,7 +3962,7 @@ void IVersePredictsModule::ClientRemovePredictsFuncRegistrationListener(
 	Entry->Remove(Handle);
 	if (!Entry->IsBound())
 	{
-		ClientState->FuncRegListeners.Remove(ContextID);
+		Listeners->Remove(ContextID);
 	}
 }
 
@@ -3914,6 +4050,92 @@ void IVersePredictsModule::DebugClientCompleteClassPackageLoad(const FString& Cl
 	MakeClassPackageLoadDelegate(ClientState->ClassLoadState, PackageName).Execute(PackageName, nullptr, EAsyncLoadingResult::Succeeded);
 #endif
 }
+
+#if WITH_ENGINE && WITH_EDITOR && WITH_AUTOMATION_WORKER
+void IVersePredictsModule::DebugStallClientClassLoads(const FString& ClassPath)
+{
+	FSoftObjectPath ClassObjectPath{ClassPath};
+	ClassObjectPath.FixupCoreRedirects();
+	ClassLoadStall::StalledClassPaths.Add(ClassObjectPath);
+}
+
+int32 IVersePredictsModule::DebugNumStalledClientClassLoads() const
+{
+	return Algo::CountIf(ClassLoadStall::HeldPackageLoads, [](const TPair<TWeakPtr<FClassLoadState>, FName>& Held) { return Held.Key.IsValid(); });
+}
+
+void IVersePredictsModule::DebugReleaseStalledClientClassLoads()
+{
+	ClassLoadStall::StalledClassPaths.Empty();
+	TArray<TPair<TWeakPtr<FClassLoadState>, FName>> HeldPackageLoads = MoveTemp(ClassLoadStall::HeldPackageLoads);
+	for (const TPair<TWeakPtr<FClassLoadState>, FName>& Held : HeldPackageLoads)
+	{
+		if (TSharedPtr<FClassLoadState> ClassLoadState = Held.Key.Pin())
+		{
+			MakeClassPackageLoadDelegate(ClassLoadState.ToSharedRef(), Held.Value).Execute(Held.Value, nullptr, EAsyncLoadingResult::Succeeded);
+		}
+	}
+}
+
+AVersePredictsClientConnection* IVersePredictsModule::DebugFindClientConnection(const UWorld* ClientWorld) const
+{
+	for (const auto& [NodeID, Client] : _Clients.Nodes)
+	{
+		const UObject* WorldContext = Client ? Client->WorldContext.Get() : nullptr;
+		AVersePredictsClientConnection* Connection = Client ? Client->Connection.Get() : nullptr;
+		if (Connection && WorldContext && WorldContext->GetWorld() == ClientWorld)
+		{
+			return Connection;
+		}
+	}
+	return FindCutOffClientConnection(ClientWorld);
+}
+
+int64 IVersePredictsModule::DebugGetClientServerCutOffCount(const UWorld* ClientWorld) const
+{
+	const AVersePredictsClientConnection* Connection = DebugFindClientConnection(ClientWorld);
+	return Connection ? static_cast<int64>(Connection->GetServerCutOffCount()) : -1;
+}
+
+bool IVersePredictsModule::DebugClientReportCircuitBreakerTrip(const UWorld* ClientWorld, uint8 Reason)
+{
+	AVersePredictsClientConnection* Connection = DebugFindClientConnection(ClientWorld);
+	if (Connection)
+	{
+		Connection->Server_OnCircuitBreakerTripped(Reason);
+	}
+	return Connection != nullptr;
+}
+
+bool IVersePredictsModule::DebugClientRequestCircuitBreakerReset(const UWorld* ClientWorld)
+{
+	AVersePredictsClientConnection* Connection = DebugFindClientConnection(ClientWorld);
+	if (Connection)
+	{
+		Connection->Server_RequestCircuitBreakerReset();
+	}
+	return Connection != nullptr;
+}
+
+int32 IVersePredictsModule::DebugNumCutOffClients(const UWorld* ClientWorld) const
+{
+	return Algo::CountIf(_CutOffClients, [ClientWorld](const TPair<int32, FCutOffClient>& CutOff)
+	{
+		const AVersePredictsClientConnection* Connection = CutOff.Value.Connection.Get();
+		return Connection && Connection->GetWorld() == ClientWorld;
+	});
+}
+
+bool IVersePredictsModule::DebugClientReceiveServerPacket(const UWorld* ClientWorld, const TArray<uint8>& Packet)
+{
+	AVersePredictsClientConnection* Connection = DebugFindClientConnection(ClientWorld);
+	if (Connection)
+	{
+		Connection->Client_ReceiveDataFromServer(Packet);
+	}
+	return Connection != nullptr;
+}
+#endif
 
 UClass* IVersePredictsModule::DebugClientTryLoadClassInWorld(const UWorld* ClientWorld, const FString& ClassPath)
 {
@@ -4287,18 +4509,33 @@ void IVersePredictsModule::OnClientConnectionReady(FVersePredictsNode CallerNode
 		return;
 	}
 
-	/** A replacement connection in the same world keeps the node's counters; a later match reusing the node ID starts from zero, and nodes left by a finished match drop theirs. */
+	/** A replacement connection in the same world keeps the node's counters and listeners; a later match reusing the node ID starts from zero, and nodes left by a finished match drop theirs. */
 	FVersePredictsClientStats CarriedStats;
+	bool bSameWorld = false;
 	if (FClientState** Slot = _Clients.Nodes.Find(CallerNodeID.Value);
 		Slot && *Slot)
 	{
 		FClientState* ClientState = *Slot;
-		if (ClientState->WorldContext.Get() == World)
+		bSameWorld = ClientState->WorldContext.Get() == World;
+		if (bSameWorld)
 		{
 			CarriedStats = ClientState->Stats;
 		}
 		*Slot = nullptr;
 		delete ClientState;
+	}
+	if (FCutOffClient CutOff; _CutOffClients.RemoveAndCopyValue(CallerNodeID.Value, CutOff))
+	{
+		AVersePredictsClientConnection* CutOffConnection = CutOff.Connection.Get();
+		if (CutOffConnection && CutOffConnection->GetWorld() == World)
+		{
+			bSameWorld = true;
+			CarriedStats.Accumulate(CutOff.Stats);
+		}
+	}
+	if (!bSameWorld)
+	{
+		_FuncRegListeners.Remove(CallerNodeID.Value);
 	}
 	for (TPair<int32, FClientState*>& Pair : _Clients.Nodes)
 	{
@@ -4451,6 +4688,9 @@ void PredictsHooks::ServerAppendNetAnalytics(TArray<FAnalyticsEventAttribute>& O
 		TEXT("BytesSent"), Stats.BytesSent,
 		TEXT("ClientErrorReports"), Stats.NumClientErrorReports,
 		TEXT("PeakClients"), Stats.PeakClients,
+		TEXT("ClientsCutOff"), Stats.NumClientsCutOff,
+		TEXT("NetworkTrips"), Stats.NumNetworkTrips,
+		TEXT("InitialSyncOverflows"), Stats.NumInitialSyncOverflows,
 		TEXT("PredictsFunctionsLoaded"), NumPredictsFunctionsLoaded,
 		TEXT("PredictsVarsLoaded"), NumPredictsVarsLoaded
 	);
@@ -4475,6 +4715,92 @@ void PredictsHooks::ClientOnDataStreamDesync(FVersePredictsNode ClientNode)
 	else
 	{
 		Client->SendErrorReport(nullptr, EClientCircuitBreakerTripReason::DataStreamDesync);
+	}
+}
+
+void PredictsHooks::ClientOnServerCutOff(FVersePredictsNode ClientNode)
+{
+	IVersePredictsModule::FClientState* Client = GVersePredictsModule ? GVersePredictsModule->FindClient(ClientNode) : nullptr;
+	if (!Client)
+	{
+		return;
+	}
+
+	if (Client->CircuitBreaker.Trip())
+	{
+		Client->ReportCircuitBreakerTrip(nullptr, EClientCircuitBreakerTripReason::ConnectionOverload);
+	}
+#if WITH_ENGINE
+	// The notice can come while a call runs on this state, such as a payload being applied.
+	AVersePredictsClientConnection* Connection = Client->Connection.Get();
+	if (UWorld* World = Connection ? Connection->GetWorld() : nullptr)
+	{
+		World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(Connection, [ClientNode]()
+		{
+			if (GVersePredictsModule)
+			{
+				GVersePredictsModule->ClientEndCutOffState(ClientNode);
+			}
+		}));
+	}
+#endif
+}
+
+void IVersePredictsModule::ClientEndCutOffState(FVersePredictsNode Node)
+{
+#if WITH_ENGINE
+	FClientState** Slot = _Clients.Nodes.Find(Node.Value);
+	FClientState* Client = Slot ? *Slot : nullptr;
+	AVersePredictsClientConnection* Connection = Client ? Client->Connection.Get() : nullptr;
+	if (!Connection || !Connection->IsServerCutOff())
+	{
+		return;
+	}
+	Connection->ClientStopApplyingServerData();
+	FCutOffClient& CutOff = _CutOffClients.FindOrAdd(Node.Value);
+	CutOff.Connection = Connection;
+	CutOff.Stats.Accumulate(Client->Stats);
+	*Slot = nullptr;
+	delete Client;
+#endif
+}
+
+void PredictsHooks::ClientOnServerRearm(FVersePredictsNode ClientNode, AVersePredictsClientConnection& Connection)
+{
+#if WITH_ENGINE
+	IVersePredictsModule::FClientState* Client = GVersePredictsModule ? GVersePredictsModule->FindClient(ClientNode) : nullptr;
+	if (Client && Client->Connection.Get() == &Connection)
+	{
+		// The connection's restart replaces this state, which must not mark the connection stale on its way out.
+		Client->Connection.Reset();
+	}
+	Connection.ClientRestartAfterRearm();
+#endif
+}
+
+void PredictsHooks::ClientResetOwnCircuitBreaker(FVersePredictsNode ClientNode)
+{
+	if (IVersePredictsModule::FClientState* Client = GVersePredictsModule ? GVersePredictsModule->FindClient(ClientNode) : nullptr)
+	{
+		Client->ResetOwnCircuitBreaker();
+	}
+}
+
+bool PredictsHooks::IsVkEditWorld(const UWorld* World)
+{
+#if WITH_ENGINE
+	const TFunction<bool(UWorld*)>& IsVkEditHook = GVersePredictsModule ? GVersePredictsModule->_IsVkEditHook : TFunction<bool(UWorld*)>{};
+	return World && IsVkEditHook && IsVkEditHook(const_cast<UWorld*>(World));
+#else
+	return false;
+#endif
+}
+
+void PredictsHooks::ServerUnlinkClients(VersePredictsNet::FNodeSet Nodes)
+{
+	if (GVersePredictsModule && GVersePredictsModule->_Server)
+	{
+		GVersePredictsModule->_Server->UnlinkDeadClients(Nodes);
 	}
 }
 
@@ -4518,12 +4844,9 @@ void PredictsHooks::RemoveStaleClients(VersePredictsNet::FNodeSet DeadNodes)
 		return;
 	}
 	IVersePredictsModule& Module = *GVersePredictsModule;
-	if (Module._Server)
-	{
-		Module._Server->UnlinkDeadClients(DeadNodes);
-	}
-
 	DeadNodes.ForEach([&Module](FVersePredictsNode Node) {
+		Module._FuncRegListeners.Remove(Node.Value);
+		Module._CutOffClients.Remove(Node.Value);
 		if (IVersePredictsModule::FClientState*& Client = Module._Clients.Get(Node))
 		{
 			delete Client;

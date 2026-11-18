@@ -49,6 +49,26 @@ void UVersePredictsDefinitionsDataStream::Update(const FUpdateParameters& Params
 	}
 }
 
+UDataStream::EWriteResult UVersePredictsDefinitionsDataStream::BeginWrite(const FBeginWriteParameters& Params)
+{
+	return bAbandoned ? EWriteResult::NoData : Super::BeginWrite(Params);
+}
+
+UDataStream::EWriteResult UVersePredictsDefinitionsDataStream::WriteData(UE::Net::FNetSerializationContext& Context, FDataStreamRecord const*& OutRecord)
+{
+	if (bAbandoned)
+	{
+		OutRecord = nullptr;
+		return EWriteResult::NoData;
+	}
+	return Super::WriteData(Context, OutRecord);
+}
+
+bool UVersePredictsDefinitionsDataStream::HasAcknowledgedAllReliableData() const
+{
+	return bAbandoned || Super::HasAcknowledgedAllReliableData();
+}
+
 void UVersePredictsDefinitionsDataStream::ReadData(UE::Net::FNetSerializationContext& Context)
 {
 	UE_NET_TRACE_SCOPE(VersePredictsDefinitions, *Context.GetBitStreamReader(), Context.GetTraceCollector(), ENetTraceVerbosity::Trace);

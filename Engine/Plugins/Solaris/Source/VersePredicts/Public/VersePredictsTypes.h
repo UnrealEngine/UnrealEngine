@@ -334,6 +334,11 @@ struct FVersePredictsServerStats
 	uint64 BytesSent = 0;
 	uint64 NumClientErrorReports = 0;
 	int32 PeakClients = 0;
+	/** Clients the server stopped replicating to after their circuit breaker tripped, and connections whose <predicts> data streams it found the connection couldn't carry. */
+	uint64 NumClientsCutOff = 0;
+	uint64 NumNetworkTrips = 0;
+	/** Connections cut off because the definitions stream couldn't take a player's initial sync. */
+	uint64 NumInitialSyncOverflows = 0;
 };
 
 /** Client <predicts> runtime counters for one client node (IVersePredictsModule::ConsumeLocalClientStats). */

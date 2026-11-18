@@ -86,6 +86,7 @@ public:
 	/// UE hookups
 	UE_API void ServerOnPlayerJoined(APlayerController*);
 	UE_API void SetIsVkEditHook(TFunction<bool(UWorld*)>&&);
+	const TFunction<bool(UWorld*)>& GetIsVkEditHook() const { return _IsVkEditHook; }
 
 	/// IModuleInterface
 	static UE_API IVersePredictsModule& Get();
@@ -128,6 +129,24 @@ public:
 	UE_API bool DebugIsRunnable(const UObject* WorldContext = nullptr) const;
 	/** Server: whether Obj is a native field root of the reachability walk, for tests outside this module. */
 	UE_API bool DebugIsNativeFieldRoot(const UObject* Obj) const;
+#if WITH_ENGINE && WITH_EDITOR && WITH_AUTOMATION_WORKER
+	/** Test-only: a client's loads of ClassPath stay pending, as an async load that hasn't finished, until released, even when the class is loaded. */
+	UE_API void DebugStallClientClassLoads(const FString& ClassPath);
+	/** Test-only: the client class loads a stall holds. */
+	UE_API int32 DebugNumStalledClientClassLoads() const;
+	/** Test-only: ends every stall and completes the class loads it held. */
+	UE_API void DebugReleaseStalledClientClassLoads();
+	/** Test-only: the server's cut-off count as ClientWorld's <predicts> connection last received it, odd while cut off; -1 while it has none. */
+	UE_API int64 DebugGetClientServerCutOffCount(const UWorld* ClientWorld) const;
+	/** Test-only: sends, from ClientWorld's <predicts> connection, the trip report its own <predicts> calls send, with a raw reason; false while it has none. */
+	UE_API bool DebugClientReportCircuitBreakerTrip(const UWorld* ClientWorld, uint8 Reason = 0);
+	/** Test-only: sends, from ClientWorld's <predicts> connection, the reset request a client that reported its trip sends at a new round; false while it has none. */
+	UE_API bool DebugClientRequestCircuitBreakerReset(const UWorld* ClientWorld);
+	/** Test-only: ClientWorld's nodes the server cut off, which have no client state until a re-arm. */
+	UE_API int32 DebugNumCutOffClients(const UWorld* ClientWorld) const;
+	/** Test-only: hands ClientWorld's <predicts> connection a packet as the server's RPC transport would; false while it has none. */
+	UE_API bool DebugClientReceiveServerPacket(const UWorld* ClientWorld, const TArray<uint8>& Packet);
+#endif
 
 	/// reset (unlink from UE, etc.)
 	UE_API void ResetAllDataAndCallbacks();
@@ -189,6 +208,10 @@ public:
 	UE_API FVersePredictsID ServerRegisterPredictsFuncInternal(const UWorld* World, UObject* Context, FVerseFunction F);
 
 	void OnClientConnectionReady(FVersePredictsNode Node, class AVersePredictsClientConnection*);
+#if WITH_ENGINE && WITH_EDITOR && WITH_AUTOMATION_WORKER
+	/** The <predicts> connection of ClientWorld's first client state that has one, or else of its first cut-off node. */
+	class AVersePredictsClientConnection* DebugFindClientConnection(const UWorld* ClientWorld) const;
+#endif
 
 	FVersePredictsTimer ClientSetTimer(FVersePredictsNode Node, float SecondsBeforeFire, TFunction<void()> Func);
 
@@ -209,6 +232,22 @@ public:
 
 	FServerState* _Server{nullptr};
 	TOnePerNode<FClientState*> _Clients;
+	using FFuncRegListenerDelegate = TMulticastDelegate<void(const FPredictsFuncRegistration&)>;
+	/** Client: per node and context cell, the function registration listeners. They outlive the node's client state, which a cut-off ends. */
+	TMap<int32, TMap<FVersePredictsID, FFuncRegListenerDelegate>> _FuncRegListeners;
+	/** Client: a node the server cut off has no client state. Its connection says it is tripped, and the counters it had wait for its next state. */
+	struct FCutOffClient
+	{
+		TWeakObjectPtr<class AVersePredictsClientConnection> Connection;
+		FVersePredictsClientStats Stats;
+	};
+	TMap<int32, FCutOffClient> _CutOffClients;
+	/** The client state of a node the server cut off ends once the call that learned of the cut-off has unwound. */
+	void ClientEndCutOffState(FVersePredictsNode Node);
+#if WITH_ENGINE
+	/** The connection of World's first cut-off node. */
+	class AVersePredictsClientConnection* FindCutOffClientConnection(const UWorld* World) const;
+#endif
 	TMap<uint32, FVersePredictsManagedObjectHandler> _ManagedObjectHandlers;
 	/** Class -> field name -> property name, see RegisterNativeReplicatedField. */
 	TMap<TObjectKey<UClass>, TMap<FAnsiString, FName>> _NativeReplicatedFields;
@@ -227,6 +266,8 @@ public:
 	/** Worlds where <predicts> is not runnable (SetBlockedForWorld). A world leaves the set as it is cleaned up. */
 	TSet<TWeakObjectPtr<const UWorld>> _BlockedWorlds;
 	FDelegateHandle _WorldCleanupHandle;
+	/** Server: each world's tick samples the health of its connections' <predicts> streams, whether or not a replication pass runs. */
+	FDelegateHandle _WorldPostActorTickHandle;
 };
 
 #undef UE_API

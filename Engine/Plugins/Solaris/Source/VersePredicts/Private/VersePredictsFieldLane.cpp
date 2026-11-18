@@ -4,8 +4,10 @@
 
 #if WITH_ENGINE
 
+#include "Algo/AllOf.h"
 #include "Algo/Sort.h"
 #include "Engine/NetConnection.h"
+#include "Engine/NetDriver.h"
 #include "GameFramework/PlayerController.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -92,7 +94,7 @@ void FVersePredictsReplication::ServerAssignStreamLeads()
 			for (const FVersePredictsNode Node : Connection.Nodes)
 			{
 				const FClientInfo* Client = AllClients.Find(Node);
-				const bool bReady = Client && Client->State != FClientInfo::EState::WaitForConnection;
+				const bool bReady = Client && Client->State > FClientInfo::EState::WaitForConnection;
 				const bool bPreferred = Preference == 0 ? (bReady && Client->bJoinedSharedStreamState) : Preference == 1 ? (bReady && Client->bSentOwnStreamState) : bReady;
 				if (bPreferred && Connection.Lead.Value == FVersePredictsNode::InvalidID)
 				{
@@ -150,12 +152,226 @@ void FVersePredictsReplication::ServerForgetStreamNode(FVersePredictsNode Node)
 		}
 		if (Connection.Nodes.IsEmpty())
 		{
+			// Streams nobody uses would still send their backlog, and keep a re-armed player from opening new ones.
+			UNetConnection* NetConnection = Connection.NetConnection.Get();
+			IVersePredictsStreamTransport* Transport = UE::VersePredicts::GetStreamTransport();
+			if (NetConnection && Transport && NetConnection->GetConnectionState() != USOCK_Closed)
+			{
+				Transport->ServerCloseStreams(*NetConnection);
+			}
 			It.RemoveCurrent();
 		}
 	}
 	if (StreamConnections.IsEmpty())
 	{
 		FieldPacketWriterBuffers.Trim();
+	}
+}
+
+double FVersePredictsReplication::ServerGetFieldLagSeconds(const FFieldLane& Lane, double NowSeconds)
+{
+	double OldestSeconds = NowSeconds;
+	for (const FVersePredictsID ObjectCellID : Lane.SendOrder)
+	{
+		const FFieldLaneObject* Object = Lane.Objects.Find(ObjectCellID);
+		if (!Object)
+		{
+			continue;
+		}
+		if (Object->Group.IsActive() && Object->Group.QueuedAtSeconds > 0.0)
+		{
+			OldestSeconds = FMath::Min(OldestSeconds, Object->Group.QueuedAtSeconds);
+		}
+		if (Object->DirtySinceSeconds > 0.0)
+		{
+			OldestSeconds = FMath::Min(OldestSeconds, Object->DirtySinceSeconds);
+		}
+		for (const FFieldLaneGroup& Frame : Object->QueuedFrames)
+		{
+			if (Frame.QueuedAtSeconds > 0.0)
+			{
+				OldestSeconds = FMath::Min(OldestSeconds, Frame.QueuedAtSeconds);
+				break;
+			}
+		}
+	}
+	return NowSeconds - OldestSeconds;
+}
+
+bool FVersePredictsReplication::CanNetBreakerCutOff(const UWorld* World)
+{
+	return Verse::GPredictsNetBreakerMode >= 2 && Verse::GPredictsCircuitBreakerCutOffServerData && !PredictsHooks::IsVkEditWorld(World);
+}
+
+bool FVersePredictsReplication::ServerSampleStreamConnection(FStreamConnection& Connection, double NowSeconds)
+{
+	using namespace UE::VersePredicts::Private;
+
+	UNetConnection* NetConnection = Connection.NetConnection.Get();
+	IVersePredictsStreamTransport* Transport = UE::VersePredicts::GetStreamTransport();
+	if (!NetConnection || !Transport || Connection.NetBreaker.IsTripped() || NowSeconds < Connection.NextHealthSampleSeconds)
+	{
+		return false;
+	}
+	const FNetBreakerParams Params = FNetBreakerParams::FromConsoleVariables();
+	Connection.NextHealthSampleSeconds = NowSeconds + Params.SampleSeconds;
+
+	IVersePredictsStreamTransport::FStreamsHealth Health;
+	if (!Transport->ServerGetStreamsHealth(*NetConnection, Health))
+	{
+		return false;
+	}
+
+	FNetBreakerSample Sample;
+	Sample.NowSeconds = NowSeconds;
+	Sample.bAllHadInitialSync = !Connection.Nodes.IsEmpty() && Algo::AllOf(Connection.Nodes, [this](FVersePredictsNode Node)
+	{
+		const FClientInfo* Client = AllClients.Find(Node);
+		return Client && Client->State == FClientInfo::EState::HadInitialSync;
+	});
+	Sample.DefinitionsBacklogBytes = Health.DefinitionsQueuedBytes;
+	Sample.DefinitionsMaxEnqueuedBytes = Connection.DefinitionsMaxEnqueuedBytes;
+	Sample.FieldLagSeconds = ServerGetFieldLagSeconds(Connection.Lane, NowSeconds);
+	Sample.SendBytesPerSecond = Health.SendBytesPerSecond;
+	Sample.MinSendBytesPerSecond = Health.MinSendBytesPerSecond;
+	Sample.RoundTripSeconds = Health.RoundTripSeconds;
+	Sample.PacketLossRatio = Health.PacketLossRatio;
+	Sample.bHasCongestionVerdict = Health.bHasCongestionVerdict;
+	Sample.bCongested = Health.bCongested;
+
+	const ENetBreakerResult Result = Connection.NetBreaker.AddSample(Sample, Params);
+	if (Result != ENetBreakerResult::Tripped && Result != ENetBreakerResult::TrippedHardLimit)
+	{
+		return false;
+	}
+
+	const UNetDriver* Driver = NetConnection->GetDriver();
+	const bool bCutsOff = CanNetBreakerCutOff(Driver ? Driver->GetWorld() : nullptr);
+	UE_LOGF(LogVersePredicts, Warning, "%ls can't carry its <predicts> data streams (%s): definitions backlog %lld bytes (%.1f s to drain), field lag %.2f s, send rate %.0f B/s (floor %.0f), round trip %.0f ms (lowest %.0f ms)%s.%s",
+		*NetConnection->Describe(), Result == ENetBreakerResult::TrippedHardLimit ? "backlog limit" : "sustained overload",
+		Sample.DefinitionsBacklogBytes, FMath::Min(FPredictsNetBreaker::GetBacklogDrainSeconds(Sample), 9999.0), Sample.FieldLagSeconds,
+		Sample.SendBytesPerSecond, Sample.MinSendBytesPerSecond, Sample.RoundTripSeconds * 1000.0, Connection.NetBreaker.GetLowestRoundTripSeconds() * 1000.0,
+		Sample.bHasCongestionVerdict ? (Sample.bCongested ? ", route congested" : ", route not congested") : "",
+		bCutsOff ? "" : " Only logged: Verse.Predicts.NetBreaker.Mode, Verse.Predicts.CircuitBreaker.CutOffServerData or a vkedit session keeps <predicts> on.");
+	if (!bCutsOff)
+	{
+		Connection.NetBreaker.KeepWatching();
+	}
+	return bCutsOff;
+}
+
+void FVersePredictsReplication::ServerQueueOverloadCutOff(uint32 ParentConnectionId, FStreamConnection& Connection, EClientCircuitBreakerTripReason Reason)
+{
+	Connection.NetBreaker.MarkTripped();
+	bool bCutsAnyone = false;
+	for (const FVersePredictsNode Node : Connection.Nodes)
+	{
+		FClientInfo* Client = AllClients.Find(Node);
+		if (Client && Client->State != FClientInfo::EState::CutOff && !Client->bCutOffPending)
+		{
+			Client->bCutOffPending = true;
+			Client->CutOffReason = Reason;
+			PendingCutOffs.Add(Node);
+			bCutsAnyone = true;
+		}
+	}
+	if (!bCutsAnyone)
+	{
+		return;
+	}
+
+	FOverloadedConnection& Overloaded = OverloadedConnections.FindOrAdd(ParentConnectionId);
+	if (Overloaded.NetConnection.Get() != Connection.NetConnection.Get())
+	{
+		Overloaded = FOverloadedConnection{};
+		Overloaded.NetConnection = Connection.NetConnection;
+	}
+	Overloaded.Reason = Reason;
+	Overloaded.Health.Reset(Connection.NetBreaker.GetRoundTripBaseline());
+	if (Reason == EClientCircuitBreakerTripReason::InitialSyncOverflow)
+	{
+		++Overloaded.NumInitialSyncOverflows;
+		++Stats.NumInitialSyncOverflows;
+	}
+	else
+	{
+		++Overloaded.NumTrips;
+		++Stats.NumNetworkTrips;
+	}
+}
+
+void FVersePredictsReplication::ServerApplyPendingCutOffs()
+{
+	const TArray<FVersePredictsNode> Nodes = MoveTemp(PendingCutOffs);
+	PendingCutOffs.Reset();
+	for (const FVersePredictsNode Node : Nodes)
+	{
+		const FClientInfo* Client = AllClients.Find(Node);
+		ServerCutOffClient(Node, Client ? Client->CutOffReason : EClientCircuitBreakerTripReason::ConnectionOverload);
+	}
+}
+
+void FVersePredictsReplication::ServerTickConnections(UWorld* World)
+{
+	auto DriverOf = [World](const UNetConnection* NetConnection) -> const UNetDriver*
+	{
+		const UNetDriver* Driver = NetConnection ? NetConnection->GetDriver() : nullptr;
+		return (Driver && Driver->GetWorld() == World) ? Driver : nullptr;
+	};
+
+	TArray<uint32, TInlineAllocator<2>> TrippedConnectionIds;
+	if (Verse::GPredictsNetBreakerMode > 0)
+	{
+		for (TPair<uint32, FStreamConnection>& Entry : StreamConnections)
+		{
+			const UNetDriver* Driver = DriverOf(Entry.Value.NetConnection.Get());
+			if (Driver && ServerSampleStreamConnection(Entry.Value, Driver->GetElapsedTime()))
+			{
+				TrippedConnectionIds.Add(Entry.Key);
+			}
+		}
+	}
+	for (const uint32 ParentConnectionId : TrippedConnectionIds)
+	{
+		if (FStreamConnection* Connection = StreamConnections.Find(ParentConnectionId))
+		{
+			ServerQueueOverloadCutOff(ParentConnectionId, *Connection, EClientCircuitBreakerTripReason::ConnectionOverload);
+		}
+	}
+
+	const UE::VersePredicts::Private::FNetBreakerParams Params = UE::VersePredicts::Private::FNetBreakerParams::FromConsoleVariables();
+	for (auto It = OverloadedConnections.CreateIterator(); It; ++It)
+	{
+		FOverloadedConnection& Overloaded = It.Value();
+		UNetConnection* NetConnection = Overloaded.NetConnection.Get();
+		if (!NetConnection || NetConnection->GetConnectionState() == USOCK_Closed)
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		const UNetDriver* Driver = DriverOf(NetConnection);
+		if (!Driver)
+		{
+			continue;
+		}
+		const double NowSeconds = Driver->GetElapsedTime();
+		if (StreamConnections.Contains(It.Key()))
+		{
+			Overloaded.Health.SkipTo(NowSeconds);
+			continue;
+		}
+		// The rest of the connection's traffic alone shows whether a resync would fit.
+		Overloaded.Health.AddSample(NowSeconds, NetConnection->AvgLag, NetConnection->GetOutLossPercentage().GetAvgLossPercentage(), NetConnection->IsNetReady(), Params);
+	}
+
+	// Before the re-arms, so none joins streams whose cut-off is still pending.
+	ServerApplyPendingCutOffs();
+	for (TPair<FVersePredictsNode, FClientInfo>& Entry : AllClients)
+	{
+		if (Entry.Value.bRearmRequested && Entry.Value.IsValid())
+		{
+			ServerTryRearm(Entry.Key, Entry.Value);
+		}
 	}
 }
 
@@ -196,7 +412,7 @@ void FVersePredictsReplication::ServerWriteObjectsWithHeader(FClientInfo& Client
 			{
 				BaseSeq = LaneObject->NextSeq - 1;
 				LaneObject->ResyncSeq = LaneObject->NextSeq;
-				LaneObject->DirtyFields.Init(false, LaneObject->DirtyFields.Num());
+				LaneObject->ClearDirtyFields();
 				LaneObject->Group = FFieldLaneGroup{};
 				LaneObject->QueuedFrames.Reset();
 				LaneObject->bFullRequested = bFollowerJoining;
@@ -268,7 +484,7 @@ void FVersePredictsReplication::ServerHarvestFieldLane(FClientInfo& Client, FRep
 			}
 			if (FFieldLaneObject* Object = Lane.Objects.Find(Lane.SendOrder[OrderIndex]))
 			{
-				Object->DirtyFields.Init(false, Object->DirtyFields.Num());
+				Object->ClearDirtyFields();
 				Object->Group = FFieldLaneGroup{};
 				Object->QueuedFrames.Reset();
 				Object->bFullRequested = false;
@@ -490,7 +706,7 @@ void FVersePredictsReplication::ServerSendOversizeFields(FClientInfo& Lead, FFie
 		EFieldRecordFlags Flags = EFieldRecordFlags::OwnServerFrame | EFieldRecordFlags::OnReliableStream;
 		Flags |= bFull ? EFieldRecordFlags::Full : EFieldRecordFlags::None;
 		ServerWriteFieldRecord(Lane, ObjectCellID, Placeholder.Seq, Flags, Placeholder.ServerFrame, 0, Entries, Writer, Placeholder.Serial);
-		Object->DirtyFields.Init(false, Object->DirtyFields.Num());
+		Object->ClearDirtyFields();
 
 		int32 InsertIndex = 0;
 		while (InsertIndex < Object->QueuedFrames.Num() && (Object->QueuedFrames[InsertIndex].ResendSerial != 0 || Object->QueuedFrames[InsertIndex].bOnReliableStream))
@@ -532,7 +748,7 @@ void FVersePredictsReplication::ServerSendOversizeFields(FClientInfo& Lead, FFie
 	}
 }
 
-void FVersePredictsReplication::ServerQueueFieldFrames(FFieldLane& Lane)
+void FVersePredictsReplication::ServerQueueFieldFrames(FFieldLane& Lane, double NowSeconds)
 {
 	const int32 MaxQueuedFrames = FMath::Max(Verse::GPredictsFieldLaneMaxQueuedFrames, 1);
 	for (const FVersePredictsID ObjectCellID : Lane.SendOrder)
@@ -547,6 +763,7 @@ void FVersePredictsReplication::ServerQueueFieldFrames(FFieldLane& Lane)
 		FFieldLaneGroup Frame;
 		Frame.ServerFrame = Lane.ServerFrame;
 		Frame.bFull = Object->bFullHarvested;
+		Frame.QueuedAtSeconds = NowSeconds;
 		for (TConstSetBitIterator<> It(Object->DirtyFields); It; ++It)
 		{
 			if (const TArray<uint8>* Bytes = Values ? Values->Find(It.GetIndex()) : nullptr)
@@ -554,7 +771,7 @@ void FVersePredictsReplication::ServerQueueFieldFrames(FFieldLane& Lane)
 				Frame.Values.Emplace(static_cast<uint16>(It.GetIndex()), *Bytes);
 			}
 		}
-		Object->DirtyFields.Init(false, Object->DirtyFields.Num());
+		Object->ClearDirtyFields();
 		Object->bFullHarvested = false;
 		if (Frame.Values.IsEmpty() && !Frame.bFull)
 		{
@@ -575,6 +792,7 @@ void FVersePredictsReplication::ServerQueueFieldFrames(FFieldLane& Lane)
 			Object->QueuedFrames.RemoveAt(FirstFrame);
 			FFieldLaneGroup& Next = Object->QueuedFrames[FirstFrame];
 			Next.bFull |= Oldest.bFull;
+			Next.QueuedAtSeconds = Oldest.QueuedAtSeconds;
 			for (TPair<uint16, TArray<uint8>>& Value : Oldest.Values)
 			{
 				if (!Next.Values.ContainsByPredicate([&Value](const TPair<uint16, TArray<uint8>>& Newer) { return Newer.Key == Value.Key; }))
@@ -582,6 +800,18 @@ void FVersePredictsReplication::ServerQueueFieldFrames(FFieldLane& Lane)
 					Next.Values.Add(MoveTemp(Value));
 				}
 			}
+		}
+	}
+}
+
+void FVersePredictsReplication::ServerStampCoalescedFieldChanges(FFieldLane& Lane, double NowSeconds)
+{
+	for (const FVersePredictsID ObjectCellID : Lane.SendOrder)
+	{
+		FFieldLaneObject* Object = Lane.Objects.Find(ObjectCellID);
+		if (Object && Object->DirtySinceSeconds <= 0.0 && (Object->bFullHarvested || Object->DirtyFields.Contains(true)))
+		{
+			Object->DirtySinceSeconds = NowSeconds;
 		}
 	}
 }
@@ -683,7 +913,7 @@ int32 FVersePredictsReplication::ServerWriteLaneRecords(FFieldLane& Lane, VerseP
 			}
 			if (Entries.IsEmpty() && !Object->bFullHarvested)
 			{
-				Object->DirtyFields.Init(false, Object->DirtyFields.Num());
+				Object->ClearDirtyFields();
 				Object->bInSendOrder = false;
 				Lane.SendOrder.RemoveAt(OrderIndex);
 				continue;
@@ -703,7 +933,7 @@ int32 FVersePredictsReplication::ServerWriteLaneRecords(FFieldLane& Lane, VerseP
 						Object->ResyncSeq = Seq;
 						Object->bFullHarvested = false;
 					}
-					Object->DirtyFields.Init(false, Object->DirtyFields.Num());
+					Object->ClearDirtyFields();
 					Object->bInSendOrder = false;
 					Lane.SendOrder.RemoveAt(OrderIndex);
 					++NumRecords;
@@ -732,7 +962,8 @@ int32 FVersePredictsReplication::ServerWriteLaneRecords(FFieldLane& Lane, VerseP
 				Object->ResyncSeq = Group.Seq;
 				Object->bFullHarvested = false;
 			}
-			Object->DirtyFields.Init(false, Object->DirtyFields.Num());
+			Group.QueuedAtSeconds = Object->DirtySinceSeconds;
+			Object->ClearDirtyFields();
 		}
 
 		FFieldLaneGroup& Group = Object->Group;
@@ -999,7 +1230,7 @@ void AVersePredictsClientConnection::ClientPruneRemovedObjectCells(double NowSec
 
 void AVersePredictsClientConnection::ClientReceiveFields(FArchive& Reader, bool bCountStats, bool bFromDefinitions, int64 WireBytes)
 {
-	if (State == EState::Stale)
+	if (!ShouldApplyServerData())
 	{
 		return;
 	}
@@ -1616,7 +1847,7 @@ void AVersePredictsClientConnection::ClientAccountRecordsUpTo(FVersePredictsID O
 
 void AVersePredictsClientConnection::ClientRetryPendingFields()
 {
-	if ((PendingRecords.IsEmpty() && PendingFields.IsEmpty()) || State == EState::Stale)
+	if ((PendingRecords.IsEmpty() && PendingFields.IsEmpty()) || !ShouldApplyServerData())
 	{
 		return;
 	}

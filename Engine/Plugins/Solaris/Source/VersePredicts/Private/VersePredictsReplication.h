@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 #include "VersePredictsTypes.h"
+#include "VersePredictsNetBreaker.h"
 #include "VersePredictsNetTypes.h"
 #include "VersePredictsSeqRanges.h"
 #include "VersePredictsFieldCompression.h"
@@ -40,6 +41,29 @@ class FVersePredictsReplication
 	using FConnectionNodes = TArray<FVersePredictsNode, TInlineAllocator<2>>;
 	const TMap<uint32, FConnectionNodes>& GetNodesByConnectionID() const { return NodesByConnectionID; }
 	VERSEPREDICTS_API bool HasClients();
+
+	/**
+	 * Server: stops replicating to ClientNode for the rest of its connection, after its circuit breaker tripped, and tells the client so.
+	 * The node stays allocated until the player leaves; the last node of a data-stream connection closes the connection's streams.
+	 */
+	void ServerCutOffClient(FVersePredictsNode ClientNode, EClientCircuitBreakerTripReason Reason);
+
+	/** Whether Connection is the one the server spawned for ClientNode. */
+	bool IsClientConnection(FVersePredictsNode ClientNode, const AVersePredictsClientConnection* Connection) const;
+
+	bool IsClientCutOff(FVersePredictsNode ClientNode) const;
+
+	/**
+	 * Server: the client reset its circuit breaker (a new round). A cut-off client gets a full resync, on a connection that tripped for overload
+	 * only once it looked healthy for Verse.Predicts.NetBreaker.RearmHealthySeconds and never after a second overload trip; a client the server
+	 * didn't cut off resets its own breaker.
+	 */
+	void ServerRequestRearm(FVersePredictsNode ClientNode);
+
+#if WITH_ENGINE
+	/** Server, after World's actors ticked: samples its stream connections due a sample, tracks the health of overloaded ones, and applies pending cut-offs and re-arms. */
+	void ServerTickConnections(UWorld* World);
+#endif
 
 	template <typename FuncType>
 	void ForEachReadyClient(FuncType&& Func)
@@ -93,6 +117,11 @@ private:
 		uint32 SupersededSeq{0};
 		/** The field-stream copy of a record sent on the definitions stream: Seq and Serial were taken when it was, and it carries no values. */
 		bool bOnReliableStream{false};
+		/**
+		 * When the oldest change a queued frame, or a record taken from coalesced changes, stands for was taken; also one a newer value replaced,
+		 * since the client has had none of them. 0 for resends and field-stream copies.
+		 */
+		double QueuedAtSeconds{0.0};
 
 		bool IsActive() const { return Seq != 0; }
 	};
@@ -101,6 +130,8 @@ private:
 	struct FFieldLaneObject
 	{
 		TBitArray<> DirtyFields;
+		/** With Verse.Predicts.FieldLane.CoalesceFrames on: when the oldest change in DirtyFields was harvested, also one a newer value replaced; 0 until a pass stamps it. */
+		double DirtySinceSeconds{0.0};
 		/** The sequence number of the object's next record: the client tells a lost record by a gap. */
 		uint32 NextSeq{1};
 		/** A lost record with a lower sequence number needs no re-send: the client has a whole state sent after it. */
@@ -118,6 +149,12 @@ private:
 		/** Per wire index: the sequence number of the newest frame taken for sending that carries the field. */
 		TArray<uint32> FieldLastSeq;
 		bool bInSendOrder{false};
+
+		void ClearDirtyFields()
+		{
+			DirtyFields.Init(false, DirtyFields.Num());
+			DirtySinceSeconds = 0.0;
+		}
 	};
 
 	/** One written record of an object; kept until its packet is acknowledged or lost. */
@@ -182,12 +219,34 @@ private:
 		/** Every field packet in flight, oldest first. */
 		TArray<FFieldSection> InFlight;
 		int32 InFlightHead{0};
+
+		/** Whether the connection carries its <predicts> streams (Verse.Predicts.NetBreaker.*). */
+		UE::VersePredicts::Private::FPredictsNetBreaker NetBreaker;
+		double NextHealthSampleSeconds{0.0};
+		/** Verse.Predicts.Definitions.MaxEnqueuedBytes when the streams opened, which the definitions stream holds to. */
+		int64 DefinitionsMaxEnqueuedBytes{0};
+	};
+
+	/** A parent connection that tripped for overload: what decides whether a breaker reset may give it its <predicts> streams back. */
+	struct FOverloadedConnection
+	{
+		/** Iris reuses connection IDs: an entry of a dead connection doesn't apply to a new one on its ID. */
+		TWeakObjectPtr<UNetConnection> NetConnection;
+		/** A second overload trip is final for the connection, and so is a second initial sync the definitions stream couldn't take. */
+		int32 NumTrips{0};
+		int32 NumInitialSyncOverflows{0};
+		/** Why it was last cut off: a player joining it is cut off for the same reason. */
+		EClientCircuitBreakerTripReason Reason{EClientCircuitBreakerTripReason::ConnectionOverload};
+		UE::VersePredicts::Private::FNetRearmHealth Health;
 	};
 
 	struct FClientInfo
 	{
+		/** In order: a client is replicated to only past WaitForConnection. */
 		enum class EState
 		{
+			/** The client's circuit breaker tripped: nothing is replicated to it, and its ready RPC is ignored, until a reset re-arms it. Only its leaving frees the node. */
+			CutOff,
 			WaitForConnection,
 			WaitForInitialSync,
 			HadInitialSync
@@ -206,6 +265,15 @@ private:
 		 * A client joins once nothing is left to send it that isn't left to send its lead.
 		 */
 		bool bJoinedSharedStreamState{false};
+		EClientCircuitBreakerTripReason CutOffReason{EClientCircuitBreakerTripReason::ExecutionFailures};
+		/** The cut-off waits for the replication pass to end; what the pass still has for the client is dropped. */
+		bool bCutOffPending{false};
+		/** The client reset its breaker: it is re-armed once Verse.Predicts.CircuitBreaker.MinRearmIntervalSeconds and its connection allow. */
+		bool bRearmRequested{false};
+		bool bRearmWaitLogged{false};
+		/** Re-armed onto a connection whose streams were closed: they reopen once the client says its own copies are gone. */
+		bool bReopenStreamsOnReady{false};
+		double LastRearmSeconds{-1.0};
 
 		bool IsValid() const { return Player.IsValid() && Connection.IsValid(); }
 	};
@@ -266,8 +334,10 @@ private:
 	/** Moves the lane's dirty fields whose encoded value is above Verse.Predicts.FieldLane.MaxInlineValueBytes onto the lead's definitions stream. */
 	void ServerSendOversizeFields(FClientInfo& Lead, FFieldLane& Lane);
 
-	/** With Verse.Predicts.FieldLane.CoalesceFrames off: moves the lane's dirty fields, with their values as of this pass, into a new queued frame of each object. */
-	void ServerQueueFieldFrames(FFieldLane& Lane);
+	/** With Verse.Predicts.FieldLane.CoalesceFrames off: moves the lane's dirty fields, with their values as of this pass, into a new queued frame of each object stamped NowSeconds. */
+	void ServerQueueFieldFrames(FFieldLane& Lane, double NowSeconds);
+	/** With Verse.Predicts.FieldLane.CoalesceFrames on: stamps the changes the pass harvested, so the network circuit breaker sees how long they wait. */
+	void ServerStampCoalescedFieldChanges(FFieldLane& Lane, double NowSeconds);
 
 	/** One field of a record: its wire index and encoded value, or the slice of it this part carries. */
 	using FFieldRecordEntry = TPair<uint16, TConstArrayView<uint8>>;
@@ -309,6 +379,30 @@ private:
 	/** Takes Node off its connection; a lead leaving hands the connection to the next ready player on the next pass. */
 	void ServerForgetStreamNode(FVersePredictsNode Node);
 
+	/** Feeds Connection's health to its FPredictsNetBreaker; true when it tripped and its players are to be cut off. */
+	bool ServerSampleStreamConnection(FStreamConnection& Connection, double NowSeconds);
+
+	/** Seconds since the oldest values still queued in Lane were taken; 0 with nothing queued. */
+	static double ServerGetFieldLagSeconds(const FFieldLane& Lane, double NowSeconds);
+
+	/** Cuts off every player of Connection for overload once the replication pass ends, and counts the trip against the connection. */
+	/** Reason is ConnectionOverload or InitialSyncOverflow. */
+	void ServerQueueOverloadCutOff(uint32 ParentConnectionId, FStreamConnection& Connection, EClientCircuitBreakerTripReason Reason);
+	void ServerApplyPendingCutOffs();
+
+	/**
+	 * Re-arms a client that requested it and starts its resync; false while it must wait: for the re-arm interval, for its connection to look healthy
+	 * after an overload trip, or for the connection's old streams to finish closing. Joining streams its connection already has never waits on health.
+	 */
+	bool ServerTryRearm(FVersePredictsNode ClientNode, FClientInfo& Client);
+
+	/** Whether the breaker may trip in World: Verse.Predicts.NetBreaker.Mode 2, cut-offs on, and not a vkedit session. */
+	static bool CanNetBreakerCutOff(const UWorld* World);
+
+	/** Server: parent connections that tripped for overload, until they close. */
+	TMap<uint32, FOverloadedConnection> OverloadedConnections;
+	TArray<FVersePredictsNode> PendingCutOffs;
+
 	/** Server: the stream clients of each parent connection. */
 	TMap<uint32, FStreamConnection> StreamConnections;
 
@@ -319,6 +413,8 @@ private:
 	VersePredictsNet::FFieldPacketWriterBuffers FieldPacketWriterBuffers;
 #endif
 	void ServerRemoveStaleClients();
+	/** What a stale client and a cut-off one have in common: no payload, relevancy, dirty state or stream slot of theirs is left. */
+	void ServerDetachClients(const VersePredictsNet::FNodeSet& Nodes);
 	int AllocClientID()
 	{
 		const FVersePredictsNode NewClient = FreeClientIDs.First();
@@ -344,7 +440,37 @@ public:
 
 	void Client_SendRuntimeErrorReport(VersePredictsNet::FClientErrorReport&& Report);
 
+	/** The client's circuit breaker tripped for Reason (an EClientCircuitBreakerTripReason): the server stops replicating to it. */
+	UFUNCTION(Server, Reliable)
+	void Server_OnCircuitBreakerTripped(uint8 Reason);
+
+	/** The client reset its circuit breaker after a trip it reported, or while cut off: the server decides whether to re-arm it with a full resync. */
+	UFUNCTION(Server, Reliable)
+	void Server_RequestCircuitBreakerReset();
+
+	/** The server didn't cut the client off for its trip, so the client's reset is its own, as without cut-offs. */
+	UFUNCTION(Client, Reliable)
+	void Client_ResetCircuitBreaker();
+
+	/**
+	 * Client: stops applying the server's <predicts> data until a re-arm, and drops everything received so far.
+	 * Not safe while a payload is being applied, so a trip during one defers it.
+	 */
+	void ClientStopApplyingServerData();
+
+	/** Client: the server re-armed it: requests a full resync on a fresh client state, as a new connection would. */
+	void ClientRestartAfterRearm();
+
+	bool IsServerCutOff() const { return (ServerCutOffCount & 1U) != 0U; }
+	/** The server's cut-off count, stamped on what it sends the client, and the count the client last acted on, which what it applies must carry. */
+	uint32 GetServerCutOffCount() const { return ServerCutOffCount; }
+	uint32 GetAppliedServerCutOffCount() const { return AppliedServerCutOffCount; }
+	/** Client: re-armed, and the resync hasn't applied yet. The client state counts as tripped until it has, so Cadence doesn't predict without <predicts> data. */
+	bool IsAwaitingRearmResync() const { return bAwaitingRearmResync; }
+
 #if WITH_ENGINE
+	/** Server: whether the client gets <predicts> data. Cutting off trips the client's circuit breaker if nothing has yet; re-arming restarts its sync. */
+	void Server_SetCutOff(bool bCutOff);
 	/**
 	 * One payload from the predicts definitions stream: applies a definitions payload's OOB section now and queues its main section, or takes a
 	 * fields payload's records. A payload every player on the connection gets counts in the stats of one of them only.
@@ -373,7 +499,12 @@ public:
 	UFUNCTION()
 	void OnRep_NodeID();
 
+	UFUNCTION()
+	void OnRep_ServerCutOff();
+
 	bool IsStale() const { return State == EState::Stale; }
+	/** Client: data already received stops applying the moment the server cut the client off, before the connection drops it. */
+	bool ShouldApplyServerData() const { return State != EState::Stale && !IsServerCutOff(); }
 
 	void MarkStale()
 	{
@@ -400,6 +531,10 @@ private:
 	};
 
 	void TryRequestInitialSyncFromServer();
+#if WITH_ENGINE
+	/** Client: the re-arm's resync applied, or never came; Cadence may predict on the new client state. */
+	void ClientEndRearmResyncWait();
+#endif
 	EState State{EState::Connecting};
 
 	UFUNCTION(Server, Reliable)
@@ -407,6 +542,18 @@ private:
 
 	UPROPERTY(ReplicatedUsing=OnRep_NodeID)
 	int32 RawNodeID{FVersePredictsNode::InvalidID};
+
+	/**
+	 * Counts the server's cut-offs and re-arms of this client, odd while it is cut off: a latest-value property, so it doesn't wait behind the backlog
+	 * that may have caused the cut-off, and a re-arm that replicates together with the cut-off before it still shows.
+	 */
+	UPROPERTY(ReplicatedUsing=OnRep_ServerCutOff)
+	uint32 ServerCutOffCount{0};
+	/** Client: the count it last acted on. */
+	uint32 AppliedServerCutOffCount{0};
+	/** Client: a request for its initial sync waits for the connection's old <predicts> streams to finish closing. */
+	bool bInitialSyncRetryScheduled{false};
+	bool bAwaitingRearmResync{false};
 
 	VersePredictsNet::FChunk PendingPayload;
 	VersePredictsNet::FChunk PendingOOBPayload;

@@ -35,8 +35,30 @@ public:
 	/** Server: queues one definitions payload for reliable, ordered delivery on Connection. False when the stream can't take it; the caller drops the client. */
 	virtual bool ServerEnqueueDefinitions(UNetConnection& Connection, TArray64<uint8>&& Payload) = 0;
 
-	/** Server: closes the predicts streams on Connection. */
+	/** Server: closes the predicts streams on Connection, dropping what they still have to send. */
 	virtual void ServerCloseStreams(UNetConnection& Connection) = 0;
+
+	/** Either side: whether a predicts stream on Connection is still closing; new ones can't open until it's gone on both sides. */
+	virtual bool AreStreamsClosing(UNetConnection& Connection) const = 0;
+
+	/** How well a connection's predicts streams keep up; see ServerGetStreamsHealth. */
+	struct FStreamsHealth
+	{
+		/** Definition bytes queued and not yet acknowledged by the client. */
+		int64 DefinitionsQueuedBytes = 0;
+		/** The streams' shared send rate and the lowest one packet loss can bring it to, in bytes per second; 0 when unknown. */
+		double SendBytesPerSecond = 0.0;
+		double MinSendBytesPerSecond = 0.0;
+		/** The connection's round trip time, 0 when unknown, and the share, 0 to 1, of its outgoing packets recently lost. */
+		double RoundTripSeconds = 0.0;
+		double PacketLossRatio = 0.0;
+		/** Whether the streams' rate controller judged the route congested, a queue building up on it, and whether it judged at all. */
+		bool bHasCongestionVerdict = false;
+		bool bCongested = false;
+	};
+
+	/** Server: fills OutHealth for Connection's open predicts streams; false without them. */
+	virtual bool ServerGetStreamsHealth(UNetConnection& Connection, FStreamsHealth& OutHealth) const = 0;
 };
 
 namespace UE::VersePredicts

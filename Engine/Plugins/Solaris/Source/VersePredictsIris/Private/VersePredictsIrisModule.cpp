@@ -2,6 +2,7 @@
 
 #include "Engine/NetConnection.h"
 #include "Engine/NetDriver.h"
+#include "HAL/IConsoleManager.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Modules/ModuleManager.h"
 #include "VersePredictsDataStreams.h"
@@ -34,11 +35,16 @@ namespace UE::VersePredicts::Private
 			}
 
 			UDataStream* Definitions = ReplicationSystem->GetDataStream(ConnectionId, DefinitionsDataStreamName);
+			UDataStream* Fields = ReplicationSystem->GetDataStream(ConnectionId, FieldsDataStreamName);
+			// Streams of a client that was cut off may still be closing; new ones open once they are gone.
+			if (IsClosing(Definitions) || IsClosing(Fields))
+			{
+				return false;
+			}
 			if (!Definitions)
 			{
 				Definitions = ReplicationSystem->OpenDataStream(ConnectionId, DefinitionsDataStreamName);
 			}
-			UDataStream* Fields = ReplicationSystem->GetDataStream(ConnectionId, FieldsDataStreamName);
 			if (!Fields)
 			{
 				Fields = ReplicationSystem->OpenDataStream(ConnectionId, FieldsDataStreamName);
@@ -73,9 +79,58 @@ namespace UE::VersePredicts::Private
 			uint32 ConnectionId = 0;
 			if (UReplicationSystem* ReplicationSystem = GetConnectionReplicationSystem(Connection, ConnectionId))
 			{
+				// A closing stream keeps sending until its reliable data is acknowledged.
+				if (UVersePredictsDefinitionsDataStream* Definitions = Cast<UVersePredictsDefinitionsDataStream>(ReplicationSystem->GetDataStream(ConnectionId, DefinitionsDataStreamName)))
+				{
+					Definitions->AbandonQueuedPayloads();
+				}
 				ReplicationSystem->CloseDataStream(ConnectionId, DefinitionsDataStreamName);
 				ReplicationSystem->CloseDataStream(ConnectionId, FieldsDataStreamName);
 			}
+		}
+
+		virtual bool AreStreamsClosing(UNetConnection& Connection) const override
+		{
+			uint32 ConnectionId = 0;
+			UReplicationSystem* ReplicationSystem = GetConnectionReplicationSystem(Connection, ConnectionId);
+			return ReplicationSystem
+				&& (IsClosing(ReplicationSystem->GetDataStream(ConnectionId, DefinitionsDataStreamName)) || IsClosing(ReplicationSystem->GetDataStream(ConnectionId, FieldsDataStreamName)));
+		}
+
+		virtual bool ServerGetStreamsHealth(UNetConnection& Connection, FStreamsHealth& OutHealth) const override
+		{
+			uint32 ConnectionId = 0;
+			UReplicationSystem* ReplicationSystem = GetConnectionReplicationSystem(Connection, ConnectionId);
+			const UVersePredictsDefinitionsDataStream* Definitions = ReplicationSystem
+				? Cast<UVersePredictsDefinitionsDataStream>(ReplicationSystem->GetDataStream(ConnectionId, DefinitionsDataStreamName))
+				: nullptr;
+			if (!Definitions || Definitions->GetState() != UDataStream::EDataStreamState::Open)
+			{
+				return false;
+			}
+
+			OutHealth = FStreamsHealth{};
+			OutHealth.DefinitionsQueuedBytes = static_cast<int64>(Definitions->GetQueuedByteCount());
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			if (const FDataStreamIndependentSendInfo* SendInfo = Definitions->GetIndependentSendInfo())
+			{
+				OutHealth.SendBytesPerSecond = SendInfo->BytesPerSecond;
+				OutHealth.RoundTripSeconds = SendInfo->RoundTripTimeSeconds;
+				OutHealth.PacketLossRatio = SendInfo->ConnectionPacketLossRatio;
+				OutHealth.bHasCongestionVerdict = true;
+				OutHealth.bCongested = SendInfo->bCongested;
+				static const IConsoleVariable* MinBytesPerSecond = IConsoleManager::Get().FindConsoleVariable(TEXT("net.Iris.DataStream.Independent.MinBytesPerSecond"));
+				OutHealth.MinSendBytesPerSecond = MinBytesPerSecond ? MinBytesPerSecond->GetFloat() : 0.0;
+			}
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+			return true;
+		}
+
+	private:
+		static bool IsClosing(const UDataStream* Stream)
+		{
+			const UDataStream::EDataStreamState State = Stream ? Stream->GetState() : UDataStream::EDataStreamState::Invalid;
+			return State == UDataStream::EDataStreamState::PendingClose || State == UDataStream::EDataStreamState::WaitOnCloseConfirmation;
 		}
 	};
 }
