@@ -74,6 +74,15 @@ public:
 	template<typename ModelDef>
 	void UnregisterInstance(FNetworkPredictionID ID)
 	{
+		// The instance's data outlives its registration, so if it's registered again (e.g. its owner is initialized again) it has to
+		// be configured as a new instance, seeding its state from the driver. Otherwise ConfigureInstance treats it as a role change
+		// and carries over frame data from before it was unregistered. This is marked now rather than with a deferred unregister, so
+		// it can't undo a configuration made after this call.
+		if (TInstanceData<ModelDef>* InstanceData = Services.GetDataStore<ModelDef>()->Instances.Find(ID))
+		{
+			InstanceData->bUnregistered = true;
+		}
+
 		if (!bLockServices)
 		{
 			Services.UnregisterInstance<ModelDef>(ID);
@@ -293,8 +302,9 @@ void UNetworkPredictionWorldManager::ConfigureInstance(FNetworkPredictionID ID, 
 	TInstanceFrameState<ModelDef>& FrameData = DataStore->Frames.FindOrAdd(ID);
 
 	const int32 PrevPendingFrame = InstanceData.Info.View->PendingFrame;
-	const bool bNewInstance = (InstanceData.NetRole == ROLE_None);
+	const bool bNewInstance = (InstanceData.NetRole == ROLE_None || InstanceData.bUnregistered);
 	InstanceData.NetRole = Role;
+	InstanceData.bUnregistered = false;
 
 	TRemoteInputService<ModelDef>::SetMaxFaultLimit(Settings.MaximumRemoteInputFaultLimit);
 

@@ -50,6 +50,14 @@ void UNetworkPredictionComponent::InitializeComponent()
 
 void UNetworkPredictionComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
+	StopWatchingForRoleChanges();
+
+	Super::EndPlay(Reason);
+	NetworkPredictionProxy.EndPlay();
+}
+
+void UNetworkPredictionComponent::StopWatchingForRoleChanges()
+{
 	if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
 	{
 		OwnerPawn->ReceiveControllerChangedDelegate.RemoveAll(this);
@@ -62,9 +70,18 @@ void UNetworkPredictionComponent::EndPlay(const EEndPlayReason::Type Reason)
 	}
 
 	FGameModeEvents::GameModeLogoutEvent.RemoveAll(this);
+}
 
-	Super::EndPlay(Reason);
+void UNetworkPredictionComponent::UninitializeComponent()
+{
+	// InitializeComponent registers with NP, but EndPlay only runs for components that began play. A component destroyed
+	// before BeginPlay would otherwise stay registered, and NP services would keep calling its driver and writing its state
+	// view after it's freed. The role watchers go too, or a pending role check could configure it again. Both are no-ops
+	// after EndPlay.
+	StopWatchingForRoleChanges();
 	NetworkPredictionProxy.EndPlay();
+
+	Super::UninitializeComponent();
 }
 
 void UNetworkPredictionComponent::PreReplication(IRepChangedPropertyTracker & ChangedPropertyTracker)

@@ -38,6 +38,7 @@ public:
 	UE_API UNetworkPredictionComponent();
 
 	UE_API virtual void InitializeComponent() override;
+	UE_API virtual void UninitializeComponent() override;
 	UE_API virtual void PreReplication(IRepChangedPropertyTracker& ChangedPropertyTracker) override;
 	UE_API virtual void PreNetReceive() override;
 	UE_API virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -79,6 +80,9 @@ private:
 	void SchedulePendingRoleCheck();
 
 	void ServerCheckOwnerRoleChangeNextFrame();
+
+	// Removes the controller change and logout subscriptions and any pending role check
+	void StopWatchingForRoleChanges();
 
 private:
 
