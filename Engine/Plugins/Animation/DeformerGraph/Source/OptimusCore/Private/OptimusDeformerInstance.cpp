@@ -538,9 +538,11 @@ void UOptimusDeformerInstance::AllocateResources()
 
 void UOptimusDeformerInstance::ReleaseResources()
 {
+	LastSetupLodIndexPerBinding.Reset();
+
 	if (Scene || BufferPool)
 	{
-		ENQUEUE_RENDER_COMMAND(OptimusReleaseResources)([BufferPool=MoveTemp(BufferPool), Scene = Scene, OwnerPointer = this] (FRHICommandListImmediate& InCmdList)
+		ENQUEUE_RENDER_COMMAND(OptimusReleaseResources)([BufferPool = BufferPool, Scene = Scene, OwnerPointer = this] (FRHICommandListImmediate& InCmdList)
 		{
 			if (Scene)
 			{
