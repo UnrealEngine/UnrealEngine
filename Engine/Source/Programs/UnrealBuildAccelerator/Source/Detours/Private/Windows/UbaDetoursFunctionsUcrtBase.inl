@@ -112,12 +112,13 @@ errno_t Detoured__get_wpgmptr(wchar_t** pValue)
 	return 0;
 }
 
-static WCHAR* g_fake_wpgmptr = g_virtualApplication.data;
+static WCHAR* g_fake_wpgmptr; // Assigned per call; g_virtualApplication is constructed after static init and may reallocate
 
 WCHAR** Detoured___p__wpgmptr()
 {
 	DETOURED_CALL(__p__wpgmptr);
 	DEBUG_LOG_DETOURED(L"__p__wpgmptr", L"(%ls)", g_virtualApplication.data);
+	g_fake_wpgmptr = g_virtualApplication.data;
 	return &g_fake_wpgmptr;
 }
 
