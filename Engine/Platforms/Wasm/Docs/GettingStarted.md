@@ -696,7 +696,10 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 - Audio is decoded from RAD Audio (the default web format), Bink Audio, Opus, ADPCM or PCM; there is no Vorbis
   decoder. Sound starts only after the player clicks or presses a key (browser rule). The **Start Mode** `Click`
   setting makes that click part of the start.
-- Copy and paste in text fields isn't supported in web builds yet.
+- Copy, cut and paste in text fields and the console use the browser's clipboard with Slate's shortcuts (Ctrl+C, Ctrl+X,
+  Ctrl+V, Ctrl+Insert, Shift+Delete, Shift+Insert), with no permission prompt (the page's copy and paste events:
+  [PageContract.md](PageContract.md#the-clipboard)). On a Mac use Ctrl, not Command: Command+C and Command+V don't reach Slate
+  on the web yet. A Slate menu's Paste pastes the game's own last copy.
 - Keep `AllToolsets` and the toolset plugins off in projects you package for the web: they are game feature plugins, and
   the Wasm cook then fails with "Asset manager settings do not include a rule for assets of type GameFeatureData" (earlier
   builds crashed the cook in a toolset). [Make a project](#make-a-project) has the `.uproject` entries and the

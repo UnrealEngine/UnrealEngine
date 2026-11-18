@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WasmApplication.h"
+#include "WasmClipboard.h"
 #include "WasmGamepad.h"
 #include "Features/IModularFeatures.h"
 #include "GenericPlatform/GenericWindowDefinition.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "IInputDevice.h"
 #include "IInputDeviceModule.h"
 #include "Logging/LogMacros.h"
@@ -251,7 +253,17 @@ namespace
 		const bool bBackspace = Event->keyCode == 8 && !Event->metaKey && FCStringAnsi::Strcmp(Event->key, "Backspace") == 0;
 		Out.Character = bBackspace ? 8 : PrintableCharacter(Event->key);
 		Out.bRepeat = Event->repeat != 0;
+		// Clipboard shortcuts are numbered in the order the page's key listener numbers them (WasmClipboard.h), repeats too
+		const UE::Wasm::Clipboard::EKey ClipboardKey = UE::Wasm::Clipboard::ClassifyKey(int32(Event->keyCode), Event->ctrlKey != 0, Event->shiftKey != 0, Event->altKey != 0);
+		if (EventType == EMSCRIPTEN_EVENT_KEYDOWN && ClipboardKey != UE::Wasm::Clipboard::EKey::None && UE::Wasm::Clipboard::KeysNumbered())
+		{
+			static uint32 ClipboardKeys = 0;
+			Out.ClipboardKey = uint8(ClipboardKey);
+			Out.ClipboardSeq = ++ClipboardKeys;
+		}
 		GApplication->Pending.Add(Out);
+		Out.ClipboardKey = 0;
+		Out.ClipboardSeq = 0;
 		// No character for Ctrl and Meta shortcuts. Backspace's character is decided in PumpMessages instead, from the modifier
 		// state its key down is routed with
 		if (EventType == EMSCRIPTEN_EVENT_KEYDOWN && Out.Character != 0 && (bBackspace || (!Event->ctrlKey && !Event->metaKey)))
@@ -478,10 +490,22 @@ FWasmApplication::FWasmApplication()
 			Scales[1] * 100.0, bApply ? TEXT("set") : TEXT("already set, kept"),
 			bNoScreenPercentage ? TEXT("; with r.MobileHDR 0, or r.Mobile.TonemapSubpass 1 on the forward tier, the mobile renderer applies no screen percentage and the 3D scene renders at the full canvas") : TEXT(""));
 	}
-	// The calling thread (the game thread) receives the callbacks; the main thread proxies each event to it
+	// The calling thread (the game thread) receives the callbacks; the main thread proxies each event to it. The keydown
+	// callback is registered on the main thread in one task with the clipboard's key listener (UE-411653), so both see the
+	// same keys from the same first one and number the clipboard keys alike
 	const pthread_t GameThread = EM_CALLBACK_THREAD_CONTEXT_CALLING_THREAD;
+	struct FKeyDownRegistration { pthread_t Target; int32 Result; bool bClipboardKeys; } KeyDown{ pthread_self(), 0, false };
+	emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(), [](void* Arg)
+	{
+		FKeyDownRegistration& R = *static_cast<FKeyDownRegistration*>(Arg);
+		R.bClipboardKeys = UE::Wasm::Clipboard::InstallKeys();
+		R.Result = emscripten_set_keydown_callback_on_thread(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, true, OnKey, R.Target);
+	}, &KeyDown);
+	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: clipboard through the page's copy, cut and paste events; %s"),
+		KeyDown.bClipboardKeys ? TEXT("paste keys wait for the page's answer with their text (Wasm.ClipboardPasteWaitMs)")
+			: TEXT("the page does not answer paste keys (no window.uePage.clipboard): a paste reads the engine's own text"));
 	const int32 Results[] = {
-		emscripten_set_keydown_callback_on_thread(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, true, OnKey, GameThread),
+		KeyDown.Result,
 		emscripten_set_keyup_callback_on_thread(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, true, OnKey, GameThread),
 		emscripten_set_mousedown_callback_on_thread("#canvas", nullptr, true, OnMouse, GameThread),
 		emscripten_set_mouseup_callback_on_thread(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, true, OnMouse, GameThread),
@@ -645,24 +669,78 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 		bFirstPump = false;
 		UE_LOG(LogWasmInput, Display, TEXT("Wasm application: first message pump"));
 	}
+	// Mirrors the in-process clipboard setting for the page listener, which reads it at each key (WasmClipboard.h); the keys below
+	// read it again as they are handled, since an event before them can change it
+	UE::Wasm::Clipboard::UseInProcessClipboard();
 	if (Pending.Num() == 0)
 	{
 		return;
 	}
 	TArray<FEvent> Events = MoveTemp(Pending);
 	Pending.Reset();
+	UE::Wasm::Clipboard::FState& Clipboard = UE::Wasm::Clipboard::Get();
 	// The first events always (a boot log shows input arrived), every event with Wasm.InputLog 1
 	static int32 Logged = 0;
 	const bool bLogAll = CVarWasmInputLog.GetValueOnGameThread() != 0;
 	// Mouse-down and touch-start events name no window: Slate finds the window under the pointer (GetWindowUnderCursor), and
 	// the window handed to these only goes to SetCapture, which this application leaves as GenericApplication's no-op
 	const TSharedPtr<FGenericWindow> NoWindow;
-	for (const FEvent& Event : Events)
+	for (int32 Index = 0; Index < Events.Num(); ++Index)
 	{
+		const FEvent& Event = Events[Index];
 		switch (Event.Type)
 		{
 		case FEvent::EType::KeyDown:
+			// A paste key goes with its own text (UE-411653): it and every event after it wait, in order, until its slot resolves
+			if (Event.ClipboardKey == uint8(UE::Wasm::Clipboard::EKey::Paste))
+			{
+				const double Now = FPlatformTime::Seconds();
+				if (HeldPasteKey != Event.ClipboardSeq)
+				{
+					HeldPasteKey = Event.ClipboardSeq;
+					HeldPasteSince = Now;
+				}
+				UE::Wasm::Clipboard::EAnswer Answer;
+				FString Text;
+				const double MaxWait = UE::Wasm::Clipboard::PasteWaitSeconds();
+				if (!Clipboard.ResolvePasteKey(Event.ClipboardSeq, Now - HeldPasteSince, MaxWait, Answer, Text))
+				{
+					Pending.Insert(Events.GetData() + Index, Events.Num() - Index, 0);
+					if (bLogAll)
+					{
+						UE_LOG(LogWasmInput, Display, TEXT("Wasm input: %d event(s) wait behind paste key %u for its text"), Events.Num() - Index, Event.ClipboardSeq);
+					}
+					return;
+				}
+				HeldPasteKey = 0;
+				if (Answer != UE::Wasm::Clipboard::EAnswer::InProcess && UE::Wasm::Clipboard::UseInProcessClipboard())
+				{
+					// resolved before the in-process clipboard was turned on: the key reads the engine's text, as every paste then does
+					Answer = UE::Wasm::Clipboard::EAnswer::InProcess;
+					Text.Reset();
+				}
+				UE_LOG(LogWasmInput, Display, TEXT("Wasm clipboard: paste key %u goes with %s, %d characters, after %.0f ms"), Event.ClipboardSeq,
+					UE::Wasm::Clipboard::AnswerName(Answer), Text.Len(), (Now - HeldPasteSince) * 1000.0);
+				KeysDown.Add(Event.Code);
+				if (Answer == UE::Wasm::Clipboard::EAnswer::InProcess)
+				{
+					MessageHandler->OnKeyDown(Event.Code, Event.Character, Event.bRepeat);
+					break;
+				}
+				Clipboard.BeginPasteKey(Text);
+				MessageHandler->OnKeyDown(Event.Code, Event.Character, Event.bRepeat);
+				Clipboard.EndPasteKey();
+				break;
+			}
 			KeysDown.Add(Event.Code);
+			if (Event.ClipboardKey == uint8(UE::Wasm::Clipboard::EKey::Copy))
+			{
+				// What Slate copies for the key goes to the page once, with the key's number
+				Clipboard.BeginCopyKey(Event.ClipboardSeq);
+				MessageHandler->OnKeyDown(Event.Code, Event.Character, Event.bRepeat);
+				Clipboard.EndCopyKey(UE::Wasm::Clipboard::UseInProcessClipboard());
+				break;
+			}
 			MessageHandler->OnKeyDown(Event.Code, Event.Character, Event.bRepeat);
 			break;
 		case FEvent::EType::KeyUp:

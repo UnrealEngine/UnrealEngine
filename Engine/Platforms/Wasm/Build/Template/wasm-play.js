@@ -1638,8 +1638,113 @@ window.addEventListener('keydown', (event) => {
   if (lifted && !failed && event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) event.preventDefault();
 }, { capture: true });
 
+// The clipboard (UE-411653). The engine keeps its own clipboard text; the browser lets the page write the clipboard only in a
+// copy or cut event or inside a user activation, and read it only in a paste event. The engine numbers Slate's clipboard keys
+// (paste: Ctrl+V, Shift+Insert; copy and cut: Ctrl+C, Ctrl+X, Ctrl+Insert, Shift+Delete) and names each one to the page inside
+// the key's event ('ue-clipboard-key' {seq, kind}); with the in-process clipboard on it names none (Docs/PageContract.md).
+// - Paste: the page answers each paste key once, with its number: the paste event's text, or null when no paste event came in
+//   the key's task (Ctrl+V in Safari on a Mac). The engine holds the key until that answer; a late one is dropped.
+// - Copy, cut: the engine sends what Slate copied after the key ('ue-clipboard-copy' {seq, text}, null for nothing): the page
+//   raises a copy event (execCommand) and writes it with clipboardData.setData, or, where that is refused,
+//   navigator.clipboard.writeText. WebKit lets a page write only inside the key's own event, so there the copy key writes a
+//   ClipboardItem whose text is a promise that key's own 'ue-clipboard-copy' settles.
+// - Command+C/V on Apple devices is not mapped to Ctrl (a follow-up): Slate does not see Command on the web.
+// Lines: PAGE CLIPBOARD paste <chars> seq=<n>, PAGE CLIPBOARD paste none seq=<n>, PAGE CLIPBOARD copy <via> (no text is logged).
+const clipboard = (() => {
+  const ua = navigator.userAgent || '';
+  const webkit = /iPhone|iPad|iPod/.test(ua) || (/AppleWebKit\//.test(ua) && !/(Chrome|Chromium|Edg|OPR|Firefox)\//.test(ua));
+  const editable = (t) => !!t && (t.isContentEditable === true || /^(input|textarea|select)$/i.test(t.tagName || ''));
+  const answer = (seq, text) => {
+    const M = window.Module;
+    if (M && typeof M.ueClipboardAnswer === 'function') M.ueClipboardAnswer(seq, text);
+  };
+  // paste: the paste key whose paste event may still come in this task; items: WebKit's pending writes by copy key
+  const state = { paste: 0, items: new Map(), armed: null, webkit };
+  window.addEventListener('ue-clipboard-key', (event) => {
+    const seq = event.detail && event.detail.seq;
+    if (!(seq > 0)) return;
+    if (event.detail.kind === 'paste') {
+      state.paste = seq;
+      setTimeout(() => {
+        if (state.paste !== seq) return;
+        state.paste = 0;
+        answer(seq, null);
+        console.log('PAGE CLIPBOARD paste none seq=' + seq);
+      }, 0);
+    } else if (event.detail.kind === 'copy' && webkit && navigator.clipboard && typeof navigator.clipboard.write === 'function'
+      && typeof ClipboardItem === 'function') {
+      // a refused write falls back to the copy event or writeText with the key's text, whenever that text comes
+      let settle = null;
+      const text = new Promise((resolve, reject) => { settle = { resolve, reject, failed: false, text: null }; });
+      text.catch(() => {});
+      state.items.set(seq, settle);
+      const refused = () => {
+        settle.failed = true;
+        if (settle.text !== null) { state.items.delete(seq); writeCopy(seq, settle.text); }
+      };
+      try {
+        navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]).then(
+          () => { state.items.delete(seq); console.log('PAGE CLIPBOARD copy ClipboardItem seq=' + seq); }, refused);
+      } catch (e) {
+        state.items.delete(seq);
+      }
+    }
+  });
+  document.addEventListener('paste', (event) => {
+    // only a paste key's own paste event: another (the browser's menu) is not the engine's
+    const seq = state.paste;
+    if (!seq) return;
+    state.paste = 0;
+    const data = event.clipboardData;
+    const text = data && typeof data.getData === 'function' ? String(data.getData('text/plain') || '') : '';
+    // a field of the page's own (none in this template) keeps its paste
+    if (!editable(event.target)) event.preventDefault();
+    answer(seq, text);
+    console.log('PAGE CLIPBOARD paste ' + text.length + ' seq=' + seq);
+  }, { capture: true });
+  const onCopy = (event) => {
+    if (state.armed === null || !event.clipboardData) return;
+    event.clipboardData.setData('text/plain', state.armed);
+    event.preventDefault();
+    state.armed = null;
+  };
+  document.addEventListener('copy', onCopy, { capture: true });
+  document.addEventListener('cut', onCopy, { capture: true });
+  window.addEventListener('ue-clipboard-copy', (event) => {
+    const seq = (event.detail && event.detail.seq) || 0;
+    const value = event.detail ? event.detail.text : null;
+    const text = value === null || value === undefined ? null : String(value);
+    const item = state.items.get(seq);
+    if (item && !item.failed) {
+      if (text === null) { state.items.delete(seq); item.reject(new Error('the game copied nothing')); return; }
+      item.text = text;
+      item.resolve(new Blob([text], { type: 'text/plain' }));
+      return;
+    }
+    if (item) state.items.delete(seq);
+    if (text !== null) writeCopy(seq, text);
+  });
+  function writeCopy(seq, text) {
+    state.armed = text;
+    let raised = false;
+    try { raised = document.execCommand('copy') === true; } catch (e) { raised = false; }
+    const written = raised && state.armed === null;
+    state.armed = null;
+    if (written) { console.log('PAGE CLIPBOARD copy event seq=' + seq); return; }
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(text).then(() => console.log('PAGE CLIPBOARD copy writeText seq=' + seq),
+        (e) => console.log('PAGE CLIPBOARD copy refused: ' + (e && e.name ? e.name : e)));
+    } else {
+      console.log('PAGE CLIPBOARD copy refused: no clipboard API');
+    }
+  }
+  return state;
+})();
+
 // The gesture a player's first click gives, for scripted checks (Runtime.evaluate with userGesture)
 window.uePage = {
+  // the page answers every paste key the engine names to it (the clipboard above): the engine holds a paste key until it does
+  clipboard: 1,
   gesture() {
     resumeAudio();
     $('canvas').focus();
