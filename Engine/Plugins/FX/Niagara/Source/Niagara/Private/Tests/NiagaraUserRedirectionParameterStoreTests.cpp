@@ -2,7 +2,10 @@
 
 #include "NiagaraUserRedirectionParameterStore.h"
 
+#include "NiagaraDataInterfaceCurve.h"
 #include "NiagaraTypes.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -184,6 +187,57 @@ bool FNiagaraUserRedirectionStorePositionLegacyNameTest::RunTest(const FString& 
 	{
 		TestEqual(TEXT("Non namespaced parameter reads back what was written"), *Value, TestPosition);
 	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraUserRedirectionStoreFloatShortNameTest, "Niagara.Runtime.ParameterStore.UserRedirection.Float Short Name Set With Add Round Trips",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FNiagaraUserRedirectionStoreFloatShortNameTest::RunTest(const FString& Parameters)
+{
+	// Value types other than positions go through the generic offset lookup, which must resolve short names through the same redirect.
+	const FNiagaraVariable ShortVar(FNiagaraTypeDefinition::GetFloatDef(), FName(TEXT("Foo")));
+	const FNiagaraVariable NamespacedVar(FNiagaraTypeDefinition::GetFloatDef(), FName(TEXT("User.Foo")));
+
+	FNiagaraUserRedirectionParameterStore Store;
+	TestTrue(TEXT("Set with bAdd created the parameter"), Store.SetParameterValue(4.5f, ShortVar, true));
+
+	TArray<FNiagaraVariable> StoredParameters;
+	Store.GetParameters(StoredParameters);
+	if (TestEqual(TEXT("Short name set created exactly one parameter"), StoredParameters.Num(), 1))
+	{
+		TestEqual(TEXT("Parameter is stored under the namespaced name"), StoredParameters[0].GetName(), NamespacedVar.GetName());
+	}
+
+	TestEqual(TEXT("Short name reads back what was written"), Store.GetParameterValue<float>(ShortVar), 4.5f);
+	TestEqual(TEXT("Namespaced name reads back what was written"), Store.GetParameterValue<float>(NamespacedVar), 4.5f);
+
+	TestTrue(TEXT("Set through the namespaced name finds the parameter"), Store.SetParameterValue(-2.0f, NamespacedVar, false));
+	TestEqual(TEXT("Short name sees the namespaced write"), Store.GetParameterValue<float>(ShortVar), -2.0f);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraUserRedirectionStoreDataInterfaceShortNameTest, "Niagara.Runtime.ParameterStore.UserRedirection.Data Interface Short Name Resolves To Namespaced Parameter",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FNiagaraUserRedirectionStoreDataInterfaceShortNameTest::RunTest(const FString& Parameters)
+{
+	// Data interfaces live in their own array, so the redirect has to reach that index as well as value offsets.
+	const FNiagaraTypeDefinition CurveType(UNiagaraDataInterfaceCurve::StaticClass());
+	const FNiagaraVariable ShortVar(CurveType, FName(TEXT("Curve")));
+	const FNiagaraVariable NamespacedVar(CurveType, FName(TEXT("User.Curve")));
+	TStrongObjectPtr<UNiagaraDataInterfaceCurve> Curve(NewObject<UNiagaraDataInterfaceCurve>(GetTransientPackage(), NAME_None, RF_Transient));
+
+	FNiagaraUserRedirectionParameterStore Store;
+	Store.AddParameter(ShortVar, false);
+	TestNotEqual(TEXT("Parameter was added under the User namespace"), Store.IndexOf(NamespacedVar), (int32)INDEX_NONE);
+
+	Store.SetDataInterface(Curve.Get(), ShortVar);
+	TestTrue(TEXT("Namespaced name reads the data interface set by short name"), Store.GetDataInterface(NamespacedVar) == Curve.Get());
+	TestTrue(TEXT("Short name reads the data interface back"), Store.GetDataInterface(ShortVar) == Curve.Get());
+	TestEqual(TEXT("Only one data interface slot exists"), Store.GetDataInterfaces().Num(), 1);
 
 	return true;
 }
