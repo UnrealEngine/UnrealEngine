@@ -221,7 +221,7 @@ float FThumbnailSection::GetSectionHeight(const UE::Sequencer::FViewDensityInfo&
 	auto* Settings = GetDefault<UMovieSceneUserThumbnailSettings>();
 	if (Settings->bDrawThumbnails)
 	{
-		return GetDefault<UMovieSceneUserThumbnailSettings>()->ThumbnailSize.Y;
+		return Settings->GetClampedThumbnailSize().Y;
 	}
 	else
 	{
@@ -408,7 +408,11 @@ void FThumbnailSection::Tick(const FGeometry& AllottedGeometry, const FGeometry&
 		AllocatedSize.X = FMath::Max(AllocatedSize.X, 1);
 		AllocatedSize.Y = FMath::RoundToInt(Height);
 
-		ThumbnailCache.Update(GetTotalRange(), GetVisibleRange(), AllocatedSize, Settings->ThumbnailSize, Settings->Quality, InCurrentTime);
+		// A stored width of zero or less is passed on as zero so the cache generates nothing, since clamping it up to one pixel would lay out a thumbnail on every pixel
+		const FIntPoint ClampedSize = Settings->GetClampedThumbnailSize();
+		const FIntPoint DesiredSize(Settings->ThumbnailSize.X > 0 ? ClampedSize.X : 0, ClampedSize.Y);
+
+		ThumbnailCache.Update(GetTotalRange(), GetVisibleRange(), AllocatedSize, DesiredSize, Settings->Quality, InCurrentTime);
 	}
 }
 
