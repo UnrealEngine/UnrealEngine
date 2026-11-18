@@ -27,6 +27,8 @@ export interface CallerRow {
 	totals: Counts
 	ops: {[op: string]: Counts}
 	commands: {[command: string]: Counts}
+	// the p4 commands each op ran; '' holds those run under no op
+	opCommands: {[op: string]: {[command: string]: Counts}}
 	lastSeen: number
 }
 
@@ -47,7 +49,8 @@ function addCounts(into: Counts, from: Counts) {
 
 function newRow(channel: string, user: string, agent: string): CallerRow {
 	// no prototype: op and command names come from outside (e.g. "__proto__")
-	return {channel, user, agent, totals: newCounts(), ops: Object.create(null), commands: Object.create(null), lastSeen: 0}
+	return {channel, user, agent, totals: newCounts(), ops: Object.create(null), commands: Object.create(null),
+		opCommands: Object.create(null), lastSeen: 0}
 }
 
 function rowFor(rows: Rows, caller: Caller | undefined): CallerRow {
@@ -67,6 +70,10 @@ function entryFor(entries: {[name: string]: Counts}, name: string) {
 	return entries[name] || (entries[name] = newCounts())
 }
 
+function opCommandsFor(row: CallerRow, op: string) {
+	return row.opCommands[op] || (row.opCommands[op] = Object.create(null) as {[command: string]: Counts})
+}
+
 function mergeRows(into: Rows, from: Rows) {
 	for (const [key, row] of from) {
 		let target = into.get(key)
@@ -80,6 +87,12 @@ function mergeRows(into: Rows, from: Rows) {
 		}
 		for (const command in row.commands) {
 			addCounts(entryFor(target.commands, command), row.commands[command])
+		}
+		for (const op in row.opCommands) {
+			const commands = row.opCommands[op]
+			for (const command in commands) {
+				addCounts(entryFor(opCommandsFor(target, op), command), commands[command])
+			}
 		}
 		target.lastSeen = Math.max(target.lastSeen, row.lastSeen)
 	}
@@ -150,6 +163,7 @@ export class CallerStats {
 			}
 			if (command) {
 				addCounts(entryFor(row.commands, command), delta)
+				addCounts(entryFor(opCommandsFor(row, op || ''), command), delta)
 			}
 			row.lastSeen = now
 		}

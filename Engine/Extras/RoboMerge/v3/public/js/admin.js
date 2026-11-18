@@ -203,27 +203,53 @@ function formatMs(ms) {
 	return (minutes / 60).toFixed(1) + ' h';
 }
 
-// One caller's counts per operation or per p4 command, most p4 time first
-function callerBreakdown(title, entries, withRequests) {
+const byP4Time = entries => Object.keys(entries || {})
+	.sort((a, b) => entries[b].p4Ms - entries[a].p4Ms || entries[b].requests - entries[a].requests);
+
+// One caller's operations, most p4 time first, each followed by the p4 commands it ran. p4 commands run under no
+// operation come last. The request columns only show when an operation made requests (core's never do).
+function callerBreakdown(r) {
+	const ops = r.ops || {};
+	const opCommands = r.opCommands || {};
+	const withRequests = Object.keys(ops).some(op => ops[op].requests > 0);
 	const $table = $('<table class="table table-sm">').css('margin-bottom', '0.5em');
-	const $head = $('<tr>').append($('<th>').text(title));
+	const $head = $('<tr>').append($('<th>').text('Operation / p4 command'));
 	if (withRequests) {
 		$head.append($('<th>').text('Requests'), $('<th>').text('Request time'), $('<th>').text('Request failures'));
 	}
 	$head.append($('<th>').text('p4 commands'), $('<th>').text('p4 time'), $('<th>').text('p4 failures'));
 	$('<thead>').append($head).appendTo($table);
 	const $body = $('<tbody>').appendTo($table);
-	Object.keys(entries || {})
-		.sort((a, b) => entries[b].p4Ms - entries[a].p4Ms || entries[b].requests - entries[a].requests)
-		.forEach(name => {
-			const c = entries[name];
-			const $row = $('<tr>').append($('<td>').text(name));
-			if (withRequests) {
-				$row.append($('<td>').text(c.requests), $('<td>').text(formatMs(c.requestMs)), $('<td>').text(c.requestFailures));
-			}
-			$row.append($('<td>').text(c.p4Commands), $('<td>').text(formatMs(c.p4Ms)), $('<td>').text(c.p4Failures));
-			$body.append($row);
-		});
+	const addRow = (name, c, isCommand) => {
+		const $name = $('<td>').text(name);
+		if (isCommand) {
+			$name.css('padding-left', '2em');
+		}
+		const $row = $('<tr>').append($name);
+		if (!isCommand) {
+			$row.css('font-weight', 'bold');
+		}
+		if (withRequests) {
+			$row.append(isCommand ? $('<td colspan="3">') :
+				[$('<td>').text(c.requests), $('<td>').text(formatMs(c.requestMs)), $('<td>').text(c.requestFailures)]);
+		}
+		$row.append($('<td>').text(c.p4Commands), $('<td>').text(formatMs(c.p4Ms)), $('<td>').text(c.p4Failures));
+		$body.append($row);
+	};
+	const addCommands = op => {
+		const commands = opCommands[op] || {};
+		byP4Time(commands).forEach(command => addRow(command, commands[command], true));
+	};
+	byP4Time(ops).forEach(op => {
+		addRow(op, ops[op], false);
+		addCommands(op);
+	});
+	if (opCommands['']) {
+		const sum = field => Object.values(opCommands['']).reduce((total, c) => total + c[field], 0);
+		addRow('(no operation)', { requests: 0, requestMs: 0, requestFailures: 0,
+			p4Commands: sum('p4Commands'), p4Ms: sum('p4Ms'), p4Failures: sum('p4Failures') }, false);
+		addCommands('');
+	}
 	return $table;
 }
 
@@ -377,11 +403,7 @@ function renderCallerStats() {
 		});
 		$row.append(timeoutCell(r, key));
 
-		const $cell = $('<td>').attr('colspan', CALLER_COLUMNS.length + 1);
-		if (Object.keys(r.ops || {}).length > 0) {
-			$cell.append(callerBreakdown('Operation', r.ops, true));
-		}
-		$cell.append(callerBreakdown('p4 command', r.commands, false));
+		const $cell = $('<td>').attr('colspan', CALLER_COLUMNS.length + 1).append(callerBreakdown(r));
 		const $detail = $('<tr>').append($cell).toggle(callerTable.expanded.has(key));
 		$row.on('click', () => {
 			$detail.toggle();

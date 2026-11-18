@@ -95,12 +95,17 @@ export async function runTests(parentLogger: ContextualLogger): Promise<number> 
 			&& row.totals.p4Failures === 1, 'totals add up')
 		assert(row.ops.trackChange.requests === 1 && row.ops.trackChange.p4Commands === 2, 'the op gets the request and its p4 commands')
 		assert(row.commands.describe.p4Commands === 1 && row.commands.integrated.p4Failures === 1, 'p4 commands are counted by name')
+		assert(row.opCommands.trackChange.describe.p4Commands === 1 && row.opCommands.trackChange.integrated.p4Failures === 1
+			&& Object.keys(row.opCommands).length === 1, 'and by the op that ran them')
+		assert(hour.rows[0].opCommands[''].changes.p4Ms === 500, 'a command run under no op is listed under \'\'')
 
 		now += 2 * 60 * 60 * 1000
 		stats.recordP4(fred, 'describe', 10, false)
 		const later = stats.view(60 * 60 * 1000)
 		assert(later.rows.length === 1 && later.rows[0].totals.p4Ms === 10, 'the hour window drops what is older')
 		assert(stats.view(24 * 60 * 60 * 1000).rows.length === 2 && stats.view(null).rows.length === 2, 'longer windows keep it')
+		assert(stats.view(24 * 60 * 60 * 1000).rows.find(r => r.user === 'fred.bloggs')!.opCommands.trackChange.describe.p4Commands === 2,
+			'a window over several buckets adds up the per-op commands')
 		now += 25 * 60 * 60 * 1000
 		stats.recordP4(undefined, 'changes', 1, false)
 		const day = stats.view(24 * 60 * 60 * 1000)
@@ -136,6 +141,8 @@ export async function runTests(parentLogger: ContextualLogger): Promise<number> 
 		stats.recordP4(makeCaller({channel: 'api', op: 'constructor'}), '__proto__', 1, false)
 		assert(({} as any).requests === undefined && ({} as any).p4Commands === undefined, 'an op or command name cannot reach Object.prototype')
 		assert(stats.view(null).rows.find(r => r.channel === 'api')!.ops['__proto__'].requests === 1, 'and is counted like any other')
+		assert(stats.view(null).rows.find(r => r.channel === 'api')!.opCommands['constructor']['__proto__'].p4Commands === 1,
+			'also per op')
 	}
 
 	// web requests that ran no p4 (dashboard polling) share one row; p4 is always the user's

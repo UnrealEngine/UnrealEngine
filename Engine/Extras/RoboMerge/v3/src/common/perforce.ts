@@ -2677,10 +2677,14 @@ export class PerforceContext {
 			options.env.PWD = path.resolve(options.cwd.toString());
 		}
 
+		// For analytics: p4 exits 0 after a warning on stderr (e.g. "No file(s) to resolve."), which is rejected
+		// here but isn't a p4 failure
+		let exitedNonZero = true
 		const doExecFile = function(retries: number): Promise<string> {
 			return new Promise<string>((done, fail) => {
 				const child = execFile(p4exe, args, options, (err, stdout, stderr) => {
 					logger[logLevel]("Command Completed: " + cmd_rec.cmd);
+					exitedNonZero = !!err
 					// run the callback
 					if (stderr) {
 						let errstr = "P4 Error: " + cmd_rec.cmd + "\n";
@@ -2785,7 +2789,7 @@ export class PerforceContext {
 		const result = doExecFile(optsIn && typeof optsIn.numRetries === 'number' && optsIn.numRetries >= 0 ? optsIn.numRetries : 3)
 		// once per command, retries included
 		const record = (failed: boolean) => callerStats.recordP4(caller, command, Date.now() - cmd_rec.start.valueOf(), failed, coreOp)
-		result.then(() => record(false), () => record(true))
+		result.then(() => record(false), () => record(exitedNonZero))
 		return result
 	}
 
