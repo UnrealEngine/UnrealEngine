@@ -7,11 +7,14 @@
 #include "Misc/Variant.h"
 #include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/FieldIterator.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/Module.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "AsyncFunctionResult/AsyncFunctionResultString.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
@@ -30,6 +33,88 @@ namespace UE::ToolsetRegistry::Private
 		FUNC_NetFuncFlags | FUNC_BlueprintAuthorityOnly | FUNC_BlueprintCosmetic
 		| FUNC_NetRequest | FUNC_NetResponse);
 }
+
+namespace UE::ToolsetRegistry
+{
+	namespace
+	{
+		TFunction<void(FName)>& GetRuntimeToolsetPluginCallback()
+		{
+			static TFunction<void(FName)> Callback;
+			return Callback;
+		}
+
+#if WITH_EDITOR
+		// Plugins that registered a runtime toolset before the editor module installed its callback.
+		// Drained on callback install.
+		TSet<FName>& GetPendingRuntimeToolsetPlugins()
+		{
+			static TSet<FName> Pending;
+			return Pending;
+		}
+#endif
+	}
+
+	void SetRuntimeToolsetPluginCallback(TFunction<void(FName)> Callback)
+	{
+		TFunction<void(FName)>& Slot = GetRuntimeToolsetPluginCallback();
+		Slot = MoveTemp(Callback);
+#if WITH_EDITOR
+		if (!Slot)
+		{
+			return;
+		}
+		// Drain to locals: the callback can load modules that register toolsets re-entrantly, so we
+		// can't iterate the static set nor rely on Slot staying alive.
+		TSet<FName> ToReplay = MoveTemp(GetPendingRuntimeToolsetPlugins());
+		TFunction<void(FName)> LocalCallback = Slot;
+		for (const FName& PluginName : ToReplay)
+		{
+			LocalCallback(PluginName);
+		}
+#endif
+	}
+}
+
+#if WITH_EDITOR
+namespace UE::ToolsetRegistry::Private
+{
+	void ReportIfRuntimeToolset(TNotNull<const UClass*> ToolsetClass)
+	{
+		bool bHasRuntimeCallableTool = false;
+		for (TFieldIterator<UFunction> FuncIt(ToolsetClass, EFieldIterationFlags::None); FuncIt; ++FuncIt)
+		{
+			if (IsFunctionMarkedAsTool(*FuncIt) && IsFunctionAIRuntimeCallable(*FuncIt))
+			{
+				bHasRuntimeCallableTool = true;
+				break;
+			}
+		}
+		if (!bHasRuntimeCallableTool)
+		{
+			return;
+		}
+
+		const FName PluginName = GetOwningPluginNameForClass(ToolsetClass);
+		if (PluginName.IsNone())
+		{
+			return;
+		}
+
+		// Copy the slot before invoking: the callback can load modules whose StartupModules
+		// reassign the slot, which would destroy the TFunction we're mid-invocation of.
+		TFunction<void(FName)> LocalCallback = GetRuntimeToolsetPluginCallback();
+		if (LocalCallback)
+		{
+			LocalCallback(PluginName);
+		}
+		else
+		{
+			GetPendingRuntimeToolsetPlugins().Add(PluginName);
+		}
+	}
+}
+#endif
 
 UToolsetRegistry::UToolsetRegistry(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -80,6 +165,9 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UObject> InToolsetClass)
 	if (Registry->RegisterToolset(Toolset))
 	{
 		UE_LOGF(LogToolsetRegistry, Display, "Registering Toolset %ls", *ToolsetName);
+#if WITH_EDITOR
+		UE::ToolsetRegistry::Private::ReportIfRuntimeToolset(InToolsetClass.Get());
+#endif
 	}
 	else
 	{
@@ -225,60 +313,6 @@ FString UToolsetRegistry::GetAllToolsetJsonSchemas()
 	return UE::ToolsetRegistry::ToJsonArrayString(Registry->GetToolsetJsonSchemas());
 }
 
-namespace UE::ToolsetRegistry
+void UToolsetRegistry::EnableCookedRuntimeSupport(FName /*PluginName*/)
 {
-	namespace
-	{
-		TFunction<void(FName)>& GetEnableCookedRuntimeSupportCallback()
-		{
-			static TFunction<void(FName)> Callback;
-			return Callback;
-		}
-
-#if WITH_EDITOR
-		// Plugins that opted in before the editor module installed its callback. Drained on callback install.
-		TSet<FName>& GetPendingRuntimeEnabledPlugins()
-		{
-			static TSet<FName> Pending;
-			return Pending;
-		}
-#endif
-	}
-
-	void SetEnableCookedRuntimeSupportCallback(TFunction<void(FName)> Callback)
-	{
-		TFunction<void(FName)>& Slot = GetEnableCookedRuntimeSupportCallback();
-		Slot = MoveTemp(Callback);
-#if WITH_EDITOR
-		if (!Slot)
-		{
-			return;
-		}
-		// Drain to locals: the callback can load modules that call EnableCookedRuntimeSupport
-		// re-entrantly, so we can't iterate the static set nor rely on Slot staying alive.
-		TSet<FName> ToReplay = MoveTemp(GetPendingRuntimeEnabledPlugins());
-		TFunction<void(FName)> LocalCallback = Slot;
-		for (const FName& PluginName : ToReplay)
-		{
-			LocalCallback(PluginName);
-		}
-#endif
-	}
-}
-
-void UToolsetRegistry::EnableCookedRuntimeSupport(FName PluginName)
-{
-	// Copy the slot before invoking: the callback can load modules whose StartupModules
-	// reassign the slot, which would destroy the TFunction we're mid-invocation of.
-	TFunction<void(FName)> LocalCallback = UE::ToolsetRegistry::GetEnableCookedRuntimeSupportCallback();
-	if (LocalCallback)
-	{
-		LocalCallback(PluginName);
-	}
-#if WITH_EDITOR
-	else
-	{
-		UE::ToolsetRegistry::GetPendingRuntimeEnabledPlugins().Add(PluginName);
-	}
-#endif
 }
