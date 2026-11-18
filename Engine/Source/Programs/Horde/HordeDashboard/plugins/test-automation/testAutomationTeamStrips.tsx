@@ -7,6 +7,7 @@ import { TestOutcome } from "./api";
 import { firstFailurePhase } from "./failureChips";
 import { demotedLast, groupByKey, withoutKey } from "./listUtils";
 import { outcomeRank } from "./resultFreshness";
+import { teamRecency } from "./teamRecents";
 import { computeTrend, matchTestIssues, orderTeams, poolIssueMatches, rankPlatforms, sumPhases, teamHealthStars } from "./teamStats";
 import { latestResultsOf } from "./testAutomationSummary";
 import { TestTeamDetailsModal } from "./testAutomationTeam";
@@ -78,7 +79,7 @@ const selectedRegisteredTeams = (handler: TestDataHandler): StripTeam[] => {
             withResults.add(id);
         }
     });
-    const ordered = orderTeams(Array.from(teams.values())).map(team => ({ team, inStream: withResults.has(team.id!) }));
+    const ordered = orderTeams<TestTeamProxy>(Array.from(teams.values()), teamRecency).map(team => ({ team, inStream: withResults.has(team.id!) }));
     return demotedLast(ordered, t => !t.inStream);
 };
 

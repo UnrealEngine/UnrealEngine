@@ -11,6 +11,8 @@ import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { projectStore } from 'horde/backend/ProjectStore';
 import { NoMetaValue, TestDataHandler, TestDataVersionRegistrar, TestSessionDetails } from "./testData";
 import { TestSummary } from "./testAutomationSummary";
+import { localDateString, recordTeamViews, refreshTeamRecents, teamRecency } from "./teamRecents";
+import { compareRecencyDesc, maxRecency } from "./teamStats";
 import { TeamDetailsDialogHost, TeamSummaryStrip } from "./testAutomationTeamStrips";
 import { getStatusColors, getStreamOptions, getTestSessionStatusColor, MultiOptionChooser, PhaseViewLink, SessionStatusBar, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
 import { getPhaseViewUrl } from "./testAutomationLinks";
@@ -337,6 +339,8 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
         userStorage.setItem(StoreKey.HubTeamListOptions, next);
     };
     const showNoResult = !!teamOptions.showNoResult;
+    // once per mount
+    useState(refreshTeamRecents);
 
     const selectedTeams = handler.filterState.testmeta?.get(TEAM_META_KEY) ?? [];
     const selectedLower = new Set(selectedTeams.map(t => t.toLowerCase()));
@@ -374,7 +378,9 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
     const isDemoted = (e: TeamEntry) => e.key !== NO_TEAM_KEY && !isMissing(e) && (!e.inStream || e.variants.every(v => noResultTeams.has(v.toLowerCase())));
     // "No team" sits between results and no results
     const rank = (e: TeamEntry) => e.key === NO_TEAM_KEY ? (isMissing(e) ? 0.5 : 1.5) : isMissing(e) ? 0 : isDemoted(e) ? 2 : 1;
-    const compare = (a: TeamEntry, b: TeamEntry) => rank(a) - rank(b) || a.label.localeCompare(b.label);
+    const recencyOf = (e: TeamEntry) => teamRecency(e.team);
+    const compare = (a: TeamEntry, b: TeamEntry) =>
+        rank(a) - rank(b) || compareRecencyDesc(recencyOf(a), recencyOf(b)) || a.label.localeCompare(b.label);
     // teams without results hide unless selected or the option is on
     const isVisible = (e: TeamEntry) => showNoResult || isSelected(e) || !isDemoted(e);
 
@@ -400,7 +406,9 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
         g.label = g.entries.slice().sort((a, b) => a.label.localeCompare(b.label))[0].team!.category!.trim();
         g.entries.sort(compare);
     });
-    const groups = Array.from(groupsByKey.values()).sort((a, b) => a.label.localeCompare(b.label));
+    const groupRecency = (g: TeamGroup) => maxRecency(g.entries.map(recencyOf));
+    const groups = Array.from(groupsByKey.values())
+        .sort((a, b) => compareRecencyDesc(groupRecency(a), groupRecency(b)) || a.label.localeCompare(b.label));
     flat.sort(compare);
 
     // "No team" is exclusive with real teams
@@ -448,6 +456,16 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
     useEffect(() => {
         expand(groups.filter(g => g.entries.some(isSelected)).map(g => g.key));
     }, [selectionKey, teamsQueried]);
+
+    // today is a dependency so a hub left open records past midnight
+    const viewedIds = entries.filter(e => e.team?.id && isSelected(e)).map(e => e.team!.id!).sort();
+    const viewedKey = viewedIds.join(",");
+    const today = localDateString(new Date());
+    useEffect(() => {
+        if (viewedIds.length) {
+            recordTeamViews(viewedIds, today);
+        }
+    }, [viewedKey, today]);
 
     const groupAllSelected = (g: TeamGroup) => g.entries.every(isSelected);
     // a second click on a fully selected group deselects it

@@ -7,6 +7,7 @@ export type IssueFilterState = { values: Map<string, Set<string>>, text: Map<str
 export type PhaseNavInfo = { key: string, testId: string };
 export type PreflightNavInfo = { testDataId: string, failureKey: string };
 export type HubTeamListOptions = { showNoResult?: boolean };
+export type HubRecentTeams = Record<string, string>;
 
 export enum StorageType {
     Transient,
@@ -36,6 +37,8 @@ export const StoreKey = {
     HubTeamGroupsExpanded: key<string[] | undefined>("hubTeamGroupsExpanded", StorageType.Local),
     // sidebar team list options
     HubTeamListOptions: key<HubTeamListOptions | undefined>("hubTeamListOptions", StorageType.Local),
+    // team id -> local day (YYYY-MM-DD) the team was last viewed
+    HubRecentTeams: key<HubRecentTeams | undefined>("hubRecentTeams", StorageType.Local),
     PhaseNavInfo: key<PhaseNavInfo | undefined>("phaseNavInfo", StorageType.Transient),
     PreflightNavInfo: key<PreflightNavInfo | undefined>("preflightNavInfo", StorageType.Transient),
     IssueDetailsHeight: (suffix: string) => key<number | undefined>(`issueDetailsHeight-${suffix}`, StorageType.Transient)

@@ -8,16 +8,39 @@ const failuresOf = (session: SessionCounts): number => session.phasesFailedCount
 
 const compareText = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' });
 
-// the sidebar order: teams with a category first, by category then name
-export function orderTeams<T extends { name: string, category?: string }>(teams: readonly T[]): T[] {
+// later days (YYYY-MM-DD) first, never viewed last
+export const compareRecencyDesc = (a?: string, b?: string): number => (b ?? '').localeCompare(a ?? '');
+
+export const maxRecency = (days: Iterable<string | undefined>): string | undefined => {
+    let max: string | undefined;
+    for (const day of days) {
+        if (day && (!max || day > max)) {
+            max = day;
+        }
+    }
+    return max;
+};
+
+// teams with a category first; the most recent day lifts a category, then a team inside it, then by name
+export function orderTeams<T extends { name: string, category?: string }>(teams: readonly T[], recencyOf: (team: T) => string | undefined): T[] {
     const categoryOf = (team: T) => team.category?.trim().toLowerCase() ?? '';
+    const categoryRecency = new Map<string, string | undefined>();
+    teams.forEach(team => {
+        const category = categoryOf(team);
+        if (category) {
+            categoryRecency.set(category, maxRecency([categoryRecency.get(category), recencyOf(team)]));
+        }
+    });
     return [...teams].sort((a, b) => {
         const catA = categoryOf(a);
         const catB = categoryOf(b);
         if (!catA !== !catB) {
             return catA ? -1 : 1;
         }
-        return (catA ? compareText(catA, catB) : 0) || compareText(a.name, b.name);
+        const byCategory = catA && catA !== catB
+            ? compareRecencyDesc(categoryRecency.get(catA), categoryRecency.get(catB)) || compareText(catA, catB) || (catA < catB ? -1 : 1)
+            : 0;
+        return byCategory || compareRecencyDesc(recencyOf(a), recencyOf(b)) || compareText(a.name, b.name);
     });
 }
 
