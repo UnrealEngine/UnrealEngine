@@ -209,6 +209,11 @@ export const TWEAKABLES: Tweakable[] = [
 		'Exclusive-lock opened batch',
 		'Batch size for exclusive-lock opened-file queries.',
 		'ROBO_EXCLUSIVE_LOCK_OPENEDS_TO_RUN', 0, 1000000),
+	intTweakable(
+		'p4ConnectionPoolSize',
+		'P4 connection pool size',
+		'Most long-lived p4 connections per server and program for read-only commands (changes, fstat, filelog, change -o, resolve -N and the like, including Track Change\'s), which then skip connecting and logging in each time. Connections start as commands need them; each is held by a helper process (built on the P4 C++ API) that retires after 50 commands, and all retire when the login ticket is renewed. A command finding every connection busy spawns p4 as usual. Prod bursts reach about 20 at once. 0 turns the pool off.',
+		'ROBO_P4_CONNECTION_POOL_SIZE', 0, 1000000),
 	nonBotLogTagsTweakable,
 	logVerbosityTweakable,
 ]

@@ -55,6 +55,11 @@ export class RoboArgs {
 		return this.effective('exclusiveLockOpenedsToRun', this._args.exclusiveLockOpenedsToRun)
 	}
 
+	// read by every p4 command, including any run before Init
+	static get p4ConnectionPoolSize(): number {
+		return this.effective('p4ConnectionPoolSize', this._args?.p4ConnectionPoolSize ?? 0)
+	}
+
 	static get externalUrl() {
 		return this._args.externalUrl
 	}

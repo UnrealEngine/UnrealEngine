@@ -13,6 +13,8 @@ import { allSettledOrThrow } from './helper';
 import { buildViewMapper, P4ViewMapper } from './p4-view-mapper';
 import { currentCoreOp, currentScope, p4ProgramArgs } from './caller';
 import { callerStats, p4CommandName } from './caller-stats';
+import { isReadOnly, P4ConnectionPool, PoolRequest, PoolServer, unsendable } from './p4-connection-pool';
+import { RoboArgs } from '../robo/roboargs';
 
 type Type = 'string' | 'integer' | 'boolean'
 
@@ -544,6 +546,7 @@ let printTempCounter = 0
 export const getRunningPerforceCommands = () => [...runningPerforceCommands]
 export const P4_FORCE = '-f';
 const robomergeVersion = `v${VersionReader.getBuildNumber()}`
+export const p4ConnectionPool = new P4ConnectionPool(() => RoboArgs.p4ConnectionPoolSize)
 
 // -zprog/-zversion name the caller and are for the p4 server only. Error text is logged and posted, and Node's
 // "Command failed: <p4> <args>" repeats the whole command, so this takes them out of the whole text.
@@ -668,6 +671,9 @@ export class PerforceContext {
 						let resp = output[0];
 						if (!resp.User) {
 							logger.warn(`Failed to refresh credentials for ${serverID}: ${serverAddress}. Will try again in 1 hour.`)
+						}
+						else {
+							p4ConnectionPool.retireAll()
 						}
 					})
 					.catch(reason => {
@@ -2606,6 +2612,63 @@ export class PerforceContext {
 		return args
 	}
 
+	// The pooled-connection form of a read-only command, or null if it has to spawn p4. args are _getP4Cmd's.
+	// -ztag/-Mj give the output mode; -zprog and -zversion go with the command. -r (connection retries) doesn't apply
+	// to a held connection. -vnet.maxwait=N and timeoutMs become the command's time limit; after it the CLI runs the
+	// command with its own -vnet.maxwait, or with what's left of timeoutMs.
+	static pooledCommand(workspace: Workspace | null, args: string[], opts: ExecOpts): {server: PoolServer, request: PoolRequest, timeoutMs?: number} | null {
+		if (opts.stdin) {
+			return null
+		}
+		let user: string | undefined, prog: string | undefined, version = ''
+		let tagged = false, json = false
+		let timeoutMs = opts.timeoutMs
+		let index = 0
+		for (; index < args.length && args[index].startsWith('-'); ++index) {
+			const arg = args[index]
+			if (arg === '-u') {
+				user = args[++index]
+			}
+			// only the ones _getP4Cmd adds: the client and server go to the pool separately
+			else if (arg === '-c' || arg === '-p') {
+				if (args[++index] !== (arg === '-c' ? workspace?.name : opts.serverAddress)) {
+					return null
+				}
+			}
+			else if (arg === '-ztag') {
+				tagged = true
+			}
+			else if (arg === '-Mj') {
+				json = true
+			}
+			else if (arg.startsWith('-zprog=')) {
+				prog = arg.slice('-zprog='.length)
+			}
+			else if (arg.startsWith('-zversion=')) {
+				version = arg.slice('-zversion='.length)
+			}
+			else if (arg.startsWith('-vnet.maxwait=')) {
+				const seconds = Number(arg.slice('-vnet.maxwait='.length))
+				if (!(seconds > 0)) {
+					return null
+				}
+				timeoutMs = Math.min(seconds * 1000, timeoutMs ?? Infinity)
+			}
+			else if (!/^-r\d+$/.test(arg)) {
+				return null
+			}
+		}
+		if (!prog || (json && !tagged) || index >= args.length || !isReadOnly(args.slice(index))) {
+			return null
+		}
+		const cwd = workspace && workspace.directory && !opts.noCwd ? path.resolve(workspace.directory) : undefined
+		const request: PoolRequest = {mode: json ? 'j' : tagged ? 'z' : 't', prog, version, args: args.slice(index), client: workspace && workspace.name || undefined, cwd}
+		if ([...request.args, request.client || '', cwd || '', prog, version].some(unsendable)) {
+			return null
+		}
+		return {server: {address: opts.serverAddress, user}, request, timeoutMs}
+	}
+
 	// Cap stdout/stderr embedded in Error messages so they exceed max string length
 	// We keep the head and tail of the section: the head usually contains the actual error banner,
 	// the tail usually contains the summary.
@@ -2680,53 +2743,104 @@ export class PerforceContext {
 		// For analytics: p4 exits 0 after a warning on stderr (e.g. "No file(s) to resolve."), which is rejected
 		// here but isn't a p4 failure
 		let exitedNonZero = true
+		let pooled = false
+
+		// What the caller gets from a finished p4, given what execFile reports. A pooled command's result comes
+		// through here too, so both paths give the same responses and errors.
+		const settle = (err: Error | null, stdout: string | Buffer, stderr: string | Buffer, done: (response: string) => void, fail: (reason: [Error, string]) => void) => {
+			if (stderr) {
+				let errstr = "P4 Error: " + cmd_rec.cmd + "\n";
+				errstr += "STDERR:\n" + PerforceContext._truncateErrorMessage(stderr) + "\n";
+				errstr += "STDOUT:\n" + PerforceContext._truncateErrorMessage(stdout) + "\n";
+				if (opts.stdin)
+					errstr += "STDIN:\n" + PerforceContext._truncateErrorMessage(opts.stdin) + "\n";
+				fail([new Error(withoutProgramArgs(errstr)), stderr.toString().replace(newline_rex, '\n')]);
+			}
+			else if (err) {
+				let errstr = "P4 Error: " + cmd_rec.cmd + "\n" + err.toString() + "\n";
+
+				if (stdout || stderr) {
+					if (stdout)
+						errstr += "STDOUT:\n" + PerforceContext._truncateErrorMessage(stdout) + "\n";
+					if (stderr)
+						errstr += "STDERR:\n" + PerforceContext._truncateErrorMessage(stderr) + "\n";
+				}
+
+				if (opts.stdin)
+					errstr += "STDIN:\n" + PerforceContext._truncateErrorMessage(opts.stdin) + "\n";
+
+				fail([new Error(withoutProgramArgs(errstr)), stdout ? stdout.toString() : '']);
+			}
+			else {
+				const response = stdout.toString().replace(newline_rex, '\n')
+				if (response.length > 10 * 1024) {
+					logger.info(`Response size: ${Math.round(response.length / 1024.)}K`)
+				}
+
+				if (opts.trace) {
+					const [traceResult, rest] = parseTrace(response)
+					const durationSeconds = (Date.now() - cmd_rec.start.valueOf()) / 1000
+					if (durationSeconds > 30) {
+						logger.info(`Cmd: ${cmd_rec.cmd}, duration: ${durationSeconds}s\n` + traceResult)
+					}
+					done(rest)
+				}
+				else {
+					done(response)
+				}
+			}
+		}
+
+		// A connection reset is run again with the CLI, up to retries times
+		const retryOrRethrow = (retries: number) => (reason: any): Promise<string> => {
+			if (!isExecP4Error(reason)) {
+				logger.printException(reason, 'Caught unknown/malformed rejection while in execP4:')
+				throw reason
+			}
+			const [err, output] = reason
+
+			try {
+				let retry = false
+				for (const retryable of RETRY_ERROR_MESSAGES) {
+					if (err.message.indexOf(retryable) >= 0) {
+						retry = true
+						break
+					}
+				}
+				if (retry) {
+					const msg = `${logger.context} encountered connection reset issue, retries remaining: ${retries} `
+					logger.warn(msg + `\nCommand: ${cmd_rec.cmd}`)
+
+					if (roboAnalytics) {
+						roboAnalytics.reportPerforceRetries(1)
+					}
+
+					if (retries === 1)  {
+						postToRobomergeAlerts(msg + ` \`\`\`${cmd_rec.cmd}\`\`\``)
+					}
+
+					if (retries > 0)  {
+						// a retry gets the whole time limit, though a fallback from the pool got only what was left
+						pooled = false
+						if (opts.timeoutMs) {
+							options.timeout = opts.timeoutMs
+						}
+						return doExecFile(--retries)
+					}
+				}
+			}
+			catch (err) {
+				logger.printException(err, `Rejection array caught during execP4 seems to be malformed and caused an error during processing.\nArray: ${JSON.stringify(reason)}\nError:`)
+			}
+			throw [err, output]
+		}
+
 		const doExecFile = function(retries: number): Promise<string> {
 			return new Promise<string>((done, fail) => {
 				const child = execFile(p4exe, args, options, (err, stdout, stderr) => {
 					logger[logLevel]("Command Completed: " + cmd_rec.cmd);
 					exitedNonZero = !!err
-					// run the callback
-					if (stderr) {
-						let errstr = "P4 Error: " + cmd_rec.cmd + "\n";
-						errstr += "STDERR:\n" + PerforceContext._truncateErrorMessage(stderr) + "\n";
-						errstr += "STDOUT:\n" + PerforceContext._truncateErrorMessage(stdout) + "\n";
-						if (opts.stdin)
-							errstr += "STDIN:\n" + PerforceContext._truncateErrorMessage(opts.stdin) + "\n";
-						fail([new Error(withoutProgramArgs(errstr)), stderr.toString().replace(newline_rex, '\n')]);
-					}
-					else if (err) {
-						let errstr = "P4 Error: " + cmd_rec.cmd + "\n" + err.toString() + "\n";
-
-						if (stdout || stderr) {
-							if (stdout)
-								errstr += "STDOUT:\n" + PerforceContext._truncateErrorMessage(stdout) + "\n";
-							if (stderr)
-								errstr += "STDERR:\n" + PerforceContext._truncateErrorMessage(stderr) + "\n";
-						}
-
-						if (opts.stdin)
-							errstr += "STDIN:\n" + PerforceContext._truncateErrorMessage(opts.stdin) + "\n";
-
-						fail([new Error(withoutProgramArgs(errstr)), stdout ? stdout.toString() : '']);
-					}
-					else {
-						const response = stdout.toString().replace(newline_rex, '\n')
-						if (response.length > 10 * 1024) {
-							logger.info(`Response size: ${Math.round(response.length / 1024.)}K`)
-						}
-
-						if (opts.trace) {
-							const [traceResult, rest] = parseTrace(response)
-							const durationSeconds = (Date.now() - cmd_rec.start.valueOf()) / 1000
-							if (durationSeconds > 30) {
-								logger.info(`Cmd: ${cmd_rec.cmd}, duration: ${durationSeconds}s\n` + traceResult)
-							}
-							done(rest)
-						}
-						else {
-							done(response)
-						}
-					}
+					settle(err, stdout, stderr, done, fail)
 				});
 
 				// write some stdin if requested
@@ -2745,50 +2859,33 @@ export class PerforceContext {
 						logger.info(ex);
 					}
 				}
-			}).catch((reason: any) => {
-				if (!isExecP4Error(reason)) {
-					logger.printException(reason, 'Caught unknown/malformed rejection while in execP4:')
-					throw reason
-				}
-				const [err, output] = reason
-				
-				try {
-					let retry = false
-					for (const retryable of RETRY_ERROR_MESSAGES) {
-						if (err.message.indexOf(retryable) >= 0) {
-							retry = true
-							break
-						}	
-					}
-					if (retry) {
-						const msg = `${logger.context} encountered connection reset issue, retries remaining: ${retries} `
-						logger.warn(msg + `\nCommand: ${cmd_rec.cmd}`)
-	
-						if (roboAnalytics) {
-							roboAnalytics.reportPerforceRetries(1)
-						}
-	
-						if (retries === 1)  {
-							postToRobomergeAlerts(msg + ` \`\`\`${cmd_rec.cmd}\`\`\``)
-						}
-	
-						if (retries > 0)  {
-							return doExecFile(--retries)
-						}
-					}
-				}
-				catch (err) {
-					logger.printException(err, `Rejection array caught during execP4 seems to be malformed and caused an error during processing.\nArray: ${JSON.stringify(reason)}\nError:`)
-				}
-				throw [err, output]	
-			}).finally( () => {
-				runningPerforceCommands.delete(cmd_rec);
-			})
+			}).catch(retryOrRethrow(retries))
 		}
 
-		const result = doExecFile(optsIn && typeof optsIn.numRetries === 'number' && optsIn.numRetries >= 0 ? optsIn.numRetries : 3)
+		const retries = optsIn && typeof optsIn.numRetries === 'number' && optsIn.numRetries >= 0 ? optsIn.numRetries : 3
+		const pooledCommand = PerforceContext.pooledCommand(workspace, args, opts)
+		const runPooled = async (server: PoolServer, request: PoolRequest, timeoutMs?: number) => {
+			const started = Date.now()
+			const output = await p4ConnectionPool.run(logger, server, request, timeoutMs)
+			if (!output) {
+				// the CLI gets what's left of the time limit
+				if (opts.timeoutMs) {
+					options.timeout = Math.max(1, opts.timeoutMs - (Date.now() - started))
+				}
+				return doExecFile(retries)
+			}
+			logger[logLevel]("Command Completed: " + cmd_rec.cmd)
+			pooled = true
+			exitedNonZero = output.exitCode !== 0
+			// as execFile reports a non-zero exit
+			const err = exitedNonZero ? new Error(`Command failed: ${p4exe} ${args.join(' ')}\n${output.stderr}`) : null
+			return new Promise<string>((done, fail) => settle(err, output.stdout, output.stderr, done, fail)).catch(retryOrRethrow(retries))
+		}
+		const result = (pooledCommand ? runPooled(pooledCommand.server, pooledCommand.request, pooledCommand.timeoutMs) : doExecFile(retries))
+			.finally(() => runningPerforceCommands.delete(cmd_rec))
 		// once per command, retries included
-		const record = (failed: boolean) => callerStats.recordP4(caller, command, Date.now() - cmd_rec.start.valueOf(), failed, coreOp)
+		const record = (failed: boolean) =>
+			callerStats.recordP4(caller, pooled ? `${command} (pooled)` : command, Date.now() - cmd_rec.start.valueOf(), failed, coreOp)
 		result.then(() => record(false), () => record(exitedNonZero))
 		return result
 	}
