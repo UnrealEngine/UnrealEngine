@@ -21,14 +21,20 @@ struct MeshInstancedReflection : public IPropertyReflection::InstancedReflection
 public:
 	UE_API MeshInstancedReflection(const FString& AssetTypeName);
 
+	UE_API virtual uint32 GetReflectionConfigHash() const override;
+
 protected:
+	UE_API virtual bool BeginAssetQuery(const FInstancedAssetQueryInput& Input) const override;
+	UE_API virtual IPropertyReflection::OutputCache::FReflectionCacheController* GetReflectionCache() const override;
 	virtual bool IsReflectionEnabledForAssetClass() const override;
 	virtual const FString& GetPropertyAssetClass() const override;
 	virtual void GetAvailableConversions(TArray<FPropertyConversion>& AvailableConversions) const override;
 	virtual void OptionalTypeRemapping(const FInstancedAssetQueryInput& Input, FTypeRemap& OutTypeRemapper) const override;
 
 	virtual bool GetVersePropertiesFromObjectProperties(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const override;
-	UE_API void EmitMeshPartProperties(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const;
+	EReflectionResult GetVersePropertiesUncached(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const;
+	/** False when the output is incomplete or reports an error: the asset failed to load, or its mesh parts are invalid. */
+	UE_API bool EmitMeshPartProperties(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const;
 	virtual uLang::CUTF8String GetAssetDependencyString(const uLang::CUTF8String& ObjectPathString) const override;
 	virtual EMakeAssetType GetDefaultMakeAssetType(bool bIsSceneGraphEnabled) const override;
 };

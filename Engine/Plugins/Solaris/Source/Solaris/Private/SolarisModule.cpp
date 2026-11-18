@@ -80,6 +80,7 @@
 #include "uLang/Toolchain/Toolchain.h"
 #include "uLang/SemanticAnalyzer/SemanticAnalyzer.h"
 #include "uLangVplModule.h"
+#include "VerseAssetReflectionPass.h"
 #include "VerseAssetTypes.h"
 #include <string>
 #endif // WITH_VERSE_COMPILER
@@ -1064,6 +1065,7 @@ TOptional<ISolarisModule::FAssetManifestResult> FSolarisModule::GenerateAssetMan
 	const bool bRequiresInternalAPI = Verse::FPackageName::PackageRequiresInternalAPI(PackageName.AsCString(), static_cast<EVersePackageScope>(Descriptor.VerseScope));
 
 	FAssetManifestResult Result;
+	const Verse::AssetReflection::FScopedReflectionPass ReflectionPass(MakeConstArrayView(&Asset, 1));
 	Result.Manifest = KnownAssetTypes->GenerateAssetManifest({ Asset }, PackageName, Settings, bRequiresInternalAPI, Result.DependencyPackages, Result.ClassImports, Result.DigestNotes);
 	return Result;
 }
@@ -3506,6 +3508,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 #endif
 							if (AssetManifestContext.AssetManifest.IsEmpty())
 							{
+								const Verse::AssetReflection::FScopedReflectionPass ReflectionPass(BinaryAssets);
 								AssetManifestContext.AssetManifest = KnownAssetTypes->GenerateAssetManifest(BinaryAssets, Package.GetName(), Package.GetSettings(), bProjectRequiresInternalAPI, AssetManifestContext.DependencyPackages, AssetManifestContext.ClassImports, AssetManifestContext.AssetDigestNotes);
 							}
 #if WITH_EDITOR

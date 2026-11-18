@@ -22,6 +22,9 @@ public:
 
 	virtual void GetClassInterfaces(TSet<verse::IPropertyReflection::FVerseTypeReference>& OutReferences) {}
 	virtual void GetReflectionProperties(verse::IPropertyReflection::FPropertyGeneratorOutput& OutProperties, const FAssetReferenceFormatter& AssetResolver = {}) {}
+
+	/** The Verse classes and structs that GetReflectionProperties looks up by path to name field types. */
+	virtual void GetReferencedVerseTypes(TArray<FTopLevelAssetPath>& OutTypePaths) const {}
 #endif
 };
 

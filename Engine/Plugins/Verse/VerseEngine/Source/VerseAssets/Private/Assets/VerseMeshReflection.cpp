@@ -5,16 +5,19 @@
 #include "AssetRegistry/AssetData.h"
 #include "Assets/AssetTypes.h"
 #include "Assets/MeshPartAssetUserData.h"
+#include "Assets/VersePropertyReflectionCache.h"
 #include "Containers/VersePath.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/IConsoleManager.h"
 #include "MaterialDomain.h"
+#include "Misc/Crc.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Assets/MeshPartValidator.h"
 #include "Interfaces/Interface_AssetUserData.h"
 #include "Templates/Function.h"
+#include "Templates/TypeHash.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "ULangUEUtils.h"
 #include "UObject/NameTypes.h"
@@ -64,11 +67,64 @@ namespace MeshReflection
 
 #if WITH_VERSE_COMPILER
 
+	bool bUseMeshReflectionCache = true;
+	FAutoConsoleVariableRef CVarUseMeshReflectionCache(
+		TEXT("Verse.MeshReflection.UseReflectionCache"),
+		bUseMeshReflectionCache,
+		TEXT("If true, what is reflected from static meshes is cached in the derived data cache, ")
+		TEXT("and an asset with a valid entry is not loaded for asset reflection.")
+	);
+
+	static IPropertyReflection::OutputCache::FReflectionCacheController& GetMeshReflectionCache()
+	{
+		// Change the GUID when an unchanged static mesh would reflect different properties: which material slots become
+		// parameters, their Verse names or types, the mesh part properties, or the dependencies they add.
+		static IPropertyReflection::OutputCache::FReflectionCacheController Controller(
+			FGuid(0x5E8D30CA, 0x903C4C29, 0xB90241D8, 0x72BA0D69),
+			UStaticMesh::StaticClass()->GetClassPathName(),
+			/*bRecursiveClasses*/ false,
+			bUseMeshReflectionCache,
+			TEXT("Static mesh"),
+			TEXT("StaticMesh"));
+		return Controller;
+	}
+
 	MeshInstancedReflection::MeshInstancedReflection(const FString& AssetTypeName)
 		: IPropertyReflection::InstancedReflection(AssetTypeName)
 	{
 		RedirectorType = ERedirectorType::ClassAlias;
 		bPreloadAsset = true;
+	}
+
+	uint32 MeshInstancedReflection::GetReflectionConfigHash() const
+	{
+		const uint32 MeshConfigBits =
+			(bEnableVerseParameterizedMeshReflection	? 1u << 0 : 0u) |
+			(bInspectMaterialsForVerseMeshReflection	? 1u << 1 : 0u) |
+			(bInspectMeshesForVersePartReflection		? 1u << 2 : 0u) |
+			(bFilterOutPropertyNamedMesh				? 1u << 3 : 0u);
+		// A slot without a material reflects the default surface material, which engine configuration selects and no package
+		// in the cache key names.
+		const UMaterial* DefaultSurfaceMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+		// Hashed as a string: an FName hash differs between processes.
+		const uint32 DefaultSurfaceMaterialHash = DefaultSurfaceMaterial ? FCrc::StrCrc32(*DefaultSurfaceMaterial->GetPathName()) : 0;
+		return HashCombine(HashCombine(IPropertyReflection::InstancedReflection::GetReflectionConfigHash(), MeshConfigBits), DefaultSurfaceMaterialHash);
+	}
+
+	bool MeshInstancedReflection::BeginAssetQuery(const FInstancedAssetQueryInput& Input) const
+	{
+		// The cache holds static meshes only. A subclass reflecting another class (skeletal meshes) would find no entry, and
+		// every query of one would read the mount point's entries again.
+		if (Input.Asset.Data.AssetClassPath != UStaticMesh::StaticClass()->GetClassPathName())
+		{
+			return bPreloadAsset;
+		}
+		return GetMeshReflectionCache().BeginAssetQuery(Input, GetReflectionConfigHash(), bPreloadAsset);
+	}
+
+	IPropertyReflection::OutputCache::FReflectionCacheController* MeshInstancedReflection::GetReflectionCache() const
+	{
+		return &GetMeshReflectionCache();
 	}
 
 	bool MeshInstancedReflection::IsReflectionEnabledForAssetClass() const
@@ -108,11 +164,11 @@ namespace MeshReflection
 		ParametersDependencyPackages.Add("EntityFramework/Entity");
 	}
 
-	void MeshInstancedReflection::EmitMeshPartProperties(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const
+	bool MeshInstancedReflection::EmitMeshPartProperties(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const
 	{
 		if (!bInspectMeshesForVersePartReflection)
 		{
-			return;
+			return true;
 		}
 
 		// NOTE: the asset can't be const because GetAssetUserDataOfClass is non-const.
@@ -121,13 +177,13 @@ namespace MeshReflection
 		if (AssetUserDataInterface == nullptr)
 		{
 			ensureMsgf(false, TEXT("Mesh %s was not able to load for verse mesh part reflection."), *MeshName);
-			return;
+			return false;
 		}
 
 		UMeshPartAssetUserData* UserData = Cast<UMeshPartAssetUserData>(AssetUserDataInterface->GetAssetUserDataOfClass(UMeshPartAssetUserData::StaticClass()));
 		if (UserData == nullptr)
 		{
-			return;
+			return true;
 		}
 
 		// Validate the arrangement of mesh parts before producing the mesh part properties in the digest.
@@ -137,7 +193,7 @@ namespace MeshReflection
 			const FString ErrorMessageString = ErrorMessage.ToString();
 			UE_LOGF(LogVerseFramework, Error, "Mesh %ls contains invalid mesh_parts. Validation error was: %ls", *MeshName, *ErrorMessageString);
 			Output.DigestNotes.AppendFormat("\n%s<#> Mesh %s contains invalid mesh_parts. Validation error was: %s", *Input.Indent, *MeshName, *ErrorMessageString);
-			return;
+			return false;
 		}
 
 		for (const FMeshPartAssetAssociation& MeshPart : UserData->MeshPartAssetAssociations)
@@ -210,9 +266,19 @@ namespace MeshReflection
 
 			Output.ParametersFound.Emplace(NewProp);
 		}
+		return true;
 	}
 
 	bool MeshInstancedReflection::GetVersePropertiesFromObjectProperties(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const
+	{
+		return GetMeshReflectionCache().GetVersePropertiesFromObjectProperties(Input,
+			[this, &Input, &Output]()
+			{
+				return GetVersePropertiesUncached(Input, Output);
+			});
+	}
+
+	IPropertyReflection::EReflectionResult MeshInstancedReflection::GetVersePropertiesUncached(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(verse::MeshReflection::InstancedReflection::ReflectInstancedAsset);
 
@@ -233,7 +299,7 @@ namespace MeshReflection
 				const UStaticMesh* Mesh = Cast<UStaticMesh>(Input.AssetData->GetAsset());
 				if (!ensureMsgf(Mesh, TEXT("Could not load mesh: %s; this will be skipped for Verse asset reflection."), *Input.AssetData->AssetName.ToString()))
 				{
-					return false;
+					return IPropertyReflection::EReflectionResult::Failed;
 				}
 
 				MeshMaterialSlots = Mesh->GetCopyOfStaticMaterialsInfo();
@@ -305,8 +371,8 @@ namespace MeshReflection
 		}
 
 		// We always want to create the mesh_component even if parameters are named badly/inaccessible so return true
-		EmitMeshPartProperties(Input, Output);
-		return true;
+		const bool bMeshPartsComplete = EmitMeshPartProperties(Input, Output);
+		return bMeshPartsComplete ? IPropertyReflection::EReflectionResult::Properties : IPropertyReflection::EReflectionResult::PropertiesNotCached;
 	}
 
 	uLang::CUTF8String MeshInstancedReflection::GetAssetDependencyString(const uLang::CUTF8String& ObjectPathString) const

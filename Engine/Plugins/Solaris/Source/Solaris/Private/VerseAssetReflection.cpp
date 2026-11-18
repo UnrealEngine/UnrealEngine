@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VerseAssetReflection.h"
+#include "VerseAssetReflectionPass.h"
 #include "VerseAssetsConfig.h"
 #include "VerseVM/VVMNames.h"
 #include "AssetRegistry/AssetData.h"
@@ -51,6 +52,18 @@ FString GetResolvedObjectPathString(const FAsset& Asset)
 
 	const FSoftObjectPath SoftObjectPath = Asset.Data.GetSoftObjectPath();
 	return GetResolvedObjectPathString(SoftObjectPath);
+}
+
+TMulticastDelegate<void(TConstArrayView<FAssetData> Assets)>& OnReflectionPassBegin()
+{
+	static TMulticastDelegate<void(TConstArrayView<FAssetData> Assets)> Delegate;
+	return Delegate;
+}
+
+FSimpleMulticastDelegate& OnReflectionPassEnd()
+{
+	static FSimpleMulticastDelegate Delegate;
+	return Delegate;
 }
 
 FString GetResolvedObjectPathString(const FSoftObjectPath& SoftObjectPath)

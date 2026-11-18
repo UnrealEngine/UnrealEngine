@@ -2,6 +2,8 @@
 
 #include "VerseAssetsModule.h"
 #include "Assets/VerseAssetsReflection.h"
+#include "Assets/VerseAssetReflectionDDC.h"
+#include "Assets/VersePropertyReflectionCache.h"
 #include "Assets/AssetTypes.h"
 #include "Engine/World.h"
 #include "PropertyInterface/VerseParameterizedPropertyInterface.h"
@@ -127,12 +129,19 @@ void FVerseAssetsModule::StartupModule()
 		});
 
 	verse::VerseAssetsReflection::RegisterTypes();
+#if WITH_VERSE_COMPILER
+	verse::IPropertyReflection::OutputCache::StartTrackingReflectionPasses();
+#endif
 }
 
 void FVerseAssetsModule::ShutdownModule()
 {
 	UE_LOGF(LogVerseAssets, Verbose, "VerseAssets: ShutdownModule");
 
+#if WITH_VERSE_COMPILER
+	verse::IPropertyReflection::OutputCache::StopTrackingReflectionPasses();
+	verse::AssetReflectionDDC::Shutdown();
+#endif
 	verse::VerseAssetsReflection::UnregisterTypes();
 }
 

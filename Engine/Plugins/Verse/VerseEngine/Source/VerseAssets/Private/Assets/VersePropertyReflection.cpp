@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Assets/VersePropertyReflection.h"
+#include "Assets/VersePropertyReflectionCache.h"
 
 #include "Algo/StableSort.h"
 #include "VerseAssetsModule.h"
@@ -12,9 +13,11 @@
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "ULangUEUtils.h"
 
 #include "Templates/Function.h"
+#include "Templates/TypeHash.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
 #include "VerseAssetReflection.h"
@@ -69,7 +72,10 @@ namespace IPropertyReflection
 			(bEnableVerseParentChildAssetMapping		? 1u << 1 : 0u) |
 			(bEnableVerseGetterSetterPropertyReflection	? 1u << 2 : 0u);
 
-		return ConfigBits;
+		// The reflection cache stores the class ReflectInstancedAsset writes. Change this when it would write a different class
+		// from the same properties, so cached classes are written again.
+		constexpr uint32 ClassFragmentVersion = 1;
+		return HashCombine(ConfigBits, ClassFragmentVersion);
 	}
 
 	FVerseTypeReference::FVerseTypeReference(const FTopLevelAssetPath& AssetPath)
@@ -78,6 +84,10 @@ namespace IPropertyReflection
 		{
 			return;
 		}
+		ON_SCOPE_EXIT
+		{
+			OutputCache::RecordTypeReference(AssetPath, *this);
+		};
 
 		const FString PackageNameString = AssetPath.GetPackageName().ToString();
 
@@ -246,16 +256,19 @@ namespace IPropertyReflection
 	{
 		// Ensure we follow all redirects as necessary when dealing with object paths to keep asset manifests deterministic
 		FString ResolvedAssetPath = Verse::AssetReflection::GetResolvedObjectPathString(FSoftObjectPath(FullAssetPath));
+		OutputCache::RecordRedirect(FullAssetPath, ResolvedAssetPath);
 
 		uLang::CUTF8String OutDecl;
 		if (Input.RootModule)
 		{
 			// Used as a property initialiser, so this is a value position.
+			const FString ReferencingPath = FPaths::GetPath(Input.AssetData->PackageName.ToString());
 			OutDecl = Input.RootModule->FindVerseAssetDecl(
 				Input.AssetAccessLevel,
 				Verse::AssetReflection::EAssetDeclKind::Value,
 				ResolvedAssetPath,
-				FPaths::GetPath(Input.AssetData->PackageName.ToString()));
+				ReferencingPath);
+			OutputCache::RecordDeclLookup(Input.AssetAccessLevel, Verse::AssetReflection::EAssetDeclKind::Value, ResolvedAssetPath, ReferencingPath, OutDecl);
 		}
 
 		if (OutDecl.IsFilled())
@@ -273,8 +286,19 @@ namespace IPropertyReflection
 		return OutDecl;
 	}
 
+	TArray<FPropertyConversion> InstancedReflection::GetAccessibleConversions(const FInstancedAssetReflectionInput& Input) const
+	{
+		TArray<FPropertyConversion> AvailableConversions;
+		GetAvailableConversions(AvailableConversions);
+		for (FPropertyConversion& Conversion : AvailableConversions)
+		{
+			Conversion.bIsAccessible = CanAccessAssetParameter(FULangConversionUtils::ULangStrToFString(Conversion.VerseType), Input.VerseUploadedAtFNVersion, &Input.AssetsConfig);
+		}
+		return AvailableConversions;
+	}
+
 	void InstancedReflection::ReflectInstancedAsset(FInstancedAssetReflectionOutput& Output, const FInstancedAssetReflectionInput& Input, 
-		const FDefinition& Definition, const uLang::CUTF8String& ThisType, const uLang::CUTF8String& ThisModulePath) const
+		const FDefinition& Definition, const uLang::CUTF8String& ThisType, const uLang::CUTF8String& ThisModulePath, TArray<FPropertyConversion> AvailableConversions) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(verse::IPropertyReflection::InstancedReflection::ReflectInstanceAsset);
 
@@ -286,16 +310,9 @@ namespace IPropertyReflection
 			TEXT("Verse asset reflector for '%hs' sets both IsVerseClassFinal and IsVerseClassFinalSuper (mutually exclusive)."),
 			GeneratedClassName.AsCString());
 
-		TArray<FPropertyConversion> AvailableConversions;
-		GetAvailableConversions(AvailableConversions);
 		if (AvailableConversions.IsEmpty())
 		{
 			return;
-		}
-
-		for (FPropertyConversion& Conversion : AvailableConversions)
-		{
-			Conversion.bIsAccessible = CanAccessAssetParameter(FULangConversionUtils::ULangStrToFString(Conversion.VerseType), Input.VerseUploadedAtFNVersion, &Input.AssetsConfig);
 		}
 
 		uLang::CUTF8String AssetName = FULangConversionUtils::FNameToULangStr(Input.Asset.Data.AssetName);
@@ -818,10 +835,26 @@ namespace IPropertyReflection
 				[this, ThisType, ThisModulePath](FInstancedAssetReflectionOutput& Output, const FInstancedAssetReflectionInput& Input) {
 					check(Input.Definitions.Num() == 1);
 					const FDefinition& Definition = Input.Definitions[0];
-					ReflectInstancedAsset(Output, Input, Definition, ThisType, ThisModulePath);
+					TArray<FPropertyConversion> AvailableConversions = GetAccessibleConversions(Input);
+					OutputCache::FReflectionCacheController* Cache = GetReflectionCache();
+					if (!Cache)
+					{
+						ReflectInstancedAsset(Output, Input, Definition, ThisType, ThisModulePath, MoveTemp(AvailableConversions));
+						return;
+					}
+					const uint64 ClassInputHash = OutputCache::HashClassInput(ThisType, ThisModulePath, AvailableConversions);
+					// A hit skips the reflector's compile checks by design; see ReflectFragment.
+					Cache->ReflectFragment(Input, Output,
+						[this, &Input, &Definition, &ThisType, &ThisModulePath, &AvailableConversions](FInstancedAssetReflectionOutput& FragmentOutput)
+						{
+							ReflectInstancedAsset(FragmentOutput, Input, Definition, ThisType, ThisModulePath, AvailableConversions);
+							// A property result that can't be cached is reported by GetVersePropertiesFromObjectProperties.
+							return EReflectionResult::Properties;
+						},
+						ClassInputHash);
 				});
 
-			if (bPreloadAsset)
+			if (BeginAssetQuery(Input))
 			{
 				Output.PreloadAsset(Input.Asset.Data);
 			}

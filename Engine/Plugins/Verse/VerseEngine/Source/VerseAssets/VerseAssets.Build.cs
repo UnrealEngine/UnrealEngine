@@ -43,6 +43,7 @@ public class VerseAssets : ModuleRules
 				"NetCore",
 				"Niagara",
 				"Projects",
+				"RenderCore",
 				"Solaris",
 				"Verse",
 				"VerseRestricted",
@@ -67,10 +68,17 @@ public class VerseAssets : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"AssetTools",
 					"ControlRigDeveloper",
 					"UAFUncookedOnly"
 				}
 			);
+		}
+
+		// The reflection cache only uses the DDC with editor-only data, and DerivedDataCache is not redistributable.
+		if (Target.bBuildWithEditorOnlyData)
+		{
+			PrivateDependencyModuleNames.Add("DerivedDataCache");
 		}
 
 		SetupModulePhysicsSupport(Target);

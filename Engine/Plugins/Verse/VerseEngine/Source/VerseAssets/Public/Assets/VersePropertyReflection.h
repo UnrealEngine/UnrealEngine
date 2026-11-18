@@ -22,6 +22,7 @@ namespace verse
 namespace IPropertyReflection
 {
 #if WITH_VERSE_COMPILER
+namespace OutputCache { class FReflectionCacheController; }
 
 /**
 * GUIDANCE ON HOW TO USE THIS TEMPLATE
@@ -135,6 +136,16 @@ namespace IPropertyReflection
 			Hash = HashCombine(Hash, FCrc::StrCrc32(Reference.TypePackage.AsCString()));
 			return Hash;
 		}
+	};
+
+	/** What reflecting an asset's properties produced. Only Properties and NoProperties are cached. */
+	enum class EReflectionResult : uint8
+	{
+		Properties,
+		NoProperties,
+		/** Part of the asset failed to load, or the reflection reported something that replaying it wouldn't. */
+		PropertiesNotCached,
+		Failed,
 	};
 
 	struct FVerseProperty
@@ -526,13 +537,23 @@ namespace IPropertyReflection
 		UE_API virtual void AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const override;
 
 	protected:
+		/** Called once per asset query; returns whether to preload the asset before reflection. */
+		virtual bool BeginAssetQuery(const FInstancedAssetQueryInput& Input) const { return bPreloadAsset; }
+
+		/** The cache that replays this reflector's class fragment, or null to reflect every asset. */
+		virtual OutputCache::FReflectionCacheController* GetReflectionCache() const { return nullptr; }
+
 		/**
 		 * If access is needed to the asset data, set this flag in the constructor to have the system preload the asset
 		 */
 		bool bPreloadAsset = false;
 
 	private:
-		void ReflectInstancedAsset(FInstancedAssetReflectionOutput& Output, const FInstancedAssetReflectionInput& Input, const FDefinition& Definition, const uLang::CUTF8String& ThisType, const uLang::CUTF8String& ThisModulePath) const;
+		/** The reflector's conversions, with whether the asset's FN version can access each. Empty when it reflects nothing. */
+		TArray<FPropertyConversion> GetAccessibleConversions(const FInstancedAssetReflectionInput& Input) const;
+
+		void ReflectInstancedAsset(FInstancedAssetReflectionOutput& Output, const FInstancedAssetReflectionInput& Input, const FDefinition& Definition,
+			const uLang::CUTF8String& ThisType, const uLang::CUTF8String& ThisModulePath, TArray<FPropertyConversion> AvailableConversions) const;
 	};
 #endif //WITH_VERSE_COMPILER
 } //IPropertyReflection
