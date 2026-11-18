@@ -708,7 +708,9 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 		}
 	}
 
-	inline void SaveDelta(FMemberBuilder& Dst, const SetType& Src, const SetType* Default, const FSaveContext& Ctx, const TMemberSerializer<KeyType>& Keys) const
+	// @param HasElem checks if a set or map contains an identical element
+	template<typename HasElemType>
+	inline void SaveDelta(FMemberBuilder& Dst, const SetType& Src, const SetType* Default, const FSaveContext& Ctx, const TMemberSerializer<KeyType>& Keys, HasElemType&& HasElem) const
 	{
 		if (!Default)
 		{
@@ -738,7 +740,7 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 			TBitArray<> InsertSubset(false, Src.GetMaxIndex());
 			for (auto It = Src.CreateConstIterator(); It; ++It)
 			{
-				InsertSubset[It.GetId().AsInteger()] = !ContainsValue(*Default, *It);
+				InsertSubset[It.GetId().AsInteger()] = !HasElem(*Default, *It);
 			}
 			if (InsertSubset.Find(true) != INDEX_NONE)
 			{
@@ -909,20 +911,9 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 		}
 	}
 
-	inline static bool ContainsValue(const Type& Set, const ElemType& Elem)
-	{
-		if constexpr (bIsSet)
-		{
-			return Set.Contains(Elem);
-		}
-		else
-		{
-			const auto* Value = Set.Find(Elem.Key);
-			return Value && *Value == Elem.Value;
-		}
-	}
-
-	inline static bool Diff(const Type& As, const Type& Bs, const FBindContext&)
+	// @param HasElem checks if a set or map contains an identical element
+	template<typename HasElemType>
+	inline static bool DiffElems(const Type& As, const Type& Bs, HasElemType&& HasElem)
 	{
 		if (As.Num() != Bs.Num())
 		{
@@ -931,7 +922,7 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 
 		for (const ElemType& A : As)
 		{
-			if (!ContainsValue(Bs, A))
+			if (!HasElem(Bs, A))
 			{
 				return true;
 			}
@@ -957,12 +948,22 @@ struct TSetDeltaBinding : TBaseDeltaBinding<TSet<T, KeyFuncs, SetAllocator>, T>
 
 	inline void Save(FMemberBuilder& Dst, const SetType& Src, const SetType* Default, const FSaveContext& Ctx) const
 	{
-		Super::SaveDelta(Dst, Src, Default, Ctx, /* Keys */ Super::Elems);
+		Super::SaveDelta(Dst, Src, Default, Ctx, /* Keys */ Super::Elems, HasElem);
 	}
 
 	inline void Load(SetType& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
 	{
 		Super::LoadDelta(Dst, Src, Method, /* Keys */ Super::Elems);
+	}
+
+	inline static bool Diff(const SetType& A, const SetType& B, const FBindContext&)
+	{
+		return Super::DiffElems(A, B, HasElem);
+	}
+
+	inline static bool HasElem(const SetType& Set, const T& Elem)
+	{
+		return Set.Contains(Elem);
 	}
 };
 
@@ -973,11 +974,13 @@ struct TMapDeltaBinding : TBaseDeltaBinding<TMap<K, V, SetAllocator, KeyFuncs>, 
 	using Super = TBaseDeltaBinding<MapType, K>;
 	
 	const TMemberSerializer<K> Keys;
+	const TMemberSerializer<V> Values; // Only diffs values, they are saved and loaded as part of pairs
 
 	template<class Ids>
 	TMapDeltaBinding(TCustomSpecifier<Ids, 3>& Spec)
 	: Super(Spec)
 	, Keys(Spec, {FBaseDeltaBinding::RemoveId()})
+	, Values(Spec, {})
 	{
 		// Assign and Insert pairs, Remove keys
 		Spec.Members[(uint32)FBaseDeltaBinding::EOp::Assign] = FMemberSpec(Super::MaxSize, Super::Elems.SpecMember());
@@ -987,12 +990,27 @@ struct TMapDeltaBinding : TBaseDeltaBinding<TMap<K, V, SetAllocator, KeyFuncs>, 
 		
 	inline void Save(FMemberBuilder& Dst, const MapType& Src, const MapType* Default, const FSaveContext& Ctx) const
 	{
-		Super::SaveDelta(Dst, Src, Default, Ctx, Keys);
+		Super::SaveDelta(Dst, Src, Default, Ctx, Keys, HasPair(Ctx));
 	}
 
 	inline void Load(MapType& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
 	{
 		Super::LoadDelta(Dst, Src, Method, Keys);
+	}
+
+	inline bool Diff(const MapType& A, const MapType& B, const FBindContext& Ctx) const
+	{
+		return Super::DiffElems(A, B, HasPair(Ctx));
+	}
+
+	// Keys are compared by KeyFuncs and values by their bindings, which unlike operator== always exist
+	inline auto HasPair(const FBindContext& Ctx) const
+	{
+		return [this, &Ctx](const MapType& Map, const TPair<K, V>& Pair)
+		{
+			const V* Value = Map.Find(Pair.Key);
+			return Value && !Values.DiffMember(*Value, Pair.Value, FBaseDeltaBinding::InsertId(), Ctx);
+		};
 	}
 };
 

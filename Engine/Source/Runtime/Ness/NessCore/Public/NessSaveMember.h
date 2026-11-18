@@ -184,17 +184,17 @@ public:
 	template<typename ContextType>
 	bool DiffItems(const void* A, const void* B, const IItemRangeBinding& Binding, ContextType& Ctx) const
 	{
-		if constexpr (Kind == EMemberKind::Leaf)
+		if constexpr (NumRanges > 1)
 		{
-			return DiffRanges(A, B, Binding, ReflectLeaf<T>);
+			return DiffRanges(A, B, Binding, GetInnerRange(MakeInnerRangeBinding()), Ctx);
 		}
-		else if constexpr (Kind == EMemberKind::Struct)
+		else if constexpr (LeafType<InnermostType>)
 		{
-			return DiffRanges(A, B, Binding, InnermostId.Get().AsStructBindId(), Ctx);
+			return DiffRanges(A, B, Binding, ReflectLeaf<InnermostType>);
 		}
 		else
 		{
-			return DiffRanges(A, B, Binding, MakeInnerRangeBinding(), Ctx);
+			return DiffRanges(A, B, Binding, InnermostId.Get().AsStructBindId(), Ctx);
 		}
 	}
 
@@ -210,7 +210,7 @@ public:
 		}
 		else
 		{
-			return { .Range = Bindings[1] };
+			return { .Range = Bindings[0] };
 		}
 	}
 
