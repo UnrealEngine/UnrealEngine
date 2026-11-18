@@ -6230,6 +6230,23 @@ void FDefaultPakPlatformFile::ForEachMountedPak(TFunctionRef<void(const FPakFile
 	}
 }
 
+void FDefaultPakPlatformFile::ForEachPendingEncryptedPak(TFunctionRef<void(const FPakListDeferredEntry& Entry, bool bMountsContainer)> Callback) const
+{
+	TArray<FPakListDeferredEntry> PendingPaks;
+	{
+		UE::TScopeLock ScopedLock(PakListCritical);
+		PendingPaks = PendingEncryptedPakFiles;
+	}
+
+	for (const FPakListDeferredEntry& Entry : PendingPaks)
+	{
+		/** Matches the check in Mount that decides whether to mount the IoStore container next to the pak. */
+		const bool bMountsContainer = IoDispatcherFileBackend.IsValid() && !EnumHasAnyFlags(Entry.MountOptions.MountFlags, FPakMountOptions::EMountFlags::SkipContainerFile);
+
+		Callback(Entry, bMountsContainer);
+	}
+}
+
 void FDefaultPakPlatformFile::ReleaseOldReaders()
 {
 	if (GPakReaderReleaseDelay == 0.0f) {
@@ -6399,14 +6416,17 @@ bool FDefaultPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* O
 				UE_LOGF(LogPakFile, Display, "Deferring mount of pak \"%ls\" until encryption key '%ls' becomes available", InPakFilename, *Pak->GetInfo().EncryptionKeyGuid.ToString());
 
 				check(!UE::FEncryptionKeyManager::Get().ContainsKey(Pak->GetInfo().EncryptionKeyGuid));
-				FPakListDeferredEntry& Entry = PendingEncryptedPakFiles[PendingEncryptedPakFiles.Add(FPakListDeferredEntry())];
-				Entry.Filename = InPakFilename;
-				Entry.Path = InPath;
-				Entry.ReadOrder = PakOrder;
-				Entry.EncryptionKeyGuid = Pak->GetInfo().EncryptionKeyGuid;
-				Entry.PakchunkIndex = Pak->PakchunkIndex;
-				Entry.MountOptions = MountArgs.MountOptions;
-				Entry.bLoadIndex = bLoadIndex;
+				{
+					UE::TScopeLock ScopedLock(PakListCritical);
+					FPakListDeferredEntry& Entry = PendingEncryptedPakFiles[PendingEncryptedPakFiles.Add(FPakListDeferredEntry())];
+					Entry.Filename = InPakFilename;
+					Entry.Path = InPath;
+					Entry.ReadOrder = PakOrder;
+					Entry.EncryptionKeyGuid = Pak->GetInfo().EncryptionKeyGuid;
+					Entry.PakchunkIndex = Pak->PakchunkIndex;
+					Entry.MountOptions = MountArgs.MountOptions;
+					Entry.bLoadIndex = bLoadIndex;
+				}
 
 				Pak.SafeRelease();
 
@@ -6666,14 +6686,17 @@ bool FDefaultPakPlatformFile::MountContainerPatch(const FPakMountArgs& MountArgs
 			UE_LOGF(LogPakFile, Display, "Deferring mount of IoStore container TOC patch \"%ls\" until encryption key '%ls' becomes available",
 				FilePath, *Header.EncryptionKeyGuid.ToString());
 
-			FPakListDeferredEntry& Entry = PendingEncryptedPakFiles.AddDefaulted_GetRef();
-			Entry.Filename				= FilePath;
-			Entry.Path					= MountArgs.Path;
-			Entry.ReadOrder				= MountArgs.PakOrder;
-			Entry.EncryptionKeyGuid		= Header.EncryptionKeyGuid;
-			Entry.PakchunkIndex			= GetPakchunkIndexFromPakFile(FilePath);
-			Entry.MountOptions			= MountArgs.MountOptions;
-			Entry.bLoadIndex			= MountArgs.bLoadIndex;
+			{
+				UE::TScopeLock ScopedLock(PakListCritical);
+				FPakListDeferredEntry& Entry = PendingEncryptedPakFiles.AddDefaulted_GetRef();
+				Entry.Filename = FilePath;
+				Entry.Path = MountArgs.Path;
+				Entry.ReadOrder = MountArgs.PakOrder;
+				Entry.EncryptionKeyGuid = Header.EncryptionKeyGuid;
+				Entry.PakchunkIndex = GetPakchunkIndexFromPakFile(FilePath);
+				Entry.MountOptions = MountArgs.MountOptions;
+				Entry.bLoadIndex = MountArgs.bLoadIndex;
+			}
 
 			OutStatus = FIoStatus(EIoErrorCode::PendingEncryptionKey, TEXT("Encryption key not available"));
 			return true;
@@ -7092,7 +7115,13 @@ void FDefaultPakPlatformFile::RegisterEncryptionKey(const FGuid& InGuid, const F
 	TSet<int32> ChunksToNotify;
 
 	{
-		const TArray<FPakListDeferredEntry> LocalPendingEncryptedPakFiles = PendingEncryptedPakFiles;
+		/** Copied so the lock isn't held while mounting. */
+		TArray<FPakListDeferredEntry> LocalPendingEncryptedPakFiles;
+		{
+			UE::TScopeLock ScopedLock(PakListCritical);
+			LocalPendingEncryptedPakFiles = PendingEncryptedPakFiles;
+		}
+
 		for (const FPakListDeferredEntry& Entry : LocalPendingEncryptedPakFiles)
 		{
 			if (Entry.EncryptionKeyGuid == InGuid)
@@ -7122,6 +7151,15 @@ void FDefaultPakPlatformFile::RegisterEncryptionKey(const FGuid& InGuid, const F
 				else
 				{
 					UE_LOGF(LogPakFile, Warning, "Failed to mount deferred pak file '%ls'", *Entry.Filename);
+
+					UE::TScopeLock ScopedLock(PakListCritical);
+					for (FPakListDeferredEntry& PendingEntry : PendingEncryptedPakFiles)
+					{
+						if (PendingEntry.EncryptionKeyGuid == InGuid && PendingEntry.Filename == Entry.Filename)
+						{
+							PendingEntry.bMountRetryFailed = true;
+						}
+					}
 				}
 			}
 		}
@@ -7138,14 +7176,19 @@ void FDefaultPakPlatformFile::RegisterEncryptionKey(const FGuid& InGuid, const F
 			}
 		}
 
-		PendingEncryptedPakFiles.RemoveAll([InGuid](const FPakListDeferredEntry& Entry) { return Entry.EncryptionKeyGuid == InGuid; });
+		int32 NumPending = 0;
+		{
+			UE::TScopeLock ScopedLock(PakListCritical);
+			PendingEncryptedPakFiles.RemoveAll([InGuid](const FPakListDeferredEntry& Entry) { return Entry.EncryptionKeyGuid == InGuid; });
+			NumPending = PendingEncryptedPakFiles.Num();
+		}
 
 		{
 			LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
 			OptimizeMemoryUsageForMountedPaks();
 		}
 
-		UE_LOGF(LogPakFile, Log, "Registered encryption key '%ls': %d pak files mounted, %d remain pending", *InGuid.ToString(), NumMounted, PendingEncryptedPakFiles.Num());
+		UE_LOGF(LogPakFile, Log, "Registered encryption key '%ls': %d pak files mounted, %d remain pending", *InGuid.ToString(), NumMounted, NumPending);
 	}
 }
 

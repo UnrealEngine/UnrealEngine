@@ -81,6 +81,7 @@ namespace UE::PakFile::Private
 	template<bool bInAllowDuplicateKeys = false>
 	struct FPakEntryFilenameSetKeyFuncs;
 }
+namespace UE::PakFile { class FPakDebugInfoProvider; }
 namespace UE::IoStore { class IFileIoDispatcherBackend; }
 struct FIoContainerHeader;
 
@@ -2370,6 +2371,8 @@ class FDefaultPakPlatformFile
 		int32 PakchunkIndex;
 		FPakMountOptions MountOptions;
 		bool bLoadIndex = true;
+		/** Set when RegisterEncryptionKey had the key but could not mount the entry. */
+		bool bMountRetryFailed = false;
 	};
 	
 	/** Wrapped file */
@@ -2380,7 +2383,7 @@ class FDefaultPakPlatformFile
 	TArray<FPakListDeferredEntry> PendingEncryptedPakFiles;
 	/** True if this we're using signed content. */
 	bool bSigned;
-	/** Synchronization object for accessing the list of currently mounted pak files. */
+	/** Synchronization object for accessing PakFiles and PendingEncryptedPakFiles. */
 	mutable FTransactionallySafeCriticalSection PakListCritical;
 	TSharedPtr<UE::IoStore::IFileIoDispatcherBackend> IoDispatcherFileBackend;
 	TSharedPtr<FFilePackageStoreBackend> PackageStoreBackend;
@@ -2982,6 +2985,12 @@ public:
 	// END Console commands
 	
 private:
+	/** Only the debug provider reads the pending list, so it can't become a public API by accident. */
+	friend class UE::PakFile::FPakDebugInfoProvider;
+
+	/** bMountsContainer is false when Mount will skip the IoStore container next to the pak. */
+	void ForEachPendingEncryptedPak(TFunctionRef<void(const FPakListDeferredEntry& Entry, bool bMountsContainer)> Callback) const;
+
 	bool IterateDirectoryInternal(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor, bool bRecursive);
 	bool IterateDirectoryInPakFiles(const TCHAR* Directory,
 		UE::PakFile::Private::FPakFileDirectoryVisitorBase& Visitor, bool bRecursive,

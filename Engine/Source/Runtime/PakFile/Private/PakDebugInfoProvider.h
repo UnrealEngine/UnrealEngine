@@ -6,15 +6,15 @@
 
 #if UE_WITH_IODISPATCHER_DEBUG_INFO
 
-class FPakPlatformFile;
+class FDefaultPakPlatformFile;
 
 namespace UE::PakFile
 {
 
 /** Registers a UE::IoDispatcherDebug::IIoDispatcherDebugInfoProvider that reports PakPlatformFile. */
-void RegisterDebugProvider(FPakPlatformFile& PakPlatformFile);
+void RegisterDebugProvider(FDefaultPakPlatformFile& PakPlatformFile);
 
-void UnregisterDebugProvider(FPakPlatformFile& PakPlatformFile);
+void UnregisterDebugProvider(FDefaultPakPlatformFile& PakPlatformFile);
 
 } // namespace UE::PakFile
 
