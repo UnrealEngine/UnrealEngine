@@ -26,7 +26,7 @@ UMassCapsuleTransformToMassTranslator::UMassCapsuleTransformToMassTranslator()
 void UMassCapsuleTransformToMassTranslator::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	AddRequiredTagsToQuery(EntityQuery);
-	EntityQuery.AddRequirement<FCapsuleComponentWrapperFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FCapsuleComponentWrapperFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
 }
 
@@ -34,13 +34,15 @@ void UMassCapsuleTransformToMassTranslator::Execute(FMassEntityManager& EntityMa
 {
 	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 		{
-			const TConstArrayView<FCapsuleComponentWrapperFragment> CapsuleComponentList = Context.GetFragmentView<FCapsuleComponentWrapperFragment>();
+			const TArrayView<FCapsuleComponentWrapperFragment> CapsuleComponentList = Context.GetMutableFragmentView<FCapsuleComponentWrapperFragment>();
 			const TArrayView<FTransformFragment> LocationList = Context.GetMutableFragmentView<FTransformFragment>();
 			for (int i = 0; i < CapsuleComponentList.Num(); ++i)
 			{
 				if (const UCapsuleComponent* CapsuleComp = CapsuleComponentList[i].Component.Get())
 				{
 					LocationList[i].GetMutableTransform() = CapsuleComp->GetComponentTransform();
+					// The scale can be negative, e.g. mirrored, but the capsule's extent isn't.
+					CapsuleComponentList[i].ScaledHalfHeight = FMath::Abs(CapsuleComp->GetScaledCapsuleHalfHeight());
 				}
 			}
 		});

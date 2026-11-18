@@ -28,6 +28,8 @@ namespace UnrealBuildTool.Rules
 					"MassAIBehavior",
 					"MassCommon",
 					"MassNavigation",
+					"MassNavMeshNavigation",
+					"NavCorridor",
 					"MassAIReplication",
 					"MassSmartObjects",
 					"MassSpawner",

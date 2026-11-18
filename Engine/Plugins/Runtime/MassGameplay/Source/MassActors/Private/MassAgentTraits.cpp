@@ -56,6 +56,7 @@ void UMassAgentCapsuleCollisionSyncTrait::BuildTemplate(FMassEntityTemplateBuild
 			{
 				FCapsuleComponentWrapperFragment& CapsuleFragment = EntityView.GetFragmentData<FCapsuleComponentWrapperFragment>();
 				CapsuleFragment.Component = CapsuleComponent;
+				CapsuleFragment.ScaledHalfHeight = FMath::Abs(CapsuleComponent->GetScaledCapsuleHalfHeight());
 
 				FAgentRadiusFragment& RadiusFragment = EntityView.GetFragmentData<FAgentRadiusFragment>();
 				RadiusFragment.Radius = CapsuleComponent->GetScaledCapsuleRadius();

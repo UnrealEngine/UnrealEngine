@@ -27,6 +27,12 @@ namespace UnrealBuildTool.Rules
 					"NavigationSystem"
 				}
 			);
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"MassActors"
+				}
+			);
 		}
 	}
 }
