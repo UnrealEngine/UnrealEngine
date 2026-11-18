@@ -105,9 +105,12 @@ private:
 	FShaderResourceViewRHIRef TangentsSRV;
 	FShaderResourceViewRHIRef ColorsSRV;
 	
-	FRDGBufferSRV* PositionBufferSRV = nullptr;
-	FRDGBufferSRV* TangentBufferSRV = nullptr;
-	FRDGBufferSRV* ColorBufferSRV = nullptr;
+	FRDGBufferSRV* DeformedPositionBufferSRV = nullptr;
+	FRDGBufferSRV* DeformedTangentBufferSRV = nullptr;
+	FRDGBufferSRV* DeformedColorBufferSRV = nullptr;
+	FRDGBufferSRV* WhitePositionBufferSRV = nullptr;
+	FRDGBufferSRV* WhiteTangentBufferSRV = nullptr;
+	FRDGBufferSRV* WhiteColorBufferSRV = nullptr;
 };
 
 #undef UE_API

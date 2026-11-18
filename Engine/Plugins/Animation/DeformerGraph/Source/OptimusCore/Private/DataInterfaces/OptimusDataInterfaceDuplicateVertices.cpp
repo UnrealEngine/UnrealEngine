@@ -204,7 +204,8 @@ void FOptimusDuplicateVerticesDataProviderProxy::GatherDispatchData(FDispatchDat
 
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.NumVertices = LodRenderData->GetNumVertices();
-		Parameters.NumDuplicateVertices = bValidDuplicateIndices ? RenderSection.DuplicatedVerticesBuffer.DupVertData.Num() : 0; 
+		// The CPU copy is discarded after upload outside the editor, so count from the GPU buffer.
+		Parameters.NumDuplicateVertices = bValidDuplicateIndices ? RenderSection.DuplicatedVerticesBuffer.DuplicatedVerticesIndexBuffer.VertexBufferRHI->GetSize() / static_cast<uint32>(sizeof(uint32)) : 0;
 		Parameters.BaseVertexIndex = RenderSection.BaseVertexIndex;
 		Parameters.DuplicateVertexStartAndLength = bValidDuplicateIndices ? DuplicateVertexStartAndLengthSRV : NullSRVBinding;
 		Parameters.DuplicateVertices = bValidDuplicateIndices ? DuplicateVerticesSRV : NullSRVBinding;

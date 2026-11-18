@@ -230,10 +230,16 @@ public:
 	FName SkinWeightProfile = NAME_None;
 	
 	bool bEnableLayeredSkinning = true;
-	bool bIsLayeredSkinInitialized = false;
-	TSet<uint32> CachedWeightedBoneIndices;
-	TArray<int32> CachedBoundaryBoneIndex;
-	TArray<FTransform> CachedLayerSpaceInitialBoneTransform; 
+
+	struct FLayeredSkinLODCache
+	{
+		TSet<uint32> WeightedBoneIndices;
+		TArray<int32> BoundaryBoneIndex;
+		TArray<FTransform> LayerSpaceInitialBoneTransform;
+	};
+
+	/** Indexed by LOD, built the first time the LOD is used with the current skin weight profile. */
+	TArray<TOptional<FLayeredSkinLODCache>> LayeredSkinLODCaches;
 	
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
@@ -244,7 +250,8 @@ public:
 		USkeletalMeshComponent* InSkeletalMesh
 	);
 
-	void ComputeBoneTransformsForLayeredSkinning(TArray<FTransform>& OutBoneTransforms, FSkeletalMeshLODRenderData const& InLodRenderData, const FReferenceSkeleton& InRefSkeleton);
+	/** Returns false when the transforms can't be computed: the LOD's skin weights have no CPU data, or no pose matches the skeleton. */
+	bool ComputeBoneTransformsForLayeredSkinning(TArray<FTransform>& OutBoneTransforms, int32 InLodIndex, FSkeletalMeshLODRenderData const& InLodRenderData, const FReferenceSkeleton& InRefSkeleton);
 private:
 	TWeakObjectPtr<UOptimusDeformerInstance> WeakDeformerInstance;
 

@@ -601,30 +601,37 @@ void UOptimusAdvancedSkeletonDataProvider::Init(const UOptimusAdvancedSkeletonDa
 	Optimus::RequestSkinWeightProfileForDeformer(InSkeletalMesh, SkinWeightProfile);
 }
 
-void UOptimusAdvancedSkeletonDataProvider::ComputeBoneTransformsForLayeredSkinning(
+bool UOptimusAdvancedSkeletonDataProvider::ComputeBoneTransformsForLayeredSkinning(
 	TArray<FTransform>& OutBoneTransforms,
+	int32 InLodIndex,
 	FSkeletalMeshLODRenderData const& InLodRenderData, 
 	const FReferenceSkeleton& InRefSkeleton)
 {
-	if (!bIsLayeredSkinInitialized)
+	if (!LayeredSkinLODCaches.IsValidIndex(InLodIndex))
 	{
-		bIsLayeredSkinInitialized = true;
+		LayeredSkinLODCaches.SetNum(InLodIndex + 1);
+	}
 
-		CachedWeightedBoneIndices.Reset();
-		CachedBoundaryBoneIndex.Reset();
-		CachedLayerSpaceInitialBoneTransform.Reset();
-		
-		const TArray<FTransform>& InitialBoneSpaceTransforms = InRefSkeleton.GetRefBonePose();
-		
-		// 1. Look for all bones with non-zero weights in this skin weight profile
-		CachedWeightedBoneIndices.Reserve(InRefSkeleton.GetNum());
-		
+	const TArray<FTransform>& InitialBoneSpaceTransforms = InRefSkeleton.GetRefBonePose();
+
+	if (!LayeredSkinLODCaches[InLodIndex].IsSet())
+	{
 		FSkinWeightVertexBuffer const* WeightBuffer = InLodRenderData.GetSkinWeightVertexBuffer();
 		if (InLodRenderData.SkinWeightProfilesData.ContainsProfile(SkinWeightProfile))
 		{
 			const FSkinWeightProfileStack ProfileStack{SkinWeightProfile};
 			WeightBuffer = InLodRenderData.SkinWeightProfilesData.GetOverrideBuffer(ProfileStack);
 		}
+
+		if (!WeightBuffer->GetNeedsCPUAccess())
+		{
+			return false;
+		}
+
+		FLayeredSkinLODCache& Cache = LayeredSkinLODCaches[InLodIndex].Emplace();
+		
+		// 1. Look for all bones with non-zero weights in this skin weight profile
+		Cache.WeightedBoneIndices.Reserve(InRefSkeleton.GetNum());
 
 		for (uint32 VertexIndex = 0; VertexIndex < WeightBuffer->GetNumVertices(); VertexIndex++)
 		{
@@ -643,7 +650,7 @@ void UOptimusAdvancedSkeletonDataProvider::ComputeBoneTransformsForLayeredSkinni
 				{
 					int32 SectionBoneIndex = WeightBuffer->GetBoneIndex(VertexIndex, InfluenceIndex);
 					int32 FinalBoneIndex = InLodRenderData.RenderSections[SectionIndex].BoneMap[SectionBoneIndex];
-					CachedWeightedBoneIndices.Add(FinalBoneIndex);
+					Cache.WeightedBoneIndices.Add(FinalBoneIndex);
 				}
 			}
 		}
@@ -652,71 +659,93 @@ void UOptimusAdvancedSkeletonDataProvider::ComputeBoneTransformsForLayeredSkinni
 		// Boundary bone is defined as any bone that is weighted and none of its parents(except root) are weighted,
 		// "sitting at the boundary of weighted and unweighted"
 		// E.g. If a bone is weighted, its parent is not weighted, but its grand parent is weighted, the grand parent is a boundary bone candidate
-		CachedBoundaryBoneIndex.Init(INDEX_NONE, InRefSkeleton.GetNum());
+		Cache.BoundaryBoneIndex.Init(INDEX_NONE, InRefSkeleton.GetNum());
 		for (int32 BoneIndex = 1; BoneIndex < InRefSkeleton.GetNum(); BoneIndex++)
 		{
 			
 			int32 ParentIndex = InRefSkeleton.GetParentIndex(BoneIndex);
 
-			if (CachedBoundaryBoneIndex[ParentIndex] == INDEX_NONE)
+			if (Cache.BoundaryBoneIndex[ParentIndex] == INDEX_NONE)
 			{
-				if (CachedWeightedBoneIndices.Contains(BoneIndex))
+				if (Cache.WeightedBoneIndices.Contains(BoneIndex))
 				{
 					// This must be the first weighted bone we have encountered that has no weighted parents
-					CachedBoundaryBoneIndex[BoneIndex] = BoneIndex;
+					Cache.BoundaryBoneIndex[BoneIndex] = BoneIndex;
 				}
 			}
 			else
 			{
 				// Child always inherit boundary bone from parent
-				CachedBoundaryBoneIndex[BoneIndex] = CachedBoundaryBoneIndex[ParentIndex];
+				Cache.BoundaryBoneIndex[BoneIndex] = Cache.BoundaryBoneIndex[ParentIndex];
 			}
 		}
 
 		// 3. For all children of the boundary bone, compute their initial layer space transform (rooted at the parent of the boundary)
-		CachedLayerSpaceInitialBoneTransform.AddDefaulted(InRefSkeleton.GetNum());
+		Cache.LayerSpaceInitialBoneTransform.AddDefaulted(InRefSkeleton.GetNum());
 		for (int32 BoneIndex = 1; BoneIndex < InRefSkeleton.GetNum(); BoneIndex++)
 		{
-			if (CachedBoundaryBoneIndex[BoneIndex] != INDEX_NONE)
+			if (Cache.BoundaryBoneIndex[BoneIndex] != INDEX_NONE)
 			{
 				int32 ParentIndex = InRefSkeleton.GetParentIndex(BoneIndex);
 
-				if (CachedBoundaryBoneIndex[ParentIndex] == INDEX_NONE)
+				if (Cache.BoundaryBoneIndex[ParentIndex] == INDEX_NONE)
 				{
-					CachedLayerSpaceInitialBoneTransform[BoneIndex] = InitialBoneSpaceTransforms[BoneIndex];		
+					Cache.LayerSpaceInitialBoneTransform[BoneIndex] = InitialBoneSpaceTransforms[BoneIndex];		
 				}
 				else
 				{
 					// Accumulate Ref bone space transforms
-					CachedLayerSpaceInitialBoneTransform[BoneIndex] = InitialBoneSpaceTransforms[BoneIndex] * CachedLayerSpaceInitialBoneTransform[ParentIndex];
+					Cache.LayerSpaceInitialBoneTransform[BoneIndex] = InitialBoneSpaceTransforms[BoneIndex] * Cache.LayerSpaceInitialBoneTransform[ParentIndex];
 				}
 				
 			}
 		}
 	}
 	
+	// A leader pose follower allocates no transforms of its own.
 	const TArray<FTransform>& CurrentComponentSpaceBoneMatrix = SkeletalMesh->GetComponentSpaceTransforms();
+	if (CurrentComponentSpaceBoneMatrix.Num() != InRefSkeleton.GetNum())
+	{
+		return false;
+	}
 
 	// 4. InverseBindMatrix for each weighted bone is:
 	// the inverse of (initial layer space transform * current global transform of parent of the layer boundary bone)
 	// and because we are looking at the current global of the boundary bone parent, this InverseBindMatrix can change every frame
 	TArray<FTransform> LayeredBoneMatrix;
 	LayeredBoneMatrix.AddDefaulted(InRefSkeleton.GetNum());
-	for (int32 BoneIndex : CachedWeightedBoneIndices)
+	const auto WriteLayeredBoneMatrices = [&LayeredBoneMatrix, &InRefSkeleton, &CurrentComponentSpaceBoneMatrix](const FLayeredSkinLODCache& Cache)
 	{
-		if (BoneIndex == 0)
+		for (int32 BoneIndex : Cache.WeightedBoneIndices)
 		{
-			// Root bone is where we dump all the weights, so ignore any root transform if we are doing layered skinning
-			LayeredBoneMatrix[BoneIndex] = FTransform::Identity;
-			continue;
-		}
+			if (BoneIndex == 0)
+			{
+				// Root bone is where we dump all the weights, so ignore any root transform if we are doing layered skinning
+				LayeredBoneMatrix[BoneIndex] = FTransform::Identity;
+				continue;
+			}
 
-		int32 BoundaryBoneParentIndex = InRefSkeleton.GetParentIndex(CachedBoundaryBoneIndex[BoneIndex]);
-		LayeredBoneMatrix[BoneIndex] =
-			(CachedLayerSpaceInitialBoneTransform[BoneIndex] * CurrentComponentSpaceBoneMatrix[BoundaryBoneParentIndex]).Inverse() * CurrentComponentSpaceBoneMatrix[BoneIndex];
+			int32 BoundaryBoneParentIndex = InRefSkeleton.GetParentIndex(Cache.BoundaryBoneIndex[BoneIndex]);
+			LayeredBoneMatrix[BoneIndex] =
+				(Cache.LayerSpaceInitialBoneTransform[BoneIndex] * CurrentComponentSpaceBoneMatrix[BoundaryBoneParentIndex]).Inverse() * CurrentComponentSpaceBoneMatrix[BoneIndex];
+		}
+	};
+
+	// The LOD the render thread skins with can differ from InLodIndex, so bones weighted only in another cached LOD keep their matrices.
+	// InLodIndex writes last: its bones always use its own boundaries, whatever LODs were cached before.
+	const FLayeredSkinLODCache& LodCache = LayeredSkinLODCaches[InLodIndex].GetValue();
+	for (const TOptional<FLayeredSkinLODCache>& Cache : LayeredSkinLODCaches)
+	{
+		if (Cache.IsSet() && &Cache.GetValue() != &LodCache)
+		{
+			WriteLayeredBoneMatrices(Cache.GetValue());
+		}
 	}
 
+	WriteLayeredBoneMatrices(LodCache);
+
 	OutBoneTransforms = MoveTemp(LayeredBoneMatrix);
+	return true;
 }
 
 FComputeDataProviderRenderProxy* UOptimusAdvancedSkeletonDataProvider::GetRenderProxy()
@@ -741,10 +770,7 @@ FComputeDataProviderRenderProxy* UOptimusAdvancedSkeletonDataProvider::GetRender
 				if (SkinWeightProfile != Value.GetValue())
 				{
 					SkinWeightProfile = Value.GetValue();
-					if (bEnableLayeredSkinning)
-					{
-						bIsLayeredSkinInitialized = false;
-					}
+					LayeredSkinLODCaches.Reset();
 				}
 			}
 		}
@@ -764,9 +790,9 @@ FComputeDataProviderRenderProxy* UOptimusAdvancedSkeletonDataProvider::GetRender
 			
 			TArray<FTransform> LayeredBoneMatrices;
 			
-			if (bEnableLayeredSkinning)
+			if (bEnableLayeredSkinning && !ComputeBoneTransformsForLayeredSkinning(LayeredBoneMatrices, LodIndex, LodRenderData, RefSkeleton))
 			{
-				ComputeBoneTransformsForLayeredSkinning(LayeredBoneMatrices, LodRenderData, RefSkeleton);
+				return Proxy;
 			}
 			
 			// Per-Bone Animation Attributes

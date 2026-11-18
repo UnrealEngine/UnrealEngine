@@ -127,6 +127,11 @@ namespace
 			BaseVertex += NumVertices;
 		}
 	}
+
+	bool HasAdjacency(TConstArrayView<TArray<uint32>> AdjacencyBufferPerLod, int32 LodIndex)
+	{
+		return AdjacencyBufferPerLod.IsValidIndex(LodIndex) && !AdjacencyBufferPerLod[LodIndex].IsEmpty();
+	}
 }
 
 
@@ -217,10 +222,22 @@ UComputeDataProvider* UOptimusConnectivityDataInterface::CreateDataProvider(TObj
 			FSkinnedMeshComponentHelper::GetSkeletalMeshRenderData(*Provider->SkinnedMesh->GetSkinnedMeshComponentInterface());
 		if (SkeletalMeshRenderData != nullptr)
 		{
-			Provider->AdjacencyBufferPerLod.SetNum(SkeletalMeshRenderData->NumInlinedLODs);
-			for (int32 LodIndex = 0; LodIndex < SkeletalMeshRenderData->NumInlinedLODs; ++LodIndex)
+			// Only resident LODs have index and position data; a LOD streamed in later has no adjacency and the graph falls back there.
+			const int32 NumLODs = SkeletalMeshRenderData->LODRenderData.Num();
+			Provider->AdjacencyBufferPerLod.SetNum(NumLODs);
+			const int32 FirstLODIdx = FMath::Max<int32>(SkeletalMeshRenderData->PendingFirstLODIdx, SkeletalMeshRenderData->CurrentFirstLODIdx);
+			for (int32 LodIndex = FirstLODIdx; LodIndex < NumLODs; ++LodIndex)
 			{
 				FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData->LODRenderData[LodIndex];
+
+				// Without CPU access the CPU copies are discarded after upload, so this LOD gets no adjacency.
+				const FRawStaticIndexBuffer16or32Interface* IndexBuffer = LodRenderData->MultiSizeIndexContainer.GetIndexBuffer();
+				const FPositionVertexBuffer& VertexBuffer = LodRenderData->StaticVertexBuffers.PositionVertexBuffer;
+				if (!IndexBuffer->GetNeedsCPUAccess() || !VertexBuffer.GetAllowCPUAccess())
+				{
+					continue;
+				}
+
 				BuildAdjacencyBuffer(*LodRenderData, UOptimusConnectivityDataInterface::MaxConnectedVertexCount, Provider->AdjacencyBufferPerLod[LodIndex]);
 			}
 		}
@@ -258,7 +275,7 @@ bool FOptimusConnectivityDataProviderProxy::IsValid(FValidationData const& InVal
 	}
 
 	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
-	if (!SkeletalMeshObject || AdjacencyBufferPerLod.Num() == 0)
+	if (!SkeletalMeshObject || !HasAdjacency(AdjacencyBufferPerLod, SkeletalMeshObject->GetLOD()))
 	{
 		return false;
 	}
@@ -269,7 +286,14 @@ bool FOptimusConnectivityDataProviderProxy::IsValid(FValidationData const& InVal
 void FOptimusConnectivityDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
 	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
-	const int32 LodIndex = SkeletalMeshObject->GetLOD();
+
+	// The graph allocates every provider, including ones no validated kernel reads.
+	const int32 LodIndex = SkeletalMeshObject ? SkeletalMeshObject->GetLOD() : INDEX_NONE;
+	if (!HasAdjacency(AdjacencyBufferPerLod, LodIndex))
+	{
+		return;
+	}
+
 	TArray<uint32> const& ConnectivityData = AdjacencyBufferPerLod[LodIndex];
 
 	// todo[CF]: Updating buffer every frame is obviously bad, but just getting things working initially.

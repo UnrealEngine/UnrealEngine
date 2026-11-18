@@ -366,6 +366,19 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 					FSkeletalMeshLODRenderData const& LocalLodRenderData = SkeletalMeshRenderData.LODRenderData[LODIndex];
 					
 					TArray<TArray<uint32>>& CachedBoneIsSelectedPerSectionRef = CachedBoneIsSelectedPerSectionPerLod.AddDefaulted_GetRef();
+					if (bUnifiedBoneMap)
+					{
+						// Merged meshes unify each LOD separately; a cooked-out LOD has no map of its own and uses the mesh's.
+						const TConstArrayView<FBoneIndexType> UnifiedBoneMap = LocalLodRenderData.HasUnifiedBoneMap() ? LocalLodRenderData.GetUnifiedBoneMap() : SkeletalMeshRenderData.GetUnifiedBoneMap();
+						TArray<uint32>& BoneIsSelectedRef = CachedBoneIsSelectedPerSectionRef.AddDefaulted_GetRef();
+						BoneIsSelectedRef.Reserve(UnifiedBoneMap.Num());
+						for (const FBoneIndexType FinalBoneIndex : UnifiedBoneMap)
+						{
+							BoneIsSelectedRef.Add(CachedSelectedBones.Contains(FinalBoneIndex));
+						}
+						continue;
+					}
+
 					for (int32 SectionIndex = 0; SectionIndex < LocalLodRenderData.RenderSections.Num(); ++SectionIndex)
 					{
 						TArray<uint32>& BoneIsSelectedRef = CachedBoneIsSelectedPerSectionRef.AddDefaulted_GetRef();
@@ -382,18 +395,6 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 								BoneIsSelectedRef[BoneIndex] = true;
 							}
 						}
-
-						// Only process first section when unified.
-						if (bUnifiedBoneMap)
-						{
-							break;
-						}
-					}
-
-					// Unified bone map is cross-LOD, so LOD 0 / Section 0 covers all bones. Break the LOD loop too.
-					if (bUnifiedBoneMap)
-					{
-						break;
 					}
 				}
 			}
@@ -473,7 +474,9 @@ bool FOptimusSkinWeightsAsVertexMaskDataProviderProxy::IsValid(FValidationData c
 		return false;
 	}
 
-	if (BoneIsSelectedPerSectionPerLod.IsEmpty())
+	const bool bUnifiedBoneMap = SkeletalMeshRenderData.HasUnifiedBoneMap();
+	const int32 NumSelectionSections = bUnifiedBoneMap ? 1 : LodRenderData->RenderSections.Num();
+	if (!BoneIsSelectedPerSectionPerLod.IsValidIndex(LodIndex) || BoneIsSelectedPerSectionPerLod[LodIndex].Num() < NumSelectionSections)
 	{
 		return false;
 	}
@@ -495,10 +498,9 @@ void FOptimusSkinWeightsAsVertexMaskDataProviderProxy::AllocateResources(FRDGBui
 
 	for (int32 InvocationIndex = 0 ; InvocationIndex < NumUniqueSections; InvocationIndex++)
 	{
-		const TArray<uint32>& BoneIsSelected = bUnifiedBoneMap ? BoneIsSelectedPerSectionPerLod[0][0] : BoneIsSelectedPerSectionPerLod[LodIndex][InvocationIndex];
+		const TArray<uint32>& BoneIsSelected = BoneIsSelectedPerSectionPerLod[LodIndex][InvocationIndex];
 
-		// When using unified bone map, the BoneIsSelected array was built from LOD 0's bone map.
-		// The current LOD may have a different bone count. Use the smaller of the two to avoid OOB.
+		// The selection was built from the game thread's render data; use the smaller count to avoid OOB if they differ.
 		int32 NumBones = FMath::Min(LodRenderData->RenderSections[InvocationIndex].BoneMap.Num(), BoneIsSelected.Num());
 
 		int32 Stride = sizeof(uint32);

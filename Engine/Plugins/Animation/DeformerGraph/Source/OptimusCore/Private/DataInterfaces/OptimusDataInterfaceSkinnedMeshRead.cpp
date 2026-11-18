@@ -228,7 +228,8 @@ void FOptimusSkinnedMeshReadDataProviderProxy::AllocateResources(FRDGBuilder& Gr
 	FRDGBuffer* DeformedPositionBuffer = (InputMask & static_cast<uint64>(ESkinnedMeshReadDataInterfaceInputSelectorMask::Position))
 		? FSkeletalMeshDeformerHelpers::GetAllocatedPositionBuffer(GraphBuilder, SkeletalMeshObject, LodIndex)
 		: nullptr;
-	PositionBufferSRV = GraphBuilder.CreateSRV(DeformedPositionBuffer ? DeformedPositionBuffer : White, PF_R32_FLOAT);
+	DeformedPositionBufferSRV = DeformedPositionBuffer ? GraphBuilder.CreateSRV(DeformedPositionBuffer, PF_R32_FLOAT) : nullptr;
+	WhitePositionBufferSRV = GraphBuilder.CreateSRV(White, PF_R32_FLOAT);
 
 	// OpenGL ES does not support writing to RGBA16_SNORM images, instead pack data into SINT in the shader
 	const EPixelFormat TangentsFormat = IsOpenGLPlatform(GMaxRHIShaderPlatform) ? PF_R16G16B16A16_SINT : PF_R16G16B16A16_SNORM;
@@ -237,12 +238,14 @@ void FOptimusSkinnedMeshReadDataProviderProxy::AllocateResources(FRDGBuilder& Gr
 		(InputMask & static_cast<uint64>(ESkinnedMeshReadDataInterfaceInputSelectorMask::TangentZ)))
 		? FSkeletalMeshDeformerHelpers::GetAllocatedTangentBuffer(GraphBuilder, SkeletalMeshObject, LodIndex)
 		: nullptr;
-	TangentBufferSRV = GraphBuilder.CreateSRV(DeformedTangentBuffer ? DeformedTangentBuffer : White, TangentsFormat);
+	DeformedTangentBufferSRV = DeformedTangentBuffer ? GraphBuilder.CreateSRV(DeformedTangentBuffer, TangentsFormat) : nullptr;
+	WhiteTangentBufferSRV = GraphBuilder.CreateSRV(White, TangentsFormat);
 
 	FRDGBuffer* DeformedColorBuffer = (InputMask & static_cast<uint64>(ESkinnedMeshReadDataInterfaceInputSelectorMask::Color))
 		? FSkeletalMeshDeformerHelpers::GetAllocatedColorBuffer(GraphBuilder, SkeletalMeshObject, LodIndex)
 		: nullptr;
-	ColorBufferSRV = GraphBuilder.CreateSRV(DeformedColorBuffer ? DeformedColorBuffer : White, PF_R8G8B8A8);
+	DeformedColorBufferSRV = DeformedColorBuffer ? GraphBuilder.CreateSRV(DeformedColorBuffer, PF_R8G8B8A8) : nullptr;
+	WhiteColorBufferSRV = GraphBuilder.CreateSRV(White, PF_R8G8B8A8);
 }
 
 void FOptimusSkinnedMeshReadDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
@@ -261,15 +264,23 @@ void FOptimusSkinnedMeshReadDataProviderProxy::GatherDispatchData(FDispatchData 
 
 	FRHIShaderResourceView* NullSRVBinding = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI.GetReference();
 
+	// Unreadable buffers bind white so RDG doesn't order this graph after a write it won't read.
+	const bool bIsDeformedPositionReadable = EnumHasAnyFlags(ReadableBuffers, EMeshDeformerOutputBuffer::SkinnedMeshPosition) && DeformedPositionBufferSRV != nullptr;
+	const bool bIsDeformedTangentReadable = EnumHasAnyFlags(ReadableBuffers, EMeshDeformerOutputBuffer::SkinnedMeshTangents) && DeformedTangentBufferSRV != nullptr;
+	const bool bIsDeformedColorReadable = EnumHasAnyFlags(ReadableBuffers, EMeshDeformerOutputBuffer::SkinnedMeshVertexColor);
+	FRDGBufferSRV* ReadPositionBufferSRV = bIsDeformedPositionReadable ? DeformedPositionBufferSRV : WhitePositionBufferSRV;
+	FRDGBufferSRV* ReadTangentBufferSRV = bIsDeformedTangentReadable ? DeformedTangentBufferSRV : WhiteTangentBufferSRV;
+	FRDGBufferSRV* ReadColorBufferSRV = (bIsDeformedColorReadable && DeformedColorBufferSRV != nullptr) ? DeformedColorBufferSRV : WhiteColorBufferSRV;
+
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.NumVertices = LodRenderData->GetNumVertices();
 
-		Parameters.PositionBufferSRV = PositionBufferSRV;
-		Parameters.TangentBufferSRV = TangentBufferSRV;
-		Parameters.ColorBufferSRV = ColorBufferSRV;
+		Parameters.PositionBufferSRV = ReadPositionBufferSRV;
+		Parameters.TangentBufferSRV = ReadTangentBufferSRV;
+		Parameters.ColorBufferSRV = ReadColorBufferSRV;
 		
 		FRHIShaderResourceView* MeshVertexBufferSRV = LodRenderData->StaticVertexBuffers.PositionVertexBuffer.GetSRV();
 		FRHIShaderResourceView* MeshTangentBufferSRV = TangentsSRV;
@@ -285,7 +296,9 @@ void FOptimusSkinnedMeshReadDataProviderProxy::GatherDispatchData(FDispatchData 
 		// See FGPUSkinPassthroughVertexFactory::UpdateUniformBuffer() and LocalVertexFactory.ush :: GetVertexFactoryIntermediates()
 		// Ideally we should be getting this value from the GPUBaseSkinVertexFactory but the need for
 		// section index make it tricky when we are doing unified dispatch
-		Parameters.ColorIndexMask = MeshColorBufferSRV != nullptr ? ~0u : 0;
+		// The mask follows the shader's branch: the deformed buffer when it's readable, else the static one.
+		const bool bHasColorBuffer = bIsDeformedColorReadable ? DeformedColorBufferSRV != nullptr : MeshColorBufferSRV != nullptr;
+		Parameters.ColorIndexMask = bHasColorBuffer ? ~0u : 0;
 
 		Parameters.ReadableOutputBuffers = static_cast<uint32>(ReadableBuffers);;
 	}

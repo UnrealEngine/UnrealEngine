@@ -624,7 +624,8 @@ void Optimus::RequestSkinWeightProfileForDeformer(USkeletalMeshComponent* InSkel
 
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	
-	for (int32 LODIndex = 0; LODIndex < SkeletalMeshRenderData.NumInlinedLODs; LODIndex++)
+	const int32 NumLODs = SkeletalMeshRenderData.LODRenderData.Num();
+	for (int32 LODIndex = 0; LODIndex < NumLODs; LODIndex++)
 	{
 		if (!InSkeletalMeshComponent->HasMeshDeformer(LODIndex))
 		{
