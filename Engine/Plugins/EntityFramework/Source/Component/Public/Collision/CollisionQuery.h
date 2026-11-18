@@ -6,6 +6,7 @@
 #include "SpatialMath/Vector3.h"
 #include "SpatialMath/Transform.h"
 #include "UObject/Interface.h"
+#include "UObject/ObjectKey.h"
 #include "MeshPartHandle.h"
 
 #include "SceneGraph.collision_hit.gen.h"
@@ -17,7 +18,9 @@
 #include "CollisionQuery.generated.h"
 
 class AActor;
+class IPhysicsProxyBase;
 class UActorEntitySubsystem;
+class UPrimitiveComponent;
 class USceneComponent;
 
 struct FActorInstanceHandle;
@@ -29,6 +32,8 @@ namespace Chaos
 
 namespace verse
 {
+	class FVersePhysicsScene;
+
 	struct overlap_hit
 	{
 		OVERLAP_HIT_BODY();
@@ -153,6 +158,92 @@ namespace verse
 		mesh_part_cache* MeshPartCache = nullptr;
 	};
 
+	// Identity of the far body of a collision across frames, by object identity so a destroyed target still
+	// matches its entry: what the hit reports, the component owning the body (a welded child's own
+	// component, which the reported Verse component cannot tell from its parent's), and for an actor body
+	// its proxy, since one primitive component owns a body per instance or bone. The proxy is an opaque id
+	// here and is never dereferenced; it is null for a Verse body.
+	// TODO: Multi-body actors are not supported yet. Each body is tracked on its own, so several bodies of
+	// one actor mapped to one entity give enters with identical handles and an exit when the first body
+	// leaves. Key on the reported object plus handle and keep the set of bodies behind it.
+	struct FCollisionTargetId
+	{
+		TObjectKey<UObject> Object;
+		TObjectKey<UObject> BodyOwner;
+		const IPhysicsProxyBase* BodyProxy = nullptr;
+
+		friend bool operator==(const FCollisionTargetId& L, const FCollisionTargetId& R)
+		{
+			return (L.Object == R.Object) && (L.BodyOwner == R.BodyOwner) && (L.BodyProxy == R.BodyProxy);
+		}
+
+		friend uint32 GetTypeHash(const FCollisionTargetId& Id)
+		{
+			return HashCombine(HashCombine(GetTypeHash(Id.Object), GetTypeHash(Id.BodyOwner)), PointerHash(Id.BodyProxy));
+		}
+	};
+
+	// The far end of a physics-engine collision, resolved from its proxy for this frame. A Verse body sets
+	// Component. An actor body sets PrimitiveComponent, and Component too when the query convertor maps the
+	// actor to an entity. Neither is set for a body nothing here can name.
+	struct FCollisionTarget
+	{
+		component* Component = nullptr;
+		UPrimitiveComponent* PrimitiveComponent = nullptr;
+
+		// The actor body's proxy, for identity only. Null for a Verse body.
+		const IPhysicsProxyBase* BodyProxy = nullptr;
+
+		bool IsSet() const
+		{
+			return (Component != nullptr) || (PrimitiveComponent != nullptr);
+		}
+
+		// What the hit reports.
+		COMPONENT_API UObject* GetReportedObject() const;
+
+		// The component owning the body: the primitive component for an actor, else the Verse component.
+		COMPONENT_API UObject* GetBodyOwner() const;
+
+		// What tracking is keyed on.
+		COMPONENT_API FCollisionTargetId GetId() const;
+	};
+
+	// Resolves the far end of a collision. A body the Verse scene owns resolves to its component; any other
+	// body to the primitive component owning the body the engine scene maps its proxy and shape to, which
+	// for a welded or instanced body is the child or instance that was hit.
+	COMPONENT_API FCollisionTarget ResolveCollisionTarget(const FVersePhysicsScene& PhysicsScene, const IPhysicsProxyBase* TargetProxy, int32 TargetShapeIndex);
+
+	// True while the component's body is in the scene and asleep. False for a component without a body.
+	COMPONENT_API bool IsComponentBodySleeping(component* Component);
+
+	// Same for the far body of a collision, which may be an actor's. False once the body is gone.
+	COMPONENT_API bool IsCollisionTargetBodySleeping(const FVersePhysicsScene& PhysicsScene, const IPhysicsProxyBase* TargetProxy);
+
+	// Whether the far body of a tracked collision is still the target recorded for it: the recorded objects
+	// are alive, and the body's owner still owns or is welded to the proxy. False once the body is gone, a
+	// welded child was unwelded, or the proxy address now belongs to another body. Neither check
+	// dereferences a proxy the registries do not know.
+	COMPONENT_API bool IsCollisionTargetUnchanged(const FVersePhysicsScene& PhysicsScene, const IPhysicsProxyBase* TargetProxy, const FCollisionTargetId& RecordedTarget);
+
+	// Keys a tracked collision on its far body plus what the hit reports for it. Two actors with no entity
+	// both report an all-unset handle, so the handle alone could not tell them apart.
+	struct FCollisionTargetKey
+	{
+		FCollisionTargetId Target;
+		mesh_part_handle_data TargetMeshPartHandleData;
+
+		friend bool operator==(const FCollisionTargetKey& L, const FCollisionTargetKey& R)
+		{
+			return (L.Target == R.Target) && MeshPartHandleDataIdentityEquals(L.TargetMeshPartHandleData, R.TargetMeshPartHandleData);
+		}
+
+		friend uint32 GetTypeHash(const FCollisionTargetKey& Key)
+		{
+			return HashCombine(GetTypeHash(Key.Target), GetMeshPartHandleDataIdentityHash(Key.TargetMeshPartHandleData));
+		}
+	};
+
 	// One hit per resolved target mesh_part, or one with the part unset. Either end may be a non-mesh
 	// component, so its mesh fields are unset. Nothing is returned for a target with no component or entity.
 	// A null source is anchored on the simulation entity (FromFCollidingData returns nothing instead).
@@ -173,9 +264,12 @@ namespace verse
 		const FTransform SourceStartTransform,
 		ICollisionQueryActorConvertor* QueryConvertor,
 		const FHitPlaceholders& Placeholders);
+	// Target is the resolved far end; an actor target with no entity yields one hit whose target handle is
+	// all unset. Nothing is returned for an unset target or a source with no entity.
 	COMPONENT_API TArray<collision_hit, TInlineAllocator<2>> FromFCollidingData(
 		const Chaos::FCollidingData& Hit,
 		bool bSwapOrder,
+		const FCollisionTarget& Target,
 		const FHitPlaceholders& Placeholders,
 		mesh_part* SourceMeshPart = nullptr,
 		TArray<mesh_part_handle_data, TInlineAllocator<2>>* OutTargetMeshPartHandleData = nullptr);
@@ -183,12 +277,12 @@ namespace verse
 	// The entity an overlap result names, for callers that want the target but not a hit.
 	COMPONENT_API entity* ResolveOverlapTargetEntity(const FOverlapResult& Hit, ICollisionQueryActorConvertor* QueryConvertor);
 
-	// Builds the collision_hit for an ended collision from the target data recorded on enter.
-	// TargetComponent is only used for a liveness check. Unset when either end is gone or the Verse call fails.
+	// Builds the collision_hit for an ended collision from the target recorded on enter. An entity target
+	// and everything its handle names must still be alive; an actor target with no entity is reported even
+	// once destroyed, since the hit names nothing of it. Unset when a check or the Verse call fails.
 	COMPONENT_API TOptional<collision_hit> MakeCollisionExitHit(
 		component* SourceComponent,
-		component* TargetComponent,
-		const mesh_part_handle_data& TargetMeshPartHandleData,
+		const FCollisionTargetKey& Target,
 		const FHitPlaceholders& Placeholders,
 		mesh_part* SourceMeshPart = nullptr);
 }

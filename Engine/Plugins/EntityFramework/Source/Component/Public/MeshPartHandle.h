@@ -26,8 +26,31 @@ namespace verse
 		MESH_PART_CACHE_DEF();
 	};
 
-	// Keys hit tracking on the entity/mesh_component/mesh_part of one end of a hit, since native code
-	// can't read a built mesh_part_handle back.
+	namespace MeshPartHandleDataPrivate
+	{
+		template <typename T>
+		const T* GetObject(const TOptional<TNonNullPtr<T>>& Optional)
+		{
+			return Optional.IsSet() ? Optional.GetValue().Get() : nullptr;
+		}
+	}
+
+	// Identity of the entity/mesh_component/mesh_part one end of a hit names. Hit tracking keys on this,
+	// since native code can't read a built mesh_part_handle back.
+	inline bool MeshPartHandleDataIdentityEquals(const mesh_part_handle_data& A, const mesh_part_handle_data& B)
+	{
+		using namespace MeshPartHandleDataPrivate;
+		return GetObject(A.Entity) == GetObject(B.Entity)
+			&& GetObject(A.MeshComponent) == GetObject(B.MeshComponent)
+			&& GetObject(A.MeshPart) == GetObject(B.MeshPart);
+	}
+
+	inline uint32 GetMeshPartHandleDataIdentityHash(const mesh_part_handle_data& Key)
+	{
+		using namespace MeshPartHandleDataPrivate;
+		return HashCombine(HashCombine(PointerHash(GetObject(Key.Entity)), PointerHash(GetObject(Key.MeshComponent))), PointerHash(GetObject(Key.MeshPart)));
+	}
+
 	template <typename ValueType>
 	struct TMeshPartHandleDataIdentityKeyFuncs : TDefaultMapKeyFuncs<verse::mesh_part_handle_data, ValueType, false>
 	{
@@ -35,28 +58,12 @@ namespace verse
 
 		static bool Matches(KeyInitType A, KeyInitType B)
 		{
-			return GetEntity(A) == GetEntity(B) && GetMeshComponent(A) == GetMeshComponent(B) && GetMeshPart(A) == GetMeshPart(B);
+			return MeshPartHandleDataIdentityEquals(A, B);
 		}
 
 		static uint32 GetKeyHash(KeyInitType Key)
 		{
-			return HashCombine(HashCombine(PointerHash(GetEntity(Key)), PointerHash(GetMeshComponent(Key))), PointerHash(GetMeshPart(Key)));
-		}
-
-	private:
-		static const verse::entity* GetEntity(KeyInitType Key)
-		{
-			return Key.Entity.IsSet() ? Key.Entity.GetValue().Get() : nullptr;
-		}
-
-		static const verse::mesh_component* GetMeshComponent(KeyInitType Key)
-		{
-			return Key.MeshComponent.IsSet() ? Key.MeshComponent.GetValue().Get() : nullptr;
-		}
-
-		static const verse::mesh_part* GetMeshPart(KeyInitType Key)
-		{
-			return Key.MeshPart.IsSet() ? Key.MeshPart.GetValue().Get() : nullptr;
+			return GetMeshPartHandleDataIdentityHash(Key);
 		}
 	};
 }

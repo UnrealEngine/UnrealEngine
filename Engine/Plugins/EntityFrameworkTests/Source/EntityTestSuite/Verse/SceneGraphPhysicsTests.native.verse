@@ -133,6 +133,7 @@ TestPhysicsHook<epic_internal> := module:
         Test_FindOverlapHits_DynamicMeshParts_Multiple
         Test_FindOverlapHits_DynamicMeshPart_AfterRemoval
         Test_CollisionEventsStopAfterRemoveFromParent
+        Test_CollisionEvents_ActorTarget
         Test_FindSweepHits_DynamicMeshParts
         Test_SetLinearVelocity_NonFinite
         Test_SetAngularVelocity_NonFinite
@@ -236,6 +237,7 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_FindOverlapHits_DynamicMeshParts_Multiple => "Test_FindOverlapHits_DynamicMeshParts_Multiple"
             physics_test.Test_FindOverlapHits_DynamicMeshPart_AfterRemoval => "Test_FindOverlapHits_DynamicMeshPart_AfterRemoval"
             physics_test.Test_CollisionEventsStopAfterRemoveFromParent => "Test_CollisionEventsStopAfterRemoveFromParent"
+            physics_test.Test_CollisionEvents_ActorTarget => "Test_CollisionEvents_ActorTarget"
             physics_test.Test_FindSweepHits_DynamicMeshParts => "Test_FindSweepHits_DynamicMeshParts"
             physics_test.Test_SetLinearVelocity_NonFinite => "Test_SetLinearVelocity_NonFinite"
             physics_test.Test_SetAngularVelocity_NonFinite => "Test_SetAngularVelocity_NonFinite"
@@ -772,6 +774,8 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_FindOverlapHits_DynamicMeshPart_AfterRemoval()
                 physics_test.Test_CollisionEventsStopAfterRemoveFromParent =>
                     set Result = Test_CollisionEventsStopAfterRemoveFromParent()
+                physics_test.Test_CollisionEvents_ActorTarget =>
+                    set Result = Test_CollisionEvents_ActorTarget()
                 physics_test.Test_FindSweepHits_DynamicMeshParts =>
                     set Result = Test_FindSweepHits_DynamicMeshParts()
                 physics_test.Test_SetLinearVelocity_NonFinite =>
@@ -3990,6 +3994,87 @@ TestPhysicsHook<epic_internal> := module:
                     if (Entry.Hit.SourceMeshHandle.GetMeshPart[]):
                         return Fail("A mesh_component collision event reported a source mesh_part; it must be unset")
                 return Succeed(?AdditionalInfo := "Checked {HitsHistoryEnteredExited.Length} collision event(s)")
+            return Fail("Failed to find simulation entity")
+
+        # UE-382969: a contact with an actor that fronts no entity still reports a collision_hit, with a
+        # target handle that names nothing. The spec spawns two static mesh cubes at LocationOffset and
+        # LocationOffset + Left 160, so a sphere dropped between them wedges against both: two enters, on the
+        # mesh_part and the mesh_component event paths, and two exits once it is teleported away. Two
+        # actors with identical handles must still be tracked apart.
+        # The mesh_part path is counted per callback: each is one (target, part) transition, and its hit
+        # count is one per contact point, which exceeds one when a dispatch merges physics steps. The
+        # mesh_component path signals one hit per far object per frame, so it is counted per hit.
+        var ActorTarget_PartBegins<private>:int = 0
+        var ActorTarget_PartEnds<private>:int = 0
+        var ActorTarget_ComponentBeginHits<private>:int = 0
+        var ActorTarget_ComponentEndHits<private>:int = 0
+        var ActorTarget_Failure<private>:string = ""
+        @experimental
+        ActorTarget_CheckHit<private>(Hit:collision_hit, ExpectContacts:logic):void =
+            if (not Hit.SourceMeshHandle.GetEntity[]) then set ActorTarget_Failure = "A hit's source handle named no entity"
+            if (Hit.TargetMeshHandle.GetEntity[]) then set ActorTarget_Failure = "An actor hit's target handle named an entity"
+            if (Hit.TargetMeshHandle.GetComponent[]) then set ActorTarget_Failure = "An actor hit's target handle named a mesh_component"
+            if (Hit.TargetMeshHandle.GetMeshPart[]) then set ActorTarget_Failure = "An actor hit's target handle named a mesh_part"
+            if (ExpectContacts? and Hit.ContactPoints.Length = 0) then set ActorTarget_Failure = "An enter hit had no contact points"
+        @experimental
+        ActorTarget_OnPartBegin<private>(Hits:generator(collision_hit)):void =
+            set ActorTarget_PartBegins += 1
+            for (Hit : Hits):
+                ActorTarget_CheckHit(Hit, true)
+        @experimental
+        ActorTarget_OnPartEnd<private>(Hits:generator(collision_hit)):void =
+            set ActorTarget_PartEnds += 1
+            for (Hit : Hits):
+                ActorTarget_CheckHit(Hit, false)
+        @experimental
+        ActorTarget_OnComponentBegin<private>(Hits:generator(collision_hit)):void =
+            for (Hit : Hits):
+                set ActorTarget_ComponentBeginHits += 1
+                ActorTarget_CheckHit(Hit, true)
+        @experimental
+        ActorTarget_OnComponentEnd<private>(Hits:generator(collision_hit)):void =
+            for (Hit : Hits):
+                set ActorTarget_ComponentEndHits += 1
+                ActorTarget_CheckHit(Hit, false)
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_CollisionEvents_ActorTarget<epic_internal>()<suspends>:test_physics_result =
+            set ActorTarget_PartBegins = 0
+            set ActorTarget_PartEnds = 0
+            set ActorTarget_ComponentBeginHits = 0
+            set ActorTarget_ComponentEndHits = 0
+            set ActorTarget_Failure = ""
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # The cubes' facing sides are at Left 50 and Left 110; the sphere (radius 50) cannot fall through.
+                SphereMesh := Init_Sphere(Sim, vector3{Left:=80.0, Up:=120.0} + LocationOffset)
+                # has_collision reports an exit when its body sleeps, which a resting sphere soon would.
+                SphereMesh.Body.SetSleepType(ue_phys_sleep_type.NeverSleep)
+                set TestEventListeners += array{ SphereMesh.Body.GetBeginCollisionEvent().Subscribe(ActorTarget_OnPartBegin) }
+                set TestEventListeners += array{ SphereMesh.Body.GetEndCollisionEvent().Subscribe(ActorTarget_OnPartEnd) }
+                set TestEventListeners += array{ SphereMesh.CollisionEnteredEvent.Subscribe(ActorTarget_OnComponentBegin) }
+                set TestEventListeners += array{ SphereMesh.CollisionExitedEvent.Subscribe(ActorTarget_OnComponentEnd) }
+                SphereMesh.Body.SetDynamic(true)
+                block:
+                    if (SphereMeshDyn := has_dynamics[SphereMesh.Body]):
+                        Cond := cond_rest_timeout:
+                            Dyn := SphereMeshDyn
+                            Timeout := 5.0
+                        AtRest:logic = Cond.Await()
+                        if (not AtRest?) then return Fail("The sphere never came to rest between the cubes")
+                    else:
+                        return Fail("SphereMesh.Body not has_dynamics.")
+                if (ActorTarget_Failure <> "") then return Fail(ActorTarget_Failure)
+                # Bounces add enter/exit pairs, so the live contact count is compared rather than the totals.
+                if (ActorTarget_PartBegins - ActorTarget_PartEnds <> 2) then return Fail("Expected the mesh_part to be touching both cubes, got {ActorTarget_PartBegins} enters and {ActorTarget_PartEnds} exits")
+                if (ActorTarget_ComponentBeginHits - ActorTarget_ComponentEndHits <> 2) then return Fail("Expected the mesh_component to be touching both cubes, got {ActorTarget_ComponentBeginHits} enters and {ActorTarget_ComponentEndHits} exits")
+                SphereMesh.Entity.SetLocalTransform(transform{Translation := vector3{Left:=100000.0, Up:=100000.0, Forward:=100000.0} + LocationOffset})
+                Sleep(0.5)
+                if (ActorTarget_Failure <> "") then return Fail(ActorTarget_Failure)
+                if (ActorTarget_PartEnds <> ActorTarget_PartBegins) then return Fail("Expected a mesh_part exit per enter after the teleport, got {ActorTarget_PartBegins} enters and {ActorTarget_PartEnds} exits")
+                if (ActorTarget_ComponentEndHits <> ActorTarget_ComponentBeginHits) then return Fail("Expected a mesh_component exit per enter after the teleport, got {ActorTarget_ComponentBeginHits} enters and {ActorTarget_ComponentEndHits} exits")
+                return Succeed(?AdditionalInfo := "mesh_part {ActorTarget_PartBegins} enters / {ActorTarget_PartEnds} exits, mesh_component {ActorTarget_ComponentBeginHits} enters / {ActorTarget_ComponentEndHits} exits")
             return Fail("Failed to find simulation entity")
 
         # A mesh_component-level collision exit must name the same target mesh_part its enter named.

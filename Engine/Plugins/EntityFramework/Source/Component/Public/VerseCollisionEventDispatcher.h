@@ -61,24 +61,26 @@ namespace verse
 		}
 
 	private:
-		// Collisions from the previous frame, keyed per (entity, mesh_component, mesh_part) rather than
-		// per component so enters and exits are symmetric: a contact resolving to several parts reports
-		// a hit for each, so each must report its own exit. Keying on the component alone gave one exit
-		// for several enters, and no enter at all for a second part of an already-touching component.
+		// Collisions from the previous frame, keyed per far object and (entity, mesh_component, mesh_part)
+		// so enters and exits are symmetric: a contact resolving to several parts reports a hit for each,
+		// so each must report its own exit, and two actors with no entity report identical handles.
 		//
-		// The proxy is retained because an entry absent this frame may have a sleeping body rather than
-		// no contact. Note it is OUR proxy, not the target's - identical for every entry - so
-		// IsValidProxy checks our own body, not the target's. A target released while ours sleeps is
-		// carried forward with no exit; pre-existing, and why the exit builder validates the target too.
-		//
-		// The target component is retained so MakeCollisionExitHit can check the target's liveness; the
-		// key cannot supply it for a non-mesh target.
+		// The proxies are retained because an entry absent this frame may have a sleeping body rather than
+		// no contact. Proxy is OUR proxy - identical for every entry - checked with IsValidProxy. The
+		// target's proxy is checked against the recorded identity, so a target that is no longer the body
+		// that entered exits at once while a sleeping one is kept. Neither proxy is dereferenced without
+		// a registry confirming it.
 		struct FTrackedCollision
 		{
 			const IPhysicsProxyBase* Proxy = nullptr;
-			TObjectPtr<verse::component> TargetComponent;
+			const IPhysicsProxyBase* TargetProxy = nullptr;
+
+			// Strong references to the key's objects, so a Verse component removed from a live entity stays
+			// alive until its exit is built. Reported by reference, so GC nulls them once marked garbage.
+			TObjectPtr<UObject> TargetObject;
+			TObjectPtr<UObject> BodyOwner;
 		};
-		using FTrackedCollisionMap = TMap<mesh_part_handle_data, FTrackedCollision, FDefaultSetAllocator, TMeshPartHandleDataIdentityKeyFuncs<FTrackedCollision>>;
+		using FTrackedCollisionMap = TMap<FCollisionTargetKey, FTrackedCollision>;
 		FTrackedCollisionMap PreviousCollisions;
 	};
 

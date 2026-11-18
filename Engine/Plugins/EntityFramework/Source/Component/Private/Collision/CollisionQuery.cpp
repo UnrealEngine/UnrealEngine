@@ -4,17 +4,24 @@
 #include "Chaos/ExternalCollisionData.h"
 #include "Components/PrimitiveComponent.h"
 #include "Component.h"
+#include "Engine/ActorInstanceHandle.h"
 #include "Engine/HitResult.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/World.h"
 #include "Entity.h"
+#include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Collision/CollisionChannel.h"
 #include "Collision/CollisionVolume.h"
 #include "Physics/EntityComponentChaosData.h"
+#include "Physics/VersePhysicsScene.h"
+#include "Physics/VerseRigidBody.h"
 #include "MeshPart.h"
 #include "MeshEntityComponent.h"
 #include "MeshPartPhysicsAssociation.h"
+#include "RigidBodyComponent.h"
 #include "SimulationEntity.h"
 
 // Declares the generated verse::SceneGraph functions called below (MakeOverlapHit and friends).
@@ -322,32 +329,190 @@ namespace verse
 		return OutHits;
 	}
 
+	UObject* FCollisionTarget::GetReportedObject() const
+	{
+		return (Component != nullptr) ? static_cast<UObject*>(Component) : PrimitiveComponent;
+	}
+
+	FCollisionTargetId FCollisionTarget::GetId() const
+	{
+		return FCollisionTargetId{ TObjectKey<UObject>(GetReportedObject()), TObjectKey<UObject>(GetBodyOwner()), BodyProxy };
+	}
+
+	UObject* FCollisionTarget::GetBodyOwner() const
+	{
+		return (PrimitiveComponent != nullptr) ? static_cast<UObject*>(PrimitiveComponent) : Component;
+	}
+
+	// The body instance behind a proxy that is not a Verse body, or null once the body is gone. The engine
+	// scene maps every live actor body's proxy to its component, which is also what its own collision
+	// notifies take as liveness, so a proxy is only read after that lookup succeeds. The shape picks the
+	// welded child or the instance that was hit; INDEX_NONE gives the proxy's own body.
+	static const FBodyInstance* FindEngineBodyInstance(const FVersePhysicsScene& PhysicsScene, const IPhysicsProxyBase* TargetProxy, int32 TargetShapeIndex, UPrimitiveComponent*& OutProxyOwner)
+	{
+		UWorld* World = PhysicsScene.GetWorld();
+		FPhysScene* EnginePhysicsScene = (World != nullptr) ? World->GetPhysicsScene() : nullptr;
+		OutProxyOwner = (EnginePhysicsScene != nullptr) ? EnginePhysicsScene->GetOwningComponent<UPrimitiveComponent>(TargetProxy) : nullptr;
+		if (OutProxyOwner == nullptr)
+		{
+			return nullptr;
+		}
+
+		// The engine accessor only reads, but is not declared const-correct. Like the engine's own collision
+		// notifies, it reads the shape index against the current shape array.
+		return EnginePhysicsScene->GetBodyInstanceFromProxyAndShape(const_cast<IPhysicsProxyBase*>(TargetProxy), TargetShapeIndex);
+	}
+
+	FCollisionTarget ResolveCollisionTarget(const FVersePhysicsScene& PhysicsScene, const IPhysicsProxyBase* TargetProxy, const int32 TargetShapeIndex)
+	{
+		FCollisionTarget Target;
+		if (PhysicsScene.IsValidProxy(TargetProxy))
+		{
+			Target.Component = FEntityComponentChaosData::GetComponentFromPhysicsProxy(TargetProxy);
+			return Target;
+		}
+
+		// A body with no instance (a geometry collection, a cluster union) stays with the proxy's owner.
+		UPrimitiveComponent* ProxyOwner = nullptr;
+		const FBodyInstance* BodyInstance = FindEngineBodyInstance(PhysicsScene, TargetProxy, TargetShapeIndex, ProxyOwner);
+		Target.PrimitiveComponent = ProxyOwner;
+		if (BodyInstance != nullptr)
+		{
+			if (UPrimitiveComponent* BodyOwner = BodyInstance->OwnerComponent.Get())
+			{
+				Target.PrimitiveComponent = BodyOwner;
+			}
+		}
+		if (Target.PrimitiveComponent == nullptr)
+		{
+			return Target;
+		}
+		Target.BodyProxy = TargetProxy;
+
+		// An actor fronted by an entity reports that entity, as it does for queries.
+		if (ICollisionQueryActorConvertor* QueryConvertor = PhysicsScene.GetQueryConvertor())
+		{
+			Target.Component = QueryConvertor->GetEntityComponent(FActorInstanceHandle(Target.PrimitiveComponent->GetOwner()), Target.PrimitiveComponent);
+		}
+		return Target;
+	}
+
+	// A body that was disabled or destroyed must not count as asleep, or its contact would never exit.
+	static bool IsVerseRigidBodySleeping(const FVerseRigidBody* Body)
+	{
+		return (Body != nullptr) && Body->IsInScene() && Body->IsSleeping();
+	}
+
+	bool IsComponentBodySleeping(component* Component)
+	{
+		if (mesh_component* MeshComponent = Cast<mesh_component>(Component))
+		{
+			return IsVerseRigidBodySleeping(MeshComponent->GetVerseRigidBody());
+		}
+		if (rigid_body_component* RigidBodyComponent = Cast<rigid_body_component>(Component))
+		{
+			return IsVerseRigidBodySleeping(RigidBodyComponent->GetVerseRigidBody());
+		}
+
+		// TODO: If we have more component types owning bodies this will need to be handled. Might need an interface...
+		return false;
+	}
+
+	bool IsCollisionTargetBodySleeping(const FVersePhysicsScene& PhysicsScene, const IPhysicsProxyBase* TargetProxy)
+	{
+		if (PhysicsScene.IsValidProxy(TargetProxy))
+		{
+			return IsComponentBodySleeping(FEntityComponentChaosData::GetComponentFromPhysicsProxy(TargetProxy));
+		}
+
+		// The proxy's own body: a welded child has no physics actor of its own to ask. A body with no
+		// instance (a geometry collection, a cluster union) exposes no sleep state and counts as awake;
+		// counting it asleep kept its contact forever.
+		// TODO: Cluster unions are not supported yet. Ask the owner's physics objects (AreAllSleeping) instead.
+		UPrimitiveComponent* ProxyOwner = nullptr;
+		const FBodyInstance* BodyInstance = FindEngineBodyInstance(PhysicsScene, TargetProxy, INDEX_NONE, ProxyOwner);
+		return (BodyInstance != nullptr) && BodyInstance->IsInstanceSimulatingPhysics() && !BodyInstance->IsInstanceAwake();
+	}
+
+	bool IsCollisionTargetUnchanged(const FVersePhysicsScene& PhysicsScene, const IPhysicsProxyBase* TargetProxy, const FCollisionTargetId& RecordedTarget)
+	{
+		// A Verse body is its component; a reused proxy address resolves to a different one or to none.
+		if (PhysicsScene.IsValidProxy(TargetProxy))
+		{
+			FCollisionTarget Target;
+			Target.Component = FEntityComponentChaosData::GetComponentFromPhysicsProxy(TargetProxy);
+			return Target.IsSet() && (Target.GetId() == RecordedTarget);
+		}
+
+		// The entry was tracked under the owner's identity, so the key alone does not say which shape
+		// was hit, and shape indices shift when a sibling is unwelded. The owner is checked instead: it
+		// must still be alive, must still own the proxy's body or be welded into it, and must still map
+		// to what the hit reported.
+		UPrimitiveComponent* BodyOwner = Cast<UPrimitiveComponent>(RecordedTarget.BodyOwner.ResolveObjectPtr());
+		if (!IsValid(BodyOwner) || (RecordedTarget.Object.ResolveObjectPtr() == nullptr))
+		{
+			return false;
+		}
+
+		UWorld* World = PhysicsScene.GetWorld();
+		FPhysScene* EnginePhysicsScene = (World != nullptr) ? World->GetPhysicsScene() : nullptr;
+		UPrimitiveComponent* ProxyOwner = (EnginePhysicsScene != nullptr) ? EnginePhysicsScene->GetOwningComponent<UPrimitiveComponent>(TargetProxy) : nullptr;
+		if (ProxyOwner == nullptr)
+		{
+			return false;
+		}
+		if (ProxyOwner != BodyOwner)
+		{
+			// A welded child: its own body instance names the root actor it is welded into.
+			const FBodyInstance* BodyInstance = BodyOwner->GetBodyInstance(NAME_None, /*bGetWelded*/ false);
+			if ((BodyInstance == nullptr) || (static_cast<const IPhysicsProxyBase*>(BodyInstance->GetPhysicsActorWeldRoot()) != TargetProxy))
+			{
+				return false;
+			}
+		}
+
+		// The actor's entity mapping can change while the contact sleeps. A hit built now would report
+		// something else, so the recorded contact ends.
+		UObject* ReportedObject = BodyOwner;
+		if (ICollisionQueryActorConvertor* QueryConvertor = PhysicsScene.GetQueryConvertor())
+		{
+			if (component* MappedComponent = QueryConvertor->GetEntityComponent(FActorInstanceHandle(BodyOwner->GetOwner()), BodyOwner))
+			{
+				ReportedObject = MappedComponent;
+			}
+		}
+		return TObjectKey<UObject>(ReportedObject) == RecordedTarget.Object;
+	}
+
 	TOptional<collision_hit> MakeCollisionExitHit(
 		component* SourceComponent,
-		component* TargetComponent,
-		const mesh_part_handle_data& TargetMeshPartHandleData,
+		const FCollisionTargetKey& Target,
 		const FHitPlaceholders& Placeholders,
 		mesh_part* SourceMeshPart)
 	{
-		// Being destroyed is often *why* the contact ended, and everything an exit publishes is
-		// non-optional on the Verse side, so a partially-destroyed target cannot be reported honestly -
-		// the exit is dropped instead. That can leave an enter without an exit in out-of-order teardown;
-		// ordinary teardown ends the contact while everything is still alive. Reporting it with the mesh
-		// fields cleared is the symmetric alternative, deferred as more complex than the case warrants.
-		//
-		// Testing these pointers is only safe because AddReferencedObjects roots them, so a destroyed
-		// object here is pending-kill rather than freed.
-		if (!IsValid(SourceComponent) || !IsValid(TargetComponent))
+		if (!IsValid(SourceComponent))
 		{
 			return {};
 		}
 
-		if (!TargetMeshPartHandleData.Entity.IsSet() || !IsValid(TargetMeshPartHandleData.Entity.GetValue().Get())
-			|| (TargetMeshPartHandleData.MeshComponent.IsSet() && !IsValid(TargetMeshPartHandleData.MeshComponent.GetValue().Get()))
-			|| (TargetMeshPartHandleData.MeshPart.IsSet() && !IsValid(TargetMeshPartHandleData.MeshPart.GetValue().Get())))
+		// An actor target with no entity skips this: the hit names nothing of it, so nothing has to be alive.
+		const mesh_part_handle_data& TargetMeshPartHandleData = Target.TargetMeshPartHandleData;
+		if (TargetMeshPartHandleData.Entity.IsSet())
 		{
-			UE_LOGF(LogVerseCollision, Verbose, "Dropping collision exit: the recorded target is gone");
-			return {};
+			// Being destroyed is often *why* the contact ended, and everything an exit publishes is
+			// non-optional on the Verse side, so a partially-destroyed entity target cannot be reported
+			// honestly - the exit is dropped instead. That can leave an enter without an exit in
+			// out-of-order teardown; ordinary teardown ends the contact while everything is still alive.
+			//
+			// Testing the handle's pointers is only safe because AddReferencedObjects roots them, so a
+			// destroyed object here is pending-kill rather than freed. The resolved object is a weak key.
+			if ((Target.Target.Object.ResolveObjectPtr() == nullptr) || !IsValid(TargetMeshPartHandleData.Entity.GetValue().Get())
+				|| (TargetMeshPartHandleData.MeshComponent.IsSet() && !IsValid(TargetMeshPartHandleData.MeshComponent.GetValue().Get()))
+				|| (TargetMeshPartHandleData.MeshPart.IsSet() && !IsValid(TargetMeshPartHandleData.MeshPart.GetValue().Get())))
+			{
+				UE_LOGF(LogVerseCollision, Verbose, "Dropping collision exit: the recorded target is gone");
+				return {};
+			}
 		}
 
 		// Null SourceMeshPart for mesh_component-level exits, set for mesh_part ones, matching their enters.
@@ -361,7 +526,7 @@ namespace verse
 		}
 
 		collision_hit VerseHit;
-		if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshPartHandleData, TargetMeshPartHandleData, SourceComponent, TargetComponent, TArray<contact_point>{}, GetMeshPartCache(Placeholders), VerseHit) != EVerseNativeCallResult::Valid)
+		if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshPartHandleData, TargetMeshPartHandleData, TArray<contact_point>{}, GetMeshPartCache(Placeholders), VerseHit) != EVerseNativeCallResult::Valid)
 		{
 			// The out param is left untouched on failure, so the hit would be all-null.
 			return {};
@@ -372,20 +537,20 @@ namespace verse
 	TArray<collision_hit, TInlineAllocator<2>> FromFCollidingData(
 		const Chaos::FCollidingData& Hit,
 		const bool bSwapOrder,
+		const FCollisionTarget& Target,
 		const FHitPlaceholders& Placeholders,
 		mesh_part* SourceMeshPart,
 		TArray<mesh_part_handle_data, TInlineAllocator<2>>* OutTargetMeshPartHandleData)
 	{
 		TArray<collision_hit, TInlineAllocator<2>> OutHits;
 
-		component* SourceComponent = FEntityComponentChaosData::GetComponentFromPhysicsProxy(Hit.Proxy1);
-		component* TargetComponent = FEntityComponentChaosData::GetComponentFromPhysicsProxy(Hit.Proxy2);
-		int32 TargetShapeIndex = Hit.ShapeIndex2;
-		if (bSwapOrder)
+		if (!Target.IsSet())
 		{
-			Swap(SourceComponent, TargetComponent);
-			TargetShapeIndex = Hit.ShapeIndex1;
+			return OutHits;
 		}
+
+		component* SourceComponent = FEntityComponentChaosData::GetComponentFromPhysicsProxy(bSwapOrder ? Hit.Proxy2 : Hit.Proxy1);
+		const int32 TargetShapeIndex = bSwapOrder ? Hit.ShapeIndex1 : Hit.ShapeIndex2;
 
 		// Built before the hit itself so it can be handed to MakeCollisionHit.
 		contact_point VerseContact;
@@ -406,40 +571,21 @@ namespace verse
 		TArray<contact_point> ContactPoints;
 		ContactPoints.Add(VerseContact);
 
-		// Either end may be a non-mesh component - coronado_ball_component and
-		// modular_vehicle_component both derive from component and dispatch collision events - so both
-		// ends resolve to an entity and only name a mesh when they have one.
-		mesh_component* TargetMeshComponent = nullptr;
-		TNonNullPtr<entity> TargetEntity{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
-		if (!TryResolveHitTarget(TargetComponent, TargetMeshComponent, TargetEntity))
-		{
-			return OutHits;
-		}
-
 		// SourceMeshPart is only supplied when this collision is being reported for a mesh_part
 		// has_collision callback; mesh_component-level callbacks leave it null.
 		mesh_part_handle_data SourceMeshPartHandleData = MakeMeshPartHandleData(SourceComponent, SourceMeshPart);
 		if (!SourceMeshPartHandleData.Entity.IsSet())
 		{
-			// GetComponentFromPhysicsProxy returns null for a body with no scenegraph component, and
-			// MakeCollisionHit takes SourceComponent as a TNonNullPtr.
+			// GetComponentFromPhysicsProxy returns null for a body with no scenegraph component. The
+			// source is the dispatching body, so this only happens while its component has no entity yet.
 			return OutHits;
 		}
 
-		const TSet<TNonNullPtr<mesh_part>> TargetMeshParts = ResolveTargetMeshPartsForBody(TargetMeshComponent, TargetShapeIndex);
-
-		// One hit per target mesh_part, or a single part-less hit when the part is unknown.
-		OutHits.Reserve(FMath::Max(TargetMeshParts.Num(), 1));
-
-		auto EmitHit = [&OutHits, &SourceMeshPartHandleData, &ContactPoints, &Placeholders, SourceComponent, TargetComponent, OutTargetMeshPartHandleData](mesh_part* TargetMeshPart)
+		auto EmitHit = [&OutHits, &SourceMeshPartHandleData, &ContactPoints, &Placeholders, OutTargetMeshPartHandleData](const mesh_part_handle_data& TargetMeshPartHandleData)
 		{
-			// Built from TargetComponent rather than the mesh, so a non-mesh end still reports its
-			// entity with the mesh left unset.
-			mesh_part_handle_data TargetMeshPartHandleData = MakeMeshPartHandleData(TargetComponent, TargetMeshPart);
-
 			collision_hit& VerseHit = OutHits.AddDefaulted_GetRef();
 
-			if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshPartHandleData, TargetMeshPartHandleData, SourceComponent, TargetComponent, ContactPoints, GetMeshPartCache(Placeholders), VerseHit) != EVerseNativeCallResult::Valid)
+			if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshPartHandleData, TargetMeshPartHandleData, ContactPoints, GetMeshPartCache(Placeholders), VerseHit) != EVerseNativeCallResult::Valid)
 			{
 				OutHits.Pop();
 				return;
@@ -451,15 +597,40 @@ namespace verse
 			}
 		};
 
+		if (Target.Component == nullptr)
+		{
+			// An actor with no entity. The hit carries the contact; its target handle names nothing.
+			EmitHit(mesh_part_handle_data{});
+			return OutHits;
+		}
+
+		// Either end may be a non-mesh component - coronado_ball_component and
+		// modular_vehicle_component both derive from component and dispatch collision events - so both
+		// ends resolve to an entity and only name a mesh when they have one.
+		mesh_component* TargetMeshComponent = nullptr;
+		TNonNullPtr<entity> TargetEntity{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+		if (!TryResolveHitTarget(Target.Component, TargetMeshComponent, TargetEntity))
+		{
+			return OutHits;
+		}
+
+		// An actor body's shape index says nothing about a Verse body the mesh_component may also own, so
+		// no mesh_part is named for one.
+		const TSet<TNonNullPtr<mesh_part>> TargetMeshParts = (Target.PrimitiveComponent == nullptr) ? ResolveTargetMeshPartsForBody(TargetMeshComponent, TargetShapeIndex) : TSet<TNonNullPtr<mesh_part>>{};
+
+		// One hit per target mesh_part, or a single part-less hit when the part is unknown. Built from
+		// the component rather than the mesh, so a non-mesh end still reports its entity with the mesh
+		// left unset.
+		OutHits.Reserve(FMath::Max(TargetMeshParts.Num(), 1));
 		if (TargetMeshParts.IsEmpty())
 		{
-			EmitHit(nullptr);
+			EmitHit(MakeMeshPartHandleData(Target.Component, nullptr));
 		}
 		else
 		{
 			for (const TNonNullPtr<mesh_part>& TargetMeshPart : TargetMeshParts)
 			{
-				EmitHit(TargetMeshPart);
+				EmitHit(MakeMeshPartHandleData(Target.Component, TargetMeshPart));
 			}
 		}
 

@@ -642,7 +642,7 @@ namespace verse
 			// Nobody signalled these hits, and AddReferencedObjects does not report them, so they must
 			// not outlive the frame that built them - same reason as the loop after the signalling
 			// passes below. Only the target identity is needed next frame.
-			for (TPair<TObjectPtr<component>, FCollision>& PrevCollision : PrevCollisions)
+			for (TPair<FCollisionTargetId, FCollision>& PrevCollision : PrevCollisions)
 			{
 				for (TPair<TObjectPtr<mesh_part>, FPartCollision>& PrevPartHits : PrevCollision.Value.MeshPartHits)
 				{
@@ -666,7 +666,7 @@ namespace verse
 		bSignallingContacts = true;
 
 		// Run new and continuing contact callbacks
-		for (TPair<TObjectPtr<component>, FCollision> CurrCollision : CurrCollisions)
+		for (TPair<FCollisionTargetId, FCollision> CurrCollision : CurrCollisions)
 		{
 			if (FCollision* PrevCollision = PrevCollisions.Find(CurrCollision.Key))
 			{
@@ -715,7 +715,7 @@ namespace verse
 					}
 				}
 
-				SignalCollisionExits(CollisionExitedEventSubscribable, *PrevCollision, HitPlaceholders);
+				SignalCollisionExits(CollisionExitedEventSubscribable, CurrCollision.Key, *PrevCollision, HitPlaceholders);
 
 				// In the next phase we'll loop over all prev collisions checking for presence
 				// in the curr collisions list. Rather than actually performing the check in the
@@ -737,16 +737,20 @@ namespace verse
 		//
 		// NOTE: Since we removed all elements which appeared in both sets, we are guaranteed that
 		// any elements that remain in the prev set will be "lost" contacts.
-		for (const TPair<TObjectPtr<component>, FCollision>& PrevCollision : PrevCollisions)
+		// TODO: no sleeping carry-forward here, unlike FVerseCollisionEventDispatcher: a body that falls
+		// asleep drops out of the collision data and reports an exit.
+		for (const TPair<FCollisionTargetId, FCollision>& PrevCollision : PrevCollisions)
 		{
-			SignalCollisionExits(CollisionExitedEventSubscribable, PrevCollision.Value, HitPlaceholders);
+			SignalCollisionExits(CollisionExitedEventSubscribable, PrevCollision.Key, PrevCollision.Value, HitPlaceholders);
 		}
 
-		// Put previous where current is
+		// Put previous where current is. What was previous now holds only the exited contacts, which
+		// nothing reads again; cleared so their targets are not kept rooted until the next callback.
 		Swap(PrevCollisions, CurrCollisions);
+		CurrCollisions.Reset();
 
 		// Drop signalled hits so their handles aren't held unreported to GC; exits are rebuilt from TargetMeshPartHandleData.
-		for (TPair<TObjectPtr<component>, FCollision>& PrevCollision : PrevCollisions)
+		for (TPair<FCollisionTargetId, FCollision>& PrevCollision : PrevCollisions)
 		{
 			for (TPair<TObjectPtr<mesh_part>, FPartCollision>& PrevPartHits : PrevCollision.Value.MeshPartHits)
 			{
@@ -820,13 +824,15 @@ namespace verse
 			if (CollidingDataIndex.IsValid())
 			{
 				const Chaos::FCollidingData& Hit = CollisionEventData.CollisionData.AllCollisionsArray[CollidingDataIndex.GetIndex()];
-				if (PhysScene->IsValidProxy(Hit.Proxy1) && PhysScene->IsValidProxy(Hit.Proxy2))
+				const bool bSwapOrder = CollidingDataIndex.GetProxyIndex() != 0;
+				const IPhysicsProxyBase* OwnProxy = bSwapOrder ? Hit.Proxy2 : Hit.Proxy1;
+
+				// Only our own proxy has to be a Verse body. The other may be an actor's.
+				if (PhysScene->IsValidProxy(OwnProxy))
 				{
-					// Extract the other object's verse component and shape index
-					const bool bSwapOrder = CollidingDataIndex.GetProxyIndex() != 0;
 					const IPhysicsProxyBase* OtherProxy = bSwapOrder ? Hit.Proxy1 : Hit.Proxy2;
-					component* OtherComponent = FEntityComponentChaosData::GetComponentFromPhysicsProxy(OtherProxy);
 					const int32 OwnShapeIndex = bSwapOrder ? Hit.ShapeIndex2 : Hit.ShapeIndex1;
+					const int32 OtherShapeIndex = bSwapOrder ? Hit.ShapeIndex1 : Hit.ShapeIndex2;
 
 					// Skip contacts that aren't on one of the shapes of this mesh_part
 					if (!OwnShapeIndices.Contains(OwnShapeIndex))
@@ -834,15 +840,16 @@ namespace verse
 						continue; // Collision was with this body, but different mesh_part
 					}
 
-					// Not a scenegraph object, so there is nothing to report or track.
-					if (OtherComponent == nullptr)
+					// Neither a scenegraph object nor an actor, so there is nothing to report or track.
+					const FCollisionTarget Target = ResolveCollisionTarget(*PhysScene, OtherProxy, OtherShapeIndex);
+					if (!Target.IsSet())
 					{
 						continue;
 					}
 
 					// Owner is the source mesh_part. One hit per target mesh_part; the target need not be a mesh.
 					TArray<mesh_part_handle_data, TInlineAllocator<2>> HitTargetMeshPartHandleData;
-					TArray<collision_hit, TInlineAllocator<2>> CollisionHits = FromFCollidingData(Hit, bSwapOrder, PhysScene->GetHitPlaceholders(), Owner, &HitTargetMeshPartHandleData);
+					TArray<collision_hit, TInlineAllocator<2>> CollisionHits = FromFCollidingData(Hit, bSwapOrder, Target, PhysScene->GetHitPlaceholders(), Owner, &HitTargetMeshPartHandleData);
 
 					// Tracked only once we know the contact produces something reportable. Adding the
 					// entry first would leave an empty one behind for a contact that can never report,
@@ -852,8 +859,9 @@ namespace verse
 						continue;
 					}
 
-					FCollision& CurrCollision = CurrCollisions.FindOrAdd(OtherComponent);
-					CurrCollision.TargetComponent = OtherComponent;
+					FCollision& CurrCollision = CurrCollisions.FindOrAdd(Target.GetId());
+					CurrCollision.TargetObject = Target.GetReportedObject();
+					CurrCollision.BodyOwner = Target.GetBodyOwner();
 
 					for (int32 HitIndex = 0; HitIndex < CollisionHits.Num(); ++HitIndex)
 					{
@@ -903,20 +911,19 @@ namespace verse
 		PrevCollisions.Reset();
 	}
 
-	void has_collision_impl::SignalCollisionExits(subscribable_event_intrnl& CollisionExitedEventSubscribable, const FCollision& Collision, const FHitPlaceholders& Placeholders) const
+	void has_collision_impl::SignalCollisionExits(subscribable_event_intrnl& CollisionExitedEventSubscribable, const FCollisionTargetId& TargetId, const FCollision& Collision, const FHitPlaceholders& Placeholders) const
 	{
 		component* SourceComponent = Owner ? Owner->GetOwner().Get() : nullptr;
 
-		// Checked once rather than per part: MakeCollisionExitHit would reject every one of them, and
-		// this mirrors the guard the mesh_component-level dispatcher applies before its exit loop.
-		if (!IsValid(SourceComponent) || !IsValid(Collision.TargetComponent.Get()))
+		// Checked once rather than per part: MakeCollisionExitHit would reject every one of them.
+		if (!IsValid(SourceComponent))
 		{
 			return;
 		}
 
 		for (const TPair<TObjectPtr<mesh_part>, FPartCollision>& PartHits : Collision.MeshPartHits)
 		{
-			TOptional<collision_hit> ExitHit = MakeCollisionExitHit(SourceComponent, Collision.TargetComponent.Get(), PartHits.Value.TargetMeshPartHandleData, Placeholders, Owner);
+			TOptional<collision_hit> ExitHit = MakeCollisionExitHit(SourceComponent, FCollisionTargetKey{ TargetId, PartHits.Value.TargetMeshPartHandleData }, Placeholders, Owner);
 			if (!ExitHit.IsSet())
 			{
 				continue;
@@ -964,14 +971,16 @@ namespace verse
 			Collector.AddPropertyReferences(StaticStruct<verse::overlap_hit>(), &OldOverlap.Value, This);
 		}
 
-		for (const TMap<TObjectPtr<component>, FCollision>* Collisions : { &This->CurrCollisions, &This->PrevCollisions })
+		// The strong references in each collision cover the far object and the body's owner, which the
+		// handle does not name for a non-mesh component. They are reported by reference; the weak key
+		// cannot be resolved here, since an object not yet marked reachable resolves to null during
+		// collection.
+		for (TMap<FCollisionTargetId, FCollision>* Collisions : { &This->CurrCollisions, &This->PrevCollisions })
 		{
-			for (const TPair<TObjectPtr<component>, FCollision>& Collision : *Collisions)
+			for (TPair<FCollisionTargetId, FCollision>& Collision : *Collisions)
 			{
-				if (Collision.Value.TargetComponent != nullptr)
-				{
-					ReferencedObjects.Add(Collision.Value.TargetComponent);
-				}
+				Collector.AddReferencedObject(Collision.Value.TargetObject);
+				Collector.AddReferencedObject(Collision.Value.BodyOwner);
 				for (const TPair<TObjectPtr<mesh_part>, FPartCollision>& PartHits : Collision.Value.MeshPartHits)
 				{
 					if (PartHits.Key != nullptr)

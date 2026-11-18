@@ -135,7 +135,7 @@ namespace verse
 		UWorld* GetWorld() const { return World.Get(); }
 
 		UE_API void SetQueryConvertor(ICollisionQueryActorConvertor* InQueryConvertor);
-		ICollisionQueryActorConvertor* GetQueryConvertor() { return QueryConvertor; }
+		ICollisionQueryActorConvertor* GetQueryConvertor() const { return QueryConvertor; }
 
 		UE_API void OnTearDownForReInstantiation();
 

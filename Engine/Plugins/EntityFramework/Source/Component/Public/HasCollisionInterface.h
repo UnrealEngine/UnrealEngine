@@ -5,6 +5,7 @@
 #include "Collision/CollisionVolume.h"
 #include "Collision/CollisionMaterial.h"
 #include "Collision/CollisionQuery.h"
+#include "UObject/ObjectKey.h"
 #include "UpdateConnector.h"
 #include "SceneGraph.has_collision.gen.h"
 #include "SceneGraph.has_collision_impl.gen.h"
@@ -102,8 +103,10 @@ namespace verse
 			// diffed, which is why they previously only ever reported "continue".
 			TMap<TObjectPtr<mesh_part>, FPartCollision> MeshPartHits;
 
-			// For the exit builder's liveness check (not in the handle data for non-mesh targets).
-			TObjectPtr<component> TargetComponent;
+			// Strong references to the key's objects, so a Verse component removed from a live entity stays
+			// alive until its exit is built. Reported by reference, so GC nulls them once marked garbage.
+			TObjectPtr<UObject> TargetObject;
+			TObjectPtr<UObject> BodyOwner;
 		};
 
 		// Collision event handling
@@ -112,14 +115,16 @@ namespace verse
 
 		// One exit per target mesh_part of a collision that has ended, rebuilt from the recorded target
 		// rather than replayed - see MakeCollisionExitHit.
-		void SignalCollisionExits(subscribable_event_intrnl& CollisionExitedEventSubscribable, const FCollision& Collision, const FHitPlaceholders& Placeholders) const;
+		void SignalCollisionExits(subscribable_event_intrnl& CollisionExitedEventSubscribable, const FCollisionTargetId& TargetId, const FCollision& Collision, const FHitPlaceholders& Placeholders) const;
 
 		// Drops all cross-frame overlap and collision tracking. Call whenever the per-frame updates
 		// that would otherwise retire those entries stop running. Defers while bSignallingContacts.
 		void ResetTrackedContacts();
 
-		TMap<TObjectPtr<component>, FCollision> CurrCollisions;
-		TMap<TObjectPtr<component>, FCollision> PrevCollisions;
+		// Keyed by the far body a contact resolved to - a Verse component, or an actor's primitive
+		// component and body - by identity, so a destroyed target still matches its entry.
+		TMap<FCollisionTargetId, FCollision> CurrCollisions;
+		TMap<FCollisionTargetId, FCollision> PrevCollisions;
 
 		// Stores if we just began having subscribers to collision events
 		bool bPrimeCollisionStateOnNextCallback = false;

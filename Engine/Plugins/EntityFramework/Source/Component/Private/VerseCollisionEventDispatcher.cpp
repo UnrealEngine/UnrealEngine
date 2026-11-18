@@ -7,58 +7,30 @@
 #include "MeshPart.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
-#include "RigidBodyComponent.h"
 #include "Collision/CollisionQuery.h"
-#include "Physics/VerseRigidBody.h"
 #include "Physics/VersePhysicsScene.h"
 #include "TransformEntityComponent.h"
 #include "VerseEvent.h"
 
 namespace verse
 {
-	namespace
-	{
-		// This is used in FVerseCollisionEventDispatcher::DispatchCollisions to prevent us form removing sleeping
-		// bodies from the active collisions list, so that we don't dispatch CollisionExit events for them.
-		// NOTE: if the component's body was disabled or destroyed, we do not want that event, so this function
-		// only returns true for components with active rigid bodies that are also asleep.
-		bool IsSleepingRigidBody(FVerseRigidBody* Body)
-		{
-			return (Body != nullptr) && Body->IsInScene() && Body->IsSleeping();
-		}
-
-		bool ComponentHasSleepingRigidBody(component* Component)
-		{
-			if (mesh_component* MeshComponent = Cast<mesh_component>(Component))
-			{
-				return IsSleepingRigidBody(MeshComponent->GetVerseRigidBody());
-			}
-			else if (rigid_body_component* RigidBodyComponent = Cast<rigid_body_component>(Component))
-			{
-				return IsSleepingRigidBody(RigidBodyComponent->GetVerseRigidBody());
-			}
-
-			// TODO: If we have more component types owning bodies this will need to be handled. Might need an interface...
-			return false;
-		}
-	}
-
 	void FVerseCollisionEventDispatcher::AddReferencedObjects(FReferenceCollector& Collector)
 	{
 		// Keeps everything named by a tracked collision alive so that the exit hit built from it next
 		// frame stays constructible. Copies are collected rather than the stored keys themselves, as the
 		// previous per-component tracking also did: references are kept but not nulled in place, and it
-		// is the IsValidProxy check in DispatchCollisions that retires stale entries.
+		// is the IsValidProxy check in DispatchCollisions that retires stale entries. The tracked value's
+		// strong references cover the far object and the body's owner, which the handle does not name
+		// for a non-mesh component; they are reported by reference and cannot be resolved from the weak
+		// key here, since an object not yet marked reachable resolves to null during collection.
 		TArray<TObjectPtr<UObject>> ReferencedObjects;
-		ReferencedObjects.Reserve(PreviousCollisions.Num() * 4);
-		for (const TPair<mesh_part_handle_data, FTrackedCollision>& PreviousCollision : PreviousCollisions)
+		ReferencedObjects.Reserve(PreviousCollisions.Num() * 3);
+		for (TPair<FCollisionTargetKey, FTrackedCollision>& PreviousCollision : PreviousCollisions)
 		{
-			if (PreviousCollision.Value.TargetComponent != nullptr)
-			{
-				ReferencedObjects.Add(PreviousCollision.Value.TargetComponent);
-			}
+			Collector.AddReferencedObject(PreviousCollision.Value.TargetObject);
+			Collector.AddReferencedObject(PreviousCollision.Value.BodyOwner);
 
-			const mesh_part_handle_data& TargetMeshPartHandleData = PreviousCollision.Key;
+			const mesh_part_handle_data& TargetMeshPartHandleData = PreviousCollision.Key.TargetMeshPartHandleData;
 			if (TargetMeshPartHandleData.Entity.IsSet())
 			{
 				ReferencedObjects.Add(TargetMeshPartHandleData.Entity.GetValue().Get());
@@ -128,46 +100,52 @@ namespace verse
 			}
 
 			const Chaos::FCollidingData& Hit = CollisionEventData.CollisionData.AllCollisionsArray[CollidingDataIndex.GetIndex()];
-			if (!PhysicsScene->IsValidProxy(Hit.Proxy1) || !PhysicsScene->IsValidProxy(Hit.Proxy2)
+			const bool bSwapOrder = (CollidingDataIndex.GetProxyIndex() != 0);
+			const IPhysicsProxyBase* CurrentProxy = bSwapOrder ? Hit.Proxy2 : Hit.Proxy1;
+			const IPhysicsProxyBase* TargetProxy = bSwapOrder ? Hit.Proxy1 : Hit.Proxy2;
+			const int32 TargetShapeIndex = bSwapOrder ? Hit.ShapeIndex1 : Hit.ShapeIndex2;
+
+			// Only our own proxy has to be a Verse body. The far one may be an actor's.
+			if (!PhysicsScene->IsValidProxy(CurrentProxy)
 				|| !CollisionEventData.PhysicsProxyToCollisionIndices.PhysicsProxyToIndicesMap.Find(Hit.Proxy1)
 				|| !CollisionEventData.PhysicsProxyToCollisionIndices.PhysicsProxyToIndicesMap.Find(Hit.Proxy2))
 			{
 				continue;
 			}
 
-			const bool bSwapOrder = (CollidingDataIndex.GetProxyIndex() != 0);
-			const IPhysicsProxyBase* CurrentProxy = bSwapOrder ? Hit.Proxy2 : Hit.Proxy1;
-
-			// Resolved the same way FromFCollidingData resolves its target, and retained per tracked
-			// collision so an exit can be rebuilt for a target that is no longer reachable. The hit
-			// itself no longer names either component.
-			component* HitTargetComponent = FEntityComponentChaosData::GetComponentFromPhysicsProxy(bSwapOrder ? Hit.Proxy1 : Hit.Proxy2);
+			// Retained per tracked collision so an exit can be rebuilt for a target that is no longer
+			// reachable. The hit itself names neither component.
+			const FCollisionTarget Target = ResolveCollisionTarget(*PhysicsScene, TargetProxy, TargetShapeIndex);
+			if (!Target.IsSet())
+			{
+				continue;
+			}
 
 			// Source mesh_part is deliberately left unset: these are mesh_component-level collision
 			// events, not mesh_part has_collision callbacks.
 			TArray<mesh_part_handle_data, TInlineAllocator<2>> HitTargetMeshPartHandleData;
-			TArray<collision_hit, TInlineAllocator<2>> ContactHits = FromFCollidingData(Hit, bSwapOrder, HitPlaceholders, nullptr, &HitTargetMeshPartHandleData);
+			TArray<collision_hit, TInlineAllocator<2>> ContactHits = FromFCollidingData(Hit, bSwapOrder, Target, HitPlaceholders, nullptr, &HitTargetMeshPartHandleData);
 
 			for (int32 HitIndex = 0; HitIndex < ContactHits.Num(); ++HitIndex)
 			{
 				collision_hit& CollisionHit = ContactHits[HitIndex];
 
-				// FromFCollidingData already drops any contact whose source has no entity or whose
-				// target resolves to no component, so only the parallel target data is checked here.
-				if (!HitTargetMeshPartHandleData.IsValidIndex(HitIndex) || (HitTargetComponent == nullptr))
+				// FromFCollidingData already drops any contact whose source has no entity, so only the
+				// parallel target data is checked here.
+				if (!HitTargetMeshPartHandleData.IsValidIndex(HitIndex))
 				{
 					continue;
 				}
 
-				const mesh_part_handle_data& TargetMeshPartHandleData = HitTargetMeshPartHandleData[HitIndex];
+				const FCollisionTargetKey TargetKey{ Target.GetId(), HitTargetMeshPartHandleData[HitIndex] };
 
 				// Several contacts can land on the same target mesh_part in one frame; only the first
 				// counts as entering it. Each still reports its own continued hit, since they describe
 				// different contact points.
-				const bool bEnteredEarlierThisFrame = CurrentCollisions.Contains(TargetMeshPartHandleData);
-				CurrentCollisions.Add(TargetMeshPartHandleData, FTrackedCollision{ CurrentProxy, HitTargetComponent });
+				const bool bEnteredEarlierThisFrame = CurrentCollisions.Contains(TargetKey);
+				CurrentCollisions.Add(TargetKey, FTrackedCollision{ CurrentProxy, TargetProxy, Target.GetReportedObject(), Target.GetBodyOwner() });
 
-				if (!bEnteredEarlierThisFrame && !PreviousCollisions.Contains(TargetMeshPartHandleData))
+				if (!bEnteredEarlierThisFrame && !PreviousCollisions.Contains(TargetKey))
 				{
 					CollisionEnterHits.Add(CollisionHit);
 				}
@@ -193,24 +171,27 @@ namespace verse
 		// this frame it might be sleeping or destroyed - and we can't ask it which it is.
 		// Perhaps the Enter/Stay/Exist info should come from the physics event system
 		// since it had all that information available at some point.
-		TArray<TPair<mesh_part_handle_data, FTrackedCollision>> CollisionExitTargets;
-		for (const TPair<mesh_part_handle_data, FTrackedCollision>& PreviousCollision : PreviousCollisions)
+		TArray<FCollisionTargetKey> CollisionExitTargets;
+		for (const TPair<FCollisionTargetKey, FTrackedCollision>& PreviousCollision : PreviousCollisions)
 		{
 			if (CurrentCollisions.Contains(PreviousCollision.Key))
 			{
 				continue;
 			}
 
-			component* PreviousComponent = PreviousCollision.Value.TargetComponent.Get();
-
-			if (PhysicsScene->IsValidProxy(PreviousCollision.Value.Proxy) && IsValid(PreviousComponent) && (ComponentHasSleepingRigidBody(Component) || ComponentHasSleepingRigidBody(PreviousComponent)))
+			// A sleeping pair produces no collision data, so a contact whose target still resolves as it did
+			// on enter is kept while either body sleeps. One that no longer does exits now, whatever our
+			// own body is doing. A target left asleep by a teleport or a filter change exits once it wakes.
+			const FTrackedCollision& Tracked = PreviousCollision.Value;
+			if (PhysicsScene->IsValidProxy(Tracked.Proxy) && IsCollisionTargetUnchanged(*PhysicsScene, Tracked.TargetProxy, PreviousCollision.Key.Target)
+				&& (IsComponentBodySleeping(Component) || IsCollisionTargetBodySleeping(*PhysicsScene, Tracked.TargetProxy)))
 			{
 				CurrentCollisions.Add(PreviousCollision);
 			}
 			else
 			{
-				// The target may be destroyed, so the exit is rebuilt from the recorded handle data.
-				CollisionExitTargets.Add(PreviousCollision);
+				// The target may be destroyed, so the exit is rebuilt from the recorded key.
+				CollisionExitTargets.Add(PreviousCollision.Key);
 			}
 		}
 
@@ -234,9 +215,9 @@ namespace verse
 		// and the mesh_part-level exit event on has_collision_impl. One is reported per target
 		// mesh_part that stopped touching, pairing with the per-part enters above.
 		TArray<collision_hit> CollisionExitHits;
-		for (const TPair<mesh_part_handle_data, FTrackedCollision>& CollisionExitTarget : CollisionExitTargets)
+		for (const FCollisionTargetKey& CollisionExitTarget : CollisionExitTargets)
 		{
-			TOptional<collision_hit> CollisionExitHit = MakeCollisionExitHit(Component.Get(), CollisionExitTarget.Value.TargetComponent.Get(), CollisionExitTarget.Key, HitPlaceholders);
+			TOptional<collision_hit> CollisionExitHit = MakeCollisionExitHit(Component.Get(), CollisionExitTarget, HitPlaceholders);
 			if (!CollisionExitHit.IsSet())
 			{
 				continue;

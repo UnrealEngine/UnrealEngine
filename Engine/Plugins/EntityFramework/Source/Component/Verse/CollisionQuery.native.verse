@@ -165,7 +165,7 @@ collision_volume_pair<epic_internal><native> := struct<epic_internal>:
 @deprecated{Message := "Internal factory for native hit construction. Read the hit through SourceMeshHandle/TargetMeshHandle instead."}
 @experimental
 @available{MinUploadedAtFNVersion := 4300}
-MakeCollisionHit<epic_internal><native_callable>(SourceMeshPartHandleData:mesh_part_handle_data, TargetMeshPartHandleData:mesh_part_handle_data, InSourceComponent:component, InTargetComponent:component, InContactPoints:[]contact_point, InMeshPartCache:?mesh_part_cache):collision_hit =
+MakeCollisionHit<epic_internal><native_callable>(SourceMeshPartHandleData:mesh_part_handle_data, TargetMeshPartHandleData:mesh_part_handle_data, InContactPoints:[]contact_point, InMeshPartCache:?mesh_part_cache):collision_hit =
     collision_hit:
         SourceMeshHandle := if (Cache := InMeshPartCache?) then Cache.DummyMeshPartHandle else MakeMeshPartHandle(SourceMeshPartHandleData)
         TargetMeshHandle := if (Cache := InMeshPartCache?) then Cache.DummyMeshPartHandle else MakeMeshPartHandle(TargetMeshPartHandleData)

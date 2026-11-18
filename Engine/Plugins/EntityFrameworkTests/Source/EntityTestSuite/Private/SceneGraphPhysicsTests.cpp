@@ -29,6 +29,9 @@
 #include "AI/NavigationSystemBase.h"
 #include "Chaos/ChaosScene.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/Actor.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 
@@ -67,6 +70,7 @@
 #include "PhysicsSceneComponent.h"
 #include "ReplicationEntityComponent.h"
 #include "SpatialMath/Transform.h"
+#include "SpatialMath/Vector3.h"
 #include "StaticMeshCompiler.h"
 #include "TransformEntityComponent.h"
 
@@ -1937,6 +1941,62 @@ namespace FEntityTest
 						TEST_PHYS_TASK(Task, 15.0f);
 					});
 
+				// UE-382969: the far end of a contact may be an actor with no entity. Two static cubes 60 apart
+				// are spawned here; the Verse side drops a sphere into the gap and checks what the events report.
+				It("CollisionEvents_ActorTarget", [this]()
+					{
+						SERVER_SCOPE();
+
+						UWorld* World = ServerContext.World;
+						UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+						if (!TestNotNull(TEXT("The cube mesh should load"), CubeMesh))
+						{
+							return;
+						}
+						FStaticMeshCompilingManager::Get().FinishAllCompilation();
+
+						// Set up before registration, since a registered static component refuses a new mesh.
+						auto SpawnStaticCube = [World, CubeMesh](const FVVector3& Location) -> AActor*
+						{
+							AActor* CubeActor = World->SpawnActor<AActor>();
+							if (CubeActor == nullptr)
+							{
+								return nullptr;
+							}
+							UStaticMeshComponent* CubeComponent = NewObject<UStaticMeshComponent>(CubeActor, NAME_None, RF_Transient);
+							CubeComponent->SetStaticMesh(CubeMesh);
+							CubeComponent->SetMobility(EComponentMobility::Static);
+							CubeComponent->SetRelativeLocation(VerseSpatialMath::ToFVector(Location));
+							CubeActor->SetRootComponent(CubeComponent);
+							CubeComponent->RegisterComponent();
+							return CubeActor;
+						};
+
+						// The Verse test places its sphere relative to this origin, between the two cubes.
+						const FVVector3 TestOrigin{ 0.0, 0.0, 0.0 };
+						FVVector3 RightCubeOrigin = TestOrigin;
+						RightCubeOrigin.Left += 160.0;
+						AActor* LeftCube = SpawnStaticCube(TestOrigin);
+						AActor* RightCube = SpawnStaticCube(RightCubeOrigin);
+						ON_SCOPE_EXIT
+						{
+							for (AActor* CubeActor : { LeftCube, RightCube })
+							{
+								if (CubeActor != nullptr)
+								{
+									CubeActor->Destroy();
+								}
+							}
+						};
+						if (!TestNotNull(TEXT("The left cube actor should spawn"), LeftCube) || !TestNotNull(TEXT("The right cube actor should spawn"), RightCube))
+						{
+							return;
+						}
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_CollisionEvents_ActorTarget, /*bDoCleanup=*/ true, TOptional<FVVector3>(TestOrigin));
+						TEST_PHYS_TASK(Task, 15.0f);
+					});
+
 				It("FindSweepHits_MeshParts", [this]()
 					{
 						SERVER_SCOPE();
@@ -2075,7 +2135,7 @@ namespace FEntityTest
 						{
 							for (int32 HitIndex = 0; HitIndex < NumHits; ++HitIndex)
 							{
-								TOptional<verse::collision_hit> Hit = verse::MakeCollisionExitHit(SourceComponent, TargetComponent, TargetMeshPartHandleData, HitPlaceholders);
+								TOptional<verse::collision_hit> Hit = verse::MakeCollisionExitHit(SourceComponent, verse::FCollisionTargetKey{ verse::FCollisionTargetId{ TObjectKey<UObject>(TargetComponent), TObjectKey<UObject>(TargetComponent) }, TargetMeshPartHandleData }, HitPlaceholders);
 								if (!Hit.IsSet())
 								{
 									AddError(TEXT("MakeCollisionExitHit returned nothing; the fixture is wrong, not the cvar"));
@@ -2146,7 +2206,7 @@ namespace FEntityTest
 						verse::FVersePhysicsScene* PhysicsScene = PhysicsSceneComponent->GetPhysicsScene();
 						ENTITY_TEST_NOT_NULL(TEXT("physics_scene_component has no physics scene"), PhysicsScene);
 
-						TOptional<verse::collision_hit> ExitHit = verse::MakeCollisionExitHit(SourceComponent, TargetComponent, TargetMeshPartHandleData, PhysicsScene->GetHitPlaceholders());
+						TOptional<verse::collision_hit> ExitHit = verse::MakeCollisionExitHit(SourceComponent, verse::FCollisionTargetKey{ verse::FCollisionTargetId{ TObjectKey<UObject>(TargetComponent), TObjectKey<UObject>(TargetComponent) }, TargetMeshPartHandleData }, PhysicsScene->GetHitPlaceholders());
 
 						// The hit's target identity is only readable from Verse; the Verse tests cover it.
 						TestTrue(TEXT("A collision exit between two non-mesh components should be reported"), ExitHit.IsSet());
