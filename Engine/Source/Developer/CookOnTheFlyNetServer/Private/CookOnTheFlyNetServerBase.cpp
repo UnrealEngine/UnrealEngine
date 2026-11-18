@@ -123,9 +123,17 @@ bool FCookOnTheFlyClientConnectionBase::Initialize()
 			TArray<TSharedPtr<FInternetAddr>> Addresses;
 			if (SocketSubsystem->GetLocalAdapterAddresses(Addresses))
 			{
+				// Lists IPv6 entries only on a host without IPv4 ones: they lose their zone here and fail on devices without IPv6 sockets
+				const bool bHasIPv4 = Addresses.ContainsByPredicate([](const TSharedPtr<FInternetAddr>& Address)
+				{
+					return Address->GetProtocolType() == FNetworkProtocolTypes::IPv4;
+				});
 				for (const TSharedPtr<FInternetAddr>& Address : Addresses)
 				{
-					RemoteHostNames.Add(Address->ToString(false));
+					if (!bHasIPv4 || Address->GetProtocolType() == FNetworkProtocolTypes::IPv4)
+					{
+						RemoteHostNames.Add(Address->ToString(false));
+					}
 				}
 			}
 		}

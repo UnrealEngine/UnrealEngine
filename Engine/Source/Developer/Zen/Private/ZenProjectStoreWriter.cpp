@@ -44,7 +44,11 @@ bool FZenProjectStoreWriter::Write(FStringView ServiceHostName, uint16 ServicePo
 				Writer->WriteArrayStart("remotehostnames");
 				for (const TSharedPtr<FInternetAddr>& Address : Addresses)
 				{
-					Writer->WriteValue(Address->ToString(false));
+					// IPv6 entries would lose their zone here and fail on devices without IPv6 sockets. The hostname:// entry still resolves to IPv6.
+					if (Address->GetProtocolType() == FNetworkProtocolTypes::IPv4)
+					{
+						Writer->WriteValue(Address->ToString(false));
+					}
 				}
 				FString MachineHostName;
 				if (SocketSubsystem->GetHostName(MachineHostName))

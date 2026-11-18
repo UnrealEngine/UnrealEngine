@@ -35,7 +35,8 @@ bool FGlobalsLaunchExtensionInstance::GetExtensionVariableValue( const FString& 
 			TArray<FString> LocalHosts;
 			for (TSharedPtr<FInternetAddr>& LocalHostAddr : AdapterAddresses)
 			{
-				if (LocalHostAddr.IsValid())
+				// The host goes to device command lines such as -tracehost, whose parsers take IPv4; IPv6 waits on those parsers.
+				if (LocalHostAddr.IsValid() && LocalHostAddr->GetProtocolType() == FNetworkProtocolTypes::IPv4)
 				{
 					constexpr bool bAppendPort = false;
 					FString AddressString = LocalHostAddr->ToString(bAppendPort);
