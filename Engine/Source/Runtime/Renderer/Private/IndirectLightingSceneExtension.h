@@ -21,7 +21,7 @@ class FPrimitiveSceneInfo;
 class FRHICommandListBase;
 class FSceneRenderer;
 class FViewInfo;
-class FVolumetricLightmapSceneData;
+class FVolumetricLightmapSceneExtension;
 
 /** Data used to track a primitive's allocation in the volume texture atlas that stores indirect lighting. */
 class FIndirectLightingCacheAllocation
@@ -406,7 +406,7 @@ private:
 		const FIndirectLightingCacheAllocation* LightingAllocation,
 		FVector VolumetricLightmapLookupPosition,
 		uint32 SceneFrameNumber,
-		FVolumetricLightmapSceneData* VolumetricLightmapSceneData);
+		FVolumetricLightmapSceneExtension* VolumetricLightmapSceneData);
 
 	FIndirectLightingCache Cache;
 

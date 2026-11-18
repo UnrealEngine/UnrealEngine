@@ -23,6 +23,7 @@
 #include "PipelineStateCache.h"
 #include "ClearQuad.h"
 #include "ScenePrivate.h"
+#include "VolumetricLightmapSceneExtension.h"
 #include "SpriteIndexBuffer.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PrecomputedVolumetricLightmap.h"
@@ -103,12 +104,13 @@ void FDeferredShadingSceneRenderer::VisualizeVolumetricLightmap(
 		return;
 	}
 
-	if (!Scene->VolumetricLightmapSceneData.HasData())
+	const FVolumetricLightmapSceneExtension& VolumetricLightmapExtension = Scene->GetExtension<FVolumetricLightmapSceneExtension>();
+	if (!VolumetricLightmapExtension.HasData())
 	{
 		return;
 	}
 
-	const FPrecomputedVolumetricLightmapData* VolumetricLightmapData = Scene->VolumetricLightmapSceneData.GetLevelVolumetricLightmap()->Data;
+	const FPrecomputedVolumetricLightmapData* VolumetricLightmapData = VolumetricLightmapExtension.GetLevelVolumetricLightmap()->Data;
 	check(VolumetricLightmapData);
 
 	if (VolumetricLightmapData->IndirectionTextureDimensions.GetMin() <= 0)

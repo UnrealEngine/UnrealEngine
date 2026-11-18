@@ -6,6 +6,7 @@
 #include "Components/AmbientLightingVolumeComponent.h"
 #include "Components/ReflectionCaptureComponent.h"
 #include "Math/ScaleMatrix.h"
+#include "PlanarReflectionSceneProxy.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
 #include "ScenePrivate.h"
@@ -68,7 +69,7 @@ bool FReflectionEnvironmentSceneExtension::CacheReflectionCaptures(const FPrimit
 	const FReflectionCaptureProxyBase* PreviousReflectionCaptureProxy = State.CachedReflectionCaptureProxy;
 
 	State.CachedReflectionCaptureProxy = FindClosestReflectionCapture(BoxSphereBounds.Origin);
-	State.CachedPlanarReflectionProxy = Scene.FindClosestPlanarReflection(BoxSphereBounds);
+	State.CachedPlanarReflectionProxy = FindClosestPlanarReflection(BoxSphereBounds);
 
 	State.bNeedsCachedReflectionCaptureUpdate = 0;
 
@@ -431,12 +432,57 @@ const FReflectionCaptureProxyBase* FReflectionEnvironmentSceneExtension::FindClo
 	return ClosestInfluencingCaptureIndex != INDEX_NONE ? ReflectionSceneData.RegisteredReflectionCaptures[ClosestInfluencingCaptureIndex] : NULL;
 }
 
+const FPlanarReflectionSceneProxy* FReflectionEnvironmentSceneExtension::FindClosestPlanarReflection(const FBoxSphereBounds& Bounds) const
+{
+	checkSlow(IsInParallelRenderingThread());
+	const FPlanarReflectionSceneProxy* ClosestPlanarReflection = NULL;
+	float ClosestDistance = FLT_MAX;
+	FBox PrimitiveBoundingBox(Bounds.Origin - Bounds.BoxExtent, Bounds.Origin + Bounds.BoxExtent);
+
+	// Linear search through the scene's planar reflections
+	for (int32 CaptureIndex = 0; CaptureIndex < PlanarReflections.Num(); CaptureIndex++)
+	{
+		FPlanarReflectionSceneProxy* CurrentPlanarReflection = PlanarReflections[CaptureIndex];
+		const FBox ReflectionBounds = CurrentPlanarReflection->WorldBounds;
+
+		if (PrimitiveBoundingBox.Intersect(ReflectionBounds))
+		{
+			const float Distance = FMath::Abs(CurrentPlanarReflection->ReflectionPlane.PlaneDot(Bounds.Origin));
+
+			if (Distance < ClosestDistance)
+			{
+				ClosestDistance = Distance;
+				ClosestPlanarReflection = CurrentPlanarReflection;
+			}
+		}
+	}
+
+	return ClosestPlanarReflection;
+}
+
+const FPlanarReflectionSceneProxy* FReflectionEnvironmentSceneExtension::GetForwardPassGlobalPlanarReflection() const
+{
+	// For the forward pass just pick first planar reflection.
+
+	if (PlanarReflections.Num() > 0)
+	{
+		return PlanarReflections[0];
+	}
+
+	return nullptr;
+}
+
 void FReflectionEnvironmentSceneExtension::ApplyWorldOffset(const FVector& InOffset)
 {
 	for (FReflectionCaptureProxyBase* CaptureProxy : ReflectionSceneData.RegisteredReflectionCaptures)
 	{
 		FMatrix NewTransform = FMatrix(CaptureProxy->InverseTransform.Inverse().ConcatTranslation((FVector3f)InOffset));
 		CaptureProxy->SetTransform(NewTransform);
+	}
+
+	for (FPlanarReflectionSceneProxy* PlanarReflection : PlanarReflections)
+	{
+		PlanarReflection->ApplyWorldOffset(InOffset);
 	}
 }
 

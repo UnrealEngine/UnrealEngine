@@ -8,6 +8,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHIStaticStates.h"
 #include "ScenePrivate.h"
+#include "DirectionalLightSceneExtension.h"
 #include "SceneRendering.h"
 #include "SceneTextures.h"
 #include "ShaderParameterStruct.h"
@@ -284,34 +285,46 @@ void SetDummyLocalFogVolumeForViews(FRDGBuilder& GraphBuilder, TArray<FViewInfo*
 	FScene functions
 =============================================================================*/
 
-void FScene::AddLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy)
+IMPLEMENT_SCENE_EXTENSION(FLocalFogVolumeSceneExtension);
+
+void FLocalFogVolumeSceneExtension::AddLocalFogVolume(FLocalFogVolumeSceneProxy* FogProxy)
 {
 	check(FogProxy);
-	FScene* Scene = this;
+	FLocalFogVolumeSceneExtension* Extension = this;
 
 	ENQUEUE_RENDER_COMMAND(FAddLocalFogVolumeCommand)(
-		[Scene, FogProxy](FRHICommandListImmediate& RHICmdList)
+		[Extension, FogProxy](FRHICommandListImmediate& RHICmdList)
 		{
-			check(!Scene->LocalFogVolumes.Contains(FogProxy));
-			Scene->LocalFogVolumes.Push(FogProxy);
+			check(!Extension->LocalFogVolumes.Contains(FogProxy));
+			Extension->LocalFogVolumes.Push(FogProxy);
 		} );
+}
+
+void FLocalFogVolumeSceneExtension::RemoveLocalFogVolume(FLocalFogVolumeSceneProxy* FogProxy)
+{
+	check(FogProxy);
+	FLocalFogVolumeSceneExtension* Extension = this;
+
+	ENQUEUE_RENDER_COMMAND(FRemoveLocalFogVolumeCommand)(
+		[Extension, FogProxy](FRHICommandListImmediate& RHICmdList)
+		{
+			Extension->LocalFogVolumes.RemoveSingle(FogProxy);
+		} );
+}
+
+void FScene::AddLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy)
+{
+	GetExtension<FLocalFogVolumeSceneExtension>().AddLocalFogVolume(FogProxy);
 }
 
 void FScene::RemoveLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy)
 {
-	check(FogProxy);
-	FScene* Scene = this;
-
-	ENQUEUE_RENDER_COMMAND(FRemoveLocalFogVolumeCommand)(
-		[Scene, FogProxy](FRHICommandListImmediate& RHICmdList)
-		{
-			Scene->LocalFogVolumes.RemoveSingle(FogProxy);
-		} );
+	GetExtension<FLocalFogVolumeSceneExtension>().RemoveLocalFogVolume(FogProxy);
 }
 
 bool FScene::HasAnyLocalFogVolume() const
-{ 
-	return LocalFogVolumes.Num() > 0;
+{
+	return GetExtension<FLocalFogVolumeSceneExtension>().HasAnyLocalFogVolume();
 }
 
 /*=============================================================================
@@ -427,16 +440,17 @@ static void LocalFogVolumeViewTiledCullingPass(FViewInfo& View, FRDGBuilder& Gra
 // This is view data because the transform is expressed in translated world space
 void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View, FRDGBuilder& GraphBuilder, FLocalFogVolumeSortingData& Out)
 {
-	check(Scene->LocalFogVolumes.Num() > 0); // We should not get there if there is not any local fog volume.
+	const TConstArrayView<FLocalFogVolumeSceneProxy*> LocalFogVolumes = Scene->GetExtension<FLocalFogVolumeSceneExtension>().GetLocalFogVolumes();
+	check(LocalFogVolumes.Num() > 0); // We should not get there if there is not any local fog volume.
 
 	// No culling as of today
-	Out.LocalFogVolumeInstanceCount = Scene->LocalFogVolumes.Num();
+	Out.LocalFogVolumeInstanceCount = LocalFogVolumes.Num();
 	Out.LocalFogVolumeInstanceCountFinal = 0;
 	Out.LocalFogVolumeGPUInstanceData = (FLocalFogVolumeGPUInstanceData*)GraphBuilder.Alloc(sizeof(FLocalFogVolumeGPUInstanceData) * Out.LocalFogVolumeInstanceCount, 16);
 	Out.LocalFogVolumeCenterPos = (FVector*)GraphBuilder.Alloc(sizeof(FVector) * Out.LocalFogVolumeInstanceCount, 16);
 	Out.LocalFogVolumeStartDistanceAndUniformScale = (FVector2f*)GraphBuilder.Alloc(sizeof(FVector2f) * Out.LocalFogVolumeInstanceCount, 16);
 	Out.LocalFogVolumeSortKeys.SetNumUninitialized(Out.LocalFogVolumeInstanceCount);
-	for (FLocalFogVolumeSceneProxy* LHF : Scene->LocalFogVolumes)
+	for (FLocalFogVolumeSceneProxy* LHF : LocalFogVolumes)
 	{
 		if (LHF->RadialFogExtinction <= 0.0f && LHF->HeightFogExtinction <= 0.0f)
 		{
@@ -626,9 +640,10 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 
 		View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.DirectionalLightColor					= FVector3f::Zero();
 		View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.DirectionalLightDirection				= FVector3f::Zero();
-		for (uint32 ChannelIdx = 0; ChannelIdx < UE_ARRAY_COUNT(Scene->MobileDirectionalLights); ChannelIdx++)
+		const FDirectionalLightSceneExtension& DirectionalLightExtension = Scene->GetExtension<FDirectionalLightSceneExtension>();
+		for (uint32 ChannelIdx = 0; ChannelIdx < NUM_LIGHTING_CHANNELS; ChannelIdx++)
 		{
-			FLightSceneInfo* Light = Scene->GetMobileDirectionalLightForView(ChannelIdx, View);
+			FLightSceneInfo* Light = DirectionalLightExtension.GetMobileDirectionalLightForView(ChannelIdx, View);
 			if (Light != nullptr)
 			{
 				ApproximatePerPixelTransmittanceProxy = Light->Proxy;
@@ -712,9 +727,8 @@ void InitLocalFogVolumesForViews(
 	bool bShouldRenderVolumetricFog,
 	bool bUseHalfResLocalFogVolume)
 {
-	const uint32 LocalFogVolumeInstanceCount = Scene->LocalFogVolumes.Num();
 	const bool bShouldRenderLocalFogVolume = ShouldRenderLocalFogVolume(Scene, SceneViewFamily);
-	if (LocalFogVolumeInstanceCount > 0 && bShouldRenderLocalFogVolume)
+	if (bShouldRenderLocalFogVolume)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, LocalFogVolumeVolumes, "LocalFogVolumeVolumes");
 
@@ -943,8 +957,7 @@ void RenderLocalFogVolume(
 	const FMinimalSceneTextures& SceneTextures,
 	FRDGTextureRef LightShaftOcclusionTexture)
 {
-	uint32 LocalFogVolumeInstanceCount = Scene->LocalFogVolumes.Num();
-	if (LocalFogVolumeInstanceCount > 0 && ShouldRenderLocalFogVolume(Scene, SceneViewFamily))
+	if (ShouldRenderLocalFogVolume(Scene, SceneViewFamily))
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, LocalFogVolumeVolumes, "LocalFogVolume.Render");
 

@@ -444,9 +444,6 @@ public:
 	virtual FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() = 0;
 	virtual const FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() const = 0;
 
-	virtual void AddSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) = 0;
-	virtual void RemoveSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) = 0;
-
 	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() = 0;
 	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() = 0;
 	virtual IAnimSequenceTransformProvider* GetAnimSequenceTransformProvider() = 0;
@@ -508,16 +505,6 @@ public:
 	virtual void ResetPhysicsField() = 0;
 
 	/**
-	 * Set the shader print/debug cvars to be able to show the fields
-	 */
-	virtual void ShowPhysicsField() = 0;
-
-	/**
-	 * Reset the physics field scene proxy
-	 */
-	virtual void UpdatePhysicsField(FRDGBuilder& GraphBuilder, FViewInfo& View) = 0;
-
-	/**
 	 * Returns the scene's unique info if it exists
 	 */
 	virtual FVolumetricCloudRenderSceneInfo* GetVolumetricCloudSceneInfo() = 0;
@@ -538,20 +525,8 @@ public:
 	 * @param WindComponent - The component to update.
 	 */
 	virtual void UpdateWindSource(class UWindDirectionalSourceComponent* WindComponent) = 0;
-	/**
-	 * Accesses the wind source list.  Must be called in the rendering thread.
-	 * @return The list of wind sources in the scene.
-	 */
-	virtual const TArray<class FWindSourceSceneProxy*>& GetWindSources_RenderThread() const = 0;
-
-	/** Accesses wind parameters.  XYZ will contain wind direction * Strength, W contains wind speed. */
-	virtual void GetWindParameters(const FVector& Position, FVector& OutDirection, float& OutSpeed, float& OutMinGustAmt, float& OutMaxGustAmt) const = 0;
-
-	/** Accesses wind parameters safely for game thread applications */
+	/** Accesses wind parameters safely for game thread applications.  OutDirection is wind direction * strength. */
 	virtual void GetWindParameters_GameThread(const FVector& Position, FVector& OutDirection, float& OutSpeed, float& OutMinGustAmt, float& OutMaxGustAmt) const = 0;
-
-	/** Same as GetWindParameters, but ignores point wind sources. */
-	virtual void GetDirectionalWindParameters(FVector& OutDirection, float& OutSpeed, float& OutMinGustAmt, float& OutMaxGustAmt) const = 0;
 
 	/** 
 	 * Adds a SpeedTree wind computation object to the scene.

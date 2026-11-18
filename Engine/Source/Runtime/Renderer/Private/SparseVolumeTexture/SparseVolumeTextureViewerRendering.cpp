@@ -14,6 +14,33 @@
 #include "ShaderCompiler.h"
 #include "RendererUtils.h"
 #include "EngineAnalytics.h"
+#include "RenderingThread.h"
+
+IMPLEMENT_SCENE_EXTENSION(FSparseVolumeTextureViewerSceneExtension);
+
+void FSparseVolumeTextureViewerSceneExtension::AddSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV)
+{
+	check(SVTV);
+	FSparseVolumeTextureViewerSceneExtension* Extension = this;
+
+	ENQUEUE_RENDER_COMMAND(FAddSparseVolumeTextureViewerCommand)(
+		[Extension, SVTV](FRHICommandListImmediate& RHICmdList)
+		{
+			Extension->SparseVolumeTextureViewers.Emplace(SVTV);
+		});
+}
+
+void FSparseVolumeTextureViewerSceneExtension::RemoveSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV)
+{
+	check(SVTV);
+	FSparseVolumeTextureViewerSceneExtension* Extension = this;
+
+	ENQUEUE_RENDER_COMMAND(FRemoveSparseVolumeTextureCommand)(
+		[Extension, SVTV](FRHICommandListImmediate& RHICmdList)
+		{
+			Extension->SparseVolumeTextureViewers.Remove(SVTV);
+		});
+}
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -105,7 +132,8 @@ void AddSparseVolumeTextureViewerRenderPass(FRDGBuilder& GraphBuilder, FSceneRen
 
 	FScene* Scene = SceneRenderer.Scene;
 
-	if (Scene->SparseVolumeTextureViewers.Num() == 0)
+	const TConstArrayView<FSparseVolumeTextureViewerSceneProxy*> SparseVolumeTextureViewers = Scene->GetExtension<FSparseVolumeTextureViewerSceneExtension>().GetSparseVolumeTextureViewers();
+	if (SparseVolumeTextureViewers.Num() == 0)
 	{
 		return;
 	}
@@ -117,7 +145,7 @@ void AddSparseVolumeTextureViewerRenderPass(FRDGBuilder& GraphBuilder, FSceneRen
 	{
 		const FIntRect& ViewportRect = View.ViewRect;
 
-		for (auto& SVTSceneProxy : Scene->SparseVolumeTextureViewers)
+		for (FSparseVolumeTextureViewerSceneProxy* SVTSceneProxy : SparseVolumeTextureViewers)
 		{
 			const FVector& PreViewTranslation = View.ViewMatrices.GetPreViewTranslation();
 

@@ -8,10 +8,34 @@
 #include "RenderGraphResources.h"
 #include "SceneView.h"
 #include "Containers/Array.h"
+#include "SceneExtensions.h"
 
+class FLocalFogVolumeSceneProxy;
 class FScene;
 class FViewInfo;
 struct FMinimalSceneTextures;
+
+/** The local fog volumes of a scene. */
+class FLocalFogVolumeSceneExtension final : public ISceneExtension
+{
+	DECLARE_SCENE_EXTENSION(RENDERER_API, FLocalFogVolumeSceneExtension);
+
+public:
+	using ISceneExtension::ISceneExtension;
+
+	static bool ShouldCreateExtension(FScene& InScene) { return true; }
+
+	/** Game thread: the volume is added / removed on the render thread. */
+	void AddLocalFogVolume(FLocalFogVolumeSceneProxy* FogProxy);
+	void RemoveLocalFogVolume(FLocalFogVolumeSceneProxy* FogProxy);
+
+	/** Render thread. */
+	bool HasAnyLocalFogVolume() const { return LocalFogVolumes.Num() > 0; }
+	TConstArrayView<FLocalFogVolumeSceneProxy*> GetLocalFogVolumes() const { return LocalFogVolumes; }
+
+private:
+	TArray<FLocalFogVolumeSceneProxy*> LocalFogVolumes;
+};
 
 
 

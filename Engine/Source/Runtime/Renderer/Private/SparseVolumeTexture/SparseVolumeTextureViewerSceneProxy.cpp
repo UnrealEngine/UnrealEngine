@@ -10,30 +10,6 @@
 
 #define LOCTEXT_NAMESPACE "FSparseVolumeTextureViewerSceneProxy"
 
-void FScene::AddSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV)
-{
-	check(SVTV);
-	FScene* Scene = this;
-
-	ENQUEUE_RENDER_COMMAND(FAddSparseVolumeTextureViewerCommand)(
-		[Scene, SVTV](FRHICommandListImmediate& RHICmdList)
-		{
-			Scene->SparseVolumeTextureViewers.Emplace(SVTV);
-		});
-}
-
-void FScene::RemoveSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV)
-{
-	check(SVTV);
-	FScene* Scene = this;
-
-	ENQUEUE_RENDER_COMMAND(FRemoveSparseVolumeTextureCommand)(
-		[Scene, SVTV](FRHICommandListImmediate& RHICmdList)
-		{
-			Scene->SparseVolumeTextureViewers.Remove(SVTV);
-		});
-}
-
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FSparseVolumeTextureViewerSceneProxy::FSparseVolumeTextureViewerSceneProxy(const USparseVolumeTextureViewerComponent* InComponent, FName ResourceName)

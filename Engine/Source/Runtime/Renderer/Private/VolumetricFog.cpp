@@ -65,6 +65,7 @@ VolumetricFog.cpp
 #include "RHIStaticStates.h"
 #include "SceneCore.h"
 #include "ScenePrivate.h"
+#include "DirectionalLightSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRendererInterface.h"
@@ -1508,6 +1509,8 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 	
 	const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
 	const int32 HistoryMissSupersampleCount = GetVolumetricFogHistoryMissSupersampleCount();
+	const FDistanceFieldSceneExtension& DistanceFieldExtension = Scene->GetExtension<FDistanceFieldSceneExtension>();
+	const FDirectionalLightSceneExtension& DirectionalLightExtension = Scene->GetExtension<FDirectionalLightSceneExtension>();
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderer::ComputeVolumetricFog);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_VolumetricFog);
@@ -1828,7 +1831,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 				PassParameters->MegaLightsVolume = VolumetricBlackDummyTexture;
 			}
 
-			FDistanceFieldAOParameters AOParameterData(Scene->DefaultMaxDistanceFieldOcclusionDistance);
+			FDistanceFieldAOParameters AOParameterData(DistanceFieldExtension.GetDefaultMaxDistanceFieldOcclusionDistance());
 			if (Scene->SkyLight
 				// Skylights with static lighting had their diffuse contribution baked into lightmaps
 				&& !Scene->SkyLight->bHasStaticLighting
@@ -1872,9 +1875,9 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			PassParameters->MobileDirectionalLightColor		= FVector3f::Zero();
 			PassParameters->MobileDirectionalLightDirection = FVector3f::Zero();
 			PassParameters->MobileHasDirectionalLight		= 0;
-			for (uint32 ChannelIdx = 0; ChannelIdx < UE_ARRAY_COUNT(Scene->MobileDirectionalLights); ChannelIdx++)
+			for (uint32 ChannelIdx = 0; ChannelIdx < NUM_LIGHTING_CHANNELS; ChannelIdx++)
 			{
-				FLightSceneInfo* Light = Scene->GetMobileDirectionalLightForView(ChannelIdx, View);
+				FLightSceneInfo* Light = DirectionalLightExtension.GetMobileDirectionalLightForView(ChannelIdx, View);
 				if (Light != nullptr)
 				{
 					PassParameters->MobileDirectionalLightColor		= FVector3f(Light->Proxy->GetSunIlluminanceAccountingForSkyAtmospherePerPixelTransmittance() * Light->Proxy->GetVolumetricScatteringIntensity());
@@ -1931,7 +1934,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 
 			const bool bUseLumenGI = View.GetLumenTranslucencyGIVolume().Texture0 != nullptr && FDataDrivenShaderPlatformInfo::GetSupportsLumenGI(View.GetShaderPlatform());
 			const bool bUseMegaLights = View.GetMegaLightsVolume().Texture != nullptr && MegaLights::IsEnabled(ViewFamily);
-			const bool bUseGlobalDistanceField = UseGlobalDistanceField() && Scene->GetExtension<FDistanceFieldSceneExtension>().NumObjectsInBuffer > 0;
+			const bool bUseGlobalDistanceField = UseGlobalDistanceField() && DistanceFieldExtension.NumObjectsInBuffer > 0;
 
 			const bool bUseDistanceFieldSkyOcclusion =
 				ViewFamily.EngineShowFlags.AmbientOcclusion

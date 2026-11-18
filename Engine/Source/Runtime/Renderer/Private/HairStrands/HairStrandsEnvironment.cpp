@@ -17,6 +17,7 @@
 #include "HairStrandsRendering.h"
 #include "ReflectionEnvironment.h"
 #include "ScenePrivate.h"
+#include "VolumetricLightmapSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "RenderGraphEvent.h"
 #include "PostProcess/PostProcessing.h"
@@ -350,7 +351,7 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 	const bool bReflectionEnv = ShouldDoReflectionEnvironment(Scene, *View.Family);
 
 	// Only support static lighting with SH integrator at the moment
-	const bool bUseVolumetricLightmap = Scene && Scene->VolumetricLightmapSceneData.HasData();
+	const bool bUseVolumetricLightmap = FVolumetricLightmapSceneExtension::HasVolumetricLightmap(Scene);
 	const bool bLumenActive = ShouldRenderLumenDiffuseGI(Scene, View);
 	const bool bHasStaticLighting = IsStaticLightingAllowed() && bUseVolumetricLightmap && !bLumenActive && IntegrationType == EHairLightingIntegrationType::SH;
 

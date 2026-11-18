@@ -29,6 +29,7 @@ class FReflectionCaptureShaderData;
 class FScene;
 class FSceneRenderer;
 class UAmbientLightingVolumeComponent;
+class UPlanarReflectionComponent;
 class UReflectionCaptureComponent;
 struct FAmbientLightingVolumeRenderData;
 
@@ -490,8 +491,25 @@ public:
 	 */
 	void ActivateRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy);
 	void DeactivateRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy);
+	void AddAmbientLightingVolume(FAmbientLightingVolumeSceneProxy* VolumeProxy);
+	void RemoveAmbientLightingVolume(FAmbientLightingVolumeSceneProxy* VolumeProxy);
 	void UpdateAmbientLightingVolumeTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform);
 	void UpdateAmbientLightingVolumeData(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FAmbientLightingVolumeRenderData& NewData);
+
+	/** Render thread. The ambient lighting volumes that apply their skylight tint to the scene. */
+	TConstArrayView<FAmbientLightingVolumeSceneProxy*> GetAmbientLightingVolumes() const { return AmbientLightingVolumes; }
+	bool HasAnyAmbientLightingVolume() const { return AmbientLightingVolumes.Num() > 0; }
+
+	//~ Planar reflections. Game thread: the proxy lists change on the render thread.
+	void AddPlanarReflection(UPlanarReflectionComponent* Component, FPlanarReflectionSceneProxy* SceneProxy);
+	void RemovePlanarReflection(UPlanarReflectionComponent* Component, FPlanarReflectionSceneProxy* SceneProxy);
+	TConstArrayView<UPlanarReflectionComponent*> GetPlanarReflections_GameThread() const { return PlanarReflections_GameThread; }
+
+	/** Render thread. The planar reflections in registration order, which is also their composition order. */
+	TConstArrayView<FPlanarReflectionSceneProxy*> GetPlanarReflections() const { return PlanarReflections; }
+
+	/** The planar reflection the forward shading passes sample, or null. */
+	const FPlanarReflectionSceneProxy* GetForwardPassGlobalPlanarReflection() const;
 
 	/** Republishes the transform-derived data that the capture registry and the reflection uniform buffer cache. */
 	void RefreshReflectionCaptureBounds(FReflectionCaptureProxyBase* Proxy, const FMatrix& Transform, FRHICommandListBase& RHICmdList);
@@ -510,7 +528,7 @@ public:
 	/** Finds the reflection capture with the smallest influence radius that contains Position.  May return a baked capture or a runtime volume. */
 	const FReflectionCaptureProxyBase* FindClosestReflectionCapture(FVector Position) const;
 
-	/** Shifts the registered capture proxies for a world origin change. */
+	/** Shifts the registered capture proxies and the planar reflections for a world origin change. */
 	void ApplyWorldOffset(const FVector& InOffset);
 
 	/** Rebuilds SortedCaptures and the capture uniform buffers, and refreshes cached per-primitive capture associations. */
@@ -572,11 +590,18 @@ private:
 
 	void RefreshAllAmbientLightingVolumeWithDiffuseCapture();
 
+	/** The planar reflection whose plane is closest to the bounds' origin among those whose bounds intersect them, or null. */
+	const FPlanarReflectionSceneProxy* FindClosestPlanarReflection(const FBoxSphereBounds& Bounds) const;
+
 	// Mutable so CacheReflectionCaptures can refresh the cache from the const scene access relevance tasks have.
 	mutable TPrimitiveIdBasedArray<FPrimitiveReflectionState> PrimitiveStates;
 
 	/** Map from light id to the cascades it has in the timesliced runtime capture shadow atlas. */
 	TMap<SceneData::FLightId, TArray<FReflectionEnvironmentCachedShadow>> RuntimeCaptureCachedShadows;
+
+	TArray<FAmbientLightingVolumeSceneProxy*> AmbientLightingVolumes;
+	TArray<FPlanarReflectionSceneProxy*> PlanarReflections;
+	TArray<UPlanarReflectionComponent*> PlanarReflections_GameThread;
 };
 
 class FReflectionEnvironmentSceneExtensionUpdater : public ISceneExtensionUpdater

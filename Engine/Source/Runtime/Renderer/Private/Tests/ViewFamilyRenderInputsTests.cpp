@@ -10,6 +10,7 @@
 #include "PostProcess/PostProcessTonemap.h"
 #include "RenderingThread.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneRenderBuilder.h"
 #include "SceneRendering.h"
 #include "SceneView.h"
@@ -304,7 +305,7 @@ bool FViewFamilyRenderInputsPlanarReflectionShowFlagsTest::RunTest(const FString
 	// Set after registering, which resets the show flags from the component's settings.
 	Reflection->ShowFlags.SetPathTracing(true);
 
-	if (!Scene->PlanarReflections_GameThread.Contains(Reflection.Get()))
+	if (!Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetPlanarReflections_GameThread().Contains(Reflection.Get()))
 	{
 		AddError(TEXT("The planar reflection was not added to the scene"));
 		Reflection->DestroyComponent();

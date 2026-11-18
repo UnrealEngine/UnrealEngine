@@ -18,6 +18,7 @@
 #include "Serialization/BulkData.h"  // FByteBulkData (typedef)
 
 struct IPooledRenderTarget;
+class AWorldSettings;
 class FPrimitiveSceneInfo;
 class FPrimitiveSceneProxy;
 class FRDGBuilder;
@@ -265,6 +266,15 @@ public:
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 	virtual void InitExtension(FScene& InScene) override;
 
+	/** Game thread. Picks up edited world settings; the render thread sees them after the enqueued update runs. */
+	void UpdateSceneSettings(const AWorldSettings& WorldSettings);
+
+	/** Occlusion distance of distance field AO when no movable sky light overrides it. */
+	float GetDefaultMaxDistanceFieldOcclusionDistance() const { return DefaultMaxDistanceFieldOcclusionDistance; }
+
+	/** View distance covered by the global distance field clipmaps. */
+	float GetGlobalDistanceFieldViewDistance() const { return GlobalDistanceFieldViewDistance; }
+
 	/** The primitive's slots in the object buffers. Empty view for unregistered primitives. */
 	TConstArrayView<int32> GetPrimitiveInstanceIndices(SceneData::FPrimitiveId ScenePrimitiveId) const
 	{
@@ -385,6 +395,9 @@ public:
 	bool bCanUse16BitObjectIndices;
 
 private:
+	float DefaultMaxDistanceFieldOcclusionDistance = 0.0f;
+	float GlobalDistanceFieldViewDistance = 0.0f;
+
 	void ProcessStreamingRequestsFromGPU(
 		TArray<FDistanceFieldReadRequest>& NewReadRequests,
 		TArray<FDistanceFieldAssetMipId>& AssetDataUploads);

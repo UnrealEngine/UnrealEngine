@@ -1248,7 +1248,7 @@ void PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 			{
 				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 
-				float OcclusionMaxDistance = Scene->DefaultMaxDistanceFieldOcclusionDistance;
+				float OcclusionMaxDistance = DistanceFieldSceneData.GetDefaultMaxDistanceFieldOcclusionDistance();
 
 				// Use the skylight's max distance if there is one
 				if (Scene->SkyLight && Scene->SkyLight->bCastShadows && !Scene->SkyLight->bWantsStaticShadowing)

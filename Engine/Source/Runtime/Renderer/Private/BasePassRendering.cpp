@@ -77,7 +77,9 @@
 #include "SceneInterface.h"
 #include "SceneManagement.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "IndirectLightingSceneExtension.h"
+#include "VolumetricLightmapSceneExtension.h"
 #include "SceneRendering.h"
 #include "SceneTextures.h"
 #include "SceneTexturesConfig.h"
@@ -686,7 +688,7 @@ void SetupSharedBasePassParameters(
 	SharedParameters.LightFunctionAtlas = *LightFunctionAtlas::GetGlobalParametersStruct(GraphBuilder, View);
 
 	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
-	const FPlanarReflectionSceneProxy* ReflectionSceneProxy = Scene ? Scene->GetForwardPassGlobalPlanarReflection() : nullptr;
+	const FPlanarReflectionSceneProxy* ReflectionSceneProxy = Scene ? Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetForwardPassGlobalPlanarReflection() : nullptr;
 
 	SetupReflectionUniformParameters(GraphBuilder, View, SharedParameters.Reflection);
 	SetupPlanarReflectionUniformParameters(View, ReflectionSceneProxy, SharedParameters.PlanarReflection);
@@ -2131,7 +2133,7 @@ bool FBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatc
 		const bool bAllowStaticLighting = IsStaticLightingAllowed();
 
 		const bool bAllowIndirectLightingCache = FIndirectLightingSceneExtension::HasPrecomputedLightVolumes(Scene);
-		const bool bUseVolumetricLightmap = Scene && Scene->VolumetricLightmapSceneData.HasData();
+		const bool bUseVolumetricLightmap = FVolumetricLightmapSceneExtension::HasVolumetricLightmap(Scene);
 
 		FMeshMaterialShaderElementData MeshMaterialShaderElementData;
 		MeshMaterialShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, StaticMeshId, true);
@@ -2442,7 +2444,7 @@ ELightMapPolicyType FBasePassMeshProcessor::GetUniformLightMapPolicyType(ERHIFea
 	const bool bAllowHighQualityLightMaps = bPlatformAllowsHighQualityLightMaps && LightMapInteraction.AllowsHighQualityLightmaps();
 
 	const bool bAllowIndirectLightingCache = FIndirectLightingSceneExtension::HasPrecomputedLightVolumes(Scene);
-	const bool bUseVolumetricLightmap = Scene && Scene->VolumetricLightmapSceneData.HasData();
+	const bool bUseVolumetricLightmap = FVolumetricLightmapSceneExtension::HasVolumetricLightmap(Scene);
 
 	static const auto CVarSupportLowQualityLightmap = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportLowQualityLightmaps"));
 	const bool bAllowLowQualityLightMaps = (!CVarSupportLowQualityLightmap) || (CVarSupportLowQualityLightmap->GetValueOnAnyThread() != 0);
@@ -2551,7 +2553,7 @@ TArray<ELightMapPolicyType, TInlineAllocator<2>> FBasePassMeshProcessor::GetUnif
 
 	// Retrieve those values or have as global precache params (if not known then we have to assume they can be used for now)
 	const bool bAllowIndirectLightingCache = true;// Scene&& Scene->PrecomputedLightVolumes.Num() > 0;
-	const bool bUseVolumetricLightmap = true;// Scene&& Scene->VolumetricLightmapSceneData.HasData();
+	const bool bUseVolumetricLightmap = true;// FVolumetricLightmapSceneExtension::HasVolumetricLightmap(Scene);
 
 	TArray<ELightMapPolicyType, TInlineAllocator<2>> UniformLightMapPolicyTypes;
 
@@ -2670,7 +2672,7 @@ void FBasePassMeshProcessor::CollectPSOInitializers(
 
 		// Retrieve those values or have as global precache params (if not known then we have to assume they can be used for now)
 		const bool bAllowIndirectLightingCache = true;// Scene&& Scene->PrecomputedLightVolumes.Num() > 0;
-		const bool bUseVolumetricLightmap = true;// Scene&& Scene->VolumetricLightmapSceneData.HasData();
+		const bool bUseVolumetricLightmap = true;// FVolumetricLightmapSceneExtension::HasVolumetricLightmap(Scene);
 
 		if (bAllowStaticLighting && bUseVolumetricLightmap)
 		{

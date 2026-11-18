@@ -29,7 +29,6 @@
 #include "SceneInterface.h"
 #include "SceneUtils.h"
 #include "Components/PrimitiveComponent.h"
-#include "PhysicsField/PhysicsFieldComponent.h"
 #include "PhysicsSyncInsights.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialInstance.h"
@@ -66,7 +65,6 @@
 #include "SceneProxies/DeferredDecalProxy.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
-#include "SceneProxies/WindSourceSceneProxy.h"
 #include "RendererModule.h"
 #include "StaticMeshResources.h"
 #include "ParameterCollection.h"
@@ -75,8 +73,11 @@
 #include "EngineModule.h"
 #include "FXSystem.h"
 #include "DistanceFieldLightingShared.h"
-#include "SpeedTreeWind.h"
-#include "Components/WindDirectionalSourceComponent.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
+#include "CapsuleShadowRendering.h"
+#include "DirectionalLightSceneExtension.h"
+#include "PhysicsFieldSceneExtension.h"
+#include "WindSceneExtension.h"
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenSceneExtension.h"
 #include "LumenPT/LumenPT.h"
@@ -126,6 +127,7 @@
 #include "PrimitiveOctreeExtension.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "IndirectLightingSceneExtension.h"
+#include "VolumetricLightmapSceneExtension.h"
 
 #if RHI_RAYTRACING
 #include "Nanite/NaniteRayTracing.h"
@@ -136,7 +138,6 @@
 #endif // RHI_RAYTRACING
 
 #include "RHIGPUReadback.h"
-#include "ShaderPrint.h"
 
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
 #include "Shadows/ShadowScene.h"
@@ -147,9 +148,6 @@
 #include "Streaming/SimpleStreamableAssetManager.h"
 #include "ComponentRecreateRenderStateContext.h"
 
-#if WITH_EDITOR
-#include "Rendering/StaticLightingSystemInterface.h"
-#endif
 #include "EditorSceneDataExtension.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "PrimitiveSceneShaderData.h"
@@ -259,25 +257,6 @@ public:
 };
 
 extern bool MobileRequiresStaticMeshUpdateOnLocalLightChange(const FStaticShaderPlatform Platform);
-
-/**
- * Holds the info to update SpeedTree wind per unique tree object in the scene, instead of per instance
- */
-struct FSpeedTreeWindComputation
-{
-	explicit FSpeedTreeWindComputation() :
-		ReferenceCount(1)
-	{
-	}
-
-	/** SpeedTree wind object */
-	FSpeedTreeWind Wind;
-
-	/** Uniform buffer shared between trees of the same type. */
-	TUniformBufferRef<FSpeedTreeUniformParameters> UniformBuffer;
-
-	int32 ReferenceCount;
-};
 
 FPersistentSkyAtmosphereData::FPersistentSkyAtmosphereData()
 	: bInitialised(false)
@@ -511,17 +490,8 @@ void FScene::RemoveViewState_RenderThread(FSceneViewState* ViewState)
 
 void FScene::UpdateSceneSettings(AWorldSettings* WorldSettings)
 {
-	FScene* Scene = this;
-	float InDefaultMaxDistanceFieldOcclusionDistance = WorldSettings->DefaultMaxDistanceFieldOcclusionDistance;
-	float InGlobalDistanceFieldViewDistance = WorldSettings->GlobalDistanceFieldViewDistance;
-	float InDynamicIndirectShadowsSelfShadowingIntensity = FMath::Clamp(WorldSettings->DynamicIndirectShadowsSelfShadowingIntensity, 0.0f, 1.0f);
-	ENQUEUE_RENDER_COMMAND(UpdateSceneSettings)(
-		[Scene, InDefaultMaxDistanceFieldOcclusionDistance, InGlobalDistanceFieldViewDistance, InDynamicIndirectShadowsSelfShadowingIntensity] (FRHICommandListBase&)
-	{
-		Scene->DefaultMaxDistanceFieldOcclusionDistance = InDefaultMaxDistanceFieldOcclusionDistance;
-		Scene->GlobalDistanceFieldViewDistance = InGlobalDistanceFieldViewDistance;
-		Scene->DynamicIndirectShadowsSelfShadowingIntensity = InDynamicIndirectShadowsSelfShadowingIntensity;
-	});
+	GetExtension<FDistanceFieldSceneExtension>().UpdateSceneSettings(*WorldSettings);
+	GetExtension<FCapsuleShadowSceneExtension>().UpdateSceneSettings(*WorldSettings);
 }
 
 /**
@@ -600,9 +570,7 @@ SIZE_T FScene::GetSizeBytes() const
 		+ LightSceneData.GetAllocatedSize()
 		+ GetExtension<FStaticMeshSceneExtension>().GetAllocatedSize()
 		+ ExponentialFogs.GetAllocatedSize()
-		+ WindSources.GetAllocatedSize()
-		+ SpeedTreeVertexFactoryMap.GetAllocatedSize()
-		+ SpeedTreeWindComputationMap.GetAllocatedSize()
+		+ GetExtension<FWindSceneExtension>().GetAllocatedSize()
 		+ LocalShadowCastingLightOctree.GetSizeBytes()
 		+ GetExtension<FPrimitiveOctreeExtension>().GetAllocatedSize();
 }
@@ -707,8 +675,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	SkyLight(NULL)
 ,	ConvolvedSkyRenderTargetReadyIndex(-1)
 ,   PathTracingSkylightColor(0, 0, 0, 0)
-,	SimpleDirectionalLight(NULL)
-,	VolumetricLightmapSceneData(this)
 ,	GPUScene(*this)
 ,	PreshadowCacheLayout(0, 0, 0, 0, false)
 ,	SkyAtmosphere(NULL)
@@ -720,12 +686,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	bIsEditorScene(bInIsEditorScene)
 ,	NumUncachedStaticLightingInteractions(0)
 ,	NumUnbuiltReflectionCaptures(0)
-,	NumMobileStaticAndCSMLights_RenderThread(0)
-,	NumMobileMovableDirectionalLights_RenderThread(0)
 ,	GPUSkinCache(nullptr)
-,	DefaultMaxDistanceFieldOcclusionDistance(InWorld->GetWorldSettings()->DefaultMaxDistanceFieldOcclusionDistance)
-,	GlobalDistanceFieldViewDistance(InWorld->GetWorldSettings()->GlobalDistanceFieldViewDistance)
-,	DynamicIndirectShadowsSelfShadowingIntensity(FMath::Clamp(InWorld->GetWorldSettings()->DynamicIndirectShadowsSelfShadowingIntensity, 0.0f, 1.0f))
 ,	LegacySceneProxyFactory(MakePimpl<FLegacySceneProxyFactory>())
 ,	PersistentViewStateDebugFlags(0)
 ,	NumVisibleLights_AnyThread(0)
@@ -737,7 +698,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 	// Populate the FSceneInterface exposed FScenePrimitiveDataEngine pointer to allow access outside the Renderer 
 	InitializeScenePrimitiveDataEngineImpl(&PrimitiveData);
 
-	FMemory::Memzero(MobileDirectionalLights);
 	FMemory::Memzero(AtmosphereLights);
 
 	FullWorldName = World->GetFullName();
@@ -792,6 +752,9 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 
 	// Make sure we initialize the SceneRenderExtensions last, when the rest of the scene is initialized
 	SceneExtensions.Init(*this);
+
+	// Seeds the extensions' world settings; the enqueued updates run before any render command for this scene.
+	UpdateSceneSettings(InWorld->GetWorldSettings());
 
 	// Every data array and TResource, including the extensions', is registered by now; anything registering later asserts.
 	SceneDataImpl->LifetimeDomain.FinalizeRegistration();
@@ -1796,40 +1759,9 @@ void FScene::AddLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
 		&& LightSceneInfo->IsPrecomputedLightingValid())
 		)
 	{
-		// Set SimpleDirectionalLight
-		if(!SimpleDirectionalLight)
+		if (GetExtension<FDirectionalLightSceneExtension>().AddLight(LightSceneInfo))
 		{
-			SimpleDirectionalLight = LightSceneInfo;
-		}
-
-		if(GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Mobile)
-		{
-			const bool bUseCSMForDynamicObjects = LightSceneInfo->Proxy->UseCSMForDynamicObjects();
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			// these are tracked for disabled shader permutation warnings
-			if (LightSceneInfo->Proxy->IsMovable())
-			{
-				NumMobileMovableDirectionalLights_RenderThread++;
-			}
-			if (bUseCSMForDynamicObjects)
-			{
-				NumMobileStaticAndCSMLights_RenderThread++;
-			}
-#endif
-		    // Set MobileDirectionalLights entry
-		    int32 FirstLightingChannel = GetFirstLightingChannelFromMask(LightSceneInfo->Proxy->GetLightingChannelMask());
-		    if (FirstLightingChannel >= 0 && MobileDirectionalLights[FirstLightingChannel] == nullptr)
-		    {
-			    MobileDirectionalLights[FirstLightingChannel] = LightSceneInfo;
-    
-			    // if this light is a dynamic shadowcast then we need to update the static draw lists to pick a new lighting policy:
-				const bool bUsesDirectionalLightForLighmapPolicySelection = IsStaticLightingAllowed() && !IsMobileDeferredShadingEnabled(GetShaderPlatform());
-			    if (bUsesDirectionalLightForLighmapPolicySelection && (!LightSceneInfo->Proxy->HasStaticShadowing() || bUseCSMForDynamicObjects))
-				{
-		    		bScenesPrimitivesNeedStaticMeshElementUpdate = true;
-					UE_CLOGF(!GIsEditor, LogRenderer, Log, "Forcing update for all mesh draw commands: Add directional light");
-				}
-		    }
+			bScenesPrimitivesNeedStaticMeshElementUpdate = true;
 		}
 	}
 
@@ -1959,50 +1891,12 @@ void FScene::AddOrRemoveDecal_RenderThread(FDeferredDecalProxy* Proxy, bool bAdd
 
 void FScene::SetPhysicsField(FPhysicsFieldSceneProxy* PhysicsFieldSceneProxy)
 {
-	check(PhysicsFieldSceneProxy);
-	FScene* Scene = this;
-
-	ENQUEUE_RENDER_COMMAND(FSetPhysicsFieldCommand)(
-		[Scene, PhysicsFieldSceneProxy] (FRHICommandListBase&)
-		{
-			Scene->PhysicsField = PhysicsFieldSceneProxy;
-		});
-}
-
-void FScene::ShowPhysicsField()
-{
-	// Set the shader print/debug values if
-	// physics field visualisation has been enabled
-	if (PhysicsField && PhysicsField->FieldResource && PhysicsField->FieldResource->FieldInfos.bShowFields)
-	{
-		// Force ShaderPrint on.
-		ShaderPrint::SetEnabled(true);
-		ShaderPrint::RequestSpaceForLines(128000);
-	}
+	GetExtension<FPhysicsFieldSceneExtension>().SetPhysicsField(PhysicsFieldSceneProxy);
 }
 
 void FScene::ResetPhysicsField()
 {
-	FScene* Scene = this;
-
-	ENQUEUE_RENDER_COMMAND(FResetPhysicsFieldCommand)(
-		[Scene] (FRHICommandListBase&)
-		{
-			Scene->PhysicsField = nullptr;
-		});
-}
-
-void FScene::UpdatePhysicsField(FRDGBuilder& GraphBuilder, FViewInfo& View)
-{
-	if (PhysicsField && PhysicsField->FieldResource)
-	{
-		PhysicsField->FieldResource->FieldInfos.ViewOrigin = View.ViewMatrices.GetViewOrigin();
-		if (View.Family )
-		{
-			PhysicsField->FieldResource->FieldInfos.bShowFields = View.Family->EngineShowFlags.PhysicsField;
-			ShowPhysicsField();
-		}
-	}
+	GetExtension<FPhysicsFieldSceneExtension>().ResetPhysicsField();
 }
 
 void FScene::AddDecal(UDecalComponent* Component)
@@ -2266,44 +2160,19 @@ void FScene::ReleaseReflectionCubemap(UReflectionCaptureComponent* CaptureCompon
 	GetExtension<FReflectionEnvironmentSceneExtension>().ReleaseReflectionCubemap(CaptureComponent);
 }
 
-const FPlanarReflectionSceneProxy* FScene::FindClosestPlanarReflection(const FBoxSphereBounds& Bounds) const
+void FScene::AddAmbientLightingVolume(FAmbientLightingVolumeSceneProxy* VolumeProxy)
 {
-	checkSlow(IsInParallelRenderingThread());
-	const FPlanarReflectionSceneProxy* ClosestPlanarReflection = NULL;
-	float ClosestDistance = FLT_MAX;
-	FBox PrimitiveBoundingBox(Bounds.Origin - Bounds.BoxExtent, Bounds.Origin + Bounds.BoxExtent);
-
-	// Linear search through the scene's planar reflections
-	for (int32 CaptureIndex = 0; CaptureIndex < PlanarReflections.Num(); CaptureIndex++)
-	{
-		FPlanarReflectionSceneProxy* CurrentPlanarReflection = PlanarReflections[CaptureIndex];
-		const FBox ReflectionBounds = CurrentPlanarReflection->WorldBounds;
-
-		if (PrimitiveBoundingBox.Intersect(ReflectionBounds))
-		{
-			const float Distance = FMath::Abs(CurrentPlanarReflection->ReflectionPlane.PlaneDot(Bounds.Origin));
-
-			if (Distance < ClosestDistance)
-			{
-				ClosestDistance = Distance;
-				ClosestPlanarReflection = CurrentPlanarReflection;
-			}
-		}
-	}
-
-	return ClosestPlanarReflection;
+	GetExtension<FReflectionEnvironmentSceneExtension>().AddAmbientLightingVolume(VolumeProxy);
 }
 
-const FPlanarReflectionSceneProxy* FScene::GetForwardPassGlobalPlanarReflection() const
+void FScene::RemoveAmbientLightingVolume(FAmbientLightingVolumeSceneProxy* VolumeProxy)
 {
-	// For the forward pass just pick first planar reflection.
+	GetExtension<FReflectionEnvironmentSceneExtension>().RemoveAmbientLightingVolume(VolumeProxy);
+}
 
-	if (PlanarReflections.Num() > 0)
-	{
-		return PlanarReflections[0];
-	}
-
-	return nullptr;
+bool FScene::HasAnyAmbientLightingVolume() const
+{
+	return GetExtension<FReflectionEnvironmentSceneExtension>().HasAnyAmbientLightingVolume();
 }
 
 void FScene::AddPrecomputedLightVolume(const FPrecomputedLightVolume* Volume)
@@ -2334,101 +2203,19 @@ void FScene::RemovePrecomputedLightVolume(const FPrecomputedLightVolume* Volume)
 		});
 }
 
-void FVolumetricLightmapSceneData::AddLevelVolume(FRHICommandListImmediate& RHICmdList, const FPrecomputedVolumetricLightmap* InVolume, EShadingPath ShadingPath, bool bIsPersistentLevel)
-{
-	LevelVolumetricLightmaps.Add(InVolume);
-
-	if (bIsPersistentLevel)
-	{
-		PersistentLevelVolumetricLightmap = InVolume;
-	}
-
-	InVolume->Data->AddToSceneData(RHICmdList, &GlobalVolumetricLightmapData);
-	
-	// Invalidate CPU lightmap lookup cache
-	CPUInterpolationCache.Empty();
-}
-
-void FVolumetricLightmapSceneData::RemoveLevelVolume(FRHICommandListImmediate& RHICmdList, const FPrecomputedVolumetricLightmap* InVolume)
-{
-	LevelVolumetricLightmaps.Remove(InVolume);
-
-	InVolume->Data->RemoveFromSceneData(RHICmdList, &GlobalVolumetricLightmapData, PersistentLevelVolumetricLightmap ? PersistentLevelVolumetricLightmap->Data->BrickDataBaseOffsetInAtlas : 0);
-
-	if (PersistentLevelVolumetricLightmap == InVolume)
-	{
-		PersistentLevelVolumetricLightmap = nullptr;
-	}
-
-	// Invalidate CPU lightmap lookup cache
-	CPUInterpolationCache.Empty();
-}
-
-const FPrecomputedVolumetricLightmap* FVolumetricLightmapSceneData::GetLevelVolumetricLightmap() const
-{
-#if WITH_EDITOR
-	if (FStaticLightingSystemInterface::GetPrecomputedVolumetricLightmap(Scene->GetWorld()))
-	{
-		return FStaticLightingSystemInterface::GetPrecomputedVolumetricLightmap(Scene->GetWorld());
-	}
-#endif
-	return &GlobalVolumetricLightmap;
-}
-
-bool FVolumetricLightmapSceneData::HasData() const
-{
-#if WITH_EDITOR
-	if (FStaticLightingSystemInterface::GetPrecomputedVolumetricLightmap(Scene->GetWorld()))
-	{
-		return true;
-	}
-#endif
-	if (LevelVolumetricLightmaps.Num() > 0)
-	{
-		if (Scene->GetFeatureLevel() >= ERHIFeatureLevel::SM5)
-		{
-			return GlobalVolumetricLightmapData.IndirectionTexture.Texture.IsValid();
-		}
-		else
-		{
-			return GlobalVolumetricLightmapData.IndirectionTexture.Data.Num() > 0;
-		}
-	}
-
-	return false;
-}
-
 bool FScene::HasPrecomputedVolumetricLightmap_RenderThread() const
 {
-#if WITH_EDITOR
-	if (FStaticLightingSystemInterface::GetPrecomputedVolumetricLightmap(GetWorld()))
-	{
-		return true;
-	}
-#endif
-	return VolumetricLightmapSceneData.HasData();
+	return FVolumetricLightmapSceneExtension::HasVolumetricLightmap(this);
 }
 
 void FScene::AddPrecomputedVolumetricLightmap(const FPrecomputedVolumetricLightmap* Volume, bool bIsPersistentLevel)
 {
-	FScene* Scene = this;
-
-	ENQUEUE_RENDER_COMMAND(AddVolumeCommand)
-		([Scene, Volume, bIsPersistentLevel] (FRHICommandListImmediate& RHICmdList)
-	{
-		Scene->VolumetricLightmapSceneData.AddLevelVolume(RHICmdList, Volume, Scene->GetShadingPath(), bIsPersistentLevel);
-	});
+	GetExtension<FVolumetricLightmapSceneExtension>().AddPrecomputedVolumetricLightmap(Volume, bIsPersistentLevel);
 }
 
 void FScene::RemovePrecomputedVolumetricLightmap(const FPrecomputedVolumetricLightmap* Volume)
 {
-	FScene* Scene = this; 
-
-	ENQUEUE_RENDER_COMMAND(RemoveVolumeCommand)
-		([Scene, Volume] (FRHICommandListImmediate& RHICmdList)
-	{
-		Scene->VolumetricLightmapSceneData.RemoveLevelVolume(RHICmdList, Volume);
-	});
+	GetExtension<FVolumetricLightmapSceneExtension>().RemovePrecomputedVolumetricLightmap(Volume);
 }
 
 void FScene::AddRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Component)
@@ -2592,7 +2379,7 @@ void FScene::GetPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSc
 		bOutputVelocity = !LocalToWorld.Equals(PreviousLocalToWorld, 0.0001f);
 	}
 
-	bHasPrecomputedVolumetricLightmap = VolumetricLightmapSceneData.HasData();
+	bHasPrecomputedVolumetricLightmap = FVolumetricLightmapSceneExtension::HasVolumetricLightmap(this);
 
 	SingleCaptureIndex = GetExtension<FReflectionEnvironmentSceneExtension>().GetSingleCaptureIndex(PrimitiveSceneInfo->GetSceneDataId());
 }
@@ -2604,7 +2391,7 @@ void FScene::BuildPrimitiveUniformShaderParameters_RenderThread(const FPrimitive
 	const FMatrix LocalToWorld = Proxy->GetLocalToWorld();
 
 	bool bOutputVelocity = Proxy->AlwaysHasVelocity() || (Proxy->IsNaniteMesh() && Proxy->IsSkinnedMesh());
-	const bool bHasPrecomputedVolumetricLightmap = VolumetricLightmapSceneData.HasData();
+	const bool bHasPrecomputedVolumetricLightmap = FVolumetricLightmapSceneExtension::HasVolumetricLightmap(this);
 
 	const int32 SingleCaptureIndex = GetExtension<FReflectionEnvironmentSceneExtension>().GetSingleCaptureIndex(PrimitiveSceneInfo->GetSceneDataId());
 
@@ -2748,62 +2535,9 @@ void FScene::RemoveLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
 		DirectionalLights.Remove(LightSceneInfo);
 	}
 
-	// check SimpleDirectionalLight
-	if (LightSceneInfo == SimpleDirectionalLight)
+	if (GetExtension<FDirectionalLightSceneExtension>().RemoveLight(LightSceneInfo))
 	{
-		SimpleDirectionalLight = nullptr;
-	}
-
-	if(GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Mobile)
-	{
-		const bool bUseCSMForDynamicObjects = LightSceneInfo->Proxy->UseCSMForDynamicObjects();
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		// Tracked for disabled shader permutation warnings.
-		// Condition must match that in AddLightSceneInfo_RenderThread
-		if (LightSceneInfo->Proxy->GetLightType() == LightType_Directional && !LightSceneInfo->Proxy->HasStaticLighting())
-		{
-			if (LightSceneInfo->Proxy->IsMovable())
-			{
-				NumMobileMovableDirectionalLights_RenderThread--;
-			}
-			if (bUseCSMForDynamicObjects)
-			{
-				NumMobileStaticAndCSMLights_RenderThread--;
-			}
-		}
-#endif
-
-		// check MobileDirectionalLights
-		for (int32 LightChannelIdx = 0; LightChannelIdx < UE_ARRAY_COUNT(MobileDirectionalLights); LightChannelIdx++)
-		{
-			if (LightSceneInfo == MobileDirectionalLights[LightChannelIdx])
-			{
-				MobileDirectionalLights[LightChannelIdx] = nullptr;
-
-				// find another light that could be the new MobileDirectionalLight for this channel
-				for (const FLightSceneInfoCompact& OtherLight : LightSceneData.LightSceneInfoCompact)
-				{
-					if (OtherLight.LightSceneInfo != LightSceneInfo &&
-						OtherLight.LightType == LightType_Directional &&
-						!OtherLight.bStaticLighting &&
-						GetFirstLightingChannelFromMask(OtherLight.LightSceneInfo->Proxy->GetLightingChannelMask()) == LightChannelIdx)
-					{
-						MobileDirectionalLights[LightChannelIdx] = OtherLight.LightSceneInfo;
-						break;
-					}
-				}
-
-				// if this light is a dynamic shadowcast then we need to update the static draw lists to pick a new lightingpolicy
-				const bool bUsesDirectionalLightForLighmapPolicySelection = IsStaticLightingAllowed() && !IsMobileDeferredShadingEnabled(GetShaderPlatform());
-				if (bUsesDirectionalLightForLighmapPolicySelection && (!LightSceneInfo->Proxy->HasStaticShadowing() || bUseCSMForDynamicObjects))
-				{
-					bScenesPrimitivesNeedStaticMeshElementUpdate = true;
-					UE_CLOGF(!GIsEditor, LogRenderer, Log, "Forcing update for all mesh draw commands: Remove directional light");
-				}
-				break;
-			}
-		}
+		bScenesPrimitivesNeedStaticMeshElementUpdate = true;
 	}
 
 	ProcessAtmosphereLightRemoval_RenderThread(LightSceneInfo);
@@ -2878,346 +2612,42 @@ bool FScene::HasAnyExponentialHeightFog() const
 
 void FScene::AddWindSource(UWindDirectionalSourceComponent* WindComponent)
 {
-	// if this wind component is not activated (or Auto Active is set to false), then don't add to WindSources
-	if(!WindComponent->IsActive())
-	{
-		return;
-	}
-	ensure(IsInGameThread());
-	WindComponents_GameThread.Add(WindComponent);
-
-	FWindSourceSceneProxy* SceneProxy = WindComponent->CreateSceneProxy();
-	WindComponent->SceneProxy = SceneProxy;
-
-	FScene* Scene = this;
-	ENQUEUE_RENDER_COMMAND(FAddWindSourceCommand)(
-		[Scene, SceneProxy] (FRHICommandListBase&)
-		{
-			Scene->WindSources.Add(SceneProxy);
-		});
+	GetExtension<FWindSceneExtension>().AddWindSource(WindComponent);
 }
 
 void FScene::RemoveWindSource(UWindDirectionalSourceComponent* WindComponent)
 {
-	ensure(IsInGameThread());
-	WindComponents_GameThread.Remove(WindComponent);
-
-	FWindSourceSceneProxy* SceneProxy = WindComponent->SceneProxy;
-	WindComponent->SceneProxy = NULL;
-
-	if(SceneProxy)
-	{
-		FScene* Scene = this;
-		ENQUEUE_RENDER_COMMAND(FRemoveWindSourceCommand)(
-			[Scene, SceneProxy] (FRHICommandListBase&)
-			{
-				Scene->WindSources.Remove(SceneProxy);
-
-				delete SceneProxy;
-			});
-	}
+	GetExtension<FWindSceneExtension>().RemoveWindSource(WindComponent);
 }
 
 void FScene::UpdateWindSource(UWindDirectionalSourceComponent* WindComponent)
 {
-	// Recreate the scene proxy without touching WindComponents_GameThread
-	// so that this function is kept thread safe when iterating in parallel
-	// over components (unlike AddWindSource and RemoveWindSource)
-	FWindSourceSceneProxy* const OldSceneProxy = WindComponent->SceneProxy;
-	if (OldSceneProxy)
-	{
-		WindComponent->SceneProxy = nullptr;
-
-		ENQUEUE_RENDER_COMMAND(FRemoveWindSourceCommand)(
-			[Scene = this, OldSceneProxy] (FRHICommandListBase&)
-			{
-				Scene->WindSources.Remove(OldSceneProxy);
-
-				delete OldSceneProxy;
-			});
-	}
-
-	if (WindComponent->IsActive())
-	{
-		FWindSourceSceneProxy* const NewSceneProxy = WindComponent->CreateSceneProxy();
-		WindComponent->SceneProxy = NewSceneProxy;
-
-		ENQUEUE_RENDER_COMMAND(FAddWindSourceCommand)(
-			[Scene = this, NewSceneProxy] (FRHICommandListBase&)
-			{
-				Scene->WindSources.Add(NewSceneProxy);
-			});
-	}
-
-}
-
-const TArray<FWindSourceSceneProxy*>& FScene::GetWindSources_RenderThread() const
-{
-	checkSlow(IsInRenderingThread());
-	return WindSources;
-}
-
-void FScene::GetWindParameters(const FVector& Position, FVector& OutDirection, float& OutSpeed, float& OutMinGustAmt, float& OutMaxGustAmt) const
-{
-	FWindData AccumWindData;
-	AccumWindData.PrepareForAccumulate();
-
-	int32 NumActiveWindSources = 0;
-	FVector4f AccumulatedDirectionAndSpeed(0,0,0,0);
-	float TotalWeight = 0.0f;
-	for (int32 i = 0; i < WindSources.Num(); i++)
-	{
-		
-		FVector4f CurrentDirectionAndSpeed;
-		float Weight;
-		const FWindSourceSceneProxy* CurrentSource = WindSources[i];
-		FWindData CurrentSourceData;
-		if (CurrentSource->GetWindParameters(Position, CurrentSourceData, Weight))
-		{
-			AccumWindData.AddWeighted(CurrentSourceData, Weight);
-			TotalWeight += Weight;
-			NumActiveWindSources++;
-		}
-	}
-
-	AccumWindData.NormalizeByTotalWeight(TotalWeight);
-
-	if (NumActiveWindSources == 0)
-	{
-		AccumWindData.Direction = FVector(1.0f, 0.0f, 0.0f);
-	}
-	OutDirection	= AccumWindData.Direction;
-	OutSpeed		= AccumWindData.Speed;
-	OutMinGustAmt	= AccumWindData.MinGustAmt;
-	OutMaxGustAmt	= AccumWindData.MaxGustAmt;
+	GetExtension<FWindSceneExtension>().UpdateWindSource(WindComponent);
 }
 
 void FScene::GetWindParameters_GameThread(const FVector& Position, FVector& OutDirection, float& OutSpeed, float& OutMinGustAmt, float& OutMaxGustAmt) const
 {
-	FWindData AccumWindData;
-	AccumWindData.PrepareForAccumulate();
-
-	const int32 NumSources = WindComponents_GameThread.Num();
-	int32 NumActiveSources = 0;
-	float TotalWeight = 0.0f;
-
-	// read the wind component array, this is safe for the game thread
-	for(UWindDirectionalSourceComponent* Component : WindComponents_GameThread)
-	{
-		float Weight = 0.0f;
-		FWindData CurrentComponentData;
-		if(Component && Component->GetWindParameters(Position, CurrentComponentData, Weight))
-		{
-			AccumWindData.AddWeighted(CurrentComponentData, Weight);
-			TotalWeight += Weight;
-			++NumActiveSources;
-		}
-	}
-
-	AccumWindData.NormalizeByTotalWeight(TotalWeight);
-
-	if(NumActiveSources == 0)
-	{
-		AccumWindData.Direction = FVector(1.0f, 0.0f, 0.0f);
-	}
-
-	OutDirection = AccumWindData.Direction;
-	OutSpeed = AccumWindData.Speed;
-	OutMinGustAmt = AccumWindData.MinGustAmt;
-	OutMaxGustAmt = AccumWindData.MaxGustAmt;
-}
-
-void FScene::GetDirectionalWindParameters(FVector& OutDirection, float& OutSpeed, float& OutMinGustAmt, float& OutMaxGustAmt) const
-{
-	FWindData AccumWindData;
-	AccumWindData.PrepareForAccumulate();
-
-	int32 NumActiveWindSources = 0;
-	FVector4f AccumulatedDirectionAndSpeed(0,0,0,0);
-	float TotalWeight = 0.0f;
-	for (int32 i = 0; i < WindSources.Num(); i++)
-	{
-		FVector4f CurrentDirectionAndSpeed;
-		float Weight;
-		const FWindSourceSceneProxy* CurrentSource = WindSources[i];
-		FWindData CurrentSourceData;
-		if (CurrentSource->GetDirectionalWindParameters(CurrentSourceData, Weight))
-		{
-			AccumWindData.AddWeighted(CurrentSourceData, Weight);			
-			TotalWeight += Weight;
-			NumActiveWindSources++;
-		}
-	}
-
-	AccumWindData.NormalizeByTotalWeight(TotalWeight);	
-
-	if (NumActiveWindSources == 0)
-	{
-		AccumWindData.Direction = FVector(1.0f, 0.0f, 0.0f);
-	}
-	OutDirection = AccumWindData.Direction;
-	OutSpeed = AccumWindData.Speed;
-	OutMinGustAmt = AccumWindData.MinGustAmt;
-	OutMaxGustAmt = AccumWindData.MaxGustAmt;
+	GetExtension<FWindSceneExtension>().GetWindParameters_GameThread(Position, OutDirection, OutSpeed, OutMinGustAmt, OutMaxGustAmt);
 }
 
 void FScene::AddSpeedTreeWind(FVertexFactory* VertexFactory, const UStaticMesh* StaticMesh)
 {
-	if (StaticMesh != NULL && StaticMesh->SpeedTreeWind.IsValid() && StaticMesh->GetRenderData())
-	{
-		FScene* Scene = this;
-		ENQUEUE_RENDER_COMMAND(FAddSpeedTreeWindCommand)(
-			[Scene, StaticMesh, VertexFactory] (FRHICommandListBase&)
-			{
-				Scene->SpeedTreeVertexFactoryMap.Add(VertexFactory, StaticMesh);
-
-				if (Scene->SpeedTreeWindComputationMap.Contains(StaticMesh))
-				{
-					(*(Scene->SpeedTreeWindComputationMap.Find(StaticMesh)))->ReferenceCount++;
-				}
-				else
-				{
-					FSpeedTreeWindComputation* WindComputation = new FSpeedTreeWindComputation;
-					WindComputation->Wind = *(StaticMesh->SpeedTreeWind.Get( ));
-
-					FSpeedTreeUniformParameters UniformParameters;
-					FPlatformMemory::Memzero(&UniformParameters, sizeof(UniformParameters));
-					WindComputation->UniformBuffer = TUniformBufferRef<FSpeedTreeUniformParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_MultiFrame);
-					Scene->SpeedTreeWindComputationMap.Add(StaticMesh, WindComputation);
-				}
-			});
-	}
+	GetExtension<FWindSceneExtension>().AddSpeedTreeWind(VertexFactory, StaticMesh);
 }
 
 void FScene::RemoveSpeedTreeWind_RenderThread(class FVertexFactory* VertexFactory, const class UStaticMesh* StaticMesh)
 {
-	FSpeedTreeWindComputation** WindComputationRef = SpeedTreeWindComputationMap.Find(StaticMesh);
-	if (WindComputationRef != NULL)
-	{
-		FSpeedTreeWindComputation* WindComputation = *WindComputationRef;
-
-		WindComputation->ReferenceCount--;
-		if (WindComputation->ReferenceCount < 1)
-		{
-			for (auto Iter = SpeedTreeVertexFactoryMap.CreateIterator(); Iter; ++Iter )
-			{
-				if (Iter.Value() == StaticMesh)
-				{
-					Iter.RemoveCurrent();
-				}
-			}
-
-			SpeedTreeWindComputationMap.Remove(StaticMesh);
-			delete WindComputation;
-		}
-	}
+	GetExtension<FWindSceneExtension>().RemoveSpeedTreeWind_RenderThread(VertexFactory, StaticMesh);
 }
 
 void FScene::UpdateSpeedTreeWind(double CurrentTime)
 {
-#define SET_SPEEDTREE_TABLE_FLOAT4V(name, offset) \
-	UniformParameters.name = *(FVector4f*)(WindShaderValues + FSpeedTreeWind::offset); \
-	UniformParameters.Prev##name = *(FVector4f*)(WindShaderValues + FSpeedTreeWind::offset + FSpeedTreeWind::NUM_SHADER_VALUES);
-
-	FScene* Scene = this;
-	ENQUEUE_RENDER_COMMAND(FUpdateSpeedTreeWindCommand)(
-		[Scene, CurrentTime] (FRHICommandListBase& RHICmdList)
-		{
-			FVector WindDirection;
-			float WindSpeed;
-			float WindMinGustAmt;
-			float WindMaxGustAmt;
-			Scene->GetDirectionalWindParameters(WindDirection, WindSpeed, WindMinGustAmt, WindMaxGustAmt);
-
-			for (TMap<const UStaticMesh*, FSpeedTreeWindComputation*>::TIterator It(Scene->SpeedTreeWindComputationMap); It; ++It )
-			{
-				const UStaticMesh* StaticMesh = It.Key();
-				FSpeedTreeWindComputation* WindComputation = It.Value();
-
-				if( !(StaticMesh->GetRenderData() && StaticMesh->SpeedTreeWind.IsValid()) )
-				{
-					It.RemoveCurrent();
-					continue;
-				}
-
-				if (GIsEditor && StaticMesh->SpeedTreeWind->NeedsReload( ))
-				{
-					// reload the wind since it may have changed or been scaled differently during reimport
-					StaticMesh->SpeedTreeWind->SetNeedsReload(false);
-					WindComputation->Wind = *(StaticMesh->SpeedTreeWind.Get( ));
-				}
-
-				// advance the wind object
-				WindComputation->Wind.SetDirection(WindDirection);
-				WindComputation->Wind.SetStrength(WindSpeed);
-				WindComputation->Wind.SetGustMin(WindMinGustAmt);
-				WindComputation->Wind.SetGustMax(WindMaxGustAmt);
-				WindComputation->Wind.Advance(true, CurrentTime);
-
-				// copy data into uniform buffer
-				const float* WindShaderValues = WindComputation->Wind.GetShaderTable();
-
-				FSpeedTreeUniformParameters UniformParameters;
-				UniformParameters.WindAnimation.Set(CurrentTime, 0.0f, 0.0f, 0.0f);
-			
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindVector, SH_WIND_DIR_X);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindGlobal, SH_GLOBAL_TIME);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindBranch, SH_BRANCH_1_TIME);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindBranchTwitch, SH_BRANCH_1_TWITCH);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindBranchWhip, SH_BRANCH_1_WHIP);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindBranchAnchor, SH_WIND_ANCHOR_X);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindBranchAdherences, SH_GLOBAL_DIRECTION_ADHERENCE);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindTurbulences, SH_BRANCH_1_TURBULENCE);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindLeaf1Ripple, SH_LEAF_1_RIPPLE_TIME);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindLeaf1Tumble, SH_LEAF_1_TUMBLE_TIME);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindLeaf1Twitch, SH_LEAF_1_TWITCH_THROW);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindLeaf2Ripple, SH_LEAF_2_RIPPLE_TIME);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindLeaf2Tumble, SH_LEAF_2_TUMBLE_TIME);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindLeaf2Twitch, SH_LEAF_2_TWITCH_THROW);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindFrondRipple, SH_FROND_RIPPLE_TIME);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindRollingBranch, SH_ROLLING_BRANCH_FIELD_MIN);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindRollingLeafAndDirection, SH_ROLLING_LEAF_RIPPLE_MIN);
-				SET_SPEEDTREE_TABLE_FLOAT4V(WindRollingNoise, SH_ROLLING_NOISE_PERIOD);
-
-				WindComputation->UniformBuffer.UpdateUniformBufferImmediate(RHICmdList, UniformParameters);
-			}
-		});
-	#undef SET_SPEEDTREE_TABLE_FLOAT4V
+	GetExtension<FWindSceneExtension>().UpdateSpeedTreeWind(CurrentTime);
 }
 
 FRHIUniformBuffer* FScene::GetSpeedTreeUniformBuffer(const FVertexFactory* VertexFactory) const
 {
-	if (VertexFactory != NULL)
-	{
-		const UStaticMesh* const* StaticMesh = SpeedTreeVertexFactoryMap.Find(VertexFactory);
-		if (StaticMesh != NULL)
-		{
-			const FSpeedTreeWindComputation* const * WindComputation = SpeedTreeWindComputationMap.Find(*StaticMesh);
-			if (WindComputation != NULL)
-			{
-				return (*WindComputation)->UniformBuffer;
-			}
-		}
-	}
-
-	return nullptr;
-}
-
-FLightSceneInfo* FScene::GetMobileDirectionalLightForView(int32 ChannelIdx, const FViewInfo& View) const
-{
-	// TODO:  Should this call "ShouldRenderLight(View)" instead of just checking the view lighting channel mask?  Main
-	// difference is that ShouldRenderLight filters out dynamic lights when the view is set to render static only, typically
-	// for sky and reflection captures.  The immediate goal of this function is to make the view lighting channel mask work
-	// on mobile, and otherwise avoid changes to existing behavior, so we'll err on the side of caution for now.  If this
-	// gets changed, the other view lighting channel mask checks in FMobileSceneRenderer::InitDynamicShadows and
-	// FMobileSceneRenderer::BuildCSMVisibilityState should also be updated to use "ShouldRenderLight"!
-	if (MobileDirectionalLights[ChannelIdx] &&
-		MobileDirectionalLights[ChannelIdx]->Proxy &&
-		(MobileDirectionalLights[ChannelIdx]->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask))
-	{
-		return MobileDirectionalLights[ChannelIdx];
-	}
-	return nullptr;
+	return GetExtension<FWindSceneExtension>().GetSpeedTreeUniformBuffer(VertexFactory);
 }
 
 /**
@@ -3855,20 +3285,11 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 	}
 
 	// Wind sources
-	for (auto It = WindSources.CreateIterator(); It; ++It)
-	{
-		(*It)->ApplyWorldOffset(InOffset);
-	}
+	GetExtension<FWindSceneExtension>().ApplyWorldOffset(InOffset);
 
-	// Reflection captures
+	// Reflection captures and planar reflections
 	GetExtension<FReflectionEnvironmentSceneExtension>().ApplyWorldOffset(InOffset);
 
-	// Planar reflections
-	for (auto It = PlanarReflections.CreateIterator(); It; ++It)
-	{
-		(*It)->ApplyWorldOffset(InOffset);
-	}
-	
 	// Exponential Fog
 	for (FExponentialHeightFogSceneInfo& FogInfo : ExponentialFogs)
 	{

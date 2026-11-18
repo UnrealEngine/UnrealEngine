@@ -16,6 +16,7 @@ ShadowSetupMobile.cpp: Shadow setup implementation for mobile specific features.
 #include "SceneRendering.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "ScenePrivate.h"
+#include "DirectionalLightSceneExtension.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "PrimitiveOctreeExtension.h"
 #include "MeshPassProcessor.h"
@@ -302,8 +303,10 @@ FDynamicShadowsTaskData* FMobileSceneRenderer::InitDynamicShadows(FRDGBuilder& G
 	const bool bCombinedStaticAndCSMEnabled = FReadOnlyCVARCache::MobileEnableStaticAndCSMShadowReceivers();
 	const bool bMobileEnableMovableLightCSMShaderCulling = FReadOnlyCVARCache::MobileEnableMovableLightCSMShaderCulling();
 
+	const TConstArrayView<FLightSceneInfo*> MobileDirectionalLights = Scene->GetExtension<FDirectionalLightSceneExtension>().GetMobileDirectionalLights();
+
 	// initialize CSMVisibilityInfo for each eligible light.
-	for (FLightSceneInfo* MobileDirectionalLightSceneInfo : Scene->MobileDirectionalLights)
+	for (FLightSceneInfo* MobileDirectionalLightSceneInfo : MobileDirectionalLights)
 	{
 		const bool bShouldRecordShadowSubjectsForMobile = MobileDirectionalLightSceneInfo ? MobileDirectionalLightSceneInfo->ShouldRecordShadowSubjectsForMobile() : false;
 
@@ -312,7 +315,7 @@ FDynamicShadowsTaskData* FMobileSceneRenderer::InitDynamicShadows(FRDGBuilder& G
 			const int32 MaxPersistentPrimitiveIndex = Scene->GetMaxPersistentPrimitiveIndex();
 			for (auto& View : Views)
 			{
-				// Mirrors logic from FScene::GetMobileDirectionalLightForView, see comment there for more info
+				// Mirrors logic from FDirectionalLightSceneExtension::GetMobileDirectionalLightForView, see comment there for more info
 				if (MobileDirectionalLightSceneInfo->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask)
 				{
 					FMobileCSMSubjectPrimitives& MobileCSMSubjectPrimitives = View.VisibleLightInfos[MobileDirectionalLightSceneInfo->Id].MobileCSMSubjectPrimitives;
@@ -335,7 +338,7 @@ FDynamicShadowsTaskData* FMobileSceneRenderer::InitDynamicShadows(FRDGBuilder& G
 	{
 		PrepareViewVisibilityLists();
 
-		for (FLightSceneInfo* MobileDirectionalLightSceneInfo : Scene->MobileDirectionalLights)
+		for (FLightSceneInfo* MobileDirectionalLightSceneInfo : MobileDirectionalLights)
 		{
 			const FLightSceneProxy* LightSceneProxy = MobileDirectionalLightSceneInfo ? MobileDirectionalLightSceneInfo->Proxy : nullptr;
 			if (LightSceneProxy)
@@ -470,7 +473,7 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 			bool bStaticCSMReceiversFound = false;
 			FViewInfo& View = Views[ViewIndex];
 
-			// Mirrors logic from FScene::GetMobileDirectionalLightForView, see comment there for more info
+			// Mirrors logic from FDirectionalLightSceneExtension::GetMobileDirectionalLightForView, see comment there for more info
 			if (!(LightSceneInfo->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask))
 			{
 				continue;

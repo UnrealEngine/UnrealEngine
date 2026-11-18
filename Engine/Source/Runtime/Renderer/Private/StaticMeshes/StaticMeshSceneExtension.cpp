@@ -468,6 +468,7 @@ void FStaticMeshSceneExtension::AddStaticMeshes(FRHICommandListBase& RHICmdList)
 
 	{
 		const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
+		FOITSceneExtension& OITSceneExtension = Scene.GetExtension<FOITSceneExtension>();
 
 		SCOPED_NAMED_EVENT(FStaticMeshSceneExtension_AddStaticMeshes_UpdateSceneArrays, FColor::Blue);
 		FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
@@ -496,7 +497,7 @@ void FStaticMeshSceneExtension::AddStaticMeshes(FRHICommandListBase& RHICmdList)
 
 				if (bAllocateSortedTriangles && OIT::IsCompatible(Mesh, FeatureLevel))
 				{
-					Scene.OITSceneData.Allocate(RHICmdList, EPrimitiveType(Mesh.Type), Mesh.Elements[0], Mesh.Elements[0].DynamicIndexBuffer);
+					OITSceneExtension.Allocate(RHICmdList, EPrimitiveType(Mesh.Type), Mesh.Elements[0], Mesh.Elements[0].DynamicIndexBuffer);
 				}
 			}
 		}
@@ -845,6 +846,7 @@ void FStaticMeshSceneExtension::RemoveStaticMeshes(SceneData::FPrimitiveId Scene
 		FStaticMeshes& Entry = MeshesView[ScenePrimitiveId];
 
 		const bool bDeallocateSortedTriangles = OIT::IsSortedTrianglesEnabled(GMaxRHIShaderPlatform);
+		FOITSceneExtension& OITSceneExtension = Scene.GetExtension<FOITSceneExtension>();
 		for (int32 MeshIndex = 0; MeshIndex < Entry.Meshes.Num(); MeshIndex++)
 		{
 			FStaticMeshBatch& Mesh = Entry.Meshes[MeshIndex];
@@ -852,7 +854,7 @@ void FStaticMeshSceneExtension::RemoveStaticMeshes(SceneData::FPrimitiveId Scene
 			// Deallocate potential OIT dynamic index buffer
 			if (bDeallocateSortedTriangles && Mesh.Elements.Num() > 0)
 			{
-				Scene.OITSceneData.Deallocate(Mesh.Elements[0]);
+				OITSceneExtension.Deallocate(Mesh.Elements[0]);
 			}
 
 			// Release the scene-wide static mesh id; pairs with the registration in AddStaticMeshes.

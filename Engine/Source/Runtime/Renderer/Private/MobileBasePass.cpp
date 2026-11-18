@@ -9,7 +9,9 @@
 #include "TranslucentRendering.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "ScenePrivate.h"
+#include "DirectionalLightSceneExtension.h"
 #include "IndirectLightingSceneExtension.h"
+#include "VolumetricLightmapSceneExtension.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
@@ -284,7 +286,7 @@ const FLightSceneInfo* MobileBasePass::GetDirectionalLightInfo(const FScene* Sce
 	if (PrimitiveSceneProxy && Scene)
 	{
 		const int32 LightChannel = GetFirstLightingChannelFromMask(PrimitiveSceneProxy->GetLightingChannelMask());
-		MobileDirectionalLight = LightChannel >= 0 ? Scene->MobileDirectionalLights[LightChannel] : nullptr;
+		MobileDirectionalLight = LightChannel >= 0 ? Scene->GetExtension<FDirectionalLightSceneExtension>().GetMobileDirectionalLights()[LightChannel] : nullptr;
 	}
 	return MobileDirectionalLight;
 }
@@ -361,7 +363,7 @@ ELightMapPolicyType MobileBasePass::SelectMeshLightmapPolicy(
 				&& PrimitiveSceneProxy->WillEverBeLit()
 				&& PrimitiveSceneProxy->GetIndirectLightingCacheQuality() != ILCQ_Off;
 
-			const bool bHasValidVLM = Scene && Scene->VolumetricLightmapSceneData.HasData();
+			const bool bHasValidVLM = FVolumetricLightmapSceneExtension::HasVolumetricLightmap(Scene);
 			const bool bHasValidILC = FIndirectLightingSceneExtension::HasPrecomputedLightVolumes(Scene) && IsIndirectLightingCacheAllowed(FeatureLevel);
 
 			if (LightMapInteraction.GetType() == LMIT_Texture && FReadOnlyCVARCache::EnableLowQualityLightmaps())

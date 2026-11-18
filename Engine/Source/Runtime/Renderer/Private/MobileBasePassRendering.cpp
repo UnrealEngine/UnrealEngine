@@ -9,6 +9,8 @@
 #include "ShadowRendering.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "ScenePrivate.h"
+#include "DirectionalLightSceneExtension.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneTextureParameters.h"
 #include "ShaderPlatformQualitySettings.h"
@@ -295,7 +297,7 @@ void SetupMobileBasePassUniformParameters(
 	SetForwardLightUniformParametersFromView(GraphBuilder, View, BasePassParameters.Forward);
 
 	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
-	const FPlanarReflectionSceneProxy* ReflectionSceneProxy = Scene ? Scene->GetForwardPassGlobalPlanarReflection() : nullptr;
+	const FPlanarReflectionSceneProxy* ReflectionSceneProxy = Scene ? Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetForwardPassGlobalPlanarReflection() : nullptr;
 	SetupPlanarReflectionUniformParameters(View, ReflectionSceneProxy, BasePassParameters.PlanarReflection);
 	if (BasePassParameters.PlanarReflection.PlanarReflectionTexture == nullptr)
 	{
@@ -401,7 +403,7 @@ void SetupMobileDirectionalLightUniformParameters(
 	FMobileDirectionalLightShaderParameters& Params)
 {
 	ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
-	FLightSceneInfo* Light = Scene.GetMobileDirectionalLightForView(ChannelIdx, SceneView);
+	FLightSceneInfo* Light = Scene.GetExtension<FDirectionalLightSceneExtension>().GetMobileDirectionalLightForView(ChannelIdx, SceneView);
 	if (Light)
 	{
 		Params.DirectionalLightColor = Light->Proxy->GetSunIlluminanceAccountingForSkyAtmospherePerPixelTransmittance();

@@ -128,9 +128,6 @@ public:
 	virtual FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() override { return nullptr; }
 	virtual const FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() const override { return nullptr; }
 
-	virtual void AddSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) override {}
-	virtual void RemoveSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) override {}
-
 	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() override { return nullptr; }
 	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() override { return nullptr; }
 	virtual IAnimSequenceTransformProvider* GetAnimSequenceTransformProvider() override { return nullptr; }
@@ -143,8 +140,6 @@ public:
 
 	virtual void SetPhysicsField(FPhysicsFieldSceneProxy* PhysicsFieldSceneProxy) override {}
 	virtual void ResetPhysicsField() override {}
-	virtual void ShowPhysicsField() override {}
-	virtual void UpdatePhysicsField(FRDGBuilder& GraphBuilder, FViewInfo& View) override {}
 
 	virtual void AddVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy) override {}
 	virtual void RemoveVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy) override {}
@@ -154,10 +149,7 @@ public:
 	virtual void AddWindSource(class UWindDirectionalSourceComponent* WindComponent) override {}
 	virtual void RemoveWindSource(class UWindDirectionalSourceComponent* WindComponent) override {}
 	virtual void UpdateWindSource(class UWindDirectionalSourceComponent* WindComponent) override {}
-	virtual const TArray<class FWindSourceSceneProxy*>& GetWindSources_RenderThread() const override;
-	virtual void GetWindParameters(const FVector& Position, FVector& OutDirection, float& OutSpeed, float& OutMinGustAmt, float& OutMaxGustAmt) const override;
 	virtual void GetWindParameters_GameThread(const FVector& Position, FVector& OutDirection, float& OutSpeed, float& OutMinGustAmt, float& OutMaxGustAmt) const override;
-	virtual void GetDirectionalWindParameters(FVector& OutDirection, float& OutSpeed, float& OutMinGustAmt, float& OutMaxGustAmt) const override;
 	virtual void AddSpeedTreeWind(class FVertexFactory* VertexFactory, const class UStaticMesh* StaticMesh) override {}
 	virtual void RemoveSpeedTreeWind_RenderThread(class FVertexFactory* VertexFactory, const class UStaticMesh* StaticMesh) override {}
 	virtual void UpdateSpeedTreeWind(double CurrentTime) override {}
@@ -273,29 +265,7 @@ void FNullScene::BuildPrimitiveUniformShaderParameters_RenderThread(const FPrimi
 	Builder.Defaults();
 }
 
-const TArray<FWindSourceSceneProxy*>& FNullScene::GetWindSources_RenderThread() const
-{
-	static TArray<FWindSourceSceneProxy*> NullWindSources;
-	return NullWindSources;
-}
-
-void FNullScene::GetWindParameters(const FVector& Position, FVector& OutDirection, float& OutSpeed, float& OutMinGustAmt, float& OutMaxGustAmt) const
-{
-	OutDirection = FVector(1.0f, 0.0f, 0.0f);
-	OutSpeed = 0.0f;
-	OutMinGustAmt = 0.0f;
-	OutMaxGustAmt = 0.0f;
-}
-
 void FNullScene::GetWindParameters_GameThread(const FVector& Position, FVector& OutDirection, float& OutSpeed, float& OutMinGustAmt, float& OutMaxGustAmt) const
-{
-	OutDirection = FVector(1.0f, 0.0f, 0.0f);
-	OutSpeed = 0.0f;
-	OutMinGustAmt = 0.0f;
-	OutMaxGustAmt = 0.0f;
-}
-
-void FNullScene::GetDirectionalWindParameters(FVector& OutDirection, float& OutSpeed, float& OutMinGustAmt, float& OutMaxGustAmt) const
 {
 	OutDirection = FVector(1.0f, 0.0f, 0.0f);
 	OutSpeed = 0.0f;

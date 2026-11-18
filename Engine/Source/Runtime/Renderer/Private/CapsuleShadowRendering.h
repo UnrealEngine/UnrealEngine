@@ -13,6 +13,7 @@
 #include "RenderGraphFwd.h"
 #include "SceneExtensions.h"
 
+class AWorldSettings;
 class FLightSceneInfo;
 class FProjectedShadowInfo;
 class FViewInfo;
@@ -37,6 +38,12 @@ public:
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 
+	/** Game thread. Called at scene creation and when world settings are edited; the render thread sees them after the enqueued update runs. */
+	void UpdateSceneSettings(const AWorldSettings& WorldSettings);
+
+	/** Self-shadowing intensity of indirect capsule shadows, in [0, 1]. */
+	float GetDynamicIndirectShadowsSelfShadowingIntensity() const { return DynamicIndirectShadowsSelfShadowingIntensity; }
+
 private:
 	friend class FCapsuleShadowSceneExtensionUpdater;
 	friend class FCapsuleShadowSceneExtensionRenderer;
@@ -44,6 +51,8 @@ private:
 	/** Potential capsule shadow casters registered to the scene. Only maintained while capsule indirect shadows are enabled. */
 	TArray<SceneData::FPrimitiveId> DynamicIndirectCasterPrimitives;
 	bool bTrackingCasters = false;
+
+	float DynamicIndirectShadowsSelfShadowingIntensity = 1.0f;
 };
 
 /** Renders capsule shadows for the scene renderer it is attached to. */

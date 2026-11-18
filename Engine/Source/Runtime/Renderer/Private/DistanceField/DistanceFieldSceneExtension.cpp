@@ -7,6 +7,7 @@
 #include "ScenePrimitiveUpdates.h"
 #include "RHI.h"
 #include "DistanceFieldAtlas.h"
+#include "GameFramework/WorldSettings.h"
 
 IMPLEMENT_SCENE_EXTENSION(FDistanceFieldSceneExtension);
 
@@ -83,6 +84,18 @@ void FDistanceFieldSceneExtension::InitExtension(FScene& InScene)
 {
 	// The realloc pass in PostSceneUpdate compares against previous allocation values to skip payload-only changes.
 	Scene.PrimitiveData.InstanceDataAllocations.EnableCopyOnWrite();
+}
+
+void FDistanceFieldSceneExtension::UpdateSceneSettings(const AWorldSettings& WorldSettings)
+{
+	const float InDefaultMaxDistanceFieldOcclusionDistance = WorldSettings.DefaultMaxDistanceFieldOcclusionDistance;
+	const float InGlobalDistanceFieldViewDistance = WorldSettings.GlobalDistanceFieldViewDistance;
+	ENQUEUE_RENDER_COMMAND(UpdateDistanceFieldSceneSettings)(
+		[this, InDefaultMaxDistanceFieldOcclusionDistance, InGlobalDistanceFieldViewDistance](FRHICommandListBase&)
+		{
+			DefaultMaxDistanceFieldOcclusionDistance = InDefaultMaxDistanceFieldOcclusionDistance;
+			GlobalDistanceFieldViewDistance = InGlobalDistanceFieldViewDistance;
+		});
 }
 
 void FDistanceFieldSceneExtensionUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)

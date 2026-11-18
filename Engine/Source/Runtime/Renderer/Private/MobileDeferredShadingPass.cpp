@@ -5,6 +5,8 @@
 #include "PSOPrecacheValidation.h"
 #include "SceneView.h"
 #include "ScenePrivate.h"
+#include "DirectionalLightSceneExtension.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/SceneFilterRendering.h"
@@ -699,7 +701,7 @@ void RenderReflectionEnvironmentSkyLighting(
 	const bool bSkyLight = Scene.SkyLight && (Scene.SkyLight->ProcessedTexture != nullptr || Scene.SkyLight->bRealTimeCaptureEnabled) && View.Family->EngineShowFlags.SkyLighting;
 	const bool bEnableDynamicSkyLight = bSkyLight && bDynamicSkyLight;
 	const bool bClustredReflection = (View.NumBoxReflectionCaptures + View.NumSphereReflectionCaptures) > 0;
-	const bool bPlanarReflection = Scene.GetForwardPassGlobalPlanarReflection() != nullptr;
+	const bool bPlanarReflection = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().GetForwardPassGlobalPlanarReflection() != nullptr;
 	if (!(bSkyLight || bEnableDynamicSkyLight || bClustredReflection || bPlanarReflection || MobileSSRQuality != EMobileSSRQuality::Disabled))
 	{
 		return;
@@ -989,21 +991,22 @@ static int RenderDirectionalLights(
 	FRDGTextureRef DynamicBentNormalAOTexture,
 	TRDGUniformBufferRef<LightFunctionAtlas::FLightFunctionAtlasGlobalParameters> LightFunctionAtlasUniformBuffer)
 {
+	const FDirectionalLightSceneExtension& DirectionalLightExtension = Scene.GetExtension<FDirectionalLightSceneExtension>();
 	uint32 NumLights = 0;
-	for (uint32 ChannelIdx = 0; ChannelIdx < UE_ARRAY_COUNT(Scene.MobileDirectionalLights); ChannelIdx++)
+	for (uint32 ChannelIdx = 0; ChannelIdx < NUM_LIGHTING_CHANNELS; ChannelIdx++)
 	{
-		NumLights += (Scene.GetMobileDirectionalLightForView(ChannelIdx, View) ? 1 : 0);
+		NumLights += (DirectionalLightExtension.GetMobileDirectionalLightForView(ChannelIdx, View) ? 1 : 0);
 	}
 	// We can merge reflection and skylight pass with a sole directional light pass and if all primitives and the directional light use the default lighting channel
 	bool bPrimitivesUseLightingChannels = (View.bUsesLightingChannels && GMobileIgnoreDeferredShadingSkyLightChannels == 0);
-	bool bPlanarReflection = Scene.GetForwardPassGlobalPlanarReflection() != nullptr;
+	bool bPlanarReflection = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().GetForwardPassGlobalPlanarReflection() != nullptr;
 	bool bClusteredReflection = (View.NumBoxReflectionCaptures + View.NumSphereReflectionCaptures) > 0;
 	bool bSSR = MobileSSRQuality != EMobileSSRQuality::Disabled;
 
 	bool bInlineReflectionAndSky = 
 		(NumLights == 1) 
 		&& !bPrimitivesUseLightingChannels 
-		&& (Scene.GetMobileDirectionalLightForView(0, View) != nullptr) 
+		&& (DirectionalLightExtension.GetMobileDirectionalLightForView(0, View) != nullptr) 
 		&& !(bPlanarReflection || bClusteredReflection || bSSR)
 		&& !(DynamicBentNormalAOTexture && UseDistanceFieldAO() && IsMobileDistanceFieldAOEnabled(View.GetShaderPlatform()));
 
@@ -1012,9 +1015,9 @@ static int RenderDirectionalLights(
 		RenderReflectionEnvironmentSkyLighting(RHICmdList, Scene, View, MobileSSRQuality, DynamicBentNormalAOTexture, AmbientLightingVolumeBakedTints);
 	}
 
-	for (uint32 ChannelIdx = 0; ChannelIdx < UE_ARRAY_COUNT(Scene.MobileDirectionalLights); ChannelIdx++)
+	for (uint32 ChannelIdx = 0; ChannelIdx < NUM_LIGHTING_CHANNELS; ChannelIdx++)
 	{
-		FLightSceneInfo* DirectionalLight = Scene.GetMobileDirectionalLightForView(ChannelIdx, View);
+		FLightSceneInfo* DirectionalLight = DirectionalLightExtension.GetMobileDirectionalLightForView(ChannelIdx, View);
 		if (DirectionalLight)
 		{
 			RenderDirectionalLight(RHICmdList, Scene, View, DefaultLightMaterial, *DirectionalLight, ChannelIdx, bInlineReflectionAndSky, AmbientLightingVolumeBakedTints, LightFunctionAtlasUniformBuffer);

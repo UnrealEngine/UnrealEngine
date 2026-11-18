@@ -15,6 +15,7 @@
 #include "StaticBoundShaderState.h"
 #include "ScenePrivate.h"
 #include "IndirectLightingSceneExtension.h"
+#include "VolumetricLightmapSceneExtension.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
@@ -35,6 +36,7 @@
 #include "RendererPrivateUtils.h"
 #include "Substrate/Substrate.h"
 #include "ScenePrimitiveUpdates.h"
+#include "GameFramework/WorldSettings.h"
 
 DECLARE_GPU_STAT_NAMED(CapsuleShadows, TEXT("Capsule Shadows"));
 
@@ -116,6 +118,21 @@ private:
 	FCapsuleShadowSceneExtension& Extension;
 	const bool bTrackCasters;
 };
+
+static float GetClampedDynamicIndirectShadowsSelfShadowingIntensity(const AWorldSettings& WorldSettings)
+{
+	return FMath::Clamp(WorldSettings.DynamicIndirectShadowsSelfShadowingIntensity, 0.0f, 1.0f);
+}
+
+void FCapsuleShadowSceneExtension::UpdateSceneSettings(const AWorldSettings& WorldSettings)
+{
+	const float InDynamicIndirectShadowsSelfShadowingIntensity = GetClampedDynamicIndirectShadowsSelfShadowingIntensity(WorldSettings);
+	ENQUEUE_RENDER_COMMAND(UpdateCapsuleShadowSceneSettings)(
+		[this, InDynamicIndirectShadowsSelfShadowingIntensity](FRHICommandListBase&)
+		{
+			DynamicIndirectShadowsSelfShadowingIntensity = InDynamicIndirectShadowsSelfShadowingIntensity;
+		});
+}
 
 ISceneExtensionUpdater* FCapsuleShadowSceneExtension::CreateUpdater()
 {
@@ -534,7 +551,7 @@ void SetupCapsuleShadowingParameters(
 	Parameters.ScissorRectMinAndSize = FIntRect(ScissorRect.Min, ScissorRect.Size());
 	Parameters.DownsampleFactor = DownsampleFactor;
 
-	Parameters.IndirectCapsuleSelfShadowingIntensity = Scene.DynamicIndirectShadowsSelfShadowingIntensity;
+	Parameters.IndirectCapsuleSelfShadowingIntensity = Scene.GetExtension<FCapsuleShadowSceneExtension>().GetDynamicIndirectShadowsSelfShadowingIntensity();
 	Parameters.MaxOcclusionDistance = MaxOcclusionDistance;
 
 	Parameters.NumShadowCapsules = NumShadowCapsules;
@@ -894,7 +911,7 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 	TArray<int32, TInlineAllocator<1>> MeshDistanceFieldCasterIndices;
 	TArray<FVector4f> DistanceFieldCasterLightSourceData;
 
-	const bool bComputeLightDataFromVolumetricLightmapOrGpuSkyEnvMapIrradiance = Scene.VolumetricLightmapSceneData.HasData() || (Scene.SkyLight && Scene.SkyLight->bRealTimeCaptureEnabled);
+	const bool bComputeLightDataFromVolumetricLightmapOrGpuSkyEnvMapIrradiance = FVolumetricLightmapSceneExtension::HasVolumetricLightmap(&Scene) || (Scene.SkyLight && Scene.SkyLight->bRealTimeCaptureEnabled);
 
 	const FIndirectLightingSceneExtension* IndirectLightingExtension = Scene.GetExtensionPtr<FIndirectLightingSceneExtension>();
 

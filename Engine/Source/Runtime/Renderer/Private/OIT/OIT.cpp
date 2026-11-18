@@ -376,7 +376,9 @@ static void TrimSortedIndexBuffers(TArray<FSortedIndexBuffer*>& FreeBuffers, TQu
 	}
 }
 
-void FOITSceneData::Allocate(
+IMPLEMENT_SCENE_EXTENSION(FOITSceneExtension);
+
+void FOITSceneExtension::Allocate(
 	FRHICommandListBase& RHICmdList, 
 	EPrimitiveType InPrimitiveType, 
 	const FMeshBatchElement& InMeshElement, 
@@ -447,7 +449,7 @@ void FOITSceneData::Allocate(
 	OutMeshElement.PrimitiveType= Out->SortedPrimitiveType;
 }
 
-void FOITSceneData::Deallocate(FMeshBatchElement& OutMeshElement)
+void FOITSceneExtension::Deallocate(FMeshBatchElement& OutMeshElement)
 {
 	if (FSortedIndexBuffer* OITIndexBuffer = (FSortedIndexBuffer*)OutMeshElement.DynamicIndexBuffer.IndexBuffer)
 	{
@@ -684,7 +686,7 @@ struct FOITDebugData
 static void AddOITSortTriangleIndexPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
-	const FOITSceneData& OITSceneData,
+	const FOITSceneExtension& OITSceneData,
 	const FSortedTrianglesMeshBatch& MeshBatch,
 	FTriangleSortingOrder SortType,
 	FOITDebugData& DebugData)
@@ -930,7 +932,7 @@ namespace OIT
 		return InMesh.IsTranslucent(InFeatureLevel) && InMesh.VertexFactory && InMesh.VertexFactory->SupportsTriangleSorting();
 	}
 
-	void AddSortTrianglesPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FOITSceneData& OITSceneData, FTriangleSortingOrder SortType)
+	void AddSortTrianglesPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FOITSceneExtension& OITSceneData, FTriangleSortingOrder SortType)
 	{
 		if (!IsSortedTrianglesEnabled(View.GetShaderPlatform()))
 		{
@@ -1066,7 +1068,7 @@ namespace OIT
 		AddInternalOITComposePass(GraphBuilder, View, OITData, nullptr, LightingTexture, ModulateTexture);
 	}
 
-	void OnRenderBegin(FOITSceneData& OITSceneData)
+	void OnRenderBegin(FOITSceneExtension& OITSceneData)
 	{
 		// Delete all enqueue buffer for deletion
 		FSortedIndexBuffer* Buffer = nullptr;

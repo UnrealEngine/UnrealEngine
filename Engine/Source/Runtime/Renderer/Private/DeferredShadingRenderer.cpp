@@ -155,6 +155,7 @@
 #include "ScenePrivate.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "CapsuleShadowRendering.h"
+#include "PhysicsFieldSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRendering.h"
 #include "SceneRenderTargetParameters.h"
@@ -1756,6 +1757,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	const bool bNaniteEnabled = ShouldRenderNanite();
 	const bool bHasRayTracedOverlay = HasRayTracedOverlay(ViewFamily);
 	const auto NaniteMaterials = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>();
+	FPhysicsFieldSceneExtension& PhysicsFieldExtension = Scene->GetExtension<FPhysicsFieldSceneExtension>();
+	FOITSceneExtension& OITExtension = Scene->GetExtension<FOITSceneExtension>();
 
 #if !UE_BUILD_SHIPPING
 	RenderCaptureInterface::FScopedCapture RenderCapture(GCaptureNextDeferredShadingRendererFrame-- == 0, GraphBuilder, TEXT("DeferredShadingSceneRenderer"));
@@ -2130,7 +2133,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		if (Views.Num() > 0)
 		{
 			FViewInfo& View = Views[0];
-			Scene->UpdatePhysicsField(GraphBuilder, View);
+			PhysicsFieldExtension.UpdatePhysicsField(GraphBuilder, View);
 		}
 	}
 
@@ -3994,7 +3997,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			{
 				if (OIT::IsSortedTrianglesEnabled(View.GetShaderPlatform()))
 				{
-					OIT::AddSortTrianglesPass(GraphBuilder, View, Scene->OITSceneData, FTriangleSortingOrder::BackToFront);
+					OIT::AddSortTrianglesPass(GraphBuilder, View, OITExtension, FTriangleSortingOrder::BackToFront);
 				}
 			}
 
@@ -4159,9 +4162,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 #endif
 		RendererModule.RenderOverlayExtensions(GraphBuilder, Views, SceneTextures);
 
-		if (ViewFamily.EngineShowFlags.PhysicsField && Scene->PhysicsField)
+		const FPhysicsFieldSceneProxy* PhysicsField = PhysicsFieldExtension.GetPhysicsField();
+		if (ViewFamily.EngineShowFlags.PhysicsField && PhysicsField)
 		{
-			RenderPhysicsField(GraphBuilder, Views, Scene->PhysicsField, SceneTextures.Color.Target);
+			RenderPhysicsField(GraphBuilder, Views, PhysicsField, SceneTextures.Color.Target);
 		}
 
 		RenderMaterialCacheFieldVisualization(GraphBuilder, SceneTextures, Views);

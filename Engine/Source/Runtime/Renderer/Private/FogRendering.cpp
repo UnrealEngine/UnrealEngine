@@ -5,6 +5,7 @@
 #include "DeferredShadingRenderer.h"
 #include "LightSceneProxy.h"
 #include "ScenePrivate.h"
+#include "DirectionalLightSceneExtension.h"
 #include "Engine/TextureCube.h"
 #include "PipelineStateCache.h"
 #include "SingleLayerWaterRendering.h"
@@ -444,7 +445,7 @@ void FSceneRenderer::InitFogConstants()
 				View.DirectionalInscatteringExponent = FogInfo.DirectionalInscatteringExponent;
 				View.DirectionalInscatteringStartDistance = FogInfo.DirectionalInscatteringStartDistance;
 				View.InscatteringLightDirection = FVector(0);
-				FLightSceneInfo* SunLight = Scene->AtmosphereLights[0] ? Scene->AtmosphereLights[0] : Scene->SimpleDirectionalLight;	// Fog only takes into account a single atmosphere light with index 0, or the default scene directional light.
+				FLightSceneInfo* SunLight = Scene->AtmosphereLights[0] ? Scene->AtmosphereLights[0] : Scene->GetExtension<FDirectionalLightSceneExtension>().GetSimpleDirectionalLight();	// Fog only takes into account a single atmosphere light with index 0, or the default scene directional light.
 				if (SunLight)
 				{
 					View.InscatteringLightDirection = -SunLight->Proxy->GetDirection();

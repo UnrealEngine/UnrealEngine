@@ -3,6 +3,8 @@
 #include "SparseVolumeTexture/SparseVolumeTextureViewerComponent.h"
 
 #include "SparseVolumeTexture/SparseVolumeTextureViewerSceneProxy.h"
+#include "SparseVolumeTexture/SparseVolumeTextureViewerRendering.h"
+#include "ScenePrivate.h"
 #include "Components/ArrowComponent.h"
 #include "Components/BillboardComponent.h"
 #include "Engine/MapBuildDataRegistry.h"
@@ -139,7 +141,10 @@ void USparseVolumeTextureViewerComponent::CreateRenderState_Concurrent(FRegister
 	{
 		// Create the scene proxy.
 		SparseVolumeTextureViewerSceneProxy = new FSparseVolumeTextureViewerSceneProxy(this);
-		GetWorld()->Scene->AddSparseVolumeTextureViewer(SparseVolumeTextureViewerSceneProxy);
+		if (FScene* RenderScene = GetWorld()->Scene->GetRenderScene())
+		{
+			RenderScene->GetExtension<FSparseVolumeTextureViewerSceneExtension>().AddSparseVolumeTextureViewer(SparseVolumeTextureViewerSceneProxy);
+		}
 		SendRenderTransformCommand();
 	}
 }
@@ -150,7 +155,10 @@ void USparseVolumeTextureViewerComponent::DestroyRenderState_Concurrent()
 
 	if (SparseVolumeTextureViewerSceneProxy)
 	{
-		GetWorld()->Scene->RemoveSparseVolumeTextureViewer(SparseVolumeTextureViewerSceneProxy);
+		if (FScene* RenderScene = GetWorld()->Scene->GetRenderScene())
+		{
+			RenderScene->GetExtension<FSparseVolumeTextureViewerSceneExtension>().RemoveSparseVolumeTextureViewer(SparseVolumeTextureViewerSceneProxy);
+		}
 
 		FSparseVolumeTextureViewerSceneProxy* SVTViewerSceneProxy = SparseVolumeTextureViewerSceneProxy;
 		ENQUEUE_RENDER_COMMAND(FDestroySparseVolumeTextureViewerSceneProxyCommand)(

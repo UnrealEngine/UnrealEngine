@@ -6,6 +6,7 @@
 #include "RendererInterface.h"
 #include "RenderGraphResources.h"
 #include "RenderResource.h"
+#include "SceneExtensions.h"
 
 class FViewInfo;
 class FSortedIndexBuffer;
@@ -61,8 +62,15 @@ struct FOITData
 };
 
 // Order Independent Translucency scene data
-struct FOITSceneData
+class FOITSceneExtension final : public ISceneExtension
 {
+	DECLARE_SCENE_EXTENSION(RENDERER_API, FOITSceneExtension);
+
+public:
+	using ISceneExtension::ISceneExtension;
+
+	static bool ShouldCreateExtension(FScene& InScene) { return true; }
+
 	/* Allocate sorted-triangle data for a instance */
 	void Allocate(FRHICommandListBase& RHICmdList, EPrimitiveType PrimitiveType, const FMeshBatchElement& InMeshElement, FMeshBatchElementDynamicIndexBuffer& OutMeshElement);
 
@@ -106,7 +114,7 @@ namespace OIT
 	bool IsSortedPixelsEnabledForPass(EOITPassType PassType);
 
 	/* Sort triangles of all instances whose has the sorted triangle option enabled */
-	void AddSortTrianglesPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FOITSceneData& OITSceneData, FTriangleSortingOrder SortType);
+	void AddSortTrianglesPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FOITSceneExtension& OITSceneData, FTriangleSortingOrder SortType);
 
 	/* Create OIT data for translucent pass */
 	FOITData CreateOITData(FRDGBuilder& GraphBuilder, const FViewInfo& View, EOITPassType PassType);
@@ -116,5 +124,5 @@ namespace OIT
 	void AddOITComposePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FOITData& OITData, FRDGTextureRef LightingTexture, FRDGTextureRef ModulateTexture);
 
 	/* Call on SceneRenderer OnRenderBegin */
-	void OnRenderBegin(FOITSceneData& OITSceneData);
+	void OnRenderBegin(FOITSceneExtension& OITSceneData);
 }

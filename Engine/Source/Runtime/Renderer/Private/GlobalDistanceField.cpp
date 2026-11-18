@@ -503,7 +503,7 @@ float GlobalDistanceField::GetClipmapExtent(int32 ClipmapIndex, const FScene* Sc
 	}
 	else
 	{
-		const float InnerClipmapDistance = Scene->GlobalDistanceFieldViewDistance / FMath::Pow(GAOGlobalDFClipmapDistanceExponent, 3);
+		const float InnerClipmapDistance = Scene->GetExtension<FDistanceFieldSceneExtension>().GetGlobalDistanceFieldViewDistance() / FMath::Pow(GAOGlobalDFClipmapDistanceExponent, 3);
 		return InnerClipmapDistance * FMath::Pow(GAOGlobalDFClipmapDistanceExponent, ClipmapIndex);
 	}
 }

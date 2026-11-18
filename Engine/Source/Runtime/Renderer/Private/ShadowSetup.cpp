@@ -84,6 +84,7 @@
 #include "SceneInterface.h"
 #include "SceneManagement.h"
 #include "ScenePrivate.h"
+#include "DirectionalLightSceneExtension.h"
 #include "PrimitiveOctreeExtension.h"
 #include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "ScenePrimitiveDataRenderer.h"
@@ -7488,6 +7489,8 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 
 	const bool bMobile = FeatureLevel < ERHIFeatureLevel::SM5;
 	const bool bHairStrands = HairStrands::HasHairInstanceInScene(*Scene);
+	const FDirectionalLightSceneExtension& DirectionalLightExtension = Scene->GetExtension<FDirectionalLightSceneExtension>();
+	FCSMSceneExtension& CSMExtension = Scene->GetExtension<FCSMSceneExtension>();
 
 	const bool bProjectEnablePointLightShadows = FReadOnlyCVARCache::EnablePointLightShadows(ShaderPlatform);
 	const bool bProjectEnableMovableSpotLightShadows = !bMobile || IsMobileMovableSpotlightShadowsEnabled(ShaderPlatform);
@@ -7516,7 +7519,7 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 				if (CachedShadowMapsSize < 0)
 				{
 					// This call is quite expensive, so compute it lazily.
-					CachedShadowMapsSize = Scene->GetExtension<FCSMSceneExtension>().GetCachedWholeSceneShadowMapsSize();
+					CachedShadowMapsSize = CSMExtension.GetCachedWholeSceneShadowMapsSize();
 				}
 				return CachedShadowMapsSize;
 			};
@@ -7636,11 +7639,12 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 						// Allow movable and stationary lights to create CSM, or static lights that are unbuilt
 						if ((!LightSceneInfo->Proxy->HasStaticLighting() && LightSceneInfoCompact.bCastDynamicShadow) || bCreateShadowToPreviewStaticLight)
 						{
-							static_assert(UE_ARRAY_COUNT(Scene->MobileDirectionalLights) == 3, "All array entries for MobileDirectionalLights must be checked");
+							static_assert(NUM_LIGHTING_CHANNELS == 3, "All array entries for MobileDirectionalLights must be checked");
+							const TConstArrayView<FLightSceneInfo*> MobileDirectionalLights = DirectionalLightExtension.GetMobileDirectionalLights();
 							if (!bMobile ||
 								((LightSceneInfo->Proxy->UseCSMForDynamicObjects() || !LightSceneInfo->Proxy->HasStaticShadowing())
 									// Mobile uses the scene's MobileDirectionalLights only for whole scene shadows.
-									&& (LightSceneInfo == Scene->MobileDirectionalLights[0] || LightSceneInfo == Scene->MobileDirectionalLights[1] || LightSceneInfo == Scene->MobileDirectionalLights[2])))
+									&& (LightSceneInfo == MobileDirectionalLights[0] || LightSceneInfo == MobileDirectionalLights[1] || LightSceneInfo == MobileDirectionalLights[2])))
 							{
 								AddViewDependentWholeSceneShadowsForView(ViewDependentWholeSceneShadows, ViewDependentWholeSceneShadowsThatNeedCulling, VisibleLightInfo, *LightSceneInfo, GetCachedShadowMapsSize(), NumCSMCachesUpdatedThisFrame);
 							}
@@ -7701,7 +7705,7 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 		}
 
 		// Remove cache entries that haven't been used in a while
-		Scene->GetExtension<FCSMSceneExtension>().RemoveExpiredCacheEntries(ViewFamily.Time.GetRealTimeSeconds());
+		CSMExtension.RemoveExpiredCacheEntries(ViewFamily.Time.GetRealTimeSeconds());
 
 		// Depth reuse only replaces the opaque depth raster. Heterogeneous-volume shadows consume this frame's gathered
 		// volume subjects and mesh elements from the same projected shadow, so their casters must still be gathered.

@@ -14,6 +14,7 @@ LightMapRendering.cpp: Light map rendering implementations.
 #include "MeshDrawShaderBindings.h"
 #include "ScenePrivate.h"
 #include "IndirectLightingSceneExtension.h"
+#include "VolumetricLightmapSceneExtension.h"
 
 IMPLEMENT_TYPE_LAYOUT(FUniformLightMapPolicyShaderParametersType);
 
@@ -620,7 +621,7 @@ void FUniformLightMapPolicy::GetComputeShaderBindings(
 
 void InterpolateVolumetricLightmap(
 	FVector LookupPosition,
-	const FVolumetricLightmapSceneData& VolumetricLightmapSceneData,
+	const FVolumetricLightmapSceneExtension& VolumetricLightmapSceneData,
 	FVolumetricLightmapInterpolation& OutInterpolation)
 {
 	SCOPE_CYCLE_COUNTER(STAT_InterpolateVolumetricLightmapOnCPU);
@@ -734,7 +735,7 @@ void GetIndirectLightingCacheParameters(
 	const FIndirectLightingCacheAllocation* LightingAllocation, 
 	FVector VolumetricLightmapLookupPosition,
 	uint32 SceneFrameNumber,
-	FVolumetricLightmapSceneData* VolumetricLightmapSceneData
+	FVolumetricLightmapSceneExtension* VolumetricLightmapSceneData
 	)
 {
 	// FCachedVolumeIndirectLightingPolicy, FCachedPointIndirectLightingPolicy

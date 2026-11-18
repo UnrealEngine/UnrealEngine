@@ -11,6 +11,7 @@
 #include "DynamicPrimitiveDrawing.h"
 #include "Engine/Level.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "ScreenRendering.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessing.h"
@@ -785,6 +786,7 @@ void AllocateOcclusionTests(const FScene* Scene, FViewOcclusionQueriesPerView& Q
 
 	const ERHIFeatureLevel::Type FeatureLevel = Scene->GetFeatureLevel();
 	const int32 NumBufferedFrames = FOcclusionQueryHelpers::GetNumBufferedFrames(FeatureLevel);
+	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
 
 	bool bBatchedQueries = false;
 
@@ -909,9 +911,8 @@ void AllocateOcclusionTests(const FScene* Scene, FViewOcclusionQueriesPerView& Q
 				// +1 to buffered frames because the query is submitted late into the main frame, but read at the beginning of a frame
 				const int32 NumReflectionBufferedFrames = NumBufferedFrames + 1;
 
-				for (int32 ReflectionIndex = 0; ReflectionIndex < Scene->PlanarReflections.Num(); ReflectionIndex++)
+				for (FPlanarReflectionSceneProxy* SceneProxy : ReflectionExtension.GetPlanarReflections())
 				{
-					FPlanarReflectionSceneProxy* SceneProxy = Scene->PlanarReflections[ReflectionIndex];
 					FRHIRenderQuery* ShadowOcclusionQuery;
 					if (AllocatePlanarReflectionOcclusionQuery(View, SceneProxy, NumReflectionBufferedFrames, ShadowOcclusionQuery))
 					{

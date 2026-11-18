@@ -669,6 +669,8 @@ void FMobileSceneRenderer::InitViews(
 	FInitViewTaskDatas& TaskDatas)
 {
 	FRHICommandListImmediate& RHICmdList = GraphBuilder.RHICmdList;
+	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+	const FDistanceFieldSceneExtension& DistanceFieldExtension = Scene->GetExtension<FDistanceFieldSceneExtension>();
 	
 	SCOPED_DRAW_EVENT(RHICmdList, InitViews);
 
@@ -764,7 +766,7 @@ void FMobileSceneRenderer::InitViews(
 		}
 	}
 
-	const FPlanarReflectionSceneProxy* PlanarReflectionSceneProxy = Scene ? Scene->GetForwardPassGlobalPlanarReflection() : nullptr;
+	const FPlanarReflectionSceneProxy* PlanarReflectionSceneProxy = ReflectionExtension.GetForwardPassGlobalPlanarReflection();
 
 	bShouldRenderVelocities = ShouldRenderVelocities();
 
@@ -835,7 +837,7 @@ void FMobileSceneRenderer::InitViews(
 		&& (Views[0].GlobalDistanceFieldInfo.Clipmaps.Num() > 0)
 		&& !GDistanceFieldAOApplyToStaticIndirect
 		&& ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags, AnyViewHasGIMethodSupportingDFAO())
-		&& Scene->GetExtension<FDistanceFieldSceneExtension>().ShouldRenderDistanceFieldLighting(Views)
+		&& DistanceFieldExtension.ShouldRenderDistanceFieldLighting(Views)
 		&& ViewFamily.EngineShowFlags.AmbientOcclusion
 		&& (!Views[0].bIsReflectionCapture || Views[0].IsRuntimeReflectionCapture());
 	
@@ -1313,6 +1315,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	const ERendererOutput RendererOutput = GetRendererOutput();
 	const bool bShadowOnlyTimeslice = IsShadowOnlyTimeslice_RT(&ViewFamily, Scene);
 	const bool bRendererOutputFinalSceneColor = (RendererOutput != ERendererOutput::DepthPrepassOnly) && !bShadowOnlyTimeslice;
+	FOITSceneExtension& OITExtension = Scene->GetExtension<FOITSceneExtension>();
+	const FDistanceFieldSceneExtension& DistanceFieldExtension = Scene->GetExtension<FDistanceFieldSceneExtension>();
 
 	// Allow GPU cost of scene captures to be distinguished from main views, useful for profiling the amortized GPU cost of runtime reflection captures.
 	RDG_RHI_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, MobileSceneRender,    MobileSceneRender,    !Views[0].bIsSceneCapture);
@@ -1621,7 +1625,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	{
 		if (View.ShouldRenderView() && OIT::IsSortedTrianglesEnabled(View.GetShaderPlatform()))
 		{
-			OIT::AddSortTrianglesPass(GraphBuilder, View, Scene->OITSceneData, FTriangleSortingOrder::BackToFront);
+			OIT::AddSortTrianglesPass(GraphBuilder, View, OITExtension, FTriangleSortingOrder::BackToFront);
 		}
 	}
 
@@ -1881,7 +1885,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		if (bEnableDistanceFieldAO && (!bDeferredShading || !bRequiresMultiPass) && SceneTextures.ScreenSpaceAO)
 		{
 			TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
-			const float OcclusionMaxDistance = Scene->SkyLight && !Scene->SkyLight->bWantsStaticShadowing ? Scene->SkyLight->OcclusionMaxDistance : Scene->DefaultMaxDistanceFieldOcclusionDistance;
+			const float OcclusionMaxDistance = Scene->SkyLight && !Scene->SkyLight->bWantsStaticShadowing ? Scene->SkyLight->OcclusionMaxDistance : DistanceFieldExtension.GetDefaultMaxDistanceFieldOcclusionDistance();
 			RenderDistanceFieldLighting(GraphBuilder, SceneTextures, FDistanceFieldAOParameters(OcclusionMaxDistance), DynamicBentNormalAOTextures, false, true);
 		}
 
@@ -3630,7 +3634,7 @@ void FMobileSceneRenderer::UpdateDirectionalLightUniformBuffers(FRDGBuilder& Gra
 		const bool bRenderDirectionalLights = ViewFamily.EngineShowFlags.Lighting && ViewFamily.EngineShowFlags.DirectLighting && ViewFamily.EngineShowFlags.DirectionalLights;
 		const bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows;
 		// Fill in the other entries based on the lights
-		for (int32 ChannelIdx = 0; ChannelIdx < UE_ARRAY_COUNT(Scene->MobileDirectionalLights); ChannelIdx++)
+		for (int32 ChannelIdx = 0; ChannelIdx < NUM_LIGHTING_CHANNELS; ChannelIdx++)
 		{
 			FMobileDirectionalLightShaderParameters Params;
 			if (bRenderDirectionalLights)

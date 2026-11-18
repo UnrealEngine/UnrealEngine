@@ -666,34 +666,39 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 void FScene::AddPlanarReflection(UPlanarReflectionComponent* Component)
 {
 	check(Component->SceneProxy);
+	GetExtension<FReflectionEnvironmentSceneExtension>().AddPlanarReflection(Component, Component->SceneProxy);
+}
+
+void FScene::RemovePlanarReflection(UPlanarReflectionComponent* Component)
+{
+	check(Component->SceneProxy);
+	GetExtension<FReflectionEnvironmentSceneExtension>().RemovePlanarReflection(Component, Component->SceneProxy);
+}
+
+void FReflectionEnvironmentSceneExtension::AddPlanarReflection(UPlanarReflectionComponent* Component, FPlanarReflectionSceneProxy* SceneProxy)
+{
 	PlanarReflections_GameThread.Add(Component);
 
-	FPlanarReflectionSceneProxy* SceneProxy = Component->SceneProxy;
-	FScene* Scene = this;
 	ENQUEUE_RENDER_COMMAND(FAddPlanarReflectionCommand)(
-		[SceneProxy, Scene](FRHICommandListImmediate& RHICmdList)
+		[SceneProxy, this](FRHICommandListImmediate& RHICmdList)
 		{
-			Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
-			Scene->PlanarReflections.Add(SceneProxy);
+			ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
+			PlanarReflections.Add(SceneProxy);
 		});
 }
 
-void FScene::RemovePlanarReflection(UPlanarReflectionComponent* Component) 
+void FReflectionEnvironmentSceneExtension::RemovePlanarReflection(UPlanarReflectionComponent* Component, FPlanarReflectionSceneProxy* SceneProxy)
 {
-	check(Component->SceneProxy);
 	PlanarReflections_GameThread.Remove(Component);
 
-	FPlanarReflectionSceneProxy* SceneProxy = Component->SceneProxy;
-	FScene* Scene = this;
 	ENQUEUE_RENDER_COMMAND(FRemovePlanarReflectionCommand)(
-		[SceneProxy, Scene](FRHICommandListImmediate& RHICmdList)
+		[SceneProxy, this](FRHICommandListImmediate& RHICmdList)
 		{
-			FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
-			ReflectionExtension.ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
-			Scene->PlanarReflections.Remove(SceneProxy);
+			ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
+			PlanarReflections.Remove(SceneProxy);
 
 			// Need to clear out all planar reflection references on removal to avoid dangling pointers.
-			ReflectionExtension.RemoveCachedPlanarReflectionFromAllPrimitives(SceneProxy);
+			RemoveCachedPlanarReflectionFromAllPrimitives(SceneProxy);
 		});
 }
 
@@ -755,12 +760,11 @@ bool FDeferredShadingSceneRenderer::HasDeferredPlanarReflections(const FViewInfo
 		}
 	}
 
+	TConstArrayView<FPlanarReflectionSceneProxy*> PlanarReflections = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetPlanarReflections();
 	bool bAnyVisiblePlanarReflections = false;
 
-	for (int32 PlanarReflectionIndex = 0; PlanarReflectionIndex < Scene->PlanarReflections.Num(); PlanarReflectionIndex++)
+	for (FPlanarReflectionSceneProxy* ReflectionSceneProxy : PlanarReflections)
 	{
-		FPlanarReflectionSceneProxy* ReflectionSceneProxy = Scene->PlanarReflections[PlanarReflectionIndex];
-
 		if (View.GetCullingFrustum().IntersectBox(ReflectionSceneProxy->WorldBounds.GetCenter(), ReflectionSceneProxy->WorldBounds.GetExtent()))
 		{
 			bAnyVisiblePlanarReflections = true;
@@ -768,7 +772,7 @@ bool FDeferredShadingSceneRenderer::HasDeferredPlanarReflections(const FViewInfo
 		}
 	}
 
-	bool bComposePlanarReflections = Scene->PlanarReflections.Num() > 0 && bAnyVisiblePlanarReflections;
+	bool bComposePlanarReflections = PlanarReflections.Num() > 0 && bAnyVisiblePlanarReflections;
 
 	return bComposePlanarReflections;
 }
@@ -824,7 +828,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredPlanarReflections(FRDGBuilder&
 		GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 
-		for (FPlanarReflectionSceneProxy* ReflectionSceneProxy : Scene->PlanarReflections)
+		for (FPlanarReflectionSceneProxy* ReflectionSceneProxy : Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetPlanarReflections())
 		{
 			if (!View.GetCullingFrustum().IntersectBox(ReflectionSceneProxy->WorldBounds.GetCenter(), ReflectionSceneProxy->WorldBounds.GetExtent()))
 			{

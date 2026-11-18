@@ -10,6 +10,7 @@
 #include "PipelineStateCache.h"
 #include "RenderCore.h"
 #include "ScenePrivate.h"
+#include "VolumetricLightmapSceneExtension.h"
 #include "Nanite/NaniteRayTracing.h"
 
 #include "RayTracingDefinitions.h"
@@ -548,7 +549,7 @@ bool FRayTracingMeshProcessor::TryAddMeshBatch(
 		// force LQ lightmaps based on system settings
 		const bool bPlatformAllowsHighQualityLightMaps = AllowHighQualityLightmaps(FeatureLevel);
 		const bool bAllowHighQualityLightMaps = bPlatformAllowsHighQualityLightMaps && LightMapInteraction.AllowsHighQualityLightmaps();
-		const bool bUseVolumetricLightmap = Scene && Scene->VolumetricLightmapSceneData.HasData();
+		const bool bUseVolumetricLightmap = FVolumetricLightmapSceneExtension::HasVolumetricLightmap(Scene);
 
 		{
 			static const auto CVarSupportLowQualityLightmap = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportLowQualityLightmaps"));
@@ -607,8 +608,7 @@ bool FRayTracingMeshProcessor::TryAddMeshBatch(
 			default:
 				if (bIsLitMaterial
 					&& bAllowStaticLighting
-					&& Scene
-					&& Scene->VolumetricLightmapSceneData.HasData()
+					&& bUseVolumetricLightmap
 					&& PrimitiveSceneProxy
 					&& (PrimitiveSceneProxy->IsMovable()
 						|| PrimitiveSceneProxy->NeedsUnbuiltPreviewLighting()

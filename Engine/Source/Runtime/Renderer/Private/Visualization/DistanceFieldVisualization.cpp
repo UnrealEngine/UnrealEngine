@@ -114,7 +114,7 @@ namespace UE::Renderer::DistanceField
 		{
 			FScene& Scene = *SceneRenderer.Scene;
 			const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene.GetExtension<FDistanceFieldSceneExtension>();
-			const FDistanceFieldAOParameters DFAOParameters = FDistanceFieldAOParameters(Scene.DefaultMaxDistanceFieldOcclusionDistance);
+			const FDistanceFieldAOParameters DFAOParameters = FDistanceFieldAOParameters(DistanceFieldSceneData.GetDefaultMaxDistanceFieldOcclusionDistance());
 
 
 			FDistanceFieldCulledObjectBufferParameters CulledObjectBufferParameters;
@@ -314,15 +314,16 @@ namespace UE::Renderer::DistanceField
 		}
 
 		const FScene& Scene = *SceneRenderer.Scene;
+		const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene.GetExtension<FDistanceFieldSceneExtension>();
 		// The occlusion distance of the sky light's shadowing, as the render would use.
-		const float OcclusionMaxDistance = Scene.SkyLight && !Scene.SkyLight->bWantsStaticShadowing ? Scene.SkyLight->OcclusionMaxDistance : Scene.DefaultMaxDistanceFieldOcclusionDistance;
+		const float OcclusionMaxDistance = Scene.SkyLight && !Scene.SkyLight->bWantsStaticShadowing ? Scene.SkyLight->OcclusionMaxDistance : DistanceFieldSceneData.GetDefaultMaxDistanceFieldOcclusionDistance();
 		const FDistanceFieldAOParameters Parameters(OcclusionMaxDistance);
 		// The lighting traces the global distance field, which the scene update doesn't prepare for every render, e.g. when path tracing.
 		const bool bGlobalDistanceFieldAvailable = !UseGlobalDistanceField(Parameters)
 			|| Algo::AllOf(SceneRenderer.Views, [](const FViewInfo& View) { return View.GlobalDistanceFieldInfo.Clipmaps.Num() > 0; });
 		if (bGlobalDistanceFieldAvailable
 			&& IsEndpointRequested(SceneRenderer.ViewFamily, AOEndpoint)
-			&& Scene.GetExtension<FDistanceFieldSceneExtension>().ShouldRenderDistanceFieldLighting(SceneRenderer.Views))
+			&& DistanceFieldSceneData.ShouldRenderDistanceFieldLighting(SceneRenderer.Views))
 		{
 			TArray<FRDGTextureRef> BentNormalTextures;
 			SceneRenderer.RenderDistanceFieldLighting(GraphBuilder, SceneTextures, Parameters, BentNormalTextures, false);

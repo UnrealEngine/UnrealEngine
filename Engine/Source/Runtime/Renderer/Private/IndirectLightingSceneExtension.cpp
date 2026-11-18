@@ -5,6 +5,7 @@
 #include "RenderUtils.h"
 #include "SceneCore.h"
 #include "ScenePrivate.h"
+#include "VolumetricLightmapSceneExtension.h"
 
 IMPLEMENT_SCENE_EXTENSION(FIndirectLightingSceneExtension);
 
@@ -123,13 +124,14 @@ void FIndirectLightingSceneExtension::UpdateBufferContents(FRHICommandListBase& 
 
 	const FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo->Proxy;
 	const FIndirectLightingCacheAllocation* Allocation = GetAllocation(ScenePrimitiveId);
+	FVolumetricLightmapSceneExtension& VolumetricLightmapExtension = Scene.GetExtension<FVolumetricLightmapSceneExtension>();
 
 	if (Scene.GetFeatureLevel() < ERHIFeatureLevel::SM5
-		&& Scene.VolumetricLightmapSceneData.HasData()
+		&& VolumetricLightmapExtension.HasData()
 		&& (Proxy->IsMovable() || Proxy->NeedsUnbuiltPreviewLighting() || Proxy->GetLightmapType() == ELightmapType::ForceVolumetric)
 		&& Proxy->WillEverBeLit())
 	{
-		UpdateBufferContents(RHICmdList, PrimitiveSceneInfo, nullptr, nullptr, Proxy->GetBounds().Origin, Scene.GetFrameNumber(), &Scene.VolumetricLightmapSceneData);
+		UpdateBufferContents(RHICmdList, PrimitiveSceneInfo, nullptr, nullptr, Proxy->GetBounds().Origin, Scene.GetFrameNumber(), &VolumetricLightmapExtension);
 	}
 	// The update is invalid if the lighting cache allocation was not in a functional state.
 	else if (Allocation && Cache.IsInitialized() && Allocation->bHasEverUpdatedSingleSample)
@@ -152,7 +154,7 @@ void FIndirectLightingSceneExtension::UpdateBufferContents(
 	const FIndirectLightingCacheAllocation* LightingAllocation,
 	FVector VolumetricLightmapLookupPosition,
 	uint32 SceneFrameNumber,
-	FVolumetricLightmapSceneData* VolumetricLightmapSceneData)
+	FVolumetricLightmapSceneExtension* VolumetricLightmapSceneData)
 {
 	FIndirectLightingCacheUniformParameters Parameters;
 

@@ -301,7 +301,7 @@ static bool ShouldRegisterAmbientLightingVolumeSceneCapture(const FAmbientLighti
 		&& CVarRuntimeCapture && CVarRuntimeCapture->GetValueOnAnyThread() != 0;
 }
 
-/** Whether a volume's skylight tint should be registered in Scene->AmbientLightingVolumes and applied to the scene. */
+/** Whether a volume's skylight tint should be registered in the scene's ambient lighting volumes and applied to the scene. */
 static bool ShouldRegisterAmbientLightingVolumeTint(const FAmbientLightingVolumeSceneProxy* VolumeProxy)
 {
 	static auto* CVarSkylightTint = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AmbientLightingVolume.AllowSkylightTint"));
@@ -309,26 +309,25 @@ static bool ShouldRegisterAmbientLightingVolumeTint(const FAmbientLightingVolume
 	return VolumeProxy->bTintEnabled && CVarSkylightTint && CVarSkylightTint->GetValueOnAnyThread() != 0;
 }
 
-void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy)
+void FReflectionEnvironmentSceneExtension::AddAmbientLightingVolume(FAmbientLightingVolumeSceneProxy* VolumeProxy)
 {
 	check(VolumeProxy);
+	const EShaderPlatform ShaderPlatform = Scene.GetShaderPlatform();
 	if (!ProjectSupportsAmbientLightingVolumes(ShaderPlatform))
 	{
 		return; // Skip adding anything to skip later culling, rendering, etc.
 	}
 
-	FScene* Scene = this;
-
 	// Tint registration is register-time and budget-independent: a volume contributes skylight tint whenever the tint
-	// feature is on and the proxy is present in Scene->AmbientLightingVolumes, whether or not runtime capture is enabled
+	// feature is on and the proxy is present in AmbientLightingVolumes, whether or not runtime capture is enabled
 	// or currently within budget.
 	if (ShouldRegisterAmbientLightingVolumeTint(VolumeProxy))
 	{
 		ENQUEUE_RENDER_COMMAND(FAddAmbientLightingVolumeTintCommand)(
-			[Scene, VolumeProxy](FRHICommandListBase&)
+			[this, VolumeProxy](FRHICommandListBase&)
 		{
-			check(!Scene->AmbientLightingVolumes.Contains(VolumeProxy));
-			Scene->AmbientLightingVolumes.Push(VolumeProxy);
+			check(!AmbientLightingVolumes.Contains(VolumeProxy));
+			AmbientLightingVolumes.Push(VolumeProxy);
 		});
 	}
 
@@ -336,14 +335,12 @@ void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* Vo
 	// AllocateReflectionCaptures deactivates the over-budget subset and reactivates when back in budget.
 	if (ShouldRegisterAmbientLightingVolumeSceneCapture(VolumeProxy, ShaderPlatform))
 	{
-		FReflectionEnvironmentSceneExtension& Extension = GetExtension<FReflectionEnvironmentSceneExtension>();
-
 		if (VolumeProxy->FillMode == EReflectionCaptureFillMode::RuntimeSceneCapture)
 		{
-			Extension.ReflectionSceneData.RuntimeCaptureBudgetCandidates.AddUnique(VolumeProxy->ComponentGT);
+			ReflectionSceneData.RuntimeCaptureBudgetCandidates.AddUnique(VolumeProxy->ComponentGT);
 		}
 
-		Extension.ActivateRuntimeReflectionCapture(VolumeProxy);
+		ActivateRuntimeReflectionCapture(VolumeProxy);
 	}
 }
 
@@ -388,14 +385,14 @@ void FReflectionEnvironmentSceneExtension::UpdateAmbientLightingVolumeData(FAmbi
 		VolumeProxy->ApplyRenderData(NewData);
 
 		const bool bShouldRegisterTint = ShouldRegisterAmbientLightingVolumeTint(VolumeProxy);
-		const bool bIsRegisteredForTint = Scene.AmbientLightingVolumes.Contains(VolumeProxy);
+		const bool bIsRegisteredForTint = AmbientLightingVolumes.Contains(VolumeProxy);
 		if (bShouldRegisterTint && !bIsRegisteredForTint)
 		{
-			Scene.AmbientLightingVolumes.Push(VolumeProxy);
+			AmbientLightingVolumes.Push(VolumeProxy);
 		}
 		else if (!bShouldRegisterTint && bIsRegisteredForTint)
 		{
-			Scene.AmbientLightingVolumes.RemoveSingle(VolumeProxy);
+			AmbientLightingVolumes.RemoveSingle(VolumeProxy);
 		}
 
 		// The cull distance is send into reflection capture uniform buffer along with the bounds.
@@ -562,39 +559,31 @@ void FReflectionEnvironmentSceneExtension::DeactivateRuntimeReflectionCapture(FA
 	});
 }
 
-void FScene::RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy)
+void FReflectionEnvironmentSceneExtension::RemoveAmbientLightingVolume(FAmbientLightingVolumeSceneProxy* VolumeProxy)
 {
 	check(VolumeProxy);
 
-	FScene* Scene = this;
-
 	// If Ambient Lighting Volumes are unsupported, the proxy will not have been added to consume paths.
-	const bool bSupported = ProjectSupportsAmbientLightingVolumes(ShaderPlatform);
+	const bool bSupported = ProjectSupportsAmbientLightingVolumes(Scene.GetShaderPlatform());
 
 	if (bSupported)
 	{
 		// Pull the volume out of the runtime consume paths first (enqueued before the delete below, so no registry entry is
 		// left pointing at a proxy about to be freed), then forget it as a budget candidate.
-		FReflectionEnvironmentSceneExtension& Extension = GetExtension<FReflectionEnvironmentSceneExtension>();
-		Extension.DeactivateRuntimeReflectionCapture(VolumeProxy);
-		Extension.ReflectionSceneData.RuntimeCaptureBudgetCandidates.Remove(VolumeProxy->ComponentGT);
+		DeactivateRuntimeReflectionCapture(VolumeProxy);
+		ReflectionSceneData.RuntimeCaptureBudgetCandidates.Remove(VolumeProxy->ComponentGT);
 	}
 
 	ENQUEUE_RENDER_COMMAND(FRemoveAmbientLightingVolumeCommand)(
-		[Scene, VolumeProxy, bSupported](FRHICommandListBase&)
+		[this, VolumeProxy, bSupported](FRHICommandListBase&)
 	{
 		if (bSupported)
 		{
-			Scene->AmbientLightingVolumes.RemoveSingle(VolumeProxy);
+			AmbientLightingVolumes.RemoveSingle(VolumeProxy);
 		}
 
 		delete VolumeProxy;
 	});
-}
-
-bool FScene::HasAnyAmbientLightingVolume() const
-{
-	return AmbientLightingVolumes.Num() > 0;
 }
 
 
@@ -653,7 +642,8 @@ static void AmbientLightingVolumeViewWorldCullingPass(FViewInfo& View, FRDGBuild
 
 static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRDGBuilder& GraphBuilder, TBitArray<>* OutDebugSubmittedMask)
 {
-	const uint32 InstanceCount = (uint32)Scene->AmbientLightingVolumes.Num();
+	TConstArrayView<FAmbientLightingVolumeSceneProxy*> AmbientLightingVolumes = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetAmbientLightingVolumes();
+	const uint32 InstanceCount = (uint32)AmbientLightingVolumes.Num();
 	if (InstanceCount == 0)
 	{
 		SetDummyAmbientLightingVolumeForView(GraphBuilder, View);
@@ -680,9 +670,9 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	const bool bLumenIsUsed = PlatformSupportsAmbientLightingVolumesOnLumen(View.GetShaderPlatform()) && (ShouldRenderLumenDiffuseGI(Scene, View) || ShouldRenderLumenReflections(View));
 
 	uint32 FinalCount = 0;
-	for (int32 VolumeIndex = 0; VolumeIndex < Scene->AmbientLightingVolumes.Num(); ++VolumeIndex)
+	for (int32 VolumeIndex = 0; VolumeIndex < AmbientLightingVolumes.Num(); ++VolumeIndex)
 	{
-		FAmbientLightingVolumeSceneProxy* Proxy = Scene->AmbientLightingVolumes[VolumeIndex];
+		FAmbientLightingVolumeSceneProxy* Proxy = AmbientLightingVolumes[VolumeIndex];
 
 		const bool bIsIdentity = (Proxy->BlendMode == uint8(EAmbientLightingVolumeBlendMode::Multiply))
 			&& Proxy->DiffuseTint.R == 1.0f && Proxy->DiffuseTint.G == 1.0f && Proxy->DiffuseTint.B == 1.0f
@@ -926,7 +916,7 @@ void InitAmbientLightingVolumesForViews(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(InitAmbientLightingVolumesForViews);
 
-	const uint32 InstanceCount = Scene ? (uint32)Scene->AmbientLightingVolumes.Num() : 0;
+	const uint32 InstanceCount = Scene ? (uint32)Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetAmbientLightingVolumes().Num() : 0;
 	const bool bShouldRender = ShouldRenderAmbientLightingVolume(Scene, SceneViewFamily);
 	if (InstanceCount > 0 && bShouldRender)
 	{

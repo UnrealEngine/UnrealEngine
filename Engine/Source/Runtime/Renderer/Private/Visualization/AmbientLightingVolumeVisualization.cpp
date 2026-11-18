@@ -116,8 +116,10 @@ namespace UE::Renderer::AmbientLightingVolume
 
 		FAmbientLightingVolumePriorityResponseData GetPriorityData(const FScene& Scene, const FViewInfo& View)
 		{
+			const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene.GetExtension<FReflectionEnvironmentSceneExtension>();
+			TConstArrayView<FAmbientLightingVolumeSceneProxy*> AmbientLightingVolumes = ReflectionExtension.GetAmbientLightingVolumes();
 			FAmbientLightingVolumePriorityResponseData Data;
-			Data.TotalCount = Scene.AmbientLightingVolumes.Num();
+			Data.TotalCount = AmbientLightingVolumes.Num();
 			Data.SubmittedCount = View.AmbientLightingVolumeViewData.GPUInstanceCount;
 			Data.BudgetCulledCount = View.AmbientLightingVolumeViewData.BudgetCulledInstanceCount;
 			Data.MaxInstanceCount = GetAmbientLightingVolumeMaxInstanceCount();
@@ -126,7 +128,7 @@ namespace UE::Renderer::AmbientLightingVolume
 			{
 				Data.MinPriority = MAX_int32;
 				Data.MaxPriority = MIN_int32;
-				for (const FAmbientLightingVolumeSceneProxy* Proxy : Scene.AmbientLightingVolumes)
+				for (const FAmbientLightingVolumeSceneProxy* Proxy : AmbientLightingVolumes)
 				{
 					Data.MinPriority = FMath::Min(Data.MinPriority, Proxy->VolumeSortPriority);
 					Data.MaxPriority = FMath::Max(Data.MaxPriority, Proxy->VolumeSortPriority);
@@ -135,7 +137,7 @@ namespace UE::Renderer::AmbientLightingVolume
 
 			// ALVs with CaptureSource=SpecifiedCubemap can share a cubemap array slot if multiple reference the same source
 			// cubemap UTexture and have the same SourceCubemapAngle and bApplyDiffuse.
-			const FReflectionEnvironmentSceneData& ReflectionSceneData = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
+			const FReflectionEnvironmentSceneData& ReflectionSceneData = ReflectionExtension.ReflectionSceneData;
 			Data.SharedCubemapSlotCount = ReflectionSceneData.SharedCubemapSlots.Num();
 			for (const TPair<FXxHash64, FReflectionEnvironmentSceneData::FSharedCubemapSlot>& Pair : ReflectionSceneData.SharedCubemapSlots)
 			{
@@ -151,9 +153,10 @@ namespace UE::Renderer::AmbientLightingVolume
 		{
 			FElementDrawer& ElementDrawer = *View.Allocator.Create<FElementDrawer>(View);
 
-			for (int32 VolumeIndex = 0; VolumeIndex < Scene.AmbientLightingVolumes.Num(); ++VolumeIndex)
+			TConstArrayView<FAmbientLightingVolumeSceneProxy*> AmbientLightingVolumes = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().GetAmbientLightingVolumes();
+			for (int32 VolumeIndex = 0; VolumeIndex < AmbientLightingVolumes.Num(); ++VolumeIndex)
 			{
-				const FAmbientLightingVolumeSceneProxy* Proxy = Scene.AmbientLightingVolumes[VolumeIndex];
+				const FAmbientLightingVolumeSceneProxy* Proxy = AmbientLightingVolumes[VolumeIndex];
 
 				FLinearColor Color = GetPriorityColor(Proxy->VolumeSortPriority, Data.MinPriority, Data.MaxPriority);
 				if (!SubmittedMask.IsValidIndex(VolumeIndex) || !SubmittedMask[VolumeIndex])

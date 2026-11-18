@@ -93,7 +93,6 @@ class FScene;
 struct FHairStrandsInstance;
 struct FHairTransientResources;
 class FPrecomputedVolumetricLightmap;
-class FVolumetricLightmapInterpolation;
 class FPrecomputedVolumetricLightmapData;
 class FPrimitiveSceneInfo;
 class FDistanceFieldVolumeData;
@@ -138,7 +137,6 @@ class FPhysicsFieldSceneProxy;
 class FWindSourceSceneProxy;
 class UWindDirectionalSourceComponent;
 class UStaticMesh;
-struct FSpeedTreeWindComputation;
 class FVertexFactory;
 class FPrecomputedVisibilityHandler;
 class FGPUSkinCache;
@@ -207,45 +205,6 @@ public:
 	// while the render thread is still accessing instances (e.g., during Sequencer scrubbing).
 	TArray<TRefCountPtr<FHairStrandsInstance>> RegisteredProxies;
 	FHairTransientResources* TransientResources = nullptr;
-};
-
-class FVolumetricLightmapInterpolation
-{
-public:
-	FVector4f IndirectLightingSHCoefficients0[3];
-	FVector4f IndirectLightingSHCoefficients1[3];
-	FVector4f IndirectLightingSHCoefficients2;
-	FVector4f IndirectLightingSHSingleCoefficient;
-	FVector4f PointSkyBentNormal;
-	float DirectionalLightShadowing;
-	uint32 LastUsedSceneFrameNumber;
-};
-
-class FVolumetricLightmapSceneData
-{
-public:
-
-	FVolumetricLightmapSceneData(FScene* InScene)
-		: Scene(InScene)
-	{
-		GlobalVolumetricLightmap.Data = &GlobalVolumetricLightmapData;
-	}
-
-	bool HasData() const;
-
-	void AddLevelVolume   (FRHICommandListImmediate& RHICmdList, const class FPrecomputedVolumetricLightmap* InVolume, EShadingPath ShadingPath, bool bIsPersistentLevel);
-	void RemoveLevelVolume(FRHICommandListImmediate& RHICmdList, const class FPrecomputedVolumetricLightmap* InVolume);
-
-	const FPrecomputedVolumetricLightmap* GetLevelVolumetricLightmap() const;
-
-	TMap<FVector, FVolumetricLightmapInterpolation> CPUInterpolationCache;
-
-	FPrecomputedVolumetricLightmapData GlobalVolumetricLightmapData;
-private:
-	FScene* Scene;
-	FPrecomputedVolumetricLightmap GlobalVolumetricLightmap;
-	const FPrecomputedVolumetricLightmap* PersistentLevelVolumetricLightmap = nullptr;
-	TArray<const FPrecomputedVolumetricLightmap*> LevelVolumetricLightmaps;
 };
 
 /**
@@ -611,12 +570,6 @@ public:
 	/** Used to track the order that skylights were enabled in. */
 	TArray<FSkyLightSceneProxy*> SkyLightStack;
 
-	/** The directional light to use for simple dynamic lighting, if any. */
-	FLightSceneInfo* SimpleDirectionalLight;
-
-	/** For the mobile renderer, the first directional light in each lighting channel. */
-	FLightSceneInfo* MobileDirectionalLights[NUM_LIGHTING_CHANNELS];
-
 	/** The light sources for atmospheric effects, if any. */
 	FLightSceneInfo* AtmosphereLights[NUM_ATMOSPHERE_LIGHTS];
 
@@ -625,16 +578,9 @@ public:
 	/** The decals in the scene. */
 	TArray<FDeferredDecalProxy*> Decals;
 
-	TArray<class FPlanarReflectionSceneProxy*> PlanarReflections;
-	TArray<class UPlanarReflectionComponent*> PlanarReflections_GameThread;
-
 	/** The hair strands in the scene. */
 	FHairStrandsSceneData HairStrandsSceneData;
 
-	/** The OIT resources in the scene. */
-	FOITSceneData OITSceneData;
-
-	FVolumetricLightmapSceneData VolumetricLightmapSceneData;
 	
 	FGPUScene GPUScene;
 
@@ -711,25 +657,6 @@ public:
 	/** Used to track the order that skylights were enabled in. */
 	TArray<FVolumetricCloudSceneProxy*> VolumetricCloudStack;
 
-	TArray<FLocalFogVolumeSceneProxy*> LocalFogVolumes;
-
-	TArray<class FAmbientLightingVolumeSceneProxy*> AmbientLightingVolumes;
-
-	TArray<FSparseVolumeTextureViewerSceneProxy*> SparseVolumeTextureViewers;
-
-	/** Global Field Manager */
-	class FPhysicsFieldSceneProxy* PhysicsField = nullptr;
-
-	/** The wind sources in the scene. */
-	TArray<class FWindSourceSceneProxy*> WindSources;
-
-	/** Wind source components, tracked so the game thread can also access wind parameters */
-	TArray<UWindDirectionalSourceComponent*> WindComponents_GameThread;
-
-	/** SpeedTree wind objects in the scene. FLocalVertexFactoryShaderParametersBase needs to lookup by FVertexFactory, but wind objects are per tree (i.e. per UStaticMesh)*/
-	TMap<const UStaticMesh*, struct FSpeedTreeWindComputation*> SpeedTreeWindComputationMap;
-	TMap<FVertexFactory*, const UStaticMesh*> SpeedTreeVertexFactoryMap;
-
 	/** The attachment groups in the scene.  The map key is the attachment group's root primitive. */
 
 	/** Precomputed visibility data for the scene. */
@@ -751,10 +678,6 @@ public:
 
 	volatile mutable int32 NumUnbuiltReflectionCaptures;
 
-	/** Track numbers of various lights types on mobile, used to show warnings for disabled shader permutations. */
-	int32 NumMobileStaticAndCSMLights_RenderThread;
-	int32 NumMobileMovableDirectionalLights_RenderThread;
-
 	/** GPU Skinning cache, if enabled */
 	class FGPUSkinCache* GPUSkinCache;
 	class FSkeletalMeshUpdater* SkeletalMeshUpdater;
@@ -763,12 +686,6 @@ public:
 	class FMaterialParameterCollectionBufferStore* ParameterCollections;
 
 	LightFunctionAtlas::FLightFunctionAtlasSceneData LightFunctionAtlasSceneData;
-
-	float DefaultMaxDistanceFieldOcclusionDistance;
-
-	float GlobalDistanceFieldViewDistance;
-
-	float DynamicIndirectShadowsSelfShadowingIntensity;
 
 	/** Collection of scene render extensions. */
 	FSceneExtensions SceneExtensions;
@@ -923,9 +840,6 @@ public:
 		CachedTransmittanceAndMultiScatteringLUTsVersion = NewTransmittanceAndMultiScatteringLUTsVersion;
 	}
 
-	virtual void AddSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) override;
-	virtual void RemoveSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) override;
-
 	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() override;
 	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() override;
 	virtual IAnimSequenceTransformProvider* GetAnimSequenceTransformProvider() override;
@@ -933,8 +847,6 @@ public:
 
 	virtual void SetPhysicsField(class FPhysicsFieldSceneProxy* PhysicsFieldSceneProxy) override;
 	virtual void ResetPhysicsField() override;
-	virtual void ShowPhysicsField() override;
-	virtual void UpdatePhysicsField(FRDGBuilder& GraphBuilder, FViewInfo& View) override;
 
 	virtual void AddVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy) override;
 	virtual void RemoveVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy) override;
@@ -944,10 +856,7 @@ public:
 	virtual void AddWindSource(UWindDirectionalSourceComponent* WindComponent) override;
 	virtual void RemoveWindSource(UWindDirectionalSourceComponent* WindComponent) override;
 	virtual void UpdateWindSource(UWindDirectionalSourceComponent* WindComponent) override;
-	virtual const TArray<FWindSourceSceneProxy*>& GetWindSources_RenderThread() const override;
-	virtual void GetWindParameters(const FVector& Position, FVector& OutDirection, float& OutSpeed, float& OutMinGustAmt, float& OutMaxGustAmt) const override;
 	virtual void GetWindParameters_GameThread(const FVector& Position, FVector& OutDirection, float& OutSpeed, float& OutMinGustAmt, float& OutMaxGustAmt) const override;
-	virtual void GetDirectionalWindParameters(FVector& OutDirection, float& OutSpeed, float& OutMinGustAmt, float& OutMaxGustAmt) const override;
 	virtual void AddSpeedTreeWind(FVertexFactory* VertexFactory, const UStaticMesh* StaticMesh) override;
 	virtual void RemoveSpeedTreeWind_RenderThread(FVertexFactory* VertexFactory, const UStaticMesh* StaticMesh) override;
 	virtual void UpdateSpeedTreeWind(double CurrentTime) override;
@@ -1058,10 +967,6 @@ public:
 
 	virtual void Release() override;
 	virtual UWorld* GetWorld() const override { return World; }
-
-	const class FPlanarReflectionSceneProxy* FindClosestPlanarReflection(const FBoxSphereBounds& Bounds) const;
-
-	const class FPlanarReflectionSceneProxy* GetForwardPassGlobalPlanarReflection() const;
 
 	/** Computes the default base pass depth stencil access from the current settings. */
 	static FExclusiveDepthStencil::Type ComputeDefaultBasePassDepthStencilAccess(ERHIFeatureLevel::Type InFeatureLevel);
@@ -1296,9 +1201,6 @@ public:
 	 * IF using this to drive an async task, the core light scene info may be used, but primitive scene updates will still be ongoing (e.g., light/primitive interactions may change).
 	 */
 	FSceneLightSceneInfoUpdateDelegate OnPostLightSceneInfoUpdate;
-
-	/** Returns the mobile directional light in the given channel index, if enabled for the given view */
-	FLightSceneInfo* GetMobileDirectionalLightForView(int32 ChannelIdx, const FViewInfo& View) const;
 
 	/**
 	 * Retrieves the lights interacting with the passed in primitive and adds them to the out array.

@@ -60,7 +60,7 @@ void GetIndirectLightingCacheParameters(
 	const class FIndirectLightingCacheAllocation* LightingAllocation,
 	FVector VolumetricLightmapLookupPosition,
 	uint32 SceneFrameNumber,
-	class FVolumetricLightmapSceneData* VolumetricLightmapSceneData);
+	class FVolumetricLightmapSceneExtension* VolumetricLightmapSceneData);
 
 /**
  * Default precomputed lighting data. Used for fully dynamic lightmap policies.

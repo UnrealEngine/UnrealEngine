@@ -189,8 +189,13 @@
 #include "SceneInterface.h"
 #include "SceneManagement.h"
 #include "ScenePrivate.h"
+#include "DirectionalLightSceneExtension.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "IndirectLightingSceneExtension.h"
+#include "VolumetricLightmapSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
+#include "CapsuleShadowRendering.h"
+#include "PhysicsFieldSceneExtension.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRenderBuilder.h"
@@ -1251,9 +1256,10 @@ void UpdateNoiseTextureParameters(FViewUniformShaderParameters& ViewUniformShade
 
 void SetupPrecomputedVolumetricLightmapUniformBufferParameters(const FScene* Scene, FEngineShowFlags EngineShowFlags, FViewUniformShaderParameters& ViewUniformShaderParameters)
 {
-	if (Scene && Scene->VolumetricLightmapSceneData.HasData() && EngineShowFlags.VolumetricLightmap)
+	const FVolumetricLightmapSceneExtension* VolumetricLightmapExtension = Scene ? &Scene->GetExtension<FVolumetricLightmapSceneExtension>() : nullptr;
+	if (VolumetricLightmapExtension && VolumetricLightmapExtension->HasData() && EngineShowFlags.VolumetricLightmap)
 	{
-		const FPrecomputedVolumetricLightmapData* VolumetricLightmapData = Scene->VolumetricLightmapSceneData.GetLevelVolumetricLightmap()->Data;
+		const FPrecomputedVolumetricLightmapData* VolumetricLightmapData = VolumetricLightmapExtension->GetLevelVolumetricLightmap()->Data;
 
 		FVector BrickDimensions;
 		const FVolumetricLightmapBasicBrickDataLayers* BrickData = nullptr;
@@ -1308,9 +1314,10 @@ void SetupPrecomputedVolumetricLightmapUniformBufferParameters(const FScene* Sce
 
 void SetupPhysicsFieldUniformBufferParameters(const FScene* Scene, FEngineShowFlags EngineShowFlags, FViewUniformShaderParameters& ViewUniformShaderParameters)
 {
-	if (Scene && Scene->PhysicsField && Scene->PhysicsField->FieldResource)
+	const FPhysicsFieldSceneProxy* PhysicsField = Scene ? Scene->GetExtension<FPhysicsFieldSceneExtension>().GetPhysicsField() : nullptr;
+	if (PhysicsField && PhysicsField->FieldResource)
 	{
-		FPhysicsFieldResource* FieldResource = Scene->PhysicsField->FieldResource;
+		FPhysicsFieldResource* FieldResource = PhysicsField->FieldResource;
 		if (FieldResource->FieldInfos.bBuildClipmap)
 		{
 			ViewUniformShaderParameters.PhysicsFieldClipmapBuffer = FieldResource->ClipmapBuffer.SRV.GetReference();
@@ -1442,6 +1449,9 @@ void FViewInfo::SetupUniformBufferParameters(
 	}
 
 	ERHIFeatureLevel::Type RHIFeatureLevel = Scene == nullptr ? GMaxRHIFeatureLevel : Scene->GetFeatureLevel();
+	const FDirectionalLightSceneExtension* DirectionalLightExtension = Scene ? &Scene->GetExtension<FDirectionalLightSceneExtension>() : nullptr;
+	const FCapsuleShadowSceneExtension* CapsuleShadowExtension = Scene ? &Scene->GetExtension<FCapsuleShadowSceneExtension>() : nullptr;
+	const FLightSceneInfo* SimpleDirectionalLight = DirectionalLightExtension ? DirectionalLightExtension->GetSimpleDirectionalLight() : nullptr;
 
 	const FVector DefaultSunDirection(0.0f, 0.0f, 1.0f); // Up vector so that the AtmosphericLightVector node always output a valid direction.
 	auto ClearAtmosphereLightData = [&](uint32 Index)
@@ -1454,15 +1464,15 @@ void FViewInfo::SetupUniformBufferParameters(
 		ViewUniformShaderParameters.AtmosphereLightIlluminanceOuterSpace[Index] = FLinearColor::Black;
 
 		// We must set a default atmospheric light0 direction because this is use for instance by the height fog directional lobe. And we do not want to add an in shader test for that.
-		ViewUniformShaderParameters.AtmosphereLightDirection[Index] = FVector3f(Index == 0 && Scene && Scene->SimpleDirectionalLight && Scene->SimpleDirectionalLight->Proxy ? -Scene->SimpleDirectionalLight->Proxy->GetDirection() : DefaultSunDirection);
+		ViewUniformShaderParameters.AtmosphereLightDirection[Index] = FVector3f(Index == 0 && SimpleDirectionalLight && SimpleDirectionalLight->Proxy ? -SimpleDirectionalLight->Proxy->GetDirection() : DefaultSunDirection);
 	};
 
 	if (Scene)
 	{
-		if (Scene->SimpleDirectionalLight)
+		if (SimpleDirectionalLight)
 		{
-			ViewUniformShaderParameters.DirectionalLightColor = Scene->SimpleDirectionalLight->Proxy->GetAtmosphereTransmittanceTowardSun() * Scene->SimpleDirectionalLight->Proxy->GetColor() / PI;
-			ViewUniformShaderParameters.DirectionalLightDirection = -(FVector3f)Scene->SimpleDirectionalLight->Proxy->GetDirection();
+			ViewUniformShaderParameters.DirectionalLightColor = SimpleDirectionalLight->Proxy->GetAtmosphereTransmittanceTowardSun() * SimpleDirectionalLight->Proxy->GetColor() / PI;
+			ViewUniformShaderParameters.DirectionalLightDirection = -(FVector3f)SimpleDirectionalLight->Proxy->GetDirection();
 		}
 		else
 		{
@@ -2108,7 +2118,7 @@ void FViewInfo::SetupUniformBufferParameters(
 	extern int32 GDistanceFieldAOSpecularOcclusionMode;
 	ViewUniformShaderParameters.DistanceFieldAOSpecularOcclusionMode = GDistanceFieldAOSpecularOcclusionMode;
 
-	ViewUniformShaderParameters.IndirectCapsuleSelfShadowingIntensity = Scene ? Scene->DynamicIndirectShadowsSelfShadowingIntensity : 1.0f;
+	ViewUniformShaderParameters.IndirectCapsuleSelfShadowingIntensity = CapsuleShadowExtension ? CapsuleShadowExtension->GetDynamicIndirectShadowsSelfShadowingIntensity() : 1.0f;
 
 	extern FVector GetReflectionEnvironmentRoughnessMixingScaleBiasAndLargestWeight();
 	ViewUniformShaderParameters.ReflectionEnvironmentRoughnessMixingScaleBiasAndLargestWeight = (FVector3f)GetReflectionEnvironmentRoughnessMixingScaleBiasAndLargestWeight();
@@ -4346,7 +4356,7 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 	FMaterialCacheTagProvider::Get().CallPendingCallbacks();
 
 	// This is called prior to scene update
-	OIT::OnRenderBegin(Scene->OITSceneData);
+	OIT::OnRenderBegin(Scene->GetExtension<FOITSceneExtension>());
 
 	// Before any view uniform buffer of this renderer is set up, see FSkyAtmosphereRenderSceneInfo::PendingLUTPreExposure
 	if (FSkyAtmosphereRenderSceneInfo* SkyAtmosphereSceneInfo = Scene->GetSkyAtmosphereSceneInfo())
@@ -4640,6 +4650,9 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (ViewFamilyTexture)
 	{
+		const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+		const FDirectionalLightSceneExtension& DirectionalLightExtension = Scene->GetExtension<FDirectionalLightSceneExtension>();
+
 		bool bShowPrecomputedVisibilityWarning = false;
 		static const auto* CVarPrecomputedVisibilityWarning = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PrecomputedVisibilityWarning"));
 		if (CVarPrecomputedVisibilityWarning && CVarPrecomputedVisibilityWarning->GetValueOnRenderThread() == 1)
@@ -4656,7 +4669,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 
 		bool bShowGlobalClipPlaneWarning = false;
 
-		if (Scene->PlanarReflections.Num() > 0)
+		if (ReflectionExtension.GetPlanarReflections().Num() > 0)
 		{
 			static const auto* CVarClipPlane = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AllowGlobalClipPlane"));
 			
@@ -4751,7 +4764,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 
 		// Mobile-specific warnings
 		const bool bShowMobileLowQualityLightmapWarning = bMobile && !FReadOnlyCVARCache::EnableLowQualityLightmaps() && IsStaticLightingAllowed();
-		const bool bShowMobileDynamicCSMWarning = bMobile && Scene->NumMobileStaticAndCSMLights_RenderThread > 0 && !(FReadOnlyCVARCache::MobileEnableStaticAndCSMShadowReceivers() && FReadOnlyCVARCache::MobileAllowDistanceFieldShadows());
+		const bool bShowMobileDynamicCSMWarning = bMobile && DirectionalLightExtension.GetNumMobileStaticAndCSMLights() > 0 && !(FReadOnlyCVARCache::MobileEnableStaticAndCSMShadowReceivers() && FReadOnlyCVARCache::MobileAllowDistanceFieldShadows());
 		const bool bMobileMissingSkyMaterial = (bMobile && Scene->HasSkyAtmosphere() && (Views.Num() > 0 && !Views[0].bSceneHasSkyMaterial));
 
 		const bool bSingleLayerWaterWarning = ShouldRenderSingleLayerWaterSkippedRenderEditorNotification(Views);
@@ -5375,7 +5388,7 @@ void FSceneRenderer::UpdatePrimitiveIndirectLightingCacheBuffers(FRHICommandList
 	// Trim old CPUInterpolationCache entries occasionally
 	if (CurrentSceneFrameNumber % 10 == 0)
 	{
-		for (TMap<FVector, FVolumetricLightmapInterpolation>::TIterator It(Scene->VolumetricLightmapSceneData.CPUInterpolationCache); It; ++It)
+		for (TMap<FVector, FVolumetricLightmapInterpolation>::TIterator It(Scene->GetExtension<FVolumetricLightmapSceneExtension>().CPUInterpolationCache); It; ++It)
 		{
 			FVolumetricLightmapInterpolation& Interpolation = It.Value();
 
@@ -5695,9 +5708,8 @@ void FRendererModule::BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayVie
 
 		if (!bShowHitProxies)
 		{
-			for (int32 ReflectionIndex = 0; ReflectionIndex < Scene->PlanarReflections_GameThread.Num(); ReflectionIndex++)
+			for (UPlanarReflectionComponent* ReflectionComponent : Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetPlanarReflections_GameThread())
 			{
-				UPlanarReflectionComponent* ReflectionComponent = Scene->PlanarReflections_GameThread[ReflectionIndex];
 				for (const FViewFamilyRenderInputs* Inputs : RenderInputs)
 				{
 					if (HasRayTracedOverlay(Inputs->ViewFamily))
