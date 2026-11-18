@@ -58,9 +58,8 @@ protected:
 
 		// we expect to pass -nocompile to UAT here as we generally expect UAT to be fully compiled. Besides, installed builds don't even have the source to compile UAT scripts.
 		// Only allow UAT to compile scripts dynamically if we pass -development or we have the IsBuildingUAT property set, the latter of which should not allow itself to be set in installed situations.
-		// -nocompileuat is needed in addition to -nocompile because RunUAT only skips its AutomationTool build step for -nocompileuat (matching FSerializedUATProcess).
 		bool bAllowCompile = true;
-		UATCommandLine += (bAllowCompile && (FParse::Param( FCommandLine::Get(), TEXT("development") ) || ChainState.Profile->IsBuildingUAT())) ? TEXT("") : TEXT(" -nocompile -nocompileuat");
+		UATCommandLine += (bAllowCompile && (FParse::Param( FCommandLine::Get(), TEXT("development") ) || ChainState.Profile->IsBuildingUAT())) ? TEXT("") : TEXT(" -nocompile");
 
 		// specialized command arguments for this particular task
 		UATCommandLine += TEXT(" ");

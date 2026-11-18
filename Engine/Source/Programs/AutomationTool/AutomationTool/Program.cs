@@ -337,7 +337,7 @@ namespace AutomationToolDriver
 				{"-CleanScriptModules", "Delete the build output and intermediate files of every script module and of the projects they reference, so that they are rebuilt from scratch. Without a command, it only cleans."},
 				{"-CheckScriptModuleConflicts", "Report which script module dependencies are shared and which each script module loads privately, then exit. Fails on a conflict with the host or the platform that is not allowed, a script module that would be loaded twice, or a dependency a script module cannot load itself."},
 				{"-Compile", "Force all script modules to be compiled"},
-				{"-NoCompile", "Do not attempt to compile any script modules - attempts to run with whatever is up to date" },
+				{"-NoCompile", "Do not compile AutomationTool or any script modules - runs with whatever is already built" },
 				{"-IgnoreBuildRecords", "Ignore build records (Intermediate/ScriptModule/ProjectName.json) files when determining if script modules are up to date" },
 				{"-UseLocalBuildStorage", @"Allows you to use local storage for your root build storage dir {default of P:\Builds {on PC} is changed to Engine\Saved\LocalBuilds}. Used for local testing."},
 				{"-WaitForDebugger", "Waits for a debugger to be attached, and breaks once debugger successfully attached."},
@@ -346,6 +346,8 @@ namespace AutomationToolDriver
 				{"-WaitForStdStreams", "Time in milliseconds to wait for std streams to close in child processes." }
 			};
 			RegisterGlobalOptions(GlobalOptions);
+			// Both are for RunUAT. -NoCompileUAT does nothing, since -NoCompile covers it, but is still accepted because command
+			// lines pass it ahead of the command name, where an unknown argument is an error.
 			AutomationToolCommandLine = new ParsedCommandLine(
 				GlobalOptions,
 				new HashSet<string>(StringComparer.InvariantCultureIgnoreCase) { "-msbuild-verbose", "-NoCompileUAT" }

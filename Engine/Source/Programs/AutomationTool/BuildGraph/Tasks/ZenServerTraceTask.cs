@@ -136,7 +136,7 @@ namespace AutomationTool.Tasks
 			}
 			string runner = FileReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles", OperatingSystem.IsWindows() ? "RunUAT.bat" : "RunUAT.sh").FullName;
 			string command = (OperatingSystem.IsWindows() ? "call " : "") + ShellQuote(runner)
-				+ " -NoCompileUAT -NoCompile ZenServerTraceCleanup -Session=" + ShellQuote(sessionFile.FullName) + " -CaptureId=" + ShellQuote(captureId);
+				+ " -NoCompile ZenServerTraceCleanup -Session=" + ShellQuote(sessionFile.FullName) + " -CaptureId=" + ShellQuote(captureId);
 			// A fresh UAT clears its log directory. Never inherit the cook's log/artifact directories.
 			string logs = Path.Combine(Path.GetTempPath(), "uat-trace-cleanup-" + Guid.NewGuid().ToString("N"));
 			if (OperatingSystem.IsWindows())

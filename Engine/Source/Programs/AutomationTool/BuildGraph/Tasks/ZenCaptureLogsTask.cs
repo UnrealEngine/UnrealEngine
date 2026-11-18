@@ -129,7 +129,7 @@ namespace AutomationTool.Tasks
 			}
 
 			// A fresh UAT clears its log folder, so the cleanup run gets its own. uebp_UATMutexNoWait lets it run while a local BuildGraph's UAT still holds the single-instance mutex.
-			string command = $"{quotedRunner} -NoCompileUAT -NoCompile ZenCaptureLogs -Spec={quotedSpecFile}";
+			string command = $"{quotedRunner} -NoCompile ZenCaptureLogs -Spec={quotedSpecFile}";
 			string failureMessage = $"ZenCaptureLogs cleanup exited with an error, see the lines above. {LogFileName} was not captured.";
 			if (windows)
 			{

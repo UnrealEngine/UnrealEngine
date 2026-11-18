@@ -46,7 +46,7 @@ if not defined ARGUMENT goto ParseArguments_Done
 set ARGUMENT=%ARGUMENT:"=%
 if /I "%ARGUMENT%" == "-msbuild-verbose" set MSBUILD_LOGLEVEL=normal
 if /I "%ARGUMENT%" == "-compile" set FORCECOMPILE_UAT=FORCE
-if /I "%ARGUMENT%" == "-nocompileuat" set NOCOMPILE_UAT=1
+if /I "%ARGUMENT%" == "-nocompile" set NOCOMPILE_UAT=1
 if /I "%ARGUMENT%" == "-noturnkeyvariables" set SET_TURNKEY_VARIABLES=0
 shift
 goto ParseArguments
@@ -56,7 +56,7 @@ rem ## Verify that dotnet is present
 call "%SCRIPT_DIR%GetDotnetPath.bat"
 if errorlevel 1 goto Error_NoDotnetSDK
 
-rem ## Use the pre-compiled UAT scripts if -nocompile is specified in the command line
+rem ## Use the precompiled AutomationTool if -nocompile is specified in the command line
 if %NOCOMPILE_UAT%==1 goto RunPrecompiled
 
 rem ## If we're running in an installed build, default to precompiled

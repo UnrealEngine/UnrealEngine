@@ -314,7 +314,7 @@ namespace LowLevelTests.Coverage.Commands
 			// Same -SingleNode style as the existing SubmitTool.ini validators, but with -set:DynamicTarget/
 			// -set:SelectModules instead of a fixed -set:Run<X>Tests=true.
 			string Args = $"-Script=\"{ScriptPath}\" -Target=\"Run Low Level Tests\" -set:DynamicTarget={Target} " +
-				$"-set:SelectModules={SelectModulesArg} -SingleNode=\"{SingleNode}\" -NoCompileUAT -NoCompile -NoAutoSDK";
+				$"-set:SelectModules={SelectModulesArg} -SingleNode=\"{SingleNode}\" -NoCompile -NoAutoSDK";
 
 			if (TestsToRun != null && TestsToRun.Count > 0)
 			{
