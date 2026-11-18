@@ -198,6 +198,45 @@ static EMemberPresence GetOccupancy(const UStruct* Struct)
 	return EMemberPresence::AllowSparse;
 }
 
+template<typename MemberVisitor>
+static void VisitDirectMembers(const UStruct* Struct, MemberVisitor& VisitMember)
+{
+	for (FProperty* It = Struct->PropertyLink; It && It->GetOwner<UStruct>() == Struct; It = It->PropertyLinkNext)
+	{
+		if (ShouldBind(It))
+		{
+			VisitMember(It);
+		}
+	}
+}
+
+template<typename MemberVisitor>
+static void VisitFlattenedSupers(const UStruct* InSuperStruct, MemberVisitor& VisitMember)
+{
+	if (const UStruct* SuperStruct = GetSuperToBind(InSuperStruct))
+	{
+		VisitFlattenedSupers(SuperStruct, VisitMember);
+	}
+	VisitDirectMembers(InSuperStruct, VisitMember);
+}
+
+template<typename SuperVisitor, typename MemberVisitor>
+static void VisitMembersToBind(const UStruct* Struct, bool bDense, SuperVisitor&& VisitSuper, MemberVisitor&& VisitMember)
+{
+	if (const UStruct* SuperStruct = GetSuperToBind(Struct))
+	{
+		if (bDense)
+		{
+			VisitFlattenedSupers(SuperStruct, VisitMember);
+		}
+		else
+		{
+			VisitSuper(SuperStruct);
+		}
+	}
+	VisitDirectMembers(Struct, VisitMember);
+}
+
 static EPropertyFlags GetPropertiesToSkip(EBindMode Mode)
 {
 	EPropertyFlags Common = CPF_SkipSerialization | CPF_Deprecated;
@@ -283,8 +322,6 @@ public:
 
 private:
 	void											BindSuper(const UStruct* SuperStruct);
-	void											BindFlattenedSupers(const UStruct* InSuperStruct);
-	void											BindDirectMembers(const UStruct* Struct);
 	void											BindMember(FProperty* Property);
 
 	// Only true for noexport UScriptStruct with STRUCT_Immutable | STRUCT_Atomic flags
@@ -603,40 +640,11 @@ FStructDeclarationPtr FPropertyBinder::Declare() const
 	return Ness::Declare({LowerCast(Owner.Id), Super, 0, Occupancy, Names, {Specs}});
 }
 
-void FPropertyBinder::BindDirectMembers(const UStruct* Struct)
-{
-	for (FProperty* It = Struct->PropertyLink; It && It->GetOwner<UStruct>() == Struct; It = It->PropertyLinkNext)
-	{
-		if (ShouldBind(It))
-		{
-			BindMember(It);
-		}
-	}
-}
-
-void FPropertyBinder::BindFlattenedSupers(const UStruct* InSuperStruct)
-{
-	if (const UStruct* SuperStruct = GetSuperToBind(InSuperStruct))
-	{
-		BindFlattenedSupers(SuperStruct);
-	}
-	BindDirectMembers(InSuperStruct);
-}
-
 void FPropertyBinder::BindAllMembers()
 {
-	if (const UStruct* SuperStruct = GetSuperToBind(Owner.Struct))
-	{
-		if (IsDense())
-		{
-			BindFlattenedSupers(SuperStruct);
-		}
-		else
-		{
-			BindSuper(SuperStruct);
-		}
-	}
-	BindDirectMembers(Owner.Struct);
+	VisitMembersToBind(Owner.Struct, IsDense(),
+		[this](const UStruct* SuperStruct) { BindSuper(SuperStruct); },
+		[this](FProperty* Property) { BindMember(Property); });
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
