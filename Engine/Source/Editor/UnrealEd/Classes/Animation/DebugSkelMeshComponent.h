@@ -138,9 +138,16 @@ public:
 class FDebugSkelMeshSceneProxyCommon
 {
 public:
+	explicit FDebugSkelMeshSceneProxyCommon(const UDebugSkelMeshComponent& InComponent);
+	~FDebugSkelMeshSceneProxyCommon();
+
 	void GetDynamicMeshElements(const FPrimitiveSceneProxy* SceneProxy, const FSkeletalMeshObject* MeshObject, const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const;
 
 	FDebugSkelMeshDynamicData* DynamicData = nullptr;
+
+protected:
+	/** The cloth paint preview is only drawn by GetDynamicMeshElements. */
+	const bool bDrawsClothPaintPreview;
 };
 
 /**
@@ -152,6 +159,7 @@ public:
 	FDebugSkelMeshSceneProxy(const UDebugSkelMeshComponent* InComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, FLinearColor InWireframeOverlayColor = FLinearColor::White);
 	virtual ~FDebugSkelMeshSceneProxy()	= default;
 	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
+	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
 	SIZE_T GetTypeHash() const override;
 
 	SIZE_T GetAllocatedSize() const

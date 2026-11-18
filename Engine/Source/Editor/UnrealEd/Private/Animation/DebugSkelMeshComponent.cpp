@@ -1384,6 +1384,16 @@ bool UDebugSkelMeshComponent::IsReferencePoseShown() const
 /***************************************************
  * FDebugSkelMeshSceneProxyCommon
  ***************************************************/
+FDebugSkelMeshSceneProxyCommon::FDebugSkelMeshSceneProxyCommon(const UDebugSkelMeshComponent& InComponent)
+	: bDrawsClothPaintPreview(InComponent.bShowClothData && InComponent.SelectedClothingGuidForPainting.IsValid())
+{
+}
+
+FDebugSkelMeshSceneProxyCommon::~FDebugSkelMeshSceneProxyCommon()
+{
+	delete DynamicData;
+}
+
 void FDebugSkelMeshSceneProxyCommon::GetDynamicMeshElements(
 	const FPrimitiveSceneProxy* SceneProxy,
 	const FSkeletalMeshObject* MeshObject,
@@ -1483,6 +1493,7 @@ void FDebugSkelMeshSceneProxyCommon::GetDynamicMeshElements(
  ***************************************************/
 FDebugSkelMeshSceneProxy::FDebugSkelMeshSceneProxy(const UDebugSkelMeshComponent* InComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, FLinearColor InWireframeOverlayColor)
 	: FSkeletalMeshSceneProxy(InComponent, InSkelMeshRenderData)
+	, FDebugSkelMeshSceneProxyCommon(*InComponent)
 {
 	SetWireframeColor(InWireframeOverlayColor);
 
@@ -1490,6 +1501,18 @@ FDebugSkelMeshSceneProxy::FDebugSkelMeshSceneProxy(const UDebugSkelMeshComponent
 	{
 		MaterialRelevance |= GEngine->ClothPaintMaterial->GetRelevance_Concurrent(GetScene().GetShaderPlatform());
 	}
+}
+
+FPrimitiveViewRelevance FDebugSkelMeshSceneProxy::GetViewRelevance(const FSceneView* View) const
+{
+	FPrimitiveViewRelevance Result = FSkeletalMeshSceneProxy::GetViewRelevance(View);
+	if (bDrawsClothPaintPreview)
+	{
+		Result.bDynamicRelevance = true;
+		Result.bStaticRelevance = false;
+	}
+
+	return Result;
 }
 
 SIZE_T FDebugSkelMeshSceneProxy::GetTypeHash() const
@@ -1512,6 +1535,7 @@ void FDebugSkelMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneV
  ***************************************************/
 FDebugSkelMeshSceneProxyNanite::FDebugSkelMeshSceneProxyNanite(const Nanite::FMaterialAudit& Materials, const UDebugSkelMeshComponent* InComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, FLinearColor InWireframeOverlayColor)
 	: Nanite::FSkinnedSceneProxy(Materials, InComponent, InSkelMeshRenderData)
+	, FDebugSkelMeshSceneProxyCommon(*InComponent)
 {
 	SetWireframeColor(InWireframeOverlayColor);
 }
