@@ -47,7 +47,7 @@ static TAutoConsoleVariable<int32> CVarSSRQuality(
 	TEXT("Whether to use screen space reflections and at what quality setting.\n")
 	TEXT("(limits the setting in the post process settings which has a different scale)\n")
 	TEXT("(costs performance, adds more visual realism but the technique has limits)\n")
-	TEXT(" 0: off (default)\n")
+	TEXT(" 0: off\n")
 	TEXT(" 1: low (no glossy)\n")
 	TEXT(" 2: medium (no glossy)\n")
 	TEXT(" 3: high (glossy/using roughness, few samples)\n")
@@ -66,7 +66,7 @@ static TAutoConsoleVariable<int32> CVarSSRTemporal(
 	TEXT("r.SSR.Temporal"),
 	0,
 	TEXT("Defines if we use the temporal smoothing for the screen space reflection\n")
-	TEXT(" 0 is off (for debugging), 1 is on (default)"),
+	TEXT(" 0: only when the anti-aliasing method is not TAA or TSR, 1: with any anti-aliasing method"),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarSSRStencil(

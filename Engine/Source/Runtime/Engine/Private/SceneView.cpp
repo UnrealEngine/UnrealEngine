@@ -277,7 +277,7 @@ static TAutoConsoleVariable<int32> CVarDefaultLensFlare(
 	0,
 	TEXT("Engine default (project setting) for LensFlare is (postprocess volume/camera/game setting still can override)\n")
 	TEXT(" 0: off, sets LensFlareIntensity to 0\n")
-	TEXT(" 1: on (default)"));
+	TEXT(" 1: on"));
 
 // see EAntiAliasingMethod
 static TAutoConsoleVariable<int32> CVarDefaultAntiAliasing(
