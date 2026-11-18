@@ -510,6 +510,11 @@ private:
 	private:
 		// Variables that are read-only during multithreading
 		TArray<FFetchPlatformData> FetchPlatforms;
+		/**
+		 * Index in FetchPlatforms of the first session platform. FetchPlatforms is sorted by pointer, so this is not
+		 * necessarily FirstSessionPlatformIndex. Per-cook stats and diagnostics that are recorded for one platform use it.
+		 */
+		int32 PrimarySessionPlatformIndex = FirstSessionPlatformIndex;
 		FRequestCluster& Cluster;
 
 		// Variables that are accessible only from the Process thread

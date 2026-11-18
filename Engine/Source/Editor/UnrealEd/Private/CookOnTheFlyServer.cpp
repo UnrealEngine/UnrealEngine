@@ -11823,7 +11823,12 @@ FBeginCookContext UCookOnTheFlyServer::CreateBeginCookByTheBookContext(const FCo
 	}
 
 	BeginContext.TargetPlatforms = StartupOptions.TargetPlatforms;
-	Algo::Sort(BeginContext.TargetPlatforms);
+	// Sort by name rather than by pointer so the session platform order, and every decision that uses the first
+	// session platform, is the same from one cook to the next.
+	Algo::Sort(BeginContext.TargetPlatforms, [](const ITargetPlatform* A, const ITargetPlatform* B)
+		{
+			return A->PlatformName() < B->PlatformName();
+		});
 	BeginContext.TargetPlatforms.SetNum(Algo::Unique(BeginContext.TargetPlatforms));
 
 	BeginContext.PlatformContexts.SetNum(BeginContext.TargetPlatforms.Num());
@@ -12607,8 +12612,43 @@ void UCookOnTheFlyServer::BeginCookCookImportsChecker(FBeginCookContext& BeginCo
 	{
 		return;
 	}
-	const ITargetPlatform* FirstPlatform = PlatformManager->GetSessionPlatforms()[0];
-	FEDLCookChecker::StartSavingEDLCookInfoForVerification(FirstPlatform);
+	// The checker records one platform. In a DLC cook, FinalizeCookImportsChecker writes results only for a platform
+	// that has a base-game AssetRegistry, so prefer platforms that have one. Among those, prefer a platform that is
+	// not server-only: clients are the platforms that load with EDL and that stage the ReferencesOfUncooked list to
+	// trim soft references. CookWorkers make the same choice from the same settings and files.
+	const TArray<const ITargetPlatform*>& SessionPlatforms = PlatformManager->GetSessionPlatforms();
+	const ITargetPlatform* CheckerPlatform = SessionPlatforms[0];
+	if (SessionPlatforms.Num() > 1)
+	{
+		FString DevelopmentAssetRegistryPlatformOverride;
+		const bool bPlatformsMayLackBaseGameRegistry = IsCookingDLC()
+			&& !FParse::Value(FCommandLine::Get(), TEXT("DevelopmentAssetRegistryPlatformOverride="),
+				DevelopmentAssetRegistryPlatformOverride);
+		int32 BestScore = -1;
+		for (const ITargetPlatform* TargetPlatform : SessionPlatforms)
+		{
+			bool bHasBaseGameRegistry = true;
+			if (bPlatformsMayLackBaseGameRegistry)
+			{
+				FString FileName;
+				TArray<FString> AttemptedNames;
+				bHasBaseGameRegistry = UE::Cook::FBaseGameAssetRegistry::TryGetBaseGameAssetRegistryFilename(*this,
+					TargetPlatform->PlatformName(), FileName, AttemptedNames);
+			}
+			const int32 Score = (bHasBaseGameRegistry ? 2 : 0) + (TargetPlatform->IsServerOnly() ? 0 : 1);
+			if (Score > BestScore)
+			{
+				BestScore = Score;
+				CheckerPlatform = TargetPlatform;
+			}
+		}
+	}
+	if (SessionPlatforms.Num() > 1 && IsCookImportsCheckerEnabled()
+		&& !FParse::Param(FCommandLine::Get(), TEXT("DisableEDLCookChecker")))
+	{
+		UE_LOGF(LogCook, Display, "EDL cook checker is recording platform %ls only.", *CheckerPlatform->PlatformName());
+	}
+	FEDLCookChecker::StartSavingEDLCookInfoForVerification(CheckerPlatform);
 	if (CookDirector)
 	{
 		CookDirector->Register(new UE::Cook::FEDLMPCollector());

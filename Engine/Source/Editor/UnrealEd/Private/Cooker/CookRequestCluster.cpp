@@ -1002,6 +1002,9 @@ void FRequestCluster::FGraphSearch::Initialize()
 		});
 	check(FetchPlatforms[PlatformAgnosticPlatformIndex].bIsPlatformAgnosticPlatform);
 	check(FetchPlatforms[CookerLoadingPlatformIndex].bIsCookerLoadingPlatform);
+	PrimarySessionPlatformIndex = Algo::BinarySearchBy(FetchPlatforms, SessionPlatforms[0],
+		[](const FFetchPlatformData& D) { return D.Platform; });
+	check(PrimarySessionPlatformIndex >= FirstSessionPlatformIndex);
 
 	bInitialized = true;
 }
@@ -2563,7 +2566,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::DecideWhetherToSkip(in
 					ParentGenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
 						true /* bIncrementallySkipped */);
 				}
-				if (PlatformIndex == FirstSessionPlatformIndex && CookResult == ECookResult::Succeeded
+				if (PlatformIndex == GraphSearch.PrimarySessionPlatformIndex && CookResult == ECookResult::Succeeded
 					&& !bWasAlreadyIncrementallySkipped)
 				{
 					COOK_STAT(++DetailedCookStats::NumPackagesIncrementallySkipped);
@@ -2669,7 +2672,7 @@ FRequestCluster::FGraphSearch::FExploreEdgesContext::TryProcessOplogDependencies
 				if (!ExcludedSoftGameDependencies.IsEmpty()
 					&& Cluster.COTFS.RequiredReachability != ERequiredReachability::TargetPlatform)
 				{
-					const bool bLogDrops = PlatformIndex == FirstSessionPlatformIndex;
+					const bool bLogDrops = PlatformIndex == GraphSearch.PrimarySessionPlatformIndex;
 					RuntimeContentDependencies.RemoveAll([this, bLogDrops](FName DependencyName)
 						{
 							if (!ExcludedSoftGameDependencies.Contains(DependencyName))
@@ -3067,7 +3070,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::SetIncrementallyModifi
 		PackagePlatformData.SetIncrementallyUnmodified(false);
 
 #if ENABLE_COOK_STATS
-		if (PlatformIndex == FirstSessionPlatformIndex && bPreviouslyCooked && Cluster.TraversalMarkCookable())
+		if (PlatformIndex == GraphSearch.PrimarySessionPlatformIndex && bPreviouslyCooked && Cluster.TraversalMarkCookable())
 		{
 			FTopLevelAssetPath AssetClassPath;
 			FARFilter PackageNameFilter;
