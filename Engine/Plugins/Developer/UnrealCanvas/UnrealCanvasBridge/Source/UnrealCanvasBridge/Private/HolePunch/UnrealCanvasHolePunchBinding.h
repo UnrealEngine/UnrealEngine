@@ -312,20 +312,27 @@ public:
 	 *  and its sync group state, and only its place in the stack follows the list,
 	 *  FUnrealCanvasPunchSurfaceSlots), "stills" (RenderStill), "sceneCovers"
 	 *  (covers are cut out of a 3D view too, and the pointer over one is the
-	 *  page's, SUnrealCanvasPunchCutout) and "conversionProgress"
-	 *  (GetConversionProgress). The web uses them only on a build that lists them. */
+	 *  page's, SUnrealCanvasPunchCutout), "conversionProgress"
+	 *  (GetConversionProgress) and "surfaceContentState" (GetContentState's
+	 *  `surfaces`). The web uses them only on a build that lists them. */
 	UFUNCTION()
 	FString GetPunchFeatures();
 
-	/** JS-callable: the primary target's content state, so the page can say what
-	 *  a punch it is waiting on is doing (a mesh's first native view converts it,
-	 *  seconds for a big one). JSON `{"view","file","hash","state"}` naming the
-	 *  latest rect's target, with `state` "ready" (the content-ready signature
-	 *  matches: loaded and applied, a carried switch's held picture, or the
-	 *  placeholder a mesh with no usable hash shows), "failed" (its latest
-	 *  attempt failed, see SetContentFailedSignature; it wins over a carried
-	 *  readiness) or "pending". "" with no target. Extra surfaces and a wipe's
-	 *  second side are not reported. Ready 3D content also carries `camera`,
+	/** JS-callable: the content state of the punch's targets, so the page can say
+	 *  what a punch it is waiting on is doing (a mesh's first native view converts
+	 *  it, seconds for a big one), and draw what Unreal could not. JSON
+	 *  `{"view","file","hash","state","surfaces"}` naming the latest rect's
+	 *  target, with `state` "ready" (the content-ready signature matches: loaded
+	 *  and applied, a carried switch's held picture, or the placeholder a mesh
+	 *  with no usable hash shows), "failed" (its latest attempt failed, see
+	 *  SetContentFailedSignature; it wins over a carried readiness) or "pending".
+	 *  `surfaces` holds one `{"view","file","hash","state"}` per extra surface
+	 *  that names a view and a file, in the rect's order: "ready" when its slot
+	 *  holds it ready, "failed" when a media tier gave up on its content and left
+	 *  the surface to the page (SetSlotContentFailed), else "pending". A 3D
+	 *  extra surface that failed reads "pending": it stays curtained, because
+	 *  only a painted viewport ticks. "" with no target. A wipe's second side is
+	 *  not reported. Ready 3D content also carries `camera`,
 	 *  `{"loc":[x,y,z],"rot":[pitch,yaw,roll],"look":[x,y,z]}`, the slot-0
 	 *  viewport's view: the page stores it with the still it takes of that view
 	 *  and sends it back as the rect's `cam`. */
@@ -562,14 +569,28 @@ public:
 	 *  wipe's B side, 2+ the extra surfaces): each client reports the
 	 *  signature it holds and whether it is ready, as slot 0 reports the
 	 *  primary's, and reports not-ready the moment its signature changes. One
-	 *  not ready for what the rect asks of it now is curtained, and an extra
+	 *  not ready for what the rect asks of it now is curtained, unless a media
+	 *  tier gave up on that content (SetSlotContentFailed), and an extra
 	 *  surface leaves the page the mouse. Game thread only. */
 	void SetSlotContentState(int32 Slot, uint64 Client, const FString& Sig, bool bReady);
+	/** The slot's media tier gave up on `Sig` (a clip that would not open, a live
+	 *  picture with no frame from its sender), which leaves every extra surface
+	 *  showing `Sig` and not ready to the page, as a failed primary is. The
+	 *  failure outlasts the tier closing and reopening the surface (a remount gap,
+	 *  F11, a move to another slot), as the primary's does, and ends only when a
+	 *  slot that reported it shows `Sig`: another surface showing it says nothing
+	 *  of a tier that dropped its player. Only a tier that ticks while collapsed
+	 *  may report it, so a live picture still shows on its sender's first frame.
+	 *  Game thread only. */
+	void SetSlotContentFailed(int32 Slot, uint64 Client, const FString& Sig);
 	/** Forgets the slot's state if `Client` wrote it: while F11 rebuilds the
 	 *  panel, an old and a new client share a slot number for a moment. */
 	void ClearSlotContentState(int32 Slot, uint64 Client);
 	/** Whether the slot holds the extra surface given it, ready. */
 	bool IsSurfaceInSlotReady(int32 Slot) const;
+	/** Whether a media tier gave up on the content of the extra surface given the
+	 *  slot (SetSlotContentFailed), and the slot does not hold it ready. */
+	bool IsSurfaceInSlotFailed(int32 Slot) const;
 	bool IsWipeContentReady() const;
 	/** Whether `Client` wrote the slot's state last. A slot an extra surface
 	 *  switches between a mesh and a video has two writers, and each puts its
@@ -648,6 +669,12 @@ private:
 	static constexpr double PruneGraceSeconds = 1.0;
 	/** Whether slot `Slot` holds `Sig` and has it ready. */
 	bool IsSlotReadyFor(int32 Slot, const FString& Sig) const;
+	/** Whether a media tier gave up on `Sig` in an extra slot that has not shown it since. */
+	bool IsSlotSigFailed(const FString& Sig) const;
+	/** Drops the oldest failures past MaxSlotFailures, keeping any a surface still shows. */
+	void PruneSlotFailures();
+	/** The signature of the extra surface given `Slot`; false when the rect names none. */
+	bool GetSurfaceSignatureInSlot(int32 Slot, FString& OutSig) const;
 	/** Runs a command on the media tier of `Slot`; "" when none is bound. */
 	FString RunMediaControl(int32 Slot, const FString& CommandJson) const;
 
@@ -706,6 +733,17 @@ private:
 		FString Sig;
 		bool bReady = false;
 	};
+	/** A signature a media tier gave up on in an extra slot (SetSlotContentFailed). */
+	struct FSlotFailure
+	{
+		FString Sig;
+		/** The slots that reported it failed and have not shown it since. */
+		TArray<int32, TInlineAllocator<2>> Slots;
+	};
+	/** Oldest first. Kept apart from SlotContentStates, which a tier clears when it closes. Past MaxSlotFailures the
+	 *  oldest no surface shows is dropped (PruneSlotFailures). Game thread only. */
+	TArray<FSlotFailure> SlotFailures;
+	static constexpr int32 MaxSlotFailures = 16;
 	/** Content state of slots 1+, while their viewport clients live. */
 	TMap<int32, FSlotContentState> SlotContentStates;
 

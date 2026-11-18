@@ -1437,8 +1437,7 @@ void SUnrealCanvasHolePunchMedia::ReportFailed(const TCHAR* Reason)
 	{
 		B->SetContentFailedSignature(OpenSignature);
 	}
-	// An extra surface stays curtained, its page poster showing nothing new.
-	ReportSlotState(false);
+	ReportSlotFailed();
 }
 
 void SUnrealCanvasHolePunchMedia::Fail(const TCHAR* Reason)
@@ -2559,6 +2558,16 @@ void SUnrealCanvasHolePunchMedia::ReportSlotState(bool bReady)
 	if (B && Slot >= 2)
 	{
 		B->SetSlotContentState(Slot, ClientId, OpenSignature, bReady);
+	}
+}
+
+void SUnrealCanvasHolePunchMedia::ReportSlotFailed()
+{
+	bSlotReady = false;
+	UUnrealCanvasHolePunchBinding* B = Binding.Get();
+	if (B && Slot >= 2)
+	{
+		B->SetSlotContentFailed(Slot, ClientId, OpenSignature);
 	}
 }
 
