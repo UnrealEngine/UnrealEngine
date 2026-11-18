@@ -2,7 +2,10 @@
 
 After `Build.bat <Game> Wasm <Config> -Project=...`, copies <Project>/Binaries/Wasm/*.wasm and *.js into the stage, drops
 their now-stale .br siblings (serve.py would ignore an older .br anyway; a host would not), and rewrites their size and
-sha1 in wasm-cache.json so the page's service worker fetches the new module instead of serving its cached copy.
+sha1 in wasm-cache.json so the page's service worker fetches the new module instead of serving its cached copy. It reads
+the staged game module's memory (its memory import or memory section, as UAT's IsMemory32 does) and rewrites the staged
+index.html's ue-memory64 tag the way packaging writes it (lowered for a 32-bit memory, none for a 64-bit one), removing
+index.html.br when it does; an entry's "memory" value (limits bound to the module's sha1) is rewritten for the new module.
 Everything else in the stage (paks, shaders, page files) is left as it is: use a full stage for content, config or
 template changes. One UAT command or web tool works on a stage at a time: this one holds the stage's lock
 (stage_lock.py) from before it reads the stage until after its last write, and is refused while another holds it.
@@ -18,6 +21,8 @@ wasm-cache.json (package it first: a stage command removes it), 3 while another 
 stage's lock (the message names the lock file).
 selftest/update_stage_selftest.py covers it without an engine.
 """
+
+from __future__ import annotations
 
 import argparse
 import hashlib
@@ -42,6 +47,122 @@ def sha1_of(path: str) -> str:
 def config_of(name: str) -> str:
     match = re.search(r"-Wasm-([A-Za-z]+)\.", name)
     return match.group(1) if match else "Development"
+
+
+# The tag packaging adds before </head> of the staged index.html when the game module's memory is 32-bit (a link with
+# -WasmLowerMemory64): WasmPlatform.Automation.cs, where it stages index.html (IsMemory32). wasm-compat.js reads it to skip
+# the Memory64 check, and wasm-loader.js to make a device profile's fixed memory 32-bit (wasm-profile.js applyMemory).
+# selftest/update_stage_selftest.py checks that UAT writes this same text
+MEMORY64_TAG = '<meta name="ue-memory64" content="lowered">\n'
+UNCHECKED = "; index.html's ue-memory64 tag was NOT checked"
+
+
+def memory_of(path: str):
+    """The module's memory as WasmPlatform.Automation.cs IsMemory32 reads it (keep the two in step): the first memory import
+    in the import section, else the first memory of the memory section; None where IsMemory32 is null (no memory before the
+    code section, an import kind it does not know) or the file is cut short. A dict: index ("i32" or "i64": limits flag
+    0x04), initial and maximum (64 KiB pages; maximum None when the limits have none), shared (flag 0x02) and source
+    ("import" or "memory section")."""
+    with open(path, "rb") as handle:   # buffered: the byte reads below cost no system call each
+        def byte() -> int:
+            read = handle.read(1)
+            if not read:
+                raise EOFError
+            return read[0]
+
+        def leb() -> int:
+            value, shift = 0, 0
+            while True:
+                read = byte()
+                value |= (read & 0x7F) << shift
+                shift += 7
+                if read < 0x80:
+                    return value
+
+        def skip(count: int) -> None:
+            handle.seek(count, os.SEEK_CUR)
+
+        def limits(source: str) -> dict:
+            flags = byte()
+            initial = leb()
+            maximum = leb() if flags & 0x01 else None
+            return {"index": "i32" if (flags & 0x04) == 0 else "i64", "initial": initial, "maximum": maximum,
+                    "shared": bool(flags & 0x02), "source": source}
+
+        try:
+            if len(handle.read(8)) < 8:   # magic and version
+                return None
+            while True:
+                first = handle.read(1)
+                if not first:
+                    return None
+                section, size = first[0], leb()
+                if section == 2:
+                    for _ in range(leb()):
+                        skip(leb())   # module name
+                        skip(leb())   # field name
+                        kind = byte()
+                        if kind == 0:
+                            leb()                          # function: type index
+                        elif kind == 1:
+                            byte()                         # table: element type, limits
+                            table_flags = byte()
+                            leb()
+                            if table_flags & 1:
+                                leb()
+                        elif kind == 2:
+                            return limits("import")        # memory
+                        elif kind == 3:
+                            skip(2)                        # global: type, mutability
+                        elif kind == 4:
+                            byte()                         # tag
+                            leb()
+                        else:
+                            return None
+                elif section == 5:
+                    return limits("memory section") if leb() > 0 else None
+                elif section >= 10 and section != 12:
+                    return None   # code and data come after every memory declaration
+                else:
+                    skip(size)
+        except EOFError:
+            return None
+
+
+def describe_memory(memory) -> str:
+    if memory is None:
+        return "memory not found before the code section"
+    maximum = "no maximum" if memory["maximum"] is None else f"{memory['maximum']}"
+    return (f"{memory['index']} {memory['initial']}/{maximum} pages{' shared' if memory['shared'] else ''}"
+            f" ({memory['source']})")
+
+
+def page_game_module(page: str, project_name: str, listed_wasm: list) -> str | None:
+    """The .wasm (file name) of the game script the staged page loads, as wasm-loader.js picks it: ue-game names the game
+    target, its script <Game>.js or <Game>-Wasm-<Config>.js; a page without ue-game uses the project's name. Packaging tags
+    the page for the module of the staged game target's script, the same one"""
+    found = re.search(r'<meta name="ue-game" content="([^"]*)">', page)
+    game = found.group(1) if found and found.group(1) and not found.group(1).startswith("%") else project_name
+    pattern = re.compile("^" + re.escape(game) + r"(?:-Wasm-[A-Za-z]+)?\.wasm$")
+    return next((name for name in listed_wasm if pattern.match(name)), None)
+
+
+def page_with_memory_tag(page: str, lowered: bool) -> str:
+    """The page with the ue-memory64 tag as packaging leaves it for a module whose memory is 32-bit (lowered) or not:
+    packaging puts MEMORY64_TAG right before </head> (on every </head>, as String.Replace does); the tag is taken out
+    where packaging put it, then put back for a 32-bit memory"""
+    page = page.replace(MEMORY64_TAG + "</head>", "</head>")
+    return page.replace("</head>", MEMORY64_TAG + "</head>") if lowered else page
+
+
+def write_text(path: str, text: str) -> None:
+    temp = path + ".tmp"
+    with open(temp, "w", encoding="utf-8", newline="") as handle:
+        handle.write(text)
+    # (the page keeps its mode, so a server running as another account can still read it)
+    if os.path.exists(path):
+        shutil.copymode(path, temp)
+    os.replace(temp, path)
 
 
 def write_cache_list(path: str, entries: list) -> None:
@@ -133,18 +254,66 @@ def update(args, stage: str) -> int:
         entry["size"] = os.path.getsize(target)
         entry["sha1"] = digest
         entry.pop("br", None)   # the page shows progress against size when there is no compressed copy
+        if name.endswith(".wasm") and "memory" in entry:
+            # a module's memory limits bound to its sha1 ("ADDR INITIAL/MAXIMUM SHA1"), where a stage's list has them: the
+            # old value names the old sha1, so it is rewritten for the new module (dropped when it has no maximum to name)
+            memory = memory_of(target)
+            if memory is not None and memory["maximum"] is not None:
+                entry["memory"] = f"{memory['index']} {memory['initial']}/{memory['maximum']} {digest}"
+            else:
+                entry.pop("memory")
         changed += 1
         print(f"  updated   {url} ({entry['size']:,} bytes, sha1 {digest[:12]})")
 
+    # The page's ue-memory64 tag follows the staged game module, as packaging wrote it for the module it staged. Checked on
+    # every run, so a stage that an earlier version of this tool updated without it is put right too
+    page_note = update_page(stage, project_name, relative_dir, listed)
+
+    # "no restage needed" only where the page's tag was checked
+    reload = "; reload the page" if page_note.startswith(UNCHECKED) else "; reload the page (no restage needed)"
     if changed:
         write_cache_list(cache_path, entries)
         for stale in (cache_path + ".br",):
             if os.path.exists(stale):
                 os.remove(stale)
-        print(f"update_stage_binaries: {changed} file(s) updated in {stage}; reload the page (no restage needed)")
+        print(f"update_stage_binaries: {changed} file(s) updated in {stage}{page_note}{reload}")
+    elif page_note:
+        print(f"update_stage_binaries: the stage already has this build{page_note}{reload}")
     else:
         print("update_stage_binaries: the stage already has this build")
     return 0
+
+
+def update_page(stage: str, project_name: str, relative_dir: str, listed: list) -> str:
+    """Rewrites the staged index.html's ue-memory64 tag for the staged game module when it is not the one packaging writes
+    for it, and removes the index.html.br beside it (an older copy a host would serve). Returns what to add to the closing
+    line: "" when the page was already right"""
+    page_path = os.path.join(stage, "index.html")
+    if not os.path.isfile(page_path):
+        print(f"  no index.html in {stage}: no page tag to check")
+        return ""
+    with open(page_path, encoding="utf-8", newline="") as handle:
+        page = handle.read()
+    wasm = [name for name in listed if name.endswith(".wasm")]
+    module = page_game_module(page, project_name, wasm) or (wasm[0] if len(wasm) == 1 else None)
+    if module is None:
+        print(f"  index.html names no game module that wasm-cache.json lists under {relative_dir}: its ue-memory64 tag "
+              "was not checked")
+        return UNCHECKED + " (no listed game module for its ue-game): restage if the link's Memory64 setting changed"
+    memory = memory_of(os.path.join(stage, *relative_dir.split("/"), module))
+    lowered = memory is not None and memory["index"] == "i32"   # IsMemory32 == true
+    print(f"  memory    {relative_dir}/{module}: {describe_memory(memory)}")
+    rewritten = page_with_memory_tag(page, lowered)
+    if rewritten == page:
+        return ""
+    brotli = page_path + ".br"
+    had_brotli = os.path.exists(brotli)
+    if had_brotli:
+        os.remove(brotli)   # first: a host must never pair the old compressed page with the new one
+    write_text(page_path, rewritten)
+    state = 'ue-memory64="lowered" (32-bit memory)' if lowered else "no ue-memory64 tag (64-bit memory)"
+    print(f"  rewrote   index.html: {state}{'; removed its stale index.html.br' if had_brotli else ''}")
+    return f"; index.html rewritten for it: {state}"
 
 
 if __name__ == "__main__":

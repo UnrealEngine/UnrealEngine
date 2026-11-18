@@ -16,7 +16,15 @@ holds refuses), and where the lock call fails for another reason (EACCES among t
 and say so; a folder given by its 8.3 short name names its long name's lock file; a lock file is never written (one that
 holds another program's data, or a file an open reaches through a link, is left as it was); on Windows a program that
 reads the lock file and lets no one write it opens it while a tool holds the lock; UAT's StageLockByte, lock file, lock
-errors and wait are stage_lock's.
+errors and wait are stage_lock's. The page's ue-memory64 tag (UE-414177): memory_of reads a module's memory from its
+memory import or memory section (shared or not, 32 or 64-bit, with or without a maximum, after a custom section; none for
+a module without one, an unknown import kind, a file cut short); UAT writes the same tag text, and UAT's own IsMemory32,
+compiled with the engine's dotnet (skipped without one), decides as memory_of on every fixture; a code-only update that
+changes the module's memory type rewrites the page to what packaging stages for it (tag dropped or put back byte for
+byte), removes index.html.br and says so in its closing line; a page already right is left alone; a stage an earlier tool
+left with the old tag is put right; an entry's "memory" value is rewritten for the new module; a module with no memory
+found gets no tag; a page whose ue-game names no listed module takes the only one, else is not checked and the closing
+line drops "no restage needed".
 """
 
 from __future__ import annotations
@@ -330,6 +338,8 @@ def main() -> int:
         check("an open that reaches another file than the lock file leaves that file as it was",
               victim.read_bytes() == b"not a lock file\n", repr(victim.read_bytes()))
 
+    memory_checks(check)
+
     # UAT takes the same lock (WasmPlatform.Automation.cs HoldFolderLock): on Windows both lock one byte of the file
     uat = TOOL.parents[3] / "Source" / "Programs" / "AutomationTool" / "WasmPlatform.Automation.cs"
     if uat.is_file():
@@ -354,6 +364,267 @@ def main() -> int:
     print("ALL PASS" if not failures else f"{len(failures)} FAILED")
     return 1 if failures else 0
 
+
+
+# --- the page's ue-memory64 tag (UE-414177) -------------------------------------------------------------------------------
+
+def leb(value: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        out.append(byte | (0x80 if value else 0))
+        if not value:
+            return bytes(out)
+
+
+def name(text: str) -> bytes:
+    return leb(len(text)) + text.encode()
+
+
+def section(section_id: int, body: bytes) -> bytes:
+    return bytes([section_id]) + leb(len(body)) + body
+
+
+def limits(flags: int, initial: int, maximum: int | None) -> bytes:
+    return bytes([flags]) + leb(initial) + (leb(maximum) if maximum is not None else b"")
+
+
+def module(memory_import: bytes | None = None, memory_section: bytes | None = None, before: bytes = b"", tail: bytes = b"") -> bytes:
+    """A WebAssembly module: a type section, an import section (a function, a global, a table, a tag, then the memory when
+    memory_import is given), a memory section when given, then a code section and a custom section after it"""
+    imports = [name("env") + name("f") + b"\x00" + leb(0),                       # function
+               name("env") + name("g") + b"\x03\x7f\x00",                       # global: i32, immutable
+               name("env") + name("t") + b"\x01\x70" + limits(0x01, 1, 10),     # table: funcref, with maximum
+               name("env") + name("x") + b"\x04\x00" + leb(0)]                   # tag
+    if memory_import is not None:
+        imports.append(name("env") + name("memory") + b"\x02" + memory_import)
+    out = b"\0asm\x01\x00\x00\x00" + before + section(1, leb(1) + b"\x60\x00\x00") + section(2, leb(len(imports)) + b"".join(imports))
+    if memory_section is not None:
+        out += section(5, leb(1) + memory_section)
+    return out + section(10, leb(0)) + section(0, name("name") + b"after code") + tail
+
+
+def memory_fixtures() -> dict:
+    """Fixture name -> (module bytes, the memory update_stage_binaries.memory_of should read; None: none)"""
+    return {
+        "import-i32-shared": (module(limits(0x03, 256, 65536)), {"index": "i32", "initial": 256, "maximum": 65536, "shared": True, "source": "import"}),
+        "import-i64-shared": (module(limits(0x07, 1024, 262144)), {"index": "i64", "initial": 1024, "maximum": 262144, "shared": True, "source": "import"}),
+        "import-i32-nomax": (module(limits(0x00, 17, None)), {"index": "i32", "initial": 17, "maximum": None, "shared": False, "source": "import"}),
+        "section-i64": (module(memory_section=limits(0x05, 2, 300)), {"index": "i64", "initial": 2, "maximum": 300, "shared": False, "source": "memory section"}),
+        "section-i32-after-custom": (module(memory_section=limits(0x03, 8192, 65536), before=section(0, name("producers") + b"\x00" * 300)),
+                                     {"index": "i32", "initial": 8192, "maximum": 65536, "shared": True, "source": "memory section"}),
+        "no-memory": (module(), None),
+        "unknown-import-kind": (b"\0asm\x01\x00\x00\x00" + section(2, leb(1) + name("env") + name("q") + b"\x09"), None),
+        "cut-short": (module(limits(0x03, 256, 65536))[:30], None),
+        "not-a-module": (b"\0asm old module", None),
+    }
+
+
+def load_tool():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("update_stage_binaries_under_test", TOOL)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    return tool
+
+
+def find_dotnet():
+    """The engine's dotnet that runs on this host and its major version (None, None without one): one per host OS and CPU"""
+    engine = TOOL.parents[5]
+    for candidate in sorted(engine.glob("Binaries/ThirdParty/DotNet/*/*/dotnet*")):
+        if candidate.name not in ("dotnet", "dotnet.exe"):
+            continue
+        try:
+            ran = subprocess.run([str(candidate), "--version"], capture_output=True, text=True, timeout=120)
+        except OSError:
+            continue   # another CPU's or OS's
+        if ran.returncode == 0 and ran.stdout.strip():
+            return str(candidate), ran.stdout.strip().split(".")[0]
+    return None, None
+
+
+def run_uat_reader(uat_source: str, paths: list, work: Path):
+    """WasmPlatform.Automation.cs IsMemory32, as it is in UAT's source, compiled with the engine's dotnet and run on each
+    path: "True", "False" or "" (null) per path; None (and why) when it cannot be compiled here"""
+    start = uat_source.find("static bool? IsMemory32(FileReference Wasm)")
+    if start < 0:
+        return None, "no IsMemory32 in UAT's source"
+    depth, end = 0, uat_source.index("{", start)
+    for end in range(end, len(uat_source)):
+        depth += {"{": 1, "}": -1}.get(uat_source[end], 0)
+        if depth == 0:
+            break
+    method = uat_source[start:end + 1]
+    work.mkdir(parents=True, exist_ok=True)
+    dotnet, version = find_dotnet()
+    if dotnet is None:
+        return None, "no engine dotnet under Engine/Binaries/ThirdParty/DotNet that runs here"
+    (work / "UatReader.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
+        f'<TargetFramework>net{version}.0</TargetFramework><Nullable>disable</Nullable><ImplicitUsings>disable</ImplicitUsings>'
+        '</PropertyGroup></Project>', encoding="utf-8")
+    (work / "Program.cs").write_text(
+        "using System; using System.IO;\n"
+        "class FileReference { public string FullName; public FileReference(string P) { FullName = P; }\n"
+        "  public static FileStream Open(FileReference F, FileMode M, FileAccess A, FileShare S) => new FileStream(F.FullName, M, A, S); }\n"
+        "static class Program {\n" + method + "\n"
+        "  static void Main(string[] Args) { foreach (string P in Args) { bool? R; try { R = IsMemory32(new FileReference(P)); }"
+        " catch (EndOfStreamException) { R = null; } Console.WriteLine(R.HasValue ? R.Value.ToString() : \"\"); } }\n}\n",
+        encoding="utf-8")
+    env = dict(os.environ, DOTNET_CLI_HOME=str(work), HOME=str(work), DOTNET_NOLOGO="1", DOTNET_CLI_TELEMETRY_OPTOUT="1",
+               DOTNET_SKIP_FIRST_TIME_EXPERIENCE="1", MSBUILDDISABLENODEREUSE="1")
+    built = subprocess.run([dotnet, "build", "-nologo", "-v", "q", "-o", str(work / "out"), str(work / "UatReader.csproj")],
+                           capture_output=True, text=True, env=env, timeout=600)
+    if built.returncode != 0:
+        return None, "dotnet build failed: " + (built.stdout + built.stderr)[-800:]
+    ran = subprocess.run([dotnet, str(work / "out" / "UatReader.dll"), *map(str, paths)], capture_output=True, text=True, env=env, timeout=120)
+    if ran.returncode != 0:
+        return None, "the reader failed: " + ran.stderr[-800:]
+    return ran.stdout.splitlines(), ""
+
+
+# the tag packaging writes (WasmPlatform.Automation.cs, where it stages index.html), checked against UAT's source below
+PACKAGED_TAG = '<meta name="ue-memory64" content="lowered">\n'
+
+
+def memory_checks(check) -> None:
+    tool = load_tool()
+    reader = getattr(tool, "memory_of", lambda path: "update_stage_binaries.py has no memory_of")
+    fixtures = memory_fixtures()
+    uat = TOOL.parents[3] / "Source" / "Programs" / "AutomationTool" / "WasmPlatform.Automation.cs"
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        paths = []
+        for fixture, (data, want) in fixtures.items():
+            path = root / (fixture + ".wasm")
+            path.write_bytes(data)
+            paths.append(path)
+            got = reader(str(path))
+            check(f"memory_of reads {fixture}", got == want, f"{got} != {want}")
+
+        # bound to UAT's reader: the same bytes give the same tag (IsMemory32 == true: the tag; anything else: none)
+        if uat.is_file():
+            source = uat.read_text(encoding="utf-8")
+            written = re.search(r'Page = Page\.Replace\("</head>", "(.*?)</head>"\);', source)
+            uat_tag = written.group(1).replace('\\"', '"').replace("\\n", "\n") if written else None
+            check("UAT writes the same ue-memory64 tag text, right before </head> (update_stage_binaries.MEMORY64_TAG)",
+                  uat_tag == PACKAGED_TAG == getattr(tool, "MEMORY64_TAG", None) and "IsMemory32(GameWasm) == true" in source,
+                  repr(uat_tag))
+            results, why = run_uat_reader(source, paths, root / "uat")
+            # (only a host without the engine's dotnet skips; a reader that is missing, does not build or fails is a failure)
+            if results is None and why.startswith("no engine dotnet"):
+                print(f"SKIP UAT's IsMemory32 on the fixtures: {why}")
+            elif results is None:
+                check("UAT's IsMemory32 builds and runs on the fixtures", False, why)
+            else:
+                for path, uat_result in zip(paths, results):
+                    memory = reader(str(path))
+                    ours = "" if memory is None else str(memory["index"] == "i32") if isinstance(memory, dict) else memory
+                    check(f"UAT's IsMemory32 and memory_of agree on {path.stem} ({uat_result or 'null'})", ours == uat_result,
+                          f"UAT {uat_result!r}, memory_of {ours!r}")
+        else:
+            print(f"SKIP UAT's tag and reader against the tool's: no UAT source at {uat}")
+
+        # a stage packaged for a 32-bit (lowered) module, then code-only updates that change the link's Memory64 setting
+        built = root / "Game" / "Binaries" / "Wasm"
+        built.mkdir(parents=True)
+        (root / "Game" / "Game.uproject").write_text("{}", encoding="utf-8")
+        stage = root / "Stage" / "Wasm"
+        staged = stage / "Game" / "Binaries" / "Wasm"
+        staged.mkdir(parents=True)
+        lowered, wide = fixtures["import-i32-shared"][0], fixtures["import-i64-shared"][0]
+        glue = b"// glue"
+        for folder in (built, staged):
+            (folder / "GameGame.wasm").write_bytes(lowered)
+            (folder / "GameGame.js").write_bytes(glue)
+        template = ('<html><head><meta charset="utf-8"><meta name="ue-project" content="Game"><meta name="ue-game" content="GameGame">'
+                    '\r\n<script src="wasm-loader.js"></script>\n</head><body>caf\u00e9</body></html>\n')
+        packaged_lowered = template.replace("</head>", PACKAGED_TAG + "</head>")   # what UAT stages for a lowered module
+        page = stage / "index.html"
+        page.write_bytes(packaged_lowered.encode("utf-8"))
+        (stage / "index.html.br").write_bytes(b"compressed page")
+        write_cache(stage / "wasm-cache.json",
+                    [{"url": "Game/Binaries/Wasm/GameGame.js", "size": len(glue), "sha1": sha1(glue), "br": 0},
+                     {"url": "Game/Binaries/Wasm/GameGame.wasm", "size": len(lowered), "sha1": sha1(lowered), "br": 0,
+                      "memory": f"i32 256/65536 {sha1(lowered)}"}])
+        project = str(root / "Game" / "Game.uproject")
+
+        result = run("--project", project, "--stage", str(stage))
+        check("a page that already matches its module is left alone, with its index.html.br",
+              result.returncode == 0 and page.read_bytes() == packaged_lowered.encode() and (stage / "index.html.br").exists()
+              and "already has this build" in result.stdout and "rewritten" not in result.stdout, result.stdout + result.stderr)
+
+        (built / "GameGame.wasm").write_bytes(wide)
+        result = run("--project", project, "--stage", str(stage))
+        entry = json.loads((stage / "wasm-cache.json").read_text(encoding="utf-8"))[1]
+        check("a module rebuilt with 64-bit memory drops the page's ue-memory64 tag: the page is then what packaging stages for it",
+              result.returncode == 0 and page.read_bytes() == template.encode("utf-8"), result.stdout + result.stderr)
+        check("that rewrite removes index.html.br", not (stage / "index.html.br").exists())
+        check("the closing line names the page's rewrite and its new state",
+              "1 file(s) updated" in result.stdout and "index.html rewritten for it: no ue-memory64 tag (64-bit memory)" in result.stdout
+              and "no restage needed" in result.stdout, result.stdout)
+        check("the module's \"memory\" value is rewritten for the new module and its sha1",
+              entry.get("memory") == f"i64 1024/262144 {sha1(wide)}" and entry["sha1"] == sha1(wide), str(entry))
+        check("no .tmp is left beside the page", not list(stage.glob("*.tmp")))
+
+        (stage / "index.html.br").write_bytes(b"compressed page")
+        (built / "GameGame.wasm").write_bytes(lowered)
+        result = run("--project", project, "--stage", str(stage))
+        check("a module rebuilt with 32-bit memory gets the tag back, byte for byte as packaging writes it",
+              result.returncode == 0 and page.read_bytes() == packaged_lowered.encode("utf-8")
+              and not (stage / "index.html.br").exists() and 'ue-memory64="lowered"' in result.stdout, result.stdout + result.stderr)
+        listed = stage / "wasm-cache.json"
+        before = (page.read_bytes(), listed.read_bytes(), page.stat().st_mtime_ns, listed.stat().st_mtime_ns, page.stat().st_ino, listed.stat().st_ino)
+        result = run("--project", project, "--stage", str(stage))
+        after = (page.read_bytes(), listed.read_bytes(), page.stat().st_mtime_ns, listed.stat().st_mtime_ns, page.stat().st_ino, listed.stat().st_ino)
+        check("a second run is a no-op that touches neither the page nor the list (same bytes, modification times and files)",
+              result.returncode == 0 and "already has this build" in result.stdout and "rewritten" not in result.stdout and after == before, result.stdout)
+        if os.name == "posix":
+            os.chmod(page, 0o644)
+            page.write_bytes(template.encode("utf-8"))
+            old_mask = os.umask(0o077)
+            try:
+                result = run("--project", project, "--stage", str(stage))
+            finally:
+                os.umask(old_mask)
+            check("a rewritten page keeps its mode (0644 under a 077 umask)",
+                  result.returncode == 0 and page.read_bytes() == packaged_lowered.encode("utf-8") and (page.stat().st_mode & 0o777) == 0o644,
+                  oct(page.stat().st_mode) + " " + result.stdout + result.stderr)
+
+        # a stage an earlier version of this tool updated: new module, sha1 current, the page's tag left from the old one
+        page.write_bytes(template.encode("utf-8"))
+        (stage / "index.html.br").write_bytes(b"compressed page")
+        result = run("--project", project, "--stage", str(stage))
+        check("a stage whose module is current but whose page kept the old tag is put right, and says so",
+              result.returncode == 0 and page.read_bytes() == packaged_lowered.encode("utf-8") and not (stage / "index.html.br").exists()
+              and "the stage already has this build; index.html rewritten for it" in result.stdout, result.stdout + result.stderr)
+
+        # a module whose memory is not found (no memory before the code section): no tag, as IsMemory32 == null gives none
+        (built / "GameGame.wasm").write_bytes(fixtures["no-memory"][0])
+        result = run("--project", project, "--stage", str(stage))
+        entry = json.loads((stage / "wasm-cache.json").read_text(encoding="utf-8"))[1]
+        check("a module whose memory is not found leaves the page without the tag and drops the \"memory\" value",
+              result.returncode == 0 and page.read_bytes() == template.encode("utf-8") and "memory" not in entry, result.stdout + str(entry))
+
+        # a page whose ue-game names no listed module (a page staged without it uses the project's name): with one listed
+        # module that one is read; with two, the tag is not checked and the closing line says so instead of "no restage needed"
+        page.write_bytes(template.replace("GameGame", "Other").encode("utf-8"))
+        (built / "GameGame.wasm").write_bytes(lowered)
+        result = run("--project", project, "--stage", str(stage))
+        check("a page whose ue-game names no listed module takes the stage's only module",
+              result.returncode == 0 and PACKAGED_TAG + "</head>" in page.read_text(encoding="utf-8"), result.stdout + result.stderr)
+        two = stage / "Game" / "Binaries" / "Wasm" / "Second.wasm"
+        two.write_bytes(wide)
+        (built / "Second.wasm").write_bytes(wide)
+        listed = json.loads((stage / "wasm-cache.json").read_text(encoding="utf-8"))
+        listed.append({"url": "Game/Binaries/Wasm/Second.wasm", "size": len(wide), "sha1": sha1(wide)})
+        write_cache(stage / "wasm-cache.json", listed)
+        (built / "GameGame.wasm").write_bytes(wide)
+        result = run("--project", project, "--stage", str(stage))
+        check("with two listed modules and none named by the page, the tag is not checked and the closing line drops "
+              "\"no restage needed\"", result.returncode == 0 and "NOT checked" in result.stdout and "no restage needed" not in result.stdout,
+              result.stdout + result.stderr)
 
 if __name__ == "__main__":
     sys.exit(main())
