@@ -25,8 +25,8 @@ const TCHAR* DescribeStatus(EConnectionStatus Status)
 
 struct FPacketHeader
 {
-	uint64 Magic;
-	uint64 Size;
+	uint64 Magic = 0;
+	uint64 Size = 0;
 };
 constexpr uint64 MessageHeaderExpectedMagic = 0x854EBA92854EBA92;
 
@@ -67,27 +67,65 @@ EConnectionStatus FCompactBinaryTCPImpl::TryReadPacket(FSocket* Socket, FReceive
 	int32 BytesRead;
 	if (!Buffer.bParsedHeader)
 	{
-		// When reading the relatively small PacketHeader, we wait for its total size to be ready
-		// using Peek to reduce complexity in this function.
 		FPacketHeader MessageHeader;
-		bool bStillAlive = Socket->Recv(reinterpret_cast<uint8*>(&MessageHeader), sizeof(MessageHeader),
-			BytesRead, ESocketReceiveFlags::Peek);
-		check(BytesRead <= sizeof(FPacketHeader));
-		if (BytesRead < sizeof(FPacketHeader))
+		if (Buffer.Payload.IsNull())
 		{
-			if (!bStillAlive)
+			// The whole PacketHeader is usually available, so peek for it and read it directly onto the stack.
+			bool bStillAlive = Socket->Recv(reinterpret_cast<uint8*>(&MessageHeader), sizeof(MessageHeader),
+				BytesRead, ESocketReceiveFlags::Peek);
+			check(BytesRead <= sizeof(FPacketHeader));
+			if (BytesRead <= 0)
 			{
-				return EConnectionStatus::Terminated;
+				if (!bStillAlive)
+				{
+					return EConnectionStatus::Terminated;
+				}
+				else
+				{
+					return EConnectionStatus::Okay;
+				}
+			}
+
+			if (BytesRead == sizeof(FPacketHeader))
+			{
+				Socket->Recv(reinterpret_cast<uint8*>(&MessageHeader), sizeof(MessageHeader), BytesRead,
+					ESocketReceiveFlags::None);
+				check(BytesRead == sizeof(FPacketHeader));
 			}
 			else
 			{
-				return EConnectionStatus::Okay;
+				// Only part of the PacketHeader has arrived. Consume it into Payload rather than wait for the rest:
+				// bytes left unread in the socket can keep its receive window closed (Linux loopback), and then the
+				// rest never arrives.
+				Buffer.Payload = FUniqueBuffer::Alloc(sizeof(FPacketHeader));
+				Buffer.BytesRead = 0;
 			}
 		}
 
-		Socket->Recv(reinterpret_cast<uint8*>(&MessageHeader), sizeof(MessageHeader), BytesRead,
-			ESocketReceiveFlags::None);
-		check(BytesRead == sizeof(FPacketHeader));
+		if (!Buffer.Payload.IsNull())
+		{
+			while (Buffer.BytesRead < sizeof(FPacketHeader))
+			{
+				uint8* ReadData = static_cast<uint8*>(Buffer.Payload.GetData()) + Buffer.BytesRead;
+				bool bStillAlive = Socket->Recv(ReadData, static_cast<int32>(sizeof(FPacketHeader) - Buffer.BytesRead),
+					BytesRead);
+				if (BytesRead <= 0)
+				{
+					if (!bStillAlive)
+					{
+						return EConnectionStatus::Terminated;
+					}
+					else
+					{
+						return EConnectionStatus::Okay;
+					}
+				}
+				check(BytesRead <= static_cast<int32>(sizeof(FPacketHeader) - Buffer.BytesRead));
+				Buffer.BytesRead += BytesRead;
+			}
+			FMemory::Memcpy(&MessageHeader, Buffer.Payload.GetData(), sizeof(FPacketHeader));
+		}
+
 		if (MessageHeader.Magic != MessageHeaderExpectedMagic ||
 			(MaxPacketSize > 0 && MessageHeader.Size > MaxPacketSize))
 		{
