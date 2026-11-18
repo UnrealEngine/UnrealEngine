@@ -218,7 +218,7 @@ namespace UE::GraphDsl
 		const int32 Rows = NumBase - Prefix - Suffix;
 		const int32 Cols = NumDesired - Prefix - Suffix;
 		const int32 Stride = Cols + 1;
-		if (int64(Rows + 1) * int64(Stride) > MaxAlignmentCells)
+		if ((int64(Rows) + 1) * int64(Stride) > MaxAlignmentCells)
 		{
 			return Out;
 		}

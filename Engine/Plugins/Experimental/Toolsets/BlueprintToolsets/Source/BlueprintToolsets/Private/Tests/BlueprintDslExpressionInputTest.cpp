@@ -94,7 +94,7 @@ namespace BlueprintDslExpressionInputTestScope
 			BoolType.PinCategory = UEdGraphSchema_K2::PC_Boolean;
 			Test.TestTrue(TEXT("the bFlag variable is added"), FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("bFlag"), BoolType));
 			FKismetEditorUtilities::CompileBlueprint(Blueprint);
-			Graph = Blueprint->UbergraphPages.IsEmpty() ? nullptr : Blueprint->UbergraphPages[0];
+			Graph = Blueprint->UbergraphPages.IsEmpty() ? nullptr : Blueprint->UbergraphPages[0].Get();
 			if (Test.TestNotNull(TEXT("the event graph"), Graph))
 			{
 				FString Error;
