@@ -2,8 +2,10 @@
 
 #include "IOS/IOSPlatformApplicationMisc.h"
 
+#include "HAL/CriticalSection.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeTryLock.h"
 #include "Modules/ModuleManager.h"
 
 #include "IOS/IOSApplication.h"
@@ -31,11 +33,53 @@ static TAutoConsoleVariable<int32> CVarPhysicalScreenDensity(
 	TEXT(" 0 = Specified as unknown (eg tvOS)")
 	TEXT(">0 = Specified as exact value for device"));
 
+#if !(PLATFORM_TVOS || PLATFORM_VISIONOS)
+/** Used when the alert cannot be shown, so it must never answer with an approval the user did not see: the answer is Ok, No or Cancel. */
+static EAppReturnType::Type GenericMessageBoxExtFallback(EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption)
+{
+	EAppMsgType::Type FallbackMsgType = MsgType;
+	switch (MsgType)
+	{
+	case EAppMsgType::YesNoYesAll:
+		// The generic version has no case for it
+		FallbackMsgType = EAppMsgType::YesNo;
+		break;
+	case EAppMsgType::YesNoYesAllNoAllCancel:
+		// The generic version answers Yes for it
+		FallbackMsgType = EAppMsgType::YesNoCancel;
+		break;
+	case EAppMsgType::Ok:
+	case EAppMsgType::YesNo:
+	case EAppMsgType::OkCancel:
+	case EAppMsgType::YesNoCancel:
+	case EAppMsgType::CancelRetryContinue:
+	case EAppMsgType::YesNoYesAllNoAll:
+		break;
+	}
+	return FGenericPlatformMisc::MessageBoxExt(FallbackMsgType, Text, Caption);
+}
+#endif
+
 EAppReturnType::Type MessageBoxExtImpl( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption )
 {
 #if PLATFORM_TVOS || PLATFORM_VISIONOS
 	return FGenericPlatformMisc::MessageBoxExt(MsgType, Text, Caption);
 #else
+	// The alert is shown asynchronously on the main thread while this thread waits for the answer, so waiting on the main thread never ends
+	if ([NSThread isMainThread])
+	{
+		return GenericMessageBoxExtFallback(MsgType, Text, Caption);
+	}
+
+	// All callers share AppDelegate.AlertResponse, so only one alert can be in flight at a time.
+	// Later callers don't wait for it: an alert that never gets an answer would block every later message box.
+	static FCriticalSection MessageBoxCriticalSection;
+	FScopeTryLock MessageBoxLock(&MessageBoxCriticalSection);
+	if (!MessageBoxLock.IsLocked())
+	{
+		return GenericMessageBoxExtFallback(MsgType, Text, Caption);
+	}
+
 	NSString* CocoaText = (NSString*)FPlatformString::TCHARToCFString(Text);
 	NSString* CocoaCaption = (NSString*)FPlatformString::TCHARToCFString(Caption);
 
@@ -98,6 +142,14 @@ EAppReturnType::Type MessageBoxExtImpl( EAppMsgType::Type MsgType, const TCHAR* 
 	while (AppDelegate.AlertResponse == -1)
 	{
 		FPlatformProcess::Sleep(0.1f);
+	}
+
+	// ShowAlert sets -2 when the alert was not shown (no view controller, or it cannot present right now)
+	if (AppDelegate.AlertResponse == -2)
+	{
+		CFRelease((CFStringRef)CocoaCaption);
+		CFRelease((CFStringRef)CocoaText);
+		return GenericMessageBoxExtFallback(MsgType, Text, Caption);
 	}
 
 	EAppReturnType::Type Result = (EAppReturnType::Type)AppDelegate.AlertResponse;

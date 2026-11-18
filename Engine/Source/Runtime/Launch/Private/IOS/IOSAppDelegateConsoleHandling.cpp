@@ -10,6 +10,10 @@ extern bool GShowSplashScreen;
 extern bool GDebugConsoleOpen;
 #endif
 
+/** How often (seconds) and how many times ShowAlert retries while a previous alert is still being dismissed */
+static constexpr double AlertDismissWaitRetryInterval = 0.1;
+static constexpr int32 AlertDismissWaitMaxRetries = 20;
+
 @class IOSViewController;
 
 @implementation IOSAppDelegate (ConsoleHandling)
@@ -42,7 +46,6 @@ extern bool GDebugConsoleOpen;
 									style:UIAlertActionStyleDefault
 									handler:^(UIAlertAction* action)
 									{
-										self.AlertResponse = 1;
 										[self.ConsoleAlertController dismissViewControllerAnimated : YES completion : nil];
 
 										// we clicked Ok (not Cancel at index 0), submit the console command
@@ -58,7 +61,6 @@ extern bool GDebugConsoleOpen;
 										style : UIAlertActionStyleDefault
 										handler : ^ (UIAlertAction* action)
 										{
-											self.AlertResponse = 0;
 											[self.ConsoleAlertController dismissViewControllerAnimated : YES completion : nil];
 											self.ConsoleAlertController = nil;
 											GDebugConsoleOpen = false;
@@ -138,7 +140,7 @@ extern bool GDebugConsoleOpen;
 /** 
  * Shows an alert with up to 3 buttons. A delegate callback will later set AlertResponse property
  */
-- (void)ShowAlert:(NSMutableArray*)StringArray
+- (void)ShowAlert:(NSMutableArray*)StringArray DismissRetriesLeft:(int32)RetriesLeft
 {
 	UIViewController *ViewController = (UIViewController*)[IOSAppDelegate GetDelegate].IOSController;
 	if (GShowSplashScreen)
@@ -159,6 +161,25 @@ extern bool GDebugConsoleOpen;
 		}
 	}
 	
+	// The previous alert may still be dismissing and UIKit would ignore the present call, so try again shortly (bounded, the caller is waiting)
+	if (ViewController.presentedViewController.isBeingDismissed && RetriesLeft > 0)
+	{
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64)(AlertDismissWaitRetryInterval * (double)NSEC_PER_SEC)), dispatch_get_main_queue(), ^
+		{
+			[self ShowAlert:StringArray DismissRetriesLeft:RetriesLeft - 1];
+		});
+		return;
+	}
+
+	// UIKit ignores the present call when the view controller is already presenting something (e.g. the console) or is not in a window,
+	// so no button could ever be pressed. Tell the waiting caller the alert was not shown (-2) instead of leaving it at -1.
+	if (ViewController == nil || ViewController.presentedViewController != nil || ViewController.viewIfLoaded.window == nil)
+	{
+		NSLog(@"No valid ViewController to show Alert");
+		self.AlertResponse = -2;
+		return;
+	}
+
 	if ([UIAlertController class])
 	{
 		UIAlertController* AlertController = [UIAlertController alertControllerWithTitle:[StringArray objectAtIndex : 0]
@@ -182,15 +203,13 @@ extern bool GDebugConsoleOpen;
 		}
 
 		NSLog(@"Showing Alert:\n  Title:%@\n  Message:%@", [StringArray objectAtIndex:0], [StringArray objectAtIndex:1]);
-		if(ViewController != nil)
-		{
-			[ViewController presentViewController : AlertController animated : YES completion : nil];
-		}
-		else
-		{
-			NSLog(@"No valid ViewController to show Alert");
-		}
+		[ViewController presentViewController : AlertController animated : YES completion : nil];
 	}
+}
+
+- (void)ShowAlert:(NSMutableArray*)StringArray
+{
+	[self ShowAlert:StringArray DismissRetriesLeft:AlertDismissWaitMaxRetries];
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField *)alertTextField
