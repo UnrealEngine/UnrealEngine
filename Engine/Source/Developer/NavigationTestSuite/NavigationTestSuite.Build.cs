@@ -27,7 +27,7 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.Add("Navmesh");
 			}
 
-			if (Target.bBuildEditor == true)
+			if (Target.bCompileAgainstEditor)
 			{
 				PrivateDependencyModuleNames.Add("UnrealEd");
 			}

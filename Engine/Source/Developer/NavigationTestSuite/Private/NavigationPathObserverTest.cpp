@@ -48,7 +48,7 @@ struct FPath_ObserverNotification : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FPath_ObserverNotification, "System.Navigation.Path.ObserverNotification");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FPath_ObserverNotification, "System.Navigation.Path.ObserverNotification");
 
 } // namespace FNavigationPathObserverTest
 

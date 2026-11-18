@@ -23,7 +23,7 @@ struct FAgent_DefaultIsInvalid : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FAgent_DefaultIsInvalid, "System.Navigation.Agent.DefaultIsInvalid");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FAgent_DefaultIsInvalid, "System.Navigation.Agent.DefaultIsInvalid");
 
 //----------------------------------------------------------------------//
 // FNavAgentProperties: constructed with radius/height is valid
@@ -40,7 +40,7 @@ struct FAgent_WithDimensionsIsValid : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FAgent_WithDimensionsIsValid, "System.Navigation.Agent.WithDimensionsIsValid");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FAgent_WithDimensionsIsValid, "System.Navigation.Agent.WithDimensionsIsValid");
 
 //----------------------------------------------------------------------//
 // FNavAgentProperties: equivalence with same dimensions
@@ -58,7 +58,7 @@ struct FAgent_EquivalenceMatching : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FAgent_EquivalenceMatching, "System.Navigation.Agent.EquivalenceMatching");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FAgent_EquivalenceMatching, "System.Navigation.Agent.EquivalenceMatching");
 
 //----------------------------------------------------------------------//
 // FNavAgentProperties: non-equivalence with different dimensions
@@ -76,7 +76,7 @@ struct FAgent_EquivalenceDifferent : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FAgent_EquivalenceDifferent, "System.Navigation.Agent.EquivalenceDifferent");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FAgent_EquivalenceDifferent, "System.Navigation.Agent.EquivalenceDifferent");
 
 //----------------------------------------------------------------------//
 // FNavAgentProperties: step height override
@@ -97,7 +97,7 @@ struct FAgent_StepHeightOverride : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FAgent_StepHeightOverride, "System.Navigation.Agent.StepHeightOverride");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FAgent_StepHeightOverride, "System.Navigation.Agent.StepHeightOverride");
 
 //----------------------------------------------------------------------//
 // FNavAgentProperties: equivalence considers step height
@@ -124,7 +124,7 @@ struct FAgent_EquivalenceWithStepHeight : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FAgent_EquivalenceWithStepHeight, "System.Navigation.Agent.EquivalenceWithStepHeight");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FAgent_EquivalenceWithStepHeight, "System.Navigation.Agent.EquivalenceWithStepHeight");
 
 //----------------------------------------------------------------------//
 // FNavAgentProperties: copy constructor
@@ -148,7 +148,7 @@ struct FAgent_CopyConstruct : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FAgent_CopyConstruct, "System.Navigation.Agent.CopyConstruct");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FAgent_CopyConstruct, "System.Navigation.Agent.CopyConstruct");
 
 } // namespace FNavAgentPropertiesTest
 

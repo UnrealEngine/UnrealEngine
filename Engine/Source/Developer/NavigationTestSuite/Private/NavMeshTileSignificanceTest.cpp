@@ -45,7 +45,7 @@ struct FSignificance_SingleAnchorFalloff : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FSignificance_SingleAnchorFalloff, "System.Navigation.TileSignificance.SingleAnchorFalloff");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FSignificance_SingleAnchorFalloff, "System.Navigation.TileSignificance.SingleAnchorFalloff");
 
 //----------------------------------------------------------------------//
 // Two anchors: the nearer one wins, so significance takes the higher of the two
@@ -65,7 +65,7 @@ struct FSignificance_NearestAnchorWins : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FSignificance_NearestAnchorWins, "System.Navigation.TileSignificance.NearestAnchorWins");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FSignificance_NearestAnchorWins, "System.Navigation.TileSignificance.NearestAnchorWins");
 
 //----------------------------------------------------------------------//
 // Penalty: a penalized anchor reports less than the maximum at its own cell
@@ -85,7 +85,7 @@ struct FSignificance_PenaltyLowersAnchor : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FSignificance_PenaltyLowersAnchor, "System.Navigation.TileSignificance.PenaltyLowersAnchor");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FSignificance_PenaltyLowersAnchor, "System.Navigation.TileSignificance.PenaltyLowersAnchor");
 
 //----------------------------------------------------------------------//
 // A penalty below one field cell still costs one, so a coarse grid keeps a penalized anchor below the rest
@@ -108,7 +108,7 @@ struct FSignificance_SubCellPenaltyStillCosts : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FSignificance_SubCellPenaltyStillCosts, "System.Navigation.TileSignificance.SubCellPenaltyStillCosts");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FSignificance_SubCellPenaltyStillCosts, "System.Navigation.TileSignificance.SubCellPenaltyStillCosts");
 
 //----------------------------------------------------------------------//
 // Floor: ground beyond the last level reads 0, and so does anything off the grid
@@ -131,7 +131,7 @@ struct FSignificance_FloorsAtZero : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FSignificance_FloorsAtZero, "System.Navigation.TileSignificance.FloorsAtZero");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FSignificance_FloorsAtZero, "System.Navigation.TileSignificance.FloorsAtZero");
 
 //----------------------------------------------------------------------//
 // Downsampling: tiles sharing a field cell share a value, and the shift is derived
@@ -157,7 +157,7 @@ struct FSignificance_DownsampleSharesValues : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FSignificance_DownsampleSharesValues, "System.Navigation.TileSignificance.DownsampleSharesValues");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FSignificance_DownsampleSharesValues, "System.Navigation.TileSignificance.DownsampleSharesValues");
 
 //----------------------------------------------------------------------//
 // Change list: populated when values move, empty when a refresh changes nothing
@@ -183,7 +183,7 @@ struct FSignificance_ChangeListTracksMovement : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FSignificance_ChangeListTracksMovement, "System.Navigation.TileSignificance.ChangeListTracksMovement");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FSignificance_ChangeListTracksMovement, "System.Navigation.TileSignificance.ChangeListTracksMovement");
 
 //----------------------------------------------------------------------//
 // Degenerate inputs: no anchors, an empty extent, and Reset
@@ -209,7 +209,7 @@ struct FSignificance_DegenerateInputs : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FSignificance_DegenerateInputs, "System.Navigation.TileSignificance.DegenerateInputs");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FSignificance_DegenerateInputs, "System.Navigation.TileSignificance.DegenerateInputs");
 
 //----------------------------------------------------------------------//
 // Negative origin: tile coords map through TileExtent.Origin, and an anchor outside the extent places nothing
@@ -244,7 +244,7 @@ struct FSignificance_NegativeOriginMapsTiles : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FSignificance_NegativeOriginMapsTiles, "System.Navigation.TileSignificance.NegativeOriginMapsTiles");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FSignificance_NegativeOriginMapsTiles, "System.Navigation.TileSignificance.NegativeOriginMapsTiles");
 
 //----------------------------------------------------------------------//
 // Walks: one anchor at (0,0), so tile (k,0) has significance 60 - k and a set along that row has a known order

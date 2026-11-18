@@ -27,7 +27,7 @@ struct FArea_DefaultCost : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FArea_DefaultCost, "System.Navigation.Area.DefaultCost");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FArea_DefaultCost, "System.Navigation.Area.DefaultCost");
 
 //----------------------------------------------------------------------//
 // UNavArea_Null: should be non-traversable
@@ -48,7 +48,7 @@ struct FArea_NullCost : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FArea_NullCost, "System.Navigation.Area.NullCost");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FArea_NullCost, "System.Navigation.Area.NullCost");
 
 //----------------------------------------------------------------------//
 // UNavArea_Obstacle: default cost should be > 1.0
@@ -67,7 +67,7 @@ struct FArea_ObstacleCost : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FArea_ObstacleCost, "System.Navigation.Area.ObstacleCost");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FArea_ObstacleCost, "System.Navigation.Area.ObstacleCost");
 
 //----------------------------------------------------------------------//
 // UNavArea_LowHeight: should report as low area
@@ -84,7 +84,7 @@ struct FArea_LowHeightIsLowArea : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FArea_LowHeightIsLowArea, "System.Navigation.Area.LowHeightIsLowArea");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FArea_LowHeightIsLowArea, "System.Navigation.Area.LowHeightIsLowArea");
 
 //----------------------------------------------------------------------//
 // UNavArea_Default: should NOT report as low area
@@ -101,7 +101,7 @@ struct FArea_DefaultIsNotLowArea : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FArea_DefaultIsNotLowArea, "System.Navigation.Area.DefaultIsNotLowArea");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FArea_DefaultIsNotLowArea, "System.Navigation.Area.DefaultIsNotLowArea");
 
 //----------------------------------------------------------------------//
 // Nav areas: area flags are non-zero for traversable areas
@@ -120,7 +120,7 @@ struct FArea_DefaultHasFlags : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FArea_DefaultHasFlags, "System.Navigation.Area.DefaultHasFlags");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FArea_DefaultHasFlags, "System.Navigation.Area.DefaultHasFlags");
 
 } // namespace FNavigationAreaTest
 

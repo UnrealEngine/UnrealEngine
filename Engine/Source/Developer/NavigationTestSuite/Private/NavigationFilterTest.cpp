@@ -38,7 +38,7 @@ struct FFilter_SetAreaCost : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FFilter_SetAreaCost, "System.Navigation.Filter.SetAreaCost");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FFilter_SetAreaCost, "System.Navigation.Filter.SetAreaCost");
 
 //----------------------------------------------------------------------//
 // Recast query filter: fixed entering cost
@@ -64,7 +64,7 @@ struct FFilter_SetFixedAreaEnteringCost : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FFilter_SetFixedAreaEnteringCost, "System.Navigation.Filter.SetFixedAreaEnteringCost");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FFilter_SetFixedAreaEnteringCost, "System.Navigation.Filter.SetFixedAreaEnteringCost");
 
 //----------------------------------------------------------------------//
 // Recast query filter: include/exclude flags
@@ -89,7 +89,7 @@ struct FFilter_IncludeExcludeFlags : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FFilter_IncludeExcludeFlags, "System.Navigation.Filter.IncludeExcludeFlags");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FFilter_IncludeExcludeFlags, "System.Navigation.Filter.IncludeExcludeFlags");
 
 //----------------------------------------------------------------------//
 // Recast query filter: reset restores defaults
@@ -122,7 +122,7 @@ struct FFilter_Reset : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FFilter_Reset, "System.Navigation.Filter.Reset");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FFilter_Reset, "System.Navigation.Filter.Reset");
 
 //----------------------------------------------------------------------//
 // Recast query filter: backtracking flag
@@ -147,7 +147,7 @@ struct FFilter_Backtracking : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FFilter_Backtracking, "System.Navigation.Filter.Backtracking");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FFilter_Backtracking, "System.Navigation.Filter.Backtracking");
 
 //----------------------------------------------------------------------//
 // FNavigationQueryFilter: wrapper delegates to implementation
@@ -174,7 +174,7 @@ struct FFilter_WrapperSetAreaCost : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FFilter_WrapperSetAreaCost, "System.Navigation.Filter.WrapperSetAreaCost");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FFilter_WrapperSetAreaCost, "System.Navigation.Filter.WrapperSetAreaCost");
 
 //----------------------------------------------------------------------//
 // FNavigationQueryFilter: max search nodes
@@ -197,7 +197,7 @@ struct FFilter_MaxSearchNodes : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FFilter_MaxSearchNodes, "System.Navigation.Filter.MaxSearchNodes");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FFilter_MaxSearchNodes, "System.Navigation.Filter.MaxSearchNodes");
 
 //----------------------------------------------------------------------//
 // FNavigationQueryFilter: include/exclude flags through wrapper
@@ -223,7 +223,7 @@ struct FFilter_WrapperFlags : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FFilter_WrapperFlags, "System.Navigation.Filter.WrapperFlags");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FFilter_WrapperFlags, "System.Navigation.Filter.WrapperFlags");
 
 //----------------------------------------------------------------------//
 // FRecastQueryFilter: equality check
@@ -258,7 +258,7 @@ struct FFilter_Equality : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FFilter_Equality, "System.Navigation.Filter.Equality");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FFilter_Equality, "System.Navigation.Filter.Equality");
 
 } // namespace FNavigationFilterTest
 

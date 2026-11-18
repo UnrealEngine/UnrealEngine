@@ -36,7 +36,7 @@ struct FQuery_Construction : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FQuery_Construction, "System.Navigation.Query.Construction");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FQuery_Construction, "System.Navigation.Query.Construction");
 
 //----------------------------------------------------------------------//
 // FPathFindingQuery: filter assignment via FPathFindingQueryData ctor
@@ -65,7 +65,7 @@ struct FQuery_FilterAssignment : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FQuery_FilterAssignment, "System.Navigation.Query.FilterAssignment");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FQuery_FilterAssignment, "System.Navigation.Query.FilterAssignment");
 
 } // namespace FNavigationQueryTest
 

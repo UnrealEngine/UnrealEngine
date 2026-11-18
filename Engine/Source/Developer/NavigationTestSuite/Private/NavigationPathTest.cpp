@@ -37,7 +37,7 @@ struct FPath_ValidityContract : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FPath_ValidityContract, "System.Navigation.Path.ValidityContract");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FPath_ValidityContract, "System.Navigation.Path.ValidityContract");
 
 //----------------------------------------------------------------------//
 // FNavigationPath: invalidation clears bUpToDate
@@ -61,7 +61,7 @@ struct FPath_Invalidation : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FPath_Invalidation, "System.Navigation.Path.Invalidation");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FPath_Invalidation, "System.Navigation.Path.Invalidation");
 
 //----------------------------------------------------------------------//
 // FNavigationPath: path points
@@ -83,7 +83,7 @@ struct FPath_AddPoints : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FPath_AddPoints, "System.Navigation.Path.AddPoints");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FPath_AddPoints, "System.Navigation.Path.AddPoints");
 
 //----------------------------------------------------------------------//
 // FNavigationPath: GetLength on straight line
@@ -106,7 +106,7 @@ struct FPath_LengthStraightLine : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FPath_LengthStraightLine, "System.Navigation.Path.LengthStraightLine");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FPath_LengthStraightLine, "System.Navigation.Path.LengthStraightLine");
 
 //----------------------------------------------------------------------//
 // FNavigationPath: GetLength with multiple segments
@@ -130,7 +130,7 @@ struct FPath_LengthMultiSegment : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FPath_LengthMultiSegment, "System.Navigation.Path.LengthMultiSegment");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FPath_LengthMultiSegment, "System.Navigation.Path.LengthMultiSegment");
 
 //----------------------------------------------------------------------//
 // FNavigationPath: empty path has zero length
@@ -148,7 +148,7 @@ struct FPath_EmptyLength : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FPath_EmptyLength, "System.Navigation.Path.EmptyLength");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FPath_EmptyLength, "System.Navigation.Path.EmptyLength");
 
 //----------------------------------------------------------------------//
 // FNavigationPath: single-point path has zero length
@@ -167,7 +167,7 @@ struct FPath_SinglePointLength : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FPath_SinglePointLength, "System.Navigation.Path.SinglePointLength");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FPath_SinglePointLength, "System.Navigation.Path.SinglePointLength");
 
 //----------------------------------------------------------------------//
 // FNavigationPath: path up/ready/partial status
@@ -184,7 +184,7 @@ struct FPath_IsUpToDate : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FPath_IsUpToDate, "System.Navigation.Path.IsUpToDate");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FPath_IsUpToDate, "System.Navigation.Path.IsUpToDate");
 
 //----------------------------------------------------------------------//
 // FNavigationPath: IsPartial flag
@@ -209,7 +209,7 @@ struct FPath_IsPartial : FNavigationTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FPath_IsPartial, "System.Navigation.Path.IsPartial");
+IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(FPath_IsPartial, "System.Navigation.Path.IsPartial");
 
 } // namespace FNavigationPathTest
 

@@ -37,6 +37,7 @@ public class AutoRTFMEngineTestsWithEditorTarget : AutoRTFMEngineTestsTarget
 		{
 			"ViewportInteraction",
 			"Landscape",
+			"NavigationTestSuite",
 		});
 
 		// Enabling sanitizers blows the PDB size limits

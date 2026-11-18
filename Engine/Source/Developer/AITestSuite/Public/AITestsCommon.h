@@ -134,6 +134,13 @@ DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(AITESTSUITE_API, FAITest
 #define IMPLEMENT_AI_INSTANT_TEST(TestClass, PrettyName) \
 	IMPLEMENT_AI_INSTANT_TEST_WITH_FLAGS(TestClass, PrettyName, EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
+// For tests that need no world. The program and commandlet contexts let AutoRTFMEngineTests find them, and
+// SupportsAutoRTFM reruns them in a committing and an aborting transaction.
+#define IMPLEMENT_AI_INSTANT_TEST_AUTORTFM(TestClass, PrettyName) \
+	IMPLEMENT_AI_INSTANT_TEST_WITH_FLAGS(TestClass, PrettyName, EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext \
+		| EAutomationTestFlags::ProgramContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter \
+		| EAutomationTestFlags::SupportsAutoRTFM)
+
 /** 
  *	This macro allows one to implement a whole set of simple tests that share common setups. To use it first implement
  *	a struct that builds the said common setup. Like so:
