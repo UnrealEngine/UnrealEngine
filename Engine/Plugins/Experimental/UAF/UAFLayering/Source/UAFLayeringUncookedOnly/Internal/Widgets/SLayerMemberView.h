@@ -31,9 +31,10 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
-private:
+	// Returns the handle of the first property named MemberName, searching the nodes depth first, or null if none has it.
 	static TSharedPtr<IPropertyHandle> FindMemberInNodes(const TArray<TSharedRef<IDetailTreeNode>>& Nodes, FName MemberName);
 
+private:
 	void RebuildContent();
 
 	FArguments Args;

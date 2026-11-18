@@ -187,6 +187,7 @@ namespace UE::UAF::Layering
 		// BlendOp properties are updated in PostUpdate instead of PreUpdate because there is an expectation that a layers content child
 		// can modify the layers blend data and have it affect the outcome within the same frame (e.g. set layer weight)
 		BlendOp.SetInterpolationAlpha(LayerBlendInstanceData.EffectiveLayerWeight);
+		BlendOp.SetRotationSpace(LayerDesc.LayerProperties.BlendRotationSpace.GetValue<EUAFBlendRotationSpace>(Context.GetVariablesOwner()));
 	}
 
 	void FUAFBlendLayerNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
@@ -212,6 +213,7 @@ namespace UE::UAF::Layering
 		UUAFBlendMask* BlendMask = LayerDesc.LayerProperties.BlendMask.GetValue<UUAFBlendMask>(Context.GetVariablesOwner());
 		BlendOp.SetLinearWeightB(LayerBlendInstanceData.EffectiveLayerWeight);
 		BlendOp.SetBlendMask(BlendMask);
+		BlendOp.SetRotationSpace(LayerDesc.LayerProperties.BlendRotationSpace.GetValue<EUAFBlendRotationSpace>(Context.GetVariablesOwner()));
 	}
 
 	void FUAFBlendPerValueLayerNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)

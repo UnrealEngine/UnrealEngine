@@ -33,6 +33,14 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 	// Case 2: Cache Only Layers - We need to be able to pop the layer content keyframe and cache it at the right point to ensure the keyframe stack is in an expected state 
 	
 	// If we have a binding set-up it is likely that we expect a blend mask to be present at runtime at some point, otherwise check for the constant value
+	// The trait runtime is deprecated and has no rotation space, so it blends as Auto.
+	if (BlendMode == EUAFLayerBlendMode::Blend
+		&& (BlendRotationSpace.HasBinding() || BlendRotationSpace.GetConstantValue<EUAFBlendRotationSpace>() != EUAFBlendRotationSpace::Auto))
+	{
+		LayerCreationContext.CompileSettings.ReportWarningf(TEXT("Layer '%s': Blend Rotation Space is only supported when the layer stack generates anim nodes. Trait generation ignores it."),
+			*LayerCreationContext.Layer->GetLayerName().ToString());
+	}
+
 	const bool bUsesBlendMask = BlendMask.HasBinding() || BlendMask.GetConstantValue() != nullptr;
 	
 	// Create pre blend trait stack if needed (e.g. Cache Only or to provide name set optimization) 
@@ -260,7 +268,8 @@ bool FUAFDefaultBlendProvider::CreateLayerBlendAnimNodeDesc(const UE::UAF::Layer
 	LayerProperties.BlendCurve = BlendCurve;
 	LayerProperties.BlendOption = BlendOption;
 	LayerProperties.BlendMask = BlendMask;
-	
+	LayerProperties.BlendRotationSpace = BlendRotationSpace;
+
 	UE::UAF::Layering::FUAFDefaultLayerNodeDesc BlendAnimNodeDataDefaults;
 	BlendAnimNodeDataDefaults.BlendMode = BlendMode;
 	BlendAnimNodeDataDefaults.LayerName = LayerCreationContext.Layer->GetLayerName();

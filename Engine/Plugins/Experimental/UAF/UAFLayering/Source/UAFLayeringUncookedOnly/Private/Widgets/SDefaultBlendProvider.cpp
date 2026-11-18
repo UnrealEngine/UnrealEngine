@@ -2,7 +2,9 @@
 
 #include "Widgets/SDefaultBlendProvider.h"
 
+#include "IPropertyRowGenerator.h"
 #include "Layers/UAFLayerDefaultBlendProvider.h"
+#include "PropertyHandle.h"
 #include "Widgets/SLayerMemberView.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBox.h"
@@ -22,6 +24,10 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 	}
 
 	const TSharedPtr<IPropertyRowGenerator> Generator = InArgs._RowGenerator;
+
+	RowGenerator = Generator;
+	RefreshBlendModeHandle();
+	Generator->OnRowsRefreshed().AddSP(this, &SDefaultBlendProvider::RefreshBlendModeHandle);
 
 	ChildSlot
 	[
@@ -64,6 +70,21 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 							.RowGenerator(Generator)
 							.Member(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendMask))
 							.ToolTip(LOCTEXT("BlendMaskToolTip", "An optional blend mask to apply when blending this layers pose result with the previous layers pose"))
+					]
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 2.0f)
+				[
+					SNew(SBox)
+					.Visibility(this, &SDefaultBlendProvider::GetBlendRotationSpaceVisibility)
+					[
+						SNew(SLayerMemberView)
+							.RowGenerator(Generator)
+							.Member(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendRotationSpace))
+							.bShowName(true)
+							.NameOverride(LOCTEXT("BlendRotationSpaceLabel", "Rotation Space"))
+							.ToolTip(LOCTEXT("BlendRotationSpaceToolTip", "The space to blend rotations in."))
 					]
 				]
 			]
@@ -195,6 +216,24 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 
 		]
 	];
+}
+
+void SDefaultBlendProvider::RefreshBlendModeHandle()
+{
+	BlendModeHandle = RowGenerator.IsValid()
+		? SLayerMemberView::FindMemberInNodes(RowGenerator->GetRootTreeNodes(), GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendMode))
+		: nullptr;
+}
+
+EVisibility SDefaultBlendProvider::GetBlendRotationSpaceVisibility() const
+{
+	uint8 BlendMode = 0;
+	if (!BlendModeHandle.IsValid() || BlendModeHandle->GetValue(BlendMode) != FPropertyAccess::Success)
+	{
+		// Without a single blend mode value, showing the row keeps the rotation space reachable.
+		return EVisibility::Visible;
+	}
+	return static_cast<EUAFLayerBlendMode>(BlendMode) == EUAFLayerBlendMode::Blend ? EVisibility::Visible : EVisibility::Collapsed;
 }
 }
 
