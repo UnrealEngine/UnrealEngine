@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionPremult.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionPremult)
 
@@ -39,7 +39,7 @@ int32 UMaterialExpressionMaterialXPremult::Compile(FMaterialCompiler* Compiler, 
 	return Compiler->AppendVector(Compiler->Mul(RGB, Alpha), Alpha);
 }
 
-void UMaterialExpressionMaterialXPremult::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXPremult::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef InputValue = Em.Input(&Input);
 

@@ -1,0 +1,112 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Materials/Translation/Tests/MaterialTranslationTestHarness.h"
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+#include "Materials/MaterialInstance.h"
+#include "Materials/Translation/MaterialMIRToHLSL.h"
+#include "Materials/Translation/MaterialTranslator.h"
+#include "Materials/Translation/Tests/MaterialTranslationTestExpressions.h"
+#include "ShaderCore.h"
+#include "UObject/Package.h"
+
+namespace UE::MaterialTranslationTests
+{
+	TStrongObjectPtr<UMaterial> NewTestMaterial(EMaterialTranslatorProfile Profile)
+	{
+		TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
+		Material->bMaterialTranslatorProfileOverridden = true;
+		Material->MaterialTranslatorProfile = Profile;
+		return Material;
+	}
+
+	void AddTestOutput(UMaterial& Material, TFunction<void(FMaterialEmitter&)> BuildFunction)
+	{
+		AddExpression<UMaterialExpressionTranslationTestOutput>(Material)->BuildFunction = MoveTemp(BuildFunction);
+	}
+
+	bool FTranslation::Translate(UMaterialInterface& Material)
+	{
+		MaterialInterface.Reset(&Material);
+		Resource.SetMaterial(Material.GetMaterial(), Cast<UMaterialInstance>(&Material), ShaderPlatform, EMaterialQualityLevel::High);
+		Resource.GetStaticParameterSet(StaticParameters);
+
+		FTranslateMaterialParams Params;
+		Params.Material = &Resource;
+		Params.FeatureLevel = Resource.GetFeatureLevel();
+		Params.QualityLevel = EMaterialQualityLevel::High;
+		Params.StaticParameters = &StaticParameters;
+		Params.PreviewExpression = PreviewExpression;
+		Params.TargetInsights = Insights;
+		Params.OutCompileErrors = &Errors;
+		Params.OutErrorExpressions = &ErrorExpressions;
+		Params.bForceDisableTranslationDDC = true;
+
+		const bool bSucceeded = TranslateMaterialToMIR(Params, Module, CompilationOutput);
+		if (!bSucceeded && Errors.IsEmpty())
+		{
+			Errors.Add(TEXT("The translation failed without reporting an error."));
+			ErrorExpressions.Add(nullptr);
+		}
+		return bSucceeded;
+	}
+
+	bool FTranslation::TranslateOrError(FAutomationTestBase& Test, UMaterialInterface& Material)
+	{
+		if (Translate(Material))
+		{
+			return true;
+		}
+		Test.AddError(FString::Printf(TEXT("MIR translation failed: %s"), *FString::Join(Errors, TEXT(" | "))));
+		return false;
+	}
+
+	FString FTranslation::TranslateToHLSL()
+	{
+		FMaterialIRToHLSLTranslation HLSLTranslation{
+			.Module = &Module,
+			.Material = &Resource,
+			.StaticParameters = &StaticParameters,
+		};
+
+		ShaderParameters.Reset();
+		FShaderCompilerEnvironment Environment;
+		HLSLTranslation.Run(ShaderParameters, Environment);
+
+		FString Code;
+		for (const TPair<FString, FString>& Parameter : ShaderParameters)
+		{
+			Code += Parameter.Value;
+			Code += TEXT("\n");
+		}
+		return Code;
+	}
+
+	bool FTranslation::HasError(const TCHAR* Text) const
+	{
+		return Errors.ContainsByPredicate([Text](const FString& Error)
+		{
+			return Error.Contains(Text, ESearchCase::CaseSensitive);
+		});
+	}
+
+	bool TestShaderParameter(FAutomationTestBase& Test, const FTranslation& Translation, const TCHAR* Name, const TCHAR* Expected)
+	{
+		const FString* Actual = Translation.ShaderParameters.Find(Name);
+		if (!Actual)
+		{
+			Test.AddError(FString::Printf(TEXT("No shader parameter '%s' was generated."), Name));
+			return false;
+		}
+
+		if (!Actual->Equals(Expected, ESearchCase::CaseSensitive))
+		{
+			Test.AddError(FString::Printf(TEXT("Shader parameter '%s' mismatch.\nExpected:\n%s\nActual:\n%s"), Name, Expected, **Actual));
+			return false;
+		}
+		return true;
+	}
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

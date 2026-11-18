@@ -86,7 +86,7 @@ class UMaterialExpressionEvaluate : public UMaterialExpression
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
-	virtual void Build(MIR::FEmitter& Em) override;
+	virtual void Build(FMaterialEmitter& Em) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual FText GetCreationName() const override { return FText::FromString(TEXT("Evaluate")); }
 	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")

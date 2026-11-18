@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionRemap.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionRemap)
 
@@ -52,7 +52,7 @@ int32 UMaterialExpressionMaterialXRemap::Compile(FMaterialCompiler* Compiler, in
 	return Compiler->Add(TargetLowIndex, Compiler->Mul(Compiler->Sub(Input.Compile(Compiler), InputLowIndex), Delta));
 }
 
-void UMaterialExpressionMaterialXRemap::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXRemap::Build(FMaterialEmitter& Em)
 {
 	// TargetLow + (Input - InputLow) * (TargetHigh - TargetLow) / (InputHigh - InputLow)
 	MIR::FValueRef InputValue = Em.Input(&Input);

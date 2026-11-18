@@ -9,7 +9,7 @@
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionPower.h"
 #include "Materials/MaterialExpressionSign.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionRange)
 
@@ -128,7 +128,7 @@ int32 UMaterialExpressionMaterialXRange::Compile(FMaterialCompiler* Compiler, in
 	}
 }
 
-void UMaterialExpressionMaterialXRange::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXRange::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef InputValue = Em.Input(&Input);
 	MIR::FValueRef InputLowValue = Em.InputDefaultFloat(&InputLow, ConstInputLow);

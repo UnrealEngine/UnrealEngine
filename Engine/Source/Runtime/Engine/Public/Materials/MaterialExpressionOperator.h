@@ -150,7 +150,7 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void PostLoad() override;
 
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 #endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 };

@@ -2,7 +2,7 @@
 
 #include "MaterialExpressionAppend3Vector.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionAppend3Vector)
 
@@ -51,7 +51,7 @@ int32 UMaterialExpressionMaterialXAppend3Vector::Compile(FMaterialCompiler* Comp
 	}
 }
 
-void UMaterialExpressionMaterialXAppend3Vector::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXAppend3Vector::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef AValue = Em.Input(&A);
 	MIR::FValueRef BValue = Em.Input(&B);

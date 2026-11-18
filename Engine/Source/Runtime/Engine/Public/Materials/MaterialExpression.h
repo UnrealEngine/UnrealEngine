@@ -33,9 +33,10 @@ enum EEdGraphPinDirection : int;
 enum EMaterialShadingModel : int;
 enum class EMaterialParameterType : uint8;
 
+class FMaterialEmitter;
+
 namespace MIR
 {
-	class FEmitter;
 	struct FValue;
 }
 
@@ -311,7 +312,7 @@ class UMaterialExpression : public UObject
 	 * This function is responsible for doing the semantic analysis on this error, error checking and reporting and
 	 * implementing this expression's logic by emitting appropriate material IR values.
 	 */
-	ENGINE_API virtual void Build(MIR::FEmitter& Emitter);
+	ENGINE_API virtual void Build(FMaterialEmitter& Emitter);
 
 	/* Material expressions can add shader tags that to a material.  Adding a shader tag helps to identify materials
 	 *  that use certain material expressions, and can be used to limit shader generation to only materials that have

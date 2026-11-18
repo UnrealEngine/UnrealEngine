@@ -39,7 +39,7 @@
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "Materials/Material.h"
 #include "HLSLMaterialTranslator.h"
-#include "MaterialTranslator.h"
+#include "Materials/Translation/MaterialTranslator.h"
 #include "ShaderPlatformConfig.h"
 #include "PSOPrecache.h"
 #include "PSOPrecacheMaterial.h"

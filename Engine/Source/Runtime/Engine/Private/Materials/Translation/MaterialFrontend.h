@@ -1,0 +1,141 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "MIR/MIRModule.h"
+#include "Materials/MaterialInsights.h"
+
+#if WITH_EDITOR
+
+class FMemStackBase;
+struct FMaterialSubgraphContext;
+
+// Where a value or an error comes from in the material: the expression it was emitted for (null for values the
+// translator synthesizes) and the subgraph instance that expression was built in.
+struct FMaterialValueSource : MIR::FValueSource
+{
+	// The expression the value was emitted for, null at root scope.
+	UMaterialExpression* Expression{};
+
+	// The subgraph instance the expression was built in.
+	const FMaterialSubgraphContext* Subgraph{};
+
+	// The editor insight describing this source, null when insights are not collected.
+	const FMaterialInsights::FValueOriginInsight* OriginInsight{};
+};
+
+// The material frontend MIR is built for (see MIR::IFrontend). It owns the sources values are attributed to, an
+// expression in the subgraph instance it was built in, and tracks the source each value was first emitted from, which
+// errors are attributed to.
+//
+// It also gathers the editor-facing metadata of the translation into the target FMaterialInsights, when there is one:
+// accurate per-edge type information for semantic wire coloring, the origin expression and subgraph context behind each
+// emitted value (used to display semantic info on expressions and to trace values back through nested function calls),
+// and so on. The design is event-driven: MIR and the translator notify semantic events as they occur (a value is
+// emitted, a subgraph scope is opened, an edge is connected) and the frontend records them, interning and deduplicating
+// along the way. This keeps editor-only bookkeeping out of the hot translation paths.
+class FMaterialFrontend : public MIR::IFrontend
+{
+public:
+	// Sources are allocated from SourceAllocator, which must outlive the module errors referencing them. Insights receives
+	// the editor metadata, null disables collecting it.
+	FMaterialFrontend(FMemStackBase& InSourceAllocator, FMaterialInsights* InInsights);
+
+	// Whether editor metadata is collected into insights.
+	bool IsCollectingInsights() const { return Insights != nullptr; }
+
+	// Returns the source values emitted for Expression built in Context are attributed to. A null Expression denotes
+	// values synthesized by the translator itself.
+	const FMaterialValueSource* FindOrAddSource(UMaterialExpression* Expression, const FMaterialSubgraphContext* Context);
+
+	// A new subgraph scope has been created. Context identifies the scope for later
+	// InternOrigin calls. A null SubgraphExpression creates a transparent scope.
+	void OnSubgraphContextCreated(const FMaterialSubgraphContext* Context, const FMaterialSubgraphContext* ParentContext, const UMaterialExpression* SubgraphExpression);
+
+	//~ Begin MIR::IFrontend interface
+	virtual const MIR::FValueSource* FindSource(const MIR::FValue* Value) const override;
+	virtual FString GetInputName(const MIR::FValueSource* Source, const void* Input) const override;
+
+	// Records the source Value was first emitted from and, with insights, every origin it was emitted from.
+	virtual void OnValueEmitted(const MIR::FValue* Value, const MIR::FValueSource* Source) override;
+
+	// Records the scalar operator under a scalarized vector operator. It matters because the splat wrapper and the scalar
+	// operator can resolve to different precisions -- the backward pass demotes the wrapper from whatever consumes it (a
+	// half material output, say) while the scalar op keeps the precision its operands resolved to -- and it is the scalar
+	// op that describes the operands.
+	virtual void OnOperatorScalarized(const MIR::FValue* VectorResult, const MIR::FValue* ScalarResult) override;
+
+	// Records where the uniform parameter was allocated in the uniform buffer.
+	virtual void OnUniformParameterAllocated(const MIR::FPrimitiveUniform* Uniform, int32 ComponentOffset, MIR::FPrimitive Primitive) override;
+	//~ End MIR::IFrontend interface
+
+	// An expression-input edge should be recorded in the connection insights.
+	// ConsumerValue is the value the consuming expression produced, used as the precision fallback when OutputValue
+	// turns out to carry no precision of its own.  It may be null when the consumer isn't known or isn't built yet.
+	void OnConnection(const UObject* InputObject, int32 InputIndex, const UMaterialExpression* OutputExpression, int32 OutputIndex, const MIR::FValue* OutputValue, const MIR::FValue* ConsumerValue);
+
+	// Walks the recorded connection insights once the module is analyzed, setting bInLoop from the producing values' scopes,
+	// and bIsHalf from their Analysis_Half flags. Producing values with no precision of their own -- constants, and values
+	// the analysis did not reach, such as folded operations -- fall back to the precision their consumer emits them at
+	// (setting bPrecisionInherited).  Sets bPrecisionUnresolved when even that is unavailable, so callers can identify
+	// potentially unhandled cases.
+	void FinalizeConnectionInsights();
+
+private:
+	// Returns the interned origin insight describing values emitted for OriginExpression built in Context, or null
+	// when insights are not collected.
+	const FMaterialInsights::FValueOriginInsight* InternOrigin(UMaterialExpression* OriginExpression, const FMaterialSubgraphContext* Context);
+
+	// Return the context and origin insights equal to the given ones, allocating them in the insights the first time.
+	const FMaterialInsights::FValueContextInsight* InternContext(const FMaterialInsights::FValueContextInsight* Parent, const UMaterialExpression* SubgraphExpression);
+	const FMaterialInsights::FValueOriginInsight* InternOriginInsight(UMaterialExpression* OriginExpression, const FMaterialInsights::FValueContextInsight* Context);
+
+	struct FValueOriginInsightKeyFuncs : DefaultKeyFuncs<const FMaterialInsights::FValueOriginInsight*>
+	{
+		static bool Matches(KeyInitType A, KeyInitType B);
+		static uint32 GetKeyHash(KeyInitType Key);
+	};
+
+	struct FValueContextInsightKeyFuncs : DefaultKeyFuncs<const FMaterialInsights::FValueContextInsight*>
+	{
+		static bool Matches(KeyInitType A, KeyInitType B);
+		static uint32 GetKeyHash(KeyInitType Key);
+	};
+
+	struct FConnectionInsightData
+	{
+		// The producing MIR value for each insight, captured during OnConnection.  Read by FinalizeConnectionInsights
+		// after the analyzer's forward and backward precision passes have resolved Analysis_Half.
+		const MIR::FValue* Output;
+
+		// The value the consuming expression produced, used as the precision fallback for producers that carry none of their own.
+		// Entries may be null.
+		const MIR::FValue* Consumer;
+	};
+
+	FMaterialInsights* Insights{};
+
+	// Allocates the sources, see the constructor.
+	FMemStackBase& SourceAllocator;
+
+	// Maps (Expression, Context) to the source the values emitted for that expression build are attributed to.
+	TMap<TPair<UMaterialExpression*, const FMaterialSubgraphContext*>, FMaterialValueSource*> Sources;
+
+	// The source of the first expression each value was emitted for, see OnValueEmitted().
+	TMap<const MIR::FValue*, const MIR::FValueSource*> ValueSources;
+
+	// Resolves subgraph contexts to their interned insight node.
+	TMap<const FMaterialSubgraphContext*, const FMaterialInsights::FValueContextInsight*> ContextKeyToInsight;
+
+	// Content-keyed dedup for nodes allocated in the insights allocator.
+	TSet<const FMaterialInsights::FValueOriginInsight*, FValueOriginInsightKeyFuncs> ValueOriginInsightSet;
+	TSet<const FMaterialInsights::FValueContextInsight*, FValueContextInsightKeyFuncs> ValueContextInsightSet;
+
+	// Extra data parallel to Insights->ConnectionInsights.  Cleared after finalization.
+	TArray<FConnectionInsightData> ConnectionInsightsData;
+
+	// Maps the splat wrapper a scalarized vector operator returned to the scalar operator underneath it.
+	// See OnOperatorScalarized.  Cleared after finalization.
+	TMap<const MIR::FValue*, const MIR::FValue*> ScalarizedOperators;
+};
+
+#endif // WITH_EDITOR

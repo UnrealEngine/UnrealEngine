@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MaterialToMIRVirtualTexture.h"
+#include "Materials/Translation/MaterialModuleData.h"
 
 #if WITH_EDITOR
 
@@ -9,11 +10,11 @@
 #include "MaterialCache/MaterialCacheAttribute.h"
 #include "MaterialCache/MaterialCacheCodeGen.h"
 #include "Materials/Material.h"
+#include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/MaterialSharedPrivate.h"
-#include "Materials/MIR/MIRModule.h"
-#include "Materials/MIR/MIRUserData.h"
-#include "Materials/MIR/MIRValues.h"
-#include "Materials/MIRToHLSLTranslator.h"
+#include "MIR/MIRModule.h"
+#include "MIR/MIRUserData.h"
+#include "MIR/MIRValues.h"
 #include "MaterialShared.h"
 #include "Misc/MemStack.h"
 #include "RenderUtils.h"
@@ -173,7 +174,7 @@ static ESourceKind GetSourceKind(MIR::FType Type)
 }
 
 // Registers a newly emitted source and derives its protocol from its result type.
-static FSourceAnalysis& RegisterSource(MIR::FEmitter& Em, MIR::FValueRef Source)
+static FSourceAnalysis& RegisterSource(FMaterialEmitter& Em, MIR::FValueRef Source)
 {
 	FSourceAnalysis& Analysis = Em.ModuleUserData().GetOrSetNew<FTranslationData>().Sources.FindOrAdd(Source);
 	Analysis.Kind = GetSourceKind(Source->Type);
@@ -253,8 +254,9 @@ static void PrintIndirectCollectionUniformArgs(MIR::FExternPrinterHLSL& Printer,
 // Registers one virtual texture parameter and returns its uniform-expression index.
 static int32 RegisterVirtualTextureParameter(MIR::FExternAnalysisContext& Context, MIR::FTextureUniform& Uniform, int32 VTLayerIndex)
 {
+	FMaterialModuleData& ModuleData = FMaterialModuleData::Get(*Context.Module);
 	// Resolve the texture's index in the material's referenced-texture list.
-	const int32 TextureReferenceIndex = Context.MaterialInterface->GetDefaultTextureIdx(Uniform.Texture);
+	const int32 TextureReferenceIndex = ModuleData.MaterialInterface->GetDefaultTextureIdx(Uniform.Texture);
 	Uniform.Analysis_TextureReferenceIndex = TextureReferenceIndex;
 	if (TextureReferenceIndex == INDEX_NONE)
 	{
@@ -273,7 +275,7 @@ static int32 RegisterVirtualTextureParameter(MIR::FExternAnalysisContext& Contex
 	};
 
 	// Reuse or allocate the virtual texture parameter slot.
-	return Context.Module->GetCompilationOutput().UniformExpressionSet.FindOrAddTextureParameter(EMaterialTextureParameterType::Virtual, TextureParameterInfo);
+	return ModuleData.CompilationOutput.UniformExpressionSet.FindOrAddTextureParameter(EMaterialTextureParameterType::Virtual, TextureParameterInfo);
 }
 
 // Wraps a texture uniform as a typed virtual texture source.
@@ -322,7 +324,7 @@ struct FVirtualTextureSourceExtern
 		const FSourceAnalysis* Analysis = FindSourceAnalysis(*Context.Module, Context.Extern_Internal);
 		if (Analysis && Analysis->TextureUniformIndex != INDEX_NONE)
 		{
-			Context.Module->GetCompilationOutput().UniformExpressionSet.AddTextureShaderFrequencyMask(EMaterialTextureParameterType::Virtual, Analysis->TextureUniformIndex, StageToShaderFrequencyMask(Stage));
+			FMaterialModuleData::Get(*Context.Module).CompilationOutput.UniformExpressionSet.AddTextureShaderFrequencyMask(EMaterialTextureParameterType::Virtual, Analysis->TextureUniformIndex, StageToShaderFrequencyMask(Stage));
 		}
 	}
 
@@ -408,11 +410,12 @@ struct FVirtualTextureCollectionExtern
 	// Registers the collection parameter and assigns its generated uniform prefix.
 	void Analyze(MIR::FExternAnalysisContext& Context)
 	{
+		FMaterialModuleData& ModuleData = FMaterialModuleData::Get(*Context.Module);
 		// Resolve the collection in the material's referenced-collection list.
 		MIR::FTextureCollectionUniform* Uniform = Context.GetArgument(0)->As<MIR::FTextureCollectionUniform>();
 		check(Uniform);
 		UTextureCollection* Collection = Uniform->TextureCollection;
-		TConstArrayView<TObjectPtr<UTextureCollection>> ReferencedCollections = Context.MaterialInterface->GetReferencedTextureCollections();
+		TConstArrayView<TObjectPtr<UTextureCollection>> ReferencedCollections = ModuleData.MaterialInterface->GetReferencedTextureCollections();
 		const int32 TextureCollectionIndex = ReferencedCollections.Find(Collection);
 		if (TextureCollectionIndex == INDEX_NONE)
 		{
@@ -432,11 +435,11 @@ struct FVirtualTextureCollectionExtern
 		// Register the collection and reserve a unique prefix for its packed uniforms.
 		FTranslationData& Data = Context.Module->UserData().GetOrSetNew<FTranslationData>();
 		FSourceAnalysis& Analysis = AddSourceAnalysis(Context, ESourceKind::IndirectCollection);
-		Analysis.CollectionUniformIndex = Context.Module->GetCompilationOutput().UniformExpressionSet.FindOrAddTextureCollectionParameter(Info);
+		Analysis.CollectionUniformIndex = ModuleData.CompilationOutput.UniformExpressionSet.FindOrAddTextureCollectionParameter(Info);
 		Analysis.CollectionTypePrefixIndex = Data.NextVirtualCollectionTypePrefix++;
 		AnalysisUniformIndex = Analysis.CollectionUniformIndex;
 		AnalysisTypePrefixIndex = Analysis.CollectionTypePrefixIndex;
-		Context.Module->AddIntegerEnvironmentDefine(FName("TEXTURE_COLLECTION_PACKED_UNIFORMS"), 1);
+		ModuleData.IntegerEnvironmentDefines.Add(FName("TEXTURE_COLLECTION_PACKED_UNIFORMS"), 1);
 	}
 
 	// Marks the collection parameter as used by the analyzed shader stage.
@@ -445,7 +448,7 @@ struct FVirtualTextureCollectionExtern
 		const FSourceAnalysis* Analysis = FindSourceAnalysis(*Context.Module, Context.Extern_Internal);
 		if (Analysis && Analysis->CollectionUniformIndex != INDEX_NONE)
 		{
-			Context.Module->GetCompilationOutput().UniformExpressionSet.AddTextureCollectionShaderFrequencyMask(Analysis->CollectionUniformIndex, StageToShaderFrequencyMask(Stage));
+			FMaterialModuleData::Get(*Context.Module).CompilationOutput.UniformExpressionSet.AddTextureCollectionShaderFrequencyMask(Analysis->CollectionUniformIndex, StageToShaderFrequencyMask(Stage));
 		}
 	}
 
@@ -617,7 +620,7 @@ struct FMaterialCacheBindingExtern
 		const FSourceAnalysis* Analysis = FindSourceAnalysis(*Context.Module, Context.Extern_Internal);
 		if (Analysis && Analysis->MaterialCacheStackIndex != INDEX_NONE)
 		{
-			Context.Module->GetCompilationOutput().UniformExpressionSet.AddMaterialCacheTagStackShaderFrequencyMask(Analysis->MaterialCacheStackIndex, StageToShaderFrequencyMask(Stage));
+			FMaterialModuleData::Get(*Context.Module).CompilationOutput.UniformExpressionSet.AddMaterialCacheTagStackShaderFrequencyMask(Analysis->MaterialCacheStackIndex, StageToShaderFrequencyMask(Stage));
 		}
 	}
 
@@ -682,7 +685,7 @@ struct FVTPageTableExtern
 		FTranslationData& Data = Context.Module->UserData().GetOrSetNew<FTranslationData>();
 		check(Data.VTStacks.IsValidIndex(AnalysisStackIndex));
 		FVTStackEntry& Stack = Data.VTStacks[AnalysisStackIndex];
-		FUniformExpressionSet& UniformExpressionSet = Context.Module->GetCompilationOutput().UniformExpressionSet;
+		FUniformExpressionSet& UniformExpressionSet = FMaterialModuleData::Get(*Context.Module).CompilationOutput.UniformExpressionSet;
 		// Allocate the uniform-expression stack on its first analyzed stage.
 		if (Stack.UniformExpressionStackIndex == INDEX_NONE)
 		{
@@ -1002,7 +1005,7 @@ struct FVirtualTextureSampleExtern
 		Data.VTStacks[PageTable->AnalysisStackIndex].bGenerateFeedback |= PageTable->bEnableFeedback && Stage == MIR::Stage_Pixel;
 
 		// Mark the texture parameter as used by this stage.
-		FUniformExpressionSet& UniformExpressionSet = Context.Module->GetCompilationOutput().UniformExpressionSet;
+		FUniformExpressionSet& UniformExpressionSet = FMaterialModuleData::Get(*Context.Module).CompilationOutput.UniformExpressionSet;
 		const EShaderFrequencyMask FrequencyMask = StageToShaderFrequencyMask(Stage);
 		if (Source->TextureUniformIndex != INDEX_NONE)
 		{
@@ -1191,7 +1194,7 @@ MIR::FValueRef GetTextureUniformValue(MIR::FValueRef Value)
 }
 
 // Unwraps a VT source while rebuilding any surrounding side effects.
-MIR::FValueRef GetTextureUniformValue(MIR::FEmitter& Em, MIR::FValueRef Value)
+MIR::FValueRef GetTextureUniformValue(FMaterialEmitter& Em, MIR::FValueRef Value)
 {
 	if (const MIR::FSideEffect* SideEffect = Value ? Value->As<MIR::FSideEffect>() : nullptr)
 	{
@@ -1208,7 +1211,7 @@ static UObject* GetTextureObject(MIR::FValueRef Value)
 }
 
 // Adapts direct VT sources to the Texture2D ABI used by custom HLSL.
-MIR::FValueRef EmitCustomHLSLTextureInput(MIR::FEmitter& Em, MIR::FValueRef Value)
+MIR::FValueRef EmitCustomHLSLTextureInput(FMaterialEmitter& Em, MIR::FValueRef Value)
 {
 	if (!Value || !IsType(Value->Type))
 	{
@@ -1232,7 +1235,7 @@ int32 GetTextureReferenceIndex(const MIR::FModule& Module, const MIR::FValue* Va
 }
 
 // Emits a texture uniform and wraps it as a typed VT source.
-static MIR::FValueRef EmitVirtualTextureSource(MIR::FEmitter& Em, FName Name, UObject* TextureObject, EMaterialSamplerType SamplerType, MIR::FType Type, int32 VTLayerIndex, int32 VTPageTableIndex)
+static MIR::FValueRef EmitVirtualTextureSource(FMaterialEmitter& Em, FName Name, UObject* TextureObject, EMaterialSamplerType SamplerType, MIR::FType Type, int32 VTLayerIndex, int32 VTPageTableIndex)
 {
 	// Validate the compact indices stored by the source extern.
 	check(VTLayerIndex >= INT16_MIN && VTLayerIndex <= INT16_MAX);
@@ -1256,7 +1259,7 @@ static MIR::FValueRef EmitVirtualTextureSource(MIR::FEmitter& Em, FName Name, UO
 }
 
 // Emits an asset texture as either a regular texture or a VT source for the target platform.
-MIR::FValueRef EmitTextureUniform(MIR::FEmitter& Em, FName Name, UTexture* Texture, EMaterialSamplerType SamplerType)
+MIR::FValueRef EmitTextureUniform(FMaterialEmitter& Em, FName Name, UTexture* Texture, EMaterialSamplerType SamplerType)
 {
 	check(Texture);
 	if (!UseVirtualTexturing(Em.GetShaderPlatform()))
@@ -1267,7 +1270,7 @@ MIR::FValueRef EmitTextureUniform(MIR::FEmitter& Em, FName Name, UTexture* Textu
 }
 
 // Emits a runtime VT source with its adaptive mode and optional preallocated indices.
-MIR::FValueRef EmitRuntimeTextureUniform(MIR::FEmitter& Em, FName Name, URuntimeVirtualTexture* VirtualTexture, EMaterialSamplerType SamplerType, int32 VTLayerIndex, int32 VTPageTableIndex)
+MIR::FValueRef EmitRuntimeTextureUniform(FMaterialEmitter& Em, FName Name, URuntimeVirtualTexture* VirtualTexture, EMaterialSamplerType SamplerType, int32 VTLayerIndex, int32 VTPageTableIndex)
 {
 	check(VirtualTexture);
 	check(VTLayerIndex == INDEX_NONE || (VTLayerIndex >= 0 && VTLayerIndex <= UINT8_MAX));
@@ -1276,7 +1279,7 @@ MIR::FValueRef EmitRuntimeTextureUniform(MIR::FEmitter& Em, FName Name, URuntime
 }
 
 // Emits and registers the scene MeshPaint virtual texture source.
-MIR::FValueRef EmitMeshPaintTexture(MIR::FEmitter& Em)
+MIR::FValueRef EmitMeshPaintTexture(FMaterialEmitter& Em)
 {
 	MIR::FValueRef Source = Em.Extern<FMeshPaintTextureExtern>({});
 	RegisterSource(Em, Source);
@@ -1289,7 +1292,7 @@ namespace MaterialToMIR::VirtualTexture
 {
 
 // Emits a regular collection or wraps a virtual collection in its module extern.
-MIR::FValueRef EmitTextureCollection(MIR::FEmitter& Em, FName Name, UTextureCollection* TextureCollection)
+MIR::FValueRef EmitTextureCollection(FMaterialEmitter& Em, FName Name, UTextureCollection* TextureCollection)
 {
 	if (!TextureCollection || !TextureCollection->IsVirtualCollection())
 	{
@@ -1301,7 +1304,7 @@ MIR::FValueRef EmitTextureCollection(MIR::FEmitter& Em, FName Name, UTextureColl
 }
 
 // Emits a regular collection access or a typed indirect VT source.
-MIR::FValueRef EmitTextureFromCollection(MIR::FEmitter& Em, MIR::FValueRef Collection, MIR::FValueRef Index, MIR::FType MemberType)
+MIR::FValueRef EmitTextureFromCollection(FMaterialEmitter& Em, MIR::FValueRef Collection, MIR::FValueRef Index, MIR::FType MemberType)
 {
 	if (!Collection || !Index)
 	{
@@ -1313,7 +1316,7 @@ MIR::FValueRef EmitTextureFromCollection(MIR::FEmitter& Em, MIR::FValueRef Colle
 	}
 	if (!GetVirtualCollection(Collection))
 	{
-		return Em.TextureFromCollection(Collection, Index, MemberType);
+		return static_cast<MIR::FEmitter&>(Em).TextureFromCollection(Collection, Index, MemberType);
 	}
 	if (MIR::FValueRef ErrorValue = Em.CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::SM6))
 	{
@@ -1333,13 +1336,13 @@ MIR::FValueRef EmitTextureFromCollection(MIR::FEmitter& Em, MIR::FValueRef Colle
 }
 
 // Emits the element count for a regular or virtual texture collection.
-MIR::FValueRef EmitTextureCollectionCount(MIR::FEmitter& Em, MIR::FValueRef Collection)
+MIR::FValueRef EmitTextureCollectionCount(FMaterialEmitter& Em, MIR::FValueRef Collection)
 {
 	if (GetVirtualCollection(Collection))
 	{
 		return Em.Extern<FVirtualTextureCollectionCountExtern>({}, Collection);
 	}
-	return Em.TextureCollectionCount(Collection);
+	return static_cast<MIR::FEmitter&>(Em).TextureCollectionCount(Collection);
 }
 
 MIR::FType GetMaterialCacheFieldType()
@@ -1352,7 +1355,7 @@ bool IsMaterialCacheFieldType(MIR::FType Type)
 	return Type.AsUserType() == &GMaterialCacheFieldType;
 }
 
-int32 RegisterMaterialCacheFieldStack(MIR::FEmitter& Em, FName ParameterName)
+int32 RegisterMaterialCacheFieldStack(FMaterialEmitter& Em, FName ParameterName)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const FMaterialParameterInfo ParameterInfo = Em.MakeParameterInfo(ParameterName);
@@ -1370,7 +1373,7 @@ int32 RegisterMaterialCacheFieldStack(MIR::FEmitter& Em, FName ParameterName)
 }
 
 // Reuses or registers a MaterialCache tag layout and returns its stack index.
-int32 RegisterMaterialCacheTagStack(MIR::FEmitter& Em, const FMaterialCacheTagLayout& Layout)
+int32 RegisterMaterialCacheTagStack(FMaterialEmitter& Em, const FMaterialCacheTagLayout& Layout)
 {
 	FTranslationData& Data = Em.ModuleUserData().GetOrSetNew<FTranslationData>();
 	// Reuse a stack with the same packed layout identity.
@@ -1386,7 +1389,7 @@ int32 RegisterMaterialCacheTagStack(MIR::FEmitter& Em, const FMaterialCacheTagLa
 }
 
 // Returns the stable ABuffer user type allocated for one MaterialCache stack.
-MIR::FType GetMaterialCacheABufferType(MIR::FEmitter& Em, int32 StackIndex)
+MIR::FType GetMaterialCacheABufferType(FMaterialEmitter& Em, int32 StackIndex)
 {
 	// Grow the descriptor table to cover the requested stack.
 	FTranslationData& Data = Em.ModuleUserData().GetOrSetNew<FTranslationData>();
@@ -1404,7 +1407,7 @@ MIR::FType GetMaterialCacheABufferType(MIR::FEmitter& Em, int32 StackIndex)
 }
 
 // Emits one physical texture layer from a MaterialCache stack.
-MIR::FValueRef EmitMaterialCacheTexture(MIR::FEmitter& Em, int32 StackIndex, int32 LayerIndex)
+MIR::FValueRef EmitMaterialCacheTexture(FMaterialEmitter& Em, int32 StackIndex, int32 LayerIndex)
 {
 	MIR::FValueRef Source = Em.Extern<FMaterialCacheTextureExtern>({ StackIndex, LayerIndex });
 	FSourceAnalysis& Analysis = RegisterSource(Em, Source);
@@ -1414,7 +1417,7 @@ MIR::FValueRef EmitMaterialCacheTexture(MIR::FEmitter& Em, int32 StackIndex, int
 }
 
 // Binds a MaterialCache texture to an optional tag offset and copies its source metadata.
-MIR::FValueRef EmitMaterialCacheBinding(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TagOffset)
+MIR::FValueRef EmitMaterialCacheBinding(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TagOffset)
 {
 	if (!Texture)
 	{
@@ -1443,7 +1446,7 @@ MIR::FValueRef EmitMaterialCacheBinding(MIR::FEmitter& Em, MIR::FValueRef Textur
 }
 
 // Keeps a writer error live so compatibility compiles still report it.
-MIR::FValueRef RetainMaterialCacheError(MIR::FEmitter& Em, MIR::FValueRef Value)
+MIR::FValueRef RetainMaterialCacheError(FMaterialEmitter& Em, MIR::FValueRef Value)
 {
 	if (Em.IsCompatibilityMode() && Value.IsValid() && Value.IsPoison())
 	{
@@ -1454,7 +1457,7 @@ MIR::FValueRef RetainMaterialCacheError(MIR::FEmitter& Em, MIR::FValueRef Value)
 }
 
 // Records the single deferred ABuffer output written to one MaterialCache stack.
-MIR::FValueRef RecordMaterialCacheOutput(MIR::FEmitter& Em, int32 StackIndex, MIR::FValueRef Value, const TCHAR* TagName)
+MIR::FValueRef RecordMaterialCacheOutput(FMaterialEmitter& Em, int32 StackIndex, MIR::FValueRef Value, const TCHAR* TagName)
 {
 	if (Value.IsNullOrPoison())
 	{
@@ -1477,7 +1480,7 @@ MIR::FValueRef RecordMaterialCacheOutput(MIR::FEmitter& Em, int32 StackIndex, MI
 }
 
 // Registers MaterialCache layouts and emits deferred custom outputs after graph construction.
-void PostBuild(MIR::FEmitter& Em, MIR::FModule& Module)
+void PostBuild(FMaterialEmitter& Em, MIR::FModule& Module)
 {
 	FMemMark MemMark { FMemStack::Get() };
 	const FTranslationData* Data = Module.UserData().Get<FTranslationData>();
@@ -1487,7 +1490,7 @@ void PostBuild(MIR::FEmitter& Em, MIR::FModule& Module)
 	}
 
 	// Register layouts in the same order as their module stack indices.
-	FUniformExpressionSet& UniformExpressionSet = Module.GetCompilationOutput().UniformExpressionSet;
+	FUniformExpressionSet& UniformExpressionSet = FMaterialModuleData::Get(Module).CompilationOutput.UniformExpressionSet;
 	for (int32 StackIndex = 0; StackIndex < Data->MaterialCacheLayouts.Num(); ++StackIndex)
 	{
 		const int32 RegisteredStackIndex = UniformExpressionSet.FindOrAddMaterialCacheTagStack(Data->MaterialCacheLayouts[StackIndex]);
@@ -1509,7 +1512,7 @@ void PostBuild(MIR::FEmitter& Em, MIR::FModule& Module)
 		{
 			Errors.Add(Error);
 		}
-		Em.SetCustomOutputs(TEXTVIEW("MaterialCacheErrors"), Errors, MIR::EMaterialOutputFrequency::PerPixel);
+		Em.SetCustomOutputs(TEXTVIEW("MaterialCacheErrors"), Errors, EMaterialOutputFrequency::PerPixel);
 	}
 
 	// Stop when the material has no MaterialCache write nodes.
@@ -1525,7 +1528,7 @@ void PostBuild(MIR::FEmitter& Em, MIR::FModule& Module)
 	{
 		Outputs.Add(Data->PendingMaterialCacheOutputs.IsValidIndex(StackIndex) ? Data->PendingMaterialCacheOutputs[StackIndex] : nullptr);
 	}
-	Em.SetCustomOutputs(TEXTVIEW("MaterialCache"), Outputs, MIR::EMaterialOutputFrequency::PerPixel);
+	Em.SetCustomOutputs(TEXTVIEW("MaterialCache"), Outputs, EMaterialOutputFrequency::PerPixel);
 }
 
 // Summarizes VT stack and feedback counts after MIR analysis.
@@ -1544,15 +1547,15 @@ void PostAnalysis(MIR::FModule& Module)
 		NumFeedbackRequests += Stack.bGenerateFeedback ? 1 : 0;
 	}
 	// Publish feedback and lookup estimates to the material compilation output.
-	Module.GetCompilationOutput().NumVirtualTextureFeedbackRequests = NumFeedbackRequests;
-	Module.GetCompilationOutput().EstimatedNumVirtualTextureLookups = Data->VTStacks.Num();
+	FMaterialModuleData::Get(Module).CompilationOutput.NumVirtualTextureFeedbackRequests = NumFeedbackRequests;
+	FMaterialModuleData::Get(Module).CompilationOutput.EstimatedNumVirtualTextureLookups = Data->VTStacks.Num();
 }
 
 // Adds VT and MaterialCache defines required by the generated material shader.
 void ModifyCompilationEnvironment(const FMaterial* Material, const MIR::FModule* Module, FShaderCompilerEnvironment& OutEnvironment)
 {
 	// Publish global counts and feature flags used by the material template.
-	const FMaterialCompilationOutput& CompilationOutput = Module->GetCompilationOutput();
+	const FMaterialCompilationOutput& CompilationOutput = FMaterialModuleData::Get(*Module).CompilationOutput;
 	const TConstArrayView<FMaterialVirtualTextureStack> UniformStacks = CompilationOutput.UniformExpressionSet.GetVTStacks();
 	OutEnvironment.SetDefine(TEXT("NUM_VIRTUALTEXTURE_SAMPLES"), UniformStacks.Num());
 	OutEnvironment.SetDefine(TEXT("NUM_VIRTUALTEXTURE_FEEDBACK_REQUESTS"), CompilationOutput.NumVirtualTextureFeedbackRequests);
@@ -1633,7 +1636,7 @@ static EMaterialSamplerType GetVirtualSamplerType(MIR::FValueRef Texture, EMater
 }
 
 // Converts texture coordinates to the float or addressed LWC form expected by VT sampling.
-static void ConvertVirtualTextureCoordinates(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef& TexCoord, ESamplerSourceMode SamplerSourceMode)
+static void ConvertVirtualTextureCoordinates(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef& TexCoord, ESamplerSourceMode SamplerSourceMode)
 {
 	// Cast ordinary coordinates directly to float2.
 	if (!TexCoord->Type.GetPrimitive().IsDouble())
@@ -1655,7 +1658,7 @@ static void ConvertVirtualTextureCoordinates(MIR::FEmitter& Em, MIR::FValueRef T
 }
 
 // Emits the page-table lookup that maps virtual coordinates to a physical texture location.
-static MIR::FValueRef EmitPageTable(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, MIR::FValueRef MipValue, ETextureMipValueMode MipValueMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
+static MIR::FValueRef EmitPageTable(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, MIR::FValueRef MipValue, ETextureMipValueMode MipValueMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
 {
 	// Resolve texture addressing from the selected sampler source.
 	TextureAddress AddressX = TA_Wrap;
@@ -1697,7 +1700,7 @@ static MIR::FValueRef EmitPageTable(MIR::FEmitter& Em, MIR::FValueRef Texture, M
 }
 
 // Emits a complete VT read by pairing a page-table lookup with a physical texture sample.
-static MIR::FValueRef EmitVirtualRead(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, MIR::FValueRef MipValue, ETextureMipValueMode MipValueMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
+static MIR::FValueRef EmitVirtualRead(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, MIR::FValueRef MipValue, ETextureMipValueMode MipValueMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
 {
 	// Emit the page-table lookup before normalizing the sample operands.
 	MIR::FValueRef PageTable = EmitPageTable(Em, Texture, TexCoord, TexCoordDdx, TexCoordDdy, MipValue, MipValueMode, Attributes, bEnableFeedback);
@@ -1727,7 +1730,7 @@ static MIR::FValueRef EmitVirtualRead(MIR::FEmitter& Em, MIR::FValueRef Texture,
 	return Result;
 }
 
-static MIR::FValueRef ValidateTextureSampleSource(MIR::FEmitter& Em, MIR::FValueRef Texture, ESamplerSourceMode SamplerSource)
+static MIR::FValueRef ValidateTextureSampleSource(FMaterialEmitter& Em, MIR::FValueRef Texture, ESamplerSourceMode SamplerSource)
 {
 	const MIR::FValue* Source = Texture->GetUnderlyingValue();
 	if (SamplerSource == SSM_FromTextureAsset && (Source->AsExternDefinition<FMeshPaintTextureExtern>() || Source->AsExternDefinition<FIndirectVirtualTextureExtern>()))
@@ -1738,7 +1741,7 @@ static MIR::FValueRef ValidateTextureSampleSource(MIR::FEmitter& Em, MIR::FValue
 }
 
 // Emits the VT fallback used for gather requests.
-MIR::FValueRef EmitTextureGather(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::ETextureReadMode GatherMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
+MIR::FValueRef EmitTextureGather(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::ETextureReadMode GatherMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
 {
 	if (!Texture || !TexCoord)
 	{
@@ -1763,7 +1766,7 @@ MIR::FValueRef EmitTextureGather(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR:
 }
 
 // Emits an implicit VT sample with stage-specific derivative and mip behavior.
-MIR::FValueRef EmitTextureSample(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
+MIR::FValueRef EmitTextureSample(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
 {
 	if (!Texture || !TexCoord)
 	{
@@ -1805,7 +1808,7 @@ MIR::FValueRef EmitTextureSample(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR:
 }
 
 // Emits a VT sample at an explicit mip level.
-MIR::FValueRef EmitTextureSampleLevel(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipLevel, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
+MIR::FValueRef EmitTextureSampleLevel(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipLevel, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
 {
 	if (!Texture || !TexCoord || !MipLevel)
 	{
@@ -1840,7 +1843,7 @@ MIR::FValueRef EmitTextureSampleLevel(MIR::FEmitter& Em, MIR::FValueRef Texture,
 }
 
 // Emits a VT sample with an explicit mip bias.
-MIR::FValueRef EmitTextureSampleBias(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipBias, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
+MIR::FValueRef EmitTextureSampleBias(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipBias, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
 {
 	if (!Texture || !TexCoord || !MipBias)
 	{
@@ -1884,7 +1887,7 @@ MIR::FValueRef EmitTextureSampleBias(MIR::FEmitter& Em, MIR::FValueRef Texture, 
 }
 
 // Emits a VT sample with explicit coordinate gradients.
-MIR::FValueRef EmitTextureSampleGrad(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
+MIR::FValueRef EmitTextureSampleGrad(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
 {
 	if (!Texture || !TexCoord || !TexCoordDdx || !TexCoordDdy)
 	{

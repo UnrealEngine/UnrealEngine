@@ -13,9 +13,8 @@
 #if WITH_EDITOR
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Engine.h"
-#include "Materials/MaterialToMIR.h"
-#include "Materials/MIR/MIREmitter.h"
-#include "Materials/MIR/MIRTypes.h"
+#include "Materials/Translation/MaterialEmitter.h"
+#include "MIR/MIRTypes.h"
 #endif // WITH_EDITOR
 
 // Channel remapping
@@ -224,7 +223,7 @@ void SubmitGPUCommands(bool bBlockUntilRTComplete, bool bBlockRTUntilGPUComplete
 
 #if WITH_EDITOR
 
-MIR::FValueRef BuildStaticTerrainLayerWeight(MIR::FEmitter& Em, FName LayerName, MIR::FValueRef PreviewValueRef, bool bTextureArray)
+MIR::FValueRef BuildStaticTerrainLayerWeight(FMaterialEmitter& Em, FName LayerName, MIR::FValueRef PreviewValueRef, bool bTextureArray)
 {
 	// Look up the weight-map index for this static parameter.
 	MIR::FValueRef WeightRef;
@@ -251,20 +250,20 @@ MIR::FValueRef BuildStaticTerrainLayerWeight(MIR::FEmitter& Em, FName LayerName,
 		};
 		constexpr bool bAutomaticViewMipBias = true;
 
-		const MIR::FValueRef TexCoordsRef = MaterialToMIR::EmitTexCoord(Em, 3);
+		const MIR::FValueRef TexCoordsRef = Em.TexCoord(3);
 		MIR::FValueRef SampleRef;
 
 		if (bTextureArray)
 		{
-			const MIR::FValueRef TextureRef = MaterialToMIR::EmitTextureUniform(Em, TEXT("WeightmapArray"), GEngine->WeightMapArrayPlaceholderTexture, TextureSampleAttributes.SamplerType);
+			const MIR::FValueRef TextureRef = Em.TextureUniform(TEXT("WeightmapArray"), GEngine->WeightMapArrayPlaceholderTexture, TextureSampleAttributes.SamplerType);
 			const MIR::FValueRef TextureArraySampleTexCoordsRef = Em.Vector3(TexCoordsRef, Em.ConstantScalar(MIR::EScalarKind::Float, WeightmapIndex));
-			SampleRef = MaterialToMIR::EmitTextureSample(Em, TextureRef, TextureArraySampleTexCoordsRef, bAutomaticViewMipBias, TextureSampleAttributes);
+			SampleRef = Em.TextureSample(TextureRef, TextureArraySampleTexCoordsRef, bAutomaticViewMipBias, TextureSampleAttributes);
 		}
 		else
 		{
 			const FString WeightmapName = FString::Printf(TEXT("Weightmap%d"), WeightmapIndex);
-			const MIR::FValueRef TextureRef = MaterialToMIR::EmitTextureUniform(Em, FName(*WeightmapName), GEngine->WeightMapPlaceholderTexture, TextureSampleAttributes.SamplerType);
-			SampleRef = MaterialToMIR::EmitTextureSample(Em, TextureRef, TexCoordsRef, bAutomaticViewMipBias, TextureSampleAttributes);
+			const MIR::FValueRef TextureRef = Em.TextureUniform(FName(*WeightmapName), GEngine->WeightMapPlaceholderTexture, TextureSampleAttributes.SamplerType);
+			SampleRef = Em.TextureSample(TextureRef, TexCoordsRef, bAutomaticViewMipBias, TextureSampleAttributes);
 		}
 
 		const FString LayerMaskName = FString::Printf(TEXT("LayerMask_%s"), *Parameter.LayerName.ToString());

@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionRamp4.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
-#include "Materials/MaterialToMIR.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionRamp4)
 
@@ -65,7 +64,7 @@ int32 UMaterialExpressionMaterialXRamp4::Compile(FMaterialCompiler* Compiler, in
 	return Compiler->Lerp(MixBot, MixTop, T);
 }
 
-void UMaterialExpressionMaterialXRamp4::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXRamp4::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef AValue = Em.Input(&A);
 	MIR::FValueRef BValue = Em.Input(&B);
@@ -79,7 +78,7 @@ void UMaterialExpressionMaterialXRamp4::Build(MIR::FEmitter& Em)
 	}
 	else
 	{
-		CoordsValue = MaterialToMIR::EmitTexCoord(Em, ConstCoordinate);
+		CoordsValue = Em.TexCoord(ConstCoordinate);
 	}
 
 	MIR::FValueRef TexClamp = Em.Saturate(CoordsValue);

@@ -25,7 +25,7 @@ public:
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest(); }
 	virtual FName GetInputName(int32 InputIndex) const override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
@@ -44,6 +44,6 @@ public:
 #if WITH_EDITOR
 protected:
 	FExpressionInput* GetEffectiveInput(class FMaterialCompiler* Compiler);
-	FExpressionInput* GetEffectiveInputMIR(MIR::FEmitter& Emitter);
+	FExpressionInput* GetEffectiveInputMIR(FMaterialEmitter& Emitter);
 #endif
 };

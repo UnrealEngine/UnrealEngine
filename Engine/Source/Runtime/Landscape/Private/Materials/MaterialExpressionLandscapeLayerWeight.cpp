@@ -7,9 +7,8 @@
 #include "EngineGlobals.h"
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialToMIR.h"
-#include "Materials/MIR/MIREmitter.h"
-#include "Materials/MIR/MIRTypes.h"
+#include "Materials/Translation/MaterialEmitter.h"
+#include "MIR/MIRTypes.h"
 #include "LandscapeUtilsPrivate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 
@@ -119,7 +118,7 @@ int32 UMaterialExpressionLandscapeLayerWeight::Compile(class FMaterialCompiler* 
 
 namespace UE::Landscape::Private {
 
-MIR::FValueRef MulAdd(MIR::FEmitter& Em, const MIR::FType& InCommonType, const MIR::FValueRef& InBaseRef, const MIR::FValueRef& InLayerRef, const MIR::FValueRef& InWeightRef)
+MIR::FValueRef MulAdd(FMaterialEmitter& Em, const MIR::FType& InCommonType, const MIR::FValueRef& InBaseRef, const MIR::FValueRef& InLayerRef, const MIR::FValueRef& InWeightRef)
 {
 	if (InCommonType.IsAnyFloat())
 	{
@@ -161,7 +160,7 @@ MIR::FValueRef MulAdd(MIR::FEmitter& Em, const MIR::FType& InCommonType, const M
 
 } // namespace UE::Landscape::Private
 
-void UMaterialExpressionLandscapeLayerWeight::Build(MIR::FEmitter& Em)
+void UMaterialExpressionLandscapeLayerWeight::Build(FMaterialEmitter& Em)
 {
 	using namespace UE::Landscape::Private;
 
@@ -170,7 +169,7 @@ void UMaterialExpressionLandscapeLayerWeight::Build(MIR::FEmitter& Em)
 	MIR::FValueRef BaseRef;
 	if ((!Base.Expression && IsResultMaterialAttributes(0, {})))
 	{
-		BaseRef = MaterialToMIR::EmitDefaultMaterialAttributes(Em);
+		BaseRef = Em.DefaultMaterialAttributes();
 	}
 	else
 	{

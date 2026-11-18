@@ -6,7 +6,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialParameters.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 #include "MaterialShared.h" // FMaterialUpdateContext
 #include "StaticParameterSet.h"
 
@@ -207,7 +207,7 @@ TOptional<bool> UMaterialExpressionMeshPartitionChannelSwitch::ResolveIsChannelU
 	return bSucceeded ? TOptional<bool>(bValue) : TOptional<bool>();
 }
 
-bool UMaterialExpressionMeshPartitionChannelSwitch::ResolveIsChannelUsed(const MIR::FEmitter& Em) const
+bool UMaterialExpressionMeshPartitionChannelSwitch::ResolveIsChannelUsed(const FMaterialEmitter& Em) const
 {
 	const FName ParameterName = GetParameterName();
 	if (const FStaticParameterSet* StaticParameters = Em.GetStaticParameterSet())
@@ -248,7 +248,7 @@ int32 UMaterialExpressionMeshPartitionChannelSwitch::Compile(FMaterialCompiler* 
 	return Result;
 }
 
-void UMaterialExpressionMeshPartitionChannelSwitch::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMeshPartitionChannelSwitch::Build(FMaterialEmitter& Em)
 {
 	if (const TCHAR* Error = GetValidationError())
 	{
@@ -332,7 +332,7 @@ FSubstrateOperator* UMaterialExpressionMeshPartitionChannelSwitch::SubstrateGene
 	{
 		bIsChannelUsed = ResolveIsChannelUsed(Compiler);
 	}
-	else if (const MIR::FEmitter* Emitter = SubstrateTranslatorData.GetCompilerNew())
+	else if (const FMaterialEmitter* Emitter = SubstrateTranslatorData.GetCompilerNew())
 	{
 		bIsChannelUsed = ResolveIsChannelUsed(*Emitter);
 	}

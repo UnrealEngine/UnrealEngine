@@ -42,8 +42,7 @@
 #include "Materials/MaterialLayerSignature.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialExpressionUtils.h"
-#include "Materials/MaterialToMIR.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 #include "Engine/TextureCube.h"
 #include "Engine/Texture2DArray.h"
 #include "Engine/TextureCubeArray.h"
@@ -9406,13 +9405,13 @@ void UMaterialExpressionStaticSwitchParameter::GatherSubstrateMaterialInfo(FSubs
  * Dispatches to the caller-supplied member functions depending on whether we are using the legacy or new translator.
  */
 template<typename T>
-static FExpressionInput* GetEffectiveInputForSubstrateTopology(T& InExpression,	FSubstrateTranslatorDataInterface& InSubstrateTranslatorData, FExpressionInput* (T::*InLegacyFn)(FMaterialCompiler*), FExpressionInput* (T::*InNewFn)(MIR::FEmitter&))
+static FExpressionInput* GetEffectiveInputForSubstrateTopology(T& InExpression,	FSubstrateTranslatorDataInterface& InSubstrateTranslatorData, FExpressionInput* (T::*InLegacyFn)(FMaterialCompiler*), FExpressionInput* (T::*InNewFn)(FMaterialEmitter&))
 {
 	if (FMaterialCompiler* Compiler = InSubstrateTranslatorData.GetCompilerLegacy())
 	{
 		return (InExpression.*InLegacyFn)(Compiler);
 	}
-	else if (MIR::FEmitter* Emitter = InSubstrateTranslatorData.GetCompilerNew())
+	else if (FMaterialEmitter* Emitter = InSubstrateTranslatorData.GetCompilerNew())
 	{
 		return (InExpression.*InNewFn)(*Emitter);
 	}
@@ -9422,7 +9421,7 @@ static FExpressionInput* GetEffectiveInputForSubstrateTopology(T& InExpression,	
 FSubstrateOperator* UMaterialExpressionStaticSwitchParameter::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
 	const bool bEffectiveDynamicBranch = SubstrateTranslatorData.GetCompilerNew()
-		? MaterialToMIR::IsStaticSwitchBranchDynamic(*SubstrateTranslatorData.GetCompilerNew(), this)
+		? SubstrateTranslatorData.GetCompilerNew()->IsStaticSwitchBranchDynamic(this)
 		: DynamicBranch != 0;
 	if (bEffectiveDynamicBranch)
 	{

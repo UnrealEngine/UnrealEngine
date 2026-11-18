@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionMod.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionMod)
 
@@ -39,7 +39,7 @@ int32 UMaterialExpressionMaterialXMod::Compile(FMaterialCompiler* Compiler, int3
 	return Compiler->Sub(X, Compiler->Mul(Y, Compiler->Floor(Compiler->Div(X, Y))));
 }
 
-void UMaterialExpressionMaterialXMod::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXMod::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef X = Em.Input(&A);
 	MIR::FValueRef Y = Em.InputDefaultFloat(&B, ConstB);

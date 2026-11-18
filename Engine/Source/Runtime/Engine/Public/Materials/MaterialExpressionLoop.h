@@ -58,7 +58,7 @@ class UMaterialExpressionLoop : public UMaterialExpression
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -71,7 +71,7 @@ class UMaterialExpressionLoop : public UMaterialExpression
 #if WITH_EDITOR
 	// Returns the iteration value of this loop, emitting it the first time it is called in the current subgraph context.
 	// Called by this loop and by its loop iterations, whichever builds first.
-	MIR::FValueRef GetIterationValue(MIR::FEmitter& Em);
+	MIR::FValueRef GetIterationValue(FMaterialEmitter& Em);
 #endif
 
 private:
@@ -99,7 +99,7 @@ class UMaterialExpressionLoopIteration : public UMaterialExpression
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest(); }
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;

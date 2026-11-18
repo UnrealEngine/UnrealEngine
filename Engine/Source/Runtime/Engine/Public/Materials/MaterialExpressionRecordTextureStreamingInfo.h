@@ -26,6 +26,6 @@ class UMaterialExpressionRecordTextureStreamingInfo : public UMaterialExpression
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Em) override;
+	virtual void Build(FMaterialEmitter& Em) override;
 #endif // WITH_EDITOR
 };

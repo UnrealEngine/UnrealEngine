@@ -71,7 +71,7 @@ public:
 	virtual bool				IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
 	virtual void 				PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual void 				PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void 				Build(MIR::FEmitter& Emitter) override;
+	virtual void 				Build(FMaterialEmitter& Emitter) override;
 	//~ End UMaterialExpression Interface
 #endif // WITH_EDITOR
 

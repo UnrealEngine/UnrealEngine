@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionSplitTopBottom.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
-#include "Materials/MaterialToMIR.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionSplitTopBottom)
 
@@ -52,14 +51,14 @@ int32 UMaterialExpressionMaterialXSplitTopBottom::Compile(FMaterialCompiler* Com
 	return Compiler->Lerp(B.Compile(Compiler), A.Compile(Compiler), AAStep);
 }
 
-void UMaterialExpressionMaterialXSplitTopBottom::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXSplitTopBottom::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef AValue = Em.Input(&A);
 	MIR::FValueRef BValue = Em.Input(&B);
 
 	MIR::FValueRef CoordsValue = Coordinates.GetTracedInput().Expression
 		? Em.Input(&Coordinates)
-		: MaterialToMIR::EmitTexCoord(Em, ConstCoordinate);
+		: Em.TexCoord(ConstCoordinate);
 	MIR::FValueRef CenterValue = Em.InputDefaultFloat(&Center, ConstCenter);
 
 	MIR::FValueRef V = Em.Swizzle(CoordsValue, MIR::FSwizzleMask(false, true, false, false));

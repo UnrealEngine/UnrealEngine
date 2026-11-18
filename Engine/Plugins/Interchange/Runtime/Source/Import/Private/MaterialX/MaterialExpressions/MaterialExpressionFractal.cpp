@@ -3,8 +3,7 @@
 #include "MaterialExpressionFractal.h"
 #include "MaterialCompiler.h"
 #include "Materials/MaterialExpressionCustom.h"
-#include "Materials/MaterialToMIR.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionFractal)
 
@@ -165,7 +164,7 @@ namespace
 	}
 }
 
-void UMaterialExpressionMaterialXFractal::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXFractal::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef PositionValue;
 	if (Position.GetTracedInput().Expression)
@@ -174,7 +173,7 @@ void UMaterialExpressionMaterialXFractal::Build(MIR::FEmitter& Em)
 	}
 	else
 	{
-		PositionValue = MaterialToMIR::EmitLocalPosition(Em, ELocalPositionOrigin::Instance, EPositionIncludedOffsets::IncludeOffsets);
+		PositionValue = Em.LocalPosition(ELocalPositionOrigin::Instance, EPositionIncludedOffsets::IncludeOffsets);
 	}
 	UE_MIR_CHECK(Em, PositionValue);
 

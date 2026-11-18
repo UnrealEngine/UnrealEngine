@@ -36,7 +36,7 @@ class UMaterialExpressionCurveAtlasRowParameter : public UMaterialExpressionScal
 	}
 
 	virtual bool IsInputConnectionRequired(int32 InputIndex) const override { return true; }
-	virtual void Build(MIR::FEmitter& Em) override;
+	virtual void Build(FMaterialEmitter& Em) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetTexturesForceMaterialRecompile(TArray<UTexture *> &Textures) const override;
 	virtual uint64 GetTexturesForceMaterialRecompileHash() const override;

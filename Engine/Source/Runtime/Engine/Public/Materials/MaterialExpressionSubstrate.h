@@ -212,7 +212,7 @@ class UMaterialExpressionSubstrateShadingModels : public UMaterialExpressionSubs
 #if WITH_EDITOR
 	virtual FExpressionInput* GetInput(int32 InputIndex) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -255,7 +255,7 @@ class UMaterialExpressionSubstrateShadingModels : public UMaterialExpressionSubs
 		const bool bHasSSS, USubsurfaceProfile* SSSProfile,
 		const class UMaterialEditorOnlyData* EditorOnlyData = nullptr /*Used to provide default values from the root node pins*/);
 
-	static MIR::FValueRef BuildCommon(MIR::FEmitter& Em, UMaterial* Material,
+	static MIR::FValueRef BuildCommon(FMaterialEmitter& Em, UMaterial* Material,
 		FExpressionInput& BaseColor, FExpressionInput& Specular, FExpressionInput& Metallic, FExpressionInput& Roughness, FExpressionInput& EmissiveColor,
 		FExpressionInput& Opacity, FExpressionInput& SubSurfaceColor, FExpressionInput& ClearCoat, FExpressionInput& ClearCoatRoughness,
 		FExpressionInput& ShadingModel, TEnumAsByte<enum EMaterialShadingModel> ShadingModelOverride,
@@ -407,7 +407,7 @@ class UMaterialExpressionSubstrateSlabBSDF : public UMaterialExpressionSubstrate
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest(); }
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
@@ -492,7 +492,7 @@ class UMaterialExpressionSubstrateSimpleClearCoatBSDF : public UMaterialExpressi
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -541,7 +541,7 @@ class UMaterialExpressionSubstrateVolumetricFogCloudBSDF : public UMaterialExpre
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -565,7 +565,7 @@ class UMaterialExpressionSubstrateVolumetricFogCloudBSDF : public UMaterialExpre
 		bool bEmissiveOnly,
 		const class UMaterialEditorOnlyData* EditorOnlyData = nullptr /*Used to provide default values from the root node pins*/);
 
-	static MIR::FValueRef BuildCommon(MIR::FEmitter& Em,
+	static MIR::FValueRef BuildCommon(FMaterialEmitter& Em,
 		FExpressionInput& Albedo, FExpressionInput& Extinction, FExpressionInput& EmissiveColor, FExpressionInput& AmbientOcclusion,
 		bool bEmissiveOnly,
 		const class UMaterialEditorOnlyData* EditorOnlyData = nullptr /*Used to provide default values from the root node pins*/);
@@ -599,7 +599,7 @@ class UMaterialExpressionSubstrateUnlitBSDF : public UMaterialExpressionSubstrat
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -660,7 +660,7 @@ class UMaterialExpressionSubstrateHairBSDF : public UMaterialExpressionSubstrate
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -731,7 +731,7 @@ class UMaterialExpressionSubstrateEyeBSDF : public UMaterialExpressionSubstrateB
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -816,7 +816,7 @@ class UMaterialExpressionSubstrateSingleLayerWaterBSDF : public UMaterialExpress
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -841,7 +841,7 @@ class UMaterialExpressionSubstrateLightFunction : public UMaterialExpressionSubs
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -860,7 +860,7 @@ class UMaterialExpressionSubstrateLightFunction : public UMaterialExpressionSubs
 		FExpressionInput& Color,
 		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 
-	static MIR::FValueRef BuildCommon(MIR::FEmitter& Em,
+	static MIR::FValueRef BuildCommon(FMaterialEmitter& Em,
 		FExpressionInput& Color,
 		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 #endif
@@ -935,7 +935,7 @@ class UMaterialExpressionSubstrateToonBSDF : public UMaterialExpressionSubstrate
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -1021,7 +1021,7 @@ class UMaterialExpressionSubstrateVolumetric6AxisBSDF : public UMaterialExpressi
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -1052,7 +1052,7 @@ class UMaterialExpressionSubstratePostProcess : public UMaterialExpressionSubstr
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -1071,7 +1071,7 @@ class UMaterialExpressionSubstratePostProcess : public UMaterialExpressionSubstr
 		FExpressionInput& Color, FExpressionInput& Opacity,
 		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 
-	static MIR::FValueRef BuildCommon(MIR::FEmitter& Em,
+	static MIR::FValueRef BuildCommon(FMaterialEmitter& Em,
 		FExpressionInput& Color, FExpressionInput& Opacity,
 		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 #endif
@@ -1098,7 +1098,7 @@ class UMaterialExpressionSubstrateUI : public UMaterialExpressionSubstrateBSDF
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -1117,7 +1117,7 @@ class UMaterialExpressionSubstrateUI : public UMaterialExpressionSubstrateBSDF
 		FExpressionInput& Color, FExpressionInput& Opacity,
 		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 
-	static MIR::FValueRef BuildCommon(MIR::FEmitter& Em,
+	static MIR::FValueRef BuildCommon(FMaterialEmitter& Em,
 		FExpressionInput& Color, FExpressionInput& Opacity,
 		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 #endif
@@ -1144,7 +1144,7 @@ class UMaterialExpressionSubstrateConvertToDecal : public UMaterialExpressionSub
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest(); }
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
@@ -1199,7 +1199,7 @@ class UMaterialExpressionSubstrateConvertMaterialAttributes : public UMaterialEx
 #if WITH_EDITOR
 	virtual FExpressionInput* GetInput(int32 InputIndex) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	ENGINE_API static int32 CompileDefaultSlab(class FMaterialCompiler* Compiler, int32 EmissiveOverride);
 	ENGINE_API static int32 CompileDefaultSlab(class FMaterialCompiler* Compiler, FVector3f EmissiveOverride = FVector3f::Zero());
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
@@ -1232,7 +1232,7 @@ class UMaterialExpressionSubstrateConvertMaterialAttributes : public UMaterialEx
 		FExpressionInput& ClearCoatNormal, FExpressionInput& CustomTangent);
 
 	// Synthesize a Substrate slab from a MaterialAttributes aggregate value, mirroring UMaterialExpressionSubstrateShadingModels::BuildCommon.
-	static MIR::FValueRef BuildCommon(MIR::FEmitter& Em, UMaterial* Material,
+	static MIR::FValueRef BuildCommon(FMaterialEmitter& Em, UMaterial* Material,
 		MIR::FValueRef MaterialAttributesValue, TEnumAsByte<enum EMaterialShadingModel> ShadingModelOverride,
 		FExpressionInput& WaterScatteringCoefficients, FExpressionInput& WaterAbsorptionCoefficients, FExpressionInput& WaterPhaseG, FExpressionInput& ColorScaleBehindWater,
 		const bool bHasSSS, USubsurfaceProfile* SSSProfile);
@@ -1277,7 +1277,7 @@ class UMaterialExpressionSubstrateHorizontalMixing : public UMaterialExpressionS
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest(); }
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
@@ -1322,7 +1322,7 @@ class UMaterialExpressionSubstrateVerticalLayering : public UMaterialExpressionS
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest(); }
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
@@ -1361,7 +1361,7 @@ class UMaterialExpressionSubstrateAdd : public UMaterialExpressionSubstrateBSDF
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest(); }
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
@@ -1393,7 +1393,7 @@ class UMaterialExpressionSubstrateWeight : public UMaterialExpressionSubstrateBS
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest(); }
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
@@ -1443,7 +1443,7 @@ class UMaterialExpressionSubstrateSelect : public UMaterialExpressionSubstrateBS
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest(); }
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
@@ -1487,7 +1487,7 @@ class UMaterialExpressionSubstrateTransmittanceToMFP : public UMaterialExpressio
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -1523,7 +1523,7 @@ class UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0 : public UMaterialE
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -1553,7 +1553,7 @@ class UMaterialExpressionSubstrateHazinessToSecondaryRoughness : public UMateria
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -1601,7 +1601,7 @@ class UMaterialExpressionSubstrateThinFilm : public UMaterialExpressionSubstrate
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
@@ -1639,7 +1639,7 @@ class UMaterialExpressionSubstrateToonProfileParameter : public UMaterialExpress
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
@@ -1714,7 +1714,7 @@ class UMaterialExpressionSubstrateSelectToonProfile : public UMaterialExpression
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;

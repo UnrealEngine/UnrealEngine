@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionDodge.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionDodge)
 
@@ -50,7 +50,7 @@ int32 UMaterialExpressionMaterialXDodge::Compile(FMaterialCompiler* Compiler, in
 	return Compiler->If(Compiler->Abs(Sub), Zero, Result, Result, Zero, Compiler->Constant(0.00001f));
 }
 
-void UMaterialExpressionMaterialXDodge::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXDodge::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef AValue = Em.Input(&A);
 	MIR::FValueRef BValue = Em.Input(&B);

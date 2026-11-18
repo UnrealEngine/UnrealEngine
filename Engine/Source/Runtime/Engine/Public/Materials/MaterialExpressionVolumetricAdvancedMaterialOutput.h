@@ -94,7 +94,7 @@ class UMaterialExpressionVolumetricAdvancedMaterialOutput : public UMaterialExpr
 public:
 #if WITH_EDITOR
 	//~ Begin UMaterialExpression Interface
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	//~ End UMaterialExpression Interface
@@ -122,7 +122,7 @@ public:
 	virtual int32 GetNumOutputs() const override { return 0; }
 
 #if WITH_EDITOR
-	virtual void Build(MIR::FEmitter& Emitter) override {}
+	virtual void Build(FMaterialEmitter& Emitter) override {}
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override { return INDEX_NONE; }
 #endif
 

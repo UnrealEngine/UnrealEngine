@@ -4,9 +4,9 @@
 
 #include "SubstrateTranslatorCommon.h"
 #include "HLSLMaterialTranslator.h"
-#include "Materials/MaterialToMIR.h"
-#include "Materials/MIR/MIREmitter.h"
-#include "Materials/MIR/MIRModule.h"
+#include "Materials/Translation/MaterialEmitter.h"
+#include "Materials/Translation/MaterialModuleData.h"
+#include "MIR/MIRModule.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
 #include "Materials/MaterialExpressionTangentOutput.h"
@@ -17,11 +17,6 @@
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
 
 #include <functional>
-
-namespace MIR
-{
-	FSubstrateRegisteredSharedLocalBasis RegisterSubstrateSharedLocalBasis(Substrate::FSubstrateTranslatorData* SubstrateTranslatorData, FValueRef* NormalArg, FValueRef* TangentArg);
-}
 
 namespace Substrate
 {
@@ -107,7 +102,7 @@ const TCHAR* GetSubstrateOperatorStr(int32 OperatorType)
 void FSubstrateCompilationContext::SubstrateEvaluateSharedLocalBases(
 	uint8& OutRequestedSharedLocalBasesCount,
 	FSubstrateDefines* OutSubstrateDefines,
-	MIR::FEmitter* Em)
+	FMaterialEmitter* Em)
 {
 	/*
 	* The final output code/workflow for shared tangent basis should look like
@@ -187,7 +182,7 @@ void FSubstrateCompilationContext::SubstrateEvaluateSharedLocalBases(
 
 			SubstrateSharedNormalParamName += ParameterSharedLocalBasesName;
 			SubstrateSharedNormalParamName.AppendInt(FinalSharedLocalBasisIndex);
-			Em->SetCustomOutputs(SubstrateSharedNormalParamName, { &SubstrateSharedLocalBasesInfo.NormalArg, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+			Em->SetCustomOutputs(SubstrateSharedNormalParamName, { &SubstrateSharedLocalBasesInfo.NormalArg, 1 }, EMaterialOutputFrequency::PerPixel);
 			SubstrateSharedNormalParamCode = FString::Printf(TEXT("Parameters.%s0"), *SubstrateSharedNormalParamName);
 
 			if (SubstrateSharedLocalBasesInfo.TangentArg.IsValid())
@@ -196,7 +191,7 @@ void FSubstrateCompilationContext::SubstrateEvaluateSharedLocalBases(
 
 				SubstrateSharedTangentParamName += ParameterSharedLocalBasesName;
 				SubstrateSharedTangentParamName.AppendInt(FinalSharedLocalBasisIndex);
-				Em->SetCustomOutputs(SubstrateSharedTangentParamName, { &SubstrateSharedLocalBasesInfo.TangentArg, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+				Em->SetCustomOutputs(SubstrateSharedTangentParamName, { &SubstrateSharedLocalBasesInfo.TangentArg, 1 }, EMaterialOutputFrequency::PerPixel);
 				SubstrateSharedTangentParamCode = FString::Printf(TEXT("Parameters.%s0"), *SubstrateSharedTangentParamName);
 			}
 
@@ -1547,7 +1542,7 @@ void FSubstrateTranslatorData::Initialize(
 	UMaterialInterface* InMaterialInterface,
 	FMaterialCompilationOutput& InMaterialCompilationOutput,
 	FMaterialCompiler* InCompilerLegacy,
-	MIR::FEmitter* InCompilerNew,
+	FMaterialEmitter* InCompilerNew,
 	MIR::FModule* InCompilerNewModule)
 {
 	check(!!InCompilerLegacy != !!InCompilerNew); // XOR
@@ -1604,7 +1599,7 @@ EShaderPlatform FSubstrateTranslatorData::GetShaderPlatform()
 		return CompilerLegacy->GetShaderPlatform();
 	}
 	check(CompilerNewModule);
-	return CompilerNewModule->GetShaderPlatform();
+	return FMaterialModuleData::Get(*CompilerNewModule).ShaderPlatform;
 }
 
 void FSubstrateTranslatorData::ClearMIREmitter()
@@ -2246,7 +2241,7 @@ void FSubstrateTranslatorData::GeneratePixelNormalInitializerHLSLCode(FString& O
 	{
 		if (bMaterialUsesRootNodeToSubstrateHiddenConversion)
 		{
-			// See bMaterialUsesRootNodeToSubstrateHiddenConversion from MaterialIRModuleBuilder as to why we do that.
+			// See bMaterialUsesRootNodeToSubstrateHiddenConversion from MaterialTranslator_MIR.cpp as to why we do that.
 			OutHLSLCode += FString::Printf(TEXT("\t#if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 1\n"));
 			OutHLSLCode += FString::Printf(TEXT("\tParameters.SharedLocalBasesFullySimplified = Parameters.SharedLocalBases;\n"));
 			OutHLSLCode += FString::Printf(TEXT("\tParameters.SubstrateTreeFullySimplified = Parameters.SubstrateTree;\n"));
@@ -2554,8 +2549,8 @@ FSubstrateOperator& FSubstrateTranslatorData::SubstrateGetDefaultBSDFOperator(FG
 	else
 	{
 		check(CompilerNew);
-		MIR::FValueRef NormalArg = MaterialToMIR::EmitVertexNormal(*CompilerNew);
-		NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(this, &NormalArg, nullptr);
+		MIR::FValueRef NormalArg = CompilerNew->VertexNormal();
+		NewRegisteredSharedLocalBasis = CompilerNew->RegisterSubstrateSharedLocalBasis(&NormalArg, nullptr);
 	}
 
 	FSubstrateOperator& SlabOperator = SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTreeStackGetPathUniqueId(), MaterialExpressionGuid, Parent, SubstrateTreeStackGetParentPathUniqueId());
@@ -2686,7 +2681,7 @@ class FMaterialCompiler* FSubstrateTranslatorData::GetCompilerLegacy()
 	return CompilerLegacy;
 }
 
-class MIR::FEmitter* FSubstrateTranslatorData::GetCompilerNew()
+class FMaterialEmitter* FSubstrateTranslatorData::GetCompilerNew()
 {
 	return CompilerNew;
 }

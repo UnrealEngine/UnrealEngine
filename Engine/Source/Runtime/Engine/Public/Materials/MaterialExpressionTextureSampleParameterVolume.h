@@ -17,7 +17,7 @@ class UMaterialExpressionTextureSampleParameterVolume : public UMaterialExpressi
 #if WITH_EDITOR
 	//~ Begin UMaterialExpression Interface
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
-	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	//~ End UMaterialExpression Interface
 

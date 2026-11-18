@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionRampLeftRight.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
-#include "Materials/MaterialToMIR.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionRampLeftRight)
 
@@ -44,14 +43,14 @@ int32 UMaterialExpressionMaterialXRampLeftRight::Compile(FMaterialCompiler* Comp
 	return Compiler->Lerp(A.Compile(Compiler), B.Compile(Compiler), Compiler->Saturate(Compiler->ComponentMask(CoordinateIndex, true, false, false, false)));
 }
 
-void UMaterialExpressionMaterialXRampLeftRight::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXRampLeftRight::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef AValue = Em.Input(&A);
 	MIR::FValueRef BValue = Em.Input(&B);
 
 	MIR::FValueRef CoordsValue = Coordinates.GetTracedInput().Expression
 		? Em.Input(&Coordinates)
-		: MaterialToMIR::EmitTexCoord(Em, ConstCoordinate);
+		: Em.TexCoord(ConstCoordinate);
 
 	MIR::FValueRef U = Em.Swizzle(CoordsValue, MIR::FSwizzleMask(true, false, false, false));
 	Em.Output(0, Em.Lerp(AValue, BValue, Em.Saturate(U)));

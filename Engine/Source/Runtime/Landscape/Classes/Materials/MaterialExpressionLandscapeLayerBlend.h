@@ -110,7 +110,7 @@ class UMaterialExpressionLandscapeLayerBlend : public UMaterialExpression
 	virtual EMaterialValueType GetOutputValueType(int32 InputIndex) override { return MCT_Unknown; }
 	LANDSCAPE_API virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
 	LANDSCAPE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	LANDSCAPE_API virtual void Build(MIR::FEmitter& Emitter) override;
+	LANDSCAPE_API virtual void Build(FMaterialEmitter& Emitter) override;
 	LANDSCAPE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
 	LANDSCAPE_API virtual TArrayView<FExpressionInput*> GetInputsView() override;

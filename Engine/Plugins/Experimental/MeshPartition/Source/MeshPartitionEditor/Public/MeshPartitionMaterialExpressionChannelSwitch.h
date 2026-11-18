@@ -71,7 +71,7 @@ public:
 	virtual FGuid& GetParameterExpressionId() override { return ExpressionGUID; }
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void Build(MIR::FEmitter& Em) override;
+	virtual void Build(FMaterialEmitter& Em) override;
 	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest(); }
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual bool MatchesSearchQuery(const TCHAR* SearchQuery) override;
@@ -96,7 +96,7 @@ private:
 
 	// Static value of the switch in the permutation being compiled. Unset on failure (error already reported to the compiler).
 	TOptional<bool> ResolveIsChannelUsed(FMaterialCompiler* Compiler) const;
-	bool ResolveIsChannelUsed(const MIR::FEmitter& Em) const;
+	bool ResolveIsChannelUsed(const FMaterialEmitter& Em) const;
 
 	FExpressionInput& GetSelectedInput(bool bIsChannelUsed) { return bIsChannelUsed ? ChannelUsed : ChannelNotUsed; }
 #endif

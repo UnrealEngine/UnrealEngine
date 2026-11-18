@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionDisjointOver.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionDisjointOver)
 
@@ -62,7 +62,7 @@ int32 UMaterialExpressionMaterialXDisjointOver::Compile(FMaterialCompiler* Compi
 	return Compiler->Lerp(IndexB, IndexAppend, IndexAlpha);
 }
 
-void UMaterialExpressionMaterialXDisjointOver::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXDisjointOver::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef AValue = Em.Input(&A);
 	MIR::FValueRef BValue = Em.Input(&B);

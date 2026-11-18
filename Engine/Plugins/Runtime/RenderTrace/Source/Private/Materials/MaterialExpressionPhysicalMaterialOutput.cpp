@@ -5,7 +5,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionPhysicalMaterialOutput)
@@ -115,7 +115,7 @@ int32 UMaterialExpressionPhysicalMaterialOutput::Compile(class FMaterialCompiler
 	return INDEX_NONE;
 }
 
-void UMaterialExpressionPhysicalMaterialOutput::Build(MIR::FEmitter& Em)
+void UMaterialExpressionPhysicalMaterialOutput::Build(FMaterialEmitter& Em)
 {
 	TArray<MIR::FValueRef, TInlineAllocator<16>> OutputValues;
 	OutputValues.Reserve(Inputs.Num());
@@ -125,7 +125,7 @@ void UMaterialExpressionPhysicalMaterialOutput::Build(MIR::FEmitter& Em)
 	if (Inputs.Num() > 16)
 	{
 		OutputValues.Add(Em.Error(TEXTVIEW("PhysicalMaterialSampler.usf only supports 16 inputs.")));
-		Em.SetCustomOutputs(TEXTVIEW("RenderTracePhysicalMaterial"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
+		Em.SetCustomOutputs(TEXTVIEW("RenderTracePhysicalMaterial"), OutputValues, EMaterialOutputFrequency::PerPixel);
 		return;
 	}
 
@@ -147,7 +147,7 @@ void UMaterialExpressionPhysicalMaterialOutput::Build(MIR::FEmitter& Em)
 		OutputValues.Add(Em.CastToFloat(Em.Input(&Slot.Input), 1));
 	}
 
-	Em.SetCustomOutputs(TEXTVIEW("RenderTracePhysicalMaterial"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
+	Em.SetCustomOutputs(TEXTVIEW("RenderTracePhysicalMaterial"), OutputValues, EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionPhysicalMaterialOutput::PostLoad()

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionOverlay.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionOverlay)
 
@@ -61,7 +61,7 @@ int32 UMaterialExpressionMaterialXOverlay::Compile(FMaterialCompiler* Compiler, 
 	return Compiler->Lerp(IndexB, Overlay, IndexAlpha);
 }
 
-void UMaterialExpressionMaterialXOverlay::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXOverlay::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef AValue = Em.Input(&A);
 	MIR::FValueRef BValue = Em.Input(&B);

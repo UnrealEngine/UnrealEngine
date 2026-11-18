@@ -54,7 +54,7 @@ class UMaterialExpressionLandscapePhysicalMaterialOutput : public UMaterialExpre
 	LANDSCAPE_API virtual FName GetInputName(int32 InputIndex) const override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override { return MCT_Float; }
 	LANDSCAPE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	LANDSCAPE_API virtual void Build(MIR::FEmitter& Em) override;
+	LANDSCAPE_API virtual void Build(FMaterialEmitter& Em) override;
 	//~ End UMaterialExpression Interface
 #endif
 

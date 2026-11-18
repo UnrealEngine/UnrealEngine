@@ -47,7 +47,7 @@ class UMaterialExpressionLandscapeGrassOutput : public UMaterialExpressionCustom
 
 #if WITH_EDITOR
 	LANDSCAPE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	LANDSCAPE_API virtual void Build(MIR::FEmitter& Em) override;
+	LANDSCAPE_API virtual void Build(FMaterialEmitter& Em) override;
 	LANDSCAPE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
 	LANDSCAPE_API virtual TArrayView<FExpressionInput*> GetInputsView() override;

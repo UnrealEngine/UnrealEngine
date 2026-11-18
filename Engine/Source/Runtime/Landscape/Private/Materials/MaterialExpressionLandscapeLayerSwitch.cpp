@@ -8,8 +8,8 @@
 #include "LandscapeUtilsPrivate.h"
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
-#include "Materials/MIR/MIREmitter.h"
-#include "Materials/MIR/MIRTypes.h"
+#include "Materials/Translation/MaterialEmitter.h"
+#include "MIR/MIRTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapeLayerSwitch)
 
@@ -86,7 +86,7 @@ int32 UMaterialExpressionLandscapeLayerSwitch::Compile(class FMaterialCompiler* 
 	return ReturnCode;
 }
 
-void UMaterialExpressionLandscapeLayerSwitch::Build(MIR::FEmitter& Em)
+void UMaterialExpressionLandscapeLayerSwitch::Build(FMaterialEmitter& Em)
 {
 	const bool bTextureArrayEnabled = UE::Landscape::Private::UseWeightmapTextureArray(Em.GetShaderPlatform());
 	const MIR::FValueRef DefaultWeightRef = PreviewUsed ? Em.ConstantOne(MIR::EScalarKind::Float) : MIR::FValueRef{};

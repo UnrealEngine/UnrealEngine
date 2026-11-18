@@ -9,10 +9,9 @@
 #include "LandscapeUtilsPrivate.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
-#include "Materials/MaterialToMIR.h"
+#include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/MaterialExpressionShadingModel.h"
-#include "Materials/MIR/MIREmitter.h"
-#include "Materials/MIR/MIRTypes.h"
+#include "MIR/MIRTypes.h"
 #include "UObject/ObjectSaveContext.h"
 
 #if WITH_EDITOR
@@ -551,7 +550,7 @@ namespace UE::Landscape::Private
 
 // Returns the common type between the two types, allowing only what the legacy material translator allows : identical types, or scalar promotion (the scalar is replicated to the other type's number of
 //  components). A narrower vector is never widened to a larger one, because FEmitter::Cast would silently zero the extra components, which would then be blended in as if they had been authored :
-MIR::FType TryGetPromotedCommonType(MIR::FEmitter& Em, const MIR::FType& InTypeA, const MIR::FType& InTypeB)
+MIR::FType TryGetPromotedCommonType(FMaterialEmitter& Em, const MIR::FType& InTypeA, const MIR::FType& InTypeB)
 {
 	if (InTypeA == InTypeB)
 	{
@@ -567,7 +566,7 @@ MIR::FType TryGetPromotedCommonType(MIR::FEmitter& Em, const MIR::FType& InTypeA
 }
 
 MIR::FValueRef BlendMany(
-	MIR::FEmitter& Em, 
+	FMaterialEmitter& Em, 
 	const bool bInUseLegacyBehavior,
 	const MIR::FType& InCommonType,
 	const TArrayView<MIR::FValueRef>& InLayerWeightRefs, 
@@ -653,7 +652,7 @@ MIR::FValueRef BlendMany(
 	else if (const MIR::FAggregate* MaterialAggregate = InCommonType.AsAggregate())
 	{
 		// In the legacy behavior, material attributes were blended against a zero base instead of against each attribute's default value
-		const bool bIsMaterialAttributes = (MaterialAggregate == MaterialToMIR::GetMaterialAttributesAggregate(Em));
+		const bool bIsMaterialAttributes = (MaterialAggregate == Em.GetMaterialAttributesAggregate());
 		const MIR::FValueRef DefaultAggregate = Em.Aggregate(MaterialAggregate);
 
 		// Arguments are aggregates, so recursively blend each attribute pair.
@@ -701,7 +700,7 @@ MIR::FValueRef BlendMany(
 
 } // namespace UE::Landscape::Private
 
-void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
+void UMaterialExpressionLandscapeLayerBlend::Build(FMaterialEmitter& Em)
 {
 	const bool bUseLegacyBehavior = UseLegacyBlendBehavior();
 	bool bNeedsRenormalizeInLegacyBehavior = false;
@@ -780,7 +779,7 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 				bNeedsRenormalizeInLegacyBehavior = true;
 
 				// Height input
-				const MIR::FValueRef HeightRef = MaterialToMIR::CompileWithDefaultFloat(Em, &Layer.HeightInput, Layer.ConstHeightInput);
+				const MIR::FValueRef HeightRef = Em.CompileWithDefaultFloat(&Layer.HeightInput, Layer.ConstHeightInput);
 				FinalLayerWeightRef = Em.Clamp(
 					Em.Add(Em.Lerp(Em.ConstantFloat(-1.0f), Em.ConstantFloat(1.0f), TerrainLayerWeightRef), HeightRef),
 					Em.ConstantFloat(0.0001f), Em.ConstantFloat(1.0f));
@@ -843,7 +842,7 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 		{
 			// Every layer input may have been skipped for having no value, so take the type from the graph like legacy.
 			DefaultValueRef = IsResultMaterialAttributes(0, {})
-				? MaterialToMIR::EmitDefaultMaterialAttributes(Em)
+				? Em.DefaultMaterialAttributes()
 				: Em.ConstantZero(MIR::EScalarKind::Float);
 		}
 		else if (CommonType.IsAnyFloat())
@@ -868,7 +867,7 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 				// In the legacy behavior, zero out the attributes that have a meaningful zero, leaving the others (shading model, substrate) to their default value.
 				if (bUseLegacyBehavior)
 				{
-					const bool bIsMaterialAttributes = (MaterialAggregate == MaterialToMIR::GetMaterialAttributesAggregate(Em));
+					const bool bIsMaterialAttributes = (MaterialAggregate == Em.GetMaterialAttributesAggregate());
 					MIR::TTemporaryArray<MIR::FValueRef> AttributeValues{ MaterialAggregate->Attributes.Num() };
 					for (int32 MaterialAggregateIndex = 0; MaterialAggregateIndex < MaterialAggregate->Attributes.Num(); ++MaterialAggregateIndex)
 					{

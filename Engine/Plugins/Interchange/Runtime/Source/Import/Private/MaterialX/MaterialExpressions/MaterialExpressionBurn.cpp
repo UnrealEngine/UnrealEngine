@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionBurn.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionBurn)
 
@@ -52,7 +52,7 @@ int32 UMaterialExpressionMaterialXBurn::Compile(FMaterialCompiler* Compiler, int
 	return Compiler->Lerp(IndexB, Burn, IndexAlpha);
 }
 
-void UMaterialExpressionMaterialXBurn::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXBurn::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef AValue = Em.Input(&A);
 	MIR::FValueRef BValue = Em.Input(&B);

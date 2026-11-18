@@ -87,9 +87,9 @@
 #include "ProfilingDebugging/CookStats.h"
 #include "Engine/NeuralProfile.h"
 
-#include "MaterialTranslator.h"
-#include "MaterialTranslatorDDC.h"
-#include "Materials/MIR/MIRModule.h"
+#include "Materials/Translation/MaterialTranslator.h"
+#include "Materials/Translation/MaterialTranslatorDDC.h"
+#include "MIR/MIRModule.h"
 #include "Materials/MaterialInsights.h"
 #include "Materials/MaterialExpressionCustom.h"
 

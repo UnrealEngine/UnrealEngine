@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionMask.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionMask)
 
@@ -48,7 +48,7 @@ int32 UMaterialExpressionMaterialXMask::Compile(FMaterialCompiler* Compiler, int
 	return Compiler->Lerp(IndexB, Mask, IndexAlpha);
 }
 
-void UMaterialExpressionMaterialXMask::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXMask::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef AValue = Em.Input(&A);
 	MIR::FValueRef BValue = Em.Input(&B);

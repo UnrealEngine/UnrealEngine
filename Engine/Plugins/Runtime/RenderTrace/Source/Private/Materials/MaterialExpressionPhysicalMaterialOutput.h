@@ -58,7 +58,7 @@ class UMaterialExpressionPhysicalMaterialOutput : public UMaterialExpressionCust
 	UE_API virtual FName GetInputName(int32 InputIndex) const override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override { return MCT_Float; }
 	UE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	UE_API virtual void Build(MIR::FEmitter& Emitter) override;
+	UE_API virtual void Build(FMaterialEmitter& Emitter) override;
 	//~ End UMaterialExpression Interface
 #endif
 

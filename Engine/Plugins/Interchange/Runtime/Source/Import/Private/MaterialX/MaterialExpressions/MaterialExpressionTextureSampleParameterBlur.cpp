@@ -8,10 +8,9 @@
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionMultiply.h"
-#include "Materials/MaterialToMIR.h"
+#include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionUtils.h"
-#include "Materials/MIR/MIREmitter.h"
 #include "MaterialCompiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionTextureSampleParameterBlur)
@@ -188,7 +187,7 @@ int32 UMaterialExpressionMaterialXTextureSampleParameterBlur::Compile(FMaterialC
 	return IndexResult;
 }
 
-void UMaterialExpressionMaterialXTextureSampleParameterBlur::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXTextureSampleParameterBlur::Build(FMaterialEmitter& Em)
 {
 	if (KernelSize == EMAterialXTextureSampleBlurKernel::Kernel1)
 	{
@@ -215,12 +214,12 @@ void UMaterialExpressionMaterialXTextureSampleParameterBlur::Build(MIR::FEmitter
 	}
 	UTexture* SafeTexture = ParameterMetadata.Value.Texture ? ParameterMetadata.Value.Texture : Texture.Get();
 	const FName ParamName = GetParameterName();
-	MIR::FValueRef TextureValue = MaterialToMIR::EmitTextureUniform(Em, ParamName, SafeTexture, SamplerType);
+	MIR::FValueRef TextureValue = Em.TextureUniform(ParamName, SafeTexture, SamplerType);
 	UE_MIR_CHECK(Em, TextureValue);
 
 	MIR::FValueRef Coords = Coordinates.GetTracedInput().Expression
 		? Em.Input(&Coordinates)
-		: MaterialToMIR::EmitTexCoord(Em, ConstCoordinate);
+		: Em.TexCoord(ConstCoordinate);
 
 	// Compute per-axis filter-aware sample size from screen-space derivatives.
 	MIR::FValueRef Half = Em.ConstantFloat(0.5f);
@@ -261,7 +260,7 @@ void UMaterialExpressionMaterialXTextureSampleParameterBlur::Build(MIR::FEmitter
 		{
 			MIR::FValueRef Offset = Em.Multiply(SampleSize, Em.ConstantFloat2({ float(Col), float(Row) }));
 			MIR::FValueRef SampleUV = Em.Add(Offset, Coords);
-			MIR::FValueRef Sample = MaterialToMIR::EmitTextureSample(Em, TextureValue, SampleUV, AutomaticViewMipBias != 0, SampleAttributes);
+			MIR::FValueRef Sample = Em.TextureSample(TextureValue, SampleUV, AutomaticViewMipBias != 0, SampleAttributes);
 			Result = Em.Add(Result, Em.Multiply(Em.ConstantFloat(Kernel[KernelIndex++]), Sample));
 		}
 	}

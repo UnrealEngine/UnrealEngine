@@ -8,8 +8,8 @@
 #include "LandscapeUtilsPrivate.h"
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
-#include "Materials/MIR/MIREmitter.h"
-#include "Materials/MIR/MIRTypes.h"
+#include "Materials/Translation/MaterialEmitter.h"
+#include "MIR/MIRTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapeLayerSample)
 
@@ -54,7 +54,7 @@ int32 UMaterialExpressionLandscapeLayerSample::Compile(class FMaterialCompiler* 
 	}
 }
 
-void UMaterialExpressionLandscapeLayerSample::Build(MIR::FEmitter& Em)
+void UMaterialExpressionLandscapeLayerSample::Build(FMaterialEmitter& Em)
 {
 	const bool bTextureArrayEnabled = UE::Landscape::Private::UseWeightmapTextureArray(Em.GetShaderPlatform());
 

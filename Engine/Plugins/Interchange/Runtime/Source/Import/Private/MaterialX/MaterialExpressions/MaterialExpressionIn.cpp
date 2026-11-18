@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionIn.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionIn)
 
@@ -48,7 +48,7 @@ int32 UMaterialExpressionMaterialXIn::Compile(FMaterialCompiler* Compiler, int32
 	return Compiler->Lerp(IndexB, IndexIn, IndexAlpha);
 }
 
-void UMaterialExpressionMaterialXIn::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXIn::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef AValue = Em.Input(&A);
 	MIR::FValueRef BValue = Em.Input(&B);

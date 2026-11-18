@@ -1,0 +1,167 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+#include "Containers/UnrealString.h"
+#include "MaterialShared.h"
+#include "MIR/MIREmitter.h"
+#include "MIR/MIRExtern.h"
+#include "MIR/MIRModule.h"
+#include "MIR/MIRTypes.h"
+#include "RHIShaderPlatform.h"
+#include "Templates/Function.h"
+
+class UMaterialInterface;
+
+// Helpers shared by the tests of the MIR core.
+namespace UE::MIRTests
+{
+	// A dynamic float2 input with analytical derivatives, like a texture coordinate, so the values derived from it are
+	// neither constant nor uniform.
+	struct FTestInputExtern
+	{
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name = TEXT("TestInput"),
+				.Type = MIR::FType::MakeFloatVector(2),
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::Pure,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			Printer << TEXT("TestInput") << MIR::ExternTag_DD << TEXT("()");
+		}
+	};
+
+	// A core emitter following the compatibility or the standard semantics, which outputs values from one entry point
+	// per stage.
+	struct FTestEmitter : MIR::FEmitter
+	{
+		FTestEmitter(MIR::FModule& InModule, bool bInCompatibilityMode);
+
+		// Returns the input FTestInputExtern emits.
+		MIR::FValueRef TestInput() { return Extern<FTestInputExtern>({}); }
+
+		// Outputs each value as "<Name><Index>" from the entry point of the given stage, skipping null ones.
+		void Outputs(FStringView Name, TConstArrayView<MIR::FValueRef> Values, MIR::EStage Stage = MIR::Stage_Pixel);
+
+		// Returns the entry point of the given stage, adding it on first use.
+		int32 GetStageEntryPoint(MIR::EStage Stage);
+
+	private:
+		int32 StageEntryPoints[MIR::NumStages];
+	};
+
+	// A module built with FTestEmitter and analyzed with no frontend bound.
+	struct FTestModule
+	{
+		explicit FTestModule(EShaderPlatform InShaderPlatform = GMaxRHIShaderPlatform)
+			: ShaderPlatform(InShaderPlatform)
+		{
+		}
+
+		UE_NONCOPYABLE(FTestModule);
+
+		// The shader platform the module is analyzed for.
+		const EShaderPlatform ShaderPlatform;
+
+		// Optional settings, read by Build. The analysis resolves the textures uniforms refer to through MaterialInterface,
+		// which must reference them.
+		UMaterialInterface* MaterialInterface = nullptr;
+		bool bDefaultParametersHalf = false;
+
+		MIR::FModule Module;
+		FUniformExpressionSet UniformExpressionSet;
+
+		// The messages of the errors the module reported.
+		TArray<FString> Errors;
+
+		// Builds the module with BuildFunction, then analyzes it unless building reported an error. Returns whether both
+		// succeeded, Errors is never empty otherwise.
+		bool Build(bool bCompatibilityMode, TFunctionRef<void(FTestEmitter&)> BuildFunction);
+
+		// Builds, reporting a failure as a test error.
+		bool BuildOrError(FAutomationTestBase& Test, bool bCompatibilityMode, TFunctionRef<void(FTestEmitter&)> BuildFunction);
+
+		// Returns whether an error contains Text.
+		bool HasError(const TCHAR* Text) const;
+
+		// Returns the debug dump of the module, see MIR::DebugDumpIR.
+		FString Dump() const;
+	};
+
+	// Returns the number of occurrences of Needle in Text.
+	int32 CountOccurrences(const FString& Text, const FString& Needle);
+
+	// Returns whether each of Parts is found in Text after the previous one.
+	bool ContainsInOrder(const FString& Text, TConstArrayView<const TCHAR*> Parts);
+
+	// Returns the number of matches of the regular expression Pattern in Text.
+	int32 CountMatches(const FString& Text, const TCHAR* Pattern);
+
+	// Checks that a property of a module dump holds, logging the dump otherwise. Returns whether it holds.
+	bool TestDump(FAutomationTestBase& Test, const TCHAR* What, bool bHolds, const FString& Dump);
+
+	inline MIR::FType Float(int32 NumComponents)
+	{
+		return MIR::FType::MakeFloatVector(NumComponents);
+	}
+
+	// A side effect emitting no code.
+	struct FTupleTestEffectExtern
+	{
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name = TEXT("TupleTestEffect"),
+				.Type = MIR::FType::MakeVoid(),
+				.Flags = MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+		}
+	};
+
+	// An aggregate the tests hold in tuples, with a float3 Color and a float Weight.
+	inline const MIR::FAggregate* GetTestAggregate()
+	{
+		static MIR::FAggregateAttribute Attributes[] = {
+			{ .Name = FName("Color"), .Type = MIR::FType::MakeFloatVector(3) },
+			{ .Name = FName("Weight"), .Type = MIR::FType::MakeFloatScalar() },
+		};
+		static const MIR::FAggregate Aggregate = MIR::FAggregate::Declare(FName("TupleTestStruct"), Attributes);
+		return &Aggregate;
+	}
+
+	// Values the tests build tuples from, derived from a dynamic float2 so they are neither constant nor uniform.
+	struct FDynamicValues
+	{
+		MIR::FValueRef UV;        // float2
+		MIR::FValueRef Condition; // bool
+		MIR::FValueRef A;         // float2
+		MIR::FValueRef B;         // float3
+		MIR::FValueRef C;         // float2
+		MIR::FValueRef D;         // float3
+
+		FDynamicValues(MIR::FEmitter& Em, MIR::FValueRef InUV)
+			: UV(InUV)
+		{
+			const MIR::FValueRef U = Em.Subscript(UV, 0);
+			const MIR::FValueRef V = Em.Subscript(UV, 1);
+			Condition = Em.LessThan(U, Em.ConstantFloat(0.5f));
+			A = Em.Sin(UV);
+			B = Em.Vector3(Em.Sin(U), Em.Cos(V), Em.Multiply(U, V));
+			C = Em.Cos(UV);
+			D = Em.Vector3(Em.Cos(U), Em.Sin(V), Em.Add(U, V));
+		}
+	};
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

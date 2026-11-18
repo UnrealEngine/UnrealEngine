@@ -4,11 +4,10 @@
 
 #if WITH_EDITOR
 #include "Materials/MaterialToMIRVirtualTexture.h"
-#include "Materials/MIR/MIRUtils.h"
-#include "Materials/MIR/MIREmitter.h"
-#include "Materials/MIR/MIRExtern.h"
+#include "MIR/MIRUtils.h"
+#include "MIR/MIRExtern.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
-#include "Materials/MaterialToMIR.h"
+#include "Materials/Translation/MaterialEmitter.h"
 #include "EdGraph/EdGraphNode.h"
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionEvaluate"
@@ -223,7 +222,7 @@ static const TMap<FStringView, MIR::EOperator, FDefaultSetAllocator, TStringView
 struct FBuiltinDesc
 {
 	// Trampoline emitting a value from the emitter and the parsed argument list.
-	using TEmitFunction = MIR::FValueRef (*)(MIR::FEmitter& Em, TConstArrayView<MIR::FValueRef> Args);
+	using TEmitFunction = MIR::FValueRef (*)(FMaterialEmitter& Em, TConstArrayView<MIR::FValueRef> Args);
 
 	int32 MinArgs = 0;
 	int32 MaxArgs = 0;
@@ -243,17 +242,16 @@ using TBuiltinMap = TMap<FStringView, FBuiltinDesc, FDefaultSetAllocator, TStrin
 // Case-sensitive registry of builtins; names already in BaseMaterialExpressions.ini are omitted (resolved via the extern path).
 static const TBuiltinMap& GetBuiltins()
 {
-	using namespace MaterialToMIR;
 	static const TBuiltinMap Map = []()
 	{
 		TBuiltinMap M;
 
 		// Wraps an expression (Em and Args in scope) into a builtin trampoline function pointer.
-		#define TRAMPOLINE(...) (+[](MIR::FEmitter& Em, TConstArrayView<MIR::FValueRef> Args) -> MIR::FValueRef { (void)Args; return (__VA_ARGS__); })
+		#define TRAMPOLINE(...) (+[](FMaterialEmitter& Em, TConstArrayView<MIR::FValueRef> Args) -> MIR::FValueRef { (void)Args; return (__VA_ARGS__); })
 
 		// Like TRAMPOLINE, but first unwraps Args[0] as a compile-time constant integer into `Index`
 		// (in scope for the expression), flowing the error out if it isn't one.
-		#define TRAMPOLINE_CONSTANT_INT(...) (+[](MIR::FEmitter& Em, TConstArrayView<MIR::FValueRef> Args) -> MIR::FValueRef \
+		#define TRAMPOLINE_CONSTANT_INT(...) (+[](FMaterialEmitter& Em, TConstArrayView<MIR::FValueRef> Args) -> MIR::FValueRef \
 			{ \
 				MIR::TInteger Index; \
 				if (MIR::FValueRef ErrorValue = Em.ToConstantInt(Args[0], Index)) \
@@ -264,46 +262,45 @@ static const TBuiltinMap& GetBuiltins()
 			})
 
 		// World-space pixel normal: the one surface value with no matching .ini external.
-		M.Add(TEXT("PixelNormalWS"), TRAMPOLINE(EmitPixelNormalWS(Em)));
+		M.Add(TEXT("PixelNormalWS"), TRAMPOLINE(Em.PixelNormalWS()));
 
 		// Positions, with sensible default modes.
-		M.Add(TEXT("WorldPosition"),  TRAMPOLINE(EmitWorldPosition(Em, WPT_Default)));
-		M.Add(TEXT("LocalPosition"),  TRAMPOLINE(EmitLocalPosition(Em, ELocalPositionOrigin::Primitive, EPositionIncludedOffsets::IncludeOffsets)));
-		M.Add(TEXT("ActorPosition"),  TRAMPOLINE(EmitActorOrObjectPosition(Em, EActorOrObjectPosition::Actor,  EPositionOrigin::Absolute)));
-		M.Add(TEXT("ObjectPosition"), TRAMPOLINE(EmitActorOrObjectPosition(Em, EActorOrObjectPosition::Object, EPositionOrigin::Absolute)));
+		M.Add(TEXT("WorldPosition"),  TRAMPOLINE(Em.WorldPosition(WPT_Default)));
+		M.Add(TEXT("LocalPosition"),  TRAMPOLINE(Em.LocalPosition(ELocalPositionOrigin::Primitive, EPositionIncludedOffsets::IncludeOffsets)));
+		M.Add(TEXT("ActorPosition"),  TRAMPOLINE(Em.ActorOrObjectPosition(FMaterialEmitter::EActorOrObjectPosition::Actor,  EPositionOrigin::Absolute)));
+		M.Add(TEXT("ObjectPosition"), TRAMPOLINE(Em.ActorOrObjectPosition(FMaterialEmitter::EActorOrObjectPosition::Object, EPositionOrigin::Absolute)));
 
 		// Exposed view properties (camera/view, field of view, exposure, etc.).
-		M.Add(TEXT("CameraPositionWS"),   TRAMPOLINE(EmitViewProperty(Em, MEVP_WorldSpaceCameraPosition)));
-		M.Add(TEXT("ViewPositionWS"),     TRAMPOLINE(EmitViewProperty(Em, MEVP_WorldSpaceViewPosition)));
-		M.Add(TEXT("ViewSize"),           TRAMPOLINE(EmitViewProperty(Em, MEVP_ViewSize)));
-		M.Add(TEXT("BufferSize"),         TRAMPOLINE(EmitViewProperty(Em, MEVP_BufferSize)));
-		M.Add(TEXT("ViewportOffset"),     TRAMPOLINE(EmitViewProperty(Em, MEVP_ViewportOffset)));
-		M.Add(TEXT("FieldOfView"),        TRAMPOLINE(EmitViewProperty(Em, MEVP_FieldOfView)));
-		M.Add(TEXT("TanHalfFieldOfView"), TRAMPOLINE(EmitViewProperty(Em, MEVP_TanHalfFieldOfView)));
-		M.Add(TEXT("PreExposure"),        TRAMPOLINE(EmitViewProperty(Em, MEVP_PreExposure)));
-		M.Add(TEXT("NearPlane"),          TRAMPOLINE(EmitViewProperty(Em, MEVP_NearPlane)));
-		M.Add(TEXT("ResolutionFraction"), TRAMPOLINE(EmitViewProperty(Em, MEVP_ResolutionFraction)));
+		M.Add(TEXT("CameraPositionWS"),   TRAMPOLINE(Em.ViewProperty(MEVP_WorldSpaceCameraPosition)));
+		M.Add(TEXT("ViewPositionWS"),     TRAMPOLINE(Em.ViewProperty(MEVP_WorldSpaceViewPosition)));
+		M.Add(TEXT("ViewSize"),           TRAMPOLINE(Em.ViewProperty(MEVP_ViewSize)));
+		M.Add(TEXT("BufferSize"),         TRAMPOLINE(Em.ViewProperty(MEVP_BufferSize)));
+		M.Add(TEXT("ViewportOffset"),     TRAMPOLINE(Em.ViewProperty(MEVP_ViewportOffset)));
+		M.Add(TEXT("FieldOfView"),        TRAMPOLINE(Em.ViewProperty(MEVP_FieldOfView)));
+		M.Add(TEXT("TanHalfFieldOfView"), TRAMPOLINE(Em.ViewProperty(MEVP_TanHalfFieldOfView)));
+		M.Add(TEXT("PreExposure"),        TRAMPOLINE(Em.ViewProperty(MEVP_PreExposure)));
+		M.Add(TEXT("NearPlane"),          TRAMPOLINE(Em.ViewProperty(MEVP_NearPlane)));
+		M.Add(TEXT("ResolutionFraction"), TRAMPOLINE(Em.ViewProperty(MEVP_ResolutionFraction)));
 
 		// View/global values that have no external code declaration (emitted via standalone Common helpers).
-		M.Add(TEXT("GameTime"),                        TRAMPOLINE(EmitGameTime(Em)));
-		M.Add(TEXT("RealTime"),                        TRAMPOLINE(EmitRealTime(Em)));
-		M.Add(TEXT("Time"),                            TRAMPOLINE(EmitGameTime(Em))); // alias of GameTime
-		M.Add(TEXT("UnMirrored"),                      TRAMPOLINE(EmitUnMirrored(Em)));
-		M.Add(TEXT("StateFrameIndexMod8"),             TRAMPOLINE(EmitStateFrameIndexMod8(Em)));
-		M.Add(TEXT("GIReplaceState"),                  TRAMPOLINE(EmitGIReplaceState(Em)));
-		M.Add(TEXT("MainDirectionalLightIlluminance"), TRAMPOLINE(EmitMainDirectionalLightIlluminance(Em)));
-		M.Add(TEXT("MainDirectionalLightDirection"),   TRAMPOLINE(EmitMainDirectionalLightDirection(Em)));
-		M.Add(TEXT("DecalDDX"),                        TRAMPOLINE(EmitDecalDDX(Em)));
-		M.Add(TEXT("DecalDDY"),                        TRAMPOLINE(EmitDecalDDY(Em)));
+		M.Add(TEXT("GameTime"),                        TRAMPOLINE(Em.GameTime()));
+		M.Add(TEXT("RealTime"),                        TRAMPOLINE(Em.RealTime()));
+		M.Add(TEXT("Time"),                            TRAMPOLINE(Em.GameTime())); // alias of GameTime
+		M.Add(TEXT("UnMirrored"),                      TRAMPOLINE(Em.UnMirrored()));
+		M.Add(TEXT("StateFrameIndexMod8"),             TRAMPOLINE(Em.StateFrameIndexMod8()));
+		M.Add(TEXT("GIReplaceState"),                  TRAMPOLINE(Em.GIReplaceState()));
+		M.Add(TEXT("MainDirectionalLightIlluminance"), TRAMPOLINE(Em.MainDirectionalLightIlluminance()));
+		M.Add(TEXT("MainDirectionalLightDirection"),   TRAMPOLINE(Em.MainDirectionalLightDirection()));
+		M.Add(TEXT("DecalDDX"),                        TRAMPOLINE(Em.DecalDDX()));
+		M.Add(TEXT("DecalDDY"),                        TRAMPOLINE(Em.DecalDDY()));
 
 		// Argument-taking builtins; index args must be compile-time constant ints (Em.ToConstantInt errors otherwise).
-		M.Add(TEXT("TexCoord"),            { TRAMPOLINE_CONSTANT_INT(EmitTexCoord(Em, (int32)Index)), 1, 1 });
-		M.Add(TEXT("CustomPrimitiveData"), { TRAMPOLINE_CONSTANT_INT(EmitCustomPrimitiveDataFloat1(Em, (int32)Index)), 1, 1 });
-		M.Add(TEXT("BlackBody"),           { TRAMPOLINE(EmitBlackBody(Em, Args[0])), 1, 1 });
+		M.Add(TEXT("TexCoord"),            { TRAMPOLINE_CONSTANT_INT(Em.TexCoord((int32)Index)), 1, 1 });
+		M.Add(TEXT("CustomPrimitiveData"), { TRAMPOLINE_CONSTANT_INT(Em.CustomPrimitiveDataFloat1((int32)Index)), 1, 1 });
+		M.Add(TEXT("BlackBody"),           { TRAMPOLINE(Em.BlackBody(Args[0])), 1, 1 });
 
 		// Fresnel([exponent[, baseReflectFraction[, normal]]]) — defaults: exponent 5.0, baseReflectFraction 0.04, normal = pixel normal.
-		M.Add(TEXT("Fresnel"), { TRAMPOLINE(EmitFresnel(Em,
-			Args.IsValidIndex(2) ? Args[2] : MIR::FValueRef{},
+		M.Add(TEXT("Fresnel"), { TRAMPOLINE(Em.Fresnel(Args.IsValidIndex(2) ? Args[2] : MIR::FValueRef{},
 			Args.IsValidIndex(0) ? Args[0] : Em.ConstantFloat(5.0f),
 			Args.IsValidIndex(1) ? Args[1] : Em.ConstantFloat(0.04f))), 0, 3 });
 
@@ -436,12 +433,12 @@ struct FCompiler
 	UMaterialExpressionEvaluate* EvalExpr;
 
 	// The MIR emitter for generating instructions.
-	MIR::FEmitter& Em;
+	FMaterialEmitter& Em;
 
 	// The first parse error, as a poison-typed value for Build() to flow to the expression outputs.
 	FValueRef LastError;
 
-	FCompiler(UMaterialExpressionEvaluate* EvalExpr, MIR::FEmitter& Em)
+	FCompiler(UMaterialExpressionEvaluate* EvalExpr, FMaterialEmitter& Em)
 		: EvalExpr{ EvalExpr }
 	, Em{ Em }
 		{}
@@ -993,7 +990,7 @@ private:
 
 			// Sampler mode/type come from the texture asset; backing-less textures (e.g. FExtern) fall back to a shared sampler.
 			MIR::FTextureSampleAttributes Attrs{};
-			if (!MaterialToMIR::GetTextureObject(Texture) && Texture->IsA(MIR::VK_Extern) && !MaterialToMIR::VirtualTexture::IsTextureFromCollection(Texture) && Attrs.SamplerSourceMode == SSM_FromTextureAsset)
+			if (!FMaterialEmitter::GetTextureObject(Texture) && Texture->IsA(MIR::VK_Extern) && !MaterialToMIR::VirtualTexture::IsTextureFromCollection(Texture) && Attrs.SamplerSourceMode == SSM_FromTextureAsset)
 			{
 				Attrs.SamplerSourceMode = SSM_Wrap_WorldGroupSettings;
 			}
@@ -1005,27 +1002,27 @@ private:
 			if (Method.Equals(TEXT("Sample"), ESearchCase::CaseSensitive))
 			{
 				if (!CheckArgCount(1)) { return {}; }
-				return MaterialToMIR::EmitTextureSample(Em, Texture, Args[0], bAddViewMaterialMipBias, Attrs);
+				return Em.TextureSample(Texture, Args[0], bAddViewMaterialMipBias, Attrs);
 			}
 			else if (Method.Equals(TEXT("SampleLevel"), ESearchCase::CaseSensitive))
 			{
 				if (!CheckArgCount(2)) { return {}; }
-				return MaterialToMIR::EmitTextureSampleLevel(Em, Texture, Args[0], Args[1], bAddViewMaterialMipBias, Attrs);
+				return Em.TextureSampleLevel(Texture, Args[0], Args[1], bAddViewMaterialMipBias, Attrs);
 			}
 			else if (Method.Equals(TEXT("SampleBias"), ESearchCase::CaseSensitive))
 			{
 				if (!CheckArgCount(2)) { return {}; }
-				return MaterialToMIR::EmitTextureSampleBias(Em, Texture, Args[0], Args[1], bAddViewMaterialMipBias, Attrs);
+				return Em.TextureSampleBias(Texture, Args[0], Args[1], bAddViewMaterialMipBias, Attrs);
 			}
 			else if (Method.Equals(TEXT("SampleGrad"), ESearchCase::CaseSensitive))
 			{
 				if (!CheckArgCount(3)) { return {}; }
-				return MaterialToMIR::EmitTextureSampleGrad(Em, Texture, Args[0], Args[1], Args[2], bAddViewMaterialMipBias, Attrs);
+				return Em.TextureSampleGrad(Texture, Args[0], Args[1], Args[2], bAddViewMaterialMipBias, Attrs);
 			}
 			else if (Method.Equals(TEXT("Gather"), ESearchCase::CaseSensitive))
 			{
 				if (!CheckArgCount(1)) { return {}; }
-				return MaterialToMIR::EmitTextureGather(Em, Texture, Args[0], MIR::ETextureReadMode::GatherRed, Attrs);
+				return Em.TextureGather(Texture, Args[0], MIR::ETextureReadMode::GatherRed, Attrs);
 			}
 
 			Errorf(TEXT("'%.*s' is not a sampling method (expected Sample, SampleLevel, SampleBias, SampleGrad or Gather)."), Method.Len(), Method.GetData());
@@ -1123,16 +1120,16 @@ private:
 				Consume(')');
 				EE_CHECK();
 
-				if (Args.Num() > MaterialToMIR::MaxExternFromMaterialDeclArguments)
+				if (Args.Num() > FMaterialEmitter::MaxExternFromMaterialDeclArguments)
 				{
-					Errorf(TEXT("Too many arguments for extern '%.*s' (max supported is %d)."), IdentName.Len(), IdentName.GetData(), MaterialToMIR::MaxExternFromMaterialDeclArguments);
+					Errorf(TEXT("Too many arguments for extern '%.*s' (max supported is %d)."), IdentName.Len(), IdentName.GetData(), FMaterialEmitter::MaxExternFromMaterialDeclArguments);
 					return {};
 				}
-				return MaterialToMIR::EmitExternFromMaterialDecl(Em, ExternName, Args);
+				return Em.ExternFromMaterialDecl(ExternName, Args);
 			}
 
 			// Zero-argument extern declaration.
-			return MaterialToMIR::EmitExternFromMaterialDecl(Em, ExternName);
+			return Em.ExternFromMaterialDecl(ExternName);
 		}
 
 		// Tries to parse an identifier as a named input from EvalExpr->Inputs.
@@ -1174,7 +1171,7 @@ private:
 				// Texture pin types are opaque objects; the input already carries its concrete type, so don't cast.
 				if (!(ValueType & MCT_Texture))
 				{
-					Value = Em.Cast(Value, MaterialToMIR::TypeFromMaterialValue(Em, ValueType));
+					Value = Em.Cast(Value, Em.TypeFromMaterialValue(ValueType));
 					EE_CHECK();
 				}
 			}
@@ -1379,7 +1376,7 @@ private:
 						// Texture pin types are opaque objects; the input already carries its concrete type, so don't cast.
 						if (!(ValueType & MCT_Texture))
 						{
-							Expr.Value = Em.Cast(Expr.Value, MaterialToMIR::TypeFromMaterialValue(Em, ValueType));
+							Expr.Value = Em.Cast(Expr.Value, Em.TypeFromMaterialValue(ValueType));
 							EE_CHECK();
 						}
 					}
@@ -1488,7 +1485,7 @@ private:
 					Scan();
 					EE_CHECK();
 
-					Expr.Value = ParseAggregateConstructor(MaterialToMIR::GetMaterialAttributesAggregate(Em));
+					Expr.Value = ParseAggregateConstructor(Em.GetMaterialAttributesAggregate());
 					break;
 				}
 
@@ -1639,7 +1636,7 @@ private:
 				case TK_bool:               Type = MIR::FType::MakeBoolVector(LookaheadArity); break;
 				case TK_int:                Type = MIR::FType::MakeIntVector(LookaheadArity); break;
 				case TK_float:              Type = MIR::FType::MakeFloatVector(LookaheadArity); break;
-				case TK_FMaterialAttributes: Type = MaterialToMIR::GetMaterialAttributesType(Em); break;
+				case TK_FMaterialAttributes: Type = Em.GetMaterialAttributesType(); break;
 				case TK_ObjectType:         Type = LookaheadType; break;
 				default:
 					SyntaxError();
@@ -2252,7 +2249,7 @@ UMaterialExpressionEvaluate::UMaterialExpressionEvaluate(const FObjectInitialize
 
 #if WITH_EDITOR
 
-void UMaterialExpressionEvaluate::Build(MIR::FEmitter& Em)
+void UMaterialExpressionEvaluate::Build(FMaterialEmitter& Em)
 {
 	FCompiler Compiler{ this, Em };
 	Compiler.Run();

@@ -91,7 +91,7 @@
 #include "Cooker/CookEvents.h"
 #include "Editor/IEditorEngineProvider.h"
 #include "Materials/MaterialEditorBridge.h"
-#include "MaterialTranslator.h"
+#include "Materials/Translation/MaterialTranslator.h"
 #include "Misc/DataValidation.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/TransactionObjectEvent.h"

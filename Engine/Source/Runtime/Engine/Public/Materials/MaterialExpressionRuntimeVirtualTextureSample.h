@@ -179,7 +179,7 @@ protected:
 	ENGINE_API virtual void PostLoad() override;
 	FExpressionInput* GetInput(int32 InputIndex) override;
 	ENGINE_API virtual FName GetInputName(int32 InputIndex) const override;
-	ENGINE_API virtual void Build(MIR::FEmitter& Emitter) override;
+	ENGINE_API virtual void Build(FMaterialEmitter& Emitter) override;
 	ENGINE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	ENGINE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;

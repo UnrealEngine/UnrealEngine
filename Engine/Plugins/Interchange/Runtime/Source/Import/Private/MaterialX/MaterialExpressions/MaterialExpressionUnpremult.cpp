@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionUnpremult.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionUnpremult)
 
@@ -41,7 +41,7 @@ int32 UMaterialExpressionMaterialXUnpremult::Compile(FMaterialCompiler* Compiler
 	return Compiler->If(Alpha, Compiler->Constant(0.f), Unpremult, IndexInput, Unpremult, Compiler->Constant(0.00001f));
 }
 
-void UMaterialExpressionMaterialXUnpremult::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXUnpremult::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef InputValue = Em.Input(&Input);
 

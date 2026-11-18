@@ -92,7 +92,6 @@
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionBreakMaterialAttributes.h"
-#include "Materials/MIR/MIRModuleGeneration.h"
 #include "MaterialCachedData.h"
 #include "Misc/OutputDeviceArchiveWrapper.h"
 #include "HAL/FileManager.h"
@@ -126,7 +125,7 @@
 #include "Misc/MapErrors.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "Materials/MaterialEditorBridge.h"
-#include "MaterialTranslator.h"
+#include "Materials/Translation/MaterialTranslator.h"
 #endif
 #include "ShaderCodeLibrary.h"
 #include "String/ParseTokens.h"

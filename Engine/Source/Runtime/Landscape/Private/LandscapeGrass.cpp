@@ -42,8 +42,8 @@
 #include "MeshMaterialShaderType.h"
 #include "MeshMaterialShader.h"
 #include "Materials/Material.h"
-#include "Materials/MIR/MIREmitter.h"
-#include "Materials/MIR/MIRTypes.h"
+#include "Materials/Translation/MaterialEmitter.h"
+#include "MIR/MIRTypes.h"
 #include "LandscapeGrassType.h"
 #include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -1466,7 +1466,7 @@ int32 UMaterialExpressionLandscapeGrassOutput::Compile(class FMaterialCompiler* 
 	return INDEX_NONE;
 }
 
-void UMaterialExpressionLandscapeGrassOutput::Build(MIR::FEmitter& Em)
+void UMaterialExpressionLandscapeGrassOutput::Build(FMaterialEmitter& Em)
 {
 	TArray<MIR::FValueRef> GrassWeightRefs;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1475,7 +1475,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		GrassWeightRefs.Add(Em.InputDefault(GrassInput, Em.ConstantZero(MIR::EScalarKind::Float)));
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	Em.SetCustomOutputs(TEXTVIEW("GrassWeight"), GrassWeightRefs, MIR::EMaterialOutputFrequency::PerPixel, MIR::ECustomOutputEvaluation::DedicatedEntryPoint);
+	Em.SetCustomOutputs(TEXTVIEW("GrassWeight"), GrassWeightRefs, EMaterialOutputFrequency::PerPixel, EMaterialCustomOutputEvaluation::DedicatedEntryPoint);
 }
 
 void UMaterialExpressionLandscapeGrassOutput::GetCaption(TArray<FString>& OutCaptions) const

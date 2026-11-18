@@ -50,7 +50,7 @@ struct FSubstrateTranslatorDataInterface
 	virtual FSubstrateOperator* SubstrateCompilationGetOperatorFromIndex(int32 OperatorIndex) = 0;
 
 	virtual class FMaterialCompiler* GetCompilerLegacy() = 0;
-	virtual class MIR::FEmitter* GetCompilerNew() = 0;
+	virtual class FMaterialEmitter* GetCompilerNew() = 0;
 
 	virtual void PushFunction(class FMaterialFunctionCompileState* FunctionState) = 0;
 	virtual void PopFunction() = 0;

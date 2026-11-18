@@ -6,8 +6,8 @@
 #include "Engine/Engine.h"
 #include "EngineGlobals.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
-#include "Materials/MIR/MIRTypes.h"
+#include "Materials/Translation/MaterialEmitter.h"
+#include "MIR/MIRTypes.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapePhysicalMaterialOutput)
@@ -91,7 +91,7 @@ int32 UMaterialExpressionLandscapePhysicalMaterialOutput::Compile(class FMateria
 	return INDEX_NONE;
 }
 
-void UMaterialExpressionLandscapePhysicalMaterialOutput::Build(MIR::FEmitter& Em)
+void UMaterialExpressionLandscapePhysicalMaterialOutput::Build(FMaterialEmitter& Em)
 {
 	TArray<MIR::FValueRef, TInlineAllocator<MaxPhysicalMaterials>> PhysicalMaterialRefs;
 
@@ -110,7 +110,7 @@ void UMaterialExpressionLandscapePhysicalMaterialOutput::Build(MIR::FEmitter& Em
 	}
 
 	// Only the landscape physical material pass reads these, so keep them out of every other pixel shader.
-	Em.SetCustomOutputs(TEXTVIEW("PhysicalMaterial"), PhysicalMaterialRefs, MIR::EMaterialOutputFrequency::PerPixel, MIR::ECustomOutputEvaluation::DedicatedEntryPoint);
+	Em.SetCustomOutputs(TEXTVIEW("PhysicalMaterial"), PhysicalMaterialRefs, EMaterialOutputFrequency::PerPixel, EMaterialCustomOutputEvaluation::DedicatedEntryPoint);
 }
 
 void UMaterialExpressionLandscapePhysicalMaterialOutput::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

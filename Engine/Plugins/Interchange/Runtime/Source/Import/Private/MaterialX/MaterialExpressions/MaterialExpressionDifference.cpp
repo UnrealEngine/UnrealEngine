@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionDifference.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionDifference)
 
@@ -45,7 +45,7 @@ int32 UMaterialExpressionMaterialXDifference::Compile(FMaterialCompiler* Compile
 	return Compiler->Lerp(IndexB, Diff, IndexAlpha);
 }
 
-void UMaterialExpressionMaterialXDifference::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXDifference::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef AValue = Em.Input(&A);
 	MIR::FValueRef BValue = Em.Input(&B);

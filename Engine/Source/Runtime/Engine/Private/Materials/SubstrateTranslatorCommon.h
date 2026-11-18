@@ -8,7 +8,7 @@
 #include "SubstrateMaterial.h"
 #include "MaterialShared.h"
 #include "MaterialExpressionIO.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "MIR/MIREmitter.h"
 #include "Containers/Array.h"
 
 
@@ -16,9 +16,10 @@ struct FEnvironmentDefines;
 class FMaterialCompiler;
 class UMaterialExpression;
 
+class FMaterialEmitter;
+
 namespace MIR
 {
-	class FEmitter;
 	class FModule;
 	struct FValueRef;
 };
@@ -153,7 +154,7 @@ struct FSubstrateCompilationContext
 
 	bool SubstrateGenerateDerivedMaterialOperatorData(FSubstrateTranslatorData& TranslatorData);
 
-	void SubstrateEvaluateSharedLocalBases(uint8& RequestedSharedLocalBasesCount, FSubstrateDefines* OutSubstrateDefines, MIR::FEmitter* Em = nullptr);
+	void SubstrateEvaluateSharedLocalBases(uint8& RequestedSharedLocalBasesCount, FSubstrateDefines* OutSubstrateDefines, FMaterialEmitter* Em = nullptr);
 
 	FSubstrateSharedLocalBasesInfo SubstrateCompilationInfoGetMatchingSharedLocalBasisInfo(const FSubstrateRegisteredSharedLocalBasis& SearchedSharedLocalBasis);
 
@@ -165,8 +166,8 @@ private:
 * This data is used to share common data and code between the legacy and new translator.
 * 
 * When it comes to the new profiler, Substrate process is as follows:
-* 1- First initialize() the data from Step_Initialize (MaterialIRModuleBuilder.cpp)
-* 2- From Step_BuildMaterialExpressionsToIRGraph
+* 1- First initialize() the data from InitializeSubstrate (MaterialTranslator_MIR.cpp)
+* 2- From BuildMaterialModule (MaterialTranslator_MIR.cpp)
 *		a- Generate the Substrate tree representing the topology ProcessSubstrateTreeAndTopology.
 *		  This functions also calls SubstrateGenerateDerivedMaterialOperatorData which verifies the validitiy of the tree, 
 *		  simplifies it if needed and generate the fully simplified Substrate tree.
@@ -174,11 +175,11 @@ private:
 *		c- The FrontMaterial is then requested again at the root operator of the SCC_FullySimplified context, which builds every
 *		  Substrate node a second time for the fully simplified material (nodes are keyed by operator position, see below).
 *		  The generated FrontMaterial pixel input is stored in a custom output called SubstrateFrontMaterialFullySimplified.
-* 3- From Step_EmitSetMaterialPropertyInstructions, this is where we assigne the FrontMaterial IR using BuildCommon function when hidden conversion is enabled.
+* 3- From EmitSetMaterialPropertyInstructions, this is where we assigne the FrontMaterial IR using BuildCommon function when hidden conversion is enabled.
 *	The result is then assigned to SubstrateFrontMaterial and SubstrateFrontMaterialFullySimplified custom output, similarly to Step2 above.
 *	This is alsowhere we generate the HLSL backend code we need for several substrate element such as front material & local shared bases assignement, 
 *	substrate tree functions, same defines as for the legacy translator, etc.
-* 4- FModuleBuilder::Run clears the temporary emitter pointer before returning. Later analysis uses the module pointer.
+* 4- BuildMaterialModule clears the temporary emitter pointer once the graph is built. Later analysis uses the module pointer.
 * 
 * Notes:
 *	- Substrate in the new translator heavily relied on named customOutput as temporary storage for intermediate data such as
@@ -186,9 +187,9 @@ private:
 *	- We do not call SubstrateTreeStackPush and Pop since the way the Build() function on the nodes is not done using depth first but using a stack per context.
 *	  So it is not possible to build a valid SubstrateTree stack unique GUID using those functions, and SubstrateCompilationGetOperator's path based key
 *	  cannot be used here. Instead the builder keys every SubstrateData producing expression by the operator position it is built for, and
-*	  operator nodes request their children at their own LeftIndex/RightIndex positions (MIR::FEmitter::TrySubstrateInput). A node is thus
+*	  operator nodes request their children at their own LeftIndex/RightIndex positions (FMaterialEmitter::TrySubstrateInput). A node is thus
 *	  built once per position it occupies, exactly like the legacy translator recompiles it per path, and reads its operator through
-*	  MIR::FEmitter::GetSubstrateOperator.
+*	  FMaterialEmitter::GetSubstrateOperator.
 * 
 **/
 struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
@@ -258,7 +259,7 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 		UMaterialInterface* MaterialInterface,
 		FMaterialCompilationOutput& MaterialCompilationOutput,
 		FMaterialCompiler* CompilerLegacy,
-		MIR::FEmitter* CompilerNew,
+		FMaterialEmitter* CompilerNew,
 		MIR::FModule* CompilerNewModule);
 
 	/** Invalidates the temporary MIR emitter when module emission ends. */
@@ -329,7 +330,7 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 	virtual class FMaterialCompiler* GetCompilerLegacy() override;
 
 	/** Returns the temporary MIR emitter during FModuleBuilder::Run, or nullptr after it returns. */
-	virtual class MIR::FEmitter* GetCompilerNew() override;
+	virtual class FMaterialEmitter* GetCompilerNew() override;
 
 	virtual void PushFunction(class FMaterialFunctionCompileState* FunctionState) override;
 	virtual void PopFunction() override;
@@ -344,7 +345,7 @@ private:
 	UMaterialInterface*				MaterialInterface;
 	FMaterialCompilationOutput*		MaterialCompilationOutput;
 	FMaterialCompiler*				CompilerLegacy;
-	MIR::FEmitter*					CompilerNew;
+	FMaterialEmitter*					CompilerNew;
 	MIR::FModule*					CompilerNewModule;
 
 	EMaterialQualityLevel::Type		CookTargetedMaterialQualityLevel; // the cook targeted material quality level

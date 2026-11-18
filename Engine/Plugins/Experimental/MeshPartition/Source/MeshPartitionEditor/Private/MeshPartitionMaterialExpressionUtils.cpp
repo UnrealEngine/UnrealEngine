@@ -8,9 +8,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionCustom.h"
-#include "Materials/MIR/MIREmitter.h"
-#include "Materials/MIR/MIRExtern.h"
-#include "Materials/MaterialToMIR.h"
+#include "MIR/MIRExtern.h"
+#include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/MaterialExpressionUtils.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -62,7 +61,7 @@ int32 UMaterialExpressionMeshPartitionResource::Compile(class FMaterialCompiler*
 	}
 }
 
-void UMaterialExpressionMeshPartitionResource::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMeshPartitionResource::Build(FMaterialEmitter& Em)
 {
 	UTexture* TextureToUse = TextureParameter.Get();
 	if (!TextureToUse)
@@ -70,7 +69,7 @@ void UMaterialExpressionMeshPartitionResource::Build(MIR::FEmitter& Em)
 		UE_MIR_ERROR(Em, TEXT("Missing MeshPartition Texture."));
 	}
 
-	Em.Output(0, MaterialToMIR::EmitTextureUniform(Em, ChannelTextureParameterName, TextureToUse, MaterialExpressionUtils::GetSamplerTypeForTexture(TextureToUse)));
+	Em.Output(0, Em.TextureUniform(ChannelTextureParameterName, TextureToUse, MaterialExpressionUtils::GetSamplerTypeForTexture(TextureToUse)));
 }
 
 void UMaterialExpressionMeshPartitionResource::GetCaption(TArray<FString>& OutCaptions) const
@@ -194,7 +193,7 @@ namespace MaterialExpression
 
 	// MIR equivalent of CompileFetchChannel. Returns a float scalar with the channel value, or 0 when the
 	// section's packing table reports the slot as invalid (channel not stored in this section).
-	MIR::FValueRef BuildFetchChannel(MIR::FEmitter& Em, MIR::FValueRef TextureValue, MIR::FValueRef ChannelIndex)
+	MIR::FValueRef BuildFetchChannel(FMaterialEmitter& Em, MIR::FValueRef TextureValue, MIR::FValueRef ChannelIndex)
 	{
 		using namespace MIR;
 
@@ -210,13 +209,13 @@ namespace MaterialExpression
 		FValueRef const SlotInWord = Em.Modulo(ChannelIndex, WordNumSlotsConst);
 		FValueRef const ShiftBits  = Em.Multiply(SlotInWord, SlotNumBitsConst);
 
-		FValueRef const ChannelTable = MaterialToMIR::EmitCustomPrimitiveDataFloat4(Em, PrimitiveDataIndex);
+		FValueRef const ChannelTable = Em.CustomPrimitiveDataFloat4(PrimitiveDataIndex);
 		FValueRef const PackedWord   = Em.Extern<FMeshPartitionChannelTableWordExtern>({}, ChannelTable, WordIndex);
 		FValueRef const SlotIndex    = Em.BitwiseAnd(Em.BitShiftRight(PackedWord, ShiftBits), SlotMaskConst);
 
 		// Compose the float3 UV+slice for the array sample, and a sibling float3 with a constant zero slice that
 		// drives derivatives, to avoid nanite uv-seam derivative artifacts.
-		FValueRef UV = MaterialToMIR::EmitTexCoord(Em, 0);
+		FValueRef UV = Em.TexCoord(0);
 		FValueRef UVSlice = Em.Vector(UV, Em.CastToFloatKind(SlotIndex));
 		FValueRef UVConstSlice = Em.Vector(UV, Em.ConstantFloat(0.0f));
 		FValueRef Ddx = Em.PartialDerivative(UVConstSlice, EDerivativeAxis::X);
@@ -226,7 +225,7 @@ namespace MaterialExpression
 		Attrs.SamplerSourceMode = SSM_FromTextureAsset;
 		Attrs.SamplerType = SAMPLERTYPE_Masks;
 
-		FValueRef Sample = MaterialToMIR::EmitTextureSampleGrad(Em, TextureValue, UVSlice, Ddx, Ddy, /*bAddViewMaterialMipBias=*/ false, Attrs);
+		FValueRef Sample = Em.TextureSampleGrad(TextureValue, UVSlice, Ddx, Ddy, /*bAddViewMaterialMipBias=*/ false, Attrs);
 		FValueRef SampleR = Em.Subscript(Sample, 0);
 
 		// Slots in [0, SlotInvalid) reference a real slice; SlotInvalid (or anything above) means the channel is empty.
@@ -270,16 +269,16 @@ int32 UMaterialExpressionMeshPartitionTexcoord::Compile(class FMaterialCompiler*
 	}
 }
 
-void UMaterialExpressionMeshPartitionTexcoord::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMeshPartitionTexcoord::Build(FMaterialEmitter& Em)
 {
-	MIR::FValueRef UV = MaterialToMIR::EmitTexCoord(Em, 0);
+	MIR::FValueRef UV = Em.TexCoord(0);
 	Em.Output(0, UV);
 
 	// Second output is UV scaled by the per section units per UV float2 stored right after the packing table.
 	const int32 UnitPerUVIndex = PrimitiveDataIndex + FChannelPacking::TableNumWords;
 	MIR::FValueRef UnitPerUV = Em.Vector2(
-		MaterialToMIR::EmitCustomPrimitiveDataFloat1(Em, UnitPerUVIndex + 0),
-		MaterialToMIR::EmitCustomPrimitiveDataFloat1(Em, UnitPerUVIndex + 1));
+		Em.CustomPrimitiveDataFloat1(UnitPerUVIndex + 0),
+		Em.CustomPrimitiveDataFloat1(UnitPerUVIndex + 1));
 	Em.Output(1, Em.Multiply(UV, UnitPerUV));
 }
 
@@ -319,7 +318,7 @@ int32 UMaterialExpressionMeshPartitionChannelSample::Compile(FMaterialCompiler* 
 	return MaterialExpression::CompileFetchChannel(Compiler, TextureCollection_IDX, Compiler->Constant(ChannelIndex));
 }
 
-void UMaterialExpressionMeshPartitionChannelSample::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMeshPartitionChannelSample::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef const TextureValue = Em.CheckIsTexture(Em.Input(&ChannelTextureInput));
 
@@ -398,7 +397,7 @@ int32 UMaterialExpressionMeshPartitionChannelSampleIndex::Compile(FMaterialCompi
 	return FetchedValueIndex;
 }
 
-void UMaterialExpressionMeshPartitionChannelSampleIndex::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMeshPartitionChannelSampleIndex::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef const TextureValue = Em.CheckIsTexture(Em.Input(&ChannelTextureInput));
 	MIR::FValueRef const ChannelIndexValue = Em.CastToInt(Em.InputDefaultInt(&ChannelIndex, ConstChannelIndex), 1);
@@ -467,7 +466,7 @@ int32 UMaterialExpressionMeshPartitionInspector::Compile(FMaterialCompiler* Comp
 	return Value_Idx;
 }
 
-void UMaterialExpressionMeshPartitionInspector::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMeshPartitionInspector::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef const TextureValue = Em.CheckIsTexture(Em.Input(&ChannelTextureInput));
 

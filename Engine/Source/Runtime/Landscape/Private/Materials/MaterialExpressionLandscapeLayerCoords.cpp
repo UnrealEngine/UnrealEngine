@@ -5,9 +5,8 @@
 #include "LandscapePrivate.h"
 #include "LandscapeUtilsPrivate.h"
 #include "MaterialCompiler.h"
-#include "Materials/MaterialToMIR.h"
-#include "Materials/MIR/MIREmitter.h"
-#include "Materials/MIR/MIRTypes.h"
+#include "Materials/Translation/MaterialEmitter.h"
+#include "MIR/MIRTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapeLayerCoords)
 
@@ -90,7 +89,7 @@ int32 UMaterialExpressionLandscapeLayerCoords::Compile(class FMaterialCompiler* 
 	return TransformedUV;
 }
 
-void UMaterialExpressionLandscapeLayerCoords::Build(MIR::FEmitter& Em)
+void UMaterialExpressionLandscapeLayerCoords::Build(FMaterialEmitter& Em)
 {
 	if (CustomUVType != LCCT_None)
 	{
@@ -98,22 +97,22 @@ void UMaterialExpressionLandscapeLayerCoords::Build(MIR::FEmitter& Em)
 		{
 		case LCCT_CustomUV0:
 		{
-			Em.Output(0, MaterialToMIR::EmitTexCoord(Em, 0));
+			Em.Output(0, Em.TexCoord(0));
 		}
 		break;
 		case LCCT_CustomUV1:
 		{
-			Em.Output(0, MaterialToMIR::EmitTexCoord(Em, 1));
+			Em.Output(0, Em.TexCoord(1));
 		}
 		break;
 		case LCCT_CustomUV2:
 		{
-			Em.Output(0, MaterialToMIR::EmitTexCoord(Em, 2));
+			Em.Output(0, Em.TexCoord(2));
 		}
 		break;
 		case LCCT_WeightMapUV:
 		{
-			Em.Output(0, MaterialToMIR::EmitTexCoord(Em, 3));
+			Em.Output(0, Em.TexCoord(3));
 		}
 		break;
 		default:
@@ -130,18 +129,18 @@ void UMaterialExpressionLandscapeLayerCoords::Build(MIR::FEmitter& Em)
 	case TCMT_Auto:
 	case TCMT_XY:
 	{
-		BaseUVRef = MaterialToMIR::EmitTexCoord(Em, 0);
+		BaseUVRef = Em.TexCoord(0);
 	}
 	break;
 	case TCMT_XZ:
 	{
-		BaseUVRef = MaterialToMIR::EmitTexCoord(Em, 1);
+		BaseUVRef = Em.TexCoord(1);
 	}
 	break;
 	case TCMT_YZ:
 	{
-		const MIR::FValueRef YRef = Em.Subscript(MaterialToMIR::EmitTexCoord(Em, 0), 1);
-		const MIR::FValueRef ZRef = Em.Subscript(MaterialToMIR::EmitTexCoord(Em, 1), 1);
+		const MIR::FValueRef YRef = Em.Subscript(Em.TexCoord(0), 1);
+		const MIR::FValueRef ZRef = Em.Subscript(Em.TexCoord(1), 1);
 		BaseUVRef = Em.Vector2(YRef, ZRef);
 	}
 	break;

@@ -2,7 +2,7 @@
 
 #include "MaterialExpressionLuminance.h"
 #include "MaterialCompiler.h"
-#include "Materials/MIR/MIREmitter.h"
+#include "Materials/Translation/MaterialEmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLuminance)
 
@@ -46,7 +46,7 @@ int32 UMaterialExpressionMaterialXLuminance::Compile(FMaterialCompiler* Compiler
 	return Compiler->Dot(Compiler->ComponentMask(InputIndex, true, true, true, false), LuminanceFactorsIndex);
 }
 
-void UMaterialExpressionMaterialXLuminance::Build(MIR::FEmitter& Em)
+void UMaterialExpressionMaterialXLuminance::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef InputValue = Em.Input(&Input);
 
