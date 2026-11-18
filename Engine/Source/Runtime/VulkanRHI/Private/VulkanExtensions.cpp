@@ -215,7 +215,8 @@ static TAutoConsoleVariable<int32> GVulkanAllowAddressBindingReport(
 TAutoConsoleVariable<int32> GCVarVulkanUseCoreStructs(
 	TEXT("r.Vulkan.UseCoreStructs"),
 	0,
-	TEXT("When API version allows it, use core Vulkan feature/property structs to load functionalities instead of extensions."),
+	TEXT("When API version allows it, use core Vulkan feature/property structs to load functionalities instead of extensions.\n")
+	TEXT("The instance is then created with the highest API version supported, instead of the minimum version required by the feature level."),
 	ECVF_ReadOnly
 );
 

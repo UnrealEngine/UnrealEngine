@@ -155,6 +155,7 @@ static TAutoConsoleVariable<bool> CVarVulkanShaderBundlesAllowEmulation(
 
 extern int32 GVulkanNumFramesToWaitForResourceDelete;
 extern TAutoConsoleVariable<int32> GVulkanRayTracingCVar;
+extern TAutoConsoleVariable<int32> GCVarVulkanUseCoreStructs;
 extern int32 GVulkanUsePoolAllocator;
 
 // All the graphic shader stages supported by the VkDevice (VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, etc)
@@ -316,6 +317,26 @@ static uint32 GetVulkanApiVersionForFeatureLevel(ERHIFeatureLevel::Type FeatureL
 
 	UE_LOGF(LogVulkanRHI, Log, "Using default apiVersion for platform...");
 	return UE_VK_API_VERSION;
+}
+
+// Drops the patch number, which plays no part in the functionality a version offers
+static uint32 GetApiVersionWithoutPatch(uint32 ApiVersion)
+{
+	return VK_MAKE_API_VERSION(0, VK_API_VERSION_MAJOR(ApiVersion), VK_API_VERSION_MINOR(ApiVersion), 0);
+}
+
+// Returns the highest API version supported by the Vulkan instance, limited to the last version that FVulkanPhysicalDeviceFeatures
+// and FVulkanPhysicalDeviceProperties have core structures for
+static uint32 GetMaxSupportedInstanceApiVersion()
+{
+	// The entry point does not exist in Vulkan 1.1
+	uint32 InstanceApiVersion = VK_API_VERSION_1_1;
+	if (VulkanRHI::vkEnumerateInstanceVersion != nullptr)
+	{
+		VERIFYVULKANRESULT(VulkanRHI::vkEnumerateInstanceVersion(&InstanceApiVersion));
+	}
+
+	return FMath::Min<uint32>(GetApiVersionWithoutPatch(InstanceApiVersion), VK_API_VERSION_1_4);
 }
 
 // Returns the API version for the provided feature level, returns 0 if not supported
@@ -670,6 +691,13 @@ void FVulkanDynamicRHI::CreateInstance()
 		}
 	}
 
+	// Core structures stand in for the promoted extensions, so run the instance at the highest version available rather than the minimum the profile requires.
+	// SelectDevice() lowers the version again when the selected device supports less than the instance.
+	if (GCVarVulkanUseCoreStructs.GetValueOnAnyThread() != 0)
+	{
+		ApiVersion = FMath::Max(ApiVersion, GetMaxSupportedInstanceApiVersion());
+	}
+
 	UE_LOGF(LogVulkanRHI, Log, "Using API Version %u.%u.", VK_API_VERSION_MAJOR(ApiVersion), VK_API_VERSION_MINOR(ApiVersion));
 
 	// EngineName will be of the form "UnrealEngine4.21", with the minor version ("21" in this example)
@@ -836,6 +864,21 @@ void FVulkanDynamicRHI::SelectDevice()
 			TEXT("Vulkan failed to select physical device after passing profile checks."), TEXT("No Vulkan driver found!"));
 		FPlatformMisc::RequestExitWithStatus(true, 1);
 		return;
+	}
+
+	// The instance can run at a higher version than the selected device supports (see CreateInstance), and device functionality is limited to the version of the device
+	if (GCVarVulkanUseCoreStructs.GetValueOnAnyThread() != 0)
+	{
+		VkPhysicalDeviceProperties2 PhysicalDeviceProperties2;
+		ZeroVulkanStruct(PhysicalDeviceProperties2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
+		VulkanRHI::vkGetPhysicalDeviceProperties2(PhysicalDevice, &PhysicalDeviceProperties2);
+
+		const uint32 DeviceApiVersion = GetApiVersionWithoutPatch(PhysicalDeviceProperties2.properties.apiVersion);
+		if (DeviceApiVersion < GetApiVersionWithoutPatch(ApiVersion))
+		{
+			ApiVersion = DeviceApiVersion;
+			UE_LOGF(LogVulkanRHI, Log, "Lowering API Version to %u.%u to match the selected device.", VK_API_VERSION_MAJOR(ApiVersion), VK_API_VERSION_MINOR(ApiVersion));
+		}
 	}
 
 	UE_LOGF(LogVulkanRHI, Log, "Creating Vulkan Device using VkPhysicalDevice 0x%p.", reinterpret_cast<const void*>(PhysicalDevice));

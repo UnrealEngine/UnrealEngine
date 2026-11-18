@@ -233,8 +233,6 @@ FVulkanPhysicalDeviceFeatures::FVulkanPhysicalDeviceFeatures(VkPhysicalDevice In
 	}
 
 	VulkanRHI::vkGetPhysicalDeviceFeatures2(InPhysicalDevice, &Core10);
-
-	RemoveUnusedFeatures();
 }
 
 void FVulkanPhysicalDeviceFeatures::AddToCreateDevice(VkDeviceCreateInfo& DeviceInfo)
@@ -263,12 +261,19 @@ void FVulkanPhysicalDeviceFeatures::AddToCreateDevice(VkDeviceCreateInfo& Device
 	}
 }
 
-void FVulkanPhysicalDeviceFeatures::RemoveUnusedFeatures()
+void FVulkanPhysicalDeviceFeatures::RemoveUnusedFeatures(FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties)
 {
 	// Apply config modifications
 	if (GCVarRobustBufferAccess.GetValueOnAnyThread() == 0)
 	{
 		Core10.features.robustBufferAccess = VK_FALSE;
+	}
+	else if (Core10.features.robustBufferAccess && !PhysicalDeviceProperties.GetCore12().robustBufferAccessUpdateAfterBind)
+	{
+		Core12.descriptorBindingUniformBufferUpdateAfterBind = VK_FALSE;
+		Core12.descriptorBindingStorageBufferUpdateAfterBind = VK_FALSE;
+		Core12.descriptorBindingUniformTexelBufferUpdateAfterBind = VK_FALSE;
+		Core12.descriptorBindingStorageTexelBufferUpdateAfterBind = VK_FALSE;
 	}
 
 	if (GVulkanAllowImageRobustness.GetValueOnAnyThread() == 0)
@@ -387,6 +392,8 @@ FVulkanDevice::FVulkanDevice(FVulkanDynamicRHI* InRHI, VkPhysicalDevice InPhysic
 	, PhysicalDeviceProperties(InPhysicalDevice, InRHI->GetApiVersion())
 	, RHI(InRHI)
 {
+	PhysicalDeviceFeatures.RemoveUnusedFeatures(PhysicalDeviceProperties);
+
 	FMemory::Memzero(Queues);
 	FMemory::Memzero(FormatProperties);
 	FMemory::Memzero(PixelFormatComponentMapping);

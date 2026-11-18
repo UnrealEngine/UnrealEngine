@@ -216,9 +216,9 @@ public:
 
 	void AddToCreateDevice(VkDeviceCreateInfo& DeviceInfo);
 
-private:
-	void RemoveUnusedFeatures();
+	void RemoveUnusedFeatures(class FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties);
 
+private:
 	const uint32 APIVersion;
 	VkPhysicalDeviceFeatures2        Core10;
 	VkPhysicalDeviceVulkan11Features Core11;
