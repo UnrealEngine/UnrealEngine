@@ -2283,8 +2283,9 @@ void dtNavMesh::connectSegmentLink(dtMeshTile* tile, int segIdx)
 	}
 
 	// Past the max intersections, the intersections kept depend on the tiles gathering order and the tiles owning parts might not find the same link pairs.
+	// Verbose since this depends on the loaded tiles and is also reached when loading tiles (e.g. when cooking).
 	UE_CLOGF((segData.listA.npoints >= DT_MAX_OFFMESH_SEGMENT_POINTS || segData.listB.npoints >= DT_MAX_OFFMESH_SEGMENT_POINTS) && isSegmentLinkLoggingTile(tile, con),
-		LogSegmentLink, Warning, "Segment link %llu reached the max number of intersections (%i) with the navmesh polys, some of its parts might be missing or duplicated.",
+		LogSegmentLink, Verbose, "Segment link %llu reached the max number of intersections (%i) with the navmesh polys, some of its parts might be missing or duplicated.",
 		con.userId, DT_MAX_OFFMESH_SEGMENT_POINTS);
 
 	createSegmentLink(this, tile, segIdx, segData);
@@ -2433,12 +2434,8 @@ void dtNavMesh::connectSegmentLinksForAddedTile(dtMeshTile* tile)
 	// The parts of the new tile have no links yet (see connectIntLinks).
 	for (int segIdx = 0; segIdx < tile->header->offMeshSegConCount; segIdx++)
 	{
-		const dtOffMeshSegmentConnection& con = tile->offMeshSeg[segIdx];
-		int blockX = 0, blockY = 0;
-		UE_CLOGF(!getSegmentLinkTileBlock(con, blockX, blockY) && isSegmentLinkLoggingTile(tile, con),
-			LogSegmentLink, Warning, "Segment link %llu spans more than 2x2 navmesh tiles, it only connects the tiles [%i, %i] x [%i, %i].",
-			con.userId, blockX, blockX + 1, blockY, blockY + 1);
-
+		// Segment links spanning more than 2x2 tiles are only connected to the tiles of their block (see getSegmentLinkTileBlock).
+		// This is reported when generating the tiles (see FRecastTileGenerator::LogSegmentLinkOutsideTileBlock), not here since this is also called when loading tiles.
 		connectSegmentLink(tile, segIdx);
 	}
 

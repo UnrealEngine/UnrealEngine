@@ -530,6 +530,11 @@ protected:
 	NAVIGATIONSYSTEM_API void MarkDynamicArea(FNavMeshBuildContext& BuildContext, const FAreaNavModifier& Modifier, const FTransform& LocalToWorld, dtTileCacheLayer& Layer, const int32 AreaId, const int32* ReplaceAreaIdPtr);
 
 	NAVIGATIONSYSTEM_API void AppendModifier(const FCompositeNavModifier& Modifier, const FNavDataPerInstanceTransformDelegate& InTransformsDelegate);
+#if WITH_NAVMESH_SEGMENT_LINKS
+	/** Warns about the segment links stored by this tile that span more than 2x2 tiles, Detour only connects them to the tiles of their 2x2 block. */
+	void LogSegmentLinksOutsideTileBlock(const FSimpleLinkNavModifier& LinkModifier) const;
+	void LogSegmentLinkOutsideTileBlock(const FNavigationSegmentLink& Link, const FTransform& LocalToWorld) const;
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 	/** Appends specified geometry to tile's geometry */
 	NAVIGATIONSYSTEM_API void ValidateAndAppendGeometry(const FNavigationRelevantData& ElementData, const FCompositeNavModifier& InModifier);
 

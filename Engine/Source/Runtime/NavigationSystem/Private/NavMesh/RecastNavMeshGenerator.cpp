@@ -2723,6 +2723,15 @@ void FRecastTileGenerator::AddVoxelCache(TNavStatArray<uint8>& RawVoxelCache, co
 void FRecastTileGenerator::AppendModifier(const FCompositeNavModifier& Modifier, const FNavDataPerInstanceTransformDelegate& InTransformsDelegate)
 {
 	// append all offmesh links (not included in compress layers)
+#if WITH_NAVMESH_SEGMENT_LINKS
+	UE_SUPPRESS(LogSegmentLink, Warning,
+	{
+		for (const FSimpleLinkNavModifier& SimpleLink : Modifier.GetSimpleLinks())
+		{
+			LogSegmentLinksOutsideTileBlock(SimpleLink);
+		}
+	});
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 	OffmeshLinks.Append(Modifier.GetSimpleLinks());
 
 	// evaluate custom links
@@ -2730,6 +2739,9 @@ void FRecastTileGenerator::AppendModifier(const FCompositeNavModifier& Modifier,
 	for (int32 i = 0; i < Modifier.GetCustomLinks().Num(); i++, LinkModifier++)
 	{
 		FSimpleLinkNavModifier SimpleLinkCollection(UNavLinkDefinition::GetLinksDefinition(LinkModifier->GetNavLinkClass()), LinkModifier->LocalToWorld);
+#if WITH_NAVMESH_SEGMENT_LINKS
+		UE_SUPPRESS(LogSegmentLink, Warning, LogSegmentLinksOutsideTileBlock(SimpleLinkCollection));
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 		OffmeshLinks.Add(SimpleLinkCollection);
 	}
 
@@ -2787,6 +2799,58 @@ void FRecastTileGenerator::AppendModifier(const FCompositeNavModifier& Modifier,
 
 	Modifiers.Add(MoveTemp(ModifierElement));
 }
+
+#if WITH_NAVMESH_SEGMENT_LINKS
+void FRecastTileGenerator::LogSegmentLinksOutsideTileBlock(const FSimpleLinkNavModifier& LinkModifier) const
+{
+	for (const FNavigationSegmentLink& Link : LinkModifier.SegmentLinks)
+	{
+		LogSegmentLinkOutsideTileBlock(Link, LinkModifier.LocalToWorld);
+	}
+}
+
+void FRecastTileGenerator::LogSegmentLinkOutsideTileBlock(const FNavigationSegmentLink& Link, const FTransform& LocalToWorld) const
+{
+	if (!Link.SupportedAgents.Contains(TileConfig.AgentIndex))
+	{
+		return;
+	}
+
+	// Same tile coordinates as dtNavMesh::calcTileLoc, from the recast min of this tile.
+	const FVector::FReal TileSizeUU = TileConfig.GetTileSizeUU();
+	auto GetTileCoord = [this, &LocalToWorld, TileSizeUU](const FVector& LinkPoint)
+	{
+		const FVector RcPoint = Unreal2RecastPoint(LocalToWorld.TransformPosition(LinkPoint));
+		return FIntPoint(
+			TileX + FMath::FloorToInt32((RcPoint.X - TileConfig.bmin[0]) / TileSizeUU),
+			TileY + FMath::FloorToInt32((RcPoint.Z - TileConfig.bmin[2]) / TileSizeUU));
+	};
+
+	// The tile of the start of segment A always stores the segment link, logging only from it avoids a log per tile.
+	const FIntPoint StartATile = GetTileCoord(Link.LeftStart);
+	if (StartATile != FIntPoint(TileX, TileY))
+	{
+		return;
+	}
+
+	// Same rule as dtNavMesh::getSegmentLinkTileBlock: the segment link can only connect the 2x2 tiles block starting at the tile of its min corner.
+	FIntPoint MinTile = StartATile;
+	FIntPoint MaxTile = StartATile;
+	for (const FVector& LinkPoint : { Link.LeftEnd, Link.RightStart, Link.RightEnd })
+	{
+		const FIntPoint PointTile = GetTileCoord(LinkPoint);
+		MinTile = MinTile.ComponentMin(PointTile);
+		MaxTile = MaxTile.ComponentMax(PointTile);
+	}
+
+	if (MaxTile.X - MinTile.X > 1 || MaxTile.Y - MinTile.Y > 1)
+	{
+		UE_LOGF(LogSegmentLink, Warning, "Segment link %llu at %ls spans more than 2x2 navmesh tiles, it only connects the tiles [%i, %i] x [%i, %i].",
+			Link.NavLinkId.GetId(), *LocalToWorld.TransformPosition(Link.LeftStart).ToCompactString(),
+			MinTile.X, MinTile.X + 1, MinTile.Y, MinTile.Y + 1);
+	}
+}
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 
 void FRecastTileGenerator::ValidateAndAppendGeometry(const FNavigationRelevantData& ElementData, const FCompositeNavModifier& InModifier)
 {
@@ -5258,6 +5322,14 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 
 			OffMeshData.AddLinks(GeneratedLinks, FTransform::Identity, TileConfig.AgentIndex, DefaultSnapHeight);
 #if WITH_NAVMESH_SEGMENT_LINKS
+			// Generated segment links do not go through AppendModifier, they are checked here.
+			UE_SUPPRESS(LogSegmentLink, Warning,
+			{
+				for (const FGeneratedNavigationSegmentLink& GeneratedSegmentLink : GeneratedSegmentLinks)
+				{
+					LogSegmentLinkOutsideTileBlock(GeneratedSegmentLink, FTransform::Identity);
+				}
+			});
 			OffMeshData.AddSegmentLinks(GeneratedSegmentLinks, FTransform::Identity, TileConfig.AgentIndex, DefaultSnapHeight);
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 		}

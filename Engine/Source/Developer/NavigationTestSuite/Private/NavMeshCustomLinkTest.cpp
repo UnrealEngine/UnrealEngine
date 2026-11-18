@@ -14,10 +14,13 @@
 #include "Detour/DetourNavMeshQuery.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "NavAreas/NavArea_Default.h"
 #include "NavigationSystem.h"
 #include "NavLinkCustomComponent.h"
 #include "NavMesh/NavMeshPath.h"
+
+#include <atomic>
 
 namespace UE::Navigation::NavMeshCustomLinkTest
 {
@@ -63,6 +66,51 @@ inline FLinkLayout MakeTileCornerLayout()
 	Layout.QueryRightX = 300.;
 	return Layout;
 }
+
+#if WITH_NAVMESH_SEGMENT_LINKS
+/** Counts the warnings about segment links spanning more than 2x2 navmesh tiles, logged while it exists (from any thread). */
+class FSegmentLinkTileBlockWarningCounter : public FOutputDevice
+{
+public:
+	FSegmentLinkTileBlockWarningCounter()
+	{
+		GLog->AddOutputDevice(this);
+	}
+
+	virtual ~FSegmentLinkTileBlockWarningCounter() override
+	{
+		GLog->RemoveOutputDevice(this);
+	}
+
+	int32 GetCount() const
+	{
+		// The warnings are logged by the tile generators, possibly from other threads.
+		GLog->Flush();
+		return Count.load();
+	}
+
+	virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
+	{
+		if (Verbosity == ELogVerbosity::Warning && Category == LogSegmentLink.GetCategoryName() && FCString::Strstr(Message, TEXT("spans more than 2x2 navmesh tiles")))
+		{
+			++Count;
+		}
+	}
+
+	virtual bool CanBeUsedOnAnyThread() const override
+	{
+		return true;
+	}
+
+	virtual bool CanBeUsedOnMultipleThreads() const override
+	{
+		return true;
+	}
+
+private:
+	std::atomic<int32> Count = 0;
+};
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 
 struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTestEnvironment
 {
@@ -897,6 +945,7 @@ bool FNavMeshCustomLink_SegmentSpansTileCorner::RunTest(const FString& Parameter
 {
 	using namespace UE::Navigation::NavMeshCustomLinkTest;
 
+	const FSegmentLinkTileBlockWarningCounter WarningCounter;
 	FCustomLinkTestEnvironment Environment;
 	Environment.Layout = MakeTileCornerLayout();
 	if (!Environment.Setup(*this, /*bUseSegmentLink*/ true))
@@ -909,6 +958,8 @@ bool FNavMeshCustomLink_SegmentSpansTileCorner::RunTest(const FString& Parameter
 	{
 		return false;
 	}
+
+	TestEqual(TEXT("No warning should be logged for a segment link inside a 2x2 tiles block"), WarningCounter.GetCount(), 0);
 
 	// Each part must be created by a single tile, even if the 4 tiles store the segment link.
 	Environment.TestSegmentLinkParts(*this, Environment.GatherSegmentLinkParts());
@@ -944,11 +995,14 @@ bool FNavMeshCustomLink_SegmentSpansTiles::RunTest(const FString& Parameters)
 		return false;
 	}
 
+	const FSegmentLinkTileBlockWarningCounter WarningCounter;
 	double MinY = 0., MaxY = 0.;
 	if (!Environment.MoveSegmentLinkAcrossTileBorder(*this, MinY, MaxY))
 	{
 		return false;
 	}
+
+	TestEqual(TEXT("No warning should be logged for a segment link spanning 2 tiles"), WarningCounter.GetCount(), 0);
 
 	// Each part must be created by a single tile, even if both tiles store the segment link.
 	Environment.TestSegmentLinkParts(*this, Environment.GatherSegmentLinkParts());
@@ -964,6 +1018,69 @@ bool FNavMeshCustomLink_SegmentSpansTiles::RunTest(const FString& Parameters)
 			TestTrue(*FString::Printf(TEXT("Path across the wall at Y=%.0f should contain the custom link id"), QueryY),
 				Result.Path->ContainsCustomLink(Environment.Link->GetId()));
 		}
+	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentSpansMoreThanTileBlock,
+	"System.Navigation.NavMesh.CustomLink.Segment.SpansMoreThanTileBlock",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentSpansMoreThanTileBlock::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	FCustomLinkTestEnvironment Environment;
+	if (!Environment.Setup(*this, /*bUseSegmentLink*/ true))
+	{
+		return false;
+	}
+
+	// The segments cross the tile borders at Y = -TileSize and Y = 0, so the segment link spans 3 tiles along Y.
+	const double TileSize = Environment.NavMesh->GetTileSizeUU();
+	const double MinY = -1.45 * TileSize;
+	const double MaxY = 0.45 * TileSize;
+	if (!TestTrue(*FString::Printf(TEXT("Navmesh tile size (%.0f) should allow the segment link to span 3 tiles on the test floor"), TileSize),
+		-MinY <= Environment.FloorHalfExtent.Y - 100.))
+	{
+		return false;
+	}
+
+	// The warning is expected, the counter checks how many times it is logged.
+	AddExpectedMessagePlain(TEXT("spans more than 2x2 navmesh tiles"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+	const FSegmentLinkTileBlockWarningCounter WarningCounter;
+
+	const double LinkZ = Environment.FloorHalfExtent.Z + 10.;
+	Environment.Link->SetSegmentLinkData(
+		FVector(LinkLeftX, MinY, LinkZ), FVector(LinkLeftX, MaxY, LinkZ),
+		FVector(LinkRightX, MinY, LinkZ), FVector(LinkRightX, MaxY, LinkZ),
+		ENavLinkDirection::BothWays);
+
+	// The tick applies the pending navigation octree update before rebuilding the navmesh.
+	Environment.TickNavigationSystem();
+	Environment.NavSys->Build();
+
+	// The ends of the segments are 2 tiles apart, so the segments also cross the tile between them.
+	int32 MinTileX = 0, MinTileY = 0, MaxTileX = 0, MaxTileY = 0;
+	Environment.NavMesh->GetNavMeshTileXY(FVector(LinkLeftX, MinY, LinkZ), MinTileX, MinTileY);
+	Environment.NavMesh->GetNavMeshTileXY(FVector(LinkLeftX, MaxY, LinkZ), MaxTileX, MaxTileY);
+	if (!TestEqual(TEXT("Segment link should span 3 navmesh tiles along Y"), FMath::Abs(MaxTileY - MinTileY), 2))
+	{
+		return false;
+	}
+
+	// Logged at generation only by the tile storing the start of the left segment, not by each tile storing the segment link.
+	TestEqual(TEXT("The segment link spanning more than 2x2 tiles should be reported once"), WarningCounter.GetCount(), 1);
+
+	// The segment link is still connected in the 2x2 tiles block of its min corner.
+	const double QueryY = MinY + 50.;
+	const FPathFindingResult Result = Environment.FindPathAcrossWall(QueryY);
+	TestTrue(*FString::Printf(TEXT("Path across the wall at Y=%.0f should be complete"), QueryY), Environment.IsCompletePath(Result));
+	if (Result.Path.IsValid())
+	{
+		TestTrue(*FString::Printf(TEXT("Path across the wall at Y=%.0f should contain the custom link id"), QueryY),
+			Result.Path->ContainsCustomLink(Environment.Link->GetId()));
 	}
 
 	return !HasAnyErrors();
