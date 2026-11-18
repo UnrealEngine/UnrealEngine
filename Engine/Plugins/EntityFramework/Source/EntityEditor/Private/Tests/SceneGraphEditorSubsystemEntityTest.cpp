@@ -1,15 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Component.h"
+#include "Components/AssetComponentHelpers.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Engine/Level.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Entity.h"
 #include "EntityNameHelpers.h"
 #include "EntityPrefab.h"
+#include "Interfaces/IPluginManager.h"
 #include "LevelEntity.h"
 #include "Math/Rotator.h"
 #include "Math/Transform.h"
+#include "MeshEntityComponent.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
@@ -23,6 +29,7 @@
 #include "SphereLightEntityComponent.h"
 #include "TagComponent.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/SceneGraphEditorSubsystemTestUtils.h"
 #include "TransformEntityComponent.h"
@@ -584,6 +591,79 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			{
 				TestTrue(TEXT("Every result matches the filter"), ClassInfo.ClassName.Contains(TEXT("transform")));
 			}
+		});
+	});
+
+	Describe(TEXT("ListAssetComponentTypes"), [this]()
+	{
+		It(TEXT("Lists each asset component base class once, with every asset class registered for it"), [this]()
+		{
+			TArray<FAssetComponentType> Types;
+			RaisedErrors->CaptureErrorsIn([this, &Types]() { Types = Subsystem->ListAssetComponentTypes(); });
+			ExpectNoException();
+			TSet<FString> BaseClassPaths;
+			for (const FAssetComponentType& Type : Types)
+			{
+				TestTrue(TEXT("BaseComponentClass is set"), Type.BaseComponentClass.IsValid());
+				TestFalse(TEXT("Some asset classes are listed"), Type.AssetClasses.IsEmpty());
+				bool bAlreadyListed = false;
+				BaseClassPaths.Add(Type.BaseComponentClass.ToString(), &bAlreadyListed);
+				TestFalse(TEXT("The base class is listed once"), bAlreadyListed);
+			}
+
+			// The mesh component is registered once per mesh asset class, which must still read as one entry.
+			if (!FAssetComponentHelpers::IsAssetComponentBaseClass(verse::mesh_component::StaticClass()))
+			{
+				AddInfo(TEXT("mesh_component is not registered as an asset component here; skipping the merge check."));
+				return;
+			}
+			const FAssetComponentType* MeshType = Types.FindByPredicate([](const FAssetComponentType& Type)
+			{
+				return Type.BaseComponentClass == FSoftClassPath(verse::mesh_component::StaticClass());
+			});
+			if (TestNotNull(TEXT("mesh_component is listed"), MeshType))
+			{
+				TestTrue(TEXT("Static meshes are listed"), MeshType->AssetClasses.Contains(FSoftClassPath(UStaticMesh::StaticClass())));
+				TestTrue(TEXT("Skeletal meshes are listed"), MeshType->AssetClasses.Contains(FSoftClassPath(USkeletalMesh::StaticClass())));
+			}
+		});
+	});
+
+	Describe(TEXT("IsSceneGraphEnabled"), [this]()
+	{
+		It(TEXT("Reports the Scene Graph setting of the plugin that holds the content"), [this]()
+		{
+			for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent())
+			{
+				const FString ContentPath = Plugin->GetMountedAssetPath() / TEXT("Maps/Level");
+				bool bEnabled = false;
+				RaisedErrors->CaptureErrorsIn([this, &ContentPath, &bEnabled]() { bEnabled = Subsystem->IsSceneGraphEnabled(ContentPath); });
+				TestEqual(*FString::Printf(TEXT("%s follows its plugin"), *ContentPath), bEnabled, Plugin->IsSceneGraphEnabled());
+			}
+			ExpectNoException();
+		});
+
+		It(TEXT("Reports false for content outside any plugin"), [this]()
+		{
+			bool bEnabled = true;
+			RaisedErrors->CaptureErrorsIn([this, &bEnabled]() { bEnabled = Subsystem->IsSceneGraphEnabled(TEXT("/Temp/SceneGraphEditorSubsystemSpec/Level")); });
+			ExpectNoException();
+			TestFalse(TEXT("Temp content has no Scene Graph"), bEnabled);
+		});
+
+		It(TEXT("Checks the plugin of the current editor level when no path is given"), [this]()
+		{
+			const UWorld* World = UE::SceneGraphScripting::FindEditorWorld();
+			if (!World)
+			{
+				AddInfo(TEXT("No editor world is open; skipping the current level check."));
+				return;
+			}
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPluginFromPath(World->GetPackage()->GetName());
+			bool bEnabled = false;
+			RaisedErrors->CaptureErrorsIn([this, &bEnabled]() { bEnabled = Subsystem->IsSceneGraphEnabled(); });
+			ExpectNoException();
+			TestEqual(TEXT("Follows the level's plugin"), bEnabled, Plugin.IsValid() && Plugin->IsSceneGraphEnabled());
 		});
 	});
 

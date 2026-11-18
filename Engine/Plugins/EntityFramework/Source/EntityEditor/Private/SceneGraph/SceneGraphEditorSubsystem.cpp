@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Component.h"
+#include "Components/AssetComponentHelpers.h"
 #include "Editor.h"
 #include "Engine/BlueprintCompileOptions.h"
 #include "Engine/Level.h"
@@ -12,6 +13,7 @@
 #include "Entity.h"
 #include "EntityNameHelpers.h"
 #include "EntityPrefab.h"
+#include "Interfaces/IPluginManager.h"
 #include "Internationalization/Text.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorBridge.h"
@@ -28,6 +30,7 @@
 #include "SceneGraphUtil.h"
 #include "ScopedTransaction.h"
 #include "SimulationEntity.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
 #include "TransformEntityComponent.h"
 #include "UObject/NameTypes.h"
@@ -233,6 +236,27 @@ FSceneGraphClassList USceneGraphEditorSubsystem::ListEntityClasses(const FString
 FSceneGraphClassList USceneGraphEditorSubsystem::ListComponentClasses(const FString& NameFilter, int32 MaxResults) const
 {
 	return UE::SceneGraphScripting::ListSceneGraphClasses(verse::component::StaticClass(), NameFilter, MaxResults);
+}
+
+TArray<FAssetComponentType> USceneGraphEditorSubsystem::ListAssetComponentTypes() const
+{
+	return FAssetComponentHelpers::GetAssetComponentTypes();
+}
+
+bool USceneGraphEditorSubsystem::IsSceneGraphEnabled(const FString& ContentPath) const
+{
+	FString Path = ContentPath;
+	if (Path.IsEmpty())
+	{
+		const UWorld* World = UE::SceneGraphScripting::GetEditorWorld();
+		if (!World)
+		{
+			return false;
+		}
+		Path = World->GetPackage()->GetName();
+	}
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPluginFromPath(Path);
+	return Plugin.IsValid() && Plugin->IsSceneGraphEnabled();
 }
 
 FSceneGraphEntityInfo USceneGraphEditorSubsystem::CreateEntity(

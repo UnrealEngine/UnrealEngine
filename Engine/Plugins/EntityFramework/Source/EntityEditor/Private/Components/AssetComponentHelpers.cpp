@@ -65,6 +65,43 @@ void FAssetComponentHelpers::UnregisterEditorUtilities(const FTopLevelAssetPath&
 	}
 }
 
+TArray<FAssetComponentType> FAssetComponentHelpers::GetAssetComponentTypes()
+{
+	TArray<FAssetComponentType> Types;
+	if (GbEnableAssetComponentSupport == 0)
+	{
+		return Types;
+	}
+
+	// A base class can be registered once per asset class, so registrations sharing one merge into a single entry.
+	for (const FAssetComponentData& AssetComponentData : GetInstance().RegisteredAssetComponentData)
+	{
+		const TSubclassOf<verse::component> BaseClass = AssetComponentData.GetAssetComponentBaseClass();
+		if (!BaseClass)
+		{
+			continue;
+		}
+
+		const FSoftClassPath BaseClassPath(BaseClass.Get());
+		FAssetComponentType* Type = Types.FindByPredicate([&BaseClassPath](const FAssetComponentType& Existing) { return Existing.BaseComponentClass == BaseClassPath; });
+		if (!Type)
+		{
+			Type = &Types.AddDefaulted_GetRef();
+			Type->BaseComponentClass = BaseClassPath;
+		}
+		for (const UClass* AssetClass : AssetComponentData.GetAssetClasses())
+		{
+			Type->AssetClasses.AddUnique(FSoftClassPath(AssetClass));
+		}
+		Type->bIncludesAssetSubclasses |= AssetComponentData.EditorUtilities->SupportsAssetChildClasses();
+		for (const UClass* ConvertibleAssetClass : AssetComponentData.EditorUtilities->GetConvertibleAssetClasses())
+		{
+			Type->ConvertibleAssetClasses.AddUnique(FSoftClassPath(ConvertibleAssetClass));
+		}
+	}
+	return Types;
+}
+
 bool FAssetComponentHelpers::IsAssetComponentBaseClass(TNotNull<const UClass*> InClass)
 {
 	return GetInstance().GetDataForAssetComponentBaseClassPath(InClass->GetClassPathName()) != nullptr;

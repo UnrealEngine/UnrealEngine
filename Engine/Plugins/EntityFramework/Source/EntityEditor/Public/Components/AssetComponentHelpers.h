@@ -2,12 +2,18 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/SubclassOf.h"
 #include "UObject/NameTypes.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "VerseClassTypeRegistry.h"
+
+#include "AssetComponentHelpers.generated.h"
 
 class UClass;
 class UObject;
@@ -78,10 +84,40 @@ public:
 	virtual TArray<UClass*> GetConvertibleAssetClasses() const override { return {}; }
 };
 
+/**
+ * A kind of asset that enters the Scene Graph through a component class Verse generates for each asset of that kind.
+ * Verse can still skip an asset: the project's Verse asset settings can rule out a whole kind, and an asset's own settings
+ * can rule it out, as a material gets a decal component only when its domain is Deferred Decal.
+ */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FAssetComponentType
+{
+	GENERATED_BODY()
+
+	/** The base class the generated component classes derive from. It has no asset, so attach a generated class instead. */
+	UPROPERTY(BlueprintReadOnly, Category = "AssetComponent")
+	FSoftClassPath BaseComponentClass;
+
+	/** The asset classes that get a generated component class. */
+	UPROPERTY(BlueprintReadOnly, Category = "AssetComponent")
+	TArray<FSoftClassPath> AssetClasses;
+
+	/** True when the editor also matches assets of any subclass of AssetClasses to their generated class. An abstract asset class, such as MaterialInterface, stands for its subclasses either way. */
+	UPROPERTY(BlueprintReadOnly, Category = "AssetComponent")
+	bool bIncludesAssetSubclasses = false;
+
+	/** Asset classes that get none: an asset of one must first be turned into an asset of one of AssetClasses. */
+	UPROPERTY(BlueprintReadOnly, Category = "AssetComponent")
+	TArray<FSoftClassPath> ConvertibleAssetClasses;
+};
+
 /** Defines utility methods for working with asset components and asset component classes */
 class FAssetComponentHelpers : public TSharedFromThis<FAssetComponentHelpers>
 {
 public:
+	/** Returns one entry per registered asset component base class whose classes are loaded, with every asset class registered for it. Empty while asset component support is disabled. */
+	ENTITYEDITOR_API static TArray<FAssetComponentType> GetAssetComponentTypes();
+
 	ENTITYEDITOR_API void RegisterEditorUtilities(const TSubclassOf<verse::component> InComponentClass, TNotNull<const UClass*> InAssetClass, TSharedRef<IAssetComponentEditorUtilities> InEditorUtilities);
 
 	ENTITYEDITOR_API void UnregisterEditorUtilities(const FTopLevelAssetPath& InComponentClassPath);

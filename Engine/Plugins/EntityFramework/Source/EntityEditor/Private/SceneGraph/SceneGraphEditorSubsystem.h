@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Components/AssetComponentHelpers.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "EditorSubsystem.h"
@@ -14,20 +15,7 @@
 
 class UEntityPrefab;
 
-/**
- * Editor subsystem that inspects and edits the Verse Scene Graph, both placed in the editor world and inside prefab assets.
- *
- * Every tool takes handles. They come from ListEntities or DescribeWorld with MaxEntities 0 for what is placed in the level,
- * from ListPrefabs and GetPrefab for prefab assets, and from the class lists for what can be created.
- *
- * A result that can miss part of its scope lists what it could not inspect in CoverageGaps; what a cap dropped shows in its counts.
- *
- * Given entities from a prefab asset's contents, the entity tools edit the prefab rather than a placed hierarchy.
- * Those edits reach placed instances only once ApplyPrefabEdits recompiles the prefab.
- *
- * To show a mesh, attach the component class Verse generates for that mesh asset, not the bare mesh_component, which has no mesh.
- * That class is named after the asset (e.g. SM_Chair), so ListComponentClasses finds it by the asset's name.
- */
+/** Editor subsystem that inspects and edits the Verse Scene Graph, both placed in the editor world and inside prefab assets. */
 UCLASS(MinimalAPI)
 class USceneGraphEditorSubsystem : public UEditorSubsystem, public IToolsetProvider
 {
@@ -40,6 +28,18 @@ public:
 	}
 
 	virtual UObject* ResolveToolDispatchTarget() const override;
+
+	/**
+	 * Whether Scene Graph is enabled for the plugin that holds some content, which decides whether Verse there can use it,
+	 * including the component classes Verse generates for assets. The answer follows the setting as it changes, so ask again
+	 * after another project or level opens.
+	 *
+	 * @param ContentPath A package or object path, such as /MyProject/Maps/MyLevel. Empty checks the level open in the editor,
+	 *        its persistent level rather than a sublevel made current.
+	 * @return False for content outside any plugin, which cannot have Scene Graph.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	bool IsSceneGraphEnabled(const FString& ContentPath = TEXT("")) const;
 
 	/**
 	 * Walks the entities placed in the loaded levels, in the same entity encoding DescribePrefab uses. With overrides
@@ -114,6 +114,20 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
 	FSceneGraphClassList ListComponentClasses(const FString& NameFilter = TEXT(""), int32 MaxResults = 200) const;
+
+	/**
+	 * List the kinds of asset that enter the Scene Graph through a component class Verse generates for each asset, and the
+	 * kinds of asset that must first be turned into one of those. A generated class is named after its asset, so
+	 * ListComponentClasses finds it by the asset's name, and it exists only once the asset does and the project's Verse is
+	 * built. The name can also carry the asset's folder name (Props-SM_Chair) or a suffix for its kind (M_Rain_decal), and
+	 * a class named after a longer asset name, such as SM_Chair_Large, belongs to another asset. If it is still missing after a successful build, Verse skipped the asset: its name or a folder name is not a
+	 * valid Verse identifier or clashes with another asset or folder, or the project's Verse asset settings or the asset's own
+	 * settings, such as a material's domain, keep Verse from generating it.
+	 *
+	 * @return One entry per base component class.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	TArray<FAssetComponentType> ListAssetComponentTypes() const;
 
 	/**
 	 * Create a Verse entity in the current editor scene.
