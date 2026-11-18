@@ -2,6 +2,7 @@
 
 #include "GatherTextMetaDataHelper.h"
 
+#include "Commandlets/GatherTextLocRecord.h"
 #include "Internationalization/InternationalizationManifest.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/PackageName.h"
@@ -114,8 +115,9 @@ namespace UE::GatherTextMetaDataHelper::Private
 	}
 }
 
-FGatherTextMetaDataHelper::FGatherTextMetaDataHelper(TSharedPtr<FLocTextHelper> InGatherManifestHelper)
+FGatherTextMetaDataHelper::FGatherTextMetaDataHelper(TSharedPtr<FLocTextHelper> InGatherManifestHelper, TSharedPtr<UE::GatherText::FTextSites> InTextSites)
 	: GatherManifestHelper(MoveTemp(InGatherManifestHelper))
+	, TextSites(MoveTemp(InTextSites))
 {
 }
 
@@ -350,14 +352,14 @@ void FGatherTextMetaDataHelper::SetFieldOuterTypesFromStrings(const TArray<FStri
 	}
 }
 
-void FGatherTextMetaDataHelper::GatherTextFromField(UField* Field, const FName InPlatformName) const
+void FGatherTextMetaDataHelper::GatherTextFromField(UField* Field, const FName InPlatformName, const UE::GatherText::FTextSite* InSite) const
 {
 	// For structs, also gather the new non-object field values.
 	if (UStruct* Struct = Cast<UStruct>(Field))
 	{
 		for (TFieldIterator<FField> FieldIt(Struct, EFieldIterationFlags::None); FieldIt; ++FieldIt)
 		{
-			GatherTextFromField(*FieldIt, InPlatformName);
+			GatherTextFromField(*FieldIt, InPlatformName, InSite);
 		}
 	}
 
@@ -366,7 +368,7 @@ void FGatherTextMetaDataHelper::GatherTextFromField(UField* Field, const FName I
 		// Gather for object.
 		{
 			EnsureFieldDisplayNameImpl(Field, false);
-			GatherTextFromFieldImpl(Field, InPlatformName);
+			GatherTextFromFieldImpl(Field, InPlatformName, InSite);
 		}
 
 		// For enums, also gather for enum values.
@@ -399,6 +401,7 @@ void FGatherTextMetaDataHelper::GatherTextFromField(UField* Field, const FName I
 							Context.SourceLocation = FString::Printf(TEXT("%s:%s [EnumEntry %s meta-data]"), *Enum->GetPathName(), *Enum->GetNameStringByIndex(i), *InputKeys[j]);
 							Context.PlatformName = InPlatformName;
 							GatherManifestHelper->AddSourceText(Namespace, LocItem, Context);
+							RecordTextSite(Namespace, Context, InSite);
 						}
 					}
 				}
@@ -407,13 +410,13 @@ void FGatherTextMetaDataHelper::GatherTextFromField(UField* Field, const FName I
 	}
 }
 
-void FGatherTextMetaDataHelper::GatherTextFromField(FField* Field, const FName InPlatformName) const
+void FGatherTextMetaDataHelper::GatherTextFromField(FField* Field, const FName InPlatformName, const UE::GatherText::FTextSite* InSite) const
 {
 	FProperty* Property = CastField<FProperty>(Field);
 	if (ShouldGatherFromField(Field, Property && Property->HasAnyPropertyFlags(CPF_EditorOnly)))
 	{
 		EnsureFieldDisplayNameImpl(Field, Field->IsA(FBoolProperty::StaticClass()));
-		GatherTextFromFieldImpl(Field, InPlatformName);
+		GatherTextFromFieldImpl(Field, InPlatformName, InSite);
 	}
 }
 
@@ -508,8 +511,25 @@ bool FGatherTextMetaDataHelper::ShouldGatherFromField(const FieldType* Field, co
 		&& ShouldGatherUserFacingMetaData();
 }
 
+void FGatherTextMetaDataHelper::RecordTextSite(const FString& InNamespace, const FManifestContext& InContext, const UE::GatherText::FTextSite* InSite) const
+{
+	if (!TextSites)
+	{
+		return;
+	}
+
+	if (InSite)
+	{
+		TextSites->Add(*InSite, UE::GatherText::FManifestTextId(InNamespace, InContext));
+	}
+	else
+	{
+		TextSites->AddFromSourceLocation(InNamespace, InContext);
+	}
+}
+
 template <typename FieldType>
-void FGatherTextMetaDataHelper::GatherTextFromFieldImpl(FieldType* Field, const FName InPlatformName) const
+void FGatherTextMetaDataHelper::GatherTextFromFieldImpl(FieldType* Field, const FName InPlatformName, const UE::GatherText::FTextSite* InSite) const
 {
 	for (int32 i = 0; i < InputKeys.Num(); ++i)
 	{
@@ -530,6 +550,7 @@ void FGatherTextMetaDataHelper::GatherTextFromFieldImpl(FieldType* Field, const 
 				Context.SourceLocation = FString::Printf(TEXT("%s [%s %s meta-data]"), *Field->GetPathName(), *Field->GetClass()->GetName(), *InputKeys[i]);
 				Context.PlatformName = InPlatformName;
 				GatherManifestHelper->AddSourceText(Namespace, LocItem, Context);
+				RecordTextSite(Namespace, Context, InSite);
 			}
 		}
 	}

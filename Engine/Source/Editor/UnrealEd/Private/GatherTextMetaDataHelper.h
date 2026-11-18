@@ -14,19 +14,25 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
 
+namespace UE::GatherText
+{
+	class FTextSites;
+	struct FTextSite;
+}
+
 /**
  * Helper for gathering localization text from field metadata.
  * Shared between UGatherTextFromMetaDataCommandlet and UGatherTextFromAssetsCommandlet.
  *
  * Usage:
- *  1. Construct with a FLocTextHelper to receive gathered text.
+ *  1. Construct with a FLocTextHelper to receive gathered text (and optionally the Sites to record their Site in).
  *  2. Call Set* methods to configure filters and gather parameters.
  *  3. Call GatherTextFromField() for each field to process.
  */
 class FGatherTextMetaDataHelper
 {
 public:
-	explicit FGatherTextMetaDataHelper(TSharedPtr<FLocTextHelper> InGatherManifestHelper);
+	explicit FGatherTextMetaDataHelper(TSharedPtr<FLocTextHelper> InGatherManifestHelper, TSharedPtr<UE::GatherText::FTextSites> InTextSites = nullptr);
 
 	/** Whether to process fields marked as editor-only */
 	void SetShouldGatherFromEditorOnlyData(bool bValue);
@@ -64,11 +70,15 @@ public:
 	/** Returns true if InputKeys is non-empty — i.e., metadata gathering is configured */
 	bool IsConfigured() const;
 
-	/** Gather metadata text from a UField (iterates FField children for structs, gathers enum value metadata) */
-	void GatherTextFromField(UField* Field, FName InPlatformName = NAME_None) const;
+	/**
+	 * Gather metadata text from a UField (iterates FField children for structs, gathers enum value metadata)
+	 * @param InSite The Site to record for the gathered text (eg, the header file of a native field), or null to record the Site that its source
+	 *               location names (eg, the package of a Blueprint generated class). Only used when this helper has Sites.
+	 */
+	void GatherTextFromField(UField* Field, FName InPlatformName = NAME_None, const UE::GatherText::FTextSite* InSite = nullptr) const;
 
-	/** Gather metadata text from an FField property within a struct */
-	void GatherTextFromField(FField* Field, FName InPlatformName = NAME_None) const;
+	/** Gather metadata text from an FField property within a struct (see the UField overload for InSite) */
+	void GatherTextFromField(FField* Field, FName InPlatformName = NAME_None, const UE::GatherText::FTextSite* InSite = nullptr) const;
 
 private:
 	/**
@@ -121,7 +131,10 @@ private:
 	bool ShouldGatherFromField(const FieldType* Field, bool bIsEditorOnly) const;
 
 	template <typename FieldType>
-	void GatherTextFromFieldImpl(FieldType* Field, FName InPlatformName) const;
+	void GatherTextFromFieldImpl(FieldType* Field, FName InPlatformName, const UE::GatherText::FTextSite* InSite) const;
+
+	/** Record the Site of a gathered text: the given one, or the one that its source location names (see GatherTextFromField) */
+	void RecordTextSite(const FString& InNamespace, const FManifestContext& InContext, const UE::GatherText::FTextSite* InSite) const;
 
 	template <typename FieldType>
 	void EnsureFieldDisplayNameImpl(FieldType* Field, bool bIsBool) const;
@@ -136,6 +149,8 @@ private:
 	void CollectUserFacingEnums();
 
 	TSharedPtr<FLocTextHelper> GatherManifestHelper;
+	/** The Sites that the Site of each gathered text is recorded in (see UE::GatherText::FTextSites), if any */
+	TSharedPtr<UE::GatherText::FTextSites> TextSites;
 	TSet<const UEnum*> UserFacingEnums;
 	bool bOnlyGatherUserFacingMetaData = false;
 	bool bShouldGatherFromEditorOnlyData = false;

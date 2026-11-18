@@ -2,6 +2,7 @@
 
 #include "Commandlets/GatherTextCommandletBase.h"
 #include "GatherTextChangedFiles.h"
+#include "GatherTextLocRecord.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
@@ -397,6 +398,29 @@ void UGatherTextCommandletBase::ReportIncrementalGatherPackages( const TSet<FNam
 	{
 		IncrementalGatherContext->GatheredPackages.Add(GatheredPackage.ToString());
 	}
+}
+
+bool UGatherTextCommandletBase::AddGatheredSourceText( const FLocKey& InNamespace, const FLocItem& InSource, const FManifestContext& InContext, const FString* InDescription )
+{
+	const bool bAdded = GatherManifestHelper->AddSourceText(InNamespace, InSource, InContext, InDescription);
+
+	// Recorded even when a conflict with the text of another Site isn't added: the Site still has the text (a full gather would find it there).
+	// A source location that names no Site has its text kept by an incremental gather (see UE::GatherText::MergePreviousManifest).
+	if (TextSites)
+	{
+		TextSites->AddFromSourceLocation(InNamespace, InContext);
+	}
+	return bAdded;
+}
+
+bool UGatherTextCommandletBase::AddGatheredSourceText( const FLocKey& InNamespace, const FLocItem& InSource, const FManifestContext& InContext, const UE::GatherText::FTextSite& InSite, const FString* InDescription )
+{
+	const bool bAdded = GatherManifestHelper->AddSourceText(InNamespace, InSource, InContext, InDescription);
+	if (TextSites)
+	{
+		TextSites->Add(InSite, UE::GatherText::FManifestTextId(InNamespace, InContext));
+	}
+	return bAdded;
 }
 
 const FString& UGatherTextCommandletBase::GetProjectBasePath()

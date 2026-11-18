@@ -11,6 +11,12 @@
 #include "LocalizedAssetUtil.h"
 #include "GatherTextCommandletBase.generated.h"
 
+namespace UE::GatherText
+{
+	class FTextSites;
+	struct FTextSite;
+}
+
 struct FGatherTextContext
 {
 	enum class EPreferredPathType : uint8
@@ -40,11 +46,14 @@ struct FGatherTextIncrementalGatherContext
 	/** The path of the previous manifest, which completes the text gathered again (it was checked to load before gathering) */
 	FString PreviousManifestPath;
 
+	/** The previous Sites, from the localization record file, which tell which previous text to keep (they were loaded before gathering, so it's never null) */
+	TSharedPtr<UE::GatherText::FTextSites> PreviousTextSites;
+
 	/**
 	 * Reported by the steps: the long package names and the absolute, normalized paths of the files that they filtered in (as in a full gather),
-	 * and of those they gathered again. The previous text of what's filtered in but wasn't gathered again is kept.
-	 * The paths are normalized for comparing with the owners of the previous manifest's text (see UE::GatherText::GetContextOwner); they're not
-	 * saved, as the steps gather from their own paths.
+	 * and of those they gathered again. The previous text of the Sites filtered in that weren't gathered again is kept.
+	 * The paths are normalized for comparing with the previous Sites (see UE::GatherText::ResolveSiteFilePath); they're not saved, as the steps
+	 * gather from their own paths.
 	 * Note: The steps that gather incrementally don't parallelize, so they report from the game-thread.
 	 */
 	TSet<FString> FilteredPackages;
@@ -264,6 +273,16 @@ public:
 		return IncrementalGatherContext.IsValid() && CanGatherIncrementally();
 	}
 
+	/**
+	 * Set the Sites of the target's manifest, which the steps that add text to the manifest record every Site of their text in, and which
+	 * GenerateGatherManifest saves next to the manifest (see UE::GatherText::FTextSites), before the step runs.
+	 * Every step of a target shares it, for full and incremental gathers alike.
+	 */
+	void SetTextSites(TSharedPtr<UE::GatherText::FTextSites> InTextSites)
+	{
+		TextSites = MoveTemp(InTextSites);
+	}
+
 protected:
 	void ResolveLocalizationPath(FString& InOutPath);
 
@@ -296,6 +315,15 @@ protected:
 	/** For an incremental gather: report to the incremental gather context the packages that this step filtered in, and those it gathers again */
 	UE_INTERNAL UNREALED_API void ReportIncrementalGatherPackages( const TSet<FName>& InFilteredPackages, const TSet<FName>& InGatheredPackages ) const;
 
+	/**
+	 * Add a gathered text to the manifest (see FLocTextHelper::AddSourceText), and record its Site, which its source location names (see
+	 * UE::GatherText::GetSourceLocationSite): for the steps whose source location names the package or file they gathered the text from.
+	 */
+	UE_INTERNAL UNREALED_API bool AddGatheredSourceText( const FLocKey& InNamespace, const FLocItem& InSource, const FManifestContext& InContext, const FString* InDescription = nullptr );
+
+	/** Add a gathered text to the manifest (see FLocTextHelper::AddSourceText), and record the given Site for it */
+	UE_INTERNAL UNREALED_API bool AddGatheredSourceText( const FLocKey& InNamespace, const FLocItem& InSource, const FManifestContext& InContext, const UE::GatherText::FTextSite& InSite, const FString* InDescription = nullptr );
+
 	static FName GetSplitPlatformNameFromPath_Static(const FString& InPath, const TMap<FName, FString>& InSplitPlatforms);
 
 	TSharedPtr<const FGatherTextCommandletEmbeddedContext> EmbeddedContext;
@@ -306,6 +334,9 @@ protected:
 
 	/** For an incremental gather: what this step needs to only gather what changed, and reports, or null if its target is gathered in full */
 	TSharedPtr<FGatherTextIncrementalGatherContext> IncrementalGatherContext;
+
+	/** The Sites of the target's manifest, which this step records the Sites of its text in, or null when it isn't run by GatherText */
+	TSharedPtr<UE::GatherText::FTextSites> TextSites;
 
 	/** Mapping from platform name to the path marker for that platform */
 	TMap<FName, FString> SplitPlatforms;
