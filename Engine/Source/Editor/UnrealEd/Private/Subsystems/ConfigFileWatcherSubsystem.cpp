@@ -160,7 +160,7 @@ namespace UE::ConfigFileWatcher
 
 	void GatherLoadedWatchedConfigFiles(FConfigCacheIni& ConfigSystem, TSet<FString>& OutFilenames)
 	{
-		Private::ForEachLoadedBranch(ConfigSystem, [&OutFilenames](FConfigBranch& Branch)
+		UE::ConfigFileWatcher::Private::ForEachLoadedBranch(ConfigSystem, [&OutFilenames](FConfigBranch& Branch)
 		{
 			// only branches that keep their static layers can reload them (that is the case in the editor, see GDefaultReplayMethod)
 			if (Branch.ReplayMethod == EBranchReplayMethod::FullReplay)
@@ -201,7 +201,7 @@ namespace UE::ConfigFileWatcher
 		}
 
 		FConfigCommandStream& ParsedLayer = *ScratchBranch.DynamicLayers.GetHead()->GetValue();
-		Private::ReplaceLayerContents(OutLayer, MoveTemp(ParsedLayer));
+		UE::ConfigFileWatcher::Private::ReplaceLayerContents(OutLayer, MoveTemp(ParsedLayer));
 		return true;
 	}
 
@@ -222,7 +222,7 @@ namespace UE::ConfigFileWatcher
 		};
 
 		bool bReloadedAnyBranch = false;
-		Private::ForEachLoadedBranch(ConfigSystem, [&](FConfigBranch& Branch)
+		UE::ConfigFileWatcher::Private::ForEachLoadedBranch(ConfigSystem, [&](FConfigBranch& Branch)
 		{
 			bool bReloadedAnyLayer = false;
 			auto ReloadLayer = [&](FConfigCommandStream& Layer, const FString& LayerFilename)
@@ -236,9 +236,9 @@ namespace UE::ConfigFileWatcher
 				FConfigCommandStream NewLayer = FindOrReadLayer(Filename);
 				if (OutModificationTracker.bTrackModifiedSections)
 				{
-					Private::GatherModifiedSections(Layer, NewLayer, OutModificationTracker.ModifiedSectionsPerBranch.FindOrAdd(Branch.IniName));
+					UE::ConfigFileWatcher::Private::GatherModifiedSections(Layer, NewLayer, OutModificationTracker.ModifiedSectionsPerBranch.FindOrAdd(Branch.IniName));
 				}
-				Private::ReplaceLayerContents(Layer, MoveTemp(NewLayer));
+				UE::ConfigFileWatcher::Private::ReplaceLayerContents(Layer, MoveTemp(NewLayer));
 				bReloadedAnyLayer = true;
 
 				UE_LOGF(LogConfigFileWatcher, Log, "Reloaded config file %ls into branch %ls", *Filename, *Branch.IniName.ToString());
@@ -511,15 +511,15 @@ void UConfigFileWatcherSubsystem::ProcessPendingChanges()
 	ChangedFilenames.Sort();
 
 	FString FileList;
-	for (int32 Index = 0; Index < ChangedFilenames.Num() && Index < Private::MaxFilesToList; ++Index)
+	for (int32 Index = 0; Index < ChangedFilenames.Num() && Index < UE::ConfigFileWatcher::Private::MaxFilesToList; ++Index)
 	{
 		FString DisplayName = ChangedFilenames[Index];
 		FPaths::MakePathRelativeTo(DisplayName, *FPaths::RootDir());
 		FileList += FString::Printf(TEXT("    %s\n"), *DisplayName);
 	}
-	if (ChangedFilenames.Num() > Private::MaxFilesToList)
+	if (ChangedFilenames.Num() > UE::ConfigFileWatcher::Private::MaxFilesToList)
 	{
-		FileList += FText::Format(LOCTEXT("MoreFiles", "    ...and {0} more\n"), FText::AsNumber(ChangedFilenames.Num() - Private::MaxFilesToList)).ToString();
+		FileList += FText::Format(LOCTEXT("MoreFiles", "    ...and {0} more\n"), FText::AsNumber(ChangedFilenames.Num() - UE::ConfigFileWatcher::Private::MaxFilesToList)).ToString();
 	}
 
 	UE_LOGF(LogConfigFileWatcher, Log, "%d config file(s) were changed on disk outside of the editor:\n%ls", ChangedFilenames.Num(), *FileList);
