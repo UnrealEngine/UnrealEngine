@@ -5362,16 +5362,44 @@ struct FNameBatchLoader
 		Ar << HashVersion;
 		bool bUseSavedHashes = CanUseSavedHashes(HashVersion);
 
-		// Allocate and load hashes, headers and string data in one go
-		uint32 NumHashBytes = sizeof(uint64) * Num;
-		uint32 NumHeaderBytes = sizeof(FSerializedNameHeader) * Num;
-		Data.SetNumUninitialized(NumHashBytes + NumHeaderBytes + NumStringBytes);
+		// Load hashes, headers and string data into one buffer
+		const uint64 NumHashBytes = sizeof(uint64) * uint64(Num);
+		const uint64 NumHeaderBytes = sizeof(FSerializedNameHeader) * uint64(Num);
+		const uint64 NumDataBytes = NumHashBytes + NumHeaderBytes + NumStringBytes;
+		if (Ar.IsError() || NumDataBytes > uint64(MAX_int32))
+		{
+			Ar.SetError();
+			return false;
+		}
+		Data.SetNumUninitialized(int32(NumDataBytes));
 		Ar.Serialize(Data.GetData(), Data.Num());
+		if (Ar.IsError())
+		{
+			return false;
+		}
 
 		TArrayView<const uint64> SavedHashes = TArrayView<const uint64>(reinterpret_cast<const uint64*>(Data.GetData()), Num);
 		Hashes = bUseSavedHashes ? SavedHashes : TArrayView<const uint64>();
 		Headers = TArrayView<const FSerializedNameHeader>(reinterpret_cast<const FSerializedNameHeader*>(SavedHashes.end()), Num);
 		Strings = TArrayView<const uint8>(reinterpret_cast<const uint8*>(Headers.end()), NumStringBytes);
+
+		// The header lengths must add up to the string data since the loaders walk the strings by them
+		uint64 NumNameBytes = 0;
+		bool bValidLengths = true;
+		for (const FSerializedNameHeader& Header : Headers)
+		{
+			if (Header.Len() >= NAME_SIZE)
+			{
+				bValidLengths = false;
+				break;
+			}
+			NumNameBytes += Header.NumBytes();
+		}
+		
+		if (bValidLengths == false || NumNameBytes != NumStringBytes)
+		{
+			Ar.SetError();
+		}
 
 		return !Ar.IsError();
 	}
