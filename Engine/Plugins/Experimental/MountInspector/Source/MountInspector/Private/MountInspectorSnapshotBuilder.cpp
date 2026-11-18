@@ -126,12 +126,7 @@ public:
 	/** FullPath must be full and normalized. */
 	FMountInspectorFileEntry& FindOrAddFile(const FString& FullPath, EMountInspectorFileType FileType)
 	{
-		FStringView ContainerPath = FPathViews::GetBaseFilenameWithPath(FullPath);
-		if (FileType == EMountInspectorFileType::EditorOptionalUtoc)
-		{
-			ContainerPath.LeftChopInline(EditorOptionalSuffix.Len());
-		}
-
+		const FStringView ContainerPath = GetContainerPath(FullPath, FileType);
 		int32& ContainerIndex = IndexByKey.FindOrAdd(MakeKey(ContainerPath), INDEX_NONE);
 		if (ContainerIndex == INDEX_NONE)
 		{
@@ -150,6 +145,19 @@ public:
 		return *File;
 	}
 
+	/** FullPath must be full and normalized. Returns null if the file was not added. */
+	const FMountInspectorFileEntry* FindFile(const FString& FullPath, EMountInspectorFileType FileType) const
+	{
+		const int32* ContainerIndex = IndexByKey.Find(MakeKey(GetContainerPath(FullPath, FileType)));
+		if (ContainerIndex == nullptr)
+		{
+			return nullptr;
+		}
+
+		const TOptional<FMountInspectorFileEntry>& File = Containers[*ContainerIndex].Files[static_cast<uint8>(FileType)];
+		return File.GetPtrOrNull();
+	}
+
 	/** ContainerPath is a full, normalized path without the extension. Returns null if no file of that container was added. */
 	FMountInspectorContainer* FindContainer(FStringView ContainerPath)
 	{
@@ -158,6 +166,16 @@ public:
 	}
 
 private:
+	static FStringView GetContainerPath(const FString& FullPath, EMountInspectorFileType FileType)
+	{
+		FStringView ContainerPath = FPathViews::GetBaseFilenameWithPath(FullPath);
+		if (FileType == EMountInspectorFileType::EditorOptionalUtoc)
+		{
+			ContainerPath.LeftChopInline(EditorOptionalSuffix.Len());
+		}
+		return ContainerPath;
+	}
+
 	static FString MakeKey(FStringView ContainerPath)
 	{
 		return FString(ContainerPath).ToLower();
@@ -211,6 +229,16 @@ void FMountInspectorSnapshotBuilder::Build(
 
 			FString FullPath = FPaths::ConvertRelativePathToFull(Record.Path);
 			FPaths::NormalizeFilename(FullPath);
+
+			/** The PakFile provider reports the containers next to a pak waiting for a key without checking that they exist. */
+			if (Record.State == UE::IoDispatcherDebug::EMountState::Pending && Record.Reason == UE::IoDispatcherDebug::EMountStateReason::EncryptionKey)
+			{
+				const FMountInspectorFileEntry* ExistingFile = ContainerMap.FindFile(FullPath, *FileType);
+				if (ExistingFile == nullptr || !ExistingFile->bOnDisk)
+				{
+					continue;
+				}
+			}
 
 			FMountInspectorFileEntry& File = ContainerMap.FindOrAddFile(FullPath, *FileType);
 
