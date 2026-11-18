@@ -7,6 +7,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Array.h"
 #include "Containers/RingBuffer.h"
+#include "Cooker/CookEvents.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookPackageArtifacts.h"
 #include "Cooker/CookPackageData.h"
@@ -15,6 +16,8 @@
 #include "Cooker/CookTypes.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "CoreGlobals.h"
+#include "Interfaces/ITargetPlatform.h"
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
@@ -29,15 +32,15 @@
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
 
-class ITargetPlatform;
-
 namespace UE::Cook
 {
+
+using FPropertyChain = TArray<FProperty*, TInlineAllocator<1>>;
 
 struct FPackageReferenceAndPropertyChain
 {
 	FName PackageName;
-	TArray<FProperty*, TInlineAllocator<1>> Properties;
+	FPropertyChain Properties;
 };
 /**
  * From a passed in export, collects referenced exports and imports, and stores the property chain
@@ -49,6 +52,7 @@ public:
 	explicit FWhyImportedCollector(UPackage* InRootPackage)
 		: RootPackage(InRootPackage)
 	{
+		ArNoDelta = true;
 		ArIsObjectReferenceCollector = true;
 		SetIsSaving(true);
 		SetIsPersistent(true);
@@ -85,9 +89,9 @@ public:
 		return *this;
 	}
 
-	TArray<FProperty*, TInlineAllocator<1>> ConvertSerializedPropertyChain()
+	FPropertyChain ConvertSerializedPropertyChain()
 	{
-		TArray<FProperty*, TInlineAllocator<1>> Result;
+		FPropertyChain Result;
 		const FArchiveSerializedPropertyChain* Chain = GetSerializedPropertyChain();
 		if (Chain && Chain->GetNumProperties())
 		{
@@ -135,11 +139,11 @@ static FString GetAssetFullName(const FAssetData& AssetData)
 	return FString(FullName.ToView());
 }
 
-static TMap<FName, TMap<UObject*, TArray<FProperty*, TInlineAllocator<1>>>> FindExportsUsingPackageName(UPackage* Package)
+static TMap<FName, TMap<UObject*, TArray<FPropertyChain>>> FindExportsUsingPackageName(UPackage* Package)
 {
 	// Serialize all referenced exports in the source package and record all the packages each one
-	// references. Store those references in a reverse map from referenced package to Object+PropertyChain.
-	TMap<FName, TMap<UObject*, TArray<FProperty*, TInlineAllocator<1>>>> ExportsUsingPackageName;
+	// references. Store those references in a reverse map from referenced package to Object+PropertyChains.
+	TMap<FName, TMap<UObject*, TArray<FPropertyChain>>> ExportsUsingPackageName;
 
 	TSet<UObject*> Exports;
 	TRingBuffer<UObject*> ExportsQueue;
@@ -160,7 +164,17 @@ static TMap<FName, TMap<UObject*, TArray<FProperty*, TInlineAllocator<1>>>> Find
 	while (!ExportsQueue.IsEmpty())
 	{
 		UObject* Export = ExportsQueue.PopFrontValue();
-		Export->Serialize(Collector);
+
+		// Gather all references from the object. Gather the generic ones for all objects, and then call
+		// Serialize to get the class-specific references.
+		{
+			UObject* Outer = Export->GetOuter();
+			UObject* Class = Export->GetClass();
+			UObject* Archetype = Export->GetArchetype();
+			Collector << Outer << Class << Archetype;
+
+			Export->Serialize(Collector);
+		}
 		for (UObject* Dependency : Collector.Exports)
 		{
 			bool bAlreadyExists;
@@ -172,16 +186,68 @@ static TMap<FName, TMap<UObject*, TArray<FProperty*, TInlineAllocator<1>>>> Find
 		}
 		for (FPackageReferenceAndPropertyChain& ImportChain : Collector.Imports)
 		{
-			TArray<FProperty*, TInlineAllocator<1>>& ExistingChain
-				= ExportsUsingPackageName.FindOrAdd(ImportChain.PackageName).FindOrAdd(Export);
-			if (ExistingChain.IsEmpty())
-			{
-				ExistingChain = MoveTemp(ImportChain.Properties);
-			}
+			ExportsUsingPackageName.FindOrAdd(ImportChain.PackageName).FindOrAdd(Export)
+				.AddUnique(MoveTemp(ImportChain.Properties));
 		}
 		Collector.Reset();
 	}
 	return ExportsUsingPackageName;
+}
+
+/**
+ * Return why SavePackage does not cook Object for TargetPlatform, or an empty string if it does, using the helper
+ * function provided by SavePackage. An object is not cooked if ComputeNeedsCookBaseCase returns ENeedsCook=No, or
+ * if its outer, class, superstruct, or archetype is not cooked. The reason names the object or dependency that
+ * has ENeedsCook=No.
+ */
+static FString GetNotCookedReason(UObject* Object, const ITargetPlatform* TargetPlatform,
+	TMap<UObject*, FString>& InOutCache)
+{
+	// Like GetSaveableStatusForRealm, treat everything in /Script/CoreUObject as cooked.
+	if (!Object || Object->GetOutermost()->GetFName() == GLongCoreUObjectPackageName)
+	{
+		return FString();
+	}
+	if (const FString* Existing = InOutCache.Find(Object))
+	{
+		return *Existing;
+	}
+	// Add a placeholder to end recursion through cycles, such as an archetype whose class is the object's outer.
+	InOutCache.Add(Object, FString());
+
+	FString Reason;
+	if (UE::Cook::Private::ComputeNeedsCookBaseCase(Object, TargetPlatform) == UE::Cook::ENeedsCook::No)
+	{
+		// The NeedsCook decision can also come from ECookEvent::NeedsCook handlers; these values show which of the
+		// default inputs to that decision are false.
+		Reason = FString::Printf(TEXT("has NeedsCook=No for %s (IsEditorOnly=%u, NeedsLoadForClient=%u, ")
+			TEXT("NeedsLoadForServer=%u, NeedsLoadForTargetPlatform=%u, TargetPlatform->AllowObjectsOfClass=%u)"),
+			*TargetPlatform->PlatformName(), (uint32)Object->IsEditorOnly(), (uint32)Object->NeedsLoadForClient(),
+			(uint32)Object->NeedsLoadForServer(), (uint32)Object->NeedsLoadForTargetPlatform(TargetPlatform),
+			(uint32)TargetPlatform->AllowObjectsOfClass(Object->GetClass()));
+	}
+	else
+	{
+		UStruct* ObjectAsStruct = Cast<UStruct>(Object);
+		const TPair<UObject*, const TCHAR*> Dependencies[] = {
+			{ Object->GetOuter(), TEXT("outer") },
+			{ Object->GetClass(), TEXT("class") },
+			{ ObjectAsStruct ? ObjectAsStruct->GetSuperStruct() : nullptr, TEXT("superclass") },
+			{ Object->GetArchetype(), TEXT("archetype") },
+		};
+		for (const TPair<UObject*, const TCHAR*>& Dependency : Dependencies)
+		{
+			FString DependencyReason = GetNotCookedReason(Dependency.Key, TargetPlatform, InOutCache);
+			if (!DependencyReason.IsEmpty())
+			{
+				Reason = FString::Printf(TEXT("has %s %s which %s"), Dependency.Value, *Dependency.Key->GetPathName(),
+					*DependencyReason);
+				break;
+			}
+		}
+	}
+	InOutCache.Add(Object, Reason);
+	return Reason;
 }
 
 static TArray<UClass*> GetClassesInPackageSortedByImportance(UPackage* Package)
@@ -412,15 +478,16 @@ void FSaveCookedPackageContext::DebugAnalyzeDependencies()
 	// would need to change to stage the reference. Serializing every export is expensive, but we only get here for
 	// the packages that have a difference to report.
 	constexpr bool bShowReferencingExports = true;
-	TMap<FName, TMap<UObject*, TArray<FProperty*, TInlineAllocator<1>>>> ExportsUsingEachPackageName;
+	TMap<FName, TMap<UObject*, TArray<FPropertyChain>>> ExportsUsingEachPackageName;
 	if (bShowReferencingExports)
 	{
 		ExportsUsingEachPackageName = FindExportsUsingPackageName(Package);
 	}
 	bool bAnyTargetWithoutReferencingExport = false;
+	TMap<UObject*, FString> NotCookedReasonCache;
 
 	Message << "\n\t" << "TargetAssets:";
-	constexpr int32 MaxTargetAssets = 10;
+	constexpr int32 MaxTargetAssets = 100;
 	for (int32 TargetIndex = 0; TargetIndex < TargetAssets.Num(); ++TargetIndex)
 	{
 		if (TargetIndex >= MaxTargetAssets)
@@ -434,28 +501,100 @@ void FSaveCookedPackageContext::DebugAnalyzeDependencies()
 			continue;
 		}
 
-		TMap<UObject*, TArray<FProperty*, TInlineAllocator<1>>>* ExportsUsingPackageName =
+		TMap<UObject*, TArray<FPropertyChain>>* ExportsUsingPackageName =
 			ExportsUsingEachPackageName.Find(TargetAssets[TargetIndex].Value);
 		if (!ExportsUsingPackageName || ExportsUsingPackageName->IsEmpty())
 		{
 			// The reference was not found by serializing the exports, e.g. it was an unsolicited load from native
-			// code, or it was declared only in the AssetRegistry.
-			Message << "\n\t\t\t" << "<NoReferencingExportFound>";
+			// code, or it was declared only in the AssetRegistry. Report which of the UsedInGame sources had it.
+			FName TargetPackageName = TargetAssets[TargetIndex].Value;
+			const bool bFromAssetRegistry = AssetRegistryDependencies.Contains(TargetPackageName);
+			const bool bFromExternal = OtherExternalDependencies.Contains(TargetPackageName);
+			const bool bFromDiscoveredPackage = InDiscoveredRuntimeDependencies.Contains(TargetPackageName);
+			Message << "\n\t\t\t" << "<NoReferencingExportFound:Source=";
+			const TCHAR* Separator = TEXT("");
+			for (const TPair<bool, const TCHAR*>& Source : {
+				TPair<bool, const TCHAR*>(bFromAssetRegistry, TEXT("AssetRegistry")),
+				TPair<bool, const TCHAR*>(bFromExternal, TEXT("External")),
+				TPair<bool, const TCHAR*>(bFromDiscoveredPackage, TEXT("DiscoveredPackage")) })
+			{
+				if (Source.Key)
+				{
+					Message << Separator << Source.Value;
+					Separator = TEXT(",");
+				}
+			}
+			Message << ">";
+			if (bFromAssetRegistry && !bFromExternal && !bFromDiscoveredPackage)
+			{
+				// The AssetRegistry reads dependencies from the package header on disk. If it is the only source and no
+				// export refers to the target after load, the most likely cause is that load or PostLoad removed the
+				// reference, and the on-disk package is out of date.
+				Message << "\n\t\t\t" << "<StaleOnDiskReference>: No export in the loaded package refers to it; "
+					"resave the package to remove it from the AssetRegistry dependencies.";
+			}
 			bAnyTargetWithoutReferencingExport = true;
 			continue;
 		}
-		// Many exports often refer to the same target, e.g. every macro node in a blueprint graph; report only the
-		// alphabetically first, to reduce noise and keep the output deterministic.
-		FString FirstExportName;
-		for (const TPair<UObject*, TArray<FProperty*, TInlineAllocator<1>>>& ExportPair : *ExportsUsingPackageName)
+		// Many exports often refer to the same target through the same property, e.g. every macro node in a blueprint
+		// graph; for each distinct (export class, property chain) pair, report only the alphabetically first export,
+		// to reduce noise and keep the output deterministic.
+		TMap<TPair<UClass*, FString>, TPair<FString, UObject*>> FirstExportPerHolder;
+		for (const TPair<UObject*, TArray<FPropertyChain>>& ExportPair : *ExportsUsingPackageName)
 		{
 			FString ExportName = ExportPair.Key->GetFullName(nullptr, EObjectFullNameFlags::IncludeClassPackage);
-			if (FirstExportName.IsEmpty() || ExportName < FirstExportName)
+			for (const FPropertyChain& Chain : ExportPair.Value)
 			{
-				FirstExportName = MoveTemp(ExportName);
+				TStringBuilder<256> ChainString;
+				if (Chain.IsEmpty())
+				{
+					// The reference was serialized by native Serialize code rather than by a tagged property.
+					ChainString << "<NoPropertyChain>";
+				}
+				else
+				{
+					const TCHAR* Separator = TEXT("");
+					for (FProperty* Property : Chain)
+					{
+						ChainString << Separator << Property->GetOwnerVariant().GetName() << "::" << Property->GetName();
+						Separator = TEXT(" -> ");
+					}
+				}
+				TPair<FString, UObject*>& FirstExport = FirstExportPerHolder.FindOrAdd(
+					TPair<UClass*, FString>(ExportPair.Key->GetClass(), FString(ChainString.ToView())));
+				if (FirstExport.Key.IsEmpty() || ExportName < FirstExport.Key)
+				{
+					FirstExport = TPair<FString, UObject*>(ExportName, ExportPair.Key);
+				}
 			}
 		}
-		Message << "\n\t\t\t" << FirstExportName;
+		struct FHolder
+		{
+			FString ExportName;
+			FString PropertyChain;
+			UObject* Export;
+		};
+		TArray<FHolder> Holders;
+		Holders.Reserve(FirstExportPerHolder.Num());
+		for (TPair<TPair<UClass*, FString>, TPair<FString, UObject*>>& Pair : FirstExportPerHolder)
+		{
+			Holders.Add(FHolder{ MoveTemp(Pair.Value.Key), Pair.Key.Value, Pair.Value.Value });
+		}
+		Holders.Sort([](const FHolder& A, const FHolder& B)
+			{
+				return A.ExportName != B.ExportName ? A.ExportName < B.ExportName : A.PropertyChain < B.PropertyChain;
+			});
+		for (const FHolder& Holder : Holders)
+		{
+			Message << "\n\t\t\t" << Holder.ExportName;
+			Message << "\n\t\t\t\t" << "PropertyChain: " << Holder.PropertyChain;
+			// A holder that is not cooked for the platform explains why the cooked package does not have the reference.
+			FString NotCookedReason = GetNotCookedReason(Holder.Export, DebugTargetPlatform, NotCookedReasonCache);
+			if (!NotCookedReason.IsEmpty())
+			{
+				Message << "\n\t\t\t\t" << "NotCookedReason: The export " << NotCookedReason;
+			}
+		}
 	}
 
 	if (bAnyTargetWithoutReferencingExport)

@@ -185,6 +185,13 @@ namespace UE::Cook::Private
 COREUOBJECT_API bool DoesNeedsCookVaryForInstance(UClass* Class, UObject* Instance,
 	const ITargetPlatform* TargetPlatform);
 
+/**
+ * Diagnostic helper: returns SavePackage's NeedsCook decision for Object on TargetPlatform, from Object alone.
+ * SavePackage also excludes an object if its outer, class, superstruct, or archetype is excluded; this function does
+ * not check those, so callers must check them separately.
+ */
+COREUOBJECT_API ENeedsCook ComputeNeedsCookBaseCase(UObject* Object, const ITargetPlatform* TargetPlatform);
+
 } // namespace UE::Cook::Private
 
 

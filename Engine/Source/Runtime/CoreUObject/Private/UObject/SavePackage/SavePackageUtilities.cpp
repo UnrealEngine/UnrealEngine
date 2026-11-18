@@ -1610,6 +1610,19 @@ bool DoesNeedsCookVaryForInstance(UClass* Class, UObject* Instance, const ITarge
 			TargetPlatform, false /* bLogDisallowedObjects */);
 }
 
+ENeedsCook ComputeNeedsCookBaseCase(UObject* Object, const ITargetPlatform* TargetPlatform)
+{
+	check(Object && TargetPlatform);
+	if (Object->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		// Matches FSaveContext::RealmIncludesObject_BaseCase: CDOs are included if and only if their classes are.
+		return ENeedsCook::Yes;
+	}
+	FTargetPlatformCapabilities TargetCapabilities(TargetPlatform);
+	return UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(Object->GetClass(), Object, TargetCapabilities,
+		TargetPlatform, false /* bLogDisallowedObjects */);
+}
+
 } // namespace UE::Cook::Private
 
 #endif // WITH_EDITOR
