@@ -1501,25 +1501,9 @@ namespace RayTracing
 				RayTracing::FGeometryGroupReferenceMask ReferencedGeometryGroups;
 			};
 
-			TArray<FGatherRelevantPrimitivesContext> Contexts;
-			const int32 MinBatchSize = 128;
-			ParallelForWithTaskContext(
-				TEXT("GatherRayTracingRelevantPrimitives_Parallel"),
-				Contexts,
-				Scene.GetMaxPersistentPrimitiveIndex(),
-				MinBatchSize,
-				[&Scene, &View, &PrimitiveRayTracingDatas, &PrimitiveRayTracingFlags, bGameView, ActiveRayTracingProxyTypes, bUsingReferenceBasedResidency, AccessHandle = SceneData::CaptureTaskAccess()](FGatherRelevantPrimitivesContext& Context, int32 PersistentIndex)
+			// Called for primitives visible after culling.
+			auto GatherPrimitive = [&View, &PrimitiveRayTracingDatas, &PrimitiveRayTracingFlags, bGameView, ActiveRayTracingProxyTypes, bUsingReferenceBasedResidency](FGatherRelevantPrimitivesContext& Context, SceneData::FPrimitiveId ScenePrimitiveId)
 			{
-				SceneData::FTaskAccessScope AccessScope(AccessHandle);
-
-				const SceneData::FPrimitiveId ScenePrimitiveId(PersistentIndex);
-
-				// Get primitive visibility state from culling
-				if (!View.PrimitiveRayTracingVisibilityMap[ScenePrimitiveId])
-				{
-					return;
-				}
-
 				const ERayTracingPrimitiveFlags Flags = PrimitiveRayTracingFlags[ScenePrimitiveId];
 				const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[ScenePrimitiveId];
 
@@ -1572,6 +1556,42 @@ namespace RayTracing
 				else
 				{
 					Context.StaticPrimitives.AddElement(ScenePrimitiveId);
+				}
+			};
+
+			// Split by words of the culling visibility mask, so a word without visible primitives costs a single test.
+			const int32 NumPrimitives = Scene.GetMaxPersistentPrimitiveIndex();
+			check(View.PrimitiveRayTracingVisibilityMap.Num() >= NumPrimitives);
+			const uint32* VisibleWords = View.PrimitiveRayTracingVisibilityMap.GetData();
+			const int32 NumVisibleWords = FMath::DivideAndRoundUp(NumPrimitives, 32);
+
+			TArray<FGatherRelevantPrimitivesContext> Contexts;
+			const int32 MinBatchSize = 4;
+			ParallelForWithTaskContext(
+				TEXT("GatherRayTracingRelevantPrimitives_Parallel"),
+				Contexts,
+				NumVisibleWords,
+				MinBatchSize,
+				[&GatherPrimitive, VisibleWords, NumPrimitives, AccessHandle = SceneData::CaptureTaskAccess()](FGatherRelevantPrimitivesContext& Context, int32 WordIndex)
+			{
+				uint32 Word = VisibleWords[WordIndex];
+
+				const int32 NumValidBits = NumPrimitives - WordIndex * 32;
+				if (NumValidBits < 32)
+				{
+					Word &= (1u << NumValidBits) - 1;
+				}
+
+				if (Word == 0)
+				{
+					return;
+				}
+
+				SceneData::FTaskAccessScope AccessScope(AccessHandle);
+
+				for (; Word != 0; Word &= Word - 1)
+				{
+					GatherPrimitive(Context, SceneData::FPrimitiveId(WordIndex * 32 + int32(FMath::CountTrailingZeros(Word))));
 				}
 			}, GRayTracingParallelPrimitiveGather ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 

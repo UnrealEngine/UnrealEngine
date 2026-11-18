@@ -330,20 +330,13 @@ void FillRayTracingInstanceUploadBuffer(
 	const uint32 NumGPUInstanceGroups = Data.NumGPUInstanceGroups;
 	const uint32 NumGPUInstanceDescriptors = Data.NumGPUInstanceDescriptors;
 
-	const int32 NumSceneInstances = VisibleInstances.Num();
-	const int32 MinBatchSize = 128;
-	ParallelFor(
-		TEXT("FillRayTracingInstanceUploadBuffer_Parallel"),
-		NumSceneInstances,
-		MinBatchSize,
-		[
+	auto FillInstance = [
 			OutInstanceGroupUploadData,
 			OutInstanceUploadData,
 			OutTransformData,
 			NumGPUInstanceGroups,
 			NumGPUInstanceDescriptors,
 			Instances,
-			&VisibleInstances,
 			bUseLightingChannels,
 			bForceOpaque,
 			bDisableTriangleCull,
@@ -355,11 +348,6 @@ void FillRayTracingInstanceUploadBuffer(
 			bRLEAllowed
 		](int32 SceneInstanceIndex)
 		{
-			if(!VisibleInstances[SceneInstanceIndex])
-			{
-				return;
-			}
-
 			const FRayTracingGeometryInstance& SceneInstance = Instances[SceneInstanceIndex];
 
 			const uint32 NumTransforms = SceneInstance.NumTransforms;
@@ -516,6 +504,31 @@ void FillRayTracingInstanceUploadBuffer(
 					OutTransformData[TransformDataOffset + 1] = *(FVector4f*)&LocalToTranslatedWorldF.M[1];
 					OutTransformData[TransformDataOffset + 2] = *(FVector4f*)&LocalToTranslatedWorldF.M[2];
 				}
+			}
+		};
+
+	// Split by words of the visibility mask, so a word without visible instances costs a single test.
+	const uint32* VisibleWords = VisibleInstances.GetData();
+	const int32 NumSceneInstances = VisibleInstances.Num();
+	const int32 NumVisibleWords = FMath::DivideAndRoundUp(NumSceneInstances, 32);
+	const int32 MinBatchSize = 4;
+	ParallelFor(
+		TEXT("FillRayTracingInstanceUploadBuffer_Parallel"),
+		NumVisibleWords,
+		MinBatchSize,
+		[&FillInstance, VisibleWords, NumSceneInstances](int32 WordIndex)
+		{
+			uint32 Word = VisibleWords[WordIndex];
+
+			const int32 NumValidBits = NumSceneInstances - WordIndex * 32;
+			if (NumValidBits < 32)
+			{
+				Word &= (1u << NumValidBits) - 1;
+			}
+
+			for (; Word != 0; Word &= Word - 1)
+			{
+				FillInstance(WordIndex * 32 + int32(FMath::CountTrailingZeros(Word)));
 			}
 		}, CVarRayTracingInstanceBufferParallelFill.GetValueOnRenderThread() ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 }
