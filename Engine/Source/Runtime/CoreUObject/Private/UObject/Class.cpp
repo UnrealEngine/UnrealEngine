@@ -3611,6 +3611,17 @@ const TCHAR* UScriptStruct::ImportText(const TCHAR* InBuffer, TNotNull<void*> Va
 				{
 					do
 					{
+						// Double skip any escaped character
+						if (*Buffer == TCHAR('\\'))
+						{
+							Buffer++;
+
+							if (!*Buffer)
+							{
+								break;
+							}
+						}
+
 						Buffer++;
 					} while (*Buffer && *Buffer != TCHAR('\"') && *Buffer != TCHAR('\n') && *Buffer != TCHAR('\r'));
 

@@ -34,6 +34,10 @@ TEST_CASE_NAMED(FTextImportStructPropertyTest, "System::Engine::TextImport::Stru
 		{ false, { ETextImportTestFlags::TestStructDefault, 1, "DefaultString" }, TEXTVIEW("(WrongNameA=\"ETextImportTestFlags::FlagA\",WrongNameB=2, WrongNameC=\"String,With,Commas\")")},
 		{ true, { ETextImportTestFlags::TestStructDefault, 1, "" }, TEXTVIEW("(EmbeddedFlags=(,TestInt=, TestString=)")}, //Extra Bracket - Should give invalid enum error
 		{ true, { ETextImportTestFlags::TestStructDefault, 1, "" }, TEXTVIEW("(EmbeddedFlags=\",TestInt=, TestString=)")}, //Extra Quote - Should give Bad quoted string error
+		{ true, { ETextImportTestFlags::TestStructDefault, 1, "" }, TEXTVIEW("(UnknownProperty=\", EmbeddedFlags=,TestInt=5, TestString=\"foo\")")}, //Extra Quote - Should give Bad quoted string error and stop processing data
+		{ false, { ETextImportTestFlags::TestStructDefault, 5, "foo" }, TEXTVIEW("(UnknownProperty=\"\\\"\" ,EmbeddedFlags=,TestInt=5, TestString=\"foo\")")}, //Extra Quote - Should give Bad quoted string error and stop processing data
+
+		{ false, { ETextImportTestFlags::TestStructDefault, 1, "a \"quoted\" string" }, TEXTVIEW("(IgnoredString=\"a \\\"quoted\\\" string and \\oth\\er things \\\'\\\'\\r\\n\", TestString=\"a \\\"quoted\\\" string\")")}, //quoted strings both parse and are ignored
 	};
 	
 
