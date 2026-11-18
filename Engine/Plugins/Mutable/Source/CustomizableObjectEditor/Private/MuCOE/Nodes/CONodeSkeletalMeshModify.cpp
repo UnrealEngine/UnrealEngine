@@ -128,13 +128,14 @@ void UCONodeSkeletalMeshModify::AddPinFromUI()
 	const int32 NewPinIndex = MaterialSlotPinPairs.Num();
 	UEdGraphPin* NewSlotMaterialPin = CreateSlotMaterialPinForIndex(NewPinIndex);
 	UEdGraphPin* NewSlotOverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, *GenerateSlotOverlayMaterialPinName(NewPinIndex), GenerateOverlayMaterialPinFriendlyName());
-	NewSlotOverlayMaterialPin->PinType.PinSubCategory = UEdGraphSchema_CustomizableObject::PSC_Material_Overlay;
 
 	UCONodeMutableSkeletalMeshModifySlotPinData* PinData = NewObject<UCONodeMutableSkeletalMeshModifySlotPinData>(this);
 	UEdGraphPin* NewSlotIdentifierPin = CreateSlotIdentifierPinForIndex(NewPinIndex, *PinData);
 
 	if (NewSlotMaterialPin && NewSlotOverlayMaterialPin && NewSlotIdentifierPin)
 	{
+		NewSlotOverlayMaterialPin->PinType.PinSubCategory = UEdGraphSchema_CustomizableObject::PSC_Material_Overlay;
+
 		FCONodeSkeletalMeshModifySlotPinPair NewPair;
 		NewPair.SlotMaterialPin = NewSlotMaterialPin;
 		NewPair.SlotOverlayMaterialPin = NewSlotOverlayMaterialPin;
