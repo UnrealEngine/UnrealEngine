@@ -22,11 +22,6 @@ void FVerseAssetsModule::StartupModule()
 {
 	UE_LOGF(LogVerseAssets, Verbose, "VerseAssets: StartupModule");
 
-	IMaterial::RegisterImplementer(verse::material::StaticClass(), [](UObject* Object) -> IMaterial*
-	{
-		return static_cast<verse::material*>(Object);
-	});
-
 	VersePredicts().WithManagedObjectHandler(
 		TEXT("VerseAssets:UVerseAssetPtr"),
 		[](FVersePredictsManagedObjectHandler& Handler)
@@ -148,7 +143,6 @@ void FVerseAssetsModule::ShutdownModule()
 	verse::AssetReflectionDDC::Shutdown();
 #endif
 	verse::VerseAssetsReflection::UnregisterTypes();
-	IMaterial::UnregisterImplementer(verse::material::StaticClass());
 }
 
 IMPLEMENT_MODULE(FVerseAssetsModule, VerseAssets)

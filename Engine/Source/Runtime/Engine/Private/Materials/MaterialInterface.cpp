@@ -8,52 +8,6 @@
 #include "Async/SharedLock.h"
 #include "Misc/ScopeRWLock.h"
 
-namespace UE::Materials::Private
-{
-	struct FRegisteredMaterialImplementer
-	{
-		UClass* Class = nullptr;
-		IMaterial* (*Resolve)(UObject*) = nullptr;
-	};
-
-	// Registration happens during module startup, before any resolution runs; reads are unguarded.
-	static TArray<FRegisteredMaterialImplementer, TInlineAllocator<2>> GMaterialImplementers;
-}
-
-IMaterial* IMaterial::FromObject(UObject* Object)
-{
-	if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object))
-	{
-		return MaterialInterface;
-	}
-
-	if (Object)
-	{
-		for (const UE::Materials::Private::FRegisteredMaterialImplementer& Implementer : UE::Materials::Private::GMaterialImplementers)
-		{
-			if (Object->IsA(Implementer.Class))
-			{
-				return Implementer.Resolve(Object);
-			}
-		}
-	}
-
-	return nullptr;
-}
-
-void IMaterial::RegisterImplementer(UClass* Class, IMaterial* (*InResolve)(UObject*))
-{
-	UE::Materials::Private::GMaterialImplementers.Add({ Class, InResolve });
-}
-
-void IMaterial::UnregisterImplementer(UClass* Class)
-{
-	UE::Materials::Private::GMaterialImplementers.RemoveAll([Class](const UE::Materials::Private::FRegisteredMaterialImplementer& Implementer)
-	{
-		return Implementer.Class == Class;
-	});
-}
-
 #include "MeshUVChannelInfo.h"
 #include "RenderingThread.h"
 #include "DataDrivenShaderPlatformInfo.h"

@@ -8,17 +8,13 @@
 #include "UObject/NameTypes.h"
 
 class FMaterialRenderProxy;
-class UClass;
 class UMaterialInterface;
 class UObject;
 class UTexture;
 enum EShaderPlatform : uint16;
 namespace EMaterialQualityLevel { enum Type : uint8; }
-struct FLinearColor;
 struct FMaterialCachedTexturesSamplingInfo;
-struct FMemoryImageMaterialParameterInfo;
 struct FMeshUVChannelInfo;
-using FHashedMaterialParameterInfo = FMemoryImageMaterialParameterInfo;
 
 /**
  * What a scene proxy needs from a material at runtime, independent of the object providing it.
@@ -40,30 +36,6 @@ class IMaterial
 {
 public:
 	virtual ~IMaterial() = default;
-
-	/**
-	 * Resolves an object to the runtime material it implements, null when it is not one. The inverse of
-	 * GetUObject() for code that receives materials through UObject-typed channels and cannot name the
-	 * implementing types. A UMaterialInterface resolves to itself; other implementers register their class.
-	 * Callable from any thread once registration is complete.
-	 *
-	 * The result lives only as long as the object: hold the object through a reflected reference and
-	 * re-resolve at use rather than caching the IMaterial*. Editor reference replacement retargets only
-	 * reflected references, so across a reinstancing a cached raw pointer keeps aiming at the replaced
-	 * object.
-	 */
-	static ENGINE_API IMaterial* FromObject(UObject* Object);
-
-	/**
-	 * Registers a class whose instances implement IMaterial, with the cast from an instance to its IMaterial
-	 * base. Call during module startup, before any FromObject resolution runs anywhere: the registry is read
-	 * unguarded. FromObject invokes the resolver only for objects that are IsA(Class), so the resolver can
-	 * down-cast statically.
-	 */
-	static ENGINE_API void RegisterImplementer(UClass* Class, IMaterial* (*InResolve)(UObject*));
-
-	/** Removes a class registered with RegisterImplementer. Call during module shutdown, once nothing resolves objects anymore. */
-	static ENGINE_API void UnregisterImplementer(UClass* Class);
 
 	/** The object implementing this material. */
 	virtual UObject* GetUObject() = 0;
@@ -91,12 +63,4 @@ public:
 
 	/** Streaming density for a sampled texture; a dynamic instance remaps densities for textures swapped in by texture parameters. */
 	virtual float GetTextureDensity(FName TextureName, const FMeshUVChannelInfo& UVChannelData) const = 0;
-
-	/**
-	 * The current value of a named parameter as the renderer resolves it: the runtime override when one
-	 * is set, else the asset chain's value. Returns false when this material has no such parameter.
-	 */
-	virtual bool GetScalarParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, float& OutValue, bool bOveriddenOnly = false) const = 0;
-	virtual bool GetVectorParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, FLinearColor& OutValue, bool bOveriddenOnly = false) const = 0;
-	virtual bool GetTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UTexture*& OutValue, bool bOveriddenOnly = false) const = 0;
 };

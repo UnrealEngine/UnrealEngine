@@ -876,85 +876,17 @@ void verse::material::PostDuplicate(bool bDuplicateForPIE)
 	ResolveAssetPathFromMaterialPath();
 }
 
-UVerseMaterialInstanceDynamic* verse::material::GetWritableMID()
-{
-	if (!(CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender()))
-	{
-		return nullptr;
-	}
-
-	if (!MID)
-	{
-		UE_LOGF(LogVerseAssets, Verbose, "Parameter write ignored: %ls has no MID.", *GetPathName());
-		return nullptr;
-	}
-
-	if (!MID->IsInitialized())
-	{
-		InitializeMID();
-	}
-
-	return MID;
-}
-
-void verse::material::SetScalarParameterValue(FName ParameterName, float Value)
-{
-	if (UVerseMaterialInstanceDynamic* WritableMID = GetWritableMID())
-	{
-		WritableMID->SetScalarParameterValue(ParameterName, Value);
-	}
-}
-
-void verse::material::SetVectorParameterValue(FName ParameterName, FLinearColor Value)
-{
-	if (UVerseMaterialInstanceDynamic* WritableMID = GetWritableMID())
-	{
-		WritableMID->SetVectorParameterValue(ParameterName, Value);
-	}
-}
-
-void verse::material::SetTextureParameterValue(FName ParameterName, UTexture* Value)
-{
-	if (UVerseMaterialInstanceDynamic* WritableMID = GetWritableMID())
-	{
-		WritableMID->SetTextureParameterValue(ParameterName, Value);
-	}
-}
-
-void verse::material::CopyInterpParameters(const material* Source)
-{
-	// A self-copy would append to the parameter arrays UMaterialInstanceDynamic::CopyInterpParameters iterates.
-	if (Source && Source != this)
-	{
-		// Parameter overrides live on UMaterialInstances: the source's internal MID when it has one, else
-		// its source asset when that is a UMaterialInstanceConstant, whose authored overrides copy too,
-		// matching UMaterialInstanceDynamic::CopyInterpParameters. A plain UMaterial has nothing to copy.
-		if (UMaterialInstance* SourceInstance = Cast<UMaterialInstance>(Source->GetBackingMaterial()))
-		{
-			if (UVerseMaterialInstanceDynamic* WritableMID = GetWritableMID())
-			{
-				// An uninitialized MID holds no Verse parameter values yet, so there is nothing of them to copy.
-				ensureMsgf(!Source->MID || Source->MID->IsInitialized(),
-					TEXT("CopyInterpParameters: the MID of %s is not initialized, so its Verse parameter values are not copied."), *Source->GetPathName());
-				WritableMID->CopyInterpParameters(SourceInstance);
-			}
-		}
-	}
-}
-
-void verse::material::ClearParameterValues()
-{
-	// No IsInitialized gate: the writers reach an uninitialized MID too (GetWritableMID returns it
-	// even when initialization could not run yet), and whatever they could write must be clearable.
-	if (MID)
-	{
-		MID->ClearParameterValues();
-	}
-}
-
 void verse::material::SetFloatProperty(verse::string const& PropertyName, double NewFloat)
 {
-	SetScalarParameterValue(FName(PropertyName), NewFloat);
+	if ((CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender()) && MID)
+	{
+		if (!MID->IsInitialized())
+		{
+			InitializeMID();
+		}
+		FName UEPropertyName(PropertyName);
+		MID->SetScalarParameterValue(UEPropertyName, NewFloat);		
+	}
 }
 
 void verse::material::SetColorProperty(verse::string const& PropertyName, verse::color const& NewColor)
@@ -969,25 +901,36 @@ void verse::material::SetColorPropertyPreservingAlpha(verse::string const& Prope
 
 void verse::material::SetColorPropertyInternal(verse::string const& PropertyName, verse::color const& NewColor, bool bPreserveAlpha)
 {
-	if (UVerseMaterialInstanceDynamic* WritableMID = GetWritableMID())
+	if ((CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender()) && MID)
 	{
+		if (!MID->IsInitialized())
+		{
+			InitializeMID();
+		}
+
 		FName UEPropertyName(PropertyName);
 		FLinearColor LinearColor = verse::Colors::ToFLinearColor(NewColor);
-		verse::MaterialReflection::ConditionallySetColorAlphaFromMaterial(WritableMID, bPreserveAlpha, UEPropertyName, LinearColor);
-		WritableMID->SetVectorParameterValue(UEPropertyName, LinearColor);
+		verse::MaterialReflection::ConditionallySetColorAlphaFromMaterial(MID, bPreserveAlpha, UEPropertyName, LinearColor);
+		MID->SetVectorParameterValue(UEPropertyName, LinearColor);
 	}
 }
 
 void verse::material::SetTextureProperty(verse::string const& PropertyName, TNonNullPtr<verse::texture> NewTexture)
 {
-	// Resolve (and load) the texture only when the write can land: GetWritableMID returns null on a
-	// process that cannot render and for a material without a MID.
-	if (UVerseMaterialInstanceDynamic* WritableMID = GetWritableMID())
+	if ((CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender()) && MID)
 	{
-		if (UTexture* Texture = NewTexture.IsInitialized() ? NewTexture->Get<UTexture>() : nullptr)
+		if (!MID->IsInitialized())
 		{
-			WritableMID->SetTextureParameterValue(FName(PropertyName), Texture);
+			InitializeMID();
 		}
+
+		FName UEPropertyName(PropertyName);
+		UTexture* Texture = NewTexture.IsInitialized() ? NewTexture->Get<UTexture>() : nullptr;
+		if (!Texture)
+		{
+			return;
+		}
+		MID->SetTextureParameterValue(UEPropertyName, Texture);		
 	}
 }
 
@@ -1172,12 +1115,10 @@ void verse::material::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 		}
 	}
 }
-#endif
 
 void verse::material::ConditionalCreateMID()
 {
-	// Same gate as InitializeMID: a MID that cannot be initialized would render the default material.
-	if (!MID && (CVar_VerseMaterial_InitMIDOnServer || FApp::CanEverRender()))
+	if (!MID && FApp::CanEverRender())
 	{
 		MID = NewObject<UVerseMaterialInstanceDynamic>(this, NAME_None, RF_Transient | RF_DuplicateTransient);
 		MID->OnAssigned.AddUObject(this, &material::OnMIDAssigned);
@@ -1186,6 +1127,7 @@ void verse::material::ConditionalCreateMID()
 		InitializeMID();
 	}
 }
+#endif
 
 UMaterialInterface* verse::material::GetMaterialInterface()
 {
@@ -1243,24 +1185,6 @@ float verse::material::GetTextureDensity(FName TextureName, const FMeshUVChannel
 {
 	UMaterialInterface* RenderMaterial = GetBackingMaterial();
 	return RenderMaterial ? RenderMaterial->GetTextureDensity(TextureName, UVChannelData) : 0.0f;
-}
-
-bool verse::material::GetScalarParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, float& OutValue, bool bOveriddenOnly) const
-{
-	const UMaterialInterface* RenderMaterial = GetBackingMaterial();
-	return RenderMaterial && RenderMaterial->GetScalarParameterValue(ParameterInfo, OutValue, bOveriddenOnly);
-}
-
-bool verse::material::GetVectorParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, FLinearColor& OutValue, bool bOveriddenOnly) const
-{
-	const UMaterialInterface* RenderMaterial = GetBackingMaterial();
-	return RenderMaterial && RenderMaterial->GetVectorParameterValue(ParameterInfo, OutValue, bOveriddenOnly);
-}
-
-bool verse::material::GetTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UTexture*& OutValue, bool bOveriddenOnly) const
-{
-	const UMaterialInterface* RenderMaterial = GetBackingMaterial();
-	return RenderMaterial && RenderMaterial->GetTextureParameterValue(ParameterInfo, OutValue, bOveriddenOnly);
 }
 
 void verse::material::InitializeMID()
