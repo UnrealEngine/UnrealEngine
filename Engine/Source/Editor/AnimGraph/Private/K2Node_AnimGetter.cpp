@@ -697,7 +697,7 @@ FString UK2Node_AnimGetter::ResolveReferenceValue(const FString& Value, IK2Node_
 	}
 
 	const UAnimBlueprint* Blueprint = Cast<UAnimBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(Graph));
-	UClass* Native = Blueprint ? Blueprint->ParentClass : nullptr;
+	UClass* Native = Blueprint ? Blueprint->ParentClass.Get() : nullptr;
 	while (Native && !Native->HasAnyClassFlags(CLASS_Native))
 	{
 		Native = Native->GetSuperClass();
