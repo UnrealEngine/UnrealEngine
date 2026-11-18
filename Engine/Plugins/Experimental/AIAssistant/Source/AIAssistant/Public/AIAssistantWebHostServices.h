@@ -46,8 +46,9 @@ namespace UE::AIAssistant
 		TFunction<TOptional<FString>()> FindEditorMcpServers;
 		// Shows a Content Browser folder, such as /Game/Foo. An unset function disables folder links.
 		TFunction<void(const FString&)> RevealFolder;
-		// Shows a file or folder on disk in the platform file browser. An unset function disables file links.
-		TFunction<void(const FString&)> RevealFile;
+		// Opens a file on disk that a chat links, in the code editor for a text file, or shows a file or folder in the
+		// platform file browser. An unset function disables file links.
+		TFunction<void(const FString&)> OpenFile;
 		TFunction<TOptional<FAssistantAssetInfo>(const FString&)> GetAssetInfo;
 
 		// Lists the agents the page can switch between, selecting the one RunningAgent names or the

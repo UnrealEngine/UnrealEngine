@@ -17,6 +17,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/Base64.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/PackageName.h"
@@ -373,32 +374,25 @@ void FAIAssistantHostServicesTest::Define()
 		});
 	});
 
-	Describe(TEXT("RevealFile"), [this]
+	Describe(TEXT("OpenFile"), [this]
 	{
 		It(TEXT("rejects a relative path"), [this]
 		{
 			AddExpectedMessagePlain(TEXT("Can't show a relative path"), ELogVerbosity::Warning);
-			CreateEditorWebApplicationHostServices().RevealFile(TEXT("Saved/AIAssistantTests/Missing.txt"));
+			CreateEditorWebApplicationHostServices().OpenFile(TEXT("Saved/AIAssistantTests/Missing.txt"));
 		});
 
-		It(TEXT("rejects a path that leaves the project directory through a parent reference"), [this]
+		It(TEXT("looks for a path outside the project instead of refusing it"), [this]
 		{
-			AddExpectedMessagePlain(TEXT("Can't show a path outside the project or Saved directory"), ELogVerbosity::Warning);
+			AddExpectedMessagePlain(TEXT("File not found"), ELogVerbosity::Warning);
 			const FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
-			CreateEditorWebApplicationHostServices().RevealFile(ProjectDir / TEXT("../Outside.txt"));
+			CreateEditorWebApplicationHostServices().OpenFile(ProjectDir / TEXT("..") / FGuid::NewGuid().ToString() + TEXT(".txt"));
 		});
 
 		It(TEXT("rejects a network share path"), [this]
 		{
-			AddExpectedMessagePlain(TEXT("Can't show a path outside the project or Saved directory"), ELogVerbosity::Warning);
-			CreateEditorWebApplicationHostServices().RevealFile(TEXT("//server/share/Outside.txt"));
-		});
-
-		It(TEXT("rejects a missing file inside the Saved directory"), [this]
-		{
-			AddExpectedMessagePlain(TEXT("File not found"), ELogVerbosity::Warning);
-			const FString SavedDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir());
-			CreateEditorWebApplicationHostServices().RevealFile(SavedDir / TEXT("AIAssistantTests/Missing.txt"));
+			AddExpectedMessagePlain(TEXT("Can't show a network or device path"), ELogVerbosity::Warning);
+			CreateEditorWebApplicationHostServices().OpenFile(TEXT("//server/share/Outside.txt"));
 		});
 	});
 
@@ -502,8 +496,206 @@ void FAIAssistantHostServicesTest::Define()
 		});
 	});
 
+	Describe(TEXT("IsTextFile"), [this]
+	{
+		const FString TestDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(
+			FPaths::ProjectSavedDir(), TEXT("AIAssistantTests"), TEXT("IsTextFile"), FGuid::NewGuid().ToString()));
+		const auto WriteBytes = [this, TestDirectory](const TCHAR* Name, TArray<uint8> Bytes) -> FString
+		{
+			const FString Path = FPaths::Combine(TestDirectory, Name);
+			TestTrue(Name, FFileHelper::SaveArrayToFile(Bytes, *Path));
+			return Path;
+		};
+
+		AfterEach([TestDirectory]
+		{
+			IFileManager::Get().DeleteDirectory(*TestDirectory, /*RequireExists*/ false, /*Tree*/ true);
+		});
+
+		It(TEXT("takes text whatever its extension, including UTF-8 and empty files"), [this, WriteBytes]
+		{
+			const TArray<uint8> Ascii = {'p', 'r', 'i', 'n', 't', '(', '1', ')', '\n'};
+			const TArray<uint8> Utf8WithByteOrderMark = {0xef, 0xbb, 0xbf, 'c', 'a', 'f', 0xc3, 0xa9};
+			TestTrue(TEXT("Python"), IsTextFile(WriteBytes(TEXT("Script.py"), Ascii)));
+			TestTrue(TEXT("NoExtension"), IsTextFile(WriteBytes(TEXT(".gitignore"), Ascii)));
+			TestTrue(TEXT("Utf8"), IsTextFile(WriteBytes(TEXT("Notes.md"), Utf8WithByteOrderMark)));
+			TestTrue(TEXT("Empty"), IsTextFile(WriteBytes(TEXT("Empty.verse"), {})));
+		});
+
+		It(TEXT("takes UTF-16 text, which holds zero bytes, by its byte-order mark"), [this, WriteBytes]
+		{
+			TestTrue(TEXT("LittleEndian"), IsTextFile(WriteBytes(TEXT("Wide.txt"), {0xff, 0xfe, 'h', 0, 'i', 0})));
+			TestTrue(TEXT("BigEndian"), IsTextFile(WriteBytes(TEXT("WideBig.txt"), {0xfe, 0xff, 0, 'h', 0, 'i'})));
+		});
+
+		It(TEXT("leaves a binary file, which chips show in its folder"), [this, WriteBytes]
+		{
+			const TArray<uint8> PngHeader = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 0x0d, 'I', 'H', 'D', 'R'};
+			TestFalse(TEXT("Png"), IsTextFile(WriteBytes(TEXT("Image.png"), PngHeader)));
+			TestFalse(TEXT("TextExtension"), IsTextFile(WriteBytes(TEXT("Disguised.txt"), PngHeader)));
+		});
+
+		It(TEXT("leaves a file it cannot read"), [this, TestDirectory]
+		{
+			TestFalse(TEXT("Missing"), IsTextFile(FPaths::Combine(TestDirectory, TEXT("Missing.py"))));
+		});
+	});
+
+	Describe(TEXT("IsLocalPath"), [this]
+	{
+		It(TEXT("takes a path on a local drive anywhere"), [this]
+		{
+#if PLATFORM_WINDOWS
+			for (const TCHAR* Path : {TEXT("C:/Users/Name/Desktop/Notes.txt"), TEXT("D:\\Repos\\Tool\\main.py"), TEXT("C:/Files/Console.verse")})
+#else
+			for (const TCHAR* Path : {TEXT("/Users/name/Desktop/Notes.txt"), TEXT("/Users/name/Island/Con.verse")})
+#endif
+			{
+				TestTrue(Path, IsLocalPath(Path));
+			}
+		});
+
+		It(TEXT("refuses a network or device path"), [this]
+		{
+			for (const TCHAR* Path : {TEXT("\\\\server\\share\\a.txt"), TEXT("//server/share/a.txt"), TEXT("\\\\server@SSL\\DavWWWRoot\\a.txt"), TEXT("\\\\.\\pipe\\name"), TEXT("\\\\?\\C:\\a.txt")})
+			{
+				TestFalse(Path, IsLocalPath(Path));
+			}
+		});
+
+#if PLATFORM_WINDOWS
+		It(TEXT("refuses a path that does not start at a drive's root on Windows"), [this]
+		{
+			for (const TCHAR* Path : {TEXT("/Users/name/a.txt"), TEXT("\\/server/a.txt"), TEXT("C:a.txt")})
+			{
+				TestFalse(Path, IsLocalPath(Path));
+			}
+		});
+
+		It(TEXT("refuses an alternate data stream on Windows"), [this]
+		{
+			TestFalse(TEXT("Stream"), IsLocalPath(TEXT("C:/Files/Notes.txt:hidden")));
+		});
+#endif
+	});
+
+	Describe(TEXT("IsSafeOnCommandLine"), [this]
+	{
+		It(TEXT("takes an ordinary path"), [this]
+		{
+			TestTrue(TEXT("Ordinary"), IsSafeOnCommandLine(TEXT("C:/Users/Name/My Island/Device (1).verse")));
+		});
+
+		It(TEXT("refuses characters that a command line could interpret"), [this]
+		{
+			for (const TCHAR* Path : {TEXT("C:/a\" & calc.py"), TEXT("C:/%PATH%.py"), TEXT("C:/a & calc.py"), TEXT("C:/a | b.py"), TEXT("C:/a^b.py"), TEXT("C:/a<b>.py"), TEXT("C:/line\nbreak.py"),
+				TEXT("C:/a\".py"), TEXT("C:/a<b.py"), TEXT("C:/a>b.py")})
+			{
+				TestFalse(Path, IsSafeOnCommandLine(Path));
+			}
+		});
+	});
+
+	Describe(TEXT("ShouldOpenInBrowser"), [this]
+	{
+		It(TEXT("opens an HTML file in the browser, without regard to case"), [this]
+		{
+			for (const TCHAR* Path : {TEXT("C:/Saved/Report/index.html"), TEXT("C:/Saved/Report/Page.HTM")})
+			{
+				TestTrue(Path, ShouldOpenInBrowser(Path));
+			}
+		});
+
+		It(TEXT("leaves other files, including ones a browser could run, to the other checks"), [this]
+		{
+			for (const TCHAR* Path : {TEXT("C:/Saved/Notes.txt"), TEXT("C:/Saved/App.hta"), TEXT("C:/Saved/Page.html.bat"), TEXT("C:/Saved/Style.css")})
+			{
+				TestFalse(Path, ShouldOpenInBrowser(Path));
+			}
+		});
+	});
+
+	Describe(TEXT("ShouldOpenInCodeEditor"), [this]
+	{
+		const FString TestDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(
+			FPaths::ProjectSavedDir(), TEXT("AIAssistantTests"), TEXT("ShouldOpenInCodeEditor"), FGuid::NewGuid().ToString()));
+		const auto WriteText = [this, TestDirectory](const TCHAR* Name) -> FString
+		{
+			const FString Path = FPaths::Combine(TestDirectory, Name);
+			TestTrue(Name, FFileHelper::SaveStringToFile(TEXT("print('hello')"), *Path));
+			return Path;
+		};
+		const FName VisualStudio(TEXT("VisualStudioSourceCodeAccessor"));
+		const FName Xcode(TEXT("XCodeSourceCodeAccessor"));
+		const FName VisualStudioCode(TEXT("VisualStudioCode"));
+
+		AfterEach([TestDirectory]
+		{
+			IFileManager::Get().DeleteDirectory(*TestDirectory, /*RequireExists*/ false, /*Tree*/ true);
+		});
+
+		It(TEXT("opens a text file of any type in a code editor without a default-application fallback"), [this, WriteText, VisualStudioCode]
+		{
+			for (const TCHAR* Name : {TEXT("Script.py"), TEXT("Page.html"), TEXT("Run.bat"), TEXT("Device.verse")})
+			{
+				TestTrue(Name, ShouldOpenInCodeEditor(WriteText(Name), VisualStudioCode));
+			}
+		});
+
+		It(TEXT("leaves a type off the safe list to the file browser in Visual Studio or Xcode, but opens it elsewhere"), [this, WriteText, VisualStudio, Xcode, VisualStudioCode]
+		{
+			for (const TCHAR* Name : {TEXT("Script.py"), TEXT("Run.bat"), TEXT("Setup.ps1"), TEXT("Tool.js"), TEXT("Script.lua"), TEXT("Plugin.uplugin"), TEXT("Script.tcl")})
+			{
+				const FString Path = WriteText(Name);
+				TestFalse(Name, ShouldOpenInCodeEditor(Path, VisualStudio));
+				TestTrue(Name, ShouldOpenInCodeEditor(Path, VisualStudioCode));
+			}
+			TestFalse(TEXT("Xcode"), ShouldOpenInCodeEditor(WriteText(TEXT("Run.command")), Xcode));
+		});
+
+		It(TEXT("leaves a script to the file browser when Visual Studio is selected by version"), [this, WriteText]
+		{
+			for (const TCHAR* Accessor : {TEXT("VisualStudio2022"), TEXT("VisualStudio2026")})
+			{
+				TestFalse(Accessor, ShouldOpenInCodeEditor(WriteText(TEXT("Run.bat")), FName(Accessor)));
+			}
+		});
+
+		It(TEXT("opens a type on the safe list in Visual Studio, without regard to case"), [this, WriteText, VisualStudio]
+		{
+			for (const TCHAR* Name : {TEXT("Page.html"), TEXT("Notes.TXT"), TEXT("Actor.cpp"), TEXT("Actor.inl"), TEXT("Shader.hlsl"), TEXT("Device.verse")})
+			{
+				TestTrue(Name, ShouldOpenInCodeEditor(WriteText(Name), VisualStudio));
+			}
+		});
+
+		It(TEXT("leaves a binary file or a path a command line could misread to the file browser"), [this, TestDirectory, WriteText, VisualStudioCode]
+		{
+			const FString Image = FPaths::Combine(TestDirectory, TEXT("Image.png"));
+			TestTrue(TEXT("WriteImage"), FFileHelper::SaveArrayToFile(TArray<uint8>{0x89, 'P', 'N', 'G', 0, 0, 0, 0x0d}, *Image));
+			TestFalse(TEXT("Binary"), ShouldOpenInCodeEditor(Image, VisualStudioCode));
+			TestFalse(TEXT("Ampersand"), ShouldOpenInCodeEditor(WriteText(TEXT("a & b.txt")), VisualStudioCode));
+		});
+	});
+
 	Describe(TEXT("WriteCodeEditorSnippet"), [this]
 	{
+		It(TEXT("saves a snippet as text when the code editor could run its language"), [this]
+		{
+			const FString Path = WriteCodeEditorSnippet(TEXT("print(1)"), TEXT("python"), FName(TEXT("VisualStudioSourceCodeAccessor")));
+			ON_SCOPE_EXIT
+			{
+				IFileManager::Get().Delete(*Path);
+			};
+			TestEqual(TEXT("Extension"), FPaths::GetExtension(Path), FString(TEXT("txt")));
+			const FString Other = WriteCodeEditorSnippet(TEXT("print(1)"), TEXT("python"), FName(TEXT("VisualStudioCode")));
+			ON_SCOPE_EXIT
+			{
+				IFileManager::Get().Delete(*Other);
+			};
+			TestEqual(TEXT("OtherEditor"), FPaths::GetExtension(Other), FString(TEXT("py")));
+		});
+
 		It(TEXT("saves the snippet to a file the code editor may open, named for its language"), [this]
 		{
 			const TCHAR* const Code = TEXT("Hello := class:\n    Greet():void = Print(\"Hi\")\n");

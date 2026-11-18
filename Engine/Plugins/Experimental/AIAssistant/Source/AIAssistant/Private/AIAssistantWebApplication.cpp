@@ -1337,9 +1337,9 @@ namespace UE::AIAssistant
 
 	void FWebApplication::OnFileOpen(const FString& FilePath)
 	{
-		if (HostServices.RevealFile)
+		if (HostServices.OpenFile)
 		{
-			HostServices.RevealFile(FilePath);
+			HostServices.OpenFile(FilePath);
 		}
 	}
 
@@ -1727,7 +1727,7 @@ namespace UE::AIAssistant
 	void FWebApplication::RegisterForConversationUpdates()
 	{
 		if (OnConversationUpdateHandle.IsSet() && OnNotificationCountsHandle.IsSet() && OnPendingFileDecisionHandle.IsSet() && (!HostServices.RevealAsset || OnAssetOpenHandle.IsSet())
-			&& (!HostServices.RevealFolder || OnFolderOpenHandle.IsSet()) && (!HostServices.RevealFile || OnFileOpenHandle.IsSet())
+			&& (!HostServices.RevealFolder || OnFolderOpenHandle.IsSet()) && (!HostServices.OpenFile || OnFileOpenHandle.IsSet())
 			&& (!HostServices.GetAssetInfo || OnAssetInfoRequestHandle.IsSet())
 			&& (!HostServices.SelectAgent || !HostServices.GetAvailableAgents
 				|| OnAgentSelectHandle.IsSet())
@@ -1953,7 +1953,7 @@ namespace UE::AIAssistant
 						});
 				}
 
-				if (This->HostServices.RevealFile && !This->OnFileOpenHandle.IsSet())
+				if (This->HostServices.OpenFile && !This->OnFileOpenHandle.IsSet())
 				{
 					WebApi.RegisterOnFileOpen(
 						[WeakThis](FString FilePath)

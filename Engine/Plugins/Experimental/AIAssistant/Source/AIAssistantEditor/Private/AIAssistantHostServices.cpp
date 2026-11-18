@@ -35,10 +35,12 @@
 #include "ObjectTools.h"
 #include "PlatformHttp.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
+#include "Serialization/Archive.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Templates/Greater.h"
+#include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
 #include "UObject/SoftObjectPath.h"
@@ -189,38 +191,6 @@ namespace UE::AIAssistant
 				Path->Container, Path->Category, Path->Section);
 		}
 
-		void RevealFile(const FString& FilePath)
-		{
-			// Page scripts can call this directly, so validate paths here. Saved can be redirected outside ProjectDir.
-			if (FPaths::IsRelative(FilePath))
-			{
-				UE_LOGF(LogAIAssistant, Warning, "Can't show a relative path: %ls", *FilePath);
-				return;
-			}
-			FString Path = FPaths::ConvertRelativePathToFull(FilePath);
-			if (!FPaths::IsUnderDirectory(Path, FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()))
-				&& !FPaths::IsUnderDirectory(Path, FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir())))
-			{
-				UE_LOGF(LogAIAssistant, Warning, "Can't show a path outside the project or Saved directory: %ls", *Path);
-				return;
-			}
-			IFileManager& FileManager = IFileManager::Get();
-			const bool bIsFile = FileManager.FileExists(*Path);
-			if (!bIsFile && !FileManager.DirectoryExists(*Path))
-			{
-				UE_LOGF(LogAIAssistant, Warning, "File not found: %ls", *Path);
-				return;
-			}
-			// On Windows, ExploreFolder passes files in an unquoted "/select," argument. For paths containing commas,
-			// open the containing directory to avoid Explorer interpreting part of the path as another argument.
-			if (bIsFile && Path.Contains(TEXT(",")))
-			{
-				Path = FPaths::GetPath(Path);
-			}
-			FPaths::MakePlatformFilename(Path);
-			FPlatformProcess::ExploreFolder(*Path);
-		}
-
 		// In UEFN, open a Verse file the way its Content Browser does: in the user's Verse editor, normally VS Code with the
 		// project's workspace. UEFN's Solaris plugin provides that and other editors lack it, so it is called by name.
 		// Solaris opens a file its editors cannot with the file's default application, so only Verse files go to it.
@@ -239,12 +209,11 @@ namespace UE::AIAssistant
 			FBoolProperty* const ResultProperty = Function ? FindFProperty<FBoolProperty>(Function, TEXT("ReturnValue")) : nullptr;
 			if (!PathProperty || !ResultProperty)
 			{
-				// A Solaris change to this function would otherwise only show as Verse snippets opening without the workspace.
 				static bool bWarned = false;
 				if (!bWarned)
 				{
 					bWarned = true;
-					UE_LOGF(LogAIAssistant, Warning, "Solaris is loaded, but VerseEditorAccessLibrary.OpenVerseFile(FilePath) was not found, so Verse snippets open in the Source Code editor");
+					UE_LOGF(LogAIAssistant, Warning, "Solaris is loaded, but VerseEditorAccessLibrary.OpenVerseFile(FilePath) was not found, so Verse files open in the Source Code editor");
 				}
 				return false;
 			}
@@ -254,17 +223,12 @@ namespace UE::AIAssistant
 			return ResultProperty->GetPropertyValue_InContainer(Parameters.GetStructMemory());
 		}
 
-		void OpenInCodeEditor(const FOpenInCodeEditorRequest& Request)
+		// Return false when no code editor opens the file.
+		bool TryOpenFileInCodeEditor(const FString& Path)
 		{
-			const FString Path = WriteCodeEditorSnippet(Request.Content, Request.Language);
-			if (Path.IsEmpty())
-			{
-				UE_LOGF(LogAIAssistant, Warning, "Can't save the code snippet to open it in the code editor");
-				return;
-			}
 			if (OpenWithUefnVerseEditor(Path))
 			{
-				return;
+				return true;
 			}
 			// The accessor is the editor the user picked in Editor Preferences, such as Visual Studio Code. Unlike
 			// FSourceCodeNavigation, it does not require Visual Studio to be installed. The file is never opened with its
@@ -275,15 +239,90 @@ namespace UE::AIAssistant
 				ISourceCodeAccessor& Accessor = SourceCodeAccess->GetAccessor();
 				if (Accessor.CanAccessSourceCode() && Accessor.OpenFileAtLine(Path, 0))
 				{
-					return;
+					return true;
 				}
 			}
-			UE_LOGF(LogAIAssistant, Warning, "No code editor could open %ls", *Path);
-			FNotificationInfo Notification(NSLOCTEXT(
-				"AIAssistantHostServices", "NoCodeEditor",
-				"No code editor is available. Choose one in Editor Preferences > Source Code."));
-			Notification.ExpireDuration = 4.0f;
-			FSlateNotificationManager::Get().AddNotification(Notification);
+			return false;
+		}
+
+		// Opens a file link from the chat. An HTML file opens in the browser and another text file in the code editor.
+		// Binary files, such as images and assets, show as noise in a code editor, so they, folders, and files the code
+		// editor can't take open in the file browser, as file links did before.
+		void OpenFile(const FString& FilePath)
+		{
+			// Page scripts can call this directly, so validate paths here.
+			if (FPaths::IsRelative(FilePath))
+			{
+				UE_LOGF(LogAIAssistant, Warning, "Can't show a relative path: %ls", *FilePath);
+				return;
+			}
+			if (!IsLocalPath(FilePath))
+			{
+				UE_LOGF(LogAIAssistant, Warning, "Can't show a network or device path: %ls", *FilePath);
+				return;
+			}
+			FString Path = FPaths::ConvertRelativePathToFull(FilePath);
+			IFileManager& FileManager = IFileManager::Get();
+			const bool bIsFile = FileManager.FileExists(*Path);
+			if (!bIsFile && !FileManager.DirectoryExists(*Path))
+			{
+				UE_LOGF(LogAIAssistant, Warning, "File not found: %ls", *Path);
+				return;
+			}
+			// Without a browser for the file, it falls through to the code editor or the file browser, not an Open With
+			// dialog.
+			if (bIsFile && ShouldOpenInBrowser(Path)
+				&& FPlatformProcess::LaunchFileInDefaultExternalApplication(
+					*Path, nullptr, ELaunchVerb::Open, /*bPromptToOpenOnFailure*/ false))
+			{
+				return;
+			}
+			ISourceCodeAccessModule* const SourceCodeAccess =
+				FModuleManager::LoadModulePtr<ISourceCodeAccessModule>("SourceCodeAccess");
+			if (bIsFile && ShouldOpenInCodeEditor(Path, SourceCodeAccess ? SourceCodeAccess->GetAccessor().GetFName() : NAME_None))
+			{
+				if (TryOpenFileInCodeEditor(Path))
+				{
+					return;
+				}
+				// The user still sees the file they asked for.
+				UE_LOGF(LogAIAssistant, Warning, "No code editor could open %ls, so it is shown in its folder", *Path);
+				FNotificationInfo Notification(NSLOCTEXT(
+					"AIAssistantHostServices", "CodeEditorFailedShowingFolder",
+					"No code editor could open the file, so it is shown in its folder."));
+				Notification.ExpireDuration = 4.0f;
+				FSlateNotificationManager::Get().AddNotification(Notification);
+			}
+			// On Windows, ExploreFolder passes files in an unquoted "/select," argument. For paths containing commas,
+			// open the containing directory to avoid Explorer interpreting part of the path as another argument.
+			if (bIsFile && Path.Contains(TEXT(",")))
+			{
+				Path = FPaths::GetPath(Path);
+			}
+			FPaths::MakePlatformFilename(Path);
+			FPlatformProcess::ExploreFolder(*Path);
+		}
+
+		void OpenInCodeEditor(const FOpenInCodeEditorRequest& Request)
+		{
+			ISourceCodeAccessModule* const SourceCodeAccess =
+				FModuleManager::LoadModulePtr<ISourceCodeAccessModule>("SourceCodeAccess");
+			const FString Path = WriteCodeEditorSnippet(
+				Request.Content, Request.Language, SourceCodeAccess ? SourceCodeAccess->GetAccessor().GetFName() : NAME_None);
+			if (Path.IsEmpty())
+			{
+				UE_LOGF(LogAIAssistant, Warning, "Can't save the code snippet to open it in the code editor");
+				return;
+			}
+			if (!TryOpenFileInCodeEditor(Path))
+			{
+				UE_LOGF(LogAIAssistant, Warning, "No code editor could open %ls", *Path);
+				FNotificationInfo Notification(NSLOCTEXT(
+					"AIAssistantHostServices", "CodeEditorFailed",
+					"No code editor could open the snippet."));
+				Notification.ExpireDuration = 4.0f;
+				FSlateNotificationManager::Get().AddNotification(Notification);
+			}
 		}
 
 		// The asset's thumbnail as a PNG data URL, or empty when it has none. A loaded asset uses its in-memory thumbnail, as
@@ -390,7 +429,7 @@ namespace UE::AIAssistant
 		HostServices.HostSignIn = MakeShared<FEditorHostSignIn>();
 		HostServices.FindEditorMcpServers = FindEditorMcpServersRawJson;
 		HostServices.RevealFolder = RevealFolder;
-		HostServices.RevealFile = RevealFile;
+		HostServices.OpenFile = OpenFile;
 		HostServices.GetAssetInfo = GetAssetInfo;
 
 		HostServices.GetAvailableAgents = [](const TOptional<FExternalAgentLaunch>& RunningAgent) -> FAvailableAgents
@@ -407,7 +446,98 @@ namespace UE::AIAssistant
 		return HostServices;
 	}
 
-	FString WriteCodeEditorSnippet(const FString& Content, const FString& Language)
+	bool IsTextFile(const FString& FilePath)
+	{
+		const TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*FilePath));
+		if (!Reader)
+		{
+			return false;
+		}
+		TArray<uint8> Bytes;
+		Bytes.SetNumUninitialized(static_cast<int32>(FMath::Min<int64>(Reader->TotalSize(), 8 * 1024)));
+		Reader->Serialize(Bytes.GetData(), Bytes.Num());
+		if (!Reader->Close())
+		{
+			return false;
+		}
+		// UTF-16 text holds zero bytes, and a byte-order mark names it. Without one, a zero byte means binary, as git
+		// decides: text files do not hold one, and image and asset formats hold them in their first bytes.
+		const bool bUtf16 = Bytes.Num() >= 2
+			&& ((Bytes[0] == 0xff && Bytes[1] == 0xfe) || (Bytes[0] == 0xfe && Bytes[1] == 0xff));
+		return bUtf16 || !Bytes.Contains(0);
+	}
+
+	bool IsLocalPath(const FString& FilePath)
+	{
+		// Only a path that starts at a local drive's root is accepted. That leaves out a network path, which makes Windows
+		// connect to its server even to check that a file exists, which can send the user's credentials, and a device path,
+		// such as \\.\pipe\x, which can block a read.
+#if PLATFORM_WINDOWS
+		// The drive letter's colon must be the only one: any other starts an alternate data stream.
+		int32 LastColon = INDEX_NONE;
+		FilePath.FindLastChar(TEXT(':'), LastColon);
+		return LastColon == 1 && FilePath.Len() >= 3 && FChar::IsAlpha(FilePath[0])
+			&& (FilePath[2] == TEXT('/') || FilePath[2] == TEXT('\\'));
+#else
+		return FilePath.StartsWith(TEXT("/")) && !FilePath.StartsWith(TEXT("//"));
+#endif
+	}
+
+	bool MightRunFromCodeEditor(const FString& Path, FName SourceCodeAccessor)
+	{
+		// Visual Studio's accessor opens the file with its default application when Visual Studio is still unreachable
+		// 300 seconds after the click started it, and Xcode's does when xed fails. Visual Studio also registers a wrapper
+		// for each version, such as VisualStudio2022, that forwards to the same accessor. VS Code's has no fallback. Once
+		// those two accessors stop falling back to the default application, this check can go.
+		const FString Accessor = SourceCodeAccessor.ToString();
+		const bool bVisualStudio = Accessor.StartsWith(TEXT("VisualStudio")) && Accessor != TEXT("VisualStudioCode");
+		if (!bVisualStudio && SourceCodeAccessor != TEXT("XCodeSourceCodeAccessor"))
+		{
+			return false;
+		}
+		// With those two, only the known code and text types below reach the code editor, so a script type nobody listed
+		// cannot run.
+		const FString Extension = FPaths::GetExtension(Path);
+		static const TCHAR* const SafeExtensions[] = {
+			TEXT("verse"), TEXT("cpp"), TEXT("h"), TEXT("hpp"), TEXT("inl"), TEXT("c"), TEXT("cs"), TEXT("txt"), TEXT("md"),
+			TEXT("json"), TEXT("ini"), TEXT("xml"), TEXT("yaml"), TEXT("yml"), TEXT("toml"), TEXT("log"), TEXT("csv"),
+			TEXT("usf"), TEXT("ush"), TEXT("hlsl"), TEXT("css"), TEXT("html"), TEXT("htm")};
+		for (const TCHAR* Safe : SafeExtensions)
+		{
+			if (Extension.Equals(Safe, ESearchCase::IgnoreCase))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool ShouldOpenInBrowser(const FString& FullPath)
+	{
+		const FString Extension = FPaths::GetExtension(FullPath);
+		return Extension.Equals(TEXT("html"), ESearchCase::IgnoreCase) || Extension.Equals(TEXT("htm"), ESearchCase::IgnoreCase);
+	}
+
+	bool ShouldOpenInCodeEditor(const FString& FullPath, FName SourceCodeAccessor)
+	{
+		return IsSafeOnCommandLine(FullPath) && !MightRunFromCodeEditor(FullPath, SourceCodeAccessor) && IsTextFile(FullPath);
+	}
+
+	bool IsSafeOnCommandLine(const FString& Path)
+	{
+		// UEFN's Verse editor starts VS Code through code.cmd, so cmd.exe reads the path, and a custom Verse editor command
+		// can do the same.
+		for (const TCHAR Character : Path)
+		{
+			if (Character < TEXT(' ') || FCString::Strchr(TEXT("\"%&|<>^"), Character))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	FString WriteCodeEditorSnippet(const FString& Content, const FString& Language, FName SourceCodeAccessor)
 	{
 		// The page sends what the chat shows, so a snippet larger than this is not one a person reads.
 		constexpr int32 MaximumSnippetLength = 1024 * 1024;
@@ -422,7 +552,12 @@ namespace UE::AIAssistant
 			{TEXT("python"), TEXT("py")}, {TEXT("c_sharp"), TEXT("cs")}, {TEXT("csharp"), TEXT("cs")},
 			{TEXT("json"), TEXT("json")}, {TEXT("ini"), TEXT("ini")}, {TEXT("xml"), TEXT("xml")},
 			{TEXT("markdown"), TEXT("md")}};
-		const FString* const Extension = ExtensionsByLanguage.Find(Language.ToLower());
+		const FString* Extension = ExtensionsByLanguage.Find(Language.ToLower());
+		// A code editor that could run the file gets it as text instead.
+		if (Extension && MightRunFromCodeEditor(TEXT("Snippet.") + *Extension, SourceCodeAccessor))
+		{
+			Extension = nullptr;
+		}
 		const FString Directory = FPaths::ConvertRelativePathToFull(
 			FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("AIAssistant"), TEXT("Snippets")));
 		// Keep only the newest snippets, so a page that asks repeatedly cannot fill the disk. Names start with a fixed-width
