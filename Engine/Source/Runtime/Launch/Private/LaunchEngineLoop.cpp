@@ -2694,6 +2694,15 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 	FScopeCycleCounter CycleCount_AfterStats(GET_STATID(STAT_FEngineLoop_PreInitPreStartupScreen_AfterStats));
 
+#if WITH_ENGINE
+	// The modules, config and plugins loaded before the FPlatformSplash::Show() call below take many seconds in a large editor build
+	if (bHasEditorToken && FPlatformProcess::SupportsMultithreading() && !FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")))
+	{
+		SCOPED_BOOT_TIMING("FPlatformSplash::ShowEarly()");
+		FPlatformSplash::ShowEarly();
+	}
+#endif // WITH_ENGINE
+
 	// Load Core modules required for everything else to work (needs to be loaded before InitializeRenderingCVarsCaching)
 	{
 		SCOPED_BOOT_TIMING("LoadCoreModules");

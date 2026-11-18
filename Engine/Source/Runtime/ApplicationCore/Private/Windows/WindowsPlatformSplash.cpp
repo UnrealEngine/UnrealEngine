@@ -15,17 +15,26 @@
 #include "UObject/NameTypes.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Internationalization/Text.h"
 #include "Internationalization/Internationalization.h"
 #include "Stats/Stats.h"
 #include "Misc/App.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/FileHelper.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Paths.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "Windows/WindowsApplication.h"
 #include "Windows/WindowsSystemIncludes.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include "Misc/EngineBuildSettings.h"
+
+#include <atomic>
 
 THIRD_PARTY_INCLUDES_START
 #pragma warning(push)
@@ -73,6 +82,157 @@ static HFONT GSplashScreenNormalTextFontHandle = NULL;
 static HFONT GSplashScreenTitleTextFontHandle = NULL;
 static FCriticalSection GSplashScreenSynchronizationObject;
 static HANDLE GSplashWindowCreationEvent = INVALID_HANDLE_VALUE;
+
+/** State of the splash screen that covers the whole editor startup. Only used by the game thread, apart from the atomics and where noted. */
+struct FSplashScreenStartupState
+{
+	/** Set by ShowEarly() until the regular Show() call has caught up with what was loaded in between. */
+	bool bShownEarly = false;
+	/**
+	 * Set by ShowEarly() if the process is expected to become DPI aware, which FSlateApplication::InitHighDPI() only does later on.
+	 * The early splash screen is then created DPI aware too, as Windows would otherwise scale it up at first and shrink it afterwards.
+	 * Read by the splash thread before it creates the window.
+	 */
+	bool bEarlyHighDPI = false;
+	/**
+	 * True while the early splash screen shows the name, version and image that the previous startup ended up with, or no name and
+	 * version if those aren't known. A plugin usually sets its own later on; the regular Show() applies the defaults if none did.
+	 */
+	bool bBrandingPending = false;
+	/** The version that the regular Show() applies if no plugin set one. */
+	FText DefaultVersionInfo;
+	/** True while the splash screen covers the editor startup. It then shows the time elapsed and left, and closing it exits the process. */
+	std::atomic<bool> bIsStartupSplash = false;
+	/** How long the editor startup is expected to take, zero if unknown. Only written while the splash thread isn't running. */
+	double SecondsEstimate = 0.0;
+	/** Set when the user closes the startup splash screen. The game thread then exits the process the next time it calls in here, or a timer does. */
+	std::atomic<bool> bCloseRequested = false;
+	/** Set when a prompt was up during the startup. Its duration isn't saved, as the time the user took to answer says nothing about the next startup. */
+	std::atomic<bool> bWasPrompted = false;
+	/** Where the time elapsed and left is drawn. Only used by the splash thread. */
+	RECT TimeLeftRect = {};
+	FDelegateHandle EndFrameHandle;
+	FDelegateHandle PreExitHandle;
+};
+static FSplashScreenStartupState GSplashScreenStartup;
+static constexpr UINT_PTR GSplashScreenRepaintTimerId = 1;
+static constexpr UINT_PTR GSplashScreenForceExitTimerId = 2;
+
+/** The message box that the game thread is showing, if any. Those have no parent, so nothing else keeps them above the splash screen. */
+static HWND FindGameThreadMessageBox()
+{
+	HWND PromptWindow = nullptr;
+	EnumThreadWindows(GGameThreadId, [](HWND Window, LPARAM Param) -> BOOL
+	{
+		TCHAR ClassName[16];
+		if (IsWindowVisible(Window) && GetClassNameW(Window, ClassName, UE_ARRAY_COUNT(ClassName)) && FCString::Strcmp(ClassName, TEXT("#32770")) == 0)
+		{
+			*reinterpret_cast<HWND*>(Param) = Window;
+			return 0;
+		}
+		return 1;
+	}, reinterpret_cast<LPARAM>(&PromptWindow));
+	return PromptWindow;
+}
+
+/** Game thread file writes are synchronous, so none of them is cut short when the game thread exits from one of its calls into the splash screen. */
+static void ExitOnGameThreadIfSplashScreenWasClosed()
+{
+	if (GSplashScreenStartup.bCloseRequested && IsInGameThread())
+	{
+		// The game thread is busy loading and can't shut down until it is done, and there is no work to lose yet
+		FPlatformMisc::RequestExitWithStatus(true, 0, TEXT("Startup splash screen closed"));
+	}
+}
+
+static FString GetStartupTimesFilename()
+{
+	return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Splash"), FString::Printf(TEXT("%s-StartupTimes.txt"), FPlatformProcess::ExecutableName()));
+}
+
+/** Durations in seconds of the most recent editor startups, oldest first. */
+static TArray<double> LoadStartupTimes()
+{
+	TArray<FString> Lines;
+	FFileHelper::LoadFileToStringArray(Lines, *GetStartupTimesFilename());
+
+	TArray<double> StartupTimes;
+	for (const FString& Line : Lines)
+	{
+		const double StartupTime = FCString::Atod(*Line);
+		if (StartupTime > 0.0)
+		{
+			StartupTimes.Add(StartupTime);
+		}
+	}
+	return StartupTimes;
+}
+
+static void SaveStartupTime(double StartupTime)
+{
+	constexpr int32 MaxStartupTimes = 5;
+	TArray<double> StartupTimes = LoadStartupTimes();
+	StartupTimes.Add(StartupTime);
+	StartupTimes.RemoveAt(0, FMath::Max(0, StartupTimes.Num() - MaxStartupTimes));
+
+	TArray<FString> Lines;
+	for (const double RecentStartupTime : StartupTimes)
+	{
+		Lines.Add(FString::Printf(TEXT("%.1f"), RecentStartupTime));
+	}
+	FFileHelper::SaveStringArrayToFile(Lines, *GetStartupTimesFilename());
+}
+
+static FString GetBrandingFilename()
+{
+	return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Splash"), FString::Printf(TEXT("%s-Branding.txt"), FPlatformProcess::ExecutableName()));
+}
+
+/** Remembers what the splash screen ended up showing, for the next early splash screen. */
+static void SaveBranding()
+{
+	const TArray<FString> Lines =
+	{
+		FEngineVersion::Current().ToString(),
+		GSplashScreenText[SplashTextType::GameName].ToString(),
+		GSplashScreenText[SplashTextType::VersionInfo1].ToString(),
+		GSplashScreenFileNames[SplashImageType::Background]
+	};
+	FFileHelper::SaveStringArrayToFile(Lines, *GetBrandingFilename());
+}
+
+/**
+ * Gets what SaveBranding() remembered. The name and version are empty and the image is left as it is if there is nothing, if it is
+ * from another build, as the version text differs between builds, or if the image no longer exists.
+ */
+static void LoadBranding(FText& OutAppName, FText& OutVersionInfo, FString& InOutSplashPath)
+{
+	OutAppName = FText::GetEmpty();
+	OutVersionInfo = FText::GetEmpty();
+
+	TArray<FString> Lines;
+	FFileHelper::LoadFileToStringArray(Lines, *GetBrandingFilename());
+	if (Lines.Num() == 4 && Lines[0] == FEngineVersion::Current().ToString() && FPaths::FileExists(Lines[3]))
+	{
+		OutAppName = FText::FromString(Lines[1]);
+		OutVersionInfo = FText::FromString(Lines[2]);
+		InOutSplashPath = Lines[3];
+	}
+}
+
+/** The median of the recent startups, so that a single unusually slow one doesn't skew the estimate. */
+static double EstimateStartupSeconds()
+{
+	TArray<double> StartupTimes = LoadStartupTimes();
+	StartupTimes.Sort();
+	return StartupTimes.IsEmpty() ? 0.0 : StartupTimes[StartupTimes.Num() / 2];
+}
+
+/** Whole seconds until the editor startup is expected to finish, zero once it is overdue or if that is unknown. */
+static int32 GetStartupSecondsLeft()
+{
+	return FMath::Max(0, FMath::CeilToInt32(GSplashScreenStartup.SecondsEstimate - (FPlatformTime::Seconds() - GStartTime)));
+}
 
 
 /**
@@ -206,11 +366,88 @@ LRESULT CALLBACK SplashScreenWindowProc(HWND hWnd, uint32 message, WPARAM wParam
 							}
 						}
 					}
+
+					if (GSplashScreenStartup.bIsStartupSplash)
+					{
+						// Passed as text, because formatting a number reads the current culture and the game thread sets that, without
+						// a lock, while the early splash screen is up
+						const FText SecondsElapsed = FText::AsCultureInvariant(FString::FromInt(FMath::FloorToInt32(FPlatformTime::Seconds() - GStartTime)));
+						const int32 SecondsLeft = GetStartupSecondsLeft();
+						const FString TimeLeft = (SecondsLeft > 0
+							? FText::Format(NSLOCTEXT("UnrealEd", "SplashScreen_StartupElapsedAndLeft", "{0}s elapsed - {1}s estimated left"), SecondsElapsed, FText::AsCultureInvariant(FString::FromInt(SecondsLeft)))
+							: FText::Format(NSLOCTEXT("UnrealEd", "SplashScreen_StartupElapsed", "{0}s elapsed"), SecondsElapsed)).ToString();
+
+						SelectObject(hdc, GSplashScreenNormalTextFontHandle);
+						SetBkMode(hdc, TRANSPARENT);
+
+						const auto DrawTimeLeft = [hdc, &TimeLeft](int32 OffsetX, int32 OffsetY, COLORREF Color)
+						{
+							// One pixel smaller than the rect that gets invalidated, to leave room for the outline
+							RECT DrawRect = GSplashScreenStartup.TimeLeftRect;
+							InflateRect(&DrawRect, -1, -1);
+							OffsetRect(&DrawRect, OffsetX, OffsetY);
+							SetTextColor(hdc, Color);
+							DrawTextW(hdc, *TimeLeft, TimeLeft.Len(), &DrawRect, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX);
+						};
+
+#if UE_WINDOWS_SPLASH_USE_TEXT_OUTLINE
+						for (int32 OutlinePass = 0; OutlinePass < 9; ++OutlinePass)
+						{
+							DrawTimeLeft(OutlinePass % 3 - 1, OutlinePass / 3 - 1, RGB(0, 0, 0));
+						}
+#endif // UE_WINDOWS_SPLASH_USE_TEXT_OUTLINE
+						DrawTimeLeft(0, 0, RGB(160, 160, 160));
+					}
 				}
 
 				EndPaint(hWnd, &ps);
 			}
 			break;
+
+		case WM_TIMER:
+			if (wParam == GSplashScreenForceExitTimerId)
+			{
+				// The game thread didn't call in here in time, so it is in one long operation. FPlatformMisc::RequestExitWithStatus()
+				// isn't for this thread, as it runs the shutdown delegates while the game thread is still loading.
+				UE_LOGF(LogInit, Log, "Startup splash screen closed, terminating the process");
+				if (GLog)
+				{
+					GLog->Flush();
+				}
+				TerminateProcess(GetCurrentProcess(), 0);
+			}
+			if (FindGameThreadMessageBox())
+			{
+				GSplashScreenStartup.bWasPrompted = true;
+			}
+			InvalidateRect(hWnd, &GSplashScreenStartup.TimeLeftRect, false);
+			break;
+
+		case WM_ACTIVATE:
+			// The splash screen is larger than a message box and would cover it, which looks like a hung startup
+			if (LOWORD(wParam) != WA_INACTIVE)
+			{
+				if (const HWND PromptWindow = FindGameThreadMessageBox())
+				{
+					SetForegroundWindow(PromptWindow);
+				}
+			}
+			break;
+
+		case WM_CLOSE:
+			if (GSplashScreenStartup.bIsStartupSplash)
+			{
+				// Hide() clears the flag before it closes the window, so this is the user closing it, e.g. from the taskbar.
+				// The window is kept, hidden, for the timer that exits the process if the game thread doesn't get to it first.
+				if (!GSplashScreenStartup.bCloseRequested.exchange(true))
+				{
+					constexpr uint32 ForceExitDelayMs = 1000;
+					ShowWindow(hWnd, SW_HIDE);
+					SetTimer(hWnd, GSplashScreenForceExitTimerId, ForceExitDelayMs, nullptr);
+				}
+				return 0;
+			}
+			return DefWindowProc(hWnd, message, wParam, lParam);
 
 		case WM_DESTROY:
 			PostQuitMessage(0);
@@ -476,10 +713,23 @@ uint32 WINAPI StartSplashScreenThread( LPVOID unused )
 			return 0; 
 		} 
 
-		// Load splash screen image, display it and handle all window's messages
-		for (int32 i = 0; i < SplashImageType::NumImageTypes; ++i)
+		// A window gets the DPI awareness of the thread that creates it
+		if (GSplashScreenStartup.bEarlyHighDPI)
 		{
-			GSplashScreenBitmaps[i] = LoadSplashBitmap(static_cast<SplashImageType::Type>(i));
+			SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE);
+		}
+
+		// Load splash screen image, display it and handle all window's messages
+		{
+			// RegisterUserSplashImage() can be called while this thread is starting, and may have loaded its image already
+			FScopeLock ScopeLock(&GSplashScreenSynchronizationObject);
+			for (int32 i = 0; i < SplashImageType::NumImageTypes; ++i)
+			{
+				if (!GSplashScreenBitmaps[i])
+				{
+					GSplashScreenBitmaps[i] = LoadSplashBitmap(static_cast<SplashImageType::Type>(i));
+				}
+			}
 		}
 
 		if (GSplashScreenBitmaps[SplashImageType::Background])
@@ -626,6 +876,17 @@ uint32 WINAPI StartSplashScreenThread( LPVOID unused )
 		GSplashScreenTextSizes[ SplashTextType::StartupProgress ] = ESplashTextSizeType::Normal;
 		GSplashScreenTextBrightness[ SplashTextType::StartupProgress ] = ESplashTextBrightnessType::Low;
 
+		// Setup bounds for the startup time text, right-aligned on the version info line and clear of the logos in the corner of the stock images
+		GSplashScreenStartup.TimeLeftRect.top = bm.bmHeight - 40;
+		GSplashScreenStartup.TimeLeftRect.bottom = bm.bmHeight - 20;
+		GSplashScreenStartup.TimeLeftRect.left = bm.bmWidth / 3;
+		GSplashScreenStartup.TimeLeftRect.right = bm.bmWidth - 110;
+		if (GSplashScreenStartup.bIsStartupSplash)
+		{
+			constexpr uint32 RepaintIntervalMs = 250;
+			SetTimer(GSplashScreenWnd, GSplashScreenRepaintTimerId, RepaintIntervalMs, nullptr);
+		}
+
 		SetWindowText(GSplashScreenWnd, *GSplashScreenAppName.ToString());
 		ShowWindow(GSplashScreenWnd, SW_SHOW); 
 		UpdateWindow(GSplashScreenWnd); 
@@ -693,18 +954,51 @@ uint32 WINAPI StartSplashScreenThread( LPVOID unused )
  * @param	InType		Type of text to change
  * @param	InText		Text to display
  */
-static void StartSetSplashText( const SplashTextType::Type InType, const TCHAR* InText )
+static void StartSetSplashText( const SplashTextType::Type InType, const FText& InText )
 {
 	// If we've already been set don't init the string with the default
 	if (GSplashScreenText[InType].IsEmpty())
 	{
 		// Only allow copyright text displayed while loading the game.  Editor displays all.
-		GSplashScreenText[InType] = FText::FromString(InText);
+		GSplashScreenText[InType] = InText;
 	}
 }
 
 void FWindowsPlatformSplash::Show()
 {
+	if (GSplashScreenStartup.bShownEarly)
+	{
+		GSplashScreenStartup.bShownEarly = false;
+
+		if (GSplashScreenStartup.bBrandingPending)
+		{
+			GSplashScreenStartup.bBrandingPending = false;
+			SetSplashText(SplashTextType::GameName, GSplashScreenAppName);
+			SetSplashText(SplashTextType::VersionInfo1, GSplashScreenStartup.DefaultVersionInfo);
+		}
+
+		// Start over if config or a plugin has since turned the splash screen off or changed its image, or if the process didn't
+		// end up with the DPI awareness that the early splash screen was created for
+		const bool bIsHighDPI = GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext()) == DPI_AWARENESS_PER_MONITOR_AWARE;
+		const bool bWasHighDPI = GSplashScreenStartup.bEarlyHighDPI;
+		GSplashScreenStartup.bEarlyHighDPI = false;
+		FString SplashPath;
+		bool bIsCustom;
+		if (!CVarWindowsApplicationShowSplash->GetBool()
+			|| !GetSplashPath(GIsEditor ? TEXT("EdSplash") : TEXT("Splash"), SplashPath, bIsCustom)
+			|| SplashPath != GSplashScreenFileNames[SplashImageType::Background]
+			|| bIsHighDPI != bWasHighDPI)
+		{
+			Hide();
+		}
+		else if (GSplashScreenWnd)
+		{
+			// Localization has been loaded since, which the texts pick up when they are next drawn
+			SetWindowText(GSplashScreenWnd, *GSplashScreenAppName.ToString());
+			InvalidateRect(GSplashScreenWnd, nullptr, false);
+		}
+	}
+
 	if(!GSplashScreenThread && FParse::Param(FCommandLine::Get(),TEXT("NOSPLASH")) != true && CVarWindowsApplicationShowSplash->GetBool() && IsSplashAllowed())
 	{
 		const FText GameName = FText::FromString( FApp::GetProjectName() );
@@ -724,7 +1018,7 @@ void FWindowsPlatformSplash::Show()
 				// Set initial startup progress info
 				{
 					StartSetSplashText( SplashTextType::StartupProgress,
-						*NSLOCTEXT("UnrealEd", "SplashScreen_InitialStartupProgress", "Loading..." ).ToString() );
+						NSLOCTEXT("UnrealEd", "SplashScreen_InitialStartupProgress", "Loading..." ) );
 				}
 
 				// Set version info
@@ -742,22 +1036,35 @@ void FWindowsPlatformSplash::Show()
 						AppName = FText::Format( NSLOCTEXT( "UnrealEd", "UnrealEdTitle_F", "Unreal Editor - {0}" ), GameName );
 					}
 
-					StartSetSplashText(SplashTextType::GameName, *AppName.ToString());
-					StartSetSplashText(SplashTextType::VersionInfo1, *VersionInfo.ToString());
-
 					// Change the window text (which will be displayed in the taskbar)
 					GSplashScreenAppName = AppName;
+
+					if (GSplashScreenStartup.bBrandingPending)
+					{
+						GSplashScreenStartup.DefaultVersionInfo = VersionInfo;
+						LoadBranding(AppName, VersionInfo, SplashPath);
+					}
+
+					StartSetSplashText(SplashTextType::GameName, AppName);
+					StartSetSplashText(SplashTextType::VersionInfo1, VersionInfo);
 				}
 
 				// Display copyright information in editor splash screen
 				{
-					const FString CopyrightInfo = NSLOCTEXT( "UnrealEd", "SplashScreen_CopyrightInfo", "Copyright \u00a9   Epic Games, Inc.   All rights reserved." ).ToString();
-					StartSetSplashText( SplashTextType::CopyrightInfo, *CopyrightInfo );
+					const FText CopyrightInfo = NSLOCTEXT( "UnrealEd", "SplashScreen_CopyrightInfo", "Copyright \u00a9   Epic Games, Inc.   All rights reserved." );
+					StartSetSplashText( SplashTextType::CopyrightInfo, CopyrightInfo );
+				}
+
+				// Splash screens shown once the engine is running (slow tasks, restoring packages) don't cover the startup
+				if (!GIsRunning && !IsRunningCommandlet())
+				{
+					GSplashScreenStartup.bIsStartupSplash = true;
+					GSplashScreenStartup.SecondsEstimate = EstimateStartupSeconds();
 				}
 			}
 			else if(!IsCustom)
 			{
-				StartSetSplashText(SplashTextType::GameName, *GameName.ToString());
+				StartSetSplashText(SplashTextType::GameName, GameName);
 			}
 			// Spawn a window to receive the Z-order swap when the splashscreen is destroyed.
 			// This will prevent the main window from being sent to the background when the splash window closes.
@@ -783,10 +1090,36 @@ void FWindowsPlatformSplash::Show()
 			GSplashScreenFileNames[SplashImageType::Background] = MoveTemp(SplashPath);
 			DWORD ThreadID = 0;
 			GSplashScreenThread = CreateThread(NULL, 128 * 1024, (LPTHREAD_START_ROUTINE)StartSplashScreenThread, (LPVOID)NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, &ThreadID);
+			// A startup that fails doesn't hide the splash screen, which would then still draw its texts while localization is shut down
+			GSplashScreenStartup.PreExitHandle = FCoreDelegates::OnPreExit.AddStatic(&FWindowsPlatformSplash::Hide);
 #if	STATS
 			AutoRTFM::UnreachableIfClosed("TODO: Could remove if we marked `FWindowsPlatformSplash` as `AUTORTFM_DISABLE`!");
 			FStartupMessages::Get().AddThreadMetadata( FName( "SplashScreenThread" ), ThreadID );
 #endif // STATS
+		}
+	}
+}
+
+void FWindowsPlatformSplash::ShowEarly()
+{
+	if (!FParse::Param(FCommandLine::Get(), TEXT("NoEarlySplash")))
+	{
+		GSplashScreenStartup.bBrandingPending = true;
+		// What FSlateApplication::InitHighDPI() and FWindowsPlatformApplicationMisc::SetHighDPIMode() will go by. GConfig isn't loaded
+		// yet, so this reads the file that the editor preference is saved to. A default set in another config layer isn't seen here.
+		bool bEnableHighDPI = true;
+		FConfigFile EditorSettings;
+		EditorSettings.Read(FConfigCacheIni::GetDestIniFilename(TEXT("EditorSettings"), nullptr, *FPaths::EngineEditorSettingsDir()));
+		EditorSettings.GetBool(TEXT("HDPI"), TEXT("EnableHighDPIAwareness"), bEnableHighDPI);
+		GSplashScreenStartup.bEarlyHighDPI = bEnableHighDPI && !FParse::Param(FCommandLine::Get(), TEXT("nohighdpi"))
+			&& !IsRunningCommandlet() && !FApp::IsUnattended();
+		Show();
+		GSplashScreenStartup.bShownEarly = IsShown();
+		GSplashScreenStartup.bBrandingPending = GSplashScreenStartup.bShownEarly;
+		// Otherwise a splash screen that is shown later on would be created for a DPI awareness that the process may not have
+		if (!GSplashScreenStartup.bShownEarly)
+		{
+			GSplashScreenStartup.bEarlyHighDPI = false;
 		}
 	}
 }
@@ -796,6 +1129,10 @@ void FWindowsPlatformSplash::Hide()
 	if(GSplashScreenThread)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FWindowsPlatformSplash::Hide);
+
+		ExitOnGameThreadIfSplashScreenWasClosed();
+
+		const bool bWasStartupSplash = GSplashScreenStartup.bIsStartupSplash.exchange(false);
 
 		// The call to Hide() can be executed on the main thread before GSplashScreenWnd is created on the splash screen thread. Wait until the
 		// the thread had a chance to create the splash screen window and then notify the thread back with a WM_DESTROY message that will end
@@ -821,9 +1158,35 @@ void FWindowsPlatformSplash::Hide()
 			PostMessageW(GSplashScreenGuard, WM_DESTROY, 0, 0);
 			GSplashScreenGuard = NULL;
 		}
+
+		GSplashScreenStartup.bShownEarly = false;
+		GSplashScreenStartup.bEarlyHighDPI = false;
+		GSplashScreenStartup.bBrandingPending = false;
+		FCoreDelegates::OnEndFrame.Remove(GSplashScreenStartup.EndFrameHandle);
+		FCoreDelegates::OnPreExit.Remove(GSplashScreenStartup.PreExitHandle);
+		GSplashScreenStartup.EndFrameHandle.Reset();
+		GSplashScreenStartup.PreExitHandle.Reset();
+
+		// Only startups that got as far as running the engine count towards the estimate for the next one
+		if (bWasStartupSplash && GIsRunning)
+		{
+			if (!GSplashScreenStartup.bWasPrompted)
+			{
+				SaveStartupTime(FPlatformTime::Seconds() - GStartTime);
+			}
+			SaveBranding();
+		}
 	}
 }
 
+void FWindowsPlatformSplash::HideAfterMainWindowShown()
+{
+	// The main window has nothing on it until the engine frame that draws it for the first time has ended
+	if (GSplashScreenThread && !GSplashScreenStartup.EndFrameHandle.IsValid())
+	{
+		GSplashScreenStartup.EndFrameHandle = FCoreDelegates::OnEndFrame.AddStatic(&FWindowsPlatformSplash::Hide);
+	}
+}
 
 bool FWindowsPlatformSplash::IsShown()
 {
@@ -834,8 +1197,9 @@ void FWindowsPlatformSplash::RegisterUserSplashText(const SplashTextType::Type I
 	const ESplashTextSizeType InSize, const ESplashTextBrightnessType InBrightness, const ESplashTextFlags InFlags)
 {
 	check(InType >= SplashTextType::Type::User1);
-	check(!GSplashScreenThread);
 
+	// The editor shows the splash screen before any plugin is loaded, so it can be drawing already
+	FScopeLock ScopeLock(&GSplashScreenSynchronizationObject);
 	GSplashScreenTextRects[InType] = RECT(InRect.Left, InRect.Top, InRect.Right, InRect.Bottom);
 	GSplashScreenTextSizes[InType] = InSize;
 	GSplashScreenTextBrightness[InType] = InBrightness;
@@ -846,16 +1210,26 @@ void FWindowsPlatformSplash::RegisterUserSplashImage(const SplashImageType::Type
 	const TCHAR* InFilename)
 {
 	check(InType >= SplashImageType::User1);
-	check(!GSplashScreenThread);
 
-	bool bCustom;
-	GetSplashPath(InFilename, GSplashScreenFileNames[InType], bCustom, false);
-	GSplashScreenPos[InType] = InPos;
+	{
+		FScopeLock ScopeLock(&GSplashScreenSynchronizationObject);
+		GSplashScreenPos[InType] = InPos;
+	}
+
+	SetSplashImage(InType, InFilename);
 }
 
 void FWindowsPlatformSplash::SetProgress(int ProgressPercent)
 {
 	extern FWindowsApplication* WindowsApplication;
+
+	ExitOnGameThreadIfSplashScreenWasClosed();
+
+	// The editor shows the splash screen before the application is created
+	if (!WindowsApplication)
+	{
+		return;
+	}
 
 	if (ProgressPercent == 100)
 	{
@@ -869,6 +1243,13 @@ void FWindowsPlatformSplash::SetProgress(int ProgressPercent)
 
 void FWindowsPlatformSplash::SetSplashText( const SplashTextType::Type InType, const FText& InText )
 {
+	ExitOnGameThreadIfSplashScreenWasClosed();
+
+	if (InType == SplashTextType::GameName || InType == SplashTextType::VersionInfo1)
+	{
+		GSplashScreenStartup.bBrandingPending = false;
+	}
+
 	// We only want to bother drawing startup progress in the editor, since this information is
 	// not interesting to an end-user (also, it's not usually localized properly.)
 	if( GSplashScreenThread )
@@ -906,6 +1287,13 @@ void FWindowsPlatformSplash::SetSplashText( const SplashTextType::Type InType, c
 
 void FWindowsPlatformSplash::SetSplashImage(const SplashImageType::Type InType, const TCHAR* InFilename)
 {
+	{
+		FScopeLock ScopeLock(&GSplashScreenSynchronizationObject);
+		bool bCustom;
+		GetSplashPath(InFilename, GSplashScreenFileNames[InType], bCustom, false);
+	}
+
+	// Otherwise the splash thread loads the image when it starts. The editor shows the splash screen before any plugin is loaded.
 	if (GSplashScreenThread)
 	{
 		const HBITMAP ImageHandle = LoadSplashBitmap(InType);
@@ -924,24 +1312,20 @@ void FWindowsPlatformSplash::SetSplashImage(const SplashImageType::Type InType, 
 
 		GSplashScreenBitmaps[InType] = ImageHandle;
 
-		SIZE Size;
-		if (GetBitmapDimensionEx(ImageHandle, &Size))
+		// GetBitmapDimensionEx() only returns what SetBitmapDimensionEx() set, which nothing does for these images
+		BITMAP Bitmap;
+		if (GetObjectW(ImageHandle, sizeof(Bitmap), &Bitmap))
 		{
 			// Repaint the window
 			RECT Rect;
 			Rect.left = GSplashScreenPos[InType].X;
 			Rect.top = GSplashScreenPos[InType].Y;
-			Rect.right = GSplashScreenPos[InType].X + Size.cx;
-			Rect.bottom = GSplashScreenPos[InType].Y + Size.cy;
+			Rect.right = GSplashScreenPos[InType].X + Bitmap.bmWidth;
+			Rect.bottom = GSplashScreenPos[InType].Y + Bitmap.bmHeight;
 
 			constexpr BOOL bErase = false;
 			InvalidateRect(GSplashScreenWnd, &Rect, bErase);
 		}
-	}
-	else // No drawing is running yet so we can just update the path here
-	{
-		bool bCustom;
-		GetSplashPath(InFilename, GSplashScreenFileNames[InType], bCustom, false);
 	}
 }
 

@@ -111,6 +111,13 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=Startup)
 	ERestoreOpenAssetTabsMethod RestoreOpenAssetTabsOnRestart = ERestoreOpenAssetTabsMethod::AlwaysPrompt;
 
+	/**
+	 * Whether to show a progress window from when the editor window appears until the editor responds to input.
+	 * Experimental.
+	 */
+	UPROPERTY(Transient)
+	bool bShowProgressWhileFinishingStartup = false;
+
 #if WITH_EDITOR
 	/** Whether to restore previously open assets at startup */
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use RestoreOpenAssetTabsOnRestart instead"))

@@ -103,8 +103,14 @@ struct FGenericPlatformSplash
 	/** Show the splash screen. */
 	inline static void Show() { }
 
+	/** Show the editor splash screen before config, localization and plugins are loaded, on platforms that support it. Show() is still called once they are. */
+	inline static void ShowEarly() { }
+
 	/** Hide the splash screen. */
 	inline static void Hide() { }
+
+	/** Hide the splash screen once the main window, which is created after this call, has been drawn. Platforms that can't do that hide it right away. */
+	APPLICATIONCORE_API static void HideAfterMainWindowShown();
 
 	/** Checks Splash.ShowInGame; editor sessions bypass this setting. */
 	APPLICATIONCORE_API static bool IsSplashAllowed();
@@ -142,10 +148,10 @@ struct FGenericPlatformSplash
 	/** Sets the image to be assigned to the specific slot */
 	inline static void SetSplashImage(const SplashImageType::Type InType, const TCHAR* InFilename) { }
 
-	/** Registers a new licensee text. Only User types are allowed, and only before the splash screen is initialized! */
+	/** Registers a new licensee text. Only User types are allowed. */
 	inline static void RegisterUserSplashText(const SplashTextType::Type InType, const FPlatformRect& InRect, ESplashTextSizeType InSize, ESplashTextBrightnessType InBrightness, ESplashTextFlags Flags = ESplashTextFlags::None) { }
 
-	/** Registers a new licensee image. Only User types are allowed, and only before the splash screen is initialized! */
+	/** Registers a new licensee image. Only User types are allowed. */
 	inline static void RegisterUserSplashImage(const SplashImageType::Type InType, const FIntPoint& InPos, const TCHAR* InFilename) { }
 
 	/**

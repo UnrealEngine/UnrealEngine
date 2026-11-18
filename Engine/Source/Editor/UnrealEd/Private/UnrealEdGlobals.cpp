@@ -10,6 +10,11 @@
 #include "EditorModeTools.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/FeedbackContext.h"
+#include "Settings/EditorLoadingSavingSettings.h"
+#include "Templates/UniquePtr.h"
 #include "HAL/PlatformSplash.h"
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
@@ -23,6 +28,7 @@
 #include "Selection.h"
 #include "EditorModes.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformTime.h"
 #include "DesktopPlatformModule.h"
 
 #include "DebugToolExec.h"
@@ -194,6 +200,90 @@ void CheckAndMaybeGoToVRModeInternal(const bool bIsImmersive)
 	}
 }
 
+/** The slow task that is shown from when the main frame has been drawn until the editor responds. */
+struct FFinishingStartupSlowTask
+{
+	TUniquePtr<FScopedSlowTask> SlowTask;
+	FDelegateHandle EndFrameHandle;
+	FDelegateHandle ModalLoopTickHandle;
+	double ShownSeconds = 0.0;
+	double LastTickSeconds = 0.0;
+	/** When the editor started to respond again, zero while it doesn't. */
+	double ResponsiveSinceSeconds = 0.0;
+};
+static FFinishingStartupSlowTask GFinishingStartupSlowTask;
+
+/** Called between Slate ticks rather than from one, as starting and ending a slow task both tick Slate. */
+static void TickFinishingStartupSlowTask(bool bIsEndOfFrame)
+{
+	FFinishingStartupSlowTask& State = GFinishingStartupSlowTask;
+	const double TickSeconds = FPlatformTime::Seconds();
+	if (!State.SlowTask)
+	{
+		// How much is left to do is unknown. A total of zero would show a full progress bar from the start.
+		State.SlowTask = MakeUnique<FScopedSlowTask>(1.0f, NSLOCTEXT("UnrealEd", "FinishingStartup", "Finishing startup..."));
+		State.SlowTask->MakeDialog();
+		State.ShownSeconds = TickSeconds;
+		State.LastTickSeconds = TickSeconds;
+		// A modal window such as the project browser is interactive without ending the engine frame
+		State.ModalLoopTickHandle = FSlateApplication::Get().GetOnModalLoopTickEvent().AddLambda([](float DeltaTime)
+		{
+			TickFinishingStartupSlowTask(false);
+		});
+		return;
+	}
+
+	// How long the editor worked since the last tick. The time that a frame waits to keep to a frame rate limit, such as t.MaxFPS
+	// or the limit for an editor in the background, doesn't count, as a low frame rate isn't the editor being busy.
+	constexpr double MaxResponsiveBusySeconds = 0.25;
+	const double BusySeconds = TickSeconds - State.LastTickSeconds - (bIsEndOfFrame ? FApp::GetIdleTime() : 0.0);
+	State.LastTickSeconds = TickSeconds;
+
+	// A slow task that was started after this one has to end first, and the editor is still busy while there is one
+	if (BusySeconds >= MaxResponsiveBusySeconds || GWarn->GetScopeStack().Last() != State.SlowTask.Get())
+	{
+		State.ResponsiveSinceSeconds = 0.0;
+	}
+	else if (State.ResponsiveSinceSeconds == 0.0)
+	{
+		State.ResponsiveSinceSeconds = TickSeconds;
+	}
+
+	// Not on the first fast frame, as slow ones often follow. Longer while the asset registry's initial scan runs, as the editor
+	// freezes for seconds when that completes, but not until then: the scan can take minutes during which the editor is usable.
+	const IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+	const double MinResponsiveSeconds = AssetRegistry && AssetRegistry->IsLoadingAssets() ? 5.0 : 0.5;
+	// Every frame can be slow, e.g. in a debug build or when frames are stepped one at a time, so there is a time limit as well
+	constexpr double MaxShownSeconds = 60.0;
+	const bool bIsInteractive = GWarn->GetScopeStack().Last() == State.SlowTask.Get()
+		&& ((State.ResponsiveSinceSeconds != 0.0 && TickSeconds - State.ResponsiveSinceSeconds >= MinResponsiveSeconds) || TickSeconds - State.ShownSeconds > MaxShownSeconds);
+	if (bIsInteractive || IsEngineExitRequested())
+	{
+		State.SlowTask.Reset();
+		FCoreDelegates::OnEndFrame.Remove(State.EndFrameHandle);
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().GetOnModalLoopTickEvent().Remove(State.ModalLoopTickHandle);
+		}
+	}
+}
+
+/**
+ * The main frame is drawn at the end of the first engine frame, but the frames right after it still load for several seconds
+ * during which the editor doesn't respond. Shows a slow task from that first drawn frame until the editor keeps responding.
+ */
+static void ShowSlowTaskUntilEditorIsInteractive()
+{
+	if (GetDefault<UEditorLoadingSavingSettings>()->bShowProgressWhileFinishingStartup)
+	{
+		// Not started here, because only the slow task window is drawn while there is one and the main frame hasn't been drawn yet
+		GFinishingStartupSlowTask.EndFrameHandle = FCoreDelegates::OnEndFrame.AddLambda([]()
+		{
+			TickFinishingStartupSlowTask(true);
+		});
+	}
+}
+
 int32 EditorInit( IEngineLoop& EngineLoop )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(EditorInit);
@@ -268,8 +358,8 @@ int32 EditorInit( IEngineLoop& EngineLoop )
 
 	// =================== CORE EDITOR INIT FINISHED ===================
 
-	// Hide the splash screen now that everything is ready to go
-	FPlatformSplash::Hide();
+	// The splash screen stays up until the main window has been drawn
+	FPlatformSplash::HideAfterMainWindowShown();
 
 	// Are we in immersive mode?
 	const bool bIsImmersive = FPaths::IsProjectFilePathSet() && FParse::Param( FCommandLine::Get(), TEXT( "immersive" ) );
@@ -294,6 +384,7 @@ int32 EditorInit( IEngineLoop& EngineLoop )
 					FModuleManager::Get().LoadModule(TEXT("StatusBar"));
 
 					MainFrameModule.CreateDefaultMainFrame(bStartImmersive, bStartPIE);
+					ShowSlowTaskUntilEditorIsInteractive();
 				}
 				else
 				{

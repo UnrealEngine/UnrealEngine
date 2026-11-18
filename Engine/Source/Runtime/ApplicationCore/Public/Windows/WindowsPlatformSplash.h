@@ -14,8 +14,17 @@ struct FWindowsPlatformSplash
 	/** Show the splash screen. */
 	static APPLICATIONCORE_API void Show();
 
+	/**
+	 * Show the editor splash screen before config, localization and plugins are loaded. The regular Show() call
+	 * that follows applies what those change. -NoEarlySplash disables it.
+	 */
+	static APPLICATIONCORE_API void ShowEarly();
+
 	/** Hide the splash screen. */
 	static APPLICATIONCORE_API void Hide();
+
+	/** Keep the splash screen up while the main window is created, and hide it when the next engine frame ends, which is when that window has first been drawn. */
+	static APPLICATIONCORE_API void HideAfterMainWindowShown();
 
 	/**
 	 * Sets the progress displayed on the application icon (for startup/loading progress).
@@ -36,10 +45,10 @@ struct FWindowsPlatformSplash
 	/** Sets the image to be assigned to the specific slot */
 	static APPLICATIONCORE_API void SetSplashImage(const SplashImageType::Type InType, const TCHAR* InFilename);
 
-	/** Registers a new licensee text. Only User types are allowed, and only before the splash screen is initialized! */
+	/** Registers a new licensee text. Only User types are allowed. */
 	static APPLICATIONCORE_API void RegisterUserSplashText(const SplashTextType::Type InType, const FPlatformRect& InRect, ESplashTextSizeType InSize, ESplashTextBrightnessType InBrightness, ESplashTextFlags InFlags = ESplashTextFlags::None);
 
-	/** Registers a new licensee image. Only User types are allowed, and only before the splash screen is initialized! */
+	/** Registers a new licensee image. Only User types are allowed. */
 	static APPLICATIONCORE_API void RegisterUserSplashImage(const SplashImageType::Type InType, const FIntPoint& InPos, const TCHAR* InFilename);
 
 	/**
