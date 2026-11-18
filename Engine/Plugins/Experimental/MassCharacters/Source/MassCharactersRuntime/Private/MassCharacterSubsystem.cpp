@@ -3,12 +3,18 @@
 #include "MassCharacterSubsystem.h"
 #include "MassWorldUtils.h"
 
+#include "MassCharacterAttachmentTypes.h"
 #include "MassCharacterTypes.h"
+#include "CoreGlobals.h"
 #include "Misc/DataValidation.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "Engine/SkinnedAsset.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "Engine/World.h"
+#include "ReferenceSkeleton.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -103,7 +109,6 @@ void UMassCharacterSubsystem::PostInitialize()
 		if (UMassEntityConfigAsset* ResolvedEntityConfig = CharacterEntityConfig.LoadSynchronous())
 		{
 			RegisteredEntityConfigs.AddUnique(ResolvedEntityConfig);
-
 			// GetOrCreateEntityTemplate actually registers our template ID which is needed for replication to work.
 			// Unused variable with return value is here to suppress IDE warnings about unused return value.
 			const FMassEntityTemplate& EntityTemplate = ResolvedEntityConfig->GetOrCreateEntityTemplate(*World);
@@ -150,10 +155,9 @@ void UMassCharacterSubsystem::Deinitialize()
 		}
 	}
 
-	// Stale handles were already unpinned when their descs were cleared, and may now belong to other descs.
 	if (AreDescCachesCurrent())
 	{
-		for (const TPair<TObjectKey<UMassCharacterISKMDataAsset>, FSkinnedMeshInstanceVisualizationDescHandle>& Entry : DescHandleByDataAsset)
+		for (const TPair<TObjectKey<UMassCharacterISKMDataAsset>, FSkinnedMeshInstanceVisualizationDescHandle>& Entry : BodyDescHandles)
 		{
 			if (Entry.Value.IsValid())
 			{
@@ -164,11 +168,23 @@ void UMassCharacterSubsystem::Deinitialize()
 		{
 			UnpinSkinnedMeshVisualizationDesc(Entry.Value);
 		}
+		for (const TPair<FMassCharacterAttachmentSetId, FSkinnedMeshInstanceVisualizationDescHandle>& Entry : AttachmentDescHandles)
+		{
+			UnpinSkinnedMeshVisualizationDesc(Entry.Value);
+		}
 	}
-	DescHandleByDataAsset.Reset();
 	DescHandlesByKeyObject.Reset();
-	LoggedInvalidVisualizationObjects.Reset();
 	RegisteredEntityConfigs.Reset();
+	BodyDescHandles.Reset();
+	AttachmentDescHandles.Reset();
+	AttachmentSetUsableOnBody.Reset();
+	BoundKeys.Reset();
+	LoggedUnregisteredSetIds.Reset();
+	DescCacheComponent.Reset();
+	DescCacheClearAllCount = 0;
+	bRebindAllPending = false;
+	AttachmentSets.Reset();
+	LoggedInvalidVisualizationObjects.Reset();
 
 	UnsubscribeFromReplicationSystem();
 	// The flag is meaningless past teardown, no processor will consume it.
@@ -242,117 +258,11 @@ void UMassCharacterSubsystem::RequestVisualizationInit(UMassNetGenericProxy* Pro
 
 	// Updates to other references leave a bound entity's key unchanged, so they skip the tag round trip.
 	const FMassCharacterVisualizationFragment& VisualizationFragment = EntityView.GetFragmentData<FMassCharacterVisualizationFragment>();
-	const bool bBoundToCurrentKey = VisualizationFragment.VisualizationHandle.IsValid()
-		&& IsDescForVisualizationObject(VisualizationFragment.VisualizationHandle, VisualizationFragment.VisualizationData.GetKeyData());
-	if (!bBoundToCurrentKey)
+	if (!IsBoundToCurrentVisualization(VisualizationFragment))
 	{
 		// Fires inside UMassNetClientApplyProcessor, so the tag lands with the next command flush.
 		EntityManager->Defer().AddTag<FMassCharacterClientVisInitTag>(Proxy->ClientEntityHandle);
 	}
-}
-
-FSkinnedMeshInstanceVisualizationDescHandle UMassCharacterSubsystem::FindOrAddDescHandleForDataAsset(const UMassCharacterISKMDataAsset* DataAsset)
-{
-	if (DataAsset == nullptr)
-	{
-		return FSkinnedMeshInstanceVisualizationDescHandle();
-	}
-
-	ResetStaleDescCaches();
-	const TObjectKey<UMassCharacterISKMDataAsset> DataAssetKey(DataAsset);
-	if (const FSkinnedMeshInstanceVisualizationDescHandle* CachedHandle = DescHandleByDataAsset.Find(DataAssetKey))
-	{
-		return *CachedHandle;
-	}
-
-	FSkinnedMeshInstanceVisualizationDesc MeshDesc;
-	if (!MakeSkinnedMeshVisualizationDescFromDataAsset(DataAsset, MeshDesc))
-	{
-		// Bad content stays bad, so the invalid handle is cached and the asset reports once.
-		DescHandleByDataAsset.Add(DataAssetKey, FSkinnedMeshInstanceVisualizationDescHandle());
-		return FSkinnedMeshInstanceVisualizationDescHandle();
-	}
-
-	const FSkinnedMeshInstanceVisualizationDescHandle Handle = FindOrAddSkinnedMeshVisualizationDesc(MeshDesc);
-	if (Handle.IsValid())
-	{
-		PinSkinnedMeshVisualizationDesc(Handle);
-		DescHandleByDataAsset.Add(DataAssetKey, Handle);
-	}
-	return Handle;
-}
-
-FSkinnedMeshInstanceVisualizationDescHandle UMassCharacterSubsystem::ResolveVisualizationDesc(const UObject* VisObject, const FMassEntityHandle Entity, EMassCharacterVisualizationStatus& OutStatus)
-{
-	const UMassCharacterVisualizationHandler* Handler = nullptr;
-	if (VisObject && EntityManager->IsEntityActive(Entity))
-	{
-		const FMassEntityView EntityView(*EntityManager, Entity);
-		Handler = EntityView.GetConstSharedFragmentData<FMassCharacterInstancedVisualizationParameters>().VisualizationLookupObject.Get();
-	}
-
-	if (Handler)
-	{
-		ResetStaleDescCaches();
-		const FSkinnedMeshInstanceVisualizationDescHandle Handle = Handler->ResolveVisualizationDesc(GetWorld(), VisObject, OutStatus);
-		if (OutStatus != EMassCharacterVisualizationStatus::Failed)
-		{
-			const TObjectKey<UObject> VisObjectKey(VisObject);
-			if (Handle.IsValid() && !DescHandlesByKeyObject.FindPair(VisObjectKey, Handle))
-			{
-				PinSkinnedMeshVisualizationDesc(Handle);
-				DescHandlesByKeyObject.Add(VisObjectKey, Handle);
-			}
-
-			return Handle;
-		}
-	}
-	else
-	{
-		OutStatus = EMassCharacterVisualizationStatus::Failed;
-	}
-
-	bool bAlreadyLogged = false;
-	LoggedInvalidVisualizationObjects.Add(TObjectKey<UObject>(VisObject), &bAlreadyLogged);
-	UE_CLOGF(!bAlreadyLogged, LogMassCharacters, Warning,
-		"Client entity %d could not resolve visualization object '%ls' through visualization handler '%ls'; "
-		"it keeps the fallback visualization.",
-		Entity.Index, *GetNameSafe(VisObject), *GetNameSafe(Handler));
-	return FSkinnedMeshInstanceVisualizationDescHandle();
-}
-
-bool UMassCharacterSubsystem::IsDescForVisualizationObject(const FSkinnedMeshInstanceVisualizationDescHandle Handle, const UObject* VisObject) const
-{
-	if (!AreDescCachesCurrent())
-	{
-		return false;
-	}
-	return DescHandlesByKeyObject.FindPair(TObjectKey<UObject>(VisObject), Handle) != nullptr;
-}
-
-bool UMassCharacterSubsystem::AreDescCachesCurrent() const
-{
-	// A destroyed component reads as null, so without the staleness test its handles would look current while no
-	// replacement exists.
-	const UMassVisualizationComponent* VisComp = GetVisualizationComponent();
-	return !DescCacheVisualizationComponent.IsStale()
-		&& VisComp == DescCacheVisualizationComponent.Get()
-		&& (VisComp == nullptr || VisComp->GetClearAllCount() == DescCacheClearAllCount);
-}
-
-void UMassCharacterSubsystem::ResetStaleDescCaches()
-{
-	if (AreDescCachesCurrent())
-	{
-		return;
-	}
-
-	// The visualizer ends by clearing its component, and a replacement starts empty; descs must be registered again.
-	DescHandleByDataAsset.Reset();
-	DescHandlesByKeyObject.Reset();
-	const UMassVisualizationComponent* VisComp = GetVisualizationComponent();
-	DescCacheVisualizationComponent = VisComp;
-	DescCacheClearAllCount = VisComp ? VisComp->GetClearAllCount() : 0;
 }
 
 namespace UE::MassCharacters::Private
@@ -1077,14 +987,513 @@ EDataValidationResult UMassCharacterISKMDataAsset::IsDataValid(FDataValidationCo
 				Result = EDataValidationResult::Invalid;
 			}
 		}
+		else if (Entry.AttachSocketName != NAME_None)
+		{
+			Context.AddWarning(FText::FromString(FString::Printf(
+				TEXT("Meshes[%d]: AttachSocketName is set but AttachParentMeshIndex is unset, so this mesh never attaches ")
+				TEXT("and renders at the entity root without its LocalTransform. Set a parent or clear AttachSocketName."), Idx)));
+		}
 	}
 
 	return Result;
 }
 #endif // WITH_EDITOR
 
+namespace UE::MassCharacters::Private
+{
+/** Why Entry fails with every body, or null when the body it combines with decides. */
+static const ANSICHAR* FindSetOnlyAttachmentProblem(const FMassCharacterISKMAttachmentEntry& Entry)
+{
+	if (Entry.Mesh.SkinnedAsset == nullptr)
+	{
+		return "has no skinned asset";
+	}
+	if (Entry.Mesh.AttachParentMeshIndex != INDEX_NONE)
+	{
+		return "must leave AttachParentMeshIndex unset and name its parent with BaseParentEntryIndex";
+	}
+	if (Entry.Mesh.AttachSocketName == NAME_None)
+	{
+		return "has no AttachSocketName";
+	}
+	if (Entry.BaseParentEntryIndex < 0)
+	{
+		return "has a negative BaseParentEntryIndex";
+	}
+	return nullptr;
+}
+
+/** True when Entry attaches to a usable parent among BaseEntries. Otherwise logs the reason and returns false. */
+static bool ValidateAttachmentEntry(const FMassCharacterISKMAttachmentEntry& Entry,
+	const int32 EntryIndex,
+	TConstArrayView<FMassSkinnedMeshInstanceVisualizationMeshDesc> BaseEntries,
+	const UObject* KeyObject)
+{
+	if (const ANSICHAR* const Problem = FindSetOnlyAttachmentProblem(Entry))
+	{
+		UE_LOGF(LogMassCharacters, Error, "BindVisualization: attachment entry %d %s; %ls binds its body only.",
+			EntryIndex, Problem, *GetNameSafe(KeyObject));
+		return false;
+	}
+
+	if (!BaseEntries.IsValidIndex(Entry.BaseParentEntryIndex))
+	{
+		UE_LOGF(LogMassCharacters, Error, "BindVisualization: attachment entry %d BaseParentEntryIndex %d "
+			"is out of range for %d entries; %ls binds its body only.",
+			EntryIndex, Entry.BaseParentEntryIndex, BaseEntries.Num(), *GetNameSafe(KeyObject));
+		return false;
+	}
+
+	// A name with no matching socket is looked up as a bone.
+	const USkinnedAsset* const ParentAsset = BaseEntries[Entry.BaseParentEntryIndex].Asset;
+	if (ParentAsset == nullptr)
+	{
+		return false;
+	}
+	const USkeletalMeshSocket* const ParentSocket = ParentAsset->FindSocket(Entry.Mesh.AttachSocketName);
+	const FName ParentBoneName = ParentSocket ? ParentSocket->BoneName : Entry.Mesh.AttachSocketName;
+	const int32 ParentBoneIndex = ParentAsset->GetRefSkeleton().FindBoneIndex(ParentBoneName);
+	if (ParentBoneIndex == INDEX_NONE)
+	{
+		UE_LOGF(LogMassCharacters, Error, "BindVisualization: attachment entry %d socket or bone '%ls' "
+			"not found on '%ls' (Meshes[%d]); %ls binds its body only.",
+			EntryIndex, *Entry.Mesh.AttachSocketName.ToString(), *GetNameSafe(ParentAsset), Entry.BaseParentEntryIndex, *GetNameSafe(KeyObject));
+		return false;
+	}
+
+	// Bone map storage uploads only the unified map, or each LOD0 section's bones, so an attachment to any other bone stays at the mesh origin.
+	const FSkeletalMeshRenderData* const ParentRenderData = ParentAsset->GetResourceForRendering();
+	const FBoneIndexType ParentBone = static_cast<FBoneIndexType>(ParentBoneIndex);
+	bool bParentBoneUploaded = true;
+	if (ParentRenderData != nullptr && ParentRenderData->HasUnifiedBoneMap())
+	{
+		bParentBoneUploaded = ParentRenderData->GetUnifiedBoneMap().Contains(ParentBone);
+	}
+	else if (ParentRenderData != nullptr && !ParentRenderData->LODRenderData.IsEmpty())
+	{
+		bParentBoneUploaded = ParentRenderData->LODRenderData[0].RenderSections.ContainsByPredicate(
+			[ParentBone](const FSkelMeshRenderSection& Section) { return Section.BoneMap.Contains(ParentBone); });
+	}
+	if (!bParentBoneUploaded)
+	{
+		UE_LOGF(LogMassCharacters, Error, "BindVisualization: attachment entry %d attaches to '%ls' on '%ls', "
+			"which has no skin weights, so the attached mesh cannot follow it; %ls binds its body only. Attach to a socket on a skinned bone.",
+			EntryIndex, *ParentBoneName.ToString(), *GetNameSafe(ParentAsset), *GetNameSafe(KeyObject));
+		return false;
+	}
+
+	const FName ChildBoneName = Entry.Mesh.AttachChildBoneName;
+	if (ChildBoneName != NAME_None && Entry.Mesh.SkinnedAsset->GetRefSkeleton().FindBoneIndex(ChildBoneName) == INDEX_NONE)
+	{
+		UE_LOGF(LogMassCharacters, Error, "BindVisualization: attachment entry %d child bone '%ls' not found on '%ls'; "
+			"%ls binds its body only.",
+			EntryIndex, *ChildBoneName.ToString(), *GetNameSafe(Entry.Mesh.SkinnedAsset), *GetNameSafe(KeyObject));
+		return false;
+	}
+
+	return true;
+}
+
+static bool AreAttachmentEntriesEqual(TConstArrayView<FMassCharacterISKMAttachmentEntry> First,
+	TConstArrayView<FMassCharacterISKMAttachmentEntry> Second)
+{
+	if (First.Num() != Second.Num())
+	{
+		return false;
+	}
+	// Base parents sit outside the mesh desc, and comparing assets with them spares building descs for most pairs.
+	for (int32 EntryIndex = 0; EntryIndex < First.Num(); ++EntryIndex)
+	{
+		if (First[EntryIndex].BaseParentEntryIndex != Second[EntryIndex].BaseParentEntryIndex
+			|| First[EntryIndex].Mesh.SkinnedAsset != Second[EntryIndex].Mesh.SkinnedAsset)
+		{
+			return false;
+		}
+	}
+	for (int32 EntryIndex = 0; EntryIndex < First.Num(); ++EntryIndex)
+	{
+		if (MakeMeshDescFromEntry(First[EntryIndex].Mesh) != MakeMeshDescFromEntry(Second[EntryIndex].Mesh))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+}
+
+FMassCharacterAttachmentSetId UMassCharacterSubsystem::RegisterAttachmentSet(TConstArrayView<FMassCharacterISKMAttachmentEntry> Entries)
+{
+	check(IsInGameThread());
+
+	if (Entries.IsEmpty())
+	{
+		return FMassCharacterAttachmentSetId();
+	}
+
+	for (int32 EntryIndex = 0; EntryIndex < Entries.Num(); ++EntryIndex)
+	{
+		if (const ANSICHAR* const Problem = UE::MassCharacters::Private::FindSetOnlyAttachmentProblem(Entries[EntryIndex]))
+		{
+			UE_LOGF(LogMassCharacters, Error, "RegisterAttachmentSet: attachment entry %d %s; the set is not registered.", EntryIndex, Problem);
+			return FMassCharacterAttachmentSetId();
+		}
+	}
+
+	// Equal meshes share one component, which holds one instance per entity.
+	for (int32 EntryIndex = 1; EntryIndex < Entries.Num(); ++EntryIndex)
+	{
+		const FMassSkinnedMeshInstanceVisualizationMeshDesc MeshDesc = MakeMeshDescFromEntry(Entries[EntryIndex].Mesh);
+		for (int32 EarlierIndex = 0; EarlierIndex < EntryIndex; ++EarlierIndex)
+		{
+			if (MakeMeshDescFromEntry(Entries[EarlierIndex].Mesh) == MeshDesc)
+			{
+				UE_LOGF(LogMassCharacters, Error, "RegisterAttachmentSet: attachment entries %d and %d are the same mesh, "
+					"which an entity shows once; the set is not registered.", EarlierIndex, EntryIndex);
+				return FMassCharacterAttachmentSetId();
+			}
+		}
+	}
+
+	int32 SetIndex = AttachmentSets.IndexOfByPredicate([Entries](const FMassCharacterRegisteredAttachmentSet& RegisteredSet)
+	{
+		return UE::MassCharacters::Private::AreAttachmentEntriesEqual(RegisteredSet.Entries, Entries);
+	});
+	if (SetIndex == INDEX_NONE)
+	{
+		SetIndex = AttachmentSets.Num();
+		AttachmentSets.AddDefaulted_GetRef().Entries = TArray<FMassCharacterISKMAttachmentEntry>(Entries);
+	}
+	return SetIdFromIndex(SetIndex);
+}
+
+const FMassCharacterRegisteredAttachmentSet* UMassCharacterSubsystem::FindAttachmentSet(const FMassCharacterAttachmentSetId SetId) const
+{
+	const int32 SetIndex = IndexFromSetId(SetId);
+	return AttachmentSets.IsValidIndex(SetIndex) ? &AttachmentSets[SetIndex] : nullptr;
+}
+
+FMassCharacterAttachmentSetId UMassCharacterSubsystem::SetIdFromIndex(const int32 SetIndex)
+{
+	check(SetIndex >= 0);
+	return FMassCharacterAttachmentSetId(static_cast<uint32>(SetIndex) + 1);
+}
+
+int32 UMassCharacterSubsystem::IndexFromSetId(const FMassCharacterAttachmentSetId SetId)
+{
+	const uint32 MaxIdValue = static_cast<uint32>(MAX_int32);
+	return (SetId.IsValid() && SetId.GetValue() <= MaxIdValue) ? static_cast<int32>(SetId.GetValue() - 1) : INDEX_NONE;
+}
+
+void UMassCharacterSubsystem::MakeAttachmentSetDesc(TConstArrayView<FMassCharacterISKMAttachmentEntry> Entries,
+	FSkinnedMeshInstanceVisualizationDesc& OutDesc)
+{
+	OutDesc = FSkinnedMeshInstanceVisualizationDesc();
+	for (const FMassCharacterISKMAttachmentEntry& Entry : Entries)
+	{
+		OutDesc.Meshes.Add(MakeMeshDescFromEntry(Entry.Mesh));
+	}
+}
+
+FSkinnedMeshInstanceVisualizationDescHandle UMassCharacterSubsystem::FindOrAddDescHandleForDataAsset(const UMassCharacterISKMDataAsset* DataAsset)
+{
+	UMassVisualizationComponent* const CurrentComponent = GetVisualizationComponent();
+	if (DataAsset == nullptr || CurrentComponent == nullptr)
+	{
+		return FSkinnedMeshInstanceVisualizationDescHandle();
+	}
+	SyncDescCacheWithVisualizationComponent(*CurrentComponent);
+	const TObjectKey<UMassCharacterISKMDataAsset> Key(DataAsset);
+	if (const FSkinnedMeshInstanceVisualizationDescHandle* CachedHandle = BodyDescHandles.Find(Key))
+	{
+		return *CachedHandle;
+	}
+
+	FSkinnedMeshInstanceVisualizationDesc MeshDesc;
+	if (!MakeSkinnedMeshVisualizationDescFromDataAsset(DataAsset, MeshDesc) || !MeshDesc.IsValid())
+	{
+		// An invalid handle is cached so each asset reports its failure once.
+		BodyDescHandles.Add(Key, FSkinnedMeshInstanceVisualizationDescHandle());
+		return FSkinnedMeshInstanceVisualizationDescHandle();
+	}
+
+	// Invalid only while the visualization component is missing, so the asset stays uncached.
+	const FSkinnedMeshInstanceVisualizationDescHandle Handle = FindOrAddSkinnedMeshVisualizationDesc(MeshDesc);
+	if (Handle.IsValid())
+	{
+		// Pinned so another owner removing an equal desc leaves the cached handle valid.
+		PinSkinnedMeshVisualizationDesc(Handle);
+		BodyDescHandles.Add(Key, Handle);
+		BoundKeys.Add(DataAsset);
+	}
+	return Handle;
+}
+
+FSkinnedMeshInstanceVisualizationDescHandle UMassCharacterSubsystem::FindOrAddAttachmentDescHandle(const FMassCharacterAttachmentSetId SetId)
+{
+	if (const FSkinnedMeshInstanceVisualizationDescHandle* CachedHandle = AttachmentDescHandles.Find(SetId))
+	{
+		return *CachedHandle;
+	}
+
+	const FMassCharacterRegisteredAttachmentSet* const AttachmentSet = FindAttachmentSet(SetId);
+	if (AttachmentSet == nullptr)
+	{
+		return FSkinnedMeshInstanceVisualizationDescHandle();
+	}
+
+	FSkinnedMeshInstanceVisualizationDesc MeshDesc;
+	MakeAttachmentSetDesc(AttachmentSet->Entries, MeshDesc);
+	const FSkinnedMeshInstanceVisualizationDescHandle Handle = FindOrAddSkinnedMeshVisualizationDesc(MeshDesc);
+	if (Handle.IsValid())
+	{
+		PinSkinnedMeshVisualizationDesc(Handle);
+		AttachmentDescHandles.Add(SetId, Handle);
+	}
+	return Handle;
+}
+
+bool UMassCharacterSubsystem::IsDescBuilt(const FSkinnedMeshInstanceVisualizationDescHandle Handle)
+{
+	FMassInstancedSkinnedMeshInfoArrayView MeshInfos = GetMutableInstancedSkinnedMeshInfos();
+	return MeshInfos.IsValidIndex(Handle.ToIndex()) && MeshInfos[Handle.ToIndex()].IsValid();
+}
+
+bool UMassCharacterSubsystem::IsAttachmentSetUsableOnBody(const FSkinnedMeshInstanceVisualizationDescHandle BodyHandle, const FMassCharacterAttachmentSetId SetId, const UObject* KeyObject)
+{
+	const FMassCharacterRegisteredAttachmentSet* const AttachmentSet = FindAttachmentSet(SetId);
+	if (AttachmentSet == nullptr)
+	{
+		bool bAlreadyLogged = false;
+		LoggedUnregisteredSetIds.Add(SetId, &bAlreadyLogged);
+		UE_CLOGF(!bAlreadyLogged, LogMassCharacters, Warning, "Attachment set %u is not registered with this world; %ls binds its body only.",
+			SetId.GetValue(), *GetNameSafe(KeyObject));
+		return false;
+	}
+
+	const FDescKey Key(BodyHandle, SetId);
+	if (const bool* const bCachedUsable = AttachmentSetUsableOnBody.Find(Key))
+	{
+		return *bCachedUsable;
+	}
+
+	bool bUsable = true;
+	FMassInstancedSkinnedMeshInfoArrayView MeshInfos = GetMutableInstancedSkinnedMeshInfos();
+	if (!MeshInfos.IsValidIndex(BodyHandle.ToIndex()))
+	{
+		return false;
+	}
+	const TConstArrayView<FMassSkinnedMeshInstanceVisualizationMeshDesc> BaseEntries = MeshInfos[BodyHandle.ToIndex()].GetDesc().Meshes;
+	for (int32 EntryIndex = 0; EntryIndex < AttachmentSet->Entries.Num() && bUsable; ++EntryIndex)
+	{
+		bUsable = UE::MassCharacters::Private::ValidateAttachmentEntry(AttachmentSet->Entries[EntryIndex], EntryIndex, BaseEntries, KeyObject);
+	}
+	AttachmentSetUsableOnBody.Add(Key, bUsable);
+	return bUsable;
+}
+
+void UMassCharacterSubsystem::SyncDescCacheWithVisualizationComponent(const UMassVisualizationComponent& CurrentComponent)
+{
+	const uint32 ClearAllCount = CurrentComponent.GetClearAllCount();
+	if (DescCacheComponent.Get() == &CurrentComponent && DescCacheClearAllCount == ClearAllCount)
+	{
+		return;
+	}
+
+	// Handles index the component's desc slots, which a clear frees and a new component reuses.
+	bRebindAllPending = bRebindAllPending || !BodyDescHandles.IsEmpty() || !DescHandlesByKeyObject.IsEmpty() || !AttachmentDescHandles.IsEmpty();
+	DescHandlesByKeyObject.Reset();
+	AttachmentSetUsableOnBody.Reset();
+	BodyDescHandles.Reset();
+	AttachmentDescHandles.Reset();
+	DescCacheComponent = &CurrentComponent;
+	DescCacheClearAllCount = ClearAllCount;
+}
+
+bool UMassCharacterSubsystem::AreDescCachesCurrent() const
+{
+	const UMassVisualizationComponent* CurrentComponent = GetVisualizationComponent();
+	return CurrentComponent != nullptr && DescCacheComponent.Get() == CurrentComponent
+		&& DescCacheClearAllCount == CurrentComponent->GetClearAllCount();
+}
+
+bool UMassCharacterSubsystem::IsDescForVisualizationObject(const FSkinnedMeshInstanceVisualizationDescHandle Handle, const UObject* VisObject) const
+{
+	return AreDescCachesCurrent() && DescHandlesByKeyObject.FindPair(TObjectKey<UObject>(VisObject), Handle) != nullptr;
+}
+
+FSkinnedMeshInstanceVisualizationDescHandle UMassCharacterSubsystem::ResolveVisualizationDesc(
+	const UObject* VisObject, const FMassEntityHandle Entity, EMassCharacterVisualizationStatus& OutStatus)
+{
+	OutStatus = EMassCharacterVisualizationStatus::Failed;
+	UMassVisualizationComponent* CurrentComponent = GetVisualizationComponent();
+	if (CurrentComponent == nullptr)
+	{
+		return FSkinnedMeshInstanceVisualizationDescHandle();
+	}
+	SyncDescCacheWithVisualizationComponent(*CurrentComponent);
+
+	const UMassCharacterVisualizationHandler* Handler = nullptr;
+	if (VisObject != nullptr && EntityManager->IsEntityActive(Entity))
+	{
+		const FMassEntityView EntityView(*EntityManager, Entity);
+		Handler = EntityView.GetConstSharedFragmentData<FMassCharacterInstancedVisualizationParameters>().VisualizationLookupObject.Get();
+	}
+	if (Handler != nullptr)
+	{
+		const FSkinnedMeshInstanceVisualizationDescHandle Handle = Handler->ResolveVisualizationDesc(GetWorld(), VisObject, OutStatus);
+		if (OutStatus == EMassCharacterVisualizationStatus::Pending)
+		{
+			return FSkinnedMeshInstanceVisualizationDescHandle();
+		}
+		if (OutStatus == EMassCharacterVisualizationStatus::Resolved && Handle.IsValid())
+		{
+			const TObjectKey<UObject> Key(VisObject);
+			if (!DescHandlesByKeyObject.FindPair(Key, Handle))
+			{
+				PinSkinnedMeshVisualizationDesc(Handle);
+				DescHandlesByKeyObject.Add(Key, Handle);
+				BoundKeys.Add(VisObject);
+			}
+			return Handle;
+		}
+	}
+	OutStatus = EMassCharacterVisualizationStatus::Failed;
+	bool bAlreadyLogged = false;
+	LoggedInvalidVisualizationObjects.Add(TObjectKey<UObject>(VisObject), &bAlreadyLogged);
+	UE_CLOGF(!bAlreadyLogged, LogMassCharacters, Warning,
+		"Client entity %d could not resolve visualization object '%ls' through visualization handler '%ls'; it keeps its current visualization.",
+		Entity.Index, *GetNameSafe(VisObject), *GetNameSafe(Handler));
+	return FSkinnedMeshInstanceVisualizationDescHandle();
+}
+
+UE::MassCharacters::EBindResult UMassCharacterSubsystem::BindVisualization(
+	const FMassEntityHandle Entity,
+	FMassCharacterVisualizationFragment& Visualization,
+	FMassRepresentationFragment& Representation,
+	const FMassNetworkIDFragment* const NetID)
+{
+	check(IsInGameThread());
+
+	// The instance processor clears both handles while local visualization is disabled, so a bind would be lost.
+	if (NetID != nullptr && IsLocalVisualizationDisabledForEntity(NetID->NetID))
+	{
+		return UE::MassCharacters::EBindResult::Skipped;
+	}
+
+	// Descs register on the visualization component, so a bind without one would build descs it cannot keep.
+	UMassVisualizationComponent* const CurrentComponent = GetVisualizationComponent();
+	if (CurrentComponent == nullptr)
+	{
+		return UE::MassCharacters::EBindResult::Skipped;
+	}
+	SyncDescCacheWithVisualizationComponent(*CurrentComponent);
+
+	if (IsBoundToCurrentVisualization(Visualization))
+	{
+		return Visualization.bBoundToBodyFallback ? UE::MassCharacters::EBindResult::FellBackToBody : UE::MassCharacters::EBindResult::AlreadyBound;
+	}
+
+	const UObject* KeyObject = Visualization.VisualizationData.GetKeyData();
+	// A null key retains the last body, including when its attachments change or the component clears.
+	if (KeyObject == nullptr && (!HasLiveDesc(Visualization) || Visualization.AttachmentSetId != Visualization.BoundSetId))
+	{
+		KeyObject = Visualization.BoundKey;
+	}
+	if (KeyObject == nullptr)
+	{
+		return UE::MassCharacters::EBindResult::Skipped;
+	}
+
+	EMassCharacterVisualizationStatus BodyStatus;
+	FSkinnedMeshInstanceVisualizationDescHandle BodyHandle = ResolveVisualizationDesc(KeyObject, Entity, BodyStatus);
+	if (BodyStatus == EMassCharacterVisualizationStatus::Pending)
+	{
+		return UE::MassCharacters::EBindResult::BodyPending;
+	}
+	if (!BodyHandle.IsValid() && Visualization.BoundKey != nullptr && Visualization.BoundKey != KeyObject
+		&& (!HasLiveDesc(Visualization) || Visualization.AttachmentSetId != Visualization.BoundSetId))
+	{
+		KeyObject = Visualization.BoundKey;
+		BodyHandle = ResolveVisualizationDesc(KeyObject, Entity, BodyStatus);
+		if (BodyStatus == EMassCharacterVisualizationStatus::Pending)
+		{
+			return UE::MassCharacters::EBindResult::BodyPending;
+		}
+	}
+	if (!BodyHandle.IsValid())
+	{
+		return UE::MassCharacters::EBindResult::Skipped;
+	}
+
+	const FMassCharacterAttachmentSetId SetId = Visualization.AttachmentSetId;
+	FSkinnedMeshInstanceVisualizationDescHandle AttachmentHandle;
+	if (SetId.IsValid() && IsAttachmentSetUsableOnBody(BodyHandle, SetId, KeyObject))
+	{
+		AttachmentHandle = FindOrAddAttachmentDescHandle(SetId);
+	}
+
+	// Attaching needs both descs' components, so the entity keeps its current visualization until they exist.
+	// Without a live desc it has none to keep, so the body binds now and the set on a later bind.
+	if (AttachmentHandle.IsValid() && (!IsDescBuilt(BodyHandle) || !IsDescBuilt(AttachmentHandle)))
+	{
+		if (!HasLiveDesc(Visualization))
+		{
+			Representation.SkinnedMeshDescHandle = BodyHandle;
+			Visualization.VisualizationHandle = BodyHandle;
+			Visualization.AttachmentHandle = FSkinnedMeshInstanceVisualizationDescHandle();
+			Visualization.BoundKey = KeyObject;
+			Visualization.BoundSetId = FMassCharacterAttachmentSetId();
+			Visualization.bBoundToBodyFallback = false;
+		}
+		return UE::MassCharacters::EBindResult::AttachmentPending;
+	}
+
+	// Handles from a cleared or replaced component name nothing, and their attachment records went with it.
+	const bool bHadLiveDesc = HasLiveDesc(Visualization);
+	if (bHadLiveDesc && Visualization.AttachmentHandle.IsValid() && Visualization.AttachmentHandle != AttachmentHandle)
+	{
+		CurrentComponent->ClearEntityAttachment(Entity, Visualization.AttachmentHandle);
+	}
+
+	// An unregistered set, or one whose desc cannot attach yet, records no set so the next bind tries again.
+	const FMassCharacterRegisteredAttachmentSet* const AttachmentSet = FindAttachmentSet(SetId);
+	FMassCharacterAttachmentSetId BoundSetId = AttachmentSet != nullptr ? SetId : FMassCharacterAttachmentSetId();
+	if (AttachmentHandle.IsValid())
+	{
+		check(AttachmentSet != nullptr);
+		TArray<int32, TInlineAllocator<32>> ParentMeshIndices;
+		for (const FMassCharacterISKMAttachmentEntry& Entry : AttachmentSet->Entries)
+		{
+			ParentMeshIndices.Add(Entry.BaseParentEntryIndex);
+		}
+		if (!CurrentComponent->SetEntityAttachment(Entity, AttachmentHandle, BodyHandle, ParentMeshIndices))
+		{
+			AttachmentHandle = FSkinnedMeshInstanceVisualizationDescHandle();
+			BoundSetId = FMassCharacterAttachmentSetId();
+		}
+	}
+
+	const bool bFellBackToBody = SetId.IsValid() && !AttachmentHandle.IsValid();
+	const bool bWasBound = bHadLiveDesc && Visualization.VisualizationHandle == BodyHandle && Visualization.AttachmentHandle == AttachmentHandle;
+
+	Representation.SkinnedMeshDescHandle = BodyHandle;
+	Visualization.VisualizationHandle = BodyHandle;
+	Visualization.AttachmentHandle = AttachmentHandle;
+	Visualization.BoundKey = KeyObject;
+	Visualization.BoundSetId = BoundSetId;
+	Visualization.bBoundToBodyFallback = bFellBackToBody;
+
+	if (bFellBackToBody)
+	{
+		return UE::MassCharacters::EBindResult::FellBackToBody;
+	}
+	return bWasBound ? UE::MassCharacters::EBindResult::AlreadyBound : UE::MassCharacters::EBindResult::Bound;
+}
+
 bool UMassCharacterSubsystem::MakeSkinnedMeshVisualizationDescFromDataAsset(const UMassCharacterISKMDataAsset* InDataAsset, FSkinnedMeshInstanceVisualizationDesc& OutDesc)
 {
+	OutDesc = FSkinnedMeshInstanceVisualizationDesc();
+
 	if (!IsValid(InDataAsset))
 	{
 		UE_LOGF(LogMassCharacters, Warning, "MakeSkinnedMeshVisualizationDescFromDataAsset: Invalid data asset provided");

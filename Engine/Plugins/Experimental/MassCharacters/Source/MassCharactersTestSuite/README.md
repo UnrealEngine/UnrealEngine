@@ -21,7 +21,12 @@ status_remark: 'test-only module of the experimental MassCharacters plugin'
   - Misuse adds a test error and returns null or false. Helpers do not crash the run.
 - One `.cpp` per area, named `MassCharacter<Area>Test.cpp`, with tests named `System.Mass.Characters.<Area>.<Behavior>`.
   - Areas: `Harness`, `VisInit`, `NetId`.
-- Area-specific setup lives in an area base in the area's `.cpp`, such as `FVisInitTestBase` (visualization entity compositions, the fallback desc, `BindVisualization`).
+- `Private/MassRepresentationAttachmentTest.cpp` hosts `System.Mass.Representation.Attachment.*`, which drive `UMassVisualizationComponent`
+  directly. They live here because this suite already depends on MassRepresentation.
+- Area-specific setup lives in an area base in the area's `.cpp`, such as `FVisInitTestBase` (visualization entity compositions, the fallback desc,
+  `BindVisualization`, `RunRenderFrame`).
+- Test-only UObjects live in `Private/MassCharacter<Area>TestTypes.h/.cpp`. `UMassCharacterBindVisualizationTestProcessor` calls
+  `UMassCharacterSubsystem::BindVisualization` the way a game processor does and records each result. Tests run it by hand.
 - Client object reference apply is MassIrisReplication behavior. It lives in `MassIrisReplicationTestSuite` as `System.Mass.IrisReplication.ObjectRefApply.*`.
 
 ## How the fixture works
@@ -34,7 +39,21 @@ status_remark: 'test-only module of the experimental MassCharacters plugin'
 - `NeedsPhysicsScene()` decides whether the world gets scenes and a physics scene. It defaults to true for server net modes, whose engine subsystems create physics callbacks at begin play. Override it in a derived fixture to change that.
 - `CreateEntity` writes `InitialFragments` inside the creation context, so add observers see the test's values.
 - `SetUp` flushes commands, so `HasPendingCommands()` is a reliable "nothing was deferred" check.
-- Desc registration needs no RHI and no scene. A transient `USkeletalMesh` is enough for a valid handle. Components are built in `BeginVisualChanges`, which these tests never reach.
+- Desc registration needs no RHI and no scene. A transient `USkeletalMesh` is enough for a valid handle.
+- `FVisInitTestBase::RunRenderFrame` drives one frame of instance placement: `BeginVisualChanges` starts the frame, the processors batch
+  transforms, and `EndVisualChanges` adds instances and removes the ones no entity updated.
+  A desc registered on the game thread is built before registration returns when
+  `UMassVisualizationComponent::CanConstructSkinnedMeshComponentsNow` allows it, and at the next `BeginVisualChanges` otherwise.
+  - A client test world has no scene, so components register without render state.
+  - Test meshes have no animation provider, so nothing allocates tracks. `GiveStandInTrack` adds an entry to a component's entity-to-track map,
+    which is all the track release path reads.
+  - `RunRenderFrame(EFrameBinding::GameThenVisInit)` runs the game binding processor before VisInit, for attachment set tests.
+- Tests may run a full garbage collection. The world, fixture processors and `NewAutoDestroyObject` objects are rooted and survive it.
+  Objects created with plain `NewObject` and held only on the stack are collected.
+- Attachment tests need a parent with the attach bone. `FCharacterTestBase::MakeTransientMeshWithBone` adds `AttachBoneName` as the one root
+  bone of a transient mesh, and `MakeBodyDataAsset` builds bodies from such meshes.
+- `FCharacterTestBase::FindDescMeshSharedData` and `FindInstanceId` read a desc's components on the character subsystem, so the VisInit and
+  representation attachment tests share them.
 
 ## Time control
 
@@ -139,7 +158,7 @@ Engine/Binaries/Win64/UnrealEditor-Cmd.exe <Project>.uproject -ExecCmds="Automat
 - `MassIrisReplication`, for net subsystems and proxies.
 - `MassSpawner`, for entity templates and traits.
 - `MassMovement`, for a transform-supplying trait in template tests.
-- `MassRepresentation`, `MassNetwork`, `MassCommon`, `MassEntity` and `MassCore`.
+- `MassRepresentation`, `MassLOD`, `MassNetwork`, `MassCommon`, `MassEntity` and `MassCore`.
 - `AITestSuite`, for the harness.
 - None of these may leak back into the runtime module.
 

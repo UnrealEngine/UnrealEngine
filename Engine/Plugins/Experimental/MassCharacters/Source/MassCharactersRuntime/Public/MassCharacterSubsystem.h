@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "CoreMinimal.h"
@@ -12,10 +13,13 @@
 #include "Mass/Requirements.h"
 #include "Net/Core/Connection/ConnectionHandle.h"
 #include "MassCharacterClientConfig.h"
+#include "MassCharacterAttachmentTypes.h"
 #include "MassCharacterComponent.h"
+#include "MassCharacterFragments.h"
 #include "MassCharacterTypes.h"
 #include "MassSubsystemBase.h"
 #include "MassRepresentationSubsystem.h"
+#include "Templates/TypeHash.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -30,9 +34,12 @@ class UMassSpawnerSubsystem;
 class UMassSimulationSubsystem;
 class ACharacter;
 class UMassCharacterPawnReplicationFilterProcessor;
+class UMassNetGenericProxy;
 class UMassEntityConfigAsset;
 class UMassVisualizationComponent;
-class UMassNetGenericProxy;
+struct FMassCharacterVisualizationFragment;
+struct FMassNetworkIDFragment;
+struct FMassRepresentationFragment;
 
 /**
  *
@@ -63,7 +70,7 @@ public:
 	// Set true when game code is providing its own visual for the underlying pawn (e.g. a local
 	// ragdoll on death) and the Mass instance would otherwise double up. The visualization processor
 	// honors this on its next tick, tearing down any existing skinned-mesh instance.
-	// Passing false is for teardown only. Re-enabling a live entity renders nothing until a later reference update re-tags it.
+	// Passing false is for teardown only. A live entity renders nothing again until a reference update or BindVisualization binds it.
 	UE_API void SetLocalVisualizationDisabledForEntity(FMassNetworkID EntityNetID, bool bDisabled);
 	UE_API bool IsLocalVisualizationDisabledForEntity(FMassNetworkID EntityNetID) const;
 
@@ -93,14 +100,33 @@ public:
 
 	UE_API bool MakeSkinnedMeshVisualizationDescFromDataAsset(const UMassCharacterISKMDataAsset* InDataAsset, FSkinnedMeshInstanceVisualizationDesc& OutDesc);
 
-	/** Client only. Resolves VisObject through the entity's visualization handler and caches a valid desc for VisObject. */
+	/** Resolves the key through the entity's handler and pins completed descriptions for the world's life. */
 	FSkinnedMeshInstanceVisualizationDescHandle ResolveVisualizationDesc(const UObject* VisObject, FMassEntityHandle Entity, EMassCharacterVisualizationStatus& OutStatus);
 
-	/** True when a visualization handler resolved VisObject to Handle. */
+	/** True when a handler resolved VisObject to a handle on the current visualization component. */
 	UE_API bool IsDescForVisualizationObject(FSkinnedMeshInstanceVisualizationDescHandle Handle, const UObject* VisObject) const;
 
-	/** Desc handle for DataAsset, built and registered on first use. Invalid for an asset that fails to build a desc. */
+	/** Builds and caches the body description used by the default visualization handler. */
 	UE_API FSkinnedMeshInstanceVisualizationDescHandle FindOrAddDescHandleForDataAsset(const UMassCharacterISKMDataAsset* DataAsset);
+
+	/** Replaces OutDesc with one mesh per entry, kept apart from any body. Each mesh attaches to an entity's body through
+	 *  UMassVisualizationComponent::SetEntityAttachment. */
+	static UE_API void MakeAttachmentSetDesc(TConstArrayView<FMassCharacterISKMAttachmentEntry> Entries,
+		FSkinnedMeshInstanceVisualizationDesc& OutDesc);
+
+	/** Game thread. Registers meshes to attach to client bodies for the life of the world. Equal entries share an id, and the set's desc builds on
+	 *  first bind. Returns no set for empty entries, or with an error for an entry every body would reject. */
+	UE_API FMassCharacterAttachmentSetId RegisterAttachmentSet(TConstArrayView<FMassCharacterISKMAttachmentEntry> Entries);
+
+	/** Client, game thread. Binds the key's body desc and, when it suits, the set's desc, writing the caller's fragments before returning.
+	 *  Callers declare UMassRepresentationSubsystem ReadWrite, since a bind can register descs, which stay registered for the world's life. */
+	UE_API UE::MassCharacters::EBindResult BindVisualization(FMassEntityHandle Entity,
+		FMassCharacterVisualizationFragment& Visualization,
+		FMassRepresentationFragment& Representation,
+		const FMassNetworkIDFragment* NetID);
+
+	/** True when BindVisualization bound Visualization's handles for its current key and set. */
+	bool IsBoundToCurrentVisualization(const FMassCharacterVisualizationFragment& Visualization) const;
 
 	/** Server-side. Clamps Config against the per-trait ranges and replaces the (PC, prefix) entry.
 	 *  bOptedIn OFF->ON transitions are recorded for ConsumePendingReplicationInit. */
@@ -126,6 +152,30 @@ protected:
 private:
 	// The replication filter processor consumes ConnectionId-keyed cleanup state queued here.
 	friend class UMassCharacterPawnReplicationFilterProcessor;
+	// Runs the rebind sweep after a component clear.
+	friend class UMassCharacterVisInitProcessor;
+
+	struct FDescKey
+	{
+		FDescKey(const FSkinnedMeshInstanceVisualizationDescHandle InBodyHandle, const FMassCharacterAttachmentSetId InSetId)
+			: BodyHandle(InBodyHandle)
+			, SetId(InSetId)
+		{
+		}
+
+		bool operator==(const FDescKey& Other) const
+		{
+			return BodyHandle == Other.BodyHandle && SetId == Other.SetId;
+		}
+
+		friend uint32 GetTypeHash(const FDescKey& Key)
+		{
+			return HashCombineFast(GetTypeHash(Key.BodyHandle.ToIndex()), GetTypeHash(Key.SetId));
+		}
+
+		FSkinnedMeshInstanceVisualizationDescHandle BodyHandle;
+		FMassCharacterAttachmentSetId SetId;
+	};
 
 	/** Called every PrePhysics tick. Resubscribes and full-resets on RepSystem create/destroy/recreate. */
 	void SyncReplicationSystemSubscription();
@@ -155,11 +205,6 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMassSimulationSubsystem> SimulationSystem;
 
-	// The configs registered from UMassCharacterSettings. Their templates reference the visualization handler only
-	// weakly, so the configs are kept loaded to keep the handler class alive.
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UMassEntityConfigAsset>> RegisteredEntityConfigs;
-
 	TMap<FMassNetworkID, TWeakObjectPtr<UMassCharacterComponent>> ReplicatedPawns;
 
 	// Client-side NetIDs whose Mass visualization is currently suppressed by game code. The flag
@@ -182,6 +227,42 @@ private:
 	 *  unbound or bound to a different key. */
 	void RequestVisualizationInit(UMassNetGenericProxy* Proxy);
 
+	/** SetId's desc, built and registered on first use. Invalid for no set, and for an unregistered id, which warns once and stays
+	 *  uncached so a later registration binds. */
+	FSkinnedMeshInstanceVisualizationDescHandle FindOrAddAttachmentDescHandle(FMassCharacterAttachmentSetId SetId);
+
+	/** True when Handle's desc has its components and LOD ranges. */
+	bool IsDescBuilt(FSkinnedMeshInstanceVisualizationDescHandle Handle);
+
+	/** True when every entry of SetId finds its parent socket or bone on the resolved body. Each failing pair logs once. */
+	bool IsAttachmentSetUsableOnBody(FSkinnedMeshInstanceVisualizationDescHandle BodyHandle, FMassCharacterAttachmentSetId SetId, const UObject* KeyObject);
+
+	/** Empties the desc caches when the visualization component was replaced or cleared since the cache was filled, and marks every
+	 *  bound entity for UMassCharacterVisInitProcessor to rebind. */
+	void SyncDescCacheWithVisualizationComponent(const UMassVisualizationComponent& CurrentComponent);
+
+	bool IsRebindAllPending() const
+	{
+		return bRebindAllPending;
+	}
+
+	void ClearRebindAllPending()
+	{
+		bRebindAllPending = false;
+	}
+
+	/** True when the entity's desc is valid and was registered since the visualization component was last cleared or replaced. */
+	bool HasLiveDesc(const FMassCharacterVisualizationFragment& Visualization) const;
+
+	/** Null for no set, or for an id beyond the sets this world registered. */
+	const FMassCharacterRegisteredAttachmentSet* FindAttachmentSet(FMassCharacterAttachmentSetId SetId) const;
+
+	static FMassCharacterAttachmentSetId SetIdFromIndex(int32 SetIndex);
+
+	/** INDEX_NONE for no set. */
+	static int32 IndexFromSetId(FMassCharacterAttachmentSetId SetId);
+
+	bool AreDescCachesCurrent() const;
 
 	// Handle for our subscription to UMassNetServerSubsystem::OnServerProxyAllocated.
 	FDelegateHandle ServerProxyAllocatedHandle;
@@ -189,31 +270,39 @@ private:
 	FDelegateHandle ClientProxyAttachedHandle;
 	FDelegateHandle ClientProxyObjectRefsAppliedHandle;
 
+	// The component the cached handles were registered on, and its clear count at the time.
+	TWeakObjectPtr<const UMassVisualizationComponent> DescCacheComponent;
+	uint32 DescCacheClearAllCount = 0;
+	bool bRebindAllPending = false;
+
 	// Built from UMassCharacterVisInitProcessor::AddBindingRequirements, so only entities the processor binds get tagged.
 	FMassFragmentRequirements VisInitBindingRequirements;
 
-	// Many entities share a few data assets, so each one builds and registers its desc once. Lives as long as the
-	// world, so an edit to a data asset applies from the next world. Each cached handle is pinned, so a trait removing
-	// the same desc cannot invalidate it.
-	TMap<TObjectKey<UMassCharacterISKMDataAsset>, FSkinnedMeshInstanceVisualizationDescHandle> DescHandleByDataAsset;
+	// Many entities share a few data assets and sets, so each builds and registers its desc once. Lives as long as the world,
+	// so an edit to a data asset applies from the next world.
+	TMap<TObjectKey<UMassCharacterISKMDataAsset>, FSkinnedMeshInstanceVisualizationDescHandle> BodyDescHandles;
+	TMap<FMassCharacterAttachmentSetId, FSkinnedMeshInstanceVisualizationDescHandle> AttachmentDescHandles;
+	TMap<FDescKey, bool> AttachmentSetUsableOnBody;
 
-	// Descs that visualization handlers resolved, by key; pinned like DescHandleByDataAsset. Handlers with different layouts
-	// can resolve one key to different descs. Entries live as long as the world, so handlers should use long-lived keys
-	// such as assets.
+	// Handlers may resolve the same key to different layouts. Each completed pair owns a pin.
 	TMultiMap<TObjectKey<UObject>, FSkinnedMeshInstanceVisualizationDescHandle> DescHandlesByKeyObject;
 
-	// The visualization component the desc caches were filled against, and its GetClearAllCount() then. Clearing or
-	// replacing the component frees every desc along with its pins, so the caches are dropped when either changes.
-	TWeakObjectPtr<const UMassVisualizationComponent> DescCacheVisualizationComponent;
-	uint32 DescCacheClearAllCount = 0;
+	// Retains the last body key so a null replicated key can recover after a component clear.
+	UPROPERTY(Transient)
+	TSet<TObjectPtr<const UObject>> BoundKeys;
 
-	/** Whether the desc caches still hold handles to descs on the current visualization component. */
-	bool AreDescCachesCurrent() const;
+	// Registered templates reference their handlers weakly.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMassEntityConfigAsset>> RegisteredEntityConfigs;
 
-	/** Empties the desc caches when they hold handles freed by clearing or replacing the visualization component. */
-	void ResetStaleDescCaches();
+	// Unregistered set ids already warned about.
+	TSet<FMassCharacterAttachmentSetId> LoggedUnregisteredSetIds;
 
-	// Visualization keys no handler resolved, so each one warns once.
+	// Holds every registered set, so their assets stay referenced for the world's life. Indexed through IndexFromSetId.
+	UPROPERTY(Transient)
+	TArray<FMassCharacterRegisteredAttachmentSet> AttachmentSets;
+
+	// Visualization keys of the wrong class, so each one warns once.
 	TSet<TObjectKey<UObject>> LoggedInvalidVisualizationObjects;
 
 	TArray<FPawnReplicationUpdateInfo> PendingPawnReplicationUpdateInfos;
@@ -252,5 +341,20 @@ struct FMassSystem_MassCharacterSubsystem : public FMassSystem
 };
 
 UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassCharacterSubsystem, FMassSystem_MassCharacterSubsystem, /*GameThreadOnly=*/true, /*ThreadSafeWrite=*/false);
+
+inline bool UMassCharacterSubsystem::HasLiveDesc(const FMassCharacterVisualizationFragment& Visualization) const
+{
+	return Visualization.VisualizationHandle.IsValid() && !bRebindAllPending;
+}
+
+inline bool UMassCharacterSubsystem::IsBoundToCurrentVisualization(const FMassCharacterVisualizationFragment& Visualization) const
+{
+	const UObject* const Key = Visualization.VisualizationData.GetKeyData();
+	return Visualization.VisualizationHandle.IsValid()
+		&& Visualization.BoundSetId == Visualization.AttachmentSetId
+		&& Key != nullptr
+		&& HasLiveDesc(Visualization)
+		&& Visualization.BoundKey == Key;
+}
 
 #undef UE_API

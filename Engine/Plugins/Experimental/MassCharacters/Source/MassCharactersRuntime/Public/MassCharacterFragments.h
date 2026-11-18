@@ -5,9 +5,10 @@
 #include "CoreMinimal.h"
 #include "InstanceDataTypes.h"
 #include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "MassCharacterAttachmentTypes.h"
 #include "MassCharacterTypes.h"
-#include "Mass/EntityQuery.h"
-#include "Mass/Processor.h"
+#include "Mass/EntityElementTypes.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
 
 #include "MassCharacterFragments.generated.h"
@@ -290,13 +291,26 @@ struct FMassCharacterVisualizationFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
-	// Written on the server from the visualization handler. Replicates as an object reference, and the client
-	// builds the entity's ISKM desc from it.
+	// Replicated object reference the client builds the ISKM desc from. A new key rebinds the entity, and a null key keeps the current bind.
+	// Every desc an entity can bind must share the animation provider its selector picks indices from.
 	UPROPERTY(Transient)
 	FMassCharacterVisualizationKey VisualizationData;
 
 	UPROPERTY(Transient, NotReplicated)
 	FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle;
+
+	// Client only. Meshes attached to the key's body, applied by UMassCharacterSubsystem::BindVisualization after game code writes it.
+	UPROPERTY(Transient, NotReplicated)
+	FMassCharacterAttachmentSetId AttachmentSetId;
+
+	// Client only. The attachment set's desc, attached to the body desc in VisualizationHandle. Invalid without a usable set.
+	FSkinnedMeshInstanceVisualizationDescHandle AttachmentHandle;
+
+	// Client only. The key and set the handles were bound for. Plain members, outside reflection and so outside the replication schema.
+	// The subsystem keeps every bound key loaded, so the pointer stays unique to its object.
+	const UObject* BoundKey = nullptr;
+	FMassCharacterAttachmentSetId BoundSetId;
+	bool bBoundToBodyFallback = false;
 };
 
 template<>
@@ -314,6 +328,13 @@ struct TMassFragmentTraits<FMassCharacterVisualizationFragment> final
  */
 USTRUCT()
 struct FMassCharacterClientVisInitTag : public FMassTag
+{
+	GENERATED_BODY()
+};
+
+/** Marks entities whose game code binds attachment sets. UMassCharacterAttachmentInstanceProcessor only places attachments for these. */
+USTRUCT()
+struct FMassCharacterAttachmentsTag : public FMassTag
 {
 	GENERATED_BODY()
 };

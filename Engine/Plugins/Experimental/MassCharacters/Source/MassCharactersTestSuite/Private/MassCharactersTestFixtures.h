@@ -17,6 +17,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/Casts.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/NameTypes.h"
 #include "UObject/SoftObjectPtr.h"
 
 class UClass;
@@ -27,13 +28,23 @@ class UMassNetGenericProxy;
 class UMassNetServerSubsystem;
 class UMassProcessor;
 class UScriptStruct;
+class USkeletalMesh;
 class UWorld;
+struct FMassInstancedSkinnedMeshComponentSharedData;
+struct FPrimitiveInstanceId;
+struct FSkinnedMeshInstanceVisualizationDescHandle;
 
 namespace UE::MassCharacters::Tests
 {
 
 /** Flags for tests built on FCharacterTestBase, whose world setup is editor only. */
 constexpr EAutomationTestFlags WorldTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
+
+/** The FMassRepresentationLODFragment default, inside the LOD range of every test desc. */
+constexpr float VisibleLODSignificance = 0.f;
+
+/** The bone MakeTransientMeshWithBone meshes are given by attachment tests, which attach to it. */
+extern const FName AttachBoneName;
 
 /** Empties UMassCharacterSettings::CharacterEntityConfigsToRegister for its lifetime, so project content stays out of test worlds. */
 struct FScopedCharacterEntityConfigsCleared
@@ -146,6 +157,15 @@ protected:
 
 	/** False, with a test error, for an entity the test world's entity manager does not hold. */
 	bool CheckEntityValid(FMassEntityHandle Entity) const;
+
+	/** A transient mesh whose reference skeleton holds one root bone, BoneName. */
+	USkeletalMesh* MakeTransientMeshWithBone(FName BoneName);
+
+	/** The shared data of mesh MeshIndex of Handle's desc on the character subsystem. Null until the desc's components are built. */
+	FMassInstancedSkinnedMeshComponentSharedData* FindDescMeshSharedData(FSkinnedMeshInstanceVisualizationDescHandle Handle, int32 MeshIndex) const;
+
+	/** Entity's instance of mesh MeshIndex of Handle's desc. Invalid when Entity has none. */
+	FPrimitiveInstanceId FindInstanceId(FSkinnedMeshInstanceVisualizationDescHandle Handle, int32 MeshIndex, FMassEntityHandle Entity) const;
 
 	/** Whether the test world gets a physics scene. Defaults to server net modes, whose engine subsystems need one at begin play. */
 	virtual bool NeedsPhysicsScene() const;

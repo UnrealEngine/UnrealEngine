@@ -5,8 +5,10 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "Engine/Engine.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "Engine/WorldInitializationValues.h"
+#include "InstanceDataTypes.h"
 #include "Mass/Executor.h"
 #include "Mass/ProcessingContext.h"
 #include "Mass/Processor.h"
@@ -17,10 +19,15 @@
 #include "MassNetClientSubsystem.h"
 #include "MassNetProxy.h"
 #include "MassNetServerSubsystem.h"
+#include "MassRepresentationSubsystem.h"
+#include "MassSkinnedMeshRepresentationTypes.h"
+#include "ReferenceSkeleton.h"
 #include "UObject/Package.h"
 
 namespace UE::MassCharacters::Tests
 {
+
+const FName AttachBoneName("AttachBone");
 
 namespace Private
 {
@@ -226,6 +233,48 @@ bool FCharacterTestBase::CheckEntityValid(const FMassEntityHandle Entity) const
 	}
 	GetTestRunner().AddError(FString::Printf(TEXT("Entity %d is not a valid entity in the test world"), Entity.Index));
 	return false;
+}
+
+USkeletalMesh* FCharacterTestBase::MakeTransientMeshWithBone(const FName BoneName)
+{
+	USkeletalMesh* const Mesh = NewAutoDestroyObject<USkeletalMesh>();
+	{
+		FReferenceSkeletonModifier Modifier(Mesh->GetRefSkeleton(), nullptr);
+		Modifier.Add(FMeshBoneInfo(BoneName, BoneName.ToString(), INDEX_NONE), FTransform::Identity);
+	}
+	Mesh->CalculateInvRefMatrices();
+	return Mesh;
+}
+
+FMassInstancedSkinnedMeshComponentSharedData* FCharacterTestBase::FindDescMeshSharedData(const FSkinnedMeshInstanceVisualizationDescHandle Handle,
+	const int32 MeshIndex) const
+{
+	if (!Handle.IsValid() || CharacterSubsystem == nullptr)
+	{
+		return nullptr;
+	}
+	FMassInstancedSkinnedMeshInfoArrayView MeshInfos = CharacterSubsystem->GetMutableInstancedSkinnedMeshInfos();
+	if (!MeshInfos.IsValidIndex(Handle.ToIndex()))
+	{
+		return nullptr;
+	}
+	FMassLODInstancedSkinnedMeshSignificanceRange* const Range = MeshInfos[Handle.ToIndex()].GetLODSignificanceRange(VisibleLODSignificance);
+	if (Range == nullptr || Range->InstancedSkinnedMeshSharedDataPtr == nullptr)
+	{
+		return nullptr;
+	}
+	const int32 RefIndex = Range->SourceDescMeshIndices.IndexOfByKey(MeshIndex);
+	return Range->SkinnedMeshComponentRefs.IsValidIndex(RefIndex)
+		? Range->InstancedSkinnedMeshSharedDataPtr->Find(Range->SkinnedMeshComponentRefs[RefIndex])
+		: nullptr;
+}
+
+FPrimitiveInstanceId FCharacterTestBase::FindInstanceId(const FSkinnedMeshInstanceVisualizationDescHandle Handle, const int32 MeshIndex,
+	const FMassEntityHandle Entity) const
+{
+	const FMassInstancedSkinnedMeshComponentSharedData* const SharedData = FindDescMeshSharedData(Handle, MeshIndex);
+	const FPrimitiveInstanceId* const InstanceId = SharedData ? SharedData->GetEntityToPrimitiveIdMap().Find(Entity) : nullptr;
+	return InstanceId ? *InstanceId : FPrimitiveInstanceId();
 }
 
 bool FCharacterTestBase::NeedsPhysicsScene() const

@@ -6,6 +6,7 @@
 #include "Iris/IrisConstants.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "MassActorSubsystem.h"
+#include "MassCharacterAttachmentTypes.h"
 #include "MassCharacterClientConfig.h"
 #include "MassCharacterCVarRegistry.h"
 #include "MassCharacterFragments.h"
@@ -24,17 +25,31 @@
 #include "MassRepresentationFragments.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
 #include "MassRepresentationProcessor.h"
-#include "Misc/ScopeExit.h"
+#include "MassRepresentationSubsystem.h"
+#include "MassUpdateSkinnedMeshProcessor.h"
+#include "MassVisualizationComponent.h"
+
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 
 namespace UE::MassCharacters::Private
 {
-	// Drops the per-entity ISKM instance owned by Representation from the representation
-	// subsystem. Safe to call when no instance is live; does nothing in that case.
+	// Drops the per-entity ISKM instances owned by Representation and AttachmentHandle from the representation
+	// subsystem, and the attachment record. Safe to call when no instance is live; does nothing in that case.
 	static void RemoveSkinnedMeshInstance(UMassRepresentationSubsystem& RepresentationSubsystem,
-		FMassEntityHandle EntityHandle, const FMassRepresentationFragment& Representation, float LODSignificance)
+		FMassEntityHandle EntityHandle,
+		const FMassRepresentationFragment& Representation,
+		const FSkinnedMeshInstanceVisualizationDescHandle AttachmentHandle,
+		float LODSignificance)
 	{
+		if (AttachmentHandle.IsValid())
+		{
+			if (UMassVisualizationComponent* const VisualizationComponent = RepresentationSubsystem.GetVisualizationComponent())
+			{
+				VisualizationComponent->ClearEntityAttachment(EntityHandle, AttachmentHandle);
+			}
+		}
+
 		if (Representation.CurrentRepresentation != EMassRepresentationType::SkinnedMeshInstance
 			|| !Representation.SkinnedMeshDescHandle.IsValid())
 		{
@@ -42,10 +57,12 @@ namespace UE::MassCharacters::Private
 		}
 
 		FMassInstancedSkinnedMeshInfoArrayView SkinnedMeshInfos = RepresentationSubsystem.GetMutableInstancedSkinnedMeshInfos();
-		const int32 SkinnedMeshInfoIndex = Representation.SkinnedMeshDescHandle.ToIndex();
-		if (SkinnedMeshInfos.IsValidIndex(SkinnedMeshInfoIndex))
+		for (const FSkinnedMeshInstanceVisualizationDescHandle Handle : { Representation.SkinnedMeshDescHandle, AttachmentHandle })
 		{
-			SkinnedMeshInfos[SkinnedMeshInfoIndex].RemoveInstance(EntityHandle, LODSignificance);
+			if (Handle.IsValid() && SkinnedMeshInfos.IsValidIndex(Handle.ToIndex()))
+			{
+				SkinnedMeshInfos[Handle.ToIndex()].RemoveInstance(EntityHandle, LODSignificance);
+			}
 		}
 	}
 }
@@ -636,11 +653,12 @@ void UMassCharacterInstanceProcessor::Execute(FMassEntityManager& EntityManager,
 			// to None so the standard representation updater stops touching it.
 			if (CharacterSubsystem->IsLocalVisualizationDisabledForEntity(NetIDFragment.NetID))
 			{
-				UE::MassCharacters::Private::RemoveSkinnedMeshInstance(*CharacterSubsystem,
-					QueryContext.GetEntity(EntityIt), RepresentationFragment, LODList[EntityIt].LODSignificance);
+				UE::MassCharacters::Private::RemoveSkinnedMeshInstance(*CharacterSubsystem, QueryContext.GetEntity(EntityIt), RepresentationFragment,
+					VisualizationFragment.AttachmentHandle, LODList[EntityIt].LODSignificance);
 				RepresentationFragment.CurrentRepresentation = EMassRepresentationType::None;
 				RepresentationFragment.SkinnedMeshDescHandle = FSkinnedMeshInstanceVisualizationDescHandle();
 				VisualizationFragment.VisualizationHandle = FSkinnedMeshInstanceVisualizationDescHandle();
+				VisualizationFragment.AttachmentHandle = FSkinnedMeshInstanceVisualizationDescHandle();
 				continue;
 			}
 
@@ -1461,7 +1479,7 @@ void UMassCharacterVisualizationInstanceRemover::ConfigureQueries(const TSharedR
 	EntityQuery.AddRequirement<FMassRepresentationFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FMassRepresentationLODFragment>(EMassFragmentAccess::ReadOnly);
 	// Needed to clear any LocallyDisabledVisualizations entry keyed by this entity's NetID.
-	EntityQuery.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddSharedRequirement<FMassRepresentationSubsystemSharedFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddSubsystemRequirement<UMassCharacterSubsystem>(EMassFragmentAccess::ReadWrite);
 }
@@ -1481,13 +1499,14 @@ void UMassCharacterVisualizationInstanceRemover::Execute(FMassEntityManager& Ent
 		const TConstArrayView<FMassRepresentationFragment> RepresentationList = Context.GetFragmentView<FMassRepresentationFragment>();
 		const TConstArrayView<FMassRepresentationLODFragment> LODList = Context.GetFragmentView<FMassRepresentationLODFragment>();
 		const TConstArrayView<FMassNetworkIDFragment> NetIDList = Context.GetFragmentView<FMassNetworkIDFragment>();
+		const TConstArrayView<FMassCharacterVisualizationFragment> VisualizationList = Context.GetFragmentView<FMassCharacterVisualizationFragment>();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			UE::MassCharacters::Private::RemoveSkinnedMeshInstance(*RepresentationSubsystem,
-				Context.GetEntity(EntityIt), RepresentationList[EntityIt], LODList[EntityIt].LODSignificance);
+			UE::MassCharacters::Private::RemoveSkinnedMeshInstance(*RepresentationSubsystem, Context.GetEntity(EntityIt),
+				RepresentationList[EntityIt], VisualizationList[EntityIt].AttachmentHandle, LODList[EntityIt].LODSignificance);
 
-			if (CharacterSubsystem)
+			if (CharacterSubsystem && !NetIDList.IsEmpty())
 			{
 				CharacterSubsystem->SetLocalVisualizationDisabledForEntity(NetIDList[EntityIt].NetID, false);
 			}
@@ -1497,13 +1516,14 @@ void UMassCharacterVisualizationInstanceRemover::Execute(FMassEntityManager& Ent
 
 UMassCharacterVisInitProcessor::UMassCharacterVisInitProcessor()
 	: EntityQuery(*this)
+	, RebindAllQuery(*this)
 {
 	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::Client);
 	bAutoRegisterWithProcessingPhases = true;
 	ProcessingPhase = EMassProcessingPhase::PrePhysics;
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::CharacterVisualization;
-	// Refs applied in the spawn frame bind before the first instance is added. A late reference update binds the
-	// frame after it lands, replacing the fallback instance.
+	// Refs applied in the spawn frame bind before the first instance is added.
+	// A later key change rebinds the entity through UMassCharacterSubsystem::BindVisualization.
 	ExecutionOrder.ExecuteAfter.Add(UMassNetClientApplyProcessor::StaticClass()->GetFName());
 	ExecutionOrder.ExecuteBefore.Add(UMassCharacterInstanceProcessor::StaticClass()->GetFName());
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Representation);
@@ -1517,7 +1537,14 @@ void UMassCharacterVisInitProcessor::ConfigureQueries(const TSharedRef<FMassEnti
 	AddBindingRequirements(EntityQuery);
 	EntityQuery.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddSubsystemRequirement<UMassCharacterSubsystem>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddSubsystemRequirement<UMassRepresentationSubsystem>(EMassFragmentAccess::ReadWrite);
 
+	AddBindingRequirements(RebindAllQuery);
+	RebindAllQuery.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	RebindAllQuery.AddSubsystemRequirement<UMassCharacterSubsystem>(EMassFragmentAccess::ReadWrite);
+	RebindAllQuery.AddSubsystemRequirement<UMassRepresentationSubsystem>(EMassFragmentAccess::ReadWrite);
+
+	ProcessorRequirements.AddSubsystemRequirement<UMassCharacterSubsystem>(EMassFragmentAccess::ReadWrite);
 	ProcessorRequirements.AddSubsystemRequirement<UMassRepresentationSubsystem>(EMassFragmentAccess::ReadWrite);
 }
 
@@ -1528,8 +1555,53 @@ void UMassCharacterVisInitProcessor::AddBindingRequirements(FMassFragmentRequire
 	Requirements.AddConstSharedRequirement<FMassCharacterInstancedVisualizationParameters>();
 }
 
+void UMassCharacterVisInitProcessor::RebindBoundEntities(FMassExecutionContext& ChunkContext)
+{
+	UMassCharacterSubsystem& CharacterSubsystem = ChunkContext.GetMutableSubsystemChecked<UMassCharacterSubsystem>();
+	const TArrayView<FMassCharacterVisualizationFragment> VisualizationList =
+		ChunkContext.GetMutableFragmentView<FMassCharacterVisualizationFragment>();
+	const TArrayView<FMassRepresentationFragment> RepresentationList = ChunkContext.GetMutableFragmentView<FMassRepresentationFragment>();
+	const TConstArrayView<FMassNetworkIDFragment> NetIDList = ChunkContext.GetFragmentView<FMassNetworkIDFragment>();
+
+	for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
+	{
+		FMassCharacterVisualizationFragment& VisualizationFragment = VisualizationList[EntityIt];
+		if (!VisualizationFragment.VisualizationHandle.IsValid())
+		{
+			continue;
+		}
+
+		// Both handles reset first. The bind restores the body, from the last key when the current key cannot resolve one.
+		FMassRepresentationFragment& Representation = RepresentationList[EntityIt];
+		VisualizationFragment.VisualizationHandle = FSkinnedMeshInstanceVisualizationDescHandle();
+		VisualizationFragment.AttachmentHandle = FSkinnedMeshInstanceVisualizationDescHandle();
+		Representation.SkinnedMeshDescHandle = FSkinnedMeshInstanceVisualizationDescHandle();
+		const FMassNetworkIDFragment* const NetID = NetIDList.IsEmpty() ? nullptr : &NetIDList[EntityIt];
+		const FMassEntityHandle Entity = ChunkContext.GetEntity(EntityIt);
+		const UE::MassCharacters::EBindResult BindResult = CharacterSubsystem.BindVisualization(Entity, VisualizationFragment, Representation, NetID);
+		if (BindResult == UE::MassCharacters::EBindResult::AttachmentPending || BindResult == UE::MassCharacters::EBindResult::BodyPending)
+		{
+			ChunkContext.Defer().AddTag<FMassCharacterClientVisInitTag>(Entity);
+		}
+	}
+}
+
 void UMassCharacterVisInitProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
+	UMassCharacterSubsystem& Subsystem = Context.GetMutableSubsystemChecked<UMassCharacterSubsystem>();
+	// Descs register on the visualization component, so tagged entities wait for it with their tags kept.
+	if (Subsystem.GetVisualizationComponent() == nullptr)
+	{
+		return;
+	}
+
+	Subsystem.SyncDescCacheWithVisualizationComponent(*Subsystem.GetVisualizationComponent());
+	if (Subsystem.IsRebindAllPending())
+	{
+		RebindAllQuery.ForEachEntityChunk(Context, &UMassCharacterVisInitProcessor::RebindBoundEntities);
+		Subsystem.ClearRebindAllPending();
+	}
+
 	EntityQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& ChunkContext)
 	{
 		UMassCharacterSubsystem& CharacterSubsystem = ChunkContext.GetMutableSubsystemChecked<UMassCharacterSubsystem>();
@@ -1541,53 +1613,79 @@ void UMassCharacterVisInitProcessor::Execute(FMassEntityManager& EntityManager, 
 		for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			const FMassEntityHandle Entity = ChunkContext.GetEntity(EntityIt);
-
-			// Remove in all cases except for pending visualization resolves, so most entities leave this query after one pass.
-			EMassCharacterVisualizationStatus Status = EMassCharacterVisualizationStatus::Failed;
-			ON_SCOPE_EXIT
-			{
-				if (Status != EMassCharacterVisualizationStatus::Pending)
-				{
-					ChunkContext.Defer().RemoveTag<FMassCharacterClientVisInitTag>(Entity);
-				}
-			};
-
 			FMassCharacterVisualizationFragment& VisualizationFragment = VisualizationList[EntityIt];
-			const UObject* VisObject = VisualizationFragment.VisualizationData.GetKeyData();
+			const FMassNetworkIDFragment* const NetID = NetIDList.IsEmpty() ? nullptr : &NetIDList[EntityIt];
 
-			// A bound entity keeps its desc while its visualization is enabled.
-			if (VisualizationFragment.VisualizationHandle.IsValid())
+			// Pending bodies and attachments retain the tag until their descriptions are ready.
+			const UE::MassCharacters::EBindResult BindResult = CharacterSubsystem.BindVisualization(Entity, VisualizationFragment, RepresentationList[EntityIt], NetID);
+			if (BindResult != UE::MassCharacters::EBindResult::AttachmentPending && BindResult != UE::MassCharacters::EBindResult::BodyPending)
 			{
-				UE_CLOGF(!CharacterSubsystem.IsDescForVisualizationObject(VisualizationFragment.VisualizationHandle, VisObject),
-					LogMassCharacters, Verbose,
-					"Client entity %d's visualization key no longer matches its bound desc (changed, cleared or still resolving); "
-					"it keeps its current visualization.",
-					Entity.Index);
-				continue;
-			}
-
-			// The instance processor clears both handles while local visualization is disabled, so a bind would be lost.
-			if (!NetIDList.IsEmpty() && CharacterSubsystem.IsLocalVisualizationDisabledForEntity(NetIDList[EntityIt].NetID))
-			{
-				continue;
+				ChunkContext.Defer().RemoveTag<FMassCharacterClientVisInitTag>(Entity);
 			}
 
 			// Null means no key or one still resolving. The next reference update tags the entity again.
-			if (VisObject == nullptr)
+			UE_CLOGF(VisualizationFragment.VisualizationData.GetKeyData() == nullptr, LogMassCharacters, Verbose,
+				"Client entity %d has no resolved visualization object; it keeps its current visualization.",
+				Entity.Index);
+		}
+	});
+}
+
+UMassCharacterAttachmentInstanceProcessor::UMassCharacterAttachmentInstanceProcessor()
+	: EntityQuery(*this)
+{
+	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::Client);
+	bAutoRegisterWithProcessingPhases = true;
+	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Representation;
+	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::VisualizationProcessing);
+	// Reads the previous transform and significance before the body pass overwrites them.
+	ExecutionOrder.ExecuteBefore.Add(UMassUpdateInstancedSkinnedMeshProcessor::StaticClass()->GetFName());
+	bRequiresGameThreadExecution = true;
+}
+
+void UMassCharacterAttachmentInstanceProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	// The body pass's selection, so both descs get the same entities each frame.
+	UMassUpdateInstancedSkinnedMeshProcessor::AddEntitySelectionRequirements(EntityQuery, EMassFragmentAccess::ReadOnly,
+		EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddTagRequirement<FMassCharacterAttachmentsTag>(EMassFragmentPresence::All);
+	EntityQuery.AddRequirement<FMassRepresentationFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassRepresentationLODFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassCharacterVisualizationFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddSubsystemRequirement<UMassCharacterSubsystem>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddSubsystemRequirement<UMassRepresentationSubsystem>(EMassFragmentAccess::ReadWrite);
+}
+
+void UMassCharacterAttachmentInstanceProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	EntityQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& ChunkContext)
+	{
+		// The character subsystem owns the attachment descs.
+		UMassCharacterSubsystem& CharacterSubsystem = ChunkContext.GetMutableSubsystemChecked<UMassCharacterSubsystem>();
+		FMassInstancedSkinnedMeshInfoArrayView SkinnedMeshInfos = CharacterSubsystem.GetMutableInstancedSkinnedMeshInfos();
+		const TConstArrayView<FTransformFragment> TransformList = ChunkContext.GetFragmentView<FTransformFragment>();
+		const TConstArrayView<FMassRepresentationFragment> RepresentationList = ChunkContext.GetFragmentView<FMassRepresentationFragment>();
+		const TConstArrayView<FMassRepresentationLODFragment> LODList = ChunkContext.GetFragmentView<FMassRepresentationLODFragment>();
+		const TConstArrayView<FMassCharacterVisualizationFragment> VisualizationList =
+			ChunkContext.GetFragmentView<FMassCharacterVisualizationFragment>();
+
+		for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
+		{
+			const FMassRepresentationFragment& Representation = RepresentationList[EntityIt];
+			const FSkinnedMeshInstanceVisualizationDescHandle AttachmentHandle = VisualizationList[EntityIt].AttachmentHandle;
+			if (Representation.CurrentRepresentation != EMassRepresentationType::SkinnedMeshInstance
+				|| !AttachmentHandle.IsValid() || !SkinnedMeshInfos.IsValidIndex(AttachmentHandle.ToIndex()))
 			{
-				UE_LOGF(LogMassCharacters, Verbose,
-					"Client entity %d has no resolved visualization object yet; it keeps the fallback visualization.",
-					Entity.Index);
 				continue;
 			}
 
-			const FSkinnedMeshInstanceVisualizationDescHandle DescHandle = CharacterSubsystem.ResolveVisualizationDesc(VisObject, Entity, Status);
-			if (DescHandle.IsValid())
-			{
-				// The instance under the fallback desc is swept once it stops being updated there.
-				RepresentationList[EntityIt].SkinnedMeshDescHandle = DescHandle;
-				VisualizationFragment.VisualizationHandle = DescHandle;
-			}
+			// Transforms only, so the attachment desc's per-frame arrays stay free of animation data.
+			UMassUpdateInstancedSkinnedMeshProcessor::UpdateMeshTransform(ChunkContext.GetEntity(EntityIt),
+				SkinnedMeshInfos[AttachmentHandle.ToIndex()],
+				TransformList[EntityIt].GetTransform(),
+				Representation.PrevTransform,
+				LODList[EntityIt].LODSignificance,
+				Representation.PrevLODSignificance);
 		}
 	});
 }

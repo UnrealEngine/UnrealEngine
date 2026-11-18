@@ -192,7 +192,7 @@ private:
 	TMap<const FMassCharacterPawnReplicationFilterSharedFragment*, TArray<FMassArchetypeEntityCollection>> CollectionsByConfig;
 };
 
-/** Binds client entities to their ISKM desc in the frame their object references land. */
+/** Binds tagged client entities through UMassCharacterSubsystem::BindVisualization in the frame their object references land. */
 UCLASS(MinimalAPI, meta = (DisplayName = "Character Visualization Init"))
 class UMassCharacterVisInitProcessor : public UMassProcessor
 {
@@ -203,6 +203,28 @@ public:
 
 	/** Adds what an entity needs, besides FMassCharacterClientVisInitTag, for this processor to bind it. */
 	static UE_API void AddBindingRequirements(FMassFragmentRequirements& Requirements);
+
+protected:
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	/** Resets and rebinds the chunk's bound entities, whose handles were freed by a cleared or replaced visualization component. */
+	static void RebindBoundEntities(FMassExecutionContext& ChunkContext);
+
+	FMassEntityQuery EntityQuery;
+
+	// Runs only in frames after the visualization component was cleared or replaced. Covers every entity BindVisualization can bind.
+	FMassEntityQuery RebindAllQuery;
+};
+
+/** Places client entities' attachment set instances, which UMassVisualizationComponent attaches to their body instances. */
+UCLASS(MinimalAPI, meta = (DisplayName = "Character Attachment Instances"))
+class UMassCharacterAttachmentInstanceProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UE_API UMassCharacterAttachmentInstanceProcessor();
 
 protected:
 	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
