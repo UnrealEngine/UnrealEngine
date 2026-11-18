@@ -916,7 +916,13 @@ namespace AJA
 					{
 						Options.VideoFormatIndex = FAJAVideoFormat(FoundFormat.value());
 						Device->SetFormat(Channel, FoundFormat.value());
-						GetOptions().CallbackInterface->OnFormatChange(FoundFormat.value());
+						{
+							AJAAutoLock AutoLock(&Lock);
+							if (GetOptions().CallbackInterface)
+							{
+								GetOptions().CallbackInterface->OnFormatChange(FoundFormat.value());
+							}
+						}
 						return EVerifyFormatResult::FormatChange;
 					}
 

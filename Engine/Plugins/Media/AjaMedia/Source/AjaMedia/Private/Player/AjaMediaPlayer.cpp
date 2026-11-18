@@ -12,6 +12,7 @@
 #include "AjaMediaTextureSample.h"
 #include "Async/Async.h"
 #include "CaptureCardMediaSource.h"
+#include "CoreGlobals.h"
 
 #include "Engine/Engine.h"
 #include "GenlockedCustomTimeStep.h"
@@ -26,11 +27,13 @@
 #include "IAjaMediaModule.h"
 #include "IMediaEventSink.h"
 #include "IMediaOptions.h"
+#include "ITimeManagementModule.h"
 
 #include "Misc/ScopeLock.h"
 #include "RenderCommandFence.h"
 #include "Stats/Stats.h"
 #include "Styling/SlateStyle.h"
+#include "TimedDataInputCollection.h"
 
 
 
@@ -123,8 +126,6 @@ bool FAjaMediaPlayer::Open(const FString& Url, const IMediaOptions* Options)
 
 void FAjaMediaPlayer::Close()
 {
-	AjaThreadNewState = EMediaState::Closed;
-
 	DeviceProvider->EndAutoDetectConfiguration();
 
 	if (InputChannel)
@@ -134,8 +135,15 @@ void FAjaMediaPlayer::Close()
 		InputChannel = nullptr;
 	}
 
-	// Once no capture callback runs any more, so none writes the old stream's timecode back.
+	// Once no capture callback runs any more, so none writes the old stream's values back.
+	AjaThreadNewState = EMediaState::Closed;
 	AjaThreadNewestTimecode = 0;
+	AjaThreadAudioChannels = 0;
+	AjaThreadAudioSampleRate = 0;
+	{
+		FScopeLock Lock(&PendingFormatChangeCriticalSection);
+		AjaThreadPendingFormatChange.Reset();
+	}
 
 	AudioSamplePool->Reset();
 	MetadataSamplePool->Reset();
@@ -208,6 +216,21 @@ void FAjaMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
 
 void FAjaMediaPlayer::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 {
+	// The movie player's loading thread can tick media players too; leave the reopen to the game thread.
+	TOptional<FPendingFormatChange> FormatChange;
+	if (IsInGameThread())
+	{
+		FScopeLock Lock(&PendingFormatChangeCriticalSection);
+		FormatChange = MoveTemp(AjaThreadPendingFormatChange);
+		AjaThreadPendingFormatChange.Reset();
+	}
+
+	if (FormatChange.IsSet())
+	{
+		OpenFromFormatChange(FormatChange.GetValue());
+		return;
+	}
+
 	// update player state
 	EMediaState NewState = AjaThreadNewState;
 	
@@ -342,36 +365,10 @@ void FAjaMediaPlayer::OnCompletion(bool bSucceed)
 
 void FAjaMediaPlayer::OnFormatChange(AJA::FAJAVideoFormat Format)
 {
-	const AJA::AJAVideoFormats::VideoFormatDescriptor Descriptor = AJA::AJAVideoFormats::GetVideoFormat(Format);
-
-	FMediaIOMode MediaIOMode;
-	MediaIOMode.DeviceModeIdentifier = Format;
-	MediaIOMode.FrameRate = VideoFrameRate;
-	MediaIOMode.Resolution = VideoTrackFormat.Dim;
-
-	EMediaIOStandardType Standard = EMediaIOStandardType::Progressive;
-	if (Descriptor.bIsInterlacedStandard)
-	{
-		Standard = EMediaIOStandardType::Interlaced;
-	}
-	else if (Descriptor.bIsPsfStandard)
-	{
-		Standard = EMediaIOStandardType::ProgressiveSegmentedFrame;
-	}
-
-	MediaIOMode.Standard = Standard;
-	VideoTrackFormat.TypeName = MediaIOMode.GetModeName().ToString();
-
-	AJA::AJAInputOutputChannelOptions Options = InputChannel->GetOptions();
-	AJA::AJADeviceOptions DeviceOptions = InputChannel->GetDeviceOptions();
-
-	UE_LOGF(LogAjaMedia, Display, "New configuration was detected for AjaMediaPlayer: %ls", *VideoTrackFormat.TypeName);
-
-	Close();
-	AsyncTask(ENamedThreads::GameThread, [this, DeviceOptions, Options]()
-	{
-		OpenFromFormatChange(DeviceOptions, Options);
-	});
+	// Closing here would reset the samples and timed data channels while the game thread reads them. AjaCore holds
+	// the channel's lock during this call, so Close (which takes it in Uninitialize) can't delete InputChannel meanwhile.
+	FScopeLock Lock(&PendingFormatChangeCriticalSection);
+	AjaThreadPendingFormatChange.Emplace(FPendingFormatChange{ Format, InputChannel->GetDeviceOptions(), InputChannel->GetOptions() });
 }
 
 bool FAjaMediaPlayer::OnRequestInputBuffer(const AJA::AJARequestInputBufferData& InRequestBuffer, AJA::AJARequestedInputBufferData& OutRequestedBuffer)
@@ -914,8 +911,40 @@ bool FAjaMediaPlayer::Open_Internal(const FString& Url, const IMediaOptions* Opt
 	return true;
 }
 
-void FAjaMediaPlayer::OpenFromFormatChange(AJA::AJADeviceOptions DeviceOptions, AJA::AJAInputOutputChannelOptions AjaOptions)
+void FAjaMediaPlayer::OpenFromFormatChange(const FPendingFormatChange& FormatChange)
 {
+	const FMediaIOMode MediaIOMode = AjaDeviceProvider::ToMediaMode(AJA::AJAVideoFormats::GetVideoFormat(FormatChange.Format));
+	VideoFrameRate = MediaIOMode.FrameRate;
+	VideoTrackFormat.Dim = MediaIOMode.Resolution;
+	VideoTrackFormat.FrameRates = TRange<float>(VideoFrameRate.AsDecimal());
+	VideoTrackFormat.FrameRate = VideoFrameRate.AsDecimal();
+	VideoTrackFormat.TypeName = MediaIOMode.GetModeName().ToString();
+	BaseSettings.FrameRate = VideoFrameRate;
+
+	UE_LOGF(LogAjaMedia, Display, "New configuration was detected for AjaMediaPlayer: %ls", *VideoTrackFormat.TypeName);
+
+	Close();
+
+	// Close also undid what only Open sets up.
+	const UAjaMediaSource* Source = Cast<UAjaMediaSource>(MediaSourceObject.Get());
+	if (!Source)
+	{
+		UE_LOGF(LogAjaMedia, Warning, "The AjaMediaPlayer can't reopen '%ls' after its format changed: the media source is gone.", *GetUrl());
+		AjaThreadNewState = EMediaState::Error;
+		return;
+	}
+
+	bAddedSynchronizedSamples = false;
+	ITimeManagementModule::Get().GetTimedDataInputCollection().Add(this);
+	CreateDeinterlacer(*Source);
+
+#if WITH_EDITOR
+	FMediaIOConfiguration DetectedConfiguration = Source->MediaConfiguration;
+	DetectedConfiguration.MediaMode = MediaIOMode;
+	PublishAutoDetectedFormatToSource(DetectedConfiguration);
+#endif
+
+	const AJA::AJAInputOutputChannelOptions& AjaOptions = FormatChange.ChannelOptions;
 	{
 		//Adjust supported sample types based on what's being captured
 		SupportedSampleTypes = AjaOptions.bUseVideo ? EMediaIOSampleType::Video : EMediaIOSampleType::None;
@@ -926,7 +955,7 @@ void FAjaMediaPlayer::OpenFromFormatChange(AJA::AJADeviceOptions DeviceOptions, 
 
 	check(InputChannel == nullptr);
 	InputChannel = new AJA::AJAInputChannel();
-	if (!InputChannel->Initialize(DeviceOptions, AjaOptions))
+	if (!InputChannel->Initialize(FormatChange.DeviceOptions, AjaOptions))
 	{
 		UE_LOGF(LogAjaMedia, Warning, "The AJA port couldn't be opened.");
 		CurrentState = EMediaState::Error;
@@ -944,6 +973,8 @@ void FAjaMediaPlayer::OpenFromFormatChange(AJA::AJADeviceOptions DeviceOptions, 
 	CurrentState = EMediaState::Preparing;
 	AjaThreadNewState = EMediaState::Preparing;
 	EventSink.ReceiveMediaEvent(EMediaEvent::MediaConnecting);
+
+	NotifyVideoFormatDetected();
 }
 
 void FAjaMediaPlayer::OnAutoDetected(TArray<FAjaDeviceProvider::FMediaIOConfigurationWithTimecodeFormat> Configurations, FString Url, const IMediaOptions* Options, bool bAutoDetectVideoFormat, bool bAutoDetectTimecodeFormat)

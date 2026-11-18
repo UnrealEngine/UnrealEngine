@@ -280,21 +280,7 @@ bool FMediaIOCorePlayerBase::Open(const FString& Url, const IMediaOptions* Optio
 		CreateAndRegisterTextures();
 	}
 	
-	const EMediaIOInterlaceFieldOrder InterlaceFieldOrder = static_cast<EMediaIOInterlaceFieldOrder>(Options->GetMediaOption(UE::CaptureCardMediaSource::InterlaceFieldOrder, (int64)EMediaIOInterlaceFieldOrder::TopFieldFirst));
-	const FString DefaultOption = TEXT("");
-	const FSoftObjectPath DeinterlacerPath = FSoftObjectPath(Options->GetMediaOption(UE::CaptureCardMediaSource::Deinterlacer, DefaultOption));
-	
-	UObject* DeinterlacerInstancer = DeinterlacerPath.ResolveObject();
-
-	TSharedPtr<UE::MediaIOCore::FDeinterlacer> DeinterlacerInstance;
-	if (DeinterlacerInstancer && DeinterlacerInstancer->IsA<UVideoDeinterlacer>())
-	{
-		Deinterlacer = Cast<UVideoDeinterlacer>(DeinterlacerInstancer)->Instantiate(UE::MediaIOCore::FDeinterlacer::FOnAcquireSample_AnyThread::CreateSP(this, &FMediaIOCorePlayerBase::AcquireTextureSample_AnyThread), InterlaceFieldOrder);
-	}
-	else
-	{
-		Deinterlacer = MakeShared<UE::MediaIOCore::FDeinterlacer>(UE::MediaIOCore::FDeinterlacer::FOnAcquireSample_AnyThread::CreateSP(this, &FMediaIOCorePlayerBase::AcquireTextureSample_AnyThread), InterlaceFieldOrder);
-	}
+	CreateDeinterlacer(*Options);
 
 	if (bReadMediaOptions)
 	{
@@ -689,6 +675,24 @@ void FMediaIOCorePlayerBase::NotifyVideoFormatDetected()
 	if (bAutoDetect && CanUseGPUTextureTransfer())
 	{
 		CreateAndRegisterTextures();
+	}
+}
+
+void FMediaIOCorePlayerBase::CreateDeinterlacer(const IMediaOptions& Options)
+{
+	const EMediaIOInterlaceFieldOrder InterlaceFieldOrder = static_cast<EMediaIOInterlaceFieldOrder>(Options.GetMediaOption(UE::CaptureCardMediaSource::InterlaceFieldOrder, (int64)EMediaIOInterlaceFieldOrder::TopFieldFirst));
+	const FString DefaultOption = TEXT("");
+	const FSoftObjectPath DeinterlacerPath = FSoftObjectPath(Options.GetMediaOption(UE::CaptureCardMediaSource::Deinterlacer, DefaultOption));
+
+	UObject* DeinterlacerInstancer = DeinterlacerPath.ResolveObject();
+
+	if (DeinterlacerInstancer && DeinterlacerInstancer->IsA<UVideoDeinterlacer>())
+	{
+		Deinterlacer = Cast<UVideoDeinterlacer>(DeinterlacerInstancer)->Instantiate(UE::MediaIOCore::FDeinterlacer::FOnAcquireSample_AnyThread::CreateSP(this, &FMediaIOCorePlayerBase::AcquireTextureSample_AnyThread), InterlaceFieldOrder);
+	}
+	else
+	{
+		Deinterlacer = MakeShared<UE::MediaIOCore::FDeinterlacer>(UE::MediaIOCore::FDeinterlacer::FOnAcquireSample_AnyThread::CreateSP(this, &FMediaIOCorePlayerBase::AcquireTextureSample_AnyThread), InterlaceFieldOrder);
 	}
 }
 

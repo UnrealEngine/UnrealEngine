@@ -8,6 +8,7 @@
 #include "AjaMediaPrivate.h"
 #include "AjaMediaSource.h"
 #include "HAL/CriticalSection.h"
+#include "Misc/Optional.h"
 #include "Templates/PimplPtr.h"
 
 #include <atomic>
@@ -129,8 +130,18 @@ protected:
 	//~ End FMediaIOCorePlayerBase interface
 
 private:
+	/** An input standard change the AJA thread detected, for the game thread to reopen the input with. */
+	struct FPendingFormatChange
+	{
+		AJA::FAJAVideoFormat Format;
+		AJA::AJADeviceOptions DeviceOptions;
+		AJA::AJAInputOutputChannelOptions ChannelOptions;
+	};
+
 	bool Open_Internal(const FString& Url, const IMediaOptions* Options, AJA::AJAInputOutputChannelOptions AjaOptions);
-	void OpenFromFormatChange(AJA::AJADeviceOptions DeviceOptions, AJA::AJAInputOutputChannelOptions AjaOptions);
+
+	/** Closes the input and opens it again with the detected format. Game thread only. */
+	void OpenFromFormatChange(const FPendingFormatChange& FormatChange);
 	void OnAutoDetected(TArray<FAjaDeviceProvider::FMediaIOConfigurationWithTimecodeFormat> Configurations, FString Url, const IMediaOptions* Options, bool bAutoDetectVideoFormat, bool bAutoDetectTimecodeFormat);
 
 #if WITH_EDITOR
@@ -159,8 +170,8 @@ private:
 	int32 MaxNumMetadataFrameBuffer = 0;
 	int32 MaxNumVideoFrameBuffer    = 0;
 
-	/** Current state of the media player. */
-	EMediaState AjaThreadNewState = EMediaState::Closed;
+	/** Current state of the media player. Written on the AJA thread and the game thread. */
+	std::atomic<EMediaState> AjaThreadNewState = EMediaState::Closed;
 
 	/** The media event handler. */
 	IMediaEventSink& EventSink;
@@ -210,6 +221,10 @@ private:
 
 	/** Flag to indicate that pause is being requested */
 	std::atomic<bool> bPauseRequested = false;
+
+	/** Set on the AJA thread by OnFormatChange, consumed by TickInput. */
+	TOptional<FPendingFormatChange> AjaThreadPendingFormatChange;
+	FCriticalSection PendingFormatChangeCriticalSection;
 
 	/** AJA media source color format. */
 	EAjaMediaSourceColorFormat AjaColorFormat = EAjaMediaSourceColorFormat::YUV2_8bit;

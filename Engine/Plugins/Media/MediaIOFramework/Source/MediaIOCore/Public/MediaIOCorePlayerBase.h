@@ -225,6 +225,9 @@ protected:
 	 */
 	UE_API void NotifyVideoFormatDetected();
 
+	/** Creates the deinterlacer the options select. Close resets it, so a player that reopens its input without Open calls this again. */
+	UE_API void CreateDeinterlacer(const IMediaOptions& Options);
+
 	/** Get the application time with a delta to represent the actual system time. Use instead of FApp::GetCurrentTime. */
 	static UE_API double GetApplicationSeconds();
 

@@ -40,3 +40,11 @@ namespace AjaMediaOption
 
 	static const AJA::FAJAVideoFormat DefaultVideoFormat = 9; // 1080p3000
 }
+
+struct FMediaIOMode;
+
+namespace AjaDeviceProvider
+{
+	/** The media mode of an AJA video format. Interlaced formats report their field rate. */
+	FMediaIOMode ToMediaMode(const AJA::AJAVideoFormats::VideoFormatDescriptor& InDescriptor);
+}
