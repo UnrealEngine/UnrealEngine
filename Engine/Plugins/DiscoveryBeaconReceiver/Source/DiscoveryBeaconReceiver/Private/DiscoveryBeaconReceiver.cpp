@@ -66,6 +66,13 @@ void FDiscoveryBeaconReceiver::Startup()
 				continue;
 			}
 
+			// The IPv4 join reads an IPv6 interface address as the any address, which repeats the join on the default interface. IPv6 discovery
+			// waits on an IPv6 group next to the IPv4 one.
+			if (DiscoveryInternetAddr->GetProtocolType() == FNetworkProtocolTypes::IPv4 && LocalIp->GetProtocolType() != FNetworkProtocolTypes::IPv4)
+			{
+				continue;
+			}
+
 			const bool bJoinedGroup = Socket->JoinMulticastGroup(*DiscoveryInternetAddr, *LocalIp);
 
 			if (bJoinedGroup)
