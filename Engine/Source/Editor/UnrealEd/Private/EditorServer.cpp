@@ -2692,6 +2692,9 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 					{
 						//Load the map normally into a new package
 						const FName WorldPackageFName = FName(*LongTempFname);
+						TSet<FName> LoadTags;
+						FEditorDelegates::OnPreLoadWorldPackage.Broadcast(WorldPackageFName, LoadTags);
+						WorldPackageInstancingContext.AppendTags(LoadTags);
 						UWorld::WorldTypePreLoadMap.FindOrAdd(WorldPackageFName) = EWorldType::Editor;
 						WorldPackage = LoadPackage( NULL, *LongTempFname, LoadFlags, nullptr /* InReaderOverride */, &WorldPackageInstancingContext);
 						UWorld::WorldTypePreLoadMap.Remove(WorldPackageFName);

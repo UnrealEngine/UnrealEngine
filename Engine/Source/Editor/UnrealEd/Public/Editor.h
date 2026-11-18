@@ -150,6 +150,8 @@ struct FEditorDelegates
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnFocusViewportOnActors, const TArray<AActor*>&);
 	/** delegate type for triggering when a map starts loading */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMapLoad, const FString& /* Filename */, FCanLoadMap& /*OutCanLoadMap*/);
+	/** delegate type for triggering right before a world package is loaded from disk */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPreLoadWorldPackage, FName /* PackageName */, TSet<FName>& /* LoadTags */);
 	/** delegate type for triggering when a map is opened */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMapOpened, const FString& /* Filename */, bool /*bAsTemplate*/);
 	/** Delegate used for entering or exiting an editor mode */
@@ -312,6 +314,11 @@ struct FEditorDelegates
 	static UNREALED_API FOnFocusViewportOnActors OnFocusViewportOnActors;
 	/** Called before LoadMap is processed */
 	static UNREALED_API FOnMapLoad OnMapLoad;
+	/**
+	 * Called before a world package opened for edit is loaded from disk (not for templates); the package may already be in memory.
+	 * Tags added to LoadTags go to the instancing context of that load.
+	 */
+	static UNREALED_API FOnPreLoadWorldPackage OnPreLoadWorldPackage;
 	/** Called when a map is opened, giving map name, and whether it was a template */
 	static UNREALED_API FOnMapOpened OnMapOpened;
 	/** Called when the editor camera is moved */

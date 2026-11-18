@@ -423,6 +423,8 @@ bool EditOrPreviewAssetFileItems(TArrayView<const TSharedRef<const FContentBrows
 			{
 				SlowTask.EnterProgressFrame(75.0f / InAssetPayloads.Num(), FText::Format(LOCTEXT("LoadingAssetName", "Loading {0}..."), FText::FromName(AssetData.AssetName)));
 
+				TSet<FName> LoadTags;
+
 				// A world opened for edit is about to be loaded as a map, so let it load directly as an editor
 				// world. Without this it would load as Inactive and be initialized once here only to be torn
 				// down and reinitialized by FEditorFileUtils::LoadMap. View and preview loads are left as
@@ -430,9 +432,12 @@ bool EditOrPreviewAssetFileItems(TArrayView<const TSharedRef<const FContentBrows
 				if (OpenedMethod == EAssetTypeActivationOpenedMethod::Edit && AssetData.AssetClassPath == UWorld::StaticClass()->GetClassPathName())
 				{
 					WorldTypePreLoad.TagWorldPackage(AssetData.PackageName);
+
+					// Map_Load will reuse this world instead of loading it, so its pre-load listeners are served here
+					FEditorDelegates::OnPreLoadWorldPackage.Broadcast(AssetData.PackageName, LoadTags);
 				}
 
-				ObjList.Add(AssetData.GetAsset());
+				ObjList.Add(AssetData.GetAsset(MoveTemp(LoadTags)));
 			}
 		}
 
