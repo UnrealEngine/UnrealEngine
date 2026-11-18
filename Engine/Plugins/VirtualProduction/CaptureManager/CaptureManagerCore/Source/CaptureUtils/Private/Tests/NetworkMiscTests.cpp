@@ -6,6 +6,7 @@
 
 #include "Internationalization/Text.h"
 #include "Misc/AutomationTest.h"
+#include "SocketSubsystem.h"
 
 namespace UE::CaptureManager
 {
@@ -92,6 +93,37 @@ bool FValidateIPv4AddressEmbeddedNullTest::RunTest(const FString& InParameters)
 		{
 			TestFalse(TEXT("Embedded NUL supplies a reason"), Error.GetValue().IsEmpty());
 		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FResolveHostnameIPv4Test, "CaptureManager.CaptureUtils.ResolveHostname.IPv4",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FResolveHostnameIPv4Test::RunTest(const FString& InParameters)
+{
+	// The resolved address feeds FIPv4Endpoint, so it must be IPv4 even where IPv6 resolves first, as localhost can
+	const TOptional<FString> Localhost = ResolveHostname(TEXT("localhost"));
+	if (TestTrue(TEXT("Resolve 'localhost'"), Localhost.IsSet()))
+	{
+		TestFalse(FString::Printf(TEXT("'localhost' resolves to IPv4, got '%s'"), *Localhost.GetValue()), ValidateIPv4Address(Localhost.GetValue()).IsSet());
+	}
+
+	const TOptional<FString> IPv4Literal = ResolveHostname(TEXT("127.0.0.1"));
+	TestTrue(TEXT("Keep an IPv4 literal"), IPv4Literal.IsSet() && IPv4Literal.GetValue() == TEXT("127.0.0.1"));
+
+	// The literal only parses, and so warns, when the socket subsystem accepts IPv6
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	if (SocketSubsystem && SocketSubsystem->GetAddressFromString(TEXT("::1")).IsValid())
+	{
+		AddExpectedMessage(TEXT("is not supported, use an IPv4 address or a hostname"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+	}
+	TestFalse(TEXT("Reject an IPv6 literal"), ResolveHostname(TEXT("::1")).IsSet());
+
+	const TOptional<FString> LocalIpAddress = GetLocalIpAddress();
+	if (LocalIpAddress.IsSet())
+	{
+		TestFalse(FString::Printf(TEXT("Local address is IPv4, got '%s'"), *LocalIpAddress.GetValue()), ValidateIPv4Address(LocalIpAddress.GetValue()).IsSet());
 	}
 	return true;
 }

@@ -58,7 +58,10 @@ TProtocolResult<void> FTcpClient::Start(const FString& InServerAddress)
 	}
 
 	FIPv4Endpoint Endpoint;
-	FIPv4Endpoint::FromHostAndPort(InServerAddress, Endpoint);
+	if (!FIPv4Endpoint::FromHostAndPort(InServerAddress, Endpoint))
+	{
+		return FCaptureProtocolError(FString::Printf(TEXT("Failed to resolve the server address %s as IPv4"), *InServerAddress));
+	}
 
 	bool IsConnected = TcpSocket->Connect(*Endpoint.ToInternetAddr());
 	
