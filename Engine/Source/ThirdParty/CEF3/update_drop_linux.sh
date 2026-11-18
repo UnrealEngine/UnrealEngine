@@ -18,6 +18,9 @@ if [ ! -f "$CEF_DROP_SRC_DIR/Release/libcef_dll_wrapper.a" ]; then
 fi
 
 # this ensures there are no trailing slashes in the paths
+# (a trailing slash on the rsync source would copy the drop's *contents* into
+# the CEF3 dir and --delete would wipe everything else there)
+CEF_DROP_SRC_DIR=`cd "$CEF_DROP_SRC_DIR" > /dev/null && pwd`
 SCRIPT_DIR=`cd "$(dirname "${BASH_SOURCE[0]}")" > /dev/null && pwd`
 CEF_DROP_NAME=`basename "$CEF_DROP_SRC_DIR"`
 
@@ -35,11 +38,11 @@ if [ -d "$SCRIPT_DIR/$CEF_DROP_NAME" ]; then
 fi
 
 echo "Updating CEF3 sources into Engine/Sources/ThirdParty/CEF3/$CEF_DROP_NAME"
-rsync -a -v --delete --exclude="bazel" --exclude="cmake" --exclude="libcef_dll" --exclude="tests" --exclude="Resources" --exclude="*.so" --exclude="*.so.1" --exclude="*.bin" --exclude="*.txt" --exclude="*.md" --exclude="*.html" --exclude="*.bazel" --exclude="*.gypi" --exclude="chrome-sandbox" --exclude="vk_swiftshader_icd.json" --exclude="Doxyfile" --exclude="WORKSPACE" "$CEF_DROP_SRC_DIR" "$SCRIPT_DIR"
+rsync -a -v --delete --exclude="bazel" --exclude="cmake" --exclude="libcef_dll" --exclude="tests" --exclude="Resources" --exclude="*.so" --exclude="*.so.1" --exclude="*.bin" --exclude="*.txt" --exclude="*.md" --exclude="*.html" --exclude="*.bazel" --exclude="*.gypi" --exclude="chrome-sandbox" --exclude="vk_swiftshader_icd.json" --exclude="Doxyfile" --exclude="WORKSPACE" "$CEF_DROP_SRC_DIR/" "$SCRIPT_DIR/$CEF_DROP_NAME/"
 
 RUNTIME_DIR=$SCRIPT_DIR/../../../Binaries/ThirdParty/CEF3/Linux/$CEF_VERSION
-mkdir -p $RUNTIME_DIR
-pushd $RUNTIME_DIR > /dev/null
+mkdir -p "$RUNTIME_DIR"
+pushd "$RUNTIME_DIR" > /dev/null
 
 echo "Updating CEF3 binaries into Engine/Binaries/ThirdParty/CEF3/Linux/$CEF_VERSION"
 rsync -a -v --delete --exclude="*.a" "$CEF_DROP_SRC_DIR/Release/" .
