@@ -49,6 +49,7 @@ namespace Audio
 	class FMixerSubmix;
 	class FAudioFormatSettings;
 	class FAudioRenderScheduler;
+	class FLoudnessMonitor;
 	class IAudioMixerGeneratorSource;
 
 	typedef TSharedPtr<FMixerSubmix, ESPMode::ThreadSafe> FMixerSubmixPtr;
@@ -270,6 +271,14 @@ namespace Audio
 
 		// Retrieve a pointer to the currently active platform. Only use this if you know what you are doing. The returned IAudioMixerPlatformInterface will only be alive as long as this FMixerDevice is alive.
 		IAudioMixerPlatformInterface* GetAudioMixerPlatform() const { return AudioMixerPlatform; }
+
+		// Null until GetOrCreateLoudnessMonitor creates it. Game thread only.
+		FLoudnessMonitor* GetLoudnessMonitor() const { return LoudnessMonitor.load(std::memory_order_acquire); }
+
+		/** Game thread. Creates the loudness monitor on first use, only while au.LoudnessMonitor.Enabled is set, so a disabled monitor costs nothing. Null while disabled, on non-realtime devices and before the stream starts. */
+		AUDIOMIXER_API FLoudnessMonitor* GetOrCreateLoudnessMonitor();
+
+		bool CanCreateLoudnessMonitor() const { return bCanCreateLoudnessMonitor.load(std::memory_order_acquire); }
 
 		// Builds a 3D channel map for a spatialized source.
 		AUDIOMIXER_API void Get3DChannelMap(const int32 InSubmixNumChannels, const FWaveInstance* InWaveInstance, const float EmitterAzimuth, const float NonSpatiliazedFactor, const TMap<EAudioMixerChannel::Type, float>* InOmniMap, float InDefaultOmniValue, Audio::FAlignedFloatBuffer& OutChannelMap);
@@ -546,6 +555,20 @@ namespace Audio
 		/** Deletes OutputWatchdog and nulls the slot. Idempotent: a no-op when already empty. */
 		void DestroyOutputWatchdog();
 #endif // UE_AUDIO_ENABLE_ANALYTICS
+
+		/** Measures output loudness for callers that open segments through ULoudnessMonitorSubsystem. Created on first use while enabled, possibly with the render thread running, and deleted only after the render thread stops. */
+		std::atomic<FLoudnessMonitor*> LoudnessMonitor { nullptr };
+		std::atomic<bool> bCanCreateLoudnessMonitor { false };
+
+		/** Guards LoudnessMonitorChannelTypes, so a monitor is never created from a layout a device swap is replacing. */
+		FCriticalSection LoudnessMonitorLock;
+		TArray<EAudioMixerChannel::Type> LoudnessMonitorChannelTypes;
+
+		/** Caches the device's channel layout for the monitor, and hands it to an existing monitor. */
+		void UpdateLoudnessMonitorChannelTypes();
+
+		/** Deletes LoudnessMonitor and nulls the slot. Idempotent: a no-op when already empty. */
+		void DestroyLoudnessMonitor();
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		TSet<uint32> SubmixesWithAutoEnvelopeFollowers;

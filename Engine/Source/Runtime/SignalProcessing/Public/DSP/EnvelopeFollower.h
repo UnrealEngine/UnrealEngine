@@ -227,7 +227,13 @@ namespace Audio
 		SIGNALPROCESSING_API void Reset();
 		SIGNALPROCESSING_API void ProcessAudio(const float* InBuffer, int32 InNumFrames, float* OutBuffer);
 
+		/** Same as ProcessAudio, but returns the largest true peak of all channels and frames instead of writing each one. */
+		SIGNALPROCESSING_API float ProcessAudioMax(const float* InBuffer, int32 InNumFrames);
+
 	private:
+		template <typename OnPeakType>
+		void ProcessAudioImpl(const float* InBuffer, int32 InNumFrames, OnPeakType&& InOnPeak);
+
 		int32 NumChannels = 0;
 		TArray<float> AllChannelSignalHistories;
 		uint32 HistoryPosition = 0;

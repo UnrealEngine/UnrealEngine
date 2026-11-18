@@ -453,6 +453,19 @@ namespace Audio
 
 	void FTruePeak::ProcessAudio(const float* InBuffer, int32 InNumFrames, float* OutBuffer)
 	{
+		ProcessAudioImpl(InBuffer, InNumFrames, [OutBuffer](int32 InSampleIndex, float InPeak) { OutBuffer[InSampleIndex] = InPeak; });
+	}
+
+	float FTruePeak::ProcessAudioMax(const float* InBuffer, int32 InNumFrames)
+	{
+		float MaxPeak = 0.f;
+		ProcessAudioImpl(InBuffer, InNumFrames, [&MaxPeak](int32 InSampleIndex, float InPeak) { MaxPeak = FMath::Max(MaxPeak, InPeak); });
+		return MaxPeak;
+	}
+
+	template <typename OnPeakType>
+	void FTruePeak::ProcessAudioImpl(const float* InBuffer, int32 InNumFrames, OnPeakType&& InOnPeak)
+	{
 		using namespace EnvelopeFollowerPrivate;
 
 		constexpr uint32 HistoryIndexMask = TruePeakFilterHistorySize - 1;
@@ -487,7 +500,7 @@ namespace Audio
 				}
 
 				const float MaxAbsValue = VectorReduceMax(VectorAbs(Accumulators));
-				OutBuffer[SampleIndex] = FMath::Max(FMath::Abs(InputSample), MaxAbsValue);
+				InOnPeak(SampleIndex, FMath::Max(FMath::Abs(InputSample), MaxAbsValue));
 
 				const uint32 HistoryWriteIndex = (PrevHistoryWriteIndex + 1) & HistoryIndexMask;
 				ChannelSignalHistory[HistoryWriteIndex] = InputSample;

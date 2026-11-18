@@ -224,6 +224,24 @@ namespace Audio
 		AnalyzeSlidingWindow(SlidingWindow, OutLKFSResults);
 	}
 
+	void FLKFSAnalyzer::Reset()
+	{
+		InternalBuffer.Reset();
+		NumAnalyzedBuffers = 0;
+		// History is only read up to NumEnergyHistory, so restarting the count is enough to forget it.
+		NumEnergyHistory = 0;
+		FMemory::Memzero(ChannelPerceptualEnergy.GetData(), ChannelPerceptualEnergy.Num() * sizeof(float));
+		FMemory::Memzero(OverallPerceptualEnergy.GetData(), OverallPerceptualEnergy.Num() * sizeof(float));
+		for (TPair<int32, FAggregateLoudnessStats>& Pair : AggregateLoudnessStats)
+		{
+			Pair.Value = FAggregateLoudnessStats();
+		}
+		for (TPair<int32, FLoudnessRange>& Pair : LoudnessRangeStatePerChannel)
+		{
+			Pair.Value.Reset();
+		}
+	}
+
 	void FLKFSAnalyzer::AnalyzeSlidingWindow(TAutoSlidingWindow<float>& InSlidingWindow, FLKFSAnalyzerResults& OutResult)
 	{
 		check(NumAnalysisWindows > 0);
@@ -407,6 +425,14 @@ namespace Audio
 		return 0;
 	}
 
+	void FLKFSAnalyzerResults::Reset()
+	{
+		for (TPair<int32, TArray<FLKFSResult>>& Pair : ChannelResults)
+		{
+			Pair.Value.Reset();
+		}
+	}
+
 	void FLKFSAnalyzerResults::Add(FLKFSResult InDatum)
 	{
 		TArray<FLKFSResult>& ChannelData = ChannelResults.FindOrAdd(InDatum.Channel);
@@ -431,6 +457,12 @@ namespace Audio
 	//----------------------------------------------------------------------------------------
 	// FLoudnessRange
 	//----------------------------------------------------------------------------------------
+	void FLKFSAnalyzer::FLoudnessRange::Reset()
+	{
+		ShortTermHistorySize = 0;
+		ShortTermWriteIndex = 0;
+	}
+
 	void FLKFSAnalyzer::FLoudnessRange::AddShortTermEnergyMeasurement(float InShortTermEnergy)
 	{
 		ShortTermEnergyHistory[ShortTermWriteIndex++] = InShortTermEnergy;

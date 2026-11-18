@@ -92,6 +92,9 @@ namespace Audio
 		/** The number of individual channels available in the result. */
 		UE_API int32 GetNumChannels() const;
 
+		/** Empty every channel's results, keeping their allocations (and channel entries) so the object can be reused on the audio render thread. */
+		UE_API void Reset();
+
 		/** Add to the result. */
 		UE_API void Add(FLKFSResult InResults);
 
@@ -128,6 +131,15 @@ namespace Audio
 		/** Analyze audio to obtain LKFS values (see FLKFSAnalyzerResults and FLKFSResult for more details) */
 		UE_API void Analyze(TArrayView<const float> InAudio, FLKFSAnalyzerResults& OutLKFSResults);
 
+		/** Discard all analyzed audio and history, as if newly constructed, without allocating. */
+		UE_API void Reset();
+
+		/** Sets each interleaved channel's BS.1770 weight, for audio not in the mixer's channel order. See FMultichannelLoudnessAnalyzer::SetChannelWeights. */
+		void SetChannelWeights(TConstArrayView<float> InChannelWeights) { LoudnessAnalyzer.SetChannelWeights(InChannelWeights); }
+
+		/** Audio frames between consecutive results: AnalysisPeriod rounded to fit the analysis windows. */
+		int32 GetNumFramesPerResult() const { return NumAnalysisHopWindows * NumSlidingWindowHopFrames; }
+
 	private:
 		/**
 		 * Holds aggregated loudness statistics calculated over a history of energy measurements.
@@ -156,6 +168,7 @@ namespace Audio
 			}
 
 			void AddShortTermEnergyMeasurement(float InShortTermEnergy);
+			void Reset();
 
 			TOptional<FFloatInterval> CalculateLoudnessRange() const;
 

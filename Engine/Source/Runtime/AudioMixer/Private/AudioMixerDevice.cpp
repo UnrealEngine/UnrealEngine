@@ -16,6 +16,8 @@
 #include "AudioMixerSourceVoice.h"
 #include "AudioMixerDiagnosticState.h"
 #include "AudioOutputWatchdog.h"
+#include "DSP/AudioChannelUtils.h"
+#include "LoudnessMonitor.h"
 #include "AudioPluginUtilities.h"
 #include "AudioMixerCVars.h"
 #include "AudioMixerEffectsManager.h"
@@ -585,6 +587,13 @@ namespace Audio
 			StaleWatchdog->DetachForLeak();
 		}
 #endif // UE_AUDIO_ENABLE_ANALYTICS
+
+		// Same hazard as the watchdog: a still-live render thread may touch the monitor, so detach and leak it rather than delete.
+		if (FLoudnessMonitor* StaleMonitor = LoudnessMonitor.exchange(nullptr, std::memory_order_acq_rel))
+		{
+			ensureMsgf(false, TEXT("LoudnessMonitor still set in ~FMixerDevice (TeardownHardware skipped); leaking it detached"));
+			StaleMonitor->DetachForLeak();
+		}
 
 		if (AudioMixerPlatform != nullptr)
 		{
@@ -1370,6 +1379,8 @@ namespace Audio
 				}
 #endif // UE_AUDIO_ENABLE_ANALYTICS
 
+				UpdateLoudnessMonitorChannelTypes();
+
 				// Start streaming audio
 				const bool bStreamStarted = AudioMixerPlatform->StartAudioStream();
 #if UE_AUDIO_ENABLE_ANALYTICS
@@ -1379,6 +1390,8 @@ namespace Audio
 					DestroyOutputWatchdog();
 				}
 #endif // UE_AUDIO_ENABLE_ANALYTICS
+				// Never before the stream starts: a failed start can leave the render thread running (WASAPI starts it before the device).
+				bCanCreateLoudnessMonitor.store(bStreamStarted && !AudioMixerPlatform->IsNonRealtime(), std::memory_order_release);
 				return bStreamStarted;
 			}
 		}
@@ -1418,6 +1431,55 @@ namespace Audio
 	}
 #endif // UE_AUDIO_ENABLE_ANALYTICS
 
+	FLoudnessMonitor* FMixerDevice::GetOrCreateLoudnessMonitor()
+	{
+		check(IsInGameThread());
+
+		// Returns no monitor while disabled, so nothing new registers a tap or opens a segment. One created before stays, inert.
+		if (!FLoudnessMonitor::IsEnabled())
+		{
+			return nullptr;
+		}
+
+		FLoudnessMonitor* Monitor = LoudnessMonitor.load(std::memory_order_acquire);
+		if (Monitor || !CanCreateLoudnessMonitor())
+		{
+			return Monitor;
+		}
+
+		LLM_SCOPE_BYTAG(Audio_LoudnessMonitor);
+		FScopeLock Lock(&LoudnessMonitorLock);
+		// The render rate, not the device's: the platform may resample after the mixer renders.
+		Monitor = new FLoudnessMonitor(LoudnessMonitorChannelTypes, static_cast<float>(OpenStreamParams.SampleRate));
+		// The render thread may already be running; release-store pairs with the acquire-load in OnProcessAudioStream.
+		LoudnessMonitor.store(Monitor, std::memory_order_release);
+		return Monitor;
+	}
+
+	void FMixerDevice::UpdateLoudnessMonitorChannelTypes()
+	{
+		FScopeLock Lock(&LoudnessMonitorLock);
+		LoudnessMonitorChannelTypes = PlatformInfo.OutputChannelArray;
+		if (LoudnessMonitorChannelTypes.Num() != PlatformInfo.NumChannels)
+		{
+			LoudnessMonitorChannelTypes.SetNum(PlatformInfo.NumChannels);
+			for (int32 ChannelIndex = 0; ChannelIndex < LoudnessMonitorChannelTypes.Num(); ++ChannelIndex)
+			{
+				ChannelUtils::GetChannelTypeAtIndex(ChannelIndex, LoudnessMonitorChannelTypes[ChannelIndex]);
+			}
+		}
+
+		if (FLoudnessMonitor* Monitor = LoudnessMonitor.load(std::memory_order_acquire))
+		{
+			Monitor->OnDeviceSwap(LoudnessMonitorChannelTypes);
+		}
+	}
+
+	void FMixerDevice::DestroyLoudnessMonitor()
+	{
+		delete LoudnessMonitor.exchange(nullptr, std::memory_order_acq_rel);
+	}
+
 	void FMixerDevice::TeardownHardware()
 	{
 		ensure(IsInGameThread());
@@ -1449,12 +1511,16 @@ namespace Audio
 			SourceManager->Update();
 
 			AudioMixerPlatform->UnregisterDeviceChangedListener();
+			bCanCreateLoudnessMonitor.store(false, std::memory_order_release);
 			AudioMixerPlatform->StopAudioStream();
 
 #if UE_AUDIO_ENABLE_ANALYTICS
 			// Must stay after StopAudioStream: it joins the render thread, so DestroyOutputWatchdog's delete can't race a render callback.
 			DestroyOutputWatchdog();
 #endif // UE_AUDIO_ENABLE_ANALYTICS
+
+			// Must stay after StopAudioStream for the same reason as DestroyOutputWatchdog.
+			DestroyLoudnessMonitor();
 
 			AudioMixerPlatform->CloseAudioStream();
 			AudioMixerPlatform->TeardownHardware();
@@ -1527,6 +1593,7 @@ namespace Audio
 
 			// Initialize some data that depends on speaker configuration, etc.
 			InitializeChannelAzimuthMap(PlatformInfo.NumChannels);
+			UpdateLoudnessMonitorChannelTypes();
 
 			// Update the channel device count in case it changed
 			SourceManager->UpdateDeviceChannelCount(PlatformInfo.NumChannels);
@@ -1824,6 +1891,11 @@ namespace Audio
 			Watchdog->OnRenderExit(MakeArrayView(Output.GetData(), Output.Num()));
 		}
 #endif // UE_AUDIO_ENABLE_ANALYTICS
+
+		if (FLoudnessMonitor* Monitor = LoudnessMonitor.load(std::memory_order_acquire))
+		{
+			Monitor->OnRenderExit(MakeArrayView(Output.GetData(), Output.Num()), GetNumDeviceChannels(), AudioMixerPlatform->IsUsingNullDevice());
+		}
 
 		return true;
 	}
