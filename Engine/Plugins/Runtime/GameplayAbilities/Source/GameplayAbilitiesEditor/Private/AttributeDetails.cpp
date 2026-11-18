@@ -622,7 +622,7 @@ void FScalableFloatDetails::OnRowNameChanged()
 void FScalableFloatDetails::RefreshSourceData()
 {
 	// Set the default value to 1.0 when using a curve source, so the value in the table is used directly. Only do this if the value is currently 0 (default)
-	// Set it back to 0 when setting back. Only do this if the value is currently 1 to go back to the default.
+	// Revert to the property's default when clearing. Only do this if the value is currently 1 (the value we injected).
 
 	UObject* CurveTable = GetCurveTable();
 	FDataRegistryType RegistryType = GetRegistryType();
@@ -640,9 +640,9 @@ void FScalableFloatDetails::RefreshSourceData()
 	}
 	else
 	{
-		if (Value == 1.f || ValueResult == FPropertyAccess::MultipleValues)
+		if (ValueResult == FPropertyAccess::Success && Value == 1.f && ValueProperty->DiffersFromDefault())
 		{
-			ValueProperty->SetValue(0.f);
+			ValueProperty->ResetToDefault();
 		}
 	}
 
