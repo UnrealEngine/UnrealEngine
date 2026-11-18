@@ -215,6 +215,14 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: 600
 	},
 
+	// Comma-separated p4 users that submit changes and then reassign them to the real owner
+	waitForOwnerChangeUsers: {
+		match: /^-waitForOwnerChangeUsers=(.*)$/,
+		env: 'ROBO_WAIT_FOR_OWNER_CHANGE_USERS',
+		parse: (str: string) => str.split(',').map(user => user.trim().toLowerCase()).filter(user => user),
+		dflt: []
+	},
+
 	runningFunctionalTests: {
 		match: /^(-runningFunctionalTests)$/,
 		parse: str => str === "false" ? false : true,

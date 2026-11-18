@@ -9,7 +9,7 @@ import { Mailer, MailParams, Recipients } from '../common/mailer';
 import { Change, ConflictedResolveNFile, DescribeResult, EdgeServer, ExclusiveFileDetails, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
 import { IPCControls, NodeBotInterface, QueuedChange, ReconsiderArgs } from './bot-interfaces';
 import { ApprovalOptions, BotConfig, EdgeOptions, NodeOptions } from './branchdefs'
-import { BlockagePauseInfo, BranchStatus, commitErrorOf, computeBlockageOps, FailureKind, publicQueuedChange } from './status-types';
+import { BlockagePauseInfo, BranchStatus, commitErrorOf, computeBlockageOps, FailureKind, OwnerChangeHold, publicQueuedChange } from './status-types';
 import { AlreadyIntegrated, Blockage, Branch, BranchArg, BranchGraphInterface, ChangeInfo, EditableBranch, EndIntegratingToGateEvent, Failure } from './branch-interfaces';
 import { GetStompVerificationResult, MergeConflictAdditionalInformation, MergeAction, OperationResult, PendingChange, ShelfSubmitResult }  from './branch-interfaces';
 import { resolveBranchArg, ResolveResultAdditionalInfo, StompedRevision, StompVerification, StompVerificationFile, UnlockVerification }  from './branch-interfaces';
@@ -109,6 +109,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	private skipTickCounter = 0
 	private deferredCl: number | null = null
 	private deferredSince: Date | null = null
+	// Lowest CL held this tick, and the hold shown in status (see waitsForOwnerChange)
+	private ownerChangeHoldThisTick: Change | null = null
+	private ownerChangeHold: OwnerChangeHold | null = null
 
 	// Catch-up scanning. null = healthy (single open-ended `p4 changes` per tick).
 	// Set to a CL window when an open-ended query trips P4 maxscanrows; one chunked
@@ -183,6 +186,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (typeof settingsDeferredCl === 'number' && typeof settingsDeferredSince === 'number') {
 			this.deferredCl = settingsDeferredCl
 			this.deferredSince = new Date(settingsDeferredSince)
+		}
+
+		const settingsOwnerChangeHold = this.settings.get('ownerChangeHold')
+		if (settingsOwnerChangeHold && typeof settingsOwnerChangeHold.cl === 'number' && typeof settingsOwnerChangeHold.since === 'number') {
+			this.ownerChangeHold = settingsOwnerChangeHold
 		}
 		
 		this.conflicts = new Conflicts(branchDef.upperName, eventTriggers, this.settings, externalUrl, this.branchGraph.config.reportToBuildHealth, this.nodeBotLogger)
@@ -513,6 +521,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				// max gap of 5 minutes
 				this.skipTickCounter = Math.min(this.ticksSinceLastNewP4Commit - 3, 9)
 			}
+			this.updateOwnerChangeHold(null)
 		}
 		else {
 			this.ticksSinceLastNewP4Commit = 0
@@ -527,8 +536,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			else {
 				// make sure the list is sorted in ascending order
 				changes.sort((a, b) => a.change - b.change)
+				this.ownerChangeHoldThisTick = null
 				// allSettled: a failure must not end the tick while other groups still hold edge client locks
 				await runAsCoreOp('merge', () => allSettledOrThrow(Array.from(availableEdgesAtCL.entries()).map(async ([minCL,edgesAtCL]) => this._processListOfChanges(edgesAtCL, minCL, changes))));
+				this.updateOwnerChangeHold(this.ownerChangeHoldThisTick)
 			}
 		}
 		this.sendNagNotifications()
@@ -659,6 +670,21 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			)
 			this.nodeBotLogger.warn(`${this.fullName} - Reconsider request for CL ${fromQueue.cl} rejected: populate`)
 			return { error: `CL ${fromQueue.cl} is a populate, which can't be reconsidered`, notified: true }
+		}
+
+		// A shelf submits nothing, so it doesn't need to wait
+		const shelfOnly = (fromQueue.additionalFlags || []).includes('createashelf')
+		if (!shelfOnly && NodeBot.waitsForOwnerChange(change)) {
+			await this.sendErrorNotificationToUser(
+				fromQueue.who,
+				fromQueue.cl,
+				`Reconsider Request Rejected -- Owner Not Yet Changed`,
+				`Reconsider request for CL ${fromQueue.cl} on ${this.fullName} was rejected: it is still owned by ${change.user}, ` +
+				`which hands its changes over to their real owner after submitting.\n\n` +
+				`RoboMerge will process it as usual once the owner has changed.`
+			)
+			this.nodeBotLogger.warn(`${this.fullName} - Reconsider request for CL ${fromQueue.cl} rejected: still owned by ${change.user}`)
+			return { error: `CL ${fromQueue.cl} is still owned by ${change.user}, waiting for its owner to change`, notified: true }
 		}
 
 		// Check if the change exceeds the maximum file limit for reconsider requests
@@ -872,6 +898,32 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	private persistDeferralState() {
 		this.settings.set('deferredCl', this.deferredCl)
 		this.settings.set('deferredSince', this.deferredSince ? this.deferredSince.getTime() : null)
+	}
+
+	// Accounts that submit and then reassign their changes to the real owner
+	private static waitsForOwnerChange(change: Change) {
+		return RoboArgs.waitForOwnerChangeUsers.includes(change.user.toLowerCase())
+	}
+
+	// Called once per tick: after the merge pass with the lowest CL it held, or with null when there
+	// were no new changes. Keeps the start time while the same CL stays held. Holding nothing only
+	// clears the hold once the node is past it (a yield may stop short).
+	private updateOwnerChangeHold(held: Change | null) {
+		if (held) {
+			if (this.ownerChangeHold?.cl === held.change) {
+				return
+			}
+			this.nodeBotLogger.info(`Holding CL ${held.change} until ${held.user} changes its owner`)
+			this.setOwnerChangeHold({ cl: held.change, user: held.user, since: Date.now() })
+		}
+		else if (this.ownerChangeHold && this.lastCl >= this.ownerChangeHold.cl) {
+			this.setOwnerChangeHold(null)
+		}
+	}
+
+	private setOwnerChangeHold(hold: OwnerChangeHold | null) {
+		this.ownerChangeHold = hold
+		this.settings.set('ownerChangeHold', hold)
 	}
 
 	// callerReportsDuplicate: the caller tells the requester about a duplicate itself, so no DM
@@ -2274,6 +2326,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 		}
 
+		// Same threshold as a deferral: a hold of a tick or two is the account doing its reassign
+		if (this.ownerChangeHold && Date.now() - this.ownerChangeHold.since > 2 * this.branchGraph.config.checkIntervalSecs * 1000) {
+			status.owner_change_hold = this.ownerChangeHold
+		}
+
 		status.conflicts = [] as any[]
 		await this.conflicts.applyStatus(status.conflicts, this.slackMessages, targetBranchName => {
 			const targetBranch = this._getBranch(targetBranchName)
@@ -2670,6 +2727,17 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					this.nodeBotLogger.info(`Delaying processing of ${change.change} to give swarm time to change owner.  Now: ${Math.floor(Date.now() / 1000)} Change time: ${change.time}`)
 					return
 				}
+			}
+
+			if (NodeBot.waitsForOwnerChange(change)) {
+				if (!this.ownerChangeHoldThisTick || change.change < this.ownerChangeHoldThisTick.change) {
+					this.ownerChangeHoldThisTick = change
+				}
+				return
+			}
+			// Its owner has changed: clear now, as the merge may block or defer short of lastCl
+			if (change.change === this.ownerChangeHold?.cl) {
+				this.setOwnerChangeHold(null)
 			}
 
 			GraphBot.checkCrashRequest(this.graphBotName)

@@ -131,6 +131,13 @@ export class Perforce {
 		return this.exec(['-c', client, 'change', '-f'], {stdin: filled})
 	}
 
+	// Reassign a submitted CL to another user (p4 change -f, as the admin user)
+	async reassignChange(cl: number, user: string) {
+		const spec = await this.exec(['change', '-o', cl.toString()])
+		const client = spec.match(/^Client:\t(\S+)/m)![1]
+		return this.exec(['-c', client, 'change', '-f'], {stdin: spec.replace(/^User:\t\S+/m, `User:\t${user}`)})
+	}
+
 	// promote: shelve on an edge server and copy the shelf to the commit server (p4 shelve -p)
 	shelve(user: string, workspace: string, cl: number, promote = false) {
 		return this.exec(['-u', user, '-c', workspace, 'shelve', ...(promote ? ['-p'] : []), '-c', cl.toString()])

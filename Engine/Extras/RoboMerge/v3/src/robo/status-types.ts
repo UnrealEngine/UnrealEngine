@@ -236,6 +236,15 @@ export type NodeStatusFields = BotStatusFields & {
 	serverID: string
 
 	tick_count: number
+
+	owner_change_hold?: OwnerChangeHold
+}
+
+// A CL by a waitForOwnerChangeUsers account the node is waiting on; since is ms since epoch
+export interface OwnerChangeHold {
+	cl: number
+	user: string
+	since: number
 }
 
 // only includes stuff directly used by web code

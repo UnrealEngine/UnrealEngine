@@ -31,7 +31,7 @@ const MAX_CONFLICTS_TEXT = 10000
 
 const NODE_KEYS = ['bot', 'display_name', 'last_cl', 'headCL', 'serverID', 'swarmURL',
 	'is_active', 'is_available', 'is_blocked', 'is_paused', 'status_msg', 'status_since',
-	'lastBlockage', 'retry_cl', 'deferred_cl', 'deferred_visible', 'queue', 'tick_count']
+	'lastBlockage', 'retry_cl', 'deferred_cl', 'deferred_visible', 'owner_change_hold', 'queue', 'tick_count']
 
 const EDGE_KEYS = ['name', 'display_name', 'target', 'targetStream', 'rootPath', 'last_cl', 'headCL',
 	'serverID', 'swarmURL', 'is_active', 'is_available', 'is_blocked', 'is_paused', 'status_msg',

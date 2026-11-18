@@ -1357,6 +1357,20 @@ function createPauseDivs(data, conflict) {
 		divs.push($('<div class="info-block deferred">').append(deferP))
 	}
 
+	if (data.owner_change_hold) {
+		const hold = data.owner_change_hold
+		const since = new Date(hold.since).toLocaleString(undefined, {dateStyle: 'short', timeStyle: 'medium', hour12: false})
+		const holdP = $('<p>')
+			.append($('<h6>')
+				.append(document.createTextNode('Waiting on CL '))
+				.append($(makeClMenuButton(hold.cl, data.swarmURL))))
+			.append(document.createTextNode(`CL ${hold.cl} is owned by ${hold.user}, which hands its changes over to their real owner after submitting. ` +
+				`This bot is waiting for the owner to change before proceeding.`))
+			.append($('<br>'))
+			.append(document.createTextNode(`Waiting since ${since}.`))
+		divs.push($('<div class="info-block deferred">').append(holdP))
+	}
+
 	// Display blockage data if applicable
 	if (data.is_blocked) {
 		const changelist = conflict && conflict.cl ? conflict.cl :
@@ -1465,7 +1479,7 @@ function postRenderNameCell_Node(nameCell, nodeData, includeCollapseControls, co
 	}
 
 	// Append Pause Info
-	if (!nodeData.is_available || nodeData.deferred_visible) {
+	if (!nodeData.is_available || nodeData.deferred_visible || nodeData.owner_change_hold) {
 		nameCell.append(createPauseDivs(nodeData, conflict))
 	}
 
@@ -1524,9 +1538,12 @@ function preRenderStatusCell_Edge(nodeData, edgeData) {
 	else if (!edgeData.is_paused) {
 		// If we're not paused, but the node is paused or blocked, display a message informing users
 		// that we'll not be receiving any work.
-		if (nodeData.is_paused || nodeData.is_blocked || nodeData.retry_cl || nodeData.deferred_visible) {
-			const nodeLabel = nodeData.is_paused ? 'PAUSED' : (nodeData.deferred_visible && !nodeData.is_blocked) ? 'DEFERRED' : 'BLOCKED'
-			const nodeColor = (nodeData.deferred_visible && !nodeData.is_blocked && !nodeData.is_paused) ? 'var(--rm-status-deferred)' : 'var(--rm-status-retrying)'
+		// Edges already past the held CL keep merging
+		const heldHere = nodeData.owner_change_hold && edgeData.last_cl < nodeData.owner_change_hold.cl
+		if (nodeData.is_paused || nodeData.is_blocked || nodeData.retry_cl || nodeData.deferred_visible || heldHere) {
+			const waiting = !nodeData.is_blocked && (nodeData.deferred_visible || heldHere)
+			const nodeLabel = nodeData.is_paused ? 'PAUSED' : waiting ? (nodeData.deferred_visible ? 'DEFERRED' : 'WAITING') : 'BLOCKED'
+			const nodeColor = (waiting && !nodeData.is_paused) ? 'var(--rm-status-deferred)' : 'var(--rm-status-retrying)'
 			$('<div>')
 				.text('NODE ' + nodeLabel)
 				.addClass('important-status')
@@ -1613,6 +1630,10 @@ function renderStatusCell_Common(statusCell, data) {
 	// If the node is currently processing (active) display as such
 	if (data.deferred_visible) {
 		text = 'DEFERRED'
+		color = 'var(--rm-status-deferred)'
+	}
+	else if (data.owner_change_hold && !data.is_blocked) {
+		text = 'WAITING'
 		color = 'var(--rm-status-deferred)'
 	}
 	else if (data.retry_cl) {

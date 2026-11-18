@@ -97,6 +97,11 @@ export class RoboArgs {
 		return this.effective('autoUnlockMaxFiles', this._args.autoUnlockMaxFiles)
 	}
 
+	// Lower-case p4 users whose changes are held until their owner is changed
+	static get waitForOwnerChangeUsers(): string[] {
+		return this._args.waitForOwnerChangeUsers
+	}
+
 	// Extra merge tags, as JSON. Tolerates being read before Init: the source-tag table is
 	// built on first use, which for a unit test is before any args exist.
 	static get sourceTags(): string {
