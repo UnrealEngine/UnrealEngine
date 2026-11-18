@@ -62,6 +62,9 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Math/Bounds.h"
+#include "Containers/BitArray.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Rendering/SkeletalMeshLODImporterData.h"
 
 #include "LandscapeProxy.h"
 #include "Landscape.h"
@@ -154,12 +157,19 @@ struct FWingedEdge
 		return (VertexA == InOtherEdge.VertexA && VertexB == InOtherEdge.VertexB) ||
 			   (VertexB == InOtherEdge.VertexA && VertexA == InOtherEdge.VertexB);
 	}
+
+	/** Returns a key identifying the edge between two vertices, independent of the order of the vertices. */
+	[[nodiscard]] static uint64 MakeKey(uint32 InVertexA, uint32 InVertexB)
+	{
+		return (static_cast<uint64>(FMath::Min(InVertexA, InVertexB)) << 32) | static_cast<uint64>(FMath::Max(InVertexA, InVertexB));
+	}
 		
 	[[nodiscard]] uint32 GetTypeHash() const
 	{
-		// The hash function needs to be symmetric for each vertex. We should assume that VertexA != VertexB.
-		// Also do some bit spreading in case the container wants higher, rather than lower bits.
-		return (VertexA ^ VertexB) * 0x85ebca6b;
+		// The hash function needs to be symmetric for each vertex, so hash the vertex pair in a canonical order.
+		// Hashing the XOR of the two indices collides heavily, since neighboring vertices tend to have nearby indices,
+		// which degrades hashed containers of edges to linear searches.
+		return ::GetTypeHash(MakeKey(VertexA, VertexB));
 	}
 };
 			
@@ -168,6 +178,76 @@ static uint32 GetTypeHash(const FWingedEdge& InEdge)
 	return InEdge.GetTypeHash();
 };
 
+}
+
+namespace MeshUtilitiesLocals
+{
+struct FEdgePolygonInfo
+{
+	int32 PolygonId = INDEX_NONE;
+	int32 FaceCount = 0;
+	bool bHasMixedPolygons = false;
+};
+
+/**
+ * Computes, for each face corner, whether the edge from that corner to the next one is a polygon edge that should be
+ * shown in the polygon wireframe, as opposed to an edge internal to the triangulation of a polygon. The result holds
+ * three bits per face, in face order.
+ */
+void ComputePolygonEdgeVisibility(
+	const TArray<SkeletalMeshImportData::FMeshFace>& InFaces,
+	const TArray<SkeletalMeshImportData::FMeshWedge>& InWedges,
+	TBitArray<>& OutEdgeVisibility)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputePolygonEdgeVisibility);
+
+	TMap<uint64, FEdgePolygonInfo> EdgeInfoMap;
+	// Each edge of a closed manifold mesh is shared by two faces.
+	EdgeInfoMap.Reserve(InFaces.Num() * 3 / 2);
+
+	for (const SkeletalMeshImportData::FMeshFace& Face : InFaces)
+	{
+		for (int32 CornerIndex = 0; CornerIndex < 3; CornerIndex++)
+		{
+			const uint32 PointIndexA = InWedges[Face.iWedge[CornerIndex]].iVertex;
+			const uint32 PointIndexB = InWedges[Face.iWedge[(CornerIndex + 1) % 3]].iVertex;
+			if (PointIndexA != PointIndexB)
+			{
+				FEdgePolygonInfo& EdgeInfo = EdgeInfoMap.FindOrAdd(FWingedEdge::MakeKey(PointIndexA, PointIndexB));
+				if (EdgeInfo.FaceCount == 0)
+				{
+					EdgeInfo.PolygonId = Face.PolygonId;
+				}
+				else if (EdgeInfo.PolygonId != Face.PolygonId)
+				{
+					EdgeInfo.bHasMixedPolygons = true;
+				}
+				EdgeInfo.FaceCount++;
+			}
+		}
+	}
+
+	OutEdgeVisibility.Reset();
+	OutEdgeVisibility.Reserve(InFaces.Num() * 3);
+
+	for (const SkeletalMeshImportData::FMeshFace& Face : InFaces)
+	{
+		for (int32 CornerIndex = 0; CornerIndex < 3; CornerIndex++)
+		{
+			const uint32 PointIndexA = InWedges[Face.iWedge[CornerIndex]].iVertex;
+			const uint32 PointIndexB = InWedges[Face.iWedge[(CornerIndex + 1) % 3]].iVertex;
+
+			bool bIsVisibleEdge = false;
+			if (PointIndexA != PointIndexB)
+			{
+				// An edge is visible if it's a boundary edge, or if it separates faces from different polygons.
+				const FEdgePolygonInfo& EdgeInfo = EdgeInfoMap.FindChecked(FWingedEdge::MakeKey(PointIndexA, PointIndexB));
+				bIsVisibleEdge = EdgeInfo.FaceCount == 1 || EdgeInfo.bHasMixedPolygons;
+			}
+			OutEdgeVisibility.Add(bIsVisibleEdge);
+		}
+	}
+}
 }
 
 
@@ -897,6 +977,7 @@ void FMeshUtilities::BuildSkeletalModelFromChunks(
 			// This is done before the cache reordering of the index buffer, so that we can subsequently
 			// remap the referenced vertices once they have been reordered based on the index buffer's
 			// optimized layout.
+			TRACE_CPUPROFILER_EVENT_SCOPE(BuildSkeletalModelFromChunks_GatherWireframeEdges);
 			WireframeEdges.Reserve(EdgeVisibilityMap.Num());
 			for (int32 Index = 0; Index < EdgeVisibilityMap.Num(); Index += 3)
 			{
@@ -4151,68 +4232,7 @@ public:
 		
 		if (BuildData.BuildOptions.bKeepPolygons)
 		{
-			TMultiMap<FWingedEdge, const SkeletalMeshImportData::FMeshFace*> EdgeToFacesMap;
-			
-			EdgeVisibilityMap.Reserve(BuildData.Faces.Num() * 3);
-			EdgeToFacesMap.Reserve(BuildData.Faces.Num() * 3);
-			
-			for (int32 FaceIndex = 0; FaceIndex < BuildData.Faces.Num(); FaceIndex++)
-			{
-				const SkeletalMeshImportData::FMeshFace& Face = BuildData.Faces[FaceIndex];
-				
-				for (int32 CornerIndex = 0; CornerIndex < 3; CornerIndex++)
-				{
-					const uint32 WedgeIndexA = Face.iWedge[CornerIndex];
-					const uint32 WedgeIndexB = Face.iWedge[(CornerIndex + 1) % 3];
-					const uint32 PointIndexA = BuildData.Wedges[WedgeIndexA].iVertex;
-					const uint32 PointIndexB = BuildData.Wedges[WedgeIndexB].iVertex;
-					if (PointIndexA != PointIndexB)
-					{
-						EdgeToFacesMap.Add(FWingedEdge{.VertexA = PointIndexA, .VertexB = PointIndexB}, &Face);
-					}
-				}
-			}
-			
-			TArray<const SkeletalMeshImportData::FMeshFace*> FoundFaces;
-			for (int32 FaceIndex = 0; FaceIndex < BuildData.Faces.Num(); FaceIndex++)
-			{
-				const SkeletalMeshImportData::FMeshFace& Face = BuildData.Faces[FaceIndex];
-				
-				for (int32 CornerIndex = 0; CornerIndex < 3; CornerIndex++)
-				{
-					const uint32 WedgeIndexA = Face.iWedge[CornerIndex];
-					const uint32 WedgeIndexB = Face.iWedge[(CornerIndex + 1) % 3];
-					const uint32 PointIndexA = BuildData.Wedges[WedgeIndexA].iVertex;
-					const uint32 PointIndexB = BuildData.Wedges[WedgeIndexB].iVertex;
-					
-					bool bIsVisibleEdge = false;
-					if (PointIndexA != PointIndexB)
-					{
-						FoundFaces.Reset();
-						EdgeToFacesMap.MultiFind(FWingedEdge{.VertexA = PointIndexA, .VertexB = PointIndexB}, FoundFaces);
-						
-						check(!FoundFaces.IsEmpty());
-						
-						if (FoundFaces.Num() == 1)
-						{
-							// If the edge is unique to this face, then it's a boundary edge regardless of polygon association.
-							check(FoundFaces[0] == &Face);
-							bIsVisibleEdge = true;
-						}
-						else
-						{
-							for (const SkeletalMeshImportData::FMeshFace* FacePtr: FoundFaces)
-							{
-								if (FacePtr->PolygonId != Face.PolygonId)
-								{
-									bIsVisibleEdge = true;
-								}
-							}
-						}
-					}
-					EdgeVisibilityMap.Add(bIsVisibleEdge);
-				}
-			}
+			MeshUtilitiesLocals::ComputePolygonEdgeVisibility(BuildData.Faces, BuildData.Wedges, EdgeVisibilityMap);
 		}
 
 		check(BuildData.Wedges.Num() == WedgeInfluenceIndices.Num());

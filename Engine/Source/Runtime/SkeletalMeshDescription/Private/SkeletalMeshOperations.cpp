@@ -1080,6 +1080,53 @@ bool FSkeletalMeshOperations::GetUnposedMeshInPlace(FMeshDescription& InOutTarge
 	return true;
 }
 
+namespace SkeletalMeshOperationsLocals
+{
+	/**
+	 * Restores hard edges from smoothing masks indexed by FTriangleID. Unlike static meshes, which keep the translator's edge hardness as-is,
+	 * the skeletal import deliberately round-trips hard edges through smoothing masks (ConvertHardEdgesToSmoothMasks, then
+	 * FixVertexInstanceStructure, which rebuilds the mesh without edge hardness) to match the legacy FSkeletalMeshImportData::GetMeshDescription
+	 * behavior. Both of those produce per-triangle masks, whereas FStaticMeshOperations::ConvertSmoothGroupToHardEdges reads them per FPolygonID,
+	 * which is only correct when every polygon is a single triangle with a matching ID (not the case once the mesh is polygonized).
+	 */
+	void ConvertTriangleSmoothMasksToHardEdges(const TArray<uint32>& InTriangleSmoothMasks, FMeshDescription& InOutMeshDescription)
+	{
+		TEdgeAttributesRef<bool> EdgeHardnesses = InOutMeshDescription.EdgeAttributes().GetAttributesRef<bool>(MeshAttribute::Edge::IsHard);
+		for (const FEdgeID EdgeID : InOutMeshDescription.Edges().GetElementIDs())
+		{
+			if (EdgeHardnesses[EdgeID])
+			{
+				continue;
+			}
+
+			const TArrayView<const FTriangleID> EdgeTriangleIDs = InOutMeshDescription.GetEdgeConnectedTriangleIDs(EdgeID);
+			for (int32 IndexA = 0; IndexA < EdgeTriangleIDs.Num() && !EdgeHardnesses[EdgeID]; ++IndexA)
+			{
+				const int32 TriangleIndexA = EdgeTriangleIDs[IndexA].GetValue();
+				if (!ensure(InTriangleSmoothMasks.IsValidIndex(TriangleIndexA)))
+				{
+					continue;
+				}
+
+				for (int32 IndexB = IndexA + 1; IndexB < EdgeTriangleIDs.Num(); ++IndexB)
+				{
+					const int32 TriangleIndexB = EdgeTriangleIDs[IndexB].GetValue();
+					if (!ensure(InTriangleSmoothMasks.IsValidIndex(TriangleIndexB)))
+					{
+						continue;
+					}
+
+					if ((InTriangleSmoothMasks[TriangleIndexA] & InTriangleSmoothMasks[TriangleIndexB]) == 0)
+					{
+						EdgeHardnesses[EdgeID] = true;
+						break;
+					}
+				}
+			}
+		}
+	}
+}
+
 void FSkeletalMeshOperations::ConvertHardEdgesToSmoothMasks(
 	const FMeshDescription& InMeshDescription,
 	TArray<uint32>& OutSmoothMasks
@@ -1396,7 +1443,7 @@ void FSkeletalMeshOperations::ValidateFixComputeMeshDescriptionData(FMeshDescrip
 	{
 		//TArray<uint32> FaceSmoothingMasks;
 		//ConvertHardEdgesToSmoothMasks(MeshDescription, FaceSmoothingMasks);
-		FSkeletalMeshOperations::ConvertSmoothGroupToHardEdges(FaceSmoothingMasks, MeshDescription);
+		SkeletalMeshOperationsLocals::ConvertTriangleSmoothMasksToHardEdges(FaceSmoothingMasks, MeshDescription);
 
 		// Check if we have any broken data, including UVs and normals/tangents.
 		FSkeletalMeshOperations::ValidateAndFixData(MeshDescription, SkeletalMeshPath);
