@@ -9,6 +9,7 @@
 #include "EntityEditorStyle.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Misc/PackageName.h"
+#include "Prefabs/EntityPrefabEditorMode.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "ContentBrowserMenuContexts.h"
 #include "SceneGraphEditorUtil.h"
@@ -114,8 +115,21 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_EntityPrefab::GetAssetCateg
 	return Categories;
 }
 
+TArray<FAssetData> UAssetDefinition_EntityPrefab::PrepareToActivateAssets(const FAssetActivateArgs& ActivateArgs) const
+{
+	// The Content Browser asks here before it loads or opens anything, so Cancel never reaches the asset editor subsystem.
+	return UEntityPrefabEditorMode::PromptExitForAssetEditor(ActivateArgs.Assets) ? Super::PrepareToActivateAssets(ActivateArgs) : TArray<FAssetData>();
+}
+
 EAssetCommandResult UAssetDefinition_EntityPrefab::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
+	// Catch-all for callers that open through the asset editor subsystem directly. Must run before the assets are resolved to objects,
+	// since closing in-place editing may reload their packages to discard changes.
+	if (!UEntityPrefabEditorMode::PromptExitForAssetEditor(OpenArgs.Assets))
+	{
+		return EAssetCommandResult::Handled;
+	}
+
 	// Let specific IClassTypeActions customizations claim the asset before falling back to the default EntityPrefab behavior
 	TArray<FAssetData> UnhandledAssets;
 	OpenAssetsWithClassTypeActions(OpenArgs, UnhandledAssets);

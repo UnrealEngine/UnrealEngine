@@ -2,7 +2,9 @@
 
 #include "Prefabs/EntityPrefabEditorMode.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/Contains.h"
+#include "AssetRegistry/AssetData.h"
 #include "Containers/VersePath.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/Scope/EditorDataScope.h"
@@ -111,6 +113,13 @@ namespace EntityPrefabEditorModeLocals
 		}
 
 		return SelectedEntity;
+	}
+
+	UEntityPrefabEditorMode* FindLevelEditorMode()
+	{
+		const FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
+		TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule ? LevelEditorModule->GetLevelEditorInstance().Pin() : nullptr;
+		return LevelEditor ? Cast<UEntityPrefabEditorMode>(LevelEditor->GetEditorModeManager().GetActiveScriptableMode(UEntityPrefabEditorMode::EM_EntityPrefabEditorModeId)) : nullptr;
 	}
 }
 
@@ -378,19 +387,7 @@ TOptional<UEntityPrefabEditorMode::FSearchResult> UEntityPrefabEditorMode::FindP
 
 bool UEntityPrefabEditorMode::IsValidEditInPlaceDropTarget(TNotNull<const verse::entity*> Entity, FText* OutOptionalError)
 {
-	const FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
-	if (!LevelEditorModule)
-	{
-		return true;
-	}
-
-	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetLevelEditorInstance().Pin();
-	if (!LevelEditor)
-	{
-		return true;
-	}
-
-	const UEntityPrefabEditorMode* Mode = Cast<UEntityPrefabEditorMode>(LevelEditor->GetEditorModeManager().GetActiveScriptableMode(EM_EntityPrefabEditorModeId));
+	const UEntityPrefabEditorMode* Mode = EntityPrefabEditorModeLocals::FindLevelEditorMode();
 	const verse::entity* CurrentArchetype = Mode ? Mode->GetCurrentArchetype() : nullptr;
 	if (!CurrentArchetype)
 	{
@@ -408,6 +405,30 @@ bool UEntityPrefabEditorMode::IsValidEditInPlaceDropTarget(TNotNull<const verse:
 		*OutOptionalError = LOCTEXT("DropTargetOutsideEditedPrefab", "Entities can only be parented to entities of the prefab being edited.");
 	}
 	return false;
+}
+
+bool UEntityPrefabEditorMode::PromptExitForAssetEditor(TConstArrayView<FAssetData> Assets)
+{
+	UEntityPrefabEditorMode* Mode = EntityPrefabEditorModeLocals::FindLevelEditorMode();
+	const bool bIsEditingAnyAsset = Mode && Algo::AnyOf(Assets, [Mode](const FAssetData& Asset)
+	{
+		return Algo::AnyOf(Mode->OpenPrefabs, [&Asset](const UEntityPrefab* Prefab) { return Asset.GetSoftObjectPath() == FSoftObjectPath(Prefab); });
+	});
+	if (!bIsEditingAnyAsset)
+	{
+		return true;
+	}
+
+	const bool bHasUnsavedChanges = Algo::AnyOf(Mode->OpenPrefabs, [](const UEntityPrefab* Prefab) { return Prefab->GetPackage()->IsDirty(); });
+	const EAppReturnType::Type Answer = FEntityPrefabEditorModeToolkit::PromptExitInPlaceEditing(bHasUnsavedChanges);
+	if (Answer == EAppReturnType::Cancel)
+	{
+		return false;
+	}
+
+	// Only skip the save prompt when the dialog asked about the changes itself.
+	Mode->Deactivate(!bHasUnsavedChanges ? EHandleChanges::PromptUser : Answer == EAppReturnType::Yes ? EHandleChanges::Save : EHandleChanges::Discard);
+	return true;
 }
 
 UEntityPrefabEditorMode::UEntityPrefabEditorMode()
@@ -450,10 +471,6 @@ void UEntityPrefabEditorMode::Enter()
 		});
 	}
 
-	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-	checkf(AssetEditorSubsystem != nullptr, TEXT("Expected asset editor subsystem to be non-null."));
-	AssetEditorSubsystem->OnAssetEditorRequestedOpen().AddUObject(this, &UEntityPrefabEditorMode::OnAssetOpen);
-
 	// Unfortunately, ALevelEntity will already have cleaned up the proxies when OnWorldCleanup is called, so we solve the issue be listening to
 	// OnMapChanged and OnEditorPreExit instead.
 	const static FName LevelEditorModuleName("LevelEditor");		
@@ -475,10 +492,6 @@ void UEntityPrefabEditorMode::Exit()
 
 	bPendingRenderUpdate = false;
 
-	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-	checkf(AssetEditorSubsystem != nullptr, TEXT("Expected asset editor subsystem to be non-null."));
-	AssetEditorSubsystem->OnAssetEditorRequestedOpen().RemoveAll(this);
-	
 	const static FName LevelEditorModuleName("LevelEditor");		
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(LevelEditorModuleName);
 	LevelEditorModule.OnMapChanged().RemoveAll(this);
@@ -1165,15 +1178,6 @@ bool UEntityPrefabEditorMode::IsEditingObject(TNotNull<const UObject*> Object) c
 	}
 
 	return false;
-}
-
-void UEntityPrefabEditorMode::OnAssetOpen(UObject* Asset)
-{
-	if (OpenPrefabs.Contains(Asset))
-	{
-		// One of our assets is being opened, so step out of everything.
-		Deactivate(EHandleChanges::PromptUser);
-	}
 }
 
 void UEntityPrefabEditorMode::OnActorDestroyed(AActor* InActor)

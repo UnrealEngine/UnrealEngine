@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Tools/UEdMode.h"
 #include "DataStorage/Handles.h"
 #include "UnrealEdMisc.h"
@@ -13,6 +14,7 @@
 
 class AActor;
 class UEntityPrefab;
+struct FAssetData;
 namespace verse
 {
 class entity;
@@ -103,6 +105,14 @@ public:
 	 */
 	static UE_API bool IsValidEditInPlaceDropTarget(TNotNull<const verse::entity*> Entity, FText* OutOptionalError = nullptr);
 
+	/**
+	 * Call before opening prefab assets in an asset editor. If the active in-place session has any of them open, asks the user whether to close
+	 * in-place editing (saving or discarding its changes) or cancel.
+	 * @param Assets The assets about to be opened.
+	 * @returns False if the user canceled, in which case the assets must not be opened.
+	 */
+	static UE_API bool PromptExitForAssetEditor(TConstArrayView<FAssetData> Assets);
+
 	UE_API UEntityPrefabEditorMode();
 	UE_API virtual ~UEntityPrefabEditorMode() override;
 
@@ -174,7 +184,6 @@ protected:
 	UE_API void OnPackageReload(EPackageReloadPhase Phase, FPackageReloadedEvent* Event);
 	UE_API void OnObjectsReplaced(const TMap<UObject*, UObject*>& Map);
 	UE_API void OnObjectPreSave(UObject* Object, FObjectPreSaveContext Context);
-	UE_API void OnAssetOpen(UObject* Asset);
 	UE_API void OnActorDestroyed(AActor* InActor);
 	UE_API void OnMapChanged(UWorld* World, EMapChangeType ChangeType);
 	UE_API void OnEditorPreExit();

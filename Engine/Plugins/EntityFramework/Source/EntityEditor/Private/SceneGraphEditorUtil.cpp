@@ -45,6 +45,7 @@
 #include "SceneGraphUtil.h"
 #include "MeshEntityComponent.h"
 #include "Misc/PackageName.h"
+#include "Prefabs/EntityPrefabEditorMode.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UnrealEdGlobals.h" //GUnrealEd
 #include "UObject/Linker.h"
@@ -806,7 +807,19 @@ bool UE::SceneGraphEditorUtil::OpenPrefabClassEditor(const UClass* PrefabClass)
 	const EAssetTypeActivationOpenedMethod OpenMethod = AssetEditorSubsystem->CanOpenEditorForAsset(AssetToOpen, EAssetTypeActivationOpenedMethod::Edit, nullptr)
 		? EAssetTypeActivationOpenedMethod::Edit
 		: EAssetTypeActivationOpenedMethod::View;
-	return AssetEditorSubsystem->OpenEditorForAsset(AssetToOpen, EToolkitMode::Standalone, TSharedPtr<IToolkitHost>(), /*bShowProgressWindow=*/ true, OpenMethod);
+
+	// Ask before the asset editor subsystem is involved, so a Cancel leaves no trace of an open there. Skipped when the open would be refused.
+	// Closing in-place editing may reload the package to discard changes, so the asset is resolved again by path.
+	if (OpenMethod == EAssetTypeActivationOpenedMethod::Edit || AssetEditorSubsystem->CanOpenEditorForAsset(AssetToOpen, OpenMethod, nullptr))
+	{
+		const FSoftObjectPath AssetPath(AssetToOpen);
+		if (!UEntityPrefabEditorMode::PromptExitForAssetEditor({ FAssetData(AssetToOpen, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering) }))
+		{
+			return false;
+		}
+		AssetToOpen = AssetPath.ResolveObject();
+	}
+	return AssetToOpen && AssetEditorSubsystem->OpenEditorForAsset(AssetToOpen, EToolkitMode::Standalone, TSharedPtr<IToolkitHost>(), /*bShowProgressWindow=*/ true, OpenMethod);
 }
 
 bool UE::SceneGraphEditorUtil::CanOpenPrefabEditor(TNotNull<const verse::entity*> Entity)

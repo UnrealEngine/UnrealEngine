@@ -13,6 +13,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Dialog/SCustomDialog.h"
+#include "Dialog/SMessageDialog.h"
 
 #define LOCTEXT_NAMESPACE "EntityPrefabEditorMode"
 
@@ -76,16 +77,10 @@ FEntityPrefabEditorModeToolkit::~FEntityPrefabEditorModeToolkit()
 
 EAppReturnType::Type FEntityPrefabEditorModeToolkit::PromptCloseEditors()
 {
-	TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+	TSharedRef<SMessageDialog> Dialog = SNew(SMessageDialog)
 		.Icon(FAppStyle::Get().GetBrush("Icons.WarningWithColor.Large"))
 		.Title(LOCTEXT("CloseEditorsTitle", "Start In-Place Editing"))
-		.RootPadding(FMargin{ 16.f, 16.f, 16.f, 16.f })
-		.Content()
-		[
-			SNew(STextBlock)
-				.Text(LOCTEXT("CloseEditorsText", "To edit the entity prefab in-place, other Editors using this asset must be closed. Do you want to automatically close those Editors?"))
-				.AutoWrapText(true)
-		]
+		.Message(LOCTEXT("CloseEditorsText", "To edit the entity prefab in-place, other Editors using this asset must be closed. Do you want to automatically close those Editors?"))
 		.Buttons({
 			SCustomDialog::FButton(LOCTEXT("CloseEditorsClose", "Close Editors"))
 				.SetButtonRole(SCustomDialog::EButtonRole::Confirm)
@@ -96,6 +91,37 @@ EAppReturnType::Type FEntityPrefabEditorModeToolkit::PromptCloseEditors()
 			});
 
 	return Dialog->ShowModal() == 0 ? EAppReturnType::Yes : EAppReturnType::Cancel;
+}
+
+EAppReturnType::Type FEntityPrefabEditorModeToolkit::PromptExitInPlaceEditing(bool bHasUnsavedChanges)
+{
+	TArray<SCustomDialog::FButton> Buttons;
+	if (bHasUnsavedChanges)
+	{
+		Buttons.Add(SCustomDialog::FButton(LOCTEXT("ExitInPlaceSave", "Save and Close"))
+			.SetButtonRole(SCustomDialog::EButtonRole::Confirm)
+			.SetPrimary(true));
+		Buttons.Add(SCustomDialog::FButton(LOCTEXT("ExitInPlaceDiscard", "Discard and Close")));
+	}
+	else
+	{
+		Buttons.Add(SCustomDialog::FButton(LOCTEXT("ExitInPlaceClose", "Close In-Place Editing"))
+			.SetButtonRole(SCustomDialog::EButtonRole::Confirm)
+			.SetPrimary(true));
+	}
+	Buttons.Add(SCustomDialog::FButton(LOCTEXT("ExitInPlaceCancel", "Cancel"))
+		.SetButtonRole(SCustomDialog::EButtonRole::Cancel));
+
+	TSharedRef<SMessageDialog> Dialog = SNew(SMessageDialog)
+		.Icon(FAppStyle::Get().GetBrush("Icons.WarningWithColor.Large"))
+		.Title(LOCTEXT("ExitInPlaceTitle", "Open Prefab Editor"))
+		.Message(bHasUnsavedChanges
+			? LOCTEXT("ExitInPlaceUnsavedText", "This entity prefab is being edited in-place. To open it in the Prefab Editor, in-place editing must be closed. In-place editing has unsaved changes. Do you want to save them?")
+			: LOCTEXT("ExitInPlaceText", "This entity prefab is being edited in-place. To open it in the Prefab Editor, in-place editing must be closed. Do you want to close in-place editing?"))
+		.Buttons(MoveTemp(Buttons));
+
+	const int32 PressedButton = Dialog->ShowModal();
+	return PressedButton == 0 ? EAppReturnType::Yes : (bHasUnsavedChanges && PressedButton == 1) ? EAppReturnType::No : EAppReturnType::Cancel;
 }
 
 void FEntityPrefabEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode)

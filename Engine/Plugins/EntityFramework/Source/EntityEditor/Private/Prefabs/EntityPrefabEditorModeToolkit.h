@@ -16,6 +16,8 @@ public:
 	virtual void  RequestModeUITabs() override;
 
 	static EAppReturnType::Type PromptCloseEditors();
+	/** Yes closes in-place editing (saving, when bHasUnsavedChanges), No closes and discards (only offered when bHasUnsavedChanges), Cancel keeps it. */
+	static EAppReturnType::Type PromptExitInPlaceEditing(bool bHasUnsavedChanges);
 
 private:
 	TSharedPtr<SWidget> ViewportOverlayWidget;
