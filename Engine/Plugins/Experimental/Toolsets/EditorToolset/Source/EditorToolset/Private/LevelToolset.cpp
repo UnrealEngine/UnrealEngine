@@ -1636,6 +1636,17 @@ AActor* ULevelToolset::AddActor(
 		}
 	}
 
+	// The actor is spawned into the active world, and attaching it across worlds would leave it pointing
+	// into one that is not saved with it - e.g. a parent resolved by path into a level that is not open.
+	if (Parent && Parent->GetWorld() != GetActiveWorld())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Cannot attach to \"%s\": it is in %s, which is not the open level. Load that level first."),
+			*Parent->GetActorLabel(), Parent->GetLevel() ? *Parent->GetLevel()->GetPackage()->GetName() : *Parent->GetPathName()));
+		return nullptr;
+	}
+	UE::EditorToolset::ReconcileWorldTransform(Parent);
+
 	// Spawn functions take a world-space position. When a parent is provided, Transform is
 	// relative, so convert its translation to world space.
 	const FVector ActorPosition = Parent
@@ -1694,8 +1705,6 @@ bool ULevelToolset::IsInterfaceClass(UClass* ActorType)
 
 FActorDesc ULevelToolset::ActorToDesc(AActor* Actor)
 {
-	FVector Origin, Extent;
-	Actor->GetActorBounds(false, Origin, Extent);
 	FActorDesc Desc;
 	Desc.Guid = Actor->GetActorGuid();
 	Desc.InstanceGuid = Actor->GetActorInstanceGuid();
@@ -1709,7 +1718,7 @@ FActorDesc ULevelToolset::ActorToDesc(AActor* Actor)
 	Desc.Class = FSoftObjectPath(Actor->GetClass()->GetPathName());
 	Desc.Name = FName(*Actor->GetName());
 	Desc.Label = FName(*Actor->GetActorLabel());
-	Desc.Bounds = FBox(Origin - Extent, Origin + Extent);
+	Desc.Bounds = UE::EditorToolset::GetActorBounds(Actor);
 	Desc.RuntimeGrid = Actor->GetRuntimeGrid();
 	Desc.bIsSpatiallyLoaded = Actor->GetIsSpatiallyLoaded();
 	Desc.bActorIsEditorOnly = Actor->IsEditorOnly();

@@ -1331,6 +1331,67 @@ void FLevelToolsetSpec::Define()
 			TestFalse(TEXT("Unrelated excluded"), Paths.Contains(Unrelated->GetPathName()));
 		});
 
+		// An actor loaded without its level being opened has never registered its components, so the engine
+		// reports its bounds as a point at the origin. A duplicate is in the same state.
+		It(TEXT("describes the true bounds of an actor whose components are unregistered"), [this]()
+		{
+			const FVector Location(300.0, 0.0, 0.0);
+			AStaticMeshActor* Source = SpawnStaticMeshActor(Location);
+			UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+			if (!TestNotNull(TEXT("Actor spawned"), Source) || !TestNotNull(TEXT("Cube loaded"), Cube))
+			{
+				return;
+			}
+			Source->GetStaticMeshComponent()->SetStaticMesh(Cube);
+			AActor* Actor = CastChecked<AActor>(StaticDuplicateObject(Source, Source->GetOuter()));
+			ON_SCOPE_EXIT
+			{
+				Actor->MarkAsGarbage();
+			};
+			if (!TestFalse(TEXT("Root is unregistered"), Actor->GetRootComponent()->IsRegistered()))
+			{
+				return;
+			}
+			FVector Origin;
+			FVector Extent;
+			Actor->GetActorBounds(false, Origin, Extent);
+			TestEqual(TEXT("Control: the engine reports no bounds"), Extent, FVector::ZeroVector);
+
+			const FBox Bounds = ULevelToolset::ActorToDesc(Actor).Bounds;
+			TestTrue(TEXT("Bounds is valid"), Bounds.IsValid != 0);
+			TestTrue(TEXT("Bounds min is the cube at the stored location"), Bounds.Min.Equals(Location - FVector(50.0), 1.e-3));
+			TestTrue(TEXT("Bounds max is the cube at the stored location"), Bounds.Max.Equals(Location + FVector(50.0), 1.e-3));
+		});
+
+		It(TEXT("AddToSceneFromClass raises for a parent outside the open level, creating nothing"), [this]()
+		{
+			UWorld* OtherWorld = UWorld::CreateWorld(EWorldType::Inactive, /*bInformEngineOfWorld=*/ false);
+			if (!TestNotNull(TEXT("Other world created"), OtherWorld))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				OtherWorld->DestroyWorld(/*bInformEngineOfWorld=*/ false);
+			};
+			AActor* Parent = OtherWorld->SpawnActor<AActor>();
+			if (!TestNotNull(TEXT("Parent spawned"), Parent))
+			{
+				return;
+			}
+			AActor* Child = nullptr;
+			const FString Error = CaptureError([&Child, Parent]()
+			{
+				Child = ULevelToolset::AddToSceneFromClass(AActor::StaticClass(), TEXT("OtherWorldParentChild"), FTransform(), Parent);
+			});
+			if (Child)
+			{
+				SpawnedActors.Add(TStrongObjectPtr<AActor>(Child));
+			}
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("which is not the open level")));
+			TestNull(TEXT("No actor is created"), Child);
+		});
+
 		It(TEXT("root and class filter combine: only matching-class candidates under root are returned"), [this]()
 		{
 			AActor* Parent = SpawnTestActor();

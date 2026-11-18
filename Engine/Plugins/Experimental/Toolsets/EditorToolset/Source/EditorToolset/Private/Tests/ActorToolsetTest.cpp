@@ -14,6 +14,7 @@
 #include "EditorToolsetHelpers.h"
 #include "Engine/Blueprint.h"
 #include "Engine/Level.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "Factories/BlueprintFactory.h"
@@ -22,6 +23,7 @@
 #include "IAssetTools.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "SubobjectData.h"
 #include "SubobjectDataHandle.h"
 #include "SubobjectDataSubsystem.h"
@@ -335,6 +337,88 @@ void FActorToolsetSpec::Define()
 				TestEqual(TEXT("Get matches"),
 					UActorToolset::GetActorTransform(Cdo).GetTranslation(), NewTransform.GetTranslation());
 			}
+		});
+
+		// An actor loaded without its level being opened has never registered its components, so the engine
+		// reports its world transform and bounds as identity. A duplicate is in the same state: its components
+		// are unregistered and their world transforms were never computed.
+		It(TEXT("reads and writes the true world transform and bounds of an actor whose components are unregistered"), [this]()
+		{
+			const FVector Location(7800.0, 4800.0, 0.0);
+			const FRotator Yaw90(0.0, 90.0, 0.0);
+			AStaticMeshActor* Source = SpawnStaticMeshActor(Location);
+			UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+			if (!TestNotNull(TEXT("Actor spawned"), Source) || !TestNotNull(TEXT("Cube loaded"), Cube))
+			{
+				return;
+			}
+			Source->GetStaticMeshComponent()->SetStaticMesh(Cube);
+			Source->SetActorRotation(Yaw90);
+			USceneComponent* SourceChild = NewObject<USceneComponent>(Source, TEXT("Child"));
+			SourceChild->SetupAttachment(Source->GetRootComponent());
+			SourceChild->SetRelativeLocation(FVector(100.0, 0.0, 0.0));
+			Source->AddInstanceComponent(SourceChild);
+			SourceChild->RegisterComponent();
+
+			AStaticMeshActor* Actor = CastChecked<AStaticMeshActor>(StaticDuplicateObject(Source, Source->GetOuter()));
+			ON_SCOPE_EXIT
+			{
+				Actor->MarkAsGarbage();
+			};
+			USceneComponent* Root = Actor->GetRootComponent();
+			USceneComponent* Child = FindObject<USceneComponent>(Actor, TEXT("Child"));
+			if (!TestNotNull(TEXT("Root"), Root) || !TestNotNull(TEXT("Child"), Child)
+				|| !TestFalse(TEXT("Root is unregistered"), Root->IsRegistered()))
+			{
+				return;
+			}
+			// The control: the engine's own read is wrong in this state, so the reads below test something.
+			TestEqual(TEXT("Control: the engine reads identity"), Actor->GetActorLocation(), FVector::ZeroVector);
+
+			TestEqual(TEXT("GetActorTransform reads the stored location"),
+				UActorToolset::GetActorTransform(Actor).GetTranslation(), Location);
+			TestTrue(TEXT("GetActorTransform reads the stored rotation"),
+				UActorToolset::GetActorTransform(Actor).Rotator().Equals(Yaw90, 1.e-4));
+			TestTrue(TEXT("GetComponentTransform composes the attach chain"),
+				UActorToolset::GetComponentTransform(Child).GetTranslation().Equals(FVector(7800.0, 4900.0, 0.0), 1.e-3));
+			const FBox Bounds = UActorToolset::GetActorBounds(Actor);
+			TestTrue(TEXT("Bounds is valid"), Bounds.IsValid != 0);
+			TestTrue(TEXT("Bounds min is the cube at the stored location"), Bounds.Min.Equals(Location - FVector(50.0), 1.e-3));
+			TestTrue(TEXT("Bounds max is the cube at the stored location"), Bounds.Max.Equals(Location + FVector(50.0), 1.e-3));
+
+			// A world-space no-op used to compute against identity and wipe the stored location.
+			UActorToolset::SetActorTransform(Actor, Location, {}, {});
+			TestEqual(TEXT("A world-space no-op keeps the stored location"), Root->GetRelativeLocation(), Location);
+			UActorToolset::SetComponentTransform(Child, FVector(7800.0, 5000.0, 0.0), {}, {});
+			TestTrue(TEXT("A world-space child write is stored relative to its true parent"),
+				Child->GetRelativeLocation().Equals(FVector(200.0, 0.0, 0.0), 1.e-3));
+
+			UActorToolset::SetActorTransform(Actor, FVector(1000.0, 0.0, 0.0), {}, {});
+			TestEqual(TEXT("A world-space move is stored"), Root->GetRelativeLocation(), FVector(1000.0, 0.0, 0.0));
+			TestTrue(TEXT("The child's world transform follows its moved parent"),
+				UActorToolset::GetComponentTransform(Child).GetTranslation().Equals(FVector(1000.0, 200.0, 0.0), 1.e-3));
+			TestFalse(TEXT("Nothing was registered"), Root->IsRegistered() || Child->IsRegistered());
+		});
+
+		It(TEXT("reads and writes the true world transform of an unregistered component of a registered actor"), [this]()
+		{
+			AActor* Actor = SpawnTestActor(FVector(500.0, 0.0, 0.0));
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			USceneComponent* Child = NewObject<USceneComponent>(Actor, TEXT("UnregisteredChild"));
+			Child->SetupAttachment(Actor->GetRootComponent());
+			Child->SetRelativeLocation_Direct(FVector(0.0, 50.0, 0.0));
+			Actor->AddInstanceComponent(Child);
+			if (!TestFalse(TEXT("Child is unregistered"), Child->IsRegistered()))
+			{
+				return;
+			}
+			TestEqual(TEXT("GetComponentTransform composes the attach chain"),
+				UActorToolset::GetComponentTransform(Child).GetTranslation(), FVector(500.0, 50.0, 0.0));
+			UActorToolset::SetComponentTransform(Child, FVector(600.0, 50.0, 0.0), {}, {});
+			TestEqual(TEXT("A world-space write is stored relative to the parent"), Child->GetRelativeLocation(), FVector(100.0, 50.0, 0.0));
 		});
 	});
 
