@@ -39,7 +39,7 @@ namespace UE::Analytics::Streaming
 		 */
 		float GetWantingRatio() const
 		{
-			return NumTracked > 0 ? (FMath::Max(0, NumTracked - NumAtWanted) / static_cast<float>(NumTracked))  : 0.0f;
+			return NumTracked > 0 ? (static_cast<float>(FMath::Max(0, NumTracked - NumAtWanted)) / static_cast<float>(NumTracked))  : 0.0f;
 		}
 	};
 
