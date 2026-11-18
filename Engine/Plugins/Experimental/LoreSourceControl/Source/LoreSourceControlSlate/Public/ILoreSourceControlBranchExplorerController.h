@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
 
+class ILoreSourceControlBranchExplorerRevisionDetailsController;
+
 /** Keys of the details FBranchInfo reports for a Lore branch. */
 namespace ELoreBranchInfoKeys
 {
@@ -104,6 +106,7 @@ struct FLoreBranchExplorerRevisionFileData
 	/** Display name of the asset type */
 	FString AssetType;
 	FString RelativeFilePath;
+	FString AbsoluteFilePath;
 	ELoreBranchExplorerFileState State = ELoreBranchExplorerFileState::Modified;
 };
 
@@ -204,7 +207,8 @@ public:
 
 	/** Whether the inspected repository can be synced to the given revision right now */
 	virtual bool CanSyncToRevision(const FString& InRevisionId, FText* OutErrorMessage = nullptr) const = 0;
-	virtual void SyncToRevision(const FString& InRevisionId) = 0;
+	/** Returns whether the sync succeeded */
+	virtual bool SyncToRevision(const FString& InRevisionId) = 0;
 	/** Promotes the given revision, which the inspected repository must be rewound to, as the latest */
 	virtual void RestoreAsLatest(const FString& InRevisionId) = 0;
 
@@ -263,12 +267,7 @@ public:
 	virtual FString GetSelectedRevisionBranchId() const = 0;
 	virtual FString GetSelectedRevisionId() const = 0;
 
-	/** Broadcasts the details of the given revision of the inspected repository, fetching what the given branch has not cached */
-	virtual void RequestRevisionDetails(const FString& InBranchId, const FString& InRevisionId) = 0;
-	/** The given revision as cached for the given branch, null when not fetched */
-	virtual TSharedPtr<FLoreBranchExplorerRevisionData> FindRevision(const FString& InBranchId, const FString& InRevisionId) const = 0;
-	virtual bool IsRevisionLoading(const FString& InRevisionId) const = 0;
-	virtual bool IsRevisionFilesLoading(const FString& InRevisionId) const = 0;
+	virtual TSharedRef<ILoreSourceControlBranchExplorerRevisionDetailsController> GetRevisionDetailsController() const = 0;
 
 public:
 	virtual FLoreSourceControlAvailable& OnProviderAvailable() = 0;
@@ -286,7 +285,6 @@ public:
 	virtual FLoreSourceControlRewoundStateChanged& OnRewoundStateChanged() = 0;
 	virtual FLoreSourceControlBranchExplorerHistoryChanged& OnBranchHistoryChanged() = 0;
 	virtual FLoreSourceControlBranchExplorerRevisionSelected& OnRevisionSelected() = 0;
-	virtual FLoreSourceControlBranchExplorerRevisionDetailsChanged& OnRevisionDetailsChanged() = 0;
 	virtual FLoreBranchExplorerViewSwitched& OnViewSwitched() = 0;
 	virtual FLoreBranchExplorerViewRevisionChanged& OnViewRevisionChanged() = 0;
 	/** The branch selected in the graph, with the selected revision or empty for the branch itself, both selected already; both empty when the graph has no selection */

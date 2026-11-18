@@ -13,6 +13,7 @@
 
 class FText;
 class ILoreSourceControlBranchExplorerController;
+class ILoreSourceControlBranchExplorerRevisionDetailsController;
 class SBox;
 struct FLoreBranchExplorerRevisionData;
 struct FLoreBranchExplorerRevisionFileData;
@@ -52,6 +53,10 @@ private:
 
 	bool IsLoadingRevision() const;
 	bool IsLoadingFiles() const;
+	/** Whether the shown revision is the one the project is synced to */
+	bool IsSyncedRevision() const;
+	/** Whether the shown revision belongs to a branch the project can be synced to */
+	bool IsSyncableBranch() const;
 	EVisibility GetSyncButtonVisibility() const;
 	/** Takes the place of the sync button on the synced revision while rewound */
 	EVisibility GetRestoreAsLatestButtonVisibility() const;
@@ -61,6 +66,7 @@ private:
 	FText GetCountText(int32 InCount) const;
 
 	TSharedPtr<ILoreSourceControlBranchExplorerController> Controller;
+	TSharedPtr<ILoreSourceControlBranchExplorerRevisionDetailsController> DetailsController;
 	FOnShowRevisionInOtherView OnShowRevisionInOtherViewDelegate;
 
 	/** The branch the selected revision is shown from, whose cache holds it */

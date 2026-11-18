@@ -169,7 +169,7 @@ class FLoreSourceControlBranchExplorerController : public ILoreSourceControlBran
 public:
 	FLoreSourceControlBranchExplorerController()
 		: HistoryController(MakeShared<FLoreSourceControlBranchExplorerHistoryController>(*this, Cache))
-		, RevisionDetailsController(MakeShared<FLoreSourceControlBranchExplorerRevisionDetailsController>(Cache))
+		, RevisionDetailsController(MakeShared<FLoreSourceControlBranchExplorerRevisionDetailsController>(*this, Cache))
 	{
 		// AddSP doesn't work within a constructor function.
 		TickHandle = FTSTicker::GetCoreTicker().AddTicker(
@@ -776,24 +776,27 @@ public:
 		return true;
 	}
 
-	virtual void SyncToRevision(const FString& InRevisionId) override
+	virtual bool SyncToRevision(const FString& InRevisionId) override
 	{
 		FText ErrorMessage;
 		if (!CanSyncToRevision(InRevisionId, &ErrorMessage))
 		{
 			LoreSourceControlHandlers::DisplaySourceControlOperationNotification(ErrorMessage, SNotificationItem::CS_None);
-			return;
+			return false;
 		}
 
 		const bool bBranchHistoryActive = FLoreSourceControlModule::Get().IsBranchHistoryActive();
-		if (FSourceControlWindows::SyncRevision(InRevisionId))
+		if (!FSourceControlWindows::SyncRevision(InRevisionId))
 		{
-			const bool bConflictResolutionActive = FLoreSourceControlModule::Get().IsConflictResolutionActive();
-			if (bBranchHistoryActive && !bConflictResolutionActive)
-			{
-				FLoreSourceControlModule::Get().RequestBranchHistoryPanelFocus();
-			}
+			return false;
 		}
+
+		const bool bConflictResolutionActive = FLoreSourceControlModule::Get().IsConflictResolutionActive();
+		if (bBranchHistoryActive && !bConflictResolutionActive)
+		{
+			FLoreSourceControlModule::Get().RequestBranchHistoryPanelFocus();
+		}
+		return true;
 	}
 
 	virtual void RestoreAsLatest(const FString& InRevisionId) override
@@ -1723,41 +1726,14 @@ public:
 		return SelectedRevisionId;
 	}
 
-	virtual void RequestRevisionDetails(const FString& InBranchId, const FString& InRevisionId) override
+	virtual TSharedRef<ILoreSourceControlBranchExplorerRevisionDetailsController> GetRevisionDetailsController() const override
 	{
-		if (CurrentRepositoryRoot.IsEmpty() || InBranchId.IsEmpty() || InRevisionId.IsEmpty())
-		{
-			return;
-		}
-
-		Cache.FindOrAddContext(CurrentRepositoryRoot, InBranchId);
-		RevisionDetailsController->RequestDetails(CurrentRepositoryRoot, InBranchId, InRevisionId);
-	}
-
-	virtual TSharedPtr<FLoreBranchExplorerRevisionData> FindRevision(const FString& InBranchId, const FString& InRevisionId) const override
-	{
-		const FLoreBranchExplorerBranchContext* Context = Cache.FindContext(CurrentRepositoryRoot, InBranchId);
-		return Context != nullptr ? Context->Revisions.FindRef(InRevisionId) : nullptr;
-	}
-
-	virtual bool IsRevisionLoading(const FString& InRevisionId) const override
-	{
-		return RevisionDetailsController->IsRevisionLoading(CurrentRepositoryRoot, InRevisionId);
-	}
-
-	virtual bool IsRevisionFilesLoading(const FString& InRevisionId) const override
-	{
-		return RevisionDetailsController->IsFilesLoading(CurrentRepositoryRoot, InRevisionId);
+		return RevisionDetailsController;
 	}
 
 	virtual FLoreSourceControlBranchExplorerRevisionSelected& OnRevisionSelected() override
 	{
 		return OnSourceControlRevisionSelected;
-	}
-
-	virtual FLoreSourceControlBranchExplorerRevisionDetailsChanged& OnRevisionDetailsChanged() override
-	{
-		return RevisionDetailsController->OnDetailsChanged();
 	}
 
 	virtual FLoreBranchExplorerViewSwitched& OnViewSwitched() override

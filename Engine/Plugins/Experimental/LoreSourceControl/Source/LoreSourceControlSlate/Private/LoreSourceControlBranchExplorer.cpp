@@ -2,6 +2,7 @@
 
 #include "LoreSourceControlBranchExplorer.h"
 #include "LoreSourceControlBranchExplorerHooks.h"
+#include "ILoreSourceControlBranchExplorerRevisionDetailsController.h"
 #include "HAL/IConsoleManager.h"
 #include "JsonObjectConverter.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -25,6 +26,67 @@ static void Send(const FString& InCorrelationId, const FString& InEventName, con
 		}
 	}
 }
+
+class FLoreSourceControlBranchExplorerRevisionDetailsDummyController : public ILoreSourceControlBranchExplorerRevisionDetailsController
+{
+public:
+	/** The revisions are owned by the dummy explorer controller, which must outlive it */
+	explicit FLoreSourceControlBranchExplorerRevisionDetailsDummyController(const TMap<FString, TSharedPtr<FLoreBranchExplorerRevisionData>>& InRevisions)
+		: Revisions(InRevisions)
+	{
+	}
+
+	virtual void RequestRevisionDetails(const FString& InBranchId, const FString& InRevisionId) override
+	{
+		// Dummy revisions change no files
+		if (const TSharedPtr<FLoreBranchExplorerRevisionData> Revision = Revisions.FindRef(InRevisionId))
+		{
+			if (!Revision->Files.IsSet())
+			{
+				Revision->Files.Emplace();
+			}
+		}
+		OnRevisionDetailsChangedDelegate.Broadcast(InRevisionId);
+	}
+
+	virtual TSharedPtr<FLoreBranchExplorerRevisionData> FindRevision(const FString& InBranchId, const FString& InRevisionId) const override
+	{
+		return Revisions.FindRef(InRevisionId);
+	}
+
+	virtual bool IsRevisionLoading(const FString& InRevisionId) const override
+	{
+		return false;
+	}
+
+	virtual bool IsRevisionFilesLoading(const FString& InRevisionId) const override
+	{
+		return false;
+	}
+
+	virtual FLoreSourceControlBranchExplorerRevisionDetailsChanged& OnRevisionDetailsChanged() override
+	{
+		return OnRevisionDetailsChangedDelegate;
+	}
+
+	// Dummy files are never on disk, so there is nothing to focus
+	virtual bool IsFocusable(ELoreBranchExplorerFocusTarget InTarget, const FString& InAbsoluteFilePath) const override
+	{
+		return false;
+	}
+
+	virtual void Focus(ELoreBranchExplorerFocusTarget InTarget, const FString& InAbsoluteFilePath) override
+	{
+	}
+
+	virtual void SyncToRevisionAndFocus(const FString& InRevisionId, ELoreBranchExplorerFocusTarget InTarget, const FString& InAbsoluteFilePath) override
+	{
+	}
+
+private:
+	const TMap<FString, TSharedPtr<FLoreBranchExplorerRevisionData>>& Revisions;
+	FLoreSourceControlBranchExplorerRevisionDetailsChanged OnRevisionDetailsChangedDelegate;
+};
 
 class FLoreSourceControlBranchExplorerDummyController : public ILoreSourceControlBranchExplorerController
 {
@@ -434,8 +496,9 @@ public:
 		return false;
 	}
 
-	virtual void SyncToRevision(const FString& InRevisionId) override
+	virtual bool SyncToRevision(const FString& InRevisionId) override
 	{
+		return false;
 	}
 
 	virtual void RestoreAsLatest(const FString& InRevisionId) override
@@ -940,42 +1003,14 @@ public:
 		return SelectedRevisionId;
 	}
 
-	virtual void RequestRevisionDetails(const FString& InBranchId, const FString& InRevisionId) override
+	virtual TSharedRef<ILoreSourceControlBranchExplorerRevisionDetailsController> GetRevisionDetailsController() const override
 	{
-		// Dummy revisions change no files
-		if (const TSharedPtr<FLoreBranchExplorerRevisionData> Revision = Revisions.FindRef(InRevisionId))
-		{
-			if (!Revision->Files.IsSet())
-			{
-				Revision->Files.Emplace();
-			}
-		}
-		OnSourceControlRevisionDetailsChanged.Broadcast(InRevisionId);
-	}
-
-	virtual TSharedPtr<FLoreBranchExplorerRevisionData> FindRevision(const FString& InBranchId, const FString& InRevisionId) const override
-	{
-		return Revisions.FindRef(InRevisionId);
-	}
-
-	virtual bool IsRevisionLoading(const FString& InRevisionId) const override
-	{
-		return false;
-	}
-
-	virtual bool IsRevisionFilesLoading(const FString& InRevisionId) const override
-	{
-		return false;
+		return RevisionDetailsController;
 	}
 
 	virtual FLoreSourceControlBranchExplorerRevisionSelected& OnRevisionSelected() override
 	{
 		return OnSourceControlRevisionSelected;
-	}
-
-	virtual FLoreSourceControlBranchExplorerRevisionDetailsChanged& OnRevisionDetailsChanged() override
-	{
-		return OnSourceControlRevisionDetailsChanged;
 	}
 
 	virtual FLoreBranchExplorerViewSwitched& OnViewSwitched() override
@@ -1017,10 +1052,10 @@ private:
 	FLoreSourceControlRewoundStateChanged OnSourceControlRewoundStateChanged;
 	FLoreSourceControlBranchExplorerHistoryChanged OnSourceControlBranchHistoryChanged;
 	FLoreSourceControlBranchExplorerRevisionSelected OnSourceControlRevisionSelected;
-	FLoreSourceControlBranchExplorerRevisionDetailsChanged OnSourceControlRevisionDetailsChanged;
 	FLoreBranchExplorerViewSwitched OnViewSwitchedDelegate;
 	FLoreBranchExplorerViewRevisionChanged OnViewRevisionChangedDelegate;
 	FLoreBranchExplorerSelectedInGraph OnSelectedInGraphDelegate;
+	TSharedRef<ILoreSourceControlBranchExplorerRevisionDetailsController> RevisionDetailsController = MakeShared<FLoreSourceControlBranchExplorerRevisionDetailsDummyController>(Revisions);
 	FString HistoryBranchId;
 	ELoreBranchExplorerView CurrentView = ELoreBranchExplorerView::RevisionHistory;
 	FString SelectedRevisionBranchId;

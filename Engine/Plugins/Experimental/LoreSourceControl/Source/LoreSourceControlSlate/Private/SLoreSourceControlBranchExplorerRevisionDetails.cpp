@@ -2,14 +2,22 @@
 
 #include "SLoreSourceControlBranchExplorerRevisionDetails.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Framework/Application/IMenu.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/UIAction.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "ILoreSourceControlBranchExplorerController.h"
+#include "ILoreSourceControlBranchExplorerRevisionDetailsController.h"
 #include "Internationalization/Text.h"
+#include "Misc/PackageName.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 #include "SAvatar.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
+#include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
+#include "Textures/SlateIcon.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
@@ -40,11 +48,29 @@ class SLoreBranchExplorerRevisionFileRow : public SMultiColumnTableRow<TSharedPt
 public:
 	SLATE_BEGIN_ARGS(SLoreBranchExplorerRevisionFileRow) {}
 		SLATE_ARGUMENT(TSharedPtr<FLoreBranchExplorerRevisionFileData>, Item)
+		SLATE_ARGUMENT(TSharedPtr<ILoreSourceControlBranchExplorerRevisionDetailsController>, DetailsController)
+		/** The revision that changed the file */
+		SLATE_ARGUMENT(FString, RevisionId)
+		SLATE_ARGUMENT(int64, RevisionNumber)
+		/** The focus actions only show on a branch the project can be synced to */
+		SLATE_ATTRIBUTE(bool, IsSyncableBranch)
+		SLATE_ATTRIBUTE(bool, IsSyncedRevision)
+		SLATE_ATTRIBUTE(bool, CanSyncToRevision)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
 	{
 		Item = InArgs._Item;
+		DetailsController = InArgs._DetailsController;
+		RevisionId = InArgs._RevisionId;
+		RevisionNumber = InArgs._RevisionNumber;
+		IsSyncableBranch = InArgs._IsSyncableBranch;
+		IsSyncedRevision = InArgs._IsSyncedRevision;
+		CanSyncToRevision = InArgs._CanSyncToRevision;
+
+		FocusButtonStyle = FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton");
+		FocusButtonStyle.SetNormalPadding(FMargin(1.f, 1.f, 1.f, 1.f));
+		FocusButtonStyle.SetPressedPadding(FMargin(1.f, 2.f, 1.f, 0.f));
 
 		SMultiColumnTableRow<TSharedPtr<FLoreBranchExplorerRevisionFileData>>::Construct(
 			FSuperRowType::FArguments()
@@ -74,6 +100,44 @@ public:
 					SNew(STextBlock)
 					.Text(FText::FromString(Item->Name))
 					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.f, 0.f, 0.f, 0.f)
+				[
+					MakeFocusButton(
+						ELoreBranchExplorerFocusTarget::Viewport,
+#if WITH_EDITOR
+						FAppStyle::GetBrush("Icons.FrameActor"),
+#else
+						FAppStyle::GetBrush("Icons.box-perspective"),
+#endif
+						NSLOCTEXT("SLoreSourceControlConflictResolution", "Button_FocusViewport_ToolTip", "Focus on this actor in the Level Viewport."))
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.f, 0.f, 0.f, 0.f)
+				[
+					MakeFocusButton(
+						ELoreBranchExplorerFocusTarget::ContentBrowser,
+#if WITH_EDITOR
+						FAppStyle::GetBrush("Icons.BrowseContent"),
+#else
+						FAppStyle::GetBrush("Icons.Search"),
+#endif
+						NSLOCTEXT("SLoreSourceControlConflictResolution", "Button_FocusContentBrowser_ToolTip", "Find this asset in the Content Browser."))
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.f, 0.f, 0.f, 0.f)
+				[
+					MakeFocusButton(
+						ELoreBranchExplorerFocusTarget::ReferenceViewer,
+						FAppStyle::GetBrush("Icons.Link"),
+						NSLOCTEXT("SLoreSourceControlConflictResolution", "Button_FocusReferenceViewer_ToolTip", "See what other content uses or refers to this asset."))
 				];
 		}
 
@@ -111,17 +175,137 @@ public:
 	}
 
 private:
+	TSharedRef<SWidget> MakeFocusButton(ELoreBranchExplorerFocusTarget InTarget, const FSlateBrush* InIcon, const FText& InToolTip)
+	{
+		return SNew(SButton)
+			.ButtonStyle(&FocusButtonStyle)
+			.ContentPadding(0.f)
+			.IsFocusable(false)
+			.ToolTipText(InToolTip)
+			.Visibility(this, &SLoreBranchExplorerRevisionFileRow::GetFocusButtonVisibility)
+			.IsEnabled(this, &SLoreBranchExplorerRevisionFileRow::IsFocusEnabled, InTarget)
+			.OnClicked(this, &SLoreBranchExplorerRevisionFileRow::OnFocusClicked, InTarget)
+			[
+				SNew(SImage)
+				.Image(InIcon)
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			];
+	}
+
+	EVisibility GetFocusButtonVisibility() const
+	{
+		// Hidden rather than collapsed so the asset name doesn't reflow on hover
+		return IsSyncableBranch.Get() && (IsHovered() || FocusMenu.IsValid()) ? EVisibility::Visible : EVisibility::Hidden;
+	}
+
+	bool IsFocusEnabled(ELoreBranchExplorerFocusTarget InTarget) const
+	{
+		// Slate still evaluates this while hidden, and a focusability check can load packages
+		if (GetFocusButtonVisibility() != EVisibility::Visible)
+		{
+			return false;
+		}
+		if (IsFocusable(InTarget))
+		{
+			return true;
+		}
+		// Not focusable as synced, but the menu can still sync to the shown revision where the asset exists
+		return !IsSyncedRevision.Get() && CanSyncToRevisionAndFocus() && FPackageName::IsPackageFilename(Item->AbsoluteFilePath);
+	}
+
+	bool IsFocusable(ELoreBranchExplorerFocusTarget InTarget) const
+	{
+		return DetailsController->IsFocusable(InTarget, Item->AbsoluteFilePath);
+	}
+
+	bool CanSyncToRevisionAndFocus() const
+	{
+		return CanSyncToRevision.Get() && Item->State != ELoreBranchExplorerFileState::Removed;
+	}
+
+	void Focus(ELoreBranchExplorerFocusTarget InTarget)
+	{
+		DetailsController->Focus(InTarget, Item->AbsoluteFilePath);
+	}
+
+	void SyncToRevisionAndFocus(ELoreBranchExplorerFocusTarget InTarget)
+	{
+		DetailsController->SyncToRevisionAndFocus(RevisionId, InTarget, Item->AbsoluteFilePath);
+	}
+
+	FReply OnFocusClicked(ELoreBranchExplorerFocusTarget InTarget)
+	{
+		if (IsSyncedRevision.Get())
+		{
+			Focus(InTarget);
+		}
+		else
+		{
+			ShowFocusMenu(InTarget);
+		}
+		return FReply::Handled();
+	}
+
+	void ShowFocusMenu(ELoreBranchExplorerFocusTarget InTarget)
+	{
+		FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
+
+		// Same texts as the legacy Branch History, so their translations are reused
+		MenuBuilder.AddMenuEntry(
+			FText::Format(NSLOCTEXT("SLoreSourceControlBranchHistory", "Button_Sync", "Sync to Revision {0}"), RevisionNumber),
+			NSLOCTEXT("SLoreSourceControlBranchHistory", "Button_Sync_ToolTip", "View the version of the asset that exists in the revision you selected."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ArrowDown"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SLoreBranchExplorerRevisionFileRow::SyncToRevisionAndFocus, InTarget),
+				FCanExecuteAction::CreateSP(this, &SLoreBranchExplorerRevisionFileRow::CanSyncToRevisionAndFocus)));
+
+		MenuBuilder.AddMenuEntry(
+			NSLOCTEXT("SLoreSourceControlBranchHistory", "Button_View", "View in current Revision"),
+			NSLOCTEXT("SLoreSourceControlBranchHistory", "Button_View_ToolTip", "View the version of the asset that exists in your current revision."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ArrowRight"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SLoreBranchExplorerRevisionFileRow::Focus, InTarget),
+				FCanExecuteAction::CreateSP(this, &SLoreBranchExplorerRevisionFileRow::IsFocusable, InTarget)));
+
+		FocusMenu = FSlateApplication::Get().PushMenu(
+			AsShared(),
+			FWidgetPath(),
+			MenuBuilder.MakeWidget(),
+			FSlateApplication::Get().GetCursorPos(),
+			FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+
+		if (FocusMenu.IsValid())
+		{
+			FocusMenu->GetOnMenuDismissed().AddSP(this, &SLoreBranchExplorerRevisionFileRow::OnFocusMenuDismissed);
+		}
+	}
+
+	void OnFocusMenuDismissed(TSharedRef<IMenu> InMenu)
+	{
+		FocusMenu.Reset();
+	}
+
 	TSharedPtr<FLoreBranchExplorerRevisionFileData> Item;
+	TSharedPtr<ILoreSourceControlBranchExplorerRevisionDetailsController> DetailsController;
+	FString RevisionId;
+	int64 RevisionNumber = 0;
+	TAttribute<bool> IsSyncableBranch;
+	TAttribute<bool> IsSyncedRevision;
+	TAttribute<bool> CanSyncToRevision;
+	FButtonStyle FocusButtonStyle;
+	/** Keeps the focus buttons shown while their menu is open */
+	TSharedPtr<IMenu> FocusMenu;
 };
 
 void SLoreSourceControlBranchExplorerRevisionDetails::Construct(const FArguments& InArgs)
 {
 	Controller = InArgs._Controller;
 	check(Controller.IsValid());
+	DetailsController = Controller->GetRevisionDetailsController();
 	OnShowRevisionInOtherViewDelegate = InArgs._OnShowRevisionInOtherView;
 
 	Controller->OnRevisionSelected().AddSP(this, &SLoreSourceControlBranchExplorerRevisionDetails::OnRevisionSelected);
-	Controller->OnRevisionDetailsChanged().AddSP(this, &SLoreSourceControlBranchExplorerRevisionDetails::OnRevisionDetailsChanged);
+	DetailsController->OnRevisionDetailsChanged().AddSP(this, &SLoreSourceControlBranchExplorerRevisionDetails::OnRevisionDetailsChanged);
 
 	ChildSlot
 	[
@@ -182,7 +366,7 @@ SLoreSourceControlBranchExplorerRevisionDetails::~SLoreSourceControlBranchExplor
 	if (!IsEngineExitRequested())
 	{
 		Controller->OnRevisionSelected().RemoveAll(this);
-		Controller->OnRevisionDetailsChanged().RemoveAll(this);
+		DetailsController->OnRevisionDetailsChanged().RemoveAll(this);
 	}
 }
 
@@ -194,7 +378,7 @@ void SLoreSourceControlBranchExplorerRevisionDetails::Tick(const FGeometry& Allo
 	if (bIsDetailsRequestPending)
 	{
 		bIsDetailsRequestPending = false;
-		Controller->RequestRevisionDetails(BranchId, RevisionId);
+		DetailsController->RequestRevisionDetails(BranchId, RevisionId);
 	}
 }
 
@@ -530,7 +714,13 @@ TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeFileLis
 TSharedRef<ITableRow> SLoreSourceControlBranchExplorerRevisionDetails::OnGenerateFileRow(TSharedPtr<FLoreBranchExplorerRevisionFileData> InItem, const TSharedRef<STableViewBase>& InOwnerTable)
 {
 	return SNew(SLoreBranchExplorerRevisionFileRow, InOwnerTable)
-		.Item(InItem);
+		.Item(InItem)
+		.DetailsController(DetailsController)
+		.RevisionId(Revision->Id)
+		.RevisionNumber(Revision->Number)
+		.IsSyncableBranch(this, &SLoreSourceControlBranchExplorerRevisionDetails::IsSyncableBranch)
+		.IsSyncedRevision(this, &SLoreSourceControlBranchExplorerRevisionDetails::IsSyncedRevision)
+		.CanSyncToRevision_Lambda([this]() { return Controller->CanSyncToRevision(RevisionId); });
 }
 
 void SLoreSourceControlBranchExplorerRevisionDetails::OnRevisionSelected(const FString& InBranchId, const FString& InRevisionId)
@@ -551,7 +741,7 @@ void SLoreSourceControlBranchExplorerRevisionDetails::OnRevisionDetailsChanged(c
 
 void SLoreSourceControlBranchExplorerRevisionDetails::UpdateDetailsView()
 {
-	const TSharedPtr<FLoreBranchExplorerRevisionData> NewRevision = Controller->FindRevision(BranchId, RevisionId);
+	const TSharedPtr<FLoreBranchExplorerRevisionData> NewRevision = DetailsController->FindRevision(BranchId, RevisionId);
 	if (NewRevision != Revision)
 	{
 		Revision = NewRevision;
@@ -584,7 +774,7 @@ void SLoreSourceControlBranchExplorerRevisionDetails::UpdateDetailsView()
 
 bool SLoreSourceControlBranchExplorerRevisionDetails::IsLoadingRevision() const
 {
-	return !Revision.IsValid() && !RevisionId.IsEmpty() && (bIsDetailsRequestPending || Controller->IsRevisionLoading(RevisionId));
+	return !Revision.IsValid() && !RevisionId.IsEmpty() && (bIsDetailsRequestPending || DetailsController->IsRevisionLoading(RevisionId));
 }
 
 bool SLoreSourceControlBranchExplorerRevisionDetails::IsLoadingFiles() const
@@ -592,17 +782,26 @@ bool SLoreSourceControlBranchExplorerRevisionDetails::IsLoadingFiles() const
 	// A revision fetched on its own has its files fetched once it arrives
 	return !RevisionId.IsEmpty()
 		&& !(Revision.IsValid() && Revision->Files.IsSet())
-		&& (bIsDetailsRequestPending || Controller->IsRevisionLoading(RevisionId) || Controller->IsRevisionFilesLoading(RevisionId));
+		&& (bIsDetailsRequestPending || DetailsController->IsRevisionLoading(RevisionId) || DetailsController->IsRevisionFilesLoading(RevisionId));
+}
+
+bool SLoreSourceControlBranchExplorerRevisionDetails::IsSyncedRevision() const
+{
+	const FString RepositoryRoot = Controller->GetRepositoryRoot();
+	// On a personal branch, it is synced to its own revision apart from the one of the local branch
+	return RevisionId == Controller->GetCurrentLocalRevisionId(RepositoryRoot) || RevisionId == Controller->GetRevisionId(RepositoryRoot);
+}
+
+bool SLoreSourceControlBranchExplorerRevisionDetails::IsSyncableBranch() const
+{
+	const FString RepositoryRoot = Controller->GetRepositoryRoot();
+	// Only the local branch and the personal branch backing it up are synced to
+	return BranchId == Controller->GetLocalBranchId(RepositoryRoot) || BranchId == Controller->GetBranchId(RepositoryRoot);
 }
 
 EVisibility SLoreSourceControlBranchExplorerRevisionDetails::GetSyncButtonVisibility() const
 {
-	const FString RepositoryRoot = Controller->GetRepositoryRoot();
-	// On a personal branch, it is synced to its own revision apart from the one of the local branch
-	const bool bIsSyncedRevision = RevisionId == Controller->GetCurrentLocalRevisionId(RepositoryRoot) || RevisionId == Controller->GetRevisionId(RepositoryRoot);
-	// Only the local branch and the personal branch backing it up are synced to, so any other branch offers no sync
-	const bool bIsSyncableBranch = BranchId == Controller->GetLocalBranchId(RepositoryRoot) || BranchId == Controller->GetBranchId(RepositoryRoot);
-	return !bIsSyncedRevision && bIsSyncableBranch ? GetHoverActionVisibility() : EVisibility::Collapsed;
+	return !IsSyncedRevision() && IsSyncableBranch() ? GetHoverActionVisibility() : EVisibility::Collapsed;
 }
 
 EVisibility SLoreSourceControlBranchExplorerRevisionDetails::GetRestoreAsLatestButtonVisibility() const

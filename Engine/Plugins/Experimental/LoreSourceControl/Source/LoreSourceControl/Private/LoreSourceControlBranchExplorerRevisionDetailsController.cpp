@@ -4,6 +4,7 @@
 #include "AssetDefinition.h"
 #include "AssetDefinitionRegistry.h"
 #include "LoreSourceControlBranchExplorerUtils.h"
+#include "LoreSourceControlFocus.h"
 #include "LoreSourceControlModule.h"
 #include "LoreSourceControlProvider.h"
 #include "Misc/Paths.h"
@@ -14,60 +15,110 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogLoreBranchExplorerRevisionDetails, Log, All);
 
-FLoreSourceControlBranchExplorerRevisionDetailsController::FLoreSourceControlBranchExplorerRevisionDetailsController(FLoreSourceControlBranchExplorerCache& InCache)
-	: Cache(InCache)
+FLoreSourceControlBranchExplorerRevisionDetailsController::FLoreSourceControlBranchExplorerRevisionDetailsController(ILoreSourceControlBranchExplorerController& InOwner, FLoreSourceControlBranchExplorerCache& InContextCache)
+	: Owner(InOwner)
+	, ContextCache(InContextCache)
 {
 }
 
-void FLoreSourceControlBranchExplorerRevisionDetailsController::RequestDetails(const FString& InRepositoryRoot, const FString& InBranchId, const FString& InRevisionId)
+bool FLoreSourceControlBranchExplorerRevisionDetailsController::IsFocusable(ELoreBranchExplorerFocusTarget InTarget, const FString& InAbsoluteFilePath) const
 {
-	FLoreBranchExplorerBranchContext* Context = Cache.FindContext(InRepositoryRoot, InBranchId);
-	if (Context == nullptr || InRevisionId.IsEmpty())
+	FLoreSourceControlFocus& FocusHelper = FLoreSourceControlModule::Get().GetFocus();
+	switch (InTarget)
+	{
+	case ELoreBranchExplorerFocusTarget::Viewport:
+		return FocusHelper.IsFocusableInViewport(InAbsoluteFilePath);
+	case ELoreBranchExplorerFocusTarget::ContentBrowser:
+		return FocusHelper.IsFocusableInContentBrowser(InAbsoluteFilePath);
+	case ELoreBranchExplorerFocusTarget::ReferenceViewer:
+		return FocusHelper.IsFocusableInReferenceViewer(InAbsoluteFilePath);
+	}
+
+	ensureMsgf(false, TEXT("Unknown focus target %d."), static_cast<int32>(InTarget));
+	return false;
+}
+
+void FLoreSourceControlBranchExplorerRevisionDetailsController::Focus(ELoreBranchExplorerFocusTarget InTarget, const FString& InAbsoluteFilePath)
+{
+	FLoreSourceControlFocus& FocusHelper = FLoreSourceControlModule::Get().GetFocus();
+	switch (InTarget)
+	{
+	case ELoreBranchExplorerFocusTarget::Viewport:
+		FocusHelper.FocusViewport(InAbsoluteFilePath);
+		break;
+	case ELoreBranchExplorerFocusTarget::ContentBrowser:
+		FocusHelper.FocusContentBrowser(InAbsoluteFilePath);
+		break;
+	case ELoreBranchExplorerFocusTarget::ReferenceViewer:
+		FocusHelper.FocusReferenceViewer(InAbsoluteFilePath);
+		break;
+	}
+}
+
+void FLoreSourceControlBranchExplorerRevisionDetailsController::SyncToRevisionAndFocus(const FString& InRevisionId, ELoreBranchExplorerFocusTarget InTarget, const FString& InAbsoluteFilePath)
+{
+	if (Owner.SyncToRevision(InRevisionId))
+	{
+		Focus(InTarget, InAbsoluteFilePath);
+	}
+}
+
+void FLoreSourceControlBranchExplorerRevisionDetailsController::RequestRevisionDetails(const FString& InBranchId, const FString& InRevisionId)
+{
+	const FString RepositoryRoot = Owner.GetRepositoryRoot();
+	if (RepositoryRoot.IsEmpty() || InBranchId.IsEmpty() || InRevisionId.IsEmpty())
 	{
 		return;
 	}
 
-	TSharedPtr<FLoreBranchExplorerRevisionData> Revision = Context->Revisions.FindRef(InRevisionId);
+	FLoreBranchExplorerBranchContext& Context = ContextCache.FindOrAddContext(RepositoryRoot, InBranchId);
+	TSharedPtr<FLoreBranchExplorerRevisionData> Revision = Context.Revisions.FindRef(InRevisionId);
 	if (!Revision.IsValid())
 	{
-		Revision = Cache.FindRevision(InRepositoryRoot, InRevisionId);
+		Revision = ContextCache.FindRevision(RepositoryRoot, InRevisionId);
 		if (Revision.IsValid())
 		{
-			Context->Revisions.Add(InRevisionId, Revision);
+			Context.Revisions.Add(InRevisionId, Revision);
 		}
 	}
 
 	if (!Revision.IsValid())
 	{
-		FetchRevision(InRepositoryRoot, InBranchId, InRevisionId);
+		FetchRevision(RepositoryRoot, InBranchId, InRevisionId);
 	}
 	else if (!Revision->Files.IsSet())
 	{
-		FetchFiles(InRepositoryRoot, InRevisionId);
+		FetchFiles(RepositoryRoot, InRevisionId);
 	}
 
 	OnDetailsChangedDelegate.Broadcast(InRevisionId);
 }
 
-bool FLoreSourceControlBranchExplorerRevisionDetailsController::IsRevisionLoading(const FString& InRepositoryRoot, const FString& InRevisionId) const
+TSharedPtr<FLoreBranchExplorerRevisionData> FLoreSourceControlBranchExplorerRevisionDetailsController::FindRevision(const FString& InBranchId, const FString& InRevisionId) const
 {
-	return RevisionsInFlight.Contains(TPair<FString, FString>(InRepositoryRoot, InRevisionId));
+	const FLoreBranchExplorerBranchContext* Context = ContextCache.FindContext(Owner.GetRepositoryRoot(), InBranchId);
+	return Context != nullptr ? Context->Revisions.FindRef(InRevisionId) : nullptr;
 }
 
-bool FLoreSourceControlBranchExplorerRevisionDetailsController::IsFilesLoading(const FString& InRepositoryRoot, const FString& InRevisionId) const
+bool FLoreSourceControlBranchExplorerRevisionDetailsController::IsRevisionLoading(const FString& InRevisionId) const
 {
-	return FilesInFlight.Contains(TPair<FString, FString>(InRepositoryRoot, InRevisionId));
+	return RevisionsInFlight.Contains(TPair<FString, FString>(Owner.GetRepositoryRoot(), InRevisionId));
+}
+
+bool FLoreSourceControlBranchExplorerRevisionDetailsController::IsRevisionFilesLoading(const FString& InRevisionId) const
+{
+	return FilesInFlight.Contains(TPair<FString, FString>(Owner.GetRepositoryRoot(), InRevisionId));
+}
+
+FLoreSourceControlBranchExplorerRevisionDetailsChanged& FLoreSourceControlBranchExplorerRevisionDetailsController::OnRevisionDetailsChanged()
+{
+	return OnDetailsChangedDelegate;
 }
 
 void FLoreSourceControlBranchExplorerRevisionDetailsController::Reset()
 {
 	RevisionsInFlight.Empty();
 	FilesInFlight.Empty();
-}
-
-FLoreSourceControlBranchExplorerRevisionDetailsChanged& FLoreSourceControlBranchExplorerRevisionDetailsController::OnDetailsChanged()
-{
-	return OnDetailsChangedDelegate;
 }
 
 void FLoreSourceControlBranchExplorerRevisionDetailsController::FetchRevision(const FString& InRepositoryRoot, const FString& InBranchId, const FString& InRevisionId)
@@ -107,7 +158,7 @@ void FLoreSourceControlBranchExplorerRevisionDetailsController::FetchRevision(co
 				TArray<FLoreBranchExplorerBranchContext*> Contexts;
 				for (const FString& BranchId : WaitingBranchIds)
 				{
-					if (FLoreBranchExplorerBranchContext* Context = Cache.FindContext(InRepositoryRoot, BranchId))
+					if (FLoreBranchExplorerBranchContext* Context = ContextCache.FindContext(InRepositoryRoot, BranchId))
 					{
 						Contexts.Add(Context);
 					}
@@ -119,7 +170,7 @@ void FLoreSourceControlBranchExplorerRevisionDetailsController::FetchRevision(co
 				}
 
 				// A history may have listed it meanwhile
-				TSharedPtr<FLoreBranchExplorerRevisionData> Revision = Cache.FindRevision(InRepositoryRoot, InRevisionId);
+				TSharedPtr<FLoreBranchExplorerRevisionData> Revision = ContextCache.FindRevision(InRepositoryRoot, InRevisionId);
 				if (!Revision.IsValid())
 				{
 					Revision = LoreSourceControlBranchExplorerUtils::MakeRevisionData(Details[0]);
@@ -171,9 +222,9 @@ void FLoreSourceControlBranchExplorerRevisionDetailsController::FetchFiles(const
 				}
 
 				// Gone when its contexts were dropped since the request
-				if (const TSharedPtr<FLoreBranchExplorerRevisionData> Revision = Cache.FindRevision(InRepositoryRoot, InRevisionId))
+				if (const TSharedPtr<FLoreBranchExplorerRevisionData> Revision = ContextCache.FindRevision(InRepositoryRoot, InRevisionId))
 				{
-					OnFilesFetched(*Revision, StaticCastSharedRef<FLoreGetSnapshotFileList>(InOperation)->GetAssetsList());
+					OnFilesFetched(InRepositoryRoot, *Revision, StaticCastSharedRef<FLoreGetSnapshotFileList>(InOperation)->GetAssetsList());
 				}
 				OnDetailsChangedDelegate.Broadcast(InRevisionId);
 			}
@@ -181,7 +232,7 @@ void FLoreSourceControlBranchExplorerRevisionDetailsController::FetchFiles(const
 	);
 }
 
-void FLoreSourceControlBranchExplorerRevisionDetailsController::OnFilesFetched(FLoreBranchExplorerRevisionData& InOutRevision, const TArray<FLoreSourceControlAssetRef>& InAssets)
+void FLoreSourceControlBranchExplorerRevisionDetailsController::OnFilesFetched(const FString& InRepositoryRoot, FLoreBranchExplorerRevisionData& InOutRevision, const TArray<FLoreSourceControlAssetRef>& InAssets)
 {
 	TArray<TSharedPtr<FLoreBranchExplorerRevisionFileData>>& Files = InOutRevision.Files.Emplace();
 	Files.Reserve(InAssets.Num());
@@ -210,6 +261,7 @@ void FLoreSourceControlBranchExplorerRevisionDetailsController::OnFilesFetched(F
 		File->Name = Asset->AssetName.IsEmpty() ? FPaths::GetCleanFilename(Asset->FilePath) : Asset->AssetName;
 		File->AssetType = GetAssetType(Asset->AssetClass);
 		File->RelativeFilePath = Asset->FilePath;
+		File->AbsoluteFilePath = FPaths::Combine(InRepositoryRoot, Asset->FilePath);
 		Files.Add(MoveTemp(File));
 	}
 
