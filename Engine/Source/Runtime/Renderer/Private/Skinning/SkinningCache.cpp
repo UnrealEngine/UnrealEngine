@@ -8,6 +8,7 @@
 #include "RenderGraphUtils.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "RenderUtils.h"
 #include "SceneUniformBuffer.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinningCacheDefinitions.h"
@@ -16,7 +17,6 @@
 
 #if RHI_RAYTRACING
 #include "RayTracingGeometry.h"
-#include "RenderUtils.h"
 #endif
 
 UE::SkinningCache::FLODSourceKey UE::SkinningCache::MakeLODSourceKey(const FSkeletalMeshLODRenderData& LODData, const FSkinWeightVertexBufferInfo& SkinWeights)
@@ -481,7 +481,7 @@ uint32 UE::SkinningCache::GetNumPoseBytes(const FPrimitive& Primitive, const TSp
 	}
 
 	const FStaticMeshVertexBuffer& VertexBuffer = Primitive.RenderData->LODRenderData[LODIndex].StaticVertexBuffers.StaticMeshVertexBuffer;
-	return UE::HLSL::GetSkinningCacheNumPoseBytes(VertexBuffer.GetNumVertices(), VertexBuffer.GetUseHighPrecisionTangentBasis());
+	return UE::SkinningCache::GetNumPoseBytes(VertexBuffer.GetNumVertices(), VertexBuffer.GetUseHighPrecisionTangentBasis());
 }
 
 void FSkinningCache::PrepareStorage(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet)

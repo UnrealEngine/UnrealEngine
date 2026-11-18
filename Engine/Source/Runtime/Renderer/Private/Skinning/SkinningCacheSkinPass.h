@@ -17,6 +17,9 @@ namespace UE::SkinningCache
 {
 	constexpr uint32 SkinThreadGroupSize = SKINNING_CACHE_THREAD_GROUP_SIZE;
 
+	/** The most threads a dispatch can run along X with this group size. */
+	uint32 GetMaxDispatchThreads(uint32 ThreadGroupSize);
+
 	struct FLODSource
 	{
 		FShaderResourceViewRHIRef Positions;

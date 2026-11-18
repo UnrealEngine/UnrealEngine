@@ -35,7 +35,7 @@ namespace UE::SkinningCacheScheduler::Private
 	{
 		const bool bUsesVertexStreams = FSkinnedGeometryVertexFactory::GetSkinningCacheVertexFetch(ShaderPlatform) != FSkinnedGeometryVertexFactory::EVertexFetch::ShaderResource;
 		const EBufferUsageFlags StorageUsage = bUsesVertexStreams ? EBufferUsageFlags::VertexBuffer : EBufferUsageFlags::None;
-		TSharedRef<UE::SkinningCache::FStorage> Storage = MakeShared<UE::SkinningCache::FStorage>(UE::SkinningCache::FStorage::DefaultReservedBytes, TEXT("SkinningCache.Vertices"), StorageUsage);
+		TSharedRef<UE::SkinningCache::FStorage> Storage = MakeShared<UE::SkinningCache::FStorage>(UE::SkinningCache::GetEntryAlignmentBytes(), UE::SkinningCache::FStorage::DefaultReservedBytes, TEXT("SkinningCache.Vertices"), StorageUsage);
 		return MakeShared<FSkinningCache>(MoveTemp(Storage), MoveTemp(DynamicMeshBounds), bUsesVertexStreams);
 	}
 

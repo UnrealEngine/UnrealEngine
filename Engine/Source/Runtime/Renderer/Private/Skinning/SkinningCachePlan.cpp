@@ -84,7 +84,7 @@ void FSkinningCache::SelectInstanceLODs(
 	 * an admitted primitive whose entries don't fit draws inline until the next plan grows the buffer.
 	 */
 	TOptional<FStorage::FRequiredSize> RequiredStorageSize = Storage->GetRequiredSize();
-	FStorage::FRequiredSize OptionalEntriesSize(0);
+	FStorage::FRequiredSize OptionalEntriesSize(0, Storage->GetAlignment());
 
 	for (TUniquePtr<FPrimitive>& PrimitivePtr : Primitives)
 	{
@@ -177,7 +177,7 @@ void FSkinningCache::SelectInstanceLODs(
 	// Ray tracing admission reads each primitive's relevance. The buffer also holds the entries only ray traced that admission
 	// may add, up to the ray tracing budget, so a slot is traced the frame it gets an entry.
 	{
-		FStorage::FRequiredSize RayTracingEntriesSize(0);
+		FStorage::FRequiredSize RayTracingEntriesSize(0, Storage->GetAlignment());
 		TArray<int8, SceneRenderingAllocator> FinestLODs;
 
 		for (TUniquePtr<FPrimitive>& PrimitivePtr : Primitives)
@@ -1044,7 +1044,6 @@ int32 FSkinningCache::AddLOD(FRHICommandListBase& RHICmdList, const FPrimitive& 
 	}
 
 	const FSkeletalMeshLODRenderData& LODData = RenderData.LODRenderData[LODIndex];
-	const uint64 MaxDispatchVertices = uint64(GRHIMaxDispatchThreadGroupsPerDimension.X) * UE::SkinningCache::SkinThreadGroupSize;
 
 	// Without inline skinning shaders the pose LOD of a required single mesh draws only from its entry, from the mesh's first frame: the LOD
 	// selection and the mesh's eligibility guarantee its LOD can be created now.
@@ -1053,12 +1052,6 @@ int32 FSkinningCache::AddLOD(FRHICommandListBase& RHICmdList, const FPrimitive& 
 		&& Primitive.IsSkinnedForRaster()
 		&& Primitive.Raster.IsRasterCacheLOD(LODIndex)
 		&& (LODIndex == Primitive.PoseLODIndex);
-
-	if (uint64(LODData.GetNumVertices()) > MaxDispatchVertices)
-	{
-		checkf(!bMustCreateLOD, TEXT("Skinning cache: required LOD %d has more vertices (%d) than a skin dispatch covers."), LODIndex, LODData.GetNumVertices());
-		return INDEX_NONE;
-	}
 
 	const bool bHasVertexStreams = HasVertexStreams(Primitive);
 	TOptional<FSkinnedGeometryVertexFactory::FStreamSlots> StreamSlots = bHasVertexStreams ? MeshObject.GetSkinningCacheStreamSlots(LODIndex) : TOptional<FSkinnedGeometryVertexFactory::FStreamSlots>();
@@ -1082,7 +1075,8 @@ int32 FSkinningCache::AddLOD(FRHICommandListBase& RHICmdList, const FPrimitive& 
 			return INDEX_NONE;
 		}
 
-		SourceHandle = LODSources.Add(SourceKey, MoveTemp(Source), UE::SkinningCache::MakeBoneLayout(LODData.RenderSections, RenderData.GetUnifiedBoneMap(), uint32(LODData.GetNumVertices())), UE::SkinningCache::RecomputeTangents::MakeSource(LODData));
+		const uint32 MaxSpanVertices = UE::SkinningCache::GetMaxDispatchThreads(UE::SkinningCache::SkinThreadGroupSize);
+		SourceHandle = LODSources.Add(SourceKey, MoveTemp(Source), UE::SkinningCache::MakeBoneLayout(LODData.RenderSections, RenderData.GetUnifiedBoneMap(), uint32(LODData.GetNumVertices()), MaxSpanVertices), UE::SkinningCache::RecomputeTangents::MakeSource(LODData));
 	}
 
 	TUniquePtr<FPrimitiveLOD> NewLOD = MakeUnique<FPrimitiveLOD>(LODSources[SourceHandle].NumPoseBytes);

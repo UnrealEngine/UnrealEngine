@@ -32,7 +32,7 @@ namespace UE::SkinningCache::Layout
 
 namespace UE::SkinningCache
 {
-	/** A byte range of the skinning cache storage; offsets and sizes are multiples of FStorage::Alignment. */
+	/** A byte range of the skinning cache storage; offsets and sizes are multiples of the storage's alignment. */
 	struct FBlock
 	{
 		uint32 Offset = 0;
@@ -118,11 +118,16 @@ namespace UE::SkinningCache
 	class TStorage final : public IBlockSource
 	{
 	public:
-		static constexpr uint32 Alignment = 32;
 		static constexpr bool bRoundsUpToPowerOfTwo = false;
 		static constexpr uint64 DefaultReservedBytes = uint64(4096) << 20;
 
-		RENDERER_API explicit TStorage(uint64 InReservedBytes = DefaultReservedBytes, const TCHAR* InName = TEXT("SkinningCache.Vertices"), EBufferUsageFlags InAdditionalUsage = EBufferUsageFlags::None);
+		/** InAlignment: the offsets and sizes of all blocks are multiples of it; a power of two and a multiple of SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES. */
+		RENDERER_API TStorage(uint32 InAlignment, uint64 InReservedBytes, const TCHAR* InName = TEXT("SkinningCache.Vertices"), EBufferUsageFlags InAdditionalUsage = EBufferUsageFlags::None);
+
+		uint32 GetAlignment() const
+		{
+			return Alignment;
+		}
 
 		//~ Begin IBlockSource Interface
 		RENDERER_API virtual FBlock AllocateBlock(uint32 Size) override;
@@ -134,9 +139,10 @@ namespace UE::SkinningCache
 		class FRequiredSize
 		{
 		public:
-			explicit FRequiredSize(uint64 InNumBytes)
+			FRequiredSize(uint64 InNumBytes, uint32 InAlignment)
 				: NumBytes(InNumBytes)
 				, NumBaseBytes(InNumBytes)
+				, Alignment(InAlignment)
 			{
 			}
 
@@ -164,6 +170,7 @@ namespace UE::SkinningCache
 		private:
 			uint64 NumBytes = 0;
 			uint64 NumBaseBytes = 0;
+			uint32 Alignment = 0;
 		};
 
 		/**
@@ -235,6 +242,7 @@ namespace UE::SkinningCache
 
 		uint64 GetCommitGranularity() const;
 
+		const uint32 Alignment;
 		UE::RendererPrivateUtils::Implementation::TPersistentBuffer<uint32, BufferTraits> Buffer;
 		FRDGPooledBuffer* PooledBuffer = nullptr;
 		FSpanAllocator Allocator;

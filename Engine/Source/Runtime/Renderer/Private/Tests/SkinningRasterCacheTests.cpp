@@ -226,7 +226,7 @@ bool FSkinningBoneLayoutTest::RunTest(const FString& Parameters)
 	SetSection(Sections[3], 21, 8, 3, bEnabled, { 7, 0, 5 });
 
 	{
-		const FBoneLayout Layout = MakeBoneLayout(Sections, {}, 29);
+		const FBoneLayout Layout = MakeBoneLayout(Sections, {}, 29, MAX_uint32);
 		TestEqual(TEXT("Disabled and empty sections get no span"), Layout.Spans.Num(), 2);
 		TestEqual(TEXT("Bone map concatenates the drawn sections' maps"), Layout.BoneMap, TArray<FBoneIndexType>({ 3, 7, 7, 0, 5 }));
 
@@ -243,7 +243,7 @@ bool FSkinningBoneLayoutTest::RunTest(const FString& Parameters)
 
 	{
 		const TArray<FBoneIndexType> UnifiedBoneMap = { 0, 1, 2, 3 };
-		const FBoneLayout Layout = MakeBoneLayout(Sections, UnifiedBoneMap, 29);
+		const FBoneLayout Layout = MakeBoneLayout(Sections, UnifiedBoneMap, 29, MAX_uint32);
 		TestEqual(TEXT("Unified bone map is one span"), Layout.Spans.Num(), 1);
 		TestEqual(TEXT("Unified bone map is the layout"), Layout.BoneMap, UnifiedBoneMap);
 
@@ -251,6 +251,41 @@ bool FSkinningBoneLayoutTest::RunTest(const FString& Parameters)
 		{
 			TestEqual(TEXT("Unified span covers the LOD"), Layout.Spans[0].NumVertices, 29u);
 			TestEqual(TEXT("Unified span bone offset"), Layout.Spans[0].BoneOffset, 0u);
+		}
+	}
+
+	{
+		const uint32 MaxSpanVertices = 4;
+		const FBoneLayout Layout = MakeBoneLayout(Sections, {}, 29, MaxSpanVertices);
+		TestEqual(TEXT("Long sections split into spans of at most MaxSpanVertices"), Layout.Spans.Num(), 5);
+		TestEqual(TEXT("Splitting leaves the bone map unchanged"), Layout.BoneMap, TArray<FBoneIndexType>({ 3, 7, 7, 0, 5 }));
+
+		if (Layout.Spans.Num() == 5)
+		{
+			TestEqual(TEXT("Last chunk of a section is the remainder"), Layout.Spans[2].NumVertices, 2u);
+			TestEqual(TEXT("Chunks continue the section's vertices"), Layout.Spans[2].FirstVertex, 8u);
+			TestEqual(TEXT("Chunks keep their section's bone offset"), Layout.Spans[2].BoneOffset, 0u);
+			TestEqual(TEXT("Next section starts a new chunk"), Layout.Spans[3].FirstVertex, 21u);
+			TestEqual(TEXT("Next section's chunks use its bone offset"), Layout.Spans[4].BoneOffset, 2u);
+			TestEqual(TEXT("Exact multiple leaves no empty chunk"), Layout.Spans[4].NumVertices, 4u);
+			TestTrue(TEXT("Chunks before the last are full and contiguous"), Layout.Spans[0].FirstVertex == 0 && Layout.Spans[0].NumVertices == 4 && Layout.Spans[0].BoneOffset == 0
+				&& Layout.Spans[1].FirstVertex == 4 && Layout.Spans[1].NumVertices == 4 && Layout.Spans[1].BoneOffset == 0
+				&& Layout.Spans[3].NumVertices == 4 && Layout.Spans[3].BoneOffset == 2 && Layout.Spans[4].FirstVertex == 25);
+		}
+	}
+
+	{
+		const TArray<FBoneIndexType> UnifiedBoneMap = { 0, 1, 2, 3 };
+		const uint32 MaxSpanVertices = 10;
+		const FBoneLayout Layout = MakeBoneLayout(Sections, UnifiedBoneMap, 29, MaxSpanVertices);
+		TestEqual(TEXT("Unified LOD splits into chunks"), Layout.Spans.Num(), 3);
+
+		if (Layout.Spans.Num() == 3)
+		{
+			TestTrue(TEXT("Unified chunks before the last are full and contiguous"), Layout.Spans[0].FirstVertex == 0 && Layout.Spans[0].NumVertices == 10 && Layout.Spans[0].BoneOffset == 0
+				&& Layout.Spans[1].FirstVertex == 10 && Layout.Spans[1].NumVertices == 10 && Layout.Spans[1].BoneOffset == 0);
+			TestEqual(TEXT("Unified last chunk"), Layout.Spans[2].FirstVertex, 20u);
+			TestEqual(TEXT("Unified last chunk vertex count"), Layout.Spans[2].NumVertices, 9u);
 		}
 	}
 
@@ -289,11 +324,12 @@ bool FSkinningRasterInstanceStateTest::RunTest(const FString& Parameters)
 	FSlotEntries::FEntry Entry;
 	TestEqual(TEXT("No entry: the reference pose marker"), Layout::GetInstanceStateEntryBits(Entry), SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK);
 
-	Entry.Block = { .Offset = 3 * FStorage::Alignment, .Size = FStorage::Alignment };
+	constexpr uint32 Alignment = SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES;
+	Entry.Block = { .Offset = 3 * Alignment, .Size = Alignment };
 	Entry.NumPoseHalves = Layout::NumRayTracingPoseHalves;
 	TestEqual(TEXT("An entry without a previous pose (ray tracing only) is no raster entry"), Layout::GetInstanceStateEntryBits(Entry), SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK);
 
-	Entry.Block.Size = 2 * FStorage::Alignment;
+	Entry.Block.Size = 2 * Alignment;
 	Entry.NumPoseHalves = Layout::NumRasterPoseHalves;
 	TestEqual(TEXT("Offset in alignment units, half 0"), Layout::GetInstanceStateEntryBits(Entry), 3u);
 
@@ -303,9 +339,9 @@ bool FSkinningRasterInstanceStateTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Half 1 sets the half bit"), (Bits & SKINNING_INSTANCE_STATE_CURRENT_POSE_HALF) != 0);
 	TestTrue(TEXT("An entry in half 1 is not mistaken for no entry"), (Bits & SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK) != SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK);
 
-	Entry.Block.Offset = (SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK - 1) * FStorage::Alignment;
+	Entry.Block.Offset = (SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK - 1) * Alignment;
 	TestEqual(TEXT("The last addressable unit (4 GB less one unit) stays distinct from no entry"), Layout::GetInstanceStateEntryBits(Entry) & SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK, SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK - 1);
-	TestEqual(TEXT("The offset bits address 4 GB"), (uint64(SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK) + 1) * FStorage::Alignment, uint64(1) << 32);
+	TestEqual(TEXT("The offset bits address 4 GB"), (uint64(SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK) + 1) * Alignment, uint64(1) << 32);
 	return true;
 }
 
@@ -346,7 +382,8 @@ bool FSkinningInstanceVisibilityTest::RunTest(const FString& Parameters)
 	const FMatrix ProjectionMatrix = FReversedZPerspectiveMatrix(FMath::DegreesToRadians(45.0f), 1.0f, 1.0f, 10.0f);
 	Views::FViewSnapshot View;
 	View.ViewOrigin = FVector::ZeroVector;
-	GetViewFrustumBounds(View.Frustum, ViewMatrix * ProjectionMatrix, false);
+	const bool bUseNearPlane = false;
+	GetViewFrustumBounds(View.Frustum, ViewMatrix * ProjectionMatrix, bUseNearPlane);
 	const TArray<Views::FViewSnapshot> ViewSnapshots = { View };
 	Views::FViewSnapshot RayTracedView = View;
 	RayTracedView.bIsRayTraced = true;

@@ -1,14 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "../Common.ush"
+#include "../ComputeShaderUtils.ush"
 #include "SkinnedGeometry.ush"
 
 uint NumVertices;
 RWStructuredBuffer<float> Output;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
-void ReadSkinnedGeometryCS(uint VertexIndex : SV_DispatchThreadID)
+void ReadSkinnedGeometryCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
 {
+	const uint VertexIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE);
 	if (VertexIndex >= NumVertices)
 	{
 		return;

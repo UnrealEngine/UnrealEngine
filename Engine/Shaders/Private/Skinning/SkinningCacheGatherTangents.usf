@@ -12,6 +12,7 @@ Buffer<uint> DuplicatedVertexRanges;
 uint NumVertices;
 uint FirstVertex;
 uint NumSectionVertices;
+uint FirstLocalVertex;
 uint FirstTriangle;
 uint NumTriangles;
 uint NumTexCoords;
@@ -138,7 +139,7 @@ bool IsSectionTriangle(uint TriangleIndex)
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void SkinningCacheGatherTangentsCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	const uint LocalVertex = DispatchThreadId.x;
+	const uint LocalVertex = FirstLocalVertex + DispatchThreadId.x;
 	if (LocalVertex >= NumSectionVertices)
 	{
 		return;

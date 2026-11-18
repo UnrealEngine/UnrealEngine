@@ -6,8 +6,10 @@
 
 #include "Math/RandomStream.h"
 #include "Misc/AutomationTest.h"
+#include "RenderUtils.h"
 #include "SceneRenderingAllocator.h"
 #include "Skinning/SkinningCacheStorage.h"
+#include "SkinningCacheDefinitions.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheStorageAllocationTest,
 	"System.Renderer.SkinningCache.StorageAllocation",
@@ -15,9 +17,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheStorageAllocationTest,
 
 bool FSkinningCacheStorageAllocationTest::RunTest(const FString& Parameters)
 {
-	UE::SkinningCache::FStorage Storage(1024);
+	UE::SkinningCache::FStorage Storage(SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, 1024);
 
-	constexpr uint32 Alignment = UE::SkinningCache::FStorage::Alignment;
+	const uint32 Alignment = Storage.GetAlignment();
 
 	const UE::SkinningCache::FBlock A = Storage.AllocateBlock(100);
 	const UE::SkinningCache::FBlock B = Storage.AllocateBlock(20);
@@ -39,8 +41,25 @@ bool FSkinningCacheStorageAllocationTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Everything freed"), Storage.GetUsedBytes(), uint64(0));
 	TestTrue(TEXT("The whole reservation fits once empty"), Storage.AllocateBlock(1024).IsValid());
 
+	// Entries of two padded poses keep both halves on the storage alignment, including alignments raised to a device's view alignment.
+	for (const uint32 EntryAlignment : { 32u, 64u, 256u })
 	{
-		UE::SkinningCache::FStorage FullStorage;
+		UE::SkinningCache::FStorage AlignedStorage(EntryAlignment, 1 << 20);
+		AlignedStorage.AllocateBlock(1);
+		for (const uint32 NumVertices : { 1u, 101u })
+		{
+			const bool bHasHighPrecisionTangents = (NumVertices > 1);
+			const uint32 NumPoseBytes = uint32(UE::SkinningCache::GetNumPoseBytes(uint64(NumVertices), bHasHighPrecisionTangents, EntryAlignment));
+			const UE::SkinningCache::FBlock Entry = AlignedStorage.AllocateBlock(2 * NumPoseBytes);
+			const FString Label = FString::Printf(TEXT("Alignment %u, %u vertices"), EntryAlignment, NumVertices);
+			TestTrue(Label + TEXT(": the entry is allocated and holds both poses"), Entry.IsValid() && Entry.Size >= 2 * NumPoseBytes);
+			TestEqual(Label + TEXT(": the current half is aligned"), Entry.Offset % EntryAlignment, 0u);
+			TestEqual(Label + TEXT(": the previous half is aligned"), (Entry.Offset + NumPoseBytes) % EntryAlignment, 0u);
+		}
+	}
+
+	{
+		UE::SkinningCache::FStorage FullStorage(Alignment, UE::SkinningCache::FStorage::DefaultReservedBytes);
 		const uint32 MaxBlockBytes = MAX_uint32 & ~(Alignment - 1);
 		const UE::SkinningCache::FBlock LastPageBlock = FullStorage.AllocateBlock(MaxBlockBytes);
 		TestFalse(TEXT("Storage only allocates within whole 64 KiB pages"), LastPageBlock.IsValid());
@@ -58,7 +77,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheStorageRequiredSizeTest,
 
 bool FSkinningCacheStorageRequiredSizeTest::RunTest(const FString& Parameters)
 {
-	UE::SkinningCache::FStorage Storage(64 << 20);
+	UE::SkinningCache::FStorage Storage(SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, 64 << 20);
 	TArray<UE::SkinningCache::FBlock> LiveBlocks;
 	FRandomStream Random(1234);
 	bool bEndHolds = true;
@@ -71,7 +90,7 @@ bool FSkinningCacheStorageRequiredSizeTest::RunTest(const FString& Parameters)
 	for (int32 Round = 0; Round < 200; ++Round)
 	{
 		// Selection: the allocator end, plus the committed blocks that did not fit, before the plan releases, compacts and allocates.
-		UE::SkinningCache::FStorage::FRequiredSize RequiredSize(Storage.GetAllocatedBytesEnd() + NumOverflowBytes);
+		UE::SkinningCache::FStorage::FRequiredSize RequiredSize(Storage.GetAllocatedBytesEnd() + NumOverflowBytes, Storage.GetAlignment());
 
 		const TOptional<UE::SkinningCache::FStorage::FRequiredSize> StorageRequiredSize = Storage.GetRequiredSize();
 		bRequiredSizeCountsOverflow &= !StorageRequiredSize.IsSet() || (StorageRequiredSize->GetNumBaseBytes() == RequiredSize.GetNumBaseBytes());
@@ -125,7 +144,7 @@ bool FSkinningCacheStorageRequiredSizeTest::RunTest(const FString& Parameters)
 			}
 			else
 			{
-				NumOverflowBytes += Align(CommittedSize, UE::SkinningCache::FStorage::Alignment);
+				NumOverflowBytes += Align(CommittedSize, Storage.GetAlignment());
 				++NumCommittedFailures;
 			}
 		}
@@ -148,7 +167,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheStorageCommittedOverflowTest,
 
 bool FSkinningCacheStorageCommittedOverflowTest::RunTest(const FString& Parameters)
 {
-	UE::SkinningCache::FStorage Storage(64 << 20);
+	UE::SkinningCache::FStorage Storage(SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, 64 << 20);
 	if (Storage.IsReserved())
 	{
 		AddInfo(TEXT("Reserved storage commits memory as blocks are allocated; nothing to test."));
@@ -180,7 +199,7 @@ namespace UE::SkinningCacheStorageTests
 	{
 	public:
 		explicit FFakeBlockSource(int32 InMaxBlocks)
-			: Storage(1 << 20)
+			: Storage(SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, 1 << 20)
 			, MaxBlocks(InMaxBlocks)
 		{
 		}
@@ -556,7 +575,7 @@ bool FSkinningCacheRasterEndLimitTest::RunTest(const FString& Parameters)
 	using namespace UE::SkinningCache;
 	using namespace UE::SkinningCacheStorageTests;
 
-	FStorage Storage(64 << 20);
+	FStorage Storage(SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, 64 << 20);
 	if (Storage.IsReserved())
 	{
 		AddInfo(TEXT("Reserved storage commits memory as blocks are allocated; nothing to test."));
@@ -564,7 +583,7 @@ bool FSkinningCacheRasterEndLimitTest::RunTest(const FString& Parameters)
 	}
 
 	constexpr uint32 NumPoseBytes = 64;
-	const uint64 NumEntryBytes = Align(Layout::GetNumEntryBytes(NumPoseBytes, Layout::NumRasterPoseHalves), FStorage::Alignment);
+	const uint64 NumEntryBytes = Align(Layout::GetNumEntryBytes(NumPoseBytes, Layout::NumRasterPoseHalves), Storage.GetAlignment());
 	const TBitArray<SceneRenderingBitArrayAllocator> NoRayTraceSlots;
 	FReleaseList Releases;
 
@@ -617,7 +636,7 @@ bool FSkinningCacheRelocationTest::RunTest(const FString& Parameters)
 
 	for (const FCase& Case : Cases)
 	{
-		FStorage Storage(1 << 20);
+		FStorage Storage(SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, 1 << 20);
 
 		TArray<FBlock> Blocks;
 		Blocks.Reserve(Case.BlockSizes.Num());
@@ -694,7 +713,7 @@ bool FSkinningCacheRelocationProgressTest::RunTest(const FString& Parameters)
 	using namespace UE::SkinningCache;
 
 	// A 64-byte hole at the bottom; only the lowest block fits it. The two blocks above it fail with decreasing sizes.
-	FStorage Storage(1 << 20);
+	FStorage Storage(SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, 1 << 20);
 	FBlock Hole = Storage.AllocateBlock(64);
 	FBlock Movable = Storage.AllocateBlock(64);
 	FBlock Large = Storage.AllocateBlock(192);

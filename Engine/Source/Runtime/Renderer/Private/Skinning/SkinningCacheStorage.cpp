@@ -14,9 +14,11 @@
 namespace UE::SkinningCache
 {
 	template <typename BufferTraits>
-	TStorage<BufferTraits>::TStorage(uint64 InReservedBytes, const TCHAR* InName, EBufferUsageFlags InAdditionalUsage)
-		: Buffer(1, InName, bRoundsUpToPowerOfTwo)
+	TStorage<BufferTraits>::TStorage(uint32 InAlignment, uint64 InReservedBytes, const TCHAR* InName, EBufferUsageFlags InAdditionalUsage)
+		: Alignment(InAlignment)
+		, Buffer(1, InName, bRoundsUpToPowerOfTwo)
 	{
+		check(FMath::IsPowerOfTwo(Alignment) && (Alignment % SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES) == 0);
 		Buffer.SetExtraUsage(InAdditionalUsage);
 
 		// Pooled buffers round their size up to whole 64 KiB pages in 32 bits.
@@ -265,7 +267,7 @@ namespace UE::SkinningCache
 		ensureMsgf(!PooledBuffer || GetAllocatedBytesEnd() <= GetCommittedBytes(),
 			TEXT("Skinning cache: %llu bytes are allocated in a %llu byte storage buffer."), GetAllocatedBytesEnd(), GetCommittedBytes());
 
-		return FRequiredSize(GetAllocatedBytesEnd() + NumOverflowBytes);
+		return FRequiredSize(GetAllocatedBytesEnd() + NumOverflowBytes, Alignment);
 	}
 
 	template <typename BufferTraits>

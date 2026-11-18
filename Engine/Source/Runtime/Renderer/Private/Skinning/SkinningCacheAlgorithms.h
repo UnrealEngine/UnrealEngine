@@ -198,8 +198,11 @@ namespace UE::SkinningCache
 		TArray<FBoneIndexType> BoneMap;
 	};
 
-	/** One span per drawn section (one span when UnifiedBoneMap is set), and the skeleton bone of each bone transform the spans index. */
-	FBoneLayout MakeBoneLayout(TConstArrayView<FSkelMeshRenderSection> Sections, TConstArrayView<FBoneIndexType> UnifiedBoneMap, uint32 NumVertices);
+	/**
+	 * Spans covering each drawn section (the whole LOD when UnifiedBoneMap is set), none longer than MaxSpanVertices,
+	 * and the skeleton bone of each bone transform the spans index.
+	 */
+	FBoneLayout MakeBoneLayout(TConstArrayView<FSkelMeshRenderSection> Sections, TConstArrayView<FBoneIndexType> UnifiedBoneMap, uint32 NumVertices, uint32 MaxSpanVertices);
 
 	/**
 	 * Whether an entry's bone transforms must be gathered through its LOD's bone map because the scene's transforms aren't laid out for it:
@@ -279,8 +282,6 @@ namespace UE::SkinningCache
 /** Sizes of cache entries and encodings of slot writes. */
 namespace UE::SkinningCache::Layout
 {
-	static_assert(FStorage::Alignment == SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, "Instance states and vertex factory flags count entries and poses in SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES units.");
-
 	inline uint32 GetNumPoseViewVertices(uint32 NumPoseBytes)
 	{
 		return FMath::DivideAndRoundUp(NumPoseBytes, uint32(SKINNING_CACHE_NUM_POSITION_BYTES));
@@ -381,7 +382,7 @@ namespace UE::SkinningCache::Layout
 	FSlotWriteDecision SelectSlotWrite(const FSlotEntries::FEntry& Entry, const FSlotWriteInputs& Inputs);
 
 
-	/** The instance state payload for an entry with a previous pose: its offset in FStorage::Alignment units and its current half, or no entry. */
+	/** The instance state payload for an entry with a previous pose: its offset in SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES units and its current half, or no entry. */
 	uint32 GetInstanceStateEntryBits(const FSlotEntries::FEntry& Entry);
 }
 

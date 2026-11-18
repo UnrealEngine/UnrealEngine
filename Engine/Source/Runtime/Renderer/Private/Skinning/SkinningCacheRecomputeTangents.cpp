@@ -116,6 +116,7 @@ public:
 		SHADER_PARAMETER(uint32, bHasHighPrecisionTangents)
 		SHADER_PARAMETER(uint32, FirstVertex)
 		SHADER_PARAMETER(uint32, NumSectionVertices)
+		SHADER_PARAMETER(uint32, FirstLocalVertex)
 		SHADER_PARAMETER(uint32, FirstTriangle)
 		SHADER_PARAMETER(uint32, NumTriangles)
 		SHADER_PARAMETER(uint32, NumTexCoords)
@@ -249,6 +250,7 @@ void UE::SkinningCache::RecomputeTangents::AddGatherPass(
 		Parameters.OutVertices = PassParameters->OutVertices->GetRHI();
 
 		const uint32 MaxSlotWritesPerDispatch = uint32(GRHIMaxDispatchThreadGroupsPerDimension.Y);
+		const uint32 MaxVerticesPerDispatch = GetMaxDispatchThreads(FSkinningCacheGatherTangentsCS::ThreadGroupSize);
 
 		for (const FGatherDispatch& GatherDispatch : GatherDispatches)
 		{
@@ -281,13 +283,19 @@ void UE::SkinningCache::RecomputeTangents::AddGatherPass(
 			Parameters.ColorMaskChannel = bBlendsWithColor ? uint32(Section.ColorMaskChannel) : uint32(ESkinVertexColorChannel::None);
 			Parameters.bMergesDuplicates = GatherDispatch.bIsMergingDuplicates ? 1u : 0u;
 
-			const uint32 NumVertexGroups = FMath::DivideAndRoundUp(Section.NumVertices, FSkinningCacheGatherTangentsCS::ThreadGroupSize);
-
-			for (uint32 SlotWriteOffset = 0; SlotWriteOffset < GatherDispatch.NumSlotWrites; SlotWriteOffset += MaxSlotWritesPerDispatch)
+			// Sections with more vertices than one dispatch covers are gathered in vertex chunks.
+			for (uint32 FirstLocalVertex = 0; FirstLocalVertex < Section.NumVertices; FirstLocalVertex += MaxVerticesPerDispatch)
 			{
-				const uint32 NumDispatchSlotWrites = FMath::Min(GatherDispatch.NumSlotWrites - SlotWriteOffset, MaxSlotWritesPerDispatch);
-				Parameters.FirstSlotWrite = GatherDispatch.FirstSlotWrite + SlotWriteOffset;
-				FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumVertexGroups, NumDispatchSlotWrites, 1));
+				const uint32 NumChunkVertices = FMath::Min(Section.NumVertices - FirstLocalVertex, MaxVerticesPerDispatch);
+				const uint32 NumVertexGroups = FMath::DivideAndRoundUp(NumChunkVertices, FSkinningCacheGatherTangentsCS::ThreadGroupSize);
+				Parameters.FirstLocalVertex = FirstLocalVertex;
+
+				for (uint32 SlotWriteOffset = 0; SlotWriteOffset < GatherDispatch.NumSlotWrites; SlotWriteOffset += MaxSlotWritesPerDispatch)
+				{
+					const uint32 NumDispatchSlotWrites = FMath::Min(GatherDispatch.NumSlotWrites - SlotWriteOffset, MaxSlotWritesPerDispatch);
+					Parameters.FirstSlotWrite = GatherDispatch.FirstSlotWrite + SlotWriteOffset;
+					FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumVertexGroups, NumDispatchSlotWrites, 1));
+				}
 			}
 		}
 	});

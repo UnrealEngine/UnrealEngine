@@ -93,13 +93,24 @@ namespace UE::SkinningCache
 		return bResetsHistory ? EPoseUpdate::ResetsHistory : EPoseUpdate::Changed;
 	}
 
-	FBoneLayout MakeBoneLayout(TConstArrayView<FSkelMeshRenderSection> Sections, TConstArrayView<FBoneIndexType> UnifiedBoneMap, uint32 NumVertices)
+	FBoneLayout MakeBoneLayout(TConstArrayView<FSkelMeshRenderSection> Sections, TConstArrayView<FBoneIndexType> UnifiedBoneMap, uint32 NumVertices, uint32 MaxSpanVertices)
 	{
+		check(MaxSpanVertices > 0);
+
 		FBoneLayout Layout;
+
+		const auto AddSpans = [&Layout, MaxSpanVertices](uint32 FirstVertex, uint32 NumRangeVertices, uint32 BoneOffset)
+		{
+			for (uint32 Offset = 0; Offset < NumRangeVertices; Offset += MaxSpanVertices)
+			{
+				const uint32 NumSpanVertices = FMath::Min(NumRangeVertices - Offset, MaxSpanVertices);
+				Layout.Spans.Add({ .FirstVertex = FirstVertex + Offset, .NumVertices = NumSpanVertices, .BoneOffset = BoneOffset });
+			}
+		};
 
 		if (!UnifiedBoneMap.IsEmpty())
 		{
-			Layout.Spans.Add({ .FirstVertex = 0, .NumVertices = NumVertices, .BoneOffset = 0 });
+			AddSpans(0, NumVertices, 0);
 			Layout.BoneMap.Append(UnifiedBoneMap);
 			return Layout;
 		}
@@ -113,7 +124,7 @@ namespace UE::SkinningCache
 				continue;
 			}
 
-			Layout.Spans.Add({ .FirstVertex = Section.BaseVertexIndex, .NumVertices = Section.NumVertices, .BoneOffset = uint32(Layout.BoneMap.Num()) });
+			AddSpans(Section.BaseVertexIndex, Section.NumVertices, uint32(Layout.BoneMap.Num()));
 			Layout.BoneMap.Append(Section.BoneMap);
 		}
 
@@ -208,7 +219,7 @@ namespace UE::SkinningCache::Layout
 			return SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK;
 		}
 
-		const uint32 OffsetUnits = Entry.Block.Offset / FStorage::Alignment;
+		const uint32 OffsetUnits = Entry.Block.Offset / SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES;
 		check(OffsetUnits < SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK);
 
 		return OffsetUnits | ((Entry.CurrentPoseHalf != 0) ? SKINNING_INSTANCE_STATE_CURRENT_POSE_HALF : 0u);

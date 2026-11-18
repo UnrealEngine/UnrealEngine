@@ -446,12 +446,15 @@ bool FSkinnedGeometryVertexFetchTest::RunTest(const FString& Parameters)
 		{ SP_METAL_SM5_IOS, EVertexFetch::VertexStream },
 	};
 
+	const uint64 EntryAlignmentBytes = UE::SkinningCache::GetEntryAlignmentBytes();
 	bool bAreMeshViewsAligned = true;
 	for (const EPixelFormat Format : { PF_R32_FLOAT, PF_R8G8B8A8_SNORM, PF_R16G16B16A16_SNORM })
 	{
 		const uint64 ViewAlignment = RHIGetMinimumAlignmentForBufferBackedSRV(Format);
-		bAreMeshViewsAligned &= (SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES % ViewAlignment) == 0;
+		bAreMeshViewsAligned &= (EntryAlignmentBytes % ViewAlignment) == 0;
 	}
+
+	TestTrue(TEXT("Where ray tracing is allowed, entries align every pose view"), bAreMeshViewsAligned || !IsRayTracingAllowed());
 
 	int32 NumCheckedManualFetchPlatforms = 0;
 	int32 NumCheckedVertexStreamPlatforms = 0;
@@ -510,6 +513,46 @@ bool FSkinningCacheDrawOffsetsTest::RunTest(const FString& Parameters)
 		TestEqual(Label + TEXT(" half 1 tangents follow the positions"), Second.Tangents, EntryOffset + NumPoseBytes + TangentsOffset);
 		TestEqual(Label + TEXT(" half 1 previous positions are half 0"), Second.PreviousPositions, EntryOffset);
 		TestTrue(Label + TEXT(" tangents start past the positions"), TangentsOffset >= NumVertices * SKINNING_CACHE_NUM_POSITION_BYTES);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheEntryAlignmentTest,
+	"System.Renderer.SkinningCache.EntryAlignment",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCacheEntryAlignmentTest::RunTest(const FString& Parameters)
+{
+	using UE::SkinningCache::FPoseOffsets;
+
+	const uint32 EntryAlignmentBytes = UE::SkinningCache::GetEntryAlignmentBytes();
+	TestTrue(TEXT("The entry alignment is a power of two"), FMath::IsPowerOfTwo(EntryAlignmentBytes));
+	TestTrue(TEXT("The entry alignment is a nonzero multiple of the minimum"), EntryAlignmentBytes >= SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES && EntryAlignmentBytes % SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES == 0);
+
+	for (const uint32 AlignmentBytes : { 16u, 32u, 64u, 256u })
+	{
+		for (const uint32 NumVertices : { 1u, 7u, 99u, 100u, 101u, 1023u })
+		{
+			for (const bool bHasHighPrecisionTangents : { false, true })
+			{
+				const FString Label = FString::Printf(TEXT("Alignment=%u Vertices=%u HighPrecision=%d"), AlignmentBytes, NumVertices, bHasHighPrecisionTangents ? 1 : 0);
+				const uint32 NumVertexBytes = SKINNING_CACHE_NUM_POSITION_BYTES + UE::HLSL::GetSkinningCacheNumTangentBytes(bHasHighPrecisionTangents);
+				const uint32 NumPoseBytes = uint32(UE::SkinningCache::GetNumPoseBytes(uint64(NumVertices), bHasHighPrecisionTangents, AlignmentBytes));
+				const uint32 NumPoseVertices = NumPoseBytes / NumVertexBytes;
+				TestTrue(Label + TEXT(" pads less than a quarter of the alignment"), NumPoseVertices >= NumVertices && NumPoseVertices - NumVertices < AlignmentBytes / 4);
+
+				const uint32 EntryOffset = 3 * AlignmentBytes;
+				for (const uint8 CurrentPoseHalf : { uint8(0), uint8(1) })
+				{
+					const FPoseOffsets Offsets = UE::SkinningCache::GetPoseOffsets(EntryOffset, CurrentPoseHalf, NumPoseBytes, bHasHighPrecisionTangents);
+					const FString HalfLabel = FString::Printf(TEXT("%s half %d"), *Label, int32(CurrentPoseHalf));
+					TestEqual(HalfLabel + TEXT(" positions are aligned"), Offsets.Positions % AlignmentBytes, 0u);
+					TestEqual(HalfLabel + TEXT(" previous positions are aligned"), Offsets.PreviousPositions % AlignmentBytes, 0u);
+					TestEqual(HalfLabel + TEXT(" tangents are aligned"), Offsets.Tangents % AlignmentBytes, 0u);
+				}
+			}
+		}
 	}
 
 	return true;

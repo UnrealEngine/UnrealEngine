@@ -390,7 +390,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FInitializeDeformationInputsPassParameters, )
 END_SHADER_PARAMETER_STRUCT()
 
 FSkinningDeformationInputs::FSkinningDeformationInputs(EShaderPlatform InShaderPlatform)
-	: Storage(FMath::Min(uint64(FMath::Max(GSkinningDeformationInputsReservedMB, 1)) << 20, UE::SkinningCache::GetMaxTypedViewElements() * sizeof(float)), TEXT("Skinning.DeformationInputs"))
+	: Storage(SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, FMath::Min(uint64(FMath::Max(GSkinningDeformationInputsReservedMB, 1)) << 20, UE::SkinningCache::GetMaxTypedViewElements() * sizeof(float)), TEXT("Skinning.DeformationInputs"))
 	, ShaderPlatform(InShaderPlatform)
 {
 }
@@ -634,7 +634,7 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 
 		ReleaseRange(Range);
 
-		const uint64 NumHalfBytes = Align(uint64(NumVertices) * NumMorphDeltaFloats * sizeof(float), uint64(UE::SkinningCache::FStorage::Alignment));
+		const uint64 NumHalfBytes = Align(uint64(NumVertices) * NumMorphDeltaFloats * sizeof(float), uint64(Storage.GetAlignment()));
 		const uint64 NumBytes = NumHalfBytes * NumRangeHalves;
 		if (NumBytes > MAX_uint32)
 		{
@@ -851,7 +851,7 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 					if (!Pose.Block.IsValid() || Pose.NumSimulatedVertices != NumSimulatedVertices)
 					{
 						DeferredReleases.AddBlock(Storage, Pose.Block);
-						Pose.NumHalfBytes = Align(NumSimulatedVertices * NumClothPoseFloats * sizeof(float), UE::SkinningCache::FStorage::Alignment);
+						Pose.NumHalfBytes = Align(NumSimulatedVertices * NumClothPoseFloats * sizeof(float), Storage.GetAlignment());
 						Pose.NumSimulatedVertices = NumSimulatedVertices;
 						Pose.Block = Storage.AllocateBlock(NumClothPoseHalves * Pose.NumHalfBytes);
 						Pose.History = FRangeHistory();

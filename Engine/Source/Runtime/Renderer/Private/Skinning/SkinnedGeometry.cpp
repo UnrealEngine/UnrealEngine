@@ -5,6 +5,7 @@
 #include "Skinning/SkinningCache.h"
 #include "Skinning/SkinningCacheScheduler.h"
 #include "Skinning/SkinningSceneExtension.h"
+#include "RenderUtils.h"
 #include "ScenePrivate.h"
 #include "SkeletalMeshDeformerHelpers.h"
 #include "SkeletalRenderPublic.h"
@@ -88,7 +89,7 @@ FSkinnedGeometry FSkinningSceneExtension::GetSkinnedGeometry(FRDGBuilder& GraphB
 
 	const FStaticMeshVertexBuffer& VertexBuffer = MeshObject.GetSkeletalMeshRenderData().LODRenderData[LODIndex].StaticVertexBuffers.StaticMeshVertexBuffer;
 	const bool bHasHighPrecisionTangents = VertexBuffer.GetUseHighPrecisionTangentBasis();
-	const uint32 NumPoseBytes = UE::HLSL::GetSkinningCacheNumPoseBytes(VertexBuffer.GetNumVertices(), bHasHighPrecisionTangents);
+	const uint32 NumPoseBytes = UE::SkinningCache::GetNumPoseBytes(VertexBuffer.GetNumVertices(), bHasHighPrecisionTangents);
 
 	FSkinnedGeometry Geometry;
 	Geometry.Vertices = CacheViews->Vertices;
@@ -180,7 +181,7 @@ namespace UE::SkinnedGeometry
 		Parameters->Output = GraphBuilder.CreateUAV(Output);
 
 		TShaderMapRef<FReadSkinnedGeometryCS> Shader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
-		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(int32(NumVertices), int32(FReadSkinnedGeometryCS::ThreadGroupSize));
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(int32(NumVertices), int32(FReadSkinnedGeometryCS::ThreadGroupSize));
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("SkinnedGeometry.Read (%u vertices)", NumVertices), Shader, Parameters, GroupCount);
 		return Output;
 	}

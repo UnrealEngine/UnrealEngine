@@ -8,6 +8,7 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
+#include "RenderUtils.h"
 #include "SkeletalRenderPublic.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderParameterStruct.h"
@@ -99,7 +100,7 @@ bool UE::SkinningCache::FLODSource::Init(FRHICommandListBase& RHICmdList, const 
 	Tangents = SourceTangents;
 	NumVertices = LODData.GetNumVertices();
 	bHasHighPrecisionTangents = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
-	NumPoseBytes = UE::HLSL::GetSkinningCacheNumPoseBytes(NumVertices, bHasHighPrecisionTangents);
+	NumPoseBytes = UE::SkinningCache::GetNumPoseBytes(NumVertices, bHasHighPrecisionTangents);
 	bHasVariableInfluences = bVariable;
 	WeightStride = SkinWeights.InputWeightStride;
 	MaxInfluences = SkinWeights.MaxBoneInfluences;
@@ -110,6 +111,31 @@ bool UE::SkinningCache::FLODSource::Init(FRHICommandListBase& RHICmdList, const 
 	WeightLookup = Lookup ? Lookup : WeightView;
 	ClothMapping = LODData.ClothVertexBuffer.GetSRV();
 	return true;
+}
+
+#if !UE_BUILD_SHIPPING
+static int32 GSkinningCacheDebugMaxDispatchGroupsX = 0;
+static FAutoConsoleVariableRef CVarSkinningCacheDebugMaxDispatchGroupsX(
+	TEXT("r.Skinning.Cache.Debug.MaxDispatchGroupsX"),
+	GSkinningCacheDebugMaxDispatchGroupsX,
+	TEXT("When > 0, clamps the dispatch group count per dimension that skinning cache passes chunk against (testing). ")
+	TEXT("Bone layouts are built when a source enters the cache, so set it before the meshes load."),
+	ECVF_RenderThreadSafe);
+#endif
+
+uint32 UE::SkinningCache::GetMaxDispatchThreads(uint32 ThreadGroupSize)
+{
+	uint64 MaxGroups = uint64(GRHIMaxDispatchThreadGroupsPerDimension.X);
+
+#if !UE_BUILD_SHIPPING
+	if (GSkinningCacheDebugMaxDispatchGroupsX > 0)
+	{
+		MaxGroups = FMath::Min<uint64>(MaxGroups, uint64(GSkinningCacheDebugMaxDispatchGroupsX));
+	}
+#endif
+
+	const uint64 MaxThreads = MaxGroups * ThreadGroupSize;
+	return uint32(FMath::Min<uint64>(MaxThreads, MAX_uint32));
 }
 
 FRDGBufferRef UE::SkinningCache::AddSkinPass(

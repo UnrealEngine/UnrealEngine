@@ -62,7 +62,7 @@ TUniquePtr<FSkinnedGeometryVertexFactory> FSkinnedGeometryVertexFactory::CreateF
 	else
 	{
 		const bool bHasHighPrecisionTangents = StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
-		const uint32 NumPoseBytes = UE::HLSL::GetSkinningCacheNumPoseBytes(NumVertices, bHasHighPrecisionTangents);
+		const uint32 NumPoseBytes = UE::SkinningCache::GetNumPoseBytes(NumVertices, bHasHighPrecisionTangents);
 		VertexFactory->UniformFlags = UE::HLSL::PackSkinningCacheVertexFactoryFlags(NumPoseBytes, bHasHighPrecisionTangents);
 	}
 
@@ -93,11 +93,12 @@ FSkinnedGeometryVertexFactory::EVertexFetch FSkinnedGeometryVertexFactory::GetSk
 		return EVertexFetch::VertexStream;
 	}
 
+	const uint64 EntryAlignmentBytes = UE::SkinningCache::GetEntryAlignmentBytes();
 	bool bHasMeshViews = true;
 	for (const EPixelFormat Format : { PF_R32_FLOAT, PF_R8G8B8A8_SNORM, PF_R16G16B16A16_SNORM })
 	{
 		const uint64 ViewAlignment = RHIGetMinimumAlignmentForBufferBackedSRV(Format);
-		bHasMeshViews &= (SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES % ViewAlignment) == 0;
+		bHasMeshViews &= (EntryAlignmentBytes % ViewAlignment) == 0;
 	}
 
 	return bHasMeshViews ? EVertexFetch::MeshViews : EVertexFetch::ShaderResource;
@@ -297,7 +298,10 @@ void FSkinnedGeometryVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 	if (EnumHasAnyFlags(VertexAttributesRequested, EVertexAttributeFlags::Color))
 	{
-		if (!IsManualVertexFetch(Data.ColorComponent))
+		// A LOD without colors reads the null color buffer with stride 0. A per-vertex stream would read past it, so such a LOD
+		// keeps the null layout and draws without the deformer's colors.
+		const bool bHasColorStream = Data.ColorComponent.Stride > 0;
+		if (!IsManualVertexFetch(Data.ColorComponent) && bHasColorStream)
 		{
 			FRHIBuffer* Buffer = GetVertexBufferRHI(Data.ColorComponent.VertexBuffer);
 			SourceStreamBuffers[EVertexAttribute::VertexColor] = Buffer;
@@ -309,9 +313,12 @@ void FSkinnedGeometryVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 			VertexAttributesToBind |= EVertexAttributeFlags::Color;
 		}
-		
-		// Set mask to allow full vertex indexing in vertex shader.
-		Data.ColorIndexMask = ~0u;
+
+		// Full vertex indexing; a LOD without colors keeps the null buffer's single-entry mask until the deformer supplies colors (UpdateUniformBuffer).
+		if (bHasColorStream)
+		{
+			Data.ColorIndexMask = ~0u;
+		}
 	}
 
 	if (Data.TangentsSRV)
@@ -382,7 +389,7 @@ void FSkinnedGeometryVertexFactory::UpdateUniformBuffer(FRHICommandListBase& RHI
 	{
 		Data.TangentsSRV = SRVs[EShaderResource::Tangent] ? SRVs[EShaderResource::Tangent] : (FRHIShaderResourceView*)InSourceVertexFactory->GetTangentsSRV();
 		Data.ColorComponentsSRV = SRVs[EShaderResource::Color] ? SRVs[EShaderResource::Color] : (FRHIShaderResourceView*)InSourceVertexFactory->GetColorComponentsSRV();
-		Data.ColorIndexMask = SRVs[EShaderResource::Color] ? Data.ColorIndexMask : InSourceVertexFactory->GetColorIndexMask();
+		Data.ColorIndexMask = SRVs[EShaderResource::Color] ? ~0u : InSourceVertexFactory->GetColorIndexMask();
 		Data.TextureCoordinatesSRV = SRVs[EShaderResource::TexCoord] ? SRVs[EShaderResource::TexCoord] : (FRHIShaderResourceView*)InSourceVertexFactory->GetTextureCoordinatesSRV();
 
 		const int32 DefaultBaseVertexIndex = 0;
