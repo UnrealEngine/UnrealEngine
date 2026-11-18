@@ -80,6 +80,7 @@ namespace UE::MetaHuman
 		// checks if a user is logged in
 		void METAHUMANSDKEDITOR_API CheckHasLoggedInUserAsync(FOnCheckHasLoggedInUserCompleteDelegate&& OnCheckHasLoggedInUserCompleteDelegate);
 		// log in to the active service auth environment - this function is intended for test purposes
+		// one of the delegates is always called; already logged in completes right away, another auth operation in progress fails
 		void METAHUMANSDKEDITOR_API LoginToAuthEnvironment(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate);
 		// log out of the active service auth environment - this function is intended for test purposes
 		// the delegate is always called, also when the logout failed or another auth operation was in progress; use IsAccountLoggedIn to check the outcome

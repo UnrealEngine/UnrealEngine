@@ -42,6 +42,7 @@
 #include "MetaHumanCharacterSkelMeshUtils.h"
 #include "Cloud/MetaHumanTextureSynthesisServiceRequest.h"
 #include "Cloud/MetaHumanARServiceRequest.h"
+#include "Cloud/MetaHumanServiceRequest.h"
 #include "Cloud/MetaHumanTDSUtils.h"
 #include "Cloud/MetaHumanCloudServicesSettings.h"
 
@@ -1345,6 +1346,79 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 				Tolerance,
 				ConformedMeshIndices));
 	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterTDSLoginLogoutTest, "MetaHumanCreator.Service.TDSLoginLogoutTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCharacterTDSLoginLogoutTest::RunTest(const FString& InParams)
+{
+	using namespace UE::MetaHuman::ServiceAuthentication;
+
+	// EOS can query the block list despite MetaHuman requesting only BasicProfile, see AutoRigServiceTest
+	AddExpectedError(
+		TEXT("ServiceName=\\[Friend\\], OperationName=\\[GetBlockList\\].*HttpStatus=\\[403\\], ")
+		TEXT("ErrorCode=\\[errors\\.com\\.epicgames\\.common\\.insufficient_scopes\\].*Expected: \\[friends_list\\]"),
+		EAutomationExpectedErrorFlags::Contains, -1);
+
+	TUniquePtr<UE::MetaHuman::TDSUtils::FScopedExchangeCodeHandler> ScopedExchangeHandler = UE::MetaHuman::TestUtils::MakeTDSScopedExchangeCodeHandler();
+	if (!ScopedExchangeHandler.IsValid())
+	{
+		// Without TDS the login would use the developer's own account
+		AddInfo(TEXT("Skipped, requires -TdsTemplateHost and -TdsTemplateName"));
+		return true;
+	}
+	UTEST_TRUE("Exchange code successfully generated", ScopedExchangeHandler->HasExchangeCode());
+
+	// Shared so a callback arriving after an early test exit doesn't write to dead stack variables
+	struct FLoginResult
+	{
+		bool bCompleted = false;
+		bool bFailed = false;
+		FString AccountId;
+	};
+	auto LoginAndTrack = [](const TSharedRef<FLoginResult>& OutResult)
+	{
+		LoginToAuthEnvironment(
+			FOnLoginCompleteDelegate::CreateLambda([OutResult](FString InAccountId)
+			{
+				OutResult->bCompleted = true;
+				OutResult->AccountId = MoveTemp(InAccountId);
+			}),
+			FOnLoginFailedDelegate::CreateLambda([OutResult]()
+			{
+				OutResult->bFailed = true;
+			}));
+	};
+
+	const TSharedRef<FLoginResult> FirstLogin = MakeShared<FLoginResult>();
+	LoginAndTrack(FirstLogin);
+
+	// The first login can't complete before EOS is ticked, so a second one started now must fail right away
+	const TSharedRef<FLoginResult> BusyLogin = MakeShared<FLoginResult>();
+	LoginAndTrack(BusyLogin);
+	UTEST_TRUE("Login while another auth operation is in progress fails right away", BusyLogin->bFailed);
+
+	constexpr double LoginTimeoutSeconds = 60.0;
+	const double StartTime = FPlatformTime::Seconds();
+	while (!FirstLogin->bCompleted && !FirstLogin->bFailed && FPlatformTime::Seconds() - StartTime < LoginTimeoutSeconds)
+	{
+		TickAuthClient();
+		FPlatformProcess::Sleep(0.05f);
+	}
+	UTEST_TRUE("Login with the TDS account completed", FirstLogin->bCompleted);
+	UTEST_FALSE("Logged in account ID is set", FirstLogin->AccountId.IsEmpty());
+	UTEST_TRUE("TDS account is logged in", IsAccountLoggedIn(FirstLogin->AccountId));
+
+	const TSharedRef<FLoginResult> RepeatedLogin = MakeShared<FLoginResult>();
+	LoginAndTrack(RepeatedLogin);
+	UTEST_TRUE("Login while logged in completes right away", RepeatedLogin->bCompleted);
+	UTEST_EQUAL("Login while logged in reports the logged in account", RepeatedLogin->AccountId, FirstLogin->AccountId);
+
+	// Releasing the account must log it out first, its token is invalidated once it is back in the pool
+	ScopedExchangeHandler.Reset();
+	UTEST_FALSE("TDS account is logged out after release", IsAccountLoggedIn(FirstLogin->AccountId));
 
 	return true;
 }

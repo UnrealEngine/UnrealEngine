@@ -20,6 +20,7 @@
 #include "Logging/StructuredLog.h"
 #include "Async/Async.h"
 #include "Misc/Optional.h"
+#include "Misc/ScopeLock.h"
 
 #include "JsonDomBuilder.h"
 #include "Editor.h"
@@ -63,99 +64,175 @@ namespace UE::MetaHuman
 
 	namespace ServiceAuthentication
 	{
-		std::atomic<bool> bInitialised = false;
-		std::atomic<bool> bLoginStatusChecked = false;
-		std::atomic<bool> bLoggedIn;
-		std::atomic<bool> bAuthBusy = false;
-		std::atomic<bool> bShuttingDown = false;
-		TSharedPtr<Authentication::FClient> AuthClient;
-		TSharedPtr<TArray<uint8>> InternalNonProdData;
-		
-		void CompleteLogin(bool bLoginStatus)
+		namespace
 		{
-			bLoginStatusChecked = true;
-			bLoggedIn = bLoginStatus;
-			bAuthBusy = false;
-		}
-
-		void CheckCreateClient()
-		{
-			check(bInitialised);
-			if (!AuthClient.IsValid())
+			// State of one Initialise/Shutdown cycle. Callbacks hold a weak pointer to the environment that started them,
+			// so a callback arriving after shutdown (or after a re-initialise) can't change the state of another environment
+			class FAuthEnvironment
 			{
-				const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
-				const Authentication::EEosEnvironmentType EosEnvironmentType = (Settings->ServiceEnvironment == EMetaHumanCloudServiceEnvironment::GameDev ? Authentication::EEosEnvironmentType::GameDev : Authentication::EEosEnvironmentType::Prod);
-				AuthClient = Authentication::FClient::CreateClient(EosEnvironmentType, InternalNonProdData ? InternalNonProdData->GetData() : nullptr);
+			public:
+				explicit FAuthEnvironment(TSharedPtr<TArray<uint8>> InNonProdData)
+					: NonProdData(MoveTemp(InNonProdData))
+				{
+				}
+
+				UE_NONCOPYABLE(FAuthEnvironment);
+
+
+				// Callers work on a copy, so a concurrent shutdown can't release the client mid-call
+				TSharedPtr<Authentication::FClient> GetClient() const
+				{
+					FScopeLock Lock(&ClientLock);
+					return Client;
+				}
+
+				// Only one auth operation runs at a time; whoever starts one must end it with CompleteAuthOperation.
+				// Returns the client (created on first use) to run the operation on, or null if it can't start.
+				// Admission and client creation share the lock with Shutdown, so a client is never created after it.
+				TSharedPtr<Authentication::FClient> TryBeginAuthOperation()
+				{
+					FScopeLock Lock(&ClientLock);
+					bool bNotBusy = false;
+					if (bShuttingDown || !bAuthBusy.compare_exchange_strong(bNotBusy, true))
+					{
+						return nullptr;
+					}
+
+					if (!Client.IsValid())
+					{
+						const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
+						const Authentication::EEosEnvironmentType EosEnvironmentType = (Settings->ServiceEnvironment == EMetaHumanCloudServiceEnvironment::GameDev ? Authentication::EEosEnvironmentType::GameDev : Authentication::EEosEnvironmentType::Prod);
+						Client = Authentication::FClient::CreateClient(EosEnvironmentType, NonProdData ? NonProdData->GetData() : nullptr);
+					}
+					return Client;
+				}
+
+				void CompleteAuthOperation(bool bInLoggedIn)
+				{
+					bLoggedIn = bInLoggedIn;
+					bAuthBusy = false;
+				}
+
+				bool IsAuthBusy() const
+				{
+					return bAuthBusy;
+				}
+
+				bool IsLoggedIn() const
+				{
+					return bLoggedIn;
+				}
+
+				bool IsShuttingDown() const
+				{
+					return bShuttingDown;
+				}
+
+				void Shutdown()
+				{
+					// Shut the client down outside the lock, it may wait on EOS
+					TSharedPtr<Authentication::FClient> ClientToShutDown;
+					{
+						FScopeLock Lock(&ClientLock);
+						bShuttingDown = true;
+						ClientToShutDown = MoveTemp(Client);
+					}
+
+					if (bAuthBusy)
+					{
+						UE_LOGFMT(LogMetaHumanServiceClient, Warning, "Shutting down auth environment while authentication operation is in progress");
+					}
+					if (ClientToShutDown.IsValid())
+					{
+						ClientToShutDown->Shutdown();
+					}
+				}
+
+			private:
+				mutable FCriticalSection ClientLock;
+				TSharedPtr<Authentication::FClient> Client;
+				TSharedPtr<TArray<uint8>> NonProdData;
+				std::atomic<bool> bLoggedIn = false;
+				std::atomic<bool> bAuthBusy = false;
+				std::atomic<bool> bShuttingDown = false;
+			};
+
+			FCriticalSection ActiveEnvironmentLock;
+			TSharedPtr<FAuthEnvironment> ActiveEnvironment;
+
+			TSharedPtr<FAuthEnvironment> GetActiveEnvironment()
+			{
+				FScopeLock Lock(&ActiveEnvironmentLock);
+				return ActiveEnvironment;
+			}
+
+			TSharedRef<FAuthEnvironment> GetActiveEnvironmentChecked()
+			{
+				TSharedPtr<FAuthEnvironment> Environment = GetActiveEnvironment();
+				check(Environment.IsValid());
+				return Environment.ToSharedRef();
 			}
 		}
 
 		void InitialiseAuthEnvironment(TSharedPtr<TArray<uint8>> NonProdData)
 		{
-			check(!bShuttingDown);
-			if (bInitialised)
+			FScopeLock Lock(&ActiveEnvironmentLock);
+			if (ActiveEnvironment.IsValid())
 			{
 				// ok to call multiple times for now
 				return;
 			}
 
-			InternalNonProdData = NonProdData;
-			bLoginStatusChecked = false;
-			bLoggedIn = false;
-			bShuttingDown = false;
-			bInitialised = true;
+			ActiveEnvironment = MakeShared<FAuthEnvironment>(MoveTemp(NonProdData));
 		}
 
 		void ShutdownAuthEnvironment()
 		{
-			if (!bInitialised)
+			TSharedPtr<FAuthEnvironment> Environment;
 			{
-				return;
+				FScopeLock Lock(&ActiveEnvironmentLock);
+				Environment = MoveTemp(ActiveEnvironment);
 			}
-			bool bNotShuttingDown = false;
-			if (bShuttingDown.compare_exchange_weak(bNotShuttingDown, true))
+			if (Environment.IsValid())
 			{
-				const bool bAuthWasBusy = bAuthBusy.exchange(true);
-				if (bAuthWasBusy)
-				{
-					UE_LOGFMT(LogMetaHumanServiceClient, Warning, "Shutting down auth environment while authentication operation is in progress");
-				}
-				if (AuthClient.IsValid())
-				{
-					AuthClient->Shutdown();
-				}
-				AuthClient.Reset();
-				bInitialised = false;
-				bShuttingDown = false;
+				Environment->Shutdown();
 			}
 		}
 
 		void CheckHasLoggedInUserAsync(FOnCheckHasLoggedInUserCompleteDelegate&& OnCheckHasLoggedInUserCompleteDelegate)
 		{
-			CheckCreateClient();
+			const TSharedRef<FAuthEnvironment> Environment = GetActiveEnvironmentChecked();
+			const TWeakPtr<FAuthEnvironment> WeakEnvironment = Environment;
 
-			bool bNotBusy = false;
-			if (bAuthBusy.compare_exchange_strong(bNotBusy, true))
+			if (const TSharedPtr<Authentication::FClient> AuthClient = Environment->TryBeginAuthOperation())
 			{
-				AuthClient->HasLoggedInUser(FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([OnCheckHasLoggedInUserCompleteDelegate = MoveTemp(OnCheckHasLoggedInUserCompleteDelegate)](bool bUserLoggedIn, FString InUserId, FString InUserName)
+				AuthClient->HasLoggedInUser(FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([WeakEnvironment, OnCheckHasLoggedInUserCompleteDelegate = MoveTemp(OnCheckHasLoggedInUserCompleteDelegate)](bool bUserLoggedIn, FString InUserId, FString InUserName)
 					{
-						CompleteLogin(bUserLoggedIn);
-						OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn, InUserId, InUserName);
-						bAuthBusy = false;
+						if (const TSharedPtr<FAuthEnvironment> PinnedEnvironment = WeakEnvironment.Pin())
+						{
+							PinnedEnvironment->CompleteAuthOperation(bUserLoggedIn);
+						}
+						OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bUserLoggedIn, InUserId, InUserName);
 					}));
 			}
 			else
 			{
-				AsyncTask(ENamedThreads::Type::AnyBackgroundThreadNormalTask, [OnCheckHasLoggedInUserCompleteDelegate = Forward<FOnCheckHasLoggedInUserCompleteDelegate>(OnCheckHasLoggedInUserCompleteDelegate)] () mutable
+				AsyncTask(ENamedThreads::Type::AnyBackgroundThreadNormalTask, [WeakEnvironment, OnCheckHasLoggedInUserCompleteDelegate = MoveTemp(OnCheckHasLoggedInUserCompleteDelegate)] () mutable
 				{
-					while (!bShuttingDown && bAuthBusy)
+					const TSharedPtr<FAuthEnvironment> PinnedEnvironment = WeakEnvironment.Pin();
+					while (PinnedEnvironment.IsValid() && !PinnedEnvironment->IsShuttingDown() && PinnedEnvironment->IsAuthBusy())
 					{
 						FPlatformProcess::Sleep(0.75f);
 					}
-					if (!bShuttingDown)
+					if (PinnedEnvironment.IsValid() && !PinnedEnvironment->IsShuttingDown())
 					{
 						// move to the game task since most of the delegates for this deal with UI or Rendering in some form
-						AsyncTask(ENamedThreads::Type::GameThread, [OnCheckHasLoggedInUserCompleteDelegate = MoveTemp(OnCheckHasLoggedInUserCompleteDelegate)]() {
-							OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn, AuthClient->GetLoggedInAccountId(), AuthClient->GetLoggedInAccountUserName());
+						AsyncTask(ENamedThreads::Type::GameThread, [PinnedEnvironment, OnCheckHasLoggedInUserCompleteDelegate = MoveTemp(OnCheckHasLoggedInUserCompleteDelegate)]()
+						{
+							const TSharedPtr<Authentication::FClient> Client = PinnedEnvironment->GetClient();
+							const FString AccountId = Client.IsValid() ? Client->GetLoggedInAccountId() : FString();
+							const FString AccountUserName = Client.IsValid() ? Client->GetLoggedInAccountUserName() : FString();
+							OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(PinnedEnvironment->IsLoggedIn(), AccountId, AccountUserName);
 						});
 					}
 				});
@@ -164,16 +241,19 @@ namespace UE::MetaHuman
 
 		void LogoutFromAuthEnvironment(FOnLogoutCompleteDelegate&& OnLogoutCompleteDelegate)
 		{
-			CheckCreateClient();
+			const TSharedRef<FAuthEnvironment> Environment = GetActiveEnvironmentChecked();
+			const TWeakPtr<FAuthEnvironment> WeakEnvironment = Environment;
 
-			bool bNotBusy = false;
-			if (bAuthBusy.compare_exchange_strong(bNotBusy, true))
-			{				
-				AuthClient->LogoutAsync(Authentication::FOnLogoutCompleteDelegate::CreateLambda([LogoutCompleteDelegate = MoveTemp(OnLogoutCompleteDelegate)](TSharedRef<Authentication::FClient> EosAuthClient)
+			if (const TSharedPtr<Authentication::FClient> AuthClient = Environment->TryBeginAuthOperation())
+			{
+				AuthClient->LogoutAsync(Authentication::FOnLogoutCompleteDelegate::CreateLambda([WeakEnvironment, LogoutCompleteDelegate = MoveTemp(OnLogoutCompleteDelegate)](TSharedRef<Authentication::FClient> EosAuthClient)
 					{
-						// Logout also completes when it failed, in which case the user keeps their previous state;
-						// an Auth session alone (Connect login never completed) doesn't count as logged in
-						CompleteLogin(bLoggedIn && !EosAuthClient->GetLoggedInAccountId().IsEmpty());
+						if (const TSharedPtr<FAuthEnvironment> PinnedEnvironment = WeakEnvironment.Pin())
+						{
+							// Logout also completes when it failed, in which case the user keeps their previous state;
+							// an Auth session alone (Connect login never completed) doesn't count as logged in
+							PinnedEnvironment->CompleteAuthOperation(PinnedEnvironment->IsLoggedIn() && !EosAuthClient->GetLoggedInAccountId().IsEmpty());
+						}
 						LogoutCompleteDelegate.ExecuteIfBound();
 					}));
 			}
@@ -187,43 +267,78 @@ namespace UE::MetaHuman
 
 		bool IsAccountLoggedIn(const FString& InAccountId)
 		{
-			// Not gated on bLoggedIn: that only becomes true once the Connect login completes too,
-			// while the EOS Auth session (which needs logging out) exists as soon as Auth login succeeds
-			if (InAccountId.IsEmpty() || !bInitialised || !AuthClient.IsValid())
+			if (InAccountId.IsEmpty())
 			{
 				return false;
 			}
 
-			return AuthClient->GetLoggedInAccountId().Equals(InAccountId, ESearchCase::IgnoreCase);
+			const TSharedPtr<FAuthEnvironment> Environment = GetActiveEnvironment();
+			const TSharedPtr<Authentication::FClient> Client = Environment.IsValid() ? Environment->GetClient() : nullptr;
+			if (!Client.IsValid())
+			{
+				return false;
+			}
+
+			// Not gated on IsLoggedIn: that only becomes true once the Connect login completes too,
+			// while the EOS Auth session (which needs logging out) exists as soon as Auth login succeeds
+			return Client->GetLoggedInAccountId().Equals(InAccountId, ESearchCase::IgnoreCase);
 		}
 
 		void LoginToAuthEnvironment(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate)
 		{
-			CheckCreateClient();
+			const TSharedRef<FAuthEnvironment> Environment = GetActiveEnvironmentChecked();
+			const TWeakPtr<FAuthEnvironment> WeakEnvironment = Environment;
 
-			bool bNotBusy = false;
-			if (!bLoggedIn && bAuthBusy.compare_exchange_strong(bNotBusy, true))
+			if (Environment->IsLoggedIn())
 			{
-				// user is not logged in, we need to get a token before we can issue a request to whatever service we're dealing with
-				AuthClient->LoginAsync(Authentication::FOnLoginCompleteDelegate::CreateLambda([LoginCompleteDelegate = MoveTemp(OnLoginCompleteDelegate)](TSharedRef<Authentication::FClient> EosAuthClient)
-					{
-						CompleteLogin(true);
-						LoginCompleteDelegate.ExecuteIfBound(EosAuthClient->GetLoggedInAccountId());
-					}),
-				Authentication::FOnLoginFailedDelegate::CreateLambda([LoginFailedDelegate = MoveTemp(OnLoginFailedDelegate)]()
-					{
-						CompleteLogin(false);
-						LoginFailedDelegate.ExecuteIfBound();
-					}));
+				const TSharedPtr<Authentication::FClient> LoggedInClient = Environment->GetClient();
+				if (LoggedInClient.IsValid())
+				{
+					OnLoginCompleteDelegate.ExecuteIfBound(LoggedInClient->GetLoggedInAccountId());
+				}
+				else
+				{
+					OnLoginFailedDelegate.ExecuteIfBound();
+				}
+				return;
 			}
+
+			const TSharedPtr<Authentication::FClient> AuthClient = Environment->TryBeginAuthOperation();
+			if (!AuthClient.IsValid())
+			{
+				// Another auth operation is in progress or the environment is shutting down
+				OnLoginFailedDelegate.ExecuteIfBound();
+				return;
+			}
+
+			// user is not logged in, we need to get a token before we can issue a request to whatever service we're dealing with
+			AuthClient->LoginAsync(Authentication::FOnLoginCompleteDelegate::CreateLambda([WeakEnvironment, LoginCompleteDelegate = MoveTemp(OnLoginCompleteDelegate)](TSharedRef<Authentication::FClient> EosAuthClient)
+				{
+					if (const TSharedPtr<FAuthEnvironment> PinnedEnvironment = WeakEnvironment.Pin())
+					{
+						PinnedEnvironment->CompleteAuthOperation(true);
+					}
+					LoginCompleteDelegate.ExecuteIfBound(EosAuthClient->GetLoggedInAccountId());
+				}),
+			Authentication::FOnLoginFailedDelegate::CreateLambda([WeakEnvironment, LoginFailedDelegate = MoveTemp(OnLoginFailedDelegate)]()
+				{
+					if (const TSharedPtr<FAuthEnvironment> PinnedEnvironment = WeakEnvironment.Pin())
+					{
+						PinnedEnvironment->CompleteAuthOperation(false);
+					}
+					LoginFailedDelegate.ExecuteIfBound();
+				}));
 		}
 
 		void SetAuthHeader(FHttpRequestPtr Request)
 		{
+			const TSharedPtr<FAuthEnvironment> Environment = GetActiveEnvironment();
+			const TSharedPtr<Authentication::FClient> Client = Environment.IsValid() ? Environment->GetClient() : nullptr;
+
 			bool bWasSet = false;
-			if (AuthClient.IsValid())
+			if (Client.IsValid())
 			{
-				bWasSet = AuthClient->SetAuthHeaderForUserBlocking(Request.ToSharedRef());
+				bWasSet = Client->SetAuthHeaderForUserBlocking(Request.ToSharedRef());
 			}
 			if (!bWasSet)
 			{
@@ -234,9 +349,11 @@ namespace UE::MetaHuman
 
 		void TickAuthClient()
 		{
-			CheckCreateClient();
-
-			AuthClient->Tick();
+			// Nothing to tick until an auth operation has created the client
+			if (const TSharedPtr<Authentication::FClient> AuthClient = GetActiveEnvironmentChecked()->GetClient())
+			{
+				AuthClient->Tick();
+			}
 		}
 	}
 	using namespace ServiceAuthentication;
@@ -442,27 +559,41 @@ namespace UE::MetaHuman
 					/////////////////////////////////////////////////////////////////////////////////////////////
 					// authenticate or wait for another task to do it
 
-					CheckCreateClient();
+					const TSharedPtr<FAuthEnvironment> Environment = GetActiveEnvironment();
+					if (!Environment.IsValid())
+					{
+						// auth environment already shut down, nothing can log in anymore
+						Owner->OnRequestFailed(EMetaHumanServiceRequestResult::LoginFailed, Context);
+						return;
+					}
+					const TWeakPtr<FAuthEnvironment> WeakEnvironment = Environment;
 
-					bool bNotBusy = false;
-					if (bAuthBusy.compare_exchange_strong(bNotBusy, true))
+					if (const TSharedPtr<Authentication::FClient> AuthClient = Environment->TryBeginAuthOperation())
 					{
 						// user is not logged in, we need to get a token before we can issue a request to whatever service we're dealing with
 						
-						AuthClient->LoginAsync(Authentication::FOnLoginCompleteDelegate::CreateLambda([Owner, Request](TSharedRef<Authentication::FClient> EosAuthClient)
+						AuthClient->LoginAsync(Authentication::FOnLoginCompleteDelegate::CreateLambda([WeakEnvironment, Owner, Request](TSharedRef<Authentication::FClient> EosAuthClient)
 							{
-								CompleteLogin(true);
+								const TSharedPtr<FAuthEnvironment> PinnedEnvironment = WeakEnvironment.Pin();
+								if (!PinnedEnvironment.IsValid())
+								{
+									return;
+								}
+								PinnedEnvironment->CompleteAuthOperation(true);
 								// the HTTP module is torn down before the task graph, so anything queued here can outlive it
-								if (!IsEngineExitRequested())
+								if (!PinnedEnvironment->IsShuttingDown() && !IsEngineExitRequested())
 								{
 									// re-issue the request with the auth token
 									SetAuthHeader(Request);
 									Request->ProcessRequest();
 								}
 							}),
-							Authentication::FOnLoginFailedDelegate::CreateLambda([Owner, Context]() {
+							Authentication::FOnLoginFailedDelegate::CreateLambda([WeakEnvironment, Owner, Context]() {
 								// clear the busy flag here rather than in the task below, which may never run
-								CompleteLogin(false);
+								if (const TSharedPtr<FAuthEnvironment> PinnedEnvironment = WeakEnvironment.Pin())
+								{
+									PinnedEnvironment->CompleteAuthOperation(false);
+								}
 								AsyncTask(ENamedThreads::GameThread, [Owner, Context]()
 									{
 										Owner->OnRequestFailed(EMetaHumanServiceRequestResult::LoginFailed, Context);
@@ -473,16 +604,21 @@ namespace UE::MetaHuman
 					{
 						// some other task is handling authentication so in the meantime we'll just hang around waiting until it's done
 						const auto StartWaitTime = FPlatformTime::Seconds();
-						AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [Owner, Request, Context, EndWaitTime = StartWaitTime + Settings->AuthTimeout, AuthPollInterval = Settings->AuthPollInterval]()
+						AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [WeakEnvironment, Owner, Request, Context, EndWaitTime = StartWaitTime + Settings->AuthTimeout, AuthPollInterval = Settings->AuthPollInterval]()
 							{
-								while (!bShuttingDown && !IsEngineExitRequested() && bAuthBusy && FPlatformTime::Seconds() < EndWaitTime)
+								const TSharedPtr<FAuthEnvironment> PinnedEnvironment = WeakEnvironment.Pin();
+								if (!PinnedEnvironment.IsValid())
+								{
+									return;
+								}
+								while (!PinnedEnvironment->IsShuttingDown() && !IsEngineExitRequested() && PinnedEnvironment->IsAuthBusy() && FPlatformTime::Seconds() < EndWaitTime)
 								{
 									// authentication is measured in seconds, so 1/2 second is a reasonable interval to wait between checks
 									FPlatformProcess::Sleep(AuthPollInterval);
 								}
-								if (!bShuttingDown && !IsEngineExitRequested())
+								if (!PinnedEnvironment->IsShuttingDown() && !IsEngineExitRequested())
 								{
-									if (!bAuthBusy)
+									if (!PinnedEnvironment->IsAuthBusy())
 									{
 										// if we've not timed out we can try again and re-issue the request (the token is probably valid)
 										SetAuthHeader(Request);

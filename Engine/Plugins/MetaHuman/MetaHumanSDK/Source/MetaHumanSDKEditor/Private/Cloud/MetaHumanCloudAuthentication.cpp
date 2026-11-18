@@ -41,10 +41,9 @@ namespace UE::MetaHuman::Authentication
 		bool bDeletePersistentAuthOnLogout = true;
 
 		void Init(TSharedRef<FClient> Outer, EEosEnvironmentType EosEnvironmentType, void* InReserved);
-		void LoginUsingPersist(FCallbackContext* CallbackContext);
-		void LoginUsingAccountPortal(FCallbackContext* CallbackContext);
-		// Takes ownership of CallbackContext only when it returns true
-		bool TryConnectLogin(FCallbackContext* CallbackContext);
+		void LoginUsingPersist(TUniquePtr<FCallbackContext> CallbackContext);
+		void LoginUsingAccountPortal(TUniquePtr<FCallbackContext> CallbackContext);
+		void ConnectLogin(TUniquePtr<FCallbackContext> CallbackContext);
 		void RegisterConnectAuthExpiration(EOS_HConnect ConnectHandle);
 		void UnregisterConnectAuthExpiration();
 		void SetProductUserId(EOS_ProductUserId InProductUserId);
@@ -108,7 +107,7 @@ namespace UE::MetaHuman::Authentication
 
 	struct FCallbackContext
 	{
-		FClientState* ClientState;
+		FClientState* ClientState = nullptr;
 		FOnLoginCompleteDelegate OnLoginCompleteDelegate;
 		FOnLoginFailedDelegate OnLoginFailedDelegate;
 		FOnLogoutCompleteDelegate OnLogoutCompleteDelegate;
@@ -116,11 +115,22 @@ namespace UE::MetaHuman::Authentication
 		// policy for a session established by different credentials
 		bool bDeletePersistentAuthOnLogout = true;
 
-		static FCallbackContext* Create()
+		// The context is owned by a TUniquePtr until it is passed to an EOS call as ClientData (Release), and
+		// owned again by the EOS callback that receives it (Take), so every path that doesn't hand it on deletes it
+		static TUniquePtr<FCallbackContext> Create(FClientState* InClientState)
 		{
-			return new FCallbackContext;
+			TUniquePtr<FCallbackContext> CallbackContext = MakeUnique<FCallbackContext>();
+			CallbackContext->ClientState = InClientState;
+			return CallbackContext;
 		}
 
+		template<typename TEOSCallbackInfo>
+		static TUniquePtr<FCallbackContext> Take(const TEOSCallbackInfo* Data)
+		{
+			return TUniquePtr<FCallbackContext>(Get(Data));
+		}
+
+		// Access without taking ownership
 		template<typename TEOSCallbackInfo>
 		static FCallbackContext* Get(const TEOSCallbackInfo* Data)
 		{
@@ -128,57 +138,36 @@ namespace UE::MetaHuman::Authentication
 		}
 	};
 
-	class FScopedCallbackContext
-	{
-	public:
-		template<typename T>
-		FScopedCallbackContext(const T* Info)		
-		{
-			Context.Reset(FCallbackContext::Get(Info));
-		}
-		FCallbackContext* Release()
-		{
-			return Context.Release();
-		}
-
-		FCallbackContext* operator->()
-		{
-			return Context.operator->();
-		}
-	private:
-		TUniquePtr<FCallbackContext> Context;
-	};
-
 	void EOS_CALL CreateUserCallbackInfo(const EOS_Connect_CreateUserCallbackInfo* Info)
 	{
-		FScopedCallbackContext ScopedCallbackContext(Info);
-		FClientState* ClientState = ScopedCallbackContext->ClientState;
+		TUniquePtr<FCallbackContext> CallbackContext = FCallbackContext::Take(Info);
+		FClientState* ClientState = CallbackContext->ClientState;
 		check(ClientState);
 		if (ClientState && ClientState->OuterClient.IsValid())
 		{
 			if (Info->ResultCode == EOS_EResult::EOS_Success)
 			{
 				ClientState->SetProductUserId(Info->LocalUserId);
-				ScopedCallbackContext->OnLoginCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
+				CallbackContext->OnLoginCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
 			}
 			else
 			{
-				ScopedCallbackContext->OnLoginFailedDelegate.ExecuteIfBound();
+				CallbackContext->OnLoginFailedDelegate.ExecuteIfBound();
 			}
 		}
 	}
 
 	void EOS_CALL ConnectLoginCallbackFn(const EOS_Connect_LoginCallbackInfo* Info)
 	{
-		FScopedCallbackContext ScopedCallbackContext(Info);
-		FClientState* ClientState = ScopedCallbackContext->ClientState;
+		TUniquePtr<FCallbackContext> CallbackContext = FCallbackContext::Take(Info);
+		FClientState* ClientState = CallbackContext->ClientState;
 		check(ClientState);
 		if (ClientState && ClientState->OuterClient.IsValid())
 		{
 			if (Info->ResultCode == EOS_EResult::EOS_Success)
 			{
 				ClientState->SetProductUserId(Info->LocalUserId);
-				ScopedCallbackContext->OnLoginCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
+				CallbackContext->OnLoginCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
 			}
 			else if (Info->ResultCode == EOS_EResult::EOS_InvalidUser)
 			{
@@ -187,21 +176,21 @@ namespace UE::MetaHuman::Authentication
 				Options.ContinuanceToken = Info->ContinuanceToken;
 
 				EOS_HConnect ConnectHandle = EOS_Platform_GetConnectInterface(*ClientState->PlatformHandle);
-				EOS_Connect_CreateUser(ConnectHandle, &Options, ScopedCallbackContext.Release(), CreateUserCallbackInfo);
+				EOS_Connect_CreateUser(ConnectHandle, &Options, CallbackContext.Release(), CreateUserCallbackInfo);
 			}
 			else
 			{
 				const FString Code = EOS_EResult_ToString(Info->ResultCode);
 				UE_LOGFMT(LogMetaHumanAuth, Display, "Connect login failed - error code: {ResultCode}", *Code);
-				ScopedCallbackContext->OnLoginFailedDelegate.ExecuteIfBound();
+				CallbackContext->OnLoginFailedDelegate.ExecuteIfBound();
 			}
 		}
 	}
 
 	void EOS_CALL LoginCompleteCallbackFn(const EOS_Auth_LoginCallbackInfo* Info)
 	{
-		FScopedCallbackContext ScopedCallbackContext(Info);
-		FClientState* ClientState = ScopedCallbackContext->ClientState;
+		TUniquePtr<FCallbackContext> CallbackContext = FCallbackContext::Take(Info);
+		FClientState* ClientState = CallbackContext->ClientState;
 		check(ClientState);
 		if (ClientState && ClientState->OuterClient.IsValid())
 		{
@@ -219,17 +208,13 @@ namespace UE::MetaHuman::Authentication
 						EOS_ELoginStatus LoginStatus = EOS_Auth_GetLoginStatus(ClientState->AuthHandle, Info->LocalUserId);
 						ClientState->EpicAccountId = AccountId;
 					}
-					ClientState->bDeletePersistentAuthOnLogout = ScopedCallbackContext->bDeletePersistentAuthOnLogout;
+					ClientState->bDeletePersistentAuthOnLogout = CallbackContext->bDeletePersistentAuthOnLogout;
 				}
 
 				UE_LOGFMT(LogMetaHumanAuth, Display, "User name is {BestUserName}", ClientState->GetLoggedInUserName());
 
 				// Perform a "Connect" login to ensure a ProductUserID exists on the EOS back end for this user
-				FCallbackContext* CallbackContext = ScopedCallbackContext.Release();
-				if (!ClientState->TryConnectLogin(CallbackContext))
-				{
-					delete CallbackContext;
-				}
+				ClientState->ConnectLogin(MoveTemp(CallbackContext));
 			}
 			break;
 			case EOS_EResult::EOS_Auth_PinGrantCode:
@@ -262,7 +247,7 @@ namespace UE::MetaHuman::Authentication
 
 			if (Info->ResultCode != EOS_EResult::EOS_Success)
 			{
-				ScopedCallbackContext->OnLoginFailedDelegate.ExecuteIfBound();
+				CallbackContext->OnLoginFailedDelegate.ExecuteIfBound();
 			}
 		}
 	}
@@ -275,7 +260,7 @@ namespace UE::MetaHuman::Authentication
 
 		if (Data->ResultCode != EOS_EResult::EOS_Success && ((CallbackContext->ClientState->LoginFlags & EOS_LF_NO_USER_INTERFACE) != EOS_LF_NO_USER_INTERFACE) && bCanUsePortalAccountFallback)
 		{
-			CallbackContext->ClientState->LoginUsingAccountPortal(CallbackContext);
+			CallbackContext->ClientState->LoginUsingAccountPortal(FCallbackContext::Take(Data));
 		}
 		else
 		{
@@ -285,9 +270,7 @@ namespace UE::MetaHuman::Authentication
 
 	void EOS_CALL LogoutCompletedCallbackFn(const EOS_Auth_LogoutCallbackInfo* Data)
 	{
-		// ensure cleanup on leaving this function 
-		TUniquePtr<FCallbackContext> CallbackContext;
-		CallbackContext.Reset(FCallbackContext::Get(Data));
+		TUniquePtr<FCallbackContext> CallbackContext = FCallbackContext::Take(Data);
 
 		FClientState* ClientState = CallbackContext->ClientState;
 		check(ClientState);
@@ -368,26 +351,33 @@ namespace UE::MetaHuman::Authentication
 		UnregisterConnectAuthExpiration();
 	}
 
-	bool FClientState::TryConnectLogin(FCallbackContext* CallbackContext)
+	void FClientState::ConnectLogin(TUniquePtr<FCallbackContext> CallbackContext)
 	{
 		FString UserAuthToken;
 		{
 			FScopeLock Lock(&StateLock);
-			if (EpicAccountId == nullptr || bIsShutDown)
+			// A login still in flight at shutdown must not start a Connect session; nobody waits for it anymore
+			if (bIsShutDown)
 			{
-				return false;
+				return;
 			}
 
 			EOS_Auth_Token* UserAuthTokenPtr = nullptr;
 			EOS_Auth_CopyUserAuthTokenOptions CopyTokenOptions = { 0 };
 			CopyTokenOptions.ApiVersion = EOS_AUTH_COPYUSERAUTHTOKEN_API_LATEST;
-			if (EOS_Auth_CopyUserAuthToken(AuthHandle, &CopyTokenOptions, EpicAccountId, &UserAuthTokenPtr) != EOS_EResult::EOS_Success)
+			if (EpicAccountId != nullptr && EOS_Auth_CopyUserAuthToken(AuthHandle, &CopyTokenOptions, EpicAccountId, &UserAuthTokenPtr) == EOS_EResult::EOS_Success)
 			{
-				return false;
+				UserAuthToken = UserAuthTokenPtr->AccessToken;
+				EOS_Auth_Token_Release(UserAuthTokenPtr);
 			}
+		}
 
-			UserAuthToken = UserAuthTokenPtr->AccessToken;
-			EOS_Auth_Token_Release(UserAuthTokenPtr);
+		if (UserAuthToken.IsEmpty())
+		{
+			// Callers track an in-progress auth operation until the login completes, so it still has to fail
+			UE_LOGFMT(LogMetaHumanAuth, Warning, "Connect login could not be started after Auth login succeeded");
+			CallbackContext->OnLoginFailedDelegate.ExecuteIfBound();
+			return;
 		}
 
 		const auto Utf8UserAuthToken = StringCast<UTF8CHAR>(*UserAuthToken);
@@ -404,8 +394,7 @@ namespace UE::MetaHuman::Authentication
 		EOS_HConnect ConnectHandle = EOS_Platform_GetConnectInterface(*PlatformHandle);
 		// Must be registered before the login completes, EOS warns on a successful Connect login without it
 		RegisterConnectAuthExpiration(ConnectHandle);
-		EOS_Connect_Login(ConnectHandle, &LoginOptions, CallbackContext, ConnectLoginCallbackFn);
-		return true;
+		EOS_Connect_Login(ConnectHandle, &LoginOptions, CallbackContext.Release(), ConnectLoginCallbackFn);
 	}
 
 	static TAutoConsoleVariable<FString> CVarMhCloudUserEmail(
@@ -429,7 +418,7 @@ namespace UE::MetaHuman::Authentication
 		ECVF_Default
 	);
 
-	void FClientState::LoginUsingPersist(FCallbackContext* CallbackContext)
+	void FClientState::LoginUsingPersist(TUniquePtr<FCallbackContext> CallbackContext)
 	{
 		if (!CheckedGetAuthHandle())
 		{
@@ -476,10 +465,10 @@ namespace UE::MetaHuman::Authentication
 		LoginOptions.Credentials = &Credentials;
 		LoginFlags = 0;
 
-		EOS_Auth_Login(AuthHandle, &LoginOptions, CallbackContext, LoginPersistCompleteCallbackFn);
+		EOS_Auth_Login(AuthHandle, &LoginOptions, CallbackContext.Release(), LoginPersistCompleteCallbackFn);
 	}
 
-	void FClientState::LoginUsingAccountPortal(FCallbackContext* CallbackContext)
+	void FClientState::LoginUsingAccountPortal(TUniquePtr<FCallbackContext> CallbackContext)
 	{
 		if (!CheckedGetAuthHandle())
 		{
@@ -499,7 +488,7 @@ namespace UE::MetaHuman::Authentication
 		LoginOptions.Credentials = &Credentials;
 		LoginFlags = 0;
 
-		EOS_Auth_Login(AuthHandle, &LoginOptions, CallbackContext, LoginCompleteCallbackFn);
+		EOS_Auth_Login(AuthHandle, &LoginOptions, CallbackContext.Release(), LoginCompleteCallbackFn);
 	}
 
 	struct FEosEnvironmentInitializationParams
@@ -578,12 +567,16 @@ namespace UE::MetaHuman::Authentication
 	{		
 		if (PlatformHandle.IsValid())
 		{
-			FCallbackContext* CallbackContext = FCallbackContext::Create();
-			CallbackContext->ClientState = this;
+			TUniquePtr<FCallbackContext> CallbackContext = FCallbackContext::Create(this);
 			CallbackContext->OnLoginCompleteDelegate = MoveTemp(InOnLoginCompleteDelegate);
 			CallbackContext->OnLoginFailedDelegate = MoveTemp(InOnLoginFailedDelegate);
 			// always do this first, if it fails we chain to the portal
-			LoginUsingPersist(CallbackContext);
+			LoginUsingPersist(MoveTemp(CallbackContext));
+		}
+		else
+		{
+			// No EOS platform (e.g. the SDK failed to initialize), fail right away so callers don't wait on a callback that never comes
+			InOnLoginFailedDelegate.ExecuteIfBound();
 		}
 	}
 
@@ -615,10 +608,9 @@ namespace UE::MetaHuman::Authentication
 			LogoutOptions.ApiVersion = EOS_AUTH_LOGOUT_API_LATEST;
 			LogoutOptions.LocalUserId = EpicAccountId;
 
-			FCallbackContext* CallbackContext = FCallbackContext::Create();
-			CallbackContext->ClientState = this;
+			TUniquePtr<FCallbackContext> CallbackContext = FCallbackContext::Create(this);
 			CallbackContext->OnLogoutCompleteDelegate = MoveTemp(InOnLogoutCompleteDelegate);
-			EOS_Auth_Logout(AuthHandle, &LogoutOptions, CallbackContext, LogoutCompletedCallbackFn);
+			EOS_Auth_Logout(AuthHandle, &LogoutOptions, CallbackContext.Release(), LogoutCompletedCallbackFn);
 
 			// And if we've also logged in with account portal (we need both to properly clean things up)
 			if (bDeletePersistentAuthOnLogout)
@@ -678,8 +670,7 @@ namespace UE::MetaHuman::Authentication
 			LoginOptions.LoginFlags = LoginFlags = EOS_LF_NO_USER_INTERFACE;
 			LoginOptions.Credentials = &Credentials;
 
-			FCallbackContext* CallbackContext = new FCallbackContext;
-			CallbackContext->ClientState = this;
+			TUniquePtr<FCallbackContext> CallbackContext = FCallbackContext::Create(this);
 			CallbackContext->OnLoginCompleteDelegate = FOnLoginCompleteDelegate::CreateLambda([OnCheckLoggedInCompletedDelegate](TSharedRef<FClient> Client)
 				{
 					OnCheckLoggedInCompletedDelegate.ExecuteIfBound(true, Client->GetLoggedInAccountId(), Client->GetLoggedInAccountUserName());
@@ -688,7 +679,7 @@ namespace UE::MetaHuman::Authentication
 				{
 					OnCheckLoggedInCompletedDelegate.ExecuteIfBound(false, {}, {});
 				});
-			EOS_Auth_Login(AuthHandle, &LoginOptions, CallbackContext, LoginPersistCompleteCallbackFn);
+			EOS_Auth_Login(AuthHandle, &LoginOptions, CallbackContext.Release(), LoginPersistCompleteCallbackFn);
 		}
 		else
 		{
