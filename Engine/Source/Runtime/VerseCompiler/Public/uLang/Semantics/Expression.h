@@ -2186,6 +2186,7 @@ public:
 
     explicit CExprCodeBlock(int32_t ReserveSubExprNum = 0) : CExprCompoundBase(ReserveSubExprNum) {}
     explicit CExprCodeBlock(TArray<TSRef<CExpressionBase>>&& SubExprs) : CExprCompoundBase(Move(SubExprs)) {}
+    UE_API ~CExprCodeBlock();
 
     virtual EAstNodeType     GetNodeType() const override  { return EAstNodeType::Flow_CodeBlock; }
     virtual CUTF8String      GetErrorDesc() const override { return "code block"; }

@@ -1171,6 +1171,7 @@ public:
         TArray<SAttribute> _NameAttributes;
         TArray<SAttribute> _DefAttributes;
         bool _bIsParametric{false};
+        bool _bIsExplicitlyTypedFunctionBody{false};
 
         SMacroCallDefinitionContext(CSymbol Name, const TSPtr<CExpressionBase>& Qualifier, TArray<SAttribute> NameAttributes, TArray<SAttribute> DefAttributes)
             : _Name(Name)
@@ -4816,17 +4817,17 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void ProcessQualifier(CScope* Scope, CDefinition* Definition, const TSPtr<CExpressionBase> QualifierAst, CExpressionBase* DefinitionAst, const SExprCtx& ExprCtx)
+    void ProcessQualifier(CScope* Scope, CDefinition* Definition, const TSPtr<CExpressionBase> QualifierAst, const SExprCtx& ExprCtx)
     {
         if (QualifierAst)
         {
-            EnqueueDeferredTask(Deferred_Type, [this, Scope, Definition, QualifierAst, DefinitionAst, ExprCtx]()
+            EnqueueDeferredTask(Deferred_Type, [this, Scope, Definition, QualifierAst, ExprCtx]()
                 {
                     TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Scope);
-                    Definition->_Qualifier = AnalyzeQualifier(QualifierAst, *DefinitionAst, ExprCtx);
+                    Definition->_Qualifier = AnalyzeQualifier(QualifierAst, ExprCtx);
                     if (VerseFN::UploadedAtFNVersion::EnforceCorrectQualifiedNames(_Context._Package->_UploadedAtFNVersion))
                     {
-                        VerifyQualificationIsOk(Definition->_Qualifier, *Definition, *DefinitionAst, ExprCtx);
+                        VerifyQualificationIsOk(Definition->_Qualifier, *Definition, FindMappedVstNode(*QualifierAst));
                     }
                 });
         }
@@ -5344,7 +5345,7 @@ private:
         AnalyzeMemberDefinitions(Part, *DefinitionAst, SExprCtx::Default().With(EffectSets::ModuleDefault));
 
         RequireUnambiguousDefinition(*Module, "module macro");
-        ProcessQualifier(Part->GetParentScope(), Module, ExprArgs.MacroCallDefinitionContext->_Qualifier, DefinitionAst, ExprCtx);
+        ProcessQualifier(Part->GetParentScope(), Module, ExprArgs.MacroCallDefinitionContext->_Qualifier, ExprCtx);
         return ReplaceMapping(MacroCallAst, Move(DefinitionAst));
     }
 
@@ -5462,9 +5463,11 @@ private:
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
         
-        if (!ExprArgs.MacroCallDefinitionContext)
+        // Require that the MacroCall occurs directly as the Value subexpression of a Definition node.
+        // As a function body that means a parametric type, which elides its return type; explicitly typed
+        // bodies are analyzed with open-world function bodies, too late to define a type.
+        if (!ExprArgs.MacroCallDefinitionContext || ExprArgs.MacroCallDefinitionContext->_bIsExplicitlyTypedFunctionBody)
         {
-            // Require that the MacroCall occurs directly as the Value subexpression of a Definition node.
             AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext);
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
@@ -5512,7 +5515,7 @@ private:
         // Analyze the class definition.
         AnalyzeClass(Class, DefinitionAst, ExprCtx);
 
-        ProcessQualifier(Class->GetParentScope(), Class, QualExpression, DefinitionAst, ExprCtx);
+        ProcessQualifier(Class->GetParentScope(), Class, QualExpression, ExprCtx);
 
         // Require that the class doesn't shadow any other definitions.
         RequireUnambiguousDefinition(*Class, KindName);
@@ -6949,7 +6952,7 @@ private:
                     TSRef<CExprEnumLiteral> EnumLiteralAst = TSRef<CExprEnumLiteral>::New(&Enumerator);
                     Enumerator.GetAttributes()._Attributes = Member->_Attributes;
 
-                    ProcessQualifier(_Context._Scope, &Enumerator, MemberUnresolvedIdentifier.Qualifier(), EnumLiteralAst, ExprCtx);
+                    ProcessQualifier(_Context._Scope, &Enumerator, MemberUnresolvedIdentifier.Qualifier(), ExprCtx);
 
                     // Queue up job that analyzes any enumeration attributes.
                     if (Member->HasAttributes())
@@ -7035,7 +7038,7 @@ private:
 
             TSRef<CExprEnumDefinition> EnumDefinitionAst = TSRef<CExprEnumDefinition>::New(Enumeration, Move(Members));
 
-            ProcessQualifier(_Context._Scope, &Enumeration, ExprArgs.MacroCallDefinitionContext->_Qualifier, EnumDefinitionAst, ExprCtx);
+            ProcessQualifier(_Context._Scope, &Enumeration, ExprArgs.MacroCallDefinitionContext->_Qualifier, ExprCtx);
             RequireUnambiguousDefinition(Enumeration, "enumeration");
 
             if (VerseFN::UploadedAtFNVersion::EnforceUnambiguousEnumerators(_Context._Package->_UploadedAtFNVersion))
@@ -7262,7 +7265,7 @@ private:
                     GetAccessLevelFromAttributes(*Union.GetAstNode()->GetMappedVstNode(), Union._EffectAttributable);
                 });
 
-            ProcessQualifier(_Context._Scope, &Union, ExprArgs.MacroCallDefinitionContext->_Qualifier, UnionDefinitionAst, ExprCtx);
+            ProcessQualifier(_Context._Scope, &Union, ExprArgs.MacroCallDefinitionContext->_Qualifier, ExprCtx);
             RequireUnambiguousDefinition(Union, "union");
             return ReplaceMapping(MacroCallAst, Move(UnionDefinitionAst));
         }
@@ -8238,7 +8241,7 @@ private:
 
                 if (Identifier.Qualifier())
                 {
-                    Qualifier = AnalyzeQualifier(Identifier.Qualifier(), Identifier, ExprCtx, ExprArgs);
+                    Qualifier = AnalyzeQualifier(Identifier.Qualifier(), ExprCtx, ExprArgs);
                 }
 
                 SResolvedDefinitionArray Definitions = _Context._Scope->ResolveDefinition(Identifier._Symbol, Qualifier, _Context._Package);
@@ -8298,9 +8301,10 @@ private:
                     });
             }
 
-            EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, AccessLevelDefinition]()
+            // This task can run immediately, before the definition has an AST node or VST mapping.
+            EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, AccessLevelDefinition, VstNode = MacroCallAst.GetMappedVstNode()]()
                 {
-                    AccessLevelDefinition->SetAccessLevel(GetAccessLevelFromAttributes(*AccessLevelDefinition->GetAstNode()->GetMappedVstNode(), AccessLevelDefinition->GetAttributes()));
+                    AccessLevelDefinition->SetAccessLevel(GetAccessLevelFromAttributes(*VstNode, AccessLevelDefinition->GetAttributes()));
                 });
 
            DeferredValidateExperimentalAttribute(Deferred_AttributeClassAttributes, *AccessLevelDefinition);
@@ -9107,10 +9111,10 @@ private:
 
         // Analyze the qualifier of the parameter definition, if any.
         EnqueueDeferredTask(Deferred_Type,
-            [this, ParamDefinition, &ParamAst, ParamAnalysis, ExprCtx]()
+            [this, ParamDefinition, ParamAnalysis, ExprCtx]()
             {
                 TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &ParamDefinition->_EnclosingScope);
-                AnalyzeDefinitionQualifier(ParamAnalysis.IdentifierAst->Qualifier(), *ParamDefinition, ParamAst, ExprCtx);
+                AnalyzeDefinitionQualifier(ParamAnalysis.IdentifierAst->Qualifier(), *ParamDefinition, ExprCtx);
             });
 
         RequireUnambiguousDefinition(*ParamDefinition, "explicit parameter data definition");
@@ -9869,7 +9873,6 @@ private:
             AnalyzeDefinitionQualifier(
                 ElementAnalysis.IdentifierAst->Qualifier(),
                 *Function,
-                *FunctionDefinitionAst,
                 ExprCtx);
 
             //
@@ -10183,6 +10186,7 @@ private:
                 SExprArgs BodyExprArgs;
                 SMacroCallDefinitionContext BodyMacroCallDefinitionContext(GetFunctionBodyMacroName(*FunctionDefinitionAst, *Function));
                 BodyMacroCallDefinitionContext._bIsParametric = true;
+                BodyMacroCallDefinitionContext._bIsExplicitlyTypedFunctionBody = Function->GetReturnTypeAst().IsValid();
                 BodyExprArgs.MacroCallDefinitionContext = &BodyMacroCallDefinitionContext;
                 if (TSPtr<CExpressionBase> NewValueAst = AnalyzeExpressionAst(
                     Function->GetAstNode()->Value().AsRef(),
@@ -10858,6 +10862,8 @@ private:
     void AnalyzeAttributes(TArray<SAttribute>& Attributes)
     {
         SExprCtx ExprCtx = SExprCtx::Default().WithResultIsUsedAsAttribute(_Program->_attributeClass);
+        // Subexpressions may change ResultContext, but must not introduce definitions in the attributed scope.
+        TGuardValue<bool> AttributeContextGuard(_Context._bIsAnalyzingAttribute, true);
 
         for (int32_t AttributeIndex = 0; AttributeIndex < Attributes.Num(); ++AttributeIndex)
         {
@@ -14289,7 +14295,7 @@ private:
         // If a `(super:)`/`(local:)` qualifier is present, then the qualifier is already consumed
         if (!bIsExplicitlySuperQualified && Identifier.Qualifier())
         {
-            Qualifier = AnalyzeQualifier(Identifier.Qualifier(), Identifier, ExprCtx);
+            Qualifier = AnalyzeQualifier(Identifier.Qualifier(), ExprCtx);
             if (Qualifier.IsUnspecified())
             {
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
@@ -18528,10 +18534,10 @@ private:
 
                     // Analyze the qualifier of the definition, if any.
                     EnqueueDeferredTask(Deferred_Type,
-                        [this, IterationValueDefinition, &DefinitionAst, Qualifier = Identifier.Qualifier(), ExprCtx]()
+                        [this, IterationValueDefinition, Qualifier = Identifier.Qualifier(), ExprCtx]()
                         {
                             TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &IterationValueDefinition->_EnclosingScope);
-                            AnalyzeDefinitionQualifier(Qualifier, *IterationValueDefinition, DefinitionAst, ExprCtx);
+                            AnalyzeDefinitionQualifier(Qualifier, *IterationValueDefinition, ExprCtx);
                         });
 
                     // Require that the iteration value definition is unambiguous.
@@ -18685,10 +18691,10 @@ private:
 
                 // Analyze the qualifier of the definition, if any.
                 EnqueueDeferredTask(Deferred_Type,
-                    [this, ValueDefinition, &DefinitionAst, Qualifier = Identifier.Qualifier(), ExprCtx]()
+                    [this, ValueDefinition, Qualifier = Identifier.Qualifier(), ExprCtx]()
                     {
                         TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &ValueDefinition->_EnclosingScope);
-                        AnalyzeDefinitionQualifier(Qualifier, *ValueDefinition, DefinitionAst, ExprCtx);
+                        AnalyzeDefinitionQualifier(Qualifier, *ValueDefinition, ExprCtx);
                     });
 
                 // Require that the iteration value definition is unambiguous.
@@ -20569,15 +20575,17 @@ private:
         }
     }
 
-    SQualifier AnalyzeQualifier(TSPtr<CExpressionBase> Qualifier, CExpressionBase& ExpressionForGlitch, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs = {})
+    SQualifier AnalyzeQualifier(TSPtr<CExpressionBase> Qualifier, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs = {})
     {
         if (Qualifier)
         {
+            // Preserve the qualifier's locus before analysis replaces its AST node.
+            const Vst::Node* QualifierVstNode = FindMappedVstNode(*Qualifier);
             // We cannot analyze qualified identifiers before we've completed analysis of type definitions since we cannot determine if the type being referred to exists.
             // If we are in a `using` macro, the type definitions would not have been analyzed yet at this point, so we relax this requirement.
             if (_CurrentTaskPhase < Deferred_Type && ExprCtx.UsingContext != EUsingContext::InUsingContext)
             {
-                AppendGlitch(ExpressionForGlitch, EDiagnostic::ErrSemantic_InvalidQualifier, "A qualified identifier was unable to be resolved.");
+                AppendGlitch(QualifierVstNode, EDiagnostic::ErrSemantic_InvalidQualifier, "A qualified identifier was unable to be resolved.");
                 return SQualifier::Unknown();
             }
 
@@ -20598,7 +20606,7 @@ private:
                 }
                 else
                 {
-                    AppendGlitch(ExpressionForGlitch, EDiagnostic::ErrSemantic_InvalidQualifier, "Qualifier does not refer to a scope.");
+                    AppendGlitch(QualifierVstNode, EDiagnostic::ErrSemantic_InvalidQualifier, "Qualifier does not refer to a scope.");
                 }
             }
             else if (QualifierTypeType._Tag != ETypeTypesTag::Error)
@@ -20623,7 +20631,7 @@ private:
                     }
                     else
                     {
-                        AppendGlitch(ExpressionForGlitch, EDiagnostic::ErrSemantic_InvalidQualifier, "Could not determine the aliased module referred to by this qualifier.");
+                        AppendGlitch(QualifierVstNode, EDiagnostic::ErrSemantic_InvalidQualifier, "Could not determine the aliased module referred to by this qualifier.");
                     }
                 }
                 else if (Qualifier->GetNodeType() == EAstNodeType::Literal_Path)
@@ -20651,7 +20659,7 @@ private:
                 }
                 else
                 {
-                    AppendGlitch(ExpressionForGlitch, EDiagnostic::ErrSemantic_InvalidQualifier, "Could not determine the type referred to by this qualifier.");
+                    AppendGlitch(QualifierVstNode, EDiagnostic::ErrSemantic_InvalidQualifier, "Could not determine the type referred to by this qualifier.");
                 }
             }
         }
@@ -20659,15 +20667,16 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void AnalyzeDefinitionQualifier(const TSPtr<CExpressionBase>& Qualifier, CDefinition& Definition, CExprDefinition& DefinitionAst, const SExprCtx& ExprCtx)
+    void AnalyzeDefinitionQualifier(const TSPtr<CExpressionBase>& Qualifier, CDefinition& Definition, const SExprCtx& ExprCtx)
     {
         if (!Qualifier)
         {
             return;
         }
-        const SQualifier QualifierType = AnalyzeQualifier(Qualifier, DefinitionAst, ExprCtx);
+        const Vst::Node* QualifierVstNode = FindMappedVstNode(*Qualifier);
+        const SQualifier QualifierType = AnalyzeQualifier(Qualifier, ExprCtx);
         Definition._Qualifier = QualifierType;
-        VerifyQualificationIsOk(QualifierType, Definition, DefinitionAst, ExprCtx);
+        VerifyQualificationIsOk(QualifierType, Definition, QualifierVstNode);
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -20743,14 +20752,14 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void VerifyQualificationIsOk(const SQualifier QualifierType, CDefinition& Definition, CExpressionBase& DefinitionAst, const SExprCtx& ExprCtx)
+    void VerifyQualificationIsOk(const SQualifier QualifierType, CDefinition& Definition, const Vst::Node* QualifierVstNode)
     {
         switch (QualifierType._Type)
         {
         case SQualifier::EType::LogicalScope:
         case SQualifier::EType::NominalType:
             EnqueueDeferredTask(Deferred_ValidateType,
-                [this, QualifierType, &Definition, &DefinitionAst]()
+                [this, QualifierType, &Definition, QualifierVstNode]()
                 {
                     // Assume NominalType ...
                     const CNominalType* QualifiedType = QualifierType.GetNominalType();
@@ -20760,7 +20769,7 @@ private:
                         QualifiedType = LogicalScopeToNominalType(QualifierType.GetLogicalScope());
                         if (!QualifiedType)
                         {
-                            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("Qualifier could not be resolved to anything usable."));
+                            AppendGlitch(QualifierVstNode, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("Qualifier could not be resolved to anything usable."));
                             return;
                         }
                     }
@@ -20770,7 +20779,7 @@ private:
                     {
                         if (QualifiedType != ParentScope->GetModule()->ScopeAsType())
                         {
-                            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("Qualifier on definition '%s' in module '%s' must be the module itself, not '%s'.",
+                            AppendGlitch(QualifierVstNode, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("Qualifier on definition '%s' in module '%s' must be the module itself, not '%s'.",
                                 Definition.AsNameCString(),
                                 ParentScope->GetModule()->AsNameCString(),
                                 QualifiedType->Definition()->AsNameCString()
@@ -20779,7 +20788,7 @@ private:
                     }
                     else if (const CTypeBase* EnclosingType = ParentScope->ScopeAsType(); EnclosingType && !IsOkQualifier(QualifiedType, EnclosingType))
                     {
-                        AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier,
+                        AppendGlitch(QualifierVstNode, EDiagnostic::ErrSemantic_InvalidQualifier,
                             CUTF8String("Qualifier on definition is invalid, `%s` doesn't inherit from or implement `%s`", EnclosingType->AsCode().AsCString(), QualifiedType->AsCode().AsCString()));
                     }
                     // NOTE: (yiliang.siew) For qualifiers that refer to a class or interface, we check if it actually has a definition that matches.
@@ -20789,7 +20798,7 @@ private:
                         const SmallDefinitionArray DefinitionsFound = ClassDefinition.CLogicalScope::FindDefinitions(Definition.GetName());
                         if (DefinitionsFound.Num() == 0)
                         {
-                            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier,
+                            AppendGlitch(QualifierVstNode, EDiagnostic::ErrSemantic_InvalidQualifier,
                                 CUTF8String("Qualifier on definition is invalid; the class `%s` doesn't define `%s`.", ClassDefinition.GetName().AsCString(), Definition.GetName().AsCString()));
                         }
                     }
@@ -20797,13 +20806,13 @@ private:
             break;
         case SQualifier::EType::Local:
             EnqueueDeferredTask(Deferred_ValidateType,
-                [this, &Definition, &DefinitionAst]()
+                [this, &Definition, QualifierVstNode]()
                 {
                     if (VerseFN::UploadedAtFNVersion::ImprovedCheckForIncorrectUseOfLocal(_Context._Package->_UploadedAtFNVersion)
                         ? Definition._EnclosingScope.GetKind() != Cases<CScope::EKind::Function, CScope::EKind::ControlScope>
                         : !Definition._EnclosingScope.GetScopeOfKind(CScope::EKind::Function))
                     {
-                        AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("The (%s:) qualifier should only be used on identifiers within functions.", _LocalName.AsCString()));
+                        AppendGlitch(QualifierVstNode, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("The (%s:) qualifier should only be used on identifiers within functions.", _LocalName.AsCString()));
                     }
                 });
             break;
@@ -20888,6 +20897,18 @@ private:
     //-------------------------------------------------------------------------------------------------
     TSPtr<CExpressionBase> AnalyzeDefinition(CExprDefinition& DefinitionAst, SDefinitionElementAnalysis ElementAnalysis, const SExprCtx& ExprCtx)
     {
+        if (_Context._bIsAnalyzingAttribute && !_Context._Scope->IsControlScope())
+        {
+            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidAttribute, "Definitions are not allowed directly in attribute expressions.");
+            // Keep the children alive: TryAnalyzeDefinitionLhs may have queued a deferred attribute
+            // task that holds a raw pointer to the LHS invocation.
+            TSRef<CExprError> ErrorNode = TSRef<CExprError>::New();
+            if (DefinitionAst.Element()) { ErrorNode->AppendChild(DefinitionAst.TakeElement()); }
+            if (DefinitionAst.ValueDomain()) { ErrorNode->AppendChild(DefinitionAst.TakeValueDomain()); }
+            if (DefinitionAst.Value()) { ErrorNode->AppendChild(DefinitionAst.TakeValue()); }
+            return ReplaceMapping(DefinitionAst, Move(ErrorNode));
+        }
+
         if (!DefinitionAst.Element())
         {
             return ReplaceMapping(DefinitionAst, TSRef<CExprError>::New());
@@ -21355,14 +21376,13 @@ private:
         DeferredRequireOverrideDoesntChangeAccessLevel(DataDefAst.As<CExpressionBase>(), *DataDefinition);
 
         // Analyze the explicit qualifier
-        EnqueueDeferredTask(Deferred_Type, [this, DataDefinition, DataDefAst, ElementAnalysis, ExprCtx]()
+        EnqueueDeferredTask(Deferred_Type, [this, DataDefinition, ElementAnalysis, ExprCtx]()
         {
             TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &DataDefinition->_EnclosingScope);
 
             AnalyzeDefinitionQualifier(
                 ElementAnalysis.IdentifierAst->Qualifier(),
                 *DataDefinition,
-                *DataDefAst,
                 ExprCtx);
         });
 
@@ -22264,7 +22284,7 @@ private:
         TSRef<CTypeAlias> TypeAlias = _Context._Scope->CreateTypeAlias(Identifier._Symbol);
 
         // Process the type alias's qualifier.
-        ProcessQualifier(_Context._Scope, TypeAlias.Get(), Identifier.Qualifier(), &DefinitionAst, ExprCtx);
+        ProcessQualifier(_Context._Scope, TypeAlias.Get(), Identifier.Qualifier(), ExprCtx);
 
         TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(TypeAlias.Get());
@@ -24265,6 +24285,7 @@ private:
         const Vst::Node* _VstNode{nullptr};
         CAstPackage* _Package{nullptr};
         bool _bIsAnalyzingArgumentsInInvocation{false};
+        bool _bIsAnalyzingAttribute{false};
         TArray<const CDefinition*> _EnclosingDefinitions;
     } _Context;
 

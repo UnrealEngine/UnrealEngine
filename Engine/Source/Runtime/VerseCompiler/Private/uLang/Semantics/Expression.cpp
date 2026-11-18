@@ -729,6 +729,15 @@ CExprReferenceToValue::CExprReferenceToValue(TSPtr<CExpressionBase> Operand)
 //=======================================================================================
 
 //---------------------------------------------------------------------------------------
+CExprCodeBlock::~CExprCodeBlock()
+{
+    // Subexpressions can own references to local definitions in _AssociatedScope, and attribute
+    // expressions can outlive the parent scope's reference to that control scope. Release _SubExprs
+    // before _AssociatedScope is destroyed rather than waiting for ~CExprCompoundBase.
+    _SubExprs.Empty();
+}
+
+//---------------------------------------------------------------------------------------
 const CTypeBase* CExprCodeBlock::GetResultType(const CSemanticProgram& Program) const
 {
     return _SubExprs.IsFilled()? _SubExprs.Last()->GetResultType(Program) : &Program._trueType;

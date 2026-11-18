@@ -1,4 +1,4 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 assert_valid               {c()  := class<public>{}}
-assert_semantic_error(3506){c():t = class<public>{}}
+assert_semantic_error(3506, 3606){c():t = class<public>{}}
