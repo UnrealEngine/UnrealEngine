@@ -406,7 +406,7 @@ namespace UnrealBuildBase
 					CsProjBuildRecord? record;
 					try
 					{
-						record = JsonSerializer.Deserialize<CsProjBuildRecord>(FileReference.ReadAllText(recordFile));
+						record = JsonSerializer.Deserialize(FileReference.ReadAllText(recordFile), CsProjBuildRecordJsonSerializerContext.Default.CsProjBuildRecord);
 					}
 					catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
 					{
@@ -634,7 +634,7 @@ namespace UnrealBuildBase
 					// slower path - if compiling, buildrecord files will be re-generated; other filesystem errors may persist
 					try
 					{
-						buildRecord = JsonSerializer.Deserialize<CsProjBuildRecord>(FileReference.ReadAllText(jsonFile));
+						buildRecord = JsonSerializer.Deserialize(FileReference.ReadAllText(jsonFile), CsProjBuildRecordJsonSerializerContext.Default.CsProjBuildRecord);
 						logger.LogTrace("Loaded script module build record {JsonFile}", jsonFile);
 					}
 					catch (Exception ex)

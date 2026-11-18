@@ -26,7 +26,7 @@ namespace AutomationTool
 			Log.Logger.LogInformation("Scanning for files shared with AutomationTool or AutomationUtils...");
 			ParallelQuery<CsProjBuildRecord> records = DirectoryReference.EnumerateFiles(scriptModuleDir, "*.Automation.json")
 				.AsParallel()
-				.Select(async x => JsonSerializer.Deserialize<CsProjBuildRecord>(await FileReference.ReadAllTextAsync(x)))
+				.Select(async x => JsonSerializer.Deserialize(await FileReference.ReadAllTextAsync(x), CsProjBuildRecordJsonSerializerContext.Default.CsProjBuildRecord))
 				.Select(x => x.Result);
 
 			DirectoryReference uatDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "DotNET", "AutomationTool");

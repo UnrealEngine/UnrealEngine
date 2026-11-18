@@ -606,7 +606,7 @@ public class MakeCookedEditor : BuildCommand
 			try
 			{
 				// load build info 
-				CsProjBuildRecord BuildRecord = JsonSerializer.Deserialize<CsProjBuildRecord>(FileReference.ReadAllText(JsonFile));
+				CsProjBuildRecord BuildRecord = JsonSerializer.Deserialize(FileReference.ReadAllText(JsonFile), CsProjBuildRecordJsonSerializerContext.Default.CsProjBuildRecord);
 
 				Context.NonUFSFilesToStage.Add(JsonFile);
 

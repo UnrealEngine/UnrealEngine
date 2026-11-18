@@ -555,11 +555,10 @@ namespace EpicGames.MsBuild
 			}
 
 			// write all build records
-			JsonSerializerOptions jsonOptions = new() { WriteIndented = true };
 			Parallel.ForEach(buildRecords.Values, entry =>
 			{
 				// write all build records
-				if (FileReference.WriteAllTextIfDifferent(entry.BuildRecordFile, JsonSerializer.Serialize(entry.BuildRecord, jsonOptions)))
+				if (FileReference.WriteAllTextIfDifferent(entry.BuildRecordFile, JsonSerializer.Serialize(entry.BuildRecord, CsProjBuildRecordJsonSerializerContext.Default.CsProjBuildRecord)))
 				{
 					logger.LogTrace("Wrote script module build record to {BuildRecordPath}", entry.BuildRecordFile);
 				}
