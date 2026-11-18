@@ -6,6 +6,7 @@
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "MoverUnitTests.h"
+#include "MoverTestPhysicsWorld.h"
 #include "Serialization/AsyncLoading2.h"
 #include "SlateGlobals.h"
 #include "Styling/SlateWidgetStyleContainerBase.h"
@@ -41,5 +42,7 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 
 GROUP_AFTER_GLOBAL(Catch::DefaultGroup)
 {
+	// TermGamePhys uses CoreUObject delegates and must run before CleanupAll tears down CoreUObject.
+	UE::Mover::Test::ShutdownGamePhys();
 	CleanupAll();
 }

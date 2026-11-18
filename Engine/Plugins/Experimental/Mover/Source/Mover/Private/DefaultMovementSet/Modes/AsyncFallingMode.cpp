@@ -3,6 +3,7 @@
 #include "DefaultMovementSet/Modes/AsyncFallingMode.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "MoverComponent.h"
+#include "MoverLog.h"
 #include "MoveLibrary/AirMovementUtils.h"
 #include "MoveLibrary/AsyncMovementUtils.h"
 #include "MoveLibrary/BasedMovementUtils.h"
@@ -215,6 +216,7 @@ void UAsyncFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 	// Compute final velocity based on how long we actually go until we get a hit.
 
 	FFloorCheckResult LandingFloor;
+	bool bSuppressVelocityForZeroProgressLanding = false;
 
 	FFloorCheckSettings FloorCheckSettings;
 	FloorCheckSettings.FloorSweepDistance = CommonLegacySettings->FloorSweepDistance;
@@ -259,7 +261,9 @@ void UAsyncFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 			RotationInProgress = FQuat::Slerp(RotationInProgress, TargetRotation, PctOfTimeUsedForSliding);
 		}
 
-		PctTimeApplied += SweepHit.Time * (1.f - PctTimeApplied);
+		// Use the slide's own result rather than SweepHit.Time: when there was nothing to slide along, SweepHit is still the hit we
+		// already accounted for above, and after a second slide its time only covers that last sweep
+		PctTimeApplied += PctOfTimeUsedForSliding * (1.f - PctTimeApplied);
 
 		if (LandingFloor.IsWalkableFloor())
 		{
@@ -273,7 +277,33 @@ void UAsyncFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 		PctTimeApplied = 1.f;
 	}
 	
-	CaptureFinalState(StartingSyncState, LocationInProgress, RotationInProgress.Rotator(), LandingFloor, DeltaSeconds, DeltaSeconds* PctTimeApplied,ProposedMove.AngularVelocityDegrees, OutputSyncState, OutputState, MoveRecord, Params.SimContext.Simulation, Params.TimeStep);
+	// If no time was used and we aren't landing, refunding the time would have the state machine run this mode again from the same
+	// state with the same result, until it gives up on the substep. That repeats every frame, stalling the actor in place (e.g. when
+	// pressed against a ceiling, or stuck against geometry it started in penetration with). Like UFallingMode, land if we're
+	// standing on a walkable floor, letting the ground mode take the time. Otherwise, use the time up so the next step starts afresh.
+	if (PctTimeApplied <= UE_KINDA_SMALL_NUMBER && !LandingFloor.IsWalkableFloor())
+	{
+		UFloorQueryUtils::FindFloor(MovingComps, FloorCheckSettings, LocationInProgress, OUT LandingFloor);
+
+		// The floor query reaches FloorSweepDistance down, and keeping our height above the floor only pushes us away from it,
+		// so a floor further away than a standing height would land us in mid-air
+		const float DistanceToFloor = LandingFloor.bLineTrace ? LandingFloor.LineDist : LandingFloor.FloorDist;
+		if (LandingFloor.IsWalkableFloor() && DistanceToFloor <= UE::FloorQueryUtility::MAX_FLOOR_DIST)
+		{
+			LocationInProgress = UGroundMovementUtils::TestMoveToKeepMinHeightAboveFloor(MovingComps, LocationInProgress, RotationInProgress, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT LandingFloor, IN OUT MoveRecord);
+		}
+		else
+		{
+			// Not a warning: this happens in normal play, e.g. on the step after jumping into a ceiling
+			UE_LOGF(LogMover, Verbose, "%ls made no progress falling and isn't standing on a walkable floor. Consuming the step's time rather than refunding it.", *GetNameSafe(MoverComponent->GetOwner()));
+			LandingFloor = FFloorCheckResult();
+			PctTimeApplied = 1.f;
+		}
+	}
+
+	// The floor-height correction consumes no simulation time, so a zero-progress landing has no resulting velocity.
+	bSuppressVelocityForZeroProgressLanding = PctTimeApplied <= UE_KINDA_SMALL_NUMBER && LandingFloor.IsWalkableFloor();
+	CaptureFinalState(StartingSyncState, LocationInProgress, RotationInProgress.Rotator(), LandingFloor, DeltaSeconds, DeltaSeconds* PctTimeApplied,ProposedMove.AngularVelocityDegrees, OutputSyncState, OutputState, MoveRecord, Params.SimContext.Simulation, Params.TimeStep, bSuppressVelocityForZeroProgressLanding);
 }
 
 
@@ -335,7 +365,7 @@ void UAsyncFallingMode::ProcessLanded(const FFloorCheckResult& FloorResult, FVec
 	}
 }
 
-void UAsyncFallingMode::CaptureFinalState(const FMoverDefaultSyncState* StartSyncState, const FVector FinalLocation, const FRotator FinalRotation, const FFloorCheckResult& FloorResult, float DeltaSeconds, float DeltaSecondsUsed, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState, FMoverTickEndData& TickEndData, FMovementRecord& Record, UMoverSimulation* Simulation, const FMoverTimeStep& TimeStep) const
+void UAsyncFallingMode::CaptureFinalState(const FMoverDefaultSyncState* StartSyncState, const FVector FinalLocation, const FRotator FinalRotation, const FFloorCheckResult& FloorResult, float DeltaSeconds, float DeltaSecondsUsed, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState, FMoverTickEndData& TickEndData, FMovementRecord& Record, UMoverSimulation* Simulation, const FMoverTimeStep& TimeStep, bool bSuppressVelocityForZeroProgressLanding) const
 {
 	UMoverBlackboard* SimBlackboard = GetMoverComponent()->GetSimBlackboard_Mutable();
 
@@ -355,7 +385,9 @@ void UAsyncFallingMode::CaptureFinalState(const FMoverDefaultSyncState* StartSyn
 	Record.SetDeltaSeconds( DeltaSecondsUsed );
 	
 	// If we didn't use any time lets just pass along velocity so we don't lose it when we go into the next mode with refunded time
-	FVector EffectiveVelocity = DeltaSecondsUsed <= UE_SMALL_NUMBER ? StartSyncState->GetVelocity_WorldSpace() : Record.GetRelevantVelocity();
+	FVector EffectiveVelocity = bSuppressVelocityForZeroProgressLanding
+		? FVector::ZeroVector
+		: (DeltaSecondsUsed <= UE_SMALL_NUMBER ? StartSyncState->GetVelocity_WorldSpace() : Record.GetRelevantVelocity());
 
 	FRelativeBaseInfo MovementBaseInfo;
 	ProcessLanded(FloorResult, FinalLocation, EffectiveVelocity, MovementBaseInfo, TickEndData);

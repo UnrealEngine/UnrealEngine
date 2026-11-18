@@ -4,6 +4,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 #include "MoverComponent.h"
+#include "MoverLog.h"
 #include "MoverSimulation.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/BasedMovementUtils.h"
@@ -220,6 +221,7 @@ void UFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 	UMovementUtils::TrySafeMoveUpdatedComponent(MovingComps, MoveDelta, TargetOrientQuat, true, Hit, ETeleportType::None, MoveRecord);
 
 	FFloorCheckResult LandingFloor;
+	bool bSuppressVelocityForZeroProgressLanding = false;
 
 	// Handle impact, whether it's a landing surface or something to slide on
 	if (Hit.IsValidBlockingHit() && UpdatedComponent)
@@ -245,16 +247,19 @@ void UFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 		MoverComponent->HandleImpact(ImpactParams);
 
 		// We didn't land on a walkable surface, so let's try to slide along it
-		UAirMovementUtils::TryMoveToFallAlongSurface(MovingComps, MoveDelta,
+		const float PctOfTimeUsedForSliding = UAirMovementUtils::TryMoveToFallAlongSurface(MovingComps, MoveDelta,
 			(1.f - Hit.Time), TargetOrientQuat, Hit.Normal, Hit, true,
 			FloorCheckSettings, LandingFloor, MoveRecord);
 
-		PctTimeApplied += Hit.Time * (1.f - PctTimeApplied);
+		// Use the slide's own result rather than Hit.Time: when there was nothing to slide along, Hit is still the hit we already
+		// accounted for above, and after a second slide its time only covers that last move
+		PctTimeApplied += PctOfTimeUsedForSliding * (1.f - PctTimeApplied);
 
 		if (LandingFloor.IsWalkableFloor())
 		{
 			UGroundMovementUtils::TryMoveToKeepMinHeightAboveFloor(MoverComponent, LandingFloor, CommonLegacySettings->MaxWalkSlopeCosine, MoveRecord); // make sure we maintain a small gap over walking surfaces
-			CaptureFinalState(UpdatedComponent, *StartingSyncState, LandingFloor, DeltaSeconds, DeltaSeconds * PctTimeApplied, ProposedMove.AngularVelocityDegrees, OutputSyncState, OutputState, MoveRecord, Params.SimContext.Simulation, Params.TimeStep);
+			bSuppressVelocityForZeroProgressLanding = PctTimeApplied <= UE_KINDA_SMALL_NUMBER;
+			CaptureFinalState(UpdatedComponent, *StartingSyncState, LandingFloor, DeltaSeconds, DeltaSeconds * PctTimeApplied, ProposedMove.AngularVelocityDegrees, OutputSyncState, OutputState, MoveRecord, Params.SimContext.Simulation, Params.TimeStep, bSuppressVelocityForZeroProgressLanding);
 			return;
 		}
 	}
@@ -264,7 +269,33 @@ void UFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 		PctTimeApplied = 1.f;
 	}
 	
-	CaptureFinalState(UpdatedComponent, *StartingSyncState, LandingFloor, DeltaSeconds, DeltaSeconds* PctTimeApplied, ProposedMove.AngularVelocityDegrees, OutputSyncState, OutputState, MoveRecord, Params.SimContext.Simulation, Params.TimeStep);
+	// If no time was used and we aren't landing, refunding the time would have the state machine run this mode again from the same
+	// state with the same result, until it gives up on the substep. That repeats every frame, stalling the actor in place (e.g. when
+	// pressed against a ceiling, or stuck against geometry it started in penetration with). Land if we're standing on a walkable
+	// floor, letting the ground mode take the time. Otherwise, use the time up so the next step starts afresh.
+	if (PctTimeApplied <= UE_KINDA_SMALL_NUMBER && !LandingFloor.IsWalkableFloor())
+	{
+		UFloorQueryUtils::FindFloor(MovingComps, FloorCheckSettings, UpdatedComponent->GetComponentLocation(), OUT LandingFloor);
+
+		// The floor query reaches FloorSweepDistance down, and keeping our height above the floor only pushes us away from it,
+		// so a floor further away than a standing height would land us in mid-air
+		const float DistanceToFloor = LandingFloor.bLineTrace ? LandingFloor.LineDist : LandingFloor.FloorDist;
+		if (LandingFloor.IsWalkableFloor() && DistanceToFloor <= UE::FloorQueryUtility::MAX_FLOOR_DIST)
+		{
+			UGroundMovementUtils::TryMoveToKeepMinHeightAboveFloor(MoverComponent, LandingFloor, CommonLegacySettings->MaxWalkSlopeCosine, MoveRecord);
+		}
+		else
+		{
+			// Not a warning: this happens in normal play, e.g. on the step after jumping into a ceiling
+			UE_LOGF(LogMover, Verbose, "%ls made no progress falling and isn't standing on a walkable floor. Consuming the step's time rather than refunding it.", *GetNameSafe(MoverComponent->GetOwner()));
+			LandingFloor = FFloorCheckResult();
+			PctTimeApplied = 1.f;
+		}
+	}
+
+	// The floor-height correction consumes no simulation time, so a zero-progress landing has no resulting velocity.
+	bSuppressVelocityForZeroProgressLanding = PctTimeApplied <= UE_KINDA_SMALL_NUMBER && LandingFloor.IsWalkableFloor();
+	CaptureFinalState(UpdatedComponent, *StartingSyncState, LandingFloor, DeltaSeconds, DeltaSeconds* PctTimeApplied, ProposedMove.AngularVelocityDegrees, OutputSyncState, OutputState, MoveRecord, Params.SimContext.Simulation, Params.TimeStep, bSuppressVelocityForZeroProgressLanding);
 }
 
 
@@ -326,7 +357,7 @@ void UFallingMode::ProcessLanded(const FFloorCheckResult& FloorResult, FVector L
 	}
 }
 
-void UFallingMode::CaptureFinalState(USceneComponent* UpdatedComponent, const FMoverDefaultSyncState& StartSyncState, const FFloorCheckResult& FloorResult, float DeltaSeconds, float DeltaSecondsUsed, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState, FMoverTickEndData& TickEndData, FMovementRecord& Record, UMoverSimulation* Simulation, const FMoverTimeStep& TimeStep) const
+void UFallingMode::CaptureFinalState(USceneComponent* UpdatedComponent, const FMoverDefaultSyncState& StartSyncState, const FFloorCheckResult& FloorResult, float DeltaSeconds, float DeltaSecondsUsed, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState, FMoverTickEndData& TickEndData, FMovementRecord& Record, UMoverSimulation* Simulation, const FMoverTimeStep& TimeStep, bool bSuppressVelocityForZeroProgressLanding) const
 {
 	UMoverBlackboard* SimBlackboard = GetMoverComponent()->GetSimBlackboard_Mutable();
 
@@ -348,7 +379,9 @@ void UFallingMode::CaptureFinalState(USceneComponent* UpdatedComponent, const FM
 	Record.SetDeltaSeconds( DeltaSecondsUsed );
 	
 	// If we didn't use any time lets just pass along velocity so we don't lose it when we go into the next mode with refunded time
-	FVector EffectiveVelocity = DeltaSecondsUsed <= UE_SMALL_NUMBER ? StartSyncState.GetVelocity_WorldSpace() : Record.GetRelevantVelocity();
+	FVector EffectiveVelocity = bSuppressVelocityForZeroProgressLanding
+		? FVector::ZeroVector
+		: (DeltaSecondsUsed <= UE_SMALL_NUMBER ? StartSyncState.GetVelocity_WorldSpace() : Record.GetRelevantVelocity());
 	// TODO: Update Main/large movement record with substeps from our local record
 
 	FRelativeBaseInfo MovementBaseInfo;
