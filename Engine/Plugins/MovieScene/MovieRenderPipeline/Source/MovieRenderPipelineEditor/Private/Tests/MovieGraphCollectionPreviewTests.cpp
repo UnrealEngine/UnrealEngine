@@ -42,6 +42,7 @@
 #include "ToolMenus.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -588,6 +589,96 @@ bool FMovieGraphCollectionPreviewLifetimeTest::RunTest(const FString& Parameters
 		TestEqual(TEXT("No actors match after the matched actor is deleted"), NumActors, 0);
 		TestEqual(TEXT("The collection keeps previewing (now matching nothing)"), Scene.Subsystem->GetPreviewedCollection(), Collection);
 	}
+
+	return true;
+}
+
+/**
+ * Evaluating a collection doesn't leave references to the evaluated world's actors or components in the collection. A loaded collection (eg, in
+ * an open graph editor) would otherwise keep the world alive, and the editor would fail with a world leak on the next map change.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieGraphCollectionPreviewNoWorldReferencesTest, "VirtualProduction.MovieGraph.CollectionPreview.NoWorldReferences",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMovieGraphCollectionPreviewNoWorldReferencesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MovieGraph::CollectionPreview::Tests;
+
+	FScopedPreviewTestScene Scene;
+	if (!Scene.IsValid())
+	{
+		AddError(TEXT("No editor world or collection preview subsystem."));
+		return false;
+	}
+
+	AStaticMeshActor* ActorA = Scene.SpawnActor(TEXT("A"));
+	AStaticMeshActor* ActorB = Scene.SpawnActor(TEXT("B"));
+
+	const FName ExtraComponentName = *FString::Printf(TEXT("CollectionPreviewTestComponent_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	UStaticMeshComponent* ExtraComponentOnB = NewObject<UStaticMeshComponent>(ActorB, ExtraComponentName, RF_Transient);
+	ExtraComponentOnB->SetupAttachment(ActorB->GetRootComponent());
+	ExtraComponentOnB->RegisterComponent();
+
+	// One condition group matches an actor, another matches only a component, so both the actor and component caches are exercised
+	UMovieGraphConfig* Graph = NewObject<UMovieGraphConfig>(GetTransientPackage(), NAME_None, RF_Transient);
+	UMovieGraphCollectionNode* CollectionNode = Graph->ConstructRuntimeNode<UMovieGraphCollectionNode>();
+	UMovieGraphCollection* Collection = CreateActorNameCollection(Scene.GetLabel(TEXT("A")), CollectionNode->Collection);
+
+	UMovieGraphConditionGroup* ComponentGroup = Collection->AddConditionGroup();
+	UMovieGraphConditionGroupQuery_ComponentName* ComponentNameQuery =
+		Cast<UMovieGraphConditionGroupQuery_ComponentName>(ComponentGroup->AddQuery(UMovieGraphConditionGroupQuery_ComponentName::StaticClass()));
+	ComponentNameQuery->ComponentNames = ExtraComponentName.ToString();
+	ComponentNameQuery->bOnlyMatchComponents = true;
+
+	// Gets the objects in the editor world that the collection, its condition groups, or its queries reference
+	auto GetReferencedWorldObjects = [&Scene, Collection]()
+	{
+		TArray<UObject*> ReferencedObjects;
+		FReferenceFinder ReferenceFinder(ReferencedObjects);
+		ReferenceFinder.FindReferences(Collection);
+		for (UMovieGraphConditionGroup* ConditionGroup : Collection->GetConditionGroups())
+		{
+			ReferenceFinder.FindReferences(ConditionGroup);
+			for (UMovieGraphConditionGroupQueryBase* Query : ConditionGroup->GetQueries())
+			{
+				ReferenceFinder.FindReferences(Query);
+			}
+		}
+
+		TArray<FString> WorldObjectNames;
+		// ReferenceFinder fills ReferencedObjects through the reference it stores
+		for (const UObject* ReferencedObject : ReferencedObjects) //-V1078
+		{
+			if (!ReferencedObject)
+			{
+				continue;
+			}
+
+			// Actors in a streaming level aren't outered to the editor world, so check the world they belong to as well
+			const bool bIsActorOrComponentInWorld = (ReferencedObject->IsA<AActor>() || ReferencedObject->IsA<UActorComponent>())
+				&& (ReferencedObject->GetWorld() == Scene.World);
+			if (bIsActorOrComponentInWorld || (ReferencedObject == Scene.World) || ReferencedObject->IsIn(Scene.World))
+			{
+				WorldObjectNames.Add(ReferencedObject->GetPathName());
+			}
+		}
+
+		return FString::Join(WorldObjectNames, TEXT(", "));
+	};
+
+	Scene.Subsystem->StartPreview(Collection, EMovieGraphCollectionPreviewMode::Isolate);
+	TestEqual(TEXT("The preview matched the actor and the component"), FSubsystemTestAccessor::GetPreviewPrimitiveIds(*Scene.Subsystem).Num(), 2);
+	TestEqual(TEXT("The collection doesn't reference world objects after starting a preview"), GetReferencedWorldObjects(), FString());
+
+	Scene.Subsystem->RefreshPreview();
+	TestEqual(TEXT("The collection doesn't reference world objects after refreshing a preview"), GetReferencedWorldObjects(), FString());
+
+	const FMovieGraphEvaluationResult EvaluationResult = Collection->EvaluateActorsAndComponents(Scene.World);
+	TestTrue(TEXT("The returned result still has the matched actor"), EvaluationResult.MatchingActors.Contains(ActorA));
+	TestTrue(TEXT("The returned result still has the matched component"), EvaluationResult.MatchingComponents.Contains(ExtraComponentOnB));
+	TestEqual(TEXT("The collection doesn't reference world objects after a direct evaluation"), GetReferencedWorldObjects(), FString());
+
+	Scene.Subsystem->StopPreview();
+	TestEqual(TEXT("The collection doesn't reference world objects after stopping a preview"), GetReferencedWorldObjects(), FString());
 
 	return true;
 }

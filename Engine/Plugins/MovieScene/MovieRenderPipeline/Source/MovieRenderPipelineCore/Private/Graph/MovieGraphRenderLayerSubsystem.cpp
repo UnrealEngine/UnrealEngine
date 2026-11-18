@@ -3774,8 +3774,15 @@ FMovieGraphEvaluationResult UMovieGraphConditionGroup::EvaluateActorsAndComponen
 			break;
 		}
 	}
-	
-	return ObjectPtrDecay(EvaluationResult);
+
+	FMovieGraphEvaluationResult Result = EvaluationResult;
+
+	// The persisted results are reflected properties, so any matches left in them would keep the evaluated world alive for as long as this
+	// condition group is loaded (eg, the world would leak on map change). Reset() keeps their allocations for the next evaluation.
+	QueryResult.Reset();
+	EvaluationResult.Reset();
+
+	return Result;
 }
 
 UMovieGraphConditionGroupQueryBase* UMovieGraphConditionGroup::AddQuery(const TSubclassOf<UMovieGraphConditionGroupQueryBase>& InQueryType, const int32 InsertIndex)
