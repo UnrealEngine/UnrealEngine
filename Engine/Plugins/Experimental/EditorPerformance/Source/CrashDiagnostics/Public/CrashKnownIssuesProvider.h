@@ -31,7 +31,10 @@ namespace UE::Editor::CrashDiagnostics
 class ICrashKnownIssuesProvider : public IModularFeature
 {
 public:
-	/** Receives the issues found, or no value if the query failed */
+	/**
+	 * Receives the issues found, or no value if the query failed.
+	 * The issues saved by an earlier query of this provider stay after a failed query, and an empty array removes them
+	 */
 	using FOnQueryComplete = TFunction<void(TOptional<TArray<FEditorCrashKnownIssue>>&& Issues)>;
 
 	static FName GetModularFeatureName()
