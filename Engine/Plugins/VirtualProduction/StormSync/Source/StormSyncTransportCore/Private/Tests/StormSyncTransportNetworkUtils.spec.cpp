@@ -71,8 +71,13 @@ void FStormSyncTransportNetworkUtilsSpec::Define()
 			// Actual test
 			TArray<TSharedPtr<FInternetAddr>> Addresses;
 			ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalAdapterAddresses(Addresses);
+			Addresses.RemoveAll([](const TSharedPtr<FInternetAddr>& Address)
+			{
+				return Address->GetProtocolType() != FNetworkProtocolTypes::IPv4;
+			});
 
 			TArray<FString> AdapterAddresses = FStormSyncTransportNetworkUtils::GetLocalAdapterAddresses();
+			TestEqual(TEXT("should only return IPv4 local adapter addresses"), AdapterAddresses.Num(), Addresses.Num());
 			for (int32 i = 0; i < AdapterAddresses.Num(); ++i)
 			{
 				FString Result = AdapterAddresses[i];

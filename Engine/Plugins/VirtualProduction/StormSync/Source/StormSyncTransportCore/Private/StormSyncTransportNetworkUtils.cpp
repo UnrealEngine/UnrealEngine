@@ -70,10 +70,16 @@ TArray<FString> FStormSyncTransportNetworkUtils::GetLocalAdapterAddresses()
 	TArray<TSharedPtr<FInternetAddr>> Addresses;
 	ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalAdapterAddresses(Addresses);
 
-	Algo::Transform(Addresses, AdapterAddresses, [ServerPort = Endpoint.Port](const TSharedPtr<FInternetAddr>& Address)
-	{
-		return FString::Printf(TEXT("%s:%d"), *Address->ToString(false), ServerPort);
-	});
+	// Remote clients parse these with FIPv4Endpoint, which rejects IPv6 addresses; IPv6 waits on the clients taking FInternetAddr.
+	Algo::TransformIf(Addresses, AdapterAddresses,
+		[](const TSharedPtr<FInternetAddr>& Address)
+		{
+			return Address->GetProtocolType() == FNetworkProtocolTypes::IPv4;
+		},
+		[ServerPort = Endpoint.Port](const TSharedPtr<FInternetAddr>& Address)
+		{
+			return FString::Printf(TEXT("%s:%d"), *Address->ToString(false), ServerPort);
+		});
 	
 	return AdapterAddresses;
 }

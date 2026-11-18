@@ -69,6 +69,12 @@ TArray<TSharedPtr<FString>> SStormSyncIpAddressComboBox::GetLocalNetworkInterfac
 	ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalAdapterAddresses(Addresses);
 	for (const TSharedPtr<FInternetAddr>& Address : Addresses)
 	{
+		// The server endpoint is parsed as IPv4, so an IPv6 entry would disable the TCP listener; IPv6 waits on the endpoints taking FInternetAddr
+		if (Address->GetProtocolType() != FNetworkProtocolTypes::IPv4)
+		{
+			continue;
+		}
+
 		// Add unique, so in case the OS call returns with the local host or default route IP, we don't add it twice
 		LocalNetworkInterfaceCardIPs.AddUnique(MakeShared<FString>(Address->ToString(false)));
 	}
