@@ -2163,6 +2163,16 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 
 	Ar << GetRefSkeleton();
 
+	// The inverse ref pose matrices depend only on the raw ref pose. Calculate them here, on the async loading thread,
+	// to keep the work out of PostLoad, which runs on the game thread. A transaction restores them further down.
+	if (Ar.IsLoading() && !Ar.IsTransacting())
+	{
+		// Clear the old matrices, or a mesh that loads in place with the same bone count keeps stale ones.
+		GetRefBasesInvMatrix().Reset();
+		GetCachedComposedRefPoseMatrices().Reset();
+		CalculateInvRefMatrices();
+	}
+
 #if WITH_EDITORONLY_DATA
 	// Serialize the source model (if we want editor data)
 	if (!StripFlags.IsEditorDataStripped())
@@ -2648,14 +2658,20 @@ void USkeletalMesh::PreSave(FObjectPreSaveContext ObjectSaveContext)
 // Pre-calculate refpose-to-local transforms
 void USkeletalMesh::CalculateInvRefMatrices()
 {
-	const int32 NumRealBones = GetRefSkeleton().GetRawBoneNum();
-	
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMesh::CalculateInvRefMatrices);
+
+	// Get the arrays once. Each accessor call can wait on an async build, so do not call them per bone.
+	const FReferenceSkeleton& LocalRefSkeleton = GetRefSkeleton();
+	const int32 NumRealBones = LocalRefSkeleton.GetRawBoneNum();
+	const TArray<FTransform>& RawRefBonePose = LocalRefSkeleton.GetRawRefBonePose();
+
+	TArray<FMatrix44f>& RefBasesInvMatrices = GetRefBasesInvMatrix();
 	TArray<FMatrix>& ComposedRefPoseMatrices = GetCachedComposedRefPoseMatrices();
 
-	if(GetRefBasesInvMatrix().Num() != NumRealBones)
+	if(RefBasesInvMatrices.Num() != NumRealBones)
 	{
-		GetRefBasesInvMatrix().Empty(NumRealBones);
-		GetRefBasesInvMatrix().AddUninitialized(NumRealBones);
+		RefBasesInvMatrices.Empty(NumRealBones);
+		RefBasesInvMatrices.AddUninitialized(NumRealBones);
 
 		// Reset cached mesh-space ref pose
 		ComposedRefPoseMatrices.Empty(NumRealBones);
@@ -2664,13 +2680,15 @@ void USkeletalMesh::CalculateInvRefMatrices()
 		// Precompute the Mesh.RefBasesInverse.
 		for( int32 b=0; b<NumRealBones; b++)
 		{
-			// Render the default pose.
-			ComposedRefPoseMatrices[b] = GetRefPoseMatrix(b);
+			// Render the default pose. This matches GetRefPoseMatrix.
+			FTransform BoneTransform = RawRefBonePose[b];
+			BoneTransform.NormalizeRotation();
+			ComposedRefPoseMatrices[b] = BoneTransform.ToMatrixWithScale();
 
 			// Construct mesh-space skeletal hierarchy.
 			if( b>0 )
 			{
-				int32 Parent = GetRefSkeleton().GetRawParentIndex(b);
+				const int32 Parent = LocalRefSkeleton.GetRawParentIndex(b);
 				ComposedRefPoseMatrices[b] = ComposedRefPoseMatrices[b] * ComposedRefPoseMatrices[Parent];
 			}
 
@@ -2682,11 +2700,11 @@ void USkeletalMesh::CalculateInvRefMatrices()
 				ZAxis.IsNearlyZero(UE_SMALL_NUMBER))
 			{
 				// this is not allowed, warn them 
-				UE_LOGF(LogSkeletalMesh, Warning, "Reference Pose for asset %ls for joint (%ls) includes NIL matrix. Zero scale isn't allowed on ref pose. ", *GetPathName(), *GetRefSkeleton().GetBoneName(b).ToString());
+				UE_LOGF(LogSkeletalMesh, Warning, "Reference Pose for asset %ls for joint (%ls) includes NIL matrix. Zero scale isn't allowed on ref pose. ", *GetPathName(), *LocalRefSkeleton.GetBoneName(b).ToString());
 			}
 
 			// Precompute inverse so we can use from-refpose-skin vertices.
-			GetRefBasesInvMatrix()[b] = FMatrix44f(ComposedRefPoseMatrices[b].Inverse());
+			RefBasesInvMatrices[b] = FMatrix44f(ComposedRefPoseMatrices[b].Inverse());
 		}
 	}
 }
@@ -4490,6 +4508,7 @@ void USkeletalMesh::FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context
 		UpdateUVChannelData(false);
 	}
 
+	// Serialize normally calculates the matrices already, which makes this call a no-op.
 	CalculateInvRefMatrices();
 
 	// Bounds have been loaded - apply extensions.
