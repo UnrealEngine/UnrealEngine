@@ -1138,11 +1138,11 @@ TEST_CASE("UpdateGraph.InterfaceQuery", "[UAF][UAFAnimNode][unit][MustPass]")
 // ---------------------------------------------------------------------------
 // FUAFAnimGraphUpdateContext scoped type stack
 //
-// PushScoped / PopScoped must run while their owning node is
-// the active node being PreUpdated / PostUpdated, so all the scoped-types
-// behavior is exercised through nodes whose PreUpdate/PostUpdate hooks drive
-// the stack. Observation of Find/ForEach results is captured into lambdas the
-// test installs on the nodes.
+// Most of the scoped-types behavior is exercised through nodes whose
+// PreUpdate/PostUpdate hooks drive the stack. Observation of Find/ForEach
+// results is captured into lambdas the test installs on the nodes.
+// The last tests push and pop while a node builds its child, in its
+// constructor or in its PreUpdate.
 // ---------------------------------------------------------------------------
 
 namespace UE::UAF::UpdateGraphTests
@@ -1278,6 +1278,74 @@ namespace UE::UAF::UpdateGraphTests
 			{
 				PreObserver(Context);
 			}
+		}
+	};
+
+	// A leaf node that records the IScopedTestTypeA it reads in its constructor
+	class FConstructionObserverNode : public FUAFAnimNode
+	{
+	public:
+		FConstructionObserverNode(FUAFAnimGraphUpdateContext& Context, IScopedTestTypeA** OutSeen)
+			: FUAFAnimNode(Context)
+			, PostOp()
+		{
+			InitializeAs<FConstructionObserverNode>(Context);
+			SetPostAnimOp(&PostOp);
+
+			*OutSeen = Context.FindScoped<IScopedTestTypeA>();
+		}
+
+		Tests::FUAFDummyPostAnimOp PostOp;
+	};
+
+	// A node that pushes IScopedTestTypeA only while it builds its child, in its constructor or in its first
+	// PreUpdate. It records what its child reads, and what it reads itself after the pop.
+	class FBuildScopeNodeA : public FUAFAnimNode
+	{
+	public:
+		FBuildScopeNodeA(FUAFAnimGraphUpdateContext& Context, int32 InTag, bool bBuildInConstructor)
+			: FUAFAnimNode(Context)
+			, PostOp()
+		{
+			InitializeAs<FBuildScopeNodeA>(Context);
+			SetPostAnimOp(&PostOp);
+
+			TypeA.Tag = InTag;
+
+			if (bBuildInConstructor)
+			{
+				BuildChild(Context);
+			}
+		}
+
+		Tests::FUAFDummyPostAnimOp PostOp;
+		IScopedTestTypeA TypeA;
+
+		// What our child read in its constructor
+		IScopedTestTypeA* SeenByChild = nullptr;
+
+		// What we read after our pop
+		IScopedTestTypeA* SeenAfterBuild = nullptr;
+
+	protected:
+		virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override
+		{
+			if (!HasChildren())
+			{
+				BuildChild(Context);
+			}
+		}
+
+	private:
+		void BuildChild(FUAFAnimGraphUpdateContext& Context)
+		{
+			{
+				TUAFScopedTypeGuard TypeAGuard(Context, &TypeA);
+				AddChild(MakeAnimNode<FConstructionObserverNode>(Context, &SeenByChild));
+			}
+
+			SeenAfterBuild = Context.FindScoped<IScopedTestTypeA>();
+			PostOp = Tests::FUAFDummyPostAnimOp(GetNumChildren());
 		}
 	};
 }
@@ -1548,6 +1616,174 @@ TEST_CASE("FUAFAnimGraphUpdateContext.ForEachScoped_VisitsAllMatchingFromTopDown
 	// Stop: only the first matching entry is visited
 	REQUIRE(VisitedTagsStop.Num() == 1);
 	CHECK_EQUAL(VisitedTagsStop[0], 2);
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		Root = nullptr;
+	}
+}
+
+TEST_CASE("FUAFAnimGraphUpdateContext.PushAndPopScoped_OutsideTraversal", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+	// The context owner pushes with no active node
+	IScopedTestTypeA TypeA;
+	Context.PushScoped(&TypeA);
+	CHECK_EQUAL(Context.FindScoped<IScopedTestTypeA>(), &TypeA);
+
+	Context.PopScoped(&TypeA);
+	CHECK_EQUAL(Context.FindScoped<IScopedTestTypeA>(), static_cast<IScopedTestTypeA*>(nullptr));
+
+	// The guard pushes for its lifetime, and restores the entry below it
+	IScopedTestTypeA OuterTypeA;
+	Context.PushScoped(&OuterTypeA);
+	{
+		TUAFScopedTypeGuard TypeAGuard(Context, &TypeA);
+		CHECK_EQUAL(Context.FindScoped<IScopedTestTypeA>(), &TypeA);
+	}
+	CHECK_EQUAL(Context.FindScoped<IScopedTestTypeA>(), &OuterTypeA);
+
+	Context.PopScoped(&OuterTypeA);
+	CHECK_EQUAL(Context.FindScoped<IScopedTestTypeA>(), static_cast<IScopedTestTypeA*>(nullptr));
+}
+
+TEST_CASE("FUAFAnimGraphUpdateContext.PushAndPopScoped_DuringConstruction", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	FUAFAnimNodePtr Root;
+
+	// Built outside of the traversal, so the push has no active node
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+		Root = MakeAnimNode<FBuildScopeNodeA>(Context, /*Tag=*/3, /*bBuildInConstructor=*/true);
+	}
+
+	FBuildScopeNodeA* RootRaw = static_cast<FBuildScopeNodeA*>(Root.GetReference());
+
+	// The child reads the scope during its construction, and the scope is gone after the build
+	CHECK_EQUAL(RootRaw->SeenByChild, &RootRaw->TypeA);
+	CHECK_EQUAL(RootRaw->SeenAfterBuild, static_cast<IScopedTestTypeA*>(nullptr));
+
+	// The update traversal still works after a push during construction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+		UpdateGraph(Context, *Root);
+	}
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		Root = nullptr;
+	}
+}
+
+TEST_CASE("FUAFAnimGraphUpdateContext.PushAndPopScoped_DuringConstructionInParentPreUpdate", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	// The outer node pushes Tag=1 in its PreUpdate, then constructs a node that pushes Tag=2 while it builds its
+	// child. The push and the pop of that construction happen on behalf of the outer node, during its PreUpdate.
+	FUAFAnimNodePtr Root;
+	FUAFAnimNodePtr Built;
+	FScopedPushNodeA* OuterRaw = nullptr;
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		Root = MakeAnimNode<FScopedPushNodeA>(Context, /*Tag=*/1);
+		OuterRaw = static_cast<FScopedPushNodeA*>(Root.GetReference());
+
+		OuterRaw->PreObserver = [&Built](FUAFAnimGraphUpdateContext& Ctx)
+		{
+			Built = MakeAnimNode<FBuildScopeNodeA>(Ctx, /*Tag=*/2, /*bBuildInConstructor=*/true);
+		};
+	}
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+		UpdateGraph(Context, *Root);
+	}
+
+	REQUIRE(Built.IsValid());
+	FBuildScopeNodeA* BuiltRaw = static_cast<FBuildScopeNodeA*>(Built.GetReference());
+
+	// The child reads the innermost scope, and the pop restores the scope of the outer node
+	CHECK_EQUAL(BuiltRaw->SeenByChild, &BuiltRaw->TypeA);
+	CHECK_EQUAL(BuiltRaw->SeenAfterBuild, &OuterRaw->TypeA);
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		Built = nullptr;
+		Root = nullptr;
+	}
+}
+
+TEST_CASE("FUAFAnimGraphUpdateContext.PushAndPopScoped_DuringPreUpdate", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	// The outer node pushes Tag=1. Its child pushes Tag=2 and pops it in its own PreUpdate, while it builds its child.
+	FUAFAnimNodePtr Root;
+	FScopedPushNodeA* OuterRaw = nullptr;
+	FBuildScopeNodeA* InnerRaw = nullptr;
+	IScopedTestTypeA* SeenFromOuterPost = nullptr;
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		Root = MakeAnimNode<FScopedPushNodeA>(Context, /*Tag=*/1);
+		FUAFAnimNodePtr Inner = MakeAnimNode<FBuildScopeNodeA>(Context, /*Tag=*/2, /*bBuildInConstructor=*/false);
+
+		OuterRaw = static_cast<FScopedPushNodeA*>(Root.GetReference());
+		InnerRaw = static_cast<FBuildScopeNodeA*>(Inner.GetReference());
+
+		OuterRaw->PostObserver = [&SeenFromOuterPost](FUAFAnimGraphUpdateContext& Ctx)
+		{
+			SeenFromOuterPost = Ctx.FindScoped<IScopedTestTypeA>();
+		};
+
+		OuterRaw->TestAddChild(Inner);
+	}
+
+	CHECK_FALSE(InnerRaw->HasChildren());
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+		UpdateGraph(Context, *Root);
+	}
+
+	REQUIRE(InnerRaw->HasChildren());
+	CHECK_EQUAL(InnerRaw->SeenByChild, &InnerRaw->TypeA);
+	CHECK_EQUAL(InnerRaw->SeenAfterBuild, &OuterRaw->TypeA);
+
+	// The pop in PreUpdate left the entry of the outer node in place
+	CHECK_EQUAL(SeenFromOuterPost, &OuterRaw->TypeA);
 
 	// Graph destruction
 	{
