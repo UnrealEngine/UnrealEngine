@@ -118,7 +118,7 @@ public record LoreMaterializerOptions(
 	/// Whether the executable is given by location (absolute or relative path) rather than as a bare name to be found on PATH.
 	/// </summary>
 	internal static bool IsExplicitLocation(string executable)
-		=> Path.IsPathRooted(executable) || executable.Contains('/') || executable.Contains(Path.DirectorySeparatorChar);
+		=> Path.IsPathRooted(executable) || executable.Contains('/', StringComparison.Ordinal) || executable.Contains(Path.DirectorySeparatorChar, StringComparison.Ordinal);
 
 	/// <summary>
 	/// Gets the directory holding the Lore executable. A bare name is looked up on the given PATH value, as the process start would;
