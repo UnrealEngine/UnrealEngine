@@ -35,6 +35,7 @@ struct FAnimNextGetGraphCompileContext;
 struct FAnimNextProcessGraphCompileContext;
 
 enum class EUAFVariableScope : uint8;
+enum class EAnimNextRigVMAssetState : uint8;
 
 namespace UE::UAF::UncookedOnly
 {
@@ -313,6 +314,61 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
 	static UAFUNCOOKEDONLY_API bool RenameVariable(UUAFRigVMAsset* InAsset, FName InVariableName, FName InNewName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+
+	/** Returns the default RigVM graph of an UAF asset. */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API URigVMGraph* GetDefaultModel(UUAFRigVMAsset* InAsset);
+
+	/** Returns every RigVM graph of an UAF asset, including its event graphs, functions and the graphs nested in them. */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API TArray<URigVMGraph*> GetAllModels(UUAFRigVMAsset* InAsset);
+
+	/** Returns the library holding an UAF asset's functions, or null if it has none yet. */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API URigVMFunctionLibrary* GetLocalFunctionLibrary(UUAFRigVMAsset* InAsset);
+
+	/** Returns the library holding an UAF asset's functions, and creates it if it has none yet. */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API URigVMFunctionLibrary* GetOrCreateLocalFunctionLibrary(UUAFRigVMAsset* InAsset, bool bSetupUndoRedo = true);
+
+	/** Returns the controller that edits one of an UAF asset's RigVM graphs, or its default graph when none is given. */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API URigVMController* GetController(UUAFRigVMAsset* InAsset, const URigVMGraph* InGraph = nullptr);
+
+	/**
+	 * Returns the controller that edits the RigVM graph with the given name, such as a function's graph, of an UAF asset.
+	 * Event and animation graphs have generated graph names, so use get_controller_by_entry_name for them.
+	 * Uses the default graph when the name is empty, and returns null when no graph matches.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API URigVMController* GetControllerByName(UUAFRigVMAsset* InAsset, const FString InGraphName = TEXT(""));
+
+	/**
+	 * Returns the controller that edits the RigVM graph of an UAF asset's event graph or animation graph entry.
+	 * Returns null when no entry has the name or the entry has no graph.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API URigVMController* GetControllerByEntryName(UUAFRigVMAsset* InAsset, const FName InEntryName);
+
+	/**
+	 * Returns the controller that edits one of an UAF asset's RigVM graphs, and creates it if it does not exist yet.
+	 * Uses the default graph when none is given.
+	 * Reports an error and returns null when the graph belongs to another asset.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Graphs", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API URigVMController* GetOrCreateController(UUAFRigVMAsset* InAsset, URigVMGraph* InGraph = nullptr);
+
+	/**
+	 * Compiles an UAF asset and updates its compilation state.
+	 * Inside an open compilation scope or interaction bracket, the compile waits until the outermost one closes.
+	 * get_compilation_state gives the result.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Compilation", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API void RecompileVM(UUAFRigVMAsset* InAsset);
+
+	/** Returns the result of an UAF asset's last compile. */
+	UFUNCTION(BlueprintPure, Category = "UAF|Compilation", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API EAnimNextRigVMAssetState GetCompilationState(const UUAFRigVMAsset* InAsset);
 
 	/**
 	 * Creates an UAF asset with its factory, as the content browser's New Asset menu does:

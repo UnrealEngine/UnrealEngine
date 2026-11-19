@@ -174,7 +174,7 @@ namespace UE::UAF::Tests::EventParameters
 			return false;
 		}
 
-		UUAFTestBlueprintLibrary::RecompileVM(System);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
 
 		OutSystem.System = System;
 		return true;

@@ -191,7 +191,7 @@ TEST_CLASS(FUAFTransformNodeTests, "Animation.UAF.System")
 		}
 
 		Host->RecompileVM();
-		const EAnimNextRigVMAssetState State = UUAFTestBlueprintLibrary::GetCompilationState(System);
+		const EAnimNextRigVMAssetState State = UUAFRigVMAssetLibrary::GetCompilationState(System);
 		if (State != EAnimNextRigVMAssetState::CompiledWithSuccess)
 		{
 			AddError(FString::Printf(TEXT("System compiled with state %d"), static_cast<int32>(State)));
@@ -339,6 +339,19 @@ TEST_CLASS(FUAFTransformNodeTests, "Animation.UAF.System")
 		RunEvent(FRigUnit_AnimNextPostPhysicsEvent::DefaultEventName);
 		ASSERT_THAT(IsTrue(TransformsNearlyEqual(ReadVariable(PostPhysicsMeshVariableName), MeshOffset * TestTransformB)));
 		ASSERT_THAT(IsTrue(TransformsNearlyEqual(ReadVariable(MeshVariableName), MeshOffset * TestTransformA)));
+	}
+
+	// User defined events run outside the tick functions and still see the latest transform
+	TEST_METHOD(UserEventSeesLatestTransform)
+	{
+		using namespace TransformNodeTests;
+		ASSERT_THAT(IsTrue(CreateSystem()));
+		ASSERT_THAT(IsTrue(SpawnActorWithSystem(TestTransformA)));
+		RunFrame();
+
+		Actor->SetActorTransform(TestTransformB);
+		ASSERT_THAT(IsTrue(Component->SystemReference.RunEventByName_ThreadUnsafe(UserEventName, 0.1f)));
+		ASSERT_THAT(IsTrue(TransformsNearlyEqual(ReadVariable(UserEventMeshVariableName), MeshOffset * TestTransformB)));
 	}
 
 	// Control Rig reads world space from this data source

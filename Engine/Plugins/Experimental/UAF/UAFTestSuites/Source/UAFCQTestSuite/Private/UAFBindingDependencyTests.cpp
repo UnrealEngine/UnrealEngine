@@ -366,12 +366,12 @@ TEST_CLASS(FUAFBindingDependencyTests, "Animation.UAF.System")
 		}
 		AddBindingNode(Data);
 		Host->RecompileVM();
-		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithWarnings, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithWarnings, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 		ASSERT_THAT(IsFalse(UncookedOnly::FUtils::HasSharedVariableDependency(System, Provider)));
 		ASSERT_THAT(IsFalse(System->GetReferencedVariableAssets().Contains(Provider)));
 		ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(System, Provider)));
 		Host->RecompileVM();
-		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 		ASSERT_THAT(IsTrue(System->GetReferencedVariableAssets().Contains(Provider)));
 	}
 
@@ -410,7 +410,7 @@ TEST_CLASS(FUAFBindingDependencyTests, "Animation.UAF.System")
 			Data.WriteValue.SetBinding(WriteBinding(TEXT("OutputValue")));
 			AddBindingNode(Data);
 			CastChecked<IRigVMClientHost>(UncookedOnly::FUtils::GetEditorData(System))->RecompileVM();
-			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithWarnings, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithWarnings, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 		});
 	}
 
@@ -424,7 +424,7 @@ TEST_CLASS(FUAFBindingDependencyTests, "Animation.UAF.System")
 			Data.ReadValue.SetBinding(ReadBinding(TEXT("PrivateValue")));
 			AddBindingNode(Data);
 			CastChecked<IRigVMClientHost>(UncookedOnly::FUtils::GetEditorData(System))->RecompileVM();
-			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithWarnings, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithWarnings, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 		});
 	}
 };

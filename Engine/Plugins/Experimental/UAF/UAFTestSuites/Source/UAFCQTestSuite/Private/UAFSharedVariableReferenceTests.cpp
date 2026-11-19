@@ -203,7 +203,7 @@ TEST_CLASS(FSharedVariableReferenceTests, "Animation.UAF.Functional")
 				return nullptr;
 			}
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(SharedVariables);
+		UUAFRigVMAssetLibrary::RecompileVM(SharedVariables);
 		return SharedVariables;
 	}
 
@@ -218,7 +218,7 @@ TEST_CLASS(FSharedVariableReferenceTests, "Animation.UAF.Functional")
 		{
 			return nullptr;
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(System);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
 		return System;
 	}
 
@@ -247,8 +247,8 @@ TEST_CLASS(FSharedVariableReferenceTests, "Animation.UAF.Functional")
 		ASSERT_THAT(AreEqual(0, CountVariableNodes(System, TEXT("RefPose")), TEXT("Get RefPose node is deleted with the reference")));
 		ASSERT_THAT(AreEqual(1, CountVariableNodes(System, TEXT("isMoving")), TEXT("Nodes of the System's own variables stay")));
 
-		UUAFTestBlueprintLibrary::RecompileVM(System);
-		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 	}
 
 	// QMetry Test Case:  UE-TC-21568
@@ -270,14 +270,14 @@ TEST_CLASS(FSharedVariableReferenceTests, "Animation.UAF.Functional")
 		ASSERT_THAT(IsNotNull(SharedEditorData->AddSharedVariablesStruct(InputStruct)));
 		ASSERT_THAT(IsNotNull(SharedEditorData->FindEntry(InternalStruct->GetFName()), TEXT("First native shared reference is listed")));
 		ASSERT_THAT(IsNotNull(SharedEditorData->FindEntry(InputStruct->GetFName()), TEXT("Second native shared reference is listed")));
-		UUAFTestBlueprintLibrary::RecompileVM(SharedVariables);
-		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(SharedVariables)));
+		UUAFRigVMAssetLibrary::RecompileVM(SharedVariables);
+		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFRigVMAssetLibrary::GetCompilationState(SharedVariables)));
 
 		UUAFSystem* System = CreateOpenSystem(TEXT("SYS_ImportNativeHolder"));
 		ASSERT_THAT(IsNotNull(System));
 		ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(System, SharedVariables)));
-		UUAFTestBlueprintLibrary::RecompileVM(System);
-		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 
 		ASSERT_THAT(IsTrue(IsVisibleFrom(System, InternalName, InternalStruct), TEXT("The System sees the first native variable through the asset")));
 		ASSERT_THAT(IsTrue(IsVisibleFrom(System, InputName, InputStruct), TEXT("The System sees the second native variable through the asset")));
@@ -294,12 +294,12 @@ TEST_CLASS(FSharedVariableReferenceTests, "Animation.UAF.Functional")
 		UUAFSystem* InnerSystem = CreateBoilerPlateSystem(TEXT("SYS_NestedInner"), BoilerPlate);
 		ASSERT_THAT(IsNotNull(InnerSystem));
 		ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddVariable(InnerSystem, FAnimNextParamType::GetType<float>(), TEXT("NewVariable"), TEXT("0.0"))));
-		UUAFTestBlueprintLibrary::RecompileVM(InnerSystem);
+		UUAFRigVMAssetLibrary::RecompileVM(InnerSystem);
 
 		UUAFSystem* OuterSystem = CreateOpenSystem(TEXT("SYS_NestedOuter"));
 		ASSERT_THAT(IsNotNull(OuterSystem));
 		ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(OuterSystem, InnerSystem), TEXT("A System can reference another System")));
-		UUAFTestBlueprintLibrary::RecompileVM(OuterSystem);
+		UUAFRigVMAssetLibrary::RecompileVM(OuterSystem);
 		ASSERT_THAT(IsTrue(IsVisibleFrom(OuterSystem, TEXT("RefPose"), BoilerPlate), TEXT("The inner System's shared variables are visible two levels up")));
 		ASSERT_THAT(IsTrue(IsVisibleFrom(OuterSystem, TEXT("NewVariable"), InnerSystem), TEXT("The inner System's own variables are visible")));
 
@@ -317,8 +317,8 @@ TEST_CLASS(FSharedVariableReferenceTests, "Animation.UAF.Functional")
 		ASSERT_THAT(IsTrue(PlaceVariableNode(OuterSystem, OuterSystem, LocalName, EAccessor::Set, 750.0f)));
 		ASSERT_THAT(AreEqual(2, CountVariableNodes(OuterSystem, LocalName), TEXT("The asset's own variables can be placed next to nested ones")));
 
-		UUAFTestBlueprintLibrary::RecompileVM(OuterSystem);
-		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(OuterSystem)));
+		UUAFRigVMAssetLibrary::RecompileVM(OuterSystem);
+		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFRigVMAssetLibrary::GetCompilationState(OuterSystem)));
 	}
 
 	// QMetry Test Case:  UE-TC-21574
@@ -354,9 +354,9 @@ TEST_CLASS(FSharedVariableReferenceTests, "Animation.UAF.Functional")
 		ASSERT_THAT(IsTrue(SetCategoryFromDetails(System, LocalName, TEXT("Foo"))));
 		ASSERT_THAT(AreEqual(FString(TEXT("Foo")), GetCategory(System, LocalName), TEXT("NewVariable can be put back into the existing Foo category")));
 
-		UUAFTestBlueprintLibrary::RecompileVM(BoilerPlate);
-		UUAFTestBlueprintLibrary::RecompileVM(System);
-		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+		UUAFRigVMAssetLibrary::RecompileVM(BoilerPlate);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 	}
 
 	// QMetry Test Case:  UE-TC-21578
@@ -376,7 +376,7 @@ TEST_CLASS(FSharedVariableReferenceTests, "Animation.UAF.Functional")
 		ASSERT_THAT(IsNotNull(StateTree));
 		CreatedAssets.Add(StateTree);
 		ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(StateTree, System), TEXT("A UAF State Tree can reference a UAF System")));
-		UUAFTestBlueprintLibrary::RecompileVM(StateTree);
+		UUAFRigVMAssetLibrary::RecompileVM(StateTree);
 		ASSERT_THAT(IsTrue(IsVisibleFrom(StateTree, TEXT("isMoving"), System)));
 		ASSERT_THAT(IsTrue(IsVisibleFrom(StateTree, TEXT("RefPose"), BoilerPlate), TEXT("The System's own shared reference is visible to the State Tree")));
 
@@ -395,8 +395,8 @@ TEST_CLASS(FSharedVariableReferenceTests, "Animation.UAF.Functional")
 		ASSERT_THAT(IsFalse(IsVisibleFrom(StateTree, SecondName, System), TEXT("Deleting it removes it from the State Tree")));
 		ASSERT_THAT(IsTrue(IsVisibleFrom(StateTree, FirstName, System), TEXT("The other added variable stays visible")));
 
-		UUAFTestBlueprintLibrary::RecompileVM(StateTree);
-		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(StateTree)));
+		UUAFRigVMAssetLibrary::RecompileVM(StateTree);
+		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFRigVMAssetLibrary::GetCompilationState(StateTree)));
 	}
 };
 

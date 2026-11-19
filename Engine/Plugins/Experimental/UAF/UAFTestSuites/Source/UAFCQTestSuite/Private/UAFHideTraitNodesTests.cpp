@@ -64,7 +64,7 @@ TEST_CLASS(FHideTraitNodesTests, "Animation.UAF.Functional.HideTraitNodes")
 
 	static URigVMController* GetDefaultController(UUAFRigVMAsset* InAsset)
 	{
-		return UUAFTestBlueprintLibrary::GetOrCreateController(InAsset, UUAFTestBlueprintLibrary::GetDefaultModel(InAsset));
+		return UUAFRigVMAssetLibrary::GetOrCreateController(InAsset, UUAFRigVMAssetLibrary::GetDefaultModel(InAsset));
 	}
 
 	static URigVMUnitNode* AddUnitNode(URigVMController* InController, UScriptStruct* InStruct)
@@ -151,12 +151,12 @@ TEST_CLASS(FHideTraitNodesTests, "Animation.UAF.Functional.HideTraitNodes")
 			ASSERT_THAT(IsNotNull(RunGraphNode));
 			RunGraphNodeName = RunGraphNode->GetFName();
 
-			UUAFTestBlueprintLibrary::RecompileVM(System);
-			StateWhileAllowed = UUAFTestBlueprintLibrary::GetCompilationState(System);
+			UUAFRigVMAssetLibrary::RecompileVM(System);
+			StateWhileAllowed = UUAFRigVMAssetLibrary::GetCompilationState(System);
 		}
 
-		UUAFTestBlueprintLibrary::RecompileVM(System);
-		ASSERT_THAT(AreEqual(int32(StateWhileAllowed), int32(UUAFTestBlueprintLibrary::GetCompilationState(System))));
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		ASSERT_THAT(AreEqual(int32(StateWhileAllowed), int32(UUAFRigVMAssetLibrary::GetCompilationState(System))));
 		ASSERT_THAT(IsNotNull(Controller->GetGraph()->FindNodeByName(RunGraphNodeName)));
 	}
 

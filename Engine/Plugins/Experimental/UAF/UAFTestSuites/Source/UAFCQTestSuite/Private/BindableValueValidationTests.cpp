@@ -41,7 +41,7 @@ UUAFSystem* CreateAssetWithParameterlessFunction(const FString& InFunctionName, 
 		TEXT("ReturnValue"), InReturnCPPType, NAME_None, InDefaultValue);
 
 	UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Asset, FName(InFunctionName));
-	UUAFTestBlueprintLibrary::RecompileVM(Asset);
+	UUAFRigVMAssetLibrary::RecompileVM(Asset);
 
 	return Asset;
 }
@@ -216,7 +216,7 @@ TEST_CLASS(FBindableValueValidationTests, "Animation.UAF.Functional")
 				UAFTestsUtilities::AddPin(OwningAsset, FuncNode, ERigVMPinDirection::Output,
 					TEXT("ReturnValue"), TEXT("float"), NAME_None, TEXT("13.5"));
 				UUAFTestBlueprintLibrary::MarkFunctionAsPrivate(OwningAsset, TEXT("GetPrivateFloat"));
-				UUAFTestBlueprintLibrary::RecompileVM(OwningAsset);
+				UUAFRigVMAssetLibrary::RecompileVM(OwningAsset);
 
 				// A separate asset stands in for the consumer referencing the private function.
 				UUAFSystem* UsingAsset = CreateEmptySystemAsset();
@@ -301,7 +301,7 @@ TEST_CLASS(FBindableValueValidationTests, "Animation.UAF.Functional")
 			{
 				UUAFSystem* Asset = CreateEmptySystemAsset();
 				UAFTestsUtilities::AddVariable(Asset, FAnimNextParamType::GetType<FVector>(), TEXT("VectorVar"));
-				UUAFTestBlueprintLibrary::RecompileVM(Asset);
+				UUAFRigVMAssetLibrary::RecompileVM(Asset);
 
 				FUAFOutputPropertyBinding Binding;
 				Binding.TargetType = EUAFBindingTargetType::Variable;

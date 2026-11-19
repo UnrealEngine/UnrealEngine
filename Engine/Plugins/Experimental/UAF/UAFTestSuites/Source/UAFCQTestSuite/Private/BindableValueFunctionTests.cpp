@@ -123,7 +123,7 @@ UUAFSystem* CreateAssetWithParameterlessFunction(
 
 	// Recompile — now the function is public, BuildFunctionWrapperEvents will create
 	// wrapper events with external variables, populating FunctionData on the asset.
-	UUAFTestBlueprintLibrary::RecompileVM(Asset);
+	UUAFRigVMAssetLibrary::RecompileVM(Asset);
 
 	return Asset;
 }
@@ -171,14 +171,14 @@ UUAFSystem* CreateAssetWithMeetsLODFunction()
 	UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Output,
 		TEXT("ReturnValue"), TEXT("bool"), NAME_None, TEXT("true"));
 
-	URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
+	URigVMController* Controller = UUAFRigVMAssetLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
 	URigVMUnitNode* Compare = Controller->AddUnitNode(FRigVMFunction_MathIntGreater::StaticStruct());
 	Controller->AddLink(FunctionNode->GetEntryNode()->FindPin(TEXT("LODThreshold")), Compare->FindPin(TEXT("A")));
 	Controller->SetPinDefaultValue(Compare->FindPin(TEXT("B"))->GetPinPath(), TEXT("4"));
 	Controller->AddLink(Compare->FindPin(TEXT("Result")), FunctionNode->GetReturnNode()->FindPin(TEXT("ReturnValue")));
 
 	UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Asset, TEXT("MeetsLOD"));
-	UUAFTestBlueprintLibrary::RecompileVM(Asset);
+	UUAFRigVMAssetLibrary::RecompileVM(Asset);
 	return Asset;
 }
 
@@ -194,11 +194,11 @@ UUAFSystem* CreateAssetWithIdentityFunction(const FString& InCPPType, const FStr
 	UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Output,
 		TEXT("ReturnValue"), InCPPType, TypePath, InDefaultValue);
 
-	URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
+	URigVMController* Controller = UUAFRigVMAssetLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
 	Controller->AddLink(FunctionNode->GetEntryNode()->FindPin(TEXT("Input")), FunctionNode->GetReturnNode()->FindPin(TEXT("ReturnValue")));
 
 	UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Asset, TEXT("Identity"));
-	UUAFTestBlueprintLibrary::RecompileVM(Asset);
+	UUAFRigVMAssetLibrary::RecompileVM(Asset);
 	return Asset;
 }
 
@@ -219,11 +219,11 @@ UUAFSystem* CreateAssetWithTwoInputFunction()
 	UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Input,
 		TEXT("Second"), TEXT("int32"), NAME_None, TEXT("5"));
 
-	URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
+	URigVMController* Controller = UUAFRigVMAssetLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
 	Controller->AddLink(FunctionNode->GetEntryNode()->FindPin(TEXT("Second")), FunctionNode->GetReturnNode()->FindPin(TEXT("ReturnValue")));
 
 	UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Asset, TEXT("GetInput"));
-	UUAFTestBlueprintLibrary::RecompileVM(Asset);
+	UUAFRigVMAssetLibrary::RecompileVM(Asset);
 	return Asset;
 }
 
@@ -241,7 +241,7 @@ UUAFSystem* CreateAssetWithStoreInputFunction()
 	UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Input,
 		TEXT("Input"), TEXT("int32"), NAME_None, TEXT("3"));
 
-	URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
+	URigVMController* Controller = UUAFRigVMAssetLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
 	URigVMVariableNode* SetStored = Controller->AddVariableNode(TEXT("Stored"), TEXT("int32"), nullptr, /*bIsGetter=*/ false, FString(), FVector2D::ZeroVector, FString(), /*bSetupUndoRedo=*/ false);
 	const FString ExecuteContextName = FRigVMStruct::ExecuteContextName.ToString();
 	URigVMPin* EntryExecute = FunctionNode->GetEntryNode()->FindPin(ExecuteContextName);
@@ -256,7 +256,7 @@ UUAFSystem* CreateAssetWithStoreInputFunction()
 	Controller->AddLink(FunctionNode->GetEntryNode()->FindPin(TEXT("Input")), SetStored->FindPin(TEXT("Value")));
 
 	UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Asset, TEXT("StoreInput"));
-	UUAFTestBlueprintLibrary::RecompileVM(Asset);
+	UUAFRigVMAssetLibrary::RecompileVM(Asset);
 	return Asset;
 }
 
@@ -272,7 +272,7 @@ UUAFSystem* CreateAssetWithTwoOutputFunction()
 		TEXT("Second"), TEXT("int32"), NAME_None, TEXT("2"));
 
 	UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Asset, TEXT("GetPair"));
-	UUAFTestBlueprintLibrary::RecompileVM(Asset);
+	UUAFRigVMAssetLibrary::RecompileVM(Asset);
 	return Asset;
 }
 
@@ -359,7 +359,7 @@ UUAFSystem* CreateAssetWithBitfieldBoolVariable()
 {
 	UUAFSystem* Asset = CreateEmptySystemAsset();
 	UAFTestsUtilities::AddVariable(Asset, FAnimNextParamType::GetType<FUAFBitfieldBoolTestStruct>(), BitfieldBoolVariableName.ToString());
-	UUAFTestBlueprintLibrary::RecompileVM(Asset);
+	UUAFRigVMAssetLibrary::RecompileVM(Asset);
 	return Asset;
 }
 
@@ -410,7 +410,7 @@ UUAFSystem* CreateAssetWithVariable(const FAnimNextParamType& InType, FName InNa
 {
 	UUAFSystem* Asset = CreateEmptySystemAsset();
 	UAFTestsUtilities::AddVariable(Asset, InType, InName.ToString());
-	UUAFTestBlueprintLibrary::RecompileVM(Asset);
+	UUAFRigVMAssetLibrary::RecompileVM(Asset);
 	return Asset;
 }
 
@@ -1010,14 +1010,14 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 				GET_MEMBER_NAME_STRING_CHECKED(FUAFTestNativeInputSharedVariables, NativeInput), FAnimNextParamType::GetType<float>(),
 				FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get, FromPins, FVector2f::ZeroVector));
 			ASSERT_THAT(IsNotNull(GetterEdNode));
-			URigVMController* ReadController = UUAFTestBlueprintLibrary::GetController(Callee, ReadNode->GetContainedGraph());
+			URigVMController* ReadController = UUAFRigVMAssetLibrary::GetController(Callee, ReadNode->GetContainedGraph());
 			ASSERT_THAT(IsTrue(ReadController->AddLink(GetterEdNode->GetModelNode()->FindPin(TEXT("Value")), ReadNode->GetReturnNode()->FindPin(TEXT("ReturnValue")))));
 			UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Callee, TEXT("GetNativeInput"));
-			UUAFTestBlueprintLibrary::RecompileVM(Callee);
+			UUAFRigVMAssetLibrary::RecompileVM(Callee);
 
 			UUAFSystem* Caller = CreateEmptySystemAsset();
 			ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(Caller, Callee)));
-			UUAFTestBlueprintLibrary::RecompileVM(Caller);
+			UUAFRigVMAssetLibrary::RecompileVM(Caller);
 
 			FUAFAssetInstance Instance;
 			FFixture::InitInstanceFromAsset(Instance, Caller);
@@ -1072,7 +1072,7 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 			UAFTestsUtilities::AddPin(Asset, ThresholdNode, ERigVMPinDirection::Output,
 				TEXT("ReturnValue"), TEXT("int32"), NAME_None, TEXT("5"));
 			UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Asset, TEXT("GetThreshold"));
-			UUAFTestBlueprintLibrary::RecompileVM(Asset);
+			UUAFRigVMAssetLibrary::RecompileVM(Asset);
 
 			FUAFAssetInstance Instance;
 			FFixture::InitInstanceFromAsset(Instance, Asset);
@@ -1168,7 +1168,7 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 			UUAFSystem* Asset = CreateAssetWithIdentityFunction(TEXT("int32"), TEXT("0"));
 			ASSERT_THAT(IsNotNull(Asset));
 			UAFTestsUtilities::AddVariable(Asset, FAnimNextParamType::GetType<int32>(), TEXT("CallerValue"));
-			UUAFTestBlueprintLibrary::RecompileVM(Asset);
+			UUAFRigVMAssetLibrary::RecompileVM(Asset);
 
 			FUAFAssetInstance Instance;
 			FFixture::InitInstanceFromAsset(Instance, Asset);
@@ -1992,7 +1992,7 @@ TEST_CLASS(FFunctionArgumentValidationTests, "Animation.UAF.Functional")
 			ASSERT_THAT(IsNotNull(Asset));
 			URigVMLibraryNode* FunctionNode = ResolveHeaderByName("GetInput", Asset).LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true);
 			ASSERT_THAT(IsNotNull(FunctionNode));
-			URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
+			URigVMController* Controller = UUAFRigVMAssetLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
 			ASSERT_THAT(IsNotNull(Controller));
 
 			FBindableInt32 Nested(11);
@@ -2000,7 +2000,7 @@ TEST_CLASS(FFunctionArgumentValidationTests, "Animation.UAF.Functional")
 			FUAFPropertyBinding Binding = MakeFunctionBinding("GetInput", Asset, { MakeArgument("First", FBindableInt32(7)), MakeArgument("Second", Nested) });
 
 			ASSERT_THAT(IsTrue(Controller->SetExposedPinIndex("Second", FunctionNode->FindPin(TEXT("First"))->GetPinIndex())));
-			UUAFTestBlueprintLibrary::RecompileVM(Asset);
+			UUAFRigVMAssetLibrary::RecompileVM(Asset);
 			ASSERT_THAT(IsTrue(FValidation::AreFunctionArgumentsValid(ResolveHeaderByName("GetInput", Asset), Binding.FunctionCall.GetArguments())));
 
 			FUAFAssetInstance Instance;
@@ -2030,13 +2030,13 @@ TEST_CLASS(FFunctionArgumentValidationTests, "Animation.UAF.Functional")
 			ASSERT_THAT(IsNotNull(Asset));
 			URigVMLibraryNode* FunctionNode = ResolveHeaderByName("GetInput", Asset).LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true);
 			ASSERT_THAT(IsNotNull(FunctionNode));
-			URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
+			URigVMController* Controller = UUAFRigVMAssetLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
 			ASSERT_THAT(IsNotNull(Controller));
 
 			FUAFPropertyBinding Binding = MakeFunctionBinding("GetInput", Asset, { MakeArgument("First", FBindableInt32(7)), MakeArgument("Second", FBindableInt32(11)) });
 
 			ASSERT_THAT(IsTrue(Controller->RenameExposedPin("Second", "Renamed")));
-			UUAFTestBlueprintLibrary::RecompileVM(Asset);
+			UUAFRigVMAssetLibrary::RecompileVM(Asset);
 			ASSERT_THAT(IsTrue(FValidation::ValidatePropertyBinding(Binding, FAnimNextParamType::GetType<int32>(), Asset) == EValidation::FunctionArgumentsInvalid));
 
 			ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(Binding.FunctionCall)));
@@ -2086,7 +2086,7 @@ TEST_CLASS(FFunctionArgumentValidationTests, "Animation.UAF.Functional")
 			ASSERT_THAT(IsNotNull(Asset));
 			URigVMLibraryNode* FunctionNode = ResolveHeaderByName("Identity", Asset).LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true);
 			ASSERT_THAT(IsNotNull(FunctionNode));
-			URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
+			URigVMController* Controller = UUAFRigVMAssetLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
 			ASSERT_THAT(IsNotNull(Controller));
 
 			FUAFFunctionCall Call = MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", FBindableInt32(7)) }).FunctionCall;
@@ -2096,7 +2096,7 @@ TEST_CLASS(FFunctionArgumentValidationTests, "Animation.UAF.Functional")
 			ASSERT_THAT(IsTrue(Controller->BreakAllLinks(FunctionNode->GetEntryNode()->FindPin(TEXT("Input"))->GetPinPath(), /*bAsInput*/ false)));
 			bool bSetupUndoRedo = false;
 			ASSERT_THAT(IsTrue(Controller->ChangeExposedPinType("Input", TEXT("float"), NAME_None, bSetupUndoRedo)));
-			UUAFTestBlueprintLibrary::RecompileVM(Asset);
+			UUAFRigVMAssetLibrary::RecompileVM(Asset);
 			ASSERT_THAT(IsTrue(FValidation::ValidateFunctionCall(Call, Asset) == EValidation::FunctionArgumentsInvalid));
 
 			ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(Call)));
@@ -2117,7 +2117,7 @@ TEST_CLASS(FFunctionArgumentValidationTests, "Animation.UAF.Functional")
 			URigVMLibraryNode* FunctionNode = ResolveHeaderByName("GetBool", Asset).LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true);
 			ASSERT_THAT(IsNotNull(FunctionNode));
 			UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Input, TEXT("NewInput"), TEXT("int32"), NAME_None, TEXT("3"));
-			UUAFTestBlueprintLibrary::RecompileVM(Asset);
+			UUAFRigVMAssetLibrary::RecompileVM(Asset);
 			ASSERT_THAT(IsTrue(FValidation::ValidatePropertyBinding(Binding, FAnimNextParamType::GetType<bool>(), Asset) == EValidation::FunctionArgumentsInvalid));
 
 			ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(Binding.FunctionCall)));

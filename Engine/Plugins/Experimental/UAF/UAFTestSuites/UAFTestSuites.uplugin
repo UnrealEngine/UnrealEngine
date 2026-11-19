@@ -71,8 +71,13 @@
 			"Enabled": true
 		},
 		{
-			"Name": "PythonAutomationTest",
+			"Name": "PythonScriptPlugin",
 			"Enabled": true
+		},
+		{
+			"Name": "PythonAutomationTest",
+			"Enabled": true,
+			"Optional": true
 		},
 		{
 			"Name": "UAFChooser",
