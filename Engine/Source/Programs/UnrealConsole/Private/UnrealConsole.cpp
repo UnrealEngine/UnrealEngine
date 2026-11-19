@@ -9,6 +9,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "HAL/PlatformStackWalk.h"
 #include "Misc/CommandLine.h"
+#include "Misc/OutputDeviceError.h"
 #include "Modules/ModuleManager.h"
 #include "IUnrealConsoleRuntimeModule.h"
 
@@ -40,6 +41,12 @@ static LONG WINAPI UnrealConsoleCrashHandler(EXCEPTION_POINTERS* ExceptionInfo)
 		ExceptionInfo->ExceptionRecord->ExceptionAddress,
 		StackTrace);
 	fflush(stderr);
+	// As the engine's guarded main does: runs the system-error and shutdown-after-error hooks (a daemon's marker
+	// file is removed through them) and flushes the log
+	if (GError)
+	{
+		GError->HandleError();
+	}
 	TerminateProcess(GetCurrentProcess(), 3);
 	return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -89,5 +96,15 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// bring-up itself (nothing initialized yet), unlike the editor fast-boot which runs it before handoff.
 	IUnrealConsoleRuntimeModule& Runtime =
 		FModuleManager::LoadModuleChecked<IUnrealConsoleRuntimeModule>(TEXT("UnrealConsoleRuntime"));
-	return Runtime.RunConsole(CmdLine, UE::UnrealConsole::EUnrealConsoleBootMode::Standalone);
+
+#if PLATFORM_WINDOWS
+	// A failed check() raises an exception for the crash handler above only while the run is guarded; unguarded, it
+	// logs the message and exits with no callstack
+	GIsGuarded = 1;
+#endif
+	const int32 Result = Runtime.RunConsole(CmdLine, UE::UnrealConsole::EUnrealConsoleBootMode::Standalone);
+#if PLATFORM_WINDOWS
+	GIsGuarded = 0;
+#endif
+	return Result;
 }
