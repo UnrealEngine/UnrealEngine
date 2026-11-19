@@ -1662,6 +1662,14 @@ void FStreamingManager::ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TCo
 			}
 #endif
 
+			// Wait for the root pages of the resource. A group spanning root and streaming pages is only installed when its last
+			// streaming page is, and installing the root pages later doesn't revisit it. That page doesn't always depend on a root page
+			// (e.g. groups without parents). Root pages are installed together, so checking the first one is enough.
+			if (RootPageInfo->ClasState != EClasState::Installed)
+			{
+				continue;
+			}
+
 			if (!ArePageDependenciesCommitted(Resources, ResidentPage.Key.PageIndex, VirtualPageRangeStart, true))
 			{
 				continue;
