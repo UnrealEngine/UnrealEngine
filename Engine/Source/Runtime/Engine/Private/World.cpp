@@ -8569,6 +8569,20 @@ void FSeamlessTravelHandler::CancelTravel()
 	}
 }
 
+void FSeamlessTravelHandler::CancelTravelForTeardown()
+{
+	// With no transition map configured, StartTravel creates the transition world itself. That world is already
+	// initialized, so it has to be cleaned up before it can be collected. CleanupWorld is enough: the world has no
+	// streaming levels to flush. Clean it up while the handler still holds and roots it; CancelTravel then releases it.
+	if (LoadedPackage == nullptr && LoadedWorld != nullptr && LoadedWorld->IsInitialized())
+	{
+		LoadedWorld->BeginTearingDown();
+		LoadedWorld->CleanupWorld();
+	}
+
+	CancelTravel();
+}
+
 void FSeamlessTravelHandler::SetPauseAtMidpoint(bool bNowPaused)
 {
 	if (!bTransitionInProgress)
