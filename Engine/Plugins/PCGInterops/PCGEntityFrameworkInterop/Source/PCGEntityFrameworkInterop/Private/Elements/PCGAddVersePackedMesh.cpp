@@ -4,14 +4,11 @@
 
 #include "PCGEntityManagedResource.h"
 
-#include "Containers/Map.h"
 #include "Containers/Set.h"
-#include "Data/PCGBasePointData.h"
 #include "Elements/PCGMeshSpawnerContextBase.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Entity.h"
-#include "HAL/IConsoleManager.h"
 #include "Helpers/PCGEntityOverride.h"
 #include "Helpers/PCGHelpers.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
@@ -109,37 +106,6 @@ namespace PCGAddVersePackedMesh
 		}
 
 		return ALevelEntity::GetOrCreateLevelEntityActor(Level)->GetLevelEntity();
-	}
-
-	/** Gives the forwarded points of each loaded mesh that mesh's bounds, when the settings ask for it. */
-	static void ApplyMeshBoundsToForwardedPoints(const UPCGAddVersePackedMeshSettings& Settings, FPCGMeshSpawnerContextBase& Context)
-	{
-		if (!Settings.bApplyMeshBoundsToPoints)
-		{
-			return;
-		}
-
-		for (TPair<TSoftObjectPtr<UObject>, TMap<UPCGBasePointData*, TArray<int32>>>& MeshAndPoints : Context.MeshToOutPoints)
-		{
-			const UStaticMesh* Mesh = Cast<UStaticMesh>(MeshAndPoints.Key.Get());
-			if (!Mesh)
-			{
-				continue;
-			}
-
-			const FBox Bounds = Mesh->GetBoundingBox();
-			for (TPair<UPCGBasePointData*, TArray<int32>>& PointDataAndIndices : MeshAndPoints.Value)
-			{
-				check(PointDataAndIndices.Key);
-				TPCGValueRange<FVector> BoundsMinRange = PointDataAndIndices.Key->GetBoundsMinValueRange();
-				TPCGValueRange<FVector> BoundsMaxRange = PointDataAndIndices.Key->GetBoundsMaxValueRange();
-				for (const int32 PointIndex : PointDataAndIndices.Value)
-				{
-					BoundsMinRange[PointIndex] = Bounds.Min;
-					BoundsMaxRange[PointIndex] = Bounds.Max;
-				}
-			}
-		}
 	}
 
 	/** Same lookup as the Add Static Mesh Entities node: the Verse mesh_component class of the mesh, or null when the mesh has none. */
@@ -325,24 +291,8 @@ namespace PCGAddVersePackedMesh
 	 */
 	static bool AttachPackedMeshEntity(TNotNull<verse::entity*> ParentEntity, TNotNull<verse::entity*> PackedMeshEntity)
 	{
-		// The entity was constructed directly under its parent, which skips the rename that normally creates the
-		// package, and adding a child whose packaging disagrees with its parent's asserts.
-		if (ParentEntity->GetSaveOwnedEntitiesAsExternalFiles())
-		{
-			UE::EntityOverrideHelpers::CreateExternalObjectPackage(ParentEntity, PackedMeshEntity, true);
-		}
-
-		const IConsoleVariable* IDOEnableCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("IDO.Enable"));
-		const bool bIsIDOEnabled = IDOEnableCVar ? IDOEnableCVar->GetBool() : true;
-		if (bIsIDOEnabled)
-		{
-			return UE::SceneGraphAPI::AddEntity(ParentEntity, PackedMeshEntity);
-		}
-
-		const TArray<TNonNullPtr<verse::entity>> AddedEntities = { PackedMeshEntity };
-		ParentEntity->AddEntities(AddedEntities);
-		PCGEntityHelpers::SendOwnedEntitiesAddedEvent(ParentEntity, AddedEntities);
-		return true;
+		const TArray<TNonNullPtr<verse::entity>> ConstructedEntities = { PackedMeshEntity };
+		return !PCGEntityHelpers::AddConstructedEntities(ParentEntity, ConstructedEntities).IsEmpty();
 	}
 }
 #endif // WITH_EDITOR
@@ -472,7 +422,7 @@ bool FPCGAddVersePackedMeshElement::ExecuteInternal(FPCGContext* InContext) cons
 	const FBox PointBounds = GatherInstances(*Settings, *Context, Input);
 
 	// After the instances are gathered, which is when a synchronous load brings the meshes in.
-	ApplyMeshBoundsToForwardedPoints(*Settings, *Context);
+	ApplyMeshBoundsToOutputPoints(Context);
 
 	if (Input.Instances.IsEmpty())
 	{

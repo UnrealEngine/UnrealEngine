@@ -12,6 +12,7 @@
 #include "PCGMeshDescriptorWrapper.generated.h"
 
 class UMaterialInterface;
+struct FAssetData;
 class UTransformProviderData;
 
 USTRUCT(meta = (Hidden))
@@ -44,6 +45,11 @@ struct FPCGMeshDescriptorWrapperBase
 
 	/** Asset class the mesh property accepts, or nullptr when it cannot be resolved. */
 	PCG_API UClass* GetMeshAssetClass() const;
+
+#if WITH_EDITOR
+	/** Whether this descriptor can spawn the mesh asset, beyond being of the mesh asset class. */
+	virtual bool IsMeshAssetSupported(const FAssetData& InAssetData) const { return true; }
+#endif // WITH_EDITOR
 
 	virtual const UScriptStruct* GetDescriptorStruct() const PURE_VIRTUAL(FPCGMeshDescriptorWrapperBase::GetDescriptorStruct, return nullptr;);
 	virtual void* GetMutableDescriptorPtr() PURE_VIRTUAL(FPCGMeshDescriptorWrapperBase::GetMutableDescriptorPtr, return nullptr;);

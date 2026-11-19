@@ -15,6 +15,7 @@
 #include "MeshSelectors/PCGMeshSelectorPrimitiveDataStruct.h"
 #include "MeshSelectors/PCGMeshSelectorSimpleStruct.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Package.h"
@@ -85,24 +86,38 @@ const FPCGMeshSelectorStructBase* UPCGMeshSpawnerSettingsBase::GetMeshSelector()
 }
 
 #if WITH_EDITOR
-TArray<UClass*> UPCGMeshSpawnerSettingsBase::GetAllowedMeshClasses() const
+const FPCGMeshDescriptorWrapperBase* UPCGMeshSpawnerSettingsBase::GetDefaultMeshDescriptorWrapper() const
 {
 	const UScriptStruct* WrapperStruct = GetMeshDescriptorWrapperStruct();
 	if (!WrapperStruct)
 	{
-		return {};
+		return nullptr;
 	}
 
-	// The mesh class is a property of the descriptor, so it takes a descriptor to ask for it.
-	const TInstancedStruct<FPCGMeshDescriptorWrapperBase> Wrapper(WrapperStruct);
-	UClass* MeshClass = Wrapper.Get<FPCGMeshDescriptorWrapperBase>().GetMeshAssetClass();
+	if (DefaultMeshDescriptorWrapper.GetScriptStruct() != WrapperStruct)
+	{
+		DefaultMeshDescriptorWrapper.InitializeAsScriptStruct(WrapperStruct);
+	}
 
+	return DefaultMeshDescriptorWrapper.GetPtr<FPCGMeshDescriptorWrapperBase>();
+}
+
+TArray<UClass*> UPCGMeshSpawnerSettingsBase::GetAllowedMeshClasses() const
+{
+	const FPCGMeshDescriptorWrapperBase* Wrapper = GetDefaultMeshDescriptorWrapper();
+	UClass* MeshClass = Wrapper ? Wrapper->GetMeshAssetClass() : nullptr;
 	if (!MeshClass)
 	{
 		return {};
 	}
 
 	return { MeshClass };
+}
+
+bool UPCGMeshSpawnerSettingsBase::ShouldFilterMeshAsset(const FAssetData& InAssetData) const
+{
+	const FPCGMeshDescriptorWrapperBase* Wrapper = GetDefaultMeshDescriptorWrapper();
+	return Wrapper && !Wrapper->IsMeshAssetSupported(InAssetData);
 }
 #endif // WITH_EDITOR
 

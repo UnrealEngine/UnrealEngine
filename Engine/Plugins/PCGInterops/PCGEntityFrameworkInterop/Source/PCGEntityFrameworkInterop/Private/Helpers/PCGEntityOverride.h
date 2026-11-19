@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Misc/NotNull.h"
 #include "Templates/NonNullPointer.h"
@@ -25,6 +26,14 @@ namespace PCGEntityHelpers
 	 * forces the override manager to walk and override every property of every descendant entity.
 	 */
 	void SendOwnedEntitiesAddedEvent(TNotNull<verse::entity*> Entity, TConstArrayView<TNonNullPtr<verse::entity>> AddedEntities);
+
+	/**
+	 * Adds to ParentEntity the entities that were constructed directly under it, and returns the ones it accepted.
+	 * Constructing an entity under its parent skips the rename that normally gives it a package, so each entity gets
+	 * its package here when the parent saves its owned entities externally: adding a child whose packaging disagrees
+	 * with its parent's asserts.
+	 */
+	TArray<TNonNullPtr<verse::entity>> AddConstructedEntities(TNotNull<verse::entity*> ParentEntity, TConstArrayView<TNonNullPtr<verse::entity>> Entities);
 }
 
 #endif // WITH_EDITOR

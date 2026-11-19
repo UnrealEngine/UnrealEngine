@@ -37,6 +37,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 #include "Engine/SkinnedAsset.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
@@ -388,30 +389,7 @@ bool FPCGMeshSpawnerElementBase::ExecuteInternal(FPCGContext* InContext) const
 				// We always have mesh instances, but if we are in re-use, we don't compute the packed custom data.
 				const FPCGPackedCustomData* PackedCustomData = InstanceList.PackedCustomData.IsValidIndex(Context->CurrentDataIndex) ? &InstanceList.PackedCustomData[Context->CurrentDataIndex] : nullptr;
 				SpawnMeshInstances(Context, InstanceList, MeshInstance, PackedCustomData);
-
-				// Now that the mesh is loaded/spawned, set the bounds to out points if requested.
-				const FPCGMeshDescriptorWrapperBase& DescriptorWrapper = MeshInstance.DescriptorWrapper.Get<FPCGMeshDescriptorWrapperBase>();
-				const TSoftObjectPtr<UObject> Mesh = DescriptorWrapper.GetMesh();
-				if (Mesh.IsLoaded() && Settings->bApplyMeshBoundsToPoints)
-				{
-					if (TMap<UPCGBasePointData*, TArray<int32>>* OutPointDataToPointIndex = Context->MeshToOutPoints.Find(Mesh))
-					{
-						const FBox Bounds = DescriptorWrapper.GetMeshBounds();
-						for (TPair<UPCGBasePointData*, TArray<int32>>& It : *OutPointDataToPointIndex)
-						{
-							check(It.Key);
-
-							TPCGValueRange<FVector> BoundsMinRange = It.Key->GetBoundsMinValueRange();
-							TPCGValueRange<FVector> BoundsMaxRange = It.Key->GetBoundsMaxValueRange();
-
-							for (int32 Index : It.Value)
-							{
-								BoundsMinRange[Index] = Bounds.Min;
-								BoundsMaxRange[Index] = Bounds.Max;
-							}
-						}
-					}
-				}
+				ApplyMeshBoundsToOutputPoints(Context, MeshInstance.DescriptorWrapper.Get<FPCGMeshDescriptorWrapperBase>());
 
 				++Context->CurrentDataIndex;
 
@@ -580,6 +558,74 @@ void FPCGMeshSpawnerElementBase::SpawnMeshInstances(FPCGMeshSpawnerContextBase* 
 
 	PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("GenerationInfo", "Added {0} instances of '{1}' on actor '{2}'"),
 		InstanceList.Instances.Num(), FText::FromName(LoadedMesh->GetFName()), FText::FromName(InstanceListData.TargetActor->GetFName())));
+}
+
+void FPCGMeshSpawnerElementBase::ApplyMeshBoundsToOutputPoints(FPCGMeshSpawnerContextBase* Context, const FPCGMeshDescriptorWrapperBase& DescriptorWrapper) const
+{
+	const UPCGMeshSpawnerSettingsBase* Settings = Context->GetInputSettings<UPCGMeshSpawnerSettingsBase>();
+	check(Settings);
+
+	const TSoftObjectPtr<UObject> Mesh = DescriptorWrapper.GetMesh();
+	if (!Settings->bApplyMeshBoundsToPoints || !Mesh.IsLoaded())
+	{
+		return;
+	}
+
+	TMap<UPCGBasePointData*, TArray<int32>>* OutPointDataToPointIndex = Context->MeshToOutPoints.Find(Mesh);
+	if (!OutPointDataToPointIndex)
+	{
+		return;
+	}
+
+	// A loaded asset that is not of the descriptor's mesh class has no bounds to give.
+	const FBox Bounds = DescriptorWrapper.GetMeshBounds();
+	if (!Bounds.IsValid)
+	{
+		return;
+	}
+
+	for (TPair<UPCGBasePointData*, TArray<int32>>& It : *OutPointDataToPointIndex)
+	{
+		check(It.Key);
+
+		TPCGValueRange<FVector> BoundsMinRange = It.Key->GetBoundsMinValueRange();
+		TPCGValueRange<FVector> BoundsMaxRange = It.Key->GetBoundsMaxValueRange();
+
+		for (int32 Index : It.Value)
+		{
+			BoundsMinRange[Index] = Bounds.Min;
+			BoundsMaxRange[Index] = Bounds.Max;
+		}
+	}
+}
+
+void FPCGMeshSpawnerElementBase::ApplyMeshBoundsToOutputPoints(FPCGMeshSpawnerContextBase* Context) const
+{
+	if (Context->MeshToOutPoints.IsEmpty())
+	{
+		return;
+	}
+
+	// The output points are recorded per mesh, and several instance lists can spawn the same mesh.
+	TSet<TSoftObjectPtr<UObject>> AppliedMeshes;
+	for (const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData : Context->MeshInstancesData)
+	{
+		for (const FPCGMeshInstanceList& InstanceList : InstanceListData.MeshInstances)
+		{
+			const FPCGMeshDescriptorWrapperBase* DescriptorWrapper = InstanceList.DescriptorWrapper.GetPtr<FPCGMeshDescriptorWrapperBase>();
+			if (!DescriptorWrapper)
+			{
+				continue;
+			}
+
+			bool bAlreadyApplied = false;
+			AppliedMeshes.Add(DescriptorWrapper->GetMesh(), &bAlreadyApplied);
+			if (!bAlreadyApplied)
+			{
+				ApplyMeshBoundsToOutputPoints(Context, *DescriptorWrapper);
+			}
+		}
+	}
 }
 
 template<typename TBuilderParams>
@@ -775,7 +821,6 @@ UClass* FPCGMeshSpawnerElementBase::GetManagedResourceClass(const UPCGMeshSpawne
 		return UPCGManagedISKMComponent::StaticClass();
 	}
 
-	checkNoEntry();
 	return nullptr;
 }
 
@@ -789,7 +834,7 @@ void FPCGMeshSpawnerElementBase::PrepareResourceReuse(FPCGMeshSpawnerContextBase
 	// Check if we can reuse existing resources on an "all-or-nothing" basis
 	bool& bSkippedDueToReuse = Context->bSkippedDueToReuse;
 
-	if (!Context->bReuseCheckDone && PCGMeshSpawnerElementBase::CVarAllowMeshResourceReuse.GetValueOnAnyThread() && ManagedResourcesContainerHelper.IsValid())
+	if (!Context->bReuseCheckDone && ResourceClass && PCGMeshSpawnerElementBase::CVarAllowMeshResourceReuse.GetValueOnAnyThread() && ManagedResourcesContainerHelper.IsValid())
 	{
 		// Compute CRC if it has not been computed (it likely isn't, but this is to futureproof this)
 		if (!Context->DependenciesCrc.IsValid())
@@ -865,7 +910,7 @@ FPCGCrc FPCGMeshSpawnerElementBase::PrepareInputResourceReuse(FPCGMeshSpawnerCon
 	// Prior to selection, if we have managed instanced mesh resources that have the same settings crc & the same data crc,
 	// We can skip the selection here, unless we need to output the data (again, could/should be cached instead).
 	FPCGCrc DataCrc;
-	if(!bSkippedDueToReuse && PCGMeshSpawnerElementBase::CVarAllowMeshResourceReuse.GetValueOnAnyThread() && ManagedResourcesContainerHelper.IsValid())
+	if(!bSkippedDueToReuse && ResourceClass && PCGMeshSpawnerElementBase::CVarAllowMeshResourceReuse.GetValueOnAnyThread() && ManagedResourcesContainerHelper.IsValid())
 	{
 		ensure(Context->DependenciesCrc.IsValid()); // should have been done earlier
 

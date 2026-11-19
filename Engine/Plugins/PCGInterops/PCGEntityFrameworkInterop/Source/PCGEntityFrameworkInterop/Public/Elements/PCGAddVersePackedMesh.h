@@ -12,7 +12,7 @@
 #include "PCGAddVersePackedMesh.generated.h"
 
 /**
- * Mesh descriptor for the Add Packed Mesh Entities node.
+ * Mesh descriptor for the Spawn Packed Mesh Entities node.
  * Same as the static mesh descriptor, except Use Default Collision is on by default, so each mesh collides using the
  * settings from its own asset. The static mesh descriptor defaults to NoCollision, which would leave a packed mesh made
  * with default settings without any collision.
@@ -51,7 +51,7 @@ public:
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName("AddEntityPackedMesh"); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGAddVersePackedMesh", "NodeTitle", "Add Packed Mesh Entities"); }
+	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGAddVersePackedMesh", "NodeTitle", "Spawn Packed Mesh Entities"); }
 	// Packed meshes are baked on the CPU.
 	virtual bool DisplayExecuteOnGPUSetting() const override { return false; }
 	virtual TArray<FPCGSettingsOverridableParam> GatherOverridableParams() const override;

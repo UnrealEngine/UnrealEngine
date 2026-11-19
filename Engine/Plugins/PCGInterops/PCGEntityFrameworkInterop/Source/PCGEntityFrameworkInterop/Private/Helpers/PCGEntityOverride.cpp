@@ -3,6 +3,7 @@
 #include "Helpers/PCGEntityOverride.h"
 
 #include "Entity.h"
+#include "HAL/IConsoleManager.h"
 #include "UObject/Class.h"
 #include "UObject/OverrideEventHelper.h"
 #include "UObject/PropertyVisitor.h"
@@ -56,6 +57,46 @@ namespace PCGEntityHelpers
 		}
 
 		ensureMsgf(PendingEntities.IsEmpty(), TEXT("%i added entities were not found in %s, their overrides will not be recorded"), PendingEntities.Num(), *Entity->GetName());
+	}
+
+	TArray<TNonNullPtr<verse::entity>> AddConstructedEntities(TNotNull<verse::entity*> ParentEntity, TConstArrayView<TNonNullPtr<verse::entity>> Entities)
+	{
+		if (Entities.IsEmpty())
+		{
+			return {};
+		}
+
+		if (ParentEntity->GetSaveOwnedEntitiesAsExternalFiles())
+		{
+			for (const TNonNullPtr<verse::entity>& Entity : Entities)
+			{
+				UE::EntityOverrideHelpers::CreateExternalObjectPackage(ParentEntity, Entity, /*bCanDirty=*/true);
+			}
+		}
+
+		TArray<TNonNullPtr<verse::entity>> AddedEntities;
+		AddedEntities.Reserve(Entities.Num());
+
+		const IConsoleVariable* IDOEnableCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("IDO.Enable"));
+		const bool bIsIDOEnabled = IDOEnableCVar ? IDOEnableCVar->GetBool() : true;
+		if (bIsIDOEnabled)
+		{
+			for (const TNonNullPtr<verse::entity>& Entity : Entities)
+			{
+				if (UE::SceneGraphAPI::AddEntity(ParentEntity, Entity.Get()))
+				{
+					AddedEntities.Add(Entity);
+				}
+			}
+		}
+		else
+		{
+			AddedEntities.Append(Entities);
+			ParentEntity->AddEntities(AddedEntities);
+			SendOwnedEntitiesAddedEvent(ParentEntity, AddedEntities);
+		}
+
+		return AddedEntities;
 	}
 }
 #endif // WITH_EDITOR

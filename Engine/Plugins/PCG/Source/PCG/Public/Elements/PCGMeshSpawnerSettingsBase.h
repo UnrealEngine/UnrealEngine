@@ -13,6 +13,7 @@
 #include "PCGMeshSpawnerSettingsBase.generated.h"
 
 class AActor;
+struct FAssetData;
 class UPCGInstanceDataPackerBase;
 class UPCGNode;
 struct FPCGGPUCompilationContext;
@@ -72,6 +73,10 @@ public:
 	/** Asset classes the mesh selectors may pick from for this spawner. Filters their mesh asset pickers. */
 	UFUNCTION()
 	PCG_API TArray<UClass*> GetAllowedMeshClasses() const;
+
+	/** Hides from the mesh asset pickers the meshes the descriptor of this spawner cannot spawn. */
+	UFUNCTION()
+	PCG_API bool ShouldFilterMeshAsset(const FAssetData& InAssetData) const;
 #endif // WITH_EDITOR
 
 	/** Culling cell edge length in cm, or 0 when instances are not divided into cells. */
@@ -160,4 +165,14 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = GPU, AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU && bSetupCullingCells", EditConditionHides, ClampMin = "64", UIMin = "64", UIMax = "65536"))
 	int32 CullingCellSize = 2048;
+
+private:
+#if WITH_EDITOR
+	/** A default descriptor of this spawner, to answer the mesh asset pickers, which ask about every asset they list. */
+	const FPCGMeshDescriptorWrapperBase* GetDefaultMeshDescriptorWrapper() const;
+#endif // WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
+	mutable TInstancedStruct<FPCGMeshDescriptorWrapperBase> DefaultMeshDescriptorWrapper;
+#endif // WITH_EDITORONLY_DATA
 };

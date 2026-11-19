@@ -8,7 +8,8 @@
 
 #include "PCGAddVerseStaticMeshComponents.generated.h"
 
-UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
+/** Superseded by Spawn Static Mesh Entities. Hidden from the palette, and kept for the graphs that already use it. */
+UCLASS(MinimalAPI, BlueprintType, Hidden, ClassGroup = (Procedural))
 class UPCGAddVerseStaticMeshComponent : public UPCGSettings
 {
 	 GENERATED_BODY()

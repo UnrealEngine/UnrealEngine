@@ -41,6 +41,12 @@ protected:
 	/** Populates components, or loads the mesh for output bounds when the input's resources are reused. */
 	PCG_API void SpawnMeshInstances(FPCGMeshSpawnerContextBase* Context, const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData* InPackedCustomData) const;
 
+	/** Gives the output points spawning the descriptor's mesh that mesh's bounds, when the settings ask for it. Does nothing until the mesh is loaded. */
+	PCG_API void ApplyMeshBoundsToOutputPoints(FPCGMeshSpawnerContextBase* Context, const FPCGMeshDescriptorWrapperBase& DescriptorWrapper) const;
+
+	/** Does the same for every mesh selected in this execution, once per mesh. */
+	PCG_API void ApplyMeshBoundsToOutputPoints(FPCGMeshSpawnerContextBase* Context) const;
+
 private:
 	/** Rejects unsupported component descriptors before any assets are loaded. */
 	bool IsDescriptorValid(FPCGMeshSpawnerContextBase* Context, const FPCGMeshInstanceList& InstanceList) const;
@@ -58,7 +64,7 @@ private:
 	/** Scatters point sequence indices into the selected instance lists before custom data packing. */
 	void ExtractAnimationSequenceIndices(FPCGMeshSpawnerContextBase* Context) const;
 
-	/** Managed resource type corresponding to the settings descriptor. */
+	/** Managed resource type corresponding to the settings descriptor, or nullptr for descriptors that are not spawned as instanced mesh components. */
 	UClass* GetManagedResourceClass(const UPCGMeshSpawnerSettingsBase* Settings) const;
 
 	/** Computes execution identity and attempts whole-execution reuse once. */
