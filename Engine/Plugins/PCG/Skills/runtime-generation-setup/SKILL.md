@@ -18,7 +18,7 @@ Inspect the chosen targets' transforms, world-space bounds, existing PCG actors 
 If the requested output needs assets and the user has not already chosen them, ask whether they have existing assets they want to use or would like some generated as a starting point. Tailor the question to the requested output and offer generation only where supported. Mention suitable selected or existing assets when useful, but do not assume their presence means the user wants them. Combine this with any target clarification rather than asking a series of separate questions.
 
 - For grass on Landscape, use [Landscape grass setup](landscape/SKILL.md).
-- For grass on MeshTerrain, use [MeshTerrain grass setup](meshterrain/SKILL.md). This is currently a placeholder, not an executable recipe.
+- For grass on MeshTerrain, use [MeshTerrain grass setup](meshterrain/SKILL.md).
 - Scattering grass on arbitrary static meshes is a future recipe. Do not substitute Landscape or MeshTerrain assumptions for it.
 
 These recipes do not cover every level or PCG use case. When none fits the intended target, explain the gap and establish an appropriate approach rather than forcing a terrain recipe.
