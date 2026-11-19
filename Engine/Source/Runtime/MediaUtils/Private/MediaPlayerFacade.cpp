@@ -2424,8 +2424,13 @@ void FMediaPlayerFacade::UpdateTrackSelectionWithPlayer()
 				}
 				else
 				{
-					UE_LOGF(LogMediaUtils, Warning, "Media track selection rejected (Reason=PlayerRejected, TrackType=%ls, Requested=%d, Effective=%d, Available=%d, Player=%ls)",
-						*MediaUtils::TrackTypeToString(static_cast<EMediaTrackType>(Idx)), UserSelection, TrackSelection.PlayerSelection[Idx], Tracks.GetNumTracks(static_cast<EMediaTrackType>(Idx)), *PlayerGuid.ToString());
+					// Players can send TracksChanged with stale track info while closing or after an error; a rejected selection is expected then.
+					const EMediaState PlayerState = Player->GetControls().GetState();
+					if (PlayerState != EMediaState::Closed && PlayerState != EMediaState::Error)
+					{
+						UE_LOGF(LogMediaUtils, Warning, "Media track selection rejected (Reason=PlayerRejected, TrackType=%ls, Requested=%d, Effective=%d, Available=%d, Player=%ls)",
+							*MediaUtils::TrackTypeToString(static_cast<EMediaTrackType>(Idx)), UserSelection, TrackSelection.PlayerSelection[Idx], Tracks.GetNumTracks(static_cast<EMediaTrackType>(Idx)), *PlayerGuid.ToString());
+					}
 					// Track selection failed. Patch the user selection to be what we know of the player's, so we do not reattempt this over and over...
 					TrackSelection.UserSelection[Idx] = TrackSelection.PlayerSelection[Idx];
 				}
