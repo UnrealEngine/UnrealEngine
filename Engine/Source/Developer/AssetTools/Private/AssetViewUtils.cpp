@@ -63,12 +63,6 @@ namespace AssetViewUtils
 	/** Callback used when a folder is moved or renamed */
 	static FOnFolderPathChanged OnFolderPathChangedDelegate;
 
-	/** Callback used when a sync starts */
-	static FOnSyncStart FOnSyncStartDelegate;
-
-	/** Callback used when a sync finishes */
-	static FOnSyncFinish FOnSyncFinishDelegate;
-
 	/** Keep a map of all the paths that have custom colors, so updating the color in one location updates them all */
 	static TMap< FString, FLinearColor > PathColors;
 
@@ -1925,11 +1919,6 @@ bool AssetViewUtils::SyncPackagesFromSourceControl(const TArray<FString>& Packag
 {
 	if (PackageNames.Num() > 0)
 	{
-		// Broadcast sync starting...
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		AssetViewUtils::OnSyncStart().Broadcast();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-
 		TArray<FString> PackageNamesToSync = PackageNames;
 
 		// Warn about any packages that are being synced without also getting the newest version of their dependencies...
@@ -1994,11 +1983,6 @@ bool AssetViewUtils::SyncPackagesFromSourceControl(const TArray<FString>& Packag
 		// Re-cache the SCC state...
 		SCCProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), PackageFilenames);
 
-		// Broadcast sync finished...
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		AssetViewUtils::OnSyncFinish().Broadcast(SyncResult == ECommandResult::Succeeded, &PackageFilenames);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-
 		// Return result...
 		return (SyncResult == ECommandResult::Succeeded);
 	}
@@ -2031,11 +2015,6 @@ static bool SyncPathsFromSourceControl(const FString& Revision, const TArray<FSt
 
 	if (PathsOnDisk.Num() > 0)
 	{
-		// Broadcast sync starting...
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		AssetViewUtils::OnSyncStart().Broadcast();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-
 		ISourceControlProvider& SCCProvider = ISourceControlModule::Get().GetProvider();
 
 		// Get all the assets about to be synced in those path(s) on disk...
@@ -2045,21 +2024,27 @@ static bool SyncPathsFromSourceControl(const FString& Revision, const TArray<FSt
 		// Use FSyncPreview if possible.
 		TSharedRef<FSyncPreview> PreviewOperation = ISourceControlOperation::Create<FSyncPreview>();
 		PreviewOperation->SetRevision(Revision);
-		if (SCCProvider.CanExecuteOperation(PreviewOperation) &&
-			SCCProvider.Execute(PreviewOperation, PathsOnDisk) == ECommandResult::Succeeded)
+		if (SCCProvider.CanExecuteOperation(PreviewOperation))
 		{
-			// The source control provider supports sync previews which gets us the full list of
-			// affected files, both packages and non-packages.
-			AffectedFiles = PreviewOperation->GetAffectedFiles();
-
-			// Determine which packages would be affected.
-			for (const FString& FileName : AffectedFiles)
+			if (SCCProvider.Execute(PreviewOperation, PathsOnDisk) == ECommandResult::Succeeded)
 			{
-				FString PackageName;
-				if (FPackageName::TryConvertFilenameToLongPackageName(FileName, PackageName))
+				// The source control provider supports sync previews which gets us the full list of
+				// affected files, both packages and non-packages.
+				AffectedFiles = PreviewOperation->GetAffectedFiles();
+
+				// Determine which packages would be affected.
+				for (const FString& FileName : AffectedFiles)
 				{
-					PackageNames.Add(PackageName);
+					FString PackageName;
+					if (FPackageName::TryConvertFilenameToLongPackageName(FileName, PackageName))
+					{
+						PackageNames.Add(PackageName);
+					}
 				}
+			}
+			else
+			{
+				return false;
 			}
 		}
 		else
@@ -2187,11 +2172,6 @@ static bool SyncPathsFromSourceControl(const FString& Revision, const TArray<FSt
 		// Re-cache the SCC state...
 		SCCProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), AffectedFiles.Num() > 0 ? AffectedFiles : PathsOnDisk);
 
-		// Broadcast sync finished...
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		AssetViewUtils::OnSyncFinish().Broadcast(SyncResult == ECommandResult::Succeeded, AffectedFiles.Num() > 0 ? &AffectedFiles : nullptr);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-
 		// Return result...
 		return (SyncResult == ECommandResult::Succeeded);
 	}
@@ -2241,16 +2221,6 @@ AssetViewUtils::FOnAlwaysShowPath& AssetViewUtils::OnAlwaysShowPath()
 AssetViewUtils::FOnFolderPathChanged& AssetViewUtils::OnFolderPathChanged()
 {
 	return OnFolderPathChangedDelegate;
-}
-
-AssetViewUtils::FOnSyncStart& AssetViewUtils::OnSyncStart()
-{
-	return FOnSyncStartDelegate;
-}
-
-AssetViewUtils::FOnSyncFinish& AssetViewUtils::OnSyncFinish()
-{
-	return FOnSyncFinishDelegate;
 }
 
 #undef LOCTEXT_NAMESPACE
