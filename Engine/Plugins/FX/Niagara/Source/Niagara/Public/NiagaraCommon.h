@@ -180,6 +180,29 @@ enum class ENiagaraSimTarget : uint8
 	GPUComputeSim
 };
 
+/** Whether a system ends by itself, as resolved for use at runtime. */
+UENUM()
+enum class ENiagaraSystemPlaybackType : uint8
+{
+	/** Not known. The system could not be classified, or has not been resolved. */
+	Undefined,
+	/** The system ends by itself once every emitter has finished. */
+	OneShot,
+	/** The system runs until something outside it stops it. */
+	Continuous,
+};
+
+/** How the playback type of a system is chosen when authoring it. */
+UENUM()
+enum class ENiagaraSystemPlaybackTypeMode : uint8
+{
+	/** Work the playback type out from the system and its emitters. */
+	Auto,
+	/** The system ends by itself once every emitter has finished. */
+	OneShot,
+	/** The system runs until something outside it stops it. */
+	Continuous,
+};
 
 /** Defines modes for updating the component's age. */
 UENUM()

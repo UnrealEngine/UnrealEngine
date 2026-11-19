@@ -937,6 +937,14 @@ public:
 	/** Used for debug HUD / viewport to convey what mode we are running in */
 	NIAGARA_API const TCHAR* GetSystemStateModeString() const;
 
+	/** Whether the system ends by itself. Undefined until the system has been resolved. */
+	ENiagaraSystemPlaybackType GetPlaybackType() const { return ResolvedPlaybackType; }
+
+#if WITH_EDITORONLY_DATA
+	ENiagaraSystemPlaybackTypeMode GetPlaybackTypeMode() const { return PlaybackTypeMode; }
+	NIAGARA_API void SetPlaybackTypeMode(ENiagaraSystemPlaybackTypeMode InPlaybackTypeMode);
+#endif
+
 private:
 #if WITH_EDITORONLY_DATA
 
@@ -973,6 +981,7 @@ private:
 
 
 	void ResolveRequiresScripts();
+	void ResolvePlaybackType();
 	NIAGARA_API void ResolveScalabilitySettings();
 	NIAGARA_API void UpdatePostCompileDIInfo();
 	NIAGARA_API void UpdateDITickFlags();
@@ -986,6 +995,15 @@ protected:
 	 * This way whole classes of effects can be adjusted at once. */
 	UPROPERTY(EditAnywhere, Category = "System")
 	TObjectPtr<UNiagaraEffectType> EffectType;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Category = "System", meta = (SegmentedDisplay))
+	ENiagaraSystemPlaybackTypeMode PlaybackTypeMode = ENiagaraSystemPlaybackTypeMode::Auto;
+#endif
+
+	/** The playback type worked out from the system and its emitters. Undefined means it could not be worked out, set the playback type explicitly. */
+	UPROPERTY(VisibleAnywhere, Category = "System", meta = (EditCondition = "PlaybackTypeMode == ENiagaraSystemPlaybackTypeMode::Auto", EditConditionHides))
+	ENiagaraSystemPlaybackType ResolvedPlaybackType = ENiagaraSystemPlaybackType::Undefined;
 
 	/** Controls whether we should override the Effect Type value for bAllowCullingForLocalPlayers. */
 	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (InlineEditConditionToggle, EditCondition = bOverrideScalabilitySettings))
@@ -1255,7 +1273,7 @@ protected:
 
 	UPROPERTY()
 	FInstancedStruct SystemStateDataStruct;
-	
+
 	FRenderCommandFence WaitRenderCommandsFence;
 };
 

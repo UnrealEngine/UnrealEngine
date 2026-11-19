@@ -9,6 +9,7 @@
 #include "ViewModels/Stack/NiagaraStackObject.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemDetailsCustomization.h"
+#include "NiagaraSystemPlaybackTypeResolver.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ScopedTransaction.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
@@ -82,6 +83,70 @@ void UNiagaraStackSystemPropertiesItem::RefreshChildrenInternal(const TArray<UNi
 		NewIssues.Add(OverridesWithNoEffectTypeWarning);
 	}
 
+	if (SystemPtr)
+	{
+		const ENiagaraSystemPlaybackTypeMode PlaybackTypeMode = SystemPtr->GetPlaybackTypeMode();
+		const FNiagaraPlaybackTypeResult PlaybackTypeResult = FNiagaraSystemPlaybackTypeResolver::Resolve(*SystemPtr);
+		const ENiagaraSystemPlaybackType ExplicitPlaybackType = PlaybackTypeMode == ENiagaraSystemPlaybackTypeMode::OneShot ? ENiagaraSystemPlaybackType::OneShot : ENiagaraSystemPlaybackType::Continuous;
+		const bool bCouldNotDetect = PlaybackTypeMode == ENiagaraSystemPlaybackTypeMode::Auto && PlaybackTypeResult.PlaybackType == ENiagaraSystemPlaybackType::Undefined;
+		const bool bDetectedMismatch = PlaybackTypeMode != ENiagaraSystemPlaybackTypeMode::Auto && PlaybackTypeResult.PlaybackType != ENiagaraSystemPlaybackType::Undefined && PlaybackTypeResult.PlaybackType != ExplicitPlaybackType;
+		if (bCouldNotDetect || bDetectedMismatch)
+		{
+			auto MakeSetModeFix = [WeakSysViewModel](ENiagaraSystemPlaybackTypeMode NewMode, FText FixDescription)
+			{
+				return FStackIssueFix(
+					FixDescription,
+					FStackIssueFixDelegate::CreateLambda([WeakSysViewModel, NewMode, FixDescription]()
+						{
+							if (TSharedPtr<FNiagaraSystemViewModel> Pinned = WeakSysViewModel.Pin())
+							{
+								FScopedTransaction ScopedTransaction(FixDescription);
+								Pinned->GetSystem().Modify();
+								Pinned->GetSystem().SetPlaybackTypeMode(NewMode);
+								Pinned->RefreshAll();
+							}
+						}));
+			};
+
+			const int32 MaxReasons = 8;
+			TArray<FString> ReasonLines;
+			for (const FNiagaraPlaybackTypeReason& Reason : PlaybackTypeResult.Reasons)
+			{
+				if (ReasonLines.Num() == MaxReasons)
+				{
+					ReasonLines.Add(TEXT("..."));
+					break;
+				}
+				ReasonLines.Add(Reason.EmitterName.IsNone() ? Reason.Text : FString::Printf(TEXT("%s: %s"), *Reason.EmitterName.ToString(), *Reason.Text));
+			}
+			const FText ReasonsText = FText::FromString(FString::Join(ReasonLines, TEXT("\n")));
+
+			if (bCouldNotDetect)
+			{
+				TArray<FStackIssueFix> Fixes;
+				Fixes.Add(MakeSetModeFix(ENiagaraSystemPlaybackTypeMode::OneShot, LOCTEXT("FixPlaybackTypeSetOneShot", "Set Playback Type to One Shot")));
+				Fixes.Add(MakeSetModeFix(ENiagaraSystemPlaybackTypeMode::Continuous, LOCTEXT("FixPlaybackTypeSetContinuous", "Set Playback Type to Continuous")));
+				NewIssues.Emplace(
+					EStackIssueSeverity::Warning,
+					LOCTEXT("PlaybackTypeUndefinedSummary", "Playback type could not be detected."),
+					FText::Format(LOCTEXT("PlaybackTypeUndefinedText", "It could not be worked out whether this system ends by itself (One Shot) or runs until it is stopped (Continuous). Set the playback type explicitly.\n{0}"), ReasonsText),
+					GetStackEditorDataKey(),
+					true,
+					Fixes);
+			}
+			else
+			{
+				const UEnum* PlaybackTypeEnum = StaticEnum<ENiagaraSystemPlaybackType>();
+				NewIssues.Emplace(
+					EStackIssueSeverity::Info,
+					LOCTEXT("PlaybackTypeMismatchSummary", "Playback type does not match what was detected."),
+					FText::Format(LOCTEXT("PlaybackTypeMismatchText", "The playback type is set to {0} but the system looks like it is {1}. This can be ignored if the setting is intended.\n{2}"), PlaybackTypeEnum->GetDisplayNameTextByValue(int64(ExplicitPlaybackType)), PlaybackTypeEnum->GetDisplayNameTextByValue(int64(PlaybackTypeResult.PlaybackType)), ReasonsText),
+					GetStackEditorDataKey(),
+					true,
+					MakeSetModeFix(ENiagaraSystemPlaybackTypeMode::Auto, LOCTEXT("FixPlaybackTypeSetAuto", "Set Playback Type to Auto")));
+			}
+		}
+	}
 	//Check emitters don't have a max delta time that exceeds the warmup delta time.
 	if (System->NeedsWarmup())
 	{

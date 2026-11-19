@@ -1599,6 +1599,10 @@ void UNiagaraSystem::PostEditChangeProperty(struct FPropertyChangedEvent& Proper
 		{
 			ResolveWarmupTickCount();
 		}
+		else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraSystem, PlaybackTypeMode))
+		{
+			ResolvePlaybackType();
+		}
 	}
 	else
 	{
@@ -4568,6 +4572,36 @@ void UNiagaraSystem::ResolveRequiresScripts()
 		if (SystemStateData.IsSet())
 		{
 			SystemStateDataStruct = FInstancedStruct::Make(SystemStateData.GetValue());
+		}
+	}
+#endif //WITH_EDITORONLY_DATA
+	ResolvePlaybackType();
+}
+
+#if WITH_EDITORONLY_DATA
+void UNiagaraSystem::SetPlaybackTypeMode(ENiagaraSystemPlaybackTypeMode InPlaybackTypeMode)
+{
+	PlaybackTypeMode = InPlaybackTypeMode;
+	ResolvePlaybackType();
+}
+#endif
+
+void UNiagaraSystem::ResolvePlaybackType()
+{
+#if WITH_EDITORONLY_DATA
+	switch (PlaybackTypeMode)
+	{
+		case ENiagaraSystemPlaybackTypeMode::OneShot:
+			ResolvedPlaybackType = ENiagaraSystemPlaybackType::OneShot;
+			break;
+		case ENiagaraSystemPlaybackTypeMode::Continuous:
+			ResolvedPlaybackType = ENiagaraSystemPlaybackType::Continuous;
+			break;
+		default:
+		{
+			INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
+			ResolvedPlaybackType = NiagaraModule.GetEditorOnlyDataUtilities().GetSystemPlaybackType(*this);
+			break;
 		}
 	}
 #endif //WITH_EDITORONLY_DATA

@@ -106,6 +106,7 @@
 #include "NiagaraParameterDefinitionsSubscriber.h"
 #include "NiagaraActions.h"
 #include "NiagaraSystemStateDataResolver.h"
+#include "NiagaraSystemPlaybackTypeResolver.h"
 
 #include "MovieScene/Parameters/MovieSceneNiagaraBoolParameterTrack.h"
 #include "MovieScene/Parameters/MovieSceneNiagaraFloatParameterTrack.h"
@@ -401,6 +402,11 @@ class FNiagaraEditorOnlyDataUtilities : public INiagaraEditorOnlyDataUtilities
 	virtual TOptional<FNiagaraSystemStateData> GetSystemStateData(const UNiagaraSystem& System) const override
 	{
 		return FNiagaraSystemStateDataResolver::TryResolve(System);
+	}
+
+	virtual ENiagaraSystemPlaybackType GetSystemPlaybackType(const UNiagaraSystem& System) const override
+	{
+		return FNiagaraSystemPlaybackTypeResolver::Resolve(System).PlaybackType;
 	}
 
 	virtual bool GetResetSimulationOnParameterChange() const override
