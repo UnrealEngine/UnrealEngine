@@ -399,6 +399,13 @@ void FUtils::GetFilteredVariableTypeTree(TArray<TSharedPtr<UEdGraphSchema_K2::FP
 
 bool FUtils::IsValidParameterNameString(FStringView InStringView, FText& OutErrorText)
 {
+	// Check before the FName conversion: an empty string converts to NAME_None, which would give the wrong error message
+	if(InStringView.IsEmpty())
+	{
+		OutErrorText = LOCTEXT("Error_EmptyName", "Empty names are not allowed");
+		return false;
+	}
+
 	// See if this can be represented as an FName
 	if(!FName::IsValidXName(InStringView, INVALID_NAME_CHARACTERS, &OutErrorText))
 	{
@@ -410,6 +417,14 @@ bool FUtils::IsValidParameterNameString(FStringView InStringView, FText& OutErro
 
 bool FUtils::IsValidParameterName(const FName InName, FText& OutErrorText)
 {
+	// The string form of NAME_None is "None", which would otherwise pass the checks below.
+	// A variable named None cannot be compiled.
+	if(InName.IsNone())
+	{
+		OutErrorText = LOCTEXT("Error_NoneName", "None is a reserved name");
+		return false;
+	}
+
 	const FString NewString = InName.ToString();
 
 	if(NewString.Len() == 0)
