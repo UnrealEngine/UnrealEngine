@@ -302,15 +302,12 @@ void FAnimBlueprintDslSpec::Define()
 			return;
 		}
 		UAnimGraphNode_Base* Blend = FindAnimNode(Fixture->Asset, TEXT("Blend"));
-		if (TestNotNull(TEXT("the blend node"), Blend))
-		{
-			const UEdGraphPin* Alpha = Blend->FindPin(TEXT("Alpha"), EGPD_Input);
-			TestTrue(TEXT("the alpha pin is wired"), Alpha && !Alpha->LinkedTo.IsEmpty());
-		}
-		if (Blend == nullptr)
+		if (!TestNotNull(TEXT("the blend node"), Blend))
 		{
 			return;
 		}
+		const UEdGraphPin* Alpha = Blend->FindPin(TEXT("Alpha"), EGPD_Input);
+		TestTrue(TEXT("the alpha pin is wired"), Alpha && !Alpha->LinkedTo.IsEmpty());
 		const FString Text = RaisedText(*this, Fixture->Path, FString());
 		AddInfo(Text);
 		TestTrue(TEXT("the expression reads back on the pin"), Text.Contains(TEXT(":`Alpha` (* (`self.Speed`) 0.1)")));
@@ -355,28 +352,26 @@ void FAnimBlueprintDslSpec::Define()
 			return;
 		}
 		UAnimGraphNode_Base* Offset = FindAnimNode(Fixture->Asset, TEXT("Offset"));
-		if (TestNotNull(TEXT("the offset node"), Offset))
+		if (!TestNotNull(TEXT("the offset node"), Offset))
 		{
-			const UEdGraphPin* Enabled = Offset->FindPin(TEXT("bAlphaBoolEnabled"), EGPD_Input);
-			TestTrue(TEXT("the pin is shown and wired"), Enabled && !Enabled->bHidden && !Enabled->LinkedTo.IsEmpty());
+			return;
 		}
+		const UEdGraphPin* Enabled = Offset->FindPin(TEXT("bAlphaBoolEnabled"), EGPD_Input);
+		TestTrue(TEXT("the pin is shown and wired"), Enabled && !Enabled->bHidden && !Enabled->LinkedTo.IsEmpty());
 		const FString Text = RaisedText(*this, Fixture->Path, FString());
 		TestTrue(TEXT("the alpha input type reads back as Bool"), Text.Contains(TEXT(":`AlphaInputType` Bool")));
 		TestTrue(TEXT("the expression reads back on the pin"), Text.Contains(TEXT(":`bAlphaBoolEnabled` (not (`self.bIsFalling`))")));
-		if (Offset != nullptr)
+		const UEdGraphPin* BasePose = Offset->FindPin(TEXT("BasePose"), EGPD_Input);
+		TestTrue(TEXT("the base pose is still linked"), BasePose && !BasePose->LinkedTo.IsEmpty());
+		// The read text writes again without touching the graph or hiding the pin.
+		const TSet<UEdGraphNode*> Before(Offset->GetGraph()->Nodes);
+		const TValueOrError<FGraphDslResult, FGraphDslError> Again = FGraphDslService::Get().Write(Domain(), Fixture->Path, Text, FString());
+		if (TestFalse(*FString::Printf(TEXT("the read text writes back (%s)"), *ErrorText(Again)), Again.HasError()))
 		{
-			const UEdGraphPin* BasePose = Offset->FindPin(TEXT("BasePose"), EGPD_Input);
-			TestTrue(TEXT("the base pose is still linked"), BasePose && !BasePose->LinkedTo.IsEmpty());
-			// The read text writes again without touching the graph or hiding the pin.
-			const TSet<UEdGraphNode*> Before(Offset->GetGraph()->Nodes);
-			const TValueOrError<FGraphDslResult, FGraphDslError> Again = FGraphDslService::Get().Write(Domain(), Fixture->Path, Text, FString());
-			if (TestFalse(*FString::Printf(TEXT("the read text writes back (%s)"), *ErrorText(Again)), Again.HasError()))
-			{
-				const TSet<UEdGraphNode*> After(Offset->GetGraph()->Nodes);
-				TestTrue(TEXT("and leaves the graph as it was"), After.Includes(Before) && Before.Includes(After));
-				const UEdGraphPin* EnabledAgain = Offset->FindPin(TEXT("bAlphaBoolEnabled"), EGPD_Input);
-				TestTrue(TEXT("and the pin is still shown and wired"), EnabledAgain && !EnabledAgain->bHidden && !EnabledAgain->LinkedTo.IsEmpty());
-			}
+			const TSet<UEdGraphNode*> After(Offset->GetGraph()->Nodes);
+			TestTrue(TEXT("and leaves the graph as it was"), After.Includes(Before) && Before.Includes(After));
+			const UEdGraphPin* EnabledAgain = Offset->FindPin(TEXT("bAlphaBoolEnabled"), EGPD_Input);
+			TestTrue(TEXT("and the pin is still shown and wired"), EnabledAgain && !EnabledAgain->bHidden && !EnabledAgain->LinkedTo.IsEmpty());
 		}
 	});
 

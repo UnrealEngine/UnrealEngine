@@ -72,7 +72,7 @@ bool FAnimBlueprintAnimNodeReferenceTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	ON_SCOPE_EXIT { Blueprint->ClearFlags(RF_Standalone); };
-	UEdGraph* EventGraph = Blueprint->UbergraphPages.IsEmpty() ? nullptr : Blueprint->UbergraphPages[0];
+	UEdGraph* EventGraph = Blueprint->UbergraphPages.IsEmpty() ? nullptr : Blueprint->UbergraphPages[0].Get();
 	if (!TestNotNull(TEXT("the event graph"), EventGraph))
 	{
 		return false;
@@ -119,7 +119,7 @@ bool FAnimBlueprintNodesInPlainBlueprintTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	ON_SCOPE_EXIT { Blueprint->ClearFlags(RF_Standalone); };
-	UEdGraph* EventGraph = Blueprint->UbergraphPages.IsEmpty() ? nullptr : Blueprint->UbergraphPages[0];
+	UEdGraph* EventGraph = Blueprint->UbergraphPages.IsEmpty() ? nullptr : Blueprint->UbergraphPages[0].Get();
 	if (!TestNotNull(TEXT("the event graph"), EventGraph))
 	{
 		return false;
@@ -150,7 +150,7 @@ bool FAnimBlueprintPropertyAccessReferenceTest::RunTest(const FString& Parameter
 		return false;
 	}
 	ON_SCOPE_EXIT { Blueprint->ClearFlags(RF_Standalone); };
-	UEdGraph* EventGraph = Blueprint->UbergraphPages.IsEmpty() ? nullptr : Blueprint->UbergraphPages[0];
+	UEdGraph* EventGraph = Blueprint->UbergraphPages.IsEmpty() ? nullptr : Blueprint->UbergraphPages[0].Get();
 	if (!TestNotNull(TEXT("the event graph"), EventGraph))
 	{
 		return false;
