@@ -16,6 +16,8 @@
 #include "ObjectAsTraceIdProxyArchive.h"
 #include "Serialization/ObjectWriter.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFInputVariableContext.h"
+#include "Variables/UAFNativeInputVariables.h"
 #include "Variables/UAFInstanceVariableContainer.h"
 #include "Variables/VariableOverrides.h"
 #include "Variables/StructDataCache.h"
@@ -370,22 +372,28 @@ bool FUAFTrace::OutputUAFInputVariables(const FUAFAssetInstance* Instance, uint6
 		return false;
 	}
 
-	// Input variables can be declared by this asset or by any provider it references; trace each
-	// distinct provider's Input bag as its own set.
-	TSet<const UUAFRigVMAsset*> Providers;
+	// Input variables can come from this asset, a referenced asset or a referenced native Input struct.
+	// Trace the Input bag of each distinct provider as its own set.
+	TSet<const UObject*> Providers;
 	Providers.Add(Asset);
-	for (const UUAFRigVMAsset* ReferencedAsset : Asset->GetReferencedVariableAssets())
+	Asset->VisitReferencedVariableSources([&Providers](const UObject* InReferencedVariableSource)
 	{
-		if (ReferencedAsset != nullptr)
+		if (Cast<UUAFRigVMAsset>(InReferencedVariableSource) || IsNativeInputVariablesStruct(Cast<UScriptStruct>(InReferencedVariableSource)))
 		{
-			Providers.Add(ReferencedAsset);
+			Providers.Add(InReferencedVariableSource);
 		}
-	}
+		return true;
+	});
 
 	bool bOutputAnything = false;
-	for (const UUAFRigVMAsset* Provider : Providers)
+	for (const UObject* Provider : Providers)
 	{
-		const FInstancedPropertyBag& InputDefaults = Provider->GetInputVariableDefaults();
+		const FInstancedPropertyBag* InputDefaultsPtr = FUAFInputVariableContext::GetProviderInputDefaults(Provider);
+		if (InputDefaultsPtr == nullptr)
+		{
+			continue;
+		}
+		const FInstancedPropertyBag& InputDefaults = *InputDefaultsPtr;
 		const UPropertyBag* InputBag = InputDefaults.GetPropertyBagStruct();
 		if (InputBag == nullptr || InputBag->GetPropertyDescs().Num() == 0)
 		{
