@@ -16,7 +16,6 @@
 
 struct FSlateBrush;
 
-struct FDrawContext; // for backward compatibility
 namespace UE::Insights { class FDrawContext; }
 
 class ITimingTrackDrawContext;
@@ -163,9 +162,6 @@ private:
 
 public:
 	explicit FTimingViewDrawHelper(const UE::Insights::FDrawContext& InDrawContext, const FTimingTrackViewport& InViewport);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	explicit FTimingViewDrawHelper(const ::FDrawContext& InDrawContext, const FTimingTrackViewport& InViewport);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	~FTimingViewDrawHelper();
 
 	/**

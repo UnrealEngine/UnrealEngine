@@ -17,7 +17,6 @@
 #include "InsightsCore/Common/FixedCircularBuffer.h"
 
 // TraceInsights
-#include "Insights/Config.h"
 #include "Insights/ITimingViewSession.h"
 #include "Insights/TimingProfiler/ViewModels/TimerNode.h"
 #include "Insights/ViewModels/BaseTimingTrack.h"
@@ -26,10 +25,6 @@
 #include "Insights/ViewModels/TimingTrackViewport.h"
 #include "Insights/ViewModels/TimingViewDrawHelper.h"
 #include "Insights/ViewModels/TooltipDrawState.h"
-
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-#include "Insights/ITimingViewExtender.h"
-#endif
 
 class FMenuBuilder;
 class FUICommandList;
@@ -629,11 +624,6 @@ protected:
 
 	// Get all the plugin extenders we care about
 	TArray<UE::Insights::Timing::ITimingViewExtender*> GetExtenders() const;
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TArray<::Insights::ITimingViewExtender*> GetOldExtenders() const;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 
 	FReply AllowTracksToProcessOnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 	FReply AllowTracksToProcessOnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);

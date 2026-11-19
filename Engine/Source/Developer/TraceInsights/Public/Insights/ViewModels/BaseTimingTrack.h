@@ -13,13 +13,6 @@
 // TraceInsightsCore
 #include "InsightsCore/Common/SimpleRtti.h"
 
-// TraceInsights
-#include "Insights/Config.h"
-
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-#include "Insights/ITimingViewSession.h"
-#endif
-
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FMenuBuilder;

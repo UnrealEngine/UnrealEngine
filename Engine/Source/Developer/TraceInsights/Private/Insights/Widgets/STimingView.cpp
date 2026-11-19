@@ -59,7 +59,6 @@
 // TraceInsights
 #include "Insights/Common/InsightsAnalytics.h"
 #include "Insights/Common/InsightsMenuBuilder.h"
-#include "Insights/Config.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsSettings.h"
 #include "Insights/InsightsStyle.h"
@@ -152,16 +151,6 @@ namespace UE::Insights::Timing
 {
 	const FName TimingViewExtenderFeatureName(TEXT("TimingViewExtender"));
 }
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-namespace Insights
-{
-	const FName TimingViewExtenderFeatureName(TEXT("TimingViewExtenderOld"));
-}
-namespace UE::Insights
-{
-	const FName TimingViewExtenderFeatureName(TEXT("TimingViewExtenderOld"));
-}
-#endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 
 namespace UE::Insights::TimingProfiler
 {
@@ -212,15 +201,6 @@ STimingView::~STimingView()
 			Extender->OnEndSession(*this);
 		}
 	}
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	::Insights::ITimingViewSession* CurrentTimingViewSession = (::Insights::ITimingViewSession*)(Timing::ITimingViewSession*)this;
-	for (::Insights::ITimingViewExtender* Extender : GetOldExtenders())
-	{
-		Extender->OnEndSession(*CurrentTimingViewSession);
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 
 	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, TimingRegionsSharedState.Get());
 	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, FileActivitySharedState.Get());
@@ -553,15 +533,6 @@ void STimingView::Reset(bool bIsFirstReset)
 				Extender->OnEndSession(*this);
 			}
 		}
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		::Insights::ITimingViewSession* CurrentTimingViewSession = (::Insights::ITimingViewSession*)(Timing::ITimingViewSession*)this;
-		for (::Insights::ITimingViewExtender* Extender : GetOldExtenders())
-		{
-			Extender->OnEndSession(*CurrentTimingViewSession);
-		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 	}
 
 	//////////////////////////////////////////////////
@@ -756,15 +727,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Extender->OnBeginSession(*this);
 		}
 	}
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	::Insights::ITimingViewSession* CurrentTimingViewSession = (::Insights::ITimingViewSession*)(Timing::ITimingViewSession*)this;
-	for (::Insights::ITimingViewExtender* Extender : GetOldExtenders())
-	{
-		Extender->OnBeginSession(*CurrentTimingViewSession);
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1008,16 +970,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (Session)
 	{
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		::Insights::ITimingViewSession* CurrentTimingViewSession = (::Insights::ITimingViewSession*)(Timing::ITimingViewSession*)this;
-		for (::Insights::ITimingViewExtender* Extender : GetOldExtenders())
-		{
-			Extender->Tick(*CurrentTimingViewSession, *Session.Get());
-		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-
 		// Re-sort now (if we need to).
 		UpdateScrollableTracksOrder();
 	}
@@ -3470,15 +3422,6 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 			bHasAnyActions |= Extender->ExtendGlobalContextMenu(*this, MenuBuilder);
 		}
 	}
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	::Insights::ITimingViewSession* CurrentTimingViewSession = (::Insights::ITimingViewSession*)(Timing::ITimingViewSession*)this;
-	for (::Insights::ITimingViewExtender* Extender : GetOldExtenders())
-	{
-		bHasAnyActions |= Extender->ExtendGlobalContextMenu(*CurrentTimingViewSession, MenuBuilder);
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 
 	if (!bHasAnyActions)
 	{
@@ -5377,16 +5320,6 @@ TSharedRef<SWidget> STimingView::MakeCpuGpuTracksFilterMenu()
 		}
 	}
 
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	::Insights::ITimingViewSession* CurrentTimingViewSession = (::Insights::ITimingViewSession*)(Timing::ITimingViewSession*)this;
-	for (::Insights::ITimingViewExtender* Extender : GetOldExtenders())
-	{
-		Extender->ExtendGpuTracksFilterMenu(*CurrentTimingViewSession, MenuBuilder);
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-
 	// Let any plugin extend the CPU Tracks Filter menu.
 	for (Timing::ITimingViewExtender* Extender : GetExtenders())
 	{
@@ -5395,14 +5328,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Extender->ExtendCpuTracksFilterMenu(*this, MenuBuilder);
 		}
 	}
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	for (::Insights::ITimingViewExtender* Extender : GetOldExtenders())
-	{
-		Extender->ExtendCpuTracksFilterMenu(*CurrentTimingViewSession, MenuBuilder);
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 
 	return MenuBuilder.MakeWidget();
 }
@@ -5429,15 +5354,6 @@ TSharedRef<SWidget> STimingView::MakeOtherTracksFilterMenu()
 			Extender->ExtendOtherTracksFilterMenu(*this, MenuBuilder);
 		}
 	}
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	::Insights::ITimingViewSession* CurrentTimingViewSession = (::Insights::ITimingViewSession*)(Timing::ITimingViewSession*)this;
-	for (::Insights::ITimingViewExtender* Extender : GetOldExtenders())
-	{
-		Extender->ExtendOtherTracksFilterMenu(*CurrentTimingViewSession, MenuBuilder);
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 
 	return MenuBuilder.MakeWidget();
 }
@@ -5470,15 +5386,6 @@ TSharedRef<SWidget> STimingView::MakePluginTracksFilterMenu()
 			Extender->ExtendFilterMenu(*this, MenuBuilder);
 		}
 	}
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	::Insights::ITimingViewSession* CurrentTimingViewSession = (::Insights::ITimingViewSession*)(Timing::ITimingViewSession*)this;
-	for (::Insights::ITimingViewExtender* Extender : GetOldExtenders())
-	{
-		Extender->ExtendFilterMenu(*CurrentTimingViewSession, MenuBuilder);
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 
 	return MenuBuilder.MakeWidget();
 }
@@ -6088,14 +5995,6 @@ void STimingView::QuickFind_Execute()
 				Extender->AddQuickFindFilters(NewFilterConfigurator);
 			}
 		}
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		for (::Insights::ITimingViewExtender* Extender : GetOldExtenders())
-		{
-			Extender->AddQuickFindFilters(NewFilterConfigurator);
-		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 
 		QuickFindVm = MakeShared<::Insights::FQuickFind>(NewFilterConfigurator);
 		constexpr bool bUseCustomFilter = false;
@@ -6519,17 +6418,6 @@ TArray<Timing::ITimingViewExtender*> STimingView::GetExtenders() const
 {
 	return IModularFeatures::Get().GetModularFeatureImplementations<Timing::ITimingViewExtender>(Timing::TimingViewExtenderFeatureName);
 }
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TArray<::Insights::ITimingViewExtender*> STimingView::GetOldExtenders() const
-{
-	return IModularFeatures::Get().GetModularFeatureImplementations<::Insights::ITimingViewExtender>(::Insights::TimingViewExtenderFeatureName);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

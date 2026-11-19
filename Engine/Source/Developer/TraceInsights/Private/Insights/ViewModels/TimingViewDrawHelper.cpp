@@ -292,15 +292,6 @@ FTimingViewDrawHelper::FTimingViewDrawHelper(const UE::Insights::FDrawContext& I
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FTimingViewDrawHelper::FTimingViewDrawHelper(const ::FDrawContext& InDrawContext, const FTimingTrackViewport& InViewport)
-	: FTimingViewDrawHelper((const UE::Insights::FDrawContext&)InDrawContext, InViewport)
-{
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 FTimingViewDrawHelper::~FTimingViewDrawHelper()
 {
 }

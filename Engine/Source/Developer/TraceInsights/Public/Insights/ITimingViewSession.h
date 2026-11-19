@@ -9,9 +9,6 @@
 #include "Misc/EnumClassFlags.h"
 #include "Templates/SharedPointer.h"
 
-// TraceInsights
-#include "Insights/Config.h"
-
 class SWidget;
 
 class FBaseTimingTrack;
@@ -19,15 +16,6 @@ class FTimingEventsTrack;
 class ITimingEvent;
 class ITimingEventRelation;
 enum class ETimingTrackLocation : uint32; // Insights/ViewModels/BaseTimingTrack.h
-
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-namespace Insights { enum class ETimeChangedFlags : int32; }
-namespace Insights { class ITimeMarker; }
-namespace Insights { class ITimingViewSession; }
-namespace UE::Insights { using ETimeChangedFlags = ::Insights::ETimeChangedFlags; }
-namespace UE::Insights { using ITimeMarker = ::Insights::ITimeMarker; }
-namespace UE::Insights { using ITimingViewSession = ::Insights::ITimingViewSession; }
-#endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 
 namespace UE::Insights::Timing
 {
@@ -201,79 +189,3 @@ public:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights::Timing
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-#if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
-namespace Insights
-{
-
-enum class UE_DEPRECATED(5.5, "ITimeMarker class was moved inside UE::Insights::Timing namespace") ETimeChangedFlags : int32
-{
-	None,
-	Interactive = (1 << 0)
-};
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-ENUM_CLASS_FLAGS(ETimeChangedFlags);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-class UE_DEPRECATED(5.5, "ITimeMarker class was moved inside UE::Insights::Timing namespace") ITimeMarker
-{
-public:
-	virtual ~ITimeMarker() = default;
-
-	virtual double GetTime() const = 0;
-	virtual void SetTime(const double  InTime) = 0;
-};
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FSelectionChangedDelegate, ETimeChangedFlags /*InFlags*/, double /*StartTime*/, double /*EndTime*/);
-DECLARE_MULTICAST_DELEGATE_TwoParams(FTimeMarkerChangedDelegate, ETimeChangedFlags /*InFlags*/, double /*TimeMarker*/);
-DECLARE_MULTICAST_DELEGATE_TwoParams(FCustomTimeMarkerChangedDelegate, ETimeChangedFlags /*InFlags*/, TSharedRef<ITimeMarker> /*TimeMarker*/);
-DECLARE_MULTICAST_DELEGATE_OneParam(FHoveredTrackChangedDelegate, const TSharedPtr<FBaseTimingTrack> /*InTrack*/);
-DECLARE_MULTICAST_DELEGATE_OneParam(FHoveredEventChangedDelegate, const TSharedPtr<const ITimingEvent> /*InEvent*/);
-DECLARE_MULTICAST_DELEGATE_OneParam(FSelectedTrackChangedDelegate, const TSharedPtr<FBaseTimingTrack> /*InTrack*/);
-DECLARE_MULTICAST_DELEGATE_OneParam(FSelectedEventChangedDelegate, const TSharedPtr<const ITimingEvent> /*InEvent*/);
-DECLARE_MULTICAST_DELEGATE(FTrackVisibilityChangedDelegate);
-DECLARE_MULTICAST_DELEGATE_OneParam(FTrackAddedDelegate, const TSharedPtr<const FBaseTimingTrack> /*Track*/);
-DECLARE_MULTICAST_DELEGATE_OneParam(FTrackRemovedDelegate, const TSharedPtr<const FBaseTimingTrack> /*Track*/);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-class UE_DEPRECATED(5.5, "ITimingViewSession class was moved inside UE::Insights::Timing namespace") ITimingViewSession
-{
-public:
-	virtual ~ITimingViewSession() = default;
-	virtual const FName& GetName() const = 0;
-	virtual void AddTopDockedTrack(TSharedPtr<FBaseTimingTrack> Track) = 0;
-	virtual bool RemoveTopDockedTrack(TSharedPtr<FBaseTimingTrack> Track) = 0;
-	virtual void AddBottomDockedTrack(TSharedPtr<FBaseTimingTrack> Track) = 0;
-	virtual bool RemoveBottomDockedTrack(TSharedPtr<FBaseTimingTrack> Track) = 0;
-	virtual void AddScrollableTrack(TSharedPtr<FBaseTimingTrack> Track) = 0;
-	virtual bool RemoveScrollableTrack(TSharedPtr<FBaseTimingTrack> Track) = 0;
-	virtual void InvalidateScrollableTracksOrder() = 0;
-	virtual void AddForegroundTrack(TSharedPtr<FBaseTimingTrack> Track) = 0;
-	virtual bool RemoveForegroundTrack(TSharedPtr<FBaseTimingTrack> Track) = 0;
-	virtual void AddTrack(TSharedPtr<FBaseTimingTrack> Track, ETimingTrackLocation Location) = 0;
-	virtual bool RemoveTrack(TSharedPtr<FBaseTimingTrack> Track) = 0;
-	virtual TSharedPtr<FBaseTimingTrack> FindTrack(uint64 InTrackId) = 0;
-	virtual double GetTimeMarker() const = 0;
-	virtual void SetTimeMarker(double InTimeMarker) = 0;
-	virtual void SetAndCenterOnTimeMarker(double InTimeMarker) = 0;
-	virtual FSelectionChangedDelegate& OnSelectionChanged() = 0;
-	virtual FTimeMarkerChangedDelegate& OnTimeMarkerChanged() = 0;
-	virtual FCustomTimeMarkerChangedDelegate& OnCustomTimeMarkerChanged() = 0;
-	virtual FHoveredTrackChangedDelegate& OnHoveredTrackChanged() = 0;
-	virtual FHoveredEventChangedDelegate& OnHoveredEventChanged() = 0;
-	virtual FSelectedTrackChangedDelegate& OnSelectedTrackChanged() = 0;
-	virtual FSelectedEventChangedDelegate& OnSelectedEventChanged() = 0;
-	virtual FTrackVisibilityChangedDelegate& OnTrackVisibilityChanged() = 0;
-	virtual FTrackAddedDelegate& OnTrackAdded() = 0;
-	virtual FTrackRemovedDelegate& OnTrackRemoved() = 0;
-	virtual void ResetSelectedEvent() = 0;
-	virtual void ResetEventFilter() = 0;
-	virtual void PreventThrottling() = 0;
-	virtual void AddOverlayWidget(const TSharedRef<SWidget>& InWidget) = 0;
-};
-
-} // namespace Insights
-#endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
