@@ -16,6 +16,8 @@
 #include "Engine/World.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "NavAreas/NavArea_Default.h"
+#include "NavAreas/NavArea_Null.h"
+#include "NavAreas/NavArea_Obstacle.h"
 #include "NavigationSystem.h"
 #include "NavLinkCustomComponent.h"
 #include "NavMesh/NavMeshPath.h"
@@ -112,6 +114,16 @@ private:
 };
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 
+/** Area box under one segment of the link, splitting the ground polys crossed by the segment.
+ *  The range is relative to the segment length, like the t values of the segment link parts. */
+struct FSegmentAreaPatch
+{
+	bool bUnderSegmentB = false;
+	double StartT = 0.;
+	double EndT = 0.;
+	TSubclassOf<UNavArea> AreaClass;
+};
+
 struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTestEnvironment
 {
 	UNavLinkCustomComponent* Link = nullptr;
@@ -120,15 +132,57 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 	/** Can be changed before Setup. */
 	FLinkLayout Layout;
 
+	/** Can be changed before Setup. */
+	TArray<FSegmentAreaPatch> AreaPatches;
+
+	/** Can be changed before Setup: the right segment of the segment link goes from MaxY to MinY instead of from MinY to MaxY. */
+	bool bReverseSegmentB = false;
+
 	bool Setup(FAutomationTestBase& Test, const bool bInUseSegmentLink)
 	{
 		bUseSegmentLink = bInUseSegmentLink;
 		OnPreBuild = [this](FNavMeshTestEnvironment&, FAutomationTestBase& InTest)
 		{
-			return SpawnWall(InTest) && SpawnLink(InTest);
+			return SpawnWall(InTest) && SpawnAreaPatches(InTest) && SpawnLink(InTest);
 		};
 
 		return FNavMeshTestEnvironment::Setup(Test);
+	}
+
+	/** Returns the Y coordinate of the segments of the layout at the given t. */
+	double GetSegmentY(const double T) const
+	{
+		return Layout.LinkY - Layout.SegmentHalfWidth + T * 2. * Layout.SegmentHalfWidth;
+	}
+
+	bool SpawnAreaPatches(FAutomationTestBase& Test)
+	{
+		constexpr double PatchHalfSizeX = 50.;
+		constexpr double PatchHalfHeight = 40.;
+		for (int32 PatchIndex = 0; PatchIndex < AreaPatches.Num(); ++PatchIndex)
+		{
+			const FSegmentAreaPatch& Patch = AreaPatches[PatchIndex];
+			AActor* PatchActor = World->SpawnActor<AActor>();
+			if (!PatchActor)
+			{
+				Test.AddError(TEXT("Failed to spawn area patch actor"));
+				return false;
+			}
+
+			const double MinY = GetSegmentY(Patch.StartT);
+			const double MaxY = GetSegmentY(Patch.EndT);
+			const double PatchX = Patch.bUnderSegmentB ? Layout.LinkRightX : Layout.LinkLeftX;
+			UBoxComponent* PatchBox = NewObject<UBoxComponent>(PatchActor, *FString::Printf(TEXT("AreaPatch%d"), PatchIndex));
+			PatchBox->SetBoxExtent(FVector(PatchHalfSizeX, (MaxY - MinY) * 0.5, PatchHalfHeight));
+			PatchBox->SetWorldLocation(FVector(PatchX, (MinY + MaxY) * 0.5, FloorHalfExtent.Z));
+			PatchBox->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			PatchBox->bDynamicObstacle = true;
+			PatchBox->SetAreaClassOverride(Patch.AreaClass);
+			PatchBox->SetMobility(EComponentMobility::Static);
+			PatchActor->SetRootComponent(PatchBox);
+			PatchBox->RegisterComponent();
+		}
+		return true;
 	}
 
 	/** Same as Setup, but the link modifier is exported directly by a navigation element, without going through the link processor
@@ -242,9 +296,11 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 		const double LinkZ = FloorHalfExtent.Z + 10.;
 		const double MinY = Layout.LinkY - Layout.SegmentHalfWidth;
 		const double MaxY = Layout.LinkY + Layout.SegmentHalfWidth;
+		const double RightStartY = bReverseSegmentB ? MaxY : MinY;
+		const double RightEndY = bReverseSegmentB ? MinY : MaxY;
 		Link->SetSegmentLinkData(
 			FVector(Layout.LinkLeftX, MinY, LinkZ), FVector(Layout.LinkLeftX, MaxY, LinkZ),
-			FVector(Layout.LinkRightX, MinY, LinkZ), FVector(Layout.LinkRightX, MaxY, LinkZ),
+			FVector(Layout.LinkRightX, RightStartY, LinkZ), FVector(Layout.LinkRightX, RightEndY, LinkZ),
 			Direction);
 	}
 
@@ -341,7 +397,8 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 #endif // WITH_NAVMESH_CLUSTER_LINKS
 
 #if WITH_NAVMESH_SEGMENT_LINKS
-	/** Connected part of the segment link, defined by its ranges on the left and right segments, relative to the segment lengths. */
+	/** Connected part of the segment link, defined by its ranges on the left and right segments, relative to the segment lengths.
+	 *  StartTB faces StartT: it is greater than EndTB when the right segment runs the other way. */
 	struct FSegmentLinkPart
 	{
 		int32 TileIndex = INDEX_NONE;
@@ -395,7 +452,7 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 						continue;
 					}
 
-					// The vertices of a part are its start and end on the left segment, then its start and end on the right segment.
+					// The vertices of a part are in contour order: start and end on the left segment, then end and start on the right segment.
 					double PartT[4];
 					for (int32 PointIndex = 0; PointIndex < 4; ++PointIndex)
 					{
@@ -407,7 +464,7 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 						PartT[PointIndex] = SegmentLengthSqs[Side] > 0. ? dtVdot(ToPoint, SegmentDirs[Side]) / SegmentLengthSqs[Side] : 0.;
 					}
 
-					Parts.Add({ TileIndex, FMath::Min(PartT[0], PartT[1]), FMath::Max(PartT[0], PartT[1]), FMath::Min(PartT[2], PartT[3]), FMath::Max(PartT[2], PartT[3]) });
+					Parts.Add({ TileIndex, PartT[0], PartT[1], PartT[3], PartT[2] });
 				}
 			}
 		}
@@ -415,28 +472,145 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 		return Parts;
 	}
 
-	/** Tests that the segment link has connected parts and that no part is duplicated or overlaps another one.
-	 *  Parts can share a range on one segment (e.g. one ground poly on the left side facing several ground polys on the right side),
-	 *  so two parts only overlap if their ranges overlap on both segments. */
-	void TestSegmentLinkParts(FAutomationTestBase& Test, const TArray<FSegmentLinkPart>& Parts) const
+	/** Ground polys crossed by the segments of the layout, sampled along the segments. */
+	struct FSegmentPolyRuns
 	{
+		struct FRange
+		{
+			double StartT = 0.;
+			double EndT = 0.;
+		};
+
+		/** Number of ranges of a single ground poly along segment A and along segment B. */
+		int32 NumA = 0;
+		int32 NumB = 0;
+		/** First and last points of segment A and of segment B on the navmesh. */
+		FRange ExtentA;
+		FRange ExtentB;
+		/** Ranges of a single ground poly on each segment, along both segments at the same t. */
+		TArray<FRange> BothRanges;
+		/** Part of the segments where both segments are on the navmesh at the same t. */
+		double BothCoverage = 0.;
+	};
+
+	/** Returns the ground poly under the given point, or INVALID_NAVNODEREF. */
+	NavNodeRef FindGroundPoly(const FVector& Point) const
+	{
+		const NavNodeRef PolyRef = NavMesh->FindNearestPoly(Point, FVector(1., 1., 100.));
+		const dtNavMesh* DetourMesh = NavMesh->GetRecastMesh();
+		const dtMeshTile* Tile = nullptr;
+		const dtPoly* Poly = nullptr;
+		if (PolyRef == INVALID_NAVNODEREF || !DetourMesh || dtStatusFailed(DetourMesh->getTileAndPolyByRef(PolyRef, &Tile, &Poly)))
+		{
+			return INVALID_NAVNODEREF;
+		}
+		return Poly->getType() == DT_POLYTYPE_GROUND ? PolyRef : INVALID_NAVNODEREF;
+	}
+
+	FSegmentPolyRuns SampleSegmentPolyRuns() const
+	{
+		constexpr int32 NumSamples = 400;
+		const double LinkZ = FloorHalfExtent.Z + 10.;
+		FSegmentPolyRuns Runs;
+		NavNodeRef PrevA = INVALID_NAVNODEREF;
+		NavNodeRef PrevB = INVALID_NAVNODEREF;
+		bool bPrevBoth = false;
+		int32 NumBothSamples = 0;
+		for (int32 SampleIndex = 0; SampleIndex <= NumSamples; ++SampleIndex)
+		{
+			const double T = (double)SampleIndex / NumSamples;
+			const double Y = GetSegmentY(T);
+			const NavNodeRef PolyA = FindGroundPoly(FVector(Layout.LinkLeftX, Y, LinkZ));
+			const NavNodeRef PolyB = FindGroundPoly(FVector(Layout.LinkRightX, Y, LinkZ));
+			const bool bBoth = PolyA != INVALID_NAVNODEREF && PolyB != INVALID_NAVNODEREF;
+			if (PolyA != INVALID_NAVNODEREF)
+			{
+				Runs.ExtentA.StartT = Runs.NumA == 0 ? T : Runs.ExtentA.StartT;
+				Runs.ExtentA.EndT = T;
+				Runs.NumA += PolyA != PrevA ? 1 : 0;
+			}
+			if (PolyB != INVALID_NAVNODEREF)
+			{
+				Runs.ExtentB.StartT = Runs.NumB == 0 ? T : Runs.ExtentB.StartT;
+				Runs.ExtentB.EndT = T;
+				Runs.NumB += PolyB != PrevB ? 1 : 0;
+			}
+			if (bBoth)
+			{
+				if (!bPrevBoth || PolyA != PrevA || PolyB != PrevB)
+				{
+					Runs.BothRanges.Add({ T, T });
+				}
+				Runs.BothRanges.Last().EndT = T;
+				NumBothSamples++;
+			}
+			PrevA = PolyA;
+			PrevB = PolyB;
+			bPrevBoth = bBoth;
+		}
+		Runs.BothCoverage = (double)NumBothSamples / (NumSamples + 1);
+		return Runs;
+	}
+
+	/** Tests that the segment link has connected parts and that no part overlaps another one on A or on B.
+	 *  Each part has the same t range on A and B when bSameRangeOnBothSegments is set. Otherwise, all the parts map A to B with the same linear function,
+	 *  which is the case when the segments are not on the navmesh over the same range or run in opposite directions. */
+	void TestSegmentLinkParts(FAutomationTestBase& Test, const TArray<FSegmentLinkPart>& Parts, const bool bSameRangeOnBothSegments = true) const
+	{
+		constexpr double TTolerance = 0.01;
 		Test.TestTrue(TEXT("Segment link should have connected parts"), Parts.Num() > 0);
 
 		auto RangesOverlap = [](double StartA, double EndA, double StartB, double EndB)
 			{
-				return StartA < EndB - UE_KINDA_SMALL_NUMBER && StartB < EndA - UE_KINDA_SMALL_NUMBER;
+				return FMath::Min(StartA, EndA) < FMath::Max(StartB, EndB) - TTolerance && FMath::Min(StartB, EndB) < FMath::Max(StartA, EndA) - TTolerance;
 			};
+
+		// Linear function mapping A to B, from the longest part.
+		double Slope = 1.;
+		double Offset = 0.;
+		if (!bSameRangeOnBothSegments && Parts.Num() > 0)
+		{
+			const FSegmentLinkPart* Longest = &Parts[0];
+			for (const FSegmentLinkPart& Part : Parts)
+			{
+				Longest = (Part.EndT - Part.StartT > Longest->EndT - Longest->StartT) ? &Part : Longest;
+			}
+			const double LongestLength = Longest->EndT - Longest->StartT;
+			Slope = LongestLength > UE_KINDA_SMALL_NUMBER ? (Longest->EndTB - Longest->StartTB) / LongestLength : 1.;
+			Offset = Longest->StartTB - Slope * Longest->StartT;
+		}
 
 		for (int32 Index = 0; Index < Parts.Num(); ++Index)
 		{
+			const FSegmentLinkPart& Part = Parts[Index];
+			Test.TestTrue(*FString::Printf(TEXT("Segment link part [%.3f, %.3f]-[%.3f, %.3f] (tile %d) should map A to B like the other parts (tB = %.3f + %.3f * tA)"),
+				Part.StartT, Part.EndT, Part.StartTB, Part.EndTB, Part.TileIndex, Offset, Slope),
+				FMath::Abs(Offset + Slope * Part.StartT - Part.StartTB) <= TTolerance && FMath::Abs(Offset + Slope * Part.EndT - Part.EndTB) <= TTolerance);
+
 			for (int32 OtherIndex = Index + 1; OtherIndex < Parts.Num(); ++OtherIndex)
 			{
-				const FSegmentLinkPart& Part = Parts[Index];
 				const FSegmentLinkPart& Other = Parts[OtherIndex];
-				Test.TestFalse(*FString::Printf(TEXT("Segment link part [%.3f, %.3f]-[%.3f, %.3f] (tile %d) should not overlap part [%.3f, %.3f]-[%.3f, %.3f] (tile %d)"),
+				Test.TestFalse(*FString::Printf(TEXT("Segment link part [%.3f, %.3f]-[%.3f, %.3f] (tile %d) should not overlap part [%.3f, %.3f]-[%.3f, %.3f] (tile %d) on segment A"),
 					Part.StartT, Part.EndT, Part.StartTB, Part.EndTB, Part.TileIndex, Other.StartT, Other.EndT, Other.StartTB, Other.EndTB, Other.TileIndex),
-					RangesOverlap(Part.StartT, Part.EndT, Other.StartT, Other.EndT) && RangesOverlap(Part.StartTB, Part.EndTB, Other.StartTB, Other.EndTB));
+					RangesOverlap(Part.StartT, Part.EndT, Other.StartT, Other.EndT));
+				Test.TestFalse(*FString::Printf(TEXT("Segment link part [%.3f, %.3f]-[%.3f, %.3f] (tile %d) should not overlap part [%.3f, %.3f]-[%.3f, %.3f] (tile %d) on segment B"),
+					Part.StartT, Part.EndT, Part.StartTB, Part.EndTB, Part.TileIndex, Other.StartT, Other.EndT, Other.StartTB, Other.EndTB, Other.TileIndex),
+					RangesOverlap(Part.StartTB, Part.EndTB, Other.StartTB, Other.EndTB));
 			}
+		}
+	}
+
+	/** Tests that each part starts and ends like a range of ground polys facing each other. Ranges are sampled, hence the tolerance. */
+	static void TestSegmentLinkPartsMatchRanges(FAutomationTestBase& Test, const FSegmentPolyRuns& Runs, const TArray<FSegmentLinkPart>& Parts)
+	{
+		constexpr double TTolerance = 0.01;
+		for (const FSegmentLinkPart& Part : Parts)
+		{
+			const bool bMatchesRange = Runs.BothRanges.ContainsByPredicate([&Part](const FSegmentPolyRuns::FRange& Range)
+				{
+					return FMath::Abs(Part.StartT - Range.StartT) <= TTolerance && FMath::Abs(Part.EndT - Range.EndT) <= TTolerance;
+				});
+			Test.TestTrue(*FString::Printf(TEXT("Segment link part [%.3f, %.3f] should match a range of ground polys facing each other"), Part.StartT, Part.EndT), bMatchesRange);
 		}
 	}
 
@@ -1131,6 +1305,264 @@ bool FNavMeshCustomLink_SegmentNeighborTileRebuilt::RunTest(const FString& Param
 	}
 
 	return !HasAnyErrors();
+}
+
+namespace UE::Navigation::NavMeshCustomLinkTest
+{
+
+using FSegmentPartsChecks = TFunctionRef<void(const FCustomLinkTestEnvironment&, const FCustomLinkTestEnvironment::FSegmentPolyRuns&,
+	const TArray<FCustomLinkTestEnvironment::FSegmentLinkPart>&)>;
+
+/** Builds the default segment link layout with the given area patches, then tests the parts of the segment link with the common checks and the given ones. */
+bool TestSegmentLinkPartsWithPatches(FAutomationTestBase& Test, const TArray<FSegmentAreaPatch>& Patches, FSegmentPartsChecks Checks, const bool bReverseSegmentB = false)
+{
+	FCustomLinkTestEnvironment Environment;
+	Environment.AreaPatches = Patches;
+	Environment.bReverseSegmentB = bReverseSegmentB;
+	if (!Environment.Setup(Test, /*bUseSegmentLink*/ true))
+	{
+		return false;
+	}
+
+	if (!Test.TestEqual(TEXT("Segment link of the default layout should be inside a single navmesh tile"), Environment.GetSegmentLinkTiles().Num(), 1))
+	{
+		return false;
+	}
+
+	const FCustomLinkTestEnvironment::FSegmentPolyRuns Runs = Environment.SampleSegmentPolyRuns();
+	const TArray<FCustomLinkTestEnvironment::FSegmentLinkPart> Parts = Environment.GatherSegmentLinkParts();
+	Test.AddInfo(FString::Printf(TEXT("Ground poly ranges: %d on A, %d on B, %d on both. %d parts."), Runs.NumA, Runs.NumB, Runs.BothRanges.Num(), Parts.Num()));
+
+	// Parts have the same range on both segments when the segments run the same way and are on the navmesh over the same range.
+	constexpr double ExtentTolerance = 0.01;
+	const bool bSameRangeOnBothSegments = !bReverseSegmentB
+		&& FMath::Abs(Runs.ExtentA.StartT - Runs.ExtentB.StartT) <= ExtentTolerance && FMath::Abs(Runs.ExtentA.EndT - Runs.ExtentB.EndT) <= ExtentTolerance;
+	Environment.TestSegmentLinkParts(Test, Parts, bSameRangeOnBothSegments);
+	Checks(Environment, Runs, Parts);
+	return !Test.HasAnyErrors();
+}
+
+/** Tests that the parts match the ground polys facing each other on both segments, when they fit in the parts of a segment link. */
+void TestSegmentLinkPartsMatchPolys(FAutomationTestBase& Test, const FCustomLinkTestEnvironment::FSegmentPolyRuns& Runs,
+	const TArray<FCustomLinkTestEnvironment::FSegmentLinkPart>& Parts)
+{
+	const int32 NumBoth = Runs.BothRanges.Num();
+	if (!Test.TestTrue(*FString::Printf(TEXT("Ground poly ranges facing each other (%d) should fit in the parts of a segment link (%d)"), NumBoth, DT_MAX_OFFMESH_SEGMENT_PARTS),
+		NumBoth <= DT_MAX_OFFMESH_SEGMENT_PARTS))
+	{
+		return;
+	}
+
+	// Parts don't overlap, so matching parts and ranges one to one means that each range has its part.
+	Test.TestEqual(TEXT("Segment link should have one part per range of ground polys facing each other"), Parts.Num(), NumBoth);
+	FCustomLinkTestEnvironment::TestSegmentLinkPartsMatchRanges(Test, Runs, Parts);
+}
+
+/** Tests that a path across the wall at the given Y is complete and goes through the segment link. */
+void TestPathAcrossWallUsesLink(FAutomationTestBase& Test, const FCustomLinkTestEnvironment& Environment, const double QueryY)
+{
+	const FPathFindingResult Result = Environment.FindPathAcrossWall(QueryY);
+	Test.TestTrue(*FString::Printf(TEXT("Path across the wall at Y=%.0f should be complete"), QueryY), Environment.IsCompletePath(Result));
+	if (Result.Path.IsValid())
+	{
+		Test.TestTrue(*FString::Printf(TEXT("Path across the wall at Y=%.0f should contain the custom link id"), QueryY), Result.Path->ContainsCustomLink(Environment.Link->GetId()));
+	}
+}
+
+} // namespace UE::Navigation::NavMeshCustomLinkTest
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentPartsSplitSegmentB,
+	"System.Navigation.NavMesh.CustomLink.Segment.PartsSplitSegmentB",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentPartsSplitSegmentB::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	// Segment B crosses more ground polys than segment A: each part must only cover the range of A facing its poly on B.
+	const TArray<FSegmentAreaPatch> Patches = { { /*bUnderSegmentB*/ true, 0.5, 1.2, UNavArea_Obstacle::StaticClass() } };
+	return TestSegmentLinkPartsWithPatches(*this, Patches, [this](const FCustomLinkTestEnvironment&, const FCustomLinkTestEnvironment::FSegmentPolyRuns& Runs,
+		const TArray<FCustomLinkTestEnvironment::FSegmentLinkPart>& Parts)
+		{
+			TestTrue(*FString::Printf(TEXT("Segment B should cross more ground polys (%d) than segment A (%d)"), Runs.NumB, Runs.NumA), Runs.NumB > Runs.NumA);
+			TestSegmentLinkPartsMatchPolys(*this, Runs, Parts);
+		});
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentPartsShiftedSplits,
+	"System.Navigation.NavMesh.CustomLink.Segment.PartsShiftedSplits",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentPartsShiftedSplits::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	// Segments A and B are split at different t: parts must be cut at the splits of both segments.
+	const TArray<FSegmentAreaPatch> Patches =
+	{
+		{ /*bUnderSegmentB*/ false, -0.2, 0.35, UNavArea_Obstacle::StaticClass() },
+		{ /*bUnderSegmentB*/ true, 0.65, 1.2, UNavArea_Obstacle::StaticClass() },
+	};
+	return TestSegmentLinkPartsWithPatches(*this, Patches, [this](const FCustomLinkTestEnvironment&, const FCustomLinkTestEnvironment::FSegmentPolyRuns& Runs,
+		const TArray<FCustomLinkTestEnvironment::FSegmentLinkPart>& Parts)
+		{
+			TestTrue(*FString::Printf(TEXT("Segments should be split at different t (ranges: %d on A, %d on B, %d on both)"), Runs.NumA, Runs.NumB, Runs.BothRanges.Num()),
+				Runs.NumA >= 2 && Runs.NumB >= 2 && Runs.BothRanges.Num() > FMath::Max(Runs.NumA, Runs.NumB));
+			TestSegmentLinkPartsMatchPolys(*this, Runs, Parts);
+		});
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentPartsAboveMax,
+	"System.Navigation.NavMesh.CustomLink.Segment.PartsAboveMax",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentPartsAboveMax::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	// More ground polys face each other than the parts of a segment link: only the longest parts are kept.
+	// Area patches grow by the agent radius: small patches alternate under A and B so that their splits don't merge.
+	const TArray<FSegmentAreaPatch> Patches =
+	{
+		{ /*bUnderSegmentB*/ false, 0.09, 0.11, UNavArea_Obstacle::StaticClass() },
+		{ /*bUnderSegmentB*/ true, 0.26, 0.28, UNavArea_Obstacle::StaticClass() },
+		{ /*bUnderSegmentB*/ false, 0.42, 0.44, UNavArea_Obstacle::StaticClass() },
+		{ /*bUnderSegmentB*/ true, 0.59, 0.61, UNavArea_Obstacle::StaticClass() },
+		{ /*bUnderSegmentB*/ false, 0.76, 0.78, UNavArea_Obstacle::StaticClass() },
+		{ /*bUnderSegmentB*/ true, 0.92, 0.94, UNavArea_Obstacle::StaticClass() },
+	};
+	return TestSegmentLinkPartsWithPatches(*this, Patches, [this](const FCustomLinkTestEnvironment&, const FCustomLinkTestEnvironment::FSegmentPolyRuns& Runs,
+		const TArray<FCustomLinkTestEnvironment::FSegmentLinkPart>& Parts)
+		{
+			if (!TestTrue(*FString::Printf(TEXT("Ground poly ranges facing each other (%d) should be more than the parts of a segment link (%d)"), Runs.BothRanges.Num(), DT_MAX_OFFMESH_SEGMENT_PARTS),
+				Runs.BothRanges.Num() > DT_MAX_OFFMESH_SEGMENT_PARTS))
+			{
+				return;
+			}
+			TestEqual(TEXT("Segment link should keep the max number of parts"), Parts.Num(), DT_MAX_OFFMESH_SEGMENT_PARTS);
+			FCustomLinkTestEnvironment::TestSegmentLinkPartsMatchRanges(*this, Runs, Parts);
+
+			// Kept parts are at least as long as the shortest of the longest ranges.
+			TArray<double> RangeLengths;
+			for (const FCustomLinkTestEnvironment::FSegmentPolyRuns::FRange& Range : Runs.BothRanges)
+			{
+				RangeLengths.Add(Range.EndT - Range.StartT);
+			}
+			RangeLengths.Sort([](double A, double B)
+				{
+					return A > B;
+				});
+			const double MinKeptLength = RangeLengths[DT_MAX_OFFMESH_SEGMENT_PARTS - 1];
+			for (const FCustomLinkTestEnvironment::FSegmentLinkPart& Part : Parts)
+			{
+				TestTrue(*FString::Printf(TEXT("Segment link part [%.3f, %.3f] should be one of the longest ranges (at least %.3f long)"), Part.StartT, Part.EndT, MinKeptLength),
+					Part.EndT - Part.StartT >= MinKeptLength - 0.01);
+			}
+		});
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentPartsHoleUnderSegmentB,
+	"System.Navigation.NavMesh.CustomLink.Segment.PartsHoleUnderSegmentB",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentPartsHoleUnderSegmentB::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	// A hole under segment B faces ground on segment A: no part may cover the hole.
+	const double HoleStartT = 0.4;
+	const double HoleEndT = 0.6;
+	const TArray<FSegmentAreaPatch> Patches = { { /*bUnderSegmentB*/ true, HoleStartT, HoleEndT, UNavArea_Null::StaticClass() } };
+	return TestSegmentLinkPartsWithPatches(*this, Patches, [this, HoleStartT, HoleEndT](const FCustomLinkTestEnvironment&, const FCustomLinkTestEnvironment::FSegmentPolyRuns& Runs,
+		const TArray<FCustomLinkTestEnvironment::FSegmentLinkPart>& Parts)
+		{
+			TestTrue(*FString::Printf(TEXT("Segment B should have a hole (both segments on the navmesh on %.3f of their length)"), Runs.BothCoverage), Runs.BothCoverage < 0.9);
+			TestSegmentLinkPartsMatchPolys(*this, Runs, Parts);
+
+			// The hole can grow with the navmesh generation, its middle is always a hole.
+			const double InnerStartT = HoleStartT + 0.05;
+			const double InnerEndT = HoleEndT - 0.05;
+			for (const FCustomLinkTestEnvironment::FSegmentLinkPart& Part : Parts)
+			{
+				TestFalse(*FString::Printf(TEXT("Segment link part [%.3f, %.3f]-[%.3f, %.3f] should not cover the hole [%.3f, %.3f] on segment A"),
+					Part.StartT, Part.EndT, Part.StartTB, Part.EndTB, InnerStartT, InnerEndT), Part.StartT < InnerEndT && InnerStartT < Part.EndT);
+				TestFalse(*FString::Printf(TEXT("Segment link part [%.3f, %.3f]-[%.3f, %.3f] should not cover the hole [%.3f, %.3f] on segment B"),
+					Part.StartT, Part.EndT, Part.StartTB, Part.EndTB, InnerStartT, InnerEndT), Part.StartTB < InnerEndT && InnerStartT < Part.EndTB);
+			}
+		});
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentPartsStaggeredLedges,
+	"System.Navigation.NavMesh.CustomLink.Segment.PartsStaggeredLedges",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentPartsStaggeredLedges::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	// Segment A is on the navmesh only at its start and segment B only at its end: the parts map the navmesh range of A onto the navmesh range of B.
+	const TArray<FSegmentAreaPatch> Patches =
+	{
+		{ /*bUnderSegmentB*/ false, 0.5, 1.2, UNavArea_Null::StaticClass() },
+		{ /*bUnderSegmentB*/ true, -0.2, 0.5, UNavArea_Null::StaticClass() },
+	};
+	return TestSegmentLinkPartsWithPatches(*this, Patches, [this](const FCustomLinkTestEnvironment& Environment, const FCustomLinkTestEnvironment::FSegmentPolyRuns& Runs,
+		const TArray<FCustomLinkTestEnvironment::FSegmentLinkPart>& Parts)
+		{
+			if (!TestTrue(*FString::Printf(TEXT("Segments should not be on the navmesh at the same t (A on [%.3f, %.3f], B on [%.3f, %.3f])"),
+				Runs.ExtentA.StartT, Runs.ExtentA.EndT, Runs.ExtentB.StartT, Runs.ExtentB.EndT), Runs.BothRanges.IsEmpty() && Runs.ExtentA.EndT < Runs.ExtentB.StartT))
+			{
+				return;
+			}
+
+			// Parts cover the navmesh range of both segments. Extents are sampled, hence the tolerance.
+			constexpr double TTolerance = 0.01;
+			double MinTA = 1., MaxTA = 0., MinTB = 1., MaxTB = 0.;
+			for (const FCustomLinkTestEnvironment::FSegmentLinkPart& Part : Parts)
+			{
+				MinTA = FMath::Min(MinTA, Part.StartT);
+				MaxTA = FMath::Max(MaxTA, Part.EndT);
+				MinTB = FMath::Min(MinTB, FMath::Min(Part.StartTB, Part.EndTB));
+				MaxTB = FMath::Max(MaxTB, FMath::Max(Part.StartTB, Part.EndTB));
+			}
+			TestTrue(*FString::Printf(TEXT("Parts should cover segment A where it is on the navmesh (parts [%.3f, %.3f], navmesh [%.3f, %.3f])"), MinTA, MaxTA, Runs.ExtentA.StartT, Runs.ExtentA.EndT),
+				FMath::Abs(MinTA - Runs.ExtentA.StartT) <= TTolerance && FMath::Abs(MaxTA - Runs.ExtentA.EndT) <= TTolerance);
+			TestTrue(*FString::Printf(TEXT("Parts should cover segment B where it is on the navmesh (parts [%.3f, %.3f], navmesh [%.3f, %.3f])"), MinTB, MaxTB, Runs.ExtentB.StartT, Runs.ExtentB.EndT),
+				FMath::Abs(MinTB - Runs.ExtentB.StartT) <= TTolerance && FMath::Abs(MaxTB - Runs.ExtentB.EndT) <= TTolerance);
+
+			TestPathAcrossWallUsesLink(*this, Environment, Environment.Layout.LinkY);
+		});
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentPartsReversedSegmentB,
+	"System.Navigation.NavMesh.CustomLink.Segment.PartsReversedSegmentB",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentPartsReversedSegmentB::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	// Segment B runs the other way: the start of A faces the end of B, so parts link the polys facing each other without crossing.
+	const TArray<FSegmentAreaPatch> Patches = { { /*bUnderSegmentB*/ true, 0.5, 1.2, UNavArea_Obstacle::StaticClass() } };
+	return TestSegmentLinkPartsWithPatches(*this, Patches, [this](const FCustomLinkTestEnvironment& Environment, const FCustomLinkTestEnvironment::FSegmentPolyRuns& Runs,
+		const TArray<FCustomLinkTestEnvironment::FSegmentLinkPart>& Parts)
+		{
+			TestSegmentLinkPartsMatchPolys(*this, Runs, Parts);
+
+			// t on segment B goes from the end of the layout to its start.
+			constexpr double TTolerance = 0.01;
+			for (const FCustomLinkTestEnvironment::FSegmentLinkPart& Part : Parts)
+			{
+				TestTrue(*FString::Printf(TEXT("Segment link part [%.3f, %.3f]-[%.3f, %.3f] should link the points of A and B facing each other"), Part.StartT, Part.EndT, Part.StartTB, Part.EndTB),
+					FMath::Abs(Part.StartTB - (1. - Part.StartT)) <= TTolerance && FMath::Abs(Part.EndTB - (1. - Part.EndT)) <= TTolerance);
+			}
+
+			const double QueryYs[] = { Environment.GetSegmentY(0.25), Environment.GetSegmentY(0.75) };
+			for (const double QueryY : QueryYs)
+			{
+				TestPathAcrossWallUsesLink(*this, Environment, QueryY);
+			}
+		}, /*bReverseSegmentB*/ true);
 }
 
 #endif // WITH_NAVMESH_SEGMENT_LINKS
