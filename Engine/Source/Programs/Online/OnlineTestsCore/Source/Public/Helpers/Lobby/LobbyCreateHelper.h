@@ -51,8 +51,11 @@ struct FLobbyCreateHelper : public FTestPipeline::FStep
 				if (bShouldPass)
 				{
 					CHECK_OP(Result);
-					CHECK((*Result.GetOkValue().Lobby).LocalName == (*CreateParams).LocalName);
-					LobbyGetter(*Result.GetOkValue().Lobby);
+					if (Result.IsOk())
+					{
+						CHECK((*Result.GetOkValue().Lobby).LocalName == (*CreateParams).LocalName);
+						LobbyGetter(*Result.GetOkValue().Lobby);
+					}
 				}
 				else
 				{
