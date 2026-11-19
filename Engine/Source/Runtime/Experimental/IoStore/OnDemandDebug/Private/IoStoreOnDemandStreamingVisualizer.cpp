@@ -6,6 +6,7 @@
 
 #include "Algo/Reverse.h"
 #include "Algo/Sort.h"
+#include "Analytics/EngineStreamingAnalytics.h"
 #include "Async/UniqueLock.h"
 #include "CanvasItem.h"
 #include "Containers/BitArray.h"
@@ -91,6 +92,17 @@ static FAutoConsoleVariableRef CVar_IasStreamingVisualizerHudShowMips(
 	TEXT("downloading, or arrived and waiting for the rest of its stream-in). 0 = one row per asset.")
 );
 
+static bool GIasStreamingVisualizerHudShowStreamingQuality = true;
+static FAutoConsoleVariableRef CVar_IasStreamingVisualizerHudShowStreamingQuality(
+	TEXT("ias.StreamingVisualizer.Hud.ShowStreamingQuality"),
+	GIasStreamingVisualizerHudShowStreamingQuality,
+	TEXT("While Analytics.Streaming.Enabled is 1, shows a line on the HUD with the percentage of the streamed textures, static ")
+	TEXT("meshes and skeletal meshes that are below the detail level (mip or LOD) the streamer wants: the streaming analytics' ")
+	TEXT("wanting ratio, also in the TextureStreaming CSV stats as TextureWantingPct, StaticMeshWantingPct and SkeletalMeshWantingPct. ")
+	TEXT("The analytics count time in bad while one is above Analytics.Streaming.BadThreshold; Analytics.Streaming.Debug 1 shows ")
+	TEXT("that time.")
+);
+
 static bool GIasStreamingVisualizerLabelsShow = true;
 static FAutoConsoleVariableRef CVar_IasStreamingVisualizerLabelsShow(
 	TEXT("ias.StreamingVisualizer.Labels.Show"),
@@ -120,6 +132,7 @@ static const TCHAR* const PersistentCVarNames[] =
 	TEXT("ias.StreamingVisualizer.ShowCacheHits"),
 	TEXT("ias.StreamingVisualizer.Hud.Show"),
 	TEXT("ias.StreamingVisualizer.Hud.ShowMips"),
+	TEXT("ias.StreamingVisualizer.Hud.ShowStreamingQuality"),
 	TEXT("ias.StreamingVisualizer.Labels.Show"),
 	TEXT("ias.StreamingVisualizer.MiniMap.Show"),
 };
@@ -179,6 +192,23 @@ static const TCHAR* LexToString(EOnDemandDebugStreamingStatus Status)
 		return TEXT("cancel");
 	case EOnDemandDebugStreamingStatus::PriorityChanged:
 		return TEXT("priority");
+	default:
+		return TEXT("?");
+	}
+}
+
+static const TCHAR* LexToString(UE::Analytics::Streaming::EStreamingQualitySlot Slot)
+{
+	using UE::Analytics::Streaming::EStreamingQualitySlot;
+	static_assert(int32(EStreamingQualitySlot::Num) == 3, "Name the new EStreamingQualitySlot value here, for the HUD");
+	switch (Slot)
+	{
+	case EStreamingQualitySlot::RenderTextureAssets:
+		return TEXT("Textures");
+	case EStreamingQualitySlot::RenderStaticMeshAssets:
+		return TEXT("Static meshes");
+	case EStreamingQualitySlot::RenderSkeletalMeshAssets:
+		return TEXT("Skeletal meshes");
 	default:
 		return TEXT("?");
 	}
@@ -2707,6 +2737,7 @@ void FIoStoreOnDemandStreamingVisualizer::DrawHud(UCanvas* Canvas, double Now)
 		NumCacheCompleted, double(CacheBytes) / (1024.0 * 1024.0),
 		NumFailed, NumCanceled,
 		DroppedEventsTotal > 0 ? *FString::Printf(TEXT("  dropped %u"), DroppedEventsTotal) : TEXT("")), FLinearColor::White });
+	AddHudStreamingQualityLine(Lines);
 	// The legend is one line of differently colored words, so it is laid out separately and drawn after the first lines.
 	const int32 LegendLineIndex = Lines.Num();
 
@@ -2714,6 +2745,41 @@ void FIoStoreOnDemandStreamingVisualizer::DrawHud(UCanvas* Canvas, double Now)
 	AddHudCompletedLines(Lines, MaxVisibleLines, Now);
 	AddHudInFlightLines(Lines, MaxVisibleLines, Now);
 	DrawHudLines(Canvas, Layout, Lines, LegendLineIndex, Now);
+}
+
+void FIoStoreOnDemandStreamingVisualizer::AddHudStreamingQualityLine(TArray<FHudLine>& Lines)
+{
+	using namespace StreamingVisualizer;
+	using namespace UE::Analytics::Streaming;
+
+	if (!GIasStreamingVisualizerHudShowStreamingQuality)
+	{
+		return;
+	}
+
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, HudStreamingQuality);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_HudStreamingQuality);
+
+	// Nothing new is published while the sampler is off or there is no render asset streaming manager (r.TextureStreaming 0),
+	// so the last numbers would be stale.
+	if (!FStreamingQualitySamplerConfig::Get().bEnabled || !IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::None))
+	{
+		return;
+	}
+
+	FString Text = TEXT("Below desired detail");
+	for (int32 SlotIndex = 0; SlotIndex < int32(EStreamingQualitySlot::Num); ++SlotIndex)
+	{
+		const EStreamingQualitySlot Slot = EStreamingQualitySlot(SlotIndex);
+		const FStreamingResidencyStats Residency = GetStreamingQualityStats(Slot).LastResidencySample;
+		if (Residency.NumTracked <= 0)
+		{
+			Text.Appendf(TEXT("  %s -"), LexToString(Slot));
+			continue;
+		}
+		Text.Appendf(TEXT("  %s %d%%"), LexToString(Slot), FMath::RoundToInt32(100.0f * Residency.GetWantingRatio()));
+	}
+	Lines.Add({ MoveTemp(Text), FLinearColor::White });
 }
 
 void FIoStoreOnDemandStreamingVisualizer::AddHudInFlightLines(TArray<FHudLine>& Lines, int32 MaxVisibleLines, double Now)

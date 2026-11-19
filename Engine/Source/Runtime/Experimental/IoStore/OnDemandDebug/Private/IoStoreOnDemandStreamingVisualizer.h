@@ -304,6 +304,8 @@ private:
 	struct FHudLine;
 	struct FHudLayout;
 	void DrawHud(UCanvas* Canvas, double Now);
+	/** Adds a line with the share of each streaming quality slot's assets below their wanted detail level, while the engine's streaming quality sampler is on. */
+	void AddHudStreamingQualityLine(TArray<FHudLine>& Lines);
 	/** Adds the in-flight requests, one entry per asset, with assets downloaded in one HTTP request listed together. */
 	void AddHudInFlightLines(TArray<FHudLine>& Lines, int32 MaxVisibleLines, double Now);
 	/** Adds the requests that finished in the last HudCompletedSeconds, newest first. */
