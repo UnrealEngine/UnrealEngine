@@ -13,6 +13,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeFactory.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimNodes/IUAFNodeContentState.h"
 #include "UAF/AnimNodes/UAFOverrideAssetSlotNode.h"
@@ -95,6 +96,55 @@ namespace UE::UAF::Tests::NodeContentState
 
 	private:
 		FTestAnimOp PostOp{0};
+	};
+
+	// Builds a new instance of its input when a test asks for it.
+	// This modifier keeps the previous instance alive but does not update it.
+	// A parent that keeps a pointer to the previous instance then reads stale state, not freed memory.
+	class FTestRebuildInputModifierNode : public FUAFModifierAnimNode
+	{
+	public:
+		FTestRebuildInputModifierNode(FUAFAnimGraphUpdateContext& Context, const FUAFTestRebuildInputModifierDesc& InDesc)
+			: FUAFModifierAnimNode(Context)
+			, Desc(InDesc)
+		{
+			InitializeAs<FTestRebuildInputModifierNode>(Context);
+			InitializeModifier(Context, InDesc);
+		}
+
+		// Set to true to rebuild the input in the next update.
+		bool bRebuildInputOnNextUpdate = false;
+
+		// Set to build this desc in place of the input desc at the next rebuild.
+		const FUAFAnimNodeDesc* ReplacementInputDesc = nullptr;
+
+	protected:
+		virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override
+		{
+			if (bRebuildInputOnNextUpdate)
+			{
+				bRebuildInputOnNextUpdate = false;
+				OldInput = GetChild();
+
+				const FUAFAnimNodeDesc* InputDesc = ReplacementInputDesc != nullptr ? ReplacementInputDesc : Desc.Input.GetPtr();
+				SetChild(Context, InputDesc != nullptr ? InputDesc->CreateInstance(Context) : FUAFAnimNodePtr());
+			}
+		}
+
+		virtual void BeginDestroy(FUAFAnimGraphUpdateContext& Context) override
+		{
+			// OldInput is not a child, so the base class does not release it.
+			// A release in the destructor triggers an ensure.
+			OldInput = nullptr;
+
+			FUAFModifierAnimNode::BeginDestroy(Context);
+		}
+
+	private:
+		const FUAFTestRebuildInputModifierDesc& Desc;
+
+		// The instance of the input before the last rebuild.
+		FUAFAnimNodePtr OldInput;
 	};
 
 	// Provides the previous layer's pose for the layer to blend with, then consumes the layer's result
@@ -313,6 +363,11 @@ namespace UE::UAF::Tests::NodeContentState
 UE::UAF::FUAFAnimNodePtr FUAFTestLayerFallbackDesc::CreateInstance(UE::UAF::FUAFAnimGraphUpdateContext& Context) const
 {
 	return UE::UAF::MakeAnimNode<UE::UAF::Tests::NodeContentState::FTestLeafNode>(Context);
+}
+
+UE::UAF::FUAFAnimNodePtr FUAFTestRebuildInputModifierDesc::CreateInstance(UE::UAF::FUAFAnimGraphUpdateContext& Context) const
+{
+	return UE::UAF::MakeAnimNode<UE::UAF::Tests::NodeContentState::FTestRebuildInputModifierNode>(Context, *this);
 }
 
 using namespace UE::UAF;
@@ -785,6 +840,62 @@ TEST_CASE("FUAFLayerNode::NodeContentState.OverrideAssetSlot.LayerDriven.Content
 
 	Harness.SetRequest(MakeRequest(MakeTestAsset()));
 	Harness.TickFor(0.3f);
+	CHECK(Harness.GetLayerWeight() == 1.0f);
+}
+
+TEST_CASE("FUAFLayerNode::NodeContentState.OverrideAssetSlot.LayerDriven.RebuiltContentDrivesLayer", "[UAF][UAFLayering][unit][MustPass]")
+{
+	// A modifier in the content can replace the node that exposes the content state.
+	// A Modifier Tree node does this when it swaps its tree.
+	// The layer must follow the new node.
+	FScopedTestAssetRegistration Registration(10.0f);
+	FLayerHarness Harness;
+	Harness.ContentModifiers.Add(TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFTestRebuildInputModifierDesc>());
+	Harness.BuildSlot();
+
+	Harness.SetRequest(MakeRequest(MakeTestAsset()));
+	Harness.TickFor(0.5f);
+	REQUIRE(Harness.GetLayerWeight() == 1.0f);
+
+	const FUAFAnimNode* OldContent = Harness.GetContentNode();
+	FTestRebuildInputModifierNode* Modifier = static_cast<FTestRebuildInputModifierNode*>(Harness.GetLayerNode()->GetChildAt(0).GetReference());
+	Modifier->bRebuildInputOnNextUpdate = true;
+	Harness.Tick();
+	REQUIRE(Harness.GetContentNode() != OldContent);
+
+	// Only the new slot sees the end of the request.
+	// The old slot does not update after the rebuild and stays active, so a layer that reads the old slot never blends out.
+	Harness.SetRequest(MakeRequest(nullptr));
+	Harness.TickFor(0.25f);
+	CHECK(Harness.GetLayerWeight() == 0.0f);
+}
+
+TEST_CASE("FUAFLayerNode::NodeContentState.OverrideAssetSlot.LayerDriven.ContentWithoutStateClearsSuspension", "[UAF][UAFLayering][unit][MustPass]")
+{
+	// A modifier in the content can replace the node that exposes the content state with a node that exposes none.
+	// The old node requested a suspension, and that suspension must end with the old node.
+	FScopedTestAssetRegistration Registration(10.0f);
+	const FUAFTestLayerFallbackDesc ReplacementDesc;
+	FLayerHarness Harness;
+	Harness.ContentModifiers.Add(TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFTestRebuildInputModifierDesc>());
+	Harness.BuildSlot();
+
+	// Without a request, the slot suspends the layer.
+	REQUIRE(Harness.GetLayerWeight() == 0.0f);
+	REQUIRE_FALSE(Harness.GetLayer()->CanBePruned());
+
+	FTestRebuildInputModifierNode* Modifier = static_cast<FTestRebuildInputModifierNode*>(Harness.GetLayerNode()->GetChildAt(0).GetReference());
+	Modifier->ReplacementInputDesc = &ReplacementDesc;
+	Modifier->bRebuildInputOnNextUpdate = true;
+	Harness.Tick();
+	REQUIRE(Cast<IUAFNodeContentState>(Harness.GetContentNode()) == nullptr);
+
+	// Content without a content state does not suspend the layer, so the layer blends in over its blend in time.
+	Harness.TickFor(0.1f);
+	CHECK(Harness.GetLayerWeight() > 0.3f);
+	CHECK(Harness.GetLayerWeight() < 0.7f);
+
+	Harness.TickFor(0.15f);
 	CHECK(Harness.GetLayerWeight() == 1.0f);
 }
 

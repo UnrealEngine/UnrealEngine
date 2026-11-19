@@ -76,11 +76,15 @@ namespace UE::UAF::Layering
 #endif
 
 	protected:
+		// Returns the content state, or null if the content does not expose one.
+		// Also gives the content state the fade out duration binding of the layer.
+		// A modifier in the content can replace the node that exposes the content state.
+		// For example, a Modifier Tree node swaps its tree, and the update context then destroys the old node.
+		// So the layer queries the content state in each update and never keeps the pointer.
+		UE_API IUAFNodeContentState* FindContentState();
+
 		// Layer description for this layer
 		const FUAFDefaultLayerNodeDesc& LayerDesc;
-
-		// Our content's state, or null if the content does not expose it. The content is fixed after construction.
-		IUAFNodeContentState* ChildContentState = nullptr;
 
 		// Instance data for this layers blend (discrete blend when a layer gets enabled/disabled)
 		// Keeps track of things like the effective layer weight to use, the active alpha blend, blend times etc
