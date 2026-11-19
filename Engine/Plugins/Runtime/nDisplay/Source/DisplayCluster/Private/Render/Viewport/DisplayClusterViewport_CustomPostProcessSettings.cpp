@@ -7,6 +7,8 @@
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationHelpers_Postprocess.h"
 #include "DisplayClusterConfigurationTypes_Postprocess.h"
 
+#include "Components/DisplayClusterCameraComponent.h"
+
 // Override post-processing for nDisplay is allowed by default.
 int32 GDisplayClusterPostProcessOverrideEnable = 1;
 static FAutoConsoleVariableRef CVarDisplayClusterPostProcessOverrideEnable(
@@ -27,11 +29,13 @@ static FAutoConsoleVariableRef CVarDisplayClusterPostProcessOverrideInCameraVFX(
 
 // By default, post-processing for Outers viewports is disabled.
 // Because of some issues with the depth of field effect.
+// Outers whose ViewPoint takes its depth of field from a camera are always overridden: they render DoF with that camera's lens.
 int32 GDisplayClusterPostProcessOverrideOutersVFX = 0;
 static FAutoConsoleVariableRef CVarDisplayClusterPostProcessOverrideOutersVFX(
 	TEXT("nDisplay.render.postprocess.override.OutersVFX"),
 	GDisplayClusterPostProcessOverrideOutersVFX,
-	TEXT("Enable postprocess override for ICVFX Outer viewports (0 to disable).\n"),
+	TEXT("Enable postprocess override for ICVFX Outer viewports whose ViewPoint takes no depth of field from a camera (0 to disable).\n")
+	TEXT("Outers whose ViewPoint takes its depth of field from a camera are always overridden.\n"),
 	ECVF_RenderThreadSafe
 );
 
@@ -227,10 +231,15 @@ bool FDisplayClusterViewport_CustomPostProcessSettings::ConfigurePostProcessSett
 		return false;
 	}
 
-	// Ignore Outers for ICVFX
+	// Ignore Outers for ICVFX, unless their ViewPoint takes its depth of field from a camera.
 	if (!GDisplayClusterPostProcessOverrideOutersVFX && EnumHasAnyFlags(ICVFXRuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Target))
 	{
-		return false;
+		const UDisplayClusterCameraComponent* ViewPointComponent = InViewport->GetViewPointCameraComponent(EDisplayClusterRootActorType::Configuration);
+		if (!ViewPointComponent || !ViewPointComponent->IsTargetCameraBeingUsed()
+			|| !EnumHasAnyFlags(ViewPointComponent->GetCameraPostProcessFlags(), EDisplayClusterViewportCameraPostProcessFlags::EnableDepthOfField))
+		{
+			return false;
+		}
 	}
 
 	// If there are any changes to the PP settings, return true.
