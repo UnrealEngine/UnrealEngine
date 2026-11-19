@@ -25,6 +25,10 @@
 #include <emscripten/threading.h>
 #include <emscripten/console.h>
 #include <atomic>
+#include <mutex>
+#include <string>
+#include <stdio.h>
+#include <string.h>
 
 namespace UE::Wasm::Private
 {
@@ -224,6 +228,92 @@ EM_JS(void, WasmPlatformMisc_BroadcastLine, (double Line), {
 	}
 });
 
+namespace UE::Wasm::Private
+{
+	/**
+	 * A pthread's LocalPrint lines on their way to the browser main thread's console, where the browser keeps a Worker's console
+	 * output out of the page's console (FWasmStartup::IsWorkerLogOnMainThread: WebKit). A line is appended under a short lock
+	 * and the thread goes on: one task on the main thread's system queue (emscripten_proxy_async, the queue the WebGPU executor
+	 * also uses) prints every line queued until it runs, so a log-heavy frame costs the logging thread a copy per line and the
+	 * main thread one task per batch, and no thread ever waits for the main thread. Lines keep the order they were logged in
+	 * (the log thread, the game thread and others take the same lock), and the main thread prints what is queued before a line
+	 * of its own. Up to MaxPendingBytes wait while the main thread is busy (a long pipeline creation at load); past that a line
+	 * is dropped and counted, and the next batch says how many. Never destroyed: a pthread may still log at exit
+	 */
+	struct FWorkerLogQueue
+	{
+		static constexpr size_t MaxPendingBytes = 4 * 1024 * 1024;
+		std::mutex Mutex;
+		std::string Pending;		// each line ends with its '\0'
+		uint32 Dropped = 0;
+		bool bTaskQueued = false;
+	};
+
+	static FWorkerLogQueue& WorkerLogQueue()
+	{
+		static FWorkerLogQueue* Queue = new FWorkerLogQueue();
+		return *Queue;
+	}
+
+	/** On the browser main thread: prints the queued lines, one console line each, in their order. bFromTask: the queued task
+	 *  runs it (the next worker line queues a task again); a direct call from the main thread's own line leaves the queued task
+	 *  in place, so one task stays queued at most */
+	static void PrintQueuedWorkerLines(bool bFromTask)
+	{
+		FWorkerLogQueue& Queue = WorkerLogQueue();
+		std::string Lines;
+		uint32 Dropped = 0;
+		{
+			std::lock_guard<std::mutex> Lock(Queue.Mutex);
+			Lines.swap(Queue.Pending);
+			Dropped = Queue.Dropped;
+			Queue.Dropped = 0;
+			if (bFromTask)
+			{
+				Queue.bTaskQueued = false;
+			}
+		}
+		for (size_t Offset = 0; Offset < Lines.size(); Offset += strlen(Lines.data() + Offset) + 1)
+		{
+			emscripten_console_log(Lines.data() + Offset);
+		}
+		if (Dropped > 0)
+		{
+			char Note[160];
+			snprintf(Note, sizeof(Note), "LogWasm: Warning: %u log lines of other threads were dropped while the browser main thread was busy", Dropped);
+			emscripten_console_log(Note);
+		}
+	}
+
+	/** On a pthread: queues the line (Length bytes, no terminator needed) for the main thread's console */
+	static void QueueWorkerLine(const ANSICHAR* Line, int32 Length)
+	{
+		FWorkerLogQueue& Queue = WorkerLogQueue();
+		bool bQueueTask = false;
+		{
+			std::lock_guard<std::mutex> Lock(Queue.Mutex);
+			if (Queue.Pending.size() + size_t(Length) + 1 > FWorkerLogQueue::MaxPendingBytes)
+			{
+				++Queue.Dropped;
+			}
+			else
+			{
+				Queue.Pending.append(Line, size_t(Length));
+				Queue.Pending.push_back('\0');
+			}
+			bQueueTask = !Queue.bTaskQueued;
+			Queue.bTaskQueued = true;
+		}
+		if (bQueueTask && !emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+			[](void*) { PrintQueuedWorkerLines(true); }, nullptr))
+		{
+			// not queued: the next line tries again (the lines wait, or a main-thread line prints them)
+			std::lock_guard<std::mutex> Lock(Queue.Mutex);
+			Queue.bTaskQueued = false;
+		}
+	}
+}
+
 void FWasmPlatformMisc::LocalPrint(const TCHAR* Str)
 {
 	// Each call is one console line in the browser
@@ -238,17 +328,32 @@ void FWasmPlatformMisc::LocalPrint(const TCHAR* Str)
 		TArray<ANSICHAR> Line;
 		Line.Append(Utf8.Get(), Length);
 		Line.Add('\0');
-		// Off the main thread, the worker's own console: emscripten_out proxies each line to the main thread, which is also the
-		// WebGPU executor, so during long main-thread work (pipeline creation at load) lines arrived in bursts tens of seconds late
+		// Off the main thread, the worker's own console where the browser shows it in the page's (Chromium, Firefox): emscripten_out
+		// proxies each line to the main thread, which is also the WebGPU executor, so during long main-thread work (pipeline
+		// creation at load) lines arrived in bursts tens of seconds late. Where it does not (WebKit), a batch for the main thread
 		if (GWasmLogChannel.load(std::memory_order_relaxed))
 		{
 			WasmPlatformMisc_BroadcastLine(double(UPTRINT(Line.GetData())));
 		}
 		// In Node a worker's console.log goes through the parent asynchronously and is lost when ExitProcess ends the
 		// process (WasmSmoke printed nothing after PreInit), so Node keeps emscripten_out
-		if (emscripten_is_main_runtime_thread() || FWasmStartup::IsNode())
+		if (FWasmStartup::IsNode())
 		{
 			emscripten_out(Line.GetData());
+		}
+		else if (emscripten_is_main_runtime_thread())
+		{
+			// The other threads' lines logged before this one first, where they come through this thread (WebKit)
+			if (FWasmStartup::IsWorkerLogOnMainThread())
+			{
+				UE::Wasm::Private::PrintQueuedWorkerLines(false);
+			}
+			emscripten_out(Line.GetData());
+		}
+		else if (FWasmStartup::IsWorkerLogOnMainThread())
+		{
+			// WebKit shows a Worker's console apart from the page's (UE-411515): the main thread prints the line, in a batch
+			UE::Wasm::Private::QueueWorkerLine(Line.GetData(), Length);
 		}
 		else
 		{

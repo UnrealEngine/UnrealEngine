@@ -31,6 +31,14 @@ struct FWasmStartup
 	static CORE_API bool IsSavedOnOpfs();
 
 	/**
+	 * True when a pthread's log lines must be printed on the browser main thread to reach the page's console
+	 * (FWasmPlatformMisc::LocalPrint): WebKit (Safari, every iOS browser, WKWebView) keeps a Worker's console output out of the
+	 * page's console (Web Inspector lists each Worker's console apart; a WKWebView's console hook runs in the page only), while
+	 * Chromium and Firefox show it there. Decided once by MountFileSystems, before the engine logs; false in Node
+	 */
+	static CORE_API bool IsWorkerLogOnMainThread();
+
+	/**
 	 * The absolute URL of a fetch-backed file of the manifest, by its path (case-insensitive); false for any other file.
 	 * The IoStore reader fetches container ranges itself (GenericPlatformIoDispatcher.cpp)
 	 */
