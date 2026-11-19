@@ -562,6 +562,7 @@ public:
 			+ WeightLayersByteCount
 			+ FreeVertexSlots.GetAllocatedSize()
 			+ FreeTriangleSlots.GetAllocatedSize()
+			+ BaseIDLayer.GetAllocatedSize()
 			+ sizeof(UVRegion);
 	}
 
