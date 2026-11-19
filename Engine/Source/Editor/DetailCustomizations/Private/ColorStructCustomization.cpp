@@ -465,6 +465,8 @@ void FColorStructCustomization::ResetColors()
 
 void FColorStructCustomization::OnColorPickerCancelled(FLinearColor OriginalColor)
 {
+	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
+
 	ResetColors();
 	LastPickerColorString.Reset();
 
@@ -473,12 +475,14 @@ void FColorStructCustomization::OnColorPickerCancelled(FLinearColor OriginalColo
 		GEditor->CancelTransaction(TransactionIndex.Get(0));
 		TransactionIndex.Reset();
 	}
-
-	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 }
 
 void FColorStructCustomization::OnColorPickerWindowClosed(const TSharedRef<SWindow>& Window)
 {
+	// Unbind before committing. The commit may cause construction scripts to rerun and replace our object,
+	// and the handler would cancel the transaction before we can end it.
+	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
+
 	// Transact only at the end to avoid opening a lingering transaction. Reset value before transacting.
 	if (!LastPickerColorString.IsEmpty() && StructPropertyHandle.IsValid() && StructPropertyHandle->IsValidHandle())
 	{
@@ -496,8 +500,6 @@ void FColorStructCustomization::OnColorPickerWindowClosed(const TSharedRef<SWind
 		GEditor->EndTransaction();
 		TransactionIndex.Reset();
 	}
-
-	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 }
 
 
