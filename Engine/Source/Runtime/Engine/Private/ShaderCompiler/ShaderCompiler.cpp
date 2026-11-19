@@ -4749,11 +4749,15 @@ void RecompileGlobalShaders()
 #if WITH_EDITOR
 	if (!FPlatformProperties::RequiresCookedData())
 	{
-		// Flush pending accesses to the existing global shaders.
-		FlushRenderingCommands();
-
-		UMaterialInterface::IterateOverActiveFeatureLevels([&](ERHIFeatureLevel::Type InFeatureLevel) {
+		UMaterialInterface::IterateOverActiveFeatureLevels([](ERHIFeatureLevel::Type InFeatureLevel) 
+		{
 			auto ShaderPlatform = GShaderPlatformForFeatureLevel[InFeatureLevel];
+
+			// Flush pending accesses to the existing global shaders. This must happen before every Empty(), not just once:
+			// VerifyGlobalShaders can finish synchronously and enqueue render commands that read any
+			// platform's global shader map
+			FlushRenderingCommands();
+
 			GetGlobalShaderMap(ShaderPlatform)->Empty();
 			VerifyGlobalShaders(ShaderPlatform, nullptr, false);
 		});
