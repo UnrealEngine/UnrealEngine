@@ -404,6 +404,15 @@ private:
 	/** Move the clock sink, once created, to the clock the current player runs on. */
 	void UpdateClockSinkBinding();
 
+	/** Asynchronously sets the queue's number of output channels to the smaller of the audio device's and the component's channel count. Read on the audio thread. */
+	void QueryNumberOfOutputChannels(const TSharedPtr<FMediaAudioSampleQueue, ESPMode::ThreadSafe>& Queue) const;
+
+	/** Called on the game thread when an audio mixer device switched to a different output device. */
+	void OnAudioDeviceSwitched(FString DeviceId);
+
+	/** Registration with UAudioDeviceNotificationSubsystem::DeviceSwitchedNative. */
+	FDelegateHandle DeviceSwitchedHandle;
+
 	/** Instance of our media sound generator. This is a non-uobject that is used to feed sink audio to a sound source on the audio render thread (or async task). */
 	ISoundGeneratorPtr MediaSoundGenerator;
 };

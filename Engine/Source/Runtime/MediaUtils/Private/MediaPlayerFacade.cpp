@@ -238,6 +238,7 @@ void FMediaPlayerFacade::AddAudioSampleSink(const TSharedRef<FMediaAudioSampleSi
 	FScopeLock Lock(&CriticalSection);
 	AudioSampleSinks.Add(SampleSink);
 	PrimaryAudioSink = AudioSampleSinks.GetPrimaryAudioSink();
+	UpdateNumberOfAudioOutputChannels(false);
 }
 
 
@@ -1172,6 +1173,23 @@ bool FMediaPlayerFacade::NotifyLifetimeManagerDelegate_PlayerResourcesReleased(u
 
 // ----------------------------------------------------------------------------------------------------------------------------------------------
 
+void FMediaPlayerFacade::UpdateNumberOfAudioOutputChannels(bool bForce)
+{
+	if (!Player.IsValid())
+	{
+		return;
+	}
+	TSharedPtr<FMediaAudioSampleSink, ESPMode::ThreadSafe> Sink = PrimaryAudioSink.Pin();
+	const int32 NumChannels = Sink.IsValid() ? Sink->GetNumberOfOutputChannels() : 0;
+	if (bForce || NumChannels != LastNumberOfAudioOutputChannels)
+	{
+		LastNumberOfAudioOutputChannels = NumChannels;
+		Player->SetNumberOfAudioOutputChannels(NumChannels);
+	}
+}
+
+// ----------------------------------------------------------------------------------------------------------------------------------------------
+
 void FMediaPlayerFacade::DestroyPlayer()
 {
 	FScopeLock Lock(&CriticalSection);
@@ -1319,6 +1337,13 @@ bool FMediaPlayerFacade::ContinueOpen(IMediaPlayerLifecycleManagerDelegate::ICon
 
 	// update the Guid
 	Player->SetGuid(PlayerGuid);
+
+	// Let the player know how many audio channels will be output. Sinks are not updated here on purpose.
+	// If there is a change this gets picked up on TickInput().
+	{
+		FScopeLock Lock(&CriticalSection);
+		UpdateNumberOfAudioOutputChannels(true);
+	}
 
 	CurrentUrl = Url;
 
@@ -2441,6 +2466,15 @@ void FMediaPlayerFacade::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 
 	if (Player.IsValid())
 	{
+		// Check if primary audio sink needs a change and make sure invalid sinks are purged at all times
+		// (lock: TickTickable() reads these on the ticker thread)
+		auto UpdatePrimaryAudioSink = [this]()
+		{
+			FScopeLock Lock(&CriticalSection);
+			PrimaryAudioSink = AudioSampleSinks.GetPrimaryAudioSink();
+			UpdateNumberOfAudioOutputChannels(false);
+		};
+
 		UpdateTrackSelectionWithPlayer();
 		MonitorAudioEnablement();
 
@@ -2483,6 +2517,7 @@ void FMediaPlayerFacade::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 			TRange<FMediaTimeStamp> TimeRange;
 			if (!GetCurrentPlaybackTimeRange(TimeRange, CurrentRate, DeltaTime, false))
 			{
+				UpdatePrimaryAudioSink();
 				return;
 			}
 
@@ -2586,12 +2621,7 @@ void FMediaPlayerFacade::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 			}
 		}
 
-		// Check if primary audio sink needs a change and make sure invalid sinks are purged at all times
-		// (lock: TickTickable() reads these on the ticker thread)
-		{
-			FScopeLock Lock(&CriticalSection);
-			PrimaryAudioSink = AudioSampleSinks.GetPrimaryAudioSink();
-		}
+		UpdatePrimaryAudioSink();
 	}
 }
 

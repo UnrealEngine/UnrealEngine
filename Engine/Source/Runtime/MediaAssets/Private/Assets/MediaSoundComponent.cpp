@@ -19,6 +19,12 @@
 #include "MediaPlayer.h"
 #include "MediaPlayerFacade.h"
 
+#include "AudioDevice.h"
+#include "AudioDeviceManager.h"
+#include "AudioDeviceNotificationSubsystem.h"
+#include "AudioThread.h"
+#include "AudioMixerDevice.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MediaSoundComponent)
 
 
@@ -297,6 +303,7 @@ void UMediaSoundComponent::UpdatePlayer()
 		if (IsActive())
 		{
 			const auto NewSampleQueue = MakeShared<FMediaAudioSampleQueue, ESPMode::ThreadSafe>(MaxAudioInputSamples);
+			QueryNumberOfOutputChannels(NewSampleQueue);
 			PlayerFacade->AddAudioSampleSink(NewSampleQueue);
 			{
 				UE::TScopeLock Lock(CriticalSection);
@@ -382,10 +389,27 @@ void UMediaSoundComponent::OnRegister()
 		}
 	}
 #endif
+
+	if (UAudioDeviceNotificationSubsystem* AudioDeviceNotificationSubsystem = GEngine ? UAudioDeviceNotificationSubsystem::Get() : nullptr)
+	{
+		if (!DeviceSwitchedHandle.IsValid())
+		{
+			DeviceSwitchedHandle = AudioDeviceNotificationSubsystem->DeviceSwitchedNative.AddUObject(this, &UMediaSoundComponent::OnAudioDeviceSwitched);
+		}
+	}
 }
 
 void UMediaSoundComponent::OnUnregister()
 {
+	if (DeviceSwitchedHandle.IsValid())
+	{
+		if (UAudioDeviceNotificationSubsystem* AudioDeviceNotificationSubsystem = GEngine ? UAudioDeviceNotificationSubsystem::Get() : nullptr)
+		{
+			AudioDeviceNotificationSubsystem->DeviceSwitchedNative.Remove(DeviceSwitchedHandle);
+		}
+		DeviceSwitchedHandle.Reset();
+	}
+
 	{
 		UE::TScopeLock Lock(CriticalSection);
 		UE_CLOGF(SampleQueue.IsValid(), LogMediaAssets, Log, "Detached audio sink (Reason=Unregistered, Component=%ls, Owner=%ls)", *GetName(), *GetNameSafe(GetOwner()));
@@ -782,6 +806,50 @@ void UMediaSoundComponent::UpdateClockSinkBinding()
 	if (ClockSinkBinding.GetClock() != DesiredClock)
 	{
 		ClockSinkBinding.Bind(DesiredClock.ToSharedRef(), ClockSink.ToSharedRef());
+	}
+}
+
+void UMediaSoundComponent::QueryNumberOfOutputChannels(const TSharedPtr<FMediaAudioSampleQueue, ESPMode::ThreadSafe>& Queue) const
+{
+	FAudioDevice* AudioDevice = GetAudioDevice();
+	if (!AudioDevice || !Queue.IsValid())
+	{
+		return;
+	}
+	// The mixer updates its device info on the audio thread during a device swap. Reading it there
+	// serializes the read with the swap. The queue's setter is atomic, so it can be called from there.
+	const Audio::FDeviceId AudioDeviceId = AudioDevice->DeviceID;
+	const int32 ComponentChannels = NumChannels;
+	TWeakPtr<FMediaAudioSampleQueue, ESPMode::ThreadSafe> WeakQueue = Queue;
+	FAudioThread::RunCommandOnAudioThread([AudioDeviceId, ComponentChannels, WeakQueue]()
+	{
+		FAudioDeviceManager* AudioDeviceManager = GEngine ? GEngine->GetAudioDeviceManager() : nullptr;
+		const FAudioDevice* Device = AudioDeviceManager ? AudioDeviceManager->GetAudioDeviceRaw(AudioDeviceId) : nullptr;
+		TSharedPtr<FMediaAudioSampleQueue, ESPMode::ThreadSafe> PinnedQueue = WeakQueue.Pin();
+		if (Device && PinnedQueue.IsValid())
+		{
+			// Every FAudioDevice is an Audio::FMixerDevice.
+			const int32 NumDeviceChannels = static_cast<const Audio::FMixerDevice*>(Device)->GetDeviceOutputChannels();
+			UE_LOGF(LogMediaAssets, Verbose, "Number of device output channels: %d, component channels: %d", NumDeviceChannels, ComponentChannels);
+			// Picked up by the player facade the next time it ticks.
+			PinnedQueue->SetNumberOfOutputChannels(FMath::Min(NumDeviceChannels, ComponentChannels));
+		}
+	});
+}
+
+void UMediaSoundComponent::OnAudioDeviceSwitched(FString DeviceId)
+{
+	// This is broadcast for a switch on any audio mixer device, not only ours. Querying again is cheap,
+	// and the player facade only passes the value on to the player if it actually changed.
+	TSharedPtr<FMediaAudioSampleQueue, ESPMode::ThreadSafe> Queue;
+	{
+		UE::TScopeLock Lock(CriticalSection);
+		Queue = SampleQueue;
+	}
+	if (Queue.IsValid())
+	{
+		UE_LOGF(LogMediaAssets, Verbose, "Audio device switched (DeviceId=%ls, Component=%ls)", *DeviceId, *GetName());
+		QueryNumberOfOutputChannels(Queue);
 	}
 }
 

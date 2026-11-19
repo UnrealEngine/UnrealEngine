@@ -310,6 +310,17 @@ public:
 	}
 
 	/**
+	 * Set the number of audio channels the consumer of the player's audio output will render.
+	 * Can be called before Open() and at any time during playback.
+	 *
+	 * @param NumChannels Number of output channels, or 0 if unknown.
+	 */
+	virtual void SetNumberOfAudioOutputChannels(int32 NumChannels)
+	{
+		// override in child classes if supported
+	}
+
+	/**
 	 * Notify player of last sample time of audio used.
 	 *
 	 * @param SampleTime The last audio sample dequeued by one of the audio sinks.

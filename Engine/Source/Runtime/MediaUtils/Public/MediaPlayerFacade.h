@@ -1024,6 +1024,9 @@ private:
 
 	MEDIAUTILS_API bool ContinueOpen(IMediaPlayerLifecycleManagerDelegate::IControlRef NewLifecycleManagerDelegateControl, const FString& Url, const IMediaOptions* Options, const FMediaPlayerOptions* PlayerOptions, IMediaPlayerFactory* PlayerFactory, TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> ReusedPlayer, bool bCreateNewPlayer, uint64 NewPlayerInstanceID);
 
+	/** Passes the primary audio sink's number of output channels to the player if it changed (or always if bForce is set). Caller must hold CriticalSection. */
+	void UpdateNumberOfAudioOutputChannels(bool bForce);
+
 	MEDIAUTILS_API void SendSinkEvent(EMediaSampleSinkEvent Event, const FMediaSampleSinkEventData& Data);
 
 	/** Audio sample sinks. */
@@ -1139,6 +1142,9 @@ private:
 
 	/** Media player Guid */
 	FGuid PlayerGuid;
+
+	/** Number of audio output channels last passed to the player (-1 = not yet passed). */
+	int32 LastNumberOfAudioOutputChannels = -1;
 
 	/** Media player event queue. */
 	TQueue<EMediaEvent, EQueueMode::Mpsc> QueuedEvents;

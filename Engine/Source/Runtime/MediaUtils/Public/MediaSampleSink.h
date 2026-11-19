@@ -153,6 +153,13 @@ public:
 	 */
 	virtual FMediaTimeStampSample GetAudioTime() const = 0;
 	virtual void InvalidateAudioTime() = 0;
+
+	/**
+	 * Get the number of channels the consumer of this sink will output.
+	 *
+	 * @return Number of output channels, or 0 if unknown.
+	 */
+	virtual int32 GetNumberOfOutputChannels() const = 0;
 };
 
 /** Type definition for binary sample sink. */

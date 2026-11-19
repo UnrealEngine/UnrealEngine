@@ -21,6 +21,8 @@
 #include "IMediaBinarySample.h"
 #include "IMediaOverlaySample.h"
 
+#include <atomic>
+
 
 enum class EMediaSampleQueueFetchResult
 {
@@ -491,8 +493,19 @@ public:
 		TMediaSampleQueue<class IMediaAudioSample, class FMediaAudioSampleSink>::RequestFlush();
 		AudioTime.Invalidate();
 	}
+
+	void SetNumberOfOutputChannels(int32 InNumberOfOutputChannels)
+	{
+		NumberOfOutputChannels.store(InNumberOfOutputChannels, std::memory_order_relaxed);
+	}
+
+	int32 GetNumberOfOutputChannels() const override
+	{
+		return NumberOfOutputChannels.load(std::memory_order_relaxed);
+	}
 private:
 	FMediaTimeStampSample AudioTime;
+	std::atomic<int32> NumberOfOutputChannels { 0 };
 };
 
 /** Type definition for binary sample queue. */
