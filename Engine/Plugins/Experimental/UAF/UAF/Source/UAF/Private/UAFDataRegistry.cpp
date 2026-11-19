@@ -18,6 +18,7 @@
 #include "Async/SharedLock.h"
 #include "Async/UniqueLock.h"
 #include "EngineLogs.h"
+#include "UObject/UnrealType.h"
 #endif
 
 namespace // Private
@@ -27,6 +28,9 @@ UE::UAF::FDataRegistry* GAnimationDataRegistry = nullptr;
 constexpr int32 BASIC_TYPE_ALLOC_BLOCK = 1000;
 FDelegateHandle PostGarbageCollectHandle;
 FDelegateHandle DataRegistryPreExitHandle;
+#if WITH_EDITOR
+FDelegateHandle ObjectPropertyChangedHandle;
+#endif
 
 static TAutoConsoleVariable<float> CVar_GCCleanupTimeBudget(TEXT("a.AnimNext.GCCleanupTimeBudget"), 100.0f / (1000.0f * 1000.0f), TEXT("Amount of time in seconds that we can use when reclaiming memory post-GC"));
 
@@ -60,6 +64,9 @@ namespace UE::UAF
 
 		PostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddStatic(&FDataRegistry::HandlePostGarbageCollect);
 		DataRegistryPreExitHandle = FCoreDelegates::OnPreExit.AddStatic(&FDataRegistry::OnPreExit);
+#if WITH_EDITOR
+		ObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddStatic(&FDataRegistry::HandleObjectPropertyChanged);
+#endif
 	}
 }
 
@@ -72,6 +79,11 @@ namespace UE::UAF
 
 		FCoreDelegates::OnPreExit.Remove(DataRegistryPreExitHandle);
 		DataRegistryPreExitHandle.Reset();
+
+#if WITH_EDITOR
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(ObjectPropertyChangedHandle);
+		ObjectPropertyChangedHandle.Reset();
+#endif
 
 		if (!GAnimationDataRegistry->GCComponentKeysToCleanup.IsEmpty() ||
 			!GAnimationDataRegistry->GCMeshKeysToCleanup.IsEmpty())
@@ -283,6 +295,7 @@ FDataHandle FDataRegistry::RegisterReferencePose(USkeletalMeshComponent* Skeleta
 
 #if WITH_EDITOR
 	const FGuid SkeletonHierarchyGuid = GetSkeletonHierarchyGuid(SkeletalMesh);
+	const uint32 SkeletalMeshChangeSerialNumberBeforeGeneration = SkeletalMeshChangeSerialNumber.load();
 #endif
 
 	FGenerationTools::GenerateReferencePose(SkeletalMeshComponent, SkeletalMesh, AnimationReferencePose);
@@ -302,10 +315,21 @@ FDataHandle FDataRegistry::RegisterReferencePose(USkeletalMeshComponent* Skeleta
 			return ExistingPoseData->AnimationDataHandle;
 		}
 
-		// Only register the delegate if we are the one to add to the map
-		FDelegateHandle DelegateHandle = SkeletalMeshComponent->RegisterOnLODRequiredBonesUpdate_Member(FOnLODRequiredBonesUpdate::CreateRaw(this, &FDataRegistry::OnLODRequiredBonesUpdate));
+#if WITH_EDITOR
+		// A mesh change during the generation can leave a pose built from the old mesh data.
+		// Do not cache that pose, so that the next request generates the pose again.
+		const bool bCachePose = SkeletalMeshChangeSerialNumber.load() == SkeletalMeshChangeSerialNumberBeforeGeneration;
+#else
+		constexpr bool bCachePose = true;
+#endif
 
-		SkeletalMeshComponentReferencePoses.AddByHash(KeyHash, Key, FReferencePoseData(Handle, DelegateHandle));
+		if (bCachePose)
+		{
+			// Only register the delegate if we are the one to add to the map
+			FDelegateHandle DelegateHandle = SkeletalMeshComponent->RegisterOnLODRequiredBonesUpdate_Member(FOnLODRequiredBonesUpdate::CreateRaw(this, &FDataRegistry::OnLODRequiredBonesUpdate));
+
+			SkeletalMeshComponentReferencePoses.AddByHash(KeyHash, Key, FReferencePoseData(Handle, DelegateHandle));
+		}
 	}
 
 #if WITH_EDITOR
@@ -323,6 +347,7 @@ FDataHandle FDataRegistry::RegisterReferencePose(USkeletalMesh* SkeletalMesh)
 
 #if WITH_EDITOR
 	const FGuid SkeletonHierarchyGuid = GetSkeletonHierarchyGuid(SkeletalMesh);
+	const uint32 SkeletalMeshChangeSerialNumberBeforeGeneration = SkeletalMeshChangeSerialNumber.load();
 #endif
 
 	FGenerationTools::GenerateReferencePose(nullptr, SkeletalMesh, AnimationReferencePose);
@@ -341,8 +366,19 @@ FDataHandle FDataRegistry::RegisterReferencePose(USkeletalMesh* SkeletalMesh)
 			// Another thread beat us to it, discard the work we did and re-use what is cached
 			return ExistingPoseData->AnimationDataHandle;
 		}
-		
-		SkeletalMeshReferencePoses.AddByHash(KeyHash, Key, FReferencePoseData(Handle, FDelegateHandle()));
+
+#if WITH_EDITOR
+		// A mesh change during the generation can leave a pose built from the old mesh data.
+		// Do not cache that pose, so that the next request generates the pose again.
+		const bool bCachePose = SkeletalMeshChangeSerialNumber.load() == SkeletalMeshChangeSerialNumberBeforeGeneration;
+#else
+		constexpr bool bCachePose = true;
+#endif
+
+		if (bCachePose)
+		{
+			SkeletalMeshReferencePoses.AddByHash(KeyHash, Key, FReferencePoseData(Handle, FDelegateHandle()));
+		}
 	}
 
 #if WITH_EDITOR
@@ -744,6 +780,58 @@ void FDataRegistry::UnregisterSkeletonDelegates()
 		{
 			Skeleton->UnregisterOnSkeletonHierarchyChanged(this);
 		}
+	}
+}
+
+void FDataRegistry::RemoveReferencePosesOfSkeletalMesh(const USkeletalMesh& SkeletalMesh)
+{
+	// Increment before the scan of the caches.
+	// A registration that takes a cache lock after the scan then sees the new value, and does not cache its pose.
+	++SkeletalMeshChangeSerialNumber;
+
+	TArray<const FAnimNextReferencePose*, TInlineAllocator<4>> ReferencePoses;
+
+	{
+		FRWScopeLock Lock(SkeletalMeshReferencePosesLock, SLT_ReadOnly);
+
+		if (const FReferencePoseData* ReferencePoseData = SkeletalMeshReferencePoses.Find(TObjectKey<USkeletalMesh>(&SkeletalMesh)))
+		{
+			ReferencePoses.Add(ReferencePoseData->AnimationDataHandle.GetPtr<FAnimNextReferencePose>());
+		}
+	}
+
+	{
+		FRWScopeLock Lock(SkeletalMeshComponentReferencePosesLock, SLT_ReadOnly);
+
+		// A re-registered component already drops its pose, but an unregistered component that uses the mesh does not.
+		// A failed generation caches a pose with no mesh, so also match the current mesh of the component.
+		for (const TPair<TObjectKey<USkeletalMeshComponent>, FReferencePoseData>& Pair : SkeletalMeshComponentReferencePoses)
+		{
+			const FAnimNextReferencePose* ReferencePose = Pair.Value.AnimationDataHandle.GetPtr<FAnimNextReferencePose>();
+			if (ReferencePose == nullptr)
+			{
+				continue;
+			}
+
+			const USkeletalMeshComponent* SkeletalMeshComponent = Pair.Key.ResolveObjectPtr();
+			const bool bComponentUsesSkeletalMesh = SkeletalMeshComponent != nullptr && SkeletalMeshComponent->GetSkeletalMeshAsset() == &SkeletalMesh;
+			if (bComponentUsesSkeletalMesh || ReferencePose->GetSkeletalMeshAsset() == &SkeletalMesh)
+			{
+				ReferencePoses.Add(ReferencePose);
+			}
+		}
+	}
+
+	RemoveReferencePosesFromCaches(ReferencePoses);
+}
+
+/*static*/ void FDataRegistry::HandleObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// The editor broadcasts this for each edited object, so the test for other objects must be cheap.
+	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Object);
+	if (SkeletalMesh != nullptr && GAnimationDataRegistry != nullptr)
+	{
+		GAnimationDataRegistry->RemoveReferencePosesOfSkeletalMesh(*SkeletalMesh);
 	}
 }
 #endif // WITH_EDITOR

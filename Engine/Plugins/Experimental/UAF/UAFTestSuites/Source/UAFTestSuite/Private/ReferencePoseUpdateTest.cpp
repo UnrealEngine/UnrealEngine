@@ -11,14 +11,17 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "UAFDataRegistry.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "ISystemOutputAdapter.h"
 #include "ReferencePose.h"
 #include "ReferencePoseAutomationTestUtils.h"
 #include "RemapPoseData.h"
 #include "RemapPoseDataPool.h"
+#include "SkeletalMeshTypes.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 #include <atomic>
 
@@ -72,6 +75,7 @@ namespace UE::UAF::Tests
 
 namespace UE::UAF::Tests::ReferencePoseUpdate
 {
+	using ReferencePoseTestUtils::AddRenderData;
 	using ReferencePoseTestUtils::CreateSkeletalMesh;
 
 	// Supplies a fixed mesh to an output component, and ignores the write signals.
@@ -1044,6 +1048,308 @@ namespace UE::UAF::Tests::ReferencePoseUpdate
 		ReferencePoseHandles.Empty();
 
 		TestEqual(TEXT("Number of tracked poses after the pose is freed"), FDataRegistry::Get()->GetNumTrackedReferencePoses(), NumTrackedReferencePoses);
+
+		return true;
+	}
+
+	// UE-227977: a cached reference pose must follow a change of the skeletal mesh under a running graph.
+	// The engine refreshes the required bones of a skeletal mesh component only when the component is registered,
+	// so these tests register their components with a world.
+	// The components are hidden, so that the fixture mesh, which has no GPU resources, gets no render state.
+	class FMeshChangeTestWorld
+	{
+	public:
+		FMeshChangeTestWorld()
+		{
+			World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("UAFReferencePoseMeshChangeTest"));
+		}
+
+		~FMeshChangeTestWorld()
+		{
+			for (USkeletalMeshComponent* SkeletalMeshComponent : SkeletalMeshComponents)
+			{
+				if (SkeletalMeshComponent->IsRegistered())
+				{
+					SkeletalMeshComponent->UnregisterComponent();
+				}
+				FDataRegistry::Get()->RemoveReferencePose(SkeletalMeshComponent);
+			}
+
+			if (World != nullptr)
+			{
+				World->DestroyWorld(false);
+			}
+		}
+
+		bool IsValid() const
+		{
+			return World != nullptr;
+		}
+
+		USkeletalMeshComponent* CreateRegisteredComponent(USkeletalMesh* InSkeletalMesh)
+		{
+			USkeletalMeshComponent* SkeletalMeshComponent = NewObject<USkeletalMeshComponent>(World);
+			SkeletalMeshComponent->SetVisibility(false);
+			SkeletalMeshComponent->SetSkeletalMeshAsset(InSkeletalMesh);
+			SkeletalMeshComponent->RegisterComponentWithWorld(World);
+			SkeletalMeshComponents.Add(SkeletalMeshComponent);
+			return SkeletalMeshComponent;
+		}
+
+	private:
+		UWorld* World = nullptr;
+		TArray<USkeletalMeshComponent*> SkeletalMeshComponents;
+	};
+
+	// Sets the required bones of LOD0 of a fixture mesh, as a rebuild of the mesh does.
+	static void SetLOD0RequiredBones(USkeletalMesh* InSkeletalMesh, TConstArrayView<FBoneIndexType> InRequiredBones)
+	{
+		InSkeletalMesh->GetResourceForRendering()->LODRenderData[0].RequiredBones = InRequiredBones;
+	}
+
+	// Runs the notifications that USkeletalMesh::PostEditChangeProperty sends after it rebuilds the mesh.
+	// The fixture mesh has no source model, so the test changes the built data itself and does not call Build.
+	// The registry update runs before actors tick, so the test runs it too.
+	static void NotifyMeshRebuilt(USkeletalMesh* InSkeletalMesh)
+	{
+		{
+			FScopedSkeletalMeshReregisterContexts ReregisterContext(InSkeletalMesh);
+		}
+
+		FPropertyChangedEvent PropertyChangedEvent(nullptr);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(InSkeletalMesh, PropertyChangedEvent);
+
+		FDataRegistry::Get()->UpdateReferencePosesOfChangedSkeletons();
+	}
+
+	// UE-227977 repro: SetSkeletalMesh on the component changes the mesh.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FComponentPoseAfterMeshSwapTest, "Animation.UAF.ReferencePose.ComponentPoseAfterMeshSwap", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FComponentPoseAfterMeshSwapTest::RunTest(const FString& InParameters)
+	{
+		ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+
+		const FName RootBoneName(TEXT("Root"));
+		const FName ChildBoneName(TEXT("Child"));
+		const FName LeafBoneName(TEXT("Leaf"));
+
+		USkeleton* Skeleton = CreateSkeleton({ RootBoneName, ChildBoneName, LeafBoneName });
+		USkeletalMesh* FirstSkeletalMesh = CreateSkeletalMesh({ RootBoneName, ChildBoneName });
+		FirstSkeletalMesh->SetSkeleton(Skeleton);
+		USkeletalMesh* SecondSkeletalMesh = CreateSkeletalMesh({ RootBoneName, ChildBoneName, LeafBoneName });
+		SecondSkeletalMesh->SetSkeleton(Skeleton);
+
+		FMeshChangeTestWorld TestWorld;
+		UE_RETURN_ON_ERROR(TestWorld.IsValid(), TEXT("Failed to create the test world"));
+		USkeletalMeshComponent* SkeletalMeshComponent = TestWorld.CreateRegisteredComponent(FirstSkeletalMesh);
+		UE_RETURN_ON_ERROR(SkeletalMeshComponent->IsRegistered(), TEXT("Failed to register the component"));
+
+		FDataHandle ReferencePoseHandle = GetOrGenerateReferencePoseOffGameThread(SkeletalMeshComponent);
+		UE_RETURN_ON_ERROR(ReferencePoseHandle.IsValid(), TEXT("Reference pose generation failed"));
+		UE_RETURN_ON_ERROR(ReferencePoseHandle.GetRef<UE::UAF::FReferencePose>().GetSkeletalMeshAsset() == FirstSkeletalMesh, TEXT("Expected the pose of the first mesh"));
+
+		SkeletalMeshComponent->SetSkeletalMesh(SecondSkeletalMesh);
+		FDataRegistry::Get()->UpdateReferencePosesOfChangedSkeletons();
+
+		FDataHandle NewReferencePoseHandle = GetOrGenerateReferencePoseOffGameThread(SkeletalMeshComponent);
+		UE_RETURN_ON_ERROR(NewReferencePoseHandle.IsValid(), TEXT("Reference pose generation failed after the mesh swap"));
+		const UE::UAF::FReferencePose& NewReferencePose = NewReferencePoseHandle.GetRef<UE::UAF::FReferencePose>();
+		TestTrue(TEXT("The registry returns a pose of the new mesh"), NewReferencePose.GetSkeletalMeshAsset() == SecondSkeletalMesh);
+		TestEqual(TEXT("Number of LOD0 bones of the pose after the mesh swap"), NewReferencePose.GetNumBonesForLOD(0), 3);
+
+		return true;
+	}
+
+	// UE-227977 repro: a change of the LOD bones of the mesh, for a pose cached for a component.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FComponentPoseAfterMeshLODBonesChangeTest, "Animation.UAF.ReferencePose.ComponentPoseAfterMeshLODBonesChange", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FComponentPoseAfterMeshLODBonesChangeTest::RunTest(const FString& InParameters)
+	{
+		ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+
+		const FName RootBoneName(TEXT("Root"));
+		const FName ChildBoneName(TEXT("Child"));
+		const FName LeafBoneName(TEXT("Leaf"));
+
+		USkeleton* Skeleton = CreateSkeleton({ RootBoneName, ChildBoneName, LeafBoneName });
+		USkeletalMesh* SkeletalMesh = CreateSkeletalMesh({ RootBoneName, ChildBoneName, LeafBoneName });
+		SkeletalMesh->SetSkeleton(Skeleton);
+
+		FMeshChangeTestWorld TestWorld;
+		UE_RETURN_ON_ERROR(TestWorld.IsValid(), TEXT("Failed to create the test world"));
+		USkeletalMeshComponent* SkeletalMeshComponent = TestWorld.CreateRegisteredComponent(SkeletalMesh);
+		UE_RETURN_ON_ERROR(SkeletalMeshComponent->IsRegistered(), TEXT("Failed to register the component"));
+
+		FDataHandle ReferencePoseHandle = GetOrGenerateReferencePoseOffGameThread(SkeletalMeshComponent);
+		UE_RETURN_ON_ERROR(ReferencePoseHandle.IsValid(), TEXT("Reference pose generation failed"));
+		UE_RETURN_ON_ERROR(ReferencePoseHandle.GetRef<UE::UAF::FReferencePose>().GetNumBonesForLOD(0) == 3, TEXT("Expected 3 LOD0 bones before the change"));
+
+		// A bone reduction removes the leaf bone from LOD0.
+		SetLOD0RequiredBones(SkeletalMesh, { 0, 1 });
+		NotifyMeshRebuilt(SkeletalMesh);
+
+		FDataHandle NewReferencePoseHandle = GetOrGenerateReferencePoseOffGameThread(SkeletalMeshComponent);
+		UE_RETURN_ON_ERROR(NewReferencePoseHandle.IsValid(), TEXT("Reference pose generation failed after the change"));
+		TestEqual(TEXT("Number of LOD0 bones of the component pose after the LOD bones change"), NewReferencePoseHandle.GetRef<UE::UAF::FReferencePose>().GetNumBonesForLOD(0), 2);
+
+		return true;
+	}
+
+	// UE-227977 repro: a change of the LOD bones of the mesh, for a pose cached for the mesh.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPoseAfterMeshLODBonesChangeTest, "Animation.UAF.ReferencePose.MeshPoseAfterMeshLODBonesChange", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FMeshPoseAfterMeshLODBonesChangeTest::RunTest(const FString& InParameters)
+	{
+		ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+
+		const FName RootBoneName(TEXT("Root"));
+		const FName ChildBoneName(TEXT("Child"));
+		const FName LeafBoneName(TEXT("Leaf"));
+
+		USkeleton* Skeleton = CreateSkeleton({ RootBoneName, ChildBoneName, LeafBoneName });
+		USkeletalMesh* SkeletalMesh = CreateSkeletalMesh({ RootBoneName, ChildBoneName, LeafBoneName });
+		SkeletalMesh->SetSkeleton(Skeleton);
+		ON_SCOPE_EXIT{ FDataRegistry::Get()->RemoveReferencePose(SkeletalMesh); };
+
+		FDataHandle ReferencePoseHandle = GetOrGenerateReferencePoseOffGameThread(SkeletalMesh);
+		UE_RETURN_ON_ERROR(ReferencePoseHandle.IsValid(), TEXT("Reference pose generation failed"));
+		UE_RETURN_ON_ERROR(ReferencePoseHandle.GetRef<UE::UAF::FReferencePose>().GetNumBonesForLOD(0) == 3, TEXT("Expected 3 LOD0 bones before the change"));
+
+		// A bone reduction removes the leaf bone from LOD0.
+		SetLOD0RequiredBones(SkeletalMesh, { 0, 1 });
+		NotifyMeshRebuilt(SkeletalMesh);
+
+		FDataHandle NewReferencePoseHandle = GetOrGenerateReferencePoseOffGameThread(SkeletalMesh);
+		UE_RETURN_ON_ERROR(NewReferencePoseHandle.IsValid(), TEXT("Reference pose generation failed after the change"));
+		TestEqual(TEXT("Number of LOD0 bones of the mesh pose after the LOD bones change"), NewReferencePoseHandle.GetRef<UE::UAF::FReferencePose>().GetNumBonesForLOD(0), 2);
+
+		return true;
+	}
+
+	// UE-227977 repro: a reimport removes a bone from the mesh. The skeleton keeps the bone, so its hierarchy does not change.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPoseAfterMeshBoneRemovedTest, "Animation.UAF.ReferencePose.MeshPoseAfterMeshBoneRemoved", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FMeshPoseAfterMeshBoneRemovedTest::RunTest(const FString& InParameters)
+	{
+		ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+
+		const FName RootBoneName(TEXT("Root"));
+		const FName ChildBoneName(TEXT("Child"));
+		const FName LeafBoneName(TEXT("Leaf"));
+
+		USkeleton* Skeleton = CreateSkeleton({ RootBoneName, ChildBoneName, LeafBoneName });
+		USkeletalMesh* SkeletalMesh = CreateSkeletalMesh({ RootBoneName, ChildBoneName, LeafBoneName });
+		SkeletalMesh->SetSkeleton(Skeleton);
+		ON_SCOPE_EXIT{ FDataRegistry::Get()->RemoveReferencePose(SkeletalMesh); };
+
+		FDataHandle ReferencePoseHandle = GetOrGenerateReferencePoseOffGameThread(SkeletalMesh);
+		UE_RETURN_ON_ERROR(ReferencePoseHandle.IsValid(), TEXT("Reference pose generation failed"));
+		UE_RETURN_ON_ERROR(ReferencePoseHandle.GetRef<UE::UAF::FReferencePose>().GetNumBonesForLOD(0) == 3, TEXT("Expected 3 LOD0 bones before the change"));
+
+		const FGuid SkeletonGuid = Skeleton->GetGuid();
+		{
+			FReferenceSkeletonModifier RefSkeletonModifier(SkeletalMesh->GetRefSkeleton(), nullptr);
+			RefSkeletonModifier.Remove(LeafBoneName, true);
+		}
+		UE_RETURN_ON_ERROR(SkeletalMesh->GetRefSkeleton().GetNum() == 2, TEXT("Expected the mesh to lose the leaf bone"));
+		SetLOD0RequiredBones(SkeletalMesh, { 0, 1 });
+		NotifyMeshRebuilt(SkeletalMesh);
+		UE_RETURN_ON_ERROR(Skeleton->GetGuid() == SkeletonGuid, TEXT("Expected no skeleton hierarchy change"));
+
+		FDataHandle NewReferencePoseHandle = GetOrGenerateReferencePoseOffGameThread(SkeletalMesh);
+		UE_RETURN_ON_ERROR(NewReferencePoseHandle.IsValid(), TEXT("Reference pose generation failed after the change"));
+		TestEqual(TEXT("Number of LOD0 bones of the mesh pose after the mesh lost a bone"), NewReferencePoseHandle.GetRef<UE::UAF::FReferencePose>().GetNumBonesForLOD(0), 2);
+
+		return true;
+	}
+
+	// A generation fails while the mesh has no render data, and the registry caches a pose with no mesh.
+	// An unregistered component gets no re-register when the mesh finishes building, so the registry must find its pose by the mesh of the component.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnregisteredComponentPoseAfterMeshBuiltTest, "Animation.UAF.ReferencePose.UnregisteredComponentPoseAfterMeshBuilt", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FUnregisteredComponentPoseAfterMeshBuiltTest::RunTest(const FString& InParameters)
+	{
+		ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+
+		const FName RootBoneName(TEXT("Root"));
+		const FName ChildBoneName(TEXT("Child"));
+
+		USkeleton* Skeleton = CreateSkeleton({ RootBoneName, ChildBoneName });
+		constexpr bool bParentToRoot = false;
+		constexpr bool bAddRenderData = false;
+		USkeletalMesh* SkeletalMesh = CreateSkeletalMesh({ RootBoneName, ChildBoneName }, bParentToRoot, bAddRenderData);
+		SkeletalMesh->SetSkeleton(Skeleton);
+
+		USkeletalMeshComponent* SkeletalMeshComponent = NewObject<USkeletalMeshComponent>(GetTransientPackage());
+		SkeletalMeshComponent->SetSkeletalMeshAsset(SkeletalMesh);
+		ON_SCOPE_EXIT{ FDataRegistry::Get()->RemoveReferencePose(SkeletalMeshComponent); };
+
+		AddExpectedMessagePlain(TEXT("No SkeletalMeshRenderData"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		FDataHandle ReferencePoseHandle = GetOrGenerateReferencePoseOffGameThread(SkeletalMeshComponent);
+		UE_RETURN_ON_ERROR(ReferencePoseHandle.IsValid(), TEXT("Expected the registry to cache a pose after a failed generation"));
+		UE_RETURN_ON_ERROR(!ReferencePoseHandle.GetRef<UE::UAF::FReferencePose>().IsValid(), TEXT("Expected the generation to fail without render data"));
+		UE_RETURN_ON_ERROR(ReferencePoseHandle.GetRef<UE::UAF::FReferencePose>().GetSkeletalMeshAsset() == nullptr, TEXT("Expected the failed pose to have no mesh"));
+
+		AddRenderData(SkeletalMesh);
+		NotifyMeshRebuilt(SkeletalMesh);
+
+		FDataHandle NewReferencePoseHandle = GetOrGenerateReferencePoseOffGameThread(SkeletalMeshComponent);
+		UE_RETURN_ON_ERROR(NewReferencePoseHandle.IsValid(), TEXT("Reference pose generation failed after the build"));
+		const UE::UAF::FReferencePose& NewReferencePose = NewReferencePoseHandle.GetRef<UE::UAF::FReferencePose>();
+		TestTrue(TEXT("The registry generates a valid pose after the mesh is built"), NewReferencePose.IsValid());
+		TestEqual(TEXT("Number of LOD0 bones of the pose after the mesh is built"), NewReferencePose.GetNumBonesForLOD(0), 2);
+
+		return true;
+	}
+
+	// Sends a mesh change from the hierarchy change delegate of a skeleton.
+	struct FMeshChangeOnSkeletonHierarchyChange
+	{
+		void OnSkeletonHierarchyChanged()
+		{
+			++NumMeshChanges;
+			FPropertyChangedEvent PropertyChangedEvent(nullptr);
+			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(SkeletalMesh, PropertyChangedEvent);
+		}
+
+		USkeletalMesh* SkeletalMesh = nullptr;
+		int32 NumMeshChanges = 0;
+	};
+
+	// A mesh change during a generation can leave a pose built from the old mesh data, so the registry must not cache that pose.
+	// On the game thread, the generation merges the missing mesh bone into the skeleton, and the skeleton broadcasts its hierarchy change during the generation.
+	// The test sends the mesh change from that broadcast, so the change occurs after the generation starts and before the registry caches the pose.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPoseNotCachedAfterMeshChangeDuringGenerationTest, "Animation.UAF.ReferencePose.MeshPoseNotCachedAfterMeshChangeDuringGeneration", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FMeshPoseNotCachedAfterMeshChangeDuringGenerationTest::RunTest(const FString& InParameters)
+	{
+		ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+
+		const FName RootBoneName(TEXT("Root"));
+		const FName ChildBoneName(TEXT("Child"));
+
+		USkeleton* Skeleton = CreateSkeleton({ RootBoneName });
+		USkeletalMesh* SkeletalMesh = CreateSkeletalMesh({ RootBoneName, ChildBoneName });
+		SkeletalMesh->SetSkeleton(Skeleton);
+		ON_SCOPE_EXIT{ FDataRegistry::Get()->RemoveReferencePose(SkeletalMesh); };
+
+		FMeshChangeOnSkeletonHierarchyChange MeshChange;
+		MeshChange.SkeletalMesh = SkeletalMesh;
+		Skeleton->RegisterOnSkeletonHierarchyChanged(USkeleton::FOnSkeletonHierarchyChanged::CreateRaw(&MeshChange, &FMeshChangeOnSkeletonHierarchyChange::OnSkeletonHierarchyChanged));
+		ON_SCOPE_EXIT{ Skeleton->UnregisterOnSkeletonHierarchyChanged(&MeshChange); };
+
+		UE_RETURN_ON_ERROR(IsInGameThread(), TEXT("Expected the test to run on the game thread"));
+		FDataHandle ReferencePoseHandle = FDataRegistry::Get()->GetOrGenerateReferencePose(SkeletalMesh);
+		UE_RETURN_ON_ERROR(ReferencePoseHandle.IsValid(), TEXT("Reference pose generation failed"));
+		UE_RETURN_ON_ERROR(MeshChange.NumMeshChanges == 1, TEXT("Expected one mesh change during the generation"));
+
+		FDataHandle NextReferencePoseHandle = FDataRegistry::Get()->GetOrGenerateReferencePose(SkeletalMesh);
+		UE_RETURN_ON_ERROR(NextReferencePoseHandle.IsValid(), TEXT("Reference pose generation failed after the mesh change"));
+		TestTrue(TEXT("The registry does not cache a pose generated across a mesh change"), NextReferencePoseHandle.GetPtr<UE::UAF::FReferencePose>() != ReferencePoseHandle.GetPtr<UE::UAF::FReferencePose>());
+
+		FDataHandle CachedReferencePoseHandle = FDataRegistry::Get()->GetOrGenerateReferencePose(SkeletalMesh);
+		TestTrue(TEXT("The registry caches the pose of the next generation"), CachedReferencePoseHandle.GetPtr<UE::UAF::FReferencePose>() == NextReferencePoseHandle.GetPtr<UE::UAF::FReferencePose>());
+		TestEqual(TEXT("Number of mesh changes after the next generations"), MeshChange.NumMeshChanges, 1);
 
 		return true;
 	}
