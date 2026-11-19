@@ -130,17 +130,18 @@ namespace UE::Slate::Private
 			WindowRect = InWindow.GetRectInScreen();
 		}
 
-		// In order to restore SWindows to their correct size, we need to save areas as 
-		// client area sizes, since the Constructor for SWindow uses a client size
+		// Remove DPI Scale when saving layout so that the saved size is DPI independent
+		float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(WindowRect.Left, WindowRect.Top);
+
+		// In order to restore SWindows to their correct size, we need to save areas as
+		// client area sizes, since the Constructor for SWindow uses a client size.
+		// The border is in Slate units and the rect is in screen pixels.
 		if (!InWindow.HasOSWindowBorder())
 		{
-			const FMargin WindowBorder = InWindow.GetWindowBorderSize();
+			const FMargin WindowBorder = InWindow.GetNonMaximizedWindowBorderSize() * DPIScale;
 			WindowRect.Right -= WindowBorder.Left + WindowBorder.Right;
 			WindowRect.Bottom -= WindowBorder.Top + WindowBorder.Bottom;
 		}
-
-		// Remove DPI Scale when saving layout so that the saved size is DPI independent
-		float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(WindowRect.Left, WindowRect.Top);
 
 		if (AreaToSet)
 		{

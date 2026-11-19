@@ -2314,6 +2314,18 @@ TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayou
 					 */
 					const float DPIScaleFactor = ParentWindow->GetDPIScaleFactor();
 					UE::Slate::FDeprecateVector2DResult WindowSize = ParentWindow->GetWindowSizeFromClientSize(NodeAsArea->UnscaledWindowSize * DPIScaleFactor, DPIScaleFactor);
+
+					// The saved size excludes the non maximized border, but for a maximized window GetWindowSizeFromClientSize
+					// adds the maximized one, which is 0 for borderless windows. Swap it for the non maximized border here
+					// rather than restoring first, since a restore may not have taken effect yet on every platform.
+					if (ParentWindow->IsWindowMaximized() && ParentWindow->IsRegularWindow() && !ParentWindow->HasOSWindowBorder()
+						&& !ParentWindow->IsAutosized())
+					{
+						const FMargin MaximizedBorder = ParentWindow->GetWindowBorderSize();
+						const FMargin NonMaximizedBorder = ParentWindow->GetNonMaximizedWindowBorderSize() * DPIScaleFactor;
+						WindowSize.X += NonMaximizedBorder.Left + NonMaximizedBorder.Right - MaximizedBorder.Left - MaximizedBorder.Right;
+						WindowSize.Y += NonMaximizedBorder.Top + NonMaximizedBorder.Bottom - MaximizedBorder.Top - MaximizedBorder.Bottom;
+					}
 					FVector2D WindowPosition = NodeAsArea->UnscaledWindowPosition * DPIScaleFactor;
 
 					// Get desktop metrics
