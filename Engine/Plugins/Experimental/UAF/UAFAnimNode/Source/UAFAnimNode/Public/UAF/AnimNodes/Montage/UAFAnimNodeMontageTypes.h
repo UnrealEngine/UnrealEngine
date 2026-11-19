@@ -3,10 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Notify/UAFNotifyDispatchEntry.h"
 #include "UAF/AnimNodeCore/IUAFTransitionNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceId.h"
 #include "UAF/AnimNodeCore/UAFScopedTypeId.h"
+
+class UAnimMontage;
 
 #define UE_API UAFANIMNODE_API
 
@@ -32,6 +35,10 @@ namespace UE::UAF
 		
 		// The animation sequence being played by the current montage segment.
 		TWeakObjectPtr<UAnimSequence> WeakAnimationSequence = nullptr;
+
+		// The notifies this montage instance fired this update, gathered by the slot.
+		// The montage player takes them and emits them. The slot emits what is left.
+		TArray<FUAFNotifyDispatchEntry> Notifies;
 	};
 	
 	struct FMontageBlendData
@@ -79,6 +86,10 @@ namespace UE::UAF
 		// The name of the montage, mainly used as debug information
 		FName MontageName = NAME_None;
 
+		// The montage of this instance, which its player node names as the source of its notifies.
+		// Set on every update from the montage component, which keeps the montage alive while the instance plays.
+		const UAnimMontage* Montage = nullptr;
+
 		// If this entry has been newly created and therefore needs a node to be created or it
 		bool bNewlyCreated = false;
 
@@ -109,6 +120,12 @@ namespace UE::UAF
 		{
 			const FActiveMontageEntry* Entry = FindEntry(MontageInstanceID);
 			return Entry ? &Entry->EvalData : nullptr;
+		}
+
+		// As above, for the montage player, which takes the notifies of its instance.
+		[[nodiscard]] FMontagePoseData* FindPoseData(const int32 MontageInstanceID)
+		{
+			return const_cast<FMontagePoseData*>(AsConst(*this).FindPoseData(MontageInstanceID));
 		}
 		
 	private:

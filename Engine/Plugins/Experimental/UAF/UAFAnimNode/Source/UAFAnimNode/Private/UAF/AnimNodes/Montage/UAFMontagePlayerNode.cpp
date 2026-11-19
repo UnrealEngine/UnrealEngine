@@ -5,19 +5,27 @@
 #include "Animation/AnimMontage.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
+#include "UAF/Notify/UAFNotifyInjectionUtils.h"
 #include "Injection/UAFMontageComponent.h"
 
 namespace UE::UAF
 {
-	FUAFMontagePlayerNode::FUAFMontagePlayerNode(FUAFAnimGraphUpdateContext& Context, const int32 InMontageInstanceID, const FName& InMontageName)
+	FUAFMontagePlayerNode::FUAFMontagePlayerNode(FUAFAnimGraphUpdateContext& Context, const int32 InMontageInstanceID, const FName& InMontageName,
+		const UAnimMontage* InMontage)
 		: FUAFAnimNode(Context)
 		, MontageInstanceID(InMontageInstanceID)
 		, MontageName(InMontageName)
+		, Montage(InMontage)
 	{
 		InitializeAs<FUAFMontagePlayerNode>(Context);
 		DecompressAnimOp.SetDebugOwner(this);
-		// Montage notifies are dispatched on a per-slot basis by the slot node
+		// The slot gathers the notifies of its montages, and this node emits those of its instance. See PreUpdate.
 		DecompressAnimOp.SetExtractNotifies(false);
+
+		MontagePlayerOpsArray[0] = &DecompressAnimOp;
+		MontagePlayerOpsArray[1] = &AppendNotifiesAnimOp;
+		MontagePlayerOps = FUAFAnimOpArrayView::Make(MontagePlayerOpsArray);
+		MontagePlayerOps.SetDebugOwner(this);
 
 		SetPostAnimOp(FUAFNullAnimOp::Get());
 	}
@@ -26,10 +34,12 @@ namespace UE::UAF
 	{
 		SCOPED_NAMED_EVENT(AnimNode_PreUpdate_UAFMontagePlayerNode, FColor::Blue);
 		
+		AppendNotifiesAnimOp.ClearNotifies();
+
 		bool bValidAnimSetup = false;
-		if (const FUAFMontageSlotData* SlotData = Context.FindScoped<FUAFMontageSlotData>())
+		if (FUAFMontageSlotData* SlotData = Context.FindScoped<FUAFMontageSlotData>())
 		{
-			if (const FMontagePoseData* PoseData = SlotData->FindPoseData(MontageInstanceID))
+			if (FMontagePoseData* PoseData = SlotData->FindPoseData(MontageInstanceID))
 			{
 				if (PoseData->WeakAnimationSequence.IsValid())
 				{
@@ -43,7 +53,18 @@ namespace UE::UAF
 					}
 					
 					DecompressAnimOp.SetSampleState(PoseData->AnimPosition, PoseData->DeltaTimeRecord);
-					SetPostAnimOp(&DecompressAnimOp);
+
+					// Notifies emitted from here get the notify injection site this node is under. Emitted from the slot,
+					// which is above the players of all its montages, they would get the site around the slot.
+					if (PoseData->Notifies.IsEmpty())
+					{
+						SetPostAnimOp(&DecompressAnimOp);
+					}
+					else
+					{
+						AppendNotifiesAnimOp.AppendNotifies(MoveTemp(PoseData->Notifies));
+						SetPostAnimOp(&MontagePlayerOps);
+					}
 					
 					UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Delta",  PoseData->DeltaTimeRecord.Delta);
 				}
@@ -70,8 +91,16 @@ namespace UE::UAF
 	{
 		FUAFMontagePlayerNode* That = static_cast<FUAFMontagePlayerNode*>(This);
 		Collector.AddPropertyReferencesWithStructARO(FUAFDecompressAnimSequenceAnimOp::StaticStruct(), &That->DecompressAnimOp);
+		Collector.AddPropertyReferencesWithStructARO(FUAFAppendNotifiesAnimOp::StaticStruct(), &That->AppendNotifiesAnimOp);
+		Collector.AddReferencedObject(That->Montage);
 	}
 	
+	void FUAFMontagePlayerNode::PostMakeAnimNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr& InOutNode)
+	{
+		const FUAFMontagePlayerNode* This = static_cast<const FUAFMontagePlayerNode*>(InOutNode.GetReference());
+		Notify::TryWrapWithImplicitInjectionSite(Context, InOutNode, This->Montage);
+	}
+
 	int32 FUAFMontagePlayerNode::GetMontageInstanceID() const
 	{
 		return MontageInstanceID;

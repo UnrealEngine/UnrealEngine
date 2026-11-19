@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNodes/UAFAnimGenControllerNode.h"
+#include "UAF/Notify/UAFNotifyInjectionUtils.h"
+#include "UAF/Notify/UAFSpawnModifierNotifyState.h"
 
 #include "AnimGenAutoEncoder.h"
 
@@ -15,6 +17,23 @@ namespace UE::UAF
 	FUAFAnimNodePtr FUAFAnimGenControllerNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
 		return MakeAnimNode<FUAFAnimGenControllerNode>(Context, *this);
+	}
+
+	void FUAFAnimGenControllerNode::PostMakeAnimNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr& InOutNode)
+	{
+		// The outputs name classes, so the class default holds the tag.
+		const FUAFAnimGenControllerNode* This = static_cast<const FUAFAnimGenControllerNode*>(InOutNode.GetReference());
+		const bool bHasUntaggedSpawnState = This->Desc.AnimNotifyStateOutputs.ContainsByPredicate([](const FUAFAnimDatabasePoseAnimNotifyStateOutput& Output)
+			{
+				const UClass* StateClass = Output.AnimNotifyState.Get();
+				return StateClass != nullptr && StateClass->IsChildOf<UUAFSpawnModifierNotifyState>()
+					&& !GetDefault<UUAFSpawnModifierNotifyState>(StateClass)->SiteTag.IsValid();
+			});
+
+		if (bHasUntaggedSpawnState)
+		{
+			Notify::WrapWithImplicitInjectionSite(Context, InOutNode);
+		}
 	}
 
 	FUAFAnimGenControllerNode::FUAFAnimGenControllerNode(FUAFAnimGraphUpdateContext& Context, const FUAFAnimGenControllerNodeDesc& InDesc)

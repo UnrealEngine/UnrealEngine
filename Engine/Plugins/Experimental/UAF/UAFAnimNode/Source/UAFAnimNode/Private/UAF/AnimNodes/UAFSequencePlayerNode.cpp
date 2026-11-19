@@ -10,6 +10,7 @@
 #include "Graph/AnimNextAnimationGraph.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
+#include "UAF/Notify/UAFNotifyInjectionUtils.h"
 #include "UAFLogging.h"
 #include "UAF/Synchronization/UAFSynchronizationData.h"
 
@@ -220,6 +221,12 @@ namespace UE::UAF
 		
 		// Show In AssetInfo Tracks 
 		UAF_TRACE_ASSETINFO(Context, GetDebugInstanceId(), DecompressAnimOp.GetAnimSequence(), Context.GetTotalWeight(), "Asset");
+	}
+
+	void FUAFSequencePlayerNode::PostMakeAnimNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr& InOutNode)
+	{
+		const FUAFSequencePlayerNode* This = static_cast<const FUAFSequencePlayerNode*>(InOutNode.GetReference());
+		Notify::TryWrapWithImplicitInjectionSite(Context, InOutNode, This->DecompressAnimOp.GetAnimSequence());
 	}
 
 	void* FUAFSequencePlayerNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)

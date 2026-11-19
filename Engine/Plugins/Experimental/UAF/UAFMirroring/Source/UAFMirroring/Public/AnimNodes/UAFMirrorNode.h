@@ -8,6 +8,8 @@
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "AnimOps/UAFMirrorAnimOp.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+#include "UAF/PoseAttribute/IUAFPoseAttributeProvider.h"
+#include "UAF/PoseAttribute/UAFPoseAttributeRequestComponent.h"
 
 #include "UAFMirrorNode.generated.h"
 
@@ -61,7 +63,11 @@ namespace UE::UAF
 	};
 	
 	// Runtime instance of the mirroring node
-	struct FUAFMirrorNode : public FUAFModifierAnimNode, public IUAFAnimNodeTimeline
+	struct FUAFMirrorNode
+		: public FUAFModifierAnimNode
+		, public IUAFAnimNodeTimeline
+		, public IUAFPoseAttributeProvider
+		, public IUAFNodeComponentCaches<FUAFPoseAttributeRequestComponent>
 	{
 	public:
 		typedef FUAFMirrorNodeDesc DescType;
@@ -74,6 +80,10 @@ namespace UE::UAF
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+
+		// Called by MakeAnimNode. A mirror created with a player goes inside the player's implicit notify injection site,
+		// so that a modifier spawned there can run after it. Created with a blend space, it goes over each sample instead.
+		UE_API static void PostMakeAnimNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr& InOutNode);
 
 		// IUAFAnimNodeTimeline impl
 		UE_API virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const override;

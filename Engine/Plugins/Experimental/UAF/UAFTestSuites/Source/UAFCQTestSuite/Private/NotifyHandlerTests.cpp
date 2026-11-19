@@ -12,6 +12,8 @@
 #include "AnimNode/RigUnit_RunAnimNode_v2.h"
 #include "AnimNode/RigUnit_UAFGetNotifyValueBundle.h"
 #include "RigVMCore/RigVMStruct.h"
+#include "UAF/AnimNodes/UAFNullPoseNode.h"
+#include "UAF/AnimNodes/UAFScalePlayRateNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UAF/AnimNodes/UAFTwoWayBlendNode.h"
 #include "UAF/AnimNodes/UAFBlendByBoolNode.h"
@@ -20,7 +22,13 @@
 #include "BindableValue/UAFPropertyBinding.h"
 #include "Animation/AnimRootMotionProvider.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimMontage.h"
 #include "Animation/AnimTypes.h"
+#include "Animation/MirrorDataTable.h"
+#include "AnimNodes/UAFMirrorNode.h"
+#include "UAF/AnimNodes/UAFBlendSpacePlayerNode.h"
+#include "Animation/BlendSpace.h"
+#include "Animation/BlendSpace1D.h"
 #include "Animation/AnimData/AnimDataModel.h"
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "Animation/AnimData/IAnimationDataModel.h"
@@ -28,7 +36,9 @@
 #include "GameplayTagsManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
+#include "UObject/StructOnScope.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Modules/ModuleManager.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "Component/AnimNextComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -64,6 +74,16 @@
 #include "Notify/UAFNotifyHandler_EditorData.h"
 #include "NotifyHandlerTestTypes.h"
 #include "UAF/AnimNodes/UAFNotifyInjectionSiteAnimNode.h"
+#include "Animation/AnimComposite.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescContainer.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeFactory.h"
+#include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+#include "UAF/AnimNodes/UAFCompositePlayerNode.h"
+#include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
+#include "UAF/AnimOps/UAFInjectionSiteScopeAnimOps.h"
+#include "UAF/Notify/UAFNotifyAssetInfo.h"
+#include "UAF/Notify/UAFNotifyInjectionUtils.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimOps/UAFAppendNotifiesAnimOp.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
@@ -105,6 +125,24 @@ static FGameplayTag GetUAFTestInjectionSiteTag()
 {
 	static const FGameplayTag Tag = UGameplayTagsManager::Get().AddNativeGameplayTag(TEXT("UAF.Test.InjectionSite"));
 	return Tag;
+}
+
+// A second site tag, for a request that names a tag no site under test has.
+static FGameplayTag GetUAFTestOtherInjectionSiteTag()
+{
+	static const FGameplayTag Tag = UGameplayTagsManager::Get().AddNativeGameplayTag(TEXT("UAF.Test.InjectionSite.Other"));
+	return Tag;
+}
+
+// The injection site that Node is, found through its push AnimOp, or nullptr. A site with no base has no push and is not found.
+static const UE::UAF::FUAFNotifyInjectionSiteAnimNode* AsInjectionSite(const UE::UAF::FUAFAnimNode* Node)
+{
+	const UE::UAF::FUAFAnimOp* PreAnimOp = Node != nullptr ? Node->GetPreAnimOp() : nullptr;
+	if (PreAnimOp != nullptr && PreAnimOp->GetStruct() == UE::UAF::FUAFPushInjectionSiteAnimOp::StaticStruct())
+	{
+		return static_cast<const UE::UAF::FUAFPushInjectionSiteAnimOp*>(PreAnimOp)->GetInjectionSite();
+	}
+	return nullptr;
 }
 
 // Scoped silencer for deliberately provoked ensures, reporting is skipped but the failed ensure still returns false
@@ -194,6 +232,16 @@ static void ResetEnsureStateForTest()
 //   - SpawnModifier_NamedSite_SpawnsUpdatesAndPrunes: a spawn-modifier notify injects a test modifier at a named injection site for the span duration; the node updates and evaluates while active and is destroyed after the span ends.
 //   - SpawnModifier_CrossFade_EachSiteGetsItsOwnTreesModifier: two sites with one tag, each over a sequence with a spawn-modifier notify, under one blend; each modifier lands in the site of its own sequence.
 //     Two players of one asset share a span, so this holds for distinct assets only.
+//   - SpawnModifier_UntaggedNotify_SpawnsAtImplicitSite: an untagged spawn-modifier notify on a bare sequence player spawns at the implicit
+//     site created with the player, updates below it, and is pruned.
+//   - SpawnModifier_TwoUntaggedNotifies_ShareTheImplicitSite: two untagged spawn states on one sequence both spawn at the one implicit site
+//     and both despawn.
+//   - SpawnModifier_UntaggedNotifyUnderAuthoredSite_StaysAtImplicitSite: under an authored site, tagged or with the empty tag, an untagged
+//     spawn still lands in the player's own implicit site.
+//   - SpawnModifier_TaggedAndUntaggedNotifies_EachGoToTheirSite: on one sequence under an authored tagged site, the tagged spawn lands in
+//     the authored site and the untagged one in the implicit site.
+//   - SpawnModifier_UntaggedNotifyWithNoImplicitSite_IsDroppedWithEnsure: an untagged spawn notify from a player made directly, which no
+//     implicit site encloses, is dropped by the handler with an ensure and spawns nothing.
 //   - PoseAttribute_Component_AddRules: identical GetOrAdd requests coalesce onto one refcounted entry; Add duplicates and GetOrAdd param mismatches ensure and are rejected with the first request keeping the name.
 //   - PoseAttribute_SequencePlayer_FulfillsRequests: a sequence player fulfills scoped root-motion/bone (label-resolved) requests into the bundle's unbound maps; an unknown curve request is skipped.
 //   - PoseAttribute_BoneRequest_RelativeToCurrentRootFrame: bone results are anchored in the source's current root-motion frame - root travel before the request (a window starting mid-sequence) never leaks into the value.
@@ -202,6 +250,7 @@ static void ResetEnsureStateForTest()
 //
 // Animation.UAF.NotifyHandler.InjectionSite (FUAFNotifyInjectionSiteTests)
 //   The notify injection site node on its own: spawn and despawn requests are queued on the dispatcher directly, and the graph is only updated.
+//   The site and its requests carry the test tag, because an authored site with no tag takes no request at all.
 //   - Spawn_PutsTheModifierBetweenTheSiteAndTheBase: an opted-in modifier takes the base as its child, under the container that keeps its desc.
 //   - Spawn_StacksWithTheNewestOnTop: a later spawn goes above the earlier ones.
 //   - Despawn_RemovesOnlyThatModifier: a despawn from the middle, the top and the bottom of the chain leaves the rest in place.
@@ -225,6 +274,31 @@ static void ResetEnsureStateForTest()
 //   - Scope_AppendedNotifiesCarryTheirSite: notifies appended by FUAFAppendNotifiesAnimOp, as montages do, carry the site around them; earlier notifies keep theirs.
 //   - Scope_SequencePlayerNotifiesCarryTheirSite: the current and predicted notifies of a real sequence player under a site carry it.
 //   - Resolve_NestedSiteWithAnotherTag_FindsTheEnclosingSiteWithTheTag: from an inner site, FindSiteWithTag gives the outer site with the tag, which claims a request aimed at it on the next update; another site with the tag does not.
+//     The inner authored site has no tag, and the empty tag finds no authored site.
+//
+// Animation.UAF.NotifyHandler.ImplicitSite (FUAFImplicitInjectionSiteTests)
+//   The implicit site created with a player, how an untagged request finds and reaches it, and the asset info that decides when it exists.
+//   - Create_PlayerWithoutSpawnNotifiesIsNotWrapped / PlayerWithUntaggedSpawnNotifyIsWrapped: MakeAnimNode wraps a player, from a desc or the
+//     asset factory, only when its asset carries the flag; the site is a modifier that interface searches pass through.
+//   - Create_AuthoredSiteOverPlayerKeepsTheImplicitSiteBetween: an authored site over such a player holds the implicit site, which holds the player.
+//   - Create_CompositeWithFlaggedSegmentIsWrapped: a composite is wrapped when a segment sequence carries the flag.
+//   - Create_WrapperDescDoesNotDoubleWrap / NodeOptInWithoutAssetIsWrapped / DirectConstructionIsNotWrapped: a modifier over a player gets one site,
+//     a node type that decides for itself is wrapped on its word, and a node made without MakeAnimNode gets none.
+//   - Create_ModifierJoinsTheNodeBundle: a modifier created with a player inside a node bundle goes inside the player's site, and stays
+//     above it with no scope. A modifier spawned at the site then runs after it, and leaves the chain as it was.
+//   - Create_BlendSpaceSampleModifierGoesInsideTheSampleSite: a mirror made over a blend space in one bundle goes over each sample,
+//     inside the site of that sample, and leaves the top of the chain.
+//   - Create_MirrorLeavesOnlyForTheBlendSpaceItIsOver: a mirror stays over a graph that has a blend space deeper in it, and a mirror
+//     desc with an Input makes its sample mirrors without one.
+//   - Scope_UntaggedNotifiesCarryTheImplicitSite: the notifies of a wrapped player carry its implicit site, those of a bare player carry none.
+//   - Resolve_ImplicitSiteTakesTheEmptyTagAndTheAuthoredSiteTheTaggedOne: under an authored site, the empty tag resolves to the implicit site
+//     and the authored tag skips past it; the authored site never answers the empty tag.
+//   - Claim_ImplicitSiteClaimsOnlyUntaggedRequestsAimedAtIt / AuthoredSiteNeverClaimsAnUntaggedRequest: the claim rule for both kinds of site.
+//   - Metadata_NoAssetInfoMeansNoSite / UpdateAddsAndRemovesTheInfo / CompositeReadsSegmentFlags / MontageReadsTheSequencesItPlays /
+//     NonSequenceAssetIsFalse: the runtime reads only
+//     the UUAFNotifyAssetInfo flag, the writer is the one scan, a composite also reads its segments, other asset types never need a site.
+//   - EditorSync_PlacementRecords / ScriptedAddRecords / NotifyRemovalRecords / TagEditRecords / UndoRecords: every editor path that adds or
+//     changes a spawn state writes the flag at once, without a save.
 
 namespace UE::UAF::Tests
 {
@@ -610,6 +684,9 @@ namespace UE::UAF::Tests::NotifyHandler::Pipeline
 			InSequence->AnimNotifyTracks.Add(MoveTemp(Track));
 		}
 		InSequence->AnimNotifyTracks[0].Notifies.Add(&InSequence->Notifies[NotifyIndex]);
+
+		// What the editor does when a state is placed: a spawn state with no tag flags the sequence as needing an implicit site.
+		UE::UAF::Notify::UpdateNotifyAssetInfo(*InSequence);
 	}
 
 	// Locates the FRigUnit_HandleNotifyTick event node inside the given graph.
@@ -4326,6 +4403,10 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 
 		// Whether every test modifier was in the site at child index Tag - 1 of the parent of the site, on every frame.
 		bool bModifiersMatchTheirSiteIndex = true;
+
+		// The tags of the test modifiers that an implicit site held, and that an authored site held, on any frame.
+		TSet<int32> ModifierTagsInImplicitSites;
+		TSet<int32> ModifierTagsInAuthoredSites;
 	};
 
 	// Records where the live test modifiers are. The site of a modifier is the first node above it that is not a modifier.
@@ -4334,7 +4415,13 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 		TMap<const UE::UAF::FUAFAnimNode*, int32> ModifiersPerSite;
 		for (const TPair<const UE::UAF::FUAFAnimNode*, int32>& LiveNode : UE::UAF::FUAFTestNotifySpawnedModifierNode::GetLiveNodes())
 		{
-			const UE::UAF::FUAFAnimNode* Site = LiveNode.Key;
+			const UE::UAF::FUAFAnimNode* const Modifier = LiveNode.Key;
+			if (Modifier == nullptr)
+			{
+				continue;
+			}
+
+			const UE::UAF::FUAFAnimNode* Site = Modifier->GetParent();
 			while (Site != nullptr && Site->IsModifier())
 			{
 				Site = Site->GetParent();
@@ -4346,6 +4433,16 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 				? SiteParent->GetChildren().IndexOfByPredicate([Site](const UE::UAF::FUAFAnimNodePtr& Child) { return Child.GetReference() == Site; })
 				: INDEX_NONE;
 			Result.bModifiersMatchTheirSiteIndex &= SiteIndex == LiveNode.Value - 1;
+
+			// The injection site that holds the modifier is the first site above it. An implicit site is a modifier, so the loop above passed it.
+			for (const UE::UAF::FUAFAnimNode* Node = Modifier->GetParent(); Node != nullptr; Node = Node->GetParent())
+			{
+				if (const UE::UAF::FUAFNotifyInjectionSiteAnimNode* InjectionSite = AsInjectionSite(Node))
+				{
+					(InjectionSite->IsImplicit() ? Result.ModifierTagsInImplicitSites : Result.ModifierTagsInAuthoredSites).Add(LiveNode.Value);
+					break;
+				}
+			}
 		}
 	}
 
@@ -4691,6 +4788,271 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 			});
 	}
 
+	TEST_METHOD(SpawnModifier_CrossFade_SameAssetTwiceSharesOneSpan)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Two players of one sequence with an untagged spawn state, as a cross-fade within one asset: one span, one modifier, in one implicit site"), [&]()
+			{
+				using namespace UE::UAF::Tests;
+				using namespace UE::UAF::Tests::NotifyHandler;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				UE::UAF::FUAFTestNotifySpawnedModifierNode::ResetCounters();
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UUAFSharedVariables* SV = MakeEmptySharedVariables(TEXT("SV_SpawnSameAssetTwice"));
+				ASSERT_THAT(IsNotNull(SV));
+
+				// Known limitation, pinned here: the dispatcher keys a span by its notify event, so both players feed one span and the
+				// modifier lives in the implicit site of whichever player produced the first entry. The other player gets none.
+				UAnimSequence* Sequence = MakeSpawnModifierSequence(SkeletalMesh, { FGameplayTag() });
+				auto MakeTree = [Sequence]() -> UE::UAF::FUAFAnimNodeDescEx
+				{
+					UE::UAF::FUAFAnimNodeDescEx Tree;
+					Tree.SetBase(MakeSequencePlayerDesc(Sequence));
+					return Tree;
+				};
+				TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> BlendDesc;
+				BlendDesc.InitializeAs<UE::UAF::FUAFTestScopeNodeDesc>();
+				BlendDesc.GetMutable<UE::UAF::FUAFTestScopeNodeDesc>().Children = { MakeTree(), MakeTree() };
+
+				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, BlendDesc, /*bInWireObserver=*/ false);
+				ASSERT_THAT(IsTrue(Result.bBuilt));
+
+				int32 MaxAlive = 0;
+				for (const int32 Alive : Result.AlivePerFrame)
+				{
+					MaxAlive = FMath::Max(MaxAlive, Alive);
+				}
+				ASSERT_THAT(AreEqual(MaxAlive, 1));
+				ASSERT_THAT(AreEqual(Result.MaxModifiersPerSite, 1));
+				ASSERT_THAT(IsTrue(Result.ModifierTagsInImplicitSites.Contains(1)));
+				ASSERT_THAT(IsTrue(Result.ModifierTagsInAuthoredSites.IsEmpty()));
+				ASSERT_THAT(AreEqual(UE::UAF::FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+			});
+	}
+
+	// -------------------------------------------------------------------------------------------
+	// Implicit injection sites
+	// -------------------------------------------------------------------------------------------
+
+	// Builds a sequence carrying one spawn state per entry of InSiteTags, each spawning a modifier tagged with its index + 1.
+	static UAnimSequence* MakeSpawnModifierSequence(USkeletalMesh* InSkeletalMesh, TConstArrayView<FGameplayTag> InSiteTags)
+	{
+		using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+		UAnimSequence* Sequence = CreateTransientAnimSequence(InSkeletalMesh->GetSkeleton(), /*Duration=*/ 2.0f, /*Fps=*/ 30);
+		if (Sequence == nullptr)
+		{
+			return nullptr;
+		}
+
+		for (int32 Index = 0; Index < InSiteTags.Num(); ++Index)
+		{
+			UUAFTestSpawnModifierNotifyState* NotifyState = NewObject<UUAFTestSpawnModifierNotifyState>(Sequence);
+			NotifyState->SiteTag = InSiteTags[Index];
+			NotifyState->ModifierTag = Index + 1;
+			AddUAFNotifyStateToSequence(Sequence, NotifyState, SpanStart, SpanDuration);
+		}
+		return Sequence;
+	}
+
+	static UUAFSharedVariables* MakeEmptySharedVariables(const TCHAR* InName)
+	{
+		UUAFSharedVariables* SV = CastChecked<UUAFSharedVariables>(
+			UAFTestsUtilities::CreateFactoryObject(
+				NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
+				UUAFSharedVariables::StaticClass(), InName));
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
+		return SV;
+	}
+
+	static TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> MakeAuthoredSiteDesc(const FGameplayTag& InSiteTag,
+		const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& InBase)
+	{
+		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> SiteDesc;
+		SiteDesc.InitializeAs<UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc>();
+		UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc& Site = SiteDesc.GetMutable<UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc>();
+		Site.SiteTag = InSiteTag;
+		Site.Base.SetBase(InBase);
+		return SiteDesc;
+	}
+
+	static int32 GetMaxAlive(const FDriveResult& InResult)
+	{
+		int32 MaxAlive = 0;
+		for (int32 Alive : InResult.AlivePerFrame)
+		{
+			MaxAlive = FMath::Max(MaxAlive, Alive);
+		}
+		return MaxAlive;
+	}
+
+	TEST_METHOD(SpawnModifier_UntaggedNotify_SpawnsAtImplicitSite)
+	{
+		TestCommandBuilder
+			.Do(TEXT("An untagged spawn-modifier notify on a bare sequence player spawns at the site created with the player, then is pruned"), [&]()
+			{
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+				using namespace UE::UAF;
+
+				FUAFTestNotifySpawnedModifierNode::ResetCounters();
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = MakeSpawnModifierSequence(SkeletalMesh, { FGameplayTag() });
+				ASSERT_THAT(IsNotNull(Sequence));
+				UUAFSharedVariables* SV = MakeEmptySharedVariables(TEXT("SV_SpawnImplicitSite"));
+				ASSERT_THAT(IsNotNull(SV));
+
+				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, MakeSequencePlayerDesc(Sequence), /*bInWireObserver=*/ false);
+				ASSERT_THAT(IsTrue(Result.bBuilt));
+
+				ASSERT_THAT(AreEqual(GetMaxAlive(Result), 1));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+				ASSERT_THAT(IsTrue(FUAFTestNotifySpawnedModifierNode::UpdateCount >= 2));
+				ASSERT_THAT(IsTrue(FUAFTestPassthroughAnimOp::EvalCount >= 2));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::DeadDescCount, 0));
+
+				// The modifier lived in the implicit site, and in no authored one.
+				ASSERT_THAT(IsTrue(Result.ModifierTagsInImplicitSites.Contains(1)));
+				ASSERT_THAT(IsTrue(Result.ModifierTagsInAuthoredSites.IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(SpawnModifier_TwoUntaggedNotifies_ShareTheImplicitSite)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Two untagged spawn states on one sequence spawn two modifiers at the same implicit site, and both despawn"), [&]()
+			{
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+				using namespace UE::UAF;
+
+				FUAFTestNotifySpawnedModifierNode::ResetCounters();
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = MakeSpawnModifierSequence(SkeletalMesh, { FGameplayTag(), FGameplayTag() });
+				ASSERT_THAT(IsNotNull(Sequence));
+				UUAFSharedVariables* SV = MakeEmptySharedVariables(TEXT("SV_SpawnImplicitSiteTwice"));
+				ASSERT_THAT(IsNotNull(SV));
+
+				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, MakeSequencePlayerDesc(Sequence), /*bInWireObserver=*/ false);
+				ASSERT_THAT(IsTrue(Result.bBuilt));
+
+				ASSERT_THAT(AreEqual(GetMaxAlive(Result), 2));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+				ASSERT_THAT(AreEqual(Result.AlivePerFrame.Last(), 0));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::DeadDescCount, 0));
+				ASSERT_THAT(IsTrue(Result.ModifierTagsInImplicitSites.Contains(1)));
+				ASSERT_THAT(IsTrue(Result.ModifierTagsInImplicitSites.Contains(2)));
+				ASSERT_THAT(IsTrue(Result.ModifierTagsInAuthoredSites.IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(SpawnModifier_UntaggedNotifyUnderAuthoredSite_StaysAtImplicitSite)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A player under an authored site, tagged or not, still gets its own implicit site, and an untagged spawn goes there"), [&]()
+			{
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+				using namespace UE::UAF;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = MakeSpawnModifierSequence(SkeletalMesh, { FGameplayTag() });
+				ASSERT_THAT(IsNotNull(Sequence));
+				UUAFSharedVariables* SV = MakeEmptySharedVariables(TEXT("SV_SpawnImplicitUnderAuthored"));
+				ASSERT_THAT(IsNotNull(SV));
+
+				// An authored site with the test tag, then one with the empty tag, which is the tag the request names.
+				const FGameplayTag AuthoredTags[] = { GetUAFTestInjectionSiteTag(), FGameplayTag() };
+				for (const FGameplayTag& AuthoredTag : AuthoredTags)
+				{
+					FUAFTestNotifySpawnedModifierNode::ResetCounters();
+
+					const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, MakeAuthoredSiteDesc(AuthoredTag, MakeSequencePlayerDesc(Sequence)),
+						/*bInWireObserver=*/ false);
+					ASSERT_THAT(IsTrue(Result.bBuilt));
+
+					ASSERT_THAT(AreEqual(GetMaxAlive(Result), 1));
+					ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+					ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::DeadDescCount, 0));
+					ASSERT_THAT(IsTrue(Result.ModifierTagsInImplicitSites.Contains(1)));
+					ASSERT_THAT(IsTrue(Result.ModifierTagsInAuthoredSites.IsEmpty()));
+				}
+			});
+	}
+
+	TEST_METHOD(SpawnModifier_TaggedAndUntaggedNotifies_EachGoToTheirSite)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Tagged and untagged spawn states on one sequence under an authored tagged site go to the authored and the implicit site"), [&]()
+			{
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+				using namespace UE::UAF;
+
+				FUAFTestNotifySpawnedModifierNode::ResetCounters();
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				// Modifier 1 is tagged, modifier 2 is not.
+				UAnimSequence* Sequence = MakeSpawnModifierSequence(SkeletalMesh, { GetUAFTestInjectionSiteTag(), FGameplayTag() });
+				ASSERT_THAT(IsNotNull(Sequence));
+				UUAFSharedVariables* SV = MakeEmptySharedVariables(TEXT("SV_SpawnTaggedAndUntagged"));
+				ASSERT_THAT(IsNotNull(SV));
+
+				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh,
+					MakeAuthoredSiteDesc(GetUAFTestInjectionSiteTag(), MakeSequencePlayerDesc(Sequence)), /*bInWireObserver=*/ false);
+				ASSERT_THAT(IsTrue(Result.bBuilt));
+
+				ASSERT_THAT(AreEqual(GetMaxAlive(Result), 2));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::DeadDescCount, 0));
+
+				ASSERT_THAT(IsTrue(Result.ModifierTagsInAuthoredSites.Contains(1)));
+				ASSERT_THAT(IsFalse(Result.ModifierTagsInImplicitSites.Contains(1)));
+				ASSERT_THAT(IsTrue(Result.ModifierTagsInImplicitSites.Contains(2)));
+				ASSERT_THAT(IsFalse(Result.ModifierTagsInAuthoredSites.Contains(2)));
+			});
+	}
+
+	TEST_METHOD(SpawnModifier_UntaggedNotifyWithNoImplicitSite_IsDroppedWithEnsure)
+	{
+		TestCommandBuilder
+			.Do(TEXT("An untagged spawn-modifier notify from a player that no implicit site encloses is dropped by the handler with an ensure"), [&]()
+			{
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+				using namespace UE::UAF;
+
+				FUAFTestNotifySpawnedModifierNode::ResetCounters();
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = MakeSpawnModifierSequence(SkeletalMesh, { FGameplayTag() });
+				ASSERT_THAT(IsNotNull(Sequence));
+				UUAFSharedVariables* SV = MakeEmptySharedVariables(TEXT("SV_SpawnNoImplicitSite"));
+				ASSERT_THAT(IsNotNull(SV));
+
+				// A desc that makes the player directly, so nothing wraps it.
+				TInstancedStruct<FUAFAnimNodeDesc> BareDesc;
+				BareDesc.InitializeAs<FUAFTestBareSequencePlayerDesc>();
+				BareDesc.GetMutable<FUAFTestBareSequencePlayerDesc>().Sequence = Sequence;
+
+				// The ensure fires once per call site and process, so its state is reset first.
+				ResetEnsureStateForTest();
+				FEnsureScope EnsureScope;
+				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, BareDesc, /*bInWireObserver=*/ false);
+				ASSERT_THAT(IsTrue(Result.bBuilt));
+				ASSERT_THAT(IsTrue(EnsureScope.GetCount() >= 1));
+
+				// Nothing spawned anywhere.
+				ASSERT_THAT(AreEqual(GetMaxAlive(Result), 0));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+			});
+	}
+
 	// -------------------------------------------------------------------------------------------
 	// Motion data requests
 	// -------------------------------------------------------------------------------------------
@@ -4765,6 +5127,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 		UE::UAF::FUAFTestMotionProbeAnimOp::ResetProbe();
 		UE::UAF::FUAFTestMotionRequestProbeNode::RequestsToPost.Reset();
 		UE::UAF::FUAFTestMotionSourceAnimOp::FulfilledRequestCount = 0;
+		UE::UAF::FUAFTestMotionSourceAnimOp::UnrequestedTransformName = NAME_None;
 	}
 
 	TEST_METHOD(PoseAttribute_Component_AddRules)
@@ -5028,6 +5391,100 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 			});
 	}
 
+	TEST_METHOD(PoseAttribute_Mirror_ReflectsRequestResultsOnly)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A mirror between a requester and its source reflects the results of the requests with the pose, and no other unbound transform"), [&]()
+			{
+				using namespace UE::UAF::Tests;
+				using namespace UE::UAF::Tests::NotifyHandler;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				ResetPoseAttributeTestState();
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = CreateTransientAnimSequence(SkeletalMesh->GetSkeleton(), /*Duration=*/ 2.0f, /*Fps=*/ 30);
+				ASSERT_THAT(IsNotNull(Sequence));
+
+				UUAFSharedVariables* SV = CastChecked<UUAFSharedVariables>(
+					UAFTestsUtilities::CreateFactoryObject(
+						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
+						UUAFSharedVariables::StaticClass(), TEXT("SV_PoseAttributeMirror")));
+				ASSERT_THAT(IsNotNull(SV));
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
+
+				// A mirror table for the cube: every bone mirrors onto itself across X
+				UMirrorDataTable* MirrorDataTable = NewObject<UMirrorDataTable>(GetTransientPackage(), NAME_None, RF_Transient);
+				MirrorDataTable->RowStruct = FMirrorTableRow::StaticStruct();
+				MirrorDataTable->Skeleton = SkeletalMesh->GetSkeleton();
+				MirrorDataTable->MirrorAxis = EAxis::X;
+				const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetSkeleton()->GetReferenceSkeleton();
+				for (int32 BoneIndex = 0; BoneIndex < RefSkeleton.GetNum(); ++BoneIndex)
+				{
+					FMirrorTableRow Row;
+					Row.Name = RefSkeleton.GetBoneName(BoneIndex);
+					Row.MirroredName = RefSkeleton.GetBoneName(BoneIndex);
+					Row.MirrorEntryType = EMirrorRowType::Bone;
+					MirrorDataTable->AddRow(RefSkeleton.GetBoneName(BoneIndex), Row);
+				}
+				MirrorDataTable->PostEditChange();
+
+				// The requester asks for a root motion sample. The source answers it, and also publishes a transform that
+				// nobody requested, which stands for anything else kept in the same map.
+				const FName UnrequestedName = ResolvedTestName(TEXT("Unrequested"));
+				const FTransform Unrequested(FVector(12.0, 34.0, 56.0));
+				auto DriveMirror = [&](bool bMirrorBones, bool bMirrorAttributes)
+				{
+					ResetPoseAttributeTestState();
+					UE::UAF::FUAFTestMotionSourceAnimOp::UnrequestedTransformName = UnrequestedName;
+					UE::UAF::FUAFTestMotionSourceAnimOp::UnrequestedTransform = Unrequested;
+					UE::UAF::FUAFTestMotionRequestProbeNode::RequestsToPost.Add(MakeRootMotionRequest(TEXT("TestRM"), 0.5f));
+					UE::UAF::FUAFTestMotionProbeAnimOp::ProbeTransformName = ResolvedTestName(TEXT("TestRM"));
+					UE::UAF::FUAFTestMotionProbeAnimOp::ProbeBoneName = UnrequestedName;
+
+					TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> MirrorDesc;
+					UE::UAF::FUAFMirrorNodeDesc& Mirror = MirrorDesc.InitializeAs<UE::UAF::FUAFMirrorNodeDesc>();
+					Mirror.MirrorDataTable = MirrorDataTable;
+					Mirror.bShouldMirrorBones = bMirrorBones;
+					Mirror.bShouldMirrorAttributes = bMirrorAttributes;
+					Mirror.Input = MakeMotionSourceDesc(MakeSequencePlayerDesc(Sequence),
+						/*RootMotionVelocity=*/ FVector(100.0, 20.0, 0.0),
+						/*PoseTranslationPerSecond=*/ FVector::ZeroVector,
+						/*CurveBase=*/ 0.0f, /*CurveSlope=*/ 0.0f, /*bFulfill=*/ true);
+
+					return BuildAndDrive(SV, SkeletalMesh, MakeRequestProbeDesc(MirrorDesc), /*bInWireObserver=*/ false).bBuilt;
+				};
+
+				ASSERT_THAT(IsTrue(DriveMirror(/*bMirrorBones=*/ true, /*bMirrorAttributes=*/ true)));
+
+				// The root motion of the frame is mirrored, as it was before: 100 u/s over a 0.1 s frame, flipped across X.
+				ASSERT_THAT(IsFalse(UE::UAF::FUAFTestMotionProbeAnimOp::RootMotionPerEval.IsEmpty()));
+				ASSERT_THAT(IsNear(-10.0, UE::UAF::FUAFTestMotionProbeAnimOp::RootMotionPerEval.Last().GetTranslation().X, 0.01));
+
+				// The sample of the request is mirrored with it: 0.5 s at (100, 20) u/s, flipped across X.
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::bLastTransformFound));
+				ASSERT_THAT(IsNear(-50.0, UE::UAF::FUAFTestMotionProbeAnimOp::LastTransformValue.GetTranslation().X, 0.01));
+				ASSERT_THAT(IsNear(10.0, UE::UAF::FUAFTestMotionProbeAnimOp::LastTransformValue.GetTranslation().Y, 0.01));
+
+				// The transform nobody requested comes through as it was.
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::bLastBoneFound));
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::LastBoneValue.Equals(Unrequested, 0.01)));
+
+				// The results of the requests follow the attributes, like the root motion of the frame. Bones off changes neither.
+				ASSERT_THAT(IsTrue(DriveMirror(/*bMirrorBones=*/ false, /*bMirrorAttributes=*/ true)));
+				ASSERT_THAT(IsNear(-10.0, UE::UAF::FUAFTestMotionProbeAnimOp::RootMotionPerEval.Last().GetTranslation().X, 0.01));
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::bLastTransformFound));
+				ASSERT_THAT(IsNear(-50.0, UE::UAF::FUAFTestMotionProbeAnimOp::LastTransformValue.GetTranslation().X, 0.01));
+
+				// Attributes off leaves both as they were.
+				ASSERT_THAT(IsTrue(DriveMirror(/*bMirrorBones=*/ true, /*bMirrorAttributes=*/ false)));
+				ASSERT_THAT(IsNear(10.0, UE::UAF::FUAFTestMotionProbeAnimOp::RootMotionPerEval.Last().GetTranslation().X, 0.01));
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::bLastTransformFound));
+				ASSERT_THAT(IsNear(50.0, UE::UAF::FUAFTestMotionProbeAnimOp::LastTransformValue.GetTranslation().X, 0.01));
+			});
+	}
+
 	TEST_METHOD(PoseAttribute_Blend50_BlendsAndCarriesResults)
 	{
 		TestCommandBuilder
@@ -5273,7 +5730,8 @@ TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionS
 
 		explicit FSiteFixture(const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& BaseDesc = TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>::Make<UE::UAF::FUAFTestInjectionSiteBaseDesc>())
 		{
-			// The site and the requests both use the empty tag, so every request is for this site.
+			// The site and the requests both use the test tag, so every request is for this site. With no tag, a site takes no request.
+			SiteDesc.SiteTag = GetUAFTestInjectionSiteTag();
 			SiteDesc.Base.Build(BaseDesc, {});
 
 			CreateFromDesc(SiteDesc);
@@ -5287,7 +5745,7 @@ TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionS
 		}
 
 		// Queues a spawn as a notify begin does, and returns the id of its span.
-		int32 Spawn(FInstancedStruct&& NodeDesc, const void* TargetInjectionSite = nullptr, const FGameplayTag& SiteTag = FGameplayTag())
+		int32 Spawn(FInstancedStruct&& NodeDesc, const void* TargetInjectionSite = nullptr, const FGameplayTag& SiteTag = GetUAFTestInjectionSiteTag())
 		{
 			FUAFNotifyModifierSpawnRequest Request;
 			Request.NodeDesc = MoveTemp(NodeDesc);
@@ -5781,7 +6239,7 @@ TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionS
 			.Do(TEXT("A request aimed at this site for a tag it does not have stays queued, aimed at this site"), [&]()
 			{
 				FSiteFixture Fixture;
-				Fixture.Spawn(MakeInjectedDesc(1), Fixture.GetSite(), GetUAFTestInjectionSiteTag());
+				Fixture.Spawn(MakeInjectedDesc(1), Fixture.GetSite(), GetUAFTestOtherInjectionSiteTag());
 				Fixture.Update();
 
 				ASSERT_THAT(IsTrue(Fixture.GetChain().Tags.IsEmpty()));
@@ -5833,6 +6291,7 @@ TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionS
 
 				// A second graph in the same module, with a site of the same tag.
 				FUAFNotifyInjectionSiteAnimNodeDesc OtherSiteDesc;
+				OtherSiteDesc.SiteTag = GetUAFTestInjectionSiteTag();
 				OtherSiteDesc.Base.Build(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFTestInjectionSiteBaseDesc>(), {});
 				FUAFAnimNodePtr OtherSite;
 				{
@@ -5858,6 +6317,32 @@ TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionS
 				ASSERT_THAT(AreEqual(Fixture.GetDispatcher().GetPendingModifierSpawns().Num(), 1));
 
 				// The span ends as a notify end does.
+				FAnimNotifyEventReference SpanIdentity;
+				SpanIdentity.SetNotifyInstanceID(Span);
+				Fixture.GetDispatcher().RequestDespawnModifierNode(SpanIdentity);
+
+				ASSERT_THAT(IsTrue(Fixture.GetDispatcher().GetPendingModifierSpawns().IsEmpty()));
+				ASSERT_THAT(IsTrue(Fixture.GetDispatcher().GetPendingModifierDespawns().IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Destroy_SpanEndAfterTheSiteDiesWithALiveModifierLeavesNoDespawn)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A site dies with a live modifier whose span is still open, as an implicit site does with its player: the later span end leaves nothing queued"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FSiteFixture Fixture;
+				const int32 Span = Fixture.Spawn(MakeInjectedDesc(1));
+				Fixture.Update();
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 1));
+
+				Fixture.Destroy();
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+				ASSERT_THAT(IsTrue(Fixture.GetDispatcher().GetPendingModifierDespawns().IsEmpty()));
+
+				// The span ends any number of frames later, with no slot left to consume a despawn.
 				FAnimNotifyEventReference SpanIdentity;
 				SpanIdentity.SetNotifyInstanceID(Span);
 				Fixture.GetDispatcher().RequestDespawnModifierNode(SpanIdentity);
@@ -6062,7 +6547,9 @@ TEST_CLASS(FUAFNotifyInjectionSiteScopeTests, "Animation.UAF.NotifyHandler.Injec
 				UAnimSequence* Sequence = CreateTransientAnimSequence(SkeletalMesh->GetSkeleton(), /*Duration=*/ 2.0f, /*Fps=*/ 30);
 				ASSERT_THAT(IsNotNull(Sequence));
 
+				// Tagged, so that no implicit site wraps the player and the authored site is the nearest one.
 				UUAFTestSpawnModifierNotifyState* NotifyState = NewObject<UUAFTestSpawnModifierNotifyState>(Sequence);
+				NotifyState->SiteTag = GetUAFTestInjectionSiteTag();
 				AddUAFNotifyStateToSequence(Sequence, NotifyState, /*InStart=*/ 0.0f, /*InDuration=*/ 1.0f);
 
 				TInstancedStruct<FUAFAnimNodeDesc> PlayerDesc;
@@ -6123,7 +6610,8 @@ TEST_CLASS(FUAFNotifyInjectionSiteScopeTests, "Animation.UAF.NotifyHandler.Injec
 				// The notify evaluation records the sites around each site, as dispatch then reads them.
 				EvaluateSites(Fixture.Update());
 				ASSERT_THAT(IsTrue(InnerSite->FindSiteWithTag(Tag) == Fixture.GetSite({ 1 })));
-				ASSERT_THAT(IsTrue(InnerSite->FindSiteWithTag(FGameplayTag()) == InnerSite));
+				// The empty tag names the implicit site of a player, which an authored site with no tag is not.
+				ASSERT_THAT(IsTrue(InnerSite->FindSiteWithTag(FGameplayTag()) == nullptr));
 				ASSERT_THAT(IsTrue(InnerSite->FindSiteWithTag(UnusedTag) == nullptr));
 
 				FUAFNotifyModifierSpawnRequest Request;
@@ -6137,6 +6625,1220 @@ TEST_CLASS(FUAFNotifyInjectionSiteScopeTests, "Animation.UAF.NotifyHandler.Injec
 				ASSERT_THAT(IsTrue(Fixture.GetDispatcher().GetPendingModifierSpawns().IsEmpty()));
 				ASSERT_THAT(IsTrue(OuterSite->GetChildAt(0)->IsModifier()));
 				ASSERT_THAT(IsFalse(OtherSite->GetChildAt(0)->IsModifier()));
+			});
+	}
+};
+
+TEST_CLASS(FUAFImplicitInjectionSiteTests, "Animation.UAF.NotifyHandler.ImplicitSite")
+{
+	// Nodes built and updated directly in a module instance, as FUAFNotifyInjectionSiteTests does, for the implicit site made with a
+	// player, how requests find and reach it, and the asset metadata that decides whether a player gets one.
+	struct FImplicitFixture
+	{
+		TStrongObjectPtr<UUAFSystem> System;
+		TSharedPtr<FAnimNextModuleInstance> ModuleInstance;
+		UE::UAF::FUAFAnimNodeReferenceCollector GCReferences;
+		TArray<UE::UAF::FUAFAnimNodePtr> Roots;
+
+		FImplicitFixture()
+		{
+			System.Reset(NewObject<UUAFSystem>(GetTransientPackage()));
+			ModuleInstance = MakeShared<FAnimNextModuleInstance>(System.Get(), nullptr, EAnimNextModuleInitMethod::None);
+		}
+
+		~FImplicitFixture()
+		{
+			// Releasing the last reference outside a live update context asserts.
+			DestroyAll();
+		}
+
+		// Makes a root node inside a live update context and keeps it alive until the fixture dies.
+		UE::UAF::FUAFAnimNode* Make(TFunctionRef<UE::UAF::FUAFAnimNodePtr(UE::UAF::FUAFAnimGraphUpdateContext&)> MakeNode)
+		{
+			UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, ModuleInstance.Get(), GCReferences, 0.0f);
+			return Roots.Add_GetRef(MakeNode(Context)).GetReference();
+		}
+
+		TArray<UE::UAF::FUAFAnimOp*> Update(UE::UAF::FUAFAnimNode& Root, float DeltaTime = 0.0f)
+		{
+			UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, ModuleInstance.Get(), GCReferences, DeltaTime);
+			return UE::UAF::UpdateGraph(Context, Root);
+		}
+
+		// Updates Root in steps of DeltaTime and returns the notifies it produced over all of them.
+		// The notify evaluation also records the sites around each site, which FindSiteWithTag follows.
+		UE::UAF::FUAFNotifyEvaluationResult UpdateAndEvaluateNotifies(UE::UAF::FUAFAnimNode& Root, int32 NumUpdates, float DeltaTime)
+		{
+			UE::UAF::FUAFNotifyEvaluationResult Result;
+			for (int32 UpdateIndex = 0; UpdateIndex < NumUpdates; ++UpdateIndex)
+			{
+				const TArray<UE::UAF::FUAFAnimOp*> AnimOps = Update(Root, DeltaTime);
+				UE::UAF::EvaluateNotifies(nullptr, AnimOps, Result);
+			}
+			return Result;
+		}
+
+		void DestroyAll()
+		{
+			if (!Roots.IsEmpty())
+			{
+				UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, ModuleInstance.Get(), GCReferences, 0.0f);
+				Roots.Reset();
+			}
+		}
+
+		FUAFNotifyDispatcherComponent& GetDispatcher() const
+		{
+			return ModuleInstance->GetOrAddComponent<FUAFNotifyDispatcherComponent>();
+		}
+	};
+
+	static bool IsImplicitSite(const UE::UAF::FUAFAnimNode* Node)
+	{
+		const UE::UAF::FUAFNotifyInjectionSiteAnimNode* Site = AsInjectionSite(Node);
+		return Site != nullptr && Site->IsImplicit();
+	}
+
+	static bool IsAuthoredSite(const UE::UAF::FUAFAnimNode* Node)
+	{
+		const UE::UAF::FUAFNotifyInjectionSiteAnimNode* Site = AsInjectionSite(Node);
+		return Site != nullptr && !Site->IsImplicit();
+	}
+
+	// The number of test modifiers that a notify spawned at the site: those in the chain below it, down to the next site.
+	static int32 NumSpawnedModifiersAt(const UE::UAF::FUAFAnimNode* Site)
+	{
+		int32 NumSpawned = 0;
+		const UE::UAF::FUAFAnimNode* Node = Site;
+		while (Node != nullptr && Node->GetNumChildren() == 1)
+		{
+			Node = Node->GetChildAt(0).GetReference();
+			if (AsInjectionSite(Node) != nullptr)
+			{
+				break;
+			}
+			if (UE::UAF::FUAFTestNotifySpawnedModifierNode::GetLiveNodes().Contains(Node))
+			{
+				++NumSpawned;
+			}
+		}
+		return NumSpawned;
+	}
+
+	// A player is a leaf and not a modifier.
+	static bool IsLeafPlayer(const UE::UAF::FUAFAnimNode* Node)
+	{
+		return Node != nullptr && !Node->IsModifier() && Node->GetNumChildren() == 0;
+	}
+
+	// A sequence with one spawn state per tag in InSpawnSiteTags, each on the span [0.3, 0.6].
+	static UAnimSequence* MakeSequence(USkeletalMesh* InSkeletalMesh, TConstArrayView<FGameplayTag> InSpawnSiteTags)
+	{
+		using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+		UAnimSequence* Sequence = CreateTransientAnimSequence(InSkeletalMesh->GetSkeleton(), /*Duration=*/ 2.0f, /*Fps=*/ 30);
+		for (const FGameplayTag& SiteTag : InSpawnSiteTags)
+		{
+			UUAFTestSpawnModifierNotifyState* NotifyState = NewObject<UUAFTestSpawnModifierNotifyState>(Sequence);
+			NotifyState->SiteTag = SiteTag;
+			AddUAFNotifyStateToSequence(Sequence, NotifyState, /*InStart=*/ 0.3f, /*InDuration=*/ 0.3f);
+		}
+		return Sequence;
+	}
+
+	// The desc path of a sequence player, which ends in MakeAnimNode: the player is wrapped when its sequence carries the flag.
+	static UE::UAF::FUAFAnimNodePtr MakeSequencePlayer(UE::UAF::FUAFAnimGraphUpdateContext& Context, UAnimSequence* Sequence)
+	{
+		UE::UAF::FUAFSequencePlayerNodeDesc Desc;
+		Desc.Sequence = Sequence;
+		Desc.LoopMode = UE::UAF::EAnimAssetLoopMode::ForceLoop;
+		return Desc.CreateInstance(Context);
+	}
+
+	// A modifier that goes inside the implicit site of the player it is created with, as the mirror node does.
+	struct FUAFTestInsideSiteModifierNode : public UE::UAF::FUAFModifierAnimNode
+	{
+		FUAFTestInsideSiteModifierNode(UE::UAF::FUAFAnimGraphUpdateContext& Context, const UE::UAF::FUAFAnimNodePtr& Child)
+			: FUAFModifierAnimNode(Context)
+		{
+			InitializeAs<FUAFTestInsideSiteModifierNode>(Context);
+			InitializeModifier(Context, Child);
+		}
+
+		static void PostMakeAnimNode(UE::UAF::FUAFAnimGraphUpdateContext& Context, UE::UAF::FUAFAnimNodePtr& InOutNode)
+		{
+			UE::UAF::Notify::MoveInsideNodeBundleInjectionSite(Context, InOutNode);
+		}
+	};
+
+	// A node that decides for itself whether it needs a site, as the AnimGen controller does, with no asset involved.
+	struct FUAFTestOptInNode : public UE::UAF::FUAFNullPoseNode
+	{
+		FUAFTestOptInNode(UE::UAF::FUAFAnimGraphUpdateContext& Context, bool bInNeedsSite)
+			: FUAFNullPoseNode(Context)
+			, bNeedsSite(bInNeedsSite)
+		{
+			InitializeAs<FUAFTestOptInNode>(Context);
+		}
+
+		static void PostMakeAnimNode(UE::UAF::FUAFAnimGraphUpdateContext& Context, UE::UAF::FUAFAnimNodePtr& InOutNode)
+		{
+			if (static_cast<const FUAFTestOptInNode*>(InOutNode.GetReference())->bNeedsSite)
+			{
+				UE::UAF::Notify::WrapWithImplicitInjectionSite(Context, InOutNode);
+			}
+		}
+
+		bool bNeedsSite = false;
+	};
+
+	// A two second composite with one segment playing Segment in full.
+	static UAnimComposite* MakeComposite(USkeletalMesh* InSkeletalMesh, UAnimSequenceBase* Segment)
+	{
+		UAnimComposite* Composite = NewObject<UAnimComposite>(GetTransientPackage(), NAME_None, RF_Transient);
+		Composite->SetSkeleton(InSkeletalMesh->GetSkeleton());
+		IAnimationDataController& Controller = Composite->GetController();
+		Controller.OpenBracket(NSLOCTEXT("UAFImplicitSiteTest", "Composite", "Setup composite"), false);
+		Controller.InitializeModel();
+		Controller.SetFrameRate(FFrameRate(30, 1), false);
+		Controller.SetNumberOfFrames(60, false);
+		Controller.NotifyPopulated();
+		Controller.CloseBracket(false);
+
+		FAnimSegment& AnimSegment = Composite->AnimationTrack.AnimSegments.AddDefaulted_GetRef();
+		AnimSegment.SetAnimReference(Segment);
+		AnimSegment.StartPos = 0.0f;
+		AnimSegment.AnimStartTime = 0.0f;
+		AnimSegment.AnimEndTime = 2.0f;
+		AnimSegment.AnimPlayRate = 1.0f;
+		AnimSegment.LoopingCount = 1;
+		return Composite;
+	}
+
+	// Removes the UUAFNotifyAssetInfo that building the asset recorded, for paths that must start without one.
+	static void StripNotifyAssetInfo(UAnimationAsset& Asset)
+	{
+		if (UUAFNotifyAssetInfo* AssetInfo = Asset.FindMetaDataByClass<UUAFNotifyAssetInfo>())
+		{
+			Asset.RemoveMetaData(AssetInfo);
+		}
+	}
+
+	// Calls a UAnimationBlueprintLibrary function by name, as a script does, without linking its module into this suite.
+	// FillParams writes the arguments; OutReturnedObject receives an object return value when asked for.
+	static bool CallAnimationLibrary(const TCHAR* FunctionName, TFunctionRef<void(UFunction&, void*)> FillParams, UObject** OutReturnedObject = nullptr)
+	{
+		FModuleManager::Get().LoadModuleChecked(TEXT("AnimationBlueprintLibrary"));
+		UClass* LibraryClass = FindObject<UClass>(nullptr, TEXT("/Script/AnimationBlueprintLibrary.AnimationBlueprintLibrary"));
+		UFunction* Function = LibraryClass != nullptr ? LibraryClass->FindFunctionByName(FunctionName) : nullptr;
+		if (Function == nullptr)
+		{
+			return false;
+		}
+
+		FStructOnScope Params(Function);
+		FillParams(*Function, Params.GetStructMemory());
+		LibraryClass->GetDefaultObject()->ProcessEvent(Function, Params.GetStructMemory());
+
+		if (OutReturnedObject != nullptr)
+		{
+			const FObjectPropertyBase* ReturnProperty = CastField<FObjectPropertyBase>(Function->GetReturnProperty());
+			*OutReturnedObject = ReturnProperty != nullptr ? ReturnProperty->GetObjectPropertyValue_InContainer(Params.GetStructMemory()) : nullptr;
+		}
+		return true;
+	}
+
+	template<typename PropertyType, typename ValueType>
+	static void SetLibraryParam(UFunction& Function, void* Params, const TCHAR* Name, const ValueType& Value)
+	{
+		CastFieldChecked<PropertyType>(Function.FindPropertyByName(Name))->SetPropertyValue_InContainer(Params, Value);
+	}
+
+	static void SetLibraryObjectParam(UFunction& Function, void* Params, const TCHAR* Name, UObject* Value)
+	{
+		CastFieldChecked<FObjectPropertyBase>(Function.FindPropertyByName(Name))->SetObjectPropertyValue_InContainer(Params, Value);
+	}
+
+	// A player made without MakeAnimNode, which no site wraps.
+	static UE::UAF::FUAFAnimNodePtr MakeBareSequencePlayer(UE::UAF::FUAFAnimGraphUpdateContext& Context, UAnimSequence* Sequence)
+	{
+		constexpr bool bAddRef = false;
+		return UE::UAF::FUAFAnimNodePtr(new UE::UAF::FUAFSequencePlayerNode(Context, Sequence, UE::UAF::EAnimAssetLoopMode::ForceLoop), bAddRef);
+	}
+
+	// An authored site with InSiteTag over the desc path of a sequence player.
+	static UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc MakeAuthoredSiteDesc(const FGameplayTag& InSiteTag, UAnimSequence* Sequence)
+	{
+		UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc AuthoredDesc;
+		AuthoredDesc.SiteTag = InSiteTag;
+		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> PlayerDesc;
+		PlayerDesc.InitializeAs<UE::UAF::FUAFSequencePlayerNodeDesc>();
+		PlayerDesc.GetMutable<UE::UAF::FUAFSequencePlayerNodeDesc>().Sequence = Sequence;
+		AuthoredDesc.Base.Build(PlayerDesc, {});
+		return AuthoredDesc;
+	}
+
+	// A spawn request as the handler queues it, aimed at TargetSite or at no site.
+	static FUAFNotifyModifierSpawnRequest MakeRequest(int32 SpanId, int32 Tag, const FGameplayTag& SiteTag, const void* TargetSite)
+	{
+		FUAFNotifyModifierSpawnRequest Request;
+		Request.SiteTag = SiteTag;
+		Request.TargetInjectionSite = TargetSite;
+		Request.NodeDesc.InitializeAs<UE::UAF::FUAFTestNotifySpawnedInjectedModifierDesc>();
+		Request.NodeDesc.GetMutable<UE::UAF::FUAFTestNotifySpawnedInjectedModifierDesc>().Desc.Tag = Tag;
+		Request.SpanIdentity.SetNotifyInstanceID(SpanId);
+		return Request;
+	}
+
+	// The address that notifies and requests carry for Site.
+	static const void* GetSiteAddress(const UE::UAF::FUAFAnimNode* Site)
+	{
+		return AsInjectionSite(Site);
+	}
+
+	BEFORE_EACH()
+	{
+		UE::UAF::FUAFTestNotifySpawnedModifierNode::ResetCounters();
+	}
+
+	TEST_METHOD(Create_PlayerWithoutSpawnNotifiesIsNotWrapped)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A sequence without untagged spawn notifies gets a bare player, tagged spawn states included"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Plain = MakeSequence(SkeletalMesh, {});
+				UAnimSequence* TaggedOnly = MakeSequence(SkeletalMesh, { GetUAFTestInjectionSiteTag() });
+
+				FImplicitFixture Fixture;
+				const FUAFAnimNode* PlainRoot = Fixture.Make([Plain](FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeSequencePlayer(Context, Plain);
+				});
+				const FUAFAnimNode* TaggedRoot = Fixture.Make([TaggedOnly](FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeSequencePlayer(Context, TaggedOnly);
+				});
+				ASSERT_THAT(IsTrue(IsLeafPlayer(PlainRoot)));
+				ASSERT_THAT(IsTrue(IsLeafPlayer(TaggedRoot)));
+			});
+	}
+
+	TEST_METHOD(Create_PlayerWithUntaggedSpawnNotifyIsWrapped)
+	{
+		TestCommandBuilder
+			.Do(TEXT("The desc and the asset factory wrap a player in an implicit site when its sequence has an untagged spawn notify"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = MakeSequence(SkeletalMesh, { FGameplayTag() });
+
+				FImplicitFixture Fixture;
+				const FUAFAnimNode* FromDesc = Fixture.Make([Sequence](FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeSequencePlayer(Context, Sequence);
+				});
+				const FUAFAnimNode* FromFactory = Fixture.Make([Sequence](FUAFAnimGraphUpdateContext& Context)
+				{
+					return FUAFAnimNodeFactory::CreateUAFAnimNodeFromObject(Sequence, Context);
+				});
+
+				for (const FUAFAnimNode* Root : { FromDesc, FromFactory })
+				{
+					ASSERT_THAT(IsTrue(IsImplicitSite(Root)));
+					ASSERT_THAT(IsTrue(Root->IsModifier()));
+					ASSERT_THAT(AreEqual(Root->GetNumChildren(), 1));
+					ASSERT_THAT(IsTrue(IsLeafPlayer(Root->GetChildAt(0).GetReference())));
+					ASSERT_THAT(AreEqual(NumSpawnedModifiersAt(Root), 0));
+
+					// The implicit site is transparent to searches that stop at non-modifiers.
+					ASSERT_THAT(IsTrue(Root->GetChildAt(0)->GetParent(EUAFAnimNodeSearchMode::StopAtNonModifier) == nullptr));
+				}
+
+				// Interface searches pass through the site to the player, with either search mode.
+				ASSERT_THAT(IsNotNull(FromDesc->FindInterface<IUAFAnimNodeTimeline>()));
+				ASSERT_THAT(IsNotNull(FromDesc->FindInterface<IUAFAnimNodeTimeline>(EUAFAnimNodeSearchMode::StopAtNonModifier)));
+			});
+	}
+
+	TEST_METHOD(Create_AuthoredSiteOverPlayerKeepsTheImplicitSiteBetween)
+	{
+		TestCommandBuilder
+			.Do(TEXT("An authored site whose base is a player with an untagged spawn notify holds the implicit site, which holds the player"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = MakeSequence(SkeletalMesh, { FGameplayTag() });
+				const FUAFNotifyInjectionSiteAnimNodeDesc AuthoredDesc = MakeAuthoredSiteDesc(GetUAFTestInjectionSiteTag(), Sequence);
+
+				FImplicitFixture Fixture;
+				const FUAFAnimNode* Authored = Fixture.Make([&AuthoredDesc](FUAFAnimGraphUpdateContext& Context)
+				{
+					return AuthoredDesc.CreateInstance(Context);
+				});
+
+				// The authored site is not a modifier and not implicit.
+				ASSERT_THAT(IsTrue(IsAuthoredSite(Authored)));
+				ASSERT_THAT(IsFalse(Authored->IsModifier()));
+				ASSERT_THAT(AreEqual(Authored->GetNumChildren(), 1));
+				ASSERT_THAT(IsTrue(IsImplicitSite(Authored->GetChildAt(0).GetReference())));
+				ASSERT_THAT(IsTrue(IsLeafPlayer(Authored->GetChildAt(0)->GetChildAt(0).GetReference())));
+			});
+	}
+
+	TEST_METHOD(Create_CompositeWithFlaggedSegmentIsWrapped)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A composite whose segment sequence carries the flag is wrapped from its desc and from the factory, and one without is not"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+
+				UAnimComposite* WithSpawn = MakeComposite(SkeletalMesh, MakeSequence(SkeletalMesh, { FGameplayTag() }));
+				UAnimComposite* WithoutSpawn = MakeComposite(SkeletalMesh, MakeSequence(SkeletalMesh, {}));
+				ASSERT_THAT(IsTrue(Notify::NeedsImplicitInjectionSite(*WithSpawn)));
+				ASSERT_THAT(IsFalse(Notify::NeedsImplicitInjectionSite(*WithoutSpawn)));
+
+				FImplicitFixture Fixture;
+				auto MakeCompositePlayer = [](FUAFAnimGraphUpdateContext& Context, UAnimComposite* Composite)
+				{
+					FUAFCompositePlayerNodeDesc Desc;
+					Desc.Composite = Composite;
+					return Desc.CreateInstance(Context);
+				};
+				const FUAFAnimNode* Wrapped = Fixture.Make([&MakeCompositePlayer, WithSpawn](FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeCompositePlayer(Context, WithSpawn);
+				});
+				const FUAFAnimNode* Bare = Fixture.Make([&MakeCompositePlayer, WithoutSpawn](FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeCompositePlayer(Context, WithoutSpawn);
+				});
+				const FUAFAnimNode* FromFactory = Fixture.Make([WithSpawn](FUAFAnimGraphUpdateContext& Context)
+				{
+					return FUAFAnimNodeFactory::CreateUAFAnimNodeFromObject(WithSpawn, Context);
+				});
+				ASSERT_THAT(IsTrue(IsImplicitSite(Wrapped)));
+				ASSERT_THAT(IsTrue(IsLeafPlayer(Bare)));
+				ASSERT_THAT(IsTrue(IsImplicitSite(FromFactory)));
+			});
+	}
+
+	TEST_METHOD(Create_WrapperDescDoesNotDoubleWrap)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A modifier desc over a flagged player gives one site, under the modifier and over the player, not one per desc level"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = MakeSequence(SkeletalMesh, { FGameplayTag() });
+
+				FUAFScalePlayRateNodeDesc Desc;
+				Desc.Input.InitializeAs<FUAFSequencePlayerNodeDesc>().Sequence = Sequence;
+
+				FImplicitFixture Fixture;
+				const FUAFAnimNode* Root = Fixture.Make([&Desc](FUAFAnimGraphUpdateContext& Context)
+				{
+					return Desc.CreateInstance(Context);
+				});
+
+				ASSERT_THAT(IsNull(AsInjectionSite(Root)));
+				ASSERT_THAT(IsTrue(IsImplicitSite(Root->GetChildAt(0).GetReference())));
+
+				int32 NumSites = 0;
+				const FUAFAnimNode* Leaf = Root;
+				while (Leaf != nullptr && Leaf->GetNumChildren() == 1)
+				{
+					NumSites += AsInjectionSite(Leaf) != nullptr ? 1 : 0;
+					Leaf = Leaf->GetChildAt(0).GetReference();
+				}
+				ASSERT_THAT(AreEqual(NumSites, 1));
+				ASSERT_THAT(IsTrue(IsLeafPlayer(Leaf)));
+			});
+	}
+
+	TEST_METHOD(Create_NodeOptInWithoutAssetIsWrapped)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A node type that answers NeedsImplicitInjectionSite is wrapped on its word, with no asset in play"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FImplicitFixture Fixture;
+				const FUAFAnimNode* Wrapped = Fixture.Make([](FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeAnimNode<FUAFTestOptInNode>(Context, true);
+				});
+				const FUAFAnimNode* Bare = Fixture.Make([](FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeAnimNode<FUAFTestOptInNode>(Context, false);
+				});
+				ASSERT_THAT(IsTrue(IsImplicitSite(Wrapped)));
+				ASSERT_THAT(AreEqual(Wrapped->GetNumChildren(), 1));
+				ASSERT_THAT(IsNull(AsInjectionSite(Bare)));
+			});
+	}
+
+	TEST_METHOD(Create_DirectConstructionIsNotWrapped)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Only MakeAnimNode adds the site: a player constructed directly stays bare whatever its sequence carries"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = MakeSequence(SkeletalMesh, { FGameplayTag() });
+				ASSERT_THAT(IsTrue(Notify::NeedsImplicitInjectionSite(*Sequence)));
+
+				FImplicitFixture Fixture;
+				const FUAFAnimNode* Root = Fixture.Make([Sequence](FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeBareSequencePlayer(Context, Sequence);
+				});
+				ASSERT_THAT(IsTrue(IsLeafPlayer(Root)));
+			});
+	}
+
+	TEST_METHOD(Create_ModifierJoinsTheNodeBundle)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A modifier made with a flagged player inside a node bundle goes inside the site, and spawned modifiers pick their side of it"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = MakeSequence(SkeletalMesh, { FGameplayTag() });
+
+				FImplicitFixture Fixture;
+
+				// No scope: nobody said the two nodes belong together, so the modifier stays above the site.
+				const FUAFAnimNode* Unscoped = Fixture.Make([Sequence](FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeAnimNode<FUAFTestInsideSiteModifierNode>(Context, MakeSequencePlayer(Context, Sequence));
+				});
+				ASSERT_THAT(IsNull(AsInjectionSite(Unscoped)));
+				ASSERT_THAT(IsTrue(IsImplicitSite(Unscoped->GetChildAt(0).GetReference())));
+
+				// With a scope: Site > Modifier > Player.
+				FUAFAnimNode* Root = Fixture.Make([Sequence](FUAFAnimGraphUpdateContext& Context)
+				{
+					FUAFNodeBundleScope NodeBundle;
+					TUAFScopedTypeGuard<FUAFNodeBundleScope> NodeBundleGuard(Context, &NodeBundle);
+					return MakeAnimNode<FUAFTestInsideSiteModifierNode>(Context, MakeSequencePlayer(Context, Sequence));
+				});
+				ASSERT_THAT(IsTrue(IsImplicitSite(Root)));
+				const FUAFAnimNode* InsideModifier = Root->GetChildAt(0).GetReference();
+				ASSERT_THAT(IsNull(AsInjectionSite(InsideModifier)));
+				ASSERT_THAT(IsTrue(InsideModifier->IsModifier()));
+				ASSERT_THAT(IsTrue(IsLeafPlayer(InsideModifier->GetChildAt(0).GetReference())));
+
+				// The order the bundle is built in does not matter: a modifier that does not join, added first, stays above the site.
+				const FUAFAnimNode* OtherOrder = Fixture.Make([Sequence](FUAFAnimGraphUpdateContext& Context)
+				{
+					FUAFNodeBundleScope NodeBundle;
+					TUAFScopedTypeGuard<FUAFNodeBundleScope> NodeBundleGuard(Context, &NodeBundle);
+					FUAFAnimNodePtr Node = MakeSequencePlayer(Context, Sequence);
+					Node = MakeAnimNodeWithDesc<FUAFScalePlayRateNode>(Context, FUAFScalePlayRateNodeDesc(), Node);
+					return MakeAnimNode<FUAFTestInsideSiteModifierNode>(Context, Node);
+				});
+				ASSERT_THAT(IsNull(AsInjectionSite(OtherOrder)));
+				ASSERT_THAT(IsNotNull(OtherOrder->FindInterface<IUAFAnimNodeScalePlayRate>(EUAFAnimNodeSearchMode::StopAtNonModifier)));
+				const FUAFAnimNode* OtherOrderSite = OtherOrder->GetChildAt(0).GetReference();
+				ASSERT_THAT(IsTrue(IsImplicitSite(OtherOrderSite)));
+				ASSERT_THAT(IsNull(AsInjectionSite(OtherOrderSite->GetChildAt(0).GetReference())));
+				ASSERT_THAT(IsTrue(IsLeafPlayer(OtherOrderSite->GetChildAt(0)->GetChildAt(0).GetReference())));
+
+				// The tags of the spawned modifiers from the site down, with 0 for the modifier made with the player.
+				auto ReadChain = [Root, InsideModifier]()
+				{
+					TArray<int32> Tags;
+					const FUAFAnimNode* Node = Root->GetChildAt(0).GetReference();
+					while (Node != nullptr)
+					{
+						if (const int32* Tag = FUAFTestNotifySpawnedModifierNode::GetLiveNodes().Find(Node))
+						{
+							Tags.Add(*Tag);
+						}
+						else if (Node == InsideModifier)
+						{
+							Tags.Add(0);
+						}
+						Node = Node->GetNumChildren() == 1 ? Node->GetChildAt(0).GetReference() : nullptr;
+					}
+					return Tags;
+				};
+
+				// A modifier spawned at the site goes directly below it, so it runs after the modifier made with the player.
+				Fixture.GetDispatcher().RequestSpawnModifierNode(MakeRequest(/*SpanId*/ 7, /*Tag*/ 1, FGameplayTag(), GetSiteAddress(Root)));
+				Fixture.Update(*Root);
+				ASSERT_THAT(AreEqual(NumSpawnedModifiersAt(Root), 1));
+				ASSERT_THAT(IsTrue(ReadChain() == TArray<int32>({ 1, 0 })));
+
+				// It leaves when its span ends, and the chain is as it was made.
+				FAnimNotifyEventReference SpanIdentity;
+				SpanIdentity.SetNotifyInstanceID(7);
+				Fixture.GetDispatcher().RequestDespawnModifierNode(SpanIdentity);
+				Fixture.Update(*Root);
+				ASSERT_THAT(AreEqual(NumSpawnedModifiersAt(Root), 0));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+				ASSERT_THAT(IsTrue(Root->GetChildAt(0).GetReference() == InsideModifier));
+				ASSERT_THAT(IsTrue(IsLeafPlayer(InsideModifier->GetChildAt(0).GetReference())));
+			});
+	}
+
+	TEST_METHOD(Create_BlendSpaceSampleModifierGoesInsideTheSampleSite)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A mirror made over a blend space in one bundle goes over each sample, inside the implicit site of that sample"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = MakeSequence(SkeletalMesh, { FGameplayTag() });
+
+				// Both samples play the sequence, so any sample point plays it
+				UBlendSpace1D* BlendSpace = NewObject<UBlendSpace1D>(GetTransientPackage(), NAME_None, RF_Transient);
+				BlendSpace->SetSkeleton(SkeletalMesh->GetSkeleton());
+				BlendSpace->AddSample(Sequence, FVector(0.0, 0.0, 0.0));
+				BlendSpace->AddSample(Sequence, FVector(100.0, 0.0, 0.0));
+				BlendSpace->ValidateSampleData();
+				BlendSpace->ResampleData();
+
+				FImplicitFixture Fixture;
+				FUAFAnimNode* Root = Fixture.Make([BlendSpace](FUAFAnimGraphUpdateContext& Context)
+				{
+					// As motion matching does: a bundle around the player and the mirror made over it
+					FUAFNodeBundleScope NodeBundle;
+					TUAFScopedTypeGuard<FUAFNodeBundleScope> NodeBundleGuard(Context, &NodeBundle);
+
+					FUAFBlendSpacePlayerNodeDesc BlendSpaceDesc;
+					BlendSpaceDesc.BlendSpace = FBindableObject(BlendSpace);
+					const FUAFAnimNodePtr BlendSpacePlayer = MakeAnimNodeWithDesc<FUAFBlendSpacePlayerNode>(Context, BlendSpaceDesc);
+					return MakeAnimNodeWithDesc<FUAFMirrorNode>(Context, FUAFMirrorNodeDesc(), BlendSpacePlayer);
+				});
+
+				// The mirror handed itself to the blend space and left, so the blend space is what its creator holds
+				const FUAFAnimNode* BlendSpaceNode = Root;
+				ASSERT_THAT(IsNull(AsInjectionSite(BlendSpaceNode)));
+				ASSERT_THAT(IsFalse(BlendSpaceNode->IsModifier()));
+				ASSERT_THAT(IsNotNull(BlendSpaceNode->FindInterface<IUAFAnimNodeBlendSpacePlayer>()));
+
+				// The active samples become children on update. Each is PlayRate > Site > Mirror > Player.
+				Fixture.Update(*Root);
+				ASSERT_THAT(IsTrue(BlendSpaceNode->GetNumChildren() > 0));
+				for (int32 ChildIndex = 0; ChildIndex < BlendSpaceNode->GetNumChildren(); ++ChildIndex)
+				{
+					const FUAFAnimNode* SampleRoot = BlendSpaceNode->GetChildAt(ChildIndex).GetReference();
+					ASSERT_THAT(IsNotNull(SampleRoot));
+					ASSERT_THAT(IsNull(AsInjectionSite(SampleRoot)));
+
+					const FUAFAnimNode* SampleSite = SampleRoot->GetChildAt(0).GetReference();
+					ASSERT_THAT(IsTrue(IsImplicitSite(SampleSite)));
+
+					const FUAFAnimNode* SampleModifier = SampleSite->GetChildAt(0).GetReference();
+					ASSERT_THAT(IsNotNull(SampleModifier));
+					ASSERT_THAT(IsTrue(SampleModifier->IsModifier()));
+					ASSERT_THAT(IsNull(AsInjectionSite(SampleModifier)));
+					ASSERT_THAT(IsTrue(IsLeafPlayer(SampleModifier->GetChildAt(0).GetReference())));
+				}
+
+				// A sample with no site: the mirror stays over the sample. Each is Mirror > PlayRate > Player.
+				UAnimSequence* PlainSequence = MakeSequence(SkeletalMesh, {});
+				UBlendSpace1D* PlainBlendSpace = NewObject<UBlendSpace1D>(GetTransientPackage(), NAME_None, RF_Transient);
+				PlainBlendSpace->SetSkeleton(SkeletalMesh->GetSkeleton());
+				PlainBlendSpace->AddSample(PlainSequence, FVector(0.0, 0.0, 0.0));
+				PlainBlendSpace->AddSample(PlainSequence, FVector(100.0, 0.0, 0.0));
+				PlainBlendSpace->ValidateSampleData();
+				PlainBlendSpace->ResampleData();
+
+				FUAFAnimNode* PlainRoot = Fixture.Make([PlainBlendSpace](FUAFAnimGraphUpdateContext& Context)
+				{
+					FUAFNodeBundleScope NodeBundle;
+					TUAFScopedTypeGuard<FUAFNodeBundleScope> NodeBundleGuard(Context, &NodeBundle);
+
+					FUAFBlendSpacePlayerNodeDesc BlendSpaceDesc;
+					BlendSpaceDesc.BlendSpace = FBindableObject(PlainBlendSpace);
+					const FUAFAnimNodePtr BlendSpacePlayer = MakeAnimNodeWithDesc<FUAFBlendSpacePlayerNode>(Context, BlendSpaceDesc);
+					return MakeAnimNodeWithDesc<FUAFMirrorNode>(Context, FUAFMirrorNodeDesc(), BlendSpacePlayer);
+				});
+				ASSERT_THAT(IsFalse(PlainRoot->IsModifier()));
+
+				Fixture.Update(*PlainRoot);
+				ASSERT_THAT(IsTrue(PlainRoot->GetNumChildren() > 0));
+				for (int32 ChildIndex = 0; ChildIndex < PlainRoot->GetNumChildren(); ++ChildIndex)
+				{
+					const FUAFAnimNode* SampleMirror = PlainRoot->GetChildAt(ChildIndex).GetReference();
+					ASSERT_THAT(IsNotNull(SampleMirror));
+					ASSERT_THAT(IsTrue(SampleMirror->IsModifier()));
+					ASSERT_THAT(IsNull(AsInjectionSite(SampleMirror)));
+
+					const FUAFAnimNode* SamplePlayRate = SampleMirror->GetChildAt(0).GetReference();
+					ASSERT_THAT(IsNotNull(SamplePlayRate));
+					ASSERT_THAT(IsTrue(SamplePlayRate->IsModifier()));
+					ASSERT_THAT(IsNull(AsInjectionSite(SamplePlayRate)));
+					ASSERT_THAT(IsTrue(IsLeafPlayer(SamplePlayRate->GetChildAt(0).GetReference())));
+				}
+			});
+	}
+
+	TEST_METHOD(Create_MirrorLeavesOnlyForTheBlendSpaceItIsOver)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A mirror stays over a graph that has a blend space deeper in it, and a mirror desc with an Input makes its sample mirrors without one"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = MakeSequence(SkeletalMesh, { FGameplayTag() });
+
+				UBlendSpace1D* BlendSpace = NewObject<UBlendSpace1D>(GetTransientPackage(), NAME_None, RF_Transient);
+				BlendSpace->SetSkeleton(SkeletalMesh->GetSkeleton());
+				BlendSpace->AddSample(Sequence, FVector(0.0, 0.0, 0.0));
+				BlendSpace->AddSample(Sequence, FVector(100.0, 0.0, 0.0));
+				BlendSpace->ValidateSampleData();
+				BlendSpace->ResampleData();
+
+				TInstancedStruct<FUAFAnimNodeDesc> BlendSpaceDesc;
+				BlendSpaceDesc.InitializeAs<FUAFBlendSpacePlayerNodeDesc>().BlendSpace = FBindableObject(BlendSpace);
+
+				// A graph: a blend of the blend space and a sequence player. The descs outlive the nodes made from them.
+				TInstancedStruct<FUAFAnimNodeDesc> GraphDesc;
+				FUAFTwoWayBlendDesc& Blend = GraphDesc.InitializeAs<FUAFTwoWayBlendDesc>();
+				Blend.InputA.SetBase(BlendSpaceDesc);
+				TInstancedStruct<FUAFAnimNodeDesc> SequenceDesc;
+				FUAFSequencePlayerNodeDesc& SequencePlayerDesc = SequenceDesc.InitializeAs<FUAFSequencePlayerNodeDesc>();
+				SequencePlayerDesc.Sequence = Sequence;
+				SequencePlayerDesc.LoopMode = EAnimAssetLoopMode::ForceLoop;
+				Blend.InputB.SetBase(SequenceDesc);
+				Blend.Alpha.SetConstantValue(0.5f);
+				Blend.bSyncPhase = false;
+
+				// An authored mirror: its desc names the blend space as its Input
+				TInstancedStruct<FUAFAnimNodeDesc> AuthoredMirrorDesc;
+				AuthoredMirrorDesc.InitializeAs<FUAFMirrorNodeDesc>().Input = BlendSpaceDesc;
+
+				FImplicitFixture Fixture;
+
+				// The blend space is in the bundle, but it is not what the mirror is over, so the mirror stays over the whole graph
+				const FUAFAnimNode* GraphRoot = Fixture.Make([&GraphDesc](FUAFAnimGraphUpdateContext& Context)
+				{
+					FUAFNodeBundleScope NodeBundle;
+					TUAFScopedTypeGuard<FUAFNodeBundleScope> NodeBundleGuard(Context, &NodeBundle);
+
+					const FUAFAnimNodePtr Graph = GraphDesc.Get().CreateInstance(Context);
+					return MakeAnimNodeWithDesc<FUAFMirrorNode>(Context, FUAFMirrorNodeDesc(), Graph);
+				});
+				ASSERT_THAT(IsTrue(GraphRoot->IsModifier()));
+				ASSERT_THAT(IsNull(AsInjectionSite(GraphRoot)));
+				const FUAFAnimNode* GraphBlend = GraphRoot->GetChildAt(0).GetReference();
+				ASSERT_THAT(IsNotNull(GraphBlend));
+				ASSERT_THAT(IsFalse(GraphBlend->IsModifier()));
+				ASSERT_THAT(IsNull(Cast<IUAFAnimNodeBlendSpacePlayer>(GraphBlend)));
+
+				// The authored mirror is over the blend space, so it goes over each sample and leaves
+				FUAFAnimNode* AuthoredRoot = Fixture.Make([&AuthoredMirrorDesc](FUAFAnimGraphUpdateContext& Context)
+				{
+					FUAFNodeBundleScope NodeBundle;
+					TUAFScopedTypeGuard<FUAFNodeBundleScope> NodeBundleGuard(Context, &NodeBundle);
+
+					return AuthoredMirrorDesc.Get().CreateInstance(Context);
+				});
+				ASSERT_THAT(IsFalse(AuthoredRoot->IsModifier()));
+				ASSERT_THAT(IsNotNull(Cast<IUAFAnimNodeBlendSpacePlayer>(AuthoredRoot)));
+
+				Fixture.Update(*AuthoredRoot);
+				ASSERT_THAT(IsTrue(AuthoredRoot->GetNumChildren() > 0));
+				for (int32 ChildIndex = 0; ChildIndex < AuthoredRoot->GetNumChildren(); ++ChildIndex)
+				{
+					// PlayRate > Site > Mirror > Player
+					const FUAFAnimNode* SampleSite = AuthoredRoot->GetChildAt(ChildIndex)->GetChildAt(0).GetReference();
+					ASSERT_THAT(IsTrue(IsImplicitSite(SampleSite)));
+					const FUAFAnimNode* SampleMirror = SampleSite->GetChildAt(0).GetReference();
+					ASSERT_THAT(IsTrue(SampleMirror->IsModifier()));
+					ASSERT_THAT(IsTrue(IsLeafPlayer(SampleMirror->GetChildAt(0).GetReference())));
+				}
+			});
+	}
+
+	TEST_METHOD(Scope_UntaggedNotifiesCarryTheImplicitSite)
+	{
+		TestCommandBuilder
+			.Do(TEXT("The current and predicted notifies of a wrapped player carry its implicit site; those of a bare player carry none"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = MakeSequence(SkeletalMesh, { FGameplayTag() });
+
+				FImplicitFixture Fixture;
+				FUAFAnimNode* Wrapped = Fixture.Make([Sequence](FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeSequencePlayer(Context, Sequence);
+				});
+				FUAFAnimNode* Bare = Fixture.Make([Sequence](FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeBareSequencePlayer(Context, Sequence);
+				});
+				ASSERT_THAT(IsTrue(IsImplicitSite(Wrapped)));
+				ASSERT_THAT(IsTrue(IsLeafPlayer(Bare)));
+
+				// Ten updates of 0.1s cross the span at [0.3, 0.6].
+				const FUAFNotifyEvaluationResult WrappedResult = Fixture.UpdateAndEvaluateNotifies(*Wrapped, 10, 0.1f);
+				const FUAFNotifyEvaluationResult BareResult = Fixture.UpdateAndEvaluateNotifies(*Bare, 10, 0.1f);
+				ASSERT_THAT(IsFalse(WrappedResult.Notifies.IsEmpty()));
+				ASSERT_THAT(IsFalse(WrappedResult.PredictedNotifies.IsEmpty()));
+				ASSERT_THAT(IsFalse(BareResult.Notifies.IsEmpty()));
+
+				const void* Site = GetSiteAddress(Wrapped);
+				for (const TArray<FUAFNotifyDispatchEntry>* Entries : { &WrappedResult.Notifies, &WrappedResult.PredictedNotifies })
+				{
+					for (const FUAFNotifyDispatchEntry& Entry : *Entries)
+					{
+						ASSERT_THAT(IsTrue(Entry.InjectionSite == Site));
+					}
+				}
+				for (const TArray<FUAFNotifyDispatchEntry>* Entries : { &BareResult.Notifies, &BareResult.PredictedNotifies })
+				{
+					for (const FUAFNotifyDispatchEntry& Entry : *Entries)
+					{
+						ASSERT_THAT(IsTrue(Entry.InjectionSite == nullptr));
+					}
+				}
+			});
+	}
+
+	TEST_METHOD(Resolve_ImplicitSiteTakesTheEmptyTagAndTheAuthoredSiteTheTaggedOne)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Under an authored site, the empty tag resolves to the player's implicit site and the authored tag skips past it"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = MakeSequence(SkeletalMesh, { FGameplayTag() });
+				const FUAFNotifyInjectionSiteAnimNodeDesc AuthoredDesc = MakeAuthoredSiteDesc(GetUAFTestInjectionSiteTag(), Sequence);
+
+				FImplicitFixture Fixture;
+				FUAFAnimNode* AuthoredNode = Fixture.Make([&AuthoredDesc](FUAFAnimGraphUpdateContext& Context)
+				{
+					return AuthoredDesc.CreateInstance(Context);
+				});
+				const FUAFNotifyInjectionSiteAnimNode* Authored = AsInjectionSite(AuthoredNode);
+				const FUAFNotifyInjectionSiteAnimNode* Implicit = AsInjectionSite(AuthoredNode->GetChildAt(0).GetReference());
+				ASSERT_THAT(IsNotNull(Authored));
+				ASSERT_THAT(IsNotNull(Implicit));
+				ASSERT_THAT(IsTrue(Implicit->IsImplicit()));
+
+				// The notify evaluation records the sites around each site, as dispatch then reads them.
+				Fixture.UpdateAndEvaluateNotifies(*AuthoredNode, 1, 0.0f);
+
+				ASSERT_THAT(IsTrue(Implicit->FindSiteWithTag(FGameplayTag()) == Implicit));
+				ASSERT_THAT(IsTrue(Implicit->FindSiteWithTag(GetUAFTestInjectionSiteTag()) == Authored));
+				ASSERT_THAT(IsTrue(Implicit->FindSiteWithTag(GetUAFTestOtherInjectionSiteTag()) == nullptr));
+				ASSERT_THAT(IsTrue(Authored->FindSiteWithTag(FGameplayTag()) == nullptr));
+				ASSERT_THAT(IsTrue(Authored->FindSiteWithTag(GetUAFTestInjectionSiteTag()) == Authored));
+			});
+	}
+
+	TEST_METHOD(Claim_ImplicitSiteClaimsOnlyUntaggedRequestsAimedAtIt)
+	{
+		TestCommandBuilder
+			.Do(TEXT("An implicit site claims the untagged requests aimed at it, and leaves tagged requests and untagged ones aimed elsewhere"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FImplicitFixture Fixture;
+				FUAFAnimNode* First = Fixture.Make([](FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeAnimNode<FUAFNotifyInjectionSiteAnimNode>(Context, MakeAnimNode<FUAFTestInjectionSiteBaseNode>(Context));
+				});
+				FUAFAnimNode* Second = Fixture.Make([](FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeAnimNode<FUAFNotifyInjectionSiteAnimNode>(Context, MakeAnimNode<FUAFTestInjectionSiteBaseNode>(Context));
+				});
+				ASSERT_THAT(IsTrue(IsImplicitSite(First)));
+				ASSERT_THAT(IsTrue(IsImplicitSite(Second)));
+
+				TArray<FUAFNotifyModifierSpawnRequest>& PendingSpawns = Fixture.GetDispatcher().GetPendingModifierSpawns();
+				ON_SCOPE_EXIT
+				{
+					PendingSpawns.Reset();
+				};
+				PendingSpawns.Add(MakeRequest(/*SpanId=*/ 1, /*Tag=*/ 1, FGameplayTag(), GetSiteAddress(First)));
+				PendingSpawns.Add(MakeRequest(/*SpanId=*/ 2, /*Tag=*/ 2, FGameplayTag(), GetSiteAddress(Second)));
+				PendingSpawns.Add(MakeRequest(/*SpanId=*/ 3, /*Tag=*/ 3, GetUAFTestInjectionSiteTag(), nullptr));
+				PendingSpawns.Add(MakeRequest(/*SpanId=*/ 4, /*Tag=*/ 4, FGameplayTag(), nullptr));
+
+				Fixture.Update(*First);
+				ASSERT_THAT(AreEqual(NumSpawnedModifiersAt(First), 1));
+				ASSERT_THAT(AreEqual(NumSpawnedModifiersAt(Second), 0));
+				ASSERT_THAT(AreEqual(PendingSpawns.Num(), 3));
+
+				Fixture.Update(*Second);
+				ASSERT_THAT(AreEqual(NumSpawnedModifiersAt(Second), 1));
+				ASSERT_THAT(AreEqual(PendingSpawns.Num(), 2));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 2));
+
+				// The tagged request and the untagged request aimed at no site are left for an authored site and for nobody.
+				ASSERT_THAT(AreEqual(PendingSpawns[0].SpanIdentity.GetNotifyInstanceID(), 3));
+				ASSERT_THAT(AreEqual(PendingSpawns[1].SpanIdentity.GetNotifyInstanceID(), 4));
+			});
+	}
+
+	TEST_METHOD(Claim_AuthoredSiteNeverClaimsAnUntaggedRequest)
+	{
+		TestCommandBuilder
+			.Do(TEXT("An authored site, with or without a tag, leaves every untagged request, aimed at it or not, and still claims by its tag"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FUAFNotifyInjectionSiteAnimNodeDesc UntaggedDesc;
+				UntaggedDesc.Base.Build(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFTestInjectionSiteBaseDesc>(), {});
+				FUAFNotifyInjectionSiteAnimNodeDesc TaggedDesc;
+				TaggedDesc.SiteTag = GetUAFTestInjectionSiteTag();
+				TaggedDesc.Base.Build(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFTestInjectionSiteBaseDesc>(), {});
+
+				FImplicitFixture Fixture;
+				FUAFAnimNode* Untagged = Fixture.Make([&UntaggedDesc](FUAFAnimGraphUpdateContext& Context)
+				{
+					return UntaggedDesc.CreateInstance(Context);
+				});
+				FUAFAnimNode* Tagged = Fixture.Make([&TaggedDesc](FUAFAnimGraphUpdateContext& Context)
+				{
+					return TaggedDesc.CreateInstance(Context);
+				});
+				ASSERT_THAT(IsTrue(IsAuthoredSite(Untagged)));
+				ASSERT_THAT(IsTrue(IsAuthoredSite(Tagged)));
+
+				TArray<FUAFNotifyModifierSpawnRequest>& PendingSpawns = Fixture.GetDispatcher().GetPendingModifierSpawns();
+				ON_SCOPE_EXIT
+				{
+					PendingSpawns.Reset();
+				};
+				PendingSpawns.Add(MakeRequest(/*SpanId=*/ 1, /*Tag=*/ 1, FGameplayTag(), GetSiteAddress(Untagged)));
+				PendingSpawns.Add(MakeRequest(/*SpanId=*/ 2, /*Tag=*/ 2, FGameplayTag(), nullptr));
+				PendingSpawns.Add(MakeRequest(/*SpanId=*/ 3, /*Tag=*/ 3, GetUAFTestInjectionSiteTag(), nullptr));
+
+				Fixture.Update(*Untagged);
+				ASSERT_THAT(AreEqual(NumSpawnedModifiersAt(Untagged), 0));
+				ASSERT_THAT(AreEqual(PendingSpawns.Num(), 3));
+
+				Fixture.Update(*Tagged);
+				ASSERT_THAT(AreEqual(NumSpawnedModifiersAt(Tagged), 1));
+				ASSERT_THAT(AreEqual(PendingSpawns.Num(), 2));
+				ASSERT_THAT(AreEqual(PendingSpawns[0].SpanIdentity.GetNotifyInstanceID(), 1));
+				ASSERT_THAT(AreEqual(PendingSpawns[1].SpanIdentity.GetNotifyInstanceID(), 2));
+			});
+	}
+
+	TEST_METHOD(Metadata_NoAssetInfoMeansNoSite)
+	{
+		TestCommandBuilder
+			.Do(TEXT("The flag alone decides: an untagged spawn state without UUAFNotifyAssetInfo gets no site, and a flag on a plain sequence gets one"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+
+				UAnimSequence* Untagged = MakeSequence(SkeletalMesh, { FGameplayTag() });
+				StripNotifyAssetInfo(*Untagged);
+				ASSERT_THAT(IsFalse(Notify::NeedsImplicitInjectionSite(*Untagged)));
+
+				UAnimSequence* Plain = MakeSequence(SkeletalMesh, {});
+				UUAFNotifyAssetInfo* SaysYes = NewObject<UUAFNotifyAssetInfo>(Plain);
+				SaysYes->bNeedsImplicitInjectionSite = true;
+				Plain->AddMetaData(SaysYes);
+				ASSERT_THAT(IsTrue(Notify::NeedsImplicitInjectionSite(*Plain)));
+
+				FImplicitFixture Fixture;
+				const FUAFAnimNode* UntaggedRoot = Fixture.Make([Untagged](FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeSequencePlayer(Context, Untagged);
+				});
+				const FUAFAnimNode* PlainRoot = Fixture.Make([Plain](FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeSequencePlayer(Context, Plain);
+				});
+				ASSERT_THAT(IsTrue(IsLeafPlayer(UntaggedRoot)));
+				ASSERT_THAT(IsTrue(IsImplicitSite(PlainRoot)));
+			});
+	}
+
+	TEST_METHOD(Metadata_UpdateAddsAndRemovesTheInfo)
+	{
+		TestCommandBuilder
+			.Do(TEXT("The writer adds one info when a sequence first needs a site, none when it does not, and removes it once every state is tagged"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+
+				// A plain sequence, and one whose spawn states are all tagged, get no info at all.
+				UAnimSequence* Plain = MakeSequence(SkeletalMesh, {});
+				ASSERT_THAT(IsFalse(Notify::UpdateNotifyAssetInfo(*Plain)));
+				ASSERT_THAT(AreEqual(Plain->GetMetaData().Num(), 0));
+				UAnimSequence* TaggedOnly = MakeSequence(SkeletalMesh, { GetUAFTestInjectionSiteTag() });
+				ASSERT_THAT(AreEqual(TaggedOnly->GetMetaData().Num(), 0));
+
+				// Building an untagged one wrote the info; writing again keeps that one object.
+				UAnimSequence* Sequence = MakeSequence(SkeletalMesh, { FGameplayTag() });
+				const UUAFNotifyAssetInfo* AssetInfo = Sequence->FindMetaDataByClass<UUAFNotifyAssetInfo>();
+				ASSERT_THAT(IsNotNull(AssetInfo));
+				ASSERT_THAT(IsTrue(AssetInfo->bNeedsImplicitInjectionSite));
+				ASSERT_THAT(IsTrue(Notify::UpdateNotifyAssetInfo(*Sequence)));
+				ASSERT_THAT(AreEqual(Sequence->GetMetaData().Num(), 1));
+
+				// Once the state is tagged the info is removed, so the asset carries nothing it does not need.
+				UUAFTestSpawnModifierNotifyState* NotifyState = CastChecked<UUAFTestSpawnModifierNotifyState>(Sequence->Notifies[0].NotifyStateClass);
+				NotifyState->SiteTag = GetUAFTestInjectionSiteTag();
+				ASSERT_THAT(IsFalse(Notify::UpdateNotifyAssetInfo(*Sequence)));
+				ASSERT_THAT(AreEqual(Sequence->GetMetaData().Num(), 0));
+				ASSERT_THAT(IsFalse(Notify::NeedsImplicitInjectionSite(*Sequence)));
+
+				// And added again when a state loses its tag.
+				NotifyState->SiteTag = FGameplayTag();
+				ASSERT_THAT(IsTrue(Notify::UpdateNotifyAssetInfo(*Sequence)));
+				ASSERT_THAT(AreEqual(Sequence->GetMetaData().Num(), 1));
+				ASSERT_THAT(IsTrue(Notify::NeedsImplicitInjectionSite(*Sequence)));
+			});
+	}
+
+	TEST_METHOD(Metadata_CompositeReadsSegmentFlags)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A composite needs a site when its own flag or a segment's flag is set; the writer scans only the composite's own notifies"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+
+				UAnimSequence* Segment = MakeSequence(SkeletalMesh, { FGameplayTag() });
+				UAnimComposite* Composite = MakeComposite(SkeletalMesh, Segment);
+				ASSERT_THAT(IsNull(Composite->FindMetaDataByClass<UUAFNotifyAssetInfo>()));
+				ASSERT_THAT(IsTrue(Notify::NeedsImplicitInjectionSite(*Composite)));
+
+				// A composite that plays that composite reads through it.
+				UAnimComposite* Outer = MakeComposite(SkeletalMesh, Composite);
+				ASSERT_THAT(IsTrue(Notify::NeedsImplicitInjectionSite(*Outer)));
+
+				// The segment's flag is what the composite reads; the composite's own notifies are empty, so its writer records nothing.
+				StripNotifyAssetInfo(*Segment);
+				ASSERT_THAT(IsFalse(Notify::NeedsImplicitInjectionSite(*Composite)));
+				ASSERT_THAT(IsFalse(Notify::NeedsImplicitInjectionSite(*Outer)));
+				ASSERT_THAT(IsFalse(Notify::UpdateNotifyAssetInfo(*Composite)));
+				ASSERT_THAT(IsNull(Composite->FindMetaDataByClass<UUAFNotifyAssetInfo>()));
+
+				// A flag on the composite itself counts as well.
+				UUAFNotifyAssetInfo* Own = NewObject<UUAFNotifyAssetInfo>(Composite);
+				Own->bNeedsImplicitInjectionSite = true;
+				Composite->AddMetaData(Own);
+				ASSERT_THAT(IsTrue(Notify::NeedsImplicitInjectionSite(*Composite)));
+			});
+	}
+
+	TEST_METHOD(Metadata_MontageReadsTheSequencesItPlays)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A montage needs a site when a sequence it plays carries the flag, and is never flagged for the notifies on its own tracks"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+
+				UAnimSequence* Flagged = MakeSequence(SkeletalMesh, { FGameplayTag() });
+				UAnimSequence* Plain = MakeSequence(SkeletalMesh, {});
+				UAnimMontage* WithSpawn = UAnimMontage::CreateSlotAnimationAsDynamicMontage(Flagged, FAnimSlotGroup::DefaultSlotName, 0.0f, 0.0f);
+				UAnimMontage* WithoutSpawn = UAnimMontage::CreateSlotAnimationAsDynamicMontage(Plain, FAnimSlotGroup::DefaultSlotName, 0.0f, 0.0f);
+				ASSERT_THAT(IsNotNull(WithSpawn));
+				ASSERT_THAT(IsNotNull(WithoutSpawn));
+
+				ASSERT_THAT(IsTrue(Notify::NeedsImplicitInjectionSite(*WithSpawn)));
+				ASSERT_THAT(IsFalse(Notify::NeedsImplicitInjectionSite(*WithoutSpawn)));
+
+				// The writer never flags the montage itself.
+				ASSERT_THAT(IsFalse(Notify::UpdateNotifyAssetInfo(*WithSpawn)));
+				ASSERT_THAT(IsNull(WithSpawn->FindMetaDataByClass<UUAFNotifyAssetInfo>()));
+			});
+	}
+
+	TEST_METHOD(Metadata_NonSequenceAssetIsFalse)
+	{
+		TestCommandBuilder
+			.Do(TEXT("An animation asset that is not a sequence base never needs a site, and the wrap helper leaves its node alone"), [&]()
+			{
+				using namespace UE::UAF;
+
+				UBlendSpace* BlendSpace = NewObject<UBlendSpace>(GetTransientPackage(), NAME_None, RF_Transient);
+				ASSERT_THAT(IsFalse(Notify::NeedsImplicitInjectionSite(*BlendSpace)));
+
+				FImplicitFixture Fixture;
+				const FUAFAnimNode* Root = Fixture.Make([BlendSpace](FUAFAnimGraphUpdateContext& Context)
+				{
+					FUAFAnimNodePtr Node = MakeAnimNode<FUAFNullPoseNode>(Context);
+					Notify::TryWrapWithImplicitInjectionSite(Context, Node, BlendSpace);
+					return Node;
+				});
+				ASSERT_THAT(IsNull(AsInjectionSite(Root)));
+			});
+	}
+
+	TEST_METHOD(EditorSync_PlacementRecordsTheAssetInfo)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Placing an untagged spawn state flags its sequence through the state's placement hook, with no save"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+
+				UAnimSequence* Sequence = MakeSequence(SkeletalMesh, { FGameplayTag() });
+				StripNotifyAssetInfo(*Sequence);
+				ASSERT_THAT(IsFalse(Notify::NeedsImplicitInjectionSite(*Sequence)));
+
+				UUAFTestSpawnModifierNotifyState* NotifyState = CastChecked<UUAFTestSpawnModifierNotifyState>(Sequence->Notifies[0].NotifyStateClass);
+				NotifyState->OnAnimNotifyCreatedInEditor(Sequence->Notifies[0]);
+				ASSERT_THAT(IsTrue(Notify::NeedsImplicitInjectionSite(*Sequence)));
+			});
+	}
+
+	TEST_METHOD(EditorSync_ScriptedAddRecordsTheAssetInfo)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A spawn state added through UAnimationBlueprintLibrary, as a script does, flags its sequence through the placement hook"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+
+				UAnimSequence* Sequence = MakeSequence(SkeletalMesh, {});
+				ASSERT_THAT(IsNull(Sequence->FindMetaDataByClass<UUAFNotifyAssetInfo>()));
+
+				const FName TrackName(TEXT("UAFScriptedTrack"));
+				ASSERT_THAT(IsTrue(CallAnimationLibrary(TEXT("AddAnimationNotifyTrack"), [&](UFunction& Function, void* Params)
+				{
+					SetLibraryObjectParam(Function, Params, TEXT("AnimationSequenceBase"), Sequence);
+					SetLibraryParam<FNameProperty>(Function, Params, TEXT("NotifyTrackName"), TrackName);
+				})));
+
+				UObject* Added = nullptr;
+				ASSERT_THAT(IsTrue(CallAnimationLibrary(TEXT("AddAnimationNotifyStateEvent"), [&](UFunction& Function, void* Params)
+				{
+					SetLibraryObjectParam(Function, Params, TEXT("AnimationSequenceBase"), Sequence);
+					SetLibraryParam<FNameProperty>(Function, Params, TEXT("NotifyTrackName"), TrackName);
+					SetLibraryParam<FFloatProperty>(Function, Params, TEXT("StartTime"), 0.3f);
+					SetLibraryParam<FFloatProperty>(Function, Params, TEXT("Duration"), 0.3f);
+					SetLibraryObjectParam(Function, Params, TEXT("NotifyStateClass"), UUAFTestSpawnModifierNotifyState::StaticClass());
+				}, &Added)));
+				ASSERT_THAT(IsNotNull(Cast<UUAFTestSpawnModifierNotifyState>(Added)));
+				ASSERT_THAT(IsTrue(Notify::NeedsImplicitInjectionSite(*Sequence)));
+			});
+	}
+
+	TEST_METHOD(EditorSync_NotifyRemovalRecords)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Removing the last untagged spawn state clears the flag: a placed state listens to the notify changes of its sequence"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+
+				UAnimSequence* Sequence = MakeSequence(SkeletalMesh, { FGameplayTag() });
+				UUAFTestSpawnModifierNotifyState* NotifyState = CastChecked<UUAFTestSpawnModifierNotifyState>(Sequence->Notifies[0].NotifyStateClass);
+				NotifyState->OnAnimNotifyCreatedInEditor(Sequence->Notifies[0]);
+				ASSERT_THAT(IsTrue(Notify::NeedsImplicitInjectionSite(*Sequence)));
+
+				// What the notify panel and the scripting library do after they remove a notify
+				Sequence->Notifies.Reset();
+				Sequence->RefreshCacheData();
+				ASSERT_THAT(IsFalse(Notify::NeedsImplicitInjectionSite(*Sequence)));
+			});
+	}
+
+	TEST_METHOD(EditorSync_TagEditRecords)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Editing SiteTag on a spawn state, as the details panel does, rewrites the flag of the state's sequence"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+
+				UAnimSequence* Sequence = MakeSequence(SkeletalMesh, { FGameplayTag() });
+				ASSERT_THAT(IsTrue(Notify::NeedsImplicitInjectionSite(*Sequence)));
+				UUAFTestSpawnModifierNotifyState* NotifyState = CastChecked<UUAFTestSpawnModifierNotifyState>(Sequence->Notifies[0].NotifyStateClass);
+				const FName SiteTagName = GET_MEMBER_NAME_CHECKED(UUAFSpawnModifierNotifyState, SiteTag);
+				FPropertyChangedEvent TagChanged(UUAFSpawnModifierNotifyState::StaticClass()->FindPropertyByName(SiteTagName));
+
+				NotifyState->SiteTag = GetUAFTestInjectionSiteTag();
+				NotifyState->PostEditChangeProperty(TagChanged);
+				ASSERT_THAT(IsFalse(Notify::NeedsImplicitInjectionSite(*Sequence)));
+
+				NotifyState->SiteTag = FGameplayTag();
+				NotifyState->PostEditChangeProperty(TagChanged);
+				ASSERT_THAT(IsTrue(Notify::NeedsImplicitInjectionSite(*Sequence)));
+			});
+	}
+
+	TEST_METHOD(EditorSync_UndoRecords)
+	{
+		TestCommandBuilder
+			.Do(TEXT("An undo that restores a spawn state rewrites the flag of its sequence"), [&]()
+			{
+				using namespace UE::UAF;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+
+				UAnimSequence* Sequence = MakeSequence(SkeletalMesh, { FGameplayTag() });
+				StripNotifyAssetInfo(*Sequence);
+				Sequence->Notifies[0].NotifyStateClass->PostEditUndo();
+				ASSERT_THAT(IsTrue(Notify::NeedsImplicitInjectionSite(*Sequence)));
 			});
 	}
 };
