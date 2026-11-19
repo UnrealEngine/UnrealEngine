@@ -131,6 +131,13 @@ private:
 	TStack<const void*, 1> DeferredPopAllOnAbortHandlers;
 
 	FHitSet HitSet;
+	// Tracks every allocation made in this transaction so writes to fresh memory are never logged.
+	// Open code can modify fresh memory and register OnAbort handlers that read it (such as
+	// TSharedPtr reference counts). Undo runs before OnAbort, so replaying a logged write would
+	// overwrite those open modifications with stale bytes. An approximate filter alone (such as
+	// most-recent-N, a Bloom filter, or tracking only large allocations) is therefore unsound.
+	// Because the compiler elides instrumentation for provably fresh stores, simple tests can miss
+	// this bug. See FreshMemoryAbortTests.cpp and SOL-5561.
 	FMemoryTracker NewMemoryTracker;
 	FWriteLog WriteLog;
 	FStackRange StackRange;

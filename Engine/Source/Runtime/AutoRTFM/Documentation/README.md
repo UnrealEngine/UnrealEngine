@@ -95,6 +95,15 @@ rollback. Work registered with `AutoRTFM::OnPreAbort` runs *before* the heap is 
 while work registered with `AutoRTFM::OnAbort` runs *after* the rollback is complete. Both
 lists are run in first-in, last-out order.
 
+### Writes to fresh allocations
+
+Writes to memory allocated in the active transaction are never added to the write log. Open
+code can modify that memory and rely on `OnAbort` to compensate (for example, when releasing
+an added `TSharedPtr` reference). Because the write log is undone before `OnAbort` runs,
+replaying a logged write would restore stale bytes and clobber the open change. An allocation
+made by a parent transaction is not fresh in a nested child, so aborting the child undoes the
+child's writes to that memory; committing the child transfers its allocations to the parent.
+
 ## Other transaction callbacks
 
 Beyond `OnCommit`, `OnPreAbort` and `OnAbort`, a few more callbacks let you hook into the
