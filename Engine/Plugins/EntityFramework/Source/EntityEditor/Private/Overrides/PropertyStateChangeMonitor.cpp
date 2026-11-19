@@ -10,7 +10,9 @@
 #include "EntityEditorUtils/PropertyPathHelpers.h"
 #include "Placeholders/PlaceholderUtils.h"
 #include "SceneGraphEditorUtil.h"
+#include "SceneGraphUtil.h"
 #include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
+#include "TransformEntityComponent.h"
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/PropertyBagRepository.h"
@@ -259,7 +261,11 @@ void UPropertyStateChangeTedsFactory::RegisterQueries(UE::Editor::DataStorage::I
 					// TODO We can probably do better than poll these each frame
 					if (OverridableManager.IsEnabled(Object) && UE::SceneGraphEditorUtil::ShouldShowUserFacingOverrides(Object))
 					{
-						NewState.OverriddenState = OverridableManager.GetOverriddenState(Object, &UE::PropertyVisibility::ConsiderPropertyForOverriddenState);
+						// An instance root's transform follows the badge rule: placement is not an override.
+						verse::transform_component* Transform = Cast<verse::transform_component>(Object);
+						NewState.OverriddenState = Transform && UE::SceneGraphUtil::IsPrefabInstanceRoot(Transform->GetEntityChecked())
+							? UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(Transform)
+							: OverridableManager.GetOverriddenState(Object, &UE::PropertyVisibility::ConsiderPropertyForOverriddenState);
 					}
 					else
 					{
