@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Insights/ViewModels/TooltipDrawState.h"
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 
 #include "Fonts/FontMeasure.h"
 #include "Fonts/SlateFontInfo.h"
