@@ -113,8 +113,9 @@ private:
 
 /**
 * Create points from vertices in a collection
+* Use FDataflowCollectionVerticesToPointsNode_v2 instead
 */
-USTRUCT()
+USTRUCT(meta = (Deprecated = "6.0"))
 struct FDataflowCollectionVerticesToPointsNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -128,7 +129,7 @@ private:
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
 	FManagedArrayCollection Collection;
 
-	/** 
+	/**
 	* Copy attributes from vertices to points
 	* Attributes will be copied as is from points that created from vertices and interpolated from points generated on faces
 	* Supported attribute types are int32, float, bool and FVector3f, others will be ignored
@@ -136,8 +137,8 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Attributes")
 	bool bCopyAttributes = true;
 
-	/** 
-	* If connected, vertices and faces corresponding to this selection will be considered as a source for point generation 
+	/**
+	* If connected, vertices and faces corresponding to this selection will be considered as a source for point generation
 	* If disconnected, then all vertices and faces will be considered by default
 	*/
 	UPROPERTY(meta = (DataflowInput))
@@ -162,6 +163,81 @@ private:
 	/** Density for points generated on faces */
 	UPROPERTY(EditAnywhere, Category = "Generation", meta = (UIMin = 0.001f, ClampMin = 0.001f, EditCondition = bScatterExtraPoints))
 	float PointDensity = 0.1f;
+
+	/** Output points */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowPoints Points;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+* Create points from vertices in a collection
+* The points generated on faces are drawn over the whole surface at once, so their number only depends on the area
+* and not on how the mesh is tessellated, and an optional density map can scale how many of them land where
+*/
+USTRUCT()
+struct FDataflowCollectionVerticesToPointsNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowCollectionVerticesToPointsNode_v2, "CollectionVerticesToPoints", "Points", "")
+
+public:
+	FDataflowCollectionVerticesToPointsNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** GeometryCollection for the vertices */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/**
+	* Copy attributes from vertices to points
+	* Attributes will be copied as is from points that created from vertices and interpolated from points generated on faces
+	* Supported attribute types are int32, float, bool and FVector3f, others will be ignored
+	*/
+	UPROPERTY(EditAnywhere, Category = "Attributes")
+	bool bCopyAttributes = true;
+
+	/**
+	* If connected, vertices and faces corresponding to this selection will be considered as a source for point generation
+	* If disconnected, then all vertices and faces will be considered by default
+	*/
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowVertexSelection Selection;
+
+	/** use original vertices as points */
+	UPROPERTY(EditAnywhere, Category = "Generation")
+	bool bUseOriginalVertices = true;
+
+	/** Add points on faces */
+	UPROPERTY(EditAnywhere, Category = "Generation", meta = (DisplayName = "Use faces"))
+	bool bScatterExtraPoints = false;
+
+	/** Use deterministic noise for points generated on faces */
+	UPROPERTY(EditAnywhere, Category = "Generation", meta = (EditCondition = bScatterExtraPoints))
+	bool bDeterministic = true;
+
+	/** Seed for the noise for points generated on faces */
+	UPROPERTY(EditAnywhere, Category = "Generation", meta = (EditCondition = bScatterExtraPoints))
+	int32 RandomSeed = 0;
+
+	/** Density for points generated on faces */
+	UPROPERTY(EditAnywhere, Category = "Generation", meta = (UIMin = 0.001f, ClampMin = 0.001f, EditCondition = bScatterExtraPoints))
+	float PointDensity = 0.1f;
+
+	/**
+	* Name of the per vertex float attribute used to scale the density across the faces
+	* if the name is left empty or cannot be found we fall back to a uniform density
+	*/
+	UPROPERTY(EditAnywhere, Category = "Generation", meta = (DataflowInput, DisplayName = "Density Map", EditCondition = bScatterExtraPoints))
+	FString DensityMap;
+
+	/**
+	* How many positions we try for each point we keep, the one landing furthest from the points already placed wins
+	* 1 drops every point where it first lands, which clumps at low density, higher values spread them out for more draws
+	*/
+	UPROPERTY(EditAnywhere, Category = "Generation", meta = (UIMin = 1, ClampMin = 1, UIMax = 32, ClampMax = 64, EditCondition = bScatterExtraPoints))
+	int32 CandidatesPerPoint = 8;
 
 	/** Output points */
 	UPROPERTY(meta = (DataflowOutput))
