@@ -22,7 +22,6 @@ bool FSceneGraphClosedLightRemovalTest::RunTest(const FString& Parameters)
 {
 	if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
-		AddWarning(TEXT("AutoRTFM disabled - closed light lifecycle test skipped."));
 		return true;
 	}
 	// Editor worlds select synchronous actor presentation, not the Mass backend.

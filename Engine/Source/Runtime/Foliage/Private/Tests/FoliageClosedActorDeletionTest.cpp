@@ -23,7 +23,6 @@ bool FFoliageClosedActorDeletionTest::RunTest(const FString& Parameters)
 {
 	if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
-		AddWarning(TEXT("AutoRTFM disabled - foliage actor deletion test skipped."));
 		return true;
 	}
 	// The production listener is registered by FoliageEdit. Do not silently

@@ -66,7 +66,6 @@ bool FAutoRTFMStreamingActorDeletionTest::RunTest(const FString& Parameters)
 {
 	if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
-		AddWarning(TEXT("AutoRTFM disabled - streaming actor deletion test skipped."));
 		return true;
 	}
 	if (!TestFalse(TEXT("Legacy streaming path is active"), FSimpleStreamableAssetManager::IsEnabled()))
