@@ -1486,32 +1486,60 @@ void FSkeletalMeshImportData::AddSkinWeightProfile(
 	// and so we can't rely on them. Instead we reverse map back the LOD model influences onto the import model
 	// using the vertex map. We need to keep track of which target point we've set since points may have gotten split,
 	// and the vertex map can point to the same point multiple times, and we don't want to end up with double weights.
+
+	// The vertex map refers to the points as they were before smoothing groups split them, so every point that was split
+	// from the same original point gets the weights. Without them, the split points would end up bound to the root bone.
+	const bool bHasOriginalPointMap = (PointToRawMap.Num() == Points.Num());
+	TMultiMap<int32, int32> OriginalPointToPoints;
+	if (bHasOriginalPointMap)
+	{
+		OriginalPointToPoints.Reserve(Points.Num());
+		for (int32 PointIndex = 0; PointIndex < Points.Num(); PointIndex++)
+		{
+			OriginalPointToPoints.Add(PointToRawMap[PointIndex], PointIndex);
+		}
+	}
+
 	TSet<int32> ProcessedVertex;
+	TArray<int32, TInlineAllocator<8>> TargetVertexIndices;
 	for (int32 VertexIndex = 0; VertexIndex < InProfileData.SkinWeights.Num(); VertexIndex++)
 	{
 		const FRawSkinWeight& SourceWeights = InProfileData.SkinWeights[VertexIndex];
-		const int32 TargetVertexIndex = InVertexMap[VertexIndex];
-		if (ProcessedVertex.Contains(TargetVertexIndex))
+		const int32 OriginalVertexIndex = InVertexMap[VertexIndex];
+		if (ProcessedVertex.Contains(OriginalVertexIndex))
 		{
 			continue;
 		}
 
-		ProcessedVertex.Add(TargetVertexIndex);
-		
-		for (int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; InfluenceIndex++)
-		{
-			if (SourceWeights.InfluenceWeights[InfluenceIndex] == 0)
-			{
-				continue;
-			}
+		ProcessedVertex.Add(OriginalVertexIndex);
 
-			if (InBoneIndexMap.IsValidIndex(SourceWeights.InfluenceBones[InfluenceIndex]))
+		TargetVertexIndices.Reset();
+		if (bHasOriginalPointMap)
+		{
+			OriginalPointToPoints.MultiFind(OriginalVertexIndex, TargetVertexIndices);
+		}
+		else
+		{
+			TargetVertexIndices.Add(OriginalVertexIndex);
+		}
+
+		for (const int32 TargetVertexIndex : TargetVertexIndices)
+		{
+			for (int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; InfluenceIndex++)
 			{
-				SkeletalMeshImportData::FRawBoneInfluence TargetInfluence;
-				TargetInfluence.VertexIndex = TargetVertexIndex;
-				TargetInfluence.BoneIndex = InBoneIndexMap[SourceWeights.InfluenceBones[InfluenceIndex]];
-				TargetInfluence.Weight = SourceWeights.InfluenceWeights[InfluenceIndex] / 65535.0f;
-				TargetProfileData.Influences.Add(TargetInfluence);
+				if (SourceWeights.InfluenceWeights[InfluenceIndex] == 0)
+				{
+					continue;
+				}
+
+				if (InBoneIndexMap.IsValidIndex(SourceWeights.InfluenceBones[InfluenceIndex]))
+				{
+					SkeletalMeshImportData::FRawBoneInfluence TargetInfluence;
+					TargetInfluence.VertexIndex = TargetVertexIndex;
+					TargetInfluence.BoneIndex = InBoneIndexMap[SourceWeights.InfluenceBones[InfluenceIndex]];
+					TargetInfluence.Weight = SourceWeights.InfluenceWeights[InfluenceIndex] / 65535.0f;
+					TargetProfileData.Influences.Add(TargetInfluence);
+				}
 			}
 		}
 	}
