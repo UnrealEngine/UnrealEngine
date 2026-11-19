@@ -17,6 +17,11 @@ struct FZenPackageHeader
 	FNameMap NameMap;
 	FName PackageName;
 	uint32 ExportCount = 0; // Need to keep this count around after ExportMap is cleared
+	/**
+	 * True if the bulkdata lookup table and the inline bulkdata payloads follow the export data. This is the case for
+	 * all unversioned packages and for versioned packages from EZenPackageVersion::InlineBulkDataSection.
+	 */
+	bool bHasInlineBulkDataSection = false;
 
 	// Backed by IoBuffer
 	const FZenPackageSummary* PackageSummary = nullptr;
@@ -37,6 +42,11 @@ struct FZenPackageHeader
 	FPackageOffsetTable OffsetTable;
 #endif
 
+	/**
+	 * Creates a view of the header in Memory, which must hold either the whole package chunk or exactly HeaderSize
+	 * bytes. With an inline bulkdata section the lookup table follows the export data, so a view of only the header
+	 * has an empty BulkDataLookupTable.
+	 */
 	COREUOBJECT_API static FZenPackageHeader MakeView(FMemoryView Memory);
 	COREUOBJECT_API static FZenPackageHeader MakeView(FMemoryView Memory, FString& OutError);
 	COREUOBJECT_API void Reset();

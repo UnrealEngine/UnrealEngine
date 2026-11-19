@@ -3327,11 +3327,29 @@ public:
 				if (int64 PayloadSize = Meta.GetSize(); PayloadSize > 0 && Meta.HasAnyFlags(BULKDATA_Unused) == false)
 					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
-					// Set the offset from the beginning of the I/O chunk in order to make inline bulk data reloadable
-					const int64 ExportBundleChunkOffset = (ActiveFPLB->StartFastPathLoadBuffer - ActiveFPLB->OriginalFastPathLoadBuffer);
-					Meta.SetOffset(ExportBundleChunkOffset);
 					BulkData.BulkChunkId = CreateIoChunkId(PackageId.Value(), ChunkIndex, EIoChunkType::ExportBundleData);
-					Serialize(BulkData.ReallocateData(PayloadSize), PayloadSize);
+					if (HeaderData->bHasInlineBulkDataSection)
+					{
+						// The payload is stored after the export data, Meta.Offset is already relative to the start of the I/O chunk
+						const int64 ChunkSize = ActiveFPLB->EndFastPathLoadBuffer - ActiveFPLB->OriginalFastPathLoadBuffer;
+						if (UNLIKELY(Meta.GetOffset() < 0 || PayloadSize > ChunkSize || Meta.GetOffset() > ChunkSize - PayloadSize))
+						{
+							UE_ASYNC_PACKAGE_LOG(Error, *PackageDesc, "FExportArchive::SerializeBulkData",
+								"Inline bulk data (offset %lld, size %lld) is outside of the package chunk (size %lld)", Meta.GetOffset(), PayloadSize, ChunkSize);
+							Meta.SetSize(0);
+							Meta.SetSizeOnDisk(0);
+							SetError();
+							return true;
+						}
+						FMemory::Memcpy(BulkData.ReallocateData(PayloadSize), ActiveFPLB->OriginalFastPathLoadBuffer + Meta.GetOffset(), PayloadSize);
+					}
+					else
+					{
+						// Set the offset from the beginning of the I/O chunk in order to make inline bulk data reloadable
+						const int64 ExportBundleChunkOffset = (ActiveFPLB->StartFastPathLoadBuffer - ActiveFPLB->OriginalFastPathLoadBuffer);
+						Meta.SetOffset(ExportBundleChunkOffset);
+						Serialize(BulkData.ReallocateData(PayloadSize), PayloadSize);
+					}
 				}
 		}
 		else if (Meta.HasAnyFlags(BULKDATA_MemoryMappedPayload))
@@ -3403,6 +3421,18 @@ private:
 			const int32 Size = sizeof(FZenBulkDataLookupTableEntry);
 			int32 EntryIndex = INDEX_NONE;
 			Ar << EntryIndex;
+			if (UNLIKELY(!HeaderData->BulkDataLookupTable.IsValidIndex(EntryIndex)))
+			{
+				// An archive that is already in error does not read the index, so only the first failure is logged
+				if (!IsError())
+				{
+					UE_ASYNC_PACKAGE_LOG(Error, *PackageDesc, "FExportArchive::SerializeBulkMeta",
+						"Bulk data lookup table index %d is out of range (num %d)", EntryIndex, HeaderData->BulkDataLookupTable.Num());
+				}
+				Meta.SetSize(0);
+				SetError();
+				return;
+			}
 			const FZenBulkDataLookupTableEntry& Entry = HeaderData->BulkDataLookupTable[EntryIndex];
 			Meta.SetFlags(static_cast<EBulkDataFlags>(Entry.Flags));
 			Meta.SetOffset(Entry.SerialOffset);
@@ -8267,6 +8297,7 @@ bool FAsyncPackage2::PreloadLinkerLoadExports(FAsyncLoadingThreadState2& ThreadS
 		}
 	}
 
+	LinkerLoadState->Linker->ReleaseCookedInlineBulkData();
 	return true;
 }
 

@@ -250,6 +250,12 @@ inline uint16 GetIoChunkIndex(const FIoChunkId& ChunkId)
 /** Returns a package data I/O chunk ID for the specified package ID. */
 CORE_API FIoChunkId CreatePackageDataChunkId(const FPackageId& PackageId);
 
+/**
+ * Returns the package ID of a package data or bulkdata I/O chunk ID. Inverse of CreatePackageDataChunkId and of the
+ * package ID passed to CreateBulkDataIoChunkId. Other chunk types do not hold a package ID.
+ */
+CORE_API FPackageId GetIoChunkPackageId(const FIoChunkId& ChunkId);
+
 /** Returns a file data I/O chunk ID for the specified filename. */
 CORE_API FIoChunkId CreateExternalFileChunkId(const FStringView Filename);
 

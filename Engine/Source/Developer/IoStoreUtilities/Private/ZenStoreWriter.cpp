@@ -425,7 +425,7 @@ void FZenStoreWriter::WritePackageData(const FPackageInfo& Info, FLargeMemoryWri
 		// If we are writing output data after having done a diff operation, we may already have pre-optimized package data in memory and
 		// we should use that instead of generating it again.
 		Entry.OptimizedPackage = MoveTemp(ExistingState.PreOptimizedPackage);
-		PackageBuffer = FIoBuffer(FIoBuffer::Clone, ExportsArchive.GetData(), Info.HeaderSize);
+		PackageBuffer = FIoBuffer(FIoBuffer::Clone, ExportsArchive.GetData(), ExportsArchive.TotalSize());
 	}
 	else
 	{
@@ -437,7 +437,7 @@ void FZenStoreWriter::WritePackageData(const FPackageInfo& Info, FLargeMemoryWri
 		FIoBuffer CookedHeaderBuffer = FIoBuffer(PackageData.Data(), Info.HeaderSize, PackageData);
 		FIoBuffer CookedExportsBuffer = FIoBuffer(PackageData.Data() + Info.HeaderSize, PackageData.DataSize() - Info.HeaderSize, PackageData);
 		Entry.OptimizedPackage.Reset(PackageStoreOptimizer->CreatePackageFromCookedHeader(Info.PackageName, CookedHeaderBuffer));
-		PackageBuffer = PackageStoreOptimizer->CreatePackageBuffer(Entry.OptimizedPackage.Get(), CookedExportsBuffer);
+		PackageBuffer = PackageStoreOptimizer->CreatePackageBuffer(Entry.OptimizedPackage.Get(), CookedExportsBuffer, ExistingState.GetInlineBulkData(Info.MultiOutputIndex));
 	}
 
 	Entry.FileRegions = FileRegions;
@@ -496,7 +496,21 @@ void FZenStoreWriter::WriteBulkData(const FBulkDataInfo& Info, const FIoBuffer& 
 
 	FPendingPackageState& ExistingState = GetPendingPackage(Info.PackageName);
 
-	FBulkDataEntry& BulkEntry = ExistingState.BulkData.AddDefaulted_GetRef(); 
+	if (Info.BulkDataType == FBulkDataInfo::AppendToExports)
+	{
+		// Becomes part of the package chunk when the package data is written. Replace rather than append because
+		// the package is saved twice in -diffonly mode.
+		if (ExistingState.InlineBulkData.Num() <= Info.MultiOutputIndex)
+		{
+			ExistingState.InlineBulkData.SetNum(Info.MultiOutputIndex + 1);
+		}
+		FIoBuffer& InlineBulkData = ExistingState.InlineBulkData[Info.MultiOutputIndex];
+		InlineBulkData = BulkData;
+		InlineBulkData.EnsureOwned();
+		return;
+	}
+
+	FBulkDataEntry& BulkEntry = ExistingState.BulkData.AddDefaulted_GetRef();
 
 	BulkData.EnsureOwned();
 
@@ -2029,7 +2043,7 @@ void FZenStoreWriter::CompleteExportsArchiveForDiff(FPackageInfo& Info, FLargeMe
 		FIoBuffer CookedExportsBuffer(FIoBuffer::Wrap, ExportsArchive.GetData() + Info.HeaderSize, ExportsArchive.TotalSize() - Info.HeaderSize);
 		PackageStorePackage.Reset(PackageStoreOptimizer->CreatePackageFromCookedHeader(Info.PackageName, CookedHeaderBuffer));
 		OptimizedHeaderSize = PackageStorePackage->GetHeaderSize();
-		PackageBuffer = PackageStoreOptimizer->CreatePackageBuffer(PackageStorePackage.Get(), CookedExportsBuffer);
+		PackageBuffer = PackageStoreOptimizer->CreatePackageBuffer(PackageStorePackage.Get(), CookedExportsBuffer, ExistingState.GetInlineBulkData(Info.MultiOutputIndex));
 	}
 
 	ExistingState.OriginalHeaderSize = Info.HeaderSize;

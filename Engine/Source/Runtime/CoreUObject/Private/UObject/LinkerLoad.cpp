@@ -62,6 +62,7 @@
 #include "HAL/ThreadManager.h"
 #include "Internationalization/TextPackageNamespaceUtil.h"
 #include "Serialization/BulkData.h"
+#include "Serialization/MemoryReader.h"
 #include "Serialization/AsyncLoadingPrivate.h"
 #include "Serialization/Formatters/BinaryArchiveFormatter.h"
 #include "Serialization/Formatters/JsonArchiveInputFormatter.h"
@@ -5657,6 +5658,8 @@ void FLinkerLoad::LoadAllObjects(bool bForcePreload)
 	{
 		LinkerRoot->MarkAsFullyLoaded();
 	}
+
+	ReleaseCookedInlineBulkData();
 }
 
 /**
@@ -7245,6 +7248,7 @@ void FLinkerLoad::DestroyLoader()
 		delete Loader;
 		Loader = nullptr;
 	}
+	ReleaseCookedInlineBulkData();
 	bIsDestroyingLoader = false;
 }
 
@@ -8444,10 +8448,50 @@ bool FLinkerLoad::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 		{
 			// Cooked packages are split into .uasset/.exp files and the offset needs to be adjusted accordingly.
 			const int64 PkgHeaderSize = IPackageResourceManager::Get().FileSize(PackagePath, CookedIndex, EPackageSegment::Header);
-			Meta.SetOffset(Tell() - PkgHeaderSize);
+
+			// Cooked inline payloads are stored after the export data and the offset is relative to the start of the payloads.
+			// An FAsyncArchive loader only holds the export being serialized, so the payloads are read through a cache
+			// instead of seeking the loader. Other loaders can seek to the payload directly.
+			const TConstArrayView64<uint8> CachedPayloads = bIsAsyncLoader ? GetCookedInlineBulkData(PkgHeaderSize) : TConstArrayView64<uint8>();
+			const int64 PayloadsSize = bIsAsyncLoader ? CachedPayloads.Num() : TotalSize() - Summary.BulkDataStartOffset;
+			const int64 PayloadOffset = Meta.GetOffset();
+			const int64 PayloadSizeOnDisk = Meta.GetSizeOnDisk();
+			if (PayloadsSize < 0 || PayloadOffset < 0 || PayloadSizeOnDisk < 0 || PayloadSizeOnDisk > PayloadsSize || PayloadOffset > PayloadsSize - PayloadSizeOnDisk)
+			{
+				UE_LOGF(LogLinker, Error, "Inline bulkdata (offset %lld, size %lld) is outside of the %lld bytes of inline payloads of package '%ls'. Packages cooked before the inline bulkdata section must be recooked.",
+					PayloadOffset, PayloadSizeOnDisk, PayloadsSize, *GetArchiveName());
+				Meta.SetSize(0);
+				Meta.SetSizeOnDisk(0);
+				SetError();
+			}
+			else
+			{
+				Meta.SetOffset(Summary.BulkDataStartOffset - PkgHeaderSize + PayloadOffset);
+
+				void* Payload = BulkData.ReallocateData(Meta.GetSize());
+				if (bIsAsyncLoader)
+				{
+					FMemoryReaderView PayloadReader(FMemoryView(CachedPayloads.GetData(), static_cast<uint64>(CachedPayloads.Num())));
+					PayloadReader.SetByteSwapping(IsByteSwapping());
+					PayloadReader.Seek(PayloadOffset);
+					BulkData.SerializeBulkData(PayloadReader, Payload, Meta.GetSize(), Meta.GetFlags());
+				}
+				else
+				{
+					FScopeSeekTo PayloadSeek(*this, Summary.BulkDataStartOffset + PayloadOffset);
+#if UE_INTERNAL_LINKER_BOUNDS
+					// The payload is outside of the bounds of the export being serialized
+					FArchiveBoundsScope Bounds(SetBounds(PayloadSizeOnDisk));
+#endif // UE_INTERNAL_LINKER_BOUNDS
+					BulkData.SerializeBulkData(*this, Payload, Meta.GetSize(), Meta.GetFlags());
+				}
+			}
 		}
-		void* Payload = BulkData.ReallocateData(Meta.GetSize());
-		BulkData.SerializeBulkData(*this, Payload, Meta.GetSize(), Meta.GetFlags());
+		else
+		{
+			void* Payload = BulkData.ReallocateData(Meta.GetSize());
+			BulkData.SerializeBulkData(*this, Payload, Meta.GetSize(), Meta.GetFlags());
+		}
 	}
 	else if (Meta.HasAnyFlags(BULKDATA_PayloadInSeparateFile))
 	{
@@ -8548,6 +8592,55 @@ bool FLinkerLoad::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 	}
 
 	return true;
+}
+
+TConstArrayView64<uint8> FLinkerLoad::GetCookedInlineBulkData(int64 PackageHeaderSize)
+{
+	if (bCookedInlineBulkDataRead)
+	{
+		return CookedInlineBulkData;
+	}
+	bCookedInlineBulkDataRead = true;
+
+	// The payloads follow the export data, outside of the export that is being serialized and of the loader's precache
+	// window. Read them all at once with a separate handle so that the loader keeps its precached export data. They are
+	// released when all exports are loaded, a later export reads them again.
+	const int64 PayloadsOffsetInExports = Summary.BulkDataStartOffset - PackageHeaderSize;
+	if (PayloadsOffsetInExports < 0)
+	{
+		return CookedInlineBulkData;
+	}
+
+	bool bReadFailed = false;
+	FOpenPackageResult OpenResult = IPackageResourceManager::Get().OpenReadPackage(PackagePath, FBulkDataCookedIndex::Default, EPackageSegment::Exports);
+	if (OpenResult.Archive.IsValid() && !OpenResult.Archive->IsError() && PayloadsOffsetInExports <= OpenResult.Archive->TotalSize())
+	{
+		CookedInlineBulkData.SetNumUninitialized(OpenResult.Archive->TotalSize() - PayloadsOffsetInExports);
+		OpenResult.Archive->Seek(PayloadsOffsetInExports);
+		OpenResult.Archive->Serialize(CookedInlineBulkData.GetData(), CookedInlineBulkData.Num());
+		bReadFailed = OpenResult.Archive->IsError();
+	}
+	else if (Summary.BulkDataStartOffset <= TotalSize())
+	{
+		// The exports are not a separate file, read the payloads through the loader
+		CookedInlineBulkData.SetNumUninitialized(TotalSize() - Summary.BulkDataStartOffset);
+		FScopeSeekTo PayloadsSeek(*this, Summary.BulkDataStartOffset);
+		Serialize(CookedInlineBulkData.GetData(), CookedInlineBulkData.Num());
+		bReadFailed = IsError();
+	}
+
+	if (bReadFailed)
+	{
+		UE_LOGF(LogLinker, Error, "Failed to read the inline bulkdata payloads of package '%ls'", *GetArchiveName());
+		CookedInlineBulkData.Empty();
+	}
+	return CookedInlineBulkData;
+}
+
+void FLinkerLoad::ReleaseCookedInlineBulkData()
+{
+	CookedInlineBulkData.Empty();
+	bCookedInlineBulkDataRead = false;
 }
 
 void FLinkerLoad::SerializeBulkMeta(UE::BulkData::Private::FBulkMetaData& Meta, FBulkDataCookedIndex& CookedIndex, int64& DuplicateSerialOffset, int32 ElementSize)

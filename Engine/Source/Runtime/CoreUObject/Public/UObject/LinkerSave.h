@@ -364,6 +364,8 @@ public:
 	FFileRegionMemoryWriter& GetBulkDataArchive(FBulkDataCookedIndex CookedIndex);
 	FFileRegionMemoryWriter& GetOptionalBulkDataArchive(FBulkDataCookedIndex CookedIndex);
 	FFileRegionMemoryWriter& GetMemoryMappedBulkDataArchive(FBulkDataCookedIndex CookedIndex);
+	/** Returns the archive of cooked inline bulkdata payloads, which the package writer stores after the export data. */
+	FFileRegionMemoryWriter& GetAppendToExportsBulkDataArchive();
 
 	bool HasCookedIndexBulkData() const;
 
@@ -401,6 +403,8 @@ private:
 	TMap<FBulkDataCookedIndex, TUniquePtr<FFileRegionMemoryWriter>> OptionalBulkDataAr;
 	/** Memory mapped bulk data archive. */
 	TMap<FBulkDataCookedIndex, TUniquePtr<FFileRegionMemoryWriter>> MemoryMappedBulkDataAr;
+	/** Cooked inline bulk data archive, appended after the export data. */
+	TUniquePtr<FFileRegionMemoryWriter> AppendToExportsBulkDataAr;
 
 	/**
 	 * Map from FSoftObjectPath to a value that determines its serialization.

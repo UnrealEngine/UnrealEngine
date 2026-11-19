@@ -7012,6 +7012,8 @@ bool ListContainerBulkData(
 		FPackageId Id;
 		FString Filename;
 		TArray<FZenBulkDataLookupTableEntry> BulkDataLookupTable;
+		/** Chunk index of the package FIoChunkId, 1 for optional segments */
+		uint16 ChunkIndex = 0;
 	};
 
 	struct FContainerData
@@ -7058,31 +7060,26 @@ bool ListContainerBulkData(
 			});
 
 		UE_LOGF(LogIoStore, Display, "Listing bulk data in container '%ls'", *ContainerFilePath);
-		FIoChunkId ChunkId = CreateIoChunkId(Reader->GetContainerId().Value(), 0, EIoChunkType::ContainerHeader);
-		TIoStatusOr<FIoBuffer> Status = Reader->Read(ChunkId, FIoReadOptions());
-
-		if (!Status.IsOk())
-		{
-			UE_LOGF(LogIoStore, Display, "Failed to read container header '%ls', reason '%ls'",
-				*ContainerFilePath, *Status.Status().ToString());
-			continue;
-		}
-
-		FIoContainerHeader ContainerHeader;
-		{
-			FIoBuffer Chunk = Status.ValueOrDie();
-			FMemoryReaderView Ar(MakeArrayView(Chunk.Data(), Chunk.GetSize()));
-			Ar << ContainerHeader;
-		}
 
 		FContainerData& Container = Containers.AddDefaulted_GetRef();
 		Container.Path = ContainerFilePath;
 		Container.Name = MoveTemp(ContainerName);
 
-		for (const FPackageId& PackageId : ContainerHeader.PackageIds)
+		// Enumerate the chunks rather than the container header package lists so that optional segments, including
+		// auto optional packages, are listed with their chunk index
+		TArray<FIoChunkId> PackageChunkIds;
+		Reader->EnumerateChunks([&PackageChunkIds](const FIoStoreTocChunkInfo& ChunkInfo)
+			{
+				if (ChunkInfo.ChunkType == EIoChunkType::ExportBundleData)
+				{
+					PackageChunkIds.Add(ChunkInfo.Id);
+				}
+				return true;
+			});
+
+		for (const FIoChunkId& PackageChunkId : PackageChunkIds)
 		{
-			ChunkId = CreatePackageDataChunkId(PackageId);
-			Status = Reader->Read(ChunkId, FIoReadOptions());
+			TIoStatusOr<FIoBuffer> Status = Reader->Read(PackageChunkId, FIoReadOptions());
 			if (!Status.IsOk())
 			{
 				UE_LOGF(LogIoStore, Display, "Failed to package data");
@@ -7090,11 +7087,19 @@ bool ListContainerBulkData(
 			}
 
 			FIoBuffer Chunk = Status.ValueOrDie();
-			FZenPackageHeader PkgHeader = FZenPackageHeader::MakeView(Chunk.GetView());
+			FString HeaderError;
+			FZenPackageHeader PkgHeader = FZenPackageHeader::MakeView(Chunk.GetView(), HeaderError);
+			if (!HeaderError.IsEmpty())
+			{
+				UE_LOGF(LogIoStore, Error, "Failed to read the package header of chunk %ls: %ls", *LexToString(PackageChunkId), *HeaderError);
+				continue;
+			}
+
 			FPackageData& Pkg = Container.Packages.AddDefaulted_GetRef();
-			Pkg.Id = PackageId;
+			Pkg.Id = GetIoChunkPackageId(PackageChunkId);
+			Pkg.ChunkIndex = GetIoChunkIndex(PackageChunkId);
 			Pkg.BulkDataLookupTable = PkgHeader.BulkDataLookupTable;
-			if (FString* Filename = FilenameByChunkId.Find(ChunkId))
+			if (FString* Filename = FilenameByChunkId.Find(PackageChunkId))
 			{
 				Pkg.Filename = *Filename;
 			}
@@ -7127,6 +7132,7 @@ bool ListContainerBulkData(
 				Writer->WriteObjectStart();
 				Writer->WriteValue(TEXT("PackageId"), FString::Printf(TEXT("0x%llX"), Pkg.Id.Value()));
 				Writer->WriteValue(TEXT("Filename"), Pkg.Filename);
+				Writer->WriteValue(TEXT("ChunkIndex"), Pkg.ChunkIndex);
 				Writer->WriteArrayStart(TEXT("BulkData"));
 				for (const FZenBulkDataLookupTableEntry& Entry : Pkg.BulkDataLookupTable)
 				{
@@ -7158,7 +7164,7 @@ bool ListContainerBulkData(
 	else
 	{
 		TUniquePtr<FArchive> CsvAr(IFileManager::Get().CreateFileWriter(*OutFile));
-		CsvAr->Logf(TEXT("Container,Filename,PackageId,Offset,Size,Flags"));
+		CsvAr->Logf(TEXT("Container,Filename,PackageId,Offset,Size,Flags,ChunkIndex"));
 
 		TStringBuilder<512> Sb;
 		for (const FContainerData& Container: Containers)
@@ -7169,8 +7175,8 @@ bool ListContainerBulkData(
 				{
 					Sb.Reset();
 					LexToString(static_cast<EBulkDataFlags>(Entry.Flags), Sb);
-					CsvAr->Logf(TEXT("%s,%s,0x%s,%lld,%lld,%s"),
-						*Container.Name, *Pkg.Filename, *LexToString(Pkg.Id), Entry.SerialOffset, Entry.SerialSize, Sb.ToString());
+					CsvAr->Logf(TEXT("%s,%s,0x%s,%lld,%lld,%s,%u"),
+						*Container.Name, *Pkg.Filename, *LexToString(Pkg.Id), Entry.SerialOffset, Entry.SerialSize, Sb.ToString(), Pkg.ChunkIndex);
 				}
 			}
 		}

@@ -39,7 +39,7 @@ public:
 	bool OpenPackageFile(FStringView LongPackageName, FString* OutErrorMessage = nullptr);
 	/**
 	 * Reads the package's header from InData, which must remain valid for the lifetime of the reader. InData can hold
-	 * the entire package or only its header. Returns false if the header is invalid.
+	 * the entire package or exactly its header (HeaderSize bytes). Returns false if the header is invalid.
 	 */
 	bool OpenPackageFile(const uint8* InData, int64 InSize, FStringView LongPackageName = FStringView(),
 		FString* OutErrorMessage = nullptr);

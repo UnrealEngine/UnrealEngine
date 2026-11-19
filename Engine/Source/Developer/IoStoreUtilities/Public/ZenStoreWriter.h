@@ -243,6 +243,14 @@ private:
 		TRefCountPtr<FPackageHashes> PackageHashes;
 		TUniquePtr<TPromise<int>> PackageHashesCompletionPromise;
 
+		FIoBuffer GetInlineBulkData(uint16 MultiOutputIndex) const
+		{
+			return InlineBulkData.IsValidIndex(MultiOutputIndex) ? InlineBulkData[MultiOutputIndex] : FIoBuffer();
+		}
+
+		/** Cooked inline bulkdata payloads (FBulkDataInfo::AppendToExports) for each MultiOutputIndex */
+		TArray<FIoBuffer> InlineBulkData;
+
 		/** Solely for use in DiffOnly mode */
 		uint64 OriginalHeaderSize = 0;
 		TUniquePtr<FPackageStorePackage> PreOptimizedPackage;

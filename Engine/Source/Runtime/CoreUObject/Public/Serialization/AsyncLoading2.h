@@ -278,6 +278,7 @@ enum class EZenPackageVersion : uint32
 	DataResourceTable,
 	ImportedPackageNames,
 	ExportDependencies,
+	InlineBulkDataSection,
 
 	LatestPlusOne,
 	Latest = LatestPlusOne - 1

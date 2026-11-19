@@ -92,6 +92,13 @@ FIoChunkId CreatePackageDataChunkId(const FPackageId& PackageId)
 	return CreateIoChunkId(PackageId.Value(), 0, EIoChunkType::ExportBundleData);
 }
 
+FPackageId GetIoChunkPackageId(const FIoChunkId& ChunkId)
+{
+	uint64 Value = 0;
+	FMemory::Memcpy(&Value, ChunkId.GetData() + UE::IoChunkId::Private::ChunkIdOffset, sizeof(Value));
+	return FPackageId::FromValue(Value);
+}
+
 FIoChunkId CreateExternalFileChunkId(const FStringView Filename)
 {
 	check(Filename.Len() > 0);

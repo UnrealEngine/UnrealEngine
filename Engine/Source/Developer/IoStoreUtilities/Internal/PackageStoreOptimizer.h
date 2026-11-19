@@ -217,7 +217,9 @@ private:
 
 	uint32 PackageFlags = 0;
 	uint32 SourceHeaderSize = 0;
-	
+	/** Offset in the cooked package where the export data ends and the inline bulkdata payloads start */
+	int64 CookedBulkDataStartOffset = 0;
+
 #if WITH_OFFSET_TABLE
 	// Known runtime rows of the cooked table's primary block and its overflow block offset (0 when none), at cooked
 	// package offsets until FinalizePackageHeader moves them by the Zen header size minus SourceHeaderSize
@@ -254,7 +256,12 @@ public:
 
 	FPackageStorePackage* CreateMissingPackage(const FName& Name) const;
 	FPackageStorePackage* CreatePackageFromCookedHeader(const FName& Name, const FIoBuffer& CookedHeaderBuffer) const;
-	FIoBuffer CreatePackageBuffer(const FPackageStorePackage* Package, const FIoBuffer& CookedExportsBuffer) const;
+	/**
+	 * Creates the package chunk from the optimized header and the cooked export data, followed by the inline bulkdata
+	 * section. The cooked inline bulkdata payloads are either passed in InlineBulkDataBuffer or follow the export data
+	 * in CookedExportsBuffer, as in a loose cooked .uexp file.
+	 */
+	FIoBuffer CreatePackageBuffer(const FPackageStorePackage* Package, const FIoBuffer& CookedExportsBuffer, const FIoBuffer& InlineBulkDataBuffer = FIoBuffer()) const;
 	FPackageStoreEntryResource CreatePackageStoreEntry(const FPackageStorePackage* Package, const FPackageStorePackage* OptionalSegmentPackage) const;
 	IOSTOREUTILITIES_API FIoBuffer CreateScriptObjectsBuffer() const;
 	void LoadScriptObjectsBuffer(const FIoBuffer& ScriptObjectsBuffer);

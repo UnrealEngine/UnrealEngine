@@ -688,33 +688,38 @@ bool FLinkerSave::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 		(IsCooking() && (FBulkData::HasFlags(BulkDataFlags, BULKDATA_Force_NOT_InlinePayload) == false)) ||
 		IsTextFormat();
 
-	if (bSerializeInline)
+	if (bSerializeInline && bSaveAsResourceIndex)
+	{
+		// Cooked inline payloads are stored after the export data, only the resource index remains in the exports
+		FArchive& Ar = *this;
+		Ar << ResourceIndex;
+
+		FFileRegionMemoryWriter& InlineAr = GetAppendToExportsBulkDataArchive();
+		SerializedMeta.Offset = InlineAr.Tell();
+		SerializedMeta.SizeOnDisk = BulkData.SerializePayload(InlineAr, SerializedMeta.Flags, RegionToUse);
+		if (bCustomElementSerialization)
+		{
+			PayloadSize = SerializedMeta.SizeOnDisk;
+			SerializedMeta.ElementCount = PayloadSize / Params.ElementSize;
+		}
+	}
+	else if (bSerializeInline)
 	{
 		FArchive& Ar = *this;
 
 		const int64 MetaOffset = Tell();
-		if (bSaveAsResourceIndex)
-		{
-			Ar << ResourceIndex;
-		}
-		else
-		{
-			Ar << SerializedMeta;
-		}
+		Ar << SerializedMeta;
 
 		SerializedMeta.Offset = Tell();
 		SerializedMeta.SizeOnDisk = BulkData.SerializePayload(Ar, SerializedMeta.Flags, RegionToUse);
 		if (bCustomElementSerialization)
 		{
 			PayloadSize = SerializedMeta.SizeOnDisk;
-			SerializedMeta.ElementCount = PayloadSize / Params.ElementSize; 
+			SerializedMeta.ElementCount = PayloadSize / Params.ElementSize;
 		}
 
-		if (bSaveAsResourceIndex == false)
-		{
-			FArchive::FScopeSeekTo _(Ar, MetaOffset);
-			Ar << SerializedMeta;
-		}
+		FArchive::FScopeSeekTo _(Ar, MetaOffset);
+		Ar << SerializedMeta;
 	}
 	else
 	{
@@ -892,6 +897,15 @@ FFileRegionMemoryWriter& FLinkerSave::GetMemoryMappedBulkDataArchive(FBulkDataCo
 	return *Ar.Get();
 }
 
+FFileRegionMemoryWriter& FLinkerSave::GetAppendToExportsBulkDataArchive()
+{
+	if (!AppendToExportsBulkDataAr.IsValid())
+	{
+		AppendToExportsBulkDataAr = MakeUnique<FFileRegionMemoryWriter>();
+	}
+	return *AppendToExportsBulkDataAr.Get();
+}
+
 bool FLinkerSave::HasCookedIndexBulkData() const
 {
 	for (const TPair<FBulkDataCookedIndex, TUniquePtr<FFileRegionMemoryWriter>>& Iter : BulkDataAr)
@@ -909,8 +923,6 @@ const TMap<FBulkDataCookedIndex, TUniquePtr<FFileRegionMemoryWriter>>& FLinkerSa
 {
 	switch (Type)
 	{
-		case EBulkDataPayloadType::Inline:
-		case EBulkDataPayloadType::AppendToExports:
 		case EBulkDataPayloadType::MemoryMapped:
 			return MemoryMappedBulkDataAr;
 		case EBulkDataPayloadType::BulkSegment:

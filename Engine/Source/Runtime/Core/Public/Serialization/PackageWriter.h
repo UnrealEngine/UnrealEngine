@@ -100,6 +100,13 @@ public:
 		 * cook determinism or incremental cook issues.
 		 */
 		bool bDeterminismDebug = false;
+
+		/**
+		 * Applicable only to cook saves: True if inline bulkdata payloads should be written in a separate
+		 * AppendToExports archive, so that the PackageWriter
+		 * places the payloads and the bulkdata lookup table after the export data.
+		 */
+		bool bInlineBulkDataSection = false;
 	};
 
 	/** Return capabilities/settings this PackageWriter has/requires 

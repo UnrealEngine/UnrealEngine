@@ -20,6 +20,12 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory, FString& OutEr
 	OutError.Reset();
 
 	FZenPackageHeader PackageHeader;
+	if (Memory.GetSize() < sizeof(FZenPackageSummary))
+	{
+		OutError = FString::Printf(TEXT("Corrupted package: MemorySize=%llu is smaller than FZenPackageSummary"), Memory.GetSize());
+		return PackageHeader;
+	}
+
 	const uint8* PackageHeaderDataPtr = reinterpret_cast<const uint8*>(Memory.GetData());
 	const FZenPackageSummary* PackageSummary = reinterpret_cast<const FZenPackageSummary*>(PackageHeaderDataPtr);
 	PackageHeader.PackageSummary = PackageSummary;
@@ -52,7 +58,10 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory, FString& OutEr
 	}
 	PackageHeader.PackageName = PackageHeader.NameMap.GetName(PackageHeader.PackageSummary->Name);
 	
-	if (LocalVersioningInfo == nullptr || LocalVersioningInfo->PackageVersion >= EUnrealEngineObjectUE5Version::DATA_RESOURCES)
+	// Unversioned packages cannot be told apart, so they must all use the section. Cooks from before it was added must be recooked.
+	const bool bHasInlineBulkDataSection = LocalVersioningInfo == nullptr || LocalVersioningInfo->ZenVersion >= EZenPackageVersion::InlineBulkDataSection;
+	PackageHeader.bHasInlineBulkDataSection = bHasInlineBulkDataSection;
+	if (!bHasInlineBulkDataSection && LocalVersioningInfo != nullptr && LocalVersioningInfo->PackageVersion >= EUnrealEngineObjectUE5Version::DATA_RESOURCES)
 	{
 		int64 BulkDataLookupTableSize = 0;
 		uint64 BulkDataPad = 0;
@@ -80,6 +89,63 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory, FString& OutEr
 		reinterpret_cast<const FCellExportMapEntry*>(PackageHeaderDataPtr + CellOffsets.CellExportMapOffset),
 		(PackageSummary->ExportBundleEntriesOffset - CellOffsets.CellExportMapOffset) / sizeof(FCellExportMapEntry));
 	PackageHeader.ExportCount = PackageHeader.ExportMap.Num();
+
+	if (bHasInlineBulkDataSection && Memory.GetSize() > PackageSummary->HeaderSize)
+	{
+		// The lookup table follows the export data so the memory view must contain the whole package chunk. The
+		// section always adds at least the table size after the header, so a view of exactly HeaderSize bytes is a
+		// header-only read and has no table. The comparisons are written so that corrupt offsets and sizes cannot
+		// overflow.
+		const uint64 MemorySize = Memory.GetSize();
+		uint64 LastExportEnd = 0;
+		bool bExportOutOfRange = false;
+		auto AddExport = [MemorySize, &LastExportEnd, &bExportOutOfRange](uint64 SerialOffset, uint64 SerialSize)
+		{
+			if (SerialSize > MemorySize || SerialOffset > MemorySize - SerialSize)
+			{
+				bExportOutOfRange = true;
+				return;
+			}
+			LastExportEnd = FMath::Max(LastExportEnd, SerialOffset + SerialSize);
+		};
+		for (const FExportMapEntry& Export : PackageHeader.ExportMap)
+		{
+			AddExport(Export.CookedSerialOffset, Export.CookedSerialSize);
+		}
+		for (const FCellExportMapEntry& CellExport : PackageHeader.CellExportMap)
+		{
+			AddExport(CellExport.CookedSerialOffset, CellExport.CookedSerialSize);
+		}
+
+		if (bExportOutOfRange)
+		{
+			OutError = FString::Printf(TEXT("Corrupt Zen header in package %s, an export is outside of the package data (Size=%llu)"),
+				*PackageHeader.PackageName.ToString(), MemorySize);
+			return PackageHeader;
+		}
+
+		const uint64 BulkDataLookupTableOffset = Align(PackageSummary->HeaderSize + LastExportEnd, sizeof(uint64));
+		if (MemorySize < sizeof(int64) || BulkDataLookupTableOffset > MemorySize - sizeof(int64))
+		{
+			OutError = FString::Printf(TEXT("Corrupt Zen header in package %s, the bulkdata lookup table offset %llu is outside of the package data (Size=%llu)"),
+				*PackageHeader.PackageName.ToString(), BulkDataLookupTableOffset, Memory.GetSize());
+			return PackageHeader;
+		}
+
+		int64 BulkDataLookupTableSize = 0;
+		FMemory::Memcpy(&BulkDataLookupTableSize, PackageHeaderDataPtr + BulkDataLookupTableOffset, sizeof(int64));
+		const uint64 BulkDataLookupTableDataOffset = BulkDataLookupTableOffset + sizeof(int64);
+		if (BulkDataLookupTableSize < 0 || static_cast<uint64>(BulkDataLookupTableSize) > MemorySize - BulkDataLookupTableDataOffset
+			|| BulkDataLookupTableSize % sizeof(FZenBulkDataLookupTableEntry) != 0)
+		{
+			OutError = FString::Printf(TEXT("Corrupt Zen header in package %s, BulkDataLookupTableSize=%lld is not a whole number of entries inside of the package data (Offset=%llu, Size=%llu)"),
+				*PackageHeader.PackageName.ToString(), BulkDataLookupTableSize, BulkDataLookupTableDataOffset, Memory.GetSize());
+			return PackageHeader;
+		}
+
+		const uint8* BulkDataLookupTableData = PackageHeaderDataPtr + BulkDataLookupTableDataOffset;
+		PackageHeader.BulkDataLookupTable = MakeArrayView(reinterpret_cast<const FZenBulkDataLookupTableEntry*>(BulkDataLookupTableData), BulkDataLookupTableSize / sizeof(FZenBulkDataLookupTableEntry));
+	}
 
 	const uint64 ExportBundleEntriesSize = PackageHeader.PackageSummary->DependencyBundleHeadersOffset - PackageHeader.PackageSummary->ExportBundleEntriesOffset;
 	const int32 ExportBundleEntriesCount = static_cast<int32>(ExportBundleEntriesSize / sizeof(FExportBundleEntry));
@@ -134,6 +200,7 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory, FString& OutEr
 void FZenPackageHeader::Reset()
 {
 	PackageSummary = nullptr;
+	bHasInlineBulkDataSection = false;
 	ImportedPublicExportHashes = TArrayView<const uint64>();
 	ImportMap = TArrayView<const FPackageObjectIndex>();
 	ExportMap = TArrayView<const FExportMapEntry>();

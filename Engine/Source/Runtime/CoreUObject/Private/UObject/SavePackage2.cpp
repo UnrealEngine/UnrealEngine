@@ -3108,6 +3108,26 @@ ESavePackageResult WriteExports(FStructuredArchive::FRecord& StructuredArchiveRo
 		return 0;
 	};
 
+	if (Linker.IsCooking())
+	{
+		FFileRegionMemoryWriter& InlineAr = Linker.GetAppendToExportsBulkDataArchive();
+		if (const int64 TotalSize = InlineAr.TotalSize(); TotalSize > 0)
+		{
+			// Inline payloads have never had file regions in the export data. Their offsets would need adjusting for
+			// each package writer, so the regions are dropped until that is supported.
+			FIoBuffer Buffer(FIoBuffer::AssumeOwnership, InlineAr.ReleaseOwnership(), TotalSize);
+			PackageWriter->WriteBulkData(IPackageWriter::FBulkDataInfo
+				{
+					PackageName,
+					IPackageWriter::FBulkDataInfo::AppendToExports,
+					GetFilePath(EPackageExtension::Exports),
+					CreateIoChunkId(PackageId.Value(), MultiOutputIndex, EIoChunkType::ExportBundleData),
+					MultiOutputIndex
+				}, Buffer, TArray<FFileRegion>());
+			VirtualExportsFileOffset += TotalSize;
+		}
+	}
+
 	FScopedSlowTask Feedback(3.0f);
 
 	Linker.ForEachBulkDataCookedIndex([&SaveContext, &PackageName, &PackageId, &WriteToPackageWriter, &GetFilePath, MultiOutputIndex](FBulkDataCookedIndex CookedIndex, FFileRegionMemoryWriter& Ar)

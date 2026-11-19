@@ -136,6 +136,12 @@ void FLooseCookedPackageWriter::UpdateManifest(const FPackageWriterRecords::FPac
 	}
 	for (const FPackageWriterRecords::FBulkData& BulkData : Record.BulkDatas)
 	{
+		if (BulkData.Info.BulkDataType == FBulkDataInfo::AppendToExports)
+		{
+			// Stored in the .uexp file, which is already in the manifest as part of the package data chunk
+			continue;
+		}
+
 		FOplogPackageInfo* PackageInfo = Oplog.Find(BulkData.Info.PackageName);
 		check(PackageInfo);
 		FOplogChunkInfo& ChunkInfo = PackageInfo->BulkDataChunks.AddDefaulted_GetRef();

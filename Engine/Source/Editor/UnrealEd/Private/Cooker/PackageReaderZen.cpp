@@ -50,8 +50,11 @@ bool FPackageReaderZen::OpenPackageFile(FStringView InLongPackageName, FString* 
 		return false;
 	}
 
+	// The bulkdata lookup table follows the export data, so MakeView must see either the whole chunk or exactly the
+	// header, never the partial chunk of the first read
+	const bool bTruncateToHeader = HeaderBuffer.DataSize() != ChunkSize.ValueOrDie();
 	Data = HeaderBuffer.Data();
-	Size = static_cast<int64>(HeaderBuffer.DataSize());
+	Size = bTruncateToHeader ? static_cast<int64>(HeaderSize) : static_cast<int64>(HeaderBuffer.DataSize());
 	return ReadHeader(OutErrorMessage);
 }
 

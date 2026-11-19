@@ -418,6 +418,17 @@ private:
 
 	void SerializeBulkMeta(UE::BulkData::Private::FBulkMetaData& Meta, FBulkDataCookedIndex& CookedIndex, int64& DuplicateSerialOffset, int32 ElementSize);
 
+	/**
+	 * Returns the cooked inline bulkdata payloads that follow the export data, read on first use. Empty on failure.
+	 * Only used with an FAsyncArchive loader, other loaders seek to the payload.
+	 */
+	TConstArrayView64<uint8> GetCookedInlineBulkData(int64 PackageHeaderSize);
+	void ReleaseCookedInlineBulkData();
+
+	/** Cooked inline bulkdata payloads, see GetCookedInlineBulkData. Freed when all exports are loaded or with the loader. */
+	TArray64<uint8> CookedInlineBulkData;
+	bool bCookedInlineBulkDataRead = false;
+
 	// Variables used during async linker creation.
 
 	/** Current index into soft object path list, used by async linker creation for spreading out serializing soft object path entries.	*/

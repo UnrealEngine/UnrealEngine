@@ -5,6 +5,7 @@
 #include "Algo/HeapPush.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Serialization/BufferWriter.h"
+#include "Serialization/BulkData.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "UObject/NameBatchSerialization.h"
@@ -65,6 +66,7 @@ FPackageStorePackage* FPackageStoreOptimizer::CreatePackageFromCookedHeader(cons
 	}
 	Package->PackageFlags = CookedHeaderData.Summary.GetPackageFlags();
 	Package->SourceHeaderSize = CookedHeaderData.Summary.TotalHeaderSize;
+	Package->CookedBulkDataStartOffset = CookedHeaderData.Summary.BulkDataStartOffset;
 	for (int32 I = 0; I < CookedHeaderData.Summary.NamesReferencedFromExportDataCount; ++I)
 	{
 		Package->NameMapBuilder.AddName(CookedHeaderData.SummaryNames[I]);
@@ -1177,28 +1179,12 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	}
 	uint64 VersioningInfoSize = VersioningInfoArchive.Tell();
 
-	
-	FBufferWriter BulkDataLookupTableAr(nullptr, 0, EBufferWriterFlags::AllowResize | EBufferWriterFlags::TakeOwnership);
-	for (FZenBulkDataLookupTableEntry& Entry : Package->BulkDataLookupTable)
-	{
-		BulkDataLookupTableAr << Entry;
-	}
-	uint64 BulkDataLookupTableSize = BulkDataLookupTableAr.Tell();
-
-	uint64 BulkDataPad = 0;
-	uint64 OffsetBeforeBulkDataLookupTable =
+	// The bulkdata lookup table is written after the export data by CreatePackageBuffer
+	uint64 OffsetBeforePublicExportHashes =
 		sizeof(FZenPackageSummary)
 		+ VersioningInfoSize
 		+ sizeof(FZenPackageCellOffsets)
-		+ NameMapSize
-		+ sizeof(BulkDataPad);
-
-	uint64 AlignedOffsetBeforeBulkDataLookupTable = Align(OffsetBeforeBulkDataLookupTable, sizeof(uint64));
-	BulkDataPad = AlignedOffsetBeforeBulkDataLookupTable - OffsetBeforeBulkDataLookupTable;
-
-	uint64 OffsetBeforePublicExportHashes =
-		AlignedOffsetBeforeBulkDataLookupTable
-		+ BulkDataLookupTableSize + sizeof(BulkDataLookupTableSize);
+		+ NameMapSize;
 
 	uint64 AlignedOffsetBeforePublicExportHashes = Align(OffsetBeforePublicExportHashes, sizeof(uint64));
 
@@ -1270,17 +1256,6 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 
 	HeaderArchive.Serialize(NameMapArchive.GetWriterData(), NameMapArchive.Tell());
 
-	HeaderArchive << BulkDataPad;
-	if (BulkDataPad > 0)
-	{
-		uint8 PadBytes[sizeof(uint64)] = {};
-		HeaderArchive.Serialize(PadBytes, BulkDataPad);
-	}
-	check(HeaderArchive.Tell() == AlignedOffsetBeforeBulkDataLookupTable);
-
-	HeaderArchive << BulkDataLookupTableSize;
-	HeaderArchive.Serialize(BulkDataLookupTableAr.GetWriterData(), BulkDataLookupTableSize);
-
 	if (uint64 Pad=AlignedOffsetBeforePublicExportHashes-OffsetBeforePublicExportHashes; Pad > 0)
 	{
 		uint8 PadBytes[sizeof(uint64)] = {};
@@ -1318,15 +1293,9 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	check(HeaderArchive.Tell() == PackageSummary->HeaderSize)
 }
 
-FIoBuffer FPackageStoreOptimizer::CreatePackageBuffer(const FPackageStorePackage* Package, const FIoBuffer& CookedExportsDataBuffer) const
-{
-	check(Package->HeaderBuffer.DataSize() > 0);
-	const uint64 BundleBufferSize = Package->HeaderBuffer.DataSize() + CookedExportsDataBuffer.DataSize();
-	FIoBuffer BundleBuffer(BundleBufferSize);
-	FMemory::Memcpy(BundleBuffer.Data(), Package->HeaderBuffer.Data(), Package->HeaderBuffer.DataSize());
-	FMemory::Memcpy(BundleBuffer.Data() + Package->HeaderBuffer.DataSize(), CookedExportsDataBuffer.Data(), CookedExportsDataBuffer.DataSize());
-
 #if WITH_OFFSET_TABLE
+static void RebaseOffsetTableOverflow(const FPackageStorePackage* Package, FIoBuffer& BundleBuffer)
+{
 	if (Package->OffsetTable.GetOverflowOffset() != 0)
 	{
 		// The overflow rows were copied with the exports and still hold cooked package offsets
@@ -1347,6 +1316,80 @@ FIoBuffer FPackageStoreOptimizer::CreatePackageBuffer(const FPackageStorePackage
 		FBufferWriter BundleWriter(BundleBuffer.Data(), BundleBuffer.DataSize());
 		OffsetTable.WriteOverflow(BundleWriter);
 	}
+}
+#endif
+
+FIoBuffer FPackageStoreOptimizer::CreatePackageBuffer(const FPackageStorePackage* Package, const FIoBuffer& CookedExportsDataBuffer, const FIoBuffer& InlineBulkDataBuffer) const
+{
+	check(Package->HeaderBuffer.DataSize() > 0);
+
+	// Layout:[Header][Exports][Pad to 8][int64 LookupTableSize][LookupTable][Inline payloads]
+	checkf(Package->CookedBulkDataStartOffset >= Package->SourceHeaderSize,
+		TEXT("Package '%s' has BulkDataStartOffset=%lld before the end of the cooked header (SourceHeaderSize=%u)"),
+		*Package->Name.ToString(), Package->CookedBulkDataStartOffset, Package->SourceHeaderSize);
+	const uint64 CookedExportsSize = static_cast<uint64>(Package->CookedBulkDataStartOffset - Package->SourceHeaderSize);
+	checkf(CookedExportsSize <= CookedExportsDataBuffer.DataSize(),
+		TEXT("Package '%s' has %llu bytes of cooked export data but BulkDataStartOffset=%lld and SourceHeaderSize=%u"),
+		*Package->Name.ToString(), CookedExportsDataBuffer.DataSize(), Package->CookedBulkDataStartOffset, Package->SourceHeaderSize);
+	checkf(InlineBulkDataBuffer.DataSize() == 0 || CookedExportsSize == CookedExportsDataBuffer.DataSize(),
+		TEXT("Package '%s' has inline bulkdata in a separate buffer and following the cooked export data"), *Package->Name.ToString());
+
+	const FMemoryView InlinePayloads = InlineBulkDataBuffer.DataSize() > 0
+		? InlineBulkDataBuffer.GetView()
+		: CookedExportsDataBuffer.GetView().Mid(CookedExportsSize);
+
+	// The loader finds the lookup table from the end of the last export, so nothing may follow the export data
+	uint64 LastExportEnd = 0;
+	for (const FPackageStorePackage::FExport& Export : Package->Exports)
+	{
+		LastExportEnd = FMath::Max(LastExportEnd, Export.SerialOffset + Export.SerialSize);
+	}
+	for (const FPackageStorePackage::FCellExport& CellExport : Package->CellExports)
+	{
+		LastExportEnd = FMath::Max(LastExportEnd, CellExport.SerialOffset + CellExport.SerialSize);
+	}
+	checkf(LastExportEnd == CookedExportsSize,
+		TEXT("Package '%s' has %llu bytes of cooked export data but the last export ends at %llu"),
+		*Package->Name.ToString(), CookedExportsSize, LastExportEnd);
+
+	const uint64 HeaderSize = Package->HeaderBuffer.DataSize();
+	const uint64 ExportsEndOffset = HeaderSize + CookedExportsSize;
+	const uint64 BulkDataLookupTableOffset = Align(ExportsEndOffset, sizeof(uint64));
+
+	const int64 BulkDataLookupTableSize = Package->BulkDataLookupTable.Num() * sizeof(FZenBulkDataLookupTableEntry);
+	const uint64 InlinePayloadsOffset = BulkDataLookupTableOffset + sizeof(int64) + BulkDataLookupTableSize;
+	const uint64 BundleBufferSize = InlinePayloadsOffset + InlinePayloads.GetSize();
+
+	FIoBuffer BundleBuffer(BundleBufferSize);
+	uint8* BundleData = BundleBuffer.Data();
+	FMemory::Memcpy(BundleData, Package->HeaderBuffer.Data(), HeaderSize);
+	FMemory::Memcpy(BundleData + HeaderSize, CookedExportsDataBuffer.Data(), CookedExportsSize);
+	FMemory::Memzero(BundleData + ExportsEndOffset, BulkDataLookupTableOffset - ExportsEndOffset);
+
+	FBufferWriter LookupTableArchive(BundleData + BulkDataLookupTableOffset, sizeof(int64) + BulkDataLookupTableSize);
+	int64 SerializedLookupTableSize = BulkDataLookupTableSize;
+	LookupTableArchive << SerializedLookupTableSize;
+	for (FZenBulkDataLookupTableEntry Entry : Package->BulkDataLookupTable)
+	{
+		if (FBulkData::HasFlags(static_cast<EBulkDataFlags>(Entry.Flags), BULKDATA_PayloadAtEndOfFile) == false)
+		{
+			// Packages cooked before the inline bulkdata section keep their payloads in the export data
+			checkf(Entry.SerialOffset >= 0 && Entry.SerialSize >= 0 && uint64(Entry.SerialSize) <= InlinePayloads.GetSize()
+				&& uint64(Entry.SerialOffset) <= InlinePayloads.GetSize() - uint64(Entry.SerialSize),
+				TEXT("Package '%s' has inline bulkdata (offset %lld, size %lld) outside of its %llu bytes of inline payloads. Packages cooked before the inline bulkdata section must be recooked."),
+				*Package->Name.ToString(), Entry.SerialOffset, Entry.SerialSize, InlinePayloads.GetSize());
+
+			// Cooked inline payload offsets are relative to the start of the payloads, make them relative to the chunk
+			Entry.SerialOffset += InlinePayloadsOffset;
+		}
+		LookupTableArchive << Entry;
+	}
+	check(LookupTableArchive.Tell() == sizeof(int64) + BulkDataLookupTableSize);
+
+	FMemory::Memcpy(BundleData + InlinePayloadsOffset, InlinePayloads.GetData(), InlinePayloads.GetSize());
+
+#if WITH_OFFSET_TABLE
+	RebaseOffsetTableOverflow(Package, BundleBuffer);
 #endif
 
 	return BundleBuffer;
