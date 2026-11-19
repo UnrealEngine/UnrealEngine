@@ -9,6 +9,7 @@
 #include "BindableValue/UAFBindableTypes.h"
 #include "Curves/CurveFloat.h"
 #include "StructUtils/InstancedStruct.h"
+#include "UAF/AnimOps/UAFBlendRotationSpace.h"
 #include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 #include "UAF/BlendProfile/UAFBlendProfile.h"
 
@@ -71,6 +72,11 @@ public:
 	// An optional blend mask to apply when blending this layers pose result with the previous layer result
 	UPROPERTY(EditAnywhere, Category = "Layer", meta=(DisplayThumbnail="false"))
 	FBindableObject BlendMask = FBindableObject(UUAFSkeletonBlendMask::StaticClass());
+
+	// Space to blend rotations in. Auto uses the layer's space, Local, Mesh and Root blend relative to the parent bone, component or root bone.
+	// The result is converted back to the previous layer's space.
+	UPROPERTY(EditAnywhere, Category = "Layer", meta = (EditCondition = "BlendMode == EUAFLayerBlendMode::Blend", EditConditionHides))
+	FBindableEnum BlendRotationSpace = FBindableEnum(EUAFBlendRotationSpace::Auto);
 
 	// The custom blend curve to use when blending this layer in or out
 	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings", meta=(DisplayThumbnail="false"))
