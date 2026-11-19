@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Insights/ITimingViewExtender.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
 
 #include "UObject/NameTypes.h"
 
