@@ -36,8 +36,7 @@ public:
 			ParameterStructType::FSourceDefinition::ShaderVariableName,
 			ParameterStructType::FSourceDefinition::StaticSlotName,
 			ParameterStructType::FTypeInfo::FileName,
-			ParameterStructType::FTypeInfo::FileLine,
-			ParameterStructType::MaxSize 
+			ParameterStructType::FTypeInfo::FileLine
 		};
 	}
 
@@ -50,8 +49,7 @@ public:
 		const TCHAR* ShaderVariableName,
 		const TCHAR* StaticSlotName,
 		const ANSICHAR* FileName,
-		const int32 FileLine,
-		const uint64 MaxStructSize);
+		const int32 FileLine);
 	RENDERCORE_API ~FExtensibleUniformBufferTypeRegistry();
 
 	RENDERCORE_API FMemberId RegisterMember(
@@ -121,7 +119,8 @@ public:
 };
 
 /**
- * Shader parameter struct with a layout that is defined at runtime by FExtensibleUniformBufferTypeRegistry
+ * Shader parameter struct with a layout that is defined at runtime by FExtensibleUniformBufferTypeRegistry.
+ * Instances are allocated with the size of that layout, so the type is only used through pointers.
  */
 template<typename SelfType>
 class TExtensibleUniformParametersBase
@@ -144,20 +143,14 @@ public:
 		}
 	};
 
+	TExtensibleUniformParametersBase() = delete;
+	TExtensibleUniformParametersBase(const TExtensibleUniformParametersBase&) = delete;
+	TExtensibleUniformParametersBase& operator=(const TExtensibleUniformParametersBase&) = delete;
+
 	const void* GetContents() const
 	{
-		return Data;
+		return this;
 	}
-
-private:
-	template<typename, template<typename> typename>
-	friend class TExtensibleUniformBuffer;
-	friend class FExtensibleUniformBufferTypeRegistry;
-
-	// TODO: Decouple parameter struct and actual data, so the data can be allocated dynamically (variable size)
-	// This requires some work in buffer binding/parameter macros/RHI, as these all assume the data to be inline.
-	static constexpr size_t MaxSize = 2048;
-	uint8_t Data[MaxSize];
 };
 
 #define DECLARE_EXTENSIBLE_UNIFORM_BUFFER_PARAMETER_STRUCT(PrefixKeywords, ParameterStructTypeName, ShaderVariableAndSlotName)						\
@@ -274,9 +267,11 @@ class TExtensibleUniformBuffer : public FExtensibleUniformBufferBase
 
 		virtual FRDGUniformBuffer* BuildRDGUniformBuffer(FRDGBuilder& GraphBuilder, FExtensibleUniformBufferBase& Container) const override
 		{
-			ParameterStructType* ParameterStruct = GraphBuilder.AllocObject<ParameterStructType>();
-			FDerivedExtensibleUniformBuffer& DerivedContainer = static_cast<FDerivedExtensibleUniformBuffer&>(Container);
-			FPlatformMemory::Memcpy(ParameterStruct->Data, DerivedContainer.CachedData.GetData(), DerivedContainer.CachedData.Num());
+			const FDerivedExtensibleUniformBuffer& DerivedContainer = static_cast<const FDerivedExtensibleUniformBuffer&>(Container);
+			check(DerivedContainer.CachedData.Num() == StructMetadata.GetSize());
+
+			ParameterStructType* ParameterStruct = GraphBuilder.AllocParameters<ParameterStructType>(&StructMetadata);
+			FPlatformMemory::Memcpy(static_cast<void*>(ParameterStruct), DerivedContainer.CachedData.GetData(), DerivedContainer.CachedData.Num());
 			return GraphBuilder.CreateUniformBuffer(ParameterStruct);
 		}
 	};

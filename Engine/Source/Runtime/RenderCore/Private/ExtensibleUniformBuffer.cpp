@@ -32,7 +32,6 @@ public:
 	const TCHAR* StaticSlotName = nullptr;
 	const ANSICHAR* FileName = nullptr;
 	int32 FileLine = 0;
-	uint64 MaxStructSize = 0;
 };
 
 FExtensibleUniformBufferTypeRegistry::FExtensibleUniformBufferTypeRegistry(
@@ -41,8 +40,7 @@ FExtensibleUniformBufferTypeRegistry::FExtensibleUniformBufferTypeRegistry(
 	const TCHAR* InShaderVariableName,
 	const TCHAR* InStaticSlotName,
 	const ANSICHAR* InFileName,
-	const int32 InFileLine,
-	const uint64 InMaxStructSize)
+	const int32 InFileLine)
 : Impl(new FImpl)
 {
 	Impl->LayoutName = InLayoutName;
@@ -51,7 +49,6 @@ FExtensibleUniformBufferTypeRegistry::FExtensibleUniformBufferTypeRegistry(
 	Impl->StaticSlotName = InStaticSlotName;
 	Impl->FileName = InFileName;
 	Impl->FileLine = InFileLine;
-	Impl->MaxStructSize = InMaxStructSize;
 
 #if !UE_BUILD_SHIPPING
 	FImpl::Instances.Add(Impl);
@@ -89,7 +86,6 @@ static FAutoConsoleCommand DumpExtensibleBufferInfoCmd(
 				Ar.Logf(TEXT("    StaticSlotName: '%s'"), Registry->StaticSlotName);
 				Ar.Logf(TEXT("    FileName: '%s'"), StringCast<TCHAR>(Registry->FileName).Get());
 				Ar.Logf(TEXT("    FileLine: %d"), Registry->FileLine);
-				Ar.Logf(TEXT("    MaxStructSize: %d"), Registry->MaxStructSize);
 				Ar.Logf(TEXT("    SizeUsed: %d"), BytesUsed);
 				Ar.Logf(TEXT("    Members: %s"), TEXT(""));
 
@@ -185,8 +181,6 @@ FShaderParametersMetadata* FExtensibleUniformBufferTypeRegistry::GetStructMetada
 		Impl->FileName,
 		Impl->FileLine
 	);
-	checkf(Impl->StructMetaData->GetSize() <= Impl->MaxStructSize,
-		TEXT("The total size of the extensible uniform buffer members exceeds the storage capacity of the parameter struct. Increase the capacity. Use 'r.PrintExtensibleUBs' for details."));
 	return Impl->StructMetaData;
 }
 
