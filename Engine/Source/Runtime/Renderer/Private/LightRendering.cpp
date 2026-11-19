@@ -34,6 +34,7 @@
 #include "MegaLights/MegaLights.h"
 #include "LumenPT/LumenPT.h"
 #include "LightFunctionAtlas.h"
+#include "LightGrid.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "RHIResourceUtils.h"
@@ -1592,21 +1593,6 @@ bool CanLightUsesAtlasForUnbatchedLight(ERHIFeatureLevel::Type FeatureLevel, con
 	return false;
 }
 
-void FSceneRenderer::UpdateLightFunctionAtlasTaskFunction()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateLightFunctionAtlas);
-	SCOPED_NAMED_EVENT_TEXT("UpdateLightFunctionAtlas", FColor::Yellow);
-
-	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
-	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
-	{
-		LightFunctionAtlas.UpdateRegisterLightSceneInfo(LightSceneInfoCompact.LightSceneInfo);
-	}
-
-	// Update the light function atlas according to registered lights and views
-	LightFunctionAtlas.UpdateLightFunctionAtlas(Views);
-}
-
 void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLights, bool bShadowedLightsInClustered)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GatherAndSortLights);
@@ -1631,7 +1617,8 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 		}
 	}
 
-	const bool bUseLightFunctionAtlas = LightFunctionAtlas::IsEnabled(*Scene, ELightFunctionAtlasSystem::DeferredLighting);
+	// Every view points at the same per-renderer atlas data.
+	const bool bUseLightFunctionAtlas = LightFunctionAtlas::IsEnabled(Views[0], ELightFunctionAtlasSystem::DeferredLighting);
 	bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows && GetShadowQuality() > 0;
 
 	bool bIncludeOffscreenLights = false;
@@ -1917,7 +1904,8 @@ void FDeferredShadingSceneRenderer::RenderLights(
 #else
 	const bool bEnableRayTracing = false;
 #endif // RHI_RAYTRACING
-	const bool bUseLightFunctionAtlas = LightFunctionAtlas::IsEnabled(*Scene, ELightFunctionAtlasSystem::DeferredLighting);
+	// Every view points at the same per-renderer atlas data.
+	const bool bUseLightFunctionAtlas = LightFunctionAtlas::IsEnabled(Views[0], ELightFunctionAtlasSystem::DeferredLighting);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, Lights, "Lights");
 
@@ -1966,11 +1954,12 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 			const bool bUseClusteredDeferredShading = ShouldUseClusteredDeferredShading(ViewFamily.GetShaderPlatform(), Scene->GetFeatureLevel());
 
-			UE_CLOGF(bUseClusteredDeferredShading && !AreLightsInLightGrid(), LogRenderer, Warning,
+			const FLightGridSceneRenderer& LightGridRenderer = GetSceneExtensionRenderer<FLightGridSceneRenderer>();
+			UE_CLOGF(bUseClusteredDeferredShading && !LightGridRenderer.AreLightsInLightGrid(), LogRenderer, Warning,
 				"Clustered deferred shading is enabled, but lights were not injected in grid, falling back to other methods (hint 'r.LightCulling.Quality' may cause this).");
 
 			// True if the clustered shading is enabled and the feature level is there, and that the light grid had lights injected.
-			if (bUseClusteredDeferredShading && AreLightsInLightGrid())
+			if (bUseClusteredDeferredShading && LightGridRenderer.AreLightsInLightGrid())
 			{
 				// Tell the trad. deferred that the clustered deferred capable lights are taken care of.
 				// This includes the simple lights

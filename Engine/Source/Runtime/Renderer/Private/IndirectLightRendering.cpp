@@ -579,6 +579,8 @@ static bool ShouldRenderPluginGlobalIllumination(const FViewInfo& View)
 
 void FDeferredShadingSceneRenderer::CommitIndirectLightingState()
 {
+	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+
 	for (int32 ViewIndex = 0; ViewIndex < AllViews.Num(); ViewIndex++)
 	{
 		const FViewInfo& View = *AllViews[ViewIndex];
@@ -641,7 +643,7 @@ void FDeferredShadingSceneRenderer::CommitIndirectLightingState()
 				ReflectionsMethodWater = EReflectionsMethod::SSR;
 			}
 
-			bHasPlanarReflections = HasDeferredPlanarReflections(View);
+			bHasPlanarReflections = ReflectionExtension.HasDeferredPlanarReflections(ViewFamily, View);
 		}
 
 		ViewPipelineState.Set(&FPerViewPipelineState::DiffuseIndirectMethod, DiffuseIndirectMethod);
@@ -1822,7 +1824,7 @@ static void AddSkyReflectionPass(
 			PassParameters->PS.SSRTileMaskBuffer = GraphBuilder.CreateSRV(ScreenSpaceReflectionTileClassification.TileMaskBuffer);
 		}
 
-		if (Scene->HasVolumetricCloud())
+		if (Scene->GetExtension<FVolumetricCloudSceneExtension>().HasVolumetricCloud())
 		{
 			FVolumetricCloudRenderSceneInfo* CloudInfo = Scene->GetVolumetricCloudSceneInfo();
 
@@ -2002,8 +2004,7 @@ static void AddSkyReflectionPass(
 void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
-	FLumenSceneFrameTemporaries& LumenFrameTemporaries,
-	TArray<FRDGTextureRef>& DynamicBentNormalAOTextures)
+	FLumenSceneFrameTemporaries& LumenFrameTemporaries)
 {
 	extern int32 GLumenVisualizeIndirectDiffuse;
 	if (ViewFamily.EngineShowFlags.VisualizeLightCulling 
@@ -2030,6 +2031,8 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 
 	RDG_EVENT_SCOPE(GraphBuilder, "DiffuseIndirectAndAO");
 
+	FDistanceFieldSceneRenderer& DistanceFieldRenderer = GetSceneExtensionRenderer<FDistanceFieldSceneRenderer>();
+
 	// The specular sky light contribution is also needed by RT Reflections as a fallback.
 	const bool bSkyLight = Scene->SkyLight
 		&& (Scene->SkyLight->ProcessedTexture || Scene->SkyLight->bRealTimeCaptureEnabled)
@@ -2051,12 +2054,13 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 		{
 			bApplySkyShadowing = true;
 			FDistanceFieldAOParameters Parameters(Scene->SkyLight->OcclusionMaxDistance, Scene->SkyLight->Contrast);
-			RenderDistanceFieldLighting(GraphBuilder, SceneTextures, Parameters, DynamicBentNormalAOTextures, false);
+			DistanceFieldRenderer.RenderDynamicSkyLightBentNormalAO(GraphBuilder, SceneTextures, Parameters);
 		}
 	}
 
 	RDG_EVENT_SCOPE(GraphBuilder, "ReflectionIndirect");
 
+	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
 	const bool bReflectionEnv = ShouldDoReflectionEnvironment(Scene, ViewFamily);
 
 	FSceneTextureParameters SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
@@ -2071,7 +2075,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
 
 		const bool bScreenSpaceReflections = ViewPipelineState.ReflectionsMethod == EReflectionsMethod::SSR;
-		const bool bComposePlanarReflections = HasDeferredPlanarReflections(View);
+		const bool bComposePlanarReflections = ReflectionExtension.HasDeferredPlanarReflections(ViewFamily, View);
 
 		FScreenSpaceReflectionTileClassification ScreenSpaceReflectionTileClassification;
 		bool bRunSSRTiledComposite = false;
@@ -2176,7 +2180,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 
 		if (ViewPipelineState.bComposePlanarReflections)
 		{
-			RenderDeferredPlanarReflections(GraphBuilder, SceneTextureParameters, View, /* inout */ ReflectionsColor);
+			ReflectionExtension.RenderDeferredPlanarReflections(GraphBuilder, ViewFamily, SceneTextureParameters, View, /* inout */ ReflectionsColor);
 		}
 
 		const bool bLumenStandaloneReflections = ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
@@ -2192,7 +2196,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, ReflectionEnvironment, "ReflectionEnvironment");
 
-			FRDGTextureRef DynamicBentNormalAOTexture = DynamicBentNormalAOTextures.IsEmpty() ? nullptr : DynamicBentNormalAOTextures[CurrentViewIndex];
+			FRDGTextureRef DynamicBentNormalAOTexture = DistanceFieldRenderer.GetDynamicBentNormalAOTexture(CurrentViewIndex);
 
 			if (Substrate::IsSubstrateEnabled())
 			{

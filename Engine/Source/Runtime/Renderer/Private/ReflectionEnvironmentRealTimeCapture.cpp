@@ -371,6 +371,8 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 #endif
 
 	FRealTimeSlicedReflectionCapture& Capture = RealTimeSlicedReflectionCapture;
+	const FSkyAtmosphereSceneExtension& SkyAtmosphereExtension = GetExtension<FSkyAtmosphereSceneExtension>();
+	FVolumetricCloudSceneRenderer& CloudRenderer = SceneRenderer.GetSceneExtensionRenderer<FVolumetricCloudSceneRenderer>();
 
 	const bool bIsNewFrame = GFrameNumberRenderThread != Capture.FrameNumber;
 	Capture.FrameNumber = GFrameNumberRenderThread;
@@ -501,7 +503,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 				SkyRC.bFastSky = false;
 				SkyRC.bFastAerialPerspective = false;
 				SkyRC.bFastAerialPerspectiveDepthTest = false;
-				SkyRC.bSecondAtmosphereLightEnabled = IsSecondAtmosphereLightEnabled();
+				SkyRC.bSecondAtmosphereLightEnabled = SkyAtmosphereExtension.IsSecondAtmosphereLightEnabled();
 
 				// Enable opaque shadow on sky if needed
 				SkyRC.bShouldSampleOpaqueShadow = false;
@@ -539,12 +541,12 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 					CloudRC.bShouldViewRenderVolumetricRenderTarget = false;
 					CloudRC.bIsReflectionRendering = true;
 					CloudRC.bIsSkyRealTimeReflectionRendering = true;
-					CloudRC.bSecondAtmosphereLightEnabled = IsSecondAtmosphereLightEnabledForCloud();
+					CloudRC.bSecondAtmosphereLightEnabled = SkyAtmosphereExtension.IsSecondAtmosphereLightEnabledForCloud();
 
 					CloudRC.bSkipAtmosphericLightShadowmap = !CaptureShadowFromOpaque;
 					if (CaptureShadowFromOpaque)
 					{
-						FLightSceneInfo* AtmosphericLight0Info = Scene->AtmosphereLights[0];
+						FLightSceneInfo* AtmosphericLight0Info = Scene->GetExtension<FSkyAtmosphereSceneExtension>().GetAtmosphereLight(0);
 						FLightSceneProxy* AtmosphericLight0 = AtmosphericLight0Info ? AtmosphericLight0Info->Proxy : nullptr;
 						const FProjectedShadowInfo* ProjectedShadowInfo0 = nullptr;
 						if (AtmosphericLight0Info)
@@ -624,7 +626,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 						AtmosphereSetup->ComputeViewData(
 							SkyLight->CapturePosition, MainView.ViewMatrices.GetPreViewTranslation(), SkyViewLutReferentialForward, SkyViewLutReferentialRight,
 							SkyCameraTranslatedWorldOrigin, TempSkyPlanetData, SkyViewLutReferential);
-						OutView.CachedViewUniformShaderParameters->SkyViewLutTexture = RealTimeReflectionCaptureSkyAtmosphereViewLutTexture->GetRHI();
+						OutView.CachedViewUniformShaderParameters->SkyViewLutTexture = SkyAtmosphereExtension.RealTimeReflectionCaptureSkyAtmosphereViewLutTexture->GetRHI();
 					}
 					else
 					{
@@ -643,10 +645,10 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 					OutView.CachedViewUniformShaderParameters->SkyViewLutReferential = SkyViewLutReferential;
 				}
 
-				if (HasSkyAtmosphere() && (MainView.bSceneHasSkyMaterial || HasVolumetricCloud())
-					&& RealTimeReflectionCaptureCamera360APLutTexture.IsValid())	// we also check that because it seems it can happen for some view setup UE-107270, TODO find a repro for a proper fix.
+				if (SkyAtmosphereExtension.HasSkyAtmosphere() && (MainView.bSceneHasSkyMaterial || GetExtension<FVolumetricCloudSceneExtension>().HasVolumetricCloud())
+					&& SkyAtmosphereExtension.RealTimeReflectionCaptureCamera360APLutTexture.IsValid())	// we also check that because it seems it can happen for some view setup UE-107270, TODO find a repro for a proper fix.
 				{
-					OutView.CachedViewUniformShaderParameters->CameraAerialPerspectiveVolume = RealTimeReflectionCaptureCamera360APLutTexture->GetRHI();
+					OutView.CachedViewUniformShaderParameters->CameraAerialPerspectiveVolume = SkyAtmosphereExtension.RealTimeReflectionCaptureCamera360APLutTexture->GetRHI();
 				}
 				else
 				{
@@ -704,7 +706,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 						CloudRC.VolumetricCloudShadowTexture[0] = CloudShadowAOData.VolumetricCloudShadowMap[0];
 						CloudRC.VolumetricCloudShadowTexture[1] = CloudShadowAOData.VolumetricCloudShadowMap[1];
 
-						SceneRenderer.RenderVolumetricCloudsInternal(GraphBuilder, CloudRC, InstanceCullingManager, FIntRect(FIntPoint::ZeroValue, FIntPoint(CubeWidthLow, CubeWidthLow)));
+						CloudRenderer.RenderVolumetricCloudsInternal(GraphBuilder, CloudRC, SceneRenderer.VirtualShadowMapArray, InstanceCullingManager, FIntRect(FIntPoint::ZeroValue, FIntPoint(CubeWidthLow, CubeWidthLow)));
 					}
 					else
 					{
@@ -940,7 +942,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 							// TODO: mobile should never get there
 							RDG_EVENT_SCOPE(GraphBuilder, "Capture Sky Raw", CubeFace);
 							FSceneTextureShaderParameters SceneTextures = CreateSceneTextureShaderParameters(GraphBuilder, &SceneRenderer.GetActiveSceneTextures(), SceneRenderer.FeatureLevel, ESceneTextureSetupMode::SceneDepth);
-							SceneRenderer.RenderSkyAtmosphereInternal(GraphBuilder, SceneTextures, SkyRC);
+							UE::SkyAtmosphere::RenderSkyAtmosphereInternal(GraphBuilder, SceneTextures, SkyRC, SceneRenderer.Scene, SceneRenderer.VirtualShadowMapArray);
 						}
 						else if (bIsMobilePlatform)	// The SkyAtmosphere full screen pass shader is not compiled on mobile, so clear the capture to black.
 						{

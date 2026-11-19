@@ -99,7 +99,6 @@ void FLODHierarchySceneExtensionRenderer::ClearVisibilityState(FViewInfo& View)
 
 void FLODHierarchySceneExtensionRenderer::UpdateVisibilityStates(FViewInfo& View, int32 ViewIndex)
 {
-	FScene& Scene = Extension.Scene;
 	TMap<FPrimitiveComponentId, FLODSceneNode>& SceneNodes = Extension.SceneNodes;
 
 	if (FSceneViewState* ViewState = GetSceneViewState(View))
@@ -438,12 +437,11 @@ void FLODHierarchySceneExtensionRenderer::PreVisibilityTasks(FRDGBuilder& GraphB
 		return;
 	}
 
-	FSceneRendererBase& SceneRenderer = GetSceneRenderer();
 	// Indexed by the visibility packet's view index, which runs over the family's AllViews (custom render pass views included), not the renderer's Views.
-	FlushPrimitivesPerView.SetNum(SceneRenderer.GetViewFamily()->AllViews.Num());
+	FlushPrimitivesPerView.SetNum(ViewFamily->AllViews.Num());
 	for (FScenePrimitiveDirtyArray& FlushPrimitives : FlushPrimitivesPerView)
 	{
-		FlushPrimitives.PadToNum(SceneRenderer.Scene->GetMaxPersistentPrimitiveIndex());
+		FlushPrimitives.PadToNum(Scene.GetMaxPersistentPrimitiveIndex());
 	}
 }
 
@@ -454,7 +452,7 @@ void FLODHierarchySceneExtensionRenderer::FlushCachedShadowMaps()
 		return;
 	}
 
-	FScenePrimitiveDataRenderer& PrimitiveData = GetSceneRenderer().Scene->PrimitiveData;
+	FScenePrimitiveDataRenderer& PrimitiveData = Scene.PrimitiveData;
 
 	// One pass over the union of the views' marks, without merging the masks first.
 	auto Filter = PrimitiveData.MakeFilter();
@@ -471,7 +469,7 @@ void FLODHierarchySceneExtensionRenderer::FlushCachedShadowMaps()
 	}
 
 	// The LPI task mutates the LightList walked below. 
-	GetSceneRenderer().Scene->GetCreateLightPrimitiveInteractionsTask().Wait();
+	Scene.GetCreateLightPrimitiveInteractionsTask().Wait();
 
 	const auto SceneInfos = PrimitiveData.SceneInfos.GetReadView();
 	for (SceneData::FPrimitiveId ScenePrimitiveId : FlushIds)

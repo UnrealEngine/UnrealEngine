@@ -613,8 +613,7 @@ private:
 	void RenderDeferredReflectionsAndSkyLighting(
 		FRDGBuilder& GraphBuilder,
 		const FSceneTextures& SceneTextures,
-		FLumenSceneFrameTemporaries& LumenFrameTemporaries,
-		TArray<FRDGTextureRef>& DynamicBentNormalAOTexture);
+		FLumenSceneFrameTemporaries& LumenFrameTemporaries);
 
 	void RenderDeferredReflectionsAndSkyLightingHair(FRDGBuilder& GraphBuilder);
 
@@ -622,12 +621,6 @@ private:
 	/** Renders debug visualizations for global illumination plugins. */
 	void RenderGlobalIlluminationPluginVisualizations(FRDGBuilder& GraphBuilder, FRDGTextureRef LightingChannelsTexture);
 #endif
-
-	/** Computes DFAO, modulates it to scene color (which is assumed to contain diffuse indirect lighting), and stores the output bent normal for use occluding specular. */
-	void RenderDFAOAsIndirectShadowing(
-		FRDGBuilder& GraphBuilder,
-		const FSceneTextures& SceneTextures,
-		TArray<FRDGTextureRef>& DynamicBentNormalAOTextures);
 
 	TSharedPtr<FMegaLightsFrameTemporaries> CreateMegaLightsFrameTemporaries(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
 
@@ -791,11 +784,6 @@ private:
 	void FinishGatheringLumenSurfaceCacheFeedback(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenSceneFrameTemporaries& FrameTemporaries, const FMinimalSceneTextures& SceneTextures);
 
 	void RenderTranslucencyVolumeVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures);
-
-	/**
-	 * Have the lights been injected into the light grid?
-	 */
-	bool AreLightsInLightGrid() const;
 
 
 	/** Add a clustered deferred shading lighting render pass.	Note: in the future it should take the RenderGraph builder as argument */
@@ -969,17 +957,10 @@ private:
 		FRDGTextureSRVRef SceneStencilTexture,
 		const TArrayView<FRDGTextureRef> NaniteResolveTextures);
 
-	void RenderHeterogeneousVolumeShadows(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
-	void RenderHeterogeneousVolumes(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
-	void CompositeHeterogeneousVolumes(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
-
 	void VisualizeVolumetricLightmap(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
 
 	/** Render image based reflections (SSR, Env, SkyLight) without compute shaders */
 	void RenderStandardDeferredImageBasedReflections(FRHICommandListImmediate& RHICmdList, FGraphicsPipelineStateInitializer& GraphicsPSOInit, bool bReflectionEnv, const TRefCountPtr<IPooledRenderTarget>& DynamicBentNormalAO, TRefCountPtr<IPooledRenderTarget>& VelocityRT);
-
-	bool HasDeferredPlanarReflections(const FViewInfo& View) const;
-	void RenderDeferredPlanarReflections(FRDGBuilder& GraphBuilder, const FSceneTextureParameters& SceneTextures, const FViewInfo& View, FRDGTextureRef& ReflectionsOutput);
 
 	void RenderDitheredLODFadingOutMask(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SceneDepthTexture);
 
@@ -1035,7 +1016,4 @@ private:
 
 	// FSceneRendererBase interface
 	virtual FDeferredShadingSceneRenderer* GetDeferredShadingSceneRenderer() override { return this; }
-
-	/** Set to true if lights were injected into the light grid (this controlled by somewhat complex logic, this flag is used to cross-check). */
-	bool bAreLightsInLightGrid;
 };

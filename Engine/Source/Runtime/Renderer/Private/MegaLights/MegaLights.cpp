@@ -12,6 +12,7 @@
 #include "StochasticLighting/StochasticLighting.h"
 #include "Froxel/FroxelGridUtils.h"
 #include "FirstPersonSceneExtension.h"
+#include "LightGrid.h"
 #include "SceneCore.h"
 #include "ScenePrivate.h"
 #include "SceneViewState.h"
@@ -2229,7 +2230,7 @@ TSharedPtr<FMegaLightsFrameTemporaries> FDeferredShadingSceneRenderer::CreateMeg
 		return nullptr;
 	}
 
-	check(AreLightsInLightGrid());
+	check(GetSceneExtensionRenderer<FLightGridSceneRenderer>().AreLightsInLightGrid());
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLights, "MegaLights");
 
 	TSharedPtr<FMegaLightsFrameTemporaries> MegaLightsFrameTemporaries(new FMegaLightsFrameTemporaries);
@@ -2308,7 +2309,7 @@ void FDeferredShadingSceneRenderer::GenerateMegaLightsSamples(
 		return;
 	}
 
-	check(AreLightsInLightGrid());
+	check(GetSceneExtensionRenderer<FLightGridSceneRenderer>().AreLightsInLightGrid());
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLights, "MegaLights");
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)

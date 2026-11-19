@@ -312,8 +312,6 @@ void FAnnotationSceneExtension::UpdateEntities()
 
 void FAnnotationSceneExtensionRenderer::PreRender(FRDGBuilder& GraphBuilder)
 {
-	const TArray<FViewInfo>& Views = GetSceneRenderer().Views;
-
 	ViewElements.Reset();
 	ViewElements.SetNum(Views.Num());
 

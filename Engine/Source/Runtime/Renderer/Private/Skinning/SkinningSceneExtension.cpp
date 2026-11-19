@@ -2501,11 +2501,11 @@ void FSkinningSceneExtension::FRenderer::PostRender(FRDGBuilder& GraphBuilder)
 {
 	SceneData->SkinningCacheScheduler->CaptureVisibilityFeedback(GraphBuilder);
 
-	if (UE::SkinningCache::IsVisualizationEnabled() && !ViewFamily.bThumbnailRendering)
+	if (UE::SkinningCache::IsVisualizationEnabled() && !ViewFamily->bThumbnailRendering)
 	{
-		if (FRDGTextureRef Output = TryCreateViewFamilyTexture(GraphBuilder, ViewFamily))
+		if (FRDGTextureRef Output = TryCreateViewFamilyTexture(GraphBuilder, *ViewFamily))
 		{
-			for (const FViewInfo& View : GetSceneRenderer().Views)
+			for (const FViewInfo& View : Views)
 			{
 				UE::SkinningCache::AddVisualizationPass(GraphBuilder, View, Output, SceneData->SkinningCacheScheduler->GetCache(), SceneData->DeformationInputs.Get(), SceneData->Scene);
 			}
@@ -2886,7 +2886,7 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 		{
 			const UE::Tasks::FTask NoSkeletalMeshUploadTask;
 			const bool bHasRenderViews = true;
-			SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily.Time, BatchAnimSlotUsageSRV, ESkinningProviderPhase::Renderer, bHasRenderViews, NoSkeletalMeshUploadTask);
+			SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily->Time, BatchAnimSlotUsageSRV, ESkinningProviderPhase::Renderer, bHasRenderViews, NoSkeletalMeshUploadTask);
 		}
 
 		SceneData->ResolveAttachments(GraphBuilder);

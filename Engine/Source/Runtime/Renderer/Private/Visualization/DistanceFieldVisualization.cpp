@@ -275,13 +275,6 @@ namespace UE::Renderer::DistanceField
 	{
 		using namespace UE::Renderer::Requests;
 
-		// The render's distance field lighting may run more than once.
-		if (View.bDistanceFieldAOEndpointOffered)
-		{
-			return;
-		}
-		View.bDistanceFieldAOEndpointOffered = true;
-
 		FBroker& Broker = FBroker::Get(View);
 		const TConstArrayView<const FRequest*> Requests = Broker.Offer(View, GetAOEndpointOffer());
 		if (Requests.IsEmpty())
@@ -308,7 +301,9 @@ namespace UE::Renderer::DistanceField
 	{
 		using namespace UE::Renderer::Requests;
 
-		if (Algo::AllOf(SceneRenderer.Views, [](const FViewInfo& View) { return View.bDistanceFieldAOEndpointOffered; }))
+		FDistanceFieldSceneRenderer& DistanceFieldRenderer = SceneRenderer.GetSceneExtensionRenderer<FDistanceFieldSceneRenderer>();
+		TArray<FViewInfo>& Views = SceneRenderer.Views;
+		if (DistanceFieldRenderer.AreAllAOEndpointsOffered())
 		{
 			return;
 		}
@@ -320,22 +315,23 @@ namespace UE::Renderer::DistanceField
 		const FDistanceFieldAOParameters Parameters(OcclusionMaxDistance);
 		// The lighting traces the global distance field, which the scene update doesn't prepare for every render, e.g. when path tracing.
 		const bool bGlobalDistanceFieldAvailable = !UseGlobalDistanceField(Parameters)
-			|| Algo::AllOf(SceneRenderer.Views, [](const FViewInfo& View) { return View.GlobalDistanceFieldInfo.Clipmaps.Num() > 0; });
+			|| Algo::AllOf(Views, [](const FViewInfo& View) { return View.GlobalDistanceFieldInfo.Clipmaps.Num() > 0; });
 		if (bGlobalDistanceFieldAvailable
 			&& IsEndpointRequested(SceneRenderer.ViewFamily, AOEndpoint)
-			&& DistanceFieldSceneData.ShouldRenderDistanceFieldLighting(SceneRenderer.Views))
+			&& DistanceFieldSceneData.ShouldRenderDistanceFieldLighting(Views))
 		{
 			TArray<FRDGTextureRef> BentNormalTextures;
-			SceneRenderer.RenderDistanceFieldLighting(GraphBuilder, SceneTextures, Parameters, BentNormalTextures, false);
+			DistanceFieldRenderer.RenderDistanceFieldLighting(GraphBuilder, SceneTextures, Parameters, BentNormalTextures, false);
 		}
 
-		for (FViewInfo& View : SceneRenderer.Views)
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 		{
-			if (View.bDistanceFieldAOEndpointOffered)
+			if (DistanceFieldRenderer.IsAOEndpointOffered(ViewIndex))
 			{
 				continue;
 			}
-			View.bDistanceFieldAOEndpointOffered = true;
+			DistanceFieldRenderer.SetAOEndpointOffered(ViewIndex);
+			const FViewInfo& View = Views[ViewIndex];
 
 			FBroker& Broker = FBroker::Get(View);
 			for (const FRequest* Request : Broker.Offer(View, GetAOEndpointOffer()))

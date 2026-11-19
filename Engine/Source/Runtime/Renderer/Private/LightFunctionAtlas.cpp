@@ -274,7 +274,7 @@ void FLightFunctionAtlas::ClearEmptySceneFrame(FViewInfo* View, uint32 ViewIndex
 	}
 }
 
-void FLightFunctionAtlas::BeginSceneFrame(const FViewFamilyInfo& ViewFamily, TArray<FViewInfo>& Views, FLightFunctionAtlasSceneData& LightFunctionAtlasSceneData, bool bShouldRenderVolumetricFog)
+void FLightFunctionAtlas::BeginSceneFrame(const FViewFamilyInfo& ViewFamily, TArrayView<FViewInfo> Views, FLightFunctionAtlasSceneData& LightFunctionAtlasSceneData, bool bShouldRenderVolumetricFog)
 {
 	// Sync any pending RDG async tasks prior to modifying the atlas, since we issue async RDG tasks.
 	FRDGBuilder::WaitForAsyncExecuteTask();
@@ -340,7 +340,7 @@ void FLightFunctionAtlas::BeginSceneFrame(const FViewFamilyInfo& ViewFamily, TAr
 	}
 }
 
-void FLightFunctionAtlas::UpdateLightFunctionAtlas(const TArray<FViewInfo>& Views)
+void FLightFunctionAtlas::UpdateLightFunctionAtlas(TConstArrayView<FViewInfo> Views)
 {
 	if (!IsLightFunctionAtlasEnabled())
 	{
@@ -350,7 +350,7 @@ void FLightFunctionAtlas::UpdateLightFunctionAtlas(const TArray<FViewInfo>& View
 	AllocateAtlasSlots(Views);
 }
 
-void FLightFunctionAtlas::AllocateAtlasSlots(const TArray<FViewInfo>& Views)
+void FLightFunctionAtlas::AllocateAtlasSlots(TConstArrayView<FViewInfo> Views)
 {
 	if (Views.Num() == 0)
 	{
@@ -918,16 +918,6 @@ bool IsEnabled(const FViewInfo& InView, ELightFunctionAtlasSystem In)
 	return InView.LightFunctionAtlasViewData.UsesLightFunctionAtlas(In);
 }
 
-bool IsEnabled(const FScene& InScene, ELightFunctionAtlasSystem In)
-{
-	return InScene.LightFunctionAtlasSceneData.UsesLightFunctionAtlas(In);
-}
-
-void OnRenderBegin(FLightFunctionAtlas& In, FScene& InScene, TArray<FViewInfo>& InViews, const FViewFamilyInfo& InViewFamily)
-{
-	In.BeginSceneFrame(InViewFamily, InViews, InScene.LightFunctionAtlasSceneData, ShouldRenderVolumetricFog(&InScene, InViewFamily));
-}
-
 TRDGUniformBufferRef<FLightFunctionAtlasGlobalParameters> BindGlobalParameters(FRDGBuilder& GraphBuilder, const FViewInfo& InView)
 {
 	return InView.LightFunctionAtlasViewData.GetLightFunctionAtlas()->GetLightFunctionAtlasGlobalParameters(GraphBuilder, InView.LightFunctionAtlasViewData.GetViewIndex());
@@ -946,3 +936,45 @@ FLightFunctionAtlasGlobalParameters* GetGlobalParametersStruct(FRDGBuilder& Grap
 }
 
 } // namespace LightFunctionAtlas
+
+IMPLEMENT_SCENE_EXTENSION(FLightFunctionAtlasSceneExtension);
+
+ISceneExtensionRenderer* FLightFunctionAtlasSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
+{
+	// Every scene renderer (deferred, mobile, hit proxy) owned an atlas; the bare base renderer has no views to light.
+	FSceneRenderer* SceneRenderer = InSceneRenderer.AsSceneRenderer();
+	if (!SceneRenderer)
+	{
+		return nullptr;
+	}
+	return new FLightFunctionAtlasSceneRenderer(InSceneRenderer, SceneRenderer->GetRendererOutput() == FSceneRenderer::ERendererOutput::FinalSceneColor);
+}
+
+FLightFunctionAtlasSceneRenderer::FLightFunctionAtlasSceneRenderer(FSceneRendererBase& InSceneRenderer, bool bInRendersLighting)
+	: ISceneExtensionRenderer(InSceneRenderer)
+	, bRendersLighting(bInRendersLighting)
+{
+}
+
+void FLightFunctionAtlasSceneRenderer::PreVisibilityTasks(FRDGBuilder& GraphBuilder)
+{
+	if (bRendersLighting)
+	{
+		LightFunctionAtlas.BeginSceneFrame(*ViewFamily, Views, LightFunctionAtlasSceneData, ShouldRenderVolumetricFog(&Scene, *ViewFamily));
+	}
+}
+
+void FLightFunctionAtlasSceneRenderer::UpdateLightFunctionAtlasTaskFunction()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateLightFunctionAtlas);
+	SCOPED_NAMED_EVENT_TEXT("UpdateLightFunctionAtlas", FColor::Yellow);
+
+	auto LightSceneInfosCompact = Scene.LightSceneData.LightSceneInfoCompact.GetReadView();
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
+	{
+		LightFunctionAtlas.UpdateRegisterLightSceneInfo(LightSceneInfoCompact.LightSceneInfo);
+	}
+
+	// Update the light function atlas according to registered lights and views
+	LightFunctionAtlas.UpdateLightFunctionAtlas(Views);
+}

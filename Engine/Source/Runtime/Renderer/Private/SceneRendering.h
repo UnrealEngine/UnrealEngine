@@ -148,7 +148,6 @@ class FShadowSceneRenderer;
 class FGlobalShaderMap;
 class FVirtualTextureUpdater;
 class FExponentialHeightFogSceneInfo;
-struct FCloudRenderContext;
 struct FSceneWithoutWaterTextures;
 struct FHairStrandsVisibilityViews;
 struct FSortedLightSetSceneInfo;
@@ -161,7 +160,6 @@ struct FSceneTextures;
 struct FCustomDepthTextures;
 struct FDynamicShadowsTaskData;
 class FAtmosphereUniformShaderParameters;
-struct FSkyAtmosphereRenderContext;
 class FTexture2DResource;
 class FSimpleLightArray;
 struct FScreenMessageWriter;
@@ -1297,9 +1295,6 @@ public:
 	/** Whether Subsurface.Profile was offered right after the subsurface pass, so it isn't offered again after rendering. */
 	bool bSubsurfaceProfileEndpointOffered = false;
 
-	/** Whether DistanceField.AO was offered by the render's distance field lighting, so it isn't offered again once lighting is done. */
-	bool bDistanceFieldAOEndpointOffered = false;
-
 	FAmbientLightingVolumeViewData& AmbientLightingVolumeViewData = *Allocator.Create<FAmbientLightingVolumeViewData>();
 
 	FHairStrandsViewData& HairStrandsViewData = *Allocator.Create<FHairStrandsViewData>();
@@ -1471,10 +1466,6 @@ public:
 	bool bLightGridHasTexturedLights = false;
 	uint8 LightGridLightingChannelAndMask = 0xFF;
 
-	FRDGTextureRef HeterogeneousVolumeRadiance = nullptr;
-	FRDGTextureRef HeterogeneousVolumeHoldout = nullptr;
-	FRDGTextureRef HeterogeneousVolumeBeerShadowMap = nullptr;
-
 	// Size of the HZB's mipmap 0
 	// NOTE: the mipmap 0 is downsampled version of the depth buffer
 	FIntPoint HZBMipmap0Size;
@@ -1503,8 +1494,6 @@ public:
 
 	const FTexture2DResource* FFTBloomKernelTexture = nullptr;
 	const FTexture2DResource* FilmGrainTexture = nullptr;
-
-	TArray<SceneData::FPrimitiveId, SceneRenderingAllocator> IndirectShadowPrimitives;
 
 	FLensDistortionLUT LensDistortionLUT;
 
@@ -2095,6 +2084,9 @@ public:
 	/** Linear bulk allocator with a lifetime tied to the scene renderer. */
 	FSceneRenderingBulkObjectAllocator Allocator;
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FSceneOnScreenMessagesDelegate, FScreenMessageWriter&);
+	FSceneOnScreenMessagesDelegate OnGetOnScreenMessages;
+
 	FSceneRendererBase() {}
 	FSceneRendererBase(FScene& InScene) : Scene(&InScene) {}
 
@@ -2319,8 +2311,6 @@ public:
 
 	FVirtualShadowMapArray VirtualShadowMapArray;
 
-	LightFunctionAtlas::FLightFunctionAtlas LightFunctionAtlas;
-
 	/** If a freeze request has been made */
 	bool bHasRequestedToggleFreeze;
 
@@ -2427,15 +2417,6 @@ public:
 
 	static int32 GetRefractionQuality(const FSceneViewFamily& ViewFamily);
 
-	/** Common function to render a sky using shared LUT resources from any view point (if not using the SkyView and AerialPerspective textures). */
-	void RenderSkyAtmosphereInternal(
-		FRDGBuilder& GraphBuilder,
-		const FSceneTextureShaderParameters& SceneTextures,
-		FSkyAtmosphereRenderContext& SkyRenderContext);
-
-	/** Common function to render a cloud layer using shared LUT resources. */
-	void  RenderVolumetricCloudsInternal(FRDGBuilder& GraphBuilder, FCloudRenderContext& CloudRC, FInstanceCullingManager& InstanceCullingManager, const FIntRect& CloudViewportRect);
-
 	/** Sets the stereo-compatible RHI viewport. If the view doesn't requires stereo rendering, the standard viewport is set. */
 	static void SetStereoViewport(FRHICommandList& RHICmdList, const FViewInfo& View, float ViewportScale = 1.0f);
 
@@ -2474,27 +2455,6 @@ public:
 		TConstArrayView<const FLightSceneInfo*> RayTracedLightsToInject,
 		FRDGTexture*& OutLocalShadowedLightScattering);
 
-	/** Render Ambient Occlusion using mesh distance fields on a screen based grid. */
-	void RenderDistanceFieldAOScreenGrid(
-		FRDGBuilder& GraphBuilder,
-		const FSceneTextures& SceneTextures,
-		const FViewInfo& View,
-		const FDistanceFieldCulledObjectBufferParameters& CulledObjectBufferParameters,
-		FRDGBufferRef ObjectTilesIndirectArguments,
-		const FTileIntersectionParameters& TileIntersectionParameters,
-		const FDistanceFieldAOParameters& Parameters,
-		FRDGTextureRef DistanceFieldNormal,
-		FRDGTextureRef& OutDynamicBentNormalAO);
-
-	/** Render Ambient Occlusion using mesh distance fields and the surface cache, which supports dynamic rigid meshes. */
-	void RenderDistanceFieldLighting(
-		FRDGBuilder& GraphBuilder,
-		const FSceneTextures& SceneTextures,
-		const class FDistanceFieldAOParameters& Parameters,
-		TArray<FRDGTextureRef>& OutDynamicBentNormalAOTextures,
-		bool bModulateToSceneColor,
-		bool bModulateToScreenSpaceAO = false);
-
 	void SetupVolumetricFog();
 
 	bool ShouldRenderVolumetricFog() const;
@@ -2515,9 +2475,6 @@ public:
 
 	FORCEINLINE const FSceneTextures& GetActiveSceneTextures() const { return ViewFamily.GetSceneTextures(); }
 	FORCEINLINE const FSceneTexturesConfig& GetActiveSceneTexturesConfig() const { return ViewFamily.SceneTexturesConfig; }
-
-	DECLARE_MULTICAST_DELEGATE_OneParam(FSceneOnScreenMessagesDelegate, FScreenMessageWriter&);
-	FSceneOnScreenMessagesDelegate OnGetOnScreenMessages;
 
 	inline TConstStridedView<FSceneView> GetSceneViews() const { return MakeStridedViewOfBase<const FSceneView>(MakeArrayView(Views)); }
 
@@ -2727,35 +2684,6 @@ protected:
 
 	void UpdatePrimitiveIndirectLightingCacheBuffers(FRHICommandListBase& RHICmdList);
 
-	/** Initialise sky atmosphere resources.*/
-	void InitSkyAtmosphereForViews(FRHICommandListImmediate& RHICmdList, FRDGBuilder& GraphBuilder);
-	
-	/** Render the sky atmosphere look up table needed for this frame.*/
-	void RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, class FSkyAtmospherePendingRDGResources& PendingRDGResources, FDynamicShadowsTaskData* FilterDynamicShadowTaskData = nullptr);
-
-	/** Render the sky atmosphere over the scene.*/
-	void RenderSkyAtmosphere(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures);
-
-	/** Initialise volumetric cloud resources.*/
-	void InitVolumetricCloudsForViews(FRDGBuilder& GraphBuilder, bool bShouldRenderVolumetricCloud, FInstanceCullingManager& InstanceCullingManager);
-
-	/** Render volumetric cloud. */
-	bool RenderVolumetricCloud(
-		FRDGBuilder& GraphBuilder,
-		const FMinimalSceneTextures& SceneTextures,
-		bool bSkipVolumetricRenderTarget,
-		bool bSkipPerPixelTracing,
-		FRDGTextureRef HalfResolutionDepthCheckerboardMinMaxTexture,
-		FRDGTextureRef QuarterResolutionDepthMinMaxTexture,
-		bool bAsyncCompute,
-		FInstanceCullingManager& InstanceCullingManager);
-
-	/** Render notification to artist when a sky material is used but it might comtains the camera (and then the sky/background would look black).*/
-	void RenderSkyAtmosphereEditorNotifications(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, FRDGTextureRef SceneColorTexture) const;
-
-	/** We should render on screen notification only if any of the scene contains a mesh using a sky material.*/
-	static bool ShouldRenderSkyAtmosphereEditorNotifications(TArrayView<FViewInfo> Views);
-
 	/**
 	 * Rounds up lights and sorts them according to what type of renderer supports them. The result is stored in OutSortedLights 
 	 * NOTE: Also extracts the SimpleLights AND adds them to the sorted range (first sub-range). 
@@ -2769,24 +2697,6 @@ public:
 	virtual bool ShouldBuildWorldLightGrid(const FViewInfo& View) const { return false; }
 
 protected:
-	/**
-	 * Register all lights with the light function atlas and updates it.
-	 */
-	void UpdateLightFunctionAtlasTaskFunction();
-	
-	/** 
-	 * Culls local lights and reflection probes to a grid in frustum space, builds one light list and grid per view in the current Views.  
-	 * Needed for forward shading or translucency using the Surface lighting mode, and clustered deferred shading. 
-	 */
-	template <typename T>
-	using FComputeLightGridArray = TArray<T, TInlineAllocator<2, SceneRenderingAllocator>>;
-	FComputeLightGridOutput ComputeLightGrid(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet, FComputeLightGridArray<FForwardLightUniformParameters*>& PerViewForwardLightUniformParameters, FComputeLightGridArray<FForwardDirectionalLightShadowMapParameters*>& PerViewForwardDirLightShadowParameters);
-
-	/**
-	 * Prepare ForwardLightingResources for the Views (including building light grids)
-	 */
-	FComputeLightGridOutput PrepareForwardLightData(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet);
-
 	/**
 	* Used by RenderLights to figure out if light functions need to be rendered to the attenuation buffer.
 	*
@@ -3189,7 +3099,6 @@ private:
 	bool bEnableClusteredReflections;
 	bool bRequiresShadowProjections;
 	bool bAdrenoOcclusionMode;
-	bool bEnableDistanceFieldAO;
 	bool bShouldRenderVolumetricFog;
 	ETranslucencyPass::Type StandardTranslucencyPass;
 	EMeshPass::Type StandardTranslucencyMeshPass;

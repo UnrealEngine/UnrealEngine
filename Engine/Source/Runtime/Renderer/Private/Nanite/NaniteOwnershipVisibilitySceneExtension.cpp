@@ -80,8 +80,8 @@ void FOwnershipVisibilitySceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& 
 
 void FOwnershipVisibilitySceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager)
 {
-	TConstArrayView<FViewInfo*> Views = ViewDataManager.GetRegisteredPrimaryViews();
-	const int32 NumViews = Views.Num();
+	TConstArrayView<FViewInfo*> PrimaryViews = ViewDataManager.GetRegisteredPrimaryViews();
+	const int32 NumViews = PrimaryViews.Num();
 	TConstArrayView<SceneData::FPrimitiveId> OwnedPrimitiveIds = SceneExtension.GetPrimitivesWithOwnership();
 	const int32 NumOwnedPrimitives = OwnedPrimitiveIds.Num();
 
@@ -94,20 +94,18 @@ void FOwnershipVisibilitySceneExtension::FRenderer::UpdateViewData(FRDGBuilder& 
 		const int32 NumPrimitivesPerView = SceneExtension.GetMaxPersistentPrimitiveIndex();
 		TBitArray<SceneRenderingBitArrayAllocator> BitArray(false, (uint32)NumPrimitivesPerView * (uint32)NumViews);
 
-		const FScene* ScenePtr = GetSceneRenderer().GetScene();
-
 		for (SceneData::FPrimitiveId ScenePrimitiveId : OwnedPrimitiveIds)
 		{
-			const FPrimitiveSceneProxy* SceneProxy = ScenePtr->GetPrimitiveSceneInfo(ScenePrimitiveId)->Proxy;
+			const FPrimitiveSceneProxy* SceneProxy = Scene.GetPrimitiveSceneInfo(ScenePrimitiveId)->Proxy;
 			const bool bIsOwnerNoSee = SceneProxy->IsOwnerNoSee();
 			const bool bIsOnlyOwnerSee = SceneProxy->IsOnlyOwnerSee();
 
 			for (int32 ViewIndex = 0; ViewIndex < NumViews; ++ViewIndex)
 			{
-				check(ViewIndex == Views[ViewIndex]->SceneRendererPrimaryViewId); // We rely on SceneRendererPrimaryViewId being an index into RegisteredPrimaryViews on the ViewDataManager
+				check(ViewIndex == PrimaryViews[ViewIndex]->SceneRendererPrimaryViewId); // We rely on SceneRendererPrimaryViewId being an index into RegisteredPrimaryViews on the ViewDataManager
 				
-				const bool bIsEditorView = Views[ViewIndex]->Family->EngineShowFlags.Editor;
-				const bool bIsOwnedByView = SceneProxy->IsOwnedBy(Views[ViewIndex]->ViewActor);
+				const bool bIsEditorView = PrimaryViews[ViewIndex]->Family->EngineShowFlags.Editor;
+				const bool bIsOwnedByView = SceneProxy->IsOwnedBy(PrimaryViews[ViewIndex]->ViewActor);
 				const bool bIsHidden = !bIsEditorView && ((bIsOwnedByView && bIsOwnerNoSee) || (!bIsOwnedByView && bIsOnlyOwnerSee));
 
 				BitArray[ViewIndex * NumPrimitivesPerView + ScenePrimitiveId.Index] = bIsHidden;

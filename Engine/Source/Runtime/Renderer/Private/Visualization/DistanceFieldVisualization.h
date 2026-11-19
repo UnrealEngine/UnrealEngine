@@ -63,7 +63,7 @@ namespace UE::Renderer::DistanceField
 
 	/**
 	 * Answers DistanceField.AO for a view, from the bent normal of the distance field lighting that's just been rendered for it.
-	 * Called by FSceneRenderer::RenderDistanceFieldLighting, so the endpoint shows the occlusion the render uses, and the AO history
+	 * Called by FDistanceFieldSceneRenderer::RenderDistanceFieldLighting, so the endpoint shows the occlusion the render uses, and the AO history
 	 * isn't updated a second time.
 	 */
 	void RespondToAOEndpointRequests(FRDGBuilder& GraphBuilder, FViewInfo& View, const FSceneTextures& SceneTextures, FRDGTexture* BentNormal);

@@ -1109,7 +1109,6 @@ void FCurveSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuild
 	if (SceneData->LastUpdateFrameNumber != GFrameNumberRenderThread)
 	{
 		// 1. Run skinning
-		const FSceneViewFamily* ViewFamily = GetSceneRenderer().GetViewFamily();
 		const FGameTime CurrentTime = ViewFamily ? ViewFamily->Time : FGameTime();
 		SceneData->PerformCurveSkinning(Parameters, GraphBuilder, CurrentTime);
 
@@ -1126,6 +1125,6 @@ void FCurveSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuild
 
 	if (GCurveSkinningSimulationDebugDraw != 0)
 	{
-		AddDebugPass(GraphBuilder, GetSceneRenderer().Views, SceneData, SceneUniformBuffer);
+		AddDebugPass(GraphBuilder, Views, SceneData, SceneUniformBuffer);
 	}
 }

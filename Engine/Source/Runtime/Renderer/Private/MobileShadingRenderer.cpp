@@ -51,6 +51,7 @@
 #include "InstanceCulling/InstanceCullingManager.h"
 #include "InstanceCulling/InstanceCullingOcclusionQuery.h"
 #include "LightFunctionAtlas.h"
+#include "LightGrid.h"
 #include "LightSceneInfo.h"
 #include "LightSceneProxy.h"
 #include "LocalFogVolumeRendering.h"
@@ -519,7 +520,6 @@ FMobileSceneRenderer::FMobileSceneRenderer(const FViewFamilyRenderInputs& Inputs
 	bModulatedShadowsInUse = false;
 	bShouldRenderCustomDepth = false;
 	bRequiresShadowProjections = false;
-	bEnableDistanceFieldAO = false;
 	bShouldRenderVolumetricFog = false;
 	bIsFullDepthPrepassEnabled = (Scene->GetEarlyZPassMode() == DDM_AllOpaque || Scene->GetEarlyZPassMode() == DDM_AllOpaqueNoVelocity);
 	bIsMaskedOnlyDepthPrepassEnabled = Scene->GetEarlyZPassMode() == DDM_MaskedOnly;
@@ -828,18 +828,7 @@ void FMobileSceneRenderer::InitViews(
 	// never keep MSAA depth if SceneDepthAux is enabled
 	bKeepDepthContent = ((NumMSAASamples > 1) && bRequiresSceneDepthAux) ? false : bKeepDepthContent;
 
-	// Runtime reflection captures should support DFAO.  Offline reflection captures do not.
-	extern int32 GDistanceFieldAOApplyToStaticIndirect;
-	bEnableDistanceFieldAO =
-		Scene->SkyLight && Scene->SkyLight->bCastShadows
-		&& ShouldRenderDeferredDynamicSkyLight(Scene, ViewFamily)
-		&& AnyViewHasGIMethodSupportingDFAO()
-		&& (Views[0].GlobalDistanceFieldInfo.Clipmaps.Num() > 0)
-		&& !GDistanceFieldAOApplyToStaticIndirect
-		&& ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags, AnyViewHasGIMethodSupportingDFAO())
-		&& DistanceFieldExtension.ShouldRenderDistanceFieldLighting(Views)
-		&& ViewFamily.EngineShowFlags.AmbientOcclusion
-		&& (!Views[0].bIsReflectionCapture || Views[0].IsRuntimeReflectionCapture());
+	GetSceneExtensionRenderer<FDistanceFieldSceneRenderer>().InitMobileDistanceFieldAO(AnyViewHasGIMethodSupportingDFAO());
 	
 	// Depth is needed for Editor Primitives
 	if (bShouldCompositeEditorPrimitives)
@@ -903,7 +892,7 @@ void FMobileSceneRenderer::InitViews(
 		bShouldRenderSkyAtmosphere = ShouldRenderSkyAtmosphere(Scene, ViewFamily.EngineShowFlags);
 		if (bShouldRenderSkyAtmosphere)
 		{
-			InitSkyAtmosphereForViews(RHICmdList, GraphBuilder);
+			GetSceneExtensionRenderer<FSkyAtmosphereSceneRenderer>().InitSkyAtmosphereForViews(RHICmdList, GraphBuilder);
 		}
 	}
 		
@@ -1317,6 +1306,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	const bool bRendererOutputFinalSceneColor = (RendererOutput != ERendererOutput::DepthPrepassOnly) && !bShadowOnlyTimeslice;
 	FOITSceneExtension& OITExtension = Scene->GetExtension<FOITSceneExtension>();
 	const FDistanceFieldSceneExtension& DistanceFieldExtension = Scene->GetExtension<FDistanceFieldSceneExtension>();
+	FLightFunctionAtlasSceneRenderer& LightFunctionAtlasRenderer = GetSceneExtensionRenderer<FLightFunctionAtlasSceneRenderer>();
+	FDistanceFieldSceneRenderer& DistanceFieldRenderer = GetSceneExtensionRenderer<FDistanceFieldSceneRenderer>();
 
 	// Allow GPU cost of scene captures to be distinguished from main views, useful for profiling the amortized GPU cost of runtime reflection captures.
 	RDG_RHI_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, MobileSceneRender,    MobileSceneRender,    !Views[0].bIsSceneCapture);
@@ -1515,15 +1506,15 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			bool bShadowedLightsInClustered = bRequiresShadowProjections && !bDeferredShading;
 
 			// This task needs to run before any other functions gathering lights for upload on GPU, for light function indices to be assigned to lights.
-			UpdateLightFunctionAtlasTaskFunction();
+			LightFunctionAtlasRenderer.UpdateLightFunctionAtlasTaskFunction();
 
 			GatherAndSortLights(SortedLightSet, bShadowedLightsInClustered);
 
 			const int32 NumReflectionCaptures = Views[0].NumBoxReflectionCaptures + Views[0].NumSphereReflectionCaptures;
 			const bool bCullLightsToGrid = (((bEnableClusteredReflections || bDeferredShading) && NumReflectionCaptures > 0) || bEnableClusteredLocalLights	|| bVisualizeCSMOverlay);
-			PrepareForwardLightData(GraphBuilder, bCullLightsToGrid, SortedLightSet);
+			GetSceneExtensionRenderer<FLightGridSceneRenderer>().PrepareForwardLightData(GraphBuilder, bCullLightsToGrid, SortedLightSet, VisibleLightInfos, /* BuildWorldLightGridViews */ {});
 
-			LightFunctionAtlas.RenderLightFunctionAtlas(GraphBuilder, Views);
+			LightFunctionAtlasRenderer.GetLightFunctionAtlas().RenderLightFunctionAtlas(GraphBuilder, Views);
 		}
 		else
 		{
@@ -1538,9 +1529,9 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		const bool bShouldRenderSkyAtmosphere = ShouldRenderSkyAtmosphere(Scene, ViewFamily.EngineShowFlags);
 		if (bShouldRenderSkyAtmosphere)
 		{
-			FSkyAtmospherePendingRDGResources PendingRDGResources;
-			RenderSkyAtmosphereLookUpTables(GraphBuilder, /* out */ PendingRDGResources);
-			PendingRDGResources.CommitToSceneAndViewUniformBuffers(GraphBuilder, /* out */ ExternalAccessQueue);
+			FSkyAtmosphereSceneRenderer& SkyRenderer = GetSceneExtensionRenderer<FSkyAtmosphereSceneRenderer>();
+			SkyRenderer.RenderSkyAtmosphereLookUpTables(GraphBuilder, VisibleLightInfos, VirtualShadowMapArray);
+			SkyRenderer.CommitLookUpTables(GraphBuilder, /* out */ ExternalAccessQueue);
 		}
 
 		// Run local fog volume initialization before base pass and volumetric fog for all the culled instance instance data to be ready.
@@ -1555,7 +1546,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			const bool bRealTimeSkyCaptureEnabled = (bShouldRenderSkyAtmosphere || MainView.SkyMeshBatches.Num() > 0) && Scene->SkyLight && Scene->SkyLight->bRealTimeCaptureEnabled && ViewFamily.EngineShowFlags.SkyLighting;
 			if (bRealTimeSkyCaptureEnabled)
 			{
-				// We must execute the submit for transition of SkyAtmosphere resources to happen (see CommitToSceneAndViewUniformBuffers) and avoid validation error.
+				// We must execute the submit for transition of SkyAtmosphere resources to happen (see FSkyAtmosphereSceneRenderer::CommitLookUpTables) and avoid validation error.
 				ExternalAccessQueue.Submit(GraphBuilder);
 
 				const bool bShouldRenderVolumetricCloud = false; // Not supported on the mobile renderer.
@@ -1882,11 +1873,11 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 		// The mobile scene textures have no screen space AO texture to modulate, so this doesn't render. It runs before the base pass, so it
 		// mustn't render just to answer the DistanceField.AO endpoint either: the GBuffer normals it reads aren't written yet.
-		if (bEnableDistanceFieldAO && (!bDeferredShading || !bRequiresMultiPass) && SceneTextures.ScreenSpaceAO)
+		if (DistanceFieldRenderer.ShouldRenderMobileDistanceFieldAO() && (!bDeferredShading || !bRequiresMultiPass) && SceneTextures.ScreenSpaceAO)
 		{
 			TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
 			const float OcclusionMaxDistance = Scene->SkyLight && !Scene->SkyLight->bWantsStaticShadowing ? Scene->SkyLight->OcclusionMaxDistance : DistanceFieldExtension.GetDefaultMaxDistanceFieldOcclusionDistance();
-			RenderDistanceFieldLighting(GraphBuilder, SceneTextures, FDistanceFieldAOParameters(OcclusionMaxDistance), DynamicBentNormalAOTextures, false, true);
+			DistanceFieldRenderer.RenderDistanceFieldLighting(GraphBuilder, SceneTextures, FDistanceFieldAOParameters(OcclusionMaxDistance), DynamicBentNormalAOTextures, false, true);
 		}
 
 		// When renderer is in ERendererOutput::DepthPrepassOnly mode, bRequiresShadowProjections is set to false in InitViews()
@@ -2787,6 +2778,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 	FColorTargets ColorTargets = GetColorTargets_Deferred(SceneTextures);
 	FRenderTargetBindingSlots BasePassRenderTargets = InitRenderTargetBindings_Deferred(SceneTextures, ColorTargets);
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
+	FLightFunctionAtlasSceneRenderer& LightFunctionAtlasRenderer = GetSceneExtensionRenderer<FLightFunctionAtlasSceneRenderer>();
 	
 	FRenderViewContextArray RenderViews;
 	GetRenderViews(Views, GetDecalViewOffset(Views), RenderViews);
@@ -2856,7 +2848,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 		PassParameters->HalfResLocalFogVolumeDepthSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeDepthSRV;
 		PassParameters->ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
 		PassParameters->AmbientLightingVolumeBakedTints = GetMobileAmbientLightingVolumeBakedTintsParameters(GraphBuilder, AmbientLightingVolumeBakedTintsTextures.IsEmpty() ? nullptr : AmbientLightingVolumeBakedTintsTextures[ViewContext.ViewIndex]);
-		PassParameters->LightFunctionAtlas = LightFunctionAtlas.GetLightFunctionAtlasGlobalParameters(GraphBuilder, View.LightFunctionAtlasViewData.GetViewIndex());
+		PassParameters->LightFunctionAtlas = LightFunctionAtlasRenderer.GetLightFunctionAtlas().GetLightFunctionAtlasGlobalParameters(GraphBuilder, View.LightFunctionAtlasViewData.GetViewIndex());
 		PassParameters->RenderTargets = BasePassRenderTargets;
 		PassParameters->RenderTargets.SubpassHint = ESubpassHint::DeferredShadingSubpass;
 		const EMobileSSRQuality MobileSSRQuality = ActiveMobileSSRQuality(View, bShouldRenderVelocities);
@@ -3185,6 +3177,8 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 	FColorTargets ColorTargets = GetColorTargets_Deferred(SceneTextures);
 	FRenderTargetBindingSlots BasePassRenderTargets = InitRenderTargetBindings_Deferred(SceneTextures, ColorTargets);
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
+	FLightFunctionAtlasSceneRenderer& LightFunctionAtlasRenderer = GetSceneExtensionRenderer<FLightFunctionAtlasSceneRenderer>();
+	FDistanceFieldSceneRenderer& DistanceFieldRenderer = GetSceneExtensionRenderer<FDistanceFieldSceneRenderer>();
 
 	FRenderViewContextArray RenderViews;
 	GetRenderViews(Views, GetDecalViewOffset(Views), RenderViews);
@@ -3258,10 +3252,10 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 	}
 
 	TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
-	if (bEnableDistanceFieldAO)
+	if (DistanceFieldRenderer.ShouldRenderMobileDistanceFieldAO())
 	{
 		FDistanceFieldAOParameters Parameters(Scene->SkyLight->OcclusionMaxDistance, Scene->SkyLight->Contrast);
-		RenderDistanceFieldLighting(GraphBuilder, SceneTextures, Parameters, DynamicBentNormalAOTextures, false);
+		DistanceFieldRenderer.RenderDistanceFieldLighting(GraphBuilder, SceneTextures, Parameters, DynamicBentNormalAOTextures, false);
 	}
 
 	if (bRequiresShadowProjections)
@@ -3332,7 +3326,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 
 		MutablePassSetup->ReflectionCapture = View.MobileReflectionCaptureUniformBuffer;
 		MutablePassSetup->ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
-		MutablePassSetup->LightFunctionAtlas = LightFunctionAtlas.GetLightFunctionAtlasGlobalParameters(GraphBuilder, View.LightFunctionAtlasViewData.GetViewIndex());
+		MutablePassSetup->LightFunctionAtlas = LightFunctionAtlasRenderer.GetLightFunctionAtlas().GetLightFunctionAtlasGlobalParameters(GraphBuilder, View.LightFunctionAtlasViewData.GetViewIndex());
 		MutablePassSetup->AmbientLightingVolumeBakedTints = GetMobileAmbientLightingVolumeBakedTintsParameters(GraphBuilder, AmbientLightingVolumeBakedTintsTextures.IsEmpty() ? nullptr : AmbientLightingVolumeBakedTintsTextures[ViewContext.ViewIndex]);
 		MutablePassSetup->BentNormalAOTexture = DynamicBentNormalAOTexture;
 		MutablePassSetup->RenderTargets = MakeMobileDeferredShadingRenderTargets(BasePassRenderTargets);

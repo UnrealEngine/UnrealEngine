@@ -1452,6 +1452,7 @@ void FViewInfo::SetupUniformBufferParameters(
 	ERHIFeatureLevel::Type RHIFeatureLevel = Scene == nullptr ? GMaxRHIFeatureLevel : Scene->GetFeatureLevel();
 	const FDirectionalLightSceneExtension* DirectionalLightExtension = Scene ? &Scene->GetExtension<FDirectionalLightSceneExtension>() : nullptr;
 	const FCapsuleShadowSceneExtension* CapsuleShadowExtension = Scene ? &Scene->GetExtension<FCapsuleShadowSceneExtension>() : nullptr;
+	const FSkyAtmosphereSceneExtension* SkyAtmosphereExtension = Scene ? &Scene->GetExtension<FSkyAtmosphereSceneExtension>() : nullptr;
 	const FLightSceneInfo* SimpleDirectionalLight = DirectionalLightExtension ? DirectionalLightExtension->GetSimpleDirectionalLight() : nullptr;
 
 	const FVector DefaultSunDirection(0.0f, 0.0f, 1.0f); // Up vector so that the AtmosphericLightVector node always output a valid direction.
@@ -1489,7 +1490,7 @@ void FViewInfo::SetupUniformBufferParameters(
 #endif
 
 		// Set default atmosphere lights parameters
-		FLightSceneInfo* SunLight = Scene->AtmosphereLights[0];	// Atmospheric fog only takes into account the a single sun light with index 0.
+		FLightSceneInfo* SunLight = SkyAtmosphereExtension->GetAtmosphereLight(0);	// Atmospheric fog only takes into account the a single sun light with index 0.
 		const float SunLightDiskHalfApexAngleRadian = SunLight ? SunLight->Proxy->GetSunLightHalfApexAngleRadian() : FLightSceneProxy::GetSunOnEarthHalfApexAngleRadian();
 		const float UsePerPixelAtmosphereTransmittance = 0.0f; // The default sun light should not use per pixel transmitance without an atmosphere.
 
@@ -1581,7 +1582,7 @@ void FViewInfo::SetupUniformBufferParameters(
 		// Fill atmosphere lights shader parameters
 		for (uint8 Index = 0; Index < NUM_ATMOSPHERE_LIGHTS; ++Index)
 		{
-			FLightSceneInfo* Light = Scene->AtmosphereLights[Index];
+			FLightSceneInfo* Light = SkyAtmosphereExtension->GetAtmosphereLight(Index);
 			if (Light)
 			{
 				const float UsePerPixelAtmosphereTransmittance = Light->Proxy->GetUsePerPixelAtmosphereTransmittance() ? 1.0f : 0.0f;
@@ -1639,7 +1640,7 @@ void FViewInfo::SetupUniformBufferParameters(
 			// This is to always make these parameters usable, for instance by the VolumetricCloud component.
 			for (uint8 Index = 0; Index < NUM_ATMOSPHERE_LIGHTS; ++Index)
 			{
-				FLightSceneInfo* Light = Scene->AtmosphereLights[Index];
+				FLightSceneInfo* Light = SkyAtmosphereExtension->GetAtmosphereLight(Index);
 				if (Light)
 				{
 					ViewUniformShaderParameters.AtmosphereLightDiscCosHalfApexAngle_PPTrans[Index] = FVector4f(1.0f, 0.0f, 0.0f, 0.0f);
@@ -1708,7 +1709,7 @@ void FViewInfo::SetupUniformBufferParameters(
 
 		if (ShouldRenderVolumetricCloud(Scene, Family->EngineShowFlags))
 		{
-			FVolumetricCloudRenderSceneInfo* VolumetricCloud = Scene->VolumetricCloud;
+			FVolumetricCloudRenderSceneInfo* VolumetricCloud = Scene->GetExtension<FVolumetricCloudSceneExtension>().GetVolumetricCloudSceneInfo();
 			const FVolumetricCloudSceneProxy& VolumetricCloudSceneProxy = VolumetricCloud->GetVolumetricCloudSceneProxy();
 
 			Flags |= (VolumetricCloudSceneProxy.bHoldout && Family->EngineShowFlags.AllowPrimitiveAlphaHoldout) ? ENVCOMP_FLAG_VOLUMETRICCLOUD_HOLDOUT : 0;
@@ -4510,12 +4511,6 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 			}
 		}
 
-		// Lighting is skipped when running ERendererOutput::DepthPrepassOnly
-		if (GetRendererOutput() == ERendererOutput::FinalSceneColor)
-		{
-			LightFunctionAtlas::OnRenderBegin(LightFunctionAtlas, *Scene, Views, ViewFamily);
-		}
-
 		// Notify the volumetric fog system that we start a new frame, deal with its state, etc.
 		VolumetricFogOnRenderBegin(*Scene, Views);
 
@@ -4687,7 +4682,8 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 		const bool bShowDFAODisabledWarning = !UseDistanceFieldAO() && (ViewFamily.EngineShowFlags.VisualizeDistanceFieldAO);
 		const bool bShowDFDisabledWarning = !bMeshDistanceFieldEnabled && (ViewFamily.EngineShowFlags.VisualizeMeshDistanceFields || ViewFamily.EngineShowFlags.VisualizeGlobalDistanceField || ViewFamily.EngineShowFlags.VisualizeDistanceFieldAO);
 
-		const bool bShowNoSkyAtmosphereComponentWarning = !Scene->HasSkyAtmosphere() && ViewFamily.EngineShowFlags.VisualizeSkyAtmosphere;
+		const FSkyAtmosphereSceneExtension& SkyAtmosphereExtension = Scene->GetExtension<FSkyAtmosphereSceneExtension>();
+		const bool bShowNoSkyAtmosphereComponentWarning = !SkyAtmosphereExtension.HasSkyAtmosphere() && ViewFamily.EngineShowFlags.VisualizeSkyAtmosphere;
 
 		const bool bMobile = (FeatureLevel <= ERHIFeatureLevel::ES3_1);
 		const bool bStationarySkylight = Scene->SkyLight && Scene->SkyLight->bWantsStaticShadowing;
@@ -4698,7 +4694,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 			bShowSkylightWarning = IsStaticLightingAllowed() && !FReadOnlyCVARCache::EnableStationarySkylight() && (bStationarySkylight || (Scene->SkyLight && Scene->SkyLight->IsMovable()));
 		}
 
-		const bool bRealTimeSkyCaptureButNothingToCapture = Scene->SkyLight && Scene->SkyLight->bRealTimeCaptureEnabled && (!Scene->HasSkyAtmosphere() && !Scene->HasVolumetricCloud() && (Views.Num() > 0 && !Views[0].bSceneHasSkyMaterial));
+		const bool bRealTimeSkyCaptureButNothingToCapture = Scene->SkyLight && Scene->SkyLight->bRealTimeCaptureEnabled && (!SkyAtmosphereExtension.HasSkyAtmosphere() && !Scene->GetExtension<FVolumetricCloudSceneExtension>().HasVolumetricCloud() && (Views.Num() > 0 && !Views[0].bSceneHasSkyMaterial));
 
 		// Point light shadows are disabled by default on mobile platforms.
 		const bool bShowPointLightWarning = !IsMobilePlatform(ShaderPlatform) ? bUsedPointLightWholeSceneShadow && !FReadOnlyCVARCache::EnablePointLightShadows(ShaderPlatform) : false;
@@ -4766,10 +4762,11 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 		// Mobile-specific warnings
 		const bool bShowMobileLowQualityLightmapWarning = bMobile && !FReadOnlyCVARCache::EnableLowQualityLightmaps() && IsStaticLightingAllowed();
 		const bool bShowMobileDynamicCSMWarning = bMobile && DirectionalLightExtension.GetNumMobileStaticAndCSMLights() > 0 && !(FReadOnlyCVARCache::MobileEnableStaticAndCSMShadowReceivers() && FReadOnlyCVARCache::MobileAllowDistanceFieldShadows());
-		const bool bMobileMissingSkyMaterial = (bMobile && Scene->HasSkyAtmosphere() && (Views.Num() > 0 && !Views[0].bSceneHasSkyMaterial));
+		const bool bMobileMissingSkyMaterial = (bMobile && SkyAtmosphereExtension.HasSkyAtmosphere() && (Views.Num() > 0 && !Views[0].bSceneHasSkyMaterial));
 
 		const bool bSingleLayerWaterWarning = ShouldRenderSingleLayerWaterSkippedRenderEditorNotification(Views);
 
+		LightFunctionAtlas::FLightFunctionAtlas& LightFunctionAtlas = GetSceneExtensionRenderer<FLightFunctionAtlasSceneRenderer>().GetLightFunctionAtlas();
 		const bool bLightFunctionAtlasOutOfSlotWarning = LightFunctionAtlas.IsLightFunctionAtlasEnabled() ? LightFunctionAtlas.IsOutOfSlots() : false;
 
 		bool bShowWaitingSkylight = false;
@@ -4781,7 +4778,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 			bShowWaitingSkylight = SkyLight->bCubemapSkyLightWaitingForCubeMapTexture || SkyLight->bCaptureSkyLightWaitingForShaders || SkyLight->bCaptureSkyLightWaitingForMeshesOrTextures;
 		}
 
-		if (SkyLight && SkyLight->bRealTimeCaptureEnabled && SkyLight->CaptureCubeMapResolution >= 512 && Scene->HasVolumetricCloud())
+		if (SkyLight && SkyLight->bRealTimeCaptureEnabled && SkyLight->CaptureCubeMapResolution >= 512 && Scene->GetExtension<FVolumetricCloudSceneExtension>().HasVolumetricCloud())
 		{
 			static const auto* CVarSkyCloudCubeFacePerFrame = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice.SkyCloudCubeFacePerFrame"));
 			static const auto* CVarDisableExpenssiveCaptureMessage = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SkyLight.RealTimeReflectionCapture.DisableExpenssiveCaptureMessage"));
@@ -4848,7 +4845,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						bSingleLayerWaterWarning, bLightFunctionAtlasOutOfSlotWarning, bShowNoSkyAtmosphereComponentWarning, bFxDebugDraw, FXInterface,
 						bShowLocalExposureDisabledWarning, bNaniteEnabledButNoAtomics, bNaniteEnabledButDisabledInProject, bNaniteDisabledButNoFallbackMeshes, bRealTimeSkyCaptureButNothingToCapture, bShowWaitingSkylight,
 						bShowAmbientCubemapMipGenSettingsWarning, bLocalFogVolumeInSceneButProjectDisabled, bAmbientLightingVolumeInSceneButProjectDisabled, bLumenHasWarnings, bLumenPTHasWarnings, bMegaLightsHasWarning, bEyeAdaptationHasWarning,
-						bStereoView, bPrimaryStereoView, bIsInstancedStereo, bIsMobileMultiViewEnabled, bContactShadowIntensityCvarUsed, bExpenssiveSkyLightRealTimeCaptureWithCloud]
+						bStereoView, bPrimaryStereoView, bIsInstancedStereo, bIsMobileMultiViewEnabled, bContactShadowIntensityCvarUsed, bExpenssiveSkyLightRealTimeCaptureWithCloud, &LightFunctionAtlas]
 						(FCanvas& Canvas)
 					{
 						// so it can get the screen size

@@ -6,7 +6,9 @@
 #include "LightSceneProxy.h"
 #include "RenderGraphFwd.h"
 #include "ShaderParameterMacros.h"
+#include "SceneExtensions.h"
 
+class FSceneRenderer;
 class FViewFamilyInfo;
 class FViewInfo;
 class FScene;
@@ -140,11 +142,11 @@ struct FLightFunctionAtlas
 
 	void ClearEmptySceneFrame(FViewInfo* View = nullptr, uint32 ViewIndex = 0, FLightFunctionAtlasSceneData* LightFunctionAtlasSceneData = nullptr);
 
-	void BeginSceneFrame(const FViewFamilyInfo& ViewFamily, TArray<FViewInfo>& Views, FLightFunctionAtlasSceneData& LightFunctionAtlasSceneData, bool bShouldRenderVolumetricFog);
+	void BeginSceneFrame(const FViewFamilyInfo& ViewFamily, TArrayView<FViewInfo> Views, FLightFunctionAtlasSceneData& LightFunctionAtlasSceneData, bool bShouldRenderVolumetricFog);
 
 	void UpdateRegisterLightSceneInfo(FLightSceneInfo* LightSceneInfo);
 
-	void UpdateLightFunctionAtlas(const TArray<FViewInfo>& Views);
+	void UpdateLightFunctionAtlas(TConstArrayView<FViewInfo> Views);
 
 	void RenderLightFunctionAtlas(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& Views);
 
@@ -163,7 +165,7 @@ struct FLightFunctionAtlas
 
 private:
 
-	void AllocateAtlasSlots(const TArray<FViewInfo>& Views);
+	void AllocateAtlasSlots(TConstArrayView<FViewInfo> Views);
 
 	void AllocateTexture2DAtlas(FRDGBuilder& GraphBuilder);
 
@@ -219,8 +221,6 @@ private:
 
 
 bool IsEnabled(const FViewInfo& InView, ELightFunctionAtlasSystem In);
-bool IsEnabled(const FScene& InScene, ELightFunctionAtlasSystem In);
-void OnRenderBegin(FLightFunctionAtlas& In, FScene& InScene, TArray<FViewInfo>& Views, const FViewFamilyInfo& ViewFamily);
 
 
 TRDGUniformBufferRef<FLightFunctionAtlasGlobalParameters> BindGlobalParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View);
@@ -228,3 +228,39 @@ FLightFunctionAtlasGlobalParameters* GetGlobalParametersStruct(FRDGBuilder& Grap
 
 
 } // namespace LightFunctionAtlas
+
+/** The light function atlas has no scene data; the extension creates one atlas per scene renderer. */
+class FLightFunctionAtlasSceneExtension final : public ISceneExtension
+{
+	DECLARE_SCENE_EXTENSION(RENDERER_API, FLightFunctionAtlasSceneExtension);
+
+public:
+	using ISceneExtension::ISceneExtension;
+
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+};
+
+/** Owns the light function atlas of the scene renderer it is attached to. */
+class FLightFunctionAtlasSceneRenderer final : public ISceneExtensionRenderer
+{
+	DECLARE_SCENE_EXTENSION_RENDERER(FLightFunctionAtlasSceneRenderer, FLightFunctionAtlasSceneExtension);
+
+public:
+	FLightFunctionAtlasSceneRenderer(FSceneRendererBase& InSceneRenderer, bool bInRendersLighting);
+
+	/** Begins the atlas frame and points every view at the atlas data. Lighting, and so the atlas, is skipped for ERendererOutput::DepthPrepassOnly. */
+	virtual void PreVisibilityTasks(FRDGBuilder& GraphBuilder) override;
+
+	/** Register all lights with the light function atlas and updates it. */
+	void UpdateLightFunctionAtlasTaskFunction();
+
+	LightFunctionAtlas::FLightFunctionAtlas& GetLightFunctionAtlas() { return LightFunctionAtlas; }
+	const LightFunctionAtlas::FLightFunctionAtlas& GetLightFunctionAtlas() const { return LightFunctionAtlas; }
+
+private:
+	/** False for ERendererOutput::DepthPrepassOnly, which skips lighting and so the atlas. */
+	const bool bRendersLighting;
+	LightFunctionAtlas::FLightFunctionAtlas LightFunctionAtlas;
+	/** Per-frame atlas state the views point at (FLightFunctionAtlasViewData). */
+	LightFunctionAtlas::FLightFunctionAtlasSceneData LightFunctionAtlasSceneData;
+};

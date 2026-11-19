@@ -510,12 +510,6 @@ public:
 	/** Typed view of SkyIrradianceEnvironmentMap for View.SkyIrradianceEnvironmentMap. */
 	TRefCountPtr<FRHIShaderResourceView> SkyIrradianceEnvironmentMapSRV;
 
-	/** The SkyView LUT used when rendering sky material sampling this lut into the realtime capture sky env map. It must be generated at the skylight position*/
-	TRefCountPtr<IPooledRenderTarget> RealTimeReflectionCaptureSkyAtmosphereViewLutTexture;
-
-	/** The Camera 360 AP is used when rendering sky material sampling this lut or volumetric clouds into the realtime capture sky env map. It must be generated at the skylight position*/
-	TRefCountPtr<IPooledRenderTarget> RealTimeReflectionCaptureCamera360APLutTexture;
-
 	/** If sky light bRealTimeCaptureEnabled is true, used to render the sky env map (sky, sky dome mesh or clouds). */
 	TRefCountPtr<IPooledRenderTarget> CapturedSkyRenderTarget;	// Needs to be a IPooledRenderTarget because it must be created before the View uniform buffer is created.
 
@@ -569,9 +563,6 @@ public:
 
 	/** Used to track the order that skylights were enabled in. */
 	TArray<FSkyLightSceneProxy*> SkyLightStack;
-
-	/** The light sources for atmospheric effects, if any. */
-	FLightSceneInfo* AtmosphereLights[NUM_ATMOSPHERE_LIGHTS];
 
 	TArray<FLightSceneInfo*, TInlineAllocator<4>> DirectionalLights;
 
@@ -640,23 +631,6 @@ public:
 	/** The exponential fog components in the scene. */
 	TArray<FExponentialHeightFogSceneInfo> ExponentialFogs;
 
-	/** The sky/atmosphere components of the scene. */
-private:
-	TSharedPtr<FSkyAtmosphereRenderSceneInfo> SkyAtmosphere;
-public:
-
-	/** A value representing the state of the SkyAtmosphere to know if we need to update some psecific LUTs */
-	uint32 CachedTransmittanceAndMultiScatteringLUTsVersion;
-
-	/** Used to track the order that skylights were enabled in. */
-	TArray<FSkyAtmosphereSceneProxy*> SkyAtmosphereStack;
-
-	/** The sky/atmosphere components of the scene. */
-	FVolumetricCloudRenderSceneInfo* VolumetricCloud;
-
-	/** Used to track the order that skylights were enabled in. */
-	TArray<FVolumetricCloudSceneProxy*> VolumetricCloudStack;
-
 	/** The attachment groups in the scene.  The map key is the attachment group's root primitive. */
 
 	/** Precomputed visibility data for the scene. */
@@ -684,8 +658,6 @@ public:
 
 	/** Store of shared uniform buffers for material parameter collections instanced in this scene. */
 	class FMaterialParameterCollectionBufferStore* ParameterCollections;
-
-	LightFunctionAtlas::FLightFunctionAtlasSceneData LightFunctionAtlasSceneData;
 
 	/** Collection of scene render extensions. */
 	FSceneExtensions SceneExtensions;
@@ -828,17 +800,8 @@ public:
 
 	virtual void AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy, bool bStaticLightingBuilt) override;
 	virtual void RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy) override;
-	virtual FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() override { return HasSkyAtmosphere() ? SkyAtmosphere.Get() : nullptr; }
-	virtual const FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() const override { return HasSkyAtmosphere() ? SkyAtmosphere.Get() : nullptr; }
-
-	inline uint32 GetCachedTransmittanceAndMultiScatteringLUTsVersion() const
-	{
-		return CachedTransmittanceAndMultiScatteringLUTsVersion;
-	}
-	inline void SetCachedTransmittanceAndMultiScatteringLUTsVersion(uint32 NewTransmittanceAndMultiScatteringLUTsVersion)
-	{
-		CachedTransmittanceAndMultiScatteringLUTsVersion = NewTransmittanceAndMultiScatteringLUTsVersion;
-	}
+	virtual FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() override;
+	virtual const FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() const override;
 
 	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() override;
 	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() override;
@@ -850,8 +813,8 @@ public:
 
 	virtual void AddVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy) override;
 	virtual void RemoveVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy) override;
-	virtual FVolumetricCloudRenderSceneInfo* GetVolumetricCloudSceneInfo() override { return VolumetricCloud; }
-	virtual const FVolumetricCloudRenderSceneInfo* GetVolumetricCloudSceneInfo() const override { return VolumetricCloud; }
+	virtual FVolumetricCloudRenderSceneInfo* GetVolumetricCloudSceneInfo() override;
+	virtual const FVolumetricCloudRenderSceneInfo* GetVolumetricCloudSceneInfo() const override;
 
 	virtual void AddWindSource(UWindDirectionalSourceComponent* WindComponent) override;
 	virtual void RemoveWindSource(UWindDirectionalSourceComponent* WindComponent) override;
@@ -885,27 +848,6 @@ public:
 	virtual void UpdateCustomPrimitiveData(FPrimitiveSceneDesc* Primitive, const FCustomPrimitiveData& CustomPrimitiveData) override;
 
 	virtual void UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive) override;
-
-	bool HasSkyAtmosphere() const
-	{
-		return (SkyAtmosphere != nullptr && SkyAtmosphereStack.Num() > 0);
-	}
-	bool HasVolumetricCloud() const
-	{
-		return (VolumetricCloud != nullptr);
-	}
-
-	bool IsSecondAtmosphereLightEnabled()
-	{
-		// If the second light is not null then we enable the second light.
-		// We do not do any light1 to light0 remapping if light0 is null.
-		return AtmosphereLights[1] != nullptr;
-	}
-
-	RENDERER_API bool IsSecondAtmosphereLightEnabledForCloud();
-
-	// Reset all the light to default state "not being affected by atmosphere". Should only be called from render side.
-	void ResetAtmosphereLightsProperties();
 
 	/**
 	 * Retrieves the lights interacting with the passed in primitive and adds them to the out array.
@@ -1300,9 +1242,6 @@ private:
 	 * @param	InOffset	Delta to shift scene by
 	 */
 	void ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, const FVector& InOffset);
-
-	void ProcessAtmosphereLightRemoval_RenderThread(FLightSceneInfo* LightSceneInfo);
-	void ProcessAtmosphereLightAddition_RenderThread(FLightSceneInfo* LightSceneInfo);
 
 private:
 	template <typename UpdatePayloadType>

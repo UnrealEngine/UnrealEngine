@@ -553,7 +553,6 @@ const TCHAR* GetDepthPassReason(bool bDitheredLODTransitionsUseStencil, EShaderP
 
 FDeferredShadingSceneRenderer::FDeferredShadingSceneRenderer(const FViewFamilyRenderInputs& Inputs)
 	: FSceneRenderer(Inputs)
-	, bAreLightsInLightGrid(false)
 {
 	// When activating the view modes from the command line, automatically enable the RayTracingDebug show flag for convenience.
 	if (!Inputs.bHitTesting && ViewFamily.bIsMainViewFamily && GetRayTracingVisualizationData().HasOverrides())
@@ -1759,6 +1758,13 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	const auto NaniteMaterials = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>();
 	FPhysicsFieldSceneExtension& PhysicsFieldExtension = Scene->GetExtension<FPhysicsFieldSceneExtension>();
 	FOITSceneExtension& OITExtension = Scene->GetExtension<FOITSceneExtension>();
+	FSkyAtmosphereSceneRenderer& SkyRenderer = GetSceneExtensionRenderer<FSkyAtmosphereSceneRenderer>();
+	FLightGridSceneRenderer& LightGridRenderer = GetSceneExtensionRenderer<FLightGridSceneRenderer>();
+	FVolumetricCloudSceneRenderer& CloudRenderer = GetSceneExtensionRenderer<FVolumetricCloudSceneRenderer>();
+	FDistanceFieldSceneRenderer& DistanceFieldRenderer = GetSceneExtensionRenderer<FDistanceFieldSceneRenderer>();
+	FCapsuleShadowSceneExtensionRenderer& CapsuleShadowRenderer = GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>();
+	// Null when the platform does not support heterogeneous volumes; ShouldRenderHeterogeneousVolumes() is false there.
+	FHeterogeneousVolumesSceneRenderer* HeterogeneousVolumesRenderer = GetSceneExtensionRendererPtr<FHeterogeneousVolumesSceneRenderer>();
 
 #if !UE_BUILD_SHIPPING
 	RenderCaptureInterface::FScopedCapture RenderCapture(GCaptureNextDeferredShadingRendererFrame-- == 0, GraphBuilder, TEXT("DeferredShadingSceneRenderer"));
@@ -1835,15 +1841,16 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		GSystemTextures.InitializeTextures(GraphBuilder.RHICmdList, FeatureLevel);
 	}
 
+	FLightFunctionAtlasSceneRenderer& LightFunctionAtlasRenderer = GetSceneExtensionRenderer<FLightFunctionAtlasSceneRenderer>();
 	UE::Tasks::FTask UpdateLightFunctionAtlasTask;
-	if (LightFunctionAtlas.IsLightFunctionAtlasEnabled())
+	if (LightFunctionAtlasRenderer.GetLightFunctionAtlas().IsLightFunctionAtlasEnabled())
 	{
 		auto Params = Scene->LightSceneData.MakeParameters()
 			.Read(Scene->LightSceneData.LightSceneInfoCompact);
 
-		UpdateLightFunctionAtlasTask = SceneData::AddProcessingTask(Params, [this]()
+		UpdateLightFunctionAtlasTask = SceneData::AddProcessingTask(Params, [&LightFunctionAtlasRenderer]()
 		{
-			UpdateLightFunctionAtlasTaskFunction();
+			LightFunctionAtlasRenderer.UpdateLightFunctionAtlasTaskFunction();
 		});
 	}
 
@@ -2140,7 +2147,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	if (FSceneCullingRenderer* SceneCullingRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>())
 	{
-		SceneCullingRenderer->DebugRender(GraphBuilder, Views);
+		SceneCullingRenderer->DebugRender(GraphBuilder);
 	}
 
 	//SceneCullingInfo.SceneUniformBuffer = GetSceneUniforms().GetBuffer(GraphBuilder);
@@ -2317,13 +2324,12 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	const bool bShouldRenderSkyAtmosphere = ShouldRenderSkyAtmosphere(Scene, ViewFamily.EngineShowFlags);
 	const ESkyAtmospherePassLocation SkyAtmospherePassLocation = GetSkyAtmospherePassLocation();
-	FSkyAtmospherePendingRDGResources SkyAtmospherePendingRDGResources;
 	if (SkyAtmospherePassLocation == ESkyAtmospherePassLocation::BeforePrePass && bShouldRenderSkyAtmosphere)
 	{
 		// Generate the Sky/Atmosphere look up tables overlaping the pre-pass
 		// Pass DynamicShadowsTaskData pointer in case that task needs to be waited before accessing VisibleLightInfo.ShadowsToProject
 		// (i.e FilterDynamicShadows runs on a parallel task and writes ShadowsToProject concurrently)
-		RenderSkyAtmosphereLookUpTables(GraphBuilder, /* out */ SkyAtmospherePendingRDGResources, InitViewTaskDatas.DynamicShadows);
+		SkyRenderer.RenderSkyAtmosphereLookUpTables(GraphBuilder, VisibleLightInfos, VirtualShadowMapArray, InitViewTaskDatas.DynamicShadows);
 	}
 
 	RenderWaterInfoTexture(GraphBuilder, *this, Scene);
@@ -2708,10 +2714,18 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			if (!ViewFamily.EngineShowFlags.PathTracing)
 			{
-				ComputeLightGridOutput = PrepareForwardLightData(GraphBuilder, true, *SortedLightSet);
+				TBitArray<SceneRenderingBitArrayAllocator> BuildWorldLightGridViews;
+				BuildWorldLightGridViews.Reserve(Views.Num());
+				for (const FViewInfo& View : Views)
+				{
+					BuildWorldLightGridViews.Add(ShouldBuildWorldLightGrid(View));
+				}
+
+				const bool bCullLightsToGrid = true;
+				ComputeLightGridOutput = LightGridRenderer.PrepareForwardLightData(GraphBuilder, bCullLightsToGrid, *SortedLightSet, VisibleLightInfos, BuildWorldLightGridViews);
 
 				// Store this flag if lights are injected in the grids, check with 'AreLightsInLightGrid()'
-				bAreLightsInLightGrid = true;
+				LightGridRenderer.SetLightsInLightGrid();
 			}
 			else
 			{
@@ -2723,12 +2737,12 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			CSV_CUSTOM_STAT(LightCount, Unbatched, float(SortedLightSet->SortedLights.Num()) - float(SortedLightSet->UnbatchedLightStart), ECsvCustomStatOp::Set);
 		}
 
-		LightFunctionAtlas.RenderLightFunctionAtlas(GraphBuilder, Views);
+		LightFunctionAtlasRenderer.GetLightFunctionAtlas().RenderLightFunctionAtlas(GraphBuilder, Views);
 
 		ComputeMegaLightsLightPowerDelta(GraphBuilder);
 
 		// Run before RenderSkyAtmosphereLookUpTables for cloud shadows to be valid.
-		InitVolumetricCloudsForViews(GraphBuilder, bShouldRenderVolumetricCloudBase, InstanceCullingManager);
+		CloudRenderer.InitVolumetricCloudsForViews(GraphBuilder, bShouldRenderVolumetricCloudBase, InstanceCullingManager);
 
 		BeginAsyncDistanceFieldShadowProjections(GraphBuilder, SceneTextures, InitViewTaskDatas.DynamicShadows);
 
@@ -2753,13 +2767,13 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		if (SkyAtmospherePassLocation == ESkyAtmospherePassLocation::BeforeBasePass && bShouldRenderSkyAtmosphere)
 		{
 			// Generate the Sky/Atmosphere look up tables
-			RenderSkyAtmosphereLookUpTables(GraphBuilder, /* out */ SkyAtmospherePendingRDGResources);
+			SkyRenderer.RenderSkyAtmosphereLookUpTables(GraphBuilder, VisibleLightInfos, VirtualShadowMapArray);
 
-			SkyAtmospherePendingRDGResources.CommitToSceneAndViewUniformBuffers(GraphBuilder, /* out */ ExternalAccessQueue);
+			SkyRenderer.CommitLookUpTables(GraphBuilder, /* out */ ExternalAccessQueue);
 		}
 		else if (SkyAtmospherePassLocation == ESkyAtmospherePassLocation::BeforePrePass && bShouldRenderSkyAtmosphere)
 		{
-			SkyAtmospherePendingRDGResources.CommitToSceneAndViewUniformBuffers(GraphBuilder, /* out */ ExternalAccessQueue);
+			SkyRenderer.CommitLookUpTables(GraphBuilder, /* out */ ExternalAccessQueue);
 		}
 
 		// Capture the SkyLight using the SkyAtmosphere and VolumetricCloud component if available.
@@ -2870,7 +2884,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		
 		if (IsForwardShadingEnabled(ShaderPlatform))
 		{
-			GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>().RenderIndirectCapsuleShadows(GraphBuilder, SceneTextures);
+			CapsuleShadowRenderer.RenderIndirectCapsuleShadows(GraphBuilder, SceneTextures);
 		}
 
 		FTranslucencyLightingVolumeTextures TranslucencyLightingVolumeTextures;
@@ -3070,7 +3084,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		if (ShouldRenderHeterogeneousVolumes(Scene) && !bHasRayTracedOverlay)
 		{
-			RenderHeterogeneousVolumeShadows(GraphBuilder, SceneTextures);
+			HeterogeneousVolumesRenderer->RenderHeterogeneousVolumeShadows(GraphBuilder, SceneTextures, VisibleLightInfos, VirtualShadowMapArray);
 		}
 
 		TArray<EDiffuseIndirectMethod, TInlineAllocator<1>> ViewDiffuseIndirectMethods;
@@ -3192,7 +3206,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 				bool bSkipVolumetricRenderTarget = false;
 				bool bSkipPerPixelTracing = true;
-				RenderVolumetricCloud(GraphBuilder, SceneTextures, bSkipVolumetricRenderTarget, bSkipPerPixelTracing,
+				CloudRenderer.RenderVolumetricCloud(GraphBuilder, SceneTextures, VisibleLightInfos, VirtualShadowMapArray, bSkipVolumetricRenderTarget, bSkipPerPixelTracing,
 					SceneTextures.DitheredHalfResDepth, QuarterResolutionDepthMinMaxTexture, true, InstanceCullingManager);
 			}
 
@@ -3361,7 +3375,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}
 		}
 
-		TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
 		TArray<FSubsurfaceTiles> PrebuiltSSSTiles;
 
 		if (bRenderDeferredLighting)
@@ -3388,10 +3401,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			MarkUsedTranslucencyVolumeVoxels();
 
 			// These modulate the scenecolor output from the basepass, which is assumed to be indirect lighting
-			GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>().RenderIndirectCapsuleShadows(GraphBuilder, SceneTextures);
+			CapsuleShadowRenderer.RenderIndirectCapsuleShadows(GraphBuilder, SceneTextures);
 
 			// These modulate the scene color output from the base pass, which is assumed to be indirect lighting
-			RenderDFAOAsIndirectShadowing(GraphBuilder, SceneTextures, DynamicBentNormalAOTextures);
+			DistanceFieldRenderer.RenderDFAOAsIndirectShadowing(GraphBuilder, SceneTextures, AnyViewHasGIMethodSupportingDFAO());
 
 			// Clear the translucent lighting volumes before we accumulate
 			if (!ShouldClearTranslucencyLightingVolumeInAsyncCompute())
@@ -3480,7 +3493,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				AsyncLumenIndirectLightingOutputs);
 
 			// Render diffuse sky lighting and reflections that only operate on opaque pixels
-			RenderDeferredReflectionsAndSkyLighting(GraphBuilder, SceneTextures, LumenFrameTemporaries, DynamicBentNormalAOTextures);
+			RenderDeferredReflectionsAndSkyLighting(GraphBuilder, SceneTextures, LumenFrameTemporaries);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			// Renders debug visualizations for global illumination plugins
@@ -3650,7 +3663,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		if (ShouldRenderHeterogeneousVolumes(Scene) && !bHasRayTracedOverlay)
 		{
-			RenderHeterogeneousVolumes(GraphBuilder, SceneTextures);
+			HeterogeneousVolumesRenderer->RenderHeterogeneousVolumes(GraphBuilder, SceneTextures, VisibleLightInfos, VirtualShadowMapArray);
 		}
 
 		GraphBuilder.FlushSetupQueue();
@@ -3667,7 +3680,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				// Generate the volumetric cloud render target
 				bool bSkipVolumetricRenderTarget = false;
 				bool bSkipPerPixelTracing = true;
-				RenderVolumetricCloud(GraphBuilder, SceneTextures, bSkipVolumetricRenderTarget, bSkipPerPixelTracing,
+				CloudRenderer.RenderVolumetricCloud(GraphBuilder, SceneTextures, VisibleLightInfos, VirtualShadowMapArray, bSkipVolumetricRenderTarget, bSkipPerPixelTracing,
 					SceneTextures.DitheredHalfResDepth, QuarterResolutionDepthMinMaxTexture, false, InstanceCullingManager);
 			}
 			// Reconstruct the volumetric cloud render target to be ready to compose it over the scene
@@ -3766,7 +3779,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			if (!bHasRayTracedOverlay && bShouldRenderSkyAtmosphere && !bRenderSkyAtmosphereInFogSeparateComposition && !IsForwardShadingEnabled(ShaderPlatform) && ViewFamily.EngineShowFlags.DeferredAtmospherePass)
 			{
 				SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_RenderSkyAtmosphere);
-				RenderSkyAtmosphere(GraphBuilder, SceneTextures);
+				SkyRenderer.RenderSkyAtmosphere(GraphBuilder, SceneTextures, VisibleLightInfos, VirtualShadowMapArray);
 			}
 
 			if (!bHasRayTracedOverlay && bShouldRenderFog)
@@ -3833,7 +3846,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			{
 				bool bSkipVolumetricRenderTarget = true;
 				bool bSkipPerPixelTracing = false;
-				RenderVolumetricCloud(GraphBuilder, SceneTextures, bSkipVolumetricRenderTarget, bSkipPerPixelTracing,
+				CloudRenderer.RenderVolumetricCloud(GraphBuilder, SceneTextures, VisibleLightInfos, VirtualShadowMapArray, bSkipVolumetricRenderTarget, bSkipPerPixelTracing,
 					SceneTextures.DitheredHalfResDepth, QuarterResolutionDepthMinMaxTexture, false, InstanceCullingManager);
 			}
 
@@ -3940,7 +3953,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		if (!bHasRayTracedOverlay && ShouldRenderHeterogeneousVolumes(Scene) &&
 			(GetHeterogeneousVolumesComposition() == EHeterogeneousVolumesCompositionType::BeforeTranslucent))
 		{
-			CompositeHeterogeneousVolumes(GraphBuilder, SceneTextures);
+			HeterogeneousVolumesRenderer->CompositeHeterogeneousVolumes(GraphBuilder, SceneTextures);
 		}
 
 		for (FSceneViewExtensionRef& ViewExtension : ViewFamily.ViewExtensions)
@@ -4194,15 +4207,15 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		if (!bHasRayTracedOverlay && ShouldRenderHeterogeneousVolumes(Scene) &&
 			(GetHeterogeneousVolumesComposition() == EHeterogeneousVolumesCompositionType::AfterTranslucent))
 		{
-			CompositeHeterogeneousVolumes(GraphBuilder, SceneTextures);
+			HeterogeneousVolumesRenderer->CompositeHeterogeneousVolumes(GraphBuilder, SceneTextures);
 		}
 
 		if (bShouldVisualizeVolumetricCloud && !bHasRayTracedOverlay)
 		{
-			RenderVolumetricCloud(GraphBuilder, SceneTextures, false, true, SceneTextures.DitheredHalfResDepth, QuarterResolutionDepthMinMaxTexture, false, InstanceCullingManager);
+			CloudRenderer.RenderVolumetricCloud(GraphBuilder, SceneTextures, VisibleLightInfos, VirtualShadowMapArray, false, true, SceneTextures.DitheredHalfResDepth, QuarterResolutionDepthMinMaxTexture, false, InstanceCullingManager);
 			ReconstructVolumetricRenderTarget(GraphBuilder, Views, SceneTextures.Depth.Resolve, SceneTextures.DitheredHalfResDepth, false);
 			ComposeVolumetricRenderTargetOverSceneForVisualization(GraphBuilder, Views, SceneTextures.Color.Target, SceneTextures);
-			RenderVolumetricCloud(GraphBuilder, SceneTextures, true, false, SceneTextures.DitheredHalfResDepth, QuarterResolutionDepthMinMaxTexture, false, InstanceCullingManager);
+			CloudRenderer.RenderVolumetricCloud(GraphBuilder, SceneTextures, VisibleLightInfos, VirtualShadowMapArray, true, false, SceneTextures.DitheredHalfResDepth, QuarterResolutionDepthMinMaxTexture, false, InstanceCullingManager);
 		}
 
 		if (!bHasRayTracedOverlay)
@@ -4389,7 +4402,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	QueueSceneTextureExtractions(GraphBuilder, SceneTextures);
 
 	HairStrands::PostRender(*Scene);
-	HeterogeneousVolumes::PostRender(*Scene, Views);
 
 #if RHI_RAYTRACING
 	Nanite::GRayTracingManager.PostRender(GraphBuilder);

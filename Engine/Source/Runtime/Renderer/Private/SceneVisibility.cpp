@@ -6454,7 +6454,7 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 	// Initialise Sky/View resources before the view global uniform buffer is built.
 	if (ShouldRenderSkyAtmosphere(Scene, ViewFamily.EngineShowFlags))
 	{
-		InitSkyAtmosphereForViews(RHICmdList, GraphBuilder);
+		GetSceneExtensionRenderer<FSkyAtmosphereSceneRenderer>().InitSkyAtmosphereForViews(RHICmdList, GraphBuilder);
 	}
 
 	{

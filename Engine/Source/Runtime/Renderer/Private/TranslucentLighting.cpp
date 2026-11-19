@@ -3105,7 +3105,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyLightingVolume(FRDGBuilder
 
 	// Shadowed and light function lights
 	{
-		FTranslucentLightInjectionCollector Collector(GraphBuilder, Views, bAreLightsInLightGrid);
+		FTranslucentLightInjectionCollector Collector(GraphBuilder, Views, GetSceneExtensionRenderer<FLightGridSceneRenderer>().AreLightsInLightGrid());
 
 		// Collect all the light injection data
 		for (int32 LightIndex = SimpleLightsEnd; LightIndex < SortedLights.Num(); LightIndex++)

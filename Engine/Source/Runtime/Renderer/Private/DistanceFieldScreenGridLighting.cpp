@@ -300,8 +300,9 @@ void PostProcessBentNormalAOScreenGrid(
 		Parameters);
 }
 
-void FSceneRenderer::RenderDistanceFieldAOScreenGrid(
+void RenderDistanceFieldAOScreenGrid(
 	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
 	const FSceneTextures& SceneTextures,
 	const FViewInfo& View,
 	const FDistanceFieldCulledObjectBufferParameters& CulledObjectBufferParameters,

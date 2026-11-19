@@ -80,6 +80,22 @@ ISceneExtensionUpdater* FDistanceFieldSceneExtension::CreateUpdater()
 	return new FDistanceFieldSceneExtensionUpdater(*this);
 }
 
+ISceneExtensionRenderer* FDistanceFieldSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
+{
+	// Deferred and mobile scene renderers render distance field AO; the bare base renderer has no views.
+	if (!InSceneRenderer.AsSceneRenderer())
+	{
+		return nullptr;
+	}
+	return new FDistanceFieldSceneRenderer(InSceneRenderer);
+}
+
+FDistanceFieldSceneRenderer::FDistanceFieldSceneRenderer(FSceneRendererBase& InSceneRenderer)
+	: ISceneExtensionRenderer(InSceneRenderer)
+{
+	AOEndpointOffered.Init(false, Views.Num());
+}
+
 void FDistanceFieldSceneExtension::InitExtension(FScene& InScene)
 {
 	// The realloc pass in PostSceneUpdate compares against previous allocation values to skip payload-only changes.

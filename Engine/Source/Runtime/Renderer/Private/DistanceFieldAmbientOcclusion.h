@@ -118,3 +118,16 @@ extern void BuildTileObjectLists(FRDGBuilder& GraphBuilder,
 	FRDGTextureRef DistanceFieldNormal,
 	const FDistanceFieldAOParameters& Parameters);
 extern FIntPoint GetTileListGroupSizeForView(const FViewInfo& View);
+
+/** Render Ambient Occlusion using mesh distance fields on a screen based grid. */
+void RenderDistanceFieldAOScreenGrid(
+	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
+	const FSceneTextures& SceneTextures,
+	const FViewInfo& View,
+	const FDistanceFieldCulledObjectBufferParameters& CulledObjectBufferParameters,
+	FRDGBufferRef ObjectTilesIndirectArguments,
+	const FTileIntersectionParameters& TileIntersectionParameters,
+	const FDistanceFieldAOParameters& Parameters,
+	FRDGTextureRef DistanceFieldNormal,
+	FRDGTextureRef& OutDynamicBentNormalAO);

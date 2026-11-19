@@ -23,6 +23,7 @@
 #include "RenderCore.h"
 #include "UnrealEngine.h"
 #include "RenderTargetPool.h"
+#include "CapsuleShadowRendering.h"
 
 /** 
  * Primitive bounds size will be rounded up to the next value of Pow(BoundSizeRoundUpBase, N) and N is an integer. 
@@ -493,6 +494,8 @@ void FIndirectLightingCache::UpdateCachePrimitivesInternal(FScene* Scene, FScene
 		}
 		else
 		{
+			const FCapsuleShadowSceneExtensionRenderer& CapsuleShadowRenderer = Renderer.GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>();
+
 			for (int32 ViewIndex = 0; ViewIndex < Renderer.Views.Num(); ViewIndex++)
 			{
 				FViewInfo& View = Renderer.Views[ViewIndex];
@@ -506,7 +509,7 @@ void FIndirectLightingCache::UpdateCachePrimitivesInternal(FScene* Scene, FScene
 				}
 
 				// Any visible primitives with an indirect shadow need their ILC updated, since that determines the indirect shadow direction
-				for (SceneData::FPrimitiveId IndirectShadowScenePrimitiveId : View.IndirectShadowPrimitives)
+				for (SceneData::FPrimitiveId IndirectShadowScenePrimitiveId : CapsuleShadowRenderer.GetIndirectShadowPrimitives(ViewIndex))
 				{
 					if (!View.PrimitiveVisibilityMap[IndirectShadowScenePrimitiveId])
 					{

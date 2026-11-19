@@ -82,6 +82,7 @@ VolumetricFog.cpp
 #include "ShaderParameterUtils.h"
 #include "ShadowRendering.h"
 #include "ShowFlags.h"
+#include "SkyAtmosphereRendering.h"
 #include "Stats/Stats.h"
 #include "SystemTextures.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
@@ -1511,6 +1512,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 	const int32 HistoryMissSupersampleCount = GetVolumetricFogHistoryMissSupersampleCount();
 	const FDistanceFieldSceneExtension& DistanceFieldExtension = Scene->GetExtension<FDistanceFieldSceneExtension>();
 	const FDirectionalLightSceneExtension& DirectionalLightExtension = Scene->GetExtension<FDirectionalLightSceneExtension>();
+	const FSkyAtmosphereSceneExtension& SkyAtmosphereExtension = Scene->GetExtension<FSkyAtmosphereSceneExtension>();
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderer::ComputeVolumetricFog);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_VolumetricFog);
@@ -1621,7 +1623,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			IntegrationData.FrameJitterOffsetValues[FrameOffsetIndex] = VolumetricFogTemporalRandom(JitterFrameIndex - FrameOffsetIndex);
 		}
 
-		const bool bUseLightFunctionAtlasEnabledAndSupported = LightFunctionAtlas::IsEnabled(*Scene, ELightFunctionAtlasSystem::VolumetricFog);
+		const bool bUseLightFunctionAtlasEnabledAndSupported = LightFunctionAtlas::IsEnabled(View, ELightFunctionAtlasSystem::VolumetricFog);
 
 		const bool bUseTemporalReprojection =
 			GVolumetricFogTemporalReprojection
@@ -1669,8 +1671,10 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 		FLightSceneProxy* AtmosphereLightProxy = nullptr;
 		if(View.ForwardLightingResources.SelectedForwardDirectionalLightProxy)
 		{
-			FLightSceneProxy* AtmosphereLight0Proxy = Scene->AtmosphereLights[0] ? Scene->AtmosphereLights[0]->Proxy : nullptr;
-			FLightSceneProxy* AtmosphereLight1Proxy = Scene->AtmosphereLights[1] ? Scene->AtmosphereLights[1]->Proxy : nullptr;
+			FLightSceneInfo* AtmosphereLight0 = SkyAtmosphereExtension.GetAtmosphereLight(0);
+			FLightSceneInfo* AtmosphereLight1 = SkyAtmosphereExtension.GetAtmosphereLight(1);
+			FLightSceneProxy* AtmosphereLight0Proxy = AtmosphereLight0 ? AtmosphereLight0->Proxy : nullptr;
+			FLightSceneProxy* AtmosphereLight1Proxy = AtmosphereLight1 ? AtmosphereLight1->Proxy : nullptr;
 			FVolumetricCloudRenderSceneInfo* CloudInfo = Scene->GetVolumetricCloudSceneInfo();
 			const bool VolumetricCloudShadowMap0Valid = View.VolumetricCloudShadowRenderTarget[0] != nullptr;
 			const bool VolumetricCloudShadowMap1Valid = View.VolumetricCloudShadowRenderTarget[1] != nullptr;

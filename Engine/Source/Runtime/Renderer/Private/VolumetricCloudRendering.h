@@ -10,17 +10,23 @@
 #include "EngineDefines.h"
 #include "RendererInterface.h"
 #include "RenderResource.h"
+#include "SceneExtensions.h"
+#include "ScenePrivateBase.h"
 #include "VolumeLighting.h"
 
 
 class FScene;
+class FSceneRenderer;
 class FViewInfo;
 class FLightSceneInfo;
 class UVolumetricCloudComponent;
 class FVolumetricCloudSceneProxy;
 class FLightSceneProxy;
+class FInstanceCullingManager;
+class FVirtualShadowMapArray;
 
 struct FEngineShowFlags;
+struct FMinimalSceneTextures;
 
 
 
@@ -103,6 +109,36 @@ private:
 
 	FVolumetricCloudCommonShaderParameters VolumetricCloudCommonShaderParameters;
 	TUniformBufferRef<FVolumetricCloudCommonGlobalShaderParameters> VolumetricCloudCommonShaderParametersUB;
+};
+
+/** The volumetric cloud state of a scene: the cloud components and the render info of the active one. */
+class FVolumetricCloudSceneExtension final : public ISceneExtension
+{
+	DECLARE_SCENE_EXTENSION(RENDERER_API, FVolumetricCloudSceneExtension);
+
+public:
+	using ISceneExtension::ISceneExtension;
+
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+
+	/** Game thread: the proxy is added to / removed from the cloud stack on the render thread. */
+	void AddVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy);
+	void RemoveVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy);
+
+	FVolumetricCloudRenderSceneInfo* GetVolumetricCloudSceneInfo() { return VolumetricCloud; }
+	const FVolumetricCloudRenderSceneInfo* GetVolumetricCloudSceneInfo() const { return VolumetricCloud; }
+
+	bool HasVolumetricCloud() const
+	{
+		return (VolumetricCloud != nullptr);
+	}
+
+private:
+	/** The sky/atmosphere components of the scene. */
+	FVolumetricCloudRenderSceneInfo* VolumetricCloud = nullptr;
+
+	/** Used to track the order that skylights were enabled in. */
+	TArray<FVolumetricCloudSceneProxy*> VolumetricCloudStack;
 };
 
 
@@ -200,4 +236,31 @@ struct FCloudShadowAOData
 
 void GetCloudShadowAOData(const FVolumetricCloudRenderSceneInfo* CloudInfo, const FViewInfo& View, FRDGBuilder& GraphBuilder, FCloudShadowAOData& OutData);
 
+/** Renders the volumetric cloud of the scene for the scene renderer it is attached to. */
+class FVolumetricCloudSceneRenderer final : public ISceneExtensionRenderer
+{
+	DECLARE_SCENE_EXTENSION_RENDERER(FVolumetricCloudSceneRenderer, FVolumetricCloudSceneExtension);
+
+public:
+	explicit FVolumetricCloudSceneRenderer(FSceneRendererBase& InSceneRenderer);
+
+	/** Initialise volumetric cloud resources.*/
+	void InitVolumetricCloudsForViews(FRDGBuilder& GraphBuilder, bool bShouldRenderVolumetricCloud, FInstanceCullingManager& InstanceCullingManager);
+
+	/** Render volumetric cloud. */
+	bool RenderVolumetricCloud(
+		FRDGBuilder& GraphBuilder,
+		const FMinimalSceneTextures& SceneTextures,
+		const FVisibleLightInfoArray& VisibleLightInfos,
+		const FVirtualShadowMapArray& VirtualShadowMapArray,
+		bool bSkipVolumetricRenderTarget,
+		bool bSkipPerPixelTracing,
+		FRDGTextureRef HalfResolutionDepthCheckerboardMinMaxTexture,
+		FRDGTextureRef QuarterResolutionDepthMinMaxTexture,
+		bool bAsyncCompute,
+		FInstanceCullingManager& InstanceCullingManager);
+
+	/** Common function to render a cloud layer using shared LUT resources. */
+	void RenderVolumetricCloudsInternal(FRDGBuilder& GraphBuilder, FCloudRenderContext& CloudRC, const FVirtualShadowMapArray& VirtualShadowMapArray, FInstanceCullingManager& InstanceCullingManager, const FIntRect& CloudViewportRect);
+};
 

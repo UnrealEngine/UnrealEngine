@@ -12,11 +12,13 @@
 #include "Rendering/SkyAtmosphereCommonData.h"
 #include "RenderGraphResources.h"
 #include "SceneView.h"
+#include "SceneExtensions.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSkyAtmosphereRendering, Log, All)
 
 class FScene;
+class FSceneRenderer;
 class FViewInfo;
 class FViewFamilyInfo;
 class FLightSceneInfo;
@@ -24,6 +26,7 @@ class FVisibleLightInfo;
 class USkyAtmosphereComponent;
 class FSkyAtmosphereSceneProxy;
 class FProjectedShadowInfo;
+class FSceneTextureShaderParameters;
 
 class FSkyAtmosphereInternalCommonParameters;
 class FVolumeShadowingShaderParametersGlobal0;
@@ -31,6 +34,8 @@ class FVolumeShadowingShaderParametersGlobal1;
 
 struct FScreenPassTexture;
 struct FEngineShowFlags;
+struct FMinimalSceneTextures;
+struct FDynamicShadowsTaskData;
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
@@ -200,32 +205,122 @@ private:
 	FRHIShaderResourceView* DistantSkyLightLutBufferSRV = nullptr;
 };
 
-/** Pending RDG resource to commit after the pre-pass / nanite rasterization so that RenderSkyAtmosphereLookUpTables() can overlap them on async compute. */
-class FSkyAtmospherePendingRDGResources
+/** The sky atmosphere state of a scene: the atmosphere components, their render info, the atmosphere lights and the real time capture LUTs. */
+class FSkyAtmosphereSceneExtension final : public ISceneExtension
 {
+	DECLARE_SCENE_EXTENSION(RENDERER_API, FSkyAtmosphereSceneExtension);
+
 public:
-	// Sky env map capture uses the view UB, which contains the LUTs computed above. We need to transition them to readable now.
-	void CommitToSceneAndViewUniformBuffers(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue) const;
+	using ISceneExtension::ISceneExtension;
+
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+
+	/** Game thread: the proxy is added to / removed from the atmosphere stack on the render thread. */
+	void AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy, bool bStaticLightingBuilt);
+	void RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy);
+
+	bool HasSkyAtmosphere() const
+	{
+		return (SkyAtmosphere != nullptr && SkyAtmosphereStack.Num() > 0);
+	}
+
+	FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() { return HasSkyAtmosphere() ? SkyAtmosphere.Get() : nullptr; }
+	const FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() const { return HasSkyAtmosphere() ? SkyAtmosphere.Get() : nullptr; }
+
+	inline uint32 GetCachedTransmittanceAndMultiScatteringLUTsVersion() const
+	{
+		return CachedTransmittanceAndMultiScatteringLUTsVersion;
+	}
+	inline void SetCachedTransmittanceAndMultiScatteringLUTsVersion(uint32 NewTransmittanceAndMultiScatteringLUTsVersion)
+	{
+		CachedTransmittanceAndMultiScatteringLUTsVersion = NewTransmittanceAndMultiScatteringLUTsVersion;
+	}
+
+	/** The light source for atmospheric effects with the given index (< NUM_ATMOSPHERE_LIGHTS), or null. */
+	FLightSceneInfo* GetAtmosphereLight(int32 Index) const { return AtmosphereLights[Index]; }
+
+	bool IsSecondAtmosphereLightEnabled() const
+	{
+		// If the second light is not null then we enable the second light.
+		// We do not do any light1 to light0 remapping if light0 is null.
+		return AtmosphereLights[1] != nullptr;
+	}
+
+	bool IsSecondAtmosphereLightEnabledForCloud() const;
+
+	// Reset all the light to default state "not being affected by atmosphere". Should only be called from render side.
+	void ResetAtmosphereLightsProperties();
+
+	bool HasAtmosphereLightRequiringLightingBuild() const;
+
+	void ProcessAtmosphereLightRemoval_RenderThread(FLightSceneInfo* LightSceneInfo);
+	void ProcessAtmosphereLightAddition_RenderThread(FLightSceneInfo* LightSceneInfo);
+
+	/** Shifts the sky atmosphere proxies for a world origin change. */
+	void ApplyWorldOffset(const FVector& InOffset);
+
+	/** The SkyView LUT used when rendering sky material sampling this lut into the realtime capture sky env map. It must be generated at the skylight position*/
+	TRefCountPtr<IPooledRenderTarget> RealTimeReflectionCaptureSkyAtmosphereViewLutTexture;
+
+	/** The Camera 360 AP is used when rendering sky material sampling this lut or volumetric clouds into the realtime capture sky env map. It must be generated at the skylight position*/
+	TRefCountPtr<IPooledRenderTarget> RealTimeReflectionCaptureCamera360APLutTexture;
 
 private:
-	struct FViewRDGResources
+	/** The light sources for atmospheric effects, if any. */
+	FLightSceneInfo* AtmosphereLights[NUM_ATMOSPHERE_LIGHTS] = {};
+
+	/** The sky/atmosphere components of the scene. */
+	TSharedPtr<FSkyAtmosphereRenderSceneInfo> SkyAtmosphere;
+
+	/** A value representing the state of the SkyAtmosphere to know if we need to update some psecific LUTs */
+	uint32 CachedTransmittanceAndMultiScatteringLUTsVersion = 0;
+
+	/** Used to track the order that skylights were enabled in. */
+	TArray<FSkyAtmosphereSceneProxy*> SkyAtmosphereStack;
+};
+
+/** Renders the sky atmosphere of the scene for the scene renderer it is attached to. */
+class FSkyAtmosphereSceneRenderer final : public ISceneExtensionRenderer
+{
+	DECLARE_SCENE_EXTENSION_RENDERER(FSkyAtmosphereSceneRenderer, FSkyAtmosphereSceneExtension);
+
+public:
+	explicit FSkyAtmosphereSceneRenderer(FSceneRendererBase& InSceneRenderer);
+
+	/** Initialise sky atmosphere resources.*/
+	void InitSkyAtmosphereForViews(FRHICommandListImmediate& RHICmdList, FRDGBuilder& GraphBuilder);
+
+	/** Render the sky atmosphere look up tables needed for this frame. CommitLookUpTables publishes them later so that this can overlap the pre-pass / nanite rasterization on async compute. */
+	void RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, const FVisibleLightInfoArray& VisibleLightInfos, const FVirtualShadowMapArray& VirtualShadowMapArray, FDynamicShadowsTaskData* FilterDynamicShadowTaskData = nullptr);
+
+	/** Sky env map capture uses the view UB, which contains the LUTs computed by RenderSkyAtmosphereLookUpTables. We need to transition them to readable now. */
+	void CommitLookUpTables(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue);
+
+	/** Render the sky atmosphere over the scene.*/
+	void RenderSkyAtmosphere(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FVisibleLightInfoArray& VisibleLightInfos, const FVirtualShadowMapArray& VirtualShadowMapArray);
+
+private:
+	struct FPendingRDGResources
 	{
-		FRDGTextureRef SkyAtmosphereViewLutTexture = nullptr;
-		FRDGTextureRef SkyAtmosphereCameraAerialPerspectiveVolume = nullptr;
-		FRDGTextureRef SkyAtmosphereCameraAerialPerspectiveVolumeMieOnly = nullptr;
-		FRDGTextureRef SkyAtmosphereCameraAerialPerspectiveVolumeRayOnly = nullptr;
+		struct FViewRDGResources
+		{
+			FRDGTextureRef SkyAtmosphereViewLutTexture = nullptr;
+			FRDGTextureRef SkyAtmosphereCameraAerialPerspectiveVolume = nullptr;
+			FRDGTextureRef SkyAtmosphereCameraAerialPerspectiveVolumeMieOnly = nullptr;
+			FRDGTextureRef SkyAtmosphereCameraAerialPerspectiveVolumeRayOnly = nullptr;
+		};
+
+		TArray<FViewRDGResources, TInlineAllocator<4>> ViewResources;
+
+		FRDGBufferRef DistantSkyLightLutBuffer = nullptr;
+		FRDGTextureRef RealTimeReflectionCaptureSkyAtmosphereViewLutTexture = nullptr;
+		FRDGTextureRef RealTimeReflectionCaptureCamera360APLutTexture = nullptr;
+
+		FRDGTextureRef TransmittanceLut = nullptr;
 	};
 
-	FSceneRenderer* SceneRenderer = nullptr;
-	TArray<FViewRDGResources, TInlineAllocator<4>> ViewResources;
-
-	FRDGBufferRef DistantSkyLightLutBuffer = nullptr;
-	FRDGTextureRef RealTimeReflectionCaptureSkyAtmosphereViewLutTexture = nullptr;
-	FRDGTextureRef RealTimeReflectionCaptureCamera360APLutTexture = nullptr;
-
-	FRDGTextureRef TransmittanceLut = nullptr;
-
-	friend class FSceneRenderer;
+	/** Written by RenderSkyAtmosphereLookUpTables, published by CommitLookUpTables. */
+	FPendingRDGResources PendingRDGResources;
 };
 
 enum class ESkyAtmospherePassLocation : uint32
@@ -276,4 +371,22 @@ void GetSkyAtmosphereLightsUniformBuffers(
 	const bool bShouldSampleOpaqueShadow,
 	const EUniformBufferUsage UniformBufferUsage);
 
+namespace UE::SkyAtmosphere
+{
+
+/** Common function to render a sky using shared LUT resources from any view point (if not using the SkyView and AerialPerspective textures). */
+void RenderSkyAtmosphereInternal(
+	FRDGBuilder& GraphBuilder,
+	const FSceneTextureShaderParameters& SceneTextures,
+	FSkyAtmosphereRenderContext& SkyRenderContext,
+	FScene* Scene,
+	const FVirtualShadowMapArray& VirtualShadowMapArray);
+
+/** We should render on screen notification only if any of the scene contains a mesh using a sky material.*/
+bool ShouldRenderSkyAtmosphereEditorNotifications(TArrayView<FViewInfo> Views);
+
+/** Render notification to artist when a sky material is used but it might comtains the camera (and then the sky/background would look black).*/
+void RenderSkyAtmosphereEditorNotifications(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, FRDGTextureRef SceneColorTexture);
+
+} // namespace UE::SkyAtmosphere
 

@@ -28,6 +28,9 @@ class FReflectionCaptureProxyBase;
 class FReflectionCaptureShaderData;
 class FScene;
 class FSceneRenderer;
+class FSceneTextureParameters;
+class FSceneViewFamily;
+class FViewInfo;
 class UAmbientLightingVolumeComponent;
 class UPlanarReflectionComponent;
 class UReflectionCaptureComponent;
@@ -510,6 +513,17 @@ public:
 
 	/** The planar reflection the forward shading passes sample, or null. */
 	const FPlanarReflectionSceneProxy* GetForwardPassGlobalPlanarReflection() const;
+
+	/** Whether the deferred renderer composites planar reflections in View. Views past GMaxPlanarReflectionViews in ViewFamily fall back to other reflection methods. */
+	bool HasDeferredPlanarReflections(const FSceneViewFamily& ViewFamily, const FViewInfo& View) const;
+
+	/** Composites the planar reflections visible in View over ReflectionsOutput, creating it when null. */
+	void RenderDeferredPlanarReflections(
+		FRDGBuilder& GraphBuilder,
+		const FSceneViewFamily& ViewFamily,
+		const FSceneTextureParameters& SceneTextures,
+		const FViewInfo& View,
+		FRDGTextureRef& ReflectionsOutput) const;
 
 	/** Republishes the transform-derived data that the capture registry and the reflection uniform buffer cache. */
 	void RefreshReflectionCaptureBounds(FReflectionCaptureProxyBase* Proxy, const FMatrix& Transform, FRHICommandListBase& RHICmdList);

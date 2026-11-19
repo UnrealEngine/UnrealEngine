@@ -554,6 +554,21 @@ ISceneExtensionUpdater* FLightGridSceneExtension::CreateUpdater()
 	return new FLightGridSceneExtensionUpdater(*this);
 }
 
+ISceneExtensionRenderer* FLightGridSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
+{
+	// Deferred and mobile scene renderers build the light grid; the bare base renderer has no views.
+	if (!InSceneRenderer.AsSceneRenderer())
+	{
+		return nullptr;
+	}
+	return new FLightGridSceneRenderer(InSceneRenderer);
+}
+
+FLightGridSceneRenderer::FLightGridSceneRenderer(FSceneRendererBase& InSceneRenderer)
+	: ISceneExtensionRenderer(InSceneRenderer)
+{
+}
+
 FLightGridSceneExtension::FViewData* FLightGridSceneExtension::GetViewData(const FViewInfo& View)
 {
 	if (View.PersistentViewId.IsValid())
@@ -1566,8 +1581,11 @@ static float MakeCascadeEndDepthsMonotonic(FVector4f& EndDepths, int32 NumSlots,
 	return LastValid;
 }
 
-FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet, FComputeLightGridArray<FForwardLightUniformParameters*>& PerViewForwardLightUniformParameters, FComputeLightGridArray<FForwardDirectionalLightShadowMapParameters*>& PerViewForwardDirLightShadowParameters)
+FComputeLightGridOutput FLightGridSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet, const FVisibleLightInfoArray& VisibleLightInfos, const TBitArray<SceneRenderingBitArrayAllocator>& BuildWorldLightGridViews, FComputeLightGridArray<FForwardLightUniformParameters*>& PerViewForwardLightUniformParameters, FComputeLightGridArray<FForwardDirectionalLightShadowMapParameters*>& PerViewForwardDirLightShadowParameters)
 {
+	const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
+	const EShaderPlatform ShaderPlatform = Scene.GetShaderPlatform();
+
 	FComputeLightGridOutput Result = {};
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_ComputeLightGrid);
@@ -1586,7 +1604,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 	const float GlobalRayEndBias = FMath::Max(CVarShadowRayEndBias.GetValueOnRenderThread(), 0.0f);
 
-	FLightGridSceneExtension& LightGridExtension = Scene->GetExtension<FLightGridSceneExtension>();
+	FLightGridSceneExtension& LightGridExtension = Scene.GetExtension<FLightGridSceneExtension>();
 
 	const TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& SortedLightsToUpload = SortedLightSet.GetSortedLightsToUpload();
 
@@ -1652,7 +1670,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		bool bHasTexturedLights = false;
 		uint8 LightGridLightingChannelAndMask = 0xFF;
 
-		const bool bBuildWorldLightGrid = ShouldBuildWorldLightGrid(View);
+		const bool bBuildWorldLightGrid = BuildWorldLightGridViews.IsValidIndex(ViewIndex) && BuildWorldLightGridViews[ViewIndex];
 		const FMatrix WorldToTranslatedWorld = FTranslationMatrix(View.ViewMatrices.GetPreViewTranslation());
 
 		const float Exposure = View.GetLastEyeAdaptationExposure();
@@ -1663,7 +1681,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			{
 				// when using stable light indices, indexing in ForwardLightBuffer is done using LightSceneInfo->Id
 				// so need to allocate max light ID entries
-				const int32 MaxLightId = Scene->GPUScene.GetMaxLightId();
+				const int32 MaxLightId = Scene.GPUScene.GetMaxLightId();
 				ForwardLightData.AddUninitialized(FMath::Max(1, MaxLightId));
 
 				if (bNeedsLightNames)
@@ -1819,15 +1837,15 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						SortedLightInfo.SortKey.Fields.bStochasticLighting,
 						!SortedLightInfo.SortKey.Fields.bClusteredDeferredNotSupported);
 
-					const bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows && VisibleLightInfos.IsValidIndex(LightSceneInfo->Id);
+					const bool bDynamicShadows = ViewFamily->EngineShowFlags.DynamicShadows && VisibleLightInfos.IsValidIndex(LightSceneInfo->Id);
 					const int32 VirtualShadowMapId = bDynamicShadows ? VisibleLightInfos[LightSceneInfo->Id].GetVirtualShadowMapId( &View ) : INDEX_NONE;
 					int32 IndexInBuffer = INDEX_NONE;
 
 					// Add light to ForwardLightData
-					if ((SortedLightInfo.SortKey.Fields.LightType == LightType_Point && ViewFamily.EngineShowFlags.PointLights)
-						|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Spot && ViewFamily.EngineShowFlags.SpotLights)
-						|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Rect && ViewFamily.EngineShowFlags.RectLights)
-						|| (GLightBufferMode != (int32)ELightBufferMode::VisibleLocalLights && SortedLightInfo.SortKey.Fields.LightType == LightType_Directional && ViewFamily.EngineShowFlags.DirectionalLights))
+					if ((SortedLightInfo.SortKey.Fields.LightType == LightType_Point && ViewFamily->EngineShowFlags.PointLights)
+						|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Spot && ViewFamily->EngineShowFlags.SpotLights)
+						|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Rect && ViewFamily->EngineShowFlags.RectLights)
+						|| (GLightBufferMode != (int32)ELightBufferMode::VisibleLocalLights && SortedLightInfo.SortKey.Fields.LightType == LightType_Directional && ViewFamily->EngineShowFlags.DirectionalLights))
 					{
 						IndexInBuffer = GLightBufferMode == (int32)ELightBufferMode::VisibleLightsStableIndices ? LightSceneInfo->Id.GetIndex() : ForwardLightData.AddUninitialized(1);
 						FForwardLightData& LightData = ForwardLightData[IndexInBuffer];
@@ -1876,7 +1894,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						LightParameters.Color *= LightParameters.GetLightExposureScale(Exposure);
 
 						float VolumetricScatteringIntensity = LightProxy->GetVolumetricScatteringIntensity();
-						if (LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(View, LightSceneInfo, VisibleLightInfos[LightSceneInfo->Id], *Scene))
+						if (LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(View, LightSceneInfo, VisibleLightInfos[LightSceneInfo->Id], Scene))
 						{
 							// Disable this lights forward shading volumetric scattering contribution
 							VolumetricScatteringIntensity = 0;
@@ -1924,9 +1942,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					}
 
 					if (bVisibleInView
-						&& ((SortedLightInfo.SortKey.Fields.LightType == LightType_Point && ViewFamily.EngineShowFlags.PointLights)
-							|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Spot && ViewFamily.EngineShowFlags.SpotLights)
-							|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Rect && ViewFamily.EngineShowFlags.RectLights)))
+						&& ((SortedLightInfo.SortKey.Fields.LightType == LightType_Point && ViewFamily->EngineShowFlags.PointLights)
+							|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Spot && ViewFamily->EngineShowFlags.SpotLights)
+							|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Rect && ViewFamily->EngineShowFlags.RectLights)))
 					{
 						const int32 LocalLightIndex = ViewSpaceCullingData.Num();
 
@@ -1955,7 +1973,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						bHasTexturedLights |= LightProxy->HasSourceTexture();
 						LightGridLightingChannelAndMask &= LightProxy->GetLightingChannelMask();
 					}
-					else if (bVisibleInView && SortedLightInfo.SortKey.Fields.LightType == LightType_Directional && ViewFamily.EngineShowFlags.DirectionalLights)
+					else if (bVisibleInView && SortedLightInfo.SortKey.Fields.LightType == LightType_Directional && ViewFamily->EngineShowFlags.DirectionalLights)
 					{
 						// The selected forward directional light is also used for volumetric lighting using ForwardLightUniformParameters UB.
 						// Also some people noticed that depending on the order a two directional lights are made visible in a level, the selected light for volumetric fog lighting will be different.
@@ -2058,12 +2076,12 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 									// Skip split dynamic-only passes: only the static pass carries the atlas mapping the forward path should sample.
 									if (ShadowInfo->IsWholeSceneDirectionalShadow() && !ShadowInfo->HasVirtualShadowMap() && ShadowInfo->bAllocated && !ShadowInfo->CascadeSettings.bFarShadowCascade && CascadeIndex >= 0 && CascadeIndex < GMaxForwardShadowCascades && !ShadowInfo->bIsDynamicOnly)
 									{
-										const FMatrix WorldToShadow = ShadowInfo->GetWorldToShadowMatrixForCurrentView(DirLightShadowParameters->DirectionalLightShadowmapMinMax[CascadeIndex], Scene);
+										const FMatrix WorldToShadow = ShadowInfo->GetWorldToShadowMatrixForCurrentView(DirLightShadowParameters->DirectionalLightShadowmapMinMax[CascadeIndex], &Scene);
 										const FMatrix44f TranslatedWorldToShadow = FMatrix44f(TranslatedWorldToWorld * WorldToShadow);
 
 										PopulatedCascadeMask |= (1u << CascadeIndex);
 										DirLightShadowParameters->DirectionalLightTranslatedWorldToShadowMatrix[CascadeIndex] = TranslatedWorldToShadow;
-										DirLightShadowParameters->CascadeEndDepths[CascadeIndex] = ShadowInfo->GetSplitFarForCurrentView(Scene, View);
+										DirLightShadowParameters->CascadeEndDepths[CascadeIndex] = ShadowInfo->GetSplitFarForCurrentView(&Scene, View);
 
 										// Lowest cascade index, not iteration order, since compaction puts that one in slot 0. <= to match the last-wins matrix writes above.
 										if (Slot0Shadow == nullptr || CascadeIndex <= Slot0Shadow->CascadeSettings.ShadowSplitIndex)
@@ -2077,7 +2095,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 										const int32 FarIdx = CascadeIndex - FarShadowSplitIndexBase;
 										if (FarIdx >= 0 && FarIdx < GMaxForwardFarShadowCascades)
 										{
-											DirLightShadowParameters->FarShadowEndDepths[FarIdx] = ShadowInfo->GetSplitFarForCurrentView(Scene, View);
+											DirLightShadowParameters->FarShadowEndDepths[FarIdx] = ShadowInfo->GetSplitFarForCurrentView(&Scene, View);
 											PopulatedFarCascadeMask |= (1u << FarIdx);
 										}
 									}
@@ -2237,7 +2255,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		ForwardLightUniformParameters->MaxCulledLightsPerCell = GLightLinkedListCulling ? NumVisibleLocalLights : GMaxCulledLightsPerCell;
 		ForwardLightUniformParameters->LightGridPixelSizeShift = FMath::FloorLog2(GLightGridPixelSize);
 		ForwardLightUniformParameters->DirectionalStochasticLightingSupportedStartIndex = DirectionalStochasticLightingSupportedStart;
-		ForwardLightUniformParameters->DirectLightingShowFlag = (ViewFamily.EngineShowFlags.Lighting && ViewFamily.EngineShowFlags.DirectLighting) ? 1 : 0;
+		ForwardLightUniformParameters->DirectLightingShowFlag = (ViewFamily->EngineShowFlags.Lighting && ViewFamily->EngineShowFlags.DirectLighting) ? 1 : 0;
 
 		// Clamp far plane to something reasonable
 		const float KilometersToCentimeters = 100000.0f;
@@ -2327,13 +2345,13 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 		const int32 MaxNumCells = MaxLightGridSizeXY.X * MaxLightGridSizeXY.Y * GLightGridSizeZ * NumCulledGridPrimitiveTypes;
 
-		uint32 LightGridCullMarginXY = MegaLights::IsEnabled(ViewFamily) ? MegaLights::GetSampleMargin() : 0;
+		uint32 LightGridCullMarginXY = MegaLights::IsEnabled(*ViewFamily) ? MegaLights::GetSampleMargin() : 0;
 		uint32 LightGridCullMarginZ = 0;
 		FVector3f LightGridCullMarginZParams = FVector3f::ZeroVector;
 		uint32 LightGridCullMaxZ = 0;
-		if (ShouldRenderVolumetricFog())
+		if (ShouldRenderVolumetricFog(&Scene, *ViewFamily))
 		{
-			uint32 MarginInVolumetricFogGridCells = 1 + (MegaLights::IsEnabled(ViewFamily) && MegaLights::UseVolume() ? MegaLights::GetSampleMargin() : 0);
+			uint32 MarginInVolumetricFogGridCells = 1 + (MegaLights::IsEnabled(*ViewFamily) && MegaLights::UseVolume() ? MegaLights::GetSampleMargin() : 0);
 			LightGridCullMarginXY = MarginInVolumetricFogGridCells * GetVolumetricFogGridPixelSize();
 			LightGridCullMarginZ = MarginInVolumetricFogGridCells;
 
@@ -2449,7 +2467,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 #if WITH_EDITOR
 	if (bMultipleDirLightsConflictForForwardShading)
 	{
-		OnGetOnScreenMessages.AddLambda([](FScreenMessageWriter& ScreenMessageWriter)->void
+		GetSceneRenderer().OnGetOnScreenMessages.AddLambda([](FScreenMessageWriter& ScreenMessageWriter)->void
 		{
 			static const FText Message = NSLOCTEXT("Renderer", "MultipleDirLightsConflictForForwardShading", "Multiple directional lights are competing to be the single one used for forward shading, translucent, water or volumetric fog. Please adjust their ForwardShadingPriority.\nAs a fallback, the main directional light will be selected based on overall brightness.");
 			ScreenMessageWriter.DrawLine(Message, 10, FColor::Orange);
@@ -2460,8 +2478,10 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 	return Result;
 }
 
-FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet)
+FComputeLightGridOutput FLightGridSceneRenderer::PrepareForwardLightData(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet, const FVisibleLightInfoArray& VisibleLightInfos, const TBitArray<SceneRenderingBitArrayAllocator>& BuildWorldLightGridViews)
 {
+	const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
+
 	SCOPED_NAMED_EVENT(PrepareForwardLightData, FColor::Emerald);
 
 	FComputeLightGridArray<FForwardLightUniformParameters*> PerViewForwardLightUniformParameters;
@@ -2484,21 +2504,21 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 
 	UE::Tasks::FTask PrerequisiteTask; // TODO: should match prerequisite of FGPUScene::UpdateGPULights(...), currently is null
 
-	const int32 MaxLightId = Scene->GPUScene.GetMaxLightId();
+	const int32 MaxLightId = Scene.GPUScene.GetMaxLightId();
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		const FViewInfo& View = Views[ViewIndex];
 
 		const float Exposure = View.GetLastEyeAdaptationExposure();
-		const bool bIncludeOffscreenLights = ShouldBuildWorldLightGrid(View);
+		const bool bIncludeOffscreenLights = BuildWorldLightGridViews.IsValidIndex(ViewIndex) && BuildWorldLightGridViews[ViewIndex];
 
 		FRDGUploadData<FLightViewData> LightViewData(GraphBuilder, FMath::Max(1, MaxLightId));
 
-		auto Parameters = Scene->LightSceneData.MakeParameters()
-			.Read(Scene->LightSceneData.LightSceneInfoCompact);
+		auto Parameters = Scene.LightSceneData.MakeParameters()
+			.Read(Scene.LightSceneData.LightSceneInfoCompact);
 		SceneData::AddSetupTask(GraphBuilder, Parameters, { .Prerequisites = { PrerequisiteTask} },
-			[this, &View, &SortedLightSet, LightViewData, LightShaderParameterFlags, Exposure, bIncludeOffscreenLights]
+			[this, &VisibleLightInfos, &View, &SortedLightSet, LightViewData, LightShaderParameterFlags, Exposure, bIncludeOffscreenLights]
 			{
 				SCOPED_NAMED_EVENT(PrepareLightViewData, FColor::Green);
 
@@ -2527,7 +2547,7 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 						continue;
 					}
 
-					if (!ensureMsgf(Scene->LightSceneData.IsValidIndex(SceneLightId), TEXT("Visible light is missing from GPU Scene.")))
+					if (!ensureMsgf(Scene.LightSceneData.IsValidIndex(SceneLightId), TEXT("Visible light is missing from GPU Scene.")))
 					{
 						continue;
 					}
@@ -2547,13 +2567,13 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 						const float LightFade = GetLightFadeFactor(View, LightProxy);
 
 						float VolumetricScatteringIntensity = LightProxy->GetVolumetricScatteringIntensity();
-						if (LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(View, LightSceneInfo, VisibleLightInfos[SceneLightId], *Scene))
+						if (LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(View, LightSceneInfo, VisibleLightInfos[SceneLightId], Scene))
 						{
 							// Disable this lights forward shading volumetric scattering contribution
 							VolumetricScatteringIntensity = 0;
 						}
 
-						const int32 VirtualShadowMapId = ViewFamily.EngineShowFlags.DynamicShadows ? VisibleLightInfos[SceneLightId].GetVirtualShadowMapId(&View) : INDEX_NONE;
+						const int32 VirtualShadowMapId = ViewFamily->EngineShowFlags.DynamicShadows ? VisibleLightInfos[SceneLightId].GetVirtualShadowMapId(&View) : INDEX_NONE;
 
 						CurrentLightViewData.TranslatedWorldPosition = FVector3f(LightParameters.WorldPosition + View.ViewMatrices.GetPreViewTranslation());
 						CurrentLightViewData.Color = FVector3f(LightParameters.Color) * LightFade * LightParameters.GetLightExposureScale(Exposure);
@@ -2586,7 +2606,7 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 		ForwardLightUniformParameters->LightViewData = GraphBuilder.CreateSRV(LightViewDataBuffer);
 	}
 
-	FComputeLightGridOutput Result = ComputeLightGrid(GraphBuilder, bCullLightsToGrid, SortedLightSet, PerViewForwardLightUniformParameters, PerViewForwardDirLightShadowParameters);
+	FComputeLightGridOutput Result = ComputeLightGrid(GraphBuilder, bCullLightsToGrid, SortedLightSet, VisibleLightInfos, BuildWorldLightGridViews, PerViewForwardLightUniformParameters, PerViewForwardDirLightShadowParameters);
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{

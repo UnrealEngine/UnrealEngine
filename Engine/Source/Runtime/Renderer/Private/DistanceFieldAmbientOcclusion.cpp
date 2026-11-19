@@ -675,7 +675,7 @@ void AllocateTileIntersectionBuffers(
 	OutParameters.TileListGroupSize = TileListGroupSize;
 }
 
-void ListDistanceFieldLightingMemory(const FScene* Scene, FSceneRenderer& SceneRenderer)
+void ListDistanceFieldLightingMemory(const FScene* Scene)
 {
 #if !NO_LOGGING
 	UE_LOGF(LogRenderer, Log, "Shared GPU memory (excluding render targets)");
@@ -884,21 +884,37 @@ bool FDistanceFieldSceneExtension::ShouldRenderDistanceFieldLighting(TConstArray
 	return bSupportsDistanceFieldAO && NumObjectsInBuffer;
 }
 
-void FDeferredShadingSceneRenderer::RenderDFAOAsIndirectShadowing(
-	FRDGBuilder& GraphBuilder,
-	const FSceneTextures& SceneTextures,
-	TArray<FRDGTextureRef>& DynamicBentNormalAOTextures)
+void FDistanceFieldSceneRenderer::InitMobileDistanceFieldAO(bool bAnyViewHasGIMethodSupportingDFAO)
 {
-	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
-	if (GDistanceFieldAOApplyToStaticIndirect && ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags, AnyViewHasGIMethodSupportingDFAO()) && DistanceFieldSceneData.ShouldRenderDistanceFieldLighting(Views))
+	bEnableMobileDistanceFieldAO =
+		Scene.SkyLight && Scene.SkyLight->bCastShadows
+		&& ShouldRenderDeferredDynamicSkyLight(&Scene, *ViewFamily)
+		&& bAnyViewHasGIMethodSupportingDFAO
+		&& (Views[0].GlobalDistanceFieldInfo.Clipmaps.Num() > 0)
+		&& !GDistanceFieldAOApplyToStaticIndirect
+		&& ShouldRenderDistanceFieldAO(Views, ViewFamily->EngineShowFlags, bAnyViewHasGIMethodSupportingDFAO)
+		&& Scene.GetExtension<FDistanceFieldSceneExtension>().ShouldRenderDistanceFieldLighting(Views)
+		&& ViewFamily->EngineShowFlags.AmbientOcclusion
+		&& (!Views[0].bIsReflectionCapture || Views[0].IsRuntimeReflectionCapture());
+}
+
+void FDistanceFieldSceneRenderer::RenderDFAOAsIndirectShadowing(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, bool bAnyViewHasGIMethodSupportingDFAO)
+{
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene.GetExtension<FDistanceFieldSceneExtension>();
+	if (GDistanceFieldAOApplyToStaticIndirect && ShouldRenderDistanceFieldAO(Views, ViewFamily->EngineShowFlags, bAnyViewHasGIMethodSupportingDFAO) && DistanceFieldSceneData.ShouldRenderDistanceFieldLighting(Views))
 	{
 		// Use the skylight's max distance if there is one, to be consistent with DFAO shadowing on the skylight
-		const float OcclusionMaxDistance = Scene->SkyLight && !Scene->SkyLight->bWantsStaticShadowing ? Scene->SkyLight->OcclusionMaxDistance : DistanceFieldSceneData.GetDefaultMaxDistanceFieldOcclusionDistance();
+		const float OcclusionMaxDistance = Scene.SkyLight && !Scene.SkyLight->bWantsStaticShadowing ? Scene.SkyLight->OcclusionMaxDistance : DistanceFieldSceneData.GetDefaultMaxDistanceFieldOcclusionDistance();
 		RenderDistanceFieldLighting(GraphBuilder, SceneTextures, FDistanceFieldAOParameters(OcclusionMaxDistance), DynamicBentNormalAOTextures, true);
 	}
 }
 
-void FSceneRenderer::RenderDistanceFieldLighting(
+void FDistanceFieldSceneRenderer::RenderDynamicSkyLightBentNormalAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const FDistanceFieldAOParameters& Parameters)
+{
+	RenderDistanceFieldLighting(GraphBuilder, SceneTextures, Parameters, DynamicBentNormalAOTextures, false);
+}
+
+void FDistanceFieldSceneRenderer::RenderDistanceFieldLighting(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
 	const FDistanceFieldAOParameters& Parameters,
@@ -906,7 +922,8 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 	bool bModulateToSceneColor,
 	bool bModulateToScreenSpaceAO)
 {
-	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene.GetExtension<FDistanceFieldSceneExtension>();
+	FCapsuleShadowSceneExtensionRenderer& CapsuleShadowRenderer = GetSceneRenderer().GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>();
 	check(DistanceFieldSceneData.ShouldRenderDistanceFieldLighting(Views));
 
 	RDG_EVENT_SCOPE(GraphBuilder, "DistanceFieldLighting");
@@ -917,7 +934,7 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 	if (bListMemoryNextFrame)
 	{
 		bListMemoryNextFrame = false;
-		ListDistanceFieldLightingMemory(Scene, *this);
+		ListDistanceFieldLightingMemory(&Scene);
 	}
 
 	if (bListMeshDistanceFieldsMemoryNextFrame)
@@ -965,9 +982,9 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 				ObjectIndirectArguments,
 				CulledObjectBufferParameters);
 
-			CullObjectsToView(GraphBuilder, *Scene, View, Parameters, CulledObjectBufferParameters);
+			CullObjectsToView(GraphBuilder, Scene, View, Parameters, CulledObjectBufferParameters);
 
-			BuildTileObjectLists(GraphBuilder, *Scene, View, SceneTextures, ObjectIndirectArguments, CulledObjectBufferParameters, TileIntersectionParameters, DistanceFieldNormal, Parameters);
+			BuildTileObjectLists(GraphBuilder, Scene, View, SceneTextures, ObjectIndirectArguments, CulledObjectBufferParameters, TileIntersectionParameters, DistanceFieldNormal, Parameters);
 		}
 
 		// Render to a per-view BentNormal first because it also needs to be stored by the view history.
@@ -976,6 +993,7 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 
 		RenderDistanceFieldAOScreenGrid(
 			GraphBuilder,
+			&Scene,
 			SceneTextures,
 			View,
 			CulledObjectBufferParameters,
@@ -985,7 +1003,7 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 			DistanceFieldNormal,
 			PerViewBentNormal);
 
-		GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>().RenderCapsuleShadowsForMovableSkylight(GraphBuilder, View, PerViewBentNormal);
+		CapsuleShadowRenderer.RenderCapsuleShadowsForMovableSkylight(GraphBuilder, ViewIndex, PerViewBentNormal);
 
 		// Upsample to full resolution, write to output in case of scene color modulation (standard upsampling is done later together with sky lighting and reflection environment)
 		if (bModulateToSceneColor || bModulateToScreenSpaceAO)
@@ -993,7 +1011,12 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 			UpsampleBentNormalAO(GraphBuilder, View, SceneTextures, bModulateToScreenSpaceAO ? SceneTextures.ScreenSpaceAO: SceneTextures.Color.Target, PerViewBentNormal, bModulateToSceneColor, bModulateToScreenSpaceAO);
 		}
 
-		UE::Renderer::DistanceField::RespondToAOEndpointRequests(GraphBuilder, View, SceneTextures, PerViewBentNormal);
+		// The render's distance field lighting may run more than once; the first one offers the endpoint.
+		if (!AOEndpointOffered[ViewIndex])
+		{
+			AOEndpointOffered[ViewIndex] = true;
+			UE::Renderer::DistanceField::RespondToAOEndpointRequests(GraphBuilder, View, SceneTextures, PerViewBentNormal);
+		}
 
 		OutDynamicBentNormalAOTextures.Add(PerViewBentNormal);
 	}

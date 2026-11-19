@@ -68,7 +68,7 @@ public:
 
 	/**
 	 */
-	void DebugRender(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views);
+	void DebugRender(FRDGBuilder& GraphBuilder);
 
 	/**
 	 * Returns true if the system is enabled and there exists any primitives providing hierarchical instance culling data.

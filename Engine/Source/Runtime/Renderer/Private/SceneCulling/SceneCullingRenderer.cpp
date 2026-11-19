@@ -153,7 +153,7 @@ class FSceneCullingDebugRender_CS : public FGlobalShader
 IMPLEMENT_GLOBAL_SHADER(FSceneCullingDebugRender_CS, "/Engine/Private/SceneCulling/SceneCullingDebugRender.usf", "DebugRender", SF_Compute);
 
 
-void FSceneCullingRenderer::DebugRender(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views)
+void FSceneCullingRenderer::DebugRender(FRDGBuilder& GraphBuilder)
 {
 #if !UE_BUILD_SHIPPING
 	int32 MaxCellCount = SceneCulling.CellHeaders.Num();

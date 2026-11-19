@@ -97,14 +97,14 @@ void FFirstPersonSceneExtensionRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 		WorldSpaceRepresentationBounds = SafeBoundsUnion(WorldSpaceRepresentationBounds, PrimitiveBounds[ScenePrimitiveId].BoxSphereBounds);
 	}
 
-	TConstArrayView<FViewInfo*> Views = ViewDataManager.GetRegisteredPrimaryViews(); // This call is valid even if !ViewDataManager.IsEnabled()
-	const int32 NumViews = Views.Num();
+	TConstArrayView<FViewInfo*> PrimaryViews = ViewDataManager.GetRegisteredPrimaryViews(); // This call is valid even if !ViewDataManager.IsEnabled()
+	const int32 NumViews = PrimaryViews.Num();
 	ViewBoundsArray.Reset(NumViews);
 
 	// Init bounds info on the views.
 	for (int32 ViewIndex = 0; ViewIndex < NumViews; ++ViewIndex)
 	{
-		check(ViewIndex == Views[ViewIndex]->SceneRendererPrimaryViewId); // We rely on SceneRendererPrimaryViewId being an index into RegisteredPrimaryViews on the ViewDataManager
+		check(ViewIndex == PrimaryViews[ViewIndex]->SceneRendererPrimaryViewId); // We rely on SceneRendererPrimaryViewId being an index into RegisteredPrimaryViews on the ViewDataManager
 		FFirstPersonViewBounds& ViewBounds = ViewBoundsArray.AddDefaulted_GetRef();
 		ViewBounds.bHasFirstPersonPrimitives = false;
 		ViewBounds.FirstPersonBounds = FBoxSphereBounds(ForceInit);
@@ -120,7 +120,7 @@ void FFirstPersonSceneExtensionRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 
 		for (int32 ViewIndex = 0; ViewIndex < NumViews; ++ViewIndex)
 		{
-			const FViewInfo& View = *Views[ViewIndex];
+			const FViewInfo& View = *PrimaryViews[ViewIndex];
 			if (View.PrimitiveVisibilityMap[ScenePrimitiveId])
 			{
 				// Materials can lerp between first person and world space, so we compute the union of both bounds.

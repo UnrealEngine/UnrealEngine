@@ -740,7 +740,7 @@ class FPlanarReflectionPS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FPlanarReflectionPS, "/Engine/Private/PlanarReflectionShaders.usf", "PlanarReflectionPS", SF_Pixel);
 
-bool FDeferredShadingSceneRenderer::HasDeferredPlanarReflections(const FViewInfo& View) const
+bool FReflectionEnvironmentSceneExtension::HasDeferredPlanarReflections(const FSceneViewFamily& ViewFamily, const FViewInfo& View) const
 {
 	if (View.bIsPlanarReflection || View.bIsReflectionCapture)
 	{
@@ -760,7 +760,6 @@ bool FDeferredShadingSceneRenderer::HasDeferredPlanarReflections(const FViewInfo
 		}
 	}
 
-	TConstArrayView<FPlanarReflectionSceneProxy*> PlanarReflections = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetPlanarReflections();
 	bool bAnyVisiblePlanarReflections = false;
 
 	for (FPlanarReflectionSceneProxy* ReflectionSceneProxy : PlanarReflections)
@@ -777,9 +776,14 @@ bool FDeferredShadingSceneRenderer::HasDeferredPlanarReflections(const FViewInfo
 	return bComposePlanarReflections;
 }
 
-void FDeferredShadingSceneRenderer::RenderDeferredPlanarReflections(FRDGBuilder& GraphBuilder, const FSceneTextureParameters& SceneTextures, const FViewInfo& View, FRDGTextureRef& ReflectionsOutputTexture)
+void FReflectionEnvironmentSceneExtension::RenderDeferredPlanarReflections(
+	FRDGBuilder& GraphBuilder,
+	const FSceneViewFamily& ViewFamily,
+	const FSceneTextureParameters& SceneTextures,
+	const FViewInfo& View,
+	FRDGTextureRef& ReflectionsOutputTexture) const
 {
-	check(HasDeferredPlanarReflections(View));
+	check(HasDeferredPlanarReflections(ViewFamily, View));
 
 	// Allocate planar reflection texture
 	bool bClearReflectionsOutputTexture = false;
@@ -828,7 +832,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredPlanarReflections(FRDGBuilder&
 		GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 
-		for (FPlanarReflectionSceneProxy* ReflectionSceneProxy : Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetPlanarReflections())
+		for (FPlanarReflectionSceneProxy* ReflectionSceneProxy : PlanarReflections)
 		{
 			if (!View.GetCullingFrustum().IntersectBox(ReflectionSceneProxy->WorldBounds.GetCenter(), ReflectionSceneProxy->WorldBounds.GetExtent()))
 			{

@@ -31,6 +31,9 @@ struct FDistanceFieldAsyncUpdateParameters;
 class FDistanceFieldObjectBufferParameters;
 class FDistanceFieldAtlasParameters;
 class FRHIGPUBufferReadback;
+class FSceneRenderer;
+class FDistanceFieldAOParameters;
+struct FSceneTextures;
 class IAsyncReadFileHandle;
 class IAsyncReadRequest;
 
@@ -264,6 +267,7 @@ public:
 
 	static bool ShouldCreateExtension(FScene& InScene);
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 	virtual void InitExtension(FScene& InScene) override;
 
 	/** Game thread. Picks up edited world settings; the render thread sees them after the enqueued update runs. */
@@ -454,4 +458,48 @@ private:
 	/** Registration snapshots to remove this update: deleted primitives from PreSceneUpdate, mask requests at consume. */
 	TArray<FPrimitiveRemoveInfo> PrimitiveRemoves;
 	TArray<FHeightFieldPrimitiveRemoveInfo> HeightFieldRemoves;
+};
+
+/** Renders distance field ambient occlusion for the scene renderer it is attached to. */
+class FDistanceFieldSceneRenderer final : public ISceneExtensionRenderer
+{
+	DECLARE_SCENE_EXTENSION_RENDERER(FDistanceFieldSceneRenderer, FDistanceFieldSceneExtension);
+
+public:
+	explicit FDistanceFieldSceneRenderer(FSceneRendererBase& InSceneRenderer);
+
+	/** Render Ambient Occlusion using mesh distance fields and the surface cache, which supports dynamic rigid meshes. */
+	void RenderDistanceFieldLighting(
+		FRDGBuilder& GraphBuilder,
+		const FSceneTextures& SceneTextures,
+		const FDistanceFieldAOParameters& Parameters,
+		TArray<FRDGTextureRef>& OutDynamicBentNormalAOTextures,
+		bool bModulateToSceneColor,
+		bool bModulateToScreenSpaceAO = false);
+
+	/** Computes DFAO, modulates it to scene color (which is assumed to contain diffuse indirect lighting), and stores the output bent normal for use occluding specular. */
+	void RenderDFAOAsIndirectShadowing(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, bool bAnyViewHasGIMethodSupportingDFAO);
+
+	/** Computes DFAO for dynamic sky light shadowing and stores the output bent normal. */
+	void RenderDynamicSkyLightBentNormalAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const FDistanceFieldAOParameters& Parameters);
+
+	/** Bent normal stored by RenderDFAOAsIndirectShadowing or RenderDynamicSkyLightBentNormalAO; null when neither rendered. */
+	FRDGTextureRef GetDynamicBentNormalAOTexture(int32 ViewIndex) const
+	{
+		return DynamicBentNormalAOTextures.IsValidIndex(ViewIndex) ? DynamicBentNormalAOTextures[ViewIndex] : nullptr;
+	}
+
+	/** Mobile: decides, once the views are set up, whether DFAO is rendered this frame. Runtime reflection captures should support DFAO. Offline reflection captures do not. */
+	void InitMobileDistanceFieldAO(bool bAnyViewHasGIMethodSupportingDFAO);
+	bool ShouldRenderMobileDistanceFieldAO() const { return bEnableMobileDistanceFieldAO; }
+
+	/** DistanceField.AO is offered once per view: by the first distance field lighting render, else by UE::Renderer::DistanceField::RespondToAOEndpointRequests once lighting is done. */
+	bool IsAOEndpointOffered(int32 ViewIndex) const { return AOEndpointOffered[ViewIndex]; }
+	void SetAOEndpointOffered(int32 ViewIndex) { AOEndpointOffered[ViewIndex] = true; }
+	bool AreAllAOEndpointsOffered() const { return AOEndpointOffered.Find(false) == INDEX_NONE; }
+
+private:
+	TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
+	TBitArray<> AOEndpointOffered;
+	bool bEnableMobileDistanceFieldAO = false;
 };

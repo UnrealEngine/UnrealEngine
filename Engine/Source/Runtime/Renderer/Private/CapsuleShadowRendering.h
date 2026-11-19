@@ -61,10 +61,9 @@ class FCapsuleShadowSceneExtensionRenderer : public ISceneExtensionRenderer
 	DECLARE_SCENE_EXTENSION_RENDERER(FCapsuleShadowSceneExtensionRenderer, FCapsuleShadowSceneExtension);
 
 public:
-	FCapsuleShadowSceneExtensionRenderer(FSceneRendererBase& InSceneRenderer, FCapsuleShadowSceneExtension& InExtension)
-		: ISceneExtensionRenderer(InSceneRenderer), Extension(InExtension) {}
+	FCapsuleShadowSceneExtensionRenderer(FSceneRendererBase& InSceneRenderer, FCapsuleShadowSceneExtension& InExtension);
 
-	/** Populates each view's IndirectShadowPrimitives from the scene's registered casters. */
+	/** Populates the per-view indirect shadow primitives from the scene's registered casters. */
 	void CreateIndirectCapsuleShadows();
 
 	/** Renders indirect shadows from capsules modulated onto scene color. */
@@ -81,11 +80,17 @@ public:
 	/** Renders capsule shadows for movable skylights, using the cone of visibility (bent normal) from DFAO. */
 	void RenderCapsuleShadowsForMovableSkylight(
 		FRDGBuilder& GraphBuilder,
-		const FViewInfo& View,
+		int32 ViewIndex,
 		FRDGTextureRef& BentNormalOutput);
+
+	/** Primitives casting indirect capsule shadows into the view. Empty when CreateIndirectCapsuleShadows did not run (mobile). */
+	TConstArrayView<SceneData::FPrimitiveId> GetIndirectShadowPrimitives(int32 ViewIndex) const { return IndirectShadowPrimitives[ViewIndex]; }
 
 private:
 	FCapsuleShadowSceneExtension& Extension;
+
+	/** One entry per view of the scene renderer, filled by CreateIndirectCapsuleShadows. */
+	TArray<TArray<SceneData::FPrimitiveId, SceneRenderingAllocator>, SceneRenderingAllocator> IndirectShadowPrimitives;
 };
 
 inline bool IsCapsuleShadowsEnabled(FStaticShaderPlatform ShaderPlatform)

@@ -20,10 +20,11 @@ namespace UE::Renderer::LightFunctionAtlas
 	void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FSceneRenderer& SceneRenderer)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "LightFunctionAtlasVisualization");
+		const FLightFunctionAtlasSceneRenderer& LightFunctionAtlasRenderer = SceneRenderer.GetSceneExtensionRenderer<FLightFunctionAtlasSceneRenderer>();
 		for (const FViewInfo& View : SceneRenderer.Views)
 		{
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-			SceneRenderer.LightFunctionAtlas.RespondToEndpointRequests(GraphBuilder, View);
+			LightFunctionAtlasRenderer.GetLightFunctionAtlas().RespondToEndpointRequests(GraphBuilder, View);
 		}
 	}
 }

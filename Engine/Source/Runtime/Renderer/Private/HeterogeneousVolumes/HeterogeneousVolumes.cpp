@@ -420,6 +420,31 @@ bool ShouldRenderHeterogeneousVolumes(
 		&& DoesPlatformSupportHeterogeneousVolumes(Scene->GetShaderPlatform());
 }
 
+IMPLEMENT_SCENE_EXTENSION(FHeterogeneousVolumesSceneExtension);
+
+bool FHeterogeneousVolumesSceneExtension::ShouldCreateExtension(FScene& InScene)
+{
+	// Only the boot-time platform support: the runtime cvars stay in ShouldRenderHeterogeneousVolumes at each call site.
+	return DoesPlatformSupportHeterogeneousVolumes(InScene.GetShaderPlatform());
+}
+
+ISceneExtensionRenderer* FHeterogeneousVolumesSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
+{
+	// Only the deferred renderer draws heterogeneous volumes. Created for every deferred renderer: Render() also runs with the
+	// HitProxies show flag set (planar reflections, PlanarReflectionRendering.cpp), and on the hit proxy render PostRender only resets null members.
+	if (!InSceneRenderer.GetDeferredShadingSceneRenderer())
+	{
+		return nullptr;
+	}
+	return new FHeterogeneousVolumesSceneRenderer(InSceneRenderer);
+}
+
+FHeterogeneousVolumesSceneRenderer::FHeterogeneousVolumesSceneRenderer(FSceneRendererBase& InSceneRenderer)
+	: ISceneExtensionRenderer(InSceneRenderer)
+{
+	ViewOutputs.SetNum(Views.Num());
+}
+
 bool ShouldRenderHeterogeneousVolumesForAnyView(
 	const TArrayView<FViewInfo>& Views
 )
@@ -977,12 +1002,14 @@ void RenderHeterogeneousVolumeShadows(
 	}
 }
 
-void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumeShadows(
+void FHeterogeneousVolumesSceneRenderer::RenderHeterogeneousVolumeShadows(
 	FRDGBuilder& GraphBuilder,
-	const FSceneTextures& SceneTextures
+	const FSceneTextures& SceneTextures,
+	const FVisibleLightInfoArray& VisibleLightInfos,
+	const FVirtualShadowMapArray& VirtualShadowMapArray
 )
 {
-	if (!ShouldBuildVoxelGrids(Scene))
+	if (!ShouldBuildVoxelGrids(&Scene))
 	{
 		return;
 	}
@@ -1003,8 +1030,8 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumeShadows(
 		BuildOptions.bUseProjectedPixelSizeForOrthoGrid = true;
 		BuildOptions.bJitter = HeterogeneousVolumes::EnableJitterForShadows();
 
-		BuildOrthoVoxelGrid(GraphBuilder, Scene, Views, VisibleLightInfos, BuildOptions, OrthoGridUniformBuffer);
-		BuildFrustumVoxelGrid(GraphBuilder, Scene, Views[0], BuildOptions, FrustumGridUniformBuffer);
+		BuildOrthoVoxelGrid(GraphBuilder, &Scene, Views, VisibleLightInfos, BuildOptions, OrthoGridUniformBuffer);
+		BuildFrustumVoxelGrid(GraphBuilder, &Scene, Views[0], BuildOptions, FrustumGridUniformBuffer);
 	}
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
@@ -1019,7 +1046,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumeShadows(
 				RenderAdaptiveVolumetricCameraMapWithLiveShading(
 					GraphBuilder,
 					SceneTextures,
-					Scene,
+					&Scene,
 					View
 				);
 			}
@@ -1029,7 +1056,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumeShadows(
 					GraphBuilder,
 					// Scene data
 					SceneTextures,
-					Scene,
+					&Scene,
 					View,
 					// Volume data
 					OrthoGridUniformBuffer,
@@ -1048,7 +1075,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumeShadows(
 					GraphBuilder,
 					// Scene data
 					SceneTextures,
-					Scene,
+					&Scene,
 					View,
 					// Light data
 					VisibleLightInfos
@@ -1061,7 +1088,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumeShadows(
 					GraphBuilder,
 					// Scene data
 					SceneTextures,
-					Scene,
+					&Scene,
 					View,
 					// Shadow Data
 					VisibleLightInfos,
@@ -1074,16 +1101,18 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumeShadows(
 		}
 	}
 
-	if (ShouldCacheVoxelGrids(Scene))
+	if (ShouldCacheVoxelGrids(&Scene))
 	{
 		Views[0].OrthoVoxelGridUniformBuffer = OrthoGridUniformBuffer;
 		Views[0].FrustumVoxelGridUniformBuffer = FrustumGridUniformBuffer;
 	}
 }
 
-void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
+void FHeterogeneousVolumesSceneRenderer::RenderHeterogeneousVolumes(
 	FRDGBuilder& GraphBuilder,
-	const FSceneTextures& SceneTextures
+	const FSceneTextures& SceneTextures,
+	const FVisibleLightInfoArray& VisibleLightInfos,
+	const FVirtualShadowMapArray& VirtualShadowMapArray
 )
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HeterogeneousVolumesStat, "HeterogeneousVolumes");
@@ -1129,7 +1158,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 		if (!HasBeenProduced(HeterogeneousVolumeVelocity))
 		{
 			bool bRequireMultiView = false; // ViewFamily required
-			FRDGTextureDesc VelocityDesc = FVelocityRendering::GetRenderTargetDesc(Scene->GetShaderPlatform(), SceneTextures.Color.Target->Desc.Extent, bRequireMultiView);
+			FRDGTextureDesc VelocityDesc = FVelocityRendering::GetRenderTargetDesc(Scene.GetShaderPlatform(), SceneTextures.Color.Target->Desc.Extent, bRequireMultiView);
 			HeterogeneousVolumeVelocity = GraphBuilder.CreateTexture(VelocityDesc, TEXT("HeterogeneousVolume.Velocity"));
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HeterogeneousVolumeVelocity), FLinearColor::Black);
 		}
@@ -1147,7 +1176,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 				RenderTransmittanceWithVoxelGrid(
 					GraphBuilder,
 					SceneTextures,
-					Scene,
+					&Scene,
 					View,
 					OrthoGridUniformBuffer,
 					FrustumGridUniformBuffer,
@@ -1260,7 +1289,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 						RenderWithPreshading(
 							GraphBuilder,
 							SceneTextures,
-							Scene,
+							&Scene,
 							View, ViewIndex,
 							// Shadow Data
 							VisibleLightInfos,
@@ -1281,7 +1310,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 						RenderWithLiveShading(
 							GraphBuilder,
 							SceneTextures,
-							Scene,
+							&Scene,
 							View, ViewIndex,
 							// Shadow Data
 							VisibleLightInfos,
@@ -1379,9 +1408,8 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 				}
 			}
 
-			View.HeterogeneousVolumeRadiance = HeterogeneousVolumeRadiance;
-			View.HeterogeneousVolumeHoldout = HeterogeneousVolumeHoldout;
-			View.HeterogeneousVolumeBeerShadowMap = HeterogeneousVolumeBeerShadowMap;
+			ViewOutputs[ViewIndex].Radiance = HeterogeneousVolumeRadiance;
+			ViewOutputs[ViewIndex].Holdout = HeterogeneousVolumeHoldout;
 		}
 	}
 }
@@ -1574,7 +1602,7 @@ public:
 IMPLEMENT_GLOBAL_SHADER(FHeterogeneousVolumesCompositeCS, "/Engine/Private/HeterogeneousVolumes/HeterogeneousVolumesComposite.usf", "HeterogeneousVolumesCompositeCS", SF_Compute);
 
 
-void FDeferredShadingSceneRenderer::CompositeHeterogeneousVolumes(
+void FHeterogeneousVolumesSceneRenderer::CompositeHeterogeneousVolumes(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures
 )
@@ -1585,10 +1613,11 @@ void FDeferredShadingSceneRenderer::CompositeHeterogeneousVolumes(
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		FViewInfo& View = Views[ViewIndex];
+		FViewOutput& ViewOutput = ViewOutputs[ViewIndex];
 
 		if (ShouldRenderHeterogeneousVolumesForView(Views, ViewIndex))
 		{
-			FRDGTextureDesc UpsampleDesc = View.HeterogeneousVolumeRadiance->Desc;
+			FRDGTextureDesc UpsampleDesc = ViewOutput.Radiance->Desc;
 			int32 DownsampleFactor = HeterogeneousVolumes::GetDownsampleFactor();
 
 			bool bIterativeUpsampling = HeterogeneousVolumes::GetUpsampleMode() != 0;
@@ -1614,7 +1643,7 @@ void FDeferredShadingSceneRenderer::CompositeHeterogeneousVolumes(
 						PassParameters->SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures);
 
 						// Texture data
-						PassParameters->HeterogeneousVolumeRadiance = View.HeterogeneousVolumeRadiance;
+						PassParameters->HeterogeneousVolumeRadiance = ViewOutput.Radiance;
 						PassParameters->TextureSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 						PassParameters->UpsampledResolution = UpsampleDesc.Extent;
 						PassParameters->UpsampledViewRect = UpsampledViewRect;
@@ -1635,7 +1664,7 @@ void FDeferredShadingSceneRenderer::CompositeHeterogeneousVolumes(
 						PassParameters,
 						GroupCount);
 
-					View.HeterogeneousVolumeRadiance = HeterogeneousVolumeUpsample;
+					ViewOutput.Radiance = HeterogeneousVolumeUpsample;
 				}
 
 				// Filter neighborhood
@@ -1649,7 +1678,7 @@ void FDeferredShadingSceneRenderer::CompositeHeterogeneousVolumes(
 						PassParameters->View = View.ViewUniformBuffer;
 						PassParameters->SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures);
 						// Volume data
-						PassParameters->HeterogeneousVolumeRadiance = View.HeterogeneousVolumeRadiance;
+						PassParameters->HeterogeneousVolumeRadiance = ViewOutput.Radiance;
 						PassParameters->TextureSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 						PassParameters->UpsampledResolution = UpsampleDesc.Extent;
 						PassParameters->UpsampledViewRect = UpsampledViewRect;
@@ -1671,7 +1700,7 @@ void FDeferredShadingSceneRenderer::CompositeHeterogeneousVolumes(
 						PassParameters,
 						GroupCount);
 
-					View.HeterogeneousVolumeRadiance = HeterogeneousVolumeFilter;
+					ViewOutput.Radiance = HeterogeneousVolumeFilter;
 				}
 
 				DownsampleFactor /= DownsampleIterationFactor;
@@ -1692,8 +1721,8 @@ void FDeferredShadingSceneRenderer::CompositeHeterogeneousVolumes(
 					PassParameters->View = View.ViewUniformBuffer;
 					PassParameters->SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures);
 					// Volume data
-					PassParameters->HeterogeneousVolumeRadiance = View.HeterogeneousVolumeRadiance;
-					PassParameters->HeterogeneousVolumeHoldout = View.HeterogeneousVolumeHoldout;
+					PassParameters->HeterogeneousVolumeRadiance = ViewOutput.Radiance;
+					PassParameters->HeterogeneousVolumeHoldout = ViewOutput.Holdout;
 					// Transmittance structure: bind the relevant uniform buffer for the selected method, empty otherwise.
 					PassParameters->AVSM = (ShadowMethod == 1)
 						? HeterogeneousVolumes::GetAdaptiveVolumetricCameraMapUniformBuffer(GraphBuilder, View)
@@ -1760,23 +1789,23 @@ namespace HeterogeneousVolumes
 		}
 		return LightSceneInfoCompact;
 	}
+}
 
-	void PostRender(FScene& Scene, TArray<FViewInfo>& Views)
+void FHeterogeneousVolumesSceneRenderer::PostRender(FRDGBuilder& GraphBuilder)
+{
+	for (FViewInfo& View : Views)
 	{
-		for (FViewInfo& View : Views)
+		View.AdaptiveVolumetricCameraMapUniformBufferParameters = nullptr;
+		HeterogeneousVolumes::DestroyAdaptiveVolumetricShadowMapUniformBuffer(View.AdaptiveVolumetricCameraMapUniformBuffer);
+
+		View.BeerShadowCameraMapUniformBufferParameters = nullptr;
+		HeterogeneousVolumes::DestroyBeerShadowMapUniformBuffer(View.BeerShadowCameraMapUniformBuffer);
+
+		for (TPair<SceneData::FLightId, TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>>& Pair : View.AdaptiveVolumetricShadowMapUniformBufferMap)
 		{
-			View.AdaptiveVolumetricCameraMapUniformBufferParameters = nullptr;
-			DestroyAdaptiveVolumetricShadowMapUniformBuffer(View.AdaptiveVolumetricCameraMapUniformBuffer);
-
-			View.BeerShadowCameraMapUniformBufferParameters = nullptr;
-			DestroyBeerShadowMapUniformBuffer(View.BeerShadowCameraMapUniformBuffer);
-
-			for (TPair<SceneData::FLightId, TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>>& Pair : View.AdaptiveVolumetricShadowMapUniformBufferMap)
-			{
-				DestroyAdaptiveVolumetricShadowMapUniformBuffer(Pair.Value);
-			}
-			View.AdaptiveVolumetricShadowMapUniformBufferMap.Empty();
-			View.BeerShadowMapUniformBufferMap.Empty();
+			HeterogeneousVolumes::DestroyAdaptiveVolumetricShadowMapUniformBuffer(Pair.Value);
 		}
+		View.AdaptiveVolumetricShadowMapUniformBufferMap.Empty();
+		View.BeerShadowMapUniformBufferMap.Empty();
 	}
 }

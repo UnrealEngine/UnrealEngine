@@ -94,6 +94,7 @@
 #include "ShaderParameterUtils.h"
 #include "ShadowRendering.h"
 #include "ShowFlags.h"
+#include "SkyAtmosphereRendering.h"
 #include "Stats/Stats.h"
 #include "Substrate/Substrate.h"
 #include "SystemTextures.h"
@@ -1107,11 +1108,11 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 			}
 		});
 
-		if (ShouldRenderSkyAtmosphereEditorNotifications(InViews))
+		if (UE::SkyAtmosphere::ShouldRenderSkyAtmosphereEditorNotifications(InViews))
 		{
 			// We only render this warning text when bRequiresRHIClear==true to make sure the scene color buffer is allocated at this stage.
 			// When false, the option specifies that all pixels must be written to by a sky dome anyway.
-			Renderer.RenderSkyAtmosphereEditorNotifications(GraphBuilder, InViews, SceneTextures.Color.Target);
+			UE::SkyAtmosphere::RenderSkyAtmosphereEditorNotifications(GraphBuilder, InViews, SceneTextures.Color.Target);
 		}
 	}
 

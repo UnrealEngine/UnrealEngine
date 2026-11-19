@@ -4,6 +4,14 @@
 
 #include "SceneExtensions.h"
 #include "PrimitiveSceneProxy.h"
+#include "ScenePrivateBase.h"
+
+class FSceneRenderer;
+class FVisibleLightInfo;
+struct FComputeLightGridOutput;
+struct FSortedLightSetSceneInfo;
+class FForwardLightUniformParameters;
+class FForwardDirectionalLightShadowMapParameters;
 
 namespace WorldLightGrid
 {
@@ -28,6 +36,7 @@ public:
 
 	//~ Begin ISceneExtension Interface.
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 	//~ End ISceneExtension Interface.
 
 	struct FViewData
@@ -46,4 +55,36 @@ private:
 
 	// Indexed by persistent view ID
 	TSparseArray<FViewData> ViewDatas;
+};
+
+/** Builds the forward light data and light grid of the scene renderer it is attached to. */
+class FLightGridSceneRenderer final : public ISceneExtensionRenderer
+{
+	DECLARE_SCENE_EXTENSION_RENDERER(FLightGridSceneRenderer, FLightGridSceneExtension);
+
+public:
+	explicit FLightGridSceneRenderer(FSceneRendererBase& InSceneRenderer);
+
+	/**
+	 * Prepare ForwardLightingResources for the Views (including building light grids).
+	 * BuildWorldLightGridViews is indexed like Views: views whose grid also takes offscreen lights for ray tracing. Empty means none.
+	 */
+	FComputeLightGridOutput PrepareForwardLightData(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet, const FVisibleLightInfoArray& VisibleLightInfos, const TBitArray<SceneRenderingBitArrayAllocator>& BuildWorldLightGridViews);
+
+	/** Have the lights been injected into the light grid? */
+	bool AreLightsInLightGrid() const { return bAreLightsInLightGrid; }
+
+	/** Called by the deferred renderer once the lights are injected into the light grid (this is controlled by somewhat complex logic, the flag is used to cross-check). */
+	void SetLightsInLightGrid() { bAreLightsInLightGrid = true; }
+
+private:
+	/** 
+	 * Culls local lights and reflection probes to a grid in frustum space, builds one light list and grid per view in the current Views.  
+	 * Needed for forward shading or translucency using the Surface lighting mode, and clustered deferred shading. 
+	 */
+	template <typename T>
+	using FComputeLightGridArray = TArray<T, TInlineAllocator<2, SceneRenderingAllocator>>;
+	FComputeLightGridOutput ComputeLightGrid(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet, const FVisibleLightInfoArray& VisibleLightInfos, const TBitArray<SceneRenderingBitArrayAllocator>& BuildWorldLightGridViews, FComputeLightGridArray<FForwardLightUniformParameters*>& PerViewForwardLightUniformParameters, FComputeLightGridArray<FForwardDirectionalLightShadowMapParameters*>& PerViewForwardDirLightShadowParameters);
+
+	bool bAreLightsInLightGrid = false;
 };

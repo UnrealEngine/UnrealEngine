@@ -8,6 +8,8 @@
 
 class FScene;
 class FSceneRendererBase;
+class FViewInfo;
+class FViewFamilyInfo;
 class FRDGBuilder;
 class FSceneUniformBuffer;
 class FScenePreUpdateChangeSet;
@@ -76,7 +78,7 @@ public:
 class ISceneExtensionRenderer
 {
 public:
-	explicit ISceneExtensionRenderer(FSceneRendererBase& InSceneRenderer) : SceneRendererInternal(InSceneRenderer) { }
+	explicit ISceneExtensionRenderer(FSceneRendererBase& InSceneRenderer);
 	virtual ~ISceneExtensionRenderer() = default;
 
 	virtual void Begin(FSceneRendererBase* InRenderer) { }
@@ -116,6 +118,13 @@ public:
 
 protected:
 	FSceneRendererBase& GetSceneRenderer() { return SceneRendererInternal;}
+
+	/** The scene, views and view family of the scene renderer that created this renderer. Views are final once renderers are created. */
+	FScene& Scene;
+	TArray<FViewInfo>& Views;
+
+	/** Null when the scene renderer has no view family (e.g. scene primitive rendering contexts). */
+	FViewFamilyInfo* ViewFamily;
 
 private:
 	FSceneRendererBase& SceneRendererInternal;

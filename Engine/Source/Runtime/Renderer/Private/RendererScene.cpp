@@ -677,9 +677,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,   PathTracingSkylightColor(0, 0, 0, 0)
 ,	GPUScene(*this)
 ,	PreshadowCacheLayout(0, 0, 0, 0, false)
-,	SkyAtmosphere(NULL)
-,	CachedTransmittanceAndMultiScatteringLUTsVersion(0)
-,	VolumetricCloud(NULL)
 ,	PrecomputedVisibilityHandler(NULL)
 ,	LocalShadowCastingLightOctree(FVector::ZeroVector, UE_OLD_HALF_WORLD_MAX)
 ,	bRequiresHitProxies(bInRequiresHitProxies)
@@ -697,8 +694,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 {
 	// Populate the FSceneInterface exposed FScenePrimitiveDataEngine pointer to allow access outside the Renderer 
 	InitializeScenePrimitiveDataEngineImpl(&PrimitiveData);
-
-	FMemory::Memzero(AtmosphereLights);
 
 	FullWorldName = World->GetFullName();
 
@@ -1395,26 +1390,6 @@ void FScene::UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive)
 	UpdatePrimitiveInstances(UpdateParams);
 }
 
-bool FScene::IsSecondAtmosphereLightEnabledForCloud()
-{
-	if (IsSecondAtmosphereLightEnabled())
-	{
-		// Check the scattering scale of the second light to make sure it can contribute to the clouds before enabling it, as the second atmosphere light is an expensive feature.
-		FLightSceneInfo* AtmosphericLight1Info = AtmosphereLights[1];
-		FLightSceneProxy* AtmosphericLight1 = AtmosphericLight1Info ? AtmosphericLight1Info->Proxy : nullptr;
-		if (AtmosphericLight1)
-		{
-			FLinearColor ColorScale = AtmosphericLight1->GetCloudScatteredLuminanceScale();
-			if (ColorScale.R <= 0.0f && ColorScale.G <= 0.0f && ColorScale.B <= 0.0f)
-			{
-				return false;
-			}
-			return true;
-		}
-	}
-	return false;
-}
-
 void FScene::UpdatePrimitiveInstances(FUpdateInstanceCommand& UpdateParams)
 {	
 	UpdatePrimitiveInternal(UpdateParams.PrimitiveSceneProxy, MoveTemp(UpdateParams));
@@ -1795,7 +1770,7 @@ void FScene::AddLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
 		AssignAvailableShadowMapChannelForLight(LightSceneInfo);
 	}
 
-	ProcessAtmosphereLightAddition_RenderThread(LightSceneInfo);
+	GetExtension<FSkyAtmosphereSceneExtension>().ProcessAtmosphereLightAddition_RenderThread(LightSceneInfo);
 
 	InvalidatePathTracedOutput();
 
@@ -1858,12 +1833,7 @@ bool FScene::HasSkyLightRequiringLightingBuild() const
 
 bool FScene::HasAtmosphereLightRequiringLightingBuild() const
 {
-	bool AnySunLightNotMovable = false;
-	for (uint8 Index = 0; Index < NUM_ATMOSPHERE_LIGHTS; ++Index)
-	{
-		AnySunLightNotMovable |= AtmosphereLights[Index] != nullptr && !AtmosphereLights[Index]->Proxy->IsMovable();
-	}
-	return AnySunLightNotMovable;
+	return GetExtension<FSkyAtmosphereSceneExtension>().HasAtmosphereLightRequiringLightingBuild();
 }
 
 void FScene::AddOrRemoveDecal_RenderThread(FDeferredDecalProxy* Proxy, bool bAdd)
@@ -2540,7 +2510,7 @@ void FScene::RemoveLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
 		bScenesPrimitivesNeedStaticMeshElementUpdate = true;
 	}
 
-	ProcessAtmosphereLightRemoval_RenderThread(LightSceneInfo);
+	GetExtension<FSkyAtmosphereSceneExtension>().ProcessAtmosphereLightRemoval_RenderThread(LightSceneInfo);
 
 	// Remove the light from the scene.
 	LightSceneInfo->RemoveFromScene();
@@ -3300,10 +3270,7 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 	}
 
 	// SkyAtmospheres
-	for (FSkyAtmosphereSceneProxy* SkyAtmosphereProxy : SkyAtmosphereStack)
-	{
-		SkyAtmosphereProxy->ApplyWorldOffset((FVector3f)InOffset);
-	}
+	GetExtension<FSkyAtmosphereSceneExtension>().ApplyWorldOffset(InOffset);
 	
 	
 	GetExtension<FVelocitySceneExtension>().ApplyOffset(InOffset);
@@ -3337,43 +3304,6 @@ void FScene::OnLevelRemovedFromWorld(const FName& InLevelRemovedName, UWorld* In
 		{
 			GetExtension<FLevelCommandSceneExtension>().AddLevelCommand(LevelRemovedName, FLevelCommandSceneExtension::EOp::Remove);
 		});
-}
-
-void FScene::ProcessAtmosphereLightAddition_RenderThread(FLightSceneInfo* LightSceneInfo)
-{
-	if (LightSceneInfo->Proxy->IsUsedAsAtmosphereSunLight())
-	{
-		const uint8 Index = LightSceneInfo->Proxy->GetAtmosphereSunLightIndex();
-		if (!AtmosphereLights[Index] ||																								// Set it if null
-			LightSceneInfo->Proxy->GetColor().GetLuminance() > AtmosphereLights[Index]->Proxy->GetColor().GetLuminance())	// Or choose the brightest sun light
-		{
-			AtmosphereLights[Index] = LightSceneInfo;
-		}
-	}
-}
-
-void FScene::ProcessAtmosphereLightRemoval_RenderThread(FLightSceneInfo* LightSceneInfo)
-{
-	// When a light has its intensity or index changed, it will be removed first, then re-added. So we only need to check the index of the removed light.
-	const uint8 Index = LightSceneInfo->Proxy->GetAtmosphereSunLightIndex();
-	if (AtmosphereLights[Index] == LightSceneInfo)
-	{
-		AtmosphereLights[Index] = nullptr;
-		float SelectedLightLuminance = 0.0f;
-
-		for (const FLightSceneInfoCompact& LightInfo : LightSceneData.LightSceneInfoCompact)
-		{
-			float LightLuminance = LightInfo.LightSceneInfo->Proxy->GetColor().GetLuminance();
-
-			if (LightInfo.LightSceneInfo != LightSceneInfo
-				&& LightInfo.LightSceneInfo->Proxy->IsUsedAsAtmosphereSunLight() && LightInfo.LightSceneInfo->Proxy->GetAtmosphereSunLightIndex() == Index
-				&& (!AtmosphereLights[Index] || SelectedLightLuminance < LightLuminance))
-			{
-				AtmosphereLights[Index] = LightInfo.LightSceneInfo;
-				SelectedLightLuminance = LightLuminance;
-			}
-		}
-	}
 }
 
 void FScene::UpdatePrimitiveVelocityState_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bIsBeingMoved)

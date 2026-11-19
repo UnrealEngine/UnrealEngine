@@ -211,7 +211,6 @@ private:
 
 	void CreateNaniteRenderPasses(
 		FRDGBuilder& GraphBuilder,
-		TConstArrayView<FViewInfo> Views,
 		TConstArrayView<FProjectedShadowInfo*> Shadows);
 
 	static void CreateNaniteViewsForPass(
@@ -276,7 +275,6 @@ private:
 
 	// Links to other systems etc.
 	FDeferredShadingSceneRenderer& SceneRenderer;
-	FScene& Scene;
 	FShadowScene& ShadowScene;
 	FVirtualShadowMapArray& VirtualShadowMapArray;
 

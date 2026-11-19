@@ -9,6 +9,7 @@
 #include "Engine/TextureCube.h"
 #include "PipelineStateCache.h"
 #include "SingleLayerWaterRendering.h"
+#include "SkyAtmosphereRendering.h"
 #include "SceneCore.h"
 #include "ScreenPass.h"
 #include "TextureResource.h"
@@ -373,6 +374,8 @@ TGlobalResource<FFogVertexDeclaration> GFogVertexDeclaration;
 void FSceneRenderer::InitFogConstants()
 {
 	const bool bExpFogMatchesVolumetricFog = DoesProjectSupportExpFogMatchesVolumetricFog();
+	const FSkyAtmosphereSceneExtension& SkyAtmosphereExtension = Scene->GetExtension<FSkyAtmosphereSceneExtension>();
+	const FDirectionalLightSceneExtension& DirectionalLightExtension = Scene->GetExtension<FDirectionalLightSceneExtension>();
 
 	for(int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
 	{
@@ -445,7 +448,8 @@ void FSceneRenderer::InitFogConstants()
 				View.DirectionalInscatteringExponent = FogInfo.DirectionalInscatteringExponent;
 				View.DirectionalInscatteringStartDistance = FogInfo.DirectionalInscatteringStartDistance;
 				View.InscatteringLightDirection = FVector(0);
-				FLightSceneInfo* SunLight = Scene->AtmosphereLights[0] ? Scene->AtmosphereLights[0] : Scene->GetExtension<FDirectionalLightSceneExtension>().GetSimpleDirectionalLight();	// Fog only takes into account a single atmosphere light with index 0, or the default scene directional light.
+				FLightSceneInfo* AtmosphereLight0 = SkyAtmosphereExtension.GetAtmosphereLight(0);
+				FLightSceneInfo* SunLight = AtmosphereLight0 ? AtmosphereLight0 : DirectionalLightExtension.GetSimpleDirectionalLight();	// Fog only takes into account a single atmosphere light with index 0, or the default scene directional light.
 				if (SunLight)
 				{
 					View.InscatteringLightDirection = -SunLight->Proxy->GetDirection();

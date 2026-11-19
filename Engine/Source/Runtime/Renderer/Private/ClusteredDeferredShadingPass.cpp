@@ -66,11 +66,6 @@ bool ShouldUseClusteredDeferredShading(EShaderPlatform ShaderPlatform, ERHIFeatu
 	return CVarClusteredDeferredShadingEnableForProject.GetValueOnAnyThread() > 0 && GUseClusteredDeferredShading != 0 && FeatureLevel >= ERHIFeatureLevel::SM6 && DoesPlatformSupportVirtualShadowMaps(ShaderPlatform);
 }
 
-bool FDeferredShadingSceneRenderer::AreLightsInLightGrid() const
-{
-	return bAreLightsInLightGrid;
-}
-
 
 /**
  * Clustered deferred shading shader. Use a custom vertex shader for hair strands lighting, to covered all sample in sample space

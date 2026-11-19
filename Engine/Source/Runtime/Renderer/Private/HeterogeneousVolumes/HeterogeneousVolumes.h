@@ -10,7 +10,9 @@
 #include "SceneTexturesConfig.h"
 #include "HeterogeneousVolumeInterface.h"
 #include "ScenePrivateBase.h"
+#include "SceneExtensions.h"
 
+class FDeferredShadingSceneRenderer;
 class FLightSceneInfo;
 class FPrimitiveSceneProxy;
 class FProjectedShadowInfo;
@@ -55,6 +57,44 @@ enum class EHeterogeneousVolumesCompositionType : uint8
 	AfterTranslucent
 };
 EHeterogeneousVolumesCompositionType GetHeterogeneousVolumesComposition();
+
+/** Heterogeneous volumes have no scene data; the extension exists to create the renderer on platforms that support them. */
+class FHeterogeneousVolumesSceneExtension final : public ISceneExtension
+{
+	DECLARE_SCENE_EXTENSION(RENDERER_API, FHeterogeneousVolumesSceneExtension);
+
+public:
+	using ISceneExtension::ISceneExtension;
+
+	static bool ShouldCreateExtension(FScene& InScene);
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+};
+
+/** Renders heterogeneous volumes for the deferred scene renderer it is attached to. */
+class FHeterogeneousVolumesSceneRenderer final : public ISceneExtensionRenderer
+{
+	DECLARE_SCENE_EXTENSION_RENDERER(FHeterogeneousVolumesSceneRenderer, FHeterogeneousVolumesSceneExtension);
+
+public:
+	explicit FHeterogeneousVolumesSceneRenderer(FSceneRendererBase& InSceneRenderer);
+
+	void RenderHeterogeneousVolumeShadows(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const FVisibleLightInfoArray& VisibleLightInfos, const FVirtualShadowMapArray& VirtualShadowMapArray);
+	void RenderHeterogeneousVolumes(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const FVisibleLightInfoArray& VisibleLightInfos, const FVirtualShadowMapArray& VirtualShadowMapArray);
+	void CompositeHeterogeneousVolumes(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
+
+	/** Releases the per-view volumetric shadow map uniform buffers. */
+	virtual void PostRender(FRDGBuilder& GraphBuilder) override;
+
+private:
+	struct FViewOutput
+	{
+		FRDGTextureRef Radiance = nullptr;
+		FRDGTextureRef Holdout = nullptr;
+	};
+
+	/** Per view: written by RenderHeterogeneousVolumes, read by CompositeHeterogeneousVolumes. */
+	TArray<FViewOutput, TInlineAllocator<2>> ViewOutputs;
+};
 
 //
 // Internal API
@@ -706,8 +746,6 @@ namespace HeterogeneousVolumes {
 		FRDGBuilder& GraphBuilder,
 		const FViewInfo& View
 	);
-
-	void PostRender(FScene& Scene, TArray<FViewInfo>& Views);
 
 } // namespace HeterogeneousVolumes
 

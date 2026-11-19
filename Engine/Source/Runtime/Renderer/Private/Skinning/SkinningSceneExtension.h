@@ -103,7 +103,6 @@ public:
 		FRenderer(FSceneRendererBase& InSceneRenderer, FSkinningSceneExtension& InSceneData)
 			: ISceneExtensionRenderer(InSceneRenderer)
 			, SceneData(&InSceneData)
-			, ViewFamily(*InSceneRenderer.GetViewFamily())
 		{}
 
 		virtual void PreVisibilityTasks(FRDGBuilder& GraphBuilder) override;
@@ -115,7 +114,6 @@ public:
 
 	private:
 		FSkinningSceneExtension* SceneData = nullptr;
-		const FSceneViewFamily& ViewFamily;
 		FRDGBufferSRVRef BatchAnimSlotUsageSRV = nullptr;
 	};
 

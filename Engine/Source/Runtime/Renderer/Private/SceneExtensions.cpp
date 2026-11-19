@@ -8,6 +8,14 @@
 
 FSceneExtensionRegistry* FSceneExtensionRegistry::GlobalRegistry = nullptr;
 
+ISceneExtensionRenderer::ISceneExtensionRenderer(FSceneRendererBase& InSceneRenderer)
+	: Scene(*InSceneRenderer.Scene)
+	, Views(InSceneRenderer.Views)
+	, ViewFamily(InSceneRenderer.GetViewFamily())
+	, SceneRendererInternal(InSceneRenderer)
+{
+}
+
 void FSceneExtensionRegistry::InitRegistry()
 {
 	if (!GlobalRegistry)
