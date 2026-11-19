@@ -319,13 +319,16 @@ void FMetaHumanCharacterEditorToolkit::OnClose()
 	{
 		UE::MetaHuman::Analytics::RecordCloseCharacterEditorEvent(MetaHumanCharacter);
 
+		// The editor subsystems are deinitialized in PreExit, before Slate destroys any editor windows still open at exit
+		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor ? GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>() : nullptr;
+
 		// OnClose is called twice for the same character, so only remove if currently editing it
-		if (UMetaHumanCharacterEditorSubsystem::Get()->IsObjectAddedForEditing(MetaHumanCharacter))
+		if (MetaHumanCharacterSubsystem && MetaHumanCharacterSubsystem->IsObjectAddedForEditing(MetaHumanCharacter))
 		{
 			// Deactivate the current active tool before removing object to ensure tool can commit its changes
 			GetMetaHumanCharacterEditorMode()->GetToolManager()->DeactivateTool(EToolSide::Left, EToolShutdownType::Completed);
 
-			UMetaHumanCharacterEditorSubsystem::Get()->RemoveObjectToEdit(MetaHumanCharacter);
+			MetaHumanCharacterSubsystem->RemoveObjectToEdit(MetaHumanCharacter);
 		}
 	}
 
