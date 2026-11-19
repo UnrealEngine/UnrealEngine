@@ -3,9 +3,13 @@
 #include "EditApi/NiagaraEditApiRenderers.h"
 
 #include "AssetOperations/NiagaraRendererAssetOperations.h"
+#include "AssetOperations/NiagaraRendererMaterialParameterAssetOperations.h"
 #include "EditApi/NiagaraEditApiUtilities.h"
+#include "Materials/MaterialParameters.h"
 #include "NiagaraEmitterHandle.h"
+#include "NiagaraRendererMaterialParameters.h"
 #include "NiagaraSystem.h"
+#include "ParameterBindings/NiagaraParameterBindingResolver.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEditApiRenderers)
 
@@ -68,6 +72,37 @@ namespace NiagaraEditApiRenderersPrivate
 			ClassNames.Add(RendererClass->GetName());
 		}
 		return FString::Join(ClassNames, TEXT(", "));
+	}
+
+	/** The renderer's material parameters, or null after raising. */
+	FNiagaraRendererMaterialParameters* FindMaterialParameters(UNiagaraRendererProperties* Renderer)
+	{
+		if (Renderer == nullptr)
+		{
+			return RaiseError<FNiagaraRendererMaterialParameters*>(TEXT("Renderer is null."));
+		}
+		FNiagaraRendererMaterialParameters* MaterialParameters = UE::Niagara::AssetOperations::FindRendererMaterialParameters(*Renderer);
+		if (MaterialParameters == nullptr)
+		{
+			return RaiseError<FNiagaraRendererMaterialParameters*>(FString::Printf(TEXT("Renderer %s has no material parameters."), *DescribeRenderer(*Renderer)));
+		}
+		return MaterialParameters;
+	}
+
+	FNiagaraParameterBindingHandle MakeEntryHandle(UNiagaraRendererProperties& Renderer, int32 EntryIndex)
+	{
+		const FNiagaraRendererMaterialParameters* MaterialParameters = UE::Niagara::AssetOperations::FindRendererMaterialParameters(Renderer);
+		UE::Niagara::ParameterBindings::FParameterBindingLocation Location;
+		if (MaterialParameters != nullptr && MaterialParameters->Parameters.IsValidIndex(EntryIndex) && UE::Niagara::ParameterBindings::FindParameterBindingLocation(Renderer, MaterialParameters->Parameters[EntryIndex], Location))
+		{
+			return FNiagaraParameterBindingHandle(Location.Owner, Location.Path);
+		}
+		return FNiagaraParameterBindingHandle();
+	}
+
+	FString JoinNames(TConstArrayView<FName> Names)
+	{
+		return Names.Num() > 0 ? FString::JoinBy(Names, TEXT(", "), [](FName Name) { return Name.ToString(); }) : FString(TEXT("none"));
 	}
 }
 
@@ -209,4 +244,86 @@ UNiagaraRendererProperties* UNiagaraEditApiRenderers::ResetRendererToBase(UNiaga
 		return RaiseError<UNiagaraRendererProperties*>(FString::Printf(TEXT("Could not reset renderer %s to the parent emitter's."), *DescribeRenderer(*Renderer)));
 	}
 	return Replacement;
+}
+
+TArray<FNiagaraApiMaterialParameterDescriptor> UNiagaraEditApiRenderers::GetMaterialParameters(UNiagaraRendererProperties* Renderer) const
+{
+	using namespace NiagaraEditApiRenderersPrivate;
+
+	TArray<FNiagaraApiMaterialParameterDescriptor> Descriptors;
+	const FNiagaraRendererMaterialParameters* MaterialParameters = FindMaterialParameters(Renderer);
+	if (MaterialParameters == nullptr)
+	{
+		return Descriptors;
+	}
+
+	for (const UE::Niagara::AssetOperations::FRendererMaterialParameterInfo& Info : UE::Niagara::AssetOperations::GatherRendererMaterialParameters(*Renderer))
+	{
+		FNiagaraApiMaterialParameterDescriptor& Descriptor = Descriptors.AddDefaulted_GetRef();
+		Descriptor.Name = Info.Name;
+		Descriptor.ParameterType = StaticEnum<EMaterialParameterType>()->GetNameStringByValue(int64(Info.Type));
+		Descriptor.Description = Info.Description;
+		const int32 EntryIndex = UE::Niagara::AssetOperations::FindRendererMaterialParameterEntry(*MaterialParameters, Info.Name);
+		Descriptor.bAdded = EntryIndex != INDEX_NONE;
+		if (Descriptor.bAdded)
+		{
+			Descriptor.Handle = MakeEntryHandle(*Renderer, EntryIndex);
+		}
+	}
+	return Descriptors;
+}
+
+FNiagaraParameterBindingHandle UNiagaraEditApiRenderers::AddMaterialParameter(UNiagaraRendererProperties* Renderer, FName MaterialParameterName, bool bShouldTransact)
+{
+	using namespace NiagaraEditApiRenderersPrivate;
+
+	if (FindMaterialParameters(Renderer) == nullptr)
+	{
+		return FNiagaraParameterBindingHandle();
+	}
+
+	TArray<FName> Available;
+	for (const UE::Niagara::AssetOperations::FRendererMaterialParameterInfo& Info : UE::Niagara::AssetOperations::GatherRendererMaterialParameters(*Renderer))
+	{
+		Available.AddUnique(Info.Name);
+	}
+	if (!Available.Contains(MaterialParameterName))
+	{
+		return RaiseError<FNiagaraParameterBindingHandle>(FString::Printf(TEXT("'%s' is not a parameter the materials of renderer %s expose to it. Available: %s."), *MaterialParameterName.ToString(), *DescribeRenderer(*Renderer), *JoinNames(Available)));
+	}
+
+	const int32 EntryIndex = UE::Niagara::AssetOperations::AddRendererMaterialParameter(*Renderer, MaterialParameterName, bShouldTransact);
+	const FNiagaraParameterBindingHandle Handle = MakeEntryHandle(*Renderer, EntryIndex);
+	if (Handle.Owner == nullptr)
+	{
+		return RaiseError<FNiagaraParameterBindingHandle>(FString::Printf(TEXT("Could not add '%s' to renderer %s; it is not editable in its current state."), *MaterialParameterName.ToString(), *DescribeRenderer(*Renderer)));
+	}
+	return Handle;
+}
+
+void UNiagaraEditApiRenderers::RemoveMaterialParameter(UNiagaraRendererProperties* Renderer, FName MaterialParameterName, bool bShouldTransact)
+{
+	using namespace NiagaraEditApiRenderersPrivate;
+
+	const FNiagaraRendererMaterialParameters* MaterialParameters = FindMaterialParameters(Renderer);
+	if (MaterialParameters == nullptr)
+	{
+		return;
+	}
+
+	if (UE::Niagara::AssetOperations::FindRendererMaterialParameterEntry(*MaterialParameters, MaterialParameterName) == INDEX_NONE)
+	{
+		TArray<FName> Added;
+		for (const FNiagaraRendererMaterialParameter& Parameter : MaterialParameters->Parameters)
+		{
+			Added.AddUnique(Parameter.MaterialParameterName);
+		}
+		RaiseError<void>(FString::Printf(TEXT("Renderer %s has no entry for '%s'. Its entries are: %s."), *DescribeRenderer(*Renderer), *MaterialParameterName.ToString(), *JoinNames(Added)));
+		return;
+	}
+
+	if (!UE::Niagara::AssetOperations::RemoveRendererMaterialParameter(*Renderer, MaterialParameterName, bShouldTransact))
+	{
+		RaiseError<void>(FString::Printf(TEXT("Could not remove '%s' from renderer %s; it is not editable in its current state."), *MaterialParameterName.ToString(), *DescribeRenderer(*Renderer)));
+	}
 }

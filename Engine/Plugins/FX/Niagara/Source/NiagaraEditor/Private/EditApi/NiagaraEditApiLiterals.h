@@ -112,4 +112,7 @@ public:
 	/** Returns the DI held by this literal; it does not make another copy. */
 	UFUNCTION(meta = (PythonCallable))
 	UNiagaraDataInterface* GetDataInterface(const FNiagaraApiLiteral& Literal) const;
+
+	/** The type's display name with the call that makes a literal of it, such as "float (literals.make_float)", for error messages. */
+	static FString DescribeType(const FNiagaraTypeDefinition& Type);
 };

@@ -94,6 +94,16 @@ namespace ParameterBindingPrivate
 		return Stored.GetName().IsNone() || Live.IsSupportedParameter(Stored, Resolved.GetContext());
 	}
 
+	/** True when the working copy is left unbound, or is a binding kind that is always bound. */
+	bool UnbindForConstant(const FResolvedParameterBinding& Resolved, FNiagaraParameterBindingInterface& Result)
+	{
+		if (Result.GetAliasedParameter().GetName().IsNone() || !Result.CanClearBoundParameter())
+		{
+			return true;
+		}
+		return Result.ClearBoundParameter(Resolved.GetContext()) && Result.GetAliasedParameter().GetName().IsNone();
+	}
+
 	FNiagaraVariableBase ResolveParameter(const FNiagaraVariableBase& Parameter, const FVersionedNiagaraEmitterBase& Emitter)
 	{
 		FNiagaraVariableBase Resolved = Parameter;
@@ -200,7 +210,7 @@ bool ClearParameterBinding(UObject& Owner, FNiagaraParameterBindingInterface& Bi
 	return WorkingCopy.Commit(Resolved, FText::Format(LOCTEXT("ClearParameterBinding", "Unbind {0}"), FText::FromString(Resolved.GetLocation().ToDisplayString())), bShouldTransact);
 }
 
-bool SetParameterBindingConstant(UObject& Owner, FNiagaraParameterBindingInterface& Binding, FConstStructView Value, bool bShouldTransact)
+bool SetParameterBindingConstant(UObject& Owner, FNiagaraParameterBindingInterface& Binding, FConstStructView Value, bool bShouldTransact, bool bUnbind)
 {
 	using namespace ParameterBindingPrivate;
 
@@ -212,7 +222,7 @@ bool SetParameterBindingConstant(UObject& Owner, FNiagaraParameterBindingInterfa
 
 	FWorkingCopy WorkingCopy(Resolved);
 	FNiagaraParameterBindingInterface& Result = WorkingCopy.Get();
-	if (!Result.SetConstantValue(Value))
+	if ((bUnbind && !UnbindForConstant(Resolved, Result)) || !Result.SetConstantValue(Value))
 	{
 		return false;
 	}
@@ -225,7 +235,7 @@ bool SetParameterBindingConstant(UObject& Owner, FNiagaraParameterBindingInterfa
 	return WorkingCopy.Commit(Resolved, FText::Format(LOCTEXT("SetParameterBindingConstant", "Set {0} value"), FText::FromString(Resolved.GetLocation().ToDisplayString())), bShouldTransact);
 }
 
-bool SetParameterBindingConstantObject(UObject& Owner, FNiagaraParameterBindingInterface& Binding, UObject* Object, bool bShouldTransact)
+bool SetParameterBindingConstantObject(UObject& Owner, FNiagaraParameterBindingInterface& Binding, UObject* Object, bool bShouldTransact, bool bUnbind)
 {
 	using namespace ParameterBindingPrivate;
 
@@ -237,7 +247,7 @@ bool SetParameterBindingConstantObject(UObject& Owner, FNiagaraParameterBindingI
 
 	FWorkingCopy WorkingCopy(Resolved);
 	FNiagaraParameterBindingInterface& Result = WorkingCopy.Get();
-	if (!Result.SetConstantObject(Object))
+	if ((bUnbind && !UnbindForConstant(Resolved, Result)) || !Result.SetConstantObject(Object))
 	{
 		return false;
 	}

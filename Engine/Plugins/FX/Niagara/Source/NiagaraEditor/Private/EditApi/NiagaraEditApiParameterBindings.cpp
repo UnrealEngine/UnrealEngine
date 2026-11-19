@@ -3,8 +3,12 @@
 #include "EditApi/NiagaraEditApiParameterBindings.h"
 
 #include "AssetOperations/NiagaraParameterBindingAssetOperations.h"
+#include "EditApi/NiagaraEditApiLiterals.h"
 #include "EditApi/NiagaraEditApiUtilities.h"
+#include "NiagaraConstants.h"
+#include "NiagaraRendererMaterialParameters.h"
 #include "ParameterBindings/NiagaraParameterBindingResolver.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEditApiParameterBindings)
@@ -87,6 +91,20 @@ namespace NiagaraEditApiParameterBindingsPrivate
 			Namespaces.Num() > 0 ? *FString::Join(Namespaces, TEXT(", ")) : TEXT("no namespace"));
 	}
 
+	/** Why a binding that takes one value for its whole owner refuses a particle attribute, and for a material parameter what reads one instead. */
+	FString DescribeParticleRefusal(const FParameterBindingLocation& Location, const FNiagaraVariableBase& Requested)
+	{
+		FNiagaraParameterBindingConstraints Constraints;
+		UE::Niagara::ParameterBindings::GatherParameterBindingConstraints(*Location.Owner, *Location.Binding, Constraints);
+		if (Constraints.AllowParticleParameters() || !Requested.IsInNameSpace(FNiagaraConstants::ParticleAttributeNamespaceString))
+		{
+			return FString();
+		}
+		return Location.BindingProperty->Struct->IsChildOf(FNiagaraRendererMaterialParameter::StaticStruct())
+			? FString(TEXT(" A material parameter holds one value for the whole renderer, so it cannot read a particle attribute. To vary the material per particle, read it in the material instead: a Particle Color node reads the renderer's color binding, and Dynamic Parameter nodes read its dynamic material bindings."))
+			: FString(TEXT(" The binding holds one value for its whole owner, so it cannot read a particle attribute."));
+	}
+
 	FString JoinForDisplay(TConstArrayView<FNiagaraVariableBase> Variables)
 	{
 		TArray<FString> Parts;
@@ -95,6 +113,20 @@ namespace NiagaraEditApiParameterBindingsPrivate
 			Parts.Add(FNiagaraApiVariableDescriptor::FromVariable(Variable).ToDisplayString());
 		}
 		return Parts.Num() > 0 ? FString::Join(Parts, TEXT(", ")) : FString(TEXT("none in this system"));
+	}
+
+	/** The binding as clear_binding would leave it, so the constant read and the one written have the same type. */
+	TInstancedStruct<FNiagaraParameterBindingInterface> MakeUnboundCopy(const FParameterBindingLocation& Location)
+	{
+		TInstancedStruct<FNiagaraParameterBindingInterface> Copy;
+		Copy.InitializeAsScriptStruct(Location.BindingProperty->Struct, reinterpret_cast<const uint8*>(Location.Binding));
+		FNiagaraParameterBindingInterface& Unbound = Copy.GetMutable();
+		if (Unbound.CanClearBoundParameter() && !Unbound.GetAliasedParameter().GetName().IsNone())
+		{
+			const UE::Niagara::ParameterBindings::FResolvedParameterBinding Resolved(*Location.Owner, *Location.Binding);
+			Unbound.ClearBoundParameter(Resolved.GetContext());
+		}
+		return Copy;
 	}
 }
 
@@ -120,7 +152,13 @@ FNiagaraApiVariableDescriptor UNiagaraEditApiParameterBindings::GetBinding(const
 	using namespace NiagaraEditApiParameterBindingsPrivate;
 
 	FParameterBindingLocation Location;
-	return ResolveHandle(Handle, Location) ? FNiagaraApiVariableDescriptor::FromVariable(Location.Binding->GetAliasedParameter()) : FNiagaraApiVariableDescriptor();
+	if (!ResolveHandle(Handle, Location))
+	{
+		return FNiagaraApiVariableDescriptor();
+	}
+	// An unbound binding keeps a type, such as a material parameter's Vector4f, that says nothing about what it takes
+	const FNiagaraVariableBase& Bound = Location.Binding->GetAliasedParameter();
+	return Bound.GetName().IsNone() ? FNiagaraApiVariableDescriptor() : FNiagaraApiVariableDescriptor::FromVariable(Bound);
 }
 
 TArray<FNiagaraApiVariableDescriptor> UNiagaraEditApiParameterBindings::GetCandidates(const FNiagaraParameterBindingHandle& Handle) const
@@ -163,7 +201,7 @@ void UNiagaraEditApiParameterBindings::SetBinding(const FNiagaraParameterBinding
 		const FNiagaraVariableBase* SameName = Candidates.FindByPredicate([&Requested](const FNiagaraVariableBase& Candidate) { return Candidate.GetName() == Requested.GetName(); });
 		RaiseError<void>(SameName != nullptr
 			? FString::Printf(TEXT("'%s' is a candidate for '%s' only as %s, not %s."), *Parameter.Name.ToString(), *Handle.ToDisplayString(), *FNiagaraApiTypeDescriptor::FromTypeDefinition(SameName->GetType()).ToDisplayString(), *Parameter.Type.ToDisplayString())
-			: FString::Printf(TEXT("%s is not a parameter '%s' can bind to; it accepts %s. Available: %s."), *Parameter.ToDisplayString(), *Handle.ToDisplayString(), *DescribeAccepted(Location), *JoinForDisplay(Candidates)));
+			: FString::Printf(TEXT("%s is not a parameter '%s' can bind to; it accepts %s. Available: %s.%s"), *Parameter.ToDisplayString(), *Handle.ToDisplayString(), *DescribeAccepted(Location), *JoinForDisplay(Candidates), *DescribeParticleRefusal(Location, Requested)));
 		return;
 	}
 
@@ -186,5 +224,118 @@ void UNiagaraEditApiParameterBindings::ResetBinding(const FNiagaraParameterBindi
 	if (!UE::Niagara::AssetOperations::ResetParameterBinding(*Location.Owner, *Location.Binding, bShouldTransact))
 	{
 		RaiseError<void>(FString::Printf(TEXT("Could not reset '%s'; it is not editable in the object's current state, or this binding kind has no default to restore."), *Handle.ToDisplayString()));
+	}
+}
+
+void UNiagaraEditApiParameterBindings::ClearBinding(const FNiagaraParameterBindingHandle& Handle, bool bShouldTransact)
+{
+	using namespace NiagaraEditApiParameterBindingsPrivate;
+
+	FParameterBindingLocation Location;
+	if (!ResolveHandle(Handle, Location))
+	{
+		return;
+	}
+
+	if (!Location.Binding->CanClearBoundParameter())
+	{
+		RaiseError<void>(FString::Printf(TEXT("'%s' is always bound; use set_binding, or reset_binding for its default."), *Handle.ToDisplayString()));
+		return;
+	}
+
+	if (!UE::Niagara::AssetOperations::ClearParameterBinding(*Location.Owner, *Location.Binding, bShouldTransact))
+	{
+		RaiseError<void>(FString::Printf(TEXT("Could not unbind '%s'; it is not editable in the object's current state."), *Handle.ToDisplayString()));
+	}
+}
+
+FNiagaraApiLiteral UNiagaraEditApiParameterBindings::GetConstant(const FNiagaraParameterBindingHandle& Handle) const
+{
+	using namespace NiagaraEditApiParameterBindingsPrivate;
+
+	FParameterBindingLocation Location;
+	if (!ResolveHandle(Handle, Location))
+	{
+		return FNiagaraApiLiteral();
+	}
+
+	const TInstancedStruct<FNiagaraParameterBindingInterface> Unbound = MakeUnboundCopy(Location);
+	const FNiagaraParameterBindingInterface& Binding = Unbound.Get();
+	// Literals have no static types, and a static constant has the same layout as its value type
+	const FNiagaraTypeDefinition ConstantType = Binding.GetConstantTypeDef().RemoveStaticDef();
+	if (!Binding.AllowConstantValue() || ConstantType.IsDataInterface())
+	{
+		return RaiseError<FNiagaraApiLiteral>(FString::Printf(TEXT("'%s' has no constant value; it can only be bound."), *Handle.ToDisplayString()));
+	}
+
+	if (ConstantType.IsUObject())
+	{
+		return FNiagaraApiLiteral(ConstantType, FNiagaraVariant(TObjectPtr<UObject>(Binding.GetConstantObject())));
+	}
+
+	const FConstStructView Value = Binding.GetConstantValue();
+	if (!Value.IsValid() || Value.GetMemory() == nullptr || Value.GetScriptStruct() != ConstantType.GetScriptStruct())
+	{
+		return RaiseError<FNiagaraApiLiteral>(FString::Printf(TEXT("'%s' holds no readable %s constant."), *Handle.ToDisplayString(), *FNiagaraApiTypeDescriptor::FromTypeDefinition(ConstantType).ToDisplayString()));
+	}
+	return FNiagaraApiLiteral(ConstantType, FNiagaraVariant(Value.GetMemory(), Value.GetScriptStruct()->GetStructureSize()));
+}
+
+void UNiagaraEditApiParameterBindings::SetConstant(const FNiagaraParameterBindingHandle& Handle, const FNiagaraApiLiteral& Value, bool bShouldTransact)
+{
+	using namespace NiagaraEditApiParameterBindingsPrivate;
+
+	FParameterBindingLocation Location;
+	if (!ResolveHandle(Handle, Location))
+	{
+		return;
+	}
+
+	TInstancedStruct<FNiagaraParameterBindingInterface> Unbound = MakeUnboundCopy(Location);
+	FNiagaraParameterBindingInterface& Binding = Unbound.GetMutable();
+	const FNiagaraTypeDefinition ConstantType = Binding.GetConstantTypeDef().RemoveStaticDef();
+	if (!Binding.AllowConstantValue() || ConstantType.IsDataInterface())
+	{
+		RaiseError<void>(FString::Printf(TEXT("'%s' has no constant value; it can only be bound."), *Handle.ToDisplayString()));
+		return;
+	}
+
+	FNiagaraTypeDefinition LiteralType;
+	FNiagaraVariant LiteralValue;
+	FString Error;
+	if (!Value.ToStorage(LiteralType, LiteralValue, Error))
+	{
+		RaiseError<void>(FString::Printf(TEXT("Cannot set '%s': %s"), *Handle.ToDisplayString(), *Error));
+		return;
+	}
+
+	// Any object literal can carry a texture, so an object constant checks the object rather than the literal's declared type
+	const bool bIsObject = ConstantType.IsUObject();
+	const bool bTypeMatches = bIsObject ? LiteralType.IsUObject() && !LiteralType.IsDataInterface() : LiteralType == ConstantType;
+	if (!bTypeMatches)
+	{
+		RaiseError<void>(FString::Printf(TEXT("'%s' takes a %s constant, not %s."), *Handle.ToDisplayString(), *UNiagaraEditApiLiterals::DescribeType(ConstantType), *Value.Type.ToDisplayString()));
+		return;
+	}
+
+	UObject* Object = bIsObject ? LiteralValue.GetUObject().Get() : nullptr;
+	const FConstStructView StructValue = bIsObject ? FConstStructView() : FConstStructView(ConstantType.GetScriptStruct(), LiteralValue.GetBytes());
+
+	// Validated on the copy first, so a refused value leaves the binding bound
+	const bool bAccepted = bIsObject ? Binding.SetConstantObject(Object) : LiteralValue.GetNumBytes() == ConstantType.GetScriptStruct()->GetStructureSize() && Binding.SetConstantValue(StructValue);
+	if (!bAccepted)
+	{
+		RaiseError<void>(bIsObject
+			? FString::Printf(TEXT("'%s' takes a %s constant; '%s' is a %s."), *Handle.ToDisplayString(), *UNiagaraEditApiLiterals::DescribeType(ConstantType), *GetNameSafe(Object), *GetNameSafe(Object != nullptr ? Object->GetClass() : nullptr))
+			: FString::Printf(TEXT("'%s' refused the %s value."), *Handle.ToDisplayString(), *Value.Type.ToDisplayString()));
+		return;
+	}
+
+	const bool bSet = bIsObject
+		? UE::Niagara::AssetOperations::SetParameterBindingConstantObject(*Location.Owner, *Location.Binding, Object, bShouldTransact, true)
+		: UE::Niagara::AssetOperations::SetParameterBindingConstant(*Location.Owner, *Location.Binding, StructValue, bShouldTransact, true);
+	if (!bSet)
+	{
+		RaiseError<void>(FString::Printf(TEXT("Could not set '%s'; it is not editable in the object's current state."), *Handle.ToDisplayString()));
 	}
 }

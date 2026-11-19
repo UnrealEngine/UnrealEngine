@@ -29,3 +29,19 @@ bool FNiagaraApiLiteral::ToNative(FNiagaraTypeDefinition& OutType, FNiagaraVaria
 	OutValue = Value;
 	return true;
 }
+
+bool FNiagaraApiLiteral::ToStorage(FNiagaraTypeDefinition& OutType, FNiagaraVariant& OutValue, FString& OutError) const
+{
+	if (!ToNative(OutType, OutValue, OutError))
+	{
+		return false;
+	}
+	if (OutType == FNiagaraTypeDefinition::GetPositionDef())
+	{
+		FVector Position;
+		FMemory::Memcpy(&Position, OutValue.GetBytes(), sizeof(Position));
+		const FNiagaraPosition StoredPosition{ FVector3f(Position) };
+		OutValue = FNiagaraVariant(&StoredPosition, sizeof(StoredPosition));
+	}
+	return true;
+}

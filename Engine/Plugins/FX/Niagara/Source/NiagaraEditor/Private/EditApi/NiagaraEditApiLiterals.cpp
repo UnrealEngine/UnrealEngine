@@ -247,3 +247,32 @@ UNiagaraDataInterface* UNiagaraEditApiLiterals::GetDataInterface(const FNiagaraA
 	}
 	return Value.GetDataInterface();
 }
+
+FString UNiagaraEditApiLiterals::DescribeType(const FNiagaraTypeDefinition& Type)
+{
+	const FString TypeName = FNiagaraApiTypeDescriptor::FromTypeDefinition(Type).ToDisplayString();
+	const TPair<const FNiagaraTypeDefinition&, const TCHAR*> Makers[] =
+	{
+		{ FNiagaraTypeDefinition::GetIntDef(), TEXT("make_int") },
+		{ FNiagaraTypeDefinition::GetFloatDef(), TEXT("make_float") },
+		{ FNiagaraTypeDefinition::GetVec2Def(), TEXT("make_vector2") },
+		{ FNiagaraTypeDefinition::GetVec3Def(), TEXT("make_vector") },
+		{ FNiagaraTypeDefinition::GetVec4Def(), TEXT("make_vector4") },
+		{ FNiagaraTypeDefinition::GetPositionDef(), TEXT("make_position") },
+		{ FNiagaraTypeDefinition::GetColorDef(), TEXT("make_color") },
+		{ FNiagaraTypeDefinition::GetQuatDef(), TEXT("make_quat") },
+		{ FNiagaraTypeDefinition::GetMatrix4Def(), TEXT("make_matrix") },
+		{ FNiagaraTypeDefinition::GetBoolDef(), TEXT("make_bool") },
+		{ FNiagaraTypeDefinition::GetIDDef(), TEXT("make_id") },
+	};
+	for (const TPair<const FNiagaraTypeDefinition&, const TCHAR*>& Maker : Makers)
+	{
+		if (Type == Maker.Key)
+		{
+			return FString::Printf(TEXT("%s (literals.%s)"), *TypeName, Maker.Value);
+		}
+	}
+
+	const TCHAR* Maker = Type.IsEnum() ? TEXT("make_enum") : Type.IsDataInterface() ? TEXT("make_data_interface") : Type.IsUObject() ? TEXT("make_object") : nullptr;
+	return Maker != nullptr ? FString::Printf(TEXT("%s (literals.%s)"), *TypeName, Maker) : TypeName;
+}

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "EditApi/NiagaraEditApiLiteral.h"
 #include "EditApi/NiagaraEditApiParameterBindingHandle.h"
 #include "EditApi/NiagaraEditApiTypes.h"
 #include "UObject/Object.h"
@@ -10,8 +11,8 @@
 
 /**
  * Parameter bindings are properties on renderers, simulation stages and modules that read their value from a Niagara
- * parameter rather than a constant, such as a simulation stage's iteration source or a mesh entry's LOD level.
- * Failures raise script errors.
+ * parameter rather than a constant, such as a simulation stage's iteration source, a mesh entry's LOD level or a renderer material
+ * parameter (renderers.add_material_parameter). Many also hold a constant they use while unbound. Failures raise script errors.
  */
 UCLASS()
 class UNiagaraEditApiParameterBindings : public UObject
@@ -23,7 +24,7 @@ public:
 	UFUNCTION(meta = (PythonCallable))
 	TArray<FNiagaraParameterBindingHandle> GetBindings(UObject* Owner) const;
 
-	/** The name is None when unbound. */
+	/** Unbound, an empty descriptor: name None and no type. get_constant has the value an unbound binding uses, and its type. */
 	UFUNCTION(meta = (PythonCallable))
 	FNiagaraApiVariableDescriptor GetBinding(const FNiagaraParameterBindingHandle& Handle) const;
 
@@ -38,4 +39,22 @@ public:
 	/** Raises for a binding kind with no default, or when the owner's current settings make the binding inapplicable. */
 	UFUNCTION(meta = (PythonCallable))
 	void ResetBinding(const FNiagaraParameterBindingHandle& Handle, bool bShouldTransact = true);
+
+	/** Unbinds, so the binding uses its constant. A material parameter's constant becomes its material's default. Raises for a binding kind that is always bound. */
+	UFUNCTION(meta = (PythonCallable))
+	void ClearBinding(const FNiagaraParameterBindingHandle& Handle, bool bShouldTransact = true);
+
+	/**
+	 * The constant the binding uses while unbound, which is what clear_binding would leave on a bound one. Its type is the one set_constant
+	 * takes. Raises for a binding without a constant, such as a material double vector parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	FNiagaraApiLiteral GetConstant(const FNiagaraParameterBindingHandle& Handle) const;
+
+	/**
+	 * Unbinds and sets the constant, in one undo step. Value must have get_constant's type exactly, made with the literals area, such as
+	 * literals.make_color for a vector material parameter or make_object with a texture for a texture parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	void SetConstant(const FNiagaraParameterBindingHandle& Handle, const FNiagaraApiLiteral& Value, bool bShouldTransact = true);
 };

@@ -76,20 +76,21 @@ namespace UE::Niagara::AssetOperations
 	bool ClearParameterBinding(UObject& Owner, FNiagaraParameterBindingInterface& Binding, bool bShouldTransact = true);
 
 	/**
-	 * Sets the value an unbound binding uses. Does not unbind a bound one. A refused call neither modifies, dirties nor notifies anything,
-	 * with the same mid-edit exception as SetParameterBinding.
+	 * Sets the value an unbound binding uses. A refused call neither modifies, dirties nor notifies anything, with the same mid-edit
+	 * exception as SetParameterBinding.
 	 * @param Owner				The object the binding is a property of, which is modified and notified as for a details panel edit.
 	 * @param Binding			The binding to change, which must be one of the owner's and allow a constant value.
-	 * @param Value				Of the binding's constant type, GetConstantTypeDef.
+	 * @param Value				Of the binding's constant type, GetConstantTypeDef, after the unbind when bUnbind is set.
 	 * @param bShouldTransact	False lets a caller group several edits under its own transaction.
+	 * @param bUnbind			Also unbinds a bound binding that can be unbound, in the same edit. Otherwise a bound one stays bound.
 	 * @return					Whether the binding now holds the value.
 	 */
-	bool SetParameterBindingConstant(UObject& Owner, FNiagaraParameterBindingInterface& Binding, FConstStructView Value, bool bShouldTransact = true);
+	bool SetParameterBindingConstant(UObject& Owner, FNiagaraParameterBindingInterface& Binding, FConstStructView Value, bool bShouldTransact = true, bool bUnbind = false);
 
 	/**
 	 * Sets the object an unbound binding uses, for a binding whose constant type is an object. Otherwise as SetParameterBindingConstant.
 	 * @param Object			Null, or an instance of the binding's constant type class.
 	 * @return					Whether the binding now holds the object.
 	 */
-	bool SetParameterBindingConstantObject(UObject& Owner, FNiagaraParameterBindingInterface& Binding, UObject* Object, bool bShouldTransact = true);
+	bool SetParameterBindingConstantObject(UObject& Owner, FNiagaraParameterBindingInterface& Binding, UObject* Object, bool bShouldTransact = true, bool bUnbind = false);
 }

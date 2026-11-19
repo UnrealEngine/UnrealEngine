@@ -9,6 +9,7 @@
 
 class UNiagaraEditApiCompilation;
 class UNiagaraEditApiLightweight;
+class UNiagaraEditApiLiterals;
 class UNiagaraEditApiParameterBindings;
 class UNiagaraEditApiRenderers;
 class UNiagaraEditApiSimulationStages;
@@ -31,6 +32,10 @@ public:
 
 	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UNiagaraEditApiLightweight> Lightweight;
+
+	/** Makes the typed values other areas take, such as parameter_bindings.set_constant. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UNiagaraEditApiLiterals> Literals;
 
 	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UNiagaraEditApiParameterBindings> ParameterBindings;

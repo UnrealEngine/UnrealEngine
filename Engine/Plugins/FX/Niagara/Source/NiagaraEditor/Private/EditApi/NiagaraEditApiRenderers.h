@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "EditApi/NiagaraEditApiParameterBindingHandle.h"
 #include "Misc/Guid.h"
 #include "NiagaraRendererProperties.h"
 #include "Templates/SubclassOf.h"
@@ -10,6 +11,31 @@
 #include "NiagaraEditApiRenderers.generated.h"
 
 class UNiagaraSystem;
+
+/** A parameter of a renderer's materials that the renderer can set, from renderers.get_material_parameters. */
+USTRUCT(meta = (ScriptName = "NiagaraMaterialParameterDescriptor"))
+struct FNiagaraApiMaterialParameterDescriptor
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FName Name;
+
+	/** Scalar, Vector, DoubleVector, Texture or StaticSwitch. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString ParameterType;
+
+	/** The material's description of the parameter, often empty. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Description;
+
+	/** Whether the renderer has an entry for it, which Handle then addresses. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bAdded = false;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FNiagaraParameterBindingHandle Handle;
+};
 
 /**
  * Renderers of an emitter in a system: the objects that draw its particles, such as sprites, meshes or ribbons, listed in stack order.
@@ -55,4 +81,24 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	UNiagaraRendererProperties* ResetRendererToBase(UNiagaraRendererProperties* Renderer, bool bShouldTransact = true);
+
+	/**
+	 * The parameters of the renderer's materials the renderer can set: global scalar, vector, double vector and texture parameters, and
+	 * static switches. Sorted by name. A renderer sets only the ones it has an entry for, added with add_material_parameter. Raises for a
+	 * renderer class without material parameters.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	TArray<FNiagaraApiMaterialParameterDescriptor> GetMaterialParameters(UNiagaraRendererProperties* Renderer) const;
+
+	/**
+	 * Adds an entry that sets the material parameter, starting unbound with the material's default, and returns its binding handle for
+	 * parameter_bindings: set_binding to drive it from a Niagara parameter, set_constant for a fixed value. Returns the existing entry's
+	 * handle, unchanged, when there is one. Raises for a name get_material_parameters does not list.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	FNiagaraParameterBindingHandle AddMaterialParameter(UNiagaraRendererProperties* Renderer, FName MaterialParameterName, bool bShouldTransact = true);
+
+	/** Removes the renderer's entry for the material parameter, so the material's own value applies. Raises when there is none. Invalidates handles to later entries. */
+	UFUNCTION(meta = (PythonCallable))
+	void RemoveMaterialParameter(UNiagaraRendererProperties* Renderer, FName MaterialParameterName, bool bShouldTransact = true);
 };

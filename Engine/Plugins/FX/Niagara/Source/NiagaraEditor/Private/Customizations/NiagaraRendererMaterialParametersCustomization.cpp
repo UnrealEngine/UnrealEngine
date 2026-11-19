@@ -2,6 +2,7 @@
 
 #include "Customizations/NiagaraRendererMaterialParametersCustomization.h"
 
+#include "AssetOperations/NiagaraRendererMaterialParameterAssetOperations.h"
 #include "NiagaraDataInterface.h"
 #include "NiagaraRendererProperties.h"
 
@@ -25,64 +26,17 @@
 
 namespace NiagaraRendererMaterialParametersCustomizationPrivate
 {
-	struct FRendererMaterialParameter
+	using UE::Niagara::AssetOperations::FRendererMaterialParameterInfo;
+
+	TArray<FRendererMaterialParameterInfo> GatherMaterialParameters(const UNiagaraRendererProperties* Renderer)
 	{
-		FName Name;
-		EMaterialParameterType Type = EMaterialParameterType::None;
-		FString Description;
-
-		bool operator==(const FRendererMaterialParameter& Other) const { return Name == Other.Name && Type == Other.Type; }
-	};
-
-	TArray<FRendererMaterialParameter> GatherMaterialParameters(const UNiagaraRendererProperties* Renderer)
-	{
-		TArray<FRendererMaterialParameter> MaterialParameters;
-		if (Renderer == nullptr)
-		{
-			return MaterialParameters;
-		}
-
-		TArray<UMaterialInterface*> Materials;
-		Renderer->GetUsedMaterials(nullptr, Materials);
-
-		TArray<FMaterialParameterInfo> ParameterInfos;
-		TArray<FGuid> ParameterIds;
-		for (const UMaterialInterface* Material : Materials)
-		{
-			if (Material == nullptr)
-			{
-				continue;
-			}
-
-			for (EMaterialParameterType ParameterType : UE::Niagara::MaterialParameters::GetSupportedParameterTypes())
-			{
-				Material->GetAllParameterInfoOfType(ParameterType, ParameterInfos, ParameterIds);
-				for (const FMaterialParameterInfo& ParameterInfo : ParameterInfos)
-				{
-					// MIDs set parameters by name which only reaches global parameters, static switches are baked into the MIC so any association works
-					if (ParameterType != EMaterialParameterType::StaticSwitch && ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
-					{
-						continue;
-					}
-
-					FRendererMaterialParameter MaterialParameter{ ParameterInfo.Name, ParameterType };
-					if (!MaterialParameters.Contains(MaterialParameter))
-					{
-						Material->GetParameterDesc(ParameterInfo, MaterialParameter.Description);
-						MaterialParameters.Add(MoveTemp(MaterialParameter));
-					}
-				}
-			}
-		}
-
-		MaterialParameters.StableSort([](const FRendererMaterialParameter& Lhs, const FRendererMaterialParameter& Rhs) { return Lhs.Name.LexicalLess(Rhs.Name); });
-		return MaterialParameters;
+		return Renderer != nullptr ? UE::Niagara::AssetOperations::GatherRendererMaterialParameters(*Renderer) : TArray<FRendererMaterialParameterInfo>();
 	}
 
 	uint32 HashMaterialParameters(const UNiagaraRendererProperties* Renderer)
 	{
 		uint32 Hash = 0;
-		for (const FRendererMaterialParameter& MaterialParameter : GatherMaterialParameters(Renderer))
+		for (const FRendererMaterialParameterInfo& MaterialParameter : GatherMaterialParameters(Renderer))
 		{
 			Hash = HashCombineFast(Hash, HashCombineFast(GetTypeHash(MaterialParameter.Name), GetTypeHash(MaterialParameter.Type)));
 		}
@@ -92,7 +46,7 @@ namespace NiagaraRendererMaterialParametersCustomizationPrivate
 	/** Lists the renderer material parameters grouped by type, parameters already used by another entry are disabled. */
 	void BuildMaterialParameterMenu(FMenuBuilder& MenuBuilder, const UNiagaraRendererProperties* Renderer, const TArray<FNiagaraRendererMaterialParameter>* ExistingParameters, const FNiagaraRendererMaterialParameter* CurrentParameter, TFunctionRef<FExecuteAction(FName, EMaterialParameterType)> MakeSelectAction)
 	{
-		const TArray<FRendererMaterialParameter> MaterialParameters = GatherMaterialParameters(Renderer);
+		const TArray<FRendererMaterialParameterInfo> MaterialParameters = GatherMaterialParameters(Renderer);
 		if (MaterialParameters.IsEmpty())
 		{
 			MenuBuilder.AddWidget(SNew(STextBlock).Text(LOCTEXT("NoMaterialParameters", "No parameters found on the renderer materials.")), FText::GetEmpty());
@@ -101,14 +55,14 @@ namespace NiagaraRendererMaterialParametersCustomizationPrivate
 
 		for (EMaterialParameterType ParameterType : UE::Niagara::MaterialParameters::GetSupportedParameterTypes())
 		{
-			if (!MaterialParameters.ContainsByPredicate([ParameterType](const FRendererMaterialParameter& MaterialParameter) { return MaterialParameter.Type == ParameterType; }))
+			if (!MaterialParameters.ContainsByPredicate([ParameterType](const FRendererMaterialParameterInfo& MaterialParameter) { return MaterialParameter.Type == ParameterType; }))
 			{
 				continue;
 			}
 
 			const FText TypeText = StaticEnum<EMaterialParameterType>()->GetDisplayNameTextByValue(int64(ParameterType));
 			MenuBuilder.BeginSection(NAME_None, TypeText);
-			for (const FRendererMaterialParameter& MaterialParameter : MaterialParameters)
+			for (const FRendererMaterialParameterInfo& MaterialParameter : MaterialParameters)
 			{
 				if (MaterialParameter.Type != ParameterType)
 				{

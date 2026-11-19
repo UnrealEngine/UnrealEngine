@@ -27,6 +27,9 @@ struct FNiagaraApiLiteral
 	/** Returns the semantic type and validated payload; positions retain double-precision authored storage. */
 	bool ToNative(FNiagaraTypeDefinition& OutType, FNiagaraVariant& OutValue, FString& OutError) const;
 
+	/** As ToNative, but with a position as the float FNiagaraPosition Niagara stores, so a byte payload matches the type's struct. */
+	bool ToStorage(FNiagaraTypeDefinition& OutType, FNiagaraVariant& OutValue, FString& OutError) const;
+
 private:
 	UPROPERTY()
 	FNiagaraVariant Value;
