@@ -140,7 +140,7 @@ namespace UE::Groom::Test
 			ASSERT_THAT(IsTrue(Previous == Current, TEXT("Previous pose updated")));
 		}
 
-		static void RenderTopDown(UWorld& World, UTextureRenderTarget2D& Target)
+		static void RenderTopDown(UWorld& World, UTextureRenderTarget2D& Target, double ViewHeight = 50.0)
 		{
 			World.SendAllEndOfFrameUpdates();
 
@@ -151,7 +151,7 @@ namespace UE::Groom::Test
 			ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, 1.0f));
 
 			const FIntPoint Size(Target.SizeX, Target.SizeY);
-			const FVector ViewOrigin(0.0, 0.0, 50.0);
+			const FVector ViewOrigin(0.0, 0.0, ViewHeight);
 			FSceneViewInitOptions ViewInitOptions;
 			ViewInitOptions.SetViewRectangle(FIntRect(FIntPoint::ZeroValue, Size));
 			ViewInitOptions.ViewFamily = &ViewFamily;
@@ -176,26 +176,15 @@ namespace UE::Groom::Test
 		// FPackedVirtualVoxelNodeDesc (HairStrandsVoxelPageCommonStruct.ush): float3 Min, uint PackedPageIndexResolution, float3 Max, uint
 		static constexpr uint32 NodeDescSize = 32;
 
-		static void TickAndRender(UWorld& World, UTextureRenderTarget2D& Target)
+		static void TickAndRender(UWorld& World, UTextureRenderTarget2D& Target, double ViewHeight)
 		{
 			World.Tick(LEVELTICK_All, 1.0f / 30.0f);
-			RenderTopDown(World, Target);
+			RenderTopDown(World, Target, ViewHeight);
 		}
 
-		/**
-		 * Voxelizes a groom stretched to Size cm (0 keeps the asset size on that axis) and checks it reached page allocation.
-		 * Optionally reads back its voxel node desc and page indirect args (global, then the macro group).
-		 */
-		void RenderStretchedGroom(const FVector& Size, int32 GPUDriven, TArray<uint8>* OutNodeDesc, TArray<FRHIDispatchIndirectParameters>* OutIndirectArgs = nullptr)
+		/** Spawns a groom stretched to Size cm (0 keeps the asset size on that axis), with its bounds centered on Center. */
+		UGroomComponent* SpawnGroom(FActorTestSpawner& Spawner, const FVector& Size, const FVector& Center)
 		{
-			FActorTestSpawner Spawner;
-			UWorld& World = Spawner.GetWorld();
-			World.BeginPlay();
-
-			TStrongObjectPtr<UTextureRenderTarget2D> Target(NewObject<UTextureRenderTarget2D>());
-			Target->InitCustomFormat(64, 64, PF_FloatRGBA, false);
-			Target->UpdateResourceImmediate(true);
-
 			AActor& Actor = Spawner.SpawnActor<AActor>();
 			UGroomComponent* GroomComponent = NewObject<UGroomComponent>(&Actor);
 			Actor.SetRootComponent(GroomComponent);
@@ -203,14 +192,19 @@ namespace UE::Groom::Test
 			GroomComponent->RegisterComponent();
 			const FVector UnitSize = 2.0 * GroomComponent->Bounds.BoxExtent;
 			GroomComponent->SetWorldScale3D(FVector(Size.X > 0.0 ? Size.X / UnitSize.X : 1.0, Size.Y > 0.0 ? Size.Y / UnitSize.Y : 1.0, Size.Z > 0.0 ? Size.Z / UnitSize.Z : 1.0));
-			// The top-down view culls far off-center hair
-			GroomComponent->SetWorldLocation(GroomComponent->GetComponentLocation() - GroomComponent->Bounds.Origin);
-			// Bounds carry a fixed padding that does not scale
-			const FVector StretchedSize = 2.0 * GroomComponent->Bounds.BoxExtent;
-			for (int32 Axis = 0; Axis < 3; ++Axis)
-			{
-				ASSERT_THAT(IsTrue(Size[Axis] <= 0.0 || FMath::IsNearlyEqual(StretchedSize[Axis], Size[Axis], Size[Axis] * 1.0e-2), TEXT("Groom stretched to ") + StretchedSize.ToString()));
-			}
+			GroomComponent->SetWorldLocation(GroomComponent->GetComponentLocation() - GroomComponent->Bounds.Origin + Center);
+			return GroomComponent;
+		}
+
+		/**
+		 * Voxelizes the grooms of World seen top-down from ViewHeight and checks ExpectedMacroGroupCount reached page allocation.
+		 * Optionally reads back the voxel node descs and the page indirect args (global, then one per macro group).
+		 */
+		void RenderAndCaptureVoxelization(UWorld& World, int32 GPUDriven, double ViewHeight, uint32 ExpectedMacroGroupCount, TArray<uint8>* OutNodeDescs, TArray<FRHIDispatchIndirectParameters>* OutIndirectArgs)
+		{
+			TStrongObjectPtr<UTextureRenderTarget2D> Target(NewObject<UTextureRenderTarget2D>());
+			Target->InitCustomFormat(64, 64, PF_FloatRGBA, false);
+			Target->UpdateResourceImmediate(true);
 
 			// These CVars are read on the render thread without ECVF_RenderThreadSafe
 			FlushRenderingCommands();
@@ -227,15 +221,15 @@ namespace UE::Groom::Test
 				&& VoxelWorldSizeVar && VoxelWorldSizeVar->GetFloat() == VoxelWorldSize, TEXT("Voxelization overrides applied")));
 
 			// The first frame requests the groom material shaders; hair is not drawn (nor voxelized) until they are compiled
-			TickAndRender(World, *Target);
+			TickAndRender(World, *Target, ViewHeight);
 			FlushRenderingCommands();
 			GShaderCompilingManager->FinishAllCompilation();
-			TickAndRender(World, *Target);
-			TickAndRender(World, *Target);
+			TickAndRender(World, *Target, ViewHeight);
+			TickAndRender(World, *Target, ViewHeight);
 
 			using UE::HairStrands::Test::GVoxelAllocationCapture;
 			ENQUEUE_RENDER_COMMAND(GroomVoxelAllocationRequest)([](FRHICommandListImmediate&) { GVoxelAllocationCapture.bRequested = true; });
-			TickAndRender(World, *Target);
+			TickAndRender(World, *Target, ViewHeight);
 			UE::HairStrands::Test::FVoxelAllocationCapture Capture;
 			// Reset even if unconsumed, so a later voxelization does not capture
 			ENQUEUE_RENDER_COMMAND(GroomVoxelAllocationTake)([&Capture](FRHICommandListImmediate&)
@@ -244,33 +238,155 @@ namespace UE::Groom::Test
 				GVoxelAllocationCapture = {};
 			});
 			FlushRenderingCommands();
-			ASSERT_THAT(IsTrue(Capture.MacroGroupCount == 1, TEXT("One macro group voxelized")));
-			if (OutNodeDesc)
+			ASSERT_THAT(IsTrue(Capture.MacroGroupCount == ExpectedMacroGroupCount, FString::Printf(TEXT("%u macro groups voxelized, expected %u"), Capture.MacroGroupCount, ExpectedMacroGroupCount)));
+			if (OutNodeDescs)
 			{
-				ASSERT_THAT(IsTrue(ReadBackBuffer(MoveTemp(Capture.NodeDescBuffer), NodeDescSize, *OutNodeDesc), TEXT("Node desc read back")));
+				ASSERT_THAT(IsTrue(ReadBackBuffer(MoveTemp(Capture.NodeDescBuffer), NodeDescSize * ExpectedMacroGroupCount, *OutNodeDescs), TEXT("Node descs read back")));
 			}
 			if (OutIndirectArgs)
 			{
 				TArray<uint8> Bytes;
-				const uint32 NumBytes = 2 * sizeof(FRHIDispatchIndirectParameters);
+				const uint32 ArgsCount = ExpectedMacroGroupCount + 1;
+				const uint32 NumBytes = ArgsCount * sizeof(FRHIDispatchIndirectParameters);
 				ASSERT_THAT(IsTrue(ReadBackBuffer(MoveTemp(Capture.IndirectArgsBuffer), NumBytes, Bytes), TEXT("Indirect args read back")));
-				OutIndirectArgs->SetNumUninitialized(2);
+				OutIndirectArgs->SetNumUninitialized(ArgsCount);
 				FMemory::Memcpy(OutIndirectArgs->GetData(), Bytes.GetData(), NumBytes);
 			}
 		}
 
+		/** Voxelizes one groom stretched to Size cm (0 keeps the asset size on that axis) and centered under the view. */
+		void RenderStretchedGroom(const FVector& Size, int32 GPUDriven, TArray<uint8>* OutNodeDesc, TArray<FRHIDispatchIndirectParameters>* OutIndirectArgs = nullptr)
+		{
+			FActorTestSpawner Spawner;
+			UWorld& World = Spawner.GetWorld();
+			World.BeginPlay();
+
+			// Centered: the top-down view culls far off-center hair
+			const UGroomComponent* GroomComponent = SpawnGroom(Spawner, Size, FVector::ZeroVector);
+			// Bounds carry a fixed padding that does not scale
+			const FVector StretchedSize = 2.0 * GroomComponent->Bounds.BoxExtent;
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				ASSERT_THAT(IsTrue(Size[Axis] <= 0.0 || FMath::IsNearlyEqual(StretchedSize[Axis], Size[Axis], Size[Axis] * 1.0e-2), TEXT("Groom stretched to ") + StretchedSize.ToString()));
+			}
+			RenderAndCaptureVoxelization(World, GPUDriven, 50.0, 1, OutNodeDesc, OutIndirectArgs);
+		}
+
+		struct FVoxelNode
+		{
+			FVector3f Min;
+			FVector3f Max;
+			FVector3f Resolution;
+			uint32 PageIndexOffset = 0;
+		};
+
+		// Mirrors UnpackVoxelNode (HairStrandsVoxelPageCommon.ush)
+		static FVoxelNode DecodeNodeDesc(const TArray<uint8>& NodeDescs, int32 Index)
+		{
+			const float* Floats = reinterpret_cast<const float*>(NodeDescs.GetData() + Index * NodeDescSize);
+			const uint32* Uints = reinterpret_cast<const uint32*>(Floats);
+			FVoxelNode Node;
+			Node.Min = FVector3f(Floats[0], Floats[1], Floats[2]);
+			Node.Max = FVector3f(Floats[4], Floats[5], Floats[6]);
+			Node.Resolution = FVector3f(Uints[3] & 0xFF, (Uints[3] >> 8) & 0xFF, (Uints[3] >> 16) & 0xFF);
+			Node.PageIndexOffset = Uints[7] & 0x1FFFFF;
+			return Node;
+		}
+
 		/** The bounds are snapped to Resolution * PageWorldSize, so a wrapped resolution gives a different page size per axis. */
+		void CheckNodeConsistent(const FVoxelNode& Node, int32 Index)
+		{
+			const FVector3f PageSize = (Node.Max - Node.Min) / Node.Resolution;
+			const FString Description = FString::Printf(TEXT("node %d: resolution %s, page size %s"), Index, *Node.Resolution.ToString(), *PageSize.ToString());
+			ASSERT_THAT(IsTrue(Node.Resolution.GetMin() >= 1.0f, TEXT("Node valid: ") + Description));
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(PageSize.X, PageSize.Y, PageSize.Y * 1.0e-3f) && FMath::IsNearlyEqual(PageSize.X, PageSize.Z, PageSize.Z * 1.0e-3f), TEXT("Resolution matches bounds: ") + Description));
+		}
+
 		void CheckNodeDescCapped(const TArray<uint8>& NodeDesc)
 		{
 			ASSERT_THAT(IsTrue(NodeDesc.Num() == NodeDescSize, TEXT("Node desc captured")));
-			const float* Floats = reinterpret_cast<const float*>(NodeDesc.GetData());
-			const uint32 PackedResolution = reinterpret_cast<const uint32*>(NodeDesc.GetData())[3];
-			const FVector3f Resolution(PackedResolution & 0xFF, (PackedResolution >> 8) & 0xFF, (PackedResolution >> 16) & 0xFF);
-			const FVector3f PageSize = (FVector3f(Floats[4], Floats[5], Floats[6]) - FVector3f(Floats[0], Floats[1], Floats[2])) / Resolution;
-			const FString Description = FString::Printf(TEXT("resolution %s, page size %s"), *Resolution.ToString(), *PageSize.ToString());
-			ASSERT_THAT(IsTrue(Resolution.GetMin() >= 1.0f, TEXT("Node valid: ") + Description));
-			ASSERT_THAT(IsTrue(Resolution.X == 255.0f, TEXT("X resolution capped: ") + Description));
-			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(PageSize.X, PageSize.Y, PageSize.Y * 1.0e-3f) && FMath::IsNearlyEqual(PageSize.X, PageSize.Z, PageSize.Z * 1.0e-3f), TEXT("Resolution matches bounds: ") + Description));
+			const FVoxelNode Node = DecodeNodeDesc(NodeDesc, 0);
+			CheckNodeConsistent(Node, 0);
+			ASSERT_THAT(IsTrue(Node.Resolution.X == 255.0f, TEXT("X resolution capped: ") + Node.Resolution.ToString()));
+		}
+
+		/** Every node valid and consistent, and the page index ranges of the macro groups do not overlap. */
+		void CheckNodeDescsDisjoint(const TArray<uint8>& NodeDescs, int32 NodeCount)
+		{
+			ASSERT_THAT(IsTrue(NodeDescs.Num() == NodeCount * int32(NodeDescSize), TEXT("Node descs captured")));
+			TArray<FVoxelNode> Nodes;
+			for (int32 Index = 0; Index < NodeCount; ++Index)
+			{
+				Nodes.Add(DecodeNodeDesc(NodeDescs, Index));
+				CheckNodeConsistent(Nodes.Last(), Index);
+			}
+			Nodes.Sort([](const FVoxelNode& A, const FVoxelNode& B) { return A.PageIndexOffset < B.PageIndexOffset; });
+			for (int32 Index = 1; Index < NodeCount; ++Index)
+			{
+				const FVoxelNode& Previous = Nodes[Index - 1];
+				const uint32 PreviousEnd = Previous.PageIndexOffset + uint32(Previous.Resolution.X * Previous.Resolution.Y * Previous.Resolution.Z);
+				ASSERT_THAT(IsTrue(PreviousEnd <= Nodes[Index].PageIndexOffset, FString::Printf(TEXT("Page index ranges overlap: [%u, %u) and offset %u"), Previous.PageIndexOffset, PreviousEnd, Nodes[Index].PageIndexOffset)));
+			}
+		}
+
+		/**
+		 * Voxelizes CountX * CountY grooms on a grid, centered under a view high enough to see them all. Grooms are spaced so that no two
+		 * macro group candidates merge: the renderer merges when bounding spheres grown by half the longest strand intersect (HairStrandsMacroGroup.cpp).
+		 */
+		void RenderGroomGrid(int32 CountX, int32 CountY, int32 GPUDriven, uint32 ExpectedMacroGroupCount)
+		{
+			FActorTestSpawner Spawner;
+			UWorld& World = Spawner.GetWorld();
+			World.BeginPlay();
+
+			float MaxCurveLength = 0.0f;
+			for (const FHairGroupInfoWithVisibility& Info : Groom->GetHairGroupsInfo())
+			{
+				MaxCurveLength = FMath::Max(MaxCurveLength, Info.MaxCurveLength);
+			}
+			TArray<UGroomComponent*> GroomComponents;
+			for (int32 Index = 0; Index < CountX * CountY; ++Index)
+			{
+				GroomComponents.Add(SpawnGroom(Spawner, FVector::ZeroVector, FVector::ZeroVector));
+			}
+			const double MergeRadius = GroomComponents[0]->Bounds.SphereRadius + 0.5 * MaxCurveLength;
+			const double Spacing = 1.5 * 2.0 * MergeRadius;
+			ASSERT_THAT(IsTrue(MaxCurveLength > 0.0f && MergeRadius > 0.0, FString::Printf(TEXT("Merge radius %f"), MergeRadius)));
+			for (int32 Y = 0; Y < CountY; ++Y)
+			{
+				for (int32 X = 0; X < CountX; ++X)
+				{
+					UGroomComponent* GroomComponent = GroomComponents[Y * CountX + X];
+					const FVector Center((X - 0.5 * (CountX - 1)) * Spacing, (Y - 0.5 * (CountY - 1)) * Spacing, 0.0);
+					GroomComponent->SetWorldLocation(GroomComponent->GetComponentLocation() - GroomComponent->Bounds.Origin + Center);
+				}
+			}
+			// 45 degree FOV: the grid half diagonal must fit within ViewHeight * tan(22.5 degrees), with margin
+			const double ViewHeight = 2.0 * FVector2D(CountX, CountY).Size() * Spacing;
+			TArray<uint8> NodeDescs;
+			TArray<FRHIDispatchIndirectParameters> Args;
+			RenderAndCaptureVoxelization(World, GPUDriven, ViewHeight, ExpectedMacroGroupCount, &NodeDescs, &Args);
+			CheckNodeDescsDisjoint(NodeDescs, ExpectedMacroGroupCount);
+
+			// Args[0] is the global page count, then one entry per macro group
+			for (uint32 MacroGroupIndex = 0; MacroGroupIndex < ExpectedMacroGroupCount; ++MacroGroupIndex)
+			{
+				ASSERT_THAT(IsTrue(Args[1 + MacroGroupIndex].ThreadGroupCountZ > 0, FString::Printf(TEXT("Macro group %u allocated no voxel page"), MacroGroupIndex)));
+			}
+
+			// Node bounds are in translated world space (world + PreViewTranslation, i.e. minus the view origin). Grooms past the cap must be merged, not dropped.
+			const FVector3f ViewOrigin(0.0f, 0.0f, float(ViewHeight));
+			for (const UGroomComponent* GroomComponent : GroomComponents)
+			{
+				const FVector3f Center = FVector3f(GroomComponent->Bounds.Origin) - ViewOrigin;
+				bool bCovered = false;
+				for (uint32 MacroGroupIndex = 0; MacroGroupIndex < ExpectedMacroGroupCount && !bCovered; ++MacroGroupIndex)
+				{
+					const FVoxelNode Node = DecodeNodeDesc(NodeDescs, MacroGroupIndex);
+					bCovered = FBox3f(Node.Min, Node.Max).IsInsideOrOn(Center);
+				}
+				ASSERT_THAT(IsTrue(bCovered, TEXT("Groom not covered by any macro group: ") + GroomComponent->Bounds.Origin.ToString()));
+			}
 		}
 
 		// Defaults, pinned so the page counts below hold
@@ -354,6 +470,43 @@ namespace UE::Groom::Test
 				return;
 			}
 			RenderWideGroom(1);
+		}
+
+		TEST_METHOD(VoxelizationMacroGroupsCPUDriven)
+		{
+			if (SkipWithoutGPU(EHairStrandsShaderType::Strands))
+			{
+				return;
+			}
+			RenderGroomGrid(2, 2, 0, 4);
+		}
+
+		TEST_METHOD(VoxelizationMacroGroupsGPUDriven)
+		{
+			if (SkipWithoutGPU(EHairStrandsShaderType::Strands))
+			{
+				return;
+			}
+			RenderGroomGrid(2, 2, 1, 4);
+		}
+
+		/** Past MAX_HAIR_MACROGROUP_COUNT, grooms merge into the closest macro group. */
+		TEST_METHOD(VoxelizationMacroGroupsOverCapCPUDriven)
+		{
+			if (SkipWithoutGPU(EHairStrandsShaderType::Strands))
+			{
+				return;
+			}
+			RenderGroomGrid(5, 4, 0, MAX_HAIR_MACROGROUP_COUNT);
+		}
+
+		TEST_METHOD(VoxelizationMacroGroupsOverCapGPUDriven)
+		{
+			if (SkipWithoutGPU(EHairStrandsShaderType::Strands))
+			{
+				return;
+			}
+			RenderGroomGrid(5, 4, 1, MAX_HAIR_MACROGROUP_COUNT);
 		}
 	};
 }
