@@ -12,6 +12,7 @@
 		<Property Name="OutputPath" Value="$(BaseOutputPath)/win-x64/" />
 		
 		<Node Name="Build OidcToken Win64" Requires="Test OidcToken Win64">
+			<Delete Directories="$(RootDir)/$(OutputPath)" />
 			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishWindows -p:OidcTokenBuildChange=$(Change) -p:RequireOidcTokenBuildChange=true" />
 		</Node>
 		
@@ -32,6 +33,7 @@
 		<Property Name="OutputPath" Value="$(BaseOutputPath)/osx-x64/" />
 		
 		<Node Name="Build OidcToken Mac" Requires="Test OidcToken Mac">
+			<Delete Directories="$(RootDir)/$(OutputPath)" />
 			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishMac -p:OidcTokenBuildChange=$(Change) -p:RequireOidcTokenBuildChange=true" />
 		</Node>
 
@@ -52,6 +54,7 @@
 		<Property Name="OutputPath" Value="$(BaseOutputPath)/osx-arm64/" />
 		
 		<Node Name="Build OidcToken Mac Arm64" Requires="Test OidcToken Mac Arm64">
+			<Delete Directories="$(RootDir)/$(OutputPath)" />
 			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishMacArm64 -p:OidcTokenBuildChange=$(Change) -p:RequireOidcTokenBuildChange=true" />
 		</Node>
 
@@ -72,6 +75,7 @@
 		<Property Name="OutputPath" Value="$(BaseOutputPath)/linux-x64/" />
 
 		<Node Name="Build OidcToken Linux" Requires="Test OidcToken Linux">
+			<Delete Directories="$(RootDir)/$(OutputPath)" />
 			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishLinux -p:OidcTokenBuildChange=$(Change) -p:RequireOidcTokenBuildChange=true" />
 		</Node>
 		
@@ -90,6 +94,7 @@
 		<Property Name="OutputPath" Value="$(BaseOutputPath)/portable/" />
 
 		<Node Name="Build OidcToken Portable" Requires="Test OidcToken Portable">
+			<Delete Directories="$(RootDir)/$(OutputPath)" />
 			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishPortable -p:OidcTokenBuildChange=$(Change) -p:RequireOidcTokenBuildChange=true" />
 		</Node>
 
