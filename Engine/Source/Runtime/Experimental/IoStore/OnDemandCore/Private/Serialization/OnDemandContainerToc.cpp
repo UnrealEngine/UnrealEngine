@@ -1560,7 +1560,8 @@ TIoStatusOr<FOnDemandContainerTocView> FOnDemandTocReader::ReadContainer(
 
 	const bool bMemoryMap = FPlatformProperties::SupportsMemoryMappedFiles()
 		&& EnumHasAnyFlags(Options, EOnDemandTocReaderOptions::MemoryMap);
-	const bool bMapHeader = bMemoryMap && EnumHasAnyFlags(Options, EOnDemandTocReaderOptions::MapContainerHeader);
+	const bool bMapHeader = FPlatformProperties::SupportsMemoryMappedFiles()
+		&& EnumHasAllFlags(Options, EOnDemandTocReaderOptions::MemoryMap | EOnDemandTocReaderOptions::MapContainerHeader);
 	const int64 MappedSize = ContainerDataSize + (bMapHeader ? int64(Container.ContainerHeaderSize) : 0);
 
 	// The tables are optional, so malformed ones are dropped rather than failing the read
