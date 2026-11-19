@@ -257,6 +257,11 @@ void UMassCrowdLaneDataRenderingComponent::DebugDrawOnCanvas(UCanvas* Canvas, AP
 			FZoneGraphLaneLocation CenterLoc;
 			UE::ZoneGraph::Query::CalculateLocationAlongLaneFromRatio(ZoneStorage, LaneIdx, 0.5f, CenterLoc);
 			const FVector Location = FVector(GetComponentTransform().TransformPosition(CenterLoc.Position));
+			// The checked narrowing below needs a location inside the view frustum, which keeps the projected X and Y within the canvas.
+			if (!View->ViewFrustum.IntersectBox(Location, FVector::ZeroVector))
+			{
+				continue;
+			}
 			const FVector ScreenLoc = Canvas->Project(Location);
 
 			if (WaitAreaData != nullptr)

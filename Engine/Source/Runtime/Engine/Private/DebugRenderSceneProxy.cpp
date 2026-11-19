@@ -46,7 +46,8 @@ FVector3f UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(const TNotNull<con
 }
 FVector3f UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(const TNotNull<const FSceneView*> View, const FCanvas& Canvas, const FVector WorldLocation)
 {
-	const FVector3f ScreenLocation = LWC::NarrowWorldPositionChecked(View->Project(WorldLocation));
+	// The projected location is unbounded close to the camera plane, so the narrowing is not checked.
+	const FVector3f ScreenLocation = FVector3f(FVector(View->Project(WorldLocation)));
 	const float InvDPIScale = 1.f / Canvas.GetDPIScale();
 	const FIntRect& UnscaledViewRect = View->UnscaledViewRect;
 	const float HalfWidth = UnscaledViewRect.Width() * 0.5f;
