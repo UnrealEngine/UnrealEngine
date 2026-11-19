@@ -51,7 +51,11 @@ public class libstrophe : ModuleRules
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
-			PublicAdditionalLibraries.Add(Path.Combine(StropheLibRootPath, "Unix", Target.Architecture.LinuxName.ToString(), ConfigName, "libstrophe" + ((Target.LinkType != TargetLinkType.Monolithic) ? "_fPIC" : "") + ".a"));
+			// The Unix builds have TLS disabled, but still get one build per OpenSSL
+			// version: they define tls_free, which OpenSSL 3's libssl also exports,
+			// and only the builds made from the renamed source avoid the clash.
+			string OpenSSLSubdir = OpenSSL.GetDependentLibrarySubdirectory(Target);
+			PublicAdditionalLibraries.Add(Path.Combine(StropheLibRootPath, "Unix", Target.Architecture.LinuxName.ToString(), ConfigName, OpenSSLSubdir, "libstrophe" + ((Target.LinkType != TargetLinkType.Monolithic) ? "_fPIC" : "") + ".a"));
 			PublicSystemLibraries.Add("resolv");
 		}
 	}

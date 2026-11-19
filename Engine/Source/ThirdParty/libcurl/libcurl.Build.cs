@@ -27,13 +27,16 @@ public class libcurl : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
+			// One build per OpenSSL version; see the Windows branch below.
+			string OpenSSLSubdir = OpenSSL.GetDependentLibrarySubdirectory(Target);
+
 			if (bDebugMode)
 			{
-				PublicAdditionalLibraries.Add(Path.Combine(LibCurlPath, "lib", "Unix", Target.Architecture.LinuxName, "Debug", "libcurl-d.a"));	
+				PublicAdditionalLibraries.Add(Path.Combine(LibCurlPath, "lib", "Unix", Target.Architecture.LinuxName, "Debug", OpenSSLSubdir, "libcurl-d.a"));
 			}
 			else
 			{
-				PublicAdditionalLibraries.Add(Path.Combine(LibCurlPath, "lib", "Unix", Target.Architecture.LinuxName, "Release", "libcurl.a"));
+				PublicAdditionalLibraries.Add(Path.Combine(LibCurlPath, "lib", "Unix", Target.Architecture.LinuxName, "Release", OpenSSLSubdir, "libcurl.a"));
 			}
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android))

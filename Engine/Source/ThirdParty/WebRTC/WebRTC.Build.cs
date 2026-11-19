@@ -126,7 +126,7 @@ public class WebRTC : ModuleRules
 				PublicDefinitions.Add("WEBRTC_POSIX=1");
 
 				// This is slightly different than the other platforms
-				string LibraryPath = Path.Combine(WebRtcSdkPath, "Lib", PlatformSubdir, Target.Architecture.LinuxName, ConfigPath);
+				string LibraryPath = Path.Combine(WebRtcSdkPath, "Lib", PlatformSubdir, Target.Architecture.LinuxName, ConfigPath, OpenSSLVariant);
 				PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "libwebrtc.a"));
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Mac && bShouldUse5414WebRTC)

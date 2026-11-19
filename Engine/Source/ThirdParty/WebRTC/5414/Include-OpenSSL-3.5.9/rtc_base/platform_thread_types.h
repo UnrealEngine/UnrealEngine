@@ -33,6 +33,14 @@
 #endif
 // clang-format on
 
+// Heap-allocated thread stacks add a data member to rtc::Thread and
+// rtc::PlatformThread. Desktop Linux leaves it out, so both classes keep the
+// layout of archives built before heap stacks existed, and takes its thread
+// stacks from pthread instead.
+#if defined(WEBRTC_POSIX) && !(defined(WEBRTC_LINUX) && !defined(WEBRTC_ANDROID))
+#define WEBRTC_HEAP_THREAD_STACK 1
+#endif
+
 namespace rtc {
 #if defined(WEBRTC_WIN)
 typedef DWORD PlatformThreadId;

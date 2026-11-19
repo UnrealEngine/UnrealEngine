@@ -34,8 +34,10 @@ public class OpenSSL : ModuleRules
 	/// </summary>
 	public static bool TargetUsesOpenSSL3(ReadOnlyTargetRules Target)
 	{
-		return Target.Platform == UnrealTargetPlatform.Win64
-			&& Target.Architecture != UnrealArch.Arm64;
+		// Linux here is x86_64 only: LinuxArm64 is a separate platform and stays
+		// on 1.1.1t.
+		return (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64)
+			|| Target.Platform == UnrealTargetPlatform.Linux;
 	}
 
 	/// <summary>

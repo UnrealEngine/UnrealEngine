@@ -50,7 +50,7 @@ class PlatformThread final {
   explicit PlatformThread(const absl::string_view& name);
 
   PlatformThread(Handle handle, bool joinable, const absl::string_view& name, std::unique_ptr<PlatformThread>&& personal_id
-#if defined(WEBRTC_POSIX)
+#if defined(WEBRTC_HEAP_THREAD_STACK)
     , std::unique_ptr<void, webrtc::AlignedFreeDeleter>&& thread_stack = nullptr
 #endif
   );
@@ -122,7 +122,7 @@ class PlatformThread final {
   std::string name_;
   std::unique_ptr<PlatformThread> personal_id_;
   bool internal_ = false;
-#if defined(WEBRTC_POSIX)
+#if defined(WEBRTC_HEAP_THREAD_STACK)
   std::unique_ptr<void, webrtc::AlignedFreeDeleter> thread_stack_;
 #endif
 };

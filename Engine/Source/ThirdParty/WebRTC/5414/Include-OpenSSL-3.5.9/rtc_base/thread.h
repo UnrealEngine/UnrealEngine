@@ -519,7 +519,9 @@ class RTC_LOCKABLE RTC_EXPORT Thread : public webrtc::TaskQueueBase {
 
 #if defined(WEBRTC_POSIX)
   pthread_t thread_ = 0;
+#if defined(WEBRTC_HEAP_THREAD_STACK)
   std::unique_ptr<void, webrtc::AlignedFreeDeleter> thread_stack_;
+#endif
 #endif
 
 #if defined(WEBRTC_WIN)

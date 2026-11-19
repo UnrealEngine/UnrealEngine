@@ -20,11 +20,20 @@ public class DotNetPerforceLib : ModuleRules
 		string apiPath = Target.UEThirdPartySourceDirectory + "Perforce/p4api-2023.2/";
 		if (target.Platform == UnrealTargetPlatform.Linux)
 		{
-			PublicSystemIncludePaths.Add(apiPath + "Linux/include");
-			PublicAdditionalLibraries.Add(apiPath + "Linux/lib/libclient.a");
-			PublicAdditionalLibraries.Add(apiPath + "Linux/lib/librpc.a");
-			PublicAdditionalLibraries.Add(apiPath + "Linux/lib/libsupp.a");
-			PublicAdditionalLibraries.Add(apiPath + "Linux/lib/libp4script_cstub.a");
+			// The 2023.2 Linux libraries are built against OpenSSL 1.1.1 and import
+			// functions that OpenSSL 3 removed. A target on OpenSSL 3 takes the P4API
+			// built for it, as the Perforce module does.
+			string linuxApiPath = apiPath + "Linux/";
+			if (OpenSSL.TargetUsesOpenSSL3(target))
+			{
+				linuxApiPath = Target.UEThirdPartySourceDirectory + "Perforce/p4api-2025.1/Linux/" + OpenSSL.GetDependentLibrarySubdirectory(target) + "/";
+			}
+
+			PublicSystemIncludePaths.Add(linuxApiPath + "include");
+			PublicAdditionalLibraries.Add(linuxApiPath + "lib/libclient.a");
+			PublicAdditionalLibraries.Add(linuxApiPath + "lib/librpc.a");
+			PublicAdditionalLibraries.Add(linuxApiPath + "lib/libsupp.a");
+			PublicAdditionalLibraries.Add(linuxApiPath + "lib/libp4script_cstub.a");
 
 			PublicSystemLibraries.Add("dl");
 		}

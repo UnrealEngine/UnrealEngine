@@ -38,7 +38,10 @@ public class libWebSockets : ModuleRules
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 			{
-				return Path.Combine(WebSocketsPackagePath, "include", "Unix", Target.Architecture.LinuxName);
+				// The Unix headers are split per OpenSSL version too: lws_config.h
+				// records which OpenSSL APIs the library was built to use, and UE has
+				// to compile against the one that matches the library it links.
+				return Path.Combine(WebSocketsPackagePath, "include", "Unix", Target.Architecture.LinuxName, OpenSSL.GetDependentLibrarySubdirectory(Target));
 			}
 			else
 			{
@@ -57,7 +60,7 @@ public class libWebSockets : ModuleRules
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 			{
-				return Path.Combine(WebSocketsPackagePath, "lib", "Unix", Target.Architecture.LinuxName, ConfigName);
+				return Path.Combine(WebSocketsPackagePath, "lib", "Unix", Target.Architecture.LinuxName, ConfigName, OpenSSL.GetDependentLibrarySubdirectory(Target));
 			}
 			else
 			{

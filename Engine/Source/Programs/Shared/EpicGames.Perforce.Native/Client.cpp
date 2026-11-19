@@ -518,6 +518,10 @@ public:
 	const FileSysType Type;
 	class FClientUser& User;
 
+	// P4API 2025.1 widened the result of StatModTime() and StatAccessTime() from int,
+	// and the P4API version differs per platform, so take the type from the base class.
+	using FStatTime = decltype(static_cast<FileSys*>(nullptr)->StatModTime());
+
 	FFileSys(FileSysType InType, FClientUser& InUser)
 		: Type(InType)
 		, User(InUser)
@@ -535,7 +539,7 @@ public:
 	virtual void	Seek(offL_t offset, Error*) override { assert(false); }
 	virtual offL_t	Tell() override { assert(false); return 0; }
 
-	virtual int StatAccessTime() override { assert(false); return 0; }
+	virtual FStatTime StatAccessTime() override { assert(false); return 0; }
 
 	virtual void	MakeLocalTemp(char* file) override { assert(false); }
 	virtual void	SetDeleteOnClose() override { }
@@ -606,7 +610,7 @@ public:
 		return 0;
 	}
 
-	virtual int StatModTime() override
+	virtual FStatTime StatModTime() override
 	{
 		return 0;
 	}

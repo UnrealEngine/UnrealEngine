@@ -35,6 +35,23 @@ public class Perforce : ModuleRules
 			// The curl bundled in libp4api seeds its random numbers through BCrypt.
 			PublicSystemLibraries.Add("bcrypt.lib");
 		}
+		else if (Target.Platform == UnrealTargetPlatform.Linux && OpenSSL.TargetUsesOpenSSL3(Target))
+		{
+			// As above: one P4API per OpenSSL series, recorded in source.txt. This is
+			// Perforce's glibc2.3 package, the only Linux build that does not depend
+			// on GCC's libstdc++ (see source.txt).
+			string P4APIPath = Path.Combine(Target.UEThirdPartySourceDirectory, "Perforce", "p4api-2025.1", "Linux", OpenSSL.GetDependentLibrarySubdirectory(Target));
+
+			PublicSystemIncludePaths.Add(Path.Combine(P4APIPath, "include"));
+
+			string LibFolder = Path.Combine(P4APIPath, "lib");
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libclient.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "librpc.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libsupp.a"));
+
+			// P4API links OpenSSL from the target, which on Linux comes through SSL.
+			PrivateDependencyModuleNames.Add("SSL");
+		}
 		else if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64)
 		{
 			// SDK downloaded at http://ftp.perforce.com/perforce/r21.2/bin.ntx64/p4api_vs2015_dyn_openssl1.1.1.zip
