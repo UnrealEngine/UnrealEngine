@@ -98,3 +98,34 @@ https://issuetracker.google.com/issues/133774835
 For workarounds there are identity providers (IdPs) that can be used to federate the Google login and then manage api access tokens as we require. Some licensees have used used `Dex` for this. We have used `Identity Server 4` for similar features in the past (before it was discontinued). There are multiple open source IdPs that could likely serve this purpose.
  
 There maybe other solutions out there, we have very limited experience with Googles auth so if someone finds a secure and easy way to interact with the their auth we would be happy to accept changes for this.
+## Identifying the caller
+
+Pass an optional invocation label to identify the application or operation requesting authentication:
+
+```
+OidcToken.exe --Service MyOktaProvider --CallerName UnrealEditor --OutFile token.json
+OidcToken.exe --Service MyOktaProvider --CallerName UnrealEditor-Cook --OutFile token.json
+```
+
+`--CallerName` must be a nonempty HTTP product-name token. Letters, digits and hyphens are suitable; whitespace, controls, slashes and parentheses are rejected before contacting a provider. The name is appended directly, without encoding, to direct OIDC requests:
+
+```
+UnrealEngine/6.0.0 (Windows) OidcToken/1.0.0-CL123456 UnrealEditor-Cook
+```
+
+The shape is `UnrealEngine/{engineVersion} ({platformName}) OidcToken/{version} {callerName}`. The engine version comes from the shared Unreal assembly metadata (currently the fixed `6.0.0`), and does not identify the spawning engine's exact build. The platform is the runtime OS (`Windows`, `Linux` or `Mac`), including for portable builds. BuildGraph stamps the configured `OidcTokenVersion` (default `1.0.0`) with `-CL$(Change)`; local builds without `OidcTokenBuildChange` use `-dev`. Missing or invalid runtime informational metadata falls back to the application's assembly version. Version lookup needs no engine checkout or external version files.
+
+Omitting `--CallerName` still sends the engine/platform/tool prefix. The label comes only from this invocation's command line, regardless of local, remote or legacy Horde provider configuration, and is never saved in provider configuration, token storage or token-result JSON. It does not change cache keys or authorization; a later refresh invocation uses its own label. Cache hits do not force a provider request, so there is no new Okta event to inspect in that case. `--Mode Query` preserves its existing behavior: if a refresh token is stored, it validates that token by acquiring an access token and may contact the provider. Query without a stored token makes no OIDC request.
+
+The header covers direct discovery, JWKS, code-exchange, refresh and user-info requests. Interactive authorization uses the browser's own User-Agent. Configuration downloads and DDC/Horde/Zen application requests are unaffected.
+
+Applications using `EpicGames.OIDC` directly default to `UnrealEngine/{engineVersion} ({platformName}) {entryAssemblyName}/{version}` when no invocation is registered. The application identity comes from `Assembly.GetEntryAssembly()`, using its informational version or falling back to its assembly version. If the entry assembly is unavailable or its name cannot be used as an HTTP product, the shared `EpicGames.OIDC` assembly identifies the request instead. Existing headers on custom HTTP clients are retained when no invocation is registered. OidcToken already identifies its entry assembly through the `OidcToken/{version}` component when `--CallerName` is omitted.
+
+Hosts can register the shared `OidcInvocationContext` service to append an application or operation label to that default identity. The standard factory injects it into each client:
+
+```csharp
+services.AddSingleton(new OidcInvocationContext("AssetImport"));
+services.AddSingleton<IOidcTokenClientFactory, OidcTokenClientFactory>();
+```
+
+Alternatively, register `new OidcInvocationContext { UserAgent = "MyApplication/2.3.4" }` to supply the complete header. The value is validated during initialization and takes precedence over existing client headers. The invocation is immutable after initialization, and remains independent of provider configuration and stored tokens.

@@ -280,6 +280,9 @@ namespace OidcToken
 		/// </summary>
 		[Required] public string Service { get; set; } = null!;
 
+		/// <summary>Optional caller product name for this invocation's provider requests.</summary>
+		public string? CallerName { get; set; }
+
 		/// <summary>
 		/// URL of the horde server to read provider information from
 		/// </summary>

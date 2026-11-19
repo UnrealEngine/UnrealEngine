@@ -14,6 +14,7 @@ using Serilog;
 
 namespace OidcToken.Tests
 {
+	/// <summary>Verifies token output and the hosted login flow.</summary>
 	[TestClass]
 	public class OidcTokenTests
 	{
@@ -43,6 +44,7 @@ namespace OidcToken.Tests
 			return host;
 		}
 
+		/// <summary>Writes the allocated token to the requested JSON file.</summary>
 		[TestMethod]
 		public async Task AllocateTokenToJsonFile()
 		{
@@ -85,7 +87,7 @@ namespace OidcToken.Tests
 				() =>
 				{
 					Microsoft.Extensions.Logging.ILogger<OidcTokenClient>? logger = null;
-					Mock<OidcTokenClient> tokenClientMock = new Mock<OidcTokenClient>(providerName, providerInfo, TimeSpan.FromMinutes(15) , tokenStoreMock.Object, logger!)
+					Mock<OidcTokenClient> tokenClientMock = new Mock<OidcTokenClient>(providerName, providerInfo, TimeSpan.FromMinutes(15) , tokenStoreMock.Object, logger!, null!)
 					{
 						// call into the real OidcTokenClient unless the method has been mocked
 						CallBase = true
@@ -114,6 +116,7 @@ namespace OidcToken.Tests
 			}
 		}
 
+		/// <summary>Reports login failure without storing a refresh token.</summary>
 		[TestMethod]
 		public async Task FailToAllocateToken()
 		{
@@ -156,7 +159,7 @@ namespace OidcToken.Tests
 				() =>
 				{
 					Microsoft.Extensions.Logging.ILogger<OidcTokenClient>? logger = null;
-					Mock<OidcTokenClient> tokenClientMock = new Mock<OidcTokenClient>(providerName, providerInfo, TimeSpan.FromMinutes(15) , tokenStoreMock.Object, logger!)
+					Mock<OidcTokenClient> tokenClientMock = new Mock<OidcTokenClient>(providerName, providerInfo, TimeSpan.FromMinutes(15) , tokenStoreMock.Object, logger!, null!)
 					{
 						CallBase = true
 					};
@@ -202,6 +205,7 @@ namespace OidcToken.Tests
 		}
 
 		
+		/// <summary>Stores and returns the token from a successful login.</summary>
 		[TestMethod]
 		public async Task SuccessfulToken()
 		{
@@ -250,7 +254,7 @@ namespace OidcToken.Tests
 				() =>
 				{
 					Microsoft.Extensions.Logging.ILogger<OidcTokenClient>? logger = null;
-					Mock<OidcTokenClient> tokenClientMock = new Mock<OidcTokenClient>(providerName, providerInfo, TimeSpan.FromMinutes(15) , tokenStoreMock.Object, logger!)
+					Mock<OidcTokenClient> tokenClientMock = new Mock<OidcTokenClient>(providerName, providerInfo, TimeSpan.FromMinutes(15) , tokenStoreMock.Object, logger!, null!)
 					{
 						CallBase = true
 					};

@@ -3,6 +3,11 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <OidcTokenVersion Condition="'$(OidcTokenVersion)' == ''">1.0.0</OidcTokenVersion>
+    <Version>$(OidcTokenVersion)</Version>
+    <InformationalVersion Condition="'$(OidcTokenBuildChange)' != ''">$(OidcTokenVersion)-CL$(OidcTokenBuildChange)</InformationalVersion>
+    <InformationalVersion Condition="'$(OidcTokenBuildChange)' == ''">$(OidcTokenVersion)-dev</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Nullable>enable</Nullable>
     <PublishDir>..\..\..\Binaries\DotNET\OidcToken\</PublishDir>
     <EnableConfigurationBindingGenerator>false</EnableConfigurationBindingGenerator>
@@ -38,4 +43,7 @@
     <ProjectReference Include="..\Shared\EpicGames.OIDC\EpicGames.OIDC.csproj" />
   </ItemGroup>
 
+  <Target Name="ValidateOidcTokenBuildChange" BeforeTargets="Publish" Condition="'$(RequireOidcTokenBuildChange)' == 'true'">
+    <Error Condition="'$(OidcTokenBuildChange)' == '' Or !$([System.Text.RegularExpressions.Regex]::IsMatch('$(OidcTokenBuildChange)', '^[1-9][0-9]*$'))" Text="Official OidcToken publishing requires a positive OidcTokenBuildChange." />
+  </Target>
 </Project>

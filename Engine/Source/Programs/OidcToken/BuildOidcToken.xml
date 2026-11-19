@@ -12,7 +12,7 @@
 		<Property Name="OutputPath" Value="$(BaseOutputPath)/win-x64/" />
 		
 		<Node Name="Build OidcToken Win64" Requires="Test OidcToken Win64">
-			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishWindows" />
+			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishWindows -p:OidcTokenBuildChange=$(Change) -p:RequireOidcTokenBuildChange=true" />
 		</Node>
 		
 		<Node Name="Sign OidcToken Win64" Requires="Build OidcToken Win64">
@@ -32,7 +32,7 @@
 		<Property Name="OutputPath" Value="$(BaseOutputPath)/osx-x64/" />
 		
 		<Node Name="Build OidcToken Mac" Requires="Test OidcToken Mac">
-			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishMac" />
+			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishMac -p:OidcTokenBuildChange=$(Change) -p:RequireOidcTokenBuildChange=true" />
 		</Node>
 
 		<Node Name="Sign OidcToken Mac" Requires="Build OidcToken Mac">
@@ -52,7 +52,7 @@
 		<Property Name="OutputPath" Value="$(BaseOutputPath)/osx-arm64/" />
 		
 		<Node Name="Build OidcToken Mac Arm64" Requires="Test OidcToken Mac Arm64">
-			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishMacArm64" />
+			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishMacArm64 -p:OidcTokenBuildChange=$(Change) -p:RequireOidcTokenBuildChange=true" />
 		</Node>
 
 		<Node Name="Sign OidcToken Mac Arm64" Requires="Build OidcToken Mac Arm64">
@@ -72,7 +72,7 @@
 		<Property Name="OutputPath" Value="$(BaseOutputPath)/linux-x64/" />
 
 		<Node Name="Build OidcToken Linux" Requires="Test OidcToken Linux">
-			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishLinux" />
+			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishLinux -p:OidcTokenBuildChange=$(Change) -p:RequireOidcTokenBuildChange=true" />
 		</Node>
 		
 		<!-- No code signing for Linux -->
@@ -90,7 +90,7 @@
 		<Property Name="OutputPath" Value="$(BaseOutputPath)/portable/" />
 
 		<Node Name="Build OidcToken Portable" Requires="Test OidcToken Portable">
-			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishPortable" />
+			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishPortable -p:OidcTokenBuildChange=$(Change) -p:RequireOidcTokenBuildChange=true" />
 		</Node>
 
 		<!-- No code signing for Portable -->

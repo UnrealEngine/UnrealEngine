@@ -48,6 +48,7 @@ namespace OidcToken
 				Console.WriteLine("Usage: OidcToken [options]");
 				Console.WriteLine();
 				Console.WriteLine("Options: ");
+				Console.WriteLine(" --CallerName <name> - Optional HTTP product name identifying the caller, e.g. UnrealEditor or UnrealEditor-Cook.");
 				Console.WriteLine(" --Service <serviceName> - Indicate which OIDC service you intend to connect to. The connection details of the service is configured in appsettings.json/oidc-configuration.json.");
 				Console.WriteLine(" --HordeUrl <url> - Specifies the URL of a Horde server to read configuration from.");
 				Console.WriteLine(" --AuthConfigUrl <url> - Specifies the URL to read auth configuration from");
@@ -62,6 +63,18 @@ namespace OidcToken
 				return 0;
 			}
 			
+			OidcInvocationContext invocation;
+			try
+			{
+				IConfiguration invocationConfiguration = new ConfigurationBuilder().AddCommandLine(args).Build();
+				invocation = new OidcInvocationContext(invocationConfiguration[nameof(TokenServiceOptions.CallerName)]);
+			}
+			catch (Exception ex) when (ex is ArgumentException or FormatException)
+			{
+				await Console.Error.WriteLineAsync($"--CallerName: {ex.Message}");
+				return (int)ExitCodeHelper.ExitCode.UnknownError;
+			}
+
 			// disable reloadConfigOnChange in this process, as this can cause issues under wsl and we disable this for all configuration we actually load anyway
 			Environment.SetEnvironmentVariable("DOTNET_hostBuilder:reloadConfigOnChange", "false");
 
@@ -229,7 +242,9 @@ namespace OidcToken
 				(content, services) =>
 				{
 					IConfiguration configuration = content.Configuration;
-					services.AddOptions<TokenServiceOptions>().Bind(configuration).ValidateDataAnnotations();
+					services.AddOptions<TokenServiceOptions>().Bind(configuration)
+						.PostConfigure(options => options.CallerName = invocation.CallerName)
+						.ValidateDataAnnotations();
 
 					IConfiguration serviceConfig;
 					if (hordeAuthConfig != null)
@@ -276,6 +291,7 @@ namespace OidcToken
 					services.AddOptions<OidcTokenOptions>().Bind(serviceConfig).ValidateDataAnnotations();
 
 					services.AddSingleton<IOidcTokenManager, OidcTokenManager>();
+					services.AddSingleton(invocation);
 					services.AddSingleton<IOidcTokenClientFactory, OidcTokenClientFactory>();
 					services.AddSingleton<ITokenStore>(TokenStoreFactory.CreateTokenStore);
 

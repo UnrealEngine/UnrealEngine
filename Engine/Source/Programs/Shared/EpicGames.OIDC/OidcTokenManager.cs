@@ -12,10 +12,10 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Core;
 using IdentityModel.Client;
 using IdentityModel.OidcClient;
 using IdentityModel.OidcClient.Results;
-using EpicGames.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -366,6 +366,7 @@ namespace EpicGames.OIDC
 		private readonly Uri _authorityUri;
 		private readonly string _clientId;
 		private readonly string _scopes;
+		private readonly OidcInvocationContext? _invocation;
 
 		private string? _accessToken;
 		private DateTimeOffset _tokenExpiry;
@@ -374,8 +375,9 @@ namespace EpicGames.OIDC
 		private readonly string? _genericErrorInformation;
 		private readonly bool _useDiscoveryDocument;
 
-		public OidcTokenClient(string name, ProviderInfo providerInfo, TimeSpan loginTimeout, ITokenStore tokenStore, ILogger<OidcTokenClient>? logger = null)
+		public OidcTokenClient(string name, ProviderInfo providerInfo, TimeSpan loginTimeout, ITokenStore tokenStore, ILogger<OidcTokenClient>? logger = null, OidcInvocationContext? invocation = null)
 		{
+			_invocation = invocation;
 			_name = name;
 			_providerInfo = providerInfo;
 			_loginTimeout = loginTimeout;
@@ -407,7 +409,7 @@ namespace EpicGames.OIDC
 			}
 		}
 
-		private async Task<OidcClientOptions> BuildClientOptionsAsync(Uri redirectUri, CancellationToken cancellationToken)
+		private async Task<OidcClientOptions> BuildClientOptionsAsync(Uri redirectUri, HttpClient httpClient, CancellationToken cancellationToken)
 		{
 			OidcClientOptions options = new()
 			{
@@ -418,7 +420,11 @@ namespace EpicGames.OIDC
 				FilterClaims = false,
 				RedirectUri = redirectUri.ToString(),
 				LoadProfile = _providerInfo.LoadClaimsFromUserProfile,
+				HttpClientFactory = _ => httpClient,
 			};
+
+			httpClient.Timeout = options.BackchannelTimeout;
+			ApplyUserAgent(httpClient);
 
 			// we need to fetch the discovery document ourselves to support OIDC Authorities which have a subresource for it
 			// which Okta has for authorization servers for instance.
@@ -473,58 +479,67 @@ namespace EpicGames.OIDC
 			{
 				try
 				{
-#pragma warning disable CA2000 // Dispose objects before losing scope <-- FALSE POSITIVE?
+					using HttpClient httpClient = CreateHttpClient();
 					using OidcHttpServer http = CreateHttpServer();
-#pragma warning restore CA2000 // Dispose objects before losing scope
 
 					// build the url the server should be hosted at
 					string prefix = $"{uri.Scheme}{Uri.SchemeDelimiter}{uri.Authority}/";
 					http.AddPrefixes(prefix);
 					http.Start();
 
-					OidcClientOptions options = await BuildClientOptionsAsync(uri, cancellationToken);
+					OidcClientOptions options = await BuildClientOptionsAsync(uri, httpClient, cancellationToken);
 					OidcClient oidcClient = DoCreateOidcClient(options);
 					// generate the appropriate codes we need to login
 					AuthorizeState loginState = await oidcClient!.PrepareLoginAsync(cancellationToken: cancellationToken);
 
 					// start the user browser
-#pragma warning disable CA2000 // Dispose objects before losing scope <-- FALSE POSITIVE?
 					using (Process? process = OpenBrowser(loginState.StartUrl))
 					{
 						using (IDisposable _ = cancellationToken.Register(() => http.Stop()))
 						{
-							CancellationTokenSource tokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-
+							using CancellationTokenSource tokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+							Task<LoginResult> processHttpTask = Task.Run(async () => await ProcessHttpRequestAsync(http, loginState, oidcClient, tokenSource.Token), CancellationToken.None);
 							try
 							{
-#pragma warning disable CA2025 // On a timeout the task is left running on purpose: GetContext can't be cancelled, so disposing the listener is what ends it
-								Task<LoginResult> processHttpTask = ProcessHttpRequestAsync(http, loginState, oidcClient, tokenSource.Token);
-#pragma warning restore CA2025
-								Task finishedTask = await Task.WhenAny(Task.Delay(_loginTimeout, cancellationToken), processHttpTask);
+								Task finishedTask = await Task.WhenAny(Task.Delay(_loginTimeout, tokenSource.Token), processHttpTask);
+								cancellationToken.ThrowIfCancellationRequested();
 								if (finishedTask == processHttpTask)
 								{
 									loginResult = await processHttpTask;
+									// Give the browser time to finish loading the response before closing the listener.
+									await Task.Delay(2000, cancellationToken);
 								}
 								else
 								{
-									// timed out
 									loginResult = new LoginResult($"Login timed out after: {_loginTimeout.TotalMinutes} minutes");
-									await tokenSource.CancelAsync();
-									// we do not await the processHttpTask as the GetContext method does not provide any way to cancel, as such this task will be stuck until httplistener is disposed
 								}
 							}
-							catch when (cancellationToken.IsCancellationRequested)
+							finally
 							{
-								loginResult = new LoginResult("Operation cancelled");
+								try
+								{
+									await tokenSource.CancelAsync();
+									http.Stop(); // Unblocks HttpListener.GetContextAsync, which has no cancellation token.
+								}
+								catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
+								{
+									_logger?.LogDebug(ex, "OIDC listener was already stopped during login cleanup.");
+								}
+								finally
+								{
+									try
+									{
+										await processHttpTask;
+									}
+									catch (Exception ex)
+									{
+										// Observe shutdown/failure without replacing the original login outcome.
+										_logger?.LogDebug(ex, "OIDC callback ended during login cleanup.");
+									}
+								}
 							}
-
-							// wait a few seconds before shutting down the http server to give the browser time to actually load everything it needs
-							await Task.Delay(2000, cancellationToken);
-
-							http.Stop();
 						}
 					}
-#pragma warning restore CA2000 // Dispose objects before losing scope
 
 					break;
 				}
@@ -744,7 +759,8 @@ namespace EpicGames.OIDC
 		/// </summary>
 		protected virtual async Task<TokenRefreshResult> DoRefreshAsync(string refreshToken, CancellationToken cancellationToken)
 		{
-			OidcClientOptions options = await BuildClientOptionsAsync(_redirectUris.First(), cancellationToken);
+			using HttpClient httpClient = CreateHttpClient();
+			OidcClientOptions options = await BuildClientOptionsAsync(_redirectUris.First(), httpClient, cancellationToken);
 			OidcClient oidcClient = new(options);
 			RefreshTokenResult r = await oidcClient.RefreshTokenAsync(refreshToken, cancellationToken: cancellationToken);
 			return new TokenRefreshResult(r.IsError, r.Error, r.ErrorDescription, r.AccessToken, r.RefreshToken, r.AccessTokenExpiration);
@@ -840,12 +856,32 @@ namespace EpicGames.OIDC
 			}
 		}
 
+		/// <summary>Creates an HTTP client whose ownership is transferred to the login, refresh, or discovery operation.</summary>
+		protected virtual HttpClient CreateHttpClient()
+		{
+			return new HttpClient();
+		}
+
+		private void ApplyUserAgent(HttpClient client)
+		{
+			if (_invocation != null)
+			{
+				client.DefaultRequestHeaders.UserAgent.Clear();
+				client.DefaultRequestHeaders.UserAgent.ParseAdd(_invocation.UserAgent);
+			}
+			else if (client.DefaultRequestHeaders.UserAgent.Count == 0)
+			{
+				client.DefaultRequestHeaders.UserAgent.ParseAdd(new OidcInvocationContext().UserAgent);
+			}
+		}
+
 		private async Task<DiscoveryDocumentResponse> GetDiscoveryDocumentAsync(CancellationToken cancellationToken)
 		{
 			string baseUrl = _authorityUri.ToString().TrimEnd('/');
 			string discoUrl = $"{baseUrl}/.well-known/openid-configuration";
 
-			using HttpClient client = new();
+			using HttpClient client = CreateHttpClient();
+			ApplyUserAgent(client);
 			using DiscoveryDocumentRequest doc = new()
 			{
 				Address = discoUrl,
