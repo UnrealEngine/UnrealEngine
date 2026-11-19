@@ -308,11 +308,15 @@ void FLevelSequenceEditorSpawnRegister::OnPreObjectSaved(UObject* Object, FObjec
 				UObject* SpawnedObject = Pair.Key.ResolveObjectPtr();
 				UMovieSceneSequence*  ThisSequence = Sequencer->GetEvaluationTemplate().GetSequence(Pair.Value.TemplateID);
 
-				if (SpawnedObject && ThisSequence == SequenceBeingSaved)
+				if (SpawnedObject && ThisSequence == SequenceBeingSaved && Pair.Value.bHasBeenModified)
 				{
 					SaveDefaultSpawnableStateImpl(Pair.Value.ObjectBindingID, Pair.Value.BindingIndex, ThisSequence, SpawnedObject, Sequencer->GetSharedPlaybackState());
 				}
 			}
+
+			// Only re-save on subsequent saves if something is modified again, otherwise any round-trip error
+			// in the spawned object's state gets written back to the template on every save.
+			SequencesWithModifiedObjects.Remove(SequenceBeingSaved);
 		}
 	}
 }
