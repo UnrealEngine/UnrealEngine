@@ -10212,11 +10212,21 @@ bool UStaticMesh::GetPhysicsTriMeshDataCheckComplex(struct FTriMeshCollisionData
 	{
 #endif // #if !WITH_EDITORONLY_DATA
 
-	check(HasValidRenderData());
+	check(HasValidRenderData(/*bCheckLODForVerts*/ false));
 
 	// Get the LOD level to use for collision
 	// Always use 0 if asking for 'all tri data'
 	const int32 UseLODIndex = bInUseAllTriData ? 0 : FMath::Clamp(LODForCollision, 0, GetRenderData()->LODResources.Num()-1);
+
+	// The LOD read below is the one that must hold vertices, the same LOD ContainsPhysicsTriMeshData checks before a
+	// cook calls this. The mesh's min LOD (what HasValidRenderData() checks by default) can be empty while the collision
+	// LOD is not, e.g. a Nanite mesh whose cached render data has an empty fallback LOD 0; asserting on it crashed the
+	// editor's async post-load physics cook although the collision LOD was valid.
+	if (UseLODIndex != FMath::Clamp<int32>(GetMinLODIdx(), 0, GetRenderData()->LODResources.Num() - 1) && !HasValidRenderData())
+	{
+		UE_LOGF(LogStaticMesh, Warning, "UStaticMesh::GetPhysicsTriMeshData: the min LOD of '%ls' has no vertices; collision is read from LOD %d, which does. Its render data may need rebuilding.", *GetPathName(), UseLODIndex);
+	}
+	check(HasValidRenderData(/*bCheckLODForVerts*/ true, UseLODIndex));
 
 	FStaticMeshLODResources& LOD = GetRenderData()->LODResources[UseLODIndex];
 
