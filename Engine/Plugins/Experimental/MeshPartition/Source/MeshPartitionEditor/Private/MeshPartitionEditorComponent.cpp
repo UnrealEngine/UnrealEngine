@@ -1284,7 +1284,8 @@ void UMeshPartitionEditorComponent::DestroyPreviewSections(TArray<TObjectPtr<Mes
 	TArray<UObject*> ObjectsToCancel;
 	for (MeshPartition::APreviewSection* PreviewSection : InSectionsToDestroy)
 	{
-		if (PreviewSection == nullptr)
+		// Skip sections that an earlier call already removed
+		if (PreviewSection == nullptr || (!PreviewSections.Contains(PreviewSection) && !InteractivePreviewSections.Contains(PreviewSection)))
 		{
 			continue;
 		}
@@ -1580,6 +1581,11 @@ void UMeshPartitionEditorComponent::FinalizeAsyncTasks(const bool bInCompleteAll
 
 			if (PreviewSectionsToDestroy.Contains(ProcessedPreviewSection))
 			{
+				if (UMeshPartitionEditorSubsystem* Subsystem = UMeshPartitionEditorSubsystem::Get())
+				{
+					Subsystem->TrackGarbagePreviewSection(ProcessedPreviewSection);
+				}
+
 				constexpr bool bNetForce = false;
 				constexpr bool bShouldModifyLevel = false;
 

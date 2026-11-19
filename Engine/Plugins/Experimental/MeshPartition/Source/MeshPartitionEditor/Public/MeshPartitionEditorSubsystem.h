@@ -217,10 +217,13 @@ private:
 
 	bool bCancelPIE = false;
 	
-	// Retain an estimate of the total memory occupied by preview sections which have not been GC'd.
+	// Triangles of preview sections replaced since the last garbage collection.
 	// The editor does not GC incrementally nor at memory pressure and garbage preview section mesh data
 	// can represent a significant amount of memory over time.
-	int64 EstimatedGarbagePreviewSectionTotalMB = 0.;
+	int64 GarbagePreviewSectionTriangleCount = 0;
+
+	// Set when the triangle count passes its threshold
+	bool bCollectGarbageOnNextTick = false;
 };
 } // namespace UE::MeshPartition
 
