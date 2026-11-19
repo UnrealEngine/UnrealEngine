@@ -169,8 +169,8 @@ void SWorldWidgetScreenLayer::Tick(const FGeometry& AllottedGeometry, const doub
 
 						if ( SConstraintCanvas::FSlot* CanvasSlot = Entry.Slot )
 						{
-							FVector2D AbsoluteProjectedLocation = ViewportGeometry.LocalToAbsolute(FVector2D(ViewportPosition.X, ViewportPosition.Y));
-							FVector2D LocalPosition = AllottedGeometry.AbsoluteToLocal(AbsoluteProjectedLocation);
+							FVector2f AbsoluteProjectedLocation = ViewportGeometry.LocalToAbsolute(FVector2f(ViewportPosition.X, ViewportPosition.Y));
+							FVector2D LocalPosition = FVector2D(AllottedGeometry.AbsoluteToLocal(AbsoluteProjectedLocation));
 
 							if ( Entry.WidgetComponent )
 							{

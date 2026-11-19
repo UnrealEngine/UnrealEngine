@@ -469,7 +469,7 @@ public:
 		, InOwnerTableView);
 	}
 	
-	void SpawnContextMenu( const FVector2D& SpawnLocation )
+	void SpawnContextMenu( const FVector2f& SpawnLocation )
 	{
 		FSlateApplication::Get().PushMenu
 		(
@@ -629,7 +629,7 @@ public:
 		];
 	}
 	
-	void SpawnContextMenu( const FVector2D& SpawnLocation )
+	void SpawnContextMenu( const FVector2f& SpawnLocation )
 	{
 		FSlateApplication::Get().PushMenu
 		(
@@ -773,7 +773,7 @@ public:
 		];
 	}
 	
-	void SpawnContextMenu( const FVector2D& SpawnLocation )
+	void SpawnContextMenu( const FVector2f& SpawnLocation )
 	{
 		FSlateApplication::Get().PushMenu
 		(

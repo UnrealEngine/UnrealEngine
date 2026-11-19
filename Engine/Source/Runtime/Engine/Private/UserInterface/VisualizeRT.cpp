@@ -337,7 +337,7 @@ bool HandleVisualizeRT()
 {
 	TSharedPtr<SWindow> Window = SNew(SWindow)
 		.Title( NSLOCTEXT("VisualizeRT", "Title", "Visualize Render Targets") )
-		.ClientSize( FVector2D(1024, 640) )
+		.ClientSize( FVector2f(1024, 640) )
 		.AutoCenter(EAutoCenter::None)
 		.SupportsMaximize(true)
 		.SupportsMinimize(false)

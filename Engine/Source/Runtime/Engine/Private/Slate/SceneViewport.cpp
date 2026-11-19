@@ -155,8 +155,8 @@ void FSceneViewport::ShowCursor( bool bVisible )
 			const int32 ClampedMouseX = FMath::Clamp<int32>(SoftwareCursorPosition.X, 1, SizeX - 2);
 			const int32 ClampedMouseY = FMath::Clamp<int32>(SoftwareCursorPosition.Y, 1, SizeY - 2);
 
-			const FVector2D NormalizedLocalMousePosition = FVector2D(ClampedMouseX, ClampedMouseY) / GetSizeXY();
-			const FVector2D AbsolutePosition = CachedGeometry.LocalToAbsolute(NormalizedLocalMousePosition * CachedGeometry.GetLocalSize());
+			const FVector2f NormalizedLocalMousePosition = FVector2f(FVector2D(ClampedMouseX, ClampedMouseY) / GetSizeXY());
+			const FVector2f AbsolutePosition =CachedGeometry.LocalToAbsolute(NormalizedLocalMousePosition * CachedGeometry.GetLocalSize());
 			
 			CurrentReplyState.SetMousePos(AbsolutePosition.IntPoint());
 			 
@@ -226,7 +226,7 @@ void FSceneViewport::GetMousePos( FIntPoint& MousePosition, const bool bLocalPos
 	}
 	else
 	{
-		const FVector2D AbsoluteMousePos = CachedGeometry.LocalToAbsolute(FVector2D(CachedCursorPos.X / CachedGeometry.Scale, CachedCursorPos.Y / CachedGeometry.Scale));
+		const FVector2f AbsoluteMousePos = CachedGeometry.LocalToAbsolute(FVector2f(CachedCursorPos.X / CachedGeometry.Scale, CachedCursorPos.Y / CachedGeometry.Scale));
 		MousePosition.X = AbsoluteMousePos.X;
 		MousePosition.Y = AbsoluteMousePos.Y;
 	}
@@ -242,7 +242,7 @@ void FSceneViewport::GetUnboundedMousePos(FIntPoint& OutUnboundedMousePosition, 
 		}
 		else
 		{
-			const FVector2D AbsoluteMousePos = CachedGeometry.LocalToAbsolute(FVector2D(UnboundedPosition->X / CachedGeometry.Scale, UnboundedPosition->Y / CachedGeometry.Scale));
+			const FVector2f AbsoluteMousePos = CachedGeometry.LocalToAbsolute(FVector2f(UnboundedPosition->X / CachedGeometry.Scale, UnboundedPosition->Y / CachedGeometry.Scale));
 			OutUnboundedMousePosition.X = AbsoluteMousePos.X;
 			OutUnboundedMousePosition.Y = AbsoluteMousePos.Y;
 		}
@@ -267,9 +267,9 @@ bool FSceneViewport::GetLastPointerEventCursorPos(FIntPoint& OutPosition, uint64
 
 void FSceneViewport::SetMouse( int32 X, int32 Y )
 {
-	const FVector2D NormalizedLocalMousePosition = FVector2D(X, Y) / GetSizeXY();
-	FVector2D AbsolutePos = CachedGeometry.LocalToAbsolute(NormalizedLocalMousePosition * CachedGeometry.GetLocalSize());
-	FSlateApplication::Get().SetCursorPos( AbsolutePos.RoundToVector() );
+	const FVector2f NormalizedLocalMousePosition = FVector2f(FVector2D(X, Y) / GetSizeXY());
+	FVector2f AbsolutePos =CachedGeometry.LocalToAbsolute(NormalizedLocalMousePosition * CachedGeometry.GetLocalSize());
+	FSlateApplication::Get().SetCursorPos( FVector2D(AbsolutePos.RoundToVector()) );
 	CachedUnboundedCursorPos = CachedCursorPos = FIntPoint(X, Y);
 
 	// Keep the captured pointer position in sync with programmatic warps.
@@ -287,7 +287,7 @@ void FSceneViewport::UpdateCachedCursorPos( const FGeometry& InGeometry, const F
 	const FPlatformUserId UserId = IPlatformInputDeviceMapper::Get().GetUserForInputDevice(InMouseEvent.GetInputDeviceId());
 	if (UserId == FSlateApplication::SlateAppPrimaryPlatformUser)
 	{
-		FVector2D LocalPixelMousePos = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		FVector2D LocalPixelMousePos = FVector2D(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 
 		const FVector2D ToViewportPixelScale = UE::Slate::Viewport::GetViewportLocalToPixelScale(InGeometry, FVector2D(SizeX, SizeY));
 
@@ -319,7 +319,7 @@ void FSceneViewport::UpdateCachedCursorPos( const FGeometry& InGeometry, const F
 				if (bIsMoveEvent)
 				{
 					// Cursor delta is in desktop pixels; ToViewportPixelScale includes DPI scale which must not apply here
-					const FIntPoint UnboundDelta = (InMouseEvent.GetCursorDelta() * ToViewportPixelScale / SafeGeometryScale).IntPoint();
+					const FIntPoint UnboundDelta = (FVector2D(InMouseEvent.GetCursorDelta()) * ToViewportPixelScale / SafeGeometryScale).IntPoint();
 					CachedUnboundedCursorPos = CachedUnboundedCursorPos.GetValue() + UnboundDelta;
 				}
 			}
@@ -333,7 +333,7 @@ void FSceneViewport::UpdateCachedCursorPos( const FGeometry& InGeometry, const F
 				// When the mouse is outside the viewport or on the edge, rely on straight deltas.
 				// This distinction was made due to seeing duplicate OnMouseMove deltas being applied.
 				// If that problem can be ameliorated, the above branch should no longer be necessary.
-				const FIntPoint UnboundDelta = (InMouseEvent.GetCursorDelta() * ToViewportPixelScale).IntPoint();
+				const FIntPoint UnboundDelta = (FVector2D(InMouseEvent.GetCursorDelta()) * ToViewportPixelScale).IntPoint();
 				CachedUnboundedCursorPos = CachedUnboundedCursorPos.GetValue() + UnboundDelta;
 			}
 		}
@@ -474,7 +474,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 FVector2D FSceneViewport::VirtualDesktopPixelToViewport(FIntPoint VirtualDesktopPointPx) const
 {
 	// Virtual Desktop Pixel to local slate unit
-	const FVector2D TransformedPoint = CachedGeometry.AbsoluteToLocal(FVector2D(VirtualDesktopPointPx.X, VirtualDesktopPointPx.Y));
+	const FVector2f TransformedPoint = CachedGeometry.AbsoluteToLocal(FVector2f(VirtualDesktopPointPx.X, VirtualDesktopPointPx.Y));
 
 	// Pixels to normalized coordinates and correct for DPI scale
 	return FVector2D( TransformedPoint.X / SizeX * CachedGeometry.Scale, TransformedPoint.Y / SizeY * CachedGeometry.Scale);
@@ -485,7 +485,7 @@ FIntPoint FSceneViewport::ViewportToVirtualDesktopPixel(FVector2D ViewportCoordi
 	// Normalized to pixels transform
 	const FVector2D LocalCoordinateInSu = FVector2D( ViewportCoordinate.X * SizeX, ViewportCoordinate.Y * SizeY );
 	// Local slate unit to virtual desktop pixel.
-	const FVector2D TransformedPoint = FVector2D( CachedGeometry.LocalToAbsolute( LocalCoordinateInSu ) );
+	const FVector2D TransformedPoint = FVector2D( CachedGeometry.LocalToAbsolute( FVector2f(LocalCoordinateInSu) ) );
 
 	// Correct for DPI
 	return FIntPoint( FMath::TruncToInt(TransformedPoint.X / CachedGeometry.Scale), FMath::TruncToInt(TransformedPoint.Y / CachedGeometry.Scale) );
@@ -566,8 +566,8 @@ TUniquePtr<UE::Slate::FPaintScope> FSceneViewport::Paint(const FGeometry& Allott
 		// When a viewport element is created, its coordinates are rounded after applying the render transform.
 		// Considering that both absolute position and the size of the viewport can be non-integers,
 		// the correct draw size of the viewport can only be determined by rounding its absolute coordinates.
-		FVector2D TopLeft = AllottedGeometry.GetAbsolutePosition();
-		FVector2D BottomRight = TopLeft + AllottedGeometry.GetDrawSize();
+		FVector2D TopLeft = FVector2D(AllottedGeometry.GetAbsolutePosition());
+		FVector2D BottomRight = TopLeft + FVector2D(AllottedGeometry.GetDrawSize());
 		FIntPoint DrawSize = FIntPoint(FMath::RoundToInt(BottomRight.X) - FMath::RoundToInt(TopLeft.X), FMath::RoundToInt(BottomRight.Y) - FMath::RoundToInt(TopLeft.Y));
 		bool bIsHDREnabled = IsHDREnabled();
 
@@ -579,8 +579,8 @@ TUniquePtr<UE::Slate::FPaintScope> FSceneViewport::Paint(const FGeometry& Allott
 			FHDRMetaData OutHDRMetaData;
 			ComputeSceneViewportHDRMetaData(
 				OutHDRMetaData,
-				PaintWindow->GetPositionInScreen(),
-				PaintWindow->GetPositionInScreen() + PaintWindow->GetSizeInScreen(),
+				FVector2D(PaintWindow->GetPositionInScreen()),
+				FVector2D(PaintWindow->GetPositionInScreen() + PaintWindow->GetSizeInScreen()),
 				PaintWindow->GetNativeWindow()->GetOSWindowHandle(),
 				IsStereoRenderingAllowed());
 			// if we manage to get data for the window, we can ignore the global toggle IsHDREnabled since HDRGetMetaData will take both the global flag and the monitor properties
@@ -973,7 +973,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			// Accumulate delta changes to mouse movement.  Depending on the sample frequency of a mouse we may get many per frame.
 			//@todo Slate: In directinput, number of samples in x/y could be different...
-			const FVector2D CursorDelta = InMouseEvent.GetCursorDelta();
+			const FVector2D CursorDelta = FVector2D(InMouseEvent.GetCursorDelta());
 			MouseDelta.X += CursorDelta.X;
 			++NumMouseSamplesX;
 
@@ -1174,7 +1174,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Switch to the viewport clients world before processing input
 		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
-		const FVector2D TouchPosition = MyGeometry.AbsoluteToLocal(TouchEvent.GetScreenSpacePosition()) * MyGeometry.Scale;
+		const FVector2D TouchPosition = FVector2D(MyGeometry.AbsoluteToLocal(TouchEvent.GetScreenSpacePosition())) * MyGeometry.Scale;
 
 		const bool bEventConsumed = ClientPtr->InputTouch(this,
 			FTouchId(TouchEvent.GetInputDeviceId(), static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex())), ETouchType::ForceChanged,
@@ -1203,7 +1203,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Switch to the viewport clients world before processing input
 		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
-		const FVector2D TouchPosition = MyGeometry.AbsoluteToLocal(TouchEvent.GetScreenSpacePosition()) * MyGeometry.Scale;
+		const FVector2D TouchPosition = FVector2D(MyGeometry.AbsoluteToLocal(TouchEvent.GetScreenSpacePosition())) * MyGeometry.Scale;
 
 		const bool bEventConsumed = ClientPtr->InputTouch(this,
 			FTouchId(TouchEvent.GetInputDeviceId(), static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex())), ETouchType::FirstMove,
@@ -1235,7 +1235,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Don't steal keyboard focus to the viewport on a gesture: tap-to-focus is handled by the normal
 		// pointer path, and a gesture nothing actually handles shouldn't pull focus away from the UI.
-		if(!ClientPtr->InputGesture(this, GestureEvent.GetInputDeviceId(), GestureEvent.GetGestureType(), GestureEvent.GetGesturePhase(), GestureEvent.GetGestureDelta(), GestureEvent.IsDirectionInvertedFromDevice(), GestureEvent.GetEventTimestamp()))
+		if(!ClientPtr->InputGesture(this, GestureEvent.GetInputDeviceId(), GestureEvent.GetGestureType(), GestureEvent.GetGesturePhase(), FVector2D(GestureEvent.GetGestureDelta()), GestureEvent.IsDirectionInvertedFromDevice(), GestureEvent.GetEventTimestamp()))
 		{
 			CurrentReplyState = FReply::Unhandled();
 		}
@@ -1722,8 +1722,8 @@ void FSceneViewport::ResizeFrame(uint32 NewWindowSizeX, uint32 NewWindowSizeY, E
 		{
 			NewWindowMode = GetWindowModeType(NewWindowMode);
 
-			const FVector2D OldWindowPos = WindowToResize->GetPositionInScreen();
-			const FVector2D OldWindowSize = WindowToResize->GetClientSizeInScreen();
+			const FVector2D OldWindowPos = FVector2D(WindowToResize->GetPositionInScreen());
+			const FVector2D OldWindowSize = FVector2D(WindowToResize->GetClientSizeInScreen());
 			const EWindowMode::Type OldWindowMode = WindowToResize->GetWindowMode();
 
 			// Check if switching to exclusive fullscreen mode on a different monitor.
@@ -1788,7 +1788,7 @@ void FSceneViewport::ResizeFrame(uint32 NewWindowSizeX, uint32 NewWindowSizeY, E
 				}
 				else
 				{
-					BestWorkArea = FSlateApplication::Get().GetWorkArea(FSlateRect::FromPointAndExtent(OldWindowPos, OldWindowSize));
+					BestWorkArea = FSlateApplication::Get().GetWorkArea(FSlateRect::FromPointAndExtent(FVector2f(OldWindowPos), FVector2f(OldWindowSize)));
 				}
 
 				// A switch to window mode should position the window to be in the center of the work-area (we don't do this if we were already in window mode to allow the user to move the window)
@@ -1812,8 +1812,8 @@ void FSceneViewport::ResizeFrame(uint32 NewWindowSizeX, uint32 NewWindowSizeY, E
 					}
 					else
 					{
-						const FVector2D BestWorkAreaTopLeft = BestWorkArea.GetTopLeft();
-						const FVector2D BestWorkAreaSize = BestWorkArea.GetSize();
+						const FVector2D BestWorkAreaTopLeft = FVector2D(BestWorkArea.GetTopLeft());
+						const FVector2D BestWorkAreaSize = FVector2D(BestWorkArea.GetSize());
 
 						FVector2D CenteredWindowPos = BestWorkAreaTopLeft;
 
@@ -1894,21 +1894,21 @@ void FSceneViewport::ResizeFrame(uint32 NewWindowSizeX, uint32 NewWindowSizeY, E
 
 				if (bModeChanged || (bSizeChanged && bPositionChanged))
 				{
-					WindowToResize->ReshapeWindow(NewWindowPos.GetValue(), NewWindowSize);
+					WindowToResize->ReshapeWindow(FVector2f(NewWindowPos.GetValue()), FVector2f(NewWindowSize));
 				}
 				else if (bSizeChanged)
 				{
-					WindowToResize->Resize(NewWindowSize);
+					WindowToResize->Resize(FVector2f(NewWindowSize));
 				}
 				else
 				{
-					WindowToResize->MoveWindowTo(NewWindowPos.GetValue());
+					WindowToResize->MoveWindowTo(FVector2f(NewWindowPos.GetValue()));
 				}
 			}
 
 			// Resize viewport
-			FVector2D ViewportSize = WindowToResize->GetWindowSizeFromClientSize(FVector2D(SizeX, SizeY));
-			FVector2D NewViewportSize = WindowToResize->GetViewportSize();
+			FVector2D ViewportSize = FVector2D(WindowToResize->GetWindowSizeFromClientSize(FVector2f(SizeX, SizeY)));
+			FVector2D NewViewportSize = FVector2D(WindowToResize->GetViewportSize());
 
 			// Resize backbuffer
 			FVector2D BackBufferSize = WindowToResize->IsMirrorWindow() ? OldWindowSize : ViewportSize;
@@ -1962,8 +1962,8 @@ void FSceneViewport::SetViewportSize(uint32 NewViewportSizeX, uint32 NewViewport
 {
 	if (TSharedPtr<SWindow> Window = FindWindow())
 	{
-		Window->SetIndependentViewportSize(FVector2D(NewViewportSizeX, NewViewportSizeY));
-		const FVector2D vp = Window->IsMirrorWindow() ? Window->GetSizeInScreen() : Window->GetViewportSize();
+		Window->SetIndependentViewportSize(FVector2f(NewViewportSizeX, NewViewportSizeY));
+		const FVector2f vp = Window->IsMirrorWindow() ? Window->GetSizeInScreen() : Window->GetViewportSize();
 		FSlateApplicationBase::Get().GetRenderer()->UpdateFullscreenState(Window.ToSharedRef(), vp.X, vp.Y);
 		ResizeViewport(NewViewportSizeX, NewViewportSizeY, Window->GetWindowMode());
 	}
@@ -2214,8 +2214,8 @@ void FSceneViewport::UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 
 			if (TSharedPtr<SWindow> Window = FindWindow())
 			{
 				OSWindow = Window->GetNativeWindow()->GetOSWindowHandle();
-				WindowTopLeft = Window->GetPositionInScreen();
-				WindowBottomRight = Window->GetPositionInScreen() + Window->GetSizeInScreen();
+				WindowTopLeft = FVector2D(Window->GetPositionInScreen());
+				WindowBottomRight = FVector2D(Window->GetPositionInScreen() + Window->GetSizeInScreen());
 			}
 		}
 
@@ -2326,8 +2326,8 @@ void FSceneViewport::RefreshHDRLuminance()
 	FHDRMetaData HDRMetaData;
 	ComputeSceneViewportHDRMetaData(
 		HDRMetaData,
-		Window->GetPositionInScreen(),
-		Window->GetPositionInScreen() + Window->GetSizeInScreen(),
+		FVector2D(Window->GetPositionInScreen()),
+		FVector2D(Window->GetPositionInScreen() + Window->GetSizeInScreen()),
 		Window->GetNativeWindow()->GetOSWindowHandle(),
 		IsStereoRenderingAllowed());
 

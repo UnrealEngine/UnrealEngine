@@ -550,7 +550,7 @@ SRetainerWidget::EPaintRetainedContentResult SRetainerWidget::PaintRetainedConte
 
 				const float Scale = AllottedGeometry.Scale;
 
-				const FVector2D DrawSize = FVector2D(RenderTargetWidth, RenderTargetHeight);
+				const FVector2f DrawSize = FVector2f(RenderTargetWidth, RenderTargetHeight);
 				//const FGeometry WindowGeometry = FGeometry::MakeRoot(DrawSize * ( 1 / Scale ), FSlateLayoutTransform(Scale, PaintGeometry.DrawPosition));
 
 				// Update the surface brush to match the latest size.
@@ -702,7 +702,7 @@ FVector2D SRetainerWidget::ComputeDesiredSize(float LayoutScaleMuliplier) const
 {
 	if ( bEnableRetainedRendering )
 	{
-		return MyWidget->GetDesiredSize();
+		return FVector2D(MyWidget->GetDesiredSize());
 	}
 	else
 	{
@@ -752,7 +752,7 @@ int32 SRetainerWidget::PaintSlowPath(const FSlateInvalidationContext& Context)
 	FSlateRenderTransform SimplifiedRenderTransform(OriginalPaintSpaceGeometry.GetAccumulatedRenderTransform().GetMatrix().GetScale(), OriginalPaintSpaceGeometry.GetAccumulatedRenderTransform().GetTranslation());
 	FTransform2D ScalePosTransform(OriginalPaintSpaceGeometry.Scale, OriginalPaintSpaceGeometry.AbsolutePosition);
 	SimplifiedRenderTransform = Concatenate(SimplifiedRenderTransform, Inverse(ScalePosTransform));
-	const FGeometry NewPaintSpaceGeometry = FGeometry::MakeRoot(OriginalPaintSpaceGeometry.GetLocalSize(), FSlateLayoutTransform(OriginalPaintSpaceGeometry.Scale, OriginalPaintSpaceGeometry.AbsolutePosition)).MakeChild(SimplifiedRenderTransform, FVector2D::ZeroVector);
+	const FGeometry NewPaintSpaceGeometry = FGeometry::MakeRoot(OriginalPaintSpaceGeometry.GetLocalSize(), FSlateLayoutTransform(OriginalPaintSpaceGeometry.Scale, OriginalPaintSpaceGeometry.AbsolutePosition)).MakeChild(SimplifiedRenderTransform, FVector2f::ZeroVector);
 
 	if (GSlateEnableRetainedRenderingHittestRemap)
 	{

@@ -1541,14 +1541,14 @@ bool OpenColorPicker(const FColorPickerArgs& Args)
 	ensureMsgf(Args.OnColorCommitted.IsBound(), TEXT("OnColorCommitted should be bound to set the color."));
 		
 	// Determine the position of the window so that it will spawn near the mouse, but not go off the screen.
-	const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+	const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 	const FSlateRect Anchor(CursorPos.X, CursorPos.Y, CursorPos.X, CursorPos.Y);
 
 	// Because the window has not yet been created, its desired size is still unknown. 
 	// This estimate is the size of the window with 4 rows of color theme blocks, which should be large enough in most cases to compute a reasonable summon location.
-	const FVector2D PaddingForColorTheme = FVector2D(0, 130);
-	const FVector2D WindowSizeEstimate = SColorPicker::DEFAULT_WINDOW_SIZE + PaddingForColorTheme;
-	const FVector2D AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition( Anchor, WindowSizeEstimate, true, FVector2D::ZeroVector, Orient_Horizontal );
+	const FVector2f PaddingForColorTheme = FVector2f(0.f, 130.f);
+	const FVector2f WindowSizeEstimate = FVector2f(SColorPicker::DEFAULT_WINDOW_SIZE) + PaddingForColorTheme;
+	const FVector2f AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition( Anchor, WindowSizeEstimate, true, FVector2f::ZeroVector, Orient_Horizontal );
 
 	// Only override the color picker window creation behavior if we are not creating a modal color picker
 	const bool bOverrideNonModalCreation = (SColorPicker::OnColorPickerNonModalCreateOverride.IsBound() && !Args.bIsModal);
@@ -1570,7 +1570,7 @@ bool OpenColorPicker(const FColorPickerArgs& Args)
 				AdjustedSummonLocation,
 				FPopupTransitionEffect(FPopupTransitionEffect::None),
 				false,
-				FVector2D(0.f,0.f),
+				FVector2f(0.f,0.f),
 				EPopupMethod::CreateNewWindow,
 				false)->GetOwnedWindow();
 

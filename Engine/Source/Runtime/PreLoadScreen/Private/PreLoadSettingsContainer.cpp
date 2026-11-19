@@ -480,14 +480,14 @@ void FPreLoadSettingsContainerBase::CreateCustomSlateImageBrush(const FString& I
 {
 	if (bShouldLoadBrushes)
 	{
-		BrushResources.FindOrAdd(*Identifier, new FSlateDynamicImageBrush(*TexturePath, ImageDimensions));
+		BrushResources.FindOrAdd(*Identifier, new FSlateDynamicImageBrush(*TexturePath, FVector2f(ImageDimensions)));
 
 		//Make sure this dynamic image resource is registered with the SlateApplication
 		FSlateApplication::Get().GetRenderer()->GenerateDynamicImageResource(*TexturePath);
 	}
 	else
 	{
-		BrushResources.FindOrAdd(*Identifier, new FSlateDynamicImageBrush(NAME_None, ImageDimensions));
+		BrushResources.FindOrAdd(*Identifier, new FSlateDynamicImageBrush(NAME_None, FVector2f(ImageDimensions)));
 	}
 }
 

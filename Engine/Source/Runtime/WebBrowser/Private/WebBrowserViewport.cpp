@@ -28,7 +28,7 @@ void FWebBrowserViewport::Tick( const FGeometry& AllottedGeometry, double InCurr
 	{
 		const float DPI = (WebBrowserWindow->GetParentWindow().IsValid() ? WebBrowserWindow->GetParentWindow()->GetNativeWindow()->GetDPIScaleFactor() : 1.0f);
 		const float DPIScale = AllottedGeometry.Scale / DPI;
-		FVector2D AbsoluteSize = AllottedGeometry.GetLocalSize() * DPIScale;
+		FVector2f AbsoluteSize =AllottedGeometry.GetLocalSize() * DPIScale;
 		WebBrowserWindow->SetViewportSize(AbsoluteSize.IntPoint(), AllottedGeometry.GetAbsolutePosition().IntPoint());
 
 #if WITH_CEF3

@@ -222,7 +222,7 @@ void FDefaultGameMoviePlayer::Initialize(FSlateRenderer& InSlateRenderer, TShare
 
 	VirtualRenderWindow =
 		SNew(SVirtualWindow)
-		.Size(GameWindow->GetClientSizeInScreen());
+		.Size(FVector2D(GameWindow->GetClientSizeInScreen()));
 
 	WidgetRenderer = MakeShared<FMoviePlayerWidgetRenderer, ESPMode::ThreadSafe>(GameWindow, VirtualRenderWindow, &InSlateRenderer);
 
@@ -1155,7 +1155,7 @@ bool FDefaultGameMoviePlayer::MovieStreamingIsPrepared() const
 
 FVector2D FDefaultGameMoviePlayer::GetMovieSize() const
 {
-	const FVector2D ScreenSize = MainWindow.Pin()->GetClientSizeInScreen();
+	const FVector2D ScreenSize = FVector2D(MainWindow.Pin()->GetClientSizeInScreen());
 	if (MovieStreamingIsPrepared() && ActiveMovieStreamer.IsValid())
 	{
 		const double MovieAspectRatio = ActiveMovieStreamer->GetAspectRatio();
@@ -1304,7 +1304,7 @@ void FMoviePlayerWidgetRenderer::DrawWindow(float DeltaTime)
 		Scale *= MainWindow->GetDPIScaleFactor();
 	}
 
-	FVector2D DrawSize = VirtualRenderWindow->GetClientSizeInScreen() / Scale;
+	FVector2f DrawSize = VirtualRenderWindow->GetClientSizeInScreen() / Scale;
 
 
 	FGeometry WindowGeometry = FGeometry::MakeRoot(DrawSize, FSlateLayoutTransform(Scale));
@@ -1325,7 +1325,7 @@ void FMoviePlayerWidgetRenderer::DrawWindow(float DeltaTime)
 
 		int32 MaxLayerId = 0;
 		{
-			FPaintArgs PaintArgs(nullptr, *HittestGrid, FVector2D::ZeroVector, FSlateApplication::Get().GetCurrentTime(), FSlateApplication::Get().GetDeltaTime());
+			FPaintArgs PaintArgs(nullptr, *HittestGrid, FVector2f::ZeroVector, FSlateApplication::Get().GetCurrentTime(), FSlateApplication::Get().GetDeltaTime());
 
 			// Paint the window
 			MaxLayerId = VirtualRenderWindow->Paint(
@@ -1338,7 +1338,7 @@ void FMoviePlayerWidgetRenderer::DrawWindow(float DeltaTime)
 		}
 
 		SlateRenderer->DrawWindows(ScopedDrawBuffer.GetDrawBuffer());
-		ScopedDrawBuffer.GetDrawBuffer().ViewOffset = FVector2D::ZeroVector;
+		ScopedDrawBuffer.GetDrawBuffer().ViewOffset = FVector2f::ZeroVector;
 	}
 }
 

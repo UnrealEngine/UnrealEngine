@@ -224,12 +224,12 @@ int32 SPreviewDeviceOverlay::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 		const FVector2f Q1 = MapNorm(SR, ST);
 		const FVector2f Q2 = MapNorm(SR, SB);
 		const FVector2f Q3 = MapNorm(SL, SB);
-		TArray<FVector2D> Pts;
-		Pts.Add(FVector2D(Q0.X, Q0.Y));
-		Pts.Add(FVector2D(Q1.X, Q1.Y));
-		Pts.Add(FVector2D(Q2.X, Q2.Y));
-		Pts.Add(FVector2D(Q3.X, Q3.Y));
-		Pts.Add(FVector2D(Q0.X, Q0.Y));
+		TArray<FVector2f> Pts;
+		Pts.Add(Q0);
+		Pts.Add(Q1);
+		Pts.Add(Q2);
+		Pts.Add(Q3);
+		Pts.Add(Q0);
 		FSlateDrawElement::MakeLines(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(), Pts, ESlateDrawEffect::None, FLinearColor(0.0f, 0.85f, 1.0f, 1.0f), true, 1.5f);
 	}
 #endif // !UE_BUILD_SHIPPING

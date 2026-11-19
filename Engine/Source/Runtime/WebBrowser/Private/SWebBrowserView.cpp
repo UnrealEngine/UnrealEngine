@@ -740,7 +740,7 @@ void SWebBrowserView::HandleShowPopup(const FIntRect& PopupSize)
 	{
 		TSharedRef< SWidget > MenuContentRef = MenuContent.ToSharedRef();
 		const FGeometry& BrowserGeometry = WidgetPath.Widgets.Last().Geometry;
-		const FVector2D NewPosition = BrowserGeometry.LocalToAbsolute(PopupSize.Min);
+		const FVector2f NewPosition = BrowserGeometry.LocalToAbsolute(FVector2f(PopupSize.Min));
 
 		// Open the pop-up. The popup method will be queried from the widget path passed in.
 		TSharedPtr<IMenu> NewMenu = FSlateApplication::Get().PushMenu(SharedThis(this), WidgetPath, MenuContentRef, NewPosition, FPopupTransitionEffect( FPopupTransitionEffect::ComboButton ), false);

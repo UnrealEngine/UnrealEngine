@@ -142,7 +142,7 @@ int32 FCEFTextInputMethodContext::GetCharacterIndexFromPoint(const FVector2D& Po
 {
 	int32 ResultIdx = INDEX_NONE;
 
-	const FVector2D LocalPoint = CachedGeometry.AbsoluteToLocal(Point);
+	const FVector2f LocalPoint = CachedGeometry.AbsoluteToLocal(FVector2f(Point));
 	CefPoint CefLocalPoint = CefPoint(FMath::RoundToInt(LocalPoint.X), FMath::RoundToInt(LocalPoint.Y));
 
 	for (uint32 CharIdx = 0; CharIdx < CefCompositionBounds.size(); CharIdx++)
@@ -164,7 +164,7 @@ bool FCEFTextInputMethodContext::GetTextBounds(const uint32 BeginIndex, const ui
 		if (CefCompositionBounds.size() > 0)
 		{
 			// Fall back to the start of the composition
-			Position = CachedGeometry.LocalToAbsolute(FVector2D(CefCompositionBounds[0].x, CefCompositionBounds[0].y));
+			Position = FVector2D(CachedGeometry.LocalToAbsolute(FVector2f(CefCompositionBounds[0].x, CefCompositionBounds[0].y)));
 			Size = FVector2D(CefCompositionBounds[0].width, CefCompositionBounds[0].height);
 			return false;
 		}
@@ -202,7 +202,7 @@ bool FCEFTextInputMethodContext::GetTextBounds(const uint32 BeginIndex, const ui
 		}
 	}
 
-	Position = CachedGeometry.LocalToAbsolute(LocalSpaceMin);
+	Position = FVector2D(CachedGeometry.LocalToAbsolute(FVector2f(LocalSpaceMin)));
 	Size = LocalSpaceMax - LocalSpaceMin;
 
 	return false; // false means "not clipped"
@@ -211,7 +211,7 @@ bool FCEFTextInputMethodContext::GetTextBounds(const uint32 BeginIndex, const ui
 void FCEFTextInputMethodContext::GetScreenBounds(FVector2D& Position, FVector2D& Size)
 {
 	Position = CachedGeometry.GetAccumulatedRenderTransform().GetTranslation();
-	Size = TransformVector(CachedGeometry.GetAccumulatedRenderTransform(), CachedGeometry.GetLocalSize());
+	Size = FVector2D(TransformVector(CachedGeometry.GetAccumulatedRenderTransform(), CachedGeometry.GetLocalSize()));
 }
 
 bool FCEFTextInputMethodContext::UpdateCachedSlateWindow()

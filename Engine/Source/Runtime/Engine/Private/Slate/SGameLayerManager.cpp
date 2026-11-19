@@ -679,8 +679,8 @@ void SGameLayerManager::AddOrUpdatePlayerLayers(const FGeometry& AllottedGeometr
 			}		
 
 			GetNormalizeRect(Player, Position, Size);
-			Size = Size * AllottedGeometry.GetLocalSize() * InverseDPIScale;
-			Position = Position * AllottedGeometry.GetLocalSize() * InverseDPIScale;
+			Size = Size * FVector2D(AllottedGeometry.GetLocalSize()) * InverseDPIScale;
+			Position = Position * FVector2D(AllottedGeometry.GetLocalSize()) * InverseDPIScale;
 
 			if (WindowTitleBarState.Mode == EWindowTitleBarMode::VerticalBox && Size.Y > WindowTitleBarVerticalBox->GetDesiredSize().Y)
 			{

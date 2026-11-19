@@ -96,26 +96,26 @@ TSharedRef< FSlateStyleSet > FWidgetCarouselModuleStyle::Create()
 
 	Style->Set("CarouselNavigationButton", FWidgetCarouselNavigationButtonStyle()
 		.SetInnerButtonStyle(FButtonStyle(DefaultButton)
-		.SetNormal(BOX_BRUSH("WhiteBox_7px_CornerRadius", FVector2D(17, 17), FMargin(0.5), PrimaryCallToActionColor))
-			.SetPressed(BOX_BRUSH("WhiteBox_7px_CornerRadius", FVector2D(17, 17), FMargin(0.5), PrimaryCallToActionColorPressed))
-			.SetHovered(BOX_BRUSH("WhiteBox_7px_CornerRadius", FVector2D(17, 17), FMargin(0.5), PrimaryCallToActionColorHovered)))
-		.SetNavigationButtonLeftImage(IMAGE_BRUSH("Arrow-Left", FVector2D(25.0f, 42.0f)))
-		.SetNavigationButtonRightImage(IMAGE_BRUSH("Arrow-Right", FVector2D(25.0f, 42.0f))));
+		.SetNormal(BOX_BRUSH("WhiteBox_7px_CornerRadius", FVector2f(17, 17), FMargin(0.5), PrimaryCallToActionColor))
+			.SetPressed(BOX_BRUSH("WhiteBox_7px_CornerRadius", FVector2f(17, 17), FMargin(0.5), PrimaryCallToActionColorPressed))
+			.SetHovered(BOX_BRUSH("WhiteBox_7px_CornerRadius", FVector2f(17, 17), FMargin(0.5), PrimaryCallToActionColorHovered)))
+		.SetNavigationButtonLeftImage(IMAGE_BRUSH("Arrow-Left", FVector2f(25.0f, 42.0f)))
+		.SetNavigationButtonRightImage(IMAGE_BRUSH("Arrow-Right", FVector2f(25.0f, 42.0f))));
 
 	Style->Set("CarouselNavigationBar", FWidgetCarouselNavigationBarStyle()
-		.SetHighlightBrush(IMAGE_BRUSH("CarouselNavMarker", FVector2D(80.0f, 20.0f), PrimaryCallToActionColor))
+		.SetHighlightBrush(IMAGE_BRUSH("CarouselNavMarker", FVector2f(80.0f, 20.0f), PrimaryCallToActionColor))
 		.SetLeftButtonStyle(FButtonStyle(DefaultButton)
-		.SetNormal(IMAGE_BRUSH("CarouselNavLeft", FVector2D(80.0f, 20.0f), FLinearColor::White))
-		.SetHovered(IMAGE_BRUSH("CarouselNavLeft", FVector2D(80.0f, 20.0f), PrimaryCallToActionColor))
-			.SetPressed(IMAGE_BRUSH("CarouselNavLeft", FVector2D(80.0f, 20.0f), PrimaryCallToActionColorPressed)))
+		.SetNormal(IMAGE_BRUSH("CarouselNavLeft", FVector2f(80.0f, 20.0f), FLinearColor::White))
+		.SetHovered(IMAGE_BRUSH("CarouselNavLeft", FVector2f(80.0f, 20.0f), PrimaryCallToActionColor))
+			.SetPressed(IMAGE_BRUSH("CarouselNavLeft", FVector2f(80.0f, 20.0f), PrimaryCallToActionColorPressed)))
 		.SetCenterButtonStyle(FButtonStyle()
-		.SetNormal(IMAGE_BRUSH("CarouselNavCenter", FVector2D(80.0f, 20.0f), FLinearColor::White))
-		.SetHovered(IMAGE_BRUSH("CarouselNavCenter", FVector2D(80.0f, 20.0f), PrimaryCallToActionColor))
-			.SetPressed(IMAGE_BRUSH("CarouselNavCenter", FVector2D(80.0f, 20.0f), PrimaryCallToActionColorPressed)))
+		.SetNormal(IMAGE_BRUSH("CarouselNavCenter", FVector2f(80.0f, 20.0f), FLinearColor::White))
+		.SetHovered(IMAGE_BRUSH("CarouselNavCenter", FVector2f(80.0f, 20.0f), PrimaryCallToActionColor))
+			.SetPressed(IMAGE_BRUSH("CarouselNavCenter", FVector2f(80.0f, 20.0f), PrimaryCallToActionColorPressed)))
 		.SetRightButtonStyle(FButtonStyle()
-		.SetNormal(IMAGE_BRUSH("CarouselNavRight", FVector2D(80.0f, 20.0f), FLinearColor::White))
-		.SetHovered(IMAGE_BRUSH("CarouselNavRight", FVector2D(80.0f, 20.0f), PrimaryCallToActionColor))
-			.SetPressed(IMAGE_BRUSH("CarouselNavRight", FVector2D(80.0f, 20.0f), PrimaryCallToActionColorPressed))));
+		.SetNormal(IMAGE_BRUSH("CarouselNavRight", FVector2f(80.0f, 20.0f), FLinearColor::White))
+		.SetHovered(IMAGE_BRUSH("CarouselNavRight", FVector2f(80.0f, 20.0f), PrimaryCallToActionColor))
+			.SetPressed(IMAGE_BRUSH("CarouselNavRight", FVector2f(80.0f, 20.0f), PrimaryCallToActionColorPressed))));
 
 	Style->Set("WidgetBackground", new FSlateColorBrush(FLinearColor(0, 0, 0, 0.6f)));
 

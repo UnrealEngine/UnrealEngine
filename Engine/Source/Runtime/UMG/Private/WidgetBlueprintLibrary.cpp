@@ -168,7 +168,7 @@ void UWidgetBlueprintLibrary::DrawBox(FPaintContext& Context, FVector2D Position
 		FSlateDrawElement::MakeBox(
 			Context.OutDrawElements,
 			Context.MaxLayer,
-			Context.AllottedGeometry.ToPaintGeometry(Size, FSlateLayoutTransform(Position)),
+			Context.AllottedGeometry.ToPaintGeometry(FVector2f(Size), FSlateLayoutTransform(FVector2f(Position))),
 			&Brush->Brush,
 			ESlateDrawEffect::None,
 			Tint);
@@ -183,10 +183,10 @@ void UWidgetBlueprintLibrary::DrawSpline(FPaintContext& Context, FVector2D Start
 		Context.OutDrawElements,
 		Context.MaxLayer,
 		Context.AllottedGeometry.ToPaintGeometry(),
-		Start,
-		StartDir,
-		End,
-		EndDir,
+		FVector2f(Start),
+		FVector2f(StartDir),
+		FVector2f(End),
+		FVector2f(EndDir),
 		Thickness,
 		ESlateDrawEffect::None,
 		Tint);
@@ -264,7 +264,7 @@ void UWidgetBlueprintLibrary::DrawText(FPaintContext& Context, const FString& In
 	FSlateDrawElement::MakeText(
 		Context.OutDrawElements,
 		Context.MaxLayer,
-		Context.AllottedGeometry.ToOffsetPaintGeometry(Position),
+		Context.AllottedGeometry.ToOffsetPaintGeometry(FVector2f(Position)),
 		InString,
 		FontInfo,
 		ESlateDrawEffect::None,
@@ -283,7 +283,7 @@ void UWidgetBlueprintLibrary::DrawTextFormatted(FPaintContext& Context, const FT
 		FSlateDrawElement::MakeText(
 			Context.OutDrawElements,
 			Context.MaxLayer,
-			Context.AllottedGeometry.ToOffsetPaintGeometry(Position),
+			Context.AllottedGeometry.ToOffsetPaintGeometry(FVector2f(Position)),
 			Text,
 			FontInfo,
 			ESlateDrawEffect::None,
@@ -469,7 +469,7 @@ FSlateBrush UWidgetBlueprintLibrary::MakeBrushFromTexture(UTexture2D* Texture, i
 		Brush.SetResourceObject(Texture);
 		Width = (Width > 0) ? Width : Texture->GetSizeX();
 		Height = (Height > 0) ? Height : Texture->GetSizeY();
-		Brush.ImageSize = FVector2D(Width, Height);
+		Brush.ImageSize = FVector2f(Width, Height);
 		return Brush;
 	}
 	
@@ -482,7 +482,7 @@ FSlateBrush UWidgetBlueprintLibrary::MakeBrushFromMaterial(UMaterialInterface* M
 	{
 		FSlateBrush Brush;
 		Brush.SetResourceObject(Material);
-		Brush.ImageSize = FVector2D(Width, Height);
+		Brush.ImageSize = FVector2f(Width, Height);
 
 		return Brush;
 	}
@@ -669,7 +669,7 @@ void UWidgetBlueprintLibrary::GetSafeZonePaddingInUnits(const UObject* WorldCont
 	FVector2D ViewportSize = UWidgetLayoutLibrary::GetViewportSize(WorldContextObject);
 
 	FMargin PaddingSize;
-	FSlateApplication::Get().GetSafeZoneSize(PaddingSize, ViewportSize);
+	FSlateApplication::Get().GetSafeZoneSize(PaddingSize, FVector2f(ViewportSize));
 
 	FVector2D MaxPadding(FMath::Max(PaddingSize.Right, PaddingSize.Left), FMath::Max(PaddingSize.Bottom, PaddingSize.Top));
 	OutSafePaddingScale = MaxPadding / ViewportSize;

@@ -69,7 +69,7 @@ int32 SRadialSlider::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedG
 	const ESlateDrawEffect DrawEffects = bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 
 	// Draw radial slider bar
-	const FVector2D HandleSize = GetThumbImage()->ImageSize;
+	const FVector2D HandleSize = FVector2D(GetThumbImage()->ImageSize);
 	const FVector2D HalfHandleSize = 0.5f * HandleSize;
 	const float SliderRadius = FMath::Min(AllottedWidth, AllottedHeight) * 0.5f - HalfHandleSize.Y;
 	const FVector2D StartPoint(0.0f, SliderRadius);
@@ -114,7 +114,20 @@ int32 SRadialSlider::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedG
 
 	ProgressBarPoints.AddUnique(bIsCCW ? CustomDefaultValueLocation : HandleLocation);
 
-	const FVector2D SliderMidPoint(AllottedGeometry.GetLocalSize() * 0.5f);
+	TArray<FVector2f> SliderBarPointsF;
+	SliderBarPointsF.Reserve(SliderBarPoints.Num());
+	for (const FVector2D& Point : SliderBarPoints)
+	{
+		SliderBarPointsF.Emplace(Point);
+	}
+	TArray<FVector2f> ProgressBarPointsF;
+	ProgressBarPointsF.Reserve(ProgressBarPoints.Num());
+	for (const FVector2D& Point : ProgressBarPoints)
+	{
+		ProgressBarPointsF.Emplace(Point);
+	}
+
+	const FVector2D SliderMidPoint(FVector2D(AllottedGeometry.GetLocalSize()) * 0.5f);
 	const FVector2D SliderDiameter(SliderRadius * 2.0f);
 	
 	// combine bar color alpha with widget alpha
@@ -142,8 +155,8 @@ int32 SRadialSlider::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedG
 	(
 		OutDrawElements,
 		LayerId,
-		SliderGeometry.ToPaintGeometry(SliderDiameter, FSlateLayoutTransform(SliderMidPoint)),
-		SliderBarPoints,
+		SliderGeometry.ToPaintGeometry(FVector2f(SliderDiameter), FSlateLayoutTransform(FVector2f(SliderMidPoint))),
+		SliderBarPointsF,
 		DrawEffects,
 		SliderBarColorWithAlpha,
 		true,
@@ -155,8 +168,8 @@ int32 SRadialSlider::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedG
 	(
 		OutDrawElements,
 		LayerId,
-		SliderGeometry.ToPaintGeometry(SliderDiameter, FSlateLayoutTransform(SliderMidPoint)),
-		ProgressBarPoints,
+		SliderGeometry.ToPaintGeometry(FVector2f(SliderDiameter), FSlateLayoutTransform(FVector2f(SliderMidPoint))),
+		ProgressBarPointsF,
 		DrawEffects,
 		ProgressBarColorWithAlpha,
 		true,
@@ -171,7 +184,7 @@ int32 SRadialSlider::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedG
 	(
 		OutDrawElements, 
 		LayerId, 
-		SliderGeometry.ToPaintGeometry(SliderDiameter, FSlateLayoutTransform(SliderMidPoint - SliderRadius)),
+		SliderGeometry.ToPaintGeometry(FVector2f(SliderDiameter), FSlateLayoutTransform(FVector2f(SliderMidPoint - SliderRadius))),
 		&CenterBackgroundBrush,
 		DrawEffects, 
 		CenterBackgroundColorWithAlpha
@@ -191,8 +204,8 @@ int32 SRadialSlider::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedG
 		(
 			OutDrawElements,
 			LayerId,
-			SliderGeometry.ToPaintGeometry(SliderDiameter, FSlateLayoutTransform(SliderMidPoint)),
-			TArray<FVector2D>{HandStartRotated, HandEndRotated},
+			SliderGeometry.ToPaintGeometry(FVector2f(SliderDiameter), FSlateLayoutTransform(FVector2f(SliderMidPoint))),
+			TArray<FVector2f>{FVector2f(HandStartRotated), FVector2f(HandEndRotated)},
 			DrawEffects,
 			SliderBarColorWithAlpha,
 			true,
@@ -230,7 +243,7 @@ int32 SRadialSlider::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedG
 		LineStartLocation = LineStartLocation.GetRotated(TagAngle + AngularOffset);
 		LineEndLocation = LineEndLocation.GetRotated(TagAngle + AngularOffset);
 
-		TArray<FVector2D> TagLinePoints;
+		TArray<FVector2f> TagLinePoints;
 		TagLinePoints.Emplace(LineStartLocation);
 		TagLinePoints.Emplace(LineEndLocation);
 
@@ -245,7 +258,7 @@ int32 SRadialSlider::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedG
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
 			LayerId,
-			SliderGeometry.ToPaintGeometry(SliderDiameter, FSlateLayoutTransform(SliderMidPoint)),
+			SliderGeometry.ToPaintGeometry(FVector2f(SliderDiameter), FSlateLayoutTransform(FVector2f(SliderMidPoint))),
 			TagLinePoints,
 			DrawEffects,
 			TagLineColor,
@@ -256,12 +269,12 @@ int32 SRadialSlider::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedG
 		const FText TextToWrite = FText::FromString(FString::SanitizeFloat(CandidateValue));
 		const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		FSlateFontInfo MyFont = FCoreStyle::GetDefaultFontStyle("Regular", 10);
-		const FVector2D TextDrawSize = FontMeasureService->Measure(TextToWrite, MyFont);
+		const FVector2f TextDrawSize = FontMeasureService->Measure(TextToWrite, MyFont);
 
 		FVector2D TextLocation(FVector2D(StartPoint.X, StartPoint.Y + TextSpacing + 10.0f));
 		TextLocation = TextLocation.GetRotated(TagAngle + AngularOffset);
 
-		const FVector2D TextTopLeftPoint = TextLocation + (AllottedGeometry.GetLocalSize() * 0.5f) - TextDrawSize * 0.5f;
+		const FVector2f TextTopLeftPoint = FVector2f(TextLocation) + (AllottedGeometry.GetLocalSize() * 0.5f) - TextDrawSize * 0.5f;
 
 		// draw tag value
 		FSlateDrawElement::MakeText(
@@ -278,7 +291,7 @@ int32 SRadialSlider::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedG
 	// Draw slider handle (thumb)
 	if (bShowSliderHandle)
 	{
-		const FVector2D HandleTopLeftPoint = HandleLocation + (AllottedGeometry.GetLocalSize() * 0.5f) - HalfHandleSize;
+		const FVector2f HandleTopLeftPoint = FVector2f(HandleLocation) + (AllottedGeometry.GetLocalSize() * 0.5f) - FVector2f(HalfHandleSize);
 
 		auto ThumbImage = GetThumbImage();
 		FSlateDrawElement::MakeRotatedBox(
@@ -288,7 +301,7 @@ int32 SRadialSlider::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedG
 			ThumbImage,
 			DrawEffects,
 			(180.0f + MidPointAngle + AngularOffset) * (PI / 180.0f),
-			HalfHandleSize,
+			FVector2f(HalfHandleSize),
 			FSlateDrawElement::RelativeToElement,
 			ThumbImage->GetTint(InWidgetStyle) * SliderHandleColor.Get().GetColor(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint()
 		);
@@ -444,10 +457,10 @@ FReply SRadialSlider::OnMouseButtonDown( const FGeometry& MyGeometry, const FPoi
 	if ((MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) && !IsLocked())
 	{
 		CachedCursor = GetCursor().Get(EMouseCursor::Default);
-		OnInputStarted(MyGeometry, MouseEvent.GetLastScreenSpacePosition());
+		OnInputStarted(MyGeometry, FVector2D(MouseEvent.GetLastScreenSpacePosition()));
 
 		OnMouseCaptureBegin.ExecuteIfBound();
-		CommitValue(PositionToValue(MyGeometry, MouseEvent.GetLastScreenSpacePosition()));
+		CommitValue(PositionToValue(MyGeometry, FVector2D(MouseEvent.GetLastScreenSpacePosition())));
 		
 		// Release capture for controller/keyboard when switching to mouse.
 		ResetControllerState();
@@ -479,7 +492,7 @@ FReply SRadialSlider::OnMouseMove( const FGeometry& MyGeometry, const FPointerEv
 	if (HasMouseCaptureByUser(MouseEvent.GetUserIndex(), MouseEvent.GetPointerIndex()) && !IsLocked())
 	{
 		SetCursor(EMouseCursor::GrabHandClosed);
-		CommitValue(PositionToValue(MyGeometry, MouseEvent.GetLastScreenSpacePosition()));
+		CommitValue(PositionToValue(MyGeometry, FVector2D(MouseEvent.GetLastScreenSpacePosition())));
 		
 		// Release capture for controller/keyboard when switching to mouse
 		ResetControllerState();
@@ -497,7 +510,7 @@ FReply SRadialSlider::OnTouchStarted(const FGeometry& MyGeometry, const FPointer
 		// Release capture for controller/keyboard when switching to mouse.
 		ResetControllerState();
 
-		PressedScreenSpaceTouchDownPosition = InTouchEvent.GetScreenSpacePosition();
+		PressedScreenSpaceTouchDownPosition = FVector2D(InTouchEvent.GetScreenSpacePosition());
 		OnInputStarted(MyGeometry, PressedScreenSpaceTouchDownPosition);
 
 		return FReply::Handled();
@@ -510,7 +523,7 @@ FReply SRadialSlider::OnTouchMoved(const FGeometry& MyGeometry, const FPointerEv
 {
 	if (HasMouseCaptureByUser(InTouchEvent.GetUserIndex(), InTouchEvent.GetPointerIndex()))
 	{
-		CommitValue(PositionToValue(MyGeometry, InTouchEvent.GetScreenSpacePosition()));
+		CommitValue(PositionToValue(MyGeometry, FVector2D(InTouchEvent.GetScreenSpacePosition())));
 
 		// Release capture for controller/keyboard when switching to mouse
 		ResetControllerState();
@@ -519,12 +532,12 @@ FReply SRadialSlider::OnTouchMoved(const FGeometry& MyGeometry, const FPointerEv
 	}
 	else if (!HasMouseCapture())
 	{
-		if (FSlateApplication::Get().HasTraveledFarEnoughToTriggerDrag(InTouchEvent, PressedScreenSpaceTouchDownPosition, EOrientation::Orient_Horizontal))
+		if (FSlateApplication::Get().HasTraveledFarEnoughToTriggerDrag(InTouchEvent, FVector2f(PressedScreenSpaceTouchDownPosition), EOrientation::Orient_Horizontal))
 		{
 			CachedCursor = GetCursor().Get(EMouseCursor::Default);
 			OnMouseCaptureBegin.ExecuteIfBound();
 
-			CommitValue(PositionToValue(MyGeometry, InTouchEvent.GetScreenSpacePosition()));
+			CommitValue(PositionToValue(MyGeometry, FVector2D(InTouchEvent.GetScreenSpacePosition())));
 
 			// Release capture for controller/keyboard when switching to mouse
 			ResetControllerState();
@@ -543,7 +556,7 @@ FReply SRadialSlider::OnTouchEnded(const FGeometry& MyGeometry, const FPointerEv
 		SetCursor(CachedCursor);
 		OnMouseCaptureEnd.ExecuteIfBound();
 
-		CommitValue(PositionToValue(MyGeometry, InTouchEvent.GetScreenSpacePosition()));
+		CommitValue(PositionToValue(MyGeometry, FVector2D(InTouchEvent.GetScreenSpacePosition())));
 
 		// Release capture for controller/keyboard when switching to mouse.
 		ResetControllerState();
@@ -563,8 +576,8 @@ void SRadialSlider::CommitValue(float NewValue)
 
 float SRadialSlider::GetAngleFromPosition(const FGeometry& MyGeometry, const FVector2D& AbsolutePosition)
 {
-	const FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(AbsolutePosition) - MyGeometry.GetLocalSize() * 0.5f;
-	const FVector2D InputDirection = LocalPosition.GetSafeNormal().GetRotated(90.0f - AngularOffset);
+	const FVector2f LocalPosition = MyGeometry.AbsoluteToLocal(FVector2f(AbsolutePosition)) - MyGeometry.GetLocalSize() * 0.5f;
+	const FVector2f InputDirection = LocalPosition.GetSafeNormal().GetRotated(90.0f - AngularOffset);
 	const float Angle = 180.0f + (180.0f / PI * FMath::Atan2(InputDirection.Y, InputDirection.X));
 
 	return Angle;

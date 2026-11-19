@@ -1836,7 +1836,7 @@ VplSnippetView_Impl::FPrepassReturn VplSnippetView_Impl::PrepassTiles(FSlateFont
 		if (Tile->IsText())
 		{
 			const Verse::FTextTile& TextFrag = Tile->AsText();
-			const FVector2D TileFragSize = FontMeasureService.Measure(TextFrag.Text, TextFrag.bBold ? VplStyle().CodeFontBold : VplStyle().CodeFont, PrepassScale) / PrepassScale;
+			const FVector2D TileFragSize = FVector2D(FontMeasureService.Measure(TextFrag.Text, TextFrag.bBold ? VplStyle().CodeFontBold : VplStyle().CodeFont, PrepassScale) / PrepassScale);
 			//setting min size of a text tile (some tiles do not render correctly if they get too small) -- Causes rendering artifacts
 			//TileFragSize.X = FMath::Max(TileFragSize.X, 100.0f/PrepassScale);
 
@@ -1890,7 +1890,7 @@ VplSnippetView_Impl::FPrepassReturn VplSnippetView_Impl::PrepassTiles(FSlateFont
 		}
 		else if (Tile->IsImage())
 		{
-			const FVector2D TileFragSize = Tile->GetTileData().TileBrush->GetImageSize();
+			const FVector2D TileFragSize = FVector2D(Tile->GetTileData().TileBrush->GetImageSize());
 			Tile->UpdateDesiredRenderSize(TileFragSize);
 			Tile->UpdateDesiredLayoutSize(TileFragSize);
 

@@ -97,7 +97,7 @@ void FSlate3DRenderer::DrawWindow_GameThread(FSlateDrawBuffer& DrawBuffer)
 
 		if (Window)
 		{
-			const FVector2D WindowSize = Window->GetSizeInScreen();
+			const FVector2f WindowSize = Window->GetSizeInScreen();
 			if (WindowSize.X > 0.0 && WindowSize.Y > 0.0)
 			{
 				// Add all elements for this window to the element batcher
@@ -167,7 +167,7 @@ void FSlate3DRenderer::DrawWindowToTarget_RenderThread(FRDGBuilder& GraphBuilder
 			continue;
 		}
 
-		const FVector ElementsOffset(Context.WindowDrawBuffer->ViewOffset, 0.0f);
+		const FVector ElementsOffset(FVector2D(Context.WindowDrawBuffer->ViewOffset), 0.0f);
 		const FMatrix ElementsMatrix(FTranslationMatrix::Make(ElementsOffset) * CreateSlateProjectionMatrix(SlateElementsExtent.X, SlateElementsExtent.Y));
 
 		FSlateDrawElementsPassInputs DrawElementsInputs =

@@ -25,9 +25,9 @@ FName FVplStyle::GetStyleSetName()
 
 void FVplStyle::Initialize()
 {
-	const FVector2D Icon8x8(8, 8);
-	const FVector2D Icon16x16(16, 16);
-	const FVector2D Icon32x32(32, 32);
+	const FVector2f Icon8x8(8.f, 8.f);
+	const FVector2f Icon16x16(16.f, 16.f);
+	const FVector2f Icon32x32(32.f, 32.f);
 
 	// Only register once
 	if (StyleSet.IsValid())
@@ -64,13 +64,13 @@ void FVplStyle::Initialize()
 		VplStyleSet->BoldTextBlock = FTextBlockStyle()
 			.SetFont(VplStyleSet->CodeFontBold)
 			.SetColorAndOpacity(FSlateColor::UseForeground())
-			.SetShadowOffset(FVector2D::ZeroVector)
+			.SetShadowOffset(FVector2f::ZeroVector)
 			.SetShadowColorAndOpacity(FLinearColor::Black)
 			.SetHighlightColor(FLinearColor(0.02f, 0.3f, 0.0f));
 		VplStyleSet->BoldTextBlock_Small = FTextBlockStyle()
 			.SetFont(VplStyleSet->CodeFontBold_Small)
 			.SetColorAndOpacity(FSlateColor::UseForeground())
-			.SetShadowOffset(FVector2D::ZeroVector)
+			.SetShadowOffset(FVector2f::ZeroVector)
 			.SetShadowColorAndOpacity(FLinearColor::Black)
 			.SetHighlightColor(FLinearColor(0.02f, 0.3f, 0.0f));
 	}
@@ -374,7 +374,7 @@ void FVplStyle::Initialize()
 		ADD_RESOURCE(MemberAccessDot);
 	}
 
-	static const FVector2D PinImageSize(43.0f, 56.0f);
+	static const FVector2f PinImageSize(43.0f, 56.0f);
 
 	{
 		VplStyleSet->Pin = new FSlateImageBrush(IMG_RESOURCE("Pin"), PinImageSize);
@@ -397,7 +397,7 @@ void FVplStyle::Initialize()
 	}
 
 	{
-		VplStyleSet->Ping = new FSlateImageBrush(IMG_RESOURCE("Ping"), FVector2D(128.0f, 128.0f));
+		VplStyleSet->Ping = new FSlateImageBrush(IMG_RESOURCE("Ping"), FVector2f(128.0f, 128.0f));
 		ADD_RESOURCE(Ping);
 	}
 

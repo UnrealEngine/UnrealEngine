@@ -187,7 +187,7 @@ namespace
 		FVector2D trans2D(7, 8);
 		FQuat2D rot2D(1.4f);
 		FMatrix2x2 mat2D(5, 6, 7, 8);
-		FSlateLayoutTransform transformLayout(uniScale, trans2D);
+		FSlateLayoutTransform transformLayout(uniScale, FVector2f(trans2D));
 		FSlateRenderTransform transform2D = ::Concatenate(FScale2D(2, 4), FShear2D(0.5, 2), FQuat2D(FMath::DegreesToRadians(45.0f)), FVector2D(5, 7));
 
 		// Identity casts
@@ -209,12 +209,12 @@ namespace
 
 		// higher level transform casts
 		transformLayout3 = TransformCast<FSlateLayoutTransform>(uniScale);
-		transformLayout3 = TransformCast<FSlateLayoutTransform>(trans2D);
+		transformLayout3 = TransformCast<FSlateLayoutTransform>(FVector2f(trans2D));
 
 		transform2D3 = TransformCast<FSlateRenderTransform>(uniScale);
 		transform2D3 = TransformCast<FSlateRenderTransform>(scale2D);
 		transform2D3 = TransformCast<FSlateRenderTransform>(shear2D);
-		transform2D3 = TransformCast<FSlateRenderTransform>(trans2D);
+		transform2D3 = TransformCast<FSlateRenderTransform>(FVector2f(trans2D));
 		transform2D3 = TransformCast<FSlateRenderTransform>(rot2D);
 		transform2D3 = TransformCast<FSlateRenderTransform>(mat2D);
 		transform2D3 = TransformCast<FSlateRenderTransform>(transformLayout);
@@ -224,13 +224,13 @@ namespace
 		scale2D3 = Concatenate(scale2D, uniScale);
 
 		auto transformLayout4 = Concatenate(transformLayout, transformLayout);
-		transformLayout4 = Concatenate(uniScale, trans2D);
-		transformLayout4 = Concatenate(trans2D, uniScale);
+		transformLayout4 = Concatenate(uniScale, FVector2f(trans2D));
+		transformLayout4 = Concatenate(FVector2f(trans2D), uniScale);
 
 		transformLayout4 = Concatenate(uniScale, transformLayout);
-		transformLayout4 = Concatenate(trans2D, transformLayout);
+		transformLayout4 = Concatenate(FVector2f(trans2D), transformLayout);
 		transformLayout4 = Concatenate(transformLayout, uniScale);
-		transformLayout4 = Concatenate(transformLayout, trans2D);
+		transformLayout4 = Concatenate(transformLayout, FVector2f(trans2D));
 
 		auto transform2D4 = Concatenate(transform2D, transform2D);
 
@@ -238,7 +238,7 @@ namespace
 		transform2D4 = Concatenate(trans2D, shear2D);
 		transform2D4 = Concatenate(trans2D, rot2D);
 		transform2D4 = Concatenate(trans2D, mat2D);
-		transform2D4 = Concatenate(trans2D, transform2D);
+		transform2D4 = Concatenate(FVector2f(trans2D), transform2D);
 		transform2D4 = Concatenate(scale2D, transformLayout);
 		transform2D4 = Concatenate(scale2D, transform2D);
 		transform2D4 = Concatenate(shear2D, transformLayout);
@@ -253,7 +253,7 @@ namespace
 		transform2D4 = Concatenate(shear2D, trans2D);
 		transform2D4 = Concatenate(rot2D, trans2D);
 		transform2D4 = Concatenate(mat2D, trans2D);
-		transform2D4 = Concatenate(transform2D, trans2D);
+		transform2D4 = Concatenate(transform2D, FVector2f(trans2D));
 		transform2D4 = Concatenate(transformLayout, scale2D);
 		transform2D4 = Concatenate(transform2D, scale2D);
 		transform2D4 = Concatenate(transformLayout, shear2D);
@@ -442,7 +442,7 @@ private:
 		// Note Slate will append the extension automatically so remove the extension
 		FName BrushName( *FPaths::GetBaseFilename( Filename, false ) );
 
-		DynamicBrush = MakeShareable( new FSlateDynamicImageBrush( BrushName, FVector2D(128,128) ) );
+		DynamicBrush = MakeShareable( new FSlateDynamicImageBrush( BrushName, FVector2f(128,128) ) );
 	}
 
 	FReply Reset()
@@ -518,7 +518,7 @@ private:
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId,
-				AllottedGeometry.ToPaintGeometry(FVector2D(2.f* RadiusToUse), FSlateLayoutTransform(BezierPoints[i]- RadiusToUse)),
+				AllottedGeometry.ToPaintGeometry(2.f* RadiusToUse,FSlateLayoutTransform(BezierPoints[i]- RadiusToUse)),
 				&WhiteBox,
 				bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 				ColorToUse * FLinearColor(1.f, 1.f, 1.f, 0.25f)
@@ -1007,7 +1007,7 @@ private:
 		FSlateDrawElement::MakeLines(
 			InParams.OutDrawElements,
 			InParams.Layer,
-			InParams.Geometry.ToOffsetPaintGeometry(FVector2D(0.f, 10.f)),
+			InParams.Geometry.ToOffsetPaintGeometry(FVector2f(0.f, 10.f)),
 			LinePoints,
 			InParams.bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 			FColor::White,
@@ -1018,7 +1018,7 @@ private:
 		FSlateDrawElement::MakeLines(
 			InParams.OutDrawElements,
 			InParams.Layer,
-			InParams.Geometry.ToOffsetPaintGeometry(FVector2D(0.f, 20.f)),
+			InParams.Geometry.ToOffsetPaintGeometry(FVector2f(0.f, 20.f)),
 			LinePoints,
 			InParams.bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 			FColor::White,
@@ -1029,7 +1029,7 @@ private:
 		FSlateDrawElement::MakeLines(
 			InParams.OutDrawElements,
 			InParams.Layer,
-			InParams.Geometry.ToOffsetPaintGeometry(FVector2D(0.f, 34.f)),
+			InParams.Geometry.ToOffsetPaintGeometry(FVector2f(0.f, 34.f)),
 			LinePoints,
 			InParams.bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 			FColor::White,
@@ -1064,7 +1064,7 @@ private:
 		FSlateDrawElement::MakeLines(
 			InParams.OutDrawElements,
 			InParams.Layer,
-			InParams.Geometry.ToOffsetPaintGeometry(FVector2D(0.f, 10.f)),
+			InParams.Geometry.ToOffsetPaintGeometry(FVector2f(0.f, 10.f)),
 			LinePoints,
 			InParams.bEnabled ? ESlateDrawEffect::NoPixelSnapping : ESlateDrawEffect::NoPixelSnapping | ESlateDrawEffect::DisabledEffect,
 			Color,
@@ -1074,7 +1074,7 @@ private:
 		FSlateDrawElement::MakeLines(
 			InParams.OutDrawElements,
 			InParams.Layer,
-			InParams.Geometry.ToOffsetPaintGeometry(FVector2D(0.f, 20.f)),
+			InParams.Geometry.ToOffsetPaintGeometry(FVector2f(0.f, 20.f)),
 			LinePoints,
 			InParams.bEnabled ? ESlateDrawEffect::NoPixelSnapping : ESlateDrawEffect::NoPixelSnapping | ESlateDrawEffect::DisabledEffect,
 			Color,
@@ -1084,7 +1084,7 @@ private:
 		FSlateDrawElement::MakeLines(
 			InParams.OutDrawElements,
 			InParams.Layer,
-			InParams.Geometry.ToOffsetPaintGeometry(FVector2D(0.f, 34.f)),
+			InParams.Geometry.ToOffsetPaintGeometry(FVector2f(0.f, 34.f)),
 			LinePoints,
 			InParams.bEnabled ? ESlateDrawEffect::NoPixelSnapping : ESlateDrawEffect::NoPixelSnapping | ESlateDrawEffect::DisabledEffect,
 			Color,
@@ -1134,7 +1134,7 @@ private:
 		FSlateDrawElement::MakeDashedLines(
 			InParams.OutDrawElements,
 			InParams.Layer,
-			InParams.Geometry.ToOffsetPaintGeometry(FVector2D(0.f, 10.f)),
+			InParams.Geometry.ToOffsetPaintGeometry(FVector2f(0.f, 10.f)),
 			CopyTemp(LinePoints),
 			InParams.bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 			FColor::White,
@@ -1146,7 +1146,7 @@ private:
 		FSlateDrawElement::MakeDashedLines(
 			InParams.OutDrawElements,
 			InParams.Layer,
-			InParams.Geometry.ToOffsetPaintGeometry(FVector2D(0.f, 20.f)),
+			InParams.Geometry.ToOffsetPaintGeometry(FVector2f(0.f, 20.f)),
 			CopyTemp(LinePoints),
 			InParams.bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 			FColor::White,
@@ -1158,7 +1158,7 @@ private:
 		FSlateDrawElement::MakeDashedLines(
 			InParams.OutDrawElements,
 			InParams.Layer,
-			InParams.Geometry.ToOffsetPaintGeometry(FVector2D(0.f, 34.f)),
+			InParams.Geometry.ToOffsetPaintGeometry(FVector2f(0.f, 34.f)),
 			CopyTemp(LinePoints),
 			InParams.bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 			FColor::White,
@@ -1192,7 +1192,7 @@ private:
 		FSlateDrawElement::MakeDashedLines(
 			InParams.OutDrawElements,
 			InParams.Layer,
-			InParams.Geometry.ToOffsetPaintGeometry(FVector2D(0.f, 10.f)),
+			InParams.Geometry.ToOffsetPaintGeometry(FVector2f(0.f, 10.f)),
 			CopyTemp(LinePoints),
 			InParams.bEnabled ? ESlateDrawEffect::NoPixelSnapping : ESlateDrawEffect::NoPixelSnapping | ESlateDrawEffect::DisabledEffect,
 			Color,
@@ -1203,7 +1203,7 @@ private:
 		FSlateDrawElement::MakeDashedLines(
 			InParams.OutDrawElements,
 			InParams.Layer,
-			InParams.Geometry.ToOffsetPaintGeometry(FVector2D(0.f, 20.f)),
+			InParams.Geometry.ToOffsetPaintGeometry(FVector2f(0.f, 20.f)),
 			CopyTemp(LinePoints),
 			InParams.bEnabled ? ESlateDrawEffect::NoPixelSnapping : ESlateDrawEffect::NoPixelSnapping | ESlateDrawEffect::DisabledEffect,
 			Color,
@@ -1214,7 +1214,7 @@ private:
 		FSlateDrawElement::MakeDashedLines(
 			InParams.OutDrawElements,
 			InParams.Layer,
-			InParams.Geometry.ToOffsetPaintGeometry(FVector2D(0.f, 34.f)),
+			InParams.Geometry.ToOffsetPaintGeometry(FVector2f(0.f, 34.f)),
 			CopyTemp(LinePoints),
 			InParams.bEnabled ? ESlateDrawEffect::NoPixelSnapping : ESlateDrawEffect::NoPixelSnapping | ESlateDrawEffect::DisabledEffect,
 			Color,
@@ -1231,8 +1231,8 @@ private:
 		const FSlateBrush* CenterBrush = FTestStyle::Get().GetBrush("TestRotation40px");
 		const FSlateBrush* TestBrush = FTestStyle::Get().GetBrush("TestRotation20px");
 
-		const FVector2D LocalPos = FVector2D(50,50);
-		const FVector2D LocalSize = CenterBrush->ImageSize;
+		const FVector2f LocalPos = FVector2f(50,50);
+		const FVector2f LocalSize = CenterBrush->ImageSize;
 
 		FSlateLayoutTransform CenterLayoutTransform(LocalPos);
 
@@ -1252,8 +1252,8 @@ private:
 		// Make a box that rotates around the center of the previous box
 		{
 			FSlateLayoutTransform OrbitLayoutTransform(LocalPos + LocalSize);
-			const FVector2D LocalCenterOfRotation = (LocalPos + (LocalPos+LocalSize))*.5f;
-			const FVector2D RelativeOrbitPos = TransformPoint(Inverse(OrbitLayoutTransform), LocalCenterOfRotation);
+			const FVector2f LocalCenterOfRotation = (LocalPos + (LocalPos+LocalSize))*.5f;
+			const FVector2f RelativeOrbitPos = TransformPoint(Inverse(OrbitLayoutTransform), LocalCenterOfRotation);
 
 			FSlateDrawElement::MakeRotatedBox(
 				InParams.OutDrawElements,
@@ -1286,7 +1286,7 @@ private:
 	int32 TestCustomVerts(const FOnPaintHandlerParams& InParams)
 	{
 		const float Radius = FMath::Min(InParams.Geometry.GetLocalSize().X, InParams.Geometry.GetLocalSize().Y) * 0.5f;
-		const FVector2D Center = FVector2D(InParams.Geometry.AbsolutePosition) + InParams.Geometry.GetLocalSize() * 0.5f;
+		const FVector2f Center = FVector2f(InParams.Geometry.AbsolutePosition) + InParams.Geometry.GetLocalSize() * 0.5f;
 
 		const FSlateBrush* MyBrush = FCoreStyle::Get().GetBrush("ColorWheel.HueValueCircle");
 
@@ -4606,7 +4606,7 @@ class SInvalidationTest : public SCompoundWidget
 				.OnClicked_Lambda([this]()
 				{
 					TSharedRef<SWindow> TestWindow = SNew(SWindow)
-					.ClientSize(FVector2D(640,480))
+					.ClientSize(FVector2f(640,480))
 					.AutoCenter(EAutoCenter::PrimaryWorkArea)
 					[
 						SNew(SGlobalInvalidationTest)
@@ -4811,7 +4811,7 @@ protected:
 		TSharedRef<SWindow> NewSlateWindow = FSlateApplication::Get().AddWindow(
 			SNew(SWindow)
 			.Title(LOCTEXT("ColorPickerTest-WindowTitle-StandardColor", "Standard Color"))
-			.ClientSize(SColorPicker::DEFAULT_WINDOW_SIZE)
+			.ClientSize(FVector2f(SColorPicker::DEFAULT_WINDOW_SIZE))
 		);
 
 		TSharedPtr<SColorPicker> ColorPicker = SNew(SColorPicker)
@@ -4829,7 +4829,7 @@ protected:
 		TSharedRef<SWindow> NewSlateWindow = FSlateApplication::Get().AddWindow(
 			SNew(SWindow)
 			.Title(LOCTEXT("ColorPickerTest-WindowTitle-NoAlphaColor", "No Alpha Color"))
-			.ClientSize(SColorPicker::DEFAULT_WINDOW_SIZE)
+			.ClientSize(FVector2f(SColorPicker::DEFAULT_WINDOW_SIZE))
 		);
 
 		TSharedPtr<SColorPicker> ColorPicker = SNew(SColorPicker)
@@ -5737,7 +5737,7 @@ private:
 		{
 			check(IsInGameThread());
 			Style.SetContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
-			Style.Set("UEIcon", new FSlateVectorImageBrush(Style.RootToContentDir(TEXT("Starship/Common/unreal.svg")), FVector2D(50, 50)));
+			Style.Set("UEIcon", new FSlateVectorImageBrush(Style.RootToContentDir(TEXT("Starship/Common/unreal.svg")), FVector2f(50, 50)));
 			IsInit = true;
 		}
 		return Style;
@@ -6554,7 +6554,7 @@ void RestoreSlateTestSuite()
 void MakeSplitterTest()
 {
 	TSharedRef<SWindow> TestWindow = SNew(SWindow)
-	.ClientSize(FVector2D(640,480))
+	.ClientSize(FVector2f(640,480))
 	.AutoCenter(EAutoCenter::PrimaryWorkArea)
 	[
 		SNew(SSplitterTest)

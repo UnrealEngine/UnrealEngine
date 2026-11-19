@@ -70,9 +70,9 @@ void FUMGDragDropOp::OnDragged( const class FDragDropEvent& DragDropEvent )
 	{
 		DragOperation->Dragged(DragDropEvent);
 
-		FVector2D CachedDesiredSize = DecoratorWidget->GetDesiredSize();
-	
-		FVector2D Position = DragDropEvent.GetScreenSpacePosition();
+		FVector2D CachedDesiredSize = FVector2D(DecoratorWidget->GetDesiredSize());
+
+		FVector2D Position = FVector2D(DragDropEvent.GetScreenSpacePosition());
 		Position += CachedDesiredSize * DragOperation->Offset;
 	
 		switch ( DragOperation->Pivot )

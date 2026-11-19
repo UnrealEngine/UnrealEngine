@@ -63,7 +63,7 @@ void SEyeDropperButton::OnPreTick(float InDeltaTime)
 	{
 		if (HasMouseCapture() && bWasLeft && !bWasReEntered)
 		{
-			FVector2D CurrentCursorPosition = FSlateApplication::Get().GetCursorPos();
+			FVector2D CurrentCursorPosition = FVector2D(FSlateApplication::Get().GetCursorPos());
 			if (CurrentCursorPosition != LastCursorPosition)
 			{
 				// In dropper mode and outside the button - sample the pixel color and push it to the client

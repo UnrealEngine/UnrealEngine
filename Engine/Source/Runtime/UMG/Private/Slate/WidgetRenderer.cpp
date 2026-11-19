@@ -122,7 +122,7 @@ void FWidgetRenderer::DrawWidget(
 
 	TSharedPtr<SWidget> OldParent = Widget->GetParentWidget();
 	Window->SetContent(Widget);
-	Window->Resize(DrawSize);
+	Window->Resize(FVector2f(DrawSize));
 
 	DrawWindow(RenderTarget, *HitTestGrid, Window, Scale, DrawSize, DeltaTime, bDeferRenderTargetUpdate);
 
@@ -154,7 +154,7 @@ void FWidgetRenderer::DrawWindow(
 	float DeltaTime,
 	bool bDeferRenderTargetUpdate)
 {
-	FGeometry WindowGeometry = FGeometry::MakeRoot(DrawSize * (1.0f / Scale), FSlateLayoutTransform(Scale));
+	FGeometry WindowGeometry = FGeometry::MakeRoot(FVector2f(DrawSize * (1.0f / Scale)), FSlateLayoutTransform(Scale));
 
 	DrawWindow
 	(
@@ -189,7 +189,7 @@ void FWidgetRenderer::DrawWindow(
 	float DeltaTime,
 	bool bDeferRenderTargetUpdate)
 {
-	FPaintArgs PaintArgs(nullptr, HitTestGrid, FVector2D::ZeroVector, FApp::GetCurrentTime(), DeltaTime);
+	FPaintArgs PaintArgs(nullptr, HitTestGrid, FVector2f::ZeroVector, FApp::GetCurrentTime(), DeltaTime);
 	DrawWindow(PaintArgs, RenderTarget, Window, WindowGeometry, WindowClipRect, DeltaTime, bDeferRenderTargetUpdate);
 }
 
@@ -253,7 +253,7 @@ void FWidgetRenderer::DrawWindow(
 
 			Renderer->DrawWindow_GameThread(ScopedDrawBuffer.GetDrawBuffer());
 
-			ScopedDrawBuffer.GetDrawBuffer().ViewOffset = ViewOffset;
+			ScopedDrawBuffer.GetDrawBuffer().ViewOffset = FVector2f(ViewOffset);
 
 			FRenderThreadUpdateContext RenderThreadUpdateContext =
 			{
@@ -304,7 +304,7 @@ bool FWidgetRenderer::DrawInvalidationRoot(TSharedRef<SVirtualWindow>& VirtualWi
 
 		// Need to set a new window element list so make a copy
 		FSlateInvalidationContext ContextCopy = Context;
-		ContextCopy.ViewOffset = ViewOffset;
+		ContextCopy.ViewOffset = FVector2f(ViewOffset);
 
 		{
 			// Get the free buffer & add our virtual window
@@ -382,7 +382,7 @@ bool FWidgetRenderer::DrawInvalidationRoot(TSharedRef<SVirtualWindow>& VirtualWi
 		}
 
 		{
-			FGeometry WindowGeometry = FGeometry::MakeRoot(DrawSize * (1 / DrawScale), FSlateLayoutTransform(DrawScale));
+			FGeometry WindowGeometry = FGeometry::MakeRoot(FVector2f(DrawSize * (1 / DrawScale)),FSlateLayoutTransform(DrawScale));
 			PaintArgs.GetHittestGrid().SetHittestArea(WindowGeometry.GetLayoutBoundingRect().GetTopLeft(), WindowGeometry.GetLayoutBoundingRect().GetSize());
 		}
 

@@ -49,29 +49,29 @@ TSharedRef< ISlateStyle > FTestStyle::Create()
 
 	// Note, these sizes are in Slate Units.
 	// Slate Units do NOT have to map to pixels.
-	const FVector2D Icon5x16(5.0f, 16.0f);
-	const FVector2D Icon8x4(8.0f, 4.0f);
-	const FVector2D Icon8x8(8.0f, 8.0f);
-	const FVector2D Icon10x10(10.0f, 10.0f);
-	const FVector2D Icon12x12(12.0f, 12.0f);
-	const FVector2D Icon12x16(12.0f, 16.0f);
-	const FVector2D Icon14x14(14.0f, 14.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon22x22(22.0f, 22.0f);
-	const FVector2D Icon24x24(24.0f, 24.0f);
-	const FVector2D Icon25x25(25.0f, 25.0f);
-	const FVector2D Icon32x32(32.0f, 32.0f);
-	const FVector2D Icon40x40(40.0f, 40.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
-	const FVector2D Icon36x24(36.0f, 24.0f);
-	const FVector2D Icon128x128(128.0f, 128.0f);
+	const FVector2f Icon5x16(5.0f, 16.0f);
+	const FVector2f Icon8x4(8.0f, 4.0f);
+	const FVector2f Icon8x8(8.0f, 8.0f);
+	const FVector2f Icon10x10(10.0f, 10.0f);
+	const FVector2f Icon12x12(12.0f, 12.0f);
+	const FVector2f Icon12x16(12.0f, 16.0f);
+	const FVector2f Icon14x14(14.0f, 14.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon22x22(22.0f, 22.0f);
+	const FVector2f Icon24x24(24.0f, 24.0f);
+	const FVector2f Icon25x25(25.0f, 25.0f);
+	const FVector2f Icon32x32(32.0f, 32.0f);
+	const FVector2f Icon40x40(40.0f, 40.0f);
+	const FVector2f Icon64x64(64.0f, 64.0f);
+	const FVector2f Icon36x24(36.0f, 24.0f);
+	const FVector2f Icon128x128(128.0f, 128.0f);
 
 	// Normal Text
 	const FTextBlockStyle NormalText = FTextBlockStyle()
 		.SetFont( DEFAULT_FONT("Regular", 9) )
 		.SetColorAndOpacity(FSlateColor::UseForeground())
-		.SetShadowOffset(FVector2D::ZeroVector)
+		.SetShadowOffset(FVector2f::ZeroVector)
 		.SetShadowColorAndOpacity(FLinearColor::Black)
 		.SetHighlightColor( FLinearColor( 0.02f, 0.3f, 0.0f ) )
 		.SetHighlightShape( BOX_BRUSH("Common/TextBlockHighlightShape", FMargin(3.f/8.f) ) );
@@ -80,15 +80,15 @@ TSharedRef< ISlateStyle > FTestStyle::Create()
 	Style->Set( "TestRotation20px", new IMAGE_BRUSH( "Testing/TestRotation", Icon20x20 ) );
 	Style->Set( "TestRotation16px", new IMAGE_BRUSH( "Testing/TestRotation", Icon16x16 ) );
 
-	Style->Set( "GammaReference", new IMAGE_BRUSH( "Testing/GammaReference", FVector2D(256,128) ) );
+	Style->Set( "GammaReference", new IMAGE_BRUSH( "Testing/GammaReference", FVector2f(256,128) ) );
 
-	Style->Set( "UEIcon", new IMAGE_BRUSH_SVG( "Starship/Common/unreal", FVector2D(50,50) ) );
+	Style->Set( "UEIcon", new IMAGE_BRUSH_SVG( "Starship/Common/unreal", FVector2f(50,50) ) );
 
-	Style->Set( "NewLevelBlank", new IMAGE_BRUSH( "Testing/NewLevelBlank", FVector2D(256,256) ) );
+	Style->Set( "NewLevelBlank", new IMAGE_BRUSH( "Testing/NewLevelBlank", FVector2f(256,256) ) );
 
-	Style->Set("White", new BOX_BRUSH("Testing/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor::White));
-	Style->Set("Gray", new BOX_BRUSH("Testing/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor::Gray));
-	Style->Set("Black", new BOX_BRUSH("Testing/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor::Black));
+	Style->Set("White", new BOX_BRUSH("Testing/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor::White));
+	Style->Set("Gray", new BOX_BRUSH("Testing/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor::Gray));
+	Style->Set("Black", new BOX_BRUSH("Testing/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor::Black));
 
 	// Testing images in the multi box test
 	{
@@ -100,7 +100,7 @@ TSharedRef< ISlateStyle > FTestStyle::Create()
 
 	// RichText Test Showcase
 	{
-		Style->Set( "RichText.Background", new BOX_BRUSH( "Testing/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(0), FLinearColor(FColor(0xffeff3f3))) );
+		Style->Set( "RichText.Background", new BOX_BRUSH( "Testing/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(0), FLinearColor(FColor(0xffeff3f3))) );
 
 		Style->Set( "RichText.RoundedBackground", new BOX_BRUSH( "Common/RoundedSelection_16x", 4.0f/16.0f, FLinearColor(FColor(0xffeff3f3)) ) );
 
@@ -147,8 +147,8 @@ TSharedRef< ISlateStyle > FTestStyle::Create()
 
 		//Tagline
 		{
-			Style->Set("RichText.Tagline.Background", new BOX_BRUSH("Testing/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor(FColor(0xffdbe4e4))));
-			Style->Set("RichText.Tagline.DarkBackground", new BOX_BRUSH("Testing/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor(0.55423f, 0.60548f, 0.60548f)));
+			Style->Set("RichText.Tagline.Background", new BOX_BRUSH("Testing/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor(FColor(0xffdbe4e4))));
+			Style->Set("RichText.Tagline.DarkBackground", new BOX_BRUSH("Testing/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor(0.55423f, 0.60548f, 0.60548f)));
 			Style->Set( "RichText.Tagline.Text", FTextBlockStyle(NormalText)
 				.SetFont( DEFAULT_FONT("Bold", 24) )
 				.SetColorAndOpacity(FLinearColor(FColor( 0xff2c3e50 )))
@@ -172,7 +172,7 @@ TSharedRef< ISlateStyle > FTestStyle::Create()
 
 		//Interactive example
 		{
-			Style->Set( "RichText.Interactive.Details.Background", new BOX_BRUSH( "Testing/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(0), FLinearColor(FColor(0xffdbe4e4))) );
+			Style->Set( "RichText.Interactive.Details.Background", new BOX_BRUSH( "Testing/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(0), FLinearColor(FColor(0xffdbe4e4))) );
 
 			const FTextBlockStyle NormalInteractiveRichText = FTextBlockStyle(NormalText)
 				.SetFont( DEFAULT_FONT( "Regular", 12 ) )
@@ -253,7 +253,7 @@ TSharedRef< ISlateStyle > FTestStyle::Create()
 				const FTextBlockStyle RichTextNormal = FTextBlockStyle()
 					.SetFont(DEFAULT_FONT("Regular", 11))
 					.SetColorAndOpacity(FSlateColor::UseForeground())
-					.SetShadowOffset(FVector2D::ZeroVector)
+					.SetShadowOffset(FVector2f::ZeroVector)
 					.SetShadowColorAndOpacity(FLinearColor::Black)
 					.SetHighlightColor(FLinearColor(0.02f, 0.3f, 0.0f))
 					.SetHighlightShape(BOX_BRUSH("Common/TextBlockHighlightShape", FMargin(3.f /8.f)));
@@ -315,18 +315,18 @@ TSharedRef< ISlateStyle > FTestStyle::Create()
 
 				Style->Set( "RichText.Toolbar.ToggleButtonCheckbox", FCheckBoxStyle()
 					.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
-					.SetUncheckedImage( BOX_BRUSH("Testing/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), NormalColor ) )
-					.SetUncheckedHoveredImage( BOX_BRUSH("Testing/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), HoverColor ) )
-					.SetUncheckedPressedImage( BOX_BRUSH("Testing/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), HoverColor ) )
-					.SetCheckedImage( BOX_BRUSH("Testing/FlatColorSquare",  FVector2D(1.0f, 1.0f), FMargin(1), SelectedColor ) )
-					.SetCheckedHoveredImage( BOX_BRUSH("Testing/FlatColorSquare",  FVector2D(1.0f, 1.0f), FMargin(1), HoverColor ) )
-					.SetCheckedPressedImage( BOX_BRUSH("Testing/FlatColorSquare",  FVector2D(1.0f, 1.0f), FMargin(1), HoverColor ) )
+					.SetUncheckedImage( BOX_BRUSH("Testing/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), NormalColor ) )
+					.SetUncheckedHoveredImage( BOX_BRUSH("Testing/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), HoverColor ) )
+					.SetUncheckedPressedImage( BOX_BRUSH("Testing/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), HoverColor ) )
+					.SetCheckedImage( BOX_BRUSH("Testing/FlatColorSquare",  FVector2f(1.0f, 1.0f), FMargin(1), SelectedColor ) )
+					.SetCheckedHoveredImage( BOX_BRUSH("Testing/FlatColorSquare",  FVector2f(1.0f, 1.0f), FMargin(1), HoverColor ) )
+					.SetCheckedPressedImage( BOX_BRUSH("Testing/FlatColorSquare",  FVector2f(1.0f, 1.0f), FMargin(1), HoverColor ) )
 					);
 
 				const FButtonStyle Button = FButtonStyle()
-					.SetNormal( BOX_BRUSH("Testing/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), NormalColor ) )
-					.SetHovered( BOX_BRUSH("Testing/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), HoverColor ) )
-					.SetPressed( BOX_BRUSH("Testing/FlatColorSquare",  FVector2D(1.0f, 1.0f), FMargin(1), SelectedColor ) )
+					.SetNormal( BOX_BRUSH("Testing/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), NormalColor ) )
+					.SetHovered( BOX_BRUSH("Testing/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), HoverColor ) )
+					.SetPressed( BOX_BRUSH("Testing/FlatColorSquare",  FVector2f(1.0f, 1.0f), FMargin(1), SelectedColor ) )
 					.SetNormalPadding( FMargin( 2,2,2,2 ) )
 					.SetPressedPadding( FMargin( 2,3,2,1 ) );
 				Style->Set( "RichText.Toolbar.Button", Button );
@@ -334,15 +334,15 @@ TSharedRef< ISlateStyle > FTestStyle::Create()
 				const FComboButtonStyle ComboButton = FComboButtonStyle()
 					.SetButtonStyle(Button)
 					.SetDownArrowImage(IMAGE_BRUSH("Common/ComboArrow", Icon8x8))
-					.SetMenuBorderBrush(BOX_BRUSH( "Testing/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), NormalColor ))
+					.SetMenuBorderBrush(BOX_BRUSH( "Testing/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), NormalColor ))
 					.SetMenuBorderPadding(FMargin(0.0f));
 				Style->Set( "RichText.Toolbar.ComboButton", ComboButton	);
 
 				{
 					const FButtonStyle ComboBoxButton = FButtonStyle()
-						.SetNormal( BOX_BRUSH("Testing/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor::White ) )
-						.SetHovered( BOX_BRUSH("Testing/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor::White ) )
-						.SetPressed( BOX_BRUSH("Testing/FlatColorSquare",  FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor::White ) )
+						.SetNormal( BOX_BRUSH("Testing/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor::White ) )
+						.SetHovered( BOX_BRUSH("Testing/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor::White ) )
+						.SetPressed( BOX_BRUSH("Testing/FlatColorSquare",  FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor::White ) )
 						.SetNormalPadding( FMargin( 2,2,2,2 ) )
 						.SetPressedPadding( FMargin( 2,3,2,1 ) );
 

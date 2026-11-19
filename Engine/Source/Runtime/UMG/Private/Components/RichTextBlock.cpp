@@ -374,7 +374,7 @@ void URichTextBlock::SetDefaultShadowColorAndOpacity(FLinearColor InShadowColorA
 void URichTextBlock::SetDefaultShadowOffset(FVector2D InShadowOffset)
 {
 	BeginDefaultStyleOverride();
-	DefaultTextStyleOverride.ShadowOffset = InShadowOffset;
+	DefaultTextStyleOverride.ShadowOffset = FVector2f(InShadowOffset);
 	ApplyUpdatedDefaultTextStyle();
 }
 

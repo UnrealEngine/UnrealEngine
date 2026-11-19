@@ -130,7 +130,7 @@ FVector2D UWidgetLayoutLibrary::GetMousePositionOnPlatform()
 {
 	if ( FSlateApplication::IsInitialized() )
 	{
-		return FSlateApplication::Get().GetCursorPos();
+		return FVector2D(FSlateApplication::Get().GetCursorPos());
 	}
 
 	return FVector2D(0, 0);
@@ -140,9 +140,9 @@ FVector2D UWidgetLayoutLibrary::GetMousePositionOnViewport(const UObject* WorldC
 {
 	if ( FSlateApplication::IsInitialized() )
 	{
-		FVector2D MousePosition = FSlateApplication::Get().GetCursorPos();
+		FVector2f MousePosition = FSlateApplication::Get().GetCursorPos();
 		FGeometry ViewportGeometry = GetViewportWidgetGeometry(WorldContextObject);
-		return ViewportGeometry.AbsoluteToLocal(MousePosition);
+		return FVector2D(ViewportGeometry.AbsoluteToLocal(MousePosition));
 	}
 
 	return FVector2D(0, 0);

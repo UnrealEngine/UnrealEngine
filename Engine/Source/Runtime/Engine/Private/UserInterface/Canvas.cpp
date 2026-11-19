@@ -1552,7 +1552,7 @@ void UCanvas::UpdateSafeZoneData()
 		TSharedPtr<SWindow> Window = FSlateApplication::Get().GetActiveTopLevelWindow();
 		if (Window.IsValid())
 		{
-			FVector2D WindowSize = Window->GetClientSizeInScreen();
+			FVector2D WindowSize = FVector2D(Window->GetClientSizeInScreen());
 			if (ISlateViewport* SlateViewport = Window->GetViewport().Get())
 			{
 				WindowSize = SlateViewport->GetSize();
@@ -1570,7 +1570,7 @@ void UCanvas::UpdateSafeZoneData()
 			CachedDisplayHeight = DisplayMetrics.PrimaryDisplayHeight;
 		}
 
-		const FVector2D EffectiveScreenSize = FVector2D(CachedDisplayWidth, CachedDisplayHeight);
+		const FVector2f EffectiveScreenSize = FVector2f(CachedDisplayWidth, CachedDisplayHeight);
 		FMargin SafeZone;
 		FSlateApplication::Get().GetSafeZoneSize(/*out*/ SafeZone, EffectiveScreenSize);
 
@@ -1868,7 +1868,7 @@ void UCanvas::StrLen(const UFont* InFont, FStringView InText, float& XL, float& 
 		{
 			const FSlateFontInfo LegacyFontInfo = InFont->GetLegacySlateFontInfo();
 			const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-			const FVector2D MeasuredTextSize = FontMeasure->Measure(InText, LegacyFontInfo, InCanvas->GetDPIScale());
+			const FVector2f MeasuredTextSize = FontMeasure->Measure(InText, LegacyFontInfo, InCanvas->GetDPIScale());
 			XL = MeasuredTextSize.X;
 			YL = MeasuredTextSize.Y;
 		}

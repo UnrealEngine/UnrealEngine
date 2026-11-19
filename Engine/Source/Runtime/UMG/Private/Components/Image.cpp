@@ -199,7 +199,7 @@ void UImage::SetBrushFromTexture(UTexture2D* Texture, bool bMatchSize)
 			}
 			else
 			{
-				Brush.ImageSize = FVector2D(0, 0);
+				Brush.ImageSize = FVector2f(0, 0);
 			}
 		}
 
@@ -223,11 +223,11 @@ void UImage::SetBrushFromAtlasInterface(TScriptInterface<ISlateTextureAtlasInter
 			if (AtlasRegion)
 			{
 				FSlateAtlasData AtlasData = AtlasRegion->GetSlateAtlasData();
-				Brush.ImageSize = AtlasData.GetSourceDimensions();
+				Brush.ImageSize = FVector2f(AtlasData.GetSourceDimensions());
 			}
 			else
 			{
-				Brush.ImageSize = FVector2D(0, 0);
+				Brush.ImageSize = FVector2f(0, 0);
 			}
 		}
 

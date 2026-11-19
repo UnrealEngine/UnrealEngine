@@ -3435,14 +3435,14 @@ private:
 
 	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
 	{
-		const FVector2D FieldSpaceCursorPos = DerivedScrollOffset + MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		const FVector2D FieldSpaceCursorPos = DerivedScrollOffset + FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 		CursorLoc.MouseLocation = FieldSpaceCursorPos;
 		HoveredLoc = HitTest(TArray<const CSnippetView*>{&Program, &TextToTile_Preview}, FieldSpaceCursorPos);
 
 		if (const bool bIsPanning = HasMouseCapture())
 		{
-			SetTargetScrollOffset(TargetScrollOffset - MouseEvent.GetCursorDelta());
+			SetTargetScrollOffset(TargetScrollOffset - FVector2D(MouseEvent.GetCursorDelta()));
 		}
 
 		return FReply::Unhandled();
@@ -5110,7 +5110,7 @@ private:
 			case EInsertionMode::ComparisonMenu:
 			{
 				FSlateApplication::Get().PushMenu(
-					AsShared(), FWidgetPath(), MakeComparisonOperatorsMenu(), this->GetTickSpaceGeometry().LocalToAbsolute(CursorRenderLoc - DerivedScrollOffset), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+					AsShared(), FWidgetPath(), MakeComparisonOperatorsMenu(), this->GetTickSpaceGeometry().LocalToAbsolute(FVector2f(CursorRenderLoc - DerivedScrollOffset)), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 			}
 			break;
 
@@ -5131,27 +5131,27 @@ private:
 
 			case EInsertionMode::FlowIfMenu:
 			{
-				FSlateApplication::Get().PushMenu(AsShared(), FWidgetPath(), MakeIfFlowMenu(), this->GetTickSpaceGeometry().LocalToAbsolute(CursorRenderLoc - DerivedScrollOffset), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+				FSlateApplication::Get().PushMenu(AsShared(), FWidgetPath(), MakeIfFlowMenu(), this->GetTickSpaceGeometry().LocalToAbsolute(FVector2f(CursorRenderLoc - DerivedScrollOffset)), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 			}
 			break;
 
 			case EInsertionMode::LogicMenu:
 			{
 				FSlateApplication::Get().PushMenu(
-					AsShared(), FWidgetPath(), MakeLogicalOperatorsMenu(), this->GetTickSpaceGeometry().LocalToAbsolute(CursorRenderLoc - DerivedScrollOffset), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+					AsShared(), FWidgetPath(), MakeLogicalOperatorsMenu(), this->GetTickSpaceGeometry().LocalToAbsolute(FVector2f(CursorRenderLoc - DerivedScrollOffset)), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 			}
 			break;
 
 			case EInsertionMode::MathAssignmentMenu:
 			{
 				FSlateApplication::Get().PushMenu(
-					AsShared(), FWidgetPath(), MakeMathAssignmentOperatorsMenu(), this->GetTickSpaceGeometry().LocalToAbsolute(CursorRenderLoc - DerivedScrollOffset), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+					AsShared(), FWidgetPath(), MakeMathAssignmentOperatorsMenu(), this->GetTickSpaceGeometry().LocalToAbsolute(FVector2f(CursorRenderLoc - DerivedScrollOffset)), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 			}
 			break;
 
 			case EInsertionMode::MathMenu:
 			{
-				FSlateApplication::Get().PushMenu(AsShared(), FWidgetPath(), MakeMathOperatorsMenu(), this->GetTickSpaceGeometry().LocalToAbsolute(CursorRenderLoc - DerivedScrollOffset), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+				FSlateApplication::Get().PushMenu(AsShared(), FWidgetPath(), MakeMathOperatorsMenu(), this->GetTickSpaceGeometry().LocalToAbsolute(FVector2f(CursorRenderLoc - DerivedScrollOffset)), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 			}
 			break;
 
@@ -5684,9 +5684,9 @@ private:
 			LastDPIScale = AllottedGeometry.Scale;
 			bNeedsRecomputeLayout = true;
 		}
-		if (LastLocalWidgetSize != AllottedGeometry.GetLocalSize())
+		if (LastLocalWidgetSize != FVector2D(AllottedGeometry.GetLocalSize()))
 		{
-			LastLocalWidgetSize = AllottedGeometry.GetLocalSize();
+			LastLocalWidgetSize = FVector2D(AllottedGeometry.GetLocalSize());
 			bNeedsScrollWindowUpdate = true;
 		}
 		if (bNeedsRecomputeLayout)
@@ -5782,7 +5782,7 @@ private:
 			FVector2D AdjustedRenderPosition = ActionMenu_RenderPosition;
 			AdjustedRenderPosition.Y -= DerivedScrollOffset.Y + 30.0f;
 			AdjustedRenderPosition.X += 100.0f;
-			ArrangedChildren.AddWidget(ActionMenu->GetVisibility(), AllottedGeometry.MakeChild(ActionMenu.ToSharedRef(), AdjustedRenderPosition, ActionMenu->GetDesiredSize()));
+			ArrangedChildren.AddWidget(ActionMenu->GetVisibility(), AllottedGeometry.MakeChild(ActionMenu.ToSharedRef(), FVector2f(AdjustedRenderPosition), ActionMenu->GetDesiredSize()));
 		}
 		// Action Menu
 		else if (ActionMenu.IsValid())
@@ -5790,10 +5790,10 @@ private:
 			FVector2D AdjustedRenderPosition = ActionMenu_RenderPosition;
 			if (CursorControlPolicy->IsInterLineNavable())
 			{
-				AdjustedRenderPosition = AllottedGeometry.GetLocalSize() - ActionMenu->GetDesiredSize() - FVector2D(15.0f, 15.0f);
+				AdjustedRenderPosition = FVector2D(AllottedGeometry.GetLocalSize() - ActionMenu->GetDesiredSize() - FVector2f(15.0f, 15.0f));
 			}
 
-			ArrangedChildren.AddWidget(ActionMenu->GetVisibility(), AllottedGeometry.MakeChild(ActionMenu.ToSharedRef(), AdjustedRenderPosition, ActionMenu->GetDesiredSize()));
+			ArrangedChildren.AddWidget(ActionMenu->GetVisibility(), AllottedGeometry.MakeChild(ActionMenu.ToSharedRef(), FVector2f(AdjustedRenderPosition), ActionMenu->GetDesiredSize()));
 		}
 	}
 	static int32 FindLineAtOffset(const TArray<TSharedRef<FTileLine>>& Lines, float VerticalOffset)
@@ -5847,14 +5847,14 @@ private:
 			const FLinearColor& LineColor = FVplThemeManager::Get()->GetColorTripple(ScopeEnd->GetVstNode()).Border * FLinearColor(ScopeBrightness, ScopeBrightness, ScopeBrightness, 1.0f);
 
 			// Draw Vertical Scope line
-			FVector2D RenderOffset = FVector2D(LeftPadding, 0.0f);
-			FVector2D EndpointRenderOffset = FVector2D(0.0f, -4.0f);
+			FVector2f RenderOffset = FVector2f(LeftPadding, 0.0f);
+			FVector2f EndpointRenderOffset = FVector2f(0.0f, -4.0f);
 
 			const int32 NumScopesToHighlight = 2;
 			const float HighlightStr = FMath::Clamp(1.0f - (float) ScopesHighlighted / (float) NumScopesToHighlight, 0.0f, 1.0f);
 			const float HighlightScaler = bHighlightLine ? (HighlightStr * 3.0f + 1.0f) : 1.0f;
 
-			TArray<FVector2D> ScopePoints = {FVector2D(XCoord, Y0Coord) + RenderOffset, FVector2D(XCoord, Y1Coord) + RenderOffset + EndpointRenderOffset + FVector2D(0.0f, -HighlightScaler / 2.0f)};
+			TArray<FVector2f> ScopePoints = {FVector2f(XCoord, Y0Coord) + RenderOffset, FVector2f(XCoord, Y1Coord) + RenderOffset + EndpointRenderOffset + FVector2f(0.0f, -HighlightScaler / 2.0f)};
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), ScopePoints, ESlateDrawEffect::None, LineColor, true, CSnippetView::ScopeWireWidth * AllottedGeometry.Scale * HighlightScaler * .5f);
 		};
 
@@ -5937,7 +5937,7 @@ private:
 		{
 			if (Sprite->bIsVisible)
 			{
-				FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(Sprite->RenderScale, FSlateLayoutTransform(SnippetOrigin_WidgetSpace + Sprite->Position)), Sprite->SlateBrush, DrawEffects, Sprite->Color);
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(Sprite->RenderScale), FSlateLayoutTransform(FVector2f(SnippetOrigin_WidgetSpace + Sprite->Position))), Sprite->SlateBrush, DrawEffects, Sprite->Color);
 			}
 		}
 
@@ -6010,7 +6010,7 @@ private:
 								SelectedLineColor = FoundError->Get()->Category == FErrorCategory::Warning ? FLinearColor(FColor::Orange).CopyWithNewOpacity(.5f) : FLinearColor(FColor::Red).CopyWithNewOpacity(.5f);
 							}
 							FSlateDrawElement::MakeBox(OutDrawElements, LayerId++,
-								AllottedGeometry.ToPaintGeometry(VplStyle().png_AlertSolid_ErrorAndWarningSymbol->GetImageSize(), FSlateLayoutTransform(RootTileUpperLeft * FVector2D(0.0f, 1.0f) + FVector2D(LeftGutterSymbolsLeftPadding, 0))),
+								AllottedGeometry.ToPaintGeometry(VplStyle().png_AlertSolid_ErrorAndWarningSymbol->GetImageSize(), FSlateLayoutTransform(FVector2f(RootTileUpperLeft * FVector2D(0.0f, 1.0f) + FVector2D(LeftGutterSymbolsLeftPadding, 0)))),
 								VplStyle().png_AlertSolid_ErrorAndWarningSymbol, ESlateDrawEffect::None, FoundError->Get()->Category == FErrorCategory::Warning ? FLinearColor(FColor::Orange) : FLinearColor(FColor::Red));
 						}
 					}
@@ -6021,12 +6021,12 @@ private:
 						{
 							const FVector2D LineNumberLoc = RootTileUpperLeft * FVector2D(0.0f, 1.0f) + FVector2D(LeftGutterSymbolsWidth, 0.0f);	// set .X = 5, keep .Y
 
-							FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2D(LeftPadding, 16.0f), FSlateLayoutTransform(LineNumberLoc)), VplStyle().CodeBlock_Background_Return, ESlateDrawEffect::None,
+							FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2f(LeftPadding, 16.0f), FSlateLayoutTransform(FVector2f(LineNumberLoc))), VplStyle().CodeBlock_Background_Return, ESlateDrawEffect::None,
 								FLinearColor(.1f, 0.2f, .5f, .0f));
 
 							FString LineNumberStr = FString::FromInt(CurrentLine->GetTiles()[0]->GetVstNode()->Whence().BeginRow() + 1);
 
-							FSlateDrawElement::MakeText(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2D(10.0f, 10.0f), FSlateLayoutTransform(LineNumberLoc)), LineNumberStr, VplStyle().CodeFontBold, DrawEffect,
+							FSlateDrawElement::MakeText(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2f(10.0f, 10.0f), FSlateLayoutTransform(FVector2f(LineNumberLoc))), LineNumberStr, VplStyle().CodeFontBold, DrawEffect,
 								(CursorLoc.Line && i == CursorLoc.Line->GetLineIndex()) ? FLinearColor(1.2f, 1.3f, 1.0f, .7f) : FLinearColor(1.2f, 1.3f, 1.0f, .9f));
 						}
 					}
@@ -6037,13 +6037,13 @@ private:
 					const bool bRenderLineEditDots = false;
 					if (bRenderLineEditDots && LinesEdited.Contains(i) && !Idx0IsScopeClose)
 					{
-						FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2D(EditMarkScale, EditMarkScale), FSlateLayoutTransform(RootTileUpperLeft - FVector2D(0.0f, EditMarkScale * .5f))),
+						FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(EditMarkScale, EditMarkScale), FSlateLayoutTransform(FVector2f(RootTileUpperLeft - FVector2D(0.0f, EditMarkScale * .5f)))),
 							VplStyle().Tile_Highlight, ESlateDrawEffect::None, FLinearColor::Green);
 					}
 
 					if (LinesBookmarked.Contains(i))
 					{
-						FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2D(EditMarkScale, EditMarkScale), FSlateLayoutTransform(RootTileUpperLeft - FVector2D(0.0f, EditMarkScale * .5f))),
+						FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(EditMarkScale, EditMarkScale), FSlateLayoutTransform(FVector2f(RootTileUpperLeft - FVector2D(0.0f, EditMarkScale * .5f)))),
 							VplStyle().Tile_Highlight, ESlateDrawEffect::None, FLinearColor::White);
 					}
 				}
@@ -6051,13 +6051,13 @@ private:
 				if (const bool bDrawCursorLineHighlight = CursorLoc.Line == CurrentLine)
 				{
 					FSlateDrawElement::MakeBox(OutDrawElements, BackgroundLayer + 1,
-						AllottedGeometry.ToPaintGeometry(FVector2D(AllottedGeometry.GetLocalSize().X, Interline_RenderScale.Y), FSlateLayoutTransform(FVector2D(0.0f, 1.0f) * (Interline_RenderPosition - DerivedScrollOffset))), VplStyle().SolidWhite,
+						AllottedGeometry.ToPaintGeometry(FVector2f(AllottedGeometry.GetLocalSize().X, Interline_RenderScale.Y), FSlateLayoutTransform(FVector2f(FVector2D(0.0f, 1.0f) * (Interline_RenderPosition - DerivedScrollOffset)))), VplStyle().SolidWhite,
 						DrawEffect, SelectedLineColor);
 
 					if (bRenderMiniMap)
 					{
 						FSlateDrawElement::MakeBox(OutDrawElements, BackgroundLayer + 1,
-							AllottedGeometry.ToPaintGeometry(Interline_RenderScale * .1f, FSlateLayoutTransform((Interline_RenderPosition - DerivedScrollOffset) * .1f + FVector2D(AllottedGeometry.GetLocalSize().X - 100.0f, 0.0f))),
+							AllottedGeometry.ToPaintGeometry(FVector2f(Interline_RenderScale * .1f), FSlateLayoutTransform(FVector2f((Interline_RenderPosition - DerivedScrollOffset) * .1f + FVector2D(AllottedGeometry.GetLocalSize().X - 100.0f, 0.0f)))),
 							VplStyle().ulang_selectionbar_0, DrawEffect, SelectedLineColor);
 					}
 				}
@@ -6095,7 +6095,7 @@ private:
 				const FVector2D TileUpperLeft = RootTileUpperLeft + Tile->GetLocalPosition();
 				const float SelectionInflate = VplStyle().TileHighlight_Inflate;
 				FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-					AllottedGeometry.ToPaintGeometry(Tile->GetDesiredLayoutSize() + FVector2D(2 * SelectionInflate, 2 * SelectionInflate), FSlateLayoutTransform(TileUpperLeft - FVector2D(SelectionInflate, SelectionInflate))),
+					AllottedGeometry.ToPaintGeometry(FVector2f(Tile->GetDesiredLayoutSize() + FVector2D(2 * SelectionInflate, 2 * SelectionInflate)), FSlateLayoutTransform(FVector2f(TileUpperLeft - FVector2D(SelectionInflate, SelectionInflate)))),
 					VplStyle().Tile_Highlight, ESlateDrawEffect::None, FLinearColor::White);
 
 				const bool bKeepGoing = PaintHilite(RootTileUpperLeft, MakeArrayView(TileGroup.Tiles.GetData(), TileGroup.Tiles.Num()), AllottedGeometry, OutDrawElements, LayerId, LastTileToHilite);
@@ -6139,7 +6139,7 @@ private:
 					{
 						FSlateDrawElement::MakeBox(OutDrawElements, LayerId++,
 							AllottedGeometry.ToPaintGeometry(
-								Tile->GetDesiredRenderSize() * Tile->RenderScale2D * .15f, FSlateLayoutTransform(TileUpperLeft * .1f + TileLocalPosition_WithScaleOffset + FVector2D(AllottedGeometry.GetLocalSize().X - 100.0f, 0.0f))),
+								FVector2f(Tile->GetDesiredRenderSize() * Tile->RenderScale2D * .15f), FSlateLayoutTransform(FVector2f(TileUpperLeft * .1f + TileLocalPosition_WithScaleOffset + FVector2D(AllottedGeometry.GetLocalSize().X - 100.0f, 0.0f)))),
 							Tile->GetTileData().TileBrush_B, ESlateDrawEffect::None, FLinearColor(1.0f, 0.0f, 0.0f, 1.0f));
 					}
 				}
@@ -6153,7 +6153,7 @@ private:
 					{
 						FSlateDrawElement::MakeBox(OutDrawElements, LayerId++,
 							AllottedGeometry.ToPaintGeometry(
-								Tile->GetDesiredRenderSize() * Tile->RenderScale2D * .1f, FSlateLayoutTransform(TileUpperLeft * .1f + TileLocalPosition_WithScaleOffset + FVector2D(AllottedGeometry.GetLocalSize().X - 100.0f, 0.0f))),
+								FVector2f(Tile->GetDesiredRenderSize() * Tile->RenderScale2D * .1f), FSlateLayoutTransform(FVector2f(TileUpperLeft * .1f + TileLocalPosition_WithScaleOffset + FVector2D(AllottedGeometry.GetLocalSize().X - 100.0f, 0.0f)))),
 							Tile->GetTileData().TileBrush_B, ESlateDrawEffect::None, FLinearColor::LerpUsingHSV(GradColor, FLinearColor(0.3f, 0.3f, 0.3f, 0.0f) + GradColor, Tile->Heat));
 					}
 
@@ -6187,7 +6187,7 @@ private:
 				const FVector2D TileUpperLeft = RootTileUpperLeft + Tile->GetLocalPosition();
 				const float SelectionInflate = VplStyle().TileHighlight_Inflate * .60f;
 				FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-					AllottedGeometry.ToPaintGeometry(Tile->GetDesiredLayoutSize() + FVector2D(2 * SelectionInflate, 2 * SelectionInflate), FSlateLayoutTransform(TileUpperLeft - FVector2D(SelectionInflate, SelectionInflate))),
+					AllottedGeometry.ToPaintGeometry(FVector2f(Tile->GetDesiredLayoutSize() + FVector2D(2 * SelectionInflate, 2 * SelectionInflate)), FSlateLayoutTransform(FVector2f(TileUpperLeft - FVector2D(SelectionInflate, SelectionInflate)))),
 					VplStyle().Tile_Highlight, ESlateDrawEffect::None, TileGroup.ColorTripple->Background.CopyWithNewOpacity(TileGroup.Heat));
 			}
 
@@ -6231,11 +6231,11 @@ private:
 				{
 					FVector2D Offset = FVector2D(2.0f, 0.0f);
 					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++,
-						AllottedGeometry.ToPaintGeometry(Tile->GetDesiredRenderSize() + Offset * 2.0f, FSlateLayoutTransform(RootTileUpperLeft + Tile->GetLocalPosition() - FVector2D(0.0f, 0.0f) - Offset)),
+						AllottedGeometry.ToPaintGeometry(FVector2f(Tile->GetDesiredRenderSize() + Offset * 2.0f), FSlateLayoutTransform(FVector2f(RootTileUpperLeft + Tile->GetLocalPosition() - FVector2D(0.0f, 0.0f) - Offset))),
 						bIsMatch ? VplStyle().SolidWhite : VplStyle().Underline, ESlateDrawEffect::None, bIsMatch ? FLinearColor(.15f, 0.05f, .3f, 1.0f) : TextColor);
 				}
 
-				FSlateDrawElement::MakeText(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(Tile->GetDesiredRenderSize(), FSlateLayoutTransform(RootTileUpperLeft + Tile->GetLocalPosition() - FVector2D(0.0f, 0.0f))), ChildText.Text,
+				FSlateDrawElement::MakeText(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2f(Tile->GetDesiredRenderSize()), FSlateLayoutTransform(FVector2f(RootTileUpperLeft + Tile->GetLocalPosition() - FVector2D(0.0f, 0.0f)))), ChildText.Text,
 					(ChildText.bBold ? VplStyle().CodeFontBold : VplStyle().CodeFont), DrawEffect, bIsMatch ? FLinearColor::Black : TextColor);
 			}
 			else if (Tile->IsImage())
@@ -6253,7 +6253,7 @@ private:
 				{
 					constexpr float MinimumLuminanceRatio = 0.5f;
 					const FLinearColor FinalTint = FLinearColor::LerpUsingHSV(ImageTile.ColorTripple->Background, FLinearColor::Gray + ImageTile.ColorTripple->Background, Tile->Heat + MinimumLuminanceRatio);
-					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(Tile->GetDesiredRenderSize() * Tile->RenderScale2D, FSlateLayoutTransform(TileUpperLeft + TileLocalPosition_WithScaleOffset)), TileBrush,
+					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2f(Tile->GetDesiredRenderSize() * Tile->RenderScale2D), FSlateLayoutTransform(FVector2f(TileUpperLeft + TileLocalPosition_WithScaleOffset))), TileBrush,
 						ESlateDrawEffect::None, FinalTint);
 				}
 			}
@@ -6265,7 +6265,7 @@ private:
 			{
 				FSlateDrawElement::MakeBox(OutDrawElements, LayerId++,
 					AllottedGeometry.ToPaintGeometry(
-						Tile->GetDesiredRenderSize(), FSlateLayoutTransform(FVector2D(bShowLineNumbers ? LeftPadding : 0.0f, 0.0f) + RootTileUpperLeft + Tile->GetLocalPosition() + FVector2D(CSnippetView::ScopeWireWidth * 0.25f + 0.8f, -5.0f))),
+						FVector2f(Tile->GetDesiredRenderSize()), FSlateLayoutTransform(FVector2f(FVector2D(bShowLineNumbers ? LeftPadding : 0.0f, 0.0f) + RootTileUpperLeft + Tile->GetLocalPosition() + FVector2D(CSnippetView::ScopeWireWidth * 0.25f + 0.8f, -5.0f)))),
 					VplStyle().SolidWhite, DrawEffect, Tile->AsScopeClose().ColorTripple->Border * FLinearColor(ScopeBrightness, ScopeBrightness, ScopeBrightness, 1.0f));
 			}
 			else if (ensureAlways(Tile->IsGroup()))
@@ -6299,7 +6299,7 @@ private:
 							DesiredSize.X = ErrorHighlightWidth;
 						}
 
-						FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(DesiredSize, FSlateLayoutTransform(DesiredPosition)), VplStyle().SolidWhite, ESlateDrawEffect::None,
+						FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2f(DesiredSize), FSlateLayoutTransform(FVector2f(DesiredPosition))), VplStyle().SolidWhite, ESlateDrawEffect::None,
 							FLinearColor::LerpUsingHSV(ErrorItem->Category == FErrorCategory::Warning ? FLinearColor(FColor::Orange) : FLinearColor(FColor::Red), Tile->HeatColor, Tile->Heat));
 					}
 				}
@@ -6312,7 +6312,7 @@ private:
 						{
 							const float SelectionInflate = VplStyle().CodeBlock_BorderGlow_Inflate;
 							FSlateDrawElement::MakeBox(OutDrawElements, LayerId++,
-								AllottedGeometry.ToPaintGeometry(Tile->GetDesiredRenderSize() + FVector2D(2 * SelectionInflate, 2 * SelectionInflate), FSlateLayoutTransform(TileUpperLeft - FVector2D(SelectionInflate, SelectionInflate))),
+								AllottedGeometry.ToPaintGeometry(FVector2f(Tile->GetDesiredRenderSize() + FVector2D(2 * SelectionInflate, 2 * SelectionInflate)), FSlateLayoutTransform(FVector2f(TileUpperLeft - FVector2D(SelectionInflate, SelectionInflate)))),
 								Tile->GetVstNode()->GetElementType() == EVstNodeType::FlowIf ? VplStyle().CodeBlock_Background_Rounded : VplStyle().CodeBlock_Background, ESlateDrawEffect::None,
 								FLinearColor::LerpUsingHSV(TileGroup.ColorTripple->Border, Tile->HeatColor, Tile->Heat));
 						}
@@ -6335,7 +6335,7 @@ private:
 				FVector2D OffsetOverride = CursorLoc.MouseLocation;
 
 				if (!bRenderMultiLayerTiles)
-					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(Tile->GetDesiredRenderSize() * Tile->RenderScale2D, FSlateLayoutTransform(TileUpperLeft + TileLocalPosition_WithScaleOffset)),
+					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2f(Tile->GetDesiredRenderSize() * Tile->RenderScale2D), FSlateLayoutTransform(FVector2f(TileUpperLeft + TileLocalPosition_WithScaleOffset))),
 						Tile->GetTileData().TileBrush, ESlateDrawEffect::None, FLinearColor::LerpUsingHSV(GradColor, FLinearColor(0.3f, 0.3f, 0.3f, 0.0f) + GradColor, Tile->Heat));
 
 				if (Tile->HasDot())
@@ -6356,24 +6356,24 @@ private:
 				const FVplThemeManager::FTileTripple* GroupTripple = (FVplThemeManager::FTileTripple*) TileGroup.ColorTripple;
 
 				if (bRenderMultiLayerTiles && Tile->GetTileData().TileBrush_B)
-					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(Tile->GetDesiredRenderSize() * Tile->RenderScale2D, FSlateLayoutTransform(TileUpperLeft + TileLocalPosition_WithScaleOffset)),
+					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2f(Tile->GetDesiredRenderSize() * Tile->RenderScale2D), FSlateLayoutTransform(FVector2f(TileUpperLeft + TileLocalPosition_WithScaleOffset))),
 						Tile->GetTileData().TileBrush_B, ESlateDrawEffect::None, Contrast(GroupTripple->Foreground * B_Brightness, .5f - Tile->Heat * .15f + PassiveBrightness));
 
 				if (bRenderMultiLayerTiles)
-					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(Tile->GetDesiredRenderSize() * Tile->RenderScale2D, FSlateLayoutTransform(TileUpperLeft + TileLocalPosition_WithScaleOffset)),
+					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2f(Tile->GetDesiredRenderSize() * Tile->RenderScale2D), FSlateLayoutTransform(FVector2f(TileUpperLeft + TileLocalPosition_WithScaleOffset))),
 						Tile->GetTileData().TileBrush, ESlateDrawEffect::None, Contrast(GroupTripple->Background * B_Brightness, .5f - Tile->Heat * .15f + PassiveBrightness - .1f));
 
 				// render extra gradient for box tiles
 				static bool bRenderExtraTileLayer = false;
 				if (bRenderMultiLayerTiles && bRenderExtraTileLayer && VplStyle().CodeBlock_Background_T == Tile->GetTileData().TileBrush_T)
-					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(Tile->GetDesiredRenderSize() * Tile->RenderScale2D, FSlateLayoutTransform(TileUpperLeft + TileLocalPosition_WithScaleOffset)),
+					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2f(Tile->GetDesiredRenderSize() * Tile->RenderScale2D), FSlateLayoutTransform(FVector2f(TileUpperLeft + TileLocalPosition_WithScaleOffset))),
 						// Tile->GetTileData().TileBrush,
 						VplStyle().CodeBlock_Dotted_Background_LR, ESlateDrawEffect::None,
 						// Contrast(GroupTripple->Background * M_Brightness, .5f - Tile->Heat * .15f + PassiveBrightness + .5f)
 						Contrast(FVplThemeManager::HueShift(GroupTripple->Background * M_Brightness, -10.3f).CopyWithNewOpacity(.4f), .5f - Tile->Heat * .15f + PassiveBrightness - .06f));
 
 				if (bRenderMultiLayerTiles && Tile->GetTileData().TileBrush_T)
-					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(Tile->GetDesiredRenderSize() * Tile->RenderScale2D, FSlateLayoutTransform(TileUpperLeft + TileLocalPosition_WithScaleOffset)),
+					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2f(Tile->GetDesiredRenderSize() * Tile->RenderScale2D), FSlateLayoutTransform(FVector2f(TileUpperLeft + TileLocalPosition_WithScaleOffset))),
 						Tile->GetTileData().TileBrush_T, ESlateDrawEffect::None, Contrast(GroupTripple->Border * B_Brightness, .5f - Tile->Heat * .15f + PassiveBrightness).CopyWithNewOpacity(.6f));
 
 				LayerId = PaintTiles(RootTileUpperLeft, Tile->AsGroup().Tiles, Hovered, FirstHilited, LastHilited, AllottedGeometry, OutDrawElements, LayerId++, DrawEffect, TileGroup.ColorTripple->Foreground, ErrorWidget, SearchQuery, false,
@@ -6716,7 +6716,7 @@ private:
 		{
 			// Draw Background
 			BackgroundLayer = LayerId;
-			FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2D::UnitVector * 10000.0f, FSlateLayoutTransform(FVector2D::ZeroVector)), VplStyle().SolidWhite, DrawEffects,
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2f::UnitVector * 10000.0f, FSlateLayoutTransform(FVector2f::ZeroVector)), VplStyle().SolidWhite, DrawEffects,
 				CursorControlPolicy->IsInterLineNavable() ? FVplThemeManager::Get()->GetColor(FVplThemeManager::EIdeElement::GenericWindow).Background : FLinearColor(0, 0, 0, 0));
 		}
 
@@ -6738,7 +6738,7 @@ private:
 			const FVector2D LineUpperLeft = HoveredSnippet->GetBoardSpacePosition() + FVector2D(0.0f, PreviousLineBaseline) - DerivedScrollOffset;
 			const FVector2D LineSize = FVector2D(HoveredSnippet->DesiredSizeSu.X, HoveredBottom - PreviousLineBaseline);
 
-			FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(LineSize, FSlateLayoutTransform(LineUpperLeft)), VplStyle().SolidWhite, DrawEffects, HoveredLineColor);
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2f(LineSize), FSlateLayoutTransform(FVector2f(LineUpperLeft))), VplStyle().SolidWhite, DrawEffects, HoveredLineColor);
 		}
 
 		PaintScopes(Program.GetBoardSpacePosition() - DerivedScrollOffset, Program.Lines, AllottedGeometry, OutDrawElements, LayerId, DrawEffects, CursorLoc, GetLeftGutterPadding());
@@ -6773,7 +6773,7 @@ private:
 				FVector2D RootTileUpperLeft(SnippetOrigin_WidgetSpace + CurrentLine->ComputeRootTileOffset_SnippetSpace());
 
 				FSlateDrawElement::MakeBox(OutDrawElements, LayerId++,
-					AllottedGeometry.ToPaintGeometry(FVector2D(50.0f, InterLineMinWidth * .1f), FSlateLayoutTransform((RootTileUpperLeft) *.1f + FVector2D(AllottedGeometry.GetLocalSize().X - 100.0f, 0.0f))), VplStyle().ulang_selectionbar_0,
+					AllottedGeometry.ToPaintGeometry(FVector2f(50.0f, InterLineMinWidth * .1f), FSlateLayoutTransform(FVector2f((RootTileUpperLeft) *.1f + FVector2D(AllottedGeometry.GetLocalSize().X - 100.0f, 0.0f)))), VplStyle().ulang_selectionbar_0,
 					DrawEffects, HoveredLineColor);
 			}
 
@@ -6786,7 +6786,7 @@ private:
 				FVector2D RootTileUpperLeft(SnippetOrigin_WidgetSpace + CurrentLine->ComputeRootTileOffset_SnippetSpace());
 
 				FSlateDrawElement::MakeBox(OutDrawElements, LayerId++,
-					AllottedGeometry.ToPaintGeometry(FVector2D(50.0f, InterLineMinWidth * .1f), FSlateLayoutTransform((RootTileUpperLeft) *.1f + FVector2D(AllottedGeometry.GetLocalSize().X - 100.0f, 0.0f))), VplStyle().ulang_selectionbar_0,
+					AllottedGeometry.ToPaintGeometry(FVector2f(50.0f, InterLineMinWidth * .1f), FSlateLayoutTransform(FVector2f((RootTileUpperLeft) *.1f + FVector2D(AllottedGeometry.GetLocalSize().X - 100.0f, 0.0f)))), VplStyle().ulang_selectionbar_0,
 					DrawEffects, HoveredLineColor);
 			}
 		}
@@ -6806,18 +6806,18 @@ private:
 						Color = FVplThemeManager::Get()->GetColorTripple(Tile->GetVstNode()->AccessChildren()[0]);
 					}
 
-					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(Tile->GetDesiredRenderSize() * Tile->RenderScale2D, FSlateLayoutTransform(CachedTile.Value)), Tile->GetTileData().TileBrush,
+					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2f(Tile->GetDesiredRenderSize() * Tile->RenderScale2D), FSlateLayoutTransform(FVector2f(CachedTile.Value))), Tile->GetTileData().TileBrush,
 						ESlateDrawEffect::None, FLinearColor::LerpUsingHSV(Color.Border, FLinearColor(0.3f, 0.3f, 0.3f, 0.0f) + Color.Border, Tile->Heat + 0.0f));
 				}
 				else if (Tile->HasDot())
 				{
-					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2D(9.0f, 9.0f), FSlateLayoutTransform(CachedTile.Value + FVector2D(.50f, 3.0f))), VplStyle().MemberAccessDot, ESlateDrawEffect::None,
+					FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2f(9.0f, 9.0f), FSlateLayoutTransform(FVector2f(CachedTile.Value + FVector2D(.50f, 3.0f)))), VplStyle().MemberAccessDot, ESlateDrawEffect::None,
 						FLinearColor::LerpUsingHSV(Color.Border, FLinearColor(0.3f, 0.3f, 0.3f, 0.0f) + Color.Border, Tile->Heat + 0.0f));
 				}
 				else if (Tile->TileSkin == ETileSkin::PrePointer || Tile->TileSkin == ETileSkin::PreOption)
 				{
 					FSlateDrawElement::MakeBox(
-						OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(Tile->GetDesiredRenderSize() * Tile->RenderScale2D, FSlateLayoutTransform(CachedTile.Value)), Tile->GetTileData().TileBrush, ESlateDrawEffect::None,
+						OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FVector2f(Tile->GetDesiredRenderSize() * Tile->RenderScale2D), FSlateLayoutTransform(FVector2f(CachedTile.Value))), Tile->GetTileData().TileBrush, ESlateDrawEffect::None,
 						Color.Foreground	// TODO: (jcotton) Make these color just liek normal tiles rather than using colored assets...
 					);
 				}
@@ -6849,7 +6849,7 @@ private:
 						{
 							FSlateDrawElement::MakeBox(OutDrawElements, LayerId++,
 								AllottedGeometry.ToPaintGeometry(
-									HoveredFrag->GetDesiredRenderSize(), FSlateLayoutTransform(RootTileUpperLeft_WidgetSpace + HoveredFrag->GetLocalPosition() + FVector2D(0.0f, -HoveredTile.GetTileData().IsometricOffset + 0.0f))),
+									FVector2f(HoveredFrag->GetDesiredRenderSize()), FSlateLayoutTransform(FVector2f(RootTileUpperLeft_WidgetSpace + HoveredFrag->GetLocalPosition() + FVector2D(0.0f, -HoveredTile.GetTileData().IsometricOffset + 0.0f)))),
 								VplStyle().Underline, DrawEffects, FVplThemeManager::Get()->GetColorTripple(HoveredFrag->GetVstNode()).Foreground * FLinearColor(1.0f, 1.0f, 1.0f, HoveredFrag->TextAlpha));
 						}
 					}
@@ -6870,19 +6870,19 @@ private:
 			const FLinearColor Glow_HeatColor = FVplThemeManager::Get()->GetCursorColor().Highlight.CopyWithNewOpacity(FMath::Max(ClampedHeat, ClampedErrorHeat));
 			const FLinearColor Glow_ErrorHeatColor = FLinearColor::LerpUsingHSV(FLinearColor(FLinearColor::White), FLinearColor(1.0f, 0.0f, 0.0f, 1.0f), ClampedErrorHeat);
 
-			FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(VplStyle().Pin_Glow->GetImageSize(), FSlateLayoutTransform(PinDrawLocation)), VplStyle().Pin_Glow, DrawEffects, Glow_HeatColor * Glow_ErrorHeatColor);
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(VplStyle().Pin_Glow->GetImageSize(), FSlateLayoutTransform(FVector2f(PinDrawLocation))), VplStyle().Pin_Glow, DrawEffects, Glow_HeatColor * Glow_ErrorHeatColor);
 
 			// TODO: (jcotton) get pin icon that is colorless and color via theme system
 			const bool bUseThemeColorForPin = false;
-			FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(VplStyle().Pin->GetImageSize(), FSlateLayoutTransform(PinDrawLocation)), VplStyle().Pin, DrawEffects,
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(VplStyle().Pin->GetImageSize(), FSlateLayoutTransform(FVector2f(PinDrawLocation))), VplStyle().Pin, DrawEffects,
 				!bUseThemeColorForPin ? FLinearColor::White : FMath::Lerp(FVplThemeManager::Get()->GetCursorColor().Primary, FLinearColor::White, ClampedHeat));
 
 			if (const bool bRenderMultiLayerCursor = false)
 			{
-				FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(VplStyle().Pin_Highlight->GetImageSize(), FSlateLayoutTransform(PinDrawLocation)), VplStyle().Pin_Highlight, DrawEffects,
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(VplStyle().Pin_Highlight->GetImageSize(), FSlateLayoutTransform(FVector2f(PinDrawLocation))), VplStyle().Pin_Highlight, DrawEffects,
 					FMath::Lerp(FVplThemeManager::Get()->GetCursorColor().Highlight, FLinearColor::White, ClampedHeat));
 
-				FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(VplStyle().Pin_Shadow->GetImageSize(), FSlateLayoutTransform(PinDrawLocation)), VplStyle().Pin_Shadow, DrawEffects,
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(VplStyle().Pin_Shadow->GetImageSize(), FSlateLayoutTransform(FVector2f(PinDrawLocation))), VplStyle().Pin_Shadow, DrawEffects,
 					FMath::Lerp(FVplThemeManager::Get()->GetCursorColor().Shadow, FLinearColor::White, ClampedHeat));
 			}
 		}

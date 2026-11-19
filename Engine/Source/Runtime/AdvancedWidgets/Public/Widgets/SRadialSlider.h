@@ -35,7 +35,7 @@ public:
 		, _SliderProgressColor(FLinearColor::White)
 		, _SliderHandleColor(FLinearColor::White)
 		, _CenterBackgroundColor(FLinearColor::Transparent)
-		, _CenterBackgroundBrush(FSlateRoundedBoxBrush(FStyleColors::Transparent, FVector2D(90.0f, 90.0f))) // todo: add to a custom radial slider style 
+		, _CenterBackgroundBrush(FSlateRoundedBoxBrush(FStyleColors::Transparent, FVector2f(90.0f, 90.0f))) // todo: add to a custom radial slider style 
 		, _Style(&FCoreStyle::Get().GetWidgetStyle<FSliderStyle>("Slider"))
 		, _StepSize(0.01f)
 		, _Value(1.f)

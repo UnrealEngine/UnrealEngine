@@ -185,7 +185,7 @@ int32 SColorSlider::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 		for (int32 ColorIndex = 0; ColorIndex < NumColors; ++ColorIndex)
 		{
 			FColor DrawColor = Colors[ColorIndex].ToFColor(bUseSRGB.Get());
-			GradientStops.Add(FSlateGradientStop(ColorSliderSize * (float(ColorIndex) / (NumColors - 1)), DrawColor));
+			GradientStops.Add(FSlateGradientStop(FVector2f(ColorSliderSize * (float(ColorIndex) / (NumColors - 1))), DrawColor));
 		}
 
 		const FVector4f CornerRadius = FVector4f(4.0f, 4.0f, 4.0f, 4.0f);

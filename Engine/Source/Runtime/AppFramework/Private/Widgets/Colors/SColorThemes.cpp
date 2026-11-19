@@ -491,17 +491,17 @@ void SThemeColorBlocksBar::OnArrangeChildren( const FGeometry& AllottedGeometry,
 {
 	bool bPlaceholderExists = PlaceholderIndex.IsSet();
 
-	const FVector2D BlockSize = FVector2D(24.0f, 24.0f);
+	const FVector2f BlockSize = FVector2f(24.0f, 24.0f);
 	constexpr float Padding = 2.0f;
 
 	// Add the combo button, which takes up two grid slots (with padding)
-	ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(ThemesViewer.ToSharedRef(), FVector2D(0.0, 0.0), FVector2D(50.0, 24.0)));
+	ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(ThemesViewer.ToSharedRef(), FVector2f(0.0f, 0.0f), FVector2f(50.0f, 24.0f)));
 	int32 OccupiedGridSlots = 2;
 
 	// Add the add/delete button, which takes up one grid slot
 	if (!ThemesViewer->IsRecentsThemeActive())
 	{
-		ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(AddDeleteOverlay.ToSharedRef(), FVector2D(52.0, 0.0), BlockSize));
+		ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(AddDeleteOverlay.ToSharedRef(), FVector2f(52.0f, 0.0f), BlockSize));
 		OccupiedGridSlots++;
 	}
 
@@ -516,7 +516,7 @@ void SThemeColorBlocksBar::OnArrangeChildren( const FGeometry& AllottedGeometry,
 
 		float YOffset = (GridIndex / 16) * (BlockSize.Y + Padding);
 		float XOffset = (GridIndex % 16) * (BlockSize.X + Padding);
-		FVector2D DragShadowLocation = FVector2D(XOffset, YOffset);
+		FVector2f DragShadowLocation = FVector2f(XOffset, YOffset);
 
 		if (PlaceholderIndex.IsSet() && (GridIndex == PlaceholderIndex))
 		{
@@ -524,7 +524,7 @@ void SThemeColorBlocksBar::OnArrangeChildren( const FGeometry& AllottedGeometry,
 		}
 		else if (ColorIndex < ColorBlocks.Num())
 		{
-			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(ColorBlocks[ColorIndex].ToSharedRef(), FVector2D(XOffset, YOffset), BlockSize));
+			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(ColorBlocks[ColorIndex].ToSharedRef(), FVector2f(XOffset, YOffset), BlockSize));
 			ColorIndex++;
 		}
 	}
@@ -537,7 +537,7 @@ FVector2D SThemeColorBlocksBar::ComputeDesiredSize( float ) const
 	const int32 NumColorBlocks = bPlaceholderExists ? ColorBlocks.Num() + 1 : ColorBlocks.Num();
 	const int32 NumGridBlocks = bAddDeleteButtonVisible ? NumColorBlocks + 3 : NumColorBlocks + 2;
 
-	const FVector2D BlockSize = FVector2D(24.0f, 24.0f);
+	const FVector2f BlockSize = FVector2f(24.0f, 24.0f);
 	constexpr float Padding = 2.0f;
 
 	int32 NumColorRows = ((NumGridBlocks - 1) / 16) + 1;
@@ -577,7 +577,7 @@ FReply SThemeColorBlocksBar::OnDragOver( const FGeometry& MyGeometry, const FDra
 	TSharedPtr<FColorDragDrop> DragDropOperation = DragDropEvent.GetOperationAs<FColorDragDrop>();
 	if ( DragDropOperation.IsValid() )
 	{
-		const FVector2D DragLocation = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
+		const FVector2f DragLocation = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
 
 		constexpr int32 BlockSizeWithPadding = 26;
 		const int32 GridX = DragLocation.X / BlockSizeWithPadding;

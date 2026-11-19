@@ -998,7 +998,7 @@ FVector2D FCanvasSimpleTextItem::GetTextSizeInternal(FStringView Text, float DPI
 		{
 			const FSlateFontInfo LegacyFontInfo = (SlateFontInfo.IsSet()) ? SlateFontInfo.GetValue() : Font->GetLegacySlateFontInfo();
 			const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-			MeasuredTextSize = FontMeasure->Measure(Text, LegacyFontInfo, DPIScale) * Scale;
+			MeasuredTextSize = FVector2D(FontMeasure->Measure(Text, LegacyFontInfo, DPIScale)) * Scale;
 		}
 		break;
 

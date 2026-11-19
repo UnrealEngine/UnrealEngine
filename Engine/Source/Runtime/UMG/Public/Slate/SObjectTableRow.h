@@ -421,8 +421,8 @@ public:
 						// Only update the entry drag over state if a valid operation was created
 						IUserListEntry::UpdateEntryDragOverState(*WidgetObject, true);
 
-						FVector2D ScreenCursorPos = MouseEvent.GetScreenSpacePosition();
-						FVector2D ScreenDragPosition = MyGeometry.GetAbsolutePosition();
+						FVector2D ScreenCursorPos = FVector2D(MouseEvent.GetScreenSpacePosition());
+						FVector2D ScreenDragPosition = FVector2D(MyGeometry.GetAbsolutePosition());
 						float DPIScale = UWidgetLayoutLibrary::GetViewportScale(WidgetObject);
 						uint32 PointerIndex = MouseEvent.GetPointerIndex();
 

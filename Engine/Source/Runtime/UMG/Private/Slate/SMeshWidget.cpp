@@ -81,7 +81,7 @@ void SMeshWidget::Construct(const FArguments& Args)
 	}
 }
 
-static const FVector2D DontCare(FVector2D(64, 64));
+static const FVector2f DontCare(FVector2f(64, 64));
 uint32 SMeshWidget::AddMesh(USlateVectorArtData& InMeshData)
 {	
 	InMeshData.EnsureValidData();

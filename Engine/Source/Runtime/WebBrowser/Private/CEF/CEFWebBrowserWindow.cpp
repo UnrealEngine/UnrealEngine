@@ -1749,7 +1749,7 @@ FReply FCEFWebBrowserWindow::OnTouchGesture(const FGeometry& MyGeometry, const F
 	if (IsValid() && bSupportsMouseWheel && !BlockInputInDirectHwndMode())
 	{
 		const EGestureEvent GestureType = GestureEvent.GetGestureType();
-		const FVector2D& GestureDelta = GestureEvent.GetGestureDelta();
+		const FVector2f GestureDelta = GestureEvent.GetGestureDelta();
 		if (GestureType == EGestureEvent::Scroll)
 		{
 			CefMouseEvent Event = GetCefMouseEvent(MyGeometry, GestureEvent, bIsPopup);
@@ -2722,12 +2722,12 @@ int32 FCEFWebBrowserWindow::GetCefMouseModifiers(const FPointerEvent& InMouseEve
 
 CefMouseEvent FCEFWebBrowserWindow::GetCefMouseEvent(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, bool bIsPopup)
 {
-	FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2f LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 
 	// convert from game viewport coords to webview coords
 	if (bIsPopup)
 	{
-		LocalPos += FVector2D(PopupRect.Min) * ViewportScaleFactor;
+		LocalPos += FVector2f(PopupRect.Min) * ViewportScaleFactor;
 	}
 	else
 	{

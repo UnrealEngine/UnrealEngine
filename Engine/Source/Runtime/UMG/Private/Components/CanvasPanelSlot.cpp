@@ -93,9 +93,9 @@ bool UCanvasPanelSlot::DragDropPreviewByDesigner(const FVector2D& LocalCursorPos
 	// HACK UMG - This seems like a bad idea to call TakeWidget
 	TSharedPtr<SWidget> SlateWidget = Content->TakeWidget();
 	SlateWidget->SlatePrepass();
-	const FVector2D& WidgetDesiredSize = SlateWidget->GetDesiredSize();
+	const FVector2f WidgetDesiredSize = SlateWidget->GetDesiredSize();
 
-	static const FVector2D MinimumDefaultSize(100, 40);
+	static const FVector2f MinimumDefaultSize(100, 40);
 	FVector2D LocalSize = FVector2D(FMath::Max(WidgetDesiredSize.X, MinimumDefaultSize.X), FMath::Max(WidgetDesiredSize.Y, MinimumDefaultSize.Y));
 
 	FVector2D NewPosition = LocalCursorPosition;
@@ -385,7 +385,7 @@ void UCanvasPanelSlot::RebaseLayout(bool PreserveSize)
 		if ( Canvas->GetGeometryForSlot(this, Geometry) )
 		{
 			// Calculate the default anchor offset, ie where would this control be laid out if no offset were provided.
-			FVector2D CanvasSize = Canvas->GetCanvasWidget()->GetCachedGeometry().Size;
+			FVector2f CanvasSize = Canvas->GetCanvasWidget()->GetCachedGeometry().Size;
 			FAnchorData LocalLayoutData = GetLayout();
 			FMargin AnchorPositions = FMargin(
 				LocalLayoutData.Anchors.Minimum.X * CanvasSize.X,

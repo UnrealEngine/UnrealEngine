@@ -71,7 +71,7 @@ void FPreLoadSlateWidgetRenderer::DrawWindow(float DeltaTime)
 		FSlateRenderer* MainSlateRenderer = FSlateApplication::Get().GetRenderer();
 		FScopeLock ScopeLock(MainSlateRenderer->GetResourceCriticalSection());
 
-		const FVector2D DrawSize = VirtualRenderWindow->GetClientSizeInScreen();
+		const FVector2f DrawSize = VirtualRenderWindow->GetClientSizeInScreen();
 
 		FSlateApplication::Get().Tick(ESlateTickType::Time);
 
@@ -94,7 +94,7 @@ void FPreLoadSlateWidgetRenderer::DrawWindow(float DeltaTime)
 
 			int32 MaxLayerId = 0;
 			{
-				FPaintArgs PaintArgs(nullptr, *HittestGrid, FVector2D::ZeroVector, FSlateApplication::Get().GetCurrentTime(), FSlateApplication::Get().GetDeltaTime());
+				FPaintArgs PaintArgs(nullptr, *HittestGrid, FVector2f::ZeroVector, FSlateApplication::Get().GetCurrentTime(), FSlateApplication::Get().GetDeltaTime());
 
 				// Paint the window
 				MaxLayerId = VirtualRenderWindow->Paint(
@@ -107,7 +107,7 @@ void FPreLoadSlateWidgetRenderer::DrawWindow(float DeltaTime)
 			}
 
 			SlateRenderer->DrawWindows(ScopedDrawBuffer.GetDrawBuffer());
-			ScopedDrawBuffer.GetDrawBuffer().ViewOffset = FVector2D::ZeroVector;
+			ScopedDrawBuffer.GetDrawBuffer().ViewOffset = FVector2f::ZeroVector;
 		}
 	}
 }

@@ -264,17 +264,17 @@ float UKismetInputLibrary::GetAnalogValue(const FAnalogInputEvent& Input)
 
 FVector2D UKismetInputLibrary::PointerEvent_GetScreenSpacePosition(const FPointerEvent& Input)
 {
-	return Input.GetScreenSpacePosition();
+	return FVector2D(Input.GetScreenSpacePosition());
 }
 
 FVector2D UKismetInputLibrary::PointerEvent_GetLastScreenSpacePosition(const FPointerEvent& Input)
 {
-	return Input.GetLastScreenSpacePosition();
+	return FVector2D(Input.GetLastScreenSpacePosition());
 }
 
 FVector2D UKismetInputLibrary::PointerEvent_GetCursorDelta(const FPointerEvent& Input)
 {
-	return Input.GetCursorDelta();
+	return FVector2D(Input.GetCursorDelta());
 }
 
 bool UKismetInputLibrary::PointerEvent_IsMouseButtonDown(const FPointerEvent& Input, FKey MouseButton)
@@ -352,7 +352,7 @@ ESlateGesture UKismetInputLibrary::PointerEvent_GetGestureType(const FPointerEve
 
 FVector2D UKismetInputLibrary::PointerEvent_GetGestureDelta(const FPointerEvent& Input)
 {
-	return Input.GetGestureDelta();
+	return FVector2D(Input.GetGestureDelta());
 }
 
 #undef LOCTEXT_NAMESPACE

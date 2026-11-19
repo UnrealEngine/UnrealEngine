@@ -331,7 +331,7 @@ FSlateViewportInfo::FSlateViewportInfo(FSlateRHIRenderer& InRenderer, const TSha
 {
 	void* OSWindow = Window->GetNativeWindow()->GetOSWindowHandle();
 
-	HDRGetMetaDataForWindow(HDRMetaData, Window->GetPositionInScreen(), Window->GetPositionInScreen() + Window->GetSizeInScreen(), OSWindow);
+	HDRGetMetaDataForWindow(HDRMetaData, FVector2D(Window->GetPositionInScreen()), FVector2D(Window->GetPositionInScreen() + Window->GetSizeInScreen()), OSWindow);
 
 	PixelFormat = Renderer.GetViewportPixelFormat(*Window, HDRMetaData.bHDRSupported);
 
@@ -554,7 +554,7 @@ void FSlateViewportInfo::ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFull
 	ExtentToResizeTo = ClampExtent(ExtentToResizeTo);
 
 	FHDRMetaData NewHDRMetaData;
-	HDRGetMetaDataForWindow(NewHDRMetaData, Window->GetPositionInScreen(), Window->GetPositionInScreen() + Window->GetSizeInScreen(), Window->GetNativeWindow()->GetOSWindowHandle());
+	HDRGetMetaDataForWindow(NewHDRMetaData, FVector2D(Window->GetPositionInScreen()), FVector2D(Window->GetPositionInScreen() + Window->GetSizeInScreen()), Window->GetNativeWindow()->GetOSWindowHandle());
 
 	const bool bHDROutputChanged = NewHDRMetaData.bHDRSupported != HDRMetaData.bHDRSupported;
 
@@ -634,7 +634,7 @@ void FSlateViewportInfo::RefreshHDRLuminance()
 	}
 
 	FHDRMetaData NewHDRMetaData;
-	HDRGetMetaDataForWindow(NewHDRMetaData, Window->GetPositionInScreen(), Window->GetPositionInScreen() + Window->GetSizeInScreen(), Window->GetNativeWindow()->GetOSWindowHandle());
+	HDRGetMetaDataForWindow(NewHDRMetaData, FVector2D(Window->GetPositionInScreen()), FVector2D(Window->GetPositionInScreen() + Window->GetSizeInScreen()), Window->GetNativeWindow()->GetOSWindowHandle());
 	UpdateHDRLuminance(NewHDRMetaData);
 }
 

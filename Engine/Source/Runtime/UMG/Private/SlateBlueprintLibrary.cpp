@@ -28,33 +28,33 @@ USlateBlueprintLibrary::USlateBlueprintLibrary(const FObjectInitializer& ObjectI
 
 bool USlateBlueprintLibrary::IsUnderLocation(const FGeometry& Geometry, const FVector2D& AbsoluteCoordinate)
 {
-	return Geometry.IsUnderLocation(AbsoluteCoordinate);
+	return Geometry.IsUnderLocation(FVector2f(AbsoluteCoordinate));
 }
 
 FVector2D USlateBlueprintLibrary::AbsoluteToLocal(const FGeometry& Geometry, FVector2D AbsoluteCoordinate)
 {
-	return Geometry.AbsoluteToLocal(AbsoluteCoordinate);
+	return FVector2D(Geometry.AbsoluteToLocal(FVector2f(AbsoluteCoordinate)));
 }
 
 FVector2D USlateBlueprintLibrary::LocalToAbsolute(const FGeometry& Geometry, FVector2D LocalCoordinate)
 {
-	return Geometry.LocalToAbsolute(LocalCoordinate);
+	return FVector2D(Geometry.LocalToAbsolute(FVector2f(LocalCoordinate)));
 }
 
 FVector2D USlateBlueprintLibrary::GetLocalTopLeft(const FGeometry& Geometry)
 {
-	const FVector2D TopLeft(0.0f, 0.0f);
-	return Geometry.GetLocalPositionAtCoordinates(TopLeft);
+	const FVector2f TopLeft(0.0f, 0.0f);
+	return FVector2D(Geometry.GetLocalPositionAtCoordinates(TopLeft));
 }
 
 FVector2D USlateBlueprintLibrary::GetLocalSize(const FGeometry& Geometry)
 {
-	return Geometry.GetLocalSize();
+	return FVector2D(Geometry.GetLocalSize());
 }
 
 FVector2D USlateBlueprintLibrary::GetAbsoluteSize(const FGeometry& Geometry)
 {
-	return TransformVector(Geometry.GetAccumulatedRenderTransform(), Geometry.GetLocalSize());
+	return FVector2D(TransformVector(Geometry.GetAccumulatedRenderTransform(), Geometry.GetLocalSize()));
 }
 
 bool USlateBlueprintLibrary::EqualEqual_SlateBrush(const FSlateBrush& A, const FSlateBrush& B)
@@ -64,7 +64,7 @@ bool USlateBlueprintLibrary::EqualEqual_SlateBrush(const FSlateBrush& A, const F
 
 void USlateBlueprintLibrary::LocalToViewport(const UObject* WorldContextObject, const FGeometry& Geometry, FVector2D LocalCoordinate, FVector2D& PixelPosition, FVector2D& ViewportPosition)
 {
-	FVector2D AbsoluteCoordinate = Geometry.LocalToAbsolute(LocalCoordinate);
+	FVector2D AbsoluteCoordinate = FVector2D(Geometry.LocalToAbsolute(FVector2f(LocalCoordinate)));
 	AbsoluteToViewport(WorldContextObject, AbsoluteCoordinate, PixelPosition, ViewportPosition);
 }
 
@@ -83,8 +83,8 @@ void USlateBlueprintLibrary::AbsoluteToViewport(const UObject* WorldContextObjec
 
 				const FGeometry& ViewportGeometry = GameLayerManager->GetViewportWidgetHostGeometry();
 
-				ViewportPosition = ViewportGeometry.AbsoluteToLocal(AbsoluteDesktopCoordinate);
-				PixelPosition = (ViewportPosition / ViewportGeometry.GetLocalSize()) * ViewportSize;
+				ViewportPosition = FVector2D(ViewportGeometry.AbsoluteToLocal(FVector2f(AbsoluteDesktopCoordinate)));
+				PixelPosition = (ViewportPosition / FVector2D(ViewportGeometry.GetLocalSize())) * ViewportSize;
 
 				return;
 			}
@@ -100,7 +100,7 @@ void USlateBlueprintLibrary::ScreenToWidgetLocal(const UObject* WorldContextObje
 	FVector2D AbsoluteCoordinate;
 	ScreenToWidgetAbsolute(WorldContextObject, ScreenPosition, AbsoluteCoordinate, bIncludeWindowPosition);
 
-	LocalCoordinate = Geometry.AbsoluteToLocal(AbsoluteCoordinate);
+	LocalCoordinate = FVector2D(Geometry.AbsoluteToLocal(FVector2f(AbsoluteCoordinate)));
 }
 
 void USlateBlueprintLibrary::ScreenToWidgetAbsolute(const UObject* WorldContextObject, FVector2D ScreenPosition, FVector2D& AbsoluteCoordinate, bool bIncludeWindowPosition /*= false*/)
@@ -117,14 +117,14 @@ void USlateBlueprintLibrary::ScreenToWidgetAbsolute(const UObject* WorldContextO
 				ViewportClient->GetViewportSize(ViewportSize);
 
 				const FGeometry& ViewportGeometry = GameLayerManager->GetViewportWidgetHostGeometry();
-				const FVector2D ViewportPosition = ViewportGeometry.GetLocalSize() * (ScreenPosition / ViewportSize);
+				const FVector2D ViewportPosition = FVector2D(ViewportGeometry.GetLocalSize()) * (ScreenPosition / ViewportSize);
 
-				AbsoluteCoordinate = ViewportGeometry.LocalToAbsolute(ViewportPosition);
+				AbsoluteCoordinate = FVector2D(ViewportGeometry.LocalToAbsolute(FVector2f(ViewportPosition)));
 				if (bIncludeWindowPosition)
 				{
 					if (SWindow* Window = ViewportClient->GetWindow().Get())
 					{
-						AbsoluteCoordinate -= Window->GetPositionInScreen();
+						AbsoluteCoordinate -= FVector2D(Window->GetPositionInScreen());
 					}
 				}
 				return;

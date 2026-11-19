@@ -137,7 +137,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MyScrollBox->SetScrollOffset(DesiredScrollOffset);
 	MyScrollBox->SetOrientation(Orientation);
 	MyScrollBox->SetScrollBarVisibility(UWidget::ConvertSerializedVisibilityToRuntime(ScrollBarVisibility));
-	MyScrollBox->SetScrollBarThickness(ScrollbarThickness);
+	MyScrollBox->SetScrollBarThickness(FVector2f(ScrollbarThickness));
 	MyScrollBox->SetScrollBarPadding(ScrollbarPadding);
 	MyScrollBox->SetScrollBarAlwaysVisible(AlwaysShowScrollbar);
 	MyScrollBox->SetScrollBarTrackAlwaysVisible(AlwaysShowScrollbarTrack);
@@ -398,7 +398,7 @@ void UScrollBox::SetScrollbarThickness(const FVector2D& NewScrollbarThickness)
 
 	if (MyScrollBox.IsValid())
 	{
-		MyScrollBox->SetScrollBarThickness(ScrollbarThickness);
+		MyScrollBox->SetScrollBarThickness(FVector2f(ScrollbarThickness));
 	}
 }
 

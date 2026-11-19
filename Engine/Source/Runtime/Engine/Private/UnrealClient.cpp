@@ -2664,8 +2664,8 @@ ENGINE_API void DrawHDRViewportDebugInfo(const FViewport& InViewport, FCanvas& C
 		RHIGetDisplaysInformation(DisplayList);
 		if (DisplayList.Num() > 0)
 		{
-			const FVector2D WindowTopLeft = InWindow->GetPositionInScreen();
-			const FVector2D WindowBottomRight = WindowTopLeft + InWindow->GetSizeInScreen();
+			const FVector2f WindowTopLeft = InWindow->GetPositionInScreen();
+			const FVector2f WindowBottomRight = WindowTopLeft + InWindow->GetSizeInScreen();
 			const FIntRect WindowRect((int32)WindowTopLeft.X, (int32)WindowTopLeft.Y, (int32)WindowBottomRight.X, (int32)WindowBottomRight.Y);
 
 			// Same winner selection as HDRGetMetaDataForWindow(): the display with the largest window overlap.

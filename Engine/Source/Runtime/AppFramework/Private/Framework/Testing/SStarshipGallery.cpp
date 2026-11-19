@@ -433,7 +433,7 @@ public:
 
         auto GenerateIconLibrary = [this] (FText InTitle, FString InPath) -> TSharedRef<SWidget>
         {
-            const FVector2D IconSize(20.f, 20.f);
+            const FVector2f IconSize(20.f, 20.f);
             TSharedPtr<SUniformWrapPanel> UniformWrapPanel = SNew(SUniformWrapPanel)
             .HAlign(HAlign_Left)
             .SlotPadding( FMargin(12.f, 12.f) );
@@ -482,7 +482,7 @@ public:
 
         auto GenerateIconLibrarySVG = [this] (FText InTitle, FString InPath) -> TSharedRef<SWidget>
         {
-            const FVector2D IconSize(20.f, 20.f);
+            const FVector2f IconSize(20.f, 20.f);
             TSharedPtr<SUniformWrapPanel> UniformWrapPanel = SNew(SUniformWrapPanel)
             .HAlign(HAlign_Left)
             .SlotPadding( FMargin(12.f, 12.f) );

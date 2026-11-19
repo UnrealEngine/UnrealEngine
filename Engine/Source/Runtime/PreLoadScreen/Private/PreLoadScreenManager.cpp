@@ -113,7 +113,7 @@ void FPreLoadScreenManager::Initialize(FSlateRenderer& InSlateRenderer)
 
 		VirtualRenderWindow =
 			SNew(SVirtualWindow)
-			.Size(GameWindow->GetClientSizeInScreen());
+			.Size(FVector2D(GameWindow->GetClientSizeInScreen()));
 
 		MainWindow = GameWindow;
 

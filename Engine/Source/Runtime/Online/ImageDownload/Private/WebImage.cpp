@@ -145,7 +145,7 @@ bool FWebImage::ProcessHttpResponse(const FString& RequestUrl, FHttpResponsePtr 
 	FName ResourceName(*RequestUrl);
 	// FImage.RawData is a TArray64<uint8> while FSlateDynamicImageBrush::CreateWithImageData expects a TArray<uint8>. We need to copy the image data to adapt
 	TArray<uint8> RawImageCopy(DownloadedImage.RawData);
-	DownloadedBrush = FSlateDynamicImageBrush::CreateWithImageData(ResourceName, FVector2D((float)DownloadedImage.SizeX, (float)DownloadedImage.SizeY), RawImageCopy);
+	DownloadedBrush = FSlateDynamicImageBrush::CreateWithImageData(ResourceName, FVector2f((float)DownloadedImage.SizeX, (float)DownloadedImage.SizeY), RawImageCopy);
 	if (DownloadedBrush)
 	{
 		DownloadedBrush->DrawAs = DownloadedBrushDrawType;

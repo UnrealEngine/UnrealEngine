@@ -784,7 +784,7 @@ FVector2D UWidget::GetDesiredSize() const
 	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();
 	if (SafeWidget.IsValid())
 	{
-		return SafeWidget->GetDesiredSize();
+		return FVector2D(SafeWidget->GetDesiredSize());
 	}
 
 	return FVector2D(0, 0);

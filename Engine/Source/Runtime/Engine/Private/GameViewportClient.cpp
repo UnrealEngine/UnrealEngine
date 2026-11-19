@@ -576,7 +576,7 @@ void UGameViewportClient::UpdateFakeTouchFromCursorPosition()
 	}
 
 	// Slate's cursor position, not the viewport's cached one, which stalls while faking swallows mouse moves.
-	FVector2D CursorPos = SlateApp.GetCursorPos();
+	FVector2D CursorPos = FVector2D(SlateApp.GetCursorPos());
 
 	bool bArmForFakeTouch = false;
 	const FSceneViewport* SceneViewport = GetGameViewport();
@@ -589,10 +589,10 @@ void UGameViewportClient::UpdateFakeTouchFromCursorPosition()
 		if (!bArmForFakeTouch && ViewportWidget.IsValid())
 		{
 			// Cheap rect reject before the full hit test.
-			if (ViewportWidget->GetTickSpaceGeometry().IsUnderLocation(CursorPos))
+			if (ViewportWidget->GetTickSpaceGeometry().IsUnderLocation(FVector2f(CursorPos)))
 			{
 				// A window floating over the viewport still passes the rect test, so ask Slate who owns the pixel.
-				const FWidgetPath PathUnderCursor = SlateApp.LocateWindowUnderMouse(CursorPos, SlateApp.GetInteractiveTopLevelWindows());
+				const FWidgetPath PathUnderCursor = SlateApp.LocateWindowUnderMouse(FVector2f(CursorPos),SlateApp.GetInteractiveTopLevelWindows());
 				bArmForFakeTouch = PathUnderCursor.ContainsWidget(ViewportWidget.Get());
 			}
 		}
@@ -3159,7 +3159,7 @@ void UGameViewportClient::CalculateSafeZoneValues( FMargin& InSafeZone, UCanvas*
 	float ScreenWidth, ScreenHeight;
 	GetPixelSizeOfScreen(ScreenWidth, ScreenHeight, Canvas, LocalPlayerIndex);
 
-	FVector2D ScreenSize(ScreenWidth, ScreenHeight);
+	FVector2f ScreenSize(ScreenWidth, ScreenHeight);
 	FSlateApplication::Get().GetSafeZoneSize(InSafeZone, ScreenSize);
 }
 

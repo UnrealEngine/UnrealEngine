@@ -37,7 +37,7 @@ bool FSlateMaterialResourceMIDRenderProxyTest::RunTest(const FString& Parameters
 		return true;
 	}
 
-	FSlateMaterialBrush Brush(*MID, FVector2D(64.0, 64.0));
+	FSlateMaterialBrush Brush(*MID, FVector2f(64.0f, 64.0f));
 	FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer();
 	const FSlateResourceHandle Handle = Renderer->GetResourceHandle(Brush);
 	ON_SCOPE_EXIT

@@ -273,7 +273,7 @@ void AHUD::DrawSafeZoneOverlay()
 		const float Width = DebugCanvas->SizeX;
 		const float Height = DebugCanvas->SizeY;
 		FMargin SafeMargin;
-		FSlateApplication::Get().GetSafeZoneSize(SafeMargin, FVector2D(Width, Height));
+		FSlateApplication::Get().GetSafeZoneSize(SafeMargin, FVector2f(Width, Height));
 		const float UnsafeZoneAlpha = GSafeZoneVisualizationAlphaCVar.GetValueOnGameThread();
 		const FLinearColor UnsafeZoneColor(1.0f, 0.5f, 0.5f, UnsafeZoneAlpha);
 

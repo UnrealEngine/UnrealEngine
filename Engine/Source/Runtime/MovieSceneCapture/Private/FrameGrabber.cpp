@@ -228,8 +228,8 @@ FFrameGrabber::FFrameGrabber(TSharedRef<FSceneViewport> Viewport, FIntPoint Desi
 			{
 				FArrangedWidget ArrangedWidget = WidgetPath.FindArrangedWidget(ViewportWidget.ToSharedRef()).Get(FArrangedWidget::GetNullWidget());
 
-				FVector2D Position = ArrangedWidget.Geometry.GetAbsolutePosition();
-				FVector2D Size = ArrangedWidget.Geometry.GetAbsoluteSize();
+				FVector2f Position = ArrangedWidget.Geometry.GetAbsolutePosition();
+				FVector2f Size = ArrangedWidget.Geometry.GetAbsoluteSize();
 
 				CaptureRect = FIntRect(
 					Position.X,
@@ -237,7 +237,7 @@ FFrameGrabber::FFrameGrabber(TSharedRef<FSceneViewport> Viewport, FIntPoint Desi
 					Position.X + Size.X,
 					Position.Y + Size.Y);
 
-				FVector2D AbsoluteSize = InnerWindowGeometry.GetAbsoluteSize();
+				FVector2f AbsoluteSize = InnerWindowGeometry.GetAbsoluteSize();
 				WindowSize = FIntPoint(AbsoluteSize.X, AbsoluteSize.Y);
 
 			}

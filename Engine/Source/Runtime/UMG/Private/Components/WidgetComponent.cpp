@@ -172,7 +172,7 @@ public:
 
 				if( TargetPlayer && TargetPlayer->PlayerController )
 				{
-					FVector2D LocalMouseCoordinate = InGeometry.AbsoluteToLocal(DesktopSpaceCoordinate) * InGeometry.Scale;
+					FVector2D LocalMouseCoordinate = FVector2D(InGeometry.AbsoluteToLocal(FVector2f(DesktopSpaceCoordinate))) * InGeometry.Scale;
 
 					if ( UPrimitiveComponent* HitComponent = GetHitResultAtScreenPositionAndCache(TargetPlayer->PlayerController, LocalMouseCoordinate) )
 					{
@@ -211,7 +211,7 @@ public:
 			{
 				FGeometry WidgetGeom;
 
-				ArrangedChildren.AddWidget( FArrangedWidget( WidgetComponent->GetSlateWindow().ToSharedRef(), WidgetGeom.MakeChild( WidgetComponent->GetCurrentDrawSize(), FSlateLayoutTransform() ) ) );
+				ArrangedChildren.AddWidget( FArrangedWidget( WidgetComponent->GetSlateWindow().ToSharedRef(), WidgetGeom.MakeChild( FVector2f(WidgetComponent->GetCurrentDrawSize()),FSlateLayoutTransform() ) ) );
 			}
 		}
 	}
@@ -223,7 +223,7 @@ public:
 			ULocalPlayer* const TargetPlayer = GEngine->GetLocalPlayerFromControllerId(World.Get(), 0);
 			if ( TargetPlayer && TargetPlayer->PlayerController )
 			{
-				FVector2D LocalMouseCoordinate = ViewportGeometry.AbsoluteToLocal(ScreenSpaceMouseCoordinate) * ViewportGeometry.Scale;
+				FVector2D LocalMouseCoordinate = FVector2D(ViewportGeometry.AbsoluteToLocal(FVector2f(ScreenSpaceMouseCoordinate))) * ViewportGeometry.Scale;
 
 				// Check for a hit against any widget components in the world
 				for ( TWeakObjectPtr<UWidgetComponent> Component : RegisteredComponents )
@@ -242,7 +242,7 @@ public:
 									{
 										FVector2D LocalHitLocation;
 										WidgetComponent->GetLocalHitLocation(CachedHitResult.Location, LocalHitLocation);
-										return FVirtualPointerPosition(LocalHitLocation, LocalHitLocation);
+										return FVirtualPointerPosition(FVector2f(LocalHitLocation), FVector2f(LocalHitLocation));
 									}
 								}
 							}
@@ -1512,9 +1512,9 @@ void UWidgetComponent::DrawWidgetToRenderTarget(float DeltaTime)
 	bool bHasValidSize = true;
 	if ( bDrawAtDesiredSize )
 	{
-		FVector2D DesiredSize = SlateWindow->GetDesiredSize();
-		DesiredSize.X = FMath::RoundToDouble(DesiredSize.X);
-		DesiredSize.Y = FMath::RoundToDouble(DesiredSize.Y);
+		FVector2f DesiredSize = SlateWindow->GetDesiredSize();
+		DesiredSize.X = FMath::RoundToFloat(DesiredSize.X);
+		DesiredSize.Y = FMath::RoundToFloat(DesiredSize.Y);
 		CurrentDrawSize = DesiredSize.IntPoint();
 
 		if (DesiredSize.X <= 0 || DesiredSize.Y <= 0)
@@ -1571,7 +1571,7 @@ void UWidgetComponent::DrawWidgetToRenderTarget(float DeltaTime)
 			ensure(CVar);
 			bool bDeferRetainedRenderingRenderThread = CVar ? CVar->GetInt() != 0 : false;
 
-			FPaintArgs PaintArgs(nullptr, SlateWindow->GetHittestGrid(), FVector2D::ZeroVector, FApp::GetCurrentTime(), DeltaTime);
+			FPaintArgs PaintArgs(nullptr, SlateWindow->GetHittestGrid(), FVector2f::ZeroVector,FApp::GetCurrentTime(), DeltaTime);
 			TSharedRef<SVirtualWindow> WindowToDraw = SlateWindow.ToSharedRef();
 
 			// FWidgetRenderer constructs WindowGeometry = MakeRoot(DrawSize / DrawScale, FSlateLayoutTransform(DrawScale)),
@@ -2048,7 +2048,7 @@ void UWidgetComponent::UpdateWidget()
 				bNeededNewWindow = true;
 			}
 
-			SlateWindow->Resize(FVector2D(SlateLayoutSize));
+			SlateWindow->Resize(FVector2f(SlateLayoutSize));
 
 			// Add the UMG or SlateWidget to the Component
 			bool bWidgetChanged = false;
@@ -2391,7 +2391,7 @@ TArray<FWidgetAndPointer> UWidgetComponent::GetHitWidgetPath(FVector WorldHitLoc
 TArray<FWidgetAndPointer> UWidgetComponent::GetHitWidgetPath(FVector2D WidgetSpaceHitCoordinate, bool bIgnoreEnabledStatus, float CursorRadius /*= 0.0f*/)
 {
 	const FVector2D& LocalHitLocation = WidgetSpaceHitCoordinate;
-	const FVirtualPointerPosition VirtualMouseCoordinate(LocalHitLocation, LastLocalHitLocation);
+	const FVirtualPointerPosition VirtualMouseCoordinate{FVector2f(LocalHitLocation), FVector2f(LastLocalHitLocation)};
 
 	// Cache the location of the hit
 	LastLocalHitLocation = LocalHitLocation;
@@ -2401,7 +2401,7 @@ TArray<FWidgetAndPointer> UWidgetComponent::GetHitWidgetPath(FVector2D WidgetSpa
 	{
 		// @todo slate - widget components would need to be associated with a user for this to be anthing valid
 		const int32 UserIndex = INDEX_NONE;
-		ArrangedWidgets = SlateWindow->GetHittestGrid().GetBubblePath( LocalHitLocation, CursorRadius, bIgnoreEnabledStatus, UserIndex);
+		ArrangedWidgets = SlateWindow->GetHittestGrid().GetBubblePath( FVector2f(LocalHitLocation), CursorRadius, bIgnoreEnabledStatus, UserIndex);
 
 		for( FWidgetAndPointer& ArrangedWidget : ArrangedWidgets )
 		{
