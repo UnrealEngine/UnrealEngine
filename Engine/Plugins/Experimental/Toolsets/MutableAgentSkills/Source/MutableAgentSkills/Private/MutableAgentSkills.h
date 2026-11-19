@@ -22,7 +22,7 @@ class UMutableGraphEditingSkill : public UAgentSkill
 public:
 	UMutableGraphEditingSkill()
 	{
-		Description = TEXT("Creating, deleting or editing a Mutable Customizable Object (CO) and its graph: nodes, pins, parameters, UV layouts, child objects and compilation; and Macro Libraries.");
+		Description = TEXT("Creating, deleting or editing a Mutable Customizable Object (CO) and its graph: nodes, pins, parameters, UV layouts, child objects and compilation; Macro Libraries; and instances: setting their parameters, updating and baking them.");
 	}
 
 protected:
@@ -44,6 +44,17 @@ protected:
 		Prompt += TEXT("  5. CompileCustomizableObject(Object): fix each reported error and compile again until the result is Success or Warnings.\n");
 		Prompt += TEXT("  6. GetCustomizableObjectInfo(Object) lists the parameters and states the compiled object exposes.\n");
 		Prompt += TEXT("A child object (e.g. an optional piece of clothing) is created with ParentObject and the name, or group name, of a Group node of the parent.\n\n");
+
+		Prompt += TEXT("Recipe for an instance:\n");
+		Prompt += TEXT("  1. CreateCustomizableObjectInstance(AssetPath, Object, bMakeUniqueName = true).\n");
+		Prompt += TEXT("  2. GetCustomizableObjectInstanceInfo(Instance) lists its parameters and values (the object must be compiled to list them all).\n");
+		Prompt += TEXT("  3. Set values with the typed functions (SetFloatParameter, SetEnumParameter...) and SetInstanceState. They do not update the instance.\n");
+		Prompt += TEXT("  4. UpdateCustomizableObjectInstance(Instance), once after all the changes: its result lists the generated components and\n");
+		Prompt += TEXT("     the parameters that had an effect (RelevantParameters).\n");
+		Prompt += TEXT("  5. To see it on a mesh in a level, ApplyInstanceToSkeletalMeshComponent(Instance, ComponentName, Component).\n");
+		Prompt += TEXT("ExportInstanceParameters / ImportInstanceParameters copy all the values as text, also to an instance of another object.\n");
+		Prompt += TEXT("When runtime customization is not needed, or to use Mutable in the editor as a tool to generate skeletal meshes,\n");
+		Prompt += TEXT("BakeCustomizableObjectInstance turns an instance into regular assets (skeletal meshes, materials, textures); it saves them.\n\n");
 
 		Prompt += TEXT("Pitfalls:\n");
 		Prompt += TEXT("  - Take property names from GetNodeTypeInfo, never from memory: many come from base classes (parameter nodes use ParameterName, not Name).\n");
@@ -67,6 +78,8 @@ protected:
 		Prompt += TEXT("    settings need bReshapePose): set it in the same call as the values that enable it. To copy a node, copy the\n");
 		Prompt += TEXT("    properties with bIsModified: the others already have a new node's values.\n");
 		Prompt += TEXT("  - Errors list the valid alternatives: use them to correct the call instead of guessing.\n");
+		Prompt += TEXT("  - Instance values are not checked against the object: a wrong parameter name or type is only a warning when updating.\n");
+		Prompt += TEXT("    Take names, types and enum options from GetCustomizableObjectInfo.\n");
 		Prompt += TEXT("  - Layout: the graph flows right to left from its root. Use AddNode's Position, or SetNodePosition once the links exist.\n");
 		Prompt += TEXT("    (A node is about 70 units tall plus 26 per visible pin; Y grows downwards.)\n");
 		Prompt += TEXT("    - The base Object node is the rightmost node; never place a node to its right. Its inputs (components, Group nodes)\n");
@@ -104,7 +117,7 @@ protected:
 		Prompt += TEXT("    Edit a macro's graph with the same graph functions, passing the macro (GetMacro) instead\n");
 		Prompt += TEXT("    of an object: its Inputs and Outputs nodes, which cannot be removed, have a pin for each variable.\n");
 		Prompt += TEXT("    Refer to a macro by its Name, as a Macro Instance's ParentMacro too; the Macro handle is only for the graph functions.\n");
-		Prompt += TEXT("  - Nothing is saved: tell the user to save the assets when the work is done.\n\n");
+		Prompt += TEXT("  - Nothing is saved, except by BakeCustomizableObjectInstance: tell the user to save the assets when the work is done.\n\n");
 
 		Prompt += TEXT("Node types the graph editor's context menu offers, by menu category:\n");
 		if (UCustomizableObjectScriptingSubsystem* Scripting = GEditor ? GEditor->GetEditorSubsystem<UCustomizableObjectScriptingSubsystem>() : nullptr)
