@@ -672,8 +672,6 @@ public:
 
 	FString GetFullWorldName() const { return FullWorldName; }
 
-	using FSceneInterface::UpdateAllPrimitiveSceneInfos;
-
 	struct FUpdateParameters
 	{
 		FViewSceneChangeSet* ViewUpdateChangeSet = nullptr;
@@ -711,6 +709,7 @@ public:
 	virtual void BatchRemovePrimitives(TArrayView<UPrimitiveComponent*> InPrimitives) override;
 	virtual void BatchReleasePrimitives(TArrayView<UPrimitiveComponent*> InPrimitives) override;
 	virtual void UpdateAllPrimitiveSceneInfos(FRDGBuilder& GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps AsyncOps = EUpdateAllPrimitiveSceneInfosAsyncOps::None) override;
+	virtual void UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList) override;
 	virtual void UpdatePrimitiveTransform(UPrimitiveComponent* Primitive) override;
 	virtual void UpdatePrimitiveInstances(UPrimitiveComponent* Primitive) override;
 	virtual void UpdatePrimitiveInstancesFromCompute(FPrimitiveSceneDesc* Primitive, FGPUSceneWriteDelegate&& DataWriterGPU) override;

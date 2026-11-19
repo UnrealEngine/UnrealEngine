@@ -24,6 +24,7 @@
 #include "MobileBasePassRendering.h"
 #include "TranslucentRendering.h"
 #include "RendererModule.h"
+#include "RendererModuleExtensions.h"
 #include "GPUBenchmark.h"
 #include "SystemSettings.h"
 #include "MeshPassProcessor.inl"
@@ -199,6 +200,38 @@ void FRendererModule::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCl
 void FRendererModule::InitializeSystemTextures(FRHICommandListImmediate& RHICmdList)
 {
 	GSystemTextures.InitializeTextures(RHICmdList, GMaxRHIFeatureLevel);
+}
+
+void FRendererModule::CreateExtensions()
+{
+	// A host that brings up rendering after boot calls this too.
+	if (FRendererModuleExtensionRegistry::Get().IsRegistrationClosed())
+	{
+		return;
+	}
+
+	ensureMsgf(GetAllocatedScenes().IsEmpty(), TEXT("%d scene(s) exist before the renderer module extensions; their earlier updates were not seen by the extensions."), GetAllocatedScenes().Num());
+	FRendererModuleExtensionRegistry::Get().CloseRegistration();
+
+	// Runs inline when the rendering thread is not started; either way it precedes every later scene command.
+	ENQUEUE_RENDER_COMMAND(CreateRendererModuleExtensions)([](FRHICommandListImmediate&)
+	{
+		FRendererModuleExtensions::Create();
+	});
+}
+
+void FRendererModule::DestroyExtensions()
+{
+	if (!GetAllocatedScenes().IsEmpty())
+	{
+		UE_LOGF(LogRenderer, Log, "%d scene(s) outlive the renderer module extensions and update without them.", GetAllocatedScenes().Num());
+	}
+
+	ENQUEUE_RENDER_COMMAND(DestroyRendererModuleExtensions)([](FRHICommandListImmediate&)
+	{
+		FRendererModuleExtensions::Destroy();
+	});
+	FlushRenderingCommands();
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDrawTileMeshPassParameters, )

@@ -155,7 +155,8 @@ public:
 	* Updates all primitive scene info additions, remobals and translation changes
 	*/
 	virtual void UpdateAllPrimitiveSceneInfos(FRDGBuilder& GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps AsyncOps = EUpdateAllPrimitiveSceneInfosAsyncOps::None) = 0;
-	ENGINE_API void UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList);
+	/** Runs the update in its own graph builder and SceneData sync scope; a renderer override can widen what the scope does. */
+	ENGINE_API virtual void UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList);
 
 	/** 
 	 * Updates the transform of a primitive which has already been added to the scene. 

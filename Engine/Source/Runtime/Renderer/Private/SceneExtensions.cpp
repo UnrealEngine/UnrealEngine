@@ -26,29 +26,8 @@ void FSceneExtensionRegistry::InitRegistry()
 
 void FSceneExtensionRegistry::Register(ISceneExtensionFactory& Factory)
 {
-	Factory.ExtensionID = Factories.Num();
-	Factories.Add(&Factory);
+	TExtensionRegistry::Register(Factory);
 }
-
-TSparseArray<ISceneExtension*> FSceneExtensionRegistry::CreateExtensions(FScene& Scene)
-{
-	TSparseArray<ISceneExtension*> Extensions;
-	Extensions.Empty(Factories.Num());
-
-	int32 ExtensionID = 0;
-	for (auto* Factory : Factories)
-	{
-		checkSlow(Factory->GetExtensionID() == ExtensionID); // sanity check
-		if (auto Extension = Factory->CreateInstance(Scene))
-		{
-			Extensions.EmplaceAt(ExtensionID, Extension);
-		}
-		++ExtensionID;
-	}
-
-	return Extensions;
-}
-
 
 void FSceneExtensions::Init(FScene& Scene)
 {
@@ -57,15 +36,6 @@ void FSceneExtensions::Init(FScene& Scene)
 	{
 		Extension->InitExtension(Scene);
 	}
-}
-
-void FSceneExtensions::Reset()
-{
-	for (auto Extension : Extensions)
-	{
-		delete Extension;
-	}
-	Extensions.Reset();
 }
 
 void FSceneExtensions::CreateUpdaters(FUpdaterList& OutUpdaters)

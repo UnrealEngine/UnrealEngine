@@ -2,6 +2,7 @@
 
 #include "SceneRenderBuilder.h"
 #include "RenderCaptureInterface.h"
+#include "RendererModuleExtensions.h"
 #include "SceneRendering.h"
 #include "GPUDebugCrashUtils.h"
 #include "ScenePrivate.h"
@@ -915,10 +916,6 @@ void FSceneRenderProcessor::Execute()
 
 				FSceneRenderer& Renderer = *RenderNode.Inputs->Renderer;
 
-				// Bounds every SceneData task of this render, including resource updates ahead of the scene update; closed before Cleanup releases the renderer's data.
-				TOptional<SceneData::FSyncScope> SceneDataSyncScope;
-				SceneDataSyncScope.Emplace(SceneData::FDependencyManager::GetGlobal());
-
 				FDeferredUpdateResource::UpdateResources(RHICmdList);
 
 				if (!RenderNode.Name.IsEmpty())
@@ -942,6 +939,11 @@ void FSceneRenderProcessor::Execute()
 				const ERDGBuilderFlags GraphBuilderFlags = SceneUpdateInputs ? ERDGBuilderFlags::Parallel | ERDGBuilderFlags::EarlyAsyncCompute : ERDGBuilderFlags::Parallel;
 
 				FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("%s", FunctionInputs.FullPath), GraphBuilderFlags, Scene->GetShaderPlatform());
+
+				// Bounds every SceneData task of this render, including the resource phase ahead of the scene update; closed before Cleanup releases the renderer's data.
+				TOptional<FRendererSceneDataScope> SceneDataSyncScope;
+				SceneDataSyncScope.Emplace(GraphBuilder, Scene->GetShaderPlatform());
+
 				FSceneRendererBase::SetActiveInstance(GraphBuilder, &Renderer);
 
 			#if !UE_BUILD_SHIPPING

@@ -59,6 +59,7 @@
 #include "LightSceneDesc.h"
 #include "LegacySceneProxyFactory.h"
 #include "ScenePrivate.h"
+#include "RendererModuleExtensions.h"
 #include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "Velocity/VelocitySceneExtension.h"
 #include "AmbientLightingVolumeSceneProxy.h"
@@ -2930,7 +2931,7 @@ void FScene::Release()
 			{
 				FRDGBuilder GraphBuilder(RHICmdList, FRDGEventName(TEXT("UpdateAllPrimitiveSceneInfos")));
 				// Declared after the builder so its wait for the update's tasks runs before the builder's allocations go away.
-				SceneData::FSyncScope SceneDataSyncScope(SceneData::FDependencyManager::GetGlobal());
+				FRendererSceneDataScope SceneDataSyncScope(GraphBuilder, Scene->GetShaderPlatform());
 				Scene->Update(GraphBuilder, UpdateParameters);
 				GraphBuilder.Execute();
 			}
@@ -3382,6 +3383,15 @@ void FScene::UpdateAllPrimitiveSceneInfos(FRDGBuilder& GraphBuilder, EUpdateAllP
 	Update(GraphBuilder, Parameters);
 }
 
+void FScene::UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList)
+{
+	FRDGBuilder GraphBuilder(RHICmdList, FRDGEventName(TEXT("UpdateAllPrimitiveSceneInfos")));
+	// Declared after the builder so its wait for the update's tasks runs before the builder's allocations go away.
+	FRendererSceneDataScope SceneDataSyncScope(GraphBuilder, GetShaderPlatform());
+	UpdateAllPrimitiveSceneInfos(GraphBuilder);
+	GraphBuilder.Execute();
+}
+
 bool FScene::CanSampleSkyLightRealTimeCaptureData() const
 {
 	// We need a sky light, with bRealTimeCaptureEnabled (only true if supported by the platform settings) and if the captured data is ready.
@@ -3501,6 +3511,12 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		PrimitiveData.EndUpdate();
 	};
 
+	FRendererModuleExtensions* RendererModuleExtensions = FRendererModuleExtensions::GetPtr();
+	if (RendererModuleExtensions)
+	{
+		RendererModuleExtensions->PreSceneUpdate(*this, GraphBuilder);
+	}
+
 	const FSkeletalMeshUpdater::FSubmitData* SkeletalMeshSubmitData = &FSkeletalMeshUpdater::FSubmitData::EmptyData;
 
 	// Only allow async compute when we are updating as part of a render and are allowing async ops to occur.
@@ -3585,6 +3601,11 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 
 		SceneExtensionsUpdaters.PostLightsUpdate(GraphBuilder, LightChangeSet);
+		// Before GPU-Scene's light setup task, which reads atlas slots through the light proxies.
+		if (RendererModuleExtensions)
+		{
+			RendererModuleExtensions->PostSceneLightsUpdate(*this, GraphBuilder);
+		}
 		OnPostLightSceneInfoUpdate.Broadcast(GraphBuilder, LightChangeSet);
 		GPUScene.OnPostLightSceneInfoUpdate(GraphBuilder, LightChangeSet);
 	}
@@ -3999,6 +4020,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	}
 
 	SceneExtensionsUpdaters.PostSceneUpdate(GraphBuilder, SceneUpdateChangeSetStorage.GetPostUpdateSet());
+	if (RendererModuleExtensions)
+	{
+		RendererModuleExtensions->PostSceneUpdate(*this, GraphBuilder);
+	}
 
 	const bool bAsyncCacheMeshDrawCommands = EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CacheMeshDrawCommands) && GRHISupportsMultithreadedShaderCreation;
 
@@ -4124,6 +4149,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	}
 
 	SceneExtensionsUpdaters.PostStaticMeshUpdate(GraphBuilder);
+	if (RendererModuleExtensions)
+	{
+		RendererModuleExtensions->PostStaticMeshUpdate(*this, GraphBuilder);
+	}
 
 #if RHI_RAYTRACING
 	if (IsRayTracingEnabled(GetShaderPlatform()))
@@ -4278,6 +4307,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	}
 
 	SceneExtensionsUpdaters.PostGPUSceneUpdate(GraphBuilder);
+	if (RendererModuleExtensions)
+	{
+		RendererModuleExtensions->PostGPUSceneUpdate(*this, GraphBuilder);
+	}
 
 	SkinningUpdater.PerformSkinningSceneUpdate(GraphBuilder, Parameters.ViewUpdateChangeSet ? &Parameters.ViewUpdateChangeSet->CurrentTime : nullptr);
 

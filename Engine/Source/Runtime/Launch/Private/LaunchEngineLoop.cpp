@@ -4190,6 +4190,12 @@ int32 FEngineLoop::ProcessRemainingStartupModules()
 			return 1;
 		}
 	}
+
+	// After the PreDefault, Default and PostDefault modules, so their renderer module extensions are registered, and before GEngine->Init creates scenes.
+	if (FApp::CanEverRender())
+	{
+		GetRendererModule().CreateExtensions();
+	}
 #else // !WITH_ENGINE
 #if WITH_COREUOBJECT
 	// Initialize the PackageResourceManager, which is needed to load any (non-script) Packages.
@@ -5439,6 +5445,14 @@ void FEngineLoop::Exit()
 	PipelineStateCache::WaitForAllTasks();
 
 	AppPreExit();
+
+#if WITH_ENGINE
+	// While the rendering thread runs and before RenderCore's FDependencyManager::CheckIdle. Scenes owned by rooted objects can outlive this; they update without extensions.
+	if (FModuleManager::Get().IsModuleLoaded(TEXT("Renderer")))
+	{
+		GetRendererModule().DestroyExtensions();
+	}
+#endif
 
 #if !UE_SERVER
 	// Must outlive AppPreExit: OnPreExit/OnExit listeners can run a regular GC whose dying components still measure text through UFont.

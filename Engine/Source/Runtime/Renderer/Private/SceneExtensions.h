@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ExtensionRegistry.h"
 #include "RendererInterface.h"
 #include "Tasks/Task.h"
 
@@ -14,7 +15,6 @@ class FRDGBuilder;
 class FSceneUniformBuffer;
 class FScenePreUpdateChangeSet;
 class FScenePostUpdateChangeSet;
-class FSceneExtensionRegistry;
 class ISceneExtensionUpdater;
 class ISceneExtensionRenderer;
 struct FEngineShowFlags;
@@ -131,22 +131,10 @@ private:
 };
 
 /** Abstract interface for creating an instance of a scene extension */
-class ISceneExtensionFactory
-{
-	friend class FSceneExtensionRegistry;
-
-public:
-	virtual ~ISceneExtensionFactory() = default;
-	virtual ISceneExtension* CreateInstance(FScene& Scene) = 0;
-
-	const int32 GetExtensionID() const { return ExtensionID; }
-
-private:
-	int32 ExtensionID = INDEX_NONE;
-};
+using ISceneExtensionFactory = TExtensionFactory<ISceneExtension, FScene&>;
 
 /** Static class used to store a global registry of extension types */
-class FSceneExtensionRegistry
+class FSceneExtensionRegistry : public TExtensionRegistry<ISceneExtension, FScene&>
 {
 public:
 	static FSceneExtensionRegistry& Get()
@@ -155,74 +143,24 @@ public:
 		return *GlobalRegistry;
 	}
 
-	int32 GetMaxRegistrationID() const { return Factories.Num() - 1; }
 	RENDERER_API void Register(ISceneExtensionFactory& Factory);
-	TSparseArray<ISceneExtension*> CreateExtensions(FScene& Scene);
 
 private:
 	RENDERER_API static void InitRegistry();
-
-	TArray<ISceneExtensionFactory*> Factories;
 
 	RENDERER_API static FSceneExtensionRegistry* GlobalRegistry;
 };
 
 /** A collection of scene extensions */
-class FSceneExtensions
-{	
+class FSceneExtensions : public TExtensionSet<ISceneExtension>
+{
 public:
 	using FUpdaterList = TSparseArray<ISceneExtensionUpdater*, SceneRenderingSparseArrayAllocator>;
 	using FRendererList = TSparseArray<ISceneExtensionRenderer*, SceneRenderingSparseArrayAllocator>;
 
-	~FSceneExtensions() { Reset(); }
-
 	void Init(FScene& Scene);
-	void Reset();
 	void CreateUpdaters(FUpdaterList& OutUpdaters);
 	void CreateRenderers(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags, FRendererList& OutRenderers);
-
-	template<typename TDerivedExtension>
-	TDerivedExtension* GetExtensionPtr()
-	{
-		const int32 Index = TDerivedExtension::GetExtensionID();
-		if (Extensions.IsValidIndex(Index))
-		{
-			return static_cast<TDerivedExtension*>(Extensions[Index]);
-		}
-		return nullptr;
-	}
-
-	template<typename TDerivedExtension>
-	const TDerivedExtension* GetExtensionPtr() const
-	{
-		return const_cast<FSceneExtensions*>(this)->GetExtensionPtr<TDerivedExtension>();
-	}
-	
-	template<typename TDerivedExtension>
-	TDerivedExtension& GetExtension()
-	{
-		TDerivedExtension* Extension = this->GetExtensionPtr<TDerivedExtension>();
-		check(Extension != nullptr);
-		return *Extension;
-	}
-	
-	template<typename TDerivedExtension>
-	const TDerivedExtension& GetExtension() const
-	{
-		return const_cast<FSceneExtensions*>(this)->GetExtension<TDerivedExtension>();
-	}
-
-	template<typename TFunc>
-	void ForEachExtension(const TFunc& F)
-	{
-		for(auto Ext : Extensions)
-		{
-			F(Ext);
-		}
-	}
-
-private:
-	TSparseArray<ISceneExtension*> Extensions;
 };
 
 /** Performs updates for the given scene extensions */
@@ -423,10 +361,7 @@ public:
 
 /** Use these macros in the class definitions of your extension. */
 #define DECLARE_SCENE_EXTENSION(ModuleExport, ClassName) \
-	public: \
-		ModuleExport static int32 GetExtensionID(); \
-	private: \
-		ModuleExport static TSceneExtensionRegistration<ClassName> ExtensionRegistration
+	DECLARE_EXTENSION_REGISTRATION(ModuleExport, ClassName, TSceneExtensionRegistration)
 
 #define DECLARE_SCENE_EXTENSION_UPDATER(ClassName, SceneExtensionClassName) \
 	public: \
@@ -438,5 +373,4 @@ public:
 
 /** Use this macro in the implementation source file of your extension. */
 #define IMPLEMENT_SCENE_EXTENSION(ClassName) \
-	int32 ClassName::GetExtensionID() { return ExtensionRegistration.GetExtensionID();  } \
-	TSceneExtensionRegistration<ClassName> ClassName::ExtensionRegistration
+	IMPLEMENT_EXTENSION_REGISTRATION(ClassName, TSceneExtensionRegistration)

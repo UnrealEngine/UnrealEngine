@@ -206,6 +206,8 @@ namespace UE::UnrealConsole
 			{
 				GetRendererModule().InitializeSystemTextures(RHICmdList);
 			});
+			// The engine loop creates these after its startup modules; this host had no RHI then. Before any render scene is created.
+			GetRendererModule().CreateExtensions();
 			FlushRenderingCommands();
 		}
 
@@ -488,6 +490,8 @@ namespace UE::UnrealConsole
 		{
 			return;
 		}
+		GetRendererModule().DestroyExtensions();
+
 		// What UEditorEngine::PreExit does, which the minimal engine doesn't reach: finishes the shader symbol exports,
 		// whose events otherwise outlive the event pool
 		if (ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager())

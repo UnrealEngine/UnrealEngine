@@ -225,6 +225,19 @@ public:
 
 	virtual void InitializeSystemTextures(FRHICommandListImmediate& RHICmdList) = 0;
 
+	/**
+	 * Creates the renderer-global extensions and closes their registration. Called once, after RHI initialization and the
+	 * startup module phases up to PostDefault, before any scene exists. Extensions registered later are never created.
+	 * Later calls do nothing.
+	 */
+	virtual void CreateExtensions() = 0;
+
+	/**
+	 * Destroys the renderer-global extensions while the rendering thread still runs. Called once at exit; scenes that are
+	 * still alive afterwards update without extensions. Flushes rendering commands. Does nothing if none were created.
+	 */
+	virtual void DestroyExtensions() = 0;
+
 	/** Create a Scene Uniform Buffer containing only the scene representation for a single primitive */
 	UE_EXPERIMENTAL(5.8, "Potentially replaced with scene descriptors using IPrimitiveComponent")
 	virtual FSceneUniformBuffer* CreateSinglePrimitiveSceneUniformBuffer(FRDGBuilder& GraphBuilder, const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIFeatureLevel::Type FeatureLevel, FMeshBatch& Mesh) = 0;

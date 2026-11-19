@@ -1,0 +1,298 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CoreTypes.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Engine/World.h"
+#include "Misc/App.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "RenderGraphBuilder.h"
+#include "Rendering/RenderCommandPipes.h"
+#include "RendererModuleExtensions.h"
+#include "RenderingThread.h"
+#include "RHI.h"
+#include "SceneInterface.h"
+#include "ScenePrivate.h"
+#include "StateStream/StateStreamGameInterface.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+
+#define UE_RENDERER_MODULE_EXTENSION_TEST_ROOT "System.Renderer.RendererModuleExtensions"
+
+namespace RendererModuleExtensionTests
+{
+
+constexpr EAutomationTestFlags TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI;
+
+enum class ESceneUpdateHook : uint8
+{
+	PreSceneUpdate,
+	PostSceneLightsUpdate,
+	PostSceneUpdate,
+	PostStaticMeshUpdate,
+	PostGPUSceneUpdate,
+};
+
+/** Counts its hook calls; render thread only, read by the tests after a flush. */
+class FCountingExtension : public IRendererModuleExtension
+{
+	DECLARE_RENDERER_MODULE_EXTENSION(, FCountingExtension);
+
+public:
+	using IRendererModuleExtension::IRendererModuleExtension;
+
+	virtual void InitExtension(FRendererModuleExtensions& Extensions) override
+	{
+		bInitialized = true;
+	}
+
+	virtual void RunPhase(FRendererModulePhaseContext& Context) override
+	{
+		++PhaseCount;
+	}
+
+	virtual void PreSceneUpdate(FScene& Scene, FRDGBuilder& GraphBuilder) override
+	{
+		Record(Scene, ESceneUpdateHook::PreSceneUpdate);
+	}
+
+	virtual void PostSceneLightsUpdate(FScene& Scene, FRDGBuilder& GraphBuilder) override
+	{
+		Record(Scene, ESceneUpdateHook::PostSceneLightsUpdate);
+	}
+
+	virtual void PostSceneUpdate(FScene& Scene, FRDGBuilder& GraphBuilder) override
+	{
+		Record(Scene, ESceneUpdateHook::PostSceneUpdate);
+	}
+
+	virtual void PostStaticMeshUpdate(FScene& Scene, FRDGBuilder& GraphBuilder) override
+	{
+		Record(Scene, ESceneUpdateHook::PostStaticMeshUpdate);
+	}
+
+	virtual void PostGPUSceneUpdate(FScene& Scene, FRDGBuilder& GraphBuilder) override
+	{
+		Record(Scene, ESceneUpdateHook::PostGPUSceneUpdate);
+	}
+
+	FScene* WatchedScene = nullptr;
+	TArray<ESceneUpdateHook> WatchedSceneHooks;
+	int32 PhaseCount = 0;
+	bool bInitialized = false;
+
+private:
+	void Record(const FScene& Scene, ESceneUpdateHook Hook)
+	{
+		if (&Scene == WatchedScene)
+		{
+			WatchedSceneHooks.Add(Hook);
+		}
+	}
+};
+
+IMPLEMENT_RENDERER_MODULE_EXTENSION(FCountingExtension);
+
+class FDeclinedExtension : public IRendererModuleExtension
+{
+	DECLARE_RENDERER_MODULE_EXTENSION(, FDeclinedExtension);
+
+public:
+	static bool ShouldCreateExtension()
+	{
+		return false;
+	}
+
+	using IRendererModuleExtension::IRendererModuleExtension;
+};
+
+IMPLEMENT_RENDERER_MODULE_EXTENSION(FDeclinedExtension);
+
+static bool CanRun(FAutomationTestBase& Test)
+{
+	if (!GIsRHIInitialized || GUsingNullRHI || !FApp::CanEverRender())
+	{
+		Test.AddInfo(TEXT("Skipped: renderer module extensions need rendering and a non-null RHI."));
+		return false;
+	}
+	// Creation is a render command; make sure it has run before reading the instance.
+	FlushRenderingCommands();
+	if (!FRendererModuleExtensions::GetPtr())
+	{
+		Test.AddError(TEXT("Rendering is up but the renderer module extensions were not created."));
+		return false;
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRendererModuleExtensionsCreatedTest, UE_RENDERER_MODULE_EXTENSION_TEST_ROOT ".Created", TestFlags)
+bool FRendererModuleExtensionsCreatedTest::RunTest(const FString& Parameters)
+{
+	if (!CanRun(*this))
+	{
+		return true;
+	}
+
+	bool bFound = false;
+	bool bInitialized = false;
+	bool bDeclinedAbsent = false;
+	ENQUEUE_RENDER_COMMAND(RendererModuleExtensionsCreatedTest)([&bFound, &bInitialized, &bDeclinedAbsent](FRHICommandListImmediate&)
+	{
+		FRendererModuleExtensions& Extensions = FRendererModuleExtensions::Get();
+		FCountingExtension* Counting = Extensions.GetExtensionPtr<FCountingExtension>();
+		bFound = Counting != nullptr;
+		bInitialized = Counting && Counting->bInitialized;
+		bDeclinedAbsent = Extensions.GetExtensionPtr<FDeclinedExtension>() == nullptr;
+	});
+	FlushRenderingCommands();
+
+	TestTrue(TEXT("A registered extension is created"), bFound);
+	TestTrue(TEXT("InitExtension ran"), bInitialized);
+	TestTrue(TEXT("An extension whose ShouldCreateExtension declines is not created"), bDeclinedAbsent);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRendererModuleExtensionsOutermostPhaseTest, UE_RENDERER_MODULE_EXTENSION_TEST_ROOT ".PhaseRunsAtOutermostScopeOnly", TestFlags)
+bool FRendererModuleExtensionsOutermostPhaseTest::RunTest(const FString& Parameters)
+{
+	if (!CanRun(*this))
+	{
+		return true;
+	}
+
+	bool bFound = false;
+	int32 OuterDelta = INDEX_NONE;
+	int32 NestedDelta = INDEX_NONE;
+	ENQUEUE_RENDER_COMMAND(RendererModuleExtensionsOutermostPhaseTest)([&bFound, &OuterDelta, &NestedDelta](FRHICommandListImmediate& RHICmdList)
+	{
+		FCountingExtension* Counting = FRendererModuleExtensions::Get().GetExtensionPtr<FCountingExtension>();
+		if (!Counting)
+		{
+			return;
+		}
+		bFound = true;
+
+		FRDGBuilder GraphBuilder(RHICmdList);
+		{
+			const int32 Before = Counting->PhaseCount;
+			FRendererSceneDataScope OuterScope(GraphBuilder, GMaxRHIShaderPlatform);
+			OuterDelta = Counting->PhaseCount - Before;
+			{
+				const int32 BeforeNested = Counting->PhaseCount;
+				FRendererSceneDataScope NestedScope(GraphBuilder, GMaxRHIShaderPlatform);
+				NestedDelta = Counting->PhaseCount - BeforeNested;
+			}
+		}
+		GraphBuilder.Execute();
+	});
+	FlushRenderingCommands();
+
+	if (!TestTrue(TEXT("The counting extension exists"), bFound))
+	{
+		return true;
+	}
+	TestEqual(TEXT("The outermost scope runs the phase once"), OuterDelta, 1);
+	TestEqual(TEXT("A nested scope runs no phase"), NestedDelta, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRendererModuleExtensionsSceneUpdateHooksTest, UE_RENDERER_MODULE_EXTENSION_TEST_ROOT ".SceneUpdateHooksRunOnceInOrder", TestFlags)
+bool FRendererModuleExtensionsSceneUpdateHooksTest::RunTest(const FString& Parameters)
+{
+	if (!CanRun(*this))
+	{
+		return true;
+	}
+
+	TStrongObjectPtr<UWorld> World(NewObject<UWorld>(GetTransientPackage(), NAME_None, RF_Transient));
+	World->WorldType = EWorldType::EditorPreview;
+	World->InitializeNewWorld(UWorld::InitializationValues()
+		.AllowAudioPlayback(false)
+		.CreatePhysicsScene(false)
+		.CreateNavigation(false)
+		.CreateAISystem(false)
+		.ShouldSimulatePhysics(false)
+		.CreateFXSystem(false)
+		.SetTransactional(false));
+
+	ON_SCOPE_EXIT
+	{
+		World->CleanupWorld();
+		if (World->Scene)
+		{
+			World->Scene->Release();
+			World->Scene = nullptr;
+		}
+		FlushRenderingCommands();
+	};
+
+	FScene* Scene = World->Scene ? World->Scene->GetRenderScene() : nullptr;
+	if (!Scene)
+	{
+		AddError(TEXT("The test world has no renderer scene"));
+		return false;
+	}
+
+	bool bFound = false;
+	int32 PhaseDelta = INDEX_NONE;
+	int32 CommandListPhaseDelta = INDEX_NONE;
+	TArray<ESceneUpdateHook> Hooks;
+	{
+		UE::RenderCommandPipe::FSyncScope SyncScope;
+		ENQUEUE_SCENE_UPDATE(RendererModuleExtensionsSceneUpdateHooksTest, World->Scene)([Scene, &bFound, &PhaseDelta, &CommandListPhaseDelta, &Hooks](FRHICommandListImmediate& RHICmdList)
+		{
+			FCountingExtension* Counting = FRendererModuleExtensions::Get().GetExtensionPtr<FCountingExtension>();
+			if (!Counting)
+			{
+				return;
+			}
+			bFound = true;
+
+			Counting->WatchedScene = Scene;
+			Counting->WatchedSceneHooks.Reset();
+			const int32 PhaseBefore = Counting->PhaseCount;
+			Scene->StartFrame();
+			{
+				FRDGBuilder GraphBuilder(RHICmdList);
+				FRendererSceneDataScope SceneDataScope(GraphBuilder, Scene->GetShaderPlatform());
+				Scene->UpdateAllPrimitiveSceneInfos(GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps::None);
+				GraphBuilder.Execute();
+			}
+			PhaseDelta = Counting->PhaseCount - PhaseBefore;
+			Hooks = MoveTemp(Counting->WatchedSceneHooks);
+
+			// The command list overload, used by FScene::EndFrame and world offsetting, must run the phase too.
+			const int32 CommandListPhaseBefore = Counting->PhaseCount;
+			Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
+			CommandListPhaseDelta = Counting->PhaseCount - CommandListPhaseBefore;
+
+			Counting->WatchedScene = nullptr;
+		});
+		FlushRenderingCommands();
+	}
+
+	if (!TestTrue(TEXT("The counting extension exists"), bFound))
+	{
+		return true;
+	}
+
+	const TArray<ESceneUpdateHook> ExpectedHooks =
+	{
+		ESceneUpdateHook::PreSceneUpdate,
+		ESceneUpdateHook::PostSceneLightsUpdate,
+		ESceneUpdateHook::PostSceneUpdate,
+		ESceneUpdateHook::PostStaticMeshUpdate,
+		ESceneUpdateHook::PostGPUSceneUpdate,
+	};
+
+	TestEqual(TEXT("The scene update's scope runs the phase once"), PhaseDelta, 1);
+	TestTrue(TEXT("The scene update runs each scene update hook for its scene once, in order"), Hooks == ExpectedHooks);
+	TestEqual(TEXT("The command list scene update runs the phase once"), CommandListPhaseDelta, 1);
+	return true;
+}
+
+} // namespace RendererModuleExtensionTests
+
+#endif // WITH_DEV_AUTOMATION_TESTS

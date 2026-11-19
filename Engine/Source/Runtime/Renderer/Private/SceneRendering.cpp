@@ -191,6 +191,7 @@
 #include "ScenePrivate.h"
 #include "DirectionalLightSceneExtension.h"
 #include "ReflectionEnvironmentSceneExtension.h"
+#include "RendererModuleExtensions.h"
 #include "IndirectLightingSceneExtension.h"
 #include "VolumetricLightmapSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
@@ -5928,7 +5929,7 @@ public:
 		if (EnumHasAllFlags(BeginScenePrimitiveRenderingFlags, EBeginScenePrimitiveRenderingFlags::UpdateScenePrimitives))
 		{
 			// Lexical, not a member: sync scopes close in LIFO order on the global manager, and this object's lifetime is the caller's.
-			SceneData::FSyncScope SceneDataSyncScope(SceneData::FDependencyManager::GetGlobal());
+			FRendererSceneDataScope SceneDataSyncScope(GraphBuilder, Scene.GetShaderPlatform());
 			Scene.UpdateAllPrimitiveSceneInfos(GraphBuilder);
 		}
 		
