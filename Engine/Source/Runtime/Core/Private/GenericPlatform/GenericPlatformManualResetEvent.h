@@ -23,10 +23,6 @@ namespace UE::HAL::Private
 class AUTORTFM_DISABLE FGenericPlatformManualResetEvent
 {
 public:
-	// Signals that this is expensive to create/destroy and that persistent instances
-	// are preferred to temporary instances.
-	static constexpr bool bAvoidTemporaryInstances = true;
-
 	FGenericPlatformManualResetEvent() = default;
 	FGenericPlatformManualResetEvent(const FGenericPlatformManualResetEvent&) = delete;
 	FGenericPlatformManualResetEvent& operator=(const FGenericPlatformManualResetEvent&) = delete;
