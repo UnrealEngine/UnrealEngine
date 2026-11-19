@@ -1615,12 +1615,11 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 		FVolumetricFogIntegrationParameterData IntegrationData;
 		IntegrationData.FrameJitterOffsetValues.Empty(16);
 		IntegrationData.FrameJitterOffsetValues.AddZeroed(16);
-		const uint32 JitterFrameIndex = View.ViewState ? View.ViewState->GetOutputFrameIndex() : View.Family->FrameNumber;
-		IntegrationData.FrameJitterOffsetValues[0] = VolumetricFogTemporalRandom(JitterFrameIndex);
+		IntegrationData.FrameJitterOffsetValues[0] = VolumetricFogTemporalRandom(View.Family->FrameNumber);
 
 		for (int32 FrameOffsetIndex = 1; FrameOffsetIndex < HistoryMissSupersampleCount; FrameOffsetIndex++)
 		{
-			IntegrationData.FrameJitterOffsetValues[FrameOffsetIndex] = VolumetricFogTemporalRandom(JitterFrameIndex - FrameOffsetIndex);
+			IntegrationData.FrameJitterOffsetValues[FrameOffsetIndex] = VolumetricFogTemporalRandom(View.Family->FrameNumber - FrameOffsetIndex);
 		}
 
 		const bool bUseLightFunctionAtlasEnabledAndSupported = LightFunctionAtlas::IsEnabled(View, ELightFunctionAtlasSystem::VolumetricFog);
