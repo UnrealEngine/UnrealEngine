@@ -5958,7 +5958,8 @@ void FEngineLoop::Tick()
 
 	// Ensure we aren't starting a frame while loading or playing a loading movie
 	FMoviePlayerProxy::BlockingForceFinished();
-	ensure(!IsMoviePlayerEnabled() || (GetMoviePlayer()->IsLoadingFinished() && !GetMoviePlayer()->IsMovieCurrentlyPlaying()));
+	// A detached hold keeps its movie up across frames by design, until StopMovie or its timeout tears it down.
+	ensure(!IsMoviePlayerEnabled() || GetMoviePlayer()->IsDetachedBackgroundPresentActive() || (GetMoviePlayer()->IsLoadingFinished() && !GetMoviePlayer()->IsMovieCurrentlyPlaying()));
 
     // Frame profiling kickoff
 #if UE_EXTERNAL_PROFILING_ENABLED
