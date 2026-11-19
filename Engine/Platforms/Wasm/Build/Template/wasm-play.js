@@ -116,6 +116,9 @@ const accelerationTitles = {
   none: "%s can't use the GPU in this browser",
   unknown: "%s can't use the GPU in this browser",
 };
+// No adapter after a lost device in this tab (UE-415108: Chrome blocks a site's WebGPU after repeated GPU failures): the
+// headline says the browser stopped giving the page its GPU, whatever the WebGL probe saw
+const blockedTitle = 'The browser stopped giving %s a GPU';
 function showUnsupported(stop) {
   cover.classList.add('unsupported');
   const title = $('cover-title');
@@ -126,7 +129,7 @@ function showUnsupported(stop) {
   // (on iOS the fix is the device or its system, never another browser)
   const kind = stop === 'browser' && who.os === 'iOS' ? 'device' : stop;
   const seen = kind === 'gpu' && window.ueCompat && window.ueCompat.noAdapter ? window.ueCompat.noAdapter() : null;
-  $('error-title').textContent = T((seen && accelerationTitles[seen.rendering]) || unsupportedTitles[kind]).replace('%s', game);
+  $('error-title').textContent = T((seen && seen.lost ? blockedTitle : seen && accelerationTitles[seen.rendering]) || unsupportedTitles[kind]).replace('%s', game);
   console.log('PAGE UNSUPPORTED ' + kind + ' ' + (who.name || '?') + ' ' + (who.version || '') + ' ' + (who.os || ''));
   const policy = (window.ueCompat && window.ueCompat.policy) || {};
   if (who.name === 'Chrome' || who.os === 'iOS' || policy.browserAdvice || stop === 'site' || stop === 'file') return;
@@ -221,7 +224,30 @@ const errorTitles = {
 function networkLost(message) {
   return /\bTypeError: (?:Failed to fetch|NetworkError when attempting to fetch resource|Load failed|network error|Error in input stream)/i.test(message);
 }
+// This tab's lost graphics devices, for a later start's no-adapter card (wasm-compat.js deviceLostInTab, UE-415108): Chrome
+// blocks a site's WebGPU after repeated GPU failures, and the next start in this tab (the automatic reload of
+// <meta name="ue-device-lost" content="reload">, or the player's) then gets no adapter. sessionStorage { count, at }, one count
+// per page load (the RHI's hook and its fatal line are one loss); storage off: nothing kept, the card stays the settings one
+const deviceLostKey = 'ue.' + (pageMeta('ue-project') || 'game') + '.deviceLost';
+let deviceLossNoted = false;
+function noteDeviceLost() {
+  if (deviceLossNoted) return;
+  deviceLossNoted = true;
+  // (counted on from an earlier load only when this load is a reload of this tab, as wasm-compat.js reads it: a tab opened from
+  // another starts with a copy of its sessionStorage; an unreadable record counts as none and is replaced)
+  const navigation = (() => {
+    try { const entry = typeof performance.getEntriesByType === 'function' ? performance.getEntriesByType('navigation')[0] : null; return entry && entry.type ? entry.type : ''; } catch (e) { return ''; }
+  })();
+  let before = {};
+  if (navigation === 'reload') {
+    try { before = JSON.parse(sessionStorage.getItem(deviceLostKey) || 'null') || {}; } catch (e) { before = {}; }
+  }
+  try {
+    sessionStorage.setItem(deviceLostKey, JSON.stringify({ count: (Number(before.count) || 0) + 1, at: Date.now() }));
+  } catch (e) { /* storage off */ }
+}
 function failKind(kind, detail) {
+  if (kind === 'device-lost') noteDeviceLost();
   if (failed || recovering) return;
   const text = T(errorCards[kind] || errorCards.abort);
   if (errorTitles[kind]) $('error-title').textContent = T(errorTitles[kind]);
@@ -1208,6 +1234,7 @@ function recordGpuFallback(why, marker, extra) {
 window.ueOnWebGPUDeviceLost = (reason, message) => {
   const why = String(reason || 'unknown') + ': ' + String(message || '');
   console.log('PAGE DEVICE_LOST ' + why.slice(0, 300));
+  noteDeviceLost();   // before the reload: the reloaded start reads it if it gets no adapter
   // a lost device on the deferred or desktop renderer: this tab's next start takes the forward renderer, whether the page
   // reloads by itself (ue-device-lost reload) or the player reloads after the stop card (the default), so a reload does not
   // start the failing renderer again. A loss on forward records nothing, as before. The reload path deliberately keeps

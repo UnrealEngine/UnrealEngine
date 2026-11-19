@@ -381,7 +381,40 @@ window.ueCompat = (() => {
     return 'WebGPU has no GPU to use here. The browser\'s hardware acceleration may be off. ' + steps
       + ` If it is on, the GPU or its driver may be blocked by the browser${see}.`;
   }
-  // what the probe saw when there was no adapter ({ rendering, renderer }), else null: the card's headline (wasm-play.js)
+  // This page load is a reload of this tab's page (Navigation Timing; every browser with WebGPU has it). A browser that does not
+  // say counts as not a reload: the record may be a copy from the tab that opened this one, so it fails closed (the settings card)
+  function navigationIsReload() {
+    try {
+      const entry = typeof performance.getEntriesByType === 'function' ? performance.getEntriesByType('navigation')[0] : null;
+      return !!entry && entry.type === 'reload';
+    } catch (e) { return false; }
+  }
+  // This tab's lost graphics devices (wasm-play.js noteDeviceLost: { count, at } in sessionStorage, this tab only), else null.
+  // A first visit, a new tab or a tab that never lost its device has none
+  function deviceLostInTab() {
+    // (a tab opened from this one starts with a copy of its sessionStorage: only a reload is this tab's own history)
+    if (!navigationIsReload()) return null;
+    try {
+      const r = JSON.parse(sessionStorage.getItem(storageKey('deviceLost')) || 'null');
+      return r && Number(r.count) > 0 ? { count: Math.floor(Number(r.count)), at: Number(r.at) || 0 } : null;
+    } catch (e) { return null; }
+  }
+  // The card's text for no adapter after a lost device in this tab (UE-415108): the browser stopped giving the page a GPU, so
+  // the settings are not the cause and a reload does not help; a browser restart (Chrome keeps its block of the site until then)
+  // or, in WebKit, a new tab does
+  function noAdapterAfterLoss(b, lost) {
+    const times = lost.count > 1 ? ` (${lost.count} times)` : '';
+    // (Apple's WebKit only: a Safari-like user agent elsewhere is another browser)
+    const webkit = (b.name === 'Safari' && b.os === 'macOS') || b.os === 'iOS';
+    const app = webkit && b.name === 'Safari' && !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|GSA\/|Ddg\//.test(navigator.userAgent || '') ? 'Safari' : 'the browser';
+    const again = webkit ? `Close this tab, or quit ${app}, and open the page again.`
+      : 'Restart the browser (close all of its windows) and open the page again.';
+    return `The browser stopped giving this page a GPU after repeated GPU failures: the graphics device was lost in this tab${times}, `
+      + 'and the browser now keeps the GPU from this site. Its hardware acceleration setting is not the cause, and reloading does not help. '
+      + again + ' If the GPU keeps failing, updating the GPU driver may help.';
+  }
+  // what the probe saw when there was no adapter ({ rendering, renderer, lost: this tab's lost devices after one }), else
+  // null: the card's headline (wasm-play.js)
   let noAdapterSeen = null;
 
   // The adapter, as the RHI asks for it (WebGPUDevice.cpp: high performance). Resolves to { message, adapter }; message is
@@ -409,6 +442,16 @@ window.ueCompat = (() => {
         // those switches, so only a stock browser shows this. Tested as switches on NVIDIA, not through the flags page or on AMD
         // (a GPU that fails with the flags already on gets the line for that too). kind: the card's headline says browser, as the
         // fix is the browser's settings (wasm-play.js fail)
+        // A start in a tab that lost its graphics device (UE-415108): Chrome blocks a site's WebGPU after repeated GPU failures
+        // (a device loss each, the second one in a short time), so the reload after the next loss gets no adapter, although
+        // hardware acceleration is on and WebGPU played moments ago. The card names that, not the settings advice below
+        const lost = deviceLostInTab();
+        if (lost) {
+          const before = browser().os === 'iOS' || browser().os === 'Android' ? { rendering: 'unknown', renderer: '' } : rendering();
+          console.log('WEB_COMPAT no adapter after a lost device in this tab (' + lost.count + '): rendering ' + before.rendering + (before.renderer ? ' (' + before.renderer + ')' : ''));
+          noAdapterSeen = { ...before, lost: lost.count };
+          return { message: noAdapterAfterLoss(browser(), lost), adapter: null, rendering: before.rendering, device_lost: lost.count };
+        }
         if (browser().os === 'Android') return { message: noAdapterAndroid(browser()), adapter: null };
         const seen = browser().os === 'iOS' ? { rendering: 'unknown', renderer: '' } : rendering();
         console.log('WEB_COMPAT no adapter: rendering ' + seen.rendering + (seen.renderer ? ' (' + seen.renderer + ')' : ''));
@@ -1192,6 +1235,7 @@ window.ueCompat = (() => {
       tests: Object.fromEntries(t.map(x => [x.id, x.pass])),
       adapter: gpu.adapter,
       ...(gpu.rendering ? { rendering: gpu.rendering } : {}),
+      ...(gpu.device_lost ? { device_lost: gpu.device_lost } : {}),
       gpu_bench: bench,
       screen_percentage: pickScreenPercentage(bench),
       warnings: warnings(gpu.adapter),
