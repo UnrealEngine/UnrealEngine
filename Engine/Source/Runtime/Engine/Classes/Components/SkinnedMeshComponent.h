@@ -628,13 +628,19 @@ public:
 
 	/** 
 	 * Get CPU skinned vertices for the specified LOD level. Includes morph targets if they are enabled.
-	 * Note: This function is very SLOW as it needs to flush the render thread.
+	 * Note: This function is SLOW: it re-evaluates the pose at the LOD and may wait for the LOD to stream in.
 	 * @param	OutVertices		The skinned vertices
 	 * @param	InLODIndex		The LOD we want to export
 	 */
 	ENGINE_API void GetCPUSkinnedVertices(TArray<struct FFinalSkinVertex>& OutVertices, int32 InLODIndex) const;
 
+	/** CPU skins the current pose at the render LOD (GetRenderLODIndex), every call. */
 	ENGINE_API void GetCPUSkinnedCachedFinalVertices(TArray<FFinalSkinVertex>& OutVertices) const;
+
+private:
+	void SkinCurrentPoseCPU(int32 LODIndex, TArray<FFinalSkinVertex>& OutVertices) const;
+
+public:
 
 	ENGINE_API virtual const Nanite::FResources* GetNaniteResources() const;
 
@@ -930,11 +936,6 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Lighting, meta=(EditCondition="CastShadow && (FirstPersonPrimitiveType != EFirstPersonPrimitiveType::FirstPerson)", DisplayName = "Capsule Indirect Shadow"))
 	uint8 bCastCapsuleIndirectShadow:1;
-
-	/** Whether or not to CPU skin this component, requires render data refresh after changing */
-	UE_DEPRECATED(4.24, "Direct access to bCPUSkinning is deprecated. Please use its getter and setter instead.")
-	UPROPERTY(transient)
-	uint8 bCPUSkinning : 1;
 
 	/** 
 	 * If set, use the screen render flag instead of the default render flag when processing offscreen-rendering optimizations 
@@ -1334,6 +1335,9 @@ public:
 	 */
 	ENGINE_API int32 ComputeMinLOD() const;
 
+	/** The predicted LOD clamped to the min LOD and the resident render data: the LOD the mesh object renders. INDEX_NONE without a mesh object. */
+	ENGINE_API int32 GetRenderLODIndex() const;
+
 	/**
 	 * Validate the min LOD value of the mesh component by iterating over render data to make sure we get something usable.
 	 *
@@ -1469,29 +1473,6 @@ public:
 
 	/** Function returns whether Nanite should be used to render and skin this mesh. */
 	ENGINE_API virtual bool ShouldNaniteSkin() const;
-
-	/**
-	 * Function returns whether or not CPU skinning should be applied
-	 * Allows the editor to override the skinning state for editor tools
-	 *
-	 * @return true if should CPU skin. false otherwise
-	 */
-	ENGINE_API virtual bool ShouldCPUSkin() const;
-
-	/**
-	 * Getter for bCPUSkinning member variable
-	 * May return a different value from ShouldCPUSkin()
-	 */
-	ENGINE_API bool GetCPUSkinningEnabled() const;
-
-	/**
-	 * Set whether this component uses CPU skinning
-	 * Notes:
-	 * - If enabled, skeletal mesh referenced by this component will be removed from streaming manager
-	 * - Streaming cannot be (re)enabled as long as any component uses CPU skinning
-	 * - This function is expensive
-	 */
-	ENGINE_API void SetCPUSkinningEnabled(bool bEnable, bool bRecreateRenderStateImmediately = false);
 
 	/** 
 	 * Function to operate on mesh object after its created, 

@@ -321,7 +321,13 @@ protected:
 									const FSkeletalMeshLODRenderData& LODData, const int32 LODIndex, const int32 SectionIndex, bool bSectionSelected,
 								   const FSectionElementInfo& SectionElementInfo, bool bInSelectable, FMeshElementCollector& Collector) const;
 
-	ENGINE_API void GetMeshElementsConditionallySelectable(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, bool bInSelectable, uint32 VisibilityMap, FMeshElementCollector& Collector) const;
+	enum class EMeshElements : uint8
+	{
+		SectionsAndDebug,
+		DebugOnly,
+	};
+
+	ENGINE_API void GetMeshElementsConditionallySelectable(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, bool bInSelectable, uint32 VisibilityMap, FMeshElementCollector& Collector, EMeshElements Elements = EMeshElements::SectionsAndDebug) const;
 
 	/** Only call on render thread timeline */
 	ENGINE_API uint8 GetCurrentFirstLODIdx_Internal() const;

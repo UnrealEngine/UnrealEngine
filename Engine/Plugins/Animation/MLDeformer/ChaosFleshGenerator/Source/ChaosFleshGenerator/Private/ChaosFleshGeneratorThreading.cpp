@@ -60,10 +60,6 @@ namespace UE::Chaos::FleshGenerator
 			SkeletalMeshComponent->UpdateLODStatus();
 			SkeletalMeshComponent->RefreshBoneTransforms(nullptr);
 
-			SkeletalMeshComponent->bRenderStatic = false;
-			constexpr bool bRecreateRenderStateImmediately = true;
-			SkeletalMeshComponent->SetCPUSkinningEnabled(true, bRecreateRenderStateImmediately);
-
 			FSimResource& SimResource = *SimResources[Index];
 			SimResource.FleshComponent = TObjectPtr<UFleshGeneratorComponent>(FleshComponent);
 			SimResource.SkeletalComponent = TObjectPtr<USkeletalGeneratorComponent>(SkeletalMeshComponent);

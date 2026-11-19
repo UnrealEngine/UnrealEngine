@@ -68,7 +68,6 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 
 	void SetLODInfo(TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) { LODInfo = InLODInfo; }
 
-	bool ShouldCPUSkin() const { return bCPUSkinning; }
 	ENGINE_API bool ShouldNaniteSkin() const;
 	ENGINE_API bool HasValidNaniteData() const;
 
@@ -135,7 +134,6 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	uint8 bCastCapsuleDirectShadow : 1 = false;
 	uint8 bCastCapsuleIndirectShadow : 1 = false;
 	uint8 bDrawDebugSkeleton : 1 = false;
-	uint8 bCPUSkinning : 1 = false;
 #if WITH_EDITORONLY_DATA
 	uint8 bClothPainting : 1 = false;
 	uint8 bPreferTrianglesForWireframe : 1 = false;

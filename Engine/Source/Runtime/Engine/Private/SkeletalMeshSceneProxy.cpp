@@ -705,7 +705,7 @@ void FSkeletalMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneVi
 	GetMeshElementsConditionallySelectable(Views, ViewFamily, true, VisibilityMap, Collector);
 }
 
-void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, bool bInSelectable, uint32 VisibilityMap, FMeshElementCollector& Collector) const
+void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, bool bInSelectable, uint32 VisibilityMap, FMeshElementCollector& Collector, EMeshElements Elements) const
 {
 	if (MeshObject == nullptr)
 	{
@@ -736,6 +736,7 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 	}
 	else
 	{
+		const bool bDrawsSections = (Elements == EMeshElements::SectionsAndDebug);
 		const bool bDrawsEveryLOD = (InstanceLODSelection == EInstanceLODSelection::Override);
 		const int32 MinDrawnLOD = bDrawsEveryLOD ? FMath::Max(FirstLODIdx, MinLODLevel) : MeshObject->GetLOD();
 		const int32 MaxDrawnLOD = bDrawsEveryLOD ? RenderData->LODRenderData.Num() - 1 : MinDrawnLOD;
@@ -777,7 +778,10 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 						continue;
 					}
 
-					GetDynamicElementsSection(Views, ViewFamily, VisibilityMap, LODData, LODIndex, SectionIndex, bSectionSelected, SectionElementInfo, bInSelectable, Collector);
+					if (bDrawsSections)
+					{
+						GetDynamicElementsSection(Views, ViewFamily, VisibilityMap, LODData, LODIndex, SectionIndex, bSectionSelected, SectionElementInfo, bInSelectable, Collector);
+					}
 
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 					if (bRenderShadowStatic && !bAnySectionCastStaticShadow)

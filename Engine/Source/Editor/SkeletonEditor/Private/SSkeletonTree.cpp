@@ -1691,7 +1691,8 @@ void SSkeletonTree::OnSelectionChanged(TSharedPtr<ISkeletonTreeItem> Selection, 
 						GetPreviewScene()->DeselectAll();
 					}
 				}
-				PreviewComponent->PostInitMeshObject(PreviewComponent->MeshObject);
+
+				PreviewComponent->MarkRenderDynamicDataDirty();
 			}
 		}
 	}

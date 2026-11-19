@@ -11,6 +11,7 @@
 #include "AnimPreviewDebugInterface.h"
 #include "Delegates/DelegateCombinations.h"
 #include "SkeletalMeshSceneProxy.h"
+#include "SkeletalRenderPublic.h"
 #include "NaniteSceneProxy.h"
 #include "DebugSkelMeshComponent.generated.h"
 
@@ -130,6 +131,23 @@ public:
 
 	TArray<FVector3f> SkinnedPositions;
 	TArray<FVector3f> SkinnedNormals;
+
+	/** Current pose skinned on the CPU at SkinnedLODIndex. Empty unless a vertex debug view (overlay, normals, tangents, binormals) is on. */
+	TArray<FFinalSkinVertex> SkinnedVertices;
+
+	/** Per-vertex weight drawn by the overlay, parallel to SkinnedVertices. Empty when the overlay is off; replaces the mesh draw otherwise. */
+	TArray<float> OverlayWeights;
+
+	/** Hidden render sections of SkinnedLODIndex, by section index. Filled with the overlay. */
+	TBitArray<> HiddenSections;
+
+	/** Render sections of SkinnedLODIndex that cast shadows, by section index. Filled with the overlay. */
+	TBitArray<> ShadowCastingSections;
+
+	/** Render sections of SkinnedLODIndex drawn with the selection outline, by section index. Filled with the overlay. */
+	TBitArray<> OutlinedSections;
+
+	int32 SkinnedLODIndex = INDEX_NONE;
 };
 
 /**
@@ -138,16 +156,24 @@ public:
 class FDebugSkelMeshSceneProxyCommon
 {
 public:
-	explicit FDebugSkelMeshSceneProxyCommon(const UDebugSkelMeshComponent& InComponent);
+	FDebugSkelMeshSceneProxyCommon(const UDebugSkelMeshComponent& Component, const FSkeletalMeshRenderData& InRenderData);
 	~FDebugSkelMeshSceneProxyCommon();
 
-	void GetDynamicMeshElements(const FPrimitiveSceneProxy* SceneProxy, const FSkeletalMeshObject* MeshObject, const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const;
+	void GetDynamicMeshElements(const FPrimitiveSceneProxy* SceneProxy, const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const;
 
 	FDebugSkelMeshDynamicData* DynamicData = nullptr;
 
 protected:
-	/** The cloth paint preview is only drawn by GetDynamicMeshElements. */
-	const bool bDrawsClothPaintPreview;
+	/** Adds the hit proxies the vertex overlay draws with, one per LOD section, like the section hit proxies. */
+	void AddOverlayHitProxy(UPrimitiveComponent& Component, TArray<TRefCountPtr<HHitProxy>>& OutHitProxies);
+
+	const FSkeletalMeshRenderData& DebugRenderData;
+
+	/** Overlay hit proxy ids by [LOD][section]; empty until added (Nanite proxies don't, so their overlay draws without one). */
+	TArray<TArray<FHitProxyId>> OverlaySectionHitProxyIds;
+
+	/** The vertex debug views or the cloth paint preview are on: both draw only as dynamic elements. */
+	const bool bDrawsDynamicDebugViews;
 };
 
 /**
@@ -158,6 +184,7 @@ class FDebugSkelMeshSceneProxy : public FSkeletalMeshSceneProxy, public FDebugSk
 public:
 	FDebugSkelMeshSceneProxy(const UDebugSkelMeshComponent* InComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, FLinearColor InWireframeOverlayColor = FLinearColor::White);
 	virtual ~FDebugSkelMeshSceneProxy()	= default;
+	virtual HHitProxy* CreateHitProxies(UPrimitiveComponent* Component, TArray<TRefCountPtr<HHitProxy>>& OutHitProxies) override;
 	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
 	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
 	SIZE_T GetTypeHash() const override;
@@ -349,10 +376,6 @@ class UDebugSkelMeshComponent : public USkeletalMeshComponent, public IAnimPrevi
 	/** Array of morphtargets to render verts for */
 	UPROPERTY(transient)
 	TArray<TObjectPtr<class UMorphTarget>> MorphTargetOfInterests;
-
-	/** Array of materials to restore when not rendering blend weights */
-	UPROPERTY(transient)
-	TArray<TObjectPtr<class UMaterialInterface>> SkelMaterials;
 	
 	UPROPERTY(transient, NonTransactional)
 	TObjectPtr<class UAnimPreviewInstance> PreviewInstance;
@@ -402,9 +425,7 @@ class UDebugSkelMeshComponent : public USkeletalMeshComponent, public IAnimPrevi
 	//~ End UPrimitiveComponent Interface.
 
 	//~ Begin SkinnedMeshComponent Interface
-	UNREALED_API virtual bool ShouldCPUSkin() const override;
 	UNREALED_API virtual bool ShouldNaniteSkin() const override;
-	UNREALED_API virtual void PostInitMeshObject(class FSkeletalMeshObject* MeshObject) override;
 	UNREALED_API virtual void RefreshBoneTransforms(FActorComponentTickFunction* TickFunction = NULL) override;
 	virtual int32 GetLODBias() const override { return 0; }
 	//~ End SkinnedMeshComponent Interface
@@ -623,8 +644,14 @@ private:
 	// Helper function to generate space bases for current frame
 	UNREALED_API void GenSpaceBases(TArray<FTransform>& OutSpaceBases);
 
-	// Helper function to enable overlay material
-	UNREALED_API void EnableOverlayMaterial(bool bEnable);
+	// Fills the vertex debug views' CPU-skinned vertices and overlay weights
+	void FillVertexDebugData(FDebugSkelMeshDynamicData& DynamicData) const;
+
+	// Whether the bone weight or morph target overlay replaces the mesh draw
+	bool IsDrawingVertexOverlay() const
+	{
+		return bDrawBoneInfluences || bDrawMorphTargetVerts;
+	}
 
 	// Rebuilds the cloth bounds for the asset.
 	UNREALED_API void RebuildCachedClothBounds();

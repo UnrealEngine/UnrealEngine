@@ -346,25 +346,6 @@ public:
 	}
 
 	/** 
-	 * Enable blend weight rendering in the editor
-	 * @param bEnabled - turn on or off the rendering mode
-	 * optional parameters will decide which one to draw
-	 * @param (optional) BonesOfInterest - array of bone indices to capture weights for
-	 * @param (optional) MorphTargetsOfInterest - array of morphtargets to render for
-	 */
-	virtual void EnableOverlayRendering(bool bEnabled, const TArray<int32>* InBonesOfInterest, const TArray<UMorphTarget*>* MorphTargetOfInterest) {}
-
-	/** 
-	* Draw Normals/Tangents based on skinned vertex data 
-	* @param PDI			- Draw Interface
-	* @param ToWorldSpace	- Transform from component space to world space
-	* @param bDrawNormals	- Should draw vertex normals
-	* @param bDrawTangents	- Should draw vertex tangents
-	* @param bDrawBinormals	- Should draw vertex binormals
-	*/
-	virtual void DrawVertexElements(FPrimitiveDrawInterface* PDI, const FMatrix& ToWorldSpace, bool bDrawNormals, bool bDrawTangents, bool bDrawBinormals) const {}
-
-	/** 
 	 *	Given a set of views, update the MinDesiredLODLevel member to indicate the minimum (ie best) LOD we would like to use to render this mesh. 
 	 *	This is called from the rendering thread (PreRender) so be very careful what you read/write to.
 	 * @param FrameNumber from ViewFamily.FrameNumber
@@ -377,7 +358,6 @@ public:
 	virtual bool HaveValidDynamicData() const = 0;
 
 	// allow access to mesh component
-	friend class FDynamicSkelMeshObjectDataCPUSkin;
 	friend class FDynamicSkelMeshObjectDataGPUSkin;
 	friend class FSkeletalMeshSceneProxy;
 	friend class FSkeletalMeshSectionIter;
@@ -582,7 +562,7 @@ public:
 	float GetScreenSize(int32 LODIndex) const;
 
 	/** Get the weight buffer either from the component LOD info or the skeletal mesh LOD render data */
-	static FSkinWeightVertexBuffer* GetSkinWeightVertexBuffer(FSkeletalMeshLODRenderData& LODData, const FSkelMeshComponentLODInfo* CompLODInfo);
+	static ENGINE_API FSkinWeightVertexBuffer* GetSkinWeightVertexBuffer(FSkeletalMeshLODRenderData& LODData, const FSkelMeshComponentLODInfo* CompLODInfo);
 
 	/** Get the color buffer either from the component LOD info or the skeletal mesh LOD render data */
 	static FColorVertexBuffer* GetColorVertexBuffer(FSkeletalMeshLODRenderData& LODData, const FSkelMeshComponentLODInfo* CompLODInfo);

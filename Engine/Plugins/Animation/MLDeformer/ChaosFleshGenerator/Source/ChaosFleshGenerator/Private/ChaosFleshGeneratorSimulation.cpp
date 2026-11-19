@@ -143,8 +143,6 @@ namespace UE::Chaos::FleshGenerator
 		check(SimResource.FleshComponent);
 		check(SimResource.SkeletalComponent);
 
-		SimResource.SkeletalComponent->RecreateRenderState_Concurrent();
-
 		TArray<FVector3f> Positions;
 		const UFleshDynamicAsset* DynamicCollection = SimResource.FleshComponent->GetDynamicCollection();
 		const UFleshAsset* RestCollection = SimResource.FleshComponent->GetRestCollection();

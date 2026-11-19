@@ -653,8 +653,6 @@ namespace UE::Chaos::ClothGenerator
 		TStrongObjectPtr<UClothGeneratorComponent> ClothComponent = nullptr;
 		TSharedPtr<FProxy> Proxy;
 		TUniquePtr<UE::Tasks::FPipe> Pipe;
-		FEvent* SkinEvent = nullptr;
-		std::atomic<bool> bNeedsSkin = false;
 		TArrayView<TArray<FVector3f>> SimulatedPositions;
 		std::atomic<int32>* NumSimulatedFrames = nullptr;
 		std::atomic<bool>* bCancelled = nullptr;
@@ -689,7 +687,6 @@ namespace UE::Chaos::ClothGenerator
 	
 		bool AllocateSimResources_GameThread(UChaosClothAsset& Asset, int32 Num);
 		void FreeSimResources_GameThread();
-		void FlushRendering();
 		void Cancel();
 	};
 
@@ -738,17 +735,12 @@ namespace UE::Chaos::ClothGenerator
 			PoseComponent->SetForcedLOD(LODIndex + 1);
 			PoseComponent->UpdateLODStatus();
 			PoseComponent->RefreshBoneTransforms(nullptr);
-			CopyComponent->bRenderStatic = false;
-			constexpr bool bRecreateRenderStateImmediately = true;
-			CopyComponent->SetCPUSkinningEnabled(true, bRecreateRenderStateImmediately);
 			CopyComponent->ResumeSimulation();
 	
 			FSimResource& SimResource = SimResources[Index];
 			SimResource.ClothComponent = TStrongObjectPtr<UClothGeneratorComponent>(CopyComponent);
 			SimResource.Proxy = CopyComponent->GetProxy().Pin();
 			SimResource.Pipe = MakeUnique<UE::Tasks::FPipe>(*FString::Printf(TEXT("SimPipe:%d"), Index));
-			SimResource.SkinEvent = FPlatformProcess::GetSynchEventFromPool();
-			SimResource.bNeedsSkin.store(false);
 	
 			SimResource.SimulatedPositions = TArrayView<TArray<FVector3f>>(SimulatedPositions);
 			SimResource.NumSimulatedFrames = &NumSimulatedFrames;
@@ -771,7 +763,6 @@ namespace UE::Chaos::ClothGenerator
 		}
 		for (FSimResource& SimResource : SimResources)
 		{
-			FPlatformProcess::ReturnSynchEventToPool(SimResource.SkinEvent);
 			SimResource.Pipe.Reset();
 			UClothGeneratorComponent* const ClothComponent = SimResource.ClothComponent.Get();
 			if (ClothComponent)
@@ -788,33 +779,6 @@ namespace UE::Chaos::ClothGenerator
 		}
 	}
 	
-	void FChaosClothGenerator::FTaskResource::FlushRendering()
-	{
-		// Copy bNeedsSkin
-		TArray<bool> NeedsSkin;
-		NeedsSkin.SetNum(SimResources.Num());
-		bool bAnyNeedsSkin = false;
-		for (int32 Index = 0; Index < SimResources.Num(); ++Index)
-		{
-			const bool bNeedsSkin = SimResources[Index].bNeedsSkin.load();
-			bAnyNeedsSkin |= bNeedsSkin;
-			NeedsSkin[Index] = bNeedsSkin;
-		}
-	
-		if (bAnyNeedsSkin)
-		{
-			FlushRenderingCommands();
-			for (int32 Index = 0; Index < SimResources.Num(); ++Index)
-			{
-				if (NeedsSkin[Index])
-				{
-					SimResources[Index].bNeedsSkin.store(false);
-					SimResources[Index].SkinEvent->Trigger();
-				}
-			}
-		}
-	}
-
 	void FChaosClothGenerator::FTaskResource::Cancel()
 	{
 		bCancelled.store(true);
@@ -983,11 +947,6 @@ namespace UE::Chaos::ClothGenerator
 		check(SimResource.ClothComponent);
 		TArray<FVector3f> Positions;
 		TArray<FFinalSkinVertex> OutVertices;
-		// This could potentially be slow. 
-		SimResource.ClothComponent->RecreateRenderState_Concurrent();
-		SimResource.bNeedsSkin.store(true);
-		SimResource.SkinEvent->Wait();
-		
 		SimResource.ClothComponent->GetCPUSkinnedCachedFinalVertices(OutVertices);
 		Positions.SetNum(OutVertices.Num());
 		for (int32 Index = 0; Index < OutVertices.Num(); ++Index)
@@ -1009,7 +968,6 @@ namespace UE::Chaos::ClothGenerator
 			TaskResource->Cancel();
 			while (TaskResource->Executer && !TaskResource->Executer->IsDone())
 			{
-				TaskResource->FlushRendering();
 				FPlatformProcess::Sleep(0.001f);
 			}
 			TaskResource->FreeSimResources_GameThread();
@@ -1129,7 +1087,6 @@ namespace UE::Chaos::ClothGenerator
 			
 		if (!bFinished)
 		{
-			TaskResource->FlushRendering();
 			const FDateTime CurrentTime = FDateTime::UtcNow();
 			const double SinceLastUpdate = (CurrentTime - TaskResource->LastUpdateTime).GetTotalSeconds();
 			if (SinceLastUpdate < 0.2)

@@ -1047,7 +1047,7 @@ void SMorphTargetViewer::PreviewMorphTargets(const TArray<FName>& SelectedMorphT
 			}
 
 			PreviewScenePtr.Pin()->InvalidateViews();
-			PreviewComponent->PostInitMeshObject(PreviewComponent->MeshObject);
+			PreviewComponent->MarkRenderDynamicDataDirty();
 		}
 	}
 }

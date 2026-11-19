@@ -15,7 +15,7 @@
 #include "Materials/MaterialInterface.h"
 #include "UnrealEngine.h"
 #include "SceneInterface.h"
-#include "SkeletalRenderCPUSkin.h"
+#include "SkinnedMeshCPUSkinning.h"
 #include "SkeletalRenderGPUSkin.h"
 #include "SkeletalRenderNanite.h"
 #include "SkeletalRenderStatic.h"
@@ -816,7 +816,7 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 
 	ERHIFeatureLevel::Type FeatureLevel = GetWorld() ? GetWorld()->GetFeatureLevel() : GMaxRHIFeatureLevel;
 	int32 MinLODIndex = ComputeMinLOD();
-	bool bCPUSkin = bRenderStatic || ShouldCPUSkin();
+	const bool bCPUSkin = bRenderStatic;
 
 	FPSOPrecacheVertexFactoryDataPerMaterialIndexList VFsPerMaterials;
 	GetSkinnedAsset()->GetVertexFactoryTypesPerMaterialIndex(VFsPerMaterials, this, MinLODIndex, bCPUSkin, FeatureLevel);
@@ -831,7 +831,7 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 	//PrecachePSOParams.bAffectDynamicIndirectLighting = false;
 	
 	bool bHasValidNaniteMaterials = false;
-	if (ShouldNaniteSkin() && !ShouldCPUSkin())
+	if (ShouldNaniteSkin())
 	{
 		Nanite::FMaterialAudit NaniteMaterials{};
 		AuditMaterials(this, NaniteMaterials, true /* Set material usage flags */);
@@ -1280,7 +1280,7 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 					MeshObject = MeshObjectFactory(MeshObjectFactoryUserData, this, SkelMeshRenderData, SceneFeatureLevel);
 				}
 
-				if (!MeshObject && ShouldNaniteSkin() && !ShouldCPUSkin() /* Needed for calls to GetCPUSkinnedVertices() */)
+				if (!MeshObject && ShouldNaniteSkin())
 				{
 					FSkeletalMeshObjectNanite* NaniteMeshObject = ::new FSkeletalMeshObjectNanite(this, SkelMeshRenderData, SceneFeatureLevel);
 					if (NaniteMeshObject->HasValidMaterials())
@@ -1300,10 +1300,6 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 					{
 						// GPU skin vertex buffer + LocalVertexFactory
 						MeshObject = ::new FSkeletalMeshObjectStatic(this, SkelMeshRenderData, SceneFeatureLevel);
-					}
-					else if (ShouldCPUSkin())
-					{
-						MeshObject = ::new FSkeletalMeshObjectCPUSkin(this, SkelMeshRenderData, SceneFeatureLevel);
 					}
 					else
 					{
@@ -1341,21 +1337,9 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 		// Update dynamic data
 		if(MeshObject)
 		{
-			// Clamp LOD within the VALID range
-			// This is just to re-verify if LOD is WITHIN the valid range
 			// Do not replace this with UpdateLODStatus, which could change the LOD 
 			//	without animated, causing random skinning issues
-			// This can happen if your MinLOD is not valid anymore after loading
-			// which causes meshes to be invisible
-			const int32 MinLodIndex = ComputeMinLOD();
-			const int32 MaxLODIndex = MeshObject->GetSkeletalMeshRenderData().LODRenderData.Num() - 1;
-			UseLOD = FMath::Clamp(GetPredictedLODLevel(), MinLodIndex, MaxLODIndex);
-
-			// Clamp to loaded streaming data if available
-			if ((GetSkinnedAsset()->IsStreamable() || !IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh)) && MeshObject)
-			{
-				UseLOD = FMath::Max<int32>(UseLOD, MeshObject->GetSkeletalMeshRenderData().PendingFirstLODIdx);
-			}
+			UseLOD = GetRenderLODIndex();
 
 			// If we have a valid LOD, set up required data, during reimport we may try to create data before we have all the LODs
 			// imported, in that case we skip until we have all the LODs
@@ -1552,15 +1536,7 @@ void USkinnedMeshComponent::SendRenderDynamicData_Concurrent()
 	{
 		SCOPE_CYCLE_COUNTER(STAT_MeshObjectUpdate);
 
-		const int32 MinLodIndex = ComputeMinLOD();
-		const int32 MaxLODIndex = MeshObject->GetSkeletalMeshRenderData().LODRenderData.Num() - 1;
-		int32 UseLOD = FMath::Clamp(GetPredictedLODLevel(), MinLodIndex, MaxLODIndex);
-
-		// Clamp to loaded streaming data if available
-		if ((GetSkinnedAsset()->IsStreamable() || !IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh)) && MeshObject)
-		{
-			UseLOD = FMath::Max<int32>(UseLOD, MeshObject->GetSkeletalMeshRenderData().PendingFirstLODIdx);
-		}
+		const int32 UseLOD = GetRenderLODIndex();
 
 		UpdateSkinWeightProfileReadbackIfNeeded(UseLOD);
 
@@ -2132,65 +2108,6 @@ bool USkinnedMeshComponent::IsMaterialSlotNameValid(FName MaterialSlotName) cons
 bool USkinnedMeshComponent::ShouldNaniteSkin() const
 {
 	return FSkinnedMeshComponentHelper::ShouldNaniteSkin(*this);
-}
-
-bool USkinnedMeshComponent::ShouldCPUSkin() const
-{
-	return GetCPUSkinningEnabled();
-}
-
-bool USkinnedMeshComponent::GetCPUSkinningEnabled() const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return bCPUSkinning;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void USkinnedMeshComponent::SetCPUSkinningEnabled(bool bEnable, bool bRecreateRenderStateImmediately)
-{
-	checkSlow(IsInGameThread());
-	check(GetSkinnedAsset() && GetSkinnedAsset()->GetResourceForRendering());
-
-	if (GetCPUSkinningEnabled() == bEnable)
-	{
-		return;
-	}
-
-	if (bEnable && IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh))
-	{
-		UE_LOGF(LogSkinnedMeshComp, Warning, "It is expensive to enable CPU skinning with LOD streaming on.");
-
-		IRenderAssetStreamingManager& Manager = IStreamingManager::Get().GetRenderAssetStreamingManager();
-		Manager.BlockTillAllRequestsFinished();
-
-		const bool bOriginalForcedFullyLoad = GetSkinnedAsset()->bForceMiplevelsToBeResident;
-		GetSkinnedAsset()->bForceMiplevelsToBeResident = true;
-		Manager.UpdateIndividualRenderAsset(GetSkinnedAsset());
-
-		GetSkinnedAsset()->WaitForPendingInitOrStreaming();
-
-		check(GetSkinnedAsset()->GetResourceForRendering()->CurrentFirstLODIdx <= GetSkinnedAsset()->GetDefaultMinLod());
-
-		GetSkinnedAsset()->UnlinkStreaming();
-		GetSkinnedAsset()->bForceMiplevelsToBeResident = bOriginalForcedFullyLoad;
-	}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bCPUSkinning = bEnable;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-	if (IsRegistered())
-	{
-		if (bRecreateRenderStateImmediately)
-		{
-			RecreateRenderState_Concurrent();
-			FlushRenderingCommands();
-		}
-		else
-		{
-			MarkRenderStateDirty();
-		}
-	}
 }
 
 bool USkinnedMeshComponent::GetMaterialStreamingData(int32 MaterialIndex, FPrimitiveMaterialInfo& MaterialData) const
@@ -4702,6 +4619,30 @@ int32 USkinnedMeshComponent::ComputeMinLOD() const
 	return FSkinnedMeshComponentHelper::ComputeMinLOD(*this);
 }
 
+int32 USkinnedMeshComponent::GetRenderLODIndex() const
+{
+	if (!MeshObject || !GetSkinnedAsset())
+	{
+		return INDEX_NONE;
+	}
+
+	// Clamp LOD within the VALID range
+	// This is just to re-verify if LOD is WITHIN the valid range
+	// This can happen if your MinLOD is not valid anymore after loading
+	// which causes meshes to be invisible
+	const int32 MinLodIndex = ComputeMinLOD();
+	const int32 MaxLODIndex = MeshObject->GetSkeletalMeshRenderData().LODRenderData.Num() - 1;
+	int32 UseLOD = FMath::Clamp(GetPredictedLODLevel(), MinLodIndex, MaxLODIndex);
+
+	// Clamp to loaded streaming data if available
+	if (GetSkinnedAsset()->IsStreamable() || !IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh))
+	{
+		UseLOD = FMath::Max<int32>(UseLOD, MeshObject->GetSkeletalMeshRenderData().PendingFirstLODIdx);
+	}
+
+	return UseLOD;
+}
+
 int32 USkinnedMeshComponent::GetValidMinLOD(const int32 InMinLODIndex) const
 {
 	return FSkinnedMeshComponentHelper::GetValidMinLOD(*this, InMinLODIndex);
@@ -5125,44 +5066,107 @@ void USkinnedMeshComponent::SetComponentSpaceTransformsDoubleBuffering(bool bInD
 
 void USkinnedMeshComponent::GetCPUSkinnedVertices(TArray<FFinalSkinVertex>& OutVertices, int32 InLODIndex) const
 {
-	// Work around the fact that non-const methods must be called to perform the skinning
+	OutVertices.Reset();
+
+	FSkeletalMeshRenderData* RenderData = GetSkeletalMeshRenderData();
+	if (!GetSkinnedAsset() || !RenderData || !RenderData->LODRenderData.IsValidIndex(InLODIndex))
+	{
+		return;
+	}
+
+	// A LOD pending stream-out isn't available either.
+	const int32 BestAvailableLOD = FMath::Max<int32>(RenderData->PendingFirstLODIdx, RenderData->CurrentFirstLODIdx);
+	if (InLODIndex < BestAvailableLOD && IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh))
+	{
+		IRenderAssetStreamingManager& Manager = IStreamingManager::Get().GetRenderAssetStreamingManager();
+		USkinnedAsset* Asset = GetSkinnedAsset();
+		const bool bOriginalForcedFullyLoad = Asset->bForceMiplevelsToBeResident;
+
+		// The pending stream finishes first, or the forced request is skipped.
+		Manager.BlockTillAllRequestsFinished();
+		Asset->bForceMiplevelsToBeResident = true;
+		Manager.UpdateIndividualRenderAsset(Asset);
+		Manager.BlockTillAllRequestsFinished();
+		Asset->WaitForPendingInitOrStreaming();
+		Asset->bForceMiplevelsToBeResident = bOriginalForcedFullyLoad;
+	}
+
+	// Work around the fact that non-const methods must be called to evaluate the pose at the LOD.
 	// Component state should be left unchanged at the end of this call.
 	USkinnedMeshComponent* MutableThis = const_cast<USkinnedMeshComponent*>(this);
-
 	USkinnedMeshComponent* PoseComponent = MutableThis->LeaderPoseComponent.Get() ? MutableThis->LeaderPoseComponent.Get() : MutableThis;
 
-	int32 CachedForcedLOD = PoseComponent->GetForcedLOD();
+	const int32 CachedForcedLOD = PoseComponent->GetForcedLOD();
 	PoseComponent->SetForcedLOD(InLODIndex + 1);
 	PoseComponent->UpdateLODStatus();
 	PoseComponent->RefreshBoneTransforms(nullptr);
-	
-	// Turn bRenderStatic off so MeshObject can be switched to FSkeletalMeshObjectCPUSkin
-	const bool bCachedRenderStatic = bRenderStatic;
-	MutableThis->bRenderStatic = false;
+	if (PoseComponent != MutableThis)
+	{
+		MutableThis->UpdateLODStatus();
+	}
 
-	// switch to CPU skinning
-	const bool bCachedCPUSkinning = GetCPUSkinningEnabled();
-	constexpr bool bRecreateRenderStateImmediately = true;
-	MutableThis->SetCPUSkinningEnabled(true, bRecreateRenderStateImmediately);
+	// Pose and skin use the LOD the forced LOD clamps to (min LOD, streaming).
+	SkinCurrentPoseCPU(GetPredictedLODLevel(), OutVertices);
 
-	check(MeshObject);
-	check(MeshObject->IsCPUSkinned());
-		
-	GetCPUSkinnedCachedFinalVertices(OutVertices);
-	
-	// switch skinning mode, LOD, bRenderStatic, etc. back
 	PoseComponent->SetForcedLOD(CachedForcedLOD);
-	MutableThis->bRenderStatic = bCachedRenderStatic;
-	MutableThis->SetCPUSkinningEnabled(bCachedCPUSkinning, bRecreateRenderStateImmediately);
 }
 
 void USkinnedMeshComponent::GetCPUSkinnedCachedFinalVertices(TArray<FFinalSkinVertex>& OutVertices) const
 {
-	if (MeshObject && MeshObject->IsCPUSkinned())
+	OutVertices.Reset();
+	SkinCurrentPoseCPU(GetRenderLODIndex(), OutVertices);
+}
+
+void USkinnedMeshComponent::SkinCurrentPoseCPU(int32 LODIndex, TArray<FFinalSkinVertex>& OutVertices) const
+{
+	FSkeletalMeshRenderData* RenderData = GetSkeletalMeshRenderData();
+	if (!GetSkinnedAsset() || !RenderData || !RenderData->LODRenderData.IsValidIndex(LODIndex) || LODIndex < RenderData->CurrentFirstLODIdx)
 	{
-		// Copy our vertices out. We know we are using CPU skinning now, so this cast is safe
-		OutVertices = static_cast<FSkeletalMeshObjectCPUSkin*>(MeshObject)->GetCachedFinalVertices();
+		return;
 	}
+
+	const FSkinnedMeshSceneProxyDynamicData DynamicData(this);
+	const bool bForceGameThread = true;
+	const bool bAppliesMorphTargets = !bDisableMorphTarget && CVarEnableMorphTargets.GetValueOnAnyThread(bForceGameThread) != 0;
+	const FMorphTargetWeightMap NoMorphTargets;
+
+	// The same ref-to-local matrices the mesh objects compute for this LOD.
+	TArray<FMatrix44f> ReferenceToLocal;
+	GetCurrentRefToLocalMatrices(ReferenceToLocal, LODIndex);
+
+	// The same weights the mesh objects skin with: the component override, else the active skin weight profile, else the mesh weights.
+	const FSkelMeshComponentLODInfo* CompLODInfo = LODInfo.IsValidIndex(LODIndex) ? &LODInfo[LODIndex] : nullptr;
+	const FSkinWeightVertexBuffer* Weights = FSkeletalMeshObject::GetSkinWeightVertexBuffer(RenderData->LODRenderData[LODIndex], CompLODInfo);
+
+	UE::SkinnedMesh::FCPUSkinningInputs Inputs{
+		.RenderData = *RenderData,
+		.LODIndex = LODIndex,
+		.Weights = *Weights,
+		.ReferenceToLocal = ReferenceToLocal,
+		.ActiveMorphTargets = bAppliesMorphTargets ? ActiveMorphTargets : NoMorphTargets,
+		.MorphTargetWeights = MorphTargetWeights,
+	};
+
+	TMap<int32, FClothSimulData> ClothSimulationData;
+	const IClothSimulationDataProvider* ClothProvider = DynamicData.GetClothSimulationDataProvider();
+	if (ClothProvider)
+	{
+		FMatrix ClothLocalToWorld = FMatrix::Identity;
+		float ClothBlendWeight = 0.0f;
+		ClothProvider->GetUpdateClothSimulationData_AnyThread(ClothSimulationData, ClothLocalToWorld, ClothBlendWeight);
+
+		if (IsSkeletalMeshClothBlendEnabled())
+		{
+			Inputs.Cloth.Emplace(UE::SkinnedMesh::FCPUSkinningCloth{
+				.SimulationData = ClothSimulationData,
+				.WorldToLocal = ClothLocalToWorld.InverseFast(),
+				.WorldScale = GetComponentScale(),
+				.BlendWeight = ClothBlendWeight,
+			});
+		}
+	}
+
+	UE::SkinnedMesh::SkinVertices(Inputs, OutVertices);
 }
 
 const Nanite::FResources* USkinnedMeshComponent::GetNaniteResources() const

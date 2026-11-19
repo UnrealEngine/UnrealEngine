@@ -3,7 +3,6 @@
 #include "SkinnedMeshSceneProxyDesc.h"
 
 #include "SkeletalMeshSceneProxy.h"
-#include "SkeletalRenderCPUSkin.h"
 #include "SkeletalRenderGPUSkin.h"
 #include "SkeletalRenderNanite.h"
 #include "SkeletalRenderStatic.h"
@@ -52,7 +51,6 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 #if UE_ENABLE_DEBUG_DRAWING
 	bDrawDebugSkeleton = InComponent->ShouldDrawDebugSkeleton();
 #endif
-	bCPUSkinning = InComponent->ShouldCPUSkin();
 #if UE_ENABLE_DEBUG_DRAWING
 	DebugDrawColor = InComponent->GetDebugDrawColor();
 #endif
@@ -257,7 +255,7 @@ FSkeletalMeshObject* FSkinnedMeshSceneProxyDesc::CreateMeshObject(const FSkinned
 {
 	FSkeletalMeshRenderData* SkelMeshRenderData = Desc.GetSkinnedAsset()->GetResourceForRendering();
 	const int32 MinLODIndex = SkelMeshRenderData->LODRenderData.Num()-1;
-	if (Desc.ShouldNaniteSkin() && !Desc.ShouldCPUSkin() /* Needed for calls to GetCPUSkinnedVertices() */)
+	if (Desc.ShouldNaniteSkin())
 	{
 		FSkeletalMeshObjectNanite* NaniteMeshObject = ::new FSkeletalMeshObjectNanite(Desc, SkelMeshRenderData, Desc.FeatureLevel);
 		if (NaniteMeshObject->HasValidMaterials())
@@ -275,10 +273,6 @@ FSkeletalMeshObject* FSkinnedMeshSceneProxyDesc::CreateMeshObject(const FSkinned
 	{
 		// GPU skin vertex buffer + LocalVertexFactory
 		return ::new FSkeletalMeshObjectStatic(Desc, SkelMeshRenderData, Desc.FeatureLevel);
-	}
-	else if (Desc.ShouldCPUSkin())
-	{
-		return ::new FSkeletalMeshObjectCPUSkin(Desc, SkelMeshRenderData, Desc.FeatureLevel);
 	}
 
 	return ::new FSkeletalMeshObjectGPUSkin(Desc, SkelMeshRenderData,  Desc.FeatureLevel);

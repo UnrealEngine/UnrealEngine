@@ -588,6 +588,9 @@ private:
 	/** Information for thumbnail rendering */
 	UPROPERTY(VisibleAnywhere, Instanced, AdvancedDisplay, Category=StaticMesh)
 	TObjectPtr<UThumbnailInfo> ThumbnailInfo;
+
+	/** Render positions skinned by the last AdvanceGeometryCacheFrame. */
+	TArray<FVector3f> GeometryCachePositions;
 #endif
 };
 

@@ -20,6 +20,10 @@
 #include "Animation/AnimSequenceHelpers.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
+#include "RawIndexBuffer.h"
+#include "Animation/MorphTarget.h"
+#include "EngineUtils.h"
 
 #include "ClothingAsset.h"
 #include "ClothingSimulationInstance.h"  // UE_DEPRECATED(5.7, "Use GetClothingSimulationInstances instead.")
@@ -35,6 +39,7 @@ public:
 	FDebugSkelMeshSceneProxyNanite(const Nanite::FMaterialAudit& Materials, const UDebugSkelMeshComponent* InComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, FLinearColor InWireframeOverlayColor = FLinearColor::White);
 	virtual ~FDebugSkelMeshSceneProxyNanite()	= default;
 	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
+	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
 	SIZE_T GetTypeHash() const override;
 
 	SIZE_T GetAllocatedSize() const
@@ -47,6 +52,18 @@ public:
 		return sizeof(*this) + GetAllocatedSize();
 	}
 };
+
+namespace UE::DebugSkelMesh
+{
+	/** The component's materials with the debug ones its vertex overlay draws with, which used material verification otherwise rejects. */
+	static TArray<UMaterialInterface*> GetUsedMaterialsForVerification(const UDebugSkelMeshComponent& Component)
+	{
+		TArray<UMaterialInterface*> UsedMaterials;
+		const bool bGetDebugMaterials = true;
+		Component.GetUsedMaterials(UsedMaterials, bGetDebugMaterials);
+		return UsedMaterials;
+	}
+}
 
 //////////////////////////////////////////////////////////////////////////
 // UDebugSkelMeshComponent
@@ -764,31 +781,10 @@ void UDebugSkelMeshComponent::EnablePreview(bool bEnable, UAnimationAsset* Previ
 	}
 }
 
-bool UDebugSkelMeshComponent::ShouldCPUSkin() const
-{
-	return 	GetCPUSkinningEnabled() || bDrawBoneInfluences || bDrawNormals || bDrawTangents || bDrawBinormals || bDrawMorphTargetVerts;
-}
-
 bool UDebugSkelMeshComponent::ShouldNaniteSkin() const
 {
-	return !IsDisplayingNaniteFallback() && USkinnedMeshComponent::ShouldNaniteSkin();
-}
-
-void UDebugSkelMeshComponent::PostInitMeshObject(FSkeletalMeshObject* InMeshObject)
-{
-	Super::PostInitMeshObject( InMeshObject );
-
-	if (InMeshObject)
-	{
-		if(bDrawBoneInfluences)
-		{
-			InMeshObject->EnableOverlayRendering(true, &BonesOfInterest, nullptr);
-		}
-		else if (bDrawMorphTargetVerts)
-		{
-			InMeshObject->EnableOverlayRendering(true, nullptr, &ToRawPtrTArrayUnsafe(MorphTargetOfInterests));
-		}
-	}
+	// The vertex overlay replaces the mesh draw, which a Nanite proxy cannot skip.
+	return !IsDisplayingNaniteFallback() && !IsDrawingVertexOverlay() && USkinnedMeshComponent::ShouldNaniteSkin();
 }
 
 void UDebugSkelMeshComponent::OnMirrorDataTableChanged()
@@ -837,35 +833,109 @@ void UDebugSkelMeshComponent::SetShowBoneWeight(bool bNewShowBoneWeight)
 		SetShowMorphTargetVerts(false);
 	}
 
-	// if turning on this mode
-	EnableOverlayMaterial(bNewShowBoneWeight);
-
 	bDrawBoneInfluences = bNewShowBoneWeight;
+	MarkRenderStateDirty();
 }
 
-void UDebugSkelMeshComponent::EnableOverlayMaterial(bool bEnable)
+void UDebugSkelMeshComponent::FillVertexDebugData(FDebugSkelMeshDynamicData& DynamicData) const
 {
-	if (bEnable)
+	const bool bDrawVertexOverlay = IsDrawingVertexOverlay();
+	if (!bDrawVertexOverlay && !bDrawNormals && !bDrawTangents && !bDrawBinormals)
 	{
-		SkelMaterials.Empty();
-		int32 NumMaterials = GetNumMaterials();
-		for (int32 i = 0; i < NumMaterials; i++)
+		return;
+	}
+
+	GetCPUSkinnedCachedFinalVertices(DynamicData.SkinnedVertices);
+	if (DynamicData.SkinnedVertices.IsEmpty())
+	{
+		return;
+	}
+
+	const int32 LODIndex = GetRenderLODIndex();
+	DynamicData.SkinnedLODIndex = LODIndex;
+
+	if (!bDrawVertexOverlay)
+	{
+		return;
+	}
+
+	FSkeletalMeshLODRenderData& LODData = GetSkeletalMeshRenderData()->LODRenderData[LODIndex];
+
+	// Same section to material mapping as the scene proxies' section materials and hidden material filter.
+	DynamicData.HiddenSections.Init(false, LODData.RenderSections.Num());
+	DynamicData.ShadowCastingSections.Init(CastShadow, LODData.RenderSections.Num());
+	DynamicData.OutlinedSections.Init(true, LODData.RenderSections.Num());
+	const FSkeletalMeshLODInfo* AssetLODInfo = GetSkinnedAsset()->GetLODInfo(LODIndex);
+	if (AssetLODInfo && LODInfo.IsValidIndex(LODIndex))
+	{
+		const TArray<bool>& HiddenMaterials = LODInfo[LODIndex].HiddenMaterials;
+		const int32 MaterialPreview = GetMaterialPreview();
+		const int32 SectionPreview = GetSectionPreview();
+		for (int32 SectionIndex = 0; SectionIndex < LODData.RenderSections.Num(); ++SectionIndex)
 		{
-			// Back up old material
-			SkelMaterials.Add(GetMaterial(i));
-			// Set special bone weight material
-			SetMaterial(i, GEngine->BoneWeightMaterial);
+			int32 MaterialIndex = LODData.RenderSections[SectionIndex].MaterialIndex;
+			if (AssetLODInfo->LODMaterialMap.IsValidIndex(SectionIndex) && GetSkinnedAsset()->IsValidMaterialIndex(AssetLODInfo->LODMaterialMap[SectionIndex]))
+			{
+				MaterialIndex = AssetLODInfo->LODMaterialMap[SectionIndex];
+			}
+
+			const bool bExcludedByPreview = MaterialPreview != INDEX_NONE
+				? MaterialIndex != MaterialPreview
+				: SectionPreview >= 0 && SectionPreview != SectionIndex;
+			DynamicData.HiddenSections[SectionIndex] = bExcludedByPreview || (HiddenMaterials.IsValidIndex(MaterialIndex) && HiddenMaterials[MaterialIndex]);
+			DynamicData.ShadowCastingSections[SectionIndex] = CastShadow && (!GetSkinnedAsset()->IsValidMaterialIndex(MaterialIndex) || LODData.RenderSections[SectionIndex].bCastShadow);
+
+			const bool bSectionSelected = GetSelectedEditorMaterial() != INDEX_NONE ? GetSelectedEditorMaterial() == MaterialIndex : GetSelectedEditorSection() == SectionIndex;
+			DynamicData.OutlinedSections[SectionIndex] = !bCanHighlightSelectedSections || bSectionSelected;
 		}
 	}
-	// if turning it off
+
+	TArray<float>& OverlayWeights = DynamicData.OverlayWeights;
+	OverlayWeights.SetNumZeroed(DynamicData.SkinnedVertices.Num());
+
+	if (bDrawMorphTargetVerts)
+	{
+		for (const UMorphTarget* MorphTarget : MorphTargetOfInterests)
+		{
+			if (MorphTarget == nullptr)
+			{
+				continue;
+			}
+
+			for (FMorphTargetDeltaIterator DeltaIt = MorphTarget->GetDeltaIteratorForLOD(LODIndex); !DeltaIt.AtEnd(); ++DeltaIt)
+			{
+				OverlayWeights[DeltaIt->SourceIdx] += 1.0f;
+			}
+		}
+	}
 	else
 	{
-		int32 NumMaterials = GetNumMaterials();
-		check(NumMaterials == SkelMaterials.Num());
-		for (int32 i = 0; i < NumMaterials; i++)
+		const FSkelMeshComponentLODInfo* CompLODInfo = LODInfo.IsValidIndex(LODIndex) ? &LODInfo[LODIndex] : nullptr;
+		const FSkinWeightVertexBuffer& SkinWeights = *FSkeletalMeshObject::GetSkinWeightVertexBuffer(LODData, CompLODInfo);
+		const uint32 MaxBoneInfluences = SkinWeights.GetMaxBoneInfluences();
+		TBitArray<> IsBoneOfInterest(false, GetSkinnedAsset()->GetRefSkeleton().GetNum());
+		for (const int32 BoneIndex : BonesOfInterest)
 		{
-			// restore original material
-			SetMaterial(i, SkelMaterials[i]);
+			if (IsBoneOfInterest.IsValidIndex(BoneIndex))
+			{
+				IsBoneOfInterest[BoneIndex] = true;
+			}
+		}
+
+		for (const FSkelMeshRenderSection& Section : LODData.RenderSections)
+		{
+			for (int32 SectionVertexIndex = 0; SectionVertexIndex < Section.GetNumVertices(); ++SectionVertexIndex)
+			{
+				const int32 VertexIndex = Section.GetVertexBufferIndex() + SectionVertexIndex;
+				const FSkinWeightInfo VertexWeights = SkinWeights.GetVertexSkinWeights(VertexIndex);
+				for (uint32 InfluenceIndex = 0; InfluenceIndex < MaxBoneInfluences; ++InfluenceIndex)
+				{
+					if (IsBoneOfInterest[Section.BoneMap[VertexWeights.InfluenceBones[InfluenceIndex]]])
+					{
+						OverlayWeights[VertexIndex] += VertexWeights.InfluenceWeights[InfluenceIndex] / 65535.0f;
+					}
+				}
+			}
 		}
 	}
 }
@@ -896,6 +966,7 @@ void UDebugSkelMeshComponent::SendRenderDynamicData_Concurrent()
 	if (SceneProxy)
 	{
 		FDebugSkelMeshDynamicData* NewDynamicData = new FDebugSkelMeshDynamicData(this);
+		FillVertexDebugData(*NewDynamicData);
 		
 		const bool bNaniteProxy = MeshObject && MeshObject->IsNaniteMesh();
 		FDebugSkelMeshSceneProxyCommon* TargetProxy;
@@ -935,10 +1006,8 @@ void UDebugSkelMeshComponent::SetShowMorphTargetVerts(bool bNewShowMorphTargetVe
 		SetShowBoneWeight(false);
 	}
 
-	// if turning on this mode
-	EnableOverlayMaterial(bNewShowMorphTargetVerts);
-
 	bDrawMorphTargetVerts = bNewShowMorphTargetVerts;
+	MarkRenderStateDirty();
 }
 
 void UDebugSkelMeshComponent::GenSpaceBases(TArray<FTransform>& OutSpaceBases)
@@ -1324,6 +1393,7 @@ void UDebugSkelMeshComponent::GetUsedMaterials(TArray<UMaterialInterface *>& Out
 		OutMaterials.Add(GEngine->ClothPaintMaterialWireframeInstance);
 		OutMaterials.Add(GEngine->ClothPaintOpaqueMaterialInstance);
 		OutMaterials.Add(GEngine->ClothPaintOpaqueMaterialWireframeInstance);
+		OutMaterials.Add(GEngine->BoneWeightMaterial);
 	}
 }
 
@@ -1384,8 +1454,138 @@ bool UDebugSkelMeshComponent::IsReferencePoseShown() const
 /***************************************************
  * FDebugSkelMeshSceneProxyCommon
  ***************************************************/
-FDebugSkelMeshSceneProxyCommon::FDebugSkelMeshSceneProxyCommon(const UDebugSkelMeshComponent& InComponent)
-	: bDrawsClothPaintPreview(InComponent.bShowClothData && InComponent.SelectedClothingGuidForPainting.IsValid())
+static void DrawVertexTangentBasis(const FDebugSkelMeshDynamicData& InDynamicData, const FMatrix& LocalToWorld, FPrimitiveDrawInterface* PDI)
+{
+	const FMatrix LocalToWorldInverseTranspose = LocalToWorld.InverseFast().GetTransposed();
+	const float Length = 1.0f;
+
+	for (const FFinalSkinVertex& Vertex : InDynamicData.SkinnedVertices)
+	{
+		const FVector WorldPosition = LocalToWorld.TransformPosition(FVector(Vertex.Position));
+
+		const FVector Normal = Vertex.TangentZ.ToFVector();
+		const FVector Tangent = Vertex.TangentX.ToFVector();
+		const FVector Binormal = Normal ^ Tangent;
+
+		if (InDynamicData.bDrawNormals)
+		{
+			PDI->DrawLine(WorldPosition, WorldPosition + LocalToWorldInverseTranspose.TransformVector(Normal).GetSafeNormal() * Length, FLinearColor(0.0f, 1.0f, 0.0f), SDPG_World);
+		}
+
+		if (InDynamicData.bDrawTangents)
+		{
+			PDI->DrawLine(WorldPosition, WorldPosition + LocalToWorldInverseTranspose.TransformVector(Tangent).GetSafeNormal() * Length, FLinearColor(1.0f, 0.0f, 0.0f), SDPG_World);
+		}
+
+		if (InDynamicData.bDrawBinormals)
+		{
+			PDI->DrawLine(WorldPosition, WorldPosition + LocalToWorldInverseTranspose.TransformVector(Binormal).GetSafeNormal() * Length, FLinearColor(0.0f, 0.0f, 1.0f), SDPG_World);
+		}
+	}
+}
+
+static void DrawVertexOverlay(
+	const FDebugSkelMeshDynamicData& InDynamicData,
+	const FSkeletalMeshRenderData& RenderData,
+	TConstArrayView<FHitProxyId> SectionHitProxyIds,
+	const FMatrix& LocalToWorld,
+	const TArray<const FSceneView*>& Views,
+	uint32 VisibilityMap,
+	FMeshElementCollector& Collector)
+{
+	if (Views.IsEmpty() || !RenderData.LODRenderData.IsValidIndex(InDynamicData.SkinnedLODIndex) || GEngine->BoneWeightMaterial == nullptr)
+	{
+		return;
+	}
+
+	const FSkeletalMeshLODRenderData& LODData = RenderData.LODRenderData[InDynamicData.SkinnedLODIndex];
+	const FRawStaticIndexBuffer16or32Interface* IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
+	if (IndexBuffer == nullptr || InDynamicData.SkinnedVertices.Num() != static_cast<int32>(LODData.GetNumVertices()))
+	{
+		return;
+	}
+
+	// The overlay material reads the weight from the first texture coordinate.
+	FDynamicMeshBuilder MeshBuilder(Views[0]->GetFeatureLevel());
+	MeshBuilder.ReserveVertices(InDynamicData.SkinnedVertices.Num());
+	for (int32 VertexIndex = 0; VertexIndex < InDynamicData.SkinnedVertices.Num(); ++VertexIndex)
+	{
+		const FFinalSkinVertex& SkinnedVertex = InDynamicData.SkinnedVertices[VertexIndex];
+		const float Weight = InDynamicData.OverlayWeights[VertexIndex];
+
+		FDynamicMeshVertex Vertex(SkinnedVertex.Position, FVector2f(Weight, Weight), FColor::White);
+		Vertex.TangentX = SkinnedVertex.TangentX;
+		Vertex.TangentZ = SkinnedVertex.TangentZ;
+		MeshBuilder.AddVertex(Vertex);
+	}
+
+	// One draw per section so each hit-tests as its section, like the section draws the overlay replaces.
+	struct FSectionDraw
+	{
+		int32 SectionIndex;
+		uint32 FirstIndex;
+		uint32 NumTriangles;
+		bool bCastShadow;
+		bool bUseSelectionOutline;
+	};
+	TArray<FSectionDraw, TInlineAllocator<8>> SectionDraws;
+	SectionDraws.Reserve(LODData.RenderSections.Num());
+	uint32 NumTriangles = 0;
+	for (int32 SectionIndex = 0; SectionIndex < LODData.RenderSections.Num(); ++SectionIndex)
+	{
+		const FSkelMeshRenderSection& Section = LODData.RenderSections[SectionIndex];
+		const bool bIsSectionHidden = InDynamicData.HiddenSections.IsValidIndex(SectionIndex) && InDynamicData.HiddenSections[SectionIndex];
+		if (!Section.IsValid() || bIsSectionHidden || Section.NumTriangles == 0)
+		{
+			continue;
+		}
+
+		for (uint32 TriangleIndex = 0; TriangleIndex < Section.NumTriangles; ++TriangleIndex)
+		{
+			const uint32 FirstIndex = Section.BaseIndex + TriangleIndex * 3;
+			MeshBuilder.AddTriangle(static_cast<int32>(IndexBuffer->Get(FirstIndex)), static_cast<int32>(IndexBuffer->Get(FirstIndex + 1)), static_cast<int32>(IndexBuffer->Get(FirstIndex + 2)));
+		}
+
+		SectionDraws.Add({ .SectionIndex = SectionIndex, .FirstIndex = NumTriangles * 3, .NumTriangles = Section.NumTriangles,
+			.bCastShadow = InDynamicData.ShadowCastingSections[SectionIndex], .bUseSelectionOutline = InDynamicData.OutlinedSections[SectionIndex] });
+		NumTriangles += Section.NumTriangles;
+	}
+
+	if (NumTriangles == 0)
+	{
+		return;
+	}
+
+	const FMaterialRenderProxy* MaterialProxy = GEngine->BoneWeightMaterial->GetRenderProxy();
+	FDynamicMeshBuilderSettings Settings;
+	Settings.bReceivesDecals = false;
+	Settings.bCanApplyViewModeOverrides = true;
+
+	FDynamicMeshDrawOffset DrawOffset;
+	DrawOffset.MaxVertexIndex = static_cast<uint32>(InDynamicData.SkinnedVertices.Num() - 1);
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		if (!(VisibilityMap & (1 << ViewIndex)))
+		{
+			continue;
+		}
+
+		for (const FSectionDraw& SectionDraw : SectionDraws)
+		{
+			const FHitProxyId HitProxyId = SectionHitProxyIds.IsValidIndex(SectionDraw.SectionIndex) ? SectionHitProxyIds[SectionDraw.SectionIndex] : FHitProxyId();
+			DrawOffset.FirstIndex = SectionDraw.FirstIndex;
+			DrawOffset.NumPrimitives = SectionDraw.NumTriangles;
+			Settings.CastShadow = SectionDraw.bCastShadow;
+			Settings.bUseSelectionOutline = SectionDraw.bUseSelectionOutline;
+			MeshBuilder.GetMesh(LocalToWorld, MaterialProxy, SDPG_World, Settings, &DrawOffset, ViewIndex, Collector, HitProxyId);
+		}
+	}
+}
+
+FDebugSkelMeshSceneProxyCommon::FDebugSkelMeshSceneProxyCommon(const UDebugSkelMeshComponent& Component, const FSkeletalMeshRenderData& InRenderData)
+	: DebugRenderData(InRenderData)
+	, bDrawsDynamicDebugViews(Component.bDrawBoneInfluences || Component.bDrawMorphTargetVerts || Component.bDrawNormals || Component.bDrawTangents || Component.bDrawBinormals
+		|| (Component.bShowClothData && Component.SelectedClothingGuidForPainting.IsValid()))
 {
 }
 
@@ -1394,23 +1594,62 @@ FDebugSkelMeshSceneProxyCommon::~FDebugSkelMeshSceneProxyCommon()
 	delete DynamicData;
 }
 
+void FDebugSkelMeshSceneProxyCommon::AddOverlayHitProxy(UPrimitiveComponent& Component, TArray<TRefCountPtr<HHitProxy>>& OutHitProxies)
+{
+	AActor* OwnerActor = Component.GetOwner();
+	if (!OwnerActor)
+	{
+		return;
+	}
+
+	const USkinnedAsset* SkinnedAsset = CastChecked<USkinnedMeshComponent>(&Component)->GetSkinnedAsset();
+	OverlaySectionHitProxyIds.SetNum(DebugRenderData.LODRenderData.Num());
+	for (int32 LODIndex = 0; LODIndex < DebugRenderData.LODRenderData.Num(); ++LODIndex)
+	{
+		const TArray<FSkelMeshRenderSection>& Sections = DebugRenderData.LODRenderData[LODIndex].RenderSections;
+		const FSkeletalMeshLODInfo* AssetLODInfo = SkinnedAsset ? SkinnedAsset->GetLODInfo(LODIndex) : nullptr;
+		TArray<FHitProxyId>& SectionIds = OverlaySectionHitProxyIds[LODIndex];
+		SectionIds.Reset(Sections.Num());
+		for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); ++SectionIndex)
+		{
+			// The slot the section renders with, after the LOD material map, as in the section hit proxies.
+			int32 MaterialIndex = Sections[SectionIndex].MaterialIndex;
+			if (AssetLODInfo && AssetLODInfo->LODMaterialMap.IsValidIndex(SectionIndex) && SkinnedAsset->IsValidMaterialIndex(AssetLODInfo->LODMaterialMap[SectionIndex]))
+			{
+				MaterialIndex = AssetLODInfo->LODMaterialMap[SectionIndex];
+			}
+
+			HHitProxy* SectionHitProxy = new HActor(OwnerActor, &Component, Component.HitProxyPriority, SectionIndex, MaterialIndex);
+			SectionIds.Add(SectionHitProxy->Id);
+			OutHitProxies.Add(SectionHitProxy);
+		}
+	}
+}
+
 void FDebugSkelMeshSceneProxyCommon::GetDynamicMeshElements(
 	const FPrimitiveSceneProxy* SceneProxy,
-	const FSkeletalMeshObject* MeshObject,
 	const TArray<const FSceneView*>& Views,
 	const FSceneViewFamily& ViewFamily,
 	uint32 VisibilityMap,
 	FMeshElementCollector& Collector) const
 {
-	if (MeshObject && DynamicData && (DynamicData->bDrawNormals || DynamicData->bDrawTangents || DynamicData->bDrawBinormals))
+	const FMatrix& LocalToWorld = SceneProxy->GetLocalToWorld();
+
+	if (DynamicData && (DynamicData->bDrawNormals || DynamicData->bDrawTangents || DynamicData->bDrawBinormals))
 	{
 		for(int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
 			if(VisibilityMap & (1 << ViewIndex))
 			{
-				MeshObject->DrawVertexElements(Collector.GetPDI(ViewIndex), SceneProxy->GetLocalToWorld(), DynamicData->bDrawNormals, DynamicData->bDrawTangents, DynamicData->bDrawBinormals);
+				DrawVertexTangentBasis(*DynamicData, LocalToWorld, Collector.GetPDI(ViewIndex));
 			}
 		}
+	}
+
+	if (DynamicData && DynamicData->bDrawMesh && DynamicData->OverlayWeights.Num() > 0)
+	{
+		const TConstArrayView<FHitProxyId> SectionHitProxyIds = OverlaySectionHitProxyIds.IsValidIndex(DynamicData->SkinnedLODIndex) ? TConstArrayView<FHitProxyId>(OverlaySectionHitProxyIds[DynamicData->SkinnedLODIndex]) : TConstArrayView<FHitProxyId>();
+		DrawVertexOverlay(*DynamicData, DebugRenderData, SectionHitProxyIds, LocalToWorld, Views, VisibilityMap, Collector);
 	}
 
 	if(DynamicData && DynamicData->ClothingSimDataIndexWhenPainting != INDEX_NONE && DynamicData->bDrawClothPaintPreview)
@@ -1493,7 +1732,7 @@ void FDebugSkelMeshSceneProxyCommon::GetDynamicMeshElements(
  ***************************************************/
 FDebugSkelMeshSceneProxy::FDebugSkelMeshSceneProxy(const UDebugSkelMeshComponent* InComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, FLinearColor InWireframeOverlayColor)
 	: FSkeletalMeshSceneProxy(InComponent, InSkelMeshRenderData)
-	, FDebugSkelMeshSceneProxyCommon(*InComponent)
+	, FDebugSkelMeshSceneProxyCommon(*InComponent, *InSkelMeshRenderData)
 {
 	SetWireframeColor(InWireframeOverlayColor);
 
@@ -1501,12 +1740,19 @@ FDebugSkelMeshSceneProxy::FDebugSkelMeshSceneProxy(const UDebugSkelMeshComponent
 	{
 		MaterialRelevance |= GEngine->ClothPaintMaterial->GetRelevance_Concurrent(GetScene().GetShaderPlatform());
 	}
+
+	if (GEngine->BoneWeightMaterial)
+	{
+		MaterialRelevance |= GEngine->BoneWeightMaterial->GetRelevance_Concurrent(GetScene().GetShaderPlatform());
+	}
+
+	SetUsedMaterialForVerification(UE::DebugSkelMesh::GetUsedMaterialsForVerification(*InComponent));
 }
 
 FPrimitiveViewRelevance FDebugSkelMeshSceneProxy::GetViewRelevance(const FSceneView* View) const
 {
 	FPrimitiveViewRelevance Result = FSkeletalMeshSceneProxy::GetViewRelevance(View);
-	if (bDrawsClothPaintPreview)
+	if (bDrawsDynamicDebugViews)
 	{
 		Result.bDynamicRelevance = true;
 		Result.bStaticRelevance = false;
@@ -1521,13 +1767,24 @@ SIZE_T FDebugSkelMeshSceneProxy::GetTypeHash() const
 	return reinterpret_cast<size_t>(&UniquePointer);
 }
 
+HHitProxy* FDebugSkelMeshSceneProxy::CreateHitProxies(UPrimitiveComponent* Component, TArray<TRefCountPtr<HHitProxy>>& OutHitProxies)
+{
+	HHitProxy* DefaultHitProxy = FSkeletalMeshSceneProxy::CreateHitProxies(Component, OutHitProxies);
+	AddOverlayHitProxy(*Component, OutHitProxies);
+	return DefaultHitProxy;
+}
+
 void FDebugSkelMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const
 {
 	if (!DynamicData || DynamicData->bDrawMesh)
 	{
-		GetMeshElementsConditionallySelectable(Views, ViewFamily, IsSelectable(), VisibilityMap, Collector);
+		// The vertex overlay is drawn in place of the mesh sections.
+		const bool bDrawsVertexOverlay = DynamicData && !DynamicData->OverlayWeights.IsEmpty();
+		const EMeshElements Elements = bDrawsVertexOverlay ? EMeshElements::DebugOnly : EMeshElements::SectionsAndDebug;
+		GetMeshElementsConditionallySelectable(Views, ViewFamily, IsSelectable(), VisibilityMap, Collector, Elements);
 	}
-	FDebugSkelMeshSceneProxyCommon::GetDynamicMeshElements(this, GetMeshObject(), Views, ViewFamily, VisibilityMap, Collector);
+
+	FDebugSkelMeshSceneProxyCommon::GetDynamicMeshElements(this, Views, ViewFamily, VisibilityMap, Collector);
 }
 
 /***************************************************
@@ -1535,9 +1792,17 @@ void FDebugSkelMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneV
  ***************************************************/
 FDebugSkelMeshSceneProxyNanite::FDebugSkelMeshSceneProxyNanite(const Nanite::FMaterialAudit& Materials, const UDebugSkelMeshComponent* InComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, FLinearColor InWireframeOverlayColor)
 	: Nanite::FSkinnedSceneProxy(Materials, InComponent, InSkelMeshRenderData)
-	, FDebugSkelMeshSceneProxyCommon(*InComponent)
+	, FDebugSkelMeshSceneProxyCommon(*InComponent, *InSkelMeshRenderData)
 {
 	SetWireframeColor(InWireframeOverlayColor);
+	SetUsedMaterialForVerification(UE::DebugSkelMesh::GetUsedMaterialsForVerification(*InComponent));
+}
+
+FPrimitiveViewRelevance FDebugSkelMeshSceneProxyNanite::GetViewRelevance(const FSceneView* View) const
+{
+	FPrimitiveViewRelevance Result = Nanite::FSkinnedSceneProxy::GetViewRelevance(View);
+	Result.bDynamicRelevance |= bDrawsDynamicDebugViews;
+	return Result;
 }
 
 SIZE_T FDebugSkelMeshSceneProxyNanite::GetTypeHash() const
@@ -1552,7 +1817,8 @@ void FDebugSkelMeshSceneProxyNanite::GetDynamicMeshElements(const TArray<const F
 	{
 		Nanite::FSkinnedSceneProxy::GetDynamicMeshElements(Views, ViewFamily, VisibilityMap, Collector);
 	}
-	FDebugSkelMeshSceneProxyCommon::GetDynamicMeshElements(this, GetMeshObject(), Views, ViewFamily, VisibilityMap, Collector);
+
+	FDebugSkelMeshSceneProxyCommon::GetDynamicMeshElements(this, Views, ViewFamily, VisibilityMap, Collector);
 }
 
 
