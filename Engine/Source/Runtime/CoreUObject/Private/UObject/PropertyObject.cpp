@@ -48,6 +48,8 @@ namespace UE::CoreUObject::Private
 
 					UE_LOGF(LogProperty, Log, "ConvertFromType is replacing softobjectpath %ls with lazyref %p", *SoftObjectPath.GetLongPackageFName().ToString(), Object);
 
+					// The request records this thread's cook load scope, as the synchronous loads below do.
+					FCookLoadScope CookLoadScope(CookLoadType);
 					SoftObjectPath.LoadAsync(
 						FLoadSoftObjectPathAsyncDelegate(),
 						FLoadAssetAsyncOptionalParams
