@@ -13,6 +13,7 @@
 #include "StaticMeshComponentLODInfo.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "StaticMeshAttributes.h"
+#include "StaticMeshOperations.h"
 #include "IMeshMergeUtilities.h"
 #include "MeshMergeModule.h"
 #include "Modules/ModuleManager.h"
@@ -95,6 +96,10 @@ FGLTFMeshData::FGLTFMeshData(const USkeletalMesh* SkeletalMesh, const USkeletalM
 #if WITH_EDITOR
 		PrimitiveData = { SkeletalMeshComponent };
 		MeshMergeUtilities.RetrieveMeshDescription(SkeletalMeshComponent, LODIndex, Description, true);
+
+		// Unlike for a static mesh component, the mesh description is retrieved in component space. Material baking expects it
+		// in world space when it is baked with the component's primitive data.
+		FStaticMeshOperations::ApplyTransform(Description, PrimitiveData.LocalToWorld);
 #endif
 	}
 	else

@@ -53,13 +53,15 @@ void FStaticMeshComponentAdapter::ApplySettings(int32 LODIndex, FMeshData& InOut
 		}
 	}
 
-	if (!StaticMeshComponent->GetCustomPrimitiveData().Data.IsEmpty())
+	if (!InOutMeshData.PrimitiveData.IsSet())
 	{
-		if (!InOutMeshData.PrimitiveData.IsSet())
-		{
-			InOutMeshData.PrimitiveData = FPrimitiveData();
-		}
-
+		// Pass the component's primitive data so Object Local Bounds, Object Position, etc. bake correctly.
+		// The mesh description baked with it comes from RetrieveRawMeshData with the component transform applied (world space),
+		// and the render item undoes LocalToWorld on the vertices, so Local Position resolves to mesh space.
+		InOutMeshData.PrimitiveData = FPrimitiveData(StaticMeshComponent);
+	}
+	else if (!StaticMeshComponent->GetCustomPrimitiveData().Data.IsEmpty())
+	{
 		InOutMeshData.PrimitiveData->CustomPrimitiveData = &StaticMeshComponent->GetCustomPrimitiveData();
 	}
 }

@@ -15,6 +15,58 @@
 
 #define SHOW_WIREFRAME_MESH 0
 
+namespace UE::MaterialBaking::Private
+{
+	/**
+	 * The baked mesh is rendered with its primitive's LocalToWorld, so that material expressions reading the primitive see its
+	 * real transform, while the vertices are laid out in UV space and the mesh description is given in world space.
+	 * These transforms cancel out what the vertex factory applies to the vertices.
+	 */
+	struct FWorldToLocalTransforms
+	{
+		explicit FWorldToLocalTransforms(const TOptional<FPrimitiveData>& PrimitiveData)
+		{
+			const FMatrix LocalToWorld = PrimitiveData.IsSet() ? PrimitiveData->LocalToWorld : FMatrix::Identity;
+			Position = LocalToWorld.Inverse();
+
+			// The vertex factory rotates the tangent basis by LocalToWorld without its scale. Undoing the scale as well would
+			// leave the basis vectors with the inverse scale as length, which the packed normals they are stored in cannot hold.
+			FMatrix LocalToWorldNoScale = LocalToWorld;
+			LocalToWorldNoScale.RemoveScaling();
+			TangentBasis = LocalToWorldNoScale.Inverse();
+
+			// The vertex factory flips the binormal of a mirrored primitive
+			BinormalSign = LocalToWorld.Determinant() < 0.0 ? -1.0f : 1.0f;
+
+			// The bake is rendered with the canvas projection, which keeps depths between 0 and 1. Going through the inverse of
+			// LocalToWorld and back does not return exactly the depth that went in: placed on the near plane, vertices can come
+			// back just behind it and have their triangles discarded. Half way through the depth range, that rounding is harmless.
+			RenderTargetDepth = PrimitiveData.IsSet() ? 0.5 : 0.0;
+		}
+
+		FVector3f TransformPosition(const FVector& WorldPosition) const
+		{
+			return FVector3f(FVector(Position.TransformPosition(WorldPosition)));
+		}
+
+		/** Returns the vertex position that the vertex factory brings to the given position of the bake's render target. */
+		FVector3f TransformRenderTargetPosition(double X, double Y) const
+		{
+			return TransformPosition(FVector(X, Y, RenderTargetDepth));
+		}
+
+		FVector3f TransformTangentBasisVector(const FVector3f& WorldVector) const
+		{
+			return FVector3f(FVector(TangentBasis.TransformVector(FVector(WorldVector))).GetSafeNormal());
+		}
+
+		FMatrix Position;
+		FMatrix TangentBasis;
+		float BinormalSign;
+		double RenderTargetDepth;
+	};
+}
+
 FMeshMaterialRenderItem::FMeshMaterialRenderItem(
 	const FIntPoint& InTextureSize,
 	const FMeshData* InMeshSettings,
@@ -176,9 +228,9 @@ void FMeshMaterialRenderItem::QueueMaterial(FCanvasRenderContext& RenderContext,
 
 void FMeshMaterialRenderItem::PopulateWithQuadData()
 {
-	// Pre-transform all vertices with the inverse of LocalToWorld to negate its effect during material baking 
-	const FMatrix44f WorldToLocal = MeshSettings->PrimitiveData.IsSet() ? FMatrix44f(MeshSettings->PrimitiveData->LocalToWorld.Inverse()) : FMatrix44f::Identity;
-	
+	// Pre-transform all vertices with the inverse of LocalToWorld to negate its effect during material baking
+	const UE::MaterialBaking::Private::FWorldToLocalTransforms WorldToLocal(MeshSettings->PrimitiveData);
+
 	Vertices.Empty(4);
 	Indices.Empty(6);
 
@@ -195,10 +247,10 @@ void FMeshMaterialRenderItem::PopulateWithQuadData()
 		FDynamicMeshVertex* Vert = new(Vertices)FDynamicMeshVertex();
 		const int32 X = VertIndex & 1;
 		const int32 Y = (VertIndex >> 1) & 1;
-		Vert->Position = WorldToLocal.TransformPosition(FVector3f(ScaleX * X, ScaleY * Y, 0));
-		FVector3f TangentX = WorldToLocal.TransformVector(FVector3f(1, 0, 0));
-		FVector3f TangentZ = WorldToLocal.TransformVector(FVector3f(0, 1, 0));
-		FVector3f TangentY = WorldToLocal.TransformVector(FVector3f(0, 0, 1));
+		Vert->Position = WorldToLocal.TransformRenderTargetPosition(ScaleX * X, ScaleY * Y);
+		FVector3f TangentX = WorldToLocal.TransformTangentBasisVector(FVector3f(1, 0, 0));
+		FVector3f TangentZ = WorldToLocal.TransformTangentBasisVector(FVector3f(0, 1, 0));
+		FVector3f TangentY = WorldToLocal.TransformTangentBasisVector(FVector3f(0, 0, 1));
 		Vert->SetTangents(TangentX, TangentZ, TangentY);
 		FMemory::Memzero(&Vert->TextureCoordinate, sizeof(Vert->TextureCoordinate));
 		for (int32 TexcoordIndex = 0; TexcoordIndex < MAX_STATIC_TEXCOORDS; TexcoordIndex++)
@@ -215,8 +267,8 @@ void FMeshMaterialRenderItem::PopulateWithQuadData()
 
 void FMeshMaterialRenderItem::PopulateWithMeshData()
 {
-	// Pre-transform all vertices with the inverse of LocalToWorld to negate its effect during material baking 
-	const FMatrix44f WorldToLocal = MeshSettings->PrimitiveData.IsSet() ? FMatrix44f(MeshSettings->PrimitiveData->LocalToWorld.Inverse()) : FMatrix44f::Identity;
+	// Pre-transform all vertices with the inverse of LocalToWorld to negate its effect during material baking
+	const UE::MaterialBaking::Private::FWorldToLocalTransforms WorldToLocal(MeshSettings->PrimitiveData);
 
 	const FMeshDescription* RawMesh = MeshSettings->MeshDescription;
 
@@ -278,16 +330,16 @@ void FMeshMaterialRenderItem::PopulateWithMeshData()
 				{
 					// compute vertex position from original UV
 					const FVector2D& UV = FVector2D(VertexInstanceUVs.Get(SrcVertexInstanceID, MeshSettings->TextureCoordinateIndex));
-					Vert->Position = WorldToLocal.TransformPosition(FVector3f(OffsetX + UV.X * ScaleX, OffsetY + UV.Y * ScaleY, 0));
+					Vert->Position = WorldToLocal.TransformRenderTargetPosition(OffsetX + UV.X * ScaleX, OffsetY + UV.Y * ScaleY);
 				}
 				else
 				{
 					const FVector2D& UV = MeshSettings->CustomTextureCoordinates[SrcVertIndex];
-					Vert->Position = WorldToLocal.TransformPosition(FVector3f(OffsetX + UV.X * ScaleX, OffsetY + UV.Y * ScaleY, 0));
+					Vert->Position = WorldToLocal.TransformRenderTargetPosition(OffsetX + UV.X * ScaleX, OffsetY + UV.Y * ScaleY);
 				}
-				FVector3f TangentX = WorldToLocal.TransformVector(VertexInstanceTangents[SrcVertexInstanceID]);
-				FVector3f TangentZ = WorldToLocal.TransformVector(VertexInstanceNormals[SrcVertexInstanceID]);
-				FVector3f TangentY = FVector3f::CrossProduct(TangentZ, TangentX).GetSafeNormal() * VertexInstanceBinormalSigns[SrcVertexInstanceID];
+				FVector3f TangentX = WorldToLocal.TransformTangentBasisVector(VertexInstanceTangents[SrcVertexInstanceID]);
+				FVector3f TangentZ = WorldToLocal.TransformTangentBasisVector(VertexInstanceNormals[SrcVertexInstanceID]);
+				FVector3f TangentY = FVector3f::CrossProduct(TangentZ, TangentX).GetSafeNormal() * VertexInstanceBinormalSigns[SrcVertexInstanceID] * WorldToLocal.BinormalSign;
 				Vert->SetTangents(TangentX, TangentY, TangentZ);
 				for (int32 TexcoordIndex = 0; TexcoordIndex < NumTexcoords; TexcoordIndex++)
 				{
@@ -301,10 +353,13 @@ void FMeshMaterialRenderItem::PopulateWithMeshData()
 						Vert->TextureCoordinate[TexcoordIndex] = Vert->TextureCoordinate[FMath::Max(NumTexcoords - 1, 0)];
 					}
 				}
-				// Store original vertex positions in texture coordinate data
-				Vert->TextureCoordinate[6].X = VertexPositions[SrcVertexID].X;
-				Vert->TextureCoordinate[6].Y = VertexPositions[SrcVertexID].Y;
-				Vert->TextureCoordinate[7].X = VertexPositions[SrcVertexID].Z;
+				// Store original vertex positions in texture coordinate data, in local space (the mesh description is in
+				// world space, like the tangents above). FExportMaterialCompiler reads them directly for Local Position and
+				// transforms them by LocalToWorld for World Position.
+				const FVector3f LocalVertexPosition = WorldToLocal.TransformPosition(FVector(VertexPositions[SrcVertexID]));
+				Vert->TextureCoordinate[6].X = LocalVertexPosition.X;
+				Vert->TextureCoordinate[6].Y = LocalVertexPosition.Y;
+				Vert->TextureCoordinate[7].X = LocalVertexPosition.Z;
 				Vert->TextureCoordinate[7].Y = 0.0f;
 
 				Vert->Color = FLinearColor(VertexInstanceColors[SrcVertexInstanceID]).ToFColor(true);

@@ -153,10 +153,24 @@ struct FExportMaterialCompiler : public FProxyMaterialCompiler
 		return Compiler->VertexNormal();
 	}
 
+	virtual int32 LocalPosition(EPositionIncludedOffsets IncludedOffsets, ELocalPositionOrigin OriginType) override
+	{
+#if WITH_EDITOR
+		// The bake rasterizes the mesh in UV space, so the interpolated vertex position is not the mesh position.
+		// FMeshMaterialRenderItem stores the real local-space vertex positions in texcoords 6/7, so read those instead.
+		// The bake renders a single primitive without instances or skinning, so every origin resolves to the primitive's
+		// space. For an instanced component whose instances were merged into the baked mesh, that is the space of the
+		// component and not of each instance.
+		return Compiler->MaterialBakingWorldPosition();
+#else
+		return Compiler->LocalPosition(IncludedOffsets, OriginType);
+#endif
+	}
+
 #if WITH_EDITOR
 	virtual int32 MaterialBakingWorldPosition() override
 	{
-		// Depending on how the mesh data was retrieved, baking position may only be in local-space
+		// FMeshMaterialRenderItem stores the baking position in the primitive's local space
 		const int32 BakingPosition = Compiler->MaterialBakingWorldPosition();
 		return Compiler->TransformPosition(MCB_Local, MCB_World, BakingPosition);
 	}
@@ -259,7 +273,7 @@ public:
 		}
 
 		Usage = ResourceId.Usage;
-		ResourceId.BaseMaterialId = Material->StateId;
+		ResourceId.BaseMaterialId = GetMaterialId();
 
 		SetAllowPixelDepthOffset(bAllowPixelDepthOffset);
 		
@@ -548,9 +562,16 @@ public:
 	virtual FGuid GetMaterialId() const override
 	{
 		// Reuse the base material's Id
-		// Normally this would cause a bug as the shader map would try to be shared by both, 
+		// Normally this would cause a bug as the shader map would try to be shared by both,
 		// But FExportMaterialProxy::GetShaderMapUsage() allows this to work
-		return Material->StateId;
+		// The Id is combined with the export compiler version so changes to FExportMaterialCompiler invalidate cached shader maps.
+		return FGuid::Combine(Material->StateId, GetExportCompilerVersion());
+	}
+
+	/** Change this when FExportMaterialCompiler's generated code changes, so cached export shader maps are not reused. */
+	static FGuid GetExportCompilerVersion()
+	{
+		return FGuid(0xFE3AB78E, 0x37A247DF, 0x9555B20B, 0x707B97F3);
 	}
 
 	friend FArchive& operator<< (FArchive& Ar, FExportMaterialProxy& V)

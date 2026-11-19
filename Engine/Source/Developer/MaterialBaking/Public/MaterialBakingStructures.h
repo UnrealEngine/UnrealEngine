@@ -167,7 +167,7 @@ struct FPrimitiveData
 		}
 	}
 
-	/** The mesh component's local-to-world transform */
+	/** The mesh component's local-to-world transform. A mesh description baked with this primitive data is expected to have it applied already. */
 	FMatrix LocalToWorld;
 	/** The actor's location in world-space */
 	FVector ActorPosition;
@@ -183,7 +183,10 @@ struct FPrimitiveData
 
 struct FMeshData
 {
-	/** Ptr to raw mesh data to use for baking out the material data, if nullptr a standard quad is used */
+	/**
+	 * Ptr to raw mesh data to use for baking out the material data, if nullptr a standard quad is used.
+	 * When PrimitiveData is set, the mesh is expected in world space, that is with PrimitiveData's LocalToWorld applied.
+	 */
 	const FMeshDescription* MeshDescription = nullptr;
 
 	/** Ptr to original static mesh this mesh data came from */
