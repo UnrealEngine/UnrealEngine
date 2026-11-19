@@ -135,14 +135,14 @@ int32 USoundNodeRandom::ChooseNodeIndex(FActiveSound& ActiveSound)
 #endif //WITH_EDITOR
 
 
-	// only calculate the weights that have not been used and use that set for the random choice
+	// HasBeenUsed is transient and can be shorter than Weights; treat missing entries as unused.
 	for (int32 i = 0; i < Weights.Num(); ++i)
 	{
 #if WITH_EDITOR
 		if (!bIsPIESound || !PIEHiddenNodes.Contains(i))
 #endif //WITH_EDITOR
 		{
-			if (!bRandomizeWithoutReplacement || !HasBeenUsed[i])
+			if (!bRandomizeWithoutReplacement || !HasBeenUsed.IsValidIndex(i) || !HasBeenUsed[i])
 			{
 				WeightSum += Weights[i];
 			}
@@ -157,7 +157,8 @@ int32 USoundNodeRandom::ChooseNodeIndex(FActiveSound& ActiveSound)
 		if (!bIsPIESound || !PIEHiddenNodes.Contains(i))
 #endif //WITH_EDITOR
 		{
-			if (bRandomizeWithoutReplacement && HasBeenUsed[i])
+			const bool bHasUsedFlag = HasBeenUsed.IsValidIndex(i);
+			if (bRandomizeWithoutReplacement && bHasUsedFlag && HasBeenUsed[i])
 			{
 				continue;
 			}
@@ -165,8 +166,11 @@ int32 USoundNodeRandom::ChooseNodeIndex(FActiveSound& ActiveSound)
 			if (Choice < WeightSum)
 			{
 				NodeIndex = i;
-				HasBeenUsed[i] = true;
-				NumRandomUsed++;
+				if (bHasUsedFlag)
+				{
+					HasBeenUsed[i] = true;
+					NumRandomUsed++;
+				}
 				break;
 			}
 		}
