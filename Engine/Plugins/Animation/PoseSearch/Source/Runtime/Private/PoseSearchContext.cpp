@@ -1180,6 +1180,21 @@ FTransform FSearchContext::GetWorldBoneTransformAtTime(float SampleTime, const F
 		return *CachedTransform;
 	}
 
+#if !NO_LOGGING
+	if (SampleTime > 0.f)
+	{
+		// Only the trajectory can place a sample in the future: without one the query is built against an identity
+		// trajectory and the search quietly degrades. Reported once per role per search rather than per sample.
+		const int32 RoleIndex = RoleToIndex[SampleRole];
+		const uint32 RoleBit = RoleIndex < 32 ? 1u << RoleIndex : 0u;
+		if ((MissingTrajectoryWarnedRoles & RoleBit) == 0 && GetPoseHistory(SampleRole)->GetTrajectory().Samples.IsEmpty())
+		{
+			MissingTrajectoryWarnedRoles |= RoleBit;
+			UE_LOGF(LogPoseSearch, Warning, "FSearchContext::GetWorldBoneTransformAtTime - Schema '%ls' samples %.2fs in the future for Role '%ls', but the input IPoseHistory has no trajectory. Provide a trajectory to the Pose History node (or let it generate one), otherwise the search runs against an empty trajectory!", *Schema->GetName(), SampleTime, *SampleRole.ToString());
+		}
+	}
+#endif // !NO_LOGGING
+
 	FTransform WorldBoneTransform;
 	if (BoneIndexType == RootBoneIndexType)
 	{

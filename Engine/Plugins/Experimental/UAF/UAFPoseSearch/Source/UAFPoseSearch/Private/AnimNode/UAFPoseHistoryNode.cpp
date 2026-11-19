@@ -423,8 +423,14 @@ void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 		{
 			FTransformTrajectory TransformTrajectory;
 			// probably need a way to get a pointer to trajectory to avoid array copies
-			Instance->GetVariable(Data->Trajectory, TransformTrajectory);
-			PoseHistory->SetTrajectory(TransformTrajectory);
+			if (Instance->GetVariable(Data->Trajectory, TransformTrajectory) == EPropertyBagResult::Success)
+			{
+				PoseHistory->SetTrajectory(TransformTrajectory);
+			}
+			else
+			{
+				UE_LOGF(LogPoseSearch, Error, "FUAFPoseHistoryNode::PreUpdate, failed to read the trajectory from variable '%ls' (variable must be of type FTransformTrajectory)", *Data->Trajectory.GetName().ToString());
+			}
 		}
 
 		if (Data->PoseHistory.HasBinding())
