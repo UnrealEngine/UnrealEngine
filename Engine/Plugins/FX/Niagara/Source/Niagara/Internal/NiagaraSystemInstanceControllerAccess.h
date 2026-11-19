@@ -31,6 +31,8 @@ struct FNiagaraSystemInstanceControllerAccess
 		UWorld& World,
 		UNiagaraSystem& System,
 		FNiagaraUserRedirectionParameterStore& OverrideParameters,
+		const FTransform& InitialOwnerWorldTransform,
+		const FVector& InitialOwnerWorldVelocity,
 		ENiagaraTickBehavior TickBehavior,
 		TFunction<INiagaraSceneComponentUtils*()> CreateSceneComponentUtils);
 

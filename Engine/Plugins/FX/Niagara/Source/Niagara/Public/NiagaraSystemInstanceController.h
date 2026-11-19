@@ -69,9 +69,13 @@ public:
 	/** Initializes the controller with an instance of the provided system */
 	void Initialize(UWorld& World, UNiagaraSystem& System, FNiagaraUserRedirectionParameterStore* OverrideParameters, USceneComponent* AttachComponent,
 		ENiagaraTickBehavior TickBehavior, bool bPooled, int32 RandomSeedOffset, bool bForceSolo, int32 WarmupTickCount, float WarmupTickDelta);
-	/** Initializes the controller for an owner that is not a UNiagaraComponent; see FNiagaraSystemInstance's constructor for one. */
+	/**
+	 * Initializes the controller for an owner that is not a UNiagaraComponent; see FNiagaraSystemInstance's constructor for one.
+	 * InitialOwnerWorldTransform and InitialOwnerWorldVelocity become the instance's owner overrides, applied before warmup. The owner
+	 * is responsible for maintaining the owner influence via ApplyOverrideOwnerWorldTransform and ApplyOverrideOwnerWorldVelocity.
+	 */
 	void InitializeWithoutComponent(UWorld& World, UNiagaraSystem& System, FNiagaraUserRedirectionParameterStore& OverrideParameters,
-		ENiagaraTickBehavior TickBehavior, TFunction<INiagaraSceneComponentUtils*()> CreateSceneComponentUtils);
+		const FTransform& InitialOwnerWorldTransform, const FVector& InitialOwnerWorldVelocity, ENiagaraTickBehavior TickBehavior, TFunction<INiagaraSceneComponentUtils*()> CreateSceneComponentUtils);
 	/** Deactivates the underlying system and queues it up for destruction. After calling, this interface is unusable unless you call Initialize again */
 	void Release();
 

@@ -20,6 +20,8 @@ bool FNiagaraSystemInstanceControllerAccess::Initialize(
 	UWorld& World,
 	UNiagaraSystem& System,
 	FNiagaraUserRedirectionParameterStore& OverrideParameters,
+	const FTransform& InitialOwnerWorldTransform,
+	const FVector& InitialOwnerWorldVelocity,
 	ENiagaraTickBehavior TickBehavior,
 	TFunction<INiagaraSceneComponentUtils*()> CreateSceneComponentUtils)
 {
@@ -31,7 +33,7 @@ bool FNiagaraSystemInstanceControllerAccess::Initialize(
 		return false;
 	}
 
-	Controller.InitializeWithoutComponent(World, System, OverrideParameters, TickBehavior, MoveTemp(CreateSceneComponentUtils));
+	Controller.InitializeWithoutComponent(World, System, OverrideParameters, InitialOwnerWorldTransform, InitialOwnerWorldVelocity, TickBehavior, MoveTemp(CreateSceneComponentUtils));
 	return true;
 }
 

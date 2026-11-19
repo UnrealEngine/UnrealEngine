@@ -1197,6 +1197,11 @@ void FNiagaraSystemInstance::ReInitInternal()
 	TickInstanceParameters_GameThread(0.01f);
 	TickInstanceParameters_Concurrent();
 
+	// The gather above only seeds parameters for data interface init, and the caller's ResetParameters throws its
+	// results away. Forget the location it recorded too, or the first real tick derives velocity from it and never
+	// reads the owner velocity, losing the initial velocity of systems that take it from the owner.
+	PreviousTileRelativeLocation.Reset();
+
 #if WITH_EDITOR
 	//UE_LOGF(LogNiagara, Log, "OnResetInternal %p", this);
 	OnResetDelegate.Broadcast();

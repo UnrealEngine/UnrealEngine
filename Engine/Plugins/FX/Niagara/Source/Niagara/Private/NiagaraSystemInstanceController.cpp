@@ -31,12 +31,15 @@ void FNiagaraSystemInstanceController::Initialize(UWorld& World, UNiagaraSystem&
 }
 
 void FNiagaraSystemInstanceController::InitializeWithoutComponent(UWorld& World, UNiagaraSystem& System, FNiagaraUserRedirectionParameterStore& InOverrideParameters,
-	ENiagaraTickBehavior TickBehavior, TFunction<INiagaraSceneComponentUtils*()> CreateSceneComponentUtils)
+	const FTransform& InitialOwnerWorldTransform, const FVector& InitialOwnerWorldVelocity, ENiagaraTickBehavior TickBehavior, TFunction<INiagaraSceneComponentUtils*()> CreateSceneComponentUtils)
 {
 	OverrideParameters = &InOverrideParameters;
 
 	TUniquePtr<INiagaraSceneComponentUtils> SceneComponentUtils(CreateSceneComponentUtils ? CreateSceneComponentUtils() : nullptr);
 	FNiagaraSystemInstance::AllocateSystemInstanceWithoutComponent(SystemInstance, World, System, InOverrideParameters, MoveTemp(SceneComponentUtils), TickBehavior);
+
+	SystemInstance->ApplyOverrideOwnerWorldTransform(InitialOwnerWorldTransform);
+	SystemInstance->ApplyOverrideOwnerWorldVelocity(InitialOwnerWorldVelocity);
 
 	// Never solo: only a UNiagaraComponent ticks a solo instance. No seed offset, and the system's own warmup settings.
 	InitializeAllocatedInstance(World, /*RandomSeedOffset*/ 0, /*bForceSolo*/ false, /*WarmupTickCount*/ -1, /*WarmupTickDelta*/ 0.0f);
