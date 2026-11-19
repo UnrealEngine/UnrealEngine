@@ -2980,10 +2980,12 @@ void UPrimitiveComponent::SetupDefaultCustomPrimitiveDataFromMaterials()
 		}
 		else if (Parameter.Type == EMaterialParameterType::Vector)
 		{
-			FVector4 Value(ForceInitToZero);
-			if (Parameter.Material->GetDoubleVectorParameterDefaultValue(Parameter.Info, Value))
+			// Parameters are gathered as EMaterialParameterType::Vector above, so look them up as Vector.
+			// GetDoubleVectorParameterDefaultValue queries EMaterialParameterType::DoubleVector and always fails here.
+			FLinearColor Value(ForceInitToZero);
+			if (Parameter.Material->GetVectorParameterValue(Parameter.Info, Value))
 			{
-				SetDefaultCustomPrimitiveDataVector4(PrimIdx, Value);
+				SetDefaultCustomPrimitiveDataVector4(PrimIdx, FVector4(Value));
 			}
 		}
 		else
