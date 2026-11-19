@@ -1455,6 +1455,13 @@ UChooserTable* UChooserTableEditorLibrary::CreateNestedChooser(UChooserTable* Ch
 		return nullptr;
 	}
 
+	FText Reason;
+	if (!Name.IsNone() && !Name.IsValidXName(INVALID_OBJECTNAME_CHARACTERS, &Reason))
+	{
+		Warn(Chooser, TEXT("CreateNestedChooser"), FString::Printf(TEXT("'%s' is not a valid name: %s"), *Name.ToString(), *Reason.ToString()));
+		return nullptr;
+	}
+
 	UChooserTable* RootChooser = Chooser->GetRootChooser();
 
 	FChooserEditScope Edit(Chooser, LOCTEXT("Create Nested Chooser", "Create Nested Chooser"));
@@ -1558,7 +1565,7 @@ bool UChooserTableEditorLibrary::RenameNestedObject(UChooserTable* Chooser, UObj
 	}
 
 	FText Reason;
-	if (NewName.IsNone() || !FName::IsValidXName(NewName.ToString(), INVALID_OBJECTNAME_CHARACTERS, &Reason))
+	if (NewName.IsNone() || !NewName.IsValidXName(INVALID_OBJECTNAME_CHARACTERS, &Reason))
 	{
 		Warn(Chooser, Function, FString::Printf(TEXT("'%s' is not a valid name: %s"), *NewName.ToString(), *Reason.ToString()));
 		return false;

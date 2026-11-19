@@ -308,7 +308,13 @@ public:
 
 	// ---- Nested choosers and objects ----
 
-	/** Create a new nested chooser, and assign it as the result of a row.  Pass INDEX_NONE as RowIndex to add a new row for it. */
+	/**
+	 * Create a nested chooser as the result of a row.
+	 * Pass INDEX_NONE as RowIndex to add a new row for it.
+	 * Pass NAME_None as Name to use "NestedChooser".
+	 * A Name already used in Chooser gets a unique suffix.
+	 * Returns null and logs a warning when Name contains a character from INVALID_OBJECTNAME_CHARACTERS, such as a space or a full stop.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Nested", meta = (ScriptMethod))
 	static UE_API UChooserTable* CreateNestedChooser(UChooserTable* Chooser, int32 RowIndex, FName Name);
 
