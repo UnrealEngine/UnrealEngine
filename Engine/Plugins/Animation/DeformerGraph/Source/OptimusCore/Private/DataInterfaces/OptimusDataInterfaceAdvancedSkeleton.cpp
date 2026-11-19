@@ -702,8 +702,53 @@ bool UOptimusAdvancedSkeletonDataProvider::ComputeBoneTransformsForLayeredSkinni
 		}
 	}
 	
-	// A leader pose follower allocates no transforms of its own.
-	const TArray<FTransform>& CurrentComponentSpaceBoneMatrix = SkeletalMesh->GetComponentSpaceTransforms();
+	// A leader pose follower has no transforms of its own, so it poses like its skinning does.
+	// Through the leader bone map, a mapped bone takes the leader's transform and a bone hidden on the leader collapses onto its parent.
+	// Unmapped bones and bones outside the leader's valid mesh pose compose their ref pose onto the parent.
+	// Parents precede children, so the parent is always filled.
+	const USkinnedMeshComponent* LeaderPoseComponent = SkeletalMesh->LeaderPoseComponent.Get();
+	const TArray<int32>& LeaderBoneMap = SkeletalMesh->GetLeaderBoneMap();
+	const bool bMapLeaderPose = LeaderPoseComponent && LeaderBoneMap.Num() == InRefSkeleton.GetNum();
+	TArray<FTransform> FollowerComponentSpaceTransforms;
+	if (bMapLeaderPose)
+	{
+		const TArray<FTransform>& LeaderComponentSpaceTransforms = LeaderPoseComponent->GetComponentSpaceTransforms();
+		const TArray<uint8>& LeaderBoneVisibilityStates = LeaderPoseComponent->GetBoneVisibilityStates();
+		const TBitArray<>& LeaderValidMeshPose = LeaderPoseComponent->GetValidMeshPoseTransforms();
+		const bool bCheckLeaderValidMeshPose = UE::Anim::bUseSafeMeshPoseIndices && !LeaderValidMeshPose.IsEmpty();
+#if !UE_BUILD_SHIPPING
+		const bool bForceShowHiddenBones = GSkinnedMeshForceShowHiddenBones;
+#else
+		const bool bForceShowHiddenBones = false;
+#endif
+		FollowerComponentSpaceTransforms.SetNumUninitialized(InRefSkeleton.GetNum());
+		for (int32 BoneIndex = 0; BoneIndex < FollowerComponentSpaceTransforms.Num(); ++BoneIndex)
+		{
+			const int32 LeaderBoneIndex = LeaderBoneMap[BoneIndex];
+			const int32 ParentIndex = InRefSkeleton.GetParentIndex(BoneIndex);
+			const bool bLeaderBoneHasValidPose = !bCheckLeaderValidMeshPose || (LeaderValidMeshPose.IsValidIndex(LeaderBoneIndex) && LeaderValidMeshPose[LeaderBoneIndex]);
+			if (!LeaderComponentSpaceTransforms.IsValidIndex(LeaderBoneIndex) || !bLeaderBoneHasValidPose)
+			{
+				const FTransform& RefBoneTransform = InitialBoneSpaceTransforms[BoneIndex];
+				FollowerComponentSpaceTransforms[BoneIndex] = ParentIndex != INDEX_NONE ? RefBoneTransform * FollowerComponentSpaceTransforms[ParentIndex] : RefBoneTransform;
+				continue;
+			}
+
+			const bool bIsLeaderBoneHidden = !bForceShowHiddenBones && LeaderBoneVisibilityStates.IsValidIndex(LeaderBoneIndex) && LeaderBoneVisibilityStates[LeaderBoneIndex] != BVS_Visible;
+			if (bIsLeaderBoneHidden && ParentIndex != INDEX_NONE)
+			{
+				FTransform HiddenBoneTransform = FollowerComponentSpaceTransforms[ParentIndex];
+				HiddenBoneTransform.SetScale3D(FVector::ZeroVector);
+				FollowerComponentSpaceTransforms[BoneIndex] = HiddenBoneTransform;
+				continue;
+			}
+
+			FollowerComponentSpaceTransforms[BoneIndex] = LeaderComponentSpaceTransforms[LeaderBoneIndex];
+		}
+	}
+
+	const USkinnedMeshComponent* PoseComponent = LeaderPoseComponent ? LeaderPoseComponent : SkeletalMesh.Get();
+	const TArray<FTransform>& CurrentComponentSpaceBoneMatrix = bMapLeaderPose ? FollowerComponentSpaceTransforms : PoseComponent->GetComponentSpaceTransforms();
 	if (CurrentComponentSpaceBoneMatrix.Num() != InRefSkeleton.GetNum())
 	{
 		return false;
