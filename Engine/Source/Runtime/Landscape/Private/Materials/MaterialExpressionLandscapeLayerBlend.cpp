@@ -53,6 +53,12 @@ static int32 CompileZeroValue(FMaterialCompiler* InCompiler, const FGuid& InAttr
 }
 }
 
+// Attributes blended against their default even in the legacy behavior : texture coordinates default to the vertex UVs, so zeroing them would invalidate all UVs
+static bool ShouldUseDefaultValueInLegacyBehavior(EMaterialProperty InProperty)
+{
+	return (InProperty >= MP_CustomizedUVs0) && (InProperty <= MP_CustomizedUVs7);
+}
+
 } // namespace UE::Landscape::Private
 
 
@@ -349,6 +355,8 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 	int32 DefaultCode = INDEX_NONE;
 	EMaterialValueType LayerInputCastType = MCT_Unknown;
 	bool bIsShadingModel = false;
+	bool bIsLegacyDisplacementZeroBase = false;
+	bool bAnyLayerProvidesDisplacement = false;
 	const EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(Compiler->GetMaterialAttribute());
 	if (Property == MP_ShadingModel)
 	{
@@ -384,13 +392,13 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 			// If we haven't set a valid default value yet, find one now, in the context of material attributes :
 
 			// Legacy behavior, use a zero value for every material attribute :
-			//  Texture coordinates are excluded : their default is a pass-through of the vertex texture coordinates, in the legacy behavior as well (see UMaterial::CompileProperty), so zeroing them would invalidate all UVs
-			const bool bIsCustomizedUV = (Property >= MP_CustomizedUVs0) && (Property <= MP_CustomizedUVs7);
-			if ((OutputCode == INDEX_NONE) && bUseLegacyBehavior && !bIsCustomizedUV)
+			//  Texture coordinates are excluded (see ShouldUseDefaultValueInLegacyBehavior)
+			if ((OutputCode == INDEX_NONE) && bUseLegacyBehavior && !UE::Landscape::Private::ShouldUseDefaultValueInLegacyBehavior(Property))
 			{
 				// In the legacy behavior, material attributes were blended against a zero base, like the non-MA path. The attribute's value type is still honored, so that the blend
 				//  operates on the proper number of components.
 				OutputCode = UE::Landscape::Private::CompileZeroValue(Compiler, Compiler->GetMaterialAttribute());
+				bIsLegacyDisplacementZeroBase = (Property == MP_Displacement);
 				// Leave DefaultCode to INDEX_NONE : no need for the extra (LayerCode - DefaultCode) operation since we know DefaultCode is the 0 value
 			}
 			
@@ -474,6 +482,7 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 			{
 				// Layer input
 				const int32 LayerCode = GetLayerCode(Layer);
+				bAnyLayerProvidesDisplacement |= bIsLegacyDisplacementZeroBase && Compiler->IsMaterialPropertyUsed(MP_Displacement, LayerCode);
 				const int32 ContributionCode = (DefaultCode != INDEX_NONE) ? Compiler->Sub(LayerCode, DefaultCode) : LayerCode;
 				OutputCode = Compiler->Add(OutputCode, Compiler->Mul(ContributionCode, Compiler->Mul(InvWeightSumCode, WeightCode)));
 			}
@@ -488,10 +497,17 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 			{
 				// Layer input
 				const int32 LayerCode = GetLayerCode(Layer);
+				bAnyLayerProvidesDisplacement |= bIsLegacyDisplacementZeroBase && Compiler->IsMaterialPropertyUsed(MP_Displacement, LayerCode);
 				// Blend in the layer using the alpha value
 				OutputCode = Compiler->Lerp(OutputCode, LayerCode, WeightCode);
 			}
 		}
+	}
+
+	// The zero base makes displacement look connected even when no layer provides one : fall back to its default (-1, "not connected") so that it matches the cached expression data
+	if (bIsLegacyDisplacementZeroBase && !bAnyLayerProvidesDisplacement)
+	{
+		OutputCode = FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Compiler->GetMaterialAttribute());
 	}
 
 	if (OutputCode != INDEX_NONE)
@@ -563,6 +579,20 @@ MIR::FType TryGetPromotedCommonType(FMaterialEmitter& Em, const MIR::FType& InTy
 	}
 
 	return MIR::FType::MakePoison();
+}
+
+// Returns whether any layer provides a displacement, i.e. a value that isn't the constant negative "not connected" sentinel (see MIR::FModuleAnalyzer's displacement usage detection)
+bool AnyLayerProvidesDisplacement(MIR::FEmitter& Em, const TArrayView<MIR::FValueRef>& InLayerInputRefs, int32 InAttributeIndex)
+{
+	for (const MIR::FValueRef& LayerInputRef : InLayerInputRefs)
+	{
+		MIR::TFloat Value = 0.0f;
+		if (!Em.TryGetConstantFloat(Em.Subscript(LayerInputRef, InAttributeIndex), Value) || (Value >= 0.0f))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 MIR::FValueRef BlendMany(
@@ -660,16 +690,22 @@ MIR::FValueRef BlendMany(
 
 		for (int32 MaterialAggregateIndex = 0; MaterialAggregateIndex < MaterialAggregate->Attributes.Num(); ++MaterialAggregateIndex)
 		{
-			// Texture coordinates are blended against their default value even in the legacy behavior : their default is a pass-through of the vertex texture coordinates, so zeroing them would invalidate all UVs
+			// Some attributes are blended against their default value even in the legacy behavior (see ShouldUseDefaultValueInLegacyBehavior)
 			const EMaterialProperty AttributeProperty = bIsMaterialAttributes ? MaterialAttributesAggregate::AttributeIndexToMaterialProperty(MaterialAggregateIndex) : MP_MAX;
-			const bool bIsCustomizedUV = (AttributeProperty >= MP_CustomizedUVs0) && (AttributeProperty <= MP_CustomizedUVs7);
 
 			// Pass the per-attribute default so the float accumulator can use delta blending. An invalid default makes the accumulator start from a typed zero and skip the delta blending behavior
 			//  The provided default value (i.e. the node's default input) takes precedence over the attribute's own default value :
 			MIR::FValueRef DefaultValue = InOptionalDefaultValue.IsValid() ? Em.Subscript(InOptionalDefaultValue, MaterialAggregateIndex) : MIR::FValueRef{};
-			if (!DefaultValue.IsValid() && (!bInUseLegacyBehavior || bIsCustomizedUV))
+			if (!DefaultValue.IsValid() && (!bInUseLegacyBehavior || UE::Landscape::Private::ShouldUseDefaultValueInLegacyBehavior(AttributeProperty)))
 			{
 				DefaultValue = Em.Subscript(DefaultAggregate, MaterialAggregateIndex);
+			}
+
+			// The legacy zero base makes displacement look connected even when no layer provides one : keep its default (-1, "not connected") so that it matches the cached expression data
+			if (!DefaultValue.IsValid() && (AttributeProperty == MP_Displacement) && !UE::Landscape::Private::AnyLayerProvidesDisplacement(Em, InLayerInputRefs, MaterialAggregateIndex))
+			{
+				AttributeValues[MaterialAggregateIndex] = Em.Subscript(DefaultAggregate, MaterialAggregateIndex);
+				continue;
 			}
 
 			AttributeValues[MaterialAggregateIndex] = BlendMany(
@@ -873,9 +909,9 @@ void UMaterialExpressionLandscapeLayerBlend::Build(FMaterialEmitter& Em)
 					{
 						const MIR::FType AttributeType = MaterialAggregate->Attributes[MaterialAggregateIndex].Type;
 						const EMaterialProperty AttributeProperty = bIsMaterialAttributes ? MaterialAttributesAggregate::AttributeIndexToMaterialProperty(MaterialAggregateIndex) : MP_MAX;
-						// Leave the custom outputs unassigned : giving them a value would mark them as being authored. Texture coordinates are left unassigned as well, so that they resolve to their
-						//  default value, which is a pass-through of the vertex texture coordinates : zeroing them would invalidate all UVs
-						const bool bLeaveUnassigned = (AttributeProperty == MP_CustomOutput) || ((AttributeProperty >= MP_CustomizedUVs0) && (AttributeProperty <= MP_CustomizedUVs7));
+						// Leave the custom outputs unassigned : giving them a value would mark them as being authored. Attributes that keep their default in the legacy behavior are left unassigned
+						//  as well, so that they resolve to their default value (see ShouldUseDefaultValueInLegacyBehavior). So is displacement, since no layer provides one here : its default (-1) means "not connected"
+						const bool bLeaveUnassigned = (AttributeProperty == MP_CustomOutput) || (AttributeProperty == MP_Displacement) || UE::Landscape::Private::ShouldUseDefaultValueInLegacyBehavior(AttributeProperty);
 						AttributeValues[MaterialAggregateIndex] = (!bLeaveUnassigned && AttributeType.IsAnyFloat()) ? Em.ConstantZero(AttributeType) : MIR::FValueRef{};
 		}
 					DefaultValueRef = Em.Aggregate(MaterialAggregate, DefaultValueRef, AttributeValues);
