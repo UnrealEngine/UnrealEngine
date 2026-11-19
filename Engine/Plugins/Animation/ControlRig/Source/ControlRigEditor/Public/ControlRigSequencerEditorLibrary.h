@@ -762,8 +762,8 @@ public:
 	 * USequencerToolsFunctionLibrary::ExportAnimSequence when you may be exporting an anim sequence from a Spawnable that can't be created dynamically
 	 * in a closed system.
 	 *
-	 * With bCreateLink, raises, changing nothing, when the level sequence is read-only or the editor's asset reference filter
-	 * refuses a link between the level sequence and the AnimSequence (as in UEFN).
+	 * With bCreateLink, raises, changing nothing, when USequencerToolsFunctionLibrary::CanLinkAnimSequence refuses the link: a read-only level
+	 * sequence, a read-only AnimSequence the link would replace, or an asset reference filter that refuses the link (as in UEFN).
 	 * @param AnimSequence The existing AnimSequence asset to write into
 	 * @param ExportOption The export options for the sequence, or null for defaults
 	 * @param Binding Binding to export; must belong to the focused sequence and have a skeletal mesh component
@@ -844,7 +844,11 @@ public:
 
 	/**
 	 * Find or create the linked animation track for the given binding. Same as Configure AutoBake in the UI.
-	 * Creates the necessary track structure, linked anim sequence, and section if none exist.
+	 * Creates the necessary track structure, linked anim sequence, and section if none exist. A binding with no linked anim sequence gets one
+	 * from CreateLinkedAnimSequence's defaults instead of the UI's asset dialog.
+	 * Raises a script error, removing any track and anim sequence it added, if the binding is not in the focused level sequence, the linked
+	 * anim sequence or one its auto bake links bake into is read-only, the linked anim sequence can't be created, the editor's asset reference
+	 * filter refuses it (as in UEFN), or the track can't be created.
 	 * @param InBinding The binding to find or create the linked track for
 	 * @return The linked UMovieSceneTrack, or nullptr on failure
 	 */
@@ -852,8 +856,27 @@ public:
 	static UE_API UMovieSceneTrack* GetOrCreateLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding);
 
 	/**
+	 * Create an AnimSequence for a skeletal mesh binding, bake the binding's animation into it and link it to the binding, as the UI's
+	 * Create Linked Animation Sequence does. An empty PackagePath uses the mesh's folder, and an empty AssetName a "<Mesh>_Sequence" name unique
+	 * in the folder, as the UI's dialog offers.
+	 * Raises a script error, creating nothing, if the binding is not in the focused level sequence, has no skeleton or already has a linked anim
+	 * sequence, the path or name is invalid, an asset already exists at the path, the folder is not visible or writable or the path is not
+	 * allowed (as in UEFN), or the export or link fails.
+	 * @param Binding Skeletal mesh binding in the level sequence focused in Sequencer
+	 * @param PackagePath Folder for the new asset, e.g. /Game/Animations, or empty for the UI's default
+	 * @param AssetName Name of the new asset, or empty for the UI's default
+	 * @return The linked AnimSequence, or nullptr on failure
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAnimSequence* CreateLinkedAnimSequence(const FMovieSceneBindingProxy& Binding, const FString& PackagePath = TEXT(""), const FString& AssetName = TEXT(""));
+
+	/**
 	 * Set up auto-bake recorders for the linked anim sequences on the given bindings.
-	 * Equivalent to the "Add AutoBake" context-menu entry in the Sequencer UI.
+	 * Equivalent to the "Add AutoBake" context-menu entry in the Sequencer UI. A binding with no linked anim sequence gets one from
+	 * CreateLinkedAnimSequence's defaults instead of the UI's asset dialog.
+	 * Raises a script error, changing nothing, if a binding is not in the focused level sequence or is repeated, a linked anim sequence or one
+	 * an auto bake link bakes into is read-only, a linked anim sequence can't be created, or the editor's asset reference filter refuses one
+	 * (as in UEFN). Raises after removing a binding's added tracks and anim sequence if auto bake could not be set up for it.
 	 * @param InBindings The bindings to configure for auto-baking
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation", meta = (AICallable, AIAccessMode = "Write"))
@@ -2222,8 +2245,9 @@ public:
 	* When the track's sequence is focused in Sequencer, a rig with no bound object is bound to the track's skeletal mesh and initialized,
 	* and the new rig replaces the old one in Sequencer and Animation Mode, so setting its values keys it. The new rig is constructed with the
 	* track's settings and rotation order overrides, and the controls selected on the old rig are selected on it. One undoable step.
-	* Raises a script error if the track is not a writable Control Rig track, the rig is already on it or on another track, one is layered
-	* and the other is not, or the editor's asset reference filter refuses a reference from the track's sequence to the rig's asset (as in UEFN).
+	* Raises a script error if the track is not a writable Control Rig track, the rig is already on it or on another track, the rig's current
+	* outer is read-only, one is layered and the other is not, or the editor's asset reference filter refuses a reference from the track's
+	* sequence to the rig's asset (as in UEFN).
 	* ReplaceControlRigFromReference creates the new rig from a Control Rig class or asset.
 	* @param InControlRigTrack ControlRigTrack to replace
 	* @param NewControlRig ControlRig to put on track

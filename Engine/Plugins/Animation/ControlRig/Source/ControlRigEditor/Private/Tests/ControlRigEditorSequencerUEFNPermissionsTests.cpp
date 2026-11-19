@@ -17,6 +17,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Exporters/AnimSeqExportOption.h"
 #include "IAssetTools.h"
+#include "LevelSequenceAnimSequenceLink.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
@@ -250,6 +251,18 @@ bool FControlRigEditorSequencerUEFNReferencesTest::RunTest(const FString& Parame
 				TestTrue(TEXT("Turning auto bake on for an anim sequence the sequence may not reference at runtime raises"), IsSingleError(Errors, RefusedMessage));
 				Links = UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Fixture.Binding);
 				TestTrue(TEXT("Auto bake stays off"), Links.Num() == 1 && !Links[0].bAutoBake);
+
+				Errors = CaptureScriptErrors([&Fixture]()
+				{
+					UControlRigSequencerEditorLibrary::GetOrCreateLinkedAnimTrack(Fixture.Binding);
+				});
+				TestTrue(TEXT("Creating a linked track for an anim sequence the sequence may not reference at runtime raises"), IsSingleError(Errors, RefusedMessage));
+				Errors = CaptureScriptErrors([&Fixture]()
+				{
+					UControlRigSequencerEditorLibrary::AddAutoBake({ Fixture.Binding });
+				});
+				TestTrue(TEXT("Adding auto bake for an anim sequence the sequence may not reference at runtime raises"), IsSingleError(Errors, RefusedMessage));
+				TestNull(TEXT("The refused linked track calls add no track"), UControlRigSequencerEditorLibrary::GetLinkedAnimTrack(Fixture.Binding));
 			}
 		}
 	}
@@ -368,6 +381,117 @@ bool FControlRigEditorSequencerUEFNFoldersTest::RunTest(const FString& Parameter
 		AssetTools.GetWritableFolderPermissionList()->UnregisterOwner(Owner);
 	}
 
+	// A linked AnimSequence is created only in a writable folder.
+	AssetTools.GetWritableFolderPermissionList()->AddDenyListItem(Owner, Folder);
+	UAnimSequence* RefusedLinked = nullptr;
+	Errors = CaptureScriptErrors([&Fixture, &Folder, &RefusedLinked]()
+	{
+		RefusedLinked = UControlRigSequencerEditorLibrary::CreateLinkedAnimSequence(Fixture.Binding, Folder, TEXT("UEFNLinked"));
+	});
+	TestTrue(TEXT("Creating a linked anim sequence in a read-only folder raises"), !RefusedLinked && IsSingleError(Errors, TEXT("is not writable in this editor")));
+	TestNull(TEXT("No linked anim sequence is created in a read-only folder"), FindPackage(nullptr, *(Folder / TEXT("UEFNLinked"))));
+	AssetTools.GetWritableFolderPermissionList()->UnregisterOwner(Owner);
+
+	// A binding with no link gets an anim sequence in the skeletal mesh's folder, so a read-only one refuses and adds no track.
+	const int32 NumTracksBefore = Fixture.Sequence->GetMovieScene()->FindBinding(Fixture.Binding.BindingID)->GetTracks().Num();
+	AssetTools.GetWritableFolderPermissionList()->AddDenyListItem(Owner, FPackageName::GetLongPackagePath(MeshAndRig.Key->GetPackage()->GetName()));
+	Errors = CaptureScriptErrors([&Fixture]()
+	{
+		UControlRigSequencerEditorLibrary::GetOrCreateLinkedAnimTrack(Fixture.Binding);
+	});
+	TestTrue(TEXT("Creating a linked track whose default anim sequence folder is read-only raises"), IsSingleError(Errors, TEXT("is not writable in this editor")));
+	Errors = CaptureScriptErrors([&Fixture]()
+	{
+		UControlRigSequencerEditorLibrary::AddAutoBake({ Fixture.Binding });
+	});
+	TestTrue(TEXT("Adding auto bake whose default anim sequence folder is read-only raises"), IsSingleError(Errors, TEXT("is not writable in this editor")));
+	TestEqual(TEXT("The refused linked track calls add no track"), Fixture.Sequence->GetMovieScene()->FindBinding(Fixture.Binding.BindingID)->GetTracks().Num(), NumTracksBefore);
+	TestTrue(TEXT("The refused linked track calls add no link"), UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Fixture.Binding).IsEmpty());
+	AssetTools.GetWritableFolderPermissionList()->UnregisterOwner(Owner);
+
+	// Exporting with a link refuses before the export when the anim sequence the link replaces is read-only.
+	UAnimSequence* ReplacedAnimSequence = NewObject<UAnimSequence>(CreatePackage(*(Folder / TEXT("Replaced/UEFNReplaced"))), TEXT("UEFNReplaced"), RF_Public | RF_Standalone | RF_Transactional);
+	UAnimSequence* ReplacingAnimSequence = NewObject<UAnimSequence>(CreatePackage(*(Folder / TEXT("UEFNReplacing"))), TEXT("UEFNReplacing"), RF_Public | RF_Standalone | RF_Transactional);
+	ON_SCOPE_EXIT
+	{
+		UControlRigSequencerEditorLibrary::UnlinkAnimSequence(Fixture.Binding, ReplacedAnimSequence);
+		for (UAnimSequence* Animation : { ReplacedAnimSequence, ReplacingAnimSequence })
+		{
+			Animation->ClearFlags(RF_Public | RF_Standalone);
+			Animation->GetPackage()->SetDirtyFlag(false);
+		}
+	};
+	if (TestTrue(TEXT("The anim sequence to replace links"), USequencerToolsFunctionLibrary::LinkAnimSequence(Fixture.Sequence.Get(), ReplacedAnimSequence, nullptr, Fixture.Binding)))
+	{
+		AssetTools.GetWritableFolderPermissionList()->AddDenyListItem(Owner, Folder / TEXT("Replaced"));
+		FString CanLinkError;
+		TestFalse(TEXT("CanLinkAnimSequence refuses replacing a read-only linked anim sequence"),
+			USequencerToolsFunctionLibrary::CanLinkAnimSequence(Fixture.Sequence.Get(), ReplacingAnimSequence, nullptr, Fixture.Binding, CanLinkError));
+		TestTrue(TEXT("CanLinkAnimSequence reports the read-only anim sequence"), CanLinkError.Contains(TEXT("read-only in this editor")));
+		Errors = CaptureScriptErrors([ReplacingAnimSequence, &Fixture]()
+		{
+			UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(ReplacingAnimSequence, nullptr, Fixture.Binding, true);
+		});
+		TestTrue(TEXT("Exporting with a link that replaces a read-only anim sequence raises"), IsSingleError(Errors, TEXT("read-only in this editor")));
+		TestNull(TEXT("The refused replacing export leaves the anim sequence unexported"), ReplacingAnimSequence->GetSkeleton());
+		AssetTools.GetWritableFolderPermissionList()->UnregisterOwner(Owner);
+	}
+
+	// A read-only auto bake link that the linked track does not play refuses before anything changes.
+	UAnimSeqExportOption* CustomRangeOptions = NewObject<UAnimSeqExportOption>();
+	CustomRangeOptions->bUseCustomTimeRange = true;
+	UAnimSequence* AutoBakedAnimSequence = NewObject<UAnimSequence>(CreatePackage(*(Folder / TEXT("AutoBaked/UEFNAutoBaked"))), TEXT("UEFNAutoBaked"), RF_Public | RF_Standalone | RF_Transactional);
+	ON_SCOPE_EXIT
+	{
+		UControlRigSequencerEditorLibrary::UnlinkAnimSequence(Fixture.Binding, AutoBakedAnimSequence);
+		AutoBakedAnimSequence->ClearFlags(RF_Public | RF_Standalone);
+		AutoBakedAnimSequence->GetPackage()->SetDirtyFlag(false);
+	};
+	const bool bAutoBakedLinked = USequencerToolsFunctionLibrary::LinkAnimSequence(Fixture.Sequence.Get(), AutoBakedAnimSequence, CustomRangeOptions, Fixture.Binding);
+	ULevelSequenceAnimSequenceLink* LevelSequenceLink = Fixture.Sequence->GetAssetUserData<ULevelSequenceAnimSequenceLink>();
+	TestNotNull(TEXT("The level sequence has an anim sequence link"), LevelSequenceLink);
+	if (LevelSequenceLink && TestTrue(TEXT("The anim sequence to auto bake links with a custom time range"), bAutoBakedLinked))
+	{
+		for (FLevelSequenceAnimSequenceLinkItem& Item : LevelSequenceLink->AnimSequenceLinks)
+		{
+			if (Item.ResolveAnimSequence() == AutoBakedAnimSequence)
+			{
+				Item.bAutoBake = true;
+			}
+		}
+		const int32 NumTracksBeforeAutoBake = Fixture.Sequence->GetMovieScene()->FindBinding(Fixture.Binding.BindingID)->GetTracks().Num();
+		const int32 NumLinksBeforeAutoBake = UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Fixture.Binding).Num();
+		AssetTools.GetWritableFolderPermissionList()->AddDenyListItem(Owner, Folder / TEXT("AutoBaked"));
+		Errors = CaptureScriptErrors([&Fixture]()
+		{
+			UControlRigSequencerEditorLibrary::GetOrCreateLinkedAnimTrack(Fixture.Binding);
+		});
+		TestTrue(TEXT("Creating a linked track for a binding that auto bakes into a read-only anim sequence raises"), IsSingleError(Errors, TEXT("read-only in this editor")));
+		Errors = CaptureScriptErrors([&Fixture]()
+		{
+			UControlRigSequencerEditorLibrary::AddAutoBake({ Fixture.Binding });
+		});
+		TestTrue(TEXT("Adding auto bake for a binding that auto bakes into a read-only anim sequence raises"), IsSingleError(Errors, TEXT("read-only in this editor")));
+		TestEqual(TEXT("The refused auto bake calls add no track"), Fixture.Sequence->GetMovieScene()->FindBinding(Fixture.Binding.BindingID)->GetTracks().Num(), NumTracksBeforeAutoBake);
+		TestEqual(TEXT("The refused auto bake calls add no link"), UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Fixture.Binding).Num(), NumLinksBeforeAutoBake);
+		AssetTools.GetWritableFolderPermissionList()->UnregisterOwner(Owner);
+	}
+
+	// Replacing the track's rig with a rig outered to a read-only package raises and leaves the rig's outer.
+	UPackage* RigOuterPackage = CreatePackage(*(Folder / TEXT("RigOuter/UEFNRigOuter")));
+	UControlRig* const OuteredRig = RigReference.CreateInstance(RigOuterPackage);
+	if (TestNotNull(TEXT("BasicControls_CtrlRig makes a rig outered to a package"), OuteredRig))
+	{
+		AssetTools.GetWritableFolderPermissionList()->AddDenyListItem(Owner, Folder / TEXT("RigOuter"));
+		Errors = CaptureScriptErrors([&Fixture, OuteredRig]()
+		{
+			UControlRigSequencerEditorLibrary::ReplaceControlRig(Fixture.Track, OuteredRig);
+		});
+		TestTrue(TEXT("Replacing with a rig outered to a read-only package raises"), IsSingleError(Errors, TEXT("read-only in this editor")));
+		TestTrue(TEXT("The refused replace leaves the rig's outer"), OuteredRig->GetOuter() == RigOuterPackage);
+		AssetTools.GetWritableFolderPermissionList()->UnregisterOwner(Owner);
+	}
+
 	// Exporting with a link writes the level sequence, so a read-only one refuses before the export.
 	UAnimSequence* AnimSequence = NewObject<UAnimSequence>(CreatePackage(*(Folder / TEXT("UEFNExport"))), TEXT("UEFNExport"), RF_Public | RF_Standalone | RF_Transactional);
 	ON_SCOPE_EXIT
@@ -382,6 +506,7 @@ bool FControlRigEditorSequencerUEFNFoldersTest::RunTest(const FString& Parameter
 	});
 	TestTrue(TEXT("Exporting with a link to a read-only level sequence raises"), IsSingleError(Errors, TEXT("read-only in this editor")));
 	TestNull(TEXT("The refused export leaves the anim sequence unexported"), AnimSequence->GetSkeleton());
+	AssetTools.GetWritableFolderPermissionList()->UnregisterOwner(Owner);
 	return true;
 }
 
