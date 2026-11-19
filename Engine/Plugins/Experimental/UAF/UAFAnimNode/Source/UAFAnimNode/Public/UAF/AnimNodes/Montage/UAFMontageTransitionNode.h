@@ -33,10 +33,9 @@ namespace UE::UAF
 
 		// IUAFMontageTransitionNode impl
 		virtual bool IsAdditive() const override;
-		virtual FUAFAnimNodePtr PruneTarget() override;
-		virtual FUAFAnimNodePtr PruneSource() override;
 		virtual FUAFAnimNodePtr SetSourceNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr NewSource) override;
 		virtual EUAFMontageTransitionState GetMontageTransitionState() const override;
+		virtual IUAFTransitionNode* AsTransition() override { return static_cast<IUAFTransitionNode*>(this); }
 		
 		// IUAFMontageDataNode impl
 		virtual int32 GetMontageInstanceID() const override;
