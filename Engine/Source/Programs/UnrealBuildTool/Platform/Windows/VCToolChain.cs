@@ -2422,6 +2422,9 @@ namespace UnrealBuildTool
 					// Don't allow remote execution when PDB files are enabled; we need to modify the same files. XGE works around this by generating separate
 					// PDB files per agent, but this functionality is only available with the Visual C++ extension package (via the VCCompiler=true tool option).
 					compileAction.CanExecuteRemotely = false;
+
+					// The pdb is not a produced item, and most are shared with other actions, so a cached .obj would come back without the type information it wrote to the pdb
+					compileAction.ArtifactMode = ArtifactMode.None;
 				}
 
 				// Add C or C++ specific compiler arguments.
