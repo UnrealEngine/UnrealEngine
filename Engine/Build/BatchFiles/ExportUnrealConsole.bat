@@ -105,6 +105,7 @@ if defined PROJECT (
     set "_EXE=!ENGINEROOT!\Binaries\Win64\UnrealConsole.exe"
 )
 endlocal & set "UNREALCONSOLE_EXE=%_EXE%"
+for %%F in ("%UNREALCONSOLE_EXE%") do set "UNREALCONSOLE_UCLASSES=%%~dpnF.uclasses"
 
 rem Refuse if OUTDIR overlaps the engine tree in either direction:
 rem   (a) OUTDIR equals or is an ancestor of ENGINEROOT — rmdir wipes the engine
@@ -187,16 +188,21 @@ rem destructive rmdir below would otherwise wipe a previously-working export
 rem and leave the user with a half-populated replacement once a copy fails.
 set "_PREFLIGHT_FAIL=0"
 call :RequireFile "%UNREALCONSOLE_EXE%"
+call :RequireFile "%UNREALCONSOLE_UCLASSES%"
 call :RequireFile "%ENGINEROOT%\Binaries\Win64\tbbmalloc.dll"
 call :RequireFile "%ENGINEROOT%\Binaries\Win64\tbb12.dll"
 call :RequireFile "%ENGINEROOT%\Binaries\Win64\python311.dll"
 call :RequireFile "%ENGINEROOT%\Binaries\Win64\embree4.dll"
 call :RequireFile "%ENGINEROOT%\Binaries\Win64\oo2tex_win64_2.9.16.dll"
+call :RequireFile "%ENGINEROOT%\Binaries\Win64\lore.dll"
 call :RequireDir  "%ENGINEROOT%\Binaries\ThirdParty\Ogg\Win64\VS2015"
 call :RequireDir  "%ENGINEROOT%\Binaries\ThirdParty\Vorbis\Win64\VS2015"
 call :RequireDir  "%ENGINEROOT%\Binaries\ThirdParty\ShaderConductor\Win64"
+call :RequireFile "%ENGINEROOT%\Binaries\ThirdParty\libsndfile\Win64\libsndfile-1.dll"
 call :RequireDir  "%ENGINEROOT%\Binaries\ThirdParty\Python3\Win64\DLLs"
 call :RequireDir  "%ENGINEROOT%\Binaries\ThirdParty\Python3\Win64\Lib"
+call :RequireFile "%ENGINEROOT%\Plugins\Experimental\PythonScriptPlugin\PythonScriptPlugin.uplugin"
+call :RequireDir  "%ENGINEROOT%\Plugins\Experimental\PythonScriptPlugin\Content\Python"
 call :RequireDir  "%ENGINEROOT%\Config"
 call :RequireDir  "%ENGINEROOT%\Config\Windows"
 call :RequireFile "%ENGINEROOT%\Binaries\Win64\UnrealPak.exe"
@@ -232,17 +238,24 @@ set "BINOUT=%OUTDIR%\Engine\Binaries\Win64"
 mkdir "%BINOUT%" 2>nul
 
 copy /Y "%UNREALCONSOLE_EXE%"                            "%BINOUT%\" || exit /B 1
+rem Native-class manifest; without it every compiled-in type is registered at startup
+copy /Y "%UNREALCONSOLE_UCLASSES%"                       "%BINOUT%\" || exit /B 1
 copy /Y "%ENGINEROOT%\Binaries\Win64\tbbmalloc.dll"       "%BINOUT%\" || exit /B 1
 copy /Y "%ENGINEROOT%\Binaries\Win64\tbb12.dll"           "%BINOUT%\" || exit /B 1
 copy /Y "%ENGINEROOT%\Binaries\Win64\python311.dll"       "%BINOUT%\" || exit /B 1
 copy /Y "%ENGINEROOT%\Binaries\Win64\embree4.dll"         "%BINOUT%\" || exit /B 1
 copy /Y "%ENGINEROOT%\Binaries\Win64\oo2tex_win64_2.9.16.dll" "%BINOUT%\" || exit /B 1
+rem Linked through its import library, so the exe does not start without it
+copy /Y "%ENGINEROOT%\Binaries\Win64\lore.dll"            "%BINOUT%\" || exit /B 1
 
 robocopy "%ENGINEROOT%\Binaries\ThirdParty\Ogg\Win64\VS2015"           "%OUTDIR%\Engine\Binaries\ThirdParty\Ogg\Win64\VS2015"           libogg_64.dll /NJH /NJS /NFL /NDL
 if %ERRORLEVEL% GEQ 8 ( echo ERROR: robocopy failed with exit code %ERRORLEVEL% & exit /B 1 )
 robocopy "%ENGINEROOT%\Binaries\ThirdParty\Vorbis\Win64\VS2015"        "%OUTDIR%\Engine\Binaries\ThirdParty\Vorbis\Win64\VS2015"        libvorbis_64.dll libvorbisfile_64.dll /NJH /NJS /NFL /NDL
 if %ERRORLEVEL% GEQ 8 ( echo ERROR: robocopy failed with exit code %ERRORLEVEL% & exit /B 1 )
 robocopy "%ENGINEROOT%\Binaries\ThirdParty\ShaderConductor\Win64"      "%OUTDIR%\Engine\Binaries\ThirdParty\ShaderConductor\Win64"      dxil.dll dxcompiler.dll ShaderConductor.dll /NJH /NJS /NFL /NDL
+if %ERRORLEVEL% GEQ 8 ( echo ERROR: robocopy failed with exit code %ERRORLEVEL% & exit /B 1 )
+rem Loaded on demand for audio import
+robocopy "%ENGINEROOT%\Binaries\ThirdParty\libsndfile\Win64"           "%OUTDIR%\Engine\Binaries\ThirdParty\libsndfile\Win64"           libsndfile-1.dll /NJH /NJS /NFL /NDL
 if %ERRORLEVEL% GEQ 8 ( echo ERROR: robocopy failed with exit code %ERRORLEVEL% & exit /B 1 )
 
 rem --- Engine/Binaries/ThirdParty/Python3/Win64 (Python runtime) ---
@@ -251,6 +264,19 @@ if %ERRORLEVEL% GEQ 8 (
     echo ERROR: robocopy failed with exit code %ERRORLEVEL%
     exit /B 1
 )
+rem The Python plugin's own modules (the content lifecycle helpers it imports at
+rem startup, unreal_core, ...) ship in the plugin's own directory, with its
+rem descriptor, so the plugin is discovered and registers its Content/Python as in
+rem the engine tree; Python then works without -enginedir. They must be on disk:
+rem unreal_* modules are only found through the plugin's on-disk module scan, not
+rem inside python311.zip. Not Engine/Content: an export with that directory is
+rem treated as carrying engine content, and -enginedir= stops remapping /Engine/.
+set "_PY_PLUGIN_OUT=%OUTDIR%\Engine\Plugins\Experimental\PythonScriptPlugin"
+mkdir "%_PY_PLUGIN_OUT%" 2>nul
+copy /Y "%ENGINEROOT%\Plugins\Experimental\PythonScriptPlugin\PythonScriptPlugin.uplugin" "%_PY_PLUGIN_OUT%\" || exit /B 1
+robocopy "%ENGINEROOT%\Plugins\Experimental\PythonScriptPlugin\Content\Python" "%_PY_PLUGIN_OUT%\Content\Python" *.py /S /XD __pycache__ Lib PipInstallUtils /XF init_unreal.py /NJH /NJS /NFL /NDL
+if %ERRORLEVEL% GEQ 8 ( echo ERROR: robocopy failed with exit code %ERRORLEVEL% & exit /B 1 )
+set "_PY_PLUGIN_OUT="
 rem powershell -Command exits 0 even when a .NET exception is thrown inside the
 rem script body unless we explicitly propagate the failure — wrap in try/catch
 rem with $ErrorActionPreference='Stop' and an explicit non-zero exit so the
