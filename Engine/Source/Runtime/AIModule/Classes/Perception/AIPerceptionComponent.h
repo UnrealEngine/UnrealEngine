@@ -478,6 +478,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI|Perception")
 	AIMODULE_API void ForgetAll();
 
+	/** Overrides AIPerceptionSystem.bForgetStaleActors for this listener; affects only stimuli that expire afterwards. */
+	void SetForgetStaleActors(const bool bInForgetStaleActors)
+	{
+		bForgetStaleActors = bInForgetStaleActors;
+	}
+
+	/** Whether this listener forgets a target once one of its stimuli expires while none is currently sensed. */
+	bool GetForgetStaleActors() const
+	{
+		return bForgetStaleActors;
+	}
+
 	AIMODULE_API float GetYoungestStimulusAge(const AActor& Source) const;
 	AIMODULE_API bool HasAnyActiveStimulus(const AActor& Source) const;
 	AIMODULE_API bool HasAnyCurrentStimulus(const AActor& Source) const;
@@ -543,7 +555,7 @@ public:
 	/**
 	 * Notifies all bound delegates that the perception info has been forgotten for a given target.
 	 * The notification gets broadcast when all stimuli of a given target expire or the target was explicitly forgotten.
-	 * @note The target forgetting functionality must be enabled through the AIPerceptionSystem.bForgetStaleActors flag from Project Settings.
+	 * @note The target forgetting functionality must be enabled through the AIPerceptionSystem.bForgetStaleActors flag from Project Settings, or per listener with SetForgetStaleActors.
 	 *
 	 * @param	SourceActor	Actor associated to the stimulus (can not be null)
 	 * @param	Stimulus	Updated stimulus
@@ -592,7 +604,7 @@ public:
 	/**
 	 * Actor-agnostic analog of OnTargetPerceptionForgotten: broadcasts for both actor and perceivable
 	 * sources when a target is forgotten (all of its stimuli expired, or it was explicitly forgotten).
-	 * @note Gated on the AIPerceptionSystem.bForgetStaleActors project setting, same as the actor delegate.
+	 * @note Gated on the AIPerceptionSystem.bForgetStaleActors project setting (or SetForgetStaleActors), same as the actor delegate.
 	 *
 	 * @param	Target	The forgotten target, as the actor/perceivable union.
 	 */
