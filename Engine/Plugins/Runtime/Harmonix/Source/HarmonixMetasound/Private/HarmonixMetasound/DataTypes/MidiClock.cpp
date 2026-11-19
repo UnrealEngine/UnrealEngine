@@ -724,7 +724,16 @@ namespace HarmonixMetasound
 		if (const FLoop* AsLoop = Event.TryGet<FLoop>())
 		{
 			const int32 Tick = WrapTickIfLooping(AsLoop->FirstTickInLoop);
-			SeekTo(Event.BlockFrameIndex, Tick, AsLoop->TempoMapTick);
+			// Having played up to here, following the driving clock back is a loop, as it would be for an undriven clock.
+			if (LastProcessedMidiTick + 1 == NextMidiTickToProcess && Tick < NextMidiTickToProcess)
+			{
+				AddLoopToBlock(Event.BlockFrameIndex, Tick, NextMidiTickToProcess - Tick, AsLoop->TempoMapTick);
+				SampleCount = FMath::Max<FSampleCount>(FSampleCount(SongMapEvaluator->TickToSeconds(NextMidiTickToProcess) * SampleRate), 0);
+			}
+			else
+			{
+				SeekTo(Event.BlockFrameIndex, Tick, AsLoop->TempoMapTick);
+			}
 			TickResidualWhenDriven = 0.0f;
 		}
 		else if (const FSeek* AsSeek = Event.TryGet<FSeek>())

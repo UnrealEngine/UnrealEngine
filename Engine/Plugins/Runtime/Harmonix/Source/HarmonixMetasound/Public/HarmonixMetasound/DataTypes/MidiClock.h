@@ -55,6 +55,32 @@ namespace HarmonixMetasound
 
 		const ISongMapEvaluator& GetSongMapEvaluator() const { return *SongMapEvaluator; }
 
+		/**
+		 * Drives this clock from another one, so it plays its own song maps in step with the driving clock.
+		 *
+		 * Why make one: to play a different MIDI file in time with a song's clock, for example a one bar
+		 * pattern that loops against the whole song, or the same file at double time. The externally clocked
+		 * MIDI Player node does this, and so does the Metronome node with a Loop input. The MIDI Clock Offset
+		 * and Seek Blocker nodes set a driving clock too, but handle its events themselves rather than through
+		 * Advance(DrivingClock, ...), so none of the following applies to them.
+		 *
+		 * A loop here is a backward jump that is part of playback, which nobody asked for. Any other jump is a seek.
+		 *
+		 * What Advance(DrivingClock, ...) does with each of the driving clock's events:
+		 * - On the first advance, this clock seeks to the driving clock's tick, scaled by this clock's speed and
+		 *   wrapped into its own loop.
+		 * - An advance moves this clock by the same number of ticks, scaled by this clock's speed (SetSpeed).
+		 *   It loops on its own loop (SetupPersistentLoop) like an undriven clock, whatever the driving clock does.
+		 * - The driving clock's loop is this clock's loop too: an FLoop back to the driving clock's loop start,
+		 *   wrapped into this clock's own loop. Its length runs from there to where this clock was, so it need
+		 *   not match either clock's loop length. When that tick is ahead of this clock, or a seek already moved
+		 *   this clock in the block, it is an FSeek instead, and when this clock is already at that tick, nothing.
+		 * - The driving clock's seek is an FSeek to the same tick, wrapped into this clock's own loop.
+		 * - Tempo, speed and transport changes pass through.
+		 *
+		 * Loop and seek destinations are not scaled by this clock's speed, so away from tick 0 they are only
+		 * right at speed 1.
+		 */
 		UE_API void SetDrivingClock(FConstSharedMidiClockPtr NewExternalClockDriver);
 		FConstSharedMidiClockPtr GetDrivingClock() const { return ExternalClockDriver; }
 
@@ -84,7 +110,7 @@ namespace HarmonixMetasound
 		UE_API float GetLoopLengthMs() const;
 
 		// process and advance the clock based on the driving clock given sample frames
-		// will handle the driving clock events based on the frame range
+		// will handle the driving clock events based on the frame range. See SetDrivingClock for what it reports.
 		UE_API void Advance(const FMidiClock& DrivingClock, int32 StartFrame, int32 NumFrames);
 
 		// process and advance the clock normally based on the given sample frames

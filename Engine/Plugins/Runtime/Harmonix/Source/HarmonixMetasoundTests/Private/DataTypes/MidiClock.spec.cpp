@@ -380,6 +380,151 @@ namespace HarmonixMetasoundTests::MidiClock
 				TestEqual("Clock Current Tick", TestClock->GetNextMidiTickToProcess(), ExpectedTick);
 			});
 
+			It("EventType::Loop.ReachesADrivenClockAsALoop", [&, this]()
+			{
+				const int32 LoopLengthTicks = 8 * Harmonix::Midi::Constants::GTicksPerQuarterNoteInt;
+				DrivingClock->SetupPersistentLoop(0, LoopLengthTicks);
+
+				TestClock->SetTransportState(0, HarmonixMetasound::EMusicPlayerTransportState::Playing);
+				DrivingClock->SetTransportState(0, HarmonixMetasound::EMusicPlayerTransportState::Playing);
+				// A few blocks short of the loop end, so the driven clock's first sync seek and the loop land on different passes.
+				const float BlockMs = FMidiClock::kMidiGranularity * 1000.0f / OperatorSettings.GetSampleRate();
+				const int32 BlockTicks = FMath::CeilToInt32(DrivingClock->GetSongMapEvaluator().MsToTick(BlockMs));
+				const int32 StartTick = LoopLengthTicks - 3 * BlockTicks;
+				DrivingClock->SeekTo(0, StartTick, StartTick);
+
+				TOptional<MidiClockMessageTypes::FLoop> DrivenLoop;
+				for (int32 Pass = 0; Pass < 8 && !DrivenLoop; ++Pass)
+				{
+					TestClock->PrepareBlock();
+					DrivingClock->PrepareBlock();
+					DrivingClock->Advance(0, FMidiClock::kMidiGranularity);
+					TestClock->Advance(*DrivingClock, 0, FMidiClock::kMidiGranularity);
+					for (const FMidiClockEvent& Event : TestClock->GetMidiClockEventsInBlock())
+					{
+						if (Pass > 0)
+						{
+							TestFalse("Following the loop is not a seek", Event.Msg.IsType<MidiClockMessageTypes::FSeek>());
+						}
+						const MidiClockMessageTypes::FLoop* AsLoop = Event.Msg.TryGet<MidiClockMessageTypes::FLoop>();
+						if (AsLoop && !DrivenLoop)
+						{
+							DrivenLoop = *AsLoop;
+						}
+					}
+				}
+				if (!TestTrue("The driving clock's loop reached the driven clock as a loop", DrivenLoop.IsSet()))
+				{
+					return;
+				}
+				TestEqual("It loops back to the loop start", DrivenLoop->FirstTickInLoop, 0);
+				TestEqual("It loops over the driving clock's loop", DrivenLoop->LengthInTicks, LoopLengthTicks);
+				TestEqual("The driven clock is where the driving clock is", TestClock->GetNextMidiTickToProcess(), DrivingClock->GetNextMidiTickToProcess());
+			});
+
+			It("EventType::Loop.DrivenClockLoopsOnItsOwnAndWithTheDrivingClock", [&, this]()
+			{
+				// 8 beats against 3: the driven clock loops at beats 3 and 6, then is at beat 2 when the driving clock loops.
+				const int32 TicksPerBeat = Harmonix::Midi::Constants::GTicksPerQuarterNoteInt;
+				const int32 DrivingLoopTicks = 8 * TicksPerBeat;
+				const int32 DrivenLoopTicks = 3 * TicksPerBeat;
+				DrivingClock->SetupPersistentLoop(0, DrivingLoopTicks);
+				TestClock->SetupPersistentLoop(0, DrivenLoopTicks);
+
+				TestClock->SetTransportState(0, HarmonixMetasound::EMusicPlayerTransportState::Playing);
+				DrivingClock->SetTransportState(0, HarmonixMetasound::EMusicPlayerTransportState::Playing);
+
+				const float BlockMs = FMidiClock::kMidiGranularity * 1000.0f / OperatorSettings.GetSampleRate();
+				const int32 MaxPasses = FMath::CeilToInt32(DrivingClock->GetSongMapEvaluator().TickToMs(DrivingLoopTicks) / BlockMs) + 4;
+
+				bool bDrivingClockLooped = false;
+				TArray<int32> DrivenLoopLengths;
+				for (int32 Pass = 0; Pass < MaxPasses && !bDrivingClockLooped; ++Pass)
+				{
+					TestClock->PrepareBlock();
+					DrivingClock->PrepareBlock();
+					DrivingClock->Advance(0, FMidiClock::kMidiGranularity);
+					TestClock->Advance(*DrivingClock, 0, FMidiClock::kMidiGranularity);
+					for (const FMidiClockEvent& Event : DrivingClock->GetMidiClockEventsInBlock())
+					{
+						bDrivingClockLooped |= Event.Msg.IsType<MidiClockMessageTypes::FLoop>();
+					}
+					for (const FMidiClockEvent& Event : TestClock->GetMidiClockEventsInBlock())
+					{
+						TestFalse("Neither loop is a seek", Event.Msg.IsType<MidiClockMessageTypes::FSeek>());
+						if (const MidiClockMessageTypes::FLoop* AsLoop = Event.Msg.TryGet<MidiClockMessageTypes::FLoop>())
+						{
+							TestEqual("Every loop goes back to tick 0", AsLoop->FirstTickInLoop, 0);
+							DrivenLoopLengths.Add(AsLoop->LengthInTicks);
+						}
+					}
+				}
+				TestTrue("The driving clock looped", bDrivingClockLooped);
+				if (!TestEqual("Its own loop twice, then the driving clock's", DrivenLoopLengths.Num(), 3))
+				{
+					return;
+				}
+				TestEqual("Its own first loop", DrivenLoopLengths[0], DrivenLoopTicks);
+				TestEqual("Its own second loop", DrivenLoopLengths[1], DrivenLoopTicks);
+				TestEqual("The driving clock's loop, from beat 2 of its own", DrivenLoopLengths[2], 2 * TicksPerBeat);
+			});
+
+			It("EventType::Loop.ReachesADrivenClockAsASeekWhenItJumpsForward", [&, this]()
+			{
+				// The driving clock loops over beats 5 to 10, the driven one over 0 to 3. Its sync puts it at beat 2,
+				// it loops on its own at the driving clock's beats 6 and 9, and is at beat 1 when the driving clock
+				// loops back to beat 5, which is beat 2 of its own loop: ahead of it.
+				const int32 TicksPerBeat = Harmonix::Midi::Constants::GTicksPerQuarterNoteInt;
+				const int32 DrivingLoopStartTick = 5 * TicksPerBeat;
+				const int32 DrivingLoopTicks = 5 * TicksPerBeat;
+				DrivingClock->SetupPersistentLoop(DrivingLoopStartTick, DrivingLoopTicks);
+				TestClock->SetupPersistentLoop(0, 3 * TicksPerBeat);
+
+				TestClock->SetTransportState(0, HarmonixMetasound::EMusicPlayerTransportState::Playing);
+				DrivingClock->SetTransportState(0, HarmonixMetasound::EMusicPlayerTransportState::Playing);
+				DrivingClock->SeekTo(0, DrivingLoopStartTick, DrivingLoopStartTick);
+
+				const float BlockMs = FMidiClock::kMidiGranularity * 1000.0f / OperatorSettings.GetSampleRate();
+				const int32 MaxPasses = FMath::CeilToInt32(DrivingClock->GetSongMapEvaluator().TickToMs(DrivingLoopTicks) / BlockMs) + 4;
+
+				bool bDrivingClockLooped = false;
+				int32 OwnLoops = 0;
+				TOptional<int32> SeekTickOnDrivingLoop;
+				for (int32 Pass = 0; Pass < MaxPasses && !bDrivingClockLooped; ++Pass)
+				{
+					TestClock->PrepareBlock();
+					DrivingClock->PrepareBlock();
+					DrivingClock->Advance(0, FMidiClock::kMidiGranularity);
+					TestClock->Advance(*DrivingClock, 0, FMidiClock::kMidiGranularity);
+					for (const FMidiClockEvent& Event : DrivingClock->GetMidiClockEventsInBlock())
+					{
+						bDrivingClockLooped |= Event.Msg.IsType<MidiClockMessageTypes::FLoop>();
+					}
+					for (const FMidiClockEvent& Event : TestClock->GetMidiClockEventsInBlock())
+					{
+						if (Event.Msg.IsType<MidiClockMessageTypes::FLoop>())
+						{
+							TestFalse("Following the driving clock forward is not a loop", bDrivingClockLooped);
+							++OwnLoops;
+						}
+						else if (bDrivingClockLooped && !SeekTickOnDrivingLoop)
+						{
+							if (const MidiClockMessageTypes::FSeek* Seek = Event.Msg.TryGet<MidiClockMessageTypes::FSeek>())
+							{
+								SeekTickOnDrivingLoop = Seek->NewNextTick;
+							}
+						}
+					}
+				}
+				TestTrue("The driving clock looped", bDrivingClockLooped);
+				TestEqual("The driven clock looped on its own twice", OwnLoops, 2);
+				if (!TestTrue("The driving clock's loop reached the driven clock as a seek", SeekTickOnDrivingLoop.IsSet()))
+				{
+					return;
+				}
+				TestEqual("It seeks forward to beat 2 of its own loop", *SeekTickOnDrivingLoop, 2 * TicksPerBeat);
+			});
+
 
 			It("ProccessClockEvent(SeekTo)", [&, this]()
 			{
