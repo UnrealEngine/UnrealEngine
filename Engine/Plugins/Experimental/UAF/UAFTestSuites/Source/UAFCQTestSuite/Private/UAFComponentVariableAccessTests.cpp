@@ -32,6 +32,7 @@
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "RigVMHost.h"
+#include "RigVMCore/RigVM.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UAFTestBlueprintLibrary.h"
 #include "Subsystems/EditorActorSubsystem.h"
@@ -41,6 +42,7 @@
 #include "Variables/AnimNextSharedVariablesFactory.h"
 #include "Variables/AnimNextUniversalObjectLocatorBindingData.h"
 #include "Variables/IAnimNextRigVMVariableInterface.h"
+#include "Variables/RigUnit_CopyModuleProxyVariables.h"
 #include "Variables/AnimNextSoftVariableReference.h"
 #include "Variables/UAFInputVariableReference.h"
 #include "Variables/UAFVariableScope.h"
@@ -697,13 +699,28 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 		return CastChecked<IRigVMClientHost>(UE::UAF::UncookedOnly::FUtils::GetEditorData(System));
 	}
 
-	void CreateSystemReferencingStruct(const TCHAR* InAssetName)
+	// Each source is a shared-variables asset or a native struct, added as an entry in order.
+	void CreateSystemReferencing(const TCHAR* InAssetName, TConstArrayView<const UObject*> InSharedVariableSources)
 	{
 		System = CastChecked<UUAFSystem>(UAFTestsUtilities::CreateFactoryObject(
 			NewObject<UUAFSystemFactory>(), UUAFSystem::StaticClass(), InAssetName));
 		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(System);
-		ASSERT_THAT(IsNotNull(EditorData->AddSharedVariablesStruct(GetNativeInputStruct(), false, false)));
-		ASSERT_THAT(IsNotNull(EditorData->AddSharedVariablesStruct(GetNativeInternalStruct(), false, false)));
+		for (const UObject* Source : InSharedVariableSources)
+		{
+			if (const UUAFSharedVariables* SourceAsset = Cast<UUAFSharedVariables>(Source))
+			{
+				ASSERT_THAT(IsNotNull(EditorData->AddSharedVariables(SourceAsset, false, false)));
+			}
+			else
+			{
+				ASSERT_THAT(IsNotNull(EditorData->AddSharedVariablesStruct(CastChecked<UScriptStruct>(Source), false, false)));
+			}
+		}
+	}
+
+	void CreateSystemReferencingStruct(const TCHAR* InAssetName)
+	{
+		CreateSystemReferencing(InAssetName, { GetNativeInputStruct(), GetNativeInternalStruct() });
 	}
 
 	void LinkToPrePhysics(URigVMController* InController, URigVMNode* InNode)
@@ -743,13 +760,18 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 		return EdNode != nullptr ? EdNode->GetModelNode() : nullptr;
 	}
 
-	// A System whose pre-physics event copies the native Input member into Internal Mirror
+	// A System whose pre-physics event copies the native Input member into Mirror
 	void CreateSystemMirroringNativeInput(const TCHAR* InAssetName)
 	{
-		CreateSystemReferencingStruct(InAssetName);
+		CreateSystemMirroringNativeInput(InAssetName, EUAFVariableScope::Internal, { GetNativeInputStruct(), GetNativeInternalStruct() });
+	}
+
+	void CreateSystemMirroringNativeInput(const TCHAR* InAssetName, EUAFVariableScope InMirrorScope, TConstArrayView<const UObject*> InSharedVariableSources)
+	{
+		CreateSystemReferencing(InAssetName, InSharedVariableSources);
 		IUAFRigVMVariableInterface* Mirror = UAFTestsUtilities::AddVariable(System, FAnimNextParamType::GetType<float>(), NativeMirrorName, TEXT("-1.0"));
 		ASSERT_THAT(IsNotNull(Mirror));
-		ASSERT_THAT(IsTrue(Mirror->SetVariableScope(EUAFVariableScope::Internal)));
+		ASSERT_THAT(IsTrue(Mirror->SetVariableScope(InMirrorScope)));
 
 		URigVMController* Controller = GetSystemHost()->GetControllerByName(TEXT("RigVMGraph"));
 		ASSERT_THAT(IsNotNull(Controller));
@@ -833,6 +855,108 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 			const FUAFInputVariableReference InternalRef = FUAFInputVariableReference::FromName(NativeInternalName, GetNativeInternalStruct());
 			ASSERT_THAT(AreEqual(EPropertyBagResult::PropertyNotFound, SetFloat(SystemRef, InternalRef, 99.0f)));
 			SystemRef.Reset();
+		});
+	}
+
+	// Writes 42 to the native Input member and checks the Get node sees it after one frame
+	void ExpectGetNodeReadsExternalWrite()
+	{
+		FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), GEditor->GetEditorWorldContext().World(),
+			EAnimNextModuleInitMethod::None, FUAFInputVariableContext::Create());
+
+		RunFrame(SystemRef);
+		ASSERT_THAT(IsTrue(4.0f == ReadMirror(SystemRef), TEXT("Before any write the Get node reads the native default")));
+
+		const FUAFInputVariableReference InputRef = FUAFInputVariableReference::FromName(NativeInputName, GetNativeInputStruct());
+		ASSERT_THAT(AreEqual(EPropertyBagResult::Success, SetFloat(SystemRef, InputRef, 42.0f)));
+		RunFrame(SystemRef);
+		ASSERT_THAT(IsTrue(42.0f == ReadMirror(SystemRef), TEXT("The Get node reads the flushed external write")));
+		SystemRef.Reset();
+	}
+
+	TEST_METHOD(NativeStruct_InputFlushesWithOnlyLocalSystemVariables)
+	{
+		TestCommandBuilder.Do(TEXT("A native Input write reaches the graph when the Input struct is the System's only public variable source"), [this]()
+		{
+			CreateSystemMirroringNativeInput(TEXT("Sys_NativeInputLocalMirror"), EUAFVariableScope::Local, { GetNativeInputStruct() });
+			ExpectGetNodeReadsExternalWrite();
+		});
+	}
+
+	TEST_METHOD(NativeStruct_InputFlushesAfterPrivateSharedVariablesAsset)
+	{
+		TestCommandBuilder.Do(TEXT("A native Input write reaches the graph when an asset without public variables is listed first"), [this]()
+		{
+			UUAFSharedVariables* PrivateSharedVariables = CastChecked<UUAFSharedVariables>(UAFTestsUtilities::CreateFactoryObject(
+				NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass()));
+			ExtraTestAssets.Add(PrivateSharedVariables);
+			CreateSystemMirroringNativeInput(TEXT("Sys_NativeInputAfterPrivateAsset"), EUAFVariableScope::Local, { PrivateSharedVariables, GetNativeInputStruct() });
+			ExpectGetNodeReadsExternalWrite();
+		});
+	}
+
+	TEST_METHOD(NativeStruct_InputFlushesThroughSharedVariablesAsset)
+	{
+		TestCommandBuilder.Do(TEXT("A native Input write reaches the graph when the Input struct comes through a shared-variables asset"), [this]()
+		{
+			SharedVariables = CastChecked<UUAFSharedVariables>(UAFTestsUtilities::CreateFactoryObject(
+				NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass(), TEXT("SV_NativeInputHolder")));
+			ASSERT_THAT(IsNotNull(UE::UAF::UncookedOnly::FUtils::GetEditorData(SharedVariables)->AddSharedVariablesStruct(GetNativeInputStruct(), false, false)));
+			CreateSystemMirroringNativeInput(TEXT("Sys_NativeInputThroughAsset"), EUAFVariableScope::Local, { SharedVariables });
+			ExpectGetNodeReadsExternalWrite();
+		});
+	}
+
+	// Whether the compiled VM runs the node that flushes external Input writes
+	bool HasInputFlushNode() const
+	{
+		const URigVM* VM = System->GetRigVM();
+		return VM != nullptr && VM->GetFunctions().ContainsByPredicate([](const FRigVMFunction* InFunction)
+		{
+			return InFunction != nullptr && InFunction->Struct == FRigUnit_CopyModuleProxyVariables::StaticStruct();
+		});
+	}
+
+	TEST_METHOD(FlushNode_NotCompiledForOnlyLocalVariables)
+	{
+		TestCommandBuilder.Do(TEXT("A System with only Local variables compiles no Input flush"), [this]()
+		{
+			CreateSystemReferencing(TEXT("Sys_FlushLocalOnly"), {});
+			IUAFRigVMVariableInterface* LocalVariable = UAFTestsUtilities::AddVariable(System, FAnimNextParamType::GetType<float>(), TEXT("LocalOnly"), TEXT("0.0"));
+			ASSERT_THAT(IsNotNull(LocalVariable));
+			ASSERT_THAT(IsTrue(LocalVariable->SetVariableScope(EUAFVariableScope::Local)));
+			GetSystemHost()->RecompileVM();
+			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
+			ASSERT_THAT(IsFalse(HasInputFlushNode()));
+		});
+	}
+
+	TEST_METHOD(FlushNode_CompiledForInputStructOnly)
+	{
+		TestCommandBuilder.Do(TEXT("A System whose only public variables are in a native Input struct compiles the Input flush"), [this]()
+		{
+			CreateSystemReferencing(TEXT("Sys_FlushInputStructOnly"), { GetNativeInputStruct() });
+			GetSystemHost()->RecompileVM();
+			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
+			ASSERT_THAT(IsTrue(HasInputFlushNode()));
+		});
+	}
+
+	TEST_METHOD(FlushNode_CompiledForInputVariableAfterEmptyAsset)
+	{
+		TestCommandBuilder.Do(TEXT("An Input variable in a shared-variables asset listed after an empty one compiles the Input flush"), [this]()
+		{
+			UUAFSharedVariables* EmptySharedVariables = CastChecked<UUAFSharedVariables>(UAFTestsUtilities::CreateFactoryObject(
+				NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass(), TEXT("SV_FlushEmpty")));
+			ExtraTestAssets.Add(EmptySharedVariables);
+			SharedVariables = CastChecked<UUAFSharedVariables>(UAFTestsUtilities::CreateFactoryObject(
+				NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass(), TEXT("SV_FlushInput")));
+			AddScopedVariable(TEXT("AssetInput"), TEXT("1.0"), EUAFVariableScope::Input);
+
+			CreateSystemReferencing(TEXT("Sys_FlushAfterEmptyAsset"), { EmptySharedVariables, SharedVariables });
+			GetSystemHost()->RecompileVM();
+			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
+			ASSERT_THAT(IsTrue(HasInputFlushNode()));
 		});
 	}
 

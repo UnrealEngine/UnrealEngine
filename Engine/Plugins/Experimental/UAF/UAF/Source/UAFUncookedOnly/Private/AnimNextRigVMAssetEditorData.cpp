@@ -4343,25 +4343,9 @@ URigVMLibraryNode* UUAFRigVMAssetEditorData::AddFunction(FName InFunctionName, b
 
 bool UUAFRigVMAssetEditorData::HasPublicVariables() const
 {
-	for(UUAFRigVMAssetEntry* Entry : Entries)
-	{
-		if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
-		{
-			if(UE::UAF::IsCrossAssetVisible(VariableEntry->GetVariableScope()))
-			{
-				return true;
-			}
-		}
-		else if(UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(Entry))
-		{
-			if(SharedVariablesEntry->GetAsset())
-			{
-				UUAFSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFSharedVariables_EditorData>(SharedVariablesEntry->GetAsset());
-				return EditorData->HasPublicVariables();
-			}
-		}
-	}
-	return false;
+	TArray<FVariableInfo> PublicVariables;
+	GetAllVariables(PublicVariables, EVariableRecursion::IncludeShared, EVariableAccessFilter::PublicOnly);
+	return !PublicVariables.IsEmpty();
 }
 
 void UUAFRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVariables, EVariableRecursion InRecursion, EVariableAccessFilter InAccess) const
