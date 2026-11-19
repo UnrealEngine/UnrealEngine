@@ -674,7 +674,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	template<typename T, typename... TArgs>
 	void AddTransitionPayload(TArgs&&... Args)
 	{
-		static_assert(TIsDerivedFrom<T, FStateTreeTransitionPayloadBase>::IsDerived, "T must derive from FStateTreeTransitionPayloadBase.");
+		static_assert(std::is_base_of_v<FStateTreeTransitionPayloadBase, T>, "T must derive from FStateTreeTransitionPayloadBase.");
 		AddTransitionPayload(FInstancedStruct::Make<T>(Forward<TArgs>(Args)...));
 	}
 
