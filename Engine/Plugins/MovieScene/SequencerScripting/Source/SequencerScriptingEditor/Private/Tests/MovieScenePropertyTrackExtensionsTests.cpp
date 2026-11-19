@@ -152,6 +152,52 @@ void FMovieScenePropertyTrackExtensionsSpec::Define()
 		TestTrue(TEXT("Refused reference rejected, native enum still accepted"), IsSingleError(Errors, TEXT("Rejected for enum test")));
 		TestEqual(TEXT("Enum unchanged by the refused reference"), UMovieScenePropertyTrackExtensions::GetEnumTrackEnum(Track), StaticEnum<ECameraShakePlaySpace>());
 	});
+
+	It("sets and reads a native enum while the asset folder permissions hide native types", [this]()
+	{
+		using namespace UE::SequencerScripting::Tests;
+		UMovieSceneEnumTrack* Track = Sequence->GetMovieScene()->AddTrack<UMovieSceneEnumTrack>();
+		const FName Owner(*FGuid::NewGuid().ToString());
+		IAssetTools::Get().GetFolderPermissionList()->AddDenyListItem(Owner, TEXT("/Script"));
+		ON_SCOPE_EXIT
+		{
+			IAssetTools::Get().GetFolderPermissionList()->UnregisterOwner(Owner);
+		};
+
+		UEnum* const Enum = StaticEnum<ECameraShakePlaySpace>();
+		UEnum* ReadBack = nullptr;
+		const TArray<FString> Errors = CaptureScriptErrors([Track, Enum, &ReadBack]()
+		{
+			UMovieScenePropertyTrackExtensions::SetEnumTrackEnum(Track, Enum);
+			ReadBack = UMovieScenePropertyTrackExtensions::GetEnumTrackEnum(Track);
+		});
+		TestTrue(TEXT("A native enum raises nothing"), Errors.IsEmpty());
+		TestEqual(TEXT("Native enum read back"), ReadBack, Enum);
+	});
+
+	It("refuses a write to a native class default while the writable folder permissions exclude /Script", [this]()
+	{
+		using namespace UE::SequencerScripting::Tests;
+		UMovieSceneEnumTrack* const Default = GetMutableDefault<UMovieSceneEnumTrack>();
+		UEnum* const OriginalEnum = Default->GetEnum();
+		const FName Owner(*FGuid::NewGuid().ToString());
+		IAssetTools::Get().GetWritableFolderPermissionList()->AddDenyListItem(Owner, TEXT("/Script"));
+		ON_SCOPE_EXIT
+		{
+			IAssetTools::Get().GetWritableFolderPermissionList()->UnregisterOwner(Owner);
+			if (Default->GetEnum() != OriginalEnum)
+			{
+				Default->SetEnum(OriginalEnum);
+			}
+		};
+
+		const TArray<FString> Errors = CaptureScriptErrors([Default]()
+		{
+			UMovieScenePropertyTrackExtensions::SetEnumTrackEnum(Default, StaticEnum<ECameraShakePlaySpace>());
+		});
+		TestTrue(TEXT("Writing the class default raises"), IsSingleError(Errors, TEXT("read-only")));
+		TestEqual(TEXT("The class default's enum is unchanged"), Default->GetEnum(), OriginalEnum);
+	});
 }
 
 #endif

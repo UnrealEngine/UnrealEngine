@@ -19,7 +19,9 @@
 #include "Editor/EditorEngine.h"
 #include "IAssetTools.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/PackageName.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -277,7 +279,13 @@ namespace UE::SequencerScripting
 		OutError.Reset();
 #if WITH_EDITOR
 		// Runtime-created scenes and transient scripting objects have no asset policy to consult.
-		if (!Object || Object->GetOutermost() == GetTransientPackage())
+		const UPackage* Outermost = Object ? Object->GetOutermost() : nullptr;
+		if (!Object || Outermost == GetTransientPackage())
+		{
+			return true;
+		}
+		// Reading a native type (a class, struct or enum in a /Script package) has no asset policy to consult.
+		if (!bRequireWritable && Object->IsA<UField>() && FPackageName::IsScriptPackage(Outermost->GetName()))
 		{
 			return true;
 		}

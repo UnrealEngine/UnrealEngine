@@ -657,7 +657,23 @@ bool FControlRigEditorSequencerControlsVisibilityAndToolsTest::RunTest(const FSt
 	}
 	UControlRig* ControlRig = Fixture.ControlRig;
 
-	TArray<FString> Errors = CaptureScriptErrors([this, ControlRig]()
+	// Animation Mode has no toolkit in the Linux editor run with -renderoffscreen; its tool calls then raise.
+	const TArray<FString> ToolkitErrors = CaptureScriptErrors([]()
+	{
+		UControlRigSequencerEditorLibrary::IsAnimationModeToolOpen(EControlRigAnimationModeTool::Details);
+	});
+	const bool bHasToolkit = ToolkitErrors.IsEmpty();
+	if (!bHasToolkit)
+	{
+		TestTrue(TEXT("Without a toolkit, a tool call raises that Animation Mode has no toolkit"), IsSingleError(ToolkitErrors, TEXT("Animation Mode has no toolkit")));
+#if PLATFORM_LINUX
+		AddInfo(TEXT("Animation Mode has no toolkit in this editor; the tool open and close checks are skipped"));
+#else
+		AddError(TEXT("Animation Mode has no toolkit"));
+#endif
+	}
+
+	TArray<FString> Errors = CaptureScriptErrors([this, ControlRig, bHasToolkit]()
 	{
 		// Per-rig control visibility.
 		UControlRigSequencerEditorLibrary::SetControlRigControlsVisible(ControlRig, false);
@@ -666,17 +682,20 @@ bool FControlRigEditorSequencerControlsVisibilityAndToolsTest::RunTest(const FSt
 		TestTrue(TEXT("Showing the rig's controls reads back"), UControlRigSequencerEditorLibrary::GetControlRigControlsVisible(ControlRig));
 
 		// Opening and closing each tool, restoring how it was.
-		const UEnum* ToolEnum = StaticEnum<EControlRigAnimationModeTool>();
-		for (int32 Index = 0; Index < ToolEnum->NumEnums() - 1; ++Index)
+		if (bHasToolkit)
 		{
-			const EControlRigAnimationModeTool Tool = static_cast<EControlRigAnimationModeTool>(ToolEnum->GetValueByIndex(Index));
-			const FString Name = ToolEnum->GetNameStringByIndex(Index);
-			const bool bWasOpen = UControlRigSequencerEditorLibrary::IsAnimationModeToolOpen(Tool);
-			UControlRigSequencerEditorLibrary::SetAnimationModeToolOpen(Tool, true);
-			TestTrue(FString::Printf(TEXT("Opening %s opens it"), *Name), UControlRigSequencerEditorLibrary::IsAnimationModeToolOpen(Tool));
-			UControlRigSequencerEditorLibrary::SetAnimationModeToolOpen(Tool, false);
-			TestFalse(FString::Printf(TEXT("Closing %s closes it"), *Name), UControlRigSequencerEditorLibrary::IsAnimationModeToolOpen(Tool));
-			UControlRigSequencerEditorLibrary::SetAnimationModeToolOpen(Tool, bWasOpen);
+			const UEnum* ToolEnum = StaticEnum<EControlRigAnimationModeTool>();
+			for (int32 Index = 0; Index < ToolEnum->NumEnums() - 1; ++Index)
+			{
+				const EControlRigAnimationModeTool Tool = static_cast<EControlRigAnimationModeTool>(ToolEnum->GetValueByIndex(Index));
+				const FString Name = ToolEnum->GetNameStringByIndex(Index);
+				const bool bWasOpen = UControlRigSequencerEditorLibrary::IsAnimationModeToolOpen(Tool);
+				UControlRigSequencerEditorLibrary::SetAnimationModeToolOpen(Tool, true);
+				TestTrue(FString::Printf(TEXT("Opening %s opens it"), *Name), UControlRigSequencerEditorLibrary::IsAnimationModeToolOpen(Tool));
+				UControlRigSequencerEditorLibrary::SetAnimationModeToolOpen(Tool, false);
+				TestFalse(FString::Printf(TEXT("Closing %s closes it"), *Name), UControlRigSequencerEditorLibrary::IsAnimationModeToolOpen(Tool));
+				UControlRigSequencerEditorLibrary::SetAnimationModeToolOpen(Tool, bWasOpen);
+			}
 		}
 	});
 	if (!TestEqual(TEXT("Visibility and tool operations raise nothing"), Errors.Num(), 0))
