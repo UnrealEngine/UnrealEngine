@@ -4,9 +4,9 @@
 
 #include "EdGraph/EdGraph.h"
 #include "Editor.h"
-#include "MetaSoundToolsetLayout.h"
 #include "MetasoundAssetKey.h"
 #include "MetasoundAssetManager.h"
+#include "MetasoundEditorGraphLayout.h"
 #include "MetasoundEditorLiteralValue.h"
 #include "MetasoundEditorSubsystem.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
@@ -248,7 +248,7 @@ void UE::MetaSoundToolset::Library::GetNodeInstancePins(UMetaSoundBuilderBase* B
 
 	TArray<const FMetasoundFrontendVertex*> Inputs;
 	TArray<const FMetasoundFrontendVertex*> Outputs;
-	GetNodeVerticesInDisplayOrder(DocBuilder, *Lookup.Node, Lookup.Class, PageId, Inputs, Outputs);
+	Metasound::Editor::GetNodeVerticesInDisplayOrder(DocBuilder, *Lookup.Node, Lookup.Class, PageId, Inputs, Outputs);
 
 	OutInputs.Reserve(Inputs.Num());
 	for (const FMetasoundFrontendVertex* Vertex : Inputs)
@@ -344,7 +344,7 @@ TArray<UE::MetaSoundToolset::FMetaSoundToolsetNodeInstance> UE::MetaSoundToolset
 
 		TArray<const FMetasoundFrontendVertex*> Inputs;
 		TArray<const FMetasoundFrontendVertex*> Outputs;
-		GetNodeVerticesInDisplayOrder(DocBuilder, Node, Class, PageId, Inputs, Outputs);
+		Metasound::Editor::GetNodeVerticesInDisplayOrder(DocBuilder, Node, Class, PageId, Inputs, Outputs);
 
 		Instance.Inputs.Reserve(Inputs.Num());
 		for (const FMetasoundFrontendVertex* Vertex : Inputs)
@@ -365,46 +365,6 @@ TArray<UE::MetaSoundToolset::FMetaSoundToolsetNodeInstance> UE::MetaSoundToolset
 		Results.Add(MoveTemp(Instance));
 	}
 	return Results;
-}
-
-void UE::MetaSoundToolset::Library::GetNodeVerticesInDisplayOrder(const FMetaSoundFrontendDocumentBuilder& DocBuilder,
-	const FMetasoundFrontendNode& Node, const FMetasoundFrontendClass* Class, const FGuid& PageId,
-	TArray<const FMetasoundFrontendVertex*>& OutInputs, TArray<const FMetasoundFrontendVertex*>& OutOutputs)
-{
-	OutInputs.Reset();
-	OutOutputs.Reset();
-	const FGuid& NodeId = Node.GetID();
-
-	// The editor makes pins for the user-modifiable vertices only, and sorts that list, so its sort order
-	// indexes the filtered list rather than the interface.
-	TArray<const FMetasoundFrontendVertex*> OtherInputs;
-	for (const FMetasoundFrontendVertex& Vertex : Node.Interface.Inputs)
-	{
-		(DocBuilder.IsNodeInputConnectionUserModifiable(NodeId, Vertex.VertexID, &PageId) ? OutInputs : OtherInputs).Add(&Vertex);
-	}
-	TArray<const FMetasoundFrontendVertex*> OtherOutputs;
-	for (const FMetasoundFrontendVertex& Vertex : Node.Interface.Outputs)
-	{
-		(DocBuilder.IsNodeOutputConnectionUserModifiable(NodeId, Vertex.VertexID, &PageId) ? OutOutputs : OtherOutputs).Add(&Vertex);
-	}
-
-#if WITH_EDITORONLY_DATA
-	if (Class)
-	{
-		const FMetasoundFrontendClassInterface& ClassInterface = Class->GetInterfaceForNode(Node);
-		ClassInterface.GetInputStyle().SortVertices(OutInputs, [&DocBuilder, &NodeId, &PageId](const FMetasoundFrontendVertex& Vertex)
-		{
-			return DocBuilder.GetNodeInputDisplayName(NodeId, Vertex.Name, &PageId);
-		});
-		ClassInterface.GetOutputStyle().SortVertices(OutOutputs, [&DocBuilder, &NodeId, &PageId](const FMetasoundFrontendVertex& Vertex)
-		{
-			return DocBuilder.GetNodeOutputDisplayName(NodeId, Vertex.Name, &PageId);
-		});
-	}
-#endif // WITH_EDITORONLY_DATA
-
-	OutInputs.Append(OtherInputs);
-	OutOutputs.Append(OtherOutputs);
 }
 
 FMetaSoundNodeClassPins UE::MetaSoundToolset::Library::GetClassInterfaceForNode(
@@ -1022,7 +982,9 @@ bool UE::MetaSoundToolset::Library::LayoutGraph(UMetaSoundBuilderBase* Builder, 
 		EditorGraph->Modify();
 	}
 
-	return Layout::LayoutPage(*Builder, OutNodesPositioned);
+	const TOptional<TArray<FGuid>> PositionedNodeIDs = Metasound::Editor::LayoutPage(Builder->GetBuilder(), Builder->GetBuilder().GetBuildPageID(), Metasound::Editor::EGraphLayoutMode::ArrangeAll);
+	OutNodesPositioned = PositionedNodeIDs.IsSet() ? PositionedNodeIDs->Num() : 0;
+	return PositionedNodeIDs.IsSet();
 }
 
 bool UE::MetaSoundToolset::Library::PlaceUnpositionedNodes(UMetaSoundBuilderBase* Builder)
@@ -1031,75 +993,21 @@ bool UE::MetaSoundToolset::Library::PlaceUnpositionedNodes(UMetaSoundBuilderBase
 	{
 		return false;
 	}
-
+	// Graph inputs and outputs add a node to every page, not just the build page.
 	FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
-	const FMetasoundFrontendGraph* GraphPtr = Private::FindActivePageGraph(DocBuilder);
-	if (!GraphPtr)
+	TArray<FGuid> PageIDs;
+	for (const FMetasoundFrontendGraph& Graph : DocBuilder.GetConstDocumentChecked().RootGraph.GetConstGraphPages())
 	{
-		return false;
+		PageIDs.Add(Graph.PageID);
 	}
 
-	// The editor draws a node at roughly HeaderPx + max(inputs, outputs) * PinPx. Stacking by a
-	// fixed pitch instead is what makes the engine's own InitNodeLocations overlap: its slots are
-	// 120 apart and a node with six pins is nearer 220.
-	//
-	// PinPx is 35 rather than 30 because rows carrying a widget - a Type dropdown, say - are taller
-	// than a plain pin, and 30 measured about 40 short on an 8-pin oscillator. The gap on top of that
-	// was chosen by eye against a real graph: 40 left the nodes
-	// visibly touching. Both are estimates of what Slate renders, which the document cannot know.
-	constexpr double HeaderPx = 40.0;
-	constexpr double PinPx = 35.0;
-	constexpr double GapPx = 100.0;
-
-	auto NodeHeight = [](const FMetasoundFrontendNode& Node)
+	bool bPlacedAny = false;
+	for (const FGuid& PageID : PageIDs)
 	{
-		const int32 PinCount = FMath::Max(Node.Interface.Inputs.Num(), Node.Interface.Outputs.Num());
-		return HeaderPx + PinCount * PinPx;
-	};
-
-	// Keyed by ID rather than pointer: SetNodeLocation below mutates the nodes being iterated.
-	TArray<TPair<FGuid, double>> Unpositioned;
-	bool bAnyPositioned = false;
-	double LeftX = 0.0;
-	double BottomY = 0.0;
-
-	for (const FMetasoundFrontendNode& Node : GraphPtr->Nodes)
-	{
-		if (Node.Style.Display.Locations.IsEmpty())
-		{
-			Unpositioned.Emplace(Node.GetID(), NodeHeight(Node));
-			continue;
-		}
-
-		const FVector2D Location = Node.Style.Display.Locations.CreateConstIterator()->Value;
-		LeftX = bAnyPositioned ? FMath::Min(LeftX, Location.X) : Location.X;
-		BottomY = bAnyPositioned ? FMath::Max(BottomY, Location.Y + NodeHeight(Node))
-								 : Location.Y + NodeHeight(Node);
-		bAnyPositioned = true;
+		const TOptional<TArray<FGuid>> PositionedNodeIDs = Metasound::Editor::LayoutPage(DocBuilder, PageID, Metasound::Editor::EGraphLayoutMode::Unpositioned);
+		bPlacedAny |= PositionedNodeIDs.IsSet() && !PositionedNodeIDs->IsEmpty();
 	}
-
-	if (Unpositioned.IsEmpty())
-	{
-		return false;
-	}
-
-	// Nothing placed yet, so there is no arrangement to preserve and nothing to collide with. The
-	// engine's column layout is the better first arrangement, and it is what the new-asset path
-	// already uses, so a graph built from scratch keeps looking exactly as it does today.
-	if (!bAnyPositioned)
-	{
-		Builder->InitNodeLocations();
-		return true;
-	}
-
-	double NextY = BottomY + GapPx;
-	for (const TPair<FGuid, double>& Entry : Unpositioned)
-	{
-		DocBuilder.SetNodeLocation(Entry.Key, FVector2D(LeftX, NextY));
-		NextY += Entry.Value + GapPx;
-	}
-
-	return true;
+	return bPlacedAny;
 }
 
 bool UE::MetaSoundToolset::Library::RefreshEditorGraph(UMetaSoundBuilderBase* Builder)

@@ -46,15 +46,6 @@ namespace UE::MetaSoundToolset::Library
 		const FMetaSoundToolsetNode& Node, const FGuid& PageId);
 
 	/**
-	 * A node's pins in the order the MetaSound editor draws them (FGraphBuilder::SynchronizeNodePins): the
-	 * pins a user can connect, by the class interface's sort order and then display name, followed by the
-	 * rest in document order. A null Class leaves document order. The pointers are into Node.
-	 */
-	void GetNodeVerticesInDisplayOrder(const FMetaSoundFrontendDocumentBuilder& DocBuilder,
-		const FMetasoundFrontendNode& Node, const FMetasoundFrontendClass* Class, const FGuid& PageId,
-		TArray<const FMetasoundFrontendVertex*>& OutInputs, TArray<const FMetasoundFrontendVertex*>& OutOutputs);
-
-	/**
 	 * The interface the node's class declares, accounting for a node configuration.
 	 * For naming a node's pins with their descriptions, which the node itself does not carry.
 	 */
@@ -227,13 +218,9 @@ namespace UE::MetaSoundToolset::Library
 	bool LayoutGraph(UMetaSoundBuilderBase* Builder, int32& OutNodesPositioned);
 
 	/**
-	 * Gives a position to any node that has none. A node added to a document carries no location,
-	 * and the editor builds its graph view from stored locations, so without this an added node
-	 * stays invisible.
-	 *
-	 * Two paths: if some nodes are already positioned, the unpositioned ones stack below them and
-	 * the existing arrangement is untouched; if none are, the whole graph goes through the engine's
-	 * InitNodeLocations instead. False when the builder is null or every node already has a location.
+	 * Gives a position to any drawn node that has none, on every page, without moving the rest. A node added
+	 * to a document carries no location, and the editor builds its graph view from stored locations, so
+	 * without this an added node stays invisible. False when the builder is null or nothing needed a position.
 	 */
 	bool PlaceUnpositionedNodes(UMetaSoundBuilderBase* Builder);
 

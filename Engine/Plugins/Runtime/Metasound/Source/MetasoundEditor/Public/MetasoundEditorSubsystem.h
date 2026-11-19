@@ -7,6 +7,7 @@
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "MetasoundBuilderBase.h"
 #include "MetasoundDocumentInterface.h"
+#include "MetasoundEditorGraphTypes.h"
 #include "MetasoundEditorNodeClassTypes.h"
 #include "MetasoundFrontendDocument.h"
 #include "Misc/Optional.h"
@@ -230,6 +231,88 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Preview")
 	UE_API void PreviewMetaSoundInEditor(UMetaSoundSource* MetaSound, double StartTime = 0.0);
+
+	/** Graph inputs, in declaration order. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API TArray<FMetaSoundGraphMember> GetGraphInputs(UObject* MetaSound);
+
+	/** Graph outputs, in declaration order. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API TArray<FMetaSoundGraphMember> GetGraphOutputs(UObject* MetaSound);
+
+	/** Variables of PageName's graph. Raises if the MetaSound has no graph for PageName. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API TArray<FMetaSoundGraphMember> GetGraphVariables(UObject* MetaSound, FName PageName);
+
+	/**
+	 * Pages the MetaSound has a graph for, in project page order. A graph whose page was removed from the
+	 * project settings is left out. Independent of the pages input defaults are stored on.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API TArray<FName> GetGraphPageNames(UObject* MetaSound);
+
+	/** Defaults InputName stores, one per page, in project page order. Raises if the input doesn't exist. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API TArray<FMetaSoundGraphInputPageDefault> GetGraphInputPageDefaults(UObject* MetaSound, FName InputName);
+
+	/**
+	 * Stores Value as InputName's default on PageName, adding the page default if absent. Raises if the input
+	 * or page doesn't exist, or Value can't be read as the input's data type.
+	 *
+	 * @param Value As FMetaSoundGraphInputPageDefault::Value reads back. Empty stores no value.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphInputPageDefault(UObject* MetaSound, FName InputName, FName PageName, const FString& Value);
+
+	/**
+	 * Removes InputName's default on PageName, so the page falls back to another. Raises if the input or page
+	 * doesn't exist, PageName is Default, or the input stores no default there.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void RemoveGraphInputPageDefault(UObject* MetaSound, FName InputName, FName PageName);
+
+	/**
+	 * The default each graph input plays when the game targets TargetPage on Platform, resolved as the editor's
+	 * input details do: TargetPage, then each earlier project page, then Default. A page is skipped when the input
+	 * stores no default on it, or Platform can't target it and it's excluded from cook. PageName on each entry is
+	 * the page the value came from. A literal set on a graph input node isn't reflected here.
+	 *
+	 * @param TargetPage A page declared in the project settings.
+	 * @param Platform   A platform name, as the editor's audition platform list shows it. Editor skips no page.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API TArray<FMetaSoundGraphInputPageDefault> ResolveGraphInputDefaults(UObject* MetaSound, FName TargetPage, FName Platform);
+
+	/**
+	 * Adds a graph for PageName, copied from the last graph in the MetaSound's graph list, as every page needs the
+	 * interface's input and output nodes. The last graph isn't necessarily the one added most recently: removing a page
+	 * moves the last graph into the removed one's slot. Raises if the page isn't declared in the project settings or the
+	 * MetaSound already has a graph for it.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void AddGraphPage(UObject* MetaSound, FName PageName);
+
+	/** Removes PageName's graph. Raises if PageName is Default or the MetaSound has no graph for it. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void RemoveGraphPage(UObject* MetaSound, FName PageName);
+
+	/**
+	 * Gives a location to PageName's nodes that have none, as a block below everything already placed.
+	 * The editor doesn't draw a node without a location, and nodes a script adds have none, so call this once
+	 * the script's edits are done. Placed nodes don't move; with none placed, the whole page is arranged.
+	 * An output deleted from the canvas keeps its node without a location, so this draws it again.
+	 * Raises if the MetaSound has no graph for PageName.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void PlaceUnplacedNodes(UObject* MetaSound, FName PageName);
+
+	/**
+	 * Rearranges every node on PageName by connection depth, discarding the current arrangement, and refits
+	 * comment boxes around their members. Like PlaceUnplacedNodes, draws outputs deleted from the canvas again.
+	 * Raises as PlaceUnplacedNodes does.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void ArrangeMetaSound(UObject* MetaSound, FName PageName);
 
 	static UE_API UMetaSoundEditorSubsystem& GetChecked();
 	static UE_API const UMetaSoundEditorSubsystem& GetConstChecked();
