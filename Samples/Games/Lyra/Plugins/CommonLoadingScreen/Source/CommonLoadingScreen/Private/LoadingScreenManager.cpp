@@ -383,7 +383,7 @@ bool ULoadingScreenManager::CheckForAnyNeedToShowLoadingScreen()
 	}
 
 	UGameViewportClient* GameViewportClient = LocalGameInstance->GetGameViewportClient();
-	const bool bIsInSplitscreen = GameViewportClient->GetCurrentSplitscreenConfiguration() != ESplitScreenType::None;
+	const bool bIsInSplitscreen = GameViewportClient && GameViewportClient->GetCurrentSplitscreenConfiguration() != ESplitScreenType::None;
 
 	// In splitscreen we need all player controllers to be present
 	if (bIsInSplitscreen && bMissingAnyLocalPC)
@@ -453,8 +453,10 @@ bool ULoadingScreenManager::ShouldShowLoadingScreen()
 		{
 			// Make sure we're rendering the world at this point, so that textures will actually stream in
 			//@TODO: If bNeedToShowLoadingScreen bounces back true during this window, we won't turn this off again...
-			UGameViewportClient* GameViewportClient = GetGameInstance()->GetGameViewportClient();
-			GameViewportClient->bDisableWorldRendering = false;
+			if (UGameViewportClient* GameViewportClient = GetGameInstance()->GetGameViewportClient())
+			{
+				GameViewportClient->bDisableWorldRendering = false;
+			}
 
 			DebugReasonForShowingOrHidingLoadingScreen = FString::Printf(TEXT("Keeping loading screen up for an additional %.2f seconds to allow texture streaming"), HoldLoadingScreenAdditionalSecs);
 			bWantToForceShowLoadingScreen = true;
@@ -512,7 +514,7 @@ void ULoadingScreenManager::ShowLoadingScreen()
 		TSubclassOf<UUserWidget> LoadingScreenWidgetClass = Settings->LoadingScreenWidget.TryLoadClass<UUserWidget>();
 		UGameViewportClient* GameViewportClient = LocalGameInstance->GetGameViewportClient();
 
-		if (GameViewportClient->bEnablePlayersSplitRT)
+		if (GameViewportClient && GameViewportClient->bEnablePlayersSplitRT)
 		{
 			for (ULocalPlayer* Player : LocalGameInstance->GetLocalPlayers())
 			{
@@ -531,7 +533,10 @@ void ULoadingScreenManager::ShowLoadingScreen()
 					}
 
 					PlayersLoadingScreenWidgets.Add(Player, PlayerWidget);
-					GameViewportClient->AddViewportWidgetForPlayer(Player, PlayerWidget.ToSharedRef(), Settings->LoadingScreenZOrder);
+					if (GameViewportClient)
+					{
+						GameViewportClient->AddViewportWidgetForPlayer(Player, PlayerWidget.ToSharedRef(), Settings->LoadingScreenZOrder);
+					}
 				}
 			}
 		}
@@ -548,7 +553,10 @@ void ULoadingScreenManager::ShowLoadingScreen()
 			}
 
 			// Add to the viewport at a high ZOrder to make sure it is on top of most things
-			GameViewportClient->AddViewportWidgetContent(LoadingScreenWidget.ToSharedRef(), Settings->LoadingScreenZOrder);
+			if (GameViewportClient)
+			{
+				GameViewportClient->AddViewportWidgetContent(LoadingScreenWidget.ToSharedRef(), Settings->LoadingScreenZOrder);
+			}
 		}
 
 		ChangePerformanceSettings(/*bEnableLoadingScreen=*/ true);
@@ -602,24 +610,15 @@ void ULoadingScreenManager::HideLoadingScreen()
 void ULoadingScreenManager::RemoveWidgetFromViewport()
 {
 	UGameInstance* LocalGameInstance = GetGameInstance();
-	bool bUseSplitRT = false;
 	UGameViewportClient* GameViewportClient = LocalGameInstance->GetGameViewportClient();
-
+	
 	if (GameViewportClient && GameViewportClient->bEnablePlayersSplitRT)
 	{
-		bUseSplitRT = true;
-	}
-
-	if (bUseSplitRT)
-	{
-		if (GameViewportClient)
+		for (auto& Pair : PlayersLoadingScreenWidgets)
 		{
-			for (auto& Pair : PlayersLoadingScreenWidgets)
+			if (Pair.Key.IsValid() && Pair.Value.IsValid())
 			{
-				if (Pair.Key.IsValid() && Pair.Value.IsValid())
-				{
-					GameViewportClient->RemoveViewportWidgetForPlayer(Pair.Key.Get(), Pair.Value.ToSharedRef());
-				}
+				GameViewportClient->RemoveViewportWidgetForPlayer(Pair.Key.Get(), Pair.Value.ToSharedRef());
 			}
 		}
 		PlayersLoadingScreenWidgets.Empty();
@@ -662,15 +661,18 @@ void ULoadingScreenManager::ChangePerformanceSettings(bool bEnabingLoadingScreen
 
 	FShaderPipelineCache::SetBatchMode(bEnabingLoadingScreen ? FShaderPipelineCache::BatchMode::Fast : FShaderPipelineCache::BatchMode::Background);
 
-	// Don't bother drawing the 3D world while we're loading
-	GameViewportClient->bDisableWorldRendering = bEnabingLoadingScreen;
-
-	// Make sure to prioritize streaming in levels if the loading screen is up
-	if (UWorld* ViewportWorld = GameViewportClient->GetWorld())
+	if (GameViewportClient)
 	{
-		if (AWorldSettings* WorldSettings = ViewportWorld->GetWorldSettings(false, false))
+		// Don't bother drawing the 3D world while we're loading
+		GameViewportClient->bDisableWorldRendering = bEnabingLoadingScreen;
+
+		// Make sure to prioritize streaming in levels if the loading screen is up
+		if (UWorld* ViewportWorld = GameViewportClient->GetWorld())
 		{
-			WorldSettings->bHighPriorityLoadingLocal = bEnabingLoadingScreen;
+			if (AWorldSettings* WorldSettings = ViewportWorld->GetWorldSettings(false, false))
+			{
+				WorldSettings->bHighPriorityLoadingLocal = bEnabingLoadingScreen;
+			}
 		}
 	}
 
