@@ -2105,6 +2105,13 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 			continue;
 		}
 
+		if (Cluster.COTFS.ForceRecookPackages.Contains(PackageNameForIncrementalTest))
+		{
+			SetIncrementallyModified(PlatformIndex, PackagePlatformData, bPreviouslyCooked,
+				EIncrementallyModifiedReason::ForceRecook, SetModifiedArgs);
+			continue;
+		}
+
 		if (!QueryPlatformData.bTransitiveBuildDependenciesResolvedAsNotModified)
 		{
 			FName ModifiedTransitiveBuildDependency;

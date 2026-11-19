@@ -24,6 +24,7 @@ enum class EIncrementallyModifiedReason : uint8
 	TargetDomainKey,
 	TransitiveBuildDependency,
 	IncrementalCookDisabled,
+	ForceRecook,
 	NoGenerator,
 	GeneratorOtherPlatform,
 	Count,

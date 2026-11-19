@@ -620,7 +620,7 @@ void FSaveCookedPackageContext::DebugAnalyzeDependencies()
 
 const TCHAR* LexToString(UE::Cook::EIncrementallyModifiedReason Reason)
 {
-	static_assert(static_cast<int>(EIncrementallyModifiedReason::Count) == 7);
+	static_assert(static_cast<int>(EIncrementallyModifiedReason::Count) == 8);
 	switch (Reason)
 	{
 	case EIncrementallyModifiedReason::None: return TEXT("None");
@@ -628,6 +628,7 @@ const TCHAR* LexToString(UE::Cook::EIncrementallyModifiedReason Reason)
 	case EIncrementallyModifiedReason::TargetDomainKey:  return TEXT("TargetDomainKey");
 	case EIncrementallyModifiedReason::TransitiveBuildDependency:  return TEXT("TransitiveBuildDependency");
 	case EIncrementallyModifiedReason::IncrementalCookDisabled:  return TEXT("IncrementalCookDisabled");
+	case EIncrementallyModifiedReason::ForceRecook:  return TEXT("ForceRecook");
 	case EIncrementallyModifiedReason::NoGenerator:  return TEXT("NoGenerator");
 	case EIncrementallyModifiedReason::GeneratorOtherPlatform: return TEXT("GeneratorOtherPlatform");
 	default: return TEXT("Invalid");

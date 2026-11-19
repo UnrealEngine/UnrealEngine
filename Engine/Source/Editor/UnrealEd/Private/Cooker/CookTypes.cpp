@@ -2,6 +2,8 @@
 
 #include "CookTypes.h"
 
+#include "Algo/AllOf.h"
+#include "Algo/AnyOf.h"
 #include "CompactBinaryTCP.h"
 #include "Containers/StringView.h"
 #include "Cooker/CookArtifactView.h"
@@ -18,6 +20,7 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/Char.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/ReverseIterate.h"
@@ -836,6 +839,38 @@ void ParseBoolParamOrValue(const TCHAR* CommandLine, const TCHAR* ParamNameNoDas
 	{
 		*bOutExists = false;
 	}
+}
+
+bool TryParseBool(FStringView Token, bool& bOutValue)
+{
+	FStringView Digits = Token;
+	if (Digits.StartsWith(TEXT('-')))
+	{
+		Digits.RightChopInline(1);
+	}
+	if (!Digits.IsEmpty() && Algo::AllOf(Digits, [](TCHAR Char) { return FChar::IsDigit(Char); }))
+	{
+		// Compare digits against '0' rather than calling Atoi to avoid overflow on long strings of digits.
+		bOutValue = Algo::AnyOf(Digits, [](TCHAR Char) { return Char != TEXT('0'); });
+		return true;
+	}
+	for (FStringView TrueLiteral : { TEXTVIEW("true"), TEXTVIEW("on"), TEXTVIEW("t"), TEXTVIEW("yes") })
+	{
+		if (Token.Equals(TrueLiteral, ESearchCase::IgnoreCase))
+		{
+			bOutValue = true;
+			return true;
+		}
+	}
+	for (FStringView FalseLiteral : { TEXTVIEW("false"), TEXTVIEW("off"), TEXTVIEW("f"), TEXTVIEW("no") })
+	{
+		if (Token.Equals(FalseLiteral, ESearchCase::IgnoreCase))
+		{
+			bOutValue = false;
+			return true;
+		}
+	}
+	return false;
 }
 
 bool TrySetCommandLineValue(const TCHAR* Match, FStringView NewValue)

@@ -10546,10 +10546,67 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 		bForceRecook = true;
 		bForceRecookCommandLineArgPresent = true;
 	}
-	if (FParse::Value(CommandLine, TEXT("-forcerecook="), Text))
+	ForceRecookPackages.Empty();
+	if (FParse::Value(CommandLine, TEXT("-forcerecook="), Text, false /* bShouldStopOnSeparator */))
 	{
-		LexFromString(bForceRecook, Text);
-		bForceRecookCommandLineArgPresent = true;
+		TArray<FStringView, TInlineAllocator<4>> ForceRecookTokens;
+		UE::String::ParseTokensMultiple(Text, UE::Cook::GetCommandLineDelimiterChars(), ForceRecookTokens,
+			UE::String::EParseTokensOptions::SkipEmpty | UE::String::EParseTokensOptions::Trim);
+		if (ForceRecookTokens.IsEmpty())
+		{
+			UE_LOGF(LogCook, Fatal,
+				"Invalid commandline argument: \"-ForceRecook=\". -ForceRecook must be given a value or must be provided without an equals as shorthand for -ForceRecook=true.");
+		}
+		bool bForceRecookPackagesSpecified = false;
+		for (FStringView Token : ForceRecookTokens)
+		{
+			bool bTokenValue = false;
+			if (UE::Cook::TryParseBool(Token, bTokenValue))
+			{
+				if (ForceRecookTokens.Num() > 1)
+				{
+					UE_LOGF(LogCook, Fatal,
+						"-ForceRecook=%ls looks like a multiple value assignment of forcerecook values (to e.g. force the recook of specified packages). "
+						"%.*ls was interpreted as a boolean value. Boolean value settings must not be provided when multiple values are provided to -ForceRecook=.",
+						*Text, Token.Len(), Token.GetData());
+				}
+				bForceRecook = bTokenValue;
+				bForceRecookCommandLineArgPresent = true;
+			}
+			else if (Token == TEXTVIEW("CommandLine") || Token == TEXTVIEW("<CommandLine>"))
+			{
+				UE_LOGF(LogCook, Display,
+					"-ForceRecook=CommandLine was specified. All -package= and -map= package inputs on commandline will be force recooked.");
+				BeginContext.bForceRecookCommandLinePackages = true;
+				bForceRecookPackagesSpecified = true;
+			}
+			else
+			{
+				TStringBuilder<256> LongPackageName;
+				UE::Cook::FPackageData* PackageData = nullptr;
+				if (FPackageName::TryConvertFilenameToLongPackageName(Token, LongPackageName))
+				{
+					PackageData = PackageDatas->TryAddPackageDataByPackageName(FName(LongPackageName.ToView()));
+				}
+				if (PackageData)
+				{
+					ForceRecookPackages.Add(PackageData->GetPackageName());
+					bForceRecookPackagesSpecified = true;
+				}
+				else
+				{
+					UE_LOGF(LogCook, Fatal,
+						"Unrecognized token '%.*ls' passed to -ForceRecook=%ls. Valid values are true|false|CommandLine|<LongPackageName>|<PackageFileName>, with multiple values separated by '+'.",
+						Token.Len(), Token.GetData(), *Text);
+				}
+			}
+		}
+		if (bForceRecookPackagesSpecified)
+		{
+			// Requesting a recook of specific packages implies an incremental cook of all other packages.
+			bForceRecook = false;
+			bForceRecookCommandLineArgPresent = true;
+		}
 	}
 
 	const bool bIncrementalOrLegacyIterative = !bForceRecook &&
@@ -12350,6 +12407,13 @@ void UCookOnTheFlyServer::GenerateInitialRequests(FBeginCookContext& BeginContex
 		{
 			// add path to package, not any asset within
 			CookMaps.AddUnique(AssetData.GetSoftObjectPath().GetLongPackageName());
+		}
+	}
+	if (BeginContext.bForceRecookCommandLinePackages)
+	{
+		for (const FString& CookMap : CookMaps)
+		{
+			ForceRecookPackages.Add(FName(CookMap));
 		}
 	}
 

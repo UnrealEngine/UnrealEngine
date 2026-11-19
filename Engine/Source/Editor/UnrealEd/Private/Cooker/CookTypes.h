@@ -553,6 +553,12 @@ namespace UE::Cook
 		*/
 	void ParseBoolParamOrValue(const TCHAR* CommandLine, const TCHAR* ParamNameNoDashOrEquals, bool& bInOutValue,
 		bool* bOutExists = nullptr);
+
+	/**
+	 * Interprets Token as a bool if it is an integer or one of true|false|on|off|t|f|yes|no (case-insensitive).
+	 * Returns false and leaves bOutValue unchanged if Token is not a bool.
+	 */
+	bool TryParseBool(FStringView Token, bool& bOutValue);
 	
 	/**
 	 * Sets the -Match switch (e.g. Match "TargetPlatform=") on the process command line to NewValue: removes every copy of the
@@ -802,6 +808,8 @@ struct FBeginCookContext
 	/** The list of platforms by themselves, for passing to functions that need just a list of platforms */
 	TArray<ITargetPlatform*> TargetPlatforms;
 	UCookOnTheFlyServer& COTFS;
+	/** Set from -ForceRecook=CommandLine; the packages requested on the commandline are added to ForceRecookPackages. */
+	bool bForceRecookCommandLinePackages = false;
 };
 
 /** Helper struct for FBeginCookContextForWorker; holds the context data for each platform being cooked */

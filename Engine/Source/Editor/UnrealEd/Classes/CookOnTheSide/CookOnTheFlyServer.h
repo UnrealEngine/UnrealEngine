@@ -1548,6 +1548,8 @@ private:
 	TSet<FName> CookFilterIncludedClasses;
 	/** Classes (and all subclasses) that were listed as the only asset classes that should be cooked in the filter settings. */
 	TSet<FName> CookFilterIncludedAssetClasses;
+	/** Packages that were requested on commandline as -forcerecook */
+	TSet<FName> ForceRecookPackages;
 
 	ELogVerbosity::Type CookerIdleWarningSeverity = ELogVerbosity::Warning;
 	ELogVerbosity::Type UnexpectedLoadWarningSeverity = ELogVerbosity::Warning;
