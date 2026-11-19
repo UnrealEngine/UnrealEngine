@@ -2,6 +2,7 @@
 
 #include "Commandlets/GatherTextFromAssetsCommandlet.h"
 
+#include "Algo/AnyOf.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
@@ -21,6 +22,7 @@
 #include "Engine/World.h"
 #include "Framework/Commands/Commands.h"
 #include "GatherTextMetaDataHelper.h"
+#include "GatherTextLocRecord.h"
 #include "GatherTextPathMatcher.h"
 #include "HAL/FileManager.h"
 #include "ICollectionContainer.h"
@@ -385,7 +387,44 @@ namespace UE::Private::GatherTextFromAssetsCommandlet
 		return Package;
 	}
 
-	bool GatherTextFromPackage(UPackage* Package, const bool bIsMapPackage, const TSet<FGuid>& ExternalActors, const TSet<FName>& ExternalPackages, const bool bGatherFromPrimaryPackage, const bool bGatherFromExternalPackages, TArray<FGatherableTextData>& OutGatherableTextDataArray)
+	/**
+	 * The text gathered from one package, kept apart from that of the other packages gathered with it (eg, the external actors of a world), so
+	 * that each package is recorded as the Site of its own text (see UE::GatherText::FTextSites)
+	 */
+	struct FPackageGatherableTextData
+	{
+		FName PackageName;
+		/** The package it was gathered with, for an external package (eg, the world of an external actor), otherwise none */
+		FName OuterPackageName;
+		TArray<FGatherableTextData> GatherableTextDataArray;
+
+		friend FArchive& operator<<(FArchive& Ar, FPackageGatherableTextData& InOutData)
+		{
+			return Ar << InOutData.PackageName << InOutData.OuterPackageName << InOutData.GatherableTextDataArray;
+		}
+	};
+
+	bool HasGatherableTextData(const TArray<FPackageGatherableTextData>& InPackageGatherableTextData)
+	{
+		return Algo::AnyOf(InPackageGatherableTextData, [](const FPackageGatherableTextData& InData) { return InData.GatherableTextDataArray.Num() > 0; });
+	}
+
+	/** The outermost package of a package, following its outer packages (which can be external too, eg, an entity in a prefab) */
+	FName GetOutermostPackageName(const TMap<FName, FName>& InExternalToOuterPackages, FName InPackageName)
+	{
+		for (int32 Depth = 0; Depth < InExternalToOuterPackages.Num(); ++Depth)
+		{
+			const FName* OuterPackageName = InExternalToOuterPackages.Find(InPackageName);
+			if (!OuterPackageName || *OuterPackageName == InPackageName)
+			{
+				break;
+			}
+			InPackageName = *OuterPackageName;
+		}
+		return InPackageName;
+	}
+
+	bool GatherTextFromPackage(UPackage* Package, const bool bIsMapPackage, const TSet<FGuid>& ExternalActors, const TSet<FName>& ExternalPackages, const bool bGatherFromPrimaryPackage, const bool bGatherFromExternalPackages, TArray<FPackageGatherableTextData>& OutPackageGatherableTextData)
 	{
 		// Because packages may not have been resaved after this flagging was implemented, we may have added packages to load that weren't flagged - potential false positives.
 		// The loading process should have reflagged said packages so that only true positives will have this flag.
@@ -395,8 +434,10 @@ namespace UE::Private::GatherTextFromAssetsCommandlet
 			if (bGatherFromPrimaryPackage)
 			{
 				// Gathers from the given package
+				FPackageGatherableTextData& PackageGatherableTextData = OutPackageGatherableTextData.AddDefaulted_GetRef();
+				PackageGatherableTextData.PackageName = Package->GetFName();
 				EPropertyLocalizationGathererResultFlags GatherableTextResultFlags = EPropertyLocalizationGathererResultFlags::Empty;
-				FPropertyLocalizationDataGatherer(OutGatherableTextDataArray, Package, GatherableTextResultFlags);
+				FPropertyLocalizationDataGatherer(PackageGatherableTextData.GatherableTextDataArray, Package, GatherableTextResultFlags);
 			}
 
 			if (bGatherFromExternalPackages && bHasExternalObjects)
@@ -434,12 +475,15 @@ namespace UE::Private::GatherTextFromAssetsCommandlet
 						ForEachActorParams.ActorGuids = ExternalActors.Array();
 
 						FWorldPartitionHelpers::ForEachActorWithLoading(WorldPartition,
-							[&OutGatherableTextDataArray](const FWorldPartitionActorDescInstance* ActorDescInstance)
+							[&OutPackageGatherableTextData, Package](const FWorldPartitionActorDescInstance* ActorDescInstance)
 							{
 								if (const AActor* Actor = ActorDescInstance->GetActor())
 								{
+									FPackageGatherableTextData& PackageGatherableTextData = OutPackageGatherableTextData.AddDefaulted_GetRef();
+									PackageGatherableTextData.PackageName = Actor->GetExternalPackage()->GetFName();
+									PackageGatherableTextData.OuterPackageName = Package->GetFName();
 									EPropertyLocalizationGathererResultFlags GatherableTextResultFlags = EPropertyLocalizationGathererResultFlags::Empty;
-									FPropertyLocalizationDataGatherer(OutGatherableTextDataArray, Actor->GetExternalPackage(), GatherableTextResultFlags);
+									FPropertyLocalizationDataGatherer(PackageGatherableTextData.GatherableTextDataArray, Actor->GetExternalPackage(), GatherableTextResultFlags);
 								}
 								return true;
 							}, ForEachActorParams);
@@ -451,8 +495,11 @@ namespace UE::Private::GatherTextFromAssetsCommandlet
 				{
 					if (UPackage* ExternalPackage = FindPackage(nullptr, FNameBuilder(ExternalPackageName).ToString()))
 					{
+						FPackageGatherableTextData& PackageGatherableTextData = OutPackageGatherableTextData.AddDefaulted_GetRef();
+						PackageGatherableTextData.PackageName = ExternalPackageName;
+						PackageGatherableTextData.OuterPackageName = Package->GetFName();
 						EPropertyLocalizationGathererResultFlags GatherableTextResultFlags = EPropertyLocalizationGathererResultFlags::Empty;
-						FPropertyLocalizationDataGatherer(OutGatherableTextDataArray, ExternalPackage, GatherableTextResultFlags);
+						FPropertyLocalizationDataGatherer(PackageGatherableTextData.GatherableTextDataArray, ExternalPackage, GatherableTextResultFlags);
 					}
 					else
 					{
@@ -626,7 +673,29 @@ UGatherTextFromAssetsCommandlet::UGatherTextFromAssetsCommandlet(const FObjectIn
 {
 }
 
-void UGatherTextFromAssetsCommandlet::ProcessGatherableTextDataArray(const TArray<FGatherableTextData>& GatherableTextDataArray)
+UE::GatherText::FTextSite UGatherTextFromAssetsCommandlet::MakePackageSite(const FName InPackageName, const FName InOuterPackageName) const
+{
+	FName OutermostPackageName = UE::Private::GatherTextFromAssetsCommandlet::GetOutermostPackageName(ExternalToOuterPackageNames, InPackageName);
+	if (OutermostPackageName == InPackageName && !InOuterPackageName.IsNone() && InOuterPackageName != InPackageName)
+	{
+		OutermostPackageName = UE::Private::GatherTextFromAssetsCommandlet::GetOutermostPackageName(ExternalToOuterPackageNames, InOuterPackageName);
+	}
+
+	UE::GatherText::FTextSite Site;
+	Site.Type = UE::GatherText::FTextSite::EType::Package;
+	Site.Path = OutermostPackageName.ToString();
+	if (OutermostPackageName != InPackageName)
+	{
+		Site.ExternalPath = InPackageName.ToString();
+		if (const FString* ObjectPath = ExternalPackageObjectPaths.Find(InPackageName))
+		{
+			Site.ObjectPath = *ObjectPath;
+		}
+	}
+	return Site;
+}
+
+void UGatherTextFromAssetsCommandlet::ProcessGatherableTextDataArray(const TArray<FGatherableTextData>& GatherableTextDataArray, const UE::GatherText::FTextSite& InSite)
 {
 	for (const FGatherableTextData& GatherableTextData : GatherableTextDataArray)
 	{
@@ -656,7 +725,7 @@ void UGatherTextFromAssetsCommandlet::ProcessGatherableTextDataArray(const TArra
 
 				FLocItem Source(GatherableTextData.SourceData.SourceString);
 
-				GatherManifestHelper->AddSourceText(GatherableTextData.NamespaceName, Source, Context);
+				AddGatheredSourceText(GatherableTextData.NamespaceName, Source, Context, InSite);
 			}
 		}
 	}
@@ -1410,7 +1479,7 @@ UGatherTextFromAssetsCommandlet::FPackagePendingGather* UGatherTextFromAssetsCom
 	return &PackagePendingGather;
 }
 
-void UGatherTextFromAssetsCommandlet::ExtractPackageNamesToGather(const TArray<FAssetData>& InAssetDataArray, TSet<FName>& OutPackageNames, TMap<FName, FName>& OutExternalToOuterPackages) const
+void UGatherTextFromAssetsCommandlet::ExtractPackageNamesToGather(const TArray<FAssetData>& InAssetDataArray, TSet<FName>& OutPackageNames, TMap<FName, FName>& OutExternalToOuterPackages, TMap<FName, FString>& OutExternalPackageObjectPaths) const
 {
 	// Collapse the assets down to a set of packages
 	OutPackageNames.Empty(InAssetDataArray.Num());
@@ -1422,6 +1491,13 @@ void UGatherTextFromAssetsCommandlet::ExtractPackageNamesToGather(const TArray<F
 		{
 			const FName OuterPackageName = FName(FPackageName::ObjectPathToPackageName(FNameBuilder(AssetData.GetOptionalOuterPathName()).ToView()));
 			OutExternalToOuterPackages.Add(AssetData.PackageName, OuterPackageName);
+
+			// The path of the external object, under its outer (eg, /Game/Map.Map:PersistentLevel.Actor), which its text is named under; an external
+			// package has one object (eg, one actor), so the first one is kept
+			if (!OutExternalPackageObjectPaths.Contains(AssetData.PackageName))
+			{
+				OutExternalPackageObjectPaths.Add(AssetData.PackageName, AssetData.GetObjectPathString());
+			}
 		}
 	}
 }
@@ -1431,16 +1507,7 @@ void UGatherTextFromAssetsCommandlet::KeepIncrementalGatherChangedPackages(TSet<
 	// The outermost package of an external package, following its outer packages (which can be external too, eg, an entity in a prefab)
 	auto GetOutermostPackageName = [&InOutExternalToOuterPackages](FName InPackageName)
 	{
-		for (int32 Depth = 0; Depth < InOutExternalToOuterPackages.Num(); ++Depth)
-		{
-			const FName* OuterPackageName = InOutExternalToOuterPackages.Find(InPackageName);
-			if (!OuterPackageName || *OuterPackageName == InPackageName)
-			{
-				break;
-			}
-			InPackageName = *OuterPackageName;
-		}
-		return InPackageName;
+		return UE::Private::GatherTextFromAssetsCommandlet::GetOutermostPackageName(InOutExternalToOuterPackages, InPackageName);
 	};
 
 	// Changes are listed by file, so find the file of each package (its extension is in the asset registry)
@@ -1709,7 +1776,7 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(const TMap<
 
 				UE::Private::GatherTextFromAssetsCommandlet::AssetGatherCacheMetrics.CountCachedAsset();
 
-				ProcessGatherableTextDataArray(PackagePendingGather.GatherableTextDataArray);
+				ProcessGatherableTextDataArray(PackagePendingGather.GatherableTextDataArray, MakePackageSite(PackagePendingGather.PackageName));
 			}
 
 			// If we're reporting or fixing assets with a stale gather cache then we still need to load this 
@@ -1785,7 +1852,7 @@ void UGatherTextFromAssetsCommandlet::MergeInExternalPackagesWithStaleOrMissingC
 bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FName>& OutPackagesWithStaleGatherCache)
 {
 	UE_SCOPED_TIMER(TEXT("UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages"), LogGatherTextFromAssetsCommandlet, Display);
-	TArray<FGatherableTextData> GatherableTextDataArray;
+	TArray<UE::Private::GatherTextFromAssetsCommandlet::FPackageGatherableTextData> PackageGatherableTextData;
 	int32 LocalNumPackagesProcessed = 0;
 	int32 LocalNumPackagesFailedLoading = 0;
 	int32 LocalPackageCount = PackagesPendingGather.Num();
@@ -1918,7 +1985,7 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 				}, EGetObjectsFlags::None);
 		}
 
-		if (UE::Private::GatherTextFromAssetsCommandlet::GatherTextFromPackage(Package, PackagePendingGather.bIsMapPackage, PackagePendingGather.ExternalActors, PackagePendingGather.ExternalPackages, /*bGatherFromPrimaryPackage*/true, /*bGatherFromExternalPackages*/false, GatherableTextDataArray))
+		if (UE::Private::GatherTextFromAssetsCommandlet::GatherTextFromPackage(Package, PackagePendingGather.bIsMapPackage, PackagePendingGather.ExternalActors, PackagePendingGather.ExternalPackages, /*bGatherFromPrimaryPackage*/true, /*bGatherFromExternalPackages*/false, PackageGatherableTextData))
 		{
 			UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "[%6.2f%%] Gathering package: '%ls'...", PercentageComplete, *PackageNameStr);
 
@@ -1974,18 +2041,21 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 			// Include any external packages that were determined to be stale
 			if (PackagePendingGather.ExternalActors.Num() > 0 || PackagePendingGather.ExternalPackages.Num() > 0)
 			{
-				UE::Private::GatherTextFromAssetsCommandlet::GatherTextFromPackage(Package, PackagePendingGather.bIsMapPackage, PackagePendingGather.ExternalActors, PackagePendingGather.ExternalPackages, /*bGatherFromPrimaryPackage*/false, /*bGatherFromExternalPackages*/true, GatherableTextDataArray);
+				UE::Private::GatherTextFromAssetsCommandlet::GatherTextFromPackage(Package, PackagePendingGather.bIsMapPackage, PackagePendingGather.ExternalActors, PackagePendingGather.ExternalPackages, /*bGatherFromPrimaryPackage*/false, /*bGatherFromExternalPackages*/true, PackageGatherableTextData);
 			}
 
 			// This package may have already been cached in cases where we're reporting or fixing assets with a stale gather cache
 			// This check prevents it being gathered a second time
-			if (PackagePendingGather.PackageLocCacheState != EPackageLocCacheState::Cached && GatherableTextDataArray.Num() > 0)
+			if (PackagePendingGather.PackageLocCacheState != EPackageLocCacheState::Cached && UE::Private::GatherTextFromAssetsCommandlet::HasGatherableTextData(PackageGatherableTextData))
 			{
 				UE::TScopeLock _(GatherManifestHelperMutex);
-				ProcessGatherableTextDataArray(GatherableTextDataArray);
+				for (const UE::Private::GatherTextFromAssetsCommandlet::FPackageGatherableTextData& Data : PackageGatherableTextData)
+				{
+					ProcessGatherableTextDataArray(Data.GatherableTextDataArray, MakePackageSite(Data.PackageName, Data.OuterPackageName));
+				}
 			}
 
-			GatherableTextDataArray.Reset();
+			PackageGatherableTextData.Reset();
 		}
 		else if (bPackageLocIdWasReset)
 		{
@@ -2191,12 +2261,14 @@ int32 UGatherTextFromAssetsCommandlet::Main(const FString& Params)
 	// Collect the basic information about the packages that we're going to gather from
 	TSet<FName> PackageNamesToGather;
 	TMap<FName, FName> ExternalToOuterPackages;
-	ExtractPackageNamesToGather(AssetDataArray, PackageNamesToGather, ExternalToOuterPackages);
+	ExternalPackageObjectPaths.Reset();
+	ExtractPackageNamesToGather(AssetDataArray, PackageNamesToGather, ExternalToOuterPackages, ExternalPackageObjectPaths);
 	AssetDataArray.Empty();
 	if (IsGatheringIncrementally())
 	{
 		KeepIncrementalGatherChangedPackages(PackageNamesToGather, ExternalToOuterPackages);
 	}
+	ExternalToOuterPackageNames = ExternalToOuterPackages;
 	PopulatePackagesPendingGather(MoveTemp(PackageNamesToGather));
 
 	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Discovering assets to gather took %.2f seconds.", FPlatformTime::Seconds() - DiscoveringAssetsStartTime);
@@ -2613,7 +2685,7 @@ bool UGatherTextFromAssetsCommandlet::ConfigureFromScript(const FString& GatherT
 
 		if (InputKeys.Num() > 0)
 		{
-			MetaDataHelper = MakePimpl<FGatherTextMetaDataHelper>(GatherManifestHelper);
+			MetaDataHelper = MakePimpl<FGatherTextMetaDataHelper>(GatherManifestHelper, TextSites);
 			MetaDataHelper->SetGatherParameters(MoveTemp(InputKeys), MoveTemp(OutputNamespaces), MoveTemp(OutputKeys));
 
 			MetaDataHelper->SetShouldGatherFromEditorOnlyData(bShouldGatherFromEditorOnlyData);
@@ -2756,13 +2828,16 @@ void UGatherTextFromAssetsCommandlet::IngestPackageResultFromWorker(const FGathe
 	{
 		FMemoryReader MemoryReader(PackageResult.GatherableTextData);
 
-		TArray<FGatherableTextData> GatherableTextData;
-		MemoryReader << GatherableTextData;
+		TArray<UE::Private::GatherTextFromAssetsCommandlet::FPackageGatherableTextData> PackageGatherableTextData;
+		MemoryReader << PackageGatherableTextData;
 
-		if (GatherableTextData.Num() > 0)
+		if (UE::Private::GatherTextFromAssetsCommandlet::HasGatherableTextData(PackageGatherableTextData))
 		{
 			UE::TScopeLock _(GatherManifestHelperMutex);
-			ProcessGatherableTextDataArray(GatherableTextData);
+			for (const UE::Private::GatherTextFromAssetsCommandlet::FPackageGatherableTextData& Data : PackageGatherableTextData)
+			{
+				ProcessGatherableTextDataArray(Data.GatherableTextDataArray, MakePackageSite(Data.PackageName, Data.OuterPackageName));
+			}
 		}
 	}
 
@@ -2930,11 +3005,12 @@ int32 UGatherTextFromAssetsWorkerCommandlet::Main(const FString& Params)
 			LogOutputTargetDevice.Reset();
 			if (UPackage* Package = UE::Private::GatherTextFromAssetsCommandlet::LoadPackageToGather(PackageNameStr, PackagePendingGather->bIsMapPackage))
 			{
-				TArray<FGatherableTextData> GatherableTextDataArray;
-				UE::Private::GatherTextFromAssetsCommandlet::GatherTextFromPackage(Package, PackagePendingGather->bIsMapPackage, PackagePendingGather->ExternalActors, PackagePendingGather->ExternalPackages, /*bGatherFromPrimaryPackage*/true, /*bGatherFromExternalPackages*/true, GatherableTextDataArray);
+				// Kept per package, so that the main process records each package as the Site of its own text
+				TArray<UE::Private::GatherTextFromAssetsCommandlet::FPackageGatherableTextData> PackageGatherableTextData;
+				UE::Private::GatherTextFromAssetsCommandlet::GatherTextFromPackage(Package, PackagePendingGather->bIsMapPackage, PackagePendingGather->ExternalActors, PackagePendingGather->ExternalPackages, /*bGatherFromPrimaryPackage*/true, /*bGatherFromExternalPackages*/true, PackageGatherableTextData);
 
 				FMemoryWriter MemoryWriter(PackageResultMessage->GatherableTextData);
-				MemoryWriter << GatherableTextDataArray;
+				MemoryWriter << PackageGatherableTextData;
 			}
 			else
 			{

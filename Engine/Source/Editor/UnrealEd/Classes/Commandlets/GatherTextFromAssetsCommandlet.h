@@ -94,7 +94,16 @@ class UGatherTextFromAssetsCommandlet : public UGatherTextCommandletBase
 	void AssignPackagesToWorkers(TConstArrayView<FGuid> IdleWorkerIds); // Note: You must hold PackagesPendingGatherMutex when calling this function
 	void IngestPackageResultFromWorker(const FGatherTextFromAssetsWorkerMessage_PackageResult& PackageResult, const bool bSendWorkIfIdle = false);
 
-	void ProcessGatherableTextDataArray(const TArray<FGatherableTextData>& GatherableTextDataArray);
+	/** Add the gathered text of a package to the manifest, recording the given Site for it (see MakePackageSite) */
+	void ProcessGatherableTextDataArray(const TArray<FGatherableTextData>& GatherableTextDataArray, const UE::GatherText::FTextSite& InSite);
+
+	/**
+	 * Get the Site of the text gathered from the given package: its outermost package (eg, the world of an external actor), which its text is named
+	 * under, and the package itself when it's an external package. The outermost package is found from the external packages of this gather, or
+	 * from the given outer package (eg, the world that an external actor was loaded with) when the package isn't one of them. An external package's
+	 * Site also has the path of its object (eg, the actor), when it's known.
+	 */
+	UE::GatherText::FTextSite MakePackageSite(const FName InPackageName, const FName InOuterPackageName = NAME_None) const;
 	
 	void CalculateDependenciesForPackagesPendingGather();
 
@@ -142,7 +151,8 @@ private:
 	bool DiscoverExternalPackages(TArray<FAssetData>& InOutAssetDataArray);
 	void RemoveExistingExternalPackages(TArray<FAssetData>& InOutAssetDataArray, const TSet<FName>* WorldPackageFilter, TSet<FName>& OutExternalActorsWorldPackageNames, TSet<FName>& OutGameFeatureDataPackageNames) const;
 
-	void ExtractPackageNamesToGather(const TArray<FAssetData>& InAssetDataArray, TSet<FName>& OutPackageNames, TMap<FName, FName>& OutExternalToOuterPackages) const;
+	/** Collapse the assets to their packages, and get the outer package and the object path of each external package (eg, the world and the path of an external actor) */
+	void ExtractPackageNamesToGather(const TArray<FAssetData>& InAssetDataArray, TSet<FName>& OutPackageNames, TMap<FName, FName>& OutExternalToOuterPackages, TMap<FName, FString>& OutExternalPackageObjectPaths) const;
 
 	/**
 	 * For an incremental gather: keep the packages to gather again, of those filtered in, and report both (see UGatherTextCommandletBase::ReportIncrementalGatherPackages).
@@ -261,6 +271,12 @@ private:
 
 	/** Helper for gathering text from field metadata (Blueprint/UserDefinedStruct/UserDefinedEnum). Non-null only when InputKeys is configured. */
 	TPimplPtr<FGatherTextMetaDataHelper> MetaDataHelper;
+
+	/** The outer package of each external package that this step gathers (see ExtractPackageNamesToGather), for the Sites of their text (see MakePackageSite) */
+	TMap<FName, FName> ExternalToOuterPackageNames;
+
+	/** The object path of each external package that this step gathers (eg, /Game/Map.Map:PersistentLevel.Actor), for the Sites of their text (see MakePackageSite) */
+	TMap<FName, FString> ExternalPackageObjectPaths;
 };
 
 /**
