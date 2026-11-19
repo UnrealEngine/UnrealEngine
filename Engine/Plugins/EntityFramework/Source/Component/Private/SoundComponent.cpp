@@ -32,7 +32,7 @@
 
 namespace UE::SceneGraphConfig
 {
-	static bool bMassAudioEnabled = false;
+	static bool bMassAudioEnabled = true;
 
 	static FAutoConsoleVariableRef CVarMassAudioEnabled(
 		MassAudioEnabledCVarName, bMassAudioEnabled,
