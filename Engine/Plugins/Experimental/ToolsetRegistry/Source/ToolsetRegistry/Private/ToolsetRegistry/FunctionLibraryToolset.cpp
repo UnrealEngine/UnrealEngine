@@ -88,8 +88,8 @@ namespace UE::ToolsetRegistry::Private
 	}
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-	// Returns PluginName's manifest from -ToolsetDevManifestDir, or nullptr if there is none.
-	static UToolsetRegistryManifest* LoadDevManifest(FName PluginName)
+	// Returns ModuleName's manifest from -ToolsetDevManifestDir, or nullptr if there is none.
+	static UToolsetRegistryManifest* LoadDevManifest(FName ModuleName)
 	{
 		FString Dir;
 		if (!FParse::Value(FCommandLine::Get(), TEXT("ToolsetDevManifestDir="), Dir))
@@ -97,12 +97,12 @@ namespace UE::ToolsetRegistry::Private
 			return nullptr;
 		}
 
-		const FString FilePath = FPaths::Combine(Dir, PluginName.ToString() + TEXT(".json"));
+		const FString FilePath = FPaths::Combine(Dir, ModuleName.ToString() + TEXT(".json"));
 		FString JsonText;
 		if (!FFileHelper::LoadFileToString(JsonText, *FilePath))
 		{
 			UE_LOGF(LogToolsetRegistry, Log,
-				"No dev manifest for plugin '%ls' at '%ls'; using the cooked manifest", *PluginName.ToString(), *FilePath);
+				"No dev manifest for module '%ls' at '%ls'; using the cooked manifest", *ModuleName.ToString(), *FilePath);
 			return nullptr;
 		}
 
@@ -110,14 +110,14 @@ namespace UE::ToolsetRegistry::Private
 		UToolsetRegistryManifest* Manifest = NewObject<UToolsetRegistryManifest>(GetTransientPackage());
 		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<TCHAR>::Create(JsonText), Root) || !Root.IsValid()
 			|| !FJsonObjectConverter::JsonObjectToUStruct(Root.ToSharedRef(), UToolsetRegistryManifest::StaticClass(), Manifest)
-			|| Manifest->PluginName != PluginName)
+			|| Manifest->ModuleName != ModuleName)
 		{
 			UE_LOGF(LogToolsetRegistry, Warning,
-				"Dev manifest at '%ls' is not a manifest for plugin '%ls'; using the cooked manifest", *FilePath, *PluginName.ToString());
+				"Dev manifest at '%ls' is not a manifest for module '%ls'; using the cooked manifest", *FilePath, *ModuleName.ToString());
 			return nullptr;
 		}
 
-		UE_LOGF(LogToolsetRegistry, Display, "Using dev manifest for plugin '%ls' from '%ls'", *PluginName.ToString(), *FilePath);
+		UE_LOGF(LogToolsetRegistry, Display, "Using dev manifest for module '%ls' from '%ls'", *ModuleName.ToString(), *FilePath);
 		return Manifest;
 	}
 #endif
@@ -173,18 +173,18 @@ namespace UE::ToolsetRegistry
 #else
 		// Cooked non-editor: UFunction metadata is stripped, use the pre-baked manifest.
 		const FString PackageName = InToolsetClass->GetPackage()->GetName();
-		const FName PluginName = GetOwningPluginNameForClass(InToolsetClass);
-		if (PluginName.IsNone())
+		const FName ModuleName = GetManifestModuleForClass(InToolsetClass);
+		if (ModuleName.IsNone())
 		{
 			UE_LOGF(LogToolsetRegistry, Warning,
-				"Cannot register Toolset %ls: %ls is not owned by any /Script/ module in an enabled plugin",
+				"Cannot register Toolset %ls: %ls is not a /Script/ module package, so it has no cooked manifest",
 				*ToolsetName, *PackageName);
 			return nullptr;
 		}
-		const FString ManifestObjectPath = GetCookedManifestObjectPath(PluginName);
+		const FString ManifestObjectPath = GetCookedManifestObjectPath(ModuleName);
 		UToolsetRegistryManifest* Manifest = nullptr;
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-		Manifest = Private::LoadDevManifest(PluginName);
+		Manifest = Private::LoadDevManifest(ModuleName);
 #endif
 		if (!Manifest)
 		{

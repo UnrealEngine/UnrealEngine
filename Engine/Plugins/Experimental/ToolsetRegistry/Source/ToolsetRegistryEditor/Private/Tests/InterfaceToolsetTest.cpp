@@ -158,9 +158,8 @@ void FToolsetProviderSpec::Define()
 
 			It(TEXT("is admitted by ImplementsInterface where IsChildOf would miss it."), [this]()
 				{
-					// PluginManifestBaker.cpp and UnrealConsoleStartup.cpp are not reachable from this
-					// module (one needs a real IPlugin owning the class, the other is startup code with
-					// no test seam), so this does not exercise either production sweep. It pins the one
+					// ManifestBakerTest covers ModuleManifestBaker.cpp's sweep, and UnrealConsoleStartup.cpp
+					// is startup code with no test seam, so this does not exercise either. It pins the one
 					// thing the predicate swap in both of them depends on: ImplementsInterface admits an
 					// interface-only class that IsChildOf would have missed, while still admitting the
 					// classic UToolsetDefinition base so existing toolsets are not dropped by the swap.

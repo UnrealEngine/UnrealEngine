@@ -8,7 +8,6 @@
 #include "Algo/Sort.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
-#include "Interfaces/IPluginManager.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/Class.h"
@@ -351,25 +350,18 @@ FToolsetManifestEntry BakeEntryForToolsetClass(UClass* Class)
 	return Entry;
 }
 
-TArray<UClass*> CollectToolsetClassesForPlugin(FName PluginName)
+TArray<UClass*> CollectToolsetClassesForModule(FName ModuleName)
 {
 	TArray<UClass*> ToolsetClasses;
 
-	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName.ToString());
-	if (!Plugin || !UToolsetRegistry::IsAvailable())
+	if (!UToolsetRegistry::IsAvailable())
 	{
 		return ToolsetClasses;
 	}
 
-	// Classes owned by the plugin live either in its /Script/<Module> packages (C++
-	// UCLASS) or under its content mount /<PluginName>/... (Python-generated UClasses,
-	// e.g. /EditorToolset/Python/editor_toolset/toolsets/actor_PY).
-	TSet<FString> ScriptPackageNames;
-	for (const FModuleDescriptor& Module : Plugin->GetDescriptor().Modules)
-	{
-		ScriptPackageNames.Add(FString::Printf(TEXT("/Script/%s"), *Module.Name.ToString()));
-	}
-	const FString PluginContentPrefix = FString::Printf(TEXT("/%s/"), *PluginName.ToString());
+	// Python-generated classes live outside /Script/ and are not collected: Python toolsets
+	// cannot register in a cooked build.
+	const FString ScriptPackageName = FString::Printf(TEXT("/Script/%s"), *ModuleName.ToString());
 
 	struct FNamedClass
 	{
@@ -385,8 +377,7 @@ TArray<UClass*> CollectToolsetClassesForPlugin(FName PluginName)
 		{
 			continue;
 		}
-		const FString OuterName = Class->GetOutermost()->GetName();
-		if (!ScriptPackageNames.Contains(OuterName) && !OuterName.StartsWith(PluginContentPrefix))
+		if (Class->GetOutermost()->GetName() != ScriptPackageName)
 		{
 			continue;
 		}

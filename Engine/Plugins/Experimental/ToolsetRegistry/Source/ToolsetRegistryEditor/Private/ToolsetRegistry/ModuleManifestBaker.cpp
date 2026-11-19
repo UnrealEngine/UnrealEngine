@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetRegistry/PluginManifestBaker.h"
+#include "ToolsetRegistry/ModuleManifestBaker.h"
 
 #include "UObject/Class.h"
 #include "UObject/Package.h"
@@ -16,28 +16,28 @@
 namespace UE::ToolsetRegistry
 {
 
-UToolsetRegistryManifest* GetOrBakeManifestForPlugin(FName PluginName)
+UToolsetRegistryManifest* GetOrBakeManifestForModule(FName ModuleName)
 {
-	// Per-plugin cache of unfiltered manifests. The cook splitter uses this to avoid
+	// Per-module cache of unfiltered manifests. The cook splitter uses this to avoid
 	// re-baking a manifest during cook.
 	static TMap<FName, TStrongObjectPtr<UToolsetRegistryManifest>> Cache;
 
-	if (const TStrongObjectPtr<UToolsetRegistryManifest>* Cached = Cache.Find(PluginName))
+	if (const TStrongObjectPtr<UToolsetRegistryManifest>* Cached = Cache.Find(ModuleName))
 	{
 		return Cached->Get();
 	}
-	UToolsetRegistryManifest* Manifest = BakeManifestForPlugin(PluginName, GetTransientPackage());
+	UToolsetRegistryManifest* Manifest = BakeManifestForModule(ModuleName, GetTransientPackage());
 	if (Manifest)
 	{
-		Cache.Add(PluginName, TStrongObjectPtr<UToolsetRegistryManifest>(Manifest));
+		Cache.Add(ModuleName, TStrongObjectPtr<UToolsetRegistryManifest>(Manifest));
 	}
 	return Manifest;
 }
 
 
-UToolsetRegistryManifest* BakeManifestForPlugin(FName PluginName, UObject* Outer)
+UToolsetRegistryManifest* BakeManifestForModule(FName ModuleName, UObject* Outer)
 {
-	const TArray<UClass*> ToolsetClasses = CollectToolsetClassesForPlugin(PluginName);
+	const TArray<UClass*> ToolsetClasses = CollectToolsetClassesForModule(ModuleName);
 	if (ToolsetClasses.IsEmpty())
 	{
 		return nullptr;
@@ -45,7 +45,7 @@ UToolsetRegistryManifest* BakeManifestForPlugin(FName PluginName, UObject* Outer
 
 	UToolsetRegistryManifest* Manifest =
 		NewObject<UToolsetRegistryManifest>(Outer, NAME_None, RF_Public | RF_Standalone);
-	Manifest->PluginName = PluginName;
+	Manifest->ModuleName = ModuleName;
 
 	for (UClass* ToolsetClass : ToolsetClasses)
 	{
