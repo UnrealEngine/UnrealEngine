@@ -35,26 +35,26 @@ namespace CurveEditorTransformTool
 
 void FCurveEditorTransformWidget::GetSidebarGeometry(const FGeometry& InWidgetGeometry, FGeometry& OutLeft, FGeometry& OutRight, FGeometry& OutTop, FGeometry& OutBottom) const
 {
-	const FVector2D SidebarSize = FVector2D(CurveEditorTransformTool::EdgeAnchorWidth, InWidgetGeometry.GetLocalSize().Y - CurveEditorTransformTool::EdgeAnchorWidth);
-	const FVector2D SidebarSizeOffset = FVector2D(CurveEditorTransformTool::EdgeAnchorWidth / 2.f, 0.f);
-	const FVector2D TopbarSize = FVector2D(InWidgetGeometry.GetLocalSize().X - CurveEditorTransformTool::EdgeAnchorWidth, CurveEditorTransformTool::EdgeAnchorWidth);
-	const FVector2D TopbarSizeOffset = FVector2D(0.f, CurveEditorTransformTool::EdgeAnchorWidth / 2.f);
+	const FVector2f SidebarSize = FVector2f(CurveEditorTransformTool::EdgeAnchorWidth, InWidgetGeometry.GetLocalSize().Y - CurveEditorTransformTool::EdgeAnchorWidth);
+	const FVector2f SidebarSizeOffset = FVector2f(CurveEditorTransformTool::EdgeAnchorWidth / 2.f, 0.f);
+	const FVector2f TopbarSize = FVector2f(InWidgetGeometry.GetLocalSize().X - CurveEditorTransformTool::EdgeAnchorWidth, CurveEditorTransformTool::EdgeAnchorWidth);
+	const FVector2f TopbarSizeOffset = FVector2f(0.f, CurveEditorTransformTool::EdgeAnchorWidth / 2.f);
 
-	OutLeft = InWidgetGeometry.MakeChild(SidebarSize, FSlateLayoutTransform(FVector2D(0, CurveEditorTransformTool::EdgeAnchorWidth / 2.f) - SidebarSizeOffset));
-	OutRight = InWidgetGeometry.MakeChild(SidebarSize, FSlateLayoutTransform(FVector2D(InWidgetGeometry.GetLocalSize().X, CurveEditorTransformTool::EdgeAnchorWidth / 2.f) - SidebarSizeOffset));
-	OutTop = InWidgetGeometry.MakeChild(TopbarSize, FSlateLayoutTransform(FVector2D(CurveEditorTransformTool::EdgeAnchorWidth / 2.f, 0) - TopbarSizeOffset));
-	OutBottom = InWidgetGeometry.MakeChild(TopbarSize, FSlateLayoutTransform(FVector2D(CurveEditorTransformTool::EdgeAnchorWidth / 2.f, InWidgetGeometry.GetLocalSize().Y) - TopbarSizeOffset));
+	OutLeft = InWidgetGeometry.MakeChild(SidebarSize, FSlateLayoutTransform(FVector2f(0, CurveEditorTransformTool::EdgeAnchorWidth / 2.f) - SidebarSizeOffset));
+	OutRight = InWidgetGeometry.MakeChild(SidebarSize, FSlateLayoutTransform(FVector2f(InWidgetGeometry.GetLocalSize().X, CurveEditorTransformTool::EdgeAnchorWidth / 2.f) - SidebarSizeOffset));
+	OutTop = InWidgetGeometry.MakeChild(TopbarSize, FSlateLayoutTransform(FVector2f(CurveEditorTransformTool::EdgeAnchorWidth / 2.f, 0) - TopbarSizeOffset));
+	OutBottom = InWidgetGeometry.MakeChild(TopbarSize, FSlateLayoutTransform(FVector2f(CurveEditorTransformTool::EdgeAnchorWidth / 2.f, InWidgetGeometry.GetLocalSize().Y) - TopbarSizeOffset));
 }
 
 void FCurveEditorTransformWidget::GetCornerGeometry(const FGeometry& InWidgetGeometry, FGeometry& OutTopLeft, FGeometry& OutTopRight, FGeometry& OutBottomLeft, FGeometry& OutBottomRight) const
 {
-	const FVector2D CornerSize = FVector2D(CurveEditorTransformTool::EdgeAnchorWidth, CurveEditorTransformTool::EdgeAnchorWidth);
-	const FVector2D HalfSizeOffset = FVector2D(CornerSize / 2.f);
+	const FVector2f CornerSize = FVector2f(CurveEditorTransformTool::EdgeAnchorWidth, CurveEditorTransformTool::EdgeAnchorWidth);
+	const FVector2f HalfSizeOffset = FVector2f(CornerSize / 2.f);
 
-	FSlateLayoutTransform TopLeftPosition = FSlateLayoutTransform(FVector2D(0, 0) - HalfSizeOffset);
-	FSlateLayoutTransform TopRightPosition = FSlateLayoutTransform(FVector2D(InWidgetGeometry.GetLocalSize().X, 0) - HalfSizeOffset);
-	FSlateLayoutTransform BottomLeftPosition = FSlateLayoutTransform(FVector2D(0, InWidgetGeometry.GetLocalSize().Y) - HalfSizeOffset);
-	FSlateLayoutTransform BottomRightPosition = FSlateLayoutTransform(FVector2D(InWidgetGeometry.GetLocalSize()) - HalfSizeOffset);
+	FSlateLayoutTransform TopLeftPosition = FSlateLayoutTransform(FVector2f(0, 0) - HalfSizeOffset);
+	FSlateLayoutTransform TopRightPosition = FSlateLayoutTransform(FVector2f(InWidgetGeometry.GetLocalSize().X, 0) - HalfSizeOffset);
+	FSlateLayoutTransform BottomLeftPosition = FSlateLayoutTransform(FVector2f(0, InWidgetGeometry.GetLocalSize().Y) - HalfSizeOffset);
+	FSlateLayoutTransform BottomRightPosition = FSlateLayoutTransform(FVector2f(InWidgetGeometry.GetLocalSize()) - HalfSizeOffset);
 
 	OutTopLeft = InWidgetGeometry.MakeChild(CornerSize, TopLeftPosition);
 	OutTopRight = InWidgetGeometry.MakeChild(CornerSize, TopRightPosition);
@@ -64,22 +64,22 @@ void FCurveEditorTransformWidget::GetCornerGeometry(const FGeometry& InWidgetGeo
 
 void FCurveEditorTransformWidget::GetCenterGeometry(const FGeometry& InWidgetGeometry, FGeometry& OutCenter) const
 {
-	const FVector2D CenterSize = InWidgetGeometry.GetLocalSize() - FVector2D(CurveEditorTransformTool::EdgeAnchorWidth, CurveEditorTransformTool::EdgeAnchorWidth);
-	const FVector2D CenterOffset = FVector2D(CurveEditorTransformTool::EdgeAnchorWidth / 2.f, CurveEditorTransformTool::EdgeAnchorWidth / 2.f);
+	const FVector2f CenterSize = InWidgetGeometry.GetLocalSize() - FVector2f(CurveEditorTransformTool::EdgeAnchorWidth, CurveEditorTransformTool::EdgeAnchorWidth);
+	const FVector2f CenterOffset = FVector2f(CurveEditorTransformTool::EdgeAnchorWidth / 2.f, CurveEditorTransformTool::EdgeAnchorWidth / 2.f);
 
 	OutCenter = InWidgetGeometry.MakeChild(CenterSize, FSlateLayoutTransform(CenterOffset));
 }
 
 void FCurveEditorTransformWidget::GetFalloffGeometry(const FGeometry& InWidgetGeometry, float FalloffHeight, float FalloffWidth, FGeometry& OutTopLeft, FGeometry& OutTopRight, FGeometry& OutLeft, FGeometry& OutRight) const
 {
-	const FVector2D CornerSize = FVector2D(CurveEditorTransformTool::SoftSelectAnchorWidth, CurveEditorTransformTool::SoftSelectAnchorWidth);
-	const FVector2D HalfSizeOffset = FVector2D(CornerSize / 2.f);
+	const FVector2f CornerSize = FVector2f(CurveEditorTransformTool::SoftSelectAnchorWidth, CurveEditorTransformTool::SoftSelectAnchorWidth);
+	const FVector2f HalfSizeOffset = FVector2f(CornerSize / 2.f);
 	const float HeightDiff = InWidgetGeometry.GetLocalSize().Y * FalloffHeight;
 	const float WidthDiff = InWidgetGeometry.GetLocalSize().X * 0.5f * FalloffWidth;
-	FSlateLayoutTransform TopLeftPosition = FSlateLayoutTransform(FVector2D(InWidgetGeometry.GetLocalSize().X * 0.5f - WidthDiff, 0) - HalfSizeOffset);
-	FSlateLayoutTransform TopRightPosition = FSlateLayoutTransform(FVector2D(InWidgetGeometry.GetLocalSize().X * 0.5f + WidthDiff, 0) - HalfSizeOffset);
-	FSlateLayoutTransform BottomLeftPosition = FSlateLayoutTransform(FVector2D(0, InWidgetGeometry.GetLocalSize().Y - HeightDiff) - HalfSizeOffset);
-	FSlateLayoutTransform BottomRightPosition = FSlateLayoutTransform(FVector2D(InWidgetGeometry.GetLocalSize().X, InWidgetGeometry.GetLocalSize().Y - HeightDiff) - HalfSizeOffset);
+	FSlateLayoutTransform TopLeftPosition = FSlateLayoutTransform(FVector2f(InWidgetGeometry.GetLocalSize().X * 0.5f - WidthDiff, 0) - HalfSizeOffset);
+	FSlateLayoutTransform TopRightPosition = FSlateLayoutTransform(FVector2f(InWidgetGeometry.GetLocalSize().X * 0.5f + WidthDiff, 0) - HalfSizeOffset);
+	FSlateLayoutTransform BottomLeftPosition = FSlateLayoutTransform(FVector2f(0, InWidgetGeometry.GetLocalSize().Y - HeightDiff) - HalfSizeOffset);
+	FSlateLayoutTransform BottomRightPosition = FSlateLayoutTransform(FVector2f(InWidgetGeometry.GetLocalSize().X, InWidgetGeometry.GetLocalSize().Y - HeightDiff) - HalfSizeOffset);
 
 	OutTopLeft = InWidgetGeometry.MakeChild(CornerSize, TopLeftPosition);
 	OutTopRight = InWidgetGeometry.MakeChild(CornerSize, TopRightPosition);
@@ -89,19 +89,19 @@ void FCurveEditorTransformWidget::GetFalloffGeometry(const FGeometry& InWidgetGe
 
 void FCurveEditorTransformWidget::GetScaleCenterGeometry(const FGeometry& InWidgetGeometry, FVector2D ScaleCenter, FGeometry& OutScaleCenterGeometry) const
 {
-	const FVector2D CenterSize = FVector2D(CurveEditorTransformTool::ScaleCenterRadius * 2.f, CurveEditorTransformTool::ScaleCenterRadius * 2.f);
-	const FVector2D CenterOffset = (InWidgetGeometry.GetLocalSize() * .5f) + (BoundsSize * (ScaleCenter - 0.5f)) - (CenterSize * .5f);
+	const FVector2f CenterSize = FVector2f(CurveEditorTransformTool::ScaleCenterRadius * 2.f, CurveEditorTransformTool::ScaleCenterRadius * 2.f);
+	const FVector2f CenterOffset = (InWidgetGeometry.GetLocalSize() * .5f) + FVector2f(BoundsSize * (ScaleCenter - 0.5f)) - (CenterSize * .5f);
 	OutScaleCenterGeometry = InWidgetGeometry.MakeChild(CenterSize, FSlateLayoutTransform(CenterOffset));
 }
 
 void FCurveEditorTransformWidget::GetCenterIndicatorGeometry(const FGeometry& InWidgetGeometry, FGeometry& OutCenterIndicatorGeometry) const
 {
-	const FVector2D IndicatorSize = FVector2D(CurveEditorTransformTool::ScaleCenterRadius * 2.f, CurveEditorTransformTool::ScaleCenterRadius * 2.f);
-	const FVector2D IndicatorOffset = (InWidgetGeometry.GetLocalSize() * .5f) - (IndicatorSize * 0.5f);
+	const FVector2f IndicatorSize = FVector2f(CurveEditorTransformTool::ScaleCenterRadius * 2.f, CurveEditorTransformTool::ScaleCenterRadius * 2.f);
+	const FVector2f IndicatorOffset = (InWidgetGeometry.GetLocalSize() * .5f) - (IndicatorSize * 0.5f);
 	OutCenterIndicatorGeometry = InWidgetGeometry.MakeChild(IndicatorSize, FSlateLayoutTransform(IndicatorOffset));
 }
 
-ECurveEditorAnchorFlags FCurveEditorTransformWidget::GetAnchorFlagsForMousePosition(const FGeometry& InWidgetGeometry, float  FalloffHeight, float FalloffWidth, const FVector2D& RelativeScaleCenter, const FVector2D& InMouseScreenPosition) const
+ECurveEditorAnchorFlags FCurveEditorTransformWidget::GetAnchorFlagsForMousePosition(const FGeometry& InWidgetGeometry, float  FalloffHeight, float FalloffWidth, const FVector2D& RelativeScaleCenter, const FVector2f& InMouseScreenPosition) const
 {
 	// We store a geometry to represent each different region, updated on Tick. We check if the mouse
 	// overlaps a region and update the selection anchors depending on which region you're hovering in.
@@ -234,7 +234,7 @@ void FCurveEditorTransformTool::UpdateMarqueeBoundingBox()
 
 		// A newly created view may have a zero-size until the next tick which is a problem if
 		// we ask the View for it's curve space, so we skip over it until it has a size.
-		if(View->GetCachedGeometry().GetLocalSize() == FVector2D::ZeroVector)
+		if(View->GetCachedGeometry().GetLocalSize() == FVector2f::ZeroVector)
 		{
 			continue;
 		}
@@ -253,8 +253,8 @@ void FCurveEditorTransformTool::UpdateMarqueeBoundingBox()
 
 		for (int32 i = 0; i < KeyPositions.Num(); i++)
 		{
-			const FVector2D ViewSpaceLocation = FVector2D(CurveSpace.SecondsToScreen(KeyPositions[i].InputValue), CurveSpace.ValueToScreen(KeyPositions[i].OutputValue));
-			const FVector2D PanelSpaceLocation = InnerToOuterTransform.TransformPoint(ViewSpaceLocation);
+			const FVector2f ViewSpaceLocation = FVector2f(CurveSpace.SecondsToScreen(KeyPositions[i].InputValue), CurveSpace.ValueToScreen(KeyPositions[i].OutputValue));
+			const FVector2D PanelSpaceLocation = FVector2D(InnerToOuterTransform.TransformPoint(ViewSpaceLocation));
 
 			if (!MinValue.IsSet())
 			{
@@ -352,7 +352,7 @@ FReply FCurveEditorTransformTool::OnMouseButtonDown(TSharedRef<SWidget> OwningWi
 		if (HitWidgetFlags != ECurveEditorAnchorFlags::None)
 		{
 			// Start a Delayed Drag
-			DelayedDrag = FDelayedDrag(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), MouseEvent.GetEffectingButton());
+			DelayedDrag = FDelayedDrag(FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())),MouseEvent.GetEffectingButton());
 			
 			return FReply::Handled().PreventThrottling();
 		}
@@ -386,12 +386,12 @@ FReply FCurveEditorTransformTool::OnMouseMove(TSharedRef<SWidget> OwningWidget, 
 
 		if (DelayedDrag->IsDragging())
 		{
-			const FVector2D LocalMousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			const FVector2D LocalMousePosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 			OnDrag(MouseEvent, LocalMousePosition);
 		}
 		else if (DelayedDrag->AttemptDragStart(MouseEvent))
 		{
-			LastMousePosition = InitialMousePosition = MouseEvent.GetScreenSpacePosition();
+			LastMousePosition = InitialMousePosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 			OnDragStart();
 
 			// Steal the capture, as we're now the authoritative widget in charge of a mouse-drag operation
@@ -586,24 +586,24 @@ void FCurveEditorTransformTool::DrawMarqueeWidget(const FCurveEditorTransformWid
 			if (LeftSidebarGeometry.GetLocalSize().Y > CurveEditorTransformTool::ArrowThreshold)
 			{
 				{
-					const FVector2D ArrowBottom = FVector2D(-1.f * CurveEditorTransformTool::ArrowOffset, LeftSidebarGeometry.GetLocalSize().Y * (1.f - CurveEditorTransformTool::ArrowMargin));
-					const FVector2D ArrowTop = FVector2D(-1.f * CurveEditorTransformTool::ArrowOffset, LeftSidebarGeometry.GetLocalSize().Y * CurveEditorTransformTool::ArrowMargin);
-					const FVector2D ArrowMiddle = (ArrowBottom + ArrowTop) * .5f;
-					const FVector2D TopArrowDiagOffset = FVector2D(-1.f * CurveEditorTransformTool::ArrowDiagOffset, CurveEditorTransformTool::ArrowDiagOffset);
-					const FVector2D BottomArrowDiagOffset = FVector2D(-1.f * CurveEditorTransformTool::ArrowDiagOffset, -1.f * CurveEditorTransformTool::ArrowDiagOffset);
-					TArray<FVector2D> TopHalfArrow = { ArrowMiddle, ArrowTop, ArrowTop + TopArrowDiagOffset };
-					TArray<FVector2D> BottomHalfArrow = { ArrowMiddle, ArrowBottom, ArrowBottom + BottomArrowDiagOffset };
+					const FVector2f ArrowBottom = FVector2f(-1.f * CurveEditorTransformTool::ArrowOffset, LeftSidebarGeometry.GetLocalSize().Y * (1.f - CurveEditorTransformTool::ArrowMargin));
+					const FVector2f ArrowTop = FVector2f(-1.f * CurveEditorTransformTool::ArrowOffset, LeftSidebarGeometry.GetLocalSize().Y * CurveEditorTransformTool::ArrowMargin);
+					const FVector2f ArrowMiddle = (ArrowBottom + ArrowTop) * .5f;
+					const FVector2f TopArrowDiagOffset = FVector2f(-1.f * CurveEditorTransformTool::ArrowDiagOffset, CurveEditorTransformTool::ArrowDiagOffset);
+					const FVector2f BottomArrowDiagOffset = FVector2f(-1.f * CurveEditorTransformTool::ArrowDiagOffset, -1.f * CurveEditorTransformTool::ArrowDiagOffset);
+					TArray<FVector2f> TopHalfArrow = { ArrowMiddle, ArrowTop, ArrowTop + TopArrowDiagOffset };
+					TArray<FVector2f> BottomHalfArrow = { ArrowMiddle, ArrowBottom, ArrowBottom + BottomArrowDiagOffset };
 					FSlateDrawElement::MakeLines(OutDrawElements, InPaintOnLayerId, LeftSidebarGeometry.ToPaintGeometry(), TopHalfArrow);
 					FSlateDrawElement::MakeLines(OutDrawElements, InPaintOnLayerId, LeftSidebarGeometry.ToPaintGeometry(), BottomHalfArrow);
 				}
 				{
-					const FVector2D ArrowBottom = FVector2D(CurveEditorTransformTool::ArrowOffset + CurveEditorTransformTool::ArrowExtraRightOffset, RightSidebarGeometry.GetLocalSize().Y * (1.f - CurveEditorTransformTool::ArrowMargin));
-					const FVector2D ArrowTop = FVector2D(CurveEditorTransformTool::ArrowOffset + CurveEditorTransformTool::ArrowExtraRightOffset, RightSidebarGeometry.GetLocalSize().Y * CurveEditorTransformTool::ArrowMargin);
-					const FVector2D ArrowMiddle = (ArrowBottom + ArrowTop) * .5f;
-					const FVector2D TopArrowDiagOffset = FVector2D(CurveEditorTransformTool::ArrowDiagOffset, CurveEditorTransformTool::ArrowDiagOffset);
-					const FVector2D BottomArrowDiagOffset = FVector2D(CurveEditorTransformTool::ArrowDiagOffset, -1.f * CurveEditorTransformTool::ArrowDiagOffset);
-					TArray<FVector2D> TopHalfArrow = { ArrowMiddle, ArrowTop, ArrowTop + TopArrowDiagOffset };
-					TArray<FVector2D> BottomHalfArrow = { ArrowMiddle, ArrowBottom, ArrowBottom + BottomArrowDiagOffset };
+					const FVector2f ArrowBottom = FVector2f(CurveEditorTransformTool::ArrowOffset + CurveEditorTransformTool::ArrowExtraRightOffset, RightSidebarGeometry.GetLocalSize().Y * (1.f - CurveEditorTransformTool::ArrowMargin));
+					const FVector2f ArrowTop = FVector2f(CurveEditorTransformTool::ArrowOffset + CurveEditorTransformTool::ArrowExtraRightOffset, RightSidebarGeometry.GetLocalSize().Y * CurveEditorTransformTool::ArrowMargin);
+					const FVector2f ArrowMiddle = (ArrowBottom + ArrowTop) * .5f;
+					const FVector2f TopArrowDiagOffset = FVector2f(CurveEditorTransformTool::ArrowDiagOffset, CurveEditorTransformTool::ArrowDiagOffset);
+					const FVector2f BottomArrowDiagOffset = FVector2f(CurveEditorTransformTool::ArrowDiagOffset, -1.f * CurveEditorTransformTool::ArrowDiagOffset);
+					TArray<FVector2f> TopHalfArrow = { ArrowMiddle, ArrowTop, ArrowTop + TopArrowDiagOffset };
+					TArray<FVector2f> BottomHalfArrow = { ArrowMiddle, ArrowBottom, ArrowBottom + BottomArrowDiagOffset };
 					FSlateDrawElement::MakeLines(OutDrawElements, InPaintOnLayerId, RightSidebarGeometry.ToPaintGeometry(), TopHalfArrow);
 					FSlateDrawElement::MakeLines(OutDrawElements, InPaintOnLayerId, RightSidebarGeometry.ToPaintGeometry(), BottomHalfArrow);
 				}
@@ -612,13 +612,13 @@ void FCurveEditorTransformTool::DrawMarqueeWidget(const FCurveEditorTransformWid
 			// Top sidebar arrows
 			if (TopSidebarGeometry.GetLocalSize().X > CurveEditorTransformTool::ArrowThreshold)
 			{
-				const FVector2D ArrowLeft = FVector2D(TopSidebarGeometry.GetLocalSize().X * CurveEditorTransformTool::ArrowMargin * -1.f, -1.f * CurveEditorTransformTool::ArrowOffset - CurveEditorTransformTool::ArrowExtraTopOffset);
-				const FVector2D ArrowRight = FVector2D(TopSidebarGeometry.GetLocalSize().X * (1.f - CurveEditorTransformTool::ArrowMargin) * -1.f, -1.f * CurveEditorTransformTool::ArrowOffset - CurveEditorTransformTool::ArrowExtraTopOffset);
-				const FVector2D ArrowMiddle = (ArrowLeft + ArrowRight) * .5f;
-				const FVector2D LeftArrowDiagOffset = FVector2D( -1.f * CurveEditorTransformTool::ArrowDiagOffset, -1.f * CurveEditorTransformTool::ArrowDiagOffset);
-				const FVector2D RightArrowDiagOffset = FVector2D(CurveEditorTransformTool::ArrowDiagOffset, -1.f * CurveEditorTransformTool::ArrowDiagOffset);
-				TArray<FVector2D> LeftHalfArrow = { ArrowMiddle, ArrowLeft, ArrowLeft + LeftArrowDiagOffset };
-				TArray<FVector2D> RightHalfArrow = { ArrowMiddle, ArrowRight, ArrowRight + RightArrowDiagOffset };
+				const FVector2f ArrowLeft = FVector2f(TopSidebarGeometry.GetLocalSize().X * CurveEditorTransformTool::ArrowMargin * -1.f, -1.f * CurveEditorTransformTool::ArrowOffset - CurveEditorTransformTool::ArrowExtraTopOffset);
+				const FVector2f ArrowRight = FVector2f(TopSidebarGeometry.GetLocalSize().X * (1.f - CurveEditorTransformTool::ArrowMargin) * -1.f, -1.f * CurveEditorTransformTool::ArrowOffset - CurveEditorTransformTool::ArrowExtraTopOffset);
+				const FVector2f ArrowMiddle = (ArrowLeft + ArrowRight) * .5f;
+				const FVector2f LeftArrowDiagOffset = FVector2f( -1.f * CurveEditorTransformTool::ArrowDiagOffset, -1.f * CurveEditorTransformTool::ArrowDiagOffset);
+				const FVector2f RightArrowDiagOffset = FVector2f(CurveEditorTransformTool::ArrowDiagOffset, -1.f * CurveEditorTransformTool::ArrowDiagOffset);
+				TArray<FVector2f> LeftHalfArrow = { ArrowMiddle, ArrowLeft, ArrowLeft + LeftArrowDiagOffset };
+				TArray<FVector2f> RightHalfArrow = { ArrowMiddle, ArrowRight, ArrowRight + RightArrowDiagOffset };
 				FSlateDrawElement::MakeLines(OutDrawElements, InPaintOnLayerId, RightSidebarGeometry.ToPaintGeometry(), LeftHalfArrow);
 				FSlateDrawElement::MakeLines(OutDrawElements, InPaintOnLayerId, RightSidebarGeometry.ToPaintGeometry(), RightHalfArrow);
 			}
@@ -647,19 +647,19 @@ void FCurveEditorTransformTool::DrawMarqueeWidget(const FCurveEditorTransformWid
 		const float Rotate = FMath::DegreesToRadians(45.f);
 		// Top Left (Highlight, Corner Icon)
 		FSlateDrawElement::MakeRotatedBox(OutDrawElements, InPaintOnLayerId, TopLeftFalloffGeometry.ToPaintGeometry(), FAppStyle::GetBrush(TEXT("WhiteBrush")), ESlateDrawEffect::None, Rotate,
-			TOptional<FVector2D>(), FSlateDrawElement::RelativeToElement, TopLeftHighlightColor);
+			TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement, TopLeftHighlightColor);
 		FSlateDrawElement::MakeRotatedBox(OutDrawElements, InPaintOnLayerId, TopLeftFalloffGeometry.ToPaintGeometry(), FAppStyle::GetBrush(TEXT("MarqueeSelection")), ESlateDrawEffect::None, Rotate);
 		// Top Right										 
 		FSlateDrawElement::MakeRotatedBox(OutDrawElements, InPaintOnLayerId, TopRightFalloffGeometry.ToPaintGeometry(), FAppStyle::GetBrush(TEXT("WhiteBrush")), ESlateDrawEffect::None, Rotate,
-			TOptional<FVector2D>(), FSlateDrawElement::RelativeToElement, TopRightHighlightColor);
+			TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement, TopRightHighlightColor);
 		FSlateDrawElement::MakeRotatedBox(OutDrawElements, InPaintOnLayerId, TopRightFalloffGeometry.ToPaintGeometry(), FAppStyle::GetBrush(TEXT("MarqueeSelection")), ESlateDrawEffect::None, Rotate);
 		// Bottom Left										 
 		FSlateDrawElement::MakeRotatedBox(OutDrawElements, InPaintOnLayerId, LeftFalloffGeometry.ToPaintGeometry(), FAppStyle::GetBrush(TEXT("WhiteBrush")), ESlateDrawEffect::None, Rotate,
-			TOptional<FVector2D>(), FSlateDrawElement::RelativeToElement, BottomLeftHighlightColor);
+			TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement, BottomLeftHighlightColor);
 		FSlateDrawElement::MakeRotatedBox(OutDrawElements, InPaintOnLayerId, LeftFalloffGeometry.ToPaintGeometry(), FAppStyle::GetBrush(TEXT("MarqueeSelection")), ESlateDrawEffect::None, Rotate);
 		// Bottom Right										 
 		FSlateDrawElement::MakeRotatedBox(OutDrawElements, InPaintOnLayerId, RightFalloffGeometry.ToPaintGeometry(), FAppStyle::GetBrush(TEXT("WhiteBrush")), ESlateDrawEffect::None, Rotate,
-			TOptional<FVector2D>(), FSlateDrawElement::RelativeToElement, BottomRightHighlightColor);
+			TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement, BottomRightHighlightColor);
 		FSlateDrawElement::MakeRotatedBox(OutDrawElements, InPaintOnLayerId, RightFalloffGeometry.ToPaintGeometry(), FAppStyle::GetBrush(TEXT("MarqueeSelection")), ESlateDrawEffect::None, Rotate);
 
 		// Draw falloff weights
@@ -683,7 +683,7 @@ void FCurveEditorTransformTool::DrawMarqueeWidget(const FCurveEditorTransformWid
 		// Draw gradients, left half then right half
 		for (int32 Index = 0; Index < CurveEditorTransformTool::FalloffGradientSampleSize; Index++)
 		{
-			FVector2D AnchorPos;
+			FVector2f AnchorPos;
 			AnchorPos.X = (SampleVals[Index]) * (GradientGeometry.GetLocalSize().X * 0.5f * (1-FalloffWidth));
 			AnchorPos.Y = GradientGeometry.GetLocalSize().Y * 0.5f;
 
@@ -693,7 +693,7 @@ void FCurveEditorTransformTool::DrawMarqueeWidget(const FCurveEditorTransformWid
 		}
 		for (int32 Index = 0; Index < CurveEditorTransformTool::FalloffGradientSampleSize; Index++)
 		{
-			FVector2D AnchorPos;
+			FVector2f AnchorPos;
 			AnchorPos.X = (((SampleVals[Index] - .1f) * (1 - FalloffWidth)) + (1 + FalloffWidth)) * (GradientGeometry.GetLocalSize().X * 0.5f);
 			AnchorPos.Y = GradientGeometry.GetLocalSize().Y;
 
@@ -717,26 +717,26 @@ void FCurveEditorTransformTool::DrawMarqueeWidget(const FCurveEditorTransformWid
 		const float HighlightThickness = 7.f;
 
 		// draw center scale icon lines
-		const double TangentMul = 2.f;
-		FVector2D CircleOffset = FVector2D(CurveEditorTransformTool::ScaleCenterRadius, CurveEditorTransformTool::ScaleCenterRadius);
-		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2D(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2D(CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul,
-			FVector2D(0.f, -CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2D(0.f, -CurveEditorTransformTool::ScaleCenterRadius) * TangentMul, 1.f);
-		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2D(CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2D(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul,
-			FVector2D(0.f, CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2D(0.f, CurveEditorTransformTool::ScaleCenterRadius) * TangentMul, 1.f);
-		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2D(0.f, CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2D(0.f, -CurveEditorTransformTool::ScaleCenterRadius) * TangentMul,
-			FVector2D(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2D(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul, 1.f);
-		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2D(0.f, -CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2D(0.f, CurveEditorTransformTool::ScaleCenterRadius) * TangentMul,
-			FVector2D(CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2D(CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul, 1.f);
+		const float TangentMul = 2.f;
+		FVector2f CircleOffset = FVector2f(CurveEditorTransformTool::ScaleCenterRadius, CurveEditorTransformTool::ScaleCenterRadius);
+		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2f(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2f(CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul,
+			FVector2f(0.f,-CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2f(0.f,-CurveEditorTransformTool::ScaleCenterRadius) * TangentMul, 1.f);
+		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2f(CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2f(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul,
+			FVector2f(0.f,CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2f(0.f,CurveEditorTransformTool::ScaleCenterRadius) * TangentMul, 1.f);
+		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2f(0.f,CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2f(0.f,-CurveEditorTransformTool::ScaleCenterRadius) * TangentMul,
+			FVector2f(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2f(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul, 1.f);
+		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2f(0.f,-CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2f(0.f,CurveEditorTransformTool::ScaleCenterRadius) * TangentMul,
+			FVector2f(CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2f(CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul, 1.f);
 
 		// draw center scale icon highlight
-		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2D(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2D(CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul,
-			FVector2D(0.f, -CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2D(0.f, -CurveEditorTransformTool::ScaleCenterRadius) * TangentMul, HighlightThickness, ESlateDrawEffect::None, ScaleCenterHighlightColor);
-		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2D(CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2D(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul,
-			FVector2D(0.f, CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2D(0.f, CurveEditorTransformTool::ScaleCenterRadius) * TangentMul, HighlightThickness, ESlateDrawEffect::None, ScaleCenterHighlightColor);
-		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2D(0.f, CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2D(0.f, -CurveEditorTransformTool::ScaleCenterRadius) * TangentMul,
-			FVector2D(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2D(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul, HighlightThickness, ESlateDrawEffect::None, ScaleCenterHighlightColor);
-		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2D(0.f, -CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2D(0.f, CurveEditorTransformTool::ScaleCenterRadius) * TangentMul,
-			FVector2D(CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2D(CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul, HighlightThickness, ESlateDrawEffect::None, ScaleCenterHighlightColor);
+		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2f(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2f(CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul,
+			FVector2f(0.f,-CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2f(0.f,-CurveEditorTransformTool::ScaleCenterRadius) * TangentMul, HighlightThickness, ESlateDrawEffect::None, ScaleCenterHighlightColor);
+		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2f(CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2f(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul,
+			FVector2f(0.f,CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2f(0.f,CurveEditorTransformTool::ScaleCenterRadius) * TangentMul, HighlightThickness, ESlateDrawEffect::None, ScaleCenterHighlightColor);
+		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2f(0.f,CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2f(0.f,-CurveEditorTransformTool::ScaleCenterRadius) * TangentMul,
+			FVector2f(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2f(-CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul, HighlightThickness, ESlateDrawEffect::None, ScaleCenterHighlightColor);
+		FSlateDrawElement::MakeSpline(OutDrawElements, InPaintOnLayerId, ScaleCenterGeometry.ToPaintGeometry(), FVector2f(0.f,-CurveEditorTransformTool::ScaleCenterRadius) + CircleOffset, FVector2f(0.f,CurveEditorTransformTool::ScaleCenterRadius) * TangentMul,
+			FVector2f(CurveEditorTransformTool::ScaleCenterRadius, 0.f) + CircleOffset, FVector2f(CurveEditorTransformTool::ScaleCenterRadius, 0.f) * TangentMul, HighlightThickness, ESlateDrawEffect::None, ScaleCenterHighlightColor);
 
 		if (bScaleCenter)
 		{
@@ -1008,7 +1008,7 @@ void FCurveEditorTransformTool::OnDrag(const FPointerEvent& InMouseEvent, const 
 		// Dragging the center is the easy case!
 		if (TransformWidget.SelectedAnchorFlags == ECurveEditorAnchorFlags::Center)
 		{
-			const FVector2D AxisLockedMousePosition = CurveEditor->GetAxisSnap().GetSnappedPosition(InitialMousePosition, LastMousePosition, InMouseEvent.GetScreenSpacePosition(), InMouseEvent, SnappingState);
+			const FVector2D AxisLockedMousePosition = CurveEditor->GetAxisSnap().GetSnappedPosition(InitialMousePosition, LastMousePosition, FVector2D(InMouseEvent.GetScreenSpacePosition()), InMouseEvent, SnappingState);
 			{
 				FVector2D MouseDelta = AxisLockedMousePosition - InitialMousePosition;
 				TransformWidget.Position = TransformWidget.StartPosition + MouseDelta;
@@ -1059,7 +1059,7 @@ void FCurveEditorTransformTool::OnDrag(const FPointerEvent& InMouseEvent, const 
 				(TransformWidget.SelectedAnchorFlags & ECurveEditorAnchorFlags::Bottom) != ECurveEditorAnchorFlags::None);
 
 			// This is the absolute change since our KeysByCurve was initialized.
-			const FVector2D MouseDelta = InMouseEvent.GetScreenSpacePosition() - InitialMousePosition;
+			const FVector2D MouseDelta = FVector2D(InMouseEvent.GetScreenSpacePosition()) - InitialMousePosition;
 
 			// We have to flip the delta depending on which edge you grabbed so that the change always goes towards the mouse.
 			const float InputMulSign = (TransformWidget.SelectedAnchorFlags & ECurveEditorAnchorFlags::Left) != ECurveEditorAnchorFlags::None ? -1.0f : 1.0f;
@@ -1088,7 +1088,7 @@ void FCurveEditorTransformTool::OnDrag(const FPointerEvent& InMouseEvent, const 
 			}
 		}
 	}
-	LastMousePosition = InMouseEvent.GetScreenSpacePosition();
+	LastMousePosition = FVector2D(InMouseEvent.GetScreenSpacePosition());
 	UpdateMarqueeBoundingBox();
 
 	UpdateToolOptions();
@@ -1180,7 +1180,7 @@ void FCurveEditorTransformTool::ScaleFrom(const FVector2D& InPanelSpaceCenter, c
 
 		// Compute the curve-space center for transformation by transforming the center from panel space to view space, then to curve space.
 		FSlateLayoutTransform OuterToInnerTransform = Concatenate(ContainerToAbsolute, View->GetCachedGeometry().GetAccumulatedLayoutTransform().Inverse());
-		FVector2D ViewSpaceCenter = OuterToInnerTransform.TransformPoint(InPanelSpaceCenter);
+		FVector2D ViewSpaceCenter = FVector2D(OuterToInnerTransform.TransformPoint(FVector2f(InPanelSpaceCenter)));
 
 		FCurveEditorScreenSpace CurveSpace = View->GetCurveSpace(KeyData.CurveID);
 		const double CurveSpaceCenterInput = CurveSpace.ScreenToSeconds(ViewSpaceCenter.X);

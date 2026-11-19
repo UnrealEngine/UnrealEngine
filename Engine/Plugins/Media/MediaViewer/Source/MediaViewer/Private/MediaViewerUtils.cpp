@@ -278,7 +278,7 @@ bool FMediaViewerUtils::RenderMaterial(
 	constexpr bool bUseGammaCorrection = true;
 	FWidgetRenderer WidgetRenderer(bUseGammaCorrection);
 
-	const FVector2D DrawSize = FVector2D(InRenderTarget->GetSurfaceWidth(), InRenderTarget->GetSurfaceHeight());
+	const FVector2f DrawSize = FVector2f(InRenderTarget->GetSurfaceWidth(), InRenderTarget->GetSurfaceHeight());
 
 	FSlateMaterialBrush UIMaterialBrush(DrawSize);
 	UIMaterialBrush.SetMaterial(InMaterial);
@@ -287,7 +287,7 @@ bool FMediaViewerUtils::RenderMaterial(
 		.Image(&UIMaterialBrush);
 
 	constexpr float DeltaTime = 0.f;
-	WidgetRenderer.DrawWidget(InRenderTarget, Image, DrawSize, DeltaTime);
+	WidgetRenderer.DrawWidget(InRenderTarget, Image, FVector2D(DrawSize), DeltaTime);
 
 	return true;
 }

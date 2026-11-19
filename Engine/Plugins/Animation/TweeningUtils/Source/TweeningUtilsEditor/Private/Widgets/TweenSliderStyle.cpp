@@ -17,10 +17,10 @@ FTweenPointStyle::FTweenPointStyle() = default;
 FTweenPointStyle::FTweenPointStyle(
 	const FVector2D& InNormalSize, const FVector2D& InHoveredSize, const FVector2D& InPressedSize, const FVector2D& InHitSize
 	)
-	: Normal(static_cast<FSlateBrush>(FSlateImageBrush(NAME_None, InNormalSize, FStyleColors::ForegroundHover)))
-	, Hovered(static_cast<FSlateBrush>(FSlateImageBrush(NAME_None, InHoveredSize, FStyleColors::ForegroundHover)))
-	, Pressed(static_cast<FSlateBrush>(FSlateImageBrush(NAME_None, InPressedSize, FStyleColors::White)))
-	, PassedPoint(static_cast<FSlateBrush>(FSlateImageBrush(NAME_None, InNormalSize, FStyleColors::White)))
+	: Normal(static_cast<FSlateBrush>(FSlateImageBrush(NAME_None, FVector2f(InNormalSize), FStyleColors::ForegroundHover)))
+	, Hovered(static_cast<FSlateBrush>(FSlateImageBrush(NAME_None, FVector2f(InHoveredSize), FStyleColors::ForegroundHover)))
+	, Pressed(static_cast<FSlateBrush>(FSlateImageBrush(NAME_None, FVector2f(InPressedSize), FStyleColors::White)))
+	, PassedPoint(static_cast<FSlateBrush>(FSlateImageBrush(NAME_None, FVector2f(InNormalSize), FStyleColors::White)))
 	, HitTestSize(InHitSize)
 {}
 

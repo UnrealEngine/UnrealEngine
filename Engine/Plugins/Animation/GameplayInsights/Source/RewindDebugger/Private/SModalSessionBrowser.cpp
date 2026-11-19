@@ -98,7 +98,7 @@ void SModalSessionBrowser::Construct(const FArguments& InArgs)
 	.SupportsMinimize(false)
 	.SupportsMaximize(false)
 	.UserResizeBorder(0)
-	.ClientSize(FVector2D(450, 120))
+	.ClientSize(FVector2f(450, 120))
 	[
 		SNew(SVerticalBox)
 		+SVerticalBox::Slot()

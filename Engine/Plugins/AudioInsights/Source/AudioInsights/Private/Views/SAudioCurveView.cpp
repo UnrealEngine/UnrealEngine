@@ -544,15 +544,15 @@ int32 SAudioCurveView::PaintYAxisLabels(const FGeometry& AllottedGeometry, FSlat
 
 	// Draw Background rectangle (with gradient)
 	const float RectanglePadding = MaxTextWidth * 0.6f;
-	const FVector2D RectangleSize(MaxTextWidth + RectanglePadding, AllottedGeometry.GetLocalSize().Y);
-	const FVector2D RectanglePosition(0.0f, 0.0f);
+	const FVector2f RectangleSize(MaxTextWidth + RectanglePadding, AllottedGeometry.GetLocalSize().Y);
+	const FVector2f RectanglePosition(0.0f, 0.0f);
 
 	const TArray<FSlateGradientStop> GradientStops
 	{
-		{FVector2D::ZeroVector,                    FLinearColor(0.0f, 0.0f, 0.0f, 0.8f)},
-		{FVector2D(RectangleSize.X * 0.50f, 0.0f), FLinearColor(0.0f, 0.0f, 0.0f, 0.65f)},
-		{FVector2D(RectangleSize.X * 0.75f, 0.0f), FLinearColor(0.0f, 0.0f, 0.0f, 0.5f)},
-		{FVector2D(RectangleSize.X, 0.0f),         FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)}
+		{FVector2f::ZeroVector,                    FLinearColor(0.0f, 0.0f, 0.0f, 0.8f)},
+		{FVector2f(RectangleSize.X * 0.50f, 0.0f), FLinearColor(0.0f, 0.0f, 0.0f, 0.65f)},
+		{FVector2f(RectangleSize.X * 0.75f, 0.0f), FLinearColor(0.0f, 0.0f, 0.0f, 0.5f)},
+		{FVector2f(RectangleSize.X, 0.0f),         FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)}
 	};
 
 	FSlateDrawElement::MakeGradient(

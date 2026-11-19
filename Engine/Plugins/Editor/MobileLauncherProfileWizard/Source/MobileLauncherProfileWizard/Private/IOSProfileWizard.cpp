@@ -179,7 +179,7 @@ static void CreateIOSProfiles(const FProfileParameters& Params, FString ProjectP
 
 void FIOSProfileWizard::HandleCreateLauncherProfile(const ILauncherProfileManagerRef& ProfileManager)
 {
-	const FVector2D WindowSize = FVector2D(940, 540);
+	const FVector2f WindowSize = FVector2f(940, 540);
 
 	FText WindowTitle = LOCTEXT("CreateIOSProfileWizardTitle", "IOS App + DLC");
 	FString ProjectPath = ProfileManager->GetProjectPath();

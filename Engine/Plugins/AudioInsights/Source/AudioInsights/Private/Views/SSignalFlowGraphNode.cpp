@@ -275,7 +275,7 @@ namespace UE::Audio::Insights
 	{
 		using namespace SSignalFlowGraphStyle;
 
-		const FVector2D Size = GetDesiredSize();
+		const FVector2f Size = GetDesiredSize();
 
 		if (GraphOrientation.IsBound() && GraphOrientation.Get() == EOrientation::Orient_Horizontal)
 		{
@@ -295,7 +295,7 @@ namespace UE::Audio::Insights
 	{
 		using namespace SSignalFlowGraphStyle;
 
-		const FVector2D Size = GetDesiredSize();
+		const FVector2f Size = GetDesiredSize();
 
 		if (GraphOrientation.IsBound() && GraphOrientation.Get() == EOrientation::Orient_Horizontal)
 		{
@@ -329,7 +329,7 @@ namespace UE::Audio::Insights
 
 		constexpr float BorderThicknessYOffset = (SelectedNodeBorderThickness * 0.5f) + (NodeBorderThickness * 0.5f);
 
-		const FVector2D SendLabelWidgetSize = (*SendLabelWidget)->GetDesiredSize();
+		const FVector2f SendLabelWidgetSize = (*SendLabelWidget)->GetDesiredSize();
 
 		float XPosInGraph;
 		float YPosInGraph;

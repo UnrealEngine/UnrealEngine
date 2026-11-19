@@ -843,7 +843,7 @@ void SMorphTargetManager::OpenAddMissingMorphTargetsDialog()
 
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(LOCTEXT("AddMissingMorphTargetsTitle", "Add Empty Morph Targets From Template"))
-		.ClientSize(FVector2D(440.f, 200.f))
+		.ClientSize(FVector2f(440.f, 200.f))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false);
 
@@ -1248,7 +1248,7 @@ void SMorphTargetManager::OpenConfigureNamingConventionDialog()
 {
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(LOCTEXT("ConfigureNamingConventionTitle", "Configure Naming Convention"))
-		.ClientSize(FVector2D(420.f, 180.f))
+		.ClientSize(FVector2f(420.f, 180.f))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false);
 

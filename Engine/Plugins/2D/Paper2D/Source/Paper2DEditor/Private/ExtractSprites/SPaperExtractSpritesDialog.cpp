@@ -259,7 +259,7 @@ bool SPaperExtractSpritesDialog::ShowWindow(UTexture2D* SourceTexture)
 	TSharedRef<SWindow> ExtractSpritesWindow = SNew(SWindow)
 		.Title(TitleText)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(1000.f, 700.f))
+		.ClientSize(FVector2f(1000.f, 700.f))
 		.AutoCenter(EAutoCenter::PreferredWorkArea)
 		.SupportsMinimize(false);
 	 

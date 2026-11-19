@@ -43,14 +43,14 @@ public:
 		, ConnectorUserInterfaceColor(0.0, 112.f/255.f, 224.f/255.f)
 		, SocketUserInterfaceColor(0.0, 112.f/255.f, 224.f/255.f)
 	{
-		const FVector2D Icon10x10(10.0f, 10.0f);
-		const FVector2D Icon14x14(14.0f, 14.0f);
-		const FVector2D Icon16x16(16.0f, 16.0f);
-		const FVector2D Icon20x20(20.0f, 20.0f);
-		const FVector2D Icon24x24(24.0f, 24.0f);
-		const FVector2D Icon32x32(32.0f, 32.0f);
-		const FVector2D Icon40x40(40.0f, 40.0f);
-		const FVector2D Icon128x128(128.0f, 128.0f);
+		const FVector2f Icon10x10(10.0f, 10.0f);
+		const FVector2f Icon14x14(14.0f, 14.0f);
+		const FVector2f Icon16x16(16.0f, 16.0f);
+		const FVector2f Icon20x20(20.0f, 20.0f);
+		const FVector2f Icon24x24(24.0f, 24.0f);
+		const FVector2f Icon32x32(32.0f, 32.0f);
+		const FVector2f Icon40x40(40.0f, 40.0f);
+		const FVector2f Icon128x128(128.0f, 128.0f);
 		const FString ControlRigPluginContentDir = FPaths::EnginePluginsDir() / TEXT("Animation/ControlRig/Content");
 		const FString ControlRigPluginResourcesDir = FPaths::EnginePluginsDir() / TEXT("Animation/ControlRig/Resources");
 		const FString EngineSlateDir = FPaths::EngineContentDir() / TEXT("Slate");
@@ -367,7 +367,7 @@ public:
 			const FString CreateConstraintsName = TEXT("Slate/AnimationConstraint_16");
 			const FString ViewConstraintsName = TEXT("Slate/AnimationControlRigSnapper_16");
 			const FString AllBrushName = TEXT("Slate/AnimationSpaces_16");
-			const FVector2d IconSize(16.f, 16.f);
+			const FVector2f IconSize(16.f, 16.f);
 
 			// Swap parent/child icon button in the constraint creation form.
 			Set("ControlRig.Constraints.Swap", new IMAGE_BRUSH("Slate/Swap", IconSize));

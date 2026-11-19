@@ -4,13 +4,13 @@
 
 FSlateRect FMetaHumanAreaOfInterest::GetSlateRect() const
 {
-	return FSlateRect(TopLeft, BottomRight);
+	return FSlateRect(FVector2f(TopLeft), FVector2f(BottomRight));
 }
 
 void FMetaHumanAreaOfInterest::SetFromSlateRect(const FSlateRect& InSlateRect)
 {
-	TopLeft = InSlateRect.GetTopLeft();
-	BottomRight = InSlateRect.GetBottomRight();
+	TopLeft = FVector2D(InSlateRect.GetTopLeft());
+	BottomRight = FVector2D(InSlateRect.GetBottomRight());
 }
 
 FBox2D FMetaHumanAreaOfInterest::GetBox2D() const

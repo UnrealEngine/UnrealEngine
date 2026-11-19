@@ -22,16 +22,16 @@ FChaosClothAssetEditorStyle::FChaosClothAssetEditorStyle()
 		SetContentRoot(ChaosClothAssetEditorPlugin->GetContentDir());
 
 		// Some standard icon sizes used elsewhere in the editor
-		const FVector2D Icon8x8(8.0f, 8.0f);
-		const FVector2D Icon16x16(16.0f, 16.0f);
-		const FVector2D Icon20x20(20.0f, 20.0f);
-		const FVector2D Icon28x28(28.0f, 28.0f);
-		const FVector2D Icon40x40(40.0f, 40.0f);
-		const FVector2D Icon120(120.0f, 120.0f);
+		const FVector2f Icon8x8(8.0f, 8.0f);
+		const FVector2f Icon16x16(16.0f, 16.0f);
+		const FVector2f Icon20x20(20.0f, 20.0f);
+		const FVector2f Icon28x28(28.0f, 28.0f);
+		const FVector2f Icon40x40(40.0f, 40.0f);
+		const FVector2f Icon120(120.0f, 120.0f);
 
 		// Icon sizes used in this style set
-		const FVector2D ViewportToolbarIconSize = Icon16x16;
-		const FVector2D ToolbarIconSize = Icon20x20;
+		const FVector2f ViewportToolbarIconSize = Icon16x16;
+		const FVector2f ToolbarIconSize = Icon20x20;
 
 		FString PropertyNameString = "ChaosClothAssetEditor." + FChaosClothAssetEditorCommands::AddWeightMapNodeIdentifier;
 		Set(*PropertyNameString, new IMAGE_BRUSH_SVG("Icons/PaintMaps", ToolbarIconSize));

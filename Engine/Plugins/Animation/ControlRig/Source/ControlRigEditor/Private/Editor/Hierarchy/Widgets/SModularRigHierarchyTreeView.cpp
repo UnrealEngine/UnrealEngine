@@ -105,11 +105,11 @@ void SModularRigHierarchyTreeView::Tick(const FGeometry& AllottedGeometry, const
 	STreeView<TSharedPtr<FModularRigHierarchyTreeElement, ESPMode::ThreadSafe>>::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
 	const FGeometry PaintGeometry = GetPaintSpaceGeometry();
-	const FVector2D MousePosition = FSlateApplication::Get().GetCursorPos();
+	const FVector2f MousePosition = FSlateApplication::Get().GetCursorPos();
 
 	if(PaintGeometry.IsUnderLocation(MousePosition))
 	{
-		const FVector2D WidgetPosition = PaintGeometry.AbsoluteToLocal(MousePosition);
+		const FVector2f WidgetPosition =PaintGeometry.AbsoluteToLocal(MousePosition);
 
 		static constexpr float SteadyMousePositionTolerance = 5.f;
 
@@ -723,12 +723,12 @@ void SModularRigHierarchyTreeView::SetSelection(const TArray<TSharedPtr<FModular
 	SetItemSelection(InSelection, true, SelectInfo);
 }
 
-const TSharedPtr<FModularRigHierarchyTreeElement>* SModularRigHierarchyTreeView::FindItemAtPosition(FVector2D InScreenSpacePosition) const
+const TSharedPtr<FModularRigHierarchyTreeElement>* SModularRigHierarchyTreeView::FindItemAtPosition(FVector2f InScreenSpacePosition) const
 {
 	if (ItemsPanel.IsValid() && SListView<TSharedPtr<FModularRigHierarchyTreeElement>>::HasValidItemsSource())
 	{
 		FArrangedChildren ArrangedChildren(EVisibility::Visible);
-		const int32 Index = FindChildUnderPosition(ArrangedChildren, InScreenSpacePosition);
+		const int32 Index = FindChildUnderPosition(ArrangedChildren, FVector2D(InScreenSpacePosition));
 		if (ArrangedChildren.IsValidIndex(Index))
 		{
 			TSharedRef<SModularRigHierarchyTreeItem> ItemWidget = StaticCastSharedRef<SModularRigHierarchyTreeItem>(ArrangedChildren[Index].Widget);

@@ -14,12 +14,12 @@ public:
 	FEditorTraceUtilitiesStyle()
 		: FSlateStyleSet("EditorTraceUtilitiesStyle")
 	{
-		const FVector2D Icon10x10(10.0f, 10.0f);
-		const FVector2D Icon16x16(16.0f, 16.0f);
-		const FVector2D Icon20x20(20.0f, 20.0f);
-		const FVector2D Icon24x24(24.0f, 24.0f);
-		const FVector2D Icon32x32(32.0f, 32.0f);
-		const FVector2D Icon40x40(40.0f, 40.0f);
+		const FVector2f Icon10x10(10.0f, 10.0f);
+		const FVector2f Icon16x16(16.0f, 16.0f);
+		const FVector2f Icon20x20(20.0f, 20.0f);
+		const FVector2f Icon24x24(24.0f, 24.0f);
+		const FVector2f Icon32x32(32.0f, 32.0f);
+		const FVector2f Icon40x40(40.0f, 40.0f);
 
 		SetContentRoot(FPaths::EnginePluginsDir() / TEXT("/TraceUtilities/Content/Slate"));
 		SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));

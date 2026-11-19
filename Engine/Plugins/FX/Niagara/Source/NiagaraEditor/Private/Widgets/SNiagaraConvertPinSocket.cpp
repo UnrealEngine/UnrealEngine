@@ -30,7 +30,7 @@ void FNiagaraConvertDragDropOp::OnDrop(bool bDropWasHandled, const FPointerEvent
 void FNiagaraConvertDragDropOp::OnDragged(const class FDragDropEvent& DragDropEvent)
 {
 	FDecoratedDragDropOp::OnDragged(DragDropEvent);
-	SocketViewModel->SetAbsoluteDragPosition(DragDropEvent.GetScreenSpacePosition());
+	SocketViewModel->SetAbsoluteDragPosition(FVector2D(DragDropEvent.GetScreenSpacePosition()));
 }
 
 
@@ -140,9 +140,9 @@ void SNiagaraConvertPinSocket::OnArrangeChildren(const FGeometry& AllottedGeomet
 {
 	SCompoundWidget::OnArrangeChildren(AllottedGeometry, ArrangedChildren);
 
-	FVector2D ConnectionPosition = SocketViewModel->GetDirection() == EGPD_Input ? FGeometryHelper::VerticalMiddleRightOf(AllottedGeometry): FGeometryHelper::VerticalMiddleLeftOf(AllottedGeometry);
+	const FVector2f ConnectionPosition = SocketViewModel->GetDirection() == EGPD_Input ? FGeometryHelper::VerticalMiddleRightOf(AllottedGeometry): FGeometryHelper::VerticalMiddleLeftOf(AllottedGeometry);
 
-	SocketViewModel->SetAbsoluteConnectionPosition(ConnectionPosition);
+	SocketViewModel->SetAbsoluteConnectionPosition(FVector2D(ConnectionPosition));
 }
 
 FReply SNiagaraConvertPinSocket::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

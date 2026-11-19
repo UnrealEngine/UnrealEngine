@@ -31,13 +31,13 @@ public:
 	SLATE_BEGIN_ARGS(STG_GraphActionMenu)
 		: _GraphObj(static_cast<UEdGraph*>(NULL))
 		, _bSpwanOnSelect(true)
-		, _NewNodePosition(FVector2D::ZeroVector)
+		, _NewNodePosition(FVector2f::ZeroVector)
 		, _AutoExpandActionMenu(false)
 	{}
 
 	SLATE_ARGUMENT(UEdGraph*, GraphObj)
 		SLATE_ARGUMENT(bool, bSpwanOnSelect)
-		SLATE_ARGUMENT(FVector2D, NewNodePosition)
+		SLATE_ARGUMENT(FVector2f, NewNodePosition)
 		SLATE_ARGUMENT(TArray<UEdGraphPin*>, DraggedFromPins)
 		SLATE_ARGUMENT(SGraphEditor::FActionMenuClosed, OnClosedCallback)
 		SLATE_ARGUMENT(bool, AutoExpandActionMenu)
@@ -64,7 +64,7 @@ protected:
 
 	TArray<UEdGraphPin*> DraggedFromPins;
 
-	FDeprecateSlateVector2D NewNodePosition;
+	FVector2f NewNodePosition;
 
 	bool AutoExpandActionMenu;
 

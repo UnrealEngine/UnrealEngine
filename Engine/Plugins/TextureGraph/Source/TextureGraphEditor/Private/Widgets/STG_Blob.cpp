@@ -26,7 +26,7 @@ void STG_Blob::Construct(const FArguments& InArgs)
 	Brush = MakeShareable(
 		new FSlateDynamicImageBrush(
 			(UTexture2D*) nullptr,
-			FVector2D(InArgs._Width, InArgs._Height),
+			FVector2f(InArgs._Width, InArgs._Height),
 			//desiredSize,
 			BrushName,
 			FLinearColor(1.0f, 1.0f, 1.0f, 1.0f),

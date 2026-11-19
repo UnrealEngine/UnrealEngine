@@ -1214,7 +1214,7 @@ FReply SMetaHumanCharacterEditorMeshImportToolView::OnAdvancedFeaturesButtonClic
 		.Title(TitleText)
 		.HasCloseButton(true)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(400.0f, 600.0f))
+		.ClientSize(FVector2f(400.0f, 600.0f))
 		.AutoCenter(EAutoCenter::PreferredWorkArea)
 		.SupportsMinimize(true)
 		.SupportsMaximize(true)

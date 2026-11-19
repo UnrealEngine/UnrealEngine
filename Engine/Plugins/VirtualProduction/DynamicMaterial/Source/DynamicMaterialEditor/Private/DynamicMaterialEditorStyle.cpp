@@ -418,7 +418,7 @@ void FDynamicMaterialEditorStyle::SetupTextStyles()
 	Set("LayerView.Row.HandleFont", RegularTextStyle);
 
 	FTextBlockStyle LayerViewItemTextStyle(NormalTextStyle);
-	LayerViewItemTextStyle.SetShadowOffset(FVector2D(1.0f, 1.0f));
+	LayerViewItemTextStyle.SetShadowOffset(FVector2f(1.0f, 1.0f));
 	LayerViewItemTextStyle.SetColorAndOpacity(LayerViewItemTextShadowColor);
 
 	Set("LayerView.Row.HeaderText",

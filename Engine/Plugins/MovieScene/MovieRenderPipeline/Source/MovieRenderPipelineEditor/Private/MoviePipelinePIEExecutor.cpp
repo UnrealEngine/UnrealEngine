@@ -444,7 +444,7 @@ void UMoviePipelinePIEExecutor::StartPlaySession(const UMoviePipelineExecutorJob
 
 	// Create a Slate window to hold our preview.
 	TSharedRef<SWindow> CustomWindow = SNew(SWindow)
-		.ClientSize(WindowSize)
+		.ClientSize(FVector2f(WindowSize))
 		.AutoCenter(EAutoCenter::PrimaryWorkArea)
 		.UseOSWindowBorder(true)
 		.FocusWhenFirstShown(true)

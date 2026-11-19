@@ -41,7 +41,7 @@ TSharedPtr<FSlateStyleSet> FBlueprintHeaderViewModule::HeaderViewStyleSet;
 
 void FBlueprintHeaderViewModule::StartupModule()
 {
-	const FVector2D Icon16x16 = FVector2D(16.0);
+	const FVector2f Icon16x16 = FVector2f(16.0f);
 	const FString PluginContentDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EnginePluginsDir(), TEXT("Editor/BlueprintHeaderView/Content")));
 	HeaderViewStyleSet = MakeShared<FSlateStyleSet>("HeaderViewStyle");
 	HeaderViewStyleSet->SetContentRoot(PluginContentDir);

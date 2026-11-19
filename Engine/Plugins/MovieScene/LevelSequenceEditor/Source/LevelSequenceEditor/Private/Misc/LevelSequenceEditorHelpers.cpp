@@ -229,7 +229,7 @@ void LevelSequenceEditorHelpers::OpenLevelSequenceWithShotsDialog(const TSharedR
 			.HasCloseButton(true)
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
-			.ClientSize(FVector2D(600, 600));
+			.ClientSize(FVector2f(600, 600));
 
 		TSharedPtr<SDockTab> OwnerTab = TabManager->GetOwnerTab();
 		TSharedPtr<SWindow> RootWindow = OwnerTab.IsValid() ? OwnerTab->GetParentWindow() : TSharedPtr<SWindow>();

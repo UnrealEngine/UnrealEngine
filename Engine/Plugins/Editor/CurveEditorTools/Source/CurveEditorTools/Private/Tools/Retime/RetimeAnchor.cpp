@@ -15,11 +15,11 @@ static FGeometry GetRetimeBarGeometry(const FGeometry& InWidgetGeometry, const F
 	const double BarHeight = InWidgetGeometry.GetLocalSize().Y - (CloseButtonWidth + CloseButtonPadding);
 
 	// Set the size of the retime bar as half the height of the move-only bar
-	FVector2D BarRetimeSize = FVector2D(AnchorRetimeBarWidth + ExtraHorizontalPadding, BarHeight/2);
+	FVector2f BarRetimeSize = FVector2f(AnchorRetimeBarWidth + ExtraHorizontalPadding, BarHeight/2);
 	// Horizontally center the retime bar on top of the move-only bar
 	const double HorizontalOffset = (AnchorMoveOnlyBarWidth - ExtraHorizontalPadding - AnchorRetimeBarWidth)/2;
 	// Vertically center the retime bar - offset is quarter of the height of the move-only bar (H/2)/2 = H/4
-	const FVector2D BarRetimeOffset = FVector2D(AnchorPosition + HorizontalOffset, BarHeight/4);
+	const FVector2f BarRetimeOffset = FVector2f(AnchorPosition + HorizontalOffset, BarHeight/4);
 
 	return InWidgetGeometry.MakeChild(BarRetimeSize, FSlateLayoutTransform(BarRetimeOffset));
 }
@@ -34,10 +34,10 @@ FGeometry GetMoveOnlyBarGeometry(const FGeometry& InWidgetGeometry, const FCurve
 	const double AnchorPosition = HorizontalTransform.SecondsToScreen(ValueInSeconds);
 	const double BarHeight = InWidgetGeometry.GetLocalSize().Y - (CloseButtonWidth + CloseButtonPadding);
 
-	FVector2D BarTopSize = FVector2D(AnchorMoveOnlyBarWidth + ExtraHorizontalPadding, BarHeight);
+	FVector2f BarTopSize = FVector2f(AnchorMoveOnlyBarWidth + ExtraHorizontalPadding, BarHeight);
 	// Horizontally center the retime bar on top of the move-only bar
 	const double HorizontalOffset = -ExtraHorizontalPadding/2;
-	const FVector2D BarTopOffset = FVector2D(AnchorPosition + HorizontalOffset, 0);
+	const FVector2f BarTopOffset = FVector2f(AnchorPosition + HorizontalOffset, 0);
 	
 	return InWidgetGeometry.MakeChild(BarTopSize, FSlateLayoutTransform(BarTopOffset));
 }
@@ -52,8 +52,8 @@ static FGeometry GetCloseButtonGeometry(const FGeometry& InWidgetGeometry, const
 	const double AnchorPosition = HorizontalTransform.SecondsToScreen(ValueInSeconds);
 	const double BarHeight = InWidgetGeometry.GetLocalSize().Y - (CloseButtonWidth + CloseButtonPadding);
 
-	const FVector2D ButtonSize = FVector2D(CloseButtonWidth, CloseButtonWidth);
-	const FVector2D ButtonOffset = FVector2D(AnchorPosition, BarHeight + CloseButtonPadding);
+	const FVector2f ButtonSize = FVector2f(CloseButtonWidth, CloseButtonWidth);
+	const FVector2f ButtonOffset = FVector2f(AnchorPosition, BarHeight + CloseButtonPadding);
 
 	return InWidgetGeometry.MakeChild(ButtonSize, FSlateLayoutTransform(ButtonOffset));
 }

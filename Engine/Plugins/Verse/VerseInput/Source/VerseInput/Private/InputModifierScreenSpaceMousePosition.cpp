@@ -53,14 +53,14 @@ FInputActionValue UInputModifierScreenSpaceMousePosition::ModifyRaw_Implementati
 			// Tick-space geometry is in desktop space like the cursor. Paint-space is window-local, so it only matches
 			// the cursor when the window sits at the desktop origin and rejects it everywhere else.
 			const FGeometry ViewportGeometry = ViewportWidget->GetTickSpaceGeometry();
-			const FVector2D LocalSize = ViewportGeometry.GetLocalSize();
+			const FVector2f LocalSize = ViewportGeometry.GetLocalSize();
 			if (LocalSize.X <= 0.0 || LocalSize.Y <= 0.0)
 			{
 				return TOptional<FIntPoint>();
 			}
 
-			const FVector2D CursorPos = FVector2D(FSlateApplicationBase::Get().GetCursorPos());
-			const FVector2D LocalPos = ViewportGeometry.AbsoluteToLocal(CursorPos);
+			const FVector2f CursorPos = FVector2f(FSlateApplicationBase::Get().GetCursorPos());
+			const FVector2f LocalPos =ViewportGeometry.AbsoluteToLocal(CursorPos);
 			if (LocalPos.X < 0.0 || LocalPos.Y < 0.0 || LocalPos.X > LocalSize.X || LocalPos.Y > LocalSize.Y)
 			{
 				return TOptional<FIntPoint>();

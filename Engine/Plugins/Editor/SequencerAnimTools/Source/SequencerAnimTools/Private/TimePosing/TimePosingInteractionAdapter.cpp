@@ -67,7 +67,7 @@ namespace UE::AIE::TimePosing
 			return FReply::Unhandled();
 		}
 
-		const FVector2D LocalPos = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		const FVector2D LocalPos = FVector2D(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 
 		const TOptional<EAnchor> Hit = InTool->HitTest(
 			LocalPos.X, LocalPos.Y, InGeometry.GetLocalSize().Y, InFrameToLocalPixelX);
@@ -103,7 +103,7 @@ namespace UE::AIE::TimePosing
 
 		if (MouseDownOp->DelayedDrag.IsDragging())
 		{
-			const FVector2D LocalPos = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+			const FVector2f LocalPos = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
 			const FFrameNumber MouseFrame = InLocalPixelXToFrame(LocalPos.X);
 			InTool->UpdateDrag(MouseFrame);
 		}
@@ -112,7 +112,7 @@ namespace UE::AIE::TimePosing
 			const FFrameNumber MouseStartFrame = InLocalPixelXToFrame(MouseDownOp->DelayedDrag.GetInitialPosition().X);
 			InTool->BeginDrag(MouseDownOp->PendingAnchor, MouseStartFrame);
 
-			const FVector2D LocalPos = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+			const FVector2f LocalPos = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
 			InTool->UpdateDrag(InLocalPixelXToFrame(LocalPos.X));
 
 			Reply.CaptureMouse(InOwningWidget.AsShared());

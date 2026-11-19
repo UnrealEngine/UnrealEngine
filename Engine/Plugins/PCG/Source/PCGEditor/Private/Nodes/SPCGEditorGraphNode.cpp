@@ -867,7 +867,7 @@ void SPCGEditorGraphNode::AddHiGenOverlayWidget(TArray<FOverlayWidgetInfo>& Over
 		];
 
 	FOverlayWidgetInfo GridSizeLabelInfo(GridSizeLabel);
-	GridSizeLabelInfo.OverlayOffset = FVector2D(GetDesiredSize().X - 30.0f, -9.0f);
+	GridSizeLabelInfo.OverlayOffset = FVector2f(GetDesiredSize().X - 30.0f, -9.0f);
 
 	OverlayWidgets.Add(GridSizeLabelInfo);
 }
@@ -904,7 +904,7 @@ void SPCGEditorGraphNode::AddGPUOverlayWidget(TArray<FOverlayWidgetInfo>& Overla
 		];
 
 	FOverlayWidgetInfo GPUUsageLabelInfo(GPUUsageLabel);
-	GPUUsageLabelInfo.OverlayOffset = FVector2D(GetDesiredSize().X - 34.0f, GetDesiredSize().Y + 5.0f);
+	GPUUsageLabelInfo.OverlayOffset = FVector2f(GetDesiredSize().X - 34.0f,GetDesiredSize().Y + 5.0f);
 
 	OverlayWidgets.Add(GPUUsageLabelInfo);
 }
@@ -917,7 +917,7 @@ void SPCGEditorGraphNode::AddGPUUploadWidget(TArray<FOverlayWidgetInfo>& Overlay
 	const float YOffset = (UsesHiGenOverlay() ? PCGEditorGraphNode::OverlayIconSize + 2.0f : 0.0f) - PCGEditorGraphNode::OverlayHalfIconSize;
 
 	FOverlayWidgetInfo Info(GPUUploadIndicatorWidget);
-	Info.OverlayOffset = FVector2D(GetDesiredSize().X - PCGEditorGraphNode::OverlayHalfIconSize, YOffset);
+	Info.OverlayOffset = FVector2f(GetDesiredSize().X - PCGEditorGraphNode::OverlayHalfIconSize, YOffset);
 	OverlayWidgets.Add(Info);
 }
 
@@ -927,7 +927,7 @@ void SPCGEditorGraphNode::AddGPUReadbackWidget(TArray<FOverlayWidgetInfo>& Overl
 
 	// Mirror the position used in GetOverlayBrushes: left edge of the node, top.
 	FOverlayWidgetInfo Info(GPUReadbackIndicatorWidget);
-	Info.OverlayOffset = FVector2D(-PCGEditorGraphNode::OverlayHalfIconSize, -PCGEditorGraphNode::OverlayHalfIconSize);
+	Info.OverlayOffset = FVector2f(-PCGEditorGraphNode::OverlayHalfIconSize, -PCGEditorGraphNode::OverlayHalfIconSize);
 	OverlayWidgets.Add(Info);
 }
 

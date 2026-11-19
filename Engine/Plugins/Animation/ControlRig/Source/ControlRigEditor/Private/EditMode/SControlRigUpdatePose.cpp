@@ -141,7 +141,7 @@ void FControlRigUpdatePoseDialog::UpdatePose(UControlRigPoseAsset* PoseAsset)
 		.Title(TitleText)
 		.HasCloseButton(true)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(400.0f, 100.0f))
+		.ClientSize(FVector2f(400.0f, 100.0f))
 		.AutoCenter(EAutoCenter::PreferredWorkArea)
 		.SupportsMinimize(false);
 

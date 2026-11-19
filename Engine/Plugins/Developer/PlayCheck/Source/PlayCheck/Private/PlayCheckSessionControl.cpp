@@ -932,8 +932,8 @@ void FPlayCheckSessionControl::SnapshotWindowFieldsOnce(const FName ClientContex
 void FPlayCheckSessionControl::PlaceWindow(SWindow& Window, UGameViewportClient& ViewportClient, const FPlayCheckWindowRect& Rect)
 {
 	check(IsInGameThread());
-	const FVector2D WindowSize = Window.GetWindowSizeFromClientSize(FVector2D(Rect.Width, Rect.Height));
-	Window.ReshapeWindow(FVector2D(Rect.X, Rect.Y), WindowSize);
+	const FVector2f WindowSize = Window.GetWindowSizeFromClientSize(FVector2f(Rect.Width, Rect.Height));
+	Window.ReshapeWindow(FVector2f(Rect.X, Rect.Y), WindowSize);
 	UE_LOGF(LogPlayCheck, Log, "PlaceWindow: '%ls' client %ls (window %.0fx%.0f)", *Window.GetTitle().ToString(),
 		*UE::PlayCheck::SessionControlPrivate::DescribeRect(Rect), WindowSize.X, WindowSize.Y);
 	WindowSizeCorrections.RemoveAll([&Window](const FWindowSizeCorrection& Entry) { return Entry.Window.Pin().Get() == &Window; });
@@ -997,8 +997,8 @@ bool FPlayCheckSessionControl::TickWindowSizeCorrections(const float /*DeltaSeco
 			continue;
 		}
 		const FVector2f WindowSize = Window->GetSizeInScreen();
-		const FVector2D CorrectedSize(WindowSize.X + WantedSize.X - ViewportSize.X, WindowSize.Y + WantedSize.Y - ViewportSize.Y);
-		Window->ReshapeWindow(FVector2D(Entry.Rect.X, Entry.Rect.Y), CorrectedSize);
+		const FVector2f CorrectedSize(WindowSize.X + WantedSize.X - ViewportSize.X, WindowSize.Y + WantedSize.Y - ViewportSize.Y);
+		Window->ReshapeWindow(FVector2f(Entry.Rect.X, Entry.Rect.Y), CorrectedSize);
 		++Entry.Corrections;
 		Entry.FramesSinceReshape = 0;
 		UE_LOGF(LogPlayCheck, Log, "PlaceWindow: '%ls' viewport measured %dx%d at %d,%d for a %ls rect; window moved to %d,%d and resized to %.0fx%.0f",

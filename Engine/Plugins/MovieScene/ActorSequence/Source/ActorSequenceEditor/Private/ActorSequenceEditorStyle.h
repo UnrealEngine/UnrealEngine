@@ -15,7 +15,7 @@ public:
 	FActorSequenceEditorStyle()
 		: FSlateStyleSet("ActorSequenceEditorStyle")
 	{
-		const FVector2D Icon16x16(16.0f, 16.0f);
+		const FVector2f Icon16x16(16.0f, 16.0f);
 		SetContentRoot(FPaths::EnginePluginsDir() / TEXT("MovieScene/ActorSequence/Content"));
 
 		Set("ClassIcon.ActorSequence", new FSlateImageBrush(RootToContentDir(TEXT("ActorSequence_16x.png")), Icon16x16));

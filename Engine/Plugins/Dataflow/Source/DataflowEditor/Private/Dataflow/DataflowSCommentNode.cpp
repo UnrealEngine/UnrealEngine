@@ -54,7 +54,7 @@ UEdGraphNode* FAssetSchemaAction_Dataflow_CreateCommentNode_DataflowEdNode::Perf
 	};
 	GraphEditor->GetBoundsForSelectedNodes(Bounds, 50.0f);
 
-	return UE::Dataflow::FEditAssetUtils::AddNewComment(ParentGraph, Bounds.GetTopLeft(), Bounds.GetSize());
+	return UE::Dataflow::FEditAssetUtils::AddNewComment(ParentGraph, FVector2D(Bounds.GetTopLeft()), FVector2D(Bounds.GetSize()));
 }
 
 #undef LOCTEXT_NAMESPACE

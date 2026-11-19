@@ -924,7 +924,7 @@ FActionMenuContent FTG_Editor::OnCreateGraphActionMenu(UEdGraph* InGraph, const 
 	TSharedRef<STG_GraphActionMenu> ActionMenu =
 		SNew(STG_GraphActionMenu)
 		.GraphObj(InGraph)
-		.NewNodePosition(FDeprecateSlateVector2D(InNodePosition))
+		.NewNodePosition(InNodePosition)
 		.DraggedFromPins(InDraggedPins)
 		.AutoExpandActionMenu(bAutoExpand)
 		.OnClosedCallback(InOnMenuClosed);
@@ -1383,7 +1383,7 @@ void FTG_Editor::PasteNodes()
 {
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = GraphEditorWidget)
 	{
-		PasteNodesHere(FocusedGraphEd->GetPasteLocation2f(), FocusedGraphEd->GetCurrentGraph());
+		PasteNodesHere(FVector2D(FocusedGraphEd->GetPasteLocation2f()),FocusedGraphEd->GetCurrentGraph());
 	}
 }
 

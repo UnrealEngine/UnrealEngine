@@ -341,7 +341,7 @@ FBakeToControlRigResult HandleBakeToControlRig(
 		.Title(LOCTEXT("BakeOptionsTitle", "Options For Baking"))
 		.SizingRule(ESizingRule::UserSized)
 		.AutoCenter(EAutoCenter::PrimaryWorkArea)
-		.ClientSize(FVector2D(500, 445));
+		.ClientSize(FVector2f(500, 445));
 
 	TSharedPtr<SBakeToControlRigOptionsWindow> OptionWindow;
 	Window->SetContent(

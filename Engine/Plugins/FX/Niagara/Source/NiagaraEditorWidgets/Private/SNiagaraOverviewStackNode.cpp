@@ -386,7 +386,7 @@ void SNiagaraOverviewStackNode::Tick(const FGeometry& AllottedGeometry, const do
 
 		if (ScalabilityWrapper != nullptr && !UseLowDetailNodeContent())
 		{
-			LastHighDetailSize = ScalabilityWrapper->GetTickSpaceGeometry().Size;
+			LastHighDetailSize = FVector2D(ScalabilityWrapper->GetTickSpaceGeometry().Size);
 			if (GeometryTickForSize > 0)
 			{
 				// the stack needs a few tick to fully initialize, so we wait to bit to grab the right low detail geometry size

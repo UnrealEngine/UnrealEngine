@@ -2902,7 +2902,7 @@ void SMutableSelectFolderDlg::Construct(const FArguments& InArgs)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		//.SizingRule( ESizingRule::Autosized )
-		.ClientSize(FVector2D(450, 700))
+		.ClientSize(FVector2f(450, 700))
 		[
 			SNew(SVerticalBox)
 

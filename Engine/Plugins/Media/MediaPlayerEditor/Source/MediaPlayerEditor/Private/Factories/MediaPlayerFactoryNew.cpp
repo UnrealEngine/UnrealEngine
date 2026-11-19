@@ -165,7 +165,7 @@ bool UMediaPlayerFactoryNew::ConfigureProperties()
 
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(LOCTEXT("CreateMediaPlayerDialogTitle", "Create Media Player"))
-		.ClientSize(FVector2D(400, 160))
+		.ClientSize(FVector2f(400, 160))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false);
 

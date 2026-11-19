@@ -303,7 +303,7 @@ void FCameraVariableCollectionEditorToolkit::OnDeleteVariable()
 
 	TSharedRef<SWindow> DeleteVariableWindow = SNew(SWindow)
 		.Title(LOCTEXT("DeleteVariablesWindowTitle", "Delete Variables"))
-		.ClientSize(FVector2D(600, 700));
+		.ClientSize(FVector2f(600, 700));
 
 	TSharedRef<SDeleteCameraObjectDialog> DeleteVariableDialog = SNew(SDeleteCameraObjectDialog)
 		.ParentWindow(DeleteVariableWindow)

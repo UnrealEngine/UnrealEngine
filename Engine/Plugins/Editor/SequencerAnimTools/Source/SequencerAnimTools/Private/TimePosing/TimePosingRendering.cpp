@@ -35,8 +35,8 @@ namespace UE::AIE::TimePosing::Private
 		int32 LayerId)
 	{
 		const float HalfWidth = AnchorBarWidth * 0.5f;
-		const FVector2D BarSize(AnchorBarWidth, InCtx.Geometry.GetLocalSize().Y);
-		const FVector2D BarOffset(LocalX - HalfWidth, 0.0);
+		const FVector2f BarSize(AnchorBarWidth, InCtx.Geometry.GetLocalSize().Y);
+		const FVector2f BarOffset(static_cast<float>(LocalX - HalfWidth), 0.0f);
 
 		const FLinearColor BarColor = bHighlighted
 			? FMath::Lerp(InCtx.FalloffColor, FLinearColor::White, 0.35f).CopyWithNewOpacity(1.0f)
@@ -66,8 +66,8 @@ namespace UE::AIE::TimePosing::Private
 			return;
 		}
 
-		const FVector2D Size(RightX - LeftX, InCtx.Geometry.GetLocalSize().Y);
-		const FVector2D Offset(LeftX, 0.0);
+		const FVector2f Size(static_cast<float>(RightX - LeftX), InCtx.Geometry.GetLocalSize().Y);
+		const FVector2f Offset(static_cast<float>(LeftX), 0.0f);
 		const FGeometry GradientGeometry = InCtx.Geometry.MakeChild(Size, FSlateLayoutTransform(Offset));
 
 		const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>();
@@ -82,7 +82,7 @@ namespace UE::AIE::TimePosing::Private
 			// Alpha runs 0 at the far anchor to 1 at the middle anchor.
 			const double T = static_cast<double>(StopIndex) / static_cast<double>(NumStops - 1);
 			const double Weight = UTimePosingData::EvaluateFalloff(bAscending ? T : 1.0 - T);
-			Stops.Add(FSlateGradientStop(FVector2D(Size.X * T, 0.0), InCtx.FalloffColor.CopyWithNewOpacity(static_cast<float>(Weight) * Opacity)));
+			Stops.Add(FSlateGradientStop(FVector2f(static_cast<float>(Size.X * T), 0.0f), InCtx.FalloffColor.CopyWithNewOpacity(static_cast<float>(Weight) * Opacity)));
 		}
 
 		FSlateDrawElement::MakeGradient(
@@ -105,8 +105,8 @@ namespace UE::AIE::TimePosing::Private
 			return;
 		}
 
-		const FVector2D Size(RightX - LeftX, InCtx.Geometry.GetLocalSize().Y);
-		const FVector2D Offset(LeftX, 0.0);
+		const FVector2f Size(static_cast<float>(RightX - LeftX), InCtx.Geometry.GetLocalSize().Y);
+		const FVector2f Offset(static_cast<float>(LeftX), 0.0f);
 		const FGeometry FillGeometry = InCtx.Geometry.MakeChild(Size, FSlateLayoutTransform(Offset));
 
 		FSlateDrawElement::MakeBox(

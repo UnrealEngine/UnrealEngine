@@ -59,7 +59,7 @@ int32 SDataflowCacheTrackStrip::OnPaint(const FPaintArgs& Args, const FGeometry&
 		const FSlateFontInfo HintFont = FCoreStyle::GetDefaultFontStyle("Italic", 8);
 		const FString HintString = LOCTEXT("NoCacheRecordedHint", "No cache recorded").ToString();
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		const FVector2D TextSize = FontMeasure->Measure(HintString, HintFont);
+		const FVector2f TextSize = FontMeasure->Measure(HintString, HintFont);
 		const FVector2f TextOffset(6.f, (LocalHeight - static_cast<float>(TextSize.Y)) * 0.5f);
 
 		FSlateDrawElement::MakeText(

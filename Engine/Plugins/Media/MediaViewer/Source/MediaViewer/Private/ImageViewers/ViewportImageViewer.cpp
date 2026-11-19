@@ -223,7 +223,7 @@ void FViewportImageViewer::CreateBrush()
 	UTextureRenderTarget2D* RenderTarget = FMediaViewerUtils::CreateRenderTarget(ImageInfo.Size, /* Transparent */ false);
 	ViewportSettings.RenderTarget = RenderTarget;
 
-	Brush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceHeight()));
+	Brush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2f(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceHeight()));
 
 	SampleCache = MakeShared<FTextureSampleCache>(RenderTarget, RenderTarget->GetFormat());
 }
@@ -343,7 +343,7 @@ void FViewportImageViewer::RequestRender(bool bInResizeTargetToViewport)
 			// CreateBrush cannot run again to rebuild it, so nothing else would correct its size.
 			if (Brush.IsValid())
 			{
-				Brush->SetImageSize(FVector2D(ViewportSize.X, ViewportSize.Y));
+				Brush->SetImageSize(FVector2f(ViewportSize.X, ViewportSize.Y));
 			}
 		}
 	}

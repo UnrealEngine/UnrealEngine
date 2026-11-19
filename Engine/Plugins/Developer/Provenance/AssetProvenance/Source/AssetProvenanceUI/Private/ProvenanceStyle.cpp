@@ -23,7 +23,7 @@ static void RegisterSharedStyle(FSlateStyleSet& InStyle)
 
 static void RegisterLineageStyle(FSlateStyleSet& InStyle)
 {
-	InStyle.Set("ProvenanceLineage.WindowSize", FVector2D(800.0f, 600.0f));
+	InStyle.Set("ProvenanceLineage.WindowSize", FVector2f(800.0f, 600.0f));
 	InStyle.Set("ProvenanceLineage.Background", new FSlateColorBrush(FStyleColors::Background));
 	InStyle.Set("ProvenanceLineage.HeaderFont", FCoreStyle::GetDefaultFontStyle("Bold", 12));
 	InStyle.Set("ProvenanceLineage.HeaderPadding", FMargin(4.0f, 8.0f, 4.0f, 8.0f));

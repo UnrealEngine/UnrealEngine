@@ -37,7 +37,7 @@ class FMouseSlidingInputProcessor : public IInputProcessor
 	FMouseSlidingController& Owner;
 	bool bHasStopped = false;
 
-	TOptional<FVector2D> LastMouse;
+	TOptional<FVector2f> LastMouse;
 
 	bool IsDragCommandKeyUp(const FKeyEvent& InKeyEvent) const
 	{
@@ -84,7 +84,7 @@ public:
 			return;
 		}
 
-		const FVector2D Mouse = *LastMouse;
+		const FVector2D Mouse(*LastMouse);
 		LastMouse.Reset();
 
 		if (!Owner.SlidingState->IsSliding())

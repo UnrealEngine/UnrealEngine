@@ -73,18 +73,18 @@ namespace UE::MediaThumbnailSection
 			FColor CurrentColor = TextColor;
 			CurrentColor.A = static_cast<uint8>(InPainter.GhostAlpha * 255);
 			FVector2f TextSize = FontMeasureService->Measure(InString, FontInfo);
-			FVector2D TextOffset(EForceInit::ForceInitToZero);
+			FVector2f TextOffset(EForceInit::ForceInitToZero);
 
 			// Have the text on the bottom left side of the clip rect, along with single thumbnail and section title.
 			if (InOffsetOrigin == EOffsetOrigin::FromBottom)
 			{
-				FVector2D BottomLeft = InPainter.SectionGeometry.AbsoluteToLocal(InPainter.SectionClippingRect.GetBottomLeft());
+				FVector2f BottomLeft = InPainter.SectionGeometry.AbsoluteToLocal(InPainter.SectionClippingRect.GetBottomLeft());
 				TextOffset.Set(BottomLeft.X + ContentPadding.Left + 2 + InHorizontalOffset, InPainter.SectionGeometry.Size.Y - (TextSize.Y + ContentPadding.Bottom));
 				TextOffset.Y += InVerticalOffset;
 			}
 			else
 			{
-				FVector2D TopLeft = InPainter.SectionGeometry.AbsoluteToLocal(InPainter.SectionClippingRect.GetTopLeft());
+				FVector2f TopLeft = InPainter.SectionGeometry.AbsoluteToLocal(InPainter.SectionClippingRect.GetTopLeft());
 				TextOffset.Set(TopLeft.X + ContentPadding.Left + 2 + InHorizontalOffset, 0);
 				TextOffset.Y += InVerticalOffset;
 			}
@@ -95,7 +95,7 @@ namespace UE::MediaThumbnailSection
 			FSlateDrawElement::MakeText(
 				InPainter.DrawElements,
 				LayerId,
-				InPainter.SectionGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(TextOffset + FVector2D(1.f, 1.f))),
+				InPainter.SectionGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(TextOffset + FVector2f(1.f, 1.f))),
 				InString,
 				FontInfo,
 				DrawEffects,
@@ -287,7 +287,7 @@ int32 FMediaThumbnailSection::OnPaintSection(FSequencerSectionPainter& InPainter
 	// draw background
 	InPainter.LayerId = InPainter.PaintSectionBackground();
 
-	FVector2D SectionSize = InPainter.SectionGeometry.GetLocalSize();
+	FVector2D SectionSize = FVector2D(InPainter.SectionGeometry.GetLocalSize());
 	FSlateClippingZone ClippingZone(InPainter.SectionClippingRect.InsetBy(FMargin(1.0f)));
 	
 	InPainter.DrawElements.PushClip(ClippingZone);
@@ -539,7 +539,7 @@ void FMediaThumbnailSection::DrawFilmBorder(FSequencerSectionPainter& InPainter,
 	FSlateDrawElement::MakeBox(
 		InPainter.DrawElements,
 		InPainter.LayerId++,
-		InPainter.SectionGeometry.ToPaintGeometry(FVector2D(SectionSize.X - 2.0f, 7.0f), FSlateLayoutTransform(FVector2D(1.0f, 4.0f))),
+		InPainter.SectionGeometry.ToPaintGeometry(FVector2f(SectionSize.X - 2.0f, 7.0f), FSlateLayoutTransform(FVector2f(1.0f, 4.0f))),
 		FilmBorder,
 		InPainter.bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect
 	);
@@ -548,7 +548,7 @@ void FMediaThumbnailSection::DrawFilmBorder(FSequencerSectionPainter& InPainter,
 	FSlateDrawElement::MakeBox(
 		InPainter.DrawElements,
 		InPainter.LayerId++,
-		InPainter.SectionGeometry.ToPaintGeometry(FVector2D(SectionSize.X - 2.0f, 7.0f), FSlateLayoutTransform(FVector2D(1.0f, SectionSize.Y - 11.0f))),
+		InPainter.SectionGeometry.ToPaintGeometry(FVector2f(SectionSize.X - 2.0f, 7.0f), FSlateLayoutTransform(FVector2f(1.0f, SectionSize.Y - 11.0f))),
 		FilmBorder,
 		InPainter.bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect
 	);
@@ -576,7 +576,7 @@ void FMediaThumbnailSection::DrawLoopIndicators(FSequencerSectionPainter& InPain
 		FSlateDrawElement::MakeBox(
 			InPainter.DrawElements,
 			InPainter.LayerId++,
-			InPainter.SectionGeometry.ToPaintGeometry(FVector2D(1.0f, SectionSize.Y), FSlateLayoutTransform(FVector2D(DrawOffset, 0.0f))),
+			InPainter.SectionGeometry.ToPaintGeometry(FVector2f(1.0f, SectionSize.Y), FSlateLayoutTransform(FVector2f(DrawOffset, 0.0f))),
 			GenericBrush,
 			ESlateDrawEffect::None,
 			FLinearColor::Gray
@@ -617,7 +617,7 @@ void FMediaThumbnailSection::DrawSampleStates(FSequencerSectionPainter& InPainte
 			FSlateDrawElement::MakeBox(
 				InPainter.DrawElements,
 				InPainter.LayerId++,
-				InPainter.SectionGeometry.ToPaintGeometry(FVector2D(DrawSize, BarHeight), FSlateLayoutTransform(FVector2D(DrawOffset, SectionSize.Y - BarHeight - 1.0f))),
+				InPainter.SectionGeometry.ToPaintGeometry(FVector2f(DrawSize, BarHeight), FSlateLayoutTransform(FVector2f(DrawOffset, SectionSize.Y - BarHeight - 1.0f))),
 				GenericBrush,
 				ESlateDrawEffect::None,
 				Color

@@ -31,15 +31,15 @@ private:
 
 	void SetLoopColors(const TArray<FLinearColor>& InColors);
 
-	bool IsPositionInInteractionRange(const int64 InFramePosition, const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry) const;
-	bool IsPositionInLoopArea(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FSoundWaveCuePoint* CueMarker, bool IncludeHandleArea = true) const;
-	bool IsPositionInLoopHandleArea(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FSoundWaveCuePoint& CueMarker, bool IsLeftHandle) const;
-	bool SetMarkerInInteractionRange(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry);
-	bool SelectLoopArea(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry);
+	bool IsPositionInInteractionRange(const int64 InFramePosition, const FVector2f& InLocalCursorPosition, const FGeometry& WidgetGeometry) const;
+	bool IsPositionInLoopArea(const FVector2f& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FSoundWaveCuePoint* CueMarker, bool IncludeHandleArea = true) const;
+	bool IsPositionInLoopHandleArea(const FVector2f& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FSoundWaveCuePoint& CueMarker, bool IsLeftHandle) const;
+	bool SetMarkerInInteractionRange(const FVector2f& InLocalCursorPosition, const FGeometry& WidgetGeometry);
+	bool SelectLoopArea(const FVector2f& InLocalCursorPosition, const FGeometry& WidgetGeometry);
 	void SetActiveLoopRegion(int32 CuePointID);
 	void PreviewSelectedLoop();
 	void SetIsPreviewingLoopRegion(double InStartTime, double InEndTime, bool bIsPreviewing);
-	static FVector2D GetLocalCursorPosition(const FPointerEvent& MouseEvent, const FGeometry& EventGeometry);
+	static FVector2f GetLocalCursorPosition(const FPointerEvent& MouseEvent, const FGeometry& EventGeometry);
 
 	TArray<TRange<float>> InteractionRanges;
 
@@ -70,7 +70,7 @@ private:
 		int64 MinLoopSize = UWaveCueArray::MinLoopSize;
 	} MarkerInInteractionRange;
 
-	EMarkerInteractionType EvaluateInteractionTypeFromCursorPosition(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FKey MouseButton);
+	EMarkerInteractionType EvaluateInteractionTypeFromCursorPosition(const FVector2f& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FKey MouseButton);
 	void SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry);
 
 	void ShowConvertToLoopAtMarker(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, FSoundWaveCuePoint* CueToModify);
@@ -85,7 +85,7 @@ private:
 	// Ensures handles are always visible to a user and we can avoid overlapping handle regions when loop regions are too small, in future consider dynamic relative size based on window size
 	static constexpr float LoopHandlePixelWidth = 7.0f; 
 
-	FVector2D MousePosition;
+	FVector2f MousePosition;
 	FSoundWaveCuePoint* MarkerToModify = nullptr;
 	int32 HighlightedCue = INDEX_NONE;
 

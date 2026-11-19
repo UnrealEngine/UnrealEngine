@@ -41,8 +41,8 @@ int32 SNiagaraSimCacheViewTimeline::OnPaint(const FPaintArgs& Args, const FGeome
 
 			for (int32 i = 0; i < NumFrames; ++i)
 			{
-				const FVector2D BoxLocation(UStep * float(i), 0.0f);
-				const FVector2D BoxSize(UStep, AllottedGeometry.Size.Y);
+				const FVector2f BoxLocation(UStep * float(i), 0.0f);
+				const FVector2f BoxSize(UStep, AllottedGeometry.Size.Y);
 				const FLinearColor& Tint = (i == CurrentFrame) ? CurrentTint : BoxTints[i & 1];
 				FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(BoxSize, FSlateLayoutTransform(BoxLocation)), BoxBrush, ESlateDrawEffect::None, Tint);
 			}
@@ -56,12 +56,12 @@ int32 SNiagaraSimCacheViewTimeline::OnPaint(const FPaintArgs& Args, const FGeome
 	//////////////////////////////////////////////////////////////////////////
 	// Draw a line to show the current time
 	{
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.AddUninitialized(2);
 
 		const float LineXPos = AllottedGeometry.Size.X * NormalizedTime;
-		LinePoints[0] = FVector2D(LineXPos, 0.0f);
-		LinePoints[1] = FVector2D(LineXPos, AllottedGeometry.Size.Y);
+		LinePoints[0] = FVector2f(LineXPos, 0.0f);
+		LinePoints[1] = FVector2f(LineXPos, AllottedGeometry.Size.Y);
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
@@ -96,7 +96,7 @@ FReply SNiagaraSimCacheViewTimeline::OnTimelineScrubbed(const FGeometry& MyGeome
 {
 	if ( FNiagaraSimCacheViewModel* ViewModel = WeakViewModel.Pin().Get() )
 	{
-		const FVector2D LocalLocation = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		const FVector2f LocalLocation = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		const float NormalizedTime = FMath::Clamp( LocalLocation.X / MyGeometry.Size.X, 0.0f, 1.0f);
 
 		const int32 NewFrameIndex = FMath::Floor(NormalizedTime * float(ViewModel->GetNumFrames()));

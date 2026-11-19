@@ -131,7 +131,7 @@ TSharedPtr<const FPlayCheckGlyphAtlas> FPlayCheckGlyphAtlas::Build(const int32 B
 		Cells.FontSize = static_cast<float>(FontSize);
 		FontSizes.Add(FString::FromInt(FontSize));
 		const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle(TEXT("Mono"), Cells.FontSize);
-		const FVector2D Advance = FontMeasure->Measure(FString(TEXT("0")), Font);
+		const FVector2f Advance = FontMeasure->Measure(FString(TEXT("0")), Font);
 		const FVector2f GlyphOffset(FMath::FloorToFloat((Cells.CellSize.X - static_cast<float>(Advance.X)) * 0.5f),
 			FMath::FloorToFloat((InkHeight - static_cast<float>(FontMeasure->GetMaxCharacterHeight(Font))) * 0.5f));
 

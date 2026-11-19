@@ -23,7 +23,7 @@ void STG_OutputSelectionDlg::Construct(const FArguments& InArgs)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		//.SizingRule( ESizingRule::Autosized )
-		.ClientSize(FVector2D(350, 450))
+		.ClientSize(FVector2f(350, 450))
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot() // Add user input block

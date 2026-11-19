@@ -196,7 +196,7 @@ void SNiagaraAddEmitterToSystemWindow::Construct(const FArguments& InArgs, const
 	WindowArgs.Title(LOCTEXT("AddEmitterToSystemWindowTitle", "Add Emitter to your System"));
 	WindowArgs.SupportsMaximize(false);
 	WindowArgs.SupportsMinimize(false);
-	WindowArgs.ClientSize(FVector2D(1400, 750));
+	WindowArgs.ClientSize(FVector2f(1400, 750));
 	WindowArgs.SizingRule(ESizingRule::UserSized);
 	
 	STaggedAssetBrowserWindow::FArguments TaggedAssetBrowserWindowArgs;

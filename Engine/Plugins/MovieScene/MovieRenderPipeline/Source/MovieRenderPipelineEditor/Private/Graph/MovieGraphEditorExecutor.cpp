@@ -109,7 +109,7 @@ void UMovieGraphEditorExecutor::Start(const UMoviePipelineExecutorJob* InJob)
 	const TWeakObjectPtr<UMovieGraphEditorExecutor> WeakThis(this);
 	ProgressWindow = SNew(SWindow)
 		.Title(LOCTEXT("CaptureTitle", "Quick Render - Editor World (no PIE)"))
-		.ClientSize(FVector2D(520.f, 130.f))
+		.ClientSize(FVector2f(520.f, 130.f))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		.HasCloseButton(false)

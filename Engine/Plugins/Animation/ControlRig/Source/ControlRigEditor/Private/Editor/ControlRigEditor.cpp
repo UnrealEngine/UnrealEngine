@@ -2147,7 +2147,7 @@ FReply FControlRigBaseEditor::OnSpawnGraphNodeByShortcutImpl(FInputChord InChord
 		{
 			if(URigVMController* Controller = RigGraph->GetController())
 			{
-				FDeprecateSlateVector2D Position = InPosition;
+				const FVector2D Position(InPosition);
 				if(InChord.Key == EKeys::S)
 				{
 					Controller->AddUnitNode(FRigVMFunction_Sequence::StaticStruct(), FRigUnit::GetMethodName(), Position, FString(), true, true);
@@ -6074,7 +6074,7 @@ void FControlRigBaseEditor::OnGraphNodeDropToPerformImpl(TSharedPtr<FDragDropOpe
 
 				if (DraggedElements.Num() > 0)
 				{
-					HandleMakeElementGetterSetter(ERigElementGetterSetterType_Transform, bMakeGetter, DraggedElements, InGraph, FDeprecateSlateVector2D(InNodePosition));
+					HandleMakeElementGetterSetter(ERigElementGetterSetterType_Transform, bMakeGetter, DraggedElements, InGraph, FVector2D(InNodePosition));
 					return;
 				}
 			}
@@ -6087,7 +6087,7 @@ void FControlRigBaseEditor::OnGraphNodeDropToPerformImpl(TSharedPtr<FDragDropOpe
 				FControlRigRigHierarchyToGraphDragAndDropContext(
 					RigHierarchyOp->GetElements(),
 					InGraph,
-					FDeprecateSlateVector2D(InNodePosition)
+					FVector2D(InNodePosition)
 				);
 			MenuContext->Init(StaticCastSharedRef<FControlRigBaseEditor>(SharedControlRigEditorRef()), MenuSpecificContext);
 			

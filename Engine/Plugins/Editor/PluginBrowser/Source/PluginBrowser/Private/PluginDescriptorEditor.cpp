@@ -45,7 +45,7 @@ void FPluginDescriptorEditor::OpenEditorWindow(TSharedRef<IPlugin> Plugin, TShar
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(700.0f, 700.0f))
+		.ClientSize(FVector2f(700.0f, 700.0f))
 		.Title(LOCTEXT("PluginMetadata", "Plugin Properties"));
 
 	PropertiesWindow->SetContent(

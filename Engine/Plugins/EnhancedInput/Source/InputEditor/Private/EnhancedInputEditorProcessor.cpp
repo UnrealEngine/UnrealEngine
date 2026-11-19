@@ -155,7 +155,7 @@ bool FEnhancedInputEditorProcessor::HandleMouseWheelOrGestureEvent(FSlateApplica
 
 void FEnhancedInputEditorProcessor::UpdateCachedPointerPosition(const FPointerEvent& MouseEvent)
 {
-	CachedCursorDelta = MouseEvent.GetCursorDelta();
+	CachedCursorDelta = FVector2D(MouseEvent.GetCursorDelta());
 	
 	++NumCursorSamplesThisFrame.X;
 	++NumCursorSamplesThisFrame.Y;

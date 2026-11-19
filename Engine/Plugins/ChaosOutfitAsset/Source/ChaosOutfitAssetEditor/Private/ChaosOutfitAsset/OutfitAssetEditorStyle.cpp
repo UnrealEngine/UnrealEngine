@@ -15,8 +15,8 @@ namespace UE::Chaos::OutfitAsset
 		{
 			SetContentRoot(ChaosOutfitAssetPlugin->GetBaseDir() / TEXT("Resources"));
 
-			Set("ClassIcon.ChaosOutfitAsset", new FSlateVectorImageBrush(RootToContentDir(TEXT("OutfitAsset_16.svg")), FVector2D(16)));
-			Set("ClassThumbnail.ChaosOutfitAsset", new FSlateVectorImageBrush(RootToContentDir(TEXT("OutfitAsset_64.svg")), FVector2D(64)));
+			Set("ClassIcon.ChaosOutfitAsset", new FSlateVectorImageBrush(RootToContentDir(TEXT("OutfitAsset_16.svg")), FVector2f(16)));
+			Set("ClassThumbnail.ChaosOutfitAsset", new FSlateVectorImageBrush(RootToContentDir(TEXT("OutfitAsset_64.svg")), FVector2f(64)));
 		}
 		FSlateStyleRegistry::RegisterSlateStyle(*this);
 	}

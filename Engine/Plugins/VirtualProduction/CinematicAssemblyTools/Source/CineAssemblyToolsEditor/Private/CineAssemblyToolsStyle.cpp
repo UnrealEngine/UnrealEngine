@@ -22,8 +22,8 @@ FCineAssemblyToolsStyle::FCineAssemblyToolsStyle()
 	: FSlateStyleSet(StyleName)
 {
 	// Icons
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon64x64(64.0f, 64.0f);
 
 	const FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("CinematicAssemblyTools"))->GetContentDir();
 	SetContentRoot(ContentDir);
@@ -159,7 +159,7 @@ void FCineAssemblyToolsStyle::SetThumbnailBrushTextureForSchema(const FGuid& Sch
 	{
 		// The new brush is initially created to use the schema icon so that it has a valid ResourceName, because the ResourceName property cannot be changed after the brush is created.
 		// If the brush's ResourceObject is ever null, a valid ResourceName allows it to immediately fallback to using the schema icon instead.
-		FSlateBrush* NewBrush = new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/SMAssemblySchema_64.svg")), FVector2D(64.0f, 64.0f));
+		FSlateBrush* NewBrush = new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/SMAssemblySchema_64.svg")), FVector2f(64.0f, 64.0f));
 
 		if (BrushTexture)
 		{

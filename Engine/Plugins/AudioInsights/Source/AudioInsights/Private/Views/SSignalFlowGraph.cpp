@@ -120,7 +120,7 @@ namespace UE::Audio::Insights
 		const TSharedPtr<FSignalFlowDashboardEntry> FocusedEntry = FocusedItem.Get();
 		const bool bFocusedNodeIsPreExisting = FocusedEntry.IsValid() && NodeWidgets.Contains(FocusedEntry->GetSignalFlowEntryKey());
 
-		const FVector2D OriginalSize = GetDesiredSize();
+		const FVector2D OriginalSize(GetDesiredSize());
 		const FGraphLimits NewGraphWidthLimits = GetGraphWidthLimits();
 		TArray<TreeDepthPair> NewTreeDepthOrder;
 
@@ -211,7 +211,7 @@ namespace UE::Audio::Insights
 			return;
 		}
 
-		const FVector2D SelectedNodeCenterPos = (*FocusedNodeWidget)->GetCachedPositionInGraph() + ((*FocusedNodeWidget)->GetDesiredSize() * 0.5f);
+		const FVector2D SelectedNodeCenterPos = (*FocusedNodeWidget)->GetCachedPositionInGraph() + FVector2D((*FocusedNodeWidget)->GetDesiredSize() * 0.5f);
 
 		EAnimationResult XScrollAnimProgress = EAnimationResult::InProgress;
 		EAnimationResult YScrollAnimProgress = EAnimationResult::InProgress;
@@ -257,10 +257,10 @@ namespace UE::Audio::Insights
 
 		if (HorizontalScrollBoxPinned.IsValid() && VerticalScrollBoxPinned.IsValid())
 		{
-			const FVector2D MousePosInGraph = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			const FVector2D MousePosInGraph(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 			const FVector2D ViewportOffsetFraction(HorizontalScrollBoxPinned->GetViewOffsetFraction(), VerticalScrollBoxPinned->GetViewOffsetFraction());
-			const FVector2D ViewportPosInGraph = MyGeometry.GetLocalSize() * ViewportOffsetFraction;
+			const FVector2D ViewportPosInGraph = FVector2D(MyGeometry.GetLocalSize()) * ViewportOffsetFraction;
 			const FVector2D MousePosInViewport = MousePosInGraph - ViewportPosInGraph;
 
 			const float ZoomScaleRatio = ZoomScaleFactor / OldZoomScaleFactor;
@@ -321,7 +321,7 @@ namespace UE::Audio::Insights
 				return FReply::Handled().ReleaseMouseCapture();
 			}
 
-			const FVector2D MoveDelta = MouseEvent.GetCursorDelta();
+			const FVector2D MoveDelta(MouseEvent.GetCursorDelta());
 
 			const TSharedPtr<SScrollBox> HorizontalScrollBoxPinned = HorizontalScrollBox.Get().Pin();
 			if (HorizontalScrollBoxPinned.IsValid())
@@ -401,15 +401,15 @@ namespace UE::Audio::Insights
 		const FGeometry& ViewportGeometry = VerticalScrollBoxPinned->GetPaintSpaceGeometry();
 
 		const FVector2D ViewportOffsetFraction(HorizontalScrollBoxPinned->GetViewOffsetFraction(), VerticalScrollBoxPinned->GetViewOffsetFraction());
-		const FVector2D ViewportPosInGraph = AllottedGeometry.GetLocalSize() * ViewportOffsetFraction;
+		const FVector2D ViewportPosInGraph = FVector2D(AllottedGeometry.GetLocalSize()) * ViewportOffsetFraction;
 
 		FBox2D LocalBoundsBox(ForceInit);
 		LocalBoundsBox += FVector2D::Zero();
-		LocalBoundsBox += ViewportGeometry.GetLocalSize();
+		LocalBoundsBox += FVector2D(ViewportGeometry.GetLocalSize());
 
 		const bool bHighlightPathModeActive = HighlightPathActive.Get() && IsInHighlightedPath.IsBound();
 
-		const FVector2D CursorPosInViewport = VerticalScrollBoxPinned->GetCachedGeometry().AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
+		const FVector2D CursorPosInViewport(VerticalScrollBoxPinned->GetCachedGeometry().AbsoluteToLocal(FSlateApplication::Get().GetCursorPos()));
 
 		for (const TSharedPtr<ISignalFlowNode>& Node : *ListSource)
 		{
@@ -594,10 +594,10 @@ namespace UE::Audio::Insights
 				OutDrawElements,
 				++LayerId,
 				AllottedGeometry.ToPaintGeometry(),
-				SendPos,
-				GetSplineStartDirection(SendPos, ReceiverPos, Orientation, bIsBackwardsConnection, ZoomScaleFactor),
-				ReceiverPos,
-				GetSplineEndDirection(SendPos, ReceiverPos, Orientation, bIsBackwardsConnection, ZoomScaleFactor),
+				FVector2f(SendPos),
+				FVector2f(GetSplineStartDirection(SendPos, ReceiverPos, Orientation, bIsBackwardsConnection, ZoomScaleFactor)),
+				FVector2f(ReceiverPos),
+				FVector2f(GetSplineEndDirection(SendPos, ReceiverPos, Orientation, bIsBackwardsConnection, ZoomScaleFactor)),
 				ScaledSplineThickness,
 				ESlateDrawEffect::NoPixelSnapping,
 				ConnectionColor
@@ -687,10 +687,24 @@ namespace UE::Audio::Insights
 		const FLinearColor ConnectionColor(GetConnectionColor(ReceiverEntryType, Entry->Amplitude.GetValue(), WireSplineAmplitudePowerFactor, bIsBackwardsConnection, bIsSendLabelHovered));
 		const float AnimatedThickness = SplineAnimatedWireThickness * ZoomScaleFactor * ThicknessMultiplier;
 
+		TArray<FVector2f> TopPointsF;
+		TopPointsF.Reserve(AnimateWireTopPoints.Num());
+		for (const FVector2D& Point : AnimateWireTopPoints)
+		{
+			TopPointsF.Add(FVector2f(Point));
+		}
+
+		TArray<FVector2f> BottomPointsF;
+		BottomPointsF.Reserve(AnimateWireBottomPoints.Num());
+		for (const FVector2D& Point : AnimateWireBottomPoints)
+		{
+			BottomPointsF.Add(FVector2f(Point));
+		}
+
 		FSlateDrawElement::MakeLines(OutDrawElements,
 									 ++LayerId,
 									 AllottedGeometry.ToPaintGeometry(),
-									 AnimateWireTopPoints,
+									 TopPointsF,
 									 ESlateDrawEffect::None,
 									 ConnectionColor,
 									 true, /* bAntialias */
@@ -699,7 +713,7 @@ namespace UE::Audio::Insights
 		FSlateDrawElement::MakeLines(OutDrawElements,
 									 ++LayerId,
 									 AllottedGeometry.ToPaintGeometry(),
-									 AnimateWireBottomPoints,
+									 BottomPointsF,
 									 ESlateDrawEffect::None,
 									 ConnectionColor,
 									 true, /* bAntialias */
@@ -985,7 +999,7 @@ namespace UE::Audio::Insights
 
 	FVector2D SSignalFlowGraph::ComputeNodePositionInGraph(const SSignalFlowGraphNode& Node) const
 	{
-		const FVector2D NodeSize = Node.GetDesiredSize();
+		const FVector2f NodeSize = Node.GetDesiredSize();
 		const float NodeGraphSlotWidth = GetNodeGraphSlotWidth();
 		const float NodeGraphSlotHeight = GetNodeGraphSlotHeight();
 		const float XCenter = ((NodeGraphSlotWidth - NodeSize.X) * 0.5f) + ContentPadding.X;
@@ -1086,7 +1100,7 @@ namespace UE::Audio::Insights
 			return;
 		}
 
-		const FVector2D ViewportSize = VerticalScrollBoxPinned->GetPaintSpaceGeometry().GetLocalSize();
+		const FVector2D ViewportSize(VerticalScrollBoxPinned->GetPaintSpaceGeometry().GetLocalSize());
 		if (ViewportSize.IsNearlyZero())
 		{
 			return;
@@ -1129,7 +1143,7 @@ namespace UE::Audio::Insights
 			return;
 		}
 
-		const FVector2D CurrentViewportSize = VerticalScrollBoxPinned->GetPaintSpaceGeometry().GetLocalSize();
+		const FVector2D CurrentViewportSize(VerticalScrollBoxPinned->GetPaintSpaceGeometry().GetLocalSize());
 		if (CurrentViewportSize.IsNearlyZero())
 		{
 			return;
@@ -1322,7 +1336,7 @@ namespace UE::Audio::Insights
 				const TSharedPtr<SSignalFlowGraphNode>* Node = NodeWidgets.Find(EntryKey);
 				if (Node && Node->IsValid())
 				{
-					return (*Node)->GetDesiredSize();
+					return FVector2D((*Node)->GetDesiredSize());
 				}
 
 				return FVector2D::ZeroVector;
@@ -1381,7 +1395,7 @@ namespace UE::Audio::Insights
 		using namespace SSignalFlowGraphStyle;
 
 		const FGeometry& ScrollBoxGeometry = ScrollBox->GetTickSpaceGeometry();
-		const FVector2D CenterPos = ScrollBoxGeometry.GetLocalSize() * 0.5f;
+		const FVector2D CenterPos(ScrollBoxGeometry.GetLocalSize() * 0.5f);
 		const FVector2D ScrollOffsetTarget = ScrollToPos - CenterPos;
 
 		const EOrientation ScrollOrientation = ScrollBox->GetOrientation();
@@ -1442,7 +1456,7 @@ namespace UE::Audio::Insights
 
 		if (MenuContent.IsValid())
 		{
-			const FVector2D SummonLocation = MouseEvent.GetScreenSpacePosition();
+			const FVector2f SummonLocation = MouseEvent.GetScreenSpacePosition();
 			const FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
 			GraphContextMenu = FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuContent.ToSharedRef(), SummonLocation, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 

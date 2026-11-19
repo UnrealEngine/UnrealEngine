@@ -270,7 +270,7 @@ TSharedPtr<FSlateBrush> FLevelEditorViewportImageViewer::FItem::CreateThumbnail(
 		return nullptr;
 	}
 
-	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FStrongSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceHeight()));
+	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FStrongSlateImageBrush>(RenderTarget, FVector2f(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceHeight()));
 
 	return ThumbnailBrush;
 }

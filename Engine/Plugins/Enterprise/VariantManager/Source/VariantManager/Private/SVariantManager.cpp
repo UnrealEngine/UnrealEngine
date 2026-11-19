@@ -2990,7 +2990,7 @@ FReply SVariantManager::OnSummonAddActorMenu()
 	MenuBuilder.BeginSection(TEXT("ChooseActorSection"), LOCTEXT("ChooseActor", "Choose Actor:"));
 	MenuBuilder.AddWidget(MiniSceneOutliner, FText::GetEmpty(), true);
 
-	const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+	const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
 	FSlateApplication::Get().PushMenu(
 		AsShared(),
 		FWidgetPath(),

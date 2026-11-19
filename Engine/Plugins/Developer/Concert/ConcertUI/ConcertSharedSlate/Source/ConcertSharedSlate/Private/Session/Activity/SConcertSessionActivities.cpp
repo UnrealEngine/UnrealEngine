@@ -320,7 +320,7 @@ void SConcertSessionActivities::Construct(const FArguments& InArgs)
 				+SOverlay::Slot()
 				[
 					SNew(SScrollBox)
-					.ScrollBarThickness(FVector2D(12.0f, 5.0f)) // To have same thickness than the ListView scroll bar.
+					.ScrollBarThickness(FVector2f(12.0f, 5.0f)) // To have same thickness than the ListView scroll bar.
 
 					+SScrollBox::Slot()
 					[

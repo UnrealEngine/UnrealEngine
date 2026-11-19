@@ -68,7 +68,7 @@ void FEntityPrefabEditorContextMenu::SummonMenuInViewport(TSharedRef<FEntityPref
 	// Show the menu
 	if (MenuWidget.IsValid() && ViewportWidget.IsValid())
 	{
-		const FVector2d MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+		const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
 
 		FSlateApplication::Get().PushMenu(
 			ViewportWidget.ToSharedRef(),

@@ -21,14 +21,14 @@ FMetaHumanCalibrationStyle::FMetaHumanCalibrationStyle()
 	Set("MetaHumanCalibration.Scrubber", FSliderStyle()
 		.SetNormalBarImage(FSlateColorBrush(FColor::White))
 		.SetDisabledBarImage(FSlateColorBrush(FLinearColor::Gray))
-		.SetNormalThumbImage(IMAGE_BRUSH("Icons/Scrubber", FVector2D(3.0f, 12.0f)))
-		.SetHoveredThumbImage(IMAGE_BRUSH("Icons/Scrubber", FVector2D(3.0f, 12.0f)))
-		.SetDisabledThumbImage(IMAGE_BRUSH("Icons/Scrubber", FVector2D(3.0f, 12.0f)))
+		.SetNormalThumbImage(IMAGE_BRUSH("Icons/Scrubber", FVector2f(3.0f, 12.0f)))
+		.SetHoveredThumbImage(IMAGE_BRUSH("Icons/Scrubber", FVector2f(3.0f, 12.0f)))
+		.SetDisabledThumbImage(IMAGE_BRUSH("Icons/Scrubber", FVector2f(3.0f, 12.0f)))
 		.SetBarThickness(4.0f)
 	);
 
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
 
 	Set("MetaHumanCalibration.Generator.Icon", new IMAGE_BRUSH_SVG("Icons/CalibrationGenerator_16", Icon16x16));
 	Set("MetaHumanCalibration.Generator.Run", new IMAGE_BRUSH_SVG("Icons/RunCalibration_20", Icon20x20));

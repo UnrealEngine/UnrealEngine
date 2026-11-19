@@ -79,7 +79,7 @@ FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::FAssetSchemaAction_Datafl
 UEdGraphNode* FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
 {
 	// by default use the type name 
-	UEdGraphNode* NewNode = UE::Dataflow::FEditAssetUtils::AddNewNode(ParentGraph, FDeprecateSlateVector2D(Location), NodeName, NodeTypeName, FromPin);
+	UEdGraphNode* NewNode = UE::Dataflow::FEditAssetUtils::AddNewNode(ParentGraph, FVector2D(Location), NodeName, NodeTypeName, FromPin);
 
 	if (NewNode && bSelectNewNode)
 	{

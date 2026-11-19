@@ -32,7 +32,7 @@ FDataflowPickerResult SDataflowTemplatePicker::ShowModal(
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(LOCTEXT("DialogTitle", "Choose Dataflow Setup"))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(640.f, 560.f))
+		.ClientSize(FVector2f(640.f, 560.f))
 		.AutoCenter(EAutoCenter::PreferredWorkArea)
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)

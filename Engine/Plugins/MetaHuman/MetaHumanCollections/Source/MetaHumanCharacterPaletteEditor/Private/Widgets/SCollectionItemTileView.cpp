@@ -120,18 +120,18 @@ public:
 		LayerId = SBorder::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 
 		// Draw dashed border
-		const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+		const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
 		const float Left = Inset;
 		const float Right = LocalSize.X - Inset;
 		const float Top = Inset;
 		const float Bottom = LocalSize.Y - Inset;
 
-		struct FEdge { FVector2D Start; FVector2D End; };
+		struct FEdge { FVector2f Start; FVector2f End; };
 		const FEdge Edges[4] = {
-			{ FVector2D(Left, Top),     FVector2D(Right, Top) },
-			{ FVector2D(Right, Top),    FVector2D(Right, Bottom) },
-			{ FVector2D(Right, Bottom), FVector2D(Left, Bottom) },
-			{ FVector2D(Left, Bottom),  FVector2D(Left, Top) },
+			{ FVector2f(Left, Top),     FVector2f(Right, Top) },
+			{ FVector2f(Right, Top),    FVector2f(Right, Bottom) },
+			{ FVector2f(Right, Bottom), FVector2f(Left, Bottom) },
+			{ FVector2f(Left, Bottom),  FVector2f(Left, Top) },
 		};
 
 		// Use the same hue as the background but fully opaque for the border line
@@ -139,21 +139,21 @@ public:
 
 		for (const FEdge& Edge : Edges)
 		{
-			const FVector2D Dir = Edge.End - Edge.Start;
+			const FVector2f Dir = Edge.End - Edge.Start;
 			const float EdgeLength = Dir.Size();
 			if (EdgeLength < UE_SMALL_NUMBER)
 			{
 				continue;
 			}
 
-			const FVector2D UnitDir = Dir / EdgeLength;
+			const FVector2f UnitDir = Dir / EdgeLength;
 			float Cursor = 0.0f;
 
 			while (Cursor < EdgeLength)
 			{
 				const float SegEnd = FMath::Min(Cursor + DashLength, EdgeLength);
 
-				TArray<FVector2D> Points;
+				TArray<FVector2f> Points;
 				Points.Add(Edge.Start + UnitDir * Cursor);
 				Points.Add(Edge.Start + UnitDir * SegEnd);
 
@@ -456,7 +456,7 @@ bool SCollectionItemTileView::DropAssetForTesting(UObject* Asset, FName SlotName
 {
 	ShowDropZoneOverlay({ SlotName });
 	const FDragDropEvent Event(FPointerEvent(), FAssetDragDropOp::New(FAssetData(Asset)));
-	return OnDrop(FGeometry::MakeRoot(FVector2D(100.0, 100.0), FSlateLayoutTransform()), Event).IsEventHandled();
+	return OnDrop(FGeometry::MakeRoot(FVector2f(100.f, 100.f), FSlateLayoutTransform()), Event).IsEventHandled();
 }
 
 void SCollectionItemTileView::DeleteSelectedItemForTesting()
@@ -1167,8 +1167,8 @@ FReply SCollectionItemTileView::OnDrop(const FGeometry& MyGeometry, const FDragD
 	const FGeometry OverlayGeometry = TileViewOverlay.IsValid()
 		? TileViewOverlay->GetTickSpaceGeometry()
 		: MyGeometry;
-	const FVector2D LocalPos = OverlayGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
-	const FVector2D LocalSize = OverlayGeometry.GetLocalSize();
+	const FVector2f LocalPos = OverlayGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
+	const FVector2f LocalSize = OverlayGeometry.GetLocalSize();
 	const int32 NumZones = DragCompatibleSlots.Num();
 	const int32 ZoneIndex = (LocalSize.X > 0.0)
 		? FMath::Clamp(static_cast<int32>(LocalPos.X / LocalSize.X * NumZones), 0, NumZones - 1)

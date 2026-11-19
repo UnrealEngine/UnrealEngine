@@ -155,7 +155,7 @@ bool ULiveLinkBlueprintVirtualSubjectFactory::ConfigureProperties()
 
 			PickerWindow = SNew(SWindow)
 				.Title(LOCTEXT("PickerTitle", "Select Role"))
-				.ClientSize(FVector2D(350, 100))
+				.ClientSize(FVector2f(350, 100))
 				.SupportsMinimize(false)
 				.SupportsMaximize(false)
 				[

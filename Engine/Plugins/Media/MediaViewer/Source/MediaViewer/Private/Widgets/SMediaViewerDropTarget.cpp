@@ -1024,7 +1024,7 @@ bool SMediaViewerDropTarget::ShowFrameRatePickerDialog(FFrameRate& OutFrameRate,
 
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(LOCTEXT("ImageSequenceFrameRateTitle", "Image Sequence Frame Rate"))
-		.ClientSize(FVector2D(350, 130))
+		.ClientSize(FVector2f(350.f, 130.f))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false);
 

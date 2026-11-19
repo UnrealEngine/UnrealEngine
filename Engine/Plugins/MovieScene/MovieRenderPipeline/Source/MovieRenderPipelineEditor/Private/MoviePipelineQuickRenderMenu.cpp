@@ -213,7 +213,7 @@ void FMoviePipelineQuickRenderMenu::OpenQuickRenderSettingsWindow(const FToolMen
 	const TSharedRef<SWindow> QuickRenderSettingsWindow = SNew(SWindow)
 		.Title(LOCTEXT("QuickRenderSettingsWindow_Title", "Quick Render"))
 		.SupportsMaximize(false)
-		.ClientSize(FVector2D(600.f, 510.f))
+		.ClientSize(FVector2f(600.f, 510.f))
 		.Content()
 		[
 			SNew(SVerticalBox)

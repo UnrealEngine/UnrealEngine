@@ -20,8 +20,8 @@ const FName FMediaViewerStyle::StyleName("MediaViewerStyle");
 FMediaViewerStyle::FMediaViewerStyle()
 	: FSlateStyleSet(StyleName)
 {
-	const FVector2D Image16x16(16);
-	const FVector2D Image20x20(20);
+	const FVector2f Image16x16(16.f);
+	const FVector2f Image20x20(20.f);
 
 	FSlateStyleSet::SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 	FSlateStyleSet::SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
@@ -29,7 +29,7 @@ FMediaViewerStyle::FMediaViewerStyle()
 	FTextBlockStyle NormalText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
 	NormalText.SetFont(IDetailLayoutBuilder::GetDetailFont());
 	NormalText.SetShadowColorAndOpacity(FStyleColors::Panel.GetSpecifiedColor());
-	NormalText.SetShadowOffset(FVector2D(1.0, 1.0));
+	NormalText.SetShadowOffset(FVector2f(1.f, 1.f));
 	Set("RichTextBlock.Normal", NormalText);
 	Set("RichTextBlock.Red", FTextBlockStyle(NormalText).SetColorAndOpacity(FLinearColor(1.0f, 0.1f, 0.1f)));
 	Set("RichTextBlock.Green", FTextBlockStyle(NormalText).SetColorAndOpacity(FLinearColor(0.1f, 1.0f, 0.1f)));
@@ -68,7 +68,7 @@ FMediaViewerStyle::FMediaViewerStyle()
 	if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME))
 	{
 		SetContentRoot(FPaths::Combine(Plugin->GetBaseDir(), TEXT("Content")));
-		Set("ColorChip", new IMAGE_BRUSH_SVG(TEXT("color-chip"), FVector2D(12.0)));
+		Set("ColorChip", new IMAGE_BRUSH_SVG(TEXT("color-chip"), FVector2f(12.f)));
 	}
 
 	// Commands

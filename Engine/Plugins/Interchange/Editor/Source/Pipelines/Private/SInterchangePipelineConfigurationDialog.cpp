@@ -850,7 +850,7 @@ TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnCardsConfiguratio
 						bShowSettings = CheckState == ECheckBoxState::Checked;
 
 						TSharedPtr<SWindow> DialogWindow = OwnerWindow.Pin();
-						FVector2D ClientSize = DialogWindow->GetClientSizeInScreen();
+						FVector2f ClientSize = DialogWindow->GetClientSizeInScreen();
 						FWindowSizeLimits SizeLimits = DialogWindow->GetSizeLimits();
 						double MinimumSizeX = 0.0;
 						if (bShowCards)
@@ -1004,7 +1004,7 @@ void SInterchangePipelineConfigurationDialog::Construct(const FArguments& InArgs
 	//Make sure the windows is width enough to show all the ui part (cards and settings)
 	if (OwnerWindowPinned.IsValid())
 	{
-		FVector2D WidowsClientSize = OwnerWindowPinned->GetClientSizeInScreen();
+		FVector2f WidowsClientSize = OwnerWindowPinned->GetClientSizeInScreen();
 		FWindowSizeLimits SizeLimits = OwnerWindowPinned->GetSizeLimits();
 		double MinimumSizeX = 0.0;
 		if (bShowCards)
@@ -2015,7 +2015,7 @@ FReply SInterchangePipelineConfigurationDialog::OnPreviewImport() const
 
 	//Create and show the graph inspector UI dialog
 	TSharedRef<SWindow> Window = SNew(SWindow)
-		.ClientSize(FVector2D(800.f, 650.f))
+		.ClientSize(FVector2f(800.f, 650.f))
 		.Title(NSLOCTEXT("SInterchangePipelineConfigurationDialog", "InterchangePreviewTitle", "Interchange Preview"));
 	TSharedPtr<SInterchangeGraphInspectorWindow> InterchangeGraphInspectorWindow;
 

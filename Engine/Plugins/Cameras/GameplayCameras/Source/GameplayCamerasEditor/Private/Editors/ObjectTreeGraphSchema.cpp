@@ -1590,7 +1590,7 @@ UEdGraphNode* FObjectTreeGraphSchemaAction_NewComment::PerformAction(UEdGraph* P
 		NewGraphNode->NodePosX = Bounds.Left;
 		NewGraphNode->NodePosY = Bounds.Top;
 
-		FVector2D BoundsSize = Bounds.GetSize();
+		FVector2f BoundsSize = Bounds.GetSize();
 		NewGraphNode->NodeWidth = BoundsSize.X;
 		NewGraphNode->NodeHeight = BoundsSize.Y;
 	}

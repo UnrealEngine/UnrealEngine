@@ -66,15 +66,15 @@ namespace UE::EditorPixelStreaming2
 
 		for (TSharedRef<SWindow> CurrentWindow : TopLevelSlateWindows)
 		{
-			FVector2D WindowExtent = CurrentWindow->GetPositionInScreen() - CurrentWindow->GetSizeInScreen();
+			FVector2f WindowExtent =CurrentWindow->GetPositionInScreen() - CurrentWindow->GetSizeInScreen();
 
 			// No need to keep track of "invalid" windows
-			if (CurrentWindow->GetOpacity() == 0.f || CurrentWindow->GetSizeInScreen() == FVector2D(0, 0) || CurrentWindow->GetPositionInScreen().X > 16384 || CurrentWindow->GetPositionInScreen().X < -16384 || CurrentWindow->GetPositionInScreen().Y > 16384 || CurrentWindow->GetPositionInScreen().Y < -16384)
+			if (CurrentWindow->GetOpacity() == 0.f || CurrentWindow->GetSizeInScreen() == FVector2f(0.f, 0.f) || CurrentWindow->GetPositionInScreen().X > 16384 || CurrentWindow->GetPositionInScreen().X < -16384 || CurrentWindow->GetPositionInScreen().Y > 16384 || CurrentWindow->GetPositionInScreen().Y < -16384)
 			{
 				continue;
 			}
 
-			TopLevelWindows.Add(FTexturedWindow(CurrentWindow->GetPositionInScreen(), CurrentWindow->GetSizeInScreen(), CurrentWindow->GetOpacity(), CurrentWindow->GetType(), &CurrentWindow.Get()));
+			TopLevelWindows.Add(FTexturedWindow(FVector2D(CurrentWindow->GetPositionInScreen()), FVector2D(CurrentWindow->GetSizeInScreen()),CurrentWindow->GetOpacity(), CurrentWindow->GetType(), &CurrentWindow.Get()));
 
 			// HACK (william.belcher): This following section is a bit of a nasty work-around to the fact that when a modal is displayed, previous windows (eg the editor) won't
 			// trigger the OnBackBufferReady delegate. This means that we need to check if we have previously seen this top level window, and if we have we need to copy across

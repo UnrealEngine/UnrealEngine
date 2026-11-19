@@ -24,10 +24,10 @@ public:
 	 FLevelSequenceEditorStyle()
 		 : FSlateStyleSet("LevelSequenceEditorStyle")
 	 {
-		const FVector2D Icon16x16(16.0f, 16.0f);
-		const FVector2D Icon20x20(20.0f, 20.0f);
-		const FVector2D Icon40x40(40.0f, 40.0f);
-		const FVector2D Icon48x48(48.0f, 48.0f);
+		const FVector2f Icon16x16(16.0f, 16.0f);
+		const FVector2f Icon20x20(20.0f, 20.0f);
+		const FVector2f Icon40x40(40.0f, 40.0f);
+		const FVector2f Icon48x48(48.0f, 48.0f);
 
 		const FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("LevelSequenceEditor"))->GetContentDir();
 
@@ -46,11 +46,11 @@ public:
 		Set("LevelSequenceEditor.CreateNewLevelSequenceWithShotsInLevel", new IMAGE_BRUSH_SVG("LevelSequenceWithShots", Icon16x16));
 		Set("LevelSequenceEditor.CreateNewLevelSequenceWithShotsInLevel.Small", new IMAGE_BRUSH_SVG("LevelSequenceWithShots", Icon16x16));
 		
-		Set("LevelSequenceEditor.CinematicViewportPlayMarker", new IMAGE_BRUSH("CinematicViewportPlayMarker", FVector2D(11, 6)));
+		Set("LevelSequenceEditor.CinematicViewportPlayMarker", new IMAGE_BRUSH("CinematicViewportPlayMarker", FVector2f(11, 6)));
 		Set("LevelSequenceEditor.CinematicViewportRangeStart", new BORDER_BRUSH("CinematicViewportRangeStart", FMargin(1.f,.3f,0.f,.6f)));
 		Set("LevelSequenceEditor.CinematicViewportRangeEnd", new BORDER_BRUSH("CinematicViewportRangeEnd", FMargin(0.f,.3f,1.f,.6f)));
 
-		Set("LevelSequenceEditor.CinematicViewportTransportRangeKey", new IMAGE_BRUSH("CinematicViewportTransportRangeKey", FVector2D(7.f, 7.f)));
+		Set("LevelSequenceEditor.CinematicViewportTransportRangeKey", new IMAGE_BRUSH("CinematicViewportTransportRangeKey", FVector2f(7.f, 7.f)));
 
 		Set("LevelSequenceEditor.SaveAs", new IMAGE_BRUSH("Icon_Sequencer_SaveAs_48x", Icon48x48));
 		Set("LevelSequenceEditor.ImportFBX", new IMAGE_BRUSH("Icon_Sequencer_ImportFBX_48x", Icon48x48));
@@ -59,13 +59,13 @@ public:
 		Set("LevelSequenceEditor.Flag", new IMAGE_BRUSH_SVG("Flag", Icon16x16));
 		Set("LevelSequenceEditor.ThumbsDown", new IMAGE_BRUSH_SVG("ThumbsDown", Icon16x16));
 
-		Set("FilmOverlay.DefaultThumbnail", new IMAGE_BRUSH("DefaultFilmOverlayThumbnail", FVector2D(36, 24)));
+		Set("FilmOverlay.DefaultThumbnail", new IMAGE_BRUSH("DefaultFilmOverlayThumbnail", FVector2f(36, 24)));
 
-	 	Set("FilmOverlay.Disabled", new IMAGE_BRUSH("FilmOverlay.Disabled", FVector2D(36, 24)));
-		Set("FilmOverlay.Grid2x2", new IMAGE_BRUSH("FilmOverlay.2x2Grid", FVector2D(36, 24)));
-		Set("FilmOverlay.Grid3x3", new IMAGE_BRUSH("FilmOverlay.3x3Grid", FVector2D(36, 24)));
-		Set("FilmOverlay.Crosshair", new IMAGE_BRUSH("FilmOverlay.Crosshair", FVector2D(36, 24)));
-		Set("FilmOverlay.Rabatment", new IMAGE_BRUSH("FilmOverlay.Rabatment", FVector2D(36, 24)));
+	 	Set("FilmOverlay.Disabled", new IMAGE_BRUSH("FilmOverlay.Disabled", FVector2f(36, 24)));
+		Set("FilmOverlay.Grid2x2", new IMAGE_BRUSH("FilmOverlay.2x2Grid", FVector2f(36, 24)));
+		Set("FilmOverlay.Grid3x3", new IMAGE_BRUSH("FilmOverlay.3x3Grid", FVector2f(36, 24)));
+		Set("FilmOverlay.Crosshair", new IMAGE_BRUSH("FilmOverlay.Crosshair", FVector2f(36, 24)));
+		Set("FilmOverlay.Rabatment", new IMAGE_BRUSH("FilmOverlay.Rabatment", FVector2f(36, 24)));
 		
 	 	Set("FilmOverlay.Disabled.Small", new IMAGE_BRUSH_SVG("FilmOverlay.Disabled_16", Icon16x16));
 	 	Set("FilmOverlay.Grid2x2.Small", new IMAGE_BRUSH_SVG("FilmOverlay.2x2Grid_16", Icon16x16));

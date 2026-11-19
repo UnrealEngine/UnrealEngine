@@ -64,7 +64,7 @@ void SBlobTile::Construct(const FArguments& InArgs)
 	ImageHeight = std::min(Blob->GetHeight(), SIMAGE_HEIGHT);
 
 	auto DynamicBrush = StaticCastSharedPtr<FSlateDynamicImageBrush>(Brush);
-	DynamicBrush->SetImageSize(FVector2D(ImageWidth, ImageHeight));
+	DynamicBrush->SetImageSize(FVector2f(ImageWidth, ImageHeight));
 
 	SetPercentageBorderSize(Padding);
 
@@ -110,7 +110,7 @@ void SBlobTile::MakeWidgetMaterial(bool bShowChecker)
 	Brush = MakeShareable(
 		new FSlateDynamicImageBrush(
 			(UTexture2D*) nullptr,
-			FVector2D(ImageWidth, ImageHeight),
+			FVector2f(ImageWidth, ImageHeight),
 			//desiredSize,
 			FName(ImageName),
 			FLinearColor(1.0f, 1.0f, 1.0f, 1.0f),

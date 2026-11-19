@@ -103,7 +103,7 @@ int32 SRigHierarchyTagWidget::OnPaint(const FPaintArgs& Args, const FGeometry& A
 		LayerId++,
 		AllottedGeometry.ToPaintGeometry(
 			AllottedGeometry.GetLocalSize() - CombinedPadding.GetDesiredSize(),
-			FSlateLayoutTransform(FVector2d(CombinedPadding.Left, CombinedPadding.Top))
+			FSlateLayoutTransform(FVector2f(CombinedPadding.Left, CombinedPadding.Top))
 		),
 		&RoundedBoxBrush,
 		ESlateDrawEffect::NoPixelSnapping,

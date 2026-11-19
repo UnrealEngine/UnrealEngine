@@ -144,7 +144,7 @@ TSharedPtr<SWidget> SVerseTagEditWidget::GetWidgetToFocusOnOpen()
 FVector2D SVerseTagEditWidget::ComputeDesiredSize(float LayoutScaleMultiplier) const
 {
 	FVector2D WidgetSize = SCompoundWidget::ComputeDesiredSize(LayoutScaleMultiplier);
-	const FVector2D TagTreeContainerSize = TagTreeContainerWidget->GetDesiredSize();
+	const FVector2f TagTreeContainerSize = TagTreeContainerWidget->GetDesiredSize();
 
 	if (TagTreeContainerSize.Y < MaxHeight)
 	{

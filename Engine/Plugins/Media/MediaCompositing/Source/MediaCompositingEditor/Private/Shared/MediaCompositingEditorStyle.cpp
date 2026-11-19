@@ -18,8 +18,8 @@ TOptional<FMediaCompositingEditorStyle> FMediaCompositingEditorStyle::Singleton;
 FMediaCompositingEditorStyle::FMediaCompositingEditorStyle()
 	: FSlateStyleSet("MediaCompositingEditorStyle")
 {
-	const FVector2D Icon16x16(16.f, 16.f);
-	const FVector2D Icon64x64(64.f, 64.f);
+	const FVector2f Icon16x16(16.f, 16.f);
+	const FVector2f Icon64x64(64.f, 64.f);
 
 	SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Media/MediaCompositing/Resources/Icons"));
 

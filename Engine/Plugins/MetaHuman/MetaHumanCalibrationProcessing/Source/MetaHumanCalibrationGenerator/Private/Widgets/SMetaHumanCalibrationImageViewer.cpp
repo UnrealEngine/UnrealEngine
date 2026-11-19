@@ -387,7 +387,7 @@ void SMetaHumanCalibrationImageViewer::ShowCoverage(FBox2d InUVRegion,
 {
 	using namespace UE::MetaHuman::Points;
 
-	const FVector2D WidgetSize = InAllottedGeometry.GetLocalSize();
+	const FVector2D WidgetSize(InAllottedGeometry.GetLocalSize());
 	const FVector2D ImageSize = FVector2D(SingleImageViewers[InCameraIndex]->GetImageSize());
 
 	const FString& Name = CaptureData->ImageSequences[InCameraIndex]->GetName();
@@ -433,7 +433,7 @@ void SMetaHumanCalibrationImageViewer::ShowCoverage(FBox2d InUVRegion,
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				OutLayerId,
-				InAllottedGeometry.ToPaintGeometry(ActualCellSize, FSlateLayoutTransform(FVector2D::Clamp(BeginCellPoint, FVector2D(0.0, 0.0), WidgetSize))),
+				InAllottedGeometry.ToPaintGeometry(FVector2f(ActualCellSize), FSlateLayoutTransform(FVector2f(FVector2D::Clamp(BeginCellPoint, FVector2D(0.0, 0.0), WidgetSize)))),
 				FCoreStyle::Get().GetBrush("WhiteBrush"),
 				ESlateDrawEffect::NoPixelSnapping,
 				Color
@@ -456,7 +456,7 @@ void SMetaHumanCalibrationImageViewer::ShowCoverage(FBox2d InUVRegion,
 			const TSharedRef<FSlateFontMeasure> FontMeasure =
 				FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
-			FVector2D FontSize = FontMeasure->Measure(TextValue, FontInfo);
+			FVector2D FontSize(FontMeasure->Measure(TextValue, FontInfo));
 
 			FontLocation.X -= FontSize.X / 2;
 			FontLocation.Y -= FontSize.Y / 2;
@@ -466,7 +466,7 @@ void SMetaHumanCalibrationImageViewer::ShowCoverage(FBox2d InUVRegion,
 			{
 				FSlateDrawElement::MakeText(OutDrawElements,
 											OutLayerId,
-											InAllottedGeometry.ToPaintGeometry(InAllottedGeometry.Size, FSlateLayoutTransform(FontLocation)),
+											InAllottedGeometry.ToPaintGeometry(InAllottedGeometry.Size, FSlateLayoutTransform(FVector2f(FontLocation))),
 											TextValue,
 											FontInfo,
 											ESlateDrawEffect::NoPixelSnapping,
@@ -485,7 +485,7 @@ void SMetaHumanCalibrationImageViewer::ShowSingleFrameDetectedPoints(const FMeta
 {
 	using namespace UE::MetaHuman::Points;
 
-	const FVector2D WidgetSize = InAllottedGeometry.GetLocalSize();
+	const FVector2D WidgetSize(InAllottedGeometry.GetLocalSize());
 	const FIntVector2 ImageSize = SingleImageViewers[InCameraIndex]->GetImageSize();
 
 	const FVector2D ImageSizeVector(ImageSize.X, ImageSize.Y);
@@ -497,7 +497,7 @@ void SMetaHumanCalibrationImageViewer::ShowSingleFrameDetectedPoints(const FMeta
 
 	const TArray<FVector2D>& DetectedPoints = InDetectedFrame[CaptureData->ImageSequences[InCameraIndex]->GetName()];
 
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	for (int32 PointIndex = 0; PointIndex < DetectedPoints.Num(); ++PointIndex)
 	{
 		FVector2D ScaledCameraPoint = MapTexturePointToLocalWidgetSpace(DetectedPoints[PointIndex], ImageSizeVector, InUVRegion, WidgetSize);
@@ -510,13 +510,13 @@ void SMetaHumanCalibrationImageViewer::ShowSingleFrameDetectedPoints(const FMeta
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			OutLayerId,
-			InAllottedGeometry.ToPaintGeometry(FVector2D(3.0f), FSlateLayoutTransform(ScaledCameraPoint)),
+			InAllottedGeometry.ToPaintGeometry(FVector2f(3.0f), FSlateLayoutTransform(FVector2f(ScaledCameraPoint))),
 			FCoreStyle::Get().GetBrush("WhiteBrush"),
 			ESlateDrawEffect::None,
 			FColor::Green
 		);
 
-		LinePoints.Add(MoveTemp(ScaledCameraPoint));
+		LinePoints.Add(FVector2f(ScaledCameraPoint));
 	}
 
 	FSlateDrawElement::MakeLines(
@@ -536,7 +536,7 @@ void SMetaHumanCalibrationImageViewer::ShowAreaOfInterest(FBox2d InUVRegion, con
 {
 	using namespace UE::MetaHuman::Points;
 
-	const FVector2D WidgetSize = InAllottedGeometry.GetLocalSize();
+	const FVector2D WidgetSize(InAllottedGeometry.GetLocalSize());
 	const FIntVector2 ImageSize = SingleImageViewers[InCameraIndex]->GetImageSize();
 
 	const FVector2D ImageSizeVector(ImageSize.X, ImageSize.Y);
@@ -572,7 +572,7 @@ void SMetaHumanCalibrationImageViewer::ShowAreaOfInterest(FBox2d InUVRegion, con
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		OutLayerId,
-		InAllottedGeometry.ToPaintGeometry(ActualCellSize, FSlateLayoutTransform(TopLeft)),
+		InAllottedGeometry.ToPaintGeometry(FVector2f(ActualCellSize), FSlateLayoutTransform(FVector2f(TopLeft))),
 		FAppStyle::GetBrush(TEXT("MarqueeSelection")),
 		ESlateDrawEffect::NoPixelSnapping
 	);
@@ -824,8 +824,8 @@ void SMetaHumanCalibrationImageViewer::UpdateAfterSelection(FSlateRect InSlateRe
 
 		FVector2D TextureSize = FVector2D(SingleImageViewers[InCameraIndex]->GetImageSize());
 
-		FVector2D TopLeft = MapWidgetPointToTextureSpace(InSlateRect.GetTopLeft(), InWidgetSize, InUvRegion, TextureSize);
-		FVector2D BottomRight = MapWidgetPointToTextureSpace(InSlateRect.GetBottomRight(), InWidgetSize, InUvRegion, TextureSize);
+		FVector2D TopLeft = MapWidgetPointToTextureSpace(FVector2D(InSlateRect.GetTopLeft()), InWidgetSize, InUvRegion, TextureSize);
+		FVector2D BottomRight = MapWidgetPointToTextureSpace(FVector2D(InSlateRect.GetBottomRight()), InWidgetSize, InUvRegion, TextureSize);
 
 		TopLeft = FVector2D::Clamp(TopLeft, FVector2D::ZeroVector, TextureSize);
 		BottomRight = FVector2D::Clamp(BottomRight, FVector2D::ZeroVector, TextureSize);

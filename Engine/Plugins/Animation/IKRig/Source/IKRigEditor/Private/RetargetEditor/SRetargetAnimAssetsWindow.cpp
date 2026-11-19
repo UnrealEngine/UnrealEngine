@@ -67,7 +67,7 @@ void SBatchExportPathDialog::Construct(const FArguments& InArgs)
 	.SupportsMinimize(false)
 	.SupportsMaximize(false)
 	.IsTopmostWindow(true)
-	.ClientSize(FVector2D(300, WindowHeight))
+	.ClientSize(FVector2f(300.f, static_cast<float>(WindowHeight)))
 	[
 		SNew(SVerticalBox)
 		
@@ -416,7 +416,7 @@ void SBatchExportOptionsDialog::Construct(const FArguments& InArgs)
 	.SupportsMinimize(false)
 	.SupportsMaximize(false)
 	.IsTopmostWindow(true)
-	.ClientSize(FVector2D(450, 200))
+	.ClientSize(FVector2f(450, 200))
 	[
 		SNew(SVerticalBox)
 
@@ -1293,7 +1293,7 @@ void SRetargetAnimAssetsWindow::ShowWindow(TArray<UObject*> InSelectedAssets)
 		.SupportsMaximize(true)
 		.HasCloseButton(true)
 		.IsTopmostWindow(false)
-		.ClientSize(FVector2D(1280, 720))
+		.ClientSize(FVector2f(1280, 720))
 		.SizingRule(ESizingRule::UserSized);
 	
 	TSharedPtr<class SRetargetAnimAssetsWindow> DialogWidget;

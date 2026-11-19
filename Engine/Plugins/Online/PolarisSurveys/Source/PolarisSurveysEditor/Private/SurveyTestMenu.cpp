@@ -977,7 +977,7 @@ namespace SurveyTestMenu
 	{
 		const TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(LOCTEXT("QueryDebugTitle", "Survey - Query Targeting (dev)"))
-			.ClientSize(FVector2D(620.0f, 560.0f))
+			.ClientSize(FVector2f(620.0f, 560.0f))
 			.SupportsMaximize(false)
 			.SupportsMinimize(false);
 		Window->SetContent(SNew(SSurveyQueryDebugWindow));

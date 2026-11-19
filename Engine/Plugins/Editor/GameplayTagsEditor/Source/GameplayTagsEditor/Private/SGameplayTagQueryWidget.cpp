@@ -222,7 +222,7 @@ TWeakPtr<SGameplayTagQueryWidget> OpenGameplayTagQueryWindow(const FGameplayTagQ
 {
 	CloseGameplayTagQueryWindow(nullptr);
 	
-	const FVector2D WindowSize(600, 400);
+	const FVector2f WindowSize(600, 400);
 	
 	FText Title = Args.Title;
 	if (Title.IsEmpty())
@@ -238,12 +238,12 @@ TWeakPtr<SGameplayTagQueryWidget> OpenGameplayTagQueryWindow(const FGameplayTagQ
 	}
 	else
 	{
-		AnchorRect = FSlateRect::FromPointAndExtent(FSlateApplication::Get().GetCursorPos(), FVector2d());
+		AnchorRect = FSlateRect::FromPointAndExtent(FSlateApplication::Get().GetCursorPos(), FVector2f::ZeroVector);
 	}
 	AnchorRect = AnchorRect.ExtendBy(FMargin(20));
 	
-	const FVector2D ProposedPlacement = AnchorRect.GetTopLeft() + FVector2D(-WindowSize.X, -WindowSize.Y * 0.2);
-	const FVector2D AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(AnchorRect, WindowSize, true, ProposedPlacement, Orient_Vertical);
+	const FVector2f ProposedPlacement = AnchorRect.GetTopLeft() + FVector2f(-WindowSize.X, -WindowSize.Y * 0.2f);
+	const FVector2f AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(AnchorRect, WindowSize, true, ProposedPlacement, Orient_Vertical);
 
 	TSharedRef<SGameplayTagQueryWidget> QueryWidget = SNew(SGameplayTagQueryWidget, Args.EditableQueries)
 			.OnQueriesCommitted(Args.OnQueriesCommitted)

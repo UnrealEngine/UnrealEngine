@@ -90,7 +90,7 @@ UOptimusNode* OptimusEditor::CreateCommentNode(UOptimusEditorGraph* InEditorGrap
 
 	const UGraphEditorSettings* GraphEditorSettings = GetDefault<UGraphEditorSettings>();
 	constexpr bool bCreatedFromUI = true;
-	return InEditorGraph->GetModelGraph()->AddCommentNode(Rect.GetTopLeft(), Rect.GetSize(), GraphEditorSettings->DefaultCommentNodeTitleColor, bCreatedFromUI);	
+	return InEditorGraph->GetModelGraph()->AddCommentNode(FVector2D(Rect.GetTopLeft()), FVector2D(Rect.GetSize()), GraphEditorSettings->DefaultCommentNodeTitleColor, bCreatedFromUI);	
 }
 
 

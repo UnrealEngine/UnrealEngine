@@ -59,7 +59,7 @@ void SSimpleTextureViewer::SetTexture( UTexture* InTexture)
 		return;
 	}
 
-	FVector2D Size(Resource->GetSizeX(), Resource->GetSizeY());
+	FVector2f Size(Resource->GetSizeX(), Resource->GetSizeY());
 	TextureBrush = MakeShared<FSlateImageBrush>(Texture, Size,
 		FSlateColor(FLinearColor(1, 1, 1, 1)), ESlateBrushTileType::NoTile,
 		ESlateBrushImageType::Linear
@@ -78,14 +78,14 @@ int32 SSimpleTextureViewer::OnPaint(const FPaintArgs& Args, const FGeometry& All
 		: ESlateDrawEffect::DisabledEffect;
 
 	// Paint inside the border only. 
-	const FVector2D BorderPadding = FVector2D(2,2);
+	const FVector2f BorderPadding = FVector2f(2,2);
 	FPaintGeometry ForegroundPaintGeometry = AllottedGeometry.ToInflatedPaintGeometry( -BorderPadding );
 	
 	const FIntPoint GridSizePoint = GridSize.Get();
 	const float OffsetX = BorderPadding.X;
-	const FVector2D AreaSize =  AllottedGeometry.Size - 2.0f * BorderPadding;
+	const FVector2f AreaSize =  AllottedGeometry.Size - 2.0f * BorderPadding;
 	const float GridRatio = float(GridSizePoint.X) / float(GridSizePoint.Y);
-	FVector2D Size;
+	FVector2f Size;
 	if ( AreaSize.X/GridRatio > AreaSize.Y )
 	{
 		Size.Y = AreaSize.Y;
@@ -98,8 +98,8 @@ int32 SSimpleTextureViewer::OnPaint(const FPaintArgs& Args, const FGeometry& All
 	}
 
 	float AuxCellSize = Size.X / GridSizePoint.X;
-	FVector2D ImageOffset = (AreaSize-Size)/2.0f;
-	FVector2D ImageOrigin = BorderPadding + ImageOffset;
+	FVector2f ImageOffset = (AreaSize-Size)/2.0f;
+	FVector2f ImageOrigin = BorderPadding + ImageOffset;
 
 	// Draw background image
 	{
@@ -117,13 +117,13 @@ int32 SSimpleTextureViewer::OnPaint(const FPaintArgs& Args, const FGeometry& All
 	}
 	
 	// Create line points
-	TArray< FVector2D > LinePoints;
+	TArray< FVector2f > LinePoints;
 	LinePoints.SetNum(2);
-	
+
 	for( int32 LineIndex = 0; LineIndex < GridSizePoint.X + 1; LineIndex++ )
 	{
-		LinePoints[0] = FVector2D(ImageOrigin.X + LineIndex * AuxCellSize, ImageOrigin.Y );
-		LinePoints[1] = FVector2D(ImageOrigin.X + LineIndex * AuxCellSize, ImageOrigin.Y + Size.Y );
+		LinePoints[0] = FVector2f(ImageOrigin.X + LineIndex * AuxCellSize, ImageOrigin.Y );
+		LinePoints[1] = FVector2f(ImageOrigin.X + LineIndex * AuxCellSize, ImageOrigin.Y + Size.Y );
 
 		FSlateDrawElement::MakeLines( 
 			OutDrawElements,
@@ -139,8 +139,8 @@ int32 SSimpleTextureViewer::OnPaint(const FPaintArgs& Args, const FGeometry& All
 
 	for( int32 LineIndex = 0; LineIndex < GridSizePoint.Y + 1; LineIndex++ )
 	{
-		LinePoints[0] = FVector2D(ImageOrigin.X, ImageOrigin.Y + LineIndex * AuxCellSize );
-		LinePoints[1] = FVector2D(ImageOrigin.X + Size.X, ImageOrigin.Y + LineIndex * AuxCellSize );
+		LinePoints[0] = FVector2f(ImageOrigin.X, ImageOrigin.Y + LineIndex * AuxCellSize );
+		LinePoints[1] = FVector2f(ImageOrigin.X + Size.X, ImageOrigin.Y + LineIndex * AuxCellSize );
 
 		FSlateDrawElement::MakeLines( 
 			OutDrawElements,

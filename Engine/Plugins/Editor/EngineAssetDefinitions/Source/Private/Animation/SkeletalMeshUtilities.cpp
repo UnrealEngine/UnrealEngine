@@ -311,7 +311,7 @@ namespace UE::SkeletalMeshUtilities
 			DialogWindow = SNew(SWindow)
 				.Title( LOCTEXT("MergeSkeletonDlgTitle", "Merge Bones") )
 				.SupportsMinimize(false) .SupportsMaximize(false)
-				.ClientSize(FVector2D(350, 500));
+				.ClientSize(FVector2f(350, 500));
 
 			TSharedPtr<SBorder> DialogWrapper = 
 				SNew(SBorder)
@@ -424,7 +424,7 @@ namespace UE::SkeletalMeshUtilities
 		// Create a skeleton asset from the selected skeletal mesh. Defaults to being in the same package/group as the skeletal mesh.
 		TSharedRef<SWindow> WidgetWindow = SNew(SWindow)
 			.Title(LOCTEXT("ChooseSkeletonWindowTitle", "Choose Skeleton"))
-			.ClientSize(FVector2D(400,600));
+			.ClientSize(FVector2f(400,600));
 		TSharedPtr<SSkeletonSelectorWindow> SkeletonSelectorWindow;
 		WidgetWindow->SetContent
 			(

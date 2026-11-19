@@ -1301,7 +1301,7 @@ private:
 	FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
 	{
 		// Need to remember where within a tab we grabbed
-		const FVector2D TabGrabScreenSpaceOffset = MouseEvent.GetScreenSpacePosition() - MyGeometry.GetAbsolutePosition();
+		const FVector2D TabGrabScreenSpaceOffset(MouseEvent.GetScreenSpacePosition() - MyGeometry.GetAbsolutePosition());
 
 		FOnInViewportUIDropped OnUIDropped = FOnInViewportUIDropped::CreateRaw(this, &SPivotOverlayWidget::FinishDraggingWidget);
 		// Start dragging.
@@ -1309,7 +1309,7 @@ private:
 			FInViewportUIDragOperation::New(
 				SharedThis(this),
 				TabGrabScreenSpaceOffset,
-				GetDesiredSize(),
+				FVector2D(GetDesiredSize()),
 				OnUIDropped
 			);
 

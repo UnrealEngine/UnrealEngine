@@ -367,7 +367,7 @@ void SNewPluginWizard::GeneratePluginTemplateDynamicBrush(TSharedRef<FPluginTemp
 		const FIntPoint Size = FSlateApplication::Get().GetRenderer()->GenerateDynamicImageResource(BrushName);
 		if ((Size.X > 0) && (Size.Y > 0))
 		{
-			InItem->PluginIconDynamicImageBrush = MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2D(Size.X, Size.Y)));
+			InItem->PluginIconDynamicImageBrush = MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2f(Size.X, Size.Y)));
 		}
 	}
 }

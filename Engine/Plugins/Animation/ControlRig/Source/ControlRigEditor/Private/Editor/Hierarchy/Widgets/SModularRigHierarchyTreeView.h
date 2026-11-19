@@ -118,7 +118,7 @@ public:
 	const TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& GetRootElements() const { return RootElements; }
 
 	/** Given a position, return the item under that position. If nothing is there, return null. */
-	const TSharedPtr<FModularRigHierarchyTreeElement>* FindItemAtPosition(FVector2D InScreenSpacePosition) const;
+	const TSharedPtr<FModularRigHierarchyTreeElement>* FindItemAtPosition(FVector2f InScreenSpacePosition) const;
 
 	/** Begins a drag of the currently selected modules */
 	FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
@@ -221,7 +221,7 @@ private:
 	bool bIsRefreshingForBlankRows = false;
 
 	bool bAutoScrollEnabled = false;
-	FVector2D LastMousePosition = FVector2D::ZeroVector;
+	FVector2f LastMousePosition = FVector2f::ZeroVector;
 	double TimeAtMousePosition = 0.0;
 
 	TAttribute<FText> FilterText;

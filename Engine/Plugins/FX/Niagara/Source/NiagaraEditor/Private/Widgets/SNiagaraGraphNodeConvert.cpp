@@ -240,12 +240,12 @@ int32 SNiagaraGraphNodeConvert::OnPaint(const FPaintArgs& Args, const FGeometry&
 	for (const TSharedRef<FNiagaraConvertConnectionViewModel>& ConnectionViewModel : ConvertNodeViewModel->GetConnectionViewModels())
 	{
 		FVector2D AbsStart = ConnectionViewModel->SourceSocket->GetAbsoluteConnectionPosition();
-		FVector2D LocalStart = AllottedGeometry.AbsoluteToLocal(AbsStart) ;
-		FVector2D StartDirection = FVector2D(DirectionOffset, 0);
+		FVector2f LocalStart = AllottedGeometry.AbsoluteToLocal(FVector2f(AbsStart));
+		FVector2f StartDirection = FVector2f(DirectionOffset, 0);
 
 		FVector2D AbsEnd = ConnectionViewModel->DestinationSocket->GetAbsoluteConnectionPosition();
-		FVector2D LocalEnd = AllottedGeometry.AbsoluteToLocal(AbsEnd);
-		FVector2D EndDirection = FVector2D(DirectionOffset, 0);
+		FVector2f LocalEnd = AllottedGeometry.AbsoluteToLocal(FVector2f(AbsEnd));
+		FVector2f EndDirection = FVector2f(DirectionOffset, 0);
 
 		bool bAllValuesValid = (AbsStart.X != -FLT_MAX) && (AbsStart.Y != -FLT_MAX) && (AbsEnd.X != -FLT_MAX) && (AbsEnd.Y != -FLT_MAX);
 
@@ -269,17 +269,17 @@ int32 SNiagaraGraphNodeConvert::OnPaint(const FPaintArgs& Args, const FGeometry&
 	if (ConvertNodeViewModel->GetDraggedSocketViewModel().IsValid())
 	{
 		FVector2D AbsStart = ConvertNodeViewModel->GetDraggedSocketViewModel()->GetAbsoluteConnectionPosition();
-		FVector2D LocalStart = AllottedGeometry.AbsoluteToLocal(AbsStart);
-		FVector2D StartDirection = FVector2D(DirectionOffset, 0);
+		FVector2f LocalStart = AllottedGeometry.AbsoluteToLocal(FVector2f(AbsStart));
+		FVector2f StartDirection = FVector2f(DirectionOffset, 0);
 
 		FVector2D AbsEnd = ConvertNodeViewModel->GetDraggedSocketViewModel()->GetAbsoluteDragPosition() + FVector2D(Inverse(Args.GetWindowToDesktopTransform()));
-		FVector2D LocalEnd = AllottedGeometry.AbsoluteToLocal(AbsEnd);
-		FVector2D EndDirection = FVector2D(DirectionOffset, 0);
+		FVector2f LocalEnd = AllottedGeometry.AbsoluteToLocal(FVector2f(AbsEnd));
+		FVector2f EndDirection = FVector2f(DirectionOffset, 0);
 
 		// Swap directions if going backwards
 		if (ConvertNodeViewModel->GetDraggedSocketViewModel()->GetDirection() == EGPD_Output)
 		{
-			FVector2D Temp = LocalEnd;
+			FVector2f Temp = LocalEnd;
 			LocalEnd = LocalStart;
 			LocalStart = Temp;
 		}

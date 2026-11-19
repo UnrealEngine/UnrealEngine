@@ -34,11 +34,11 @@ EMultiScaleAnchorFlags FCurveEditorMultiScaleWidget::GetAnchorFlagsForMousePosit
 	GetXSliderGeometry(InWidgetGeometry, InXDelta, XSliderGeometry);
 	GetYSliderGeometry(InWidgetGeometry, InYDelta, YSliderGeometry);
 
-	if (XSliderGeometry.IsUnderLocation(InMouseScreenPosition))
+	if (XSliderGeometry.IsUnderLocation(FVector2f(InMouseScreenPosition)))
 	{
 		OutFlags |= EMultiScaleAnchorFlags::XSlider;
 	}
-	if (YSliderGeometry.IsUnderLocation(InMouseScreenPosition))
+	if (YSliderGeometry.IsUnderLocation(FVector2f(InMouseScreenPosition)))
 	{
 		OutFlags |= EMultiScaleAnchorFlags::YSlider;
 	}
@@ -49,35 +49,35 @@ EMultiScaleAnchorFlags FCurveEditorMultiScaleWidget::GetAnchorFlagsForMousePosit
 void FCurveEditorMultiScaleWidget::GetXSidebarGeometry(const FGeometry& InWidgetGeometry, const FGeometry& InViewGeometry, bool bInSelected, FGeometry& OutSidebar) const
 {
 	const float ViewExtent = InViewGeometry.GetLocalSize().X + 10.f;
-	const FVector2D SidebarSize = FVector2D(bInSelected ? ViewExtent : InWidgetGeometry.GetLocalSize().X, CurveEditorMultiScaleTool::SliderWidth + 2.f * CurveEditorMultiScaleTool::SliderPadding);
+	const FVector2f SidebarSize = FVector2f(bInSelected ? ViewExtent : InWidgetGeometry.GetLocalSize().X, CurveEditorMultiScaleTool::SliderWidth + 2.f * CurveEditorMultiScaleTool::SliderPadding);
 	FVector2D SidebarOffset = FVector2D(bInSelected ? -Position.X - 5.f : (InWidgetGeometry.GetLocalSize().X * 0.5f) - (SidebarSize.X * 0.5f), InWidgetGeometry.GetLocalSize().Y + CurveEditorMultiScaleTool::SliderWidth - CurveEditorMultiScaleTool::SliderPadding);
 
-	OutSidebar = InWidgetGeometry.MakeChild(SidebarSize, FSlateLayoutTransform(SidebarOffset));
+	OutSidebar = InWidgetGeometry.MakeChild(SidebarSize, FSlateLayoutTransform(FVector2f(SidebarOffset)));
 }
 
 void FCurveEditorMultiScaleWidget::GetYSidebarGeometry(const FGeometry& InWidgetGeometry, const FGeometry& InViewGeometry, bool bInSelected, FGeometry& OutSidebar) const
 {
 	const float ViewExtent = InViewGeometry.GetLocalSize().Y + 10.f;
-	const FVector2D SidebarSize = FVector2D(CurveEditorMultiScaleTool::SliderWidth + 2.f * CurveEditorMultiScaleTool::SliderPadding, bInSelected ? ViewExtent : InWidgetGeometry.GetLocalSize().Y);
+	const FVector2f SidebarSize = FVector2f(CurveEditorMultiScaleTool::SliderWidth + 2.f * CurveEditorMultiScaleTool::SliderPadding, bInSelected ? ViewExtent : InWidgetGeometry.GetLocalSize().Y);
 	const FVector2D SidebarOffset = FVector2D(InWidgetGeometry.GetLocalSize().X + CurveEditorMultiScaleTool::SliderWidth - CurveEditorMultiScaleTool::SliderPadding, bInSelected ? -Position.Y - 5.f : (InWidgetGeometry.GetLocalSize().Y * 0.5f) - (SidebarSize.Y * 0.5f));
 
-	OutSidebar = InWidgetGeometry.MakeChild(SidebarSize, FSlateLayoutTransform(SidebarOffset));
+	OutSidebar = InWidgetGeometry.MakeChild(SidebarSize, FSlateLayoutTransform(FVector2f(SidebarOffset)));
 }
 
 void FCurveEditorMultiScaleWidget::GetXSliderGeometry(const FGeometry& InWidgetGeometry, float Delta, FGeometry& OutSlider) const
 {
-	const FVector2D SliderSize = FVector2D(CurveEditorMultiScaleTool::SliderLength, CurveEditorMultiScaleTool::SliderWidth);
+	const FVector2f SliderSize = FVector2f(CurveEditorMultiScaleTool::SliderLength, CurveEditorMultiScaleTool::SliderWidth);
 	const FVector2D SliderOffset = FVector2D(ParentSpaceDragBegin.X - Position.X + Delta - SliderSize.X * .5f, InWidgetGeometry.GetLocalSize().Y + CurveEditorMultiScaleTool::SliderWidth);
 
-	OutSlider = InWidgetGeometry.MakeChild(SliderSize, FSlateLayoutTransform(SliderOffset));
+	OutSlider = InWidgetGeometry.MakeChild(SliderSize, FSlateLayoutTransform(FVector2f(SliderOffset)));
 }
 
 void FCurveEditorMultiScaleWidget::GetYSliderGeometry(const FGeometry& InWidgetGeometry, float Delta, FGeometry& OutSlider) const
 {
-	const FVector2D SliderSize = FVector2D(CurveEditorMultiScaleTool::SliderWidth, CurveEditorMultiScaleTool::SliderLength);
+	const FVector2f SliderSize = FVector2f(CurveEditorMultiScaleTool::SliderWidth,CurveEditorMultiScaleTool::SliderLength);
 	const FVector2D SliderOffset = FVector2D(InWidgetGeometry.GetLocalSize().X + CurveEditorMultiScaleTool::SliderWidth, ParentSpaceDragBegin.Y - Position.Y + Delta - SliderSize.Y * .5f);
 
-	OutSlider = InWidgetGeometry.MakeChild(SliderSize, FSlateLayoutTransform(SliderOffset));
+	OutSlider = InWidgetGeometry.MakeChild(SliderSize, FSlateLayoutTransform(FVector2f(SliderOffset)));
 }
 
 void FCurveEditorMultiScaleTool::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 PaintOnLayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
@@ -152,22 +152,22 @@ void FCurveEditorMultiScaleTool::OnPaint(const FPaintArgs& Args, const FGeometry
 
 			const FLinearColor PivotColor = Curve->GetColor();
 
-			const FVector2D PivotSize = FVector2D(CurveEditorMultiScaleTool::PivotRadius * 2.f, CurveEditorMultiScaleTool::PivotRadius * 2.f);
-			const FVector2D PivotOffset = ViewSpacePivot - (PivotSize * .5f);
-			FGeometry PivotGeometry = AllottedGeometry.MakeChild(PivotSize, FSlateLayoutTransform(PivotOffset));
+			const FVector2f PivotSize = FVector2f(CurveEditorMultiScaleTool::PivotRadius * 2.f, CurveEditorMultiScaleTool::PivotRadius * 2.f);
+			const FVector2f PivotOffset = FVector2f(ViewSpacePivot) - (PivotSize * .5f);
+			FGeometry PivotGeometry = AllottedGeometry.MakeChild(PivotSize, FSlateLayoutTransform(FVector2f(PivotOffset)));
 
 			// Draw pivot icon lines
 			const double TangentMul = 2.f;
 			const double Thickness = 1.5f;
-			const FVector2D PivotIconOffset = PivotSize * .5f;
-			FSlateDrawElement::MakeSpline(OutDrawElements, PaintOnLayerId, PivotGeometry.ToPaintGeometry(), FVector2D(-CurveEditorMultiScaleTool::PivotRadius, 0.f) + PivotIconOffset, FVector2D(CurveEditorMultiScaleTool::PivotRadius, 0.f) * TangentMul,
-				FVector2D(0.f, -CurveEditorMultiScaleTool::PivotRadius) + PivotIconOffset, FVector2D(0.f, -CurveEditorMultiScaleTool::PivotRadius) * TangentMul, Thickness, ESlateDrawEffect::None, PivotColor);
-			FSlateDrawElement::MakeSpline(OutDrawElements, PaintOnLayerId, PivotGeometry.ToPaintGeometry(), FVector2D(CurveEditorMultiScaleTool::PivotRadius, 0.f) + PivotIconOffset, FVector2D(-CurveEditorMultiScaleTool::PivotRadius, 0.f) * TangentMul,
-				FVector2D(0.f, CurveEditorMultiScaleTool::PivotRadius) + PivotIconOffset, FVector2D(0.f, CurveEditorMultiScaleTool::PivotRadius) * TangentMul, Thickness, ESlateDrawEffect::None, PivotColor);
-			FSlateDrawElement::MakeSpline(OutDrawElements, PaintOnLayerId, PivotGeometry.ToPaintGeometry(), FVector2D(0.f, CurveEditorMultiScaleTool::PivotRadius) + PivotIconOffset, FVector2D(0.f, -CurveEditorMultiScaleTool::PivotRadius) * TangentMul,
-				FVector2D(-CurveEditorMultiScaleTool::PivotRadius, 0.f) + PivotIconOffset, FVector2D(-CurveEditorMultiScaleTool::PivotRadius, 0.f) * TangentMul, Thickness, ESlateDrawEffect::None, PivotColor);
-			FSlateDrawElement::MakeSpline(OutDrawElements, PaintOnLayerId, PivotGeometry.ToPaintGeometry(), FVector2D(0.f, -CurveEditorMultiScaleTool::PivotRadius) + PivotIconOffset, FVector2D(0.f, CurveEditorMultiScaleTool::PivotRadius) * TangentMul,
-				FVector2D(CurveEditorMultiScaleTool::PivotRadius, 0.f) + PivotIconOffset, FVector2D(CurveEditorMultiScaleTool::PivotRadius, 0.f) * TangentMul, Thickness, ESlateDrawEffect::None, PivotColor);
+			const FVector2f PivotIconOffset = FVector2f(PivotSize * .5f);
+			FSlateDrawElement::MakeSpline(OutDrawElements, PaintOnLayerId, PivotGeometry.ToPaintGeometry(), FVector2f(-CurveEditorMultiScaleTool::PivotRadius, 0.f) + PivotIconOffset, FVector2f(CurveEditorMultiScaleTool::PivotRadius, 0.f) * TangentMul,
+				FVector2f(0.f, -CurveEditorMultiScaleTool::PivotRadius) + PivotIconOffset, FVector2f(0.f, -CurveEditorMultiScaleTool::PivotRadius) * TangentMul, Thickness, ESlateDrawEffect::None, PivotColor);
+			FSlateDrawElement::MakeSpline(OutDrawElements, PaintOnLayerId, PivotGeometry.ToPaintGeometry(), FVector2f(CurveEditorMultiScaleTool::PivotRadius, 0.f) + PivotIconOffset, FVector2f(-CurveEditorMultiScaleTool::PivotRadius, 0.f) * TangentMul,
+				FVector2f(0.f, CurveEditorMultiScaleTool::PivotRadius) + PivotIconOffset, FVector2f(0.f, CurveEditorMultiScaleTool::PivotRadius) * TangentMul, Thickness, ESlateDrawEffect::None, PivotColor);
+			FSlateDrawElement::MakeSpline(OutDrawElements, PaintOnLayerId, PivotGeometry.ToPaintGeometry(), FVector2f(0.f, CurveEditorMultiScaleTool::PivotRadius) + PivotIconOffset, FVector2f(0.f, -CurveEditorMultiScaleTool::PivotRadius) * TangentMul,
+				FVector2f(-CurveEditorMultiScaleTool::PivotRadius, 0.f) + PivotIconOffset, FVector2f(-CurveEditorMultiScaleTool::PivotRadius, 0.f) * TangentMul, Thickness, ESlateDrawEffect::None, PivotColor);
+			FSlateDrawElement::MakeSpline(OutDrawElements, PaintOnLayerId, PivotGeometry.ToPaintGeometry(), FVector2f(0.f, -CurveEditorMultiScaleTool::PivotRadius) + PivotIconOffset, FVector2f(0.f, CurveEditorMultiScaleTool::PivotRadius) * TangentMul,
+				FVector2f(CurveEditorMultiScaleTool::PivotRadius, 0.f) + PivotIconOffset, FVector2f(CurveEditorMultiScaleTool::PivotRadius, 0.f) * TangentMul, Thickness, ESlateDrawEffect::None, PivotColor);
 		}
 
 		KeysByCurveIdx++;
@@ -227,11 +227,11 @@ FReply FCurveEditorMultiScaleTool::OnMouseButtonDown(TSharedRef<SWidget> OwningW
 	if (CurveEditor->GetSelection().Count() > 1 && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		FGeometry WidgetGeo = MultiScaleWidget.MakeGeometry(MyGeometry);
-		EMultiScaleAnchorFlags HitWidgetFlags = MultiScaleWidget.GetAnchorFlagsForMousePosition(WidgetGeo, 0.f, 0.f, MouseEvent.GetScreenSpacePosition());
+		EMultiScaleAnchorFlags HitWidgetFlags = MultiScaleWidget.GetAnchorFlagsForMousePosition(WidgetGeo, 0.f, 0.f, FVector2D(MouseEvent.GetScreenSpacePosition()));
 		if (HitWidgetFlags != EMultiScaleAnchorFlags::None)
 		{
 			// Start a Delayed Drag
-			DelayedDrag = FDelayedDrag(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), MouseEvent.GetEffectingButton());
+			DelayedDrag = FDelayedDrag(FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())),MouseEvent.GetEffectingButton());
 
 			return FReply::Handled().PreventThrottling();
 		}
@@ -277,7 +277,7 @@ FReply FCurveEditorMultiScaleTool::OnMouseMove(TSharedRef<SWidget> OwningWidget,
 	{
 		FGeometry WidgetGeo = MultiScaleWidget.MakeGeometry(MyGeometry);
 
-		EMultiScaleAnchorFlags HitWidgetFlags = MultiScaleWidget.GetAnchorFlagsForMousePosition(WidgetGeo, 0.f, 0.f, MouseEvent.GetScreenSpacePosition());
+		EMultiScaleAnchorFlags HitWidgetFlags = MultiScaleWidget.GetAnchorFlagsForMousePosition(WidgetGeo, 0.f, 0.f, FVector2D(MouseEvent.GetScreenSpacePosition()));
 		MultiScaleWidget.SelectedAnchorFlags = HitWidgetFlags;
 	}
 
@@ -288,7 +288,7 @@ FReply FCurveEditorMultiScaleTool::OnMouseMove(TSharedRef<SWidget> OwningWidget,
 	{
 		FReply Reply = FReply::Handled();
 
-		const FVector2D LocalMousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		const FVector2D LocalMousePosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 		if (DelayedDrag->IsDragging())
 		{
 			OnDrag(MouseEvent, LocalMousePosition);
@@ -546,7 +546,7 @@ void FCurveEditorMultiScaleTool::UpdateBoundingBox()
 
 		// A newly created view may have a zero-size until the next tick which is a problem if
 		// we ask the View for it's curve space, so we skip over it until it has a size.
-		if (View->GetCachedGeometry().GetLocalSize() == FVector2D::ZeroVector)
+		if (View->GetCachedGeometry().GetLocalSize() == FVector2f::ZeroVector)
 		{
 			continue;
 		}
@@ -566,7 +566,7 @@ void FCurveEditorMultiScaleTool::UpdateBoundingBox()
 		for (int32 i = 0; i < KeyPositions.Num(); i++)
 		{
 			const FVector2D ViewSpaceLocation = FVector2D(CurveSpace.SecondsToScreen(KeyPositions[i].InputValue), CurveSpace.ValueToScreen(KeyPositions[i].OutputValue));
-			const FVector2D PanelSpaceLocation = InnerToOuterTransform.TransformPoint(ViewSpaceLocation);
+			const FVector2D PanelSpaceLocation = FVector2D(InnerToOuterTransform.TransformPoint(FVector2f(ViewSpaceLocation)));
 
 			if (!MinValue.IsSet())
 			{

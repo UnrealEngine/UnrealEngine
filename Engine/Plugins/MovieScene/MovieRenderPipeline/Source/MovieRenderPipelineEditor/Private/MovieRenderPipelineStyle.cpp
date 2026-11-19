@@ -15,12 +15,12 @@ FName FMovieRenderPipelineStyle::StyleName("MovieRenderPipelineStyle");
 FMovieRenderPipelineStyle::FMovieRenderPipelineStyle()
 	: FSlateStyleSet(StyleName)
 {
-	const FVector2D Icon8x8(8.0f, 8.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon32x32(32.0f, 32.0f);
-	const FVector2D Icon48x48(48.0f, 48.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
+	const FVector2f Icon8x8(8.0f, 8.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon32x32(32.0f, 32.0f);
+	const FVector2f Icon48x48(48.0f, 48.0f);
+	const FVector2f Icon64x64(64.0f, 64.0f);
 
 	const FLinearColor White(FLinearColor::White);
 	const FLinearColor AlmostWhite( FColor(200, 200, 200) );
@@ -78,12 +78,12 @@ FMovieRenderPipelineStyle::FMovieRenderPipelineStyle()
 
 	FCheckBoxStyle SwitchStyle = FCheckBoxStyle()
 		.SetForegroundColor(FLinearColor::White)
-		.SetUncheckedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_OFF.png")), FVector2D(28.0F, 14.0F)))
-		.SetUncheckedHoveredImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_OFF.png")), FVector2D(28.0F, 14.0F)))
-		.SetUncheckedPressedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_OFF.png")), FVector2D(28.0F, 14.0F)))
-		.SetCheckedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_ON.png")), FVector2D(28.0F, 14.0F)))
-		.SetCheckedHoveredImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_ON.png")), FVector2D(28.0F, 14.0F)))
-		.SetCheckedPressedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_ON.png")), FVector2D(28.0F, 14.0F)))
+		.SetUncheckedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_OFF.png")), FVector2f(28.0F, 14.0F)))
+		.SetUncheckedHoveredImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_OFF.png")), FVector2f(28.0F, 14.0F)))
+		.SetUncheckedPressedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_OFF.png")), FVector2f(28.0F, 14.0F)))
+		.SetCheckedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_ON.png")), FVector2f(28.0F, 14.0F)))
+		.SetCheckedHoveredImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_ON.png")), FVector2f(28.0F, 14.0F)))
+		.SetCheckedPressedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_ON.png")), FVector2f(28.0F, 14.0F)))
 		.SetPadding(FMargin(0, 0, 0, 1));
 
 	Set("WhiteBrush", new FSlateColorBrush(FLinearColor::White));

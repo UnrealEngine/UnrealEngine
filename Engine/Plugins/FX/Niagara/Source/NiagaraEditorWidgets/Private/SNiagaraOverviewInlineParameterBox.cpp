@@ -36,7 +36,7 @@ void SNiagaraOverviewInlineParameterBox::Construct(const FArguments& InArgs, UNi
 	[
 		SAssignNew(Container, SScrollBox)
 		.Orientation(EOrientation::Orient_Horizontal)
-		.ScrollBarThickness(FVector2D(2.f, 2.f))
+		.ScrollBarThickness(FVector2f(2.f, 2.f))
 		.ScrollBarVisibility(EVisibility::Collapsed)
 		.ConsumeMouseWheel(EConsumeMouseWheel::Always)
 	];
@@ -308,7 +308,7 @@ TSharedRef<SWidget> SNiagaraOverviewInlineParameterBox::GenerateParameterWidgetF
 		// if we have an icon available, we use it instead of any text. Border color is irrelevant here.
 		if(Icon != nullptr)
 		{
-			FSlateImageBrush& ImageBrush = ImageBrushes.Emplace_GetRef(Icon, FVector2D(16.f, 16.f));
+			FSlateImageBrush& ImageBrush = ImageBrushes.Emplace_GetRef(Icon, FVector2f(16.f, 16.f));
 			TSharedRef<SImage> ParameterWidgetIcon= SNew(SImage).Image(&ImageBrush);
 			ParameterWidgetButton->SetContent(ParameterWidgetIcon);
 			ParameterWidgetButton->SetButtonStyle(&FNiagaraEditorWidgetsStyle::Get().GetWidgetStyle<FButtonStyle>("NiagaraEditor.SystemOverview.InlineParameterButton.Icon"));

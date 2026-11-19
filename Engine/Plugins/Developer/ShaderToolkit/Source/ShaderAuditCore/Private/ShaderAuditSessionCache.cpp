@@ -613,7 +613,7 @@ bool ShowCacheSessionDialog(
 
 	DialogWindow = SNew(SWindow)
 		.Title(LOCTEXT("CacheDialogTitle", "Cache Session Files"))
-		.ClientSize(FVector2D(500, 300))
+		.ClientSize(FVector2f(500.f, 300.f))
 		.IsTopmostWindow(true)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)

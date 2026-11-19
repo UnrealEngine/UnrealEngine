@@ -71,7 +71,7 @@ void SRigHierarchyTreeView::Construct(const FArguments& InArgs, const FName& InV
 
 	STreeView<TSharedPtr<FRigHierarchyTreeElement>>::Construct(SuperArgs);
 
-	LastMousePosition = FVector2D::ZeroVector;
+	LastMousePosition = FVector2f::ZeroVector;
 	TimeAtMousePosition = 0.0;
 
 	if(InArgs._PopulateOnConstruct)
@@ -85,11 +85,11 @@ void SRigHierarchyTreeView::Tick(const FGeometry& AllottedGeometry, const double
 	STreeView<TSharedPtr<FRigHierarchyTreeElement, ESPMode::ThreadSafe>>::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
 	const FGeometry PaintGeometry = GetPaintSpaceGeometry();
-	const FVector2D MousePosition = FSlateApplication::Get().GetCursorPos();
+	const FVector2f MousePosition = FSlateApplication::Get().GetCursorPos();
 
 	if(PaintGeometry.IsUnderLocation(MousePosition))
 	{
-		const FVector2D WidgetPosition = PaintGeometry.AbsoluteToLocal(MousePosition);
+		const FVector2f WidgetPosition =PaintGeometry.AbsoluteToLocal(MousePosition);
 
 		static constexpr float SteadyMousePositionTolerance = 5.f;
 
@@ -963,12 +963,12 @@ bool SRigHierarchyTreeView::IsElementSelectable(TSharedPtr<FRigHierarchyTreeElem
 	return InElement->FilterResult == ERigTreeFilterResult::Shown;
 }
 
-const TSharedPtr<FRigHierarchyTreeElement>* SRigHierarchyTreeView::FindItemAtPosition(FVector2D InScreenSpacePosition) const
+const TSharedPtr<FRigHierarchyTreeElement>* SRigHierarchyTreeView::FindItemAtPosition(FVector2f InScreenSpacePosition) const
 {
 	if (ItemsPanel.IsValid() && SListView<TSharedPtr<FRigHierarchyTreeElement>>::HasValidItemsSource())
 	{
 		FArrangedChildren ArrangedChildren(EVisibility::Visible);
-		const int32 Index = FindChildUnderPosition(ArrangedChildren, InScreenSpacePosition);
+		const int32 Index = FindChildUnderPosition(ArrangedChildren, FVector2D(InScreenSpacePosition));
 		if (ArrangedChildren.IsValidIndex(Index))
 		{
 			TSharedRef<SRigHierarchyItem> ItemWidget = StaticCastSharedRef<SRigHierarchyItem>(ArrangedChildren[Index].Widget);

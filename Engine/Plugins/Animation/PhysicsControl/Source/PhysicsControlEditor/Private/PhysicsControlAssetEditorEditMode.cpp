@@ -279,7 +279,7 @@ static void OpenContextMenu(
 
 	if (MenuWidget.IsValid() && ParentWidget.IsValid())
 	{
-		const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+		const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
 
 		FSlateApplication::Get().PushMenu(
 			ParentWidget.ToSharedRef(),

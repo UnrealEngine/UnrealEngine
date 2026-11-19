@@ -20,12 +20,12 @@ TSharedPtr<FGameplayCamerasEditorStyle> FGameplayCamerasEditorStyle::Singleton;
 FGameplayCamerasEditorStyle::FGameplayCamerasEditorStyle()
 	: FSlateStyleSet("GameplayCamerasEditorStyle")
 {
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon24x24(24.0f, 24.0f);
-	const FVector2D Icon40x40(40.0f, 40.0f);
-	const FVector2D Icon48x48(48.0f, 48.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon24x24(24.0f, 24.0f);
+	const FVector2f Icon40x40(40.0f, 40.0f);
+	const FVector2f Icon48x48(48.0f, 48.0f);
+	const FVector2f Icon64x64(64.0f, 64.0f);
 
 	const FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("GameplayCameras"))->GetContentDir();
 	SetContentRoot(ContentDir);
@@ -148,7 +148,7 @@ FGameplayCamerasEditorStyle::FGameplayCamerasEditorStyle()
 
 	// Graph editor brushes.
 	Set("Graph.CameraRigParameterNode.Body", new BOX_BRUSH("Graph/CameraRigParameterNode_Body", FMargin(16.f/64.f, 12.f/28.f)));
-	Set("Graph.CameraRigParameterNode.ColorSpill", new IMAGE_BRUSH("Graph/CameraRigParameterNode_ColorSpill", FVector2D(132,28)));
+	Set("Graph.CameraRigParameterNode.ColorSpill", new IMAGE_BRUSH("Graph/CameraRigParameterNode_ColorSpill", FVector2f(132,28)));
 	Set("Graph.CameraRigParameterNode.Gloss", new BOX_BRUSH("Graph/CameraRigParameterNode_Gloss", FMargin(16.f/64.f, 16.f/28.f, 16.f/64.f, 4.f/28.f)));
 	Set("Graph.CameraRigParameterNode.Shadow", new BOX_BRUSH("Graph/CameraRigParameterNode_Shadow", FMargin(26.0f/64.0f)));
 	Set("Graph.CameraRigParameterNode.ShadowSelected", new BOX_BRUSH("Graph/CameraRigParameterNode_ShadowSelected", FMargin(26.0f/64.0f)));

@@ -117,7 +117,7 @@ public:
 	bool IsElementSelectable(TSharedPtr<FRigHierarchyTreeElement> InElement) const;
 
 	/** Given a position, return the item under that position. If nothing is there, return null. */
-	const TSharedPtr<FRigHierarchyTreeElement>* FindItemAtPosition(FVector2D InScreenSpacePosition) const;
+	const TSharedPtr<FRigHierarchyTreeElement>* FindItemAtPosition(FVector2f InScreenSpacePosition) const;
 
 private:
 	/** Addds a connector tag to the tree elements */
@@ -150,7 +150,7 @@ private:
 	FTextFilterExpressionEvaluator TextFilter = FTextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::BasicString);
 
 	bool bAutoScrollEnabled;
-	FVector2D LastMousePosition;
+	FVector2f LastMousePosition;
 	double TimeAtMousePosition;
 
 	/** True when rebuild content is requested but not yet carried out */

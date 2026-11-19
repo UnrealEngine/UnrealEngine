@@ -73,10 +73,10 @@ static void DrawVerticalLine(
 {
 	const float LinePos = InDrawArgs.RangeToScreen.FrameToLocalX(InFrameTime);
 	
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	LinePoints.AddUninitialized(2);
-	LinePoints[0] = FVector2D(LinePos, 0.0f);
-	LinePoints[1] = FVector2D(LinePos, FMath::FloorToFloat(InDrawArgs.AllottedGeometry.Size.Y));
+	LinePoints[0] = FVector2f(LinePos, 0.0f);
+	LinePoints[1] = FVector2f(LinePos,FMath::FloorToFloat(InDrawArgs.AllottedGeometry.Size.Y));
 
 	// Avoid painting over the tree view on the left, or the dockable tabs on the right.
 	const bool bOutOfBounds = LinePos < 0.f || LinePos >= InDrawArgs.AllottedGeometry.Size.X;

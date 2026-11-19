@@ -1875,7 +1875,7 @@ TWeakPtr<SGameplayTagPicker> OpenGameplayTagManager(const FGameplayTagManagerWin
 			}
 		}
 
-		const FVector2D WindowSize(800, 800);
+		const FVector2f WindowSize(800, 800);
 		GameplayTagPickerWindow = SNew(SWindow)
 			.Title(Title)
 			.HasCloseButton(true)

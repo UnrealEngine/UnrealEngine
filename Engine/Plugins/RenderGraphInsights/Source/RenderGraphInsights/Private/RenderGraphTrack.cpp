@@ -945,7 +945,7 @@ void FRenderGraphTrack::Draw(const ITimingTrackDrawContext& Context) const
 
 				const FSlateFontInfo& Font = DrawHelper.GetEventFont();
 				const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-				const FVector2D TextExtent = FontMeasureService->Measure(Text, Font);
+				const FVector2f TextExtent = FontMeasureService->Measure(Text, Font);
 
 				const float X = FMath::Max(VisibleGraph.SlateX - 2.0f - TextExtent.X, 2.0f);
 				const float Y = GetPosY() + GetLaneY(Layout, Depth) - TextExtent.Y * 0.5f;

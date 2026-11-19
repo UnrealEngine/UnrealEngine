@@ -354,7 +354,7 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 		{
 			TSharedRef<SWindow> ModalWindow = SNew(SWindow)
 				.Title(INVTEXT("Viewer"))
-				.ClientSize(FVector2D(700, 700));
+				.ClientSize(FVector2f(700, 700));
 
 			TSharedRef<SPCGMetadataAttributeGenericViewer> Viewer = SNew(SPCGMetadataAttributeGenericViewer);
 			Viewer->Setup(WeakData, AttrAndKey->Get<0>(), AttrAndKey->Get<1>());

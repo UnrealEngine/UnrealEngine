@@ -14,8 +14,8 @@ public:
 	
 	FIKRetargetEditorStyle() : FSlateStyleSet("IKRetargetEditorStyle")
 	{
-		const FVector2D Icon16x16(16.0f, 16.0f);
-		const FVector2D Icon64x64(64.0f, 64.0f);
+		const FVector2f Icon16x16(16.0f, 16.0f);
+		const FVector2f Icon64x64(64.0f, 64.0f);
 		
 		SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Animation/IKRig/Content"));
 		Set("IKRetarget.Tree.Bone", new IMAGE_BRUSH("Slate/Bone_16x", Icon16x16));

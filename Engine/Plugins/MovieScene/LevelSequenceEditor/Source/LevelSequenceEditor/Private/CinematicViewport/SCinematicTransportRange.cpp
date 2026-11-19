@@ -217,8 +217,8 @@ void SCinematicTransportRange::DrawKeys(const FGeometry& AllottedGeometry, FSlat
 			OutDrawElements,
 			LayerId+2,
 			AllottedGeometry.ToPaintGeometry(
-				FVector2D(BrushWidth, BrushHeight),
-				FSlateLayoutTransform(FVector2D((GeometrySize.X * Lerp) - HalfBrushWidth, BrushOffsetY))
+				FVector2f(BrushWidth, BrushHeight),
+				FSlateLayoutTransform(FVector2f((GeometrySize.X * Lerp) - HalfBrushWidth, BrushOffsetY))
 			),
 			KeyBrush,
 			DrawEffects,
@@ -263,7 +263,7 @@ int32 SCinematicTransportRange::OnPaint(const FPaintArgs& Args, const FGeometry&
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		LayerId,
-		AllottedGeometry.ToPaintGeometry(  FVector2D(GeometrySize.X, TrackHeight), FSlateLayoutTransform(FVector2f(0.f, TrackOffsetY))),
+		AllottedGeometry.ToPaintGeometry(  FVector2f(GeometrySize.X, TrackHeight), FSlateLayoutTransform(FVector2f(0.f, TrackOffsetY))),
 		FAppStyle::GetBrush("WhiteBrush"),
 		DrawEffects,
 		FLinearColor(DarkGray)
@@ -344,7 +344,7 @@ int32 SCinematicTransportRange::OnPaint(const FPaintArgs& Args, const FGeometry&
 		const int32 FillLayerId = ++LayerId;
 		const int32 EdgeLayerId = ++LayerId;
 
-		TArray<FVector2D> EdgePoints;
+		TArray<FVector2f> EdgePoints;
 		EdgePoints.AddUninitialized(2);
 
 		for (const FMovieSceneMarkedFrame& MarkedFrame : MarkedFrames)
@@ -395,8 +395,8 @@ int32 SCinematicTransportRange::OnPaint(const FPaintArgs& Args, const FGeometry&
 			{
 				if (InLerpUnclamped >= 0.f && InLerpUnclamped <= 1.f)
 				{
-					EdgePoints[0] = FVector2D(InX, TrackOffsetY);
-					EdgePoints[1] = FVector2D(InX, TrackOffsetY + TrackHeight);
+					EdgePoints[0] = FVector2f(InX, TrackOffsetY);
+					EdgePoints[1] = FVector2f(InX, TrackOffsetY + TrackHeight);
 					FSlateDrawElement::MakeLines(OutDrawElements, EdgeLayerId, PaintGeometry, EdgePoints, DrawEffects, EdgeColor, /*bAntialias=*/false, /*Thickness=*/2.f);
 				}
 			};
@@ -471,9 +471,9 @@ int32 SCinematicTransportRange::OnPaint(const FPaintArgs& Args, const FGeometry&
 
 		if (!bPlayMarkerOnKey)
 		{
-			TArray<FVector2D> LinePoints;
-			LinePoints.Add(FVector2D(PositionX, BrushHeight));
-			LinePoints.Add(FVector2D(PositionX, GeometrySize.Y));
+			TArray<FVector2f> LinePoints;
+			LinePoints.Add(FVector2f(PositionX, BrushHeight));
+			LinePoints.Add(FVector2f(PositionX, GeometrySize.Y));
 
 			FSlateDrawElement::MakeLines(
 				OutDrawElements,

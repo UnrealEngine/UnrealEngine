@@ -161,7 +161,7 @@ bool FEnhancedInputWorldProcessor::HandleMouseWheelOrGestureEvent(FSlateApplicat
 
 void FEnhancedInputWorldProcessor::UpdateCachedPointerPosition(const FPointerEvent& MouseEvent)
 {
-	CachedCursorDelta = MouseEvent.GetCursorDelta();
+	CachedCursorDelta = FVector2D(MouseEvent.GetCursorDelta());
 	
 	++NumCursorSamplesThisFrame.X;
 	++NumCursorSamplesThisFrame.Y;

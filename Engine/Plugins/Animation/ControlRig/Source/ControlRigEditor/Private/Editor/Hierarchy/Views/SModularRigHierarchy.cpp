@@ -766,7 +766,7 @@ void SModularRigHierarchy::HandleNewItem()
 		.Title(TitleText)
 		.HasCloseButton(true)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(600.0f, 600.0f))
+		.ClientSize(FVector2f(600.0f, 600.0f))
 		.AutoCenter(EAutoCenter::PreferredWorkArea)
 		.SupportsMinimize(false);
 

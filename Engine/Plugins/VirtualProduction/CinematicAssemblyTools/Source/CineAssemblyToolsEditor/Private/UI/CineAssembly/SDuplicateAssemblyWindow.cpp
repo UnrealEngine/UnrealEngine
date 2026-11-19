@@ -62,7 +62,7 @@ void SDuplicateAssemblyWindow::Construct(const FArguments& InArgs, UCineAssembly
 	OriginalAssembly->GetAssetPathAndRootFolder(OriginalAssemblyPath, OriginalAssemblyRootFolder);
 	DuplicationPath = OriginalAssemblyRootFolder;
 
-	const FVector2D DefaultWindowSize = FVector2D(1200, 750);
+	const FVector2f DefaultWindowSize = FVector2f(1200, 750);
 
 	SWindow::Construct(SWindow::FArguments()
 		.Title(LOCTEXT("WindowTitle", "Duplicate Assembly"))

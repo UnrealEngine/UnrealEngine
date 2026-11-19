@@ -487,13 +487,13 @@ public:
 			});
 
 			// create a new window with the wizard
-			const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+			const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 			const TSharedRef<SWindow> AddModuleWindow = SNew(SWindow)
 				.Title(LOCTEXT("Wizard_Title", "Add new module"))
 				.CreateTitleBar(true)
 				.ScreenPosition(CursorPos)
 				.FocusWhenFirstShown(true)
-				.ClientSize(FVector2D(700, 500))
+				.ClientSize(FVector2f(700, 500))
 				[
 					ModuleWizard
 				];

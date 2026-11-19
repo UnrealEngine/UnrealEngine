@@ -25,7 +25,7 @@ void SDNAImportDialogWidget::Construct(const FArguments& InArgs)
 
 	
 	SWindow::Construct(SWindow::FArguments().Title(FText::FromString(TEXT("DNA Import")))
-			.ClientSize(FVector2D(600, 220))
+			.ClientSize(FVector2f(600, 220))
 			.SupportsMinimize(false)
 			.SupportsMaximize(false));
 

@@ -84,7 +84,7 @@ void FHitchViewModel_MismatchedFrameRate::UpdateHoverState_TimeSlider(
 FScrubRangeToScreen FHitchViewModel_MismatchedFrameRate::MakeScrubRangeToScreen(const FGeometry& AllottedGeometry) const
 {
 	const TSharedPtr<ISequencer> SequencerPin = WeakOwningSequencer.Pin();
-	return FScrubRangeToScreen(SequencerPin->GetFocusedTickResolution(), SequencerPin->GetViewRange(), AllottedGeometry.Size);
+	return FScrubRangeToScreen(SequencerPin->GetFocusedTickResolution(), SequencerPin->GetViewRange(), FVector2D(AllottedGeometry.Size));
 }
 }
 

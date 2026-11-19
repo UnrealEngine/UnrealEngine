@@ -46,7 +46,7 @@ void SCurveTimelineView::UpdateCurveToolTip(const FGeometry& InMyGeometry, const
 		if (const TSharedPtr<FTimelineCurveData> Curve = CurveData.Get())
 		{
 			// Mouse position in widget space
-			const FVector2D HitPosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+			const FVector2f HitPosition =InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
 
 			// Range helper struct
 			const TRange<double> DebugTimeRange = ViewRange.Get();
@@ -136,7 +136,7 @@ int32 SCurveTimelineView::PaintCurve(const FGeometry& AllottedGeometry, const FS
 	FLinearColor LineColor = CurveColor.Get();
 	
 	SSimpleTimeSlider::FScrubRangeToScreen RangeToScreen( DebugTimeRange, AllottedGeometry.GetLocalSize() );
-	FVector2D Size = AllottedGeometry.GetLocalSize();
+	FVector2f Size = AllottedGeometry.GetLocalSize();
 
 	if (TSharedPtr<FTimelineCurveData> Curve = CurveData.Get())
 	{
@@ -206,7 +206,7 @@ int32 SCurveTimelineView::PaintCurve(const FGeometry& AllottedGeometry, const FS
 			else
 			{
 				// Lines rendering
-				TArray<FVector2D> Points;
+				TArray<FVector2f> Points;
 				Points.Reserve(NumPoints);
 		 
 				auto MakeLines = [&OutDrawElements, &LayerId, &AllottedGeometry, &Points, &LineDrawEffects, &LineColor]()
@@ -220,7 +220,7 @@ int32 SCurveTimelineView::PaintCurve(const FGeometry& AllottedGeometry, const FS
 						{
 							// adding an additional point AdditionalPixels apart to be able to draw a line
 							static const float AdditionalPixels = 2.f;
-							const FVector2D AdditionalPoint(Points[0].X + AdditionalPixels, Points[0].Y);
+							const FVector2f AdditionalPoint(Points[0].X + AdditionalPixels, Points[0].Y);
 							Points.Add(AdditionalPoint);
 						}
 
@@ -251,7 +251,7 @@ int32 SCurveTimelineView::PaintCurve(const FGeometry& AllottedGeometry, const FS
 					PrevTime = Point.Time;
 					const float NormalizedValue = (Point.Value - MinValue) / Range;
 					float Y = Size.Y - (Size.Y - 2) * NormalizedValue;
-					Points.Add(FVector2D(X,Y));
+					Points.Add(FVector2f(X,Y));
 				}
 			
 				MakeLines();

@@ -26,7 +26,7 @@ namespace UE::ControlRigEditor
 
 		WeakWidgetToFocusOnDialogClosed = FSlateApplication::Get().GetKeyboardFocusedWidget();
 
-		const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+		const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 
 		const TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(LOCTEXT("SpacePickerWindowTitle", "Pick a new space"))

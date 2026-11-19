@@ -64,12 +64,12 @@ static const TArray<FString> OutlinerTooltipCurveImages =
 FMetaHumanIdentityStyle::FMetaHumanIdentityStyle()
 	: FSlateStyleSet{ TEXT("MetaHumanIdentityStyle") }
 {
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon32x16(32.0f, 16.0f);
-	const FVector2D Thumb64x64(64.0f, 64.0f);
-	const FVector2D Thumb128x128(128.0f, 128.0f);
-	const FVector2D Thumb256x256(256.0f, 256.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon32x16(32.0f, 16.0f);
+	const FVector2f Thumb64x64(64.0f, 64.0f);
+	const FVector2f Thumb128x128(128.0f, 128.0f);
+	const FVector2f Thumb256x256(256.0f, 256.0f);
 
 	SetContentRoot(IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetContentDir());
 

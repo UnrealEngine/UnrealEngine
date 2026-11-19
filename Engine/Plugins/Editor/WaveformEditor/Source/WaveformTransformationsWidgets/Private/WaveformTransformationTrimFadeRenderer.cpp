@@ -44,7 +44,7 @@ void FWaveformTransformationTrimFadeRenderer::Tick(const FGeometry& AllottedGeom
 		FadeRegions[Index].FadeOutStartX = static_cast<uint32>(FMath::Clamp(FadeRegions[Index].FadeOutEndX - (StrongFade->GetFadeRegions()[Index].FadeOut->Duration * TransformationWaveInfo.SampleRate * PixelsPerFrame), 0, UINT32_MAX));
 	}
 
-	FVector2D MouseAbsolutePosition = UWidgetLayoutLibrary::GetMousePositionOnPlatform();
+	FVector2f MouseAbsolutePosition = FVector2f(UWidgetLayoutLibrary::GetMousePositionOnPlatform());
 	MousePosition = AllottedGeometry.AbsoluteToLocal(MouseAbsolutePosition);
 
 	GenerateFadeCurves(AllottedGeometry);
@@ -124,7 +124,7 @@ void FWaveformTransformationTrimFadeRenderer::SetPropertyValueDependingOnInterac
 	check(PixelsPerFrame > 0.0);
 	check(StrongFade->GetSampleRate() > 0);
 	check(WidgetGeometry.GetLocalSize().X > 0.f);
-	const FVector2D LocalCursorPosition = GetLocalCursorPosition(MouseEvent, WidgetGeometry);
+	const FVector2f LocalCursorPosition = GetLocalCursorPosition(MouseEvent, WidgetGeometry);
 	const float LocalCursorXRatio = FMath::Clamp(LocalCursorPosition.X / WidgetGeometry.GetLocalSize().X, 0.f, 1.f);
 	const double SelectedTime = ConvertXRatioToTime(LocalCursorXRatio);
 	const float NumFrames = TransformationWaveInfo.TotalNumSamples / TransformationWaveInfo.NumChannels;

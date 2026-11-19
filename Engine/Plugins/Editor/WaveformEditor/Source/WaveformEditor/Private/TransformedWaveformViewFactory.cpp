@@ -167,8 +167,8 @@ FReply FTransformedWaveformViewFactory::HandleTimeRulerInteraction(const Transfo
 
 	if (LocalWidth > 0.f)
 	{
-		const FVector2D ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
-		const FVector2D CursorPosition = Geometry.AbsoluteToLocal(ScreenSpacePosition);
+		const FVector2f ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
+		const FVector2f CursorPosition = Geometry.AbsoluteToLocal(ScreenSpacePosition);
 		const float CursorXRatio = CursorPosition.X / LocalWidth;
 
 		switch (MouseInteractionType)

@@ -19,17 +19,17 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	SetContentRoot(Plugin->GetContentDir());
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-	const FVector2D Icon6{ 6.0, 6.0 };
-	const FVector2D Icon12{ 12.0, 12.0 };
-	const FVector2D Icon16{ 16.0, 16.0 };
-	const FVector2D Icon24{ 24.0, 24.0 };
-	const FVector2D Icon6x20{ 6.0, 20.0 };
-	const FVector2D Icon32{ 32.0, 32.0 };
-	const FVector2D Icon64{ 64.0, 64.0 };
-	const FVector2D IconThumb{ 2.0, 20.0 };
-	const FVector2D Icon20{ 20.0 , 20.0 };
-	const FVector2D Icon256{ 256.0, 256.0 };
-	const FVector2D Icon512{ 512.0, 512.0 };
+	const FVector2f Icon6{ 6.f, 6.f };
+	const FVector2f Icon12{ 12.f, 12.f };
+	const FVector2f Icon16{ 16.f, 16.f };
+	const FVector2f Icon24{ 24.f, 24.f };
+	const FVector2f Icon6x20{ 6.f, 20.f };
+	const FVector2f Icon32{ 32.f, 32.f };
+	const FVector2f Icon64{ 64.f, 64.f };
+	const FVector2f IconThumb{ 2.f, 20.f };
+	const FVector2f Icon20{ 20.f , 20.f };
+	const FVector2f Icon256{ 256.f, 256.f };
+	const FVector2f Icon512{ 512.f, 512.f };
 
 	// Colors
 	const FLinearColor SelectionColor = FLinearColor(FColor(2, 117, 247));
@@ -180,7 +180,7 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 		.SetBackgroundBrush(FSlateNoResource()));
 
 	// Skin
-	Set(TEXT("Skin.Accents.Head"), new IMAGE_BRUSH(TEXT("UI/SkinAccentRegions/SkinAccentsHead"), FVector2D{ 221.0, 285.0 }));
+	Set(TEXT("Skin.Accents.Head"), new IMAGE_BRUSH(TEXT("UI/SkinAccentRegions/SkinAccentsHead"), FVector2f{ 221.f, 285.f }));
 
 	Set(TEXT("Skin.Freckles.None"), new IMAGE_BRUSH(TEXT("UI/Freckles/Freckles_000"), Icon512));
 	Set(TEXT("Skin.Freckles.Type1"), new IMAGE_BRUSH(TEXT("UI/Freckles/Freckles_001"), Icon512));
@@ -236,11 +236,11 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("Teeth.Preview"), new IMAGE_BRUSH(TEXT("UI/Teeth/teeth-preview"), Icon512));
 	Set(TEXT("Teeth.EmptyElipse"), new IMAGE_BRUSH(TEXT("UI/Teeth/teeth-preview-elipse"), Icon24));
 	Set(TEXT("Teeth.FullElipse"), new IMAGE_BRUSH(TEXT("UI/Teeth/teeth-preview-circle-pressed"), Icon24));
-	Set(TEXT("Teeth.Arrow"), new IMAGE_BRUSH(TEXT("UI/Teeth/teeth-preview-arrow"), FVector2D(14.f, 6.f)));
+	Set(TEXT("Teeth.Arrow"), new IMAGE_BRUSH(TEXT("UI/Teeth/teeth-preview-arrow"), FVector2f(14.f, 6.f)));
 
 	Set("MetaHumanCharacterEditorTools.Teeth.Slider", FSliderStyle()
-		.SetNormalBarImage(IMAGE_BRUSH(TEXT("UI/Teeth/teeth-slider-back"), FVector2D(30.f, 60.f), FLinearColor::White))
-		.SetHoveredBarImage(IMAGE_BRUSH(TEXT("UI/Teeth/teeth-slider-back"), FVector2D(30.f, 60.f), FLinearColor::White))
+		.SetNormalBarImage(IMAGE_BRUSH(TEXT("UI/Teeth/teeth-slider-back"), FVector2f(30.f, 60.f), FLinearColor::White))
+		.SetHoveredBarImage(IMAGE_BRUSH(TEXT("UI/Teeth/teeth-slider-back"), FVector2f(30.f, 60.f), FLinearColor::White))
 		.SetDisabledBarImage(FSlateNoResource())
 		.SetNormalThumbImage(IMAGE_BRUSH(TEXT("UI/Teeth/teeth-handler-pressed"), Icon20))
 		.SetHoveredThumbImage(IMAGE_BRUSH(TEXT("UI/Teeth/teeth-handler-pressed"), Icon20))
@@ -276,89 +276,89 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 
 	// Blend
 	Set(TEXT("MetaHumanCharacterEditorTools.BlendTool.Circle"), new IMAGE_BRUSH("UI/Common/BlendTool_Circle", Icon512));
-	Set(TEXT("MetaHumanCharacterEditorTools.BlendTool.Human"), new IMAGE_BRUSH_SVG("UI/Common/BlendTool_Human", FVector2D(197.f, 310.f)));
+	Set(TEXT("MetaHumanCharacterEditorTools.BlendTool.Human"), new IMAGE_BRUSH_SVG("UI/Common/BlendTool_Human", FVector2f(197.f, 310.f)));
 	Set(TEXT("MetaHumanCharacterEditorTools.BlendTool.Camera"), new IMAGE_BRUSH_SVG("UI/Common/Camera", Icon24));
 
 	SetSkinAccentRegionStyle(FSkinAccentRegionStyleParams
 	{
 		.Property = TEXT("Skin.Accents.Scalp"),
-		.BrushSize = FVector2D{ 148.0, 40.0 },
+		.BrushSize = FVector2f{ 148.f, 40.f },
 		.Image = TEXT("UI/SkinAccentRegions/Scalp"),
 	});
 
 	SetSkinAccentRegionStyle(FSkinAccentRegionStyleParams
 	{
 		.Property = TEXT("Skin.Accents.Forehead"),
-		.BrushSize = FVector2D{ 190.0, 59.0 },
+		.BrushSize = FVector2f{ 190.f, 59.f },
 		.Image = TEXT("UI/SkinAccentRegions/Forehead"),
 	});
 
 	SetSkinAccentRegionStyle(FSkinAccentRegionStyleParams
 	{
 		.Property = TEXT("Skin.Accents.Nose"),
-		.BrushSize = FVector2D{ 55.0, 78.0 },
+		.BrushSize = FVector2f{ 55.f, 78.f },
 		.Image = TEXT("UI/SkinAccentRegions/Nose"),
 	});
 
 	SetSkinAccentRegionStyle(FSkinAccentRegionStyleParams
 	{
 		.Property = TEXT("Skin.Accents.UnderEyeLeft"),
-		.BrushSize = FVector2D{ 58.0, 42.0 },
+		.BrushSize = FVector2f{ 58.f, 42.f },
 		.Image = TEXT("UI/SkinAccentRegions/UnderEyeLeft"),
 	});
 
 	SetSkinAccentRegionStyle(FSkinAccentRegionStyleParams
 	{
 		.Property = TEXT("Skin.Accents.UnderEyeRight"),
-		.BrushSize = FVector2D{ 58.0, 42.0 },
+		.BrushSize = FVector2f{ 58.f, 42.f },
 		.Image = TEXT("UI/SkinAccentRegions/UnderEyeRight"),
 	});
 
 	SetSkinAccentRegionStyle(FSkinAccentRegionStyleParams
 	{
 		.Property = TEXT("Skin.Accents.EarLeft"),
-		.BrushSize = FVector2D{ 21.0, 70.0 },
+		.BrushSize = FVector2f{ 21.f, 70.f },
 		.Image = TEXT("UI/SkinAccentRegions/EarLeft"),
 	});
 
 	SetSkinAccentRegionStyle(FSkinAccentRegionStyleParams
 	{
 		.Property = TEXT("Skin.Accents.EarRight"),
-		.BrushSize = FVector2D{ 21.0, 70.0 },
+		.BrushSize = FVector2f{ 21.f, 70.f },
 		.Image = TEXT("UI/SkinAccentRegions/EarRight"),
 	});
 
 	SetSkinAccentRegionStyle(FSkinAccentRegionStyleParams
 	{
 		.Property = TEXT("Skin.Accents.CheekLeft"),
-		.BrushSize = FVector2D{ 58.0, 90.0 },
+		.BrushSize = FVector2f{ 58.f, 90.f },
 		.Image = TEXT("UI/SkinAccentRegions/CheekLeft"),
 	});
 
 	SetSkinAccentRegionStyle(FSkinAccentRegionStyleParams
 	{
 		.Property = TEXT("Skin.Accents.CheekRight"),
-		.BrushSize = FVector2D{ 58.0, 90.0 },
+		.BrushSize = FVector2f{ 58.f, 90.f },
 		.Image = TEXT("UI/SkinAccentRegions/CheekRight"),
 	});
 
 	SetSkinAccentRegionStyle(FSkinAccentRegionStyleParams
 	{
 		.Property = TEXT("Skin.Accents.Lips"),
-		.BrushSize = FVector2D{ 88.0, 46.0 },
+		.BrushSize = FVector2f{ 88.f, 46.f },
 		.Image = TEXT("UI/SkinAccentRegions/Lips"),
 	});
 
 	SetSkinAccentRegionStyle(FSkinAccentRegionStyleParams
 	{
 		.Property = TEXT("Skin.Accents.Chin"),
-		.BrushSize = FVector2D{ 85.0, 33.0 },
+		.BrushSize = FVector2f{ 85.f, 33.f },
 		.Image = TEXT("UI/SkinAccentRegions/Chin"),
 	});
 
 	// Register the thumbnails used in the legacy body selection UI
 	// LegacyBody_xyz: x=height, y=BMI, z=gender
-	const FVector2D Thumb128x128(128.0f, 128.0f);
+	const FVector2f Thumb128x128(128.0f, 128.0f);
 
 	Set("Legacy.Body.f_med_nrw", new IMAGE_BRUSH("UI/Icons/f_med_nrw", Thumb128x128));
 	Set("Legacy.Body.f_med_ovw", new IMAGE_BRUSH("UI/Icons/f_med_ovw", Thumb128x128));
@@ -380,7 +380,7 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set("Legacy.Body.m_tal_unw", new IMAGE_BRUSH("UI/Icons/m_tal_unw", Thumb128x128));
 	
 	// Creating a Thumb for Animation Scrub bar
-	const FVector2D ThumbImageSize = FVector2D(22.0f, 22.0f);
+	const FVector2f ThumbImageSize = FVector2f(22.0f, 22.0f);
 	const FSlateColor ThumbColor = FStyleColors::White;
 	const FSlateBrush* ThumbImage = GetBrush("Viewport.AnimationBar.SliderThumb");
 

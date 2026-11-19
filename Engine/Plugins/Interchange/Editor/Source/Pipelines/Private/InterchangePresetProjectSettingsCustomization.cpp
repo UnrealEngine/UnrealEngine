@@ -858,7 +858,7 @@ FOptionalSize SInterchangePresetList::GetListMaxHeight() const
 	}
 
 	const FGeometry& ListGeometry = ListContainer->GetTickSpaceGeometry();
-	const FVector2D LocalSize = ListGeometry.GetLocalSize();
+	const FVector2f LocalSize = ListGeometry.GetLocalSize();
 	if (LocalSize.X <= 0.f)
 	{
 		return FOptionalSize(FallbackHeight);

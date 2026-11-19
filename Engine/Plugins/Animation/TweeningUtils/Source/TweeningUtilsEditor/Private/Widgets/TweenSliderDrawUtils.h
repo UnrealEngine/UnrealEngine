@@ -123,7 +123,7 @@ void GetPointHitTestGeometry(
 /** Computes the points that have been passed by the slider while dragging. */
 void GetPassedPointStates(const TArray<float>& InNormalizedPositions, float InSliderPosition, TBitArray<>& OutPassedPoints);
 /** Computes the hover state. */
-FTweenSliderHoverState GetHoverState(const FVector2D& InMouseScreenSpace, const FGeometry& InButtonArea, const TArray<FGeometry>& InPoints);
+FTweenSliderHoverState GetHoverState(const FVector2f& InMouseScreenSpace, const FGeometry& InButtonArea, const TArray<FGeometry>& InPoints);
 	
 /**
  * Draws a tween slider.

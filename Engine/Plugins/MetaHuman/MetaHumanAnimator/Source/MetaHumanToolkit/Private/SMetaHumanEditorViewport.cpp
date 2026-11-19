@@ -81,8 +81,8 @@ void SMetaHumanEditorViewport::Tick(const FGeometry& InAllottedGeometry, const d
 			bool UpdateGeometry = ViewportWidgetGeometry.GetLocalSize() != CurrentViewportGeometry.GetLocalSize();
 			CurrentViewportGeometry = ViewportWidgetGeometry;
 
-			const FVector2D& ViewportSize = ViewportWidgetGeometry.GetLocalSize();
-			if (UpdateGeometry && ViewportSize != FVector2D::ZeroVector)
+			const FVector2f ViewportSize = ViewportWidgetGeometry.GetLocalSize();
+			if (UpdateGeometry && ViewportSize != FVector2f::ZeroVector)
 			{
 				// OnViewportSizeChangedDelegate.ExecuteIfBound(FIntPoint(ViewportSize.X, ViewportSize.Y));
 				GetTrackerImageViewer()->ResetView();

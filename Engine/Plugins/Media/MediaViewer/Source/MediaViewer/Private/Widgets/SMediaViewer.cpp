@@ -104,7 +104,7 @@ const FSlateColorBrush SMediaViewer::BackgroundColorBrush(FLinearColor::Black);
 
 SMediaViewer::SMediaViewer()
 	: CommandList(MakeShared<FUICommandList>())
-	, BackgroundTextureBrush(static_cast<UObject*>(nullptr), FVector2D(1), FLinearColor::White, ESlateBrushTileType::NoTile)
+	, BackgroundTextureBrush(static_cast<UObject*>(nullptr), FVector2f(1.f), FLinearColor::White, ESlateBrushTileType::NoTile)
 	, ViewerSize(FVector2D::ZeroVector)
 	, ViewerPosition(FVector2D::ZeroVector)
 	, bInvalidated(true)
@@ -405,8 +405,8 @@ void SMediaViewer::Tick(const FGeometry& AllottedGeometry, const double InCurren
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
-	const FVector2D ScreenSpacePosition = FSlateApplication::Get().GetCursorPos();
-	const FVector2D LocalPosition = AllottedGeometry.AbsoluteToLocal(ScreenSpacePosition);
+	const FVector2f ScreenSpacePosition = FSlateApplication::Get().GetCursorPos();
+	const FVector2D LocalPosition = FVector2D(AllottedGeometry.AbsoluteToLocal(ScreenSpacePosition));
 
 	bool bNewLocation = (CursorLocalPosition - LocalPosition).IsNearlyZero() == false;
 
@@ -452,8 +452,8 @@ void SMediaViewer::Tick(const FGeometry& AllottedGeometry, const double InCurren
 int32 SMediaViewer::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InMyCullingRect,
 	FSlateWindowElementList& InOutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const
 {
-	const FSlateLayoutTransform ViewerTransform = FSlateLayoutTransform(ViewerPosition);
-	const FPaintGeometry ViewerPaintGeometry = InAllottedGeometry.ToPaintGeometry(ViewerSize, ViewerTransform);
+	const FSlateLayoutTransform ViewerTransform = FSlateLayoutTransform(FVector2f(ViewerPosition));
+	const FPaintGeometry ViewerPaintGeometry = InAllottedGeometry.ToPaintGeometry(FVector2f(ViewerSize), ViewerTransform);
 
 	FSlateDrawElement::MakeBox(
 		InOutDrawElements,
@@ -472,7 +472,7 @@ int32 SMediaViewer::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllotte
 		BackgroundTextureBrush.ImageSize.X = BackgroundTexture->GetSurfaceWidth();
 		BackgroundTextureBrush.ImageSize.Y = BackgroundTexture->GetSurfaceHeight();
 
-		const FVector2D ImageSize = BackgroundTextureBrush.ImageSize * MediaViewerSettings.Scale;
+		const FVector2D ImageSize = FVector2D(BackgroundTextureBrush.ImageSize * MediaViewerSettings.Scale);
 
 		TArray<FSlateVertex> Verts;
 		Verts.Reserve(4);
@@ -597,8 +597,8 @@ int32 SMediaViewer::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllotte
 	{
 		// InAllowedGeometry.GetAbsolutePosition() is relative to the parent.
 		// GetTickSpaceGeometry().GetAbsolutePosition() is in desktop space.
-		ViewerPosition = (ContentSlot->GetWidget()->GetTickSpaceGeometry().GetAbsolutePosition() - GetTickSpaceGeometry().GetAbsolutePosition()) / InAllottedGeometry.Scale;
-		ViewerSize = ContentSlot->GetWidget()->GetTickSpaceGeometry().GetAbsoluteSize() / InAllottedGeometry.Scale;
+		ViewerPosition = FVector2D((ContentSlot->GetWidget()->GetTickSpaceGeometry().GetAbsolutePosition() - GetTickSpaceGeometry().GetAbsolutePosition()) / InAllottedGeometry.Scale);
+		ViewerSize = FVector2D(ContentSlot->GetWidget()->GetTickSpaceGeometry().GetAbsoluteSize() / InAllottedGeometry.Scale);
 	}
 
 	return NewLayerId;

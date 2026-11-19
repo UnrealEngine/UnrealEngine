@@ -41,7 +41,7 @@ int32 SNiagaraStackIndent::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId,
-				AllottedGeometry.ToPaintGeometry(FVector2D(SingleIndentWidth, AllottedGeometry.GetLocalSize().Y), FSlateLayoutTransform(FVector2D((SingleIndentWidth * i) + PaintOffsetX, 0))),
+				AllottedGeometry.ToPaintGeometry(FVector2f(SingleIndentWidth, AllottedGeometry.GetLocalSize().Y), FSlateLayoutTransform(FVector2f((SingleIndentWidth * i) + PaintOffsetX, 0))),
 				BackgroundBrush,
 				ESlateDrawEffect::None,
 				BackgroundColor.GetColor(InWidgetStyle));
@@ -49,7 +49,7 @@ int32 SNiagaraStackIndent::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId + 1,
-				AllottedGeometry.ToPaintGeometry(FVector2D(SingleIndentWidth, AllottedGeometry.GetLocalSize().Y), FSlateLayoutTransform(FVector2D((SingleIndentWidth * i) + PaintOffsetX, 0))),
+				AllottedGeometry.ToPaintGeometry(FVector2f(SingleIndentWidth, AllottedGeometry.GetLocalSize().Y), FSlateLayoutTransform(FVector2f((SingleIndentWidth * i) + PaintOffsetX, 0))),
 				DropShadowBrush);
 		}
 	}
@@ -58,7 +58,7 @@ int32 SNiagaraStackIndent::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2D(SingleIndentWidth, AllottedGeometry.GetLocalSize().Y), FSlateLayoutTransform(FVector2D((SingleIndentWidth * (IndentLevel - 1)), 0))),
+			AllottedGeometry.ToPaintGeometry(FVector2f(SingleIndentWidth, AllottedGeometry.GetLocalSize().Y), FSlateLayoutTransform(FVector2f((SingleIndentWidth * (IndentLevel - 1)), 0))),
 			DropShadowBrush);
 	}
 	return LayerId + 1;

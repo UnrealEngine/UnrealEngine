@@ -83,7 +83,7 @@ public:
 	//~ End SWidget
 
 protected:
-	void MakeCurveData(const FGeometry& InGeometry, TArray<FVector2D>& OutCurvePoints, TArray<FLinearColor>& OutCurveColors) const;
+	void MakeCurveData(const FGeometry& InGeometry, TArray<FVector2f>& OutCurvePoints, TArray<FLinearColor>& OutCurveColors) const;
 
 	float WeightedEvalForTwoKeys(const FEaseCurveTangents& InTangents, const float InTime) const;
 

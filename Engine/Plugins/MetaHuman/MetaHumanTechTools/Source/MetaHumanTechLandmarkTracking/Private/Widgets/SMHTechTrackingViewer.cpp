@@ -15,7 +15,7 @@ void SMHTechTrackingViewer::Construct(const FArguments& InArgs)
 void SMHTechTrackingViewer::Tick(const FGeometry& AllottedGeometry, const double CurrentTime, const float DeltaTime)
 {
 	SMHTechContourViewer::Tick(AllottedGeometry, CurrentTime, DeltaTime);
-	const FVector2D Size = AllottedGeometry.GetLocalSize();
+	const FVector2D Size(AllottedGeometry.GetLocalSize());
 	if (Size.X > 0 && Size.Y > 0 && (!TrackerImageRect.bIsValid || TrackerImageRect.GetSize() != Size))
 	{
 		// TrackerImageSize is in capture pixels; this rectangle must be in the viewer's local space.

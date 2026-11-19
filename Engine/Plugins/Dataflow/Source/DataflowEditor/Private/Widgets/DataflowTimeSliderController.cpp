@@ -22,7 +22,7 @@ struct FDataflowTimeSliderController::FScrubRangeToScreen
 	double ViewStart;
 	float  PixelsPerInput;
 
-	FScrubRangeToScreen(const TRange<double>& InViewInput, const FVector2D& InWidgetSize)
+	FScrubRangeToScreen(const TRange<double>& InViewInput, const FVector2f& InWidgetSize)
 	{
 		const double ViewInputRange = InViewInput.Size<double>();
 
@@ -163,14 +163,14 @@ int32 FDataflowTimeSliderController::OnPaintTimeSlider(bool bMirrorLabels, const
 			FSlateFontInfo SmallLayoutFont = FCoreStyle::GetDefaultFontStyle("Regular", 10);
 
 			const TSharedRef< FSlateFontMeasure > FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-			const FVector2D TextSize = FontMeasureService->Measure(FrameString, SmallLayoutFont);
+			const FVector2f TextSize = FontMeasureService->Measure(FrameString, SmallLayoutFont);
 
 			// Flip the text position if getting near the end of the view range
 			constexpr float TextOffsetPx = 2.f;
 			const bool  bDrawLeft = (static_cast<float>(AllottedGeometry.Size.X) - HandleEnd) < (TextSize.X + 14.f) - TextOffsetPx;
 			const float TextPosition = bDrawLeft ? HandleStart - static_cast<float>(TextSize.X) - TextOffsetPx : HandleEnd + TextOffsetPx;
 
-			FVector2D TextOffset(TextPosition, Args.bMirrorLabels ? TextSize.Y - 6.f : Args.AllottedGeometry.Size.Y - (Args.MajorTickHeight + TextSize.Y));
+			FVector2f TextOffset(TextPosition, Args.bMirrorLabels ? TextSize.Y - 6.f : Args.AllottedGeometry.Size.Y - (Args.MajorTickHeight + TextSize.Y));
 
 			FSlateDrawElement::MakeText(
 				OutDrawElements,
@@ -232,11 +232,11 @@ int32 FDataflowTimeSliderController::OnPaintViewArea(const FGeometry& AllottedGe
 		// Draw a line for the scrub position
 		const float LinePos = RangeToScreen.InputToLocalX(TimeSliderArgs.ScrubPosition.Get().AsDecimal() / GetTickResolution().AsDecimal());
 
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		{
 			LinePoints.AddUninitialized(2);
-			LinePoints[0] = FVector2D(0.0f, 0.0f);
-			LinePoints[1] = FVector2D(0.0f, FMath::FloorToFloat(AllottedGeometry.Size.Y));
+			LinePoints[0] = FVector2f(0.0f, 0.0f);
+			LinePoints[1] = FVector2f(0.0f, FMath::FloorToFloat(AllottedGeometry.Size.Y));
 		}
 
 		FSlateDrawElement::MakeLines(
@@ -373,8 +373,8 @@ FReply FDataflowTimeSliderController::OnMouseMove(SWidget& WidgetOwner, const FG
 			const double LocalViewRangeMax = LocalViewRange.GetUpperBoundValue();
 
 			const FScrubRangeToScreen ScaleInfo(LocalViewRange, MyGeometry.Size);
-			const FVector2D ScreenDelta = MouseEvent.GetCursorDelta();
-			FVector2D InputDelta;
+			const FVector2f ScreenDelta = MouseEvent.GetCursorDelta();
+			FVector2f InputDelta;
 			InputDelta.X = ScreenDelta.X / ScaleInfo.PixelsPerInput;
 
 			double NewViewOutputMin = LocalViewRangeMin - InputDelta.X;
@@ -662,7 +662,7 @@ void FDataflowTimeSliderController::PanByDelta(float InDelta)
 	SetViewRange(NewViewOutputMin, NewViewOutputMax, EViewRangeInterpolation::Animated);
 }
 
-FFrameTime FDataflowTimeSliderController::GetFrameTimeFromMouse(const FGeometry& Geometry, FVector2D ScreenSpacePosition) const
+FFrameTime FDataflowTimeSliderController::GetFrameTimeFromMouse(const FGeometry& Geometry, FVector2f ScreenSpacePosition) const
 {
 	FScrubRangeToScreen ScrubRangeToScreen(TimeSliderArgs.ViewRange.Get(), Geometry.Size);
 	return ComputeFrameTimeFromMouse(Geometry, ScreenSpacePosition, ScrubRangeToScreen);
@@ -718,7 +718,7 @@ void FDataflowTimeSliderController::DrawTicks(FSlateWindowElementList& OutDrawEl
 		MinorDivisions = 0;
 	}
 
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	LinePoints.SetNumUninitialized(2);
 
 	const bool bAntiAliasLines = false;
@@ -730,8 +730,8 @@ void FDataflowTimeSliderController::DrawTicks(FSlateWindowElementList& OutDrawEl
 	{
 		float MajorLinePx = RangeToScreen.InputToLocalX(CurrentMajorLine);
 
-		LinePoints[0] = FVector2D(MajorLinePx, InArgs.TickOffset);
-		LinePoints[1] = FVector2D(MajorLinePx, InArgs.TickOffset + InArgs.MajorTickHeight);
+		LinePoints[0] = FVector2f(MajorLinePx, InArgs.TickOffset);
+		LinePoints[1] = FVector2f(MajorLinePx, InArgs.TickOffset + InArgs.MajorTickHeight);
 
 		// Draw each tick mark
 		FSlateDrawElement::MakeLines(
@@ -749,7 +749,7 @@ void FDataflowTimeSliderController::DrawTicks(FSlateWindowElementList& OutDrawEl
 			FString FrameString = TimeSliderArgs.NumericTypeInterface->ToString((CurrentMajorLine * FrameResolution).RoundToFrame().Value);
 
 			// Space the text between the tick mark but slightly above
-			FVector2D TextOffset(MajorLinePx + 5.f, InArgs.bMirrorLabels ? 3.f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - (InArgs.MajorTickHeight + 3.f)));
+			FVector2f TextOffset(MajorLinePx + 5.f, InArgs.bMirrorLabels ? 3.f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - (InArgs.MajorTickHeight + 3.f)));
 			FSlateDrawElement::MakeText(
 				OutDrawElements,
 				InArgs.StartLayer + 1,
@@ -767,8 +767,8 @@ void FDataflowTimeSliderController::DrawTicks(FSlateWindowElementList& OutDrawEl
 			const float MinorTickHeight = ((MinorDivisions % 2 == 0) && (Step % (MinorDivisions / 2)) == 0) ? 6.0f : 2.0f;
 			const float MinorLinePx = RangeToScreen.InputToLocalX(CurrentMajorLine + Step * MajorGridStep / MinorDivisions);
 
-			LinePoints[0] = FVector2D(MinorLinePx, InArgs.bMirrorLabels ? 0.0f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - MinorTickHeight));
-			LinePoints[1] = FVector2D(MinorLinePx, LinePoints[0].Y + MinorTickHeight);
+			LinePoints[0] = FVector2f(MinorLinePx, InArgs.bMirrorLabels ? 0.0f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - MinorTickHeight));
+			LinePoints[1] = FVector2f(MinorLinePx, LinePoints[0].Y + MinorTickHeight);
 
 			// Draw each sub mark
 			FSlateDrawElement::MakeLines(
@@ -799,7 +799,7 @@ int32 FDataflowTimeSliderController::DrawSelectionRange(const FGeometry& Allotte
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId + 1,
-				AllottedGeometry.ToPaintGeometry(FVector2f(SelectionRangeR - SelectionRangeL, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2D(SelectionRangeL, 0.f))),
+				AllottedGeometry.ToPaintGeometry(FVector2f(SelectionRangeR - SelectionRangeL, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2f(SelectionRangeL, 0.f))),
 				FAppStyle::GetBrush("WhiteBrush"),
 				ESlateDrawEffect::None,
 				DrawColor.CopyWithNewOpacity(Args.SolidFillOpacity)
@@ -809,7 +809,7 @@ int32 FDataflowTimeSliderController::DrawSelectionRange(const FGeometry& Allotte
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			LayerId + 1,
-			AllottedGeometry.ToPaintGeometry(FVector2f(Args.BrushWidth, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2D(SelectionRangeL, 0.f))),
+			AllottedGeometry.ToPaintGeometry(FVector2f(Args.BrushWidth, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2f(SelectionRangeL, 0.f))),
 			Args.StartBrush,
 			ESlateDrawEffect::None,
 			DrawColor
@@ -818,7 +818,7 @@ int32 FDataflowTimeSliderController::DrawSelectionRange(const FGeometry& Allotte
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			LayerId + 1,
-			AllottedGeometry.ToPaintGeometry(FVector2f(Args.BrushWidth, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2D(SelectionRangeR - Args.BrushWidth, 0.f))),
+			AllottedGeometry.ToPaintGeometry(FVector2f(Args.BrushWidth, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2f(SelectionRangeR - Args.BrushWidth, 0.f))),
 			Args.EndBrush,
 			ESlateDrawEffect::None,
 			DrawColor
@@ -845,7 +845,7 @@ int32 FDataflowTimeSliderController::DrawPlaybackRange(const FGeometry& Allotted
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		LayerId + 1,
-		AllottedGeometry.ToPaintGeometry(FVector2f(Args.BrushWidth, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2D(PlaybackRangeL, 0.f))),
+		AllottedGeometry.ToPaintGeometry(FVector2f(Args.BrushWidth, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2f(PlaybackRangeL, 0.f))),
 		Args.StartBrush,
 		ESlateDrawEffect::None,
 		FColor(32, 128, 32, OpacityBlend)	// 120, 75, 50 (HSV)
@@ -854,7 +854,7 @@ int32 FDataflowTimeSliderController::DrawPlaybackRange(const FGeometry& Allotted
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		LayerId + 1,
-		AllottedGeometry.ToPaintGeometry(FVector2f(Args.BrushWidth, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2D(PlaybackRangeR - Args.BrushWidth, 0.f))),
+		AllottedGeometry.ToPaintGeometry(FVector2f(Args.BrushWidth, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2f(PlaybackRangeR - Args.BrushWidth, 0.f))),
 		Args.EndBrush,
 		ESlateDrawEffect::None,
 		FColor(128, 32, 32, OpacityBlend)	// 0, 75, 50 (HSV)
@@ -864,7 +864,7 @@ int32 FDataflowTimeSliderController::DrawPlaybackRange(const FGeometry& Allotted
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		LayerId + 1,
-		AllottedGeometry.ToPaintGeometry(FVector2f(PlaybackRangeL, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2D(0.f, 0.f))),
+		AllottedGeometry.ToPaintGeometry(FVector2f(PlaybackRangeL, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2f(0.f, 0.f))),
 		FAppStyle::GetBrush("WhiteBrush"),
 		ESlateDrawEffect::None,
 		FLinearColor::Black.CopyWithNewOpacity(0.3f * OpacityBlend / 255.f)
@@ -873,7 +873,7 @@ int32 FDataflowTimeSliderController::DrawPlaybackRange(const FGeometry& Allotted
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		LayerId + 1,
-		AllottedGeometry.ToPaintGeometry(FVector2f(AllottedGeometry.Size.X - PlaybackRangeR, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2D(PlaybackRangeR, 0.f))),
+		AllottedGeometry.ToPaintGeometry(FVector2f(AllottedGeometry.Size.X - PlaybackRangeR, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2f(PlaybackRangeR, 0.f))),
 		FAppStyle::GetBrush("WhiteBrush"),
 		ESlateDrawEffect::None,
 		FLinearColor::Black.CopyWithNewOpacity(0.3f * OpacityBlend / 255.f)
@@ -960,9 +960,9 @@ void FDataflowTimeSliderController::SetSelectionRangeEnd(FFrameNumber NewEnd)
 	}
 }
 
-FFrameTime FDataflowTimeSliderController::ComputeFrameTimeFromMouse(const FGeometry& Geometry, FVector2D ScreenSpacePosition, FScrubRangeToScreen RangeToScreen, bool CheckSnapping) const
+FFrameTime FDataflowTimeSliderController::ComputeFrameTimeFromMouse(const FGeometry& Geometry, FVector2f ScreenSpacePosition, FScrubRangeToScreen RangeToScreen, bool CheckSnapping) const
 {
-	const FVector2D CursorPos = Geometry.AbsoluteToLocal(ScreenSpacePosition);
+	const FVector2f CursorPos = Geometry.AbsoluteToLocal(ScreenSpacePosition);
 	const double    MouseValue = RangeToScreen.LocalXToInput(static_cast<float>(CursorPos.X));
 
 	return MouseValue * GetTickResolution();

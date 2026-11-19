@@ -319,7 +319,7 @@ void SShaderAuditWidget::ShowDiffPicker()
 
 	PickerWindow = SNew(SWindow)
 		.Title(LOCTEXT("DiffPickerTitle", "Diff Sessions"))
-		.ClientSize(FVector2D(700, 160))
+		.ClientSize(FVector2f(700.f, 160.f))
 		.IsTopmostWindow(true)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)

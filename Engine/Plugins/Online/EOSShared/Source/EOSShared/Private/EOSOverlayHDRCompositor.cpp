@@ -79,7 +79,7 @@ namespace
 		void* OSWindow = nullptr;
 		if (const TSharedPtr<SWindow> ActiveWindow = FSlateApplication::Get().GetActiveTopLevelWindow())
 		{
-			WindowTopLeft = ActiveWindow->GetPositionInScreen();
+			WindowTopLeft = FVector2D(ActiveWindow->GetPositionInScreen());
 			WindowBottomRight = WindowTopLeft + FVector2D(ActiveWindow->GetSizeInScreen());
 
 			const TSharedPtr<FGenericWindow> NativeWindow = ActiveWindow->GetNativeWindow();

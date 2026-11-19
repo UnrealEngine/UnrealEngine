@@ -9,75 +9,75 @@
 namespace UE::TweeningUtilsEditor
 {
 	
-static FVector2D ComputeButtonSize(const FTweenWidgetArgs& InWidgetArgs)
+static FVector2f ComputeButtonSize(const FTweenWidgetArgs& InWidgetArgs)
 {
 	const FSlateBrush* SliderIconBrush = InWidgetArgs.SliderIconAttr.Get();
-	const FVector2D IconSize = SliderIconBrush ? SliderIconBrush->ImageSize : FVector2D::ZeroVector;
+	const FVector2f IconSize = SliderIconBrush ? FVector2f(SliderIconBrush->ImageSize) : FVector2f::ZeroVector;
 	return IconSize + InWidgetArgs.Style->IconPadding.GetDesiredSize();
 }
 
-static FVector2D ComputeBarOffset(const FTweenWidgetArgs& InWidgetArgs)
+static FVector2f ComputeBarOffset(const FTweenWidgetArgs& InWidgetArgs)
 {
 	// The entire bar is shifted because we need enough space at position 0 to fit the bar
-	const FVector2D HalfButtonOffset { ComputeButtonSize(InWidgetArgs).X / 2.0, 0.0 };
+	const FVector2f HalfButtonOffset { ComputeButtonSize(InWidgetArgs).X / 2.f, 0.f };
 	return HalfButtonOffset;
 }
 
-static FVector2D GetBarDimensions(const FGeometry& AllottedGeometry, const FTweenWidgetArgs& InWidgetArgs)
+static FVector2f GetBarDimensions(const FGeometry& AllottedGeometry, const FTweenWidgetArgs& InWidgetArgs)
 {
-	const FVector2D& Dimensions = InWidgetArgs.Style->BarDimensions;
-	
+	const FVector2f Dimensions(InWidgetArgs.Style->BarDimensions);
+
 	// This handles widgets slots set to Auto and Filled. At least take the amount of space defined by the style.
 	// If there is more horizontal space available, fill that space out.
 	// Do not fill vertically because it looks broken: use the style value.
-	const FVector2D BarSize = FVector2D{ FMath::Max(Dimensions.X, AllottedGeometry.GetLocalSize().X), Dimensions.Y };
-	
+	const FVector2f BarSize = FVector2f{ FMath::Max(Dimensions.X, AllottedGeometry.GetLocalSize().X), Dimensions.Y };
+
 	return BarSize
 		// Account for the offset (left) and inset (right); there needs to be enough space to fully drag the button to the left and right.
-		- 2 * ComputeBarOffset(InWidgetArgs);
+		- 2.f * ComputeBarOffset(InWidgetArgs);
 }
-	
+
 void GetBarGeometry(const FGeometry& AllottedGeometry, const FTweenWidgetArgs& InWidgetArgs, FGeometry& OutBarArea)
 {
-	const FVector2D BarSize = GetBarDimensions(AllottedGeometry, InWidgetArgs);
+	const FVector2f BarSize = GetBarDimensions(AllottedGeometry, InWidgetArgs);
 	OutBarArea = AllottedGeometry.MakeChild(
-		BarSize, FSlateLayoutTransform(ComputeBarOffset(InWidgetArgs) + FVector2D{ 0.f, AllottedGeometry.Size.Y / 2.f - BarSize.Y / 2.f })
+		BarSize, FSlateLayoutTransform(ComputeBarOffset(InWidgetArgs) + FVector2f{ 0.f, AllottedGeometry.Size.Y / 2.f - BarSize.Y / 2.f })
 		);
 }
-	
+
 static FGeometry MakeGeometryOnBar(
-	float InNormalizedBarPos, const FTweenWidgetArgs& InWidgetArgs, const FVector2D& InSize, const FGeometry& InAllottedGeometry
+	float InNormalizedBarPos, const FTweenWidgetArgs& InWidgetArgs, const FVector2f& InSize, const FGeometry& InAllottedGeometry
 	)
 {
-	const FVector2D Dimensions = GetBarDimensions(InAllottedGeometry, InWidgetArgs);
+	const FVector2f Dimensions = GetBarDimensions(InAllottedGeometry, InWidgetArgs);
 	const float HorizontalOffset = Dimensions.X * InNormalizedBarPos - (InSize.X / 2.f);
 	return InAllottedGeometry.MakeChild(
 		InSize,
 			FSlateLayoutTransform(ComputeBarOffset(InWidgetArgs)
 			// InAllottedGeometry.Size.Y / 2.f = vertical center of bar,
 			// InSize.Y / 2.f = offset it needs to have from center of bar
-			+ FVector2D{ HorizontalOffset, InAllottedGeometry.Size.Y / 2.f - InSize.Y / 2.f }
+			+ FVector2f{ HorizontalOffset, InAllottedGeometry.Size.Y / 2.f - InSize.Y / 2.f }
 		)
 	);
 }
 	
 void GetDragValueIndicationGeometry(const FGeometry& InAllottedGeometry, const FTweenWidgetArgs& InWidgetArgs, float InSliderPosition, FGeometry& OutDragValueIndication)
 {
-	const FVector2D Dimensions = GetBarDimensions(InAllottedGeometry, InWidgetArgs);
-	
+	const FVector2f Dimensions = GetBarDimensions(InAllottedGeometry, InWidgetArgs);
+
 	const float RelativeWidth = InSliderPosition - 0.5f;
 	const float AbsoluteWidth = FMath::Abs(RelativeWidth) * Dimensions.X;
 	const bool bHasDraggedLeft = InSliderPosition < 0.5f; 
 	const float StartPos = bHasDraggedLeft ? InSliderPosition : 0.5f;
 
 	const float HorizontalOffset = Dimensions.X * StartPos;
-	const FVector2D Size { AbsoluteWidth , Dimensions.Y };
+	const FVector2f Size { AbsoluteWidth , Dimensions.Y };
 	OutDragValueIndication = InAllottedGeometry.MakeChild(
 		Size,
 		FSlateLayoutTransform(ComputeBarOffset(InWidgetArgs)
 			// InAllottedGeometry.Size.Y / 2.f = vertical center of bar,
 			// InSize.Y / 2.f = offset it needs to have from center of bar
-			+ FVector2D(HorizontalOffset, InAllottedGeometry.Size.Y / 2.f - Size.Y / 2.f)
+			+ FVector2f(HorizontalOffset, InAllottedGeometry.Size.Y / 2.f - Size.Y / 2.f)
 		)
 	);
 }
@@ -91,7 +91,7 @@ void GetSliderButtonGeometry(
 	const FSlateBrush* SliderIconBrush = InWidgetArgs.SliderIconAttr.Get();
 	OutIconArea = SliderIconBrush
 		? MakeGeometryOnBar(InNormalizedPosition, InWidgetArgs, SliderIconBrush->ImageSize, InAllottedGeometry)
-		: InAllottedGeometry.MakeChild(FVector2D::ZeroVector, FSlateLayoutTransform(FVector2D::ZeroVector));
+		: InAllottedGeometry.MakeChild(FVector2f::ZeroVector, FSlateLayoutTransform(FVector2f::ZeroVector));
 }
 	
 template<typename TCallback> requires std::is_invocable_v<TCallback, float/*Position*/, EPointType>
@@ -147,14 +147,14 @@ enum class EHoverState
 	Hovered,
 	Pressed
 };
-static FVector2D GetPointSize(EHoverState HoverState, const FTweenPointStyle& Style)
+static FVector2f GetPointSize(EHoverState HoverState, const FTweenPointStyle& Style)
 {
 	switch (HoverState)
 	{
-	case EHoverState::Normal: return Style.Normal.ImageSize;
-	case EHoverState::Hovered: return Style.Hovered.ImageSize;
-	case EHoverState::Pressed: return Style.Pressed.ImageSize;
-	default: checkNoEntry(); return FVector2d::ZeroVector;
+	case EHoverState::Normal: return FVector2f(Style.Normal.ImageSize);
+	case EHoverState::Hovered: return FVector2f(Style.Hovered.ImageSize);
+	case EHoverState::Pressed: return FVector2f(Style.Pressed.ImageSize);
+	default: checkNoEntry(); return FVector2f::ZeroVector;
 	}
 }
 	
@@ -178,7 +178,7 @@ void GetDrawnPointGeometry(
 				? bIsMouseButtonDown ? EHoverState::Hovered : EHoverState::Pressed
 				: EHoverState::Normal;
 
-			const FVector2D Size = GetPointSize(PointHoverState, *GetPointStyleFromPointType(*InWidgetArgs.Style, PointType));
+			const FVector2f Size = GetPointSize(PointHoverState, *GetPointStyleFromPointType(*InWidgetArgs.Style, PointType));
 			const FGeometry Geometry = MakeGeometryOnBar(
 				InPosition, InWidgetArgs, Size, InAllottedGeometry
 				);
@@ -199,7 +199,7 @@ void GetPointHitTestGeometry(
 	EnumeratePoints(InWidgetArgs,
 		[&InAllottedGeometry, &InWidgetArgs, &OutPoints, &OutPointSliderValues](float InPosition, EPointType PointType)
 		{
-			const FVector2D& HitTestSize = GetPointStyleFromPointType(*InWidgetArgs.Style, PointType)->HitTestSize;
+			const FVector2f HitTestSize(GetPointStyleFromPointType(*InWidgetArgs.Style, PointType)->HitTestSize);
 			const FGeometry Geometry = MakeGeometryOnBar(
 				InPosition, InWidgetArgs, HitTestSize, InAllottedGeometry
 				);
@@ -216,7 +216,7 @@ void GetPointHitTestGeometry(const FGeometry& InAllottedGeometry, const FTweenWi
 	EnumeratePoints(InWidgetArgs,
 		[&InAllottedGeometry, &InWidgetArgs, &OutPoints](float InPosition, EPointType PointType)
 		{
-			const FVector2D& HitTestSize = GetPointStyleFromPointType(*InWidgetArgs.Style, PointType)->HitTestSize;
+			const FVector2f HitTestSize(GetPointStyleFromPointType(*InWidgetArgs.Style, PointType)->HitTestSize);
 			const FGeometry Geometry = MakeGeometryOnBar(
 				InPosition, InWidgetArgs, HitTestSize, InAllottedGeometry
 				);
@@ -239,7 +239,7 @@ void GetPassedPointStates(const TArray<float>& InNormalizedPositions, float InSl
 	}
 }
 	
-FTweenSliderHoverState GetHoverState(const FVector2D& InMouseScreenSpace, const FGeometry& InButtonArea, const TArray<FGeometry>& InPoints)
+FTweenSliderHoverState GetHoverState(const FVector2f& InMouseScreenSpace, const FGeometry& InButtonArea, const TArray<FGeometry>& InPoints)
 {
 	FTweenSliderHoverState Result;
 

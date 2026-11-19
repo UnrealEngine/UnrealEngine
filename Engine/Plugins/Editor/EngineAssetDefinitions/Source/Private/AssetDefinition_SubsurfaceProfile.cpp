@@ -85,7 +85,7 @@ struct FSubsurfaceProfileTexturePreviewContext
 		}
 
 		Brush.SetResourceObject(Texture);
-		Brush.ImageSize = FVector2D(Width, Height);
+		Brush.ImageSize = FVector2f(Width, Height);
 		Brush.DrawAs = ESlateBrushDrawType::Image;
 		Brush.Tiling = ESlateBrushTileType::NoTile;
 

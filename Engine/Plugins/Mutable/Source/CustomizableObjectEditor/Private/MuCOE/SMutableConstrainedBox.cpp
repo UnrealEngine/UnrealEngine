@@ -25,7 +25,7 @@ FVector2D SMutableConstrainedBox::ComputeDesiredSize(float LayoutScaleMultiplier
 	}
 	else
 	{
-		FVector2D ChildSize = ChildSlot.GetWidget()->GetDesiredSize();
+		FVector2f ChildSize = ChildSlot.GetWidget()->GetDesiredSize();
 
 		float XVal = FMath::Max(MinWidthVal, ChildSize.X);
 		if (MaxWidthVal > MinWidthVal)

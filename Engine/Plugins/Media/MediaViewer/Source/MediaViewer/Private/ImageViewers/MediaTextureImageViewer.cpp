@@ -139,7 +139,7 @@ TSharedPtr<FSlateBrush> FMediaTextureImageViewer::FItem::CreateThumbnail()
 		return nullptr;
 	}
 
-	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FSlateImageBrush>(MediaTexture, FVector2D(MediaTexture->GetSurfaceWidth(), MediaTexture->GetSurfaceHeight()));
+	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FSlateImageBrush>(MediaTexture, FVector2f(MediaTexture->GetSurfaceWidth(), MediaTexture->GetSurfaceHeight()));
 
 	return ThumbnailBrush;
 }
@@ -206,7 +206,7 @@ FMediaTextureImageViewer::FMediaTextureImageViewer(const FGuid& InId, TNotNull<U
 
 	Brush = MakeShared<FSlateImageBrush>(
 		InMediaTexture,
-		FVector2D(ImageInfo.Size.X, ImageInfo.Size.Y)
+		FVector2f(ImageInfo.Size.X, ImageInfo.Size.Y)
 	);
 
 	// We can't know the pixel format of the media texture at this point.

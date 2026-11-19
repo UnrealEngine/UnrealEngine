@@ -237,7 +237,7 @@ protected:
 	void CreateLinesForSegment(const ERichCurveInterpMode InInterpMode
 		, const ERichCurveTangentMode InTangentMode
 		, const TPair<float, float>& InStartKeyTimeValue, const TPair<float, float>& InEndKeyTimeValue
-		, TArray<FVector2D>& OutLinePoints, TArray<FLinearColor>& OutLineColors
+		, TArray<FVector2f>& OutLinePoints, TArray<FLinearColor>& OutLineColors
 		, const FTrackScaleInfo& InScaleInfo) const;
 
 	void MoveSelectedTangent(const FTrackScaleInfo& InScaleInfo, const FVector2D& InScreenDelta);
@@ -304,8 +304,8 @@ protected:
 	float ViewMinOutput = 0.f;
 	float ViewMaxOutput = 1.f;
 
-	FVector2D MouseDownLocation = FVector2D::ZeroVector;
-	FVector2D MouseMoveLocation = FVector2D::ZeroVector;
+	FVector2f MouseDownLocation = FVector2f::ZeroVector;
+	FVector2f MouseMoveLocation = FVector2f::ZeroVector;
 
 	EDragState DragState = EDragState::None;
 	/** The number of pixels which the mouse must move before a drag operation starts. */

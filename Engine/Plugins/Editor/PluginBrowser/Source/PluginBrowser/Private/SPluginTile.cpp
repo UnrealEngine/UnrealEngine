@@ -64,7 +64,7 @@ void SPluginTile::RecreateWidgets()
 
 	if ((Size.X > 0) && (Size.Y > 0))
 	{
-		PluginIconDynamicImageBrush = MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2D(Size.X, Size.Y)));
+		PluginIconDynamicImageBrush = MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2f(Size.X, Size.Y)));
 	}
 
 	const bool bIsNewPlugin = FPluginBrowserModule::Get().IsNewlyInstalledPlugin(Plugin->GetName());

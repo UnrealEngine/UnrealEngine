@@ -244,7 +244,7 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewSettingsElement::PerformAction(UEdG
 		bCreateInstance = ModifierKeys.IsAltDown();
 	}
 
-	return MakeSettingsNode(EditorGraph, FromPin, Settings, FDeprecateSlateVector2D(Location), bSelectNewNode, bCreateInstance);
+	return MakeSettingsNode(EditorGraph, FromPin, Settings, FVector2D(Location), bSelectNewNode, bCreateInstance);
 }
 
 FSlateBrush const* FPCGEditorGraphSchemaAction_NewSettingsElement::GetPaletteIcon() const
@@ -326,7 +326,7 @@ void FPCGEditorGraphSchemaAction_NewSettingsElement::MakeSettingsNodesOrContextu
 			PanelWidget,
 			FWidgetPath(),
 			MenuBuilder.MakeWidget(),
-			InScreenPosition,
+			FVector2f(InScreenPosition),
 			FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
 		);
 
@@ -549,7 +549,7 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewSubgraphElement::PerformAction(UEdG
 		bCreateLoop = ModifierKeys.IsAltDown();
 	}
 
-	return MakeGraphNode(EditorGraph, FromPin, Graph, FDeprecateSlateVector2D(Location), bSelectNewNode, bCreateLoop);
+	return MakeGraphNode(EditorGraph, FromPin, Graph, FVector2D(Location), bSelectNewNode, bCreateLoop);
 }
 
 void FPCGEditorGraphSchemaAction_NewSubgraphElement::MakeGraphNodesOrContextualMenu(const TSharedRef<class SWidget>& InPanel, const FVector2D& InScreenPosition, UEdGraph* InGraph, const TArray<FSoftObjectPath>& InGraphPaths, const TArray<FVector2D>& InLocations, bool bInSelectNewNodes)
@@ -613,7 +613,7 @@ void FPCGEditorGraphSchemaAction_NewSubgraphElement::MakeGraphNodesOrContextualM
 			PanelWidget,
 			FWidgetPath(),
 			MenuBuilder.MakeWidget(),
-			InScreenPosition,
+			FVector2f(InScreenPosition),
 			FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
 		);
 

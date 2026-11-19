@@ -102,7 +102,7 @@ bool UNiagaraEmitterFactoryNew::ConfigurePropertiesAsync(FOnFactoryConfigureProp
 		WindowArgs.Title(LOCTEXT("EmitterAssetBrowserWindowTitle", "Create Niagara Emitter - Select an emitter as a base"));
 		WindowArgs.SupportsMaximize(false);
 		WindowArgs.SupportsMinimize(false);
-		WindowArgs.ClientSize(FVector2D(1400, 750));
+		WindowArgs.ClientSize(FVector2f(1400, 750));
 		WindowArgs.SizingRule(ESizingRule::UserSized);
 		
 		STaggedAssetBrowserWindow::FArguments AssetBrowserWindowArgs;

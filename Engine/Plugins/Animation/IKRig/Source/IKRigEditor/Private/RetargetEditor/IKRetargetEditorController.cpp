@@ -1342,7 +1342,7 @@ void FIKRetargetEditorController::HandleNewPose()
 	
 	SAssignNew(NewPoseWindow, SWindow)
 	.Title(LOCTEXT("NewRetargetPoseOptions", "Create New Retarget Pose"))
-	.ClientSize(FVector2D(300, 80))
+	.ClientSize(FVector2f(300, 80))
 	.HasCloseButton(true)
 	.SupportsMinimize(false) .SupportsMaximize(false)
 	[
@@ -1426,7 +1426,7 @@ void FIKRetargetEditorController::HandleDuplicatePose()
 	
 	SAssignNew(NewPoseWindow, SWindow)
 	.Title(LOCTEXT("DuplicateRetargetPoseOptions", "Duplicate Retarget Pose"))
-	.ClientSize(FVector2D(300, 80))
+	.ClientSize(FVector2f(300, 80))
 	.HasCloseButton(true)
 	.SupportsMinimize(false) .SupportsMaximize(false)
 	[
@@ -1559,7 +1559,7 @@ void FIKRetargetEditorController::HandleRenamePose()
 {
 	SAssignNew(RenamePoseWindow, SWindow)
 	.Title(LOCTEXT("RenameRetargetPoseOptions", "Rename Retarget Pose"))
-	.ClientSize(FVector2D(250, 80))
+	.ClientSize(FVector2f(250, 80))
 	.HasCloseButton(true)
 	.SupportsMinimize(false) .SupportsMaximize(false)
 	[

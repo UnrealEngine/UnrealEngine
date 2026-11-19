@@ -657,12 +657,19 @@ void STextureHistogramCurve::DrawHistogramCurve(const FGeometry& AllottedGeometr
 	ShadePoints.Insert(FVector2D(LinePoints[0].X, MaxBarHeight), 0);
 	ShadePoints.Add(FVector2D(LinePoints[NumBins-1].X, MaxBarHeight));
 
+	TArray<FVector2f> ShadePointsF;
+	ShadePointsF.Reserve(ShadePoints.Num());
+	for (const FVector2D& ShadePoint : ShadePoints)
+	{
+		ShadePointsF.Add(FVector2f(ShadePoint));
+	}
+
 	// Draw histogram line
 	FSlateDrawElement::MakeLines(
 		ElementList,
 		LayerId,
 		AllottedGeometry.ToPaintGeometry(),
-		ShadePoints,
+		ShadePointsF,
 		ESlateDrawEffect::None,
 		LineColor, // Line color
 		true,
@@ -690,7 +697,7 @@ void STextureHistogramCurve::DrawShadeForCurve(const FGeometry& AllottedGeometry
 
 	for (const FVector2D& Point : ShadePoints)
 	{
-		auto AbsolutePosition = AllottedGeometry.LocalToAbsolute(Point);
+		auto AbsolutePosition = AllottedGeometry.LocalToAbsolute(FVector2f(Point));
 		FSlateVertex Vertex;// = FSlateVertex::Make<ESlateVertexRounding::Disabled>(AllottedGeometry.GetAccumulatedRenderTransform(), +FVector2D(0.5f + SelectionX1 + ArrowSize, 0.5f + ArrowY + ArrowSize) * Scale, AtlasOffset + FVector2D(0.0f, 1.0f) * AtlasUVSize, ArrowFillColor));
 		Vertex.Position = AbsolutePosition;//Offset.X + Point.X;
 		//Vertex.Position[1] = Offset.Y + Point.Y;
@@ -701,7 +708,7 @@ void STextureHistogramCurve::DrawShadeForCurve(const FGeometry& AllottedGeometry
 		Vertices.Emplace(Vertex);
 
 		FSlateVertex Vertex2;
-		FVector2D BasePosition = FVector2D(Point.X, AllottedGeometry.GetLocalSize().Y);
+		FVector2f BasePosition = FVector2f(static_cast<float>(Point.X), AllottedGeometry.GetLocalSize().Y);
 		Vertex2.Position = AllottedGeometry.LocalToAbsolute(BasePosition);
 		Vertex2.TexCoords[0] = 0;
 		Vertex2.TexCoords[1] = 0;
@@ -814,13 +821,13 @@ void STextureHistogramBars::DrawHistogramBars(const FGeometry& AllottedGeometry,
 	FLinearColor BarTint = FLinearColor(BarColor.R, BarColor.G, BarColor.B, BarColor.A);
 
 	// Draw histogram bars
-	FVector2D BarPosition(0.0f, MaxBarHeight);
+	FVector2f BarPosition(0.0f, MaxBarHeight);
 	for (int32 BinIndex = 0; BinIndex < NumBins; ++BinIndex)
 	{
 		FSlateDrawElement::MakeBox(
 			ElementList,
 			LayerId,
-			AllottedGeometry.ToPaintGeometry( FVector2D(BarWidth, NormalizedCounts[BinIndex]), FSlateLayoutTransform(FVector2D(BarPosition.X, MaxBarHeight - NormalizedCounts[BinIndex]))),
+			AllottedGeometry.ToPaintGeometry( FVector2f(BarWidth, NormalizedCounts[BinIndex]), FSlateLayoutTransform(FVector2f(BarPosition.X, MaxBarHeight - NormalizedCounts[BinIndex]))),
 			MyBrush,
 			ESlateDrawEffect::None,
 			BarTint // Bar color
@@ -894,10 +901,10 @@ void STextureHistogramReferenceLines::DrawReferenceLines(const FGeometry& Allott
 	//Draw ReferenceLine
 	float ReferenceValue1 = MaxBarHeight; 
 	float ReferenceValue2 = MaxBarHeight;
-	TArray<FVector2D> ReferenceLinePoints;
-	ReferenceLinePoints.Add(FVector2D(0.0f, 0.0f));
-	ReferenceLinePoints.Add(FVector2D(0.0f, ReferenceValue1));
-	ReferenceLinePoints.Add(FVector2D(AllottedGeometry.GetLocalSize().X, ReferenceValue1));
+	TArray<FVector2f> ReferenceLinePoints;
+	ReferenceLinePoints.Add(FVector2f(0.0f, 0.0f));
+	ReferenceLinePoints.Add(FVector2f(0.0f, ReferenceValue1));
+	ReferenceLinePoints.Add(FVector2f(AllottedGeometry.GetLocalSize().X, ReferenceValue1));
 
 	FSlateDrawElement::MakeLines(
 		ElementList,
@@ -915,10 +922,10 @@ void STextureHistogramReferenceLines::DrawReferenceLines(const FGeometry& Allott
 		int Count = (MaxCount * (LineIndex + 1) / NumReferenceLines);
 		float Y = MaxBarHeight - (MaxBarHeight * (float)Count / MaxCount);
 
-		TArray<FVector2D> Points =
+		TArray<FVector2f> Points =
 		{
-			FVector2D(0.0f, Y),
-			FVector2D(-5, Y)
+			FVector2f(0.0f, Y),
+			FVector2f(-5, Y)
 		};
 		FSlateDrawElement::MakeLines(
 			ElementList,
@@ -934,10 +941,10 @@ void STextureHistogramReferenceLines::DrawReferenceLines(const FGeometry& Allott
 		{
 			auto FadeWhite = FLinearColor::White;
 			FadeWhite.A = 0.1f;
-			TArray<FVector2D> Points2 =
+			TArray<FVector2f> Points2 =
 			{
-				FVector2D(0.0f, Y),
-				FVector2D(AllottedGeometry.GetLocalSize().X, Y)
+				FVector2f(0.0f, Y),
+				FVector2f(AllottedGeometry.GetLocalSize().X, Y)
 			};
 			FSlateDrawElement::MakeLines(
 				ElementList,
@@ -959,8 +966,8 @@ void STextureHistogramReferenceLines::DrawReferenceLines(const FGeometry& Allott
 		}
 
 		FSlateFontInfo FontInfo = FCoreStyle::GetDefaultFontStyle("Regular", 6);
-		FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(UnitText, FontInfo);
-		FVector2D TextPosition = FVector2D( -TextSize.X - 5.0f, Y - TextSize.Y * 0.5f);
+		FVector2f TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(UnitText, FontInfo);
+		FVector2f TextPosition = FVector2f( -TextSize.X - 5.0f, Y - TextSize.Y * 0.5f);
 		FSlateDrawElement::MakeText(
 			ElementList,
 			LayerId,
@@ -978,10 +985,10 @@ void STextureHistogramReferenceLines::DrawReferenceLines(const FGeometry& Allott
 	{
 		float X = (AllottedGeometry.GetLocalSize().X * (LineIndex + 1) / NumReferenceLines);
 		float Y = -5;
-		TArray<FVector2D> Points =
+		TArray<FVector2f> Points =
 		{
-			FVector2D(X, MaxBarHeight),
-			FVector2D(X, MaxBarHeight - Y)
+			FVector2f(X, MaxBarHeight),
+			FVector2f(X, MaxBarHeight - Y)
 		};
 		FSlateDrawElement::MakeLines(
 			ElementList,
@@ -998,10 +1005,10 @@ void STextureHistogramReferenceLines::DrawReferenceLines(const FGeometry& Allott
 		{
 			auto FadeWhite = FLinearColor::White;
 			FadeWhite.A = 0.1f;
-			TArray<FVector2D> Points2 =
+			TArray<FVector2f> Points2 =
 			{
-				FVector2D(X, MaxBarHeight),
-				FVector2D(X, 0)
+				FVector2f(X, MaxBarHeight),
+				FVector2f(X, 0)
 			};
 			FSlateDrawElement::MakeLines(
 				ElementList,
@@ -1015,8 +1022,8 @@ void STextureHistogramReferenceLines::DrawReferenceLines(const FGeometry& Allott
 
 		FString UnitText = FString::Printf(TEXT("%d"), (TotalBins * (LineIndex + 1) / NumReferenceLines));
 		FSlateFontInfo FontInfo = FCoreStyle::GetDefaultFontStyle("Regular", 6);
-		FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(UnitText, FontInfo);
-		FVector2D TextPosition = FVector2D( X - (TextSize.X * 0.5f), MaxBarHeight - (Y * 2) - TextSize.Y * 0.5f);
+		FVector2f TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(UnitText, FontInfo);
+		FVector2f TextPosition = FVector2f( X - (TextSize.X * 0.5f), MaxBarHeight - (Y * 2) - TextSize.Y * 0.5f);
 		FSlateDrawElement::MakeText(
 			ElementList,
 			LayerId,
@@ -1031,8 +1038,8 @@ void STextureHistogramReferenceLines::DrawReferenceLines(const FGeometry& Allott
 	//Label below the reference line
 	FString UnitText = Label;
 	FSlateFontInfo FontInfo = FCoreStyle::GetDefaultFontStyle("Bold", 8);
-	FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(UnitText, FontInfo);
-	FVector2D TextPosition = FVector2D((AllottedGeometry.GetLocalSize().X / 2) - (TextSize.X * 0.5f), MaxBarHeight + 25 - (TextSize.Y * 0.5f));
+	FVector2f TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(UnitText, FontInfo);
+	FVector2f TextPosition = FVector2f((AllottedGeometry.GetLocalSize().X / 2) - (TextSize.X * 0.5f), MaxBarHeight + 25 - (TextSize.Y * 0.5f));
 	FSlateDrawElement::MakeText(
 		ElementList,
 		LayerId,

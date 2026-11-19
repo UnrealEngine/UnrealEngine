@@ -19,11 +19,11 @@
 FMediaPlayerEditorStyle::FMediaPlayerEditorStyle()
 	: FSlateStyleSet("MediaPlayerEditorStyle")
 {
-	const FVector2D Icon8x8(8.0f, 8.0f);
-	const FVector2D Icon12x12(12.0f, 12.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon40x40(40.0f, 40.0f);
+	const FVector2f Icon8x8(8.0f, 8.0f);
+	const FVector2f Icon12x12(12.0f, 12.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon40x40(40.0f, 40.0f);
 
 	SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Media/MediaPlayerEditor/Content"));
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
@@ -74,9 +74,9 @@ FMediaPlayerEditorStyle::FMediaPlayerEditorStyle()
 	Set("MediaPlayerEditor.Scrubber", FSliderStyle()
 		.SetNormalBarImage(FSlateColorBrush(FColor::White))
 		.SetDisabledBarImage(FSlateColorBrush(FLinearColor::Gray))
-		.SetNormalThumbImage(IMAGE_BRUSH("scrubber", FVector2D(2.0f, 10.0f)))
-		.SetHoveredThumbImage(IMAGE_BRUSH("scrubber", FVector2D(2.0f, 10.0f)))
-		.SetDisabledThumbImage(IMAGE_BRUSH("scrubber", FVector2D(2.0f, 10.0f)))
+		.SetNormalThumbImage(IMAGE_BRUSH("scrubber", FVector2f(2.0f, 10.0f)))
+		.SetHoveredThumbImage(IMAGE_BRUSH("scrubber", FVector2f(2.0f, 10.0f)))
+		.SetDisabledThumbImage(IMAGE_BRUSH("scrubber", FVector2f(2.0f, 10.0f)))
 		.SetBarThickness(2.0f)
 	);
 

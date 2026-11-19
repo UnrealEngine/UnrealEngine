@@ -48,7 +48,7 @@ void SMetaHumanBatchExportPathDialog::Construct(const FArguments& InArgs)
 	.SupportsMinimize(false)
 	.SupportsMaximize(false)
 	.IsTopmostWindow(true)
-	.ClientSize(FVector2D(350, WindowHeight))
+	.ClientSize(FVector2f(350, WindowHeight))
 	[
 		SNew(SVerticalBox)		
 		+ SVerticalBox::Slot()

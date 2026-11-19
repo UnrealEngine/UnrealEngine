@@ -281,13 +281,13 @@ FReply SUVColorPicker::OnUVColorBlockClicked(const FGeometry& InGeometry, const 
 	}
 
 	// Determine the position of the window so that it will spawn near the mouse, but not go off the screen.
-	const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+	const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 	const FSlateRect Anchor(CursorPos.X, CursorPos.Y, CursorPos.X, CursorPos.Y);
 
-	const FVector2D DefaultWindowSize{ 450.0, 250.0 };
+	const FVector2f DefaultWindowSize{ 450.f, 250.f };
 	const bool bAutoAdjustForDPIScale = true;
-	const FVector2D ProposedPlacement = FVector2D::ZeroVector;
-	const FVector2D AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor,
+	const FVector2f ProposedPlacement = FVector2f::ZeroVector;
+	const FVector2f AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor,
 																								   DefaultWindowSize,
 																								   bAutoAdjustForDPIScale,
 																								   ProposedPlacement,

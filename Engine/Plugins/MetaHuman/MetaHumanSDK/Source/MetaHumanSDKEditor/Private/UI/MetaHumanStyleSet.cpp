@@ -73,7 +73,7 @@ FMetaHumanStyleSet::FMetaHumanStyleSet()
 	Set("MetaHumanManager.NoIconMargin", FMargin{0.f, 0.f, 20.f, 0.f});
 
 	// Layout variables
-	Set("MetaHumanManager.WindowSize", FVector2D(670, 770));
+	Set("MetaHumanManager.WindowSize", FVector2f(670, 770));
 	Set("MetaHumanManager.WindowMinHeight", 300.f);
 	Set("MetaHumanManager.WindowMinWidth", 300.f);
 	Set("MetaHumanManager.NavigationWidth", 192.f);

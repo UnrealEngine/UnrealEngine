@@ -239,7 +239,7 @@ public:
 		const double WindowHeight = bCreatedWithDefaultClass ? 100 : 300;
 		TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(LOCTEXT("CreateVirtualSubjectCreation", "Create Virtual Subject"))
-			.ClientSize(FVector2D(400, WindowHeight))
+			.ClientSize(FVector2f(400, WindowHeight))
 			.SupportsMinimize(false)
 			.SupportsMaximize(false)
 			[
@@ -537,7 +537,7 @@ void OpenCreateMenuWindow(TArray<TObjectPtr<ULiveLinkSourceFactory>> Factories, 
 				FText CreateText = FText::Format(LOCTEXT("CreateSourceLabel", "Create {0} connection"), FactoryInstance->GetSourceDisplayName());
 				SourceCreationWindow = SNew(SWindow)
 					.Title(CreateText)
-					.ClientSize(FVector2D(400, 150))
+					.ClientSize(FVector2f(400, 150))
 					.SizingRule(ESizingRule::Autosized)
 					.SupportsMinimize(false)
 					.SupportsMaximize(false)

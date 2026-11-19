@@ -35,7 +35,7 @@ namespace UE::DynamicMaterial::TextureSet::Private
 }
 
 SDMTextureSetBuilderMaterialPropertyCell::SDMTextureSetBuilderMaterialPropertyCell()
-	: MaterialBrush(FSlateMaterialBrush(FVector2D(120.f)))
+	: MaterialBrush(FSlateMaterialBrush(FVector2f(120.f)))
 {
 }
 

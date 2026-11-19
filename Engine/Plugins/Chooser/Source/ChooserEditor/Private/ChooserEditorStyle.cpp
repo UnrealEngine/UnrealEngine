@@ -15,9 +15,9 @@ TSharedPtr< FChooserEditorStyle > FChooserEditorStyle::StyleInstance = nullptr;
 FChooserEditorStyle::FChooserEditorStyle() :
 	FSlateStyleSet("ChooserEditorStyle")
 {
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon24x24(24.0f, 24.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon24x24(24.0f, 24.0f);
+	const FVector2f Icon64x64(64.0f, 64.0f);
 
 	SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Chooser/Content"));
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT(""));

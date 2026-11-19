@@ -73,7 +73,7 @@ public:
 
 				if (Override && Override->DisplayIcon)
 				{
-					ImageBrushes.Add(MakeShared<FSlateImageBrush>(Override->DisplayIcon, FVector2D(16.f, 16.f)));
+					ImageBrushes.Add(MakeShared<FSlateImageBrush>(Override->DisplayIcon, FVector2f(16.f, 16.f)));
 					Slot.Icon(ImageBrushes.Last().Get());
 				}
 			}

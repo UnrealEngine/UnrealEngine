@@ -39,7 +39,7 @@ TSharedRef< FSlateStyleSet > FEditorDebugToolsStyle::Create()
 	Style->SetContentRoot(IPluginManager::Get().FindPlugin("EditorDebugTools")->GetBaseDir() / TEXT("Resources/Slate"));
 
 	// Gamma reference.
-	Style->Set("GammaReference", new IMAGE_PLUGIN_BRUSH("GammaReference", FVector2D(256, 128)));
+	Style->Set("GammaReference", new IMAGE_PLUGIN_BRUSH("GammaReference", FVector2f(256, 128)));
 
 	return Style;
 }

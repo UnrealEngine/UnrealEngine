@@ -156,7 +156,7 @@ void FGameplayTagsSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 						const TSharedRef<SWindow> Window = SNew(SWindow)
 							.Title(LOCTEXT("CleanupUnusedTagsTitle", "Cleanup Unused Tags"))
 							.SizingRule(ESizingRule::UserSized)
-							.ClientSize(FVector2D(700, 700))
+							.ClientSize(FVector2f(700, 700))
 							.SupportsMinimize(false)
 							.Content()
 							[

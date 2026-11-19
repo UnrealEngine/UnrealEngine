@@ -173,10 +173,10 @@ void SMediaPlayerEditorOutput::Tick(const FGeometry& AllottedGeometry, const dou
 		// Prefer the child SMediaImage's actual rendered geometry once it's been laid out -
 		// it reflects aspect-ratio adjustments the parent slot doesn't. Falls back to our
 		// own allotted geometry on the first tick before the child has a cached geometry.
-		FVector2D AbsSize = AllottedGeometry.GetAbsoluteSize();
+		FVector2f AbsSize = AllottedGeometry.GetAbsoluteSize();
 		if (MediaImage.IsValid())
 		{
-			const FVector2D ChildSize = MediaImage->GetTickSpaceGeometry().GetAbsoluteSize();
+			const FVector2f ChildSize = MediaImage->GetTickSpaceGeometry().GetAbsoluteSize();
 			if (ChildSize.X > 0.0 && ChildSize.Y > 0.0)
 			{
 				AbsSize = ChildSize;

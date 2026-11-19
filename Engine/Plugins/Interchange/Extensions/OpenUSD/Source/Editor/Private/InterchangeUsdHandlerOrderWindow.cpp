@@ -415,7 +415,7 @@ bool SInterchangeUsdHandlerOrderWindow::ShowWindow(UInterchangeUsdTranslatorSett
 		.SizingRule(ESizingRule::UserSized)
 		.AdjustInitialSizeAndPositionForDPIScale(false)
 		.MinWidth(540.0f)  // Any smaller and it clips the title
-		.ClientSize(FVector2D{static_cast<double>(Width), static_cast<double>(Height)});
+		.ClientSize(FVector2f{static_cast<float>(Width), static_cast<float>(Height)});
 	Window->SetContent(OrderWidget);
 	Window->GetOnWindowClosedEvent().AddLambda(
 		[OrderWidget](const TSharedRef<SWindow>& Window)
@@ -426,7 +426,7 @@ bool SInterchangeUsdHandlerOrderWindow::ShowWindow(UInterchangeUsdTranslatorSett
 			// that are not easy to account for, even with GetWindowSizeFromClientSize. The original provided ClientSize
 			// seems to always match the content geometry though, so we're saving and loading the same thing
 			FGeometry Geometry = Window->GetContent()->GetCachedGeometry();
-			FVector2D ContentSize = Geometry.Size * Geometry.Scale;
+			FVector2f ContentSize = Geometry.Size * Geometry.Scale;
 			const int32 Width = static_cast<int32>(ContentSize.X);
 			const int32 Height = static_cast<int32>(ContentSize.Y);
 

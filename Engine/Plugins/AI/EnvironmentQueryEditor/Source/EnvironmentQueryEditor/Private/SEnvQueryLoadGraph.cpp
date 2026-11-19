@@ -42,7 +42,7 @@ int32 SEnvQueryLoadGraph::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 	const float GraphWidth = AllottedGeometry.GetLocalSize().X - (PaddingH * 2.0f);
 	const float GraphHeight = AllottedGeometry.GetLocalSize().Y - (PaddingV * 2.0f);
 
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	LinePoints.AddZeroed(2);
 
 	if (GraphWidth > NumSamples)

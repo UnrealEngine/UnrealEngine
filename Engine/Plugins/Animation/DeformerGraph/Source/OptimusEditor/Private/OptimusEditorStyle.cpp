@@ -12,7 +12,7 @@
 FOptimusEditorStyle::FOptimusEditorStyle() :
     FSlateStyleSet("OptimusEditorStyle")
 {
-	static const FVector2D IconSize16x12(16.0f, 12.0f);
+	static const FVector2f IconSize16x12(16.0f, 12.0f);
 
 	static const FSlateColor DefaultForeground(FLinearColor(0.72f, 0.72f, 0.72f, 1.f));
 
@@ -32,7 +32,7 @@ FOptimusEditorStyle::FOptimusEditorStyle() :
 		const FTextBlockStyle NormalText = FTextBlockStyle()
 			.SetFont(Consolas10)
 			.SetColorAndOpacity(FLinearColor::White)
-			.SetShadowOffset(FVector2D::ZeroVector)
+			.SetShadowOffset(FVector2f::ZeroVector)
 			.SetShadowColorAndOpacity(FLinearColor::Black)
 			.SetSelectedBackgroundColor(FLinearColor::Blue)
 			.SetHighlightColor(FLinearColor::Yellow)
@@ -99,7 +99,7 @@ FOptimusEditorStyle::FOptimusEditorStyle() :
 		Set( "Node.PinLabel", FTextBlockStyle(NormalText)
 			.SetFont( DEFAULT_FONT( "Regular", 9 ) )
 			.SetColorAndOpacity( FLinearColor(218.0f/255.0f,218.0f/255.0f,218.0f/255.0f) )
-			.SetShadowOffset( FVector2D::ZeroVector )
+			.SetShadowOffset( FVector2f::ZeroVector )
 			.SetShadowColorAndOpacity( FLinearColor(0.8f,0.8f,0.8f, 0.5) )
 			);
 		Set( "Node.GroupLabel", FTextBlockStyle(GetWidgetStyle<FTextBlockStyle>("Node.PinLabel"))

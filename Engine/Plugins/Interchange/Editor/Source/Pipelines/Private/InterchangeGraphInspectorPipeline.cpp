@@ -27,7 +27,7 @@ void UInterchangeGraphInspectorPipeline::ExecutePipeline(UInterchangeBaseNodeCon
 		ParentWindow = MainFrame.GetParentWindow();
 	}
 	TSharedRef<SWindow> Window = SNew(SWindow)
-		.ClientSize(FVector2D(800.f, 650.f))
+		.ClientSize(FVector2f(800.f, 650.f))
 		.Title(NSLOCTEXT("Interchange", "GraphInspectorTitle", "Interchange node graph inspector"));
 	TSharedPtr<SInterchangeGraphInspectorWindow> InterchangeGraphInspectorWindow;
 

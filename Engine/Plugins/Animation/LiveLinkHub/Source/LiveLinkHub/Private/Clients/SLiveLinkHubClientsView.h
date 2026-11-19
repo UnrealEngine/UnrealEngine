@@ -1016,7 +1016,7 @@ private:
 	{
 		SAssignNew(FiltersMenuWindow, SWindow)
 			.Title(LOCTEXT("EditAutoConnect", "Edit AutoConnect Filters"))
-			.ClientSize(FVector2D(600, 300))
+			.ClientSize(FVector2f(600, 300))
 			.SizingRule(ESizingRule::UserSized)
 			[
 				SNew(SLiveLinkHubClientFilters)

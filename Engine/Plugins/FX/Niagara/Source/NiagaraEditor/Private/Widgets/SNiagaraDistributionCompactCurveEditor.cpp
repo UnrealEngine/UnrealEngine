@@ -61,7 +61,7 @@ class SNiagaraCompactCurveView : public SLeafWidget
 		}
 
 		FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), CurvePointsCache, ESlateDrawEffect::None, CurveColor.GetColor(InWidgetStyle), true, 2.0f);
-		for (const TArray<FVector2D>& KeyLinePoints : KeyLinesCache)
+		for (const TArray<FVector2f>& KeyLinePoints : KeyLinesCache)
 		{
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), KeyLinePoints, ESlateDrawEffect::None, KeyColor.GetColor(InWidgetStyle), true, 2.0f);
 		}
@@ -104,7 +104,7 @@ private:
 
 				float NormalizedX = (Time - TimeMin) / TimeRange;
 				float NormalizedY = (Value - ValueMin) / ValueRange;
-				CurvePointsCache.Add(FVector2D(NormalizedX * InWidth, (1 - NormalizedY) * InHeight));
+				CurvePointsCache.Add(FVector2f(NormalizedX * InWidth, (1 - NormalizedY) * InHeight));
 			}
 		}
 
@@ -114,11 +114,11 @@ private:
 			for (auto KeyIterator(CurveToDisplay->GetKeyIterator()); KeyIterator; ++KeyIterator)
 			{
 				const FRichCurveKey& Key = *KeyIterator;
-				TArray<FVector2D>& KeyLinePoints = KeyLinesCache.AddDefaulted_GetRef();
+				TArray<FVector2f>& KeyLinePoints = KeyLinesCache.AddDefaulted_GetRef();
 
 				float NormalizedX = (Key.Time - TimeMin) / TimeRange;
-				KeyLinePoints.Add(FVector2D(NormalizedX * InWidth, 0));
-				KeyLinePoints.Add(FVector2D(NormalizedX * InWidth, InHeight));
+				KeyLinePoints.Add(FVector2f(NormalizedX * InWidth, 0));
+				KeyLinePoints.Add(FVector2f(NormalizedX * InWidth, InHeight));
 			}
 		}
 
@@ -131,8 +131,8 @@ private:
 				{
 					const FRichCurveKey& SelectedKey = CurveToDisplay->GetKey(SelectedKeyHandleCache);
 					float NormalizedX = (SelectedKey.Time - TimeMin) / TimeRange;
-					SelectedKeyLineCache.Add(FVector2D(NormalizedX * InWidth, 0));
-					SelectedKeyLineCache.Add(FVector2D(NormalizedX * InWidth, InHeight));
+					SelectedKeyLineCache.Add(FVector2f(NormalizedX * InWidth, 0));
+					SelectedKeyLineCache.Add(FVector2f(NormalizedX * InWidth, InHeight));
 					break;
 				}
 			}
@@ -140,9 +140,9 @@ private:
 	}
 
 	const FRichCurve* CurveToDisplay = nullptr;
-	mutable TArray<FVector2D> CurvePointsCache;
-	mutable TArray<TArray<FVector2D>> KeyLinesCache; 
-	mutable TArray<FVector2D> SelectedKeyLineCache;
+	mutable TArray<FVector2f> CurvePointsCache;
+	mutable TArray<TArray<FVector2f>> KeyLinesCache;
+	mutable TArray<FVector2f> SelectedKeyLineCache;
 	mutable FGeometry AllottedGeometryCache;
 	mutable FKeyHandle SelectedKeyHandleCache;
 	mutable int32 CurveStateSerialNumberCache = 0;
@@ -189,7 +189,7 @@ class SNiagaraCompactCurveKeyHandle : public SBorder
 	{
 		if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 		{
-			FVector2D MouseLocation = MouseEvent.GetScreenSpacePosition();
+			FVector2f MouseLocation = MouseEvent.GetScreenSpacePosition();
 			LastMouseLocation = MouseLocation.X;
 			return FReply::Handled().CaptureMouse(SharedThis(this));
 		}
@@ -213,7 +213,7 @@ class SNiagaraCompactCurveKeyHandle : public SBorder
 	{
 		if (this->HasMouseCapture())
 		{
-			FVector2D MouseLocation = MouseEvent.GetScreenSpacePosition();
+			FVector2f MouseLocation = MouseEvent.GetScreenSpacePosition();
 			OnMovedDelegate.ExecuteIfBound((MouseLocation.X - LastMouseLocation) / MyGeometry.Scale);
 			LastMouseLocation = MouseLocation.X;
 			return FReply::Handled();

@@ -20,8 +20,8 @@ FDMLayerEffectsDragDropOperation::FDMLayerEffectsDragDropOperation(const TShared
 
 	WidgetRenderer = MakeShared<FWidgetRenderer>(true);
 
-	const FVector2D DrawSize = InLayerItemWidget->GetTickSpaceGeometry().GetLocalSize();
-	TextureRenderTarget = TStrongObjectPtr<UTextureRenderTarget2D>(WidgetRenderer->DrawWidget(InLayerItemWidget, DrawSize));
+	const FVector2f DrawSize = InLayerItemWidget->GetTickSpaceGeometry().GetLocalSize();
+	TextureRenderTarget = TStrongObjectPtr<UTextureRenderTarget2D>(WidgetRenderer->DrawWidget(InLayerItemWidget, FVector2D(DrawSize)));
 
 	WidgetTextureBrush.SetImageSize(DrawSize);
 	WidgetTextureBrush.SetResourceObject(TextureRenderTarget.Get());

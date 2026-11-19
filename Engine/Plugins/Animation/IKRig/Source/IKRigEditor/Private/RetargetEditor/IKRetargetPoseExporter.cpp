@@ -74,7 +74,7 @@ void FIKRetargetPoseExporter::HandleImportFromPoseAsset()
 
 	ImportPoseWindow = SNew(SWindow)
 	.Title(LOCTEXT("ImportRetargetPose_Label", "Import Retarget Pose"))
-	.ClientSize(FVector2D(500, 600))
+	.ClientSize(FVector2f(500, 600))
 	.SupportsMinimize(false) .SupportsMaximize(false)
 	[
 		SNew(SBorder)
@@ -348,7 +348,7 @@ void FIKRetargetPoseExporter::HandleImportFromSequenceAsset()
 	// create pop-up window for user to select animation sequence asset to import as a retarget pose]
 	ImportPoseFromSequenceWindow = SNew(SWindow)
 	.Title(LOCTEXT("ImportRetargetPoseFromSequenceAsset_Label", "Import Retarget Pose from Sequence Asset"))
-	.ClientSize(FVector2D(500, 600))
+	.ClientSize(FVector2f(500, 600))
 	.SupportsMinimize(false) .SupportsMaximize(false)
 	[
 		SNew(SBorder)

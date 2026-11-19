@@ -58,7 +58,7 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, const FStrin
 		CineAssemblyToConfigure->ProductionName = ActiveProduction.GetValue().ProductionName;
 	}
 
-	const FVector2D DefaultWindowSize = FVector2D(1400, 750);
+	const FVector2f DefaultWindowSize = FVector2f(1400, 750);
 
 	SWindow::Construct(SWindow::FArguments()
 		.Title(LOCTEXT("WindowTitleCreateNew", "Create Cine Assembly"))

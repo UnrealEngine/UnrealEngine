@@ -22,7 +22,7 @@ private:
 	struct FSkinAccentRegionStyleParams
 	{
 		FName Property;
-		FVector2D BrushSize;
+		FVector2f BrushSize;
 		FName Image;
 	};
 

@@ -27,7 +27,7 @@ FAudioModulationInsightsStyle::FAudioModulationInsightsStyle()
 	SetCoreContentRoot(FPaths::EngineContentDir() / "Slate");
 
 	// Icons
-	const FVector2D Icon16(16.0f, 16.0f);
+	const FVector2f Icon16(16.0f, 16.0f);
 
 	Set("ControlBus", new IMAGE_BRUSH(TEXT("control_bus"), Icon16));
 	Set("ControlBusMix", new IMAGE_BRUSH(TEXT("control_bus_mix"), Icon16));

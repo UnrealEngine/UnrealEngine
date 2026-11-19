@@ -17,8 +17,8 @@ void FLiveLinkDeviceStyle::Initialize()
 		return;
 	}
 
-	static const FVector2D Icon16x16(16.0f, 16.0f);
-	static const FVector2D Icon20x20(20.0f, 20.0f);
+	static const FVector2f Icon16x16(16.0f, 16.0f);
+	static const FVector2f Icon20x20(20.0f, 20.0f);
 
 	const FString PluginContentRoot =
 		IPluginManager::Get().FindPlugin("LiveLinkDevice")->GetBaseDir() / TEXT("Resources");

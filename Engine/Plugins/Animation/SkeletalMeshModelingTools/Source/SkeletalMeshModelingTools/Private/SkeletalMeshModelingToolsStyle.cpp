@@ -18,7 +18,7 @@ FSkeletalMeshModelingToolsStyle::FSkeletalMeshModelingToolsStyle()
 	// Core content root used by RootToCoreContentDir for engine-wide icon lookups.
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-	const FVector2D Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
 	Set("SkeletalMeshModelingTools.BeginSkeletalMeshRunMeshProcessorBlueprintTool",
 		new FSlateVectorImageBrush(RootToCoreContentDir(TEXT("../Editor/Slate/Starship/AssetIcons/Blueprint_64.svg")), Icon20x20));
 	Set("SkeletalMeshModelingTools.BeginSkeletalMeshRunMeshProcessorBlueprintTool.Small",

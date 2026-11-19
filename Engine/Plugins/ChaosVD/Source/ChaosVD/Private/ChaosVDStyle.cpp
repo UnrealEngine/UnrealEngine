@@ -34,10 +34,10 @@ FName FChaosVDStyle::GetStyleSetName()
 	return StyleSetName;
 }
 
-const FVector2D Icon16x16(16.0f, 16.0f);
-const FVector2D Icon20x20(20.0f, 20.0f);
-const FVector2D Icon24x24(24.0f, 24.0f);
-const FVector2D Icon50x50(50.0f, 50.0f);
+const FVector2f Icon16x16(16.0f, 16.0f);
+const FVector2f Icon20x20(20.0f, 20.0f);
+const FVector2f Icon24x24(24.0f, 24.0f);
+const FVector2f Icon50x50(50.0f, 50.0f);
 
 TSharedRef< FSlateStyleSet > FChaosVDStyle::Create()
 {

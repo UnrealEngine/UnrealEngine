@@ -160,8 +160,8 @@ void SPaperEditorViewport::Tick( const FGeometry& AllottedGeometry, const double
 			FViewportSelectionRectangle& Rect = *(new (PaperViewportClient->SelectionRectangles) FViewportSelectionRectangle);
 			Rect.Color = FColorList::Yellow;
 			Rect.Color.A = 0.45f;
-			Rect.TopLeft = Marquee.Rect.GetUpperLeft();
-			Rect.Dimensions = Marquee.Rect.GetSize();
+			Rect.TopLeft = FVector2D(Marquee.Rect.GetUpperLeft());
+			Rect.Dimensions = FVector2D(Marquee.Rect.GetSize());
 		}
 
 		// Tick and render the viewport
@@ -181,7 +181,7 @@ FReply SPaperEditorViewport::OnMouseButtonDown(const FGeometry& MyGeometry, cons
 		ReplyState.CaptureMouse( SharedThis(this) );
 		ReplyState.UseHighPrecisionMouseMovement( SharedThis(this) );
 
-		SoftwareCursorPosition = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) * MyGeometry.Scale );
+		SoftwareCursorPosition = PanelCoordToGraphCoord( FVector2D(MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) * MyGeometry.Scale) );
 
 		// clear any interpolation when you manually pan
 		//DeferredMovementTargetObject = nullptr;
@@ -191,7 +191,7 @@ FReply SPaperEditorViewport::OnMouseButtonDown(const FGeometry& MyGeometry, cons
 	else if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		// START MARQUEE SELECTION.
-		const FVector2D GraphMousePos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) * MyGeometry.Scale );
+		const FVector2D GraphMousePos = PanelCoordToGraphCoord( FVector2D(MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) * MyGeometry.Scale) );
 		Marquee.Start( GraphMousePos, FMarqueeOperation::OperationTypeFromMouseEvent(MouseEvent) );
 
 		// Trigger a selection update now so that single-clicks without a drag still select something
@@ -220,7 +220,7 @@ FReply SPaperEditorViewport::OnMouseButtonUp(const FGeometry& MyGeometry, const 
 		if (HasMouseCapture())
 		{
 			FSlateRect ThisPanelScreenSpaceRect = MyGeometry.GetLayoutBoundingRect();
-			const FVector2D ScreenSpaceCursorPos = MyGeometry.LocalToAbsolute( GraphCoordToPanelCoord( SoftwareCursorPosition ) / MyGeometry.Scale );
+			const FVector2f ScreenSpaceCursorPos = MyGeometry.LocalToAbsolute( FVector2f(GraphCoordToPanelCoord( SoftwareCursorPosition ) / MyGeometry.Scale) );
 
 			FIntPoint BestPositionInViewport(
 				FMath::RoundToInt( FMath::Clamp( ScreenSpaceCursorPos.X, ThisPanelScreenSpaceRect.Left, ThisPanelScreenSpaceRect.Right ) ),
@@ -309,7 +309,7 @@ FReply SPaperEditorViewport::OnMouseMove(const FGeometry& MyGeometry, const FPoi
 	if (HasMouseCapture())
 	{
 		// Track how much the mouse moved since the mouse down.
-		const FVector2D CursorDelta = MouseEvent.GetCursorDelta();
+		const FVector2D CursorDelta = FVector2D(MouseEvent.GetCursorDelta());
 		TotalMouseDelta += CursorDelta.Size();
 
 		if (bIsRightMouseButtonDown)
@@ -331,14 +331,14 @@ FReply SPaperEditorViewport::OnMouseMove(const FGeometry& MyGeometry, const FPoi
 //			TSharedPtr<SNode> NodeBeingDragged = NodeUnderMousePtr.Pin();
 
 			// Update the amount to pan panel
-			UpdateViewOffset(MyGeometry, MouseEvent.GetScreenSpacePosition());
+			UpdateViewOffset(MyGeometry, FVector2D(MouseEvent.GetScreenSpacePosition()));
 
 			const bool bCursorInDeadZone = TotalMouseDelta <= FSlateApplication::Get().GetDragTriggerDistance();
 
 			{
 				// We are marquee selecting
-				const FVector2D GraphMousePos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) * MyGeometry.Scale );
-				Marquee.Rect.UpdateEndPoint(GraphMousePos);
+				const FVector2D GraphMousePos = PanelCoordToGraphCoord( FVector2D(MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) * MyGeometry.Scale) );
+				Marquee.Rect.UpdateEndPoint(FVector2f(GraphMousePos));
 
 				return FReply::Handled();
 			}
@@ -351,7 +351,7 @@ FReply SPaperEditorViewport::OnMouseMove(const FGeometry& MyGeometry, const FPoi
 FReply SPaperEditorViewport::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	// We want to zoom into this point; i.e. keep it the same fraction offset into the panel
-	const FVector2D WidgetSpaceCursorPos = MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) * MyGeometry.Scale;
+	const FVector2D WidgetSpaceCursorPos = FVector2D(MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) * MyGeometry.Scale);
 	FVector2D PointToMaintainGraphSpace = PanelCoordToGraphCoord( WidgetSpaceCursorPos );
 
 
@@ -449,7 +449,7 @@ FVector2D SPaperEditorViewport::ComputeEdgePanAmount(const FGeometry& MyGeometry
 	// Start panning before we reach the edge of the graph panel.
 	static const float EdgePanForgivenessZone = 30.0f;
 
-	const FVector2D LocalCursorPos = MyGeometry.AbsoluteToLocal( TargetPosition );
+	const FVector2D LocalCursorPos = FVector2D(MyGeometry.AbsoluteToLocal( FVector2f(TargetPosition) ));
 
 	// If the mouse is outside of the graph area, then we want to pan in that direction.
 	// The farther out the mouse is, the more we want to pan.
@@ -513,12 +513,12 @@ void SPaperEditorViewport::PaintSoftwareCursor(const FGeometry& AllottedGeometry
 	if (bShowSoftwareCursor)
 	{
 		const FSlateBrush* Brush = FAppStyle::GetBrush(TEXT("SoftwareCursor_Grab"));
-		const FVector2D CursorSize = Brush->ImageSize / AllottedGeometry.Scale;
+		const FVector2f CursorSize = Brush->ImageSize / AllottedGeometry.Scale;
 
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			DrawLayerId,
-			AllottedGeometry.ToPaintGeometry( CursorSize, FSlateLayoutTransform(GraphCoordToPanelCoord(SoftwareCursorPosition) / AllottedGeometry.Scale - ( CursorSize * .5f )) ),
+			AllottedGeometry.ToPaintGeometry( CursorSize, FSlateLayoutTransform(FVector2f(GraphCoordToPanelCoord(SoftwareCursorPosition) / AllottedGeometry.Scale) - ( CursorSize * .5f )) ),
 			Brush);
 	}
 }

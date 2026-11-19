@@ -23,7 +23,7 @@ FTweeningUtilsStyle::FTweeningUtilsStyle()
 	SetContentRoot(PluginContentDir);
 	SetCoreContentRoot(EngineEditorSlateDir);
 	
-	const FVector2D Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
 	
 	// Tween - Slider colors
 	static_assert(static_cast<int32>(EBlendFunction::Num) == 15, "Add a color here");

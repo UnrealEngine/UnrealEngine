@@ -67,7 +67,7 @@ namespace UE::ColorGradingDetailTreeRow
 				FSlateDrawElement::MakeBox(
 					OutDrawElements,
 					LayerId,
-					AllottedGeometry.ToPaintGeometry(FVector2D(16, AllottedGeometry.GetLocalSize().Y), FSlateLayoutTransform(FVector2D(16 * IndentIndex, 0))),
+					AllottedGeometry.ToPaintGeometry(FVector2f(16, AllottedGeometry.GetLocalSize().Y), FSlateLayoutTransform(FVector2f(16 * IndentIndex, 0))),
 					BackgroundBrush,
 					ESlateDrawEffect::None,
 					BackgroundColor.GetColor(InWidgetStyle)
@@ -76,7 +76,7 @@ namespace UE::ColorGradingDetailTreeRow
 				FSlateDrawElement::MakeBox(
 					OutDrawElements,
 					LayerId + 1,
-					AllottedGeometry.ToPaintGeometry(FVector2D(16, AllottedGeometry.GetLocalSize().Y), FSlateLayoutTransform(FVector2D(16 * IndentIndex, 0))),
+					AllottedGeometry.ToPaintGeometry(FVector2f(16, AllottedGeometry.GetLocalSize().Y), FSlateLayoutTransform(FVector2f(16 * IndentIndex, 0))),
 					DropShadowBrush
 				);
 			}
@@ -176,7 +176,7 @@ namespace UE::ColorGradingDetailTreeRow
 			}
 			else
 			{
-				FVector2D ChildSize = ChildSlot.GetWidget()->GetDesiredSize();
+				FVector2f ChildSize = ChildSlot.GetWidget()->GetDesiredSize();
 
 				float XVal = FMath::Max(MinWidthVal, ChildSize.X);
 				if (MaxWidthVal > MinWidthVal)

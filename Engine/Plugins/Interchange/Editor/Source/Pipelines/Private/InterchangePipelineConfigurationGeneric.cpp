@@ -54,7 +54,7 @@ namespace UE::Interchange::Private
 		}
 
 		// Need to convert it back so that on creating the window, it will appropriately adjust for DPI scale.
-		const FVector2D ClientSize = Window->GetClientSizeInScreen() / Window->GetDPIScaleFactor();
+		const FVector2f ClientSize = Window->GetClientSizeInScreen() / Window->GetDPIScaleFactor();
 
 		FString SizeXUid = WindowsUniqueID + GetSizeXUid();
 		FString SizeYUid = WindowsUniqueID + GetSizeYUid();
@@ -93,7 +93,7 @@ EInterchangePipelineConfigurationDialogResult UInterchangePipelineConfigurationG
 	RestoreClientSize(ClientSize, WindowDialogUid);
 
 	TSharedRef<SWindow> Window = SNew(SWindow)
-		.ClientSize(ClientSize)
+		.ClientSize(FVector2f(ClientSize))
 		.MinWidth(GetMinSizeX())
 		.MinHeight(GetMinSizeY())
 		.Title_Lambda([bSceneImport = InParams.bSceneImport, bReimport = InParams.bReimport, bInvokedThroughTestPlan = InParams.bInvokedThroughTestPlan]() 

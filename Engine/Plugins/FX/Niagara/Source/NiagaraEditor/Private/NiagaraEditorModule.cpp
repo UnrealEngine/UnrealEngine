@@ -3413,7 +3413,7 @@ void FNiagaraEditorModule::GeneratePerfBaselines(TArray<UNiagaraEffectType*>& Ba
 		TSharedRef<SWindow> NewWindow = SNew(SWindow)
 			.Title(LOCTEXT("NiagaraBaselineWindow", "Gathering Niagara Performance Baselines...."))
 			.SizingRule(ESizingRule::FixedSize)
-			.ClientSize(FVector2D(1920, 1080))
+			.ClientSize(FVector2f(1920, 1080))
 			//.IsTopmostWindow(true)
 			.SupportsMaximize(false)
 			.SupportsMinimize(false);

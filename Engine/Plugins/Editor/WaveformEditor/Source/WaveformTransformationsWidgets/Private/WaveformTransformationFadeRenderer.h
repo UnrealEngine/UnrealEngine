@@ -15,8 +15,8 @@ struct FFadeRegion
 	uint32 FadeOutStartX = 0;
 	uint32 FadeOutEndX = 0;
 
-	TArray<FVector2D> FadeInCurvePoints;
-	TArray<FVector2D> FadeOutCurvePoints;
+	TArray<FVector2f> FadeInCurvePoints;
+	TArray<FVector2f> FadeOutCurvePoints;
 
 	TRange<float> FadeInStartInteractionXRange = TRange<float>::Inclusive(0.f, 0.f);
 	TRange<float> FadeInEndInteractionXRange = TRange<float>::Inclusive(0.f, 0.f);
@@ -50,17 +50,17 @@ protected:
 	void GenerateFadeCurves(const FGeometry& AllottedGeometry);
 	void UpdateInteractionRange(const FGeometry& AllottedGeometry);
 
-	bool IsCursorInFadeInteractionRange(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry) const;
+	bool IsCursorInFadeInteractionRange(const FVector2f& InLocalCursorPosition, const FGeometry& WidgetGeometry) const;
 
 	FText GetPropertyEditedByCurrentInteraction() const;
-	FVector2D GetLocalCursorPosition(const FPointerEvent& MouseEvent, const FGeometry& EventGeometry) const;
+	FVector2f GetLocalCursorPosition(const FPointerEvent& MouseEvent, const FGeometry& EventGeometry) const;
 	double ConvertXRatioToTime(const float InRatio) const;
 
 	TArray<FFadeRegion> FadeRegions;
 
 	double PixelsPerFrame = 0.0;
 	const float InteractionHandleSize = 30.0f;
-	FVector2D MousePosition;
+	FVector2f MousePosition;
 	int32 TransactionResult = INDEX_NONE;
 
 	enum class EFadeInteractionType : uint8
@@ -76,7 +76,7 @@ protected:
 
 	TPair<EFadeInteractionType, int32> FadeInteractionTypeAndIndex = TPair<EFadeInteractionType, int32>(EFadeInteractionType::None, 0);
 
-	TPair<EFadeInteractionType, int32> GetInteractionTypeAndIndexFromCursorPosition(const FVector2D& InLocalCursorPosition, const FKey MouseButton, const FGeometry& WidgetGeometry) const;
+	TPair<EFadeInteractionType, int32> GetInteractionTypeAndIndexFromCursorPosition(const FVector2f& InLocalCursorPosition, const FKey MouseButton, const FGeometry& WidgetGeometry) const;
 	void SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry, const EPropertyChangeType::Type ChangeType = EPropertyChangeType::ValueSet);
 	void ShowSelectFadeModeMenuAtCursor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 	const FSlateIcon GetFadeModeIcon(const EWaveEditorTransformationFadeMode& FadeMode) const;

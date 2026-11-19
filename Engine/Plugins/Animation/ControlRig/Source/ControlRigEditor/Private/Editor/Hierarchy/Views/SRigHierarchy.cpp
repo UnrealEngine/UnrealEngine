@@ -3076,7 +3076,7 @@ FReply SRigHierarchy::OnDragDetected(const FGeometry& MyGeometry, const FPointer
 	// so the element the user grabbed is no longer part of the selection by the time the drag is detected. MyGeometry is
 	// the geometry of the row the drag started on, so pick up the item under its center and drag that as well.
 	const FVector2f RowCenterInScreenSpace = MyGeometry.LocalToAbsolute(MyGeometry.GetLocalSize() * 0.5f);
-	if (const TSharedPtr<FRigHierarchyTreeElement>* GrabbedItem = TreeView->FindItemAtPosition(FVector2D(RowCenterInScreenSpace)))
+	if (const TSharedPtr<FRigHierarchyTreeElement>* GrabbedItem = TreeView->FindItemAtPosition(RowCenterInScreenSpace))
 	{
 		if ((*GrabbedItem)->Key.IsValid())
 		{
@@ -3415,7 +3415,7 @@ FReply SRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDro
 	{
 		if (bSummonDragDropMenu)
 		{
-			const FVector2D& SummonLocation = DragDropEvent.GetScreenSpacePosition();
+			const FVector2f SummonLocation = DragDropEvent.GetScreenSpacePosition();
 
 			// Get the context menu content. If NULL, don't open a menu.
 			UToolMenu* DragDropMenu = GetDragDropMenu(RigDragDropOp->GetElements(), TargetItem->Key.GetElement());

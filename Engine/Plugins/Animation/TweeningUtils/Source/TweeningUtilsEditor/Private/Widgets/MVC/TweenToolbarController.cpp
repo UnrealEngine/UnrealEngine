@@ -29,7 +29,7 @@ public:
 		FSlateStyleSet::SetContentRoot(PluginContentDir);
 		FSlateStyleSet::SetCoreContentRoot(EngineEditorSlateDir);
 		
-		const FVector2D Icon20x20(20.0f, 20.0f);
+		const FVector2f Icon20x20(20.0f, 20.0f);
 		FSlateBrush* BaseBrush = new IMAGE_BRUSH_SVG("Icons/SliderOvershoot_20", Icon20x20);
 		Set(BaseOvershootBrushName, BaseBrush);
 		InTweenFunctions.ForEachModel([this, &InTweenFunctions, &BaseBrush](const FTweenModel& Function) 

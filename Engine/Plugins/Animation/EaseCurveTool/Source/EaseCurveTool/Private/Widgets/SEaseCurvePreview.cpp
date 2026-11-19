@@ -209,7 +209,7 @@ int32 SEaseCurvePreview::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAl
 {
 	const bool bEnabled = ShouldBeEnabled(bInParentEnabled);
 	const ESlateDrawEffect DrawEffects = bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
-	const FVector2D LocalSize = InAllottedGeometry.GetLocalSize();
+	const FVector2f LocalSize = InAllottedGeometry.GetLocalSize();
 	const FTrackScaleInfo ScaleInfo(0.f, 1.f, 0.f, 1.f, FVector2f(PreviewSize));
 
 	const float ZeroOutputY = ScaleInfo.OutputToLocalY(0.f);
@@ -217,7 +217,7 @@ int32 SEaseCurvePreview::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAl
 
 	int32 LayerId = InLayerId;
 
-	const FVector2D AdditionalAboveHeight(BelowZeroValue * PreviewSize, AboveOneValue * PreviewSize);
+	const FVector2f AdditionalAboveHeight(BelowZeroValue * PreviewSize, AboveOneValue * PreviewSize);
 	const FPaintGeometry AbovePaintGeometry = InAllottedGeometry.ToPaintGeometry(InAllottedGeometry.GetLocalSize(), FSlateLayoutTransform(AdditionalAboveHeight));
 
 	// Draw background color
@@ -237,11 +237,11 @@ int32 SEaseCurvePreview::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAl
 		// Value = 0 line
 		if (BelowZeroValue > 0.f)
 		{
-			TArray<FVector2D> ZeroValueLinePoints;
-			ZeroValueLinePoints.Add(FVector2D(0.f, ZeroOutputY));
-			ZeroValueLinePoints.Add(FVector2D(OneFifthWidth, ZeroOutputY));
-			ZeroValueLinePoints.Add(FVector2D(LocalWidth - OneFifthWidth, ZeroOutputY));
-			ZeroValueLinePoints.Add(FVector2D(LocalWidth, ZeroOutputY));
+			TArray<FVector2f> ZeroValueLinePoints;
+			ZeroValueLinePoints.Add(FVector2f(0.f, ZeroOutputY));
+			ZeroValueLinePoints.Add(FVector2f(OneFifthWidth, ZeroOutputY));
+			ZeroValueLinePoints.Add(FVector2f(LocalWidth - OneFifthWidth, ZeroOutputY));
+			ZeroValueLinePoints.Add(FVector2f(LocalWidth, ZeroOutputY));
 			TArray<FLinearColor> ZeroValueLineColors;
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId++, AbovePaintGeometry
 				, ZeroValueLinePoints, ValueLineColors, DrawEffects, FLinearColor::White, false, InAllottedGeometry.Scale);
@@ -250,26 +250,26 @@ int32 SEaseCurvePreview::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAl
 		// Value = 1 line
 		if (AboveOneValue > 0.f)
 		{
-			TArray<FVector2D> OneValueLinePoints;
-			OneValueLinePoints.Add(FVector2D(0.f, OneOutputY));
-			OneValueLinePoints.Add(FVector2D(OneFifthWidth, OneOutputY));
-			OneValueLinePoints.Add(FVector2D(LocalWidth - OneFifthWidth, OneOutputY));
-			OneValueLinePoints.Add(FVector2D(LocalWidth, OneOutputY));
+			TArray<FVector2f> OneValueLinePoints;
+			OneValueLinePoints.Add(FVector2f(0.f, OneOutputY));
+			OneValueLinePoints.Add(FVector2f(OneFifthWidth, OneOutputY));
+			OneValueLinePoints.Add(FVector2f(LocalWidth - OneFifthWidth, OneOutputY));
+			OneValueLinePoints.Add(FVector2f(LocalWidth, OneOutputY));
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId++, AbovePaintGeometry
 				, OneValueLinePoints, ValueLineColors, DrawEffects, FLinearColor::White, false, InAllottedGeometry.Scale);
 		}
 	}
 
-	TArray<FVector2D> CurvePoints;
+	TArray<FVector2f> CurvePoints;
 	TArray<FLinearColor> CurveColors;
 	MakeCurveData(InAllottedGeometry, CurvePoints, CurveColors);
 
 	// Draw under curve fill
 	if (UnderCurveColor.IsSet())
 	{
-		for (const FVector2D& Point : CurvePoints)
+		for (const FVector2f& Point : CurvePoints)
 		{
-			const TArray<FVector2D> LinePoints = { FVector2D(Point.X, LocalSize.Y), Point };
+			const TArray<FVector2f> LinePoints = { FVector2f(Point.X, LocalSize.Y), Point };
 			const TArray<FLinearColor> LineColors = { UnderCurveColor.GetValue(), UnderCurveColor.GetValue() };
 
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId++, AbovePaintGeometry,
@@ -296,29 +296,29 @@ int32 SEaseCurvePreview::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAl
 					continue;
 				}
 
-				FVector2D MotionTrailLocation(ScaleInfo.InputToLocalX(MotionTrail.Location.X), ScaleInfo.OutputToLocalY(MotionTrail.Location.Y));
-				MotionTrailLocation -= FVector2D(MotionTrailSize * 0.5f);
-				MotionTrailLocation += MotionTrailOffset;
+				FVector2f MotionTrailLocation(ScaleInfo.InputToLocalX(MotionTrail.Location.X), ScaleInfo.OutputToLocalY(MotionTrail.Location.Y));
+				MotionTrailLocation -= FVector2f(MotionTrailSize * 0.5f);
+				MotionTrailLocation += FVector2f(MotionTrailOffset);
 				MotionTrailLocation += AdditionalAboveHeight;
 
 				FSlateDrawElement::MakeBox(OutDrawElements, LayerId++
-					, InAllottedGeometry.ToPaintGeometry(FVector2D(MotionTrailSize), FSlateLayoutTransform(MotionTrailLocation))
+					, InAllottedGeometry.ToPaintGeometry(FVector2f(MotionTrailSize), FSlateLayoutTransform(MotionTrailLocation))
 					, ImageBrush, DrawEffects, MotionTrail.Color * InWidgetStyle.GetColorAndOpacityTint());
 			}
 		}
 
 		// Draw current animation point
-		const FVector2D TangentIconLocation = CurrentAnimateLocation - (AnimationSize * 0.5f);
+		const FVector2f TangentIconLocation = FVector2f(CurrentAnimateLocation) - (AnimationSize * 0.5f);
 
 		FSlateDrawElement::MakeBox(OutDrawElements, LayerId++
-			, InAllottedGeometry.ToPaintGeometry(FVector2D(AnimationSize), FSlateLayoutTransform(TangentIconLocation + AdditionalAboveHeight))
+			, InAllottedGeometry.ToPaintGeometry(FVector2f(AnimationSize), FSlateLayoutTransform(TangentIconLocation + AdditionalAboveHeight))
 			, ImageBrush, DrawEffects, AnimationColor * InWidgetStyle.GetColorAndOpacityTint());
 	}
 
 	return LayerId;
 }
 
-void SEaseCurvePreview::MakeCurveData(const FGeometry& InGeometry, TArray<FVector2D>& OutCurvePoints, TArray<FLinearColor>& OutCurveColors) const
+void SEaseCurvePreview::MakeCurveData(const FGeometry& InGeometry, TArray<FVector2f>& OutCurvePoints, TArray<FLinearColor>& OutCurveColors) const
 {
 	const FEaseCurveTangents DrawTangents = Tangents.Get(FEaseCurveTangents());
 	const FTrackScaleInfo ScaleInfo(0.f, 1.f, 0.f, 1.f, FVector2f(PreviewSize)/*InAllottedGeometry.GetLocalSize()InGeometry.GetLocalSize()*/);
@@ -335,7 +335,7 @@ void SEaseCurvePreview::MakeCurveData(const FGeometry& InGeometry, TArray<FVecto
 		const float CurveIn = ScaleInfo.LocalXToInput(FMath::Min(StartX, EndX));
 		const float CurveOut = WeightedEvalForTwoKeys(DrawTangents, CurveIn);
 
-		const FVector2D ScreenPoint(ScaleInfo.InputToLocalX(CurveIn), ScaleInfo.OutputToLocalY(CurveOut));
+		const FVector2f ScreenPoint(ScaleInfo.InputToLocalX(CurveIn), ScaleInfo.OutputToLocalY(CurveOut));
 		OutCurvePoints.Add(ScreenPoint);
 
 		const float NewCurveStrength = CurveOut - LastOutputY;

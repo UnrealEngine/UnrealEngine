@@ -144,9 +144,9 @@ namespace UE::AIE::TimePosing
 			return;
 		}
 
-		const FVector2D CursorScreenPos = FSlateApplication::Get().GetCursorPos();
-		const FVector2D CursorLocalPos = AllottedGeometry.AbsoluteToLocal(CursorScreenPos);
-		const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+		const FVector2f CursorScreenPos = FSlateApplication::Get().GetCursorPos();
+		const FVector2f CursorLocalPos = AllottedGeometry.AbsoluteToLocal(CursorScreenPos);
+		const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
 
 		if (CursorLocalPos.X < 0.0 || CursorLocalPos.X > LocalSize.X ||
 			CursorLocalPos.Y < 0.0 || CursorLocalPos.Y > LocalSize.Y)

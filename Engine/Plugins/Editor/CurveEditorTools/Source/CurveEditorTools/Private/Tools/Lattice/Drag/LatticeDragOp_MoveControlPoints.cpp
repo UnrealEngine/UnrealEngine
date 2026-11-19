@@ -44,8 +44,8 @@ void FLatticeDragOp_MoveControlPoints::OnEndDrag(const FGeometry& InGeometry, co
 void FLatticeDragOp_MoveControlPoints::UpdateControlPoints(const FGeometry& InGeometry, const FVector2D& InScreenPosition)
 {
 	const FSlateLayoutTransform ScreenToWidget = InGeometry.GetAccumulatedLayoutTransform().Inverse();
-	const FVector2D Initial_WidgetSpace = ScreenToWidget.TransformPoint(GetInitialMousePosition());
-	const FVector2D New_WidgetSpace = ScreenToWidget.TransformPoint(InScreenPosition);
+	const FVector2D Initial_WidgetSpace = FVector2D(ScreenToWidget.TransformPoint(FVector2f(GetInitialMousePosition())));
+	const FVector2D New_WidgetSpace = FVector2D(ScreenToWidget.TransformPoint(FVector2f(InScreenPosition)));
 		
 	const FVector2D DeltaMove_WidgetSpace = New_WidgetSpace - Initial_WidgetSpace;
 	FVector2D ValuePerSlate = (Bounds.MaxValues - Bounds.MinValues) / (Bounds.MaxSlatePosition - Bounds.MinSlatePosition);

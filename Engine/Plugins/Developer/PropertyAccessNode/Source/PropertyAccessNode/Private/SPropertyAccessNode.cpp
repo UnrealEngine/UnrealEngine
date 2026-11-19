@@ -296,8 +296,8 @@ TSharedRef<SWidget> SPropertyAccessNode::UpdateTitleWidget(FText InTitleText, TS
 				.RenderTransform_Lambda([K2Node_PropertyAccess, &TextBlockStyle]()
 				{
 					const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-					FVector2D TextSize = FontMeasureService->Measure(K2Node_PropertyAccess->GetCompiledContext(), TextBlockStyle.Font);
-					return FSlateRenderTransform(FVector2D(0.0f, TextSize.Y));
+					FVector2f TextSize = FontMeasureService->Measure(K2Node_PropertyAccess->GetCompiledContext(), TextBlockStyle.Font);
+					return FSlateRenderTransform(FVector2f(0.0f, TextSize.Y));
 				})	
 				[
 					SNew(STextBlock)

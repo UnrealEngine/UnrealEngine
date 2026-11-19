@@ -528,8 +528,8 @@ int32 SCVDMetricsHistogramCanvas::PaintValues(
 			((float)(HistogramData->Bins[Index] - HistogramData->MinBinCount))/(HistogramData->MaxBinCount - HistogramData->MinBinCount);
 		const float BarHeight = AllottedGeometry.GetLocalSize().Y * NormalizedValue * HistogramBarScale;
 
-		const FVector2D BarSize(HistogramBarWidth, BarHeight);
-		const FVector2D BarPosition(
+		const FVector2f BarSize(HistogramBarWidth, BarHeight);
+		const FVector2f BarPosition(
 			(HistogramBarPadding + HistogramBarWidth) * Index, AllottedGeometry.GetLocalSize().Y - BarHeight);
 		const FPaintGeometry BarGeometry =
 			AllottedGeometry.ToPaintGeometry(BarSize, FSlateLayoutTransform(BarPosition));
@@ -542,8 +542,8 @@ int32 SCVDMetricsHistogramCanvas::PaintValues(
 
 			const FPaintGeometry PaintGeometry = AllottedGeometry.ToPaintGeometry();
 
-			FSlateDrawElement::MakeLines(OutDrawElements, ++LayerId, PaintGeometry, { FVector2d(BarPosition.X - 1, AllottedGeometry.GetLocalSize().Y), FVector2d(BarPosition.X - 1, 0) }, ESlateDrawEffect::None, BarColor, false, 1);
-			FSlateDrawElement::MakeLines(OutDrawElements, ++LayerId, PaintGeometry, { FVector2d(BarPosition.X + HistogramBarWidth + 1, AllottedGeometry.GetLocalSize().Y), FVector2d(BarPosition.X + HistogramBarWidth + 1, 0) }, 
+			FSlateDrawElement::MakeLines(OutDrawElements, ++LayerId, PaintGeometry, TArray<FVector2f>{ FVector2f(BarPosition.X - 1, AllottedGeometry.GetLocalSize().Y), FVector2f(BarPosition.X - 1, 0) }, ESlateDrawEffect::None, BarColor, false, 1);
+			FSlateDrawElement::MakeLines(OutDrawElements, ++LayerId, PaintGeometry, TArray<FVector2f>{ FVector2f(BarPosition.X + HistogramBarWidth + 1, AllottedGeometry.GetLocalSize().Y), FVector2f(BarPosition.X + HistogramBarWidth + 1, 0) }, 
 				ESlateDrawEffect::None, BarColor, false, 1);
 		}
 
@@ -651,7 +651,7 @@ FGeometry SCVDMetricsHistogramCanvas::GetClippingGeometry(const FGeometry& Allot
 	return GetHistogramBarsGeometry(AllottedGeometry);
 }
 
-int32 SCVDMetricsHistogramCanvas::GetIndexFromScreenSpacePosition(const FVector2D& ScreenSpacePosition) const
+int32 SCVDMetricsHistogramCanvas::GetIndexFromScreenSpacePosition(const FVector2f& ScreenSpacePosition) const
 {
 	if (!HistogramData || HistogramData->Bins.IsEmpty())
 	{

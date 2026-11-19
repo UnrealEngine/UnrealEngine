@@ -478,10 +478,10 @@ FReply SObjectTrackingCategoryCustomization::OnColorBlockClicked(const FGeometry
 	// The picker is only added once the menu exists (it needs the menu window), so the menu stack can't keep the window on
 	// screen from the content's desired size. Pre-adjust the summon location with a size estimate instead, like OpenColorPicker
 	// does: the default picker size plus room for the color theme blocks.
-	const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
-	const FVector2D WindowSizeEstimate = SColorPicker::DEFAULT_WINDOW_SIZE + FVector2D(0.0f, 130.0f);
-	const FVector2D SummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(
-		FSlateRect(CursorPos, CursorPos), WindowSizeEstimate, /*bAutoAdjustForDPIScale*/ true, FVector2D::ZeroVector, Orient_Horizontal);
+	const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
+	const FVector2f WindowSizeEstimate = FVector2f(SColorPicker::DEFAULT_WINDOW_SIZE) + FVector2f(0.0f, 130.0f);
+	const FVector2f SummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(
+		FSlateRect(CursorPos, CursorPos), WindowSizeEstimate, /*bAutoAdjustForDPIScale*/ true, FVector2f::ZeroVector, Orient_Horizontal);
 
 	TSharedRef<SColorPickerMenuContent> MenuContent = SNew(SColorPickerMenuContent);
 	const TSharedPtr<IMenu> Menu = FSlateApplication::Get().PushMenu(
@@ -491,7 +491,7 @@ FReply SObjectTrackingCategoryCustomization::OnColorBlockClicked(const FGeometry
 		SummonLocation,
 		FPopupTransitionEffect(FPopupTransitionEffect::None),
 		/*bFocusImmediately*/ false,
-		FVector2D::ZeroVector,
+		FVector2f::ZeroVector,
 		EPopupMethod::CreateNewWindow,
 		/*bIsCollapsedByParent*/ false);
 	if (!Menu.IsValid())

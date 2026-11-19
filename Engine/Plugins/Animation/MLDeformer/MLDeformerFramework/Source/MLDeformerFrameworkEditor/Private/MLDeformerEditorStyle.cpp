@@ -18,9 +18,9 @@ namespace UE::MLDeformer
 		const FString ResourceDir = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("MLDeformerFramework"))->GetBaseDir(), TEXT("Resources"));
 		SetContentRoot(ResourceDir);
 
-		const FVector2D Icon16x16(16.0f, 16.0f);
-		const FVector2D Icon20x20(20.0f, 20.0f);
-		const FVector2D Icon40x40(40.0f, 40.0f);
+		const FVector2f Icon16x16(16.0f, 16.0f);
+		const FVector2f Icon20x20(20.0f, 20.0f);
+		const FVector2f Icon40x40(40.0f, 40.0f);
 
 		// Icons.
 		Set("MLDeformer.Timeline.PlayIcon", new MLDEFORMER_IMAGE_BRUSH("Icons/Play_40x", Icon20x20));

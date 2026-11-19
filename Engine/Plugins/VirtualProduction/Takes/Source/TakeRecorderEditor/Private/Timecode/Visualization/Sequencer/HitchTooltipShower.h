@@ -65,7 +65,7 @@ private:
 			, OurTooltip(SNew(SToolTip)
 				.Text(InTooltipText)
 				.IsInteractive(true) // We need to set the tooltip as interactive as otherwise the tooltip is immediately hidden next frame via widget search
-				.OnSetInteractiveWindowLocation_Lambda([](FVector2D& OutPosition){ OutPosition =  FSlateApplication::Get().GetCursorPos(); })
+				.OnSetInteractiveWindowLocation_Lambda([](FVector2D& OutPosition){ OutPosition =  FVector2D(FSlateApplication::Get().GetCursorPos()); })
 				)
 		{
 			FSlateApplication& SlateApplication = FSlateApplication::Get();

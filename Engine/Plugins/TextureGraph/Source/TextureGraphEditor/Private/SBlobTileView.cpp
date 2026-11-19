@@ -21,7 +21,7 @@ void SBlobTileView::Construct(const FArguments& InArgs)
 	BlobPtr Blob = InArgs._blob;
 
 	_brush = MakeShareable(new FSlateColorBrush(FLinearColor(1, 1, 1, 1)));
-	_brush->ImageSize = FVector2D(100.0f, 100.0f);
+	_brush->ImageSize = FVector2f(100.0f, 100.0f);
 	_brush->DrawAs = ESlateBrushDrawType::Image;
 	
 	TSharedPtr<SUniformGridPanel> GridPanel;

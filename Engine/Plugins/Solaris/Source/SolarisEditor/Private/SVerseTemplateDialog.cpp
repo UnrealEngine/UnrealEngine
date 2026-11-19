@@ -233,7 +233,7 @@ bool SVerseTemplateDialog::Show(const FText& Title, const FVerseTemplateDialogOp
 	TSharedRef<SWindow> DialogWindow = SNew(SWindow)
 		.Title(Title)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(1200.f, 800.f))
+		.ClientSize(FVector2f(1200.f, 800.f))
 		.AutoCenter(EAutoCenter::PreferredWorkArea)
 		.SupportsMaximize(false)
 		.SupportsMinimize(false);

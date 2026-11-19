@@ -16,10 +16,10 @@ FVariantManagerStyle::FVariantManagerStyle() : FSlateStyleSet("VariantManagerEdi
 	}
 
 	// Const icon sizes
-	const FVector2D Icon8x8(8.0f, 8.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
+	const FVector2f Icon8x8(8.0f, 8.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon64x64(64.0f, 64.0f);
 
 	/** Color used for the background of the entire variant manager as well as the spacer border */
 	Set( "VariantManager.Panels.LightBackgroundColor", FLinearColor( FColor( 96, 96, 96, 255 ) ) );

@@ -19,10 +19,10 @@ FRewindDebuggerStyle::FRewindDebuggerStyle() :
 	// Without this, FBaseMenuBuilder's hardcoded SetStyle(..., "Menu") at MultiBoxBuilder.cpp:225 finds no match and falls back to default colors.
 	SetParentStyleName(FAppStyle::GetAppStyleSetName());
 
-	const FVector2D Icon24x24(24.0f, 24.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon12x12(12.0f, 12.0f);
+	const FVector2f Icon24x24(24.0f, 24.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon12x12(12.0f, 12.0f);
 
 	SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Animation/GameplayInsights/Content"));
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT(""));

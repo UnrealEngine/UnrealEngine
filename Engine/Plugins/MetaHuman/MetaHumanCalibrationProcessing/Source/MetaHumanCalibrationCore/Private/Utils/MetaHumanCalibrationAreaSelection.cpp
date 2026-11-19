@@ -37,8 +37,8 @@ void FMetaHumanCalibrationAreaSelection::OnDraw(const FGeometry& InAllottedGeome
 {
 	if (AreaOfInterest.IsValid())
 	{
-		FVector2D ToDrawTopLeft = FVector2D::Clamp(AreaOfInterest.GetTopLeft(), FVector2D::ZeroVector, InAllottedGeometry.GetLocalSize());
-		FVector2D ToDrawBotRight = FVector2D::Clamp(AreaOfInterest.GetBottomRight(), FVector2D::ZeroVector, InAllottedGeometry.GetLocalSize());
+		FVector2f ToDrawTopLeft = FVector2f::Clamp(AreaOfInterest.GetTopLeft(), FVector2f::ZeroVector, InAllottedGeometry.GetLocalSize());
+		FVector2f ToDrawBotRight = FVector2f::Clamp(AreaOfInterest.GetBottomRight(), FVector2f::ZeroVector, InAllottedGeometry.GetLocalSize());
 
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,

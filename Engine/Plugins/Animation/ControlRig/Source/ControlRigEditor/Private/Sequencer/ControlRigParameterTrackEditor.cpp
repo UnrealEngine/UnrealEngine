@@ -1631,7 +1631,7 @@ void FControlRigParameterTrackEditor::BakeToControlRig(const FControlRigAssetStr
 				.Title(LOCTEXT("AnimSeqTitle", "Options For Baking"))
 				.SizingRule(ESizingRule::UserSized)
 				.AutoCenter(EAutoCenter::PrimaryWorkArea)
-				.ClientSize(FVector2D(500, 445));
+				.ClientSize(FVector2f(500, 445));
 
 			TSharedPtr<SBakeToAnimAndControlRigOptionsWindow> OptionWindow;
 			Window->SetContent
@@ -8090,7 +8090,7 @@ void FControlRigParameterTrackEditor::SelectFKBonesToAnimate(UFKControlRig* Auto
 			.Title(TitleText)
 			.HasCloseButton(true)
 			.SizingRule(ESizingRule::UserSized)
-			.ClientSize(FVector2D(400.0f, 200.0f))
+			.ClientSize(FVector2f(400.0f, 200.0f))
 			.AutoCenter(EAutoCenter::PreferredWorkArea)
 			.SupportsMinimize(false);
 
@@ -8232,7 +8232,7 @@ FReply SCollapseControlsWidget::OpenDialog(bool bModal)
 {
 	check(!DialogWindow.IsValid());
 
-	const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+	const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 
 	TSharedRef<SCollapseControlsWidgetWindow> Window = SNew(SCollapseControlsWidgetWindow)
 		.Title(LOCTEXT("CollapseControls", "Collapse Controls"))

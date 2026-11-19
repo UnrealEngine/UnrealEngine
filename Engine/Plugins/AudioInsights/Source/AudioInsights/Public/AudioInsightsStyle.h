@@ -205,11 +205,11 @@ namespace UE::Audio::Insights
 			Set("AudioInsights.Analyzers.BackgroundColor", FLinearColor(0.0075f, 0.0075f, 0.0075f, 1.0f));
 
 			// Icons
-			const FVector2D Icon12(12.0f, 12.0f);
-			const FVector2D Icon16(16.0f, 16.0f);
-			const FVector2D Icon20(20.0f, 20.0f);
-			const FVector2D Icon24(24.0f, 24.0f);
-			const FVector2D Icon64(64.0f, 64.0f);
+			const FVector2f Icon12(12.0f, 12.0f);
+			const FVector2f Icon16(16.0f, 16.0f);
+			const FVector2f Icon20(20.0f, 20.0f);
+			const FVector2f Icon24(24.0f, 24.0f);
+			const FVector2f Icon64(64.0f, 64.0f);
 
 			Set("AudioInsights.Icon", new IMAGE_BRUSH_SVG(TEXT("Icons/audio_insights_icon"), Icon16));
 			Set("AudioInsights.Icon.ClearLog", new IMAGE_BRUSH_SVG(TEXT("Icons/audio_clear_log"), Icon20));

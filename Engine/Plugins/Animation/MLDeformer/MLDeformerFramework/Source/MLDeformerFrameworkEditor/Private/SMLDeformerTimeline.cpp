@@ -111,7 +111,7 @@ namespace UE::MLDeformer
 		void PanByDelta(float InDelta);
 
 		/** Determine frame time from a mouse position. */
-		FFrameTime GetFrameTimeFromMouse(const FGeometry& Geometry, FVector2D ScreenSpacePosition) const;
+		FFrameTime GetFrameTimeFromMouse(const FGeometry& Geometry, FVector2f ScreenSpacePosition) const;
 
 		FTimeSliderArgs& GetTimeSliderArgs() { return TimeSliderArgs; }
 
@@ -165,7 +165,7 @@ namespace UE::MLDeformer
 		void SetSelectionRangeStart(FFrameNumber NewStart);
 		void SetSelectionRangeEnd(FFrameNumber NewEnd);
 
-		FFrameTime ComputeFrameTimeFromMouse(const FGeometry& Geometry, FVector2D ScreenSpacePosition, FScrubRangeToScreen RangeToScreen, bool CheckSnapping = true) const;
+		FFrameTime ComputeFrameTimeFromMouse(const FGeometry& Geometry, FVector2f ScreenSpacePosition, FScrubRangeToScreen RangeToScreen, bool CheckSnapping = true) const;
 
 	private:
 		struct FScrubPixelRange
@@ -224,7 +224,7 @@ namespace UE::MLDeformer
 		int32 DraggedTimeIndex;
 
 		/** Mouse down position range. */
-		FVector2D MouseDownPosition[2];
+		FVector2f MouseDownPosition[2];
 
 		/** Geometry on mouse down. */
 		FGeometry MouseDownGeometry;
@@ -236,7 +236,7 @@ namespace UE::MLDeformer
 		double ViewStart;
 		float PixelsPerInput;
 
-		FScrubRangeToScreen(const TRange<double>& InViewInput, const FVector2D& InWidgetSize)
+		FScrubRangeToScreen(const TRange<double>& InViewInput, const FVector2f& InWidgetSize)
 		{
 			const float ViewInputRange = InViewInput.Size<double>();
 			ViewStart = InViewInput.GetLowerBoundValue();
@@ -299,9 +299,9 @@ namespace UE::MLDeformer
 		}
 	}
 
-	FFrameTime FMLTimeSliderController::ComputeFrameTimeFromMouse(const FGeometry& Geometry, FVector2D ScreenSpacePosition, FScrubRangeToScreen RangeToScreen, bool CheckSnapping) const
+	FFrameTime FMLTimeSliderController::ComputeFrameTimeFromMouse(const FGeometry& Geometry, FVector2f ScreenSpacePosition, FScrubRangeToScreen RangeToScreen, bool CheckSnapping) const
 	{
-		const FVector2D CursorPos = Geometry.AbsoluteToLocal(ScreenSpacePosition);
+		const FVector2f CursorPos = Geometry.AbsoluteToLocal(ScreenSpacePosition);
 		const double MouseValue = RangeToScreen.LocalXToInput(CursorPos.X);
 		return MouseValue * GetTickResolution();
 	}
@@ -398,7 +398,7 @@ namespace UE::MLDeformer
 			MinorDivisions = 0;
 		}
 
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNumUninitialized(2);
 
 		const bool bAntiAliasLines = false;
@@ -410,8 +410,8 @@ namespace UE::MLDeformer
 		{
 			const float MajorLinePx = RangeToScreen.InputToLocalX(CurrentMajorLine);
 
-			LinePoints[0] = FVector2D(MajorLinePx, InArgs.TickOffset);
-			LinePoints[1] = FVector2D(MajorLinePx, InArgs.TickOffset + InArgs.MajorTickHeight);
+			LinePoints[0] = FVector2f(MajorLinePx, InArgs.TickOffset);
+			LinePoints[1] = FVector2f(MajorLinePx, InArgs.TickOffset + InArgs.MajorTickHeight);
 
 			// Draw each tick mark.
 			FSlateDrawElement::MakeLines(
@@ -429,7 +429,7 @@ namespace UE::MLDeformer
 				FrameString = TimeSliderArgs.NumericTypeInterface->ToString((CurrentMajorLine * FrameResolution).RoundToFrame().Value);
 
 				// Space the text between the tick mark but slightly above.
-				const FVector2D TextOffset(MajorLinePx + 5.0f, InArgs.bMirrorLabels ? 3.0f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - (InArgs.MajorTickHeight + 3.0f)));
+				const FVector2f TextOffset(MajorLinePx + 5.0f, InArgs.bMirrorLabels ? 3.0f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - (InArgs.MajorTickHeight + 3.0f)));
 				FSlateDrawElement::MakeText(
 					OutDrawElements,
 					InArgs.StartLayer + 1,
@@ -447,8 +447,8 @@ namespace UE::MLDeformer
 				const float MinorTickHeight = ((MinorDivisions % 2 == 0) && (Step % (MinorDivisions / 2)) == 0) ? 6.0f : 2.0f;
 				const float MinorLinePx = RangeToScreen.InputToLocalX(CurrentMajorLine + Step * MajorGridStep / MinorDivisions);
 
-				LinePoints[0] = FVector2D(MinorLinePx, InArgs.bMirrorLabels ? 0.0f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - MinorTickHeight));
-				LinePoints[1] = FVector2D(MinorLinePx, LinePoints[0].Y + MinorTickHeight);
+				LinePoints[0] = FVector2f(MinorLinePx, InArgs.bMirrorLabels ? 0.0f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - MinorTickHeight));
+				LinePoints[1] = FVector2f(MinorLinePx, LinePoints[0].Y + MinorTickHeight);
 
 				// Draw each sub mark.
 				FSlateDrawElement::MakeLines(
@@ -541,13 +541,13 @@ namespace UE::MLDeformer
 
 				const FSlateFontInfo SmallLayoutFont = FCoreStyle::GetDefaultFontStyle("Regular", 10);
 				const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-				const FVector2D TextSize = FontMeasureService->Measure(FrameString, SmallLayoutFont);
+				const FVector2f TextSize = FontMeasureService->Measure(FrameString, SmallLayoutFont);
 
 				// Flip the text position if getting near the end of the view range.
 				static const float TextOffsetPx = 2.0f;
 				const bool bDrawLeft = (AllottedGeometry.Size.X - HandleEnd) < (TextSize.X + 14.0f) - TextOffsetPx;
 				const float TextPosition = bDrawLeft ? HandleStart - TextSize.X - TextOffsetPx : HandleEnd + TextOffsetPx;
-				const FVector2D TextOffset(TextPosition, Args.bMirrorLabels ? TextSize.Y - 6.f : Args.AllottedGeometry.Size.Y - (Args.MajorTickHeight + TextSize.Y));
+				const FVector2f TextOffset(TextPosition, Args.bMirrorLabels ? TextSize.Y - 6.f : Args.AllottedGeometry.Size.Y - (Args.MajorTickHeight + TextSize.Y));
 
 				FSlateDrawElement::MakeText(
 					OutDrawElements,
@@ -742,7 +742,7 @@ namespace UE::MLDeformer
 				const double LocalViewRangeMax = LocalViewRange.GetUpperBoundValue();
 
 				const FScrubRangeToScreen ScaleInfo(LocalViewRange, MyGeometry.Size);
-				const FVector2D ScreenDelta = MouseEvent.GetCursorDelta();
+				const FVector2f ScreenDelta = MouseEvent.GetCursorDelta();
 				const double InputDeltaX = ScreenDelta.X / ScaleInfo.PixelsPerInput;
 				double NewViewOutputMin = LocalViewRangeMin - InputDeltaX;
 				double NewViewOutputMax = LocalViewRangeMax - InputDeltaX;
@@ -949,11 +949,11 @@ namespace UE::MLDeformer
 			// Draw a line for the scrub position.
 			const float LinePos = RangeToScreen.InputToLocalX(TimeSliderArgs.ScrubPosition.Get().AsDecimal() / GetTickResolution().AsDecimal());
 
-			TArray<FVector2D> LinePoints;
+			TArray<FVector2f> LinePoints;
 			{
 				LinePoints.AddUninitialized(2);
-				LinePoints[0] = FVector2D(0.0f, 0.0f);
-				LinePoints[1] = FVector2D(0.0f, FMath::FloorToFloat(AllottedGeometry.Size.Y));
+				LinePoints[0] = FVector2f(0.0f, 0.0f);
+				LinePoints[1] = FVector2f(0.0f, FMath::FloorToFloat(AllottedGeometry.Size.Y));
 			}
 
 			FSlateDrawElement::MakeLines(
@@ -970,7 +970,7 @@ namespace UE::MLDeformer
 		return LayerId;
 	}
 
-	FFrameTime FMLTimeSliderController::GetFrameTimeFromMouse(const FGeometry& Geometry, FVector2D ScreenSpacePosition) const
+	FFrameTime FMLTimeSliderController::GetFrameTimeFromMouse(const FGeometry& Geometry, FVector2f ScreenSpacePosition) const
 	{
 		const FScrubRangeToScreen ScrubRangeToScreen(TimeSliderArgs.ViewRange.Get(), Geometry.Size);
 		return ComputeFrameTimeFromMouse(Geometry, ScreenSpacePosition, ScrubRangeToScreen);
@@ -1871,7 +1871,7 @@ namespace UE::MLDeformer
 		const FFrameRate DisplayRate(FMath::Max(FMath::RoundToInt(FrameRate), 1), 1);
 		const double BiggestTime = ViewRange.Get().GetUpperBoundValue();
 		const FString TickString = NumericTypeInterface->ToString((BiggestTime * DisplayRate).FrameNumber.Value);
-		const FVector2D MaxTextSize = FontMeasureService->Measure(TickString, SmallLayoutFont);
+		const FVector2f MaxTextSize =FontMeasureService->Measure(TickString, SmallLayoutFont);
 		static const float MajorTickMultiplier = 2.0f;
 		const float MinTickPx = MaxTextSize.X + 5.0f;
 		const float DesiredMajorTickPx = MaxTextSize.X * MajorTickMultiplier;

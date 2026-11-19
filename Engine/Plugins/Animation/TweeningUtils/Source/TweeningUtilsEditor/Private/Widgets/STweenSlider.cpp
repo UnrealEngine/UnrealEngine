@@ -44,8 +44,8 @@ struct FSliderWidgetData
 		/** Set when a drag is detected. Makes sure that dragging the slider updates the viewport in realtime if the slide is in a menu. */
 		TOptional<FScopedDisableThrottle> ScopedPreventThrottle;
 		
-		explicit FDelayedDragData(const FVector2D& InInitialPosition, const FKey& InEffectiveKey)
-			: DelayedDrag(InInitialPosition, InEffectiveKey)
+		explicit FDelayedDragData(const FVector2f& InInitialPosition, const FKey& InEffectiveKey)
+			: DelayedDrag(FVector2D(InInitialPosition), InEffectiveKey)
 		{}
 
 		void EnterResponsiveMode() { ScopedPreventThrottle.Emplace(); }
@@ -56,7 +56,7 @@ struct FSliderWidgetData
 	bool bStartedMouseDownOnPoint = false;
 
 	/** The last mouse position the user had. */
-	FVector2D LastMousePosition;
+	FVector2f LastMousePosition;
 	/** The last slider position the user hovered the mouse with (regardless of whether dragging or not). */
 	float LastMousePositionOnSliderBar = 0.5f;
 	
@@ -164,7 +164,7 @@ FReply STweenSlider::OnMouseButtonDown(const FGeometry& InGeometry, const FPoint
 	if (!HoverState.bIsSliderHovered)
 	{
 		Pimpl->DragData->DelayedDrag.ForceDragStart();
-		UpdateLastMousePositionOnSlider(InGeometry, InMouseEvent.GetScreenSpacePosition());
+		UpdateLastMousePositionOnSlider(InGeometry, FVector2D(InMouseEvent.GetScreenSpacePosition()));
 		Pimpl->TargetSliderPosition = Pimpl->LastMousePositionOnSliderBar;
 		OnStartDragOp();
 	}
@@ -209,9 +209,9 @@ void STweenSlider::OnMouseLeave(const FPointerEvent& MouseEvent)
 
 FReply STweenSlider::OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	const FVector2D MousePosition = InMouseEvent.GetScreenSpacePosition();
+	const FVector2f MousePosition = InMouseEvent.GetScreenSpacePosition();
 	Pimpl->LastMousePosition = MousePosition;
-	UpdateLastMousePositionOnSlider(InGeometry, MousePosition);
+	UpdateLastMousePositionOnSlider(InGeometry, FVector2D(MousePosition));
 	
 	if (Pimpl->DragData)
 	{
@@ -269,9 +269,9 @@ FVector2D STweenSlider::ComputeDesiredSize(float) const
 	FTweenWidgetArgs& SliderStyle = Pimpl->WidgetArgs;
 	const FSlateBrush* SliderIconBrush = SliderStyle.SliderIconAttr.Get();
 	
-	const FVector2D TotalButtonSize = SliderIconBrush
-		? SliderIconBrush->ImageSize + SliderStyle.Style->IconPadding.GetDesiredSize()
-		: FVector2D::ZeroVector;
+	const FVector2f TotalButtonSize = SliderIconBrush
+		? FVector2f(SliderIconBrush->ImageSize) + SliderStyle.Style->IconPadding.GetDesiredSize()
+		: FVector2f::ZeroVector;
 	
 	return FVector2D
 	{

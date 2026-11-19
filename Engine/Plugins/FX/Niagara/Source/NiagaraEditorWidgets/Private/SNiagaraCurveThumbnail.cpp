@@ -30,7 +30,7 @@ void SNiagaraCurveThumbnail::Construct(const FArguments& InArgs, const FRichCurv
 
 			const float NormalizedX = (Time - TimeMin) / TimeRange;
 			const float NormalizedY = (Value - ValueMin) / ValueRange;
-			CurvePoints.Add(FVector2D(NormalizedX * Width, (1 - NormalizedY) * Height));
+			CurvePoints.Add(FVector2f(NormalizedX * Width, (1 - NormalizedY) * Height));
 		}
 	}
 }

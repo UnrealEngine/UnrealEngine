@@ -13,8 +13,8 @@ FMetaHumanCharacterStyle::FMetaHumanCharacterStyle()
 
 	SetContentRoot(Plugin->GetContentDir());
 
-	const FVector2D Icon16{ 16.0, 16.0 };
-	const FVector2D Icon64{ 64.0, 64.0 };
+	const FVector2f Icon16{ 16.f, 16.f };
+	const FVector2f Icon64{ 64.f, 64.f };
 
 	Set(TEXT("ClassThumbnail.MetaHumanCharacter"), new IMAGE_BRUSH_SVG("UI/Icons/Asset_Character", Icon64));
 	Set(TEXT("ClassIcon.MetaHumanCharacter"), new IMAGE_BRUSH_SVG("UI/Icons/Asset_Character", Icon16));

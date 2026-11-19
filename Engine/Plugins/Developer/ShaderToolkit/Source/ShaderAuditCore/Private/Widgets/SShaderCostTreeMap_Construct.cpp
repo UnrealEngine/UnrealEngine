@@ -93,7 +93,7 @@ public:
 
 		if (MouseEvent.GetWheelDelta() > 0)
 		{
-			const FTreeMapNodeVisualInfo* NodeVisualUnderCursor = FindNodeVisualUnderCursor(MyGeometry, MouseEvent.GetScreenSpacePosition());
+			const FTreeMapNodeVisualInfo* NodeVisualUnderCursor = FindNodeVisualUnderCursor(MyGeometry, FVector2D(MouseEvent.GetScreenSpacePosition()));
 			if (NodeVisualUnderCursor != nullptr)
 			{
 				FTreeMapNodeDataPtr CurrentRoot = GetTreeRoot();
@@ -173,7 +173,7 @@ public:
 	{
 		STreeMap::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
-		const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+		const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
 		const FTreeMapNodeDataPtr Root = GetTreeRoot();
 		if (!Root.IsValid() || LocalSize.X <= 0.f || LocalSize.Y <= 0.f)
 		{

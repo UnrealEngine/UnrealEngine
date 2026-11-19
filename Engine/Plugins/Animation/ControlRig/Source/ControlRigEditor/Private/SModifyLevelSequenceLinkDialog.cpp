@@ -102,7 +102,7 @@ void ModifyLevelSequenceLinkDialog::ShowDialog(const FLevelSequenceAnimSequenceL
 		.Title(TitleText)
 		.HasCloseButton(true)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(400.f, 500.f))
+		.ClientSize(FVector2f(400.f, 500.f))
 		.AutoCenter(EAutoCenter::PreferredWorkArea)
 		.SupportsMinimize(false);
 

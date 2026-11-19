@@ -47,7 +47,7 @@ FText FMediaImageViewer::GetObjectDisplayName(const UObject* InObject)
 
 FMediaImageViewer::FMediaImageViewer(const FMediaImageViewerInfo& InImageInfo)
 	: ImageInfo(InImageInfo)
-	, BackgroundImageBrush(static_cast<UObject*>(nullptr), FVector2D(1))
+	, BackgroundImageBrush(static_cast<UObject*>(nullptr), FVector2f(1.f))
 	, Brush(nullptr)
 {
 }
@@ -198,13 +198,13 @@ bool FMediaImageViewer::UpdateMipBrush()
 
 	if (!MipAdjustedBrush.IsValid())
 	{
-		MipAdjustedBrush = MakeShared<FSlateImageBrush>(MipAdjustedRenderTarget.Get(), RequiredSizeDouble);
+		MipAdjustedBrush = MakeShared<FSlateImageBrush>(MipAdjustedRenderTarget.Get(), FVector2f(RequiredSizeDouble));
 	}
 	// If it was just created, we don't need to change the size.
 	else if (!FMath::IsNearlyEqual(MipAdjustedBrush->ImageSize.X, RequiredSize.X)
 		|| !FMath::IsNearlyEqual(MipAdjustedBrush->ImageSize.Y, RequiredSize.Y))
 	{
-		MipAdjustedBrush->SetImageSize(RequiredSizeDouble);
+		MipAdjustedBrush->SetImageSize(FVector2f(RequiredSizeDouble));
 	}
 
 	MipAdjustedMaterial->SetTextureParameterValue(TEXT("Texture"), BrushTexture);
@@ -285,7 +285,7 @@ void FMediaImageViewer::Paint(FMediaImageSlatePaintParams& InPaintParams)
 {
 	FVector2D PaintOffset = GetPaintOffset(InPaintParams.ViewerSize, InPaintParams.ViewerPosition);
 	FVector2D PaintSize = GetPaintSize();
-	FPaintGeometry PaintGeometry = InPaintParams.AllottedGeometry.ToPaintGeometry(PaintSize, FSlateLayoutTransform(PaintOffset));
+	FPaintGeometry PaintGeometry = InPaintParams.AllottedGeometry.ToPaintGeometry(FVector2f(PaintSize), FSlateLayoutTransform(FVector2f(PaintOffset)));
 
 	const FMediaImageSlatePaintGeometry Geometry = {
 		MoveTemp(PaintOffset),
@@ -441,15 +441,15 @@ void FMediaImageViewer::PaintPixelGrid(FMediaImageSlatePaintParams& InPaintParam
 	const FPaintGeometry FullGeometry = InPaintParams.AllottedGeometry.ToPaintGeometry();
 	constexpr ESlateDrawEffect DrawEffect = ESlateDrawEffect::NoPixelSnapping;
 
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	LinePoints.SetNumUninitialized(2);
 
 	// Vertical lines (pixel column boundaries)
 	for (int32 Col = FirstCol; Col <= LastCol; ++Col)
 	{
 		const float X = Position.X + Col * CellSize;
-		LinePoints[0] = FVector2D(X, ClipTop);
-		LinePoints[1] = FVector2D(X, ClipBottom);
+		LinePoints[0] = FVector2f(X, ClipTop);
+		LinePoints[1] = FVector2f(X, ClipBottom);
 		FSlateDrawElement::MakeLines(InPaintParams.DrawElements, InPaintParams.LayerId, FullGeometry, LinePoints, DrawEffect, GridColor, false, 1.f);
 	}
 
@@ -457,8 +457,8 @@ void FMediaImageViewer::PaintPixelGrid(FMediaImageSlatePaintParams& InPaintParam
 	for (int32 Row = FirstRow; Row <= LastRow; ++Row)
 	{
 		const float Y = Position.Y + Row * CellSize;
-		LinePoints[0] = FVector2D(ClipLeft, Y);
-		LinePoints[1] = FVector2D(ClipRight, Y);
+		LinePoints[0] = FVector2f(ClipLeft, Y);
+		LinePoints[1] = FVector2f(ClipRight, Y);
 		FSlateDrawElement::MakeLines(InPaintParams.DrawElements, InPaintParams.LayerId, FullGeometry, LinePoints, DrawEffect, GridColor, false, 1.f);
 	}
 

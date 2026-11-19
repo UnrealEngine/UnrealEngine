@@ -117,7 +117,7 @@ namespace MenuExtension_PCGGraphInterface
 
 		TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(FText::Format(LOCTEXT("ConfigureAndExecuteTitle", "Configure: {0}"), GraphInterface->GetDisplayName()))
-		.ClientSize(FVector2D(500, 400))
+		.ClientSize(FVector2f(500, 400))
 		.SizingRule(ESizingRule::UserSized)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)

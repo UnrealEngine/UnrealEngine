@@ -846,7 +846,7 @@ static void ExecuteDebugComparison(const TArray<FComparisonResult>& InComparison
 
 	TSharedRef<SWindow> Win = SNew(SWindow)
 		.Title(FText::FromString(TEXT("Image Comparison")))
-		.ClientSize(FVector2D(1200, 800))
+		.ClientSize(FVector2f(1200, 800))
 		[Browser];
 
 	FSlateApplication::Get().AddWindow(Win);

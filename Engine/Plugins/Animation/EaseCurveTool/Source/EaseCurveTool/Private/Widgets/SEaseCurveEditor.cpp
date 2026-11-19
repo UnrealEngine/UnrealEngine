@@ -165,7 +165,7 @@ int32 SEaseCurveEditor::OnPaint(const FPaintArgs& InArgs
 		const FSlateBrush* WhiteBrush = FAppStyle::GetBrush(TEXT("WhiteTexture"));
 
 		FSlateDrawElement::MakeBox(OutDrawElements, ++InLayerId,
-			InGeometry.ToPaintGeometry(FVector2D(InputSize, OutputSize), FSlateLayoutTransform(FVector2D(ZeroInputX, OneOutputY))),
+			InGeometry.ToPaintGeometry(FVector2f(InputSize, OutputSize), FSlateLayoutTransform(FVector2f(ZeroInputX, OneOutputY))),
 			WhiteBrush, DrawEffects, NormalAreaColor);
 	}
 
@@ -174,13 +174,13 @@ int32 SEaseCurveEditor::OnPaint(const FPaintArgs& InArgs
 		const FSlateFontInfo FontInfo = FEaseCurveStyle::Get().GetFontStyle(TEXT("Editor.ErrorFont"));
 
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		const FVector2D TextSize = FontMeasure->Measure(InText, FontInfo);
+		const FVector2f TextSize = FontMeasure->Measure(InText, FontInfo);
 
 		const float HalfInputX = ScaleInfo.InputToLocalX(0.5f);
 		const float HalfOutputY = ScaleInfo.OutputToLocalY(0.5f);
 
-		const FVector2D HalfTextSize = TextSize * 0.5f;
-		const FVector2D ActualOffset(HalfInputX - HalfTextSize.X, HalfOutputY - HalfTextSize.Y);
+		const FVector2f HalfTextSize = TextSize * 0.5f;
+		const FVector2f ActualOffset(HalfInputX - HalfTextSize.X, HalfOutputY - HalfTextSize.Y);
 
 		FSlateDrawElement::MakeText(OutDrawElements, ++InLayerId
 			, InGeometry.ToPaintGeometry(InGeometry.Size, FSlateLayoutTransform(ActualOffset))
@@ -195,15 +195,15 @@ int32 SEaseCurveEditor::OnPaint(const FPaintArgs& InArgs
 		{
 			const FSlateFontInfo FontInfo = FEaseCurveStyle::Get().GetFontStyle(TEXT("Editor.LabelFont"));
 			constexpr FLinearColor TextColor = FLinearColor(0.1f, 0.1f, 0.1f, 1.f);
-			const FVector2D TextOffset = FVector2D(4.f);
+			const FVector2f TextOffset = FVector2f(4.f);
 
 			if (StartText.IsSet())
 			{
 				const FText& Text = StartText.Get();
 				const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-				const FVector2D TextSize = FontMeasure->Measure(Text, FontInfo);
+				const FVector2f TextSize = FontMeasure->Measure(Text, FontInfo);
 
-				const FVector2D ActualOffset(ZeroInputX - (TextOffset.X + TextSize.X), ZeroOutputY - (TextOffset.Y + TextSize.Y));
+				const FVector2f ActualOffset(ZeroInputX - (TextOffset.X + TextSize.X), ZeroOutputY - (TextOffset.Y + TextSize.Y));
 
 				FSlateDrawElement::MakeText(OutDrawElements, ++InLayerId
 					, InGeometry.ToPaintGeometry(InGeometry.Size, FSlateLayoutTransform(ActualOffset))
@@ -212,7 +212,7 @@ int32 SEaseCurveEditor::OnPaint(const FPaintArgs& InArgs
 
 			if (EndText.IsSet())
 			{
-				const FVector2D ActualOffset(OneInputX + TextOffset.X, OneOutputY + TextOffset.Y);
+				const FVector2f ActualOffset(OneInputX + TextOffset.X, OneOutputY + TextOffset.Y);
 
 				FSlateDrawElement::MakeText(OutDrawElements, ++InLayerId
 					, InGeometry.ToPaintGeometry(InGeometry.Size, FSlateLayoutTransform(ActualOffset))
@@ -240,8 +240,8 @@ int32 SEaseCurveEditor::OnPaint(const FPaintArgs& InArgs
 
 	if (DragState == EDragState::MarqueeSelect)
 	{
-		const FVector2D MarqueTopLeft(FMath::Min(MouseDownLocation.X, MouseMoveLocation.X), FMath::Min(MouseDownLocation.Y, MouseMoveLocation.Y));
-		const FVector2D MarqueBottomRight(FMath::Max(MouseDownLocation.X, MouseMoveLocation.X), FMath::Max(MouseDownLocation.Y, MouseMoveLocation.Y));
+		const FVector2f MarqueTopLeft(FMath::Min(MouseDownLocation.X, MouseMoveLocation.X), FMath::Min(MouseDownLocation.Y, MouseMoveLocation.Y));
+		const FVector2f MarqueBottomRight(FMath::Max(MouseDownLocation.X, MouseMoveLocation.X), FMath::Max(MouseDownLocation.Y, MouseMoveLocation.Y));
 
 		FSlateDrawElement::MakeBox(OutDrawElements, ++InLayerId
 			, InGeometry.ToPaintGeometry(MarqueBottomRight - MarqueTopLeft, FSlateLayoutTransform(MarqueTopLeft))
@@ -267,7 +267,7 @@ int32 SEaseCurveEditor::PaintGrid(const FTrackScaleInfo& InScaleInfo
 
 	// Outside normalized area grid lines
 	{
-		const FVector2D LocalSize = InGeometry.GetLocalSize();
+		const FVector2f LocalSize = InGeometry.GetLocalSize();
 		const float ScreenGridStepX = FMath::Abs(InScaleInfo.InputToLocalX(GridStep) - InScaleInfo.InputToLocalX(0.f));
 		const float ScreenGridStepY = FMath::Abs(InScaleInfo.OutputToLocalY(GridStep) - InScaleInfo.OutputToLocalY(0.f));
 
@@ -278,9 +278,9 @@ int32 SEaseCurveEditor::PaintGrid(const FTrackScaleInfo& InScaleInfo
 		{
 			for (float ScreenX = StartX; ScreenX < LocalSize.X; ScreenX += ScreenGridStepX)
 			{
-				TArray<FVector2D> LinePoints;
-				LinePoints.Add(FVector2D(ScreenX, 0.f));
-				LinePoints.Add(FVector2D(ScreenX, LocalSize.Y));
+				TArray<FVector2f> LinePoints;
+				LinePoints.Add(FVector2f(ScreenX, 0.f));
+				LinePoints.Add(FVector2f(ScreenX, LocalSize.Y));
 
 				FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, InGeometry.ToPaintGeometry(), LinePoints, InDrawEffects, ExtendedGridColor, false);
 			}
@@ -293,9 +293,9 @@ int32 SEaseCurveEditor::PaintGrid(const FTrackScaleInfo& InScaleInfo
 		{
 			for (float ScreenY = StartY; ScreenY < LocalSize.Y; ScreenY += ScreenGridStepY)
 			{
-				TArray<FVector2D> LinePoints;
-				LinePoints.Add(FVector2D(0.f, ScreenY));
-				LinePoints.Add(FVector2D(LocalSize.X, ScreenY));
+				TArray<FVector2f> LinePoints;
+				LinePoints.Add(FVector2f(0.f, ScreenY));
+				LinePoints.Add(FVector2f(LocalSize.X, ScreenY));
 
 				FSlateDrawElement::MakeLines(OutDrawElements, InLayerId
 					, InGeometry.ToPaintGeometry(), LinePoints, InDrawEffects, ExtendedGridColor, false);
@@ -314,9 +314,9 @@ int32 SEaseCurveEditor::PaintGrid(const FTrackScaleInfo& InScaleInfo
 			const float CurveZeroY1 = InScaleInfo.OutputToLocalY(0.f);
 			const float CurveZeroY2 = InScaleInfo.OutputToLocalY(1.f);
 
-			TArray<FVector2D> LinePoints;
-			LinePoints.Add(FVector2D(ScreenX, CurveZeroY1));
-			LinePoints.Add(FVector2D(ScreenX, CurveZeroY2));
+			TArray<FVector2f> LinePoints;
+			LinePoints.Add(FVector2f(ScreenX, CurveZeroY1));
+			LinePoints.Add(FVector2f(ScreenX, CurveZeroY2));
 
 			FSlateDrawElement::MakeLines(OutDrawElements, NormalizedLayerId
 				, InGeometry.ToPaintGeometry(), LinePoints, InDrawEffects, GridColor, false);
@@ -330,9 +330,9 @@ int32 SEaseCurveEditor::PaintGrid(const FTrackScaleInfo& InScaleInfo
 			const float CurveZeroX1 = InScaleInfo.InputToLocalX(0.f);
 			const float CurveZeroX2 = InScaleInfo.InputToLocalX(1.f);
 
-			TArray<FVector2D> LinePoints;
-			LinePoints.Add(FVector2D(CurveZeroX1, ScreenY));
-			LinePoints.Add(FVector2D(CurveZeroX2, ScreenY));
+			TArray<FVector2f> LinePoints;
+			LinePoints.Add(FVector2f(CurveZeroX1, ScreenY));
+			LinePoints.Add(FVector2f(CurveZeroX2, ScreenY));
 
 			FSlateDrawElement::MakeLines(OutDrawElements, NormalizedLayerId
 				, InGeometry.ToPaintGeometry(), LinePoints, InDrawEffects, GridColor, false);
@@ -356,30 +356,30 @@ void SEaseCurveEditor::PaintNormalBounds(const FTrackScaleInfo& InScaleInfo
 	const float OneOutputY = InScaleInfo.OutputToLocalY(1.f);
 
 	// Time = 0 line
-	TArray<FVector2D> ZeroTimeLinePoints;
-	ZeroTimeLinePoints.Add(FVector2D(ZeroInputX, 0.f));
-	ZeroTimeLinePoints.Add(FVector2D(ZeroInputX, InGeometry.GetLocalSize().Y));
+	TArray<FVector2f> ZeroTimeLinePoints;
+	ZeroTimeLinePoints.Add(FVector2f(ZeroInputX, 0.f));
+	ZeroTimeLinePoints.Add(FVector2f(ZeroInputX, InGeometry.GetLocalSize().Y));
 	FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, InGeometry.ToPaintGeometry()
 		, ZeroTimeLinePoints, InDrawEffects, NormalBoundsColor, false, NormalBoundsThickness);
 
 	// Time = 1 line
-	TArray<FVector2D> OneTimeLinePoints;
-	OneTimeLinePoints.Add(FVector2D(OneInputX, 0.f));
-	OneTimeLinePoints.Add(FVector2D(OneInputX, InGeometry.GetLocalSize().Y));
+	TArray<FVector2f> OneTimeLinePoints;
+	OneTimeLinePoints.Add(FVector2f(OneInputX, 0.f));
+	OneTimeLinePoints.Add(FVector2f(OneInputX, InGeometry.GetLocalSize().Y));
 	FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, InGeometry.ToPaintGeometry()
 		, OneTimeLinePoints, InDrawEffects, NormalBoundsColor, false, NormalBoundsThickness);
 
 	// Value = 0 line
-	TArray<FVector2D> ZeroValueLinePoints;
-	ZeroValueLinePoints.Add(FVector2D(0.f, ZeroOutputY));
-	ZeroValueLinePoints.Add(FVector2D(InGeometry.GetLocalSize().X, ZeroOutputY));
+	TArray<FVector2f> ZeroValueLinePoints;
+	ZeroValueLinePoints.Add(FVector2f(0.f, ZeroOutputY));
+	ZeroValueLinePoints.Add(FVector2f(InGeometry.GetLocalSize().X, ZeroOutputY));
 	FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, InGeometry.ToPaintGeometry()
 		, ZeroValueLinePoints, InDrawEffects, NormalBoundsColor, false, NormalBoundsThickness);
 
 	// Value = 1 line
-	TArray<FVector2D> OneValueLinePoints;
-	OneValueLinePoints.Add(FVector2D(0.f, OneOutputY));
-	OneValueLinePoints.Add(FVector2D(InGeometry.GetLocalSize().X, OneOutputY));
+	TArray<FVector2f> OneValueLinePoints;
+	OneValueLinePoints.Add(FVector2f(0.f, OneOutputY));
+	OneValueLinePoints.Add(FVector2f(InGeometry.GetLocalSize().X, OneOutputY));
 	FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, InGeometry.ToPaintGeometry()
 		, OneValueLinePoints, InDrawEffects, NormalBoundsColor, false, NormalBoundsThickness);
 }
@@ -414,7 +414,7 @@ void SEaseCurveEditor::PaintCurve(const FTrackScaleInfo& InScaleInfo
 	}
 
 	// Draw curve lines
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	TArray<FLinearColor> LineColors;
 
 	for (int32 Index = 0; Index < NumKeys - 1; ++Index)
@@ -433,7 +433,7 @@ void SEaseCurveEditor::PaintCurve(const FTrackScaleInfo& InScaleInfo
 void SEaseCurveEditor::CreateLinesForSegment(const ERichCurveInterpMode InInterpMode
 	, const ERichCurveTangentMode InTangentMode
 	, const TPair<float, float>& InStartKeyTimeValue, const TPair<float, float>& InEndKeyTimeValue
-	, TArray<FVector2D>& OutLinePoints, TArray<FLinearColor>& OutLineColors
+	, TArray<FVector2f>& OutLinePoints, TArray<FLinearColor>& OutLineColors
 	, const FTrackScaleInfo& InScaleInfo) const
 {
 	static constexpr FLinearColor DisabledFadeFactor(0.03f, 0.03f, 0.03f, 1.f);
@@ -443,7 +443,7 @@ void SEaseCurveEditor::CreateLinesForSegment(const ERichCurveInterpMode InInterp
 	FLinearColor FadedCurveColor = CurveColor;
 	FadedCurveColor.A = 0.05f;
 
-	auto AddSegment = [this, &OutLinePoints, &OutLineColors, &bIsEaseCurve](const FVector2D& InPoint, FLinearColor InColor)
+	auto AddSegment = [this, &OutLinePoints, &OutLineColors, &bIsEaseCurve](const FVector2f& InPoint, FLinearColor InColor)
 	{
 		OutLinePoints.Add(InPoint);
 		OutLineColors.Add(bIsEaseCurve ? MoveTemp(InColor) : (CurveColor * DisabledFadeFactor));
@@ -454,19 +454,19 @@ void SEaseCurveEditor::CreateLinesForSegment(const ERichCurveInterpMode InInterp
 	case RCIM_Constant:
 	{
 		//@todo: should really only need 3 points here but something about the line rendering isn't quite behaving as I'd expect, so need extras
-		AddSegment(FVector2D(InStartKeyTimeValue.Key, InStartKeyTimeValue.Value), CurveColor);
-		AddSegment(FVector2D(InEndKeyTimeValue.Key, InStartKeyTimeValue.Value), CurveColor);
-		AddSegment(FVector2D(InEndKeyTimeValue.Key, InStartKeyTimeValue.Value), CurveColor);
-		AddSegment(FVector2D(InEndKeyTimeValue.Key, InEndKeyTimeValue.Value), CurveColor);
-		AddSegment(FVector2D(InEndKeyTimeValue.Key, InStartKeyTimeValue.Value), CurveColor);
+		AddSegment(FVector2f(InStartKeyTimeValue.Key, InStartKeyTimeValue.Value), CurveColor);
+		AddSegment(FVector2f(InEndKeyTimeValue.Key, InStartKeyTimeValue.Value), CurveColor);
+		AddSegment(FVector2f(InEndKeyTimeValue.Key, InStartKeyTimeValue.Value), CurveColor);
+		AddSegment(FVector2f(InEndKeyTimeValue.Key, InEndKeyTimeValue.Value), CurveColor);
+		AddSegment(FVector2f(InEndKeyTimeValue.Key, InStartKeyTimeValue.Value), CurveColor);
 
 		break;
 	}
 
 	case RCIM_Linear:
 	{
-		AddSegment(FVector2D(InStartKeyTimeValue.Key, InStartKeyTimeValue.Value), CurveColor);
-		AddSegment(FVector2D(InEndKeyTimeValue.Key, InEndKeyTimeValue.Value), CurveColor);
+		AddSegment(FVector2f(InStartKeyTimeValue.Key, InStartKeyTimeValue.Value), CurveColor);
+		AddSegment(FVector2f(InEndKeyTimeValue.Key, InEndKeyTimeValue.Value), CurveColor);
 
 		break;
 	}
@@ -514,10 +514,10 @@ void SEaseCurveEditor::CreateLinesForSegment(const ERichCurveInterpMode InInterp
 			// Add segment
 			const float CurveIn = InScaleInfo.LocalXToInput(FMath::Min(CurrentX, EndX));
 			const float CurveOut = EaseCurve->FloatCurve.Eval(CurveIn);
-			AddSegment(FVector2D(CurveIn, CurveOut), Color);
+			AddSegment(FVector2f(CurveIn, CurveOut), Color);
 		}
 
-		AddSegment(FVector2D(InEndKeyTimeValue.Key, InEndKeyTimeValue.Value), CurveColor);
+		AddSegment(FVector2f(InEndKeyTimeValue.Key, InEndKeyTimeValue.Value), CurveColor);
 
 		break;
 	}
@@ -528,7 +528,7 @@ void SEaseCurveEditor::CreateLinesForSegment(const ERichCurveInterpMode InInterp
 	// Transform to screen
 	for (auto It = OutLinePoints.CreateIterator(); It; ++It)
 	{
-		FVector2D Vec2D = *It;
+		FVector2f Vec2D = *It;
 		Vec2D.X = InScaleInfo.InputToLocalX(Vec2D.X);
 		Vec2D.Y = InScaleInfo.OutputToLocalY(Vec2D.Y);
 		*It = Vec2D;
@@ -564,7 +564,7 @@ int32 SEaseCurveEditor::PaintKeys(const FTrackScaleInfo& InScaleInfo
 		const int32 LayerToUse = bIsSelected ? SelectedLayerId : LayerId;
 
 		FSlateDrawElement::MakeBox(OutDrawElements, LayerToUse,
-			InGeometry.ToPaintGeometry(KeyHitSize, FSlateLayoutTransform(KeyIconLocation)),
+			InGeometry.ToPaintGeometry(FVector2f(KeyHitSize), FSlateLayoutTransform(FVector2f(KeyIconLocation))),
 			KeyBrush, InDrawEffects,
 			KeyBrush->GetTint(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint());
 
@@ -612,9 +612,9 @@ int32 SEaseCurveEditor::PaintTangentHandle(const FGeometry& InGeometry
 	{
 		const FLinearColor LineColor = FAppStyle::GetColor("CurveEd.TangentColor");
 
-		TArray<FVector2D> LinePoints;
-		LinePoints.Add(FVector2D(InKeyLocation));
-		LinePoints.Add(FVector2D(InTangentLocation));
+		TArray<FVector2f> LinePoints;
+		LinePoints.Add(FVector2f(InKeyLocation));
+		LinePoints.Add(FVector2f(InTangentLocation));
 
 		FSlateDrawElement::MakeLines(OutDrawElements, InLayerId++, InGeometry.ToPaintGeometry()
 			, LinePoints, InDrawEffects, LineColor, true, TangentHandleLineThickness);
@@ -627,7 +627,7 @@ int32 SEaseCurveEditor::PaintTangentHandle(const FGeometry& InGeometry
 		const FLinearColor HandleColor = bInSelected ? FStyleColors::AccentBlue.GetSpecifiedColor() : FLinearColor::White;
 
 		FSlateDrawElement::MakeBox(OutDrawElements, InLayerId++
-			, InGeometry.ToPaintGeometry(TangentDrawSize, FSlateLayoutTransform(TangentIconLocation))
+			, InGeometry.ToPaintGeometry(FVector2f(TangentDrawSize), FSlateLayoutTransform(FVector2f(TangentIconLocation)))
 			, ImageBrush, InDrawEffects, HandleColor * InWidgetStyle.GetColorAndOpacityTint());
 	}
 
@@ -652,13 +652,13 @@ int32 SEaseCurveEditor::PaintSelectionText(const FTrackScaleInfo& InScaleInfo
 		: LOCTEXT("SequencerSelection", "Sequencer Selection");
 
 	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	const FVector2D TextSize = FontMeasure->Measure(SelectionText, FontInfo);
+	const FVector2f TextSize = FontMeasure->Measure(SelectionText, FontInfo);
 
 	const float HalfInputX = InScaleInfo.InputToLocalX(0.5f);
 	const float FullOutputY = InScaleInfo.OutputToLocalY(1.0f);
 
-	const FVector2D HalfTextSize = TextSize * 0.5f;
-	const FVector2D ActualOffset(HalfInputX - HalfTextSize.X, FullOutputY - TextSize.Y);
+	const FVector2f HalfTextSize = TextSize * 0.5f;
+	const FVector2f ActualOffset(HalfInputX - HalfTextSize.X, FullOutputY - TextSize.Y);
 
 	static const FLinearColor TintColor = FStyleColors::Foreground.GetSpecifiedColor().CopyWithNewOpacity(0.5f);
 
@@ -850,7 +850,7 @@ TSharedRef<IToolTip> SEaseCurveEditor::CreateCurveToolTip()
 void SEaseCurveEditor::UpdateCurveToolTip(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
 	const FTrackScaleInfo ScaleInfo(ViewMinInput, ViewMaxInput, ViewMinOutput, ViewMaxOutput, InMyGeometry.GetLocalSize());
-	const FVector2D MousePosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+	const FVector2f MousePosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
 
 	const float Time = ScaleInfo.LocalXToInput(MousePosition.X);
 	const float Value = EaseCurve->FloatCurve.Eval(Time);
@@ -976,8 +976,8 @@ void SEaseCurveEditor::TryStartDrag(const FGeometry& InMyGeometry, const FPointe
 	const bool bMiddleMouseButton = InMouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
 	const bool bRightMouseButton = InMouseEvent.IsMouseButtonDown(EKeys::RightMouseButton);
 
-	const FVector2D MousePosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
-	const FVector2D DragVector = MousePosition - MouseDownLocation;
+	const FVector2f MousePosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+	const FVector2f DragVector = MousePosition - MouseDownLocation;
 
 	if (DragVector.SizeSquared() >= FMath::Square(DragThreshold))
 	{
@@ -1019,7 +1019,7 @@ void SEaseCurveEditor::TryStartDrag(const FGeometry& InMyGeometry, const FPointe
 void SEaseCurveEditor::ProcessDrag(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
 	const FTrackScaleInfo ScaleInfo(ViewMinInput, ViewMaxInput, ViewMinOutput, ViewMaxOutput, InMyGeometry.GetLocalSize());
-	const FVector2D ScreenDelta = InMouseEvent.GetCursorDelta();
+	const FVector2f ScreenDelta = InMouseEvent.GetCursorDelta();
 
 	FVector2D InputDelta;
 	InputDelta.X = ScreenDelta.X / ScaleInfo.PixelsPerInput;
@@ -1029,8 +1029,8 @@ void SEaseCurveEditor::ProcessDrag(const FGeometry& InMyGeometry, const FPointer
 	{
 	case EDragState::DragTangent:
 	{
-		const FVector2D MousePositionScreen = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
-		MoveSelectedTangent(ScaleInfo, MousePositionScreen - MouseDownLocation);
+		const FVector2f MousePositionScreen = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		MoveSelectedTangent(ScaleInfo, FVector2D(MousePositionScreen - MouseDownLocation));
 		break;
 	}
 	case EDragState::Pan:
@@ -1230,7 +1230,7 @@ void SEaseCurveEditor::SetOutputMinMax(const float InNewMin, const float InNewMa
 bool SEaseCurveEditor::HitTestCurves(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) const
 {
 	const FTrackScaleInfo ScaleInfo(ViewMinInput, ViewMaxInput, ViewMinOutput, ViewMaxOutput, InMyGeometry.GetLocalSize());
-	const FVector2D MousePosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+	const FVector2f MousePosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
 
 	const float Time = ScaleInfo.LocalXToInput(MousePosition.X);
 	const float Value = ScaleInfo.OutputToLocalY(EaseCurve->FloatCurve.Eval(Time));
@@ -1247,7 +1247,7 @@ bool SEaseCurveEditor::HitTestCurves(const FGeometry& InMyGeometry, const FPoint
 SEaseCurveEditor::FSelectedTangent SEaseCurveEditor::HitTestTangentHandles(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) const
 {
 	const FTrackScaleInfo ScaleInfo(ViewMinInput, ViewMaxInput, ViewMinOutput, ViewMaxOutput, InMyGeometry.GetLocalSize());
-	const FVector2D MousePosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+	const FVector2f MousePosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
 
 	auto IsInside = [&MousePosition](const FVector2D& InPosition) -> bool
 		{
@@ -1302,7 +1302,7 @@ SEaseCurveEditor::FSelectedTangent SEaseCurveEditor::HitTestTangentHandles(const
 bool SEaseCurveEditor::HitTestKey(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent, const FVector2D& InInputPosition) const
 {
 	const FTrackScaleInfo ScaleInfo(ViewMinInput, ViewMaxInput, ViewMinOutput, ViewMaxOutput, InMyGeometry.GetLocalSize());
-	const FVector2D MousePosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+	const FVector2f MousePosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
 
 	const float Time = ScaleInfo.InputToLocalX(InInputPosition.X);
 	const float Value = ScaleInfo.OutputToLocalY(InInputPosition.Y);

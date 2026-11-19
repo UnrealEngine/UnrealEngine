@@ -127,7 +127,7 @@ void SCascadeConvWarningsWindow::Construct(const FArguments& InArgs)
 
 	SWindow::Construct(SWindow::FArguments()
 		.Title(LOCTEXT("Title", "Convert To Niagara (V2) - Conversion Summary"))
-		.ClientSize(FVector2D(900.0f, 500.0f))
+		.ClientSize(FVector2f(900.0f, 500.0f))
 		[
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))

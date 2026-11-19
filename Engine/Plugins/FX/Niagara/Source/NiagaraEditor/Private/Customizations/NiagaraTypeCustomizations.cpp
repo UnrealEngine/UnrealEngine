@@ -847,7 +847,7 @@ public:
 		}
 		else
 		{
-			FVector2D ChildSize = ChildSlot.GetWidget()->GetDesiredSize();
+			FVector2D ChildSize(ChildSlot.GetWidget()->GetDesiredSize());
 
 			double XVal = FMath::Max(MinWidthVal, ChildSize.X);
 			if (MaxWidthVal > MinWidthVal)

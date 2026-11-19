@@ -1538,7 +1538,7 @@ FReply SMergeAnimLayersWidget::OpenDialog(bool bModal)
 {
 	check(!DialogWindow.IsValid());
 
-	const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+	const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 
 	TSharedRef<SMergeAnimLayersWidgetWindow> Window = SNew(SMergeAnimLayersWidgetWindow)
 		.Title(LOCTEXT("MergeAnimLayers", "Merge Anim Layer"))

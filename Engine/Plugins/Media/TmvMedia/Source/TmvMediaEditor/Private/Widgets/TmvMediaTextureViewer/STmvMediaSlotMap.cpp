@@ -180,13 +180,13 @@ int32 STmvMediaSlotMap::OnPaint(
 {
 	const FSlateBrush* CellBrush = FAppStyle::Get().GetBrush("WhiteBrush");
 
-	ComputeGridLayout(InAllottedGeometry.GetLocalSize(), Slots.Num(), PaintedCellSize, PaintedNumColumns);
+	ComputeGridLayout(FVector2D(InAllottedGeometry.GetLocalSize()),Slots.Num(), PaintedCellSize, PaintedNumColumns);
 
 	// Quads under the grid stand for every free slot, so only occupied slots cost a draw element: the full rows, then
 	// the slots of the last row.
 	const int32 NumFullRows = Slots.Num() / PaintedNumColumns;
 	const int32 NumLastRowSlots = Slots.Num() % PaintedNumColumns;
-	auto DrawFreeArea = [&InAllottedGeometry, &OutDrawElements, InLayerId, CellBrush](const FVector2D& InOffset, const FVector2D& InSize)
+	auto DrawFreeArea = [&InAllottedGeometry, &OutDrawElements, InLayerId, CellBrush](const FVector2f& InOffset, const FVector2f& InSize)
 	{
 		if (InSize.X > 0.0 && InSize.Y > 0.0)
 		{
@@ -199,14 +199,14 @@ int32 STmvMediaSlotMap::OnPaint(
 				UE::TmvMediaEditor::SlotMapColors::Free);
 		}
 	};
-	DrawFreeArea(FVector2D::ZeroVector, FVector2D(PaintedNumColumns * PaintedCellSize, NumFullRows * PaintedCellSize));
-	DrawFreeArea(FVector2D(0.0, NumFullRows * PaintedCellSize), FVector2D(NumLastRowSlots * PaintedCellSize, PaintedCellSize));
+	DrawFreeArea(FVector2f::ZeroVector, FVector2f(PaintedNumColumns * PaintedCellSize, NumFullRows * PaintedCellSize));
+	DrawFreeArea(FVector2f(0.f, NumFullRows * PaintedCellSize), FVector2f(NumLastRowSlots * PaintedCellSize, PaintedCellSize));
 
 	const int32 CellLayerId = InLayerId + 1;
-	const FVector2D CellSize(FMath::Max(1.0f, PaintedCellSize - 1.0f));
+	const FVector2f CellSize(FMath::Max(1.0f, PaintedCellSize - 1.0f));
 	auto GetCellOffset = [this](int32 InSlotIndex)
 	{
-		return FVector2D((InSlotIndex % PaintedNumColumns) * PaintedCellSize, (InSlotIndex / PaintedNumColumns) * PaintedCellSize);
+		return FVector2f((InSlotIndex % PaintedNumColumns) * PaintedCellSize, (InSlotIndex / PaintedNumColumns) * PaintedCellSize);
 	};
 
 	for (int32 SlotIndex = 0; SlotIndex < Slots.Num(); ++SlotIndex)
@@ -228,13 +228,13 @@ int32 STmvMediaSlotMap::OnPaint(
 
 	if (Slots.IsValidIndex(HoveredSlotIndex))
 	{
-		const FVector2D CellOffset = GetCellOffset(HoveredSlotIndex);
-		const TArray<FVector2D> Outline =
+		const FVector2f CellOffset = GetCellOffset(HoveredSlotIndex);
+		const TArray<FVector2f> Outline =
 		{
 			CellOffset,
-			CellOffset + FVector2D(CellSize.X, 0.0),
+			CellOffset + FVector2f(CellSize.X, 0.f),
 			CellOffset + CellSize,
-			CellOffset + FVector2D(0.0, CellSize.Y),
+			CellOffset + FVector2f(0.f, CellSize.Y),
 			CellOffset
 		};
 

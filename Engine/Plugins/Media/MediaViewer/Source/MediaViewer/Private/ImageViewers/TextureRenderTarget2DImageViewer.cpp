@@ -137,7 +137,7 @@ TSharedPtr<FSlateBrush> FTextureRenderTarget2DImageViewer::FItem::CreateThumbnai
 		return nullptr;
 	}
 
-	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceHeight()));
+	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2f(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceHeight()));
 
 	return ThumbnailBrush;
 }
@@ -201,7 +201,7 @@ FTextureRenderTarget2DImageViewer::FTextureRenderTarget2DImageViewer(const FGuid
 
 	Brush = MakeShared<FSlateImageBrush>(
 		InRenderTarget,
-		FVector2D(InRenderTarget->GetSurfaceWidth(), InRenderTarget->GetSurfaceHeight())
+		FVector2f(InRenderTarget->GetSurfaceWidth(), InRenderTarget->GetSurfaceHeight())
 	);
 	
 	SampleCache = MakeShared<FTextureSampleCache>(InRenderTarget, InRenderTarget->GetFormat());

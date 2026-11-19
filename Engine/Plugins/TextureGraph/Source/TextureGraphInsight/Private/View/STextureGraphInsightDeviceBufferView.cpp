@@ -173,7 +173,7 @@ void STextureGraphInsightDeviceBufferView::MakeWidgetMaterial() {
 	_brush = MakeShareable(
 		new FSlateDynamicImageBrush(
 			(UTexture2D*) nullptr,
-			FVector2D(_imageWidth, _imageHeight),
+			FVector2f(_imageWidth, _imageHeight),
 			//desiredSize,
 			FName(_imageName),
 			FLinearColor(1.0f, 1.0f, 1.0f, 1.0f),

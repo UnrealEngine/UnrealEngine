@@ -109,7 +109,7 @@ void SMetaHumanCalibrationSingleImageViewer::ShowImage(int32 InImageIndex)
 	}
 
 	CameraImageViewerBrush.SetResourceObject(CameraImageTexture.Get());
-	CameraImageViewerBrush.SetImageSize(FVector2D(CameraImageTexture->GetSizeX(), CameraImageTexture->GetSizeY()));
+	CameraImageViewerBrush.SetImageSize(FVector2f(CameraImageTexture->GetSizeX(), CameraImageTexture->GetSizeY()));
 	CameraImageViewerBrush.DrawAs = ESlateBrushDrawType::Image;
 
 	if (bShouldCreateNewTexture)
@@ -171,7 +171,7 @@ FReply SMetaHumanCalibrationSingleImageViewer::OnMouseButtonDown(const FGeometry
 		return SMetaHumanImageViewer::OnMouseButtonDown(InGeometry, InMouseEvent);
 	}
 
-	DraggingArea = FMetaHumanCalibrationAreaSelection(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()), EKeys::LeftMouseButton);
+	DraggingArea = FMetaHumanCalibrationAreaSelection(FVector2D(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition())), EKeys::LeftMouseButton);
 
 	FReply Reply = FReply::Handled();
 
@@ -195,7 +195,7 @@ FReply SMetaHumanCalibrationSingleImageViewer::OnMouseMove(const FGeometry& InGe
 		return SMetaHumanImageViewer::OnMouseMove(InGeometry, InMouseEvent);
 	}
 
-	FVector2D LocalMouse = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+	FVector2D LocalMouse(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 
 	if (!DraggingArea->IsDragging() && DraggingArea->AttemptDragStart(InMouseEvent))
 	{
@@ -213,9 +213,9 @@ FReply SMetaHumanCalibrationSingleImageViewer::OnMouseButtonUp(const FGeometry& 
 	{
 		if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 		{
-			FVector2D LocalMouse = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+			FVector2D LocalMouse(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 			FBox2d UvRegion = CameraImageViewerBrush.GetUVRegion();
-			FVector2D WidgetSize = InGeometry.GetLocalSize();
+			FVector2D WidgetSize(InGeometry.GetLocalSize());
 
 			OnImageClick.ExecuteIfBound(MoveTemp(LocalMouse), MoveTemp(UvRegion), MoveTemp(WidgetSize));
 			return FReply::Handled();
@@ -249,12 +249,12 @@ FReply SMetaHumanCalibrationSingleImageViewer::OnMouseButtonUp(const FGeometry& 
 		return SMetaHumanImageViewer::OnMouseButtonUp(InGeometry, InMouseEvent);
 	}
 
-	FVector2D LocalMouse = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+	FVector2D LocalMouse(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 
 	FSlateRect AreaSelected = DraggingArea->OnEnd(LocalMouse);
 
 	FBox2d UvRegion = CameraImageViewerBrush.GetUVRegion();
-	FVector2D WidgetSize = InGeometry.GetLocalSize();
+	FVector2D WidgetSize(InGeometry.GetLocalSize());
 
 	check(OnSelectionEnded.IsBound());
 	OnSelectionEnded.Execute(MoveTemp(AreaSelected), MoveTemp(UvRegion), MoveTemp(WidgetSize));

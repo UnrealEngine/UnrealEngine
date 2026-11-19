@@ -7,6 +7,6 @@ FObjectTreeConnectionDrawingPolicy::FObjectTreeConnectionDrawingPolicy(int32 InB
 {
 	// Don't draw arrowheads.
 	ArrowImage = nullptr;
-	ArrowRadius = FVector2D::ZeroVector;
+	ArrowRadius = FVector2f::ZeroVector;
 }
 

@@ -45,7 +45,7 @@ bool UPoseSearchDatabaseFactory::ConfigureProperties()
 
 	PickerWindow = SNew(SWindow)
 	.Title(LOCTEXT("CreatePoseSearchDatabaseOptions", "Pick Schema"))
-	.ClientSize(FVector2D(500, 600))
+	.ClientSize(FVector2f(500, 600))
 	.SupportsMinimize(false)
 	.SupportsMaximize(false)
 	[

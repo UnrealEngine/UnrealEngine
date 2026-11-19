@@ -32,7 +32,7 @@ int32 FWaveformTransformationDurationRenderer::OnPaint(const FPaintArgs& Args, c
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			++LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2D(RightMarginX, AllottedGeometry.Size.Y), FSlateLayoutTransform()),
+			AllottedGeometry.ToPaintGeometry(FVector2f(RightMarginX, AllottedGeometry.Size.Y), FSlateLayoutTransform()),
 			FAppStyle::GetBrush(WaveformTransformationDurationHiglightParams::BackgroundBrushName),
 			ESlateDrawEffect::None,
 			WaveformTransformationDurationHiglightParams::BoxColor);
@@ -46,7 +46,7 @@ int32 FWaveformTransformationDurationRenderer::OnPaint(const FPaintArgs& Args, c
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			++LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2D(AllottedGeometry.Size.X, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2D(LeftMarginX, 0.f))),
+			AllottedGeometry.ToPaintGeometry(FVector2f(AllottedGeometry.Size.X, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2f(LeftMarginX, 0.f))),
 			FAppStyle::GetBrush(WaveformTransformationDurationHiglightParams::BackgroundBrushName),
 			ESlateDrawEffect::None,
 			WaveformTransformationDurationHiglightParams::BoxColor);

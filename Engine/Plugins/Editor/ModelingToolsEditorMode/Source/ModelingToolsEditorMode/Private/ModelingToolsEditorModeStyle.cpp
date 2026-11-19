@@ -42,8 +42,8 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FModelingToolsEditorModeStyle::Initialize()
 {
 	// Const icon sizes
-	const FVector2D Icon28x28(28.0f, 28.0f);
-	const FVector2D Icon120(120.0f, 120.0f);
+	const FVector2f Icon28x28(28.0f, 28.0f);
+	const FVector2f Icon120(120.0f, 120.0f);
 
 	// Only register once
 	if (StyleSet.IsValid())
@@ -79,12 +79,12 @@ void FModelingToolsEditorModeStyle::Initialize()
 	{
 		// Accept/Cancel/Complete active tool
 
-		StyleSet->Set("LevelEditor.ModelingToolsMode", new IMAGE_BRUSH_SVG("Starship/geometry", FVector2D(20.0f, 20.0f)));
+		StyleSet->Set("LevelEditor.ModelingToolsMode", new IMAGE_BRUSH_SVG("Starship/geometry", FVector2f(20.0f, 20.0f)));
 
 		StyleSet->Set("ModelingMode.DefaultSettings", new FSlateImageBrush(StyleSet->RootToCoreContentDir(TEXT("../Editor/Slate/Icons/GeneralTools/Settings_40x.png")), CoreStyleConstants::Icon20x20));
 		StyleSet->Set("ModelingMode.SubToolArrow", new FSlateImageBrush(StyleSet->RootToCoreContentDir(
 			// This arrow is 25x13, but 20x13 looks better
-			TEXT("../Editor/Slate/Persona/BlendSpace/arrow_right_12x.png")), FVector2D(20,13)));
+			TEXT("../Editor/Slate/Persona/BlendSpace/arrow_right_12x.png")), FVector2f(20,13)));
 
 		// NOTE:  Old-style, need to be replaced: 
 		StyleSet->Set("ModelingToolsManagerCommands.CancelActiveTool", new IMAGE_PLUGIN_BRUSH("Icons/icon_ActiveTool_Cancel_40x", CoreStyleConstants::Icon20x20));

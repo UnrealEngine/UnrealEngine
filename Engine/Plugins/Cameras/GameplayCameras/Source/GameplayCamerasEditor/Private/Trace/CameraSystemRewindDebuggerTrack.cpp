@@ -67,7 +67,7 @@ private:
 		TRange<double> DebugTimeRange = ViewRange.Get();
 
 		SSimpleTimeSlider::FScrubRangeToScreen RangeToScreen( DebugTimeRange, AllottedGeometry.GetLocalSize() );
-		FVector2D Size = AllottedGeometry.GetLocalSize();
+		FVector2f Size = AllottedGeometry.GetLocalSize();
 
 		const TArray<FCameraSystemRewindDebuggerTrackTimelineData::DataWindow>& Windows(ActualTimelineData->Windows);
 		const int NumWindows = Windows.Num();
@@ -84,7 +84,7 @@ private:
 				FSlateDrawElement::MakeBox(
 						OutDrawElements, 
 						LayerId++,
-						AllottedGeometry.ToPaintGeometry(FVector2D(EndX - StartX, SizeY - 2), FSlateLayoutTransform(FVector2D(StartX, 1))),
+						AllottedGeometry.ToPaintGeometry(FVector2f(EndX - StartX, SizeY - 2), FSlateLayoutTransform(FVector2f(StartX, 1))),
 						BackgroundBrush, 
 						ESlateDrawEffect::None, 
 						Window.Color);

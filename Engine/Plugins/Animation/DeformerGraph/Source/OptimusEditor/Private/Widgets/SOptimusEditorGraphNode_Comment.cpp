@@ -44,7 +44,7 @@ void SOptimusEditorGraphNode_Comment::EndUserInteraction() const
 
 void SOptimusEditorGraphNode_Comment::OnSizeChanged()
 {
-	UserSize = FVector2D(GraphNode->NodeWidth, GraphNode->NodeHeight);
+	UserSize = FVector2f(GraphNode->NodeWidth, GraphNode->NodeHeight);
 }
 
 void SOptimusEditorGraphNode_Comment::OnPositionChanged()

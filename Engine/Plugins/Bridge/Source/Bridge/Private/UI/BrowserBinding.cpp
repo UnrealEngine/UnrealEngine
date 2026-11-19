@@ -221,7 +221,7 @@ void UBrowserBinding::ShowDialog(FString Type, FString Url)
 	//Initialize a dialog
 	DialogMainWindow = SNew(SWindow)
 		.Title(FText::FromString(Type))
-		.ClientSize(FVector2D(450, 700))
+		.ClientSize(FVector2f(450, 700))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)		
 		[
@@ -277,7 +277,7 @@ void UBrowserBinding::ShowLoginDialog(FString LoginUrl, FString ResponseCodeUrl)
 		//Initialize a dialog
 		DialogMainWindow = SNew(SWindow)
 			.Title(FText::FromString(TEXT("Login")))
-			.ClientSize(FVector2D(450, 700))
+			.ClientSize(FVector2f(450, 700))
 			.SupportsMaximize(false)
 #if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
 			// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
@@ -345,8 +345,8 @@ void UBrowserBinding::SwitchDragDropOp(TArray<FString> URLs, TSharedRef<FAssetDr
 	FBridgeUIManager::BrowserBinding->bWasSwitchDragOperation = false;
 	FBridgeUIManager::BrowserBinding->bIsDragging = true;
 
-	const FVector2D CurrentCursorPosition = FSlateApplication::Get().GetCursorPos();
-	const FVector2D LastCursorPosition = FSlateApplication::Get().GetLastCursorPos();
+	const FVector2f CurrentCursorPosition = FSlateApplication::Get().GetCursorPos();
+	const FVector2f LastCursorPosition = FSlateApplication::Get().GetLastCursorPos();
 
 	TSet<FKey> PressedMouseButtons;
 	PressedMouseButtons.Add(EKeys::LeftMouseButton);

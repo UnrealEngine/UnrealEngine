@@ -42,7 +42,7 @@ namespace
 	void ResizeEditor(int Width, int Height)
 	{
 		TSharedPtr<SWindow> ParentWindow = IMainFrameModule::Get().GetParentWindow();
-		ParentWindow->Resize(FVector2D(Width, Height));
+		ParentWindow->Resize(FVector2f(Width, Height));
 		FSlateApplication::Get().OnSizeChanged(ParentWindow->GetNativeWindow().ToSharedRef(), Width, Height);
 		// Triggers the NullApplication to rebuild its DisplayMetrics with the new resolution and inform slate
 		// about the updated virtual desktop size
@@ -545,7 +545,7 @@ namespace UE::EditorPixelStreaming2
 		if (bSuccess)
 		{
 			// Update editor window size
-			RootWindow->Resize(FVector2D(ResolutionX, ResolutionY));
+			RootWindow->Resize(FVector2f(ResolutionX, ResolutionY));
 			FSlateApplication::Get().OnSizeChanged(RootWindow->GetNativeWindow().ToSharedRef(), ResolutionX, ResolutionY);
 			// Triggers the NullApplication to rebuild its DisplayMetrics with the new resolution and inform slate
 			// about the updated virtual desktop size

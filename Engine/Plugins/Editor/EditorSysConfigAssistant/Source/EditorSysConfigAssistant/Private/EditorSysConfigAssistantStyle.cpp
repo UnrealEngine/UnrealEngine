@@ -20,8 +20,8 @@ FEditorSysConfigAssistantStyle::FEditorSysConfigAssistantStyle()
 	SetContentRoot( FPaths::EngineContentDir() / TEXT("Editor/Slate") );
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-	const FVector2D Icon14x14(14.f, 14.f);
-	const FVector2D Icon16x16(16.f, 16.f);
+	const FVector2f Icon14x14(14.f, 14.f);
+	const FVector2f Icon16x16(16.f, 16.f);
 
 	// Each band is rounded only on its outer corners, so the title and content read as one card.
 	const float CornerRadius = 4.0f;

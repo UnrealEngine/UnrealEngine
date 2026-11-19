@@ -75,7 +75,7 @@ void UAssetDefinition_GameplayTagAssetBase::OpenGameplayTagEditor(TArray<UObject
 
 	TSharedPtr<SWindow> Window = SNew(SWindow)
 		.Title(Title)
-		.ClientSize(FVector2D(500, 600))
+		.ClientSize(FVector2f(500, 600))
 		[
 			SNew(SGameplayTagPicker)
 				.TagContainers(Containers)

@@ -12,10 +12,10 @@ TSharedPtr<FTemplateSequenceEditorStyle> FTemplateSequenceEditorStyle::Singleton
 FTemplateSequenceEditorStyle::FTemplateSequenceEditorStyle()
 	: FSlateStyleSet("TemplateSequenceEditorStyle")
 {
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon24x24(24.0f, 24.0f);
-	const FVector2D Icon48x48(48.0f, 48.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon24x24(24.0f, 24.0f);
+	const FVector2f Icon48x48(48.0f, 48.0f);
+	const FVector2f Icon64x64(64.0f, 64.0f);
 
 	SetContentRoot(FPaths::EnginePluginsDir() / TEXT("MovieScene/TemplateSequence/Content"));
 

@@ -721,9 +721,9 @@ void FFabBrowser::RefreshNativeTabViewPort()
 
 		if (const TSharedPtr<SWindow>& ParentWindow = DockTab->GetParentWindow(); ParentWindow.IsValid())
 		{
-			const FVector2D WindowSize = ParentWindow->GetViewportSize();
+			const FVector2f WindowSize = ParentWindow->GetViewportSize();
 			const FGeometry& CachedGeometry = TabContext.WebBrowserInstance->GetCachedGeometry();
-			const UE::Math::TVector2<double>& BrowserPosition = CachedGeometry.GetAbsolutePosition();
+			const FVector2f BrowserPosition = CachedGeometry.GetAbsolutePosition();
 
 			TabContext.WebBrowserWindow->SetViewportSize(
 				FIntPoint(FMath::RoundToInt(WindowSize.X), FMath::RoundToInt(WindowSize.Y)),
@@ -1063,7 +1063,7 @@ void FFabBrowser::ShowSettings()
 	{
 		const TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(LOCTEXT("FabSettingsLabel", "Fab Settings"))
-			.ClientSize(FVector2D(600.f, 300.f))
+			.ClientSize(FVector2f(600.f, 300.f))
 			.SizingRule(ESizingRule::UserSized);
 
 		TSharedPtr<SFabSettingsWindow> SettingsWindow;

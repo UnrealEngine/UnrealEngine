@@ -576,7 +576,7 @@ public:
 		SWindow::Construct(SWindow::FArguments()
 			.Title(InArgs._Title.Get(LOCTEXT("PCGSimpleOkCancelWindowTitle", "PCG Confirmation Window")))
 			.SizingRule(ESizingRule::UserSized)
-			.ClientSize(FVector2D(400.0f, 500.0f))
+			.ClientSize(FVector2f(400.0f, 500.0f))
 			.SupportsMaximize(false)
 			.SupportsMinimize(false));
 	}

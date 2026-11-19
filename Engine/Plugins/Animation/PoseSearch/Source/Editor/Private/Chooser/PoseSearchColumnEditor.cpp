@@ -129,7 +129,7 @@ TSharedRef<SWidget> CreatePoseSearchColumnWidget(UChooserTable* Chooser, FChoose
 
 												PickerWindow = SNew(SWindow)
 													.Title(LOCTEXT("CreateDatabaseOptions", "Pick Database Schema"))
-													.ClientSize(FVector2D(500, 600))
+													.ClientSize(FVector2f(500, 600))
 													.SupportsMinimize(false)
 													.SupportsMaximize(false)
 													[

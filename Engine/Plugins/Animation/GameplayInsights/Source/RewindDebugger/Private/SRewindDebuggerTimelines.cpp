@@ -165,7 +165,7 @@ int32 SRewindDebuggerTimelines::OnPaint(const FPaintArgs& Args, const FGeometry&
 	// Paint Cursor
 	const float XPos = RangeToScreen.InputToLocalX(ScrubPosition.Get());
 
-	TArray<FVector2D> Points{ {XPos, 0}, { XPos, AllottedGeometry.Size.Y} };
+	TArray<FVector2f> Points{ {XPos, 0}, { XPos, AllottedGeometry.Size.Y} };
 
 	FSlateDrawElement::MakeLines(
 		OutDrawElements,

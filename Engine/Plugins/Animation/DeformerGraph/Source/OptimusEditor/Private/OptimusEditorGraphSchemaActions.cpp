@@ -30,7 +30,7 @@ UEdGraphNode* FOptimusGraphSchemaAction_NewNode::PerformAction(
 	
 	if (ensure(Graph != nullptr) && ensure(NodeClass != nullptr))
 	{
-		UOptimusNode* ModelNode = Graph->GetModelGraph()->AddNode(NodeClass, FDeprecateSlateVector2D(InLocation));
+		UOptimusNode* ModelNode = Graph->GetModelGraph()->AddNode(NodeClass, FVector2D(InLocation));
 
  		// FIXME: Automatic connection from the given pin.
 
@@ -57,7 +57,7 @@ UEdGraphNode* FOptimusGraphSchemaAction_NewConstantValueNode::PerformAction(
 	
 	if (ensure(Graph != nullptr) && ensure(DataType.IsValid()))
 	{
-		UOptimusNode* ModelNode = Graph->GetModelGraph()->AddValueNode(DataType, FDeprecateSlateVector2D(InLocation));
+		UOptimusNode* ModelNode = Graph->GetModelGraph()->AddValueNode(DataType, FVector2D(InLocation));
 
 		// FIXME: Automatic connection from the given pin.
 
@@ -84,7 +84,7 @@ UEdGraphNode* FOptimusGraphSchemaAction_NewDataInterfaceNode::PerformAction(
 	
 	if (ensure(Graph != nullptr) && ensure(DataInterfaceClass != nullptr))
 	{
-		UOptimusNode* ModelNode = Graph->GetModelGraph()->AddDataInterfaceNode(DataInterfaceClass, FDeprecateSlateVector2D(InLocation));
+		UOptimusNode* ModelNode = Graph->GetModelGraph()->AddDataInterfaceNode(DataInterfaceClass, FVector2D(InLocation));
 
 		// FIXME: Automatic connection from the given pin.
 
@@ -106,7 +106,7 @@ UEdGraphNode* FOptimusGraphSchemaAction_NewLoopTerminalNodes::PerformAction(UEdG
 	
 	if (ensure(Graph != nullptr))
 	{
-		TArray<UOptimusNode*> Nodes = Graph->GetModelGraph()->AddLoopTerminalNodes(FDeprecateSlateVector2D(Location));
+		TArray<UOptimusNode*> Nodes = Graph->GetModelGraph()->AddLoopTerminalNodes(FVector2D(Location));
 
 		if (ensure(Nodes.Num() == 2))
 		{
@@ -129,7 +129,7 @@ UEdGraphNode* FOptimusGraphSchemaAction_NewCommentNode::PerformAction(UEdGraph* 
 	
 	if (ensure(Graph != nullptr))
 	{
-		UOptimusNode* ModelNode = OptimusEditor::CreateCommentNode(Graph, FDeprecateSlateVector2D(Location));
+		UOptimusNode* ModelNode = OptimusEditor::CreateCommentNode(Graph, FVector2D(Location));
 
 		UEdGraphNode* GraphNode = Graph->FindGraphNodeFromModelNode(ModelNode);
 		if (GraphNode && bInSelectNewNode)
@@ -152,7 +152,7 @@ UEdGraphNode* FOptimusGraphSchemaAction_NewFunctionReferenceNode::PerformAction(
 		{
 			if (UOptimusFunctionNodeGraph* FunctionGraph = Deformer->FindFunctionByGuid(FunctionGraphGuid))
 			{
-				UOptimusNode* ModelNode = Graph->GetModelGraph()->AddFunctionReferenceNode(FunctionGraph, FDeprecateSlateVector2D(InLocation));
+				UOptimusNode* ModelNode = Graph->GetModelGraph()->AddFunctionReferenceNode(FunctionGraph, FVector2D(InLocation));
 
 				// FIXME: Automatic connection from the given pin.
 

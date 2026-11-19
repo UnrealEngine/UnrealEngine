@@ -118,7 +118,7 @@ FReply SLevelSequenceBakeTransform::OpenDialog(bool bModal)
 {
 	check(!DialogWindow.IsValid());
 
-	const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+	const FVector2f CursorPos =FSlateApplication::Get().GetCursorPos();
 
 	TSharedRef<SLevelSequenceBakeTransformDialogWindow> Window = SNew(SLevelSequenceBakeTransformDialogWindow)
 		.Title(LOCTEXT("SLevelSequenceBakeTransformWidgetTitle", "Bake Transform"))

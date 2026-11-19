@@ -73,10 +73,10 @@ int32 STestFunctionWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 	}
 
 	// Draw axies
-	TArray<FVector2D> AxisPoints;
-	AxisPoints.Add(GetWidgetPosition(0, 1, AllottedGeometry));
-	AxisPoints.Add(GetWidgetPosition(0, 0, AllottedGeometry));
-	AxisPoints.Add(GetWidgetPosition(1, 0, AllottedGeometry));
+	TArray<FVector2f> AxisPoints;
+	AxisPoints.Add(FVector2f(GetWidgetPosition(0, 1, AllottedGeometry)));
+	AxisPoints.Add(FVector2f(GetWidgetPosition(0, 0, AllottedGeometry)));
+	AxisPoints.Add(FVector2f(GetWidgetPosition(1, 0, AllottedGeometry)));
 
 	FSlateDrawElement::MakeLines(
 		OutDrawElements,
@@ -92,9 +92,9 @@ int32 STestFunctionWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 	// Draw clamping and filtering filters
 	if (PreviewData.bShowClampMin)
 	{
-		TArray<FVector2D> ClampLine;
-		ClampLine.Add(GetWidgetPosition(PreviewData.ClampMin, 0, AllottedGeometry));
-		ClampLine.Add(GetWidgetPosition(PreviewData.ClampMin, 1, AllottedGeometry));
+		TArray<FVector2f> ClampLine;
+		ClampLine.Add(FVector2f(GetWidgetPosition(PreviewData.ClampMin, 0, AllottedGeometry)));
+		ClampLine.Add(FVector2f(GetWidgetPosition(PreviewData.ClampMin, 1, AllottedGeometry)));
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
@@ -110,9 +110,9 @@ int32 STestFunctionWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 
 	if (PreviewData.bShowClampMax)
 	{
-		TArray<FVector2D> ClampLine;
-		ClampLine.Add(GetWidgetPosition(PreviewData.ClampMax, 0, AllottedGeometry));
-		ClampLine.Add(GetWidgetPosition(PreviewData.ClampMax, 1, AllottedGeometry));
+		TArray<FVector2f> ClampLine;
+		ClampLine.Add(FVector2f(GetWidgetPosition(PreviewData.ClampMax, 0, AllottedGeometry)));
+		ClampLine.Add(FVector2f(GetWidgetPosition(PreviewData.ClampMax, 1, AllottedGeometry)));
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
@@ -128,9 +128,9 @@ int32 STestFunctionWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 
 	if (PreviewData.bShowFilterLow)
 	{
-		TArray<FVector2D> FilterLine;
-		FilterLine.Add(GetWidgetPosition(PreviewData.FilterLow, 0, AllottedGeometry));
-		FilterLine.Add(GetWidgetPosition(PreviewData.FilterLow, 1, AllottedGeometry));
+		TArray<FVector2f> FilterLine;
+		FilterLine.Add(FVector2f(GetWidgetPosition(PreviewData.FilterLow, 0, AllottedGeometry)));
+		FilterLine.Add(FVector2f(GetWidgetPosition(PreviewData.FilterLow, 1, AllottedGeometry)));
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
@@ -146,9 +146,9 @@ int32 STestFunctionWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 
 	if (PreviewData.bShowFilterHigh)
 	{
-		TArray<FVector2D> FilterLine;
-		FilterLine.Add(GetWidgetPosition(PreviewData.FilterHigh, 0, AllottedGeometry));
-		FilterLine.Add(GetWidgetPosition(PreviewData.FilterHigh, 1, AllottedGeometry));
+		TArray<FVector2f> FilterLine;
+		FilterLine.Add(FVector2f(GetWidgetPosition(PreviewData.FilterHigh, 0, AllottedGeometry)));
+		FilterLine.Add(FVector2f(GetWidgetPosition(PreviewData.FilterHigh, 1, AllottedGeometry)));
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
@@ -163,7 +163,7 @@ int32 STestFunctionWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 	}
 
 	// Draw line graph
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 
 	const float DeltaX = (AllottedGeometry.Size.X / (PreviewData.Samples.Num() - 1));
 	for (int32 Idx = 0; Idx < PreviewData.Samples.Num(); Idx++)
@@ -171,7 +171,7 @@ int32 STestFunctionWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 		const float XPos = Idx * DeltaX;
 		const float YPos = (AllottedGeometry.Size.Y - 1) - (PreviewData.Samples[Idx] * AllottedGeometry.Size.Y);
 
-		LinePoints.Add(FVector2D(FMath::TruncToFloat(XPos), FMath::TruncToFloat(YPos)));
+		LinePoints.Add(FVector2f(FMath::TruncToFloat(XPos), FMath::TruncToFloat(YPos)));
 	}
 
 	FSlateDrawElement::MakeLines(

@@ -226,7 +226,7 @@ private:
 	/** Texel boundaries over the visible part of the mip. */
 	void PaintPixelGrid(const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId) const
 	{
-		const FVector2D LocalSize = InAllottedGeometry.GetLocalSize();
+		const FVector2D LocalSize = FVector2D(InAllottedGeometry.GetLocalSize());
 		const FVector2D CellSize(LocalSize.X / MipSize.X, LocalSize.Y / MipSize.Y);
 		const FVector2D VisibleMin = FVector2D(InAllottedGeometry.AbsoluteToLocal(InCullingRect.GetTopLeft())).ComponentMax(FVector2D::ZeroVector);
 		const FVector2D VisibleMax = FVector2D(InAllottedGeometry.AbsoluteToLocal(InCullingRect.GetBottomRight())).ComponentMin(LocalSize);
@@ -237,22 +237,22 @@ private:
 
 		const FPaintGeometry PaintGeometry = InAllottedGeometry.ToPaintGeometry();
 		const FLinearColor GridColor(0.0f, 0.0f, 0.0f, 0.4f);
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNum(2);
 
 		const int32 LastColumn = FMath::Min(MipSize.X, FMath::CeilToInt32(VisibleMax.X / CellSize.X));
 		for (int32 Column = FMath::FloorToInt32(VisibleMin.X / CellSize.X); Column <= LastColumn; ++Column)
 		{
-			LinePoints[0] = FVector2D(Column * CellSize.X, VisibleMin.Y);
-			LinePoints[1] = FVector2D(Column * CellSize.X, VisibleMax.Y);
+			LinePoints[0] = FVector2f(Column * CellSize.X, VisibleMin.Y);
+			LinePoints[1] = FVector2f(Column * CellSize.X, VisibleMax.Y);
 			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, PaintGeometry, LinePoints, ESlateDrawEffect::NoPixelSnapping, GridColor, /*bAntialias*/ false, 1.0f);
 		}
 
 		const int32 LastRow = FMath::Min(MipSize.Y, FMath::CeilToInt32(VisibleMax.Y / CellSize.Y));
 		for (int32 Row = FMath::FloorToInt32(VisibleMin.Y / CellSize.Y); Row <= LastRow; ++Row)
 		{
-			LinePoints[0] = FVector2D(VisibleMin.X, Row * CellSize.Y);
-			LinePoints[1] = FVector2D(VisibleMax.X, Row * CellSize.Y);
+			LinePoints[0] = FVector2f(VisibleMin.X, Row * CellSize.Y);
+			LinePoints[1] = FVector2f(VisibleMax.X, Row * CellSize.Y);
 			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, PaintGeometry, LinePoints, ESlateDrawEffect::NoPixelSnapping, GridColor, /*bAntialias*/ false, 1.0f);
 		}
 	}

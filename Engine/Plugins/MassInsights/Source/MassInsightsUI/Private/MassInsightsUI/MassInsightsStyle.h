@@ -21,11 +21,11 @@ public:
 	FMassInsightsStyle()
 		: FSlateStyleSet("MassInsightsStyle")
 	{
-		const FVector2D Icon16x16(16.0f, 16.0f);
+		const FVector2f Icon16x16(16.0f, 16.0f);
 		SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 		SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-		Set("MassProfiler.Icon.Small", new CORE_IMAGE_BRUSH("Icons/Profiler/profiler_stats_40x", FVector2D(16.0f, 16.0f)));
+		Set("MassProfiler.Icon.Small", new CORE_IMAGE_BRUSH("Icons/Profiler/profiler_stats_40x", FVector2f(16.0f, 16.0f)));
 
 		FSlateStyleRegistry::RegisterSlateStyle(*this);
 	}

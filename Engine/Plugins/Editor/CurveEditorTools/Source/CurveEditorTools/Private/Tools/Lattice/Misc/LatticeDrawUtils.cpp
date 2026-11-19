@@ -76,7 +76,7 @@ FLatticeBounds ComputeCurveBounds(const FCurveEditor& InCurveEditor, const FCurv
 
 	// A newly created view may have a zero-size until the next tick which is a problem if
 	// we ask the View for it's curve space, so we skip over it until it has a size.
-	if(View->GetCachedGeometry().GetLocalSize() == FVector2D::ZeroVector)
+	if(View->GetCachedGeometry().GetLocalSize() == FVector2f::ZeroVector)
 	{
 		return Bounds;
 	}
@@ -100,7 +100,7 @@ FLatticeBounds ComputeCurveBounds(const FCurveEditor& InCurveEditor, const FCurv
 		const FVector2D Position_ViewSpace = FVector2D(
 			ViewSpace.SecondsToScreen(KeyPosition.InputValue), ViewSpace.ValueToScreen(KeyPosition.OutputValue)
 			);
-		const FVector2D PanelSpaceLocation = ViewToViewContainerTransform.TransformPoint(Position_ViewSpace);
+		const FVector2D PanelSpaceLocation = FVector2D(ViewToViewContainerTransform.TransformPoint(FVector2f(Position_ViewSpace)));
 
 		Bounds.bIsVisible = true;
 		
@@ -141,7 +141,7 @@ bool TransformViewToViewContainer(
 	}();
 	// A newly created view may have a zero-size until the next tick which is a problem if
 	// we ask the View for it's curve space, so we skip over it until it has a size.
-	if (!View || View->GetCachedGeometry().GetLocalSize() == FVector2D::ZeroVector)
+	if (!View || View->GetCachedGeometry().GetLocalSize() == FVector2f::ZeroVector)
 	{
 		return false;
 	}
@@ -157,7 +157,7 @@ bool TransformViewToViewContainer(
 		const FVector2D Position_ViewSpace = FVector2D(
 			ViewSpace.SecondsToScreen(ControlPoint.X), ViewSpace.ValueToScreen(ControlPoint.Y)
 			);
-		const FVector2D Position_ViewContainerSpace = ViewToViewContainerTransform.TransformPoint(Position_ViewSpace);
+		const FVector2D Position_ViewContainerSpace = FVector2D(ViewToViewContainerTransform.TransformPoint(FVector2f(Position_ViewSpace)));
 		OutTransformedToViewContainer[Index] = Position_ViewContainerSpace;
 	}
 	return true;
@@ -176,9 +176,9 @@ constexpr float CellHoverInset = EdgeHoveredSideSize / 2.f;
 
 static FGeometry GetPointGeometry(const FGeometry& InLatticeGeometry, const FVector2D& ControlPoint)
 {
-	const FVector2D PointBoxSize(ControlPointAnchorWidth, ControlPointAnchorWidth);
+	const FVector2f PointBoxSize(ControlPointAnchorWidth, ControlPointAnchorWidth);
 	const FVector2D Translation = ControlPoint - FVector2D(ControlPointAnchorWidth / 2.f);
-	const FGeometry PointGeometry = InLatticeGeometry.MakeChild(PointBoxSize, FSlateLayoutTransform(Translation));
+	const FGeometry PointGeometry = InLatticeGeometry.MakeChild(PointBoxSize, FSlateLayoutTransform(FVector2f(Translation)));
 	return PointGeometry;
 }
 
@@ -195,7 +195,7 @@ static FRotatedEdgeInfo GetEdgeRenderInfo(const FGeometry& InViewContainerGeomet
 {
 	const FVector2D StartToEnd = End - Start;
 	const float EdgeLength = StartToEnd.Length();
-	const FVector2D EdgeBoxSize(EdgeLength, LatticeDrawConstants::EdgeHoveredSideSize);
+	const FVector2f EdgeBoxSize(EdgeLength, LatticeDrawConstants::EdgeHoveredSideSize);
 	
 	// Compute angle between positive X-Axis: A*B=|A||B|cos(a). A = StartToEnd, B = X-Axis, |B|=1. A*B = A.X (as B.Y = 0).
 	// Reminder: pos. X -> Angle in [0,90], neg. X, angle in [90,180].
@@ -214,7 +214,7 @@ static FRotatedEdgeInfo GetEdgeRenderInfo(const FGeometry& InViewContainerGeomet
 		Translation -= Offset;
 	}
 		
-	const FGeometry ChildGeometry = InViewContainerGeometry.MakeChild(EdgeBoxSize, FSlateLayoutTransform(Translation));
+	const FGeometry ChildGeometry = InViewContainerGeometry.MakeChild(EdgeBoxSize, FSlateLayoutTransform(FVector2f(Translation)));
 	return { ChildGeometry, Angle, Offset};
 }
 }
@@ -234,7 +234,7 @@ FLatticeHoverState ComputeLatticeHoverState(
 	{
 		const FVector2D& ControlPoint = InControlPoints[Index];
 		const FGeometry PointGeometry = LatticeDrawConstants::GetPointGeometry(InViewContainerGeometry, ControlPoint);
-		if (PointGeometry.IsUnderLocation(InMouseScreenPosition))
+		if (PointGeometry.IsUnderLocation(FVector2f(InMouseScreenPosition)))
 		{
 			HoverState.HoveredControlPoint = Index;
 			// Don't hover anything else.
@@ -260,7 +260,7 @@ FLatticeHoverState ComputeLatticeHoverState(
 		const FVector2D RotatedMouse_ViewContainer = Start + RotatedStartToMouse_ViewContainer;
 		const FSlateRect BoundingBox_ScreenSpace = EdgeGeometry.GetLayoutBoundingRect();
 		const FVector2D RotatedMousePosition_ScreenSpace = ViewContainerToAbsolute.TransformPoint(RotatedMouse_ViewContainer);
-		if (BoundingBox_ScreenSpace.ContainsPoint(RotatedMousePosition_ScreenSpace))
+		if (BoundingBox_ScreenSpace.ContainsPoint(FVector2f(RotatedMousePosition_ScreenSpace)))
 		{
 			HoverState.HoveredEdge = Index;
 			return HoverState;

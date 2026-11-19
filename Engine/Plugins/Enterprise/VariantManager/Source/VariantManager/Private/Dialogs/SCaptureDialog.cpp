@@ -56,14 +56,14 @@ void SanitizeWindowSize(float& InOutWidth, float& InOutHeight, const TSharedRef<
 	FIntPoint Res = GEngine->GetGameUserSettings()->GetDesktopResolution();
 
 	float ScaleFactor = 1.0f;
-	FVector2D BorderSize = FVector2D::ZeroVector;
+	FVector2f BorderSize = FVector2f::ZeroVector;
 
 	// This might be called on load, where Window hasn't been properly created yet. It will return
 	// 1.0f for DPIScaleFactor every time in that condition
 	if (Window->IsActive())
 	{
-		FVector2D ClientSize = Window->GetClientSizeInScreen();
-		FVector2D WindowSize = Window->GetWindowSizeFromClientSize(ClientSize);
+		FVector2f ClientSize = Window->GetClientSizeInScreen();
+		FVector2f WindowSize = Window->GetWindowSizeFromClientSize(ClientSize);
 		BorderSize = WindowSize - ClientSize;
 
 		ScaleFactor = Window->GetDPIScaleFactor() * FSlateApplicationBase::Get().GetApplicationScale();
@@ -76,8 +76,8 @@ void SanitizeWindowSize(float& InOutWidth, float& InOutHeight, const TSharedRef<
 		TSharedPtr<SWindow> TopLevelWindow = FSlateApplicationBase::Get().GetActiveTopLevelWindow();
 		if (TopLevelWindow.IsValid())
 		{
-			FVector2D ClientSize = TopLevelWindow->GetClientSizeInScreen();
-			FVector2D WindowSize = TopLevelWindow->GetWindowSizeFromClientSize(ClientSize);
+			FVector2f ClientSize = TopLevelWindow->GetClientSizeInScreen();
+			FVector2f WindowSize = TopLevelWindow->GetWindowSizeFromClientSize(ClientSize);
 			BorderSize = WindowSize - ClientSize;
 
 			ScaleFactor = TopLevelWindow->GetDPIScaleFactor() * FSlateApplicationBase::Get().GetApplicationScale();
@@ -294,7 +294,7 @@ void SCaptureDialog::Construct(const FArguments& InArgs)
 
 	SetOnWindowClosed(FOnWindowClosed::CreateLambda([=](const TSharedRef<SWindow>& WindowArg)
 	{
-		FVector2D ClientSize = WindowArg->GetClientSizeInScreen();
+		FVector2f ClientSize = WindowArg->GetClientSizeInScreen();
 
 		// Remove the effects of DPI scaling before saving
 		float ScaleFactor = WindowArg->GetDPIScaleFactor() * FSlateApplicationBase::Get().GetApplicationScale();
@@ -316,7 +316,7 @@ void SCaptureDialog::Construct(const FArguments& InArgs)
 	.Title(FText::FromString(WindowTitle))
 	.AutoCenter(EAutoCenter::PreferredWorkArea)
 	.SizingRule(ESizingRule::UserSized)
-	.ClientSize(FVector2D(InitialWidth, InitialHeight))
+	.ClientSize(FVector2f(InitialWidth, InitialHeight))
 	.IsTopmostWindow(true)
 	[
 		SNew(SBorder)

@@ -183,7 +183,7 @@ static void CreateAndroidProfiles(const FProfileParameters& Params, FString Proj
 
 void FAndroidProfileWizard::HandleCreateLauncherProfile(const ILauncherProfileManagerRef& ProfileManager)
 {
-	const FVector2D WindowSize = FVector2D(940, 540);
+	const FVector2f WindowSize = FVector2f(940, 540);
 
 	FText WindowTitle = LOCTEXT("CreateAndroidProfileWizardTitle", "Android APK + DLC");
 	FString ProjectPath = ProfileManager->GetProjectPath();

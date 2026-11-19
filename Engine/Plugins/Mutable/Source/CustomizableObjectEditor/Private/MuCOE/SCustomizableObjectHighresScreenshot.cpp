@@ -364,7 +364,7 @@ TWeakPtr<class SWindow> SCustomizableObjectHighresScreenshot::OpenDialog(
 		TSharedRef<SCustomizableObjectHighresScreenshot> Dialog = SNew(SCustomizableObjectHighresScreenshot);
 		TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title( NSLOCTEXT("CustomizableObjectEditor", "HighResolutionScreenshot", "High Resolution Screenshot") )
-			.ClientSize(FVector2D(484,231))
+			.ClientSize(FVector2f(484,231))
 			.SupportsMinimize(false)
 			.SupportsMaximize(false)
 			.FocusWhenFirstShown(true)

@@ -574,7 +574,7 @@ void FLiveLinkHubPlaybackController::OnSelectRecording()
 {
 	SAssignNew(RecordingPickerWindow, SWindow)
 		.Title(LOCTEXT("PickRecordingTitle", "Pick a recording."))
-		.ClientSize(FVector2D(750, 440))
+		.ClientSize(FVector2f(750, 440))
 		.SizingRule(ESizingRule::UserSized)
 		[
 			FLiveLinkHub::Get()->GetRecordingListController()->MakeRecordingList()

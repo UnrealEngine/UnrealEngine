@@ -2589,7 +2589,7 @@ FNiagaraConnectionDrawingPolicy::FNiagaraConnectionDrawingPolicy(int32 InBackLay
 	, GraphObj(CastChecked<UNiagaraGraph>(InGraph))
 {
 	ArrowImage = nullptr;
-	ArrowRadius = FVector2D::ZeroVector;
+	ArrowRadius = FVector2f::ZeroVector;
 	
 	DefaultDataWireThickness = Settings->DefaultDataWireThickness;
 	DefaultExecutionWireThickness = Settings->DefaultExecutionWireThickness;
@@ -2768,7 +2768,7 @@ bool FNiagaraConnectionDrawingPolicy::FindPinCenter(UEdGraphPin* Pin, FVector2D&
 	{
 		if (FArrangedWidget* pPinEntry = PinGeometries->Find((*pPinWidget).ToSharedRef()))
 		{
-			OutCenter = FGeometryHelper::CenterOf(pPinEntry->Geometry);
+			OutCenter = FVector2D(FGeometryHelper::CenterOf(pPinEntry->Geometry));
 			return true;
 		}
 	}

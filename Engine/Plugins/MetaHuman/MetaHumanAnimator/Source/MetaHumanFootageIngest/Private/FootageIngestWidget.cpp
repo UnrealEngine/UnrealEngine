@@ -2725,7 +2725,7 @@ bool SFootageIngestWidget::LoadThumbnail(const TArray<uint8>& InThumbnailRawData
 	UTexture2D* PreviewImageTexture = FImageUtils::ImportBufferAsTexture2D(InThumbnailRawData);
 	if (PreviewImageTexture)
 	{
-		InTakeItem->PreviewImage = MakeShared<FSlateImageBrush>((UObject*)PreviewImageTexture, FVector2D(PreviewImageTexture->GetSizeX(), PreviewImageTexture->GetSizeY()));
+		InTakeItem->PreviewImage = MakeShared<FSlateImageBrush>((UObject*)PreviewImageTexture, FVector2f(PreviewImageTexture->GetSizeX(), PreviewImageTexture->GetSizeY()));
 		InTakeItem->PreviewSet = true;
 
 		InTakeItem->PreviewImageTexture = PreviewImageTexture;

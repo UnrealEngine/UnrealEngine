@@ -270,7 +270,7 @@ namespace MenuExtension_AnimBlueprint
 
 		TSharedRef<SWindow> WidgetWindow = SNew(SWindow)
 			.Title(LOCTEXT("ChooseSkeletonWindowTitle", "Choose Skeleton"))
-			.ClientSize(FVector2D(400, 600));
+			.ClientSize(FVector2f(400, 600));
 
 		TSharedPtr<SSkeletonSelectorWindow> SkeletonSelectorWindow;
 		WidgetWindow->SetContent

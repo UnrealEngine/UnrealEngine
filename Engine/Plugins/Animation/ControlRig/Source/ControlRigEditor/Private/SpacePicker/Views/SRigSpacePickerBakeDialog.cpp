@@ -137,7 +137,7 @@ namespace UE::ControlRigEditor
 
 		ensure(!DialogWindow.IsValid());
 		
-		const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+		const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 
 		const TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title( LOCTEXT("SRigSpacePickerBakeDialogTitle", "Bake Controls To Specified Space") )

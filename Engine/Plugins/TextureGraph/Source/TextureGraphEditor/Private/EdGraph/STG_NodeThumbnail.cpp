@@ -26,7 +26,7 @@ void STG_NodeThumbnail::Construct(const FArguments& InArgs)
 	Brush = MakeShareable(
 		new FSlateDynamicImageBrush(
 			(UTexture2D*) nullptr,
-			FVector2D(RenderMaterial_Thumbnail::GThumbWidth, RenderMaterial_Thumbnail::GThumbHeight),
+			FVector2f(RenderMaterial_Thumbnail::GThumbWidth, RenderMaterial_Thumbnail::GThumbHeight),
 			//desiredSize,
 			BrushName,
 			FLinearColor(1.0f, 1.0f, 1.0f, 1.0f),

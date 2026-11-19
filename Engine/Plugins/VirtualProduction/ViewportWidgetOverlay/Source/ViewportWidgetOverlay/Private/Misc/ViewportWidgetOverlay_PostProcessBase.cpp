@@ -52,7 +52,7 @@ public:
 		, VirtualSlateWindow(InSlateWindow)
 		, GetDPIAttribute(MoveTemp(GetDPIAttribute))
 		, WidgetDrawSize(FIntPoint::ZeroValue)
-		, LastLocalHitLocation(FVector2D::ZeroVector)
+		, LastLocalHitLocation(FVector2f::ZeroVector)
 	{}
 
 	virtual TArray<FWidgetAndPointer> GetBubblePathAndVirtualCursors(const FGeometry& InGeometry, FVector2D DesktopSpaceCoordinate, bool bIgnoreEnabledStatus) const override
@@ -66,7 +66,7 @@ public:
 			// If this bit is skipped, then hovering widgets towards the bottom right will not work
 			// if system scale is > 100% AND the viewport size is not fixed (default).
 			const float DPI = GetDPIAttribute.Get();
-			const FVector2D LocalMouseCoordinate = DPI * InGeometry.AbsoluteToLocal(DesktopSpaceCoordinate);
+			const FVector2f LocalMouseCoordinate = DPI * InGeometry.AbsoluteToLocal(FVector2f(DesktopSpaceCoordinate));
 			
 			constexpr float CursorRadius = 0.f;
 			ArrangedWidgets = SlateWindowPin->GetHittestGrid().GetBubblePath(LocalMouseCoordinate, CursorRadius, bIgnoreEnabledStatus);
@@ -88,7 +88,7 @@ public:
 		if (TSharedPtr<SVirtualWindow> SlateWindowPin = VirtualSlateWindow.Pin())
 		{
 			FGeometry WidgetGeom;
-			ArrangedChildren.AddWidget(FArrangedWidget(SlateWindowPin.ToSharedRef(), WidgetGeom.MakeChild(WidgetDrawSize, FSlateLayoutTransform())));
+			ArrangedChildren.AddWidget(FArrangedWidget(SlateWindowPin.ToSharedRef(), WidgetGeom.MakeChild(FVector2f(WidgetDrawSize), FSlateLayoutTransform())));
 		}
 	}
 
@@ -107,7 +107,7 @@ private:
 	TWeakPtr<SVirtualWindow> VirtualSlateWindow;
 	TAttribute<float> GetDPIAttribute;
 	FIntPoint WidgetDrawSize;
-	mutable FVector2D LastLocalHitLocation;
+	mutable FVector2f LastLocalHitLocation;
 };
 }
 

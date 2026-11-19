@@ -592,7 +592,7 @@ void FLiveLinkHub::OpenAboutMenu()
 	TSharedPtr<SWindow> AboutWindow =
 		SNew(SWindow)
 		.Title(AboutWindowTitle)
-		.ClientSize(FVector2D(720.f, 538.f))
+		.ClientSize(FVector2f(720.f, 538.f))
 		.SupportsMaximize(false).SupportsMinimize(false)
 		.SizingRule(ESizingRule::FixedSize)
 		[

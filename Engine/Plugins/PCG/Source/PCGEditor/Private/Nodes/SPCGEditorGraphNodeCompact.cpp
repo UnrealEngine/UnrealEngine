@@ -116,7 +116,7 @@ void SPCGEditorGraphNodeCompact::UpdateGraphNode()
 	ContentMargin.Left += InputSidePadding;
 	ContentMargin.Right += OutputSidePadding;
 
-	const FVector2D NodeSize = ContentMargin.GetDesiredSize();
+	const FVector2D NodeSize = FVector2D(ContentMargin.GetDesiredSize());
 
 	//
 	//             ______________________

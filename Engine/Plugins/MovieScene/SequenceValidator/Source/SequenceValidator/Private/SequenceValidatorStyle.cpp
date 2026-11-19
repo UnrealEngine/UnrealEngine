@@ -18,7 +18,7 @@ TSharedPtr<FSequenceValidatorStyle> FSequenceValidatorStyle::Singleton;
 FSequenceValidatorStyle::FSequenceValidatorStyle()
 	: FSlateStyleSet("SequenceValidatorStyle")
 {
-	const FVector2D Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
 
 	const FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("SequenceValidator"))->GetContentDir();
 	SetContentRoot(ContentDir);

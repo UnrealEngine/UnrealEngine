@@ -30,13 +30,13 @@ void FNiagaraEditorStyle::Shutdown()
 	NiagaraEditorStyle.Reset();
 }
 
-const FVector2D Icon8x8(8.0f, 8.0f);
-const FVector2D Icon12x12(12.0f, 12.0f);
-const FVector2D Icon16x16(16.0f, 16.0f);
-const FVector2D Icon20x20(20.0f, 20.0f);
-const FVector2D Icon32x32(32.0f, 32.0f);
-const FVector2D Icon40x40(40.0f, 40.0f);
-const FVector2D Icon64x64(64.0f, 64.0f);
+const FVector2f Icon8x8(8.0f, 8.0f);
+const FVector2f Icon12x12(12.0f, 12.0f);
+const FVector2f Icon16x16(16.0f, 16.0f);
+const FVector2f Icon20x20(20.0f, 20.0f);
+const FVector2f Icon32x32(32.0f, 32.0f);
+const FVector2f Icon40x40(40.0f, 40.0f);
+const FVector2f Icon64x64(64.0f, 64.0f);
 
 void FNiagaraEditorStyle::InitStats()
 {
@@ -128,7 +128,7 @@ void FNiagaraEditorStyle::InitActionMenu()
 	FTextBlockStyle ActionMenuFilterText = FTextBlockStyle(NormalText)
         .SetColorAndOpacity(FSlateColor::UseForeground())
 		.SetHighlightColor(FLinearColor(0.02f, 0.3f, 0.0f))
-		.SetShadowOffset(FVector2D(1.f, 1.f))
+		.SetShadowOffset(FVector2f(1.f, 1.f))
         .SetFont(DEFAULT_FONT("Bold", 9));
         
 	FTextBlockStyle TemplateTabText = FTextBlockStyle(NormalText)
@@ -203,7 +203,7 @@ void FNiagaraEditorStyle::InitEmitterHeader()
 
 	FTextBlockStyle TabText = FTextBlockStyle(NormalText)
 		.SetFont(DEFAULT_FONT("Regular", 12))
-		.SetShadowOffset(FVector2D(0, 1))
+		.SetShadowOffset(FVector2f(0, 1))
 		.SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.9f));
 	
 	Set("NiagaraEditor.AttributeSpreadsheetTabText", TabText);
@@ -249,13 +249,13 @@ void FNiagaraEditorStyle::InitParameters()
 	Set("NiagaraEditor.ParameterName.NamespaceText", FTextBlockStyle(NormalText)
 		.SetFont(DEFAULT_FONT("Bold", 8))
 		.SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f, 0.9f))
-		.SetShadowOffset(FVector2D(1, 1))
+		.SetShadowOffset(FVector2f(1, 1))
 		.SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.7f)));
 
 	Set("NiagaraEditor.ParameterName.NamespaceTextDark", FTextBlockStyle(NormalText)
 		.SetFont(DEFAULT_FONT("Bold", 8))
 		.SetColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.9f))
-		.SetShadowOffset(FVector2D(1, 1))
+		.SetShadowOffset(FVector2f(1, 1))
 		.SetShadowColorAndOpacity(FLinearColor(1.0, 1.0, 1.0, 0.25f)));
 
 	Set("NiagaraEditor.ParameterName.TypeText", FTextBlockStyle(NormalText)
@@ -265,7 +265,7 @@ void FNiagaraEditorStyle::InitParameters()
 	FTextBlockStyle InlineEditableTextBlockReadOnly = FTextBlockStyle(NormalText)
 		.SetFont(DEFAULT_FONT("Regular", 9))
 		.SetColorAndOpacity(FSlateColor::UseForeground())
-		.SetShadowOffset(FVector2D::ZeroVector)
+		.SetShadowOffset(FVector2f::ZeroVector)
 		.SetShadowColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f, 0.5));
 
 	FEditableTextBoxStyle InlineEditableTextBlockEditable = FEditableTextBoxStyle()
@@ -324,7 +324,7 @@ void FNiagaraEditorStyle::InitCodeView()
 	Set("NiagaraEditor.CodeView.Checkbox.Text", FTextBlockStyle(NormalText)
 		.SetFont(DEFAULT_FONT("Bold", 12))
 		.SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f, 0.9f))
-		.SetShadowOffset(FVector2D(1, 1))
+		.SetShadowOffset(FVector2f(1, 1))
 		.SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.9f)));
 
 	constexpr int32 LogFontSize = 9;
@@ -396,7 +396,7 @@ void FNiagaraEditorStyle::InitIcons()
 	Set("NiagaraEditor.Module.AddPin", new IMAGE_BRUSH("Icons/PlusSymbol_12x", Icon12x12, FLinearColor::Gray));
 	Set("NiagaraEditor.Module.RemovePin", new IMAGE_BRUSH("Icons/MinusSymbol_12x", Icon12x12, FLinearColor::Gray));
 	Set("NiagaraEditor.Module.DynamicInput", new IMAGE_BRUSH_SVG("Icons/DynamicInput", Icon16x16));
-	Set("NiagaraEditor.Module.TypeIconPill", new IMAGE_BRUSH_SVG("Icons/TypeIconPill", FVector2D(5.0f, 16.0f)));
+	Set("NiagaraEditor.Module.TypeIconPill", new IMAGE_BRUSH_SVG("Icons/TypeIconPill", FVector2f(5.0f, 16.0f)));
 
 	FLinearColor EmitterIconColor(FColor(126, 87, 67));
 	FLinearColor ParticleIconColor(FColor(87, 107, 61));
@@ -655,7 +655,7 @@ void FNiagaraEditorStyle::InitScriptGraph()
 
 void FNiagaraEditorStyle::InitDebuggerStyle()
 {
-	const FVector2D Icon24x24(24.0f, 24.0f);
+	const FVector2f Icon24x24(24.0f, 24.0f);
 	
 	Set("NiagaraEditor.Debugger.PlayIcon", new IMAGE_BRUSH("Icons/Debugger/Play", Icon24x24));
 	Set("NiagaraEditor.Debugger.SpeedIcon", new IMAGE_BRUSH("Icons/Debugger/Speed", Icon24x24));

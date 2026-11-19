@@ -362,7 +362,7 @@ int32 STG_EditorGraphNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 
 	if (bSelected)
 	{
-		const FVector2D NodeShadowSize = GetDefault<UGraphEditorSettings>()->GetShadowDeltaSize();
+		const FVector2f NodeShadowSize = GetDefault<UGraphEditorSettings>()->GetShadowDeltaSize();
 		const FSlateBrush* ShadowBrush = GetShadowBrush(bSelected);
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,

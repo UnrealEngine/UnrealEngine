@@ -165,7 +165,7 @@ FReply FCurveEditorLatticeTool::OnMouseButtonDown(
 			if (HoverState.IsHovered())
 			{
 				DelayedDragData.Emplace(
-					InMouseEvent.GetScreenSpacePosition(),
+					FVector2D(InMouseEvent.GetScreenSpacePosition()),
 					InMouseEvent.GetEffectingButton(),
 					Bounds,
 					HoverState
@@ -211,7 +211,7 @@ FReply FCurveEditorLatticeTool::OnMouseMove(
 	TSharedRef<SWidget> InOwningWidget, const FGeometry& InViewContainerGeometry, const FPointerEvent& InMouseEvent
 	)
 {
-	FinalMouseScreenSpacePosition = InMouseEvent.GetScreenSpacePosition();
+	FinalMouseScreenSpacePosition = FVector2D(InMouseEvent.GetScreenSpacePosition());
 	
 	if (DelayedDragData.IsSet())
 	{
@@ -961,7 +961,7 @@ bool FCurveEditorLatticeTool::ComputeHoverStateForLeftClick(
 	{
 		const TArray<FVector2D> ControlPointsInSlate = ComputeDrawControlPoints(*CurveEditor);
 		const FLatticeHoverState HoverState = ComputeLatticeHoverState(
-			InViewContainerGeometry, InMouseEvent.GetScreenSpacePosition(),
+			InViewContainerGeometry, FVector2D(InMouseEvent.GetScreenSpacePosition()),
 			ControlPointsInSlate, ComputeDrawControlEdges(ControlPointsInSlate),
 			GetGlobalDeformer().NumPointsInWidth(), GetGlobalDeformer().NumCells()
 			);

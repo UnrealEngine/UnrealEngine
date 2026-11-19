@@ -215,9 +215,9 @@ int32 SFlipbookTimeline::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 
 	// Draw a line for the current scrub cursor
 	++LayerId;
-	TArray<FVector2D> LinePoints;
-	LinePoints.Add(FVector2D(CurrentTimeXPos, 0.f));
-	LinePoints.Add(FVector2D(CurrentTimeXPos, AllottedGeometry.GetLocalSize().Y));
+	TArray<FVector2f> LinePoints;
+	LinePoints.Add(FVector2f(CurrentTimeXPos, 0.f));
+	LinePoints.Add(FVector2f(CurrentTimeXPos, AllottedGeometry.GetLocalSize().Y));
 
 	FSlateDrawElement::MakeLines(
 		OutDrawElements,

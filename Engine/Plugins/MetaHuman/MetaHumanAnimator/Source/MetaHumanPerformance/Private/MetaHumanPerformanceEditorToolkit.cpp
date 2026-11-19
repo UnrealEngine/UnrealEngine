@@ -2454,7 +2454,7 @@ bool FMetaHumanPerformanceEditorToolkit::ShowCalibrationPickerForDepthGeneration
 		.Title(LOCTEXT("CalibrationPickerTitle", "Camera Calibration Required"))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
-		.ClientSize(FVector2D(500, 350));
+		.ClientSize(FVector2f(500, 350));
 
 	TWeakPtr<SWindow> WeakPickerWindow = PickerWindow;
 

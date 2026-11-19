@@ -22,7 +22,7 @@ void SChaosBrowseTraceFileSourceModal::Construct(const FArguments& InArgs)
 	.SupportsMinimize(false)
 	.SupportsMaximize(false)
 	.UserResizeBorder(0)
-	.ClientSize(FVector2D(350, 140))
+	.ClientSize(FVector2f(350, 140))
 	[
 		SNew(SVerticalBox)
 		+SVerticalBox::Slot()

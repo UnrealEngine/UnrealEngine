@@ -35,7 +35,7 @@ bool UCineAssemblySchemaFactory::ConfigureProperties()
 
 	TSharedRef<SCineAssemblySchemaWindow> SchemaWidget = SNew(SCineAssemblySchemaWindow, CurrentPath);
 
-	const FVector2D DefaultWindowSize = FVector2D(1400, 750);
+	const FVector2f DefaultWindowSize = FVector2f(1400, 750);
 
 	TSharedRef<SWindow> NewSchemaWindow = SNew(SWindow)
 		.Title(NSLOCTEXT("CineAssemblySchemaFactory", "WindowTitleCreateNew", "Create Assembly Schema"))

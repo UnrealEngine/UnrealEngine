@@ -32,7 +32,7 @@ void SMetaHumanGenerateDepthWindow::Construct(const FArguments& InArgs)
 		.Title(LOCTEXT("SMetaHumanGenerateDepthWindow_Title", "Choose Options for Depth Generation"))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
-		.ClientSize(FVector2D(450, 450))
+		.ClientSize(FVector2f(450, 450))
 		[
 			SNew(SVerticalBox)
 			+SVerticalBox::Slot()

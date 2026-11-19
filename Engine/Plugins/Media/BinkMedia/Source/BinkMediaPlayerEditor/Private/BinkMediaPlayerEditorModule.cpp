@@ -31,8 +31,8 @@ struct FBinkMediaPlayerEditorStyle final : FSlateStyleSet
 		SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Media/MediaPlayerEditor/Content"));
 
 		// toolbar icons
-		FVector2D Icon20x20(20, 20);
-		FVector2D Icon40x40(40, 40);
+		FVector2f Icon20x20(20, 20);
+		FVector2f Icon40x40(40, 40);
 		Set("BinkMediaPlayerEditor.PauseMedia", new IMAGE_BRUSH("icon_pause_40x", Icon40x40));
 		Set("BinkMediaPlayerEditor.PauseMedia.Small", new IMAGE_BRUSH("icon_pause_40x", Icon20x20));
 		Set("BinkMediaPlayerEditor.PlayMedia", new IMAGE_BRUSH("icon_play_40x", Icon40x40));

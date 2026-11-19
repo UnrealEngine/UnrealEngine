@@ -44,7 +44,7 @@ public:
 		{
 			ProgressWindow = SNew(SWindow)
 				.Title(InDescription)
-				.ClientSize(FVector2D(400, 110))
+				.ClientSize(FVector2f(400.f, 110.f))
 				.IsTopmostWindow(true)
 				.SupportsMinimize(false)
 				.SupportsMaximize(false)

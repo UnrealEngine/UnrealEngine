@@ -1345,7 +1345,7 @@ namespace UE::CustomizableObjectScripting::Private
 		const UEdGraphNode* Node = nullptr;
 		if (NodeClass->IsChildOf(UEdGraphNode_Comment::StaticClass()))
 		{
-			Node = FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(Graph, NewObject<UEdGraphNode_Comment>(), FVector2D::ZeroVector, /*bSelectNewNode*/ false);
+			Node = FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(Graph, NewObject<UEdGraphNode_Comment>(), FVector2f::ZeroVector,/*bSelectNewNode*/ false);
 		}
 		// Not a type that cannot be added (e.g. a macro graph's Inputs and Outputs nodes, which crash without their macro)
 		else if (IsSpawnableNodeClass(NodeClass))
@@ -4721,7 +4721,7 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::AddC
 	// As the graph editor's "Add Comment" does
 	const FScopedTransaction Transaction(LOCTEXT("AddComment", "Add Comment Box"));
 	Graph->Modify();
-	UEdGraphNode_Comment* Node = FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(Graph, NewObject<UEdGraphNode_Comment>(), Position, /*bSelectNewNode*/ false);
+	UEdGraphNode_Comment* Node = FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(Graph, NewObject<UEdGraphNode_Comment>(), FVector2f(Position),/*bSelectNewNode*/ false);
 	if (!Node)
 	{
 		RaiseError(ErrorCode::OperationFailed, TEXT("ObjectOrMacro"), TEXT("Failed to add the comment box."));

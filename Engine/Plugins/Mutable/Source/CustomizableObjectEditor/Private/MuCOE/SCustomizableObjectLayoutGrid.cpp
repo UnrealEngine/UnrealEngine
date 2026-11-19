@@ -196,11 +196,11 @@ int32 SCustomizableObjectLayoutGrid::OnPaint(const FPaintArgs& Args, const FGeom
 
 	// Paint inside the border only. 
 	const FVector2D BorderPadding = FVector2D(2,2);
-	FPaintGeometry ForegroundPaintGeometry = AllottedGeometry.ToInflatedPaintGeometry( -BorderPadding );
-	
+	FPaintGeometry ForegroundPaintGeometry = AllottedGeometry.ToInflatedPaintGeometry( FVector2f(-BorderPadding) );
+
 	const FIntPoint GridSizePoint = GridSize.Get();
 	const float OffsetX = BorderPadding.X;
-	const FVector2D AreaSize =  AllottedGeometry.GetLocalSize() - 2.0f * BorderPadding;
+	const FVector2D AreaSize =  FVector2D(AllottedGeometry.GetLocalSize()) - 2.0f * BorderPadding;
 	const float GridRatio = float(GridSizePoint.X) / float(GridSizePoint.Y);
 	FVector2D Size;
 	if ( AreaSize.X/GridRatio > AreaSize.Y )
@@ -254,8 +254,15 @@ int32 SCustomizableObjectLayoutGrid::OnPaint(const FPaintArgs& Args, const FGeom
 
 	const auto MakeYellowSquareLine = [&](const TArray<FVector2D>& Points) -> void
 	{
+		TArray<FVector2f> Points2f;
+		Points2f.Reserve(Points.Num());
+		for (const FVector2D& Point : Points)
+		{
+			Points2f.Add(FVector2f(Point));
+		}
+
 		FSlateDrawElement::MakeLines(OutDrawElements, RetLayerId, AllottedGeometry.ToPaintGeometry(),
-			Points, ESlateDrawEffect::None, FColor(250, 230, 43, 255), true, 2.0);
+			Points2f, ESlateDrawEffect::None, FColor(250, 230, 43, 255), true, 2.0);
 	};
 
 	// Drawing Multi-Selection rect
@@ -298,7 +305,7 @@ void SCustomizableObjectLayoutGrid::Tick( const FGeometry& AllottedGeometry, con
 	CurrentDrawBuffer = FMath::Modulo(CurrentDrawBuffer+1, UE_MUTABLE_UI_DRAWBUFFERS);
 
 	const FVector2D BorderPadding = FVector2D(2,2);
-	const FVector2D AreaSize =  AllottedGeometry.Size - 2.0f * BorderPadding;
+	const FVector2D AreaSize =  FVector2D(AllottedGeometry.Size) - 2.0f * BorderPadding;
 	const float GridRatio = float(GridSize.Get().X)/float(GridSize.Get().Y);
 	FVector2D Size;
 	if ( AreaSize.X/GridRatio > AreaSize.Y )
@@ -386,7 +393,7 @@ FReply SCustomizableObjectLayoutGrid::OnMouseButtonDown( const FGeometry& MyGeom
 			// To know if we clicked on a block
 			bool ClickOnBlock = false;
 
-			FVector2D Pos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			FVector2D Pos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 			InitSelectionRect = Pos;
 
 			//Reset Selection Rect
@@ -427,7 +434,7 @@ FReply SCustomizableObjectLayoutGrid::OnMouseButtonDown( const FGeometry& MyGeom
 		else if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 		{
 			// Mouse position
-			FVector2D Pos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			FVector2D Pos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 			FVector2D CellDelta = (Pos - DrawOrigin) / CellSize;
 
 			// Create context menu
@@ -539,7 +546,7 @@ FReply SCustomizableObjectLayoutGrid::OnMouseButtonDown( const FGeometry& MyGeom
 		else if (MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
 		{
 			bIsPadding = true;
-			PaddingStart = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			PaddingStart = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 		}
 	}
 	
@@ -621,7 +628,7 @@ FReply SCustomizableObjectLayoutGrid::OnMouseButtonUp( const FGeometry& MyGeomet
 		bool bLeftShift = MouseEvent.GetModifierKeys().IsLeftShiftDown();
 
 		// Screen to Widget Position
-		FVector2D Pos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		FVector2D Pos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 		
 		// Selection before reset
 		TArray<FGuid> OldSelection = SelectedBlocks;
@@ -777,13 +784,13 @@ FReply SCustomizableObjectLayoutGrid::OnMouseButtonUp( const FGeometry& MyGeomet
 
 FReply SCustomizableObjectLayoutGrid::OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	CurrentMousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	CurrentMousePosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 	ELayoutGridMode GridMode = Mode.Get();
 
 	if(MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) && GridMode == ELGM_Edit)
 	{
-		FVector2D Pos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		FVector2D Pos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 		if (bIsDragging && SelectedBlocks.Num())
 		{
@@ -932,7 +939,7 @@ FReply SCustomizableObjectLayoutGrid::OnMouseMove( const FGeometry& MyGeometry, 
 			// Check for new created blocks
 			if (BlockRects.Contains(CurrentBlocks[i].Id) && SelectedBlocks.Contains(CurrentBlocks[i].Id))
 			{
-				FVector2D Pos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+				FVector2D Pos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 				if (MouseOnBlock(CurrentBlocks[i].Id, Pos, true))
 				{
 					bIsResizeCursor = true;
@@ -949,7 +956,7 @@ FReply SCustomizableObjectLayoutGrid::OnMouseMove( const FGeometry& MyGeometry, 
 	{
 		if (MouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton))
 		{
-			FVector2D Pos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			FVector2D Pos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 			PointOfView.PaddingAmount += Pos - PaddingStart;
 			PaddingStart = Pos;
 		}

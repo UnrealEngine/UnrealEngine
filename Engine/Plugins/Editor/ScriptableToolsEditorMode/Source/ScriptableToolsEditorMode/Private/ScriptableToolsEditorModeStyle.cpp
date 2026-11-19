@@ -44,8 +44,8 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FScriptableToolsEditorModeStyle::Initialize()
 {
 	// Const icon sizes
-	const FVector2D Icon28x28(28.0f, 28.0f);
-	const FVector2D Icon120(120.0f, 120.0f);
+	const FVector2f Icon28x28(28.0f, 28.0f);
+	const FVector2f Icon120(120.0f, 120.0f);
 
 	// Only register once
 	if (StyleSet.IsValid())
@@ -60,7 +60,7 @@ void FScriptableToolsEditorModeStyle::Initialize()
 	const FTextBlockStyle& NormalText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
 
 	{
-		StyleSet->Set("LevelEditor.ScriptableToolsEditorMode", new IMAGE_PLUGIN_BRUSH("Icons/ScriptableToolsEditorMode_Icon_40x", FVector2D(20.0f, 20.0f)));
+		StyleSet->Set("LevelEditor.ScriptableToolsEditorMode", new IMAGE_PLUGIN_BRUSH("Icons/ScriptableToolsEditorMode_Icon_40x", FVector2f(20.0f, 20.0f)));
 
 		StyleSet->Set("ScriptableToolsEditorModeToolCommands.DefaultToolIcon", new IMAGE_PLUGIN_BRUSH("Icons/Tool_DefaultIcon_40px", CoreStyleConstants::Icon20x20));
 		StyleSet->Set("ScriptableToolsEditorModeToolCommands.DefaultToolIcon.Small", new IMAGE_PLUGIN_BRUSH("Icons/Tool_DefaultIcon_40px", CoreStyleConstants::Icon20x20));

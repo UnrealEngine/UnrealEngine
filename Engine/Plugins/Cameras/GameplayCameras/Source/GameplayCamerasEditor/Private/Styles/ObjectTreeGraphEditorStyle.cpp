@@ -17,14 +17,14 @@ TSharedPtr<FObjectTreeGraphEditorStyle> FObjectTreeGraphEditorStyle::Singleton;
 FObjectTreeGraphEditorStyle::FObjectTreeGraphEditorStyle()
 	: FSlateStyleSet("ObjectTreeGraphEditorStyle")
 {
-	const FVector2D Icon12x16(12.0f, 16.0f);
-	const FVector2D Icon15x11(15.0f, 11.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon24x24(24.0f, 24.0f);
-	const FVector2D Icon40x40(40.0f, 40.0f);
-	const FVector2D Icon48x48(48.0f, 48.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
+	const FVector2f Icon12x16(12.0f, 16.0f);
+	const FVector2f Icon15x11(15.0f, 11.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon24x24(24.0f, 24.0f);
+	const FVector2f Icon40x40(40.0f, 40.0f);
+	const FVector2f Icon48x48(48.0f, 48.0f);
+	const FVector2f Icon64x64(64.0f, 64.0f);
 
 	const FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("GameplayCameras"))->GetContentDir();
 	SetContentRoot(ContentDir);
@@ -60,13 +60,13 @@ FObjectTreeGraphEditorStyle::FObjectTreeGraphEditorStyle()
 	Set("ObjectTreeGraphToolbox.Entry.Name", FTextBlockStyle(NormalText)
 		.SetFont(DEFAULT_FONT("Regular", 10))
 		.SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f, 0.9f))
-		.SetShadowOffset(FVector2D(1, 1))
+		.SetShadowOffset(FVector2f(1, 1))
 		.SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.9f)));
 
 	Set("ObjectTreeGraphToolbox.Entry.Type", FTextBlockStyle(NormalText)
 		.SetFont(DEFAULT_FONT("Regular", 8))
 		.SetColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f, 0.9f))
-		.SetShadowOffset(FVector2D(1, 1))
+		.SetShadowOffset(FVector2f(1, 1))
 		.SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.9f)));
 
 	Set("ObjectTreeGraphToolbox.Entry.Background", new FSlateRoundedBoxBrush(FStyleColors::Recessed, 6.f));

@@ -2250,10 +2250,10 @@ void FAssetFileContextMenu::ExecuteAssignChunkID()
 	if (SelectedAssets.Num() > 0 && ParentWidgetPtr)
 	{
 		// Determine the position of the window so that it will spawn near the mouse, but not go off the screen.
-		const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+		const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 		FSlateRect Anchor(CursorPos.X, CursorPos.Y, CursorPos.X, CursorPos.Y);
 
-		FVector2D AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor, FVector2D(441, 537), true, FVector2D::ZeroVector, Orient_Horizontal);
+		FVector2f AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor, FVector2f(441, 537), true, FVector2f::ZeroVector, Orient_Horizontal);
 
 		TSharedPtr<SWindow> Window = SNew(SWindow)
 			.AutoCenter(EAutoCenter::None)

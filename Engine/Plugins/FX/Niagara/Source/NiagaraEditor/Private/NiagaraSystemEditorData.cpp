@@ -390,7 +390,7 @@ void UNiagaraSystemEditorData::SynchronizeOverviewGraphWithSystem(UNiagaraSystem
 
 			FVector2D SystemOverviewNodeLocation = LeftNode != nullptr
 				? FVector2D(LeftNode->NodePosX - SystemOverviewNodePadding, LeftNode->NodePosY)
-				: SystemOverviewGraph->GetGoodPlaceForNewNode();
+				: FVector2D(SystemOverviewGraph->GetGoodPlaceForNewNode());
 			SystemOverviewNode->NodePosX = SystemOverviewNodeLocation.X;
 			SystemOverviewNode->NodePosY = SystemOverviewNodeLocation.Y;
 
@@ -429,7 +429,7 @@ void UNiagaraSystemEditorData::SynchronizeOverviewGraphWithSystem(UNiagaraSystem
 			{
 				EmitterOverviewNodeLocation = RightNode != nullptr
 					? FVector2D(RightNode->NodePosX + SystemOverviewNodePadding, RightNode->NodePosY)
-					: SystemOverviewGraph->GetGoodPlaceForNewNode();
+					: FVector2D(SystemOverviewGraph->GetGoodPlaceForNewNode());
 			}
 
 			checkf(EmitterOverviewNode != nullptr, TEXT("Emitter overview node creation failed!"));

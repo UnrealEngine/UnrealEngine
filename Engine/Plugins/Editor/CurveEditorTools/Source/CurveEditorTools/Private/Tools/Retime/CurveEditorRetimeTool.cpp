@@ -103,7 +103,7 @@ FReply FCurveEditorRetimeTool::OnMouseButtonDown(TSharedRef<SWidget> OwningWidge
 		{
 			FGeometry MoveOnlyBarGeometry, RetimeBarGeometry, CloseButtonGeometry;
 			Anchor.GetHitGeometry(MyGeometry, *CurveEditor, MoveOnlyBarGeometry, RetimeBarGeometry, CloseButtonGeometry);
-			const FVector2D MouseLocation = MouseEvent.GetScreenSpacePosition();
+			const FVector2f MouseLocation = MouseEvent.GetScreenSpacePosition();
 			const bool bHitMoveSection = MoveOnlyBarGeometry.IsUnderLocation(MouseLocation);
 			const bool bHitRetimeSection = RetimeBarGeometry.IsUnderLocation(MouseLocation);
 			if (bHitMoveSection || bHitRetimeSection)
@@ -129,7 +129,7 @@ FReply FCurveEditorRetimeTool::OnMouseButtonDown(TSharedRef<SWidget> OwningWidge
 		if (bChangedState)
 		{
 			MouseDownOp.Emplace(
-				FDelayedDrag(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), MouseEvent.GetEffectingButton()),
+				FDelayedDrag(FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())),MouseEvent.GetEffectingButton()),
 				DragMode 
 			);
 		}
@@ -171,7 +171,7 @@ FReply FCurveEditorRetimeTool::OnMouseMove(TSharedRef<SWidget> OwningWidget, con
 		if (MouseDownOp->DelayedDrag.IsDragging())
 		{
 			// FVector2D MouseDelta = MouseEvent.GetCursorDelta();
-			OnDrag(MouseDownOp->DelayedDrag.GetInitialPosition(), MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
+			OnDrag(MouseDownOp->DelayedDrag.GetInitialPosition(), FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())));
 		}
 		else if (MouseDownOp->DelayedDrag.AttemptDragStart(MouseEvent))
 		{
@@ -213,7 +213,7 @@ FReply FCurveEditorRetimeTool::OnMouseButtonDoubleClick(TSharedRef<SWidget> Owni
 		TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 		if (CurveEditor)
 		{
-			FVector2D LocalPosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+			FVector2f LocalPosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
 			FCurveEditorScreenSpaceH HorizontalTransform = CurveEditor->GetPanelInputSpace();
 			double NewAnchorTime = HorizontalTransform.ScreenToSeconds(LocalPosition.X);
 
@@ -260,11 +260,11 @@ void FCurveEditorRetimeTool::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 
 		// We have to measure the string so we can draw it centered on the window. 
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		const FVector2D TextLabelSize = FontMeasure->Measure(NoAnchorsText, FontInfo);
+		const FVector2f TextLabelSize = FontMeasure->Measure(NoAnchorsText, FontInfo);
 
 		const FPaintGeometry LabelGeometry = AllottedGeometry.ToPaintGeometry(
 			FSlateLayoutTransform(
-				FVector2D((AllottedGeometry.GetLocalSize().X - TextLabelSize.X) / 2.f, AllottedGeometry.GetLocalSize().Y / 2)
+				FVector2f((AllottedGeometry.GetLocalSize().X - TextLabelSize.X) / 2.f, AllottedGeometry.GetLocalSize().Y / 2)
 			)
 		);
 
@@ -361,10 +361,10 @@ void FCurveEditorRetimeTool::DrawAnchor(const FCurveEditorRetimeAnchor& InAnchor
 		OptionalNextAnchor->GetPaintGeometry(AllottedGeometry, *CurveEditor, NextMoveOnlyBarGeometry, NextRetimeBarGeometry, NextCloseButtonGeometry);
 
 		// The width is measured from the top left corners. We subtract the width of one anchor (and then offset by that much) to not overlap the anchors.
-		const double GradientWidth = (NextMoveOnlyBarGeometry.GetLocalPositionAtCoordinates(FVector2D(0,0)) - MoveOnlyBarGeometry.GetLocalPositionAtCoordinates(FVector2D(0,0))).X - AnchorMoveOnlyBarWidth;
-		const FVector2D GradientSize = FVector2D(GradientWidth, NextMoveOnlyBarGeometry.GetLocalSize().Y);
-		const FVector2D GradientOffset = FVector2D(MoveOnlyBarGeometry.GetLocalPositionAtCoordinates(FVector2D::ZeroVector) + FVector2D(AnchorMoveOnlyBarWidth, 0));
-		
+		const double GradientWidth = (NextMoveOnlyBarGeometry.GetLocalPositionAtCoordinates(FVector2f(0,0)) - MoveOnlyBarGeometry.GetLocalPositionAtCoordinates(FVector2f(0,0))).X - AnchorMoveOnlyBarWidth;
+		const FVector2f GradientSize = FVector2f(GradientWidth, NextMoveOnlyBarGeometry.GetLocalSize().Y);
+		const FVector2f GradientOffset = FVector2f(MoveOnlyBarGeometry.GetLocalPositionAtCoordinates(FVector2f::ZeroVector) + FVector2f(AnchorMoveOnlyBarWidth, 0));
+
 		const FGeometry GradientGeometry = AllottedGeometry.MakeChild(GradientSize, FSlateLayoutTransform(GradientOffset));
 
 		TArray<FSlateGradientStop> GradientStops;

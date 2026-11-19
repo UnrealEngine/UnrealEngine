@@ -73,7 +73,7 @@ SWindow::FArguments UMaterialFactoryWithAssetWizardBase::CreateWindowArguments()
 	SWindow::FArguments Result;
 	Result.SupportsMaximize(false);
 	Result.SupportsMinimize(false);
-	Result.ClientSize(FVector2D(1400, 750));
+	Result.ClientSize(FVector2f(1400, 750));
 	Result.SizingRule(ESizingRule::UserSized);
 	Result.Title(WindowTitle);
 		

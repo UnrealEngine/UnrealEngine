@@ -203,7 +203,7 @@ TSharedRef<SWidget> SNiagaraGraphActionMenu::OnGenerateWidgetForItem(const TShar
 
 void SNiagaraGraphActionMenu::OnItemActivated(const TSharedPtr<FNiagaraAction_NewNode>& Item)
 {
-	Item->CreateNode(GraphObj, DraggedFromPins, NewNodePosition);
+	Item->CreateNode(GraphObj, DraggedFromPins, FVector2D(NewNodePosition));
 	FSlateApplication::Get().DismissAllMenus();	
 }
 

@@ -51,7 +51,7 @@ public:
 
 	FGeometry MakeGeometry(const FGeometry& InWidgetGeometry) const
 	{
-		return InWidgetGeometry.MakeChild(Size, FSlateLayoutTransform(Position));
+		return InWidgetGeometry.MakeChild(FVector2f(Size), FSlateLayoutTransform(FVector2f(Position)));
 	}
 
 	EMultiScaleAnchorFlags GetAnchorFlagsForMousePosition(const FGeometry& InWidgetGeometry, float InUIXScaleFactor, float InUIYScaleFactor, const FVector2D& InMouseScreenPosition) const;

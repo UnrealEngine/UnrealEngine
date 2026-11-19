@@ -48,8 +48,8 @@ void FGPUReshapeStyle::Initialize()
 	GPUReshapeStyleSet->SetCoreContentRoot(EngineResourceDir);
 
 	// Load resources
-	GPUReshapeStyleSet->Set("GPUReshape.Icon", new IMAGE_PLUGIN_BRUSH("IconNoFrame", FVector2D(40.0f, 40.0f)));
-	GPUReshapeStyleSet->Set("GPUReshape.OpenApp", new IMAGE_PLUGIN_BRUSH("IconNoFrame16", FVector2D(16.0f, 16.0f)));
+	GPUReshapeStyleSet->Set("GPUReshape.Icon", new IMAGE_PLUGIN_BRUSH("IconNoFrame", FVector2f(40.0f, 40.0f)));
+	GPUReshapeStyleSet->Set("GPUReshape.OpenApp", new IMAGE_PLUGIN_BRUSH("IconNoFrame16", FVector2f(16.0f, 16.0f)));
 
 	// Register
 	FSlateStyleRegistry::RegisterSlateStyle(*GPUReshapeStyleSet.Get());

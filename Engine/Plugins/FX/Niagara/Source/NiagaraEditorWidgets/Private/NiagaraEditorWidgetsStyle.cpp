@@ -12,14 +12,14 @@
 #include "Styling/StyleColors.h"
 #include "Styling/ToolBarStyle.h"
 
-const FVector2D Icon6x6(6.0f, 6.0f);
-const FVector2D Icon8x8(8.0f, 8.0f);
-const FVector2D Icon8x16(8.0f, 16.0f);
-const FVector2D Icon12x12(12.0f, 12.0f);
-const FVector2D Icon16x16(16.0f, 16.0f);
-const FVector2D Icon20x20(20.0f, 20.0f);
-const FVector2D Icon30x30(30.0f, 30.0f);
-const FVector2D Icon40x40(40.0f, 40.0f);
+const FVector2f Icon6x6(6.0f, 6.0f);
+const FVector2f Icon8x8(8.0f, 8.0f);
+const FVector2f Icon8x16(8.0f, 16.0f);
+const FVector2f Icon12x12(12.0f, 12.0f);
+const FVector2f Icon16x16(16.0f, 16.0f);
+const FVector2f Icon20x20(20.0f, 20.0f);
+const FVector2f Icon30x30(30.0f, 30.0f);
+const FVector2f Icon40x40(40.0f, 40.0f);
 
 TSharedPtr<FNiagaraEditorWidgetsStyle> FNiagaraEditorWidgetsStyle::NiagaraEditorWidgetsStyle = nullptr;
 
@@ -614,7 +614,7 @@ void FNiagaraEditorWidgetsStyle::InitIcons()
 void FNiagaraEditorWidgetsStyle::InitSizes()
 {
 	// Stack
-	Set("NiagaraEditor.Stack.IconSize", FVector2D(18.0f, 18.0f));
+	Set("NiagaraEditor.Stack.IconSize", FVector2f(18.0f, 18.0f));
 	Set("NiagaraEditor.Stack.IconHighlightedSize", 16.0f);
 
 }
@@ -623,8 +623,8 @@ void FNiagaraEditorWidgetsStyle::InitStackDropTarget()
 {
 	Set("NiagaraEditor.Stack.DropTarget.BackgroundColor", FLinearColor(1.0f, 1.0f, 1.0f, 0.25f));
 	Set("NiagaraEditor.Stack.DropTarget.BackgroundColorHover", FLinearColor(1.0f, 1.0f, 1.0f, 0.1f));
-	Set("NiagaraEditor.Stack.DropTarget.BorderVertical", new IMAGE_BRUSH("Icons/StackDropTargetBorder_Vertical", FVector2D(2, 8), FLinearColor::White, ESlateBrushTileType::Vertical));
-	Set("NiagaraEditor.Stack.DropTarget.BorderHorizontal", new IMAGE_BRUSH("Icons/StackDropTargetBorder_Horizontal", FVector2D(8, 2), FLinearColor::White, ESlateBrushTileType::Horizontal));
+	Set("NiagaraEditor.Stack.DropTarget.BorderVertical", new IMAGE_BRUSH("Icons/StackDropTargetBorder_Vertical", FVector2f(2, 8), FLinearColor::White, ESlateBrushTileType::Vertical));
+	Set("NiagaraEditor.Stack.DropTarget.BorderHorizontal", new IMAGE_BRUSH("Icons/StackDropTargetBorder_Horizontal", FVector2f(8, 2), FLinearColor::White, ESlateBrushTileType::Horizontal));
 }
 
 void FNiagaraEditorWidgetsStyle::InitMisc()

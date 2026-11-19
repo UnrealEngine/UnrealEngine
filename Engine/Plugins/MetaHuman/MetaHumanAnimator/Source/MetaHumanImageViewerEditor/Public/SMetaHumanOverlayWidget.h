@@ -23,7 +23,7 @@ public:
 
 	SMetaHumanOverlayWidget()
 	{
-		NoEntryBrush = FSlateVectorImageBrush(IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetContentDir() + TEXT("/Icons/ImageViewerNoEntry_20.svg"), FVector2D(20, 20));
+		NoEntryBrush = FSlateVectorImageBrush(IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetContentDir() + TEXT("/Icons/ImageViewerNoEntry_20.svg"), FVector2f(20.f, 20.f));
 	}
 
 	virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry,
@@ -40,9 +40,9 @@ public:
 			const FSlateFontInfo FontInfo = FCoreStyle::GetDefaultFontStyle("Regular", 12);
 			const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
-			const FVector2D TextBB = FontMeasureService->Measure(Overlay, FontInfo);
+			const FVector2f TextBB = FontMeasureService->Measure(Overlay, FontInfo);
 
-			const FGeometry Box = InAllottedGeometry.MakeChild(TextBB, FSlateLayoutTransform(FVector2D((InAllottedGeometry.GetLocalSize().X - TextBB.X) / 2 + 15, InAllottedGeometry.GetLocalSize().Y - TextBB.Y - 10)));
+			const FGeometry Box = InAllottedGeometry.MakeChild(TextBB, FSlateLayoutTransform(FVector2f((InAllottedGeometry.GetLocalSize().X - TextBB.X) / 2 + 15, InAllottedGeometry.GetLocalSize().Y - TextBB.Y - 10)));
 
 			LayerId++;
 			FSlateDrawElement::MakeBox(OutDrawElements, LayerId, InAllottedGeometry.ToPaintGeometry(), &Brush, ESlateDrawEffect::None, Colour);
@@ -50,7 +50,7 @@ public:
 			LayerId++;
 			FSlateDrawElement::MakeText(OutDrawElements, LayerId, Box.ToPaintGeometry(), Overlay, FontInfo);
 
-			const FGeometry NoEntryBox = InAllottedGeometry.MakeChild(FVector2D(20, 20), FSlateLayoutTransform(FVector2D((InAllottedGeometry.GetLocalSize().X - TextBB.X) / 2 - 15, InAllottedGeometry.GetLocalSize().Y - TextBB.Y - 12)));
+			const FGeometry NoEntryBox = InAllottedGeometry.MakeChild(FVector2f(20, 20), FSlateLayoutTransform(FVector2f((InAllottedGeometry.GetLocalSize().X - TextBB.X) / 2 - 15, InAllottedGeometry.GetLocalSize().Y - TextBB.Y - 12)));
 
 			LayerId++;
 			FSlateDrawElement::MakeBox(OutDrawElements, LayerId, NoEntryBox.ToPaintGeometry(), &NoEntryBrush, ESlateDrawEffect::None, FLinearColor(1, 1, 1));

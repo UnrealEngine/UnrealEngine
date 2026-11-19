@@ -25,7 +25,7 @@ void SMHTechContourViewer::Construct(const FArguments& InArgs)
 	DeactivatedColor = InArgs._DeactivatedColor;
 
 	TextureBrush.SetUVRegion(FBox2f(FVector2f::ZeroVector, FVector2f(1, 1)));
-	TextureBrush.ImageSize = FVector2D(1, 1);
+	TextureBrush.ImageSize = FVector2f(1, 1);
 	SMetaHumanImageViewer::Construct(
 		SMetaHumanImageViewer::FArguments().Image(InArgs._Image.IsSet() ? InArgs._Image : TAttribute<const FSlateBrush*>(&TextureBrush)));
 	SetNonConstBrush(&TextureBrush);
@@ -62,7 +62,7 @@ FReply SMHTechContourViewer::OnMouseButtonDown(const FGeometry& InGeometry, cons
 	{
 		if (CanEditCurvesAndPoints() && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && !bIsPanning)
 		{
-			FVector2D MousePosition = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+			FVector2D MousePosition = FVector2D(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 
 			bool bMakingSelection = ResolveSelectionForMouseClick(InMouseEvent, MousePosition);
 			bool bManipulationInitiated = SetManipulationStateForMouseClick(InMouseEvent, MousePosition);
@@ -107,7 +107,7 @@ FReply SMHTechContourViewer::OnMouseButtonUp(const FGeometry& InGeometry, const 
 		{
 			if (DragOperation->IsDragging())
 			{
-				DragOperation->DragImpl->OnEndDrag(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()), InMouseEvent);
+				DragOperation->DragImpl->OnEndDrag(FVector2D(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition())), InMouseEvent);
 			}
 
 			DragOperation.Reset();
@@ -119,12 +119,12 @@ FReply SMHTechContourViewer::OnMouseButtonUp(const FGeometry& InGeometry, const 
 	{
 		if (InMouseEvent.IsControlDown())
 		{
-			FVector2D LocalMouse = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+			FVector2D LocalMouse = FVector2D(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 			AddRemoveKey(LocalMouse, true);
 		}
 		else if (InMouseEvent.IsAltDown())
 		{
-			FVector2D LocalMouse = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+			FVector2D LocalMouse = FVector2D(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 			AddRemoveKey(LocalMouse, false);
 		}
 
@@ -155,7 +155,7 @@ FReply SMHTechContourViewer::OnMouseMove(const FGeometry& InGeometry, const FPoi
 	FReply RetVal = FReply::Handled();
 	if (!bIsPanning && CanEditCurvesAndPoints())
 	{
-		FVector2D LocalMouse = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		FVector2D LocalMouse = FVector2D(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 
 		if (DragOperation.IsSet())
 		{
@@ -268,7 +268,7 @@ void SMHTechContourViewer::ResetTrackerImageScreenRect(const FBox2D& InTrackerSc
 	}
 	else
 	{
-		TrackerImageRect = FBox2D{ FVector2D::ZeroVector, Geometry.GetLocalSize() };
+		TrackerImageRect = FBox2D{ FVector2D::ZeroVector, FVector2D(Geometry.GetLocalSize()) };
 	}
 
 	UpdateDisplayedDataForWidget();
@@ -353,7 +353,7 @@ void SMHTechContourViewer::UpdateDisplayedDataForWidget()
 	if (CurveDataController.IsValid())
 	{
 		FBox2D UV = GetImageAttribute().Get()->GetUVRegion();
-		FVector2D WidgetSize = GetPaintSpaceGeometry().GetLocalSize();
+		FVector2D WidgetSize = FVector2D(GetPaintSpaceGeometry().GetLocalSize());
 
 		ViewState.SplineDensePoints.Empty();
 		ViewState.SplineDensePointsImageSpace = CurveDataController->GetDensePointsForVisibleCurves();
@@ -393,7 +393,7 @@ void SMHTechContourViewer::UpdatePointPositionFullCurve(IConsoleVariable* InVar)
 	if (CurveDataController.IsValid())
 	{
 		FBox2D UV = GetImageAttribute().Get()->GetUVRegion();
-		FVector2D WidgetSize = GetPaintSpaceGeometry().GetLocalSize();
+		FVector2D WidgetSize = FVector2D(GetPaintSpaceGeometry().GetLocalSize());
 
 		ViewState.AllDensePointsForSplines.Empty();
 		TMap<FString, TArray<FVector2D>> DenseSplinePoints = CurveDataController->GetFullSplineDataForVisibleCurves();
@@ -425,7 +425,7 @@ void SMHTechContourViewer::AddRemoveKey(const FVector2D& InMousePos, bool bAdd)
 
 bool SMHTechContourViewer::CanEditCurvesAndPoints() const
 {
-	const FVector2D WidgetSize = GetPaintSpaceGeometry().GetLocalSize();
+	const FVector2D WidgetSize = FVector2D(GetPaintSpaceGeometry().GetLocalSize());
 	return CurveDataController && bCanEditPointsAndCurves && TrackerImageSize.X > 0 && TrackerImageSize.Y > 0 && WidgetSize.X > 0 && WidgetSize.Y > 0;
 }
 
@@ -440,7 +440,7 @@ FVector2D SMHTechContourViewer::GetPointPositionOnScreen(const FVector2D& InImag
 
 FVector2D SMHTechContourViewer::GetPointPositionOnImage(const FVector2D& InScreenPosition, bool bUseImageUV) const
 {
-	const FVector2D WidgetSize = GetPaintSpaceGeometry().GetLocalSize();
+	const FVector2D WidgetSize = FVector2D(GetPaintSpaceGeometry().GetLocalSize());
 	if (WidgetSize.X <= 0 || WidgetSize.Y <= 0)
 	{
 		return FVector2D::ZeroVector;
@@ -580,6 +580,17 @@ TMap<FString, int32> SMHTechContourViewer::GetClosestSplinePointOnCurves(const F
 	return ClosestPoints;
 }
 
+static TArray<FVector2f> ToVector2fArray(const TArray<FVector2D>& InPoints)
+{
+	TArray<FVector2f> OutPoints;
+	OutPoints.Reserve(InPoints.Num());
+	for (const FVector2D& Point : InPoints)
+	{
+		OutPoints.Add(FVector2f(Point));
+	}
+	return OutPoints;
+}
+
 void SMHTechContourViewer::DrawControlVertices(FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FGeometry& AllottedGeometry) const
 {
 	FPaintGeometry MyGeometry = AllottedGeometry.ToPaintGeometry();
@@ -587,7 +598,7 @@ void SMHTechContourViewer::DrawControlVertices(FSlateWindowElementList& OutDrawE
 	for (const FMHTechControlVertex& Point : ViewState.ControlVerticesForDraw)
 	{
 		FLinearColor Color = GetPointColor(Point.PointId);
-		FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, Point.LinePoints, ESlateDrawEffect::None, Color, true, 2.f);
+		FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, ToVector2fArray(Point.LinePoints), ESlateDrawEffect::None, Color, true, 2.f);
 	}
 }
 
@@ -600,7 +611,7 @@ void SMHTechContourViewer::DrawTrackingCurves(FSlateWindowElementList& OutDrawEl
 		if (Points.Value.Num() > 1)
 		{
 			FLinearColor Color = GetCurveColor(Points.Key);
-			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, Points.Value, ESlateDrawEffect::None, Color, true, 1.5f);
+			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, ToVector2fArray(Points.Value), ESlateDrawEffect::None, Color, true, 1.5f);
 		}
 	}
 }
@@ -615,7 +626,7 @@ void SMHTechContourViewer::DrawTrackingCurvesFromAllPoints(FSlateWindowElementLi
 		if (Points.Value.Num() > 1)
 		{
 			FLinearColor Color = FLinearColor::Blue;
-			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, Points.Value, ESlateDrawEffect::None, Color, true, 1.5f);
+			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, ToVector2fArray(Points.Value), ESlateDrawEffect::None, Color, true, 1.5f);
 		}
 	}
 }
@@ -646,7 +657,7 @@ void SMHTechContourViewer::ResolveSelectionFromMarquee(const FSlateRect& InSelec
 	{
 		for (const FMHTechControlVertex& Point : ViewState.ControlVerticesForDraw)
 		{
-			if (InSelectionMarquee.ContainsPoint(Point.PointPosition))
+			if (InSelectionMarquee.ContainsPoint(FVector2f(Point.PointPosition)))
 			{
 				ViewState.SelectedPointIds.Add(Point.PointId);
 			}
@@ -821,7 +832,7 @@ void SMHTechContourViewer::SetTexture(UTexture2D* InTexture)
 	// Restore briefly clears the texture before replacing it during undo/redo. Retain its dimensions and UVs.
 	if (InTexture)
 	{
-		const FVector2D ImageSize(InTexture->GetSizeX(), InTexture->GetSizeY());
+		const FVector2f ImageSize(InTexture->GetSizeX(), InTexture->GetSizeY());
 		if (TextureBrush.GetImageSize() != ImageSize)
 		{
 			TextureBrush.ImageSize = ImageSize;

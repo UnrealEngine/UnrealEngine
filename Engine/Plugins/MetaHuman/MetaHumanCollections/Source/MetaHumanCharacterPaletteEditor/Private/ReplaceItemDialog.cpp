@@ -651,7 +651,7 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanInstance*>& InInstances)
 		.Title(LOCTEXT("ReplaceItem_DialogTitle", "Replace Item"))
 		.HasCloseButton(true)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(500.0f, 600.0f))
+		.ClientSize(FVector2f(500.0f, 600.0f))
 		.AutoCenter(EAutoCenter::PreferredWorkArea)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false);

@@ -667,7 +667,7 @@ public:
 
 		TSharedRef<SWindow> SettingsWindow = SNew(SWindow)
 			.Title(FText::Format(LOCTEXT("ExportSettingsWindowTitle", "Export {0} Sequence Settings"), InSettingsObject->IsA<UMetaHumanPerformanceExportAnimationSettings>() ? LOCTEXT("AnimationLabel", "Animation") : LOCTEXT("LevelLabel", "Level")))
-			.ClientSize(FVector2D{ 500.0, 700.0 })
+			.ClientSize(FVector2f{ 500.0f, 700.0f })
 			.SupportsMinimize(false)
 			.SupportsMaximize(false)
 			[

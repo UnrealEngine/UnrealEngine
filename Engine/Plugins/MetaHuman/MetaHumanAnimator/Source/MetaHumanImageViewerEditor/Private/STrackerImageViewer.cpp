@@ -46,7 +46,7 @@ FReply STrackerImageViewer::OnMouseButtonDown(const FGeometry& InGeometry, const
 	{
 		if (CanEditCurvesAndPoints() && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && !bIsPanning)
 		{
-			FVector2D MousePosition = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+			FVector2D MousePosition = FVector2D(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 
 			bool bMakingSelection = ResolveSelectionForMouseClick(InMouseEvent, MousePosition);
 			bool bManipulationInitiated = SetManipulationStateForMouseClick(InMouseEvent, MousePosition);
@@ -103,12 +103,12 @@ FReply STrackerImageViewer::OnMouseButtonUp(const FGeometry& InGeometry, const F
 	{
 		if (InMouseEvent.IsControlDown())
 		{
-			FVector2D LocalMouse = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+			FVector2D LocalMouse = FVector2D(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 			AddRemoveKey(LocalMouse, true);
 		}
 		else if (InMouseEvent.IsAltDown())
 		{
-			FVector2D LocalMouse = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+			FVector2D LocalMouse = FVector2D(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 			AddRemoveKey(LocalMouse, false);
 		}
 
@@ -139,7 +139,7 @@ FReply STrackerImageViewer::OnMouseMove(const FGeometry& InGeometry, const FPoin
 	FReply RetVal = FReply::Handled();
 	if (!bIsPanning && CanEditCurvesAndPoints())
 	{
-		FVector2D LocalMouse = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		FVector2D LocalMouse = FVector2D(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 
 		if (DragOperation.IsSet())
 		{
@@ -254,7 +254,7 @@ void STrackerImageViewer::ResetTrackerImageScreenRect(const FBox2D& InTrackerScr
 	}
 	else
 	{
-		TrackerImageRect = FBox2D{ FVector2D::ZeroVector, Geometry.GetLocalSize() };
+		TrackerImageRect = FBox2D{ FVector2D::ZeroVector, FVector2D(Geometry.GetLocalSize()) };
 	}
 
 	UpdateDisplayedDataForWidget();
@@ -339,7 +339,7 @@ void STrackerImageViewer::UpdateDisplayedDataForWidget()
 	if (CurveDataController.IsValid())
 	{
 		FBox2D UV = GetImageAttribute().Get()->GetUVRegion();
-		FVector2D WidgetSize = GetPaintSpaceGeometry().GetLocalSize();
+		FVector2D WidgetSize = FVector2D(GetPaintSpaceGeometry().GetLocalSize());
 
 		ViewState.SplineDensePoints.Empty();
 		ViewState.SplineDensePointsImageSpace = CurveDataController->GetDensePointsForVisibleCurves();
@@ -379,7 +379,7 @@ void STrackerImageViewer::UpdatePointPositionFullCurve(IConsoleVariable* InVar)
 	if (CurveDataController.IsValid())
 	{
 		FBox2D UV = GetImageAttribute().Get()->GetUVRegion();
-		FVector2D WidgetSize = GetPaintSpaceGeometry().GetLocalSize();
+		FVector2D WidgetSize = FVector2D(GetPaintSpaceGeometry().GetLocalSize());
 
 		ViewState.AllDensePointsForSplines.Empty();
 		TMap<FString, TArray<FVector2D>> DenseSplinePoints = CurveDataController->GetFullSplineDataForVisibleCurves();
@@ -441,7 +441,7 @@ FVector2D STrackerImageViewer::GetPointPositionOnImage(const FVector2D& InScreen
 		UV = GetImageAttribute().Get()->GetUVRegion();
 	}
 
-	FVector2D WidgetSize = GetPaintSpaceGeometry().GetLocalSize();
+	FVector2D WidgetSize = FVector2D(GetPaintSpaceGeometry().GetLocalSize());
 	FVector2D OffsetPos = InScreenPosition;
 
 	OffsetPos /= WidgetSize / (UV.Max - UV.Min);
@@ -586,6 +586,17 @@ TMap<FString, int32> STrackerImageViewer::GetClosestSplinePointOnCurves(const FV
 	return ClosestPoints;
 }
 
+static TArray<FVector2f> ToVector2fArray(const TArray<FVector2D>& InPoints)
+{
+	TArray<FVector2f> Result;
+	Result.Reserve(InPoints.Num());
+	for (const FVector2D& Point : InPoints)
+	{
+		Result.Add(FVector2f(Point));
+	}
+	return Result;
+}
+
 void STrackerImageViewer::DrawControlVertices(FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FGeometry& AllottedGeometry) const
 {
 	FPaintGeometry MyGeometry = AllottedGeometry.ToPaintGeometry();
@@ -594,7 +605,7 @@ void STrackerImageViewer::DrawControlVertices(FSlateWindowElementList& OutDrawEl
 	for (const FControlVertex& Point : ViewState.ControlVerticesForDraw)
 	{
 		FLinearColor Color = GetPointColor(Point.PointId);
-		FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, Point.LinePoints, ESlateDrawEffect::None, Color, true, 2.f);
+		FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, ToVector2fArray(Point.LinePoints), ESlateDrawEffect::None, Color, true, 2.f);
 	}
 }
 
@@ -607,7 +618,7 @@ void STrackerImageViewer::DrawTrackingCurves(FSlateWindowElementList& OutDrawEle
 		if(Points.Value.Num() > 1)
 		{
 			FLinearColor Color = GetCurveColor(Points.Key);
-			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, Points.Value, ESlateDrawEffect::None, Color, true, 1.5f);
+			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, ToVector2fArray(Points.Value), ESlateDrawEffect::None, Color, true, 1.5f);
 		}
 	}
 }
@@ -622,7 +633,7 @@ void STrackerImageViewer::DrawTrackingCurvesFromAllPoints(FSlateWindowElementLis
 		if (Points.Value.Num() > 1)
 		{
 			FLinearColor Color = FLinearColor::Blue;
-			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, Points.Value, ESlateDrawEffect::None, Color, true, 1.5f);
+			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, ToVector2fArray(Points.Value), ESlateDrawEffect::None, Color, true, 1.5f);
 		}
 	}
 }
@@ -653,7 +664,7 @@ void STrackerImageViewer::ResolveSelectionFromMarquee(const FSlateRect& InSelect
 	{
 		for (const FControlVertex& Point : ViewState.ControlVerticesForDraw)
 		{
-			if (InSelectionMarquee.ContainsPoint(Point.PointPosition))
+			if (InSelectionMarquee.ContainsPoint(FVector2f(Point.PointPosition)))
 			{
 				ViewState.SelectedPointIds.Add(Point.PointId);
 			}

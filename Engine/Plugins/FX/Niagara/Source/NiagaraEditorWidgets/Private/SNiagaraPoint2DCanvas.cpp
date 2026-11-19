@@ -138,7 +138,7 @@ FVector2D SNiagaraPoint2DCanvas::GetPlotOrigin(const FGeometry& Geometry) const
 
 float SNiagaraPoint2DCanvas::GetPlotSize(const FGeometry& Geometry) const
 {
-	const FVector2D LocalSize = Geometry.GetLocalSize();
+	const FVector2f LocalSize = Geometry.GetLocalSize();
 	return FMath::Max(0.0f, FMath::Min(LocalSize.X, LocalSize.Y) - 2.0f * NiagaraPoint2DCanvasPrivate::Padding);
 }
 
@@ -347,7 +347,7 @@ void SNiagaraPoint2DCanvas::DeleteSelectedPoint()
 
 void SNiagaraPoint2DCanvas::ShowContextMenu(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, int32 HitIndex)
 {
-	const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	const FVector2D LocalPos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	TWeakPtr<SNiagaraPoint2DCanvas> WeakSelf = SharedThis(this);
 
 	FMenuBuilder MenuBuilder(/*bShouldCloseWindowAfterMenuSelection=*/true, nullptr);
@@ -465,13 +465,14 @@ int32 SNiagaraPoint2DCanvas::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	}
 
 	const FVector2D Origin = GetPlotOrigin(AllottedGeometry);
+	const FVector2f OriginF(Origin);
 	const float Size = GetPlotSize(AllottedGeometry);
 	const FSlateBrush* WhiteBrush = FAppStyle::GetBrush("WhiteBrush");
 
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		LayerId,
-		AllottedGeometry.ToPaintGeometry(FVector2D(Size, Size), FSlateLayoutTransform(Origin)),
+		AllottedGeometry.ToPaintGeometry(FVector2f(Size, Size), FSlateLayoutTransform(OriginF)),
 		WhiteBrush,
 		ESlateDrawEffect::None,
 		BackgroundColor
@@ -493,13 +494,13 @@ int32 SNiagaraPoint2DCanvas::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 
 		const float TexW = (float)Reference->GetSizeX();
 		const float TexH = (float)Reference->GetSizeY();
-		FVector2D DrawSize(Size, Size);
+		FVector2f DrawSize(Size, Size);
 		if (TexW > 0.0f && TexH > 0.0f)
 		{
 			const float Aspect = TexW / TexH;
-			DrawSize = (Aspect >= 1.0f) ? FVector2D(Size, Size / Aspect) : FVector2D(Size * Aspect, Size);
+			DrawSize = (Aspect >= 1.0f) ? FVector2f(Size, Size / Aspect) : FVector2f(Size * Aspect, Size);
 		}
-		const FVector2D DrawOffset = Origin + (FVector2D(Size, Size) - DrawSize) * 0.5;
+		const FVector2f DrawOffset = OriginF + (FVector2f(Size, Size) - DrawSize) * 0.5f;
 
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
@@ -515,7 +516,7 @@ int32 SNiagaraPoint2DCanvas::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	{
 		const float GridAlpha = bHasReference ? 0.35f : 1.0f;
 		const int32 Divisions = FMath::Max(GridDivisions.Get(), 1);
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNumUninitialized(2);
 		for (int32 Index = 1; Index < Divisions; ++Index)
 		{
@@ -525,41 +526,41 @@ int32 SNiagaraPoint2DCanvas::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 			const FLinearColor BaseColor = bIsAxis ? AxisColor : MinorGridColor;
 			const FLinearColor TintedColor = BaseColor.CopyWithNewOpacity(BaseColor.A * GridAlpha);
 
-			LinePoints[0] = Origin + FVector2D(T * Size, 0);
-			LinePoints[1] = Origin + FVector2D(T * Size, Size);
+			LinePoints[0] = OriginF + FVector2f(T * Size, 0);
+			LinePoints[1] = OriginF + FVector2f(T * Size, Size);
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 2, AllottedGeometry.ToPaintGeometry(), LinePoints, ESlateDrawEffect::None, TintedColor, true, 1.0f);
 
-			LinePoints[0] = Origin + FVector2D(0, T * Size);
-			LinePoints[1] = Origin + FVector2D(Size, T * Size);
+			LinePoints[0] = OriginF + FVector2f(0, T * Size);
+			LinePoints[1] = OriginF + FVector2f(Size, T * Size);
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 2, AllottedGeometry.ToPaintGeometry(), LinePoints, ESlateDrawEffect::None, TintedColor, true, 1.0f);
 		}
 
-		TArray<FVector2D> Frame;
-		Frame.Add(Origin + FVector2D(0,    0));
-		Frame.Add(Origin + FVector2D(Size, 0));
-		Frame.Add(Origin + FVector2D(Size, Size));
-		Frame.Add(Origin + FVector2D(0,    Size));
-		Frame.Add(Origin + FVector2D(0,    0));
+		TArray<FVector2f> Frame;
+		Frame.Add(OriginF + FVector2f(0,    0));
+		Frame.Add(OriginF + FVector2f(Size, 0));
+		Frame.Add(OriginF + FVector2f(Size, Size));
+		Frame.Add(OriginF + FVector2f(0,    Size));
+		Frame.Add(OriginF + FVector2f(0,    0));
 		FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 2, AllottedGeometry.ToPaintGeometry(), Frame, ESlateDrawEffect::None, MajorGridColor.CopyWithNewOpacity(MajorGridColor.A * GridAlpha), true, 1.0f);
 	}
 
 	// Lines are clipped to the plot so a segment running off to an out-of-view point stops at the
 	// border instead of being drawn across the widget's padding. Handles are not clipped, so one
 	// sitting exactly on the extent still draws whole.
-	OutDrawElements.PushClip(FSlateClippingZone(AllottedGeometry.ToPaintGeometry(FVector2D(Size, Size), FSlateLayoutTransform(Origin))));
+	OutDrawElements.PushClip(FSlateClippingZone(AllottedGeometry.ToPaintGeometry(FVector2f(Size, Size), FSlateLayoutTransform(OriginF))));
 
 	const int32 NumPoints = GetPointCount();
 	if (NumPoints >= 2 && HasConnectingLines())
 	{
-		TArray<FVector2D> Polyline;
+		TArray<FVector2f> Polyline;
 		Polyline.Reserve(NumPoints + 1);
 		for (int32 Index = 0; Index < NumPoints; ++Index)
 		{
-			Polyline.Add(PointToLocal(AllottedGeometry, GetPoint(Index)));
+			Polyline.Add(FVector2f(PointToLocal(AllottedGeometry, GetPoint(Index))));
 		}
 		if (IsClosed())
 		{
-			Polyline.Add(PointToLocal(AllottedGeometry, GetPoint(0)));
+			Polyline.Add(FVector2f(PointToLocal(AllottedGeometry, GetPoint(0))));
 		}
 
 		FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 3, AllottedGeometry.ToPaintGeometry(), Polyline, ESlateDrawEffect::None, LineColor, true, 2.0f);
@@ -575,7 +576,7 @@ int32 SNiagaraPoint2DCanvas::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 				continue;
 			}
 			const FVector2D Start = PointToLocal(AllottedGeometry, GetPoint(Index));
-			TArray<FVector2D> DirectionLine = { Start, Start + DirectionToLocal(Direction.GetValue()) * DirectionPixels };
+			TArray<FVector2f> DirectionLine = { FVector2f(Start), FVector2f(Start + DirectionToLocal(Direction.GetValue()) * DirectionPixels) };
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 4, AllottedGeometry.ToPaintGeometry(), DirectionLine, ESlateDrawEffect::None, DirectionColor, true, 1.0f);
 		}
 	}
@@ -604,11 +605,11 @@ int32 SNiagaraPoint2DCanvas::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 			Color = HandleHoverColor;
 		}
 
-		const FVector2D HandleExtent(Radius * 2.0f, Radius * 2.0f);
+		const FVector2f HandleExtent(Radius * 2.0f, Radius * 2.0f);
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			LayerId + 5,
-			AllottedGeometry.ToPaintGeometry(HandleExtent, FSlateLayoutTransform(HandleCenter - FVector2D(Radius, Radius))),
+			AllottedGeometry.ToPaintGeometry(HandleExtent, FSlateLayoutTransform(FVector2f(HandleCenter - FVector2D(Radius, Radius)))),
 			WhiteBrush,
 			ESlateDrawEffect::None,
 			Color
@@ -630,7 +631,7 @@ FReply SNiagaraPoint2DCanvas::OnKeyDown(const FGeometry& MyGeometry, const FKeyE
 
 FReply SNiagaraPoint2DCanvas::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	const FVector2D LocalPos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	const int32 HitIndex = HitTestPoint(MyGeometry, LocalPos);
 
 	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
@@ -684,7 +685,7 @@ FReply SNiagaraPoint2DCanvas::OnMouseButtonUp(const FGeometry& MyGeometry, const
 		{
 			return FReply::Unhandled();
 		}
-		const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		const FVector2D LocalPos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 		ShowContextMenu(MyGeometry, MouseEvent, HitTestPoint(MyGeometry, LocalPos));
 		return FReply::Handled();
 	}
@@ -700,7 +701,7 @@ FReply SNiagaraPoint2DCanvas::OnMouseButtonUp(const FGeometry& MyGeometry, const
 
 FReply SNiagaraPoint2DCanvas::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	const FVector2D LocalPos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 	if (DraggingPoint == INDEX_NONE)
 	{

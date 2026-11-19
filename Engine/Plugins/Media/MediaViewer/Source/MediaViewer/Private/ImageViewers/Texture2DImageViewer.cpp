@@ -147,7 +147,7 @@ TSharedPtr<FSlateBrush> FTexture2DImageViewer::FItem::CreateThumbnail()
 		}
 	}
 
-	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FSlateImageBrush>(Texture, FVector2D(Texture->GetSurfaceWidth(), Texture->GetSurfaceHeight()));
+	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FSlateImageBrush>(Texture, FVector2f(Texture->GetSurfaceWidth(), Texture->GetSurfaceHeight()));
 
 	return ThumbnailBrush;
 }
@@ -236,7 +236,7 @@ FTexture2DImageViewer::FTexture2DImageViewer(const FGuid& InId, TNotNull<UTextur
 	, bValidImageSize(false)
 {
 	TextureSettings.Texture = InTexture;
-	FVector2D ImageSize = FVector2D::ZeroVector;
+	FVector2f ImageSize = FVector2f::ZeroVector;
 
 	if (TOptional<FIntPoint> TextureSize = GetTextureSize())
 	{
@@ -397,7 +397,7 @@ void FTexture2DImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParam
 
 			if (Brush.IsValid())
 			{
-				Brush->SetImageSize(FVector2D(
+				Brush->SetImageSize(FVector2f(
 					TextureSettings.Texture->GetSurfaceWidth(),
 					TextureSettings.Texture->GetSurfaceHeight()
 				));

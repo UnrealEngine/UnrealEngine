@@ -104,7 +104,7 @@ TSharedRef<SWidget> SOptimusShaderTextDocumentTab::ConstructNonExpandableHeaderW
 {
 	const TAttribute<const FSlateBrush*> TitleBorderImage = FStyleDefaults::GetNoBrush();
 	const TAttribute<FSlateColor> TitleBorderBackgroundColor = FLinearColor::Transparent;
-	const FVector2d SpacerSize = InArgs._Style->CollapsedImage.GetImageSize();
+	const FVector2f SpacerSize = InArgs._Style->CollapsedImage.GetImageSize();
     					
 	return
 		SNew(SBorder )

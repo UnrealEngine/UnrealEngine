@@ -108,7 +108,7 @@ bool SGLTFProxyOptionsWindow::ShowDialog(UGLTFProxyOptions* ProxyOptions)
 		.Title(LOCTEXT("Title", "Create glTF Proxy Material"))
 		.SizingRule(ESizingRule::UserSized)
 		.AutoCenter(EAutoCenter::PrimaryWorkArea)
-		.ClientSize(FVector2D(500, 250));
+		.ClientSize(FVector2f(500, 250));
 
 	TSharedPtr<SGLTFProxyOptionsWindow> OptionsWindow;
 

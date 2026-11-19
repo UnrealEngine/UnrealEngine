@@ -15,10 +15,10 @@ public:
 	
 	FIKRigEditorStyle() : FSlateStyleSet("IKRigEditorStyle")
 	{
-		const FVector2D Icon16x16(16.0f, 16.0f);
-		const FVector2D Icon20x20(20.0f, 20.0f);
-		const FVector2D Icon40x40(40.0f, 40.0f);
-		const FVector2D Icon64x64(64.0f, 64.0f);
+		const FVector2f Icon16x16(16.0f, 16.0f);
+		const FVector2f Icon20x20(20.0f, 20.0f);
+		const FVector2f Icon40x40(40.0f, 40.0f);
+		const FVector2f Icon64x64(64.0f, 64.0f);
 
 		SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Animation/IKRig/Content"));
 		
@@ -28,7 +28,7 @@ public:
 		Set("IKRig.Tree.Effector", new IMAGE_BRUSH("Slate/Effector_16x", Icon16x16));
 		Set("IKRig.TabIcon", new IMAGE_BRUSH("Slate/Tab_16x", Icon16x16));
 		Set("IKRig.Solver", new IMAGE_BRUSH("Slate/Solver_16x", Icon16x16));
-		Set("IKRig.DragSolver", new IMAGE_BRUSH("Slate/DragSolver", FVector2D(6, 15)));
+		Set("IKRig.DragSolver", new IMAGE_BRUSH("Slate/DragSolver", FVector2f(6, 15)));
 		Set("IKRig.Reset", new IMAGE_BRUSH("Slate/Reset", Icon40x40));
 		Set("IKRig.Reset.Small", new IMAGE_BRUSH("Slate/Reset", Icon20x20));
 

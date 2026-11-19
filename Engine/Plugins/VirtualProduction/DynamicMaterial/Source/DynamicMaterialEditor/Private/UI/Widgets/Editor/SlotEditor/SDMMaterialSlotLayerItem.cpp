@@ -997,13 +997,13 @@ int32 SDMMaterialSlotLayerItem::OnLayerItemPaintDropIndicator(EItemDropZone InIt
 {
 	const FSlateBrush* DropIndicatorBrush = GetDropIndicatorBrush(InItemDropZone);
 	static float OffsetX = 10.0f;
-	FVector2D Offset(OffsetX * GetIndentLevel(), 0.0f);
+	FVector2f Offset(OffsetX * GetIndentLevel(), 0.0f);
 
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		InLayerId++,
 		InAllottedGeometry.ToPaintGeometry(
-			FVector2D(InAllottedGeometry.GetLocalSize() - Offset),
+			InAllottedGeometry.GetLocalSize() - Offset,
 			FSlateLayoutTransform(Offset)
 		),
 		DropIndicatorBrush,

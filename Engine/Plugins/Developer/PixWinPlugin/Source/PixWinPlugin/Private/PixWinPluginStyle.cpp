@@ -46,8 +46,8 @@ void FPixWinPluginStyle::Initialize()
 		StyleSet->SetCoreContentRoot(EngineResourceDir);
 	}
 
-	StyleSet->Set("PixWinPlugin.Icon", new IMAGE_PLUGIN_BRUSH("Icon40", FVector2D(40.0f, 40.0f)));
-	StyleSet->Set("PixWinPlugin.CaptureFrame", new IMAGE_PLUGIN_BRUSH("ViewportIcon16", FVector2D(16.0f, 16.0f)));
+	StyleSet->Set("PixWinPlugin.Icon", new IMAGE_PLUGIN_BRUSH("Icon40", FVector2f(40.0f, 40.0f)));
+	StyleSet->Set("PixWinPlugin.CaptureFrame", new IMAGE_PLUGIN_BRUSH("ViewportIcon16", FVector2f(16.0f, 16.0f)));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 };

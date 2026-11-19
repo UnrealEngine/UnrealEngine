@@ -131,7 +131,7 @@ void SMetaHumanCharacterEditorViewport::SetTrackerImageTexture(UTexture* InTextu
 {
 	if (TrackerImageViewer.IsValid() && InTexture)
 	{
-		const FVector2D ViewportSize = CurrentViewportGeometry.GetLocalSize();
+		const FVector2f ViewportSize = CurrentViewportGeometry.GetLocalSize();
 		UpdateTrackerImageBrush(InTexture, FIntPoint(ViewportSize.X, ViewportSize.Y));
 
 		TrackerImageViewer->SetTextures(InTexture, nullptr);
@@ -171,13 +171,13 @@ void SMetaHumanCharacterEditorViewport::Tick(const FGeometry& InAllottedGeometry
 			bool UpdateGeometry = ViewportWidgetGeometry.GetLocalSize() != CurrentViewportGeometry.GetLocalSize();
 			CurrentViewportGeometry = ViewportWidgetGeometry;
 
-			const FVector2D& ViewportSize = ViewportWidgetGeometry.GetLocalSize();
-			if (UpdateGeometry && ViewportSize != FVector2D::ZeroVector)
+			const FVector2f ViewportSize = ViewportWidgetGeometry.GetLocalSize();
+			if (UpdateGeometry && ViewportSize != FVector2f::ZeroVector)
 			{
 				GetTrackerImageViewer()->ResetView();
 			}
 
-			OnViewportSizeChangedDelegate.ExecuteIfBound(ViewportSize);
+			OnViewportSizeChangedDelegate.ExecuteIfBound(FVector2D(ViewportSize));
 		}
 	}
 }
@@ -394,7 +394,7 @@ void SMetaHumanCharacterEditorViewport::InitializeSceneCaptureComponent()
 	{
 		UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), NAME_None, RF_Transient);
 
-		const FVector2D& ViewportSize = CurrentViewportGeometry.GetLocalSize();
+		const FVector2f ViewportSize = CurrentViewportGeometry.GetLocalSize();
 		if (RenderTarget && ViewportSize.X > 0 && ViewportSize.Y > 0)
 		{
 			RenderTarget->InitAutoFormat(ViewportSize.X, ViewportSize.Y);
@@ -448,7 +448,7 @@ void SMetaHumanCharacterEditorViewport::CaptureCurrentView()
 		SceneCaptureComponent->SetWorldLocation(ViewState.Position);
 	}
 
-	const FVector2D& ViewportSize = CurrentViewportGeometry.GetLocalSize();
+	const FVector2f ViewportSize = CurrentViewportGeometry.GetLocalSize();
 	UTextureRenderTarget2D* RenderTarget = SceneCaptureComponent->TextureTarget;
 	if (RenderTarget && ViewportSize.X > 0 && ViewportSize.Y > 0)
 	{

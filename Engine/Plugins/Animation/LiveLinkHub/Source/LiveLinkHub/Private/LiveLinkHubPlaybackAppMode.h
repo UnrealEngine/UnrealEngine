@@ -48,8 +48,8 @@ public:
 			TSharedRef<SWindow> RootWindow = FLiveLinkHub::Get()->GetRootWindow();
 
 			PreviousWindowSize = RootWindow->GetSizeInScreen();
-			FVector2D WindowPosition = RootWindow->GetPositionInScreen();
-			FVector2D TargetSize = FVector2D{ 800.0, 220.0 } * FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(WindowPosition.X, WindowPosition.Y);
+			FVector2f WindowPosition = RootWindow->GetPositionInScreen();
+			FVector2f TargetSize = FVector2f{ 800.f, 220.f } * FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(WindowPosition.X, WindowPosition.Y);
 
 			RootWindow->Resize(TargetSize);
 		}
@@ -75,7 +75,7 @@ public:
 	//~ End FLiveLinkHubApplicationMode interface
 
 private:
-	FVector2d PreviousWindowSize;
+	FVector2f PreviousWindowSize;
 };
 
 #undef LOCTEXT_NAMESPACE

@@ -220,7 +220,7 @@ void SGLTFExportOptionsWindow::ShowDialog(UGLTFExportOptions* ExportOptions, con
 		.Title(Title)
 		.SizingRule(ESizingRule::UserSized)
 		.AutoCenter(EAutoCenter::PrimaryWorkArea)
-		.ClientSize(FVector2D(500, 500));
+		.ClientSize(FVector2f(500, 500));
 
 	TSharedPtr<SGLTFExportOptionsWindow> OptionsWindow;
 	Window->SetContent

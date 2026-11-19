@@ -13,7 +13,7 @@ FLatticeDragOp::FLatticeDragOp(TWeakPtr<FCurveEditor> InCurveEditor)
 
 void FLatticeDragOp::BeginDrag(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, const FVector2D& InInitialMousePosition)
 {
-	InitialMousePosition = LastMousePosition = InMouseEvent.GetScreenSpacePosition();
+	InitialMousePosition = LastMousePosition = FVector2D(InMouseEvent.GetScreenSpacePosition());
 	AccumulateMouseMovement(InGeometry, InMouseEvent);
 	OnBeginDrag(InGeometry, InitialMousePosition, AccumulatedMouseMovement->LastDragMode);
 }
@@ -82,7 +82,7 @@ void FLatticeDragOp::AccumulateMouseMovement(const FGeometry& InGeometry, const 
 		return;
 	}
 	
-	const FVector2D ScreenSpacePosition = InMouseEvent.GetScreenSpacePosition();
+	const FVector2D ScreenSpacePosition = FVector2D(InMouseEvent.GetScreenSpacePosition());
 	LastMousePosition = ScreenSpacePosition;
 	
 	FCurveEditorAxisSnap Snap = CurveEditorPin->GetAxisSnap();

@@ -16,7 +16,7 @@ TSharedPtr<SGraphNode> FRigDependencyGraphPanelNodeFactory::CreateNode(UEdGraphN
 	{
 		TSharedRef<SGraphNode> GraphNode = SNew(SRigDependencyGraphNode, RigDependencyGraphNode);
 		GraphNode->SlatePrepass();
-		RigDependencyGraphNode->SetDimensions(GraphNode->GetDesiredSize());
+		RigDependencyGraphNode->SetDimensions(FVector2D(GraphNode->GetDesiredSize()));
 		return GraphNode;
 	}
 	return nullptr;

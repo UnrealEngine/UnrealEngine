@@ -177,7 +177,7 @@ int32 PaintCurrentProcessingStage(FSequencerSectionPainter& InPainter, int32 InL
 	const FSlateFontInfo FontInfo = FAppStyle::GetFontStyle("SmallFont");
 	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 	const FVector2f TextSize = FontMeasure->Measure(CustomText, FontInfo);
-	FVector2D TextOffset(EForceInit::ForceInitToZero);
+	FVector2f TextOffset(EForceInit::ForceInitToZero);
 	FMargin ContentPadding = FMargin(8.0f, 15.0f);
 
 	const float AvailableSectionHeight = InPainter.SectionGeometry.Size.Y - 9.0f;
@@ -187,7 +187,7 @@ int32 PaintCurrentProcessingStage(FSequencerSectionPainter& InPainter, int32 InL
 
 	const FVector2f SectionSize = InPainter.SectionGeometry.GetLocalSize();
 
-	FVector2D TopLeft = InPainter.SectionGeometry.AbsoluteToLocal(InPainter.SectionClippingRect.GetTopLeft());
+	FVector2f TopLeft = InPainter.SectionGeometry.AbsoluteToLocal(InPainter.SectionClippingRect.GetTopLeft());
 	TextOffset.X = SectionSize.X - TextSize.X - ContentPadding.Right;
 	TextOffset.Y += TextYOffsetFromTop;
 
@@ -197,7 +197,7 @@ int32 PaintCurrentProcessingStage(FSequencerSectionPainter& InPainter, int32 InL
 	FSlateDrawElement::MakeText(
 		InPainter.DrawElements,
 		LayerId,
-		InPainter.SectionGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(TextOffset + FVector2D(1.f, 1.f))),
+		InPainter.SectionGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(TextOffset + FVector2f(1.f, 1.f))),
 		CustomText,
 		FontInfo,
 		ESlateDrawEffect::None,

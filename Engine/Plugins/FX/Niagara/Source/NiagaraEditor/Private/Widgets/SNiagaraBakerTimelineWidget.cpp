@@ -57,8 +57,8 @@ int32 SNiagaraBakerTimelineWidget::OnPaint(const FPaintArgs& Args, const FGeomet
 
 			for (int32 i = 0; i < NumFrames; ++i)
 			{
-				const FVector2D BoxLocation(UStep * float(i), 0.0f);
-				const FVector2D BoxSize(UStep, AllottedGeometry.Size.Y);
+				const FVector2f BoxLocation(UStep * float(i), 0.0f);
+				const FVector2f BoxSize(UStep, AllottedGeometry.Size.Y);
 				const FLinearColor& Tint = (i == OutputFrameIndices.FrameIndexA) ? CurrentTint : BoxTints[i & 1];
 				FSlateDrawElement::MakeBox(OutDrawElements, RetLayerId++, AllottedGeometry.ToPaintGeometry(BoxSize, FSlateLayoutTransform(BoxLocation)), BoxBrush, ESlateDrawEffect::None, Tint);
 			}
@@ -72,12 +72,12 @@ int32 SNiagaraBakerTimelineWidget::OnPaint(const FPaintArgs& Args, const FGeomet
 	//////////////////////////////////////////////////////////////////////////
 	// Draw a line to show the current time
 	{
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.AddUninitialized(2);
 
 		const float LineXPos = AllottedGeometry.Size.X * OutputFrameIndices.NormalizedTime;
-		LinePoints[0] = FVector2D(LineXPos, 0.0f);
-		LinePoints[1] = FVector2D(LineXPos, AllottedGeometry.Size.Y);
+		LinePoints[0] = FVector2f(LineXPos, 0.0f);
+		LinePoints[1] = FVector2f(LineXPos, AllottedGeometry.Size.Y);
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
@@ -99,7 +99,7 @@ void SNiagaraBakerTimelineWidget::ScrubToCursor(const FGeometry& MyGeometry, con
 	{
 		return;
 	}
-	const FVector2D LocalLocation = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	const FVector2f LocalLocation = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 	ViewModel->SetDisplayTimeFromNormalized(FMath::Clamp(static_cast<float>(LocalLocation.X / LocalWidth), 0.0f, 1.0f));
 }
 

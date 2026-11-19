@@ -281,8 +281,8 @@ namespace UE::Interchange::PipelineHelper
 			.Title(Title)
 			.SizingRule(ESizingRule::UserSized)
 			.AutoCenter(EAutoCenter::None)
-			.ClientSize(FbxImportWindowSize)
-			.ScreenPosition(WindowPosition);
+			.ClientSize(FVector2f(FbxImportWindowSize))
+			.ScreenPosition(FVector2f(WindowPosition));
 
 		ConflictWidget->SetWidgetWindow(Window);
 		Window->SetContent

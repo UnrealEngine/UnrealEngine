@@ -841,7 +841,7 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateTrackerImageViewer()
 
 	UTexture* TrackingImageTexture = MeshImportTool->GetTrackingImageTexture();
 	const FIntPoint TrackingImageSize = MeshImportTool->GetTrackingImageSize();
-	const FVector2D ViewportSize = Viewport->GetCurrentViewportGeometry().GetLocalSize();
+	const FVector2f ViewportSize = Viewport->GetCurrentViewportGeometry().GetLocalSize();
 
 	UTextureRenderTarget2D* NewTexture = Viewport->GetOrCreateTrackingTexture(WorldContextObject, TrackingImageTexture, TrackingImageSize, FIntPoint(ViewportSize.X, ViewportSize.Y));
 	Viewport->SetTrackerImageTexture(NewTexture, TrackingImageSize);
@@ -864,7 +864,7 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateTrackerImageViewer()
 
 	const TSharedPtr<FMetaHumanCurveDataController> CurveDataController = MeshImportTool->GetCurveDataController();
 	TrackerImageViewer->SetDataControllerForCurrentFrame(CurveDataController);
-	TrackerImageViewer->ResetTrackerImageScreenRect(FBox2D(FVector2D::ZeroVector, ViewportSize));
+	TrackerImageViewer->ResetTrackerImageScreenRect(FBox2D(FVector2D::ZeroVector, FVector2D(ViewportSize)));
 }
 
 void FMetaHumanCharacterEditorModeToolkit::HandleAutoActivatingTools()
@@ -1100,7 +1100,7 @@ FVector2D FMetaHumanCharacterEditorModeToolkit::GetTrackerViewerImageSize() cons
 	const TSharedPtr<SMetaHumanCharacterEditorViewport> Viewport = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(GetEditorViewport());
 	if (Viewport.IsValid())
 	{
-		return Viewport->GetCurrentViewportGeometry().GetLocalSize();
+		return FVector2D(Viewport->GetCurrentViewportGeometry().GetLocalSize());
 	}
 
 	return FVector2D::ZeroVector;

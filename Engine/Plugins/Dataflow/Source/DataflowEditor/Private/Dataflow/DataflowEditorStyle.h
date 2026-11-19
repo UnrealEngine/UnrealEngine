@@ -16,14 +16,14 @@ class FDataflowEditorStyle final : public FSlateStyleSet
 public:
 	FDataflowEditorStyle() : FSlateStyleSet("DataflowEditorStyle")
 	{
-		const FVector2D Icon16x16(16.f, 16.f);
-		const FVector2D Icon28x14(28.f, 14.f);
-		const FVector2D Icon20x20(20.f, 20.f);
-		const FVector2D Icon24x24(24.f, 24.f);
-		const FVector2D Icon40x40(40.f, 40.f);
-		const FVector2D Icon64x64(64.f, 64.f);
+		const FVector2f Icon16x16(16.f, 16.f);
+		const FVector2f Icon28x14(28.f, 14.f);
+		const FVector2f Icon20x20(20.f, 20.f);
+		const FVector2f Icon24x24(24.f, 24.f);
+		const FVector2f Icon40x40(40.f, 40.f);
+		const FVector2f Icon64x64(64.f, 64.f);
 
-		const FVector2D ToolbarIconSize = Icon20x20;
+		const FVector2f ToolbarIconSize = Icon20x20;
 
 		SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 		SetContentRoot(IPluginManager::Get().FindPlugin("Dataflow")->GetBaseDir() / TEXT("Resources"));

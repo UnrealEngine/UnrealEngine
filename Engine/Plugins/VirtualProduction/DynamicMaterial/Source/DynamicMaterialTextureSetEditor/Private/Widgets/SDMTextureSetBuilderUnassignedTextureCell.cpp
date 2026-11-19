@@ -14,7 +14,7 @@
 #define LOCTEXT_NAMESPACE "SDMTextureSetBuilderUnassignedTextureCell"
 
 SDMTextureSetBuilderUnassignedTextureCell::SDMTextureSetBuilderUnassignedTextureCell()
-	: TextureBrush(FSlateImageBrush((UObject*)nullptr, FVector2D(120.f)))
+	: TextureBrush(FSlateImageBrush((UObject*)nullptr, FVector2f(120.f)))
 {
 }
 

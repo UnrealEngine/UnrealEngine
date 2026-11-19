@@ -526,7 +526,7 @@ void FMetaHumanEditorViewportClient::UpdateCameraViewportFromFootage(const TArra
 
 	if (FootageComponent && bInIsAnyFootageComponentVisible)
 	{
-		const FVector2D WidgetSize = GetTrackerImageViewer()->GetCachedGeometry().GetLocalSize();
+		const FVector2D WidgetSize(GetTrackerImageViewer()->GetCachedGeometry().GetLocalSize());
 		// The following function updates the camera FOV based on the UI widget size and the footage image dimensions, 
 		// while computing the desired screen size to display the footage image at the same time.
 		FootageComponent->GetFootageScreenRect(WidgetSize, ViewFOV, FootageScreenRect, CameraTransform);
@@ -964,7 +964,7 @@ void FMetaHumanEditorViewportClient::ToggleDistortion(EABImageViewMode InViewMod
 
 FVector2D FMetaHumanEditorViewportClient::GetWidgetSize() const
 {
-	return GetTrackerImageViewer()->GetCachedGeometry().GetLocalSize();
+	return FVector2D(GetTrackerImageViewer()->GetCachedGeometry().GetLocalSize());
 }
 
 FVector2D FMetaHumanEditorViewportClient::GetPointPositionOnImage(const FVector2D& InScreenPosition) const

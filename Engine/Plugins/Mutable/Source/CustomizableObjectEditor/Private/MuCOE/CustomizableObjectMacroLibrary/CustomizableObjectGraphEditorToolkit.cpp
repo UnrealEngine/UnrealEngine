@@ -38,7 +38,7 @@ void FCustomizableObjectGraphEditorToolkit::PasteNodes()
 		return;
 	}
 
-	PasteNodesHere(GraphEditor->GetPasteLocation2f());
+	PasteNodesHere(FVector2D(GraphEditor->GetPasteLocation2f()));
 }
 
 
@@ -325,7 +325,7 @@ bool FCustomizableObjectGraphEditorToolkit::CanRenameNodes() const
 
 void FCustomizableObjectGraphEditorToolkit::CreateCommentBoxFromKey()
 {
-	CreateCommentBox(GraphEditor->GetPasteLocation2f());
+	CreateCommentBox(FVector2D(GraphEditor->GetPasteLocation2f()));
 }
 
 
@@ -350,7 +350,7 @@ UEdGraphNode* FCustomizableObjectGraphEditorToolkit::CreateCommentBox(const FVec
 		{
 			Location.X = Bounds.Left;
 			Location.Y = Bounds.Top;
-			Size = Bounds.GetSize();
+			Size = FVector2D(Bounds.GetSize());
 		}
 		else
 		{
@@ -360,7 +360,7 @@ UEdGraphNode* FCustomizableObjectGraphEditorToolkit::CreateCommentBox(const FVec
 			Size.Y = 100;
 		}
 
-		NewComment = FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(GraphEditor->GetCurrentGraph(), CommentTemplate, NodePos, true);
+		NewComment = FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(GraphEditor->GetCurrentGraph(), CommentTemplate, FVector2f(NodePos), true);
 		NewComment->NodePosX = Location.X;
 		NewComment->NodePosY = Location.Y;
 		NewComment->NodeWidth = Size.X;

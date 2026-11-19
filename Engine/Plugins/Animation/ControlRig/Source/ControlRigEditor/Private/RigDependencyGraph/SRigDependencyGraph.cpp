@@ -487,10 +487,10 @@ void SRigDependencyGraph::HandleNodeDoubleClicked(UEdGraphNode* InNode)
 	bool bExpandOutputs = true;
 
 	const FGeometry PaintGeometry = GraphEditor->GetPaintSpaceGeometry();
-	FVector2D MousePosition = FSlateApplication::Get().GetCursorPos();
+	FVector2f MousePosition = FSlateApplication::Get().GetCursorPos();
 	if (TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(GraphEditor->AsShared()))
 	{
-		MousePosition -= FVector2D(Window->GetPositionInScreen());
+		MousePosition -= Window->GetPositionInScreen();
 	}
 
 	if(PaintGeometry.IsUnderLocation(MousePosition))
@@ -943,10 +943,10 @@ void SRigDependencyGraph::OnGraphEditorTick(const FGeometry& AllottedGeometry, c
 {
 	// flashlight to lighten up nodes in proximity of the mouse
 	const FGeometry PaintGeometry = GraphEditor->GetPaintSpaceGeometry();
-	FVector2D MousePosition = FSlateApplication::Get().GetCursorPos();
+	FVector2f MousePosition = FSlateApplication::Get().GetCursorPos();
 	if (TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(GraphEditor->AsShared()))
 	{
-		MousePosition -= FVector2D(Window->GetPositionInScreen());
+		MousePosition -= Window->GetPositionInScreen();
 	}
 
 	const float FlashLightRadius = FlashLightRadiusAttribute.Get();

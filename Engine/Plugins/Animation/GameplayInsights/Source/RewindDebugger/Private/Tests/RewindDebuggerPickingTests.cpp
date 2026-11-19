@@ -138,10 +138,10 @@ bool FRewindDebuggerPickingTest::RunTest(const FString& Parameters)
 	const TSharedRef<FTestMouseInput> MouseInput = MakeShared<FTestMouseInput>();
 	Slate.RegisterInputPreProcessor(MouseInput, EInputPreProcessorType::Overlay);
 	const FPointerEvent MouseDown(Slate.GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex,
-		FVector2D::ZeroVector, FVector2D::ZeroVector, TSet<FKey>{EKeys::LeftMouseButton},
+		FVector2f::ZeroVector, FVector2f::ZeroVector, TSet<FKey>{EKeys::LeftMouseButton},
 		EKeys::LeftMouseButton, 0.0f, FModifierKeysState());
 	const FPointerEvent MouseUp(Slate.GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex,
-		FVector2D::ZeroVector, FVector2D::ZeroVector, TSet<FKey>(),
+		FVector2f::ZeroVector, FVector2f::ZeroVector, TSet<FKey>(),
 		EKeys::LeftMouseButton, 0.0f, FModifierKeysState());
 	ON_SCOPE_EXIT
 	{

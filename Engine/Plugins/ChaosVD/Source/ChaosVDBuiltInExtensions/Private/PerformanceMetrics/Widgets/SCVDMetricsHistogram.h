@@ -98,7 +98,7 @@ private:
 	FGeometry GetHistogramBarsGeometry(const FGeometry& AllottedGeometry) const;
 
 	FGeometry GetClippingGeometry(const FGeometry& AllottedGeometry) const;
-	int32 GetIndexFromScreenSpacePosition(const FVector2D& ScreenSpacePosition) const;
+	int32 GetIndexFromScreenSpacePosition(const FVector2f& ScreenSpacePosition) const;
 	FText GetTooltipText() const;
 
 	TSharedPtr<SScrollBar> ScrollBar;
@@ -108,7 +108,7 @@ private:
 	
 	FGeometry HistogramBarsGeometry;
 	
-	FVector2D CursorScreenSpacePosition = FVector2D::ZeroVector;
+	FVector2f CursorScreenSpacePosition = FVector2f::ZeroVector;
 
 	mutable float LastBarWidth = 1;
 	int32 SelectedBarIndex = INDEX_NONE;

@@ -65,7 +65,7 @@ void FWaveformEditorZoomController::CheckBounds(const FGeometry& AllottedGeometr
 	{
 		FVector2D MouseAbsolutePosition = UWidgetLayoutLibrary::GetMousePositionOnPlatform();
 
-		if (!AllottedGeometry.IsUnderLocation(MouseAbsolutePosition))
+		if (!AllottedGeometry.IsUnderLocation(FVector2f(MouseAbsolutePosition)))
 		{
 			bIsScrolling = false;
 
@@ -79,7 +79,7 @@ FReply FWaveformEditorZoomController::OnMouseButtonDown(const FGeometry& MyGeome
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
-		const FVector2D LocalCursorPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		const FVector2f LocalCursorPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		LocalCursorXPosition = FMath::Clamp(LocalCursorPosition.X, 0.f, MyGeometry.GetLocalSize().X);
 
 		bIsScrolling = true;
@@ -115,7 +115,7 @@ FReply FWaveformEditorZoomController::OnMouseMove(const FGeometry& MyGeometry, c
 		check(TransportController);
 		check(MyGeometry.GetLocalSize().X > 0);
 
-		const FVector2D LocalCursorPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		const FVector2f LocalCursorPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		const float LocalCursorXClamped = FMath::Clamp(LocalCursorPosition.X, 0.f, MyGeometry.GetLocalSize().X);
 		const float MovementDifference = (LocalCursorXClamped - LocalCursorXPosition);
 		const float MoveRatio = MovementDifference / MyGeometry.GetLocalSize().X;

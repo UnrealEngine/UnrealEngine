@@ -139,13 +139,13 @@ struct FFilmOverlay_Grid : IFilmOverlay
 		const int32 IntervalH = AllottedGeometry.GetLocalSize().X / NumDivsH;
 		const int32 IntervalV = AllottedGeometry.GetLocalSize().Y / NumDivsV;
 
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNum(2);
 
 		for (int32 OffsetH = 1; OffsetH < NumDivsH; ++OffsetH)
 		{
-			LinePoints[0] = FVector2D(IntervalH*OffsetH, 0.f);
-			LinePoints[1] = FVector2D(IntervalH*OffsetH, AllottedGeometry.Size.Y);
+			LinePoints[0] = FVector2f(IntervalH*OffsetH, 0.f);
+			LinePoints[1] = FVector2f(IntervalH*OffsetH, AllottedGeometry.Size.Y);
 
 			FSlateDrawElement::MakeLines(
 				OutDrawElements,
@@ -160,8 +160,8 @@ struct FFilmOverlay_Grid : IFilmOverlay
 
 		for (int32 OffsetV = 1; OffsetV < NumDivsV; ++OffsetV)
 		{
-			LinePoints[0] = FVector2D(0.f, IntervalV*OffsetV);
-			LinePoints[1] = FVector2D(AllottedGeometry.GetLocalSize().X, IntervalV*OffsetV);
+			LinePoints[0] = FVector2f(0.f, IntervalV*OffsetV);
+			LinePoints[1] = FVector2f(AllottedGeometry.GetLocalSize().X, IntervalV*OffsetV);
 
 			FSlateDrawElement::MakeLines(
 				OutDrawElements,
@@ -194,11 +194,11 @@ struct FFilmOverlay_Rabatment : IFilmOverlay
 		FVector2D Position(AllottedGeometry.Size.X / 2, AllottedGeometry.Size.Y / 2);
 		float Size = FMath::Min(AllottedGeometry.Size.X, AllottedGeometry.Size.Y) * .1f;
 
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNum(2);
 
-		LinePoints[0] = FVector2D(AllottedGeometry.GetLocalSize().Y, 0.f);
-		LinePoints[1] = FVector2D(AllottedGeometry.GetLocalSize().Y, AllottedGeometry.Size.Y);
+		LinePoints[0] = FVector2f(AllottedGeometry.GetLocalSize().Y, 0.f);
+		LinePoints[1] = FVector2f(AllottedGeometry.GetLocalSize().Y, AllottedGeometry.Size.Y);
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
 			LayerId,
@@ -209,8 +209,8 @@ struct FFilmOverlay_Rabatment : IFilmOverlay
 			false
 			);
 
-		LinePoints[0] = FVector2D(AllottedGeometry.GetLocalSize().X - AllottedGeometry.GetLocalSize().Y, 0.f);
-		LinePoints[1] = FVector2D(AllottedGeometry.GetLocalSize().X - AllottedGeometry.GetLocalSize().Y, AllottedGeometry.GetLocalSize().Y);
+		LinePoints[0] = FVector2f(AllottedGeometry.GetLocalSize().X - AllottedGeometry.GetLocalSize().Y, 0.f);
+		LinePoints[1] = FVector2f(AllottedGeometry.GetLocalSize().X - AllottedGeometry.GetLocalSize().Y, AllottedGeometry.GetLocalSize().Y);
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
 			LayerId,
@@ -231,14 +231,14 @@ struct FFilmOverlay_Crosshair : IFilmOverlay
 	const FSlateBrush* GetThumbnail() const override { return FLevelSequenceEditorStyle::Get()->GetBrush("FilmOverlay.Crosshair"); }
 	void Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
 	{
-		FVector2D Position(AllottedGeometry.Size.X / 2, AllottedGeometry.Size.Y / 2);
+		FVector2f Position(AllottedGeometry.Size.X / 2, AllottedGeometry.Size.Y / 2);
 		float Size = FMath::Min(AllottedGeometry.Size.X, AllottedGeometry.Size.Y) * .1f;
 
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNum(2);
 
-		LinePoints[0] = FVector2D(Position.X, Position.Y - Size);
-		LinePoints[1] = FVector2D(Position.X, Position.Y - Size * .25f);
+		LinePoints[0] = FVector2f(Position.X, Position.Y - Size);
+		LinePoints[1] = FVector2f(Position.X, Position.Y - Size * .25f);
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
 			LayerId,
@@ -247,8 +247,8 @@ struct FFilmOverlay_Crosshair : IFilmOverlay
 			ESlateDrawEffect::None,
 			Tint
 			);
-		LinePoints[0] = FVector2D(Position.X, Position.Y + Size);
-		LinePoints[1] = FVector2D(Position.X, Position.Y + Size * .25f);
+		LinePoints[0] = FVector2f(Position.X, Position.Y + Size);
+		LinePoints[1] = FVector2f(Position.X, Position.Y + Size * .25f);
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
 			LayerId,
@@ -259,8 +259,8 @@ struct FFilmOverlay_Crosshair : IFilmOverlay
 			false
 			);
 
-		LinePoints[0] = FVector2D(Position.X - Size, Position.Y);
-		LinePoints[1] = FVector2D(Position.X - Size * .25f, Position.Y);
+		LinePoints[0] = FVector2f(Position.X - Size, Position.Y);
+		LinePoints[1] = FVector2f(Position.X - Size * .25f, Position.Y);
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
 			LayerId,
@@ -269,8 +269,8 @@ struct FFilmOverlay_Crosshair : IFilmOverlay
 			ESlateDrawEffect::None,
 			Tint
 			);
-		LinePoints[0] = FVector2D(Position.X + Size, Position.Y);
-		LinePoints[1] = FVector2D(Position.X + Size * .25f, Position.Y);
+		LinePoints[0] = FVector2f(Position.X + Size, Position.Y);
+		LinePoints[1] = FVector2f(Position.X + Size * .25f, Position.Y);
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
 			LayerId,
@@ -315,15 +315,15 @@ struct FFilmOverlay_SafeFrame : IFilmOverlay
 
 	void Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
 	{
-		FVector2D TopLeft = AllottedGeometry.GetLocalSize() * ((100.f - SizePercentage) * .5f) / 100.f;
-		FVector2D BottomRight = AllottedGeometry.GetLocalSize() - TopLeft;
+		FVector2f TopLeft = AllottedGeometry.GetLocalSize() * ((100.f - SizePercentage) * .5f) / 100.f;
+		FVector2f BottomRight = AllottedGeometry.GetLocalSize() - TopLeft;
 
-		TArray<FVector2D> LinePoints;
-		LinePoints.Add(FVector2D(TopLeft.X,			TopLeft.Y));
-		LinePoints.Add(FVector2D(BottomRight.X,		TopLeft.Y));
-		LinePoints.Add(FVector2D(BottomRight.X,		BottomRight.Y));
-		LinePoints.Add(FVector2D(TopLeft.X,			BottomRight.Y));
-		LinePoints.Add(FVector2D(TopLeft.X-1,		TopLeft.Y-1));
+		TArray<FVector2f> LinePoints;
+		LinePoints.Add(FVector2f(TopLeft.X,			TopLeft.Y));
+		LinePoints.Add(FVector2f(BottomRight.X,		TopLeft.Y));
+		LinePoints.Add(FVector2f(BottomRight.X,		BottomRight.Y));
+		LinePoints.Add(FVector2f(TopLeft.X,			BottomRight.Y));
+		LinePoints.Add(FVector2f(TopLeft.X-1,		TopLeft.Y-1));
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
@@ -410,11 +410,11 @@ struct FFilmOverlay_LetterBox : IFilmOverlay
 		if (CurrentRatio > DesiredRatio)
 		{
 			// vertical letterbox mask
-			FVector2D LetterBoxSize((AllottedGeometry.GetLocalSize().X - AllottedGeometry.GetLocalSize().Y * DesiredRatio) * .5f, AllottedGeometry.GetLocalSize().Y);
+			FVector2f LetterBoxSize((AllottedGeometry.GetLocalSize().X - AllottedGeometry.GetLocalSize().Y * DesiredRatio) * .5f, AllottedGeometry.GetLocalSize().Y);
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId,
-				AllottedGeometry.ToPaintGeometry(LetterBoxSize, FSlateLayoutTransform(FVector2D(0.f, 0.f))),
+				AllottedGeometry.ToPaintGeometry(LetterBoxSize, FSlateLayoutTransform(FVector2f(0.f, 0.f))),
 				Brush,
 				ESlateDrawEffect::None,
 				Tint
@@ -423,7 +423,7 @@ struct FFilmOverlay_LetterBox : IFilmOverlay
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId,
-				AllottedGeometry.ToPaintGeometry(LetterBoxSize, FSlateLayoutTransform(FVector2D(AllottedGeometry.GetLocalSize().X - LetterBoxSize.X, 0.f))),
+				AllottedGeometry.ToPaintGeometry(LetterBoxSize, FSlateLayoutTransform(FVector2f(AllottedGeometry.GetLocalSize().X - LetterBoxSize.X, 0.f))),
 				Brush,
 				ESlateDrawEffect::None,
 				Tint
@@ -433,12 +433,12 @@ struct FFilmOverlay_LetterBox : IFilmOverlay
 		else if (CurrentRatio < DesiredRatio)
 		{
 			// horizontal letterbox mask
-			FVector2D LetterBoxSize(AllottedGeometry.GetLocalSize().X, (AllottedGeometry.GetLocalSize().Y - AllottedGeometry.GetLocalSize().X / DesiredRatio) * .5f);
+			FVector2f LetterBoxSize(AllottedGeometry.GetLocalSize().X,(AllottedGeometry.GetLocalSize().Y - AllottedGeometry.GetLocalSize().X / DesiredRatio) * .5f);
 
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId,
-				AllottedGeometry.ToPaintGeometry(LetterBoxSize, FSlateLayoutTransform(FVector2D(0.f, 0.f))),
+				AllottedGeometry.ToPaintGeometry(LetterBoxSize, FSlateLayoutTransform(FVector2f(0.f, 0.f))),
 				Brush,
 				ESlateDrawEffect::None,
 				Tint
@@ -447,7 +447,7 @@ struct FFilmOverlay_LetterBox : IFilmOverlay
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId,
-				AllottedGeometry.ToPaintGeometry(LetterBoxSize, FSlateLayoutTransform(FVector2D(0.f, AllottedGeometry.GetLocalSize().Y - LetterBoxSize.Y))),
+				AllottedGeometry.ToPaintGeometry(LetterBoxSize, FSlateLayoutTransform(FVector2f(0.f, AllottedGeometry.GetLocalSize().Y - LetterBoxSize.Y))),
 				Brush,
 				ESlateDrawEffect::None,
 				Tint

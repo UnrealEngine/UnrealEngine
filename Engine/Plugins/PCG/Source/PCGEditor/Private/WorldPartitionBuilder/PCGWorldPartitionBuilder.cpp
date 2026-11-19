@@ -1896,7 +1896,7 @@ EEditorBuildResult UPCGWorldPartitionBuilder::Build(UWorld* InWorld, FName InBui
 	TSharedPtr<SWindow> DlgWindow =
 		SNew(SWindow)
 		.Title(LOCTEXT("BuildPCGWindowTitle", "Build PCG"))
-		.ClientSize(SPCGBuilderDialog::DEFAULT_WINDOW_SIZE)
+		.ClientSize(FVector2f(SPCGBuilderDialog::DEFAULT_WINDOW_SIZE))
 		.SizingRule(ESizingRule::UserSized)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)

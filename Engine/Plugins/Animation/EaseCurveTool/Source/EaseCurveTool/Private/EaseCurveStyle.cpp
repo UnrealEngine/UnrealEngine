@@ -22,8 +22,8 @@ FEaseCurveStyle::FEaseCurveStyle()
 	FSlateStyleSet::SetContentRoot(Plugin->GetBaseDir() / TEXT("Resources"));
 	FSlateStyleSet::SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 
-	static const FVector2D Icon16x16(16.0f, 16.0f);
-	static const FVector2D Icon20x20(20.0f, 20.0f);
+	static const FVector2f Icon16x16(16.0f, 16.0f);
+	static const FVector2f Icon20x20(20.0f, 20.0f);
 
 	Set("Icon.ToolBar", new IMAGE_BRUSH_SVG("Icons/EaseCurveTool_16", Icon20x20));
 	Set("Icon.Tab", new IMAGE_BRUSH_SVG("Icons/EaseCurveTool_16", Icon16x16));

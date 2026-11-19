@@ -19,8 +19,8 @@ FNamingTokensStyle::FNamingTokensStyle()
 	: FSlateStyleSet(StyleName)
 {
 	// Icons
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon64x64(64.0f, 64.0f);
 
 	const FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("NamingTokens"))->GetContentDir();
 	SetContentRoot(ContentDir);

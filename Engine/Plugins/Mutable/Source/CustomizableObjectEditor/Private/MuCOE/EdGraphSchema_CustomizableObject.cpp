@@ -217,7 +217,7 @@ UEdGraphNode* FCustomizableObjectSchemaAction_NewNode::PerformAction(class UEdGr
 			FromPin->Modify();
 		}
 
-		ResultNode = FCustomizableObjectSchemaAction_NewNode::CreateNode(ParentGraph, FromPin, FDeprecateSlateVector2D(Location), NodeTemplate);
+		ResultNode = FCustomizableObjectSchemaAction_NewNode::CreateNode(ParentGraph, FromPin, FVector2D(Location), NodeTemplate);
 	}
 
 	return ResultNode;
@@ -311,7 +311,7 @@ UEdGraphNode* FCustomizableObjectSchemaAction_Paste::PerformAction(class UEdGrap
 
 	if (CustomizableObjectEditor.IsValid() && CustomizableObjectEditor->CanPasteNodes())
 	{
-		CustomizableObjectEditor->PasteNodesHere(FDeprecateSlateVector2D(Location));
+		CustomizableObjectEditor->PasteNodesHere(FVector2D(Location));
 	}
 	
 	return nullptr;
@@ -1639,7 +1639,7 @@ void UEdGraphSchema_CustomizableObject::OnPinConnectionDoubleCicked(UEdGraphPin*
 
 	// Create a new knot
 	UCustomizableObjectNodeReroute* DefaultNodeReroute = CastChecked<UCustomizableObjectNodeReroute>(UCustomizableObjectNodeReroute::StaticClass()->GetDefaultObject());
-	UCustomizableObjectNodeReroute* NodeReroute = CastChecked<UCustomizableObjectNodeReroute>(FCustomizableObjectSchemaAction_NewNode::CreateNode(ParentGraph, nullptr, FDeprecateSlateVector2D(KnotTopLeft), DefaultNodeReroute));
+	UCustomizableObjectNodeReroute* NodeReroute = CastChecked<UCustomizableObjectNodeReroute>(FCustomizableObjectSchemaAction_NewNode::CreateNode(ParentGraph, nullptr, FVector2D(KnotTopLeft),DefaultNodeReroute));
 
 	PinA->BreakLinkTo(PinB);
 	PinA->MakeLinkTo((PinA->Direction == EGPD_Output) ? NodeReroute->GetInputPin() : NodeReroute->GetOutputPin());

@@ -1146,7 +1146,7 @@ namespace
 	struct FWidgetHost
 	{
 		explicit FWidgetHost(const TSharedRef<SWidget>& Widget)
-			: HostWindow(SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Widget ])
+			: HostWindow(SNew(SWindow).ClientSize(FVector2f(800.0f, 600.0f)) [ Widget ])
 		{
 			FSlateApplication::Get().AddWindow(HostWindow, false);
 		}
@@ -1172,7 +1172,7 @@ namespace
 	{
 		explicit FRunnerWindowHost(const TSharedRef<SModularTestRunnerWindow>& InRunner)
 			: Runner(InRunner)
-			, HostWindow(SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ InRunner ])
+			, HostWindow(SNew(SWindow).ClientSize(FVector2f(800.0f, 600.0f)) [ InRunner ])
 		{
 			FSlateApplication::Get().AddWindow(HostWindow, false);
 		}

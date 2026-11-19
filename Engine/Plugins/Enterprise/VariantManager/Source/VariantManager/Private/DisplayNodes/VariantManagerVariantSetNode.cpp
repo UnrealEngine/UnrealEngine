@@ -178,7 +178,7 @@ TSharedRef<SWidget> FVariantManagerVariantSetNode::GetThumbnailWidget()
 		if (!ImageBrush.IsValid() || ImageBrush->GetResourceObject() != CreatedThumbnail)
 		{
 			ImageBrush = MakeShareable(
-				new FSlateImageBrush((UObject*)CreatedThumbnail, FVector2D(CreatedThumbnail->GetSizeX(), CreatedThumbnail->GetSizeY())));
+				new FSlateImageBrush((UObject*)CreatedThumbnail, FVector2f(CreatedThumbnail->GetSizeX(), CreatedThumbnail->GetSizeY())));
 		}
 
 		if (ImageBrush.IsValid())

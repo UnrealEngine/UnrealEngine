@@ -35,7 +35,7 @@ void SEditFunctionCallerArgumentsDialog::Construct(const FArguments& InArgs, con
 	.Title(LOCTEXT("WindowTitle", "Edit Function Caller Arguments"))
 	.AutoCenter(EAutoCenter::PreferredWorkArea)
 	.SizingRule(ESizingRule::UserSized)
-	.ClientSize(FVector2D(500, 500))
+	.ClientSize(FVector2f(500, 500))
 	.IsTopmostWindow(true)
 	[
 		SNew(SBorder)

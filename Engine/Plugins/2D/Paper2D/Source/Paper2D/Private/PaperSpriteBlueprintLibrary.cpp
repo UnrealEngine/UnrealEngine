@@ -19,7 +19,7 @@ FSlateBrush UPaperSpriteBlueprintLibrary::MakeBrushFromSprite(UPaperSprite* Spri
 		Brush.SetResourceObject(Sprite);
 		Width = ( Width > 0 ) ? Width : SpriteSize.X;
 		Height = ( Height > 0 ) ? Height : SpriteSize.Y;
-		Brush.ImageSize = FVector2D(Width, Height);
+		Brush.ImageSize = FVector2f(Width, Height);
 		return Brush;
 	}
 

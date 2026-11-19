@@ -591,7 +591,7 @@ void UAlembicImportFactory::ShowImportOptionsWindow(TSharedPtr<SAlembicImportOpt
 
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(LOCTEXT("WindowTitle", "Alembic Cache Import Options"))
-		.ClientSize(FVector2D(522.f, WindowHeight));
+		.ClientSize(FVector2f(522.f, WindowHeight));
 
 	Window->SetContent
 		(

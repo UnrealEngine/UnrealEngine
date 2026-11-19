@@ -140,7 +140,7 @@ TSharedPtr<FSlateBrush> FMediaSourceImageViewer::FItem::CreateThumbnail()
 	// Loading the media to create a thumbnail is not a good idea.
 	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FSlateImageBrush>(
 		GetMediaSourceThumbnailTexture(),
-		FVector2D(64.0, 64.0)
+		FVector2f(64.0f, 64.0f)
 	);
 
 	return ThumbnailBrush;
@@ -363,7 +363,7 @@ FMediaSourceImageViewer::FMediaSourceImageViewer(const FGuid& InId, TNotNull<UMe
 				Config.bLooping = true;
 				Player->SetPlayerConfig(Config);
 
-				Brush = MakeShared<FSlateImageBrush>(MediaTexture, FVector2D(ImageInfo.Size.X, ImageInfo.Size.Y));
+				Brush = MakeShared<FSlateImageBrush>(MediaTexture, FVector2f(ImageInfo.Size.X, ImageInfo.Size.Y));
 
 				// Make sure it doesn't display in the media texture list
 				MediaTexture->AddAssetUserData(NewObject<UMediaViewerUserData>(MediaTexture));

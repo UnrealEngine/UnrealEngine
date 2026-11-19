@@ -17,7 +17,7 @@
 #include "Widgets/Images/SImage.h"
 
 SDMMaterialComponentPreview::SDMMaterialComponentPreview()
-	: Brush(FSlateMaterialBrush(FVector2D(1.f, 1.f)))
+	: Brush(FSlateMaterialBrush(FVector2f(1.f, 1.f)))
 	, PreviewSize(FVector2D(48.f))
 {
 	Brush.SetUVRegion(FBox2f(FVector2f::ZeroVector, FVector2f::UnitVector));

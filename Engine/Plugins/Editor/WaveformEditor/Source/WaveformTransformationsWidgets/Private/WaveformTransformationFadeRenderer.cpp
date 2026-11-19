@@ -189,7 +189,7 @@ void FWaveformTransformationFadeRenderer::GenerateFadeCurves(const FGeometry& Al
 			if (DisplayedFadeInPixelLength > 0)
 			{
 				// Ensure the first pixel of the line is placed vertically at the bottom to correctly show where the fade starts
-				FadeRegions[Index].FadeInCurvePoints[0] = FVector2D(FadeRegions[Index].FadeInStartX, AllottedGeometry.Size.Y);
+				FadeRegions[Index].FadeInCurvePoints[0] = FVector2f(FadeRegions[Index].FadeInStartX, AllottedGeometry.Size.Y);
 
 				for (uint32 Pixel = 1; Pixel < DisplayedFadeInPixelLength; ++Pixel)
 				{
@@ -204,7 +204,7 @@ void FWaveformTransformationFadeRenderer::GenerateFadeCurves(const FGeometry& Al
 					const double CurveValue = bNeedsFlickerPrevention ? 0.f : 1.f - CurveFunction;
 
 					const uint32 XCoordinate = Pixel + FadeRegions[Index].FadeInStartX;
-					FadeRegions[Index].FadeInCurvePoints[Pixel] = FVector2D(XCoordinate, CurveValue * AllottedGeometry.Size.Y);
+					FadeRegions[Index].FadeInCurvePoints[Pixel] = FVector2f(static_cast<float>(XCoordinate), static_cast<float>(CurveValue * AllottedGeometry.Size.Y));
 				}
 
 				check(FadeRegions[Index].FadeInCurvePoints.Num() > 0);
@@ -237,7 +237,7 @@ void FWaveformTransformationFadeRenderer::GenerateFadeCurves(const FGeometry& Al
 			if (DisplayedFadeOutPixelLength > 0)
 			{
 				// Ensure the first pixel of the line is placed vertically at the top to correctly show where the fade starts
-				FadeRegions[Index].FadeOutCurvePoints[0] = FVector2D(FadeRegions[Index].FadeOutStartX, 0);
+				FadeRegions[Index].FadeOutCurvePoints[0] = FVector2f(static_cast<float>(FadeRegions[Index].FadeOutStartX), 0.f);
 
 				for (uint32 Pixel = 1; Pixel < DisplayedFadeOutPixelLength; ++Pixel)
 				{
@@ -252,7 +252,7 @@ void FWaveformTransformationFadeRenderer::GenerateFadeCurves(const FGeometry& Al
 					const double CurveValue = bNeedsFlickerPrevention ? 1.f : 1.f - CurveFunction;
 
 					const uint32 XCoordinate = Pixel + FadeRegions[Index].FadeOutStartX;
-					FadeRegions[Index].FadeOutCurvePoints[Pixel] = FVector2D(XCoordinate, CurveValue * AllottedGeometry.Size.Y);
+					FadeRegions[Index].FadeOutCurvePoints[Pixel] = FVector2f(static_cast<float>(XCoordinate), static_cast<float>(CurveValue * AllottedGeometry.Size.Y));
 				}
 
 				check(FadeRegions[Index].FadeOutCurvePoints.Num() > 0);
@@ -268,7 +268,7 @@ void FWaveformTransformationFadeRenderer::GenerateFadeCurves(const FGeometry& Al
 
 FCursorReply FWaveformTransformationFadeRenderer::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
-	const FVector2D LocalCursorPosition = GetLocalCursorPosition(CursorEvent, MyGeometry);
+	const FVector2f LocalCursorPosition = GetLocalCursorPosition(CursorEvent, MyGeometry);
 
 	switch (FadeInteractionTypeAndIndex.Key)
 	{
@@ -310,7 +310,7 @@ FReply FWaveformTransformationFadeRenderer::OnMouseWheel(SWidget& OwnerWidget, c
 		return FReply::Handled();
 	}
 
-	const FVector2D LocalCursorPosition = GetLocalCursorPosition(MouseEvent, MyGeometry);
+	const FVector2f LocalCursorPosition = GetLocalCursorPosition(MouseEvent, MyGeometry);
 
 	for (int32 Index = 0; Index < FadeRegions.Num(); Index++)
 	{
@@ -399,9 +399,9 @@ FReply FWaveformTransformationFadeRenderer::OnMouseWheel(SWidget& OwnerWidget, c
 	return FReply::Unhandled();
 }
 
-FVector2D FWaveformTransformationFadeRenderer::GetLocalCursorPosition(const FPointerEvent& MouseEvent, const FGeometry& EventGeometry) const
+FVector2f FWaveformTransformationFadeRenderer::GetLocalCursorPosition(const FPointerEvent& MouseEvent, const FGeometry& EventGeometry) const
 {
-	const FVector2D ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
+	const FVector2f ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
 	return  EventGeometry.AbsoluteToLocal(ScreenSpacePosition);
 }
 
@@ -444,7 +444,7 @@ void FWaveformTransformationFadeRenderer::Tick(const FGeometry& AllottedGeometry
 		FadeRegions[Index].FadeOutStartX = static_cast<uint32>(FMath::Clamp(FadeRegions[Index].FadeOutEndX - (StrongFade->GetFadeRegions()[Index].FadeOut->Duration * TransformationWaveInfo.SampleRate * PixelsPerFrame), 0, UINT32_MAX));
 	}
 
-	FVector2D MouseAbsolutePosition = UWidgetLayoutLibrary::GetMousePositionOnPlatform();
+	FVector2f MouseAbsolutePosition = FVector2f(UWidgetLayoutLibrary::GetMousePositionOnPlatform());
 	MousePosition = AllottedGeometry.AbsoluteToLocal(MouseAbsolutePosition);
 
 	GenerateFadeCurves(AllottedGeometry);
@@ -475,7 +475,7 @@ void FWaveformTransformationFadeRenderer::UpdateInteractionRange(const FGeometry
 	}
 }
 
-bool FWaveformTransformationFadeRenderer::IsCursorInFadeInteractionRange(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry) const
+bool FWaveformTransformationFadeRenderer::IsCursorInFadeInteractionRange(const FVector2f& InLocalCursorPosition, const FGeometry& WidgetGeometry) const
 {
 	for (const FFadeRegion& FadeRegion : FadeRegions)
 	{
@@ -494,7 +494,7 @@ bool FWaveformTransformationFadeRenderer::IsCursorInFadeInteractionRange(const F
 FReply FWaveformTransformationFadeRenderer::OnMouseButtonDown(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	check(StrongFade);
-	const FVector2D LocalCursorPosition = GetLocalCursorPosition(MouseEvent, MyGeometry);
+	const FVector2f LocalCursorPosition = GetLocalCursorPosition(MouseEvent, MyGeometry);
 
 	const FKey MouseButton = MouseEvent.GetEffectingButton();
 
@@ -580,7 +580,7 @@ void FWaveformTransformationFadeRenderer::SetPropertyValueDependingOnInteraction
 	check(PixelsPerFrame > 0.0);
 	check(StrongFade->GetSampleRate() > 0);
 	check(WidgetGeometry.GetLocalSize().X > 0.f);
-	const FVector2D LocalCursorPosition = GetLocalCursorPosition(MouseEvent, WidgetGeometry);
+	const FVector2f LocalCursorPosition = GetLocalCursorPosition(MouseEvent, WidgetGeometry);
 	const float LocalCursorXRatio = FMath::Clamp(LocalCursorPosition.X / WidgetGeometry.GetLocalSize().X, 0.f, 1.f);
 	const double SelectedTime = ConvertXRatioToTime(LocalCursorXRatio);
 	const float NumFrames = TransformationWaveInfo.TotalNumSamples / TransformationWaveInfo.NumChannels;
@@ -655,8 +655,8 @@ void FWaveformTransformationFadeRenderer::ShowSelectFadeModeMenuAtCursor(const F
 		return;
 	}
 
-	const FVector2D LocalWindowMaxPosition = MyGeometry.GetAbsolutePosition() + MyGeometry.GetAbsoluteSize();
-	const FVector2D LocalCursorPosition = MouseEvent.GetScreenSpacePosition();
+	const FVector2f LocalWindowMaxPosition = MyGeometry.GetAbsolutePosition() + MyGeometry.GetAbsoluteSize();
+	const FVector2f LocalCursorPosition = MouseEvent.GetScreenSpacePosition();
 	
 	if (TSharedPtr<SWindow> LockedFadeModeMenuWindow = FadeModeMenuWindow.Pin())
 	{
@@ -839,14 +839,14 @@ void FWaveformTransformationFadeRenderer::ShowSelectFadeModeMenuAtCursor(const F
 		{
 			if (TSharedPtr<SWindow> LockedFadeModeMenuWindow = InFadeModeMenuWindow.Pin())
 			{
-				const FVector2D WindowSize = LockedFadeModeMenuWindow->GetSizeInScreen();
+				const FVector2f WindowSize = LockedFadeModeMenuWindow->GetSizeInScreen();
 
 				if (WindowSize.X > 0.0 && LocalCursorPosition.X + WindowSize.X > LocalWindowMaxPosition.X)
 				{
 					check(WindowSize.Y > 0.0);
 
-					const double XPosition = FMath::Max(0.0, LocalCursorPosition.X - WindowSize.X);
-					LockedFadeModeMenuWindow->MoveWindowTo(FVector2D(XPosition, LocalCursorPosition.Y));
+					const float XPosition = FMath::Max(0.f, LocalCursorPosition.X - WindowSize.X);
+					LockedFadeModeMenuWindow->MoveWindowTo(FVector2f(XPosition, LocalCursorPosition.Y));
 				}
 			}
 
@@ -892,7 +892,7 @@ const FSlateIcon FWaveformTransformationFadeRenderer::GetFadeModeIcon(const EWav
 	return FSlateIcon();
 }
 
-TPair<FWaveformTransformationFadeRenderer::EFadeInteractionType, int32> FWaveformTransformationFadeRenderer::GetInteractionTypeAndIndexFromCursorPosition(const FVector2D& InLocalCursorPosition, const FKey MouseButton, const FGeometry& WidgetGeometry) const
+TPair<FWaveformTransformationFadeRenderer::EFadeInteractionType, int32> FWaveformTransformationFadeRenderer::GetInteractionTypeAndIndexFromCursorPosition(const FVector2f& InLocalCursorPosition, const FKey MouseButton, const FGeometry& WidgetGeometry) const
 {
 	for (int32 Index = 0; Index < FadeRegions.Num(); Index++)
 	{

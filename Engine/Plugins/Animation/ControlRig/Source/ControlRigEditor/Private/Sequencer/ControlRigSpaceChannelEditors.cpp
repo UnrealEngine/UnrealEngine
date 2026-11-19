@@ -1881,7 +1881,7 @@ int32 DrawExtra(FMovieSceneControlRigSpaceChannel* Channel, const UMovieSceneSec
 		const FSlateFontInfo FontInfo = FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont");
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
-		const FVector2D LocalSize = PaintArgs.Geometry.GetLocalSize();
+		const FVector2f LocalSize = PaintArgs.Geometry.GetLocalSize();
 		const float LaneTop = 0;
 
 		const double InputMin = PaintArgs.TimeToPixel.PixelToSeconds(0.f);
@@ -1918,8 +1918,8 @@ int32 DrawExtra(FMovieSceneControlRigSpaceChannel* Channel, const UMovieSceneSec
 				const double BoxPos = PaintArgs.TimeToPixel.SecondsToPixel(LowerSecondsForBox);
 
 				const FPaintGeometry BoxGeometry = PaintArgs.Geometry.ToPaintGeometry(
-					FVector2D(PaintArgs.Geometry.GetLocalSize().X, PaintArgs.Geometry.GetLocalSize().Y),
-					FSlateLayoutTransform(FVector2D(BoxPos, LaneTop))
+					FVector2f(PaintArgs.Geometry.GetLocalSize().X, PaintArgs.Geometry.GetLocalSize().Y),
+					FSlateLayoutTransform(FVector2f(BoxPos, LaneTop))
 				);
 
 				FSlateDrawElement::MakeBox(PaintArgs.DrawElements, LayerId, BoxGeometry, WhiteBrush, DrawEffects, CurveColor);
@@ -1928,13 +1928,13 @@ int32 DrawExtra(FMovieSceneControlRigSpaceChannel* Channel, const UMovieSceneSec
 			double LabelPos = PaintArgs.TimeToPixel.SecondsToPixel(LowerSecondsForLabel) + 10;
 
 			const FText Label = FText::FromName(Range.Name);
-			const FVector2D TextSize = FontMeasure->Measure(Label, FontInfo);
+			const FVector2f TextSize = FontMeasure->Measure(Label, FontInfo);
 			if (Index > 0)
 			{
 				LabelPos = (LabelPos < LastLabelPos) ? LastLabelPos + 5 : LabelPos;
 			}
 			LastLabelPos = LabelPos + TextSize.X + 15;
-			const FVector2D Position(LabelPos, LaneTop + (PaintArgs.Geometry.GetLocalSize().Y - TextSize.Y) * .5f);
+			const FVector2f Position(LabelPos, LaneTop + (PaintArgs.Geometry.GetLocalSize().Y - TextSize.Y) * .5f);
 
 			const FPaintGeometry LabelGeometry = PaintArgs.Geometry.ToPaintGeometry(
 				FSlateLayoutTransform(Position)

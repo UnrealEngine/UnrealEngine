@@ -130,8 +130,8 @@ void STileSetSelectorViewport::OnSelectionChanged(FMarqueeOperation InMarquee, b
 		return;
 	}
 
-	const FVector2D TopLeftUnrounded = InMarquee.Rect.GetUpperLeft();
-	const FVector2D BottomRightUnrounded = InMarquee.Rect.GetLowerRight();
+	const FVector2D TopLeftUnrounded = FVector2D(InMarquee.Rect.GetUpperLeft());
+	const FVector2D BottomRightUnrounded = FVector2D(InMarquee.Rect.GetLowerRight());
 	if ((TopLeftUnrounded != FVector2D::ZeroVector) || InMarquee.IsValid())
 	{
 		const int32 TileCountX = TileSetBeingEdited->GetTileCountX();

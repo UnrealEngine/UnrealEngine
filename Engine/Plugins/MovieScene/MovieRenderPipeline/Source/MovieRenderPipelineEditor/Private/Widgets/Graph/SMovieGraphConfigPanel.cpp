@@ -409,7 +409,7 @@ void SMoviePipelineGraphPanel::PasteNodes()
 {
 	if (GraphEditorWidget.IsValid())
 	{
-		PasteNodesHere(GraphEditorWidget->GetPasteLocation2f());
+		PasteNodesHere(FVector2D(GraphEditorWidget->GetPasteLocation2f()));
 	}
 }
 
@@ -880,7 +880,7 @@ void SMoviePipelineGraphPanel::OnEditJobConfigRequested(TWeakObjectPtr<UMoviePip
 
 	TSharedRef<SWindow> EditorWindow =
 		SNew(SWindow)
-		.ClientSize(FVector2D(700, 600));
+		.ClientSize(FVector2f(700, 600));
 
 	TSharedRef<SMoviePipelineConfigPanel> ConfigEditorPanel =
 		SNew(SMoviePipelineConfigPanel, ConfigType)

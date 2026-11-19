@@ -331,7 +331,7 @@ FVector2D SGameplayTagWidget::ComputeDesiredSize(float LayoutScaleMultiplier) co
 {
 	FVector2D WidgetSize = SCompoundWidget::ComputeDesiredSize(LayoutScaleMultiplier);
 
-	FVector2D TagTreeContainerSize = TagTreeContainerWidget->GetDesiredSize();
+	FVector2f TagTreeContainerSize = TagTreeContainerWidget->GetDesiredSize();
 
 	if (TagTreeContainerSize.Y < MaxHeight)
 	{
@@ -1377,7 +1377,7 @@ void SGameplayTagWidget::OpenRenameGameplayTagDialog(TSharedPtr<FGameplayTagNode
 	TSharedRef<SWindow> RenameTagWindow =
 		SNew(SWindow)
 		.Title(LOCTEXT("RenameTagWindowTitle", "Rename Gameplay Tag"))
-		.ClientSize(FVector2D(320.0f, 110.0f))
+		.ClientSize(FVector2f(320.0f, 110.0f))
 		.SizingRule(ESizingRule::FixedSize)
 		.SupportsMaximize(false)
 		.SupportsMinimize(false);

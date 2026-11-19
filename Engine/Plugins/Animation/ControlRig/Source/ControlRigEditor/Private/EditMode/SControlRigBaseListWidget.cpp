@@ -225,7 +225,7 @@ void FCreateControlAssetRigDialog::GetControlAssetParams(FControlRigAssetType Ty
 		.Title(TitleText)
 		.HasCloseButton(true)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(400.0f, 200.0f))
+		.ClientSize(FVector2f(400.0f, 200.0f))
 		.AutoCenter(EAutoCenter::PreferredWorkArea)
 		.SupportsMinimize(false);
 
@@ -605,7 +605,7 @@ void SPathDialogWithAllowList::Construct(const FArguments& InArgs)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		//.SizingRule( ESizingRule::Autosized )
-		.ClientSize(FVector2D(450, 450))
+		.ClientSize(FVector2f(450, 450))
 		[
 			SNew(SVerticalBox)
 

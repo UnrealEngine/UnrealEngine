@@ -57,7 +57,7 @@ struct FMediaPlayerPropertySection : FSequencerSection
 		// draw background
 		InPainter.LayerId = InPainter.PaintSectionBackground();
 
-		FVector2D SectionSize = InPainter.SectionGeometry.GetLocalSize();
+		FVector2f SectionSize = InPainter.SectionGeometry.GetLocalSize();
 		FSlateClippingZone ClippingZone(InPainter.SectionClippingRect.InsetBy(FMargin(1.0f)));
 		
 		InPainter.DrawElements.PushClip(ClippingZone);
@@ -68,7 +68,7 @@ struct FMediaPlayerPropertySection : FSequencerSection
 			FSlateDrawElement::MakeBox(
 				InPainter.DrawElements,
 				InPainter.LayerId++,
-				InPainter.SectionGeometry.ToPaintGeometry(FVector2D(SectionSize.X - 2.0f, 7.0f), FSlateLayoutTransform(FVector2D(1.0f, 4.0f))),
+				InPainter.SectionGeometry.ToPaintGeometry(FVector2f(SectionSize.X - 2.0f, 7.0f), FSlateLayoutTransform(FVector2f(1.0f, 4.0f))),
 				FilmBorder,
 				InPainter.bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect
 			);
@@ -77,7 +77,7 @@ struct FMediaPlayerPropertySection : FSequencerSection
 			FSlateDrawElement::MakeBox(
 				InPainter.DrawElements,
 				InPainter.LayerId++,
-				InPainter.SectionGeometry.ToPaintGeometry(FVector2D(SectionSize.X - 2.0f, 7.0f), FSlateLayoutTransform(FVector2D(1.0f, SectionSize.Y - 11.0f))),
+				InPainter.SectionGeometry.ToPaintGeometry(FVector2f(SectionSize.X - 2.0f, 7.0f), FSlateLayoutTransform(FVector2f(1.0f, SectionSize.Y - 11.0f))),
 				FilmBorder,
 				InPainter.bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect
 			);

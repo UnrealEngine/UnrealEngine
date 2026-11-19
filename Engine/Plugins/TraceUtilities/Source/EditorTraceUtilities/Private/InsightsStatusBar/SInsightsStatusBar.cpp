@@ -307,7 +307,7 @@ void SInsightsStatusBarWidget::Construct(const FArguments& InArgs)
 			.Content()
 			[
 				SNew(SImage)
-				.DesiredSizeOverride(CoreStyleConstants::Icon16x16)
+				.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon16x16))
 				.Image(FEditorTraceUtilitiesStyle::Get().GetBrush("Icons.TraceSnapshot.StatusBar"))
 				.ToolTipText(LOCTEXT("SaveSnapShot","Snapshot: Save Current Trace Buffer to active destination."))
 			]

@@ -1114,7 +1114,7 @@ void UPCGEditorGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Asset
 			if(AssetClass->IsChildOf(UPCGGraphInterface::StaticClass()))
 			{
 				SubgraphPaths.Add(AssetData.GetSoftObjectPath());
-				SubgraphPositions.Add(FDeprecateSlateVector2D(GraphPositionOffset));
+				SubgraphPositions.Add(FVector2D(GraphPositionOffset));
 				GraphPositionOffset.Y += PositionOffsetIncrementY;
 			}
 			else if (PCGEditorUtils::IsAssetPCGBlueprint(AssetData))
@@ -1138,7 +1138,7 @@ void UPCGEditorGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Asset
 			{
 				// Delay creation so we can open a menu, once, if needed.
 				SettingsPaths.Add(AssetData.GetSoftObjectPath());
-				SettingsGraphPositions.Add(FDeprecateSlateVector2D(GraphPositionOffset));
+				SettingsGraphPositions.Add(FVector2D(GraphPositionOffset));
 				GraphPositionOffset.Y += PositionOffsetIncrementY;
 			}
 		}
@@ -1147,7 +1147,7 @@ void UPCGEditorGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Asset
 	UPCGEditorGraph* EditorGraph = CastChecked<UPCGEditorGraph>(Graph);
 
 	TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(EditorGraph);
-	const FDeprecateSlateVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+	const FVector2D MouseCursorLocation = FVector2D(FSlateApplication::Get().GetCursorPos());
 
 	// If we've dragged settings assets or a graph, we might want to open a menu (ergo this call)
 	if (!SettingsPaths.IsEmpty())
@@ -1457,7 +1457,7 @@ FPCGEditorConnectionDrawingPolicy::FPCGEditorConnectionDrawingPolicy(int32 InBac
 	, Graph(CastChecked<UPCGEditorGraph>(InGraph))
 {
 	ArrowImage = nullptr;
-	ArrowRadius = FVector2D::ZeroVector;
+	ArrowRadius = FVector2f::ZeroVector;
 }
 
 bool FPCGEditorConnectionDrawingPolicy::UpdateParamsIfDebugging(UEdGraphPin* OutputPin, UEdGraphPin* InputPin, FConnectionParams& Params)

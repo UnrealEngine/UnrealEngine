@@ -631,7 +631,7 @@ void SCaptureManagerWidget::PresentTargetPicker()
 
 	TSharedPtr<SWindow> Window = SNew(SWindow)
 		.Title(LOCTEXT("CaptureManager.SelectCreationPath", "Select Source Creation Path"))
-		.ClientSize(FVector2D(500.0, 300.0));
+		.ClientSize(FVector2f(500.0f, 300.0f));
 
 	Window->SetContent(
 		SNew(SBox)

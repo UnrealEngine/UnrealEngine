@@ -15,8 +15,8 @@ FUVEditorStyle::FUVEditorStyle()
 {
 	// Used FFractureEditorStyle as a model
 
-	const FVector2D IconSize(16.0f, 16.0f);
-	const FVector2D ToolbarIconSize(20.0f, 20.0f);
+	const FVector2f IconSize(16.0f, 16.0f);
+	const FVector2f ToolbarIconSize(20.0f, 20.0f);
 
 	SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Editor/UVEditor/Content/Icons"));
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate") );

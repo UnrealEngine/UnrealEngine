@@ -221,7 +221,7 @@ void FNiagaraEmitterViewModel::CreateNewParentWindow(TSharedRef<FNiagaraEmitterH
 	SAssignNew(NewParentWindow, SWindow)
 		.Title(TitleText)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(700.f, 300.f))
+		.ClientSize(FVector2f(700.f, 300.f))
 		.AutoCenter(EAutoCenter::PreferredWorkArea)
 		.SupportsMinimize(false);
 	NewParentWindow->SetContent(AssetPicker);

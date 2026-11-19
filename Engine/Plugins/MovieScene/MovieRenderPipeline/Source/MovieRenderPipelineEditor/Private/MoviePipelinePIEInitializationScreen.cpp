@@ -227,7 +227,7 @@ bool FMoviePipelinePIEInitializationScreen::Redraw()
 	FScopeLock ScopeLock(Renderer->GetResourceCriticalSection());
 
 	const float Scale = Slate.GetApplicationScale() * Window->GetDPIScaleFactor();
-	const FVector2D DrawSize = Window->GetClientSizeInScreen() / Scale;
+	const FVector2f DrawSize = Window->GetClientSizeInScreen() / Scale;
 	const FGeometry WindowGeometry = FGeometry::MakeRoot(DrawSize, FSlateLayoutTransform(Scale));
 
 	ContentWidget->SlatePrepass(Scale);
@@ -239,7 +239,7 @@ bool FMoviePipelinePIEInitializationScreen::Redraw()
 		FSlateRenderer::FScopedAcquireDrawBuffer ScopedDrawBuffer{ *Renderer };
 		FSlateWindowElementList& ElementList = ScopedDrawBuffer.GetDrawBuffer().AddWindowElementList(Window.ToSharedRef());
 
-		const FPaintArgs PaintArgs(nullptr, *HittestGrid, FVector2D::ZeroVector, Slate.GetCurrentTime(), Slate.GetDeltaTime());
+		const FPaintArgs PaintArgs(nullptr, *HittestGrid, FVector2f::ZeroVector, Slate.GetCurrentTime(), Slate.GetDeltaTime());
 		ContentWidget->Paint(PaintArgs, WindowGeometry, WindowGeometry.GetLayoutBoundingRect(), ElementList, 0, FWidgetStyle(), true);
 
 		Renderer->DrawWindows(ScopedDrawBuffer.GetDrawBuffer());

@@ -221,7 +221,7 @@ FReply SCostTimelineView::OnMouseMove(const FGeometry& MyGeometry, const FPointe
 	if (MyGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition()))
 	{
 		// Mouse position in widget space
-		const FVector2D HitPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		const FVector2f HitPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 
 		// Range helper struct
 		const SSimpleTimeSlider::FScrubRangeToScreen RangeToScreen(BestCostView->GetViewRange(), MyGeometry.GetLocalSize());

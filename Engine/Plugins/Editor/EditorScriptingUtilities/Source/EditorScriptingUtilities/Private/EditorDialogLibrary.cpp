@@ -78,7 +78,7 @@ public:
 
 		DetailsView->SetObjects(Objects, true);
 
-		FVector2D DefaultWindowSize = FAppStyle::Get().GetVector("WindowSize.Medium");
+		FVector2f DefaultWindowSize = FAppStyle::Get().GetVector("WindowSize.Medium");
 
 		ChildSlot
 		[
@@ -166,15 +166,15 @@ bool UEditorDialogLibrary::ShowObjectsDetailsView(const FText& Title, const TArr
 
 		if (ViewObjects.Num())
 		{
-			FVector2D DefaultWindowSize = FAppStyle::Get().GetVector("WindowSize.Medium");
-			FVector2D MinSize = FVector2D(Options.MinWidth <= 0 ? DefaultWindowSize.X : Options.MinWidth,Options.MinHeight <= 0 ? DefaultWindowSize.Y : Options.MinHeight);
+			FVector2f DefaultWindowSize = FAppStyle::Get().GetVector("WindowSize.Medium");
+			FVector2f MinSize = FVector2f(Options.MinWidth <= 0 ? DefaultWindowSize.X : Options.MinWidth,Options.MinHeight <= 0 ? DefaultWindowSize.Y : Options.MinHeight);
 			
 			TSharedRef<SWindow> Window = SNew(SWindow)
 				.Title(Title)
 				.SizingRule(Options.bAllowResizing ? ESizingRule::UserSized : ESizingRule::Autosized)
 				.MinWidth(MinSize.X)
 				.MinHeight(MinSize.Y)
-				.ClientSize(Options.bAllowResizing ? MinSize : FVector2D())
+				.ClientSize(Options.bAllowResizing ? MinSize : FVector2f())
 				.AutoCenter(EAutoCenter::PreferredWorkArea)
 				.SupportsMinimize(false)
 				.SupportsMaximize(false);

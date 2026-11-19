@@ -90,7 +90,7 @@ namespace UE::ControlRigEditor::Private
 
 			TSharedRef<SWindow> Window = SNew(SWindow)
 				.Title(LOCTEXT("CreateControlRigBlueprintOptions", "Create Control Rig Blueprint"))
-				.ClientSize(FVector2D(400, 400))
+				.ClientSize(FVector2f(400, 400))
 				.SupportsMinimize(false)
 				.SupportsMaximize(false)
 				[

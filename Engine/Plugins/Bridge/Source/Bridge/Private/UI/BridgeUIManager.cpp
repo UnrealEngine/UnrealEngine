@@ -169,7 +169,7 @@ void FBridgeUIManagerImpl::CreateWindow()
 	TArray<TSharedRef<SWindow>> Windows = FSlateApplication::Get().GetTopLevelWindows();
 	if (Windows.Num() > 0)
 	{
-		FVector2D MainWindowSize = Windows[0]->GetSizeInScreen();
+		FVector2f MainWindowSize =Windows[0]->GetSizeInScreen();
 		float DesiredWidth = 1650;
 		float DesiredHeight = 900;
 
@@ -181,8 +181,8 @@ void FBridgeUIManagerImpl::CreateWindow()
 				return;
 			}
 
-			LocalBrowserDock->GetParentWindow()->Resize(FVector2D(DesiredWidth, DesiredHeight));
-			LocalBrowserDock->GetParentWindow()->MoveWindowTo(FVector2D((MainWindowSize.X - DesiredWidth) - 17, MainWindowSize.Y - DesiredHeight) / 2);
+			LocalBrowserDock->GetParentWindow()->Resize(FVector2f(DesiredWidth, DesiredHeight));
+			LocalBrowserDock->GetParentWindow()->MoveWindowTo(FVector2f((MainWindowSize.X - DesiredWidth) - 17, MainWindowSize.Y - DesiredHeight) / 2);
 		}
 	}
 }

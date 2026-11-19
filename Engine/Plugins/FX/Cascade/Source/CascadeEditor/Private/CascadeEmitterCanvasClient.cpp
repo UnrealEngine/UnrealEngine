@@ -1820,7 +1820,7 @@ FTexture* FCascadeEmitterCanvasClient::GetIconTexture(ECascadeIcons eIcon)
 
 void FCascadeEmitterCanvasClient::OpenModuleMenu()
 {
-	const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+	const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
 
 	FSlateApplication::Get().PushMenu(
 		CascadeViewportPtr.Pin().ToSharedRef(),
@@ -1833,7 +1833,7 @@ void FCascadeEmitterCanvasClient::OpenModuleMenu()
 
 void FCascadeEmitterCanvasClient::OpenEmitterMenu()
 {
-	const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+	const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
 
 	FSlateApplication::Get().PushMenu(
 		CascadeViewportPtr.Pin().ToSharedRef(),
@@ -1846,7 +1846,7 @@ void FCascadeEmitterCanvasClient::OpenEmitterMenu()
 
 void FCascadeEmitterCanvasClient::OpenBackgroundMenu()
 {
-	const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+	const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
 
 	FSlateApplication::Get().PushMenu(
 		CascadeViewportPtr.Pin().ToSharedRef(),

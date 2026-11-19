@@ -473,7 +473,7 @@ FReply SCVDMetricsHeatmapView::OnMouseWheel(const FGeometry& MyGeometry, const F
 
 	if (IsScreenRectValid() && !IsMouseDragging())
 	{
-		const FVector2D CursorLocalPosition = CursorScreenSpacePosition - (MyGeometry.GetLocalSize() * 0.5f);
+		const FVector2D CursorLocalPosition = FVector2D(CursorScreenSpacePosition - (MyGeometry.GetLocalSize() * 0.5f));
 		const FVector2D Position0 = State.ScreenToWorld.TransformVector(CursorLocalPosition);
 		const float Delta = 1.0f + FMath::Abs(MouseEvent.GetWheelDelta() / Private::ZoomDeltaScalingFactor);
 		State.Scale = FMath::Clamp(
@@ -877,12 +877,12 @@ int32 SCVDMetricsHeatmapView::PaintSelectionBounds(const FGeometry& AllottedGeom
 		const bool bAntiAlias = true;
 		const ESlateDrawEffect UsedEffect = ESlateDrawEffect::None;
 
-		TArray<FVector2D> LinePoints;
-		LinePoints.Add(SelectionMinBounds);
-		LinePoints.Add(FVector2D(SelectionMinBounds.X, SelectionMaxBounds.Y));
-		LinePoints.Add(SelectionMaxBounds);
-		LinePoints.Add(FVector2D(SelectionMaxBounds.X, SelectionMinBounds.Y));
-		LinePoints.Add(SelectionMinBounds);
+		TArray<FVector2f> LinePoints;
+		LinePoints.Add(FVector2f(SelectionMinBounds));
+		LinePoints.Add(FVector2f(SelectionMinBounds.X, SelectionMaxBounds.Y));
+		LinePoints.Add(FVector2f(SelectionMaxBounds));
+		LinePoints.Add(FVector2f(SelectionMaxBounds.X, SelectionMinBounds.Y));
+		LinePoints.Add(FVector2f(SelectionMinBounds));
 
 		const FSlateColor FilterColor = FSlateColor::UseForeground();
 
@@ -995,16 +995,16 @@ int32 SCVDMetricsHeatmapView::PaintLegend(
 	using namespace Chaos::VD::PerformanceMetrics;
 
 	const FPaintGeometry GradientGeometry = AllottedGeometry.ToPaintGeometry(
-		FVector2d(Private::LegendWidth, Private::LegendHeight),
-		FSlateLayoutTransform{FVector2d(
+		FVector2f(Private::LegendWidth, Private::LegendHeight),
+		FSlateLayoutTransform{FVector2f(
 			AllottedGeometry.GetLocalSize().X - Private::LegendXOffset - Private::LegendWidth,
 			AllottedGeometry.GetLocalSize().Y - Private::LegendYOffset - Private::LegendHeight)});
 
 	const FPaintGeometry OutlineGeometry = AllottedGeometry.ToPaintGeometry(
-		FVector2d(
+		FVector2f(
 			Private::LegendWidth + Private::LegendOutlineThickness * 2,
 			Private::LegendHeight + Private::LegendOutlineThickness * 2),
-		FSlateLayoutTransform{FVector2d(
+		FSlateLayoutTransform{FVector2f(
 			AllottedGeometry.GetLocalSize().X - Private::LegendXOffset - Private::LegendWidth -
 				Private::LegendOutlineThickness,
 			AllottedGeometry.GetLocalSize().Y - Private::LegendYOffset - Private::LegendHeight -
@@ -1018,11 +1018,11 @@ int32 SCVDMetricsHeatmapView::PaintLegend(
 	for (const float Percentage : {ColorProperties.LowpointRatio, ColorProperties.MidpointRatio, 1.0f})
 	{
 		GradientStops.Add(FSlateGradientStop(
-			ThresholdRangeWidth * Percentage, Private::GetHeatValueColor(Percentage, ColorProperties).WithAlpha(255)));
+			FVector2f(ThresholdRangeWidth * Percentage), Private::GetHeatValueColor(Percentage, ColorProperties).WithAlpha(255)));
 	}
 
-	GradientStops.Add(FSlateGradientStop(ThresholdRangeWidth, ColorProperties.HighValueColor));
-	GradientStops.Add(FSlateGradientStop(Private::LegendWidth, ColorProperties.MaxValueColor));
+	GradientStops.Add(FSlateGradientStop(FVector2f(ThresholdRangeWidth),ColorProperties.HighValueColor));
+	GradientStops.Add(FSlateGradientStop(FVector2f(Private::LegendWidth),ColorProperties.MaxValueColor));
 
 	FSlateDrawElement::MakeBox(
 		OutDrawElements, ++LayerId, OutlineGeometry, FAppStyle::GetBrush(TEXT("WhiteTexture")), ESlateDrawEffect::None,

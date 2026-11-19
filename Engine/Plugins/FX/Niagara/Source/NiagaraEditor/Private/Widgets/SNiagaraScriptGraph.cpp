@@ -529,7 +529,7 @@ FReply SNiagaraScriptGraph::OnSpawnGraphNodeByShortcut(FInputChord InChord, cons
 				{
 					FScopedTransaction Transaction(LOCTEXT("AddNode", "Add Node"));
 					TArray<UEdGraphPin*> Pins;
-					NiagaraAction->CreateNode(Graph, Pins, FDeprecateSlateVector2D(InPosition));
+					NiagaraAction->CreateNode(Graph, Pins, FVector2D(InPosition));
 					return FReply::Handled();
 				}					
 			}

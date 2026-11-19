@@ -36,7 +36,7 @@ struct FMarqueeOperation
 
 	void Start(const FVector2D& InStartLocation, FMarqueeOperation::Type InOperationType)
 	{
-		Rect = FMarqueeRect(InStartLocation);
+		Rect = FMarqueeRect(FVector2f(InStartLocation));
 		Operation = InOperationType;
 	}
 

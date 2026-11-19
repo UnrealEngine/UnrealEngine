@@ -80,7 +80,7 @@ int32 FWaveformTransformationMarkerRenderer::OnPaint(const FPaintArgs& Args, con
 
 int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
 {
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	LinePoints.SetNumUninitialized(2);
 
 	check(TransformationWaveInfo.NumChannels > 0);
@@ -99,8 +99,8 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 	for (const FSoundWaveCuePoint& LoopRegion : LoopPoints)
 	{
 		const float LoopRegionPosition = static_cast<float>(LoopRegion.FramePosition) * PixelsPerFrame;
-		LinePoints[0] = FVector2D(LoopRegionPosition, 0.f);
-		LinePoints[1] = FVector2D(LoopRegionPosition, AllottedGeometry.Size.Y);
+		LinePoints[0] = FVector2f(LoopRegionPosition, 0.f);
+		LinePoints[1] = FVector2f(LoopRegionPosition, AllottedGeometry.Size.Y);
 
 		ColorIndex = (ColorIndex + 1) % LoopColors.Num();
 
@@ -121,8 +121,8 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 		FSlateBrush Brush;
 		FPaintGeometry HandleGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(MarkerWidth, MarkerHeight), FSlateLayoutTransform(FVector2f(HandleStart, 0)));
 		FPaintGeometry LoopBoxGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(LoopRegionPixelLength, AllottedGeometry.GetLocalSize().Y), FSlateLayoutTransform(FVector2f(MarkerCenter, 0)));
-		LinePoints[0] = FVector2D(LoopRegionPosition + LoopRegionPixelLength, 0.f);
-		LinePoints[1] = FVector2D(LoopRegionPosition + LoopRegionPixelLength, AllottedGeometry.Size.Y);
+		LinePoints[0] = FVector2f(LoopRegionPosition + LoopRegionPixelLength, 0.f);
+		LinePoints[1] = FVector2f(LoopRegionPosition + LoopRegionPixelLength, AllottedGeometry.Size.Y);
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
@@ -171,7 +171,7 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 			);
 		}
 
-		FVector2D TextOffset(MarkerCenter + MarkerWidth, 0);
+		FVector2f TextOffset(MarkerCenter + MarkerWidth, 0);
 		FSlateDrawElement::MakeText(
 			OutDrawElements,
 			++LayerId,
@@ -219,8 +219,8 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 	for (const FSoundWaveCuePoint& Marker : CuePoints)
 	{
 		const float MarkerPosition = static_cast<float>(Marker.FramePosition) * static_cast<float>(PixelsPerFrame);
-		LinePoints[0] = FVector2D(MarkerPosition, 0.f);
-		LinePoints[1] = FVector2D(MarkerPosition, AllottedGeometry.Size.Y);
+		LinePoints[0] = FVector2f(MarkerPosition, 0.f);
+		LinePoints[1] = FVector2f(MarkerPosition, AllottedGeometry.Size.Y);
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
@@ -244,7 +244,7 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 			MarkersArray->SelectedCue == Marker.CuePointID ? SelectedMarkerColor : MarkerColor
 		);
 
-		FVector2D TextOffset(MarkerPosition + MarkerWidth, 0);
+		FVector2f TextOffset(MarkerPosition + MarkerWidth, 0);
 		FSlateDrawElement::MakeText(
 			OutDrawElements,
 			++LayerId,
@@ -276,7 +276,7 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 	ensure(PixelsPerFrame > 0);
 	MarkerInInteractionRange.SetMinLoopSize((LoopHandlePixelWidth / PixelsPerFrame) * 3);
 
-	FVector2D MouseAbsolutePosition = UWidgetLayoutLibrary::GetMousePositionOnPlatform();
+	FVector2f MouseAbsolutePosition = FVector2f(UWidgetLayoutLibrary::GetMousePositionOnPlatform());
 	MousePosition = AllottedGeometry.AbsoluteToLocal(MouseAbsolutePosition);
 
 	check(StrongMarkersTransformation);
@@ -364,7 +364,7 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 
 FReply FWaveformTransformationMarkerRenderer::OnMouseButtonDown(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	const FVector2D LocalCursorPosition = GetLocalCursorPosition(MouseEvent, MyGeometry);
+	const FVector2f LocalCursorPosition = GetLocalCursorPosition(MouseEvent, MyGeometry);
 
 	MarkerInteractionType = EvaluateInteractionTypeFromCursorPosition(LocalCursorPosition, MyGeometry, MouseEvent.GetEffectingButton());
 
@@ -522,7 +522,7 @@ void FWaveformTransformationMarkerRenderer::SetLoopColors(const TArray<FLinearCo
 	}
 }
 
-bool FWaveformTransformationMarkerRenderer::IsPositionInInteractionRange(const int64 InFramePosition, const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry) const
+bool FWaveformTransformationMarkerRenderer::IsPositionInInteractionRange(const int64 InFramePosition, const FVector2f& InLocalCursorPosition, const FGeometry& WidgetGeometry) const
 {
 	TRange InteractionRange(TRange<float>::Inclusive(static_cast<float>(InFramePosition) * PixelsPerFrame - InteractionPixelXDelta, static_cast<float>(InFramePosition) * PixelsPerFrame + InteractionPixelXDelta));
 	if (InteractionRange.Contains(InLocalCursorPosition.X) &&
@@ -534,7 +534,7 @@ bool FWaveformTransformationMarkerRenderer::IsPositionInInteractionRange(const i
 	return false;
 }
 
-bool FWaveformTransformationMarkerRenderer::IsPositionInLoopArea(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FSoundWaveCuePoint* CueMarker, bool IncludeHandleArea) const
+bool FWaveformTransformationMarkerRenderer::IsPositionInLoopArea(const FVector2f& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FSoundWaveCuePoint* CueMarker, bool IncludeHandleArea) const
 {
 	check(TransformationWaveInfo.NumChannels > 0);
 	check(CueMarker != nullptr);
@@ -561,7 +561,7 @@ bool FWaveformTransformationMarkerRenderer::IsPositionInLoopArea(const FVector2D
 	return false;
 }
 
-bool FWaveformTransformationMarkerRenderer::IsPositionInLoopHandleArea(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FSoundWaveCuePoint& CueMarker, bool IsLeftHandle) const
+bool FWaveformTransformationMarkerRenderer::IsPositionInLoopHandleArea(const FVector2f& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FSoundWaveCuePoint& CueMarker, bool IsLeftHandle) const
 {
 	check(TransformationWaveInfo.NumChannels > 0);
 	ensure(LoopHandlePixelWidth > 0);
@@ -581,7 +581,7 @@ bool FWaveformTransformationMarkerRenderer::IsPositionInLoopHandleArea(const FVe
 }
 
 //Returns true if there is a marker in interaction range
-bool FWaveformTransformationMarkerRenderer::SetMarkerInInteractionRange(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry)
+bool FWaveformTransformationMarkerRenderer::SetMarkerInInteractionRange(const FVector2f& InLocalCursorPosition, const FGeometry& WidgetGeometry)
 {
 	check(TransformationWaveInfo.NumChannels > 0);
 	check(TransformationWaveInfo.SampleRate > 0);
@@ -647,7 +647,7 @@ bool FWaveformTransformationMarkerRenderer::SetMarkerInInteractionRange(const FV
 	return false;
 }
 
-bool FWaveformTransformationMarkerRenderer::SelectLoopArea(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry)
+bool FWaveformTransformationMarkerRenderer::SelectLoopArea(const FVector2f& InLocalCursorPosition, const FGeometry& WidgetGeometry)
 {
 	check(TransformationWaveInfo.NumChannels > 0);
 	ensure(LoopHandlePixelWidth > 0);
@@ -727,14 +727,14 @@ void FWaveformTransformationMarkerRenderer::SetIsPreviewingLoopRegion(double InS
 	StrongMarkersTransformation->SetLoopPreviewing();
 }
 
-FVector2D FWaveformTransformationMarkerRenderer::GetLocalCursorPosition(const FPointerEvent& MouseEvent, const FGeometry& EventGeometry)
+FVector2f FWaveformTransformationMarkerRenderer::GetLocalCursorPosition(const FPointerEvent& MouseEvent, const FGeometry& EventGeometry)
 {
-	const FVector2D ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
+	const FVector2f ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
 	
 	return  EventGeometry.AbsoluteToLocal(ScreenSpacePosition);
 }
 
-FWaveformTransformationMarkerRenderer::EMarkerInteractionType FWaveformTransformationMarkerRenderer::EvaluateInteractionTypeFromCursorPosition(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FKey MouseButton)
+FWaveformTransformationMarkerRenderer::EMarkerInteractionType FWaveformTransformationMarkerRenderer::EvaluateInteractionTypeFromCursorPosition(const FVector2f& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FKey MouseButton)
 {
 	check(StrongMarkersTransformation);
 	if (MouseButton == EKeys::RightMouseButton)
@@ -808,7 +808,7 @@ void FWaveformTransformationMarkerRenderer::SetPropertyValueDependingOnInteracti
 {
 	ensure(PixelsPerFrame > 0);
 
-	const FVector2D LocalCursorPosition = GetLocalCursorPosition(MouseEvent, WidgetGeometry);
+	const FVector2f LocalCursorPosition = GetLocalCursorPosition(MouseEvent, WidgetGeometry);
 	const float LocalCursorXClamped = FMath::Clamp(LocalCursorPosition.X, 0.f, WidgetGeometry.GetLocalSize().X);
 
 	switch (MarkerInteractionType)
@@ -865,8 +865,8 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 	check(CueToModify);
 	check(StrongMarkersTransformation);
 	check(MarkersArray != nullptr);
-	const FVector2D LocalWindowMaxPosition = MyGeometry.GetAbsolutePosition() + MyGeometry.GetAbsoluteSize();
-	const FVector2D LocalCursorPosition = MouseEvent.GetScreenSpacePosition();
+	const FVector2f LocalWindowMaxPosition = MyGeometry.GetAbsolutePosition() + MyGeometry.GetAbsoluteSize();
+	const FVector2f LocalCursorPosition = MouseEvent.GetScreenSpacePosition();
 
 	TSharedRef<SVerticalBox> MenuContent = SNew(SVerticalBox);
 
@@ -983,18 +983,18 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 		{
 			if (TSharedPtr<SWindow> LockedLoopMenuWindow = InCreateLoopMenuWindow.Pin())
 			{
-				const FVector2D WindowSize = LockedLoopMenuWindow->GetSizeInScreen();
+				const FVector2f WindowSize = LockedLoopMenuWindow->GetSizeInScreen();
 
 				if (WindowSize.X > 0.0 && LocalCursorPosition.X + WindowSize.X > LocalWindowMaxPosition.X)
 				{
 					check(WindowSize.Y > 0.0);
 
-					const double XPosition = FMath::Max(0.0, LocalCursorPosition.X - WindowSize.X);
-					LockedLoopMenuWindow->MoveWindowTo(FVector2D(XPosition, LocalCursorPosition.Y));
+					const float XPosition = FMath::Max(0.f, LocalCursorPosition.X - WindowSize.X);
+					LockedLoopMenuWindow->MoveWindowTo(FVector2f(XPosition, LocalCursorPosition.Y));
 				}
 
-				const FVector2D SizeScalar(1.1f, 0.8f); // Computed size is too skinny and too tall so we apply this scalar
-				FVector2D ComputedSize = LockedLoopMenuWindow->ComputeWindowSizeForContent(LockedLoopMenuWindow->GetContent()->GetDesiredSize());
+				const FVector2f SizeScalar(1.1f, 0.8f); // Computed size is too skinny and too tall so we apply this scalar
+				FVector2f ComputedSize = LockedLoopMenuWindow->ComputeWindowSizeForContent(LockedLoopMenuWindow->GetContent()->GetDesiredSize());
 				ComputedSize *= SizeScalar;
 				LockedLoopMenuWindow->Resize(ComputedSize);
 			}

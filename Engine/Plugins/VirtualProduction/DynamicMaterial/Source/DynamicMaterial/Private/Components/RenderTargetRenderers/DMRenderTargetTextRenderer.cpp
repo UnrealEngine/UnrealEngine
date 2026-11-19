@@ -806,7 +806,7 @@ void UDMRenderTargetTextRenderer::SetCustomTextureSize()
 	}
 
 	Widget->SlatePrepass(1.f);
-	const FVector2D Size = Widget->GetDesiredSize();
+	const FVector2f Size = Widget->GetDesiredSize();
 
 	RenderTargetValue->SetTextureSize(FIntPoint(FMath::CeilToInt32(Size.X), FMath::CeilToInt32(Size.Y)));
 	RenderTargetValue->FlushCreateRenderTarget();

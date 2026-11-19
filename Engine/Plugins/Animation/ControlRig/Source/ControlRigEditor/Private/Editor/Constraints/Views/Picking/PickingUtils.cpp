@@ -30,7 +30,7 @@ static TArray<USceneComponent*> GatherComponentsWithSockets(AActor* InActor)
 }
 
 // Pushes InContent as a popup menu anchored at InLocation.
-static void PushMenu(const TSharedRef<SWidget>& InContent, const FVector2D& InLocation)
+static void PushMenu(const TSharedRef<SWidget>& InContent, const FVector2f& InLocation)
 {
 	const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
 	const TSharedPtr< ILevelEditor > LevelEditor = LevelEditorModule.GetFirstLevelEditor();
@@ -62,7 +62,7 @@ static TSharedRef<SWidget> MakeSocketChooserWidget(USceneComponent* InComponent,
 
 void OpenSocketChooser(const TArray<USceneComponent*>& InComponentsWithSockets, FOnConstrainableChanged InOnConstrainableChanged)
 {
-	const FVector2D SummonLocation = FSlateApplication::Get().GetCursorPos();
+	const FVector2f SummonLocation = FSlateApplication::Get().GetCursorPos();
 
 	// a single component goes straight to its socket chooser
 	if (InComponentsWithSockets.Num() == 1)

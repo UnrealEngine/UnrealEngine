@@ -36,7 +36,7 @@ int32 SMutableExpanderArrow::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 				FSlateDrawElement::MakeBox(
 					OutDrawElements,
 					LayerId,
-					AllottedGeometry.ToPaintGeometry(FVector2D(WireThickness, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2D(CurrentIndent - 3.f, 0))),
+					AllottedGeometry.ToPaintGeometry(FVector2f(WireThickness, AllottedGeometry.Size.Y), FSlateLayoutTransform(FVector2f(CurrentIndent - 3.f, 0))),
 					VerticalBarBrush,
 					ESlateDrawEffect::None,
 					GetLevelColor(Level)
@@ -53,7 +53,7 @@ int32 SMutableExpanderArrow::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId,
-				AllottedGeometry.ToPaintGeometry(FVector2D(WireThickness, HalfCellHeight + HalfWireThickness), FSlateLayoutTransform(FVector2D(CurrentIndent - 3.f, 0))),
+				AllottedGeometry.ToPaintGeometry(FVector2f(WireThickness, HalfCellHeight + HalfWireThickness), FSlateLayoutTransform(FVector2f(CurrentIndent - 3.f, 0))),
 				VerticalBarBrush,
 				ESlateDrawEffect::None,
 				GetLevelColor(NumLevels -1)
@@ -67,7 +67,7 @@ int32 SMutableExpanderArrow::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId,
-				AllottedGeometry.ToPaintGeometry(FVector2D(WireThickness, HalfCellHeight+ HalfWireThickness), FSlateLayoutTransform(FVector2D(CurrentIndent - 3.f, HalfCellHeight- HalfWireThickness))),
+				AllottedGeometry.ToPaintGeometry(FVector2f(WireThickness, HalfCellHeight+ HalfWireThickness), FSlateLayoutTransform(FVector2f(CurrentIndent - 3.f, HalfCellHeight- HalfWireThickness))),
 				VerticalBarBrush,
 				ESlateDrawEffect::None,
 				GetLevelColor(NumLevels)
@@ -84,8 +84,8 @@ int32 SMutableExpanderArrow::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 				OutDrawElements,
 				LayerId,
 				AllottedGeometry.ToPaintGeometry(
-					FVector2D(AllottedGeometry.Size.X - HorizontalWireStart - WireThickness - LeafDepth, WireThickness),
-					FSlateLayoutTransform(FVector2D(HorizontalWireStart + WireThickness - 3.f, 0.5f*(AllottedGeometry.Size.Y - WireThickness)))
+					FVector2f(AllottedGeometry.Size.X - HorizontalWireStart - WireThickness - LeafDepth, WireThickness),
+					FSlateLayoutTransform(FVector2f(HorizontalWireStart + WireThickness - 3.f, 0.5f*(AllottedGeometry.Size.Y - WireThickness)))
 				),
 				VerticalBarBrush,
 				ESlateDrawEffect::None,

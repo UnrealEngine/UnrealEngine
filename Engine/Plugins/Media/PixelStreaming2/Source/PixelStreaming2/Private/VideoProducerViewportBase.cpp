@@ -55,8 +55,8 @@ namespace UE::PixelStreaming2
 		{
 			FArrangedWidget ArrangedWidget = WidgetPath.FindArrangedWidget(Viewport).Get(FArrangedWidget::GetNullWidget());
 		
-			FVector2D Position = ArrangedWidget.Geometry.GetAbsolutePosition();
-			FVector2D Size = ArrangedWidget.Geometry.GetAbsoluteSize();
+			FVector2f Position = ArrangedWidget.Geometry.GetAbsolutePosition();
+			FVector2f Size = ArrangedWidget.Geometry.GetAbsoluteSize();
 		
 			CaptureRect = FIntRect(
 				Position.X,

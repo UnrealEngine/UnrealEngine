@@ -63,7 +63,7 @@ bool FMHTechViewerProjectionTest::RunTest(const FString&)
 	{
 		const FGeometry Geometry = FGeometry::MakeRoot(FVector2f(Size, Size), FSlateLayoutTransform());
 		FHittestGrid HitTestGrid;
-		const FPaintArgs PaintArgs(nullptr, HitTestGrid, FVector2D::ZeroVector, 0.0, 0.0f);
+		const FPaintArgs PaintArgs(nullptr, HitTestGrid, FVector2f::ZeroVector, 0.0, 0.0f);
 		FSlateWindowElementList DrawElements(nullptr);
 		Viewer->SlatePrepass(1.0f);
 		Viewer->Paint(PaintArgs, Geometry, FSlateRect(0, 0, Size, Size), DrawElements, 0, FWidgetStyle(), true);
@@ -170,7 +170,7 @@ bool FMHTechViewerCallbacksTest::RunTest(const FString&)
 		{
 			const FGeometry Geometry = FGeometry::MakeRoot(Size, FSlateLayoutTransform());
 			FHittestGrid HitTestGrid;
-			const FPaintArgs PaintArgs(nullptr, HitTestGrid, FVector2D::ZeroVector, 0.0, 0.0f);
+			const FPaintArgs PaintArgs(nullptr, HitTestGrid, FVector2f::ZeroVector, 0.0, 0.0f);
 			FSlateWindowElementList DrawElements(nullptr);
 			Viewer->SlatePrepass(1.0f);
 			Viewer->Paint(PaintArgs, Geometry, FSlateRect(0, 0, Size.X, Size.Y), DrawElements, 0, FWidgetStyle(), true);
@@ -275,7 +275,7 @@ bool FMHTechDragCompletionTest::RunTest(const FString&)
 	Marquee.OnBeginDrag(FVector2D(10.0, 15.0), MouseEvent);
 	Marquee.OnDrag(FVector2D(20.0, 25.0), MouseEvent);
 	Marquee.OnEndDrag(FVector2D(30.0, 35.0), MouseEvent);
-	TestTrue(TEXT("Marquee includes the release position"), Selection.GetBottomRight().Equals(FVector2D(30.0, 35.0)));
+	TestTrue(TEXT("Marquee includes the release position"), Selection.GetBottomRight().Equals(FVector2f(30.f, 35.f)));
 	return true;
 }
 #endif

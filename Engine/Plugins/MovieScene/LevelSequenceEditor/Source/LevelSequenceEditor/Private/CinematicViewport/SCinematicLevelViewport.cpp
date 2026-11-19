@@ -860,8 +860,8 @@ float SCinematicLevelViewport::GetPlayTimeMinDesiredWidth() const
 
 		const TSharedRef< FSlateFontMeasure > FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
-		FVector2D LowerTextSize = FontMeasureService->Measure(LowerBoundStr, PlayTimeFont);
-		FVector2D UpperTextSize = FontMeasureService->Measure(UpperBoundStr, PlayTimeFont);
+		FVector2f LowerTextSize = FontMeasureService->Measure(LowerBoundStr, PlayTimeFont);
+		FVector2f UpperTextSize = FontMeasureService->Measure(UpperBoundStr, PlayTimeFont);
 
 		return FMath::Max(LowerTextSize.X, UpperTextSize.X);
 	}
@@ -871,7 +871,7 @@ float SCinematicLevelViewport::GetPlayTimeMinDesiredWidth() const
 
 void SCinematicLevelViewport::CacheDesiredViewportSize(const FGeometry& AllottedGeometry)
 {
-	FVector2D AllowableSpace = AllottedGeometry.GetLocalSize();
+	FVector2D AllowableSpace(AllottedGeometry.GetLocalSize());
 	AllowableSpace.Y -= ViewportControls->GetDesiredSize().Y;
 
 	if (ViewportClient->IsAspectRatioConstrained() && ViewportClient->AspectRatio > 0)

@@ -19,7 +19,7 @@ FReply FPCGSettingsDragDropAction::DroppedOnPanel(const TSharedRef<class SWidget
 		return FReply::Unhandled();
 	}
 
-	FPCGEditorGraphSchemaAction_NewSettingsElement::MakeSettingsNodesOrContextualMenu(Panel, FDeprecateSlateVector2D(ScreenPosition), &Graph, { SettingsObjectPath }, { FDeprecateSlateVector2D(GraphPosition) }, /*bSelectNewNodes=*/true);
+	FPCGEditorGraphSchemaAction_NewSettingsElement::MakeSettingsNodesOrContextualMenu(Panel, FVector2D(ScreenPosition), &Graph, { SettingsObjectPath }, { FVector2D(GraphPosition) }, /*bSelectNewNodes=*/true);
 
 	return FReply::Handled();
 }

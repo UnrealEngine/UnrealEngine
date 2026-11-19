@@ -61,11 +61,11 @@ const bool FTG_Style::HasKey(FName StyleName) const
 FTG_Style::FTG_Style() : FSlateStyleSet("TG_Style")
 {
 	// Const icon sizes
-	const FVector2D Icon8x8(8.0f, 8.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon40x40(40.0f, 40.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
+	const FVector2f Icon8x8(8.0f, 8.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon40x40(40.0f, 40.0f);
+	const FVector2f Icon64x64(64.0f, 64.0f);
 
 	SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
@@ -93,9 +93,9 @@ FTG_Style::FTG_Style() : FSlateStyleSet("TG_Style")
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 	SetContentRoot(IPluginManager::Get().FindPlugin("TextureGraph")->GetBaseDir() / TEXT("Content"));
 	
-	const FVector2D PinSize(20.45f, 15.0f);
+	const FVector2f PinSize(20.45f, 15.0f);
 	Set(TSEditorStyleConstants::Pin_Generic_Image_C, new IMAGE_BRUSH_SVG("Style/TG_Pin_Generic_C", PinSize));
-	Set(TSEditorStyleConstants::Pin_Generic_Image_DC, new IMAGE_BRUSH_SVG("Style/TG_Pin_Generic_DC", FVector2D(15,15)));
+	Set(TSEditorStyleConstants::Pin_Generic_Image_DC, new IMAGE_BRUSH_SVG("Style/TG_Pin_Generic_DC", FVector2f(15,15)));
 	Set(TSEditorStyleConstants::Pin_IN_Image_C, new IMAGE_BRUSH_SVG("Style/TG_Pin_IN_Image_C", PinSize));
 	Set(TSEditorStyleConstants::Pin_IN_Image_DC, new IMAGE_BRUSH_SVG("Style/TG_Pin_IN_Image_Unplugged", PinSize));
 	Set(TSEditorStyleConstants::Pin_IN_Vector_C, new IMAGE_BRUSH_SVG("Style/TG_Pin_IN_Vector_C", PinSize));
@@ -145,14 +145,14 @@ FTG_Style::FTG_Style() : FSlateStyleSet("TG_Style")
 	Set("TG.Graph.Node.NodeTitleExtraLines", FTextBlockStyle(NormalText)
 		.SetFont(DEFAULT_FONT("Italic", 8))
 		.SetColorAndOpacity(FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("CBCBCB"))))
-		.SetShadowOffset(FVector2D::ZeroVector)
+		.SetShadowOffset(FVector2f::ZeroVector)
 		.SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.7f))
 	);
 
 	FTextBlockStyle GraphNodeTitleText = FTextBlockStyle()
 		.SetColorAndOpacity(FLinearColor(1.0, 1.0,1.0))
 		.SetFont(FCoreStyle::GetDefaultFontStyle("Bold", 12))
-		.SetShadowOffset(FVector2D::ZeroVector)
+		.SetShadowOffset(FVector2f::ZeroVector)
 		.SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.7f));
 	Set("TG.Graph.Node.Title", GraphNodeTitleText);
 
