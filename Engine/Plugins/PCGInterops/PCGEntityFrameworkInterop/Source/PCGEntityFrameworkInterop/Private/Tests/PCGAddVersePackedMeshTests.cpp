@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // ===========================================================================================================================================================================================================
-// PCG Add Packed Mesh Entities node - Test Suite (SceneGraph.PackedMesh.PCG)
+// PCG Spawn Packed Mesh Entities node - Test Suite (SceneGraph.PackedMesh.PCG)
 //
-// Executes the Add Packed Mesh Entities PCG element directly on cube point data and inspects the generated packed mesh entities.
+// Executes the Spawn Packed Mesh Entities PCG element directly on cube point data and inspects the generated packed mesh entities.
 // Fixture: a fresh Editor world per test as the generation target; some tests add a Game world as parent.
 //
 // Tests (32):
@@ -55,7 +55,7 @@
 // | 14    | Collision.ANodeSwitchedToAnotherSelectorBlocksAPawnSweep                                         | By-attribute selector, defaults -> pawn sweep is blocked | Editor        | PCG node, inlined |
 // | 14    | Collision.ATemplateDescriptorWithoutCollisionLetsAPawnSweepThrough                               | NoCollision descriptor -> pawn sweep goes through        | Editor        | PCG node, inlined |
 // +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
-// | 15    | Defaults.ANodeLeftAtItsDefaultsRendersTheWayAddStaticMeshEntitiesDoes                            | Default node -> flags of a default static mesh node      | Editor        | PCG node, inlined |
+// | 15    | Defaults.ANodeLeftAtItsDefaultsRendersTheWaySpawnStaticMeshEntitiesDoes                          | Default node -> flags of a default static mesh node      | Editor        | PCG node, inlined |
 // +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
 //
 // ===========================================================================================================================================================================================================
@@ -69,14 +69,12 @@
 #include "CollisionShape.h"
 #include "Components/AssetComponentHelpers.h"
 #include "Components/ComponentInterfaces.h"
-#include "Components/SceneComponent.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPointArrayData.h"
 #include "Editor.h"
 #include "Elements/PCGAddVersePackedMesh.h"
-#include "Elements/PCGAddVerseStaticMeshComponents.h"
 #include "Elements/PCGMeshSpawnerSettingsBase.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/EngineTypes.h"
@@ -100,6 +98,7 @@
 #include "MeshEntityComponent.h"
 #include "MeshSelectors/PCGISMDescriptor.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
+#include "MeshSelectors/PCGMeshEntityDescriptor.h"
 #include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
 #include "MeshSelectors/PCGMeshSelectorSimpleStruct.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -135,12 +134,12 @@
 #include "SceneInterface.h"
 #include "StaticMeshCompiler.h"
 #include "Templates/UniquePtr.h"
+#include "Tests/PCGEntityTestHelpers.h"
 #include "Tests/PCGTestsCommon.h"
 #include "TransformEntityComponent.h"
 #include "UObject/GarbageCollection.h"
-#include "UObject/OverridableManager.h"
+#include "UObject/OverriddenPropertySet.h"
 #include "UObject/Package.h"
-#include "UObject/PropertyVisitor.h"
 #include "UObject/SavePackage.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/SoftObjectPtr.h"
@@ -203,30 +202,10 @@ namespace FPCGAddVersePackedMeshTests
 			return ALevelEntity::GetOrCreateLevelEntityActor(GenerationWorld->GetCurrentLevel())->GetLevelEntity();
 		}
 
-		/** A PCG component on an actor in World, to execute the node from in place of the one FTestData puts in the editor's open map. */
-		UPCGComponent* CreateExecutionSource(UWorld& World)
-		{
-			AActor* Actor = World.SpawnActor<AActor>();
-			// Keeps the component out of the world's PCG subsystem, which would refresh it on its own and requires bounds
-			// this bare actor does not have; the specs execute the node directly.
-			Actor->bIsEditorPreviewActor = true;
-			USceneComponent* RootComponent = NewObject<USceneComponent>(Actor, FName(TEXT("DefaultSceneRoot")), RF_Transient);
-			Actor->SetRootComponent(RootComponent);
-			Actor->AddInstanceComponent(RootComponent);
-			RootComponent->RegisterComponent();
-
-			UPCGComponent* PCGComponent = NewObject<UPCGComponent>(Actor, FName(TEXT("Test PCG Component")), RF_Transient);
-			Actor->AddInstanceComponent(PCGComponent);
-			PCGComponent->RegisterComponent();
-			PCGComponent->SetIsPartitioned(false);
-			PCGComponent->SetGraphLocal(NewObject<UPCGGraph>(PCGComponent, FName(TEXT("Test PCG Graph")), RF_Transient));
-			return PCGComponent;
-		}
-
 		/** A root entity in a throwaway world, so tests that need a custom parenting target never dirty the real editor map's package. */
 		verse::entity* CreateParentingRootEntity(FName EntityName)
 		{
-			ParentingTestWorld = UWorld::CreateWorld(EWorldType::Game, false);
+			ParentingTestWorld = PCGEntityTestHelpers::CreateTestWorld(EWorldType::Game);
 			return UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(ParentingTestWorld).SetEntityName(EntityName));
 		}
 
@@ -350,34 +329,6 @@ namespace FPCGAddVersePackedMeshTests
 		}
 
 		/**
-		 * Override operation recorded for Child at its index in Owner's owned-entities array, mirroring the
-		 * property path SendOwnedEntitiesAddedEvent raises. None if Child is not currently owned.
-		 */
-		EOverriddenPropertyOperation OwnedEntityOverrideOperation(verse::entity* Owner, verse::entity* Child)
-		{
-			FProperty* OwnedEntitiesProperty = UBaseEntity::StaticClass()->FindPropertyByName(verse::entity::GetOwnedEntitiesPropertyFName());
-			if (OwnedEntitiesProperty == nullptr)
-			{
-				return EOverriddenPropertyOperation::None;
-			}
-
-			// GetEntities returns by value: keep the array itself alive rather than viewing the temporary.
-			TArray<TNonNullPtr<verse::entity>> Owned = Owner->GetEntities();
-			for (int32 Index = 0; Index < Owned.Num(); ++Index)
-			{
-				if (Owned[Index].Get() != Child)
-				{
-					continue;
-				}
-				FPropertyVisitorPath PropertyPath((FPropertyVisitorInfo(OwnedEntitiesProperty)));
-				PropertyPath.Top().Index = Index;
-				PropertyPath.Top().PropertyInfo = EPropertyVisitorInfoType::ContainerIndex;
-				return FOverridableManager::Get().GetOverriddenPropertyOperation(Owner, PropertyPath);
-			}
-			return EOverriddenPropertyOperation::None;
-		}
-
-		/**
 		 * Resolves the child's mesh_component asset the way mesh_component::OnInitializedInternal does when it picks
 		 * an implementation, so a non-null result also means the packed mesh implementation is the one selected.
 		 */
@@ -488,8 +439,8 @@ namespace FPCGAddVersePackedMeshTests
 			Settings = PCGTestsCommon::GenerateSettings<UPCGAddVersePackedMeshSettings>(*TestData);
 
 			bEditorLevelPackageWasDirtyOnEntry = EditorWorld()->GetCurrentLevel()->GetOutermost()->IsDirty();
-			GenerationWorld = UWorld::CreateWorld(EWorldType::Editor, false);
-			TestData->TestPCGComponent = CreateExecutionSource(*GenerationWorld);
+			GenerationWorld = PCGEntityTestHelpers::CreateTestWorld(EWorldType::Editor);
+			TestData->TestPCGComponent = PCGEntityTestHelpers::CreateExecutionSource(*GenerationWorld);
 		});
 
 		AfterEach([this]()
@@ -506,11 +457,7 @@ namespace FPCGAddVersePackedMeshTests
 			ReleaseGenerated();
 			ForwardedPoints.Reset();
 			RootEntityForParenting = nullptr;
-			if (ParentingTestWorld != nullptr)
-			{
-				ParentingTestWorld->DestroyWorld(false);
-				ParentingTestWorld = nullptr;
-			}
+			PCGEntityTestHelpers::DestroyTestWorld(ParentingTestWorld);
 			if (ReloadedSettingsPackage != nullptr)
 			{
 				FText ErrorMessage;
@@ -523,11 +470,7 @@ namespace FPCGAddVersePackedMeshTests
 				UPackageTools::UnloadPackages(ExternalEntityPackages, ErrorMessage, /*bUnloadDirtyPackages*/ true);
 			}
 
-			if (GenerationWorld != nullptr)
-			{
-				GenerationWorld->DestroyWorld(false);
-				GenerationWorld = nullptr;
-			}
+			PCGEntityTestHelpers::DestroyTestWorld(GenerationWorld);
 
 			// Nothing generates into the editor's open map, so a spec that dirties it is reported, never hidden.
 			const bool bLeftEditorMapDirty = !bEditorLevelPackageWasDirtyOnEntry && EditorWorld()->GetCurrentLevel()->GetOutermost()->IsDirty();
@@ -1079,7 +1022,7 @@ namespace FPCGAddVersePackedMeshTests
 			{
 				AddCubePoints({ FVector(100.0, 100.0, 0.0), FVector(1100.0, 100.0, 0.0), FVector(2100.0, 100.0, 0.0) });
 
-				// With IDO.Enable off, AttachPackedMeshEntity takes the batched AddEntities path plus a manual
+				// With IDO.Enable off, AddConstructedEntities takes the batched AddEntities path plus a manual
 				// SendOwnedEntitiesAddedEvent replay for the override bookkeeping a batched add otherwise skips;
 				// every other spec in this file runs at the ambient CVar value, so this is the only coverage for
 				// that path, so it restores the ambient value on exit.
@@ -1101,7 +1044,7 @@ namespace FPCGAddVersePackedMeshTests
 				TArray<EOverriddenPropertyOperation> DisabledOps;
 				for (verse::entity* Child : DisabledChildren)
 				{
-					DisabledOps.Add(OwnedEntityOverrideOperation(LevelEntity(), Child));
+					DisabledOps.Add(PCGEntityTestHelpers::OwnedEntityOverrideOperation(LevelEntity(), Child));
 				}
 				ReleaseGenerated();
 
@@ -1111,7 +1054,7 @@ namespace FPCGAddVersePackedMeshTests
 				TArray<EOverriddenPropertyOperation> EnabledOps;
 				for (verse::entity* Child : EnabledChildren)
 				{
-					EnabledOps.Add(OwnedEntityOverrideOperation(LevelEntity(), Child));
+					EnabledOps.Add(PCGEntityTestHelpers::OwnedEntityOverrideOperation(LevelEntity(), Child));
 				}
 
 				if (!TestEqual(TEXT("One packed mesh entity with IDO disabled"), DisabledChildren.Num(), 1))
@@ -1419,7 +1362,7 @@ namespace FPCGAddVersePackedMeshTests
 			});
 		});
 
-		// A packed mesh made with default node settings must have collision, like Add Static Mesh Entities.
+		// A packed mesh made with default node settings must have collision, like Spawn Static Mesh Entities.
 		Describe("Collision", [this]()
 		{
 			It("ANodeLeftAtItsDefaultsBlocksAPawnSweep", [this]()
@@ -1461,11 +1404,11 @@ namespace FPCGAddVersePackedMeshTests
 			});
 		});
 
-		// Add Static Mesh Entities has one setting per flag. This node reads most of them from the mesh selector's descriptor.
+		// Spawn Static Mesh Entities and this node take these flags from descriptors of different types.
 		// With default settings, both nodes must give the same result.
 		Describe("Defaults", [this]()
 		{
-			It("ANodeLeftAtItsDefaultsRendersTheWayAddStaticMeshEntitiesDoes", [this]()
+			It("ANodeLeftAtItsDefaultsRendersTheWaySpawnStaticMeshEntitiesDoes", [this]()
 			{
 				FPCGMeshSelectorSimpleStruct* Selector = Settings->MeshSelector.GetMutablePtr<FPCGMeshSelectorSimpleStruct>();
 				TestNotNull(TEXT("A new node selects its meshes with the simple selector"), Selector);
@@ -1490,21 +1433,21 @@ namespace FPCGAddVersePackedMeshTests
 				FSoftISMComponentDescriptor Effective;
 				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, PackedMesh->Batches[0].Descriptor, Effective);
 
-				const UPCGAddVerseStaticMeshComponent* StaticMeshNode = GetDefault<UPCGAddVerseStaticMeshComponent>();
-				TestEqual(TEXT("Collidable"), MeshComponent->IsCollidable(), StaticMeshNode->bCollidable);
-				TestEqual(TEXT("Queryable"), MeshComponent->IsQueryable(Eaccessor{}), StaticMeshNode->bQueryable);
-				TestEqual(TEXT("Visible"), static_cast<bool>(Effective.bVisible), StaticMeshNode->bVisible);
-				TestEqual(TEXT("Hidden in game"), static_cast<bool>(Effective.bHiddenInGame), StaticMeshNode->bHiddenInGame);
-				TestEqual(TEXT("Cast shadow"), static_cast<bool>(Effective.bCastShadow), StaticMeshNode->bCastShadow);
-				TestEqual(TEXT("Cast shadow as two sided"), static_cast<bool>(Effective.bCastShadowAsTwoSided), StaticMeshNode->bCastShadowAsTwoSided);
-				TestEqual(TEXT("Cast hidden shadow"), static_cast<bool>(Effective.bCastHiddenShadow), StaticMeshNode->bCastHiddenShadow);
-				TestEqual(TEXT("Affect dynamic indirect lighting"), static_cast<bool>(Effective.bAffectDynamicIndirectLighting), StaticMeshNode->bAffectDynamicIndirectLighting);
-				TestEqual(TEXT("Affect indirect lighting while hidden"), static_cast<bool>(Effective.bAffectDynamicIndirectLightingWhileHidden), StaticMeshNode->bAffectIndirectLightingWhileHidden);
-				TestEqual(TEXT("Receives decals"), static_cast<bool>(Effective.bReceivesDecals), StaticMeshNode->bReceivesDecals);
-				TestEqual(TEXT("Translucency sort priority"), static_cast<int64>(Effective.TranslucencySortPriority), StaticMeshNode->TranslucencySortPriority);
+				const FPCGMeshEntityComponentDescriptor StaticMeshDefaults;
+				TestEqual(TEXT("Collidable"), MeshComponent->IsCollidable(), StaticMeshDefaults.bCollidable);
+				TestEqual(TEXT("Queryable"), MeshComponent->IsQueryable(Eaccessor{}), StaticMeshDefaults.bQueryable);
+				TestEqual(TEXT("Visible"), static_cast<bool>(Effective.bVisible), StaticMeshDefaults.bVisible);
+				TestEqual(TEXT("Hidden in game"), static_cast<bool>(Effective.bHiddenInGame), StaticMeshDefaults.bHiddenInGame);
+				TestEqual(TEXT("Cast shadow"), static_cast<bool>(Effective.bCastShadow), StaticMeshDefaults.bCastShadow);
+				TestEqual(TEXT("Cast shadow as two sided"), static_cast<bool>(Effective.bCastShadowAsTwoSided), StaticMeshDefaults.bCastShadowAsTwoSided);
+				TestEqual(TEXT("Cast hidden shadow"), static_cast<bool>(Effective.bCastHiddenShadow), StaticMeshDefaults.bCastHiddenShadow);
+				TestEqual(TEXT("Affect dynamic indirect lighting"), static_cast<bool>(Effective.bAffectDynamicIndirectLighting), StaticMeshDefaults.bAffectDynamicIndirectLighting);
+				TestEqual(TEXT("Affect indirect lighting while hidden"), static_cast<bool>(Effective.bAffectDynamicIndirectLightingWhileHidden), StaticMeshDefaults.bAffectIndirectLightingWhileHidden);
+				TestEqual(TEXT("Receives decals"), static_cast<bool>(Effective.bReceivesDecals), StaticMeshDefaults.bReceivesDecals);
+				TestEqual(TEXT("Translucency sort priority"), static_cast<int64>(Effective.TranslucencySortPriority), StaticMeshDefaults.TranslucencySortPriority);
 
 				// There is no per-batch flag for this one. Check the component flag, and that the descriptor sets no cull distance.
-				TestEqual(TEXT("Never distance cull"), MeshComponent->GetNeverDistanceCull(), StaticMeshNode->bNeverDistanceCull);
+				TestEqual(TEXT("Never distance cull"), MeshComponent->GetNeverDistanceCull(), StaticMeshDefaults.bNeverDistanceCull);
 				TestTrue(TEXT("No instance cull distance"), Effective.InstanceStartCullDistance == 0 && Effective.InstanceEndCullDistance == 0);
 			});
 		});
