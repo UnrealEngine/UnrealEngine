@@ -1553,9 +1553,13 @@ void UPoseSearchDatabase::TestSynchronizeWithExternalDependencies()
 void UPoseSearchDatabase::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
 {
 #if WITH_EDITOR
-	FScopedTransaction ScopedTransaction(LOCTEXT("PoseSearchDatabaseSynchronizeWithExternalDependencies", "Pose Search Database Synchronize With External Dependencies"));
-	// in case the database desynchronized with the UAnimNotifyState_PoseSearchBranchIn referencing it, we need to resynchronize
-	SynchronizeWithExternalDependencies();
+	// A cook saves the saved asset list; synchronizing here re-keys every dependent database in save order
+	if (!IsRunningCookCommandlet())
+	{
+		FScopedTransaction ScopedTransaction(LOCTEXT("PoseSearchDatabaseSynchronizeWithExternalDependencies", "Pose Search Database Synchronize With External Dependencies"));
+		// in case the database desynchronized with the UAnimNotifyState_PoseSearchBranchIn referencing it, we need to resynchronize
+		SynchronizeWithExternalDependencies();
+	}
 #endif
 
 	Super::PreSaveRoot(ObjectSaveContext);
