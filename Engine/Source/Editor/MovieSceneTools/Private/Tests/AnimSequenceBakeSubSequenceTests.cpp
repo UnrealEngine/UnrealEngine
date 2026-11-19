@@ -11,6 +11,7 @@
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "Evaluation/MovieSceneSequenceHierarchy.h"
 #include "Features/IModularFeatures.h"
@@ -38,6 +39,7 @@
 #include "SequencerSettings.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Templates/UnrealTemplate.h"
+#include "Tests/AutomationEditorCommon.h"
 #include "TrackEditors/CommonAnimationTrackEditor.h"
 #include "TrackEditors/SkeletalAnimationTrackEditor.h"
 #include "Tracks/MovieSceneSkeletalAnimationTrack.h"
@@ -354,6 +356,13 @@ struct FSubSequenceFixture
 
 	FSubSequenceFixture()
 	{
+		// A test that ends play on the editor world leaves it tearing down, and spawnables cannot spawn into it then
+		const UWorld* const EditorWorld = GEditor->GetEditorWorldContext().World();
+		if (!EditorWorld || EditorWorld->bIsTearingDown)
+		{
+			FAutomationEditorCommonUtils::CreateNewMap();
+		}
+
 		const FString PackagePath = FString::Printf(TEXT("/Game/Automation/AnimSequenceBakeSubSequence/Sequences_%s"), *FGuid::NewGuid().ToString());
 		Package.Reset(CreatePackage(*PackagePath));
 		RootSequence.Reset(MakeLevelSequence(Package.Get(), TEXT("Root")));
