@@ -948,7 +948,10 @@ int32 FKeyRenderer::Draw(const FKeyBatchParameters& Params, const FGeometry& All
 	{
 		FKeyDrawParams KeyDrawParams = Key.Params;
 
-		KeyDrawParams.FillTint = PaintArgs.KeyFillColor;
+		if (PaintArgs.KeyFillColor.IsSet())
+		{
+			KeyDrawParams.FillTint = PaintArgs.KeyFillColor.GetValue();
+		}
 		KeyDrawParams.BorderTint = KeyBorderTint;
 
 		const bool bPartialKey = EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::PartialKey);
