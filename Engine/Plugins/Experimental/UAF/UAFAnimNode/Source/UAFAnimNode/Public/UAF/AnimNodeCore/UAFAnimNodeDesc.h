@@ -36,7 +36,7 @@ namespace UE::UAF
 	 * Base struct for anim node shared data description.
 	 * Node data must live at least as long as node instances that use it.
 	 */
-	USTRUCT(meta=(ShowTooltip=true, Hidden))
+	USTRUCT(meta=(ShowTooltip=true, Hidden, PythonType))
 	struct FUAFAnimNodeDesc
 	{
 		GENERATED_BODY()
@@ -132,6 +132,14 @@ namespace UE::UAF
 		virtual void PostAssetReplaced()
 		{
 		}
+
+		/**
+		 * The name of the anim tree graph node holding this descriptor, which the node keeps in step with its own, so a
+		 * compiled tree says which node each descriptor came from. Building nodes from a descriptor names each node
+		 * after it, made unique when taken. Python reads and writes it as node_name; the details panel does not show it.
+		 */
+		UPROPERTY(meta = (PythonReadWrite))
+		FName NodeName;
 #endif
 
 	private:

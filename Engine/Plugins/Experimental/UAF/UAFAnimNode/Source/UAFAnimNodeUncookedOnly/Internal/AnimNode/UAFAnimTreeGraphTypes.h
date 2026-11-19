@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "CoreTypes.h"
+#include "Internationalization/Text.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescChildEntries.h"
 #include "UObject/NameTypes.h"
 
@@ -26,6 +27,9 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 
 	/** Every FUAFAnimNodeDesc a user may place in the graph as a node. */
 	UE_API TArray<const UScriptStruct*> GetInstantiableDescStructs();
+
+	/** The category a descriptor type is listed under in the graph's add node menu. */
+	FText GetDescStructCategory(const UScriptStruct* DescStruct);
 }
 
 #undef UE_API

@@ -9,6 +9,7 @@
 #include "BindingPropertyUtils.h"
 #include "AnimNextExports.h"
 #include "BindableValue/UAFBindableTypes.h"
+#include "BindableValue/UAFFunctionCall.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "PropertyBindingPath.h"
 #include "StructUtils/InstancedStruct.h"
@@ -27,6 +28,10 @@
 #include "AnimNextControllerBase.h"
 #include "UAFCompilationScope.h"
 #include "RigVMPythonUtils.h"
+#include "ScopedTransaction.h"
+#include "AssetToolsModule.h"
+#include "Factories/Factory.h"
+#include "Misc/PackageName.h"
 #include "ExternalPackageHelper.h"
 #include "IAnimNextRigVMGraphInterface.h"
 #include "IWorkspaceEditor.h"
@@ -2581,6 +2586,24 @@ UUAFRigVMAssetEntry* UUAFRigVMAssetEditorData::FindEntry(FName InName) const
 	return FoundEntry != nullptr ? *FoundEntry : nullptr;
 }
 
+TArray<UUAFRigVMAsset*> UUAFRigVMAssetEditorData::GetSharedVariablesAssets() const
+{
+	TArray<UUAFRigVMAsset*> Assets;
+	ForEachEntryOfType<UUAFSharedVariablesEntry>([&Assets](const UUAFSharedVariablesEntry* InEntry)
+	{
+		if (const UUAFSharedVariables* SharedVariables = InEntry->GetAsset())
+		{
+			Assets.AddUnique(const_cast<UUAFSharedVariables*>(SharedVariables));
+		}
+		else if (const UUAFRigVMAsset* RigVMAsset = Cast<UUAFRigVMAsset>(InEntry->GetRigVMAsset().GetObject()))
+		{
+			Assets.AddUnique(const_cast<UUAFRigVMAsset*>(RigVMAsset));
+		}
+		return true;
+	});
+	return Assets;
+}
+
 bool UUAFRigVMAssetEditorData::AddCategory(const FString& CategoryName, bool bInSetupUndoRedo, bool bPrintPythonCommand)
 {
 	if (CategoryName.IsEmpty())
@@ -3295,15 +3318,61 @@ bool UUAFRigVMAssetEditorData::RemoveEdGraph(URigVMGraph* InModel)
 	return false;
 }
 
+namespace UE::UAF::UncookedOnly::Private
+{
+	/** The add_variable call that makes a variable of this name, type, default, scope and category. */
+	static FString MakeAddVariablePythonCommand(FName InName, const FAnimNextParamType& InType, const FString& InDefaultValue, EUAFVariableScope InScope, const FString& InCategory)
+	{
+		const FString ValueTypeString = InType.GetValueTypeObject() ?
+				FString::Printf(TEXT("unreal.%s.static_%s()"), *InType.GetValueTypeObject()->GetName(), InType.GetValueTypeObject()->IsA<UScriptStruct>() ? TEXT("struct") : TEXT("class"))
+				: TEXT("None");
+		// the scope is only printed when it isn't the default
+		const FString ScopeString = InScope != EUAFVariableScope::Internal ?
+				FString::Printf(TEXT(", scope=%s"), *RigVMPythonUtils::EnumValueToPythonString<EUAFVariableScope>(static_cast<int64>(InScope)))
+				: FString();
+		const FString CategoryString = !InCategory.IsEmpty() ?
+				FString::Printf(TEXT(", category='%s'"), *InCategory.ReplaceCharWithEscapedChar())
+				: FString();
+		return FString::Printf(TEXT("asset.add_variable('%s', %s, %s, %s, '%s'%s%s)"),
+								*InName.ToString(),
+								*RigVMPythonUtils::EnumValueToPythonString<EPropertyBagPropertyType>(static_cast<int64>(InType.GetValueType())),
+								*RigVMPythonUtils::EnumValueToPythonString<EPropertyBagContainerType>(static_cast<int64>(InType.GetContainerType())),
+								*ValueTypeString,
+								*InDefaultValue,
+								*ScopeString,
+								*CategoryString);
+	}
+}
+
 UAnimNextVariableEntry* UUAFRigVMAssetLibrary::AddVariable(UUAFRigVMAsset* InAsset, FName InName, EPropertyBagPropertyType InValueType,
-	EPropertyBagContainerType InContainerType, const UObject* InValueTypeObject, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand, EUAFVariableScope InScope)
+	EPropertyBagContainerType InContainerType, const UObject* InValueTypeObject, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand, EUAFVariableScope InScope, const FString& InCategory)
 {
 	if (InAsset == nullptr)
 	{
 		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::AddVariable: Invalid asset supplied."));
 		return nullptr;
 	}
-	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddVariable(InName, FAnimNextParamType(InValueType, InContainerType, InValueTypeObject), InDefaultValue, bSetupUndoRedo, bPrintPythonCommand, InScope);
+	UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset);
+
+	// The variable and its category are one undo step
+	TOptional<FScopedTransaction> Transaction;
+	if (bSetupUndoRedo && !InCategory.IsEmpty())
+	{
+		Transaction.Emplace(NSLOCTEXT("UAFRigVMAssetLibrary", "AddVariable", "Add Variable"));
+	}
+
+	// The editor data's command has no category, so a variable with one prints its own
+	const FAnimNextParamType Type(InValueType, InContainerType, InValueTypeObject);
+	UAnimNextVariableEntry* Entry = EditorData->AddVariable(InName, Type, InDefaultValue, bSetupUndoRedo, bPrintPythonCommand && InCategory.IsEmpty(), InScope);
+	if (Entry != nullptr && !InCategory.IsEmpty())
+	{
+		static_cast<IUAFRigVMVariableInterface*>(Entry)->SetVariableCategory(InCategory, bSetupUndoRedo);
+		if (bPrintPythonCommand)
+		{
+			RigVMPythonUtils::Print(EditorData->GetName(), UE::UAF::UncookedOnly::Private::MakeAddVariablePythonCommand(InName, Type, InDefaultValue, InScope, InCategory));
+		}
+	}
+	return Entry;
 }
 
 UAnimNextVariableEntry* UUAFRigVMAssetEditorData::AddVariable(FName InName, FAnimNextParamType InType, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand, EUAFVariableScope InScope)
@@ -3398,21 +3467,7 @@ UAnimNextVariableEntry* UUAFRigVMAssetEditorData::AddVariable(FName InName, FAni
 
 	if (bPrintPythonCommand)
 	{
-		const FString ValueTypeString = InType.GetValueTypeObject() ?
-				FString::Printf(TEXT("unreal.%s.static_%s()"), *InType.GetValueTypeObject()->GetName(), InType.GetValueTypeObject()->IsA<UScriptStruct>() ? TEXT("struct") : TEXT("class"))
-				: TEXT("None");
-		// the scope is only printed when it isn't the default
-		const FString ScopeString = InScope != EUAFVariableScope::Internal ?
-				FString::Printf(TEXT(", scope=%s"), *RigVMPythonUtils::EnumValueToPythonString<EUAFVariableScope>(static_cast<int64>(InScope)))
-				: FString();
-		RigVMPythonUtils::Print(GetName(),
-							FString::Printf(TEXT("asset.add_variable('%s', %s, %s, %s, '%s'%s)"),
-											*InName.ToString(),
-											*RigVMPythonUtils::EnumValueToPythonString<EPropertyBagPropertyType>(static_cast<int64>(InType.GetValueType())),
-											*RigVMPythonUtils::EnumValueToPythonString<EPropertyBagContainerType>(static_cast<int64>(InType.GetContainerType())),
-											*ValueTypeString,
-											*InDefaultValue,
-											*ScopeString));
+		RigVMPythonUtils::Print(GetName(), UE::UAF::UncookedOnly::Private::MakeAddVariablePythonCommand(InName, InType, InDefaultValue, InScope, FString()));
 	}
 
 	return NewEntry;
@@ -3791,6 +3846,375 @@ bool UUAFRigVMAssetLibrary::RenameVariable(UUAFRigVMAsset* InAsset, FName InVari
 	return false;
 }
 
+UUAFRigVMAsset* UUAFRigVMAssetLibrary::CreateAsset(TSubclassOf<UFactory> InFactoryClass, FName InName, const FString& InPackagePath)
+{
+	if (InFactoryClass == nullptr || InFactoryClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::CreateAsset: no factory class given."));
+		return nullptr;
+	}
+
+	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), InFactoryClass);
+	UClass* AssetClass = Factory->GetSupportedClass();
+	if (AssetClass == nullptr || !AssetClass->IsChildOf(UUAFRigVMAsset::StaticClass()))
+	{
+		UUAFRigVMAssetEditorData::ReportError(*FString::Printf(TEXT("UUAFRigVMAssetLibrary::CreateAsset: '%s' does not make UAF assets."), *InFactoryClass->GetName()));
+		return nullptr;
+	}
+
+	FText Reason;
+	if (InName.IsNone() || !FName::IsValidXName(InName.ToString(), INVALID_OBJECTNAME_CHARACTERS, &Reason))
+	{
+		UUAFRigVMAssetEditorData::ReportError(*FString::Printf(TEXT("UUAFRigVMAssetLibrary::CreateAsset: '%s' cannot name an asset. %s"), *InName.ToString(), *Reason.ToString()));
+		return nullptr;
+	}
+
+	if (InPackagePath.IsEmpty())
+	{
+		// Nothing is saved, so a script running twice in a session gets a second asset rather than an error
+		const FName AssetName = MakeUniqueObjectName(GetTransientPackage(), AssetClass, InName);
+		return Cast<UUAFRigVMAsset>(Factory->FactoryCreateNew(AssetClass, GetTransientPackage(), AssetName, RF_Transient | RF_Transactional, nullptr, GWarn));
+	}
+
+	const FString PackageName = FPaths::Combine(InPackagePath, InName.ToString());
+	if (!FPackageName::IsValidLongPackageName(PackageName, /*bIncludeReadOnlyRoots*/ false, &Reason))
+	{
+		UUAFRigVMAssetEditorData::ReportError(*FString::Printf(TEXT("UUAFRigVMAssetLibrary::CreateAsset: '%s' is not a valid package. %s"), *PackageName, *Reason.ToString()));
+		return nullptr;
+	}
+
+	if (FindObject<UObject>(nullptr, *FString::Printf(TEXT("%s.%s"), *PackageName, *InName.ToString())) != nullptr || FPackageName::DoesPackageExist(PackageName))
+	{
+		UUAFRigVMAssetEditorData::ReportError(*FString::Printf(TEXT("UUAFRigVMAssetLibrary::CreateAsset: '%s' already exists."), *PackageName));
+		return nullptr;
+	}
+
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	return Cast<UUAFRigVMAsset>(AssetTools.CreateAsset(InName.ToString(), InPackagePath, AssetClass, Factory));
+}
+
+namespace UE::UAF::UncookedOnly::Private
+{
+	/**
+	 * A bindable of InBindableType, or of the type that holds what InBinding reads when that is null, holding InBinding.
+	 * Empty, with an error reported, when the binding does not resolve or the bindable type cannot hold its value.
+	 * InOwner declares the binding's source, and is the asset it is validated from, so it never counts as another asset.
+	 */
+	static TInstancedStruct<FBindableValueBase> MakeBoundBindable(const FUAFPropertyBinding& InBinding, const UUAFRigVMAsset& InOwner, UScriptStruct* InBindableType, const FString& InSourceLabel)
+	{
+		const FAnimNextParamType SourceType = BindingPropertyUtils::Validation::GetBindingValueType(InBinding);
+		const UScriptStruct* BindableType = InBindableType;
+		if (BindableType == nullptr && SourceType.IsValid())
+		{
+			BindableType = FBindableValueBase::GetBindableStructForType(SourceType);
+		}
+
+		if (BindableType == nullptr || BindableType == FBindableValueBase::StaticStruct() || !BindableType->IsChildOf(FBindableValueBase::StaticStruct()))
+		{
+			if (InBindableType != nullptr)
+			{
+				UUAFRigVMAssetEditorData::ReportError(*FString::Printf(TEXT("'%s' is not a bindable value type, such as unreal.BindableFloat."), *InBindableType->GetName()));
+			}
+			else if (!SourceType.IsValid())
+			{
+				// Validating against no type says why the source does not resolve
+				const EBindingValidationResult Result = BindingPropertyUtils::Validation::ValidatePropertyBinding(InBinding, FAnimNextParamType(), &InOwner);
+				UUAFRigVMAssetEditorData::ReportError(*FString::Printf(TEXT("Cannot bind to %s in '%s': %s"), *InSourceLabel, *InOwner.GetName(),
+					*BindingPropertyUtils::Validation::ResultToText(Result).ToString()));
+			}
+			else
+			{
+				UUAFRigVMAssetEditorData::ReportError(*FString::Printf(TEXT("No bindable value type holds a %s, the type of %s. Pass the bindable type to make."),
+					*SourceType.ToString(), *InSourceLabel));
+			}
+			return TInstancedStruct<FBindableValueBase>();
+		}
+
+		TInstancedStruct<FBindableValueBase> Bindable;
+		Bindable.InitializeAsScriptStruct(BindableType);
+		if (BindableType->IsChildOf(FBindableEnum::StaticStruct()))
+		{
+			if (UEnum* EnumClass = const_cast<UEnum*>(Cast<UEnum>(SourceType.GetValueTypeObject())))
+			{
+				static_cast<FBindableEnum&>(Bindable.GetMutable()).SetEnumClass(EnumClass);
+			}
+		}
+
+		const FAnimNextParamType TargetType = FBindableValueBase::GetBindableValueType(BindableType, Bindable.GetPtr());
+		const EBindingValidationResult Result = BindingPropertyUtils::Validation::ValidatePropertyBinding(InBinding, TargetType, &InOwner);
+		if (Result != EBindingValidationResult::Valid)
+		{
+			UUAFRigVMAssetEditorData::ReportError(*FString::Printf(TEXT("Cannot bind a %s to %s in '%s': %s"), *BindableType->GetName(), *InSourceLabel, *InOwner.GetName(),
+				*BindingPropertyUtils::Validation::ResultToText(Result).ToString()));
+			return TInstancedStruct<FBindableValueBase>();
+		}
+
+		Bindable.GetMutable().SetBinding(InBinding);
+		return Bindable;
+	}
+}
+
+TInstancedStruct<FBindableValueBase> UUAFRigVMAssetLibrary::MakeVariableBinding(UUAFRigVMAsset* InVariableOwner, FName InVariableName, const FString& InSubPropertyPath, UScriptStruct* InBindableType)
+{
+	using namespace UE::UAF::UncookedOnly;
+
+	if (GetEditorDataForScript(InVariableOwner, TEXT("MakeVariableBinding")) == nullptr)
+	{
+		return TInstancedStruct<FBindableValueBase>();
+	}
+
+	FUAFPropertyBinding Binding;
+	Binding.SourceVariable = FAnimNextVariableReference::FromName(InVariableName, InVariableOwner);
+	Binding.SourceType = EUAFBindingSourceType::Variable;
+	if (!InSubPropertyPath.IsEmpty())
+	{
+		Binding.SourceType = EUAFBindingSourceType::SubProperty;
+
+		// FromString reads array indices as well as members, as GetBindingSource writes them with ToString
+		if (!Binding.SubPropertyPath.FromString(InSubPropertyPath))
+		{
+			UUAFRigVMAssetEditorData::ReportError(*FString::Printf(TEXT("'%s' is not a valid sub-property path."), *InSubPropertyPath));
+			return TInstancedStruct<FBindableValueBase>();
+		}
+	}
+
+	const FString SourceLabel = InSubPropertyPath.IsEmpty()
+		? FString::Printf(TEXT("variable '%s'"), *InVariableName.ToString())
+		: FString::Printf(TEXT("variable '%s.%s'"), *InVariableName.ToString(), *InSubPropertyPath);
+	return Private::MakeBoundBindable(Binding, *InVariableOwner, InBindableType, SourceLabel);
+}
+
+TInstancedStruct<FBindableValueBase> UUAFRigVMAssetLibrary::MakeFunctionBinding(UUAFRigVMAsset* InFunctionOwner, FName InFunctionName, UScriptStruct* InBindableType)
+{
+	using namespace UE::UAF::UncookedOnly;
+
+	IRigVMGraphFunctionHost* FunctionHost = Cast<IRigVMGraphFunctionHost>(GetEditorDataForScript(InFunctionOwner, TEXT("MakeFunctionBinding")));
+	if (FunctionHost == nullptr)
+	{
+		return TInstancedStruct<FBindableValueBase>();
+	}
+
+	FRigVMGraphFunctionStore* FunctionStore = FunctionHost->GetRigVMGraphFunctionStore();
+	const FRigVMGraphFunctionData* FunctionData = FunctionStore != nullptr ? FunctionStore->FindFunctionByName(InFunctionName) : nullptr;
+	if (FunctionData == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(*FString::Printf(TEXT("Cannot find function '%s' in '%s'."), *InFunctionName.ToString(), *InFunctionOwner->GetName()));
+		return TInstancedStruct<FBindableValueBase>();
+	}
+
+	FUAFPropertyBinding Binding;
+	Binding.SourceType = EUAFBindingSourceType::Function;
+	Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(FunctionData->Header, InFunctionOwner));
+
+	// A function binding needs an argument for each of the function's inputs, which start at the inputs' pin defaults
+	BindingPropertyUtils::RegenerateFunctionArguments(Binding.FunctionCall);
+
+	return Private::MakeBoundBindable(Binding, *InFunctionOwner, InBindableType, FString::Printf(TEXT("function '%s'"), *InFunctionName.ToString()));
+}
+
+bool UUAFRigVMAssetLibrary::GetBindingSource(const TInstancedStruct<FBindableValueBase>& InBindable, FName& OutSourceName, FString& OutSubPropertyPath, bool& bOutIsFunction, UUAFRigVMAsset*& OutSourceOwner)
+{
+	using namespace UE::UAF::UncookedOnly;
+
+	OutSourceName = NAME_None;
+	OutSubPropertyPath.Reset();
+	bOutIsFunction = false;
+	OutSourceOwner = nullptr;
+
+	// Python passes any struct for an instanced struct, so the type is checked here
+	const UScriptStruct* BindableType = InBindable.GetScriptStruct();
+	if (BindableType == nullptr || !BindableType->IsChildOf(FBindableValueBase::StaticStruct()))
+	{
+		UUAFRigVMAssetEditorData::ReportError(*FString::Printf(TEXT("'%s' is not a bindable value, such as unreal.BindableFloat."),
+			BindableType != nullptr ? *BindableType->GetName() : TEXT("None")));
+		return false;
+	}
+
+	const FUAFPropertyBinding* Binding = InBindable.Get().GetBinding();
+	if (Binding == nullptr)
+	{
+		return false;
+	}
+
+	if (Binding->SourceType == EUAFBindingSourceType::Function)
+	{
+		bOutIsFunction = true;
+		const FAnimNextFunctionReference& Function = Binding->FunctionCall.GetFunction();
+		BindingPropertyUtils::Validation::ValidateFunctionReference(Function, Function.GetObject().Get(), &OutSourceName);
+		OutSourceOwner = const_cast<UUAFRigVMAsset*>(Cast<UUAFRigVMAsset>(Function.GetObject().Get()));
+		return true;
+	}
+
+	OutSourceName = Binding->SourceVariable.GetName();
+	OutSourceOwner = const_cast<UUAFRigVMAsset*>(Cast<UUAFRigVMAsset>(Binding->SourceVariable.GetObject().Get()));
+	if (Binding->SourceType == EUAFBindingSourceType::SubProperty)
+	{
+		OutSubPropertyPath = Binding->SubPropertyPath.ToString();
+	}
+	return true;
+}
+
+TArray<FUAFVariableInfo> UUAFRigVMAssetLibrary::GetVariables(UUAFRigVMAsset* InAsset)
+{
+	TArray<FUAFVariableInfo> Variables;
+	const UUAFRigVMAssetEditorData* EditorData = GetEditorDataForScript(InAsset, TEXT("GetVariables"));
+	if (EditorData == nullptr)
+	{
+		return Variables;
+	}
+
+	EditorData->ForEachEntryOfType<IUAFRigVMVariableInterface>([&Variables](const IUAFRigVMVariableInterface* InEntry)
+	{
+		FUAFVariableInfo& Variable = Variables.AddDefaulted_GetRef();
+		Variable.Name = InEntry->GetVariableName();
+		const FAnimNextParamType Type = InEntry->GetType();
+		Variable.Type = Type.ToString();
+		Variable.ValueType = Type.GetValueType();
+		Variable.ContainerType = Type.GetContainerType();
+		Variable.ValueTypeObject = const_cast<UObject*>(Type.GetValueTypeObject());
+		Variable.Scope = InEntry->GetVariableScope();
+		InEntry->GetDefaultValueString(Variable.DefaultValue);
+		Variable.Category = FString(InEntry->GetVariableCategory());
+		return true;
+	});
+	return Variables;
+}
+
+TArray<FUAFFunctionInfo> UUAFRigVMAssetLibrary::GetFunctions(UUAFRigVMAsset* InAsset)
+{
+	using namespace UE::UAF::UncookedOnly;
+
+	TArray<FUAFFunctionInfo> Functions;
+	const UUAFRigVMAssetEditorData* EditorData = GetEditorDataForScript(InAsset, TEXT("GetFunctions"));
+	if (EditorData == nullptr)
+	{
+		return Functions;
+	}
+
+	auto AddFunctions = [&Functions](const TArray<FRigVMGraphFunctionData>& InFunctionData, bool bInPublic)
+	{
+		for (const FRigVMGraphFunctionData& FunctionData : InFunctionData)
+		{
+			const FRigVMGraphFunctionHeader& Header = FunctionData.Header;
+			if (!Header.IsValid())
+			{
+				continue;
+			}
+
+			FUAFFunctionInfo& Function = Functions.AddDefaulted_GetRef();
+			Function.Name = Header.Name;
+			Function.bPublic = bInPublic;
+
+			const FAnimNextParamType ReturnType = BindingPropertyUtils::Validation::GetFunctionReturnType(Header);
+			Function.ReturnType = ReturnType.IsValid() ? ReturnType.ToString() : FString();
+
+			for (const FRigVMGraphFunctionArgument& Argument : Header.Arguments)
+			{
+				if (BindingPropertyUtils::IsCallerSuppliedInput(Argument))
+				{
+					FUAFFunctionInputInfo& Input = Function.Inputs.AddDefaulted_GetRef();
+					Input.Name = Argument.Name;
+					Input.Type = Argument.CPPType.ToString();
+					Input.DefaultValue = Argument.DefaultValue;
+				}
+			}
+		}
+	};
+	AddFunctions(EditorData->GraphFunctionStore.PublicFunctions, /*bInPublic*/ true);
+	AddFunctions(EditorData->GraphFunctionStore.PrivateFunctions, /*bInPublic*/ false);
+	return Functions;
+}
+
+TArray<FUAFBindingSourceInfo> UUAFRigVMAssetLibrary::GetBindingSources(UUAFRigVMAsset* InAsset, const TInstancedStruct<FBindableValueBase>& InBindable)
+{
+	using namespace UE::UAF::UncookedOnly;
+
+	TArray<FUAFBindingSourceInfo> Sources;
+	const UUAFRigVMAssetEditorData* EditorData = GetEditorDataForScript(InAsset, TEXT("GetBindingSources"));
+	if (EditorData == nullptr)
+	{
+		return Sources;
+	}
+
+	// Python passes any struct for an instanced struct, so the type is checked here
+	const UScriptStruct* BindableType = InBindable.GetScriptStruct();
+	if (BindableType == nullptr || !BindableType->IsChildOf(FBindableValueBase::StaticStruct()))
+	{
+		UUAFRigVMAssetEditorData::ReportError(*FString::Printf(TEXT("'%s' is not a bindable value, such as unreal.BindableFloat."),
+			BindableType != nullptr ? *BindableType->GetName() : TEXT("None")));
+		return Sources;
+	}
+
+	// From the value rather than its type alone, so an enum or struct bindable asks for its own enum or struct
+	const FAnimNextParamType TargetType = FBindableValueBase::GetBindableValueType(BindableType, InBindable.GetPtr());
+
+	// A binding is valid from InAsset as the compiler checks it, or will be once assigning it makes the source public
+	auto CanBind = [InAsset, &TargetType](const FUAFPropertyBinding& InBinding)
+	{
+		const EBindingValidationResult Result = BindingPropertyUtils::Validation::ValidatePropertyBinding(InBinding, TargetType, InAsset);
+		return Result == EBindingValidationResult::Valid
+			|| Result == EBindingValidationResult::VariableNotVisibleCrossAsset
+			|| Result == EBindingValidationResult::MissingSharedVariableDependency
+			|| Result == EBindingValidationResult::FunctionNotCallableCrossAsset;
+	};
+
+	// The asset itself, then the shared variables assets it uses. A shared variables struct declares no asset to bind to.
+	TArray<UUAFRigVMAsset*> Owners = { InAsset };
+	for (UUAFRigVMAsset* SharedAsset : EditorData->GetSharedVariablesAssets())
+	{
+		Owners.AddUnique(SharedAsset);
+	}
+
+	for (UUAFRigVMAsset* Owner : Owners)
+	{
+		const UUAFRigVMAssetEditorData* OwnerData = FUtils::GetEditorData(Owner);
+		if (OwnerData == nullptr)
+		{
+			continue;
+		}
+
+		OwnerData->ForEachEntryOfType<IUAFRigVMVariableInterface>([&Sources, &CanBind, Owner](const IUAFRigVMVariableInterface* InEntry)
+		{
+			FUAFPropertyBinding Binding;
+			Binding.SourceType = EUAFBindingSourceType::Variable;
+			Binding.SourceVariable = FAnimNextVariableReference::FromName(InEntry->GetVariableName(), Owner);
+			if (CanBind(Binding))
+			{
+				FUAFBindingSourceInfo& Source = Sources.AddDefaulted_GetRef();
+				Source.Owner = Owner;
+				Source.Name = InEntry->GetVariableName();
+				Source.Type = InEntry->GetType().ToString();
+			}
+			return true;
+		});
+
+		for (const TArray<FRigVMGraphFunctionData>* FunctionData : { &OwnerData->GraphFunctionStore.PublicFunctions, &OwnerData->GraphFunctionStore.PrivateFunctions })
+		{
+			for (const FRigVMGraphFunctionData& Function : *FunctionData)
+			{
+				if (!Function.Header.IsValid())
+				{
+					continue;
+				}
+
+				FUAFPropertyBinding Binding;
+				Binding.SourceType = EUAFBindingSourceType::Function;
+				Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(Function.Header, Owner));
+				BindingPropertyUtils::RegenerateFunctionArguments(Binding.FunctionCall);
+				if (CanBind(Binding))
+				{
+					FUAFBindingSourceInfo& Source = Sources.AddDefaulted_GetRef();
+					Source.Owner = Owner;
+					Source.Name = Function.Header.Name;
+					Source.bIsFunction = true;
+					Source.Type = BindingPropertyUtils::Validation::GetFunctionReturnType(Function.Header).ToString();
+				}
+			}
+		}
+	}
+
+	return Sources;
+}
 URigVMLibraryNode* UUAFRigVMAssetEditorData::AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo, bool bPrintPythonCommand)
 {
 	URigVMController* Controller = RigVMClient.GetOrCreateController(GetLocalFunctionLibrary());

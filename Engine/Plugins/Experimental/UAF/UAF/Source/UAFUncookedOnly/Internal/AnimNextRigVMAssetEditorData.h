@@ -15,6 +15,7 @@
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/UAFVariableScope.h"
 #include "BindingPropertyUtils.h"
+#include "BindableValue/UAFBindableTypes.h"
 #include "AnimNextRigVMAssetEditorData.generated.h"
 
 #define UE_API UAFUNCOOKEDONLY_API
@@ -25,6 +26,7 @@ class UAnimNextEdGraph;
 class UUAFSharedVariablesEntry;
 class UAnimNextWorkspaceEditorMode;
 class UUAFTestBlueprintLibrary;
+class UFactory;
 class UUAFSharedVariableNode;
 struct FAnimNextRigVMAssetCompileContext;
 struct FAnimNextGetFunctionHeaderCompileContext;
@@ -147,6 +149,103 @@ namespace UE::UAF::UncookedOnly
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnInteractionBracketFinished, UUAFRigVMAssetEditorData* /* InEditorData */);
 }
 
+/** One variable an UAF asset declares, see UUAFRigVMAssetLibrary::GetVariables. */
+USTRUCT(meta=(PythonType))
+struct FUAFVariableInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta=(PythonReadOnly))
+	FName Name;
+
+	/** The value type as C++ writes it, such as float, FVector or TArray<FName>. Pass ValueType, ContainerType and ValueTypeObject to add_variable to make another of the same type. */
+	UPROPERTY(meta=(PythonReadOnly))
+	FString Type;
+
+	UPROPERTY(meta=(PythonReadOnly))
+	EPropertyBagPropertyType ValueType = EPropertyBagPropertyType::None;
+
+	/** Whether the variable holds one value or an array of them. */
+	UPROPERTY(meta=(PythonReadOnly))
+	EPropertyBagContainerType ContainerType = EPropertyBagContainerType::None;
+
+	/** The struct, enum or class of the value, for value types that need one. */
+	UPROPERTY(meta=(PythonReadOnly))
+	TObjectPtr<UObject> ValueTypeObject;
+
+	/** Who can read and write it. Anything but Local is visible to other UAF assets. */
+	UPROPERTY(meta=(PythonReadOnly))
+	EUAFVariableScope Scope = EUAFVariableScope::Local;
+
+	/** The default value, as text. */
+	UPROPERTY(meta=(PythonReadOnly))
+	FString DefaultValue;
+
+	UPROPERTY(meta=(PythonReadOnly))
+	FString Category;
+};
+
+/** One input of a function, see FUAFFunctionInfo. */
+USTRUCT(meta=(PythonType))
+struct FUAFFunctionInputInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta=(PythonReadOnly))
+	FName Name;
+
+	/** The C++ type, such as float or FVector. */
+	UPROPERTY(meta=(PythonReadOnly))
+	FString Type;
+
+	/** The value a call passes until it is given another, as text. */
+	UPROPERTY(meta=(PythonReadOnly))
+	FString DefaultValue;
+};
+
+/** One function an UAF asset declares, see UUAFRigVMAssetLibrary::GetFunctions. */
+USTRUCT(meta=(PythonType))
+struct FUAFFunctionInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta=(PythonReadOnly))
+	FName Name;
+
+	/** The type the function returns, which a binding to it reads. Empty when it returns nothing. */
+	UPROPERTY(meta=(PythonReadOnly))
+	FString ReturnType;
+
+	/** The inputs a call supplies, which a binding to the function starts at their defaults. */
+	UPROPERTY(meta=(PythonReadOnly))
+	TArray<FUAFFunctionInputInfo> Inputs;
+
+	/** Whether other assets can call it. */
+	UPROPERTY(meta=(PythonReadOnly))
+	bool bPublic = false;
+};
+
+/** A variable or function a bindable value can bind to, see UUAFRigVMAssetLibrary::GetBindingSources. */
+USTRUCT(meta=(PythonType))
+struct FUAFBindingSourceInfo
+{
+	GENERATED_BODY()
+
+	/** The asset declaring the source. Call make_variable_binding or make_function_binding on it. */
+	UPROPERTY(meta=(PythonReadOnly))
+	TObjectPtr<UUAFRigVMAsset> Owner;
+
+	UPROPERTY(meta=(PythonReadOnly))
+	FName Name;
+
+	UPROPERTY(meta=(PythonReadOnly))
+	bool bIsFunction = false;
+
+	/** The type the source gives, which the bindable converts to its own. */
+	UPROPERTY(meta=(PythonReadOnly))
+	FString Type;
+};
+
 // Script-callable editor API hoisted onto UUAFRigVMAsset
 UCLASS()
 class UUAFRigVMAssetLibrary : public UBlueprintFunctionLibrary
@@ -170,9 +269,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
 	static UAFUNCOOKEDONLY_API bool RemoveAllEntries(UUAFRigVMAsset* InAsset, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
-	/** Adds a parameter to an UAF asset, with the given scope (Internal by default) */
+	/**
+	 * Adds a parameter to an UAF asset, with the given scope (Internal by default).
+	 * get_variables reports each variable's value_type, container_type and value_type_object, to make another of the same type.
+	 *
+	 * @param InDefaultValue	The default value as text, as get_variables gives it. Empty for the type's default.
+	 * @param InCategory		The category the variable is listed under, as get_variables gives it. Empty for none.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API UAnimNextVariableEntry* AddVariable(UUAFRigVMAsset* InAsset, FName InName, EPropertyBagPropertyType InValueType, EPropertyBagContainerType InContainerType = EPropertyBagContainerType::None, const UObject* InValueTypeObject = nullptr, const FString& InDefaultValue = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true, EUAFVariableScope InScope = EUAFVariableScope::Internal);
+	static UAFUNCOOKEDONLY_API UAnimNextVariableEntry* AddVariable(UUAFRigVMAsset* InAsset, FName InName, EPropertyBagPropertyType InValueType, EPropertyBagContainerType InContainerType = EPropertyBagContainerType::None, const UObject* InValueTypeObject = nullptr, const FString& InDefaultValue = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true, EUAFVariableScope InScope = EUAFVariableScope::Internal, const FString& InCategory = TEXT(""));
 
 	/** Adds an event graph to an UAF asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
@@ -205,6 +310,70 @@ public:
 	/** Renames a variable in an UAF asset, updating all references across the project */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
 	static UAFUNCOOKEDONLY_API bool RenameVariable(UUAFRigVMAsset* InAsset, FName InVariableName, FName InNewName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+
+	/**
+	 * Creates an UAF asset with its factory, as the content browser's New Asset menu does:
+	 * unreal.UAFRigVMAssetLibrary.create_asset(unreal.UAFSystemFactory.static_class(), 'MySystem', '/Game/Anim')
+	 *
+	 * @param InFactoryClass	The factory that makes the asset, such as UAFSystemFactory or UAFAnimTreeAssetFactory.
+	 * @param InPackagePath		The folder to create a saved asset in, such as /Game/Anim. Empty for a transient asset that is
+	 *							never saved, which gets a unique name made from InName if InName is taken.
+	 */
+	UFUNCTION(meta=(PythonCallable), Category = "UAF|Assets")
+	static UAFUNCOOKEDONLY_API UUAFRigVMAsset* CreateAsset(TSubclassOf<UFactory> InFactoryClass, FName InName, const FString& InPackagePath = TEXT(""));
+
+	/**
+	 * A bindable value that reads one of this asset's variables at runtime, to assign to a bindable property such as an
+	 * anim node's: blend.set_editor_property('alpha', asset.make_variable_binding('Speed').get_value()).
+	 *
+	 * @param InVariableOwner		The asset declaring the variable, such as an anim tree or shared variables asset.
+	 * @param InSubPropertyPath		For a struct variable, the member to read: "Location.X". Empty to read the whole variable.
+	 * @param InBindableType		The bindable type to make, which must match the property it is assigned to, such as
+	 *								unreal.BindableFloat.static_struct(). None for the one that holds the variable's type.
+	 */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod), Category = "UAF|Bindings")
+	static UAFUNCOOKEDONLY_API TInstancedStruct<FBindableValueBase> MakeVariableBinding(UUAFRigVMAsset* InVariableOwner, FName InVariableName, const FString& InSubPropertyPath = TEXT(""), UScriptStruct* InBindableType = nullptr);
+
+	/**
+	 * A bindable value that reads one of this asset's functions' return value at runtime, to assign to a bindable
+	 * property as make_variable_binding's is. The function's inputs start at their defaults.
+	 *
+	 * @param InFunctionOwner		The asset declaring the function.
+	 * @param InBindableType		The bindable type to make. None for the one that holds the function's return type.
+	 */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod), Category = "UAF|Bindings")
+	static UAFUNCOOKEDONLY_API TInstancedStruct<FBindableValueBase> MakeFunctionBinding(UUAFRigVMAsset* InFunctionOwner, FName InFunctionName, UScriptStruct* InBindableType = nullptr);
+
+	/**
+	 * What a bindable value is bound to. False when it is not bound, which Python sees as None.
+	 *
+	 * @param InBindable			A bindable value, such as node_data.get_editor_property('alpha').
+	 * @param OutSourceName			The variable or function bound to.
+	 * @param OutSubPropertyPath	The member of a struct variable bound to, or empty.
+	 * @param bOutIsFunction		Whether OutSourceName is a function rather than a variable.
+	 * @param OutSourceOwner		The asset declaring the variable or function. Null when a struct declares it.
+	 */
+	UFUNCTION(meta=(PythonCallable), Category = "UAF|Bindings")
+	static UAFUNCOOKEDONLY_API bool GetBindingSource(const TInstancedStruct<FBindableValueBase>& InBindable, FName& OutSourceName, FString& OutSubPropertyPath, bool& bOutIsFunction, UUAFRigVMAsset*& OutSourceOwner);
+
+	/** The variables an UAF asset declares, with their types. Shared variables it uses are not among them; see GetBindingSources. */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod), Category = "UAF|Entries")
+	static UAFUNCOOKEDONLY_API TArray<FUAFVariableInfo> GetVariables(UUAFRigVMAsset* InAsset);
+
+	/** The functions an UAF asset declares, with their return types and inputs. */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod), Category = "UAF|Entries")
+	static UAFUNCOOKEDONLY_API TArray<FUAFFunctionInfo> GetFunctions(UUAFRigVMAsset* InAsset);
+
+	/**
+	 * Every variable and function a bindable value in this asset can bind to: the asset's own, and those of the shared
+	 * variables assets it uses. Only sources whose type the bindable can hold are listed, as the editor's binding picker
+	 * lists them. Sources in other assets that are not public yet are listed too; assigning the binding to an anim tree
+	 * node makes them public.
+	 *
+	 * @param InBindable	The bindable value to bind, such as node_data.get_editor_property('alpha').
+	 */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod), Category = "UAF|Bindings")
+	static UAFUNCOOKEDONLY_API TArray<FUAFBindingSourceInfo> GetBindingSources(UUAFRigVMAsset* InAsset, const TInstancedStruct<FBindableValueBase>& InBindable);
 };
 
 /* Base class for all AnimNext editor data objects that use RigVM */
@@ -234,6 +403,9 @@ public:
 
 	// Find an entry by name
 	UE_API UUAFRigVMAssetEntry* FindEntry(FName InName) const;
+
+	/** The UAF assets whose shared variables this asset uses. A shared variables struct is not an asset, and is not among them. */
+	TArray<UUAFRigVMAsset*> GetSharedVariablesAssets() const;
 
 	/** Adds a category for variables/functions to this asset */
 	UE_API bool AddCategory(const FString& CategoryName, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
