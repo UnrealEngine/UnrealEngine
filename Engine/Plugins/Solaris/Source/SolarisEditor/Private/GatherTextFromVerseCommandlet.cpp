@@ -234,7 +234,7 @@ int32 UGatherTextFromVerseCommandlet::Main(const FString& Params)
 		SourceContext.Key = MoveTemp(FilteredLocalizationInfo.Path);
 		SourceContext.SourceLocation = MoveTemp(FilteredLocalizationInfo.Where);
 		FPaths::MakePathRelativeTo(SourceContext.SourceLocation, *GatheredSourceBasePath);
-		GatherManifestHelper->AddSourceText(FLocKey(), FLocItem(MoveTemp(FilteredLocalizationInfo.Default)), SourceContext, &SourceContext.SourceLocation);
+		AddGatheredSourceText(FLocKey(), FLocItem(MoveTemp(FilteredLocalizationInfo.Default)), SourceContext, &SourceContext.SourceLocation);
 	}
 
 	return 0;
