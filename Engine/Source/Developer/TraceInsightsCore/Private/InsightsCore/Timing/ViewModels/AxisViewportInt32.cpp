@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Insights/ViewModels/AxisViewportDouble.h"
+#include "InsightsCore/Timing/ViewModels/AxisViewportInt32.h"
 
 #include "Widgets/Layout/SScrollBar.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FAxisViewportDouble::SetSize(const float InSize)
+bool FAxisViewportInt32::SetSize(const float InSize)
 {
 	if (!FMath::IsNearlyEqual(Size, InSize, SLATE_UNITS_TOLERANCE))
 	{
@@ -19,9 +19,9 @@ bool FAxisViewportDouble::SetSize(const float InSize)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FAxisViewportDouble::SetScale(const double NewScale)
+bool FAxisViewportInt32::SetScale(const float InNewScale)
 {
-	const double LocalNewScale = FMath::Clamp(NewScale, MinScale, MaxScale);
+	const float LocalNewScale = FMath::Clamp(InNewScale, MinScale, MaxScale);
 	if (LocalNewScale != Scale)
 	{
 		Scale = LocalNewScale;
@@ -33,15 +33,15 @@ bool FAxisViewportDouble::SetScale(const double NewScale)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FAxisViewportDouble::ZoomWithFixedOffset(const double NewScale, const float Offset)
+bool FAxisViewportInt32::ZoomWithFixedOffset(const float NewScale, const float Offset)
 {
-	const double LocalNewScale = FMath::Clamp(NewScale, MinScale, MaxScale);
+	const float LocalNewScale = FMath::Clamp(NewScale, MinScale, MaxScale);
 	if (LocalNewScale != Scale)
 	{
 		// Value at Offset should remain the same. So we resolve equation:
 		//   (Position + Offset) / Scale == (NewPosition + Offset) / NewScale
 		//   ==> NewPosition = (Position + Offset) / Scale * NewScale - Offset
-		Position = (Position + Offset) * static_cast<float>(LocalNewScale / Scale) - Offset;
+		Position = (Position + Offset) * (LocalNewScale / Scale) - Offset;
 		Scale = LocalNewScale;
 
 		OnPositionChanged();
@@ -53,19 +53,45 @@ bool FAxisViewportDouble::ZoomWithFixedOffset(const double NewScale, const float
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FAxisViewportDouble::RelativeZoomWithFixedOffset(const float Delta, const float Offset)
+bool FAxisViewportInt32::RelativeZoomWithFixedOffset(const float Delta, const float Offset)
 {
-	constexpr double ZoomStep = 0.25; // as percent
+	constexpr float ZoomStep = 0.25f; // as percent
 
-	double NewScale;
+	float NewScale;
 
 	if (Delta > 0)
 	{
-		NewScale = Scale * FMath::Pow(1.0 + ZoomStep, static_cast<double>(Delta));
+		NewScale = Scale * FMath::Pow(1.0f + ZoomStep, Delta);
 	}
 	else
 	{
-		NewScale = Scale * FMath::Pow(1.0 / (1.0 + ZoomStep), static_cast<double>(-Delta));
+		NewScale = Scale * FMath::Pow(1.0f / (1.0f + ZoomStep), -Delta);
+	}
+
+	// Snap to integer value of either: "number of samples per pixel" or "number of pixels per sample".
+	if (NewScale < 1.0f)
+	{
+		// N sample/px; 1 px/sample
+		if (Delta > 0)
+		{
+			NewScale = 1.0f / FMath::FloorToFloat(1.0f / NewScale);
+		}
+		else
+		{
+			NewScale = 1.0f / FMath::CeilToFloat(1.0f / NewScale);
+		}
+	}
+	else
+	{
+		// 1 sample/px; N px/sample
+		if (Delta > 0)
+		{
+			NewScale = FMath::CeilToFloat(NewScale);
+		}
+		else
+		{
+			NewScale = FMath::FloorToFloat(NewScale);
+		}
 	}
 
 	return ZoomWithFixedOffset(NewScale, Offset);
@@ -73,7 +99,7 @@ bool FAxisViewportDouble::RelativeZoomWithFixedOffset(const float Delta, const f
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FAxisViewportDouble::UpdatePosWithinLimits()
+bool FAxisViewportInt32::UpdatePosWithinLimits()
 {
 	float MinPos, MaxPos;
 	GetScrollLimits(MinPos, MaxPos);
@@ -82,7 +108,7 @@ bool FAxisViewportDouble::UpdatePosWithinLimits()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FAxisViewportDouble::GetScrollLimits(float& OutMinPos, float& OutMaxPos)
+void FAxisViewportInt32::GetScrollLimits(float& OutMinPos, float& OutMaxPos)
 {
 	if (MaxPosition - MinPosition < Size)
 	{
@@ -99,7 +125,7 @@ void FAxisViewportDouble::GetScrollLimits(float& OutMinPos, float& OutMaxPos)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FAxisViewportDouble::EnforceScrollLimits(const float InMinPos, const float InMaxPos, const float InterpolationFactor)
+bool FAxisViewportInt32::EnforceScrollLimits(const float InMinPos, const float InMaxPos, const float InterpolationFactor)
 {
 	float Pos = Position;
 
@@ -127,12 +153,17 @@ bool FAxisViewportDouble::EnforceScrollLimits(const float InMinPos, const float 
 		}
 	}
 
-	return ScrollAtPos(Pos);
+	if (Position != Pos)
+	{
+		return ScrollAtValue(GetValueAtPos(Pos)); // snap to sample
+	}
+
+	return false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FAxisViewportDouble::OnUserScrolled(TSharedPtr<SScrollBar> ScrollBar, float ScrollOffset)
+void FAxisViewportInt32::OnUserScrolled(TSharedPtr<SScrollBar> ScrollBar, float ScrollOffset)
 {
 	const float SX = 1.0f / (MaxPosition - MinPosition);
 	const float ThumbSizeFraction = FMath::Clamp<float>(Size * SX, 0.0f, 1.0f);
@@ -146,7 +177,7 @@ void FAxisViewportDouble::OnUserScrolled(TSharedPtr<SScrollBar> ScrollBar, float
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FAxisViewportDouble::UpdateScrollBar(TSharedPtr<SScrollBar> ScrollBar) const
+void FAxisViewportInt32::UpdateScrollBar(TSharedPtr<SScrollBar> ScrollBar) const
 {
 	const float SX = 1.0f / (MaxPosition - MinPosition);
 	const float ThumbSizeFraction = FMath::Clamp<float>(Size * SX, 0.0f, 1.0f);

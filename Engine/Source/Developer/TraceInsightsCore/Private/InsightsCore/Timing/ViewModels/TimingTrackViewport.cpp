@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Insights/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
 
 #include "Widgets/Layout/SScrollBar.h"
 
