@@ -1036,7 +1036,7 @@ MeshPartition::FBuildTaskHandle FBuildTask::CreateHandle()
 
 MeshPartition::FBuildPerfStats FBuildTask::GetBuildPerfStats() const
 {
-	return TaskGraph->GetBuildPerfStats();
+	return TaskGraph.IsValid() ? TaskGraph->GetBuildPerfStats() : MeshPartition::FBuildPerfStats{};
 };
 
 TSharedPtr<const MeshPartition::FMeshData> FBuildTask::GetMesh() const
@@ -1132,7 +1132,7 @@ void FMeshBuilder::EnforceMemoryBudget()
 	}
 	else
 	{
-		while (TotalMemoryInBytes > TargetCacheMemoryUsage)
+		while ((TotalMemoryInBytes > TargetCacheMemoryUsage) && (Cache.Num() > 0))
 		{
 			TSharedPtr<MeshPartition::FBuildTask> RemovedEntry = Cache.RemoveLeastRecent();
 			TotalMemoryInBytes -= RemovedEntry->GetByteCount();
@@ -1156,7 +1156,10 @@ void FMeshBuilder::Cancel(const TSharedPtr<MeshPartition::FBuildTask>& InBuildTa
 		UE::TUniqueLock Lock(CacheMutex);
 		Cache.Remove(InBuildTask->Key);
 		InBuildTask->bIsCancelled = true;
-		InBuildTask->TaskGraph->Cancel();
+		if (InBuildTask->TaskGraph.IsValid())
+		{
+			InBuildTask->TaskGraph->Cancel();
+		}
 	}
 }
 
@@ -1202,7 +1205,7 @@ bool FMeshBuilder::QueryCache(const MeshPartition::FBuilderSettings& InSettings,
 			Result->BuildTask = Tasks::Launch(TEXT("ProcessModifiers_SetSpatial"),
 				[WeakResult = Result.ToWeakPtr(), ExistingTask]()
 				{
-					if (TSharedPtr<MeshPartition::FBuildTask> Result = WeakResult.Pin())
+					if (TSharedPtr<MeshPartition::FBuildTask> Result = WeakResult.Pin(); Result.IsValid() && !Result->bIsCancelled)
 					{
 						Result->Mesh = ExistingTask->Mesh;
 						Result->MeshByteCount = ExistingTask->MeshByteCount;
@@ -1513,6 +1516,7 @@ MeshPartition::FBuildTaskHandle FMeshBuilder::Build_Internal(const MeshPartition
 						TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::Build::GenerateTexcoords);
 						MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout(
 							*Result->Mesh, TexGenOptions, Result->GetTransform(), &Result->MaterialCacheField);
+						Result->MeshByteCount = Result->Mesh->GetByteCount();
 						Result->MaterialCacheFieldByteCount = GetMaterialCacheFieldByteCount(Result->MaterialCacheField.Get());
 					}
 				},

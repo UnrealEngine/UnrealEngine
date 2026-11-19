@@ -111,6 +111,8 @@ public:
 	FMeshView(FMeshData* InMesh, FBox InBounds, EMeshViewComponents InReadComponents, EMeshViewComponents InWriteComponents, const TArray<FName>& InUsedChannels);
 	FMeshView(const FMeshView&) = default;
 	FMeshView& operator=(const FMeshView&) = default;
+	FMeshView(FMeshView&&) = default;
+	FMeshView& operator=(FMeshView&&) = default;
 	
 	bool Compare(const FMeshView& InOther);
 

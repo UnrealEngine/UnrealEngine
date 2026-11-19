@@ -545,14 +545,11 @@ void FModifierTaskGraph::OnTaskCompleted(int TaskIndex)
 
 	Task.State = ETaskState::Completed;
 
-	if (bUsingCache)
+	// If the task wasn't already using cached outputs, write the outputs back to the cache
+	if (bUsingCache && !Task.bUsingCachedView)
 	{
-		// If the task wasn't already using cached outputs, write the outputs back to the cache
-		if (!Task.bUsingCachedView)
-		{
-			MeshPartition::FModifierGraphCache::FModifierCacheData& ModifierCacheData = ActiveGroupCacheData.ModifierCacheData.FindChecked(Group.GetModifierDesc(Task.InstanceIndex).ModifierPath);
-			ModifierCacheData.MeshViews[Group.GetInstanceInfo(Task.InstanceIndex).InstanceID] = MoveTemp(Task.MeshView);
-		}
+		MeshPartition::FModifierGraphCache::FModifierCacheData& ModifierCacheData = ActiveGroupCacheData.ModifierCacheData.FindChecked(Group.GetModifierDesc(Task.InstanceIndex).ModifierPath);
+		ModifierCacheData.MeshViews[Group.GetInstanceInfo(Task.InstanceIndex).InstanceID] = MoveTemp(Task.MeshView);
 	}
 	else
 	{
