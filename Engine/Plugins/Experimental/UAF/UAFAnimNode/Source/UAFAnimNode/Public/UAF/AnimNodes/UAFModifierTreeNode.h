@@ -30,10 +30,8 @@ namespace UE::UAF
 	 * The overlay settings fade the tree output in and out over that input.
 	 *
 	 * This node cannot play a tree that is not a modifier tree, and then passes its input through.
-	 *
-	 * Hidden from the editor.
 	 */
-	USTRUCT(DisplayName = "Modifier Tree", meta = (Hidden))
+	USTRUCT(DisplayName = "Modifier Tree")
 	struct FUAFModifierTreeNodeDesc : public FUAFOverlayModifierAnimNodeDesc
 #if CPP
 		, public IUAFAnimNodeDescHasAsset

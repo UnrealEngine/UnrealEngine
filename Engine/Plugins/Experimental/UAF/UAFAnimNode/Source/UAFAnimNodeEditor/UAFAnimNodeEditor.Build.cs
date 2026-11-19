@@ -18,6 +18,7 @@ namespace UnrealBuildTool.Rules
 				{
 					"AdvancedPreviewScene",
 					"ApplicationCore",
+					"AssetRegistry",
 					"ContentBrowser",
 					"CoreUObject",
 					"Engine",

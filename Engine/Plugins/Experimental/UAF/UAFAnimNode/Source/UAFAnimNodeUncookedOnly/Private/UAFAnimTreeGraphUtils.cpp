@@ -7,6 +7,7 @@
 #include "AnimNode/UAFAnimTreeEdGraphOutputNode.h"
 #include "AnimNode/UAFAnimTreeGraphTypes.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "EdGraph/EdGraph.h"
@@ -20,6 +21,8 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescValidationSink.h"
+#include "UAF/AnimNodes/UAFModifierInputNode.h"
+#include "UAF/AnimNodes/UAFModifierTreeNode.h"
 #include "UObject/UnrealType.h"
 
 #define LOCTEXT_NAMESPACE "UAFAnimTreeGraphUtils"
@@ -328,6 +331,93 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 			Context.Memo.Add(&Node, Result);
 			return Result;
 		}
+
+		// Sets the input kind of the asset from the Modifier Input nodes that the compile reached.
+		// The kind follows EUAFAnimTreeInputKind, and IsModifierChain decides the Modifier kind.
+		// A cooked build trusts the kind, so the compile sets Modifier only for a modifier chain.
+		// A Modifier Input node that the compile did not reach reads nothing and gets a warning.
+		// An anim tree can have only one Modifier Input node, so each Modifier Input node after the first gets an error.
+		// The only Modifier Input node gets an error when it is not at the end of the modifier chain.
+		static void ClassifyInputKind(UUAFAnimTreeEdGraph& Graph, UUAFAnimTree& Asset, const TInstancedStruct<FUAFAnimNodeDesc>& RootDesc, const FCompileContext& Context)
+		{
+			TArray<UUAFAnimTreeEdGraphNode*, TInlineAllocator<1>> CompiledInputNodes;
+
+			for (UEdGraphNode* GraphNode : Graph.Nodes)
+			{
+				UUAFAnimTreeEdGraphNode* Node = Cast<UUAFAnimTreeEdGraphNode>(GraphNode);
+				const UScriptStruct* DescStruct = Node != nullptr ? Node->NodeData.GetScriptStruct() : nullptr;
+				if (DescStruct == nullptr || !DescStruct->IsChildOf(FUAFModifierInputNodeDesc::StaticStruct()))
+				{
+					continue;
+				}
+
+				// A node is missing from Memo when nothing connects it to the output.
+				// The compile also drops some connected nodes, for example an input after the first of a disabled node.
+				// Other examples are a branch under a node with no type, and a pose that feeds more than one input.
+				if (!Context.Memo.Contains(Node))
+				{
+					ReportNodeIssue(*Context.Log, Node, EMessageSeverity::Warning,
+						LOCTEXT("ModifierInputNotCompiled", "@@ is not part of the compiled tree, so the tree does not read the input pose of its host.").ToString());
+					continue;
+				}
+
+				// A disabled leaf produces no pose.
+				// The compile already warned about it.
+				if (!Node->IsNodeEnabled())
+				{
+					continue;
+				}
+
+				if (!CompiledInputNodes.IsEmpty())
+				{
+					ReportNodeIssue(*Context.Log, Node, EMessageSeverity::Error,
+						LOCTEXT("ModifierInputDuplicate", "@@ is a second Modifier Input node. An anim tree can have only one Modifier Input node.").ToString());
+				}
+
+				CompiledInputNodes.Add(Node);
+			}
+
+			if (CompiledInputNodes.IsEmpty())
+			{
+				Asset.InputKind = EUAFAnimTreeInputKind::Standalone;
+			}
+			else if (CompiledInputNodes.Num() == 1 && IsModifierChain(RootDesc))
+			{
+				Asset.InputKind = EUAFAnimTreeInputKind::Modifier;
+			}
+			else
+			{
+				// A second Modifier Input node already has its error.
+				if (CompiledInputNodes.Num() == 1)
+				{
+					ReportNodeIssue(*Context.Log, CompiledInputNodes[0], EMessageSeverity::Error,
+						LOCTEXT("ModifierInputNotOnChain", "@@ is not at the end of a chain of modifiers that starts at the output, so no node can play this anim tree.").ToString());
+				}
+
+				Asset.InputKind = EUAFAnimTreeInputKind::Invalid;
+			}
+		}
+	}
+
+	// An undo can restore the kind of the asset, because the compile that changed the kind ran in the transaction of the edit.
+	// The asset registry tag then keeps the kind of the undone compile.
+	bool IsRegistryInputKindStale(const UUAFAnimTree& Asset)
+	{
+		// Only the game thread updates the tag, and a transient object has no registry entry.
+		if (!IsInGameThread() || !Asset.IsAsset())
+		{
+			return false;
+		}
+
+		const IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+		FAssetData AssetData;
+		if (AssetRegistry == nullptr
+			|| AssetRegistry->TryGetAssetByObjectPath(FSoftObjectPath(&Asset), AssetData) != UE::AssetRegistry::EExists::Exists)
+		{
+			return false;
+		}
+
+		return UUAFAnimTree::GetInputKind(AssetData) != Asset.InputKind;
 	}
 
 	FGraphBuildResult BuildNodesFromDesc(UUAFAnimTreeEdGraph& Graph, const TInstancedStruct<FUAFAnimNodeDesc>& Desc)
@@ -390,6 +480,7 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 	}
 
 	FUAFAnimTreeGraphEditorHooks::FOnCompilerMessagesChanged FUAFAnimTreeGraphEditorHooks::OnCompilerMessagesChanged;
+	FUAFAnimTreeGraphEditorHooks::FOnInputKindChanged FUAFAnimTreeGraphEditorHooks::OnInputKindChanged;
 	FUAFAnimTreeGraphEditorHooks::FLayoutGraph FUAFAnimTreeGraphEditorHooks::LayoutGraph;
 	FUAFAnimTreeGraphEditorHooks::FLayoutSubtreeInPlace FUAFAnimTreeGraphEditorHooks::LayoutSubtreeInPlace;
 	FUAFAnimTreeGraphEditorHooks::FGetSelectionBounds FUAFAnimTreeGraphEditorHooks::GetSelectionBounds;
@@ -512,7 +603,7 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 		}
 	}
 
-	bool CompileGraphToNodeDesc(UUAFAnimTreeEdGraph& Graph, UUAFAnimTree& Asset, FCompilerResultsLog& Log)
+	bool CompileGraphToNodeDesc(UUAFAnimTreeEdGraph& Graph, UUAFAnimTree& Asset, FCompilerResultsLog& Log, ECompileReason Reason)
 	{
 		// we may want to use UncookedOnly::FCompilationScope in future for logging output etc.
 		
@@ -557,10 +648,20 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 		// the PostSerialize refresh on load unchanged.
 		Asset.NodeDesc = FUAFAnimNodeDescEx::Make(RootDesc, {});
 
+		// The kind holds even when other errors occur, because the nodes that play the tree check the kind again at runtime.
+		const EUAFAnimTreeInputKind PreviousInputKind = Asset.InputKind;
+		Private::ClassifyInputKind(Graph, Asset, RootDesc, Context);
+
 		Graph.bModifiedSinceCompile = false;
 
 		// Messages were just replaced wholesale; the editor module refreshes the badges on any open panel through this.
 		FUAFAnimTreeGraphEditorHooks::OnCompilerMessagesChanged.ExecuteIfBound(Graph);
+
+		// The listeners update the editor and the asset registry, which only the game thread may touch.
+		if (IsInGameThread() && (Asset.InputKind != PreviousInputKind || IsRegistryInputKindStale(Asset)))
+		{
+			FUAFAnimTreeGraphEditorHooks::OnInputKindChanged.Broadcast(Asset, Reason);
+		}
 
 		return Log.NumErrors == ErrorsBefore;
 	}

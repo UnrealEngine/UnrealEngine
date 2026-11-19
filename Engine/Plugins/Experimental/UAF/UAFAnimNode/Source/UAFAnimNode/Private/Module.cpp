@@ -93,13 +93,24 @@ public:
 				});
 
 		// A system asset, not a graph one: an anim tree has no graph form, so a graph request must come back empty
+		// The tree plays in an Anim Tree node, and an Anim Tree node gives the tree no input pose.
+		// So only a standalone tree can play here.
 		UAFAnimTreeAssetPath = FAssetDataFactory::RegisterAsset<FUAFSystemFactoryAsset_AnimNode, UUAFAnimTree>(
-			[](const UUAFAnimTree* AnimTree)
+			TFunction<TInstancedStruct<FUAFSystemFactoryAsset_AnimNode>(const UUAFAnimTree*)>([](const UUAFAnimTree* AnimTree)
 				{
+					if (GetAnimTreePlayer(AnimTree->InputKind) != EUAFAnimTreePlayer::AnimTreeNode)
+					{
+						return TInstancedStruct<FUAFSystemFactoryAsset_AnimNode>();
+					}
+
 					TInstancedStruct<FUAFAnimNodeDesc> AnimTreeDesc;
 					AnimTreeDesc.InitializeAs<FUAFAnimTreeNodeDesc>().AnimTree = const_cast<UUAFAnimTree*>(AnimTree);
 
-					return FUAFSystemFactoryAsset_AnimNode(FUAFAnimNodeDescEx::Make(AnimTreeDesc, {}));
+					return TInstancedStruct<FUAFSystemFactoryAsset_AnimNode>::Make(FUAFAnimNodeDescEx::Make(AnimTreeDesc, {}));
+				}),
+			[](const FAssetData& AssetData)
+				{
+					return GetAnimTreePlayer(UUAFAnimTree::GetInputKind(AssetData)) == EUAFAnimTreePlayer::AnimTreeNode;
 				});
 
 		// Register a built-on-the-fly system that runs a single anim node and writes its pose to the system output

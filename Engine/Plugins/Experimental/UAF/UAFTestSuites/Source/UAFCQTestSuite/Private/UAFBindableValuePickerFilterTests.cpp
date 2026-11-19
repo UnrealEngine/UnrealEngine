@@ -11,6 +11,9 @@
 #include "BindableValue/UAFBindableValueCustomization.h"
 #include "Param/ParamType.h"
 #include "StructUtils/PropertyBag.h"
+#include "UAF/AnimNodeCore/UAFAnimTree.h"
+#include "UAF/AnimNodes/UAFModifierTreeNode.h"
+#include "UAFAnimTreeTestHelpers.h"
 #include "IDetailTreeNode.h"
 #include "IPropertyRowGenerator.h"
 #include "Modules/ModuleManager.h"
@@ -18,6 +21,7 @@
 #include "PropertyHandle.h"
 #include "UAFBindableArrayTypeTests.h"
 #include "UObject/Package.h"
+#include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
 
 // Invariants exercised:
@@ -140,6 +144,52 @@ TEST_CLASS(FBindableValuePickerFilterTests, "Animation.UAF.Editor.BindableValueP
 
 		// Without the tag the picker keeps its own behavior
 		ASSERT_THAT(IsFalse(static_cast<bool>(FBindableValueCustomization::MakeRequiredAssetDataTagsFilter(*UntaggedHandle))));
+	}
+
+	TEST_METHOD(RequiredAssetDataTags_ModifierTreeNodeOffersOnlyModifierTrees)
+	{
+		using UE::UAF::Editor::FBindableValueCustomization;
+		using UE::UAF::EUAFAnimTreeInputKind;
+		using UE::UAF::FUAFModifierTreeNodeDesc;
+		using UE::UAF::UUAFAnimTree;
+
+		// The object picker reads the meta data of ConstantValue.
+		// So the customization must apply the tag filter of the bindable property itself.
+		const FProperty* AnimTreeProperty = FUAFModifierTreeNodeDesc::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFModifierTreeNodeDesc, AnimTree));
+		ASSERT_THAT(IsNotNull(AnimTreeProperty));
+
+		const TArray<TPair<FName, FString>> RequiredTags = FBindableValueCustomization::ParseRequiredAssetDataTags(
+			AnimTreeProperty->GetMetaData(FBindableValueCustomization::RequiredAssetDataTagsMetaKey));
+		ASSERT_THAT(AreEqual(1, RequiredTags.Num()));
+
+		const EUAFAnimTreeInputKind Kinds[] = { EUAFAnimTreeInputKind::Standalone, EUAFAnimTreeInputKind::Modifier, EUAFAnimTreeInputKind::Invalid };
+		for (const EUAFAnimTreeInputKind Kind : Kinds)
+		{
+			UUAFAnimTree* Tree = UE::UAF::Tests::MakeAnimTreeOfKind(Kind);
+
+			const bool bIsOffered = FBindableValueCustomization::HasRequiredAssetDataTags(FAssetData(Tree), RequiredTags);
+			ASSERT_THAT(AreEqual(Kind == EUAFAnimTreeInputKind::Modifier, bIsOffered));
+		}
+	}
+
+	TEST_METHOD(RequiredAssetDataTags_ModifierTreeNodeHandleFiltersStandaloneTrees)
+	{
+		using UE::UAF::Editor::FBindableValueCustomization;
+		using UE::UAF::EUAFAnimTreeInputKind;
+		using UE::UAF::FUAFModifierTreeNodeDesc;
+
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		const TSharedRef<IPropertyRowGenerator> RowGenerator = PropertyEditorModule.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+		RowGenerator->SetStructure(MakeShared<FStructOnScope>(FUAFModifierTreeNodeDesc::StaticStruct()));
+
+		const TSharedPtr<IPropertyHandle> AnimTreeHandle = FindPropertyHandle(RowGenerator->GetRootTreeNodes(), GET_MEMBER_NAME_CHECKED(FUAFModifierTreeNodeDesc, AnimTree));
+		ASSERT_THAT(IsNotNull(AnimTreeHandle.Get()));
+
+		const TFunction<bool(const FAssetData&)> Filter = FBindableValueCustomization::MakeRequiredAssetDataTagsFilter(*AnimTreeHandle);
+		ASSERT_THAT(IsTrue(static_cast<bool>(Filter)));
+		ASSERT_THAT(IsFalse(Filter(FAssetData(UE::UAF::Tests::MakeAnimTreeOfKind(EUAFAnimTreeInputKind::Modifier)))));
+		ASSERT_THAT(IsTrue(Filter(FAssetData(UE::UAF::Tests::MakeAnimTreeOfKind(EUAFAnimTreeInputKind::Standalone)))));
+		ASSERT_THAT(IsTrue(Filter(FAssetData(UE::UAF::Tests::MakeAnimTreeOfKind(EUAFAnimTreeInputKind::Invalid)))));
 	}
 
 	// -------------------------------------------------------------------------

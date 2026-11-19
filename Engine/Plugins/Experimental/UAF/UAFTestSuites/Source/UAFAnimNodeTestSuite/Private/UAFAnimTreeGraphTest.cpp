@@ -32,6 +32,7 @@
 #include "UAF/AnimNodes/UAFApplyAdditiveNode.h"
 #include "UAF/AnimNodes/UAFAssetPlayerNode.h"
 #include "UAF/AnimNodes/UAFCallFunctionNode.h"
+#include "UAF/AnimNodes/UAFModifierInputNode.h"
 #include "UAF/AnimNodes/UAFScalePlayRateNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UAF/AnimNodes/UAFTwoWayBlendNode.h"
@@ -51,26 +52,6 @@ namespace UE::UAF::AnimNode::Tests
 	using AnimNodeEditor::AnimTreeGraph::CanPasteText;
 	using AnimNodeEditor::AnimTreeGraph::ExportNodesToText;
 	using AnimNodeEditor::AnimTreeGraph::PasteText;
-
-	/** An anim tree plus an empty graph, both transient. */
-	struct FTestAnimTree
-	{
-		UUAFAnimTree* Asset = nullptr;
-		UUAFAnimTreeEdGraph* Graph = nullptr;
-
-		FTestAnimTree()
-		{
-			Asset = NewObject<UUAFAnimTree>(GetTransientPackage(), NAME_None, RF_Transient);
-			Graph = NewObject<UUAFAnimTreeEdGraph>(Asset, TEXT("TestGraph"), RF_Transient);
-			Graph->Schema = UUAFAnimTreeEdGraphSchema::StaticClass();
-			Graph->GetSchema()->CreateDefaultNodesForGraph(*Graph);
-		}
-	};
-
-	static void Link(UUAFAnimTreeEdGraphNode& Child, UEdGraphPin* ParentInputPin)
-	{
-		ParentInputPin->MakeLinkTo(Child.GetOutputPin());
-	}
 
 	static TInstancedStruct<FUAFModifierAnimNodeDesc> MakeScalePlayRate(float Multiplier)
 	{
@@ -226,6 +207,14 @@ namespace UE::UAF::AnimNode::Tests
 
 		for (const UScriptStruct* Struct : Instantiable)
 		{
+			// The Modifier Input node is Hidden, which keeps it out of every other desc picker.
+			// The graph places it through an allowlist.
+			// Only a tree in a Modifier Tree node can read a host input.
+			if (Struct == FUAFModifierInputNodeDesc::StaticStruct())
+			{
+				continue;
+			}
+
 			if (!TestFalse(FString::Printf(TEXT("%s is not marked Hidden"), *Struct->GetName()), Struct->HasMetaData(TEXT("Hidden"))))
 			{
 				break;
@@ -266,7 +255,7 @@ namespace UE::UAF::AnimNode::Tests
 
 		FCompilerResultsLog Log;
 		Log.SetSilentMode(true);
-		const bool bCompiled = CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log);
+		const bool bCompiled = CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile);
 
 		TestTrue(TEXT("A migrated graph compiles without errors"), bCompiled);
 		TestEqual(TEXT("A migrated graph compiles without warnings"), Log.NumWarnings, 0);
@@ -306,7 +295,7 @@ namespace UE::UAF::AnimNode::Tests
 			FCompilerResultsLog Log;
 			Log.SetSilentMode(true);
 
-			TestTrue(TEXT("A silent descriptor compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestTrue(TEXT("A silent descriptor compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
 			TestEqual(TEXT("A silent descriptor reports nothing"), Log.NumErrors + Log.NumWarnings, 0);
 			TestEqual(TEXT("The compiler validates the node exactly once"), FUAFValidationTestNodeDesc::NumValidateCalls, 1);
 		}
@@ -320,7 +309,7 @@ namespace UE::UAF::AnimNode::Tests
 			FCompilerResultsLog Log;
 			Log.SetSilentMode(true);
 
-			TestFalse(TEXT("A descriptor error fails the compile"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestFalse(TEXT("A descriptor error fails the compile"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
 			TestEqual(TEXT("The error reaches the log"), Log.NumErrors, 1);
 			TestEqual(TEXT("The error badges the node that reported it"), Node->GetCompilerMessages().Num(), 1);
 		}
@@ -342,7 +331,7 @@ namespace UE::UAF::AnimNode::Tests
 			FCompilerResultsLog Log;
 			Log.SetSilentMode(true);
 
-			TestFalse(TEXT("Two descriptor errors fail the compile"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestFalse(TEXT("Two descriptor errors fail the compile"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
 			TestEqual(TEXT("One compile reports the error of each node"), Log.NumErrors, 2);
 			TestEqual(TEXT("The first node is badged"), First->GetCompilerMessages().Num(), 1);
 			TestEqual(TEXT("The second node is badged"), Second->GetCompilerMessages().Num(), 1);
@@ -356,7 +345,7 @@ namespace UE::UAF::AnimNode::Tests
 			FCompilerResultsLog Log;
 			Log.SetSilentMode(true);
 
-			TestTrue(TEXT("A descriptor warning still compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestTrue(TEXT("A descriptor warning still compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
 			TestEqual(TEXT("The warning reaches the log"), Log.NumWarnings, 1);
 		}
 
@@ -376,7 +365,7 @@ namespace UE::UAF::AnimNode::Tests
 			FCompilerResultsLog Log;
 			Log.SetSilentMode(true);
 
-			TestTrue(TEXT("A modifier above a silent descriptor compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestTrue(TEXT("A modifier above a silent descriptor compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
 			TestEqual(TEXT("The compiler validates the modifier itself"), FUAFValidationTestModifierDesc::NumValidateCalls, 1);
 			TestEqual(TEXT("The compiler validates what it wraps once, as its own node"), FUAFValidationTestNodeDesc::NumValidateCalls, 1);
 		}
@@ -1355,7 +1344,7 @@ namespace UE::UAF::AnimNode::Tests
 			FCompilerResultsLog Log;
 			Log.SetSilentMode(true);
 
-			TestTrue(TEXT("An empty graph compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestTrue(TEXT("An empty graph compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
 			TestEqual(TEXT("An empty graph warns once"), Log.NumWarnings, 1);
 			TestFalse(TEXT("An empty graph produces no descriptor"), Tree.Asset->NodeDesc.IsValid());
 		}
@@ -1378,7 +1367,7 @@ namespace UE::UAF::AnimNode::Tests
 			FCompilerResultsLog Log;
 			Log.SetSilentMode(true);
 
-			TestTrue(TEXT("A graph with a disabled node compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestTrue(TEXT("A graph with a disabled node compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
 
 			const UScriptStruct* CompiledStruct = Tree.Asset->NodeDesc.Get().GetScriptStruct();
 			TestTrue(FString::Printf(TEXT("A disabled node is skipped to its child (got %s)"),
@@ -1395,7 +1384,7 @@ namespace UE::UAF::AnimNode::Tests
 			FCompilerResultsLog Log;
 			Log.SetSilentMode(true);
 
-			TestTrue(TEXT("An unconnected single-input node still compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestTrue(TEXT("An unconnected single-input node still compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
 			TestEqual(TEXT("The unconnected input warns"), Log.NumWarnings, 1);
 			TestTrue(TEXT("The offending node is flagged"), Scale->bHasCompilerMessage);
 		}
@@ -1412,7 +1401,7 @@ namespace UE::UAF::AnimNode::Tests
 			FCompilerResultsLog Log;
 			Log.SetSilentMode(true);
 
-			TestTrue(TEXT("A half-connected blend still compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestTrue(TEXT("A half-connected blend still compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
 			TestEqual(TEXT("The empty leg warns"), Log.NumWarnings, 1);
 			TestEqual(TEXT("The blend records one message"), Blend->GetCompilerMessages().Num(), 1);
 		}
@@ -1425,7 +1414,7 @@ namespace UE::UAF::AnimNode::Tests
 
 			FCompilerResultsLog Log;
 			Log.SetSilentMode(true);
-			CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log);
+			CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile);
 
 			TestEqual(TEXT("Both empty legs are recorded"), Blend->GetCompilerMessages().Num(), 2);
 			TestTrue(TEXT("The badge mentions the first input"), Blend->ErrorMsg.Contains(TEXT("InputA")));
@@ -1434,7 +1423,7 @@ namespace UE::UAF::AnimNode::Tests
 			// Recompiling must not accumulate across runs.
 			FCompilerResultsLog SecondLog;
 			SecondLog.SetSilentMode(true);
-			CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, SecondLog);
+			CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, SecondLog, ECompileReason::Compile);
 			TestEqual(TEXT("Recompiling replaces messages rather than appending"), Blend->GetCompilerMessages().Num(), 2);
 		}
 
@@ -1453,7 +1442,7 @@ namespace UE::UAF::AnimNode::Tests
 			FCompilerResultsLog Log;
 			Log.SetSilentMode(true);
 
-			TestFalse(TEXT("A shared pose fails to compile"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestFalse(TEXT("A shared pose fails to compile"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
 		}
 
 		// A cycle must be reported rather than recursed into.
@@ -1470,7 +1459,7 @@ namespace UE::UAF::AnimNode::Tests
 			FCompilerResultsLog Log;
 			Log.SetSilentMode(true);
 
-			TestFalse(TEXT("A cycle fails to compile"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestFalse(TEXT("A cycle fails to compile"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
 		}
 
 		return true;
@@ -1605,7 +1594,7 @@ namespace UE::UAF::AnimNode::Tests
 
 			FCompilerResultsLog Log;
 			Log.SetSilentMode(true);
-			TestTrue(TEXT("The graph still compiles after a delete"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestTrue(TEXT("The graph still compiles after a delete"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
 			TestTrue(TEXT("The surviving child became the root"),
 				Tree.Asset->NodeDesc.Get().GetScriptStruct() == FUAFSequencePlayerNodeDesc::StaticStruct());
 		}
@@ -1799,7 +1788,7 @@ namespace UE::UAF::AnimNode::Tests
 			FCompilerResultsLog Log;
 			Log.SetSilentMode(true);
 
-			TestFalse(TEXT("A non-modifier in a modifier slot fails to compile"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestFalse(TEXT("A non-modifier in a modifier slot fails to compile"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
 			TestEqual(TEXT("The bad link reports one error"), Log.NumErrors, 1);
 			TestTrue(TEXT("The slot node is flagged"), Slot->bHasCompilerMessage && Slot->ErrorType == EMessageSeverity::Error);
 			TestTrue(TEXT("The badge names the input"), Slot->ErrorMsg.Contains(SlotName.ToString()));
@@ -1826,7 +1815,7 @@ namespace UE::UAF::AnimNode::Tests
 			FCompilerResultsLog Log;
 			Log.SetSilentMode(true);
 
-			TestTrue(TEXT("A modifier in a modifier slot compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestTrue(TEXT("A modifier in a modifier slot compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
 			TestEqual(TEXT("A modifier in a modifier slot reports no error"), Log.NumErrors, 0);
 			TestEqual(TEXT("A modifier in a modifier slot reports no warning"), Log.NumWarnings, 0);
 
