@@ -85,7 +85,7 @@ struct FMaterialBakeParameterOverride
 	TObjectPtr<UTexture> ExternalTexture = nullptr;
 
 	/** The Name of an output produced by another entry. That entry is baked first. */
-	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (DisplayName = "Bake Output Name", EditCondition = "Type == EMaterialBakeParameterType::Texture && TextureSource == EMaterialBakeTextureSource::BakeOutput", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (DisplayName = "Bake Output Name", GetOptions = "GetBakeOutputNames", EditCondition = "Type == EMaterialBakeParameterType::Texture && TextureSource == EMaterialBakeTextureSource::BakeOutput", EditConditionHides))
 	FName BakeOutputName;
 
 	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (DisplayName = "Static Switch Value", EditCondition = "Type == EMaterialBakeParameterType::StaticSwitch", EditConditionHides))
@@ -373,7 +373,7 @@ struct FMaterialBakeEntry
 	UPROPERTY(EditAnywhere, Category = "Entry")
 	TArray<FMaterialBakeParameterOverride> ParameterOverrides;
 
-	UPROPERTY(EditAnywhere, Category = "Entry")
+	UPROPERTY(EditAnywhere, Category = "Entry", meta = (TitleProperty = "Name"))
 	TArray<FMaterialBakeOutput> Outputs;
 
 	/** Optional material instance to create from the baked textures. */
@@ -390,7 +390,7 @@ struct FMaterialBakeEntry
  * Scripts can create one in memory (unreal.new_object), fill it in and bake it without creating any
  * package; see UMaterialBakeLibrary.
  */
-UCLASS(meta = (PythonType))
+UCLASS(EditInlineNew, meta = (PythonType))
 class MATERIALBAKETOOL_API UMaterialBakeAsset : public UDataAsset
 {
 	GENERATED_BODY()
@@ -404,7 +404,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Material Bake")
 	TArray<FMaterialBakeParameterOverride> ParameterOverrides;
 
-	UPROPERTY(EditAnywhere, Category = "Material Bake")
+	UPROPERTY(EditAnywhere, Category = "Material Bake", meta = (TitleProperty = "Name"))
 	TArray<FMaterialBakeEntry> Entries;
 
 	/** Run the bake now, creating/updating the output textures and target materials. */
@@ -442,6 +442,10 @@ public:
 #endif
 
 private:
+	/** The Name of every output of every entry. Found by name as the GetOptions of a parameter override's BakeOutputName. */
+	UFUNCTION()
+	TArray<FName> GetBakeOutputNames() const;
+
 	/** Refresh every output's derived BufferFormat and LODGroup from its Compression, unless they are overridden. */
 	void SyncDerivedOutputSettings();
 

@@ -16,6 +16,23 @@ void UMaterialBakeAsset::Bake()
 	UE::MaterialBakeTool::BakeAsset(this);
 }
 
+TArray<FName> UMaterialBakeAsset::GetBakeOutputNames() const
+{
+	TArray<FName> OutputNames;
+	for (const FMaterialBakeEntry& Entry : Entries)
+	{
+		for (const FMaterialBakeOutput& Output : Entry.Outputs)
+		{
+			if (!Output.Name.IsNone())
+			{
+				OutputNames.AddUnique(Output.Name);
+			}
+		}
+	}
+
+	return OutputNames;
+}
+
 EMaterialBakePixelFormat UMaterialBakeAsset::BufferFormatFromCompression(TextureCompressionSettings Compression)
 {
 	switch (Compression)
