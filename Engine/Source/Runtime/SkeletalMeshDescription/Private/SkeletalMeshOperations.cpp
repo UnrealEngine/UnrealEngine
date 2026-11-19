@@ -1132,7 +1132,8 @@ void FSkeletalMeshOperations::ConvertHardEdgesToSmoothMasks(
 	TArray<uint32>& OutSmoothMasks
 )
 {
-	OutSmoothMasks.SetNumZeroed(InMeshDescription.Triangles().Num());
+	// Indexed by triangle ID, which can be sparse if elements were deleted without compacting.
+	OutSmoothMasks.SetNumZeroed(InMeshDescription.Triangles().GetArraySize());
 
 	TSet<FTriangleID> ProcessedTriangles;
 	TArray<FTriangleID> TriangleQueue;
@@ -1177,8 +1178,20 @@ void FSkeletalMeshOperations::ConvertHardEdgesToSmoothMasks(
 		{
 			// If we exhausted all available bits, then thunk to the more complete algorithm. For reasons unknown at this time, it doesn't generate
 			// nice smooth groups for some simpler test objects. For more complex input products it does a decent job though.
-			OutSmoothMasks.SetNumZeroed(InMeshDescription.Triangles().Num());
-			FStaticMeshOperations::ConvertHardEdgesToSmoothGroup(InMeshDescription, OutSmoothMasks);
+			// The fallback outputs one mask per triangle densely, in polygon order. Scatter them back to (possibly sparse) triangle ID slots.
+			TArray<uint32> DenseSmoothMasks;
+			DenseSmoothMasks.SetNumZeroed(InMeshDescription.Triangles().Num());
+			FStaticMeshOperations::ConvertHardEdgesToSmoothGroup(InMeshDescription, DenseSmoothMasks);
+
+			OutSmoothMasks.Init(0, InMeshDescription.Triangles().GetArraySize());
+			int32 DenseIndex = 0;
+			for (const FPolygonID PolygonID : InMeshDescription.Polygons().GetElementIDs())
+			{
+				for (const FTriangleID PolygonTriangleID : InMeshDescription.GetPolygonTriangles(PolygonID))
+				{
+					OutSmoothMasks[PolygonTriangleID.GetValue()] = DenseSmoothMasks[DenseIndex++];
+				}
+			}
 			break;
 		}
 	}
