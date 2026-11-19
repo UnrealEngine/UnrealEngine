@@ -155,13 +155,27 @@ struct TArrayBinding : IItemRangeBinding
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
 		ArrayType& Array = Ctx.Request.GetRange<ArrayType>();
-		if constexpr (std::is_default_constructible_v<T>)
+		const SizeType Num = IntCastChecked<SizeType>(Ctx.Request.NumTotal());
+		if constexpr (LeafType<T>)
 		{
-			Array.SetNum(IntCastChecked<typename ArrayType::SizeType>(Ctx.Request.NumTotal()));
+			Array.SetNum(Num);
+		}
+		else if constexpr (std::is_default_constructible_v<T>)
+		{
+			// Recreate preexisting items, since struct items may omit members that equal their default.
+			// Value-initialize via T() zeroes members without an initializer unless T has a user-provided constructor.
+			// Zero first like the storage of the default instance, a user-provided constructor might not initialize all members.
+			Array.Reset(Num);
+			Array.SetNumZeroed(Num);
+			for (T& Item : Array)
+			{
+				new (&Item) T();
+			}
 		}
 		else
 		{
-			Array.SetNumUninitialized(IntCastChecked<typename ArrayType::SizeType>(Ctx.Request.NumTotal()));
+			Array.Reset(Num);
+			Array.SetNumUninitialized(Num);
 			Ctx.Items.SetUnconstructed();
 		}
 		
@@ -262,17 +276,30 @@ struct TUniquePtrBinding : IItemRangeBinding
 			return;
 		}
 		
-		if (!Ptr)
+		// Items are allocated with FMemory::Malloc, recreated in place and freed with delete
+		static_assert(!requires { T::operator new(sizeof(T)); }, "Class-specific operator new support not implemented");
+		static_assert(!requires (void* P) { T::operator delete(P); }, "Class-specific operator delete support not implemented");
+		static_assert(!requires (void* P) { T::operator delete(P, sizeof(T)); }, "Class-specific operator delete support not implemented");
+
+		// Recreate preexisting items, since struct items may omit members that equal their default
+		if (Ptr)
 		{
-			if constexpr (std::is_default_constructible_v<T>)
-			{
-				Ptr.Reset(new T);
-			}
-			else
-			{
-				Ptr.Reset(reinterpret_cast<T*>(FMemory::Malloc(sizeof(T), alignof(T))));
-				Ctx.Items.SetUnconstructed();
-			}
+			Ptr.Get()->~T();
+		}
+		else
+		{
+			Ptr.Reset(static_cast<T*>(FMemory::Malloc(sizeof(T), alignof(T))));
+		}
+		
+		if constexpr (std::is_default_constructible_v<T>)
+		{
+			// Zero first like the storage of the default instance, a user-provided constructor might not initialize all members
+			FMemory::Memzero(Ptr.Get(), sizeof(T));
+			new (Ptr.Get()) T();
+		}
+		else
+		{
+			Ctx.Items.SetUnconstructed();
 		}
 		
 		Ctx.Items.Set(Ptr.Get(), 1);
