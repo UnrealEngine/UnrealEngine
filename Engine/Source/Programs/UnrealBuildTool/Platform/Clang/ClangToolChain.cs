@@ -915,6 +915,12 @@ namespace UnrealBuildTool
 		/// <param name="arguments"></param>
 		protected virtual void GetCompileArguments_Architecture(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
+			if (compileEnvironment.Architecture.bIsX64)
+			{
+				// UE minspec is 4.2
+				arguments.Add("-msse4.2");
+			}
+
 			// architecture (all but None are AVX)
 			if (compileEnvironment.Architecture == UnrealArch.X64 && compileEnvironment.MinCpuArchX64 != MinimumCpuArchitectureX64.None)
 			{
@@ -1204,12 +1210,7 @@ namespace UnrealBuildTool
 			// build up the commandline common to C and C++
 			arguments.Add("-c");
 			arguments.Add("-pipe");
-
-			if (compileEnvironment.Architecture.bIsX64)
-			{
-				// UE5 minspec is 4.2
-				arguments.Add("-msse4.2");
-			}
+			arguments.Add("-ffile-reproducible");
 
 			// Add include paths to the argument list.
 			GetCompileArguments_IncludePaths(compileEnvironment, arguments);

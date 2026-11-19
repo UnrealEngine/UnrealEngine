@@ -791,6 +791,7 @@ namespace UnrealBuildTool
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{
 				arguments.Add("/Brepro");
+				arguments.Add("-ffile-reproducible");
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsMSVC() && Target.WindowsPlatform.bVCFastFail)
