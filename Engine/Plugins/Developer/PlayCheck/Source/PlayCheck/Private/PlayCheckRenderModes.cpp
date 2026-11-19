@@ -22,6 +22,7 @@
 #include "Widgets/SWindow.h"
 
 #if WITH_EDITOR
+#include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
 #endif
 
@@ -337,6 +338,12 @@ void FPlayCheckRenderModes::OnViewportCreated()
 	UGameViewportClient* const ViewportClient = GEngine->GameViewport;
 	const FWorldContext* const WorldContext = ViewportClient != nullptr ? GEngine->GetWorldContextFromGameViewport(ViewportClient) : nullptr;
 	if (WorldContext == nullptr || WorldContext->WorldType != EWorldType::PIE || WorldContext->World() == nullptr)
+	{
+		return;
+	}
+	// A play-in-editor world can exist without a Play session started from the editor: the client worlds of a net test
+	// harness are created that way. There is no session to read a viewport slot or client setups from.
+	if (GEditor != nullptr && !GEditor->GetPlayInEditorSessionInfo().IsSet())
 	{
 		return;
 	}
