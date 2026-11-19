@@ -28,6 +28,14 @@ static FAutoConsoleVariableRef CVarActionBarIgnoreOptOut(
 	ECVF_Default
 );
 
+bool bActionBarIgnoreBack = false;
+static FAutoConsoleVariableRef CVarActionBarIgnoreBack(
+	TEXT("ActionBar.IgnoreBack"),
+	bActionBarIgnoreBack,
+	TEXT("If true, the Bound Action Bar will display back bindings based on configured priority"),
+	ECVF_Default
+);
+
 void UCommonBoundActionBar::SetDisplayOwningPlayerActionsOnly(bool bShouldOnlyDisplayOwningPlayerActions)
 {
 	if (bShouldOnlyDisplayOwningPlayerActions != bDisplayOwningPlayerActionsOnly)
@@ -292,12 +300,15 @@ void UCommonBoundActionBar::HandleDeferredDisplayUpdate()
 							if (ensureMsgf(bIsValidActionA, TEXT("Binding is invalid: %s"), *BindingA->ToDebugString())
 								&& ensureMsgf(bIsValidActionB, TEXT("Binding is invalid: %s"), *BindingB->ToDebugString()))
 							{
-								bool bAIsBack = IsKeyBackAction(LegacyDataA, InputActionA);
-								bool bBIsBack = IsKeyBackAction(LegacyDataB, InputActionB);
-
-								if (bAIsBack && !bBIsBack)
+								if (!bActionBarIgnoreBack)
 								{
-									return false;
+									bool bAIsBack = IsKeyBackAction(LegacyDataA, InputActionA);
+									bool bBIsBack = IsKeyBackAction(LegacyDataB, InputActionB);
+
+									if (bAIsBack && !bBIsBack)
+									{
+										return false;
+									}
 								}
 
 								int32 NavBarPriorityA = GetNavBarPriority(LegacyDataA, InputActionA);
