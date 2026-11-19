@@ -5,6 +5,9 @@
 #include "Containers/Set.h"
 #include "Hash/ShaderHash.h"
 #include "IO/IoChunkId.h"
+#include "Memory/MemoryView.h"
+#include "Serialization/MemoryReader.h"
+#include "Templates/AlignmentTemplates.h"
 #include "UObject/NameBatchSerialization.h"
 
 namespace IoContainerHeader
@@ -19,6 +22,139 @@ static bool IsArrayViewInBounds(const TFilePackageStoreEntryCArrayView<T>& View,
 	}
 	const int64 DataOffset = reinterpret_cast<const uint8*>(View.Data()) - Buffer.GetData();
 	return DataOffset >= 0 && DataOffset <= Buffer.Num() && (Buffer.Num() - DataOffset) / int64(sizeof(T)) >= int64(View.Num());
+}
+
+// From AlignedArrays on, both counts precede both arrays to keep the arrays 8 byte aligned
+static void SerializePackageArrays(FArchive& Ar, TArray<FPackageId>& PackageIds, TArray<uint8>& StoreEntries, EIoContainerHeaderVersion Version)
+{
+	if (Version < EIoContainerHeaderVersion::AlignedArrays)
+	{
+		Ar << PackageIds;
+		Ar << StoreEntries;
+		return;
+	}
+
+	int32 NumPackageIds = PackageIds.Num();
+	int32 StoreEntriesSize = StoreEntries.Num();
+	checkf(Ar.IsLoading() || StoreEntriesSize % sizeof(uint64) == 0, TEXT("Container header store entries must be a multiple of 8 bytes"));
+	Ar << NumPackageIds;
+	Ar << StoreEntriesSize;
+	if (Ar.IsLoading())
+	{
+		if (Ar.IsError()
+			|| NumPackageIds < 0
+			|| StoreEntriesSize < 0
+			|| StoreEntriesSize % sizeof(uint64) != 0
+			|| (Ar.TotalSize() >= 0 && int64(NumPackageIds) * int64(sizeof(FPackageId)) + StoreEntriesSize > Ar.TotalSize() - Ar.Tell()))
+		{
+			Ar.SetError();
+			return;
+		}
+		PackageIds.SetNumUninitialized(NumPackageIds);
+		StoreEntries.SetNumUninitialized(StoreEntriesSize);
+	}
+	for (FPackageId& PackageId : PackageIds)
+	{
+		Ar << PackageId;
+	}
+	Ar.Serialize(StoreEntries.GetData(), StoreEntriesSize);
+}
+
+static bool LoadPackageArraysInPlace(FArchive& Ar, FMemoryView RawHeader, TConstArrayView<FPackageId>& OutPackageIds, TConstArrayView<uint8>& OutStoreEntries)
+{
+	int32 NumPackageIds = 0;
+	int32 StoreEntriesSize = 0;
+	Ar << NumPackageIds;
+	Ar << StoreEntriesSize;
+	const int64 Offset = Ar.Tell();
+	if (Ar.IsError()
+		|| NumPackageIds < 0
+		|| StoreEntriesSize < 0
+		|| StoreEntriesSize % sizeof(uint64) != 0
+		|| Offset % sizeof(uint64) != 0
+		|| int64(NumPackageIds) * int64(sizeof(FPackageId)) + StoreEntriesSize > int64(RawHeader.GetSize()) - Offset)
+	{
+		return false;
+	}
+
+	const uint8* Data = static_cast<const uint8*>(RawHeader.GetData()) + Offset;
+	const int64 PackageIdsSize = int64(NumPackageIds) * int64(sizeof(FPackageId));
+	OutPackageIds = MakeArrayView(reinterpret_cast<const FPackageId*>(Data), NumPackageIds);
+	OutStoreEntries = MakeArrayView(Data + PackageIdsSize, StoreEntriesSize);
+	Ar.Seek(Offset + PackageIdsSize + StoreEntriesSize);
+	return true;
+}
+
+static bool HasStrictlySortedPackageIds(TConstArrayView<FPackageId> PackageIds)
+{
+	for (int32 Index = 1; Index < PackageIds.Num(); ++Index)
+	{
+		if ((PackageIds[Index - 1] < PackageIds[Index]) == false)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// From AlignedArrays on, padding and leading counts keep the name tables and reference-only package IDs 8 byte aligned
+static void SerializeAlignedNameTables(
+	FArchive& Ar,
+	TArray<FIoContainerHeaderLocalizedPackage>& LocalizedPackages,
+	TArray<FIoContainerHeaderPackageRedirect>& PackageRedirects,
+	TArray<FPackageId>& RefOnlyPackageIds)
+{
+	uint8 Padding[sizeof(uint64)] = {};
+	Ar.Serialize(Padding, Align(Ar.Tell(), sizeof(uint64)) - Ar.Tell());
+	int32 NumLocalizedPackages = LocalizedPackages.Num();
+	int32 NumPackageRedirects = PackageRedirects.Num();
+	int32 NumRefOnlyPackages = RefOnlyPackageIds.Num();
+	uint32 Reserved = 0;
+	Ar << NumLocalizedPackages;
+	Ar << NumPackageRedirects;
+	Ar << NumRefOnlyPackages;
+	Ar << Reserved;
+	if (Ar.IsLoading())
+	{
+		constexpr int64 LocalizedPackageSize = sizeof(FPackageId) + sizeof(FMappedName);
+		constexpr int64 PackageRedirectSize = 2 * sizeof(FPackageId) + sizeof(FMappedName);
+		if (Ar.IsError()
+			|| NumLocalizedPackages < 0
+			|| NumPackageRedirects < 0
+			|| NumRefOnlyPackages < 0
+			|| Reserved != 0
+			|| (Ar.TotalSize() >= 0
+				&& NumLocalizedPackages * LocalizedPackageSize + NumPackageRedirects * PackageRedirectSize + NumRefOnlyPackages * int64(sizeof(FPackageId)) > Ar.TotalSize() - Ar.Tell()))
+		{
+			Ar.SetError();
+			return;
+		}
+		LocalizedPackages.SetNum(NumLocalizedPackages);
+		PackageRedirects.SetNum(NumPackageRedirects);
+		RefOnlyPackageIds.SetNum(NumRefOnlyPackages);
+	}
+	for (FIoContainerHeaderLocalizedPackage& LocalizedPackage : LocalizedPackages)
+	{
+		Ar << LocalizedPackage;
+	}
+	for (FIoContainerHeaderPackageRedirect& PackageRedirect : PackageRedirects)
+	{
+		Ar << PackageRedirect;
+	}
+	for (FPackageId& RefOnlyPackageId : RefOnlyPackageIds)
+	{
+		Ar << RefOnlyPackageId;
+	}
+	if (Ar.IsLoading() && !HasStrictlySortedPackageIds(RefOnlyPackageIds))
+	{
+		Ar.SetError();
+	}
+}
+
+template<typename T>
+static bool IsArrayViewInBoundsAndAligned(const TFilePackageStoreEntryCArrayView<T>& View, TConstArrayView<uint8> Buffer)
+{
+	return IsArrayViewInBounds(View, Buffer) && (View.Num() == 0 || IsAligned(View.Data(), alignof(T)));
 }
 
 /** Writes a table of self-relative array views followed by the array data, see CreateContainerHeader in IoStoreUtilities. */
@@ -244,6 +380,181 @@ static FIoStatus TrimPatchFlags(
 	return FIoStatus::Ok;
 }
 
+struct FInPlaceArrays
+{
+	TConstArrayView<FPackageId>	PackageIds;
+	/** FFilePackageStoreEntry[PackageIds.Num()] followed by the entries' lists. */
+	TConstArrayView<uint8>		StoreEntries;
+	TConstArrayView<FPackageId>	SoftPackageIds;
+	/** FFilePackageStoreEntrySoftReferences[PackageIds.Num()] followed by the entries' indices. */
+	TConstArrayView<uint8>		SoftPackageIndices;
+};
+
+static FIoStatus ValidatePackageTables(const FIoContainerHeader& Header, const FInPlaceArrays& Arrays)
+{
+	const int32 NumPackages = Arrays.PackageIds.Num();
+	if (!HasStrictlySortedPackageIds(Arrays.PackageIds))
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header package IDs are not strictly increasing");
+	}
+
+	if (Arrays.StoreEntries.Num() < int64(NumPackages) * int64(sizeof(FFilePackageStoreEntry))
+		|| !IsAligned(Arrays.StoreEntries.GetData(), alignof(FFilePackageStoreEntry)))
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header store entries are smaller than expected or misaligned");
+	}
+	const FFilePackageStoreEntry* StoreEntries = reinterpret_cast<const FFilePackageStoreEntry*>(Arrays.StoreEntries.GetData());
+	for (int32 Index = 0; Index < NumPackages; ++Index)
+	{
+		const FFilePackageStoreEntry& Entry = StoreEntries[Index];
+		if (!IsArrayViewInBoundsAndAligned(Entry.ImportedPackages, Arrays.StoreEntries)
+			|| !IsArrayViewInBoundsAndAligned(Entry.ShaderMapHashes, Arrays.StoreEntries))
+		{
+			return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header store entry ") << LexToString(Index) << TEXT(" is out of bounds or misaligned");
+		}
+	}
+
+	if (Header.SoftPackageReferences.bContainsSoftPackageReferences)
+	{
+		if (Arrays.SoftPackageIndices.Num() < int64(NumPackages) * int64(sizeof(FFilePackageStoreEntrySoftReferences))
+			|| !IsAligned(Arrays.SoftPackageIndices.GetData(), alignof(FFilePackageStoreEntrySoftReferences)))
+		{
+			return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header soft package indices are smaller than expected or misaligned");
+		}
+		const FFilePackageStoreEntrySoftReferences* SoftEntries = reinterpret_cast<const FFilePackageStoreEntrySoftReferences*>(Arrays.SoftPackageIndices.GetData());
+		for (int32 Index = 0; Index < NumPackages; ++Index)
+		{
+			const FFilePackageStoreEntrySoftReferences& Entry = SoftEntries[Index];
+			if (!IsArrayViewInBoundsAndAligned(Entry.Indices, Arrays.SoftPackageIndices))
+			{
+				return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header soft package references of entry ") << LexToString(Index) << TEXT(" are out of bounds or misaligned");
+			}
+			for (const uint32 SoftPackageIndex : Entry.Indices)
+			{
+				if (SoftPackageIndex >= uint32(Arrays.SoftPackageIds.Num()))
+				{
+					return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header soft package reference index is out of range");
+				}
+			}
+		}
+	}
+
+	const uint32 NumNames = uint32(Header.RedirectsNameMap.Num());
+	for (const FIoContainerHeaderLocalizedPackage& Localized : Header.LocalizedPackages)
+	{
+		if (Localized.SourcePackageName.GetIndex() >= NumNames)
+		{
+			return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header localized package name is out of range");
+		}
+	}
+	for (const FIoContainerHeaderPackageRedirect& Redirect : Header.PackageRedirects)
+	{
+		if (Redirect.SourcePackageName.GetIndex() >= NumNames)
+		{
+			return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header package redirect name is out of range");
+		}
+	}
+
+	return FIoStatus::Ok;
+}
+
+static FIoStatus LoadInPlace(
+	FMemoryView RawHeader,
+	bool bLoadSoftPackageReferences,
+	FIoContainerHeader& OutHeader,
+	FInPlaceArrays& OutArrays)
+{
+	if (!PLATFORM_LITTLE_ENDIAN || !IsAligned(RawHeader.GetData(), alignof(uint64)))
+	{
+		return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Container header is not 8-byte aligned");
+	}
+
+	FMemoryReaderView Ar(RawHeader);
+	uint32 Signature = 0;
+	EIoContainerHeaderVersion Version = EIoContainerHeaderVersion::Initial;
+	Ar << Signature;
+	Ar << Version;
+	if (Ar.IsError() || Signature != FIoContainerHeader::Signature)
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Invalid container header signature");
+	}
+	if (Version < EIoContainerHeaderVersion::AlignedArrays || Version > EIoContainerHeaderVersion::Latest)
+	{
+		return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Container header version ") << LexToString(uint32(Version)) << TEXT(" cannot be read in place");
+	}
+
+	Ar << OutHeader.ContainerId;
+	TConstArrayView<FPackageId> OptionalSegmentPackageIds;
+	TConstArrayView<uint8> OptionalSegmentStoreEntries;
+	if (!LoadPackageArraysInPlace(Ar, RawHeader, OutArrays.PackageIds, OutArrays.StoreEntries)
+		|| !LoadPackageArraysInPlace(Ar, RawHeader, OptionalSegmentPackageIds, OptionalSegmentStoreEntries))
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header package arrays are out of bounds or misaligned");
+	}
+	// Copied since the runtime does not use them
+	OutHeader.OptionalSegmentPackageIds = OptionalSegmentPackageIds;
+	OutHeader.OptionalSegmentStoreEntries = OptionalSegmentStoreEntries;
+	OutHeader.RedirectsNameMap = LoadNameBatch(Ar);
+	SerializeAlignedNameTables(Ar, OutHeader.LocalizedPackages, OutHeader.PackageRedirects, OutHeader.RefOnlyPackages.PackageIds);
+	Ar << OutHeader.SoftPackageReferencesSerialInfo;
+	if (Ar.IsError() || OutHeader.SoftPackageReferencesSerialInfo.Size <= 0)
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Failed to read container header");
+	}
+
+	const FIoContainerHeaderSerialInfo& SoftInfo = OutHeader.SoftPackageReferencesSerialInfo;
+	if (bLoadSoftPackageReferences && SoftInfo.Size > 0)
+	{
+		if (SoftInfo.Offset < Ar.Tell()
+			|| SoftInfo.Offset > int64(RawHeader.GetSize()) - SoftInfo.Size
+			|| SoftInfo.Offset % sizeof(uint64) != 0)
+		{
+			return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header soft package references are out of bounds or misaligned");
+		}
+
+		// FIoContainerHeaderSoftPackageReferences operator<<: {bool, int32 Num, FPackageId[Num], int32 Size, uint8[Size]}
+		const FMemoryView SoftBlock = RawHeader.Mid(uint64(SoftInfo.Offset), uint64(SoftInfo.Size));
+		const uint8* SoftData = static_cast<const uint8*>(SoftBlock.GetData());
+		FMemoryReaderView SoftAr(SoftBlock);
+		bool bContainsSoftPackageReferences = false;
+		SoftAr << bContainsSoftPackageReferences;
+		if (SoftAr.IsError())
+		{
+			return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Failed to read container header soft package references");
+		}
+
+		if (bContainsSoftPackageReferences)
+		{
+			int32 NumSoftPackageIds = 0;
+			SoftAr << NumSoftPackageIds;
+			const int64 SoftPackageIdsOffset = SoftAr.Tell();
+			if (SoftAr.IsError() || NumSoftPackageIds < 0 || int64(NumSoftPackageIds) * int64(sizeof(FPackageId)) > SoftAr.TotalSize() - SoftPackageIdsOffset)
+			{
+				return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header soft package IDs are out of bounds");
+			}
+			SoftAr.Seek(SoftPackageIdsOffset + int64(NumSoftPackageIds) * int64(sizeof(FPackageId)));
+			int32 SoftPackageIndicesSize = 0;
+			SoftAr << SoftPackageIndicesSize;
+			const int64 SoftPackageIndicesOffset = SoftAr.Tell();
+			if (SoftAr.IsError() || SoftPackageIndicesSize < 0 || SoftPackageIndicesSize > SoftAr.TotalSize() - SoftPackageIndicesOffset)
+			{
+				return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header soft package indices are out of bounds");
+			}
+
+			OutArrays.SoftPackageIds = MakeArrayView(reinterpret_cast<const FPackageId*>(SoftData + SoftPackageIdsOffset), NumSoftPackageIds);
+			OutArrays.SoftPackageIndices = MakeArrayView(SoftData + SoftPackageIndicesOffset, SoftPackageIndicesSize);
+			if (!IsAligned(OutArrays.SoftPackageIds.GetData(), alignof(FPackageId)))
+			{
+				return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header soft package IDs are misaligned");
+			}
+			OutHeader.SoftPackageReferences.bContainsSoftPackageReferences = true;
+			OutHeader.SoftPackageReferences.bLoadedSoftPackageReferences = true;
+		}
+	}
+
+	return FIoStatus::Ok;
+}
+
 } // namespace UE::IoContainerHeader::Private
 
 FArchive& operator<<(FArchive& Ar, FIoContainerHeaderPackageRedirect& Redirect)
@@ -317,17 +628,20 @@ FArchive& operator<<(FArchive& Ar, FIoContainerHeader& ContainerHeader)
 	}
 	EIoContainerHeaderVersion Version = EIoContainerHeaderVersion::Latest;
 	Ar << Version;
-	if (Ar.IsLoading() && Version < EIoContainerHeaderVersion::NoExportInfo)
+	if (Ar.IsLoading() && (Version < EIoContainerHeaderVersion::NoExportInfo || Version > EIoContainerHeaderVersion::Latest))
 	{
-		// This version is too old
 		Ar.SetError();
 		return Ar;
 	}
+	ContainerHeader.SerializedVersion = Version;
+	// The runtime searches PackageIds read in place
+	checkf(Ar.IsLoading() || Version < EIoContainerHeaderVersion::AlignedArrays || IoContainerHeader::HasStrictlySortedPackageIds(ContainerHeader.PackageIds),
+		TEXT("Container header package IDs must be strictly increasing"));
+	checkf(Ar.IsLoading() || Version < EIoContainerHeaderVersion::AlignedArrays || IoContainerHeader::HasStrictlySortedPackageIds(ContainerHeader.RefOnlyPackages.PackageIds),
+		TEXT("Container header reference-only package IDs must be strictly increasing"));
 	Ar << ContainerHeader.ContainerId;
-	Ar << ContainerHeader.PackageIds;
-	Ar << ContainerHeader.StoreEntries;
-	Ar << ContainerHeader.OptionalSegmentPackageIds;
-	Ar << ContainerHeader.OptionalSegmentStoreEntries;
+	IoContainerHeader::SerializePackageArrays(Ar, ContainerHeader.PackageIds, ContainerHeader.StoreEntries, Version);
+	IoContainerHeader::SerializePackageArrays(Ar, ContainerHeader.OptionalSegmentPackageIds, ContainerHeader.OptionalSegmentStoreEntries, Version);
 	if (Ar.IsLoading())
 	{
 		ContainerHeader.RedirectsNameMap = LoadNameBatch(Ar);
@@ -340,12 +654,19 @@ FArchive& operator<<(FArchive& Ar, FIoContainerHeader& ContainerHeader)
 		check(false);
 #endif
 	}
-	Ar << ContainerHeader.LocalizedPackages;
-	Ar << ContainerHeader.PackageRedirects;
-	if (Version >= EIoContainerHeaderVersion::RefOnlyPackages)
+	if (Version >= EIoContainerHeaderVersion::AlignedArrays)
 	{
-		// The reference-only package soft package references are deferred along with the soft package references
-		Ar << ContainerHeader.RefOnlyPackages.PackageIds;
+		IoContainerHeader::SerializeAlignedNameTables(Ar, ContainerHeader.LocalizedPackages, ContainerHeader.PackageRedirects, ContainerHeader.RefOnlyPackages.PackageIds);
+	}
+	else
+	{
+		Ar << ContainerHeader.LocalizedPackages;
+		Ar << ContainerHeader.PackageRedirects;
+		if (Version >= EIoContainerHeaderVersion::RefOnlyPackages)
+		{
+			// The reference-only package soft package references are deferred along with the soft package references
+			Ar << ContainerHeader.RefOnlyPackages.PackageIds;
+		}
 	}
 
 	if (Version == EIoContainerHeaderVersion::SoftPackageReferences)
@@ -358,19 +679,32 @@ FArchive& operator<<(FArchive& Ar, FIoContainerHeader& ContainerHeader)
 		Ar << ContainerHeader.SoftPackageReferencesSerialInfo;
 		if (Ar.IsLoading())
 		{
-			if (ContainerHeader.SoftPackageReferencesSerialInfo.Size > 0)
+			const FIoContainerHeaderSerialInfo& SerialInfo = ContainerHeader.SoftPackageReferencesSerialInfo;
+			// From AlignedArrays on the block always holds at least its presence flag
+			if (Version >= EIoContainerHeaderVersion::AlignedArrays && SerialInfo.Size <= 0)
 			{
-				const int64 EndPos = Ar.Tell() + ContainerHeader.SoftPackageReferencesSerialInfo.Size;
-				if (EndPos > Ar.TotalSize())
+				Ar.SetError();
+				return Ar;
+			}
+			if (SerialInfo.Size > 0)
+			{
+				// Seek by the recorded offset to skip any alignment padding
+				if (SerialInfo.Offset < Ar.Tell() || SerialInfo.Offset > Ar.TotalSize() - SerialInfo.Size)
 				{
 					Ar.SetError();
 					return Ar;
 				}
-				Ar.Seek(EndPos);
+				Ar.Seek(SerialInfo.Offset + SerialInfo.Size);
 			}
 		}
 		else 
 		{
+			if (Version >= EIoContainerHeaderVersion::AlignedArrays)
+			{
+				// Keep the block 8 byte aligned for reading in place
+				uint8 Zeros[sizeof(uint64)] = {};
+				Ar.Serialize(Zeros, Align(Ar.Tell(), sizeof(uint64)) - Ar.Tell());
+			}
 			ContainerHeader.SoftPackageReferencesSerialInfo.Offset = Ar.Tell();
 			ContainerHeader.SerializeSoftPackageReferences(Ar);
 			ContainerHeader.SoftPackageReferencesSerialInfo.Size = Ar.Tell() - ContainerHeader.SoftPackageReferencesSerialInfo.Offset;
@@ -384,11 +718,19 @@ FArchive& operator<<(FArchive& Ar, FIoContainerHeader& ContainerHeader)
 
 void FIoContainerHeader::SerializeSoftPackageReferences(FArchive& Ar)
 {
+	const int64 BlockOffset = Ar.Tell();
 	Ar << SoftPackageReferences;
 
 	// Load the reference-only graph only if there are actually reference-only IDs
 	if (SoftPackageReferences.bContainsSoftPackageReferences && !RefOnlyPackages.PackageIds.IsEmpty())
 	{
+		if (SerializedVersion >= EIoContainerHeaderVersion::AlignedArrays)
+		{
+			// The block is 8 byte aligned, so this aligns the package IDs that follow the graph's leading count
+			const int64 PackageIdsOffset = Ar.Tell() - BlockOffset + sizeof(int32);
+			uint8 Padding[sizeof(uint64)] = {};
+			Ar.Serialize(Padding, Align(PackageIdsOffset, sizeof(uint64)) - PackageIdsOffset);
+		}
 		Ar << RefOnlyPackages.SoftPackageReferences;
 	}
 }
@@ -496,4 +838,73 @@ FIoContainerHeader FIoContainerHeader::CreatePatch(const FIoContainerId& Contain
 	ContainerHeader.PatchFlags.Init(EIoContainerHeaderPatchFlags::Deleted, ContainerHeader.PackageIds.Num());
 
 	return ContainerHeader;
+}
+
+FIoContainerHeaderView FIoContainerHeader::AsView() const
+{
+	FIoContainerHeaderView View;
+	View.ContainerId = ContainerId;
+	View.PackageIds = PackageIds;
+	View.StoreEntries = MakeArrayView(reinterpret_cast<const FFilePackageStoreEntry*>(StoreEntries.GetData()), PackageIds.Num());
+	View.SoftPackageIds = SoftPackageReferences.PackageIds;
+	if (SoftPackageReferences.bContainsSoftPackageReferences)
+	{
+		View.SoftReferences = MakeArrayView(
+			reinterpret_cast<const FFilePackageStoreEntrySoftReferences*>(SoftPackageReferences.PackageIndices.GetData()), PackageIds.Num());
+	}
+	View.RedirectsNameMap = RedirectsNameMap;
+	View.LocalizedPackages = LocalizedPackages;
+	View.PackageRedirects = PackageRedirects;
+	View.RefOnlyPackages.PackageIds = RefOnlyPackages.PackageIds;
+	if (SoftPackageReferences.bContainsSoftPackageReferences)
+	{
+		View.RefOnlyPackages.SoftPackageIds = RefOnlyPackages.SoftPackageReferences.PackageIds;
+		View.RefOnlyPackages.SoftReferences = MakeArrayView(
+			reinterpret_cast<const FFilePackageStoreEntrySoftReferences*>(RefOnlyPackages.SoftPackageReferences.PackageIndices.GetData()), RefOnlyPackages.PackageIds.Num());
+	}
+	return View;
+}
+
+FIoStatus FIoContainerHeaderView::Read(
+	FIoBuffer RawHeader,
+	EIoContainerHeaderReadOptions Options,
+	FIoContainerHeaderView& OutView,
+	FIoContainerHeaderStorage& OutStorage)
+{
+	using namespace IoContainerHeader;
+
+	FIoContainerHeader Header;
+	FInPlaceArrays Arrays;
+	const bool bLoadSoftPackageReferences = EnumHasAnyFlags(Options, EIoContainerHeaderReadOptions::ReadSoftPackageReferences);
+	if (FIoStatus Status = LoadInPlace(RawHeader.GetView(), bLoadSoftPackageReferences, Header, Arrays); !Status.IsOk())
+	{
+		return Status;
+	}
+	if (FIoStatus Status = ValidatePackageTables(Header, Arrays); !Status.IsOk())
+	{
+		return Status;
+	}
+	if (!Header.RefOnlyPackages.PackageIds.IsEmpty())
+	{
+		return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Container header reference-only packages cannot be read in place");
+	}
+
+	// Header's TArray allocations survive the move into OutStorage
+	FIoContainerHeaderView View;
+	View.ContainerId = Header.ContainerId;
+	View.PackageIds = Arrays.PackageIds;
+	View.StoreEntries = MakeArrayView(reinterpret_cast<const FFilePackageStoreEntry*>(Arrays.StoreEntries.GetData()), Arrays.PackageIds.Num());
+	if (Header.SoftPackageReferences.bContainsSoftPackageReferences)
+	{
+		View.SoftPackageIds = Arrays.SoftPackageIds;
+		View.SoftReferences = MakeArrayView(
+			reinterpret_cast<const FFilePackageStoreEntrySoftReferences*>(Arrays.SoftPackageIndices.GetData()), Arrays.PackageIds.Num());
+	}
+	View.RedirectsNameMap = Header.RedirectsNameMap;
+	View.LocalizedPackages = Header.LocalizedPackages;
+	View.PackageRedirects = Header.PackageRedirects;
+
+	OutStorage = FIoContainerHeaderStorage(MoveTemp(RawHeader), MoveTemp(Header));
+	OutView = View;
+	return FIoStatus::Ok;
 }

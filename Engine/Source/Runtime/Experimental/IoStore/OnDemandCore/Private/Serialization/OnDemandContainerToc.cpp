@@ -9,12 +9,17 @@
 #include "Containers/ArrayView.h"
 #include "Containers/ChunkedArray.h"
 #include "Containers/Utf8String.h"
+#include "Math/UnrealMathUtility.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformFileManager.h"
 #include "IO/IoChunkId.h"
+#include "IO/IoContainerHeader.h"
+#include "IO/IoDispatcher.h"
 #include "IO/IoStatus.h"
+#include "IO/IoStoreOnDemand.h"
+#include "IO/IoStoreOnDemandInternals.h"
 #include "Memory/MemoryView.h"
 #include "Misc/DateTime.h"
 #include "Misc/Optional.h"
@@ -268,6 +273,148 @@ void FOnDemandTocStorage::ResetAttachedChunks()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+namespace V2
+{
+
+uint32 GetPackageLookupBucketBits(uint32 NumPackages)
+{
+	return uint32(FMath::Clamp(int32(FMath::FloorLog2(FMath::Max(NumPackages / 4u, 2u))), 1, 24));
+}
+
+uint32 GetPackageLookupSize(uint32 NumPackages, uint32 BucketBits)
+{
+	const uint64 Size = sizeof(uint32) * ((uint64(1) << BucketBits) + 1 + uint64(NumPackages));
+	return Size <= MAX_uint32 ? uint32(Size) : 0;
+}
+
+} // namespace V2
+
+////////////////////////////////////////////////////////////////////////////////
+/** Fails with OutReason unless the runtime can read the header in place */
+static bool BuildPackageLookupTables(
+	const FIoBuffer& Header,
+	const FIoContainerId& ContainerId,
+	uint32 FileContainerFlags,
+	uint32 CompressionBlockSize,
+	TConstArrayView<FIoChunkId> SortedChunkIds,
+	TConstArrayView<V2::FOnDemandChunkEntry> SortedChunkEntries,
+	TConstArrayView<uint32> BlockSizes,
+	TArray<uint32>& OutTables,
+	uint32& OutNumPackages,
+	uint32& OutBucketBits,
+	FString& OutReason,
+	bool& bOutError)
+{
+	if (EnumHasAnyFlags(static_cast<EIoContainerFlags>(FileContainerFlags), EIoContainerFlags::Encrypted))
+	{
+		OutReason = TEXT("encrypted");
+		return false;
+	}
+
+	const int32 HeaderIndex = Algo::BinarySearch(SortedChunkIds, CreateContainerHeaderChunkId(ContainerId));
+	if (HeaderIndex == INDEX_NONE)
+	{
+		OutReason = TEXT("no container header chunk");
+		return false;
+	}
+
+	const V2::FOnDemandChunkEntry& HeaderEntry = SortedChunkEntries[HeaderIndex];
+	const uint64 RawSize = HeaderEntry.RawSize;
+	const uint64 BlockSize = CompressionBlockSize;
+	if (BlockSize == 0
+		|| IsAligned(BlockSize, FAES::AESBlockSize) == false
+		|| RawSize == 0
+		|| Header.GetSize() < RawSize
+		|| Header.GetSize() != HeaderEntry.EncodedSize)
+	{
+		OutReason = TEXT("unexpected header size");
+		return false;
+	}
+	const uint32 NumBlocks = uint32((RawSize + BlockSize - 1) / BlockSize);
+	if (HeaderEntry.BlockInfo.Count() != NumBlocks)
+	{
+		OutReason = TEXT("unexpected header block count");
+		return false;
+	}
+	for (uint32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
+	{
+		const uint64 RawBlockSize = FMath::Min(BlockSize, RawSize - uint64(BlockIndex) * BlockSize);
+		const uint64 BlockInfoIndex = uint64(HeaderEntry.BlockInfo.Offset()) + BlockIndex;
+		const uint64 EncodedBlockSize = NumBlocks == 1
+			? HeaderEntry.BlockInfo.Size()
+			: (BlockInfoIndex < uint64(BlockSizes.Num()) ? BlockSizes[int32(BlockInfoIndex)] : 0);
+		if (EncodedBlockSize != RawBlockSize)
+		{
+			OutReason = TEXT("compressed header");
+			return false;
+		}
+	}
+
+	// FIoContainerHeaderView::Read needs 8 byte alignment
+	FIoBuffer RawHeader = IsAligned(Header.GetData(), alignof(uint64))
+		? FIoBuffer(FIoBuffer::Wrap, Header.GetView().Left(RawSize))
+		: FIoBuffer(FIoBuffer::Clone, Header.GetView().Left(RawSize));
+	FIoContainerHeaderView ContainerHeader;
+	FIoContainerHeaderStorage ContainerHeaderStorage;
+	if (const FIoStatus Status = FIoContainerHeaderView::Read(MoveTemp(RawHeader), EIoContainerHeaderReadOptions::None, ContainerHeader, ContainerHeaderStorage); Status.IsOk() == false)
+	{
+		OutReason = Status.ToString();
+		return false;
+	}
+
+	const TConstArrayView<FPackageId> PackageIds = ContainerHeader.PackageIds;
+	if (PackageIds.IsEmpty())
+	{
+		OutReason = TEXT("no packages");
+		return false;
+	}
+
+	const uint32 NumPackages = uint32(PackageIds.Num());
+	const uint32 BucketBits = V2::GetPackageLookupBucketBits(NumPackages);
+	const uint32 Size = V2::GetPackageLookupSize(NumPackages, BucketBits);
+	if (Size == 0)
+	{
+		OutReason = TEXT("too many packages");
+		return false;
+	}
+
+	const uint32 NumBuckets = 1u << BucketBits;
+	const int32 BucketShift = 64 - int32(BucketBits);
+	OutTables.SetNumUninitialized(int32(Size / sizeof(uint32)));
+	uint32* BucketStart = OutTables.GetData();
+	uint32* PackageChunkIndex = BucketStart + NumBuckets + 1;
+
+	// Read checked that PackageIds are strictly increasing
+	uint32 PackageIndex = 0;
+	for (uint32 Bucket = 0; Bucket < NumBuckets; ++Bucket)
+	{
+		BucketStart[Bucket] = PackageIndex;
+		while (PackageIndex < NumPackages && (PackageIds[int32(PackageIndex)].Value() >> BucketShift) == Bucket)
+		{
+			++PackageIndex;
+		}
+	}
+	BucketStart[NumBuckets] = PackageIndex;
+
+	for (uint32 Index = 0; Index < NumPackages; ++Index)
+	{
+		const int32 ChunkIndex = Algo::BinarySearch(SortedChunkIds, CreatePackageDataChunkId(PackageIds[int32(Index)]));
+		if (ChunkIndex == INDEX_NONE)
+		{
+			OutReason = FString::Printf(TEXT("package 0x%llX has no package chunk"), PackageIds[int32(Index)].Value());
+			OutTables.Empty();
+			bOutError = true;
+			return false;
+		}
+		PackageChunkIndex[Index] = uint32(ChunkIndex);
+	}
+
+	OutNumPackages = NumPackages;
+	OutBucketBits = BucketBits;
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 class FOnDemandTocWriter::FImpl
 {
 	using FOnDemandStringEntry		= V1::FOnDemandStringEntry;
@@ -332,6 +479,11 @@ public:
 	void SetChunksDirectory(const FString& ChunksDirectory)
 	{
 		Metadata.ChunksDirectory = ChunksDirectory;
+	}
+
+	void SetWritePackageLookupTables(bool bWrite)
+	{
+		bWritePackageLookupTables = bWrite;
 	}
 
 	void BeginContainer(
@@ -530,6 +682,45 @@ public:
 			ContainerEntry.FileContainerFlags 	= Container.FileContainerFlags;
 			ContainerEntry.PartitionCount		= uint32(Container.Partitions.Num());
 
+			TArray<uint32> PackageLookupTables;
+			if (bWritePackageLookupTables && EnumHasAnyFlags(Container.ContainerFlags, EOnDemandContainerEntryFlags::InstallOnDemand))
+			{
+				uint32 NumPackages = 0;
+				uint32 BucketBits = 0;
+				FString Reason;
+				bool bError = false;
+				if (BuildPackageLookupTables(Container.Header, Container.Id, Container.FileContainerFlags, Container.CompressionBlockSize,
+					SortedChunkIds, SortedChunkEntries, BlockSizes, PackageLookupTables, NumPackages, BucketBits, Reason, bError))
+				{
+					ContainerEntry.PackageLookupSize		= IntCastChecked<uint32>(PackageLookupTables.NumBytes());
+					ContainerEntry.PackageLookupCount		= NumPackages;
+					ContainerEntry.PackageLookupBucketBits	= BucketBits;
+					UE_LOGF(LogIas, Display, "Wrote package lookup tables for container '%ls', Packages=%u, BucketBits=%u, Size=%u",
+						*Container.Name, NumPackages, BucketBits, ContainerEntry.PackageLookupSize);
+				}
+				else if (bError)
+				{
+					UE_LOGF(LogIas, Warning, "No package lookup tables for container '%ls': %ls", *Container.Name, *Reason);
+				}
+				else
+				{
+					UE_LOGF(LogIas, Display, "No package lookup tables for container '%ls': %ls", *Container.Name, *Reason);
+				}
+			}
+
+			// Keep the mapped header 8 byte aligned and the lookup tables 4 byte aligned
+			static_assert(sizeof(FOnDemandPartitionEntry) % 4 == 0 && sizeof(FIoChunkId) % 4 == 0 && sizeof(FOnDemandChunkEntry) % 4 == 0
+				&& sizeof(FIoBlockHash) % 4 == 0 && sizeof(FOnDemandTagSetEntry) % 4 == 0);
+			{
+				const int64 ArraysBytes = PackageLookupTables.NumBytes() +
+					Container.Partitions.NumBytes() + SortedChunkIds.NumBytes() + SortedChunkEntries.NumBytes() +
+					BlockSizes.NumBytes() + BlockHashes.NumBytes() + Container.TagSets.NumBytes() + Container.TagSetIndices.NumBytes();
+				const int64 PadBytes = Align(ContainerDataAr.Tell() + ArraysBytes, 8) - (ContainerDataAr.Tell() + ArraysBytes);
+				uint8 Zeros[8] = {};
+				ContainerDataAr.Serialize(Zeros, PadBytes);
+			}
+			SerializeArrayData(ContainerDataAr, PackageLookupTables);
+
 			ContainerEntry.DataOffset = IntCastChecked<uint32>(ContainerDataAr.Tell());
 			{
 				SerializeArrayData(ContainerDataAr, Container.Partitions);
@@ -573,7 +764,7 @@ public:
 		Header.HostGroupName		= WriteString(Metadata.HostGroupName);
 		Header.CompressionFormat	= WriteString(CompressionFormat.ToString());
 		Header.ContainerCount		= Containers.Num();
-		Header.StringTableLen		= StringTableLen;
+		Header.StringTableLen		= Align(StringTableLen, 8);
 
 		const uint64 ContainerDataFileOffset = sizeof(FOnDemandTocHeader) + (sizeof(UTF8CHAR) * Header.StringTableLen) + ContainerEntries.NumBytes();
 		TIoStatusOr<uint64> AttachedChunksPadding = FixupAttachedChunkOffsets(ContainerEntries, ContainerDataFileOffset, uint64(ContainerDataAr.TotalSize()));
@@ -588,6 +779,10 @@ public:
 			for (const FUtf8String& String : StringTable)
 			{
 				Ar.Serialize((void*)*String, sizeof(UTF8CHAR) * String.Len());
+			}
+			{
+				uint8 Zeros[8] = {};
+				Ar.Serialize(Zeros, int64(Header.StringTableLen) - StringTableLen);
 			}
 			const int64 StringTableSize = Ar.Tell() - StringTableOffset;
 
@@ -647,6 +842,7 @@ private:
 	TChunkedArray<FUtf8String>			StringTable;
 	TChunkedArray<FContainer>			Containers;
 	FMetadata							Metadata;
+	bool								bWritePackageLookupTables = false;
 	FContainer*							CurrentContainer = nullptr;
 	int32								StringTableLen = 0;
 };
@@ -693,6 +889,12 @@ void FOnDemandTocWriter::SetChunksDirectory(const FString& ChunksDirectory)
 {
 	check(Impl.IsValid());
 	Impl->SetChunksDirectory(ChunksDirectory);
+}
+
+void FOnDemandTocWriter::SetWritePackageLookupTables(bool bWrite)
+{
+	check(Impl.IsValid());
+	Impl->SetWritePackageLookupTables(bWrite);
 }
 
 void FOnDemandTocWriter::BeginContainer(
@@ -828,6 +1030,9 @@ void FOnDemandTocPatchWriter::Begin(const V2::FOnDemandTocReader& Reader)
 
 	Impl->Header = *Reader.Header;
 	Impl->StringTable.Append(Reader.StringTable, int32(Impl->Header.StringTableLen));
+	// An older TOC's string table may leave the container data and headers misaligned
+	Impl->StringTable.AddZeroed(int32(Align(Impl->Header.StringTableLen, 8) - Impl->Header.StringTableLen));
+	Impl->Header.StringTableLen = Align(Impl->Header.StringTableLen, 8);
 	Impl->bBegun = true;
 }
 
@@ -841,6 +1046,10 @@ void FOnDemandTocPatchWriter::BeginContainer(
 
 	Impl->CurrentContainer.Emplace(ContainerEntry);
 	Impl->CurrentContainer->ContainerFlags |= uint32(EOnDemandContainerEntryFlags::Patch);
+	// The patched TOC drops chunks, so lookup tables indexing the source chunk ids are not written
+	Impl->CurrentContainer->PackageLookupSize		= 0;
+	Impl->CurrentContainer->PackageLookupCount		= 0;
+	Impl->CurrentContainer->PackageLookupBucketBits	= 0;
 	Impl->PartitionEntries	= TArray<V2::FOnDemandPartitionEntry>(ContainerToc.PartitionEntries);
 	Impl->TagSets			= TArray<V2::FOnDemandTagSetEntry>(ContainerToc.TagSets);
 	Impl->TagSetIndices		= TArray<uint32>(ContainerToc.TagSetIndices);
@@ -939,6 +1148,15 @@ void FOnDemandTocPatchWriter::EndContainer()
 	NewEntry.TagSetIndicesCount				= uint32(Impl->TagSetIndices.Num());
 	NewEntry.ContainerHeaderSize			= IntCastChecked<uint32>(Impl->ContainerHeader.GetSize());
 	FLargeMemoryWriter& ContainerDataAr		= Impl->ContainerDataAr;
+	{
+		// Keep the container header 8 byte aligned, as FOnDemandTocWriter does
+		const int64 ArraysBytes =
+			Impl->PartitionEntries.NumBytes() + Impl->ChunkIds.NumBytes() + Impl->ChunkEntries.NumBytes() +
+			Impl->BlockSizes.NumBytes() + Impl->BlockHashes.NumBytes() + Impl->TagSets.NumBytes() + Impl->TagSetIndices.NumBytes();
+		const int64 PadBytes = Align(ContainerDataAr.Tell() + ArraysBytes, 8) - (ContainerDataAr.Tell() + ArraysBytes);
+		uint8 Zeros[8] = {};
+		ContainerDataAr.Serialize(Zeros, PadBytes);
+	}
 	NewEntry.DataOffset						= IntCastChecked<uint32>(ContainerDataAr.Tell());
 	{
 		SerializeArrayData(ContainerDataAr, Impl->PartitionEntries);
@@ -1342,18 +1560,44 @@ TIoStatusOr<FOnDemandContainerTocView> FOnDemandTocReader::ReadContainer(
 
 	const bool bMemoryMap = FPlatformProperties::SupportsMemoryMappedFiles()
 		&& EnumHasAnyFlags(Options, EOnDemandTocReaderOptions::MemoryMap);
+	const bool bMapHeader = bMemoryMap && EnumHasAnyFlags(Options, EOnDemandTocReaderOptions::MapContainerHeader);
+	const int64 MappedSize = ContainerDataSize + (bMapHeader ? int64(Container.ContainerHeaderSize) : 0);
 
+	// The tables are optional, so malformed ones are dropped rather than failing the read
+	int64 PackageLookupSize = 0;
+	if (bMapHeader && Container.PackageLookupSize != 0)
+	{
+		const uint32 BucketBits = Container.PackageLookupBucketBits;
+		if (BucketBits == GetPackageLookupBucketBits(Container.PackageLookupCount)
+			&& Container.PackageLookupCount > 0
+			&& Container.PackageLookupSize == GetPackageLookupSize(Container.PackageLookupCount, BucketBits)
+			&& Container.DataOffset >= Container.PackageLookupSize)
+		{
+			PackageLookupSize = Container.PackageLookupSize;
+		}
+		else
+		{
+			UE_LOGF(LogIas, Warning, "Ignoring malformed package lookup tables of container '%ls' in '%ls'",
+				*FString(GetString(Container.ContainerName)), *Filename);
+		}
+	}
+
+	int64 MappedPrefixSize = 0;
 	if (bMemoryMap)
 	{
 		FOpenMappedResult OpenResult = Ipf.OpenMappedEx(*Filename);
 		if (OpenResult.HasError() == false)
 		{
 			TUniquePtr<IMappedFileHandle> MappedFile = OpenResult.StealValue();
-			TUniquePtr<IMappedFileRegion> Region(MappedFile->MapRegion(ContainerDataOffset, ContainerDataSize));
-
-			if (Region.IsValid())
+			const int64 MapOffset = ContainerDataOffset - PackageLookupSize;
+			if (MapOffset >= 0 && MappedFile->GetFileSize() - MapOffset >= PackageLookupSize + MappedSize)
 			{
-				Storage = FOnDemandTocStorage(Buffer, MoveTemp(MappedFile), MoveTemp(Region));
+				TUniquePtr<IMappedFileRegion> Region(MappedFile->MapRegion(MapOffset, PackageLookupSize + MappedSize));
+				if (Region.IsValid() && Region->GetMappedSize() == PackageLookupSize + MappedSize)
+				{
+					Storage = FOnDemandTocStorage(Buffer, MoveTemp(MappedFile), MoveTemp(Region));
+					MappedPrefixSize = PackageLookupSize;
+				}
 			}
 		}
 	}
@@ -1393,17 +1637,37 @@ TIoStatusOr<FOnDemandContainerTocView> FOnDemandTocReader::ReadContainer(
 			<< TEXT("Failed to seek to container header in '") << Filename << TEXT("'");
 	}
 
-	// The container header is currently copied into a separate buffer
-	FIoBuffer ContainerHeaderChunk(Container.ContainerHeaderSize);
-	if (FileHandle->Read(ContainerHeaderChunk.GetData(), ContainerHeaderChunk.GetSize()) == false)
+	const bool bHeaderMapped = bMapHeader
+		&& Storage.StorageType() == FOnDemandTocStorageType::MemoryMapped
+		&& Storage.GetView().GetSize() == uint64(MappedPrefixSize + MappedSize);
+	FIoBuffer ContainerHeaderChunk;
+	if (bHeaderMapped)
 	{
-		return FIoStatusBuilder(EIoErrorCode::ReadError)
-			<< TEXT("Failed to read container header in '") << Filename << TEXT("'");
+		ContainerHeaderChunk = FIoBuffer(FIoBuffer::Wrap, Storage.GetView().RightChop(uint64(MappedPrefixSize + ContainerDataSize)));
+	}
+	else
+	{
+		// The container header is currently copied into a separate buffer
+		ContainerHeaderChunk = FIoBuffer(Container.ContainerHeaderSize);
+		if (FileHandle->Read(ContainerHeaderChunk.GetData(), ContainerHeaderChunk.GetSize()) == false)
+		{
+			return FIoStatusBuilder(EIoErrorCode::ReadError)
+				<< TEXT("Failed to read container header in '") << Filename << TEXT("'");
+		}
 	}
 
-	FMemoryView ContainerData = Storage.GetView();
+	FMemoryView ContainerData = Storage.GetView().Mid(uint64(MappedPrefixSize), uint64(ContainerDataSize));
 	FOnDemandContainerTocView View;
 	View.Header = FOnDemandContainerTocHeaderView(Header, StringTable, &Container);
+
+	if (MappedPrefixSize > 0 && bHeaderMapped && IsAligned(Storage.GetView().GetData(), alignof(uint32)))
+	{
+		const uint32* Tables = static_cast<const uint32*>(Storage.GetView().GetData());
+		const int32 NumBucketStarts = int32((1u << Container.PackageLookupBucketBits) + 1);
+		View.PackageBucketStart = MakeArrayView(Tables, NumBucketStarts);
+		View.PackageChunkIndex = MakeArrayView(Tables + NumBucketStarts, int32(Container.PackageLookupCount));
+		View.PackageBucketBits = Container.PackageLookupBucketBits;
+	}
 
 	View.PartitionEntries = MakeArrayView(reinterpret_cast<const FOnDemandPartitionEntry*>(ContainerData.GetData()), Container.PartitionCount);
 	ContainerData += View.PartitionEntries.NumBytes();
@@ -1668,3 +1932,121 @@ FString LexToString(UE::IoStore::Serialization::EOnDemandContainerEntryFlags Fla
 	return FString::ConstructFromPtrSize(Sb.ToString(), Sb.Len());
 }
 
+
+#if WITH_IOSTORE_ONDEMAND_TESTS
+
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "TestHarness.h"
+
+TEST_CASE("IoStore::OnDemand::ContainerToc::PackageLookupTables", "[IoStoreOnDemand]")
+{
+	using namespace UE::IoStore::Serialization;
+
+	const FIoContainerId ContainerId = FIoContainerId::FromName(FName(TEXT("PackageLookupTablesTest")));
+	TArray<FPackageId> PackageIds;
+	for (uint64 Index = 1; Index <= 1000; ++Index)
+	{
+		PackageIds.Add(FPackageId::FromValue(Index * 0x9E3779B97F4A7C15ull));
+	}
+	PackageIds.Sort();
+
+	FIoContainerHeader Header;
+	Header.ContainerId = ContainerId;
+	Header.PackageIds = PackageIds;
+	Header.StoreEntries.SetNumZeroed(PackageIds.Num() * int32(sizeof(FFilePackageStoreEntry)));
+	FLargeMemoryWriter HeaderAr(0, true);
+	HeaderAr << Header;
+	const FIoBuffer HeaderBuffer(FIoBuffer::Clone, HeaderAr.GetData(), uint64(HeaderAr.TotalSize()));
+
+	auto WriteToc = [&ContainerId, &PackageIds, &HeaderBuffer](bool bWriteTables, const FString& Filename)
+	{
+		FOnDemandTocWriter Writer;
+		Writer.SetMetadata(TEXT("Test"), TEXT("Test"));
+		Writer.SetWritePackageLookupTables(bWriteTables);
+		Writer.BeginContainer(TEXT("Test"), ContainerId, FIoHash::Zero, FGuid(), 64 << 10, 0, EOnDemandContainerEntryFlags::InstallOnDemand, HeaderBuffer);
+		const int32 Partition = Writer.BeginPartition();
+		auto AddRawChunk = [&Writer, Partition](const FIoChunkId& ChunkId, FIoBuffer Data)
+		{
+			const uint32 BlockSizes[] = { uint32(Data.GetSize()) };
+			const FIoBlockHash BlockHashes[] = { 0 };
+			Writer.AddChunk(Partition, ChunkId, Data, BlockSizes, BlockHashes, Data.GetSize());
+		};
+		AddRawChunk(CreateContainerHeaderChunkId(ContainerId), HeaderBuffer);
+		const uint8 Byte = 1;
+		for (const FPackageId& PackageId : PackageIds)
+		{
+			AddRawChunk(CreatePackageDataChunkId(PackageId), FIoBuffer(FIoBuffer::Clone, &Byte, 1));
+		}
+		FIoHash PartitionHash;
+		Writer.EndPartition(Partition, PartitionHash);
+		Writer.EndContainer(NAME_None);
+		return Writer.Write(Filename).IsOk();
+	};
+
+	auto ReadTables = [](const FString& Filename, V2::EOnDemandTocReaderOptions Options, V2::FOnDemandContainerTocView& OutView, FOnDemandTocStorage& OutStorage)
+	{
+		TIoStatusOr<V2::FOnDemandTocReader> Reader = V2::FOnDemandTocReader::Read(Filename);
+		REQUIRE(Reader.IsOk());
+		REQUIRE(Reader.ValueOrDie().Containers().Num() == 1);
+		TIoStatusOr<V2::FOnDemandContainerTocView> View = Reader.ValueOrDie().ReadContainer(Reader.ValueOrDie().Containers()[0], OutStorage, Options);
+		REQUIRE(View.IsOk());
+		OutView = View.ConsumeValueOrDie();
+	};
+
+	const FString Filename = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("PackageLookupTables"), TEXT(".uondemandtoc"));
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().Delete(*Filename);
+	};
+
+	SECTION("mapped tables index the header PackageIds and sorted chunk ids")
+	{
+		REQUIRE(WriteToc(true, Filename));
+		V2::FOnDemandContainerTocView View;
+		FOnDemandTocStorage Storage;
+		ReadTables(Filename, V2::EOnDemandTocReaderOptions::MemoryMap | V2::EOnDemandTocReaderOptions::MapContainerHeader, View, Storage);
+		if (FPlatformProperties::SupportsMemoryMappedFiles())
+		{
+			const uint32 BucketBits = V2::GetPackageLookupBucketBits(uint32(PackageIds.Num()));
+			REQUIRE(View.PackageBucketBits == BucketBits);
+			REQUIRE(View.PackageBucketStart.Num() == (1 << BucketBits) + 1);
+			REQUIRE(View.PackageChunkIndex.Num() == PackageIds.Num());
+			CHECK(View.PackageBucketStart.Last() == uint32(PackageIds.Num()));
+			for (int32 Index = 0; Index < PackageIds.Num(); ++Index)
+			{
+				const uint32 Bucket = uint32(PackageIds[Index].Value() >> (64 - BucketBits));
+				CHECK(uint32(Index) >= View.PackageBucketStart[Bucket]);
+				CHECK(uint32(Index) < View.PackageBucketStart[Bucket + 1]);
+				CHECK(View.ChunkIds[View.PackageChunkIndex[Index]] == CreatePackageDataChunkId(PackageIds[Index]));
+			}
+			CHECK(View.ChunkIds.Num() == PackageIds.Num() + 1);
+			CHECK(View.ContainerHeaderChunk.GetSize() == HeaderBuffer.GetSize());
+			CHECK(FMemory::Memcmp(View.ContainerHeaderChunk.GetData(), HeaderBuffer.GetData(), HeaderBuffer.GetSize()) == 0);
+		}
+	}
+
+	SECTION("readers that do not map the header skip the tables")
+	{
+		REQUIRE(WriteToc(true, Filename));
+		V2::FOnDemandContainerTocView View;
+		FOnDemandTocStorage Storage;
+		ReadTables(Filename, V2::EOnDemandTocReaderOptions::None, View, Storage);
+		CHECK(View.PackageBucketStart.IsEmpty());
+		CHECK(View.PackageChunkIndex.IsEmpty());
+		CHECK(View.ChunkIds.Num() == PackageIds.Num() + 1);
+	}
+
+	SECTION("TOCs written without tables read as before")
+	{
+		REQUIRE(WriteToc(false, Filename));
+		V2::FOnDemandContainerTocView View;
+		FOnDemandTocStorage Storage;
+		ReadTables(Filename, V2::EOnDemandTocReaderOptions::MemoryMap | V2::EOnDemandTocReaderOptions::MapContainerHeader, View, Storage);
+		CHECK(View.PackageBucketStart.IsEmpty());
+		CHECK(View.ChunkIds.Num() == PackageIds.Num() + 1);
+	}
+}
+
+#endif

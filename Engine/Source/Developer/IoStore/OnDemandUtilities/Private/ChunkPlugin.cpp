@@ -304,13 +304,14 @@ struct FChunkParams
 
 struct FChunkOutput
 {
-	FChunkOutput(const FString& HostGroupName, const FString& Platform, const FString& BuildVersion)
+	FChunkOutput(const FString& HostGroupName, const FString& Platform, const FString& BuildVersion, bool bWritePackageLookupTables)
 	{
 		const TCHAR* ChunksDirectory = TEXT(""); // TODO: Should we be setting this to something?
 
 		InstallOnDemandToc.SetMetadata(BuildVersion, Platform);
 		InstallOnDemandToc.SetChunksDirectory(ChunksDirectory);
 		InstallOnDemandToc.SetHostGroup(HostGroupName);
+		InstallOnDemandToc.SetWritePackageLookupTables(bWritePackageLookupTables);
 
 		StreamOnDemandToc.SetMetadata(BuildVersion, Platform);
 		StreamOnDemandToc.SetChunksDirectory(ChunksDirectory);
@@ -496,6 +497,7 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 	const bool bIncludeSigPak			= Context.Get<bool>(TEXT("-IncludeSigPak"), false);
 	const bool bDeleteContainerFiles	= !Context.Get<bool>(TEXT("-KeepContainerFiles"), false);
 	const bool bValidateChunks			= Context.Get<bool>(TEXT("-ValidateChunks"), false);
+	const bool bWritePackageLookupTables = Context.Get<bool>(TEXT("-WritePackageLookupTables"), false);
 
 	FString OutputFolder				= InOutputFolder;
 	FString ContainerFolder				= InputFolder;
@@ -574,7 +576,7 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 		return -1;
 	}
 
-	FChunkOutput Output(HostGroupName, Platform, BuildVersion);
+	FChunkOutput Output(HostGroupName, Platform, BuildVersion, bWritePackageLookupTables);
 
 	for (const FString& Filename : ContainerFilenames)
 	{
@@ -753,6 +755,7 @@ static FCommand ChunkPluginCommand(
 		TArgument<int32>(TEXT("-MaxPartitionSize"),			TEXT("Max partition size in bytes.")),
 		TArgument<int32>(TEXT("-InstallMaxPartitionSize"),	TEXT("Max partition size in bytes for install on-demand containers. Defaults to -MaxPartitionSize.")),
 		TArgument<int32>(TEXT("-StreamMaxPartitionSize"),	TEXT("Max partition size in bytes for stream on-demand containers. Defaults to -MaxPartitionSize.")),
+		TArgument<bool>(TEXT("-WritePackageLookupTables"),	TEXT("Write package lookup tables for install on-demand containers whose header can be read in place")),
 		TArgument<bool>(TEXT("-ValidateChunks"),			TEXT("Runs additional validation on chunks after they are read from the container and before they are written out")),
 		S3Arguments,
 	}

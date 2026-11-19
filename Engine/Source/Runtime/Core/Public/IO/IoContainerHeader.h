@@ -5,11 +5,13 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "HAL/Platform.h"
+#include "IO/IoBuffer.h"
 #include "IO/IoContainerId.h"
 #include "IO/IoStatus.h"
 #include "IO/PackageId.h"
 #include "Misc/EnumClassFlags.h"
 #include "Serialization/MappedName.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/NameBatchSerialization.h"
 
 class FArchive;
@@ -141,10 +143,34 @@ enum class EIoContainerHeaderVersion : uint32
 	SoftPackageReferences = 4,
 	SoftPackageReferencesOffset = 5,
 	RefOnlyPackages = 6,
+	AlignedArrays = 7,
 
 	LatestPlusOne,
 	Latest = LatestPlusOne - 1
 };
+
+/** Why a container header was not read in place */
+enum class EIoContainerHeaderInPlaceFallback : uint32
+{
+	None			= 0,
+	Encrypted		= 1 << 0,
+	EncodedBlocks	= 1 << 1,
+	NotMapped		= 1 << 2,
+	HashMismatch	= 1 << 3,
+	Format			= 1 << 4,
+	LoadFailed		= 1 << 5,
+	Corrupt			= 1 << 6,
+};
+ENUM_CLASS_FLAGS(EIoContainerHeaderInPlaceFallback);
+
+enum class EIoContainerHeaderReadOptions : uint8
+{
+	None						= 0,
+	ReadSoftPackageReferences	= 1 << 0,
+};
+ENUM_CLASS_FLAGS(EIoContainerHeaderReadOptions);
+
+struct FIoContainerHeaderView;
 
 struct FIoContainerHeader
 {
@@ -165,6 +191,8 @@ struct FIoContainerHeader
 	FIoContainerHeaderSoftPackageReferences SoftPackageReferences;
 	FIoContainerHeaderRefOnlyPackages RefOnlyPackages;
 	TArray<EIoContainerHeaderPatchFlags> PatchFlags; //Transient, EIoContainerHeaderPatchFlags[PackageIds.Num()]
+	/** Transient, the version operator<< last read or wrote. Selects the layout of the deferred soft package references. */
+	EIoContainerHeaderVersion SerializedVersion = EIoContainerHeaderVersion::Latest;
 
 	CORE_API friend FArchive& operator<<(FArchive& Ar, FIoContainerHeader& ContainerHeader);
 
@@ -176,4 +204,91 @@ struct FIoContainerHeader
 
 	[[nodiscard]] static CORE_API TIoStatusOr<FIoContainerHeader> Trim(const FIoContainerHeader& Header, TConstArrayView<FPackageId> ToKeep);
 	[[nodiscard]] static CORE_API FIoContainerHeader CreatePatch(const FIoContainerId& ContainerId, TConstArrayView<FIoChunkId> DeletedChunkIds);
+
+	/** Unchecked, so PackageIds may be unsorted. Survives moving the header, not destroying it or changing its arrays. */
+	[[nodiscard]] CORE_API FIoContainerHeaderView AsView() const;
+};
+
+enum class EIoContainerHeaderStorageType : uint8
+{
+	Empty = 0,
+	Deserialized,
+	InPlace
+};
+
+/**
+ * Owns what an FIoContainerHeaderView points into
+ */
+class FIoContainerHeaderStorage
+{
+public:
+	FIoContainerHeaderStorage() = default;
+
+	explicit FIoContainerHeaderStorage(FIoContainerHeader&& InHeader)
+		: Header(MoveTemp(InHeader))
+		, StorageType(EIoContainerHeaderStorageType::Deserialized)
+	{
+	}
+
+	/** For FIoContainerHeaderView::Read: InHeader holds only the tables not read in place. */
+	FIoContainerHeaderStorage(FIoBuffer InRawHeader, FIoContainerHeader&& InHeader)
+		: RawHeader(MoveTemp(InRawHeader))
+		, Header(MoveTemp(InHeader))
+		, StorageType(EIoContainerHeaderStorageType::InPlace)
+	{
+	}
+
+	FIoContainerHeaderStorage(FIoContainerHeaderStorage&&) = default;
+	FIoContainerHeaderStorage& operator=(FIoContainerHeaderStorage&&) = default;
+
+	FIoContainerHeaderStorage(const FIoContainerHeaderStorage&) = delete;
+	FIoContainerHeaderStorage& operator=(const FIoContainerHeaderStorage&) = delete;
+
+	EIoContainerHeaderStorageType GetStorageType() const
+	{
+		return StorageType;
+	}
+
+private:
+	FIoBuffer						RawHeader;
+	FIoContainerHeader				Header;
+	EIoContainerHeaderStorageType	StorageType = EIoContainerHeaderStorageType::Empty;
+};
+
+/** Reference-only packages of a container header, see FIoContainerHeaderRefOnlyPackages. */
+struct FIoContainerHeaderRefOnlyView
+{
+	/** Strictly increasing from AlignedArrays on */
+	TConstArrayView<FPackageId>								PackageIds;
+	TConstArrayView<FPackageId>								SoftPackageIds;
+	/** [PackageIds.Num()], or empty if absent or not read */
+	TConstArrayView<FFilePackageStoreEntrySoftReferences>	SoftReferences;
+};
+
+/** Package tables of a container header, valid while the storage filled by Read or the header passed to AsView is. */
+struct FIoContainerHeaderView
+{
+	FIoContainerId											ContainerId;
+	TConstArrayView<FPackageId>								PackageIds;
+	/** [PackageIds.Num()] */
+	TConstArrayView<FFilePackageStoreEntry>					StoreEntries;
+	TConstArrayView<FPackageId>								SoftPackageIds;
+	/** [PackageIds.Num()], or empty if absent or not read */
+	TConstArrayView<FFilePackageStoreEntrySoftReferences>	SoftReferences;
+	TConstArrayView<FDisplayNameEntryId>					RedirectsNameMap;
+	TConstArrayView<FIoContainerHeaderLocalizedPackage>		LocalizedPackages;
+	TConstArrayView<FIoContainerHeaderPackageRedirect>		PackageRedirects;
+	/** Filled by AsView only: Read returns InvalidParameter for headers with reference-only packages */
+	FIoContainerHeaderRefOnlyView							RefOnlyPackages;
+
+	/**
+	 * Reads an AlignedArrays or later header without copying its package tables, and validates them for lookups.
+	 * RawHeader must be 8 byte aligned, and wrapped bytes must outlive OutStorage. The outputs are unchanged on failure.
+	 * @return InvalidParameter if the header cannot be read in place, CorruptToc if it is malformed.
+	 */
+	[[nodiscard]] static CORE_API FIoStatus Read(
+		FIoBuffer RawHeader,
+		EIoContainerHeaderReadOptions Options,
+		FIoContainerHeaderView& OutView,
+		FIoContainerHeaderStorage& OutStorage);
 };

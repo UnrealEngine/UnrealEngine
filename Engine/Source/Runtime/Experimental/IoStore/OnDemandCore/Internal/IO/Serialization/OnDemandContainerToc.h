@@ -181,6 +181,8 @@ public:
 									const FString& TargetPlatform);
 	UE_API void					SetHostGroup(const FString& HostGroupName);
 	UE_API void					SetChunksDirectory(const FString& ChunksDirectory);
+	/** Only useful for platforms that memory map the TOC. */
+	UE_API void					SetWritePackageLookupTables(bool bWrite);
 	UE_API void					BeginContainer(
 									const FString& ContainerName,
 									const FIoContainerId& ContainerId,
@@ -265,9 +267,26 @@ struct FOnDemandContainerEntry
 	uint32					ContainerFlags = 0; // EOnDemandContainerEntryFlags
 	uint32					FileContainerFlags = 0; // EIoContainerFlags
 	uint32					PartitionCount = 0;
-	int8					Pad[32] = {0};
+	/**
+	 * Optional package lookup tables, stored in the PackageLookupSize bytes before DataOffset. Older readers skip them.
+	 * Both are uint32 arrays, exposed as FOnDemandContainerTocView::PackageBucketStart and PackageChunkIndex:
+	 * - PackageBucketStart: (1 << PackageLookupBucketBits) + 1 entries. A package's bucket is the top PackageLookupBucketBits number
+	 *   of bits of its PackageId. The container header's PackageIds are sorted, so bucket B's packages are
+	 *   PackageIds[PackageBucketStart[B]] up to, not including, PackageIds[PackageBucketStart[B + 1]].
+	 * - PackageChunkIndex: PackageLookupCount entries in PackageIds order. Entry I is the index of package I's
+	 *   package data chunk in this TOC's sorted ChunkIds, so finding the chunk needs no search.
+	 * No ContainerFlags bit, since tools compare ContainerFlags for equality.
+	 */
+	uint32					PackageLookupSize = 0;
+	uint32					PackageLookupCount = 0;
+	uint32					PackageLookupBucketBits = 0;
+	int8					Pad[20] = {0};
 };
 static_assert(sizeof(FOnDemandContainerEntry) == 128);
+static_assert(offsetof(FOnDemandContainerEntry, PartitionCount) == 92
+	&& offsetof(FOnDemandContainerEntry, PackageLookupSize) == 96
+	&& offsetof(FOnDemandContainerEntry, PackageLookupCount) == 100
+	&& offsetof(FOnDemandContainerEntry, PackageLookupBucketBits) == 104);
 
 struct FOnDemandChunkBlockInfo
 {
@@ -375,7 +394,8 @@ struct FOnDemandContainerTocView
 enum class EOnDemandTocReaderOptions : uint32
 {
 	None		= 0,
-	MemoryMap	= (1 << 0)
+	MemoryMap	= (1 << 0),
+	MapContainerHeader	= (1 << 1)
 };
 ENUM_CLASS_FLAGS(EOnDemandTocReaderOptions);
 
@@ -544,6 +564,11 @@ struct FOnDemandChunkEntry
 };
 static_assert(sizeof(FOnDemandChunkEntry) == 36);
 
+/** Bucket bits of the package lookup tables for a container header with NumPackages packages */
+UE_API uint32 GetPackageLookupBucketBits(uint32 NumPackages);
+/** In bytes, 0 if it does not fit in uint32. */
+UE_API uint32 GetPackageLookupSize(uint32 NumPackages, uint32 BucketBits);
+
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandContainerTocView
 {
@@ -555,6 +580,10 @@ struct FOnDemandContainerTocView
 	TConstArrayView<FIoBlockHash>				BlockHashes;
 	TConstArrayView<FOnDemandTagSetEntry>		TagSets;
 	TConstArrayView<uint32>						TagSetIndices;
+	/** Only set when the container header is memory mapped, see FOnDemandContainerEntry::PackageLookupSize. */
+	TConstArrayView<uint32>						PackageBucketStart;
+	TConstArrayView<uint32>						PackageChunkIndex;
+	uint32										PackageBucketBits = 0;
 	FIoBuffer									ContainerHeaderChunk; // FIoContainerHeader
 	TConstArrayView<FOnDemandAttachedChunkEntry>	AttachedChunkEntries; // Sorted by chunk ID
 	FMemoryView									AttachedChunks; // The attached chunk section, entry offsets are relative to it

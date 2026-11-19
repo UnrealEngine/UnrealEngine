@@ -949,6 +949,7 @@ struct FUploadParams
 	bool bDeletePakFiles = true;
 	bool bPerContainerTocs = false;
 	bool bIgnoreContainerFlags = false;
+	bool bWritePackageLookupTables = false;
 	bool bValidateChunks = false;
 
 	FIoStatus Validate() const;
@@ -1000,6 +1001,7 @@ static FUploadParams BuildUploadParams(const FContext& Context)
 	Ret.TagSetFile				= Context.Get<FStringView>(TEXT("-TagSetFile"),				Ret.TagSetFile);
 	Ret.SummaryDir				= Context.Get<FStringView>(TEXT("-SummaryDir"),				Ret.SummaryDir);
 	Ret.bPerContainerTocs		= Context.Get<bool>(TEXT("-PerContainerTocs"),				Ret.bPerContainerTocs);
+	Ret.bWritePackageLookupTables = Context.Get<bool>(TEXT("-WritePackageLookupTables"),	Ret.bWritePackageLookupTables);
 	Ret.MaxConcurrentUploads	= Context.Get<int32>(TEXT("-MaxConcurrentUploads"),			FUploadSettings::MaxConcurrentUploads);
 	Ret.MaxTocListCount			= Context.Get<int32>(TEXT("-MaxTocListCount"),				FUploadSettings::MaxTocListCount);
 	Ret.MaxTocDownloadCount		= Context.Get<int32>(TEXT("-MaxTocDownloadCount"),			FUploadSettings::MaxTocDownloadCount);
@@ -1145,6 +1147,7 @@ FIoStatus SaveContainerToc(
 	TocWriter.SetMetadata(UploadParams.BuildVersion, UploadParams.TargetPlatform);
 	TocWriter.SetChunksDirectory(ChunksDirectory);
 	TocWriter.SetHostGroup(UploadParams.HostGroupName);
+	TocWriter.SetWritePackageLookupTables(UploadParams.bWritePackageLookupTables);
 
 	if (TIoStatusOr<uint64> Status = TocWriter.Write(FilePath); Status.IsOk())
 	{
@@ -1549,6 +1552,7 @@ static FCommand UploadCommand(
 		TArgument<bool>(TEXT("-KeepContainerFiles"),			TEXT("Do not delete container files after upload")),
 		TArgument<bool>(TEXT("-KeepPakFiles"),					TEXT("Do not delete the springboard pak files")),
 		TArgument<bool>(TEXT("-PerContainerTocs"),				TEXT("Whether to generate TOC's for each container file(s)")),
+		TArgument<bool>(TEXT("-WritePackageLookupTables"),		TEXT("Write package lookup tables for install-on-demand containers whose header can be read in place")),
 		TArgument<bool>(TEXT("-IgnoreContainerFlags"),			TEXT("Whether to ignore the OnDemand container flag")),
 		TArgument<bool>(TEXT("-StreamOnDemand"),				TEXT("Set the content to be streamed on-demand")),
 		TArgument<bool>(TEXT("-InstallOnDemand"),				TEXT("Set the content to be installed on-demand")),
