@@ -49,8 +49,8 @@ namespace LyraGameSettingRegistryVideo
 		if (Window && Window->GetNativeWindow())
 		{
 			FHDRMetaData MetaData;
-			const FVector2D TopLeft = Window->GetPositionInScreen();
-			HDRGetMetaDataForWindow(MetaData, TopLeft, TopLeft + Window->GetSizeInScreen(), Window->GetNativeWindow()->GetOSWindowHandle());
+			const FVector2D TopLeft(Window->GetPositionInScreen());
+			HDRGetMetaDataForWindow(MetaData, TopLeft, TopLeft + FVector2D(Window->GetSizeInScreen()), Window->GetNativeWindow()->GetOSWindowHandle());
 			return MetaData.bHDRSupported;
 		}
 		return IsHDREnabled();

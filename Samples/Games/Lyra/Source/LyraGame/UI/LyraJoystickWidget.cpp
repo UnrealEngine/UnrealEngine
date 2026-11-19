@@ -19,7 +19,7 @@ FReply ULyraJoystickWidget::NativeOnTouchStarted(const FGeometry& InGeometry, co
 {
 	Super::NativeOnTouchStarted(InGeometry, InGestureEvent);
 	
-	TouchOrigin = InGestureEvent.GetScreenSpacePosition();
+	TouchOrigin = FVector2D(InGestureEvent.GetScreenSpacePosition());
 
 	FReply Reply = FReply::Handled();
 	if (!HasMouseCaptureByUser(InGestureEvent.GetUserIndex(), InGestureEvent.GetPointerIndex()))
@@ -75,12 +75,12 @@ void ULyraJoystickWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 
 void ULyraJoystickWidget::HandleTouchDelta(const FGeometry& InGeometry, const FPointerEvent& InGestureEvent)
 {
-	const FVector2D& ScreenSpacePos = InGestureEvent.GetScreenSpacePosition();
-	
-	// The center of the geo locally is just half its size
-	FVector2D LocalStickCenter = InGeometry.GetAbsoluteSize() * 0.5f;
+	const FVector2D ScreenSpacePos(InGestureEvent.GetScreenSpacePosition());
 
-	FVector2D ScreenSpaceStickCenter = InGeometry.LocalToAbsolute(LocalStickCenter);
+	// The center of the geo locally is just half its size
+	FVector2f LocalStickCenter = InGeometry.GetAbsoluteSize() * 0.5f;
+
+	FVector2D ScreenSpaceStickCenter(InGeometry.LocalToAbsolute(LocalStickCenter));
 	// Get the offset from the origin
 	FVector2D MoveStickOffset = (ScreenSpacePos - ScreenSpaceStickCenter);
 	if (bNegateYAxis)

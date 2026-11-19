@@ -49,7 +49,7 @@ int32 SCircumferenceMarkerWidget::OnPaint(const FPaintArgs& Args, const FGeometr
 {
 	const bool bIsEnabled = ShouldBeEnabled(bParentEnabled);
 	const ESlateDrawEffect DrawEffects = bIsEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
-	const FVector2D LocalCenter = AllottedGeometry.GetLocalPositionAtCoordinates(FVector2D(0.5f, 0.5f));
+	const FVector2f LocalCenter = AllottedGeometry.GetLocalPositionAtCoordinates(FVector2f(0.5f, 0.5f));
 
 	const bool bDrawMarkers = (MarkerList.Num() > 0) && (MarkerBrush != nullptr);
 
@@ -67,7 +67,7 @@ int32 SCircumferenceMarkerWidget::OnPaint(const FPaintArgs& Args, const FGeometr
 			{
 				const FSlateRenderTransform MarkerTransform = GetMarkerRenderTransform(Marker, BaseRadius, ApplicationScale);
 
-				const FPaintGeometry Geometry(AllottedGeometry.ToPaintGeometry(MarkerBrush->ImageSize, FSlateLayoutTransform(LocalCenter - (MarkerBrush->ImageSize * 0.5f)), MarkerTransform, FVector2D(0.0f, 0.0f)));
+				const FPaintGeometry Geometry(AllottedGeometry.ToPaintGeometry(MarkerBrush->ImageSize, FSlateLayoutTransform(LocalCenter - (MarkerBrush->ImageSize * 0.5f)), MarkerTransform, FVector2f(0.0f, 0.0f)));
 				FSlateDrawElement::MakeBox(OutDrawElements, LayerId, Geometry, MarkerBrush, DrawEffects, MarkerColor);
 			}
 		}

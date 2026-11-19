@@ -25,7 +25,7 @@ int32 SHitMarkerConfirmationWidget::OnPaint(const FPaintArgs& Args, const FGeome
 {
 	const bool bIsEnabled = ShouldBeEnabled(bParentEnabled);
 	const ESlateDrawEffect DrawEffects = bIsEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
-	const FVector2D LocalCenter = AllottedGeometry.GetLocalPositionAtCoordinates(FVector2D(0.5f, 0.5f));
+	const FVector2f LocalCenter = AllottedGeometry.GetLocalPositionAtCoordinates(FVector2f(0.5f, 0.5f));
 
 	const bool bDrawMarkers = (HitNotifyOpacity > KINDA_SMALL_NUMBER);
 
@@ -43,7 +43,7 @@ int32 SHitMarkerConfirmationWidget::OnPaint(const FPaintArgs& Args, const FGeome
 
 		if ((LastWeaponDamageScreenLocations.Num() > 0) && (PerHitMarkerImage != nullptr))
 		{
-			const FVector2D HalfAbsoluteSize = AllottedGeometry.GetAbsoluteSize() * 0.5f;
+			const FVector2f HalfAbsoluteSize = AllottedGeometry.GetAbsoluteSize() * 0.5f;
 
 			for (const FLyraScreenSpaceHitLocation& Hit : LastWeaponDamageScreenLocations)
 			{
@@ -58,7 +58,7 @@ int32 SHitMarkerConfirmationWidget::OnPaint(const FPaintArgs& Args, const FGeome
 					(InWidgetStyle.GetColorAndOpacityTint() * LocationMarkerImage->GetTint(InWidgetStyle));
 				MarkerColor.A *= HitNotifyOpacity;
 
-				const FVector2D WindowSSLocation = Hit.Location + MyCullingRect.GetTopLeft(); // Accounting for window trim when not in fullscreen mode
+				const FVector2f WindowSSLocation = FVector2f(Hit.Location) + MyCullingRect.GetTopLeft(); // Accounting for window trim when not in fullscreen mode
 				const FSlateRenderTransform DrawPos(AllottedGeometry.AbsoluteToLocal(WindowSSLocation));
 
 				const FPaintGeometry Geometry(AllottedGeometry.ToPaintGeometry(LocationMarkerImage->ImageSize, FSlateLayoutTransform(-(LocationMarkerImage->ImageSize * 0.5f)), DrawPos));

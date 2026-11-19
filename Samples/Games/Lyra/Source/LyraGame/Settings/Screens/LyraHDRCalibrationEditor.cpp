@@ -50,8 +50,8 @@ namespace HDRCalibrationEditor
 		{
 			return false;
 		}
-		const FVector2D TopLeft = Window->GetPositionInScreen();
-		HDRGetMetaDataForWindow(OutMetaData, TopLeft, TopLeft + Window->GetSizeInScreen(), Window->GetNativeWindow()->GetOSWindowHandle());
+		const FVector2D TopLeft(Window->GetPositionInScreen());
+		HDRGetMetaDataForWindow(OutMetaData, TopLeft, TopLeft + FVector2D(Window->GetSizeInScreen()), Window->GetNativeWindow()->GetOSWindowHandle());
 		return true;
 	}
 

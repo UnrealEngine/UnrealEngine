@@ -92,7 +92,7 @@ public:
 				Arrow,
 				DrawEffects,
 				FMath::DegreesToRadians(GetRotation()),
-				TOptional<FVector2D>(),
+				TOptional<FVector2f>(),
 				FSlateDrawElement::RelativeToElement,
 				FinalColorAndOpacity
 			);
@@ -115,7 +115,7 @@ public:
 	{
 		if (Arrow)
 		{
-			return Arrow->ImageSize;
+			return FVector2D(Arrow->ImageSize);
 		}
 		else
 		{
@@ -318,9 +318,9 @@ void SActorCanvas::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrange
 	//Make sure we have a player. If we don't, we can't project anything
 	if (bShowAnyIndicators)
 	{
-		const FVector2D ArrowWidgetSize = ActorCanvasArrowBrush->GetImageSize();
+		const FVector2D ArrowWidgetSize(ActorCanvasArrowBrush->GetImageSize());
 		const FIntPoint FixedPadding = FIntPoint(10.0f, 10.0f) + FIntPoint(ArrowWidgetSize.X, ArrowWidgetSize.Y);
-		const FVector Center = FVector(AllottedGeometry.Size * 0.5f, 0.0f);
+		const FVector Center = FVector(FVector2D(AllottedGeometry.GetLocalSize() * 0.5f), 0.0f);
 
 		// Sort the children
 		TArray<const SActorCanvas::FSlot*> SortedSlots;
@@ -472,9 +472,8 @@ void SActorCanvas::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrange
 					// Inject the arrow on top of the indicator
 					ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(
 						ArrowWidgetToUse,			// The child widget being arranged
-						FinalPosition,				// Child's local position (i.e. position within parent)
-						ArrowWidgetSize,			// Child's size
-						1.f							// Child's scale
+						FVector2f(ArrowWidgetSize),	// Child's size
+						FSlateLayoutTransform(1.f, FVector2f(FinalPosition))	// Child's scale and local position (i.e. position within parent)
 					));
 				}
 			}
@@ -484,9 +483,8 @@ void SActorCanvas::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrange
 			// Add the information about this child to the output list (ArrangedChildren)
 			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(
 				CurChild.GetWidget(),
-				ScreenPosition + SlotOffset,
-				SlotSize,
-				1.f
+				FVector2f(SlotSize),
+				FSlateLayoutTransform(1.f, FVector2f(ScreenPosition + SlotOffset))
 			));
 		}
 	}
@@ -667,7 +665,7 @@ void SActorCanvas::GetOffsetAndSize(const UIndicatorDescriptor* Indicator,
 	TSharedPtr<SWidget> CanvasHost = Indicator->CanvasHost.Pin();
 	if (CanvasHost.IsValid())
 	{
-		OutSize = CanvasHost->GetDesiredSize();
+		OutSize = FVector2D(CanvasHost->GetDesiredSize());
 	}
 
 	//handle horizontal alignment

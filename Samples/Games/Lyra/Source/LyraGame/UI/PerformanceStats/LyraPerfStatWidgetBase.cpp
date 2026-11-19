@@ -29,7 +29,7 @@ int32 SLyraLatencyGraph::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 		FCoreStyle::Get().GetBrush("BlackBrush"),
 		ESlateDrawEffect::NoPixelSnapping,
 		0,
-		TOptional<FVector2D>(),
+		TOptional<FVector2f>(),
 		FSlateDrawElement::RelativeToElement,
 		BackgroundColor);
 
@@ -57,10 +57,10 @@ void SLyraLatencyGraph::DrawTotalLatency(const FGeometry& AllottedGeometry, FSla
 		return;
 	}
 	
-	static TArray<FVector2D> Points;
+	static TArray<FVector2f> Points;
 	Points.Reset(GraphData->GetSampleSize() + 1);
 	
-	const FVector2D WidgetSize = AllottedGeometry.GetLocalSize();
+	const FVector2D WidgetSize(AllottedGeometry.GetLocalSize());
 	const float LineThickness = 1.0f;
 	const double XSlice = WidgetSize.X / static_cast<double>(GraphData->GetSampleSize());
 	const double Border = 1.0;
@@ -72,7 +72,7 @@ void SLyraLatencyGraph::DrawTotalLatency(const FGeometry& AllottedGeometry, FSla
 		double Y = WidgetSize.Y - FMath::Clamp((Stat * ScaleFactor), 0.0, MaxYAxisOfGraph) / MaxYAxisOfGraph * WidgetSize.Y;
 		Y = FMath::Clamp(Y, Border, WidgetSize.Y - Border);
 
-		Points.Emplace(XSlice * double(++i), Y);
+		Points.Emplace(static_cast<float>(XSlice * double(++i)), static_cast<float>(Y));
 	});
 
 	// Why does this not just draw a straight line?? 
