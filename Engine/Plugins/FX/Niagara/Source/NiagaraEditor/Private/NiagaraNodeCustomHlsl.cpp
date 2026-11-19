@@ -557,9 +557,10 @@ void UNiagaraNodeCustomHlsl::BuildParameterMapHistory(FNiagaraParameterMapHistor
 	}
 }
 
-FNiagaraCompileHash GetFileContentHash(const FString& FileContents)
+// Hashes the comment-stripped source, as shader file hashes do, so the hash depends neither on comment text nor on line endings
+FNiagaraCompileHash GetStrippedSourceHash(const TArray<ANSICHAR>& StrippedSource)
 {
-	return FNiagaraCompileHash::HashBuffer(MakeMemoryView(FileContents));
+	return FNiagaraCompileHash::HashBuffer(MakeMemoryView(StrippedSource));
 }
 
 void UNiagaraNodeCustomHlsl::GatherExternalDependencyData(ENiagaraScriptUsage InUsage, const FGuid& InUsageId, FNiagaraScriptHashCollector& HashCollector) const
@@ -573,7 +574,9 @@ void UNiagaraNodeCustomHlsl::GatherExternalDependencyData(ENiagaraScriptUsage In
 
 		if (FString FileContents; FFileHelper::LoadFileToString(FileContents, *IncludePath))
 		{
-			HashCollector.AddHash(GetFileContentHash(FileContents), IncludePath);
+			TArray<ANSICHAR> StrippedSource;
+			ShaderConvertAndStripComments(FileContents, StrippedSource);
+			HashCollector.AddHash(GetStrippedSourceHash(StrippedSource), IncludePath);
 		}
 	}
 
@@ -584,10 +587,10 @@ void UNiagaraNodeCustomHlsl::GatherExternalDependencyData(ENiagaraScriptUsage In
 			continue;
 		}
 		
-		FString FileContents;
-		if(LoadShaderSourceFile(*IncludePath, SP_PCD3D_SM5, &FileContents, nullptr))
+		FShaderSharedAnsiStringPtr StrippedSource;
+		if (LoadShaderSourceFile(*IncludePath, SP_PCD3D_SM5, nullptr, nullptr, nullptr, &StrippedSource) && StrippedSource.IsValid())
 		{
-			HashCollector.AddHash(GetFileContentHash(FileContents), IncludePath);
+			HashCollector.AddHash(GetStrippedSourceHash(*StrippedSource), IncludePath);
 		}
 	}
 }

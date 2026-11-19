@@ -29,6 +29,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryLayout.h"
 #include "Shader.h"
+#include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
 #include "ShaderParameterMetadataBuilder.h"
 #include "UObject/ObjectSaveContext.h"
@@ -1147,6 +1148,15 @@ FString UComputeGraph::BuildKernelSource(
 	FString HLSL;
 	FSHA1 HashState;
 
+	// Source text may come from shader files, so hash it comment-stripped, as shader file hashes do, to keep the key
+	// independent of comment text and of the line endings of the workspace.
+	auto UpdateHashWithStrippedSource = [&HashState](const FString& Source)
+	{
+		TArray<ANSICHAR> StrippedSource;
+		ShaderConvertAndStripComments(Source, StrippedSource);
+		HashState.Update(reinterpret_cast<const uint8*>(StrippedSource.GetData()), StrippedSource.Num() * sizeof(ANSICHAR));
+	};
+
 	TSet<FString> StructsSeen;
 	TArray<FString> StructDeclarations;
 
@@ -1156,7 +1166,7 @@ FString UComputeGraph::BuildKernelSource(
 		HLSL += FString::Printf(TEXT("\n#include \"%s\"\n"), *AdditionalSource.Key);
 
 		// Accumulate the source HLSL to the local hash state.
-		HashState.UpdateWithString(*AdditionalSource.Value, AdditionalSource.Value.Len());
+		UpdateHashWithStrippedSource(AdditionalSource.Value);
 	}
 
 	// Add defines and permutations.
@@ -1264,7 +1274,7 @@ FString UComputeGraph::BuildKernelSource(
 	HLSL = Declaration + HLSL;
 	
 	// Accumulate the source HLSL to the local hash state.
-	HashState.UpdateWithString(*HLSL, HLSL.Len());
+	UpdateHashWithStrippedSource(HLSL);
 	// Finalize hash state and add to the final hash key.
 	HashState.Finalize().AppendString(OutHashKey);
 

@@ -3439,6 +3439,13 @@ void HashShaderFileWithIncludes(FArchive& HashingArchive, const TCHAR* VirtualFi
 	// deprecated
 }
 
+// Shader file hashes cover the comment-stripped source, which ShaderConvertAndStripComments also converts to LF line
+// endings, so the DDC keys built from them depend neither on comment text nor on the line endings of the workspace.
+static void UpdateHashWithStrippedShaderSource(FShaderHashBuilder& InOutHashState, const TArray<ANSICHAR>& StrippedSource)
+{
+	InOutHashState.Update(StrippedSource.GetData(), StrippedSource.Num() * sizeof(ANSICHAR));
+}
+
 static bool TryUpdateSingleShaderFilehash(FShaderHashBuilder& InOutHashState, const TCHAR* VirtualFilePath,
 	EShaderPlatform ShaderPlatform, FString* OutErrorMessage)
 {
@@ -3454,8 +3461,8 @@ static bool TryUpdateSingleShaderFilehash(FShaderHashBuilder& InOutHashState, co
 	for (int32 IncludeIndex = 0; IncludeIndex < IncludeVirtualFilePaths.Num(); IncludeIndex++)
 	{
 		// Load the include file and hash it
-		FShaderSharedStringPtr IncludeFileContents;
-		if (!LoadCachedShaderSourceFile(*IncludeVirtualFilePaths[IncludeIndex], ShaderPlatform, &IncludeFileContents, nullptr))
+		FShaderSharedAnsiStringPtr IncludeStrippedSource;
+		if (!LoadCachedShaderSourceFile(*IncludeVirtualFilePaths[IncludeIndex], ShaderPlatform, nullptr, nullptr, nullptr, &IncludeStrippedSource))
 		{
 			if (OutErrorMessage)
 			{
@@ -3463,7 +3470,7 @@ static bool TryUpdateSingleShaderFilehash(FShaderHashBuilder& InOutHashState, co
 			}
 			return false;
 		}
-		InOutHashState.Update(GetData(*IncludeFileContents), GetNum(*IncludeFileContents) * sizeof(TCHAR));
+		UpdateHashWithStrippedShaderSource(InOutHashState, *IncludeStrippedSource);
 #if WITH_EDITOR &&  !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (UE_LOG_ACTIVE(LogShaders, Verbose))
 		{
@@ -3475,8 +3482,8 @@ static bool TryUpdateSingleShaderFilehash(FShaderHashBuilder& InOutHashState, co
 	}
 
 	// Load the source file and hash it
-	FShaderSharedStringPtr FileContents;
-	if (!LoadCachedShaderSourceFile(VirtualFilePath, ShaderPlatform, &FileContents, nullptr))
+	FShaderSharedAnsiStringPtr StrippedSource;
+	if (!LoadCachedShaderSourceFile(VirtualFilePath, ShaderPlatform, nullptr, nullptr, nullptr, &StrippedSource))
 	{
 		if (OutErrorMessage)
 		{
@@ -3484,8 +3491,8 @@ static bool TryUpdateSingleShaderFilehash(FShaderHashBuilder& InOutHashState, co
 		}
 		return false;
 	}
-	checkf(FileContents.IsValid(), TEXT("LoadCachedShaderSourceFile(\"%s\") returned true but did not provide a valid shared pointer for the shader content"), VirtualFilePath);
-	InOutHashState.Update(GetData(*FileContents), GetNum(*FileContents) * sizeof(TCHAR));
+	checkf(StrippedSource.IsValid(), TEXT("LoadCachedShaderSourceFile(\"%s\") returned true but did not provide a valid shared pointer for the shader content"), VirtualFilePath);
+	UpdateHashWithStrippedShaderSource(InOutHashState, *StrippedSource);
 	if (OutErrorMessage)
 	{
 		OutErrorMessage->Reset();
@@ -3674,12 +3681,11 @@ FShaderHash GetShaderFileHashPlatformInvariant(const TCHAR* VirtualFilePath)
 	FShaderHashBuilder HashBuilder;
 	for (const FString& FilePath : AllFiles)
 	{
-		FShaderSharedStringPtr FileContents;
-		if (LoadCachedShaderSourceFile(*FilePath, EShaderPlatform::SP_InvalidPlatform, &FileContents, nullptr)
-			&& FileContents.IsValid())
+		FShaderSharedAnsiStringPtr StrippedSource;
+		if (LoadCachedShaderSourceFile(*FilePath, EShaderPlatform::SP_InvalidPlatform, nullptr, nullptr, nullptr, &StrippedSource)
+			&& StrippedSource.IsValid())
 		{
-			const FString& Source = *FileContents;
-			HashBuilder.Update(*Source, Source.Len() * sizeof(TCHAR));
+			UpdateHashWithStrippedShaderSource(HashBuilder, *StrippedSource);
 		}
 	}
 
