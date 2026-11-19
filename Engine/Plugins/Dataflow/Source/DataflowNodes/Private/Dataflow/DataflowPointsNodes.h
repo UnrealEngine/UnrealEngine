@@ -228,9 +228,11 @@ private:
 	/**
 	* Name of the per vertex float attribute used to scale the density across the faces
 	* if the name is left empty or cannot be found we fall back to a uniform density
+	* named DensityMapAttribute and not DensityMap because the pin used to be a FCollectionAttributeKey,
+	* an input keeps its name across a load and the graph asserts when the serialized type no longer matches
 	*/
 	UPROPERTY(EditAnywhere, Category = "Generation", meta = (DataflowInput, DisplayName = "Density Map", EditCondition = bScatterExtraPoints))
-	FString DensityMap;
+	FString DensityMapAttribute;
 
 	/**
 	* How many positions we try for each point we keep, the one landing furthest from the points already placed wins

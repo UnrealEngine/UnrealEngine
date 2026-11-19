@@ -581,7 +581,7 @@ FDataflowCollectionVerticesToPointsNode_v2::FDataflowCollectionVerticesToPointsN
 {
 	RegisterInputConnection(&Collection);
 	RegisterInputConnection(&Selection);
-	RegisterInputConnection(&DensityMap);
+	RegisterInputConnection(&DensityMapAttribute);
 	RegisterOutputConnection(&Points);
 }
 
@@ -650,7 +650,7 @@ void FDataflowCollectionVerticesToPointsNode_v2::Evaluate(UE::Dataflow::FContext
 				}
 
 				// optional per vertex density map, we fall back to a uniform density when we cannot find it
-				const FString InDensityMap = GetValue(Context, &DensityMap);
+				const FString InDensityMap = GetValue(Context, &DensityMapAttribute);
 				const TManagedArray<float>* DensityWeights = nullptr;
 				if (!InDensityMap.IsEmpty())
 				{
