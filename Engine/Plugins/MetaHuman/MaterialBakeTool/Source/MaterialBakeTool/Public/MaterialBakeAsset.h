@@ -390,8 +390,8 @@ struct FMaterialBakeEntry
  * Scripts can create one in memory (unreal.new_object), fill it in and bake it without creating any
  * package; see UMaterialBakeLibrary.
  */
-UCLASS(EditInlineNew, meta = (PythonType))
-class MATERIALBAKETOOL_API UMaterialBakeAsset : public UDataAsset
+UCLASS(EditInlineNew, MinimalAPI, meta = (PythonType))
+class UMaterialBakeAsset : public UDataAsset
 {
 	GENERATED_BODY()
 
