@@ -18,7 +18,7 @@ void SVisualAttachmentBox::SetContentAnchor(FVector2D InContentAnchor)
 
 void SVisualAttachmentBox::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const
 {
-	const FGeometry NewGeometry = AllottedGeometry.MakeChild(InnerDesiredSize, FSlateLayoutTransform(-(ContentAnchor * InnerDesiredSize)));
+	const FGeometry NewGeometry = AllottedGeometry.MakeChild(FVector2f(InnerDesiredSize), FSlateLayoutTransform(FVector2f(-(ContentAnchor * InnerDesiredSize))));
 	SBox::OnArrangeChildren(NewGeometry, ArrangedChildren);
 }
 

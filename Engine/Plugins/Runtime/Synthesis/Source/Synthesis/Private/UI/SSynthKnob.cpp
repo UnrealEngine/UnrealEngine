@@ -61,7 +61,7 @@ int32 SSynthKnob::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeome
 		const float MinValueAngle = Style->MinValueAngle;
 		const float MaxValueAngle = Style->MaxValueAngle;
 		const float CurrentValue = GetValue();
-		const FVector2D ImageCenter = AllottedGeometry.GetLocalSize() * 0.5f;
+		const FVector2f ImageCenter =AllottedGeometry.GetLocalSize() * 0.5f;
 
 		float NormalizedRotationAngle = CurrentValue * (MaxValueAngle - MinValueAngle) + MinValueAngle;
 		float RotationAngle = 2.0f * PI * NormalizedRotationAngle;
@@ -78,7 +78,7 @@ FVector2D SSynthKnob::ComputeDesiredSize(float LayoutScaleMultiplier) const
 	const FSlateBrush* ImageBrush = Style->GetBaseBrush();
 	if (ImageBrush != nullptr)
 	{
-		return ImageBrush->ImageSize;
+		return FVector2D(ImageBrush->ImageSize);
 	}
 	return FVector2D::ZeroVector;
 }
@@ -196,7 +196,7 @@ FReply SSynthKnob::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointer
 		OnMouseCaptureBegin.ExecuteIfBound();
 
 		bIsMouseDown = true;
-		MouseDownPosition = MouseEvent.GetScreenSpacePosition();
+		MouseDownPosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 		MouseDownValue = ValueAttribute.Get();
 
 		// Release capture for controller/keyboard when switching to mouse.

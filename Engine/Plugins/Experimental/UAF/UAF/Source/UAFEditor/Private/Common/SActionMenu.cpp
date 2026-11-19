@@ -48,7 +48,7 @@ void SActionMenu::Construct(const FArguments& InArgs, UEdGraph* InGraph, const F
 
 	ContextData.Graph = InGraph;
 	DraggedFromPins = InArgs._DraggedFromPins;
-	NewNodePosition = InArgs._NewNodePosition;
+	NewNodePosition = FVector2f(InArgs._NewNodePosition);
 	OnClosedCallback = InArgs._OnClosedCallback;
 	OnCollectGraphActionsCallback = InArgs._OnCollectGraphActionsCallback;
 	bAutoExpandActionMenu = InArgs._AutoExpandActionMenu;

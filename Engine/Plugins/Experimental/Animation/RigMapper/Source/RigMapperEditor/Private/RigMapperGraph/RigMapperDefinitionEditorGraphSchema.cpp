@@ -558,7 +558,7 @@ FVector2D URigMapperDefinitionEditorGraphSchema::GetNodeSize(const UEdGraphNode&
 	{
 		if (const TSharedPtr<SGraphNode> NodeWidget = GraphPanel->GetNodeWidgetFromGuid(InNode.NodeGuid))
 		{
-			const FVector2D DesiredSize = NodeWidget->GetDesiredSize();
+			const FVector2D DesiredSize(NodeWidget->GetDesiredSize());
 			if (DesiredSize.X > 0.0f && DesiredSize.Y > 0.0f)
 			{
 				NodeSize = DesiredSize;

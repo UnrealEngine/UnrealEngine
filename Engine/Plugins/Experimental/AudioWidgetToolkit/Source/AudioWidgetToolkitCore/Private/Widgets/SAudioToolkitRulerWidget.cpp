@@ -118,7 +118,7 @@ namespace UE::Audio::WidgetToolkit
 
 		CachedTicks = BuildRulerTicks(Mapper, Params, [&FontMeasure, this, bVertical](const FString& InLabel)
 		{
-			const FVector2D LabelSize = FontMeasure->Measure(InLabel, Settings.LabelFont);
+			const FVector2f LabelSize = FontMeasure->Measure(InLabel, Settings.LabelFont);
 
 			return static_cast<float>(bVertical ? LabelSize.Y : LabelSize.X);
 		});
@@ -134,9 +134,9 @@ namespace UE::Audio::WidgetToolkit
 
 		// Only a length change keeps the previous size: the owner sizes the ruler's length from the overhang, so a size that
 		// could also shrink with the length might alternate between two label sets every frame.
-		const auto TakeLarger = [](const FVector2D& InA, const FVector2D& InB) { return FVector2D::Max(InA, InB); };
-		const FVector2D PreviousLabelSize = bLabelInputsChanged ? FVector2D::ZeroVector : CachedTickLabelSize;
-		const FVector2D TickLabelSize = Algo::Accumulate(CachedLabelSizes, PreviousLabelSize, TakeLarger);
+		const auto TakeLarger = [](const FVector2f& InA, const FVector2f& InB) { return FVector2f::Max(InA, InB); };
+		const FVector2f PreviousLabelSize = bLabelInputsChanged ? FVector2f::ZeroVector : CachedTickLabelSize;
+		const FVector2f TickLabelSize = Algo::Accumulate(CachedLabelSizes, PreviousLabelSize, TakeLarger);
 
 		// The desired size and the owner's reserved overhang depend on the tick labels, which only paint rebuilds.
 		if (TickLabelSize != CachedTickLabelSize)
@@ -146,7 +146,7 @@ namespace UE::Audio::WidgetToolkit
 		}
 	}
 
-	FVector2D SAudioToolkitRulerWidget::ComputeLargestLabelSize() const
+	FVector2f SAudioToolkitRulerWidget::ComputeLargestLabelSize() const
 	{
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
@@ -158,10 +158,10 @@ namespace UE::Audio::WidgetToolkit
 		// Before the first paint there are no ticks; the range ends approximate the largest labels either way.
 		const FAudioToolkitValueRange Range = Mapper.GetEffectiveRange();
 		const FString UnitsSuffix = ResolveUnitsSuffix();
-		const FVector2D StartLabel = MeasureLabel(FormatRulerLabel(Range.Start, 0, Mapper.GetMapping(), UnitsSuffix));
-		const FVector2D EndLabel = MeasureLabel(FormatRulerLabel(Range.End, 0, Mapper.GetMapping(), UnitsSuffix));
+		const FVector2f StartLabel = MeasureLabel(FormatRulerLabel(Range.Start, 0, Mapper.GetMapping(), UnitsSuffix));
+		const FVector2f EndLabel = MeasureLabel(FormatRulerLabel(Range.End, 0, Mapper.GetMapping(), UnitsSuffix));
 
-		return FVector2D::Max(CachedTickLabelSize, FVector2D::Max(StartLabel, EndLabel));
+		return FVector2f::Max(CachedTickLabelSize, FVector2f::Max(StartLabel, EndLabel));
 	}
 
 	float SAudioToolkitRulerWidget::GetLabelOverhang() const
@@ -171,7 +171,7 @@ namespace UE::Audio::WidgetToolkit
 			return 0.0f;
 		}
 
-		const FVector2D LabelSize = ComputeLargestLabelSize();
+		const FVector2f LabelSize = ComputeLargestLabelSize();
 
 		return 0.5f * static_cast<float>(Orientation.Get() == Orient_Vertical ? LabelSize.Y : LabelSize.X);
 	}
@@ -184,7 +184,7 @@ namespace UE::Audio::WidgetToolkit
 		}
 
 		const bool bVertical = Orientation.Get() == Orient_Vertical;
-		const FVector2D LabelSize = Settings.bShowLabels ? ComputeLargestLabelSize() : FVector2D::ZeroVector;
+		const FVector2f LabelSize = Settings.bShowLabels ? ComputeLargestLabelSize() : FVector2f::ZeroVector;
 		const float LabelRoom = Settings.bShowLabels ? Settings.LabelGap + static_cast<float>(bVertical ? LabelSize.X : LabelSize.Y) : 0.0f;
 		const float CrossSize = Settings.HashOffset + Settings.HashLength + LabelRoom;
 
@@ -203,7 +203,7 @@ namespace UE::Audio::WidgetToolkit
 			return InLayerId;
 		}
 
-		const FVector2D LocalSize = InAllottedGeometry.GetLocalSize();
+		const FVector2f LocalSize = InAllottedGeometry.GetLocalSize();
 		const EOrientation ResolvedOrientation = Orientation.Get();
 		const bool bVertical = ResolvedOrientation == Orient_Vertical;
 		const float WidgetLength = static_cast<float>(bVertical ? LocalSize.Y : LocalSize.X);
@@ -219,7 +219,7 @@ namespace UE::Audio::WidgetToolkit
 		// (DPI scaling, zoom) would round to different heights per hash.
 		const float PixelScale = FMath::Max(InAllottedGeometry.Scale, UE_KINDA_SMALL_NUMBER);
 		const float HashThickness = Settings.HashThickness > 0.0f ? FMath::Max(FMath::RoundToFloat(Settings.HashThickness * PixelScale), 1.0f) / PixelScale : 0.0f;
-		const FVector2D HashSize = bVertical ? FVector2D(Settings.HashLength, HashThickness) : FVector2D(HashThickness, Settings.HashLength);
+		const FVector2f HashSize = bVertical ? FVector2f(Settings.HashLength, HashThickness) : FVector2f(HashThickness, Settings.HashLength);
 
 		const ESlateDrawEffect DrawEffect = ShouldBeEnabled(bInParentEnabled) ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 		const FLinearColor HashColor = Settings.HashColor * InWidgetStyle.GetColorAndOpacityTint();
@@ -232,7 +232,7 @@ namespace UE::Audio::WidgetToolkit
 			// Travel coordinates run from the bottom when vertical, so they flip against local Y.
 			const float HashAlong = bVertical ? WidgetLength - Tick.HashTravelPosition : Tick.HashTravelPosition;
 			const float HashAlongStart = HashAlong - 0.5f * HashThickness;
-			const FVector2D HashTopLeft = bVertical ? FVector2D(HashCrossStart, HashAlongStart) : FVector2D(HashAlongStart, HashCrossStart);
+			const FVector2f HashTopLeft = bVertical ? FVector2f(HashCrossStart, HashAlongStart) : FVector2f(HashAlongStart, HashCrossStart);
 
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
@@ -244,11 +244,11 @@ namespace UE::Audio::WidgetToolkit
 
 			if (Settings.bShowLabels)
 			{
-				const FVector2D& LabelSize = CachedLabelSizes[TickIndex];
+				const FVector2f& LabelSize = CachedLabelSizes[TickIndex];
 				const float LabelCrossSize = static_cast<float>(bVertical ? LabelSize.X : LabelSize.Y);
 				const float LabelAlongStart = bVertical ? WidgetLength - Tick.LabelTravelStart - Tick.LabelTravelExtent : Tick.LabelTravelStart;
 				const float LabelCrossStart = bOnLeftOrTop ? HashCrossStart - Settings.LabelGap - LabelCrossSize : HashCrossStart + Settings.HashLength + Settings.LabelGap;
-				const FVector2D LabelTopLeft = bVertical ? FVector2D(LabelCrossStart, LabelAlongStart) : FVector2D(LabelAlongStart, LabelCrossStart);
+				const FVector2f LabelTopLeft = bVertical ? FVector2f(LabelCrossStart, LabelAlongStart) : FVector2f(LabelAlongStart, LabelCrossStart);
 
 				FSlateDrawElement::MakeText(
 					OutDrawElements,

@@ -62,7 +62,7 @@ bool UGeometryCollectionCacheFactory::ConfigureProperties()
 	// Create and show the window
 	PickerWindow = SNew(SWindow)
 		.Title(LOCTEXT("CreateCacheOptions", "Pick Target Geometry Collection"))
-		.ClientSize(FVector2D(500, 600))
+		.ClientSize(FVector2f(500, 600))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		[

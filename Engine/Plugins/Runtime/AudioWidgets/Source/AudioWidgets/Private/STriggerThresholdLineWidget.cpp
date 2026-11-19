@@ -25,10 +25,10 @@ int32 STriggerThresholdLineWidget::OnPaint(const FPaintArgs& Args,
 
 	const double TriggerThresholdMappedValue = FMath::GetMappedRangeValueUnclamped(TriggerThresholdRange, DrawingAreaRange, TriggerThreshold);
 
-	const FVector2D StartLinePoint(0.0, TriggerThresholdMappedValue);
-	const FVector2D EndLinePoint(AllottedGeometry.GetLocalSize().X, TriggerThresholdMappedValue);
+	const FVector2f StartLinePoint(0.0, TriggerThresholdMappedValue);
+	const FVector2f EndLinePoint(AllottedGeometry.GetLocalSize().X, TriggerThresholdMappedValue);
 
-	const TArray<FVector2D> TriggerLine({ StartLinePoint, EndLinePoint });
+	const TArray<FVector2f> TriggerLine({ StartLinePoint, EndLinePoint });
 
 	FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), TriggerLine, ESlateDrawEffect::None, LineColor, true, 1.0f);
 

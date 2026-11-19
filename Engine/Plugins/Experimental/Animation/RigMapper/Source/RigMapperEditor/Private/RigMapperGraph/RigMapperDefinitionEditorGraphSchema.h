@@ -62,7 +62,7 @@ public:
 		{
 			// We don't draw arrows here
 			ArrowImage = nullptr;
-			ArrowRadius = FVector2D(0.0f, 0.0f);
+			ArrowRadius = FVector2f(0.0f, 0.0f);
 		}
 
 		virtual FVector2f ComputeSplineTangent(const FVector2f& Start, const FVector2f& End) const override

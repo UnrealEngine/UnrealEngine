@@ -63,8 +63,8 @@ int32 SNavigationToolExpanderArrow::OnPaint(const FPaintArgs& InArgs
 				{
 					const float CurrentIndent = (Indent * Level);
 
-					const FVector2D WireSize(WireThickness, InAllottedGeometry.Size.Y);
-					const FVector2D WireTranslation(CurrentIndent - LineIndent, 0);
+					const FVector2f WireSize(WireThickness, InAllottedGeometry.Size.Y);
+					const FVector2f WireTranslation(CurrentIndent - LineIndent, 0);
 
 					FSlateDrawElement::MakeBox(OutDrawElements
 						, InLayerId
@@ -83,8 +83,8 @@ int32 SNavigationToolExpanderArrow::OnPaint(const FPaintArgs& InArgs
 		{
 			const float CurrentIndent = Indent * (NumLevels - 1);
 
-			const FVector2D WireSize(WireThickness, HalfCellHeight + HalfWireThickness);
-			const FVector2D WireTranslation(CurrentIndent - LineIndent, 0);
+			const FVector2f WireSize(WireThickness, HalfCellHeight + HalfWireThickness);
+			const FVector2f WireTranslation(CurrentIndent - LineIndent, 0);
 
 			FSlateDrawElement::MakeBox(OutDrawElements
 				, InLayerId
@@ -99,8 +99,8 @@ int32 SNavigationToolExpanderArrow::OnPaint(const FPaintArgs& InArgs
 		{
 			const float CurrentIndent = Indent * NumLevels;
 
-			const FVector2D WireSize(WireThickness, HalfCellHeight + HalfWireThickness);
-			const FVector2D WireTranslation(CurrentIndent - LineIndent, HalfCellHeight - HalfWireThickness);
+			const FVector2f WireSize(WireThickness, HalfCellHeight + HalfWireThickness);
+			const FVector2f WireTranslation(CurrentIndent - LineIndent, HalfCellHeight - HalfWireThickness);
 			
 			FSlateDrawElement::MakeBox(OutDrawElements
 				, InLayerId
@@ -116,9 +116,9 @@ int32 SNavigationToolExpanderArrow::OnPaint(const FPaintArgs& InArgs
 			const float LeafDepth = OwnerRow->DoesItemHaveChildren() ? 10.f : 0.0f;
 			const float HorizontalWireStart = (NumLevels - 1) * Indent;
 
-			const FVector2D WireSize(InAllottedGeometry.Size.X - HorizontalWireStart - WireThickness - LeafDepth
+			const FVector2f WireSize(InAllottedGeometry.Size.X - HorizontalWireStart - WireThickness - LeafDepth
 				, WireThickness);
-			const FVector2D WireTranslation(HorizontalWireStart + WireThickness - LineIndent
+			const FVector2f WireTranslation(HorizontalWireStart + WireThickness - LineIndent
 				, 0.5f * (InAllottedGeometry.Size.Y - WireThickness));
 
 			FSlateDrawElement::MakeBox(OutDrawElements

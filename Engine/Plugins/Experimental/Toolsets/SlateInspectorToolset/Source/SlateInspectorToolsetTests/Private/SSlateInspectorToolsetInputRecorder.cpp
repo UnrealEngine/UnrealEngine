@@ -70,7 +70,7 @@ FReply SSlateInspectorToolsetInputRecorder::OnMouseButtonUp(const FGeometry& MyG
 
 FReply SSlateInspectorToolsetInputRecorder::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	const FVector2D ScreenPosition = MouseEvent.GetScreenSpacePosition();
+	const FVector2D ScreenPosition(MouseEvent.GetScreenSpacePosition());
 	Recorded.LastMouseMovePosition = ScreenPosition;
 	++Recorded.MouseMoveCount;
 	if (!MouseEvent.GetPressedButtons().IsEmpty())
@@ -147,7 +147,7 @@ FReply SSlateInspectorToolsetInputRecorder::OnAnalogValueChanged(const FGeometry
 FReply SSlateInspectorToolsetInputRecorder::OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent)
 {
 	Recorded.LastGestureType = GestureEvent.GetGestureType();
-	Recorded.LastGestureDelta = GestureEvent.GetGestureDelta();
+	Recorded.LastGestureDelta = FVector2D(GestureEvent.GetGestureDelta());
 	++Recorded.TouchGestureCount;
 	return FReply::Handled();
 }
@@ -155,7 +155,7 @@ FReply SSlateInspectorToolsetInputRecorder::OnTouchGesture(const FGeometry& MyGe
 FReply SSlateInspectorToolsetInputRecorder::OnTouchStarted(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent)
 {
 	Recorded.LastTouchPointerIndex = InTouchEvent.GetPointerIndex();
-	Recorded.LastTouchPosition = InTouchEvent.GetScreenSpacePosition();
+	Recorded.LastTouchPosition = FVector2D(InTouchEvent.GetScreenSpacePosition());
 	++Recorded.TouchStartCount;
 	return FReply::Handled();
 }
@@ -163,7 +163,7 @@ FReply SSlateInspectorToolsetInputRecorder::OnTouchStarted(const FGeometry& MyGe
 FReply SSlateInspectorToolsetInputRecorder::OnTouchMoved(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent)
 {
 	Recorded.LastTouchPointerIndex = InTouchEvent.GetPointerIndex();
-	Recorded.LastTouchPosition = InTouchEvent.GetScreenSpacePosition();
+	Recorded.LastTouchPosition = FVector2D(InTouchEvent.GetScreenSpacePosition());
 	++Recorded.TouchMoveCount;
 	return FReply::Handled();
 }
@@ -171,7 +171,7 @@ FReply SSlateInspectorToolsetInputRecorder::OnTouchMoved(const FGeometry& MyGeom
 FReply SSlateInspectorToolsetInputRecorder::OnTouchEnded(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent)
 {
 	Recorded.LastTouchPointerIndex = InTouchEvent.GetPointerIndex();
-	Recorded.LastTouchPosition = InTouchEvent.GetScreenSpacePosition();
+	Recorded.LastTouchPosition = FVector2D(InTouchEvent.GetScreenSpacePosition());
 	++Recorded.TouchEndCount;
 	return FReply::Handled();
 }

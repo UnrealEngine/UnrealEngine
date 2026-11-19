@@ -86,7 +86,7 @@ void ISynthSlateResources::GetImagesAtPath(const FString& DirPath, TArray<TShare
 		TSharedPtr<FSlateDynamicImageBrush> SlateEImageBrush;
 		FString BrushPath = DirPath + ImageName;
 		const FName BrushName = FName(*BrushPath);
-		SlateEImageBrush = MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2D(Size, Size)));
+		SlateEImageBrush = MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2f(Size, Size)));
 		OutImages.Add(SlateEImageBrush);
 	}
 }

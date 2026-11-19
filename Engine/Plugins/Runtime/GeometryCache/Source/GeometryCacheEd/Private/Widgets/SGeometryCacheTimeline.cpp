@@ -377,7 +377,7 @@ bool SGeometryCacheTimeline::GetGridMetrics(float PhysicalWidth, double& OutMajo
 	const FFrameRate DisplayRate = BindingAsset.Pin()->GetFrameRate();
 	const double BiggestTime = ViewRange.Get().GetUpperBoundValue();
 	const FString TickString = NumericTypeInterface->ToString((BiggestTime * DisplayRate).FrameNumber.Value);
-	const FVector2D MaxTextSize = FontMeasureService->Measure(TickString, SmallLayoutFont);
+	const FVector2f MaxTextSize = FontMeasureService->Measure(TickString, SmallLayoutFont);
 
 	constexpr float MajorTickMultiplier = 2.f;
 

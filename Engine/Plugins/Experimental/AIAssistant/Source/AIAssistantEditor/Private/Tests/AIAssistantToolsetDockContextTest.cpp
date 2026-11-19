@@ -32,7 +32,7 @@ void FAssistantDockContextSpec::Define()
 	{
 		TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(FText::FromString(TEXT("DockContext Test Window")))
-			.ClientSize(FVector2D(400, 200));
+			.ClientSize(FVector2f(400, 200));
 		FSlateApplication::Get().AddWindow(Window);
 		Window->SetContent(SNew(STextBlock).Text(FText::FromString(TEXT("not an editor"))));
 
@@ -50,7 +50,7 @@ void FAssistantDockContextSpec::Define()
 	{
 		TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(FText::FromString(TEXT("DockContext Nomad Window")))
-			.ClientSize(FVector2D(400, 200));
+			.ClientSize(FVector2f(400, 200));
 		FSlateApplication::Get().AddWindow(Window);
 		Window->SetContent(
 			SNew(SVerticalBox)
@@ -83,7 +83,7 @@ void FAssistantDockContextSpec::Define()
 	{
 		TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(FText::FromString(TEXT("DockContext Tab Stack Window")))
-			.ClientSize(FVector2D(400, 200));
+			.ClientSize(FVector2f(400, 200));
 		FSlateApplication::Get().AddWindow(Window);
 		const TSharedPtr<SDockTab> PreviousActiveTab = FGlobalTabmanager::Get()->GetActiveTab();
 		TSharedRef<SDockTab> FirstTab = SNew(SDockTab)

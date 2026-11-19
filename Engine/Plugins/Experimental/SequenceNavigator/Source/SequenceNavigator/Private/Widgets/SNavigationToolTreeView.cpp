@@ -257,7 +257,7 @@ FReply SNavigationToolTreeView::OnMouseButtonUp(const FGeometry& InGeometry, con
 		if (HasMouseCapture())
 		{
 			const FSlateRect ListScreenSpaceRect = InGeometry.GetLayoutBoundingRect();
-			const FVector2D CursorPosition = InGeometry.LocalToAbsolute(SoftwareCursorPosition);
+			const FVector2f CursorPosition = InGeometry.LocalToAbsolute(SoftwareCursorPosition);
 
 			const FIntPoint BestPositionInList(
 					FMath::RoundToInt(FMath::Clamp(CursorPosition.X, ListScreenSpaceRect.Left, ListScreenSpaceRect.Right)),

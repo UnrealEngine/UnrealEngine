@@ -31,7 +31,7 @@ namespace SGamepadInputWidgetPrivate
 	/** Convert widget local size to FVector2f once per group-draw. */
 	FORCEINLINE FVector2f LocalSizeOf(const FGeometry& Geo)
 	{
-		const FVector2D S = Geo.GetLocalSize();
+		const FVector2f S = Geo.GetLocalSize();
 		return FVector2f(static_cast<float>(S.X), static_cast<float>(S.Y));
 	}
 }

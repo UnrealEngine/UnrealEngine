@@ -71,10 +71,10 @@ public:
 
 		FSlateDrawElement::MakeBox(
 			OutDrawElements, LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2D(Width, TrackHeight), FSlateLayoutTransform(FVector2D(0.f, 0.f))),
+			AllottedGeometry.ToPaintGeometry(FVector2f(Width, TrackHeight), FSlateLayoutTransform(FVector2f(0.f, 0.f))),
 			TrackBackgroundBrush, Effects, TrackColor);
 
-		const TArray<FVector2D> SeparatorLine = { FVector2D(0.f, TrackHeight - 1.f), FVector2D(Width, TrackHeight - 1.f) };
+		const TArray<FVector2f> SeparatorLine = { FVector2f(0.f, TrackHeight - 1.f), FVector2f(Width, TrackHeight - 1.f) };
 		FSlateDrawElement::MakeLines(OutDrawElements, LayerId,
 			AllottedGeometry.ToPaintGeometry(), SeparatorLine, Effects,
 			FLinearColor(0.1f, 0.1f, 0.1f, 0.3f));
@@ -115,7 +115,7 @@ public:
 
 				FSlateDrawElement::MakeBox(
 					OutDrawElements, LayerId + 1,
-					AllottedGeometry.ToPaintGeometry(FVector2D(BarWidth, BarHeight), FSlateLayoutTransform(FVector2D(NodeX, BarY))),
+					AllottedGeometry.ToPaintGeometry(FVector2f(BarWidth, BarHeight), FSlateLayoutTransform(FVector2f(NodeX, BarY))),
 					NotifyBoxBrush, Effects, NodeColor);
 			}
 			else
@@ -123,8 +123,8 @@ public:
 				FSlateDrawElement::MakeBox(
 					OutDrawElements, LayerId + 1,
 					AllottedGeometry.ToPaintGeometry(
-						FVector2D(PinHalfSize * 2.f, PinHalfSize * 2.f),
-						FSlateLayoutTransform(FVector2D(NodeX - PinHalfSize, (TrackHeight - PinHalfSize * 2.f) * 0.5f))),
+						FVector2f(PinHalfSize * 2.f, PinHalfSize * 2.f),
+						FSlateLayoutTransform(FVector2f(NodeX - PinHalfSize, (TrackHeight - PinHalfSize * 2.f) * 0.5f))),
 					NotifyBoxBrush, Effects, NodeColor);
 			}
 
@@ -134,7 +134,7 @@ public:
 
 			FSlateDrawElement::MakeText(
 				OutDrawElements, LayerId + 2,
-				AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2D(NodeX + PinHalfSize + 2.f, BarVerticalPadding))),
+				AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2f(NodeX + PinHalfSize + 2.f, BarVerticalPadding))),
 				FText::FromString(LabelString),
 				FontInfo, Effects, FLinearColor::Black);
 		}
@@ -161,7 +161,7 @@ public:
 			return FReply::Unhandled();
 		}
 
-		const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		const FVector2f LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		const float Width = static_cast<float>(MyGeometry.GetLocalSize().X);
 		constexpr float TrackHeight = 24.0f;
 		constexpr float PinHalfSize = 6.0f;

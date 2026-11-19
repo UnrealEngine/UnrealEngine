@@ -37,7 +37,7 @@ void FDirectMeshControlStyle::Initialize()
 	StyleSet->SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 	StyleSet->SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-	static const FVector2D IconSize20x20(20.0f, 20.0f);
+	static const FVector2f IconSize20x20(20.0f, 20.0f);
 	
 	{
 		StyleSet->SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Experimental/Animation/DirectMeshControl/Resources"));

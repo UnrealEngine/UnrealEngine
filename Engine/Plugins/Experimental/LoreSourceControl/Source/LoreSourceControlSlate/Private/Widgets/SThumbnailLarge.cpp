@@ -35,7 +35,7 @@ void SThumbnailLarge::Construct(const SThumbnailLarge::FArguments& InArgs)
 	IsLoaded = InArgs._IsLoaded;
 	IsChecked = InArgs._IsChecked;
 
-	const FVector2D ThumbnailSize(SThumbnailLargeWidgetDefs::ThumbnailSize, SThumbnailLargeWidgetDefs::ThumbnailSize);
+	const FVector2f ThumbnailSize(SThumbnailLargeWidgetDefs::ThumbnailSize, SThumbnailLargeWidgetDefs::ThumbnailSize);
 
 	const FString ThumbnailFile = InArgs._ThumbnailPath;
 

@@ -106,7 +106,7 @@ bool UHierarchyTableFactory::ConfigureTableType()
 	TSharedPtr<class SWindow> PickerWindow;
 	PickerWindow = SAssignNew(PickerWindow, SWindow)
 		.Title(INVTEXT("Pick Type"))
-		.ClientSize(FVector2D(500, 600))
+		.ClientSize(FVector2f(500, 600))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		[
@@ -167,7 +167,7 @@ bool UHierarchyTableFactory::ConfigureElementType()
 	TSharedPtr<class SWindow> PickerWindow;
 	PickerWindow = SAssignNew(PickerWindow, SWindow)
 		.Title(INVTEXT("Pick Type"))
-		.ClientSize(FVector2D(500, 600))
+		.ClientSize(FVector2f(500, 600))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		[

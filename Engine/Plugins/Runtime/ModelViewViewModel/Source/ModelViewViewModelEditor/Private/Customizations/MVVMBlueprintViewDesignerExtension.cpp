@@ -85,9 +85,9 @@ void FBlueprintViewDesignerExtension::Paint(const TSet<FWidgetReference>& Select
 	LabelFont.Size = LabelFontSize;
 
 	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	const FVector2D LabelSize = FontMeasure->Measure(LabelText, LabelFont);
-	const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
-	const FVector2D LabelPos(LabelPadding + LabelExtraOffsetX, LocalSize.Y - LabelSize.Y - LabelPadding - LabelExtraOffsetY);
+	const FVector2f LabelSize = FontMeasure->Measure(LabelText, LabelFont);
+	const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
+	const FVector2f LabelPos(LabelPadding + LabelExtraOffsetX, LocalSize.Y - LabelSize.Y - LabelPadding - LabelExtraOffsetY);
 
 	FSlateDrawElement::MakeText(
 		OutDrawElements,

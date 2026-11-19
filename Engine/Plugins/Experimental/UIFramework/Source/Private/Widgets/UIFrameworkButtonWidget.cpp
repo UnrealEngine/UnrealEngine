@@ -379,7 +379,7 @@ void UUIFrameworkButtonWidget::EnsureProgressMaterial()
 
 	// A brush carries a size of its own, which an image would ask the overlay for and so set a floor under the
 	// button. This one only decorates whatever the button already is.
-	HoldProgressBrush.SetImageSize(FVector2D::ZeroVector);
+	HoldProgressBrush.SetImageSize(FVector2f::ZeroVector);
 
 	// Painted at rest as well as during a hold, so the parameter starts where a finished hold leaves it rather than
 	// at whatever the material happens to default to.

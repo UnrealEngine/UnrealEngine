@@ -23,7 +23,7 @@ namespace UE::Audio::WidgetToolkit
 		// InCenter (InCornerRadius 0 is a sharp rectangle; half the smaller dimension forms a circle or
 		// capsule), filled by a center fan and edged by a one-pixel alpha feather. Custom verts get no
 		// MSAA, and local-space vertices keep it correct under any zoom.
-		void PaintFeatheredRoundedBox(FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FGeometry& InGeometry, const FVector2D& InCenter, const FVector2D& InDirection, const FVector2D& InSize, float InCornerRadius, const FLinearColor& InColor, const ESlateDrawEffect InDrawEffects)
+		void PaintFeatheredRoundedBox(FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FGeometry& InGeometry, const FVector2f& InCenter, const FVector2f& InDirection, const FVector2f& InSize, float InCornerRadius, const FLinearColor& InColor, const ESlateDrawEffect InDrawEffects)
 		{
 			if (InSize.X <= 0.0 || InSize.Y <= 0.0)
 			{
@@ -35,7 +35,7 @@ namespace UE::Audio::WidgetToolkit
 			// One pixel in local units, from the accumulated transform so render-transform scale counts as well as layout scale.
 			const FVector2f PixelScale = RenderTransform.GetMatrix().GetScale().GetVector();
 			const float Feather = 1.0f / FMath::Max3(PixelScale.X, PixelScale.Y, UE_KINDA_SMALL_NUMBER);
-			const FVector2D Perpendicular(-InDirection.Y, InDirection.X);
+			const FVector2f Perpendicular(-InDirection.Y, InDirection.X);
 
 			// Local frame: X along the radial direction, Y across it. The outline point for an angle is its
 			// corner-circle center (the straight half-extents, signed like the normal) plus the corner radius
@@ -49,24 +49,24 @@ namespace UE::Audio::WidgetToolkit
 			TArray<FSlateVertex> Vertices;
 			Vertices.Reserve(1 + 2 * NumOutlinePoints);
 
-			const auto AddVertex = [&Vertices, &RenderTransform, &InCenter, &InDirection, &Perpendicular, &InColor](const FVector2D& InLocalPosition, float InAlpha)
+			const auto AddVertex = [&Vertices, &RenderTransform, &InCenter, &InDirection, &Perpendicular, &InColor](const FVector2f& InLocalPosition, float InAlpha)
 			{
 				FLinearColor VertexLinearColor = InColor;
 				VertexLinearColor.A *= InAlpha;
 
-				const FVector2D Position = InCenter + InDirection * InLocalPosition.X + Perpendicular * InLocalPosition.Y;
+				const FVector2f Position = InCenter + InDirection * InLocalPosition.X + Perpendicular * InLocalPosition.Y;
 
-				Vertices.Add(FSlateVertex::Make(RenderTransform, FVector2f(Position), FVector2f::ZeroVector, VertexLinearColor.ToFColor(true /*bSRGB*/)));
+				Vertices.Add(FSlateVertex::Make(RenderTransform, Position, FVector2f::ZeroVector, VertexLinearColor.ToFColor(true /*bSRGB*/)));
 			};
 
-			AddVertex(FVector2D::ZeroVector, 1.0f);
+			AddVertex(FVector2f::ZeroVector, 1.0f);
 
 			for (int32 Point = 0; Point < NumOutlinePoints; ++Point)
 			{
 				const float Angle = 2.0f * UE_PI * Point / NumOutlinePoints;
-				const FVector2D Normal(FMath::Cos(Angle), FMath::Sin(Angle));
-				const FVector2D CornerCenter(Normal.X >= 0.0 ? StraightAlong : -StraightAlong, Normal.Y >= 0.0 ? StraightAcross : -StraightAcross);
-				const FVector2D OutlinePoint = CornerCenter + Normal * CornerRadius;
+				const FVector2f Normal(FMath::Cos(Angle), FMath::Sin(Angle));
+				const FVector2f CornerCenter(Normal.X >= 0.0f ? StraightAlong : -StraightAlong, Normal.Y >= 0.0f ? StraightAcross : -StraightAcross);
+				const FVector2f OutlinePoint = CornerCenter + Normal * CornerRadius;
 
 				AddVertex(OutlinePoint, 1.0f);
 				AddVertex(OutlinePoint + Normal * Feather, 0.0f);
@@ -184,18 +184,18 @@ namespace UE::Audio::WidgetToolkit
 			|| bAnimatedFill;
 	}
 
-	SAudioToolkitKnobDialWidget::FDialGeometry SAudioToolkitKnobDialWidget::ComputeDialGeometry(const FVector2D& InLocalSize) const
+	SAudioToolkitKnobDialWidget::FDialGeometry SAudioToolkitKnobDialWidget::ComputeDialGeometry(const FVector2f& InLocalSize) const
 	{
 		// The body radius is authored as a fraction of the knob radius (the dial radius minus the tick band); the track ring
 		// sits on the body's clearance and takes the authored fraction of the space left up to the knob edge.
-		const float OuterRadius = static_cast<float>(FMath::Min(InLocalSize.X, InLocalSize.Y)) * 0.5f;
+		const float OuterRadius = FMath::Min(InLocalSize.X, InLocalSize.Y) * 0.5f;
 		const float TickBand    = AreTicksVisible() ? Settings.TickLength + FMath::Max(Settings.TickToTrackOffset, 0.0f) : 0.0f;
 		const float KnobRadius  = FMath::Max(OuterRadius - TickBand, 0.0f);
 		const float BodyRadius  = KnobRadius * FMath::Clamp(Settings.BodySize, 0.0f, 1.0f);
 		const float InnerRadius = FMath::Min(BodyRadius + FMath::Max(Settings.TrackToBodyOffset, 0.0f), KnobRadius);
 
 		return FDialGeometry{
-			.Center           = InLocalSize * 0.5,
+			.Center           = InLocalSize * 0.5f,
 			.OuterRadius      = OuterRadius,
 			.KnobRadius       = KnobRadius,
 			.TrackOuterRadius = InnerRadius + FMath::Clamp(Settings.TrackThickness, 0.0f, 1.0f) * (KnobRadius - InnerRadius),
@@ -228,7 +228,7 @@ namespace UE::Audio::WidgetToolkit
 		if (IsTrackVisible())
 		{
 			const FAudioToolkitArcFillPaintParams TrackParams{
-				.Center          = DialGeometry.Center,
+				.Center          = FVector2D(DialGeometry.Center),
 				.InnerRadius     = DialGeometry.InnerRadius,
 				.OuterRadius     = DialGeometry.TrackOuterRadius,
 				.ArcStartAngle   = ArcStartRadians,
@@ -245,7 +245,7 @@ namespace UE::Audio::WidgetToolkit
 		if (IsTrackVisible())
 		{
 			const FAudioToolkitArcFillPaintParams FillParams{
-				.Center             = DialGeometry.Center,
+				.Center             = FVector2D(DialGeometry.Center),
 				.InnerRadius        = DialGeometry.InnerRadius,
 				.OuterRadius        = DialGeometry.TrackOuterRadius,
 				.ArcStartAngle      = ArcStartRadians,
@@ -275,8 +275,8 @@ namespace UE::Audio::WidgetToolkit
 			{
 				const bool bMajorTick = Settings.MajorTickInterval > 0 && TickIndex % Settings.MajorTickInterval == 0;
 				const float TickAngle = ArcStartRadians + ArcSweepRadians * static_cast<float>(TickIndex) / static_cast<float>(Settings.NumTickIntervals);
-				const FVector2D TickDirection(FMath::Sin(TickAngle), -FMath::Cos(TickAngle));
-				const FVector2D TickSize(bMajorTick ? Settings.MajorTickThickness : Settings.MinorTickThickness, TickLength);
+				const FVector2f TickDirection(FMath::Sin(TickAngle), -FMath::Cos(TickAngle));
+				const FVector2f TickSize(bMajorTick ? Settings.MajorTickThickness : Settings.MinorTickThickness, TickLength);
 				const FLinearColor& TickColor = bMajorTick ? Settings.MajorTickColor : Settings.MinorTickColor;
 
 				PaintFeatheredRoundedBox(OutDrawElements, LayerId, InAllottedGeometry, DialGeometry.Center + TickDirection * TickCenterRadius, TickDirection, TickSize, 0.0f, WidgetStyleTint * TickColor, DrawEffects);
@@ -287,7 +287,7 @@ namespace UE::Audio::WidgetToolkit
 
 		// Body layer: a full-circle disc through the arc painter, so it carries the same fill modes.
 		const FAudioToolkitArcFillPaintParams BodyParams{
-			.Center          = DialGeometry.Center,
+			.Center          = FVector2D(DialGeometry.Center),
 			.InnerRadius     = 0.0f,
 			.OuterRadius     = DialGeometry.BodyRadius,
 			.ArcStartAngle   = ArcStartRadians,
@@ -303,7 +303,7 @@ namespace UE::Audio::WidgetToolkit
 		if (OutlineThickness > 0.0f)
 		{
 			const FAudioToolkitArcFillPaintParams OutlineParams{
-				.Center          = DialGeometry.Center,
+				.Center          = FVector2D(DialGeometry.Center),
 				.InnerRadius     = DialGeometry.BodyRadius - OutlineThickness,
 				.OuterRadius     = DialGeometry.BodyRadius,
 				.ArcStartAngle   = ArcStartRadians,
@@ -318,16 +318,17 @@ namespace UE::Audio::WidgetToolkit
 
 		// Indicator at the value angle, centered along the value direction at the authored radial offset.
 		const float ValueAngle = ArcStartRadians + ArcSweepRadians * NormalizedValue;
-		const FVector2D Direction(FMath::Sin(ValueAngle), -FMath::Cos(ValueAngle));
+		const FVector2f Direction(FMath::Sin(ValueAngle), -FMath::Cos(ValueAngle));
 
 		const bool bIndicatorBrushValid = Settings.IndicatorBrush.GetResourceObject() || Settings.IndicatorBrush.GetResourceName() != NAME_None;
 
 		// The shape keeps its authored size; the center clamps inward instead, so the offset saturates once
 		// the shape's outer edge reaches the dial edge (a wide box's corners may poke slightly past it).
-		const FVector2D HalfSize = Settings.IndicatorSize * 0.5;
+		const FVector2f IndicatorSize(Settings.IndicatorSize);
+		const FVector2f HalfSize = IndicatorSize * 0.5f;
 		const float OffsetRadius = DialGeometry.KnobRadius * FMath::Clamp(Settings.IndicatorRadialOffset, 0.0f, 1.0f);
-		const float MarkerRadius = FMath::Max(FMath::Min(OffsetRadius, DialGeometry.KnobRadius - static_cast<float>(HalfSize.Y)), 0.0f);
-		const FVector2D MarkerCenter = DialGeometry.Center + Direction * MarkerRadius;
+		const float MarkerRadius = FMath::Max(FMath::Min(OffsetRadius, DialGeometry.KnobRadius - HalfSize.Y), 0.0f);
+		const FVector2f MarkerCenter = DialGeometry.Center + Direction * MarkerRadius;
 
 		if (Settings.IndicatorShape == EAudioWidgetToolkitHandleShape::Brush && bIndicatorBrushValid)
 		{
@@ -335,7 +336,7 @@ namespace UE::Audio::WidgetToolkit
 			FSlateDrawElement::MakeRotatedBox(
 				OutDrawElements,
 				LayerId,
-				InAllottedGeometry.ToPaintGeometry(Settings.IndicatorSize, FSlateLayoutTransform(MarkerCenter - Settings.IndicatorSize * 0.5)),
+				InAllottedGeometry.ToPaintGeometry(IndicatorSize, FSlateLayoutTransform(MarkerCenter - HalfSize)),
 				&Settings.IndicatorBrush,
 				DrawEffects,
 				ValueAngle,
@@ -347,9 +348,9 @@ namespace UE::Audio::WidgetToolkit
 		{
 			// Solid, and the fallback for a Brush shape with no resource assigned. The corner radius clamps
 			// to half the smaller dimension (circle or capsule), matching the fill painter.
-			const float CornerRadius = FMath::Clamp(Settings.IndicatorCornerRadius, 0.0f, static_cast<float>(FMath::Min(HalfSize.X, HalfSize.Y)));
+			const float CornerRadius = FMath::Clamp(Settings.IndicatorCornerRadius, 0.0f, FMath::Min(HalfSize.X, HalfSize.Y));
 
-			PaintFeatheredRoundedBox(OutDrawElements, LayerId, InAllottedGeometry, MarkerCenter, Direction, Settings.IndicatorSize, CornerRadius, WidgetStyleTint * Settings.IndicatorColor.Get(), DrawEffects);
+			PaintFeatheredRoundedBox(OutDrawElements, LayerId, InAllottedGeometry, MarkerCenter, Direction, IndicatorSize, CornerRadius, WidgetStyleTint * Settings.IndicatorColor.Get(), DrawEffects);
 		}
 
 		return LayerId;
@@ -357,10 +358,10 @@ namespace UE::Audio::WidgetToolkit
 
 	bool SAudioToolkitKnobDialWidget::IsCursorOverInteractiveArea(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) const
 	{
-		const FVector2D LocalPosition    = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		const FVector2f LocalPosition    = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
 		const FDialGeometry DialGeometry = ComputeDialGeometry(InMyGeometry.GetLocalSize());
 
-		return FVector2D::Distance(LocalPosition, DialGeometry.Center) <= DialGeometry.OuterRadius;
+		return FVector2f::Distance(LocalPosition, DialGeometry.Center) <= DialGeometry.OuterRadius;
 	}
 
 	FReply SAudioToolkitKnobDialWidget::OnMouseButtonDown(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
@@ -400,7 +401,7 @@ namespace UE::Audio::WidgetToolkit
 
 		// Re-anchor whenever the modifier state changes mid-drag, so switching modes never jumps the value.
 		const float DragMultiplier    = GetInputEventMultiplier(InMouseEvent, ShiftDragMultiplier);
-		const FVector2D LocalPosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		const FVector2f LocalPosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
 
 		// A pending reset click reports nothing; once it moves past the drag threshold it re-anchors here, so the
 		// threshold travel never jumps the value.

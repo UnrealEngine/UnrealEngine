@@ -52,10 +52,10 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	.SetNormalPadding(FMargin(0, 0, 0, 1))
 	.SetPressedPadding(FMargin(0, 1, 0, 0)));
 	
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
-	const FVector2D Icon32x32(32.0f, 32.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon64x64(64.0f, 64.0f);
+	const FVector2f Icon32x32(32.0f, 32.0f);
 	
 	Set("LayerStack.ListViewRow", FTableRowStyle()
 		.SetEvenRowBackgroundBrush(FSlateNoResource())
@@ -122,7 +122,7 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	Set("Layer.LODThreshold", new IMAGE_BRUSH("DynamicMaterial/Icons/EditorIcons/MaskToggle_16x", Icon16x16));
 		
 	// Create a custom brush with radius to match 'Layer.AddLayerBackground'
-	Set("Layer.CacheOnlyBackground", new FSlateRoundedBoxBrush(FName(*RootToContentDir("/Graph/GraphPanel_StripesBackground", TEXT(".png"))), FLinearColor(0.12f, 0.12f, 0.12f, 0.3f), 10.0f, FLinearColor::Transparent, 0.0f, FVector2D(64.0f, 64.0f), ESlateBrushTileType::Both));
+	Set("Layer.CacheOnlyBackground", new FSlateRoundedBoxBrush(FName(*RootToContentDir("/Graph/GraphPanel_StripesBackground", TEXT(".png"))), FLinearColor(0.12f, 0.12f, 0.12f, 0.3f), 10.0f, FLinearColor::Transparent, 0.0f, FVector2f(64.0f, 64.0f), ESlateBrushTileType::Both));
 
 	Set("Layer.AddLayerBackground", new BORDER_BRUSH("/Icons/UMG/ToggleOutlines",  FMargin(4.0f/16.0f), FLinearColor::White));
 	

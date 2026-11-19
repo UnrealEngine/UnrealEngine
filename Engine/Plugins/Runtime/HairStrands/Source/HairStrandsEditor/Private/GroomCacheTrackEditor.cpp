@@ -111,8 +111,8 @@ int32 FGroomCacheSection::OnPaintSection(FSequencerSectionPainter& Painter) cons
 				Painter.DrawElements,
 				LayerId,
 				Painter.SectionGeometry.MakeChild(
-					FVector2D(2.f, Painter.SectionGeometry.Size.Y - 2.f),
-					FSlateLayoutTransform(FVector2D(OffsetPixel, 1.f))
+					FVector2f(2.f, Painter.SectionGeometry.Size.Y - 2.f),
+					FSlateLayoutTransform(FVector2f(OffsetPixel, 1.f))
 				).ToPaintGeometry(),
 				GenericDivider,
 				DrawEffects
@@ -139,7 +139,7 @@ int32 FGroomCacheSection::OnPaintSection(FSequencerSectionPainter& Painter) cons
 
 			const FSlateFontInfo SmallLayoutFont = FCoreStyle::GetDefaultFontStyle("Bold", 10);
 			const TSharedRef< FSlateFontMeasure > FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-			FVector2D TextSize = FontMeasureService->Measure(FrameString, SmallLayoutFont);
+			FVector2f TextSize = FontMeasureService->Measure(FrameString, SmallLayoutFont);
 
 			// Flip the text position if getting near the end of the view range
 			static const float TextOffsetPx = 10.f;
@@ -147,10 +147,10 @@ int32 FGroomCacheSection::OnPaintSection(FSequencerSectionPainter& Painter) cons
 			float TextPosition = bDrawLeft ? Time - TextSize.X - TextOffsetPx : Time + TextOffsetPx;
 			//handle mirrored labels
 			const float MajorTickHeight = 9.0f;
-			FVector2D TextOffset(TextPosition, Painter.SectionGeometry.Size.Y - (MajorTickHeight + TextSize.Y));
+			FVector2f TextOffset(TextPosition, Painter.SectionGeometry.Size.Y - (MajorTickHeight + TextSize.Y));
 
 			const FLinearColor DrawColor = FAppStyle::GetSlateColor("SelectionColor").GetColor(FWidgetStyle());
-			const FVector2D BoxPadding = FVector2D(4.0f, 2.0f);
+			const FVector2f BoxPadding = FVector2f(4.0f, 2.0f);
 			// draw time string
 
 			FSlateDrawElement::MakeBox(

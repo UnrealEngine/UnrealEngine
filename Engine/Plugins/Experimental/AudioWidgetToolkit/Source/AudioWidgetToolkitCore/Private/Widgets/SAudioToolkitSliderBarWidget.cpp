@@ -17,8 +17,8 @@ namespace UE::Audio::WidgetToolkit
 		// A rect of the authored size clamped to the widget, centered in it.
 		struct FCenteredRect
 		{
-			FVector2D Size;
-			FVector2D Offset;
+			FVector2f Size;
+			FVector2f Offset;
 		};
 
 		// Travel-axis start and length of a centered rect.
@@ -29,19 +29,19 @@ namespace UE::Audio::WidgetToolkit
 		};
 
 		// Authored sizes are for a vertical slider (X across, Y along the travel); horizontal transposes them.
-		FVector2D OrientSize(const FVector2D& InSize, const bool bInVertical)
+		FVector2f OrientSize(const FVector2f& InSize, const bool bInVertical)
 		{
-			return bInVertical ? InSize : FVector2D(InSize.Y, InSize.X);
+			return bInVertical ? InSize : FVector2f(InSize.Y, InSize.X);
 		}
 
-		FCenteredRect MakeCenteredRect(const FVector2D& InLocalSize, const FVector2D& InAuthoredSize)
+		FCenteredRect MakeCenteredRect(const FVector2f& InLocalSize, const FVector2f& InAuthoredSize)
 		{
-			const FVector2D Size(FMath::Min(InAuthoredSize.X, InLocalSize.X), FMath::Min(InAuthoredSize.Y, InLocalSize.Y));
+			const FVector2f Size(FMath::Min(InAuthoredSize.X, InLocalSize.X), FMath::Min(InAuthoredSize.Y, InLocalSize.Y));
 
-			return { Size, (InLocalSize - Size) * 0.5 };
+			return { Size, (InLocalSize - Size) * 0.5f };
 		}
 
-		FTravelSpan MakeTrackTravelSpan(const FVector2D& InLocalSize, const FVector2D& InTrackSize, const bool bInVertical)
+		FTravelSpan MakeTrackTravelSpan(const FVector2f& InLocalSize, const FVector2f& InTrackSize, const bool bInVertical)
 		{
 			const FCenteredRect Track = MakeCenteredRect(InLocalSize, InTrackSize);
 
@@ -50,7 +50,7 @@ namespace UE::Audio::WidgetToolkit
 				: FTravelSpan{ static_cast<float>(Track.Offset.X), static_cast<float>(Track.Size.X) };
 		}
 
-		bool IsInsideRect(const FCenteredRect& InRect, const FVector2D& InPosition)
+		bool IsInsideRect(const FCenteredRect& InRect, const FVector2f& InPosition)
 		{
 			return InPosition.X >= InRect.Offset.X && InPosition.X <= InRect.Offset.X + InRect.Size.X
 				&& InPosition.Y >= InRect.Offset.Y && InPosition.Y <= InRect.Offset.Y + InRect.Size.Y;
@@ -190,29 +190,29 @@ namespace UE::Audio::WidgetToolkit
 
 		// The desired size envelopes the authored DesiredSize and the strip rects, in the current orientation.
 		const bool bVertical = (Settings.Orientation.Get() == Orient_Vertical);
-		const FVector2D Desired = OrientSize(Settings.DesiredSize, bVertical);
-		const FVector2D Backplate = OrientSize(Settings.BackplateSize, bVertical);
-		const FVector2D Track = OrientSize(Settings.TrackSize, bVertical);
+		const FVector2f Desired = OrientSize(FVector2f(Settings.DesiredSize), bVertical);
+		const FVector2f Backplate = OrientSize(FVector2f(Settings.BackplateSize), bVertical);
+		const FVector2f Track = OrientSize(FVector2f(Settings.TrackSize), bVertical);
 
-		FVector2D Size(
+		FVector2f Size(
 			FMath::Max3(Desired.X, Backplate.X, Track.X),
 			FMath::Max3(Desired.Y, Backplate.Y, Track.Y));
 
 		// The ruler sits beside the strips on one side; matching room on the other side keeps the strips centered.
 		// Cross axis only: the travel length is the reference ComputeScaledStripSize scales from.
-		const FVector2D RulerSize = Ruler->GetDesiredSize();
+		const FVector2f RulerSize = Ruler->GetDesiredSize();
 		const double BodyCross = ComputeBodyCrossSize(bVertical);
 
 		if (bVertical)
 		{
-			Size.X = FMath::Max(Size.X, BodyCross + 2.0 * RulerSize.X);
+			Size.X = FMath::Max(Size.X, static_cast<float>(BodyCross + 2.0 * RulerSize.X));
 		}
 		else
 		{
-			Size.Y = FMath::Max(Size.Y, BodyCross + 2.0 * RulerSize.Y);
+			Size.Y = FMath::Max(Size.Y, static_cast<float>(BodyCross + 2.0 * RulerSize.Y));
 		}
 
-		return Size;
+		return FVector2D(Size);
 	}
 
 	double SAudioToolkitSliderBarWidget::ComputeBodyCrossSize(bool bInVertical) const
@@ -223,7 +223,7 @@ namespace UE::Audio::WidgetToolkit
 		return FMath::Max3(Settings.BackplateSize.X, Settings.TrackSize.X, HandleCross);
 	}
 
-	FVector2D SAudioToolkitSliderBarWidget::ComputeScaledStripSize(const FVector2D& InAuthoredSize, const FVector2D& InLocalSize) const
+	FVector2f SAudioToolkitSliderBarWidget::ComputeScaledStripSize(const FVector2f& InAuthoredSize, const FVector2f& InLocalSize) const
 	{
 		using namespace SAudioToolkitSliderBarWidgetPrivate;
 
@@ -231,18 +231,18 @@ namespace UE::Audio::WidgetToolkit
 		// (MakeCenteredRect clamps it when the widget is narrower).
 		const double ReferenceLength = ComputeTravelReferenceLength();
 		const bool bVertical = (Settings.Orientation.Get() == Orient_Vertical);
-		const FVector2D OrientedSize = OrientSize(InAuthoredSize, bVertical);
+		const FVector2f OrientedSize = OrientSize(InAuthoredSize, bVertical);
 
 		if (bVertical)
 		{
 			const double Scale = ReferenceLength > 0.0 ? InLocalSize.Y / ReferenceLength : 1.0;
 
-			return FVector2D(OrientedSize.X, OrientedSize.Y * Scale);
+			return FVector2f(OrientedSize.X, OrientedSize.Y * Scale);
 		}
 
 		const double Scale = ReferenceLength > 0.0 ? InLocalSize.X / ReferenceLength : 1.0;
 
-		return FVector2D(OrientedSize.X * Scale, OrientedSize.Y);
+		return FVector2f(OrientedSize.X * Scale, OrientedSize.Y);
 	}
 
 	double SAudioToolkitSliderBarWidget::ComputeTravelReferenceLength() const
@@ -282,11 +282,11 @@ namespace UE::Audio::WidgetToolkit
 	{
 		using namespace SAudioToolkitSliderBarWidgetPrivate;
 
-		const FVector2D LocalSize = InAllottedGeometry.GetLocalSize();
+		const FVector2f LocalSize = InAllottedGeometry.GetLocalSize();
 
 		// Centered rects: authored cross sizes, travel lengths scaled with the widget.
-		const FCenteredRect Backplate = MakeCenteredRect(LocalSize, ComputeScaledStripSize(Settings.BackplateSize, LocalSize));
-		const FCenteredRect Track = MakeCenteredRect(LocalSize, ComputeScaledStripSize(Settings.TrackSize, LocalSize));
+		const FCenteredRect Backplate = MakeCenteredRect(LocalSize, ComputeScaledStripSize(FVector2f(Settings.BackplateSize), LocalSize));
+		const FCenteredRect Track = MakeCenteredRect(LocalSize, ComputeScaledStripSize(FVector2f(Settings.TrackSize), LocalSize));
 
 		const auto ArrangeStrip = [&InAllottedGeometry, &OutArrangedChildren](const TSharedPtr<SAudioToolkitFillWidget>& InLayer, const FCenteredRect& InRect)
 		{
@@ -304,17 +304,17 @@ namespace UE::Audio::WidgetToolkit
 		if (OutArrangedChildren.Accepts(Ruler->GetVisibility()))
 		{
 			const bool bVertical = (Settings.Orientation.Get() == Orient_Vertical);
-			const FVector2D RulerDesiredSize = Ruler->GetDesiredSize();
+			const FVector2f RulerDesiredSize = Ruler->GetDesiredSize();
 			const double LocalCross = bVertical ? LocalSize.X : LocalSize.Y;
-			const double RulerCross = FMath::Min(bVertical ? RulerDesiredSize.X : RulerDesiredSize.Y, LocalCross);
+			const double RulerCross = FMath::Min(static_cast<double>(bVertical ? RulerDesiredSize.X : RulerDesiredSize.Y), LocalCross);
 			const double BodyCross  = FMath::Min(ComputeBodyCrossSize(bVertical), LocalCross);
 			const double BodyStart  = 0.5 * (LocalCross - BodyCross);
 
 			// Clamped inside the widget: with less cross space than desired, the ruler overlaps the strips rather than overflowing.
 			const double RulerStart = FMath::Clamp(RulerSide == EAudioToolkitRulerSide::LeftOrTop ? BodyStart - RulerCross : BodyStart + BodyCross, 0.0, LocalCross - RulerCross);
 
-			const FVector2D RulerRectSize = bVertical ? FVector2D(RulerCross, LocalSize.Y) : FVector2D(LocalSize.X, RulerCross);
-			const FVector2D RulerOffset   = bVertical ? FVector2D(RulerStart, 0.0) : FVector2D(0.0, RulerStart);
+			const FVector2f RulerRectSize = bVertical ? FVector2f(static_cast<float>(RulerCross), LocalSize.Y) : FVector2f(LocalSize.X, static_cast<float>(RulerCross));
+			const FVector2f RulerOffset   = bVertical ? FVector2f(static_cast<float>(RulerStart), 0.0f) : FVector2f(0.0f, static_cast<float>(RulerStart));
 
 			OutArrangedChildren.AddWidget(InAllottedGeometry.MakeChild(Ruler.ToSharedRef(), RulerRectSize, FSlateLayoutTransform(RulerOffset)));
 		}
@@ -322,7 +322,7 @@ namespace UE::Audio::WidgetToolkit
 
 	int32 SAudioToolkitSliderBarWidget::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const
 	{
-		const FVector2D LocalSize = InAllottedGeometry.GetLocalSize();
+		const FVector2f LocalSize = InAllottedGeometry.GetLocalSize();
 		const bool bVertical = (Settings.Orientation.Get() == Orient_Vertical);
 
 		// Fill layers and ruler, each on its own layer: SPanel paints all children on one layer, where Slate's batching
@@ -347,8 +347,8 @@ namespace UE::Audio::WidgetToolkit
 		++LayerId;
 
 		// Handle (centered on the value along the travel axis)
-		const FVector2D ClampedHandleSize = ComputeClampedHandleSize(LocalSize);
-		const FVector2D HandleOffset      = ComputeHandleOffset(LocalSize, bVertical);
+		const FVector2f ClampedHandleSize = ComputeClampedHandleSize(LocalSize);
+		const FVector2f HandleOffset      = ComputeHandleOffset(LocalSize, bVertical);
 
 		const FPaintGeometry HandleGeometry = InAllottedGeometry.ToPaintGeometry(ClampedHandleSize, FSlateLayoutTransform(HandleOffset));
 
@@ -382,52 +382,54 @@ namespace UE::Audio::WidgetToolkit
 		return LayerId;
 	}
 
-	float SAudioToolkitSliderBarWidget::ComputeHandleCenter(const FVector2D& InLocalSize, bool bInVertical) const
+	float SAudioToolkitSliderBarWidget::ComputeHandleCenter(const FVector2f& InLocalSize, bool bInVertical) const
 	{
 		using namespace SAudioToolkitSliderBarWidgetPrivate;
 
 		// The handle center travels the track rect; at the extremes the handle overhangs the track's caps.
 		const float Value = FMath::Clamp(NormalizedValue, 0.0f, 1.0f);
-		const FTravelSpan Track = MakeTrackTravelSpan(InLocalSize, ComputeScaledStripSize(Settings.TrackSize, InLocalSize), bInVertical);
+		const FTravelSpan Track = MakeTrackTravelSpan(InLocalSize, ComputeScaledStripSize(FVector2f(Settings.TrackSize), InLocalSize), bInVertical);
 
 		return Track.Start + Track.Length * (bInVertical ? (1.0f - Value) : Value);
 	}
 
-	FVector2D SAudioToolkitSliderBarWidget::ComputeHandleOffset(const FVector2D& InLocalSize, bool bInVertical) const
+	FVector2f SAudioToolkitSliderBarWidget::ComputeHandleOffset(const FVector2f& InLocalSize, bool bInVertical) const
 	{
-		const FVector2D ClampedHandleSize = ComputeClampedHandleSize(InLocalSize);
-		const double HandleCenter = ComputeHandleCenter(InLocalSize, bInVertical);
+		const FVector2f ClampedHandleSize = ComputeClampedHandleSize(InLocalSize);
+		const float HandleCenter = ComputeHandleCenter(InLocalSize, bInVertical);
 
 		// Centered on the value along the travel axis, clamped so the handle never leaves the widget; centered across.
 		if (bInVertical)
 		{
-			return FVector2D((InLocalSize.X - ClampedHandleSize.X) * 0.5, FMath::Clamp(HandleCenter - ClampedHandleSize.Y * 0.5, 0.0, InLocalSize.Y - ClampedHandleSize.Y));
+			return FVector2f((InLocalSize.X - ClampedHandleSize.X) * 0.5f, FMath::Clamp(HandleCenter - ClampedHandleSize.Y * 0.5f, 0.0f, InLocalSize.Y - ClampedHandleSize.Y));
 		}
 
-		return FVector2D(FMath::Clamp(HandleCenter - ClampedHandleSize.X * 0.5, 0.0, InLocalSize.X - ClampedHandleSize.X), (InLocalSize.Y - ClampedHandleSize.Y) * 0.5);
+		return FVector2f(FMath::Clamp(HandleCenter - ClampedHandleSize.X * 0.5f, 0.0f, InLocalSize.X - ClampedHandleSize.X), (InLocalSize.Y - ClampedHandleSize.Y) * 0.5f);
 	}
 
-	FVector2D SAudioToolkitSliderBarWidget::ComputeClampedHandleSize(const FVector2D& InLocalSize) const
+	FVector2f SAudioToolkitSliderBarWidget::ComputeClampedHandleSize(const FVector2f& InLocalSize) const
 	{
-		return FVector2D(FMath::Min(Settings.HandleSize.X, InLocalSize.X), FMath::Min(Settings.HandleSize.Y, InLocalSize.Y));
+		const FVector2f HandleSize(Settings.HandleSize);
+
+		return FVector2f(FMath::Min(HandleSize.X, InLocalSize.X), FMath::Min(HandleSize.Y, InLocalSize.Y));
 	}
 
 	bool SAudioToolkitSliderBarWidget::IsCursorOverInteractiveArea(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) const
 	{
 		using namespace SAudioToolkitSliderBarWidgetPrivate;
 
-		const FVector2D LocalPosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
-		const FVector2D LocalSize = InMyGeometry.GetLocalSize();
+		const FVector2f LocalPosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		const FVector2f LocalSize = InMyGeometry.GetLocalSize();
 
 		const bool bVertical = (Settings.Orientation.Get() == Orient_Vertical);
 
 		// Track rect, and its backplate rect when visible.
-		if (IsInsideRect(MakeCenteredRect(LocalSize, ComputeScaledStripSize(Settings.TrackSize, LocalSize)), LocalPosition))
+		if (IsInsideRect(MakeCenteredRect(LocalSize, ComputeScaledStripSize(FVector2f(Settings.TrackSize), LocalSize)), LocalPosition))
 		{
 			return true;
 		}
 
-		if (BackplateFill->IsShowingFill() && IsInsideRect(MakeCenteredRect(LocalSize, ComputeScaledStripSize(Settings.BackplateSize, LocalSize)), LocalPosition))
+		if (BackplateFill->IsShowingFill() && IsInsideRect(MakeCenteredRect(LocalSize, ComputeScaledStripSize(FVector2f(Settings.BackplateSize), LocalSize)), LocalPosition))
 		{
 			return true;
 		}
@@ -440,14 +442,14 @@ namespace UE::Audio::WidgetToolkit
 	{
 		using namespace SAudioToolkitSliderBarWidgetPrivate;
 
-		const FVector2D LocalPosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		const FVector2f LocalPosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
 
 		const bool bVertical = (Settings.Orientation.Get() == Orient_Vertical);
 
 		// The handle center travels the track rect (see ComputeHandleCenter), so map the cursor over that
 		// same span to keep the handle centered under the cursor.
-		const FVector2D LocalSize = InMyGeometry.GetLocalSize();
-		const FTravelSpan Track   = MakeTrackTravelSpan(LocalSize, ComputeScaledStripSize(Settings.TrackSize, LocalSize), bVertical);
+		const FVector2f LocalSize = InMyGeometry.GetLocalSize();
+		const FTravelSpan Track   = MakeTrackTravelSpan(LocalSize, ComputeScaledStripSize(FVector2f(Settings.TrackSize), LocalSize), bVertical);
 
 		// A zero-length track leaves the handle nowhere to move, so a press or plain drag keeps the current value.
 		if (Track.Length <= 0.0f)
@@ -533,12 +535,12 @@ namespace UE::Audio::WidgetToolkit
 
 		if (bAnchoredDrag)
 		{
-			const FVector2D LocalPosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
-			const FVector2D LocalSize     = InMyGeometry.GetLocalSize();
+			const FVector2f LocalPosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+			const FVector2f LocalSize     = InMyGeometry.GetLocalSize();
 
 			const bool bVertical = (Settings.Orientation.Get() == Orient_Vertical);
 
-			const float Travel = FMath::Max(MakeTrackTravelSpan(LocalSize, ComputeScaledStripSize(Settings.TrackSize, LocalSize), bVertical).Length, 1.0f);
+			const float Travel = FMath::Max(MakeTrackTravelSpan(LocalSize, ComputeScaledStripSize(FVector2f(Settings.TrackSize), LocalSize), bVertical).Length, 1.0f);
 			const float CursorDelta = static_cast<float>(bVertical ? (ModifierDragState.AnchorPosition.Y - LocalPosition.Y) : (LocalPosition.X - ModifierDragState.AnchorPosition.X));
 
 			OnDragged.ExecuteIfBound(ModifierDragState.ComputeDraggedValue(CursorDelta, Travel));

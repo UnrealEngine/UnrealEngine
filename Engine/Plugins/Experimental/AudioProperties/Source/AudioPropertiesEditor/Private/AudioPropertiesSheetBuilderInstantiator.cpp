@@ -117,7 +117,7 @@ void FAudioPropertiesSheetBuilderInstantiator::SourceObjectAsyncLoadComplete(TSo
 	
 	TSharedRef<SWindow> PropertiesWindow = SNew(SWindow)
 	.Title(FText::FromString("Audio Properties Sheet Builder"))
-	.ClientSize(FVector2D(800, 600))
+	.ClientSize(FVector2f(800, 600))
 	.SupportsMinimize(false)
 	.SupportsMaximize(false);
 

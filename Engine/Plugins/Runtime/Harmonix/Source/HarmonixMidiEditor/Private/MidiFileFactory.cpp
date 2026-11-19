@@ -247,7 +247,7 @@ void UMidiFileFactory::AskOrDoGrossConform(UMidiFile* MidiFileAsset, bool bIsOne
 		TSharedPtr<SWindow> ParentWindow;
 		SAssignNew(ParentWindow, SWindow)
 			.Title(LOCTEXT("ImporterFactory_GrossConformTitle", "MIDI Import Warning: Significant Length Issue..."))
-			.ClientSize(FVector2D(600, 250));
+			.ClientSize(FVector2f(600, 250));
 
 		// now a detailed description of the file in question...
 		FString MidiFileName = MidiFileAsset->GetName();

@@ -9,8 +9,8 @@ class FGeometryCollectionEditorStyle final : public FSlateStyleSet
 public:
 	FGeometryCollectionEditorStyle() : FSlateStyleSet("GeometryCollectionEditorStyle")
 	{
-		const FVector2D Icon16x16(16.f, 16.f);
-		const FVector2D Icon64x64(64.f, 64.f);
+		const FVector2f Icon16x16(16.f, 16.f);
+		const FVector2f Icon64x64(64.f, 64.f);
 
 		SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Experimental/GeometryCollectionPlugin/Resources"));
 

@@ -43,7 +43,7 @@ bool FTouchInputVisualizer::HandleMouseMoveEvent(FSlateApplication& SlateApp, co
 {
 	if (MouseEvent.IsTouchEvent())
 	{
-		DebugTouchPoints.Add(MouseEvent.GetPointerIndex(), FDebugTouchPoint( MouseEvent.GetScreenSpacePosition(), MouseEvent.GetTouchForce() ));
+		DebugTouchPoints.Add(MouseEvent.GetPointerIndex(), FDebugTouchPoint( FVector2D(MouseEvent.GetScreenSpacePosition()),MouseEvent.GetTouchForce() ));
 	}
 
 	return false;
@@ -53,7 +53,7 @@ bool FTouchInputVisualizer::HandleMouseButtonDownEvent(FSlateApplication& SlateA
 {
 	if (MouseEvent.IsTouchEvent())
 	{
-		DebugTouchPoints.Add( MouseEvent.GetPointerIndex(), FDebugTouchPoint( MouseEvent.GetScreenSpacePosition(), MouseEvent.GetTouchForce() ));
+		DebugTouchPoints.Add( MouseEvent.GetPointerIndex(), FDebugTouchPoint( FVector2D(MouseEvent.GetScreenSpacePosition()),MouseEvent.GetTouchForce() ));
 	}
 
 	return false;
@@ -95,7 +95,7 @@ void FTouchInputVisualizer::OnDebugDraw(UCanvas* Canvas)
 				if (const SViewport* GameViewportWidget = GEngine->GameViewport->GetGameViewportWidget().Get())
 				{
 					// subtract the viewport position to make sure the debug circle is drawn at the correct position even if the viewport origin is not in the top-left corner of the screen
-					Center = TouchPoint.Center - GameViewportWidget->GetCachedGeometry().GetAbsolutePosition();
+					Center = TouchPoint.Center - FVector2D(GameViewportWidget->GetCachedGeometry().GetAbsolutePosition());
 				}
 			}
 #endif

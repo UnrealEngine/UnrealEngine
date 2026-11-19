@@ -71,7 +71,7 @@ namespace UE::Audio::WidgetToolkit
 		// clearance growing toward the knob edge inside that band, and the body sits inside it.
 		struct FDialGeometry
 		{
-			FVector2D Center;
+			FVector2f Center;
 			float OuterRadius      = 0.0f;
 			float KnobRadius       = 0.0f;
 			float TrackOuterRadius = 0.0f;
@@ -79,7 +79,7 @@ namespace UE::Audio::WidgetToolkit
 			float BodyRadius       = 0.0f;
 		};
 
-		FDialGeometry ComputeDialGeometry(const FVector2D& InLocalSize) const;
+		FDialGeometry ComputeDialGeometry(const FVector2f& InLocalSize) const;
 
 		bool AreTicksVisible() const { return Settings.bShowTicks && Settings.NumTickIntervals > 0 && Settings.TickLength > 0.0f; }
 

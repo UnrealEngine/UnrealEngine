@@ -41,7 +41,7 @@ void SContextualAnimNewAnimSetDialog::Construct(const FArguments& InArgs, const 
 		.Title(LOCTEXT("NewAnimSetTitle", "Add New AnimSet"))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
-		.ClientSize(FVector2D(500, 400))
+		.ClientSize(FVector2f(500, 400))
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()

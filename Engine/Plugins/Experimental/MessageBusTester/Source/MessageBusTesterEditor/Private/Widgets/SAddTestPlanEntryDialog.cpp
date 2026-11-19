@@ -106,7 +106,7 @@ void SAddTestPlanEntryDialog::OpenDialog()
 			.HasCloseButton(true)
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
-			.ClientSize(FVector2D(240, 180));
+			.ClientSize(FVector2f(240, 180));
 
 		FSlateApplication::Get().AddWindow(PopupWindowPin.ToSharedRef());
 	}

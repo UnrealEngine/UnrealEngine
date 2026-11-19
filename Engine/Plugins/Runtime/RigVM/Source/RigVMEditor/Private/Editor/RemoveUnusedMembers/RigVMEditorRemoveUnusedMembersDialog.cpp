@@ -32,7 +32,7 @@ namespace UE::RigVMEditor
 			return FResult();
 		}
 
-		const FVector2D WindowSize(480.0, 640.0);
+		const FVector2f WindowSize(480.0f, 640.0f);
 
 		const TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(DialogTitle)

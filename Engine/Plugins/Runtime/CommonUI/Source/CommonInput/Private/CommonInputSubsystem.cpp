@@ -715,7 +715,7 @@ void UCommonInputSubsystem::UpdateCursorPosition(TSharedRef<FSlateUser> SlateUse
 	const FVector2D ClampedNewPosition = ClampPositionToViewport(NewPosition);
 
 	//grab the old position
-	const FVector2D OldPosition = SlateUser->GetCursorPosition();
+	const FVector2f OldPosition = SlateUser->GetCursorPosition();
 
 	//make sure we are actually moving
 	int32 NewIntPosX = ClampedNewPosition.X;
@@ -728,7 +728,7 @@ void UCommonInputSubsystem::UpdateCursorPosition(TSharedRef<FSlateUser> SlateUse
 		SlateUser->SetCursorPosition(NewIntPosX, NewIntPosY);
 
 		// Since the cursor may have been locked and its location clamped, get the actual new position
-		const FVector2D UpdatedPosition = SlateUser->GetCursorPosition();
+		const FVector2f UpdatedPosition = SlateUser->GetCursorPosition();
 
 		FSlateApplication& SlateApp = FSlateApplication::Get();
 
@@ -737,7 +737,7 @@ void UCommonInputSubsystem::UpdateCursorPosition(TSharedRef<FSlateUser> SlateUse
 		// and the cursor is synced to the focused widget. Fabricating a movement delta across that jump feeds
 		// the captured game viewport a mouse move of ~2^31 px, which saturates its int32 delta accumulator and
 		// reaches player input as a huge MouseX/MouseY spike. Teleports report a zero delta instead.
-		bTeleported |= FVector2D::DistSquared(ClampPositionToViewport(OldPosition), OldPosition) >= 1.0;
+		bTeleported |= FVector2D::DistSquared(ClampPositionToViewport(FVector2D(OldPosition)), FVector2D(OldPosition)) >= 1.0;
 
 		const FInputDeviceId InputDeviceId = IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(SlateUser->GetPlatformUserId());
 
@@ -791,11 +791,11 @@ FVector2D UCommonInputSubsystem::ClampPositionToViewport(const FVector2D& InPosi
 	if (GameViewportWidget.IsValid())
 	{
 		const FGeometry& ViewportGeometry = GameViewportWidget->GetCachedGeometry();
-		FVector2D LocalPosition = ViewportGeometry.AbsoluteToLocal(InPosition);
+		FVector2f LocalPosition = ViewportGeometry.AbsoluteToLocal(FVector2f(InPosition));
 		LocalPosition.X = FMath::Clamp(LocalPosition.X, 1.0f, ViewportGeometry.GetLocalSize().X - 1.0f);
 		LocalPosition.Y = FMath::Clamp(LocalPosition.Y, 1.0f, ViewportGeometry.GetLocalSize().Y - 1.0f);
 
-		return ViewportGeometry.LocalToAbsolute(LocalPosition);
+		return FVector2D(ViewportGeometry.LocalToAbsolute(LocalPosition));
 	}
 
 	return InPosition;

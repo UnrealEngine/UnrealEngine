@@ -16,7 +16,7 @@ TSharedPtr<SGraphNode> FAnimNextGraphPanelNodeFactory::CreateNode(UEdGraphNode* 
 				.GraphNodeObj(AnimNextGraphNode);
 
 			GraphNode->SlatePrepass();
-			AnimNextGraphNode->SetDimensions(GraphNode->GetDesiredSize());
+			AnimNextGraphNode->SetDimensions(FVector2D(GraphNode->GetDesiredSize()));
 			return GraphNode;
 		}
 	}

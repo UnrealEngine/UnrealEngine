@@ -111,7 +111,7 @@ void SLoadGuard::Construct(const FArguments& InArgs)
 FVector2D SLoadGuard::ComputeDesiredSize(float) const
 {
 	// The actual content of the guard is what we want driving our size - the throbber portion's desired size is irrelevant
-	return ContentBorder->GetDesiredSize();
+	return FVector2D(ContentBorder->GetDesiredSize());
 }
 
 void SLoadGuard::SetForceShowSpinner(bool bInForceShowSpinner)

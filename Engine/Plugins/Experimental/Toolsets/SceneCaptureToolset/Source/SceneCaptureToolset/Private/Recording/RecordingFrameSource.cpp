@@ -331,7 +331,7 @@ namespace UE::SceneCaptureToolset::Recording
 					return {};
 				}
 				// Absolute space is desktop space for the widgets of a top-level window.
-				return FVector2D(PinnedWidget->GetTickSpaceGeometry().GetAbsolutePositionAtCoordinates(FVector2D(1.0, 0.0)));
+				return FVector2D(PinnedWidget->GetTickSpaceGeometry().GetAbsolutePositionAtCoordinates(FVector2f(1.0f, 0.0f)));
 			}
 
 			virtual FString GetViewportName() const override

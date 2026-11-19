@@ -212,7 +212,7 @@ void SRigVMGraphFunctionLocalizationDialog::Construct(const FArguments& InArgs)
         .SupportsMinimize(false)
         .SupportsMaximize(false)
         .SizingRule( ESizingRule::Autosized )
-        .ClientSize(FVector2D(450, 450))
+        .ClientSize(FVector2f(450, 450))
         [
 	        SNew(SHorizontalBox)
 

@@ -59,7 +59,7 @@ bool FFixedSampledSequenceGridData::UpdateGridMetrics(const float InGridSizePixe
 
 	TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 	FString LongestDisplayedTimeString = FString::Printf(TEXT("%.3f"), WaveformDurationSeconds * DisplayRange.GetUpperBoundValue());
-	FVector2D MaxTextSize = FontMeasureService->Measure(LongestDisplayedTimeString, TicksTimeFont);
+	FVector2f MaxTextSize = FontMeasureService->Measure(LongestDisplayedTimeString, TicksTimeFont);
 	MinTicksPixelSpacing = MaxTextSize.X;
 
 

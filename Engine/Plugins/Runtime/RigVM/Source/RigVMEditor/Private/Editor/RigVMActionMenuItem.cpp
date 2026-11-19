@@ -278,7 +278,7 @@ UEdGraphNode* FRigVMActionMenuItem::PerformAction(UEdGraph* ParentGraph, UEdGrap
 		const TSet<UEdGraphNode*> OldNodes(ParentGraph->Nodes);
 
 		bool bNewNode = false;
-		LastSpawnedNode = InvokeAction(Action, ParentGraph, FDeprecateSlateVector2D(ModifiedLocation), BindingsSubset, /*out*/ bNewNode);
+		LastSpawnedNode = InvokeAction(Action, ParentGraph, FVector2D(ModifiedLocation), BindingsSubset, /*out*/ bNewNode);
 
 		TArray<UEdGraphNode*> NewNodes = TSet<UEdGraphNode*>(ParentGraph->Nodes).Difference(OldNodes).Array();
 		// could already be an existent node, so we have to add here (can't 

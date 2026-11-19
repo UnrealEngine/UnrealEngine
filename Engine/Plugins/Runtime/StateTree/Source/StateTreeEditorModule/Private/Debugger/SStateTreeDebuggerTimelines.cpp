@@ -145,7 +145,7 @@ int32 SStateTreeDebuggerTimelines::OnPaint( const FPaintArgs& Args, const FGeome
 	// Paint Cursor
 	const float XPos = RangeToScreen.InputToLocalX(static_cast<float>(ScrubPosition.Get()));
 
-	const TArray<FVector2D> Points {{XPos, 0}, { XPos, AllottedGeometry.Size.Y}};
+	const TArray<FVector2f> Points {{XPos, 0}, { XPos, AllottedGeometry.Size.Y}};
 
 	FSlateDrawElement::MakeLines(
 				OutDrawElements,

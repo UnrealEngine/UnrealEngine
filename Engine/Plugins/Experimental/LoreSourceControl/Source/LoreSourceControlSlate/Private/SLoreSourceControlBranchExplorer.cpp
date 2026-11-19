@@ -2013,7 +2013,7 @@ private:
 				[
 					SNew(SImage)
 					.Image(FAppStyle::Get().GetBrush("Icons.Check"))
-					.DesiredSizeOverride(CoreStyleConstants::Icon16x16)
+					.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon16x16))
 					.Visibility_Lambda([this, BranchData]()
 						{
 							if (IsCurrentLocalBranch(BranchData))
@@ -2033,7 +2033,7 @@ private:
 				[
 					SNew(SImage)
 					.Image(FAppStyle::Get().GetBrush("Icons.BulletPoint16"))
-					.DesiredSizeOverride(CoreStyleConstants::Icon16x16)
+					.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon16x16))
 					.ColorAndOpacity(FStyleColors::AccentOrange)
 					.ToolTipText(LOCTEXT("BranchPending", "You have changes on personal backups here that are not yet committed."))
 					.Visibility_Lambda([this, BranchData]()
@@ -2055,7 +2055,7 @@ private:
 				[
 					SNew(SImage)
 					.Image(FAppStyle::Get().GetBrush("Icons.BulletPoint16"))
-					.DesiredSizeOverride(CoreStyleConstants::Icon16x16)
+					.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon16x16))
 					.ColorAndOpacity(FStyleColors::AccentGreen)
 					.ToolTipText_Lambda([this, BranchData]()
 						{
@@ -2987,7 +2987,7 @@ private:
 				return SNew(SImage)
 					.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.Archive"))
 					.ColorAndOpacity_Lambda([this, InBranchData]() { return GetArchivedBranchColor(InBranchData); })
-					.DesiredSizeOverride(CoreStyleConstants::Icon16x16)
+					.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon16x16))
 					.ToolTipText(LOCTEXT("BranchArchived", "This branch has been archived on the server."));
 			}
 			if (InBranchData->IsPersonal())

@@ -18,10 +18,10 @@
 TSharedPtr<FSlateStyleSet> FAIAssistantStyle::StyleInstance = nullptr;
 
 
-static const FVector2D Icon14x14(14.0f, 14.0f);
-static const FVector2D Icon16x16(16.0f, 16.0f);
-static const FVector2D Icon18x18(18.0f, 18.0f);
-static const FVector2D Icon20x20(20.0f, 20.0f);
+static const FVector2f Icon14x14(14.0f, 14.0f);
+static const FVector2f Icon16x16(16.0f, 16.0f);
+static const FVector2f Icon18x18(18.0f, 18.0f);
+static const FVector2f Icon20x20(20.0f, 20.0f);
 
 
 void FAIAssistantStyle::Initialize()

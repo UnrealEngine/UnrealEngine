@@ -613,7 +613,7 @@ namespace Metasound::Editor
 
 			const TSharedRef<SWindow> Window = SNew(SWindow)
 				.Title(WindowTitle)
-				.ClientSize(FVector2D(1000.0f, 800.0f));
+				.ClientSize(FVector2f(1000.0f, 800.0f));
 
 			SDetailsDiff::FOnCustomizeDetailsWidget OnCustomizeDetailsWidget = SDetailsDiff::FOnCustomizeDetailsWidget::CreateLambda(
 				[AssetClass, DocumentPropertyName](const TSharedRef<IDetailsView>& DetailsView)

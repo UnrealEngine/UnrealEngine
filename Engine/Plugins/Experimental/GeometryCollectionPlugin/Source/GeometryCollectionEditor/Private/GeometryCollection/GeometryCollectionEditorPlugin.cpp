@@ -247,7 +247,7 @@ void IGeometryCollectionEditorPlugin::StartupModule()
 		.SetFont(DEFAULT_FONT("Bold", 10))
 		.SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f))
 		.SetHighlightColor(FLinearColor(1.0f, 1.0f, 1.0f))
-		.SetShadowOffset(FVector2D(1, 1))
+		.SetShadowOffset(FVector2f(1, 1))
 		.SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.9f)));
 
 	UE::Dataflow::Private::RegisterMedialSkeletonRenderableType();

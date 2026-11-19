@@ -311,7 +311,7 @@ namespace Private
 			constexpr int32 MaxSteps = 64;
 			for (int32 Step = 0; Step < MaxSteps; ++Step)
 			{
-				const FSlateRect Candidate = Reserved.OffsetBy(FVector2D(Dx, Dy));
+				const FSlateRect Candidate = Reserved.OffsetBy(FVector2f(Dx, Dy));
 				const FSlateRect* Hit = Static.FindByPredicate([&Candidate](const FSlateRect& Other)
 				{
 					return RectsOverlap(Candidate, Other);
@@ -322,7 +322,7 @@ namespace Private
 				}
 				Dy = S.SnapUp(S.SnapUp(Hit->Bottom + S.P.EventColumnGapY + Unit.HeadroomAbove) - Unit.Bounds.Top);
 			}
-			const FSlateRect Placed = Reserved.OffsetBy(FVector2D(Dx, Dy));
+			const FSlateRect Placed = Reserved.OffsetBy(FVector2f(Dx, Dy));
 			if (Static.ContainsByPredicate([&Placed](const FSlateRect& Other) { return RectsOverlap(Placed, Other); }))
 			{
 				UE_LOGF(LogBlueprintGraphFormatter, Warning, "Block Stacker: the block of '%ls' still overlaps a node outside every block after %d steps and stays there.", *S.Node(S.Blocks[Unit.Block].Root).DebugTitle, MaxSteps);
@@ -340,7 +340,7 @@ namespace Private
 					S.Pos[Comment] += Unit.Delta;
 					if (FSlateRect* Fitted = S.CommentBounds.Find(Comment))
 					{
-						*Fitted = Fitted->OffsetBy(FVector2D(Unit.Delta));
+						*Fitted = Fitted->OffsetBy(Unit.Delta);
 					}
 				}
 				for (int32 RerouteIndex = 0; RerouteIndex < S.NewReroutes.Num(); ++RerouteIndex)
@@ -360,7 +360,7 @@ namespace Private
 						S.NewMergeKnots[MergeIndex].Pos += Unit.Delta;
 					}
 				}
-				Unit.Bounds = Unit.Bounds.OffsetBy(FVector2D(Unit.Delta));
+				Unit.Bounds = Unit.Bounds.OffsetBy(Unit.Delta);
 			}
 			PreviousBottom = Unit.Bounds.Bottom + Unit.RoomBelow;
 			bPreviousHadComment = Unit.bHasComment;
@@ -652,7 +652,7 @@ namespace Private
 				float Clear = Delta;
 				for (const FSlateRect& Rect : MovedRects)
 				{
-					const FSlateRect Candidate = Rect.OffsetBy(FVector2D(0.f, Delta));
+					const FSlateRect Candidate = Rect.OffsetBy(FVector2f(0.f, Delta));
 					for (const FSlateRect& Other : Static)
 					{
 						if (RectsOverlap(Candidate, Other))

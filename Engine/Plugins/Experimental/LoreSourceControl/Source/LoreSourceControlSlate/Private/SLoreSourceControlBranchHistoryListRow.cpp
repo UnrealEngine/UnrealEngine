@@ -1269,9 +1269,9 @@ TSharedRef<SWidget> SLoreSourceControlBranchHistoryListRow::GenerateWidgetForCol
 	TSharedPtr<SWidget> ItemContentWidget;
 	if (ColumnName == SLoreSourceControlBranchHistoryWidgetDefs::ColumnID_SequenceLabel)
 	{
-		static FSlateRoundedBoxBrush LeftPillBrush(FStyleColors::Warning, FVector4(9.5f, 0.f, 0.f, 9.5f), FVector2D(26.f, 19.f));
-		static FSlateRoundedBoxBrush RightPillBrush(FStyleColors::Warning, FVector4(0.f, 9.5f, 9.5f, 0.f), FVector2D(200.f, 19.f));
-		static FSlateRoundedBoxBrush CentrePillBrush(FStyleColors::Warning, FVector4(0.f, 0.f, 0., 0.f), FVector2D(1.f, 19.f));
+		static FSlateRoundedBoxBrush LeftPillBrush(FStyleColors::Warning, FVector4(9.5f, 0.f, 0.f, 9.5f), FVector2f(26.f, 19.f));
+		static FSlateRoundedBoxBrush RightPillBrush(FStyleColors::Warning, FVector4(0.f, 9.5f, 9.5f, 0.f), FVector2f(200.f, 19.f));
+		static FSlateRoundedBoxBrush CentrePillBrush(FStyleColors::Warning, FVector4(0.f, 0.f, 0., 0.f), FVector2f(1.f, 19.f));
 
 		ItemContentWidget = SNew(SVerticalBox)
 		+ SVerticalBox::Slot()

@@ -58,7 +58,7 @@ namespace UE::Audio::WidgetToolkit
 	// absolute jump-to-cursor); a knob drag is always anchored.
 	struct FAudioToolkitValueControlDragState
 	{
-		void Anchor(float InMultiplier, float InNormalizedValue, const FVector2D& InLocalPosition)
+		void Anchor(float InMultiplier, float InNormalizedValue, const FVector2f& InLocalPosition)
 		{
 			Multiplier     = InMultiplier;
 			AnchorValue    = InNormalizedValue;
@@ -74,7 +74,7 @@ namespace UE::Audio::WidgetToolkit
 
 		float Multiplier  = 1.0f;
 		float AnchorValue = 0.0f;
-		FVector2D AnchorPosition = FVector2D::ZeroVector;
+		FVector2f AnchorPosition = FVector2f::ZeroVector;
 	};
 
 	// A Ctrl press stays a pending reset click until the cursor travels past the drag threshold, after which it is an
@@ -105,9 +105,9 @@ namespace UE::Audio::WidgetToolkit
 
 		// Ends the pending click once the cursor is farther than InTriggerDistance from the press; returns true on the
 		// move that ends it, so the caller can re-anchor its drag there.
-		bool EndIfTravelled(const FVector2D& InScreenPosition, float InTriggerDistance)
+		bool EndIfTravelled(const FVector2f& InScreenPosition, float InTriggerDistance)
 		{
-			if (bPending && FVector2D::DistSquared(InScreenPosition, PressPosition) > FMath::Square(InTriggerDistance))
+			if (bPending && FVector2f::DistSquared(InScreenPosition, PressPosition) > FMath::Square(InTriggerDistance))
 			{
 				bPending = false;
 
@@ -138,7 +138,7 @@ namespace UE::Audio::WidgetToolkit
 			return bPending;
 		}
 
-		FVector2D PressPosition = FVector2D::ZeroVector;
+		FVector2f PressPosition = FVector2f::ZeroVector;
 		bool bPending  = false;
 		bool bReleased = false;
 	};

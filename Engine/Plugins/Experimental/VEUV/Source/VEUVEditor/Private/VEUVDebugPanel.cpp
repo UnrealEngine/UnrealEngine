@@ -89,7 +89,7 @@ FVector2f SVEUVCanvas::GetScale(const FGeometry& Geometry) const
 
 FVector2f SVEUVCanvas::ScreenToNormalized(const FGeometry& Geometry, FVector2f ScreenPos) const
 {
-	FVector2f Local = FVector2f(Geometry.AbsoluteToLocal(FVector2D(ScreenPos.X, ScreenPos.Y)));
+	FVector2f Local = Geometry.AbsoluteToLocal(ScreenPos);
 	return Local / GetScale(Geometry);
 }
 
@@ -166,7 +166,7 @@ int32 SVEUVCanvas::DrawGrid(
 	{
 		FSlateDrawElement::MakeLines(
 			OutDrawElements, LayerId, FPaintGeometry(),
-			{ FVector2D(A), FVector2D(B) }, 
+			{ A, B },
 			ESlateDrawEffect::None, Color, true, Thickness);
 	};
 	
@@ -235,7 +235,7 @@ int32 SVEUVCanvas::DrawGrid(
 			{
 				FSlateDrawElement::MakeText(
 					OutDrawElements, LayerId,
-					FPaintGeometry(FVector2D(TickPos.X - 4, CharY), FVector2D(14, 14), 1.0f),
+					FPaintGeometry(FVector2f(TickPos.X - 4, CharY), FVector2f(14, 14), 1.0f),
 					XLabel.Mid(CharIdx, 1), TickFont, ESlateDrawEffect::None, GridColor);
 				CharY += 12.0f;
 			}
@@ -254,7 +254,7 @@ int32 SVEUVCanvas::DrawGrid(
 			float LabelWidth = YLabel.Len() * 7.0f;
 			FSlateDrawElement::MakeText(
 				OutDrawElements, LayerId,
-				FPaintGeometry(FVector2D(TickPos.X - LabelWidth - 4.0f, TickPos.Y - 7.0f), FVector2D(LabelWidth + 4.0f, 14), 1.0f),
+				FPaintGeometry(FVector2f(TickPos.X - LabelWidth - 4.0f, TickPos.Y - 7.0f), FVector2f(LabelWidth + 4.0f, 14), 1.0f),
 				YLabel, TickFont, ESlateDrawEffect::None, GridColor);
 		}
 	}
@@ -391,7 +391,7 @@ void SVEUVMeshViewport::Construct(const FArguments& InArgs)
 	// Try to load the debug UV grid material (optional, falls back to vertex colors)
 	if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/VEUV/M_VeuvDebugUVGrid")))
 	{
-		GridMaterialBrush = MakeShared<FSlateMaterialBrush>(FVector2D(64, 64));
+		GridMaterialBrush = MakeShared<FSlateMaterialBrush>(FVector2f(64, 64));
 		GridMaterialBrush->SetMaterial(Mat);
 	}
 }
@@ -589,9 +589,9 @@ int32 SVEUVMeshViewport::PaintContent(const FGeometry& Geometry, FSlateWindowEle
 			FVector2f End1 = UVToScreen(EV.Mean + EV.EV1, Scale, Origin);
 
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, FPaintGeometry(),
-				{ FVector2D(Center), FVector2D(End0) }, ESlateDrawEffect::None, FLinearColor(0, 1, 1), true, 2.0f);
+				{ Center, End0 },ESlateDrawEffect::None, FLinearColor(0, 1, 1), true, 2.0f);
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, FPaintGeometry(),
-				{ FVector2D(Center), FVector2D(End1) }, ESlateDrawEffect::None, FLinearColor(1, 0, 1), true, 2.0f);
+				{ Center, End1 },ESlateDrawEffect::None, FLinearColor(1, 0, 1), true, 2.0f);
 		}
 	}
 
@@ -601,10 +601,10 @@ int32 SVEUVMeshViewport::PaintContent(const FGeometry& Geometry, FSlateWindowEle
 		FVector2f HitScreen = UVToScreen(LastHit.UV, Scale, Origin);
 		constexpr float Arm = 8.0f;
 		FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 2, FPaintGeometry(),
-			{ FVector2D(HitScreen.X - Arm, HitScreen.Y), FVector2D(HitScreen.X + Arm, HitScreen.Y) },
+			{ FVector2f(HitScreen.X - Arm, HitScreen.Y), FVector2f(HitScreen.X + Arm, HitScreen.Y) },
 			ESlateDrawEffect::None, FLinearColor::White, true, 2.0f);
 		FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 2, FPaintGeometry(),
-			{ FVector2D(HitScreen.X, HitScreen.Y - Arm), FVector2D(HitScreen.X, HitScreen.Y + Arm) },
+			{ FVector2f(HitScreen.X, HitScreen.Y - Arm), FVector2f(HitScreen.X, HitScreen.Y + Arm) },
 			ESlateDrawEffect::None, FLinearColor::White, true, 2.0f);
 	}
 	
@@ -766,11 +766,11 @@ int32 SVEUVPlotViewport::PaintContent(const FGeometry& Geometry, FSlateWindowEle
 			continue;
 		}
 
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.Reserve(Series.Points.Num());
 		for (const FVector2f& P : Series.Points)
 		{
-			LinePoints.Add(FVector2D(UVToScreen(FVector2f(P.X, TransformY(P.Y)), Scale, Origin)));
+			LinePoints.Add(FVector2f(UVToScreen(FVector2f(P.X, TransformY(P.Y)), Scale, Origin)));
 		}
 
 		FSlateDrawElement::MakeLines(OutDrawElements, LayerId, FPaintGeometry(), LinePoints,
@@ -810,11 +810,11 @@ int32 SVEUVPlotViewport::PaintContent(const FGeometry& Geometry, FSlateWindowEle
 				FVector2f(LocalLegendX + LegendTotalWidth, LocalLegendY + EntryHeight)));
 
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, FPaintGeometry(),
-				{ FVector2D(LegendX, LegendY + EntryHeight * 0.5), FVector2D(LegendX + LineWidth, LegendY + EntryHeight * 0.5) },
+				{ FVector2f(LegendX, LegendY + EntryHeight * 0.5f), FVector2f(LegendX + LineWidth, LegendY + EntryHeight * 0.5f) },
 				ESlateDrawEffect::None, DrawColor, true, 3.0f);
 
 			FSlateDrawElement::MakeText(OutDrawElements, LayerId + 1,
-				FPaintGeometry(FVector2D(LegendX + LineWidth + 4.0f, LegendY), FVector2D(80, EntryHeight), 1.0f),
+				FPaintGeometry(FVector2f(LegendX + LineWidth + 4.0f, LegendY), FVector2f(80, EntryHeight), 1.0f),
 				Series.Label, LegendFont, ESlateDrawEffect::None, DrawColor);
 
 			LegendY += EntryHeight + 2.0f;
@@ -829,7 +829,7 @@ FReply SVEUVPlotViewport::OnMouseButtonDown(const FGeometry& MyGeometry, const F
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
-		FVector2D LocalPos2D = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		FVector2f LocalPos2D = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		FVector2f LocalPos(LocalPos2D.X, LocalPos2D.Y);
 		for (int32 i = 0; i < LegendEntryBounds.Num() && i < PlotSeries.Num(); i++)
 		{

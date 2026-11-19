@@ -92,7 +92,7 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 		const FSlateRenderTransform SlateRenderTransform = TransformCast<FSlateRenderTransform>(Concatenate(Inverse(FVector2D(AllottedWidth, 0)), FQuat2D(FMath::DegreesToRadians(-90.0f))));
 
 		// create a child geometry matching this one, but with the render transform.
-		MeterGeometry = AllottedGeometry.MakeChild(FVector2D(AllottedWidth, AllottedHeight), FSlateLayoutTransform(), SlateRenderTransform, FVector2D::ZeroVector);
+		MeterGeometry = AllottedGeometry.MakeChild(FVector2f(AllottedWidth, AllottedHeight), FSlateLayoutTransform(), SlateRenderTransform, FVector2f::ZeroVector);
 	}
  
  	// We clamp to make sure that the meter cannot go out of the meter Length.
@@ -106,8 +106,8 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 
 	// Draw the background image
 	{
-		const FVector2D BackgroundImageTopLeft(0.0f, 0.0f);
-		const FVector2D BackgroundImageSize(AllottedWidth, AllottedHeight);
+		const FVector2f BackgroundImageTopLeft(0.0f, 0.0f);
+		const FVector2f BackgroundImageSize(AllottedWidth, AllottedHeight);
 
 		// Draw background image
 		FSlateDrawElement::MakeBox(
@@ -139,7 +139,7 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
  		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			LayerId,
-			MeterGeometry.ToPaintGeometry(MeterBackgroundSize, FSlateLayoutTransform(MeterBackgroundTopLeft)),
+			MeterGeometry.ToPaintGeometry(FVector2f(MeterBackgroundSize), FSlateLayoutTransform(FVector2f(MeterBackgroundTopLeft))),
 			&Style->MeterBackgroundImage,
 			ESlateDrawEffect::None,
 			Style->MeterBackgroundImage.GetTint(InWidgetStyle) * MeterBackgroundColor.Get().GetColor(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint()
@@ -177,7 +177,7 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			LayerId,
-			MeterGeometry.ToPaintGeometry(MeterValueSize, FSlateLayoutTransform(MeterValueTopLeft)),
+			MeterGeometry.ToPaintGeometry(FVector2f(MeterValueSize), FSlateLayoutTransform(FVector2f(MeterValueTopLeft))),
 			&Style->MeterValueImage,
 			ESlateDrawEffect::None,
 			Style->MeterValueImage.GetTint(InWidgetStyle) * MeterValueColor.Get().GetColor(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint()
@@ -202,7 +202,7 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			LayerId,
-			MeterGeometry.ToPaintGeometry(MeterPeakValueSize, FSlateLayoutTransform(MeterPeakValueTopLeft)),
+			MeterGeometry.ToPaintGeometry(FVector2f(MeterPeakValueSize), FSlateLayoutTransform(FVector2f(MeterPeakValueTopLeft))),
 			&Style->MeterPeakImage,
 			ESlateDrawEffect::None,
 			Style->MeterPeakImage.GetTint(InWidgetStyle) * MeterPeakColor.Get().GetColor(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint()
@@ -230,7 +230,7 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId,
-				MeterGeometry.ToPaintGeometry(ClippingValueSize, FSlateLayoutTransform(ClippingValueTopLeft)),
+				MeterGeometry.ToPaintGeometry(FVector2f(ClippingValueSize), FSlateLayoutTransform(FVector2f(ClippingValueTopLeft))),
 				&Style->MeterClippingImage,
 				ESlateDrawEffect::None,
 				Style->MeterClippingImage.GetTint(InWidgetStyle) * ClippingColor
@@ -243,17 +243,17 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 	if (DisplayOptions.bShowScale)
 	{
 		const float ScaleHashHalfWidth = 0.5f * Style->ScaleHashWidth;
-		const FVector2D HashSize(Style->ScaleHashWidth, Style->ScaleHashHeight);
+		const FVector2f HashSize(Style->ScaleHashWidth, Style->ScaleHashHeight);
 
 		const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
 		// Measure the widest extreme value label size so we can right-justify if needed; either extreme can be the widest (e.g. "10" vs "0")
-		const FVector2D MinValueLabelSize = FontMeasureService->Measure(FString::FromInt(MinValueDb), Style->Font);
-		const FVector2D MaxValueLabelSize = FontMeasureService->Measure(FString::FromInt(MaxValueDb), Style->Font);
-		const FVector2D WidestValueLabelSize = FVector2D::Max(MinValueLabelSize, MaxValueLabelSize);
+		const FVector2f MinValueLabelSize = FontMeasureService->Measure(FString::FromInt(MinValueDb), Style->Font);
+		const FVector2f MaxValueLabelSize = FontMeasureService->Measure(FString::FromInt(MaxValueDb), Style->Font);
+		const FVector2f WidestValueLabelSize = FVector2f::Max(MinValueLabelSize, MaxValueLabelSize);
 
 		// Get the size of the negative sign to use to offset the label text in horizontal mode
-		FVector2D NegativeSignSize = FVector2D::ZeroVector;
+		FVector2f NegativeSignSize = FVector2f::ZeroVector;
 		if (Orientation == Orient_Horizontal)
 		{
 			NegativeSignSize = FontMeasureService->Measure(TEXT("-"), Style->Font);
@@ -281,7 +281,7 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId,
-				MeterGeometry.ToPaintGeometry(HashSize, FSlateLayoutTransform(HashTopLeft)),
+				MeterGeometry.ToPaintGeometry(HashSize, FSlateLayoutTransform(FVector2f(HashTopLeft))),
 				&Style->MeterPeakImage,
 				ESlateDrawEffect::None,
 				MeterScaleColor.Get().GetColor(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint()
@@ -290,7 +290,7 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 			const FString LabelString = FString::FromInt(CurrentHashValue);
 			bool bIsNegative = (CurrentHashValue < 0);
 
-			FVector2D LabelSize; 
+			FVector2f LabelSize;
 			if (Orientation == Orient_Horizontal && bIsNegative)
 			{
 				// We want to center the text on just the positive portion of the number
@@ -316,19 +316,19 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 				// Undo the rotation for vertical right before we do the rendering of the scale value 
 				const FSlateRenderTransform RotationTransform = FSlateRenderTransform(FQuat2D(FMath::DegreesToRadians(90.0f)));
 
-				const FSlateLayoutTransform ChildLayoutTransform(1.0f, TransformPoint(1.0f, LabelTopLeft));
+				const FSlateLayoutTransform ChildLayoutTransform(1.0f, TransformPoint(1.0f, FVector2f(LabelTopLeft)));
 
 				const FGeometry TextGeometry = MeterGeometry.MakeChild(
 					LabelSize,
 					ChildLayoutTransform,
 					RotationTransform,
-					FVector2D(0.0f, 0.0f)
+					FVector2f(0.0f, 0.0f)
 				);
 
 				FSlateDrawElement::MakeText(
 					OutDrawElements,
 					LayerId,
-					TextGeometry.ToOffsetPaintGeometry(FVector2D(0.0f, 0.0f)),
+					TextGeometry.ToOffsetPaintGeometry(FVector2f(0.0f, 0.0f)),
 					LabelText,
 					Style->Font,
 					ESlateDrawEffect::None,
@@ -354,7 +354,7 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 				FSlateDrawElement::MakeText(
 					OutDrawElements,
 					LayerId,
-					MeterGeometry.ToOffsetPaintGeometry(LabelTopLeft),
+					MeterGeometry.ToOffsetPaintGeometry(FVector2f(LabelTopLeft)),
 					LabelText,
 					Style->Font,
 					ESlateDrawEffect::None,
@@ -377,9 +377,9 @@ float SAudioMeterWidget::GetScaleHeight() const
 	// Either extreme can be the widest rendered hash label (e.g. "10" vs "0"), so measure both
 	const FAudioMeterDisplayOptions DisplayOptions = GetDisplayOptions();
 
-	const FVector2D MinValueLabelSize = FontMeasureService->Measure(FString::FromInt(DisplayOptions.MinValueDb), Style->Font);
-	const FVector2D MaxValueLabelSize = FontMeasureService->Measure(FString::FromInt(DisplayOptions.MaxValueDb), Style->Font);
-	const FVector2D LabelSize = FVector2D::Max(MinValueLabelSize, MaxValueLabelSize);
+	const FVector2f MinValueLabelSize = FontMeasureService->Measure(FString::FromInt(DisplayOptions.MinValueDb), Style->Font);
+	const FVector2f MaxValueLabelSize = FontMeasureService->Measure(FString::FromInt(DisplayOptions.MaxValueDb), Style->Font);
+	const FVector2f LabelSize = FVector2f::Max(MinValueLabelSize, MaxValueLabelSize);
 
 	float ScaleHeight = Style->ScaleHashHeight + Style->ScaleHashOffset;
 

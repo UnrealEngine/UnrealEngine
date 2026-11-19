@@ -1267,7 +1267,7 @@ void SRigVMExecutionStackView::HandleGoToInstruction()
 		}
 	}
 
-	const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+	const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
 
 	SWindow::FArguments WindowArguments;
 	WindowArguments.ScreenPosition(MouseCursorLocation);

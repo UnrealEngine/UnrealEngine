@@ -920,7 +920,7 @@ bool URigVMEditorBlueprintLibrary::RenderModelNodeToPNG(URigVMEditorAsset* Edito
 	
 	GraphNode->SlatePrepass();
 
-	const FVector2D DesiredSize = GraphNode->GetDesiredSize();
+	const FVector2f DesiredSize = GraphNode->GetDesiredSize();
 	const uint32 SizeX = static_cast<uint32>(DesiredSize.X);
 	const uint32 SizeY = static_cast<uint32>(DesiredSize.Y);
 	if (SizeX <= 0 || SizeY <= 0)
@@ -936,7 +936,7 @@ bool URigVMEditorBlueprintLibrary::RenderModelNodeToPNG(URigVMEditorAsset* Edito
 	// render the widget into the render target
 	FWidgetRenderer* WidgetRenderer = new FWidgetRenderer(true, false);
 	check(WidgetRenderer);
-	WidgetRenderer->DrawWidget(RenderTarget, GraphNode, GraphNode->GetCachedGeometry().Scale, DesiredSize, 0.f);
+	WidgetRenderer->DrawWidget(RenderTarget, GraphNode, GraphNode->GetCachedGeometry().Scale, FVector2D(DesiredSize), 0.f);
 	FlushRenderingCommands();
 
 	// read the pixels of the render target into a color array

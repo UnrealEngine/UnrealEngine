@@ -27,8 +27,8 @@ void SThumbnailSmall::Construct(const SThumbnailSmall::FArguments& InArgs)
 {
 	IsChecked = InArgs._IsChecked;
 
-	const FVector2D ThumbnailSize(SThumbnailSmallWidgetDefs::ThumbnailSize, SThumbnailSmallWidgetDefs::ThumbnailSize);
-	const FVector2D ThumbnailSizeToolTip(SThumbnailSmallWidgetDefs::ThumbnailSizeToolTip, SThumbnailSmallWidgetDefs::ThumbnailSizeToolTip);
+	const FVector2f ThumbnailSize(SThumbnailSmallWidgetDefs::ThumbnailSize, SThumbnailSmallWidgetDefs::ThumbnailSize);
+	const FVector2f ThumbnailSizeToolTip(SThumbnailSmallWidgetDefs::ThumbnailSizeToolTip, SThumbnailSmallWidgetDefs::ThumbnailSizeToolTip);
 
 	const FString ThumbnailFile = InArgs._ThumbnailPath;
 

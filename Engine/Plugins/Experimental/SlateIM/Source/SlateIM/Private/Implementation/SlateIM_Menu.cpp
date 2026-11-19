@@ -112,7 +112,7 @@ namespace SlateIM
 		{
 			if (TSharedPtr<SImContextMenuAnchor> Menu = FSlateIMManager::Get().GetCurrentMenuRoot())
 			{
-				FVector2D Position = Menu->GetTickSpaceGeometry().GetAbsolutePosition();
+				FVector2f Position = Menu->GetTickSpaceGeometry().GetAbsolutePosition();
 				Position.Y += Menu->GetTickSpaceGeometry().GetAbsoluteSize().Y;
 
 				Menu->OpenMenu(Position);

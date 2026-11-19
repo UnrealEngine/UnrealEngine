@@ -327,7 +327,7 @@ public:
 	virtual void DrawHorizontalAxisGrid(UE::Insights::FDrawContext& DrawContext, const FSlateBrush* Brush, const FSlateFontInfo& Font) const;
 
 	const FSimFrameViewport& GetViewport() const { return Viewport; }
-	const FVector2D& GetMousePosition() const { return MousePosition; }
+	const FVector2f& GetMousePosition() const { return MousePosition; }
 
 	bool GetAutoScroll() const { return bAutoScroll; }
 	void SetAutoScroll(bool bIn);
@@ -380,7 +380,7 @@ private:
 		}
 	};
 
-	FMouseOverInfo GetMouseOverInfo(FVector2D InMousePosition) const;
+	FMouseOverInfo GetMouseOverInfo(FVector2f InMousePosition) const;
 
 
 	TSharedPtr<SNPWindow> NetworkPredictionWindow;
@@ -405,15 +405,15 @@ private:
 	// Panning and Zooming behaviors
 
 	/** The current mouse position. */
-	FVector2D MousePosition;
+	FVector2f MousePosition;
 
 	/** Mouse position during the call on mouse button down. */
-	FVector2D MousePositionOnButtonDown;
+	FVector2f MousePositionOnButtonDown;
 	float ViewportPosXOnButtonDown;
 	float ViewportPosYOnButtonDown;
 
 	/** Mouse position during the call on mouse button up. */
-	FVector2D MousePositionOnButtonUp;
+	FVector2f MousePositionOnButtonUp;
 
 	bool bIsLMB_Pressed = false;
 	bool bIsRMB_Pressed = false;

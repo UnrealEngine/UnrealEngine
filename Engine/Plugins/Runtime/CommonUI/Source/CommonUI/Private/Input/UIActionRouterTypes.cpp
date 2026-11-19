@@ -1759,12 +1759,12 @@ void FActivatableTreeRoot::HandleInputMethodChanged(ECommonInputType InputMethod
 				if (FocusedWidget)
 				{
 					const FGeometry& Geometry = FocusedWidget->GetCachedGeometry();
-					const FVector2D AbsoluteWidgetCenter = Geometry.GetAbsolutePositionAtCoordinates(FVector2D(0.5f, 0.5f));
+					const FVector2f AbsoluteWidgetCenter = Geometry.GetAbsolutePositionAtCoordinates(FVector2f(0.5f, 0.5f));
 
 					// Use SetCursorPosition rather than SlateUser->SetCursorPosition directly so that
 					// bIgnoreNextMove is set on the input preprocessor, preventing the OS WM_MOUSEMOVE
 					// echo from flipping the input type to KBM (UE-355615).
-					GetActionRouter().GetInputSubsystem().SetCursorPosition(AbsoluteWidgetCenter, false);
+					GetActionRouter().GetInputSubsystem().SetCursorPosition(FVector2D(AbsoluteWidgetCenter), false);
 				}
 			}
 		}

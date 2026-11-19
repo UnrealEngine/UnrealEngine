@@ -52,7 +52,7 @@ FAudioWidgetsStyle::FAudioWidgetsStyle()
 	
 	Set("AudioTextBox.Style", FAudioTextBoxStyle()
 		.SetBackgroundColor(FStyleColors::Recessed)
-		.SetBackgroundImage(FSlateRoundedBoxBrush(FStyleColors::White, LabelCornerRadius, LabelBackgroundSize)));
+		.SetBackgroundImage(FSlateRoundedBoxBrush(FStyleColors::White, LabelCornerRadius, FVector2f(LabelBackgroundSize))));
 
 	/**
 	* AudioSlider Style
@@ -77,8 +77,8 @@ FAudioWidgetsStyle::FAudioWidgetsStyle()
 	const FVector2D SliderDesiredWidgetSizeHorizontal = FVector2D(SliderBackgroundHeight + LabelBackgroundSize.X + LabelPadding, SliderBackgroundWidth);
 
 	const FSlateColor ThumbColor = FStyleColors::White;
-	FSlateRoundedBoxBrush ThumbImage = FSlateRoundedBoxBrush(ThumbColor, ThumbImageSize.X / 2.0f, ThumbImageSize);
-	FSlateRoundedBoxBrush WidgetBackgroundImage = FSlateRoundedBoxBrush(FStyleColors::White, LabelCornerRadius, SliderDesiredWidgetSizeVertical);
+	FSlateRoundedBoxBrush ThumbImage = FSlateRoundedBoxBrush(ThumbColor, ThumbImageSize.X / 2.0f, FVector2f(ThumbImageSize));
+	FSlateRoundedBoxBrush WidgetBackgroundImage = FSlateRoundedBoxBrush(FStyleColors::White, LabelCornerRadius, FVector2f(SliderDesiredWidgetSizeVertical));
 
 	Set("AudioSlider.Slider", FSliderStyle()
 		.SetNormalBarImage(FSlateNoResource())
@@ -111,7 +111,7 @@ FAudioWidgetsStyle::FAudioWidgetsStyle()
 	* AudioRadialSlider Style
 	*/
 	const float RadialSliderDefaultRadius = 50.0f;
-	const FVector2D RadialSliderDesiredSize = FVector2D(RadialSliderDefaultRadius, RadialSliderDefaultRadius + LabelPadding + LabelHeight);
+	const FVector2f RadialSliderDesiredSize = FVector2f(RadialSliderDefaultRadius, RadialSliderDefaultRadius + LabelPadding + LabelHeight);
 	Set("AudioRadialSlider.DesiredWidgetSize", RadialSliderDesiredSize);
 
 	Set("AudioRadialSlider.Style", FAudioRadialSliderStyle()

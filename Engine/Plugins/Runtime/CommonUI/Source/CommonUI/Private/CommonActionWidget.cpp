@@ -161,7 +161,7 @@ FSlateBrush UCommonActionWidget::GetIcon() const
 			{
 				if (InputIconOverrideSize.X > 0 && InputIconOverrideSize.Y > 0)
 				{
-					InputBrush.SetImageSize(InputIconOverrideSize);
+					InputBrush.SetImageSize(FVector2f(InputIconOverrideSize));
 				}
 				return InputBrush;
 			}

@@ -22,7 +22,7 @@ namespace UE::Audio::WidgetToolkit
 		// Travel-axis frame of a rounded fill: sizes along and across the reveal direction, radius clamped to the strip.
 		struct FRoundedFillFrame
 		{
-			FVector2D LocalSize = FVector2D::ZeroVector;
+			FVector2f LocalSize = FVector2f::ZeroVector;
 			EOrientation TravelOrientation = Orient_Vertical;
 			float TravelLength = 0.0f;
 			float CrossSize    = 0.0f;
@@ -43,7 +43,7 @@ namespace UE::Audio::WidgetToolkit
 		// Center-anchored frame of a radial fill: half sizes, radius clamped to fit, and the gradient ramp radius.
 		struct FRadialFillFrame
 		{
-			FVector2D LocalSize  = FVector2D::ZeroVector;
+			FVector2f LocalSize  = FVector2f::ZeroVector;
 			float HalfSizeX      = 0.0f;
 			float HalfSizeY      = 0.0f;
 			float CornerRadius   = 0.0f;
@@ -69,18 +69,18 @@ namespace UE::Audio::WidgetToolkit
 		}
 
 		// UV scale anchoring 0..1 UVs to the full local area.
-		FVector2D ComputeFullAreaUVScale(const FVector2D& InLocalSize)
+		FVector2f ComputeFullAreaUVScale(const FVector2f& InLocalSize)
 		{
-			return FVector2D(1.0 / FMath::Max(InLocalSize.X, 1.0), 1.0 / FMath::Max(InLocalSize.Y, 1.0));
+			return FVector2f(1.0f / FMath::Max(InLocalSize.X, 1.0f), 1.0f / FMath::Max(InLocalSize.Y, 1.0f));
 		}
 
 		// Paint geometry of the filled portion: the fill area cropped to InFillAmount from travel start (bottom / left).
 		FPaintGeometry ComputeFillGeometry(const FGeometry& InFillAreaGeometry, const EOrientation InFillOrientation, const float InFillAmount)
 		{
-			const FVector2D LocalSize = InFillAreaGeometry.GetLocalSize();
+			const FVector2f LocalSize = InFillAreaGeometry.GetLocalSize();
 
-			FVector2D FillSize   = LocalSize;
-			FVector2D FillOffset = FVector2D::ZeroVector;
+			FVector2f FillSize   = LocalSize;
+			FVector2f FillOffset = FVector2f::ZeroVector;
 
 			if (InFillOrientation == Orient_Vertical)
 			{
@@ -130,7 +130,7 @@ namespace UE::Audio::WidgetToolkit
 		FRoundedFillFrame ComputeRoundedFillFrame(const FGeometry& InFillAreaGeometry, const EOrientation InFillOrientation, const float InFillAmount, const float InCornerRadius)
 		{
 			const bool bVertical      = InFillOrientation == Orient_Vertical;
-			const FVector2D LocalSize = InFillAreaGeometry.GetLocalSize();
+			const FVector2f LocalSize = InFillAreaGeometry.GetLocalSize();
 			const float TravelLength  = static_cast<float>(bVertical ? LocalSize.Y : LocalSize.X);
 			const float CrossSize     = static_cast<float>(bVertical ? LocalSize.X : LocalSize.Y);
 
@@ -162,7 +162,7 @@ namespace UE::Audio::WidgetToolkit
 		// Frame of a radial fill anchored to the fill area's center.
 		FRadialFillFrame ComputeRadialFillFrame(const FGeometry& InFillAreaGeometry, const float InCornerRadius, const float InGradientEndpoint)
 		{
-			const FVector2D LocalSize = InFillAreaGeometry.GetLocalSize();
+			const FVector2f LocalSize = InFillAreaGeometry.GetLocalSize();
 			const float HalfSizeX     = static_cast<float>(LocalSize.X) * 0.5f;
 			const float HalfSizeY     = static_cast<float>(LocalSize.Y) * 0.5f;
 
@@ -234,12 +234,12 @@ namespace UE::Audio::WidgetToolkit
 			{
 				for (const float SignY : { -1.0f, 1.0f })
 				{
-					const FVector2D CornerCenter(SignX * (InFrame.HalfSizeX - InFrame.CornerRadius), SignY * (InFrame.HalfSizeY - InFrame.CornerRadius));
+					const FVector2f CornerCenter(SignX * (InFrame.HalfSizeX - InFrame.CornerRadius), SignY * (InFrame.HalfSizeY - InFrame.CornerRadius));
 
 					for (int32 Segment = 0; Segment <= NumCornerSegments; ++Segment)
 					{
 						const float ArcAngle = UE_HALF_PI * Segment / NumCapSegments;
-						const FVector2D ArcPoint = CornerCenter + FVector2D(SignX * FMath::Cos(ArcAngle), SignY * FMath::Sin(ArcAngle)) * InFrame.CornerRadius;
+						const FVector2f ArcPoint = CornerCenter + FVector2f(SignX * FMath::Cos(ArcAngle), SignY * FMath::Sin(ArcAngle)) * InFrame.CornerRadius;
 
 						const float RayAngle = static_cast<float>(FMath::Atan2(ArcPoint.Y, ArcPoint.X));
 
@@ -270,7 +270,7 @@ namespace UE::Audio::WidgetToolkit
 		}
 
 		// The ray exits through the nearest axis edge, or through the corner circle when that exit lands inside a corner region.
-		FRayBoundary ComputeRayBoundary(const FVector2D& InDirection, const FRadialFillFrame& InFrame)
+		FRayBoundary ComputeRayBoundary(const FVector2f& InDirection, const FRadialFillFrame& InFrame)
 		{
 			const float EdgeDistanceX = FMath::Abs(InDirection.X) > UE_KINDA_SMALL_NUMBER ? InFrame.HalfSizeX / static_cast<float>(FMath::Abs(InDirection.X)) : UE_MAX_FLT;
 			const float EdgeDistanceY = FMath::Abs(InDirection.Y) > UE_KINDA_SMALL_NUMBER ? InFrame.HalfSizeY / static_cast<float>(FMath::Abs(InDirection.Y)) : UE_MAX_FLT;
@@ -278,14 +278,14 @@ namespace UE::Audio::WidgetToolkit
 			FRayBoundary Boundary;
 			Boundary.Distance = FMath::Min(EdgeDistanceX, EdgeDistanceY);
 
-			const FVector2D EdgeExit = InDirection * Boundary.Distance;
+			const FVector2f EdgeExit = InDirection * Boundary.Distance;
 
 			if (InFrame.CornerRadius > 0.0f && FMath::Abs(EdgeExit.X) > InFrame.HalfSizeX - InFrame.CornerRadius && FMath::Abs(EdgeExit.Y) > InFrame.HalfSizeY - InFrame.CornerRadius)
 			{
-				const FVector2D CornerCenter(FMath::Sign(EdgeExit.X) * (InFrame.HalfSizeX - InFrame.CornerRadius), FMath::Sign(EdgeExit.Y) * (InFrame.HalfSizeY - InFrame.CornerRadius));
+				const FVector2f CornerCenter(FMath::Sign(EdgeExit.X) * (InFrame.HalfSizeX - InFrame.CornerRadius), FMath::Sign(EdgeExit.Y) * (InFrame.HalfSizeY - InFrame.CornerRadius));
 
 				// Far root of the unit-direction ray vs corner circle quadratic: the ray leaves the silhouette through the arc.
-				const float HalfB = static_cast<float>(FVector2D::DotProduct(InDirection, CornerCenter));
+				const float HalfB = static_cast<float>(FVector2f::DotProduct(InDirection, CornerCenter));
 				const float Discriminant = HalfB * HalfB - static_cast<float>(CornerCenter.SizeSquared()) + InFrame.CornerRadius * InFrame.CornerRadius;
 
 				if (Discriminant >= 0.0f)
@@ -303,11 +303,11 @@ namespace UE::Audio::WidgetToolkit
 		// The axis-aligned edges stay hard; feathering them reads as blur.
 		TArray<FSlateVertex> BuildRadialFillVertices(const FGeometry& InFillAreaGeometry, const FRadialFillFrame& InFrame, const TArray<FAudioWidgetToolkitGradientStop>& InGradientStops, const TArray<float, TInlineAllocator<8>>& InStopFractions, const TArray<float>& InRayAngles, const int32 InNumRings, const FLinearColor& InTint)
 		{
-			const FVector2D Center(InFrame.HalfSizeX, InFrame.HalfSizeY);
+			const FVector2f Center(InFrame.HalfSizeX, InFrame.HalfSizeY);
 
 			const float Feather = ComputeFeather(InFillAreaGeometry);
 			const FSlateRenderTransform& RenderTransform = InFillAreaGeometry.GetAccumulatedRenderTransform();
-			const FVector2D UVScale = ComputeFullAreaUVScale(InFrame.LocalSize);
+			const FVector2f UVScale = ComputeFullAreaUVScale(InFrame.LocalSize);
 
 			const int32 NumRays = InRayAngles.Num();
 
@@ -318,7 +318,7 @@ namespace UE::Audio::WidgetToolkit
 			{
 				// The final boundary repeats the first ray to close the seam.
 				const float Angle = InRayAngles[Ray < NumRays ? Ray : 0];
-				const FVector2D Direction(FMath::Cos(Angle), FMath::Sin(Angle));
+				const FVector2f Direction(FMath::Cos(Angle), FMath::Sin(Angle));
 
 				const FRayBoundary Boundary = ComputeRayBoundary(Direction, InFrame);
 				const float SideFeather = Boundary.bCurved ? FMath::Min(Feather, Boundary.Distance) : 0.0f;
@@ -343,9 +343,9 @@ namespace UE::Audio::WidgetToolkit
 					FLinearColor VertexLinearColor = InTint * FillPainterSettingsUtils::SampleGradientStops(InGradientStops, RingDistance / InFrame.GradientRadius);
 					VertexLinearColor.A *= bBoundaryRing && Boundary.bCurved ? 0.0f : 1.0f;
 
-					const FVector2D Position = Center + Direction * RingDistance;
+					const FVector2f Position = Center + Direction * RingDistance;
 
-					Vertices.Add(FSlateVertex::Make(RenderTransform, FVector2f(Position), FVector2f(Position * UVScale), VertexLinearColor.ToFColor(true /*bSRGB*/)));
+					Vertices.Add(FSlateVertex::Make(RenderTransform, Position, Position * UVScale, VertexLinearColor.ToFColor(true /*bSRGB*/)));
 				}
 			}
 
@@ -401,13 +401,13 @@ namespace UE::Audio::WidgetToolkit
 					return;
 				}
 
-				const FVector2D BandSize = Frame.IsVerticalTravel()
-					? FVector2D(Frame.CrossSize - 2.0f * InCrossInset, TravelEnd - TravelStart)
-					: FVector2D(TravelEnd - TravelStart, Frame.CrossSize - 2.0f * InCrossInset);
+				const FVector2f BandSize = Frame.IsVerticalTravel()
+					? FVector2f(Frame.CrossSize - 2.0f * InCrossInset, TravelEnd - TravelStart)
+					: FVector2f(TravelEnd - TravelStart, Frame.CrossSize - 2.0f * InCrossInset);
 
-				const FVector2D BandOffset = Frame.IsVerticalTravel()
-					? FVector2D(InCrossInset, Frame.LocalSize.Y - TravelEnd)
-					: FVector2D(TravelStart, InCrossInset);
+				const FVector2f BandOffset = Frame.IsVerticalTravel()
+					? FVector2f(InCrossInset, Frame.LocalSize.Y - TravelEnd)
+					: FVector2f(TravelStart, InCrossInset);
 
 				OutDrawElements.PushClip(FSlateClippingZone(InFillAreaGeometry.ToPaintGeometry(BandSize, FSlateLayoutTransform(BandOffset))));
 
@@ -437,7 +437,7 @@ namespace UE::Audio::WidgetToolkit
 		// Slate stops for a full-area MakeGradient.
 		// Stops are authored 0 (low) .. 1 (full); a vertical direction puts the low end at the bottom.
 		// Invert and add back-to-front to keep the gradient axis ascending.
-		TArray<FSlateGradientStop> BuildSlateGradientStops(const TArray<FAudioWidgetToolkitGradientStop>& InStops, const bool bInGradientVertical, const FVector2D& InLocalSize, const FLinearColor& InTint)
+		TArray<FSlateGradientStop> BuildSlateGradientStops(const TArray<FAudioWidgetToolkitGradientStop>& InStops, const bool bInGradientVertical, const FVector2f& InLocalSize, const FLinearColor& InTint)
 		{
 			TArray<FSlateGradientStop> SlateStops;
 			SlateStops.Reserve(InStops.Num());
@@ -454,7 +454,7 @@ namespace UE::Audio::WidgetToolkit
 		}
 
 		// The rounded-box shader does not clamp the radii; keep the two caps from overlapping on thin fills.
-		float ClampCornerRadiusToArea(const float InCornerRadius, const FVector2D& InLocalSize)
+		float ClampCornerRadiusToArea(const float InCornerRadius, const FVector2f& InLocalSize)
 		{
 			return FMath::Min3(InCornerRadius, static_cast<float>(InLocalSize.X) * 0.5f, static_cast<float>(InLocalSize.Y) * 0.5f);
 		}
@@ -595,7 +595,7 @@ namespace UE::Audio::WidgetToolkit
 			if (CornerRadius > 0.0f)
 			{
 				// The rounded-box shader path needs a gradient element; two identical stops paint the flat color.
-				const TArray<FSlateGradientStop> SolidStops = { FSlateGradientStop(FVector2D::ZeroVector, SolidFillColor), FSlateGradientStop(InFillAreaGeometry.GetLocalSize(), SolidFillColor) };
+				const TArray<FSlateGradientStop> SolidStops = { FSlateGradientStop(FVector2f::ZeroVector, SolidFillColor), FSlateGradientStop(InFillAreaGeometry.GetLocalSize(), SolidFillColor) };
 
 				return PaintClippedGradientFill(OutDrawElements, InLayerId, InFillAreaGeometry, InFillGeometry, SolidStops, InParams.FillOrientation, CornerRadius, InParams.DrawEffects);
 			}

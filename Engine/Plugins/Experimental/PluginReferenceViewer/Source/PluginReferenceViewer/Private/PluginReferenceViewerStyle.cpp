@@ -33,7 +33,7 @@ FPluginReferenceViewerStyle::FPluginReferenceViewerStyle()
 	FTextBlockStyle GraphNodeTitle = FTextBlockStyle(NormalText)
 		.SetFont(TitleFont)
 		.SetColorAndOpacity( FStyleColors::White)
-		.SetShadowOffset( FVector2D::UnitVector )
+		.SetShadowOffset( FVector2f::UnitVector )
 		.SetShadowColorAndOpacity( FLinearColor::Black );
 	Set( "Graph.Node.NodeTitle", GraphNodeTitle );
 
@@ -41,7 +41,7 @@ FPluginReferenceViewerStyle::FPluginReferenceViewerStyle()
 	Set( "Graph.Node.NodeTitleExtraLines", FTextBlockStyle(NormalText)
 		.SetFont( DEFAULT_FONT( "Normal", 9 ) )
 		.SetColorAndOpacity( FStyleColors::White)
-		.SetShadowOffset( FVector2D::ZeroVector)
+		.SetShadowOffset( FVector2f::ZeroVector)
 		.SetShadowColorAndOpacity( FLinearColor::Transparent)
 	);
 
@@ -76,10 +76,10 @@ FPluginReferenceViewerStyle::FPluginReferenceViewerStyle()
 	Set( "Graph.Node.Body",           new FSlateRoundedBoxBrush(FStyleColors::Panel, BodyRadius, FStyleColors::Transparent, 2.0));
 	Set( "Graph.Node.ColorSpill",     new FSlateRoundedBoxBrush(SpillColor, FVector4(BodyRadius, BodyRadius, 0.0, 0.0)));
 
-	Set( "Graph.Node.Duplicate",      new IMAGE_BRUSH_SVG("/GraphNode_Duplicate_8px", FVector2D(8.f, 8.f), FStyleColors::White));
+	Set( "Graph.Node.Duplicate",      new IMAGE_BRUSH_SVG("/GraphNode_Duplicate_8px", FVector2f(8.f, 8.f), FStyleColors::White));
 
 
-	const FVector2D IconSize(20.0f, 20.0f);
+	const FVector2f IconSize(20.0f, 20.0f);
 
 	Set("Icons.ArrowLeft", new CORE_IMAGE_BRUSH_SVG("Starship/Common/arrow-left", IconSize));
 	Set("Icons.ArrowRight", new CORE_IMAGE_BRUSH_SVG("Starship/Common/arrow-right", IconSize));

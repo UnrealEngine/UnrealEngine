@@ -1826,8 +1826,8 @@ bool FRigVMNewEditor::TryAddRerouteNodeUnderCursor(UEdGraph* InGraph)
 	FVector2f IgnoredViewLoc(ForceInitToZero);
 	GraphEditor->GetViewLocation(IgnoredViewLoc, Zoom);
 
-	const FVector2D CursorScreen = FVector2D(FSlateApplication::Get().GetCursorPos());
-	const FVector2D PanelLocalPos = Panel->GetCachedGeometry().AbsoluteToLocal(CursorScreen);
+	const FVector2f CursorScreen = FSlateApplication::Get().GetCursorPos();
+	const FVector2f PanelLocalPos = Panel->GetCachedGeometry().AbsoluteToLocal(CursorScreen);
 	const FVector2D GraphPos = FVector2D(Panel->PanelCoordToGraphCoord(PanelLocalPos));
 
 	constexpr double HalfWidthGraph  = 100.0;

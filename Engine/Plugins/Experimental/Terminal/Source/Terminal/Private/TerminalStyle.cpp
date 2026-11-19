@@ -42,7 +42,7 @@ TSharedRef<FSlateStyleSet> FTerminalStyle::Create()
 	TSharedRef<FSlateStyleSet> Style = MakeShared<FSlateStyleSet>(GetStyleSetName());
 	Style->SetContentRoot(IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetBaseDir() / TEXT("Resources"));
 
-	const FVector2D Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
 
 	Style->Set("Terminal.TabIcon", new IMAGE_BRUSH_SVG(TEXT("TerminalPlugin_16"), Icon16x16));
 

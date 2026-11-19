@@ -86,7 +86,7 @@ void FStylusStrokeProcessor::ProcessPackets()
 
 	auto ToLocalPosition = [&PaintGeometry, &WindowOrigin](const FVector2f& InWindowPosition)
 		{
-			return FVector2f(PaintGeometry.AbsoluteToLocal(FVector2d(WindowOrigin + InWindowPosition)));
+			return FVector2f(PaintGeometry.AbsoluteToLocal(WindowOrigin + InWindowPosition));
 		};
 
 	// Time lifts out from the poll's start, as later packets wait for the next poll

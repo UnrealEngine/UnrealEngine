@@ -142,8 +142,8 @@ int32 SAudioMaterialKnob::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 			const float AllottedHeight = AllottedGeometry.GetLocalSize().Y;
 			
 			const float SliderRadius = FMath::Min(AllottedWidth, AllottedHeight) * 0.5f;
-			const FVector2D SliderMidPoint(AllottedGeometry.GetLocalSize() * 0.5f);
-			const FVector2D SliderDiameter(SliderRadius * 2);
+			const FVector2f SliderMidPoint(AllottedGeometry.GetLocalSize() * 0.5f);
+			const FVector2f SliderDiameter(SliderRadius * 2);
 
 			FSlateBrush Brush;
 			Brush.SetResourceObject(DynamicMaterial.Get());
@@ -208,7 +208,7 @@ FReply SAudioMaterialKnob::OnMouseButtonDown(const FGeometry& MyGeometry, const 
 	{
 		CachedCursor = GetCursor().Get(EMouseCursor::Default);
 
-		MouseDownPosition = MouseEvent.GetScreenSpacePosition();
+		MouseDownPosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 		MouseDownValue = ValueAttribute.Get();
 		OnMouseCaptureBegin.ExecuteIfBound();
 
@@ -241,7 +241,7 @@ FReply SAudioMaterialKnob::OnKeyDown(const FGeometry& MyGeometry, const FKeyEven
 {
 	if (InKeyEvent.GetKey() == EKeys::LeftShift)
 	{	
-		MouseDownPosition = FSlateApplication::Get().GetCursorPos();
+		MouseDownPosition = FVector2D(FSlateApplication::Get().GetCursorPos());
 		MouseDownValue = ValueAttribute.Get();
 		bIsFineTune = true;
 	}
@@ -252,7 +252,7 @@ FReply SAudioMaterialKnob::OnKeyDown(const FGeometry& MyGeometry, const FKeyEven
 FReply SAudioMaterialKnob::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	bIsFineTune = false;
-	MouseDownPosition = FSlateApplication::Get().GetCursorPos();
+	MouseDownPosition = FVector2D(FSlateApplication::Get().GetCursorPos());
 	MouseDownValue = ValueAttribute.Get();
 	
 	return FReply::Unhandled();

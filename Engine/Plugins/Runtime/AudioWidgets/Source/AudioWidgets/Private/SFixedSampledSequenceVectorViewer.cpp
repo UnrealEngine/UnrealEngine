@@ -42,14 +42,14 @@ int32 SFixedSampledSequenceVectorViewer::OnPaint(const FPaintArgs& Args,
 {
 	check(NumChannels > 0);
 
-	TArray<FVector2D> PointsToDraw;
+	TArray<FVector2f> PointsToDraw;
 
 	PointsToDraw.Reserve(SampleData.Num() / NumChannels);
 
 	const float MaxScaleFactor   = DrawingParams.MaxSequenceHeightRatio * 0.5f;
 	const float FinalScaleFactor = ScaleFactor * MaxScaleFactor;
 
-	const FScale2D Scale(AllottedGeometry.GetLocalSize() * FVector2D(FinalScaleFactor, -FinalScaleFactor));
+	const FScale2D Scale(FVector2D(AllottedGeometry.GetLocalSize()) *FVector2D(FinalScaleFactor, -FinalScaleFactor));
 	const FVector2D Translation(AllottedGeometry.GetLocalSize().X / 2.0, AllottedGeometry.GetLocalSize().Y / 2.0);
 
 	const FTransform2D PointsTransform(Scale, Translation);
@@ -58,7 +58,7 @@ int32 SFixedSampledSequenceVectorViewer::OnPaint(const FPaintArgs& Args,
 	{
 		for (int32 Index = 0; Index < SampleData.Num(); ++Index)
 		{
-			PointsToDraw.Add(PointsTransform.TransformPoint(FVector2D(SampleData[Index], 0.0)));
+			PointsToDraw.Add(FVector2f(PointsTransform.TransformPoint(FVector2D(SampleData[Index], 0.0))));
 		}
 	}
 	else
@@ -66,7 +66,7 @@ int32 SFixedSampledSequenceVectorViewer::OnPaint(const FPaintArgs& Args,
 		// For more than 2 channels it will only take the first 2 channels of audio data
 		for (int32 Index = 0; Index < SampleData.Num() - NumChannels + 1; Index += NumChannels)
 		{
-			PointsToDraw.Add(PointsTransform.TransformPoint(FVector2D(SampleData[Index], SampleData[Index + 1])));
+			PointsToDraw.Add(FVector2f(PointsTransform.TransformPoint(FVector2D(SampleData[Index], SampleData[Index + 1]))));
 		}
 	}
 

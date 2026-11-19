@@ -90,8 +90,8 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 		TestWindow = SNew(SWindow)
 			.Title(FText::FromString(WindowTitle))
-			.ScreenPosition(FVector2D(100, 100))
-			.ClientSize(FVector2D(400, 600))
+			.ScreenPosition(FVector2f(100, 100))
+			.ClientSize(FVector2f(400, 600))
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
 			.FocusWhenFirstShown(true)
@@ -100,7 +100,7 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 			];
 
 		FSlateApplication::Get().AddWindow(TestWindow.ToSharedRef());
-		TestWindow->MoveWindowTo(FVector2D(100, 100));
+		TestWindow->MoveWindowTo(FVector2f(100, 100));
 		TestWindow->BringToFront();
 
 		// Force layout so widgets have valid geometry before any interaction.
@@ -241,7 +241,7 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 	static FVector2D GetScreenCenter(TSharedRef<SWidget> Widget)
 	{
 		const FGeometry& Geometry = Widget->GetTickSpaceGeometry();
-		return FVector2D(Geometry.GetAbsolutePositionAtCoordinates(FVector2D(0.5, 0.5)));
+		return FVector2D(Geometry.GetAbsolutePositionAtCoordinates(FVector2f(0.5f, 0.5f)));
 	}
 
 	/** Screen-space center of the recorder, the point every recorder-targeted tool starts from. */

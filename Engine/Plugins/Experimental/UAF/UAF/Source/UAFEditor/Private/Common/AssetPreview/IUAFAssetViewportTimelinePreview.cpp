@@ -76,7 +76,7 @@ public:
 
 		FSlateDrawElement::MakeBox(
 			OutDrawElements, LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2D(Width, TrackHeight), FSlateLayoutTransform(FVector2D(0.f, TrackY))),
+			AllottedGeometry.ToPaintGeometry(FVector2f(Width, TrackHeight), FSlateLayoutTransform(FVector2f(0.f, TrackY))),
 			&RoundedBrush, Effects, FLinearColor(0.22f, 0.22f, 0.22f, 0.7f));
 
 		// Draw spaced tick boxes across the scrubber for visual reference
@@ -90,7 +90,7 @@ public:
 		{
 			FSlateDrawElement::MakeBox(
 				OutDrawElements, LayerId,
-				AllottedGeometry.ToPaintGeometry(FVector2D(TickWidth, TickHeight), FSlateLayoutTransform(FVector2D(TickX, TickY))),
+				AllottedGeometry.ToPaintGeometry(FVector2f(TickWidth, TickHeight), FSlateLayoutTransform(FVector2f(TickX, TickY))),
 				WhiteBrush, Effects, FLinearColor(0.6f, 0.6f, 0.6f, 1.f));
 		}
 
@@ -100,7 +100,7 @@ public:
 		const float HandleX = NormPos * Width - HandleW * 0.5f;
 		FSlateDrawElement::MakeBox(
 			OutDrawElements, LayerId + 1,
-			AllottedGeometry.ToPaintGeometry(FVector2D(HandleW, TotalHeight), FSlateLayoutTransform(FVector2D(HandleX, 0.f))),
+			AllottedGeometry.ToPaintGeometry(FVector2f(HandleW, TotalHeight), FSlateLayoutTransform(FVector2f(HandleX, 0.f))),
 			&RoundedBrush, Effects, FLinearColor::White);
 
 		return LayerId + 2;
@@ -162,7 +162,7 @@ private:
 		return 0.f;
 	}
 
-	void ScrubToLocal(const FGeometry& MyGeometry, const FVector2D& ScreenPos)
+	void ScrubToLocal(const FGeometry& MyGeometry, const FVector2f& ScreenPos)
 	{
 		TSharedPtr<IUAFAssetViewportTimelinePreview> Timeline = WeakTimeline.Pin();
 		if (!Timeline.IsValid()) 
@@ -170,7 +170,7 @@ private:
 			return; 
 		}
 
-		const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(ScreenPos);
+		const FVector2f LocalPos = MyGeometry.AbsoluteToLocal(ScreenPos);
 		const float Width = static_cast<float>(MyGeometry.GetLocalSize().X);
 		if (Width <= 0.f) 
 		{ 
@@ -228,7 +228,7 @@ public:
 
 		FSlateDrawElement::MakeBox(
 			OutDrawElements, LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2D(1.f, Height), FSlateLayoutTransform(FVector2D(LineX, 0.f))),
+			AllottedGeometry.ToPaintGeometry(FVector2f(1.f, Height), FSlateLayoutTransform(FVector2f(LineX, 0.f))),
 			FAppStyle::GetBrush("WhiteBrush"), Effects, FLinearColor(1.f, 1.f, 1.f, 0.7f));
 
 		return LayerId + 1;

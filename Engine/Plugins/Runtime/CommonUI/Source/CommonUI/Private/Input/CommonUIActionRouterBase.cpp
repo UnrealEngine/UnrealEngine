@@ -2333,7 +2333,7 @@ void UCommonUIActionRouterBase::ApplyUIInputConfig(const FUIInputConfig& NewConf
 							if (ensure(SlateUser) && ensure(GameLayerManager))
 							{
 								FGeometry PlayerViewGeometry = GameLayerManager->GetPlayerWidgetHostGeometry(&LocalPlayer);
-								const FVector2D AbsoluteViewCenter = PlayerViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D(0.5f, 0.5f));
+								const FVector2f AbsoluteViewCenter = PlayerViewGeometry.GetAbsolutePositionAtCoordinates(FVector2f(0.5f, 0.5f));
 								SlateUser->SetCursorPosition(AbsoluteViewCenter);
 
 								UE_LOGF(LogUIActionRouter, Verbose, "Moving the cursor to the viewport center.");

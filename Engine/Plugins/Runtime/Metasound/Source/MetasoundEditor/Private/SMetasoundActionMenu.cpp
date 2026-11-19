@@ -385,7 +385,7 @@ namespace Metasound
 
 					if (Action->PerformAction(Graph, DraggedFromPins, NewNodePosition) != nullptr)
 					{
-						NewNodePosition += Frontend::DisplayStyle::NodeLayout::DefaultOffsetX;
+						NewNodePosition += FVector2f(Frontend::DisplayStyle::NodeLayout::DefaultOffsetX);
 					}
 				}
 			}

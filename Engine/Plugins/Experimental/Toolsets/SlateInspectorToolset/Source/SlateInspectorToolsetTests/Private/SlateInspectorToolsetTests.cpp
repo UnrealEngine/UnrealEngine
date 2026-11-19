@@ -39,8 +39,8 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 		TestWindow = SNew(SWindow)
 			.Title(FText::FromString(TEXT("SlateInspectorToolset Test Window")))
-			.ScreenPosition(FVector2D(100, 100))
-			.ClientSize(FVector2D(400, 600))
+			.ScreenPosition(FVector2f(100, 100))
+			.ClientSize(FVector2f(400, 600))
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
 			.FocusWhenFirstShown(true)
@@ -49,7 +49,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 			];
 
 		FSlateApplication::Get().AddWindow(TestWindow.ToSharedRef());
-		TestWindow->MoveWindowTo(FVector2D(100, 100));
+		TestWindow->MoveWindowTo(FVector2f(100, 100));
 		TestWindow->BringToFront();
 
 		// Force layout so widgets have valid geometry before any interaction.
@@ -203,7 +203,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 		ON_SCOPE_EXIT { Window->RequestDestroyWindow(); };
 
 		// The scaler doubles the 50x20 local size on screen, on top of the monitor's own DPI scale.
-		const FVector2D PixelSize = ScaledButton->GetCachedGeometry().GetAbsoluteSize();
+		const FVector2f PixelSize = ScaledButton->GetCachedGeometry().GetAbsoluteSize();
 		ASSERT_THAT(IsTrue(PixelSize.X >= 99.0));
 
 		const FString WindowRef = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(Window, TEXT("w")).ToString();
@@ -1205,8 +1205,8 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 		TSharedRef<SWindow> UMGWindow = SNew(SWindow)
 			.Title(FText::FromString(TEXT("SlateInspectorToolset UMG Window")))
-			.ScreenPosition(FVector2D(600, 100))
-			.ClientSize(FVector2D(200, 100))
+			.ScreenPosition(FVector2f(600, 100))
+			.ClientSize(FVector2f(200, 100))
 			[
 				SlateButton
 			];
@@ -1371,14 +1371,14 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 	{
 		const TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(FText::FromString(TEXT("SlateInspectorToolset Snapshot Window")))
-			.ClientSize(FVector2D(200.0, 200.0))
+			.ClientSize(FVector2f(200.0f, 200.0f))
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
 			[
 				Content
 			];
 		FSlateApplication::Get().AddWindow(Window);
-		Window->MoveWindowTo(FVector2D(150.0, 150.0));
+		Window->MoveWindowTo(FVector2f(150.0f, 150.0f));
 		FSlateApplication::Get().Tick();
 		return Window;
 	}
@@ -1388,7 +1388,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 	{
 		const TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(FText::FromString(TEXT("SlateInspectorToolset Screenshot Window")))
-			.ClientSize(FVector2D(100.0, 100.0))
+			.ClientSize(FVector2f(100.0f, 100.0f))
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
 			[
@@ -1402,7 +1402,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				]
 			];
 		FSlateApplication::Get().AddWindow(Window);
-		Window->MoveWindowTo(FVector2D(150.0, 150.0));
+		Window->MoveWindowTo(FVector2f(150.0f, 150.0f));
 		FSlateApplication::Get().Tick();
 		return Window;
 	}

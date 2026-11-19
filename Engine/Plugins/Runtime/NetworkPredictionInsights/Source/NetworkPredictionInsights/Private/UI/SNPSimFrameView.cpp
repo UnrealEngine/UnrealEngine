@@ -1012,7 +1012,7 @@ public:
 	{}
 
 	const FSimFrameViewport& GetViewport() const { return SimFrameView->GetViewport(); }
-	const FVector2D& GetMousePosition() const { return SimFrameView->GetMousePosition(); }
+	const FVector2f& GetMousePosition() const { return SimFrameView->GetMousePosition(); }
 	
 	/*
 	const TSharedPtr<const ITimingEvent> GetHoveredEvent() const { return TimingView->GetHoveredEvent(); }
@@ -1109,7 +1109,7 @@ int32 SNPSimFrameView::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 
 			
 
-			FVector2D TextSize = FontMeasureService->Measure(Text, SummaryFont);
+			FVector2f TextSize = FontMeasureService->Measure(Text, SummaryFont);
 
 			const float DX = 2.0f;
 			const float W2 = TextSize.X / 2 + DX;
@@ -1364,7 +1364,7 @@ FReply SNPSimFrameView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPoin
 				TSharedRef<SWidget> MenuWidget = MenuBuilder.MakeWidget();
 
 				FWidgetPath EventPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
-				const FVector2D ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
+				const FVector2f ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
 				FSlateApplication::Get().PushMenu(SharedThis(this), EventPath, MenuWidget, ScreenSpacePosition, FPopupTransitionEffect::ContextMenu);
 			}
 
@@ -1497,7 +1497,7 @@ FReply SNPSimFrameView::OnMouseMove(const FGeometry& MyGeometry, const FPointerE
 	return Reply;
 }
 
-SNPSimFrameView::FMouseOverInfo SNPSimFrameView::GetMouseOverInfo(FVector2D InMousePosition) const
+SNPSimFrameView::FMouseOverInfo SNPSimFrameView::GetMouseOverInfo(FVector2f InMousePosition) const
 {
 	FMouseOverInfo Info;
 

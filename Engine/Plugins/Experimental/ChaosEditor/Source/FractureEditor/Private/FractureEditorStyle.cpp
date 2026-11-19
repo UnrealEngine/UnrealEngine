@@ -12,8 +12,8 @@ FName FFractureEditorStyle::StyleName("FractureEditorStyle");
 FFractureEditorStyle::FFractureEditorStyle()
 	: FSlateStyleSet(StyleName)
 {
-	const FVector2D IconSize(20.0f, 20.0f);
-	const FVector2D LabelIconSize(16.0f, 16.0f);
+	const FVector2f IconSize(20.0f, 20.0f);
+	const FVector2f LabelIconSize(16.0f, 16.0f);
 
 
 	// const FVector2D Icon8x8(8.0f, 8.0f);
@@ -100,9 +100,9 @@ FFractureEditorStyle::FFractureEditorStyle()
 
 
 	Set("FractureEditor.GenerateAsset", new IMAGE_BRUSH_SVG("FractureGenerateAsset", IconSize));
-	Set("FractureEditor.ResetAsset", new IMAGE_BRUSH_SVG("FractureReset", FVector2D(20.0f, 20.0f)));
+	Set("FractureEditor.ResetAsset", new IMAGE_BRUSH_SVG("FractureReset", FVector2f(20.0f, 20.0f)));
 
-	Set("LevelEditor.FractureMode", new IMAGE_BRUSH_SVG("fracture", FVector2D(20.0f, 20.0f)));
+	Set("LevelEditor.FractureMode", new IMAGE_BRUSH_SVG("fracture", FVector2f(20.0f, 20.0f)));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

@@ -358,11 +358,11 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToVariable::PerformAction(UEdGrap
 	bool bSuccess = false;
 	if(bLocalVariable)
 	{
-		bSuccess = Controller->PromotePinToLocalVariable(ModelPin->GetPinPath(), bCreateVariableNode, FDeprecateSlateVector2D(Location), true, true, VariableName);
+		bSuccess = Controller->PromotePinToLocalVariable(ModelPin->GetPinPath(), bCreateVariableNode, FVector2D(Location), true, true, VariableName);
 	}
 	else
 	{
-		bSuccess = Controller->PromotePinToVariable(ModelPin->GetPinPath(), bCreateVariableNode, FDeprecateSlateVector2D(Location), true, true, VariableName);
+		bSuccess = Controller->PromotePinToVariable(ModelPin->GetPinPath(), bCreateVariableNode, FVector2D(Location), true, true, VariableName);
 	}
 
 	if(bSuccess)
@@ -449,7 +449,7 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToExposedPin::PerformAction(UEdGr
 		{
 			if (FSlateApplication::Get().GetModifierKeys().IsShiftDown())
 			{
-				URigVMVariableNode* VariableNode = Controller->AddVariableNode(*PinName, ModelPin->GetCPPType(), CPPTypeObject, true, ModelPin->GetDefaultValue(), FDeprecateSlateVector2D(Location), FString(), true, true);
+				URigVMVariableNode* VariableNode = Controller->AddVariableNode(*PinName, ModelPin->GetCPPType(), CPPTypeObject, true, ModelPin->GetDefaultValue(), FVector2D(Location), FString(), true, true);
 				if (!VariableNode)
 				{
 					return nullptr;
@@ -497,15 +497,15 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_NewComment::PerformAction(UEdGraph* Pare
 		return nullptr;
 	}
 
-	FVector2D CommentLocation = FDeprecateSlateVector2D(Location);
+	FVector2D CommentLocation = FVector2D(Location);
 	FVector2D CommentSize(400.f, 100.f);
 	if(const TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(ParentGraph))
 	{
 		FSlateRect Bounds;
 		if(GraphEditor->GetBoundsForSelectedNodes(Bounds, 50.f))
 		{
-			CommentLocation = Bounds.GetTopLeft();
-			CommentSize = Bounds.GetSize();
+			CommentLocation = FVector2D(Bounds.GetTopLeft());
+			CommentSize = FVector2D(Bounds.GetSize());
 		}
 	}
 
@@ -584,7 +584,7 @@ FReply FRigVMFunctionDragDropAction::DroppedOnPanel(const TSharedRef< class SWid
 							FUIAction(
 							FExecuteAction::CreateLambda([Controller, LocalVariable, GraphPosition]()
 							{
-								Controller->AddVariableNode(LocalVariable.Name, LocalVariable.CPPType, LocalVariable.CPPTypeObject, true, LocalVariable.DefaultValue, FDeprecateSlateVector2D(GraphPosition), FString(), true, true);
+								Controller->AddVariableNode(LocalVariable.Name, LocalVariable.CPPType, LocalVariable.CPPTypeObject, true, LocalVariable.DefaultValue, FVector2D(GraphPosition), FString(), true, true);
 							}),
 							FCanExecuteAction()));
 
@@ -595,7 +595,7 @@ FReply FRigVMFunctionDragDropAction::DroppedOnPanel(const TSharedRef< class SWid
 							FUIAction(
 							FExecuteAction::CreateLambda([Controller, LocalVariable, GraphPosition]()
 							{
-								Controller->AddVariableNode(LocalVariable.Name, LocalVariable.CPPType, LocalVariable.CPPTypeObject, false, LocalVariable.DefaultValue, FDeprecateSlateVector2D(GraphPosition), FString(), true, true);
+								Controller->AddVariableNode(LocalVariable.Name, LocalVariable.CPPType, LocalVariable.CPPTypeObject, false, LocalVariable.DefaultValue, FVector2D(GraphPosition), FString(), true, true);
 							}),
 							FCanExecuteAction()));
 
@@ -641,7 +641,7 @@ FReply FRigVMFunctionDragDropAction::DroppedOnPanel(const TSharedRef< class SWid
 									}
 								}
 #endif
-								TargetController->AddFunctionReferenceNode(FunctionDefinitionNode, FDeprecateSlateVector2D(GraphPosition), FString(), true, true);
+								TargetController->AddFunctionReferenceNode(FunctionDefinitionNode, FVector2D(GraphPosition), FString(), true, true);
 							}
 						}
 					}
@@ -1661,7 +1661,7 @@ void URigVMEdGraphSchema::OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGrap
 	{
 		if (URigVMLink* Link = Node->GetModel()->FindLink(FString::Printf(TEXT("%s -> %s"), *PinA->GetName(), *PinB->GetName())))
 		{
-			Node->GetController()->AddRerouteNodeOnLink(Link, FDeprecateSlateVector2D(GraphPosition), FString(), true, true);
+			Node->GetController()->AddRerouteNodeOnLink(Link, FVector2D(GraphPosition), FString(), true, true);
 		}
 	}
 }
@@ -2509,7 +2509,7 @@ bool URigVMEdGraphSchema::RequestVariableDropOnPanel(UEdGraph* InGraph, FPropert
 		FRigVMEditorAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(InGraph);
 		if (RigBlueprint != nullptr)
 		{
-			RigBlueprint->OnVariableDropped().Broadcast(InGraph, InVariableToDrop, FDeprecateSlateVector2D(InDropPosition), FDeprecateSlateVector2D(InScreenPosition));
+			RigBlueprint->OnVariableDropped().Broadcast(InGraph, InVariableToDrop, FVector2D(InDropPosition), FVector2D(InScreenPosition));
 			return true;
 		}
 	}
@@ -2533,7 +2533,7 @@ bool URigVMEdGraphSchema::RequestVariableDropOnPin(UEdGraph* InGraph, FProperty*
 				{
 					ExternalVariable = Controller->GetVariableByName(InVariableToDrop->GetFName());
 				}
-				return RequestVariableDropOnPin(InGraph, ExternalVariable, InPin, FDeprecateSlateVector2D(InDropPosition), FDeprecateSlateVector2D(InScreenPosition));
+				return RequestVariableDropOnPin(InGraph, ExternalVariable, InPin, FVector2D(InDropPosition), FVector2D(InScreenPosition));
 			}
 		}
 	}

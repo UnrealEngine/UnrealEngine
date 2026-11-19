@@ -36,7 +36,7 @@ namespace UE::AdvancedRenamer::Private
 		constexpr float ContentWidthOffset = 6.f;
 		return SNew(SWindow)
 			.Title(LOCTEXT("AdvancedRenameWindow", "Batch Renamer"))
-			.ClientSize(FVector2D((MinWindowWidth + ContentWidthOffset) * AppScale, (MinWindowHeight + TitleHeightOffset) * AppScale))
+			.ClientSize(FVector2f((MinWindowWidth + ContentWidthOffset) * AppScale, (MinWindowHeight + TitleHeightOffset) * AppScale))
 			.MinHeight((MinWindowHeight + TitleHeightOffset) * AppScale)
 			.MinWidth((MinWindowWidth + ContentWidthOffset) * AppScale);
 	}

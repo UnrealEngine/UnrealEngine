@@ -25,16 +25,16 @@ struct FSynthKnobResources
 			SynthesisPluginBaseDir += "/Content/UI/";
 
 			FString BrushPath = SynthesisPluginBaseDir + "SynthKnobLarge.png";
-			DefaultLargeKnob = MakeShareable(new FSlateDynamicImageBrush(FName(*BrushPath), FVector2D(150.0f, 150.0f)));
+			DefaultLargeKnob = MakeShareable(new FSlateDynamicImageBrush(FName(*BrushPath), FVector2f(150.0f, 150.0f)));
 
 			BrushPath = SynthesisPluginBaseDir + "SynthKnobLargeOverlay.png";
-			DefaultLargeKnobOverlay = MakeShareable(new FSlateDynamicImageBrush(FName(*BrushPath), FVector2D(150.0f, 150.0f)));
+			DefaultLargeKnobOverlay = MakeShareable(new FSlateDynamicImageBrush(FName(*BrushPath), FVector2f(150.0f, 150.0f)));
 
 			BrushPath = SynthesisPluginBaseDir + "SynthKnobMedium.png";
-			DefaultMediumKnob = MakeShareable(new FSlateDynamicImageBrush(FName(*BrushPath), FVector2D(150.0f, 150.0f)));
+			DefaultMediumKnob = MakeShareable(new FSlateDynamicImageBrush(FName(*BrushPath), FVector2f(150.0f, 150.0f)));
 
 			BrushPath = SynthesisPluginBaseDir + "SynthKnobMediumOverlay.png";
-			DefaultMediumKnobOverlay = MakeShareable(new FSlateDynamicImageBrush(FName(*BrushPath), FVector2D(150.0f, 150.0f)));
+			DefaultMediumKnobOverlay = MakeShareable(new FSlateDynamicImageBrush(FName(*BrushPath), FVector2f(150.0f, 150.0f)));
 
 		}
 	}

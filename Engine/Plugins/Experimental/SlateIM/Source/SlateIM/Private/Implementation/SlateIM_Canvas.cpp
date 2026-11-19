@@ -47,7 +47,7 @@ namespace SlateIM::Canvas
 
 			FSlateBrush Brush;
 			Brush.SetResourceObject(CanvasRenderTarget);
-			Brush.ImageSize = FVector2D(Width, Height);
+			Brush.ImageSize = FVector2f(Width, Height);
 
 			CanvasResource = MakeShared<FSlateIMPinnedImageResourceDataStore>(FPinnedImageResource{ Brush, TStrongObjectPtr<UObject>(CanvasRenderTarget) });
 			CanvasImage->AddMetadata(CanvasResource.ToSharedRef());
@@ -67,7 +67,7 @@ namespace SlateIM::Canvas
 			if (CurrentSize.X != Width || CurrentSize.Y != Height)
 			{
 				CanvasRenderTarget->ResizeTarget(Width, Height);
-				CanvasResource->Data.Brush.SetImageSize(FVector2D(Width, Height));
+				CanvasResource->Data.Brush.SetImageSize(FVector2f(Width, Height));
 			}
 		}
 

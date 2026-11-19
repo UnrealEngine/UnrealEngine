@@ -20,7 +20,7 @@ namespace AudioWidgetStylesSharedParams
 
 // Audio Text Box Style 
 FAudioTextBoxStyle::FAudioTextBoxStyle()
-	: BackgroundImage(FSlateRoundedBoxBrush(FStyleColors::White, 4.0f, FVector2D(56.0f, 28.0f)))
+	: BackgroundImage(FSlateRoundedBoxBrush(FStyleColors::White, 4.0f, FVector2f(56.0f, 28.0f)))
 	, BackgroundColor(FStyleColors::Recessed)
 {
 }

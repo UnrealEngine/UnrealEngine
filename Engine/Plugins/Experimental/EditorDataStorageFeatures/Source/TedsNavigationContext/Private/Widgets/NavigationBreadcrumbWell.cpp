@@ -188,9 +188,9 @@ void SBreadcrumbWell::OnArrangeChildren(const FGeometry& AllottedGeometry, FArra
 			continue;
 		}
 
-		const FVector2D ChildDesiredSize = Child->GetDesiredSize();
+		const FVector2f ChildDesiredSize = Child->GetDesiredSize();
 		ArrangedChildren.AddWidget(ChildVisibility,
-			AllottedGeometry.MakeChild(Child, FVector2D(XOffset, 0.0f), FVector2D(ChildDesiredSize.X, Height)));
+			AllottedGeometry.MakeChild(Child, FVector2f(XOffset, 0.0f), FVector2f(ChildDesiredSize.X, Height)));
 
 		XOffset += static_cast<float>(ChildDesiredSize.X);
 	}
@@ -202,7 +202,7 @@ FVector2D SBreadcrumbWell::ComputeDesiredSize(float) const
 
 	for (int32 Index = 0; Index < Breadcrumbs.Num(); ++Index)
 	{
-		const FVector2D ChildDesiredSize = Breadcrumbs[Index]->GetDesiredSize();
+		const FVector2f ChildDesiredSize = Breadcrumbs[Index]->GetDesiredSize();
 		Size.X += ChildDesiredSize.X;
 		Size.Y = FMath::Max(Size.Y, ChildDesiredSize.Y);
 	}

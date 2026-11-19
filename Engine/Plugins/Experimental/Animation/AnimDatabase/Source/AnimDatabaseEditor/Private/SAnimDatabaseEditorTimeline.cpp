@@ -217,7 +217,7 @@ namespace UE::AnimDatabase::Editor
 		void PanByDelta(float InDelta);
 
 		/** Determine frame time from a mouse position. */
-		FFrameTime GetFrameTimeFromMouse(const FGeometry& Geometry, FVector2D ScreenSpacePosition) const;
+		FFrameTime GetFrameTimeFromMouse(const FGeometry& Geometry, FVector2f ScreenSpacePosition) const;
 
 	private:
 		// Forward declared as class members to prevent name collision with similar types defined in other units.
@@ -268,7 +268,7 @@ namespace UE::AnimDatabase::Editor
 		void SetSelectionRangeStart(FFrameNumber NewStart) const;
 		void SetSelectionRangeEnd(FFrameNumber NewEnd) const;
 
-		FFrameTime ComputeFrameTimeFromMouse(const FGeometry& Geometry, FVector2D ScreenSpacePosition, FScrubRangeToScreen RangeToScreen, bool CheckSnapping = true) const;
+		FFrameTime ComputeFrameTimeFromMouse(const FGeometry& Geometry, FVector2f ScreenSpacePosition, FScrubRangeToScreen RangeToScreen, bool CheckSnapping = true) const;
 
 	private:
 		struct FScrubPixelRange
@@ -328,7 +328,7 @@ namespace UE::AnimDatabase::Editor
 		int32 DraggedTimeIndex;
 
 		/** Mouse down position range. */
-		FVector2D MouseDownPosition = FVector2D::ZeroVector;
+		FVector2f MouseDownPosition = FVector2f::ZeroVector;
 	};
 
 	//----------------------------------------------------
@@ -355,7 +355,7 @@ namespace UE::AnimDatabase::Editor
 		virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
 		{
 			const float TrackWidth = AllottedGeometry.GetLocalSize().X;
-			FVector2D FrameIconSize = FVector2D(12.0f, 12.0f);
+			FVector2f FrameIconSize = FVector2f(12.0f, 12.0f);
 
 			TRange<FFrameNumber> CurrViewRange = ViewRange.Get();
 
@@ -379,7 +379,7 @@ namespace UE::AnimDatabase::Editor
 					continue;
 				}
 
-				FVector2D ScrubHandlePosition(TrackFrame - FrameIconSize.X / 2.0f, (FTimelineTrack::Height - FrameIconSize.Y) / 2.f);
+				FVector2f ScrubHandlePosition(TrackFrame - FrameIconSize.X / 2.0f, (FTimelineTrack::Height - FrameIconSize.Y) / 2.f);
 				FSlateDrawElement::MakeBox(
 					OutDrawElements,
 					LayerId,
@@ -456,8 +456,8 @@ namespace UE::AnimDatabase::Editor
 				const float RangeStart = RangeSpaceToTrackSpace * Start;
 				const float RangeWidth = FMath::Max(RangeSpaceToTrackSpace * (Length - 1), 1.0f);
 
-				FVector2D DurationBoxSize = FVector2D(RangeWidth, FTimelineTrack::Height - 2.0f * PaddingY);
-				FVector2D DurationBoxPosition = FVector2D(RangeStart, PaddingY);
+				FVector2f DurationBoxSize = FVector2f(RangeWidth, FTimelineTrack::Height - 2.0f * PaddingY);
+				FVector2f DurationBoxPosition = FVector2f(RangeStart, PaddingY);
 
 				if (DurationBoxPosition.X > TrackWidth ||
 					DurationBoxPosition.X + DurationBoxSize.X < 0.0f)
@@ -515,7 +515,7 @@ namespace UE::AnimDatabase::Editor
 		virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
 		{
 			const float TrackWidth = AllottedGeometry.GetLocalSize().X;
-			FVector2D FrameIconSize = FVector2D(12.0f, 12.0f);
+			FVector2f FrameIconSize = FVector2f(12.0f, 12.0f);
 
 			TRange<FFrameNumber> CurrViewRange = ViewRange.Get();
 
@@ -546,8 +546,8 @@ namespace UE::AnimDatabase::Editor
 					const float RangeStart = RangeSpaceToTrackSpace * Start;
 					const float RangeWidth = FMath::Max(RangeSpaceToTrackSpace * (Length - 1), 1.0f);
 
-					FVector2D DurationBoxSize = FVector2D(RangeWidth, FTimelineTrack::Height);
-					FVector2D DurationBoxPosition = FVector2D(RangeStart, 0.0f);
+					FVector2f DurationBoxSize = FVector2f(RangeWidth, FTimelineTrack::Height);
+					FVector2f DurationBoxPosition = FVector2f(RangeStart, 0.0f);
 
 					if (DurationBoxPosition.X > TrackWidth ||
 						DurationBoxPosition.X + DurationBoxSize.X < 0.0f)
@@ -597,8 +597,8 @@ namespace UE::AnimDatabase::Editor
 					const float RangeStart = RangeSpaceToTrackSpace * Start;
 					const float RangeWidth = FMath::Max(RangeSpaceToTrackSpace * (Length - 1), 1.0f);
 
-					FVector2D DurationBoxSize = FVector2D(RangeWidth, FTimelineTrack::Height);
-					FVector2D DurationBoxPosition = FVector2D(RangeStart, 0.0f);
+					FVector2f DurationBoxSize = FVector2f(RangeWidth, FTimelineTrack::Height);
+					FVector2f DurationBoxPosition = FVector2f(RangeStart, 0.0f);
 
 					if (DurationBoxPosition.X > TrackWidth ||
 						DurationBoxPosition.X + DurationBoxSize.X < 0.0f)
@@ -623,7 +623,7 @@ namespace UE::AnimDatabase::Editor
 								continue;
 							}
 
-							FVector2D ScrubHandlePosition(TrackFrame - FrameIconSize.X / 2.0f, (FTimelineTrack::Height - FrameIconSize.Y) / 2.f);
+							FVector2f ScrubHandlePosition(TrackFrame - FrameIconSize.X / 2.0f, (FTimelineTrack::Height - FrameIconSize.Y) / 2.f);
 							FSlateDrawElement::MakeBox(
 								OutDrawElements,
 								LayerId,
@@ -991,7 +991,7 @@ namespace UE::AnimDatabase::Editor
 				OutDrawElements,
 				LayerId++,
 				AllottedGeometry.ToPaintGeometry(),
-				TArray<FVector2D>({ FVector2D(0.0f, FTimelineTrack::Height), FVector2D(AllottedGeometry.GetLocalSize().X, FTimelineTrack::Height) }),
+				TArray<FVector2f>({ FVector2f(0.0f, FTimelineTrack::Height), FVector2f(AllottedGeometry.GetLocalSize().X, FTimelineTrack::Height) }),
 				ESlateDrawEffect::None,
 				FLinearColor(0.1f, 0.1f, 0.1f, 0.3f)
 			);
@@ -1081,8 +1081,8 @@ namespace UE::AnimDatabase::Editor
 			ArrangedChildren.AddWidget(ChildVisibility,
 				AllottedGeometry.MakeChild(
 					CurChild.GetWidget(),
-					FVector2D(XResult.Offset, YResult.Offset),
-					FVector2D(XResult.Size, YResult.Size)
+					FVector2f(XResult.Offset, YResult.Offset),
+					FVector2f(XResult.Size, YResult.Size)
 				)
 			);
 		}
@@ -1098,7 +1098,7 @@ namespace UE::AnimDatabase::Editor
 			const EVisibility ChildVisibilty = CurChild.GetWidget()->GetVisibility();
 			if (ChildVisibilty != EVisibility::Collapsed)
 			{
-				FVector2D ChildDesiredSize = CurChild.GetWidget()->GetDesiredSize();
+				FVector2D ChildDesiredSize(CurChild.GetWidget()->GetDesiredSize());
 				MaxSize.X = FMath::Max(MaxSize.X, ChildDesiredSize.X);
 				MaxSize.Y = FMath::Max(MaxSize.Y, ChildDesiredSize.Y);
 			}
@@ -1612,7 +1612,7 @@ namespace UE::AnimDatabase::Editor
 		double ViewStart;
 		float PixelsPerInput;
 
-		FScrubRangeToScreen(const TRange<double>& InViewInput, const FVector2D& InWidgetSize)
+		FScrubRangeToScreen(const TRange<double>& InViewInput, const FVector2f& InWidgetSize)
 		{
 			const float ViewInputRange = InViewInput.Size<double>();
 			ViewStart = InViewInput.GetLowerBoundValue();
@@ -1658,9 +1658,9 @@ namespace UE::AnimDatabase::Editor
 		}
 	}
 
-	FFrameTime FTimeSliderController::ComputeFrameTimeFromMouse(const FGeometry& Geometry, FVector2D ScreenSpacePosition, FScrubRangeToScreen RangeToScreen, bool CheckSnapping) const
+	FFrameTime FTimeSliderController::ComputeFrameTimeFromMouse(const FGeometry& Geometry, FVector2f ScreenSpacePosition, FScrubRangeToScreen RangeToScreen, bool CheckSnapping) const
 	{
-		const FVector2D CursorPos = Geometry.AbsoluteToLocal(ScreenSpacePosition);
+		const FVector2f CursorPos = Geometry.AbsoluteToLocal(ScreenSpacePosition);
 		const double MouseValue = RangeToScreen.LocalXToInput(CursorPos.X);
 		return MouseValue * GetTickResolution();
 	}
@@ -1757,7 +1757,7 @@ namespace UE::AnimDatabase::Editor
 			MinorDivisions = 0;
 		}
 
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNumUninitialized(2);
 
 		const bool bAntiAliasLines = false;
@@ -1769,8 +1769,8 @@ namespace UE::AnimDatabase::Editor
 		{
 			const float MajorLinePx = RangeToScreen.InputToLocalX(CurrentMajorLine);
 
-			LinePoints[0] = FVector2D(MajorLinePx, InArgs.TickOffset);
-			LinePoints[1] = FVector2D(MajorLinePx, InArgs.TickOffset + InArgs.MajorTickHeight);
+			LinePoints[0] = FVector2f(MajorLinePx, InArgs.TickOffset);
+			LinePoints[1] = FVector2f(MajorLinePx, InArgs.TickOffset + InArgs.MajorTickHeight);
 
 			// Draw each tick mark.
 			FSlateDrawElement::MakeLines(
@@ -1788,7 +1788,7 @@ namespace UE::AnimDatabase::Editor
 				FrameString = TimeSliderArgs.NumericTypeInterface->ToString((CurrentMajorLine * FrameResolution).RoundToFrame().Value);
 
 				// Space the text between the tick mark but slightly above.
-				const FVector2D TextOffset(MajorLinePx + 5.0f, InArgs.bMirrorLabels ? 3.0f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - (InArgs.MajorTickHeight + 3.0f)));
+				const FVector2f TextOffset(MajorLinePx + 5.0f, InArgs.bMirrorLabels ? 3.0f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - (InArgs.MajorTickHeight + 3.0f)));
 				FSlateDrawElement::MakeText(
 					OutDrawElements,
 					InArgs.StartLayer + 1,
@@ -1806,8 +1806,8 @@ namespace UE::AnimDatabase::Editor
 				const float MinorTickHeight = ((MinorDivisions % 2 == 0) && (Step % (MinorDivisions / 2)) == 0) ? 6.0f : 2.0f;
 				const float MinorLinePx = RangeToScreen.InputToLocalX(CurrentMajorLine + Step * MajorGridStep / MinorDivisions);
 
-				LinePoints[0] = FVector2D(MinorLinePx, InArgs.bMirrorLabels ? 0.0f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - MinorTickHeight));
-				LinePoints[1] = FVector2D(MinorLinePx, LinePoints[0].Y + MinorTickHeight);
+				LinePoints[0] = FVector2f(MinorLinePx, InArgs.bMirrorLabels ? 0.0f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - MinorTickHeight));
+				LinePoints[1] = FVector2f(MinorLinePx, LinePoints[0].Y + MinorTickHeight);
 
 				// Draw each sub mark.
 				FSlateDrawElement::MakeLines(
@@ -1903,13 +1903,13 @@ namespace UE::AnimDatabase::Editor
 
 				const FSlateFontInfo SmallLayoutFont = FCoreStyle::GetDefaultFontStyle("Regular", 10);
 				const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-				const FVector2D TextSize = FontMeasureService->Measure(FrameString, SmallLayoutFont);
+				const FVector2f TextSize = FontMeasureService->Measure(FrameString, SmallLayoutFont);
 
 				// Flip the text position if getting near the end of the view range.
 				static const float TextOffsetPx = 2.0f;
 				const bool bDrawLeft = (AllottedGeometry.Size.X - HandleEnd) < (TextSize.X + 14.0f) - TextOffsetPx;
 				const float TextPosition = bDrawLeft ? HandleStart - TextSize.X - TextOffsetPx : HandleEnd + TextOffsetPx;
-				const FVector2D TextOffset(TextPosition, Args.bMirrorLabels ? TextSize.Y - 6.f : Args.AllottedGeometry.Size.Y - (Args.MajorTickHeight + TextSize.Y));
+				const FVector2f TextOffset(TextPosition, Args.bMirrorLabels ? TextSize.Y - 6.f : Args.AllottedGeometry.Size.Y - (Args.MajorTickHeight + TextSize.Y));
 
 				FSlateDrawElement::MakeText(
 					OutDrawElements,
@@ -2103,7 +2103,7 @@ namespace UE::AnimDatabase::Editor
 				const double LocalViewRangeMax = LocalViewRange.GetUpperBoundValue();
 
 				const FScrubRangeToScreen ScaleInfo(LocalViewRange, MyGeometry.Size);
-				const FVector2D ScreenDelta = MouseEvent.GetCursorDelta();
+				const FVector2f ScreenDelta = MouseEvent.GetCursorDelta();
 				const double InputDeltaX = ScreenDelta.X / ScaleInfo.PixelsPerInput;
 				double NewViewOutputMin = LocalViewRangeMin - InputDeltaX;
 				double NewViewOutputMax = LocalViewRangeMax - InputDeltaX;
@@ -2310,11 +2310,11 @@ namespace UE::AnimDatabase::Editor
 			// Draw a line for the scrub position.
 			const float LinePos = RangeToScreen.InputToLocalX(TimeSliderArgs.ScrubPosition.Get().AsDecimal() / GetTickResolution().AsDecimal());
 
-			TArray<FVector2D> LinePoints;
+			TArray<FVector2f> LinePoints;
 			{
 				LinePoints.AddUninitialized(2);
-				LinePoints[0] = FVector2D(0.0f, 0.0f);
-				LinePoints[1] = FVector2D(0.0f, FMath::FloorToFloat(AllottedGeometry.Size.Y));
+				LinePoints[0] = FVector2f(0.0f, 0.0f);
+				LinePoints[1] = FVector2f(0.0f, FMath::FloorToFloat(AllottedGeometry.Size.Y));
 			}
 
 			FSlateDrawElement::MakeLines(
@@ -2331,7 +2331,7 @@ namespace UE::AnimDatabase::Editor
 		return LayerId;
 	}
 
-	FFrameTime FTimeSliderController::GetFrameTimeFromMouse(const FGeometry& Geometry, FVector2D ScreenSpacePosition) const
+	FFrameTime FTimeSliderController::GetFrameTimeFromMouse(const FGeometry& Geometry, FVector2f ScreenSpacePosition) const
 	{
 		const FScrubRangeToScreen ScrubRangeToScreen(TimeSliderArgs.ViewRange.Get(), Geometry.Size);
 		return ComputeFrameTimeFromMouse(Geometry, ScreenSpacePosition, ScrubRangeToScreen);
@@ -2972,7 +2972,7 @@ namespace UE::AnimDatabase::Editor
 		const FFrameRate FrameRate = Model.IsValid() ? Model.Pin()->GetTimelineFrameRate() : FFrameRate(60, 1);
 		const double BiggestTime = Model.IsValid() ? Model.Pin()->GetTimelineViewRangeTimes().GetUpperBoundValue() : 0.0;
 		const FString TickString = NumericTypeInterface->ToString((BiggestTime * FrameRate).FrameNumber.Value);
-		const FVector2D MaxTextSize = FontMeasureService->Measure(TickString, SmallLayoutFont);
+		const FVector2f MaxTextSize =FontMeasureService->Measure(TickString, SmallLayoutFont);
 		static const float MajorTickMultiplier = 2.0f;
 		const float MinTickPx = MaxTextSize.X + 5.0f;
 		const float DesiredMajorTickPx = MaxTextSize.X * MajorTickMultiplier;

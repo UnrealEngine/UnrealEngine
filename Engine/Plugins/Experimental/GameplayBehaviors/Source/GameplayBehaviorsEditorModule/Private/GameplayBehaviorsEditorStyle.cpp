@@ -9,7 +9,7 @@ FColor FGameplayBehaviorsEditorStyle::GameplayTagTypeColor(0, 26, 154);
 
 FGameplayBehaviorsEditorStyle::FGameplayBehaviorsEditorStyle() : FSlateStyleSet("GameplayBehaviorsEditorStyle")
 {
-	Set("ClassIcon.BlackboardKeyType_GameplayTag", new FSlateRoundedBoxBrush(FLinearColor(GameplayTagTypeColor), 2.5f, FVector2D(16.f, 5.f)));
+	Set("ClassIcon.BlackboardKeyType_GameplayTag", new FSlateRoundedBoxBrush(FLinearColor(GameplayTagTypeColor), 2.5f, FVector2f(16.f, 5.f)));
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
 

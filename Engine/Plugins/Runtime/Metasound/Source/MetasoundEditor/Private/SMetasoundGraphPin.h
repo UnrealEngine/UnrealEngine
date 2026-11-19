@@ -217,8 +217,8 @@ namespace Metasound
 
 			void CacheNodeOffset(const FGeometry& AllottedGeometry)
 			{
-				const FVector2D UnscaledPosition = ParentPinType::OwnerNodePtr.Pin()->GetUnscaledPosition();
-				ParentPinType::CachedNodeOffset = FVector2D(AllottedGeometry.AbsolutePosition) / AllottedGeometry.Scale - UnscaledPosition;
+				const FVector2f UnscaledPosition = ParentPinType::OwnerNodePtr.Pin()->GetUnscaledPosition();
+				ParentPinType::CachedNodeOffset = FVector2f(AllottedGeometry.AbsolutePosition) / AllottedGeometry.Scale - UnscaledPosition;
 				ParentPinType::CachedNodeOffset.Y += AllottedGeometry.Size.Y * 0.5f;
 			}
 

@@ -146,7 +146,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 
 			if (CVarResizeWindow.GetValueOnAnyThread() && SharedEnvironment->EditorProvider.IsValid() && SharedEnvironment->EditorProvider->TopLevelWindow.IsValid())
 			{
-				SharedEnvironment->EditorProvider->TopLevelWindow->Resize(SharedEnvironment->WindowSize);
+				SharedEnvironment->EditorProvider->TopLevelWindow->Resize(FVector2f(SharedEnvironment->WindowSize));
 			}
 
 			// Restore MessageLog displayability
@@ -206,10 +206,10 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 				TSharedPtr<SWindow> TopLevelWindow = SharedEnvironment->EditorProvider->TopLevelWindow;
 				ASSERT_THAT(IsNotNull(TopLevelWindow.Get(), TEXT("Cannot find Level Editor parent window")));
 
-				SharedEnvironment->WindowSize = TopLevelWindow->GetSizeInScreen();
+				SharedEnvironment->WindowSize = FVector2D(TopLevelWindow->GetSizeInScreen());
 				if (CVarResizeWindow.GetValueOnAnyThread())
 				{
-					TopLevelWindow->Resize(SharedEnvironment->ViewportSize);
+					TopLevelWindow->Resize(FVector2f(SharedEnvironment->ViewportSize));
 				}
 				TopLevelWindow->BringToFront(true);
 

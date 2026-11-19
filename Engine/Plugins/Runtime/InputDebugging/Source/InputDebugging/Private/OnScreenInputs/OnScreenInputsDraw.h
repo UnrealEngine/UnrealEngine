@@ -49,7 +49,7 @@ namespace OnScreenInputsDraw
 
 			WhiteBrush = FSlateBrush();
 			WhiteBrush.DrawAs   = ESlateBrushDrawType::Image;
-			WhiteBrush.ImageSize = FVector2D(1.f, 1.f);
+			WhiteBrush.ImageSize = FVector2f(1.f, 1.f);
 			WhiteBrush.TintColor = FSlateColor(FLinearColor::White);
 		}
 

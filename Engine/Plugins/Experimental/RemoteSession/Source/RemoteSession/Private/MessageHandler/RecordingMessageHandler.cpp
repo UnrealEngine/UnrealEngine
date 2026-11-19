@@ -185,7 +185,7 @@ FVector2D FRecordingMessageHandler::ConvertFromNormalizedScreenLocation(const FV
 	TSharedPtr<FSceneViewport> GameWidget = PlaybackViewport.Pin();
 	if (GameWindow.IsValid())
 	{
-		FVector2D WindowOrigin = GameWindow->GetPositionInScreen();
+		FVector2D WindowOrigin = FVector2D(GameWindow->GetPositionInScreen());
 		if (GameWidget.IsValid())
 		{
 			TSharedPtr<SViewport> ViewportWidget = GameWidget->GetViewportWidget().Pin();
@@ -203,8 +203,8 @@ FVector2D FRecordingMessageHandler::ConvertFromNormalizedScreenLocation(const FV
 				{
 					FArrangedWidget ArrangedWidget = WidgetPath.FindArrangedWidget(ViewportWidget.ToSharedRef()).Get(FArrangedWidget::GetNullWidget());
 
-					FVector2D WindowClientOffset = ArrangedWidget.Geometry.GetAbsolutePosition();
-					FVector2D WindowClientSize = ArrangedWidget.Geometry.GetAbsoluteSize();
+					FVector2D WindowClientOffset = FVector2D(ArrangedWidget.Geometry.GetAbsolutePosition());
+					FVector2D WindowClientSize = FVector2D(ArrangedWidget.Geometry.GetAbsoluteSize());
 
 					OutVector = WindowOrigin + WindowClientOffset + (ScreenLocation2D * WindowClientSize);
 
@@ -213,7 +213,7 @@ FVector2D FRecordingMessageHandler::ConvertFromNormalizedScreenLocation(const FV
 		}
 		else
 		{
-			FVector2D SizeInScreen = GameWindow->GetSizeInScreen();
+			FVector2D SizeInScreen = FVector2D(GameWindow->GetSizeInScreen());
 			OutVector = SizeInScreen * ScreenLocation2D;
 			//OutVector = GameWindow->GetLocalToScreenTransform().TransformPoint(ScreenLocation);
 		}
@@ -365,7 +365,7 @@ bool FRecordingMessageHandler::OnTouchStarted(const TSharedPtr< FGenericWindow >
 		if (WidgetPath.IsValid())
 		{
 			FScopedSwitchWorldHack SwitchWorld(WidgetPath);
-			FPointerEvent PointerEvent(ControllerId, TouchIndex, Location, Location, Force, true);
+			FPointerEvent PointerEvent(ControllerId, TouchIndex, FVector2f(Location), FVector2f(Location), Force, true);
 			bRouteMessageResult = FSlateApplication::Get().RoutePointerDownEvent(WidgetPath, PointerEvent).IsEventHandled();
 			if (!bRouteMessageResult && OnRouteTouchDownToWidgetFailedDelegate.IsBound())
 			{
@@ -428,7 +428,7 @@ bool FRecordingMessageHandler::OnTouchMoved(const FVector2D& Location, float For
 		if (WidgetPath.IsValid())
 		{
 			FScopedSwitchWorldHack SwitchWorld(WidgetPath);
-			FPointerEvent PointerEvent(ControllerId, TouchIndex, Location, LastTouchLocation, Force, true);
+			FPointerEvent PointerEvent(ControllerId, TouchIndex, FVector2f(Location), FVector2f(LastTouchLocation), Force, true);
 			bool bIsSynthetic = false;
 			bRouteMessageResult = FSlateApplication::Get().RoutePointerMoveEvent(WidgetPath, PointerEvent, bIsSynthetic);
 		}
@@ -482,7 +482,7 @@ bool FRecordingMessageHandler::OnTouchEnded(const FVector2D& Location, int32 Tou
 		if (WidgetPath.IsValid())
 		{
 			FScopedSwitchWorldHack SwitchWorld(WidgetPath);
-			FPointerEvent PointerEvent(ControllerId, TouchIndex, Location, Location, 0.0f, true);
+			FPointerEvent PointerEvent(ControllerId, TouchIndex, FVector2f(Location), FVector2f(Location), 0.0f, true);
 			bRouteMessageResult = FSlateApplication::Get().RoutePointerUpEvent(WidgetPath, PointerEvent).IsEventHandled();
 		}
 	}
@@ -532,7 +532,7 @@ bool FRecordingMessageHandler::OnTouchForceChanged(const FVector2D& Location, fl
 		if (WidgetPath.IsValid())
 		{
 			FScopedSwitchWorldHack SwitchWorld(WidgetPath);
-			FPointerEvent PointerEvent(ControllerId, TouchIndex, Location, Location, Force, true, true, false);
+			FPointerEvent PointerEvent(ControllerId, TouchIndex, FVector2f(Location), FVector2f(Location), Force, true, true, false);
 			bool bIsSynthetic = false;
 			bRouteMessageResult = FSlateApplication::Get().RoutePointerMoveEvent(WidgetPath, PointerEvent, bIsSynthetic);
 			return true;
@@ -584,7 +584,7 @@ bool FRecordingMessageHandler::OnTouchFirstMove(const FVector2D& Location, float
 		if (WidgetPath.IsValid())
 		{
 			FScopedSwitchWorldHack SwitchWorld(WidgetPath);
-			FPointerEvent PointerEvent(ControllerId, TouchIndex, Location, LastTouchLocation, Force, true, false, true);
+			FPointerEvent PointerEvent(ControllerId, TouchIndex, FVector2f(Location), FVector2f(LastTouchLocation), Force, true, false, true);
 			bool bIsSynthetic = false;
 			bRouteMessageResult = FSlateApplication::Get().RoutePointerMoveEvent(WidgetPath, PointerEvent, bIsSynthetic);
 		}
@@ -910,7 +910,7 @@ FWidgetPath FRecordingMessageHandler::FindRoutingMessageWidget(const FVector2D& 
 		if (PlaybackWindowPinned->AcceptsInput())
 		{
 			bool bIgnoreEnabledStatus = false;
-			TArray<FWidgetAndPointer> WidgetsAndCursors = PlaybackWindowPinned->GetHittestGrid().GetBubblePath(Location, FSlateApplication::Get().GetCursorRadius(), bIgnoreEnabledStatus);
+			TArray<FWidgetAndPointer> WidgetsAndCursors = PlaybackWindowPinned->GetHittestGrid().GetBubblePath(FVector2f(Location),FSlateApplication::Get().GetCursorRadius(), bIgnoreEnabledStatus);
 			return FWidgetPath(MoveTemp(WidgetsAndCursors));
 		}
 	}

@@ -106,8 +106,8 @@ FNavigationReply SCommonHierarchicalScrollBox::OnNavigation(const FGeometry& MyG
 					if (!bIsValidScrollDirection)
 					{
 						// Make sure the child is actually in the direction of navigation relative to the currently focused child (ex. a child wrap box could have the next child in the opposite direction of navigation)
-						const FVector2D FocusedChildPos = FocusedChild->GetCachedGeometry().GetAbsolutePosition();
-						const FVector2D NextChildPos = PossiblyFocusableChild->GetCachedGeometry().GetAbsolutePosition();
+						const FVector2f FocusedChildPos = FocusedChild->GetCachedGeometry().GetAbsolutePosition();
+						const FVector2f NextChildPos = PossiblyFocusableChild->GetCachedGeometry().GetAbsolutePosition();
 						if (Orientation == Orient_Vertical)
 						{
 							switch (InNavigationEvent.GetNavigationType())

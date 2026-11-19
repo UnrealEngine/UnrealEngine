@@ -895,7 +895,7 @@ void SUAFBrowser::CreateAssetWithNameDialog(UFactory* InFactory, const FText& As
 	// V1 dialog, just ask for asset name. Later on can add relative folder / etc.
 	TSharedRef<SWindow> DialogWindow = SNew(SWindow)
 		.Title(LOCTEXT("EnterNewAssetNameTitle", "Enter New Asset Name"))
-		.ClientSize(FVector2D(400.f, 110.f))
+		.ClientSize(FVector2f(400.f, 110.f))
 		.SizingRule(ESizingRule::FixedSize)
 		.SupportsMaximize(false)
 		.SupportsMinimize(false);

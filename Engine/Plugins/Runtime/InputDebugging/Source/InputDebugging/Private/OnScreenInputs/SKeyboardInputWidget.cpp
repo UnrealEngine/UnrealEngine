@@ -105,7 +105,7 @@ int32 SKeyboardInputWidget::OnPaint(
 	BrushScratch.Reset();
 
 	const FOnScreenInputsStyle& Style = FOnScreenInputsStyle::Get();
-	const FVector2D LocalSizeD = AllottedGeometry.GetLocalSize();
+	const FVector2f LocalSizeD = AllottedGeometry.GetLocalSize();
 	const FVector2f LocalSize(static_cast<float>(LocalSizeD.X), static_cast<float>(LocalSizeD.Y));
 
 	// "Regular" face — NOT "Bold": the Bold typeface isn't reliably staged in

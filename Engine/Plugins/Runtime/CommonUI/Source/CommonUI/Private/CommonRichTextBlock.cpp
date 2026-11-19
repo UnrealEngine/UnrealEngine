@@ -275,7 +275,7 @@ private:
 			return SNullWidget::NullWidget;
 		}
 #endif
-		IconBrush.ImageSize = Entry.ImageSize;
+		IconBrush.ImageSize = FVector2f(Entry.ImageSize);
 		TSoftObjectPtr<UObject> LazyAsset = Entry.ResourceObject;
 		if (!LazyAsset.IsLoaded())
 		{

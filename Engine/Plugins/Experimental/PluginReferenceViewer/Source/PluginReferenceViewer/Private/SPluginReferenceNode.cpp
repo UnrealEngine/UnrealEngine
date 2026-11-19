@@ -38,7 +38,7 @@ void SPluginReferenceNode::Construct(const FArguments& InArgs, UEdGraphNode_Plug
 		const FIntPoint Size = FSlateApplication::Get().GetRenderer()->GenerateDynamicImageResource(BrushName);
 		if ((Size.X > 0) && (Size.Y > 0))
 		{
-			PluginIconDynamicImageBrush = MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2D(ThumbnailSize, ThumbnailSize)));
+			PluginIconDynamicImageBrush = MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2f(ThumbnailSize, ThumbnailSize)));
 		}
 	}
 

@@ -109,7 +109,7 @@ void UCommonBorder::SafeAreaUpdated()
 #if WITH_EDITOR
 		if (DesignerSize.IsSet() && !DesignerSize.GetValue().IsZero())
 		{
-			FSlateApplication::Get().GetSafeZoneSize(SafeMargin, DesignerSize.GetValue());
+			FSlateApplication::Get().GetSafeZoneSize(SafeMargin, FVector2f(DesignerSize.GetValue()));
 		}
 		else
 #endif

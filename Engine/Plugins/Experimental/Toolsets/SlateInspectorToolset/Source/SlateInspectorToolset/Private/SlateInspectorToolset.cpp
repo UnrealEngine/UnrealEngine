@@ -250,7 +250,7 @@ bool PointReachesWidget(TSharedRef<SWidget> Widget, const FVector2D& Point, cons
 {
 	FSlateApplication& SlateApp = FSlateApplication::Get();
 	const FWidgetPath PathUnderPoint = SlateApp.LocateWindowUnderMouse(
-		Point, Windows, /* bIgnoreEnabledStatus */ false, SlateApp.GetUserIndexForMouse());
+		FVector2f(Point), Windows, /* bIgnoreEnabledStatus */ false, SlateApp.GetUserIndexForMouse());
 
 	if (!PathUnderPoint.IsValid())
 	{
@@ -300,7 +300,7 @@ bool PointReachesWidget(TSharedRef<SWidget> Widget, const FVector2D& Point, cons
 		// hides the target wherever the point is outside it (e.g. a scroll panel with the target
 		// scrolled out of view).
 		const bool bCanHideTarget = Walk->GetVisibility().IsHitTestVisible() || Walk->GetClipping() != EWidgetClipping::Inherit;
-		if (Walk != Widget && bCanHideTarget && !Walk->GetTickSpaceGeometry().IsUnderLocation(Point))
+		if (Walk != Widget && bCanHideTarget && !Walk->GetTickSpaceGeometry().IsUnderLocation(FVector2f(Point)))
 		{
 			bPointIsOutsideAnIntermediate = true;
 		}
@@ -410,7 +410,7 @@ FVector2D WidgetScreenPointAt(TSharedRef<SWidget> Widget, double NormalizedX, do
 	};
 
 	const FVector2D LocalPoint(InsetAxis(NormalizedX, LocalSize.X), InsetAxis(NormalizedY, LocalSize.Y));
-	return FVector2D(Geometry.LocalToAbsolute(LocalPoint));
+	return FVector2D(Geometry.LocalToAbsolute(FVector2f(LocalPoint)));
 }
 
 FVector2D WidgetScreenPointAt(TSharedRef<SWidget> Widget, const FSlateInspectorToolsetNormalizedPoint& Point)
@@ -642,8 +642,8 @@ void USlateInspectorToolset::SimulateHeldMouseMove(const FVector2D& ScreenPositi
 	FPointerEvent MouseMoveEvent(
 		FSlateApplication::Get().GetUserIndexForMouse(),
 		FSlateApplication::CursorPointerIndex,
-		ScreenPosition,
-		LastScreenPosition,
+		FVector2f(ScreenPosition),
+		FVector2f(LastScreenPosition),
 		PressedButtons,
 		EKeys::Invalid,
 		0.0f,
@@ -673,8 +673,8 @@ void USlateInspectorToolset::SimulateHeldMouseButtonDown(TSharedRef<SWindow> Win
 	FPointerEvent MouseDownEvent(
 		FSlateApplication::Get().GetUserIndexForMouse(),
 		FSlateApplication::CursorPointerIndex,
-		ScreenPosition,
-		ScreenPosition,
+		FVector2f(ScreenPosition),
+		FVector2f(ScreenPosition),
 		PressedButtons,
 		MouseButton,
 		0.0f,
@@ -694,8 +694,8 @@ void USlateInspectorToolset::SimulateHeldMouseButtonUp(const FVector2D& ScreenPo
 	FPointerEvent MouseUpEvent(
 		FSlateApplication::Get().GetUserIndexForMouse(),
 		FSlateApplication::CursorPointerIndex,
-		ScreenPosition,
-		ScreenPosition,
+		FVector2f(ScreenPosition),
+		FVector2f(ScreenPosition),
 		PressedButtons,
 		MouseButton,
 		0.0f,
@@ -760,8 +760,8 @@ bool USlateInspectorToolset::SimulateClick(const FString& Tool, const FString& T
 	FPointerEvent MoveEvent(
 		FSlateApplication::Get().GetUserIndexForMouse(),
 		FSlateApplication::CursorPointerIndex,
-		ScreenPoint,
-		ScreenPoint,
+		FVector2f(ScreenPoint),
+		FVector2f(ScreenPoint),
 		TSet<FKey>(),
 		EKeys::Invalid,
 		0.0f,
@@ -774,8 +774,8 @@ bool USlateInspectorToolset::SimulateClick(const FString& Tool, const FString& T
 	FPointerEvent MouseEvent(
 		FSlateApplication::Get().GetUserIndexForMouse(),
 		FSlateApplication::CursorPointerIndex,
-		ScreenPoint,
-		ScreenPoint,
+		FVector2f(ScreenPoint),
+		FVector2f(ScreenPoint),
 		PressedButtons,
 		MouseButton,
 		0.0f,
@@ -795,8 +795,8 @@ bool USlateInspectorToolset::SimulateClick(const FString& Tool, const FString& T
 	FPointerEvent MouseUpEvent(
 		FSlateApplication::Get().GetUserIndexForMouse(),
 		FSlateApplication::CursorPointerIndex,
-		ScreenPoint,
-		ScreenPoint,
+		FVector2f(ScreenPoint),
+		FVector2f(ScreenPoint),
 		TSet<FKey>(),
 		MouseButton,
 		0.0f,
@@ -1095,7 +1095,7 @@ bool USlateInspectorToolset::Hover(const FString& Ref, const FSlateInspectorTool
 	// Send a mouse move event so the widget receives OnMouseEnter and IsHovered() becomes true.
 	FModifierKeysState ModifierKeys;
 	FPointerEvent MouseMoveEvent(
-		FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, ScreenPoint, ScreenPoint,
+		FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, FVector2f(ScreenPoint), FVector2f(ScreenPoint),
 		TSet<FKey>(), FKey(), 0.0f, ModifierKeys);
 	FSlateApplication::Get().ProcessMouseMoveEvent(MouseMoveEvent);
 
@@ -1187,7 +1187,7 @@ bool USlateInspectorToolset::Scroll(const FString& Ref, const FSlateInspectorToo
 		return false;
 	}
 
-	const FVector2D GestureDelta(Params.GestureX, Params.GestureY);
+	const FVector2f GestureDelta(static_cast<float>(Params.GestureX), static_cast<float>(Params.GestureY));
 	if (Params.Ticks == 0 && GestureDelta.IsZero())
 	{
 		RecordRefusal(TEXT("scroll"), Ref, TEXT("Ticks and the gesture deltas are all 0, so there is nothing to scroll"));
@@ -1222,7 +1222,7 @@ bool USlateInspectorToolset::Scroll(const FString& Ref, const FSlateInspectorToo
 	// Send a move first so Slate updates the widget path under the pointer before routing the wheel.
 	const FPointerEvent MoveEvent(
 		FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex,
-		ScreenPoint, ScreenPoint, TSet<FKey>(), EKeys::Invalid, 0.0f, ModifierKeys);
+		FVector2f(ScreenPoint), FVector2f(ScreenPoint), TSet<FKey>(), EKeys::Invalid, 0.0f, ModifierKeys);
 	FSlateApplication::Get().ProcessMouseMoveEvent(MoveEvent);
 
 	// One wheel event per notch, since panels apply one step per event regardless of delta.
@@ -1236,7 +1236,7 @@ bool USlateInspectorToolset::Scroll(const FString& Ref, const FSlateInspectorToo
 		// EKeys::Invalid as the effecting button, matching hardware wheel events from FSlateApplication::OnMouseWheel.
 		const FPointerEvent WheelEvent(
 			FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex,
-			ScreenPoint, ScreenPoint, TSet<FKey>(), EKeys::Invalid, Direction, ModifierKeys);
+			FVector2f(ScreenPoint), FVector2f(ScreenPoint), TSet<FKey>(), EKeys::Invalid, Direction, ModifierKeys);
 		FSlateApplication::Get().ProcessMouseWheelOrGestureEvent(WheelEvent, /*InGestureEvent*/ nullptr);
 	}
 
@@ -1245,11 +1245,11 @@ bool USlateInspectorToolset::Scroll(const FString& Ref, const FSlateInspectorToo
 		// Slate falls back from OnTouchGesture to OnMouseWheel only on a non-zero wheel delta, so a zero-delta carrier avoids scrolling twice.
 		const FPointerEvent GestureCarrier(
 			FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex,
-			ScreenPoint, ScreenPoint, TSet<FKey>(), EKeys::Invalid, 0.0f, ModifierKeys);
+			FVector2f(ScreenPoint), FVector2f(ScreenPoint), TSet<FKey>(), EKeys::Invalid, 0.0f, ModifierKeys);
 		FPointerEvent GestureEvent(
 			IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
-			ScreenPoint,
-			ScreenPoint,
+			FVector2f(ScreenPoint),
+			FVector2f(ScreenPoint),
 			TSet<FKey>(),
 			ModifierKeys,
 			EGestureEvent::Scroll,
@@ -1309,9 +1309,9 @@ bool USlateInspectorToolset::MouseMove(double X, double Y, const FSlateInspector
 	// An absolute move names no widget, so the one under the destination is the PIE redirect target; the lookup needs the cursor moved first.
 	const FVector2D ScreenPosition(X, Y);
 	FSlateApplication& SlateApplication = FSlateApplication::Get();
-	const FVector2D LastScreenPosition = SlateApplication.GetCursorPos();
+	const FVector2D LastScreenPosition(SlateApplication.GetCursorPos());
 	SlateApplication.SetCursorPos(ScreenPosition);
-	const FWidgetPath PathUnderPoint = SlateApplication.LocateWindowUnderMouse(ScreenPosition, SlateApplication.GetInteractiveTopLevelWindows());
+	const FWidgetPath PathUnderPoint = SlateApplication.LocateWindowUnderMouse(FVector2f(ScreenPosition), SlateApplication.GetInteractiveTopLevelWindows());
 	TSharedPtr<SWidget> WidgetUnderPoint;
 	if (PathUnderPoint.IsValid())
 	{
@@ -1343,7 +1343,7 @@ bool USlateInspectorToolset::MouseMoveTo(const FString& Ref, double OffsetX, dou
 	}
 
 	// Starting from the cursor Slate already reports makes GetCursorDelta() the real travel.
-	SimulateRedirectedMouseMove(Widget, ScreenPosition, FSlateApplication::Get().GetCursorPos(), Modifiers.ToModifierKeysState());
+	SimulateRedirectedMouseMove(Widget, ScreenPosition, FVector2D(FSlateApplication::Get().GetCursorPos()),Modifiers.ToModifierKeysState());
 	return true;
 }
 
@@ -1397,7 +1397,7 @@ bool USlateInspectorToolset::MouseDown(const FString& Ref, const FString& Button
 		UE::SlateInspectorToolset::Private::WidgetScreenPointAt(Widget.ToSharedRef(), FSlateInspectorToolsetNormalizedPoint());
 
 	// The move refreshes hover and the widget path the press is routed along, as Click does.
-	SimulateHeldMouseMove(ScreenCenter, FSlateApplication::Get().GetCursorPos(), FSlateApplication::Get().GetPressedMouseButtons(), ModifierKeys);
+	SimulateHeldMouseMove(ScreenCenter, FVector2D(FSlateApplication::Get().GetCursorPos()),FSlateApplication::Get().GetPressedMouseButtons(), ModifierKeys);
 	SimulateHeldMouseButtonDown(Window.ToSharedRef(), ScreenCenter, MouseButton, ModifierKeys);
 
 	return true;
@@ -1418,7 +1418,7 @@ bool USlateInspectorToolset::MouseUp(const FString& Button, const FSlateInspecto
 	}
 
 	// Slate routes the release to the captor, or hit-tests under the cursor when nothing holds capture, so no lookup or redirect is needed.
-	SimulateHeldMouseButtonUp(FSlateApplication::Get().GetCursorPos(), MouseButton, Modifiers.ToModifierKeysState());
+	SimulateHeldMouseButtonUp(FVector2D(FSlateApplication::Get().GetCursorPos()), MouseButton, Modifiers.ToModifierKeysState());
 	return true;
 }
 
@@ -1438,7 +1438,7 @@ int32 USlateInspectorToolset::ReleaseHeldInput()
 	{
 		if (!IsMouseButtonFree(MouseButton))
 		{
-			SimulateHeldMouseButtonUp(FSlateApplication::Get().GetCursorPos(), MouseButton, FModifierKeysState());
+			SimulateHeldMouseButtonUp(FVector2D(FSlateApplication::Get().GetCursorPos()), MouseButton, FModifierKeysState());
 			++ReleasedCount;
 		}
 		else
@@ -1498,8 +1498,8 @@ void USlateInspectorToolset::SimulateTouch(ETouchPhase Phase, const FResolvedTou
 	FPointerEvent TouchEvent(
 		Input.DeviceId,
 		TouchIndex,
-		ScreenPosition,
-		LastScreenPosition,
+		FVector2f(ScreenPosition),
+		FVector2f(LastScreenPosition),
 		Force,
 		/*bPressLeftMouseButton*/ true,
 		/*bInIsForceChanged*/ false,
@@ -1572,7 +1572,7 @@ bool USlateInspectorToolset::TouchStart(const FString& Ref, double X, double Y, 
 		// The lookup consults the window under the OS cursor first, so the cursor is moved to the point before it runs.
 		SlateApplication.SetCursorPos(ScreenPosition);
 		const FWidgetPath PathUnderPoint =
-			SlateApplication.LocateWindowUnderMouse(ScreenPosition, SlateApplication.GetInteractiveTopLevelWindows());
+			SlateApplication.LocateWindowUnderMouse(FVector2f(ScreenPosition), SlateApplication.GetInteractiveTopLevelWindows());
 		if (PathUnderPoint.IsValid())
 		{
 			Window = PathUnderPoint.GetWindow();
@@ -2200,7 +2200,7 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 		const FVector2D Destination = PathPoints.Last();
 		FSlateApplication& SlateApp = FSlateApplication::Get();
 		const FWidgetPath PathAtDestination = SlateApp.LocateWindowUnderMouse(
-			Destination, SlateApp.GetInteractiveTopLevelWindows(), /* bIgnoreEnabledStatus */ false, SlateApp.GetUserIndexForMouse());
+			FVector2f(Destination), SlateApp.GetInteractiveTopLevelWindows(), /* bIgnoreEnabledStatus */ false, SlateApp.GetUserIndexForMouse());
 		if (!PathAtDestination.IsValid())
 		{
 			RecordRefusal(TEXT("drag"), StartRef, FString::Printf(
@@ -2220,12 +2220,12 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 	// Move cursor to start, update hover tracking, then press.
 	DetachedCursor.SetCursorPos(StartPosition);
 	FPointerEvent StartMoveEvent(
-		FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, StartPosition, StartPosition,
+		FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, FVector2f(StartPosition), FVector2f(StartPosition),
 		TSet<FKey>(), EKeys::Invalid, 0.0f, ModifierKeys);
 	FSlateApplication::Get().ProcessMouseMoveEvent(StartMoveEvent);
 
 	FPointerEvent MouseDownEvent(
-		FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, StartPosition, StartPosition,
+		FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, FVector2f(StartPosition), FVector2f(StartPosition),
 		PressedButtons, MouseButton, 0.0f, ModifierKeys);
 	FSlateApplication::Get().ProcessMouseButtonDownEvent(StartWindow->GetNativeWindow(), MouseDownEvent);
 
@@ -2253,7 +2253,7 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 			// Set before the event so handlers reading FSlateApplication::GetCursorPos() see the same point.
 			DetachedCursor.SetCursorPos(StepPosition);
 			FPointerEvent MouseMoveEvent(
-				FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, StepPosition, PreviousPosition,
+				FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, FVector2f(StepPosition), FVector2f(PreviousPosition),
 				PressedButtons, EKeys::Invalid, 0.0f, ModifierKeys);
 			FSlateApplication::Get().ProcessMouseMoveEvent(MouseMoveEvent);
 
@@ -2266,7 +2266,7 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 	// Release where the path ended, which is the last waypoint when there is no drop point.
 	const FVector2D ReleasePosition = PathPoints.Last();
 	FPointerEvent MouseUpEvent(
-		FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, ReleasePosition, ReleasePosition,
+		FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, FVector2f(ReleasePosition), FVector2f(ReleasePosition),
 		TSet<FKey>(), MouseButton, 0.0f, ModifierKeys);
 	FSlateApplication::Get().ProcessMouseButtonUpEvent(MouseUpEvent);
 
@@ -2303,8 +2303,8 @@ FString USlateInspectorToolset::Windows(const FString& Action, int32 Index, int3
 			static const FName WindowRefPrefix("w");
 			FString WindowRef = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(Window, WindowRefPrefix).ToString();
 
-			const FVector2D Position = Window->GetPositionInScreen();
-			const FVector2D SizeInScreen = Window->GetSizeInScreen();
+			const FVector2f Position = Window->GetPositionInScreen();
+			const FVector2f SizeInScreen = Window->GetSizeInScreen();
 
 			Result += FString::Printf(
 				TEXT("{\"index\": %d, \"ref\": \"%s\", \"title\": \"%s\", \"active\": %s, \"regular\": %s, \"x\": %d, \"y\": %d, \"width\": %d, \"height\": %d}"),
@@ -2379,8 +2379,8 @@ FString USlateInspectorToolset::Windows(const FString& Action, int32 Index, int3
 			return FString::Printf(TEXT("Error: Window index %d out of range (0..%d)"), Index, VisibleWindows.Num() - 1);
 		}
 
-		FVector2D NewSize(static_cast<double>(Width), static_cast<double>(Height));
-		FVector2D NewPosition = FVector2D::ZeroVector;
+		FVector2f NewSize(static_cast<float>(Width), static_cast<float>(Height));
+		FVector2f NewPosition = FVector2f::ZeroVector;
 		if (bMaximize)
 		{
 			// Resize to the primary work area rather than calling SWindow::Maximize(), which needs a native
@@ -2391,7 +2391,7 @@ FString USlateInspectorToolset::Windows(const FString& Action, int32 Index, int3
 			NewSize.X = WorkArea.Right - WorkArea.Left;
 			NewSize.Y = WorkArea.Bottom - WorkArea.Top;
 			// The work area excludes taskbars, so its origin is not (0, 0) when one is on the top or left.
-			NewPosition = FVector2D(WorkArea.Left, WorkArea.Top);
+			NewPosition = FVector2f(WorkArea.Left, WorkArea.Top);
 		}
 
 		if (NewSize.X < 1.0 || NewSize.Y < 1.0)
@@ -2403,7 +2403,7 @@ FString USlateInspectorToolset::Windows(const FString& Action, int32 Index, int3
 		const TSharedRef<SWindow>& Window = VisibleWindows[Index];
 		Window->ReshapeWindow(bMaximize ? NewPosition : Window->GetPositionInScreen(), NewSize);
 
-		const FVector2D Applied = Window->GetSizeInScreen();
+		const FVector2f Applied = Window->GetSizeInScreen();
 		return FString::Printf(TEXT("{\"width\": %d, \"height\": %d}"),
 			FMath::RoundToInt32(Applied.X), FMath::RoundToInt32(Applied.Y));
 	}

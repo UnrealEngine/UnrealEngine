@@ -66,7 +66,7 @@ static TSharedRef<SWidget> MakeMenuEntryContent(
 	static const FSlateRoundedBoxBrush RewoundPillBrush(
 		FStyleColors::Warning,
 		FVector4(RewoundPillHeight * 0.5f, RewoundPillHeight * 0.5f, RewoundPillHeight * 0.5f, RewoundPillHeight * 0.5f),
-		FVector2D(RewoundPillWidth, RewoundPillHeight));
+		FVector2f(RewoundPillWidth, RewoundPillHeight));
 
 	const FMargin RewoundIconPadding(0.0f, (RewoundPillHeight - RewoundIconSize.Y) * 0.5f); // Takes the overhang back out.
 

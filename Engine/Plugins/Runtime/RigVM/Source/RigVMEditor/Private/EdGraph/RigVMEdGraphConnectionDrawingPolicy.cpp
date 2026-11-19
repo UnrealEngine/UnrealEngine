@@ -129,10 +129,10 @@ void FRigVMEdGraphConnectionDrawingPolicy::DrawPinGeometries(TMap<TSharedRef<SWi
 						const float StartFudgeX = 4.0f;
 						const float EndFudgeX = 4.0f;
 
-						const FVector2D StartPoint = FGeometryHelper::VerticalMiddleRightOf(LinkStartWidgetGeometry->Geometry) - FVector2D(StartFudgeX, 0.0f);
-						const FVector2D EndPoint = FGeometryHelper::VerticalMiddleLeftOf(LinkEndWidgetGeometry->Geometry) - FVector2D(EndFudgeX, 0);
+						const FVector2f StartPoint = FGeometryHelper::VerticalMiddleRightOf(LinkStartWidgetGeometry->Geometry) - FVector2f(StartFudgeX, 0.0f);
+						const FVector2f EndPoint = FGeometryHelper::VerticalMiddleLeftOf(LinkEndWidgetGeometry->Geometry) - FVector2f(EndFudgeX, 0);
 
-						static TArray<FVector2D> LinePoints;
+						static TArray<FVector2f> LinePoints;
 						LinePoints.SetNum(2);
 						LinePoints[0] = StartPoint;
 						LinePoints[1] = EndPoint;

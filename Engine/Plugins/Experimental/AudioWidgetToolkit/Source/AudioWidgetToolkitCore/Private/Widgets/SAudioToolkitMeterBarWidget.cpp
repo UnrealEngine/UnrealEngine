@@ -15,8 +15,8 @@ namespace UE::Audio::WidgetToolkit
 		// A line across the bar, in the bar's local space.
 		struct FLevelLineBox
 		{
-			FVector2D TopLeft = FVector2D::ZeroVector;
-			FVector2D Size = FVector2D::ZeroVector;
+			FVector2f TopLeft = FVector2f::ZeroVector;
+			FVector2f Size = FVector2f::ZeroVector;
 		};
 
 		// How far a rounded end narrows the bar on each side, InDistanceFromEnd along the travel from that end.
@@ -33,7 +33,7 @@ namespace UE::Audio::WidgetToolkit
 		}
 
 		// The box of a line across the bar at InNormalizedPosition; unset when there is nothing to draw.
-		TOptional<FLevelLineBox> ComputeLevelLineBox(const FVector2D& InLocalSize, EOrientation InOrientation, float InCornerRadius, float InNormalizedPosition, float InThickness)
+		TOptional<FLevelLineBox> ComputeLevelLineBox(const FVector2f& InLocalSize, EOrientation InOrientation, float InCornerRadius, float InNormalizedPosition, float InThickness)
 		{
 			if (InThickness <= 0.0f)
 			{
@@ -61,8 +61,8 @@ namespace UE::Audio::WidgetToolkit
 			}
 
 			return FLevelLineBox{
-				.TopLeft = bVertical ? FVector2D(CrossInset, TravelLength - LineStart - Thickness) : FVector2D(LineStart, CrossInset),
-				.Size    = bVertical ? FVector2D(LineCrossSize, Thickness) : FVector2D(Thickness, LineCrossSize) };
+				.TopLeft = bVertical ? FVector2f(CrossInset, TravelLength - LineStart - Thickness) : FVector2f(LineStart, CrossInset),
+				.Size    = bVertical ? FVector2f(LineCrossSize, Thickness) : FVector2f(Thickness, LineCrossSize) };
 		}
 	}
 
@@ -190,7 +190,7 @@ namespace UE::Audio::WidgetToolkit
 
 		int32 LayerId = SCompoundWidget::OnPaint(InArgs, InAllottedGeometry, InCullingRect, OutDrawElements, InLayerId, InWidgetStyle, bInParentEnabled);
 
-		const FVector2D LocalSize = InAllottedGeometry.GetLocalSize();
+		const FVector2f LocalSize = InAllottedGeometry.GetLocalSize();
 		const EOrientation BarOrientation = Orientation.Get();
 		const ESlateDrawEffect DrawEffect = ShouldBeEnabled(bInParentEnabled) ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 

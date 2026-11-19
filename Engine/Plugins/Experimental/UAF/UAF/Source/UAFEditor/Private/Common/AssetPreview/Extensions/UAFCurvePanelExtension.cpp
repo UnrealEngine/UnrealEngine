@@ -97,7 +97,7 @@ public:
 				const float PixelX = (SampleTime / InputMax) * Width;
 				const float NormalizedY = (Value - ValueMin) / ValueRange;
 				const float PixelY = Height * (1.f - NormalizedY);
-				CachedPoints.Add(FVector2D(PixelX, PixelY));
+				CachedPoints.Add(FVector2f(PixelX, PixelY));
 			}
 			CachedWidth = Width;
 			CachedHeight = Height;
@@ -124,7 +124,7 @@ private:
 	float ValueMax = 1.f;
 	FLinearColor CurveColor = FLinearColor::White;
 
-	mutable TArray<FVector2D> CachedPoints;
+	mutable TArray<FVector2f> CachedPoints;
 	mutable float CachedWidth = -1.f;
 	mutable float CachedHeight = -1.f;
 };
@@ -164,16 +164,16 @@ public:
 				DrawEffects, FLinearColor::White.CopyWithNewOpacity(0.65f));
 		};
 
-		DrawLabel(TopLeftLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2D(LabelOffsetPx, LabelOffsetPx))));
+		DrawLabel(TopLeftLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2f(LabelOffsetPx, LabelOffsetPx))));
 
-		FVector2D LabelSize = FontMeasureService->Measure(TopRightLabel, FontInfo);
-		DrawLabel(TopRightLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2D(Width - (LabelSize.X + LabelOffsetPx), LabelOffsetPx))));
+		FVector2f LabelSize = FontMeasureService->Measure(TopRightLabel, FontInfo);
+		DrawLabel(TopRightLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2f(Width - (LabelSize.X + LabelOffsetPx), LabelOffsetPx))));
 
 		LabelSize = FontMeasureService->Measure(BottomLeftLabel, FontInfo);
-		DrawLabel(BottomLeftLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2D(LabelOffsetPx, Height - (LabelSize.Y + LabelOffsetPx)))));
+		DrawLabel(BottomLeftLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2f(LabelOffsetPx, Height - (LabelSize.Y + LabelOffsetPx)))));
 
 		LabelSize = FontMeasureService->Measure(BottomRightLabel, FontInfo);
-		DrawLabel(BottomRightLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2D(Width - (LabelSize.X + LabelOffsetPx), Height - (LabelSize.Y + LabelOffsetPx)))));
+		DrawLabel(BottomRightLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2f(Width - (LabelSize.X + LabelOffsetPx), Height - (LabelSize.Y + LabelOffsetPx)))));
 
 		return LayerId + 1;
 	}

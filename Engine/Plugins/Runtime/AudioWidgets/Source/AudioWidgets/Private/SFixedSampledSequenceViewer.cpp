@@ -61,13 +61,13 @@ int32 SFixedSampledSequenceViewer::OnPaint(const FPaintArgs& Args, const FGeomet
 		
 		if (SequenceDrawMode == ESequenceDrawMode::BinnedPeaks)
 		{
-			TArray<FVector2D> BinDrawPoints;
+			TArray<FVector2f> BinDrawPoints;
 			BinDrawPoints.SetNumUninitialized(2);
 
 			for (int32 i = 0; i < CachedBinsDrawCoordinates.Num(); ++i)
 			{
-				BinDrawPoints[0] = CachedBinsDrawCoordinates[i].A;
-				BinDrawPoints[1] = CachedBinsDrawCoordinates[i].B;
+				BinDrawPoints[0] = FVector2f(CachedBinsDrawCoordinates[i].A);
+				BinDrawPoints[1] = FVector2f(CachedBinsDrawCoordinates[i].B);
 
 				FSlateDrawElement::MakeLines(
 					OutDrawElements,
@@ -84,8 +84,8 @@ int32 SFixedSampledSequenceViewer::OnPaint(const FPaintArgs& Args, const FGeomet
 
 				if (NextBinCoordinates < CachedBinsDrawCoordinates.Num())
 				{
-					BinDrawPoints[0] = CachedBinsDrawCoordinates[i].B;
-					BinDrawPoints[1] = CachedBinsDrawCoordinates[NextBinCoordinates].A;
+					BinDrawPoints[0] = FVector2f(CachedBinsDrawCoordinates[i].B);
+					BinDrawPoints[1] = FVector2f(CachedBinsDrawCoordinates[NextBinCoordinates].A);
 
 					FSlateDrawElement::MakeLines(
 						OutDrawElements,
@@ -104,17 +104,17 @@ int32 SFixedSampledSequenceViewer::OnPaint(const FPaintArgs& Args, const FGeomet
 		}
 		else if (SequenceDrawMode == ESequenceDrawMode::SequenceLine)
 		{
-			TArray<FVector2D> SamplesDrawCoordinates;
+			TArray<FVector2f> SamplesDrawCoordinates;
 			const uint16 NChannels = NumChannels;
 
 			for (uint16 Channel = 0; Channel < NChannels; ++Channel)
 			{
 				for (int32 SampleIndex = Channel; SampleIndex < CachedSampleDrawCoordinates.Num(); SampleIndex += NChannels)
 				{
-					SamplesDrawCoordinates.Add(CachedSampleDrawCoordinates[SampleIndex]);
-					
-					const FVector2D SampleBoxSize = FVector2D(SampleMarkersSize, SampleMarkersSize);
-					const FVector2D SampleBoxTransform = FVector2D(CachedSampleDrawCoordinates[SampleIndex] - (SampleBoxSize / 2.f));
+					SamplesDrawCoordinates.Add(FVector2f(CachedSampleDrawCoordinates[SampleIndex]));
+
+					const FVector2f SampleBoxSize = FVector2f(SampleMarkersSize, SampleMarkersSize);
+					const FVector2f SampleBoxTransform = FVector2f(CachedSampleDrawCoordinates[SampleIndex]) - (SampleBoxSize / 2.f);
 
 					const FPaintGeometry SampleBoxGeometry = AllottedGeometry.ToPaintGeometry(
 						SampleBoxSize,
@@ -201,7 +201,7 @@ void SFixedSampledSequenceViewer::Tick(const FGeometry& AllottedGeometry, const 
 
 void SFixedSampledSequenceViewer::DrawGridLines(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32& LayerId) const
 {
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	LinePoints.SetNumUninitialized(2);
 
 	const double MinorGridXStep = GridMetrics.MajorGridXStep / GridMetrics.NumMinorGridDivisions;
@@ -210,8 +210,8 @@ void SFixedSampledSequenceViewer::DrawGridLines(const FGeometry& AllottedGeometr
 	{
 		const double MajorLineX = CurrentMajorLineX;
 
-		LinePoints[0] = FVector2D(MajorLineX, 0.f);
-		LinePoints[1] = FVector2D(MajorLineX, AllottedGeometry.Size.Y);
+		LinePoints[0] = FVector2f(MajorLineX, 0.f);
+		LinePoints[1] = FVector2f(MajorLineX, AllottedGeometry.Size.Y);
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
@@ -228,8 +228,8 @@ void SFixedSampledSequenceViewer::DrawGridLines(const FGeometry& AllottedGeometr
 
 			if (MinorLineX < AllottedGeometry.Size.X)
 			{
-				LinePoints[0] = FVector2D(MinorLineX, 0.);
-				LinePoints[1] = FVector2D(MinorLineX, AllottedGeometry.Size.Y);
+				LinePoints[0] = FVector2f(MinorLineX, 0.);
+				LinePoints[1] = FVector2f(MinorLineX, AllottedGeometry.Size.Y);
 
 				FSlateDrawElement::MakeLines(
 					OutDrawElements,
@@ -249,8 +249,8 @@ void SFixedSampledSequenceViewer::DrawGridLines(const FGeometry& AllottedGeometr
 	{
 		const SampledSequenceDrawingUtils::FDimensionSlot ChannelBoundaries(Channel, NChannels, AllottedGeometry, DrawingParams);
 
-		LinePoints[0] = FVector2D(0.f, ChannelBoundaries.Center);
-		LinePoints[1] = FVector2D(AllottedGeometry.Size.X, ChannelBoundaries.Center);
+		LinePoints[0] = FVector2f(0.f, ChannelBoundaries.Center);
+		LinePoints[1] = FVector2f(AllottedGeometry.Size.X, ChannelBoundaries.Center);
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,

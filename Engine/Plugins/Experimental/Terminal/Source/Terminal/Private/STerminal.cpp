@@ -161,8 +161,8 @@ public:
 		// scrollback the whole viewport shifts down, so the cursor's on-screen row is
 		// (Cursor.Row + ScrollOffset) - matching the paint transform (Y = ViewportRow * CellHeight).
 		const int32 CursorScreenRow = Owner->Buffer.Cursor.Row + Owner->ScrollOffset;
-		const FVector2D CursorLocal(Owner->Buffer.Cursor.Column * Owner->CellWidth, CursorScreenRow * Owner->CellHeight);
-		OutPosition = CachedGeometry.LocalToAbsolute(CursorLocal);
+		const FVector2f CursorLocal(Owner->Buffer.Cursor.Column * Owner->CellWidth, CursorScreenRow * Owner->CellHeight);
+		OutPosition = FVector2D(CachedGeometry.LocalToAbsolute(CursorLocal));
 		OutSize = FVector2D(Owner->CellWidth, Owner->CellHeight) * CachedGeometry.Scale;
 		return false; // Not clipped.
 	}
@@ -170,7 +170,7 @@ public:
 	virtual void GetScreenBounds(FVector2D& OutPosition, FVector2D& OutSize) override
 	{
 		OutPosition = FVector2D(CachedGeometry.GetAbsolutePosition());
-		OutSize = CachedGeometry.GetDrawSize();
+		OutSize = FVector2D(CachedGeometry.GetDrawSize());
 	}
 
 	virtual TSharedPtr<FGenericWindow> GetWindow() override
@@ -540,7 +540,7 @@ int32 STerminal::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeomet
 	// When not yet initialized, always attempt UpdateViewportDimensions so that
 	// initialization is not skipped when the first paint arrives with zero geometry
 	// (which would match the zero-initialized LastAllocatedSize and be a no-op).
-	const FVector2D CurrentSize = AllottedGeometry.GetLocalSize();
+	const FVector2D CurrentSize(AllottedGeometry.GetLocalSize());
 	if (!bInitialized || !CurrentSize.Equals(LastAllocatedSize, 1.0f))
 	{
 		LastAllocatedSize = CurrentSize;
@@ -650,7 +650,7 @@ void STerminal::PaintBackground(const FGeometry& AllottedGeometry, FSlateWindowE
 				FSlateDrawElement::MakeBox(
 					OutDrawElements,
 					LayerId,
-					AllottedGeometry.ToPaintGeometry(FVector2D(RunWidth, CellHeight), FSlateLayoutTransform(FVector2D(X, Y))),
+					AllottedGeometry.ToPaintGeometry(FVector2f(RunWidth, CellHeight), FSlateLayoutTransform(FVector2f(X, Y))),
 					FAppStyle::GetBrush("WhiteBrush"),
 					ESlateDrawEffect::None,
 					FLinearColor(BackgroundColor));
@@ -727,7 +727,7 @@ void STerminal::PaintText(const FGeometry& AllottedGeometry, FSlateWindowElement
 				FSlateDrawElement::MakeText(
 					OutDrawElements,
 					LayerId,
-					AllottedGeometry.ToPaintGeometry(FVector2D(RunWidth, CellHeight), FSlateLayoutTransform(FVector2D(X, Y))),
+					AllottedGeometry.ToPaintGeometry(FVector2f(RunWidth, CellHeight), FSlateLayoutTransform(FVector2f(X, Y))),
 					BatchText,
 					FontInfo,
 					ESlateDrawEffect::None,
@@ -739,7 +739,7 @@ void STerminal::PaintText(const FGeometry& AllottedGeometry, FSlateWindowElement
 					FSlateDrawElement::MakeBox(
 						OutDrawElements,
 						LayerId,
-						AllottedGeometry.ToPaintGeometry(FVector2D(RunWidth, 1.0f), FSlateLayoutTransform(FVector2D(X, Y + CellHeight - 1.0f))),
+						AllottedGeometry.ToPaintGeometry(FVector2f(RunWidth, 1.0f), FSlateLayoutTransform(FVector2f(X, Y + CellHeight - 1.0f))),
 						FAppStyle::GetBrush("WhiteBrush"),
 						ESlateDrawEffect::None,
 						DrawColor);
@@ -751,7 +751,7 @@ void STerminal::PaintText(const FGeometry& AllottedGeometry, FSlateWindowElement
 					FSlateDrawElement::MakeBox(
 						OutDrawElements,
 						LayerId,
-						AllottedGeometry.ToPaintGeometry(FVector2D(RunWidth, 1.0f), FSlateLayoutTransform(FVector2D(X, Y + CellHeight * 0.5f))),
+						AllottedGeometry.ToPaintGeometry(FVector2f(RunWidth, 1.0f), FSlateLayoutTransform(FVector2f(X, Y + CellHeight * 0.5f))),
 						FAppStyle::GetBrush("WhiteBrush"),
 						ESlateDrawEffect::None,
 						DrawColor);
@@ -793,7 +793,7 @@ void STerminal::PaintText(const FGeometry& AllottedGeometry, FSlateWindowElement
 					OutDrawElements,
 					LayerId,
 					AllottedGeometry.ToPaintGeometry(
-						FVector2D(GlyphWidth, CellHeight), FSlateLayoutTransform(FVector2D(CharX, Y))),
+						FVector2f(GlyphWidth, CellHeight), FSlateLayoutTransform(FVector2f(CharX, Y))),
 					ShapedText,
 					ESlateDrawEffect::None,
 					DrawColor,
@@ -805,7 +805,7 @@ void STerminal::PaintText(const FGeometry& AllottedGeometry, FSlateWindowElement
 					FSlateDrawElement::MakeBox(
 						OutDrawElements,
 						LayerId,
-						AllottedGeometry.ToPaintGeometry(FVector2D(GlyphWidth, 1.0f), FSlateLayoutTransform(FVector2D(CharX, Y + CellHeight - 1.0f))),
+						AllottedGeometry.ToPaintGeometry(FVector2f(GlyphWidth, 1.0f), FSlateLayoutTransform(FVector2f(CharX, Y + CellHeight - 1.0f))),
 						FAppStyle::GetBrush("WhiteBrush"),
 						ESlateDrawEffect::None,
 						DrawColor);
@@ -817,7 +817,7 @@ void STerminal::PaintText(const FGeometry& AllottedGeometry, FSlateWindowElement
 					FSlateDrawElement::MakeBox(
 						OutDrawElements,
 						LayerId,
-						AllottedGeometry.ToPaintGeometry(FVector2D(GlyphWidth, 1.0f), FSlateLayoutTransform(FVector2D(CharX, Y + CellHeight * 0.5f))),
+						AllottedGeometry.ToPaintGeometry(FVector2f(GlyphWidth, 1.0f), FSlateLayoutTransform(FVector2f(CharX, Y + CellHeight * 0.5f))),
 						FAppStyle::GetBrush("WhiteBrush"),
 						ESlateDrawEffect::None,
 						DrawColor);
@@ -870,7 +870,7 @@ void STerminal::PaintForeground(const FGeometry& AllottedGeometry, FSlateWindowE
 				FSlateDrawElement::MakeBox(
 					OutDrawElements,
 					LayerId,
-					AllottedGeometry.ToPaintGeometry(FVector2D(RunWidth, CellHeight), FSlateLayoutTransform(FVector2D(X, Y))),
+					AllottedGeometry.ToPaintGeometry(FVector2f(RunWidth, CellHeight), FSlateLayoutTransform(FVector2f(X, Y))),
 					FAppStyle::GetBrush("WhiteBrush"),
 					ESlateDrawEffect::None,
 					SelectionColor);
@@ -889,7 +889,7 @@ void STerminal::PaintForeground(const FGeometry& AllottedGeometry, FSlateWindowE
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2D(CellWidth, CellHeight), FSlateLayoutTransform(FVector2D(CursorX, CursorY))),
+			AllottedGeometry.ToPaintGeometry(FVector2f(CellWidth, CellHeight), FSlateLayoutTransform(FVector2f(CursorX, CursorY))),
 			FAppStyle::GetBrush("WhiteBrush"),
 			ESlateDrawEffect::None,
 			FLinearColor(CursorDisplayColor));
@@ -922,8 +922,8 @@ void STerminal::PaintForeground(const FGeometry& AllottedGeometry, FSlateWindowE
 				const FLinearColor GlyphColor = FLinearColor::MakeFromHSV8(static_cast<uint8>((Col * 47 + ViewportRow * 131) % 256), 200, 255).CopyWithNewOpacity(0.25f);
 				const FLinearColor GlyphBorderColor = GlyphColor.CopyWithNewOpacity(0.7f);
 
-				const FVector2D GlyphPosition(Col * CellWidth, Y);
-				const FVector2D GlyphSize(CellWidth, CellHeight);
+				const FVector2f GlyphPosition(Col * CellWidth, Y);
+				const FVector2f GlyphSize(CellWidth, CellHeight);
 
 				// Fill.
 				FSlateDrawElement::MakeBox(
@@ -938,7 +938,7 @@ void STerminal::PaintForeground(const FGeometry& AllottedGeometry, FSlateWindowE
 				FSlateDrawElement::MakeBox(
 					OutDrawElements,
 					LayerId + 1,
-					AllottedGeometry.ToPaintGeometry(FVector2D(1.0f, CellHeight), FSlateLayoutTransform(GlyphPosition)),
+					AllottedGeometry.ToPaintGeometry(FVector2f(1.0f, CellHeight), FSlateLayoutTransform(GlyphPosition)),
 					FAppStyle::GetBrush("WhiteBrush"),
 					ESlateDrawEffect::None,
 					GlyphBorderColor);
@@ -1219,7 +1219,7 @@ FReply STerminal::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerE
 	{
 		if (Session.IsValid())
 		{
-			const FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			const FVector2f LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 			const int32 Col = FMath::Clamp(FMath::FloorToInt32(static_cast<float>(LocalPosition.X) / CellWidth), 0, Buffer.GetColumns() - 1);
 			const int32 Row = FMath::Clamp(FMath::FloorToInt32(static_cast<float>(LocalPosition.Y) / CellHeight), 0, ViewportRows - 1);
 			int32 Button = 0;
@@ -1233,7 +1233,7 @@ FReply STerminal::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerE
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		bLocalSelectionOwnsMouse = true;
-		const FIntPoint Cell = PixelToCell(MyGeometry, MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
+		const FIntPoint Cell = PixelToCell(MyGeometry, FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())));
 		const double CurrentTime = FPlatformTime::Seconds();
 		bRectangularSelection = MouseEvent.IsAltDown();
 
@@ -1320,7 +1320,7 @@ FReply STerminal::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEve
 	{
 		if (Session.IsValid())
 		{
-			const FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			const FVector2f LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 			const int32 Col = FMath::Clamp(FMath::FloorToInt32(static_cast<float>(LocalPosition.X) / CellWidth), 0, Buffer.GetColumns() - 1);
 			const int32 Row = FMath::Clamp(FMath::FloorToInt32(static_cast<float>(LocalPosition.Y) / CellHeight), 0, ViewportRows - 1);
 			int32 Button = 0;
@@ -1380,7 +1380,7 @@ FReply STerminal::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& 
 		{
 			if (Session.IsValid())
 			{
-				const FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+				const FVector2f LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 				const int32 Col = FMath::Clamp(FMath::FloorToInt32(static_cast<float>(LocalPosition.X) / CellWidth), 0, Buffer.GetColumns() - 1);
 				const int32 Row = FMath::Clamp(FMath::FloorToInt32(static_cast<float>(LocalPosition.Y) / CellHeight), 0, ViewportRows - 1);
 				const int32 MotionButton = 32 + HeldButton; // 32 = motion flag; button encoded in low bits
@@ -1392,7 +1392,7 @@ FReply STerminal::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& 
 
 	if (bSelecting)
 	{
-		const FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		const FVector2f LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		const float ViewportHeight = ViewportRows * CellHeight;
 		const int32 Col = FMath::Clamp(FMath::FloorToInt32(static_cast<float>(LocalPosition.X) / CellWidth), 0, Buffer.GetColumns() - 1);
 
@@ -1421,7 +1421,7 @@ FReply STerminal::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& 
 		{
 			// Mouse inside viewport: normal selection update.
 			SelectionAutoScrollDirection = 0;
-			SelectionActive = PixelToCell(MyGeometry, LocalPosition);
+			SelectionActive = PixelToCell(MyGeometry, FVector2D(LocalPosition));
 		}
 
 		Invalidate(EInvalidateWidgetReason::Paint);
@@ -1451,7 +1451,7 @@ FReply STerminal::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent&
 	{
 		if (Session.IsValid())
 		{
-			const FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			const FVector2f LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 			const int32 Col = FMath::Clamp(FMath::FloorToInt32(static_cast<float>(LocalPosition.X) / CellWidth), 0, Buffer.GetColumns() - 1);
 			const int32 Row = FMath::Clamp(FMath::FloorToInt32(static_cast<float>(LocalPosition.Y) / CellHeight), 0, ViewportRows - 1);
 			const int32 WheelButton = MouseEvent.GetWheelDelta() > 0 ? 64 : 65; // 64 = wheel up, 65 = wheel down
@@ -1746,7 +1746,7 @@ void STerminal::UpdateViewportDimensions(const FGeometry& AllottedGeometry)
 	// Re-measure cell size at the actual DPI scale so the grid matches rendered glyph advances.
 	MeasureCellSize(AllottedGeometry.Scale);
 
-	const FVector2D Size = AllottedGeometry.GetLocalSize();
+	const FVector2f Size = AllottedGeometry.GetLocalSize();
 	const int32 NewColumns = FMath::Max(1, FMath::FloorToInt32(static_cast<float>(Size.X) / CellWidth));
 	const int32 NewRows = FMath::Max(1, FMath::FloorToInt32(static_cast<float>(Size.Y) / CellHeight));
 

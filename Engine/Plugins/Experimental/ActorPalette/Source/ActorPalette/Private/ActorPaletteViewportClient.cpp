@@ -87,8 +87,8 @@ bool FActorPaletteViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs
 						Invalidate();
 						FSlateApplication::Get().CancelDragDrop();
 
-						const FVector2D CurrentCursorPosition = FSlateApplication::Get().GetCursorPos();
-						const FVector2D LastCursorPosition = FSlateApplication::Get().GetLastCursorPos();
+						const FVector2f CurrentCursorPosition = FSlateApplication::Get().GetCursorPos();
+						const FVector2f LastCursorPosition = FSlateApplication::Get().GetLastCursorPos();
 
 						TSharedPtr<FAssetDragDropOp> DragDropOperation = FAssetDragDropOp::New(FAssetData(Assets[0], true));
 

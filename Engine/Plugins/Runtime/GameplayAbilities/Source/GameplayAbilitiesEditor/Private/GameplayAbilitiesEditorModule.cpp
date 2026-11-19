@@ -140,8 +140,8 @@ public:
 		SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
 		// Gameplay Abilities Editor icons
-		static const FVector2D Icon16 = FVector2D(16.0, 16.0);
-		static const FVector2D Icon64 = FVector2D(64.0, 64.0);
+		static const FVector2f Icon16= FVector2f(16.0f, 16.0f);
+		static const FVector2f Icon64= FVector2f(64.0f, 64.0f);
 
 		Set("GameplayCueEditor_Small", new IMAGE_BRUSH_SVG("Icons/GameplayCueEditor_16", Icon16));
 		Set("GameplayCueEditor_Large", new IMAGE_BRUSH_SVG("Icons/GameplayCueEditor_64", Icon64));

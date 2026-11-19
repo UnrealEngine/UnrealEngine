@@ -44,7 +44,7 @@ int32 SPlayheadOverlay::DrawPlayhead(const FGeometry& AllottedGeometry, FSlateWi
 {
 	const float PlayHeadX = PlayheadPosition;
 
-	TArray<FVector2D> LinePoints{ FVector2D(PlayHeadX, 0.0f), FVector2D(PlayHeadX, AllottedGeometry.Size.Y) };
+	TArray<FVector2f> LinePoints{ FVector2f(PlayHeadX, 0.0f), FVector2f(PlayHeadX, AllottedGeometry.Size.Y) };
 	
 
 	FSlateDrawElement::MakeLines(

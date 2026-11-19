@@ -214,7 +214,7 @@ namespace UE::Audio::WidgetToolkit
 		{
 			// The timer has no geometry, so capture the pixel size here for UpdateProceduralTexture.
 			// Scaled by the geometry's accumulated scale so the texture matches physical pixels under DPI scaling.
-			const FVector2D PixelSize = InAllottedGeometry.GetLocalSize() * InAllottedGeometry.Scale;
+			const FVector2f PixelSize = InAllottedGeometry.GetLocalSize() * InAllottedGeometry.Scale;
 			CachedPixelSize = FIntPoint(FMath::Max(1, FMath::RoundToInt(PixelSize.X)), FMath::Max(1, FMath::RoundToInt(PixelSize.Y)));
 		}
 

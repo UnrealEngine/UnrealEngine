@@ -88,7 +88,7 @@ void UUIFrameworkImageBlock::LocalOnUMGWidgetCreated()
 	UImage* Image = CastChecked<UImage>(LocalGetUMGWidget());
 
 	FSlateBrush TmpBrush = Image->GetBrush();
-	TmpBrush.ImageSize = FVector2D(Data.DesiredSize);
+	TmpBrush.ImageSize = FVector2f(Data.DesiredSize);
 	TmpBrush.TintColor = Data.Tint;
 	TmpBrush.Tiling = Data.Tiling;
 

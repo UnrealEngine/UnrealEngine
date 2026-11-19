@@ -30,10 +30,10 @@ int32 SSynth2DSlider::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 	const float AllottedWidth = AllottedGeometry.GetLocalSize().X;
 	const float AllottedHeight = AllottedGeometry.GetLocalSize().Y;
 
-	FVector2D HandleTopLeftPoint;
+	FVector2f HandleTopLeftPoint;
 
-	const FVector2D HandleSize = Style->NormalThumbImage.ImageSize;
-	const FVector2D HalfHandleSize = 0.5f * HandleSize;
+	const FVector2f HandleSize = Style->NormalThumbImage.ImageSize;
+	const FVector2f HalfHandleSize = 0.5f * HandleSize;
 	const float IndentationX = IndentHandle.Get() ? HalfHandleSize.X : 0.0f;
 	const float IndentationY = IndentHandle.Get() ? HalfHandleSize.Y : 0.0f;
 
@@ -55,7 +55,7 @@ int32 SSynth2DSlider::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 	const FLinearColor FinalColorAndOpacity(InWidgetStyle.GetColorAndOpacityTint() * Style->BackgroundImage.GetTint(InWidgetStyle));
 	FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(), &Style->BackgroundImage, DrawEffects, FinalColorAndOpacity);
 
-	HandleTopLeftPoint = FVector2D(SliderHandleOffsetX - (HandleSize.X * SliderPercentX) + 0.5f * IndentationX,
+	HandleTopLeftPoint = FVector2f(SliderHandleOffsetX - (HandleSize.X * SliderPercentX) + 0.5f * IndentationX,
 		SliderHandleOffsetY - (HandleSize.Y * SliderPercentY) + 0.5f * IndentationY);
 
 	// draw slider thumb
@@ -210,7 +210,7 @@ FReply SSynth2DSlider::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoi
 	if ((MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) && !IsLocked())
 	{
 		OnMouseCaptureBegin.ExecuteIfBound();
-		FVector2D Value2D = PositionToValue(MyGeometry, MouseEvent.GetLastScreenSpacePosition());
+		FVector2D Value2D = PositionToValue(MyGeometry, FVector2D(MouseEvent.GetLastScreenSpacePosition()));
 		CommitValue(Value2D.X, Value2D.Y);
 
 		// Release capture for controller/keyboard when switching to mouse.
@@ -241,7 +241,7 @@ FReply SSynth2DSlider::OnMouseMove(const FGeometry& MyGeometry, const FPointerEv
 {
 	if (this->HasMouseCapture() && !IsLocked())
 	{
-		FVector2D Vector2D = PositionToValue(MyGeometry, MouseEvent.GetLastScreenSpacePosition());
+		FVector2D Vector2D = PositionToValue(MyGeometry, FVector2D(MouseEvent.GetLastScreenSpacePosition()));
 
 		CommitValue(Vector2D.X, Vector2D.Y);
 
@@ -272,7 +272,7 @@ void SSynth2DSlider::CommitValue(float NewValueX, float NewValueY)
 
 FVector2D SSynth2DSlider::PositionToValue(const FGeometry& MyGeometry, const FVector2D& AbsolutePosition)
 {
-	const FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(AbsolutePosition);
+	const FVector2f LocalPosition = MyGeometry.AbsoluteToLocal(FVector2f(AbsolutePosition));
 	const float IndentationX = Style->NormalThumbImage.ImageSize.X;
 	const float IndentationY = Style->NormalThumbImage.ImageSize.Y;
 

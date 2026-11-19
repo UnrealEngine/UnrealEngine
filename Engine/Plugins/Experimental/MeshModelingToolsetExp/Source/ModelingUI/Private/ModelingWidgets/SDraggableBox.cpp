@@ -26,8 +26,8 @@ void SDraggableBoxOverlay::Construct(const FArguments& InArgs)
 		});
 		OnDragCompleteFunction = SDraggableBox::FOnDragComplete::CreateLambda([this](const FVector2D& ScreenSpacePosition)
 		{
-			FVector2D BottomLeftScreenSpace(ScreenSpacePosition.X, ScreenSpacePosition.Y + DraggableBox->GetTickSpaceGeometry().GetAbsoluteSize().Y);
-			FVector2D BottomLeftLocal = ContainingBox->GetTickSpaceGeometry().AbsoluteToLocal(BottomLeftScreenSpace);
+			FVector2f BottomLeftScreenSpace(ScreenSpacePosition.X, ScreenSpacePosition.Y + DraggableBox->GetTickSpaceGeometry().GetAbsoluteSize().Y);
+			FVector2f BottomLeftLocal = ContainingBox->GetTickSpaceGeometry().AbsoluteToLocal(BottomLeftScreenSpace);
 
 			DraggableBoxPaddingHorizontal = BottomLeftLocal.X;
 			DraggableBoxPaddingVertical = ContainingBox->GetTickSpaceGeometry().GetLocalSize().Y - BottomLeftLocal.Y;
@@ -41,7 +41,7 @@ void SDraggableBoxOverlay::Construct(const FArguments& InArgs)
 		});
 		OnDragCompleteFunction = SDraggableBox::FOnDragComplete::CreateLambda([this](const FVector2D& ScreenSpacePosition)
 		{
-			FVector2D Position = ContainingBox->GetTickSpaceGeometry().AbsoluteToLocal(ScreenSpacePosition);
+			FVector2f Position = ContainingBox->GetTickSpaceGeometry().AbsoluteToLocal(FVector2f(ScreenSpacePosition));
 			DraggableBoxPaddingHorizontal = Position.X;
 			DraggableBoxPaddingVertical = Position.Y;
 		});
@@ -107,7 +107,7 @@ FReply SDraggableBox::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoin
 
 	// Need to remember where within the box we grabbed. We do this here instead of OnDragDetected because 
 	// our mouse can potentially travel some distance before OnDragDetected fires.
-	ScreenSpaceOffsetOfGrab = MouseEvent.GetScreenSpacePosition() - MyGeometry.GetAbsolutePosition();
+	ScreenSpaceOffsetOfGrab = FVector2D(MouseEvent.GetScreenSpacePosition() - MyGeometry.GetAbsolutePosition());
 
 	return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
 };
@@ -130,7 +130,7 @@ FReply SDraggableBox::OnDragDetected(const FGeometry& MyGeometry, const FPointer
 			// Note that it is important to give the inner widget here, since SDraggableBox itself is invisible now
 			InnerWidget.ToSharedRef(),
 			ScreenSpaceOffsetOfGrab,
-			GetDesiredSize(),
+			FVector2D(GetDesiredSize()),
 			OnUIDropped
 		);
 
@@ -142,7 +142,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FDraggableBoxUIDragOperation::OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent)
 {
-	FVector2D ScreenSpaceDropLocation = MouseEvent.GetScreenSpacePosition() - DecoratorOffsetFromCursor;
+	FVector2D ScreenSpaceDropLocation = FVector2D(MouseEvent.GetScreenSpacePosition()) - DecoratorOffsetFromCursor;
 
 	OnDragComplete.ExecuteIfBound(ScreenSpaceDropLocation);
 
@@ -156,7 +156,7 @@ void FDraggableBoxUIDragOperation::OnDrop(bool bDropWasHandled, const FPointerEv
 void FDraggableBoxUIDragOperation::OnDragged(const FDragDropEvent& DragDropEvent)
 {
 	// The tab is being dragged. Move the the decorator window to match the cursor position.
-	FVector2D TargetPosition = DragDropEvent.GetScreenSpacePosition() - DecoratorOffsetFromCursor;
+	FVector2f TargetPosition = DragDropEvent.GetScreenSpacePosition() - FVector2f(DecoratorOffsetFromCursor);
 	CursorDecoratorWindow->UpdateMorphTargetShape(FSlateRect(TargetPosition.X, TargetPosition.Y, TargetPosition.X + LastContentSize.X, TargetPosition.Y + LastContentSize.Y));
 	CursorDecoratorWindow->MoveWindowTo(TargetPosition);
 }

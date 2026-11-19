@@ -171,7 +171,7 @@ void SImContextMenuAnchor::SetCloseOnSelection(const bool bInCloseOnSelection)
 	}
 }
 
-void SImContextMenuAnchor::OpenMenu(const FVector2D& InScreenPosition, const FWidgetPath* InWidgetPath)
+void SImContextMenuAnchor::OpenMenu(const FVector2f& InScreenPosition, const FWidgetPath* InWidgetPath)
 {
 	if (IsMenuOpen())
 	{

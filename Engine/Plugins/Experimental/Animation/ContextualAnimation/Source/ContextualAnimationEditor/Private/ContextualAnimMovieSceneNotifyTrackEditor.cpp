@@ -475,18 +475,18 @@ void FContextualAnimNotifySection::PaintNotifyName(FSequencerSectionPainter& Pai
 	TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
 	// Setup the warning size. Static since it won't ever change
-	static FVector2D WarningSize = FontMeasureService->Measure(WarningString, FontAwesomeFont);
+	static FVector2f WarningSize = FontMeasureService->Measure(WarningString, FontAwesomeFont);
 	const  FMargin   WarningPadding = (bIsEventValid || InEventString.Len() == 0) ? FMargin(0.f) : FMargin(0.f, 0.f, 4.f, 0.f);
 	const  FMargin   BoxPadding = FMargin(4.0f, 2.0f);
 
-	const FVector2D  TextSize = FontMeasureService->Measure(InEventString, SmallLayoutFont);
-	const FVector2D  IconSize = bIsEventValid ? FVector2D::ZeroVector : WarningSize;
-	const FVector2D  PaddedIconSize = IconSize + WarningPadding.GetDesiredSize();
-	const FVector2D  BoxSize = FVector2D(TextSize.X + PaddedIconSize.X, FMath::Max(TextSize.Y, PaddedIconSize.Y)) + BoxPadding.GetDesiredSize();
+	const FVector2f  TextSize = FontMeasureService->Measure(InEventString, SmallLayoutFont);
+	const FVector2f  IconSize = bIsEventValid ? FVector2f::ZeroVector : WarningSize;
+	const FVector2f  PaddedIconSize = IconSize + WarningPadding.GetDesiredSize();
+	const FVector2f  BoxSize = FVector2f(TextSize.X + PaddedIconSize.X, FMath::Max(TextSize.Y, PaddedIconSize.Y)) + BoxPadding.GetDesiredSize();
 
-	FVector2D BoxOffset = FVector2D(PixelPos + BoxOffsetPx, Painter.SectionGeometry.Size.Y * .5f - BoxSize.Y * .5f);
-	FVector2D IconOffset = FVector2D(BoxPadding.Left, BoxSize.Y * .5f - IconSize.Y * .5f);
-	FVector2D TextOffset = FVector2D(IconOffset.X + PaddedIconSize.X, BoxSize.Y * .5f - TextSize.Y * .5f);
+	FVector2f BoxOffset = FVector2f(PixelPos + BoxOffsetPx, Painter.SectionGeometry.Size.Y * .5f - BoxSize.Y * .5f);
+	FVector2f IconOffset = FVector2f(BoxPadding.Left, BoxSize.Y * .5f - IconSize.Y * .5f);
+	FVector2f TextOffset = FVector2f(IconOffset.X + PaddedIconSize.X, BoxSize.Y * .5f - TextSize.Y * .5f);
 
 	// Draw the background box
 	FSlateDrawElement::MakeBox(

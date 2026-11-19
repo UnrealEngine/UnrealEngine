@@ -18,10 +18,10 @@ namespace HarmonixMetasoundEditor
 		const FLinearColor MidiStreamColor = FColor(117, 106, 182); // pastel purple
 		const FLinearColor MidiClockColor = FColor(172, 135, 197); // pastel light purple
 		const FLinearColor TransportColor = FColor(255, 229, 229); // pastel cream
-		const FVector2D Icon22x22(22.0f, 22.0f);
-		const FVector2D Icon18x10(18.0f, 10.0f);
-		const FVector2D Icon18x18(18.0f, 18.0f);
-		const FVector2D Icon20x20(20.0f, 20.0f);
+		const FVector2f Icon22x22(22.0f, 22.0f);
+		const FVector2f Icon18x10(18.0f, 10.0f);
+		const FVector2f Icon18x18(18.0f, 18.0f);
+		const FVector2f Icon20x20(20.0f, 20.0f);
 		TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("Harmonix"));
 		check(Plugin);
 		SetContentRoot(Plugin->GetContentDir() / TEXT("Editor/Slate"));

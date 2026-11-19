@@ -15,14 +15,14 @@ public:
 	
 	FModelingEditorUIStyle() : FSlateStyleSet("ModelingEditorUIStyle")
 	{
-		const FVector2D Icon16x16(16.0f, 16.0f);
-		const FVector2D Icon20x20(20.0f, 20.0f);
-		const FVector2D Icon40x40(40.0f, 40.0f);
-		const FVector2D Icon64x64(64.0f, 64.0f);
+		const FVector2f Icon16x16(16.0f, 16.0f);
+		const FVector2f Icon20x20(20.0f, 20.0f);
+		const FVector2f Icon40x40(40.0f, 40.0f);
+		const FVector2f Icon64x64(64.0f, 64.0f);
 
 		SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Experimental/MeshModelingToolsetExp/Content"));
 		
-		Set("MeshLayers.DragSolver", new IMAGE_BRUSH("Icons/DragSolver", FVector2D(6, 15)));
+		Set("MeshLayers.DragSolver", new IMAGE_BRUSH("Icons/DragSolver", FVector2f(6, 15)));
 
 		const FSlateColor LayerOutlineColor = FSlateColor(FLinearColor(0.1843f, 0.1843f, 0.1843f, 0.5f));
 		const FSlateColor LayerOutlineColorSelected = FSlateColor(FLinearColor(0.1843f, 0.1843f, 0.1843f, 1.0f));

@@ -60,7 +60,7 @@ bool UUAFBlendProfileFactory::ConfigureBlendProfileType()
 	TSharedPtr<SWindow> Window;
 	Window = SAssignNew(Window, SWindow)
 		.Title(LOCTEXT("Title", "Choose Blend Profile Type"))
-		.ClientSize(FVector2D(400, 400))
+		.ClientSize(FVector2f(400, 400))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		[

@@ -97,16 +97,16 @@ namespace UE::Audio::WidgetToolkit
 		float ComputeNormalizedValueFromCursor(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) const;
 
 		// The handle center's position along the travel axis for the current value.
-		float ComputeHandleCenter(const FVector2D& InLocalSize, bool bInVertical) const;
+		float ComputeHandleCenter(const FVector2f& InLocalSize, bool bInVertical) const;
 
 		// The handle's draw offset: centered on the value along the travel axis, clamped inside the widget.
-		FVector2D ComputeHandleOffset(const FVector2D& InLocalSize, bool bInVertical) const;
+		FVector2f ComputeHandleOffset(const FVector2f& InLocalSize, bool bInVertical) const;
 
 		// Handle size clamped to the widget area, so oversized settings never draw or hit-test outside it.
-		FVector2D ComputeClampedHandleSize(const FVector2D& InLocalSize) const;
+		FVector2f ComputeClampedHandleSize(const FVector2f& InLocalSize) const;
 
 		// A strip's rendered size: authored cross size, travel length scaled with the widget from the desired size.
-		FVector2D ComputeScaledStripSize(const FVector2D& InAuthoredSize, const FVector2D& InLocalSize) const;
+		FVector2f ComputeScaledStripSize(const FVector2f& InAuthoredSize, const FVector2f& InLocalSize) const;
 
 		// Travel-axis length at which the strips render at their authored sizes: the longest authored desired, backplate, or track length.
 		double ComputeTravelReferenceLength() const;

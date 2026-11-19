@@ -238,7 +238,7 @@ bool UHierarchyTable_TableTypeHandler_Skeleton::FactoryConfigureProperties(FInst
 
 	PickerWindow = SNew(SWindow)
 		.Title(INVTEXT("Pick Skeleton"))
-		.ClientSize(FVector2D(500, 600))
+		.ClientSize(FVector2f(500, 600))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		[

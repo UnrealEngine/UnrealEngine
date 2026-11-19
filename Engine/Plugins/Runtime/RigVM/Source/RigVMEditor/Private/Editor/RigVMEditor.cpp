@@ -887,11 +887,11 @@ FReply FRigVMEditorBase::OnSpawnGraphNodeByShortcut(FInputChord InChord, const F
 			{
 				if(InChord.Key == EKeys::B)
 				{
-					Controller->AddUnitNode(FRigVMFunction_ControlFlowBranch::StaticStruct(), FRigVMStruct::ExecuteName, FDeprecateSlateVector2D(InPosition), FString(), true, true);
+					Controller->AddUnitNode(FRigVMFunction_ControlFlowBranch::StaticStruct(), FRigVMStruct::ExecuteName, FVector2D(InPosition), FString(), true, true);
 				}
 				else if (InChord.Key == EKeys::F)
 				{
-					URigVMTemplateNode* NewNode = Controller->AddTemplateNode(FRigVMDispatch_ArrayIterator().GetTemplateNotation(), FDeprecateSlateVector2D(InPosition), FString(), true, true);
+					URigVMTemplateNode* NewNode = Controller->AddTemplateNode(FRigVMDispatch_ArrayIterator().GetTemplateNotation(), FVector2D(InPosition), FString(), true, true);
 				}
 			}
 		}
@@ -1031,7 +1031,7 @@ void FRigVMEditorBase::PasteNodes()
 
 	GetFocusedController()->OpenUndoBracket(TEXT("Pasted Nodes."));
 
-	FVector2D PasteLocation = FSlateApplication::Get().GetCursorPos();
+	FVector2D PasteLocation = FVector2D(FSlateApplication::Get().GetCursorPos());
 
 	TSharedPtr<SDockTab> ActiveTab = GetDocumentManager()->GetActiveTab();
 	if (ActiveTab.IsValid())
@@ -1039,7 +1039,7 @@ void FRigVMEditorBase::PasteNodes()
 		TSharedPtr<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(ActiveTab->GetContent());
 		if (GraphEditor.IsValid())
 		{
-			PasteLocation = GraphEditor->GetPasteLocation2f();
+			PasteLocation = FVector2D(GraphEditor->GetPasteLocation2f());
 
 		}
 	}
@@ -2876,11 +2876,11 @@ void FRigVMEditorBase::OnCreateComment()
 						{
 							FSlateRect Bounds;
 							FVector2D Size(400, 100);
-							FVector2D Location = GraphEditor->GetPasteLocation2f();
+							FVector2D Location = FVector2D(GraphEditor->GetPasteLocation2f());
 							if (GraphEditor->GetBoundsForSelectedNodes(Bounds, 50.f))
 							{
-								Location = Bounds.GetTopLeft();
-								Size = Bounds.GetSize();
+								Location = FVector2D(Bounds.GetTopLeft());
+								Size = FVector2D(Bounds.GetSize());
 							}
 							Controller->AddCommentNode(TEXT("Comment"), Location, Size, GetDefault<UGraphEditorSettings>()->DefaultCommentNodeTitleColor, FString(), true, true);
 						}
@@ -4064,7 +4064,7 @@ void FRigVMEditorBase::HandleVariableDroppedFromBlueprint(UObject* InSubject, FP
 		GraphEditorPanel,
 		FWidgetPath(),
 		MenuBuilder.MakeWidget(),
-		InScreenPosition,
+		FVector2f(InScreenPosition),
 		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
 	);
 }
@@ -4290,7 +4290,7 @@ void FRigVMEditorBase::OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> I
 					{
 						if (URigVMLibraryNode* LibraryNode = Library->FindFunction(*ExplorerOp->GetElement().Name))
 						{
-							Schema->RequestFunctionDropOnPanel(InGraph, LibraryNode->GetFunctionIdentifier(), FDeprecateSlateVector2D(InNodePosition), FDeprecateSlateVector2D(InScreenPosition));
+							Schema->RequestFunctionDropOnPanel(InGraph, LibraryNode->GetFunctionIdentifier(), FVector2D(InNodePosition), FVector2D(InScreenPosition));
 						}
 					}
 				}
@@ -4322,7 +4322,7 @@ void FRigVMEditorBase::OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> I
 
 									if (bMakeGetter || bMakeSetter)
 									{
-										Controller->AddVariableNode(LocalVariable.Name, LocalVariable.CPPType, LocalVariable.CPPTypeObject, bMakeGetter, LocalVariable.DefaultValue, FDeprecateSlateVector2D(InNodePosition), FString(), true, true);
+										Controller->AddVariableNode(LocalVariable.Name, LocalVariable.CPPType, LocalVariable.CPPTypeObject, bMakeGetter, LocalVariable.DefaultValue, FVector2D(InNodePosition), FString(), true, true);
 										return;
 									}
 
@@ -4338,7 +4338,7 @@ void FRigVMEditorBase::OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> I
 										FUIAction(
 										FExecuteAction::CreateLambda([Controller, LocalVariable, InNodePosition]()
 										{
-											Controller->AddVariableNode(LocalVariable.Name, LocalVariable.CPPType, LocalVariable.CPPTypeObject, true, LocalVariable.DefaultValue, FDeprecateSlateVector2D(InNodePosition), FString(), true, true);
+											Controller->AddVariableNode(LocalVariable.Name, LocalVariable.CPPType, LocalVariable.CPPTypeObject, true, LocalVariable.DefaultValue, FVector2D(InNodePosition), FString(), true, true);
 										}),
 										FCanExecuteAction()));
 
@@ -4349,7 +4349,7 @@ void FRigVMEditorBase::OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> I
 										FUIAction(
 										FExecuteAction::CreateLambda([Controller, LocalVariable, InNodePosition]()
 										{
-											Controller->AddVariableNode(LocalVariable.Name, LocalVariable.CPPType, LocalVariable.CPPTypeObject, false, LocalVariable.DefaultValue, FDeprecateSlateVector2D(InNodePosition), FString(), true, true);
+											Controller->AddVariableNode(LocalVariable.Name, LocalVariable.CPPType, LocalVariable.CPPTypeObject, false, LocalVariable.DefaultValue, FVector2D(InNodePosition), FString(), true, true);
 										}),
 										FCanExecuteAction()));
 
@@ -4796,10 +4796,10 @@ void FRigVMEditorBase::OnGraphEditorTick(const FGeometry& AllottedGeometry, cons
 {
 	// flashlight to lighten up nodes in proximity of the mouse
 	const FGeometry PaintGeometry = InGraphEditor->GetPaintSpaceGeometry();
-	FVector2D MousePosition = FSlateApplication::Get().GetCursorPos();
+	FVector2f MousePosition = FSlateApplication::Get().GetCursorPos();
 	if (TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(InGraphEditor))
 	{
-		MousePosition -= FVector2D(Window->GetPositionInScreen());
+		MousePosition -= FVector2f(Window->GetPositionInScreen());
 	}
 
 	const bool bUseFlashLight = GetDefault<URigVMEditorSettings>()->bUseFlashLight;

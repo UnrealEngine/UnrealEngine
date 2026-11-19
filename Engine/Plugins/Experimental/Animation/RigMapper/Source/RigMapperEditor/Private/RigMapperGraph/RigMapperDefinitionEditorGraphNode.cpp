@@ -91,7 +91,7 @@ TSharedPtr<SGraphNode> URigMapperDefinitionEditorGraphNode::NodeFactory::CreateN
 		// Cache the real measured size so the next layout pass uses it. Never request a layout here:
 		// widget creation is not always part of a RebuildGraph flow (nodes are also created lazily
 		// when scrolled into view), and user-arranged positions take precedence over re-layout.
-		ThisNode->SetDimensions(GraphNode->GetDesiredSize());
+		ThisNode->SetDimensions(FVector2D(GraphNode->GetDesiredSize()));
 
 		return GraphNode;
 	}

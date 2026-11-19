@@ -251,7 +251,7 @@ protected:
 		if (const TSharedPtr<ITableRow> WidgetEntry = this->WidgetGenerator.GetWidgetForItem(Item))
 		{
 			const TSharedRef<SWidget> Widget = WidgetEntry->AsWidget();
-			const FVector2D WidgetSize = Widget->GetCachedGeometry().GetAbsoluteSize();
+			const FVector2f WidgetSize = Widget->GetCachedGeometry().GetAbsoluteSize();
 			return this->Orientation == EOrientation::Orient_Vertical ?
 				static_cast<float>(WidgetSize.Y) :
 				static_cast<float>(WidgetSize.X);

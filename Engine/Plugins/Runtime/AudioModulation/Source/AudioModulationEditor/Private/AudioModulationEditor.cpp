@@ -67,8 +67,8 @@ TSharedPtr<FExtensibilityManager> FAudioModulationEditorModule::GetModulationPat
 
 void FAudioModulationEditorModule::SetIcon(const FString& ClassName)
 {
-	static const FVector2D Icon16 = FVector2D(16.0f, 16.0f);
-	static const FVector2D Icon64 = FVector2D(64.0f, 64.0f);
+	static const FVector2f Icon16 = FVector2f(16.0f, 16.0f);
+	static const FVector2f Icon64 = FVector2f(64.0f, 64.0f);
 
 	static const FString IconDir = FPaths::EnginePluginsDir() / FString(TEXT("Runtime/AudioModulation/Content"));
 

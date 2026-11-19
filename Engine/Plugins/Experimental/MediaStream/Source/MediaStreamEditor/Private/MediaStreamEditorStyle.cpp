@@ -21,11 +21,11 @@
 FMediaStreamEditorStyle::FMediaStreamEditorStyle()
 	: FSlateStyleSet("MediaStreamEditorStyle")
 {
-	const FVector2D Icon12x12(12.0f, 12.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon40x40(40.0f, 40.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
+	const FVector2f Icon12x12(12.0f, 12.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon40x40(40.0f, 40.0f);
+	const FVector2f Icon64x64(64.0f, 64.0f);
 
 	if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME))
 	{
@@ -68,17 +68,17 @@ FMediaStreamEditorStyle::FMediaStreamEditorStyle()
 	Set("MediaPlayerEditor.Scrubber", FSliderStyle()
 		.SetNormalBarImage(FSlateColorBrush(FColor::White))
 		.SetDisabledBarImage(FSlateColorBrush(FLinearColor::Gray))
-		.SetNormalThumbImage(IMAGE_BRUSH("scrubber", FVector2D(2.0f, 10.0f)))
-		.SetHoveredThumbImage(IMAGE_BRUSH("scrubber", FVector2D(2.0f, 10.0f)))
-		.SetDisabledThumbImage(IMAGE_BRUSH("scrubber", FVector2D(2.0f, 10.0f)))
+		.SetNormalThumbImage(IMAGE_BRUSH("scrubber", FVector2f(2.0f, 10.0f)))
+		.SetHoveredThumbImage(IMAGE_BRUSH("scrubber", FVector2f(2.0f, 10.0f)))
+		.SetDisabledThumbImage(IMAGE_BRUSH("scrubber", FVector2f(2.0f, 10.0f)))
 		.SetBarThickness(2.0f)
 	);
 
 	Set("MediaButtons", FButtonStyle(FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Animation.PlayControlsButton"))
 		.SetNormal(FSlateNoResource())
 		.SetDisabled(FSlateNoResource())
-		.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.2f, 0.2f, 0.2f, 0.5f), 3.f, FVector2D(20.f)))
-		.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.1f, 0.1f, 0.1f, 0.5f), 3.f, FVector2D(20.f)))
+		.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.2f, 0.2f, 0.2f, 0.5f), 3.f, FVector2f(20.f)))
+		.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.1f, 0.1f, 0.1f, 0.5f), 3.f, FVector2f(20.f)))
 		.SetNormalPadding(FMargin(2.f, 2.f, 2.f, 2.f))
 		.SetPressedPadding(FMargin(2.f, 2.f, 2.f, 2.f)));
 

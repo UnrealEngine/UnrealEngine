@@ -176,7 +176,7 @@ FReply FRigVMGraphExplorerDragDropOp::DroppedOnPin(const FVector2f& ScreenPositi
 		{
 			if (Variable.Name == *Element.Name)
 			{
-				if (EdSchema->RequestVariableDropOnPin(TargetGraph, Variable.ToExternalVariable(), TargetPin, FDeprecateSlateVector2D(GraphPosition), FDeprecateSlateVector2D(ScreenPosition)))
+				if (EdSchema->RequestVariableDropOnPin(TargetGraph, Variable.ToExternalVariable(), TargetPin, FVector2D(GraphPosition), FVector2D(ScreenPosition)))
 				{
 					return FReply::Handled();
 				}

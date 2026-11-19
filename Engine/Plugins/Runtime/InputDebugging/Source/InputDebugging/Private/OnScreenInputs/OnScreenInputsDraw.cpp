@@ -47,7 +47,7 @@ void FilledCircle(
 
 	FSlateDrawElement::MakeBox(
 		OutDrawElements, LayerId,
-		Geo.ToPaintGeometry(FVector2D(Size.X, Size.Y), FSlateLayoutTransform(FVector2D(TopLeft.X, TopLeft.Y))),
+		Geo.ToPaintGeometry(Size, FSlateLayoutTransform(TopLeft)),
 		&Brush, ESlateDrawEffect::None, Color);
 }
 
@@ -127,7 +127,7 @@ void FilledRect(
 {
 	FSlateDrawElement::MakeBox(
 		OutDrawElements, LayerId,
-		Geo.ToPaintGeometry(FVector2D(PixelSize.X, PixelSize.Y), FSlateLayoutTransform(FVector2D(PixelTopLeft.X, PixelTopLeft.Y))),
+		Geo.ToPaintGeometry(PixelSize, FSlateLayoutTransform(PixelTopLeft)),
 		&Scratch.WhiteBrush, ESlateDrawEffect::None, Color);
 }
 
@@ -139,7 +139,7 @@ void FilledRoundedRect(
 	FSlateBrush& Brush = Scratch.AddRoundedBrush(PixelCornerRadius);
 	FSlateDrawElement::MakeBox(
 		OutDrawElements, LayerId,
-		Geo.ToPaintGeometry(FVector2D(PixelSize.X, PixelSize.Y), FSlateLayoutTransform(FVector2D(PixelTopLeft.X, PixelTopLeft.Y))),
+		Geo.ToPaintGeometry(PixelSize, FSlateLayoutTransform(PixelTopLeft)),
 		&Brush, ESlateDrawEffect::None, Color);
 }
 
@@ -163,7 +163,7 @@ FVector2f MeasureText(const FString& Text, const FSlateFontInfo& Font)
 		return FVector2f(Text.Len() * Font.Size * 0.6f, Font.Size);
 	}
 	const TSharedRef<FSlateFontMeasure> FontMeasure = Renderer->GetFontMeasureService();
-	const FVector2D Size = FontMeasure->Measure(Text, Font);
+	const FVector2f Size = FontMeasure->Measure(Text, Font);
 	return FVector2f(static_cast<float>(Size.X), static_cast<float>(Size.Y));
 }
 
@@ -177,7 +177,7 @@ void CenteredText(
 
 	FSlateDrawElement::MakeText(
 		OutDrawElements, LayerId,
-		Geo.ToPaintGeometry(FVector2D(Size.X, Size.Y), FSlateLayoutTransform(FVector2D(TopLeft.X, TopLeft.Y))),
+		Geo.ToPaintGeometry(Size, FSlateLayoutTransform(TopLeft)),
 		Text, Font, ESlateDrawEffect::None, Color);
 }
 

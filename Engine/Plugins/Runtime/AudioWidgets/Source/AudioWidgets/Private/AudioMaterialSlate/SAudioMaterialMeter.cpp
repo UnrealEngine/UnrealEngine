@@ -79,9 +79,9 @@ int32 SAudioMaterialMeter::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 					FSlateRenderTransform SlateRenderTransform = TransformCast<FSlateRenderTransform>(Concatenate(Inverse(FVector2D(0, AllottedHeight)), FQuat2D(FMath::DegreesToRadians(90.0f))));
 					// create a child geometry matching this one, but with the render transform that will be passed to the drawed Meter.
 					MeterGeometry = AllottedGeometry.MakeChild(
-						FVector2D(AllottedWidth, AllottedHeight),
+						FVector2f(AllottedWidth, AllottedHeight),
 						FSlateLayoutTransform(),
-						SlateRenderTransform, FVector2D::ZeroVector);
+						SlateRenderTransform, FVector2f::ZeroVector);
 				}
 	
 				FVector2D MeterTopLeft = FVector2D(Style->MeterPadding.X + ScaleOffset + ChannelIndex * (Style->DesiredSize.X + Style->MeterPadding.X), Style->MeterPadding.Y);
@@ -90,7 +90,7 @@ int32 SAudioMaterialMeter::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 				FSlateDrawElement::MakeBox(
 					OutDrawElements,
 					LayerId,
-					MeterGeometry.ToPaintGeometry(MeterSize, FSlateLayoutTransform(MeterTopLeft)),	
+					MeterGeometry.ToPaintGeometry(FVector2f(MeterSize), FSlateLayoutTransform(FVector2f(MeterTopLeft))),	
 					&Brush,
 					DrawEffects,
 					FinalColorAndOpacity);
@@ -117,15 +117,15 @@ int32 SAudioMaterialMeter::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 			MinValueDb -= MinValueDb % DecibelsPerHash;
 
 			float ScaleHashHalfHeight = 0.5f * Style->ScaleHashHeight;
-			FVector2D HashSize = FVector2D(Style->ScaleHashWidth, Style->ScaleHashHeight);
+			FVector2f HashSize = FVector2f(Style->ScaleHashWidth, Style->ScaleHashHeight);
 
 			const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
 			// Measure the min value label size so we can right-justify if needed
-			FVector2D MinValueLabelSize = FontMeasureService->Measure(FString::FromInt(MinValueDb), Style->Font);
+			FVector2f MinValueLabelSize = FontMeasureService->Measure(FString::FromInt(MinValueDb), Style->Font);
 
 			// Get the size of the negative sign to use to offset the label text in horizontal mode
-			FVector2D NegativeSignSize = FVector2D::ZeroVector;
+			FVector2f NegativeSignSize = FVector2f::ZeroVector;
 			if (Orientation == Orient_Horizontal)
 			{
 				NegativeSignSize = FontMeasureService->Measure(TEXT("-"), Style->Font);
@@ -157,7 +157,7 @@ int32 SAudioMaterialMeter::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 				FSlateDrawElement::MakeBox(
 					OutDrawElements,
 					LayerId,
-					MeterGeometry.ToPaintGeometry(HashSize, FSlateLayoutTransform(HashTopLeft)),
+					MeterGeometry.ToPaintGeometry(HashSize, FSlateLayoutTransform(FVector2f(HashTopLeft))),
 					&HashBrush,
 					ESlateDrawEffect::None,
 					FinalColorAndOpacity);
@@ -166,7 +166,7 @@ int32 SAudioMaterialMeter::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 
 				bool bIsNegative = (CurrentHashValue < 0);
 
-				FVector2D LabelSize;
+				FVector2f LabelSize;
 
 				if (Orientation == Orient_Horizontal && bIsNegative)
 				{
@@ -206,13 +206,13 @@ int32 SAudioMaterialMeter::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 					// Undo the rotation for horizontal before we do the rendering of the scale value 
 					FSlateRenderTransform RotationTransform = FSlateRenderTransform(FQuat2D(FMath::DegreesToRadians(-90.0f)));
 
-					FSlateLayoutTransform ChildLayoutTransform(1.0f, TransformPoint(1.0f, LabelTopLeft));
+					FSlateLayoutTransform ChildLayoutTransform(1.0f, TransformPoint(1.0f, FVector2f(LabelTopLeft)));
 
 					TextGeometry = MeterGeometry.MakeChild(
 						LabelSize,
 						ChildLayoutTransform,
 						RotationTransform,
-						FVector2D(0.0f, 0.0f));
+						FVector2f(0.0f, 0.0f));
 				}
 				else//Vertical
 				{
@@ -230,13 +230,13 @@ int32 SAudioMaterialMeter::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 
 					FSlateRenderTransform RotationTransform = FSlateRenderTransform(FQuat2D(FMath::DegreesToRadians(0.0f)));
 
-					FSlateLayoutTransform ChildLayoutTransform(1.0f, TransformPoint(1.0f, LabelTopLeft));
+					FSlateLayoutTransform ChildLayoutTransform(1.0f, TransformPoint(1.0f, FVector2f(LabelTopLeft)));
 
 					TextGeometry = MeterGeometry.MakeChild(
 						LabelSize,
 						ChildLayoutTransform,
 						RotationTransform,
-						FVector2D(0.0f, 0.0f));
+						FVector2f(0.0f, 0.0f));
 				}
 
 				// Draw text label
@@ -331,7 +331,7 @@ TArray<FMeterChannelInfo> SAudioMaterialMeter::GetMeterChannelInfo() const
 float SAudioMaterialMeter::GetScaleWidth() const
 {
 	const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	FVector2D LabelSize = FontMeasureService->Measure(FString::FromInt(-60), Style->Font);
+	FVector2f LabelSize = FontMeasureService->Measure(FString::FromInt(-60), Style->Font);
 
 	float ScaleWidth = Style->ScaleHashWidth + Style->ScaleHashOffset;
 	if (Orientation == Orient_Horizontal)

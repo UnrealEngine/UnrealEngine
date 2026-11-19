@@ -12,8 +12,8 @@ FName FChaosCachingEditorStyle::StyleName("ChaosCachingEditorStyle");
 FChaosCachingEditorStyle::FChaosCachingEditorStyle()
 	: FSlateStyleSet(StyleName)
 {
-	const FVector2D IconSize(20.0f, 20.0f);
-	const FVector2D LabelIconSize(16.0f, 16.0f);
+	const FVector2f IconSize(20.0f, 20.0f);
+	const FVector2f LabelIconSize(16.0f, 16.0f);
 
 	SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Experimental/ChaosCaching/Content"));
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));

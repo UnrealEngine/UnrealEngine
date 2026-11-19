@@ -27,7 +27,7 @@ public:
 		SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
 		// Input Debugger icon for gamepad
-		static const FVector2D Icon40x40 = FVector2D(40.0f, 40.0f);
+		static const FVector2f Icon40x40 = FVector2f(40.0f, 40.0f);
 
 		Set("InputDebugger.Gamepad", new IMAGE_BRUSH_SVG("Starship/AssetIcons/PlayerController_16", Icon40x40));
 	}

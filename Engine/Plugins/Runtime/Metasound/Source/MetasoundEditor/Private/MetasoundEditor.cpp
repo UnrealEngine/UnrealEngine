@@ -556,7 +556,7 @@ namespace Metasound
 					if (UMetasoundEditorGraphNode* NewGraphNode = FGraphBuilder::AddInputNode(ParentMetaSound, TemplateNode->GetID()))
 					{
 						NewGraphNode->Modify();
-						NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(InGraphPosition));
+						NewGraphNode->UpdateFrontendNodeLocation(FVector2D(InGraphPosition));
 						NewGraphNode->SyncLocationFromFrontendNode();
 
 						TryConnectToHoveredPin(NewGraphNode);
@@ -584,7 +584,7 @@ namespace Metasound
 						if (UMetasoundEditorGraphOutputNode* NewGraphNode = FGraphBuilder::AddOutputNode(ParentMetaSound, Output->NodeID))
 						{
 							NewGraphNode->Modify();
-							NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(InGraphPosition));
+							NewGraphNode->UpdateFrontendNodeLocation(FVector2D(InGraphPosition));
 							NewGraphNode->SyncLocationFromFrontendNode();
 
 							TryConnectToHoveredPin(NewGraphNode);
@@ -678,7 +678,7 @@ namespace Metasound
 					{
 						if (UMetasoundEditorGraphVariableNode* NewGraphNode = FGraphBuilder::AddVariableNode(ParentMetaSound, NewVariableNode->GetID()))
 						{
-							NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(InGraphPosition));
+							NewGraphNode->UpdateFrontendNodeLocation(FVector2D(InGraphPosition));
 							NewGraphNode->SyncLocationFromFrontendNode();
 
 							TryConnectToHoveredPin(NewGraphNode);
@@ -4106,7 +4106,7 @@ namespace Metasound
 			else
 			{
 				check(MetasoundGraphEditor);
-				Location = MetasoundGraphEditor->GetPasteLocation2f();
+				Location = FVector2D(MetasoundGraphEditor->GetPasteLocation2f());
 			}
 
 			FDocumentPasteNotifications Notifications;
@@ -6208,7 +6208,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 				UEdGraphNode* OwningNode = TargetPin->GetOwningNode();
 				FVector2D Location = FVector2D(OwningNode->NodePosX, OwningNode->NodePosY);
-				SchemaUtils::PromoteToInput(&Graph, TargetPin, Location - DisplayStyle::NodeLayout::DefaultOffsetX, /*bSelectNewNode=*/ true);
+				SchemaUtils::PromoteToInput(&Graph, TargetPin, FVector2f(Location - DisplayStyle::NodeLayout::DefaultOffsetX),/*bSelectNewNode=*/ true);
 			}
 		}
 
@@ -6238,7 +6238,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 				UEdGraphNode* OwningNode = TargetPin->GetOwningNode();
 				FVector2D Location = FVector2D(OwningNode->NodePosX, OwningNode->NodePosY);
-				SchemaUtils::PromoteToOutput(&Graph, TargetPin, Location + DisplayStyle::NodeLayout::DefaultOffsetX * 2.f, /*bSelectNewNode=*/ true);
+				SchemaUtils::PromoteToOutput(&Graph, TargetPin, FVector2f(Location + DisplayStyle::NodeLayout::DefaultOffsetX * 2.f),/*bSelectNewNode=*/ true);
 			}
 		}
 
@@ -6269,11 +6269,11 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				FVector2D Location = FVector2D(OwningNode->NodePosX, OwningNode->NodePosY);
 				if (TargetPin->Direction == EGPD_Input)
 				{
-					SchemaUtils::PromoteToVariable(&Graph, TargetPin, Location - DisplayStyle::NodeLayout::DefaultOffsetX, /*bSelectNewNode=*/ true);
+					SchemaUtils::PromoteToVariable(&Graph, TargetPin, FVector2f(Location - DisplayStyle::NodeLayout::DefaultOffsetX),/*bSelectNewNode=*/ true);
 				}
 				else
 				{
-					SchemaUtils::PromoteToMutatorVariable(&Graph, TargetPin, Location + DisplayStyle::NodeLayout::DefaultOffsetX * 2.f, /*bSelectNewNode=*/ true);
+					SchemaUtils::PromoteToMutatorVariable(&Graph, TargetPin, FVector2f(Location + DisplayStyle::NodeLayout::DefaultOffsetX * 2.f),/*bSelectNewNode=*/ true);
 				}
 			}
 		}
@@ -6308,7 +6308,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 				UEdGraphNode* OwningNode = TargetPin->GetOwningNode();
 				FVector2D Location = FVector2D(OwningNode->NodePosX, OwningNode->NodePosY);
-				SchemaUtils::PromoteToDeferredVariable(&Graph, TargetPin, Location - DisplayStyle::NodeLayout::DefaultOffsetX, /*bSelectNewNode=*/ true);
+				SchemaUtils::PromoteToDeferredVariable(&Graph, TargetPin, FVector2f(Location - DisplayStyle::NodeLayout::DefaultOffsetX),/*bSelectNewNode=*/ true);
 			}
 		}
 

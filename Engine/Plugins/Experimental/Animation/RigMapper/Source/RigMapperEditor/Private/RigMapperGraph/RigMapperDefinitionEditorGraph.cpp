@@ -1620,7 +1620,7 @@ void URigMapperDefinitionEditorGraph::LayoutNodes(const TArray<TPair<UEdGraphNod
 				if (TSharedPtr<SGraphNode> NodeWidget = GraphPanel->GetNodeWidgetFromGuid(Node->NodeGuid))
 				{
 					NodeWidget->SlatePrepass();
-					RigMapperNode->SetDimensions(NodeWidget->GetDesiredSize());
+					RigMapperNode->SetDimensions(FVector2D(NodeWidget->GetDesiredSize()));
 				}
 			}
 		}

@@ -167,7 +167,7 @@ FScopedSlateDetachedCursor::FScopedSlateDetachedCursor()
 
 	// Save the pointer position before detaching; afterwards synthetic input moves Slate's tracked
 	// position and the platform cursor position is no longer readable.
-	SavedPosition = FSlateApplication::Get().GetCursorPos();
+	SavedPosition = FVector2D(FSlateApplication::Get().GetCursorPos());
 
 	FSlateApplication::Get().UsePlatformCursorForCursorUser(false);
 	bDetached = true;

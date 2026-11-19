@@ -242,7 +242,7 @@ namespace UE::UAF::Editor
 
 		TSharedRef<SWindow> TemplateWindow = SNew(SWindow)
 			.Title(LOCTEXT("AssetWizard", "UAF Asset Wizard"))
-			.ClientSize(FVector2D(1200, 800))
+			.ClientSize(FVector2f(1200, 800))
 			.SupportsMinimize(false)
 			.SupportsMaximize(false);
 

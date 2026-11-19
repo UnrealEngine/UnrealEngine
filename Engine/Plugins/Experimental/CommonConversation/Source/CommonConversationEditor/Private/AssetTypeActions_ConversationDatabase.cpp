@@ -57,7 +57,7 @@ void FAssetTypeActions_ConversationDatabase::PerformAssetDiff(UObject* OldAsset,
 
 	const TSharedPtr<SWindow> Window = SNew(SWindow)
 		.Title(WindowTitle)
-		.ClientSize(FVector2D(1000,800));
+		.ClientSize(FVector2f(1000,800));
 
 	Window->SetContent(SNew(SConversationDiff)
 		.OldBank(OldBank)

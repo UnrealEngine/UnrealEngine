@@ -199,7 +199,7 @@ void UCommonInputBaseControllerData::PostEditChangeProperty(struct FPropertyChan
 			{
 				for (FCommonInputKeyBrushConfiguration& BrushConfig : InputBrushDataMap)
 				{
-					FVector2D NewBrushSize = BrushConfig.KeyBrush.GetImageSize();
+					FVector2f NewBrushSize = BrushConfig.KeyBrush.GetImageSize();
 					if (NewBrushSize.X != 0 && NewBrushSize.Y != 0)
 					{
 						NewBrushSize.X = FMath::RoundToInt(SetButtonImageHeightTo * (NewBrushSize.X / NewBrushSize.Y));
@@ -211,7 +211,7 @@ void UCommonInputBaseControllerData::PostEditChangeProperty(struct FPropertyChan
 
 				for (FCommonInputKeySetBrushConfiguration& BrushConfig : InputBrushKeySets)
 				{
-					FVector2D NewBrushSize = BrushConfig.KeyBrush.GetImageSize();
+					FVector2f NewBrushSize = BrushConfig.KeyBrush.GetImageSize();
 					if (NewBrushSize.X != 0 && NewBrushSize.Y != 0)
 					{
 						NewBrushSize.X = FMath::RoundToInt(SetButtonImageHeightTo * (NewBrushSize.X / NewBrushSize.Y));

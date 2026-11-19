@@ -44,7 +44,7 @@ TSharedPtr<SGraphNode> FRigVMEdGraphPanelNodeFactory::CreateNode(UEdGraphNode* N
 			.GraphNodeObj(RigVMEdGraphNode);
 
 		GraphNode->SlatePrepass();
-		RigVMEdGraphNode->SetDimensions(GraphNode->GetDesiredSize());
+		RigVMEdGraphNode->SetDimensions(FVector2D(GraphNode->GetDesiredSize()));
 		return GraphNode;
 	}
 	

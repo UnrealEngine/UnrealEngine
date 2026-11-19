@@ -86,7 +86,7 @@ int32 SStateTreeDebuggerEventTimelineView::PaintEvents(const FGeometry& Allotted
 						FSlateDrawElement::MakeText(
 							OutDrawElements,
 							LayerId,
-							AllottedGeometry.ToPaintGeometry(EventSize, FSlateLayoutTransform(FVector2D(XStart + TextLeftOffset, Y))),
+							AllottedGeometry.ToPaintGeometry(EventSize, FSlateLayoutTransform(FVector2f(XStart + TextLeftOffset, Y))),
 							Description,
 							FontInfo,
 							ESlateDrawEffect::None,
@@ -107,7 +107,7 @@ int32 SStateTreeDebuggerEventTimelineView::PaintEvents(const FGeometry& Allotted
 			{
 				const FTimelineEventData::EventPoint& Point = TimelineEventData->Points[i];
 
-				FVector2D EventSize = EventBrush->GetImageSize();
+				FVector2f EventSize = EventBrush->GetImageSize();
 
 				float X = RangeToScreen.InputToLocalX(static_cast<float>(Point.Time));
 				X = X - static_cast<float>(EventSize.X) / 2.f;

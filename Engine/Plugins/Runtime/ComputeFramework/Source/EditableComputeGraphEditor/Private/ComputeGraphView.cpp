@@ -279,7 +279,7 @@ static void DrawNode(
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2D(NodeWidth, NodeHeight) + Expand * 2.f, FSlateLayoutTransform(TopLeft - Expand)),
+			AllottedGeometry.ToPaintGeometry(FVector2f(FVector2D(NodeWidth, NodeHeight) + Expand * 2.f), FSlateLayoutTransform(FVector2f(TopLeft - Expand))),
 			FAppStyle::GetBrush("WhiteBrush"),
 			ESlateDrawEffect::None,
 			Border);
@@ -289,7 +289,7 @@ static void DrawNode(
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		LayerId + 1,
-		AllottedGeometry.ToPaintGeometry(FVector2D(NodeWidth, NodeHeight), FSlateLayoutTransform(TopLeft)),
+		AllottedGeometry.ToPaintGeometry(FVector2f(NodeWidth, NodeHeight), FSlateLayoutTransform(FVector2f(TopLeft))),
 		FAppStyle::GetBrush("WhiteBrush"),
 		ESlateDrawEffect::None,
 		Fill);
@@ -300,7 +300,7 @@ static void DrawNode(
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			LayerId + 1,
-			AllottedGeometry.ToPaintGeometry(FVector2D(NodeWidth, NodeHeight), FSlateLayoutTransform(TopLeft)),
+			AllottedGeometry.ToPaintGeometry(FVector2f(NodeWidth, NodeHeight), FSlateLayoutTransform(FVector2f(TopLeft))),
 			FAppStyle::GetBrush("Border"),
 			ESlateDrawEffect::None,
 			Border);
@@ -311,8 +311,8 @@ static void DrawNode(
 		OutDrawElements,
 		LayerId + 2,
 		AllottedGeometry.ToPaintGeometry(
-			FVector2D(NodeWidth - 8.f, NodeHeight),
-			FSlateLayoutTransform(TopLeft + FVector2D(4.f, (NodeHeight - Font.Size) * 0.5f))),
+			FVector2f(NodeWidth - 8.f, NodeHeight),
+			FSlateLayoutTransform(FVector2f(TopLeft + FVector2D(4.f, (NodeHeight - Font.Size) * 0.5f)))),
 		Name.ToString(),
 		Font,
 		ESlateDrawEffect::None,
@@ -373,7 +373,7 @@ int32 SComputeGraphView::OnPaint(
 			OutDrawElements,
 			CurrentLayer,
 			AllottedGeometry.ToPaintGeometry(),
-			P0, P1, P2, P3,
+			FVector2f(P0), FVector2f(P1), FVector2f(P2), FVector2f(P3),
 			2.f,
 			ESlateDrawEffect::None,
 			Edge.bOrphaned ? ColEdgeOrphaned : ColEdge);
@@ -440,7 +440,7 @@ FReply SComputeGraphView::OnMouseButtonDown(FGeometry const& MyGeometry, FPointe
 		return FReply::Unhandled();
 	}
 
-	const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	const FVector2f LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 
 	for (FNodeLayout const& NodeLayout : NodeLayouts)
 	{

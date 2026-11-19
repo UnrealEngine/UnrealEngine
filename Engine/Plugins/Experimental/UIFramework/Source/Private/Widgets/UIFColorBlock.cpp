@@ -52,7 +52,7 @@ void UUIFrameworkColorBlock::LocalOnUMGWidgetCreated()
 	UImage* Image = CastChecked<UImage>(LocalGetUMGWidget());
 
 	FSlateBrush TmpBrush = Image->GetBrush();
-	TmpBrush.ImageSize = FVector2D(DesiredSize);
+	TmpBrush.ImageSize = FVector2f(DesiredSize);
 	TmpBrush.TintColor = Color;
 
 	Image->SetBrush(TmpBrush);

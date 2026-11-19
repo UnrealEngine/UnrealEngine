@@ -45,7 +45,7 @@ void SSynthTooltip::SetWindowContainerVisibility(bool bShowVisibility)
 		if (bShowVisibility && !bIsVisible)
 		{
 			bIsVisible = true;
-			WindowContainer->MoveWindowTo(WindowPosition);
+			WindowContainer->MoveWindowTo(FVector2f(WindowPosition));
 			WindowContainer->ShowWindow();
 		}
 		else if (!bShowVisibility && bIsVisible)
@@ -59,7 +59,7 @@ void SSynthTooltip::SetWindowContainerVisibility(bool bShowVisibility)
 void SSynthTooltip::SetOverlayWindowPosition(FVector2D Position)
 {
 	WindowPosition = Position;
-	WindowContainer->MoveWindowTo(WindowPosition);
+	WindowContainer->MoveWindowTo(FVector2f(WindowPosition));
 }
 
 void SSynthTooltip::SetOverlayText(const FText& InText)

@@ -258,8 +258,8 @@ private:
 		}
 
 		// Rewound pill starts behind the icon and runs to the cell edge, where the revision cell continues it
-		static const FSlateRoundedBoxBrush RewoundPillLeftBrush(FStyleColors::Warning, FVector4(9.5f, 0.f, 0.f, 9.5f), FVector2D(13.f, 19.f));
-		static const FSlateRoundedBoxBrush RewoundPillFillBrush(FStyleColors::Warning, FVector4(0.f, 0.f, 0.f, 0.f), FVector2D(1.f, 19.f));
+		static const FSlateRoundedBoxBrush RewoundPillLeftBrush(FStyleColors::Warning, FVector4(9.5f, 0.f, 0.f, 9.5f), FVector2f(13.f, 19.f));
+		static const FSlateRoundedBoxBrush RewoundPillFillBrush(FStyleColors::Warning, FVector4(0.f, 0.f, 0.f, 0.f), FVector2f(1.f, 19.f));
 		return SNew(SOverlay)
 			+ SOverlay::Slot()
 			.VAlign(VAlign_Center)
@@ -295,7 +295,7 @@ private:
 			return Number;
 		}
 
-		static const FSlateRoundedBoxBrush RewoundPillRightBrush(FStyleColors::Warning, FVector4(0.f, 9.5f, 9.5f, 0.f), FVector2D(1.f, 19.f));
+		static const FSlateRoundedBoxBrush RewoundPillRightBrush(FStyleColors::Warning, FVector4(0.f, 9.5f, 9.5f, 0.f), FVector2f(1.f, 19.f));
 		return SNew(SBox)
 			.HAlign(HAlign_Left)
 			.HeightOverride(19.f)
@@ -787,7 +787,7 @@ TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionHistory::MakeArchive
 			[
 				SNew(SImage)
 				.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.Archive"))
-				.DesiredSizeOverride(CoreStyleConstants::Icon16x16)
+				.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon16x16))
 				.ColorAndOpacity(FStyleColors::Black)
 			]
 			// Fills rather than sizing to content, so a narrow view shortens the message instead of pushing the link out

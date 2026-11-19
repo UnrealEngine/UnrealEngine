@@ -22,8 +22,8 @@ namespace UE::Audio::WidgetToolkit
 		// Bounding square of the arc's outer circle; anchors brush UVs and procedural content.
 		struct FArcBoundingSquare
 		{
-			FVector2D Origin = FVector2D::ZeroVector;
-			FVector2D Size   = FVector2D::ZeroVector;
+			FVector2f Origin = FVector2f::ZeroVector;
+			FVector2f Size   = FVector2f::ZeroVector;
 		};
 
 		// One tessellation row of the arc strip.
@@ -63,9 +63,9 @@ namespace UE::Audio::WidgetToolkit
 		};
 
 		// Direction of an arc angle (radians from 12 o'clock, clockwise positive) in slate local space (y down).
-		FVector2D ArcAngleToDirection(const float InAngleRadians)
+		FVector2f ArcAngleToDirection(const float InAngleRadians)
 		{
-			return FVector2D(FMath::Sin(InAngleRadians), -FMath::Cos(InAngleRadians));
+			return FVector2f(FMath::Sin(InAngleRadians), -FMath::Cos(InAngleRadians));
 		}
 
 		// Segments of the filled sweep at the given tessellation angle, at least one.
@@ -118,8 +118,8 @@ namespace UE::Audio::WidgetToolkit
 		FArcBoundingSquare ComputeArcBoundingSquare(const FAudioToolkitArcFillPaintParams& InParams)
 		{
 			return FArcBoundingSquare{
-				.Origin = InParams.Center - FVector2D(InParams.OuterRadius, InParams.OuterRadius),
-				.Size   = FVector2D(InParams.OuterRadius * 2.0f, InParams.OuterRadius * 2.0f) };
+				.Origin = FVector2f(InParams.Center) - FVector2f(InParams.OuterRadius, InParams.OuterRadius),
+				.Size   = FVector2f(InParams.OuterRadius * 2.0f, InParams.OuterRadius * 2.0f) };
 		}
 
 		// Rows of the arc strip, outer edge inward, feather rows fading the silhouette.
@@ -207,7 +207,7 @@ namespace UE::Audio::WidgetToolkit
 				const int32 ClampedBoundary = FMath::Clamp(Boundary, 0, InNumSegments);
 				const float SweepFromStart = InFilledSweep * ClampedBoundary / InNumSegments;
 				const float CapOffset = Boundary < 0 ? -FeatherAngle : (Boundary > InNumSegments ? FeatherAngle : 0.0f);
-				const FVector2D Direction = ArcAngleToDirection(InParams.ArcStartAngle + SweepFromStart + CapOffset);
+				const FVector2f Direction = ArcAngleToDirection(InParams.ArcStartAngle + SweepFromStart + CapOffset);
 
 				// Sweep gradient stops are anchored to the full sweep, so the sample fraction ignores the fill reveal.
 				const FLinearColor BoundaryColor = bSweepGradient ? FillPainterSettingsUtils::SampleGradientStops(InFill.GradientStops, SweepFromStart / InParams.ArcSweepAngle) : InFill.SolidFillColor;
@@ -219,9 +219,9 @@ namespace UE::Audio::WidgetToolkit
 					FLinearColor VertexLinearColor = InParams.WidgetStyleTint * (InFill.bBrushValid ? InFill.BrushTint : (bRadialGradient ? InRadialRowColors[RowIndex] : BoundaryColor));
 					VertexLinearColor.A *= bEndCap ? 0.0f : Row.Alpha;
 
-					const FVector2D Position = InParams.Center + Direction * Row.Radius;
+					const FVector2f Position = FVector2f(InParams.Center) + Direction * Row.Radius;
 
-					Vertices.Add(FSlateVertex::Make(RenderTransform, FVector2f(Position), AtlasUVStart + FVector2f((Position - UVSquare.Origin) * UVScale) * AtlasUVSize, VertexLinearColor.ToFColor(true /*bSRGB*/)));
+					Vertices.Add(FSlateVertex::Make(RenderTransform, Position, AtlasUVStart + ((Position - UVSquare.Origin) * UVScale) * AtlasUVSize, VertexLinearColor.ToFColor(true /*bSRGB*/)));
 				}
 			}
 
@@ -246,14 +246,15 @@ namespace UE::Audio::WidgetToolkit
 
 			for (int32 Segment = 0; Segment < NumSegments; ++Segment)
 			{
-				const FVector2D StartDirection = ArcAngleToDirection(InParams.ArcStartAngle + SegmentSweep * Segment);
-				const FVector2D EndDirection   = ArcAngleToDirection(InParams.ArcStartAngle + SegmentSweep * (Segment + 1));
+				const FVector2f StartDirection = ArcAngleToDirection(InParams.ArcStartAngle + SegmentSweep * Segment);
+				const FVector2f EndDirection   = ArcAngleToDirection(InParams.ArcStartAngle + SegmentSweep * (Segment + 1));
+				const FVector2f Center(InParams.Center);
 
 				OutDrawElements.PushClip(FSlateClippingZone(
-					TransformPoint(RenderTransform, InParams.Center + StartDirection * OuterClipRadius),
-					TransformPoint(RenderTransform, InParams.Center + EndDirection * OuterClipRadius),
-					TransformPoint(RenderTransform, InParams.Center + StartDirection * InParams.InnerRadius),
-					TransformPoint(RenderTransform, InParams.Center + EndDirection * InParams.InnerRadius)));
+					TransformPoint(RenderTransform, Center + StartDirection * OuterClipRadius),
+					TransformPoint(RenderTransform, Center + EndDirection * OuterClipRadius),
+					TransformPoint(RenderTransform, Center + StartDirection * InParams.InnerRadius),
+					TransformPoint(RenderTransform, Center + EndDirection * InParams.InnerRadius)));
 
 				FSlateDrawElement::MakeViewport(OutDrawElements, InLayerId, BoxGeometry, InParams.ProceduralViewport, InParams.DrawEffects, InParams.WidgetStyleTint);
 
@@ -279,7 +280,7 @@ namespace UE::Audio::WidgetToolkit
 			const FSlateBrush* const Brush = ResolvedFill.bBrushValid ? &InFill.Brush : GetWhiteBrush();
 
 			// The sized overload so a material brush's proxy resource matches the arc's bounding square.
-			const FVector2D BrushLocalSize = ComputeArcBoundingSquare(InParams).Size;
+			const FVector2f BrushLocalSize = ComputeArcBoundingSquare(InParams).Size;
 			const FSlateResourceHandle& RenderingResource = Brush->GetRenderingResource(BrushLocalSize, InArcAreaGeometry.Scale);
 
 			const TArray<FSlateVertex> Vertices = BuildArcStripVertices(InArcAreaGeometry, ResolvedFill, InParams, InFilledSweep, NumSegments, Rows, RadialRowColors, RenderingResource.GetResourceProxy());

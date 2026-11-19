@@ -56,12 +56,12 @@ namespace UE::Audio::WidgetToolkit
 				}
 
 				const FMargin Room = OverflowRoom.Get(FMargin(0.0f));
-				const FVector2D LocalSize = InAllottedGeometry.GetLocalSize();
-				const FVector2D ContentDesiredSize = Content->GetDesiredSize();
+				const FVector2f LocalSize = InAllottedGeometry.GetLocalSize();
+				const FVector2f ContentDesiredSize = Content->GetDesiredSize();
 				const FSpan Horizontal = CenterWithOverflow(static_cast<float>(ContentDesiredSize.X), static_cast<float>(LocalSize.X), Room.Left, Room.Right);
 				const FSpan Vertical = CenterWithOverflow(static_cast<float>(ContentDesiredSize.Y), static_cast<float>(LocalSize.Y), Room.Top, Room.Bottom);
 
-				OutArrangedChildren.AddWidget(InAllottedGeometry.MakeChild(Content, FVector2D(Horizontal.Size, Vertical.Size), FSlateLayoutTransform(FVector2D(Horizontal.Offset, Vertical.Offset))));
+				OutArrangedChildren.AddWidget(InAllottedGeometry.MakeChild(Content, FVector2f(Horizontal.Size, Vertical.Size), FSlateLayoutTransform(FVector2f(Horizontal.Offset, Vertical.Offset))));
 			}
 
 		private:
@@ -412,7 +412,7 @@ namespace UE::Audio::WidgetToolkit
 	{
 		// The ruler's cell is the only room beside the bar; the opposite cell is empty and zero-sized.
 		const bool bVertical = BuiltOrientation.Get(Orient_Vertical) == Orient_Vertical;
-		const FVector2D RulerSize = Ruler->GetDesiredSize();
+		const FVector2f RulerSize = Ruler->GetDesiredSize();
 		const float RulerCrossSize = static_cast<float>(bVertical ? RulerSize.X : RulerSize.Y);
 		const bool bRulerLeading = BuiltRulerSide == EAudioToolkitRulerSide::LeftOrTop;
 		const float LeadingRoom = bRulerLeading ? RulerCrossSize : 0.0f;

@@ -123,7 +123,7 @@ public:
 
 		TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(LOCTEXT("CreateGameplayAbilityBlueprintOptions", "Create Gameplay Ability Blueprint"))
-			.ClientSize(FVector2D(400, 700))
+			.ClientSize(FVector2f(400, 700))
 			.SupportsMinimize(false).SupportsMaximize(false)
 			[
 				AsShared()

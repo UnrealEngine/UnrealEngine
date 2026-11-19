@@ -87,7 +87,7 @@ void UCommonUISettings::LoadEditorData()
 		}
 
 		DefaultThrobberBrush.SetResourceObject(DefaultThrobberMaterialInstance);
-		DefaultThrobberBrush.ImageSize = FVector2D(64.f, 64.f);
+		DefaultThrobberBrush.ImageSize = FVector2f(64.f, 64.f);
 		DefaultThrobberBrush.ImageType = ESlateBrushImageType::FullColor;
 		DefaultThrobberBrush.DrawAs = DefaultThrobberMaterialInstance ? ESlateBrushDrawType::Image : ESlateBrushDrawType::NoDrawType;
 

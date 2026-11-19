@@ -315,7 +315,7 @@ FReply SBindableValueDropTarget::HandleDropped(const FGeometry&, const FDragDrop
 	// A struct variable with only a compatible leaf: pop the (recursive) sub-property chooser instead of binding directly.
 	if (bNeedsSubProperty)
 	{
-		ShowSubPropertyChooser(SubPropertyStruct, Source.Binding.SourceVariable, InEvent.GetScreenSpacePosition());
+		ShowSubPropertyChooser(SubPropertyStruct, Source.Binding.SourceVariable, FVector2D(InEvent.GetScreenSpacePosition()));
 		return FReply::Handled();
 	}
 
@@ -480,7 +480,7 @@ void SBindableValueDropTarget::ShowSubPropertyChooser(const UScriptStruct* InSub
 			PropertyViewer
 		];
 
-	FSlateApplication::Get().PushMenu(AsShared(), FWidgetPath(), Chooser, InScreenPosition, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+	FSlateApplication::Get().PushMenu(AsShared(), FWidgetPath(), Chooser, FVector2f(InScreenPosition), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 }
 
 }

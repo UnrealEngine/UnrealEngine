@@ -24,8 +24,8 @@ public:
 		SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
 		// Icon sizes
-		const FVector2D Icon16 = FVector2D(16.0, 16.0);
-		const FVector2D Icon64 = FVector2D(64.0, 64.0);
+		const FVector2f Icon16 = FVector2f(16.0f, 16.0f);
+		const FVector2f Icon64 = FVector2f(64.0f, 64.0f);
 		
 		Set("ClassIcon.RazerChromaAnimationAsset", new IMAGE_BRUSH_SVG("Icons/ChromaAnimation_16", Icon16));
 		Set("ClassThumbnail.RazerChromaAnimationAsset", new IMAGE_BRUSH_SVG("Icons/ChromaAnimation_64", Icon64));

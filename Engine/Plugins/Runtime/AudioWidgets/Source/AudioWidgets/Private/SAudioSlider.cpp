@@ -42,7 +42,7 @@ void SAudioSliderBase::Construct(const SAudioSliderBase::FArguments& InArgs)
 
 	// Create components
 	SliderBackgroundSize = Style->SliderBackgroundSize;
-	SliderBackgroundBrush = FSlateRoundedBoxBrush(SliderBarColor.Get().GetSpecifiedColor(), SliderBackgroundSize.X / 2.0f, SliderBackgroundColor.Get().GetSpecifiedColor(), SliderBackgroundSize.X / 3.0f, SliderBackgroundSize);
+	SliderBackgroundBrush = FSlateRoundedBoxBrush(SliderBarColor.Get().GetSpecifiedColor(), SliderBackgroundSize.X / 2.0f, SliderBackgroundColor.Get().GetSpecifiedColor(), SliderBackgroundSize.X / 3.0f, FVector2f(SliderBackgroundSize));
 
 	SAssignNew(SliderBackgroundImage, SImage)
 		.Image(&SliderBackgroundBrush);
@@ -122,7 +122,7 @@ void SAudioSliderBase::SetOrientation(EOrientation InOrientation)
 	LayoutWidgetSwitcher->SetActiveWidgetIndex(Orientation.Get());
 
 	// Set widget component orientations
-	const FVector2D TextBoxImageSize = Style->TextBoxStyle.BackgroundImage.ImageSize;
+	const FVector2f TextBoxImageSize = Style->TextBoxStyle.BackgroundImage.ImageSize;
 	if (Orientation.Get() == Orient_Horizontal)
 	{
 		const FVector2D DesiredWidgetSizeHorizontal = FVector2D(SliderBackgroundSize.Y + TextBoxImageSize.X + Style->LabelPadding, SliderBackgroundSize.X);
@@ -143,7 +143,7 @@ FVector2D SAudioSliderBase::ComputeDesiredSize(float) const
 	{
 		return DesiredSizeOverride.Get().GetValue();
 	}
-	const FVector2D TextBoxImageSize = Style->TextBoxStyle.BackgroundImage.ImageSize;
+	const FVector2f TextBoxImageSize = Style->TextBoxStyle.BackgroundImage.ImageSize;
 
 	const FVector2D DesiredWidgetSizeVertical = FVector2D(TextBoxImageSize.X, TextBoxImageSize.Y + Style->LabelPadding + SliderBackgroundSize.Y);
 	const FVector2D DesiredWidgetSizeHorizontal = FVector2D(SliderBackgroundSize.Y + TextBoxImageSize.X + Style->LabelPadding, SliderBackgroundSize.X);
@@ -180,14 +180,14 @@ const float SAudioSliderBase::GetSliderValue(const float OutputValue)
 void SAudioSliderBase::SetSliderBackgroundColor(FSlateColor InSliderBackgroundColor)
 {
 	SetAttribute(SliderBackgroundColor, TAttribute<FSlateColor>(InSliderBackgroundColor), EInvalidateWidgetReason::Paint);
-	SliderBackgroundBrush = FSlateRoundedBoxBrush(SliderBarColor.Get().GetSpecifiedColor(), SliderBackgroundSize.X / 2.0f, SliderBackgroundColor.Get().GetSpecifiedColor(), SliderBackgroundSize.X / 3.0f, SliderBackgroundSize);
+	SliderBackgroundBrush = FSlateRoundedBoxBrush(SliderBarColor.Get().GetSpecifiedColor(), SliderBackgroundSize.X / 2.0f, SliderBackgroundColor.Get().GetSpecifiedColor(), SliderBackgroundSize.X / 3.0f, FVector2f(SliderBackgroundSize));
 	SliderBackgroundImage->SetImage(&SliderBackgroundBrush);
 }
 
 void SAudioSliderBase::SetSliderBarColor(FSlateColor InSliderBarColor)
 {
 	SetAttribute(SliderBarColor, TAttribute<FSlateColor>(InSliderBarColor), EInvalidateWidgetReason::Paint);
-	SliderBackgroundBrush = FSlateRoundedBoxBrush(SliderBarColor.Get().GetSpecifiedColor(), SliderBackgroundSize.X / 2.0f, SliderBackgroundColor.Get().GetSpecifiedColor(), SliderBackgroundSize.X / 3.0f, SliderBackgroundSize);
+	SliderBackgroundBrush = FSlateRoundedBoxBrush(SliderBarColor.Get().GetSpecifiedColor(), SliderBackgroundSize.X / 2.0f, SliderBackgroundColor.Get().GetSpecifiedColor(), SliderBackgroundSize.X / 3.0f, FVector2f(SliderBackgroundSize));
 	SliderBackgroundImage->SetImage(&SliderBackgroundBrush);
 }
 

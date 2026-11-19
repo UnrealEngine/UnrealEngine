@@ -112,7 +112,7 @@ namespace UE::SceneCaptureToolset::Recording
 				.FocusWhenFirstShown(false)
 				.ActivationPolicy(EWindowActivationPolicy::Never)
 				.AutoCenter(EAutoCenter::None)
-				.ScreenPosition(GetInitialWindowPosition())
+				.ScreenPosition(FVector2f(GetInitialWindowPosition()))
 				[
 					MakeControls()
 				];

@@ -143,7 +143,7 @@ namespace UE::Audio::WidgetToolkit
 
 	int32 SAudioToolkitVectorViewerWidget::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const
 	{
-		const FVector2D LocalSize = InAllottedGeometry.GetLocalSize();
+		const FVector2D LocalSize(InAllottedGeometry.GetLocalSize());
 
 		// Trace
 		const int32 NumChannels = static_cast<int32>(View.NumDimensions);

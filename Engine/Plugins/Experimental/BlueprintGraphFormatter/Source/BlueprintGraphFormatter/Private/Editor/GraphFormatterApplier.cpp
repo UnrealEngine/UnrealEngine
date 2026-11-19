@@ -420,7 +420,7 @@ int32 FGraphFormatterApplier::Apply(const FActiveGraphContext& Context, const FG
 		Context.Graph->Modify();
 		TargetRef.Node->Modify();
 		const FVector2f Snapped(FMath::RoundToFloat(Merge.Pos.X), FMath::RoundToFloat(Merge.Pos.Y));
-		UK2Node_Knot* Knot = FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_Knot>(Context.Graph, FDeprecateSlateVector2D(Snapped), EK2NewNodeFlags::None);
+		UK2Node_Knot* Knot = FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_Knot>(Context.Graph, FVector2D(Snapped), EK2NewNodeFlags::None);
 		LinkSchema->SetNodePosition(Knot, Snapped);
 		// Each wire moves onto the knot in turn with BreakLinkTo and MakeLinkTo, the calls the editor's own
 		// reroute-on-wire command uses, so neither end node is told and none rebuilds its pins.
@@ -523,7 +523,7 @@ int32 FGraphFormatterApplier::Apply(const FActiveGraphContext& Context, const FG
 		for (const FNewRerouteKnot& Planned : Reroute.Knots)
 		{
 			const FVector2f Snapped(FMath::RoundToFloat(Planned.Pos.X), FMath::RoundToFloat(Planned.Pos.Y));
-			UK2Node_Knot* Knot = FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_Knot>(Context.Graph, FDeprecateSlateVector2D(Snapped), EK2NewNodeFlags::None);
+			UK2Node_Knot* Knot = FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_Knot>(Context.Graph, FVector2D(Snapped), EK2NewNodeFlags::None);
 			// SpawnNode snaps the node to the editor grid. A reroute has to stay exactly where the plan put it, or the
 			// next press sees it off its spot and rebuilds it.
 			LinkSchema->SetNodePosition(Knot, Snapped);

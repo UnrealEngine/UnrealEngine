@@ -35,7 +35,7 @@ FPlayerInputDebuggerUIStyle::FPlayerInputDebuggerUIStyle()
 	checkf(Plugin.IsValid(), TEXT("PlayerInputDebuggerUI module loaded without its owning plugin"));
 	SetContentRoot(Plugin->GetBaseDir() / TEXT("Resources"));
 
-	const FVector2D Icon16(16.f, 16.f);
+	const FVector2f Icon16(16.f, 16.f);
 	Set("PlayerInputDebugger.Device.KeyboardMouse", new IMAGE_BRUSH_SVG("Icons/DeviceKeyboardMouse", Icon16));
 	Set("PlayerInputDebugger.Device.Gamepad", new IMAGE_BRUSH_SVG("Icons/DeviceGamepad", Icon16));
 	Set("PlayerInputDebugger.Device.Touch", new IMAGE_BRUSH_SVG("Icons/DeviceTouch", Icon16));
@@ -45,7 +45,7 @@ FPlayerInputDebuggerUIStyle::FPlayerInputDebuggerUIStyle()
 	// Replay transport icons: copies of the editor's play/stop/record SVGs
 	// (Starship/Common, Sequencer PlaybackControls) under our own names, so
 	// core/editor style churn never restyles this tool.
-	const FVector2D Icon20(20.f, 20.f);
+	const FVector2f Icon20(20.f, 20.f);
 	Set("PlayerInputDebugger.Replay.Play", new IMAGE_BRUSH_SVG("Icons/ReplayPlay", Icon20, FStyleColors::AccentGreen));
 	Set("PlayerInputDebugger.Replay.Stop", new IMAGE_BRUSH_SVG("Icons/ReplayStop", Icon20, FStyleColors::AccentRed));
 	Set("PlayerInputDebugger.Replay.Record", new IMAGE_BRUSH_SVG("Icons/ReplayRecord", Icon20, FStyleColors::AccentRed));

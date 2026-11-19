@@ -14,6 +14,19 @@
 
 #define LOCTEXT_NAMESPACE "WaveTableEditor"
 
+namespace WaveTableCurveEditorViewStackedPrivate
+{
+	static TArray<FVector2f> ToFloatPoints(const TArray<FVector2D>& InPoints)
+	{
+		TArray<FVector2f> OutPoints;
+		OutPoints.Reserve(InPoints.Num());
+		for (const FVector2D& Point : InPoints)
+		{
+			OutPoints.Add(FVector2f(Point));
+		}
+		return OutPoints;
+	}
+}
 
 namespace WaveTable
 {
@@ -234,7 +247,7 @@ namespace WaveTable
 			const double ValueSpacePadding = StackedPadding * ValuePerPixel;
 
 			const FSlateFontInfo FontInfo = FAppStyle::GetFontStyle("CurveEd.LabelFont");
-			const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+			const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
 			const FCurveEditorScreenSpace ViewSpace = GetViewSpace();
 
 			// Draw the curve labels for each view
@@ -264,9 +277,9 @@ namespace WaveTable
 
 				static const float LabelOffsetX = 15.0f;
 				static const float LabelOffsetY = 35.0f;
-				FVector2D LabelPosition(LabelOffsetX, PixelTop - LabelOffsetY);
+				FVector2f LabelPosition(LabelOffsetX, static_cast<float>(PixelTop - LabelOffsetY));
 				FPaintGeometry LabelGeometry = AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(LabelPosition));
-				const FVector2D LabelSize = FontMeasure->Measure(Label, FontInfo);
+				const FVector2f LabelSize = FontMeasure->Measure(Label, FontInfo);
 
 				const uint32 LabelLayerId = BaseLayerId + CurveViewConstants::ELayerOffset::GridLabels;
 				FSlateDrawElement::MakeText(OutDrawElements, LabelLayerId + 1, LabelGeometry, Label, FontInfo, DrawEffects, Curve->GetColor());
@@ -274,13 +287,13 @@ namespace WaveTable
 				// Render axes descriptor
 				FText Descriptor = static_cast<FWaveTableCurveModel*>(Curve)->GetAxesDescriptor();
 
-				const FVector2D DescriptorSize = FontMeasure->Measure(Descriptor, FontInfo);
+				const FVector2f DescriptorSize = FontMeasure->Measure(Descriptor, FontInfo);
 
 				static const float LabelBufferX = 20.0f; // Keeps label and axes descriptor visually separated
 				static const float GutterBufferX = 20.0f; // Accounts for potential scroll bar
 				const float ViewWidth = ViewSpace.GetPhysicalWidth();
 				const float FloatingDescriptorX = ViewWidth - DescriptorSize.X;
-				LabelPosition = FVector2D(FMath::Max(LabelSize.X + LabelBufferX, FloatingDescriptorX - GutterBufferX), PixelTop - LabelOffsetY);
+				LabelPosition = FVector2f(FMath::Max(LabelSize.X + LabelBufferX, FloatingDescriptorX - GutterBufferX), static_cast<float>(PixelTop - LabelOffsetY));
 				LabelGeometry = AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(LabelPosition));
 
 				FSlateDrawElement::MakeText(OutDrawElements, LabelLayerId + 1, LabelGeometry, Descriptor, FontInfo, DrawEffects, Curve->GetColor());
@@ -350,8 +363,8 @@ namespace WaveTable
 				{
 					FLinearColor CurveColorTint = DrawInfo.GetCurveModel()->GetColor().CopyWithNewOpacity(0.05f);
 					const FPaintGeometry BoxGeometry = AllottedGeometry.ToPaintGeometry(
-						FVector2D(Width, StackedHeight),
-						FSlateLayoutTransform(FVector2D(0.f, DrawInfo.GetPixelTop()))
+						FVector2f(Width, StackedHeight),
+						FSlateLayoutTransform(FVector2f(0.f, DrawInfo.GetPixelTop()))
 					);
 
 					const int32 GridOverlayLayerId = DrawInfo.GetBaseLayerId() + CurveViewConstants::ELayerOffset::GridOverlays;
@@ -452,12 +465,12 @@ namespace WaveTable
 								DrawInfo.LinePoints[0].Y = CurveSpace.ValueToScreen(0.0f);
 								DrawInfo.LinePoints[1].Y = CurveSpace.ValueToScreen(1.0f);
 
-								FSlateDrawElement::MakeLines(OutDrawElements, FadeLayerId, DrawInfo.PaintGeometry, DrawInfo.LinePoints, DrawEffects, FadeColor, false);
+								FSlateDrawElement::MakeLines(OutDrawElements, FadeLayerId, DrawInfo.PaintGeometry, WaveTableCurveEditorViewStackedPrivate::ToFloatPoints(DrawInfo.LinePoints), DrawEffects, FadeColor, false);
 
 								if (bIsBipolar)
 								{
 									DrawInfo.LinePoints[1].Y = CurveSpace.ValueToScreen(-1.0f);
-									FSlateDrawElement::MakeLines(OutDrawElements, FadeLayerId, DrawInfo.PaintGeometry, DrawInfo.LinePoints, DrawEffects, FadeColor, false);
+									FSlateDrawElement::MakeLines(OutDrawElements, FadeLayerId, DrawInfo.PaintGeometry, WaveTableCurveEditorViewStackedPrivate::ToFloatPoints(DrawInfo.LinePoints), DrawEffects, FadeColor, false);
 								}
 							}
 							break;
@@ -475,8 +488,8 @@ namespace WaveTable
 						{
 							const double BoxStart = RegionType == ERegionType::FadeIn || RegionType == ERegionType::Invalid ? StartPosX : StartPosX - Width;
 							const FPaintGeometry BoxGeometry = DrawInfo.AllottedGeometry->ToPaintGeometry(
-								FVector2D(Width, StackedHeight),
-								FSlateLayoutTransform(FVector2D(BoxStart, DrawInfo.GetPixelTop()))
+								FVector2f(Width, StackedHeight),
+								FSlateLayoutTransform(FVector2f(BoxStart, DrawInfo.GetPixelTop()))
 							);
 
 							FSlateDrawElement::MakeBox(OutDrawElements, GridOverlayLayerId, BoxGeometry, BoxBrush, DrawEffects, FadeColor.CopyWithNewOpacity(0.15f));
@@ -538,7 +551,7 @@ namespace WaveTable
 			}
 			else
 			{
-				FSlateDrawElement::MakeLines(OutDrawElements, LineLayerId, DrawInfo.PaintGeometry, DrawInfo.LinePoints, DrawEffects, Color, false);
+				FSlateDrawElement::MakeLines(OutDrawElements, LineLayerId, DrawInfo.PaintGeometry, WaveTableCurveEditorViewStackedPrivate::ToFloatPoints(DrawInfo.LinePoints), DrawEffects, Color, false);
 			}
 
 			// Label
@@ -552,7 +565,7 @@ namespace WaveTable
 			const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 			const FSlateFontInfo FontInfo = FCoreStyle::Get().GetFontStyle("CurveEd.InfoFont");
 
-			const FVector2D LabelSize = FontMeasure->Measure(Label, FontInfo);
+			const FVector2f LabelSize = FontMeasure->Measure(Label, FontInfo);
 			double LabelY = FMath::Lerp(PixelBottom, PixelTop, OffsetAlpha);
 	
 			// Offset label Y position below line only if the top gridline,
@@ -566,7 +579,7 @@ namespace WaveTable
 				LabelY -= 15.0;
 			}
 
-			const FPaintGeometry LabelGeometry = DrawInfo.AllottedGeometry->ToPaintGeometry(FSlateLayoutTransform(FVector2D(CurveViewConstants::CurveLabelOffsetX, LabelY)));
+			const FPaintGeometry LabelGeometry = DrawInfo.AllottedGeometry->ToPaintGeometry(FSlateLayoutTransform(FVector2f(CurveViewConstants::CurveLabelOffsetX, static_cast<float>(LabelY))));
 			const uint32 LabelLayerId = DrawInfo.GetBaseLayerId() + CurveViewConstants::ELayerOffset::GridLabels;
 
 			FSlateDrawElement::MakeText(
@@ -589,15 +602,15 @@ namespace WaveTable
 
 				DrawInfo.LinePoints[0].X = DrawInfo.LinePoints[1].X = VerticalLine;
 				const uint32 LineLayerId = DrawInfo.GetBaseLayerId() + CurveViewConstants::ELayerOffset::GridLines;
-				FSlateDrawElement::MakeLines(OutDrawElements, LineLayerId, DrawInfo.PaintGeometry, DrawInfo.LinePoints, DrawEffects, LineColor, false);
+				FSlateDrawElement::MakeLines(OutDrawElements, LineLayerId, DrawInfo.PaintGeometry, WaveTableCurveEditorViewStackedPrivate::ToFloatPoints(DrawInfo.LinePoints), DrawEffects, LineColor, false);
 
 				if (Label)
 				{
 					const FSlateFontInfo FontInfo = FCoreStyle::Get().GetFontStyle("CurveEd.InfoFont");
 
 					const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-					const FVector2D LabelSize = FontMeasure->Measure(*Label, FontInfo);
-					const FPaintGeometry LabelGeometry = DrawInfo.AllottedGeometry->ToPaintGeometry(FSlateLayoutTransform(FVector2D(VerticalLine, DrawInfo.LinePoints[0].Y - LabelSize.Y * 1.2f)));
+					const FVector2f LabelSize = FontMeasure->Measure(*Label, FontInfo);
+					const FPaintGeometry LabelGeometry = DrawInfo.AllottedGeometry->ToPaintGeometry(FSlateLayoutTransform(FVector2f(VerticalLine, static_cast<float>(DrawInfo.LinePoints[0].Y - LabelSize.Y * 1.2f))));
 					const uint32 LabelLayerId = DrawInfo.GetBaseLayerId() + CurveViewConstants::ELayerOffset::GridLabels;
 
 					FSlateDrawElement::MakeText(

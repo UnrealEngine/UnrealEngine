@@ -214,7 +214,7 @@ namespace SlateIM
 			{
 				FSlateBrush Brush;
 				Brush.SetResourceObject(ImageTexture);
-				Brush.ImageSize = FVector2D(ImageTexture->GetSizeX(), ImageTexture->GetSizeY());
+				Brush.ImageSize = FVector2f(ImageTexture->GetSizeX(), ImageTexture->GetSizeY());
 				return Brush;
 			}
 			return FSlateNoResource();
@@ -250,7 +250,7 @@ namespace SlateIM
 			{
 				FSlateBrush Brush;
 				Brush.SetResourceObject(ImageRenderTarget);
-				Brush.ImageSize = FVector2D(ImageRenderTarget->SizeX, ImageRenderTarget->SizeY);
+				Brush.ImageSize = FVector2f(ImageRenderTarget->SizeX, ImageRenderTarget->SizeY);
 				return Brush;
 			}
 			return FSlateNoResource();
@@ -284,7 +284,7 @@ namespace SlateIM
 		{
 			if (ImageMaterial)
 			{
-				return FSlateMaterialBrush(*ImageMaterial, BrushSize);
+				return FSlateMaterialBrush(*ImageMaterial, FVector2f(BrushSize));
 			}
 			return FSlateNoResource();
 		};

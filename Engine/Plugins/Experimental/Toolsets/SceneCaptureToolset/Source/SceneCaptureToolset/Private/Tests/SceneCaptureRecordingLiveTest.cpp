@@ -1193,7 +1193,7 @@ void FSceneCaptureRecordingLiveSpec::Define()
 				CubeTab->SetContent(SNullWidget::NullWidget);
 				MoveWindow = SNew(SWindow)
 					.Title(FText::FromString(TEXT("Window move test")))
-					.ClientSize(FVector2D(800.0, 600.0))
+					.ClientSize(FVector2f(800.0f, 600.0f))
 					[
 						MovedContent.ToSharedRef()
 					];
@@ -1392,7 +1392,7 @@ void FSceneCaptureRecordingLiveSpec::Define()
 			CubeTab->SetContent(SNullWidget::NullWidget);
 			MoveWindow = SNew(SWindow)
 				.Title(FText::FromString(TEXT("Minimize test")))
-				.ClientSize(FVector2D(800.0, 600.0))
+				.ClientSize(FVector2f(800.0f, 600.0f))
 				[
 					MovedContent.ToSharedRef()
 				];

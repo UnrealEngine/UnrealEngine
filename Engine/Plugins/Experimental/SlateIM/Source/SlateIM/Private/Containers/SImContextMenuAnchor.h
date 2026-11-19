@@ -53,7 +53,7 @@ public:
 	void BeginSubMenu(const FStringView& SectionText);
 	void EndSubMenu();
 	void SetCloseOnSelection(const bool bInCloseOnSelection);
-	void OpenMenu(const FVector2D& InScreenPosition, const FWidgetPath* InWidgetPath = nullptr);
+	void OpenMenu(const FVector2f& InScreenPosition, const FWidgetPath* InWidgetPath = nullptr);
 	bool IsMenuOpen() const { return OpenedMenu.IsValid();  }
 	TSharedRef<SWidget> GetMenuContent() const;
 

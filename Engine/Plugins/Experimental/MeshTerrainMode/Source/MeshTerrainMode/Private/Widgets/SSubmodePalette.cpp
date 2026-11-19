@@ -417,7 +417,7 @@ void SSubmodeToolPanel::Construct(const FArguments& InArgs)
 				SNew(SScrollBox)
 				.Orientation(Orient_Vertical)
 				.ConsumeMouseWheel(EConsumeMouseWheel::Always)
-				.ScrollBarThickness(FVector2D(3.0f, 3.0f))
+				.ScrollBarThickness(FVector2f(3.0f, 3.0f))
 				.ScrollBarPadding(0.5f)
 				+ SScrollBox::Slot()
 				[

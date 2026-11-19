@@ -67,8 +67,8 @@ int32 SAudioMaterialButton::OnPaint(const FPaintArgs& Args, const FGeometry& All
 			const float AllotedHeight = AllottedGeometry.GetLocalSize().Y;
 
 			const float ButtonRadius = FMath::Min(AllotedWidth, AllotedHeight) * 0.5f;
-			const FVector2D ButtonMidPoint(AllottedGeometry.GetLocalSize() * 0.5f);
-			const FVector2D ButtonDiameter(ButtonRadius * 2);
+			const FVector2f ButtonMidPoint(AllottedGeometry.GetLocalSize() * 0.5f);
+			const FVector2f ButtonDiameter(ButtonRadius * 2);
 
 			FSlateBrush Brush;
 			Brush.SetResourceObject(DynamicMaterial.Get());

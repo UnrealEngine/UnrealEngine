@@ -122,7 +122,7 @@ namespace UE::RigMapper::PoseWizard
 			}
 			const FIntPoint ViewportSize = AuthoringClient->Viewport->GetSizeXY();
 			bFocusPending |= ViewportSize != LastFramedSize;
-			const FVector2D WidgetSize = AllottedGeometry.GetLocalSize();
+			const FVector2f WidgetSize = AllottedGeometry.GetLocalSize();
 			const TSharedPtr<FRigMapperPoseAuthoringViewModel> Pinned = ViewModel.Pin();
 			if (!bFocusPending || !Pinned || WidgetSize.X <= 0.0 || WidgetSize.Y <= 0.0)
 			{

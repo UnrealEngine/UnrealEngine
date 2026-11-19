@@ -123,7 +123,7 @@ FVector2D SAudioRadialSlider::ComputeDesiredSize(float) const
 		return DesiredSizeOverride.Get().GetValue();
 	}
 	const float SliderRadius = Style->DefaultSliderRadius;
-	const FVector2D TextBoxImageSize = Style->TextBoxStyle.BackgroundImage.ImageSize;
+	const FVector2f TextBoxImageSize = Style->TextBoxStyle.BackgroundImage.ImageSize;
 	return FVector2D(FMath::Max(SliderRadius, TextBoxImageSize.X), SliderRadius + TextBoxImageSize.Y + Style->LabelPadding);
 }
 

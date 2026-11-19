@@ -30,7 +30,7 @@ public:
 		SWindow::Construct(SWindow::FArguments()
 			.Title(this, &SRigVMBulkEditDialog::GetDialogTitle)
 			.SizingRule( ESizingRule::UserSized )
-			.ClientSize(InArgs._WindowSize)
+			.ClientSize(FVector2f(InArgs._WindowSize))
 			[
 				SNew(SHorizontalBox)
 

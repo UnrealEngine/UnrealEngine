@@ -33,10 +33,10 @@ namespace UE::Subsonic::Editor
 			SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Experimental/Subsonic/Content/Editor/Slate"));
 			SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-			static const FVector2D Icon16(16.0f, 16.0f);
-			static const FVector2D Icon20(20.0f, 20.0f);
-			static const FVector2D Icon40(40.0f, 40.0f);
-			static const FVector2D Icon64(64.0f, 64.0f);
+			static const FVector2f Icon16(16.0f, 16.0f);
+			static const FVector2f Icon20(20.0f, 20.0f);
+			static const FVector2f Icon40(40.0f, 40.0f);
+			static const FVector2f Icon64(64.0f, 64.0f);
 
 			// Subsonic Editor
 			{

@@ -143,7 +143,7 @@ bool SGameplayCuePickerDialog::PickGameplayCue(const FText& TitleText, const TAr
 	TSharedRef<SWindow> PickerWindow = SNew(SWindow)
 		.Title(TitleText)
 		.SizingRule( ESizingRule::Autosized )
-		.ClientSize( FVector2D( 0.f, 600.f ))
+		.ClientSize( FVector2f( 0.f, 600.f ))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false);
 

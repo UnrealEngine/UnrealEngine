@@ -101,8 +101,9 @@ public:
 static const TSet<FKey> EmptyPressedButtons;
 
 /** Synthesize a mouse button event at a local pixel position. */
-static FPointerEvent MakeMouseEvent(const FVector2D& ScreenPosition, FKey Button = EKeys::LeftMouseButton, bool bShift = false, bool bAlt = false)
+static FPointerEvent MakeMouseEvent(const FVector2D& ScreenPositionD, FKey Button = EKeys::LeftMouseButton, bool bShift = false, bool bAlt = false)
 {
+	const FVector2f ScreenPosition(ScreenPositionD);
 	FModifierKeysState Modifiers(bShift, bShift, false, false, bAlt, false, false, false, false);
 	return FPointerEvent(
 		0,
@@ -120,8 +121,8 @@ static FPointerEvent MakeWheelEvent(float WheelDelta, bool bCtrl = false)
 	FModifierKeysState Modifiers(false, false, bCtrl, bCtrl, false, false, false, false, false);
 	return FPointerEvent(
 		0,
-		FVector2D::ZeroVector,
-		FVector2D::ZeroVector,
+		FVector2f::ZeroVector,
+		FVector2f::ZeroVector,
 		EmptyPressedButtons,
 		EKeys::Invalid,
 		WheelDelta,
@@ -167,7 +168,7 @@ BEGIN_DEFINE_SPEC(FSTerminalSpec, "Terminal.STerminal",
 	{
 		const float Width = Terminal->ViewportColumns * Terminal->CellWidth;
 		const float Height = Terminal->ViewportRows * Terminal->CellHeight;
-		return FGeometry::MakeRoot(FVector2D(Width, Height), FSlateLayoutTransform(FVector2D::ZeroVector));
+		return FGeometry::MakeRoot(FVector2f(Width, Height), FSlateLayoutTransform(FVector2f::ZeroVector));
 	}
 
 END_DEFINE_SPEC(FSTerminalSpec)
@@ -940,8 +941,8 @@ void FSTerminalSpec::Define()
 			Terminal->Buffer.Cursor.Column = 0;
 
 			const FGeometry Geometry = FGeometry::MakeRoot(
-				FVector2D(Terminal->ViewportColumns * Terminal->CellWidth, Terminal->ViewportRows * Terminal->CellHeight),
-				FSlateLayoutTransform(FVector2D::ZeroVector));
+				FVector2f(Terminal->ViewportColumns * Terminal->CellWidth, Terminal->ViewportRows * Terminal->CellHeight),
+				FSlateLayoutTransform(FVector2f::ZeroVector));
 
 			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Up, true));
 			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Up, true));

@@ -239,17 +239,17 @@ void FRigMapperEditorModule::RegisterSlateStyle()
 	
 	Style->Set("ClassIcon.RigMapperDefinition", new FSlateVectorImageBrush(
 		Style->RootToContentDir("Starship/Common/Blueprint", TEXT(".svg")),
-		FVector2D(16.0f, 16.0f)));
+		FVector2f(16.0f, 16.0f)));
 	Style->Set("ClassThumbnail.RigMapperDefinition", new FSlateVectorImageBrush(
 		Style->RootToContentDir("Starship/Common/Blueprint", TEXT(".svg"))
-		, FVector2D(64.0f, 64.0f)));
+		, FVector2f(64.0f, 64.0f)));
 
 	Style->Set("ClassIcon.RigMapperLinkedDefinitions", new FSlateVectorImageBrush(
 		Style->RootToContentDir("Starship/Common/Struct", TEXT(".svg")),
-		FVector2D(16.0f, 16.0f)));
+		FVector2f(16.0f, 16.0f)));
 	Style->Set("ClassThumbnail.RigMapperLinkedDefinitions", new FSlateVectorImageBrush(
 		Style->RootToContentDir("Starship/Common/Struct", TEXT(".svg"))
-		, FVector2D(64.0f, 64.0f)));
+		, FVector2f(64.0f, 64.0f)));
 	
 	FSlateStyleRegistry::RegisterSlateStyle(*Style.Get());
 }
@@ -834,7 +834,7 @@ static void OpenImportCurvesDialogue(TArray<FName>& OutCurveNames)
 
 	PickerWindow = SNew(SWindow)
 		.Title(LOCTEXT("RigMapperEditorActions_PickCurves", "Import Curves from Skeletal Mesh"))
-		.ClientSize(FVector2D(560, 700))
+		.ClientSize(FVector2f(560, 700))
 		.SupportsMinimize(false).SupportsMaximize(false)
 		[
 			SNew(SBorder)

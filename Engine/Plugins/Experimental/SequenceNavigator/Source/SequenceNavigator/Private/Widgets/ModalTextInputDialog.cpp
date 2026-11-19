@@ -68,7 +68,7 @@ void SModalTextInputDialog::Construct(const FArguments& InArgs)
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
 		.SizingRule(ESizingRule::FixedSize)
-		.ClientSize(FVector2D(680, 100))
+		.ClientSize(FVector2f(680, 100))
 		[
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush(TEXT("Brushes.Panel")))

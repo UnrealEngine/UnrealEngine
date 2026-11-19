@@ -41,7 +41,7 @@ int32 SAIAssistantFadingThrobber::OnPaint(
 	bool bParentEnabled) const
 {
 	// Same ring placement as SCircularThrobber: the offset doubles as the ring radius.
-	const FVector2D LocalOffset = (AllottedGeometry.GetLocalSize() - PieceImage->ImageSize) * 0.5f;
+	const FVector2f LocalOffset =(AllottedGeometry.GetLocalSize() - PieceImage->ImageSize) * 0.5f;
 	const float DeltaAngle = 2.0f * PI / NumPieces;
 	const float Phase = Curve.GetLerp();
 	const FLinearColor Tint =
@@ -59,7 +59,7 @@ int32 SAIAssistantFadingThrobber::OnPaint(
 		PieceColor.A *= FMath::Lerp(1.0f, MinOpacity, Progress);
 
 		const FSlateLayoutTransform PieceTransform(
-			1.0f, LocalOffset + LocalOffset * FVector2D(FMath::Sin(Angle), FMath::Cos(Angle)));
+			1.0f, LocalOffset + LocalOffset * FVector2f(FMath::Sin(Angle), FMath::Cos(Angle)));
 
 		FSlateDrawElement::MakeBox(
 			OutDrawElements, LayerId,

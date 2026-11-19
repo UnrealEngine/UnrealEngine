@@ -16,7 +16,7 @@ FSmartObjectEditorStyle::FSmartObjectEditorStyle() : FSlateStyleSet("SmartObject
 	const FString PluginContentDir = FPaths::EnginePluginsDir() / TEXT("Runtime/SmartObjects/Resources");
 	SetContentRoot(PluginContentDir);
 	
-	Set("ClassIcon.BlackboardKeyType_SOClaimHandle", new FSlateRoundedBoxBrush(FLinearColor(TypeColor), 2.5f, FVector2D(16.f, 5.f)));
+	Set("ClassIcon.BlackboardKeyType_SOClaimHandle", new FSlateRoundedBoxBrush(FLinearColor(TypeColor), 2.5f, FVector2f(16.f, 5.f)));
 
 	Set("ClassIcon.SmartObjectDefinition", new IMAGE_BRUSH_SVG("Icons/SmartObject_16", CoreStyleConstants::Icon16x16));
 	Set("ClassThumbnail.SmartObjectDefinition", new IMAGE_BRUSH_SVG("Icons/SmartObject_64", CoreStyleConstants::Icon64x64));

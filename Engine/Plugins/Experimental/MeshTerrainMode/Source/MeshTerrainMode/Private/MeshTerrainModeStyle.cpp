@@ -48,8 +48,8 @@ void FMeshTerrainModeStyle::Initialize()
 	using namespace UE::Geometry;
 	
 	// Const icon sizes
-	const FVector2D Icon28x28(28.0f, 28.0f);
-	const FVector2D Icon120(120.0f, 120.0f);
+	const FVector2f Icon28x28(28.0f, 28.0f);
+	const FVector2f Icon120(120.0f, 120.0f);
 
 	// Only register once
 	if (StyleSet.IsValid())
@@ -86,12 +86,12 @@ void FMeshTerrainModeStyle::Initialize()
 	{
 		// Accept/Cancel/Complete active tool
 
-		StyleSet->Set("LevelEditor.MeshTerrainMode", new IMAGE_BRUSH_SVG("Starship/geometry", FVector2D(20.0f, 20.0f)));
+		StyleSet->Set("LevelEditor.MeshTerrainMode", new IMAGE_BRUSH_SVG("Starship/geometry", FVector2f(20.0f, 20.0f)));
 
 		StyleSet->Set("MeshTerrainMode.DefaultSettings", new FSlateImageBrush(StyleSet->RootToCoreContentDir(TEXT("../Editor/Slate/Icons/GeneralTools/Settings_40x.png")), CoreStyleConstants::Icon20x20));
 		StyleSet->Set("MeshTerrainMode.SubToolArrow", new FSlateImageBrush(StyleSet->RootToCoreContentDir(
 			// This arrow is 25x13, but 20x13 looks better
-			TEXT("../Editor/Slate/Persona/BlendSpace/arrow_right_12x.png")), FVector2D(20,13)));
+			TEXT("../Editor/Slate/Persona/BlendSpace/arrow_right_12x.png")), FVector2f(20,13)));
 
 		StyleSet->Set("MeshTerrainModeManagerCommands.OpenMeshPartitionOutliner", new FSlateVectorImageBrush(
 			StyleSet->RootToCoreContentDir(TEXT("../Editor/Slate/Starship/Common/WorldOutliner.svg")), CoreStyleConstants::Icon20x20));
@@ -613,7 +613,7 @@ void FMeshTerrainModeStyle::Initialize()
 		SubmodeToolPaletteStyle.SetBackground(SubmodeBackground);
 		SubmodeToolPaletteStyle.SetShowLabels(false);
 		SubmodeToolPaletteStyle.SetBackgroundPadding(FMargin(0, 0));
-		SubmodeToolPaletteStyle.SetIconSize(FVector2D(20.0f, 20.0f));
+		SubmodeToolPaletteStyle.SetIconSize(FVector2f(20.0f, 20.0f));
 		SubmodeToolPaletteStyle.SetIconPadding(FMargin(0, 0, 0, 0 ));
 		SubmodeToolPaletteStyle.SetIconPaddingWithVisibleLabel( FMargin(0, 0, 0, 0 ) );
 		SubmodeToolPaletteStyle.SetLabelPadding(FMargin(0, 0));

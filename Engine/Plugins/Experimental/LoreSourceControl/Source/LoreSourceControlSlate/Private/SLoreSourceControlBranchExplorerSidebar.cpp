@@ -39,14 +39,14 @@ public:
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
 	{
 		// The text is laid out horizontally, then turned around the center of the vertical box it occupies
-		const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
-		const FVector2D DesiredHorizontalTextSize = TextLayoutCache->GetDesiredSize();
-		const FVector2D HorizontalTextSize(FMath::Min(DesiredHorizontalTextSize.X, LocalSize.Y), FMath::Min(DesiredHorizontalTextSize.Y, LocalSize.X));
-		const FVector2D VerticalTextCenter = FVector2D(HorizontalTextSize.Y, HorizontalTextSize.X) / 2.0f;
-		const FVector2D HorizontalTextPosition = VerticalTextCenter - HorizontalTextSize / 2.0f;
+		const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
+		const FVector2f DesiredHorizontalTextSize = FVector2f(TextLayoutCache->GetDesiredSize());
+		const FVector2f HorizontalTextSize(FMath::Min(DesiredHorizontalTextSize.X, LocalSize.Y), FMath::Min(DesiredHorizontalTextSize.Y, LocalSize.X));
+		const FVector2f VerticalTextCenter = FVector2f(HorizontalTextSize.Y, HorizontalTextSize.X) / 2.0f;
+		const FVector2f HorizontalTextPosition = VerticalTextCenter - HorizontalTextSize / 2.0f;
 
 		const FSlateRenderTransform RotationTransform(FQuat2D(FMath::DegreesToRadians(90.f)));
-		const FGeometry TextGeometry = AllottedGeometry.MakeChild(HorizontalTextSize, FSlateLayoutTransform(HorizontalTextPosition), RotationTransform, FVector2D(0.5f, 0.5f));
+		const FGeometry TextGeometry = AllottedGeometry.MakeChild(HorizontalTextSize, FSlateLayoutTransform(HorizontalTextPosition), RotationTransform, FVector2f(0.5f, 0.5f));
 
 		return TextLayoutCache->OnPaint(Args, TextGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, ShouldBeEnabled(bParentEnabled));
 	}

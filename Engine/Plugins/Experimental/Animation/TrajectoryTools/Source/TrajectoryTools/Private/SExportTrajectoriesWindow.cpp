@@ -699,7 +699,7 @@ public:
 
 		const FString SectionString = FString::Format(TEXT("Bone Count: {0}"), { InBoneCount });
 		TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		const FVector2D TextSize = FontMeasureService->Measure(SectionString, InFont);
+		const FVector2f TextSize = FontMeasureService->Measure(SectionString, InFont);
 		const FLinearColor BackgroundColor = (FLinearColor::MakeRandomSeededColor(1999 + InSectionId) * 0.3f).ToFColorSRGB().WithAlpha(255);
 		const float Height = AllottedGeometry.GetLocalSize().Y * 0.5f;
 		const float VerticalPosition = -AllottedGeometry.GetLocalSize().Y + Height;

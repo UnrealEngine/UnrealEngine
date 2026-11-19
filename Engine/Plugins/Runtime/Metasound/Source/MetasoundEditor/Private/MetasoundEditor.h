@@ -264,7 +264,7 @@ namespace Metasound::Editor
 						TopRight.Y = FMath::Max(TopRight.Y, Node->NodePosY);
 					}
 
-					GraphPanel->JumpToRect(BottomLeft, TopRight);
+					GraphPanel->JumpToRect(FVector2f(BottomLeft), FVector2f(TopRight));
 				}
 			}
 		}

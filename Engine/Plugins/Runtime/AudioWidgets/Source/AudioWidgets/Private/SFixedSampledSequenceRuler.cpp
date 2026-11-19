@@ -65,14 +65,14 @@ void SFixedSampledSequenceRuler::DrawRulerTicks(const FGeometry& AllottedGeometr
 	const double MajorTickY = AllottedGeometry.Size.Y * 0.25;
 	const double MinorTickY = AllottedGeometry.Size.Y * 0.75;
 	
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	LinePoints.SetNumUninitialized(2);
-	
+
 	for (double CurrentMajorTickX = GridMetrics.FirstMajorTickX; CurrentMajorTickX < AllottedGeometry.Size.X; CurrentMajorTickX += GridMetrics.MajorGridXStep)
 	{
 		const double MajorTickX = CurrentMajorTickX;
-		LinePoints[0] = FVector2D(MajorTickX, MajorTickY);
-		LinePoints[1] = FVector2D(MajorTickX, AllottedGeometry.Size.Y);
+		LinePoints[0] = FVector2f(MajorTickX, MajorTickY);
+		LinePoints[1] = FVector2f(MajorTickX, AllottedGeometry.Size.Y);
 		
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
@@ -89,8 +89,8 @@ void SFixedSampledSequenceRuler::DrawRulerTicks(const FGeometry& AllottedGeometr
 
 			if (MinorTickX < AllottedGeometry.Size.X)
 			{
-				LinePoints[0] = FVector2D(MinorTickX, MinorTickY);
-				LinePoints[1] = FVector2D(MinorTickX, AllottedGeometry.Size.Y);
+				LinePoints[0] = FVector2f(MinorTickX, MinorTickY);
+				LinePoints[1] = FVector2f(MinorTickX, AllottedGeometry.Size.Y);
 
 				FSlateDrawElement::MakeLines(
 					OutDrawElements,
@@ -128,7 +128,7 @@ void SFixedSampledSequenceRuler::DrawTickTimeString(uint32 TickFrame, const doub
 		break;
 	}
 	
-	FVector2D TextOffset(TickX + TicksTextOffset, TickY);
+	FVector2f TextOffset(TickX + TicksTextOffset, TickY);
 	
 	FSlateDrawElement::MakeText(
 		OutDrawElements,

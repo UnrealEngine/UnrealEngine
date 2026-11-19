@@ -135,7 +135,7 @@ void SAddTransitionMenu::HandleOnMouseEnterStateRow(const FGeometry& MyGeometry,
 
 	// Position the menu at the right edge of the picker, aligned with the hovered row.
 	const FGeometry& PickerGeometry = GetCachedGeometry();
-	const FVector2D MenuPosition(
+	const FVector2f MenuPosition(
 		PickerGeometry.GetAbsolutePosition().X + PickerGeometry.GetAbsoluteSize().X,
 		MyGeometry.GetAbsolutePosition().Y);
 

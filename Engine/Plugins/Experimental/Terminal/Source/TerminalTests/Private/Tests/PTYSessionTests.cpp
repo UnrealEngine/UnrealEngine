@@ -192,7 +192,7 @@ BEGIN_DEFINE_SPEC(FPTYWidgetLifecycleSpec, "Terminal.PTYSession.WidgetLifecycle"
 
 		OutTerminal = SNew(STerminal);
 		OutWindow = SNew(SWindow)
-			.ClientSize(FVector2D(800.0, 600.0))
+			.ClientSize(FVector2f(800.0f, 600.0f))
 			[
 				OutTerminal.ToSharedRef()
 			];

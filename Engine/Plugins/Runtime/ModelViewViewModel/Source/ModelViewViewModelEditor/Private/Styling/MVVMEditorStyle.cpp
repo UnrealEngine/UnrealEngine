@@ -85,7 +85,7 @@ FMVVMEditorStyle::FMVVMEditorStyle()
 		Set("PropertyPath.ContextText", FTextBlockStyle(FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"))
 		.SetFont(DEFAULT_FONT("Bold", 8))
 		.SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f, 0.9f))
-		.SetShadowOffset(FVector2D(1, 1))
+		.SetShadowOffset(FVector2f(1, 1))
 		.SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.7f)));
 	}
 
@@ -100,7 +100,7 @@ FMVVMEditorStyle::FMVVMEditorStyle()
 	Set("ConversionFunction.DestToSource", new IMAGE_BRUSH_SVG("Slate/ConversionFunction_DestToSource", Icon16x16));
 	Set("ConversionFunction.SourceToDest", new IMAGE_BRUSH_SVG("Slate/ConversionFunction_SourceToDest", Icon16x16));
 
-	Set("Icon.Ellipsis", new CORE_IMAGE_BRUSH_SVG("Slate/Starship/Common/ellipsis-vertical-narrow", FVector2D(6.0, 24.0)));
+	Set("Icon.Ellipsis", new CORE_IMAGE_BRUSH_SVG("Slate/Starship/Common/ellipsis-vertical-narrow", FVector2f(6.0f, 24.0f)));
 
 	Set("FieldSelector.ComboButton", 
 		FComboButtonStyle(FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton"))

@@ -206,7 +206,7 @@ TSharedRef<SDiffWidget> SDiffWidget::CreateDiffWindow(const FText WindowTitle, T
 
 	const TSharedPtr<SWindow> Window = SNew(SWindow)
 		.Title(WindowTitle)
-		.ClientSize(FVector2D(1000.f, 800.f));
+		.ClientSize(FVector2f(1000.f, 800.f));
 
 	TSharedRef<SDiffWidget> StateTreeDiff = SNew(SDiffWidget)
 		.OldAsset(OldStateTree)

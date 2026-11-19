@@ -110,7 +110,7 @@ bool IsCursorWithinRenderBounds(TSharedRef<SWidget> Widget, FSlateApplication& S
 		}
 
 		const FGeometry Geometry = FocusedWindow->GetCachedGeometry();
-		const FVector2D LocalPoint = Geometry.AbsoluteToLocal(SlateUser->GetCursorPosition());
+		const FVector2f LocalPoint = Geometry.AbsoluteToLocal(SlateUser->GetCursorPosition());
 
 		if (LocalPoint.X < 0.0 || LocalPoint.Y < 0.0 || LocalPoint.X > Geometry.GetLocalSize().X || LocalPoint.Y > Geometry.GetLocalSize().Y)
 		{
@@ -315,11 +315,11 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 
 						bHasValidCursorTarget = true;
 						
-						const FVector2D AbsoluteWidgetCenter = TargetGeometry.GetAbsolutePositionAtCoordinates(FVector2D(0.5f, 0.5f));
+						const FVector2f AbsoluteWidgetCenter = TargetGeometry.GetAbsolutePositionAtCoordinates(FVector2f(0.5f, 0.5f));
 						// Use SetCursorPosition rather than SlateUser->SetCursorPosition directly so that
 						// bIgnoreNextMove is set on the input preprocessor, preventing the OS WM_MOUSEMOVE
 						// echo from flipping the input type to KBM (UE-355615).
-						ActionRouter.GetInputSubsystem().SetCursorPosition(AbsoluteWidgetCenter, false /*bForce*/, CVarShouldRecordControllerFocusRecordCursorInteraction.GetValueOnGameThread(), true /*bTeleported*/);
+						ActionRouter.GetInputSubsystem().SetCursorPosition(FVector2D(AbsoluteWidgetCenter), false /*bForce*/, CVarShouldRecordControllerFocusRecordCursorInteraction.GetValueOnGameThread(), true /*bTeleported*/);
 
 						UE_LOGF(LogCommonUI, Verbose, "User[%d] moving cursor to target [%ls] @ (%d, %d)", GetOwnerUserIndex(), *FReflectionMetaData::GetWidgetDebugInfo(CursorTarget.Get()), (int32)AbsoluteWidgetCenter.X, (int32)AbsoluteWidgetCenter.Y);
 					}
@@ -365,8 +365,8 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 							const float ScrollAmount = Orientation == Orient_Vertical ? ScrollAmounts.Y : ScrollAmounts.X;
 							if (FMath::Abs(ScrollAmount) > SMALL_NUMBER)
 							{
-								const FVector2D WidgetCenter = ScrollRecipient->GetCachedGeometry().GetAbsolutePositionAtCoordinates(FVector2D(.5f, .5f));
-								if (IsInViewport(WidgetCenter))
+								const FVector2f WidgetCenter = ScrollRecipient->GetCachedGeometry().GetAbsolutePositionAtCoordinates(FVector2f(.5f, .5f));
+								if (IsInViewport(FVector2D(WidgetCenter)))
 								{
 									FPointerEvent MouseEvent(
 										SlateUser->GetUserIndex(),
@@ -1118,7 +1118,7 @@ void FCommonAnalogCursor::HideCursor()
 		if (GameViewport && GameViewport->GetWindow().IsValid() && GameViewport->Viewport)
 		{
 			const FVector2D TopLeftPos = GameViewport->Viewport->ViewportToVirtualDesktopPixel(FVector2D(0.025f, 0.025f));
-			SlateUser->SetCursorPosition(TopLeftPos);
+			SlateUser->SetCursorPosition(FVector2f(TopLeftPos));
 			SlateUser->SetCursorVisibility(false);
 		}
 	}
@@ -1132,8 +1132,8 @@ void FCommonAnalogCursor::SetNormalizedCursorPosition(const FVector2D& RelativeN
 		const UGameViewportClient* ViewportClient = GetViewportClient();
 		if (TSharedPtr<SViewport> ViewportWidget = ViewportClient ? ViewportClient->GetGameViewportWidget() : nullptr)
 		{
-			const FVector2D ClampedNewPosition(FMath::Clamp(RelativeNewPosition.X, 0.0f, 1.0f), FMath::Clamp(RelativeNewPosition.Y, 0.0f, 1.0f));
-			const FVector2D AbsolutePosition = ViewportWidget->GetCachedGeometry().GetAbsolutePositionAtCoordinates(ClampedNewPosition);
+			const FVector2f ClampedNewPosition(FMath::Clamp(RelativeNewPosition.X, 0.0f, 1.0f), FMath::Clamp(RelativeNewPosition.Y, 0.0f, 1.0f));
+			const FVector2f AbsolutePosition = ViewportWidget->GetCachedGeometry().GetAbsolutePositionAtCoordinates(ClampedNewPosition);
 			SlateUser->SetCursorPosition(AbsolutePosition);
 		}
 	}
@@ -1144,7 +1144,7 @@ bool FCommonAnalogCursor::IsInViewport(const FVector2D& Position) const
 	if (const UGameViewportClient* ViewportClient = GetViewportClient())
 	{
 		TSharedPtr<SViewport> ViewportWidget = ViewportClient->GetGameViewportWidget();
-		return ViewportWidget && ViewportWidget->GetCachedGeometry().GetLayoutBoundingRect().ContainsPoint(Position);
+		return ViewportWidget && ViewportWidget->GetCachedGeometry().GetLayoutBoundingRect().ContainsPoint(FVector2f(Position));
 	}
 	return false;
 }
@@ -1155,11 +1155,11 @@ FVector2D FCommonAnalogCursor::ClampPositionToViewport(const FVector2D& InPositi
 	if (TSharedPtr<SViewport> ViewportWidget = ViewportClient ? ViewportClient->GetGameViewportWidget() : nullptr)
 	{
 		const FGeometry& ViewportGeometry = ViewportWidget->GetCachedGeometry();
-		FVector2D LocalPosition = ViewportGeometry.AbsoluteToLocal(InPosition);
+		FVector2f LocalPosition = ViewportGeometry.AbsoluteToLocal(FVector2f(InPosition));
 		LocalPosition.X = FMath::Clamp(LocalPosition.X, 1.0f, ViewportGeometry.GetLocalSize().X - 1.0f);
 		LocalPosition.Y = FMath::Clamp(LocalPosition.Y, 1.0f, ViewportGeometry.GetLocalSize().Y - 1.0f);
-		
-		return ViewportGeometry.LocalToAbsolute(LocalPosition);
+
+		return FVector2D(ViewportGeometry.LocalToAbsolute(LocalPosition));
 	}
 
 	return InPosition;

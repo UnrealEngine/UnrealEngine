@@ -34,7 +34,7 @@ FName FMoverCVDStyle::GetStyleSetName()
 	return StyleSetName;
 }
 
-const FVector2D Icon16x16(16.0f, 16.0f);
+const FVector2f Icon16x16(16.0f, 16.0f);
 
 TSharedRef< FSlateStyleSet > FMoverCVDStyle::Create()
 {

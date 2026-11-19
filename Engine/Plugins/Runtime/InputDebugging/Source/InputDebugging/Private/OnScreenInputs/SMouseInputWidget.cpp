@@ -94,7 +94,7 @@ int32 SMouseInputWidget::OnPaint(
 	BrushScratch.Reset();
 
 	const FOnScreenInputsStyle& Style = FOnScreenInputsStyle::Get();
-	const FVector2D LocalSizeD = AllottedGeometry.GetLocalSize();
+	const FVector2f LocalSizeD = AllottedGeometry.GetLocalSize();
 	const FVector2f LocalSize(static_cast<float>(LocalSizeD.X), static_cast<float>(LocalSizeD.Y));
 
 	// Corner radii (pixels).  We scale by LocalSize.Y — the widget is designed

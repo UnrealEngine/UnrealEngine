@@ -74,9 +74,9 @@ void SImGraph::AddLineGraph(const TArrayView<double>& Values, const SlateIM::FGr
 
 int32 SImGraph::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	const FVector2D WidgetSize = AllottedGeometry.GetLocalSize();
+	const FVector2f WidgetSize = AllottedGeometry.GetLocalSize();
 
-	TArray<FVector2D> Points;
+	TArray<FVector2f> Points;
 	for (const FSlateIMLineGraphData& LineGraph : LineGraphs)
 	{
 		Points.Reset(LineGraph.NormalizedPoints.Num());

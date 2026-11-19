@@ -151,7 +151,7 @@ bool UUAFBlendMaskFactory::ConfigureProperties()
 		TSharedPtr<SWindow> PickerWindow;
 		PickerWindow = SAssignNew(PickerWindow, SWindow)
 			.Title(LOCTEXT("SelectSetCollectionAsset", "Select Set Collection Asset"))
-			.ClientSize(FVector2D(800, 500))
+			.ClientSize(FVector2f(800, 500))
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
 			[

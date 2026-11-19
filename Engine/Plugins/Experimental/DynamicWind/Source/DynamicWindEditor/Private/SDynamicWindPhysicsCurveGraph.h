@@ -46,7 +46,7 @@ public:
 
 private:
 	/** Maps a point in graph space to widget-local pixels. */
-	FVector2D ToLocal(const FVector2f& GraphPoint, const FVector2D& LocalSize) const;
+	FVector2f ToLocal(const FVector2f& GraphPoint, const FVector2f& LocalSize) const;
 
 	TArray<FCurve> Curves;
 

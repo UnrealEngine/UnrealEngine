@@ -78,7 +78,7 @@ void UCommonTextStyle::ToTextBlockStyle(FTextBlockStyle& OutTextBlockStyle) cons
 	OutTextBlockStyle.SetFont(Font).SetColorAndOpacity(Color).SetStrikeBrush(StrikeBrush);
 	if (bUsesDropShadow)
 	{
-		OutTextBlockStyle.SetShadowOffset(ShadowOffset).SetShadowColorAndOpacity(ShadowColor);
+		OutTextBlockStyle.SetShadowOffset(FVector2f(ShadowOffset)).SetShadowColorAndOpacity(ShadowColor);
 	}
 }
 
@@ -92,7 +92,7 @@ void UCommonTextStyle::ApplyToTextBlock(const TSharedRef<STextBlock>& TextBlock)
 	TextBlock->SetColorAndOpacity(Color);
 	if (bUsesDropShadow)
 	{
-		TextBlock->SetShadowOffset(ShadowOffset);
+		TextBlock->SetShadowOffset(FVector2f(ShadowOffset));
 		TextBlock->SetShadowColorAndOpacity(ShadowColor);
 	}
 	else

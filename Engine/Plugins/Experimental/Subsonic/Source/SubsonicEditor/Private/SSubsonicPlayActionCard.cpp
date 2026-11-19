@@ -1537,7 +1537,7 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		FSlateApplication::Get().PushMenu(AsShared(), FWidgetPath(), MakeBindingMenu(Target), ScreenPosition, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+		FSlateApplication::Get().PushMenu(AsShared(), FWidgetPath(), MakeBindingMenu(Target), FVector2f(ScreenPosition), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 	}
 
 	void SSubsonicPlayActionCard::OnLaneHandleDragEnded()

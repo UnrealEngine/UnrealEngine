@@ -464,13 +464,13 @@ void SRemoteSessionStream::EnabledStreaming(bool bInStreaming)
 			RenderTarget2D->InitCustomFormat(WidgetSize.X, WidgetSize.Y, EPixelFormat::PF_B8G8R8A8, bInForceLinearGamma);
 
 			// Update UI
-			RenderTargetBrush.ImageSize = WidgetSize;
+			RenderTargetBrush.ImageSize = FVector2f(WidgetSize);
 			RenderTargetBrush.SetResourceObject(RenderTarget2D);
 
 			// Create renderer
 			VirtualWindow = SNew(SVirtualWindow).Size(WidgetSize);
 			VirtualWindow->SetContent(UserWidget->TakeWidget());
-			VirtualWindow->Resize(WidgetSize);
+			VirtualWindow->Resize(FVector2f(WidgetSize));
 
 			if (FSlateApplication::IsInitialized())
 			{

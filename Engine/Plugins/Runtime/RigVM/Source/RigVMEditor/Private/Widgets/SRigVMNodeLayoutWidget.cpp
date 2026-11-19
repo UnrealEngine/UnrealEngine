@@ -609,7 +609,7 @@ TSharedPtr<SWidget> SRigVMNodeLayoutWidget::FRigVMNodeLayoutDragDropOp::GetDefau
 
 FVector2D SRigVMNodeLayoutWidget::FRigVMNodeLayoutDragDropOp::GetDecoratorPosition() const
 {
-	return FSlateApplication::Get().GetCursorPos();
+	return FVector2D(FSlateApplication::Get().GetCursorPos());
 }
 
 FReply SRigVMNodeLayoutWidget::OnDragDetectedForRow(TSharedPtr<FNodeLayoutRow> InSourceRow)

@@ -40,7 +40,7 @@ int32 SSampledSequenceValueGridOverlay::OnPaint(const FPaintArgs& Args, const FG
 		return LayerId;
 	}
 
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	LinePoints.SetNumUninitialized(2);
 	TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
@@ -50,14 +50,14 @@ int32 SSampledSequenceValueGridOverlay::OnPaint(const FPaintArgs& Args, const FG
 		
 		for (int32 LineIndex = 0; LineIndex < SlotData.DrawCoordinates.Num(); ++LineIndex)
 		{
-			LinePoints[0] = SlotData.DrawCoordinates[LineIndex].A;
-			LinePoints[1] = SlotData.DrawCoordinates[LineIndex].B;
+			LinePoints[0] = FVector2f(SlotData.DrawCoordinates[LineIndex].A);
+			LinePoints[1] = FVector2f(SlotData.DrawCoordinates[LineIndex].B);
 
 			if (!bHideLabels)
 			{
 				const FGridLabelData& LabelData = CachedLabelData[SlotIndex];
-				const FVector2D LabelSize = FontMeasureService->Measure(LabelData.LabelTexts[LineIndex], FSlateFontInfo(FAppStyle::GetFontStyle("Regular")));
-				const FSlateLayoutTransform LabelLayoutTransform(1.0f, LabelData.LabelCoordinates[LineIndex]);
+				const FVector2f LabelSize =FontMeasureService->Measure(LabelData.LabelTexts[LineIndex], FSlateFontInfo(FAppStyle::GetFontStyle("Regular")));
+				const FSlateLayoutTransform LabelLayoutTransform(1.0f, FVector2f(LabelData.LabelCoordinates[LineIndex]));
 				float LabelRotation = 0.f;
 
 				switch (DrawingParams.Orientation)
@@ -79,7 +79,7 @@ int32 SSampledSequenceValueGridOverlay::OnPaint(const FPaintArgs& Args, const FG
 					LabelSize,
 					LabelLayoutTransform,
 					LabelRotationTransform,
-					FVector2D(0.0f, 0.0f)
+					FVector2f(0.0f, 0.0f)
 				);
 
 				FSlateDrawElement::MakeText(
@@ -119,9 +119,9 @@ FVector2D SSampledSequenceValueGridOverlay::ComputeDesiredSize(float) const
 
 void SSampledSequenceValueGridOverlay::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
-	if (AllottedGeometry.GetLocalSize() != CachedLocalSize || bForceRedraw)
+	if (FVector2D(AllottedGeometry.GetLocalSize()) != CachedLocalSize || bForceRedraw)
 	{
-		CachedLocalSize = AllottedGeometry.GetLocalSize();
+		CachedLocalSize = FVector2D(AllottedGeometry.GetLocalSize());
 		CacheDrawElements(AllottedGeometry, MaxDivisionParameter);
 		bForceRedraw = false;
 	}
@@ -216,7 +216,7 @@ void SSampledSequenceValueGridOverlay::GenerateVerticalGridLabels(const uint32 I
 		for (int32 LineIndex = 0; LineIndex < SlotData.DrawCoordinates.Num(); ++LineIndex)
 		{
 			FText LabelText = OnValueGridLabel(SlotData.PositionRatios[LineIndex]);
-			const FVector2D TextSize = FontMeasureService->Measure(LabelText, LabelTextFont);
+			const FVector2f TextSize =FontMeasureService->Measure(LabelText, LabelTextFont);
 			const FVector2D& DrawCoordinate = SlotData.DrawCoordinates[LineIndex].A;
 
 			const float TextX = SlotData.PositionRatios[LineIndex] <= 0.5 ? DrawCoordinate.X + LabelToGridPixelDistance + TextSize.Y : DrawCoordinate.X - LabelToGridPixelDistance;
@@ -256,7 +256,7 @@ void SSampledSequenceValueGridOverlay::GenerateHorizontalGridLabels(const uint32
 		for (int32 LineIndex = 0; LineIndex < SlotData.DrawCoordinates.Num(); ++LineIndex)
 		{
 			FText LabelText = OnValueGridLabel(SlotData.PositionRatios[LineIndex]);
-			const FVector2D TextSize = FontMeasureService->Measure(LabelText, LabelTextFont);
+			const FVector2f TextSize =FontMeasureService->Measure(LabelText, LabelTextFont);
 			const FVector2D& DrawCoordinate = SlotData.DrawCoordinates[LineIndex].A;
 
 			const float TextY = SlotData.PositionRatios[LineIndex] <= 0.5 ? DrawCoordinate.Y + LabelToGridPixelDistance : DrawCoordinate.Y - TextSize.Y - LabelToGridPixelDistance;

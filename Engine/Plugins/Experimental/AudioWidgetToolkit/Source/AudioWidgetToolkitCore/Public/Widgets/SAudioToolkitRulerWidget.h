@@ -65,7 +65,7 @@ namespace UE::Audio::WidgetToolkit
 		void RefreshTickCache(float InWidgetLength, EOrientation InOrientation) const;
 
 		// Largest label width and height among the last built labels and the range-end labels.
-		FVector2D ComputeLargestLabelSize() const;
+		FVector2f ComputeLargestLabelSize() const;
 
 		// Units suffix for the labels; empty unless the settings show label units.
 		FString ResolveUnitsSuffix() const;
@@ -85,9 +85,9 @@ namespace UE::Audio::WidgetToolkit
 		mutable TArray<FAudioToolkitRulerTick> CachedTicks;
 
 		// Measured label size per CachedTicks entry; empty when labels are hidden.
-		mutable TArray<FVector2D> CachedLabelSizes;
+		mutable TArray<FVector2f> CachedLabelSizes;
 
-		mutable FVector2D CachedTickLabelSize = FVector2D::ZeroVector;
+		mutable FVector2f CachedTickLabelSize = FVector2f::ZeroVector;
 		mutable bool bTicksDirty = true;
 		mutable float CachedWidgetLength = 0.0f;
 		mutable EOrientation CachedOrientation = Orient_Vertical;

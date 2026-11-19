@@ -734,7 +734,7 @@ void UFractureToolGenerateAsset::OpenGenerateAssetDialog(TArray<AActor*>& Actors
 	SAssignNew(PickAssetPathWindow, SWindow)
 		.Title(LOCTEXT("SelectPath", "Select Path"))
 		.ToolTipText(LOCTEXT("SelectPathTooltip", "Select the asset path for your new Geometry Collection"))
-		.ClientSize(FVector2D(500, 500));
+		.ClientSize(FVector2f(500, 500));
 
 	AssetPath = GetDefaultAssetPath(Actors);
 

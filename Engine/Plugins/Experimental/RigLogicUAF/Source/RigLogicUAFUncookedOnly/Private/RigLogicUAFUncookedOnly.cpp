@@ -32,7 +32,7 @@ namespace UE::UAF
     		StyleSet->SetContentRoot(PluginPath / TEXT("Resources"));
 
     		const FName BrushName = "RigLogicUAF_Icon";
-    		StyleSet->Set(BrushName, new FSlateImageBrush(StyleSet->RootToContentDir(TEXT("Icon128"), TEXT(".png")), FVector2D(16, 16)));
+    		StyleSet->Set(BrushName, new FSlateImageBrush(StyleSet->RootToContentDir(TEXT("Icon128"), TEXT(".png")), FVector2f(16, 16)));
 
     		FSlateStyleRegistry::RegisterSlateStyle(*StyleSet);
     		RegisteredBrush = StyleSet->GetBrush(BrushName);

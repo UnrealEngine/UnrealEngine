@@ -286,13 +286,13 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		const FVector2D LocalSize = WaveGeometry.GetLocalSize();
+		const FVector2f LocalSize = WaveGeometry.GetLocalSize();
 		const float X = FMath::Clamp(CurrentPlayheadSeconds.GetValue() / DurationSeconds, 0.0f, 1.0f) * LocalSize.X;
 
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNum(2);
-		LinePoints[0] = FVector2D(X, 0.0f);
-		LinePoints[1] = FVector2D(X, LocalSize.Y);
+		LinePoints[0] = FVector2f(X, 0.0f);
+		LinePoints[1] = FVector2f(X, LocalSize.Y);
 
 		FSlateDrawElement::MakeLines(OutDrawElements, LayerId, WaveGeometry.ToPaintGeometry(), LinePoints, ESlateDrawEffect::None, Style.PlayheadColor);
 	}
@@ -302,13 +302,13 @@ namespace UE::Subsonic::Editor
 		using namespace WaveformLanePrivate;
 
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+		const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
 		const float Y = LocalSize.Y - TimeRowHeight + TimeRowTopPadding;
 
 		for (const float Fraction : { 0.0f, 0.5f, 1.0f })
 		{
 			const FString Label = FString::Printf(TEXT("%.2fs"), DurationSeconds * Fraction);
-			const FVector2D LabelSize = FontMeasure->Measure(Label, Style.TimeTextFont);
+			const FVector2f LabelSize = FontMeasure->Measure(Label, Style.TimeTextFont);
 
 			// Between left- and right-aligned, so the middle label centres and the ends stay inside the lane.
 			const float X = FMath::Lerp(LabelInset, LocalSize.X - LabelInset - LabelSize.X, Fraction);
@@ -316,7 +316,7 @@ namespace UE::Subsonic::Editor
 			FSlateDrawElement::MakeText(
 				OutDrawElements,
 				LayerId,
-				AllottedGeometry.ToPaintGeometry(LabelSize, FSlateLayoutTransform(FVector2D(X, Y))),
+				AllottedGeometry.ToPaintGeometry(LabelSize, FSlateLayoutTransform(FVector2f(X, Y))),
 				Label,
 				Style.TimeTextFont,
 				ESlateDrawEffect::None,
@@ -331,13 +331,13 @@ namespace UE::Subsonic::Editor
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		const FString TopLabel(TEXT("1.0"));
 		const FString BottomLabel(TEXT("-1.0"));
-		const FVector2D TopLabelSize = FontMeasure->Measure(TopLabel, Style.ValueTextFont);
-		const FVector2D BottomLabelSize = FontMeasure->Measure(BottomLabel, Style.ValueTextFont);
+		const FVector2f TopLabelSize = FontMeasure->Measure(TopLabel, Style.ValueTextFont);
+		const FVector2f BottomLabelSize =FontMeasure->Measure(BottomLabel, Style.ValueTextFont);
 
 		FSlateDrawElement::MakeText(
 			OutDrawElements,
 			LayerId,
-			AllottedGeometry.ToPaintGeometry(TopLabelSize, FSlateLayoutTransform(FVector2D(LabelInset, ValueLabelTop))),
+			AllottedGeometry.ToPaintGeometry(TopLabelSize, FSlateLayoutTransform(FVector2f(LabelInset, ValueLabelTop))),
 			TopLabel,
 			Style.ValueTextFont,
 			ESlateDrawEffect::None,
@@ -346,7 +346,7 @@ namespace UE::Subsonic::Editor
 		FSlateDrawElement::MakeText(
 			OutDrawElements,
 			LayerId,
-			AllottedGeometry.ToPaintGeometry(BottomLabelSize, FSlateLayoutTransform(FVector2D(LabelInset, WaveBottom - BottomLabelSize.Y))),
+			AllottedGeometry.ToPaintGeometry(BottomLabelSize, FSlateLayoutTransform(FVector2f(LabelInset, WaveBottom - BottomLabelSize.Y))),
 			BottomLabel,
 			Style.ValueTextFont,
 			ESlateDrawEffect::None,
@@ -357,7 +357,7 @@ namespace UE::Subsonic::Editor
 	{
 		using namespace WaveformLanePrivate;
 
-		const FVector2D LocalSize = WaveGeometry.GetLocalSize();
+		const FVector2f LocalSize = WaveGeometry.GetLocalSize();
 		const int32 NumBands = CachedBands.Num();
 		const float BandHeight = LocalSize.Y / FMath::Max(1, NumBands);
 		const float BandPeakHeight = BandHeight * 0.5f * PeakHeightFraction;
@@ -383,7 +383,7 @@ namespace UE::Subsonic::Editor
 				FSlateDrawElement::MakeBox(
 					OutDrawElements,
 					LayerId,
-					WaveGeometry.ToPaintGeometry(FVector2D(Style.BarWidth, Height), FSlateLayoutTransform(FVector2D(Bar * BarPitch, (Top + Bottom - Height) * 0.5f))),
+					WaveGeometry.ToPaintGeometry(FVector2f(Style.BarWidth, Height), FSlateLayoutTransform(FVector2f(Bar * BarPitch,(Top + Bottom - Height) * 0.5f))),
 					BarBrush,
 					ESlateDrawEffect::None,
 					IsWaveformBinClipped(Bars[Bar].Max, Bars[Bar].Min, Gain) ? ClippedBarColor : BarColor);
@@ -404,7 +404,7 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		const FVector2D LocalSize = WaveGeometry.GetLocalSize();
+		const FVector2f LocalSize = WaveGeometry.GetLocalSize();
 		const float PixelsPerSecond = DurationSeconds > 0.0f ? LocalSize.X / DurationSeconds : 0.0f;
 		const float StartX = WindowStartSeconds * PixelsPerSecond;
 		const float EndX = WindowEndSeconds * PixelsPerSecond;
@@ -415,7 +415,7 @@ namespace UE::Subsonic::Editor
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId,
-				WaveGeometry.ToPaintGeometry(FVector2D(StartX, LocalSize.Y), FSlateLayoutTransform(FVector2D::ZeroVector)),
+				WaveGeometry.ToPaintGeometry(FVector2f(StartX, LocalSize.Y), FSlateLayoutTransform(FVector2f::ZeroVector)),
 				DimBrush,
 				ESlateDrawEffect::None,
 				Style.WindowDimColor);
@@ -426,7 +426,7 @@ namespace UE::Subsonic::Editor
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId,
-				WaveGeometry.ToPaintGeometry(FVector2D(LocalSize.X - EndX, LocalSize.Y), FSlateLayoutTransform(FVector2D(EndX, 0.0f))),
+				WaveGeometry.ToPaintGeometry(FVector2f(LocalSize.X - EndX, LocalSize.Y), FSlateLayoutTransform(FVector2f(EndX, 0.0f))),
 				DimBrush,
 				ESlateDrawEffect::None,
 				Style.WindowDimColor);
@@ -436,14 +436,14 @@ namespace UE::Subsonic::Editor
 		const float HalfThickness = Style.WindowLineThickness * 0.5f;
 		const float MaxLineX = FMath::Max(HalfThickness, LocalSize.X - HalfThickness);
 
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNum(2);
 
 		for (const float LineX : { StartX, EndX })
 		{
 			const float ClampedLineX = FMath::Clamp(LineX, HalfThickness, MaxLineX);
-			LinePoints[0] = FVector2D(ClampedLineX, 0.0f);
-			LinePoints[1] = FVector2D(ClampedLineX, LocalSize.Y);
+			LinePoints[0] = FVector2f(ClampedLineX, 0.0f);
+			LinePoints[1] = FVector2f(ClampedLineX, LocalSize.Y);
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId, WaveGeometry.ToPaintGeometry(), LinePoints, ESlateDrawEffect::None, Style.WindowLineColor, true, Style.WindowLineThickness);
 		}
 	}
@@ -510,7 +510,7 @@ namespace UE::Subsonic::Editor
 					FMath::Max(BoxReach.Right, ButtonRect->Right),
 					FMath::Max(BoxReach.Bottom, ButtonRect->Bottom))
 				: BoxReach;
-			return BoxAndButton.ContainsPoint(FVector2D(WavePosition));
+			return BoxAndButton.ContainsPoint(WavePosition);
 		};
 
 		// The hovered box keeps the pointer while it travels onto its button, even over another box a narrow window lays
@@ -566,10 +566,10 @@ namespace UE::Subsonic::Editor
 	{
 		using namespace WaveformLanePrivate;
 
-		const FVector2D LocalSize = Geometry.GetLocalSize();
+		const FVector2f LocalSize = Geometry.GetLocalSize();
 		const float WaveTop = bShowAxisLabels ? WaveTopPadding : 0.0f;
 		const float WaveBottom = bShowAxisLabels ? LocalSize.Y - TimeRowHeight : LocalSize.Y;
-		return Geometry.MakeChild(FVector2D(LocalSize.X, FMath::Max(0.0f, WaveBottom - WaveTop)), FSlateLayoutTransform(FVector2D(0.0f, WaveTop)));
+		return Geometry.MakeChild(FVector2f(LocalSize.X, FMath::Max(0.0f, WaveBottom - WaveTop)), FSlateLayoutTransform(FVector2f(0.0f, WaveTop)));
 	}
 
 	bool SWaveformLane::IsBoxBound(EWaveformLaneHandle Handle) const
@@ -587,7 +587,7 @@ namespace UE::Subsonic::Editor
 		{
 			const TSharedPtr<const FWaveformLaneData> DataPtr = Data.Get();
 			const TOptional<FSlateRect> ButtonRect = DataPtr.IsValid() ? GetBindButtonRect(*HoveredBox, WaveSize, DataPtr->DurationSeconds) : TOptional<FSlateRect>();
-			if (ButtonRect.IsSet() && ButtonRect->ContainsPoint(FVector2D(WavePosition)))
+			if (ButtonRect.IsSet() && ButtonRect->ContainsPoint(WavePosition))
 			{
 				return FCursorReply::Cursor(EMouseCursor::Hand);
 			}
@@ -631,7 +631,7 @@ namespace UE::Subsonic::Editor
 			if (HoveredOrButton.IsSet() && DataPtr.IsValid() && CanBindHandle.IsBound() && CanBindHandle.Execute(*HoveredOrButton))
 			{
 				const TOptional<FSlateRect> ButtonRect = GetBindButtonRect(*HoveredOrButton, WaveSize, DataPtr->DurationSeconds);
-				if (ButtonRect.IsSet() && ButtonRect->ContainsPoint(FVector2D(WavePosition)))
+				if (ButtonRect.IsSet() && ButtonRect->ContainsPoint(WavePosition))
 				{
 					OnHandleBindRequested.ExecuteIfBound(*HoveredOrButton, FVector2D(WaveGeometry.LocalToAbsolute(FVector2f(ButtonRect->Left, ButtonRect->Bottom))));
 					return FReply::Handled();
@@ -746,15 +746,15 @@ namespace UE::Subsonic::Editor
 		// MakeBox fills with the tint it is passed; the brush's own tint is not applied for us.
 		FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), &Style.BackgroundBrush, ESlateDrawEffect::None, Style.BackgroundBrush.GetTint(InWidgetStyle));
 
-		const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+		const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
 		const float WaveBottom = bShowAxisLabels ? LocalSize.Y - TimeRowHeight : LocalSize.Y;
 		const FGeometry WaveGeometry = MakeWaveGeometry(AllottedGeometry);
-		const FVector2D WaveSize = WaveGeometry.GetLocalSize();
+		const FVector2f WaveSize = WaveGeometry.GetLocalSize();
 
-		TArray<FVector2D> CenterLinePoints;
+		TArray<FVector2f> CenterLinePoints;
 		CenterLinePoints.SetNum(2);
-		CenterLinePoints[0] = FVector2D(0.0f, WaveSize.Y * 0.5f);
-		CenterLinePoints[1] = FVector2D(WaveSize.X, WaveSize.Y * 0.5f);
+		CenterLinePoints[0] = FVector2f(0.0f, WaveSize.Y * 0.5f);
+		CenterLinePoints[1] = FVector2f(WaveSize.X, WaveSize.Y * 0.5f);
 		FSlateDrawElement::MakeLines(OutDrawElements, ++LayerId, WaveGeometry.ToPaintGeometry(), CenterLinePoints, ESlateDrawEffect::None, Style.CenterLineColor);
 
 		TSharedPtr<const FWaveformLaneData> DataPtr = Data.Get();

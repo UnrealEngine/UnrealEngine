@@ -342,7 +342,7 @@ void SRigMapperDefinitionGraphEditor::ZoomToFitNodes(const TArray<URigMapperDefi
 					MaxCorner.Y = FMath::Max(MaxCorner.Y, FMath::Min(LinkedNodeBottomRight.Y, NodeBottomRight.Y + MaxLinkedNodeOffset.Y));			
 				}
 			}
-			GraphEditor->GetGraphPanel()->JumpToRect(MinCorner, MaxCorner);
+			GraphEditor->GetGraphPanel()->JumpToRect(FVector2f(MinCorner), FVector2f(MaxCorner));
 		}
 	}
 }
@@ -491,7 +491,7 @@ void SRigMapperDefinitionGraphEditor::SetFocusOnNode(URigMapperDefinitionEditorG
 			MaxCorner.X = FMath::Max(MaxCorner.X, NodeBottomRight.X);
 			MaxCorner.Y = FMath::Max(MaxCorner.Y, NodeBottomRight.Y);
 		}
-		GraphEditor->GetGraphPanel()->JumpToRect(MinCorner, MaxCorner);
+		GraphEditor->GetGraphPanel()->JumpToRect(FVector2f(MinCorner), FVector2f(MaxCorner));
 	}
 
 	// Apply opacity
@@ -632,10 +632,10 @@ void SRigMapperDefinitionGraphEditor::OnCreateComment()
 		}
 	}
 
-	const FVector2D PasteLocation = GraphEditor->GetPasteLocation2f();
+	const FVector2f PasteLocation = GraphEditor->GetPasteLocation2f();
 	URigMapperDefinitionEditorGraphSchema::CreateCommentNode(
 		CurrentGraph,
-		FVector2f(static_cast<float>(PasteLocation.X), static_cast<float>(PasteLocation.Y)),
+		PasteLocation,
 		SelectedNodes,
 		/*bSelectNewNode=*/true);
 }

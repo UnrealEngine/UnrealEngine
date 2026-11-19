@@ -41,7 +41,7 @@ int32 SClassPill::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeome
 
 	// Draw background circle.
 
-	const FSlateRoundedBoxBrush PillBrush(FStyleColors::Foreground, FVector4(Radius, Radius, Radius, Radius), FVector2D(DesiredWidth, DesiredHeight));
+	const FSlateRoundedBoxBrush PillBrush(FStyleColors::Foreground, FVector4(Radius, Radius, Radius, Radius), FVector2f(DesiredWidth, DesiredHeight));
 
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,

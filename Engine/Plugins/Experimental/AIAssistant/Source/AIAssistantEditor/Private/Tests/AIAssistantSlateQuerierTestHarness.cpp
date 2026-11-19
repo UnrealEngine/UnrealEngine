@@ -17,7 +17,7 @@ UE::AIAssistant::SlateQuerier::FSlateTestHarness::FSlateTestHarness(TSharedRef<S
 {
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(FText::FromString(TEXT("Test Slate Window")))
-		.ClientSize(FVector2D(400, 200));
+		.ClientSize(FVector2f(400, 200));
 
 	FSlateApplication::Get().AddWindow(Window);
 	Window->SetContent(InWidget);

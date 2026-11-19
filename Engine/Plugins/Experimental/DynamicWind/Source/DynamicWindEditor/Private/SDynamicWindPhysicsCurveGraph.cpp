@@ -79,7 +79,7 @@ void SDynamicWindPhysicsCurveGraph::SetCurves(TArray<FCurve> InCurves, float InM
 	Invalidate(EInvalidateWidgetReason::Paint);
 }
 
-FVector2D SDynamicWindPhysicsCurveGraph::ToLocal(const FVector2f& GraphPoint, const FVector2D& LocalSize) const
+FVector2f SDynamicWindPhysicsCurveGraph::ToLocal(const FVector2f& GraphPoint, const FVector2f& LocalSize) const
 {
 	using namespace DynamicWindCurveGraph;
 
@@ -89,7 +89,7 @@ FVector2D SDynamicWindPhysicsCurveGraph::ToLocal(const FVector2f& GraphPoint, co
 	const float TX = (GraphPoint.X - XRange.X) / FMath::Max(XRange.Y - XRange.X, UE_SMALL_NUMBER);
 	const float TY = (GraphPoint.Y - YRange.X) / FMath::Max(YRange.Y - YRange.X, UE_SMALL_NUMBER);
 
-	return FVector2D(
+	return FVector2f(
 		MarginLeft + TX * PlotWidth,
 		MarginTop + (1.0f - TY) * PlotHeight);
 }
@@ -105,7 +105,7 @@ int32 SDynamicWindPhysicsCurveGraph::OnPaint(
 {
 	using namespace DynamicWindCurveGraph;
 
-	const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+	const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
 	const FPaintGeometry PaintGeometry = AllottedGeometry.ToPaintGeometry();
 	const FSlateFontInfo Font = AxisFont();
 
@@ -121,8 +121,8 @@ int32 SDynamicWindPhysicsCurveGraph::OnPaint(
 		const float Alpha = float(Division) / float(GridDivisions);
 
 		const float ValueY = FMath::Lerp(YRange.X, YRange.Y, Alpha);
-		const FVector2D RowLeft  = ToLocal(FVector2f(XRange.X, ValueY), LocalSize);
-		const FVector2D RowRight = ToLocal(FVector2f(XRange.Y, ValueY), LocalSize);
+		const FVector2f RowLeft  = ToLocal(FVector2f(XRange.X, ValueY), LocalSize);
+		const FVector2f RowRight = ToLocal(FVector2f(XRange.Y, ValueY), LocalSize);
 		FSlateDrawElement::MakeLines(
 			OutDrawElements, LayerId, PaintGeometry, { RowLeft, RowRight },
 			ESlateDrawEffect::None, GridColor, false, 1.0f);
@@ -133,8 +133,8 @@ int32 SDynamicWindPhysicsCurveGraph::OnPaint(
 			FormatAxisValue(ValueY), Font, ESlateDrawEffect::None, AxisTextColor);
 
 		const float ValueX = FMath::Lerp(XRange.X, XRange.Y, Alpha);
-		const FVector2D ColTop    = ToLocal(FVector2f(ValueX, YRange.Y), LocalSize);
-		const FVector2D ColBottom = ToLocal(FVector2f(ValueX, YRange.X), LocalSize);
+		const FVector2f ColTop    = ToLocal(FVector2f(ValueX, YRange.Y), LocalSize);
+		const FVector2f ColBottom = ToLocal(FVector2f(ValueX, YRange.X), LocalSize);
 		FSlateDrawElement::MakeLines(
 			OutDrawElements, LayerId, PaintGeometry, { ColTop, ColBottom },
 			ESlateDrawEffect::None, GridColor, false, 1.0f);
@@ -149,8 +149,8 @@ int32 SDynamicWindPhysicsCurveGraph::OnPaint(
 
 	if (MarkerLength >= XRange.X && MarkerLength <= XRange.Y)
 	{
-		const FVector2D MarkerTop    = ToLocal(FVector2f(MarkerLength, YRange.Y), LocalSize);
-		const FVector2D MarkerBottom = ToLocal(FVector2f(MarkerLength, YRange.X), LocalSize);
+		const FVector2f MarkerTop    = ToLocal(FVector2f(MarkerLength, YRange.Y), LocalSize);
+		const FVector2f MarkerBottom = ToLocal(FVector2f(MarkerLength, YRange.X), LocalSize);
 		FSlateDrawElement::MakeLines(
 			OutDrawElements, LayerId, PaintGeometry, { MarkerTop, MarkerBottom },
 			ESlateDrawEffect::None, MarkerColor, true, 1.5f);
@@ -165,7 +165,7 @@ int32 SDynamicWindPhysicsCurveGraph::OnPaint(
 			continue;
 		}
 
-		TArray<FVector2D> LocalPoints;
+		TArray<FVector2f> LocalPoints;
 		LocalPoints.Reserve(Curve.Points.Num());
 		for (const FVector2f& Point : Curve.Points)
 		{

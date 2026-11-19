@@ -465,12 +465,12 @@ TSharedRef<ITableRow> STraitStackView::HandleGenerateRow(TSharedRef<FTraitStackV
 				{
 					const FSlateBrush* DropIndicatorBrush = RowShared->GetDropIndicatorBrush(InItemDropZone);
 					static float OffsetX = 10.0f;
-					FVector2D Offset(OffsetX * RowShared->GetIndentLevel(), 0.0f);
+					FVector2f Offset(OffsetX * RowShared->GetIndentLevel(), 0.0f);
 
 					FSlateDrawElement::MakeBox(
 						OutDrawElements,
 						LayerId++,
-						AllottedGeometry.ToPaintGeometry(FVector2D(AllottedGeometry.GetLocalSize() - Offset), FSlateLayoutTransform(Offset)),
+						AllottedGeometry.ToPaintGeometry(AllottedGeometry.GetLocalSize() - Offset, FSlateLayoutTransform(Offset)),
 						DropIndicatorBrush,
 						ESlateDrawEffect::None,
 						DropIndicatorBrush->GetTint(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint()
