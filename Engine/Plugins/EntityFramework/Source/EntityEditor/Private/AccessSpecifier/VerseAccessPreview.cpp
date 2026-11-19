@@ -2,7 +2,9 @@
 
 #include "AccessSpecifier/VerseAccessPreview.h"
 
+#include "AccessSpecifier/VerseAccessSpecifierWidgets.h"
 #include "AccessSpecifier/VerseAccessUtil.h"
+#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "ISolarisEditorModule.h"
@@ -11,6 +13,21 @@
 
 UE_DEFINE_ERROR_MODULE(UE::EntityEditor::AccessSpecifier);
 UE_DEFINE_ERROR(UE::EntityEditor::AccessSpecifier, ScopeRowUnavailable);
+
+namespace UE::EntityEditor::AccessSpecifier::Private
+{
+	const FVerseAccessPreviewMarkedColumn* FindAccessPreviewMark(const UE::Editor::DataStorage::ICoreProvider& Storage, FTedsRowHandle Row)
+	{
+		return Storage.IsRowAvailable(Row) ? Storage.GetColumn<FVerseAccessPreviewMarkedColumn>(Row) : nullptr;
+	}
+
+	// Domains include path segments with no Verse definition of their own, such as a creator's top-level path
+	bool CanPreviewScopedFrom(const UE::Editor::DataStorage::ICoreProvider& Storage, FTedsRowHandle Row)
+	{
+		return Storage.IsRowAvailable(Row)
+			&& (Storage.HasColumns<FVersePathKindModuleTag>(Row) || Storage.HasColumns<FVersePathKindDomainTag>(Row));
+	}
+}
 
 bool UE::EntityEditor::AccessSpecifier::IsAccessPreviewAvailable(
 	UE::Editor::DataStorage::ICoreProvider& Storage,
@@ -36,9 +53,12 @@ TValueOrError<FVerseAccessPreviewColumn, UE::UnifiedError::FError> UE::EntityEdi
 		return MakeValue();
 	}
 
-	// A previewed row that has gone away leaves the preview inactive
+	// Verse path rows can be removed, or change kind in place when recompiled, after the preview was published
 	FVerseAccessPreviewColumn AccessPreview = *Published;
-	if (!Storage.IsRowAvailable(AccessPreview.PreviewVerseRow))
+	const bool bCanPreviewFromRow = AccessPreview.Mode == EVerseAccessPreviewMode::Scoped
+		? Private::CanPreviewScopedFrom(Storage, AccessPreview.PreviewVerseRow)
+		: Storage.IsRowAvailable(AccessPreview.PreviewVerseRow);
+	if (!bCanPreviewFromRow)
 	{
 		AccessPreview.PreviewVerseRow = FTedsRowHandle{};
 	}
@@ -64,9 +84,15 @@ TValueOrError<void, UE::UnifiedError::FError> UE::EntityEditor::AccessSpecifier:
 		NewAccessPreview.PreviewVerseRow = FTedsRowHandle{};
 		break;
 	}
-	case EVerseAccessPreviewMode::AsPublished:
+	case EVerseAccessPreviewMode::Public:
 	{
 		NewAccessPreview.PreviewVerseRow = GetVersePathRootRow(Storage);
+		break;
+	}
+	case EVerseAccessPreviewMode::Scoped:
+	{
+		const FTedsRowHandle ScopedVerseRow = NewAccessPreview.ScopedVerseRow;
+		NewAccessPreview.PreviewVerseRow = Private::CanPreviewScopedFrom(Storage, ScopedVerseRow) ? ScopedVerseRow : FTedsRowHandle{};
 		break;
 	}
 	default:
@@ -101,7 +127,7 @@ UE::Editor::DataStorage::FVerseAccessDecision UE::EntityEditor::AccessSpecifier:
 	return CanReachValueFieldFromScope(Storage, EditingContextRow, Row, EVisibleAs::Supertype, AccessPreview.PreviewVerseRow);
 }
 
-TOptional<UE::Editor::DataStorage::FVerseAccessDecision> UE::EntityEditor::AccessSpecifier::EvaluateCellAccessPreviewMark(
+void UE::EntityEditor::AccessSpecifier::UpdateCellAccessPreviewMark(
 	UE::Editor::DataStorage::ICoreProvider& Storage,
 	FTedsRowHandle CellWidgetRow,
 	FTedsRowHandle DataRow)
@@ -110,71 +136,77 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDecision> UE::EntityEditor::Acces
 
 	// Cells sit below their table viewer's widget row, which is related to the scope it shows
 	const FTedsRowHandle TableViewerRow = TableViewerUtils::GetTableViewerUiRow(&Storage, CellWidgetRow);
-	if (TableViewerRow == FTedsRowHandle{})
+	const FTedsRowHandle ScopeRow = TableViewerRow != FTedsRowHandle{}
+		? Storage.GetRelationObject(Storage.FindRelationType(IUiProvider::WidgetScopeRelationName), TableViewerRow)
+		: FTedsRowHandle{};
+	if (Storage.IsRowAvailable(ScopeRow))
 	{
-		return {};
+		const TValueOrError<FVerseAccessPreviewColumn, UE::UnifiedError::FError> AccessPreview = GetAccessPreview(Storage, ScopeRow);
+		if (AccessPreview.HasValue() && AccessPreview.GetValue().Visualization == EVerseAccessPreviewVisualization::Mark)
+		{
+			const FVerseAccessDecision Decision = GetAccessPreviewDecision(Storage, ScopeRow, DataRow, AccessPreview.GetValue());
+			if (!Decision.bAllowed)
+			{
+				SetAccessPreviewMark(Storage, CellWidgetRow, Decision, AccessPreview.GetValue().Mode);
+				return;
+			}
+		}
 	}
-	const FTedsRowHandle ScopeRow = Storage.GetRelationObject(Storage.FindRelationType(IUiProvider::WidgetScopeRelationName), TableViewerRow);
-	if (!Storage.IsRowAvailable(ScopeRow))
-	{
-		return {};
-	}
-
-	const TValueOrError<FVerseAccessPreviewColumn, UE::UnifiedError::FError> AccessPreview = GetAccessPreview(Storage, ScopeRow);
-	if (!AccessPreview.HasValue() || AccessPreview.GetValue().Visualization != EVerseAccessPreviewVisualization::Mark)
-	{
-		return {};
-	}
-
-	FVerseAccessDecision Decision = GetAccessPreviewDecision(Storage, ScopeRow, DataRow, AccessPreview.GetValue());
-	if (Decision.bAllowed)
-	{
-		return {};
-	}
-	return Decision;
-}
-
-TOptional<UE::Editor::DataStorage::FVerseAccessDecision> UE::EntityEditor::AccessSpecifier::GetAccessPreviewMark(
-	const UE::Editor::DataStorage::ICoreProvider& Storage,
-	FTedsRowHandle Row)
-{
-	if (!Storage.IsRowAvailable(Row))
-	{
-		return {};
-	}
-	if (const FVerseAccessPreviewMarkedColumn* Mark = Storage.GetColumn<FVerseAccessPreviewMarkedColumn>(Row))
-	{
-		return Mark->Decision;
-	}
-	return {};
+	ClearAccessPreviewMark(Storage, CellWidgetRow);
 }
 
 void UE::EntityEditor::AccessSpecifier::SetAccessPreviewMark(
 	UE::Editor::DataStorage::ICoreProvider& Storage,
 	FTedsRowHandle Row,
-	const TOptional<UE::Editor::DataStorage::FVerseAccessDecision>& Decision)
+	const UE::Editor::DataStorage::FVerseAccessDecision& Decision,
+	EVerseAccessPreviewMode Mode)
 {
 	if (!Storage.IsRowAvailable(Row))
 	{
 		return;
 	}
 
-	if (!Decision.IsSet())
-	{
-		if (Storage.HasColumns<FVerseAccessPreviewMarkedColumn>(Row))
-		{
-			Storage.RemoveColumn<FVerseAccessPreviewMarkedColumn>(Row);
-		}
-		return;
-	}
-
-	// Updated in place when already marked, so the mark's decorators aren't rebuilt for a new reason
+	// Updated in place when already marked, so the mark's decorators aren't rebuilt for a new reason or mode
 	if (FVerseAccessPreviewMarkedColumn* Mark = Storage.GetColumn<FVerseAccessPreviewMarkedColumn>(Row))
 	{
-		Mark->Decision = Decision.GetValue();
+		Mark->Decision = Decision;
+		Mark->Mode = Mode;
 	}
 	else
 	{
-		Storage.AddColumn(Row, FVerseAccessPreviewMarkedColumn{ .Decision = Decision.GetValue() });
+		Storage.AddColumn(Row, FVerseAccessPreviewMarkedColumn{ .Decision = Decision, .Mode = Mode });
 	}
+}
+
+void UE::EntityEditor::AccessSpecifier::ClearAccessPreviewMark(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	FTedsRowHandle Row)
+{
+	if (IsAccessPreviewMarked(Storage, Row))
+	{
+		Storage.RemoveColumn<FVerseAccessPreviewMarkedColumn>(Row);
+	}
+}
+
+bool UE::EntityEditor::AccessSpecifier::IsAccessPreviewMarked(
+	const UE::Editor::DataStorage::ICoreProvider& Storage,
+	FTedsRowHandle Row)
+{
+	return Storage.IsRowAvailable(Row) && Storage.HasColumns<FVerseAccessPreviewMarkedColumn>(Row);
+}
+
+FText UE::EntityEditor::AccessSpecifier::GetAccessPreviewMarkLabel(
+	const UE::Editor::DataStorage::ICoreProvider& Storage,
+	FTedsRowHandle Row)
+{
+	const FVerseAccessPreviewMarkedColumn* Mark = Private::FindAccessPreviewMark(Storage, Row);
+	return Mark != nullptr ? GetAccessPreviewMarkLabel(Mark->Mode) : FText::GetEmpty();
+}
+
+FText UE::EntityEditor::AccessSpecifier::GetAccessPreviewMarkToolTip(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	FTedsRowHandle Row)
+{
+	const FVerseAccessPreviewMarkedColumn* Mark = Private::FindAccessPreviewMark(Storage, Row);
+	return Mark != nullptr ? DescribeAccessDenial(Storage, Mark->Decision) : FText::GetEmpty();
 }

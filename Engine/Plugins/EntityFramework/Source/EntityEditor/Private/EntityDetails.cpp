@@ -847,7 +847,7 @@ namespace UE::EntityDetails
 	FSlateColor FEntityDetailsSCSEditorUICustomization::GetIconColorAndOpacity(const FSubobjectData& SubobjectData) const
 	{
 		if (UE::SceneGraphEditorUtil::IsRemovedComponentRow(SubobjectData)
-			|| UE::EntityEditor::AccessSpecifier::GetAccessPreviewMark(SubobjectData).IsSet())
+			|| UE::EntityEditor::AccessSpecifier::IsAccessPreviewMarked(SubobjectData))
 		{
 			return FSlateColor::UseSubduedForeground();
 		}
@@ -857,7 +857,7 @@ namespace UE::EntityDetails
 	FSlateColor FEntityDetailsSCSEditorUICustomization::GetRowNameColorAndOpacity(const FSubobjectData& SubobjectData) const
 	{
 		if (UE::SceneGraphEditorUtil::IsRemovedComponentRow(SubobjectData)
-			|| UE::EntityEditor::AccessSpecifier::GetAccessPreviewMark(SubobjectData).IsSet())
+			|| UE::EntityEditor::AccessSpecifier::IsAccessPreviewMarked(SubobjectData))
 		{
 			return FSlateColor::UseSubduedForeground();
 		}
@@ -2538,7 +2538,7 @@ namespace UE::EntityDetails
 					}
 					else if (IDetailPropertyRow* PropertyRow = DetailLayoutBuilder.EditDefaultProperty(PropertyHandle))
 					{
-						MarkPropertyRowForAccessPreview(*PropertyRow, *PropertyHandle, *DetailsPreview.Storage, PreviewDecision);
+						MarkPropertyRowForAccessPreview(*PropertyRow, *PropertyHandle, DetailsPreview, PreviewDecision);
 					}
 				}
 			}

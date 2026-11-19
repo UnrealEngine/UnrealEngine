@@ -8,8 +8,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
-class FStructOnScope;
 class IStructureDetailsView;
+template <typename T> class TStructOnScope;
 struct FPropertyChangedEvent;
 
 namespace UE::Editor::DataStorage
@@ -64,6 +64,10 @@ public:
 
 private:
 	void OnFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent);
+	void OnScopedVersePathChanged(FTedsRowHandle NewRow);
+	bool IsScopedVersePathSet() const;
+	void ResetScopedVersePath();
+	TSharedRef<SWidget> MakeScopedVersePathPicker();
 
 	UE::Editor::DataStorage::ICoreProvider* Storage = nullptr;
 	FTedsRowHandle ScopeRow = FTedsRowHandle{};
@@ -71,7 +75,7 @@ private:
 	TSharedPtr<IStructureDetailsView> DetailsView;
 
 	// The copy of the published preview the details view edits
-	TSharedPtr<FStructOnScope> AccessPreviewStruct;
+	TSharedPtr<TStructOnScope<FVerseAccessPreviewColumn>> AccessPreviewStruct;
 
 	// The published preview's version when the copy was last refreshed
 	UE::Editor::DataStorage::Scope::FScopeDataVersion LastAccessPreviewVersion;

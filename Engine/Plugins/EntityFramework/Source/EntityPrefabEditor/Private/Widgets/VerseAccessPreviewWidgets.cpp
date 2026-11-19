@@ -3,17 +3,27 @@
 #include "Widgets/VerseAccessPreviewWidgets.h"
 
 #include "AccessSpecifier/VerseAccessPreview.h"
+#include "DataStorage/Features.h"
+#include "DetailWidgetRow.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Framework/SlateDelegates.h"
+#include "IDetailPropertyRow.h"
+#include "IDetailsView.h"
+#include "IPropertyTypeCustomization.h"
 #include "IStructureDetailsView.h"
+#include "IVerseAccessSpecifierProvider.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "PropertyHandle.h"
 #include "Styling/AppStyle.h"
 #include "UObject/StructOnScope.h"
+#include "UObject/UnrealType.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SVersePathBuilderWidget.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "VerseAccessPreviewWidgets"
@@ -27,6 +37,58 @@ namespace UE::EntityPrefabEditor::AccessPreviewWidgets::Private
 			UE::EntityEditor::AccessSpecifier::GetAccessPreview(Storage, ScopeRow);
 		return AccessPreview.HasValue() ? AccessPreview.GetValue() : FVerseAccessPreviewColumn();
 	}
+
+	// Shows ScopedVerseRow as a normal details row, with a Verse path picker as its value
+	class FScopedVersePathCustomization : public IPropertyTypeCustomization
+	{
+	public:
+		FScopedVersePathCustomization(FOnGetContent InMakePicker, TAttribute<bool> InIsResetVisible, FSimpleDelegate InOnReset)
+			: MakePicker(MoveTemp(InMakePicker))
+			, IsResetVisible(MoveTemp(InIsResetVisible))
+			, OnReset(MoveTemp(InOnReset))
+		{
+		}
+
+		virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow,
+			IPropertyTypeCustomizationUtils& CustomizationUtils) override
+		{
+			HeaderRow
+			.NameContent()
+			[
+				PropertyHandle->CreatePropertyNameWidget()
+			]
+			.ValueContent()
+			.MinDesiredWidth(250.f)
+			[
+				MakePicker.Execute()
+			]
+			// The picker doesn't write through PropertyHandle, so the default reset check wouldn't notice the paths it sets
+			.OverrideResetToDefault(FResetToDefaultOverride::Create(IsResetVisible, OnReset));
+		}
+
+		virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder,
+			IPropertyTypeCustomizationUtils& CustomizationUtils) override
+		{
+		}
+
+	private:
+		FOnGetContent MakePicker;
+		TAttribute<bool> IsResetVisible;
+		FSimpleDelegate OnReset;
+	};
+
+	// Gives only ScopedVerseRow the picker, not every row handle in the settings
+	class FScopedVersePathIdentifier : public IPropertyTypeIdentifier
+	{
+	public:
+		virtual bool IsPropertyTypeCustomized(const IPropertyHandle& PropertyHandle) const override
+		{
+			const FProperty* Property = PropertyHandle.GetProperty();
+			return Property != nullptr
+				&& Property->GetOwnerStruct() == FVerseAccessPreviewColumn::StaticStruct()
+				&& Property->GetFName() == GET_MEMBER_NAME_CHECKED(FVerseAccessPreviewColumn, ScopedVerseRow);
+		}
+	};
 }
 
 void SVerseAccessPreviewBanner::Construct(const FArguments& InArgs)
@@ -93,20 +155,35 @@ void SVerseAccessPreviewBanner::Construct(const FArguments& InArgs)
 
 EVisibility SVerseAccessPreviewBanner::GetBannerVisibility() const
 {
-	return AccessPreview.Get().IsPreviewActive() ? EVisibility::Visible : EVisibility::Collapsed;
+	// Shown in Scoped mode before a path is chosen too, so the bar says what's missing
+	return AccessPreview.Get().Mode != EVerseAccessPreviewMode::None ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 FText SVerseAccessPreviewBanner::GetBannerText() const
 {
-	switch (AccessPreview.Get().Mode)
+	const FVerseAccessPreviewColumn Preview = AccessPreview.Get();
+	switch (Preview.Mode)
 	{
 	case EVerseAccessPreviewMode::None:
 	{
 		return FText::GetEmpty();
 	}
-	case EVerseAccessPreviewMode::AsPublished:
+	case EVerseAccessPreviewMode::Public:
 	{
-		return LOCTEXT("PreviewingAsPublished", "Previewing Access Specifiers (As Published)");
+		return LOCTEXT("PreviewingPublic", "Previewing Access Specifiers (Public)");
+	}
+	case EVerseAccessPreviewMode::Scoped:
+	{
+		using namespace UE::Editor::DataStorage;
+
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (Storage == nullptr || !Preview.IsPreviewActive())
+		{
+			return LOCTEXT("PreviewingScopedNoPath", "Previewing Access Specifiers (Scoped): choose a Verse path in the settings");
+		}
+		// Built each time, since a rename changes the path without changing its row
+		return FText::Format(LOCTEXT("PreviewingScoped", "Previewing Access Specifiers (Scoped from {0})"),
+			FText::FromString(GetVersePathStringForRow(*Storage, Preview.PreviewVerseRow)));
 	}
 	}
 	return FText::GetEmpty();
@@ -121,8 +198,7 @@ void SVerseAccessPreviewSettings::Construct(const FArguments& InArgs)
 	check(Storage != nullptr);
 
 	// The details view edits a copy, which is published when an edit finishes and refreshed when the preview changes elsewhere
-	AccessPreviewStruct = MakeShared<FStructOnScope>(FVerseAccessPreviewColumn::StaticStruct());
-	*reinterpret_cast<FVerseAccessPreviewColumn*>(AccessPreviewStruct->GetStructMemory()) = GetAccessPreviewOrDefault(*Storage, ScopeRow);
+	AccessPreviewStruct = MakeShared<TStructOnScope<FVerseAccessPreviewColumn>>(GetAccessPreviewOrDefault(*Storage, ScopeRow));
 	LastAccessPreviewVersion = Storage->GetScopeDataVersion<FVerseAccessPreviewColumn>(ScopeRow);
 
 	FDetailsViewArgs DetailsViewArgs;
@@ -132,8 +208,19 @@ void SVerseAccessPreviewSettings::Construct(const FArguments& InArgs)
 	DetailsViewArgs.bShowOptions = false;
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	DetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, FStructureDetailsViewArgs(), AccessPreviewStruct);
+	DetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, FStructureDetailsViewArgs(), nullptr);
 	DetailsView->GetOnFinishedChangingPropertiesDelegate().AddSP(this, &SVerseAccessPreviewSettings::OnFinishedChangingProperties);
+
+	DetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout(FTedsRowHandle::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateSPLambda(this, [this]() -> TSharedRef<IPropertyTypeCustomization>
+		{
+			FOnGetContent MakePicker = FOnGetContent::CreateSP(this, &SVerseAccessPreviewSettings::MakeScopedVersePathPicker);
+			TAttribute<bool> IsResetVisible = TAttribute<bool>::CreateSP(this, &SVerseAccessPreviewSettings::IsScopedVersePathSet);
+			FSimpleDelegate OnReset = FSimpleDelegate::CreateSP(this, &SVerseAccessPreviewSettings::ResetScopedVersePath);
+			return MakeShared<FScopedVersePathCustomization>(MoveTemp(MakePicker), MoveTemp(IsResetVisible), MoveTemp(OnReset));
+		}),
+		MakeShared<FScopedVersePathIdentifier>());
+	DetailsView->SetStructureData(AccessPreviewStruct);
 
 	ChildSlot
 	[
@@ -159,15 +246,52 @@ void SVerseAccessPreviewSettings::Tick(const FGeometry& AllottedGeometry, const 
 	if (AccessPreviewVersion != LastAccessPreviewVersion)
 	{
 		LastAccessPreviewVersion = AccessPreviewVersion;
-		*reinterpret_cast<FVerseAccessPreviewColumn*>(AccessPreviewStruct->GetStructMemory()) = GetAccessPreviewOrDefault(*Storage, ScopeRow);
+		*AccessPreviewStruct->Get() = GetAccessPreviewOrDefault(*Storage, ScopeRow);
 		DetailsView->SetStructureData(AccessPreviewStruct);
 	}
 }
 
 void SVerseAccessPreviewSettings::OnFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent)
 {
-	UE::EntityEditor::AccessSpecifier::SetAccessPreview(*Storage, ScopeRow,
-		*reinterpret_cast<const FVerseAccessPreviewColumn*>(AccessPreviewStruct->GetStructMemory()));
+	UE::EntityEditor::AccessSpecifier::SetAccessPreview(*Storage, ScopeRow, *AccessPreviewStruct->Get());
+}
+
+void SVerseAccessPreviewSettings::OnScopedVersePathChanged(FTedsRowHandle NewRow)
+{
+	using namespace UE::EntityPrefabEditor::AccessPreviewWidgets::Private;
+
+	// The picker reports no row for a path it can't use, which clears the preview's path while its warning says why
+	if (NewRow == AccessPreviewStruct->Get()->ScopedVerseRow)
+	{
+		return;
+	}
+
+	AccessPreviewStruct->Get()->ScopedVerseRow = NewRow;
+	UE::EntityEditor::AccessSpecifier::SetAccessPreview(*Storage, ScopeRow, *AccessPreviewStruct->Get());
+
+	// Takes the published copy now, so Tick doesn't rebuild the details view and clear the picker's text and warning
+	*AccessPreviewStruct->Get() = GetAccessPreviewOrDefault(*Storage, ScopeRow);
+	LastAccessPreviewVersion = Storage->GetScopeDataVersion<FVerseAccessPreviewColumn>(ScopeRow);
+}
+
+bool SVerseAccessPreviewSettings::IsScopedVersePathSet() const
+{
+	return AccessPreviewStruct->Get()->ScopedVerseRow != FTedsRowHandle{};
+}
+
+void SVerseAccessPreviewSettings::ResetScopedVersePath()
+{
+	// Publishing moves the version, so Tick rebuilds the details view and the picker comes back empty
+	AccessPreviewStruct->Get()->ScopedVerseRow = FTedsRowHandle{};
+	UE::EntityEditor::AccessSpecifier::SetAccessPreview(*Storage, ScopeRow, *AccessPreviewStruct->Get());
+}
+
+TSharedRef<SWidget> SVerseAccessPreviewSettings::MakeScopedVersePathPicker()
+{
+	return SNew(SVersePathBuilderWidget)
+		.Storage(Storage)
+		.InitialSelection(AccessPreviewStruct->Get()->ScopedVerseRow)
+		.OnPathChanged(this, &SVerseAccessPreviewSettings::OnScopedVersePathChanged);
 }
 
 #undef LOCTEXT_NAMESPACE

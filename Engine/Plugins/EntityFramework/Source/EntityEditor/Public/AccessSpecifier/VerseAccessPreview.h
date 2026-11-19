@@ -5,7 +5,7 @@
 #include "Columns/VerseAccessSpecifierColumns.h"
 #include "DataStorage/Handles.h"
 #include "Experimental/UnifiedError/UnifiedError.h"
-#include "Misc/Optional.h"
+#include "Internationalization/Text.h"
 #include "Templates/ValueOrError.h"
 
 namespace UE::Editor::DataStorage
@@ -34,7 +34,7 @@ namespace UE::EntityEditor::AccessSpecifier
 
 	/**
 	 * The access preview in effect for ScopeRow. The default when none is published or it isn't available, and inactive if the previewed row has
-	 * gone away. Errors when ScopeRow isn't available.
+	 * gone away or, for Scoped, is no longer a module or domain. Errors when ScopeRow isn't available.
 	 */
 	UE_INTERNAL ENTITYEDITOR_API TValueOrError<FVerseAccessPreviewColumn, UE::UnifiedError::FError> GetAccessPreview(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
@@ -42,7 +42,8 @@ namespace UE::EntityEditor::AccessSpecifier
 
 	/**
 	 * Publishes AccessPreview on ScopeRow, for it and the scopes under it. Sets the row content is checked from to match the mode: the Verse
-	 * path root, which only sees public content, for As Published. Only writes when it changes. Errors when ScopeRow isn't available.
+	 * path root, which only sees public content, for Public, and ScopedVerseRow for Scoped when it's a module or domain. Only writes when it
+	 * changes. Errors when ScopeRow isn't available.
 	 */
 	UE_INTERNAL ENTITYEDITOR_API TValueOrError<void, UE::UnifiedError::FError> SetAccessPreview(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
@@ -60,23 +61,42 @@ namespace UE::EntityEditor::AccessSpecifier
 		const FVerseAccessPreviewColumn& AccessPreview);
 
 	/**
-	 * The mark the table viewer cell CellWidgetRow should have, when the previewed path can't see DataRow, the row it shows. The scope is the one
-	 * the cell's table viewer widget row is related to through IUiProvider::WidgetScopeRelationName. Unset when the cell shouldn't be marked: the
-	 * previewed path sees DataRow, the table viewer has no scope, or its preview isn't set to Mark.
+	 * Marks the table viewer cell CellWidgetRow when the previewed path can't see DataRow, the row it shows, and unmarks it otherwise. The scope is
+	 * the one the cell's table viewer widget row is related to through IUiProvider::WidgetScopeRelationName. Cells are only marked while that
+	 * scope's preview is set to Mark.
 	 */
-	UE_INTERNAL ENTITYEDITOR_API TOptional<UE::Editor::DataStorage::FVerseAccessDecision> EvaluateCellAccessPreviewMark(
+	UE_INTERNAL ENTITYEDITOR_API void UpdateCellAccessPreviewMark(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		FTedsRowHandle CellWidgetRow,
 		FTedsRowHandle DataRow);
 
-	/** The decision Row, a component tree row or an outliner cell's widget row, is marked with. Unset when it isn't marked. */
-	TOptional<UE::Editor::DataStorage::FVerseAccessDecision> GetAccessPreviewMark(
+	/**
+	 * Marks Row, a component tree row or an outliner cell's widget row, as one the previewed path can't see in Mode, for the reason Decision gives.
+	 * Replaces any earlier mark.
+	 */
+	void SetAccessPreviewMark(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		FTedsRowHandle Row,
+		const UE::Editor::DataStorage::FVerseAccessDecision& Decision,
+		EVerseAccessPreviewMode Mode);
+
+	/** Removes Row's mark, if it has one. */
+	void ClearAccessPreviewMark(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		FTedsRowHandle Row);
+
+	/** Whether Row is marked because the previewed path can't see it. */
+	bool IsAccessPreviewMarked(
 		const UE::Editor::DataStorage::ICoreProvider& Storage,
 		FTedsRowHandle Row);
 
-	/** Marks Row with Decision, replacing any earlier mark, or unmarks it when Decision is unset. */
-	UE_INTERNAL ENTITYEDITOR_API void SetAccessPreviewMark(
+	/** How Row's mark reads, such as "(Hidden)". Empty when Row isn't marked. */
+	FText GetAccessPreviewMarkLabel(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		FTedsRowHandle Row);
+
+	/** Why the previewed path can't see Row, for its mark's tooltip. Empty when Row isn't marked. */
+	FText GetAccessPreviewMarkToolTip(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
-		FTedsRowHandle Row,
-		const TOptional<UE::Editor::DataStorage::FVerseAccessDecision>& Decision);
+		FTedsRowHandle Row);
 }

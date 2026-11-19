@@ -5,7 +5,6 @@
 #include "Columns/VerseAccessSpecifierColumns.h"
 #include "Containers/ArrayView.h"
 #include "IVerseAccessSpecifierProvider.h"
-#include "Misc/Optional.h"
 #include "UObject/WeakObjectPtr.h"
 
 class FProperty;
@@ -51,11 +50,17 @@ namespace UE::EntityEditor::AccessSpecifier
 	void TryAddAccessCategory(IDetailLayoutBuilder& Layout,
 							TConstArrayView<TWeakObjectPtr<UObject>> Objects);
 
-	/** How content the previewed path can't see is labelled. */
-	FText GetAccessPreviewMarkLabel();
+	/** How content the previewed path can't see is labelled in Mode. */
+	FText GetAccessPreviewMarkLabel(EVerseAccessPreviewMode Mode);
 
-	/** The decision a subobject editor row is marked with because the previewed path can't see it. Unset when it isn't marked. */
-	TOptional<UE::Editor::DataStorage::FVerseAccessDecision> GetAccessPreviewMark(const FSubobjectData& SubobjectData);
+	/** Whether a subobject editor row is marked because the previewed path can't see it. */
+	bool IsAccessPreviewMarked(const FSubobjectData& SubobjectData);
+
+	/** How a subobject editor row's mark reads. Empty when it isn't marked. */
+	FText GetAccessPreviewMarkLabel(const FSubobjectData& SubobjectData);
+
+	/** Why the previewed path can't see a subobject editor row, for its tooltip. Empty when it isn't marked. */
+	FText GetAccessPreviewMarkToolTip(const FSubobjectData& SubobjectData);
 
 	/** The access preview for the objects a details customization shows, read once per layout. */
 	struct FDetailsAccessPreview
@@ -78,6 +83,6 @@ namespace UE::EntityEditor::AccessSpecifier
 	void MarkPropertyRowForAccessPreview(
 		IDetailPropertyRow& PropertyRow,
 		const IPropertyHandle& PropertyHandle,
-		UE::Editor::DataStorage::ICoreProvider& Storage,
+		const FDetailsAccessPreview& DetailsPreview,
 		const UE::Editor::DataStorage::FVerseAccessDecision& Decision);
 }

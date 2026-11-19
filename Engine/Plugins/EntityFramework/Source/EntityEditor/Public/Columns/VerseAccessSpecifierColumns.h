@@ -29,15 +29,18 @@ enum class EVerseAccessPreviewMode : uint8
 {
 	None UMETA(DisplayName = "Default",
 		ToolTip = "You see any content that is accessible to the content's current Verse path when you are in that content's scope."),
-	AsPublished UMETA(DisplayName = "As Published", ToolTip = "You see any content that has an access specifier of public."),
+	Public UMETA(DisplayName = "Public", ToolTip = "You see any content that has an access specifier of public."),
+	Scoped UMETA(DisplayName = "Scoped",
+		ToolTip = "You see any content that is accessible to the specified Verse path even though you are not in that content's scope."),
 };
 
 /** How an access preview shows content the previewed path can't see. */
 UENUM()
 enum class EVerseAccessPreviewVisualization : uint8
 {
-	Mark UMETA(DisplayName = "Compare", ToolTip = "Applies a visual effect to content as if you are viewing the content from the specified scope."),
-	Preview UMETA(DisplayName = "Preview", ToolTip = "Hides content as if you are viewing the content from the specified scope."),
+	Mark UMETA(DisplayName = "Labeled",
+		ToolTip = "Labels content that is inaccessible as if you are viewing the content from the specified scope."),
+	Preview UMETA(DisplayName = "Hidden", ToolTip = "Hides content as if you are viewing the content from the specified scope."),
 };
 
 /**
@@ -51,6 +54,11 @@ struct FVerseAccessPreviewColumn final : public FEditorDataStorageColumn
 	/** Which Verse path content is shown as seen from. */
 	UPROPERTY(EditAnywhere, Category = "Preview", meta = (DisplayName = "Preview Access"))
 	EVerseAccessPreviewMode Mode = EVerseAccessPreviewMode::None;
+
+	/** The Verse module or domain the Scoped mode checks content from. Kept while another mode is chosen. */
+	UPROPERTY(EditAnywhere, Category = "Preview",
+		meta = (DisplayName = "Scoped Verse Path", EditCondition = "Mode == EVerseAccessPreviewMode::Scoped"))
+	FTedsRowHandle ScopedVerseRow;
 
 	/** How content the Verse path can't see is shown. */
 	UPROPERTY(EditAnywhere, Category = "Preview",
@@ -69,11 +77,15 @@ struct FVerseAccessPreviewColumn final : public FEditorDataStorageColumn
 
 	bool operator==(const FVerseAccessPreviewColumn& Other) const
 	{
-		return Mode == Other.Mode && Visualization == Other.Visualization && PreviewVerseRow == Other.PreviewVerseRow;
+		return Mode == Other.Mode && ScopedVerseRow == Other.ScopedVerseRow && Visualization == Other.Visualization
+			&& PreviewVerseRow == Other.PreviewVerseRow;
 	}
 };
 
-/** Marks a component tree row or an outliner cell's widget row the previewed path can't see, while comparing. Set through SetAccessPreviewMark. */
+/**
+ * Marks a component tree row or an outliner cell's widget row the previewed path can't see, while the preview is set to Mark. Set through
+ * SetAccessPreviewMark.
+ */
 USTRUCT(meta = (DisplayName = "Marked for access preview", Hidden))
 struct FVerseAccessPreviewMarkedColumn final : public FEditorDataStorageColumn
 {
@@ -81,4 +93,7 @@ struct FVerseAccessPreviewMarkedColumn final : public FEditorDataStorageColumn
 
 	/** Why the previewed path can't see the row, for the mark's tooltip. */
 	UE::Editor::DataStorage::FVerseAccessDecision Decision;
+
+	/** The preview mode the row was marked in, for the mark's label. */
+	EVerseAccessPreviewMode Mode = EVerseAccessPreviewMode::None;
 };

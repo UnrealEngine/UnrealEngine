@@ -3,8 +3,6 @@
 #include "AccessSpecifier/AccessPreviewDecorators.h"
 
 #include "AccessSpecifier/VerseAccessPreview.h"
-#include "AccessSpecifier/VerseAccessSpecifierWidgets.h"
-#include "AccessSpecifier/VerseAccessUtil.h"
 #include "Columns/VerseAccessSpecifierColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
@@ -61,17 +59,15 @@ TSharedPtr<SWidget> FVerseAccessPreviewMarkDecorator::CreateDecoratorWidget(
 			.Padding(FMargin(4.f, 0.f, 0.f, 0.f))
 			[
 				SNew(STextBlock)
-				.Text(GetAccessPreviewMarkLabel())
+				// Follows the mark, which changes in place when only the mode does
+				.Text(TAttribute<FText>::CreateLambda([DataStorage, WidgetRow]() -> FText
+				{
+					return DataStorage != nullptr ? GetAccessPreviewMarkLabel(*DataStorage, WidgetRow) : FText::GetEmpty();
+				}))
+				// Says why with the decision that marked the cell, which is kept up to date with the mark
 				.ToolTipText(TAttribute<FText>::CreateLambda([DataStorage, WidgetRow]() -> FText
 				{
-					if (DataStorage == nullptr)
-					{
-						return FText::GetEmpty();
-					}
-
-					// Says why with the decision that marked the cell, which is kept up to date with the mark
-					const TOptional<FVerseAccessDecision> Mark = GetAccessPreviewMark(*DataStorage, WidgetRow);
-					return Mark.IsSet() ? DescribeAccessDenial(*DataStorage, Mark.GetValue()) : FText::GetEmpty();
+					return DataStorage != nullptr ? GetAccessPreviewMarkToolTip(*DataStorage, WidgetRow) : FText::GetEmpty();
 				}))
 			];
 	}

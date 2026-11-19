@@ -152,7 +152,7 @@ void FEntityComponentCustomization::CustomizeDetails(IDetailLayoutBuilder& Detai
 
 		if (PropertyRow && !PreviewDecision.bAllowed)
 		{
-			MarkPropertyRowForAccessPreview(*PropertyRow, *PropertyHandle, *DetailsPreview.Storage, PreviewDecision);
+			MarkPropertyRowForAccessPreview(*PropertyRow, *PropertyHandle, DetailsPreview, PreviewDecision);
 		}
 	}
 }

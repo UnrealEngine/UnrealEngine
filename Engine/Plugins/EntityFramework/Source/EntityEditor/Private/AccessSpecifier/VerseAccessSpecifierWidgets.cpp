@@ -171,24 +171,45 @@ namespace UE::EntityEditor::AccessSpecifier
 		}
 	}
 
-	FText GetAccessPreviewMarkLabel()
+	FText GetAccessPreviewMarkLabel(EVerseAccessPreviewMode Mode)
 	{
-		return LOCTEXT("AccessPreviewMarkLabel", "(Hidden)");
+		return Mode == EVerseAccessPreviewMode::Scoped
+			? LOCTEXT("AccessPreviewOutOfScopeLabel", "(Out of Scope)")
+			: LOCTEXT("AccessPreviewMarkLabel", "(Hidden)");
 	}
 
-	TOptional<UE::Editor::DataStorage::FVerseAccessDecision> GetAccessPreviewMark(const FSubobjectData& SubobjectData)
+	namespace Private
+	{
+		FTedsRowHandle GetSubobjectTedsRow(const FSubobjectData& SubobjectData)
+		{
+			const FSubobjectDataSubsystemContextData_TedsRow* TedsRow =
+				SubobjectData.GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
+			return TedsRow != nullptr ? TedsRow->GetRow() : FTedsRowHandle{};
+		}
+	}
+
+	bool IsAccessPreviewMarked(const FSubobjectData& SubobjectData)
 	{
 		using namespace UE::Editor::DataStorage;
 
-		const FSubobjectDataSubsystemContextData_TedsRow* TedsRow =
-			SubobjectData.GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
 		const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		return Storage != nullptr && IsAccessPreviewMarked(*Storage, Private::GetSubobjectTedsRow(SubobjectData));
+	}
 
-		if (TedsRow == nullptr || Storage == nullptr)
-		{
-			return {};
-		}
-		return GetAccessPreviewMark(*Storage, TedsRow->GetRow());
+	FText GetAccessPreviewMarkLabel(const FSubobjectData& SubobjectData)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		return Storage != nullptr ? GetAccessPreviewMarkLabel(*Storage, Private::GetSubobjectTedsRow(SubobjectData)) : FText::GetEmpty();
+	}
+
+	FText GetAccessPreviewMarkToolTip(const FSubobjectData& SubobjectData)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		return Storage != nullptr ? GetAccessPreviewMarkToolTip(*Storage, Private::GetSubobjectTedsRow(SubobjectData)) : FText::GetEmpty();
 	}
 
 	UE::Editor::DataStorage::FVerseAccessDecision FDetailsAccessPreview::GetPropertyDecision(const FProperty& Property) const
@@ -239,12 +260,12 @@ namespace UE::EntityEditor::AccessSpecifier
 	void MarkPropertyRowForAccessPreview(
 		IDetailPropertyRow& PropertyRow,
 		const IPropertyHandle& PropertyHandle,
-		UE::Editor::DataStorage::ICoreProvider& Storage,
+		const FDetailsAccessPreview& DetailsPreview,
 		const UE::Editor::DataStorage::FVerseAccessDecision& Decision)
 	{
-		PropertyRow.DisplayName(
-			FText::Format(LOCTEXT("MarkedPropertyName", "{0} {1}"), PropertyHandle.GetPropertyDisplayName(), GetAccessPreviewMarkLabel()));
-		PropertyRow.ToolTip(DescribeAccessDenial(Storage, Decision));
+		const FText MarkLabel = GetAccessPreviewMarkLabel(DetailsPreview.AccessPreview.Mode);
+		PropertyRow.DisplayName(FText::Format(LOCTEXT("MarkedPropertyName", "{0} {1}"), PropertyHandle.GetPropertyDisplayName(), MarkLabel));
+		PropertyRow.ToolTip(DescribeAccessDenial(*DetailsPreview.Storage, Decision));
 	}
 }
 

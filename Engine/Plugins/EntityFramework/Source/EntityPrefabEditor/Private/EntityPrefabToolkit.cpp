@@ -484,7 +484,7 @@ namespace EntityPrefabToolkitLocals
 				if (UE::EntityEditor::AccessSpecifier::CanReachValueFieldFromScope(
 					*Storage, EditingContextRow, Row, UE::EntityEditor::AccessSpecifier::EVisibleAs::OwnClass).bAllowed)
 				{
-					// Rows the previewed path can't see are left out while the preview hides them. Compare marks their cells as they're built.
+					// Rows the previewed path can't see are left out in Preview, and their cells are marked as they're built in Mark.
 					if (AccessPreview.Visualization == EVerseAccessPreviewVisualization::Preview
 						&& !GetAccessPreviewDecision(*Storage, EditingContextRow, Row, AccessPreview).bAllowed)
 					{
@@ -4179,7 +4179,7 @@ void FEntityPrefabToolkit::SetupQueries()
 
 					if (Storage->IsRowAvailable(CellWidgetRow))
 					{
-						SetAccessPreviewMark(*Storage, CellWidgetRow, EvaluateCellAccessPreviewMark(*Storage, CellWidgetRow, DataRow));
+						UpdateCellAccessPreviewMark(*Storage, CellWidgetRow, DataRow);
 					}
 				});
 			};
@@ -4191,7 +4191,7 @@ void FEntityPrefabToolkit::SetupQueries()
 					FObserver(FObserver::EEvent::Add, CellWidgetTag).SetExecutionMode(EExecutionMode::GameThread),
 					[this, QueueAccessPreviewMarkUpdate](IQueryContext& Context, RowHandle CellWidgetRow, const FTypedElementRowReferenceColumn& RowReference)
 					{
-						// Only Compare marks cells
+						// Only the Mark visualization marks cells
 						if (LastAccessPreview.IsPreviewActive() && LastAccessPreview.Visualization == EVerseAccessPreviewVisualization::Mark)
 						{
 							QueueAccessPreviewMarkUpdate(Context, CellWidgetRow, RowReference.Row);

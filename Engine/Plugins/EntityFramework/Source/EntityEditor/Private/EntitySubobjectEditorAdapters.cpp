@@ -422,7 +422,7 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 		}
 		if (EntityMark.IsSet() && AccessPreview.Visualization == EVerseAccessPreviewVisualization::Mark)
 		{
-			SetAccessPreviewMark(*CoreProvider, EntityEntryRow, EntityMark);
+			SetAccessPreviewMark(*CoreProvider, EntityEntryRow, EntityMark.GetValue(), AccessPreview.Mode);
 		}
 
 		FSubobjectDataHandle EntitiesSubobjectHandle = CreateSubobjectData();
@@ -502,7 +502,7 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 			CoreProvider->AddColumn<FSceneGraphSubobjectComponent>(ComponentEntryRow);
 			if (ComponentMark.IsSet())
 			{
-				SetAccessPreviewMark(*CoreProvider, ComponentEntryRow, ComponentMark);
+				SetAccessPreviewMark(*CoreProvider, ComponentEntryRow, ComponentMark.GetValue(), AccessPreview.Mode);
 			}
 			CoreProvider->AddColumn(ComponentEntryRow,
 				FSceneGraphSubobjectRepresentedClass
@@ -1107,9 +1107,9 @@ FText FEntitySubobjectDataAdapter::GetSecondaryDisplayText(const FSubobjectData&
 	}
 
 	// The mark label follows the name, ahead of anything else shown there
-	if (GetAccessPreviewMark(Data).IsSet())
+	const FText MarkLabel = GetAccessPreviewMarkLabel(Data);
+	if (!MarkLabel.IsEmpty())
 	{
-		const FText MarkLabel = GetAccessPreviewMarkLabel();
 		return SecondaryText.IsEmpty()
 			? MarkLabel
 			: FText::Format(LOCTEXT("MarkedSecondaryText", "{0} {1}"), MarkLabel, SecondaryText);
@@ -1177,10 +1177,10 @@ FText FEntitySubobjectDataAdapter::GetToolTipText(const FSubobjectData& Data) co
 	using namespace UE::EntityEditor::AccessSpecifier;
 
 	// Rows the preview marks say why, like the outliner's marked cells
-	const TOptional<FVerseAccessDecision> Mark = GetAccessPreviewMark(Data);
-	if (ICoreProvider* Storage = Mark.IsSet() ? GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName) : nullptr)
+	const FText MarkToolTip = GetAccessPreviewMarkToolTip(Data);
+	if (!MarkToolTip.IsEmpty())
 	{
-		return DescribeAccessDenial(*Storage, Mark.GetValue());
+		return MarkToolTip;
 	}
 
 	const FSubobjectDataSubsystemContextData_TedsRow* RowData = Data.GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
