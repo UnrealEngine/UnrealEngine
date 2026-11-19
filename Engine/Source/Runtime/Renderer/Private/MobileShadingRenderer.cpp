@@ -55,6 +55,7 @@
 #include "LightSceneInfo.h"
 #include "LightSceneProxy.h"
 #include "LocalFogVolumeRendering.h"
+#include "LogRenderer.h"
 #include "Logging/LogMacros.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -783,7 +784,8 @@ void FMobileSceneRenderer::InitViews(
 		&& !ViewFamily.UseDebugViewPS()
 		&& (bRendererOutputFinalSceneColor || bShadowOnlyTimeslice);
 
-	bShouldRenderHZB = ShouldRenderHZB(Views) && bRendererOutputFinalSceneColor;
+	// No HZB when only rendering a depth prepass. Building it samples scene depth after the main pass (bKeepDepthContent below).
+	HZBDepthDecision.Requesters = bRendererOutputFinalSceneColor ? GetHZBRequesters(Views) : EMobileHZBRequesters::None;
 
 	// Wait for visibilityTaskData to finish as IsMobileSeparateTranslucencyActive depends on results from SetupMeshPasses.
 	TaskDatas.VisibilityTaskData->Finish();
@@ -820,7 +822,7 @@ void FMobileSceneRenderer::InitViews(
 		Views[0].AntiAliasingMethod == AAM_TemporalAA ||
 		bRequireSeparateViewPass ||
 		bIsFullDepthPrepassEnabled ||
-		bShouldRenderHZB ||
+		HZBDepthDecision.RequiresStoredDepth() ||
 		(bAdrenoOcclusionMode && IsVulkanPlatform(ShaderPlatform)) ||
 		GraphBuilder.IsDumpingFrame() ||
 		bVisualizeCSMOverlay;
@@ -1853,8 +1855,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 	if (bIsFullDepthPrepassEnabled)
 	{
-		// When renderer is in ERendererOutput::DepthPrepassOnly mode, bShouldRenderHZB is set to false in InitViews()
-		if (bShouldRenderHZB)
+		// When renderer is in ERendererOutput::DepthPrepassOnly mode, InitViews() decides that nothing requests the HZB
+		if (HZBDepthDecision.ShouldRenderHZB())
 		{
 			RenderHZB(GraphBuilder, SceneTextures.Depth.Resolve);
 		}
@@ -2071,7 +2073,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		VirtualTexture::EndFeedback(GraphBuilder);
 	}
 
-	if (bRendererOutputFinalSceneColor && bShouldRenderHZB && !bRequiresMultiPass)
+	if (bRendererOutputFinalSceneColor && HZBDepthDecision.ShouldRenderHZB() && !bRequiresMultiPass)
 	{
 		RenderHZB(GraphBuilder, SceneTextures.Depth.Resolve);
 	}
@@ -2519,7 +2521,7 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 	{
 		AddResolveSceneColorPass(GraphBuilder, View, SceneTextures.DepthAux);
 	}
-	if (bShouldRenderHZB && !bIsFullDepthPrepassEnabled)
+	if (HZBDepthDecision.ShouldRenderHZB() && !bIsFullDepthPrepassEnabled)
 	{
 		RenderHZB(GraphBuilder, SceneTextures.Depth.Resolve);
 	}
@@ -3212,7 +3214,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 	SceneTextures.SetupMode = ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::GBuffers | ESceneTextureSetupMode::SceneDepthAux | ESceneTextureSetupMode::SceneVelocity;
 	SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.SetupMode);
 
-	if (bShouldRenderHZB && !bIsFullDepthPrepassEnabled)
+	if (HZBDepthDecision.ShouldRenderHZB() && !bIsFullDepthPrepassEnabled)
 	{
 		RenderHZB(GraphBuilder, SceneTextures.Depth.Target);
 	}
@@ -3732,37 +3734,38 @@ void FMobileSceneRenderer::PreTonemapMSAA(FRHICommandList& RHICmdList, const FMi
 		EDRF_UseTriangleOptimization);
 }
 
-bool FMobileSceneRenderer::ShouldRenderHZB(TArrayView<FViewInfo> InViews)
+EMobileHZBRequesters FMobileSceneRenderer::GetHZBRequesters(TArrayView<FViewInfo> InViews) const
 {
+	EMobileHZBRequesters Requesters = EMobileHZBRequesters::None;
+
 	// Mobile SSAO requests HZB
-	bool bIsFeatureRequested =  RequiresMobileAmbientOcclusionPass(Scene, InViews[0]);
+	if (RequiresMobileAmbientOcclusionPass(Scene, InViews[0]))
+	{
+		Requesters |= EMobileHZBRequesters::AmbientOcclusion;
+	}
 
 	// Instance occlusion culling requires HZB
 	if (FInstanceCullingContext::IsOcclusionCullingEnabled())
 	{
-		bIsFeatureRequested = true;
+		Requesters |= EMobileHZBRequesters::InstanceOcclusionCulling;
 	}
 
-	bool bNeedsHZB = bIsFeatureRequested;
-
-	if (!bNeedsHZB)
+	// Mobile SSR requests HZB
+	for (const FViewInfo& View : InViews)
 	{
-		for (const FViewInfo& View : InViews)
+		if (IsMobileSSREnabled(View))
 		{
-			if (IsMobileSSREnabled(View))
-			{
-				bNeedsHZB = true;
-				break;
-			}
+			Requesters |= EMobileHZBRequesters::ScreenSpaceReflections;
+			break;
 		}
 	}
 
-	return bNeedsHZB;
+	return Requesters;
 }
 
 void FMobileSceneRenderer::RenderHZB(FRHICommandListImmediate& RHICmdList, const TRefCountPtr<IPooledRenderTarget>& SceneDepthZ)
 {
-	checkSlow(bShouldRenderHZB);
+	checkSlow(HZBDepthDecision.ShouldRenderHZB());
 
 	FRDGBuilder GraphBuilder(RHICmdList);
 	{

@@ -53,6 +53,7 @@
 #include "Misc/App.h"
 #include "Misc/LargeWorldCoordinates.h"
 #include "Misc/MemStack.h"
+#include "MobilePipelineState.h"
 #include "MultiGPU.h"
 #include "Nanite/NaniteShared.h"
 #include "PostProcess/LensDistortion.h"
@@ -2993,7 +2994,8 @@ protected:
 		const struct FViewOcclusionQueries& ViewOcclusionQueries,
 		FRDGBufferUAVRef OcclusionFeedback);
 
-	bool ShouldRenderHZB(TArrayView<FViewInfo> InViews);
+	/** Features that request the mobile HZB for these views. */
+	EMobileHZBRequesters GetHZBRequesters(TArrayView<FViewInfo> InViews) const;
 
 
 	/** Generate HZB */
@@ -3091,7 +3093,8 @@ private:
 	bool bModulatedShadowsInUse;
 	bool bShouldRenderCustomDepth;
 	bool bShouldRenderVelocities;
-	bool bShouldRenderHZB;
+	/** Decided once in InitViews: who requests the HZB, and so whether scene depth is stored for it. */
+	FMobileHZBDepthDecision HZBDepthDecision;
 	bool bIsFullDepthPrepassEnabled;
 	bool bIsMaskedOnlyDepthPrepassEnabled;
 	bool bRequiresSceneDepthAux;
