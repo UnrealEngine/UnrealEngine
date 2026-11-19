@@ -9,6 +9,7 @@
 #include "EntityReplicationUtil.h"
 #include "LevelEntity.h"
 #include "Engine/World.h"
+#include "Templates/UnrealTemplate.h"
 #include "Net/UnrealNetwork.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ReplicationEntityComponent.h"
@@ -111,6 +112,20 @@ UActorEntityComponent::UActorEntityComponent()
 	SetIsReplicatedByDefault(true);
 }
 
+void UActorEntityComponent::BeginDestroy()
+{
+	// Never-created components can own bridge claims without owning their root entity's registration.
+	if (IsInGameThread() && !HasBeenCreated())
+	{
+		bDestroyingTransformBridges = true;
+		if (UActorEntitySubsystem* Subsystem = UActorEntitySubsystem::Get(this))
+		{
+			Subsystem->ReleaseTransformBridges(*this);
+		}
+	}
+	Super::BeginDestroy();
+}
+
 void UActorEntityComponent::OnComponentCreated()
 {
 	Super::OnComponentCreated();
@@ -186,10 +201,20 @@ void UActorEntityComponent::OnComponentCreated()
 		}
 	}
 
-	for (const TSharedRef<FActorEntityBridge>& Bridge : ActorEntityBridges)
+	const TArray<TSharedRef<FActorEntityBridge>> BridgesToBind = ActorEntityBridges;
+	for (int32 BridgeIndex = 0; BridgeIndex < BridgesToBind.Num(); ++BridgeIndex)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(Bridge->BridgeName);
-		Bridge->Bind();
+		const TSharedRef<FActorEntityBridge>& Bridge = BridgesToBind[BridgeIndex];
+		if ((ActorEntityBridges.IsValidIndex(BridgeIndex) && ActorEntityBridges[BridgeIndex] == Bridge)
+			|| ActorEntityBridges.Contains(Bridge))
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(Bridge->BridgeName);
+			Bridge->Bind();
+			if (bDestroyingTransformBridges || !IsValid(this))
+			{
+				return;
+			}
+		}
 	}
 	
 	InteropSubsystem->RegisterActorEntity(ActorEntity, this);
@@ -276,14 +301,41 @@ void UActorEntityComponent::SetRemoveEntityOnDestruction(bool bInRemoveEntityOnD
 	MARK_PROPERTY_DIRTY_FROM_NAME(UActorEntityComponent, bRemoveEntityOnDestruction, this);
 }
 
+#if WITH_EDITOR
+void UActorEntityComponent::PostEditUndo()
+{
+	// Undo may skip OnComponentCreated; reopen before Super can register, but never during teardown.
+	if (!bInComponentDestruction && IsValid(this) && !HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+	{
+		bDestroyingTransformBridges = false;
+	}
+	Super::PostEditUndo();
+}
+#endif
+
 void UActorEntityComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
+	if (bDestroyingTransformBridges)
+	{
+		return;
+	}
+#if WITH_EDITOR
+	TGuardValue<bool> DestructionGuard(bInComponentDestruction, true);
+#endif
+	bDestroyingTransformBridges = true;
+	UActorEntitySubsystem* TransformPolicySubsystem = UActorEntitySubsystem::Get(this);
+	TArray<TSharedRef<FActorEntityBridge>> Bridges = MoveTemp(ActorEntityBridges);
 	Super::OnComponentDestroyed(bDestroyingHierarchy);
 
-	for (TSharedRef<FActorEntityBridge>& Bridge : ActorEntityBridges)
+	for (const TSharedRef<FActorEntityBridge>& Bridge : Bridges)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(Bridge->BridgeName);
 		Bridge->UnBind();
+	}
+	if (TransformPolicySubsystem)
+	{
+		// Weak owner lookups fail once GC marks this component unreachable.
+		TransformPolicySubsystem->ReleaseTransformBridges(*this);
 	}
 
 	if (verse::entity* Entity = RootEntity.Get())
@@ -410,6 +462,7 @@ TArray<TSharedRef<FActorEntityBridge>> UActorEntityComponent::CreateBridgesForEn
 				{
 					TSharedRef<FActorEntityBridge> NewBridge = BridgeInfo.FactoryFunction(Object, Entity);
 					NewBridge->Owner = BridgeInfo.Owner;
+					NewBridge->ActorEntityComponent = this;
 					NewBridge->BridgeName = BridgeInfo.EntityComponentClass.ToSoftObjectPath().GetAssetFName();
 					NewBridges.Add(MoveTemp(NewBridge));
 				}
@@ -427,13 +480,19 @@ TArray<TSharedRef<FActorEntityBridge>> UActorEntityComponent::CreateBridgesForEn
 
 void UActorEntityComponent::RemoveBridgesForOwner(const TWeakObjectPtr<const UObject>& Owner)
 {
-	for (int32 Index = ActorEntityBridges.Num() - 1; Index >= 0; --Index)
+	TArray<TSharedRef<FActorEntityBridge>> RemovedBridges;
+	ActorEntityBridges.RemoveAll([&](const TSharedRef<FActorEntityBridge>& Bridge)
 	{
-		if (ActorEntityBridges[Index]->Owner.HasSameIndexAndSerialNumber(Owner))
+		if (Bridge->Owner.HasSameIndexAndSerialNumber(Owner))
 		{
-			ActorEntityBridges[Index]->UnBind();
-			ActorEntityBridges.RemoveAt(Index);
+			RemovedBridges.Add(Bridge);
+			return true;
 		}
+		return false;
+	});
+	for (const TSharedRef<FActorEntityBridge>& Bridge : RemovedBridges)
+	{
+		Bridge->UnBind();
 	}
 }
 
@@ -545,13 +604,23 @@ void UActorEntityComponent::OnEntityReplicatedAdd(TNotNull<verse::entity*> Entit
 	}
 	else
 	{
-		for (TSharedRef<FActorEntityBridge>& NewBridge : NewBridges)
+		const int32 FirstNewBridgeIndex = ActorEntityBridges.Num();
+		ActorEntityBridges.Append(NewBridges);
+		for (int32 BridgeIndex = 0; BridgeIndex < NewBridges.Num(); ++BridgeIndex)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(NewBridge->BridgeName);
-			NewBridge->Bind();
+			const TSharedRef<FActorEntityBridge>& NewBridge = NewBridges[BridgeIndex];
+			const int32 LiveBridgeIndex = FirstNewBridgeIndex + BridgeIndex;
+			if ((ActorEntityBridges.IsValidIndex(LiveBridgeIndex) && ActorEntityBridges[LiveBridgeIndex] == NewBridge)
+				|| ActorEntityBridges.Contains(NewBridge))
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(NewBridge->BridgeName);
+				NewBridge->Bind();
+				if (bDestroyingTransformBridges || !IsValid(this))
+				{
+					return;
+				}
+			}
 		}
-
-		ActorEntityBridges.Append(MoveTemp(NewBridges));
 	}
 
 	if (bIsRootMapping)

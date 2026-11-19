@@ -7,6 +7,7 @@
 #include "Entity.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
+#include "TransformEntityComponent.h"
 
 DEFINE_LOG_CATEGORY(LogCadenceExternalPose);
 
@@ -43,12 +44,20 @@ FCadenceCharacterMovementPredictor::~FCadenceCharacterMovementPredictor()
 	}
 }
 
-bool FCadenceCharacterMovementPredictor::IsPredicting() const
+bool FCadenceCharacterMovementPredictor::IsPredicting(const verse::transform_component& Transform) const
 {
 	const UCharacterMovementComponent* CharacterMovement = Movement.Get();
 	if (const APawn* Pawn = CharacterMovement ? CharacterMovement->GetPawnOwner() : nullptr)
 	{
-		return Pawn->GetLocalRole() == ROLE_AutonomousProxy;
+		const USceneComponent* RootComponent = Pawn->GetRootComponent();
+		if (Pawn->GetLocalRole() == ROLE_AutonomousProxy && Pawn->GetMovementComponent() == CharacterMovement
+			&& RootComponent && CharacterMovement->UpdatedComponent == RootComponent)
+		{
+			if (UActorEntitySubsystem* ActorEntities = UActorEntitySubsystem::Get(&Transform))
+			{
+				return Transform.GetEntity() && ActorEntities->IsTransformBridgedTo(Transform, *RootComponent);
+			}
+		}
 	}
 	return false;
 }

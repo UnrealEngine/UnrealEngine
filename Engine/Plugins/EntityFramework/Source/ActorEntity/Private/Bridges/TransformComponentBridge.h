@@ -14,6 +14,7 @@ namespace verse
 }
 
 class AActor;
+class UActorEntitySubsystem;
 class UCapsuleComponent;
 class USceneComponent;
 
@@ -23,12 +24,25 @@ class FTransformComponentBridge : public TActorEntityBridge<verse::transform_com
 {
 
 public:
+	virtual ~FTransformComponentBridge() override;
 	virtual void Initialize(TNotNull<UObject*> InObject, TNotNull<verse::entity*> InEntity) override;
 	virtual void Bind() override;
 	virtual void UnBind() override;
 
-private:
+	bool IsBoundTo(const verse::transform_component& Transform, const USceneComponent& Component, const UActorEntityComponent& ExpectedOwner, uint64 Binding) const;
+	bool UnBindForDestruction(UActorEntitySubsystem& ExpectedSubsystem, const TWeakObjectPtr<verse::transform_component>& ExpectedTransform, const TWeakObjectPtr<UActorEntityComponent>& ExpectedOwner, const TWeakObjectPtr<USceneComponent>& ExpectedSceneComponent, uint64 Binding, bool bSuspendForUndo = false);
+#if WITH_EDITOR
+	void RestoreAfterSceneUndo(UActorEntitySubsystem& ExpectedSubsystem, const TWeakObjectPtr<verse::transform_component>& ExpectedTransform, const TWeakObjectPtr<UActorEntityComponent>& ExpectedOwner, const TWeakObjectPtr<USceneComponent>& ExpectedSceneComponent, uint64 Binding);
+#endif
 
+private:
+	void UnBindInternal();
+#if WITH_EDITOR
+	void CancelSceneUndoRestoration();
+	TWeakObjectPtr<UActorEntityComponent> SuspendedTransformBridgeOwner;
+	uint64 SuspendedTransformBridgeBinding = 0;
+#endif
+	bool IsCurrentBinding(uint64 Binding) const;
 	void OnEntityComponentTransformChanged();
 	void OnActorComponentTransformChanged(USceneComponent* SceneComponent, EUpdateTransformFlags UpdateTransformFlags = EUpdateTransformFlags::None, ETeleportType Teleport = ETeleportType::None);
 	void OnCapsuleSizeChanged(UCapsuleComponent& CapsuleComponent);
@@ -48,7 +62,13 @@ private:
 
 	TWeakObjectPtr<USceneComponent> SceneComponent;
 	TWeakObjectPtr<verse::transform_component> TransformComponent;
+	TWeakObjectPtr<UActorEntitySubsystem> PolicySubsystem;
+	TWeakObjectPtr<UActorEntityComponent> TransformBridgeOwner;
+	uint64 TransformBridgeBinding = 0;
 	FUpdateConnector UpdateTransformConnector;
+	bool bBound = false;
+	bool bBinding = false;
+	bool bUnbinding = false;
 
 	uint64 SyncedEntitySignalSerial = 0;
 

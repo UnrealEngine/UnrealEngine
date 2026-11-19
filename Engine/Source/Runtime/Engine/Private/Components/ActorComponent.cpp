@@ -7,6 +7,7 @@
 #include "Async/ParallelFor.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "ComponentReregisterContext.h"
+#include "Components/ComponentLifecycle.h"
 #include "Components/PrimitiveComponent.h"
 #include "ComponentUtils.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
@@ -73,6 +74,12 @@
 #define LOCTEXT_NAMESPACE "ActorComponent"
 
 DEFINE_LOG_CATEGORY(LogActorComponent);
+
+UE::Engine::FGameThreadComponentDestructionStarted& UE::Engine::OnGameThreadComponentDestructionStarted()
+{
+	static FGameThreadComponentDestructionStarted Event;
+	return Event;
+}
 
 DECLARE_CYCLE_STAT(TEXT("RegisterComponent"), STAT_RegisterComponent, STATGROUP_Component);
 DECLARE_CYCLE_STAT(TEXT("UnregisterComponent"), STAT_UnregisterComponent, STATGROUP_Component);
@@ -1246,6 +1253,11 @@ void UActorComponent::BeginDestroy()
 	{
 		OnComponentDestroyed(GExitPurge);
 	}
+	else if (IsInGameThread())
+	{
+		// GC also reaches components that never entered OnComponentCreated; repeated notices are intentional.
+		UE::Engine::OnGameThreadComponentDestructionStarted().Broadcast(*this);
+	}
 
 	WorldPrivate = nullptr;
 
@@ -2289,6 +2301,12 @@ void UActorComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
 	// @TODO: Would be nice to ensure(bHasBeenCreated), but there are still many places where components are created without calling OnComponentCreated
 	bHasBeenCreated = false;
+
+	// Async-loading destruction is not part of the game-thread component lifecycle notification.
+	if (IsInGameThread())
+	{
+		UE::Engine::OnGameThreadComponentDestructionStarted().Broadcast(*this);
+	}
 
 #if WITH_EDITOR
 	{

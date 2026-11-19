@@ -19,6 +19,7 @@ class UCharacterMovementComponent;
 namespace verse
 {
 	class entity;
+	class transform_component;
 }
 
 DECLARE_LOG_CATEGORY_EXTERN(LogCadenceExternalPose, Log, All);
@@ -50,8 +51,8 @@ public:
 	explicit FCadenceCharacterMovementPredictor(UCharacterMovementComponent& InMovement);
 	~FCadenceCharacterMovementPredictor();
 
-	// Can change at runtime, e.g. when the owning client's role replicates.
-	bool IsPredicting() const;
+	// Whether this CMC still moves the autonomous pawn's root through a live bridge to Transform.
+	bool IsPredicting(const verse::transform_component& Transform) const;
 
 	// Identifies the move the predicted pose currently ends. Keys only ever increase.
 	TOptional<double> GetMoveKey();

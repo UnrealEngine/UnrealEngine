@@ -155,11 +155,6 @@ namespace UE::TransformUtils
 }
 
 // The 0 to 4 scale every <predicts> transform policy cvar uses, UE::FTransformPredictUtils::EPredictsTransformPolicy.
-static int32 GPredictsDrivenTransformWritePolicy = 4;
-static FAutoConsoleVariableRef CVarPredictsDrivenTransformWritePolicy(TEXT("SceneGraph.Predicts.DrivenTransformWrite"), GPredictsDrivenTransformWritePolicy,
-	TEXT("What a client <predicts> write to a transform something outside Scene Graph drives does, such as a pawn root moved by its movement component: 0 proceeds, 1 proceeds with a warning, 2 skips with a warning, 3 skips and aborts the client prediction, 4 skips with a Verse runtime error."),
-	ECVF_Default);
-
 static int32 GPredictsTransformAddPolicy = 0;
 static FAutoConsoleVariableRef CVarPredictsTransformAddPolicy(TEXT("SceneGraph.Predicts.TransformAdd"), GPredictsTransformAddPolicy,
 	TEXT("What a client <predicts> write to an entity without a transform component does, where it would add one: 0 adds it, 1 adds it with a warning, 2 skips with a warning, 3 skips and aborts the client prediction, 4 skips with a Verse runtime error. The server's write adds the component and replicates it either way."),
@@ -173,6 +168,26 @@ static FAutoConsoleVariableRef CVarPredictsOriginTransformReadPolicy(TEXT("Scene
 static int32 GPredictsOriginTransformWritePolicy = 4;
 static FAutoConsoleVariableRef CVarPredictsOriginTransformWritePolicy(TEXT("SceneGraph.Predicts.OriginTransformWrite"), GPredictsOriginTransformWritePolicy,
 	TEXT("What a client <predicts> write to a transform under an origin does, itself or through an ancestor, since a resimulation never rewinds what the origin follows: 0 proceeds, 1 proceeds with a warning, 2 skips with a warning, 3 skips and aborts the client prediction, 4 skips with a Verse runtime error."),
+	ECVF_Default);
+
+static int32 GPredictsTransformReadPolicy = 0;
+static FAutoConsoleVariableRef CVarPredictsTransformReadPolicy(TEXT("SceneGraph.Predicts.TransformRead"), GPredictsTransformReadPolicy,
+	TEXT("What a client <predicts> read of a native Scene Graph transform does: 0 proceeds, 1 proceeds with a warning, 2 reads as the identity transform with a warning, 3 aborts the client prediction, 4 raises a Verse runtime error."),
+	ECVF_Default);
+
+static int32 GPredictsTransformWritePolicy = 0;
+static FAutoConsoleVariableRef CVarPredictsTransformWritePolicy(TEXT("SceneGraph.Predicts.TransformWrite"), GPredictsTransformWritePolicy,
+	TEXT("What a client <predicts> write to a native Scene Graph transform does: 0 proceeds, 1 proceeds with a warning, 2 skips with a warning, 3 skips and aborts the client prediction, 4 skips with a Verse runtime error."),
+	ECVF_Default);
+
+static int32 GPredictsTransformBridgeReadPolicy = 4;
+static FAutoConsoleVariableRef CVarPredictsTransformBridgeReadPolicy(TEXT("SceneGraph.Predicts.TransformBridgeRead"), GPredictsTransformBridgeReadPolicy,
+	TEXT("What a client <predicts> read of a directly actor-bridged transform does: 0 proceeds, 1 proceeds with a warning, 2 reads as the identity transform with a warning, 3 aborts the client prediction, 4 raises a Verse runtime error. Each binding uses this policy or its actor-rule override; a shared transform uses the strongest binding policy."),
+	ECVF_Default);
+
+static int32 GPredictsTransformBridgeWritePolicy = 4;
+static FAutoConsoleVariableRef CVarPredictsTransformBridgeWritePolicy(TEXT("SceneGraph.Predicts.TransformBridgeWrite"), GPredictsTransformBridgeWritePolicy,
+	TEXT("What a client <predicts> write to a directly actor-bridged transform does: 0 proceeds, 1 proceeds with a warning, 2 skips with a warning, 3 skips and aborts the client prediction, 4 skips with a Verse runtime error. Each binding uses this policy or its actor-rule override; a shared transform uses the strongest binding policy."),
 	ECVF_Default);
 
 static bool GKeepLocalWhenDependencyIsUnchanged = true;
@@ -287,15 +302,6 @@ struct UE::FTransformPredictUtils
 		}
 	}
 
-	// Whether a client <predicts> write of Transform proceeds as far as its driver goes:
-	// always when nothing outside Scene Graph drives it, under the SceneGraph.Predicts.DrivenTransformWrite policy otherwise.
-	// Called inside a client predicts context.
-	static bool IsAllowedToWriteDrivenTransform(const verse::transform_component& Transform)
-	{
-		return Transform.bAllowPredictsWrites || ProceedsUnderPolicy(PredictsTransformPolicy(GPredictsDrivenTransformWritePolicy),
-			[&Transform] { return FString::Printf(TEXT("<predicts> code can't write the transform of %s, which something outside Scene Graph drives."), *GetNameSafe(Transform.GetEntity())); });
-	}
-
 	// Whether a client <predicts> write to Entity's transform proceeds as far as origins go:
 	// always when bOriginBased is false, under the SceneGraph.Predicts.OriginTransformWrite policy otherwise.
 	// bOriginBased is the transform's own bit, or the bit a component the write adds will derive from its parent.
@@ -320,17 +326,72 @@ struct UE::FTransformPredictUtils
 			[&Transform] { return FString::Printf(TEXT("<predicts> code can't read the transform of %s, which follows an origin, itself or through an ancestor: a resimulation never rewinds what the origin follows."), *GetNameSafe(Transform.GetEntity())); });
 	}
 
+	static EPredictsTransformPolicy ResolveTransformPolicy(EPredictsTransformAccessPolicy Selector, int32 NativePolicy, int32 BridgePolicy)
+	{
+		switch (Selector)
+		{
+		case EPredictsTransformAccessPolicy::Default:
+			return PredictsTransformPolicy(NativePolicy);
+		case EPredictsTransformAccessPolicy::BridgeDefault:
+			return PredictsTransformPolicy(BridgePolicy);
+		case EPredictsTransformAccessPolicy::Proceed:
+			return EPredictsTransformPolicy::Proceed;
+		case EPredictsTransformAccessPolicy::Warn:
+			return EPredictsTransformPolicy::Warn;
+		case EPredictsTransformAccessPolicy::Skip:
+			return EPredictsTransformPolicy::Skip;
+		case EPredictsTransformAccessPolicy::Abort:
+			return EPredictsTransformPolicy::Abort;
+		case EPredictsTransformAccessPolicy::RuntimeError:
+			return EPredictsTransformPolicy::RuntimeError;
+		case EPredictsTransformAccessPolicy::BridgeDefaultAtLeastWarn:
+			return FMath::Max(PredictsTransformPolicy(BridgePolicy), EPredictsTransformPolicy::Warn);
+		case EPredictsTransformAccessPolicy::BridgeDefaultAtLeastSkip:
+			return FMath::Max(PredictsTransformPolicy(BridgePolicy), EPredictsTransformPolicy::Skip);
+		case EPredictsTransformAccessPolicy::BridgeDefaultAtLeastAbort:
+			return FMath::Max(PredictsTransformPolicy(BridgePolicy), EPredictsTransformPolicy::Abort);
+		}
+		checkf(false, TEXT("Reserved predicts transform access policy selector: %u"), static_cast<uint32>(Selector));
+		return EPredictsTransformPolicy::RuntimeError;
+	}
+
+	static bool IsAllowedToReadTransform(const verse::transform_component& Transform)
+	{
+		return IsAllowedToReadOriginBasedTransform(Transform) && ProceedsUnderPolicy(
+			ResolveTransformPolicy(Transform.PredictsTransformReadPolicy, GPredictsTransformReadPolicy, GPredictsTransformBridgeReadPolicy), [&Transform]
+			{
+				return Transform.PredictsTransformReadPolicy == EPredictsTransformAccessPolicy::Default
+					? FString::Printf(TEXT("<predicts> code can't read the native Scene Graph transform of %s."), *GetNameSafe(Transform.GetEntity()))
+					: FString::Printf(TEXT("<predicts> code can't read the transform of %s under its predicts access policy."), *GetNameSafe(Transform.GetEntity()));
+			});
+	}
+
+	static bool IsAllowedToWriteTransform(const verse::transform_component& Transform)
+	{
+		return IsAllowedToWriteOriginBasedTransform(Transform) && ProceedsUnderPolicy(
+			ResolveTransformPolicy(Transform.PredictsTransformWritePolicy, GPredictsTransformWritePolicy, GPredictsTransformBridgeWritePolicy), [&Transform]
+			{
+				return Transform.PredictsTransformWritePolicy == EPredictsTransformAccessPolicy::Default
+					? FString::Printf(TEXT("<predicts> code can't write the native Scene Graph transform of %s."), *GetNameSafe(Transform.GetEntity()))
+					: FString::Printf(TEXT("<predicts> code can't write the transform of %s under its predicts access policy."), *GetNameSafe(Transform.GetEntity()));
+			});
+	}
+
 	// Whether a client <predicts> write may add a transform component to Entity.
-	// The add policy first, by which a project can refuse the add.
 	// A rewind takes an add back as an identity transform and leaves the component in its entity,
 	// so code that asks whether the entity has one finds it in a replay from before the add.
 	// Then the origin-write policy, judged by the parent the new component composes over, origin-based when that parent is:
 	// the component's own bit exists only once it is in its entity, after the write that adds it.
-	static bool IsAllowedToAddTransformComponent(TNotNull<verse::entity*> Entity)
+	static bool IsAllowedToWriteMissingTransform(TNotNull<verse::entity*> Entity)
 	{
 		if (!verse::GetTLSPredictsClientContextNodeID().IsClient())
 		{
 			return true;
+		}
+		if (!ProceedsUnderPolicy(PredictsTransformPolicy(GPredictsTransformWritePolicy),
+			[Entity] { return FString::Printf(TEXT("<predicts> code can't write the native Scene Graph transform of %s."), *Entity->GetName()); }))
+		{
+			return false;
 		}
 		if (!ProceedsUnderPolicy(PredictsTransformPolicy(GPredictsTransformAddPolicy),
 			[Entity] { return FString::Printf(TEXT("<predicts> code can't add a transform component to %s by writing its transform; give the entity one outside <predicts>."), *Entity->GetName()); }))
@@ -496,7 +557,7 @@ FVTransform transform_component::GetGlobalTransform() const
 	// A read the policy lets through is tracked so a rewind restores what it read.
 	if (verse::GetTLSPredictsClientContextNodeID().IsClient())
 	{
-		if (!UE::FTransformPredictUtils::IsAllowedToReadOriginBasedTransform(*this))
+		if (!UE::FTransformPredictUtils::IsAllowedToReadTransform(*this))
 		{
 			return VerseSpatialMath::CreateFromFTransform(FTransform::Identity);
 		}
@@ -533,7 +594,7 @@ FVTransform transform_component::GetLocalTransform() const
 	// As in GetGlobalTransform
 	if (verse::GetTLSPredictsClientContextNodeID().IsClient())
 	{
-		if (!UE::FTransformPredictUtils::IsAllowedToReadOriginBasedTransform(*this))
+		if (!UE::FTransformPredictUtils::IsAllowedToReadTransform(*this))
 		{
 			return VerseSpatialMath::CreateFromFTransform(FTransform::Identity);
 		}
@@ -811,6 +872,13 @@ void transform_component::OnTransformUpdated(ETransformChangedSignal TransformCh
 	}
 }
 
+void transform_component::SetPredictsTransformAccessPolicies(UE::EPredictsTransformAccessPolicy ReadPolicy, UE::EPredictsTransformAccessPolicy WritePolicy)
+{
+	checkf(ReadPolicy <= UE::EPredictsTransformAccessPolicy::BridgeDefaultAtLeastAbort && WritePolicy <= UE::EPredictsTransformAccessPolicy::BridgeDefaultAtLeastAbort, TEXT("Reserved predicts transform access policy selector"));
+	PredictsTransformReadPolicy = ReadPolicy <= UE::EPredictsTransformAccessPolicy::BridgeDefaultAtLeastAbort ? ReadPolicy : UE::EPredictsTransformAccessPolicy::RuntimeError;
+	PredictsTransformWritePolicy = WritePolicy <= UE::EPredictsTransformAccessPolicy::BridgeDefaultAtLeastAbort ? WritePolicy : UE::EPredictsTransformAccessPolicy::RuntimeError;
+}
+
 void transform_component::SetGlobalFTransform(const FTransform& NewGlobalTransform)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::SetGlobalFTransform);
@@ -820,13 +888,19 @@ void transform_component::SetGlobalFTransform(const FTransform& NewGlobalTransfo
 	// A write the policies let through is tracked so a rewind restores it
 	if (verse::GetTLSPredictsClientContextNodeID().IsClient())
 	{
-		if (!UE::FTransformPredictUtils::IsAllowedToWriteDrivenTransform(*this) || 
-			!UE::FTransformPredictUtils::IsAllowedToWriteOriginBasedTransform(*this))
+		if (!UE::FTransformPredictUtils::IsAllowedToWriteTransform(*this))
 		{
 			return;
 		}
 		UE::FTransformPredictUtils::TrackPredictedTransform(this, IReplicatedMovementHandler::EPredictedAccess::Write);
 	}
+	SetGlobalFTransformUntracked(NewGlobalTransform, CurrentGlobalTransform);
+}
+
+void transform_component::SetGlobalFTransformUntracked(const FTransform& NewGlobalTransform, const FTransform& CurrentGlobalTransform)
+{
+	// Bypass predicts access checks and tracking, not normal transform updates.
+	// The caller supplies an already healed current transform.
 	if (!CurrentGlobalTransform.Equals(NewGlobalTransform))
 	{
 		GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewGlobalTransform), this);
@@ -871,13 +945,17 @@ void transform_component::SetLocalFTransform(const FTransform& NewLocalTransform
 	// A write the policies let through is tracked so a rewind restores it
 	if (verse::GetTLSPredictsClientContextNodeID().IsClient())
 	{
-		if (!UE::FTransformPredictUtils::IsAllowedToWriteDrivenTransform(*this) || 
-			!UE::FTransformPredictUtils::IsAllowedToWriteOriginBasedTransform(*this))
+		if (!UE::FTransformPredictUtils::IsAllowedToWriteTransform(*this))
 		{
 			return;
 		}
 		UE::FTransformPredictUtils::TrackPredictedTransform(this, IReplicatedMovementHandler::EPredictedAccess::Write);
 	}
+	SetLocalFTransformUntracked(NewLocalTransform, CurrentLocalTransform);
+}
+
+void transform_component::SetLocalFTransformUntracked(const FTransform& NewLocalTransform, const FTransform& CurrentLocalTransform)
+{
 	if (!CurrentLocalTransform.Equals(NewLocalTransform))
 	{
 		Modify(/*bAlwaysMarkDirty*/false);
@@ -1696,7 +1774,7 @@ void UE::SceneGraphAPI::SetGlobalFTransform(TNotNull<verse::entity*> Entity, con
 	{
 		SetGlobalTransformOnComponent(TransComp, NewGlobalTransform, TransformedElements, bInteractive);
 	}
-	else if (UE::FTransformPredictUtils::IsAllowedToAddTransformComponent(Entity))
+	else if (UE::FTransformPredictUtils::IsAllowedToWriteMissingTransform(Entity))
 	{
 		if (verse::entity* Parent = Entity->GetParentNative())
 		{
@@ -1729,7 +1807,7 @@ void UE::SceneGraphAPI::SetLocalFTransform(TNotNull<verse::entity*> Entity, cons
 	{
 		SetLocalTransformOnComponent(TransComp, NewLocalTransform, TransformedElements, bInteractive);
 	}
-	else if (UE::FTransformPredictUtils::IsAllowedToAddTransformComponent(Entity))
+	else if (UE::FTransformPredictUtils::IsAllowedToWriteMissingTransform(Entity))
 	{
 		AddTransformComponent(Entity, &NewLocalTransform);
 	}

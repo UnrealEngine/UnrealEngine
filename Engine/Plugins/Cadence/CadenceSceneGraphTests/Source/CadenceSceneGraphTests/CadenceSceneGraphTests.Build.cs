@@ -8,6 +8,11 @@ namespace UnrealBuildTool.Rules
 		{
 			SetupVerse("/UnrealEngine.com/Cadence/Tests", VerseScope.InternalAPI);
 
+			if (Target.bBuildEditor)
+			{
+				PrivateDependencyModuleNames.Add("UnrealEd");
+			}
+
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
@@ -19,6 +24,7 @@ namespace UnrealBuildTool.Rules
 					/** The perf counters and the memory footprint the perf spec reads. */
 					"CadenceInput",
 					"CadenceTests",
+					"ActorEntity",
 					"Component",
 					"Entity",
 					/** verse::player, the agent a spec possesses an entity with. */

@@ -81,9 +81,14 @@ class UActorEntityComponent : public UActorComponent
 public:
 	UActorEntityComponent();
 
+	virtual void BeginDestroy() override;
 	virtual void OnComponentCreated() override;
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
 
 	ACTORENTITY_API verse::entity* GetRootEntity() const;
 	ACTORENTITY_API void SetRootEntity(TNotNull<verse::entity*> Entity);
@@ -106,8 +111,17 @@ public:
 	ACTORENTITY_API void SetRemoveEntityOnDestruction(bool bInRemoveEntityOnDestruction);
 
 	void RemoveBridgesForOwner(const TWeakObjectPtr<const UObject>& Owner);
+	bool IsDestroyingTransformBridges() const
+	{
+		return bDestroyingTransformBridges;
+	}
 
 private:
+	bool bDestroyingTransformBridges = false;
+#if WITH_EDITOR
+	bool bInComponentDestruction = false;
+#endif
+
 	enum class ECreateBridgesBehavior
 	{
 		All,

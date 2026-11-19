@@ -114,8 +114,8 @@ namespace UE::CadenceSceneGraph
 /**
  * ICadenceStateSource over a SceneGraph entity's transform_component. Caches the LOCAL transform, the space transform_component replicates in, so neither the compare nor a restore needs parent maths; transform only, velocity is not part of an entity's state.
  *
- * A pawn root a CMC moves on the owning client is played back from its own captures (no <predicts> write ever marks it, see
- * transform_component::AllowsPredictsWrites). Beyond the summary, each slot of such a transform records the poses the frame's <predicts>
+ * The owning client's CMC root can play back its captures while no predicted write lies within the ring.
+ * Beyond the summary, each slot of such a transform records the poses the frame's <predicts>
  * phases read, the CMC move they belong to and where the CMC was: a replayed frame poses the transform per phase as it read in the forward
  * frame, a partial step interpolates between slots, and a CMC correction shifts the recorded history onto the corrected moves.
  */
@@ -395,6 +395,7 @@ private:
 	};
 
 	void ResolveMovement() const;
+	bool HasActiveMovementBinding() const;
 	bool IsRecordingMovement() const;
 	void HandlePhaseHandlersBegin(ETickingGroup Phase) const;
 	void HandlePhaseHandlersEnd(ETickingGroup Phase) const;

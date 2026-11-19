@@ -229,10 +229,15 @@ bool FCadenceEntityTransformStateSource::IsServerStateInFlight_GameThread() cons
 	return TransformComponent != nullptr && VersePredicts().ClientIsStateInFlight(*TransformComponent);
 }
 
-bool FCadenceEntityTransformStateSource::IsRecordingMovement() const
+bool FCadenceEntityTransformStateSource::HasActiveMovementBinding() const
 {
 	const verse::transform_component* TransformComponent = Transform.Get();
-	return GEnableExternalPoseCache && Movement && TransformComponent && !TransformComponent->AllowsPredictsWrites() && Movement->Predictor->IsPredicting();
+	return Movement && TransformComponent && Movement->Predictor->IsPredicting(*TransformComponent);
+}
+
+bool FCadenceEntityTransformStateSource::IsRecordingMovement() const
+{
+	return GEnableExternalPoseCache && HasActiveMovementBinding();
 }
 
 void FCadenceEntityTransformStateSource::SaveOpaqueState_GameThread(TArray<uint8>& OutBytes) const
@@ -261,6 +266,7 @@ void FCadenceEntityTransformStateSource::SaveOpaqueState_GameThread(TArray<uint8
 	Slot.Dependent = TransformComponent->GetDependentTransform();
 
 	const uint64 Frame = UCadenceSubsystem::GetCadenceFrameNumber(World);
+	Slot.bDiscontinuous = !Movement->LastCapturedLocation.IsSet();
 	if (Movement->LastCapturedLocation.IsSet())
 	{
 		Slot.bDiscontinuous = FVector::Distance(Slot.PredictedLocation, *Movement->LastCapturedLocation) > Movement->Predictor->GetMaxTravel(World->GetDeltaSeconds());

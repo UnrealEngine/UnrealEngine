@@ -5,17 +5,29 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "ActorEntityBridge.h"
 #include "Engine/World.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Templates/SubclassOf.h"
 
 #include "ActorEntitySubsystem.generated.h"
 
 class AActor;
 class FActorEntityBridge;
+class FTransformComponentBridge;
+#if WITH_EDITOR
+class FTransactionObjectEvent;
+#endif
+class UActorComponent;
 class UActorEntityComponent;
 class ULevel;
 class UPackage;
 class UPhysicsQueryConvertor;
 class USceneComponent;
+
+namespace UE
+{
+	enum class EPredictsTransformAccessPolicy : uint8;
+}
 
 namespace verse
 {
@@ -23,6 +35,7 @@ namespace verse
 	class entity;
 	class possessable_component;
 	class simulation_entity;
+	class transform_component;
 }
 
 enum class Etransform_bridge_origin : uint8;
@@ -88,6 +101,16 @@ struct FActorEntityInteropRules
 
 	UPROPERTY()
 	TArray<FName> ClientActorComponents;
+
+	// Snapshotted per bind; -1 uses the current SceneGraph.Predicts.TransformBridgeRead policy at each access.
+	// A shared transform uses the strongest read policy among its bindings.
+	UPROPERTY(meta = (ClampMin = "-1", ClampMax = "4"))
+	int32 PredictsTransformBridgeReadPolicy = -1;
+
+	// Snapshotted per bind; -1 uses the current SceneGraph.Predicts.TransformBridgeWrite policy at each access.
+	// A shared transform uses the strongest write policy among its bindings.
+	UPROPERTY(meta = (ClampMin = "-1", ClampMax = "4"))
+	int32 PredictsTransformBridgeWritePolicy = -1;
 };
 
 UCLASS(Abstract, MinimalAPI)
@@ -109,10 +132,23 @@ public:
 	ACTORENTITY_API AActor* FindActorForEntity(const verse::entity* Entity) const;
 	ACTORENTITY_API void FindActorAndComponentForEntity(const verse::entity* Entity, AActor*& OutActor, USceneComponent*& OutComponent) const;
 
+	// True only while a completed transform bridge binds this exact transform and scene component.
+	ACTORENTITY_API bool IsTransformBridgedTo(const verse::transform_component& Transform, const USceneComponent& SceneComponent) const;
+
+	// Game-thread binds exclude phase-one async-loading owners and scenes, whose destruction can run on the loading thread.
+	// Each successful bind snapshots its owner's rule; a shared transform uses the strongest remaining contribution.
+	ACTORENTITY_API uint64 ClaimTransformBridge(verse::transform_component& Transform, USceneComponent& SceneComponent, UActorEntityComponent& Owner, const TSharedRef<FTransformComponentBridge>& Bridge);
+	ACTORENTITY_API bool ReleaseTransformBridge(const TWeakObjectPtr<verse::transform_component>& Transform, const TWeakObjectPtr<UActorEntityComponent>& Owner, uint64 Binding);
+	ACTORENTITY_API void ReleaseTransformBridges(const UActorEntityComponent& Owner);
+#if WITH_EDITOR
+	void CancelTransformBridgeRestoration(const TWeakObjectPtr<USceneComponent>& SceneComponent, const TWeakObjectPtr<UActorEntityComponent>& Owner, uint64 Binding);
+#endif
+
 	ACTORENTITY_API const FActorEntityInteropRules* FindInteropRulesForActor(TNotNull<const AActor*> Actor) const;
 
 	ACTORENTITY_API void RegisterActorEntity(verse::entity* Entity, UActorEntityComponent* ActorEntityComponent);
 	void UnregisterActorEntity(verse::entity* Entity);
+
 
 	ACTORENTITY_API void ConfigureSimulationEntityForPhysics(verse::simulation_entity* SimEntity) const;
 
@@ -186,6 +222,80 @@ protected:
 	TArray<FBridgeMappingInfo> BridgeMappingInfo;
 
 	TMap<TWeakObjectPtr<verse::entity>, TWeakObjectPtr<UActorEntityComponent>> ActorEntityToComponentMap;
+
+private:
+	struct FTransformBridgeBinding
+	{
+		uint64 Token;
+		TWeakObjectPtr<UActorEntityComponent> Owner;
+		TWeakObjectPtr<USceneComponent> SceneComponent;
+		TWeakPtr<FTransformComponentBridge> Bridge;
+		int32 ReadPolicy;
+		int32 WritePolicy;
+	};
+	struct FTransformBridgeBindings
+	{
+		TArray<FTransformBridgeBinding> Bindings;
+		UE::EPredictsTransformAccessPolicy SavedReadPolicy{};
+		UE::EPredictsTransformAccessPolicy SavedWritePolicy{};
+	};
+	void UpdateTransformBridgePolicies(const TWeakObjectPtr<verse::transform_component>& Transform, const FTransformBridgeBindings& State);
+	TMap<
+		TWeakObjectPtr<verse::transform_component>,
+		FTransformBridgeBindings,
+		FDefaultSetAllocator,
+		TWeakObjectPtrMapKeyFuncs<
+			TWeakObjectPtr<verse::transform_component>,
+			FTransformBridgeBindings>> TransformBridgeBindings;
+
+	using FOwnedTransformBridgeBindings = TMap<uint64, TWeakObjectPtr<verse::transform_component>>;
+	// Owner teardown also releases factory-created bridges outside ActorEntityBridges, without scanning other actors' transforms.
+	TMap<
+		TWeakObjectPtr<UActorEntityComponent>,
+		FOwnedTransformBridgeBindings,
+		FDefaultSetAllocator,
+		TWeakObjectPtrMapKeyFuncs<
+			TWeakObjectPtr<UActorEntityComponent>,
+			FOwnedTransformBridgeBindings>> OwnedTransformBridgeBindings;
+	struct FSceneTransformBridgeBinding
+	{
+		uint64 Token;
+		TWeakObjectPtr<verse::transform_component> Transform;
+		TWeakObjectPtr<UActorEntityComponent> Owner;
+	};
+	void OnGameThreadComponentDestructionStarted(UActorComponent& Component);
+	void RemoveSceneTransformBridgeBinding(const TWeakObjectPtr<USceneComponent>& SceneComponent, const TWeakObjectPtr<verse::transform_component>& Transform, const TWeakObjectPtr<UActorEntityComponent>& Owner, uint64 Binding);
+	TMap<
+		TWeakObjectPtr<USceneComponent>,
+		TArray<FSceneTransformBridgeBinding>,
+		FDefaultSetAllocator,
+		TWeakObjectPtrMapKeyFuncs<
+			TWeakObjectPtr<USceneComponent>,
+			TArray<FSceneTransformBridgeBinding>>> SceneTransformBridgeBindings;
+	TSet<TWeakObjectPtr<USceneComponent>, TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<USceneComponent>>> DestroyingTransformBridgeScenes;
+	FDelegateHandle OnGameThreadComponentDestructionStartedHandle;
+#if WITH_EDITOR
+	struct FSuspendedTransformBridgeBinding
+	{
+		TWeakObjectPtr<verse::transform_component> Transform;
+		TWeakObjectPtr<UActorEntityComponent> Owner;
+		TWeakPtr<FTransformComponentBridge> Bridge;
+	};
+	using FSuspendedSceneTransformBridges = TMap<uint64, FSuspendedTransformBridgeBinding>;
+	using FOwnedSuspendedTransformBridges = TMap<uint64, TWeakObjectPtr<USceneComponent>>;
+	void OnTransformBridgeObjectTransacted(UObject* Object, const FTransactionObjectEvent& Event);
+	void PruneTransformBridgeRestorations();
+	TMap<TWeakObjectPtr<USceneComponent>, FSuspendedSceneTransformBridges, FDefaultSetAllocator,
+		TWeakObjectPtrMapKeyFuncs<TWeakObjectPtr<USceneComponent>, FSuspendedSceneTransformBridges>> SuspendedSceneTransformBridges;
+	TMap<TWeakObjectPtr<UActorEntityComponent>, FOwnedSuspendedTransformBridges, FDefaultSetAllocator,
+		TWeakObjectPtrMapKeyFuncs<TWeakObjectPtr<UActorEntityComponent>, FOwnedSuspendedTransformBridges>> OwnedSuspendedTransformBridges;
+	FDelegateHandle OnTransformBridgeObjectTransactedHandle;
+	FDelegateHandle OnTransformBridgePostPurgeHandle;
+#endif
+	uint64 NextTransformBridgeBinding = 0;
+	bool bDeinitializingTransformBridges = false;
+
+protected:
 
 	FDelegateHandle OnActorSpawnedHandle;
 

@@ -13,6 +13,8 @@ namespace verse
 	class entity;
 }
 
+class UActorEntityComponent;
+
 class FActorEntityBridge : public TSharedFromThis<FActorEntityBridge>
 {
 
@@ -24,6 +26,7 @@ public:
 	virtual void UnBind() {}
 
 	TWeakObjectPtr<const UObject> Owner;
+	TWeakObjectPtr<UActorEntityComponent> ActorEntityComponent;
 
 	/** Name of the entity component class this bridge maps to. Used as the profiling scope name for Bind. */
 	FName BridgeName;

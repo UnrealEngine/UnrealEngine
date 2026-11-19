@@ -12,10 +12,28 @@
 
 #include "SceneGraph.transform_component.gen.h"
 
+class FTransformComponentBridge;
 class IReplicatedMovementHandler;
 
 namespace UE
 {
+	// Stored in four-bit fields on transform_component.
+	enum class EPredictsTransformAccessPolicy : uint8
+	{
+		Default,
+		BridgeDefault,
+		Proceed,
+		Warn,
+		Skip,
+		Abort,
+		RuntimeError,
+		BridgeDefaultAtLeastWarn,
+		BridgeDefaultAtLeastSkip,
+		BridgeDefaultAtLeastAbort
+	};
+
+	static_assert(static_cast<uint8>(EPredictsTransformAccessPolicy::BridgeDefaultAtLeastAbort) < (1 << 4));
+
 	struct FTransformPredictUtils;
 }
 
@@ -165,20 +183,6 @@ public:
 	/** Re-enable the replication of the LocalTransform if it was previously disabled. */
 	ENTITY_API void EnableTransformReplication();
 
-	/**
-	 * Cleared on a transform that something outside Scene Graph drives, such as a pawn root moved by its movement component.
-	 * While cleared, a client <predicts> write does what the SceneGraph.Predicts.DrivenTransformWrite policy says.
-	 * The native SetGlobalFTransform and SetLocalFTransform apply it, to a Verse write and to a native one on its behalf alike.
-	 * SetGlobalFTransformDirect and the origin setters are outside the policy.
-	 * The driver's own writes run outside any <predicts> call, so the policy never meets them.
-	 * A replay reads the bit as it is then, so a write predicted before the driver cleared it is refused when replayed.
-	 * Not replicated: a driver clears it on the server and on each client.
-	 * DisableTransformReplication is a separate switch, on the local transform's replication.
-	 * The two vary independently.
-	 */
-	void SetAllowPredictsWrites(bool bAllow) { bAllowPredictsWrites = bAllow; }
-	bool AllowsPredictsWrites() const { return bAllowPredictsWrites; }
-
 	/** Server: set the owning entity's Iris server frame stamp to the movement handler frame of the current LocalTransform. Called on every LocalTransform write and when the entity starts replicating. */
 	void StampReplicatedServerFrame();
 
@@ -201,7 +205,20 @@ public:
 	static void RegisterPredictsTransformReplication();
 	static void UnregisterPredictsTransformReplication();
 
+	// Configure native policies while unbridged. Actor interop rules own the policies while bridged.
+	ENTITY_API void SetPredictsTransformAccessPolicies(UE::EPredictsTransformAccessPolicy ReadPolicy, UE::EPredictsTransformAccessPolicy WritePolicy);
+	void GetPredictsTransformAccessPolicies(UE::EPredictsTransformAccessPolicy& OutReadPolicy, UE::EPredictsTransformAccessPolicy& OutWritePolicy) const
+	{
+		OutReadPolicy = PredictsTransformReadPolicy;
+		OutWritePolicy = PredictsTransformWritePolicy;
+	}
+
 private:
+	ENTITY_API void SetGlobalFTransformUntracked(const FTransform& NewGlobalTransform, const FTransform& CurrentGlobalTransform);
+	void SetLocalFTransformUntracked(const FTransform& NewLocalTransform, const FTransform& CurrentLocalTransform);
+ 
+	friend class ::FTransformComponentBridge;
+
 	/** Global transform of this entity (i.e., absolute) */
 	TPtr<FVTransform> GlobalTransformInternal;
 
@@ -326,6 +343,9 @@ private:
 	 * a read within a <predicts> call whose accesses get the same id is not reported again (IReplicatedMovementHandler::TrackPredictedState).
 	 */
 	mutable uint32 PredictedAccessFrameId = 0;
+	// Intentionally placed in the alignment hole ahead of the uint64 bitfield run below. Putting them after the run grows transform_component by 16 bytes.
+	UE::EPredictsTransformAccessPolicy PredictsTransformReadPolicy:4 = UE::EPredictsTransformAccessPolicy::Default;
+	UE::EPredictsTransformAccessPolicy PredictsTransformWritePolicy:4 = UE::EPredictsTransformAccessPolicy::Default;
 	// Signal serial of UpdateTransformsConnector consumed by the last ReevaluateOriginAndUpdateTransform;
 	// the getters and UpdateTransforms reevaluate only when FExecutionManager::NeedsUpdate reports newer.
 	uint64 LastUpdateTransformsSignalSerial:56 = 0;
@@ -336,9 +356,6 @@ private:
 	uint64 bDisableTransformReplication:1 = false;
 	/** Server: the owning entity's Iris server frame stamp was last set to a frame, so a write after stamping is turned off must clear it. */
 	uint64 bHasReplicatedServerFrameStamp:1 = false;
-
-	/** Whether a client <predicts> write may move this transform, see SetAllowPredictsWrites. */
-	uint64 bAllowPredictsWrites:1 = true;
 
 	/**
 	 * Whether this transform follows an origin, itself or through an ancestor,
