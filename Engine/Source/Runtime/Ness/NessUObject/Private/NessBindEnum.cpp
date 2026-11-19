@@ -96,21 +96,40 @@ void DeclareNewEnums(TConstArrayView<const UEnum*> NewEnums)
 	}
 }
 
+// Drop declarations that have gone stale due to renames of data defined enums.
+// Owner is the current registred owner of the requested id.
+// See DropStaleBindings for UStruct.
+static void DropStaleDeclarations(const UEnum* Enum, const UEnum* Owner)
+{
+	if (Enum->IsNative())
+	{
+		// Native enums are never renamed and they never have duplicated declarations
+		check(!Owner);
+		checkSlow(!FindDynamicEnum(Enum));
+		return;
+	}
+
+	check(Owner != Enum);
+
+	if (Owner)
+	{
+		// Retirement rename: a replaced enum was renamed away from this name but still holds its id
+		DropEnum(Owner);
+	}
+
+	// Normal rename: this enum was renamed or moved but may still hold the id of its old name, no-op if undeclared
+	DropEnum(Enum);
+}
+
 bool DeclareEnum(FEnumId Id, const UEnum* Enum)
 {
 	const UEnum* Owner = FindDynamicEnumOwner(Id);
-
 	if (Owner == Enum)
 	{
 		return false; // Already declared as exactly this enum
 	}
 
-	if (Owner)
-	{
-		// The id can still be held by another live but retired/renamed enum that was originally declared with this name
-		check(!Enum->IsNative());
-		DropEnum(Owner);
-	}
+	DropStaleDeclarations(Enum, Owner);
 	checkSlow(!GUE.Enums.Find(Id));
 
 	EEnumMode Mode = Enum->HasAnyEnumFlags(EEnumFlags::Flags) ? EEnumMode::Flag : EEnumMode::Flat;

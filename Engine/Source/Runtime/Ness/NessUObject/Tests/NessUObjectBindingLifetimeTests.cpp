@@ -1034,6 +1034,37 @@ TEST_CASE_NAMED(FNessUObjectTypeUnregisterTest, "System::Core::Serialization::Ne
 		Retired->MarkAsGarbage();
 		Current->MarkAsGarbage();
 	}
+
+	SECTION("RenamedStructRebindsUnderNewName")
+	{
+		UPropertyBag* Bag = const_cast<UPropertyBag*>(UPropertyBag::GetOrCreateFromDescs({FPropertyBagPropertyDesc(MakeUniqueMemberName(TEXT("RenamedStruct")), EPropertyBagPropertyType::Int32)}));
+		const FBindId OldId = BindStruct(Bag);
+		RenameToUniqueName(Bag);
+
+		const FBindId NewId = BindStruct(Bag);
+		CHECK(NewId != OldId);
+		CHECK(FindDynamicStruct(Bag) == FOptionalBindId(NewId));
+		CHECK(GUE.Schemas.FindStruct(OldId) == nullptr);
+		CHECK(GUE.Defaults.Find(OldId) == nullptr);
+		CHECK(GUE.Schemas.FindStruct(NewId) != nullptr);
+
+		DropStruct(Bag);
+	}
+
+	SECTION("RenamedEnumRedeclaresUnderNewName")
+	{
+		UEnum* Enum = NewTransientEnum({TEXT("A"), TEXT("B")});
+		const FEnumId OldId = DeclareEnum(Enum);
+		RenameToUniqueName(Enum);
+
+		const FEnumId NewId = DeclareEnum(Enum);
+		CHECK(NewId != OldId);
+		CHECK(FindDynamicEnum(Enum) == FOptionalEnumId(NewId));
+		CHECK(GUE.Enums.Find(OldId) == nullptr);
+
+		DropEnum(Enum);
+		Enum->MarkAsGarbage();
+	}
 }
 
 static const UPropertyBag* MakeIntBag(const TCHAR* MemberBase)

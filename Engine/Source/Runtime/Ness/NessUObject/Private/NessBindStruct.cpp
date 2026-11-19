@@ -694,6 +694,30 @@ bool FStructSchemaBinder::Bind(FIndexedStruct Request)
 	return true;
 }
 
+// Drop declarations that have gone stale due to renames of data defined structs.
+// Owner is the current registred owner of the requested id.
+// See DropStaleDeclarations for UEnum.
+static void DropStaleBindings(const UStruct* Struct, const UStruct* Owner)
+{
+	if (Struct->IsNative())
+	{
+		// Native structs are never renamed, but they may have additional schema bindings like .Schema
+		check(!Owner);
+		return;
+	}
+
+	check(Owner != Struct);
+
+	if (Owner)
+	{
+		// Retirement rename: a replaced struct was renamed away from this name (e.g. by BP compilation) but still holds its id
+		DropStruct(Owner);
+	}
+
+	// Normal rename: this struct was renamed or moved but may still hold the id of its old name, no-op if unbound
+	DropStruct(Struct);
+}
+
 TArray<FIndexedStruct> FStructSchemaBinder::BindSchemas()
 {
 	TArray<FIndexedStruct> Out;
@@ -706,12 +730,7 @@ TArray<FIndexedStruct> FStructSchemaBinder::BindSchemas()
 			continue; // Already bound as exactly this struct
 		}
 
-		// The id can still be held by another live but retired/renamed (BP compilation) struct that was originally bound with this name
-		if (Owner)
-		{
-			check(!Pending.Struct->IsNative());
-			DropStruct(Owner);
-		}
+		DropStaleBindings(Pending.Struct, Owner);
 
 		if (Bind(Pending))
 		{
