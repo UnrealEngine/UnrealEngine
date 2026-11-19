@@ -13,6 +13,7 @@
 #include "AutomationDeviceClusterManager.h"
 #include "AutomationReportManager.h"
 #include "AutomatedTestResults.h"
+#include "AutomationPassJournal.h"
 #include "Async/Future.h"
 #include "ImageComparer.h"
 #include "Interfaces/IScreenShotManager.h"
@@ -284,9 +285,18 @@ protected:
 	bool GenerateTestPassHtmlIndex();
 
 	/**
-	 * Load test results from previous json test pass summary file and reflect results on reports
+	 * Reflects the previous pass on the reports for -ResumeRunTest, from the journal or else from index.json, and returns true when the
+	 * journal was the source, which the new pass then appends to.
 	 */
-	bool LoadJsonTestPassSummary(FString& ReportFilePath, TArray<IAutomationReportPtr> TestReports);
+	bool LoadPassResultsForResume(TArray<IAutomationReportPtr> TestReports, int32& OutJournalLastSeq, TSet<FString>& OutReflectedTestPaths, bool& bOutSeedAllKnownResults, FAutomatedTestPassResults& OutJournalOnly);
+
+	/** Renders index.json from the current results and marks the journal with the record it covers, rule 3 in AutomationPassJournal.h. */
+	bool RenderPassSnapshot();
+	/** Ends journal mode for the pass when a record could not be taken or the journal not opened, rule 7 in AutomationPassJournal.h. */
+	void OnJournalFault(const TCHAR* Record);
+
+	/** Renders a snapshot when results changed and the interval has passed, keeping the html report live without a render per test. */
+	void TickPassSnapshot();
 
 	/**
 	* Gather all info, warning, and error lines generated over the course of a test.
@@ -598,6 +608,22 @@ private:
 	FString DeveloperReportUrl;
 
 	bool bResumeRunTest;
+
+	/** Append-only record of the running pass under ReportExportPath, from which index.json is rendered. */
+	FAutomationPassJournal PassJournal;
+
+	/** Seconds between snapshot renders during a pass (-ReportSnapshotIntervalSeconds=), where 0 renders only at start and end. */
+	double SnapshotIntervalSeconds = 60.0;
+	double LastSnapshotTime = 0.0;
+	bool bSnapshotPending = false;
+	/** The journal faulted this pass and index.json is rendered before every dispatch, rule 7 in AutomationPassJournal.h. */
+	bool bJournalFaulted = false;
+	/** The report path lies under the automation transient folder, which every worker's session reset deletes, so the pass keeps no journal. */
+	bool bReportUnderTransientDir = false;
+	/** The running pass continues a previous one, from its journal or from its snapshot alone. */
+	bool bContinuesPreviousPass = false;
+	/** The pass has rendered its first snapshot, due at the first dispatch once the devices are known and retried until it succeeds. */
+	bool bFirstSnapshotRendered = false;
 
 #if WITH_EDITOR && !UE_BUILD_SHIPPING && WITH_AUTOMATION_TESTS
 	TSharedPtr<class FWaitForInteractiveFrameRate> InteractiveFrameRateCheck;

@@ -1679,6 +1679,9 @@ namespace Gauntlet
 				}
 			}
 
+			// The role results exist and the test result is settled; state derived from them is reconciled before any report reads it.
+			OnRoleResultsSettled();
+
 			string Message = string.Empty;
 			ITestReport Report = null;
 
@@ -1736,6 +1739,14 @@ namespace Gauntlet
 			{
 				Log.Warning("Failed to notify test session report sinks. {Exception}", Ex);
 			}
+		}
+
+		/// <summary>
+		/// Called once the role results exist and the test result is settled, before any report is created, so state derived from them is
+		/// reconciled before a derived CreateReport reads it. Nothing by default.
+		/// </summary>
+		protected virtual void OnRoleResultsSettled()
+		{
 		}
 
 		/// <summary>
@@ -2207,12 +2218,55 @@ namespace Gauntlet
 			string MainDeviceInstanceName = string.Empty;
 
 			string JsonReportPath = Path.Combine(UnrealAutomatedTestReportPath, "index.json");
-			bool IsFileReportExist = File.Exists(JsonReportPath);
-			if (IsFileReportExist)
+			UnrealAutomationPassJournal.FinishInterruptedSnapshot(UnrealAutomatedTestReportPath);
+			UnrealAutomatedTestPassResults JsonTestPassResults = null;
+			if (UnrealAutomationPassJournal.Exists(UnrealAutomatedTestReportPath))
+			{
+				// The report is built from the folded pass state, and index.json is rendered again when it is behind so the copied artifact
+				// matches. A journal with no readable header leaves index.json alone as the report.
+				try
+				{
+					JsonTestPassResults = UnrealAutomationPassJournal.LoadPassState(UnrealAutomatedTestReportPath, out string Description);
+					if (JsonTestPassResults != null)
+					{
+						Log.Verbose("Pass state for the report: {Description}", Description);
+						if (JsonTestPassResults.JournalIsAheadOfSnapshot && !JsonTestPassResults.WriteSnapshot())
+						{
+							Log.Warning("index.json under {Path} could not be rendered from the folded journal; the report is built from the folded state while the file on disk is stale, torn or absent.", UnrealAutomatedTestReportPath);
+						}
+					}
+				}
+				catch (Exception Ex)
+				{
+					Log.Warning("Failed to load the pass journal for the report; the json report alone is published. {Exception}", Ex);
+					JsonTestPassResults = null;
+				}
+			}
+			if (JsonTestPassResults == null && File.Exists(JsonReportPath))
 			{
 				Log.Verbose("Reading json Unreal Automated test report from {Path}", JsonReportPath);
-				UnrealAutomatedTestPassResults JsonTestPassResults = UnrealAutomatedTestPassResults.LoadFromJson(JsonReportPath);
-				MainDeviceInstanceName = JsonTestPassResults.Devices.Last().Instance;
+				try
+				{
+					JsonTestPassResults = UnrealAutomatedTestPassResults.LoadFromJson(JsonReportPath);
+				}
+				catch (Exception Ex)
+				{
+					// A torn or damaged index.json means no file report, not no publication.
+					Log.Warning("The json Unreal Automated test report at {Path} could not be read; the test report will be partial. {Exception}", JsonReportPath, Ex.Message);
+					JsonTestPassResults = null;
+				}
+			}
+			if (JsonTestPassResults != null && JsonTestPassResults.Tests != null && JsonTestPassResults.Tests.Count > 0 && JsonTestPassResults.Tests.All(T => T.State == TestStateType.NotRun))
+			{
+				// A report holding only the plan means the editor died before its first dispatch, and is published as no report (the missing-report
+				// warning below says so).
+				JsonTestPassResults = null;
+			}
+			bool IsFileReportExist = JsonTestPassResults != null;
+			if (IsFileReportExist)
+			{
+				// A report rendered before any device joined names none.
+				MainDeviceInstanceName = JsonTestPassResults.Devices.LastOrDefault()?.Instance ?? string.Empty;
 				// Convert test results for Horde
 				if (HordeTestPassResults is AutomatedTestSessionData SessionReport)
 				{ // Populate v2 if set before

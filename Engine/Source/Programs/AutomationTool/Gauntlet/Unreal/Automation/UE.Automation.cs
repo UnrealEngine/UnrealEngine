@@ -511,6 +511,9 @@ namespace UE
 
 		private UnrealAutomatedTestPassResults TestPassResults = null;
 
+		/// <summary>The pass state has been reconciled with the process outcome for this pass (crash or timeout marks, journal, render).</summary>
+		private bool bPassStateReconciled = false;
+
 		private DateTime LastAutomationEntryTime = DateTime.MinValue;
 
 		protected float IdleTimeoutSec = 30 * 60;
@@ -681,6 +684,7 @@ namespace UE
 			LastAutomationEntryTime = DateTime.MinValue;
 			LogReader = null;
 			TestPassResults = null;
+			bPassStateReconciled = false;
 
 			if (GetCachedConfiguration() is AutomationTestConfig Config)
 			{
@@ -712,6 +716,7 @@ namespace UE
 			LastAutomationEntryTime = DateTime.MinValue;
 			LogReader = null;
 			TestPassResults = null;
+			bPassStateReconciled = false;
 
 			return base.RestartTest();
 		}
@@ -785,7 +790,48 @@ namespace UE
 			if (TestPassResults == null)
 			{
 				string JsonReportFile = GetJsonReportPath();
-				if (JsonReportFile != null && File.Exists(JsonReportFile))
+				string ReportDir = JsonReportFile != null ? Path.GetDirectoryName(JsonReportFile) : null;
+				if (ReportDir != null)
+				{
+					UnrealAutomationPassJournal.FinishInterruptedSnapshot(ReportDir);
+				}
+				bool bPassStateRead = false;
+				if (ReportDir != null && UnrealAutomationPassJournal.Exists(ReportDir))
+				{
+					// The newest snapshot is the base and the journal records above it are replayed, rule 3 in AutomationPassJournal.h.
+					// A read that fails is retried: the journal's writer has just died and a scanner may still hold the file.
+					for (int Attempt = 1; Attempt <= 5; ++Attempt)
+					{
+						try
+						{
+							TestPassResults = UnrealAutomationPassJournal.LoadPassState(ReportDir, out string Description);
+							if (TestPassResults == null)
+							{
+								Log.Warning("The pass journal has no readable header; using the json report instead.");
+							}
+							else
+							{
+								bPassStateRead = true;
+								Log.Info("Pass state: {Description}.", Description);
+							}
+							break;
+						}
+						catch (Exception Ex)
+						{
+							if (Attempt == 5)
+							{
+								Log.Warning("Failed to load the pass journal after {Attempts} attempts; the json report alone is the base. {Exception}", Attempt, Ex);
+							}
+							else
+							{
+								System.Threading.Thread.Sleep(1000);
+							}
+						}
+					}
+				}
+				// Without a readable journal, index.json alone is the state. The next launch replays over it by rule 5 in AutomationPassJournal.h.
+				// A journal that was read has judged index.json by rule 2 in AutomationPassJournal.h, so a snapshot it refused is not loaded here.
+				if (TestPassResults == null && !bPassStateRead && JsonReportFile != null && File.Exists(JsonReportFile))
 				{
 					try
 					{
@@ -795,6 +841,13 @@ namespace UE
 					{
 						Log.Warning(KnownLogEvents.Gauntlet_TestEvent, "Failed to load Json report. {Exception}", Ex);
 					}
+				}
+				if (TestPassResults != null && TestPassResults.Tests.Count > 0 && TestPassResults.Tests.All(T => T.State == TestStateType.NotRun))
+				{
+					// No test ever left not run: the editor died before its first dispatch, which only the log records.
+					// The plan-only state is dropped so UpdateTestStateOnCriticalFailure does not run for such a death, as before the journal.
+					Log.Info("Pass state: only the plan is on record; the log is read instead.");
+					TestPassResults = null;
 				}
 				
 				if(TestPassResults == null && InLog != null)
@@ -856,6 +909,20 @@ namespace UE
 				}
 			}
 			UnrealAutomatedTestResult LastTestInProgress = null;
+
+			// Corrections are journaled before the snapshot is rendered, so the snapshot covers them and the next launch folds the same state.
+			// Without a journal they live in the snapshot alone, which the next launch replays over, rule 5 in AutomationPassJournal.h.
+			HashSet<UnrealAutomatedTestResult> ChangedTests = new HashSet<UnrealAutomatedTestResult>();
+			void Persist()
+			{
+				foreach (UnrealAutomatedTestResult Changed in ChangedTests)
+				{
+					JsonTestPassResults.JournalTestResult(Changed);
+				}
+				ChangedTests.Clear();
+				JsonTestPassResults.WriteSnapshot();
+			}
+
 			if (JsonTestPassResults.InProcess > 0)
 			{
 				// The test pass did not run completely
@@ -896,6 +963,7 @@ namespace UE
 										LastTestInProgress.State = TestStateType.NotRun;
 										JsonTestPassResults.NotRun++;
 										JsonTestPassResults.InProcess--;
+										ChangedTests.Add(LastTestInProgress);
 										// Then the last started test according to the log gets flagged as failed
 										LastTestInProgress = LastStartedTestFromLog;
 
@@ -948,8 +1016,9 @@ namespace UE
 								LastTestInProgress.AddWarning(string.Format("Session reached maximum of retries({0}) to resume on critical failure!", Retries));
 							}
 						}
+						ChangedTests.Add(LastTestInProgress);
 					}
-					JsonTestPassResults.WriteToJson();
+					Persist();
 				}
 			}
 			else if (FatalError != null)
@@ -977,7 +1046,8 @@ namespace UE
 						{
 							LastStartedTestFromLog.AddWarning(string.Format("Session reached maximum of retries({0}) to resume on critical failure!", Retries));
 						}
-						JsonTestPassResults.WriteToJson();
+						ChangedTests.Add(LastStartedTestFromLog);
+						Persist();
 					}
 				}
 			}
@@ -1001,11 +1071,16 @@ namespace UE
 								string LogName = Path.GetRelativePath(Path.GetFullPath(Context.Options.LogDir), Path.GetFullPath(Artifact.LogPath));
 								if (TempReport.AttachArtifact(Artifact.LogPath, LogName) && Artifact.SessionRole.RoleType == MainRole.Type)
 								{
-									// Reference last run instance log
-									JsonTestPassResults.Devices.Last().AppInstanceLog = Gauntlet.FileUtils.ConvertPathToUnix(Path.GetRelativePath(Globals.UnrealRootDir, Path.Combine(HordeArtifactPath, LogName)));
+									// Reference last run instance log. A pass cut before any device joined has none.
+									UnrealAutomationDevice MainDevice = JsonTestPassResults.Devices.LastOrDefault();
+									if (MainDevice != null)
+									{
+										MainDevice.AppInstanceLog = Gauntlet.FileUtils.ConvertPathToUnix(Path.GetRelativePath(Globals.UnrealRootDir, Path.Combine(HordeArtifactPath, LogName)));
+										JsonTestPassResults.JournalDevice(MainDevice);
+									}
 								}
 							}
-							JsonTestPassResults.WriteToJson();
+							Persist();
 						}
 						// Discard the report as we are going to do another pass.
 					}
@@ -1022,8 +1097,9 @@ namespace UE
 						foreach (var Test in NotRunTests)
 						{
 							Test.AddInfo(Message);
+							ChangedTests.Add(Test);
 						}
-						JsonTestPassResults.WriteToJson();
+						Persist();
 					}
 				}
 				else if (HasSessionTimeout)
@@ -1034,9 +1110,15 @@ namespace UE
 					foreach (var Test in NotRunTests)
 					{
 						Test.AddInfo(Message);
+						ChangedTests.Add(Test);
 					}
-					JsonTestPassResults.WriteToJson();
+					Persist();
 				}
+			}
+			if (JsonTestPassResults.JournalIsAheadOfSnapshot)
+			{
+				// Records reached the journal after the last render: the report built next reads index.json, so render it now.
+				JsonTestPassResults.WriteSnapshot();
 			}
 		}
 
@@ -1151,6 +1233,38 @@ namespace UE
 		}
 
 		/// <summary>
+		/// Reconciles the pass state with the process outcome as soon as the role results are settled, before any CreateReport runs: a derived
+		/// report that copies index.json then finds the folded journal with the crash or timeout mark, not the controller's last snapshot.
+		/// </summary>
+		protected override void OnRoleResultsSettled()
+		{
+			base.OnRoleResultsSettled();
+			try
+			{
+				ReconcilePassState();
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning("The pass state could not be reconciled ahead of the report; the report creation reconciles it instead. {Exception}", Ex);
+			}
+		}
+
+		/// <summary>Loads the pass state and applies the crash or timeout corrections, once per pass.</summary>
+		private void ReconcilePassState()
+		{
+			if (bPassStateReconciled)
+			{
+				return;
+			}
+			UnrealAutomatedTestPassResults Results = GetTestPassResults(null);
+			if (Results != null)
+			{
+				UpdateTestStateOnCriticalFailure(Results);
+			}
+			bPassStateReconciled = true;
+		}
+
+		/// <summary>
 		/// Optional function that is called on test completion and gives an opportunity to create a report
 		/// </summary>
 		/// <param name="Result"></param>
@@ -1159,12 +1273,8 @@ namespace UE
 			ITestReport Report = null;
 			if (GetCachedConfiguration() is AutomationTestConfig Config)
 			{
-				// Parse the json test pass results and look for critical failure to add to report
-				var TestPassResults = GetTestPassResults(null);
-				if (TestPassResults != null)
-				{
-					UpdateTestStateOnCriticalFailure(TestPassResults);
-				}
+				// Reconciled here only when OnRoleResultsSettled could not do it for this pass.
+				ReconcilePassState();
 				// Save test result data for Horde build system
 				bool WriteTestResultsForHorde = Config.WriteTestResultsForHorde;
 				if (WriteTestResultsForHorde)

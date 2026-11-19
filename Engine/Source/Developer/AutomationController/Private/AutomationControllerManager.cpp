@@ -190,6 +190,38 @@ void FAutomatedTestPassResults::UpdateTestResultStatus(const IAutomationReportPt
 	TestResult.State = State;
 }
 
+void FAutomatedTestPassResults::RecomputeSummary()
+{
+	Succeeded = 0;
+	SucceededWithWarnings = 0;
+	Failed = 0;
+	NotRun = 0;
+	InProcess = 0;
+	TotalDuration = 0;
+	for (const FAutomatedTestResult& Test : Tests)
+	{
+		switch (Test.State)
+		{
+		case EAutomationState::Success:
+			(Test.GetWarningTotal() > 0 ? SucceededWithWarnings : Succeeded)++;
+			break;
+		case EAutomationState::Fail:
+			Failed++;
+			break;
+		case EAutomationState::NotRun:
+			NotRun++;
+			break;
+		case EAutomationState::InProcess:
+			InProcess++;
+			break;
+		case EAutomationState::Skipped:
+			// Those are not counted
+			break;
+		}
+		TotalDuration += Test.Duration;
+	}
+}
+
 FAutomationControllerManager::FAutomationControllerManager()
 {
 
@@ -248,6 +280,34 @@ FAutomationControllerManager::FAutomationControllerManager()
 	{
 		ReportExportPath = ReportExportPath / TEXT("dev") / FString(FPlatformProcess::UserName()).ToLower();
 	}
+	if (ReportExportPath.Len())
+	{
+		// One spelling for the containment tests below: duplicate and trailing separators go, a leading double separator (UNC) stays.
+		FPaths::NormalizeDirectoryName(ReportExportPath);
+		if (ReportExportPath.StartsWith(TEXT("//")))
+		{
+			ReportExportPath.RightChopInline(1, EAllowShrinking::No);
+			FPaths::RemoveDuplicateSlashes(ReportExportPath);
+			ReportExportPath = TEXT("/") + MoveTemp(ReportExportPath);
+		}
+		else
+		{
+			FPaths::RemoveDuplicateSlashes(ReportExportPath);
+		}
+		FPaths::NormalizeDirectoryName(ReportExportPath);
+		if (ReportExportPath.IsEmpty())
+		{
+			// A bare root keeps its one separator, which NormalizeDirectoryName strips.
+			ReportExportPath = TEXT("/");
+		}
+	}
+	if (ReportExportPath.Len() && FPaths::IsUnderDirectory(ReportExportPath, FPaths::AutomationTransientDir()))
+	{
+		// Every worker's session reset (FAutomationTestFramework::ResetTests) deletes the transient folder, so a journal opened there
+		// would be unlinked under the pass. The report stays where it was asked for, without a journal (rule 7 in AutomationPassJournal.h).
+		bReportUnderTransientDir = true;
+		UE_LOGF(LogAutomationController, Error, "The report path '%ls' is under the automation transient folder, which every test session reset clears; the pass keeps no journal there and renders index.json before every test, as before the journal.", *ReportExportPath);
+	}
 		
 	if (ReportURLPath.Len() && bUseDeveloperPath)
 	{
@@ -255,6 +315,7 @@ FAutomationControllerManager::FAutomationControllerManager()
 	}
 
 	bResumeRunTest = FParse::Param(FCommandLine::Get(), TEXT("ResumeRunTest"));
+	FParse::Value(FCommandLine::Get(), TEXT("ReportSnapshotIntervalSeconds="), SnapshotIntervalSeconds);
 }
 
 bool FAutomationControllerManager::IsReadyForTests()
@@ -345,6 +406,55 @@ static bool IsFinishedAutomationState(const EAutomationState State)
 	return State == EAutomationState::Success || State == EAutomationState::Fail || State == EAutomationState::Skipped;
 }
 
+namespace
+{
+	/** Removes everything under Directory except the folders on the way to KeptPath and KeptPath's own report files (nested or not). */
+	void ClearDirectoryExcept(const FString& Directory, const FString& KeptPath)
+	{
+		TArray<FString> Entries;
+		IFileManager::Get().IterateDirectory(*Directory, [&Entries](const TCHAR* Entry, bool /*bIsDirectory*/) { Entries.Add(FString(Entry)); return true; });
+		if (FPaths::IsUnderDirectory(Directory, KeptPath) && FPaths::IsUnderDirectory(KeptPath, Directory))
+		{
+			// This folder is the report path: its own report files stay, anything else is scratch from the previous run and goes.
+			const FString JournalName = FAutomationPassJournal::FileName;
+			const TArray<FString> ReportOwned = { TEXT("index.html"), TEXT("index.json"), TEXT("index.json.tmp"), JournalName, JournalName + TEXT(".stale"), TEXT("imageCompare") };
+			for (const FString& Entry : Entries)
+			{
+				const FString Name = FPaths::GetCleanFilename(Entry);
+				if (ReportOwned.ContainsByPredicate([&Name](const FString& Owned) { return Owned.Equals(Name, ESearchCase::IgnoreCase); }))
+				{
+					continue;
+				}
+				if (IFileManager::Get().DirectoryExists(*Entry))
+				{
+					IFileManager::Get().DeleteDirectory(*Entry, false, true);
+				}
+				else
+				{
+					IFileManager::Get().Delete(*Entry, false, true, true);
+				}
+			}
+			return;
+		}
+		for (const FString& Entry : Entries)
+		{
+			if (FPaths::IsUnderDirectory(KeptPath, Entry))
+			{
+				// A folder on the way to the report path is cleared around it in turn.
+				ClearDirectoryExcept(Entry, KeptPath);
+			}
+			else if (IFileManager::Get().DirectoryExists(*Entry))
+			{
+				IFileManager::Get().DeleteDirectory(*Entry, false, true);
+			}
+			else
+			{
+				IFileManager::Get().Delete(*Entry, false, true, true);
+			}
+		}
+	}
+}
+
 void FAutomationControllerManager::RunTests(const bool bInIsLocalSession)
 {
 	ExecutionCount++;
@@ -378,19 +488,18 @@ void FAutomationControllerManager::RunTests(const bool bInIsLocalSession)
 		TArray<IAutomationReportPtr> TestsToRun = ReportManager.GetEnabledTestReports();
 
 		// Load previous test results
+		bool bResumedFromJournal = false;
+		bool bSeedAllKnownResults = false;
+		bContinuesPreviousPass = false;
+		int32 JournalLastSeq = 0;
+		TSet<FString> ReflectedTestPaths;
+		FAutomatedTestPassResults JournalOnly;
 		if (bResumeRunTest)
 		{
 			if (!ReportExportPath.IsEmpty())
 			{
-				FString ReportFileName = FString::Printf(TEXT("%s/index.json"), *ReportExportPath);
-				if (FPaths::FileExists(ReportFileName))
-				{
-					LoadJsonTestPassSummary(ReportFileName, TestsToRun);
-				}
-				else
-				{
-					UE_LOGF(LogAutomationController, Warning, "Cannot load previous test results. ReportFileName '%ls' was not found.", *ReportFileName);
-				}
+				bResumedFromJournal = LoadPassResultsForResume(TestsToRun, JournalLastSeq, ReflectedTestPaths, bSeedAllKnownResults, JournalOnly);
+				bContinuesPreviousPass = bResumedFromJournal || bSeedAllKnownResults;
 			}
 			else
 			{
@@ -407,6 +516,104 @@ void FAutomationControllerManager::RunTests(const bool bInIsLocalSession)
 		{
 			// Get the html index written down as soon as possible so once results are updated, they can be reviewed.
 			GenerateTestPassHtmlIndex();
+
+			// Open the pass journal (rule 1 in AutomationPassJournal.h). A resumed pass appends to the one it continues, then writes what
+			// this process knows and the journal does not before the first test.
+			bJournalFaulted = false;
+			bFirstSnapshotRendered = false;
+			LastSnapshotTime = 0.0;
+			if (!bResumedFromJournal)
+			{
+				// A new journal is a new pass: the previous pass state goes first. A pass that continues from a snapshot alone keeps that
+				// snapshot as the base of the new journal (rules 1 and 2 in AutomationPassJournal.h).
+				FAutomationPassJournal::ClearPassState(ReportExportPath, /*bKeepSnapshot*/ bSeedAllKnownResults);
+				if (!bSeedAllKnownResults || JsonTestPassResults.JournalPassId.IsEmpty())
+				{
+					const bool bContinuesUnidentifiedSnapshot = bSeedAllKnownResults;
+					JsonTestPassResults.JournalPassId = FGuid::NewGuid().ToString(EGuidFormats::DigitsLower);
+					if (bContinuesUnidentifiedSnapshot)
+					{
+						// A snapshot with no id is rendered again under the new id, naming no record, so it pairs with the journal from its
+						// first record (rule 1 in AutomationPassJournal.h).
+						FString Json;
+						JsonTestPassResults.JournalSeq = 0;
+						if (!(GenerateJsonTestPassSummary(JsonTestPassResults, Json) && SaveJsonTestPassSummary(Json)))
+						{
+							// A crash before the seeds below would otherwise leave the results in a snapshot that pairs with no journal
+							// (rule 2 in AutomationPassJournal.h), so the pass runs without one.
+							UE_LOGF(LogAutomationController, Error, "index.json under '%ls' could not take the new pass id; the pass runs without a journal.", *ReportExportPath);
+							PassJournal.NoteUnopenable(ReportExportPath, 0);
+							OnJournalFault(TEXT("passId"));
+						}
+					}
+				}
+				JournalLastSeq = FAutomationPassJournal::ReadSnapshotSeq(ReportExportPath);
+			}
+			if (!bResumedFromJournal && FPaths::FileExists(FAutomationPassJournal::GetPath(ReportExportPath)))
+			{
+				// Opening over a journal that could not be set aside would truncate records no snapshot holds. The pass runs without one,
+				// under the file's id and past its numbers, so its renders outrank the file (rule 7 in AutomationPassJournal.h).
+				PassJournal.NoteUnopenable(ReportExportPath, JournalLastSeq);
+				FString StalePassId;
+				if (FAutomationPassJournal::ReadPassId(ReportExportPath, StalePassId) && !StalePassId.IsEmpty())
+				{
+					JsonTestPassResults.JournalPassId = StalePassId;
+				}
+				if (!bJournalFaulted)
+				{
+					UE_LOGF(LogAutomationController, Error, "The pass journal under '%ls' could not be set aside at the start of the pass; the pass runs without a journal.", *ReportExportPath);
+					OnJournalFault(TEXT("journal in the way"));
+				}
+			}
+			if (bReportUnderTransientDir && !bJournalFaulted)
+			{
+				// No journal where every worker's session reset deletes the folder: the open file would be unlinked under the pass, or on
+				// Windows survive the reset's delete alone in an emptied folder (rule 7 in AutomationPassJournal.h).
+				PassJournal.NoteUnopenable(ReportExportPath, JournalLastSeq);
+				OnJournalFault(TEXT("transient report path"));
+			}
+			if (!bJournalFaulted && PassJournal.Open(ReportExportPath, bResumedFromJournal, JournalLastSeq))
+			{
+				if (!PassJournal.WriteHeader(FAutomationPassJournal::MakeHeader(JsonTestPassResults, ReportExportPath)))
+				{
+					OnJournalFault(TEXT("header"));
+				}
+				if (bResumeRunTest)
+				{
+					for (const FAutomatedTestResult& Test : JsonTestPassResults.Tests)
+					{
+						// Every test whose result differs from what the journal alone holds is written, as is every test the reflection just
+						// marked as failed (rule 1 in AutomationPassJournal.h). The comparison is by state and by entry and artifact counts.
+						const FAutomatedTestResult* InJournal = JournalOnly.FindTestResult(Test.FullTestPath);
+						const bool bBeyondPlan = Test.State != EAutomationState::NotRun || Test.GetEntries().Num() > 0 || Test.GetArtifacts().Num() > 0;
+						const bool bJournalAgrees = InJournal
+							? InJournal->State == Test.State && InJournal->GetEntries().Num() == Test.GetEntries().Num() && InJournal->GetArtifacts().Num() == Test.GetArtifacts().Num()
+							: !bBeyondPlan;
+						const bool bReflected = ReflectedTestPaths.Contains(Test.FullTestPath);
+						const bool bWrite = bReflected || !bJournalAgrees;
+						if (bWrite && !bJournalFaulted && !PassJournal.WriteTestResult(Test, JsonTestPassResults.TotalDuration))
+						{
+							OnJournalFault(TEXT("testResult"));
+						}
+					}
+					if (JsonTestPassResults.ComparisonExported && !JournalOnly.ComparisonExported && !bJournalFaulted
+						&& !PassJournal.WriteComparisonExport(JsonTestPassResults.ComparisonExportDirectory))
+					{
+						OnJournalFault(TEXT("comparisonExport"));
+					}
+				}
+			}
+			else if (!bJournalFaulted)
+			{
+				// The journal could not be opened and stays at the path. The pass runs without one, under the file's id so that its renders
+				// outrank the file (rules 2 and 7 in AutomationPassJournal.h).
+				FString StalePassId;
+				if (FAutomationPassJournal::ReadPassId(ReportExportPath, StalePassId) && !StalePassId.IsEmpty())
+				{
+					JsonTestPassResults.JournalPassId = StalePassId;
+				}
+				OnJournalFault(TEXT("header"));
+			}
 		}
 	}
 
@@ -455,14 +662,77 @@ void FAutomationControllerManager::RunTests(const bool bInIsLocalSession)
 			{
 				const FAutomationDeviceInfo& DeviceInfo = DeviceClusterManager.GetDeviceInfo(ClusterIndex, DeviceIndex);
 				JsonTestPassResults.Devices.Add(DeviceInfo);
+				if (!bJournalFaulted && PassJournal.IsOpen() && !PassJournal.WriteDevice(DeviceInfo))
+				{
+					OnJournalFault(TEXT("device"));
+				}
 			}
 		}
 	}
-	
+
 	// Clear the logs and transient folders. Reports can be manually cleared by the user in the UI if they so desire
-	UE_LOGF(LogAutomationController, Display, "Clearing %ls and %ls", *FPaths::AutomationLogDir(), *FPaths::AutomationTransientDir());
-	IFileManager::Get().DeleteDirectory(*FPaths::AutomationLogDir(), false, true);
-	IFileManager::Get().DeleteDirectory(*FPaths::AutomationTransientDir(), false, true);
+	// A folder that holds the report path is cleared around it, so a file a test appends to does not carry over from the previous run.
+	// FPaths::IsUnderDirectory compares spellings, so a report path that reaches a folder through a link is found another way: a marker
+	// file is written into the report path and the folder's own tree is searched for it, which finds a report folder anywhere inside the
+	// folder whatever path reached it and gives its spelling inside the folder. A folder is cleared whole only once the report path has
+	// been ruled out of it: without a marker or a completed search it is left as it is.
+	const FString MarkerName = FString::Printf(TEXT(".report-%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	const bool bHaveMarker = !ReportExportPath.IsEmpty() && FFileHelper::SaveStringToFile(FString(), *(ReportExportPath / MarkerName));
+	for (const FString& ScratchDir : { FPaths::AutomationLogDir(), FPaths::AutomationTransientDir() })
+	{
+		FString ReportPathInScratch;
+		bool bSearchCompleted = false;
+		if (!ReportExportPath.IsEmpty() && FPaths::IsUnderDirectory(ReportExportPath, ScratchDir))
+		{
+			ReportPathInScratch = ReportExportPath;
+		}
+		else if (bHaveMarker)
+		{
+			// True once every entry was visited; false when the search stopped at the marker or the folder could not be read.
+			bSearchCompleted = IFileManager::Get().IterateDirectoryRecursively(*ScratchDir, [&MarkerName, &ReportPathInScratch](const TCHAR* Entry, bool bIsDirectory)
+			{
+				if (!bIsDirectory && FPaths::GetCleanFilename(Entry) == MarkerName)
+				{
+					ReportPathInScratch = FPaths::GetPath(Entry);
+					return false;
+				}
+				return true;
+			});
+		}
+		if (!ReportPathInScratch.IsEmpty())
+		{
+			UE_LOGF(LogAutomationController, Display, "Clearing %ls around the report path '%ls'", *ScratchDir, *ReportPathInScratch);
+			ClearDirectoryExcept(ScratchDir, ReportPathInScratch);
+			if (!bContinuesPreviousPass)
+			{
+				// A fresh pass drops the previous pass's comparison exports. A continued pass keeps them, since its results refer to them.
+				IFileManager::Get().DeleteDirectory(*(ReportPathInScratch / TEXT("imageCompare")), false, true);
+			}
+			continue;
+		}
+		if (!ReportExportPath.IsEmpty() && !bSearchCompleted)
+		{
+			if (IFileManager::Get().DirectoryExists(*ScratchDir))
+			{
+				UE_LOGF(LogAutomationController, Warning, "%ls is left as it is: the report path could not be ruled out of it.", *ScratchDir);
+			}
+			continue;
+		}
+		UE_LOGF(LogAutomationController, Display, "Clearing %ls", *ScratchDir);
+		IFileManager::Get().DeleteDirectory(*ScratchDir, false, true);
+	}
+	if (bHaveMarker)
+	{
+		IFileManager::Get().Delete(*(ReportExportPath / MarkerName), false, true, true);
+	}
+	if (!bJournalFaulted && PassJournal.IsOpen() && !FPaths::FileExists(FAutomationPassJournal::GetPath(ReportExportPath)))
+	{
+		// The journal left its path all the same (another process removed it). The pass continues without a journal (rule 7 in
+		// AutomationPassJournal.h) and the render makes the report folder again. Windows keeps an open file through the delete, so this is
+		// a Linux and Mac case.
+		UE_LOGF(LogAutomationController, Error, "The pass journal under '%ls' is gone after the scratch folders were cleared; the pass continues without a journal.", *ReportExportPath);
+		OnJournalFault(TEXT("unlinked"));
+	}
 
 
 	// Inform the UI we are running tests
@@ -510,6 +780,10 @@ void FAutomationControllerManager::StopTests()
 
 	TestRunningArray.Empty();
 
+	// A stopped pass renders no further snapshot. The journal stays as the record of what ran.
+	PassJournal.Close();
+	bSnapshotPending = false;
+
 	StopStartedTestSessions();
 
 	// Close play window
@@ -550,6 +824,7 @@ void FAutomationControllerManager::Tick()
 	TRACE_CPUPROFILER_EVENT_SCOPE(AutomationController_Tick);
 	ProcessAvailableTasks();
 	ProcessComparisonQueue();
+	TickPassSnapshot();
 }
 
 void FAutomationControllerManager::ReportImageComparisonResult(const FAutomationWorkerImageComparisonResults& Result)
@@ -777,6 +1052,7 @@ void FAutomationControllerManager::CollectTestResults(TSharedPtr<IAutomationRepo
 		}
 
 		JsonTestPassResults.TotalDuration += Results.Duration;
+		const bool bComparisonExportedBefore = JsonTestPassResults.ComparisonExported;
 
 		// Only save the artifacts if there is a valid ReportExportPath
 		if (!ReportExportPath.IsEmpty())
@@ -821,6 +1097,18 @@ void FAutomationControllerManager::CollectTestResults(TSharedPtr<IAutomationRepo
 					});
 			}
 		}
+
+		// The result is journaled once the artifact paths are final, one record per test path as in index.json (a test run on several
+		// clusters keeps the last result to finish). The export it completed rides on the same record, so no crash can part them.
+		if (!bJournalFaulted && PassJournal.IsOpen())
+		{
+			const FString* NewExport = (JsonTestPassResults.ComparisonExported && !bComparisonExportedBefore) ? &JsonTestPassResults.ComparisonExportDirectory : nullptr;
+			if (!PassJournal.WriteTestResult(TestResult, JsonTestPassResults.TotalDuration, NewExport))
+			{
+				OnJournalFault(TEXT("testResult"));
+			}
+		}
+		bSnapshotPending = true;
 	}
 }
 
@@ -828,6 +1116,11 @@ bool FAutomationControllerManager::GenerateJsonTestPassSummary(FAutomatedTestPas
 {
 	UE_LOGF(LogAutomationController, Display, "Converting results to json object...");
 	SerializedPassResults.ReportCreatedOn = FDateTime::UtcNow();
+	// The counters are recounted from the table, one entry per test path, so every renderer agrees with a fold of the journal.
+	// The pass total accumulates per execution and is kept as it is.
+	const float PassTotalDuration = SerializedPassResults.TotalDuration;
+	SerializedPassResults.RecomputeSummary();
+	SerializedPassResults.TotalDuration = PassTotalDuration;
 
 	if (FJsonObjectConverter::UStructToJsonObjectString(SerializedPassResults, OutTestReportJson))
 	{
@@ -845,13 +1138,19 @@ bool FAutomationControllerManager::SaveJsonTestPassSummary(const FString& TestRe
 {
 	if (!TestReportJson.IsEmpty())
 	{
-		FString ReportFileName = FString::Printf(TEXT("%s/index.json"), *ReportExportPath);
+		FString ReportFileName = ReportExportPath / TEXT("index.json");
+		// The report folder is made first, so a render after the folder was removed recreates it.
+		IFileManager::Get().MakeDirectory(*ReportExportPath, true);
+		// Written to a temp file and moved into place, so no reader sees a partial document (rule 5 in AutomationPassJournal.h). A crash
+		// between the delete and the rename leaves index.json.tmp complete for the next reader's FinishInterruptedSnapshot.
+		const FString TempFileName = ReportFileName + TEXT(".tmp");
 		const int32 WriteAttempts = 3;
 		const float SleepBetweenAttempts = 0.05f;
 
 		for (int32 Attempt = 1; Attempt <= WriteAttempts; ++Attempt)
 		{
-			if (FFileHelper::SaveStringToFile(TestReportJson, *ReportFileName, FFileHelper::EEncodingOptions::ForceUTF8))
+			if (FFileHelper::SaveStringToFile(TestReportJson, *TempFileName, FFileHelper::EEncodingOptions::ForceUTF8)
+				&& IFileManager::Get().Move(*ReportFileName, *TempFileName, /*Replace*/ true, /*EvenIfReadOnly*/ true, /*Attributes*/ false, /*bDoNotRetryOrError*/ true))
 			{
 				UE_LOGF(LogAutomationController, Display, "Successfully wrote json results file!");
 				return true;
@@ -859,8 +1158,16 @@ bool FAutomationControllerManager::SaveJsonTestPassSummary(const FString& TestRe
 
 			FPlatformProcess::Sleep(SleepBetweenAttempts);
 		}
+		IFileManager::Get().Delete(*TempFileName, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true);
 
-		UE_LOGF(LogAutomationController, Warning, "Failed to write test report json to '%ls' after 3 attempts - No report will be generated.", *ReportFileName);
+		// Last resort after the replacement failed, with the previous file removed or standing. An in-place write leaves a torn file only
+		// if this process dies during it or the disk is full, the risk every write took before the journal.
+		if (FFileHelper::SaveStringToFile(TestReportJson, *ReportFileName, FFileHelper::EEncodingOptions::ForceUTF8))
+		{
+			UE_LOGF(LogAutomationController, Warning, "Wrote test report json to '%ls' in place after the replacement failed.", *ReportFileName);
+			return true;
+		}
+		UE_LOGF(LogAutomationController, Warning, "Failed to write test report json to '%ls' after 3 attempts; the previous index.json stands, is torn by the last write, or none does.", *ReportFileName);
 	}
 	else
 	{
@@ -894,7 +1201,7 @@ bool FAutomationControllerManager::GenerateTestPassHtmlIndex()
 	FString ReportTemplate;
 	if (FFileHelper::LoadFileToString(ReportTemplate, *(FPaths::EngineContentDir() / TEXT("Automation/Report-Template.html"))))
 	{		
-		FString ReportFileName = FString::Printf(TEXT("%s/index.html"), *ReportExportPath);
+		FString ReportFileName = ReportExportPath / TEXT("index.html");
 		const int32 WriteAttempts = 3;
 		const float SleepBetweenAttempts = 0.05f;
 
@@ -919,25 +1226,152 @@ bool FAutomationControllerManager::GenerateTestPassHtmlIndex()
 	return false;
 }
 
-bool FAutomationControllerManager::LoadJsonTestPassSummary(FString& ReportFilePath, TArray<IAutomationReportPtr> TestReports)
+bool FAutomationControllerManager::LoadPassResultsForResume(TArray<IAutomationReportPtr> TestReports, int32& OutJournalLastSeq, TSet<FString>& OutReflectedTestPaths, bool& bOutSeedAllKnownResults, FAutomatedTestPassResults& OutJournalOnly)
 {
 	LLM_SCOPE_BYNAME(TEXT("AutomationTest/Report"));
-	FString Json;
-	if (!FFileHelper::LoadFileToString(Json, *ReportFilePath))
+	OutJournalLastSeq = 0;
+	OutReflectedTestPaths.Reset();
+	bOutSeedAllKnownResults = false;
+	// The fold of the journal alone, for the caller to seed what the journal lacks. Empty without a readable journal.
+	OutJournalOnly = FAutomatedTestPassResults();
+	// bOutSeedAllKnownResults is true when the pass continues from a snapshot alone: the snapshot is kept as the base of a new journal.
+	// A read that fails is tried again: the writer has just died and a scanner may still hold the file.
+	auto ReadWithRetries = [](TFunctionRef<bool()> Read)
 	{
-		UE_LOGF(LogAutomationController, Error, "Failed to read json results file '%ls'.", *ReportFilePath);
+		for (int32 Attempt = 1; Attempt <= 5; ++Attempt)
+		{
+			if (Read())
+			{
+				return true;
+			}
+			if (Attempt < 5)
+			{
+				FPlatformProcess::Sleep(0.2f);
+			}
+		}
 		return false;
-	}
-	if (!FJsonObjectConverter::JsonObjectStringToUStruct(Json, &JsonTestPassResults))
-	{
-		UE_LOGF(LogAutomationController, Error, "Failed to load json results file '%ls'.", *ReportFilePath);
-		return false;
-	}
-	UE_LOGF(LogAutomationController, Display, "Successfully loaded json results file.");
+	};
 
+	// A replacement of index.json cut between its delete and its rename is finished first (rule 5 in AutomationPassJournal.h).
+	FAutomationPassJournal::FinishInterruptedSnapshot(ReportExportPath);
+
+	// Parsed into temporaries and adopted only on success, so a damaged file cannot leave the pass half loaded.
+	const FString ReportFileName = ReportExportPath / TEXT("index.json");
+	FAutomatedTestPassResults Snapshot;
+	bool bHaveSnapshot = false;
+	if (FPaths::FileExists(ReportFileName))
+	{
+		FString Json;
+		if (!FFileHelper::LoadFileToString(Json, *ReportFileName))
+		{
+			UE_LOGF(LogAutomationController, Error, "Failed to read json results file '%ls'.", *ReportFileName);
+		}
+		else if (!FJsonObjectConverter::JsonObjectStringToUStruct(Json, &Snapshot))
+		{
+			UE_LOGF(LogAutomationController, Error, "Failed to load json results file '%ls'.", *ReportFileName);
+		}
+		else
+		{
+			bHaveSnapshot = true;
+		}
+	}
+
+	// The pass resumes from the newest snapshot plus the journal records above it (rule 3 in AutomationPassJournal.h).
+	FAutomatedTestPassResults Loaded;
+	bool bAppendToJournal = false;
+	const bool bJournalExists = FPaths::FileExists(FAutomationPassJournal::GetPath(ReportExportPath));
+	FString JournalPassId;
+	bool bJournalHasHeader = bJournalExists && ReadWithRetries([&]() { return FAutomationPassJournal::ReadPassId(ReportExportPath, JournalPassId); });
+	if (bJournalExists && !bJournalHasHeader)
+	{
+		// The header read may have hit a briefly unreadable file. A fold that succeeds names the pass all the same.
+		FAutomatedTestPassResults Probe;
+		int32 ProbeLastSeq = 0;
+		if (ReadWithRetries([&]() { Probe = FAutomatedTestPassResults(); return FAutomationPassJournal::Load(ReportExportPath, Probe, ProbeLastSeq); }))
+		{
+			JournalPassId = Probe.JournalPassId;
+			bJournalHasHeader = true;
+		}
+	}
+	if (bJournalHasHeader && bHaveSnapshot && (Snapshot.JournalPassId.IsEmpty() || JournalPassId != Snapshot.JournalPassId))
+	{
+		// A snapshot with another id or none is no base for this journal (rule 2 in AutomationPassJournal.h).
+		UE_LOGF(LogAutomationController, Warning, "index.json under '%ls' belongs to pass '%ls' and the journal to pass '%ls'; the snapshot is ignored and the journal is folded.",
+			*ReportExportPath, *Snapshot.JournalPassId, *JournalPassId);
+		bHaveSnapshot = false;
+	}
+	// A journal with no readable header pairs with no snapshot (rule 2 in AutomationPassJournal.h) and fails the Load below.
+	if (bJournalHasHeader && bHaveSnapshot)
+	{
+		// The records above the snapshot's number are replayed over it, whoever rendered it (rules 3 and 5 in AutomationPassJournal.h).
+		int32 DroppedLines = 0;
+		int32 MissingRecords = 0;
+		int32 LastSeq = 0;
+		if (ReadWithRetries([&]() { Loaded = Snapshot; return FAutomationPassJournal::Replay(ReportExportPath, Loaded, Snapshot.JournalSeq, LastSeq, &DroppedLines, &MissingRecords); }))
+		{
+			OutJournalLastSeq = FMath::Max(LastSeq, Snapshot.JournalSeq);
+			bAppendToJournal = true;
+			int32 JournalOnlyLastSeq = 0;
+			int32 JournalOnlyMissing = 0;
+			ReadWithRetries([&]() { OutJournalOnly = FAutomatedTestPassResults(); return FAutomationPassJournal::Load(ReportExportPath, OutJournalOnly, JournalOnlyLastSeq, nullptr, &JournalOnlyMissing); });
+			UE_LOGF(LogAutomationController, Display, "Resuming from index.json at journal record %d with %d journal record(s) after it: %d test(s), %d unreadable line(s), %d missing record(s) above it, %d missing in the journal.",
+				Snapshot.JournalSeq, FMath::Max(0, LastSeq - Snapshot.JournalSeq), Loaded.Tests.Num(), DroppedLines, MissingRecords, JournalOnlyMissing);
+		}
+		else
+		{
+			UE_LOGF(LogAutomationController, Warning, "The pass journal under '%ls' could not be read after 5 attempts; resuming from index.json alone with a new journal, and the journal is set aside.", *ReportExportPath);
+			Loaded = Snapshot;
+			bOutSeedAllKnownResults = true;
+		}
+	}
+	else if (bJournalExists)
+	{
+		int32 DroppedLines = 0;
+		int32 MissingRecords = 0;
+		if (ReadWithRetries([&]() { Loaded = FAutomatedTestPassResults(); return FAutomationPassJournal::Load(ReportExportPath, Loaded, OutJournalLastSeq, &DroppedLines, &MissingRecords); }))
+		{
+			bAppendToJournal = true;
+			OutJournalOnly = Loaded;
+			UE_LOGF(LogAutomationController, Display, "Resuming from the pass journal: %d record(s), %d test(s), %d unreadable line(s), %d missing record(s).", OutJournalLastSeq, Loaded.Tests.Num(), DroppedLines, MissingRecords);
+		}
+		else if (bHaveSnapshot)
+		{
+			UE_LOGF(LogAutomationController, Warning, "The pass journal under '%ls' has no readable header; resuming from index.json with a new journal, and the journal is set aside.", *ReportExportPath);
+			Loaded = Snapshot;
+			bOutSeedAllKnownResults = true;
+		}
+		else
+		{
+			UE_LOGF(LogAutomationController, Warning, "Cannot load previous test results under '%ls': the pass journal has no readable header and there is no index.json.", *ReportExportPath);
+			return false;
+		}
+	}
+	else if (bHaveSnapshot)
+	{
+		UE_LOGF(LogAutomationController, Display, "Successfully loaded json results file.");
+		Loaded = Snapshot;
+		bOutSeedAllKnownResults = true;
+	}
+	else
+	{
+		UE_LOGF(LogAutomationController, Warning, "Cannot load previous test results. ReportFileName '%ls' was not found.", *ReportFileName);
+		return false;
+	}
+
+	JsonTestPassResults = MoveTemp(Loaded);
+	JsonTestPassResults.IsRequired = true;
 	JsonTestPassResults.ReBuildTestsMapIndex();
 
 	// Reflect Test Result Status on Report Status
+	// A test the previous process left in flight is marked as failed by the reflection and reported to the caller for journaling.
+	TSet<FString> InFlightBefore;
+	for (const FAutomatedTestResult& Test : JsonTestPassResults.Tests)
+	{
+		if (Test.State == EAutomationState::InProcess)
+		{
+			InFlightBefore.Add(Test.FullTestPath);
+		}
+	}
 	for (IAutomationReportPtr& TestReport : TestReports)
 	{
 		if (!JsonTestPassResults.ReflectResultStateToReport(TestReport))
@@ -945,8 +1379,68 @@ bool FAutomationControllerManager::LoadJsonTestPassSummary(FString& ReportFilePa
 			UE_LOGF(LogAutomationController, Warning, "No match to test '%ls' in json results.", *TestReport->GetFullTestPath());
 		}
 	}
+	for (const FAutomatedTestResult& Test : JsonTestPassResults.Tests)
+	{
+		if (Test.State != EAutomationState::InProcess && InFlightBefore.Contains(Test.FullTestPath))
+		{
+			OutReflectedTestPaths.Add(Test.FullTestPath);
+		}
+	}
 
-	return true;
+	return bAppendToJournal;
+}
+
+bool FAutomationControllerManager::RenderPassSnapshot()
+{
+	if (ReportExportPath.IsEmpty())
+	{
+		return false;
+	}
+	FString Json;
+	JsonTestPassResults.JournalSeq = PassJournal.GetLastSeq();
+	const bool bRendered = GenerateJsonTestPassSummary(JsonTestPassResults, Json) && SaveJsonTestPassSummary(Json);
+	if (bRendered)
+	{
+		PassJournal.WriteSnapshot(TEXT("index.json"));
+		bSnapshotPending = false;
+		if (bJournalFaulted)
+		{
+			// A journal file still at the path is older than this snapshot and is set aside (rule 7 in AutomationPassJournal.h).
+			PassJournal.Abandon();
+		}
+	}
+	// A render that failed stays pending and is tried again after the next interval, not on every tick.
+	LastSnapshotTime = FPlatformTime::Seconds();
+	return bRendered;
+}
+
+void FAutomationControllerManager::OnJournalFault(const TCHAR* Record)
+{
+	if (bJournalFaulted)
+	{
+		return;
+	}
+	bJournalFaulted = true;
+	UE_LOGF(LogAutomationController, Error, "Journal mode ends at '%ls': index.json is rendered now and before every test for the rest of the pass, as it was before the journal, and the journal file is set aside once a render succeeds.", Record);
+	// The journal stays the newest record until a render succeeds and sets it aside (rule 7 in AutomationPassJournal.h).
+	PassJournal.Close();
+	if (!RenderPassSnapshot())
+	{
+		UE_LOGF(LogAutomationController, Error, "index.json could not be rendered after the journal fault; the journal stays in place, closed, until a render succeeds.");
+	}
+}
+
+void FAutomationControllerManager::TickPassSnapshot()
+{
+	// Rendering needs no journal: a faulted pass still keeps index.json within the interval.
+	if (!bSnapshotPending || ReportExportPath.IsEmpty() || SnapshotIntervalSeconds <= 0.0)
+	{
+		return;
+	}
+	if (FPlatformTime::Seconds() - LastSnapshotTime >= SnapshotIntervalSeconds)
+	{
+		RenderPassSnapshot();
+	}
 }
 
 FString FAutomationControllerManager::SlugString(const FString& DisplayString) const
@@ -1008,7 +1502,7 @@ void FAutomationControllerManager::ExecuteNextTask( int32 ClusterIndex, OUT bool
 					{
 						TArray<FString> GameInstances;
 
-						// Send it to each device
+						// Reserve the devices first, so the record that precedes the request names them (rule 8 in AutomationPassJournal.h).
 						for (int32 AddressIndex = 0; AddressIndex < ReservedDeviceIndices.Num(); ++AddressIndex)
 						{
 							const int32 ParticipantDeviceIndex = ReservedDeviceIndices[AddressIndex];
@@ -1018,6 +1512,45 @@ void FAutomationControllerManager::ExecuteNextTask( int32 ClusterIndex, OUT bool
 							TestResults.State = EAutomationState::InProcess;
 							GameInstances.Add(TestResults.GameInstance);
 							NextTest->SetResults(ClusterIndex, CurrentTestPass, TestResults);
+						}
+
+						UE_LOGF(LogAutomationController, Display, AutomationTestStarting, *NextTest->GetDisplayName(), *NextTest->GetFullTestPath());
+
+						if (JsonTestPassResults.IsRequired)
+						{
+							JsonTestPassResults.UpdateTestResultStatus(NextTest, EAutomationState::InProcess);
+							FAutomatedTestResult& TestResult = JsonTestPassResults.GetTestResult(NextTest);
+							TestResult.DeviceInstance = GameInstances;
+
+							// One appended line names the in-flight test for a crash-time reader.
+							FAutomationPassJournalTestStarted Started;
+							Started.FullTestPath = TestResult.FullTestPath;
+							Started.DeviceInstance = GameInstances;
+							Started.DateTime = TestResult.DateTime;
+							// The record precedes the first snapshot, so that snapshot covers it (rule 8 in AutomationPassJournal.h).
+							if (!bJournalFaulted && PassJournal.IsOpen() && !PassJournal.WriteTestStarted(Started))
+							{
+								OnJournalFault(TEXT("testStarted"));
+							}
+							// LastSnapshotTime is 0 before the first render attempt, when a young system's clock may read less than the interval.
+							const bool bTimerCannotRetry = SnapshotIntervalSeconds <= 0.0 || LastSnapshotTime <= 0.0 || FPlatformTime::Seconds() - LastSnapshotTime >= SnapshotIntervalSeconds;
+							if (bJournalFaulted || (!bFirstSnapshotRendered && bTimerCannotRetry))
+							{
+								// The first snapshot is rendered at the first dispatch, with the devices known and the test in flight. Without a
+								// journal every dispatch renders one (rule 7 in AutomationPassJournal.h).
+								if (RenderPassSnapshot())
+								{
+									bFirstSnapshotRendered = true;
+								}
+							}
+							bSnapshotPending = true;
+						}
+
+						// Send it to each device
+						for (int32 AddressIndex = 0; AddressIndex < ReservedDeviceIndices.Num(); ++AddressIndex)
+						{
+							const int32 ParticipantDeviceIndex = ReservedDeviceIndices[AddressIndex];
+							const FAutomationDeviceInfo& DeviceInfo = DeviceClusterManager.GetDeviceInfo(ClusterIndex, ParticipantDeviceIndex);
 
 							// Mark the device as busy
 							FMessageAddress DeviceAddress = DeviceClusterManager.GetDeviceMessageAddress(ClusterIndex, ParticipantDeviceIndex);
@@ -1034,24 +1567,6 @@ void FAutomationControllerManager::ExecuteNextTask( int32 ClusterIndex, OUT bool
 
 							// Track the request, keeping the report it was sent for so results land on the right test whatever the device holds by then.
 							TestRunningArray.Add(FTestRunningInfo(DeviceAddress, DeviceInfo.Instance, NextTest, DispatchId, ClusterIndex));
-						}
-
-						UE_LOGF(LogAutomationController, Display, AutomationTestStarting, *NextTest->GetDisplayName(), *NextTest->GetFullTestPath());
-
-						if (JsonTestPassResults.IsRequired)
-						{
-							JsonTestPassResults.UpdateTestResultStatus(NextTest, EAutomationState::InProcess);
-							FAutomatedTestResult& TestResult = JsonTestPassResults.GetTestResult(NextTest);
-							TestResult.DeviceInstance = GameInstances;
-							if (!ReportExportPath.IsEmpty() && bResumeRunTest)
-							{
-								// Save the whole pass report so that if the next test triggers a critical failure we are not left with no pass report and we can resume.
-								FString Json;
-								if (GenerateJsonTestPassSummary(JsonTestPassResults, Json))
-								{
-									SaveJsonTestPassSummary(Json);
-								}
-							}
 						}
 
 						NextTest->ResetNetworkCommandResponses();
@@ -1132,6 +1647,7 @@ void FAutomationControllerManager::Startup()
 
 void FAutomationControllerManager::Shutdown()
 {
+	PassJournal.Close();
 	MessageEndpoint.Reset();
 	ShutdownDelegate.Broadcast();
 	RemoveCallbacks();
@@ -1262,6 +1778,7 @@ void FAutomationControllerManager::ProcessResults()
 		{
 			// Generate Json
 			FString Json;
+			SerializedPassResults.JournalSeq = PassJournal.GetLastSeq();
 			if (GenerateJsonTestPassSummary(SerializedPassResults, Json))
 			{
 				if (!ReportExportPath.IsEmpty())
@@ -1269,7 +1786,15 @@ void FAutomationControllerManager::ProcessResults()
 					FDateTime StepTime = FDateTime::Now();
 					UE_LOGF(LogAutomationController, Log, "Writing reports to %ls...", *ReportExportPath);
 
-					SaveJsonTestPassSummary(Json);
+					if (SaveJsonTestPassSummary(Json))
+					{
+						PassJournal.WriteSnapshot(TEXT("index.json"));
+						if (bJournalFaulted)
+						{
+							// A journal file still at the path is set aside, as after every render (rule 7 in AutomationPassJournal.h).
+							PassJournal.Abandon();
+						}
+					}
 					UE_LOGF(LogAutomationController, Log, "Exported report to '%ls' in %.02f Seconds", *ReportExportPath, (FDateTime::Now() - StepTime).GetTotalSeconds());
 				}
 
@@ -1300,7 +1825,10 @@ void FAutomationControllerManager::ProcessResults()
 	}
 
 	// Then clean our array for the next pass.
+	PassJournal.Close();
 	JsonTestPassResults.ClearAllEntries();
+	// A snapshot still pending from the last result must not render the cleared state over the final report.
+	bSnapshotPending = false;
 
 	SetControllerStatus(EAutomationControllerModuleState::Ready);
 }

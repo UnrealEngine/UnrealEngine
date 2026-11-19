@@ -132,6 +132,7 @@ public:
 
 	const TArray<FAutomationExecutionEntry>& GetEntries() const { return Entries; }
 	TArray<FAutomationArtifact>& GetArtifacts() { return Artifacts; }
+	const TArray<FAutomationArtifact>& GetArtifacts() const { return Artifacts; }
 
 private:
 	UPROPERTY()
@@ -176,6 +177,14 @@ public:
 	UPROPERTY()
 	FDateTime ReportCreatedOn;
 
+	/** The pass journal record this document was rendered at, rule 3 in AutomationPassJournal.h. */
+	UPROPERTY()
+	int32 JournalSeq = 0;
+
+	/** The id of the pass this document was rendered from, paired with the journal header's PassId by rule 2 in AutomationPassJournal.h. */
+	UPROPERTY()
+	FString JournalPassId;
+
 	UPROPERTY()
 	int32 Succeeded;
 
@@ -214,9 +223,17 @@ public:
 
 	AUTOMATIONCONTROLLER_API void AddTestResult(const IAutomationReportPtr& TestReport);
 	AUTOMATIONCONTROLLER_API FAutomatedTestResult& GetTestResult(const IAutomationReportPtr& TestReport);
+	/** The result for a test path, or null when the pass has no such test, valid once ReBuildTestsMapIndex has run. */
+	const FAutomatedTestResult* FindTestResult(const FString& FullTestPath) const
+	{
+		const uint32* Index = TestsMapIndex.Find(FullTestPath);
+		return Index && Tests.IsValidIndex(static_cast<int32>(*Index)) ? &Tests[*Index] : nullptr;
+	}
 	AUTOMATIONCONTROLLER_API void ReBuildTestsMapIndex();
 	AUTOMATIONCONTROLLER_API bool ReflectResultStateToReport(IAutomationReportPtr& TestReport);
 	AUTOMATIONCONTROLLER_API void UpdateTestResultStatus(const IAutomationReportPtr& TestReport, EAutomationState State, bool bHasWarning = false);
+	/** Recounts the summary fields from Tests, for results assembled from records rather than through UpdateTestResultStatus. */
+	AUTOMATIONCONTROLLER_API void RecomputeSummary();
 
 	void ClearAllEntries()
 	{
@@ -228,6 +245,9 @@ public:
 		InProcess = 0;
 		TotalDuration = 0;
 		IsRequired = false;
+		// The export is a pass's own: the next pass records its first export as a new one.
+		ComparisonExported = false;
+		ComparisonExportDirectory.Reset();
 		TestsMapIndex.Empty();
 		Tests.Empty();
 	}
