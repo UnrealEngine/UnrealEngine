@@ -61,8 +61,10 @@
 // <openssl/...> include.
 #if defined(WITH_OPENSSL_MODULE) && WITH_OPENSSL_MODULE
 
-#if PLATFORM_WINDOWS
-#include "Windows/WindowsHWrapper.h"
+// Every platform whose OpenSSL is a Windows build, including those where
+// PLATFORM_WINDOWS is 0.
+#if PLATFORM_MICROSOFT
+#include "Microsoft/WindowsHWrapper.h"
 #endif
 
 THIRD_PARTY_INCLUDES_START

@@ -4,16 +4,9 @@
 
 #if WITH_SSL
 
-#if PLATFORM_WINDOWS
-#include "Windows/AllowWindowsPlatformTypes.h"
-#endif
-
-#include <openssl/ssl.h>
-#include <openssl/err.h>
-
-#if PLATFORM_WINDOWS
-#include "Windows/HideWindowsPlatformTypes.h"
-#endif
+#define UI UI_ST
+#include "SslIncludes.h"
+#undef UI
 
 FString GetSslErrorString()
 {

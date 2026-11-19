@@ -6,17 +6,12 @@
 
 #if WITH_SSL
 
-#if PLATFORM_WINDOWS
-#include "Windows/AllowWindowsPlatformTypes.h"
-#endif
-
-#include <openssl/ssl.h>
+#define UI UI_ST
+#include "SslIncludes.h"
+THIRD_PARTY_INCLUDES_START
 #include <openssl/conf.h>
-#include <openssl/err.h>
-
-#if PLATFORM_WINDOWS
-#include "Windows/HideWindowsPlatformTypes.h"
-#endif
+THIRD_PARTY_INCLUDES_END
+#undef UI
 
 FSslManager::FSslManager()
 	: InitCount(0)
