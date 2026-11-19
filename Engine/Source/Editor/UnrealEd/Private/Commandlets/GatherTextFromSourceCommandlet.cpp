@@ -945,7 +945,7 @@ void UGatherTextFromSourceCommandlet::RunPass(EGatherSourcePasses Pass, bool Sho
 								}
 							}
 
-							GatherManifestHelper->AddSourceText(ParsedStringTablePair.Value.TableNamespace, FLocItem(ParsedStringTableEntryPair.Value.SourceString), SourceContext);
+							AddGatheredSourceText(ParsedStringTablePair.Value.TableNamespace, FLocItem(ParsedStringTableEntryPair.Value.SourceString), SourceContext);
 						}
 					}
 				}
@@ -964,7 +964,7 @@ void UGatherTextFromSourceCommandlet::RunPass(EGatherSourcePasses Pass, bool Sho
 			{
 				if (FText::ShouldGatherForLocalization(Result.Source))
 				{
-					GatherManifestHelper->AddSourceText(Result.Namespace, FLocItem(Result.Source), Result.Context, &Result.Description);
+					AddGatheredSourceText(Result.Namespace, FLocItem(Result.Source), Result.Context, &Result.Description);
 				}
 			}
 		}
