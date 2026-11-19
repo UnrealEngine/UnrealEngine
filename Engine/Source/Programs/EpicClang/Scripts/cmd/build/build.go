@@ -230,6 +230,7 @@ var (
 		"llvm-strip",
 		"llvm-symbolizer",
 		"llvm-undname",
+		"llvm-dwarfdump"
 	}
 
 	// The libc++ runtimes to build. Like compiler-rt these are target
