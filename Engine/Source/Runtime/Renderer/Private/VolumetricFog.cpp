@@ -200,11 +200,13 @@ FAutoConsoleVariableRef CVarVolumetricFogConservativeDepth(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+extern bool GRayTracingOcclusionSupported;
 int GVolumetricFogInjectRaytracedLights = 0;
 FAutoConsoleVariableRef CVarVolumetricInjectRaytracedLights(
 	TEXT("r.VolumetricFog.InjectRaytracedLights"),
 	GVolumetricFogInjectRaytracedLights,
-	TEXT("Whether lights with ray traced shadows are injected into volumetric fog"),
+	TEXT("Whether lights with ray traced shadows are injected into volumetric fog\n")
+	TEXT("Deprecated: Requires setting r.RayTracing.Shadows.Supported=1.\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -516,7 +518,7 @@ IMPLEMENT_GLOBAL_SHADER(FInjectShadowedLocalLightPS, "/Engine/Private/Volumetric
 static bool ShouldInjectRayTracedLights(EShaderPlatform ShaderPlatform)
 {
 	// All ray traced fog injection paths are RayGen-only.
-	return GVolumetricFogInjectRaytracedLights && CanUseRayTracingShaders(ShaderPlatform);
+	return GRayTracingOcclusionSupported && GVolumetricFogInjectRaytracedLights && GVolumetricFogInjectRaytracedLights && CanUseRayTracingShaders(ShaderPlatform);
 }
 
 static bool LightHasRayTracedShadows(const FLightSceneInfo* LightSceneInfo, const FSceneViewFamily& ViewFamily)
@@ -554,7 +556,7 @@ class FInjectShadowedLocalLightRGS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return GRayTracingOcclusionSupported && ShouldCompileRayTracingShadersForProject(Parameters.Platform);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -599,7 +601,7 @@ class FRayTraceDirectionalLightVolumeShadowMapRGS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return GRayTracingOcclusionSupported && ShouldCompileRayTracingShadersForProject(Parameters.Platform);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)

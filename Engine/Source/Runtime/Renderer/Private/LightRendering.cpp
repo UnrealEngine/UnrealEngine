@@ -87,9 +87,18 @@ static FAutoConsoleVariableRef CVarAllowSimpleLights(
 static TAutoConsoleVariable<int32> CVarRayTracingOcclusion(
 	TEXT("r.RayTracing.Shadows"),
 	0,
+	TEXT("Deprecated: Requires setting r.RayTracing.Shadows.Supported=1.\n")
 	TEXT("0: use traditional rasterized shadow map (default)\n")
 	TEXT("1: use ray tracing shadows"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+
+bool GRayTracingOcclusionSupported = true;
+static FAutoConsoleVariableRef CVarRayTracingOcclusionSupported(
+	TEXT("r.RayTracing.Shadows.Supported"),
+	GRayTracingOcclusionSupported,
+	TEXT("Enables support for RayTracing Shadows in the project (Deprecated)"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static int32 GShadowRayTracingSamplesPerPixel = -1;
 static FAutoConsoleVariableRef CVarShadowRayTracingSamplesPerPixel(
@@ -238,6 +247,10 @@ static bool IsExperimentalToonUnifiedDiffuseEnabled()
 
 static bool ShouldRenderRayTracingShadowsForLightType(ELightComponentType LightType)
 {
+	if (!GRayTracingOcclusionSupported)
+	{
+		return false;
+	}
 	switch(LightType)
 	{
 	case LightType_Directional:
@@ -255,6 +268,10 @@ static bool ShouldRenderRayTracingShadowsForLightType(ELightComponentType LightT
 
 bool ShouldRenderRayTracingShadows(const FSceneViewFamily& ViewFamily)
 {
+	if (!GRayTracingOcclusionSupported)
+	{
+		return false;
+	}
 	return ShouldRenderRayTracingEffect(
 		(CVarRayTracingOcclusion.GetValueOnRenderThread() > 0),
 		ERayTracingPipelineCompatibilityFlags::FullPipeline | ERayTracingPipelineCompatibilityFlags::Inline, 
@@ -264,6 +281,10 @@ bool ShouldRenderRayTracingShadows(const FSceneViewFamily& ViewFamily)
 
 bool ShouldRenderRayTracingShadowsForLight(const FSceneViewFamily& ViewFamily, ELightComponentType LightType, ECastRayTracedShadow::Type CastRayTracedShadow)
 {
+	if (!GRayTracingOcclusionSupported)
+	{
+		return false;
+	}
 	if (   !ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::FullPipeline | ERayTracingPipelineCompatibilityFlags::Inline, ViewFamily)
 		|| !ShouldRenderRayTracingShadowsForLightType(LightType))
 	{

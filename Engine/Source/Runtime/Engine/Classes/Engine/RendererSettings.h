@@ -664,8 +664,8 @@ class URendererSettings : public UDeveloperSettings
 	uint32 bEnableMegaLightsFrontLayerTranslucency : 1;
 
 	UPROPERTY(config, EditAnywhere, Category = DirectLighting, meta = (
-		ConsoleVariable = "r.RayTracing.Shadows", DisplayName = "Ray Traced Shadows",
-		ToolTip = "Controls whether Ray Traced Shadows are used by default. Lights can still override and force Ray Traced shadows on or off. Requires Hardware Ray Tracing to be enabled."))
+		ConsoleVariable = "r.RayTracing.Shadows", DisplayName = "Ray Traced Shadows (Deprecated)",
+		ToolTip = "Controls whether Ray Traced Shadows are used by default. Lights can still override and force Ray Traced shadows on or off. This feature is deprecated by Megalights. Requires Hardware Ray Tracing to be enabled. This setting can be toggled at runtime. To fully disable legacy RT shadows, use the cvar: r.RayTracing.Shadows.Supported=0."))
 	uint32 bEnableRayTracingShadows : 1;
 
 	UPROPERTY(config, EditAnywhere, Category = DirectLighting, meta = (
