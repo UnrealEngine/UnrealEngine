@@ -18,6 +18,7 @@
 #include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtr.h"
 
+#include "Render/PostProcess/IDisplayClusterBloom.h"
 #include "ShaderParameters/DisplayClusterShaderParameters_Bloom.h"
 
 #include <atomic>
@@ -64,19 +65,21 @@ namespace UE::DisplayCluster::Bloom
  * Outer viewports of the bloom's ViewPoint blur their own image for the narrow stages and read the wide stages from a
  * map of the light around the ViewPoint, which they all share. With Inner Frustum, an ICVFX camera's inner frustum and
  * its tiles do the same with a map at the camera's eye, or with the ViewPoint's map when it would be the same. A map
- * comes from a map node over media, or this node renders it when it receives none. Owned by a viewport manager and
- * shared with its proxy. Viewport managers of the same root actor that render their own map for different cluster
- * nodes, such as a movie render's one per cluster node, share its capture.
+ * comes from a map node over media, or this node renders it when it receives none. Each viewport manager makes one and
+ * shares it with its proxy; viewport managers that render together, such as a movie render's one per cluster node, can
+ * share one instead (IDisplayClusterViewportManager::SetBloom). It reads the cluster node, the root actor and the settings
+ * from the configuration of the viewport or viewport manager that calls it.
  *
  * Until its first map arrives, a view keeps the engine's bloom. A view that gets this bloom loses the engine's lens
  * flares and bloom dirt mask, which the engine draws only with its own Gaussian bloom.
  */
 class FDisplayClusterBloom
-	: public TSharedFromThis<FDisplayClusterBloom, ESPMode::ThreadSafe>
+	: public IDisplayClusterBloom
+	, public TSharedFromThis<FDisplayClusterBloom, ESPMode::ThreadSafe>
 {
 public:
-	explicit FDisplayClusterBloom(const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration);
-	~FDisplayClusterBloom();
+	FDisplayClusterBloom();
+	virtual ~FDisplayClusterBloom() override;
 
 public:
 	/**
@@ -112,11 +115,15 @@ public:
 	 */
 	void SetMap_RenderThread(const FName InMapName, const TRefCountPtr<IPooledRenderTarget>& InMap);
 
-	/** Game thread. Once a frame, after the views are set up: releases this node's own maps when no view has read them for a while. */
-	void FinalizeNewFrame();
+	/**
+	 * Game thread. Once a frame for each viewport manager rendering with this bloom, after its views are set up: releases
+	 * this node's own maps when no view has read them for a while.
+	 */
+	void FinalizeNewFrame(const FDisplayClusterViewportConfiguration& InConfiguration);
 
-	/** Game thread. Releases the maps, their blurs and this node's captures. */
-	void Release();
+	//~ Begin IDisplayClusterBloom
+	virtual void Release() override;
+	//~ End IDisplayClusterBloom
 
 private:
 	/** A map the views read: the ViewPoint's, or an ICVFX camera's (game thread) */
@@ -140,11 +147,8 @@ private:
 		/** This node's own capture of the map, when it renders one */
 		TSharedPtr<UE::DisplayCluster::Bloom::FMapRenderer, ESPMode::ThreadSafe> LocalRenderer;
 
-		/** Root actor LocalRenderer is shared under */
+		/** Root actor LocalRenderer captures for */
 		TObjectKey<ADisplayClusterRootActor> LocalRootActor;
-
-		/** Cluster node LocalRenderer was acquired for */
-		FString LocalClusterNodeId;
 
 		/** GFrameCounter of the frame the local map was last rendered on */
 		uint64 LastLocalFrame = TNumericLimits<uint64>::Max();
@@ -184,24 +188,22 @@ private:
 	/** Game thread. Returns the map named, nullptr if there is none. */
 	FMap* FindMap(const FName InMapName);
 
-	/** Game thread. Whether this node renders the map itself rather than receiving it over media. */
-	bool ShouldRenderLocalMap(const FName InMapName, const FMap& InMap) const;
+	/** Game thread. Whether the configuration's node renders the map itself rather than receiving it over media. */
+	bool ShouldRenderLocalMap(const FDisplayClusterViewportConfiguration& InConfiguration, const FName InMapName, const FMap& InMap) const;
 
 	/** Game thread. Whether the views have the map, received or rendered here. */
 	bool HasMap(const FName InMapName) const;
 
-	/** Game thread. Logs once when this node, set to receive the map, has received none for a while. */
-	void LogMissingMap(const FName InMapName, FMap& InOutMap);
+	/** Game thread. Logs once when the configuration's node, set to receive the map, has received none for a while. */
+	void LogMissingMap(const FDisplayClusterViewportConfiguration& InConfiguration, const FName InMapName, FMap& InOutMap);
 
 	/** Game thread. Renders this node's own map, once a frame. Returns whether this frame's map is queued ahead of the views. */
-	bool UpdateLocalMap(const FName InMapName, FMap& InOutMap);
+	bool UpdateLocalMap(const FDisplayClusterViewportConfiguration& InConfiguration, const FName InMapName, FMap& InOutMap);
 
 	/** Game thread. Destroys this node's capture of the map and stops reading it. */
 	void ReleaseLocalMap(const FName InMapName, FMap& InOutMap);
 
 private:
-	const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe> Configuration;
-
 	/** The ViewPoint's map (game thread) */
 	FMap ViewPointMap;
 

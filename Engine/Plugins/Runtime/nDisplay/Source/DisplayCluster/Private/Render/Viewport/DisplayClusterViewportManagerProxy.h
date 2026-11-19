@@ -168,8 +168,8 @@ public:
 	// nDisplay multi-viewport AutoExposure feature.
 	const TSharedRef<FDisplayClusterAutoExposure> AutoExposure;
 
-	// nDisplay bloom for the outer viewports.
-	const TSharedRef<FDisplayClusterBloom> Bloom;
+	// nDisplay's seamless bloom the viewports render with (render thread; IDisplayClusterViewportManager::SetBloom replaces it).
+	TSharedRef<FDisplayClusterBloom, ESPMode::ThreadSafe> Bloom;
 
 private:
 	// Viewport proxies of the entire cluster.

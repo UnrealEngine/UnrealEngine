@@ -271,6 +271,7 @@ bool FDisplayClusterMovieGraphRenderCameraSource::Initialize(
 		// Create instance of ViewportManager for this node
 		const TSharedRef<FDisplayClusterMoviePipelineViewportManager, ESPMode::ThreadSafe> RenderDeviceContext =
 			MakeShared<FDisplayClusterMoviePipelineViewportManager, ESPMode::ThreadSafe>(ClusterNodeId, RenderSettings, RootActor);
+		RenderDeviceContext->ViewportManagerRef->SetBloom(Bloom);
 		if (!RenderDeviceContext->BeginNewFrame(UE::DisplayClusterMoviePipeline::FRenderFrameSettings()))
 		{
 			continue;

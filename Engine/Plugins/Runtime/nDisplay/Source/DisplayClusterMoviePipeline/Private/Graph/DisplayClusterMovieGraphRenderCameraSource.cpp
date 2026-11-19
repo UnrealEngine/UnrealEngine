@@ -19,6 +19,12 @@
 #include "Graph/Nodes/MovieGraphCameraNode.h"
 #include "MoviePipelineUtils.h"
 
+FDisplayClusterMovieGraphRenderCameraSource::~FDisplayClusterMovieGraphRenderCameraSource()
+{
+	// The cluster nodes' viewport managers release only the blooms they made.
+	Bloom->Release();
+}
+
 void FDisplayClusterMovieGraphRenderCameraSource::OnBeginFrame(const UMovieGraphPipeline* InMoviePipeline, const FMovieGraphTimeStepData* InTimeData)
 {
 	UE::DisplayClusterMoviePipeline::FRenderFrameSettings RenderFrameSettings;

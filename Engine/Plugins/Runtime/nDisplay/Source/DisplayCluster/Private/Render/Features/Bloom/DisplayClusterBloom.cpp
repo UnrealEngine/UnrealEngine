@@ -56,77 +56,6 @@ namespace UE::DisplayCluster::Bloom::Private
 	// from the ViewPoint's for its inner frustum to read the ViewPoint's map.
 	static constexpr double MaxEyeDistance = 1.0;
 
-	/** A root actor's renderer of one map, and the cluster nodes of the viewport managers rendering that map with it. */
-	struct FSharedMapRenderer
-	{
-		TWeakPtr<FMapRenderer, ESPMode::ThreadSafe> Renderer;
-		FName MapName;
-		TArray<FString> ClusterNodeIds;
-	};
-
-	/**
-	 * Map renderers by root actor (game thread). The viewport managers of a root actor render each of its maps at the
-	 * same eye, so the ones rendering at once, such as a movie render's one per cluster node, share one capture a frame.
-	 * Two managers of the same cluster node, such as two render layers of a movie render, can hide different actors from
-	 * the scene, so each gets a renderer of its own.
-	 */
-	static TMap<TObjectKey<ADisplayClusterRootActor>, TArray<FSharedMapRenderer>> SharedMapRenderers;
-
-	static TSharedRef<FMapRenderer, ESPMode::ThreadSafe> AcquireMapRenderer(const ADisplayClusterRootActor& InRootActor, const FName InMapName, const FString& InClusterNodeId)
-	{
-		check(IsInGameThread());
-
-		TArray<FSharedMapRenderer>& Renderers = SharedMapRenderers.FindOrAdd(TObjectKey<ADisplayClusterRootActor>(&InRootActor));
-		Renderers.RemoveAll([](const FSharedMapRenderer& Shared) { return !Shared.Renderer.IsValid(); });
-
-		for (FSharedMapRenderer& Shared : Renderers)
-		{
-			if (Shared.MapName == InMapName && !Shared.ClusterNodeIds.Contains(InClusterNodeId))
-			{
-				if (TSharedPtr<FMapRenderer, ESPMode::ThreadSafe> Renderer = Shared.Renderer.Pin())
-				{
-					Shared.ClusterNodeIds.Add(InClusterNodeId);
-					return Renderer.ToSharedRef();
-				}
-			}
-		}
-
-		TSharedRef<FMapRenderer, ESPMode::ThreadSafe> Renderer = MakeShared<FMapRenderer, ESPMode::ThreadSafe>();
-		FSharedMapRenderer& Shared = Renderers.AddDefaulted_GetRef();
-		Shared.Renderer = Renderer;
-		Shared.MapName = InMapName;
-		Shared.ClusterNodeIds.Add(InClusterNodeId);
-		return Renderer;
-	}
-
-	/** Destroys the capture once the last cluster node using it releases it. */
-	static void ReleaseMapRenderer(const TObjectKey<ADisplayClusterRootActor>& InRootActorKey, const FString& InClusterNodeId, FMapRenderer& InRenderer)
-	{
-		check(IsInGameThread());
-
-		if (TArray<FSharedMapRenderer>* Renderers = SharedMapRenderers.Find(InRootActorKey))
-		{
-			const int32 Index = Renderers->IndexOfByPredicate([&InRenderer](const FSharedMapRenderer& Shared) { return Shared.Renderer.Pin().Get() == &InRenderer; });
-			if (Index != INDEX_NONE)
-			{
-				TArray<FString>& ClusterNodeIds = (*Renderers)[Index].ClusterNodeIds;
-				ClusterNodeIds.RemoveSingle(InClusterNodeId);
-				if (!ClusterNodeIds.IsEmpty())
-				{
-					return;
-				}
-
-				Renderers->RemoveAt(Index);
-				if (Renderers->IsEmpty())
-				{
-					SharedMapRenderers.Remove(InRootActorKey);
-				}
-			}
-		}
-
-		InRenderer.Release_GameThread();
-	}
-
 	/** Whether post-process settings keep every lighting component of the path tracer, as the maps' captures do. */
 	static bool IncludesAllPathTracingLightingComponents(const FPostProcessSettings& InSettings)
 	{
@@ -545,9 +474,12 @@ void UE::DisplayCluster::Bloom::SetReceivedCameraMap_RenderThread(IDisplayCluste
 	}
 }
 
-FDisplayClusterBloom::FDisplayClusterBloom(const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration)
-	: Configuration(InConfiguration)
-{ }
+TSharedRef<IDisplayClusterBloom, ESPMode::ThreadSafe> IDisplayClusterBloom::Create()
+{
+	return MakeShared<FDisplayClusterBloom, ESPMode::ThreadSafe>();
+}
+
+FDisplayClusterBloom::FDisplayClusterBloom() = default;
 
 FDisplayClusterBloom::~FDisplayClusterBloom() = default;
 
@@ -558,9 +490,10 @@ void FDisplayClusterBloom::UpdateContext(const FDisplayClusterViewport& InViewpo
 	InOutContext.BloomLensProjectionM00 = 0.f;
 	InOutContext.BloomMapName = NAME_None;
 
-	const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = Configuration->GetStageSettings();
-	const ADisplayClusterRootActor* RootActor = Configuration->GetRootActor(EDisplayClusterRootActorType::Scene);
-	if (!StageSettings || !RootActor || !StageSettings->BloomSettings.bEnabled || !Configuration->GetRenderFeatures().bEnableSeamlessBloom)
+	const FDisplayClusterViewportConfiguration& Configuration = InViewport.Configuration.Get();
+	const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = Configuration.GetStageSettings();
+	const ADisplayClusterRootActor* RootActor = Configuration.GetRootActor(EDisplayClusterRootActorType::Scene);
+	if (!StageSettings || !RootActor || !StageSettings->BloomSettings.bEnabled || !Configuration.GetRenderFeatures().bEnableSeamlessBloom)
 	{
 		return;
 	}
@@ -611,7 +544,7 @@ void FDisplayClusterBloom::UpdateContext(const FDisplayClusterViewport& InViewpo
 	}
 
 	// The maps and their blurs are made on the first GPU only. A movie render does not use the viewports' GPUs.
-	if (InOutContext.GPUIndex > 0 && !Configuration->IsMoviePipelineRendering())
+	if (InOutContext.GPUIndex > 0 && !Configuration.IsMoviePipelineRendering())
 	{
 		if (!bOtherGPULogged)
 		{
@@ -673,8 +606,9 @@ void FDisplayClusterBloom::SetupSceneView(const FDisplayClusterViewport& InViewp
 		return;
 	}
 
-	const bool bRendersLocalMap = ShouldRenderLocalMap(MapName, *Map);
-	const bool bMapQueued = bRendersLocalMap && UpdateLocalMap(MapName, *Map);
+	const FDisplayClusterViewportConfiguration& Configuration = InViewport.Configuration.Get();
+	const bool bRendersLocalMap = ShouldRenderLocalMap(Configuration, MapName, *Map);
+	const bool bMapQueued = bRendersLocalMap && UpdateLocalMap(Configuration, MapName, *Map);
 
 	// Until a map arrives the view keeps the engine's bloom, so a render node whose map node is missing still has bloom.
 	// This node's own map is queued ahead of the views that read it, so they get it from the first frame, which a movie
@@ -683,7 +617,7 @@ void FDisplayClusterBloom::SetupSceneView(const FDisplayClusterViewport& InViewp
 	{
 		if (!bRendersLocalMap)
 		{
-			LogMissingMap(MapName, *Map);
+			LogMissingMap(Configuration, MapName, *Map);
 		}
 		return;
 	}
@@ -792,11 +726,11 @@ void FDisplayClusterBloom::SetMap_RenderThread(const FName InMapName, const TRef
 	}
 }
 
-void FDisplayClusterBloom::FinalizeNewFrame()
+void FDisplayClusterBloom::FinalizeNewFrame(const FDisplayClusterViewportConfiguration& InConfiguration)
 {
 	using namespace UE::DisplayCluster::Bloom::Private;
 
-	if (ViewPointMap.LocalRenderer.IsValid() && (!ShouldRenderLocalMap(NAME_None, ViewPointMap) || GFrameCounter > ViewPointMap.LastLocalFrame + LocalMapIdleFramesBeforeRelease))
+	if (ViewPointMap.LocalRenderer.IsValid() && (!ShouldRenderLocalMap(InConfiguration, NAME_None, ViewPointMap) || GFrameCounter > ViewPointMap.LastLocalFrame + LocalMapIdleFramesBeforeRelease))
 	{
 		ReleaseLocalMap(NAME_None, ViewPointMap);
 	}
@@ -805,7 +739,7 @@ void FDisplayClusterBloom::FinalizeNewFrame()
 	for (TPair<FName, FMap>& CameraMapIt : CameraMaps)
 	{
 		FMap& CameraMap = CameraMapIt.Value;
-		if (CameraMap.LocalRenderer.IsValid() && (!ShouldRenderLocalMap(CameraMapIt.Key, CameraMap) || GFrameCounter > CameraMap.LastLocalFrame + LocalMapIdleFramesBeforeRelease))
+		if (CameraMap.LocalRenderer.IsValid() && (!ShouldRenderLocalMap(InConfiguration, CameraMapIt.Key, CameraMap) || GFrameCounter > CameraMap.LastLocalFrame + LocalMapIdleFramesBeforeRelease))
 		{
 			ReleaseLocalMap(CameraMapIt.Key, CameraMap);
 		}
@@ -834,6 +768,8 @@ void FDisplayClusterBloom::FinalizeNewFrame()
 
 void FDisplayClusterBloom::Release()
 {
+	check(IsInGameThread());
+
 	ReleaseLocalMap(NAME_None, ViewPointMap);
 	for (TPair<FName, FMap>& CameraMapIt : CameraMaps)
 	{
@@ -862,7 +798,7 @@ UDisplayClusterICVFXCameraComponent* FDisplayClusterBloom::FindInnerFrustumCamer
 	const FDisplayClusterViewport_TileSettings& TileSettings = InViewport.GetRenderSettings().TileSettings;
 	if (TileSettings.GetType() == EDisplayClusterViewportTileType::Tile)
 	{
-		const FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl();
+		const FDisplayClusterViewportManager* ViewportManager = InViewport.Configuration->GetViewportManagerImpl();
 		InnerFrustumViewport = ViewportManager ? static_cast<const FDisplayClusterViewport*>(ViewportManager->FindViewport(TileSettings.GetSourceViewportId())) : nullptr;
 	}
 
@@ -920,19 +856,20 @@ FDisplayClusterBloom::FMap* FDisplayClusterBloom::FindMap(const FName InMapName)
 	return InMapName.IsNone() ? &ViewPointMap : CameraMaps.Find(InMapName);
 }
 
-bool FDisplayClusterBloom::ShouldRenderLocalMap(const FName InMapName, const FMap& InMap) const
+bool FDisplayClusterBloom::ShouldRenderLocalMap(const FDisplayClusterViewportConfiguration& InConfiguration, const FName InMapName, const FMap& InMap) const
 {
-	const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = Configuration->GetStageSettings();
+	const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = InConfiguration.GetStageSettings();
 	if (!StageSettings || !StageSettings->BloomSettings.bEnabled)
 	{
 		return false;
 	}
 
-	// A cluster node with a map input waits for the map node's; the editor preview and other nodes make their own.
-	const bool bClusterRendering = Configuration->IsClusterRendering();
+	// A cluster node with a map input waits for the map node's; the editor preview, a movie render and other nodes make
+	// their own.
+	const bool bClusterRendering = InConfiguration.IsClusterRendering();
 	if (InMapName.IsNone())
 	{
-		return !bClusterRendering || StageSettings->BloomSettings.GetMapMediaSource(Configuration->GetClusterNodeId()) == nullptr;
+		return !bClusterRendering || StageSettings->BloomSettings.GetMapMediaSource(InConfiguration.GetClusterNodeId()) == nullptr;
 	}
 
 	const UDisplayClusterICVFXCameraComponent* Camera = InMap.Camera.Get();
@@ -941,7 +878,7 @@ bool FDisplayClusterBloom::ShouldRenderLocalMap(const FName InMapName, const FMa
 		return false;
 	}
 
-	return !bClusterRendering || Camera->GetCameraSettingsICVFX().RenderSettings.BloomMap.GetMapMediaSource(Configuration->GetClusterNodeId()) == nullptr;
+	return !bClusterRendering || Camera->GetCameraSettingsICVFX().RenderSettings.BloomMap.GetMapMediaSource(InConfiguration.GetClusterNodeId()) == nullptr;
 }
 
 bool FDisplayClusterBloom::HasMap(const FName InMapName) const
@@ -955,7 +892,7 @@ bool FDisplayClusterBloom::HasMap(const FName InMapName) const
 	return CamerasWithMap.Contains(InMapName);
 }
 
-void FDisplayClusterBloom::LogMissingMap(const FName InMapName, FMap& InOutMap)
+void FDisplayClusterBloom::LogMissingMap(const FDisplayClusterViewportConfiguration& InConfiguration, const FName InMapName, FMap& InOutMap)
 {
 	using namespace UE::DisplayCluster::Bloom::Private;
 
@@ -975,17 +912,17 @@ void FDisplayClusterBloom::LogMissingMap(const FName InMapName, FMap& InOutMap)
 		if (InMapName.IsNone())
 		{
 			UE_LOGF(LogDisplayClusterViewport, Warning, "Seamless bloom is on, but cluster node '%ls' is set to receive the bloom map and has received none for %g seconds, so its outer viewports keep the engine's bloom. Check that its map node runs and that their media match.",
-				*Configuration->GetClusterNodeId(), MissingMapSecondsBeforeWarning);
+				*InConfiguration.GetClusterNodeId(), MissingMapSecondsBeforeWarning);
 		}
 		else
 		{
 			UE_LOGF(LogDisplayClusterViewport, Warning, "Seamless bloom is on, but cluster node '%ls' is set to receive the bloom map of camera '%ls' and has received none for %g seconds, so its inner frustum keeps the engine's bloom. Check that its map node runs and that their media match.",
-				*Configuration->GetClusterNodeId(), *InMapName.ToString(), MissingMapSecondsBeforeWarning);
+				*InConfiguration.GetClusterNodeId(), *InMapName.ToString(), MissingMapSecondsBeforeWarning);
 		}
 	}
 }
 
-bool FDisplayClusterBloom::UpdateLocalMap(const FName InMapName, FMap& InOutMap)
+bool FDisplayClusterBloom::UpdateLocalMap(const FDisplayClusterViewportConfiguration& InConfiguration, const FName InMapName, FMap& InOutMap)
 {
 	using namespace UE::DisplayCluster::Bloom;
 
@@ -996,8 +933,8 @@ bool FDisplayClusterBloom::UpdateLocalMap(const FName InMapName, FMap& InOutMap)
 	InOutMap.LastLocalFrame = GFrameCounter;
 	InOutMap.bLocalQueued = false;
 
-	ADisplayClusterRootActor* RootActor = Configuration->GetRootActor(EDisplayClusterRootActorType::Scene);
-	const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = Configuration->GetStageSettings();
+	ADisplayClusterRootActor* RootActor = InConfiguration.GetRootActor(EDisplayClusterRootActorType::Scene);
+	const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = InConfiguration.GetStageSettings();
 	UDisplayClusterICVFXCameraComponent* Camera = InOutMap.Camera.Get();
 	if (!RootActor || !StageSettings || (!InMapName.IsNone() && !Camera))
 	{
@@ -1007,24 +944,23 @@ bool FDisplayClusterBloom::UpdateLocalMap(const FName InMapName, FMap& InOutMap)
 	const TObjectKey<ADisplayClusterRootActor> RootActorKey(RootActor);
 	if (InOutMap.LocalRenderer.IsValid() && InOutMap.LocalRootActor != RootActorKey)
 	{
-		Private::ReleaseMapRenderer(InOutMap.LocalRootActor, InOutMap.LocalClusterNodeId, *InOutMap.LocalRenderer);
+		InOutMap.LocalRenderer->Release_GameThread();
 		InOutMap.LocalRenderer.Reset();
 	}
 
 	if (!InOutMap.LocalRenderer.IsValid())
 	{
-		InOutMap.LocalClusterNodeId = Configuration->GetClusterNodeId();
-		InOutMap.LocalRenderer = Private::AcquireMapRenderer(*RootActor, InMapName, InOutMap.LocalClusterNodeId);
+		InOutMap.LocalRenderer = MakeShared<FMapRenderer, ESPMode::ThreadSafe>();
 		InOutMap.LocalRootActor = RootActorKey;
 	}
 
 	// Each cluster node that renders a camera's map pays for a cube capture every frame, which a map node would render
 	// once for all of them.
-	if (Camera && Configuration->IsClusterRendering() && !InOutMap.bLocalMapLogged)
+	if (Camera && InConfiguration.IsClusterRendering() && !InOutMap.bLocalMapLogged)
 	{
 		InOutMap.bLocalMapLogged = true;
 		UE_LOGF(LogDisplayClusterViewport, Log, "Seamless bloom: cluster node '%ls' renders the bloom map of camera '%ls' itself, a cube capture every frame, as it is set to receive none. Set up the camera's Bloom Map media to have a map node send it.",
-			*Configuration->GetClusterNodeId(), *InMapName.ToString());
+			*InConfiguration.GetClusterNodeId(), *InMapName.ToString());
 	}
 
 	const FDisplayClusterConfiguration_BloomSettings& BloomSettings = StageSettings->BloomSettings;
@@ -1073,9 +1009,8 @@ void FDisplayClusterBloom::ReleaseLocalMap(const FName InMapName, FMap& InOutMap
 		return;
 	}
 
-	UE::DisplayCluster::Bloom::Private::ReleaseMapRenderer(InOutMap.LocalRootActor, InOutMap.LocalClusterNodeId, *InOutMap.LocalRenderer);
+	InOutMap.LocalRenderer->Release_GameThread();
 	InOutMap.LocalRenderer.Reset();
-	InOutMap.LocalClusterNodeId.Reset();
 	InOutMap.LastLocalFrame = TNumericLimits<uint64>::Max();
 	InOutMap.bLocalQueued = false;
 

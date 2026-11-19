@@ -13,6 +13,8 @@
 #include "Graph/MovieGraphDataTypes.h"
 #include "Graph/MovieGraphDefaultRenderer.h"
 
+#include "Render/PostProcess/IDisplayClusterBloom.h"
+
 class IDisplayClusterViewportProxy;
 class UDisplayClusterMovieGraphDeferredRenderPassNode;
 struct FMovieGraphResolveArgs;
@@ -32,9 +34,11 @@ struct FDisplayClusterMovieGraphRenderCameraSource
 	FDisplayClusterMovieGraphRenderCameraSource()
 		: ClusterInfo(MakeShared<UE::DisplayClusterMoviePipeline::FClusterInfo>())
 		, RenderSettings(MakeShared<UE::DisplayClusterMoviePipeline::FRenderSettings>())
+		, Bloom(IDisplayClusterBloom::Create())
 	{ }
 
-	virtual ~FDisplayClusterMovieGraphRenderCameraSource() = default;
+	/** Releases the bloom the cluster nodes share. */
+	virtual ~FDisplayClusterMovieGraphRenderCameraSource();
 
 public:
 	// FMovieGraphRenderCameraSource Interface
@@ -248,6 +252,13 @@ private:
 
 	/** Cached render settings. */
 	const TSharedRef<UE::DisplayClusterMoviePipeline::FRenderSettings> RenderSettings;
+
+	/**
+	 * nDisplay's seamless bloom, shared by the viewport managers of every cluster node, which render the same frames, so each
+	 * bloom map and its blurs are made once a frame for all of them. A render layer has one of its own, as layers can hide
+	 * different actors from the scene and so from the maps.
+	 */
+	const TSharedRef<IDisplayClusterBloom, ESPMode::ThreadSafe> Bloom;
 
 	/** Viewports selected for rendering this shot, populated by Initialize(). */
 	TArray<UE::DisplayClusterMoviePipeline::FViewportCameraInfo> CameraViewports;
