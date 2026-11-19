@@ -11,13 +11,16 @@
 #include "ConstraintsScripting.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 #include "ISequencer.h"
+#include "LevelSequenceEditorBlueprintLibrary.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "MovieScene.h"
 #include "RigSpacePickerBakeSettings.h"
 #include "Rigs/RigHierarchy.h"
+#include "Sections/MovieScene3DTransformSection.h"
 #include "Tests/ControlRigEditorSequencerTestUtilities.h"
+#include "Tracks/MovieScene3DTransformTrack.h"
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformConstraintUtil.h"
 
@@ -957,6 +960,80 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerSwitchRemoveTest,
 bool FControlRigEditorSequencerSwitchRemoveTest::RunTest(const FString& Parameters)
 {
 	UE::ControlRigEditor::Tests::SwitchCompensation::RunOperation(*this, UE::ControlRigEditor::Tests::SwitchCompensation::EOperation::Remove);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerSwitchReopenedSequenceTest,
+	"AI.ControlRigEditorSequencer.SwitchCompensation.ReopenedSequence",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerSwitchReopenedSequenceTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	FControlRigSequenceFixture Fixture;
+	if (!TestTrue(TEXT("Fixture is open with an FK Control Rig track"), Fixture.IsValid()))
+	{
+		return false;
+	}
+	FBoundSkeletalCube Child(Fixture, FTransform(FVector(100.0, 0.0, 0.0)));
+	FBoundSkeletalCube Parent(Fixture, FTransform(FVector(0.0, 100.0, 0.0)));
+	if (!TestTrue(TEXT("Two actors are bound"), Child.IsValid() && Parent.IsValid()))
+	{
+		return false;
+	}
+
+	// Two 3D Transform tracks on the child, as a transform bake leaves them.
+	UMovieScene3DTransformSection* FirstSection = AddTransformSection(Fixture, Child.Binding.BindingID);
+	UMovieScene3DTransformTrack* SecondTrack = Fixture.Sequence->GetMovieScene()->AddTrack<UMovieScene3DTransformTrack>(Child.Binding.BindingID);
+	TestNotNull(TEXT("The child has a Transform section"), FirstSection);
+	TestNotNull(TEXT("The child has a second Transform track"), SecondTrack);
+	if (!FirstSection || !SecondTrack)
+	{
+		return false;
+	}
+	UMovieScene3DTransformSection* SecondSection = Cast<UMovieScene3DTransformSection>(SecondTrack->CreateNewSection());
+	TestNotNull(TEXT("The second Transform track has a section"), SecondSection);
+	if (!SecondSection)
+	{
+		return false;
+	}
+	SecondTrack->AddSection(*SecondSection);
+	KeyTransform(Fixture, FirstSection, 0, FTransform(FVector(100.0, 0.0, 0.0)));
+
+	// Reopens the sequence so Sequencer builds both section interfaces, which bind the Transform track editor to the sections.
+	ULevelSequenceEditorBlueprintLibrary::CloseLevelSequence();
+	if (!TestTrue(TEXT("The sequence opens with both Transform tracks"), ULevelSequenceEditorBlueprintLibrary::OpenLevelSequence(Fixture.Sequence.Get())))
+	{
+		return false;
+	}
+	TestTrue(TEXT("The Transform track editor binds both sections"), FirstSection->ConstraintChannelAdded().IsBound() && SecondSection->ConstraintChannelAdded().IsBound());
+
+	ULevelSequenceEditorBlueprintLibrary::CloseLevelSequence();
+	const bool bFirstUnbound = TestFalse(TEXT("Closing Sequencer unbinds its track editor from the first section"), FirstSection->ConstraintChannelAdded().IsBound());
+	const bool bSecondUnbound = TestFalse(TEXT("Closing Sequencer unbinds its track editor from the second section"), SecondSection->ConstraintChannelAdded().IsBound());
+	if (!bFirstUnbound || !bSecondUnbound)
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("The sequence reopens"), ULevelSequenceEditorBlueprintLibrary::OpenLevelSequence(Fixture.Sequence.Get())))
+	{
+		return false;
+	}
+	TestTrue(TEXT("The reopened Transform track editor binds both sections"), FirstSection->ConstraintChannelAdded().IsBound() && SecondSection->ConstraintChannelAdded().IsBound());
+
+	UTickableConstraint* Constraint = nullptr;
+	ON_SCOPE_EXIT
+	{
+		if (Constraint)
+		{
+			UConstraintsScriptingLibrary::RemoveThisConstraint(Fixture.World, Constraint);
+		}
+	};
+	Constraint = UControlRigSequencerEditorLibrary::AddConstraintBetween(Fixture.World, ETransformConstraintType::Parent,
+		Child.Actor.Get(), NAME_None, Parent.Actor.Get(), NAME_None, true);
+	TestNotNull(TEXT("Adding a parent constraint to the child succeeds"), Constraint);
+	TestEqual(TEXT("The constraint channel is on the child's first Transform section"), FirstSection->GetConstraintsChannels().Num(), 1);
+	TestEqual(TEXT("The second Transform section has no constraint channel"), SecondSection->GetConstraintsChannels().Num(), 0);
 	return true;
 }
 

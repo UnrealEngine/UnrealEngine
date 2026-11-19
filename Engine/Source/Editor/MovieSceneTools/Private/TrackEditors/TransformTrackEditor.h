@@ -21,6 +21,7 @@ class AActor;
 struct FAssetData;
 class FLevelEditorViewportClient;
 class SHorizontalBox;
+class UMovieScene;
 class UTickableTransformConstraint;
 struct FMovieSceneChannelMetaData;
 
@@ -238,6 +239,9 @@ private:
 	/** Set of delegate handles we have added delegate's too, need to clear them*/
 	TSet<FDelegateHandle> ConstraintHandlesToClear;
 
+	/** Sections this editor bound constraint delegates on; ClearOutConstraintDelegates unbinds them. */
+	TSet<TWeakObjectPtr<UMovieScene3DTransformSection>> SectionsToClear;
+
 	/** Owns constraint switch-boundary knowledge + edit detection for this track editor (component handles). */
 	TSharedPtr<FSequencerSwitchBoundaryTracker> BoundaryTracker;
 
@@ -248,4 +252,6 @@ private:
 	void OnChannelChanged(const TArray<FFrameNumber>& Frames, const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection* InSection);
 	FDelegateHandle OnChannelChangedHandle;
 	FDelegateHandle OnMovieSceneChannelChangedHandle;
+	/** The movie scene OnMovieSceneChannelChangedHandle is bound on. */
+	TWeakObjectPtr<UMovieScene> ChannelChangedMovieScene;
 };
