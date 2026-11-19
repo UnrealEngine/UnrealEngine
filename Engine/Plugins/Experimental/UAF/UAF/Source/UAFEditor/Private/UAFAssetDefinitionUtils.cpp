@@ -34,15 +34,16 @@ EAssetCommandResult PerformUAFAssetDiff(const FAssetDiffArgs& DiffArgs, const FT
 		.Title(WindowTitle)
 		.ClientSize(FVector2f(1000.f, 800.f));
 
-	Window->SetContent
-	(
-		SNew(SUAFDiff)
+	const TSharedRef<SUAFDiff> DiffWidget = SNew(SUAFDiff)
 		.AssetOld(OldAsset)
 		.AssetNew(NewAsset)
 		.OldRevision(DiffArgs.OldRevision)
 		.NewRevision(DiffArgs.NewRevision)
-		.ShowAssetNames(!bIsSingleAsset)
-	);
+		.ShowAssetNames(!bIsSingleAsset);
+	Window->SetContent(DiffWidget);
+
+	// Without a focus target, a new window focuses itself, and key events never reach the diff shortcuts.
+	Window->SetWidgetToFocusOnActivate(DiffWidget->GetWidgetToFocusOnOpen());
 
 	const TSharedPtr<SWindow> ActiveModal = FSlateApplication::Get().GetActiveModalWindow();
 	if (ActiveModal.IsValid())
