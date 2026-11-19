@@ -1120,7 +1120,7 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInternal(const FString& RootDir, co
 				OutResult.Outcome = EOidcLoginOutcome::InteractionRequired;
 				if (InteractionLevel != EDesktopLoginInteractionLevel::Interactive)
 				{
-					OutResult.FailureReason = FString::Printf(TEXT("Unable to allocate an access token. Unable to complete interactive login. Make sure you start the editor and login once or log in using UGS or using the UGS cli command 'login'. (Ran '%s%s')"), *ExecutableFilename, *Arguments);
+					OutResult.FailureReason = FString::Printf(TEXT("Sign-in is required, but interactive authentication is disabled for this attempt. (Ran '%s%s')"), *ExecutableFilename, *Arguments);
 				}
 				else
 				{
