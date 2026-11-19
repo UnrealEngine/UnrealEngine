@@ -250,12 +250,35 @@ static FAutoConsoleVariableRef CVar_IaxHttpMaxInflight(
 	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
 );
 
-/* Note this is only used when the http sort mode is favoring IAS (GIaxHttpSortRequestsByType < 0) */
+/* IAS and IAD can each be given a minimum share of the http download slots while they have pending work. These are not reservations:
+ * a type with nothing queued leaves its slots to the other. If a type has both a slot count and a share, the larger applies.
+ * Shares are fractions (0-1), scaled down if they add up to more than 1, so 0.7 and 0.3 give a 70/30 split, and 0.3 on its own gives IAD 30%. */
 int32 GIaxHttpMinInflightIAD = 0;
 static FAutoConsoleVariableRef CVar_IaxHttpMinInflightIAD(
 	TEXT("iax.HttpMinInflightIAD"),
 	GIaxHttpMinInflightIAD,
 	TEXT("Gives IAD priority for a number of http download slots while it has pending work. Not a reservation. 0 = disabled (default).")
+);
+
+int32 GIaxHttpMinInflightIAS = 0;
+static FAutoConsoleVariableRef CVar_IaxHttpMinInflightIAS(
+	TEXT("iax.HttpMinInflightIAS"),
+	GIaxHttpMinInflightIAS,
+	TEXT("Gives IAS priority for a number of http download slots while it has pending work. Not a reservation. 0 = disabled (default).")
+);
+
+float GIaxHttpMinInflightFractionIAD = 0.0f;
+static FAutoConsoleVariableRef CVar_IaxHttpMinInflightFractionIAD(
+	TEXT("iax.HttpMinInflightFractionIAD"),
+	GIaxHttpMinInflightFractionIAD,
+	TEXT("Share of the http download slots given to IAD while it has pending work, weighed against iax.HttpMinInflightFractionIAS. 0 = disabled (default).")
+);
+
+float GIaxHttpMinInflightFractionIAS = 0.0f;
+static FAutoConsoleVariableRef CVar_IaxHttpMinInflightFractionIAS(
+	TEXT("iax.HttpMinInflightFractionIAS"),
+	GIaxHttpMinInflightFractionIAS,
+	TEXT("Share of the http download slots given to IAS while it has pending work, weighed against iax.HttpMinInflightFractionIAD. 0 = disabled (default).")
 );
 
 /** Experimental */
@@ -832,6 +855,7 @@ class FHttpFlowController
 public:
 	void							SetMaxInflight(int32 InMaxCount, uint64 InMaxBytes);
 	int32							GetInflightCount(EHttpRequestType RequestType) const	{ return InflightCountsByType[(int32)RequestType]; }
+	int32							GetMaxInflightCount() const								{ return MaxInflightCount; }
 	bool							IsIdle() const											{ return InflightCount == 0; }
 	bool							IsSaturated() const;
 	void							OnRequestStarted(FHttpRequest& Request);
@@ -1579,14 +1603,40 @@ FHttpRequest* FHttpQueue::Dequeue()
 
 	FHttpRequest* Next = nullptr;
 
-	// Favor the highest priority IAD request if there are not enough in flight to honor iax.HttpMinInflightIAD, when IAS is otherwise given top priority
-	if (GIaxHttpSortRequestsByType < 0
-		&& FlowController.GetInflightCount(EHttpRequestType::Installed) < GIaxHttpMinInflightIAD)
+	// Each type's minimum number of slots (see iax.HttpMinInflightIAD/IAS and iax.HttpMinInflightFractionIAD/IAS)
+	const float FractionIAD = FMath::Clamp(GIaxHttpMinInflightFractionIAD, 0.0f, 1.0f);
+	const float FractionIAS = FMath::Clamp(GIaxHttpMinInflightFractionIAS, 0.0f, 1.0f);
+	const float FractionScale = 1.0f / FMath::Max(FractionIAD + FractionIAS, 1.0f);
+	const int32 MaxInflightCount = FlowController.GetMaxInflightCount();
+	int32 MinInflightIAD = FMath::Max(GIaxHttpMinInflightIAD, FMath::CeilToInt32(FractionIAD * FractionScale * float(MaxInflightCount)));
+	int32 MinInflightIAS = FMath::Max(GIaxHttpMinInflightIAS, FMath::CeilToInt32(FractionIAS * FractionScale * float(MaxInflightCount)));
+	if (MinInflightIAD + MinInflightIAS > MaxInflightCount)
 	{
+		// Rounding up, or large slot counts, can ask for more slots than there are: the larger minimum gives up the excess, and each keeps at least one slot
+		int32& LargerMin = MinInflightIAS >= MinInflightIAD ? MinInflightIAS : MinInflightIAD;
+		int32& SmallerMin = MinInflightIAS >= MinInflightIAD ? MinInflightIAD : MinInflightIAS;
+		SmallerMin = FMath::Min(SmallerMin, MaxInflightCount - 1);
+		LargerMin = FMath::Max(MaxInflightCount - SmallerMin, 1);
+	}
+
+	// When both types are below their minimum, the one with less of its minimum in flight goes first, IAS on a tie
+	const int64 InflightIAD = FlowController.GetInflightCount(EHttpRequestType::Installed);
+	const int64 InflightIAS = FlowController.GetInflightCount(EHttpRequestType::Streaming);
+	const bool bIASFirst = (InflightIAS*MinInflightIAD) <= (InflightIAD*MinInflightIAS); // aka InflightIAS/MinInflightIAS <= InflightIAD/MinInflightIAD, cross-multiplied to avoid dividing by zero
+
+	// Takes the highest priority request of the given type while it has fewer in flight than its minimum
+	auto DequeueIfBelowMinimum = [this](const EHttpRequestType RequestType, const int32 MinInflight) -> FHttpRequest*
+	{
+		if (FlowController.GetInflightCount(RequestType) >= MinInflight)
+		{
+			return nullptr;
+		}
+
+		// TODO: track the queued count per type, so this scan is skipped when the type has nothing queued
 		int32 BestIndex = INDEX_NONE;
 		for (int32 Index = 0; Index < Heap.Num(); ++Index) // O(n); type-aware heap walk could prune this, but this is relatively cheap even at thousands of entries
 		{
-			if (Heap[Index]->GetHttpRequestType() != EHttpRequestType::Installed)
+			if (Heap[Index]->GetHttpRequestType() != RequestType)
 			{
 				continue;
 			}
@@ -1599,10 +1649,27 @@ FHttpRequest* FHttpQueue::Dequeue()
 
 		if (BestIndex != INDEX_NONE)
 		{
-			Next = Heap[BestIndex];
+			FHttpRequest* Request = Heap[BestIndex];
 			Algo::HeapRemoveAtBy(Heap, BestIndex, UE::Dereference, HttpRequestSortPredicate);
 			Heap.Pop();
+			return Request;
 		}
+
+		return nullptr;
+	};
+
+	// A type below its minimum goes first
+	if (bIASFirst)
+	{
+		Next = DequeueIfBelowMinimum(EHttpRequestType::Streaming, MinInflightIAS);
+	}
+	if (Next == nullptr)
+	{
+		Next = DequeueIfBelowMinimum(EHttpRequestType::Installed, MinInflightIAD);
+	}
+	if (Next == nullptr && !bIASFirst)
+	{
+		Next = DequeueIfBelowMinimum(EHttpRequestType::Streaming, MinInflightIAS);
 	}
 
 	if (Next == nullptr)

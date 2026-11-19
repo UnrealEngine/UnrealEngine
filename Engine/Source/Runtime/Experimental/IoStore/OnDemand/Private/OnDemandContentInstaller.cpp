@@ -2400,6 +2400,17 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 
 		if (PendingChunkRequest)
 		{
+			// The chunk was queued by other requests, so raise it to this request's priority if that is higher (as UpdateInstallRequestPriority does)
+			int32 MaxPriority = std::numeric_limits<int32>::min();
+			for (FChunkHttpRequestHandle& Handle : PendingChunkRequest->ChunkRequestHttpHandles)
+			{
+				MaxPriority = FMath::Max(MaxPriority, Handle.OwnerRequest->Priority);
+			}
+			if (Request.Priority > MaxPriority)
+			{
+				PendingChunkRequest->HttpHandle.UpdatePriorty(Request.Priority);
+			}
+
 			PendingChunkRequest->ChunkRequestHttpHandles.AddHead(&HttpRequest);
 		}
 		else
