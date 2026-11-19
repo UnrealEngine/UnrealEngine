@@ -128,12 +128,12 @@ namespace UE::RazerChroma
 
 	static FAutoConsoleCommand GForceReInitCommand(
 		TEXT("Razer.ForceReInit"),
-		TEXT("Forcibly reinitalizes the Razer Chroma Editor API (calls Uninit, and then Init)."),
+		TEXT("Forcibly reinitializes the Razer Chroma Editor API (calls Uninit, and then Init)."),
 		FConsoleCommandDelegate::CreateLambda([]()
 			{
 				if (FRazerChromaDeviceModule* Module = FRazerChromaDeviceModule::Get())
 				{
-					Module->ForceReinitalize();
+					Module->ForceReinitialize();
 				}
 			})
 	);
@@ -349,7 +349,7 @@ bool FRazerChromaDeviceModule::IsChromaAvailable() const
 	return RazerChromaEditorDLLHandle != nullptr && bLoadedDynamicAPISuccessfully;
 }
 
-void FRazerChromaDeviceModule::ForceReinitalize()
+void FRazerChromaDeviceModule::ForceReinitialize()
 {
 	if (!RazerChromaEditorDLLHandle)
 	{
@@ -385,6 +385,11 @@ const int32 FRazerChromaDeviceModule::FindOrLoadAnimationData(const URazerChroma
 		return -1;
 	}
 
+	if (AnimAsset->IsAnimDataCompressed())
+	{
+		return FindOrLoadCompressedAnimationData(*AnimAsset);
+	}
+
 	const uint8* AnimationByteBuffer = AnimAsset->GetAnimByteBuffer();
 
 	if (!AnimationByteBuffer)
@@ -400,6 +405,31 @@ const int32 FRazerChromaDeviceModule::FindOrLoadAnimationData(const URazerChroma
 	}
 
 	return FindOrLoadAnimationData(AnimName, AnimationByteBuffer);
+}
+
+const int32 FRazerChromaDeviceModule::FindOrLoadCompressedAnimationData(const URazerChromaAnimationAsset& AnimAsset)
+{
+	const FString& AnimName = AnimAsset.GetAnimationName();
+
+	if (AnimName.IsEmpty())
+	{
+		return -1;
+	}
+
+	if (const int32* ExistingId = LoadedAnimationIdMap.Find(AnimName); ExistingId && *ExistingId != -1)
+	{
+		return *ExistingId;
+	}
+
+	// The Razer API copies the frames out of this buffer when opening the animation, so it is freed on return
+	TArray<uint8> AnimData;
+	if (!AnimAsset.DecompressAnimData(AnimData))
+	{
+		UE_LOGF(LogRazerChroma, Error, "[%s] Failed to decompress the animation data of %ls", __func__, *AnimName);
+		return -1;
+	}
+
+	return FindOrLoadAnimationData(AnimName, AnimData.GetData());
 }
 
 const int32 FRazerChromaDeviceModule::FindOrLoadAnimationData(const FString& AnimName, const uint8* AnimByteBuffer)

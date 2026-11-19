@@ -43,15 +43,35 @@ public:
 
 	/**
 	* The raw byte data imported from the asset factory when reading a .chroma file.
+	* Null if this asset stores its data compressed, in which case use DecompressAnimData instead.
 	* 
 	* @see URazerChromaAnimationAsset::RawData
 	*/
 	UE_API const uint8* GetAnimByteBuffer() const;
 	
+	/** True if this asset stores its .chroma file data compressed, and it must be read with DecompressAnimData. */
+	UE_API bool IsAnimDataCompressed() const;
+
+	/**
+	* Decompresses this asset's .chroma file data into OutAnimData.
+	*
+	* Only call this when the data is about to be handed to the Razer Chroma API, and free OutAnimData
+	* once that is done so that only the compressed copy stays resident.
+	*
+	* @return	True if OutAnimData now holds the full .chroma file data, false otherwise.
+	*
+	* @see URazerChromaAnimationAsset::CompressedData
+	*/
+	[[nodiscard]] UE_API bool DecompressAnimData(TArray<uint8>& OutAnimData) const;
+
 protected:
 
 #if WITH_EDITOR
 	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	/** Moves the .chroma file data between RawData and CompressedData to match bCompressAnimData. */
+	void ApplyCompressionSetting();
 #endif
 
 	// TODO: This Animation Name should be unique asset types. We should make an editor name validator for it
@@ -69,6 +89,21 @@ protected:
 	*/
 	UPROPERTY()
 	TArray<uint8> RawData;
+
+	/**
+	* The .chroma file data, Oodle compressed. Only set when bCompressAnimData is true, in which case RawData is empty.
+	*/
+	UPROPERTY()
+	TArray<uint8> CompressedData;
+
+#if WITH_EDITORONLY_DATA
+	/**
+	* If true, the .chroma file data is stored compressed so that it uses less memory while loaded.
+	* It is decompressed into a temporary buffer the first time the animation is opened by the Razer Chroma API.
+	*/
+	UPROPERTY(EditAnywhere, Category="Razer")
+	bool bCompressAnimData = false;
+#endif
 };
 
 #undef UE_API

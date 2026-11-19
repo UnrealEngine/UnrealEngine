@@ -4,6 +4,7 @@
 
 #include "GenericPlatform/IInputInterface.h"
 #include "GameFramework/InputDeviceProperties.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "RazerChromaDeviceProperties.generated.h"
 
@@ -22,6 +23,12 @@ struct FRazerChromaPlayAnimationFile : public FInputDeviceProperty
 	FString AnimName;
 
 	const uint8* AnimationByteBuffer = nullptr;
+
+	/**
+	* The animation to play when it stores its data compressed and AnimationByteBuffer is null.
+	* Weak because this struct is not reflected, so it cannot keep the asset alive itself.
+	*/
+	TWeakObjectPtr<const URazerChromaAnimationAsset> AnimAsset;
 
 	/** 
 	* If true, then this animation should loop when played

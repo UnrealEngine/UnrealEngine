@@ -45,6 +45,12 @@ protected:
 	*/
 	UE_API void CleanupSDK();
 
+	/**
+	* FindOrLoadAnimationData for assets that store their data compressed. Only decompresses the data
+	* if the animation is not already open in the Razer Chroma API.
+	*/
+	const int32 FindOrLoadCompressedAnimationData(const URazerChromaAnimationAsset& AnimAsset);
+
 	/** Handle to the Razer Chroma dynamic DLL */
 	void* RazerChromaEditorDLLHandle = nullptr;
 
@@ -60,11 +66,11 @@ protected:
 public:
 
 	/**
-	* This will call the Unit and Init functions over again.
+	* This will call the Uninit and Init functions over again.
 	* This can be useful if you need to completely reset the state of your razer devices
 	* as if the application has been closed and re-opened again
 	*/
-	UE_API void ForceReinitalize();
+	UE_API void ForceReinitialize();
 
 	/**
 	* Returns true if the Razer Chroma runtime is available (the DLL has been successfully loaded and all of the functions we request have been found)

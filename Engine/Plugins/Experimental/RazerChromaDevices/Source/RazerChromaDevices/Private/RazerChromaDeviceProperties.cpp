@@ -20,6 +20,7 @@ void URazerChromaPlayAnimationFile::EvaluateDeviceProperty_Implementation(const 
 {
 	InternalProperty.AnimName = AnimAsset ? AnimAsset->GetAnimationName() : TEXT("");
 	InternalProperty.AnimationByteBuffer = AnimAsset ? AnimAsset->GetAnimByteBuffer() : nullptr;
+	InternalProperty.AnimAsset = AnimAsset;
 	InternalProperty.bLooping = bLooping;
 }
 

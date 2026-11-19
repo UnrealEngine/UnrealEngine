@@ -103,7 +103,8 @@ void FRazerChromaInputDevice::HandlePlayAnimationFile(const FRazerChromaPlayAnim
 		return;
 	}
 
-	if (!Property.AnimationByteBuffer)
+	const URazerChromaAnimationAsset* AnimAsset = Property.AnimAsset.Get();
+	if (!Property.AnimationByteBuffer && !AnimAsset)
 	{
 		UE_LOGF(LogRazerChroma, Error, "[%s] There is no animation data for chroma effect %ls", __func__, *Property.AnimName);
 		return;
@@ -115,7 +116,9 @@ void FRazerChromaInputDevice::HandlePlayAnimationFile(const FRazerChromaPlayAnim
 		return;
 	}
 	
-	const int32 LoadedAnimId = Module->FindOrLoadAnimationData(Property.AnimName, Property.AnimationByteBuffer);
+	const int32 LoadedAnimId = Property.AnimationByteBuffer
+		? Module->FindOrLoadAnimationData(Property.AnimName, Property.AnimationByteBuffer)
+		: Module->FindOrLoadAnimationData(AnimAsset);
 
 	if (LoadedAnimId == -1)
 	{
