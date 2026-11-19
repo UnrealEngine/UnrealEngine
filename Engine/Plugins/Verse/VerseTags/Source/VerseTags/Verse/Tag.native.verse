@@ -16,4 +16,4 @@ ToString<native><epic_internal>(:tag)<computes>:string
 Equals<native><epic_internal>(Left:tag, Right:tag)<decides><transacts>:void
 
 @doc("Utility function to allow for easy construction from subclass")
-MakeTagFromSubClass<native><epic_internal>(tag_type:subtype(tag))<transacts><decides>:tag
+MakeTagFromSubClass<native><epic_internal>(tag_type:castable_subtype(tag))<transacts><decides>:tag

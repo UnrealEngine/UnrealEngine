@@ -90,8 +90,6 @@ AUTORTFM_DISABLE static uLang::ETypeKind GetTypeKind(VType* Type)
 	if (Type->IsA<VTupleType>()) { return uLang::ETypeKind::Tuple; }
 	if (Type == VFunctionType::Singleton.Get()) { return uLang::ETypeKind::Function; }
 	if (Type == VPersistableType::Singleton.Get()) { return uLang::ETypeKind::Persistable; }
-	if (Type->IsA<VConcreteType>()) { return uLang::ETypeKind::Concrete; }
-	if (Type->IsA<VCastableType>()) { return uLang::ETypeKind::Castable; }
 
 	return uLang::ETypeKind::Unknown;
 }
@@ -690,29 +688,12 @@ struct AUTORTFM_DISABLE FSubclassOfTraits
 #if WITH_VERSE_BPVM
 	Data FetchData(const uLang::CTypeBase* Type)
 	{
-		bool bIsClass = false;
-		bool bRequiresConcrete = false;
-		bool bRequiresCastable = false;
-		const uLang::CTypeBase* PositiveType = Type->GetNormalType().AsChecked<uLang::CTypeType>().PositiveType();
-		for (;;)
-		{
-			if (const uLang::CConcreteType* ConcreteType = PositiveType->GetNormalType().AsNullable<uLang::CConcreteType>())
-			{
-				PositiveType = &ConcreteType->SuperType();
-				bIsClass = true;
-				bRequiresConcrete = true;
-			}
-			else if (const uLang::CCastableType* CastableType = PositiveType->GetNormalType().AsNullable<uLang::CCastableType>())
-			{
-				PositiveType = &CastableType->SuperType();
-				bIsClass = true;
-				bRequiresCastable = true;
-			}
-			else
-			{
-				break;
-			}
-		}
+		const uLang::CTypeType& TypeType = Type->GetNormalType().AsChecked<uLang::CTypeType>();
+		const bool bRequiresConcrete = TypeType.IsConcrete();
+		const bool bRequiresCastable = TypeType.IsCastable();
+		// Only a class may be concrete or castable.
+		bool bIsClass = bRequiresConcrete || bRequiresCastable;
+		const uLang::CTypeBase* PositiveType = TypeType.PositiveType();
 
 		const uLang::CNormalType& PositiveNormalType = PositiveType->GetNormalType();
 		const uLang::CAstPackage* Package = nullptr;
@@ -750,10 +731,33 @@ struct AUTORTFM_DISABLE FSubclassOfTraits
 	{
 		const VTypeType& TypeType = Type->StaticCast<VTypeType>();
 
+		// The runtime represents the constraints on the range as wrappers around the upper bound.
+		bool bRequiresConcrete = false;
+		bool bRequiresCastable = false;
+		VValue UpperBound = TypeType.PositiveType.GetChecked();
+		for (;;)
+		{
+			if (const VConcreteType* ConcreteType = UpperBound.DynamicCast<VConcreteType>())
+			{
+				bRequiresConcrete = true;
+				UpperBound = ConcreteType->SuperType.GetChecked();
+			}
+			else if (const VCastableType* CastableType = UpperBound.DynamicCast<VCastableType>())
+			{
+				bRequiresCastable = true;
+				UpperBound = CastableType->SuperType.GetChecked();
+			}
+			else
+			{
+				break;
+			}
+		}
+
 		FUtf8String PackageName;
 		FUtf8String ClassName;
-		bool bIsClass = false;
-		if (const VClass* ClassType = TypeType.PositiveType.GetChecked().DynamicCast<VClass>())
+		// Only a class may be concrete or castable.
+		bool bIsClass = bRequiresConcrete || bRequiresCastable;
+		if (const VClass* ClassType = UpperBound.DynamicCast<VClass>())
 		{
 			FUtf8StringView VersePackageName = ClassType->GetPackage().GetName().AsStringView();
 			EVersePackageType PackageType;
@@ -769,8 +773,8 @@ struct AUTORTFM_DISABLE FSubclassOfTraits
 			.PackageName = MoveTemp(PackageName),
 			.ClassName = MoveTemp(ClassName),
 			.bIsClass = bIsClass,
-			.bRequiresConcrete = false,
-			.bRequiresCastable = false };	
+			.bRequiresConcrete = bRequiresConcrete,
+			.bRequiresCastable = bRequiresCastable };
 	}
 #endif
 
@@ -1760,8 +1764,6 @@ AUTORTFM_DISABLE ReturnType SwitchType(const ArgsType& InArgs)
 	case uLang::ETypeKind::Path:
 	case uLang::ETypeKind::Module:
 	case uLang::ETypeKind::Variable:
-	case uLang::ETypeKind::Concrete:
-	case uLang::ETypeKind::Castable:
 		checkf(false, TEXT("Cannot convert type kind %hs to an FProperty"), TypeKindAsCString(GetTypeKind(InArgs.Type)));
 		break;
 	}

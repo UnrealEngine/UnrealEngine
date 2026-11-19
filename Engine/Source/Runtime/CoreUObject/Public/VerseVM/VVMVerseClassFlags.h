@@ -15,7 +15,7 @@ enum EVerseClassFlags
 	VCLASS_EpicInternal = 0x00000040u,            // This class is epic_internal
 	VCLASS_HasInstancedSemantics = 0x00000080u,   // This class is using explicit instanced reference semantics (backcompat)
 	VCLASS_FinalSuper = 0x00000100u,              // This class has a <final_super> attribute
-	VCLASS_Castable = 0x00000200u,                // This class has a <castable> attribute
+	VCLASS_Castable = 0x00000200u,                // This class may be the target of a dynamic cast
 	VCLASS_EpicInternalConstructor = 0x00000400u, // This class's constructor is epic_internal
 	VCLASS_Persistable = 0x00000800u,             // This class has a <persistable> attribute
 	VCLASS_Parametric = 0x00001000u,              // This class definition is local to a function, i.e. is parametric

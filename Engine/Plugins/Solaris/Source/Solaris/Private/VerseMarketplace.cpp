@@ -383,7 +383,7 @@ private:
 
 	::TOptional<Verse::Marketplace::FEntitlement> GetEntitlement(FRunningContext Context, const CClass& ClassDefinition)
 	{
-		if (!ClassDefinition.IsExplicitlyConcrete())
+		if (!ClassDefinition.IsConcrete())
 		{
 			return {};
 		}

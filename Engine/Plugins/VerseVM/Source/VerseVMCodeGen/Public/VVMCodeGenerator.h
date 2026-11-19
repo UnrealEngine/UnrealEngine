@@ -235,6 +235,11 @@ struct AUTORTFM_DISABLE FGlobalInitializer
 	// VClass for classes; VFunction for modules.
 	VValue Value;
 	TArray<const uLang::CScope*> Dependencies;
+	// Classes named by class literals in the initializer.  They are dependencies only if the initializer
+	// instantiates a class dynamically (see `bInstantiatesDynamically`), as the class instantiated may be
+	// any of them.
+	TArray<const uLang::CScope*> ClassLiteralDependencies;
+	bool bInstantiatesDynamically = false;
 };
 
 class AUTORTFM_DISABLE FVmCodeGenerator

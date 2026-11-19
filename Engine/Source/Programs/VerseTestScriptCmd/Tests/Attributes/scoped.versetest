@@ -699,3 +699,33 @@ assert_digest_generated
             Mixed<scoped {/A/Module/Sibling; /Missing/Verse/Path}> := class:
                 h<public>():void = external {}
 }
+
+# A named scoped specifier on a class restricts its constructor, wherever the
+# specifier is defined, and however it is named.
+assert_semantic_error(3593):
+    P<public> := module:
+        c<public> := class<my_scope>:
+    my_scope<public> := scoped{M}
+    M<public> := module:
+        F<public>():P.c = P.c{}
+    N<public> := module:
+        G<public>():P.c = P.c{}      # 3593 - the constructor is granted to M only
+
+assert_semantic_error(3593):
+    P<public> := module:
+        c<public> := class<(/Verse.org/VerseTests:)my_scope>:
+    my_scope<public> := scoped{M}
+    M<public> := module:
+        F<public>():P.c = P.c{}
+    N<public> := module:
+        G<public>():P.c = P.c{}      # 3593 - the constructor is granted to M only
+
+# The same name elsewhere is not the specifier.
+assert_valid:
+    P<public> := module:
+        c<public> := class<(/Verse.org/Verse:)concrete>:
+    concrete<public> := scoped{M}
+    M<public> := module:
+        F<public>():P.c = P.c{}
+    N<public> := module:
+        G<public>():P.c = P.c{}

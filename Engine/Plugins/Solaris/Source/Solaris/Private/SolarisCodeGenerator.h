@@ -1650,6 +1650,14 @@ private:
 	FSolarisScopeBindingDataSimple* LinkTimeEvaluationBindingData;
 
 	/**
+	 * Classes named by class literals in the code evaluated at link time.  The evaluating task depends on
+	 * them only if the code instantiates a class dynamically (see `bLinkTimeDynamicInstantiation`), as
+	 * the class instantiated may be any of them.
+	 */
+	TArray<const FSolarisScopeBindingData*> LinkTimeClassLiteralBindings;
+	bool bLinkTimeDynamicInstantiation = false;
+
+	/**
 	 * Default values in interfaces are translated into functions, need to keep track of link dependencies between tasks and those functions.
 	 */
 	void AddLinkDependencyOnFunction(const uLang::CDefinition* Function, UObject* Object);

@@ -1,6 +1,6 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
-assert_semantic_error<depends_on_library>(3518, 3518, 3624, 3588, 3588, 3502, 3509, 3509, 3588, 3503, 3506, 3509, 3506, 3509, 3506, 3506, 3510, 3532, 3532):
+assert_semantic_error<depends_on_library>(3518, 3518, 3624, 3588, 3509, 3588, 3502, 3509, 3588, 3503, 3506, 3509, 3506, 3509, 3506, 3506, 3510, 3532, 3532):
     Concatenate<public>(Arrays:[][]t where t:type)<computes>:[]t=
         if (Arrays.Length=1; Result:=Arrays[0]) then Result
         else if (Arrays.Length=2; A0:=Arrays[0]; A1:=Arrays[1]) then A0+A1

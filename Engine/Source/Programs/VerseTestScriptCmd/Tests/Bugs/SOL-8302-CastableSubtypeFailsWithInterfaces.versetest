@@ -4,7 +4,7 @@
 root := interface {}
 
 wrapper(t:castable_subtype(root)) := class:
-    Type:subtype(t)
+    Type:castable_subtype(t)
     Wrapped:type{_(:t):void}
     Wrapper(Arg:root):void =
         if (X := Type[Arg]):

@@ -522,18 +522,19 @@ assert_semantic_error(3509):
         T := if (true?) then i else P
         Y:concrete_subtype(c) = T
 
-# A class that is not concrete joined with a concrete_subtype of its non-concrete superclass is not a
-# concrete_subtype (MetatypeConcreteSubtype.versetest: a non-concrete class is not one), in either order.
+# A class that is not concrete (here, one with an uninitialized data member) joined with a
+# concrete_subtype of its superclass is not a concrete_subtype (MetatypeConcreteSubtype.versetest: a
+# non-concrete class is not one), in either order.
 assert_semantic_error(3509):
     base := class{}
-    d := class(base){}
+    d := class(base){ X:int }
     F(P:concrete_subtype(base)):void =
         T := if (true?) then P else d
         Y:concrete_subtype(base) = T
 
 assert_semantic_error(3509):
     base := class{}
-    d := class(base){}
+    d := class(base){ X:int }
     F(P:concrete_subtype(base)):void =
         T := if (true?) then d else P
         Y:concrete_subtype(base) = T

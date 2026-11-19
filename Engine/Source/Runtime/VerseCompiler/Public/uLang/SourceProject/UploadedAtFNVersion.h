@@ -48,12 +48,9 @@ namespace VerseFN
         inline bool DetectInaccessibleTypeArguments(const uint32_t CurrentVersion)           { return CurrentVersion >= 3600; }
         inline bool EnforceTupleElementExprFallibility(const uint32_t CurrentVersion)        { return CurrentVersion >= 3600; }
         inline bool LocalQualifiers(const uint32_t CurrentVersion)                           { return CurrentVersion >= 3600; }
-        inline bool EnforceCastableSubtype(const uint32_t CurrentVersion)                    { return CurrentVersion >= 3700; }
         inline bool ImprovedCheckForIncorrectUseOfLocal(const uint32_t CurrentVersion)       { return CurrentVersion >= 3700; }
         inline bool ImprovedCheckForIncorrectUseOfLocalized(const uint32_t CurrentVersion)   { return CurrentVersion >= 3700; }
-        inline bool EnforceConcreteSubtype(const uint32_t CurrentVersion)                    { return CurrentVersion >= 3700; }
         inline bool EnableAwaitMacro(const uint32_t CurrentVersion)                          { return CurrentVersion >= 3700; }
-        inline bool EnforceCastableTag(const uint32_t CurrentVersion)                        { return CurrentVersion >= 3700; }
         inline bool ForcePublicInternalTransformsOnTransformComponent(const uint32_t CurrentVersion) { return CurrentVersion < 3630; }
         inline bool EnforceConvergesInDefaultInitializers(const uint32_t CurrentVersion)     { return CurrentVersion >= 3730; }
         inline bool ScopeDefinitionsToDefaultInitializers(const uint32_t CurrentVersion)     { return CurrentVersion >= 3730; }
@@ -80,7 +77,6 @@ namespace VerseFN
         inline bool RejectAssignmentsInArchetypeExpressions(const uint32_t CurrentVersion) { return CurrentVersion >= 4200; }
         inline bool RejectReturnFromLoopInUnbreakable(const uint32_t CurrentVersion)       { return CurrentVersion >= 4200; }
         inline bool TypeAppliedToVoidIsTrue(const uint32_t CurrentVersion) { return CurrentVersion >= 4300; }
-        inline bool EnforceCastableAIError(const uint32_t CurrentVersion) { return CurrentVersion >= 4220; }
         inline bool TreatImplicitFileModulesAsLowOrdinal(const uint32_t CurrentVersion) { return CurrentVersion >= 4220; }
         inline bool RejectFinalOnClassName(const uint32_t CurrentVersion) { return CurrentVersion >= 4240; }
         inline bool AnalyzeSkipsFromForLoops(const uint32_t CurrentVersion)                { return CurrentVersion >= 4240; }
@@ -96,5 +92,7 @@ namespace VerseFN
         inline bool EnableVerseExternalParentReflection(const uint32_t CurrentVersion) { return CurrentVersion >= 4400; }
         inline bool EnableRootModuleScopes(const uint32_t CurrentVersion) { return CurrentVersion >= 4410; }
         inline bool DecayControlFlowResultReferences(const uint32_t CurrentVersion) { return CurrentVersion >= 4410; }
+        inline bool RequireCastableTypeForDynamicCast(const uint32_t CurrentVersion) { return CurrentVersion >= 4500; }
+        inline bool EnforceCastableAndConcreteSubtype(const uint32_t CurrentVersion) { return CurrentVersion >= 4500; }
     }
 }

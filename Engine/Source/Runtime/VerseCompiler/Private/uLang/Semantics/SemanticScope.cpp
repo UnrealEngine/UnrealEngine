@@ -794,6 +794,19 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
 
         // Protected access is granted when the referencing class is the defining class or
         // a subtype of it -- following both the superclass chain and the interfaces it implements.
+        if (ReferencingClass == DefinitionClass)
+        {
+            return true;
+        }
+        // Whether the referencing class is a subclass is not known until its
+        // inheritance is initialized, which it may not be, e.g. when a type
+        // literal in the type of one of its members is analyzed (see
+        // `SemanticTypeUtils::TypeLiteralConstraints`).  Until then, access is
+        // not granted.
+        if (!ReferencingClass->IsInheritanceInitialized())
+        {
+            return false;
+        }
         return ReferencingClass->IsSubtypeOf(*DefinitionClass);
     }
     case SAccessLevel::EKind::Private:

@@ -1768,7 +1768,7 @@ private:
 
     TSRef<CExprIdentifierClass> GenIdentifierClass(CExprIdentifierClass& AstNode)
     {
-        TSRef<CExprIdentifierClass> IrNode = NewIrNode<CExprIdentifierClass>(AstNode.GetTypeType(_Program), GenNodeUnlessModule(AstNode.Context()), GenNode(AstNode.Qualifier()));
+        TSRef<CExprIdentifierClass> IrNode = NewIrNode<CExprIdentifierClass>(AstNode._Class, GenNodeUnlessModule(AstNode.Context()), GenNode(AstNode.Qualifier()), AstNode._ReferencingScope);
         return IrNode;
     }
 

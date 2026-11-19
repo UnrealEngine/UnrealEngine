@@ -208,6 +208,7 @@ public:
     mutable uint64_t _NextUniqueSymbolId = 0;
 protected:
     friend class CSemanticAnalyzerImpl;
+    friend class CClass;
     friend class CDefinition;
     friend class CDataDefinition;
     // Returns whether some definition is accessible from this scope.

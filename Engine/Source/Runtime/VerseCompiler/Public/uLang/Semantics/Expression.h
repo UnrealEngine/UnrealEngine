@@ -21,6 +21,7 @@
 
 namespace uLang
 {
+class CScope;
 
 // Forward declarations
 class CAstNode;
@@ -1029,14 +1030,21 @@ public:
 class AUTORTFM_DISABLE CExprIdentifierClass : public CExprIdentifierBase
 {
 public:
+    const CClass& _Class;
+    /// The scope the identifier is written in, or null if unknown.  The
+    /// constraints of the type literal depend on it (see `CClass::GetTypeType`).
+    const CScope* _ReferencingScope;
 
-    UE_API CExprIdentifierClass(const CTypeType* Type, TSPtr<CExpressionBase>&& Context = nullptr, TSPtr<CExpressionBase>&& Qualifier = nullptr);
+    UE_API CExprIdentifierClass(const CClass& Class, TSPtr<CExpressionBase>&& Context = nullptr, TSPtr<CExpressionBase>&& Qualifier = nullptr, const CScope* ReferencingScope = nullptr);
 
-    UE_API const CTypeType* GetTypeType(const CSemanticProgram& Program) const;
-    UE_API const CClass* GetClass(const CSemanticProgram& Program) const;
+    const CTypeType* GetTypeType(const CSemanticProgram& Program) const { return _Class.GetTypeType(_ReferencingScope); }
+    const CClass* GetClass(const CSemanticProgram& Program) const { return &_Class; }
 
     virtual EAstNodeType GetNodeType() const override   { return EAstNodeType::Identifier_Class; }
     UE_API virtual CUTF8String  GetErrorDesc() const override;
+    /// The constraints in a type literal's upper bound depend on the class's
+    /// members, so are derived on demand.
+    virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override { return GetTypeType(Program); }
 };
 
 /**
@@ -1163,6 +1171,9 @@ public:
     virtual EAstNodeType     GetNodeType() const override   { return EAstNodeType::Identifier_TypeVariable; }
     virtual CUTF8String      GetErrorDesc() const override  { return "type variable identifier"; }
     UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
+    /// The constraints satisfied by the type variable follow its bound, which a
+    /// `where` clause may set after the identifier is created.
+    UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
 };
 
 /**
@@ -3080,6 +3091,9 @@ public:
     }
 
     UE_API ~CExprClassDefinition();
+
+    /// See `CExprIdentifierClass::GetResultType`.
+    UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
 
     const TArray<TSRef<CExpressionBase>>& SuperTypes() const { return _SuperTypes; }
     void SetSuperTypes(TArray<TSRef<CExpressionBase>>&& SuperTypes) { _SuperTypes = Move(SuperTypes); }

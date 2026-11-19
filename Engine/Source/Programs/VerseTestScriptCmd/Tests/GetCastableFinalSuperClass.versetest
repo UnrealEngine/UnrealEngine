@@ -329,12 +329,12 @@ x3_class<public> := class<final_super>(w3_class, ix3_interface) {}
 
 assert { not GetCastableFinalSuperClassFromType[base_type, ix3_interface] }
 assert { not GetCastableFinalSuperClassFromType[i_base0, i_base1] }
-assert { not GetCastableFinalSuperClassFromType[i_base2, a3_class] }     # not castable
+assert { GetCastableFinalSuperClassFromType[i_base2, a3_class] }         # castable: non-parametric; <castable> is irrelevant
 
 assert { GetCastableFinalSuperClassFromType[w3_class, x3_class] }
 assert { GetCastableFinalSuperClassFromType[ix3_interface, x3_class] }
 
-assert { not GetCastableFinalSuperClassFromType[b3_class, c3_class] } 
+assert { GetCastableFinalSuperClassFromType[b3_class, c3_class] }
 assert { not GetCastableFinalSuperClassFromType[a3_class, c3_class] } 
 
 } # verse_vm_todo

@@ -314,7 +314,7 @@ namespace verse
 				if (UVerseClass* VerseClassResult = Cast<UVerseClass>(SubVerseClass))
 				{
 					// We found a result, but we can only use it if it's both castable and direct
-					if (VerseClassResult->IsFinalSuper() && VerseClassResult->IsExplicitlyCastable())
+					if (VerseClassResult->IsFinalSuper() && VerseClassResult->IsCastable())
 					{
 						// Success
 						ResultType = VerseClassResult;

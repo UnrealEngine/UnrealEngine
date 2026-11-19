@@ -2436,27 +2436,6 @@ bool FNativeInterfaceWriter::WriteCppTypeStr(const uLang::CTypeBase* Type, ECppT
 			break;
 		}
 
-		case ETypeKind::Castable:
-		{
-			const CCastableType& CastableType = NormalType.AsChecked<CCastableType>();
-			bSuccess = WriteCppTypeStr(
-				&CastableType.SuperType(),
-				CppContext,
-				OutWriter,
-				bIsNativeCallable);
-			break;
-		}
-		case ETypeKind::Concrete:
-		{
-			const CConcreteType& ConcreteType = NormalType.AsChecked<CConcreteType>();
-			bSuccess = WriteCppTypeStr(
-				&ConcreteType.SuperType(),
-				CppContext,
-				OutWriter,
-				bIsNativeCallable);
-			break;
-		}
-
 		case ETypeKind::Logic: OutWriter << "bool";   bSuccess = true; break;
 		case ETypeKind::Int:   OutWriter << "int64";  bSuccess = true; break;
 		case ETypeKind::Rational:   OutWriter << "FVerseRational"; bSuccess = true; break;
@@ -2636,9 +2615,8 @@ bool FNativeInterfaceWriter::WriteCppTypeStr(const uLang::CTypeBase* Type, ECppT
 		case ETypeKind::Type:
 			{
 				const CTypeType& TypeType = NormalType.AsChecked<CTypeType>();
-				const CNormalType* NormalPositiveType = &TypeType.PositiveType()->GetNormalType();
-				ETypeConstraintFlags ConstraintFlags = ETypeConstraintFlags::None;
-				NormalPositiveType = &SemanticTypeUtils::StripVariableAndConstraints(*NormalPositiveType, ConstraintFlags);
+				const CNormalType* NormalPositiveType = &SemanticTypeUtils::StripTypeVariables(TypeType.PositiveType()->GetNormalType());
+				const ETypeConstraintFlags ConstraintFlags = TypeType.Constraints();
 
 				const CClass* InnerClass = NormalPositiveType->AsNullable<CClass>();
 				if (InnerClass && !InnerClass->IsInterface())
@@ -2909,16 +2887,6 @@ bool FNativeInterfaceWriter::WriteParamMarshallingMacroStart(const uLang::CTypeB
 			NormalType.AsChecked<CTypeVariable>().GetNegativeType()->GetNormalType().AsChecked<CTypeType>().PositiveType(),
 			OutWriter);
 
-	case ETypeKind::Castable:
-		return WriteParamMarshallingMacroStart(
-			&NormalType.AsChecked<CCastableType>().SuperType(),
-			OutWriter);
-
-	case ETypeKind::Concrete:
-		return WriteParamMarshallingMacroStart(
-			&NormalType.AsChecked<CConcreteType>().SuperType(),
-			OutWriter);
-
 	case ETypeKind::Any:
 	case ETypeKind::Comparable:
 		OutWriter << "V_MARSHAL_PARAM_ANY(";
@@ -3017,10 +2985,8 @@ bool FNativeInterfaceWriter::WriteParamMarshallingMacroStart(const uLang::CTypeB
 	case ETypeKind::Type:
 		{
 			const CTypeType& TypeType = NormalType.AsChecked<CTypeType>();
-			const CNormalType* NormalPositiveType = &TypeType.PositiveType()->GetNormalType();
-
-			ETypeConstraintFlags ConstraintFlags = ETypeConstraintFlags::None;
-			NormalPositiveType = &SemanticTypeUtils::StripVariableAndConstraints(*NormalPositiveType, ConstraintFlags);
+			const CNormalType* NormalPositiveType = &SemanticTypeUtils::StripTypeVariables(TypeType.PositiveType()->GetNormalType());
+			const ETypeConstraintFlags ConstraintFlags = TypeType.Constraints();
 
 			const CClass* InnerClass = NormalPositiveType->AsNullable<CClass>();
 			if (InnerClass && !InnerClass->IsInterface())

@@ -302,20 +302,21 @@ assert_semantic_error(3648):
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { c<public> := class<unique>{} } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { c<public> := class        {} } }
 
-# Final classes can be changed from non-concrete to concrete, but no other concreteness changes are allowed.
+# <concrete> only checks the class it is on, so adding or removing it is allowed.  Whether a class may be
+# constructed as `t{}` is preserved by the checks on data members below.
 assert_valid:
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { c<public> := class<final>          {} } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { c<public> := class<final><concrete>{} } }
 
-assert_semantic_error(3648):
+assert_valid:
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { c<public> := class<final><concrete>{} } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { c<public> := class<final>          {} } }
 
-assert_semantic_error(3648):
+assert_valid:
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { c<public> := class          {} } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { c<public> := class<concrete>{} } }
 
-assert_semantic_error(3648):
+assert_valid:
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { c<public> := class<concrete>{} } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { c<public> := class          {} } }
 
@@ -2231,12 +2232,13 @@ assert_valid:
 ########################
 # <castable>
 
-# Adding or removing <castable> is not allowed
+# <castable> has no effect on the castability of a class (see `castable_subtype`), so adding or removing it
+# is allowed.
 assert_valid:
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { Base<public>:= class<castable>{} } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { Base<public>:= class<castable>{} } }
 
-assert_semantic_error(3648):
+assert_valid:
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { Base<public>:= class{} } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { Base<public>:= class<castable>{} } }
 
@@ -2244,7 +2246,7 @@ assert_valid:
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { Base<public>:= class<final>{} } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { Base<public>:= class<castable><final>{} } }
 
-assert_semantic_error(3648):
+assert_valid:
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { Base<public>:= class<castable>{} } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { Base<public>:= class{} } }
 
@@ -2252,11 +2254,11 @@ assert_valid:
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { Base<public>:= interface<castable>{} } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { Base<public>:= interface<castable>{} } }
 
-assert_semantic_error(3648):
+assert_valid:
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { Base<public>:= interface{} } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { Base<public>:= interface<castable>{} } }
 
-assert_semantic_error(3648):
+assert_valid:
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { Base<public>:= interface<castable>{} } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { Base<public>:= interface{} } }
 

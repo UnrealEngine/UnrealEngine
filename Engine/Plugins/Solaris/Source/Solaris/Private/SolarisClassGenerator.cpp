@@ -900,7 +900,7 @@ void FSolClassGenerator::Prepare(const Verse::FInitOrValidateUVerseClass& InitOr
 
 		// For now, we set this verse class flags from the compilation results and not UHT
 		InitOrValidate.ForceVerseClassFlags(VCLASS_Concrete, FQuery::IsConcrete(SemanticType));
-		InitOrValidate.ForceVerseClassFlags(VCLASS_Castable, FQuery::IsExplicitlyCastable(SemanticType));
+		InitOrValidate.ForceVerseClassFlags(VCLASS_Castable, FQuery::IsCastable(SemanticType));
 		InitOrValidate.ForceVerseClassFlags(VCLASS_FinalSuper, FQuery::HasFinalSuperAttribute(SemanticType));
 		InitOrValidate.ForceVerseClassFlags(VCLASS_UniversallyAccessible, bIsUniversal && bIsPublicScope);
 		InitOrValidate.ForceVerseClassFlags(VCLASS_EpicInternal, bIsEpicInternal || !bIsPublicScope);
@@ -1606,7 +1606,7 @@ void FSolClassGenerator::PopulateDataMembersFromInterfaces(
 				continue;
 			}
 
-			checkSlow(DataMember->HasInitializer() || !SemanticClass->IsExplicitlyConcrete());
+			checkSlow(DataMember->HasInitializer() || !SemanticClass->HasConcreteAttribute());
 			CreateDataProperty(BindingData, SemanticClass->Definition(), PropertyGenerator, DataMember);
 		}
 	}
@@ -1668,7 +1668,7 @@ bool FSolClassGenerator::PopulateClassMembers(const uLang::CClass* SemanticClass
 				continue;
 			}
 
-			checkSlow(DataMember->HasInitializer() || !SemanticClass->IsExplicitlyConcrete());
+			checkSlow(DataMember->HasInitializer() || !SemanticClass->HasConcreteAttribute());
 			CreateDataProperty(ClassBindingData, SemanticClass->Definition(), PropertyGenerator, DataMember);
 		}
 	}

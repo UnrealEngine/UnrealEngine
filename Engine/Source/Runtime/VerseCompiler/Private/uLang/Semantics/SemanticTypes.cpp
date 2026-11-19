@@ -143,21 +143,17 @@ CUTF8String CTypeType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TA
 {
     const CNormalType& NegativeType = _NegativeType->GetNormalType();
     const CNormalType& PositiveType = _PositiveType->GetNormalType();
-    if (!bLinkable && &NegativeType == &PositiveType)
+    if (!bLinkable && SemanticTypeUtils::IsTypeLiteralType(*this))
     {
-        return NegativeType.AsCodeRecursive(OuterPrecedence, VisitedFlowTypes, bLinkable, Flag).AsCString();
+        return PositiveType.AsCodeRecursive(OuterPrecedence, VisitedFlowTypes, bLinkable, Flag).AsCString();
     }
     if (&NegativeType == &GetProgram()._falseType)
     {
-        if (&PositiveType == &GetProgram()._anyType)
+        if (&PositiveType == &GetProgram()._anyType && _Constraints == ETypeConstraintFlags::None)
         {
             return "type";
         }
-
-        ETypeConstraintFlags TypeConstraints = ETypeConstraintFlags::None;
-        SemanticTypeUtils::StripCastableAndConcrete(PositiveType, TypeConstraints);
-
-        const char* const KeywordString = GetConstraintTypeAsCString(TypeConstraints, true);
+        const char* const KeywordString = GetConstraintTypeAsCString(_Constraints, true);
         return CUTF8String("%s(%s)", KeywordString, PositiveType.AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable, Flag).AsCString());
     }
     if (_PositiveType == &GetProgram()._anyType)
@@ -173,10 +169,7 @@ CUTF8String CTypeType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TA
 
 bool CTypeType::CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const
 {
-    ETypeConstraintFlags TypeConstraints = ETypeConstraintFlags::None;
-    const CNormalType& NormalType =
-        SemanticTypeUtils::StripCastableAndConcrete(*_PositiveType, TypeConstraints).GetNormalType();
-    const CClass* Class = NormalType.AsNullable<CClass>();
+    const CClass* Class = _PositiveType->GetNormalType().AsNullable<CClass>();
     return DataDefinition._EnclosingScope.CanAccessEpicInternal() && Class && !Class->IsStruct();
 }
 
@@ -567,6 +560,18 @@ namespace {
         const uint32_t UploadedAtFnVersion);
 
     template <typename UnaryFunction>
+    void Merge(
+        const CFlowType& Dest,
+        const CTypeBase* Src,
+        ETypePolarity,
+        UnaryFunction,
+        const uint32_t UploadedAtFnVersion);
+
+    ETypeConstraintFlags TypeConstraints(const CTypeBase& Type, ETypePolarity Polarity);
+
+    void MergeFlowEdges(const CFlowType& Dest, const CFlowType& Src);
+
+    template <typename UnaryFunction>
     void MergeChild(
         const CFlowType& Dest,
         const CTypeBase* Src,
@@ -588,9 +593,13 @@ namespace {
         default:
             ULANG_UNREACHABLE();
         }
+        // The join of two types that are not flow types may be a flow type (see
+        // `JoinConstraints`), whose constraints describe the two, which `Dest`'s
+        // constraints already account for.  Its child is the join.
         if (const CFlowType* NewSrc = NewType->AsFlowType())
         {
-            Merge(Dest, *NewSrc, Polarity, Transform, UploadedAtFnVersion);
+            Dest.SetChild(NewSrc->GetChild());
+            MergeFlowEdges(Dest, *NewSrc);
         }
         else
         {
@@ -607,6 +616,18 @@ namespace {
         }
     }
 
+    // The constraints (see `CFlowType::Constraints`) of a flow type of polarity
+    // `Polarity` with constraints `Dest` after `Src` flows into it.
+    ETypeConstraintFlags MergeConstraints(ETypeConstraintFlags Dest, ETypeConstraintFlags Src, ETypePolarity Polarity)
+    {
+        switch (Polarity)
+        {
+        case ETypePolarity::Negative: return Dest | Src;
+        case ETypePolarity::Positive: return Dest & Src;
+        default: ULANG_UNREACHABLE();
+        }
+    }
+
     template <typename UnaryFunction>
     void Merge(const CFlowType& Dest, const CFlowType& Src, ETypePolarity Polarity, UnaryFunction Transform, const uint32_t UploadedAtFnVersion)
     {
@@ -616,13 +637,30 @@ namespace {
         {
             return;
         }
+        Dest.SetConstraints(MergeConstraints(Dest.Constraints(), Src.Constraints(), Polarity));
         MergeChild(Dest, Src.GetChild(), Polarity, Transform, UploadedAtFnVersion);
         MergeFlowEdges(Dest, Src);
     }
 
+    // Merge a type flowing into `Dest`.
+    template <typename UnaryFunction>
+    void Merge(const CFlowType& Dest, const CTypeBase* Src, ETypePolarity Polarity, UnaryFunction Transform, const uint32_t UploadedAtFnVersion)
+    {
+        if (const CFlowType* SrcFlowType = Src->AsFlowType())
+        {
+            Merge(Dest, *SrcFlowType, Polarity, Transform, UploadedAtFnVersion);
+            return;
+        }
+        Dest.SetConstraints(MergeConstraints(Dest.Constraints(), TypeConstraints(*Src, Polarity), Polarity));
+        MergeChild(Dest, Src, Polarity, Transform, UploadedAtFnVersion);
+    }
+
+    // Merge a type that is not a flow type flowing into `Dest`.
     template <typename UnaryFunction>
     void MergeNegativeChild(const CFlowType& Dest, const CTypeBase* Src, UnaryFunction Transform, const uint32_t UploadedAtFnVersion)
     {
+        ULANG_ASSERTF(!Src->AsFlowType(), "`Src` must not be a flow type");
+        Dest.SetConstraints(MergeConstraints(Dest.Constraints(), TypeConstraints(*Src, ETypePolarity::Negative), ETypePolarity::Negative));
         MergeChild(Dest, Src, ETypePolarity::Negative, Transform, UploadedAtFnVersion);
     }
 
@@ -632,9 +670,12 @@ namespace {
         Merge(Dest, Src, ETypePolarity::Negative, Transform, UploadedAtFnVersion);
     }
 
+    // Merge a type that is not a flow type flowing into `Dest`.
     template <typename UnaryFunction>
     void MergePositiveChild(const CFlowType& Dest, const CTypeBase* Src, UnaryFunction Transform, const uint32_t UploadedAtFnVersion)
     {
+        ULANG_ASSERTF(!Src->AsFlowType(), "`Src` must not be a flow type");
+        Dest.SetConstraints(MergeConstraints(Dest.Constraints(), TypeConstraints(*Src, ETypePolarity::Positive), ETypePolarity::Positive));
         MergeChild(Dest, Src, ETypePolarity::Positive, Transform, UploadedAtFnVersion);
     }
 
@@ -750,7 +791,18 @@ const CTypeBase* SemanticTypeUtils::Substitute(const CTypeBase& Type, ETypePolar
         //     G := Identity
         //     H() := G
         // @endcode
-        return InstChild;
+        // The flow type's constraints (see `CFlowType::Constraints`) are those
+        // of the types that flowed into it.  A substitution changes those
+        // types, so the constraints no longer apply; those of the substituted
+        // child do.  Otherwise the constraints may differ from the child's (see
+        // `JoinConstraints`); then a flow type carries them.
+        if (InstChild != Child || TypeConstraints(*InstChild, Polarity) == FlowType->Constraints())
+        {
+            return InstChild;
+        }
+        CFlowType& InstFlowType = Type.GetProgram().CreateFlowType(Polarity, InstChild);
+        InstFlowType.SetConstraints(FlowType->Constraints());
+        return &InstFlowType;
     }
 
     CSemanticProgram& Program = Type.GetProgram();
@@ -814,63 +866,7 @@ const CTypeBase* SemanticTypeUtils::Substitute(const CTypeBase& Type, ETypePolar
         const CTypeBase* InstPositiveType = Substitute(*PositiveType, Polarity, InstTypeVariables);
         return NegativeType == InstNegativeType && PositiveType == InstPositiveType
             ? &TypeType
-            : &Program.GetOrCreateTypeType(InstNegativeType, InstPositiveType);
-    }
-    case ETypeKind::Castable:
-    {
-        const CCastableType& CastableType = NormalType.AsChecked<CCastableType>();
-        const CTypeBase& SuperType = CastableType.SuperType();
-        const CTypeBase* InstSuperType = Substitute(SuperType, Polarity, InstTypeVariables);
-        if (&SuperType == InstSuperType)
-        {
-            return &CastableType;
-        }
-        const CFlowType* InstSuperFlowType = InstSuperType->AsFlowType();
-        if (!InstSuperFlowType)
-        {
-            // The substituted type may itself already be castable, e.g. a
-            // type variable whose instantiated type is `castable_subtype(x)`.
-            if (InstSuperType->GetNormalType().IsA<CCastableType>())
-            {
-                return InstSuperType;
-            }
-            return &Program.GetOrCreateCastableType(*InstSuperType);
-        }
-        if (InstSuperFlowType->GetChild()->GetNormalType().IsA<CCastableType>())
-        {
-            return InstSuperFlowType;
-        }
-        CFlowType& Result = Program.CreateFlowType(Polarity, &Program.GetOrCreateCastableType(*InstSuperFlowType->GetChild()));
-        MergeFlowEdges(Result, *InstSuperFlowType);
-        return &Result;
-    }
-    case ETypeKind::Concrete:
-    {
-        const CConcreteType& ConcreteType = NormalType.AsChecked<CConcreteType>();
-        const CTypeBase& SuperType = ConcreteType.SuperType();
-        const CTypeBase* InstSuperType = Substitute(SuperType, Polarity, InstTypeVariables);
-        if (&SuperType == InstSuperType)
-        {
-            return &ConcreteType;
-        }
-        const CFlowType* InstSuperFlowType = InstSuperType->AsFlowType();
-        if (!InstSuperFlowType)
-        {
-            // The substituted type may itself already be concrete, e.g. a
-            // type variable whose instantiated type is `concrete_subtype(x)`.
-            if (InstSuperType->GetNormalType().IsA<CConcreteType>())
-            {
-                return InstSuperType;
-            }
-            return &Program.GetOrCreateConcreteType(*InstSuperType);
-        }
-        if (InstSuperFlowType->GetChild()->GetNormalType().IsA<CConcreteType>())
-        {
-            return InstSuperFlowType;
-        }
-        CFlowType& Result = Program.CreateFlowType(Polarity, &Program.GetOrCreateConcreteType(*InstSuperFlowType->GetChild()));
-        MergeFlowEdges(Result, *InstSuperFlowType);
-        return &Result;
+            : &Program.GetOrCreateTypeType(InstNegativeType, InstPositiveType, TypeType.Constraints());
     }
     case ETypeKind::Class:
     {
@@ -1041,35 +1037,29 @@ static TArray<STypeVariableSubstitution> FlowTypeVariableSubsitutions(const TArr
             continue;
         }
 
+        // An inferred type variable has no type literal argument to check its
+        // constraints on, so the type inferred for it is checked instead (see
+        // `CFlowType::Constraints`).
+        if (!TypeVariable->_ExplicitParam)
+        {
+            NegativeFlowType->SetConstraints(MergeConstraints(NegativeFlowType->Constraints(), NegativeTypeType->Constraints(), ETypePolarity::Negative));
+        }
+
         const CTypeBase* NegativeChildType = NegativeTypeType->PositiveType();
         const CTypeBase* InstNegativeType = SemanticTypeUtils::Substitute(
             *NegativeChildType,
             ETypePolarity::Negative,
             Result);
-        if (const CFlowType* InstNegativeFlowType = InstNegativeType->AsFlowType())
-        {
-            // Maintain invariant that a `CFlowType`'s child is not a `CFlowType`.
-            Merge(*NegativeFlowType, *InstNegativeFlowType, ETypePolarity::Negative, Identity, UploadedAtFnVersion);
-        }
-        else
-        {
-            NegativeFlowType->SetChild(InstNegativeType);
-        }
+        // Merging (rather than setting the child) maintains the invariant that
+        // a `CFlowType`'s child is not a `CFlowType`, and the constraints.
+        Merge(*NegativeFlowType, InstNegativeType, ETypePolarity::Negative, Identity, UploadedAtFnVersion);
 
         const CTypeBase* PositiveChildType = NegativeTypeType->NegativeType();
         const CTypeBase* InstPositiveType = SemanticTypeUtils::Substitute(
             *PositiveChildType,
             ETypePolarity::Positive,
             Result);
-        if (const CFlowType* InstPositiveFlowType = InstPositiveType->AsFlowType())
-        {
-            // Maintain invariant that a `CFlowType`'s child is not a `CFlowType`.
-            Merge(*PositiveFlowType, *InstPositiveFlowType, ETypePolarity::Positive, Identity, UploadedAtFnVersion);
-        }
-        else
-        {
-            PositiveFlowType->SetChild(InstPositiveType);
-        }
+        Merge(*PositiveFlowType, InstPositiveType, ETypePolarity::Positive, Identity, UploadedAtFnVersion);
     }
     return Result;
 }
@@ -1310,27 +1300,7 @@ namespace {
             {
                 return nullptr;
             }
-            return &TypeType.GetProgram().GetOrCreateTypeType(Result->_NegativeType, Result->_PositiveType);
-        }
-        case ETypeKind::Castable:
-        {
-            const CCastableType& CastableType = Type.AsChecked<CCastableType>();
-            const CTypeBase* NewSuperType = uLang::Invoke(F, CastableType.SuperType(), TypePolarity);
-            if (!NewSuperType)
-            {
-                return nullptr;
-            }
-            return &CastableType.GetProgram().GetOrCreateCastableType(*NewSuperType);
-        }
-        case ETypeKind::Concrete:
-        {
-            const CConcreteType& ConcreteType = Type.AsChecked<CConcreteType>();
-            const CTypeBase* NewSuperType = uLang::Invoke(F, ConcreteType.SuperType(), TypePolarity);
-            if (!NewSuperType)
-            {
-                return nullptr;
-            }
-            return &ConcreteType.GetProgram().GetOrCreateConcreteType(*NewSuperType);
+            return &TypeType.GetProgram().GetOrCreateTypeType(Result->_NegativeType, Result->_PositiveType, TypeType.Constraints());
         }
         case ETypeKind::Tuple:
             return TransformTuple(Type.AsChecked<CTupleType>(), TypePolarity, F);
@@ -1387,8 +1357,7 @@ namespace {
     {
         bool bChanged = false;
         const CTypeBase* PositiveType = Type.PositiveType();
-        ETypeConstraintFlags TypeConstraintFlags = ETypeConstraintFlags::None;
-        const CNormalType& StrippedPositiveType = SemanticTypeUtils::StripVariableAndConstraints(PositiveType->GetNormalType(), TypeConstraintFlags);
+        const CNormalType& StrippedPositiveType = SemanticTypeUtils::StripTypeVariables(PositiveType->GetNormalType());
         if (&StrippedPositiveType != PositiveType)
         {
             PositiveType = &StrippedPositiveType;
@@ -1397,16 +1366,6 @@ namespace {
         if (const CTypeBase* CanonicalizedPositiveType = CanonicalizeImpl(*PositiveType, TypePolarity))
         {
             PositiveType = CanonicalizedPositiveType;
-            bChanged = true;
-        }
-        if (Enum_HasAnyFlags(TypeConstraintFlags, ETypeConstraintFlags::Castable))
-        {
-            PositiveType = &PositiveType->GetProgram().GetOrCreateCastableType(*PositiveType);
-            bChanged = true;
-        }
-        if (Enum_HasAnyFlags(TypeConstraintFlags, ETypeConstraintFlags::Concrete))
-        {
-            PositiveType = &PositiveType->GetProgram().GetOrCreateConcreteType(*PositiveType);
             bChanged = true;
         }
         const CTypeBase* NegativeType = Type.NegativeType();
@@ -1419,7 +1378,7 @@ namespace {
         {
             return nullptr;
         }
-        return &Type.GetProgram().GetOrCreateTypeType(NegativeType, PositiveType);
+        return &Type.GetProgram().GetOrCreateTypeType(NegativeType, PositiveType, Type.Constraints());
     }
 
     const CFunctionType* CanonicalizeFunctionImpl(const CFunctionType& Type, ETypePolarity TypePolarity)
@@ -1494,14 +1453,6 @@ namespace {
         if (NormalType.GetKind() == ETypeKind::Comparable)
         {
             return &NormalType.GetProgram()._anyType;
-        }
-        if (const CConcreteType* ConcreteType = NormalType.AsNullable<CConcreteType>())
-        {
-            return &SemanticTypeUtils::Canonicalize(ConcreteType->SuperType(), TypePolarity);
-        }
-        if (const CCastableType* CastableType = NormalType.AsNullable<CCastableType>())
-        {
-            return &SemanticTypeUtils::Canonicalize(CastableType->SuperType(), TypePolarity);
         }
         if (const CClass* Class = NormalType.AsNullable<CClass>())
         {
@@ -2207,95 +2158,99 @@ namespace {
             F);
     }
 
+    // Do the constraints `TypeConstraintFlags1`, satisfied by one type, include
+    // the constraints `TypeConstraintFlags2`, required of another?  Before
+    // FNv45.00 (see `EnforceCastableAndConcreteSubtype`), castability and
+    // concreteness were derived from the <castable> and <concrete> attributes,
+    // which were inherited, rather than from each type (see
+    // `ETypeConstraintFlags`).  Rather than reproduce that, the constraints
+    // are not checked, so that what compiled continues to.
+    bool MatchTypeConstraintFlags(ETypeConstraintFlags TypeConstraintFlags1, ETypeConstraintFlags TypeConstraintFlags2, const uint32_t UploadedAtFnVersion)
+    {
+        if (!VerseFN::UploadedAtFNVersion::EnforceCastableAndConcreteSubtype(UploadedAtFnVersion))
+        {
+            return true;
+        }
+        return Enum_HasAllFlags(TypeConstraintFlags1, TypeConstraintFlags2);
+    }
+
+    // The bound of `TypeVariable` of the given polarity, or null if it is not
+    // yet known (see `CreateImplicitParamTypeVariable`).
+    const CTypeType* TypeVariableBound(const CTypeVariable& TypeVariable, ETypePolarity Polarity)
+    {
+        return Polarity == ETypePolarity::Negative
+            ? TypeVariable.GetNegativeType()->GetNormalType().AsNullable<CTypeType>()
+            : TypeVariable.GetPositiveType()->GetNormalType().AsNullable<CTypeType>();
+    }
+
+    // The constraints (see `CFlowType::Constraints`) of `Type` as a type of
+    // polarity `Polarity`.  A flow type's constraints are its own at either
+    // polarity.  A negative type requires nothing of what flows into it beyond
+    // being a subtype.  A positive type guarantees what every value of it
+    // satisfies (see `SemanticTypeUtils::PositiveTypeConstraints`).
+    ETypeConstraintFlags TypeConstraints(const CTypeBase& Type, ETypePolarity Polarity)
+    {
+        switch (Polarity)
+        {
+        case ETypePolarity::Negative:
+            if (const CFlowType* FlowType = Type.AsFlowType())
+            {
+                return FlowType->Constraints();
+            }
+            return ETypeConstraintFlags::None;
+        case ETypePolarity::Positive:
+            return SemanticTypeUtils::PositiveTypeConstraints(Type);
+        default:
+            ULANG_UNREACHABLE();
+        }
+    }
+
     template <typename TArg1, typename TArg2, typename TFunction>
-    bool Match(
-        ETypeConstraintFlags Constraint1, const CNormalType& NormalType1, ETypePolarity Type1Polarity, TArg1&& Arg1,
-        ETypeConstraintFlags Constraint2, const CNormalType& NormalType2, ETypePolarity Type2Polarity, TArg2&& Arg2,
+    bool MatchImpl(
+        const CNormalType& NormalType1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CNormalType& NormalType2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         const uint32_t UploadedAtFnVersion,
         TFunction F)
     {
-        const bool bCastable1 = Enum_HasAnyFlags(Constraint1, ETypeConstraintFlags::Castable) && VerseFN::UploadedAtFNVersion::EnforceCastableSubtype(UploadedAtFnVersion);
-        const bool bCastable2 = Enum_HasAnyFlags(Constraint2, ETypeConstraintFlags::Castable) && VerseFN::UploadedAtFNVersion::EnforceCastableSubtype(UploadedAtFnVersion);
-        const bool bConcrete1 = Enum_HasAnyFlags(Constraint1, ETypeConstraintFlags::Concrete) && VerseFN::UploadedAtFNVersion::EnforceConcreteSubtype(UploadedAtFnVersion);
-        const bool bConcrete2 = Enum_HasAnyFlags(Constraint2, ETypeConstraintFlags::Concrete) && VerseFN::UploadedAtFNVersion::EnforceConcreteSubtype(UploadedAtFnVersion);
         if (const CTypeVariable* TypeVariable1 = NormalType1.AsNullable<CTypeVariable>())
         {
-            const CTypeType* TypeType1;
-            if (Type1Polarity == ETypePolarity::Negative)
+            if (TypeVariable1 == &NormalType2)
             {
-                TypeType1 = &TypeVariable1->GetNegativeType()->GetNormalType().AsChecked<CTypeType>();
+                return true;
             }
-            else
+            const CTypeType* TypeType1 = TypeVariableBound(*TypeVariable1, Type1Polarity);
+            if (!TypeType1)
             {
-                TypeType1 = &TypeVariable1->GetPositiveType()->GetNormalType().AsChecked<CTypeType>();
+                // The bound of the variable is not yet known.  `t <: Y` if the
+                // bound of `t` is within `type(false, Y)`.  Constraining the
+                // bound records this, to be checked when the bound is known.
+                return uLang::Invoke(
+                    F,
+                    TypeVariable1->GetPositiveType(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                    &NormalType1.GetProgram().GetOrCreateTypeType(&NormalType1.GetProgram()._falseType, &NormalType2), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2));
             }
-            CSemanticProgram& Program = TypeType1->GetProgram();
-            // Don't use `IsExplicitlyCastable` as this will only query if the
-            // type is currently castable, but not ensure it stays castable.
-            // Note that a positive type may move up the lattice (removing
-            // castable) freely if the corresponding negative types are not
-            // appropriately moved down the lattice.
-            if (!bCastable1 && bCastable2 && !uLang::Invoke(
-                F,
-                TypeType1->PositiveType(), Type1Polarity, Arg1,
-                &Program.GetOrCreateCastableType(Program._anyType), Type2Polarity, Arg2))
-            {
-                return false;
-            }
-            if (!bConcrete1 && bConcrete2 && !uLang::Invoke(
-                F,
-                TypeType1->PositiveType(), Type1Polarity, Arg1,
-                &Program.GetOrCreateConcreteType(Program._anyType), Type2Polarity, Arg2))
-            {
-                return false;
-            }
-            if (TypeVariable1 != &NormalType2 && !uLang::Invoke(
+            return uLang::Invoke(
                 F,
                 TypeType1->PositiveType(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
-                &NormalType2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2)))
-            {
-                return false;
-            }
-            return true;
+                &NormalType2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2));
         }
         if (const CTypeVariable* TypeVariable2 = NormalType2.AsNullable<CTypeVariable>())
         {
-            const CTypeType* TypeType2;
-            if (Type2Polarity == ETypePolarity::Negative)
+            const CTypeType* TypeType2 = TypeVariableBound(*TypeVariable2, FlipPolarity(Type2Polarity));
+            if (!TypeType2)
             {
-                TypeType2 = &TypeVariable2->GetPositiveType()->GetNormalType().AsChecked<CTypeType>();
+                // The bound of the variable is not yet known.  `X <: t` if the
+                // bound of `t` is within `type(X, any)`.  Constraining the
+                // bound records this, to be checked when the bound is known.
+                return uLang::Invoke(
+                    F,
+                    TypeVariable2->GetPositiveType(), FlipPolarity(Type2Polarity), uLang::ForwardArg<TArg2>(Arg2),
+                    &NormalType2.GetProgram().GetOrCreateTypeType(&NormalType1, &NormalType2.GetProgram()._anyType), FlipPolarity(Type1Polarity), uLang::ForwardArg<TArg1>(Arg1));
             }
-            else
-            {
-                TypeType2 = &TypeVariable2->GetNegativeType()->GetNormalType().AsChecked<CTypeType>();
-            }
-            // `IsExplicitlyCastable` can be used here, as we know `NormalType1`
-            // is not a `CFlowType` or a `CTypeVariable`, and so its bounds are
-            // fixed.
-            if (!bCastable1 && bCastable2 && !NormalType1.IsExplicitlyCastable())
-            {
-                return false;
-            }
-            if (!bConcrete1 && bConcrete2 && !NormalType1.IsExplicitlyConcrete())
-            {
-                return false;
-            }
-            if (!uLang::Invoke(
+            return uLang::Invoke(
                 F,
                 &NormalType1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
-                TypeType2->NegativeType(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2)))
-            {
-                return false;
-            }
-            return true;
-        }
-        if (!bCastable1 && bCastable2 && !NormalType1.IsExplicitlyCastable())
-        {
-            return false;
-        }
-        if (!bConcrete1 && bConcrete2 && !NormalType1.IsExplicitlyConcrete())
-        {
-            return false;
+                TypeType2->NegativeType(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2));
         }
         if (NormalType1.IsA<CUnknownType>())
         {
@@ -2528,7 +2483,25 @@ namespace {
             {
                 return false;
             }
-            return true;
+            // `type(t, t)` for a type variable `t` whose bound is not yet known
+            // (see `TypeVariableBound`).  The bound of `t` must satisfy the
+            // constraints of `TypeType2`.  Constraining the bound records this,
+            // to be checked when the bound is known.
+            if (const CTypeVariable* TypeVariable1 = TypeType1.PositiveType()->GetNormalType().AsNullable<CTypeVariable>();
+                TypeVariable1
+                && &TypeType1.NegativeType()->GetNormalType() == TypeVariable1
+                && !TypeVariableBound(*TypeVariable1, Type1Polarity))
+            {
+                CSemanticProgram& Program = NormalType1.GetProgram();
+                return uLang::Invoke(
+                    F,
+                    TypeVariable1->GetPositiveType(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                    &Program.GetOrCreateTypeType(&Program._falseType, &Program._anyType, TypeType2.Constraints()), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2));
+            }
+            // Every constraint on the range of `TypeType2` must also hold for
+            // the range of `TypeType1`. Checked after relating the bounds so
+            // that flow edges are established either way.
+            return MatchTypeConstraintFlags(TypeType1.Constraints(), TypeType2.Constraints(), UploadedAtFnVersion);
         }
         case ETypeKind::Function:
         {
@@ -2604,8 +2577,6 @@ namespace {
         case ETypeKind::Tuple:
         case ETypeKind::Variable:
         case ETypeKind::Persistable:
-        case ETypeKind::Castable:
-        case ETypeKind::Concrete:
         default:
             ULANG_UNREACHABLE();
         }
@@ -2645,16 +2616,12 @@ namespace {
         return Type;
     }
 
-    TPair<ETypeConstraintFlags, const CNormalType*> FlattenType(const CNormalType& NormalType, ETypePolarity TypePolarity)
+    const CNormalType& FlattenType(const CNormalType& NormalType, ETypePolarity TypePolarity)
     {
-        ETypeConstraintFlags ConstraintFlags = ETypeConstraintFlags::None;
-        const CTypeBase* Type;
-        Type = &SemanticTypeUtils::StripCastableAndConcrete(NormalType, ConstraintFlags);
+        const CTypeBase* Type = &NormalType;
         Type = &FixVoidType(*Type, TypePolarity);
         Type = &FixTypeVariable(*Type);
-        return {
-            ConstraintFlags,
-            &Type->GetNormalType()};
+        return Type->GetNormalType();
     }
 
     template <typename TArg1, typename TArg2, typename TFunction>
@@ -2664,11 +2631,9 @@ namespace {
         const uint32_t UploadedAtFnVersion,
         TFunction F)
     {
-        auto [Constraint1, FlatType1] = FlattenType(NormalType1, Type1Polarity);
-        auto [Constraint2, FlatType2] = FlattenType(NormalType2, Type2Polarity);
-        return Match(
-            Constraint1, *FlatType1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
-            Constraint2, *FlatType2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
+        return MatchImpl(
+            FlattenType(NormalType1, Type1Polarity), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+            FlattenType(NormalType2, Type2Polarity), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
             UploadedAtFnVersion,
             F);
     }
@@ -2785,6 +2750,13 @@ namespace {
         SConstrainState& _State;
     };
 
+    // Do the constraints of `Type1`, of polarity `Type1Polarity`, include those
+    // of the flow type `FlowType2` (see `CFlowType::Constraints`)?
+    bool MatchFlowConstraints(const CTypeBase& Type1, ETypePolarity Type1Polarity, const CFlowType& FlowType2, const uint32_t UploadedAtFnVersion)
+    {
+        return MatchTypeConstraintFlags(TypeConstraints(Type1, Type1Polarity), FlowType2.Constraints(), UploadedAtFnVersion);
+    }
+
     /// Require `Type1` to be a subtype of `Type2`
     /// Runs in O(n^2) relative to the number of flow types, due to RemoveAdmissableFlowEdges.
     /// @returns false if `Type1` cannot be constrained to be a subtype of `Type2`
@@ -2820,6 +2792,10 @@ namespace {
             if (const CFlowType* FlowType2 = Type2.AsFlowType())
             {
                 ULANG_ASSERTF(FlowType2->Polarity() == ETypePolarity::Negative, "`Type2` must be negative");
+                if (!MatchFlowConstraints(*FlowType1, ETypePolarity::Positive, *FlowType2, UploadedAtFnVersion))
+                {
+                    return false;
+                }
                 if (!ConstrainImpl(FlowType1->GetChild(), FlowType2->GetChild(), Transform, UploadedAtFnVersion, State))
                 {
                     return false;
@@ -2850,6 +2826,10 @@ namespace {
         else if (const CFlowType* FlowType2 = Type2.AsFlowType())
         {
             ULANG_ASSERTF(FlowType2->Polarity() == ETypePolarity::Negative, "`Type2` must be negative");
+            if (!MatchFlowConstraints(Type1, ETypePolarity::Positive, *FlowType2, UploadedAtFnVersion))
+            {
+                return false;
+            }
             if (!ConstrainImpl(&Type1, FlowType2->GetChild(), Transform, UploadedAtFnVersion, State))
             {
                 return false;
@@ -2913,18 +2893,13 @@ namespace {
                 {
                     return NormalType.GetProgram()._anyType;
                 }
-                if (const CCastableType* CastableType = NormalType.AsNullable<CCastableType>())
-                {
-                    return Self(CastableType->SuperType().GetNormalType());
-                }
-                if (const CConcreteType* ConcreteType = NormalType.AsNullable<CConcreteType>())
-                {
-                    return Self(ConcreteType->SuperType().GetNormalType());
-                }
                 if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
                 {
-                    const CTypeType& TypeType = TypeVariable->GetPositiveType()->GetNormalType().AsChecked<CTypeType>();
-                    return Self(TypeType.PositiveType()->GetNormalType());
+                    // A bound not yet known (see `TypeVariableBound`) is
+                    // `false`.
+                    const CNormalType& BoundType = TypeVariable->GetPositiveType()->GetNormalType();
+                    const CTypeType* TypeType = BoundType.AsNullable<CTypeType>();
+                    return TypeType ? Self(TypeType->PositiveType()->GetNormalType()) : BoundType;
                 }
                 if (const CClass* Class = NormalType.AsNullable<CClass>())
                 {
@@ -2963,6 +2938,17 @@ namespace {
             return true;
         }
         Type1Type2.Add({&Type1, &Type2});
+        // The constraints (see `CFlowType::Constraints`) of `Type1` must include
+        // those of a flow type `Type2`.  Normalizing discards them.  Only a flow
+        // type requires anything of what flows into it; the constraints on a
+        // range of types are those of its `CTypeType`, which `Match` compares.
+        // So a `Type2` that is not a flow type requires nothing here, whatever
+        // `Type1` is.
+        if (const CFlowType* FlowType2 = Type2.AsFlowType();
+            FlowType2 && !MatchFlowConstraints(Type1, Type1Polarity, *FlowType2, UploadedAtFnVersion))
+        {
+            return false;
+        }
         const CNormalType& NormalType1 = Type1.GetNormalType();
         const CNormalType& NormalType2 = Type2.GetNormalType();
         return Match(
@@ -3139,14 +3125,22 @@ void SemanticTypeUtils::RemoveAdmissableFlowEdges(const CFlowType& FlowType, ETy
     {
         const CTypeBase* NegativeChild = NegativeFlowType->GetChild();
         Visited.Reset();
+        // An edge is admissible if what may yet flow through it is implied by
+        // the children.  A later inflow to the negative flow type is below its
+        // child, so below the positive one's.  Likewise for the constraints
+        // (see `CFlowType::Constraints`), as part of the children.  A later
+        // inflow must satisfy what the negative flow type requires, so what
+        // the positive one guarantees.
         bool bAdmissable;
         switch (Polarity)
         {
         case ETypePolarity::Negative:
-            bAdmissable = Admissable(*Child, *NegativeChild, UploadedAtFnVersion, Visited);
+            bAdmissable = Admissable(*Child, *NegativeChild, UploadedAtFnVersion, Visited)
+                && Enum_HasAllFlags(FlowType.Constraints(), NegativeFlowType->Constraints());
             break;
         case ETypePolarity::Positive:
-            bAdmissable = Admissable(*NegativeChild, *Child, UploadedAtFnVersion, Visited);
+            bAdmissable = Admissable(*NegativeChild, *Child, UploadedAtFnVersion, Visited)
+                && Enum_HasAllFlags(NegativeFlowType->Constraints(), FlowType.Constraints());
             break;
         default:
             ULANG_UNREACHABLE();
@@ -3174,6 +3168,12 @@ const CTypeBase* SkipIdentityFlowTypeImpl(const CFlowType& FlowType, ETypePolari
         if (const CTypeBase* NewChild = SkipIdentityFlowType(*FlowType.GetChild(), Polarity, UploadedAtFnVersion))
         {
             FlowType.SetChild(NewChild);
+        }
+        // A flow type whose constraints differ from its child's is not an
+        // identity (see `CFlowType::Constraints`).
+        if (TypeConstraints(*FlowType.GetChild(), Polarity) != FlowType.Constraints())
+        {
+            return nullptr;
         }
         return FlowType.GetChild();
     }
@@ -3218,6 +3218,12 @@ const CTypeBase& SemanticTypeUtils::SkipEmptyFlowType(const CTypeBase& Type)
         return Type;
     }
     if (!FlowType->FlowEdges().IsEmpty())
+    {
+        return Type;
+    }
+    // A flow type whose constraints differ from its child's is not empty (see
+    // `CFlowType::Constraints`).
+    if (TypeConstraints(*FlowType->GetChild(), FlowType->Polarity()) != FlowType->Constraints())
     {
         return Type;
     }
@@ -3476,6 +3482,36 @@ const CTypeBase& JoinInt(CSemanticProgram& Program, const CIntType& IntType1, co
     return Program._anyType;
 }
 
+// The join `Joined` of the positive types `Type1` and `Type2`, as a type.  The
+// types that may flow are the two, not their join, so the join guarantees the
+// constraints (see `ETypeConstraintFlags`) both satisfy, which may differ from
+// those it satisfies itself.  The join of two non-parametric classes may be
+// parametric, so castable where the join is not; the join of a concrete class
+// and a subclass that is not concrete is the class, so not concrete where the
+// join is.  Then the join is a flow type guaranteeing the constraints (see
+// `CFlowType::Constraints`), with the joined type for its child.
+const CTypeBase* JoinConstraints(CSemanticProgram& Program, const CTypeBase* Joined, const CTypeBase& Type1, const CTypeBase& Type2)
+{
+    const ETypeConstraintFlags Constraints = TypeConstraints(Type1, ETypePolarity::Positive) & TypeConstraints(Type2, ETypePolarity::Positive);
+    if (TypeConstraints(*Joined, ETypePolarity::Positive) == Constraints)
+    {
+        return Joined;
+    }
+    CFlowType& Result = Program.CreatePositiveFlowType();
+    // A flow type's child is not a flow type.
+    if (const CFlowType* JoinedFlowType = Joined->AsFlowType())
+    {
+        Result.SetChild(JoinedFlowType->GetChild());
+        MergeFlowEdges(Result, *JoinedFlowType);
+    }
+    else
+    {
+        Result.SetChild(Joined);
+    }
+    Result.SetConstraints(Constraints);
+    return &Result;
+}
+
 template <typename UnaryFunction>
 const CTypeBase* JoinTypeVariable(
     const CTypeVariable* Type1,
@@ -3490,7 +3526,7 @@ const CTypeBase* JoinTypeVariable(
     // @endcode
     if (IsSubtype(Type2, Type1, UploadedAtFnVersion))
     {
-        return Type1;
+        return JoinConstraints(Type1->GetProgram(), Type1, *Type1, *Type2);
     }
     // and
     // @code
@@ -3498,7 +3534,7 @@ const CTypeBase* JoinTypeVariable(
     // @endcode
     if (IsSubtype(Type1, Type2, UploadedAtFnVersion))
     {
-        return Type2;
+        return JoinConstraints(Type1->GetProgram(), Type2, *Type1, *Type2);
     }
     if (const CDataDefinition* ExplicitParam = Type1->_ExplicitParam)
     {
@@ -3509,7 +3545,11 @@ const CTypeBase* JoinTypeVariable(
     {
         PositiveTypeType1 = Type1->GetProgram()._typeType;
     }
-    return JoinImpl(PositiveTypeType1->PositiveType(), Type2, Transform, UploadedAtFnVersion);
+    return JoinConstraints(
+        Type1->GetProgram(),
+        JoinImpl(PositiveTypeType1->PositiveType(), Type2, Transform, UploadedAtFnVersion),
+        *Type1,
+        *Type2);
 }
 
 template <typename UnaryFunction>
@@ -3538,7 +3578,7 @@ const CTypeBase* JoinImpl(
         }
         else
         {
-            MergeChild(Result, Type2, Polarity, Transform, UploadedAtFnVersion);
+            Merge(Result, Type2, Polarity, Transform, UploadedAtFnVersion);
         }
         return &Result;
     }
@@ -3546,7 +3586,7 @@ const CTypeBase* JoinImpl(
     {
         const ETypePolarity Polarity = FlowType2->Polarity();
         CFlowType& Result = Program.CreateFlowType(Polarity);
-        MergeChild(Result, Type1, Polarity, Transform, UploadedAtFnVersion);
+        Merge(Result, Type1, Polarity, Transform, UploadedAtFnVersion);
         Merge(Result, *FlowType2, Polarity, Transform, UploadedAtFnVersion);
         return &Result;
     }
@@ -3676,66 +3716,6 @@ const CTypeBase* JoinImpl(
     }
     else if (const CIntType* IntType1 = NormalType1.AsNullable<CIntType>()) { return &JoinInt(Program, *IntType1, NormalType2); }
     else if (const CIntType* IntType2 = NormalType2.AsNullable<CIntType>()) { return &JoinInt(Program, *IntType2, NormalType1); }
-    else if (const CCastableType* CastableType1 = NormalType1.AsNullable<CCastableType>())
-    {
-        if (const CCastableType* CastableType2 = NormalType2.AsNullable<CCastableType>())
-        {
-            return &Program.GetOrCreateCastableType(*JoinImpl(&CastableType1->SuperType(), &CastableType2->SuperType(), Transform, UploadedAtFnVersion));
-        }
-        const CTypeBase* JoinType = JoinImpl(&CastableType1->SuperType(), &NormalType2, Transform, UploadedAtFnVersion);
-        if (JoinType->GetNormalType().IsExplicitlyCastable())
-        {
-            return JoinType;
-        }
-        if (!NormalType2.IsExplicitlyCastable())
-        {
-            return JoinType;
-        }
-        return &Program.GetOrCreateCastableType(*JoinType);
-    }
-    else if (const CCastableType* CastableType2 = NormalType2.AsNullable<CCastableType>())
-    {
-        const CTypeBase* JoinType = JoinImpl(&NormalType1, &CastableType2->SuperType(), Transform, UploadedAtFnVersion);
-        if (JoinType->GetNormalType().IsExplicitlyCastable())
-        {
-            return JoinType;
-        }
-        if (!NormalType1.IsExplicitlyCastable())
-        {
-            return JoinType;
-        }
-        return &Program.GetOrCreateCastableType(*JoinType);
-    }
-    else if (const CConcreteType* ConcreteType1 = NormalType1.AsNullable<CConcreteType>())
-    {
-        if (const CConcreteType* ConcreteType2 = NormalType2.AsNullable<CConcreteType>())
-        {
-            return &Program.GetOrCreateConcreteType(*JoinImpl(&ConcreteType1->SuperType(), &ConcreteType2->SuperType(), Transform, UploadedAtFnVersion));
-        }
-        const CTypeBase* JoinType = JoinImpl(&ConcreteType1->SuperType(), &NormalType2, Transform, UploadedAtFnVersion);
-        if (JoinType->GetNormalType().IsExplicitlyConcrete())
-        {
-            return JoinType;
-        }
-        if (!NormalType2.IsExplicitlyConcrete())
-        {
-            return JoinType;
-        }
-        return &Program.GetOrCreateConcreteType(*JoinType);
-        }
-    else if (const CConcreteType* ConcreteType2 = NormalType2.AsNullable<CConcreteType>())
-    {
-        const CTypeBase* JoinType = JoinImpl(&NormalType1, &ConcreteType2->SuperType(), Transform, UploadedAtFnVersion);
-        if (JoinType->GetNormalType().IsExplicitlyConcrete())
-        {
-            return JoinType;
-        }
-        if (!NormalType1.IsExplicitlyConcrete())
-        {
-            return JoinType;
-        }
-        return &Program.GetOrCreateConcreteType(*JoinType);
-    }
     else if (NormalType1.GetKind() != NormalType2.GetKind())
     {
         if (NormalType1.GetComparability() != EComparability::Incomparable && NormalType2.GetComparability() != EComparability::Incomparable)
@@ -3774,7 +3754,7 @@ const CTypeBase* JoinImpl(
             {
                 if (AllOf(CommonInterfaces, [=](const CClass* CommonInterface) { return IsSubtype(CommonClass, CommonInterface, UploadedAtFnVersion); }))
                 {
-                    return CommonClass;
+                    return JoinConstraints(Program, CommonClass, Class1, Class2);
                 }
             }
             // If there is no join of the two classes ignoring interfaces, if
@@ -3784,14 +3764,14 @@ const CTypeBase* JoinImpl(
             // interface join, neither should be used.
             else if (CommonInterfaces.Num() == 1)
             {
-                return CommonInterfaces[0];
+                return JoinConstraints(Program, CommonInterfaces[0], Class1, Class2);
             }
 
             if (Class1.GetComparability() != EComparability::Incomparable && Class2.GetComparability() != EComparability::Incomparable)
             {
-                return &Program._comparableType;
+                return JoinConstraints(Program, &Program._comparableType, Class1, Class2);
             }
-            return &Program._anyType;
+            return JoinConstraints(Program, &Program._anyType, Class1, Class2);
         }
         case ETypeKind::Type:
         {
@@ -3799,7 +3779,9 @@ const CTypeBase* JoinImpl(
             const CTypeType& TypeType2 = NormalType2.AsChecked<CTypeType>();
             const CTypeBase* NegativeType = MeetImpl(TypeType1.NegativeType(), TypeType2.NegativeType(), Transform, UploadedAtFnVersion);
             const CTypeBase* PositiveType = JoinImpl(TypeType1.PositiveType(), TypeType2.PositiveType(), Transform, UploadedAtFnVersion);
-            return &Program.GetOrCreateTypeType(NegativeType, PositiveType);
+            // The join ranges over the types of either operand, so satisfies
+            // only the constraints both do.
+            return &Program.GetOrCreateTypeType(NegativeType, PositiveType, TypeType1.Constraints() & TypeType2.Constraints());
         }
         case ETypeKind::Array:
         {
@@ -3889,8 +3871,6 @@ const CTypeBase* JoinImpl(
         case ETypeKind::Any:
         case ETypeKind::Comparable:
         case ETypeKind::Persistable:
-        case ETypeKind::Castable:
-        case ETypeKind::Concrete:
         case ETypeKind::Logic:
         case ETypeKind::Rational:
         case ETypeKind::Char8:
@@ -4176,7 +4156,7 @@ const CTypeBase* MeetImpl(const CTypeBase* Type1, const CTypeBase* Type2, UnaryF
         }
         else
         {
-            MergeChild(Result, Type2, Polarity, Transform, UploadedAtFnVersion);
+            Merge(Result, Type2, Polarity, Transform, UploadedAtFnVersion);
         }
         return &Result;
     }
@@ -4184,7 +4164,7 @@ const CTypeBase* MeetImpl(const CTypeBase* Type1, const CTypeBase* Type2, UnaryF
     {
         const ETypePolarity Polarity = FlowType2->Polarity();
         CFlowType& Result = Program.CreateFlowType(Polarity);
-        MergeChild(Result, Type1, Polarity, Transform, UploadedAtFnVersion);
+        Merge(Result, Type1, Polarity, Transform, UploadedAtFnVersion);
         Merge(Result, *FlowType2, Polarity, Transform, UploadedAtFnVersion);
         return &Result;
     }
@@ -4228,34 +4208,6 @@ const CTypeBase* MeetImpl(const CTypeBase* Type1, const CTypeBase* Type2, UnaryF
     else if (NormalType2.IsA<CTrueType>() && NormalType1.IsA<CArrayType>()) { return Type2; }
     else if (NormalType1.IsA<CTrueType>() && NormalType2.IsA<CTupleType>() && NormalType2.AsChecked<CTupleType>().Num() == 0) { return Type1; }
     else if (NormalType2.IsA<CTrueType>() && NormalType1.IsA<CTupleType>() && NormalType1.AsChecked<CTupleType>().Num() == 0) { return Type2; }
-    else if (const CCastableType* CastableType1 = NormalType1.AsNullable<CCastableType>())
-    {
-        if (const CCastableType* CastableType2 = NormalType2.AsNullable<CCastableType>())
-        {
-            return &Program.GetOrCreateCastableType(*MeetImpl(&CastableType1->SuperType(), &CastableType2->SuperType(), Transform, UploadedAtFnVersion));
-        }
-        const CTypeBase* MeetType = MeetImpl(&CastableType1->SuperType(), &NormalType2, Transform, UploadedAtFnVersion);
-        return &Program.GetOrCreateCastableType(*MeetType);
-    }
-    else if (const CCastableType* CastableType2 = NormalType2.AsNullable<CCastableType>())
-    {
-        const CTypeBase* MeetType = MeetImpl(&NormalType1, &CastableType2->SuperType(), Transform, UploadedAtFnVersion);
-        return &Program.GetOrCreateCastableType(*MeetType);
-    }
-    else if (const CConcreteType* ConcreteType1 = NormalType1.AsNullable<CConcreteType>())
-    {
-        if (const CConcreteType* ConcreteType2 = NormalType2.AsNullable<CConcreteType>())
-        {
-            return &Program.GetOrCreateConcreteType(*MeetImpl(&ConcreteType1->SuperType(), &ConcreteType2->SuperType(), Transform, UploadedAtFnVersion));
-        }
-        const CTypeBase* MeetType = MeetImpl(&ConcreteType1->SuperType(), &NormalType2, Transform, UploadedAtFnVersion);
-        return &Program.GetOrCreateConcreteType(*MeetType);
-    }
-    else if (const CConcreteType* ConcreteType2 = NormalType2.AsNullable<CConcreteType>())
-    {
-        const CTypeBase* MeetType = MeetImpl(&NormalType1, &ConcreteType2->SuperType(), Transform, UploadedAtFnVersion);
-        return &Program.GetOrCreateConcreteType(*MeetType);
-    }
     else if ((NormalType1.IsA<CTupleType>() && NormalType2.IsA<CArrayType>())
           || (NormalType2.IsA<CTupleType>() && NormalType1.IsA<CArrayType>()))
     {
@@ -4389,7 +4341,9 @@ const CTypeBase* MeetImpl(const CTypeBase* Type1, const CTypeBase* Type2, UnaryF
             const CTypeType& TypeType2 = NormalType2.AsChecked<CTypeType>();
             const CTypeBase* NegativeType = JoinImpl(TypeType1.NegativeType(), TypeType2.NegativeType(), Transform, UploadedAtFnVersion);
             const CTypeBase* PositiveType = MeetImpl(TypeType1.PositiveType(), TypeType2.PositiveType(), Transform, UploadedAtFnVersion);
-            return &Program.GetOrCreateTypeType(NegativeType, PositiveType);
+            // The meet ranges over the types of both operands, so satisfies the
+            // constraints of either.
+            return &Program.GetOrCreateTypeType(NegativeType, PositiveType, TypeType1.Constraints() | TypeType2.Constraints());
         }
         case ETypeKind::Array:
         {
@@ -4474,8 +4428,6 @@ const CTypeBase* MeetImpl(const CTypeBase* Type1, const CTypeBase* Type2, UnaryF
         case ETypeKind::Any:
         case ETypeKind::Comparable:
         case ETypeKind::Persistable:
-        case ETypeKind::Castable:
-        case ETypeKind::Concrete:
         case ETypeKind::Logic:
         case ETypeKind::Rational:
         case ETypeKind::Char8:
@@ -5177,14 +5129,6 @@ void SemanticTypeUtils::ForEachType(
         F(NormalType.AsChecked<COptionType>().GetValueType(), TypePolarity);
         return;
 
-    case ETypeKind::Castable:
-        F(&NormalType.AsChecked<CCastableType>().SuperType(), TypePolarity);
-        return;
-
-    case ETypeKind::Concrete:
-        F(&NormalType.AsChecked<CConcreteType>().SuperType(), TypePolarity);
-        return;
-
     case ETypeKind::Tuple:
     {
         const CTupleType& TupleType = NormalType.AsChecked<CTupleType>();
@@ -5381,14 +5325,6 @@ static void VisitAllDefinitionsImpl(const CTypeBase* Type, const CAstPackage* Vi
         return;
     }
 
-    case ETypeKind::Castable:
-        VisitAllDefinitionsImpl(&NormalType.AsChecked<CCastableType>().SuperType(), VisitorPackage, Functor, VisitedTypes);
-        return;
-
-    case ETypeKind::Concrete:
-        VisitAllDefinitionsImpl(&NormalType.AsChecked<CConcreteType>().SuperType(), VisitorPackage, Functor, VisitedTypes);
-        return;
-
     case ETypeKind::Tuple:
     {
         const CTupleType& TupleType = NormalType.AsChecked<CTupleType>();
@@ -5513,14 +5449,6 @@ void SemanticTypeUtils::ForEachDataType(const CTypeBase* Type, const TFunction<v
         F(NormalType.AsChecked<COptionType>().GetValueType());
         return;
 
-    case ETypeKind::Castable:
-        F(&NormalType.AsChecked<CCastableType>().SuperType());
-        return;
-
-    case ETypeKind::Concrete:
-        F(&NormalType.AsChecked<CConcreteType>().SuperType());
-        return;
-
     case ETypeKind::Tuple:
     {
         const CTupleType& TupleType = NormalType.AsChecked<CTupleType>();
@@ -5584,8 +5512,6 @@ const char* SemanticTypeUtils::IsEditableToCMessage(EIsEditable IsEditable)
 {
     switch (IsEditable)
     {
-    case SemanticTypeUtils::EIsEditable::CastableTypesNotEditable:
-        return "The editable attribute is not supported for types that require the castable attribute.";
     case SemanticTypeUtils::EIsEditable::NotEditableType:
         return "The editable attribute is not supported for data definitions of this type.";
     case SemanticTypeUtils::EIsEditable::MissingConcrete:
@@ -5636,12 +5562,6 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CT
 {
     const CNormalType& NormalType = Type->GetNormalType();
 
-    // SOL-7338 - We can't support @editable for castable_subtypes until we can enforce the castability
-    // constraint in either the UnrealEd chooser or the content cooker.
-    if (const CTypeType* TypeType = NormalType.AsNullable<CTypeType>(); TypeType && TypeType->PositiveType()->GetNormalType().IsA<CCastableType>())
-    {
-        return EIsEditable::CastableTypesNotEditable;
-    }
     if (NormalType.GetKind() == Cases<
         ETypeKind::Logic,
         //		ETypeKind::Char8,   Not supported since it would show up as unsigned 8-bit integer
@@ -5742,9 +5662,7 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLan
 {
     using namespace uLang;
 
-    ETypeConstraintFlags ConstraintFlags = ETypeConstraintFlags::None;
-    const CTypeBase& FlatType = StripCastableAndConcrete(*Type, ConstraintFlags);
-    const CNormalType& NormalType = FlatType.GetNormalType();
+    const CNormalType& NormalType = Type->GetNormalType();
     if (const CClass* Class = NormalType.AsNullable<CClass>())
     {
         if (Class->IsInterface())
@@ -5774,16 +5692,12 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLan
             }
         }
 
-        return (Class->IsStruct() && !Class->IsExplicitlyConcrete()) ? EIsEditable::MissingConcrete : EIsEditable::Yes;
+        return (Class->IsStruct() && !Class->IsConcrete()) ? EIsEditable::MissingConcrete : EIsEditable::Yes;
     }
     if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
     {
         return IsEditableClassType(TypeVariable->GetPositiveType()->GetNormalType().AsChecked<CTypeType>().PositiveType());
     }
-	if (Enum_HasAnyFlags(ConstraintFlags, ETypeConstraintFlags::Concrete))
-	{
-		return IsEditableClassType(&NormalType);
-	}
     return EIsEditable::NotEditableType;
 }
 
@@ -5817,67 +5731,137 @@ const CTypeBase* SemanticTypeUtils::RemoveReference(const CTypeBase* Type, EType
     return Type;
 }
 
-const CTypeBase& SemanticTypeUtils::StripCastableAndConcrete(const CTypeBase& Type, ETypeConstraintFlags& ConstraintFlags)
+const CNormalType& SemanticTypeUtils::StripTypeVariables(const CNormalType& Type)
 {
-    for (const CTypeBase* I = &Type;;)
-    {
-        const CNormalType& NormalType = I->GetNormalType();
-        if (const CCastableType* CastableType = NormalType.AsNullable<CCastableType>())
-        {
-            ConstraintFlags |= ETypeConstraintFlags::Castable;
-            I = &CastableType->SuperType();
-        }
-        else if (const CConcreteType* ConcreteType = NormalType.AsNullable<CConcreteType>())
-        {
-            ConstraintFlags |= ETypeConstraintFlags::Concrete;
-            I = &ConcreteType->SuperType();
-        }
-        else
-        {
-            return *I;
-        }
-    }
-}
-
-const CNormalType& SemanticTypeUtils::StripVariableAndConstraints(const CNormalType& Type)
-{
-    ETypeConstraintFlags ConstraintFlags = ETypeConstraintFlags::None;
-    return StripVariableAndConstraints(Type, ConstraintFlags);
-}
-
-const CNormalType& SemanticTypeUtils::StripVariableAndConstraints(const CNormalType& Type, ETypeConstraintFlags& OutConstraintFlags)
-{
-    OutConstraintFlags = ETypeConstraintFlags::None;
     const CNormalType* I = &Type;
     TSet<const CTypeVariable*> VisitedTypeVariables;
-    for (;;)
+    while (const CTypeVariable* TypeVariable = I->AsNullable<CTypeVariable>())
     {
-        if (const CTypeVariable* TypeVariable = I->AsNullable<CTypeVariable>())
+        if (VisitedTypeVariables.Contains(TypeVariable))
         {
-            if (VisitedTypeVariables.Contains(TypeVariable))
-            {
-                return Type.GetProgram()._anyType;
-            }
-            VisitedTypeVariables.Insert(TypeVariable);
-            const CTypeType& TypeType = TypeVariable->GetPositiveType()->GetNormalType().AsChecked<CTypeType>();
-            I = &TypeType.PositiveType()->GetNormalType();
+            return Type.GetProgram()._anyType;
         }
-        else if (const CCastableType* CastableType = I->AsNullable<CCastableType>())
+        VisitedTypeVariables.Insert(TypeVariable);
+        // A bound not yet known (see `TypeVariableBound`) is `false`.
+        const CNormalType& BoundType = TypeVariable->GetPositiveType()->GetNormalType();
+        const CTypeType* TypeType = BoundType.AsNullable<CTypeType>();
+        if (!TypeType)
         {
-            I = &CastableType->SuperType().GetNormalType();
-            OutConstraintFlags |= ETypeConstraintFlags::Castable;
+            return BoundType;
         }
-        else if (const CConcreteType* ConcreteType = I->AsNullable<CConcreteType>())
-        {
-            I = &ConcreteType->SuperType().GetNormalType();
-            OutConstraintFlags |= ETypeConstraintFlags::Concrete;
-        }
-        else
-        {
-            break;
-        }
+        I = &TypeType->PositiveType()->GetNormalType();
     }
     return *I;
+}
+
+ETypeConstraintFlags SemanticTypeUtils::PositiveTypeConstraints(const CTypeBase& Type)
+{
+    // A flow type's constraints are those every type that flowed into it
+    // satisfies (see `CFlowType::Constraints`).
+    if (const CFlowType* FlowType = Type.AsFlowType())
+    {
+        return FlowType->Constraints();
+    }
+    return PositiveTypeConstraints(Type.GetNormalType());
+}
+
+ETypeConstraintFlags SemanticTypeUtils::PositiveTypeConstraints(const CNormalType& NormalType)
+{
+    // No value is of type `false`, or of the unknown type (which stands in for
+    // a type that failed to analyze), so every value of such a type satisfies
+    // every constraint.
+    if (NormalType.GetKind() == Cases<ETypeKind::False, ETypeKind::Unknown>)
+    {
+        return ETypeConstraintFlags::All;
+    }
+    // A type variable denotes a type in its bound, so satisfies the
+    // constraints of the bound.  The negative encoding of an explicit type
+    // parameter denotes the same type as the parameter (see
+    // `FixTypeVariable`).  The bound of an inferred type variable may not yet
+    // be known (see `CreateImplicitParamTypeVariable`); then the variable
+    // vacuously satisfies every constraint.
+    if (const CTypeVariable* TypeVariable = FixTypeVariable(NormalType).GetNormalType().AsNullable<CTypeVariable>())
+    {
+        const CTypeType* Bound = TypeVariable->GetPositiveType()->GetNormalType().AsNullable<CTypeType>();
+        return Bound ? Bound->Constraints() : ETypeConstraintFlags::All;
+    }
+    const CClass* Class = NormalType.AsNullable<CClass>();
+    if (!Class)
+    {
+        return ETypeConstraintFlags::None;
+    }
+    ETypeConstraintFlags ConstraintFlags = ETypeConstraintFlags::None;
+    if (Class->IsCastable())
+    {
+        ConstraintFlags |= ETypeConstraintFlags::Castable;
+    }
+    // A class is concrete if it may be constructed as `t{}`, i.e. all of its
+    // data members have initializers.  Whether that is so is not known until
+    // the class's members have been analyzed; the result type of a type literal
+    // is derived on demand for this reason (see
+    // `CExprIdentifierClass::GetResultType`).
+    if (Class->IsConcrete())
+    {
+        ConstraintFlags |= ETypeConstraintFlags::Concrete;
+    }
+    return ConstraintFlags;
+}
+
+ETypeConstraintFlags SemanticTypeUtils::TypeLiteralConstraints(const CTypeBase& Type)
+{
+    return TypeLiteralConstraints(Type.GetNormalType());
+}
+
+ETypeConstraintFlags SemanticTypeUtils::TypeLiteralConstraints(const CNormalType& Type)
+{
+    // The type literal `false` denotes the class with no instances, which may
+    // not be constructed, or cast to, although every value of type `false`
+    // satisfies every constraint, there being none.
+    if (Type.IsA<CFalseType>())
+    {
+        return ETypeConstraintFlags::None;
+    }
+    return PositiveTypeConstraints(Type);
+}
+
+ETypeConstraintFlags SemanticTypeUtils::TypeLiteralConstraints(const CTypeBase& Type, const CScope& ReferencingScope)
+{
+    return TypeLiteralConstraints(Type.GetNormalType(), ReferencingScope);
+}
+
+ETypeConstraintFlags SemanticTypeUtils::TypeLiteralConstraints(const CNormalType& Type, const CScope& ReferencingScope)
+{
+    ETypeConstraintFlags Constraints = TypeLiteralConstraints(Type);
+    const CClass* Class = Type.AsNullable<CClass>();
+    const CAstPackage* Package = ReferencingScope.GetPackage();
+    if (Class
+        && Package
+        && VerseFN::UploadedAtFNVersion::EnforceCastableAndConcreteSubtype(Package->_UploadedAtFNVersion)
+        && !Class->IsConstructorAccessibleFrom(ReferencingScope))
+    {
+        Constraints &= ~ETypeConstraintFlags::Concrete;
+    }
+    return Constraints;
+}
+
+bool SemanticTypeUtils::IsSingleType(const CNormalType& NegativeType, const CNormalType& PositiveType)
+{
+    return &AsPositive(NegativeType, {}) == &AsPositive(PositiveType, {});
+}
+
+const CClass* SemanticTypeUtils::AsSingleClass(const CNormalType& NegativeType, const CNormalType& PositiveType)
+{
+    return IsSingleType(NegativeType, PositiveType) ? PositiveType.AsNullable<CClass>() : nullptr;
+}
+
+bool SemanticTypeUtils::IsTypeLiteralType(const CTypeType& TypeType)
+{
+    // A type literal of a class whose constructor is not accessible has fewer
+    // constraints than the class satisfies (see `TypeLiteralConstraints`).  A
+    // range with more, e.g. `concrete_subtype(false)`, is not a type literal's.
+    const CNormalType& PositiveType = TypeType.PositiveType()->GetNormalType();
+    return IsSingleType(TypeType.NegativeType()->GetNormalType(), PositiveType)
+        && Enum_HasAllFlags(TypeLiteralConstraints(PositiveType), TypeType.Constraints());
 }
 
 CClass* SemanticTypeUtils::EnclosingClassOfDataDefinition(const CDataDefinition* Def)
@@ -6058,26 +6042,6 @@ void SemanticTypeUtils::FillTypeVariablePolaritiesImpl(
             Visited);
         FillTypeVariablePolaritiesImpl(
             TypeType.PositiveType(),
-            Polarity,
-            TypeVariablePolarities,
-            Visited);
-        break;
-    }
-    case ETypeKind::Castable:
-    {
-        const CCastableType& CastableType = NormalType.AsChecked<CCastableType>();
-        FillTypeVariablePolaritiesImpl(
-            &CastableType.SuperType(),
-            Polarity,
-            TypeVariablePolarities,
-            Visited);
-        break;
-    }
-    case ETypeKind::Concrete:
-    {
-        const CConcreteType& ConcreteType = NormalType.AsChecked<CConcreteType>();
-        FillTypeVariablePolaritiesImpl(
-            &ConcreteType.SuperType(),
             Polarity,
             TypeVariablePolarities,
             Visited);

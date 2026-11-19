@@ -28,7 +28,19 @@ bool FVerseTagTypeInfo::IsValid() const
 
 bool FVerseTagTypeInfo::IsInstantiable() const
 {
-	return IsValid() && !InternalTag->HasAnyClassFlags(CLASS_Abstract);
+	if (!IsValid())
+	{
+		return false;
+	}
+	if (InternalTag->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return false;
+	}
+	if (const UVerseClass* VerseClass = Cast<UVerseClass>(InternalTag.Get()))
+	{
+		return VerseClass->IsCastable();
+	}
+	return true;
 }
 
 bool FVerseTagTypeInfo::IsUniversallyAccessible() const

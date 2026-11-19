@@ -104,7 +104,7 @@ assert_semantic_error(2015, 2015):
                 C := class(ParametricI(int)):
                     Foo<override>(local:int):int = 5
     
-assert_semantic_error(3514, 3514, 3672):
+assert_semantic_error(3514, 3672, 3514):
     vpackage(P0, /A, ?VerseVersion:=1):
         snippet:
             M := module:

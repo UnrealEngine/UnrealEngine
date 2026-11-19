@@ -559,50 +559,22 @@ COptionType& CSemanticProgram::GetOrCreateOptionType(const CTypeBase* ValueType)
     return *OptionType;
 }
 
-CTypeType& CSemanticProgram::GetOrCreateTypeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType)
+CTypeType& CSemanticProgram::GetOrCreateTypeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType, ETypeConstraintFlags Constraints)
 {
     ULANG_ASSERTF(NegativeType, "Unexpected null value type for negative type");
     ULANG_ASSERTF(PositiveType, "Unexpected null value type for positive type");
 
-    const CTypeType::Key Key{NegativeType, PositiveType};
+    const CTypeType::Key Key{NegativeType, PositiveType, Constraints};
     if (TURef<CTypeType>* TypeType = _TypeTypes.Find(Key))
     {
         return **TypeType;
     }
-    return *_TypeTypes.Insert(Key, TURef<CTypeType>::New(*this, NegativeType, PositiveType))._Value;
+    return *_TypeTypes.Insert(Key, TURef<CTypeType>::New(*this, NegativeType, PositiveType, Constraints))._Value;
 }
 
 CTypeType& CSemanticProgram::GetOrCreateSubtypeType(const CTypeBase* NegativeType)
 {
     return GetOrCreateTypeType(&_falseType, NegativeType);
-}
-
-CCastableType& CSemanticProgram::GetOrCreateCastableType(const CTypeBase& SuperType)
-{
-    ULANG_ASSERT(!SuperType.AsFlowType());
-    ULANG_ASSERT(!SuperType.GetNormalType().IsA<CCastableType>());
-    CCastableType* CastableType = _CastableTypes.Find({&SuperType});
-    if (!CastableType)
-    {
-        TURef<CCastableType> NewCastableType = TURef<CCastableType>::New(*this, SuperType);
-        CastableType = NewCastableType;
-        _CastableTypes.Add(Move(NewCastableType));
-    }
-    return *CastableType;
-}
-
-CConcreteType& CSemanticProgram::GetOrCreateConcreteType(const CTypeBase& SuperType)
-{
-    ULANG_ASSERT(!SuperType.AsFlowType());
-    ULANG_ASSERT(!SuperType.GetNormalType().IsA<CConcreteType>());
-    CConcreteType* ConcreteType = _ConcreteTypes.Find({ &SuperType });
-    if (!ConcreteType)
-    {
-        TURef<CConcreteType> NewConcreteType = TURef<CConcreteType>::New(*this, SuperType);
-        ConcreteType = NewConcreteType;
-        _ConcreteTypes.Add(Move(NewConcreteType));
-    }
-    return *ConcreteType;
 }
 
 CTupleType& CSemanticProgram::GetOrCreateTupleType(CTupleType::ElementArray&& Elements)
@@ -738,7 +710,8 @@ CSemanticProgram::SExplicitTypeParam CSemanticProgram::CreateExplicitTypeParam(
 
     CTypeType& DataDefinitionType = GetOrCreateTypeType(
         NegativeTypeVariable.Get(),
-        NegativeTypeVariable.Get());
+        NegativeTypeVariable.Get(),
+        Type->Constraints());
     TSRef<CDataDefinition> DataDefinition = Function->CreateDataDefinition(
         DataName,
         &DataDefinitionType);
@@ -791,7 +764,7 @@ static void AddAvailableAttribute(CSemanticProgram& Program, CFunction* Function
     BodyExprs.Add(Move(ArgExpr));
     CExprMacroCall::CClause BodyClause(EMacroClauseTag::None, CExprMacroCall::CClause::EForm::Synthetic, Move(BodyExprs));
 
-    TSRef<CExprIdentifierClass> ClassExpr = TSRef<CExprIdentifierClass>::New(AvailableClass->GetTypeType());
+    TSRef<CExprIdentifierClass> ClassExpr = TSRef<CExprIdentifierClass>::New(*AvailableClass);
     TSRef<CExprArchetypeInstantiation> AttrExpr = TSRef<CExprArchetypeInstantiation>::New(Move(ClassExpr), Move(BodyClause), AvailableClass, false);
 
     Function->GetAttributes().AddAttribute(SAttribute{Move(AttrExpr), SAttribute::EType::Attribute});

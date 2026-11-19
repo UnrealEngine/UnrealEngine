@@ -281,7 +281,7 @@ const TArray<CExpressionBase*> CAttributable::FindAttributeSubclassExprs(const C
 
 void CAttributable::AddAttributeClass(const CClass* AttributeClass)
 {
-    SAttribute Attribute{TSRef<CExprIdentifierClass>::New(AttributeClass->GetTypeType()), SAttribute::EType::Specifier};
+    SAttribute Attribute{TSRef<CExprIdentifierClass>::New(*AttributeClass), SAttribute::EType::Specifier};
     _Attributes.Add(Move(Attribute));
 }
 

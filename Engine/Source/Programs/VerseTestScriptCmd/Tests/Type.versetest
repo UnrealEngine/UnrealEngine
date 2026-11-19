@@ -78,7 +78,7 @@ assert_semantic_error(3552, 3670){C := class {a:type{attribute}}}
 assert_semantic_error(3502)      {C := class {a:type{array}}}
 assert_semantic_error(3502)      {C := class {a:type{option}}}
 assert_semantic_error(3552)      {C := class {a:type{int}}}
-assert_semantic_error(3502)      {C := class {a:type{F()}}; F():void={}}
+assert_semantic_error(3582)      {C := class {a:type{F()}}; F():void={}}
 
 # Test declaring function effects in a type
 assert_valid:

@@ -132,7 +132,7 @@ namespace UE::VerseTagsEditorSubsystem::Private
 		if (!TagNode->GetCompleteTag().IsInstantiable())
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("'%s' is abstract; use its descendant tags instead."), *VersePath));
+				TEXT("'%s' is abstract or not castable; use its descendant castable tags instead."), *VersePath));
 			return nullptr;
 		}
 		return TagNode;
@@ -543,7 +543,7 @@ TArray<FString> UVerseTagsEditorSubsystem::RemoveActorTags(AActor* Actor, const 
 			if (!TagNode->GetCompleteTag().IsInstantiable())
 			{
 				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-					TEXT("'%s' is abstract and %s only has it through its descendant tags; remove those instead."),
+					TEXT("'%s' cannot be instantiated (it is abstract or parametric) and %s only has it through its descendant tags; remove those instead."),
 					*VersePath, *Actor->GetActorNameOrLabel()));
 				return {};
 			}

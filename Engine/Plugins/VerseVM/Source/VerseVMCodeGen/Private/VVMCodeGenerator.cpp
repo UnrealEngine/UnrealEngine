@@ -1696,7 +1696,21 @@ public:
 
 	CCodeResult CompileIdentifierClass(const uLang::CExprIdentifierClass& IrNode)
 	{
-		return SymbolToResult.Lookup(IrNode.GetClass(Config.InProgram)->Definition());
+		return CompileClassLiteral(*IrNode.GetClass(Config.InProgram));
+	}
+
+	/// Compile a type literal denoting `Class`, whether named directly, through a type alias, or
+	/// as a class definition.
+	CCodeResult CompileClassLiteral(const uLang::CClass& Class)
+	{
+		// A class named in a class member default initializer or module level data definition may be
+		// instantiated there, through a `concrete_subtype` (see `CompileArchetype`), in which case its
+		// default object must be initialized first.  Naming the class being initialized is fine.
+		if (CurrentGlobalInitializer && Class._Generalized != CurrentGlobalInitializer)
+		{
+			GlobalInitializers.FindOrAdd(CurrentGlobalInitializer).ClassLiteralDependencies.AddUnique(Class._Generalized);
+		}
+		return SymbolToResult.Lookup(Class.Definition());
 	}
 
 	CCodeResult CompileIdentifierUnion(const uLang::CExprUnionType& IrNode)
@@ -1859,25 +1873,23 @@ public:
 			case uLang::ETypeKind::Type:
 			{
 				const uLang::CTypeType& TypeType = NormalType.AsChecked<uLang::CTypeType>();
-				CCodeResult PositiveType = CompileType(Package, TypeType.PositiveType());
-				return CCodeResult(VTypeType::New(Config.Context, PositiveType.AsValue()));
+				CCodeResult UpperBoundResult = CompileType(Package, TypeType.PositiveType());
+				VValue UpperBound = UpperBoundResult.AsValue();
+				// The runtime represents the constraints on the range as
+				// wrappers around the upper bound.
+				if (TypeType.IsCastable())
+				{
+					UpperBound = VValue(VCastableType::New(Config.Context, UpperBound));
+				}
+				if (TypeType.IsConcrete())
+				{
+					UpperBound = VValue(VConcreteType::New(Config.Context, UpperBound));
+				}
+				return CCodeResult(VTypeType::New(Config.Context, UpperBound));
 			}
 
 			case uLang::ETypeKind::Class:
-				return SymbolToResult.Lookup(NormalType.AsChecked<uLang::CClass>().Definition());
-			case uLang::ETypeKind::Concrete:
-			{
-				const uLang::CConcreteType& ConcreteType = NormalType.AsChecked<uLang::CConcreteType>();
-				CCodeResult SuperType = CompileType(Package, &ConcreteType.SuperType());
-				return CCodeResult(VConcreteType::New(Config.Context, SuperType.AsValue()));
-			}
-			case uLang::ETypeKind::Castable:
-			{
-				const uLang::CCastableType& CastableType = NormalType.AsChecked<uLang::CCastableType>();
-				CCodeResult SuperType = CompileType(Package, &CastableType.SuperType());
-				return CCodeResult(VCastableType::New(Config.Context, SuperType.AsValue()));
-			}
-
+				return CompileClassLiteral(NormalType.AsChecked<uLang::CClass>());
 			case uLang::ETypeKind::Enumeration:
 				return SymbolToResult.Lookup(&NormalType.AsChecked<uLang::CEnumeration>());
 
@@ -4253,23 +4265,30 @@ public:
 	/// Compile the body of an archetype expression, operating on a pre-existing object.
 	VArchetype& CompileArchetype(const uLang::CExprArchetypeInstantiation& ArchetypeInstantiation, CCodeResult ArchetypeClass, FRegisterIndex ObjectRegister, FRegisterIndex CreateFieldToken)
 	{
-		const uLang::CClass* Class = nullptr;
-		const uLang::CDefinition* ClassDefinition = nullptr;
-		if (!ArchetypeInstantiation._bIsDynamicConcreteType)
-		{
-			const uLang::CTypeBase* ResultType = ArchetypeInstantiation.GetResultType(Config.InProgram);
-			Class = ResultType->GetNormalType().AsChecked<uLang::CClass>()._Generalized;
-			ClassDefinition = Class;
-		}
+		// For a dynamic instantiation (see `CExprArchetypeInstantiation::_bIsDynamicConcreteType`), the
+		// result type is the upper bound of the instantiated class (or a type parameter so bounded), whose
+		// constructor is looked up at runtime from the class value.
+		const uLang::CTypeBase* ResultType = ArchetypeInstantiation.GetResultType(Config.InProgram);
+		const uLang::CClass* Class = uLang::SemanticTypeUtils::StripTypeVariables(ResultType->GetNormalType()).AsChecked<uLang::CClass>()._Generalized;
+		const uLang::CDefinition* ClassDefinition = ArchetypeInstantiation._bIsDynamicConcreteType ? nullptr : Class;
 
 		// Record archetype instantiations in class member default initializers and module level data definitions.
+		// For a dynamic instantiation, the class value names its class elsewhere in the initializer (see
+		// `CompileIdentifierClass`), or is imported from another module, which record their own dependencies;
+		// the upper bound covers the classes it inherits from.  A module level alias names its class in its
+		// own initializer, which does not instantiate it, so the class is depended on here (UE-406069).
 		if (CurrentGlobalInitializer)
 		{
-			const uLang::CClass* DependencyClass = ArchetypeInstantiation._bIsDynamicConcreteType
-				? GetConcreteSubtypeAliasTargetClass(ArchetypeInstantiation)
-				: Class;
-			V_DIE_UNLESS_MSG(DependencyClass, "Cannot determine CDO construction dependency through concrete_subtype");
-			GlobalInitializers.FindOrAdd(CurrentGlobalInitializer).Dependencies.AddUnique(DependencyClass);
+			FGlobalInitializer& GlobalInitializer = GlobalInitializers.FindOrAdd(CurrentGlobalInitializer);
+			GlobalInitializer.Dependencies.AddUnique(Class);
+			if (ArchetypeInstantiation._bIsDynamicConcreteType)
+			{
+				GlobalInitializer.bInstantiatesDynamically = true;
+				if (const uLang::CClass* AliasTargetClass = GetConcreteSubtypeAliasTargetClass(ArchetypeInstantiation))
+				{
+					GlobalInitializer.Dependencies.AddUnique(AliasTargetClass);
+				}
+			}
 		}
 
 		uLang::CExprInvocation* const DelegatingConstructorRequiringBPVMEmulation =
@@ -5246,7 +5265,7 @@ public:
 				EnumAddFlags(Flags, VClass::EFlags::CustomAttribute);
 			}
 
-			if (Class.IsExplicitlyConcrete())
+			if (Class.IsConcrete())
 			{
 				EnumAddFlags(Flags, VClass::EFlags::Concrete);
 			}
@@ -5273,9 +5292,9 @@ public:
 			}
 		}
 
-		if (Class.IsExplicitlyCastable())
+		if (Class.IsCastable())
 		{
-			EnumAddFlags(Flags, VClass::EFlags::ExplicitlyCastable);
+			EnumAddFlags(Flags, VClass::EFlags::Castable);
 		}
 		if (uLangUtils::DoesClassOverrideSceneEventOnReceive(Class))
 		{
@@ -7275,7 +7294,12 @@ public:
 
 		GlobalInitializer.State = FGlobalInitializer::Active;
 		const FInitializerList Initializer{Scope, PrevInitializer};
-		for (const uLang::CScope* Dependency : GlobalInitializer.Dependencies)
+		TArray<const uLang::CScope*> Dependencies = GlobalInitializer.Dependencies;
+		if (GlobalInitializer.bInstantiatesDynamically)
+		{
+			Dependencies.Append(GlobalInitializer.ClassLiteralDependencies);
+		}
+		for (const uLang::CScope* Dependency : Dependencies)
 		{
 			// Dependencies refer to individual module parts; map them to their representative part.
 			if (Dependency->GetKind() == uLang::CScope::EKind::ModulePart)

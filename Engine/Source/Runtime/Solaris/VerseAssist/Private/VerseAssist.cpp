@@ -361,8 +361,6 @@ SCompletionItem PopulateSCompletionItemsFromAlias(const CTypeAlias& Alias, SComp
         case ETypeKind::Comparable:
         case ETypeKind::Object:
         case ETypeKind::Persistable:
-        case ETypeKind::Castable:
-        case ETypeKind::Concrete:
         case ETypeKind::Logic:
         case ETypeKind::Rational:
         case ETypeKind::Path:
@@ -1147,8 +1145,6 @@ int AccumulateDefaultSCompletionItemsForType(const CTypeBase& ParamType, TArray<
         case ETypeKind::Comparable:
         case ETypeKind::Object:
         case ETypeKind::Persistable:
-        case ETypeKind::Castable:
-        case ETypeKind::Concrete:
         case ETypeKind::Path:
         case ETypeKind::Range:
         case ETypeKind::Char32:

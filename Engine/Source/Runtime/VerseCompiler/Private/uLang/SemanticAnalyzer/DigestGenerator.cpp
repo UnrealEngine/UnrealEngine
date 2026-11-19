@@ -1393,13 +1393,12 @@ private:
             const CNormalType& PositiveType = TypeType.PositiveType()->GetNormalType();
             if (NegativeType.IsA<CFalseType>())
             {
-                if (PositiveType.IsA<CAnyType>())
+                if (PositiveType.IsA<CAnyType>() && TypeType.Constraints() == ETypeConstraintFlags::None)
                 {
                     return GenerateUseOfIntrinsic("type");
                 }
-                ETypeConstraintFlags SubtypeConstraintFlags = ETypeConstraintFlags::None;
-                const CTypeBase& SuperType = SemanticTypeUtils::StripCastableAndConcrete(PositiveType, SubtypeConstraintFlags);
-                return GenerateForSubtypeType(&SuperType, SubtypeConstraintFlags);
+                // The bound as written, which may be an alias.
+                return GenerateForSubtypeType(TypeType.PositiveType(), TypeType.Constraints());
             }
             if (PositiveType.IsA<CAnyType>())
             {
@@ -1475,8 +1474,6 @@ private:
         case ETypeKind::Named:
         case ETypeKind::Object:
         case ETypeKind::Persistable:
-        case ETypeKind::Castable:
-        case ETypeKind::Concrete:
         default:
             ULANG_ERRORF("Digest generation for %s '%s' is unimplemented.", TypeKindAsCString(Type.GetKind()), Type.AsCode().AsCString());
         };

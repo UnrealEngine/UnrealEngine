@@ -73,8 +73,6 @@ public:
     UE_API virtual SmallDefinitionArray FindTypeMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, CVisitSet& VisitSet) const override;
     virtual EComparability GetComparability() const override { return EComparability::ComparableAndHashable; }
     UE_API virtual bool IsPersistable() const override;
-    virtual bool IsExplicitlyCastable() const override { return false; }
-    virtual bool IsExplicitlyConcrete() const override { return false; }
     virtual bool CanBeCustomAccessorDataType() const override { return true; };
     virtual bool CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const override { return true; }
 

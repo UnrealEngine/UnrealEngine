@@ -234,22 +234,12 @@ const CExpressionBase* CExprDefinition::FindFirstAsyncSubExpr(const CSemanticPro
 //=======================================================================================
 
 //---------------------------------------------------------------------------------------
-CExprIdentifierClass::CExprIdentifierClass(const CTypeType* Type, TSPtr<CExpressionBase>&& Context, TSPtr<CExpressionBase>&& Qualifier)
+CExprIdentifierClass::CExprIdentifierClass(const CClass& Class, TSPtr<CExpressionBase>&& Context, TSPtr<CExpressionBase>&& Qualifier, const CScope* ReferencingScope)
     : CExprIdentifierBase(Move(Context), Move(Qualifier))
+    , _Class(Class)
+    , _ReferencingScope(ReferencingScope)
 {
-    SetResultType(Type);
-}
-
-//---------------------------------------------------------------------------------------
-const CTypeType* CExprIdentifierClass::GetTypeType(const CSemanticProgram& Program) const
-{
-    return &GetResultType(Program)->GetNormalType().AsChecked<CTypeType>();
-}
-
-const CClass* CExprIdentifierClass::GetClass(const CSemanticProgram& Program) const
-{
-    const CTypeType* TypeType = GetTypeType(Program);
-    return &TypeType->PositiveType()->GetNormalType().AsChecked<CClass>();
+    SetResultType(Class.GetTypeType(ReferencingScope));
 }
 
 CUTF8String CExprIdentifierClass::GetErrorDesc() const
@@ -375,7 +365,14 @@ CExprIdentifierTypeVariable::CExprIdentifierTypeVariable(const CTypeVariable& Ty
     : CExprIdentifierBase(Move(Context), Move(Qualifier))
     , _TypeVariable(TypeVariable)
 {
-    SetResultType(&TypeVariable.GetProgram().GetOrCreateTypeType(&TypeVariable, &TypeVariable));
+}
+
+const CTypeBase* CExprIdentifierTypeVariable::GetResultType(const CSemanticProgram& Program) const
+{
+    // The type of a type literal denoting the variable.  The constraints are
+    // derived on demand, as the bound of an inferred type variable may not yet
+    // be known (see `SemanticTypeUtils::TypeLiteralConstraints`).
+    return &_TypeVariable.GetProgram().GetOrCreateTypeType(&_TypeVariable, &_TypeVariable, SemanticTypeUtils::TypeLiteralConstraints(_TypeVariable));
 }
 
 void CExprIdentifierTypeVariable::VisitImmediates(SAstVisitor& Visitor) const
@@ -937,13 +934,14 @@ CExprArchetypeInstantiation::CExprArchetypeInstantiation(TSRef<CExpressionBase>&
 , _BodyAst(Move(BodyAst))
 , _bIsDynamicConcreteType(bIsDynamicConcreteType)
 {
-    ULANG_ASSERTF(ResultType->GetNormalType().IsA<CClass>(), "Expected result type to be a class or interface");
+    ULANG_ASSERTF(SemanticTypeUtils::StripTypeVariables(ResultType->GetNormalType()).IsA<CClass>(), "Expected result type to be a class or interface");
 }
 
 const CClass* CExprArchetypeInstantiation::GetClassOrInterface(const CSemanticProgram& Program) const
 {
+    // The result type may be a type parameter, bounded above by the class.
     const CTypeBase* ResultType = GetResultType(Program);
-    return ResultType->GetNormalType().AsNullable<CClass>();
+    return SemanticTypeUtils::StripTypeVariables(ResultType->GetNormalType()).AsNullable<CClass>();
 }
 
 
@@ -1222,7 +1220,17 @@ CExprClassDefinition::CExprClassDefinition(CClass& Class, TArray<TSRef<CExpressi
         ULANG_ASSERTF(_Class.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
         _Class.SetAstNode(this);
     }
-    SetResultType(&Class.GetProgram().GetOrCreateTypeType(Class._Negative, &Class));
+    SetResultType(Class.GetTypeType());
+}
+
+//---------------------------------------------------------------------------------------
+const CTypeBase* CExprClassDefinition::GetResultType(const CSemanticProgram& Program) const
+{
+    // The type of a type literal of the class, written nowhere in particular,
+    // so not concrete (see `CClass::GetTypeType`).  Re-derived, as whether
+    // the class is castable is not known until its attributes have been
+    // analyzed.
+    return _Class.GetTypeType();
 }
 
 //---------------------------------------------------------------------------------------

@@ -66,12 +66,29 @@ public:
 
     bool IsInitialized() const
     {
-        return _TypeType != nullptr;
+        return _PositiveAliasType != nullptr;
     }
 
+    /// The type of this alias as a value, i.e. the range of types it may
+    /// denote, carrying the constraints of the aliased range (see
+    /// `ETypeConstraintFlags`).  Like any other type literal, an alias of a
+    /// single type also carries the constraints that type satisfies.  These
+    /// are derived on demand, as whether a class is concrete is not known
+    /// until its members have been analyzed.  Whether the class's constructor
+    /// is accessible is decided where the alias is defined, not where it is
+    /// used (see `SemanticTypeUtils::TypeLiteralConstraints`).
     const CTypeType* GetTypeType() const
     {
-        return _TypeType;
+        if (!_PositiveAliasType)
+        {
+            return nullptr;
+        }
+        const CTypeBase* NegativeType = _NegativeAliasType ? _NegativeAliasType.Get() : _PositiveAliasType.Get();
+        const CTypeBase* PositiveType = _PositiveAliasType.Get();
+        return &_EnclosingScope.GetProgram().GetOrCreateTypeType(
+            NegativeType,
+            PositiveType,
+            _Constraints | TypeLiteralConstraints(*NegativeType, *PositiveType));
     }
 
     const CTypeBase* GetType() const
@@ -89,17 +106,15 @@ public:
         return _PositiveAliasType->GetAliasedType();
     }
 
-    void InitType(const CTypeBase* NegativeAliasedType, const CTypeBase* PositiveAliasedType)
+    void InitType(const CTypeBase* NegativeAliasedType, const CTypeBase* PositiveAliasedType, ETypeConstraintFlags Constraints = ETypeConstraintFlags::None)
     {
-        ULANG_ASSERT(!_TypeType);
+        ULANG_ASSERT(!_PositiveAliasType);
         _PositiveAliasType = TURef<CAliasType>::New(*this, PositiveAliasedType);
-        const CAliasType* NegativeAliasType = _PositiveAliasType.Get();
         if (PositiveAliasedType != NegativeAliasedType)
         {
             _NegativeAliasType = TURef<CAliasType>::New(*this, NegativeAliasedType);
-            NegativeAliasType = _NegativeAliasType.Get();
         }
-        _TypeType = &_EnclosingScope.GetProgram().GetOrCreateTypeType(NegativeAliasType, _PositiveAliasType.Get());
+        _Constraints = Constraints;
     }
 
     // CDefinition interface.
@@ -135,10 +150,17 @@ public:
     }
 
 private:
-
-    const CTypeType* _TypeType{ nullptr };
+    /// The constraints the type bounded by `NegativeType` and `PositiveType`
+    /// satisfies, if it is a single type, so a type literal.  Otherwise none.
+    ETypeConstraintFlags TypeLiteralConstraints(const CTypeBase& NegativeType, const CTypeBase& PositiveType) const
+    {
+        return SemanticTypeUtils::IsSingleType(NegativeType.GetNormalType(), PositiveType.GetNormalType())
+            ? SemanticTypeUtils::TypeLiteralConstraints(PositiveType, _EnclosingScope)
+            : ETypeConstraintFlags::None;
+    }
 
     TUPtr<CAliasType> _NegativeAliasType;
     TUPtr<CAliasType> _PositiveAliasType;
+    ETypeConstraintFlags _Constraints = ETypeConstraintFlags::None;
 };
 }

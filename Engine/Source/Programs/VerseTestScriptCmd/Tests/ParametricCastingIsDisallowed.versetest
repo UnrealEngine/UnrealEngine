@@ -6,7 +6,7 @@ using { /Verse.org/Tests/VerseTestScriptCmd }
 # Right now these are semantic errors, but when we implement this in the future,
 # these should pass as "assert:", since the casts shouldn't succeed at runtime.
 
-assert_semantic_error(3502):
+assert_semantic_error(3678):
     Class(t:type) := class:
         Property:t
 
@@ -19,7 +19,7 @@ assert_semantic_error(3502):
 
     
 
-assert_semantic_error(3502):
+assert_semantic_error(3678):
     Class(t:type) := class:
         Property:t
 
@@ -30,7 +30,7 @@ assert_semantic_error(3502):
         }
     }
 
-assert_semantic_error(3502):
+assert_semantic_error(3678):
     Class(t:type) := class:
         Property:t
 
@@ -43,7 +43,7 @@ assert_semantic_error(3502):
     }
 
 # This is a shortcoming right now that we should be able to improve upon
-assert_semantic_error(3502):
+assert_semantic_error(3678):
     Base := class:
         Property:int
     FakeParametric(t:type) := class(Base):
@@ -106,7 +106,7 @@ assert:
 
 
 
-assert_semantic_error(3502):
+assert_semantic_error(3678):
     ParametricInterface(t:type) := interface {
         Foo():t
     }

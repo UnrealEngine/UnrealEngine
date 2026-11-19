@@ -144,7 +144,7 @@ public:
 
     using CTypeBase::GetProgram;
 
-    UE_API const CTypeType* GetTypeType() const;
+    UE_API const CTypeType* GetTypeType(const CScope* ReferencingScope = nullptr) const;
 
     void SetSuperclass(CClass* Superclass)
     {
@@ -165,6 +165,7 @@ public:
     // Mark this class's direct super edges (_Superclass/_SuperInterfaces) as final. A subtype query
     // (which builds and caches the inheritance closure) must not run before this.
     UE_API void SetInheritanceInitialized();
+    bool IsInheritanceInitialized() const { return _bInheritanceInitialized; }
 
     // The interfaces this type satisfies -- the interface entries of the inheritance closure, i.e. this
     // type itself if it is an interface, plus every transitively inherited interface.
@@ -218,26 +219,25 @@ public:
 
     UE_API bool HasOrInheritsVar() const;
 
-    /// Does this class hold a concrete attribute?
+    /// Does this class hold a concrete attribute?  Note that this plays no role
+    /// in the type system (see `ETypeConstraintFlags::Concrete`).
     UE_API bool HasConcreteAttribute() const;
 
-    /// Return first class in the inheritance chain that contains the concrete attribute or null
-    UE_API const CClass* FindConcreteBase() const;
+    /// May this class be constructed as `t{}`?  It may if it is not an
+    /// interface, not abstract, and every data member (including inherited
+    /// ones and those of implemented interfaces) has an initializer.  Only
+    /// meaningful once the class's members and attributes have been analyzed.
+    UE_API bool IsConcrete() const;
 
-    /// Return topmost class in the inheritance chain that contains the concrete attribute or null
-    UE_API const CClass* FindInitialConcreteBase() const;
+    /// May this class be the target of a dynamic cast?  It may if it is a
+    /// class or interface (not a struct or an attribute) that is not
+    /// parametric, as type arguments are not available at runtime.  Only
+    /// meaningful once the class's superclasses are known.
+    UE_API bool IsCastable() const;
 
-    /// Is this class concrete either by having a concrete attribute or inheriting one
-    bool IsExplicitlyConcrete() const override { return FindConcreteBase() != nullptr; }
-
-    /// Does this class hold a castable attribute?
+    /// Does this class hold a castable attribute?  Note that this plays no role
+    /// in the type system (see `ETypeConstraintFlags::Castable`).
     UE_API bool HasCastableAttribute() const;
-
-    /// Return first class in the inheritance chain that contains the castable attribute. Otherwise null
-    UE_API const CNominalType* FindExplicitlyCastableBase() const;
-
-    /// Is this class castable either by having a castable attribute or inheriting one
-    bool IsExplicitlyCastable() const override { return FindExplicitlyCastableBase() != nullptr; }
 
     /// Does this class hold a <final_super_base> attribute?
     UE_API bool HasFinalSuperBaseAttribute() const;
@@ -293,6 +293,9 @@ public:
     const CClass* GetSuperClass() const { return _Superclass; }
 
     UE_API bool IsPersonaConstructible() const;
+
+    /// May this class be instantiated from `Scope`?
+    UE_API bool IsConstructorAccessibleFrom(const CScope& Scope) const;
 
     SAccessLevel DerivedConstructorAccessLevel() const
     {

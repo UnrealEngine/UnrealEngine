@@ -1155,6 +1155,36 @@ assert_digest_generated
             Corge<public>(X:(/Foo:)Bar.baz):void = external {}
 }
 
+# `subtype(false)` is written as declared.  `false` is the class with no instances, so the type
+# literal `false` satisfies every constraint, but the range `subtype(false)` is not given them.
+assert_digest_generated
+{
+    vpackage(P0, /A):
+        snippet:
+            F<public>(X:subtype(false)):void = {}
+
+    expected_digest(Package := P0, ?Variant := PublicOnly):
+        # Verse path: /A
+        F<public>(X:subtype(false)):void = external {}
+}
+
+# The bound of a constrained subtype is written as declared, here through a
+# type alias.
+assert_digest_generated
+{
+    vpackage(P0, /A):
+        snippet:
+            base<public> := class:
+            my_base<public> := base
+            F<public>(T:concrete_subtype(my_base)):void = {}
+
+    expected_digest(Package := P0, ?Variant := PublicOnly):
+        # Verse path: /A
+        base<public> := class:
+        my_base<public> := base
+        F<public>(T:concrete_subtype(my_base)):void = external {}
+}
+
 # A `using` of a deprecated module is emitted with @deprecated, so compiling the digest does not warn.
 assert_digest_generated
 {

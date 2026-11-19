@@ -363,7 +363,7 @@ assert_semantic_error(3503):
         Method(:t):void = {}
     F(:class1(t) where t:type):void = {}
 
-assert_semantic_error(3502, 3503):
+assert_semantic_error(3503):
     F(:class1(t) where t:type):void = {}
     class1(t:type) := class:
         Method(:t):void = {}

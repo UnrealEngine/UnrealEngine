@@ -106,10 +106,21 @@ assert_semantic_error(3600){ A := class {}; B := class { x:?A, y:?A }; BObject :
 assert_valid               { A := class { x:int, y:int }; B := class(A) {}; BObject := module { make():B = B{x:=1, y:=2} } }
 assert_semantic_error(3600){ A := class { x:int, y:int }; B := class(A) {}; BObject := module { make():B = B{x:=3} } }
 
-# Ensure a particular class (rather than a bound)
-assert_semantic_error(3502):
+# A bound (rather than a particular class) may be instantiated if it is known to be concrete, as the
+# join of two concrete type literals is.
+assert_valid:
     class1 := class {}
     class2 := class(class1) {}
+    Main():void =
+        t := if (false?) {class1} else {class2}
+        t{}
+
+# But not if it is not known to be concrete.
+assert_semantic_error(3502):
+    class1 := class:
+        X:int
+    class2 := class(class1):
+        X<override>:int = 1
     Main():void =
         t := if (false?) {class1} else {class2}
         t{}

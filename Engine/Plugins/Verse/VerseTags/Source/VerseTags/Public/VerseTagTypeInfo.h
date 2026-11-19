@@ -33,7 +33,8 @@ public:
 	// Returns true if internals are set up correctly to reference a valid tag, false otherwise
 	UE_API bool IsValid() const;
 
-	// Returns true if internals are set up correctly to reference a valid instantiable tag, false otherwise
+	// Returns true if internals are set up correctly to reference a valid tag that can be instantiated and
+	// used where Verse requires a castable tag type, false otherwise (invalid, abstract or parametric)
 	UE_API bool IsInstantiable() const;
 	
 	// Returns true if the tag is universally accessible according to Verse, false otherwise

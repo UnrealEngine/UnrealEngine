@@ -1,9 +1,9 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
-# ensure subtype and castable_subtype behave the same way
+# A dynamic cast through a type parameter requires `castable_subtype`.
 assert_valid<depends_on_library>:
     unique_entity := class<unique><castable>(){}
-    Func(query_type:subtype(unique_entity))<decides>:void=
+    Func(query_type:castable_subtype(unique_entity))<decides>:void=
         NewEntity:unique_entity = unique_entity{}
         NewEntity2:unique_entity = unique_entity{}
         query_type[NewEntity] = NewEntity2
@@ -34,7 +34,7 @@ c := class:
         NewEntity2:unique_entity = unique_entity{}
         query_type[NewEntity] = NewEntity2
         
-    Func2(query_type:subtype(unique_entity))<decides><transacts>:void=
+    Func2(query_type:castable_subtype(unique_entity))<decides><transacts>:void=
         NewEntity:unique_entity = unique_entity{}
         query_type[NewEntity] = NewEntity
 

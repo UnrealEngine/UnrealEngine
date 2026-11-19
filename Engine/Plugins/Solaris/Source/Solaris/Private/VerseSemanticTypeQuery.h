@@ -114,7 +114,7 @@ struct FVerseSemanticTypeQuery
 	{
 		if constexpr (bIsClass)
 		{
-			return SemanticType->IsExplicitlyConcrete();
+			return SemanticType->IsConcrete();
 		}
 		else if constexpr (bIsModule)
 		{
@@ -126,11 +126,11 @@ struct FVerseSemanticTypeQuery
 		}
 	}
 
-	static bool IsExplicitlyCastable(const ULangSemanticType* SemanticType)
+	static bool IsCastable(const ULangSemanticType* SemanticType)
 	{
 		if constexpr (bIsClass)
 		{
-			return SemanticType->IsExplicitlyCastable();
+			return SemanticType->IsCastable();
 		}
 		else
 		{

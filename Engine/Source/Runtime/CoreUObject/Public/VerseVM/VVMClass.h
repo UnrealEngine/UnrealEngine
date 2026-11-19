@@ -194,7 +194,7 @@ struct AUTORTFM_DISABLE VClass : VNamedType
 		NativeStructWithObjectReferences = 1 << 1,
 		Concrete = 1 << 2,
 		FinalSuper = 1 << 3,
-		ExplicitlyCastable = 1 << 4,
+		Castable = 1 << 4,
 		Parametric = 1 << 5,
 		UniversallyAccessible = 1 << 6,
 		EpicInternal = 1 << 7,

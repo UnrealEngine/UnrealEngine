@@ -133,7 +133,7 @@ bool FVerseClassProperty::StaticIsClassCastable(const UClass* Class)
 {
 	if (const UVerseClass* VerseClass = GetVerseClass(Class))
 	{
-		return VerseClass->IsExplicitlyCastable();
+		return VerseClass->IsCastable();
 	}
 	return false;
 }

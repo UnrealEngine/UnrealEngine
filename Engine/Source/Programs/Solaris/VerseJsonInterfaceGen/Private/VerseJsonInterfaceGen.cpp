@@ -1071,16 +1071,6 @@ private:
 		case uLang::ETypeKind::Persistable:
 			Writer.Uint(GetID(NormalType.AsChecked<uLang::CPersistableType>(), false));
 			break;
-		case uLang::ETypeKind::Castable:
-			Writer.Int(-1);
-			Writer.Key("extradata");
-			WriteCastableType(NormalType.AsChecked<uLang::CCastableType>());
-			break;
-		case uLang::ETypeKind::Concrete:
-			Writer.Int(-1);
-			Writer.Key("extradata");
-			WriteConcreteType(NormalType.AsChecked<uLang::CConcreteType>());
-			break;
 		case uLang::ETypeKind::Logic:
 			Writer.Uint(GetID(NormalType.AsChecked<uLang::CLogicType>(), false));
 			break;
@@ -1215,12 +1205,6 @@ private:
 			break;
 		case uLang::ETypeKind::Logic:
 			WriteGlobalType(NormalType.AsChecked<uLang::CLogicType>());
-			break;
-		case uLang::ETypeKind::Castable:
-			WriteCastableType(NormalType.AsChecked<uLang::CCastableType>());
-			break;
-		case uLang::ETypeKind::Concrete:
-			WriteConcreteType(NormalType.AsChecked<uLang::CConcreteType>());
 			break;
 		case uLang::ETypeKind::Int:
 			WriteIntType(NormalType.AsChecked<uLang::CIntType>());
@@ -1432,6 +1416,21 @@ private:
 		WriteTypeReference(*TypeType.NegativeType());
 		Writer.Key("supertype");
 		WriteTypeReference(*TypeType.PositiveType());
+		// The constraints of a type literal's type are implied by the type, so
+		// are omitted, as when printing the type.
+		if (!uLang::SemanticTypeUtils::IsTypeLiteralType(TypeType))
+		{
+			if (TypeType.IsCastable())
+			{
+				Writer.Key("castable");
+				Writer.Bool(true);
+			}
+			if (TypeType.IsConcrete())
+			{
+				Writer.Key("concrete");
+				Writer.Bool(true);
+			}
+		}
 		Writer.EndObject();
 		Writer.EndObject();
 	}
@@ -1491,36 +1490,6 @@ private:
 		Writer.Bool(NamedType.HasValue());
 		Writer.Key("value");
 		WriteTypeReference(*NamedType.GetValueType());
-		Writer.EndObject();
-		Writer.EndObject();
-	}
-
-	void WriteCastableType(const uLang::CCastableType& CastableType)
-	{
-		Writer.StartObject();
-		Writer.Key("kind");
-		Writer.String("type");
-		Writer.Key("tag");
-		Writer.String("castable");
-		Writer.Key("castable");
-		Writer.StartObject();
-		Writer.Key("supertype");
-		WriteTypeReference(CastableType.SuperType());
-		Writer.EndObject();
-		Writer.EndObject();
-	}
-
-	void WriteConcreteType(const uLang::CConcreteType& ConcreteType)
-	{
-		Writer.StartObject();
-		Writer.Key("kind");
-		Writer.String("type");
-		Writer.Key("tag");
-		Writer.String("concrete");
-		Writer.Key("concrete");
-		Writer.StartObject();
-		Writer.Key("supertype");
-		WriteTypeReference(ConcreteType.SuperType());
 		Writer.EndObject();
 		Writer.EndObject();
 	}

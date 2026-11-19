@@ -1146,10 +1146,6 @@ FCodeGenerator::EDestinationRequirement FCodeGenerator::DestinationRequirementFo
 	case ETypeKind::Persistable:
 	case ETypeKind::Variable:
 		return EDestinationRequirement::InitializedLocal;
-	case ETypeKind::Castable:
-		return DestinationRequirementForType(&NormalType.AsChecked<CCastableType>().SuperType());
-	case ETypeKind::Concrete:
-		return DestinationRequirementForType(&NormalType.AsChecked<CConcreteType>().SuperType());
 	case ETypeKind::Option:
 		return DestinationRequirementForType(NormalType.AsChecked<COptionType>().GetValueType());
 	case ETypeKind::Named:
@@ -3056,10 +3052,6 @@ AUTORTFM_DISABLE EExprToken GetLetExprToken(const uLang::CTypeBase& Type)
 	const uLang::CNormalType& NormalType = Type.GetNormalType();
 	switch (NormalType.GetKind())
 	{
-	case uLang::ETypeKind::Castable:
-		return GetLetExprToken(NormalType.AsChecked<uLang::CCastableType>().SuperType());
-	case uLang::ETypeKind::Concrete:
-		return GetLetExprToken(NormalType.AsChecked<uLang::CConcreteType>().SuperType());
 	case uLang::ETypeKind::Object:
 		return EX_LetObj;
 	case uLang::ETypeKind::Class:
@@ -6398,6 +6390,16 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitClassArchetypeInstantiationSure(
 	FProperty* LocalTargetType = nullptr;
 	if (Expr->_bIsDynamicConcreteType)
 	{
+		if (LinkTimeEvaluationBindingData)
+		{
+			bLinkTimeDynamicInstantiation = true;
+			for (const FSolarisScopeBindingData* ClassLiteralBindingData : LinkTimeClassLiteralBindings)
+			{
+				EnsureAssembleBeforeLinkTimeEvaluation(ClassLiteralBindingData);
+			}
+			LinkTimeClassLiteralBindings.Empty();
+		}
+
 		// Create a local that holds the resolved Class type we want to create
 		LocalTargetType = CreateLocalTemp(VarNameTEMP, Expr->GetResultType(*Program), Expr);
 		EmitLetLocal(LocalTargetType);
@@ -6621,19 +6623,14 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitStructArchetypeInstantiation(
 
 FCodeGenerator::EEmitResult FCodeGenerator::EmitArchetypeInstantiation(const uLang::CExprArchetypeInstantiation* Expr, FProperty* ResultDestination)
 {
-	const uLang::CTypeBase* ResultType = Expr->GetResultType(*Program);
-	if (const uLang::CConcreteType* ConcreteType = ResultType->GetNormalType().AsNullable<uLang::CConcreteType>())
-	{
-		// Unwrap the concrete type
-		ResultType = ConcreteType->GetInnerType();
-	}
-
+	// The result type of a dynamic instantiation may be a type parameter, bounded above by the class.
+	const uLang::CNormalType& ResultType = uLang::SemanticTypeUtils::StripTypeVariables(Expr->GetResultType(*Program)->GetNormalType());
 	bool bIsStruct = false;
 	const uLang::CTypeBase* GeneralizedResultType = nullptr;
 	const uLang::CScope* GeneralizedResultTypeScope = nullptr;
-	if (ResultType->GetNormalType().IsA<uLang::CClass>())
+	if (ResultType.IsA<uLang::CClass>())
 	{
-		const uLang::CClass* GeneralizedResultClass = &GetGeneralizedClass(ResultType);
+		const uLang::CClass* GeneralizedResultClass = &GetGeneralizedClass(&ResultType);
 		bIsStruct = GeneralizedResultClass->IsStruct();
 		GeneralizedResultType = GeneralizedResultClass;
 		GeneralizedResultTypeScope = GeneralizedResultClass;
@@ -7933,6 +7930,20 @@ void FCodeGenerator::EmitClassLiteral(const uLang::CClass& Class, const uLang::C
 {
 	ScriptWriter << EX_ObjectConst;
 	EmitClassValue(Class, Locus);
+	if (LinkTimeEvaluationBindingData)
+	{
+		if (const FSolarisScopeBindingData* BindingData = ClassDatabase.FindBindingDataForScope(Class._Generalized))
+		{
+			if (bLinkTimeDynamicInstantiation)
+			{
+				EnsureAssembleBeforeLinkTimeEvaluation(BindingData);
+			}
+			else
+			{
+				LinkTimeClassLiteralBindings.AddUnique(BindingData);
+			}
+		}
+	}
 }
 
 void FCodeGenerator::EmitNonClassLiteral()
@@ -9225,10 +9236,6 @@ void FCodeGenerator::EmitRuntimeType(const uLang::CTypeBase* Type, const uLang::
 	case uLang::ETypeKind::Persistable:
 		EmitMakeRuntimeTypePrefix(GET_FUNCTION_NAME_CHECKED(UVerseDynamicallyTypedValueLibrary, MakeRuntimeTypeDynamic));
 		break;
-	case uLang::ETypeKind::Castable:
-		return EmitRuntimeType(&NormalType.AsChecked<uLang::CCastableType>().SuperType(), Locus);
-	case uLang::ETypeKind::Concrete:
-		return EmitRuntimeType(&NormalType.AsChecked<uLang::CConcreteType>().SuperType(), Locus);
 	case uLang::ETypeKind::Variable:
 	{
 		const uLang::CTypeVariable& TypeVariable = NormalType.AsChecked<uLang::CTypeVariable>();

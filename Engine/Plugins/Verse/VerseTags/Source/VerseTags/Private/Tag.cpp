@@ -32,7 +32,7 @@ namespace verse
 			return FStringToVerseString(Name);
 		}
 		
-		TOptional<TNonNullPtr<tag>> MakeTagFromSubClass(verse::subtype<tag> SubClass)
+		TOptional<TNonNullPtr<tag>> MakeTagFromSubClass(verse::castable_subtype<tag> SubClass)
 		{
 			VERSE_TAG_RETURN_IF_NULL_TYPE(SubClass, nullptr, NullOpt);
 

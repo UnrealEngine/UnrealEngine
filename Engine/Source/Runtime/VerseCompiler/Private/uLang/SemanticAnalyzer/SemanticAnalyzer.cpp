@@ -10,6 +10,8 @@
 #include "uLang/Common/Algo/AllOf.h"
 #include "uLang/Common/Algo/AnyOf.h"
 #include "uLang/Common/Algo/Cases.h"
+#include "uLang/Common/Algo/Contains.h"
+#include "uLang/Common/Algo/Copy.h"
 #include "uLang/Common/Algo/Find.h"
 #include "uLang/Common/Algo/FindIf.h"
 #include "uLang/Common/Common.h"
@@ -183,36 +185,6 @@ uLang::CScope* LowestCommonAncestorByName(uLang::CScope& Left, uLang::CScope& Ri
         PrevScope = LeftScope;
     }
     return PrevScope;
-}
-
-// @HACK: https://jira.it.epicgames.com/browse/SOL-8201 we have no way of adding effects like e.g. <castable>
-// behind an upload FN version check, so this table has to do for now in order to make existing classes
-// <castable> without breaking projects uploaded before they became castable.
-struct SLateCastableClass
-{
-    const char* ScopePath;
-    bool (*IsCastabilityEnforced)(uint32_t);
-};
-
-constexpr SLateCastableClass GLateCastableClasses[] =
-{
-    { "Verse.org/Simulation/Tags/tag",           &VerseFN::UploadedAtFNVersion::EnforceCastableTag },
-    { "UnrealEngine.com/Conversations/ai_error", &VerseFN::UploadedAtFNVersion::EnforceCastableAIError },
-};
-
-// Returns true if `Class` was only made <castable> after `UploadedAtFNVersion`, meaning code from that
-// upload must keep seeing it as uncastable.
-bool BecameCastableAfterUpload(const uLang::CClass& Class, const uint32_t UploadedAtFNVersion)
-{
-    const uLang::CUTF8String ScopePath = Class.GetScopePath('/', uLang::CScope::EPathMode::Default);
-    for (const SLateCastableClass& LateCastable : GLateCastableClasses)
-    {
-        if (!LateCastable.IsCastabilityEnforced(UploadedAtFNVersion) && ScopePath == LateCastable.ScopePath)
-        {
-            return true;
-        }
-    }
-    return false;
 }
 
 // @HACK: UE-400422, FORT-1166311 Modules that a project uploaded below their @available gate could resolve by path,
@@ -2016,7 +1988,7 @@ public:
     bool RequireConstructorAccessible(const Vst::Node* ReferencingVstNode, const CScope& ReferencingScope, const DefinitionType& ClassOrInterface, const char* Kind)
     {
         ULANG_ASSERTF(_CurrentTaskPhase >= Deferred_ValidateAttributes, "Should not reach here until attributes have been analyzed.");
-        if (!ReferencingScope.CanAccess(ClassOrInterface, ClassOrInterface.DerivedConstructorAccessLevel()))
+        if (!ClassOrInterface.IsConstructorAccessibleFrom(ReferencingScope))
         {
             AppendGlitch(
                 ReferencingVstNode,
@@ -2764,7 +2736,7 @@ public:
                         GetQualifiedNameString(CompatConstraintClass).AsCString(),
                         MissingEntitlement.AsCString()));
             }
-            else if (CompatConstraintClass.IsExplicitlyConcrete() && !Class.IsExplicitlyConcrete())
+            else if (CompatConstraintClass.IsConcrete() && !Class.IsConcrete())
             {
                 _Diagnostics->AppendMissingEntitlement(Class.GetScopePath('/', CScope::EPathMode::PackageRelative));
                 AppendGlitch(
@@ -2858,25 +2830,6 @@ public:
                         "This definition is a non-unique class, but the published definition is a unique class. Non-unique classes are not backward compatible with unique classes.");
                 }
 
-                // Final classes can be changed from non-concrete to concrete, but no other concreteness changes are allowed.
-                const bool bClassIsConcrete = Class.IsExplicitlyConcrete();
-                const bool bConstraintClassIsConcrete = CompatConstraintClass.IsExplicitlyConcrete();
-                if (!bClassIsConcrete && bConstraintClassIsConcrete)
-                {
-                    AppendGlitch(
-                        *Class.GetAstNode(),
-                        EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
-                        "This definition is a non-concrete class, but the published definition is a concrete class. Non-concrete classes are not backward compatible with concrete classes.");
-                }
-                else if (bClassIsConcrete && !bConstraintClassIsConcrete
-                    && !CompatConstraintClass._EffectAttributable.HasAttributeClass(_Program->_finalClass, *_Program))
-                {
-                    AppendGlitch(
-                        *Class.GetAstNode(),
-                        EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
-                        "This definition is a concrete class, and the published definition is a non-concrete non-final class. Concrete classes are not backward compatible with non-concrete classes unless they are final.");
-                }
-
                 // <final_super> attribute
                 if (CompatConstraintClass.HasFinalSuperAttribute())
                 {
@@ -2955,32 +2908,6 @@ public:
                         AccessibilityScope.Describe().AsCString(),
                         ClassKindAsCString(CompatConstraintClass.GetClassKind()),
                         CompatConstraintAccessibilityScope.Describe().AsCString()));
-            }
-
-            const bool bCanAddCastableIfFinal = !bIsInterface; // interfaces cannot add or remove castable
-            const bool bConstraintIsFinal = CompatConstraintClass._EffectAttributable.HasAttributeClass(_Program->_finalClass, *_Program);
-
-            if (!Class.IsExplicitlyCastable() && CompatConstraintClass.IsExplicitlyCastable())
-            {
-                AppendGlitch(
-                    *Class.GetAstNode(),
-                    EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
-                    CUTF8String(
-                        "The definition of `%s` is not marked <castable>, but the published definition is. For backward compatibility, the new version must be <castable>.",
-                        Class.AsNameCString()));
-            }
-            else if (Class.IsExplicitlyCastable() && !CompatConstraintClass.IsExplicitlyCastable() && !(bCanAddCastableIfFinal && bConstraintIsFinal))
-            {
-                AppendGlitch(
-                    *Class.GetAstNode(),
-                    EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
-                    bCanAddCastableIfFinal
-                    ? CUTF8String(
-                        "The definition of `%s` is marked <castable>, but the published definition is neither <castable> nor <final>. For backward compatibility, the new version cannot be <castable>.",
-                        Class.AsNameCString())
-                    : CUTF8String(
-                        "The definition of `%s` is marked <castable>, but the published definition is not <castable>. For backward compatibility, the new version cannot be <castable>.",
-                        Class.AsNameCString()));
             }
 
             // Adding or removing any super-interface is a compatibility breaking change.
@@ -3547,6 +3474,7 @@ public:
             else
             {
                 CFlowType& RemappedFlowType = _Program->CreateFlowType(FlowType->Polarity(), nullptr);
+                RemappedFlowType.SetConstraints(FlowType->Constraints());
                 State.FlowTypes.Add(SFlowTypeMapping{FlowType, &RemappedFlowType});
                 RemappedFlowType.SetChild(RemapTypeFromCompatConstraintRoot(FlowType->GetChild(), State));
                 for (const CFlowType* FlowEdgeType : FlowType->FlowEdges())
@@ -3634,23 +3562,7 @@ public:
             const CTypeBase* RemappedPositiveType = RemapTypeFromCompatConstraintRoot(TypeType.PositiveType(), State);
             return RemappedNegativeType == TypeType.NegativeType() && RemappedPositiveType == TypeType.PositiveType()
                 ? &TypeType
-                : &_Program->GetOrCreateTypeType(RemappedNegativeType, RemappedPositiveType);
-        }
-        case ETypeKind::Castable:
-        {
-            const CCastableType& CastableType = NormalType.AsChecked<CCastableType>();
-            const CTypeBase* RemappedSuperType = RemapTypeFromCompatConstraintRoot(&CastableType.SuperType(), State);
-            return RemappedSuperType == &CastableType.SuperType()
-                ? &CastableType
-                : &_Program->GetOrCreateCastableType(*RemappedSuperType);
-        }
-        case ETypeKind::Concrete:
-        {
-            const CConcreteType& ConcreteType = NormalType.AsChecked<CConcreteType>();
-            const CTypeBase* RemappedSuperType = RemapTypeFromCompatConstraintRoot(&ConcreteType.SuperType(), State);
-            return RemappedSuperType == &ConcreteType.SuperType()
-                ? &ConcreteType
-                : &_Program->GetOrCreateConcreteType(*RemappedSuperType);
+                : &_Program->GetOrCreateTypeType(RemappedNegativeType, RemappedPositiveType, TypeType.Constraints());
         }
         case ETypeKind::Tuple:
         {
@@ -5500,6 +5412,8 @@ private:
 
         // Determine the class's effects.
         Class->_ConstructorEffects = GetAndValidateClassEffectsFromAttributes(*MacroCallAst.Name(), ClassKind);
+        // Looked up before being analyzed, e.g. for `abstract`.  Analyzed in
+        // two groups (see below), each of which replaces itself once analyzed.
         Class->_EffectAttributable._Attributes = Move(MacroCallAst.Name()->_Attributes);
 
         CExprMacroCall::CClause* SuperTypesClause = MacroCallAst.Clauses().Num() == 1 ? nullptr : &MacroCallAst.Clauses()[0];
@@ -5553,6 +5467,48 @@ private:
                 });
         }
 
+        // The access attributes among the effect attributes are analyzed at
+        // `Deferred_AccessSpecifiers`, for the constructor access level; the
+        // rest later.  Which are which is not known until every named scoped
+        // access specifier is defined, so is decided then.
+        EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, Class, ExprCtx] {
+            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
+            TArray<SAttribute> AccessEffectAttributes;
+            TArray<SAttribute> EffectAttributes;
+            SeparateAccessAttributes(AccessEffectAttributes, EffectAttributes, Class->_EffectAttributable._Attributes, ExprCtx);
+            Class->_EffectAttributable._Attributes = AccessEffectAttributes;
+            int32_t EffectAttributesIndex = Class->_EffectAttributable._Attributes.Num();
+            Class->_EffectAttributable._Attributes += EffectAttributes;
+
+            DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, Class->GetParentScope(), AccessEffectAttributes, [this, Class](TArray<SAttribute>& AnalyzedAttributes) {
+                EnqueueDeferredTask(Deferred_ValidateCycles, [this, Class, AnalyzedAttributes] {
+                    TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
+                    DeferredValidateAndPropagateAttributes(AnalyzedAttributes, GetAttributableClassScope(Class), GetClassEffectAttributeSource(*Class));
+                });
+                Copy(AnalyzedAttributes.begin(), AnalyzedAttributes.end(), Class->_EffectAttributable._Attributes.GetData());
+                Class->_ConstructorAccessLevel = GetAccessLevelFromAttributes(
+                    *Class->GetAstNode()->GetMappedVstNode(),
+                    Class->_EffectAttributable,
+                    /*bClassConstructor*/ Class->IsClass());
+            });
+
+            EnqueueDeferredTask(Deferred_AttributeClassAttributes, [this, Class, EffectAttributes, EffectAttributesIndex] {
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
+                const CAttributable::EAttributableScope AttributedExprScope = GetAttributableClassScope(Class);
+                DeferredAnalyzeAttributes(ClassAttributesPri(*Class), Class->GetParentScope(), EffectAttributes, [this, Class, AttributedExprScope, EffectAttributesIndex](TArray<SAttribute>& Attributes) {
+                    DeferredValidateAndPropagateAttributes(Attributes, AttributedExprScope, GetClassEffectAttributeSource(*Class));
+                    Copy(Attributes.begin(), Attributes.end(), Class->_EffectAttributable._Attributes.GetData() + EffectAttributesIndex);
+                    // An access specifier not recognized as one until
+                    // analyzed, e.g. one named through a type alias, applies
+                    // from here on.
+                    Class->_ConstructorAccessLevel = GetAccessLevelFromAttributes(
+                        *Class->GetAstNode()->GetMappedVstNode(),
+                        Class->_EffectAttributable,
+                        /*bClassConstructor*/ Class->IsClass());
+                });
+            });
+        });
+
         EnqueueDeferredTask(Deferred_AccessSpecifiers,
             [this, bIsParametric, Class]() {
                 TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
@@ -5578,24 +5534,12 @@ private:
             });
 
         EnqueueDeferredTask(Deferred_AttributeClassAttributes,
-            [this, Class, DefAttributes, DefinitionAst, &MacroCallAst, ExprCtx, ExprArgs]() mutable
+            [this, Class, DefAttributes, &MacroCallAst]() mutable
             {
                 TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
                 
-                // Strip <castable> back off classes that only became castable after this code was uploaded.
-                if (BecameCastableAfterUpload(*Class, _Context._Package->_UploadedAtFNVersion))
-                {
-                    EnqueueDeferredTask(Deferred_PropagateAttributes,
-                        [this, Class]()
-                        {
-                            Class->_EffectAttributable.RemoveAttributeClass(_Program->_castableClass, *_Program);
-                        });
-                }
-
                 const CAttributable::EAttributableScope AttributedExprScope = GetAttributableClassScope(Class);
-                const EDeferredPri DeferredAttributePri = Class->IsSubtypeOf(*_Program->_attributeClass)
-                    ? Deferred_AttributeClassAttributes
-                    : Deferred_Attributes;
+                const EDeferredPri DeferredAttributePri = ClassAttributesPri(*Class);
 
                 DeferredAnalyzeAttributes(DeferredAttributePri, Class->GetParentScope(), DefAttributes,
                     [this, Class, AttributedExprScope](TArray<SAttribute> Attributes) {
@@ -5603,22 +5547,8 @@ private:
                         Class->GetAttributes()._Attributes += Move(Attributes);
                     });
 
-                DeferredAnalyzeAttributes(DeferredAttributePri, Class->GetParentScope(), Class->_EffectAttributable._Attributes,
-                    [this, Class, AttributedExprScope](TArray<SAttribute>& Attributes)
-                    {
-                        EAttributeSource EffectSource = EAttributeSource::ClassEffect;
-                        switch (Class->GetClassKind())
-                        {
-                        case EClassKind::Class:     EffectSource = EAttributeSource::ClassEffect;     break;
-                        case EClassKind::Interface: EffectSource = EAttributeSource::InterfaceEffect; break;
-                        case EClassKind::Struct:    EffectSource = EAttributeSource::StructEffect;    break;
-                        }
-                        DeferredValidateAndPropagateAttributes(Attributes, AttributedExprScope, EffectSource);
-                        Class->_EffectAttributable._Attributes = Move(Attributes); // Replace
-                    });
-
                 EnqueueDeferredTask(DeferredAttributePri,
-                    [this, Class, AttributedExprScope, &MacroCallAst]()
+                    [this, Class, &MacroCallAst]()
                     {
                         if (Class->GetAttributes().HasAttributeClass(_Program->_attributeScopeName, *_Program)
                             && Class->GetAttributes().HasAttributeClass(_Program->_attributeScopeEffect, *_Program))
@@ -5628,10 +5558,6 @@ private:
                                 EDiagnostic::ErrSemantic_ConflictingAttributeScope,
                                 CUTF8String("`attribscope_name` can't be mixed with `attribscope_effect`."));
                         }
-                        Class->_ConstructorAccessLevel = GetAccessLevelFromAttributes(
-                            *Class->GetAstNode()->GetMappedVstNode(),
-                            Class->_EffectAttributable,
-                            /*bClassConstructor*/ Class->IsClass());
                     });
             });
 
@@ -5752,41 +5678,41 @@ private:
 
                 const CClass* ImplementingClassOrSelf = ImplementingClass ? ImplementingClass : &Class;
                 const CClass& Superclass = DeclaringInterface ? *ImplementingClassOrSelf : *BaseDataMember->_EnclosingScope.AsClass();
-                const CClass* ConcreteSuperclass = Superclass.FindConcreteBase();
-                const CClass* InitialConcreteClass = Class.FindInitialConcreteBase();
 
-                // The Initializer class is the first class where this data member requires initialization
-                //  If the Superclass is already concrete, then it is also the Initializer class
-                //  If not, then initializer class is the first concrete class that is derived from the Superclass
-                const CClass* InitializerClass = (ConcreteSuperclass != nullptr) ? &Superclass : InitialConcreteClass;
-
-                // If the Class isn't the same as the Initializer class, then we'll report nothing
-                //  and assume the appropriate base class will report the missing initializer.
-                //  This is to avoid an error pile-up
-                if (&Class != InitializerClass)
+                // Is a proper ancestor of this class, no further up than the
+                // class the member must be initialized through, <concrete>?
+                // It has already reported the member; avoid an error pile-up.
+                auto ProperAncestorIsConcrete = [&Class, &Superclass]
+                {
+                    for (const CClass* Ancestor = &Class; Ancestor != &Superclass;)
+                    {
+                        Ancestor = Ancestor->_Superclass;
+                        if (!Ancestor)
+                        {
+                            return false;
+                        }
+                        if (Ancestor->HasConcreteAttribute())
+                        {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                if (ProperAncestorIsConcrete())
                 {
                     continue;
                 }
 
                 // Name the scope the member is declared in, which is what the "interface"/"class"
-                // word in front of it refers to. `Superclass` is the class the member has to be
-                // initialized through, and for an interface field that is the implementing class
-                // rather than the interface holding the declaration.
+                // word in front of it refers to.
                 const CClass& DeclaringScope = *BaseDataMember->_EnclosingScope.AsClass();
 
-                // Name the initializer when it differs from the declaration the message already points at.
-                const CUTF8String InitializerClause = (&Class == &Superclass)
-                    ? CUTF8String("")
-                    : CUTF8String(" in class '%s'", InitializerClass->AsNameCString());
-
                 CUTF8String Message(
-                    "Data member `%s` of %s `%s` must have an initializer%s. (Reason: %sclass '%s' is `concrete`)",
+                    "Data member `%s` of %s `%s` must have an initializer. (Reason: class `%s` is `concrete`)",
                     BaseDataMember->AsNameCString(),
                     DeclaringInterface ? "interface" : "class",
                     DeclaringScope.AsNameCString(),
-                    InitializerClause.AsCString(),
-                    InitializerClass != InitialConcreteClass ? "inherited " : "",
-                    InitialConcreteClass->AsNameCString());
+                    Class.AsNameCString());
 
                 AppendGlitch(
                     AstNode,
@@ -6144,7 +6070,10 @@ private:
         }
     }
 
-    // Figure out if our marked castability makes sense given our attributes, base-castability, etc
+    // Check that the <castable> attribute, if present on this class or
+    // interface, makes sense.  This is a local check.  A parametric type may
+    // inherit from a <castable> type (it simply isn't itself castable, see
+    // `ETypeConstraintFlags::Castable`), but may not be marked <castable>.
     void ValidateCastability(const CAstNode* ErrorNode, CNormalType* NormalType)
     {
         CClass* Class = NormalType->AsNullable<CClass>();
@@ -6154,23 +6083,9 @@ private:
             return;
         }
 
-        // Parametric classes and interfaces are uncastable
-        if (!Class->IsParametric())
-        {
-            return;
-        }
-
-        // Find out if we have or inherit the castable attribute
-        const CNominalType* CastableBase = Class->FindExplicitlyCastableBase();
-        if (!CastableBase)
-        {
-            return;
-        }
-
-        // Don't enforce the check when the base only became castable after this code was uploaded, to keep
-        // the backwards compatibility snapshots for projects with e.g. parametric tags working.
-        const CClass* CastableBaseClass = CastableBase->AsNullable<CClass>();
-        if (CastableBaseClass && BecameCastableAfterUpload(*CastableBaseClass, _Context._Package->_UploadedAtFNVersion))
+        // Only a parametric class or interface itself marked <castable> is an
+        // error.
+        if (!Class->IsParametric() || !Class->HasCastableAttribute())
         {
             return;
         }
@@ -6178,10 +6093,9 @@ private:
         AppendGlitch(
             *ErrorNode,
             EDiagnostic::ErrSemantic_TypeNotMarkedAsCastable,
-            CUTF8String("Parametric %s `%s` is not castable, but %s the <castable> attribute.",
+            CUTF8String("Parametric %s `%s` is not castable, but is marked with the <castable> attribute.",
                 ClassKindAsCString(Class->GetClassKind()),
-                Class->AsNameCString(),
-                Class->HasCastableAttribute() ? "is marked with" : "inherits"));
+                Class->AsNameCString()));
     }
 
     template <typename T>
@@ -6217,23 +6131,11 @@ private:
             }
         }
 
-        // Analyze the members of this class.
-        {
-            ULANG_ASSERTF(!_Context._Self, "Unexpected nested class");
-            TGuardValue<const CTypeBase*> CurrentClassGuard(_Context._Self, Class);
-            AnalyzeMemberDefinitions(Class, *DefinitionAst, ExprCtx.With(Class->_ConstructorEffects));
-            EnqueueDeferredTask(Deferred_Type, [Class]
-            {
-                Class->SetNegativeMemberTypes(*Class->_Negative);
-            });
-        }
-
         if (Kind != EClassKind::Struct)
         {
             //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
             // Validate number and kinds of super types
-            EnqueueDeferredTask(Deferred_Type, [this, DefinitionAst, Class, ExprCtx, Kind]()
-            {
+            EnqueueDeferredTypeTask(*Class, [this, DefinitionAst, Class, ExprCtx, Kind] {
                 TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
 
                 // Process the super types.
@@ -6299,7 +6201,21 @@ private:
                 // inheritance initialized.
                 Class->SetInheritanceInitialized();
             });
+        }
 
+        // Analyze the members of this class.
+        {
+            ULANG_ASSERTF(!_Context._Self, "Unexpected nested class");
+            TGuardValue<const CTypeBase*> CurrentClassGuard(_Context._Self, Class);
+            AnalyzeMemberDefinitions(Class, *DefinitionAst, ExprCtx.With(Class->_ConstructorEffects));
+            EnqueueDeferredTask(Deferred_Type, [Class]
+            {
+                Class->SetNegativeMemberTypes(*Class->_Negative);
+            });
+        }
+
+        if (Kind != EClassKind::Struct)
+        {
             //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
             // Check for cycles in the inheritance hierarchy and compute the flattened set of
             // inherited interfaces.
@@ -6478,9 +6394,7 @@ private:
                         }
                     }
 
-                    bool bClassIsConcrete = Class->IsExplicitlyConcrete();
-
-                    if (bClassIsConcrete && SemanticTypeUtils::IsEntitlementType(Class, _Context._Package->_UploadedAtFNVersion))
+                    if (Class->IsConcrete() && SemanticTypeUtils::IsEntitlementType(Class, _Context._Package->_UploadedAtFNVersion))
                     {
                         Class->MarkEntitlementCompatConstraint();
                         CAstPackage* Package = Class->GetPackage();
@@ -6505,7 +6419,7 @@ private:
 
                     if (Class->IsAbstract())
                     {
-                        if (bClassIsConcrete)
+                        if (Class->HasConcreteAttribute())
                         {
                             AppendGlitch(
                                 *DefinitionAst,
@@ -6580,7 +6494,10 @@ private:
                         }
                     }
 
-                    if (bClassIsConcrete)
+                    // The check is local to the class marked <concrete>.  A
+                    // subclass may add uninitialized data members, and simply
+                    // isn't concrete.
+                    if (Class->HasConcreteAttribute())
                     {
                         ValidateConcreteClassDataMemberValues(*Class, *DefinitionAst);
                     }
@@ -6795,7 +6712,7 @@ private:
             {
                 RecordDeprecatedTypeMarker(*Class);
 
-                bool bClassIsConcrete = Class->IsExplicitlyConcrete();
+                bool bClassIsConcrete = Class->HasConcreteAttribute();
                 bool bClassIsPersistable = Class->IsPersistable();
 
                 if (bClassIsPersistable)
@@ -8223,28 +8140,32 @@ private:
 
     void SeparateAccessAttributes(TArray<SAttribute>& OutAccessAttributes, TArray<SAttribute>& OutNameAttributes, const TArray<SAttribute>& Attributes, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs = {})
     {
+        // The attribute classes analyzed before other attributes (see
+        // `Deferred_AccessSpecifiers`).
+        const CClass* const AccessSpecifierClasses[] = {
+            _Program->_publicClass,
+            _Program->_protectedClass,
+            _Program->_privateClass,
+            _Program->_internalClass,
+            _Program->_epicInternalClass,
+            _Program->_scopedClass,
+            _Program->_availableClass,
+            _Program->_expose_to_web_data_sync_service_reads,
+            _Program->_expose_to_web_data_sync_service_writes};
+        auto AccessSpecifierClassesLast = AccessSpecifierClasses + ULANG_COUNTOF(AccessSpecifierClasses);
         for (const SAttribute& Attribute : Attributes)
         {
-            bool bIsAccessSpecifierType = false;
-            if (IsAttributeHack(Attribute, _Program->_publicClass, *_Program) ||
-                IsAttributeHack(Attribute, _Program->_protectedClass, *_Program) ||
-                IsAttributeHack(Attribute, _Program->_privateClass, *_Program) ||
-                IsAttributeHack(Attribute, _Program->_internalClass, *_Program) ||
-                IsAttributeHack(Attribute, _Program->_epicInternalClass, *_Program) ||
-                IsAttributeHack(Attribute, _Program->_scopedClass, *_Program) ||
-                IsAttributeHack(Attribute, _Program->_availableClass, *_Program) ||
-                IsAttributeHack(Attribute, _Program->_expose_to_web_data_sync_service_reads, *_Program) ||
-                IsAttributeHack(Attribute, _Program->_expose_to_web_data_sync_service_writes, *_Program))
-            {
-                bIsAccessSpecifierType = true;
-            }
-            else if (Attribute._Expression->GetNodeType() == EAstNodeType::Identifier_Unresolved)
+            bool bIsAccessSpecifierType = AnyOf(AccessSpecifierClasses, AccessSpecifierClassesLast, [&](const CClass* AccessSpecifierClass) {
+                return IsAttributeHack(Attribute, AccessSpecifierClass, *_Program);
+            });
+            if (!bIsAccessSpecifierType && Attribute._Expression->GetNodeType() == EAstNodeType::Identifier_Unresolved)
             {
                 // Unresolved expressions that aren't known access types might be scoped{} access definitions.
                 // This is different than the _scopedClass case above which is are unnamed inline scoped{} definitions.
                 CExprIdentifierUnresolved& Identifier = static_cast<CExprIdentifierUnresolved&>(*Attribute._Expression);
 
-                // Check to see if this is a scoped definition
+                // Check to see if this is a scoped definition, or a qualified
+                // built-in access specifier, which is not matched by name above.
                 SQualifier Qualifier = SQualifier::Unknown();
 
                 if (Identifier.Qualifier())
@@ -8262,7 +8183,7 @@ private:
                     const SResolvedDefinition &ResolvedDefinition = Definitions[0];
                     if (CClass* ClassDefinition = ResolvedDefinition._Definition->AsNullable<CClass>())
                     {
-                        if (SemanticTypeUtils::IsScopedAccessSpecifier(*ClassDefinition))
+                        if (SemanticTypeUtils::IsScopedAccessSpecifier(*ClassDefinition) || Contains(AccessSpecifierClasses, AccessSpecifierClassesLast, ClassDefinition))
                         {
                             bIsAccessSpecifierType = true;
                         }
@@ -8811,18 +8732,12 @@ private:
         return {&NegativeFlowType, &PositiveFlowType};
     }
 
-    STypePair CreateFlowTypeTypes()
-    {
-        STypePair First = CreateFlowTypes();
-        STypePair Second = CreateFlowTypes();
-        return {
-            &_Program->GetOrCreateTypeType(First.Positive, Second.Negative),
-            &_Program->GetOrCreateTypeType(First.Negative, Second.Positive)};
-    }
-
     TSPtr<CTypeVariable> CreateImplicitParamTypeVariable(CFunction* Function, CExprDefinition& ParamAst)
     {
-        auto [NegativeType, PositiveType] = CreateFlowTypeTypes();
+        // The bounds are flow types, filled in when the declared type is
+        // analyzed (see `AnalyzeImplicitParam`), as the variable may be
+        // referred to before then, e.g. in an earlier parameter's type.
+        auto [NegativeType, PositiveType] = CreateFlowTypes();
 
         // Note, the following is similar to `CreateExplicitParamDataDefinition`
         if (!ParamAst.Element())
@@ -9395,8 +9310,10 @@ private:
                 // uses) or `t` should be used (for positive uses) without
                 // manually substituting in `F` (instead, doing such
                 // substitution in instantiation).  Note the reference to `t` in
-                // `type` is a negative use.
-                AssertConstrain(&_Program->GetOrCreateTypeType(&_Program->_anyType, &_Program->_falseType), NegativeParamType);
+                // `type` is a negative use.  The empty range
+                // `type(any, false)`, the least metatype, satisfies every
+                // constraint.
+                AssertConstrain(&_Program->GetOrCreateTypeType(&_Program->_anyType, &_Program->_falseType, ETypeConstraintFlags::All), NegativeParamType);
                 AssertConstrain(PositiveParamType, _Program->_typeType);
 
                 const CTypeType& TypeVariableNegativeType = NegativeNormalType.AsChecked<CTypeType>();
@@ -9435,7 +9352,10 @@ private:
                 TypeVariable->_NegativeTypeVariable = NegativeTypeVariable;
                 NegativeTypeVariable->_ExplicitParam = DataDefinition.Get();
 
-                NegativeParamType = &_Program->GetOrCreateTypeType(NegativeTypeVariable.Get(), NegativeTypeVariable.Get());
+                // The parameter's type carries the constraints of the declared
+                // bound, so that arguments (and instantiations) must satisfy
+                // them, and uses of the parameter as a type may rely on them.
+                NegativeParamType = &_Program->GetOrCreateTypeType(NegativeTypeVariable.Get(), NegativeTypeVariable.Get(), TypeVariablePositiveType.Constraints());
                 PositiveParamType = NegativeParamType;
             }
             else if (!ParamsInfo._bConstructor
@@ -9561,6 +9481,16 @@ private:
         }
         else if (Value->GetNodeType() == EAstNodeType::Invoke_ArchetypeInstantiation)
         {
+            // A constructor is of a class known statically, which a dynamic
+            // instantiation (see
+            // `CExprArchetypeInstantiation::_bIsDynamicConcreteType`) is not.
+            if (static_cast<const CExprArchetypeInstantiation&>(*Value)._bIsDynamicConcreteType)
+            {
+                AppendGlitch(
+                    *Value,
+                    EDiagnostic::ErrSemantic_Unsupported,
+                    "A constructor function must instantiate a class known at compile time.  The class of a `concrete_subtype` is looked up at runtime.");
+            }
             const CTypeBase* ResultType = Value->GetResultType(*_Program);
             if (const CClass* ResultClass = ResultType->GetNormalType().AsNullable<CClass>())
             {
@@ -9870,7 +9800,7 @@ private:
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Queue up job that processes the qualifier, parameters, and return type
-        EnqueueDeferredTask(Deferred_Type, [this, bMarkedAsConstructor, Effects, bClosed, Function, FunctionDefinitionAst, ElementAnalysis, ExprCtx]
+        EnqueueDeferredTypeTask(*Function, [this, bMarkedAsConstructor, Effects, bClosed, Function, FunctionDefinitionAst, ElementAnalysis, ExprCtx]
         {
             TGuardValue<const CFunction*> CurrentFunctionGuard(_Context._Function, Function);
             TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &Function->_EnclosingScope);
@@ -10178,9 +10108,8 @@ private:
         {
             //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
             // Queue up job that processes the routine body
-            auto ProcessFunctionBody = [this, Context = _Context, Function, FunctionDefinitionAst, bMarkedAsConstructor, ExprCtx]
+            auto ProcessFunctionBody = [this, Function, FunctionDefinitionAst, bMarkedAsConstructor, ExprCtx]
             {
-                TGuardValue<SContext> ContextGuard(_Context, Context);
                 TGuardValue<const CFunction*> CurrentFunctionGuard(_Context._Function, Function);
                 TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Function.Get());
 
@@ -10223,7 +10152,7 @@ private:
             }
             else
             {
-                GetFunctionVertex(*Function)._ProcessFunctionBody = ProcessFunctionBody;
+                SetDefinitionTask(_DeferredFunctionBodyTasks, *Function, ProcessFunctionBody);
                 // The only non-constructor functions allowed to elide a return
                 // type must return a `type` type.  Such functions are primarily
                 // useful as parametric types and are expected to have complete
@@ -10234,7 +10163,7 @@ private:
                     SFunctionVertex& FunctionVertex = GetFunctionVertex(FunctionIndex);
                     if (FunctionVertex._Number == -1)
                     {
-                        StrongConnectFunctionVertex(FunctionIndex, FunctionVertex);
+                        StrongConnectFunctionVertex(*Function, FunctionVertex);
                         if (RequireTypeIsNotRecursive(Function->_NegativeType, FunctionDefinitionAst.Get()))
                         {
                             RequireTypeIsNotRecursive(Function->_Signature.GetFunctionType(), FunctionDefinitionAst.Get());
@@ -10307,6 +10236,28 @@ private:
         Var,
         SuperTypeExpression,
     };
+
+    // The priority at which the attributes of `Class` other than access
+    // specifiers are analyzed.  Those of an attribute class are analyzed
+    // sooner, as the attributes of other definitions depend on them.  Not
+    // known until the class's inheritance is (see `Deferred_ValidateCycles`).
+    EDeferredPri ClassAttributesPri(const CClass& Class)
+    {
+        return Class.IsSubtypeOf(*_Program->_attributeClass)
+            ? Deferred_AttributeClassAttributes
+            : Deferred_Attributes;
+    }
+
+    static EAttributeSource GetClassEffectAttributeSource(const CClass& Class)
+    {
+        switch (Class.GetClassKind())
+        {
+        case EClassKind::Class:     return EAttributeSource::ClassEffect;
+        case EClassKind::Interface: return EAttributeSource::InterfaceEffect;
+        case EClassKind::Struct:    return EAttributeSource::StructEffect;
+        default: ULANG_UNREACHABLE();
+        }
+    }
 
     struct SAttributesRef
     {
@@ -13676,7 +13627,10 @@ private:
                 });
             }
 
-            return ReplaceMapping(Identifier, TSRef<CExprIdentifierClass>::New(Class->GetTypeType(), Move(Context), Move(Qualifier)));
+            // The constraints a type literal of the class satisfies depend on
+            // its inheritance (see `SemanticTypeUtils::TypeLiteralConstraints`).
+            RunDefinitionTask(_DeferredTypeTasks, *Class);
+            return ReplaceMapping(Identifier, TSRef<CExprIdentifierClass>::New(*Class, Move(Context), Move(Qualifier), _Context._Scope));
         }
         case CDefinition::EKind::Enumeration:
         {
@@ -14008,9 +13962,15 @@ private:
                 AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unimplemented, "Using a type alias here is unimplemented.");
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
-            else if (!TypeAlias->IsInitialized())
+            RunDefinitionTask(_DeferredTypeTasks, *TypeAlias);
+            // The alias's type is analyzed on demand, so is only uninitialized
+            // here if its analysis is in progress, i.e. depends on this use.
+            if (!TypeAlias->IsInitialized())
             {
-                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unimplemented, "Can't access a type alias from a preceding expression.");
+                AppendGlitch(
+                    Identifier,
+                    EDiagnostic::ErrSemantic_Unimplemented,
+                    CUTF8String("The type of type alias `%s` depends on itself.", TypeAlias->AsNameCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
 
@@ -14022,7 +13982,11 @@ private:
 
             MaybeAppendAttributesNotAllowedError(Identifier);
 
-            ULANG_ASSERTF(_CurrentTaskPhase >= Deferred_Type, "Should not reach here until after type definitions are analyzed");
+            if (_CurrentTaskPhase < Deferred_Type)
+            {
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unimplemented, "Using a type variable here is unimplemented.");
+                return ReplaceMapping(Identifier, TSRef<CExprError>::New());
+            }
 
             if (TypeVariable->_ExplicitParam)
             {
@@ -14440,7 +14404,7 @@ private:
             {
                 ContextNormalValueType = &ContextReferenceType->PositiveValueType()->GetNormalType();
             }
-            ContextNormalValueType = &SemanticTypeUtils::StripVariableAndConstraints(*ContextNormalValueType);
+            ContextNormalValueType = &SemanticTypeUtils::StripTypeVariables(*ContextNormalValueType);
 
             if (bIsExplicitlySuperQualified)
             {
@@ -14772,7 +14736,7 @@ private:
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
 
-            return ReplaceMapping(Identifier, TSRef<CExprIdentifierClass>::New(SuperClass->GetTypeType()));
+            return ReplaceMapping(Identifier, TSRef<CExprIdentifierClass>::New(*SuperClass, nullptr, nullptr, _Context._Scope));
         }
         // Support for `(local:)` qualifier; this is called when a caller requests to analyze the `(local:)` qualifier itself.
         // NOTE: (yiliang.siew) The semantics of `(local:)` are: it only searches all scopes within a function for definitions.
@@ -15317,17 +15281,17 @@ private:
     
     bool IsValidCastableSubtypeArgument(const CNormalType& NormalType)
     {
-        ETypeConstraintFlags ConstraintFlags;
-        const CNormalType& StrippedType = SemanticTypeUtils::StripVariableAndConstraints(NormalType, ConstraintFlags);
-        if (Enum_HasAnyFlags(ConstraintFlags, ETypeConstraintFlags::Castable))
+        const CNormalType& StrippedType = SemanticTypeUtils::StripTypeVariables(NormalType);
+        if (StrippedType.IsA<CClass>())
         {
             return true;
         }
-		if (StrippedType.IsA<CClass>())
-		{
-			return true;
-		}
         if (StrippedType.IsA<CAnyType>())
+        {
+            return true;
+        }
+        // `false` is the class with no instances.
+        if (StrippedType.IsA<CFalseType>())
         {
             return true;
         }
@@ -15349,12 +15313,7 @@ private:
 
     bool IsValidConcreteSubtypeArgument(const CNormalType& NormalType)
     {
-        ETypeConstraintFlags ConstraintFlags;
-        const CNormalType& StrippedType = SemanticTypeUtils::StripVariableAndConstraints(NormalType, ConstraintFlags);
-        if (Enum_HasAnyFlags(ConstraintFlags, ETypeConstraintFlags::Concrete))
-        {
-            return true;
-        }
+        const CNormalType& StrippedType = SemanticTypeUtils::StripTypeVariables(NormalType);
         if (StrippedType.IsA<CClass>())
         {
             return true;
@@ -15364,6 +15323,11 @@ private:
             return true;
         }
         if (StrippedType.IsA<CComparableType>())
+        {
+            return true;
+        }
+        // `false` is the class with no instances.
+        if (StrippedType.IsA<CFalseType>())
         {
             return true;
         }
@@ -15447,25 +15411,20 @@ private:
             }
         }
 
-        const CTypeBase* NegativeUpperBound = InnerTypes._NegativeType;
-        const CTypeBase* PositiveUpperBound = InnerTypes._PositiveType;
-        if (bCastableSubtype)
-        {
-            NegativeUpperBound = &_Program->GetOrCreateCastableType(*NegativeUpperBound);
-            PositiveUpperBound = &_Program->GetOrCreateCastableType(*PositiveUpperBound);
-        }
-        if (bConcreteSubtype)
-        {
-            NegativeUpperBound = &_Program->GetOrCreateConcreteType(*NegativeUpperBound);
-            PositiveUpperBound = &_Program->GetOrCreateConcreteType(*PositiveUpperBound);
-        }
-
+        // `subtype(t)` is the range of types bounded above by `t`.  The range
+        // does not inherit the constraints (castable, concrete) `t` itself
+        // satisfies, as it may include, e.g., parametric subclasses of `t`.
+        // `castable_subtype(t)`, `concrete_subtype(t)`, and
+        // `castable_concrete_subtype(t)` constrain the range to the types
+        // satisfying the constraints.
         const CTypeBase& NegativeSubtypeType = _Program->GetOrCreateTypeType(
             &_Program->_falseType,
-            NegativeUpperBound);
+            InnerTypes._NegativeType,
+            ConstraintFlags);
         const CTypeBase& PositiveSubtypeType = _Program->GetOrCreateTypeType(
             &_Program->_falseType,
-            PositiveUpperBound);
+            InnerTypes._PositiveType,
+            ConstraintFlags);
 
         SubtypeAst._TypeType = &_Program->GetOrCreateTypeType(&NegativeSubtypeType, &PositiveSubtypeType);
         SubtypeAst._SubtypeConstraint |= ConstraintFlags;
@@ -15734,9 +15693,15 @@ private:
             && Identifier._Symbol == Symbol;
     }
 
+    const CTypeType* GetTypeLiteralType(const CTypeBase& Type)
+    {
+        return &_Program->GetOrCreateTypeType(&Type, &Type, SemanticTypeUtils::TypeLiteralConstraints(Type, *_Context._Scope));
+    }
+
     //-------------------------------------------------------------------------------------------------
     TSPtr<CExpressionBase> AnalyzeInvokeType(
         CExprInvocation& Invocation,
+        const CTypeBase* CalleeType,
         const CTypeBase* NegativeType,
         const CTypeBase* PositiveType,
         const SExprCtx& ExprCtx)
@@ -15747,13 +15712,17 @@ private:
         {
             Argument = Move(NewArgumentAst);
         }
-        return AnalyzeInvokeType(Invocation, Move(Argument), NegativeType, PositiveType, ExprCtx);
+        return AnalyzeInvokeType(Invocation, Move(Argument), CalleeType, NegativeType, PositiveType, ExprCtx);
     }
 
     //-------------------------------------------------------------------------------------------------
+    // `CalleeType` is the type of the invoked type expression, i.e. a subtype
+    // of `type` whose bounds are `NegativeType` and `PositiveType` (modulo the
+    // implicit constraints of type literals).
     TSPtr<CExpressionBase> AnalyzeInvokeType(
         CExprInvocation& Invocation,
         TSPtr<CExpressionBase> Argument,
+        const CTypeBase* CalleeType,
         const CTypeBase* NegativeType,
         const CTypeBase* PositiveType,
         const SExprCtx& ExprCtx)
@@ -15830,8 +15799,6 @@ private:
                 }
             }
 
-            ETypeConstraintFlags ConstraintFlags = ETypeConstraintFlags::None;
-            PositiveType = &SemanticTypeUtils::StripCastableAndConcrete(*PositiveType, ConstraintFlags);
             const CNormalType& PositiveNormalType = PositiveType->GetNormalType();
             const CClass* PositiveClass = PositiveNormalType.AsNullable<CClass>();
             if (PositiveClass)
@@ -15870,15 +15837,25 @@ private:
                         EDiagnostic::ErrSemantic_Unsupported,
                         CUTF8String("Cast target `%s` must be an interface or a class.", PositiveType->AsCode().AsCString()));
                 }
-
-                if (PositiveClass->IsParametric())
+                // The upper bound of the invoked type alone does not suffice to
+                // show that the invoked type may be cast to (see
+                // `ETypeConstraintFlags::Castable`).  Require that the invoked
+                // type is castable, i.e. a type literal of a castable class, or
+                // constrained by `castable_subtype`.  A castable type is never
+                // parametric, even if its bound is, as in
+                // `castable_subtype(p(int))`.
+                else if (VerseFN::UploadedAtFNVersion::RequireCastableTypeForDynamicCast(_Context._Package->_UploadedAtFNVersion)
+                    && !Constrain(
+                        CalleeType,
+                        &_Program->GetOrCreateTypeType(&_Program->_falseType, &_Program->_anyType, ETypeConstraintFlags::Castable)))
                 {
                     AppendGlitch(
-                        *Argument,
-                        EDiagnostic::ErrSemantic_Unimplemented,
-                        CUTF8String("Dynamic casting to a parametric type is not yet supported. In cast to `%s`.", PositiveType->AsCode().AsCString()));
+                        *Invocation.GetCallee(),
+                        EDiagnostic::ErrSemantic_TypeNotMarkedAsCastable,
+                        CUTF8String(
+                            "Dynamic cast to `%s` is not supported, as it may be a parametric type. Dynamic casting requires a castable type, such as a non-parametric class or a `castable_subtype`.",
+                            CalleeType->AsCode().AsCString()));
                 }
-
             }
             else if (PositiveNormalType.IsA<CIntType>())
             {
@@ -16407,7 +16384,7 @@ private:
             {
                 Invocation->SetCallee(Move(DecayedCallee));
             }
-            return AnalyzeInvokeType(*Invocation, CalleeTypes._NegativeType, CalleeTypes._PositiveType, ExprCtx);
+            return AnalyzeInvokeType(*Invocation, DecayedCalleeType, CalleeTypes._NegativeType, CalleeTypes._PositiveType, ExprCtx);
         }
 
         SExprArgs ArgumentArgs = {};
@@ -16604,7 +16581,7 @@ private:
                 if (const CTypeBase* TypeOverload = OverloadedFunctionIdentifier._TypeOverload)
                 {   // None of overloaded functions matched, one last chance with the type itself.
                     // Depressingly bad error message if this fails.
-                    return AnalyzeInvokeType(*Invocation, Argument, TypeOverload, TypeOverload, ExprCtx);
+                    return AnalyzeInvokeType(*Invocation, Argument, GetTypeLiteralType(*TypeOverload), TypeOverload, TypeOverload, ExprCtx);
                 }
                 else
                 {
@@ -16633,7 +16610,22 @@ private:
             Invocation->GetCallee()->RefineResultType(FunctionType);
         }
         Invocation->SetResolvedCalleeType(FunctionType);
-        Invocation->SetResultType(&FunctionType->GetReturnType());
+        const CTypeBase* ResultType = &FunctionType->GetReturnType();
+        // Instantiating a parametric class is where its type literal is
+        // written, so the result is of the type a class identifier has here
+        // (see `CClass::GetTypeType`).
+        if (const CExprIdentifierFunction* CalleeFunction = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee()))
+        {
+            if (const CTypeType* TypeType = ResultType->GetNormalType().AsNullable<CTypeType>())
+            {
+                if (const CClass* Class = SemanticTypeUtils::AsSingleClass(TypeType->NegativeType()->GetNormalType(), TypeType->PositiveType()->GetNormalType());
+                    Class && Class->GetParentScope() == &CalleeFunction->_Function)
+                {
+                    ResultType = Class->GetTypeType(_Context._Scope);
+                }
+            }
+        }
+        Invocation->SetResultType(ResultType);
 
         if (VerseFN::UploadedAtFNVersion::EnforceEffects(_Context._Package->_UploadedAtFNVersion) &&
             ExprCtx.ResultContext != Cases<ResultIsUsedAsType, ResultIsCalledAsMacro> &&
@@ -19315,7 +19307,13 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<CExpressionBase> AnalyzeMacroCall_InstantiateClass(const TSRef<CExprMacroCall>& MacroCallAst, const CTypeBase& Class, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    // If `bIsDynamicConcreteType`, the class is not known statically.  The
+    // macro name is a `concrete_subtype` whose actual type is looked up at
+    // runtime, and whose data members are known to have initializers.
+    // `ResultType` is the type of the instance.  It is `Class`, or for a
+    // dynamic instantiation of a type parameter, the parameter, whose upper
+    // bound is `Class`.
+    TSRef<CExpressionBase> AnalyzeMacroCall_InstantiateClass(const TSRef<CExprMacroCall>& MacroCallAst, const CClass& Class, const CTypeBase& ResultType, bool bIsDynamicConcreteType, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         // Validate that the macro is the right form.
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(*MacroCallAst))
@@ -19329,19 +19327,11 @@ private:
         TArray<CExprMacroCall::CClause> MacroClauses = MacroCallAst->TakeClauses();
         ULANG_ASSERTF(MacroClauses.Num() == 1, "Expected a single macro clause after calling ValidateMacroForm");
 
-        bool bIsConcreteType = false;
-        const CTypeBase* ClassType = &Class;
-        if (const CConcreteType* ConcreteType = Class.GetNormalType().AsNullable<CConcreteType>())
-        {
-            ClassType = ConcreteType->GetInnerType();
-            bIsConcreteType = true;
-        }
-
         TSRef<CExprArchetypeInstantiation> InstantiationAst = TSRef<CExprArchetypeInstantiation>::New(
             Move(ClassAst),
             Move(MacroClauses[0]),
-            ClassType,
-            bIsConcreteType
+            &ResultType,
+            bIsDynamicConcreteType
         );
         
         if (const Verse::Vst::Node* MappedVstNode = MacroCallAst->GetMappedVstNode())
@@ -19359,7 +19349,7 @@ private:
         // Defer the processing of the archetype body until after all types and data members have been analyzed.
         EnqueueDeferredTask(DeferredPriority, [this, InstantiationAst, ExprCtx, ExprArgs]()
         {
-            const bool bIsConcreteType = InstantiationAst->_bIsDynamicConcreteType;
+            const bool bIsDynamicConcreteType = InstantiationAst->_bIsDynamicConcreteType;
             const CClass* Class = InstantiationAst->GetClassOrInterface(*_Program);
             if (!Class)
             {
@@ -19368,7 +19358,7 @@ private:
                     EDiagnostic::ErrSemantic_Unsupported,
                     CUTF8String("Archetype constructors are only supported for classes and structs."));
             }
-            else if (!bIsConcreteType && Class->IsInterface())
+            else if (!bIsDynamicConcreteType && Class->IsInterface())
             {
                 // Can't do archetype instancing though an interface type unless we're using a concrete_subtype(interface)
                 AppendGlitch(
@@ -19376,7 +19366,7 @@ private:
                     EDiagnostic::ErrSemantic_Unimplemented,
                     CUTF8String("Archetype construction of interface types is not allowed."));
             }
-            else if (!bIsConcreteType && Class->GetEffectAttributable().HasAttributeClass(_Program->_abstractClass, *_Program))
+            else if (!bIsDynamicConcreteType && Class->GetEffectAttributable().HasAttributeClass(_Program->_abstractClass, *_Program))
             {
                 AppendGlitch(
                     *InstantiationAst,
@@ -19413,7 +19403,7 @@ private:
                 }
 
                 // Check that the class and its constructor are accessible.
-                if (!bIsConcreteType)
+                if (!bIsDynamicConcreteType)
                 {
                     RequireConstructorAccessible(InstantiationAst->GetMappedVstNode(), *_Context._Scope, *Class);
 
@@ -20141,7 +20131,7 @@ private:
         if (NameTypeTypes._Tag == ETypeTypeTag::Type)
         {
             MaybeAppendAttributesNotAllowedError(*MacroCallAst->Name());
-            return AnalyzeTypeMacroCall(MacroCallAst, NameTypeTypes._NegativeType, NameTypeTypes._PositiveType, ExprCtx, ExprArgs);
+            return AnalyzeTypeMacroCall(MacroCallAst, MacroCallAst->Name()->GetResultType(*_Program), NameTypeTypes._NegativeType, NameTypeTypes._PositiveType, ExprCtx, ExprArgs);
         }
         else if (MacroCallAst->Name()->GetNodeType() == Cases<EAstNodeType::Identifier_Function, EAstNodeType::Identifier_OverloadedFunction>)
         {
@@ -20173,10 +20163,11 @@ private:
             }
             
             STypeTypes ResultTypes = GetTypeTypes(*NewMacroName);
+            const CTypeBase* NameType = NewMacroName->GetResultType(*_Program);
 
             MacroCallAst->SetName(Move(NewMacroName));
             MacroCallAst->AppendClause(Move(Clauses[1]));
-            return AnalyzeTypeMacroCall(MacroCallAst, ResultTypes._NegativeType, ResultTypes._PositiveType, ExprCtx, ExprArgs);
+            return AnalyzeTypeMacroCall(MacroCallAst, NameType, ResultTypes._NegativeType, ResultTypes._PositiveType, ExprCtx, ExprArgs);
         }
         else if (MacroCallAst->Name()->GetNodeType() == EAstNodeType::Identifier_BuiltInMacro)
         {
@@ -20236,57 +20227,78 @@ private:
         }
     }
 
-    TSPtr<CExpressionBase> AnalyzeTypeMacroCall(const TSRef<CExprMacroCall>& MacroCallAst, const CTypeBase* NegativeType, const CTypeBase* PositiveType, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    // `NameType` is the type of the macro name expression, i.e. a subtype of
+    // `type` whose bounds are `NegativeType` and `PositiveType` (modulo the
+    // implicit constraints of type literals); it may be null.
+    TSPtr<CExpressionBase> AnalyzeTypeMacroCall(
+        const TSRef<CExprMacroCall>& MacroCallAst,
+        const CTypeBase* NameType,
+        const CTypeBase* NegativeType,
+        const CTypeBase* PositiveType,
+        const SExprCtx& ExprCtx,
+        const SExprArgs& ExprArgs)
     {
+        // A type parameter is a type variable; the class it may be instantiated
+        // as is the upper bound of the variable.  The instance is of the
+        // parameter's type.  The lower bound is left as is, so that a parameter
+        // is not taken for its bound by the single known class case below.
+        const CTypeBase* InstanceType = PositiveType;
+        PositiveType = &SemanticTypeUtils::StripTypeVariables(PositiveType->GetNormalType());
         const CNormalType& NegativeNormalType = NegativeType->GetNormalType();
         const CNormalType& PositiveNormalType = PositiveType->GetNormalType();
         if (NegativeNormalType.IsA<CLogicType>() && PositiveNormalType.IsA<CLogicType>())
         {
             return AnalyzeMacroCall_Logic(MacroCallAst, ExprCtx);
         }
-        else if (NegativeNormalType.IsA<CClass>() && PositiveNormalType.IsA<CClass>())
+        else if (const CClass* Class = SemanticTypeUtils::AsSingleClass(NegativeNormalType, PositiveNormalType))
         {
-            const CClass& NegativeClass = NegativeNormalType.AsChecked<CClass>();
-            const CClass& PositiveClass = PositiveNormalType.AsChecked<CClass>();
-            if (NegativeClass._Negative == &PositiveClass)
-            {
-                return AnalyzeMacroCall_InstantiateClass(MacroCallAst, PositiveClass, ExprCtx, ExprArgs);
-            }
-            else
+            return AnalyzeMacroCall_InstantiateClass(MacroCallAst, *Class, *Class, /*bIsDynamicConcreteType*/ false, ExprCtx, ExprArgs);
+        }
+        // The type is not a single known class, but every type it may be is
+        // concrete (it is a `concrete_subtype`, or the join of type literals of
+        // classes that may each be constructed as `t{}`), so it may be looked
+        // up and instantiated at runtime.
+        else if (const CClass* PositiveClass = PositiveNormalType.AsNullable<CClass>();
+            PositiveClass
+            && NameType
+            && Constrain(NameType, &_Program->GetOrCreateTypeType(&_Program->_falseType, &_Program->_anyType, ETypeConstraintFlags::Concrete)))
+        {
+            // Only a function's type parameter has a value at runtime.  A type
+            // variable introduced by `where`, and a parametric class's type
+            // parameter (a parameter of the function that is the class's
+            // parametric type scope), are erased.
+            if (const CTypeVariable* TypeVariable = InstanceType->GetNormalType().AsNullable<CTypeVariable>();
+                TypeVariable && (!TypeVariable->_ExplicitParam || TypeVariable->_ExplicitParam->_EnclosingScope._bIsParametricTypeScope))
             {
                 AppendGlitch(
-                    *MacroCallAst->Name(),
-                    EDiagnostic::ErrSemantic_Unimplemented,
-                    CUTF8String(
-                        "Cannot instantiate unknown class bounded below by %s and above by %s.",
-                        NegativeType->AsCode().AsCString(),
-                        PositiveType->AsCode().AsCString()));
+                    *MacroCallAst,
+                    EDiagnostic::ErrSemantic_Unsupported,
+                    CUTF8String("The type `%s` is not available at runtime, so may not be instantiated.", InstanceType->AsCode().AsCString()));
                 return ReplaceNodeWithError(MacroCallAst);
             }
+            return AnalyzeMacroCall_InstantiateClass(MacroCallAst, *PositiveClass, *InstanceType, /*bIsDynamicConcreteType*/ true, ExprCtx, ExprArgs);
         }
-        else if (const CConcreteType* PositiveConcreteType = PositiveNormalType.AsNullable<CConcreteType>())
+        else if (NegativeNormalType.IsA<CClass>() && PositiveNormalType.IsA<CClass>())
         {
-            const CTypeBase* InnerConcreteType = PositiveConcreteType->GetInnerType();
-            const CNormalType& InnerConcreteNormalType = InnerConcreteType->GetNormalType();
-
-            if (InnerConcreteNormalType.IsA<CClass>())
-            {
-                // If the positive type is concrete, then we know we can instantiate the type without failure
-                // and looking up the type at runtime.
-                return AnalyzeMacroCall_InstantiateClass(MacroCallAst, *PositiveConcreteType, ExprCtx, ExprArgs);
-            }
-            else
+            AppendGlitch(
+                *MacroCallAst->Name(),
+                EDiagnostic::ErrSemantic_Unimplemented,
+                CUTF8String(
+                    "Cannot instantiate unknown class bounded below by %s and above by %s.",
+                    NegativeType->AsCode().AsCString(),
+                    PositiveType->AsCode().AsCString()));
+            return ReplaceNodeWithError(MacroCallAst);
+        }
+        else
+        {
+            if (NameType && !SemanticTypeUtils::IsUnknownType(NameType))
             {
                 AppendGlitch(
                     *MacroCallAst->Name(),
                     EDiagnostic::ErrSemantic_UnrecognizedMacro,
-                    CUTF8String("%s is not a macro.", PositiveType->AsCode().AsCString()));
-                return ReplaceNodeWithError(MacroCallAst);
+                    CUTF8String("%s is not a macro.", NameType->AsCode().AsCString()));
             }
-        }
-        else
-        {
-            if (!SemanticTypeUtils::IsUnknownType(NegativeType))
+            else if (!SemanticTypeUtils::IsUnknownType(NegativeType))
             {
                 AppendGlitch(
                     *MacroCallAst->Name(),
@@ -20657,17 +20669,14 @@ private:
         {
             // Preserve the qualifier's locus before analysis replaces its AST node.
             const Vst::Node* QualifierVstNode = FindMappedVstNode(*Qualifier);
-            // We cannot analyze qualified identifiers before we've completed analysis of type definitions since we cannot determine if the type being referred to exists.
-            // If we are in a `using` macro, the type definitions would not have been analyzed yet at this point, so we relax this requirement.
-            if (_CurrentTaskPhase < Deferred_Type && ExprCtx.UsingContext != EUsingContext::InUsingContext)
+            // The qualifier may have been analyzed already, to classify the
+            // attribute it qualifies (see `SeparateAccessAttributes`).
+            if (!Qualifier->IsAnalyzed())
             {
-                AppendGlitch(QualifierVstNode, EDiagnostic::ErrSemantic_InvalidQualifier, "A qualified identifier was unable to be resolved.");
-                return SQualifier::Unknown();
-            }
-
-            if (TSPtr<CExpressionBase> AnalyzedQualifier = AnalyzeExpressionAst(Qualifier.AsRef(), ExprCtx.WithResultIsUsedAsQualifier(), ExprArgs))
-            {
-                Qualifier = AnalyzedQualifier;
+                if (TSPtr<CExpressionBase> AnalyzedQualifier = AnalyzeExpressionAst(Qualifier.AsRef(), ExprCtx.WithResultIsUsedAsQualifier(), ExprArgs))
+                {
+                    Qualifier = AnalyzedQualifier;
+                }
             }
 
             // if the qualifier evaluated to a type, try to interpret it as a CNominalType
@@ -21223,7 +21232,9 @@ private:
             TArray<const CClass*> Interfaces;
             TSet<const CDataDefinition*> InitializedByClassOverride;
 
-            if (!Class->IsExplicitlyConcrete())
+            // A class marked <concrete> is already required to initialize
+            // every data member (see `ValidateConcreteClassDataMemberValues`).
+            if (!Class->HasConcreteAttribute())
             {
                 for (const CClass* C = Class; C; C = C->_Superclass)
                 {
@@ -22221,20 +22232,6 @@ private:
             break;
         }
 
-        case ETypeKind::Castable:
-            if (!RequireTypeIsNotRecursive(PathStack, NonRecursiveTypes, &NormalType.AsChecked<CCastableType>().SuperType(), AstNode))
-            {
-                return false;
-            }
-            break;
-
-        case ETypeKind::Concrete:
-            if (!RequireTypeIsNotRecursive(PathStack, NonRecursiveTypes, &NormalType.AsChecked<CConcreteType>().SuperType(), AstNode))
-            {
-                return false;
-            }
-            break;
-
         case ETypeKind::Tuple:
         {
             const CTupleType& TupleType = NormalType.AsChecked<CTupleType>();
@@ -22405,7 +22402,7 @@ private:
         TSRef<CExprTypeAliasDefinition> TypeAliasDefinitionAst = TSRef<CExprTypeAliasDefinition>::New(TypeAlias, DefinitionAst.TakeElement(), DefinitionAst.TakeValueDomain(), DefinitionAst.TakeValue());
 
         // Analyze the RHS subexpression in a Deferred_Type task.
-        EnqueueDeferredTask(Deferred_Type, [this, TypeAliasDefinitionAst, &Identifier, TypeAlias, ExprCtx]()
+        EnqueueDeferredTypeTask(*TypeAlias, [this, TypeAliasDefinitionAst, &Identifier, TypeAlias, ExprCtx]()
         {
             TGuardValue<CScope*> ScopeGuard(_Context._Scope, &TypeAlias->_EnclosingScope);
             if (TSPtr<CExpressionBase> NewValue = AnalyzeExpressionAst(TypeAliasDefinitionAst->Value().AsRef(), ExprCtx.WithResultIsUsedAsType()))
@@ -22415,7 +22412,7 @@ private:
 
             STypeTypes TypeAliasTypes = GetTypeTypes(*TypeAliasDefinitionAst->Value());
 
-            TypeAlias->InitType(TypeAliasTypes._NegativeType, TypeAliasTypes._PositiveType);
+            TypeAlias->InitType(TypeAliasTypes._NegativeType, TypeAliasTypes._PositiveType, TypeAliasTypes._Constraints);
             TypeAliasDefinitionAst->SetResultType(TypeAlias->GetTypeType());
             Identifier.SetResultType(TypeAlias->GetTypeType());
         });
@@ -23274,6 +23271,7 @@ private:
         const CTypeBase* _NegativeType;
         const CTypeBase* _PositiveType;
         SEffectSet _Effects;
+        ETypeConstraintFlags _Constraints = ETypeConstraintFlags::None;
     };
 
     void AppendExpectedTypeGlitch(const CExpressionBase& Expression)
@@ -23294,7 +23292,8 @@ private:
                 ETypeTypesTag::Type,
                 TypeType->NegativeType(),
                 TypeType->PositiveType(),
-                EffectSets::Bot};
+                EffectSets::Bot,
+                TypeType->Constraints()};
         }
         if (_BuildParams._TargetVM == SBuildParams::EWhichVM::VerseVM)
         {
@@ -23505,13 +23504,22 @@ private:
 
     SInstantiatedFunction Instantiate(const CFunction& Function)
     {
+        RunDefinitionTask(_DeferredTypeTasks, Function);
+        // A parametric class is instantiated along with its parametric type
+        // function, and inherits as the class does.
+        for (const CClass* Class : Function.GetDefinitionsOfKind<CClass>())
+        {
+            RunDefinitionTask(_DeferredTypeTasks, *Class);
+        }
+        // The signature is analyzed on demand, so is only missing here if its
+        // analysis is in progress, i.e. depends on this use.
         const CFunctionType* FunctionType = Function._Signature.GetFunctionType();
-        if (!Function._Signature.GetFunctionType())
+        if (!FunctionType)
         {
             AppendGlitch(
                 *Function.GetDefineeAst(),
                 EDiagnostic::ErrSemantic_Unimplemented,
-                "Can't access a function from a preceding type.");
+                CUTF8String("The signature of function `%s` depends on itself.", Function.AsNameCString()));
             return {{}, nullptr, nullptr};
         }
 
@@ -23522,7 +23530,7 @@ private:
         // Corresponds to a successor iteration in Tarjan's SCC algorithm.
         if (FunctionVertex->_Number == -1)
         {
-            FunctionVertex = &StrongConnectFunctionVertex(FunctionIndex, FunctionVertex);
+            FunctionVertex = &StrongConnectFunctionVertex(Function, FunctionVertex);
             if (const CFunction* ContextFunction = _Context._Function)
             {
                 SFunctionVertex& ContextFunctionVertex = GetFunctionVertex(ContextFunction->Index());
@@ -23683,7 +23691,7 @@ private:
             }
             if (bChanged)
             {
-                return &_Program->GetOrCreateTypeType(ArgNegativeType, ArgPositiveType);
+                return &_Program->GetOrCreateTypeType(ArgNegativeType, ArgPositiveType, ArgTypeType->Constraints());
             }
             return nullptr;
         }
@@ -23987,6 +23995,51 @@ private:
             Task->_Destroy = [](SDeferredTask* Task) { static_cast<TaskType*>(Task)->~TaskType(); };
             Task->_Context = _Context;
         }
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    struct SDefinitionTask;
+
+    using TDefinitionTasks = TMap<const CDefinition*, SDefinitionTask>;
+
+    // Set the task analyzing part of `Definition` in `Tasks` (see
+    // `SDefinitionTask`).
+    template <typename FunctionType>
+    void SetDefinitionTask(TDefinitionTasks& Tasks, const CDefinition& Definition, FunctionType&& TaskBlock)
+    {
+        Tasks.Insert(&Definition, SDefinitionTask{uLang::ForwardArg<FunctionType>(TaskBlock), _Context});
+    }
+
+    // Run the task of `Definition` in `Tasks`, if it has yet to be.  Not until
+    // types are processed, as before then the names the task refers to may
+    // not yet be defined.  A cycle of definitions is left to the order the
+    // definitions are reached in, and to the checks for one.
+    void RunDefinitionTask(TDefinitionTasks& Tasks, const CDefinition& Definition)
+    {
+        if (_CurrentTaskPhase == Deferred__Invalid || _CurrentTaskPhase < Deferred_Type)
+        {
+            return;
+        }
+        SDefinitionTask* Task = Tasks.Find(&Definition);
+        if (!Task)
+        {
+            return;
+        }
+        SDefinitionTask DefinitionTask = Move(*Task);
+        Tasks.Remove(&Definition);
+        TGuardValue<SContext> ContextGuard(_Context, Move(DefinitionTask._Context));
+        DefinitionTask._TaskBlock();
+    }
+
+    // Enqueue `TaskBlock` at `Deferred_Type` to analyze the types `Definition`
+    // introduces, i.e. a class's super types, a type alias's type, or a
+    // function's signature, which the analysis of another definition's types
+    // may need (see `SDefinitionTask`).
+    template<typename FunctionType>
+    void EnqueueDeferredTypeTask(const CDefinition& Definition, FunctionType&& TaskBlock)
+    {
+        SetDefinitionTask(_DeferredTypeTasks, Definition, uLang::ForwardArg<FunctionType>(TaskBlock));
+        EnqueueDeferredTask(Deferred_Type, [this, &Definition] { RunDefinitionTask(_DeferredTypeTasks, Definition); });
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -24414,19 +24467,40 @@ private:
 
     SDeferredTaskList _DeferredTasks[Deferred__Num]; // Singly linked lists of tasks, each with its own arena
 
+    // A task analyzing part of a definition which the analysis of another
+    // definition may need before the task would otherwise be run, e.g. a
+    // class's super types, which the constraints (see `ETypeConstraintFlags`)
+    // of a type literal of the class depend on, or the body of a function
+    // without a result type, which the type of an invocation of it depends on.
+    // If so, the task is run then (see `RunDefinitionTask`), with the context
+    // it was set in, rather than later.
+    struct SDefinitionTask
+    {
+        TFunction<void()> _TaskBlock;
+        SContext _Context;
+    };
+
+    // The tasks analyzing the types definitions introduce that have yet to run
+    // (see `EnqueueDeferredTypeTask`).
+    TDefinitionTasks _DeferredTypeTasks;
+
+    // The tasks analyzing the bodies of functions without result types that
+    // have yet to run (see `StrongConnectFunctionVertex`).
+    TDefinitionTasks _DeferredFunctionBodyTasks;
+
     // Extra information for `CFunction` needed during semantic analysis
     struct SFunctionVertex
     {
         // Information relevant to Tarjan's SCC algorithm.  Functions that do
         // not specify a result type may require processing upon being
-        // referenced via an identifier.  In the case of recursive references,
-        // such functions are considered to be monomorphic with respect to other
-        // functions referenced in the same SCC.
+        // referenced via an identifier (see `_DeferredFunctionBodyTasks`).  In
+        // the case of recursive references, such functions are considered to
+        // be monomorphic with respect to other functions referenced in the
+        // same SCC.
         int32_t _Number = -1;
         int32_t _LowLink = -1;
         bool _OnStack = false;
         int32_t _NextStackIndex = -1;
-        TFunction<void()> _ProcessFunctionBody;
     };
 
     SFunctionVertex& GetFunctionVertex(const CFunction& Function)
@@ -24445,23 +24519,23 @@ private:
     }
 
     // Corresponds to `STRONGCONNECT` function from Tarjan's SCC algorithm.
-    SFunctionVertex& StrongConnectFunctionVertex(int32_t FunctionIndex, SFunctionVertex& FunctionVertex)
+    SFunctionVertex& StrongConnectFunctionVertex(const CFunction& Function, SFunctionVertex& FunctionVertex)
     {
-        return StrongConnectFunctionVertex(FunctionIndex, &FunctionVertex);
+        return StrongConnectFunctionVertex(Function, &FunctionVertex);
     }
 
-    SFunctionVertex& StrongConnectFunctionVertex(int32_t FunctionIndex, SFunctionVertex* FunctionVertex)
+    SFunctionVertex& StrongConnectFunctionVertex(const CFunction& Function, SFunctionVertex* FunctionVertex)
     {
+        const int32_t FunctionIndex = Function.Index();
         FunctionVertex->_Number = _NextFunctionNumber++;
         FunctionVertex->_LowLink = FunctionVertex->_Number;
 
         PushFunctionVertex(FunctionIndex, *FunctionVertex);
 
-        if (FunctionVertex->_ProcessFunctionBody)
-        {
-            FunctionVertex->_ProcessFunctionBody();
-            FunctionVertex = &_FunctionVertices[FunctionIndex];
-        }
+        // Analyzing the body may add function vertices, invalidating
+        // `FunctionVertex`.
+        RunDefinitionTask(_DeferredFunctionBodyTasks, Function);
+        FunctionVertex = &_FunctionVertices[FunctionIndex];
         if (FunctionVertex->_LowLink == FunctionVertex->_Number)
         {
             while (&PopFunctionVertex() != FunctionVertex)

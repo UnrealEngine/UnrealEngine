@@ -120,8 +120,6 @@ public:
     // CTypeBase interface.
     UE_API virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const override;
     virtual bool IsPersistable() const override { return false; }
-    virtual bool IsExplicitlyCastable() const override { return false; }
-    virtual bool IsExplicitlyConcrete() const override { return false; }
     virtual bool CanBeCustomAccessorDataType() const override { return false; };
 
     // CNominalType interface.
@@ -678,11 +676,8 @@ public:
     
     UE_API COptionType& GetOrCreateOptionType(const CTypeBase* ValueType);
     
-    UE_API CTypeType& GetOrCreateTypeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType);
+    UE_API CTypeType& GetOrCreateTypeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType, ETypeConstraintFlags Constraints = ETypeConstraintFlags::None);
     UE_API CTypeType& GetOrCreateSubtypeType(const CTypeBase* PositiveType);
-
-    CCastableType& GetOrCreateCastableType(const CTypeBase& SuperType);
-    CConcreteType& GetOrCreateConcreteType(const CTypeBase& SuperType);
 
     UE_API CTupleType& GetOrCreateTupleType(CTupleType::ElementArray&& Elements);
     UE_API CTupleType& GetOrCreateTupleType(
@@ -800,12 +795,6 @@ private:
 
     // Type types
     TMap<CTypeType::Key, TURef<CTypeType>> _TypeTypes;
-
-    // Castable types
-    TURefSet<CCastableType, CCastableType::Key> _CastableTypes;
-
-    // Concrete types
-    TURefSet<CConcreteType, CConcreteType::Key> _ConcreteTypes;
 
     // Named argument types
     TURefSet<CNamedType, CNamedType::Key> _NamedTypes;

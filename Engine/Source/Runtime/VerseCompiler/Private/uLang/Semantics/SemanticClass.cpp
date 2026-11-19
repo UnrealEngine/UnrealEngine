@@ -263,9 +263,19 @@ CClass* CClass::GetAvailableSuperclass(uint64_t UploadedAtFNVersion) const
     return nullptr;
 }
 
-const CTypeType* CClass::GetTypeType() const
+bool CClass::IsConstructorAccessibleFrom(const CScope& Scope) const
 {
-    return &GetProgram().GetOrCreateTypeType(this->_Negative, this);
+    return Scope.CanAccess(*this, DerivedConstructorAccessLevel());
+}
+
+const CTypeType* CClass::GetTypeType(const CScope* ReferencingScope) const
+{
+    // A type literal denotes exactly this class, so its type carries the
+    // constraints this class satisfies (see `ETypeConstraintFlags`).
+    const ETypeConstraintFlags Constraints = ReferencingScope
+        ? SemanticTypeUtils::TypeLiteralConstraints(*this, *ReferencingScope)
+        : SemanticTypeUtils::TypeLiteralConstraints(*this) & ~ETypeConstraintFlags::Concrete;
+    return &GetProgram().GetOrCreateTypeType(this->_Negative, this, Constraints);
 }
 
 // Only callable Phase > Deferred_Attributes
@@ -341,59 +351,117 @@ bool CClass::HasOrInheritsVar() const
 
 bool CClass::HasConcreteAttribute() const
 {
-    return GetEffectAttributable().HasAttributeClass(GetProgram()._concreteClass, GetProgram());
+    // The attribute may not have been analyzed yet; see `HasAttributeClassHack`.
+    return GetEffectAttributable().HasAttributeClassHack(GetProgram()._concreteClass, GetProgram());
 }
 
-const CClass* CClass::FindConcreteBase() const
+bool CClass::IsConcrete() const
 {
-    for (const CClass* Class = this; Class != nullptr; Class = Class->_Superclass)
+    if (IsInterface())
     {
-        if (Class->HasConcreteAttribute())
+        return false;
+    }
+    // The attribute may not have been analyzed yet; see `HasAttributeClassHack`.
+    const CSemanticProgram& Program = GetProgram();
+    if (GetEffectAttributable().HasAttributeClassHack(Program._abstractClass, Program))
+    {
+        return false;
+    }
+    // A class marked <concrete> is checked to be (see
+    // `ValidateConcreteClassDataMemberValues`), so is, regardless of whether
+    // its inheritance has been initialized.
+    if (HasConcreteAttribute())
+    {
+        return true;
+    }
+    // Every data member, including inherited ones and those of implemented
+    // interfaces, must have an initializer, or be overridden by one that does.
+    // Before FNv34.20 (see `EnforceConcreteInterfaceData`), those of interfaces
+    // were not required to.  The hierarchy may be cyclic while an erroneous
+    // program is being analyzed.
+    const CAstPackage* Package = GetPackage();
+    const bool bAddInterfaces = !Package || VerseFN::UploadedAtFNVersion::EnforceConcreteInterfaceData(Package->_UploadedAtFNVersion);
+    TSet<const CClass*> Visited;
+    TArray<const CClass*> Pending;
+    Pending.Add(this);
+    TArray<const CDataDefinition*> Uninitialized;
+    TSet<const CDataDefinition*> Overridden;
+    while (Pending.IsFilled())
+    {
+        const CClass* Class = Pending.Pop();
+        if (Visited.Contains(Class))
         {
-            return Class;
+            continue;
+        }
+        Visited.Insert(Class);
+        // The inherited members are not known until the inheritance is
+        // initialized.  Until then, the class is not concrete.
+        if (!Class->IsInheritanceInitialized())
+        {
+            return false;
+        }
+        if (Class->_Superclass)
+        {
+            Pending.Add(Class->_Superclass);
+        }
+        if (bAddInterfaces)
+        {
+            for (const CClass* Interface : Class->_SuperInterfaces)
+            {
+                Pending.Add(Interface);
+            }
+        }
+        for (const CDataDefinition* DataMember : Class->GetDefinitionsOfKind<CDataDefinition>())
+        {
+            if (!DataMember->HasInitializer())
+            {
+                Uninitialized.Add(DataMember);
+                continue;
+            }
+            for (const CDataDefinition* Base = DataMember->GetOverriddenDefinition(); Base && !Overridden.Contains(Base); Base = Base->GetOverriddenDefinition())
+            {
+                Overridden.Insert(Base);
+            }
         }
     }
-
-    return nullptr;
+    for (const CDataDefinition* DataMember : Uninitialized)
+    {
+        if (!Overridden.Contains(DataMember))
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
-const CClass* CClass::FindInitialConcreteBase() const
+bool CClass::IsCastable() const
 {
-    const CClass* Result = nullptr;
-    for (const CClass* Class = this; Class != nullptr; Class = Class->_Superclass)
+    if (IsParametric() || IsStruct())
     {
-        if (Class->HasConcreteAttribute())
-        {
-            Result = Class;
-        }
+        return false;
     }
-    return Result;
+    const CClass* AttributeClass = GetProgram()._attributeClass;
+    TSet<const CClass*> Visited;
+    for (const CClass* Class = this; Class && !Visited.Contains(Class); Class = Class->_Superclass)
+    {
+        if (Class == AttributeClass)
+        {
+            return false;
+        }
+        // The superclass is not known until the inheritance is initialized.
+        // Until then, the class is not castable, unless marked <castable>.
+        if (!Class->IsInheritanceInitialized())
+        {
+            return HasCastableAttribute();
+        }
+        Visited.Insert(Class);
+    }
+    return true;
 }
 
 bool CClass::HasCastableAttribute() const
 {
     return GetEffectAttributable().HasAttributeClassHack(GetProgram()._castableClass, GetProgram());
-}
-
-const CNominalType* CClass::FindExplicitlyCastableBase() const
-{
-    for (const CClass* Class = this; Class != nullptr; Class = Class->_Superclass)
-    {
-        if (Class->HasCastableAttribute())
-        {
-            return Class;
-        }
-
-        for (const CClass* Interface : Class->_SuperInterfaces)
-        {
-            if (const CNominalType* Result = Interface->FindExplicitlyCastableBase())
-            {
-                return Result;
-            }
-        }
-    }
-
-    return nullptr;
 }
 
 bool CClass::HasFinalSuperBaseAttribute() const
@@ -692,7 +760,7 @@ bool CClass::IsPersonaConstructible() const
     {
         return false;
     }
-    if (!IsStruct() && !IsExplicitlyConcrete())
+    if (!IsStruct() && !IsConcrete())
     {
         return false;
     }
