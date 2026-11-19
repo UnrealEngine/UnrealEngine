@@ -267,26 +267,9 @@ struct FOnDemandContainerEntry
 	uint32					ContainerFlags = 0; // EOnDemandContainerEntryFlags
 	uint32					FileContainerFlags = 0; // EIoContainerFlags
 	uint32					PartitionCount = 0;
-	/**
-	 * Optional package lookup tables, stored in the PackageLookupSize bytes before DataOffset. Older readers skip them.
-	 * Both are uint32 arrays, exposed as FOnDemandContainerTocView::PackageBucketStart and PackageChunkIndex:
-	 * - PackageBucketStart: (1 << PackageLookupBucketBits) + 1 entries. A package's bucket is the top PackageLookupBucketBits number
-	 *   of bits of its PackageId. The container header's PackageIds are sorted, so bucket B's packages are
-	 *   PackageIds[PackageBucketStart[B]] up to, not including, PackageIds[PackageBucketStart[B + 1]].
-	 * - PackageChunkIndex: PackageLookupCount entries in PackageIds order. Entry I is the index of package I's
-	 *   package data chunk in this TOC's sorted ChunkIds, so finding the chunk needs no search.
-	 * No ContainerFlags bit, since tools compare ContainerFlags for equality.
-	 */
-	uint32					PackageLookupSize = 0;
-	uint32					PackageLookupCount = 0;
-	uint32					PackageLookupBucketBits = 0;
-	int8					Pad[20] = {0};
+	int8					Pad[32] = {0};
 };
 static_assert(sizeof(FOnDemandContainerEntry) == 128);
-static_assert(offsetof(FOnDemandContainerEntry, PartitionCount) == 92
-	&& offsetof(FOnDemandContainerEntry, PackageLookupSize) == 96
-	&& offsetof(FOnDemandContainerEntry, PackageLookupCount) == 100
-	&& offsetof(FOnDemandContainerEntry, PackageLookupBucketBits) == 104);
 
 struct FOnDemandChunkBlockInfo
 {
@@ -394,8 +377,7 @@ struct FOnDemandContainerTocView
 enum class EOnDemandTocReaderOptions : uint32
 {
 	None		= 0,
-	MemoryMap	= (1 << 0),
-	MapContainerHeader	= (1 << 1)
+	MemoryMap	= (1 << 0)
 };
 ENUM_CLASS_FLAGS(EOnDemandTocReaderOptions);
 
@@ -467,8 +449,19 @@ struct FOnDemandContainerEntry
 	uint32					ContainerFlags = 0; // EOnDemandContainerEntryFlags
 	uint32					FileContainerFlags = 0; // EIoContainerFlags
 	uint32					PartitionCount = 0;
-	// Bytes 96 to 107 are reserved for the package lookup table fields in Release-44.00
-	uint8					ReservedPackageLookup[12] = {0};
+	/**
+	 * Optional package lookup tables, stored in the PackageLookupSize bytes before DataOffset. Older readers skip them.
+	 * Both are uint32 arrays, exposed as FOnDemandContainerTocView::PackageBucketStart and PackageChunkIndex:
+	 * - PackageBucketStart: (1 << PackageLookupBucketBits) + 1 entries. A package's bucket is the top PackageLookupBucketBits number
+	 *   of bits of its PackageId. The container header's PackageIds are sorted, so bucket B's packages are
+	 *   PackageIds[PackageBucketStart[B]] up to, not including, PackageIds[PackageBucketStart[B + 1]].
+	 * - PackageChunkIndex: PackageLookupCount entries in PackageIds order. Entry I is the index of package I's
+	 *   package data chunk in this TOC's sorted ChunkIds, so finding the chunk needs no search.
+	 * No ContainerFlags bit, since tools compare ContainerFlags for equality.
+	 */
+	uint32					PackageLookupSize = 0;
+	uint32					PackageLookupCount = 0;
+	uint32					PackageLookupBucketBits = 0;
 	/**
 	 * Attached chunks are stored outside of [DataOffset, DataOffset + DataSize) so readers that predate them skip
 	 * the data. A zero count means the container has no attached chunks. The section starts with the entry table
@@ -482,6 +475,9 @@ struct FOnDemandContainerEntry
 };
 static_assert(sizeof(FOnDemandContainerEntry) == 128);
 static_assert(offsetof(FOnDemandContainerEntry, PartitionCount) == 92
+	&& offsetof(FOnDemandContainerEntry, PackageLookupSize) == 96
+	&& offsetof(FOnDemandContainerEntry, PackageLookupCount) == 100
+	&& offsetof(FOnDemandContainerEntry, PackageLookupBucketBits) == 104
 	&& offsetof(FOnDemandContainerEntry, AttachedChunkCount) == 108
 	&& offsetof(FOnDemandContainerEntry, AttachedChunksOffset) == 112
 	&& offsetof(FOnDemandContainerEntry, AttachedChunksSize) == 116);
@@ -538,7 +534,8 @@ enum class EOnDemandTocReaderOptions : uint32
 	None				= 0,
 	MemoryMap			= (1 << 0),
 	/** Read or map the attached chunks of the container, an invalid attached chunk section fails the read. */
-	ReadAttachedChunks	= (1 << 1)
+	ReadAttachedChunks	= (1 << 1),
+	MapContainerHeader	= (1 << 2)
 };
 ENUM_CLASS_FLAGS(EOnDemandTocReaderOptions);
 
