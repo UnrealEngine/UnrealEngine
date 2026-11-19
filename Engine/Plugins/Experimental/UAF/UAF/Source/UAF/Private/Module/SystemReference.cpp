@@ -708,8 +708,52 @@ bool FSystemReference::RunEventByName_Internal(FName InEventName, float InDeltaT
 }
 
 #if WITH_EDITOR
+namespace Private
+{
+	// Game thread only, like RunInitialTickInEditor.
+	static int32 GInitialTickInEditorSuppressCount = 0;
+	// Systems whose initial tick was skipped while suppressed; they get it when the last suppression lifts.
+	static TArray<TWeakPtr<FAnimNextModuleInstance>> GInitialTicksDeferredInEditor;
+}
+
+void FSystemReference::SuppressInitialTickInEditor(bool bInSuppress)
+{
+	check(IsInGameThread());
+	Private::GInitialTickInEditorSuppressCount += bInSuppress ? 1 : -1;
+	ensure(Private::GInitialTickInEditorSuppressCount >= 0);
+	if (Private::GInitialTickInEditorSuppressCount > 0)
+	{
+		return;
+	}
+
+	// The suppression is over: systems registered meanwhile (the reinstanced copied actors) get the initial tick they skipped, so
+	// they show a pose in editor worlds that do not tick.
+	TArray<TWeakPtr<FAnimNextModuleInstance>> Deferred = MoveTemp(Private::GInitialTicksDeferredInEditor);
+	for (const TWeakPtr<FAnimNextModuleInstance>& WeakInstance : Deferred)
+	{
+		if (TSharedPtr<FAnimNextModuleInstance> Instance = WeakInstance.Pin())
+		{
+			if (Instance->GetWorldType() == EWorldType::Editor || Instance->GetWorldType() == EWorldType::EditorPreview)
+			{
+				FModuleEventTickFunction::InitializeAndRunModule(*Instance);
+			}
+		}
+	}
+}
+
 void FSystemReference::RunInitialTickInEditor() const
 {
+	if (Private::GInitialTickInEditorSuppressCount > 0)
+	{
+		// Advanced Copy suppresses the tick for the whole copy: a copied actor is reinstanced while its system still calls into the
+		// source asset's classes. Remember the system; it is ticked when the copy completes.
+		if (IsValid())
+		{
+			Private::GInitialTicksDeferredInEditor.Add(Ptr);
+		}
+		return;
+	}
+
 	if (IsValid())
 	{
 		// In editor worlds we run a linearized 'initial tick' to ensure we generate an initial output pose, as these worlds dont always tick

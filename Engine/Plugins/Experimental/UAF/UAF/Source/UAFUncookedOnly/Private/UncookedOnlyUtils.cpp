@@ -63,6 +63,7 @@
 #include "UObject/PropertyIterator.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
+#include "RigVMModel/RigVMClient.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/PropertyVisitor.h"
 #include "UObject/UnrealType.h"
@@ -875,6 +876,130 @@ void FUtils::RetrieveReferencedSharedVariableSources(const UUAFRigVMAsset* InAss
 				}
 				return true;
 			});
+}
+
+bool FUtils::RepairFunctionReferenceByName(FAnimNextFunctionReference& InOutReference, const UUAFRigVMAsset* InAsset, const TMap<FGuid, FRigVMGraphFunctionHeader>& InPublishedHeaders)
+{
+#if WITH_EDITORONLY_DATA
+	// EventName is the mangled call name ("__InternalCall_<Function>"); headers carry the bare name.
+	if (InOutReference.GetEventName().IsNone() || InAsset == nullptr || InAsset->HasAnyFlags(RF_NeedLoad))
+	{
+		return false;
+	}
+	const FName FunctionName(*InOutReference.GetDisplayName());
+	if (FunctionName.IsNone())
+	{
+		return false;
+	}
+
+	// Only repair a reference that belongs to this asset: a copy keeps the source's object name, so the reference may still name
+	// the source counterpart of the asset being fixed. A genuinely different asset is left alone.
+	const UObject* ReferencedObject = InOutReference.GetObject().Get();
+
+	// An ownerless reference names an external public function by Guid alone; rebinding it by name would retarget it.
+	if (ReferencedObject == nullptr)
+	{
+		return false;
+	}
+	if (ReferencedObject != InAsset && ReferencedObject->GetFName() != InAsset->GetFName())
+	{
+		return false;
+	}
+
+	// Same object name is not proof of being this asset's source counterpart; if the referenced asset still owns the function, leave it.
+	if (ReferencedObject != InAsset && DoesFunctionExistInLiveLibrary(InOutReference))
+	{
+		return false;
+	}
+
+	// Headers come from the caller: what duplication published, or the asset's own store. Gathering an asset's exports here would
+	// compile it, which dominated the cost of a copy.
+	const TMap<FGuid, FRigVMGraphFunctionHeader>& PublishedHeaders = InPublishedHeaders;
+	const FGuid StoredGuid = InOutReference.GetFunctionGuid();
+
+	// Already a function the copy produced: nothing to fix, and this keeps the pass idempotent.
+	if (PublishedHeaders.Contains(StoredGuid))
+	{
+		return false;
+	}
+
+	// Functions of this asset are the ones whose host lives inside it ("<AssetPath>:EditorData").
+	const FString AssetPathName = InAsset->GetPathName();
+	const FRigVMGraphFunctionHeader* Found = nullptr;
+	for (const TPair<FGuid, FRigVMGraphFunctionHeader>& Pair : PublishedHeaders)
+	{
+		// Anchored prefix: the asset path must be followed by ':' or end the string, else "/Pkg/A.A" matches "/Pkg/A.ABC:EditorData".
+		const FString HostPathString = Pair.Value.LibraryPointer.GetHostPath().ToString();
+		const bool bHostBelongsToAsset = HostPathString.StartsWith(AssetPathName, ESearchCase::CaseSensitive)
+			&& (HostPathString.Len() == AssetPathName.Len() || HostPathString[AssetPathName.Len()] == TEXT(':'));
+		if (Pair.Value.Name == FunctionName && bHostBelongsToAsset)
+		{
+			Found = &Pair.Value;
+			break;
+		}
+	}
+
+	if (Found == nullptr || !Found->IsValid() || Found->LibraryPointer.GetGuid() == StoredGuid)
+	{
+		return false;
+	}
+
+	InOutReference = FAnimNextFunctionReference::FromHeader(*Found, InAsset);
+	return true;
+#else
+	return false;
+#endif
+}
+
+bool FUtils::RemapDuplicatedFunctionReferenceGuid(FAnimNextFunctionReference& InOutReference, const TMap<FGuid, FGuid>& InFunctionGuidOldToNew, const TMap<FGuid, FRigVMGraphFunctionHeader>& InPublishedHeaders, const UUAFRigVMAsset* InPreferredAsset)
+{
+	if (InOutReference.IsNone() || InFunctionGuidOldToNew.IsEmpty())
+	{
+		return false;
+	}
+
+	// Duplication re-GUIDs every function and re-aims references inside the RigVM model, but a binding stores its target's Guid
+	// where the model cannot see it; left alone it names the source's function and resolves to nothing once the copy stands alone.
+	const FGuid StoredGuid = InOutReference.GetFunctionGuid();
+	const FGuid* NewGuid = InFunctionGuidOldToNew.Find(StoredGuid);
+	if (NewGuid == nullptr || *NewGuid == StoredGuid)
+	{
+		// The map only knows Guids duplication re-stamped. A Guid stale before the copy matches nothing, and ResolveFunctionHeader
+		// only falls back to the name for an invalid Guid, not a stale one, so repair by name here.
+		return RepairFunctionReferenceByName(InOutReference, InPreferredAsset, InPublishedHeaders);
+	}
+
+	// The published header is the source of truth; searching a store would compile that asset, and it may still be the source.
+	FRigVMGraphFunctionHeader NewHeader;
+	if (const FRigVMGraphFunctionHeader* Published = InPublishedHeaders.Find(*NewGuid))
+	{
+		if (Published->IsValid())
+		{
+			NewHeader = *Published;
+		}
+	}
+
+	if (!NewHeader.IsValid())
+	{
+		// A new Guid without a published header: fall back to the name rather than leave the reference on the source.
+		return RepairFunctionReferenceByName(InOutReference, InPreferredAsset, InPublishedHeaders);
+	}
+
+	// The owner must be the UAF asset, not its EditorData host: ResolveFunctionHeader's fast path casts the owner to UUAFRigVMAsset,
+	// and a failed cast sends every later resolution through the asset-registry scan (about 100x slower).
+	const UObject* NewOwner = NewHeader.LibraryPointer.GetHostPath().GetWithoutSubPath().ResolveObject();
+	if (NewOwner == nullptr)
+	{
+		NewOwner = InOutReference.GetObject().Get();
+	}
+	if (NewOwner == nullptr)
+	{
+		NewOwner = InPreferredAsset;
+	}
+
+	// FromHeader is the only sanctioned way to author a reference; it keeps name and variant consistent with the new identity.
+	InOutReference = FAnimNextFunctionReference::FromHeader(NewHeader, NewOwner);
+	return true;
 }
 
 void FUtils::CompileVariableBindings(const FRigVMCompileSettings& InSettings, UUAFRigVMAsset* InAsset, TArray<URigVMGraph*>& OutGraphs)
@@ -1950,6 +2075,50 @@ bool FUtils::ReStampStaleFunctionReferenceGuid(FAnimNextFunctionReference& InOut
 
 	InOutReference = FAnimNextFunctionReference::FromHeader(Header, InOutReference.GetObject().Get());
 	return true;
+}
+
+bool FUtils::RepairFunctionReferenceByNameOnOwner(FAnimNextFunctionReference& InOutReference)
+{
+#if WITH_EDITORONLY_DATA
+	// Only a reference that names a loaded asset and resolves to none of its functions, by identity or variant Guid.
+	const UUAFRigVMAsset* Owner = Cast<UUAFRigVMAsset>(InOutReference.GetObject().Get());
+	if (Owner == nullptr || Owner->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad) || !InOutReference.GetFunctionGuid().IsValid())
+	{
+		return false;
+	}
+	if (ResolveFunctionHeader(InOutReference).IsValid())
+	{
+		return false;
+	}
+	const UUAFRigVMAssetEditorData* EditorData = GetEditorData<UUAFRigVMAssetEditorData>(Owner);
+	if (EditorData == nullptr)
+	{
+		return false;
+	}
+	return RepairFunctionReferenceByName(InOutReference, Owner, GetFunctionHeadersByGuid(EditorData));
+#else
+	return false;
+#endif
+}
+
+TMap<FGuid, FRigVMGraphFunctionHeader> FUtils::GetFunctionHeadersByGuid(const UUAFRigVMAssetEditorData* InEditorData)
+{
+	TMap<FGuid, FRigVMGraphFunctionHeader> Headers;
+	if (InEditorData == nullptr)
+	{
+		return Headers;
+	}
+	for (const TArray<FRigVMGraphFunctionData>* Functions : { &InEditorData->GraphFunctionStore.PublicFunctions, &InEditorData->GraphFunctionStore.PrivateFunctions })
+	{
+		for (const FRigVMGraphFunctionData& FunctionData : *Functions)
+		{
+			if (FunctionData.Header.IsValid())
+			{
+				Headers.Add(FunctionData.Header.LibraryPointer.GetGuid(), FunctionData.Header);
+			}
+		}
+	}
+	return Headers;
 }
 
 static void AddParamToSet(const FAnimNextExport& InNewParam, TSet<FAnimNextExport>& OutExports)
@@ -3142,6 +3311,36 @@ bool FUtils::TryUpgradeLegacyVariableReferencePin(UEdGraphNode* InNode, FName In
 	LegacyPin->BreakAllPinLinks();
 	InNode->RemovePin(LegacyPin);
 	return true;
+}
+
+bool FUtils::IsPinLinkedIncludingSubPins(const UEdGraphPin* InPin)
+{
+	if (InPin == nullptr)
+	{
+		return false;
+	}
+	if (InPin->LinkedTo.Num() > 0)
+	{
+		return true;
+	}
+	for (const UEdGraphPin* SubPin : InPin->SubPins)
+	{
+		if (IsPinLinkedIncludingSubPins(SubPin))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void FUtils::SetPinTypeRecombiningSplitPins(UEdGraphPin* InPin, const FEdGraphPinType& InNewType)
+{
+	if (InPin->SubPins.Num() > 0)
+	{
+		InPin->GetSchema()->RecombinePin(InPin->SubPins[0]);
+	}
+	InPin->BreakAllPinLinks();
+	InPin->PinType = InNewType;
 }
 
 bool FUtils::IsInputScopeVariable(const FAnimNextVariableReference& InReference)

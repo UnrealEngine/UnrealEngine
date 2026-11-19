@@ -33,6 +33,8 @@
 #include "IWorkspaceEditorModule.h"
 #include "ObjectTools.h"
 #include "UncookedOnlyUtils.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelCollection.h"
+#include "UAF/AbstractSkeleton/LabelReference.h"
 #include "UAFAssetRegistryDataVersion.h"
 #include "Animation/Skeleton.h"
 #include "AnimNextRigVMFunctionData.h"
@@ -421,6 +423,11 @@ void UUAFRigVMAssetEditorData::PostDuplicate(bool bDuplicateForPIE)
 	// Fresh function identities BEFORE HandlePackageDone patches and registers references.
 	GetRigVMClient()->HandlePostDuplicate(bDuplicateForPIE);
 
+	// A binding stores its target function's Guid outside the RigVM model; re-aim those onto this asset's new identities before the
+	// recompile, with this asset's own function store as the header source. References into sibling assets of an Advanced Copy are
+	// re-aimed in OnAdvancedCopyComplete, once every asset exists.
+	RemapDuplicatedFunctionReferenceGuids(GetRigVMClient()->GetLastDuplicateFunctionGuidRemap(), UE::UAF::UncookedOnly::FUtils::GetFunctionHeadersByGuid(this));
+
 	HandlePackageDone();
 }
 
@@ -567,8 +574,39 @@ void UpgradeLegacyBindableTextInPin(URigVMController* InController, URigVMPin* I
 	InController->SetPinDefaultValue(InPin, NewDefaultValue, true, false, false, true);
 }
 
-// Rewrites pin defaults at the granularity of a whole function reference or bindable, because deeper sub-pins would split the value.
-void ReStampStaleFunctionReferencesInPin(URigVMController* InController, URigVMPin* InPin)
+// Imports an exported struct value, applies InFixer to it and exports it again; false when nothing changed.
+bool FixUpExportedStructValue(const UScriptStruct* InScriptStruct, const FString& InValue, const TCHAR* InExportedTextMarker,
+	TFunctionRef<int32(const UStruct*, void*)> InFixer, FString& OutValue)
+{
+	// Any value that could need fixing carries the marker in its exported text
+	if (!InValue.Contains(InExportedTextMarker))
+	{
+		return false;
+	}
+
+	FInstancedStruct Value;
+	Value.InitializeAs(InScriptStruct);
+	{
+		FRigVMPinDefaultValueImportErrorContext ErrorPipe(ELogVerbosity::Verbose);
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogExec, ErrorPipe.GetMaxVerbosity());
+		InScriptStruct->ImportText(*InValue, Value.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, &ErrorPipe, InScriptStruct->GetName());
+	}
+
+	if (InFixer(InScriptStruct, Value.GetMutableMemory()) <= 0)
+	{
+		return false;
+	}
+
+	// Passing the value as its own defaults forces a full export: pointer-equal defaults disable
+	// per-property delta omission (see FProperty::ExportText_Direct).
+	OutValue.Reset();
+	InScriptStruct->ExportText(OutValue, Value.GetMemory(), Value.GetMemory(), nullptr, PPF_SerializedAsImportText, nullptr);
+	return true;
+}
+
+// Rewrites at the granularity of a whole value of the matched struct or of a bindable; deeper sub-pins would split the value.
+void FixUpStructValuesInPin(URigVMController* InController, URigVMPin* InPin, const UScriptStruct* InMatchType, const TCHAR* InExportedTextMarker,
+	TFunctionRef<int32(const UStruct*, void*)> InFixer)
 {
 	using namespace UE::UAF::UncookedOnly;
 
@@ -579,7 +617,7 @@ void ReStampStaleFunctionReferencesInPin(URigVMController* InController, URigVMP
 
 	const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InPin->GetCPPTypeObject());
 	const bool bAtomicValue = ScriptStruct != nullptr && !InPin->IsArray()
-		&& (ScriptStruct == FAnimNextFunctionReference::StaticStruct()
+		&& (ScriptStruct == InMatchType
 			|| ScriptStruct->IsChildOf(FBindableValueBase::StaticStruct())
 			|| ScriptStruct->IsChildOf(FBindableOutputBase::StaticStruct())
 			|| InPin->GetSubPins().IsEmpty());
@@ -587,32 +625,14 @@ void ReStampStaleFunctionReferencesInPin(URigVMController* InController, URigVMP
 	{
 		for (URigVMPin* SubPin : InPin->GetSubPins())
 		{
-			ReStampStaleFunctionReferencesInPin(InController, SubPin);
+			FixUpStructValuesInPin(InController, SubPin, InMatchType, InExportedTextMarker, InFixer);
 		}
 		return;
 	}
 
-	// Any value that could need re-stamping carries a serialized Guid in its exported text
-	const FString DefaultValue = InPin->GetDefaultValue();
-	if (!DefaultValue.Contains(TEXT("FunctionGuid=")))
+	FString NewDefaultValue;
+	if (FixUpExportedStructValue(ScriptStruct, InPin->GetDefaultValue(), InExportedTextMarker, InFixer, NewDefaultValue))
 	{
-		return;
-	}
-
-	FInstancedStruct Value;
-	Value.InitializeAs(ScriptStruct);
-	{
-		FRigVMPinDefaultValueImportErrorContext ErrorPipe(ELogVerbosity::Verbose);
-		LOG_SCOPE_VERBOSITY_OVERRIDE(LogExec, ErrorPipe.GetMaxVerbosity());
-		ScriptStruct->ImportText(*DefaultValue, Value.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, &ErrorPipe, ScriptStruct->GetName());
-	}
-
-	if (BindingPropertyUtils::ReStampStaleFunctionReferences(ScriptStruct, Value.GetMutableMemory()) > 0)
-	{
-		FString NewDefaultValue;
-		// Passing the value as its own defaults forces a full export: pointer-equal defaults disable
-		// per-property delta omission (see FProperty::ExportText_Direct).
-		ScriptStruct->ExportText(NewDefaultValue, Value.GetMemory(), Value.GetMemory(), nullptr, PPF_SerializedAsImportText, nullptr);
 		InController->SetPinDefaultValue(InPin, NewDefaultValue, true, false, false, true);
 	}
 }
@@ -650,6 +670,100 @@ void UUAFRigVMAssetEditorData::ReStampStaleFunctionReferencesOnLoad()
 	// References saved while FromHeader stamped the variant Guid fail runtime dispatch, which matches the
 	// compiled identity Guid only. Fix them in memory wherever they are stored; the recompile that follows
 	// on load bakes the corrected Guids, and the asset heals on disk at its next save.
+	FixUpFunctionReferences([](const UStruct* InStructType, void* InStructMemory)
+	{
+		return BindingPropertyUtils::ReStampStaleFunctionReferences(InStructType, InStructMemory);
+	});
+}
+
+bool UUAFRigVMAssetEditorData::OnAdvancedCopyComplete(const TMap<FSoftObjectPath, FSoftObjectPath>& Redirects)
+{
+	// The base host relocates identifiers, type maps and exported-text paths; UAF adds only the binding fixup.
+	const bool bBaseChanged = IRigVMClientHost::OnAdvancedCopyComplete(Redirects);
+
+	// The base remap re-pointed label references to the copied collections; their label Guids are still the source's.
+	const int32 NumLabelReferencesRemapped = RemapLabelReferencesToDuplicatedCollections(Redirects);
+
+	// Final pass once every asset in the copy is duplicated: references to siblings copied later were unresolvable in PostDuplicate.
+	// The accumulated maps are reset when the copy starts and when it ends, which scopes them to this copy; this is their only reader.
+	const int32 NumRemapped = RemapDuplicatedFunctionReferenceGuids(FRigVMClient::GetAccumulatedDuplicateFunctionGuidRemap(), FRigVMClient::GetAccumulatedDuplicateFunctionHeaders());
+
+	// This asset's compiled binding data has to be regenerated: StateTree and UAF binding blobs store function references as full
+	// object paths that no remap sees, and only a recompile rewrites them (it took the dual-mount PIE of a copied level from
+	// hundreds of missing-function errors to none). It is a request, not a compile: the RigVM customization calls this per asset
+	// while the batch is still half-remapped and holds every host's auto recompile, then compiles every host once, callees before
+	// callers, with consistent types. A compile here ran against the mixed types and the VM refuses that bytecode. Without such a
+	// bracket (no customization in the copy) the request compiles immediately, as before.
+	RequestAutoVMRecompilation();
+
+	// The recompile changed derived data, so the asset is saved whatever the remaps did.
+	return bBaseChanged || NumRemapped > 0 || NumLabelReferencesRemapped > 0 || true;
+}
+
+int32 UUAFRigVMAssetEditorData::RemapDuplicatedFunctionReferenceGuids(const TMap<FGuid, FGuid>& InFunctionGuidOldToNew, const TMap<FGuid, FRigVMGraphFunctionHeader>& InPublishedHeaders)
+{
+	using namespace UE::UAF::UncookedOnly;
+
+	if (InFunctionGuidOldToNew.IsEmpty())
+	{
+		return 0;
+	}
+
+	int32 NumRemapped = 0;
+	const UUAFRigVMAsset* OwningAsset = FUtils::GetAsset<UUAFRigVMAsset>(this);
+
+	FixUpFunctionReferences([&InFunctionGuidOldToNew, &InPublishedHeaders, &NumRemapped, OwningAsset](const UStruct* InStructType, void* InStructMemory)
+	{
+		const int32 NumHere = BindingPropertyUtils::RemapDuplicatedFunctionReferenceGuids(InStructType, InStructMemory, InFunctionGuidOldToNew, InPublishedHeaders, OwningAsset);
+		NumRemapped += NumHere;
+		return NumHere;
+	});
+
+	return NumRemapped;
+}
+
+void UUAFRigVMAssetEditorData::FixUpFunctionReferences(TFunctionRef<int32(const UStruct*, void*)> InFixer)
+{
+	// Any value that could need re-stamping carries a serialized Guid in its exported text
+	FixUpStructValues(FAnimNextFunctionReference::StaticStruct(), TEXT("FunctionGuid="), InFixer);
+}
+
+int32 UUAFRigVMAssetEditorData::RemapLabelReferencesToDuplicatedCollections(const TMap<FSoftObjectPath, FSoftObjectPath>& InRedirects)
+{
+	using namespace UE::UAF::UncookedOnly;
+
+	// Both ends are loaded: the copy was duplicated from the source during this copy
+	BindingPropertyUtils::FLabelCollectionSources Sources;
+	for (const TPair<FSoftObjectPath, FSoftObjectPath>& Redirect : InRedirects)
+	{
+		if (const UAbstractSkeletonLabelCollection* Copy = Cast<UAbstractSkeletonLabelCollection>(Redirect.Value.ResolveObject()))
+		{
+			if (const UAbstractSkeletonLabelCollection* Source = Cast<UAbstractSkeletonLabelCollection>(Redirect.Key.ResolveObject()))
+			{
+				Sources.Add(Copy, Source);
+			}
+		}
+	}
+	if (Sources.IsEmpty())
+	{
+		return 0;
+	}
+
+	int32 NumRemapped = 0;
+	FixUpStructValues(FUAFLabelReference::StaticStruct(), TEXT("LabelGuid="), [&NumRemapped, &Sources](const UStruct* InStructType, void* InStructMemory)
+	{
+		const int32 NumHere = BindingPropertyUtils::RemapLabelReferencesToDuplicatedCollections(InStructType, InStructMemory, Sources);
+		NumRemapped += NumHere;
+		return NumHere;
+	});
+	return NumRemapped;
+}
+
+// Shared traversal for the function-reference and label-reference fixups; they differ only in what they do to a value.
+void UUAFRigVMAssetEditorData::FixUpStructValues(const UScriptStruct* InMatchType, const TCHAR* InExportedTextMarker, TFunctionRef<int32(const UStruct*, void*)> InFixer)
+{
+	using namespace UE::UAF::UncookedOnly;
+
 	UUAFRigVMAsset* Asset = FUtils::GetAsset<UUAFRigVMAsset>(this);
 	if (Asset == nullptr)
 	{
@@ -658,10 +772,9 @@ void UUAFRigVMAssetEditorData::ReStampStaleFunctionReferencesOnLoad()
 
 	// Instanced data anywhere under the asset (state tree nodes, layer providers, anim node descs, ...).
 	// Graph models keep their values as pin default text instead and are handled below.
-	BindingPropertyUtils::ReStampStaleFunctionReferences(*Asset);
+	InFixer(Asset->GetClass(), Asset);
 
-	// Gather the sub-objects before the re-stamp: resolving a reference can query the asset registry, which runs
-	// GetAssetRegistryTags on in-memory assets and can create UObjects. That is not allowed inside ForEachObjectWithOuter.
+	// Gather first: resolving a reference can create UObjects via the asset registry, which ForEachObjectWithOuter forbids.
 	TArray<UObject*> SubObjects;
 	GetObjectsWithOuter(Asset, SubObjects, EGetObjectsFlags::IncludeNestedObjects);
 	for (UObject* SubObject : SubObjects)
@@ -669,7 +782,7 @@ void UUAFRigVMAssetEditorData::ReStampStaleFunctionReferencesOnLoad()
 		if (!SubObject->IsA<URigVMGraph>() && !SubObject->IsInA(URigVMGraph::StaticClass())
 			&& !SubObject->IsA<UEdGraph>() && !SubObject->IsInA(UEdGraph::StaticClass()))
 		{
-			BindingPropertyUtils::ReStampStaleFunctionReferences(*SubObject);
+			InFixer(SubObject->GetClass(), SubObject);
 		}
 	}
 
@@ -686,10 +799,16 @@ void UUAFRigVMAssetEditorData::ReStampStaleFunctionReferencesOnLoad()
 		{
 			for (URigVMPin* Pin : Node->GetPins())
 			{
-				ReStampStaleFunctionReferencesInPin(Controller, Pin);
+				FixUpStructValuesInPin(Controller, Pin, InMatchType, InExportedTextMarker, InFixer);
 			}
 		}
 	}
+
+	// A trait root pin also keeps its default as text in a property bag, which the pin walk above does not reach
+	GetRigVMClient()->RemapTraitDefaultValues([InExportedTextMarker, &InFixer](const UScriptStruct* InTraitStruct, const FString& InValue, FString& OutValue)
+	{
+		return InTraitStruct != nullptr && FixUpExportedStructValue(InTraitStruct, InValue, InExportedTextMarker, InFixer, OutValue);
+	});
 }
 
 void UUAFRigVMAssetEditorData::GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const
@@ -2343,11 +2462,14 @@ void UUAFRigVMAssetEditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifT
 
 		case ERigVMGraphNotifType::PinDefaultValueChanged:
 			{
-				if (InGraph->GetRuntimeAST().IsValid())
+				// Cached AST only: GetRuntimeAST() builds one on demand, and this notification can arrive mid-RepopulatePinsOnNode where a
+				// build over half-rebuilt nodes crashes. An absent AST has nothing to invalidate.
+				const TSharedPtr<FRigVMParserAST> ExistingAST = InGraph->GetCachedRuntimeAST();
+				if (ExistingAST.IsValid())
 				{
 					URigVMPin* RootPin = CastChecked<URigVMPin>(InSubject)->GetRootPin();
 					FRigVMASTProxy RootPinProxy = FRigVMASTProxy::MakeFromUObject(RootPin);
-					const FRigVMExprAST* Expression = InGraph->GetRuntimeAST()->GetExprForSubject(RootPinProxy);
+					const FRigVMExprAST* Expression = ExistingAST->GetExprForSubject(RootPinProxy);
 					if (Expression == nullptr)
 					{
 						InGraph->ClearAST();

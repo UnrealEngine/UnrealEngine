@@ -200,6 +200,7 @@ struct FAdvancedCopyParams
 	bool bCopyOverAllDestinationOverlaps = false;
 	bool bShouldSuppressUI = false;
 	bool bShouldCheckForDependencies = false;
+	bool bCopySelectionUnfiltered = false;
 	FAdvancedCopyCompletedEvent OnCopyComplete;
 	
 	UE_DEPRECATED(5.0, "This function has been deprecated, use GetSelectedPackageOrFolderNames")
@@ -233,6 +234,7 @@ struct FAdvancedCopyParams
 		, bCopyOverAllDestinationOverlaps(true)
 		, bShouldSuppressUI(false)
 		, bShouldCheckForDependencies(true)
+		, bCopySelectionUnfiltered(false)
 		, SelectedPackageOrFolderNames(InSelectedPackageOrFolderNames)
 		, DropLocationForAdvancedCopy(InDropLocationForAdvancedCopy)
 	{
@@ -299,6 +301,16 @@ namespace UE::AssetTools
 	// Does NOT fire when AssetTools.UseHeaderPatchingAdvancedCopy=true,
 	// which operates on package headers rather than UObjects.
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnAdvancedCopyPackagesPreSaveObjects, const FDuplicatedObjects& /* DuplicatedObjects */);
+
+	// Fires at the start of every Advanced Copy, before anything is duplicated. Always followed by exactly one
+	// FOnAdvancedCopyPackagesComplete, so the pair can bracket work that must not run on half-copied content.
+	DECLARE_MULTICAST_DELEGATE(FOnAdvancedCopyPackagesBegin);
+
+	// Fires at the end of every Advanced Copy, after the copied packages were saved and right after the
+	// caller's FAdvancedCopyParams::OnCopyComplete, with the same rename data. Unlike OnCopyComplete it does
+	// not depend on what the caller or the selected items' customizations bound, so it fires for folder
+	// selections too.
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAdvancedCopyPackagesComplete, bool /* bSuccess */, const TArray<FAssetRenameData>& /* AllCopiedAssets */);
 }
 
 UINTERFACE(MinimalApi, BlueprintType, meta = (CannotImplementInterfaceInBlueprint))
@@ -716,6 +728,12 @@ public:
 	/** Event issued during AdvancedCopyPackages after duplication + ref consolidation but before save, with the per-package source -> duplicate map.
 	 * For object copy path only, not fired when using header patching (UseHeaderPatchingAdvancedCopy) */
 	virtual UE::AssetTools::FOnAdvancedCopyPackagesPreSaveObjects& GetOnAdvancedCopyPackagesPreSaveObjects() = 0;
+
+	/** Event issued at the start of every Advanced Copy, before anything is duplicated. Always paired with GetOnAdvancedCopyPackagesComplete. */
+	virtual UE::AssetTools::FOnAdvancedCopyPackagesBegin& GetOnAdvancedCopyPackagesBegin() = 0;
+
+	/** Event issued at the end of every Advanced Copy, after save, with the same rename data as FAdvancedCopyParams::OnCopyComplete. */
+	virtual UE::AssetTools::FOnAdvancedCopyPackagesComplete& GetOnAdvancedCopyPackagesComplete() = 0;
 
 	/* Given a set of packages to copy, generate the map of those packages to destination filenames */
 	virtual void GenerateAdvancedCopyDestinations(FAdvancedCopyParams& InParams, const TArray<FName>& InPackageNamesToCopy, const UAdvancedCopyCustomization* CopyCustomization, TMap<FString, FString>& OutPackagesAndDestinations) const = 0;

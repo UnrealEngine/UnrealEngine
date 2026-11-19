@@ -15,6 +15,7 @@
 #include "UObject/GCObjectScopeGuard.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/PropertyVisitor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/SCS_Node.h"
 #include "Exporters/Exporter.h"
@@ -81,6 +82,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimSequenceHelpers.h"
 #include "UObject/SavePackage.h"
 #include "Dialogs/Dialogs.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -117,6 +119,7 @@
 #include "Misc/AssetFilterData.h"
 
 #include "AssetHeaderPatcher.h"
+#include "BlueprintCompilationManager.h"
 #include "Algo/Copy.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetTools)
@@ -500,6 +503,34 @@ namespace UE::AssetTools::Private
 	 * Default is false.
 	 */
 	bool bEnableHeaderPatching = false;
+
+	/** Advanced Copy consolidates Blueprint classes, which can leave instanced defaults typed to the old class; see RestoreNulledBlueprintDefaults. */
+	bool bRestoreNulledBlueprintDefaults = true;
+	FAutoConsoleVariableRef CVarRestoreNulledBlueprintDefaults(
+		TEXT("AssetTools.AdvancedCopyRestoreNulledBlueprintDefaults"),
+		bRestoreNulledBlueprintDefaults,
+		TEXT("After consolidating copied Blueprint classes, restore object defaults the class change nulled from their source counterparts."),
+		ECVF_Default
+	);
+
+	/** A copy keeps its sources, so instances and child Blueprints of a copied class that were not copied themselves must stay on the source class. */
+	bool bReinstanceOnlyCopiedInstances = true;
+	FAutoConsoleVariableRef CVarReinstanceOnlyCopiedInstances(
+		TEXT("AssetTools.AdvancedCopyReinstanceOnlyCopiedInstances"),
+		bReinstanceOnlyCopiedInstances,
+		TEXT("Limit the Blueprint class swap of an Advanced Copy to instances and child Blueprints inside the copied packages; everything else keeps the source class."),
+		ECVF_Default
+	);
+
+	/** Every copied package gets consolidation rows, not only the copied dependencies of other copied packages. */
+	bool bConsolidateEveryCopy = true;
+	FAutoConsoleVariableRef CVarConsolidateEveryCopy(
+		TEXT("AssetTools.AdvancedCopyConsolidateEveryCopy"),
+		bConsolidateEveryCopy,
+		TEXT("Consolidate every copied package, so a copy nothing else in the batch depends on still has its self-references redirected."),
+		ECVF_Default
+	);
+
 	FAutoConsoleVariableRef CVarEnableHeaderPatching(
 		TEXT("AssetTools.UseHeaderPatchingAdvancedCopy"),
 		bEnableHeaderPatching,
@@ -2495,9 +2526,27 @@ void UAssetToolsImpl::GetAllAdvancedCopySources(FName SelectedPackage, FAdvanced
 		AssetRegistry.GetAssetsByPackageName(SelectedPackage, SourceAssetData);
 		// Check if this is a folder before using the filter to exclude assets
 		bool bIsFolder = SourceAssetData.Num() == 0;
+
+		FARFilter ExclusionFilter = CopyCustomization->GetARFilter();
+		if (CopyParams.bCopySelectionUnfiltered)
+		{
+			// The selection's own plugin counts as in-scope content: drop its root from the exclusion filter so
+			// dependencies inside it are gathered even when the plugin is not a project plugin.
+			const FString SelectedPackageString = SelectedPackage.ToString();
+			const int32 SecondSlash = SelectedPackageString.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 1);
+			const FString SelectionRoot = SecondSlash != INDEX_NONE ? SelectedPackageString.Left(SecondSlash) : SelectedPackageString;
+			if (SelectionRoot != TEXT("/Engine"))
+			{
+				ExclusionFilter.PackagePaths.Remove(FName(*SelectionRoot));
+			}
+		}
 		FARCompiledFilter CompiledExclusionFilter;
-		AssetRegistry.CompileFilter(CopyCustomization->GetARFilter(), CompiledExclusionFilter);
-		AssetRegistry.UseFilterToExcludeAssets(SourceAssetData, CompiledExclusionFilter);
+		AssetRegistry.CompileFilter(ExclusionFilter, CompiledExclusionFilter);
+		if (!CopyParams.bCopySelectionUnfiltered)
+		{
+			AssetRegistry.UseFilterToExcludeAssets(SourceAssetData, CompiledExclusionFilter);
+		}
+
 		// If this is a valid asset
 		if (SourceAssetData.Num() > 0 || bIsFolder)
 		{
@@ -2511,6 +2560,191 @@ void UAssetToolsImpl::GetAllAdvancedCopySources(FName SelectedPackage, FAdvanced
 			RecursiveGetDependenciesAdvanced(SelectedPackage, CopyParams, CurrentDependencies, DependencyMap, CompiledExclusionFilter, SourceAssetData);
 		}
 		OutPackageNamesToCopy.Append(CurrentDependencies);
+	}
+}
+
+
+namespace UE::AssetTools::Private
+{
+	/**
+	 * Consolidating a copied Blueprint's class retypes every property that named the source class, but an instanced default
+	 * created while the class was still the source class keeps that class. The next save sees a value whose class does not
+	 * match its property and nulls it ("Serialized A for a property of B. Reference will be nulled"). Stock Advanced Copy
+	 * never retyped those properties, which is why it never hit this. Restore each such null from the source default,
+	 * mapped to its copy. Two walks per side: the generated class (SCS and inherited-component templates) and the CDO, which
+	 * is outered to the package and owns the native default subobjects. Objects pair up by their path under that root, since
+	 * subobject names are only unique per outer. Nested values (struct members, container elements, static-array slots) are
+	 * visited too; ResolveVisitedPathByName finds the matching value on the source object.
+	 */
+	static bool RestoreNulledBlueprintDefaults(UBlueprint* CopiedBlueprint, const UBlueprint* SourceBlueprint, const TMap<UObject*, UObject*>& SourceToCopy, const TSet<FName>& DestinationPackageNames);
+
+	/**
+	 * PropertyVisitorHelpers::ResolveVisitedPath only resolves a path on the struct that owns the visited properties or a subclass
+	 * of it, so a path recorded by UStruct::Visit on one object cannot be applied to an object of a different UStruct that declares
+	 * the same properties, such as a Blueprint class and a duplicate of it. This resolver matches each step by property name and
+	 * type instead, keeping the visited static-array or container index. Returns the address of the value on Object, or nullptr
+	 * when a step has no equivalent there (no property of that name or type, an index past the end of a container).
+	 */
+	static const void* ResolveVisitedPathByName(const UObject* Object, const FPropertyVisitorPath& Path)
+	{
+		const void* Data = Object;
+		const UStruct* Struct = Object->GetClass();
+		const FProperty* ContainerProperty = nullptr;
+
+		auto Descend = [&Struct, &ContainerProperty](const FProperty* Property)
+		{
+			Struct = nullptr;
+			ContainerProperty = nullptr;
+			if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+			{
+				Struct = StructProperty->Struct;
+			}
+			else if (Property->IsA<FArrayProperty>() || Property->IsA<FSetProperty>() || Property->IsA<FMapProperty>())
+			{
+				ContainerProperty = Property;
+			}
+		};
+
+		for (const FPropertyVisitorInfo& Info : Path.GetPath())
+		{
+			if (Info.Property == nullptr)
+			{
+				return nullptr;
+			}
+
+			switch (Info.PropertyInfo)
+			{
+			case EPropertyVisitorInfoType::None:
+			case EPropertyVisitorInfoType::StaticArrayIndex:
+			{
+				const FProperty* Parallel = Struct != nullptr ? FindFProperty<FProperty>(Struct, Info.Property->GetFName()) : nullptr;
+				const int32 Index = Info.PropertyInfo == EPropertyVisitorInfoType::StaticArrayIndex ? Info.Index : 0;
+				if (Parallel == nullptr || Parallel->GetClass() != Info.Property->GetClass() || Index < 0 || Index >= Parallel->ArrayDim)
+				{
+					return nullptr;
+				}
+				Data = Parallel->ContainerPtrToValuePtr<void>(Data, Index);
+				Descend(Parallel);
+				break;
+			}
+			case EPropertyVisitorInfoType::ContainerIndex:
+			case EPropertyVisitorInfoType::MapKey:
+			case EPropertyVisitorInfoType::MapValue:
+			{
+				const FProperty* Element = nullptr;
+				if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(ContainerProperty))
+				{
+					FScriptArrayHelper Helper(ArrayProperty, Data);
+					if (!Helper.IsValidIndex(Info.Index))
+					{
+						return nullptr;
+					}
+					Data = Helper.GetRawPtr(Info.Index);
+					Element = ArrayProperty->Inner;
+				}
+				else if (const FSetProperty* SetProperty = CastField<FSetProperty>(ContainerProperty))
+				{
+					FScriptSetHelper Helper(SetProperty, Data);
+					if (!Helper.IsValidIndex(Info.Index))
+					{
+						return nullptr;
+					}
+					Data = Helper.GetElementPtr(Info.Index);
+					Element = SetProperty->ElementProp;
+				}
+				else if (const FMapProperty* MapProperty = CastField<FMapProperty>(ContainerProperty))
+				{
+					FScriptMapHelper Helper(MapProperty, Data);
+					if (!Helper.IsValidIndex(Info.Index))
+					{
+						return nullptr;
+					}
+					const bool bKey = Info.PropertyInfo == EPropertyVisitorInfoType::MapKey;
+					Data = bKey ? Helper.GetKeyPtr(Info.Index) : Helper.GetValuePtr(Info.Index);
+					Element = bKey ? MapProperty->KeyProp : MapProperty->ValueProp;
+				}
+				if (Element == nullptr || Element->GetClass() != Info.Property->GetClass())
+				{
+					return nullptr;
+				}
+				Descend(Element);
+				break;
+			}
+			default:
+				return nullptr;
+			}
+		}
+		return Data;
+	}
+
+	static bool RestoreNulledBlueprintDefaults(UBlueprint* CopiedBlueprint, const UBlueprint* SourceBlueprint, const TMap<UObject*, UObject*>& SourceToCopy, const TSet<FName>& DestinationPackageNames)
+	{
+		if (CopiedBlueprint == nullptr || CopiedBlueprint->GeneratedClass == nullptr || SourceBlueprint == nullptr || SourceBlueprint->GeneratedClass == nullptr)
+		{
+			return false;
+		}
+		UObject* CopyCDO = CopiedBlueprint->GeneratedClass->GetDefaultObject(/*bCreateIfNeeded=*/false);
+		UObject* SourceCDO = SourceBlueprint->GeneratedClass->GetDefaultObject(/*bCreateIfNeeded=*/false);
+		if (CopyCDO == nullptr || SourceCDO == nullptr)
+		{
+			return false;
+		}
+
+		// Keyed by root and relative path, so a template's subobject and a CDO subobject of the same name stay apart.
+		auto GatherObjectsByPath = [](UClass* Class, UObject* CDO, TMap<FString, UObject*>& OutObjectsByPath)
+		{
+			OutObjectsByPath.Add(TEXT("CDO"), CDO);
+			ForEachObjectWithOuter(Class, [&OutObjectsByPath, Class](UObject* Inner)
+			{
+				OutObjectsByPath.Add(TEXT("Class:") + Inner->GetPathName(Class), Inner);
+			}, EGetObjectsFlags::IncludeNestedObjects);
+			ForEachObjectWithOuter(CDO, [&OutObjectsByPath, CDO](UObject* Inner)
+			{
+				OutObjectsByPath.Add(TEXT("CDO:") + Inner->GetPathName(CDO), Inner);
+			}, EGetObjectsFlags::IncludeNestedObjects);
+		};
+		TMap<FString, UObject*> CopyObjectsByPath;
+		TMap<FString, UObject*> SourceObjectsByPath;
+		GatherObjectsByPath(CopiedBlueprint->GeneratedClass, CopyCDO, CopyObjectsByPath);
+		GatherObjectsByPath(SourceBlueprint->GeneratedClass, SourceCDO, SourceObjectsByPath);
+
+		bool bRestoredAny = false;
+		for (const TPair<FString, UObject*>& PathAndCopy : CopyObjectsByPath)
+		{
+			UObject* CopyObject = PathAndCopy.Value;
+			const UObject* SourceObject = SourceObjectsByPath.FindRef(PathAndCopy.Key);
+			if (SourceObject == nullptr)
+			{
+				continue;
+			}
+
+			CopyObject->GetClass()->Visit(CopyObject, [SourceObject, &SourceToCopy, &DestinationPackageNames, &bRestoredAny](const FPropertyVisitorContext& Context)
+			{
+				const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Context.Path.Top().Property);
+				if (ObjectProperty == nullptr)
+				{
+					return EPropertyVisitorControlFlow::StepInto;
+				}
+
+				const bool bTypedToCopiedClass = ObjectProperty->PropertyClass != nullptr && ObjectProperty->PropertyClass->GetPackage() != nullptr
+					&& DestinationPackageNames.Contains(ObjectProperty->PropertyClass->GetPackage()->GetFName());
+				if (!bTypedToCopiedClass || ObjectProperty->GetObjectPropertyValue(Context.Data.PropertyData) != nullptr)
+				{
+					return EPropertyVisitorControlFlow::StepOver;
+				}
+
+				const void* SourceValuePtr = ResolveVisitedPathByName(SourceObject, Context.Path);
+				UObject* SourceValue = SourceValuePtr != nullptr ? ObjectProperty->GetObjectPropertyValue(SourceValuePtr) : nullptr;
+				UObject* const* RestoredValue = SourceValue != nullptr ? SourceToCopy.Find(SourceValue) : nullptr;
+				if (RestoredValue != nullptr && *RestoredValue != nullptr && (*RestoredValue)->IsA(ObjectProperty->PropertyClass))
+				{
+					ObjectProperty->SetObjectPropertyValue(Context.Data.PropertyData, *RestoredValue);
+					bRestoredAny = true;
+				}
+				return EPropertyVisitorControlFlow::StepOver;
+			}, FPropertyVisitorContext::EScope::ObjectRefs);
+		}
+		return bRestoredAny;
 	}
 }
 
@@ -2546,6 +2780,13 @@ bool UAssetToolsImpl::AdvancedCopyPackages(
 
 		TUniquePtr<FScopedSlowTask> LoopProgress;
 
+#if WITH_EDITOR
+		// No compression for duplicated anim sequences until the batch (save and completion callback
+		// included) is over: thousands of fresh duplicates compressing in-session is minutes of wasted
+		// work, and the copies compress on demand in the first session that plays them.
+		TArray<TUniquePtr<UE::Anim::Compression::FScopedCompressionGuard>> AnimCompressionGuards;
+#endif
+
 		if (UE::AssetTools::Private::bEnableHeaderPatching)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(AdvancedCopyPackages.HeaderPatching);
@@ -2578,15 +2819,46 @@ bool UAssetToolsImpl::AdvancedCopyPackages(
 
 			bool bHasErrors = Patcher.HasErrors();
 			TMap<FString, FAssetHeaderPatcher::EResult> ErroredFiles;
+			TMap<FString, FString> FallbackSourceAndDestPackages;
 			if (bHasErrors)
 			{
 				ErroredFiles = Patcher.GetErrorFiles();
+
+				// Some package files cannot be header-patched - typically pre-5.0 files without a
+				// soft-object-path table. Header patching is just an optimization to avoid loading.
+				// So for these files route them through the default full asset fixup path.
+				TSet<FString> ErroredFilenames;
+				ErroredFilenames.Reserve(ErroredFiles.Num());
+				for (const TPair<FString, FAssetHeaderPatcher::EResult>& FilenameAndResult : ErroredFiles)
+				{
+					ErroredFilenames.Add(FPaths::ConvertRelativePathToFull(FilenameAndResult.Key));
+				}
+
+				for (const TPair<FString, FString>& SourceAndDest : SourceAndDestPackages)
+				{
+					FString SrcFilename;
+					if (FPackageName::DoesPackageExist(SourceAndDest.Key, &SrcFilename) &&
+						ErroredFilenames.Contains(FPaths::ConvertRelativePathToFull(SrcFilename)))
+					{
+						FallbackSourceAndDestPackages.Add(SourceAndDest.Key, SourceAndDest.Value);
+					}
+				}
+			}
+
+			if (!FallbackSourceAndDestPackages.IsEmpty())
+			{
+				TGuardValue<bool> DisableHeaderPatching(UE::AssetTools::Private::bEnableHeaderPatching, false);
+				AdvancedCopyPackages(FallbackSourceAndDestPackages, bForceAutosave, bCopyOverAllDestinationOverlaps, OutDuplicatedObjects, NotificationSeverityFilter);
+			}
+
+			if (bHasErrors)
+			{
 				AdvancedCopyLog.NewPage(LOCTEXT("AdvancedCopyPackages_SourceControlErrorsListPage", "Revision Control Errors"));
 			}
 
 			// reporting files with copy errors and filtering successful ones
 			for (const auto& FilenameAndResult : ErroredFiles)
-			{			
+			{
 				AdvancedCopyLog.Error(FText::Format(LOCTEXT("AdvancedCopyPackages_CouldNotProcessError", "{0} could not be processed: {1}"), FText::FromString(FilenameAndResult.Key), FText::FromString(*LexToString(FilenameAndResult.Value))));
 			}
 
@@ -2697,6 +2969,12 @@ bool UAssetToolsImpl::AdvancedCopyPackages(
 
 							if (UObject* NewObject = ObjectTools::DuplicateSingleObject(ExistingObject, PGN, ObjectsUserRefusedToFullyLoad, bShouldPromptForDestinationConflict, &DuplicatedObjects))
 							{
+#if WITH_EDITOR
+								if (UAnimSequence* NewAnimSequence = Cast<UAnimSequence>(NewObject))
+								{
+									AnimCompressionGuards.Emplace(MakeUnique<UE::Anim::Compression::FScopedCompressionGuard>(NewAnimSequence));
+								}
+#endif
 								ExistingObjectSet.Add(ExistingObject);
 								NewObjectSet.Add(NewObject);
 								DuplicatedObjectsForEachPackage.Add(MoveTemp(DuplicatedObjects));
@@ -2721,7 +2999,7 @@ bool UAssetToolsImpl::AdvancedCopyPackages(
 
 		TMap<UObject*, TArray<UObject*, TInlineAllocator<1>>> Consolidations;
 		TArray<ObjectTools::FReplaceRequest> Requests;
-		auto ConsolidatePendingObjects = [&Consolidations, &Requests, &ObjectsAndSubObjectsToReplaceWithin, &ExistingObjectSet]()
+		auto ConsolidatePendingObjects = [&Consolidations, &Requests, &ObjectsAndSubObjectsToReplaceWithin, &ExistingObjectSet, &SuccessfullyCopiedDestinationPackages]()
 		{
 			check(Requests.Num() == 0);
 
@@ -2732,17 +3010,129 @@ bool UAssetToolsImpl::AdvancedCopyPackages(
 				{
 					Requests.Add(ObjectTools::FReplaceRequest{ Consolidation.Key, Consolidation.Value });
 				}
-				ObjectTools::ConsolidateObjects(Requests, ObjectsAndSubObjectsToReplaceWithin, ExistingObjectSet, false);
+
+				// ConsolidateObjects swaps the class of EVERY live instance of a consolidated Blueprint class and reparents every child
+				// Blueprint, limited only by this exclusion set. Those semantics suit a merge that deletes its sources; a copy keeps them,
+				// so an open level's actors or a child Blueprint that were not copied must stay on the source class.
+				TSet<UObject*> ObjectsToLeaveAlone = ExistingObjectSet;
+				if (UE::AssetTools::Private::bReinstanceOnlyCopiedInstances)
+				{
+					const TSet<UPackage*> DestinationPackages(SuccessfullyCopiedDestinationPackages);
+					auto IsOutsideCopy = [&DestinationPackages](const UObject* Object)
+					{
+						if (DestinationPackages.Contains(Object->GetPackage()))
+						{
+							return false;
+						}
+
+						// An externally packaged actor reports its own package; the level it belongs to decides.
+						const ULevel* Level = Object->GetTypedOuter<ULevel>();
+						return Level == nullptr || !DestinationPackages.Contains(Level->GetPackage());
+					};
+
+					for (const ObjectTools::FReplaceRequest& Request : Requests)
+					{
+						for (UObject* OldObject : Request.Old)
+						{
+							const UBlueprint* OldBlueprint = Cast<UBlueprint>(OldObject);
+							if (OldBlueprint == nullptr || OldBlueprint->GeneratedClass == nullptr)
+							{
+								continue;
+							}
+
+							TArray<UObject*> Instances;
+							GetObjectsOfClass(OldBlueprint->GeneratedClass, Instances, /*bIncludeDerivedClasses=*/false, RF_ClassDefaultObject);
+							for (UObject* Instance : Instances)
+							{
+								if (IsOutsideCopy(Instance))
+								{
+									ObjectsToLeaveAlone.Add(Instance);
+								}
+							}
+
+							TArray<UClass*> ChildClasses;
+							GetDerivedClasses(OldBlueprint->GeneratedClass, ChildClasses, /*bRecursive=*/false);
+							for (const UClass* ChildClass : ChildClasses)
+							{
+								UBlueprint* ChildBlueprint = Cast<UBlueprint>(ChildClass->ClassGeneratedBy);
+								if (ChildBlueprint != nullptr && IsOutsideCopy(ChildBlueprint))
+								{
+									ObjectsToLeaveAlone.Add(ChildBlueprint);
+								}
+							}
+						}
+					}
+				}
+
+				// Every request is a copy of its old objects, so a copy referring to itself is the intended result.
+				ObjectTools::ConsolidateObjects(Requests, ObjectsAndSubObjectsToReplaceWithin, ObjectsToLeaveAlone, false, /*bWarnAboutRootSet=*/false, /*bAllowSelfReference=*/true);
 
 				Consolidations.Reset();
 				Requests.Reset();
 			}
 		};
 
-		TArray<FName> Dependencies;
-		for (FName SuccessfullyCopiedPackage : SuccessfullyCopiedSourcePackages)
+		// Map instead of IndexOfByKey: thousands of copied packages x dozens of dependencies each made
+		// the linear scan a double-digit-minutes quadratic.
+		TMap<FName, int32> CopiedSourcePackageIndices;
+		CopiedSourcePackageIndices.Reserve(SuccessfullyCopiedSourcePackages.Num());
+		for (int32 PackageIndex = 0; PackageIndex < SuccessfullyCopiedSourcePackages.Num(); ++PackageIndex)
 		{
+			CopiedSourcePackageIndices.Add(SuccessfullyCopiedSourcePackages[PackageIndex], PackageIndex);
+		}
+
+		// One consolidation row per duplicated object of a copied package, plus the class and CDO of a duplicated Blueprint: its
+		// class is regenerated, not duplicated, so no row maps source class to copy class and class-typed references would stay
+		// on the source.
+		auto AddConsolidationRows = [&Consolidations, &DuplicatedObjectsForEachPackage](int32 PackageIndex, bool bAssetsOnly)
+		{
+			Consolidations.Reserve(Consolidations.Num() + DuplicatedObjectsForEachPackage[PackageIndex].Num());
+			for (const TPair<TSoftObjectPtr<UObject>, TSoftObjectPtr<UObject>>& Duplication : DuplicatedObjectsForEachPackage[PackageIndex])
+			{
+				UObject* SourceObject = Duplication.Key.Get();
+				UObject* NewObject = Duplication.Value.Get();
+				if (SourceObject && NewObject)
+				{
+					// A package's own rows only need its assets: duplication already remapped its internal references, and a copied
+					// level's actors must not become requests (the class swap trashes some of them under the consolidation).
+					if (bAssetsOnly && (!SourceObject->IsAsset() || SourceObject->IsA<UWorld>()))
+					{
+						continue;
+					}
+
+					Consolidations.FindOrAdd(NewObject).AddUnique(SourceObject);
+
+					const UBlueprint* SourceBlueprint = Cast<UBlueprint>(SourceObject);
+					UBlueprint* NewBlueprint = Cast<UBlueprint>(NewObject);
+					if (SourceBlueprint && NewBlueprint
+						&& SourceBlueprint->GeneratedClass && NewBlueprint->GeneratedClass
+						&& SourceBlueprint->GeneratedClass != NewBlueprint->GeneratedClass)
+					{
+						Consolidations.FindOrAdd(NewBlueprint->GeneratedClass).AddUnique(SourceBlueprint->GeneratedClass);
+
+						UObject* SourceCDO = SourceBlueprint->GeneratedClass->GetDefaultObject(/*bCreateIfNeeded=*/false);
+						UObject* NewCDO = NewBlueprint->GeneratedClass->GetDefaultObject(/*bCreateIfNeeded=*/false);
+						if (SourceCDO && NewCDO && SourceCDO != NewCDO)
+						{
+							Consolidations.FindOrAdd(NewCDO).AddUnique(SourceCDO);
+						}
+					}
+				}
+			}
+		};
+
+		TArray<FName> Dependencies;
+		for (int32 PackageIndex = 0; PackageIndex < SuccessfullyCopiedSourcePackages.Num(); ++PackageIndex)
+		{
+			const FName SuccessfullyCopiedPackage = SuccessfullyCopiedSourcePackages[PackageIndex];
 			LoopProgress->EnterProgressFrame();
+
+			// Rows used to be added only for the copied DEPENDENCIES of each package, so a copy nothing else in the batch depends on
+			// (a single selected Blueprint, say) was never consolidated and kept its class-typed self-references on the source.
+			if (UE::AssetTools::Private::bConsolidateEveryCopy)
+			{
+				AddConsolidationRows(PackageIndex, /*bAssetsOnly=*/true);
+			}
 
 			Dependencies.Reset();
 			AssetRegistryModule.Get().GetDependencies(SuccessfullyCopiedPackage, Dependencies);
@@ -2763,19 +3153,10 @@ bool UAssetToolsImpl::AdvancedCopyPackages(
 
 			for (FName Dependency : Dependencies)
 			{
-				const int32 DependencyIndex = SuccessfullyCopiedSourcePackages.IndexOfByKey(Dependency);
-				if (DependencyIndex != INDEX_NONE)
+				const int32* DependencyIndexPtr = CopiedSourcePackageIndices.Find(Dependency);
+				if (DependencyIndexPtr != nullptr)
 				{
-					Consolidations.Reserve(Consolidations.Num() + DuplicatedObjectsForEachPackage[DependencyIndex].Num());
-					for (const TPair<TSoftObjectPtr<UObject>, TSoftObjectPtr<UObject>>& Duplication : DuplicatedObjectsForEachPackage[DependencyIndex])
-					{
-						UObject* SourceObject = Duplication.Key.Get();
-						UObject* NewObject = Duplication.Value.Get();
-						if (SourceObject && NewObject)
-						{
-							Consolidations.FindOrAdd(NewObject).AddUnique(SourceObject);
-						}
-					}
+					AddConsolidationRows(*DependencyIndexPtr, /*bAssetsOnly=*/false);
 				}
 			}
 		}
@@ -2785,7 +3166,46 @@ bool UAssetToolsImpl::AdvancedCopyPackages(
 		ConsolidatePendingObjects();
 		check(Consolidations.Num() == 0);
 
-		ObjectTools::CompileBlueprintsAfterRefUpdate(NewObjectSet.Array());
+		if (UE::AssetTools::Private::bRestoreNulledBlueprintDefaults)
+		{
+			TMap<UObject*, UObject*> SourceToCopy;
+			TSet<FName> DestinationPackageNames;
+			for (const TMap<TSoftObjectPtr<UObject>, TSoftObjectPtr<UObject>>& PackageDuplications : DuplicatedObjectsForEachPackage)
+			{
+				for (const TPair<TSoftObjectPtr<UObject>, TSoftObjectPtr<UObject>>& Duplication : PackageDuplications)
+				{
+					if (UObject* SourceObject = Duplication.Key.Get())
+					{
+						if (UObject* CopiedObject = Duplication.Value.Get())
+						{
+							SourceToCopy.Add(SourceObject, CopiedObject);
+							DestinationPackageNames.Add(CopiedObject->GetPackage()->GetFName());
+						}
+					}
+				}
+			}
+			for (const TPair<UObject*, UObject*>& Pair : SourceToCopy)
+			{
+				UE::AssetTools::Private::RestoreNulledBlueprintDefaults(Cast<UBlueprint>(Pair.Value), Cast<UBlueprint>(Pair.Key), SourceToCopy, DestinationPackageNames);
+			}
+		}
+
+		// Recompile the copied Blueprints in ONE batch. Compiling them one at a time reinstances each
+		// against the not-yet-recompiled rest, whose bytecode still points into class layouts the
+		// earlier compiles freed; with interdependent Blueprint families that is an access violation.
+		bool bAnyBlueprintQueued = false;
+		for (UObject* CopiedObject : NewObjectSet)
+		{
+			if (UBlueprint* CopiedBlueprint = Cast<UBlueprint>(CopiedObject))
+			{
+				FBlueprintCompilationManager::QueueForCompilation(CopiedBlueprint);
+				bAnyBlueprintQueued = true;
+			}
+		}
+		if (bAnyBlueprintQueued)
+		{
+			FBlueprintCompilationManager::FlushCompilationQueueAndReinstance();
+		}
 
 		// Broadcast before serialization so subscribers can mutate state
 		// of the duplicates and have those changes picked up by the save below.
@@ -2885,8 +3305,20 @@ UE::AssetTools::FOnAdvancedCopyPackagesPreSaveObjects& UAssetToolsImpl::GetOnAdv
 	return OnAdvancedCopyPackagesPreSaveObjectsDelegate;
 }
 
+UE::AssetTools::FOnAdvancedCopyPackagesBegin& UAssetToolsImpl::GetOnAdvancedCopyPackagesBegin()
+{
+	return OnAdvancedCopyPackagesBeginDelegate;
+}
+
+UE::AssetTools::FOnAdvancedCopyPackagesComplete& UAssetToolsImpl::GetOnAdvancedCopyPackagesComplete()
+{
+	return OnAdvancedCopyPackagesCompleteDelegate;
+}
+
 bool UAssetToolsImpl::AdvancedCopyPackages(const FAdvancedCopyParams& CopyParams, const TArray<TMap<FString, FString>>& PackagesAndDestinations) const
 {
+	OnAdvancedCopyPackagesBeginDelegate.Broadcast();
+
 	bool bResult = false;
 	FDuplicatedObjects DuplicatedObjects;
 	
@@ -2896,22 +3328,70 @@ bool UAssetToolsImpl::AdvancedCopyPackages(const FAdvancedCopyParams& CopyParams
 		bResult = AdvancedCopyPackages(FlattenedDestinationMap, CopyParams.bShouldForceSave, CopyParams.bCopyOverAllDestinationOverlaps, &DuplicatedObjects, EMessageSeverity::Info);
 	}
 
-	if (CopyParams.OnCopyComplete.IsBound())
+	TArray<FAssetRenameData> AllCopiedAssets;
+	if (CopyParams.OnCopyComplete.IsBound() || OnAdvancedCopyPackagesCompleteDelegate.IsBound())
 	{
-		TArray<FAssetRenameData> AllCopiedAssets;
 		for (const TMap<TSoftObjectPtr<UObject>, TSoftObjectPtr<UObject>>& PerPackageCopies : DuplicatedObjects)
 		{
 			for (const TPair<TSoftObjectPtr<UObject>, TSoftObjectPtr<UObject>>& AssetSourceAndCopy : PerPackageCopies)
 			{
 				const TSoftObjectPtr<UObject>& CopiedAsset = AssetSourceAndCopy.Value;
+
+				// A degenerate row whose value IS the source object would make completion consumers remap
+				// and save the SOURCE asset; skip it (the fallback below derives its real destination).
+				if (AssetSourceAndCopy.Key.ToSoftObjectPath() == CopiedAsset.ToSoftObjectPath())
+				{
+					continue;
+				}
+
 				FAssetRenameData& AssetRenameData = AllCopiedAssets.Emplace_GetRef(TWeakObjectPtr(CopiedAsset.Get()), CopiedAsset.GetLongPackageName(), CopiedAsset.GetAssetName());
 				AssetRenameData.OldObjectPath = AssetSourceAndCopy.Key.ToSoftObjectPath();
 				AssetRenameData.NewObjectPath = CopiedAsset.ToSoftObjectPath();
 			}
 		}
-		CopyParams.OnCopyComplete.Execute(bResult, AllCopiedAssets);
+
+		// Header patching never loads objects, so it reports no duplicated objects. Synthesize rename
+		// data for those packages from the destination map and the source registry entries. 
+		if (bResult && (UE::AssetTools::Private::bEnableHeaderPatching || CopyParams.bCopyOverAllDestinationOverlaps))
+		{
+			TSet<FString> CoveredSourcePackages;
+			CoveredSourcePackages.Reserve(AllCopiedAssets.Num());
+			for (const FAssetRenameData& CopiedAsset : AllCopiedAssets)
+			{
+				CoveredSourcePackages.Add(CopiedAsset.OldObjectPath.GetLongPackageName());
+			}
+
+			IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
+			for (const TPair<FString, FString>& SourceAndDest : FlattenedDestinationMap)
+			{
+				if (CoveredSourcePackages.Contains(SourceAndDest.Key))
+				{
+					continue;
+				}
+
+				// Only a destination that exists gets a row: a package that failed to copy would otherwise hand every consumer a path to load.
+				if (FindPackage(nullptr, *SourceAndDest.Value) == nullptr && !FPackageName::DoesPackageExist(SourceAndDest.Value))
+				{
+					continue;
+				}
+
+				TArray<FAssetData> SourceAssets;
+				AssetRegistry.GetAssetsByPackageName(FName(*SourceAndDest.Key), SourceAssets, /*bIncludeOnlyOnDiskAssets=*/true);
+				for (const FAssetData& SourceAsset : SourceAssets)
+				{
+					FAssetRenameData& AssetRenameData = AllCopiedAssets.AddDefaulted_GetRef();
+					AssetRenameData.OldObjectPath = SourceAsset.GetSoftObjectPath();
+					AssetRenameData.NewObjectPath = FSoftObjectPath(SourceAndDest.Value + TEXT(".") + SourceAsset.AssetName.ToString());
+				}
+			}
+		}
+
+		CopyParams.OnCopyComplete.ExecuteIfBound(bResult, AllCopiedAssets);
 	}
-	
+
+	// Unconditional: this is the end of the bracket the begin event opened above.
+	OnAdvancedCopyPackagesCompleteDelegate.Broadcast(bResult, AllCopiedAssets);
+
 	return bResult;
 }
 
@@ -6164,15 +6644,18 @@ void UAssetToolsImpl::RecursiveGetDependenciesAdvanced(const FName& PackageName,
 		// We found a folder containing assets
 		if (AssetRegistry.HasAssets(PackageName) && AssetRegistry.GetAssetsByPath(PackageName, PathAssetData))
 		{
-
-			AssetRegistry.UseFilterToExcludeAssets(PathAssetData, CompiledExclusionFilter);
+			if (!CopyParams.bCopySelectionUnfiltered)
+			{
+				AssetRegistry.UseFilterToExcludeAssets(PathAssetData, CompiledExclusionFilter);
+			}
 			for(const FAssetData& Asset : PathAssetData)
 			{
-				AllDependencies.Add(*Asset.GetPackage()->GetName());
+				// Registry name, not GetPackage(): that would load every asset in the folder just to gather names.
+				AllDependencies.Add(Asset.PackageName);
 				// If we should check the assets we found for dependencies
 				if (CopyParams.bShouldCheckForDependencies)
 				{
-					RecursiveGetDependenciesAdvanced(FName(*Asset.GetPackage()->GetName()), CopyParams, AllDependencies, DependencyMap, CompiledExclusionFilter, PathAssetData);
+					RecursiveGetDependenciesAdvanced(Asset.PackageName, CopyParams, AllDependencies, DependencyMap, CompiledExclusionFilter, PathAssetData);
 				}
 			}
 		}
@@ -6320,16 +6803,28 @@ void UAssetToolsImpl::PerformAdvancedCopyPackages(TArray<FName> SelectedAssetAnd
 
 		if (ExistingObject)
 		{
-			// Try to find the customization in the settings
+			// Try to find the customization in the settings. Prefer the most-derived match.
+			// Loading the classes named here is fine: there are few, and customizations are likely C++ classes that are already loaded.
+			UClass* BestMatchClass = nullptr;
+			const UClass* ObjectToCopyClass = ExistingObject->GetClass();
 			for (const FAdvancedCopyMap& Customization : Settings->AdvancedCopyCustomizations)
 			{
-				if (Customization.ClassToCopy.GetAssetPathString() == ExistingObject->GetClass()->GetPathName())
+				UClass* CandidateClass = Customization.ClassToCopy.TryLoadClass<UObject>();
+				if (!CandidateClass || !ObjectToCopyClass->IsChildOf(CandidateClass))
 				{
-					UClass* CustomizationClass = Customization.AdvancedCopyCustomization.TryLoadClass<UAdvancedCopyCustomization>();
-					if (CustomizationClass)
-					{
-						CopyCustomization = CustomizationClass->GetDefaultObject<UAdvancedCopyCustomization>();
-					}
+					continue;
+				}
+
+				if (BestMatchClass && !CandidateClass->IsChildOf(BestMatchClass))
+				{
+					// Already have a more-specific match.
+					continue;
+				}
+
+				if (UClass* CustomizationClass = Customization.AdvancedCopyCustomization.TryLoadClass<UAdvancedCopyCustomization>())
+				{
+					CopyCustomization = CustomizationClass->GetDefaultObject<UAdvancedCopyCustomization>();
+					BestMatchClass = CandidateClass;
 				}
 			}
 		}
