@@ -112,7 +112,7 @@ static FAutoConsoleVariableRef CVar_IasStreamingVisualizerLabelsShow(
 	TEXT("meshes. Meshes behind the view are only known while the minimap is shown.")
 );
 
-static bool GIasStreamingVisualizerMiniMapShow = false;
+static bool GIasStreamingVisualizerMiniMapShow = true;
 static FAutoConsoleVariableRef CVar_IasStreamingVisualizerMiniMapShow(
 	TEXT("ias.StreamingVisualizer.MiniMap.Show"),
 	GIasStreamingVisualizerMiniMapShow,
@@ -2351,6 +2351,8 @@ void FIoStoreOnDemandStreamingVisualizer::DrawMiniMap(UCanvas* Canvas, double No
 		FVector2D BoundsMax;
 		double Area = 0.0;
 		const FOverlayComponent* Entry = nullptr;
+		/** The component's key, so equal shapes sort the same way every frame. */
+		FObjectKey Key;
 		bool bPrimary = true;
 		/** Too small to read as an outline, so its number is drawn instead when it has one. */
 		bool bNumberOnly = false;
@@ -2437,6 +2439,7 @@ void FIoStoreOnDemandStreamingVisualizer::DrawMiniMap(UCanvas* Canvas, double No
 			continue;
 		}
 		Shape.Entry = &Entry;
+		Shape.Key = Key;
 		Shapes.Add(Shape);
 	}
 
@@ -2467,17 +2470,27 @@ void FIoStoreOnDemandStreamingVisualizer::DrawMiniMap(UCanvas* Canvas, double No
 		}
 	}
 
-	Shapes.Sort([](const FMapShape& A, const FMapShape& B)
+	// Only the first MaxShapes are drawn, so the order must not change from frame to frame when nothing has changed,
+	// or a different set of shapes is cut each frame and they flicker. Queued shapes sort last, so they are the ones
+	// cut, nearest the view first, then the component.
+	Shapes.Sort([&MapCenter](const FMapShape& A, const FMapShape& B)
 	{
 		if (A.Entry->Color != B.Entry->Color)
 		{
 			return A.Entry->Color > B.Entry->Color;
 		}
+		// The primary shape carries the asset's number, so it must not be cut while another of its shapes is drawn.
 		if (A.bPrimary != B.bPrimary)
 		{
 			return A.bPrimary;
 		}
-		return A.Entry->PulseAge < B.Entry->PulseAge;
+		const double DistanceA = FVector2D::DistSquared(A.Centroid, MapCenter);
+		const double DistanceB = FVector2D::DistSquared(B.Centroid, MapCenter);
+		if (DistanceA != DistanceB)
+		{
+			return DistanceA < DistanceB;
+		}
+		return A.Key < B.Key;
 	});
 	const int32 NumShapes = FMath::Min(Shapes.Num(), Overlay::MaxShapes);
 
