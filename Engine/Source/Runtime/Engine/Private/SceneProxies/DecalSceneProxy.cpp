@@ -241,8 +241,8 @@ void FDecalInstance::WritePayload(TArrayView<FVector4f> OutPayload) const
 	OutPayload[ColorFloat4] = FVector4f(Color.R, Color.G, Color.B, Color.A);
 	OutPayload[FadeFloat4] = FVector4f(
 		LifetimeFade.SpawnTime,
-		Private::PackHalf2(LifetimeFade.FadeOutStartDelay, LifetimeFade.FadeOutDuration),
-		Private::PackHalf2(LifetimeFade.FadeInStartDelay, LifetimeFade.FadeInDuration),
+		UE::Decal::Payload::Private::PackHalf2(LifetimeFade.FadeOutStartDelay, LifetimeFade.FadeOutDuration),
+		UE::Decal::Payload::Private::PackHalf2(LifetimeFade.FadeInStartDelay, LifetimeFade.FadeInDuration),
 		FadeScreenSize);
 }
 
@@ -262,8 +262,8 @@ void FDecalInstance::ReadPayload(TConstArrayView<FVector4f> InPayload)
 	const FVector4f& PackedFade = InPayload[FadeFloat4];
 	Color = FLinearColor(PackedColor.X, PackedColor.Y, PackedColor.Z, PackedColor.W);
 	LifetimeFade.SpawnTime = PackedFade.X;
-	Private::UnpackHalf2(PackedFade.Y, LifetimeFade.FadeOutStartDelay, LifetimeFade.FadeOutDuration);
-	Private::UnpackHalf2(PackedFade.Z, LifetimeFade.FadeInStartDelay, LifetimeFade.FadeInDuration);
+	UE::Decal::Payload::Private::UnpackHalf2(PackedFade.Y, LifetimeFade.FadeOutStartDelay, LifetimeFade.FadeOutDuration);
+	UE::Decal::Payload::Private::UnpackHalf2(PackedFade.Z, LifetimeFade.FadeInStartDelay, LifetimeFade.FadeInDuration);
 	FadeScreenSize = PackedFade.W;
 }
 
