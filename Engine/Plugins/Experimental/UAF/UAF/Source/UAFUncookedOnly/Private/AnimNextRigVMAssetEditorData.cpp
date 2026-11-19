@@ -4325,6 +4325,7 @@ TArray<FUAFBindingSourceInfo> UUAFRigVMAssetLibrary::GetBindingSources(UUAFRigVM
 
 	return Sources;
 }
+
 URigVMLibraryNode* UUAFRigVMAssetEditorData::AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo, bool bPrintPythonCommand)
 {
 	URigVMController* Controller = RigVMClient.GetOrCreateController(GetLocalFunctionLibrary());
