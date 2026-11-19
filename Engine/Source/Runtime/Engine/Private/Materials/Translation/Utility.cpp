@@ -45,19 +45,21 @@ void AppendMissingPackageDependencies(const UObject* Object, FString& InOutMessa
 	TArray<FName> Dependencies;
 	AssetRegistry->GetDependencies(PackageName, Dependencies, UE::AssetRegistry::EDependencyCategory::Package);
 
-	FString Missing;
+	TArray<FString> Missing;
 	for (FName Dependency : Dependencies)
 	{
-		const FString DependencyName = Dependency.ToString();
+		FString DependencyName = Dependency.ToString();
 		if (!FPackageName::IsScriptPackage(DependencyName) && !FPackageName::IsVersePackage(DependencyName) && !FPackageName::DoesPackageExist(DependencyName))
 		{
-			Missing += Missing.IsEmpty() ? DependencyName : (TEXT(", ") + DependencyName);
+			Missing.Add(MoveTemp(DependencyName));
 		}
 	}
 
 	if (!Missing.IsEmpty())
 	{
-		InOutMessage += FString::Printf(TEXT("\nMissing package dependencies are: %s"), *Missing);
+		// The registry's dependency order differs from one process to the next.
+		Missing.Sort();
+		InOutMessage += FString::Printf(TEXT("\nMissing package dependencies are: %s"), *FString::Join(Missing, TEXT(", ")));
 	}
 }
 
