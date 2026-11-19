@@ -16,7 +16,7 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/ObjectResource.h"
 #include "Module/AnimNextModuleInstance.h"
-#include "DataRegistryTypes.h"
+#include "UAFDataRegistryTypes.h"
 #include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
 #include "RigVMBlueprintGeneratedClass.h"
 #include "UAFAnimGraphInitializerComponent.h"
