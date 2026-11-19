@@ -291,6 +291,7 @@ bool FLevelSequenceEditorSubsystemNoSequencerTest::RunTest(const FString& Parame
 	TestTrue(TEXT("RebindComponent raises"), ErrorOf(TEXT("RebindComponent")).Contains(NoSequencer));
 	TestTrue(TEXT("GetEmulatedNetworkMask raises"), ErrorOf(TEXT("GetEmulatedNetworkMask")).Contains(NoSequencer));
 	TestTrue(TEXT("SetEmulatedNetworkMask raises"), ErrorOf(TEXT("SetEmulatedNetworkMask")).Contains(NoSequencer));
+	TestTrue(TEXT("DiscardPreAnimatedState raises"), ErrorOf(TEXT("DiscardPreAnimatedState")).Contains(NoSequencer));
 
 	return true;
 }

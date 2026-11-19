@@ -485,6 +485,16 @@ bool FLevelSequenceEditorBindingQueryTests::RunTest(const FString& Parameters)
 		ResolveBinding(FMovieSceneBindingProxy(FGuid::NewGuid(), Fixture.Child.Get()), MissingObjects).Contains(TEXT("does not exist in its level sequence")));
 	TestTrue(TEXT("A missing binding resolves to nothing"), MissingObjects.IsEmpty());
 
+	FScriptCall DiscardMissing(Subsystem, TEXT("DiscardPreAnimatedState"));
+	DiscardMissing.Param<TArray<FMovieSceneBindingProxy>>(TEXT("Bindings")) = { FMovieSceneBindingProxy(FGuid::NewGuid(), Fixture.Child.Get()) };
+	TestTrue(TEXT("DiscardPreAnimatedState names the binding missing from its sequence by index"),
+		DiscardMissing.CallAndCaptureErrors().Contains(TEXT("The binding at index 0 does not exist in its level sequence")));
+
+	FScriptCall DiscardUnowned(Subsystem, TEXT("DiscardPreAnimatedState"));
+	DiscardUnowned.Param<TArray<FMovieSceneBindingProxy>>(TEXT("Bindings")) = { FMovieSceneBindingProxy(ChildGuid, Fixture.Child.Get()), FMovieSceneBindingProxy(FGuid::NewGuid(), nullptr) };
+	TestTrue(TEXT("DiscardPreAnimatedState names the binding without a sequence by index"),
+		DiscardUnowned.CallAndCaptureErrors().Contains(TEXT("A valid level sequence of the binding at index 1 is required")));
+
 	const UMovieScene* RootMovieScene = Fixture.Sequence->GetMovieScene();
 	const int32 BindingCount = RootMovieScene->GetBindings().Num();
 	FScriptCall AddByName(Subsystem, TEXT("AddActorsByName"));
@@ -511,6 +521,66 @@ bool FLevelSequenceEditorBindingQueryTests::RunTest(const FString& Parameters)
 		SectionPasteError.Contains(TEXT("must belong to its level sequence")));
 	TestTrue(TEXT("The paste into the movie scene container reaches the clipboard import"), SectionPasteError.Contains(TEXT("No sections were pasted")));
 	TestEqual(TEXT("A failed paste into the movie scene container adds no track"), RootMovieScene->GetTracks().Num(), TrackCount);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorDiscardPreAnimatedStateTests,
+	"AI.Sequencer.LevelSequenceEditorTools.DiscardPreAnimatedState",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FLevelSequenceEditorDiscardPreAnimatedStateTests::RunTest(const FString& Parameters)
+{
+	using namespace UE::LevelSequenceEditor::Tests;
+
+	ULevelSequenceEditorSubsystem* const Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Level sequence editor subsystem"), Subsystem))
+	{
+		return false;
+	}
+
+	UWorld* const World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!TestNotNull(TEXT("Editor world"), World))
+	{
+		return false;
+	}
+	const FEditorWorldDirtyGuard DirtyGuard(World);
+
+	FFixtureOptions Options;
+	Options.KeyedActorOwner = EKeyedActorOwner::Root;
+	const FOpenSequenceFixture Fixture(Options);
+	if (!TestTrue(TEXT("The fixture sequence is open in Sequencer"), Fixture.IsOpen()))
+	{
+		return false;
+	}
+
+	const TSharedPtr<ISequencer> Sequencer = Fixture.Sequencer.Pin();
+	const UMovieScene* const RootMovieScene = Fixture.Sequence->GetMovieScene();
+	if (!TestEqual(TEXT("The root sequence binds only the keyed actor"), RootMovieScene->GetBindings().Num(), 1))
+	{
+		return false;
+	}
+	const FMovieSceneBindingProxy KeyedBinding(RootMovieScene->GetBindings()[0].GetObjectGuid(), Fixture.Sequence.Get());
+
+	// A binding of a sequence outside the open hierarchy exists in its own sequence and fails only when it is resolved
+	const TStrongObjectPtr<ULevelSequence> Unrelated(NewObject<ULevelSequence>(GetTransientPackage()));
+	Unrelated->Initialize();
+	const FMovieSceneBindingProxy UnrelatedBinding(Unrelated->GetMovieScene()->AddPossessable(TEXT("Unrelated"), AActor::StaticClass()), Unrelated.Get());
+
+	Sequencer->SetLocalTimeDirectly(FFrameTime(RootMovieScene->GetTickResolution().AsFrameNumber(2.0)));
+	Sequencer->ForceEvaluate();
+	if (!TestNearlyEqual(TEXT("The keyed actor is animated"), Fixture.GetKeyedActorX(), KeyedUnitsPerSecond * 2.0, 0.5))
+	{
+		return false;
+	}
+
+	FScriptCall Discard(Subsystem, TEXT("DiscardPreAnimatedState"));
+	Discard.Param<TArray<FMovieSceneBindingProxy>>(TEXT("Bindings")) = { KeyedBinding, UnrelatedBinding };
+	TestTrue(TEXT("A binding outside the open hierarchy is reported")
+		, Discard.CallAndCaptureErrors().Contains(TEXT("Unable to locate Sequence for InBinding")));
+	Sequencer->RestorePreAnimatedState();
+	TestNearlyEqual(TEXT("A failed call keeps the earlier binding's pre-animated state, so restoring returns the actor")
+		, Fixture.GetKeyedActorX(), 0.0, 0.5);
+
 	return true;
 }
 
@@ -621,6 +691,11 @@ bool FLevelSequenceEditorHiddenSequenceTests::RunTest(const FString& Parameters)
 	SetNetworkMask.Param<EMovieSceneServerClientMask>(TEXT("NetworkMask")) = EMovieSceneServerClientMask::Client;
 	TestTrue(TEXT("SetEmulatedNetworkMask refuses a hidden root sequence"),
 		SetNetworkMask.CallAndCaptureErrors().Contains(TEXT("hidden or read-only")));
+
+	FScriptCall Discard(Subsystem, TEXT("DiscardPreAnimatedState"));
+	Discard.Param<TArray<FMovieSceneBindingProxy>>(TEXT("Bindings")) = { FMovieSceneBindingProxy(FGuid::NewGuid(), Fixture.Child.Get()) };
+	TestTrue(TEXT("DiscardPreAnimatedState names the binding whose sequence is hidden by index"),
+		Discard.CallAndCaptureErrors().Contains(TEXT("The level sequence of the binding at index 0 is hidden or read-only")));
 
 	const TSharedPtr<ISequencer> Sequencer = Fixture.Sequencer.Pin();
 	const FFrameTime TimeBefore = Sequencer->GetGlobalTime().Time;
