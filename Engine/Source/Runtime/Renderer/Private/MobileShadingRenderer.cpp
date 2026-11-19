@@ -1408,17 +1408,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 	if (bRendererOutputFinalSceneColor)
 	{
-		// Force the subsurface profile & specular profile textures to be updated.
-		SubsurfaceProfile::UpdateSubsurfaceProfileTexture(GraphBuilder, ShaderPlatform);
-		SpecularProfile::UpdateSpecularProfileTextureAtlas(GraphBuilder, ShaderPlatform);
-		ToonProfile::UpdateToonProfileTextureAtlas(GraphBuilder, ShaderPlatform);
-
-		if (bDeferredShading)
-		{
-			RectLightAtlas::UpdateAtlasTexture(GraphBuilder, ShaderPlatform);
-		}
-		IESAtlas::UpdateAtlasTexture(GraphBuilder, ShaderPlatform);
-
 		// Important that this uses consistent logic throughout the frame, so evaluate once and pass in the flag from here
 		// NOTE: Must be done after  system texture initialization
         const bool bEnableVirtualShadowMaps = ViewFamily.EngineShowFlags.DynamicShadows;

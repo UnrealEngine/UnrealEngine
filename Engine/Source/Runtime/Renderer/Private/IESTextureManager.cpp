@@ -12,6 +12,8 @@
 #include "SceneView.h"
 #include "RHIDefinitions.h"
 #include "SceneRendering.h"
+#include "ScenePrivate.h"
+#include "RendererModuleExtensions.h"
 #include "SystemTextures.h"
 #include "TextureLayout.h"
 #include "CommonRenderResources.h"
@@ -66,7 +68,7 @@ struct FAtlasSlot
 	FRHITexture* GetTextureRHI() const { return SourceTexture->GetReferencedTexture(); }
 };
 
-struct FIESTextureManager : public FRenderResource
+struct FIESTextureManager
 {
 	TRefCountPtr<IPooledRenderTarget> AtlasTexture = nullptr;
 	TArray<FAtlasSlot> Slots;
@@ -74,23 +76,51 @@ struct FIESTextureManager : public FRenderResource
 	TQueue<uint32> FreeSlices;
 
 	uint32 RequestedSliceCountWhenTextureAllocated = 0;
+	uint32 CachedAtlasResolution = CVarIESTextureResolution.GetValueOnRenderThread();
+	uint32 CachedAtlasMaxSlice = CVarIESTextureMaxProfileCount.GetValueOnRenderThread();
 	bool bHasPendingAdds = false;
 	bool bHasPendingRefreshes = false;
-
-	FIESTextureManager()
-	{
-		// Initialize feature level to make sure this resource is reset on a feature level changes
-		SetShaderPlatformToPending();
-	}
-
-	virtual void ReleaseRHI() override
-	{
-		AtlasTexture.SafeRelease();
-	}
 };
 
-// lives on the render thread
-TGlobalResource<FIESTextureManager> GIESTextureManager;
+static void UpdateAtlas(FIESTextureManager& Manager, FRDGBuilder& GraphBuilder, const FStaticShaderPlatform ShaderPlatform);
+
+class FIESAtlasExtension : public IRendererModuleExtension
+{
+	DECLARE_RENDERER_MODULE_EXTENSION(, FIESAtlasExtension);
+
+public:
+	using IRendererModuleExtension::IRendererModuleExtension;
+
+	virtual void RunPhase(FRendererModulePhaseContext& Context) override
+	{
+		UpdateAtlas(Manager, Context.GraphBuilder, Context.ShaderPlatform);
+	}
+
+	// The scene's light update adds slots; placing them now textures a new light on its first frame.
+	virtual void PostSceneLightsUpdate(FScene& Scene, FRDGBuilder& GraphBuilder) override
+	{
+		if (Manager.bHasPendingAdds)
+		{
+			UpdateAtlas(Manager, GraphBuilder, Scene.GetShaderPlatform());
+		}
+	}
+
+	virtual void Shutdown() override
+	{
+		Manager.AtlasTexture.SafeRelease();
+	}
+
+	FIESTextureManager Manager;
+};
+
+IMPLEMENT_RENDERER_MODULE_EXTENSION(FIESAtlasExtension);
+
+static FIESTextureManager* GetManager()
+{
+	FRendererModuleExtensions* Extensions = FRendererModuleExtensions::GetPtr();
+	FIESAtlasExtension* Extension = Extensions ? Extensions->GetExtensionPtr<FIESAtlasExtension>() : nullptr;
+	return Extension ? &Extension->Manager : nullptr;
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Add pass
@@ -254,11 +284,14 @@ uint32 AddTexture(UTextureLightProfile* In)
 	check(IsInRenderingThread());
 
 	uint32 SlotIndex = InvalidSlotIndex;
-	if (In)
+	FIESTextureManager* ManagerPtr = GetManager();
+	if (In && ManagerPtr)
 	{
+		FIESTextureManager& Manager = *ManagerPtr;
+
 		// 1. Find if the texture already exist (simple linear search assuming a low number of textures)
 		bool bFound = false;
-		for (FAtlasSlot& Slot : GIESTextureManager.Slots)
+		for (FAtlasSlot& Slot : Manager.Slots)
 		{
 			if (Slot.SourceTexture == In->TextureReference.TextureReferenceRHI)
 			{
@@ -273,14 +306,14 @@ uint32 AddTexture(UTextureLightProfile* In)
 		if (!bFound)
 		{
 			FAtlasSlot* Slot = nullptr;
-			if (GIESTextureManager.FreeSlots.Dequeue(SlotIndex))
+			if (Manager.FreeSlots.Dequeue(SlotIndex))
 			{
-				Slot = &GIESTextureManager.Slots[SlotIndex];
+				Slot = &Manager.Slots[SlotIndex];
 			}
 			else
 			{
-				SlotIndex = GIESTextureManager.Slots.Num();
-				Slot = &GIESTextureManager.Slots.AddDefaulted_GetRef();
+				SlotIndex = Manager.Slots.Num();
+				Slot = &Manager.Slots.AddDefaulted_GetRef();
 			}
 
 			*Slot = FAtlasSlot();
@@ -290,7 +323,7 @@ uint32 AddTexture(UTextureLightProfile* In)
 			Slot->RefCount = 1;
 			Slot->CachedResolution = Slot->SourceTexture ? Slot->SourceTexture->GetSizeXY() : FIntPoint::ZeroValue;
 
-			GIESTextureManager.bHasPendingAdds = true;
+			Manager.bHasPendingAdds = true;
 		}
 	}
 	return SlotIndex;
@@ -300,28 +333,30 @@ void RemoveTexture(uint32 InSlotIndex)
 {
 	check(IsInRenderingThread());
 
-	if (InSlotIndex != InvalidSlotIndex && InSlotIndex < uint32(GIESTextureManager.Slots.Num()))
+	FIESTextureManager* ManagerPtr = GetManager();
+	if (ManagerPtr && InSlotIndex != InvalidSlotIndex && InSlotIndex < uint32(ManagerPtr->Slots.Num()))
 	{
+		FIESTextureManager& Manager = *ManagerPtr;
 		// If it is the last light referencing this texture, we retires the atlas slot
-		--GIESTextureManager.Slots[InSlotIndex].RefCount;
-		if (GIESTextureManager.Slots[InSlotIndex].RefCount == 0)
+		--Manager.Slots[InSlotIndex].RefCount;
+		if (Manager.Slots[InSlotIndex].RefCount == 0)
 		{
 			// Enqueue free slice index
-			if (GIESTextureManager.Slots[InSlotIndex].SliceIndex != InvalidSlotIndex)
+			if (Manager.Slots[InSlotIndex].SliceIndex != InvalidSlotIndex)
 			{
-				GIESTextureManager.FreeSlices.Enqueue(GIESTextureManager.Slots[InSlotIndex].SliceIndex);
+				Manager.FreeSlices.Enqueue(Manager.Slots[InSlotIndex].SliceIndex);
 			}
 
 			// Enqueue free slot or shrink slot array
-			const int32 SlotCount = GIESTextureManager.Slots.Num();
+			const int32 SlotCount = Manager.Slots.Num();
 			if (InSlotIndex == SlotCount-1)
 			{
-				GIESTextureManager.Slots.SetNum(SlotCount-1);
+				Manager.Slots.SetNum(SlotCount-1);
 			}
 			else
 			{
-				GIESTextureManager.FreeSlots.Enqueue(InSlotIndex);
-				GIESTextureManager.Slots[InSlotIndex] = FAtlasSlot();
+				Manager.FreeSlots.Enqueue(InSlotIndex);
+				Manager.Slots[InSlotIndex] = FAtlasSlot();
 			}
 		}
 	}
@@ -349,9 +384,10 @@ static FRDGTextureRef CreateAtlasTexture(FRDGBuilder& GraphBuilder, const FStati
 
 float GetAtlasSlot(uint32 InSlotId)
 {
-	if (InSlotId < uint32(GIESTextureManager.Slots.Num()) && GIESTextureManager.AtlasTexture)
+	const FIESTextureManager* Manager = GetManager();
+	if (Manager && InSlotId < uint32(Manager->Slots.Num()) && Manager->AtlasTexture)
 	{
-		uint32 SlotSliceIndex = GIESTextureManager.Slots[InSlotId].SliceIndex;
+		uint32 SlotSliceIndex = Manager->Slots[InSlotId].SliceIndex;
 		return (SlotSliceIndex != InvalidSliceIndex) ? float(SlotSliceIndex) : float(INDEX_NONE);
 	}
 	else
@@ -363,7 +399,7 @@ float GetAtlasSlot(uint32 InSlotId)
 static void InvalidateSlots(FIESTextureManager& In, uint32 SliceCount)
 {
 	// Mark all slots to have an invalid slice index
-	for (FAtlasSlot& Slot : GIESTextureManager.Slots)
+	for (FAtlasSlot& Slot : In.Slots)
 	{
 		Slot.SliceIndex = InvalidSliceIndex;
 	}
@@ -392,19 +428,26 @@ static uint32 GetRequestedSlotCount(const FIESTextureManager& In)
 
 void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const FStaticShaderPlatform ShaderPlatform)
 {
-	// Force update by resetting the atlas layout
-	static uint32 CachedAtlasResolution = CVarIESTextureResolution.GetValueOnRenderThread();
-	static uint32 CachedAtlasMaxSlice = CVarIESTextureMaxProfileCount.GetValueOnRenderThread();
+	if (FIESTextureManager* Manager = GetManager())
+	{
+		UpdateAtlas(*Manager, GraphBuilder, ShaderPlatform);
+	}
+}
+
+static void UpdateAtlas(FIESTextureManager& Manager, FRDGBuilder& GraphBuilder, const FStaticShaderPlatform ShaderPlatform)
+{
+	uint32& CachedAtlasResolution = Manager.CachedAtlasResolution;
+	uint32& CachedAtlasMaxSlice = Manager.CachedAtlasMaxSlice;
 	const bool bHasSettingChanged = CachedAtlasResolution != CVarIESTextureResolution.GetValueOnRenderThread() || CachedAtlasMaxSlice != CVarIESTextureMaxProfileCount.GetValueOnRenderThread();
 	const bool bForceUpdate = CVarIESForceUpdate.GetValueOnRenderThread() > 0;
 
 	// 1. Determine if a new atlas texture allocation is needed: If there are new entries, ensure it can fit into the atlas
 	bool bForceRecreate = false;
 	uint32 RequestedSliceCount = 0;
-	if (GIESTextureManager.bHasPendingAdds || bForceUpdate)
+	if (Manager.bHasPendingAdds || bForceUpdate || bHasSettingChanged)
 	{
-		RequestedSliceCount = FMath::Min(CachedAtlasMaxSlice, GetRequestedSlotCount(GIESTextureManager));
-		bForceRecreate = (GIESTextureManager.AtlasTexture == nullptr) || (GIESTextureManager.RequestedSliceCountWhenTextureAllocated < RequestedSliceCount);
+		RequestedSliceCount = FMath::Min(uint32(CVarIESTextureMaxProfileCount.GetValueOnRenderThread()), GetRequestedSlotCount(Manager));
+		bForceRecreate = (Manager.AtlasTexture == nullptr) || (Manager.RequestedSliceCountWhenTextureAllocated < RequestedSliceCount);
 	}
 	bForceRecreate = bForceRecreate || bHasSettingChanged;
 
@@ -415,12 +458,12 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const FStaticShaderPlatform S
 	{
 		CachedAtlasResolution = CVarIESTextureResolution.GetValueOnRenderThread();
 		CachedAtlasMaxSlice = CVarIESTextureMaxProfileCount.GetValueOnRenderThread();
-		InvalidateSlots(GIESTextureManager, RequestedSliceCount);
+		InvalidateSlots(Manager, RequestedSliceCount);
 	}
 	else 
 	{
 		// Force update if among the existing valid slot a streamed a higher resolution than the existing one
-		for (FAtlasSlot& Slot : GIESTextureManager.Slots)
+		for (FAtlasSlot& Slot : Manager.Slots)
 		{
 			if (Slot.IsValid() && Slot.GetTextureRHI())
 			{
@@ -433,26 +476,26 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const FStaticShaderPlatform S
 					// Invalid the slot
 					Slot.bForceRefresh = true;
 					Slot.CachedResolution = SourceResolution;
-					GIESTextureManager.bHasPendingRefreshes = true;
+					Manager.bHasPendingRefreshes = true;
 				}
 			}
 		}
 	}
 
 	// 3. Process new atlas entries (texture allocate, slice allocation, ...) or refresh slots
-	if (GIESTextureManager.bHasPendingAdds)
+	if (Manager.bHasPendingAdds)
 	{
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
 		// 3.1. Allocate new slice
 		TArray<FAtlasSlot> NewSlots;
-		for (FAtlasSlot& Slot : GIESTextureManager.Slots)
+		for (FAtlasSlot& Slot : Manager.Slots)
 		{
 			if (Slot.IsValid() && Slot.SliceIndex == InvalidSliceIndex)
 			{
 				// Try to allocate a slot with a slice index, but allocation might failed if 
 				// we have reached CVarIESTextureMaxSlice
-				if (GIESTextureManager.FreeSlices.Dequeue(Slot.SliceIndex))
+				if (Manager.FreeSlices.Dequeue(Slot.SliceIndex))
 				{
 					NewSlots.Add(Slot);
 				}
@@ -468,11 +511,13 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const FStaticShaderPlatform S
 			{
 				AtlasTexture = CreateAtlasTexture(GraphBuilder, ShaderPlatform, CachedAtlasResolution, RequestedSliceCount);
 				bNeedExtraction = true;
-				GIESTextureManager.RequestedSliceCountWhenTextureAllocated = RequestedSliceCount;
+				Manager.RequestedSliceCountWhenTextureAllocated = RequestedSliceCount;
 			}
 			else
 			{
-				AtlasTexture = GraphBuilder.RegisterExternalTexture(GIESTextureManager.AtlasTexture);
+				AtlasTexture = GraphBuilder.RegisterExternalTexture(Manager.AtlasTexture);
+				// An earlier update in this builder (resource phase, then PostSceneLightsUpdate) may have left it in external SRV access.
+				GraphBuilder.UseInternalAccessMode(AtlasTexture);
 			}
 
 			// 3.2.2 Insert new slots into the atlas texture
@@ -483,18 +528,18 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const FStaticShaderPlatform S
 
 			if (bNeedExtraction)
 			{
-				GIESTextureManager.AtlasTexture = GraphBuilder.ConvertToExternalTexture(AtlasTexture);
+				Manager.AtlasTexture = GraphBuilder.ConvertToExternalTexture(AtlasTexture);
 			}
 		}
 
-		GIESTextureManager.bHasPendingAdds = false;
+		Manager.bHasPendingAdds = false;
 	}
 	// Process forced refresh slots
-	else if (GIESTextureManager.bHasPendingRefreshes)
+	else if (Manager.bHasPendingRefreshes)
 	{
 		TArray<FAtlasSlot> RefreshSlots;
-		RefreshSlots.Reserve(FMath::Max(1, GIESTextureManager.Slots.Num()));
-		for (FAtlasSlot& Slot : GIESTextureManager.Slots)
+		RefreshSlots.Reserve(FMath::Max(1, Manager.Slots.Num()));
+		for (FAtlasSlot& Slot : Manager.Slots)
 		{
 			if (Slot.bForceRefresh)
 			{
@@ -504,13 +549,14 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const FStaticShaderPlatform S
 		}
 
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
-		FRDGTextureRef AtlasTexture = GraphBuilder.RegisterExternalTexture(GIESTextureManager.AtlasTexture);
+		FRDGTextureRef AtlasTexture = GraphBuilder.RegisterExternalTexture(Manager.AtlasTexture);
+		GraphBuilder.UseInternalAccessMode(AtlasTexture);
 		AddSlotsPass(GraphBuilder, ShaderPlatform, ShaderMap, RefreshSlots, AtlasTexture);
-		GIESTextureManager.bHasPendingRefreshes = false;
+		Manager.bHasPendingRefreshes = false;
 	}
 
 	// If the atlas was registered into RDG make sure it gets transitioned to external access on all pipes.
-	if (FRDGTexture* AtlasTexture = GraphBuilder.FindExternalTexture(GIESTextureManager.AtlasTexture))
+	if (FRDGTexture* AtlasTexture = GraphBuilder.FindExternalTexture(Manager.AtlasTexture))
 	{
 		GraphBuilder.UseExternalAccessMode(AtlasTexture, ERHIAccess::SRVMask, ERHIPipeline::All);
 	}
@@ -538,7 +584,11 @@ static void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FViewInfo
 	FIESAtlasResponseData Data;
 	Data.bForceUpdate = CVarIESForceUpdate.GetValueOnRenderThread() > 0;
 
-	FRDGTextureRef AtlasTexture = GIESTextureManager.AtlasTexture ? GraphBuilder.RegisterExternalTexture(GIESTextureManager.AtlasTexture) : nullptr;
+	static FIESTextureManager EmptyManager;
+	const FIESTextureManager* ManagerPtr = GetManager();
+	const FIESTextureManager& Manager = ManagerPtr ? *ManagerPtr : EmptyManager;
+
+	FRDGTextureRef AtlasTexture = Manager.AtlasTexture ? GraphBuilder.RegisterExternalTexture(Manager.AtlasTexture) : nullptr;
 	if (AtlasTexture)
 	{
 		// UpdateAtlasTexture leaves the atlas in SRV-only external access, which the broker's copy can't read from.
@@ -547,7 +597,7 @@ static void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FViewInfo
 		Data.SliceCount = AtlasTexture->Desc.ArraySize;
 	}
 
-	for (const FAtlasSlot& Slot : GIESTextureManager.Slots)
+	for (const FAtlasSlot& Slot : Manager.Slots)
 	{
 		if (Slot.IsValid())
 		{
@@ -580,7 +630,8 @@ static void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FViewInfo
 
 FRHITexture* GetAtlasTexture()
 {
-	return GIESTextureManager.AtlasTexture ? GIESTextureManager.AtlasTexture->GetRHI() : nullptr;
+	const FIESTextureManager* Manager = GetManager();
+	return Manager && Manager->AtlasTexture ? Manager->AtlasTexture->GetRHI() : nullptr;
 }
 
 } // namespace IESAtlas

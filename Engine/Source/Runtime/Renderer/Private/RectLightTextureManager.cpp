@@ -13,6 +13,8 @@
 #include "SceneView.h"
 #include "RHIDefinitions.h"
 #include "SceneRendering.h"
+#include "ScenePrivate.h"
+#include "RendererModuleExtensions.h"
 #include "SystemTextures.h"
 #include "TextureLayout.h"
 #include "CommonRenderResources.h"
@@ -212,7 +214,9 @@ struct FAtlasCopySlot
 };
 
 // Texture manager, holding all atlas data & description
-struct FRectLightTextureManager : public FRenderResource
+static EPixelFormat GetRectLightAtlasFormat();
+
+struct FRectLightTextureManager
 {
 	TRefCountPtr<IPooledRenderTarget> AtlasTexture = nullptr;
 	TArray<FAtlasSlot> AtlasSlots;
@@ -220,18 +224,54 @@ struct FRectLightTextureManager : public FRenderResource
 	TQueue<uint32> FreeSlots;
 	FAtlasLayout AtlasLayout;
 
+	int32 CachedMaxAtlasResolution = CVarRectLightTextureResolution.GetValueOnRenderThread();
+	EPixelFormat CachedAtlasFormat = GetRectLightAtlasFormat();
+	int32 CachedFilteringMethod = CVarRectLighFilterQuality.GetValueOnRenderThread();
+
 	bool bLock = false;
 	bool bHasPendingAdds = false;
 	bool bHasPendingDeletes = false;
-
-	virtual void ReleaseRHI() override
-	{
-		AtlasTexture.SafeRelease();
-	}
 };
 
-// lives on the render thread
-TGlobalResource<FRectLightTextureManager> GRectLightTextureManager;
+static void UpdateAtlas(FRectLightTextureManager& Manager, FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderPlatform);
+
+class FRectLightAtlasExtension : public IRendererModuleExtension
+{
+	DECLARE_RENDERER_MODULE_EXTENSION(, FRectLightAtlasExtension);
+
+public:
+	using IRendererModuleExtension::IRendererModuleExtension;
+
+	virtual void RunPhase(FRendererModulePhaseContext& Context) override
+	{
+		UpdateAtlas(Manager, Context.GraphBuilder, Context.ShaderPlatform);
+	}
+
+	// The scene's light update adds and frees slots; placing them now textures a new light on its first frame.
+	virtual void PostSceneLightsUpdate(FScene& Scene, FRDGBuilder& GraphBuilder) override
+	{
+		if (Manager.bHasPendingAdds || Manager.bHasPendingDeletes)
+		{
+			UpdateAtlas(Manager, GraphBuilder, Scene.GetShaderPlatform());
+		}
+	}
+
+	virtual void Shutdown() override
+	{
+		Manager.AtlasTexture.SafeRelease();
+	}
+
+	FRectLightTextureManager Manager;
+};
+
+IMPLEMENT_RENDERER_MODULE_EXTENSION(FRectLightAtlasExtension);
+
+static FRectLightTextureManager* GetManager()
+{
+	FRendererModuleExtensions* Extensions = FRendererModuleExtensions::GetPtr();
+	FRectLightAtlasExtension* Extension = Extensions ? Extensions->GetExtensionPtr<FRectLightAtlasExtension>() : nullptr;
+	return Extension ? &Extension->Manager : nullptr;
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Utils functions
@@ -1489,11 +1529,14 @@ uint32 AddTexture(FStaticShaderPlatform Platform, UTexture* In, const FVector4f&
 	check(IsInRenderingThread());
 
 	uint32 SlotIndex = InvalidSlotIndex;
-	if (In && PlatformSupportsRectLightAtlas(Platform))
+	FRectLightTextureManager* ManagerPtr = GetManager();
+	if (In && ManagerPtr && PlatformSupportsRectLightAtlas(Platform))
 	{
+		FRectLightTextureManager& Manager = *ManagerPtr;
+
 		// 1. Find if the texture already exist (simple linear search assuming a low number of textures)
 		bool bFound = false;
-		for (FAtlasSlot& Slot : GRectLightTextureManager.AtlasSlots)
+		for (FAtlasSlot& Slot : Manager.AtlasSlots)
 		{
 			if ((Slot.SourceTexture == In->TextureReference.TextureReferenceRHI) &&
 			    (Slot.SourceScaleOffset == ScaleOffset))
@@ -1509,14 +1552,14 @@ uint32 AddTexture(FStaticShaderPlatform Platform, UTexture* In, const FVector4f&
 		if (!bFound)
 		{
 			FAtlasSlot* Slot = nullptr;
-			if (GRectLightTextureManager.FreeSlots.Dequeue(SlotIndex))
+			if (Manager.FreeSlots.Dequeue(SlotIndex))
 			{
-				Slot = &GRectLightTextureManager.AtlasSlots[SlotIndex];
+				Slot = &Manager.AtlasSlots[SlotIndex];
 			}
 			else
 			{
-				SlotIndex = GRectLightTextureManager.AtlasSlots.Num();
-				Slot = &GRectLightTextureManager.AtlasSlots.AddDefaulted_GetRef();
+				SlotIndex = Manager.AtlasSlots.Num();
+				Slot = &Manager.AtlasSlots.AddDefaulted_GetRef();
 			}
 
 			const FRHITexture* Tex = In->TextureReference.TextureReferenceRHI;
@@ -1533,7 +1576,7 @@ uint32 AddTexture(FStaticShaderPlatform Platform, UTexture* In, const FVector4f&
 			// Force alignement based on the max. MIP-level
 			AlignSlotResolution(*Slot);
 
-			GRectLightTextureManager.bHasPendingAdds = true;
+			Manager.bHasPendingAdds = true;
 		}
 	}
 	return SlotIndex;
@@ -1548,26 +1591,29 @@ void RemoveTexture(uint32 InSlotIndex)
 {
 	check(IsInRenderingThread());
 
-	if (InSlotIndex != InvalidSlotIndex && InSlotIndex < uint32(GRectLightTextureManager.AtlasSlots.Num()))
+	FRectLightTextureManager* ManagerPtr = GetManager();
+	if (ManagerPtr && InSlotIndex != InvalidSlotIndex && InSlotIndex < uint32(ManagerPtr->AtlasSlots.Num()))
 	{
+		FRectLightTextureManager& Manager = *ManagerPtr;
+
 		// If it is the last light referencing this texture, we retires the atlas slot
-		if (--GRectLightTextureManager.AtlasSlots[InSlotIndex].RefCount == 0)
+		if (--Manager.AtlasSlots[InSlotIndex].RefCount == 0)
 		{
 			// Add pending slots to clean-up the layout during the next update call
-			GRectLightTextureManager.DeletedSlots.Add(GRectLightTextureManager.AtlasSlots[InSlotIndex].Rect);
+			Manager.DeletedSlots.Add(Manager.AtlasSlots[InSlotIndex].Rect);
 
-			const int32 SlotCount = GRectLightTextureManager.AtlasSlots.Num();
+			const int32 SlotCount = Manager.AtlasSlots.Num();
 			if (InSlotIndex == SlotCount-1)
 			{
-				GRectLightTextureManager.AtlasSlots.SetNum(SlotCount-1);
+				Manager.AtlasSlots.SetNum(SlotCount-1);
 			}
 			else
 			{
-				GRectLightTextureManager.FreeSlots.Enqueue(InSlotIndex);
-				GRectLightTextureManager.AtlasSlots[InSlotIndex] = FAtlasSlot();
+				Manager.FreeSlots.Enqueue(InSlotIndex);
+				Manager.AtlasSlots[InSlotIndex] = FAtlasSlot();
 			}
 
-			GRectLightTextureManager.bHasPendingDeletes = true;
+			Manager.bHasPendingDeletes = true;
 		}
 	}
 }
@@ -1579,10 +1625,11 @@ FAtlasSlotDesc GetAtlasSlot(uint32 InSlotIndex)
 	Out.UVScale = FVector2f(0, 0);
 	Out.MaxMipLevel = FLightRenderParameters::GetRectLightAtlasInvalidMIPLevel();
 
-	if (InSlotIndex < uint32(GRectLightTextureManager.AtlasSlots.Num()) && GRectLightTextureManager.AtlasTexture)
+	const FRectLightTextureManager* Manager = GetManager();
+	if (Manager && InSlotIndex < uint32(Manager->AtlasSlots.Num()) && Manager->AtlasTexture)
 	{
-		const FAtlasSlot& Slot = GRectLightTextureManager.AtlasSlots[InSlotIndex];
-		const FIntPoint Resolution = GRectLightTextureManager.AtlasTexture->GetDesc().Extent;
+		const FAtlasSlot& Slot = Manager->AtlasSlots[InSlotIndex];
+		const FIntPoint Resolution = Manager->AtlasTexture->GetDesc().Extent;
 		const FVector2f InvResolution(1.f / Resolution.X, 1.f / Resolution.Y);
 
 		// UV rect shrinking, to avoid leaking during tri/bi-linear filtering, is done within the shader, as it depends on the selected MIP value.
@@ -1610,15 +1657,22 @@ static FRDGTextureRef CreateRectLightAtlasTexture(FRDGBuilder& GraphBuilder, con
 
 void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderPlatform)
 {
-	if (GRectLightTextureManager.bLock || !PlatformSupportsRectLightAtlas(ShaderPlatform))
+	if (FRectLightTextureManager* Manager = GetManager())
+	{
+		UpdateAtlas(*Manager, GraphBuilder, ShaderPlatform);
+	}
+}
+
+static void UpdateAtlas(FRectLightTextureManager& Manager, FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderPlatform)
+{
+	if (Manager.bLock || !PlatformSupportsRectLightAtlas(ShaderPlatform))
 	{
 		return;
 	}
 
-	// Force update by resetting the atlas layout
-	static int32 CachedMaxAtlasResolution = CVarRectLightTextureResolution.GetValueOnRenderThread();
-	static EPixelFormat CachedAtlasFormat = GetRectLightAtlasFormat();
-	static int32 CachedFilteringMethod = CVarRectLighFilterQuality.GetValueOnRenderThread();
+	int32& CachedMaxAtlasResolution = Manager.CachedMaxAtlasResolution;
+	EPixelFormat& CachedAtlasFormat = Manager.CachedAtlasFormat;
+	int32& CachedFilteringMethod = Manager.CachedFilteringMethod;
 	const EPixelFormat AtlasFormat = GetRectLightAtlasFormat();
 	const bool bForceUpdate = CVarRectLighForceUpdate.GetValueOnRenderThread() > 0 || CachedMaxAtlasResolution != CVarRectLightTextureResolution.GetValueOnRenderThread() || CachedAtlasFormat != AtlasFormat || CachedFilteringMethod != CVarRectLighFilterQuality.GetValueOnRenderThread();
 	const bool bResetOnChange = CVarRectLighResetOnChange.GetValueOnRenderThread() > 0;
@@ -1628,11 +1682,11 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderP
 		CachedMaxAtlasResolution = CVarRectLightTextureResolution.GetValueOnRenderThread();
 		CachedAtlasFormat = AtlasFormat;
 		CachedFilteringMethod = CVarRectLighFilterQuality.GetValueOnRenderThread();
-		GRectLightTextureManager.bHasPendingAdds = true;
-		GRectLightTextureManager.AtlasLayout = FAtlasLayout(FIntPoint(CachedMaxAtlasResolution, CachedMaxAtlasResolution));
-		GRectLightTextureManager.DeletedSlots.Empty();
-		GRectLightTextureManager.FreeSlots.Empty();
-		for (FAtlasSlot& Slot : GRectLightTextureManager.AtlasSlots)
+		Manager.bHasPendingAdds = true;
+		Manager.AtlasLayout = FAtlasLayout(FIntPoint(CachedMaxAtlasResolution, CachedMaxAtlasResolution));
+		Manager.DeletedSlots.Empty();
+		Manager.FreeSlots.Empty();
+		for (FAtlasSlot& Slot : Manager.AtlasSlots)
 		{
 			Slot.Rect.Origin = InvalidOrigin;
 		}
@@ -1646,16 +1700,16 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderP
 	// Force update if among the existing valid slot a streamed a higher resolution than the existing one
 	uint32 RefreshRequestCount = 0;
 	{
-		for (FAtlasSlot& Slot : GRectLightTextureManager.AtlasSlots)
+		for (FAtlasSlot& Slot : Manager.AtlasSlots)
 		{
 			if (Slot.IsValid() && Slot.GetTextureRHI())
 			{
-				const FIntPoint SourceResolutionMIPed = ToMIP(Slot.GetSourceResolution(), GRectLightTextureManager.AtlasLayout.SourceTextureMIPBias);
+				const FIntPoint SourceResolutionMIPed = ToMIP(Slot.GetSourceResolution(), Manager.AtlasLayout.SourceTextureMIPBias);
 				if (SourceResolutionMIPed.X > Slot.Rect.Resolution.X || SourceResolutionMIPed.Y > Slot.Rect.Resolution.Y)
 				{
 					// Invalid the slot
 					Slot.Rect.Origin = InvalidOrigin;
-					GRectLightTextureManager.bHasPendingAdds = true;
+					Manager.bHasPendingAdds = true;
 				}
 				if (Slot.bForceRefresh)
 				{
@@ -1666,21 +1720,22 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderP
 	}
 
 	// Force the atlas to be reset when some change are detected (optional)
-	if (GRectLightTextureManager.bHasPendingAdds && !bForceUpdate && bResetOnChange)
+	if (Manager.bHasPendingAdds && !bForceUpdate && bResetOnChange)
 	{
 		ResetAtlas();
 	}
 
 	// Update the atlas layout with the delete slots
-	if (GRectLightTextureManager.DeletedSlots.Num() > 0)
+	if (Manager.DeletedSlots.Num() > 0)
 	{
-		CleanAtlas(GRectLightTextureManager.AtlasLayout, GRectLightTextureManager.DeletedSlots);
-		GRectLightTextureManager.DeletedSlots.SetNum(0);
-		GRectLightTextureManager.bHasPendingDeletes = false;
+		CleanAtlas(Manager.AtlasLayout, Manager.DeletedSlots);
+		Manager.DeletedSlots.SetNum(0);
 	}
+	// Also when a reset above discarded the deleted slots.
+	Manager.bHasPendingDeletes = false;
 
 	// Process new atlas entries
-	if (GRectLightTextureManager.bHasPendingAdds)
+	if (Manager.bHasPendingAdds)
 	{
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
@@ -1688,8 +1743,8 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderP
 		TArray<FAtlasSlot> NewSlots;
 		TArray<FAtlasCopySlot> CopySlots;
 		PackAtlas(
-			GRectLightTextureManager.AtlasLayout,
-			GRectLightTextureManager.AtlasSlots,
+			Manager.AtlasLayout,
+			Manager.AtlasSlots,
 			CopySlots,
 			NewSlots);
 
@@ -1700,10 +1755,10 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderP
 			// 2.0 Register or create the texture atlas
 			FRDGTextureRef AtlasTexture = nullptr;
 			bool bNeedExtraction = false;
-			const bool bRecreateAtlasTexture = GRectLightTextureManager.AtlasTexture == nullptr || (CopySlots.Num() == 0 && GRectLightTextureManager.AtlasTexture->GetDesc().Extent != GRectLightTextureManager.AtlasLayout.AtlasResolution);
+			const bool bRecreateAtlasTexture = Manager.AtlasTexture == nullptr || (CopySlots.Num() == 0 && Manager.AtlasTexture->GetDesc().Extent != Manager.AtlasLayout.AtlasResolution);
 			if (bRecreateAtlasTexture)
 			{
-				AtlasTexture = CreateRectLightAtlasTexture(GraphBuilder, GRectLightTextureManager.AtlasLayout.AtlasResolution, AtlasFormat);
+				AtlasTexture = CreateRectLightAtlasTexture(GraphBuilder, Manager.AtlasLayout.AtlasResolution, AtlasFormat);
 
 				#if RECT_ATLAS_DEBUG_CLEAR
 				AddRectLightClearPass(GraphBuilder, ShaderMap, AtlasTexture);
@@ -1715,7 +1770,9 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderP
 			}
 			else
 			{
-				AtlasTexture = GraphBuilder.RegisterExternalTexture(GRectLightTextureManager.AtlasTexture);
+				AtlasTexture = GraphBuilder.RegisterExternalTexture(Manager.AtlasTexture);
+				// An earlier update in this builder (resource phase, then PostSceneLightsUpdate) may have left it in external SRV access.
+				GraphBuilder.UseInternalAccessMode(AtlasTexture);
 
 				// Clear the atlas (optional)
 				if (bClearAtlas && bResetOnChange && CopySlots.Num() == 0)
@@ -1731,7 +1788,7 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderP
 			// 2.1 Copy slots from previous to new atlas texture
 			if (CopySlots.Num() > 0)
 			{
-				FRDGTextureRef NewAtlasTexture = CreateRectLightAtlasTexture(GraphBuilder, GRectLightTextureManager.AtlasLayout.AtlasResolution, AtlasFormat);
+				FRDGTextureRef NewAtlasTexture = CreateRectLightAtlasTexture(GraphBuilder, Manager.AtlasLayout.AtlasResolution, AtlasFormat);
 				bNeedExtraction = true;
 
 				#if RECT_ATLAS_DEBUG_CLEAR
@@ -1745,9 +1802,9 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderP
 					// Update:
 					// * the slot Origin based on the new layout & Resolution with new layout data
 					// * the slot Resolution in case the texture has streamed a higher-res version
-					GRectLightTextureManager.AtlasSlots[Slot.Id].Rect.Origin	 = Slot.DstOrigin;
-					GRectLightTextureManager.AtlasSlots[Slot.Id].Rect.Resolution = Slot.Resolution;
-					GRectLightTextureManager.AtlasSlots[Slot.Id].bForceRefresh   = false;
+					Manager.AtlasSlots[Slot.Id].Rect.Origin	 = Slot.DstOrigin;
+					Manager.AtlasSlots[Slot.Id].Rect.Resolution = Slot.Resolution;
+					Manager.AtlasSlots[Slot.Id].bForceRefresh   = false;
 				}
 				AtlasTexture = NewAtlasTexture;
 			}
@@ -1755,7 +1812,7 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderP
 			// 2.2 Insert & filter new slots into the atlas texture
 			if (NewSlots.Num() > 0)
 			{
-				AddSlotsPass(GraphBuilder, ShaderMap, GRectLightTextureManager.AtlasLayout.SourceTextureMIPBias, NewSlots, AtlasTexture);
+				AddSlotsPass(GraphBuilder, ShaderMap, Manager.AtlasLayout.SourceTextureMIPBias, NewSlots, AtlasTexture);
 				FilterSlotsPass(GraphBuilder, ShaderMap, NewSlots, AtlasTexture);
 
 				for (FAtlasSlot& Slot : NewSlots)
@@ -1763,26 +1820,26 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderP
 					// Update:
 					// * the slot Origin based on the new layout & Resolution with new layout data
 					// * the slot Resolution in case the texture has streamed a higher-res version
-					GRectLightTextureManager.AtlasSlots[Slot.Id].Rect.Origin	 = Slot.Rect.Origin;
-					GRectLightTextureManager.AtlasSlots[Slot.Id].Rect.Resolution = Slot.Rect.Resolution;
-					GRectLightTextureManager.AtlasSlots[Slot.Id].bForceRefresh   = false;
+					Manager.AtlasSlots[Slot.Id].Rect.Origin	 = Slot.Rect.Origin;
+					Manager.AtlasSlots[Slot.Id].Rect.Resolution = Slot.Rect.Resolution;
+					Manager.AtlasSlots[Slot.Id].bForceRefresh   = false;
 				}
 			}
 
 			if (bNeedExtraction)
 			{
-				GRectLightTextureManager.AtlasTexture = GraphBuilder.ConvertToExternalTexture(AtlasTexture);
+				Manager.AtlasTexture = GraphBuilder.ConvertToExternalTexture(AtlasTexture);
 			}
 		}
 
-		GRectLightTextureManager.bHasPendingAdds = false;
+		Manager.bHasPendingAdds = false;
 	}
 	// Process forced refresh slots
 	else if (RefreshRequestCount > 0)
 	{
 		TArray<FAtlasSlot> RefreshSlots;
 		RefreshSlots.Reserve(FMath::Max(1u, RefreshRequestCount));
-		for (FAtlasSlot& Slot : GRectLightTextureManager.AtlasSlots)
+		for (FAtlasSlot& Slot : Manager.AtlasSlots)
 		{
 			if (Slot.bForceRefresh)
 			{
@@ -1793,13 +1850,14 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderP
 		}
 
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
-		FRDGTextureRef AtlasTexture = GraphBuilder.RegisterExternalTexture(GRectLightTextureManager.AtlasTexture);
-		AddSlotsPass(GraphBuilder, ShaderMap, GRectLightTextureManager.AtlasLayout.SourceTextureMIPBias, RefreshSlots, AtlasTexture);
+		FRDGTextureRef AtlasTexture = GraphBuilder.RegisterExternalTexture(Manager.AtlasTexture);
+		GraphBuilder.UseInternalAccessMode(AtlasTexture);
+		AddSlotsPass(GraphBuilder, ShaderMap, Manager.AtlasLayout.SourceTextureMIPBias, RefreshSlots, AtlasTexture);
 		FilterSlotsPass(GraphBuilder, ShaderMap, RefreshSlots, AtlasTexture);
 	}
 
 	// If the atlas was registered into RDG make sure it gets transitioned to external access on all pipes.
-	if (FRDGTexture* AtlasTexture = GraphBuilder.FindExternalTexture(GRectLightTextureManager.AtlasTexture))
+	if (FRDGTexture* AtlasTexture = GraphBuilder.FindExternalTexture(Manager.AtlasTexture))
 	{
 		GraphBuilder.UseExternalAccessMode(AtlasTexture, ERHIAccess::SRVMask, ERHIPipeline::All);
 	}
@@ -1843,8 +1901,12 @@ static void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FViewInfo
 		return;
 	}
 
+	static FRectLightTextureManager EmptyManager;
+	const FRectLightTextureManager* ManagerPtr = GetManager();
+	const FRectLightTextureManager& Manager = ManagerPtr ? *ManagerPtr : EmptyManager;
+
 	FRectLightAtlasResponseData Data;
-	for (const FAtlasSlot& Slot : GRectLightTextureManager.AtlasSlots)
+	for (const FAtlasSlot& Slot : Manager.AtlasSlots)
 	{
 		// A slot registered while the atlas is locked has no origin until the next update.
 		if (Slot.IsValid() && Slot.Rect.Origin != InvalidOrigin)
@@ -1853,24 +1915,24 @@ static void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FViewInfo
 		}
 	}
 #if USE_PACKING_MODE == 1
-	for (const FAtlasHorizon& Horizon : GRectLightTextureManager.AtlasLayout.Horizons)
+	for (const FAtlasHorizon& Horizon : Manager.AtlasLayout.Horizons)
 	{
 		AppendRegion(Data.Horizons, Traits_GetRect(Horizon));
 	}
 #endif
 #if USE_WASTE_RECT
-	for (const FAtlasRect& FreeRect : GRectLightTextureManager.AtlasLayout.FreeRects)
+	for (const FAtlasRect& FreeRect : Manager.AtlasLayout.FreeRects)
 	{
 		AppendRegion(Data.FreeRects, FreeRect);
 	}
 #endif
-	Data.SourceTextureMipBias = GRectLightTextureManager.AtlasLayout.SourceTextureMIPBias;
+	Data.SourceTextureMipBias = Manager.AtlasLayout.SourceTextureMIPBias;
 	Data.bForceUpdate = CVarRectLighForceUpdate.GetValueOnRenderThread() > 0;
 	Data.bResetOnChange = CVarRectLighResetOnChange.GetValueOnRenderThread() > 0;
 	Data.bClearAtlas = CVarRectLighClearAtlas.GetValueOnRenderThread() > 0;
 
 	// The atlas outlives its last slot, so it is only returned while it holds one.
-	FRDGTextureRef AtlasTexture = GRectLightTextureManager.AtlasTexture && !Data.Slots.IsEmpty() ? GraphBuilder.RegisterExternalTexture(GRectLightTextureManager.AtlasTexture) : nullptr;
+	FRDGTextureRef AtlasTexture = Manager.AtlasTexture && !Data.Slots.IsEmpty() ? GraphBuilder.RegisterExternalTexture(Manager.AtlasTexture) : nullptr;
 	if (AtlasTexture)
 	{
 		// UpdateAtlasTexture leaves the atlas in SRV-only external access, which the broker's copy can't read from.
@@ -1902,19 +1964,23 @@ static void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FViewInfo
 
 FRHITexture* GetAtlasTexture()
 {
-	return GRectLightTextureManager.AtlasTexture ? GRectLightTextureManager.AtlasTexture->GetRHI() : nullptr;
+	const FRectLightTextureManager* Manager = GetManager();
+	return Manager && Manager->AtlasTexture ? Manager->AtlasTexture->GetRHI() : nullptr;
 }
 
 // Scope object allowing to force refresh of a slot texture, and locking/preventing 
 // the atlas update during the 'update'/'capture'
 FAtlasTextureInvalidationScope::FAtlasTextureInvalidationScope(const UTexture* In)
 {
-	if (In)
+	FRectLightTextureManager* ManagerPtr = GetManager();
+	if (In && ManagerPtr)
 	{
+		FRectLightTextureManager& Manager = *ManagerPtr;
+
 		// Several rect lights can reference the same animated texture, but with different offset/scale. 
 		// In this case we need to refresh all rects referencing this texture.
 		bool bHasBeenLockedLocally = false;
-		for (FAtlasSlot& Slot : GRectLightTextureManager.AtlasSlots)
+		for (FAtlasSlot& Slot : Manager.AtlasSlots)
 		{
 			// If the input texture is actually part of the atlas, 
 			// then we lock the atlas to not update the atlas during 
@@ -1925,8 +1991,8 @@ FAtlasTextureInvalidationScope::FAtlasTextureInvalidationScope(const UTexture* I
 				if (!bHasBeenLockedLocally)
 				{
 					// Sanity check, allow a single lock/capture refresh at a time.
-					check(GRectLightTextureManager.bLock == false);
-					GRectLightTextureManager.bLock = true;
+					check(Manager.bLock == false);
+					Manager.bLock = true;
 					bHasBeenLockedLocally = true;
 				}
 
@@ -1939,14 +2005,15 @@ FAtlasTextureInvalidationScope::FAtlasTextureInvalidationScope(const UTexture* I
 
 FAtlasTextureInvalidationScope::~FAtlasTextureInvalidationScope()
 {
-	if (bLocked)
+	FRectLightTextureManager* Manager = GetManager();
+	if (bLocked && Manager)
 	{
 		// Sanity check, allow a single lock/capture refresh at a time.
-		check(GRectLightTextureManager.bLock == true);
+		check(Manager->bLock == true);
 
-		GRectLightTextureManager.bLock = false;
-		bLocked = false;
+		Manager->bLock = false;
 	}
+	bLocked = false;
 }
 
 } // namespace RectLightAtlas
