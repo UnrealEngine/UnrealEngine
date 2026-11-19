@@ -141,6 +141,10 @@ struct FCharacterBakedSlotMaterial
 
 	UPROPERTY(VisibleAnywhere, Category = "Baked", Transient)
 	TObjectPtr<UMaterialInterface> Material;
+
+	/** The name the bake asset gives Material. Slots bound to the same bake entry share one material. */
+	UPROPERTY(VisibleAnywhere, Category = "Baked", Transient)
+	FName MaterialName;
 };
 
 /** A slot material the tool replaced on a target mesh, restored when the replacement is released. */

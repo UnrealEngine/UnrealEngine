@@ -42,6 +42,10 @@ struct FCharacterEditAssemblyToolState
 	UPROPERTY(VisibleAnywhere, Category = "Assembly")
 	FName AppearanceName;
 
+	/** Whether to assemble with the appearance's materials baked. Applies only to an appearance that supports baking. */
+	UPROPERTY(VisibleAnywhere, Category = "Assembly")
+	bool bBakeMaterials = true;
+
 	/** True if any pipeline class has been configured. */
 	UE_API bool IsValid() const;
 

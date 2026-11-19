@@ -1324,6 +1324,7 @@ namespace UE::CharacterMaterialEditTool::Private
 				FCharacterBakedSlotMaterial& Baked = OutBakedSlots.AddDefaulted_GetRef();
 				Baked.Slot = Binding.Slot;
 				Baked.Material = *BakedMaterial;
+				Baked.MaterialName = Entry->TargetMaterial.Name;
 			}
 		}
 

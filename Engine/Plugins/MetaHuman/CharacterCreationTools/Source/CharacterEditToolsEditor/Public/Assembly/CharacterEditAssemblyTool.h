@@ -112,6 +112,9 @@ public:
 	 */
 	UE_API void SetAppearanceName(FName InAppearanceName);
 
+	/** Sets whether to assemble with baked materials, for an appearance that supports baking. */
+	UE_API void SetBakeMaterials(bool bInBakeMaterials);
+
 	DECLARE_DELEGATE_OneParam(FOnRunPipelineComplete, EMetaHumanBuildStatus /* Status */);
 
 	/**

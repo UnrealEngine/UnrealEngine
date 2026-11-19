@@ -6,6 +6,7 @@
 
 #include "Algo/Transform.h"
 #include "Algo/Contains.h"
+#include "Algo/Find.h"
 #include "IContentBrowserSingleton.h"
 #include "ContextObjectStore.h"
 #include "InteractiveToolManager.h"
@@ -191,6 +192,7 @@ void UCharacterEditAssemblyInteractiveTool::Setup()
 			if (IsValid(Properties) && IsValid(HostTool)
 				&& (Properties->PipelineClass != HostTool->AssemblyState.SelectedPipelineClass
 					|| Properties->Appearance != HostTool->AssemblyState.AppearanceName
+					|| Properties->bBakeMaterials != HostTool->AssemblyState.bBakeMaterials
 					|| Properties->Pipeline != HostTool->GetSelectedPipelineInstance()))
 			{
 				RefreshPropertiesFromHost();
@@ -208,6 +210,8 @@ void UCharacterEditAssemblyInteractiveTool::RefreshPropertiesFromHost()
 
 	Properties->PipelineClass = HostTool->AssemblyState.SelectedPipelineClass;
 	Properties->Appearance = HostTool->AssemblyState.AppearanceName;
+	Properties->bBakeMaterials = HostTool->AssemblyState.bBakeMaterials;
+	Properties->bCanBakeAppearance = CanBakeAppearance();
 
 	// Seeded only when unset, unlike the fields above: this one is the user's to edit and nothing pushes
 	// it back to the host, so overwriting it on every refresh would discard their choice.
@@ -249,8 +253,14 @@ void UCharacterEditAssemblyInteractiveTool::OnPropertyModified(UObject* Property
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UCharacterEditAssemblyToolProperties, Appearance))
 	{
-		// No refresh: the host takes the key unvalidated and it does not change the panel's shape.
+		// No refresh: the host takes the key unvalidated. The Bake Materials row's visibility follows bCanBakeAppearance
+		// without rebuilding the panel.
 		HostTool->SetAppearanceName(Properties->Appearance);
+		Properties->bCanBakeAppearance = CanBakeAppearance();
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UCharacterEditAssemblyToolProperties, bBakeMaterials))
+	{
+		HostTool->SetBakeMaterials(Properties->bBakeMaterials);
 	}
 }
 
@@ -272,6 +282,18 @@ bool UCharacterEditAssemblyInteractiveTool::IsAppearanceValid() const
 	}
 
 	return Algo::ContainsBy(Options, Properties->Appearance, &UCharacterEditAssemblyBuildInputAPI::FAppearanceOption::Key);
+}
+
+bool UCharacterEditAssemblyInteractiveTool::CanBakeAppearance() const
+{
+	if (!Properties || !BuildInputAPI)
+	{
+		return false;
+	}
+
+	const TArray<UCharacterEditAssemblyBuildInputAPI::FAppearanceOption> Options = BuildInputAPI->GetAppearanceOptions();
+	const UCharacterEditAssemblyBuildInputAPI::FAppearanceOption* Option = Algo::FindBy(Options, Properties->Appearance, &UCharacterEditAssemblyBuildInputAPI::FAppearanceOption::Key);
+	return Option && Option->bSupportsBaking;
 }
 
 void UCharacterEditAssemblyInteractiveTool::RunAssembly()
@@ -301,7 +323,12 @@ void UCharacterEditAssemblyInteractiveTool::RunAssembly()
 	// published an API -- fine for a pipeline that needs none, and Build's own problem otherwise.
 	if (IsValid(BuildInputAPI))
 	{
-		RunParams.BuildInput = BuildInputAPI->MakeBuildInput(Properties->Appearance);
+		const UCharacterEditAssemblyBuildInputAPI::FBuildInputRequest Request =
+		{
+			.AppearanceKey = Properties->Appearance,
+			.bBakeMaterials = Properties->bBakeMaterials && CanBakeAppearance(),
+		};
+		RunParams.BuildInput = BuildInputAPI->MakeBuildInput(Request);
 	}
 	else
 	{

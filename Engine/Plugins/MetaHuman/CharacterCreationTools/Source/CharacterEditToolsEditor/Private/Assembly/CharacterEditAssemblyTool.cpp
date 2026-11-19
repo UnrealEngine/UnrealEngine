@@ -119,6 +119,20 @@ void UCharacterEditAssemblyTool::SetAppearanceName(FName InAppearanceName)
 	NotifyCommitted();
 }
 
+void UCharacterEditAssemblyTool::SetBakeMaterials(bool bInBakeMaterials)
+{
+	if (bInBakeMaterials == AssemblyState.bBakeMaterials)
+	{
+		return;
+	}
+
+	Modify();
+
+	AssemblyState.bBakeMaterials = bInBakeMaterials;
+
+	NotifyCommitted();
+}
+
 UMetaHumanCollectionPipeline* UCharacterEditAssemblyTool::GetSelectedPipelineInstance() const
 {
 	if (!AssemblyState.SelectedPipelineClass)

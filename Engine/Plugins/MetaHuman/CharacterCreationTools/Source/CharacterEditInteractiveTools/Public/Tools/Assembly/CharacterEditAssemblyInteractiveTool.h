@@ -51,6 +51,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (GetOptions = "GetAppearanceOptions"))
 	FName Appearance;
 
+	// Assemble with the appearance's materials baked. Shown only while the selected appearance supports baking.
+	UPROPERTY(EditAnywhere, Category = "Assembly Selection", DisplayName = "Bake Materials", meta = (EditCondition = "bCanBakeAppearance", EditConditionHides, HideEditConditionToggle))
+	bool bBakeMaterials = true;
+
+	// Whether the selected appearance supports baking. Not shown in the panel; drives bBakeMaterials' visibility.
+	UPROPERTY()
+	bool bCanBakeAppearance = false;
+
 	// Content folder the assembled assets are written to, under <Destination>/<CharacterName>.
 	UPROPERTY(EditAnywhere, Category = "Targets", DisplayName = "Root Directory", meta = (ContentDir))
 	FDirectoryPath UnpackFolderPath{ TEXT("/Game/FortHumans") };
@@ -122,6 +130,9 @@ public:
 
 	/** True if Appearance is one of BuildInputAPI's offered keys, or if it offers none. */
 	bool IsAppearanceValid() const;
+
+	/** True if BuildInputAPI offers Appearance with baking support. */
+	bool CanBakeAppearance() const;
 
 	/** Runs the host tool's pipeline with the current property-set options. Called by the details-panel button. */
 	void RunAssembly();

@@ -41,6 +41,9 @@ public:
 
 		/** Name shown for the appearance in the host's picker. */
 		FText DisplayName;
+
+		/** Whether the appearance's materials can be baked, which offers the user the Bake Materials choice. */
+		bool bSupportsBaking = false;
 	};
 
 	/**
@@ -52,16 +55,24 @@ public:
 	virtual TArray<FAppearanceOption> GetAppearanceOptions() const
 		PURE_VIRTUAL(UCharacterEditAssemblyBuildInputAPI::GetAppearanceOptions, return TArray<FAppearanceOption>(););
 
+	/** What one run asks MakeBuildInput for. */
+	struct FBuildInputRequest
+	{
+		/** One of GetAppearanceOptions' keys, or NAME_None for the implementation's own default. */
+		FName AppearanceKey;
+
+		/** Assemble with the appearance's materials baked. Only set for an appearance whose option supports baking. */
+		bool bBakeMaterials = false;
+	};
+
 	/**
 	 * Produces the build input for one run, as the struct type the pipeline declares.
-	 *
-	 * InAppearanceKey is one of GetAppearanceOptions' keys, or NAME_None for the implementation's own default.
 	 *
 	 * Called once per run, right before the pipeline starts, on the game thread -- safe to do real work here
 	 * rather than cache a stale result.
 	 *
 	 * An unset return means no build input available; the run still proceeds, so log the reason on failure.
 	 */
-	virtual FInstancedStruct MakeBuildInput(FName InAppearanceKey) const
+	virtual FInstancedStruct MakeBuildInput(const FBuildInputRequest& InRequest) const
 		PURE_VIRTUAL(UCharacterEditAssemblyBuildInputAPI::MakeBuildInput, return FInstancedStruct(););
 };
