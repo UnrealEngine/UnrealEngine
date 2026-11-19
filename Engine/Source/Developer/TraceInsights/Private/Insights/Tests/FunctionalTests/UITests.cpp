@@ -16,8 +16,6 @@
 #include "Insights/MemoryProfiler/ViewModels/MemAllocFilterValueConverter.h"
 #include "Insights/TaskGraphProfiler/ViewModels/TaskTimingTrack.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
-#include "Insights/TimingProfiler/Tracks/TimeRulerTrack.h"
-#include "Insights/Widgets/STimingView.h"
 #include "Insights/Tests/InsightsTestUtils.h"
 #include "Insights/Tests/TimingProfilerTests.h"
 

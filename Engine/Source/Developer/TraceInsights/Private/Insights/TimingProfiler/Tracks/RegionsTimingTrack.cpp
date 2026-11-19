@@ -22,9 +22,10 @@
 #include "Insights/ITimingViewSession.h"
 #include "Insights/TimingProfilerCommon.h"
 #include "Insights/TimingProfiler/ViewModels/TimingRegionsSharedState.h"
+#include "Insights/ViewModels/TimingEvent.h"
 #include "Insights/ViewModels/TimingTrackViewport.h"
 #include "Insights/ViewModels/TimingViewDrawHelper.h"
-#include "Insights/Widgets/STimingView.h"
+#include "Insights/ViewModels/TooltipDrawState.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::TimingRegions"
 

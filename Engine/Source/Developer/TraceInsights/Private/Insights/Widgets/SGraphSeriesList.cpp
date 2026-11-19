@@ -13,7 +13,6 @@
 #include "Widgets/Views/SHeaderRow.h"
 
 // TraceInsights
-#include "Insights/InsightsStyle.h"
 #include "Insights/ViewModels/GraphSeries.h"
 #include "Insights/ViewModels/GraphTrack.h"
 

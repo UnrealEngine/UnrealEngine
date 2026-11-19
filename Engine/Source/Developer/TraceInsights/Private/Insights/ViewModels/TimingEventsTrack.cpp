@@ -9,7 +9,6 @@
 #include "InsightsCore/Common/Stopwatch.h"
 
 // TraceInsights
-#include "Insights/TimingProfilerCommon.h"
 #include "Insights/ViewModels/TimingEvent.h"
 #include "Insights/ViewModels/TimingTrackViewport.h"
 #include "Insights/ViewModels/TimingViewDrawHelper.h"

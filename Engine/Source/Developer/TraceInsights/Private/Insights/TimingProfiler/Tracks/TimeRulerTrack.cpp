@@ -14,13 +14,9 @@
 #include "InsightsCore/Common/TimeUtils.h"
 
 // TraceInsights
-#include "Insights/InsightsStyle.h"
-#include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/ViewModels/TimeMarker.h"
-#include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/ViewModels/DrawHelpers.h"
 #include "Insights/ViewModels/TimingTrackViewport.h"
-#include "Insights/Widgets/SLogView.h"
 
 #include <limits>
 

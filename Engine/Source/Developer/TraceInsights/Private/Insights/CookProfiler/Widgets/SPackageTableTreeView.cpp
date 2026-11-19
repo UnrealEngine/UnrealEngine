@@ -20,7 +20,6 @@
 #include "Insights/CookProfiler/ViewModels/PackageNode.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
-#include "Insights/Widgets/STimingView.h"
 
 #include <limits>
 
