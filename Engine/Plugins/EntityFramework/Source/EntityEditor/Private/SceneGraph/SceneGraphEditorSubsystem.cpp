@@ -13,6 +13,7 @@
 #include "Entity.h"
 #include "EntityNameHelpers.h"
 #include "EntityPrefab.h"
+#include "FileHelpers.h"
 #include "Interfaces/IPluginManager.h"
 #include "Internationalization/Text.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -786,6 +787,46 @@ FSceneGraphEntityInfo USceneGraphEditorSubsystem::RenameEntity(UBaseEntity* Enti
 	}
 
 	return MakeEntityInfo(VerseEntity);
+}
+
+void USceneGraphEditorSubsystem::SaveEntities(const TArray<UBaseEntity*>& Entities)
+{
+	using namespace UE::SceneGraphScripting;
+
+	if (!ValidateNoPlaySession())
+	{
+		return; // Already raised an error.
+	}
+	if (Entities.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No entities were provided."));
+		return;
+	}
+
+	TArray<UPackage*> Packages;
+	for (UBaseEntity* Entity : Entities)
+	{
+		verse::entity* VerseEntity = ResolveEditableEntity(Entity);
+		if (!VerseEntity)
+		{
+			return; // Already raised an error.
+		}
+		// Only a parent that saves its owned entities as external files gives them a file of their own, and never to a transient one.
+		const verse::entity* ParentEntity = Cast<verse::entity>(VerseEntity->GetOuter());
+		UPackage* EntityPackage = (ParentEntity && ParentEntity->GetSaveOwnedEntitiesAsExternalFiles()) ? VerseEntity->GetExternalPackage() : nullptr;
+		if (EntityPackage == nullptr)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Entity '%s' has no file of its own and cannot be saved on its own."), *VerseEntity->GetPathName()));
+			return;
+		}
+		Packages.AddUnique(EntityPackage);
+	}
+
+	if (!UEditorLoadingAndSavingUtils::SavePackages(Packages, /*bOnlyDirty=*/ false))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to save the entities. Check the editor log for the reason."));
+	}
 }
 
 FSceneGraphPrefabInfo USceneGraphEditorSubsystem::CreatePrefab(

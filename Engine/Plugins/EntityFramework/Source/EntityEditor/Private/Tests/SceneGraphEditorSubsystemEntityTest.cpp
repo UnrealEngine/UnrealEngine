@@ -4,6 +4,7 @@
 #include "Components/AssetComponentHelpers.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "Editor.h"
 #include "Engine/Level.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -11,13 +12,16 @@
 #include "Entity.h"
 #include "EntityNameHelpers.h"
 #include "EntityPrefab.h"
+#include "FileHelpers.h"
 #include "Interfaces/IPluginManager.h"
+#include "LevelEditorSubsystem.h"
 #include "LevelEntity.h"
 #include "Math/Rotator.h"
 #include "Math/Transform.h"
 #include "MeshEntityComponent.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
+#include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "SceneGraph/SceneGraphEditorSubsystem.h"
 #include "SceneGraph/SceneGraphScripting.h"
@@ -32,6 +36,7 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/SceneGraphEditorSubsystemTestUtils.h"
+#include "Tests/TestAssetSandbox.h"
 #include "TransformEntityComponent.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/OverriddenPropertySet.h"
@@ -1684,6 +1689,92 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			{
 				Subsystem->RenameEntity(LevelEntityActor->GetLevelEntity(), TEXT("NotTheRoot"));
 			});
+		});
+	});
+
+	Describe(TEXT("SaveEntities"), [this]()
+	{
+		It(TEXT("Raises on an empty list"), [this]()
+		{
+			ExpectRaise(TEXT("No entities were provided"), [this]() { Subsystem->SaveEntities({}); });
+		});
+
+		It(TEXT("Raises on a null entity"), [this]()
+		{
+			ExpectRaise(TEXT("No entity was provided"), [this]() { Subsystem->SaveEntities({ nullptr }); });
+		});
+
+		It(TEXT("Raises on an entity stored with its prefab"), [this]()
+		{
+			UEntityPrefab* Prefab = nullptr;
+			UBaseEntity* Root = CreateScratchPrefab(Prefab);
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab); };
+			TestNotNull(TEXT("Scratch prefab has a template root entity"), Root);
+			if (Root == nullptr)
+			{
+				return;
+			}
+
+			ExpectRaise(TEXT("cannot be saved on its own"), [this, Root]() { Subsystem->SaveEntities({ Root }); });
+		});
+
+		It(TEXT("Saves an entity stored in its own file and refuses one nested in that file"), [this]()
+		{
+			ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>();
+			ULevel* OriginalLevel = GetEditorPersistentLevel();
+			const FString OriginalLevelPath = OriginalLevel ? OriginalLevel->GetPackage()->GetName() : FString();
+
+			// The entity's file sits beside its level's, so the level needs a writable place on disk.
+			FTestAssetSandbox Sandbox(TEXT("SceneGraphEditorSubsystemSpec"));
+			ON_SCOPE_EXIT
+			{
+				// The sandbox cannot delete a level that is still open, and a /Temp level has no file to load back.
+				if (OriginalLevelPath.IsEmpty() || FPackageName::IsTempPackage(OriginalLevelPath))
+				{
+					UEditorLoadingAndSavingUtils::NewBlankMap(/*bSaveExistingMap=*/ false);
+				}
+				else
+				{
+					LevelEditorSubsystem->LoadLevel(OriginalLevelPath);
+				}
+			};
+			if (!TestTrue(TEXT("Level created"), LevelEditorSubsystem->NewLevel(Sandbox.Folder() / FTestAssetSandbox::UniqueName(TEXT("SaveEntitiesLevel")))))
+			{
+				return;
+			}
+
+			ULevel* Level = GetEditorPersistentLevel();
+			if (Level == nullptr)
+			{
+				AddError(TEXT("The new level has no persistent level"));
+				return;
+			}
+			UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(ALevelEntity::GetOrCreateLevelEntityActor(Level)->GetLevelEntity(), true);
+
+			UBaseEntity* Scratch = CreateScratchEntity();
+			ExpectNoException();
+			if (Scratch == nullptr)
+			{
+				return;
+			}
+			TestTrue(TEXT("Entity package starts dirty (never saved)"), Scratch->GetPackage()->IsDirty());
+
+			RaisedErrors->CaptureErrorsIn([this, Scratch]() { Subsystem->SaveEntities({ Scratch }); });
+			ExpectNoException();
+			TestFalse(TEXT("Entity package no longer dirty after saving"), Scratch->GetPackage()->IsDirty());
+
+			FSceneGraphEntityInfo Nested;
+			RaisedErrors->CaptureErrorsIn([this, &Nested, Scratch]()
+			{
+				Nested = Subsystem->CreateEntity(verse::entity::StaticClass(), FTransform::Identity, TEXT("ToolsetNestedTest"), Scratch);
+			});
+			ExpectNoException();
+			UBaseEntity* NestedEntity = Nested.Entity;
+			if (NestedEntity == nullptr)
+			{
+				return;
+			}
+			ExpectRaise(TEXT("has no file of its own"), [this, NestedEntity]() { Subsystem->SaveEntities({ NestedEntity }); });
 		});
 	});
 

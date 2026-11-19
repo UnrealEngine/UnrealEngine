@@ -235,6 +235,15 @@ public:
 	FSceneGraphEntityInfo RenameEntity(UBaseEntity* Entity, const FString& NewName);
 
 	/**
+	 * Save the files of entities that each have a file of their own, whether or not they have unsaved changes.
+	 *
+	 * @param Entities The entities to save. An entity stored in the file of its level, its prefab or an entity above it
+	 *        is refused, and then nothing is saved.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	void SaveEntities(const TArray<UBaseEntity*>& Entities);
+
+	/**
 	 * Create an empty Verse prefab asset.
 	 *
 	 * @param FolderPath Folder under the open level's content root, e.g. "Prefabs/Enemies"; empty for the root.
