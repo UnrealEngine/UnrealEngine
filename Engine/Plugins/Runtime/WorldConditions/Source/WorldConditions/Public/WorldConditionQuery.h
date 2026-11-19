@@ -343,6 +343,10 @@ struct FWorldConditionItem
 	
 	/** Cached result of the condition. */
 	EWorldConditionResultValue CachedResult = EWorldConditionResultValue::Invalid;
+
+#if !UE_BUILD_SHIPPING
+	EWorldConditionResultValue DebugLastResult = EWorldConditionResultValue::Invalid;
+#endif
 };
 
 /**

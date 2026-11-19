@@ -110,6 +110,9 @@ bool FWorldConditionContext::IsTrue() const
 			
 			bAllConditionsCanBeCached &= ConditionResult.bCanBeCached;
 		}
+#if !UE_BUILD_SHIPPING
+		Item.DebugLastResult = CurrResult;
+#endif
 
 		Depth++;
 		Results[Depth] = CurrResult;
