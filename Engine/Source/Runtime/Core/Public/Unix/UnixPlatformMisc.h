@@ -154,6 +154,7 @@ struct FUnixPlatformMisc : public FGenericPlatformMisc
 	static CORE_API FString GetLoginId();
 
 	static CORE_API void CreateGuid(FGuid& Result);
+	AUTORTFM_OPEN static CORE_API void GetSecureRandomBytes(void* Dest, SIZE_T Size);
 
 	static CORE_API IPlatformChunkInstall* GetPlatformChunkInstall();
 

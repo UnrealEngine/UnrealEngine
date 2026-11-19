@@ -67,6 +67,7 @@ struct FApplePlatformMisc : public FGenericPlatformMisc
 	}
 
 	static CORE_API void CreateGuid(struct FGuid& Result);
+	AUTORTFM_OPEN static CORE_API void GetSecureRandomBytes(void* Dest, SIZE_T Size);
 	static CORE_API TArray<uint8> GetSystemFontBytes();
 	static CORE_API FString GetDefaultLocale();
 	static CORE_API FString GetDefaultLanguage();

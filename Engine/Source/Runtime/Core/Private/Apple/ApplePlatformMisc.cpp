@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Apple/ApplePlatformMisc.h"
+#include "AutoRTFM.h"
 #if PLATFORM_MAC
 #include "Mac/MacPlatformMiscEx.h"
 #elif PLATFORM_IOS
@@ -24,6 +25,7 @@
 #include "Misc/CoreDelegates.h"
 
 #include <atomic>
+#include <stdlib.h>
 #include <os/log.h>
 #import <Network/Network.h>
 
@@ -163,6 +165,12 @@ void FApplePlatformMisc::CreateGuid(FGuid& Result)
 	Result[1] = Values[1];
 	Result[2] = Values[2];
 	Result[3] = Values[3];
+}
+
+void FApplePlatformMisc::GetSecureRandomBytes(void* Dest, SIZE_T Size)
+{
+	AutoRTFM::RecordOpenWrite(Dest, Size);
+	arc4random_buf(Dest, Size);
 }
 
 void* FApplePlatformMisc::CreateAutoreleasePool()

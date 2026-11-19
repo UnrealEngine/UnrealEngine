@@ -135,7 +135,7 @@ public:
 	static CORE_API int32 NumberOfCores();
 	static CORE_API int32 NumberOfCoresIncludingHyperthreads();
 	static CORE_API bool SupportsLocalCaching();
-	static CORE_API void CreateGuid(struct FGuid& Result);
+	AUTORTFM_OPEN static CORE_API void GetSecureRandomBytes(void* Dest, SIZE_T Size);
 
 	UE_DEPRECATED(6.0, "Use FPlatformCrashContext::SetHandler")
 	static CORE_API void SetCrashHandler(void (* CrashHandler)(const FGenericCrashContext& Context));

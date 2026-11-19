@@ -75,6 +75,7 @@ THIRD_PARTY_INCLUDES_END
 
 #include "Modules/ModuleManager.h"
 
+#include "Microsoft/MicrosoftPlatformRandom.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
 	#include <Psapi.h>
 #include "Windows/HideWindowsPlatformTypes.h"
@@ -1659,6 +1660,11 @@ void FWindowsPlatformMisc::CreateGuid(FGuid& Result)
 	{
 		verify( CoCreateGuid( (GUID*)&Result )==S_OK );
 	}
+}
+
+void FWindowsPlatformMisc::GetSecureRandomBytes(void* Dest, SIZE_T Size)
+{
+	UE::HAL::Private::MicrosoftGetSecureRandomBytes(Dest, Size);
 }
 
 class FWindowsDialog

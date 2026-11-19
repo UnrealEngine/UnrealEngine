@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Unix/UnixPlatformMisc.h"
+#include "AutoRTFM.h"
 #include "Misc/AssertionMacros.h"
 #include "GenericPlatform/GenericPlatformMemory.h"
 #include "HAL/UnrealMemory.h"
@@ -56,6 +57,7 @@
 #include <glob.h>
 #include <dlfcn.h>
 #include <unistd.h>
+#include <sys/random.h>
 
 #include "Modules/ModuleManager.h"
 #include "HAL/ThreadHeartBeat.h"
@@ -1622,6 +1624,26 @@ bool FUnixPlatformMisc::IsRunningOnBattery()
 void FUnixPlatformMisc::CreateGuid(FGuid& Result)
 {
 	Result = FUnixPlatformGuid::CreateGuid();
+}
+
+void FUnixPlatformMisc::GetSecureRandomBytes(void* Dest, SIZE_T Size)
+{
+	AutoRTFM::RecordOpenWrite(Dest, Size);
+	uint8* Out = static_cast<uint8*>(Dest);
+	while (Size > 0)
+	{
+		const ssize_t Count = getrandom(Out, Size, 0);
+		if (Count < 0)
+		{
+			if (errno == EINTR)
+			{
+				continue;
+			}
+			LowLevelFatalError(TEXT("getrandom failed: %d"), errno);
+		}
+		Out += Count;
+		Size -= Count;
+	}
 }
 
 CORE_API TFunction<void()> UngrabAllInputCallback;
