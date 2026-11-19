@@ -877,7 +877,14 @@ void FSubsystemModuleWatcher::AddClassesForModule(const FName& InModuleName)
 			UClass* const CurrentClass = Cast<UClass>(Object);
 			if (CurrentClass && !CurrentClass->HasAllClassFlags(CLASS_Abstract) && CurrentClass->IsChildOf(USubsystem::StaticClass()))
 			{
-				SubsystemClasses.AddUnique(CurrentClass);
+				// The packages include the one named after the module's plugin, whose classes can belong to a sibling
+				// module that has not started. Where a collection would not create such a subsystem when it initializes,
+				// it is not created here either: that module's own event adds it.
+				const bool bRequireLoadedModule = GRequireLoadedModuleForAllSubsystems || CurrentClass->GetDefaultObject<USubsystem>()->ShouldRequireModuleLoadedForCreation();
+				if (IsSubsystemClassAvailable(CurrentClass, bRequireLoadedModule))
+				{
+					SubsystemClasses.AddUnique(CurrentClass);
+				}
 			}
 		}
 	}
