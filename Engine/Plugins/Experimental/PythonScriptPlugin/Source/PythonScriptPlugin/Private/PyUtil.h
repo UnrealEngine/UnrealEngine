@@ -595,7 +595,7 @@ namespace PyUtil
 
 	/**
 	 * Whether the memory referenced by the given Python object is still valid to access.
-	 * A wrapped reference's owner chain only keeps the owner wrappers alive, so once the Unreal object at the root of the chain is destroyed, the memory it referenced is freed.
+	 * A wrapped reference's owner chain only keeps the owner wrappers alive, so once the Unreal object at the root of the chain is destroyed or replaced by reinstancing, the memory it referenced is freed.
 	 */
 	bool IsWrappedValueMemoryValid(PyObject* InPyObj);
 

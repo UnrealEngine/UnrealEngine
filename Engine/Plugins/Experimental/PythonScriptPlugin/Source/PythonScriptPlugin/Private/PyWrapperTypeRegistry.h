@@ -118,10 +118,14 @@ public:
 		MappedInstances.Add(FInternalKey(TPyWrapperTypeFactoryConversion<UnrealType, KeyType>::UnrealTypeToKeyType(InUnrealInstance), Py_TYPE(InPythonInstance)), InPythonInstance);
 	}
 
-	/** Unmap the wrapped instance associated with the given UObject instance (called internally by the Python type) */
-	void UnmapInstance(UnrealType InUnrealInstance, PyTypeObject* InWrappedPyType)
+	/** Unmap the given wrapped instance, unless its key has since been mapped to a different wrapper (called internally by the Python type) */
+	void UnmapInstance(UnrealType InUnrealInstance, PythonType* InPythonInstance)
 	{
-		MappedInstances.Remove(FInternalKey(TPyWrapperTypeFactoryConversion<UnrealType, KeyType>::UnrealTypeToKeyType(InUnrealInstance), InWrappedPyType));
+		const FInternalKey Key(TPyWrapperTypeFactoryConversion<UnrealType, KeyType>::UnrealTypeToKeyType(InUnrealInstance), Py_TYPE(InPythonInstance));
+		if (MappedInstances.FindRef(Key) == InPythonInstance)
+		{
+			MappedInstances.Remove(Key);
+		}
 	}
 
 	void Shutdown()
@@ -157,7 +161,9 @@ protected:
 	{
 		if (!bForceCreate)
 		{
-			if (PythonType* ExistingInstance = MappedInstances.FindRef(FInternalKey(TPyWrapperTypeFactoryConversion<UnrealType, KeyType>::UnrealTypeToKeyType(InUnrealInstance), InWrappedPyType)))
+			// A mapped wrapper can be stale, as its old memory address may now belong to a different object
+			PythonType* ExistingInstance = MappedInstances.FindRef(FInternalKey(TPyWrapperTypeFactoryConversion<UnrealType, KeyType>::UnrealTypeToKeyType(InUnrealInstance), InWrappedPyType));
+			if (ExistingInstance && PyUtil::IsWrappedValueMemoryValid((PyObject*)ExistingInstance))
 			{
 				Py_INCREF(ExistingInstance);
 				return ExistingInstance;

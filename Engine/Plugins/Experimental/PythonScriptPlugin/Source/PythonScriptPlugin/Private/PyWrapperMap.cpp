@@ -821,7 +821,7 @@ void FPyWrapperMap::InvalidateOwnedInstance(FPyWrapperMap* InSelf)
 {
 	if (InSelf->MapInstance)
 	{
-		FPyWrapperMapFactory::Get().UnmapInstance(InSelf->MapInstance, Py_TYPE(InSelf));
+		FPyWrapperMapFactory::Get().UnmapInstance(InSelf->MapInstance, InSelf);
 	}
 
 	if (InSelf->bOwnsMapInstance && InSelf->MapInstance)
