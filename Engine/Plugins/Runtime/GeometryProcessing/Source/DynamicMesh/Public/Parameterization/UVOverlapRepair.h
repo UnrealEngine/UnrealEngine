@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "HAL/Platform.h"
 #include "Math/UnrealMathUtility.h"
@@ -14,6 +15,7 @@ namespace UE::Geometry
 {
 class FDynamicMesh3;
 class FPatchBasedMeshUVGenerator;
+struct FUVElementLayout;
 
 /**
  * Calls CellFunc(X, Y) for each cell of a Width x Height unit grid whose center lies in the triangle.
@@ -105,11 +107,24 @@ void RasterizeTriangleCellCenters(const FVector2d& A, const FVector2d& B, const 
 UE_API TArray<TArray<int32>> FindSelfOverlappingUVIslands(const FDynamicMesh3& Mesh, const FDynamicMeshUVOverlay& UVOverlay, double SampleSpacing);
 
 /**
- * Splits self-overlapping UV islands into smaller islands without self-overlap.
- * Doesn't change UV coordinates. Self-overlaps smaller than SampleSpacing can remain. Very large islands use a coarser grid.
- * @return Number of islands split
+ * Splits each self-overlapping UV island into parts, connected sets of its triangles whose UVs don't overlap, and makes each part an island.
+ * Prefers few compact parts with short seams, measured in 3D.
+ * Doesn't change UV coordinates. Overlap is tested at grid points SampleSpacing apart on a lattice through the UV origin, so smaller overlaps can remain. Very large or heavily stacked islands use a coarser grid.
+ * Split islands don't share UV elements with other islands.
+ * @return Number of islands split, or INDEX_NONE if SampleSpacing is invalid and the overlay was left unchanged
  */
 UE_API int32 SplitSelfOverlappingUVIslands(FDynamicMesh3& Mesh, FDynamicMeshUVOverlay& UVOverlay, double SampleSpacing);
+
+/**
+ * Splits self-overlapping islands of an element layout into parts, as the above FDynamicMeshUVOverlay version does.
+ * An island here is the triangles of one ElementIslands value, and need not be connected.
+ * Triangles are connected across an edge when exactly two triangles share both its elements.
+ * Non-manifold edges and triangles with a repeated element are left unconnected.
+ * Appends new islands and element copies. Existing island and element indices are preserved.
+ * @param VertexPositions 3D position of each mesh vertex in Layout.ElementVertices. Used to prefer few compact parts with short seams.
+ * @return Number of islands split, or INDEX_NONE if the layout or SampleSpacing is invalid and the layout was left unchanged
+ */
+UE_API int32 SplitSelfOverlappingUVIslands(FUVElementLayout& Layout, TConstArrayView<FVector3d> VertexPositions, double SampleSpacing);
 
 /**
  * Locally replaces the UVs of self-overlapping islands with patch-based UVs, for the whole island or a region around each overlap.
