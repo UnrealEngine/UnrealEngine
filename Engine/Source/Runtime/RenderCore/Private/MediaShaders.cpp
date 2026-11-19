@@ -1012,36 +1012,51 @@ void FARGB16BigConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedPara
 	SetUniformBufferParameter(BatchedParameters, GetUniformBufferParameter<FARGB16BigConvertUB>(), Data);
 }
 
-/* FRGB10BigConvertPS shader
+/* FRGB10BigConvertPS and FRGB10LittleConvertPS shaders
  *****************************************************************************/
 
-BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FRGB10BigConvertUB, )
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FRGB10ConvertUB, )
 SHADER_PARAMETER(FMatrix44f, CSTransform)
 SHADER_PARAMETER(uint32, OutputWidth)
 SHADER_PARAMETER(uint32, OutputHeight)
 SHADER_PARAMETER_SRV(Texture2D<uint>, Texture)
 SHADER_PARAMETER(uint32, EOTF)				// UE::Color::EEncoding value (see ColorManagementDefines.h).
 SHADER_PARAMETER(uint32, ToneMapMethod)
+SHADER_PARAMETER(uint32, FullRange)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
-IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FRGB10BigConvertUB, "RGB10BigConvertUB");
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FRGB10ConvertUB, "RGB10ConvertUB");
 IMPLEMENT_SHADER_TYPE(, FRGB10BigConvertPS, TEXT("/Engine/Private/MediaShaders.usf"), TEXT("RGB10BigConvertPS"), SF_Pixel);
+IMPLEMENT_SHADER_TYPE(, FRGB10LittleConvertPS, TEXT("/Engine/Private/MediaShaders.usf"), TEXT("RGB10LittleConvertPS"), SF_Pixel);
 
+namespace MediaShaders
+{
+	static void SetRGB10ConvertParameters(const FShader& Shader, FRHIBatchedShaderParameters& BatchedParameters, FShaderResourceViewRHIRef SRV, const FIntPoint& OutputDimensions, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, EToneMapMethod ToneMapMethod, bool bFullRange)
+	{
+		FRGB10ConvertUB UB;
+		{
+			UB.Texture = SRV;
+			UB.OutputWidth = OutputDimensions.X;
+			UB.OutputHeight = OutputDimensions.Y;
+			UB.CSTransform = CSTransform;
+			UB.EOTF = static_cast<uint32>(Encoding);
+			UB.ToneMapMethod = static_cast<uint32>(ToneMapMethod);
+			UB.FullRange = bFullRange ? 1 : 0;
+		}
+
+		TUniformBufferRef<FRGB10ConvertUB> Data = TUniformBufferRef<FRGB10ConvertUB>::CreateUniformBufferImmediate(UB, UniformBuffer_SingleFrame);
+		SetUniformBufferParameter(BatchedParameters, Shader.GetUniformBufferParameter<FRGB10ConvertUB>(), Data);
+	}
+}
 
 void FRGB10BigConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, FShaderResourceViewRHIRef SRV, const FIntPoint& OutputDimensions, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, MediaShaders::EToneMapMethod ToneMapMethod)
 {
-	FRGB10BigConvertUB UB;
-	{
-		UB.Texture = SRV;
-		UB.OutputWidth = OutputDimensions.X;
-		UB.OutputHeight = OutputDimensions.Y;
-		UB.CSTransform = CSTransform;
-		UB.EOTF = static_cast<uint32>(Encoding);
-		UB.ToneMapMethod = static_cast<uint32>(ToneMapMethod);
-	}
+	MediaShaders::SetRGB10ConvertParameters(*this, BatchedParameters, SRV, OutputDimensions, Encoding, CSTransform, ToneMapMethod, false);
+}
 
-	TUniformBufferRef<FRGB10BigConvertUB> Data = TUniformBufferRef<FRGB10BigConvertUB>::CreateUniformBufferImmediate(UB, UniformBuffer_SingleFrame);
-	SetUniformBufferParameter(BatchedParameters, GetUniformBufferParameter<FRGB10BigConvertUB>(), Data);
+void FRGB10LittleConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, FShaderResourceViewRHIRef SRV, const FIntPoint& OutputDimensions, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, MediaShaders::EToneMapMethod ToneMapMethod, bool bFullRange)
+{
+	MediaShaders::SetRGB10ConvertParameters(*this, BatchedParameters, SRV, OutputDimensions, Encoding, CSTransform, ToneMapMethod, bFullRange);
 }
 
 /* FYUY2ConvertPS shader
@@ -1226,6 +1241,26 @@ FRGB10toR210ConvertPS::FParameters* FRGB10toR210ConvertPS::AllocateAndSetParamet
 	Parameters->InputTexture = RGBTexture;
 	Parameters->InputSampler = TStaticSamplerState<SF_Point>::GetRHI();
 	Parameters->DoLinearToSrgb = bDoLinearToSrgb;
+	Parameters->FullRange = 0;
+	Parameters->RenderTargets[0] = FRenderTargetBinding{ OutputTexture, ERenderTargetLoadAction::ENoAction };
+
+	return Parameters;
+}
+
+
+/* FRGB10toRGB10LEConvertPS shader
+ *****************************************************************************/
+
+IMPLEMENT_GLOBAL_SHADER(FRGB10toRGB10LEConvertPS, "/Engine/Private/MediaShaders.usf", "RGB10toRGB10LEConvertPS", SF_Pixel);
+
+FRGB10toRGB10LEConvertPS::FParameters* FRGB10toRGB10LEConvertPS::AllocateAndSetParameters(FRDGBuilder& GraphBuilder, FRDGTextureRef RGBTexture, bool bDoLinearToSrgb, FRDGTextureRef OutputTexture, bool bFullRange)
+{
+	FRGB10toRGB10LEConvertPS::FParameters* Parameters = GraphBuilder.AllocParameters<FRGB10toRGB10LEConvertPS::FParameters>();
+
+	Parameters->InputTexture = RGBTexture;
+	Parameters->InputSampler = TStaticSamplerState<SF_Point>::GetRHI();
+	Parameters->DoLinearToSrgb = bDoLinearToSrgb;
+	Parameters->FullRange = bFullRange ? 1 : 0;
 	Parameters->RenderTargets[0] = FRenderTargetBinding{ OutputTexture, ERenderTargetLoadAction::ENoAction };
 
 	return Parameters;

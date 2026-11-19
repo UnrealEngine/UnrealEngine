@@ -139,7 +139,7 @@ namespace UE::MediaIOTests
 		return true;
 	}
 
-	/** Packs three 10-bit lanes into one little-endian word, the layout v210 and CharBGR10A2 share. */
+	/** Packs three 10-bit lanes into one little-endian word, the layout v210, CharBGR10A2 and RGB10_LE share. */
 	uint32 MakeLaneWord(uint32 Lane0, uint32 Lane1, uint32 Lane2)
 	{
 		return (Lane0 & 0x3FF) | ((Lane1 & 0x3FF) << 10) | ((Lane2 & 0x3FF) << 20);
@@ -421,13 +421,13 @@ namespace UE::MediaIOTests
 	}
 
 	/**
-	 * v210 and CharBGR10A2 both pack three 10-bit components per 32-bit word, so a byte straddles two
+	 * v210, CharBGR10A2 and RGB10_LE all pack three 10-bit components per 32-bit word, so a byte straddles two
 	 * components and a per-byte average leaks carries across component boundaries. Each lane must be
 	 * averaged independently instead. The lane values below differ in single bits, including ones adjacent to
 	 * a lane boundary, which is where a per-byte average goes wrong.
 	 *
 	 * Scope: covers the three 10-bit lanes only. Bits 30-31 stay zero in the fixture; the implementation
-	 * passes them through as (a | b) (unused in v210, constant alpha assumed for CharBGR10A2).
+	 * passes them through as (a | b) (unused in v210, constant alpha assumed for CharBGR10A2 and RGB10_LE).
 	 *
 	 * Blend averages source row 0 with row 1, so a two-row frame exercises the averaging directly.
 	 */
@@ -805,6 +805,11 @@ void FMediaIODeinterlacerTests::Define()
 	It("AverageBGR10A2", [this]()
 		{
 			UE::MediaIOTests::TestPacked10BitAveraging(*this, EMediaTextureSampleFormat::CharBGR10A2, 64, 16, TEXT("CharBGR10A2"));
+		});
+
+	It("AverageRGB10LE", [this]()
+		{
+			UE::MediaIOTests::TestPacked10BitAveraging(*this, EMediaTextureSampleFormat::RGB10_LE, 64, 16, TEXT("RGB10_LE"));
 		});
 
 	It("AverageByteAlignedScalarTail", [this]()

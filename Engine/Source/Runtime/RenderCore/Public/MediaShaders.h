@@ -726,6 +726,28 @@ public:
 
 
 /**
+ * Pixel shader to convert RGB 10 bits little-endian 2:10:10:10 with red in the low bits, SMPTE video levels, to RGB
+ *
+ * This shader expects a single texture in PF_R32_UINT format, read as one packed uint per texel.
+ */
+class FRGB10LittleConvertPS
+	: public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FRGB10LittleConvertPS, Global, RENDERCORE_API);
+
+public:
+	FRGB10LittleConvertPS() { }
+
+	FRGB10LittleConvertPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+	/** bFullRange decodes codes 0-1023 instead of the SMPTE levels. */
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, FShaderResourceViewRHIRef SRV, const FIntPoint& OutputDimensions, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None, bool bFullRange = false);
+};
+
+
+/**
  * Pixel shader to convert a YVYU frame to RGBA.
  *
  * This shader expects a YVYU frame packed into a single texture in PF_B8G8R8A8
@@ -860,12 +882,38 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
 		SHADER_PARAMETER(uint32, DoLinearToSrgb)
+		SHADER_PARAMETER(uint32, FullRange)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
 	/** Allocates and setup shader parameter in the incoming graph builder */
 	RENDERCORE_API FRGB10toR210ConvertPS::FParameters* AllocateAndSetParameters(FRDGBuilder& GraphBuilder, FRDGTextureRef RGBTexture, bool bDoLinearToSrgb, FRDGTextureRef OutputTexture);
+};
+
+/**
+ * Pixel shader to convert RGB 10 bits to little-endian 2:10:10:10 with red in the low bits, at SMPTE video levels (64-940) or full range
+ *
+ * RGB stays RGB: no colour transform matrix or YUV offset involved.
+ */
+class FRGB10toRGB10LEConvertPS : public FGlobalShader
+{
+public:
+	DECLARE_EXPORTED_GLOBAL_SHADER(FRGB10toRGB10LEConvertPS, RENDERCORE_API);
+
+	SHADER_USE_PARAMETER_STRUCT(FRGB10toRGB10LEConvertPS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
+		SHADER_PARAMETER(uint32, DoLinearToSrgb)
+		SHADER_PARAMETER(uint32, FullRange)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+public:
+	/** Allocates and setup shader parameter in the incoming graph builder. bFullRange writes codes 0-1023 instead of the SMPTE levels. */
+	RENDERCORE_API FRGB10toRGB10LEConvertPS::FParameters* AllocateAndSetParameters(FRDGBuilder& GraphBuilder, FRDGTextureRef RGBTexture, bool bDoLinearToSrgb, FRDGTextureRef OutputTexture, bool bFullRange = false);
 };
 
 /**

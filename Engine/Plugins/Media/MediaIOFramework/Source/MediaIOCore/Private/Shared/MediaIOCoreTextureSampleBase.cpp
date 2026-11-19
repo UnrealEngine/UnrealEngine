@@ -247,6 +247,7 @@ void FMediaIOCoreTextureSampleBase::CopyConfiguration(const TSharedPtr<FMediaIOC
 	Texture = SourceSample->Texture;
 
 	EvaluationOffsetInSeconds = SourceSample->EvaluationOffsetInSeconds;
+	bFullRange = SourceSample->bFullRange;
 
 	// Save original sample
 	OriginalSample = SourceSample;
@@ -362,6 +363,7 @@ EPixelFormat FMediaIOCoreTextureSampleBase::GetPixelFormat()
 		return PF_FloatRGBA;
 	case EMediaTextureSampleFormat::CharBGR10A2:
 	case EMediaTextureSampleFormat::RGB10_BE:
+	case EMediaTextureSampleFormat::RGB10_LE:
 	{
 		if (GetEncodingType() != UE::Color::EEncoding::Linear)
 		{

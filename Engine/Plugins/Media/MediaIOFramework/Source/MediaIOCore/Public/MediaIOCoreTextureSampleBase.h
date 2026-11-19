@@ -334,6 +334,17 @@ public:
 		return true;
 	}
 
+	virtual bool GetFullRange() const override
+	{
+		return bFullRange;
+	}
+
+	/** Marks an RGB sample as full range (codes 0-1023) rather than SMPTE levels. Reset when the sample returns to its pool. */
+	void SetFullRange(bool bInFullRange)
+	{
+		bFullRange = bInFullRange;
+	}
+
 	UE_API virtual bool IsOutputSrgb() const override;
 
 	UE_API virtual bool HasEncodingOverride() const;
@@ -434,6 +445,7 @@ protected:
 		CachedOCIOResources.Reset();
 		Texture.SafeRelease();
 		OriginalSample.Reset();
+		bFullRange = false;
 	}
 
 	/**
@@ -497,6 +509,9 @@ private:
 
 	/** Time offset evaluated on game thread for JITR */
 	double EvaluationOffsetInSeconds = 0;
+
+	/** Whether an RGB sample uses full range (codes 0-1023) rather than SMPTE levels. */
+	bool bFullRange = false;
 
 private:
 	/** Manual source color space & encoding overrides. */

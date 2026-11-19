@@ -143,6 +143,9 @@ enum class EMediaTextureSampleFormat
 
 	/** Single-channel 32-bit float scalar data (e.g. depth), passed through without color processing. Maps to PF_R32_FLOAT. */
 	FloatR32,
+
+	/** 4:4:4 RGB, 10-bit per component, little-endian 2:10:10:10 with red in the low bits (the PF_A2B10G10R10 layout), SMPTE video levels. */
+	RGB10_LE,
 };
 
 namespace MediaTextureSampleFormat
