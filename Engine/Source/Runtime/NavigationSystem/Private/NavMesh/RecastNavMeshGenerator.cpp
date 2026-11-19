@@ -7480,13 +7480,14 @@ void FRecastNavMeshGenerator::BlockUntilAnyRunningTileTaskIsDone()
 		return;
 	}
 
-	const TRunningTileElement<FRecastTileGeneratorWrapper>* OldestElement = nullptr;
+	// RunningDirtyTiles is not empty here, so the search starts from its first element and the pointer is never null.
+	const TRunningTileElement<FRecastTileGeneratorWrapper>* OldestElement = &RunningDirtyTiles[0];
 	uint32 OldestAge = 0;
 	for (const TRunningTileElement<FRecastTileGeneratorWrapper>& Element : RunningDirtyTiles)
 	{
 		// Unsigned subtraction gives the right age also after the submission number wraps around.
 		const uint32 Age = NextTileTaskSubmissionNumber - Element.SubmissionNumber;
-		if (OldestElement == nullptr || Age > OldestAge)
+		if (Age > OldestAge)
 		{
 			OldestElement = &Element;
 			OldestAge = Age;
