@@ -8,15 +8,29 @@
 #include "Columns/SlateHeaderColumns.h"
 #include "Columns/TedsCrashColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
+#include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SEditableText.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBar.h"
 #include "Widgets/Text/STextBlock.h"
 
 
 #define LOCTEXT_NAMESPACE "TedsCrashColumnWidgets"
+
+namespace UE::Editor::CrashDiagnostics::Private
+{
+	/** Make a horizontal scroll bar thinner than the SMultiLineEditableTextBox default, as most crash texts are only a few lines */
+	TSharedRef<SScrollBar> MakeReadOnlyTextBoxHScrollBar()
+	{
+		return SNew(SScrollBar)
+			.Style(&UTedsEditorCrashDataStorageFactory::GetReadOnlyTextBoxStyle()->ScrollBarStyle)
+			.Orientation(Orient_Horizontal)
+			.Thickness(FVector2D(5.0f, 5.0f));
+	}
+} // namespace UE::Editor::CrashDiagnostics::Private
 
 ///////////////////////////////////
 // FEditorCrashGUIDWidgetConstructor
@@ -106,6 +120,7 @@ TSharedPtr<SWidget> FEditorCrashTimeWidgetConstructor::CreateWidget(
 	{
 		Widget = SNew(SEditableText)
 			.IsReadOnly(true)
+			.Font(FAppStyle::Get().GetFontStyle("NormalFont"))
 			.Text(MoveTemp(TextAttribute))
 			.ToolTipText(MoveTemp(ToolTipText));
 	}
@@ -204,6 +219,7 @@ TSharedPtr<SWidget> FEditorCrashErrorMessageWidgetConstructor::CreateWidget(UE::
 	return SNew(SMultiLineEditableTextBox)
 		.IsReadOnly(true)
 		.Style(UTedsEditorCrashDataStorageFactory::GetReadOnlyTextBoxStyle())
+		.HScrollBar(UE::Editor::CrashDiagnostics::Private::MakeReadOnlyTextBoxHScrollBar())
 		.BackgroundColor(FStyleColors::Background)
 		.Padding(FMargin(3.0f, 0.f))
 		.Text(Binder.BindText(&FEditorCrashErrorMessageColumn::ErrorMessage));
@@ -280,6 +296,7 @@ TSharedPtr<SWidget> FEditorCrashTypeWidgetConstructor::CreateWidget(
 	{
 		Widget = SNew(SEditableText)
 			.IsReadOnly(true)
+			.Font(FAppStyle::Get().GetFontStyle("NormalFont"))
 			.Text(MoveTemp(TextAttribute));
 	}
 	else
@@ -350,6 +367,7 @@ TSharedPtr<SWidget> FEditorCrashCallStackWidgetConstructor::CreateWidget(UE::Edi
 	return SNew(SMultiLineEditableTextBox)
 		.IsReadOnly(true)
 		.Style(UTedsEditorCrashDataStorageFactory::GetReadOnlyTextBoxStyle())
+		.HScrollBar(UE::Editor::CrashDiagnostics::Private::MakeReadOnlyTextBoxHScrollBar())
 		.BackgroundColor(FStyleColors::Background)
 		.Padding(FMargin(3.0f, 0.f))
 		.Text(Binder.BindText(&FEditorCrashCallStackColumn::CallStack));
@@ -373,6 +391,7 @@ TSharedPtr<SWidget> FEditorCrashSourceContextWidgetConstructor::CreateWidget(UE:
 	return SNew(SMultiLineEditableTextBox)
 		.IsReadOnly(true)
 		.Style(UTedsEditorCrashDataStorageFactory::GetReadOnlyTextBoxStyle())
+		.HScrollBar(UE::Editor::CrashDiagnostics::Private::MakeReadOnlyTextBoxHScrollBar())
 		.BackgroundColor(FStyleColors::Background)
 		.Padding(FMargin(2.0f, 0.f))
 		.Text(Binder.BindText(&FEditorCrashSourceContextColumn::SourceContext));
@@ -401,6 +420,7 @@ TSharedPtr<SWidget> FEditorCrashUserActivityHintWidgetConstructor::CreateWidget(
 	{
 		Widget = SNew(SEditableText)
 			.IsReadOnly(true)
+			.Font(FAppStyle::Get().GetFontStyle("NormalFont"))
 			.Text(MoveTemp(TextAttribute));
 	}
 	else
@@ -445,6 +465,7 @@ TSharedPtr<SWidget> FEditorCrashEngineVersionWidgetConstructor::CreateWidget(
 	{
 		Widget = SNew(SEditableText)
 			.IsReadOnly(true)
+			.Font(FAppStyle::Get().GetFontStyle("NormalFont"))
 			.Text(MoveTemp(TextAttribute));
 	}
 	else
