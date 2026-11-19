@@ -106,7 +106,10 @@ public:
 	 * Assigns a source-to-destination conversion function to Binding.
 	 * If ConversionName is given, that conversion function is used if it is valid for the binding's types, even if
 	 * the source and destination types are already compatible (e.g. a FText -> FText formatting function).
-	 * Otherwise, if the types are incompatible, the first conversion function that bridges them is picked.
+	 * Otherwise, if the types are incompatible, a conversion function whose one input without a default takes the
+	 * source (an enum input counts as defaulted), or a node with one input that takes it, is picked, preferring a
+	 * function to a node, then Conv_ functions, then an input of the source's own type, then a result of the
+	 * destination's own type, then the lowest name.
 	 * No-op if the types are compatible and no ConversionName is given, or if no matching conversion function exists.
 	 * @return true if a conversion function was assigned.
 	 */

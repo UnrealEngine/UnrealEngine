@@ -44,6 +44,7 @@
 #include "UObject/SavePackage.h"
 #include "UObject/UnrealType.h"
 #include "Types/MVVMConditionOperation.h"
+#include "Types/MVVMConversionFunctionValue.h"
 #include "WidgetBlueprint.h"
 
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -612,6 +613,265 @@ void FMVVMTest_WorkingPath::Define()
 		{
 			TestTrue(TEXT("No conversion function inferred"), Bindings[0].SourceToDestinationConversion.FunctionName.IsEmpty());
 			TestFalse(TEXT("Direct source path"), Bindings[0].SourcePath.IsEmpty());
+		}
+	});
+
+	// Functions with more inputs also take the source (TextFromStringTable, Multiply_IntFloat), but their other inputs would
+	// be left at their defaults.
+	It("CreateViewBinding without ConversionName infers the one-input Conv_StringToText from string to text", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString VM2Name = FString::Printf(TEXT("VM_InferStringToText_%d"), TestCounter);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
+		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
+			return;
+		}
+		UMVVMToolset::AddViewModelProperty(ViewModel, TEXT("PlayerName"), TEXT("string"), TEXT(""));
+		UMVVMToolset::AddViewModelProperty(ViewModel2, TEXT("Label"), TEXT("text"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel2->SkeletonGeneratedClass);
+
+		FGuid BindingId = UMVVMToolset::CreateViewBinding(
+			WidgetBlueprint,
+			TEXT("PlayerName"), TEXT("Label"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
+			NAME_None);
+		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
+
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		if (TestEqual(TEXT("One binding"), Bindings.Num(), 1))
+		{
+			TestEqual(TEXT("Inferred conversion function"), Bindings[0].SourceToDestinationConversion.FunctionName, FString(TEXT("Conv_StringToText")));
+			const TArray<FMVVMViewBindingSource>& Sources = Bindings[0].SourceToDestinationConversion.Sources;
+			if (TestEqual(TEXT("Conversion inputs"), Sources.Num(), 1))
+			{
+				TestTrue(FString::Printf(TEXT("Input reads PlayerName (%s)"), *Sources[0].Path), !Sources[0].bIsLiteralValue && Sources[0].Path.Contains(TEXT("PlayerName")));
+			}
+		}
+	});
+
+	// Conv_IntToText's other inputs have defaults, so they don't count; DailyMinutesToText also takes an int but is not a Conv_.
+	It("CreateViewBinding without ConversionName infers Conv_IntToText from int to text, whose other inputs have defaults", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString VM2Name = FString::Printf(TEXT("VM_InferIntToText_%d"), TestCounter);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
+		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
+			return;
+		}
+		UMVVMToolset::AddViewModelProperty(ViewModel, TEXT("Count"), TEXT("int"), TEXT(""));
+		UMVVMToolset::AddViewModelProperty(ViewModel2, TEXT("Label"), TEXT("text"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel2->SkeletonGeneratedClass);
+
+		FGuid BindingId = UMVVMToolset::CreateViewBinding(
+			WidgetBlueprint,
+			TEXT("Count"), TEXT("Label"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
+			NAME_None);
+		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
+
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		if (TestEqual(TEXT("One binding"), Bindings.Num(), 1))
+		{
+			TestEqual(TEXT("Inferred conversion function"), Bindings[0].SourceToDestinationConversion.FunctionName, FString(TEXT("Conv_IntToText")));
+			const FMVVMViewBindingSource* Value = Bindings[0].SourceToDestinationConversion.Sources.FindByPredicate([](const FMVVMViewBindingSource& Source) { return Source.ArgumentName == TEXT("Value"); });
+			TestTrue(TEXT("Value reads Count"), Value && !Value->bIsLiteralValue && Value->Path.Contains(TEXT("Count")));
+		}
+	});
+
+	It("CreateViewBinding without ConversionName infers Conv_BoolToSlateVisibility from bool to a widget's Visibility", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		UWidget* Img = WidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+		WidgetBlueprint->WidgetTree->RootWidget = Img;
+		UMVVMToolset::AddViewModelProperty(ViewModel, TEXT("IsShown"), TEXT("bool"), TEXT(""));
+
+		FGuid BindingId = UMVVMToolset::CreateViewBinding(
+			WidgetBlueprint,
+			TEXT("IsShown"), TEXT("Visibility"),
+			ViewModel->SkeletonGeneratedClass, Img,
+			NAME_None);
+		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
+
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		if (TestEqual(TEXT("One binding"), Bindings.Num(), 1))
+		{
+			TestEqual(TEXT("Inferred conversion function"), Bindings[0].SourceToDestinationConversion.FunctionName, FString(TEXT("Conv_BoolToSlateVisibility")));
+			const FMVVMViewBindingSource* IsVisible = Bindings[0].SourceToDestinationConversion.Sources.FindByPredicate([](const FMVVMViewBindingSource& Source) { return Source.ArgumentName == TEXT("bIsVisible"); });
+			TestTrue(TEXT("bIsVisible reads IsShown"), IsVisible && !IsVisible->bIsLiteralValue && IsVisible->Path.Contains(TEXT("IsShown")));
+		}
+	});
+
+	// Conv_DoubleToText's RoundingMode has no C++ default, but an unconnected enum pin takes the enum's first value.
+	It("CreateViewBinding without ConversionName infers Conv_DoubleToText from float to text, whose enum input needs no default", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString VM2Name = FString::Printf(TEXT("VM_InferFloatToText_%d"), TestCounter);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
+		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
+			return;
+		}
+		UMVVMToolset::AddViewModelProperty(ViewModel2, TEXT("Label"), TEXT("text"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel2->SkeletonGeneratedClass);
+
+		FGuid BindingId = UMVVMToolset::CreateViewBinding(
+			WidgetBlueprint,
+			TEXT("Health"), TEXT("Label"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
+			NAME_None);
+		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
+
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		if (TestEqual(TEXT("One binding"), Bindings.Num(), 1))
+		{
+			TestEqual(TEXT("Inferred conversion function"), Bindings[0].SourceToDestinationConversion.FunctionName, FString(TEXT("Conv_DoubleToText")));
+			const FMVVMViewBindingSource* Value = Bindings[0].SourceToDestinationConversion.Sources.FindByPredicate([](const FMVVMViewBindingSource& Source) { return Source.ArgumentName == TEXT("Value"); });
+			TestTrue(TEXT("Value reads Health"), Value && !Value->bIsLiteralValue && Value->Path.Contains(TEXT("Health")));
+		}
+	});
+
+	// Conv_StringToInt also takes the string and sorts first by name, but its int32 result would cut an int64 short.
+	It("CreateViewBinding without ConversionName infers Conv_StringToInt64 from string to int64, whose result is the destination's type", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString VM2Name = FString::Printf(TEXT("VM_InferStringToInt64_%d"), TestCounter);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
+		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
+			return;
+		}
+		UMVVMToolset::AddViewModelProperty(ViewModel, TEXT("Digits"), TEXT("string"), TEXT(""));
+		UMVVMToolset::AddViewModelProperty(ViewModel2, TEXT("Total"), TEXT("int64"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel2->SkeletonGeneratedClass);
+
+		FGuid BindingId = UMVVMToolset::CreateViewBinding(
+			WidgetBlueprint,
+			TEXT("Digits"), TEXT("Total"),
+			ViewModel->SkeletonGeneratedClass, ViewModel2->SkeletonGeneratedClass,
+			NAME_None);
+		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
+
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		if (TestEqual(TEXT("One binding"), Bindings.Num(), 1))
+		{
+			TestEqual(TEXT("Inferred conversion function"), Bindings[0].SourceToDestinationConversion.FunctionName, FString(TEXT("Conv_StringToInt64")));
+		}
+	});
+
+	// Fortnite's AllowedList has K2Node_GenericToText, whose one wildcard input takes the enum class.
+	It("CreateViewBinding without ConversionName infers K2Node_GenericToText from an enum class to text, which no one-input function converts", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString VM2Name = FString::Printf(TEXT("VM_InferEnumToText_%d"), TestCounter);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
+		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
+			return;
+		}
+		UMVVMToolset::AddViewModelProperty(ViewModel2, TEXT("Label"), TEXT("text"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel2->SkeletonGeneratedClass);
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, UMVVMTestConversionSourcesViewModel::StaticClass());
+
+		FGuid BindingId = UMVVMToolset::CreateViewBinding(
+			WidgetBlueprint,
+			TEXT("Mode"), TEXT("Label"),
+			UMVVMTestConversionSourcesViewModel::StaticClass(), ViewModel2->SkeletonGeneratedClass,
+			NAME_None);
+		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
+
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		if (TestEqual(TEXT("One binding"), Bindings.Num(), 1))
+		{
+			TestEqual(TEXT("Inferred conversion node"), Bindings[0].SourceToDestinationConversion.FunctionName, FString(TEXT("K2Node_GenericToText")));
+			const TArray<FMVVMViewBindingSource>& Sources = Bindings[0].SourceToDestinationConversion.Sources;
+			TestTrue(TEXT("An input reads Mode"), Sources.ContainsByPredicate([](const FMVVMViewBindingSource& Source) { return !Source.bIsLiteralValue && Source.Path.Contains(TEXT("Mode")); }));
+		}
+	});
+
+	It("CreateViewBinding without ConversionName infers no conversion when only functions with more inputs convert the types", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		// Conv_SetScalarParameter and Conv_SetScalarParameterMID take the float, but also a brush and a parameter name.
+		UWidget* Img = WidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+		WidgetBlueprint->WidgetTree->RootWidget = Img;
+
+		// Otherwise an empty result would not show that the multi-input candidates were filtered out.
+		const UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		const FProperty* HealthProperty = ViewModel->SkeletonGeneratedClass->FindPropertyByName(TEXT("Health"));
+		const FProperty* BrushProperty = UImage::StaticClass()->FindPropertyByName(TEXT("Brush"));
+		const bool bHasMultiInputCandidate = MVVMEditorSubsystem && HealthProperty && BrushProperty
+			&& MVVMEditorSubsystem->GetConversionFunctions(WidgetBlueprint, HealthProperty, BrushProperty).ContainsByPredicate([](const UE::MVVM::FConversionFunctionValue& Function)
+				{
+					return Function.GetName().StartsWith(TEXT("Conv_SetScalarParameter"));
+				});
+		TestTrue(TEXT("Conv_SetScalarParameter is a candidate"), bHasMultiInputCandidate);
+
+		FGuid BindingId = UMVVMToolset::CreateViewBinding(
+			WidgetBlueprint,
+			TEXT("Health"), TEXT("Brush"),
+			ViewModel->SkeletonGeneratedClass, Img,
+			NAME_None);
+		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
+
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		if (TestEqual(TEXT("One binding"), Bindings.Num(), 1))
+		{
+			TestTrue(TEXT("No conversion function inferred"), Bindings[0].SourceToDestinationConversion.FunctionName.IsEmpty());
 		}
 	});
 
