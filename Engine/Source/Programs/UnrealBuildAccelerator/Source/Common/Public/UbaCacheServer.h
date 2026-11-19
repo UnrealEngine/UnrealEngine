@@ -48,9 +48,6 @@ namespace uba
 		// When disk free space drops below this, oldest cas is evicted (via bucket broadcast) even if cas is under capacity. 0 = disabled
 		u64 lowDiskEvictionLimit = 2ull*1024*1024*1024;
 
-		// The amount of reserved memory used per bucket when doing maintenance
-		u64 maintenanceReserveSize = 256ull * 1024 * 1024;
-
 		// Max size of cas bucket. When within 2mb it will start decreasing expiry time by one hour
 		u64 bucketCasTableMaxSize = 32ull * 1024 * 1024;
 
@@ -136,7 +133,7 @@ namespace uba
 		ConnectionBucket& GetConnectionBucket(const ConnectionInfo& connectionInfo, BinaryReader& reader, u32* outClientVersion = nullptr);
 		Bucket& GetBucket(BinaryReader& reader, const tchar* reason);
 		Bucket& GetBucket(u64 id, const tchar* reason, bool addCommon = true, bool stampUse = true);
-		void RegisterBucketUse(Bucket& bucket, u32 clientId, u32 haveSize);
+		bool RegisterBucketUse(Bucket& bucket, u32 clientId, u32 haveSize);
 		u32 GetMaintenanceWorkerCount();
 		u32 GetBucketWorkerCount();
 
@@ -260,7 +257,6 @@ namespace uba
 		Atomic<bool> m_shutdownRequested = false;
 		Atomic<u64> m_totalEntryCount = 0;
 
-		u64 m_maintenanceReserveSize = 0;
 		u64 m_bucketCasTableMaxSize = 0;
 		u32 m_maxMetadataCount = 0;
 		u32 m_bucketMaxMetadataCount = 0;

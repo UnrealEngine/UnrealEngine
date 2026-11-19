@@ -199,6 +199,35 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(Basic, TryEnterRead)
+	{
+		ReaderWriterLock lock;
+		CHECK_TRUEF(lock.TryEnterRead(0), TC("TryEnterRead failed on free lock"));
+		lock.LeaveRead();
+
+		lock.Enter();
+		CHECK_TRUEF(!lock.TryEnterRead(0), TC("TryEnterRead succeeded while lock was held exclusively"));
+		u64 startTime = GetTime();
+		CHECK_TRUEF(!lock.TryEnterRead(50), TC("TryEnterRead succeeded while lock was held exclusively"));
+		CHECK_TRUEF(TimeToMs(GetTime() - startTime) >= 40, TC("TryEnterRead returned before its timeout"));
+
+		startTime = GetTime();
+		Thread t([&]()
+			{
+				Sleep(200);
+				lock.Leave();
+				return true;
+			});
+		CHECK_TRUEF(lock.TryEnterRead(5000), TC("TryEnterRead timed out even though lock was released"));
+		CHECK_TRUEF(TimeToMs(GetTime() - startTime) < 2000, TC("TryEnterRead was not woken when lock was released"));
+		lock.LeaveRead();
+		CHECK_TRUE(t.Wait(2000));
+
+		CHECK_TRUEF(lock.TryEnter(), TC("Lock was not free after timed out reader"));
+		lock.Leave();
+		return true;
+	}
+
 	UBA_TEST(Basic, SharedEvents)
 	{
 		#if !PLATFORM_WINDOWS

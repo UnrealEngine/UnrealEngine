@@ -403,6 +403,16 @@ namespace uba
 		u32 count = 0;
 	};
 
+	// Holds the maintenance bit arrays (deleted + used caskey offsets, used path offsets). Sized from the hard table limits so it can never run out
+	static constexpr u64 MaintenanceContextReserveSize = 2*(CasKeyTableMaxSize/8) + PathTableMaxSize/8;
+
+	// Both compaction offset maps hold at most usedCasKeyCount entries since every used path is reached from a used caskey
+	static u64 GetOffsetMapsReserveSize(u64 usedCasKeyCount)
+	{
+		using Entry = HashMap2<u32, u32>::Entry;
+		return 2*(RoundUpPow2(usedCasKeyCount)*sizeof(u32) + alignof(Entry) + (usedCasKeyCount + 1)*sizeof(Entry));
+	}
+
 	struct CacheBucket::MaintenanceContext
 	{
 		MemoryBlock memoryBlock;
@@ -466,7 +476,6 @@ namespace uba
 		table.GetValueAsU64(expirationTimeSeconds, TC("ExpirationTimeSeconds"));
 		table.GetValueAsU64(bucketMaintenanceIntervalSeconds, TC("BucketMaintenanceIntervalSeconds"));
 		table.GetValueAsBytes(lowDiskEvictionLimit, TC("LowDiskEvictionLimit"));
-		table.GetValueAsBytes(maintenanceReserveSize, TC("MaintenanceReserveSize"));
 		table.GetValueAsBytes(bucketCasTableMaxSize, TC("BucketCasTableMaxSize"));
 		table.GetValueAsU32(maxMetadataCount, TC("MaxMetadataCount"));
 		table.GetValueAsU32(bucketMaxMetadataCount, TC("BucketMaxMetadataCount"));
@@ -479,7 +488,6 @@ namespace uba
 	{
 		m_bootTime = GetTime();
 
-		m_maintenanceReserveSize = info.maintenanceReserveSize;
 		m_expirationTimeSeconds = info.expirationTimeSeconds;
 		m_bucketMaintenanceIntervalSeconds = info.bucketMaintenanceIntervalSeconds;
 		m_lowDiskEvictionLimit = info.lowDiskEvictionLimit;
@@ -1392,8 +1400,8 @@ namespace uba
 		UBA_ASSERT(!bucket.m_maintenanceContext);
 		auto& context = *(bucket.m_maintenanceContext = new Bucket::MaintenanceContext(TC("MaintenanceContext")));
 		auto deleteContext = MakeGuard([&]() { delete bucket.m_maintenanceContext; bucket.m_maintenanceContext = nullptr; });
-		if (!context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, true)) // Try to use large blocks
-			context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, false);
+		if (!context.memoryBlock.Init(MaintenanceContextReserveSize, nullptr, true)) // Try to use large blocks
+			context.memoryBlock.Init(MaintenanceContextReserveSize, nullptr, false);
 
 		// Bit table with the caskey offsets that resolve to force-deleted cas keys (pendingDeletedCas already filtered above)
 		foundDeletedCasKey = false;
@@ -1791,6 +1799,11 @@ namespace uba
 					m_logger.Warning(TC("Bucket %u compaction found %llu corrupt caskey offsets in cache entries"), bucket.index, (unsigned long long)corruptCasKeyOffsets);
 				u64 usedCasKeyOffsetsCount = usedCasKeyOffsets.CountSetBits();
 
+				MemoryBlock offsetMapsMemory(TC("OffsetMaps"));
+				u64 offsetMapsReserveSize = GetOffsetMapsReserveSize(usedCasKeyOffsetsCount);
+				if (!offsetMapsMemory.Init(offsetMapsReserveSize, nullptr, true)) // Try to use large blocks
+					offsetMapsMemory.Init(offsetMapsReserveSize, nullptr, false);
+
 				m_logger.Detail(TC("    Bucket %u Collected %s used caskeys. (%s)"), bucket.index, CountToText(usedCasKeyOffsetsCount).str, TimeToText(GetTime() - collectUsedCasKeysStart).str);
 
 				u64 recreatePathTableStart = GetTime();
@@ -1826,7 +1839,7 @@ namespace uba
 					CompactPathTable newPathTable(pathTable.GetCaseInsensitive(), pathReserveCount, segmentReserveCount, pathTable.GetVersion());
 					newPathTable.AddCommonStringSegments();
 
-					oldToNewPathOffset.Init(memoryBlock, usedPathOffsets.CountSetBits(), TC("OldToNewPathOffset"));
+					oldToNewPathOffset.Init(offsetMapsMemory, usedPathOffsets.CountSetBits(), TC("OldToNewPathOffset"));
 
 					CompactPathTable::AddContext context2 { pathTable };
 					usedPathOffsets.Traverse([&](u32 pathOffset)
@@ -1845,7 +1858,7 @@ namespace uba
 				auto& casKeyTable = bucket.m_casKeyTable;
 				oldSize = casKeyTable.GetSize();
 				{
-					oldToNewCasKeyOffset.Init(memoryBlock, usedCasKeyOffsetsCount, TC("OldToNewCasKeyOffset"));
+					oldToNewCasKeyOffset.Init(offsetMapsMemory, usedCasKeyOffsetsCount, TC("OldToNewCasKeyOffset"));
 					CompactCasKeyTable newCasKeyTable(usedCasKeyOffsetsCount + Min(usedCasKeyOffsetsCount/2, 10'000ull)); // Add extra reservation space for growth
 					BinaryReader reader2(casKeyTable.GetMemory(), 0, oldSize);
 					usedCasKeyOffsets.Traverse([&](u32 casKeyOffset)
@@ -1905,8 +1918,8 @@ namespace uba
 
 			// Still overflowing; reset scratch memory and run another pass with tighter expiration
 			context.memoryBlock.Deinit();
-			if (!context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, true))
-				context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, false);
+			if (!context.memoryBlock.Init(MaintenanceContextReserveSize, nullptr, true))
+				context.memoryBlock.Init(MaintenanceContextReserveSize, nullptr, false);
 		}
 
 		bucket.offsetsScrubbed = true;
@@ -2708,8 +2721,8 @@ namespace uba
 				if (!context.isInitialized)
 				{
 					UBA_TRACK_WORK_SCOPE("InitContext");
-					if (!context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, true)) // Try to use large blocks
-						context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, false);
+					if (!context.memoryBlock.Init(MaintenanceContextReserveSize, nullptr, true)) // Try to use large blocks
+						context.memoryBlock.Init(MaintenanceContextReserveSize, nullptr, false);
 					context.deletedOffsets.Init(context.memoryBlock, bucket.m_casKeyTable.GetSize(), TC("DeletedOffsets"));
 					context.isInitialized = true;
 				}
@@ -3125,6 +3138,11 @@ namespace uba
 			}
 			u64 usedCasKeyOffsetsCount = usedCasKeyOffsets.CountSetBits();
 
+			MemoryBlock offsetMapsMemory(TC("OffsetMaps"));
+			u64 offsetMapsReserveSize = GetOffsetMapsReserveSize(usedCasKeyOffsetsCount);
+			if (!offsetMapsMemory.Init(offsetMapsReserveSize, nullptr, true)) // Try to use large blocks
+				offsetMapsMemory.Init(offsetMapsReserveSize, nullptr, false);
+
 			UBA_CACHE_SERVER_ADD_HINT("CollectUsedCasKeys", collectUsedCasKeysStart);
 			m_logger.Detail(TC("    Bucket %u Collected %s used caskeys. (%s)"), bucket.index, CountToText(usedCasKeyOffsetsCount).str, TimeToText(GetTime() - collectUsedCasKeysStart).str);
 
@@ -3152,7 +3170,7 @@ namespace uba
 				CompactPathTable newPathTable(pathTable.GetCaseInsensitive(), pathReserveCount, segmentReserveCount, pathTable.GetVersion());
 				newPathTable.AddCommonStringSegments();
 
-				oldToNewPathOffset.Init(memoryBlock, usedPathOffsets.CountSetBits(), TC("OldToNewPathOffset"));
+				oldToNewPathOffset.Init(offsetMapsMemory, usedPathOffsets.CountSetBits(), TC("OldToNewPathOffset"));
 
 				CompactPathTable::AddContext context { pathTable };
 				StringBuffer<> temp;
@@ -3180,7 +3198,7 @@ namespace uba
 			auto& casKeyTable = bucket.m_casKeyTable;
 			oldSize = casKeyTable.GetSize();
 			{
-				oldToNewCasKeyOffset.Init(memoryBlock, usedCasKeyOffsetsCount, TC("OldToNewCasKeyOffset"));
+				oldToNewCasKeyOffset.Init(offsetMapsMemory, usedCasKeyOffsetsCount, TC("OldToNewCasKeyOffset"));
 				CompactCasKeyTable newCasKeyTable(usedCasKeyOffsetsCount + Min(usedCasKeyOffsetsCount/2, 10'000ull)); // Add extra reservation space for growth
 				BinaryReader reader2(casKeyTable.GetMemory(), 0, oldSize);
 				usedCasKeyOffsets.Traverse([&](u32 casKeyOffset)
@@ -3233,7 +3251,7 @@ namespace uba
 
 			{
 				SCOPED_FUTEX(globalStatsLock, l);
-				maxCommittedMemory = Max(maxCommittedMemory, memoryBlock.writtenSize);
+				maxCommittedMemory = Max(maxCommittedMemory, memoryBlock.writtenSize + offsetMapsMemory.writtenSize);
 			}
 			bucket.needsSave = true;
 			bucket.lastMaintenanceTime = GetSystemTimeAsFileTime() - m_creationTime;
@@ -3264,7 +3282,7 @@ namespace uba
 		u64 oldestTime = oldest ? GetFileTimeAsTime(now - (m_creationTime + oldest)) : 0;
 		u64 longestUnused = oldestUsedTime ? GetFileTimeAsTime(now - (m_creationTime + oldestUsedTime)) : 0;
 		u64 duration = GetTime() - startTime;
-		m_logger.Info(TC("Maintenance done! (%s) CasFiles: %s (%s) Buckets: %llu Entries: %s Oldest: %s LongestUnused: %s MaxMaintenanceMem: %s/%s"), TimeToText(duration).str, CountToText(existingCas.Size()).str, BytesToText(totalCasSize).str, m_buckets.size(), CountToText(totalEntryCount.load()).str, TimeToText(oldestTime, true).str, TimeToText(longestUnused, true).str, BytesToText(maxCommittedMemory).str, BytesToText(m_maintenanceReserveSize).str);
+		m_logger.Info(TC("Maintenance done! (%s) CasFiles: %s (%s) Buckets: %llu Entries: %s Oldest: %s LongestUnused: %s MaxMaintenanceMem: %s"), TimeToText(duration).str, CountToText(existingCas.Size()).str, BytesToText(totalCasSize).str, m_buckets.size(), CountToText(totalEntryCount.load()).str, TimeToText(oldestTime, true).str, TimeToText(longestUnused, true).str, BytesToText(maxCommittedMemory).str);
 		
 		m_longestMaintenance = Max(m_longestMaintenance, duration);
 
@@ -3408,7 +3426,10 @@ namespace uba
 		return bucket;
 	}
 
-	void CacheServer::RegisterBucketUse(Bucket& bucket, u32 clientId, u32 haveSize)
+	// Maintenance normally holds a bucket for seconds. Past this something went wrong; drop the client so its build continues without cache instead of hanging on the 10 min client message timeout
+	static constexpr u32 BucketMaintenanceWaitTimeoutMs = 60*1000;
+
+	bool CacheServer::RegisterBucketUse(Bucket& bucket, u32 clientId, u32 haveSize)
 	{
 		(void)haveSize; // Note: haveSize > 0 does NOT mean this client already registered; incremental table fetches later in a session also carry it, so always register
 		bucket.lastClientId = clientId;
@@ -3430,21 +3451,28 @@ namespace uba
 		// Registration only prevents maintenance from STARTING (rechecked under the write lock); maintenance that
 		// already held the lock exclusively when this connection first touched the bucket must be waited out by
 		// EVERY message, not just the registering one - the tables are being rewritten and swapped while it runs.
-		// Note this parks the message handler with no response; a stall past the client message timeout (10 min)
-		// makes the client time out and drop its cache connection for good, so log stalls to make that visible
+		// Note this parks the message handler with no response, so log stalls to make that visible
 		#if UBA_STALL_DIAGNOSTICS
 		u64 stallStart = GetTime();
 		#endif
+		bool entered;
 		{
 			UBA_SET_CURRENT_THREAD_WORK("WaitBucketMaintenance");
-			bucket.activeUseLock.EnterRead();
+			entered = bucket.activeUseLock.TryEnterRead(BucketMaintenanceWaitTimeoutMs);
 		}
-		auto readLockGuard = MakeGuard([&]() { bucket.activeUseLock.LeaveRead(); });
+		if (!entered)
+		{
+			if (m_server.DisconnectClient(clientId, TC("Bucket maintenance stalled"))) // in-flight messages on the client's other connections land here too; warn once
+				m_logger.Warning(TC("Client %u waited more than %us for maintenance on bucket %u. Disconnecting client"), clientId, BucketMaintenanceWaitTimeoutMs/1000, bucket.index);
+			return false;
+		}
+		bucket.activeUseLock.LeaveRead();
 		#if UBA_STALL_DIAGNOSTICS
 		u64 stallTime = GetTime() - stallStart;
 		if (TimeToMs(stallTime) > 1000)
 			m_logger.Info(TC("Client %u message stalled %s behind maintenance on bucket %u"), clientId, TimeToText(stallTime).str, bucket.index);
 		#endif
+		return true;
 	}
 
 	u32 CacheServer::GetMaintenanceWorkerCount()
@@ -4451,7 +4479,8 @@ namespace uba
 		u64 id = connectionBucket.id;
 		Bucket& bucket = GetBucket(id, TC("StoreEntry"));
 		connectionBucket.index = bucket.index;
-		RegisterBucketUse(bucket, clientId, 0); // Stores mutate the bucket tables so they must gate on bucket maintenance too
+		if (!RegisterBucketUse(bucket, clientId, 0)) // Stores mutate the bucket tables so they must gate on bucket maintenance too
+			return false;
 
 		auto corrupt = [&]() -> Logger& { ++m_corruptStoreRejects; m_server.SetClientDisconnectReason(clientId, TC("Sent corrupt data")); return m_logger; };
 
@@ -4552,7 +4581,14 @@ namespace uba
 		lock.Leave();
 
 		SCOPED_WRITE_LOCK(cacheEntries.lock, lock2);
-		
+
+		// Only one entry per cmdKey and client can wait for content. A store of the same command while one is still uploading is dropped,
+		// and the empty response tells the client nothing more is needed. cacheEntries.lock serializes the check with the insert below
+		{
+			SCOPED_FUTEX_READ(connectionBucket.deferredCacheEntryLookupLock, deferredLock);
+			if (connectionBucket.deferredCacheEntryLookup.find(cmdKey) != connectionBucket.deferredCacheEntryLookup.end())
+				return true;
+		}
 
 		// Create entry based on existing entry
 		CacheEntry newEntry;
@@ -4717,10 +4753,7 @@ namespace uba
 		else
 		{
 			SCOPED_FUTEX(connectionBucket.deferredCacheEntryLookupLock, lock3);
-			auto& deferredEntry = connectionBucket.deferredCacheEntryLookup[cmdKey];
-			if (deferredEntry.id != 0)
-				return m_logger.Warning(TC("Client %u adding deferred entry that already exists"), clientId);
-			deferredEntry = std::move(newEntry);
+			connectionBucket.deferredCacheEntryLookup[cmdKey] = std::move(newEntry);
 		}
 
 		//m_logger.Info(TC("Added new cache entry (%u inputs and %u outputs)"), u32(inputs.size()), outputCount);
@@ -4750,7 +4783,8 @@ namespace uba
 
 		u64 id = connectionBucket.id;
 		Bucket& bucket = GetBucket(id, TC("StoreEntryDone"));
-		RegisterBucketUse(bucket, connectionInfo.GetId(), 0);
+		if (!RegisterBucketUse(bucket, connectionInfo.GetId(), 0))
+			return false;
 
 		// StoreEntryDone can overtake in-flight StoreSegment messages since they can travel on different
 		// connections. Wait for all output cas stores to finish before publishing the entry, otherwise a
@@ -4825,7 +4859,8 @@ namespace uba
 	{
 		Bucket& bucket = GetBucket(reader, TC("FetchPathTable"));
 		u32 haveSize = reader.ReadU32();
-		RegisterBucketUse(bucket, clientId, haveSize);
+		if (!RegisterBucketUse(bucket, clientId, haveSize))
+			return false;
 		u32 size = bucket.m_pathTable.GetSize();
 		if (!CheckFetchTableRequest(bucket, clientId, haveSize, size, TC("path")))
 			return false;
@@ -4839,7 +4874,8 @@ namespace uba
 	{
 		Bucket& bucket = GetBucket(reader, TC("FetchPathTable2"));
 		u32 haveSize = reader.ReadU32();
-		RegisterBucketUse(bucket, clientId, haveSize);
+		if (!RegisterBucketUse(bucket, clientId, haveSize))
+			return false;
 		u32 size = bucket.m_pathTable.GetSize();
 		if (!CheckFetchTableRequest(bucket, clientId, haveSize, size, TC("path")))
 			return false;
@@ -4852,7 +4888,8 @@ namespace uba
 	{
 		Bucket& bucket = GetBucket(reader, TC("FetchCasTable"));
 		u32 haveSize = reader.ReadU32();
-		RegisterBucketUse(bucket, clientId, haveSize);
+		if (!RegisterBucketUse(bucket, clientId, haveSize))
+			return false;
 		u32 size = bucket.m_casKeyTable.GetSize();
 		writer.WriteU32(size);
 		if (!CheckFetchTableRequest(bucket, clientId, haveSize, size, TC("caskey")))
@@ -4866,7 +4903,8 @@ namespace uba
 	{
 		Bucket& bucket = GetBucket(reader, TC("FetchCasTable2"));
 		u32 haveSize = reader.ReadU32();
-		RegisterBucketUse(bucket, clientId, haveSize);
+		if (!RegisterBucketUse(bucket, clientId, haveSize))
+			return false;
 		u32 size = bucket.m_casKeyTable.GetSize();
 		if (!CheckFetchTableRequest(bucket, clientId, haveSize, size, TC("caskey")))
 			return false;
@@ -4879,7 +4917,8 @@ namespace uba
 	{
 		Bucket& bucket = GetBucket(reader, TC("FetchEntries"));
 		CasKey cmdKey = reader.ReadCasKey();
-		RegisterBucketUse(bucket, clientId, 0);
+		if (!RegisterBucketUse(bucket, clientId, 0))
+			return false;
 
 		u32 clientVersion;
 		{
@@ -4910,7 +4949,8 @@ namespace uba
 		Bucket& bucket = GetBucket(reader, TC("ReportUsedEntry"));
 		CasKey cmdKey = reader.ReadCasKey();
 		u64 entryId = reader.Read7BitEncoded();
-		RegisterBucketUse(bucket, clientId, 0);
+		if (!RegisterBucketUse(bucket, clientId, 0))
+			return false;
 
 		u32 clientVersion;
 		{
@@ -4970,7 +5010,8 @@ namespace uba
 	{
 		Bucket& bucket = GetBucket(reader, TC("AddBucketMetadata"));
 		TString newMetadata = reader.ReadString();
-		RegisterBucketUse(bucket, clientId, 0);
+		if (!RegisterBucketUse(bucket, clientId, 0))
+			return false;
 
 		if (!newMetadata.empty())
 		{
@@ -4998,7 +5039,8 @@ namespace uba
 	bool CacheServer::HandleFetchBucketMetadata(BinaryReader& reader, BinaryWriter& writer, u32 clientId)
 	{
 		Bucket& bucket = GetBucket(reader, TC("FetchBucketMetadata"));
-		RegisterBucketUse(bucket, clientId, 0);
+		if (!RegisterBucketUse(bucket, clientId, 0))
+			return false;
 
 		SCOPED_FUTEX(bucket.metadataLock, lock);
 		writer.Write7BitEncoded(bucket.metadata.size());

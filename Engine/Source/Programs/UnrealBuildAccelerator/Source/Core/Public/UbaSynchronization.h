@@ -119,13 +119,18 @@ namespace uba
 		inline void EnterRead() const
 		{
 			u32 expected = state.load(std::memory_order_relaxed);
-			if (!(expected & (isLockedFlag | mayHaveWaitingLockFlag)) &&
-				state.compare_exchange_weak(expected, expected + (1 << readLockCountShift),
-					std::memory_order_acquire, std::memory_order_relaxed))
-			{
+			if (!(expected & (isLockedFlag | mayHaveWaitingLockFlag)) && state.compare_exchange_weak(expected, expected + (1 << readLockCountShift), std::memory_order_acquire, std::memory_order_relaxed))
 				return;
-			}
 			EnterReadSlow();
+		}
+
+		// Returns false if the read lock could not be taken within timeoutMs
+		inline bool TryEnterRead(u32 timeoutMs) const
+		{
+			u32 expected = state.load(std::memory_order_relaxed);
+			if (!(expected & (isLockedFlag | mayHaveWaitingLockFlag)) && state.compare_exchange_weak(expected, expected + (1 << readLockCountShift), std::memory_order_acquire, std::memory_order_relaxed))
+				return true;
+			return TryEnterReadSlow(timeoutMs);
 		}
 
 		inline void LeaveRead() const
@@ -143,6 +148,7 @@ namespace uba
 	private:
 		void EnterSlow();
 		void EnterReadSlow() const;
+		bool TryEnterReadSlow(u32 timeoutMs) const;
 		void WakeWaitingThread() const;
 		void WakeWaitingThreads(u32 lastState);
 

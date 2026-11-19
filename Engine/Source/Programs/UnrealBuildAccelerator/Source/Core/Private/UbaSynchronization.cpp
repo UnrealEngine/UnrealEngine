@@ -6,6 +6,10 @@
 #endif
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
+#include "UbaTimer.h"
+#if PLATFORM_LINUX
+#include <time.h>
+#endif
 
 namespace uba
 {
@@ -245,6 +249,58 @@ namespace uba
 			{
 				return state.load(std::memory_order_relaxed) == currentState;
 			}, nullptr);
+			currentState = state.load(std::memory_order_relaxed);
+		}
+	}
+
+	// Linux GetTime() is CLOCK_REALTIME; a wall clock step must not shorten or extend a timed wait
+	static u64 GetMonotonicMs()
+	{
+		#if PLATFORM_LINUX
+		timespec ts;
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		return u64(ts.tv_sec) * 1'000 + u64(ts.tv_nsec) / 1'000'000;
+		#else
+		return TimeToMs(GetTime());
+		#endif
+	}
+
+	UBA_NOINLINE bool ReaderWriterLock::TryEnterReadSlow(u32 timeoutMs) const
+	{
+		const u64 endTime = GetMonotonicMs() + timeoutMs;
+		for (u32 currentState = state.load(std::memory_order_relaxed);;)
+		{
+			// Try to acquire the lock if it is unlocked and there are no waiting threads.
+			if (!(currentState & (isLockedFlag | mayHaveWaitingLockFlag)))
+			{
+				if (state.compare_exchange_weak(currentState, currentState + (1 << readLockCountShift), std::memory_order_acquire, std::memory_order_relaxed))
+				{
+					return true;
+				}
+				continue;
+			}
+
+			const u64 now = GetMonotonicMs();
+			if (now >= endTime)
+			{
+				return false; // A mayHaveWaitingReadLockFlag left behind only costs the next Leave an empty wake
+			}
+
+			// Store that there are waiting threads. Restart if the state has changed since it was loaded.
+			if (!(currentState & mayHaveWaitingReadLockFlag))
+			{
+				if (!state.compare_exchange_weak(currentState, currentState | mayHaveWaitingReadLockFlag, std::memory_order_relaxed))
+				{
+					continue;
+				}
+				currentState |= mayHaveWaitingReadLockFlag;
+			}
+
+			// Wait if the state has not changed. Either way, loop back and try to acquire the lock after trying to wait.
+			ParkingLot::WaitFor(GetReadLockAddress(), [this, currentState]
+			{
+				return state.load(std::memory_order_relaxed) == currentState;
+			}, nullptr, u32(endTime - now));
 			currentState = state.load(std::memory_order_relaxed);
 		}
 	}

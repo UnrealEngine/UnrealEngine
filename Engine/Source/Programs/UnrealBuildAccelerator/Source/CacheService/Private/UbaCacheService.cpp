@@ -671,7 +671,6 @@ namespace uba
 		CacheServerCreateInfo cacheInfo(storageServer, g_rootDir.data, logWriter);
 		cacheInfo.Apply(config);
 		cacheInfo.expirationTimeSeconds = expirationTimeSeconds;
-		cacheInfo.maintenanceReserveSize = maintenanceReserveSizeMb * 1024 * 1024;
 		CacheServer cacheServer(cacheInfo);
 
 		if (!cacheServer.Load(wasTerminated))
