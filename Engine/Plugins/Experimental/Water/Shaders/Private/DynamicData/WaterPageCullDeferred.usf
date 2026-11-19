@@ -1,0 +1,142 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Deferred tight cull for normals pages, dispatched per (view, water zone) after shape generation. For each theoretical
+// normals-ladder page it samples the generated shape pages at the page's undisplaced center to find where
+// the water surface actually sits, then frustum-tests a tight box there - instead of the conservative
+// full-Z-band box the shape cull has to use. Pages that pass insert
+// into the normals atlas's hash table (the RWHashTable UAV set); the shape atlas is read through its own
+// read-only bindings. The second WaterInputCull run then builds the normals page lists for the normals
+// generation phase. Each dispatch binds one zone (slot 0 of the common zone arrays) with that zone's water info,
+// samples only that zone's shape pages and inserts normals pages under that zone.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/Nanite/NaniteHZBCull.ush" // BoxCullFrustum()
+
+#include "WaterPageCullCommon.ush"
+#include "/Plugin/Water/Private/WaterCommon.ush"
+#include "/Plugin/Water/Private/DynamicData/WaterPageCoord.ush"
+#include "/Plugin/Water/Shared/WaterViewDataDefinitions.h"
+
+// Shape ladder grid anchors - shape sampling must address exactly as the shape cull inserted.
+float4 InLadderGridAnchors[WATER_MAX_ANCHOR_LODS];
+float4 InLadderObserverTranslated;
+// Normals ladder grid anchors - this pass enumerates and inserts on the normals ladder.
+float4 InNormalsLadderGridAnchors[WATER_MAX_ANCHOR_LODS];
+
+// Shape-atlas sampling (mirrors the WaterQuery.usf binding set).
+float InPageExtentLOD0; // shape ladder anchor
+uint  InPageResTotal;
+uint  InShapeAtlasNumCols;
+uint  InShapeAtlasNumRows;
+uint  InShapeHashTableSize;
+Buffer<uint> InShapeHashTable;
+Buffer<uint>           InShapeSlotToAtlasPage;
+// Shape atlas per-zone page counters: a zone without resident shape pages cannot get normals pages.
+Buffer<uint>           InShapeZonePageCount;
+Texture2D<float4> InShapeAtlas;
+SamplerState      InShapeAtlasSampler;
+
+// Normals ladder for this frame.
+float InNormalsAnchorExtent;
+uint  InNormalsClipmapRes;
+uint  InNormalsTheoreticalPageCount;
+
+// Static water info (surface height) of this dispatch's zone, same binding set as WaterQuery.usf. One slice per view; per-slice XY coverage windows, translated world space.
+Texture2DArray<float4> InWaterInfoTexture;
+float2 InWaterInfoTextureSize;
+float4 InWaterInfoAABBsViewRelative[WATER_INFO_MAX_SLICES];
+uint InWaterInfoNumSlices;
+float2 InWaterInfoHeightExtentViewRelative;
+
+float4 GetWaterInfo(uint InSlice, float2 InUV)
+{
+	return SampleManualBilinear(InWaterInfoTexture, InWaterInfoTextureSize, InSlice, InUV);
+}
+
+// Samples the zone's shape pages at a translated-world position, reporting misses instead of returning zero displacement.
+bool SampleShapeDisplacement(float2 InPosTranslated, uint InZoneIndex, out float3 OutDisplacement)
+{
+	OutDisplacement = (float3)0;
+
+	uint PageIndex;
+	float2 PageUV;
+	if (!WaterAtlasFindPage(InPosTranslated, InZoneIndex, InOwnerViewKey, InLadderGridAnchors, InPageExtentLOD0, WATER_SHAPE_PAGES_PER_RING_SIDE,
+		InShapeHashTable, InShapeSlotToAtlasPage, InShapeHashTableSize, PageIndex, PageUV))
+	{
+		return false;
+	}
+
+	const float2 AtlasUV = GetWaterAtlasPageUVToAtlasUV(PageIndex, PageUV, float(InPageResTotal), float(InPageResTotal) - (float)WATER_SHAPE_PAGE_GUTTER, InShapeAtlasNumCols, InShapeAtlasNumRows);
+
+	OutDisplacement = InShapeAtlas.SampleLevel(InShapeAtlasSampler, AtlasUV, 0.0).xyz;
+	return true;
+}
+
+// Per (view, zone); dispatched after shape generation (samples the shape atlas contents).
+[numthreads(64, 1, 1)]
+void MainCS(uint ThreadIndex : SV_DispatchThreadID)
+{
+	if (ThreadIndex >= InNormalsTheoreticalPageCount || InNumZones == 0)
+	{
+		return;
+	}
+
+	const uint ZoneIndex = InZoneIndices[0].x;
+
+	// No resident shape page in this zone: every sample below would miss, skip the whole thread.
+	if (InShapeZonePageCount[ZoneIndex] == 0)
+	{
+		return;
+	}
+
+	ResolvedView = ResolveView();
+
+	// Convert a linear tile index into a tile index in the L-infinity quad tree.
+	FWaterAtlasPageData PageData;
+	if (!ThreadIndexToPage(ThreadIndex, InNormalsLadderGridAnchors, InNormalsAnchorExtent, InNormalsClipmapRes, PageData))
+	{
+		return;
+	}
+
+	const float2 PageCenterTranslated = PageData.PositionXYTranslatedSpace;
+
+	// Cull pages with no overlap with any of this zone's water inputs - no input means no water, nothing to generate.
+	if (!WaterPageOverlapsZoneBounds(PageData, 0))
+	{
+		return;
+	}
+
+	// Where the surface over this page actually sits: the shape displacement sampled at the undisplaced
+	// page center, on top of the static water level.
+	float3 ShapeDisplacement;
+	if (!SampleShapeDisplacement(PageCenterTranslated, ZoneIndex, ShapeDisplacement))
+	{
+		// No resident shape page here (culled, pool overflow, or hash collision): cull the normals page
+		// too. A bit severe - a conservative fallback would keep it - but it makes any shape-coverage
+		// issue visible instead of papering over it with unbudgeted pages.
+		return;
+	}
+
+	// Pages outside every window clamp to the nearest window's border.
+	// That height can misplace the cull box and reject visible normals pages.
+	// TODO: Consider skipping the tight frustum test outside coverage, at the cost of extra normals page demand.
+	float2 WaterInfoUV;
+	bool bWaterInfoUnusedInside;
+	const uint WaterInfoSlice = SelectWaterInfoSlice(PageCenterTranslated, InWaterInfoAABBsViewRelative, InWaterInfoNumSlices, WaterInfoUV, bWaterInfoUnusedInside);
+	const float StaticWaterZTranslated = GetWaterInfo(WaterInfoSlice, WaterInfoUV).z * (InWaterInfoHeightExtentViewRelative.y - InWaterInfoHeightExtentViewRelative.x) + InWaterInfoHeightExtentViewRelative.x;
+
+	// Tight cull box centered on the displaced surface: half a page extent in every axis (Z included),
+	// scaled by a fudge factor covering displacement variation across the footprint relative to the
+	// single center sample.
+	const float CullBoxExtentScale = 1.2f;
+	const float3 CenterTranslatedSpace = float3(PageCenterTranslated, StaticWaterZTranslated) + ShapeDisplacement;
+	const float3 CullBoxHalfExtents = (0.5f * PageData.PageScale * CullBoxExtentScale).xxx;
+	const bool bIsOrtho = IsOrthoProjection(ResolvedView.ViewToClip);
+	FFrustumCullData Cull = BoxCullFrustum(CenterTranslatedSpace, CullBoxHalfExtents, ResolvedView.TranslatedWorldToClip, ResolvedView.ViewToClip, bIsOrtho, true /* near clip */, false /* skip culling */);
+	if (!Cull.bIsVisible)
+	{
+		return;
+	}
+
+	WaterCullInsertPage(PageData, InNormalsLadderGridAnchors, InNormalsAnchorExtent, InNormalsClipmapRes, WATER_PAGE_KIND_NORMALS, ZoneIndex);
+}

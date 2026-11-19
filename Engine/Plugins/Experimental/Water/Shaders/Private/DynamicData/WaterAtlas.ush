@@ -1,0 +1,27 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+struct FWaterAtlasPageData
+{
+	float2 PositionXYTranslatedSpace;
+	float PageScale;
+	uint2 PageCoords;
+	uint LodIndex;
+};
+
+// Atlas texture resolution in texels for a grid of (Cols x Rows) pages of InPageResTotal texels each.
+float2 GetWaterAtlasResolution(float InPageResTotal, uint InAtlasNumCols, uint InAtlasNumRows)
+{
+	return InPageResTotal * float2(InAtlasNumCols, InAtlasNumRows);
+}
+
+// Map an intra-page UV to an atlas UV for sampling. InPageResUsable is the page resolution minus the
+// gutter texels (shape pages reserve 3 for filtering plus derivatives, oct-normal pages reserve 1 for
+// bilinear only); the +0.5 places UV 0 on the first usable texel center.
+float2 GetWaterAtlasPageUVToAtlasUV(uint InPageIndex, float2 InPageUV, float InPageResTotal, float InPageResUsable, uint InAtlasNumCols, uint InAtlasNumRows)
+{
+	const float2 PageOrigin = float2(InPageIndex % InAtlasNumCols, InPageIndex / InAtlasNumCols) * InPageResTotal;
+	const float2 TexelIndex = PageOrigin + InPageUV * InPageResUsable + 0.5;
+	return TexelIndex / GetWaterAtlasResolution(InPageResTotal, InAtlasNumCols, InAtlasNumRows);
+}

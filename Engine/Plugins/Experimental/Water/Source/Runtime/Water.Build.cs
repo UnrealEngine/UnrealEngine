@@ -10,6 +10,7 @@ public class Water : ModuleRules
 
 		PrivateIncludePaths.AddRange(
 			new string[] {
+				System.IO.Path.Combine(ModuleDirectory, "../../Shaders/Shared"),
 				System.IO.Path.Combine(GetModuleDirectory("Renderer"), "Private"),
 			}
 		);

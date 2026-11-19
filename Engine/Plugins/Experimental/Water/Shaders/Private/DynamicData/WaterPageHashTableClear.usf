@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Clears the water displacement hash table to zero at the start of each frame. Zero is the empty sentinel used by HashTable.ush linear probing.
+// One thread per slot; dispatch InHashTableSize / 64 groups.
+
+#include "WaterPageHashTable.ush"
+#include "/Engine/Private/Common.ush"
+
+uint InHashTableSize;
+RWBuffer<uint> OutHashTable;
+RWBuffer<uint>           OutSlotToAtlasPage;
+
+[numthreads(64, 1, 1)]
+void MainCS(uint ThreadIndex : SV_DispatchThreadID)
+{
+	if (ThreadIndex >= InHashTableSize)
+	{
+		return;
+	}
+
+	OutHashTable[ThreadIndex] = 0;
+	
+	// Load-bearing clear: on pool overflow the insert writes the key but never the slot, and lookups rely on this 0xFFFFFFFF to report atlas-full instead of a stale prior-frame page.
+	OutSlotToAtlasPage[ThreadIndex] = 0xFFFFFFFF;
+}

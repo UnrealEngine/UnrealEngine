@@ -1,0 +1,163 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "WaterAtlas.ush"
+#include "WaterPageHashTable.ush"
+
+// Shared between the shape page cull and the deferred normals page cull. Page enumeration and hash insertion must agree bitwise between the two passes and with the sampling side, so they live here once.
+
+// Number of pages that passed culling (written atomically) - this atlas's page-pool counter at [0].
+RWBuffer<uint> OutAtlasArgs;
+
+// Each atlas (displacement, normals) has its own hash table and slot buffers; a cull pass binds the set it inserts into.
+RWBuffer<uint> RWHashTable;
+uint HashTableSize;
+RWStructuredBuffer<uint4> OutHashTablePayload;
+RWBuffer<uint>            OutSlotToAtlasPage;   // [HT_SIZE]: slot -> atlas page index
+RWBuffer<uint>            OutAtlasPageToSlot;   // [AtlasPageCapacity]: atlas page index -> slot
+
+// Persistent writer view key included in page identity so overlapping views allocate distinct pages.
+uint InOwnerViewKey;
+
+// This atlas's page pool capacity; pages beyond it get a hash slot but no atlas page (overflow).
+uint  InAtlasPageCapacity;
+
+// Zones this pass culls, compacted into slots: InZoneIndices[Slot].x = water zone index. Pages are enumerated per (slot, theoretical page).
+uint  InNumZones;
+uint4 InZoneIndices[WATER_MAX_ZONES];
+// Per-slot XY AABB (MinX, MinY, MaxX, MaxY) of the slot zone's water inputs, translated world space. Pages outside it are skipped.
+float4 InZoneBoundsTranslatedXY[WATER_MAX_ZONES];
+
+// Destination atlas's per-zone page counters ([ZoneIndex]) and page lists ([ZoneIndex * InZonePageListStride + Slot] = atlas page index).
+RWBuffer<uint> OutZonePageCount;
+RWBuffer<uint> OutZonePageList;
+uint InZonePageListStride;
+
+// True when the page footprint overlaps the slot zone's input bounds - no input means no water, nothing to generate.
+bool WaterPageOverlapsZoneBounds(FWaterAtlasPageData InPageData, uint InZoneSlot)
+{
+	const float4 Bounds = InZoneBoundsTranslatedXY[InZoneSlot];
+	const float2 PageCenter = InPageData.PositionXYTranslatedSpace;
+	const float PageHalfExtent = InPageData.PageScale * 0.5;
+	return !(PageCenter.x + PageHalfExtent < Bounds.x || PageCenter.x - PageHalfExtent > Bounds.z || PageCenter.y + PageHalfExtent < Bounds.y || PageCenter.y - PageHalfExtent > Bounds.w);
+}
+
+// Compute thread ID to a tile index. Skip 'holes' - clipmaps cells which have overlapping smaller levels. InClipmapRes: pages per ring side. WATER_SHAPE_PAGES_PER_RING_SIDE
+// for the shape ladder; the normals ladder uses a larger (pow2 multiple) value so its texels are uniformly finer at every distance.
+// InLadderGridAnchors: per-LOD grid anchors.
+bool ThreadIndexToPage(uint InThreadIndex, float4 InLadderGridAnchors[WATER_MAX_ANCHOR_LODS], float InPageAnchorExtent, uint InClipmapRes, out FWaterAtlasPageData OutPageData)
+{
+	// Taking a linear index makes sense when we want to dispatch one thread per tile. Converts a global linear index
+	// to a tile in the hierarchy. Outputs the tile data.
+
+	const uint PagesLOD0 = InClipmapRes * InClipmapRes;
+	const uint PagesLOD1 = 3 * PagesLOD0 / 4;
+
+	// Example: LOD 0 has 16*16 = 256 tiles, subsequent LODs have 8x8 hole cut out of them so 192 tiles.
+	OutPageData.LodIndex = (InThreadIndex < PagesLOD0) ? 0 : (1 + (InThreadIndex - PagesLOD0) / PagesLOD1);
+	OutPageData.PageScale = InPageAnchorExtent * (1 << OutPageData.LodIndex);
+
+	if (OutPageData.LodIndex == 0)
+	{
+		// # # # # # # # #
+		// # # # # # # # #
+		// # # # # # # # #
+		// # # # # # # # #
+		// # # # # # # # #
+		// # # # # # # # #
+		// # # # # # # # #
+		// # # # # # # # #
+		OutPageData.PageCoords = uint2(InThreadIndex % InClipmapRes, InThreadIndex / InClipmapRes);
+	}
+	else
+	{
+		const int2 ObserverTile = asint(InLadderGridAnchors[OutPageData.LodIndex].zw);
+		const uint2 Parity = uint2(ObserverTile.x & 1, ObserverTile.y & 1);
+		const uint PageIndexWithinLOD = (InThreadIndex - PagesLOD0) % PagesLOD1;
+
+		// # # # # # # # #
+		// # # # # # # # # _ firstBlock
+		// # #         # #
+		// # #         # #
+		// # #         # #
+		// # #         # # _ secondBlock
+		// # # # # # # # #
+		// # # # # # # # #
+
+		const uint FirstBlock = (InClipmapRes/4 + Parity.y) * InClipmapRes;
+		const uint SecondBlock = FirstBlock + (InClipmapRes / 2) * (InClipmapRes / 2);
+
+		if (PageIndexWithinLOD < FirstBlock)
+		{
+			OutPageData.PageCoords.x = PageIndexWithinLOD % InClipmapRes;
+			OutPageData.PageCoords.y = PageIndexWithinLOD / InClipmapRes;
+		}
+		else if (PageIndexWithinLOD < SecondBlock)
+		{
+			OutPageData.PageCoords.x = (PageIndexWithinLOD - FirstBlock) % (InClipmapRes/2);
+			
+			if (OutPageData.PageCoords.x >= (InClipmapRes/4 + Parity.x))
+			{
+				// Move to right hand side of hole
+				OutPageData.PageCoords.x += InClipmapRes / 2;
+			}
+			
+			OutPageData.PageCoords.y = (InClipmapRes/4 + Parity.y) + (PageIndexWithinLOD - FirstBlock) / (InClipmapRes/2);
+		}
+		else
+		{
+			OutPageData.PageCoords.x = (PageIndexWithinLOD - SecondBlock) % InClipmapRes;
+			OutPageData.PageCoords.y = InClipmapRes / 2 + (InClipmapRes / 4 + Parity.y) + (PageIndexWithinLOD - SecondBlock) / InClipmapRes;
+		}
+	}
+
+	const float2 GridCenterPos = InLadderGridAnchors[OutPageData.LodIndex].xy;
+	const float2 BottomLeftCornerPos = GridCenterPos - (float2)((InClipmapRes/2) * OutPageData.PageScale);
+
+	OutPageData.PositionXYTranslatedSpace.xy = OutPageData.PageScale * (OutPageData.PageCoords.xy + 0.5f) + BottomLeftCornerPos;
+
+	return true;
+}
+
+// Insert a page that passed culling into this atlas's hash table under its zone, allocate an atlas page from the shared pool and append it to the
+// zone's page list. The absolute tile coordinate is pure integer math off the CPU anchors, so insert and lookup keys agree exactly.
+void WaterCullInsertPage(FWaterAtlasPageData InPageData, float4 InLadderGridAnchors[WATER_MAX_ANCHOR_LODS], float InPageAnchorExtent, uint InClipmapRes, uint InPageKind, uint InZoneIndex)
+{
+	if (InZoneIndex >= WATER_MAX_ZONES)
+	{
+		return;
+	}
+
+	const float TileExtentXY = InPageAnchorExtent * float(1u << InPageData.LodIndex);
+	const int2 GridCenterTile = asint(InLadderGridAnchors[InPageData.LodIndex].zw) & ~1;
+	const int2 AbsTileCoord = GridCenterTile + int2(InPageData.PageCoords) - int(InClipmapRes) / 2;
+	const uint Key = WaterTileHashKey(AbsTileCoord, TileExtentXY, InZoneIndex, InOwnerViewKey);
+
+	// WaterHashTableAdd reserves the zero sentinel internally and returns true on first insert. HashIndex starts as the initial probe slot and is updated to the final claimed slot.
+	uint HashIndex = WaterHashInitialIndex(Key, HashTableSize);
+	if (WaterHashTableAdd(RWHashTable, Key, HashIndex, HashTableSize))
+	{
+		FWaterHashPagePayload Payload;
+		Payload.OwnerViewKey = InOwnerViewKey;
+		Payload.TileX = AbsTileCoord.x;
+		Payload.TileY = AbsTileCoord.y;
+		// Payload LOD is the ring index off the owning atlas's anchor; consumers reconstruct world extents as anchor * 2^LOD.
+		Payload.LOD   = InPageData.LodIndex;
+		Payload.Kind  = InPageKind;
+		Payload.Zone  = InZoneIndex;
+		
+		OutHashTablePayload[HashIndex] = PackWaterHashPayload(Payload);
+
+		// Assign an atlas page for this slot atomically; record the two-way mapping.
+		uint PageIndex;
+		InterlockedAdd(OutAtlasArgs[0], 1, PageIndex);
+		
+		if (PageIndex < InAtlasPageCapacity)
+		{
+			OutSlotToAtlasPage[HashIndex] = PageIndex;
+			OutAtlasPageToSlot[PageIndex] = HashIndex;
+			WaterAppendZonePage(OutZonePageCount, OutZonePageList, InZonePageListStride, InZoneIndex, PageIndex);
+		}
+	}
+}

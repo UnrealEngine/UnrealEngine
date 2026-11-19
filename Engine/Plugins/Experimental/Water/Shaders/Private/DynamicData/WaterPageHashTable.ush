@@ -1,0 +1,180 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/Hash.ush"
+#include "/Plugin/Water/Shared/WaterViewDataDefinitions.h"
+
+
+// Each data atlas (displacement, normals) has its own hash table. Page capacity and hash table slot count are passed as uniforms per atlas, computed per-frame from viewer Z and far distance.
+
+// Empty slot sentinel; must match the empty value HashTable.ush linear probing assumes.
+#define WATER_HASH_EMPTY_SLOT 0u
+
+//--------------------------------------------------------------------------------------------------
+// Hash table helpers
+//--------------------------------------------------------------------------------------------------
+
+// Compute a uint hash key for an absolute tile coordinate + tile extent + water zone + writer view. AbsTileCoord = floor(TileWorldCenter / TileExtent), observer-independent. Each atlas has its own
+// hash table, so the page kind is not part of the identity. The zone is: zones overlapping in XY hold separate pages for the same tile.
+//
+// TODO: (AbsTileCoord, rung) fully identifies a tile; bit-packing into a uint64 (6 bits rung + 29 bits each for X/Y) would give a perfect, collision-free key.
+// The Murmur hash risks silently aliasing two tiles: birthday bound (n^2/2^33) gives ~0.2% at ~4k resident pages, persisting until a ladder re-anchor rerolls the keys.
+
+// World-meaningful integer extent rung: float exponent plus top two mantissa bits. Adjacent codes span at most a 1.25 ratio, so half-octave-separated ladder rungs
+// (shape anchors step in octaves, normals in half-octaves, including per-view divergence under the shared table) always land on distinct integers.
+uint WaterTileExtentRung(float TileExtent)
+{
+	// Drop all but the top 2 of the 23 mantissa bits, keeping the exponent plus a 4-bucket subdivision of each binade.
+	return asuint(TileExtent) >> 21;
+}
+
+uint WaterTileHashKey(int2 AbsTileCoord, float TileExtent, uint ZoneIndex, uint OwnerViewKey)
+{
+	uint H = 0u;
+	H = MurmurAdd(H, asuint(AbsTileCoord.x));
+	H = MurmurAdd(H, asuint(AbsTileCoord.y));
+	H = MurmurAdd(H, WaterTileExtentRung(TileExtent));
+	H = MurmurAdd(H, ZoneIndex);
+	H = MurmurAdd(H, OwnerViewKey);
+
+	return MurmurMix(H);
+}
+
+// Map a hash key to an initial slot index. WaterHashTableAdd / WaterHashTableFind both accept an inout Index and will probe from there,
+// but they also do '% HashTableSize' internally, so passing Key directly is safe.
+uint WaterHashInitialIndex(uint Key, uint InHashTableSize)
+{
+	return Key % InHashTableSize;
+}
+
+//--------------------------------------------------------------------------------------------------
+// Per-slot payload: stores the absolute tile identity so generation shaders can reconstruct world position without needing the observer position.
+//--------------------------------------------------------------------------------------------------
+
+struct FWaterHashPagePayload
+{
+	int  TileX; // AbsTileCoord.x
+	int  TileY; // AbsTileCoord.y
+	uint LOD; // ring index off the owning atlas's anchor: extent = anchor * 2^LOD
+	uint Kind; // WATER_PAGE_KIND_SHAPE or WATER_PAGE_KIND_NORMALS (matches the owning atlas)
+	uint OwnerViewKey; // persistent writer view identity
+	uint Zone; // water zone index the page belongs to (part of the page identity)
+};
+
+// Pack into a uint4 for storage in a StructuredBuffer<uint3>. .z: LOD in the low byte, zone in the next byte, kind in the top bit
+// .w holds the persistent writer view key.
+// (WATER_PAYLOAD_* in WaterViewDataDefinitions.h; mirrored by the CPU debug readback).
+uint4 PackWaterHashPayload(FWaterHashPagePayload In)
+{
+	return uint4(asuint(In.TileX), asuint(In.TileY),
+		(In.LOD & WATER_PAYLOAD_LOD_MASK) | ((In.Zone & WATER_PAYLOAD_ZONE_MASK) << WATER_PAYLOAD_ZONE_SHIFT) | (In.Kind << 31u), In.OwnerViewKey);
+}
+
+FWaterHashPagePayload UnpackWaterHashPayload(uint4 In)
+{
+	FWaterHashPagePayload Out;
+	Out.TileX = asint(In.x);
+	Out.TileY = asint(In.y);
+	Out.LOD   = In.z & WATER_PAYLOAD_LOD_MASK;
+	Out.Zone  = (In.z >> WATER_PAYLOAD_ZONE_SHIFT) & WATER_PAYLOAD_ZONE_MASK;
+	Out.Kind  = In.z >> 31u;
+	Out.OwnerViewKey = In.w;
+	
+	return Out;
+}
+
+// Mirrors the engine's HashTableAdd, using a typed buffer instead of a structured buffer.
+// Explicit resource parameters keep compute-only global bindings out of this header, which is also used by vertex/pixel shaders.
+bool WaterHashTableAdd(RWBuffer<uint> InHashTable, uint Key, inout uint Index, uint InHashTableSize)
+{
+	// Reserve zero as empty without wrapping the maximum key.
+	Key = min(Key, 0xFFFFFFFEu) + 1u;
+
+	Index = Index % InHashTableSize;
+
+	LOOP
+	ALLOW_UAV_CONDITION
+	for (uint ProbeIndex = 0; ProbeIndex < InHashTableSize; ++ProbeIndex)
+	{
+		uint StoredKey = InHashTable[Index];
+		if (StoredKey != Key)
+		{
+			if (StoredKey != WATER_HASH_EMPTY_SLOT)
+			{
+				Index++;
+				Index = Index >= InHashTableSize ? 0 : Index;
+				continue;
+			}
+
+			uint PrevKey;
+			InterlockedCompareExchange(InHashTable[Index], WATER_HASH_EMPTY_SLOT, Key, PrevKey);
+			if (PrevKey == WATER_HASH_EMPTY_SLOT)
+			{
+				return true;
+			}
+			else if (PrevKey != Key)
+			{
+				Index++;
+				Index = Index >= InHashTableSize ? 0 : Index;
+				continue;
+			}
+		}
+
+		break;
+	}
+
+	return false;
+}
+
+// Zone indices the atlas can key; per-zone counters and lists use this same bound.
+bool WaterIsAtlasZoneIndex(int InZoneIndex)
+{
+	return InZoneIndex >= 0 && InZoneIndex < WATER_MAX_ZONES;
+}
+
+// Records a newly allocated atlas page in its zone's page list ([Zone * Stride + Slot] = atlas page index), so per-zone
+// consumers (input cull, deferred normals cull) walk only that zone's pages. Only pages that received an atlas page are
+// listed, so a zone's count never exceeds the pool capacity and Stride = capacity always fits.
+void WaterAppendZonePage(RWBuffer<uint> InOutZonePageCount, RWBuffer<uint> InOutZonePageList, uint InStride, uint InZoneIndex, uint InPageIndex)
+{
+	uint ListSlot;
+	InterlockedAdd(InOutZonePageCount[InZoneIndex], 1u, ListSlot);
+	if (ListSlot < InStride)
+	{
+		InOutZonePageList[InZoneIndex * InStride + ListSlot] = InPageIndex;
+	}
+}
+
+// Explicit table inputs let each shader stage query the atlas it needs without shared global bindings.
+// Keep probing consistent with insertion; a full table with no matching key must still report a miss.
+bool WaterHashTableFind(Buffer<uint> InHashTable, uint Key, inout uint Index, uint InHashTableSize)
+{
+	// Reserve zero as empty without wrapping the maximum key.
+	Key = min(Key, 0xFFFFFFFEu) + 1u;
+
+	Index = Index % InHashTableSize;
+
+	[loop]
+	for (uint i = 0; i < InHashTableSize; i++)
+	{
+		const uint StoredKey = InHashTable[Index];
+		if (StoredKey != Key)
+		{
+			if (StoredKey != 0)
+			{
+				Index++;
+				Index = Index >= InHashTableSize ? 0 : Index;
+				continue;
+			}
+			
+			return false;
+		}
+
+		return true;
+	}
+
+	return false;
+}
+

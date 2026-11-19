@@ -1,0 +1,72 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Per-view page cull for a water data atlas: enumerates every theoretical page of the ring ladder once per water zone,
+// frustum-culls it conservatively (the surface can sit anywhere in that zone's inputs' Z band since shape is not
+// generated yet), and inserts survivors into the atlas's page hash table under their zone for the generation passes.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/Nanite/NaniteHZBCull.ush" // BoxCullFrustum()
+
+#include "WaterPageCullCommon.ush"
+
+float InPageExtentLOD0;
+uint  InMaxTheoreticalPageCount;
+// Per zone slot: .xy = Z range (MinZ, MaxZ) unioned across that zone's water inputs, translated world space.
+// Used to position the per-tile cull AABB at the zone's water surface band rather than world Z = 0.
+float4 InZoneBoundsZViewRelative[WATER_MAX_ZONES];
+// Max horizontal displacement (cm) of any surface point from its undisplaced position; pads the cull AABB so waves pulled into view from just outside a page aren't culled.
+float InMaxHorizontalDisplacement;
+
+// Per-LOD grid anchors of the culled ladder.
+float4 InLadderGridAnchors[WATER_MAX_ANCHOR_LODS];
+
+// Per view, one thread per (zone slot, theoretical page). Shape ladder only; normals pages get a tighter deferred cull after shape generation.
+[numthreads(64, 1, 1)]
+void MainCS(uint DispatchThreadIndex : SV_DispatchThreadID)
+{
+	if (DispatchThreadIndex >= InMaxTheoreticalPageCount * InNumZones)
+	{
+		return;
+	}
+
+	const uint ZoneSlot = DispatchThreadIndex / InMaxTheoreticalPageCount;
+	const uint ThreadIndex = DispatchThreadIndex % InMaxTheoreticalPageCount;
+	const uint ZoneIndex = InZoneIndices[ZoneSlot].x;
+	const float2 ZoneBoundsZ = InZoneBoundsZViewRelative[ZoneSlot].xy;
+
+	ResolvedView = ResolveView();
+
+	// Convert a linear tile index into a tile index in the L-infinity quad tree.
+	FWaterAtlasPageData PageData;
+	if (!ThreadIndexToPage(ThreadIndex, InLadderGridAnchors, InPageExtentLOD0, WATER_SHAPE_PAGES_PER_RING_SIDE, PageData))
+	{
+		return;
+	}
+
+	// Culling. Conservative: displacement is unknown at this point (shape pages are generated after this pass), so the surface within a page can sit anywhere in the zone's Z band and be pulled
+	// horizontally into view from just outside the page. Center the cull AABB on the union Z range of the zone's water inputs,
+	// and size its Z extent to cover that range. The bounds already include each body's wave amplitude, so no extra wave-margin is needed here.
+	const float WaterZMid = 0.5f * (ZoneBoundsZ.x + ZoneBoundsZ.y);
+	const float WaterZHalfExtent = 0.5f * (ZoneBoundsZ.y - ZoneBoundsZ.x);
+	const float3 TilePosTranslatedSpace = float3(PageData.PositionXYTranslatedSpace, WaterZMid);
+	const bool bIsOrtho = IsOrthoProjection(ResolvedView.ViewToClip);
+	float3 TileExtent = float3(PageData.PageScale * 0.5f, PageData.PageScale * 0.5f, WaterZHalfExtent);
+	
+	// Expand for horizontal displacement
+	TileExtent.xy += InMaxHorizontalDisplacement;
+	
+	FFrustumCullData Cull = BoxCullFrustum(TilePosTranslatedSpace, TileExtent, ResolvedView.TranslatedWorldToClip, ResolvedView.ViewToClip, bIsOrtho, true /* near clip */, false /* skip culling */);
+
+	if (!Cull.bIsVisible)
+	{
+		return;
+	}
+
+	// Cull pages with no overlap with any of this zone's water inputs — no input means no water, nothing to generate.
+	if (!WaterPageOverlapsZoneBounds(PageData, ZoneSlot))
+	{
+		return;
+	}
+
+	WaterCullInsertPage(PageData, InLadderGridAnchors, InPageExtentLOD0, WATER_SHAPE_PAGES_PER_RING_SIDE, WATER_PAGE_KIND_SHAPE, ZoneIndex);
+}

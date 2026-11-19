@@ -1,0 +1,90 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Compute shader: one thread per translated-world position.
+// Inserts tiles covering the given positions into the displacement atlas hash table, under the water zone
+// each request carries, so that the generation pass fills those tiles before they are sampled.
+//
+// Must run after all view cull passes (so existing view tiles are already registered) but
+// before the generation pass.
+
+#include "/Engine/Public/Platform.ush"
+#include "WaterPageHashTable.ush"
+#include "WaterPageCoord.ush"
+
+// Positions: xy = translated world (atlas snapshot space), z = water zone index (as float; negative = no zone, skipped).
+Buffer<float4>  InPositions;
+uint            InNumPositions;
+float           InPageExtentLOD0;
+uint            InAtlasPageCapacity;
+
+// Shape ladder grid anchors.
+float4 InLadderGridAnchors[WATER_MAX_ANCHOR_LODS];
+float4 InLadderObserverTranslated;
+
+// This atlas's page-pool counter at [0], incremented atomically.
+// Starts at the count left by the view cull pass; new pages are appended on top.
+RWBuffer<uint>  OutAtlasArgs;
+
+RWBuffer<uint> RWHashTable;
+uint HashTableSize;
+RWStructuredBuffer<uint4>  OutHashTablePayload;    // [HashTableSize]: tile identity per slot
+RWBuffer<uint>             OutSlotToAtlasPage;     // [HashTableSize]: slot -> atlas page index
+RWBuffer<uint>             OutAtlasPageToSlot;     // [AtlasPageCapacity]: atlas page index -> slot
+// Per-zone page counters and lists, so the per-zone input cull also covers requested pages.
+RWBuffer<uint>             OutZonePageCount;
+RWBuffer<uint>             OutZonePageList;
+uint                       InZonePageListStride;
+
+// Primary writer's persistent view key; requested pages belong to the view used by query consumers.
+uint InOwnerViewKey;
+
+[numthreads(64, 1, 1)]
+void MainCS(uint ThreadIndex : SV_DispatchThreadID)
+{
+    if (ThreadIndex >= InNumPositions)
+    {
+        return;
+    }
+
+    const float4 Position = InPositions[ThreadIndex];
+    const float2 PosTranslatedXY = Position.xy;
+    const int SignedZoneIndex = (int)floor(Position.z);
+    if (!WaterIsAtlasZoneIndex(SignedZoneIndex))
+    {
+        return;
+    }
+    const uint ZoneIndex = (uint)SignedZoneIndex;
+
+    const FWaterPageAddress Address = WaterComputePageAddress(PosTranslatedXY, InLadderGridAnchors,
+        InPageExtentLOD0, WATER_SHAPE_PAGES_PER_RING_SIDE);
+    if (!Address.bValid)
+    {
+        return;
+    }
+    const uint LOD = Address.LOD;
+    const int2 AbsTileCoord = Address.AbsTileCoord;
+    const float PageExtent = Address.PageExtent;
+
+    uint Key = WaterTileHashKey(AbsTileCoord, PageExtent, ZoneIndex, InOwnerViewKey);
+    uint HashIndex = WaterHashInitialIndex(Key, HashTableSize);
+    if (WaterHashTableAdd(RWHashTable, Key, HashIndex, HashTableSize))
+    {
+        FWaterHashPagePayload Payload;
+		Payload.OwnerViewKey = InOwnerViewKey;
+        Payload.TileX = AbsTileCoord.x;
+        Payload.TileY = AbsTileCoord.y;
+        Payload.LOD   = LOD;  // kind-local ring index (shape anchor rung)
+        Payload.Kind  = WATER_PAGE_KIND_SHAPE;
+        Payload.Zone  = ZoneIndex;
+        OutHashTablePayload[HashIndex] = PackWaterHashPayload(Payload);
+
+        uint PageIndex;
+        InterlockedAdd(OutAtlasArgs[0], 1, PageIndex);
+        if (PageIndex < InAtlasPageCapacity)
+        {
+            OutSlotToAtlasPage[HashIndex] = PageIndex;
+            OutAtlasPageToSlot[PageIndex] = HashIndex;
+            WaterAppendZonePage(OutZonePageCount, OutZonePageList, InZonePageListStride, ZoneIndex, PageIndex);
+        }
+    }
+}
