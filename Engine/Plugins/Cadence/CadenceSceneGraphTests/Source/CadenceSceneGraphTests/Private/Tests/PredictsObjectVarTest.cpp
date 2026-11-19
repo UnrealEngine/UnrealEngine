@@ -428,6 +428,185 @@ void FPredictsObjectVarTest::Define()
 	});
 }
 
+/**
+ * A <predicts> handler that keeps a reference to an entity asks IsInScene before it reads the entity. The entity has a stable name, so a client keeps its
+ * own instance of it: a valid object that loses its components once the server removed the entity from the scene, and that would read as the identity.
+ * The check holds on both sides while the entity is in the scene, and fails on both once the server removed it with the reference kept.
+ */
+BEGIN_DEFINE_CADENCE_SPEC(FPredictsEntityInSceneTest, FPredictsObjectVarTest, "Cadence.SceneGraph.PredictsObjectVar", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	/** The entity the probe's EntityTarget var references on the server, and the client's own instance of it, which replication binds the server's to. */
+	verse::entity* ServerReferenced = nullptr;
+	verse::entity* ClientReferenced = nullptr;
+
+	/** Server time the worlds are given to bring a state about. */
+	static constexpr double MaxSetupSeconds = 5.0;
+	/** Server time the client's runs are counted over once its instance of the entity left the scene. */
+	static constexpr double ObservationSeconds = 1.5;
+	/** Server time between two changes the server makes to a var the client cannot predict. */
+	static constexpr double NudgeSeconds = 0.15;
+
+	/** Seconds the server world has simulated. Every wait and every count here is written against it: ticks and frames differ between the two sides. */
+	double ServerSeconds() const
+	{
+		return Fixture.ServerContext.World->GetTimeSeconds();
+	}
+
+	/**
+	 * Ticks the worlds until the server clock advanced by Seconds, the server changing a var the client cannot predict every NudgeSeconds: each change
+	 * reaches the client as a state it did not predict, which it rewinds to and replays from.
+	 */
+	void TickForSecondsNudgingServer(double Seconds)
+	{
+		const double Until = ServerSeconds() + Seconds;
+		double NextNudge = ServerSeconds();
+		for (int32 Guard = MaxTicksFor(Seconds); ServerSeconds() < Until && Guard > 0; --Guard)
+		{
+			if (ServerSeconds() >= NextNudge)
+			{
+				CallOn(Fixture.ServerContext.World, [this]() { ServerProbe->NudgeServer(verse::FExecutionContext::GetActiveContext()); });
+				NextNudge += NudgeSeconds;
+			}
+			Fixture.Tick();
+		}
+	}
+
+	/** Ticks until Predicate holds, giving up once MaxSeconds of server time passed. Returns the predicate's last value. */
+	bool TickUntilWithin(TFunctionRef<bool()> Predicate, double MaxSeconds)
+	{
+		const double Until = ServerSeconds() + MaxSeconds;
+		for (int32 Guard = MaxTicksFor(MaxSeconds); Guard > 0 && !Predicate() && ServerSeconds() < Until; --Guard)
+		{
+			Fixture.Tick();
+		}
+		return Predicate();
+	}
+
+	/** A bound on the ticks Seconds can take at the shortest frames, so a stalled clock ends a wait instead of hanging it. */
+	static int32 MaxTicksFor(double Seconds)
+	{
+		return static_cast<int32>(Seconds / UE::Cadence::Tests::FFrameTimes::MinSeconds) + 60;
+	}
+
+	/**
+	 * The object-var worlds, then the referenced entity: the client's instance first, so replication binds the server's to it instead of creating another,
+	 * and the server's probe pointed at the server's. False, the error added, when a part did not come about.
+	 */
+	virtual bool SetUpWorlds() override
+	{
+		ServerReferenced = nullptr;
+		ClientReferenced = nullptr;
+		/** The object-var worlds come about under equal frames, as for the specs they were written for. */
+		Fixture.FrameTimes.Reset(UE::Cadence::Tests::FFrameTimes::EMode::Fixed);
+		if (!FPredictsObjectVarTest::SetUpWorlds())
+		{
+			return false;
+		}
+		/** From here on the server and the client draw their frame times separately, as two processes do. */
+		Fixture.FrameTimes.Reset(UE::Cadence::Tests::FFrameTimes::EMode::VariableIndependent);
+
+		static const FName ReferencedName("PredictsReferencedEntity");
+		UWorld* ServerWorld = Fixture.ServerContext.World;
+		UWorld* ClientWorld = Fixture.ClientContext.World;
+		{
+			UE::Cadence::Tests::FScopedGWorld ClientGWorld(ClientWorld);
+			verse::simulation_entity* ClientSim = ASimulationEntity::GetSimulationEntity(ClientWorld, ClientWorld->PersistentLevel);
+			if (ClientSim == nullptr)
+			{
+				AddError(TEXT("Fixture setup: the client's simulation entity"));
+				return false;
+			}
+			ClientReferenced = NewObject<verse::predicts_object_var_stable_entity>(ClientWorld, ReferencedName);
+			ClientSim->AddEntitiesNative({ ClientReferenced });
+		}
+		{
+			UE::Cadence::Tests::FScopedGWorld ServerGWorld(ServerWorld);
+			verse::simulation_entity* ServerSim = ASimulationEntity::GetSimulationEntity(ServerWorld, ServerWorld->PersistentLevel);
+			if (ServerSim == nullptr)
+			{
+				AddError(TEXT("Fixture setup: the server's simulation entity"));
+				return false;
+			}
+			ServerReferenced = NewObject<verse::predicts_object_var_stable_entity>(ServerWorld, ReferencedName);
+			ServerReferenced->CreateComponentNative<verse::replication_component>();
+			ServerReferenced->CreateComponentNative<verse::transform_component>();
+			ServerSim->AddEntitiesNative({ ServerReferenced });
+		}
+		const bool bBound = TickUntilWithin([this]()
+		{
+			return Fixture.TestWorld->FindReplicatedObjectOnClient(ServerReferenced, Fixture.ClientId) == ClientReferenced && ClientReferenced->IsInScene();
+		}, MaxSetupSeconds);
+		if (!TestTrue(FString::Printf(TEXT("Fixture setup: replication bound the server's entity to the client's own instance, in the scene, within %.0f s"), MaxSetupSeconds), bBound))
+		{
+			return false;
+		}
+
+		CallOn(ServerWorld, [this]() { ServerProbe->SetEntityTarget(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerReferenced)); });
+		return true;
+	}
+
+END_DEFINE_CADENCE_SPEC(FPredictsEntityInSceneTest)
+
+void FPredictsEntityInSceneTest::Define()
+{
+	AfterEach([this]()
+	{
+		ServerReferenced = nullptr;
+		ClientReferenced = nullptr;
+		TearDownWorlds();
+	});
+
+	DefineForEachCadenceMode([this]()
+	{
+		/** The server removes the entity from its parent and keeps the reference, as a handler does that still holds the entity it followed. */
+		It("removed entity fails IsInScene", [this]()
+		{
+			/** In the scene: the check holds on both sides, and the client's runs ask the client's own instance. */
+			const bool bFoundInScene = TickUntilWithin([this]() { return ServerProbe->EntityInSceneRuns > 0 && ClientProbe->EntityInSceneRuns > 0; }, MaxSetupSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the runs of both sides find the entity in the scene within %.0f s of the server pointing the probe at it: %d server runs, %d client runs"),
+				MaxSetupSeconds, ServerProbe->EntityInSceneRuns, ClientProbe->EntityInSceneRuns), bFoundInScene))
+			{
+				return;
+			}
+			if (!TestTrue(TEXT("the client's runs ask the client's own instance of the entity"), ClientProbe->LastEntityAsked.Get() == ClientReferenced))
+			{
+				return;
+			}
+
+			{
+				UE::Cadence::Tests::FScopedGWorld ServerGWorld(Fixture.ServerContext.World);
+				ServerReferenced->RemoveFromParentNative();
+			}
+			/** The server's entity is out of the scene from here on: every server run since the removal is judged. */
+			const int32 ServerInSceneBefore = ServerProbe->EntityInSceneRuns;
+			const int32 ServerOutOfSceneBefore = ServerProbe->EntityOutOfSceneRuns;
+			const bool bLeftTheScene = TickUntilWithin([this]() { return !ClientReferenced->IsInScene(); }, MaxSetupSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client's instance of the entity left the scene within %.0f s of the server removing the entity"), MaxSetupSeconds), bLeftTheScene))
+			{
+				return;
+			}
+
+			/**
+			 * Out of the scene, the reference kept: every run of either side still asks, and none is told the entity is in the scene. The server changes a var
+			 * the client cannot predict along the way, so the client rewinds and replays frames, and its replayed runs ask as well.
+			 */
+			const int32 ClientInSceneBefore = ClientProbe->EntityInSceneRuns;
+			const int32 ClientOutOfSceneBefore = ClientProbe->EntityOutOfSceneRuns;
+			const int32 ClientReplayedBefore = ClientProbe->EntityReplayedRuns;
+			TickForSecondsNudgingServer(ObservationSeconds);
+			const int32 ServerOutOfScene = ServerProbe->EntityOutOfSceneRuns - ServerOutOfSceneBefore;
+			const int32 ClientOutOfScene = ClientProbe->EntityOutOfSceneRuns - ClientOutOfSceneBefore;
+			const int32 ClientReplayed = ClientProbe->EntityReplayedRuns - ClientReplayedBefore;
+			TestTrue(TEXT("the client's instance of the entity is still a valid object, and the one the client's runs ask"), IsValid(ClientReferenced) && ClientProbe->LastEntityAsked.Get() == ClientReferenced);
+			TestTrue(FString::Printf(TEXT("the runs of both sides went on asking, the reference kept: %d server runs since the removal, %d client runs over %.1f s"), ServerOutOfScene, ClientOutOfScene, ObservationSeconds),
+				ServerOutOfScene > 0 && ClientOutOfScene > 0);
+			TestTrue(FString::Printf(TEXT("the client's replayed runs asked as well: %d of the runs it made over %.1f s"), ClientReplayed, ObservationSeconds), ClientReplayed > 0);
+			TestEqual(TEXT("the server's runs that found the removed entity in the scene since the removal"), ServerProbe->EntityInSceneRuns - ServerInSceneBefore, 0);
+			TestEqual(FString::Printf(TEXT("the client's runs, forward or replayed, that found its instance of the removed entity in the scene over %.1f s"), ObservationSeconds), ClientProbe->EntityInSceneRuns - ClientInSceneBefore, 0);
+		});
+	});
+}
+
 } // namespace CadenceSceneGraphTests
 
 #endif // WITH_AUTOMATION_WORKER

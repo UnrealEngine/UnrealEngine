@@ -4312,6 +4312,11 @@ FVerseResult operator_U_2ePreload_U(TVerseCall<bool> Call, TNonNullPtr<verse::en
 	return Call.Suspend(verse::FExecutionContext::GetActiveContext());
 }
 
+TOptional<EVerseTrue> operator_U_2eIsInScene_U(TNonNullPtr<verse::entity> Entity)
+{
+	return Entity->IsInScene() ? TOptional<EVerseTrue>{EVerseTrue::Value} : NullOpt;
+}
+
 } // SceneGraph
 
 } // verse

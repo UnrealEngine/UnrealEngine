@@ -148,3 +148,10 @@ entity<native><public> := class<concrete><unique><transacts><castable>(base_enti
 # Will suspend until all assets are loaded or an error occurs.
 # The logic returned will be if the loading completed successfully (true) or if errors occurred (false)
 (InEntity:entity).Preload<epic_internal><native>()<suspends>:logic
+
+@doc("Succeeds if the entity is currently in the scene.\n{
+     }  * Succeeds once the entity is added under the simulation entity or under another entity already in the scene.\n{
+     }  * Fails once the entity, or an entity above it, is removed from the scene with `RemoveFromParent`.\n{
+     }  * Callable from <predicts> code: code that keeps a reference to an entity can check it before it reads the entity.")
+@available{MinUploadedAtFNVersion := 4400}
+(InEntity:entity).IsInScene<native><public>()<decides><reads><predicts>:void

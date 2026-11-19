@@ -164,6 +164,32 @@ namespace FSimulationEntityTest
 			});
 		});
 
+		Describe("IsInScene", [this]()
+		{
+			It("fails before the entity is added", [this]()
+			{
+				ENTITY_TEST_FALSE(TEXT("An entity under no simulation entity is not in the scene"), verse::SceneGraph::operator_U_2eIsInScene_U(Root).IsSet());
+				ENTITY_TEST_FALSE(TEXT("Nor is an entity under it"), verse::SceneGraph::operator_U_2eIsInScene_U(AA).IsSet());
+			});
+
+			It("succeeds in the scene", [this]()
+			{
+				ASimulationEntity::GetRootSimulationEntity(TestContext->TestWorld)->AddEntities({ Root });
+
+				ENTITY_TEST_TRUE(TEXT("An entity added under the simulation entity is in the scene"), verse::SceneGraph::operator_U_2eIsInScene_U(Root).IsSet());
+				ENTITY_TEST_TRUE(TEXT("So is an entity under it"), verse::SceneGraph::operator_U_2eIsInScene_U(AA).IsSet());
+			});
+
+			It("fails after removal", [this]()
+			{
+				ASimulationEntity::GetRootSimulationEntity(TestContext->TestWorld)->AddEntities({ Root });
+				Root->RemoveFromParent();
+
+				ENTITY_TEST_FALSE(TEXT("An entity removed from its parent is not in the scene"), verse::SceneGraph::operator_U_2eIsInScene_U(Root).IsSet());
+				ENTITY_TEST_FALSE(TEXT("Nor is an entity under it"), verse::SceneGraph::operator_U_2eIsInScene_U(AA).IsSet());
+			});
+		});
+
 		Describe("SimulationEntityComponents", [this]()
 		{
 			It("Is possible to add and remove a component to and from the simulation entity", [this]()

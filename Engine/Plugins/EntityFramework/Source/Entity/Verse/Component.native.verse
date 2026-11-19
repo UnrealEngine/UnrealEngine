@@ -120,7 +120,7 @@ component<native><public> := class<abstract><unique><castable><final_super_base>
     @doc("Succeeds if the component is currently in the scene.\n{
          }  * After `OnAddedToScene` is called this call succeeds.\n{
          }  * After `OnRemovingFromScene` is called this call fails.")
-    IsInScene<native><public><final>()<decides><reads>:void
+    IsInScene<native><public><final>()<decides><reads><predicts>:void
 
     @doc("Succeeds if the component is currently simulating.\n{
          }  * After `OnBeginSimulation` is called this call succeeds.\n{
