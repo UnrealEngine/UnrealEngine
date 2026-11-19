@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RenderUtils.h"
+#include "GlobalRenderResources.h"
 #include "RHI.h"
 #include "ShaderParameterMacros.h"
 #include "RenderGraphResources.h"
@@ -700,13 +701,8 @@ const TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> FInstanceCullingConte
 	InstanceCullingGlobalUniforms->InstanceIdsBuffer = GraphBuilder.CreateSRV(DummyBuffer);
 	InstanceCullingGlobalUniforms->PageInfoBuffer = GraphBuilder.CreateSRV(DummyBuffer);
 	InstanceCullingGlobalUniforms->BufferCapacity = 0;
-	{
-		FRDGBufferDesc UBODesc = FRDGBufferDesc::CreateStructuredDesc(16u, (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u));
-		UBODesc.Usage |= EBufferUsageFlags::UniformBuffer | EBufferUsageFlags::ShaderResource;
-		FRDGBufferSRVRef DummyUBOView = GraphBuilder.CreateSRV(GraphBuilder.CreateBuffer(UBODesc, TEXT("DummyUBO")), PF_A32B32G32R32F);
-		InstanceCullingGlobalUniforms->BatchedPrimitiveData = DummyUBOView;
-		InstanceCullingGlobalUniforms->BatchedInstanceData = DummyUBOView;
-	}
+	InstanceCullingGlobalUniforms->BatchedPrimitiveData = GUniformBlockDummyBuffer->GetSRV(GraphBuilder, PF_A32B32G32R32F);
+	InstanceCullingGlobalUniforms->BatchedInstanceData = InstanceCullingGlobalUniforms->BatchedPrimitiveData;
 
 	return GraphBuilder.CreateUniformBuffer(InstanceCullingGlobalUniforms);
 }

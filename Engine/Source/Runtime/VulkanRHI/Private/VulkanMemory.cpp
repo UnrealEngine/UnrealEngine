@@ -2713,6 +2713,12 @@ namespace VulkanRHI
 			checkf(false, TEXT("Unknown buffer alignment for VkBufferUsageFlags combination: 0x%x (%s)"), BufferUsageFlags, VK_FLAGS_TO_STRING(VkBufferUsageFlags, BufferUsageFlags));
 		}
 
+		// Buffers with other usages too can be bound as uniform blocks at their allocation offset.
+		if (bIsUniformBuffer)
+		{
+			Alignment = FMath::Max(Alignment, (uint32)Limits.minUniformBufferOffsetAlignment);
+		}
+
 		return Alignment;
 	}
 

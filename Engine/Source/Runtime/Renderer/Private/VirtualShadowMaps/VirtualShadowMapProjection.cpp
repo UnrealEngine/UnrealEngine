@@ -431,8 +431,7 @@ class FVirtualShadowMapProjectionCS : public FVirtualShadowMapGlobalShader
 	// One-pass projection reads the VSMs of arbitrary local lights, and we may not be able to fit all of them in the uniform buffer.
 	static bool ShouldUseProjectionDataUB(EShaderPlatform Platform, bool bOnePassProjection)
 	{
-		// Disabled because the shader reads the uniform block through ProjectionDataUB.Data, which does not compile on platforms that use constant buffer objects.
-		return false;
+		return FDataDrivenShaderPlatformInfo::GetSupportsUniformBufferObjects(Platform) && !bOnePassProjection;
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -558,7 +557,7 @@ IMPLEMENT_GLOBAL_SHADER(FVirtualShadowMapProjectionCS, "/Engine/Private/VirtualS
 * On non-UBO platforms, we don't use FVSMProjectionDataUB and we use the regular ByteAddressBuffer instead.
  */
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FVSMProjectionDataUB, )
-	SHADER_PARAMETER_RDG_UNIFORM_BLOCK(uint4, Data)
+	SHADER_PARAMETER_RDG_UNIFORM_BLOCK(uint4, Data, PLATFORM_MAX_UNIFORM_BUFFER_RANGE_VEC4)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FVSMProjectionDataUB, "ProjectionDataUB");
 

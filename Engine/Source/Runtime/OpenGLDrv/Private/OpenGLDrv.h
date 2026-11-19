@@ -34,6 +34,8 @@
 
 template<class T> struct TOpenGLResourceTraits;
 
+class FOpenGLShaderResourceView;
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 /** The interface which is implemented by the dynamically bound RHI. */
@@ -345,16 +347,9 @@ public:
 		}
 	}
 			
-	// Per-draw dynamic offsets staged by RHISetUniformBlockOffset
-	struct FPendingUniformBlockOffset
-	{
-		FRHIShaderResourceView* SRV;
-		uint32                  Offset;
-	};
-	TArray<FPendingUniformBlockOffset, TInlineAllocator<4>> PendingUniformBlockOffsets;
+	void BindUniformBlock(EShaderFrequency ShaderFrequency, uint32 BufferIndex, FOpenGLShaderResourceView* SRV);
 
-	uint32 GetPendingUniformBlockOffset(FRHIShaderResourceView* SRV) const;
-	void BindUniformBlock(EShaderFrequency ShaderFrequency, uint32 BufferIndex, FRHIShaderResourceView* SRV, uint32 InDynamicOffset);
+	void ApplyUniformBlockOffsets(EShaderFrequency ShaderFrequency);
 
 	FOpenGLSamplerState* GetPointSamplerState() const { return (FOpenGLSamplerState*)PointSamplerState.GetReference(); }
 
@@ -592,7 +587,7 @@ private:
 
 	UE_API void ReadSurfaceDataRaw(FRHITexture* TextureRHI, FIntRect Rect, TArray<uint8>& OutData, FReadSurfaceDataFlags InFlags);
 
-	UE_API void BindUniformBufferBase(int32 NumUniformBuffers, FRHIUniformBuffer** BoundUniformBuffers, FRHIShaderResourceView** BoundUniformBlockSRVs, uint32* DynamicOffsets, uint32 FirstUniformBuffer, bool ForceUpdate);
+	UE_API void BindUniformBufferBase(int32 NumUniformBuffers, FRHIUniformBuffer** BoundUniformBuffers, FRHIShaderResourceView** BoundUniformBlockSRVs, uint32* DynamicOffsets, uint32 FirstUniformBuffer, uint32 DirtyMask);
 
 	UE_API void ClearCurrentFramebufferWithCurrentScissor(int8 ClearType, int32 NumClearColors, const bool* bClearColorArray, const FLinearColor* ClearColorArray, float Depth, uint32 Stencil);
 
