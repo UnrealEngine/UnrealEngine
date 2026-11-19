@@ -17,6 +17,10 @@
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Scripting/SequencerModuleScriptingLayer.h"
 #include "SequencerCurveEditorObject.h"
+#include "Filters/CurveEditorBakeFilter.h"
+#include "Filters/CurveEditorFilterBase.h"
+#include "Misc/DefaultValueHelper.h"
+#include "Misc/StringOutputDevice.h"
 #include "Evaluation/MovieScenePlayback.h"
 #include "ILevelSequenceModule.h"
 #include "ISequencerModule.h"
@@ -1140,29 +1144,26 @@ USequencerCurveEditorObject* ULevelSequenceEditorSubsystem::GetCurveEditor()
 	return CurveEditorObject;
 }
 
-namespace
+USequencerCurveEditorObject* ULevelSequenceEditorSubsystem::GetActiveCurveEditorOrReport(const TCHAR* Operation, bool bRequireWritable)
 {
-	USequencerCurveEditorObject* GetActiveCurveEditorOrReport(ULevelSequenceEditorSubsystem* Subsystem, const TCHAR* Operation)
+	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	USequencerCurveEditorObject* CurveEditor = GetCurveEditor();
+	if (!CurveEditor || !Sequencer)
 	{
-		USequencerCurveEditorObject* CurveEditor = Subsystem->GetCurveEditor();
-		const TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer();
-		if (!CurveEditor || !Sequencer)
-		{
-			RaiseScriptingError(FString::Printf(TEXT("%s requires an active Sequencer"), Operation));
-			return nullptr;
-		}
-		if (!GetScriptableMovieScene(Sequencer->GetRootMovieSceneSequence(), false, TEXT("root level sequence"))
-			|| !GetScriptableMovieScene(Sequencer->GetFocusedMovieSceneSequence(), false, TEXT("focused level sequence")))
-		{
-			return nullptr;
-		}
-		return CurveEditor;
+		RaiseScriptingError(FString::Printf(TEXT("%s requires an active Sequencer"), Operation));
+		return nullptr;
 	}
+	if (!GetScriptableMovieScene(Sequencer->GetRootMovieSceneSequence(), false, TEXT("root level sequence"))
+		|| !GetScriptableMovieScene(Sequencer->GetFocusedMovieSceneSequence(), bRequireWritable, TEXT("focused level sequence")))
+	{
+		return nullptr;
+	}
+	return CurveEditor;
 }
 
 void ULevelSequenceEditorSubsystem::OpenCurveEditor()
 {
-	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("OpenCurveEditor"));
+	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(TEXT("OpenCurveEditor"));
 	if (!CurveEditor)
 	{
 		return;
@@ -1172,7 +1173,7 @@ void ULevelSequenceEditorSubsystem::OpenCurveEditor()
 
 void ULevelSequenceEditorSubsystem::CloseCurveEditor()
 {
-	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("CloseCurveEditor"));
+	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(TEXT("CloseCurveEditor"));
 	if (!CurveEditor)
 	{
 		return;
@@ -1182,25 +1183,25 @@ void ULevelSequenceEditorSubsystem::CloseCurveEditor()
 
 bool ULevelSequenceEditorSubsystem::IsCurveEditorOpen()
 {
-	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("IsCurveEditorOpen"));
+	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(TEXT("IsCurveEditorOpen"));
 	return CurveEditor && CurveEditor->IsCurveEditorOpen();
 }
 
 TArray<FSequencerChannelProxy> ULevelSequenceEditorSubsystem::GetCurveEditorChannelsWithSelectedKeys()
 {
-	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("GetCurveEditorChannelsWithSelectedKeys"));
+	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(TEXT("GetCurveEditorChannelsWithSelectedKeys"));
 	return CurveEditor ? CurveEditor->GetChannelsWithSelectedKeys() : TArray<FSequencerChannelProxy>();
 }
 
 TArray<int32> ULevelSequenceEditorSubsystem::GetCurveEditorSelectedKeys(const FSequencerChannelProxy& Channel)
 {
-	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("GetCurveEditorSelectedKeys"));
+	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(TEXT("GetCurveEditorSelectedKeys"));
 	return CurveEditor ? CurveEditor->GetSelectedKeys(Channel) : TArray<int32>();
 }
 
 void ULevelSequenceEditorSubsystem::SelectCurveEditorKeys(const FSequencerChannelProxy& Channel, const TArray<int32>& Indices)
 {
-	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("SelectCurveEditorKeys"));
+	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(TEXT("SelectCurveEditorKeys"));
 	if (!CurveEditor)
 	{
 		return;
@@ -1210,7 +1211,7 @@ void ULevelSequenceEditorSubsystem::SelectCurveEditorKeys(const FSequencerChanne
 
 void ULevelSequenceEditorSubsystem::EmptyCurveEditorSelection()
 {
-	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("EmptyCurveEditorSelection"));
+	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(TEXT("EmptyCurveEditorSelection"));
 	if (!CurveEditor)
 	{
 		return;
@@ -1220,7 +1221,7 @@ void ULevelSequenceEditorSubsystem::EmptyCurveEditorSelection()
 
 void ULevelSequenceEditorSubsystem::ShowCurve(const FSequencerChannelProxy& Channel, bool bShowCurve)
 {
-	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("ShowCurve"));
+	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(TEXT("ShowCurve"));
 	if (!CurveEditor)
 	{
 		return;
@@ -1230,13 +1231,13 @@ void ULevelSequenceEditorSubsystem::ShowCurve(const FSequencerChannelProxy& Chan
 
 bool ULevelSequenceEditorSubsystem::IsCurveShown(const FSequencerChannelProxy& Channel)
 {
-	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("IsCurveShown"));
+	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(TEXT("IsCurveShown"));
 	return CurveEditor && CurveEditor->IsCurveShown(Channel);
 }
 
 void ULevelSequenceEditorSubsystem::SetCurveEditorViewMode(const ESequencerCurveEditorViewMode ViewMode)
 {
-	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("SetCurveEditorViewMode"));
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(TEXT("SetCurveEditorViewMode"));
 	if (!CurveEditor)
 	{
 		return;
@@ -1247,13 +1248,13 @@ void ULevelSequenceEditorSubsystem::SetCurveEditorViewMode(const ESequencerCurve
 
 ESequencerCurveEditorViewMode ULevelSequenceEditorSubsystem::GetCurveEditorViewMode()
 {
-	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("GetCurveEditorViewMode"));
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(TEXT("GetCurveEditorViewMode"));
 	return CurveEditor ? CurveEditor->GetViewMode() : ESequencerCurveEditorViewMode::Absolute;
 }
 
 void ULevelSequenceEditorSubsystem::FrameAllCurves()
 {
-	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("FrameAllCurves"));
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(TEXT("FrameAllCurves"));
 	if (!CurveEditor)
 	{
 		return;
@@ -1264,7 +1265,7 @@ void ULevelSequenceEditorSubsystem::FrameAllCurves()
 
 void ULevelSequenceEditorSubsystem::FrameCurveEditorSelection()
 {
-	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("FrameCurveEditorSelection"));
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(TEXT("FrameCurveEditorSelection"));
 	if (!CurveEditor)
 	{
 		return;
@@ -1275,7 +1276,7 @@ void ULevelSequenceEditorSubsystem::FrameCurveEditorSelection()
 
 void ULevelSequenceEditorSubsystem::PinCurve(const FSequencerChannelProxy& Channel, bool bPin)
 {
-	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("PinCurve"));
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(TEXT("PinCurve"));
 	if (!CurveEditor)
 	{
 		return;
@@ -1286,19 +1287,19 @@ void ULevelSequenceEditorSubsystem::PinCurve(const FSequencerChannelProxy& Chann
 
 bool ULevelSequenceEditorSubsystem::IsCurvePinned(const FSequencerChannelProxy& Channel)
 {
-	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("IsCurvePinned"));
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(TEXT("IsCurvePinned"));
 	return CurveEditor && CurveEditor->IsCurvePinned(Channel);
 }
 
 TArray<FSequencerChannelProxy> ULevelSequenceEditorSubsystem::GetCurveEditorPinnedChannels()
 {
-	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("GetCurveEditorPinnedChannels"));
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(TEXT("GetCurveEditorPinnedChannels"));
 	return CurveEditor ? CurveEditor->GetPinnedChannels() : TArray<FSequencerChannelProxy>();
 }
 
 void ULevelSequenceEditorSubsystem::ExpandAllCurveEditorNodes()
 {
-	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("ExpandAllCurveEditorNodes"));
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(TEXT("ExpandAllCurveEditorNodes"));
 	if (!CurveEditor)
 	{
 		return;
@@ -1309,7 +1310,7 @@ void ULevelSequenceEditorSubsystem::ExpandAllCurveEditorNodes()
 
 void ULevelSequenceEditorSubsystem::CollapseAllCurveEditorNodes()
 {
-	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("CollapseAllCurveEditorNodes"));
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(TEXT("CollapseAllCurveEditorNodes"));
 	if (!CurveEditor)
 	{
 		return;
@@ -1320,7 +1321,7 @@ void ULevelSequenceEditorSubsystem::CollapseAllCurveEditorNodes()
 
 void ULevelSequenceEditorSubsystem::SortAllCurveEditorNodes()
 {
-	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("SortAllCurveEditorNodes"));
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(TEXT("SortAllCurveEditorNodes"));
 	if (!CurveEditor)
 	{
 		return;
@@ -1477,6 +1478,232 @@ FString ULevelSequenceEditorSubsystem::GetPreviewLanguage(UMovieSceneSequence* S
 	const UMovieScene* MovieScene = GetScriptableMovieScene(Sequence, false, TEXT("level sequence"));
 	const UMovieSceneLanguagePreviewDecoration* Decoration = MovieScene ? MovieScene->FindDecoration<UMovieSceneLanguagePreviewDecoration>() : nullptr;
 	return Decoration ? Decoration->PreviewLanguage : FString();
+}
+
+namespace
+{
+	/** Whether the Curve Editor's filter panel, which edits the filter's class default object, lets a user change Property. */
+	bool IsCurveEditorFilterPanelEditable(const FProperty& Property)
+	{
+		return Property.HasAnyPropertyFlags(CPF_Edit)
+			&& !Property.HasAnyPropertyFlags(CPF_EditConst | CPF_DisableEditOnTemplate)
+			&& Property.ArrayDim == 1;
+	}
+
+	/**
+	 * Parses a base 10 integer with an optional sign and nothing else. FDefaultValueHelper reads a leading 0 as octal
+	 * and wraps values outside int64.
+	 */
+	bool TryParseCurveEditorFilterInteger(const FString& Text, int64& OutValue)
+	{
+		const FString Trimmed = Text.TrimStartAndEnd();
+		const bool bNegative = Trimmed.StartsWith(TEXT("-"));
+		int32 Index = (bNegative || Trimmed.StartsWith(TEXT("+"))) ? 1 : 0;
+		if (Index >= Trimmed.Len())
+		{
+			return false;
+		}
+
+		uint64 Magnitude = 0;
+		for (; Index < Trimmed.Len(); ++Index)
+		{
+			const TCHAR Character = Trimmed[Index];
+			if (Character < TEXT('0') || Character > TEXT('9'))
+			{
+				return false;
+			}
+			const uint64 Digit = Character - TEXT('0');
+			if (Magnitude > (static_cast<uint64>(MAX_int64) - Digit) / 10)
+			{
+				return false;
+			}
+			Magnitude = Magnitude * 10 + Digit;
+		}
+		OutValue = bNegative ? -static_cast<int64>(Magnitude) : static_cast<int64>(Magnitude);
+		return true;
+	}
+
+	/**
+	 * Sets one filter setting from text, returning an error message, or an empty string when the setting was applied.
+	 * Import text ignores unknown struct members, and for numbers accepts empty text and stops at an exponent, so only
+	 * leaf properties can be set, with nested struct members named by path (e.g. SmartReduceParams.TolerancePercentage),
+	 * and numbers are parsed strictly. Ranges are left to the filters, which guard their own settings.
+	 */
+	FString ApplyCurveEditorFilterSetting(UCurveEditorFilterBase& Filter, const FString& Path, const FString& Value)
+	{
+		const FString FilterName = Filter.GetClass()->GetName();
+		TArray<FString> Names;
+		Path.ParseIntoArray(Names, TEXT("."), /*bCullEmpty*/ false);
+
+		const UStruct* Struct = Filter.GetClass();
+		void* Container = &Filter;
+		const FProperty* Leaf = nullptr;
+		for (int32 Index = 0; Index < Names.Num(); ++Index)
+		{
+			Leaf = Struct->FindPropertyByName(FName(*Names[Index]));
+			if (!Leaf || !IsCurveEditorFilterPanelEditable(*Leaf))
+			{
+				return FString::Printf(TEXT("%s has no editable setting '%s'"), *FilterName, *Path);
+			}
+
+			// Bake's details customization shows either its frame or its seconds settings, and Bake only uses those
+			if (const UCurveEditorBakeFilter* const Bake = Cast<UCurveEditorBakeFilter>(&Filter); Bake && Index == 0)
+			{
+				static const FName FrameSettings[] = {
+					GET_MEMBER_NAME_CHECKED(UCurveEditorBakeFilter, BakeInterval),
+					GET_MEMBER_NAME_CHECKED(UCurveEditorBakeFilter, CustomRange) };
+				static const FName SecondsSettings[] = {
+					GET_MEMBER_NAME_CHECKED(UCurveEditorBakeFilter, BakeIntervalInSeconds),
+					GET_MEMBER_NAME_CHECKED(UCurveEditorBakeFilter, CustomRangeMinInSeconds),
+					GET_MEMBER_NAME_CHECKED(UCurveEditorBakeFilter, CustomRangeMaxInSeconds) };
+				const TConstArrayView<FName> HiddenSettings = Bake->bUseSeconds ? MakeArrayView(FrameSettings) : MakeArrayView(SecondsSettings);
+				if (HiddenSettings.Contains(Leaf->GetFName()))
+				{
+					return FString::Printf(TEXT("%s bakes in %s here, so it ignores '%s'; set %s instead"), *FilterName,
+						Bake->bUseSeconds ? TEXT("seconds") : TEXT("frames"), *Path,
+						Bake->bUseSeconds ? TEXT("BakeIntervalInSeconds and CustomRangeMin/MaxInSeconds") : TEXT("BakeInterval.Value and CustomRange.Min/Max.Value"));
+				}
+			}
+
+			if (Index + 1 < Names.Num())
+			{
+				const FStructProperty* const StructProperty = CastField<FStructProperty>(Leaf);
+				if (!StructProperty)
+				{
+					return FString::Printf(TEXT("%s has no editable setting '%s'"), *FilterName, *Path);
+				}
+				Container = StructProperty->ContainerPtrToValuePtr<void>(Container);
+				Struct = StructProperty->Struct;
+			}
+		}
+
+		if (!Leaf)
+		{
+			return FString::Printf(TEXT("%s has no editable setting '%s'"), *FilterName, *Path);
+		}
+
+		void* const ValuePtr = Leaf->ContainerPtrToValuePtr<void>(Container);
+		const FString InvalidValue = FString::Printf(TEXT("'%s' is not a valid value for %s.%s"), *Value, *FilterName, *Path);
+
+		if (const FNumericProperty* const Numeric = CastField<FNumericProperty>(Leaf); Numeric && !Numeric->IsEnum())
+		{
+			if (Numeric->IsFloatingPoint())
+			{
+				// FDefaultValueHelper accepts a lone "." or an exponent with nothing before it ("e5") as zero
+				bool bMantissaHasDigit = false;
+				for (const TCHAR Character : Value)
+				{
+					if (Character == TEXT('e') || Character == TEXT('E'))
+					{
+						break;
+					}
+					bMantissaHasDigit |= Character >= TEXT('0') && Character <= TEXT('9');
+				}
+
+				// A finite double can still overflow a float property to infinity
+				double Number = 0.0;
+				if (!bMantissaHasDigit || !FDefaultValueHelper::ParseDouble(Value, Number) || !FMath::IsFinite(Number)
+					|| (Numeric->IsA<FFloatProperty>() && FMath::Abs(Number) > TNumericLimits<float>::Max()))
+				{
+					return InvalidValue;
+				}
+				Numeric->SetFloatingPointPropertyValue(ValuePtr, Number);
+			}
+			else
+			{
+				int64 Integer = 0;
+				if (!TryParseCurveEditorFilterInteger(Value, Integer) || !Numeric->CanHoldValue(Integer))
+				{
+					return InvalidValue;
+				}
+				Numeric->SetIntPropertyValue(ValuePtr, Integer);
+			}
+			return FString();
+		}
+
+		if (Leaf->IsA<FStructProperty>())
+		{
+			return FString::Printf(TEXT("%s.%s is a struct; set its members by path, e.g. %s.<Member>"), *FilterName, *Path, *Path);
+		}
+		if (!Leaf->IsA<FBoolProperty>() && !Leaf->IsA<FEnumProperty>() && !Leaf->IsA<FByteProperty>()
+			&& !Leaf->IsA<FStrProperty>() && !Leaf->IsA<FNameProperty>())
+		{
+			return FString::Printf(TEXT("%s.%s has a type that can't be set from a script"), *FilterName, *Path);
+		}
+
+		// Reject leftover text, which import otherwise ignores
+		FStringOutputDevice ImportErrors;
+		const TCHAR* ImportEnd = Leaf->ImportText_Direct(*Value, ValuePtr, &Filter, PPF_None, &ImportErrors);
+		while (ImportEnd && FChar::IsWhitespace(*ImportEnd))
+		{
+			++ImportEnd;
+		}
+		if (!ImportEnd || *ImportEnd != TCHAR('\0'))
+		{
+			return ImportErrors.IsEmpty() ? InvalidValue : FString::Printf(TEXT("%s: %s"), *InvalidValue, *ImportErrors);
+		}
+		return FString();
+	}
+}
+
+void ULevelSequenceEditorSubsystem::ApplyCurveEditorFilter(TSubclassOf<UCurveEditorFilterBase> FilterClass, const TMap<FName, FString>& FilterSettings)
+{
+	// The base class is concrete but filters nothing; the Curve Editor's filter panel excludes it too.
+	if (!FilterClass || FilterClass == UCurveEditorFilterBase::StaticClass()
+		|| FilterClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	{
+		RaiseScriptingError(TEXT("ApplyCurveEditorFilter requires a concrete, non-deprecated subclass of CurveEditorFilterBase"));
+		return;
+	}
+
+	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(TEXT("ApplyCurveEditorFilter"), /*bRequireWritable*/ true);
+	if (!CurveEditor)
+	{
+		return;
+	}
+
+	// USequencerCurveEditorObject::ApplyFilter silently does nothing without a live Curve Editor.
+	const TSharedPtr<FCurveEditor> NativeCurveEditor = CurveEditor->GetCurveEditor();
+	if (!CurveEditor->IsCurveEditorOpen() || !NativeCurveEditor)
+	{
+		RaiseScriptingError(TEXT("ApplyCurveEditorFilter requires the Curve Editor to be open; call OpenCurveEditor first"));
+		return;
+	}
+
+	// The filter panel edits and initializes the class default object, and Bake's initialization only resets its
+	// settings when the Sequencer's rates differ from those it cached. A new instance has no cache, so its own
+	// initialization would discard the panel's settings: initialize the defaults as the panel does, initialize the
+	// instance for any state it needs, then restore the defaults' settings before applying the overrides.
+	UCurveEditorFilterBase* const FilterDefaults = FilterClass->GetDefaultObject<UCurveEditorFilterBase>();
+	FilterDefaults->InitializeFilter(NativeCurveEditor.ToSharedRef());
+
+	UCurveEditorFilterBase* const Filter = NewObject<UCurveEditorFilterBase>(GetTransientPackage(), FilterClass);
+	Filter->InitializeFilter(NativeCurveEditor.ToSharedRef());
+	for (TFieldIterator<FProperty> It(FilterClass); It; ++It)
+	{
+		It->CopyCompleteValue_InContainer(Filter, FilterDefaults);
+	}
+
+	for (const TPair<FName, FString>& Setting : FilterSettings)
+	{
+		const FString Error = ApplyCurveEditorFilterSetting(*Filter, Setting.Key.ToString(), Setting.Value);
+		if (!Error.IsEmpty())
+		{
+			RaiseScriptingError(FString::Printf(TEXT("ApplyCurveEditorFilter: %s"), *Error));
+			return;
+		}
+	}
+
+	// The filter panel disables Apply in these cases; applying would record an empty transaction.
+	if (!Filter->CanApplyFilter(NativeCurveEditor.ToSharedRef()))
+	{
+		RaiseScriptingError(FString::Printf(TEXT("ApplyCurveEditorFilter: %s can't be applied; select keys or show curves it supports, and check its settings"),
+			*FilterClass->GetName()));
+		return;
+	}
+
+	// ApplyFilter would initialize again and could reset the overrides
+	CurveEditor->ApplyInitializedFilter(Filter);
 }
 
 void ULevelSequenceEditorSubsystem::AddDefaultTracksForActor(TSharedRef<ISequencer> InSequencer, AActor& Actor, const FGuid Binding)
