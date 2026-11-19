@@ -234,6 +234,17 @@ struct FTickThreadWriter
 	std::atomic<uint32> TickIndex = 0;
 };
 
+/** A key unique to each producer proxy of any entity type, never 0: the writer cache tells the proxies apart by it */
+STATESTREAM_API uint32 AllocateWriterKey();
+
+/** This thread's writer cached for CacheKey (a proxy's writer key and its open tick), else null: a write finds its writer
+ *  without the proxy's lock. One cache per thread for every proxy, defined in the module: a thread_local in the proxy template
+ *  would be instanced per entity type and per module it inlines into. */
+STATESTREAM_API FTickThreadWriter* FindCachedWriter(uint64 CacheKey);
+
+/** Cache ThreadWriter for CacheKey as this thread's newest, evicting its oldest */
+STATESTREAM_API void CacheThreadWriter(uint64 CacheKey, FTickThreadWriter* ThreadWriter);
+
 /** Where a producer write records itself */
 struct FComponentWriteContext
 {

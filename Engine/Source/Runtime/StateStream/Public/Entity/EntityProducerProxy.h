@@ -225,18 +225,8 @@ namespace UE::StateStream::Private
 		/** This thread's writes in the open tick, null before its first write of the tick */
 		const FTickThreadWriter* FindOwnWriter() const;
 
-		/** A cached (proxy, tick) pair a thread wrote, so its writes find their writer without a lock */
-		struct FCachedThreadWriter
-		{
-			/** The proxy's WriterKey and the tick */
-			uint64 CacheKey = 0;
-
-			/** The thread's writer for them */
-			FTickThreadWriter* ThreadWriter = nullptr;
-		};
-
-		/** The last pairs this thread wrote, newest first */
-		static TArrayView<FCachedThreadWriter> GetCachedWriters();
+		/** This proxy's WriterKey and the open tick, the key of this thread's writer in the cache (see FindCachedWriter) */
+		uint64 MakeCacheKey() const;
 
 		/** The context of a write on this thread */
 		FComponentWriteContext MakeWriteContext();
@@ -276,9 +266,6 @@ namespace UE::StateStream::Private
 		/** The retained ticks, the open one included: the values of the closed ones, and those a retiring tick checks for the
 		 *  entities written again */
 		FRetainedTickRing RetainedTicks;
-
-		/** A key unique to each proxy, for the writer threads' caches (see WriterKey) */
-		static uint32 AllocateWriterKey();
 
 		/** The writer threads' bits, one per thread, kept across ticks. Added under WritersLock, each constructed before the count
 		 *  shows it: read without the lock, in buckets that never move. */
@@ -476,13 +463,6 @@ namespace UE::StateStream::Private
 	FComponentWriteContext TEntityProducerProxy<EntityType>::MakeWriteContext()
 	{
 		return FComponentWriteContext{FindThreadWriter(), StreamEntities.EntityState.GetValidItems(), CurrentTick->TickIndex};
-	}
-
-	template<typename EntityType>
-	uint32 TEntityProducerProxy<EntityType>::AllocateWriterKey()
-	{
-		static std::atomic<uint32> NextWriterKey = 1;
-		return NextWriterKey.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	template<typename EntityType>
@@ -905,22 +885,17 @@ namespace UE::StateStream::Private
 	}
 
 	template<typename EntityType>
-	TArrayView<typename TEntityProducerProxy<EntityType>::FCachedThreadWriter> TEntityProducerProxy<EntityType>::GetCachedWriters()
+	uint64 TEntityProducerProxy<EntityType>::MakeCacheKey() const
 	{
-		static thread_local FCachedThreadWriter CachedWriters[4];
-		return TArrayView<FCachedThreadWriter>(CachedWriters, UE_ARRAY_COUNT(CachedWriters));
+		return (uint64(WriterKey) << 32) | CurrentTick->TickIndex;
 	}
 
 	template<typename EntityType>
 	const FTickThreadWriter* TEntityProducerProxy<EntityType>::FindOwnWriter() const
 	{
-		const uint64 CacheKey = (uint64(WriterKey) << 32) | CurrentTick->TickIndex;
-		for (const FCachedThreadWriter& Cached : GetCachedWriters())
+		if (const FTickThreadWriter* CachedWriter = FindCachedWriter(MakeCacheKey()))
 		{
-			if (Cached.CacheKey == CacheKey)
-			{
-				return Cached.ThreadWriter;
-			}
+			return CachedWriter;
 		}
 
 		// Evicted from the cache by writes to other streams: the writers' threads and ticks change under the lock
@@ -940,14 +915,10 @@ namespace UE::StateStream::Private
 	template<typename EntityType>
 	FTickThreadWriter& TEntityProducerProxy<EntityType>::FindThreadWriter()
 	{
-		const TArrayView<FCachedThreadWriter> CachedWriters = GetCachedWriters();
-		const uint64 CacheKey = (uint64(WriterKey) << 32) | CurrentTick->TickIndex;
-		for (const FCachedThreadWriter& Cached : CachedWriters)
+		const uint64 CacheKey = MakeCacheKey();
+		if (FTickThreadWriter* CachedWriter = FindCachedWriter(CacheKey))
 		{
-			if (Cached.CacheKey == CacheKey)
-			{
-				return *Cached.ThreadWriter;
-			}
+			return *CachedWriter;
 		}
 
 		// This thread's writer, else one no thread wrote with in this tick: the writer threads come and go
@@ -977,11 +948,7 @@ namespace UE::StateStream::Private
 			Writer->ThreadId = ThreadId;
 			Writer->TickIndex.store(CurrentTick->TickIndex, std::memory_order_relaxed);
 		}
-		for (int32 CacheIndex = CachedWriters.Num() - 1; CacheIndex > 0; --CacheIndex)
-		{
-			CachedWriters[CacheIndex] = CachedWriters[CacheIndex - 1];
-		}
-		CachedWriters[0] = FCachedThreadWriter{CacheKey, Writer};
+		CacheThreadWriter(CacheKey, Writer);
 		return *Writer;
 	}
 

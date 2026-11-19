@@ -119,4 +119,50 @@ namespace UE::StateStream::Private
 		}
 		bHoldsTakenWords = false;
 	}
+
+	namespace
+	{
+		/** A (proxy, tick) pair this thread wrote, with its writer for them */
+		struct FCachedThreadWriter
+		{
+			/** See FindCachedWriter: 0 for none, as no proxy has writer key 0 */
+			uint64 CacheKey = 0;
+
+			/** The thread's writer for them */
+			FTickThreadWriter* ThreadWriter = nullptr;
+		};
+
+		/** Shared by every entity type, so more than a single type needs */
+		constexpr int32 NumCachedWriters = 8;
+
+		/** The last pairs this thread wrote, newest first */
+		thread_local FCachedThreadWriter CachedWriters[NumCachedWriters];
+	}
+
+	uint32 AllocateWriterKey()
+	{
+		static std::atomic<uint32> NextWriterKey = 1;
+		return NextWriterKey.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	FTickThreadWriter* FindCachedWriter(const uint64 CacheKey)
+	{
+		for (const FCachedThreadWriter& Cached : CachedWriters)
+		{
+			if (Cached.CacheKey == CacheKey)
+			{
+				return Cached.ThreadWriter;
+			}
+		}
+		return nullptr;
+	}
+
+	void CacheThreadWriter(const uint64 CacheKey, FTickThreadWriter* const ThreadWriter)
+	{
+		for (int32 CacheIndex = NumCachedWriters - 1; CacheIndex > 0; --CacheIndex)
+		{
+			CachedWriters[CacheIndex] = CachedWriters[CacheIndex - 1];
+		}
+		CachedWriters[0] = FCachedThreadWriter{CacheKey, ThreadWriter};
+	}
 }
