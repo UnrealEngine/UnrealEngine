@@ -684,7 +684,8 @@ window.ueCompat = (() => {
   // the file is forward only, so this is a no-op there. One cook carries every tier the stage lists.
   // The pick: forward on phones and tablets (iPhone, iPad and Android user agents: no GPU check there), on GPUs below the GPU
   // check's class and without a timing; deferred on desktop-class GPUs (the desktop steps below); desktop only where the stage
-  // has SM5 (the project opted in), on a desktop-class GPU with subgroups, clip-distances and texture-formats-tier2. A tier
+  // has SM5 (the project opted in), on a desktop-class GPU with subgroups, clip-distances, texture-formats-tier2 and
+  // dual-source-blending. A tier
   // whose device requirements (wasm-tiers.json "requirements", tierShortfall) the adapter falls short of is not picked: the RHI
   // checks the same and would run forward. Medium is the only validated desktop level. Firefox has no
   // subgroups, so it never gets the desktop tier, and it starts forward until the deferred tier is validated there (a desktop
@@ -695,7 +696,12 @@ window.ueCompat = (() => {
   // shader-f16 is not needed. The WGSL shader format compiles every shader without 16-bit
   // types (ShaderFormatWGSL.cpp bEnable16bitTypes = false) and the RHI never requests it; Linux Chrome on an L4 or L40S offers no
   // shader-f16 and ran the SM5 tier with 0 WebGPU errors
-  const desktopFeatures = ['subgroups', 'clip-distances', 'texture-formats-tier2'];
+  // dual-source-blending: the desktop tier's shaders write a second blend source (@blend_src; DataDrivenPlatformInfo.ini
+  // bSupportsDualSourceBlending: thin translucency's transmittance and the diffuse-indirect composite), and each pipeline that
+  // blends with it fails to build on a device without the feature (the RHI only logs "-WebGPUSM5: the adapter has no
+  // dual-source-blending"; its tier check does not look at it). Without it the GPU gets the next tier at once instead of a
+  // desktop start whose failed pipelines skip draws and then reload the page on forward (UE-413644)
+  const desktopFeatures = ['subgroups', 'clip-distances', 'texture-formats-tier2', 'dual-source-blending'];
   // the check's ms per draw (medians, before the check read its fastest sample: on an idle GPU the two are close, e.g. the
   // RTX 3080's 0.359-0.36 in UE-411930): L40S 0.109 (cloud, 3 runs), L4 0.327-0.329 (cloud) and 0.354-0.403 (Windows Chrome). Desktop
   // Medium at 0.42 or less, just above the L4's slowest reading; slower GPUs stay forward. No High bucket: only Medium is validated
