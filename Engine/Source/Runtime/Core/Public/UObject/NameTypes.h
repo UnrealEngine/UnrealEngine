@@ -145,7 +145,7 @@ public:
 	friend uint32 GetTypeHashWithNumber(FNameEntryId Id, uint32 Number)
 	{
 		const uint32 UnstableInt = Id.ToUnstableInt();
-		return HashCombineFast(UnstableInt + Number, UnstableInt);
+		return HashCombineFast(UnstableInt, UnstableInt + Number);
 	}
 #endif
 
