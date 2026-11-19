@@ -423,6 +423,10 @@ void APreviewSection::SetRuntimeVirtualTextures(const TArray<TObjectPtr<URuntime
 void APreviewSection::OnStaticMeshBuild(UStaticMesh* InStaticMesh)
 {
 	ensure(!InStaticMesh->IsCompiling());
+
+	// Free up mesh description data; it will be rebuilt if needed from committed bulk data
+	InStaticMesh->ClearMeshDescriptions();
+
 	// First pass to check if all resources are ready before continuing.
 	for (UStaticMeshComponent* MeshComponent : MeshComponents)
 	{
