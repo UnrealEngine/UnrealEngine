@@ -189,6 +189,12 @@ EPhysicalSurface UPhysicalMaterial::DetermineSurfaceType(UPhysicalMaterial const
 	{
 		PhysicalMaterial = GEngineDefaultPhysMaterial;
 	}
+	// Null until the engine registers its default physical material (SetEngineDefaultPhysMaterial), which a host that
+	// defers or skips loading it hasn't done yet
+	if (PhysicalMaterial == nullptr)
+	{
+		return SurfaceType_Default;
+	}
 	return PhysicalMaterial->SurfaceType;
 }
 
