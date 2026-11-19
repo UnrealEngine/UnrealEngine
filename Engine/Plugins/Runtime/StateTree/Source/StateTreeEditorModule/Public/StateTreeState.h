@@ -196,6 +196,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Debug")
 	bool bTransitionEnabled = true;
 
+	/** Data carried by the transition and delivered to the selected states' tasks in EnterState (FStateTreeTransitionResult::Payloads). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTransitionPayloadBase", ExcludeBaseStruct))
+	TArray<FInstancedStruct> Payloads;
+
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(all, "Use RequiredEvent.Tag instead.")
 	UPROPERTY()

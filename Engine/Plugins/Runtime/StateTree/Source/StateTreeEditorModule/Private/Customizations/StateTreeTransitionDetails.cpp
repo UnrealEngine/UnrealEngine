@@ -61,6 +61,7 @@ void FStateTreeTransitionDetails::CustomizeHeader(TSharedRef<IPropertyHandle> St
 	DelayDurationProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelayDuration));
 	DelayRandomVarianceProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelayRandomVariance));
 	ConditionsProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, Conditions));
+	PayloadsProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, Payloads));
 	IDProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, ID));
 
 	HeaderRow
@@ -250,6 +251,7 @@ void FStateTreeTransitionDetails::CustomizeChildren(TSharedRef<class IPropertyHa
 	check(DelayRandomVarianceProperty);
 	check(StateProperty);
 	check(ConditionsProperty);
+	check(PayloadsProperty);
 	check(IDProperty);
 
 	UStateTreeState* OwningState = GetOwningStateTreeState();
@@ -413,6 +415,10 @@ void FStateTreeTransitionDetails::CustomizeChildren(TSharedRef<class IPropertyHa
 				]
 			]
 		];
+
+	// Payloads, last: the data the edge carries once everything above it has decided the edge is taken
+	StructBuilder.AddProperty(PayloadsProperty.ToSharedRef())
+		.ShouldAutoExpand(true);
 }
 
 FSlateColor FStateTreeTransitionDetails::GetContentRowColor() const

@@ -12,6 +12,7 @@
 #include "UAF/UAFAssetFactory.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UAF/AnimNodeCore/UAFTransitionDesc.h"
+#include "UAFStateTreeTransitionPayloads.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTreeGraphInstanceTask"
 
@@ -178,9 +179,14 @@ EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::EnterState(FStateTreeEx
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 	
 	// if NodeDesc is set, then it has priority.  note: StartAnimation will fail when running in a Traits context, and we will fall back to AssetData
-	if (NodeDesc.IsValid() && ExecContext.StartAnimation(NodeDesc.Get().GetPtr(), TransitionDesc.GetPtr()))
+	// A blend payload on the transition that was taken overrides this task's default blend
+	if (NodeDesc.IsValid())
 	{
-		return EStateTreeRunStatus::Running;
+		const UE::UAF::FUAFTransitionDesc* Blend = UE::UAF::StateTree::PickTransitionBlend(Transition, TransitionDesc);
+		if (ExecContext.StartAnimation(NodeDesc.Get().GetPtr(), Blend))
+		{
+			return EStateTreeRunStatus::Running;
+		}
 	}
 
 	if (ExecContext.PushAssetOntoBlendStack(InstanceData.AssetData, InstanceData.BlendOptions, InstanceData.BlendProfile))

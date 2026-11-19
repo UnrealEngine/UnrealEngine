@@ -37,11 +37,7 @@ struct FUAFStateTreeNodeContext : public FUAFStateTreeContext
 	virtual bool StartAnimation(const FUAFAnimNodeDesc* NodeDesc, const FUAFTransitionDesc* TransitionDesc) const override;
 	
 	virtual FUAFAssetInstance* GetVariablesOwner() const override;
-
-	UE::UAF::FUAFAnimGraphUpdateContext* GetContext() const
-	{
-		return Context;
-	}
+	virtual FUAFAnimGraphUpdateContext* GetUpdateContext() const override { return Context; }
 
 	FUAFStateTreeNode* GetAnimNode() const
 	{
