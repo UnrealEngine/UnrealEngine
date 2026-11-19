@@ -5323,7 +5323,8 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 			OffMeshData.AddLinks(GeneratedLinks, FTransform::Identity, TileConfig.AgentIndex, DefaultSnapHeight);
 #if WITH_NAVMESH_SEGMENT_LINKS
 			// Generated segment links do not go through AppendModifier, they are checked here.
-			UE_SUPPRESS(LogSegmentLink, Warning,
+			// PVS-Studio does not see that BuildTileCacheLinks fills GeneratedSegmentLinks, the macro body is reported on the UE_SUPPRESS line.
+			UE_SUPPRESS(LogSegmentLink, Warning, //-V1078
 			{
 				for (const FGeneratedNavigationSegmentLink& GeneratedSegmentLink : GeneratedSegmentLinks)
 				{
