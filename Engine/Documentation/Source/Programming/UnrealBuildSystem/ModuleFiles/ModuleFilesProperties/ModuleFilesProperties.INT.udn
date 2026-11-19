@@ -164,6 +164,8 @@ $ PrivateDependencyModuleNames (List&lt;String&gt;): List of private dependency 
 
 $ CircularlyReferencedDependentModules (HashSet&lt;String&gt;): Only for legacy reason, should not be used in new code. List of module dependencies that should be treated as circular references.  This modules must have already been added to either the public or private dependent module list.
 
+$ PublicLinkDependencyModuleNames (List&lt;String&gt;): Compatibility escape hatch, should not be used in new code. Subset of PublicDependencyModuleNames whose binaries are also linked into every module that depends on this module, as if the dependent had listed them itself. Only for keeping dependents linking after types have moved out of this module into a new one. Applied transitively. Has no effect when the modules share a binary (monolithic).
+
 $ PublicSystemIncludePaths (List&lt;String&gt;): List of system/library include paths - typically used for External (third party) modules.  These are public stable header file directories that are not checked when resolving header dependencies.
 
 $ PublicIncludePaths (List&lt;String&gt;): (This setting is currently not need as we discover all files from the 'Public' folder) List of all paths to include files that are exposed to other modules
