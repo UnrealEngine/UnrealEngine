@@ -3,6 +3,7 @@
 #include "Commandlets/GatherTextFromMetadataCommandlet.h"
 
 #include "Commandlets/Commandlet.h"
+#include "GatherTextLocRecord.h"
 #include "GatherTextMetaDataHelper.h"
 #include "GatherTextPathMatcher.h"
 #include "HAL/PlatformCrt.h"
@@ -183,7 +184,7 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 		}
 	}
 
-	MetaDataHelper = MakePimpl<FGatherTextMetaDataHelper>(GatherManifestHelper);
+	MetaDataHelper = MakePimpl<FGatherTextMetaDataHelper>(GatherManifestHelper, TextSites);
 
 	// Get whether we should gather editor-only data. Typically only useful for the localization of UE itself.
 	{
@@ -308,6 +309,12 @@ void UGatherTextFromMetaDataCommandlet::GatherTextFromUObjects(TFunctionRef<bool
 		}
 
 		const FName MetaDataPlatformName = GetSplitPlatformNameFromPath(SourceFilePath);
-		MetaDataHelper->GatherTextFromField(Field, MetaDataPlatformName);
+
+		// The Site of a native field's text (only /Script/ packages are gathered here) is the header that declares it, rather than its UObject
+		// path (eg, /Script/Module.MyEnum), which the manifest keeps as its source location
+		UE::GatherText::FTextSite HeaderSite;
+		HeaderSite.Type = UE::GatherText::FTextSite::EType::File;
+		HeaderSite.Path = UE::GatherText::MakeSiteFilePath(SourceFilePath, GetProjectBasePath());
+		MetaDataHelper->GatherTextFromField(Field, MetaDataPlatformName, &HeaderSite);
 	}
 }
