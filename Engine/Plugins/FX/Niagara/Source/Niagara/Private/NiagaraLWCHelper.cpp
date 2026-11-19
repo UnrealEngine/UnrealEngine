@@ -206,4 +206,63 @@ void RebaseDataSet(const FVector3f& TileShift, FNiagaraDataSet& DataSet)
 	}
 }
 
+void RebaseInterpolatedPositionParameters(const FVector3f& TileShift, TArrayView<FNiagaraEmitterInstanceRef> Emitters, TConstArrayView<FName> PositionNames)
+{
+	check(IsInGameThread());
+
+	if (PositionNames.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<FNiagaraVariable, TInlineAllocator<8>> PrevPositionVariables;
+	PrevPositionVariables.Reserve(PositionNames.Num());
+	FNameBuilder PrevName;
+	for (const FName& PositionName : PositionNames)
+	{
+		PrevName.Reset();
+		PrevName.Append(INTERPOLATED_PARAMETER_PREFIX);
+		PositionName.AppendString(PrevName);
+		PrevPositionVariables.Emplace(FNiagaraTypeDefinition::GetPositionDef(), FName(PrevName.ToView()));
+	}
+
+	auto RebaseStore = [&TileShift, &PrevPositionVariables](FNiagaraScriptInstanceParameterStore& Store)
+	{
+		for (const FNiagaraVariable& PrevPositionVariable : PrevPositionVariables)
+		{
+			// Bindings match LWC types by name alone, so a script that declares the user parameter as a Vec3 holds its
+			// previous copy as a Vec3 too; both are three floats.
+			const FNiagaraVariableWithOffset* PrevVariable = Store.FindParameterVariable(PrevPositionVariable, /*IgnoreType*/ true);
+			if (PrevVariable && PrevVariable->GetSizeInBytes() == sizeof(FNiagaraPosition))
+			{
+				FNiagaraPosition Position = Store.GetParameterValueFromOffset<FNiagaraPosition>(PrevVariable->Offset);
+				Position += TileShift;
+				Store.SetParameterData(reinterpret_cast<const uint8*>(&Position), PrevVariable->Offset, sizeof(FNiagaraPosition));
+			}
+		}
+	};
+
+	for (const FNiagaraEmitterInstanceRef& EmitterRef : Emitters)
+	{
+		FNiagaraEmitterInstanceImpl* EmitterInstance = EmitterRef->AsStateful();
+		if (EmitterInstance == nullptr || EmitterInstance->IsDisabled())
+		{
+			continue;
+		}
+
+		// Interpolated spawn folds update into the spawn script, so only the spawn context and the GPU context carry copies
+		FNiagaraScriptExecutionContext& SpawnExecContext = EmitterInstance->GetSpawnExecutionContext();
+		if (SpawnExecContext.HasInterpolationParameters)
+		{
+			RebaseStore(SpawnExecContext.Parameters);
+		}
+
+		FNiagaraComputeExecutionContext* GPUContext = EmitterInstance->GetGPUContext();
+		if (GPUContext && GPUContext->HasInterpolationParameters)
+		{
+			RebaseStore(GPUContext->CombinedParamStore);
+		}
+	}
+}
+
 } //namespace NiagaraLWCHelper

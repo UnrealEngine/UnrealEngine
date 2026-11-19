@@ -286,6 +286,8 @@ public:
 	inline bool GetInterfacesDirty() const { return bInterfacesDirty; }
 	inline bool GetUObjectsDirty() const { return bUObjectsDirty; }
 	inline bool GetPositionDataDirty() const { return bPositionDataDirty; }
+	/** True when the store holds world-space source data for any position parameter, which ResolvePositions converts. */
+	inline bool HasAnyPositionData() const { return !OriginalPositionData.IsEmpty(); }
 
 	inline void MarkParametersDirty() { bParametersDirty = true; }
 	inline void MarkInterfacesDirty() { bInterfacesDirty = true; }

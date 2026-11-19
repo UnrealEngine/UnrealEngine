@@ -3666,6 +3666,12 @@ void UNiagaraComponent::SetUserParametersToDefaultValues()
 			{
 				OverrideParameters.SetUObject(SourceUserParameterStore.GetUObject(SourceIndex), DestIndex);
 			}
+			else if (DestParameter.GetType() == FNiagaraTypeDefinition::GetPositionDef())
+			{
+				const FVector* DefaultPosition = SourceUserParameterStore.GetPositionParameterValue(DestParameter.GetName());
+				const FVector DefaultWorldPosition = DefaultPosition ? *DefaultPosition : FVector(SourceUserParameterStore.GetParameterValueFromOffset<FNiagaraPosition>(SourceIndex));
+				OverrideParameters.SetPositionParameterValue(DefaultWorldPosition, DestParameter.GetName());
+			}
 			else
 			{
 				OverrideParameters.SetParameterData(SourceUserParameterStore.GetParameterData(SourceIndex, DestParameter.GetType()), DestIndex, DestParameter.GetSizeInBytes());

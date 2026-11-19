@@ -12,4 +12,8 @@ namespace NiagaraLWCHelper
 	extern void RebaseEmitters(const FVector3f& TileShift, TArrayView<FNiagaraEmitterInstanceRef> Emitters, FNiagaraGpuComputeDispatchInterface* ComputeInterface);
 	extern void RebaseDataSet(const FVector3f& TileShift, FNiagaraDataSet& DataSet, uint32 iInstance);
 	extern void RebaseDataSet(const FVector3f& TileShift, FNiagaraDataSet& DataSet);
+
+	/** Shifts the previous frame copies (INTERPOLATED_PARAMETER_PREFIX) of the named position parameters in every interpolated
+	 * spawn execution context. */
+	extern void RebaseInterpolatedPositionParameters(const FVector3f& TileShift, TArrayView<FNiagaraEmitterInstanceRef> Emitters, TConstArrayView<FName> PositionNames);
 }

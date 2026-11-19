@@ -901,6 +901,12 @@ void FNiagaraSystemInstance::Reset(EResetMode Mode)
 		}
 	}
 
+	// be sure that the position parameters in the override store are up to date
+	if (OverrideParameters && OverrideParameters->HasAnyPositionData())
+	{
+		OverrideParameters->MarkPositionDataDirty();
+	}
+
 	// Depending on the rest mode we may need to bind or can possibly skip it
 	// We must bind if we were previously complete as unbind will have been called, we can not get here if the system was disabled
 	bool bBindParams = IsComplete();
@@ -1497,6 +1503,26 @@ void FNiagaraSystemInstance::UpdateLWCTile(const FVector3f& InLWCTile, FNiagaraD
 
 	// Set the new tile and invalidate the render state to ensure the proxy is updated with the latest tile
 	LWCTile = InLWCTile;
+
+	// The tile has changed, so let's make sure that the parameters have mark their positions and dirty and get ticked
+	if (OverrideParameters && OverrideParameters->HasAnyPositionData())
+	{
+		OverrideParameters->MarkPositionDataDirty();
+		OverrideParameters->ResolvePositions(GetLWCConverter());
+		OverrideParameters->Tick();
+
+		// Interpolated spawn blends from last tick's copies, which the tick above does not touch. Engine parameters get the
+		// same treatment through both OwnerParameters frames above.
+		TArray<FName, TInlineAllocator<8>> PositionNames;
+		for (const FNiagaraVariableWithOffset& Variable : OverrideParameters->ReadParameterVariables())
+		{
+			if (Variable.GetType() == FNiagaraTypeDefinition::GetPositionDef())
+			{
+				PositionNames.Add(Variable.GetName());
+			}
+		}
+		NiagaraLWCHelper::RebaseInterpolatedPositionParameters(TileShift, Emitters, PositionNames);
+	}
 
 	MarkRenderStateDirty();
 }
