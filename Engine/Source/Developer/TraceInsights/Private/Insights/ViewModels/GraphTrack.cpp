@@ -8,11 +8,11 @@
 #include "Widgets/Layout/SBox.h"
 
 // TraceInsightsCore
+#include "InsightsCore/Common/InsightsCoreStyle.h"
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Common/TimeUtils.h"
 
 // TraceInsights
-#include "Insights/InsightsStyle.h"
 #include "Insights/ViewModels/DrawHelpers.h"
 #include "Insights/ViewModels/GraphSeries.h"
 #include "Insights/ViewModels/GraphTrackBuilder.h"
@@ -35,9 +35,9 @@ INSIGHTS_IMPLEMENT_RTTI(FGraphTrack)
 
 FGraphTrack::FGraphTrack()
 	: FBaseTimingTrack()
-	, WhiteBrush(FInsightsStyle::Get().GetBrush("WhiteBrush"))
-	, PointBrush(FInsightsStyle::GetBrush("Graph.Point"))
-	, BorderBrush(FInsightsStyle::Get().GetBrush("SingleBorder"))
+	, WhiteBrush(FAppStyle::Get().GetBrush("WhiteBrush"))
+	, PointBrush(UE::Insights::FInsightsCoreStyle::GetBrush("Graph.Point"))
+	, BorderBrush(UE::Insights::FInsightsCoreStyle::Get().GetBrush("SingleBorder"))
 	, Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 {
 	SetValidLocations(ETimingTrackLocation::Scrollable | ETimingTrackLocation::TopDocked | ETimingTrackLocation::BottomDocked);
@@ -47,9 +47,9 @@ FGraphTrack::FGraphTrack()
 
 FGraphTrack::FGraphTrack(const FString& InName)
 	: FBaseTimingTrack(InName)
-	, WhiteBrush(FInsightsStyle::Get().GetBrush("WhiteBrush"))
-	, PointBrush(FInsightsStyle::GetBrush("Graph.Point"))
-	, BorderBrush(FInsightsStyle::Get().GetBrush("SingleBorder"))
+	, WhiteBrush(FAppStyle::Get().GetBrush("WhiteBrush"))
+	, PointBrush(UE::Insights::FInsightsCoreStyle::GetBrush("Graph.Point"))
+	, BorderBrush(UE::Insights::FInsightsCoreStyle::Get().GetBrush("SingleBorder"))
 	, Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 {
 	SetValidLocations(ETimingTrackLocation::Scrollable | ETimingTrackLocation::TopDocked | ETimingTrackLocation::BottomDocked);

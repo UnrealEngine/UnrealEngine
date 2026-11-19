@@ -9,9 +9,6 @@
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
 
-// TraceInsights
-#include "Insights/InsightsStyle.h"
-
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FLinearColor FTooltipDrawState::DefaultTitleColor(0.9f, 0.9f, 0.5f, 1.0f);
@@ -21,7 +18,7 @@ FLinearColor FTooltipDrawState::DefaultValueColor(1.0f, 1.0f, 1.0f, 1.0f);
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FTooltipDrawState::FTooltipDrawState()
-	: WhiteBrush(FInsightsStyle::Get().GetBrush("WhiteBrush"))
+	: WhiteBrush(FAppStyle::Get().GetBrush("WhiteBrush"))
 	, Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 	, BackgroundColor(0.05f, 0.05f, 0.05f, 1.0f)
 	, Size(0.0f, 0.0f)

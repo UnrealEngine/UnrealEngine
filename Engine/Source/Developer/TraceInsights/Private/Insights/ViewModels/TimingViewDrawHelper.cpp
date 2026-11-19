@@ -8,11 +8,11 @@
 #include "Styling/AppStyle.h"
 
 // TraceInsightsCore
+#include "InsightsCore/Common/InsightsCoreStyle.h"
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Common/TimeUtils.h"
 
 // TraceInsights
-#include "Insights/InsightsStyle.h"
 #include "Insights/ViewModels/DrawHelpers.h"
 #include "Insights/ViewModels/TimingEvent.h"
 #include "Insights/ViewModels/TimingEventsTrack.h"
@@ -270,10 +270,10 @@ void FTimingEventsTrackDrawStateBuilder::Flush()
 FTimingViewDrawHelper::FTimingViewDrawHelper(const UE::Insights::FDrawContext& InDrawContext, const FTimingTrackViewport& InViewport)
 	: DrawContext(InDrawContext)
 	, Viewport(InViewport)
-	, WhiteBrush(FInsightsStyle::Get().GetBrush("WhiteBrush"))
-	, EventBorderBrush(FInsightsStyle::Get().GetBrush("EventBorder"))
-	, HoveredEventBorderBrush(FInsightsStyle::Get().GetBrush("HoveredEventBorder"))
-	, SelectedEventBorderBrush(FInsightsStyle::Get().GetBrush("SelectedEventBorder"))
+	, WhiteBrush(FAppStyle::Get().GetBrush("WhiteBrush"))
+	, EventBorderBrush(UE::Insights::FInsightsCoreStyle::Get().GetBrush("EventBorder"))
+	, HoveredEventBorderBrush(UE::Insights::FInsightsCoreStyle::Get().GetBrush("HoveredEventBorder"))
+	, SelectedEventBorderBrush(UE::Insights::FInsightsCoreStyle::Get().GetBrush("SelectedEventBorder"))
 	, BackgroundAreaBrush(WhiteBrush)
 	, ValidAreaColor(0.07f, 0.07f, 0.07f, 1.0f)
 	, InvalidAreaColor(0.1f, 0.07f, 0.07f, 1.0f)
