@@ -155,6 +155,8 @@ public:
 	UE_API const FSongSection* GetSectionAtMs(float Ms) const;
 	UE_API const FSongSection* GetSectionAtTick(int32 Tick) const;
 	UE_API int32 GetSectionIndexAtTick(int32 Tick) const;
+	/** Section's index in the section map, or INDEX_NONE if no section contains its start. */
+	UE_API int32 GetSectionIndex(const FSongSection& Section) const;
 	UE_API const FSongSection* GetSectionWithName(const FString& Name) const;
 	UE_API FString GetSectionNameAtMs(float Ms) const;
 	UE_API FString GetSectionNameAtTick(int32 Tick) const;

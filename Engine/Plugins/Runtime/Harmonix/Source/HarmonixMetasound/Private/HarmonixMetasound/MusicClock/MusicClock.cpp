@@ -419,37 +419,6 @@ FMidiSongPos UMusicClock::GetPreviousSongPos(bool& bIsValid) const
 	return PrevPos.Get(FMidiSongPos::NoSongPos);
 }
 
-int32 UMusicClock::GetCurrentSectionIndex() const
-{
-	const ISongMapEvaluator* Maps = GetSongMaps();
-	if (Maps && CurrentPos)
-	{
-		return Maps->GetSectionIndexAtTick(CurrentPos->CurrentSongSection.StartTick);
-	}
-	return INDEX_NONE;
-}
-
-float UMusicClock::GetCurrentSectionStartMs() const
-{
-	const ISongMapEvaluator* Maps = GetSongMaps();
-	if (Maps && CurrentPos)
-	{
-		return Maps->TickToMs(CurrentPos->CurrentSongSection.StartTick);
-	}
-	return 0.f;
-}
-
-float UMusicClock::GetCurrentSectionLengthMs() const
-{
-	const ISongMapEvaluator* Maps = GetSongMaps();
-	if (Maps && CurrentPos)
-	{
-		const FSongSection& Section = CurrentPos->CurrentSongSection;
-		return Maps->TickToMs(Section.EndTick()) - Maps->TickToMs(Section.StartTick);
-	}
-	return 0.f;
-}
-
 float UMusicClock::GetDeltaBar() const
 {
 	// PrevPos holds still while paused, so only a running clock moves.

@@ -122,20 +122,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API bool GetRunPastMusicEnd() const;
 
-	/** Returns the index of the current section for the provided time base. [0, Num-1], or INDEX_NONE (-1) without a position. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API int32 GetCurrentSectionIndex(ECalibratedMusicTimebase Timebase) const;
-
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API const TArray<FSongSection>& GetSongSections() const;
-
-	/** Returns the start time of the current section in milliseconds */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetCurrentSectionStartMs(ECalibratedMusicTimebase Timebase) const;
-
-	/** Returns the length of the current section in milliseconds */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetCurrentSectionLengthMs(ECalibratedMusicTimebase Timebase) const;
 
 	/** Fractional bars advanced this frame. 0 until two positions are known, and while not running. */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")

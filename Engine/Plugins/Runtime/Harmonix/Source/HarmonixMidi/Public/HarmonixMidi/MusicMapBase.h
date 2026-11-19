@@ -79,14 +79,14 @@ public:
 	{
 		if (Points.IsEmpty() || Tick < Points[0].StartTick || (T::DefinedAsRegions && Tick >= Points.Last().EndTick()))
 		{
-			return -1;
+			return INDEX_NONE;
 		}
 
 		int32 Index = Algo::UpperBound(Points, Tick, FMusicMapTimespanBase::LessThan()) - 1;
 		if (T::DefinedAsRegions && Tick >= Points[Index].EndTick())
 		{
 			// fell in a gap...
-			return -1; 
+			return INDEX_NONE;
 		}
 
 		return Index;

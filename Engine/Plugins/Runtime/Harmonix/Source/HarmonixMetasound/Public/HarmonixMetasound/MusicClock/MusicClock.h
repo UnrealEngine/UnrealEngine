@@ -120,23 +120,6 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API FMidiSongPos GetPreviousSongPos(bool& bIsValid) const;
 
-	// ---- Sections ----
-
-	/** Index of the current section in the section map, or INDEX_NONE (-1) without a position. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API int32 GetCurrentSectionIndex() const;
-
-	/** Start time of the current section in milliseconds. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetCurrentSectionStartMs() const;
-
-	/** Length of the current section in milliseconds. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetCurrentSectionLengthMs() const;
-
-	// ---- Beat/Bar Distance ----
-	// All distance values are fractional: 0.0 = on the beat/bar, 0.5 = halfway to the next.
-
 	// ---- Deltas ----
 
 	/** Fractional bars advanced this frame. 0 until two positions are known, and while not running. */

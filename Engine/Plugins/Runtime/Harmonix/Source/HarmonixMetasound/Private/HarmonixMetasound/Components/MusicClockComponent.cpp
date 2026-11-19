@@ -818,35 +818,6 @@ EMusicClockState UMusicClockComponent::GetState() const
 	return ClockDriver->GetState();
 }
 
-int32 UMusicClockComponent::GetCurrentSectionIndex(ECalibratedMusicTimebase Timebase) const
-{
-	if (const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(Timebase))
-	{
-		return GetSongMaps().GetSectionIndexAtTick(SongPos->CurrentSongSection.StartTick);
-	}
-	return INDEX_NONE;
-}
-
-float UMusicClockComponent::GetCurrentSectionStartMs(ECalibratedMusicTimebase Timebase) const
-{
-	if (const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(Timebase))
-	{
-		return GetSongMaps().TickToMs(SongPos->CurrentSongSection.StartTick);
-	}
-	return 0.0f;
-}
-
-float UMusicClockComponent::GetCurrentSectionLengthMs(ECalibratedMusicTimebase Timebase) const
-{
-	if (const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(Timebase))
-	{
-		const FSongSection& Section = SongPos->CurrentSongSection;
-		const ISongMapEvaluator& Maps = GetSongMaps();
-		return Maps.TickToMs(Section.EndTick()) - Maps.TickToMs(Section.StartTick);
-	}
-	return 0.0f;
-}
-
 float UMusicClockComponent::GetDeltaBar(ECalibratedMusicTimebase Timebase) const
 {
 	if (bUsingMusicSourceBackend)

@@ -137,97 +137,6 @@ public:
 	}
 
 	/**
-	* Seconds from the beginning of the entire music authoring.
-	* Includes all count-in and pickup bars (ie. won't be negative when
-	* the music starts, and bar 1 beat 1 may not be at 0.0 seconds!
-	*/
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	float GetSecondsIncludingCountIn() const
-	{
-		return GetSongPosOrNone().SecondsIncludingCountIn;
-	}
-
-	/**
-	* Bars from the beginning of the music. Includes all
-	* count-in and pickup bars (ie. won't be negative when the music starts,
-	* and bar 1 beat 1 of the music may not be equal to elapsed bar 0.0!
-	*/
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	float GetBarsIncludingCountIn() const
-	{
-		return GetSongPosOrNone().BarsIncludingCountIn;
-	}
-
-	/**
-	 * Beats from the beginning of the music. Includes all
-	 * count-in and pickup bars/beats (ie. won't be negative when the music starts,
-	 * and elapsed beat 0.0 may not equal a timestamp of bar 1 beat 1!
-	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	float GetBeatsIncludingCountIn() const
-	{
-		return GetSongPosOrNone().BeatsIncludingCountIn;
-	}
-
-	/**
-	 * Seconds from Bar 1 Beat 1 of the music. If the music has a count-in
-	 * or pickup bars this number may be negative when the music starts!
-	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	float GetSecondsFromBarOne() const
-	{
-		return GetSongPosOrNone().SecondsFromBarOne;
-	}
-
-	/**
-	 * Current bar & beat in the traditional format, where...
-	 *     - bar 1 beat 1 is the beginning of the song.
-	 *     - bars BEFORE bar 1 are count-in or "pickup" bars.
-	 *     - beat is always 1 or greater.
-	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	FMusicTimestamp GetTimestamp() const
-	{
-		return GetSongPosOrNone().Timestamp;
-	}
-
-	/**
-	 * Progress of the current bar [0, 1).
-	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	float GetBarProgress() const
-	{
-		return FMath::Fractional(GetSongPosOrNone().BarsIncludingCountIn);
-	}
-
-	/**
-	 * Progress of the current beat [0, 1).
-	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	float GetBeatProgress() const
-	{
-		return FMath::Fractional(GetSongPosOrNone().BeatsIncludingCountIn);
-	}
-
-	/**
-	 * Current time signature; 0/0 when no position is known.
-	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	FTimeSignature GetTimeSignature() const
-	{
-		return GetSongPosOrNone().TimeSignature;
-	}
-
-	/**
-	 * Current authored tempo, in quarter notes per minute.
-	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	float GetTempo() const
-	{
-		return GetSongPosOrNone().AuthoredTempo;
-	}
-
-	/**
 	 * Set the MaterialParameterCollection whose parameters will be updated.
 	 * If any of the named parameters are missing they will be ignored.
 	 */
@@ -307,13 +216,6 @@ private:
 
 	UE_API void UpdateCachedSongPos() const;
 	UE_API void UpdateCachedSongPosIfNeeded() const;
-
-	// The current position, or the empty one the Blueprint getters read with none.
-	const FMidiSongPos& GetSongPosOrNone() const
-	{
-		UpdateCachedSongPosIfNeeded();
-		return CurrentSongPos.Get(FMidiSongPos::NoSongPos);
-	}
 
 	mutable TOptional<FMidiSongPos> CurrentSongPos;
 	mutable TOptional<FMidiSongPos> PreviousSongPos;

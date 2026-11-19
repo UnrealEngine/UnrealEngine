@@ -477,5 +477,46 @@ namespace HarmonixMidiTests::SongMaps
 		}
 		return true;
 	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FTestSongMapsNearestSubdivisionBeforeZero,
+		"Harmonix.Midi.SongMaps.NearestSubdivisionBeforeZero",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FTestSongMapsNearestSubdivisionBeforeZero::RunTest(const FString&)
+	{
+		// A tick before zero falls between the grid line below it and zero, with or without a bar map.
+		constexpr int32 TicksPerQuarterNote = 480;
+		FSongMaps FourFour;
+		FourFour.Init(TicksPerQuarterNote);
+		FourFour.AddTimeSignatureAtBarIncludingCountIn(0, 4, 4);
+		FSongMaps NoBarMap;
+		NoBarMap.Init(TicksPerQuarterNote);
+
+		struct FCase
+		{
+			EMidiClockSubdivisionQuantization Division;
+			int32 TicksInSubdivision;
+		};
+		const FCase Cases[] =
+		{
+			{ EMidiClockSubdivisionQuantization::Bar, TicksPerQuarterNote * 4 },
+			{ EMidiClockSubdivisionQuantization::Beat, TicksPerQuarterNote },
+			{ EMidiClockSubdivisionQuantization::EighthNote, TicksPerQuarterNote / 2 },
+		};
+
+		for (const FSongMaps* SongMaps : { &FourFour, &NoBarMap })
+		{
+			for (const FCase& Case : Cases)
+			{
+				int32 LowerTick = 0;
+				int32 UpperTick = 0;
+				SongMaps->GetTicksForNearestSubdivision(-100, Case.Division, LowerTick, UpperTick);
+				const FString What = FString::Printf(TEXT("%s, %d-tick subdivision"), SongMaps == &NoBarMap ? TEXT("no bar map") : TEXT("4/4"), Case.TicksInSubdivision);
+				UTEST_EQUAL(*(What + TEXT(": LowerTick")), LowerTick, -Case.TicksInSubdivision);
+				UTEST_EQUAL(*(What + TEXT(": UpperTick")), UpperTick, 0);
+			}
+		}
+		return true;
+	}
 }
 #endif
