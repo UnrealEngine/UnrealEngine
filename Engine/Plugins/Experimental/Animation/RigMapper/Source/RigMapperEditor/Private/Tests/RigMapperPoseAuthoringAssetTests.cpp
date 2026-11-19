@@ -159,7 +159,8 @@ bool FRigMapperPoseAuthoringAssetDeformationTest::RunTest(const FString& Paramet
 	FString ContentDirectory;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("RigMapperTestContent="), ContentDirectory))
 	{
-		AddWarning(TEXT("SKIPPED asset-backed deformation test: provide -RigMapperTestContent=<Beehive/Content> with deformation plugins enabled."));
+		// The test content is opt-in, so running without it is a normal configuration rather than a problem.
+		AddInfo(TEXT("SKIPPED asset-backed deformation test: provide -RigMapperTestContent=<Beehive/Content> with deformation plugins enabled."));
 		return true;
 	}
 	ContentDirectory = FPaths::ConvertRelativePathToFull(ContentDirectory);

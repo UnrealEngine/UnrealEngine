@@ -112,6 +112,9 @@ bool FRigMapperAuthoringSubsystemSessionTest::RunTest(const FString& Parameters)
 	{
 		const bool bDirtyBeforeDraft = Subsystem->GetSession(Definition).bDirty;
 		const int64 RevisionBeforeDraft = Subsystem->GetSession(Definition).Revision;
+		// The draft meshes do not exist on purpose; reading their defaults logs each missing mesh.
+		AddExpectedMessagePlain(TEXT("Failed to find object 'Object /Game/Missing/"), ELogVerbosity::Warning,
+			EAutomationExpectedMessageFlags::Contains, 0);
 		FRigMapperScriptRigSettings Draft;
 		Draft.Mesh = FSoftObjectPath(TEXT("/Game/Missing/SK_Nope.SK_Nope"));
 		Draft.Provider = ERigMapperScriptProvider::RawCurves;
@@ -242,6 +245,9 @@ bool FRigMapperAuthoringSubsystemClearDraftCoreTest::RunTest(const FString& Para
 	};
 	const FRigMapperScriptSessionInfo Opened = Subsystem->OpenSession(Definition);
 	TestTrue(TEXT("The content-independent session opens"), Opened.bSucceeded);
+	// The draft mesh does not exist on purpose; reading its defaults logs the missing mesh.
+	AddExpectedMessagePlain(TEXT("Failed to find object 'Object /Game/Drafts/CoreMesh"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 0);
 	FRigMapperScriptRigSettings Draft;
 	Draft.Mesh = FSoftObjectPath(TEXT("/Game/Drafts/CoreMesh.CoreMesh"));
 	Draft.ControlRig = FSoftObjectPath(TEXT("/Game/Drafts/CoreRig.CoreRig"));
@@ -402,6 +408,9 @@ bool FRigMapperAuthoringSubsystemClearDraftTest::RunTest(const FString& Paramete
 		return false;
 	}
 
+	// The draft meshes do not exist on purpose; reading their defaults logs each missing mesh.
+	AddExpectedMessagePlain(TEXT("Failed to find object 'Object /Game/Drafts/"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 0);
 	FRigMapperScriptRigSettings SourceDraft;
 	SourceDraft.Mesh = FSoftObjectPath(TEXT("/Game/Drafts/Source.Source"));
 	SourceDraft.Provider = ERigMapperScriptProvider::ControlCurves;

@@ -326,6 +326,8 @@ bool FRigMapperAuthoringSetupPostProcessAutoFillTest::RunTest(const FString& Par
 	{
 		return false;
 	}
+	// The fixture mesh has no LODs, so loading it back logs an out-of-range Min LOD.
+	AddExpectedMessagePlain(TEXT("Min LOD value of 0 is out of range"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	FRigMapperAuthoringRigSettings FromDisk;
 	FromDisk.Mesh = WithoutPath;
 	FromDisk.PostProcessAnimBlueprint = MeshPostProcess;

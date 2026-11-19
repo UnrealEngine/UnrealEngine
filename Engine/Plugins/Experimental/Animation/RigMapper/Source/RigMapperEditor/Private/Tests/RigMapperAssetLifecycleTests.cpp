@@ -478,6 +478,10 @@ bool FRigMapperAssetLifecycleContentRootsTest::RunTest(const FString& Parameters
 	const FString MountFolder = FPaths::ProjectSavedDir() / TEXT("Automation") / (TEXT("RigMapperTestMount") + Unique);
 	FPackageName::RegisterMountPoint(MountRoot + TEXT("/"), MountFolder + TEXT("/"));
 	const FString AssetPath = MountRoot + TEXT("/RM_Mounted");
+	// Engine dismount handling asks whether the deleted package exists after its root is gone. Not every
+	// configuration does this, so the warning is allowed rather than required.
+	AddExpectedMessagePlain(TEXT("is not a child of an existing mount point"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, -1);
 	ON_SCOPE_EXIT
 	{
 		ReleaseTestPackage(AssetPath);
@@ -1264,7 +1268,7 @@ bool FRigMapperAssetLifecycleScriptDiagnosticsTest::RunTest(const FString& Param
 	const FString LayerJson = TEXT(R"({
 		"inputs": ["Out"],
 		"features": {
-			"Scale": { "type": "weighted_sum", "input_features": ["Out"], "params": { "weights": [2.0] } },
+			"Scale": { "type": "weighted_sum", "input_features": ["Out"], "params": { "weights": [2.0], "max": 2.0 } },
 			"Half": { "type": "weighted_sum", "input_features": ["Out"], "params": { "weights": [0.5] } }
 		},
 		"outputs": { "Final": "Scale", "Halved": "Half" }
@@ -1518,6 +1522,8 @@ bool FRigMapperAssetLifecycleControlRigSectionUndoTest::RunTest(const FString& P
 	Definition->Inputs.Add(InputCurveName);
 	Definition->Features.WeightedSums.Add(Blend);
 	Definition->Outputs.Add(CurveName, TEXT("Blend"));
+	// The conversion compiles every definition it is given, and warns about any that were not validated.
+	TestTrue(TEXT("The conversion definition validates"), Definition->Validate());
 
 	const TArray<FString> CsvLines = { TEXT("curve_name, frame_number, value"),
 		InputCurveName + TEXT(", 0, 1.0"), InputCurveName + TEXT(", 1, 0.5") };
@@ -1599,6 +1605,7 @@ bool FRigMapperAssetLifecycleControlRigSectionUndoTest::RunTest(const FString& P
 	DefinitionCache.Track(SectionDefinition);
 	SectionDefinition->Inputs.Add(CurveName);
 	SectionDefinition->Outputs.Add(CurveName, CurveName);
+	TestTrue(TEXT("The section definition validates"), SectionDefinition->Validate());
 
 	PrivateUndo.ClearHistory();
 	TestEqual(TEXT("Destination starts without keys"), CountKeys(TargetSection), 0);
@@ -1702,6 +1709,7 @@ bool FRigMapperAssetLifecycleControlRigSectionUndoTest::RunTest(const FString& P
 	UnmatchedDefinition->Inputs.Add(InputCurveName);
 	UnmatchedDefinition->Features.WeightedSums.Add(UnmatchedBlend);
 	UnmatchedDefinition->Outputs.Add(TEXT("NoSuchControl.tx"), TEXT("Blend"));
+	TestTrue(TEXT("The unmatched definition validates"), UnmatchedDefinition->Validate());
 	AddExpectedErrorPlain(TEXT("Rig Mapper conversion failed: no output curves match a float channel in the initialized target section"),
 		EAutomationExpectedErrorFlags::Contains, 2);
 	for (int32 KeyIndex = 0; KeyIndex < SeedTimes.Num(); ++KeyIndex)
@@ -1735,6 +1743,7 @@ bool FRigMapperAssetLifecycleControlRigSectionUndoTest::RunTest(const FString& P
 	WeightDefinition->Inputs.Add(InputCurveName);
 	WeightDefinition->Features.WeightedSums.Add(WeightBlend);
 	WeightDefinition->Outputs.Add(TEXT("Weight.tx"), TEXT("Blend"));
+	TestTrue(TEXT("The weight definition validates"), WeightDefinition->Validate());
 	TargetSection->Weight.AddCubicKey(FFrameNumber(0), 0.75f);
 	TestFalse(TEXT("The reserved Weight channel alone is not a matching control in a nonempty rig"),
 		URigMapperEditorSubsystem::ConvertCsvToControlRigSection(InputFile, TargetSection, { WeightDefinition }));
@@ -1995,6 +2004,7 @@ bool FRigMapperAssetLifecycleControlRigSectionUndoTest::RunTest(const FString& P
 	DefinitionCache.Track(RenamedDefinition);
 	RenamedDefinition->Inputs.Add(InputCurveName);
 	RenamedDefinition->Outputs.Add(NewControlName.ToString() + TEXT(".tx"), InputCurveName);
+	TestTrue(TEXT("The renamed definition validates"), RenamedDefinition->Validate());
 	PrivateUndo.ClearHistory();
 	TestEqual(TEXT("The constraint starts with its stale control name"), ChildHandle->ControlName, OldControlName);
 	bool bReconstructedDuringConstruction = false;
@@ -2169,6 +2179,9 @@ bool FRigMapperAssetLifecycleControlRigSectionUndoTest::RunTest(const FString& P
 	});
 	GRedirectCollector.RemoveAssetPathRedirection(OriginalOverridePath);
 	const bool bWasPackageDirtyBeforeLiteralConversion = RenamedSection->GetPackage()->IsDirty();
+	// The override path names no asset on purpose. Undo and redo make the section reload its override assets.
+	AddExpectedMessagePlain(FString::Printf(TEXT("Failed to find object 'Object %s'"), *OriginalOverridePath.ToString()), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 0);
 	TestTrue(TEXT("Conversion without pending redirects succeeds"),
 		URigMapperEditorSubsystem::ConvertCsvToControlRigSection(InputFile, RenamedSection, { RenamedDefinition }));
 	const bool bWasPackageDirtyAfterLiteralConversion = RenamedSection->GetPackage()->IsDirty();
