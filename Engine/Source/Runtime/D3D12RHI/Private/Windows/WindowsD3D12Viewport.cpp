@@ -201,40 +201,8 @@ FWindowsD3D12Viewport::FWindowsD3D12Viewport(class FD3D12Adapter* InParent, cons
 	BackBuffers.SetNum(NumBackBuffers);
 	check(IsInGameThread());
 	GetParentAdapter()->GetViewports().Add(this);
-}
 
-FWindowsD3D12Viewport::~FWindowsD3D12Viewport()
-{
-	check(IsInRHIThread() || IsInRenderingThread());
-
-#if UE_TASK_TIMING_ENABLE
-	StopFlipTracking();
-#endif
-
-	// If the swap chain was in fullscreen mode, switch back to windowed before releasing the swap chain.
-	// DXGI throws an error otherwise.
-	if (SwapChain1)
-	{
-		SwapChain1->SetFullscreenState(0, nullptr);
-	}
-
-	GetParentAdapter()->GetViewports().Remove(this);
-
-	FinalDestroyInternal();
-}
-
-FD3D12Viewport* FD3D12Viewport::Create(class FD3D12Adapter* InParent, const FRHIViewportCreateDesc& CreateDesc, uint32 InNumBackBuffers)
-{
-	return new FWindowsD3D12Viewport(InParent, CreateDesc, InNumBackBuffers);
-}
-
-//Init for a Viewport that will do the presenting
-void FWindowsD3D12Viewport::Init()
-{
 	FD3D12Adapter* Adapter = GetParentAdapter();
-
-	// Not yet configured, so the viewport's desc is still the create desc.
-	const FRHIViewportDesc CreateDesc = GetDesc();
 
 	// Make sure we flush any pending GPU work that uses existing swapchains before we start using a potentially recycled HWND.
 	FlushRenderingCommands();
@@ -448,8 +416,23 @@ void FWindowsD3D12Viewport::Init()
 	::PostMessageW(WindowHandle, WM_PAINT, 0, 0);
 }
 
-void FWindowsD3D12Viewport::FinalDestroyInternal()
+FWindowsD3D12Viewport::~FWindowsD3D12Viewport()
 {
+	check(IsInRHIThread() || IsInRenderingThread());
+
+#if UE_TASK_TIMING_ENABLE
+	StopFlipTracking();
+#endif
+
+	// If the swap chain was in fullscreen mode, switch back to windowed before releasing the swap chain.
+	// DXGI throws an error otherwise.
+	if (SwapChain1)
+	{
+		SwapChain1->SetFullscreenState(0, nullptr);
+	}
+
+	GetParentAdapter()->GetViewports().Remove(this);
+
 #if UE_INPUT_LATENCY_TRACKING
 	if (SwapChain1.IsValid())
 	{
@@ -457,19 +440,11 @@ void FWindowsD3D12Viewport::FinalDestroyInternal()
 	}
 #endif
 
-#if UE_TASK_TIMING_ENABLE
-	StopFlipTracking();
-#endif
-
 	if (FrameLatencyWaitableObject)
 	{
 		CloseHandle(FrameLatencyWaitableObject);
 		FrameLatencyWaitableObject = nullptr;
 	}
-}
-
-void FWindowsD3D12Viewport::ClearPresentQueue()
-{
 }
 
 void FWindowsD3D12Viewport::ConditionalResetSwapChain(bool bIgnoreFocus)
@@ -717,8 +692,6 @@ void FWindowsD3D12Viewport::Configure(const FRHIViewportDesc& TargetDesc)
 			ReleaseBackBufferTexture(BackBuffers[Index].Texture);
 		}
 	}
-
-	ClearPresentQueue();
 
 	// Flush the outstanding GPU work and wait for it to complete.
 	FlushRenderingCommands();
@@ -1400,5 +1373,11 @@ void FWindowsD3D12Viewport::UpdateFlipTrackingDisplay(bool bForce)
 	FlipState->RefreshPeriod = ToCycles(1.0 / FMath::Max(FPlatformMisc::GetMaxRefreshRate(), 1));
 }
 #endif
+
+FViewportRHIRef FD3D12DynamicRHI::RHICreateViewport(const FRHIViewportCreateDesc& CreateDesc)
+{
+	check(IsInGameThread());
+	return new FWindowsD3D12Viewport(&GetAdapter(), CreateDesc, D3D12RHI::GD3D12NumViewportBuffers);
+}
 
 #include "Windows/HideWindowsPlatformTypes.h"

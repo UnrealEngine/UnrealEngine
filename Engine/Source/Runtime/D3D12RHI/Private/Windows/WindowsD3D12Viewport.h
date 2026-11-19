@@ -13,8 +13,6 @@ class FWindowsD3D12Viewport final : public FD3D12Viewport
 public:
 	FWindowsD3D12Viewport(class FD3D12Adapter* InParent, const FRHIViewportCreateDesc& CreateDesc, uint32 InNumBackBuffers);
 
-	virtual void Init() override;
-
 	virtual ~FWindowsD3D12Viewport();
 
 	virtual void Reconfigure(const FRHIViewportDesc& TargetDesc) override;
@@ -81,8 +79,6 @@ private:
 	HRESULT PresentInternal(int32 SyncInterval);
 
 	void ResizeInternal(FIntPoint Size, EPixelFormat PixelFormat);
-	void FinalDestroyInternal();
-	void ClearPresentQueue();
 
 #if UE_TASK_TIMING_ENABLE
 	void StartFlipTracking();

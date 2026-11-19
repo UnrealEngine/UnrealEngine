@@ -266,17 +266,6 @@ void FD3D12Viewport::IssueFrameEvent()
 /*==============================================================================
  *	The following RHI functions must be called from the main thread.
  *=============================================================================*/
-FViewportRHIRef FD3D12DynamicRHI::RHICreateViewport(const FRHIViewportCreateDesc& CreateDesc)
-{
-	check(IsInGameThread());
-
-	const uint32 InNumBackBuffers = GD3D12NumViewportBuffers;
-
-	FD3D12Viewport* RenderingViewport = FD3D12Viewport::Create(&GetAdapter(), CreateDesc, InNumBackBuffers);
-	RenderingViewport->Init();
-	return RenderingViewport;
-}
-
 void FD3D12DynamicRHI::RHIReconfigureViewport(FRHIViewport* ViewportRHI, const FRHIViewportDesc& NewDesc)
 {
 	check(IsInGameThread());

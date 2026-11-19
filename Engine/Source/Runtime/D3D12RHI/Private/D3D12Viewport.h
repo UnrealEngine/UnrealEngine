@@ -31,6 +31,8 @@ namespace D3D12RHI
 		extern int32 LogViewportEvents;
 	}
 #endif
+
+	extern int32 GD3D12NumViewportBuffers;
 }
 
 /** Creates a FD3D12Texture to represent a viewport's back buffer resource. */
@@ -84,11 +86,6 @@ public:
 
 	FD3D12Viewport(class FD3D12Adapter* InParent, const FRHIViewportCreateDesc& CreateDesc);
 
-	/** Creates the platform's viewport. Defined by each platform. */
-	static FD3D12Viewport* Create(class FD3D12Adapter* InParent, const FRHIViewportCreateDesc& CreateDesc, uint32 InNumBackBuffers);
-
-	virtual void Init() = 0;
-
 	/** Applies TargetDesc to the viewport, then stores the desc that was actually applied (see GetDesc()). Game thread. */
 	virtual void Reconfigure(const FRHIViewportDesc& TargetDesc) = 0;
 
@@ -97,7 +94,7 @@ public:
 	 * Called once/frame by the game thread on all viewports.
 	 * @param bIgnoreFocus - Whether the reset should happen regardless of whether the window is focused.
 	 */
-	virtual void ConditionalResetSwapChain(bool bIgnoreFocus) = 0;
+	virtual void ConditionalResetSwapChain(bool bIgnoreFocus) {}
 
 	/** Presents the swap chain.
 	 * Returns true if Present was done by Engine.
