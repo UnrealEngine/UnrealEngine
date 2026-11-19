@@ -413,8 +413,11 @@ function redactLine(t) {
     // a query (a '?' run with an '=' in it): each '?' run is read once, so a long run without '=' takes linear time
     .replace(/\?[^\s"'<>]*/g, (m) => (m.indexOf('=') > 0 ? '?[query removed]' : m))
     // (a key quoted as JSON writes it, "access_token":"...", and a value in double or single quotes, escaped quotes in it
-    // included, are masked whole)
-    .replace(/(-?\b(?:auth\w*|(?:\w+_)?(?:token|secret|key)|password|passwd|code|ticket|sig|signature|session\w*|epicapp\w*|exchangecode)["']?\s*[=:]\s*)("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\S+)/gi, '$1[removed]');
+    // included, are masked whole. Any name that ends in token, secret or key, in any case (apiKey, accessToken, client_secret),
+    // counts; an HTTP authorization scheme after the key (Authorization: Bearer ...) stays and what follows it is masked)
+    // An unquoted value ends at a ',' that starts another key (apiKey=null,"password":"...": each is masked on its own), so a
+    // match never reaches into the next field's value
+    .replace(/(-?\b(?:auth\w*["']?\s*[=:]\s*(?:(?:Bearer|Basic|Digest|Negotiate|NTLM|Token|Hawk)\s+(?=\S))?|(?:\w*(?:token|secret|key)|password|passwd|pass|pwd|code|ticket|sig|signature|session\w*|epicapp\w*|exchangecode)["']?\s*[=:]\s*))("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|(?:[^\s,]|,(?!\s*["']?\w+["']?\s*[=:]))+)/gi, '$1[removed]');
   // the kept fields' contents, found after the masks above (a mask that reached into a field has consumed it). A field ends at
   // a ']' before the next line break, so no field ends after a line segment's last ']': each '\n'-separated segment is searched
   // only up to it, and an unclosed '[File:' after it is not scanned to the segment's end once per prefix
@@ -657,10 +660,17 @@ function reportContext(xml) {
     out.push('<' + section + '>');
     const body = (new RegExp('<' + section + '>([^]*?)</' + section + '>').exec(xml) || ['', ''])[1];
     // The engine writes property names as given (AddCrashPropertyInternal escapes values only), so a game's SetEngineData or
-    // SetGameData key with '<' or '>' could write an element of its own here. Such a key is written twice around its escaped
-    // value, which always leaves text that is not a plain element: a section with any is sent empty. (A name may repeat: the
-    // engine writes CrashReporterMessage twice, and Wasm.Module comes from the engine and from the page)
+    // SetGameData key with '<' or '>' could write an element of its own here. A key that holds this section's own tag ends or
+    // opens the section early, so the section's text read here can be plain elements only: a section whose tag comes more than
+    // once in the context is sent empty. Otherwise such a key is written twice around its escaped value, which leaves text that
+    // is not a plain element: a section with any is sent empty too. (A name may repeat: the engine writes CrashReporterMessage
+    // twice, and Wasm.Module comes from the engine and from the page)
     // (a name may hold '-', as an XML name may: <Build-Flavor> from a game's own data is a plain element)
+    if (xml.split('<' + section + '>').length > 2 || xml.split('</' + section + '>').length > 2) {
+      console.log('PAGE CRASH_REPORT ' + section + ' left out: its tag comes more than once');
+      out.push('</' + section + '>');
+      continue;
+    }
     const elements = [...body.matchAll(/<([\w.-]+)>([^<]*)<\/\1>/g)];
     if (body.replace(/<([\w.-]+)>([^<]*)<\/\1>/g, '').trim()) {
       console.log('PAGE CRASH_REPORT ' + section + ' left out: it holds more than plain elements');
