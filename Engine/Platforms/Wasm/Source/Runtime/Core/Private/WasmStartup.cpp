@@ -18,6 +18,7 @@
 #include <map>
 #include <set>
 #include <vector>
+#include <atomic>
 #include <algorithm>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -74,10 +75,43 @@ EM_JS(int, WasmStartup_SavedMode, (), {
 	return (/iPhone|iPad|iPod/.test(Agent) || (/Macintosh/.test(Agent) && navigator.maxTouchPoints > 1)) ? 2 : 0;
 });
 
+// Where a pthread's log lines must go to reach the page's console (FWasmStartup::IsWorkerLogOnMainThread): 1 the browser main
+// thread, 0 the Worker's own console. A Worker's console output is not in the page's console on WebKit (Safari, every iOS browser,
+// WKWebView: Web Inspector lists each Worker's console apart, and a WKWebView's console hook runs in the page only, UE-411515),
+// while Chromium and Firefox show it there. No feature test can see where a Worker's console goes, so this asks for the engine
+// that does not show it by its constant navigator.vendor ("Apple Computer, Inc." in every WebKit browser, also with another
+// browser's User-Agent; "Google Inc." in Chromium, also emulating an iPhone's User-Agent; "" in Firefox), not by the User-Agent,
+// which a desktop browser's device emulation and an iPad asking for desktop pages change. ?workerlog=page|worker (or the page's
+// Module.ueWorkerLog) decides instead. The choice is left on the page as globalThis.ueWorkerLog ('page' or 'worker')
+EM_JS(int, WasmStartup_WorkerLogRoute, (), {
+	var Asked = (typeof Module !== "undefined" && Module["ueWorkerLog"]) ? String(Module["ueWorkerLog"])
+		: ((typeof location !== "undefined") ? new URLSearchParams(location.search).get("workerlog") : null);
+	var Page = Asked === "page" ? true : Asked === "worker" ? false
+		: (typeof navigator !== "undefined" && navigator.vendor === "Apple Computer, Inc.");
+	if (typeof globalThis !== "undefined") { globalThis["ueWorkerLog"] = Page ? "page" : "worker"; }
+	return Page ? 1 : 0;
+});
+
 namespace
 {
 	/** Set once by MountFileSystems, before the engine starts */
 	bool GSavedOnOpfs = false;
+
+	/** Set once by MountFileSystems, before the engine logs; read by LocalPrint on every thread */
+	std::atomic<bool> GWorkerLogOnMainThread{false};
+
+	/** WasmStartup_WorkerLogRoute on the browser main thread (a pthread has neither the page's navigator nor its Module) */
+	int32 WorkerLogRouteFromMainThread()
+	{
+		if (emscripten_is_main_runtime_thread())
+		{
+			return WasmStartup_WorkerLogRoute();
+		}
+		int Result = 0;
+		emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+			[](void* Arg) { *static_cast<int*>(Arg) = WasmStartup_WorkerLogRoute(); }, &Result);
+		return Result;
+	}
 
 	char* WasmStartup_GetManifest()
 	{
@@ -194,6 +228,11 @@ bool FWasmStartup::IsSavedOnOpfs()
 	return GSavedOnOpfs;
 }
 
+bool FWasmStartup::IsWorkerLogOnMainThread()
+{
+	return GWorkerLogOnMainThread.load(std::memory_order_relaxed);
+}
+
 bool FWasmStartup::GetFetchUrl(const TCHAR* Path, FString& OutUrl)
 {
 	const auto Found = FetchUrls().find(Lower(std::string(TCHAR_TO_UTF8(Path))));
@@ -207,6 +246,13 @@ bool FWasmStartup::GetFetchUrl(const TCHAR* Path, FString& OutUrl)
 
 bool FWasmStartup::MountFileSystems(const ANSICHAR* ProjectName)
 {
+	// First, before anything logs: the route of the pthreads' log lines (main() runs on a pthread, so the browser main thread is
+	// free to answer). Node keeps emscripten_out on every thread (FWasmPlatformMisc::LocalPrint)
+	if (!IsNode())
+	{
+		GWorkerLogOnMainThread.store(WorkerLogRouteFromMainThread() != 0, std::memory_order_relaxed);
+	}
+
 	bool bOk = true;
 	const std::string Project = std::string("/") + ProjectName;
 	const std::string Saved = Project + "/Saved";
