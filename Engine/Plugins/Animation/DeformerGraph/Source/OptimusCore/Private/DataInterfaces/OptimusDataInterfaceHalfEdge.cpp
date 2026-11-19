@@ -303,6 +303,12 @@ void FOptimusHalfEdgeDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuil
 {
 	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 
+	// The graph allocates every provider, including ones no validated kernel reads, so an unused provider can have no mesh object.
+	if (!SkeletalMeshObject)
+	{
+		return;
+	}
+
 	FallbackSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(int32))));
 	
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();

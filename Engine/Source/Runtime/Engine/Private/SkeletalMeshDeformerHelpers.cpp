@@ -244,7 +244,8 @@ FSkeletalMeshObject* FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(FSceneI
 	}
 
 	FPrimitiveSceneInfo* PrimitiveSceneInfo = InSceneInterface->GetPrimitiveSceneInfo(InComponentId);
-	if (!PrimitiveSceneInfo || !PrimitiveSceneInfo->Proxy || !PrimitiveSceneInfo->Proxy->IsSkinnedMesh())
+	// Nanite skinned proxies are skinned meshes but not FSkeletalMeshSceneProxy.
+	if (!PrimitiveSceneInfo || !PrimitiveSceneInfo->Proxy || !PrimitiveSceneInfo->Proxy->IsSkinnedMesh() || PrimitiveSceneInfo->Proxy->IsNaniteMesh())
 	{
 		return nullptr;
 	}
