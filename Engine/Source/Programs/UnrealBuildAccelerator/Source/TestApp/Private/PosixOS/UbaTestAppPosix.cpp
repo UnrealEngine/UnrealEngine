@@ -106,7 +106,8 @@ static void VSplit(const char* v, char* a, size_t aCap, char* b, size_t bCap, ch
 	size_t aL = s ? (size_t)(s - v) : strlen(v);
 	if (aL >= aCap) aL = aCap - 1;
 	memcpy(a, v, aL); a[aL] = 0;
-	if (s) { strncpy(b, s+1, bCap-1); b[bCap-1] = 0; } else b[0] = 0;
+	memset(b, 0, bCap);
+	if (s) strncpy(b, s+1, bCap-1);
 }
 static int VRunVerb(const char* arg)
 {

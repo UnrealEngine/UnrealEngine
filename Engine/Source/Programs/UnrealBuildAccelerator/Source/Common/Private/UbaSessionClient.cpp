@@ -680,20 +680,23 @@ namespace uba
 		out.Append(binaryName);
 
 		// Logical case-sensitive names can still alias on the staging volume.
-		FileInformation destinationInfo;
-		if (!CaseInsensitiveFs && GetFileInformation(destinationInfo, m_logger, out))
-			for (const auto& written : m_writtenBinFiles)
-			{
-				if (written.second == casKey || !fileNameForKey.Equals(written.first, true))
-					continue;
-				StringBuffer<> previous(m_sessionBinDir);
-				previous.Append(written.first);
-				FileInformation previousInfo;
-				if (!GetFileInformation(previousInfo, m_logger, previous))
-					return false;
-				if (destinationInfo.index == previousInfo.index && destinationInfo.volumeSerialNumber == previousInfo.volumeSerialNumber)
-					return m_logger.Error(TC("Binary file %s conflicts with %s on the staging filesystem"), out.data, previous.data);
-			}
+		if constexpr (!CaseInsensitiveFs)
+		{
+			FileInformation destinationInfo;
+			if (GetFileInformation(destinationInfo, m_logger, out))
+				for (const auto& written : m_writtenBinFiles)
+				{
+					if (written.second == casKey || !fileNameForKey.Equals(written.first, true))
+						continue;
+					StringBuffer<> previous(m_sessionBinDir);
+					previous.Append(written.first);
+					FileInformation previousInfo;
+					if (!GetFileInformation(previousInfo, m_logger, previous))
+						return false;
+					if (destinationInfo.index == previousInfo.index && destinationInfo.volumeSerialNumber == previousInfo.volumeSerialNumber)
+						return m_logger.Error(TC("Binary file %s conflicts with %s on the staging filesystem"), out.data, previous.data);
+				}
+		}
 
 		if (TStrchr(binaryName.data, PathSeparator))
 		{

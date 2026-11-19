@@ -91,7 +91,11 @@
 	#include <sys/ioctl.h>
 	#endif
 
-	#define ANALYSIS_NORETURN // __attribute__((analyzer_noreturn))
+	#if defined( __clang_analyzer__ )
+	#define ANALYSIS_NORETURN __attribute__((analyzer_noreturn))
+	#else
+	#define ANALYSIS_NORETURN
+	#endif
 #endif
 
 #if PLATFORM_CPU_X86_FAMILY

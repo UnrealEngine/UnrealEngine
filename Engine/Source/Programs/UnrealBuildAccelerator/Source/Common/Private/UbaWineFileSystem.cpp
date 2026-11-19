@@ -75,6 +75,15 @@ namespace uba
 		return functions;
 	}
 
+	// Wine fd handles only come from WineFs_CreateFile, which needs the functions to be available
+	WineFsFunctions& WineFs_GetHandleFunctions()
+	{
+		WineFsFunctions& functions = WineFs_GetFunctions();
+		if (!functions.available)
+			FatalError(9886, TC("Wine file system handle used without UbaWine file system functions"));
+		return functions;
+	}
+
 	bool WineFs_IsEnabledInEnvironment()
 	{
 		static bool enabled = []()
@@ -334,42 +343,42 @@ namespace uba
 
 	u32 WineFs_Read(FileHandle handle, void* buffer, u32 size, u32& outRead)
 	{
-		return WineFs_GetFunctions().read(AsWineFd(handle), buffer, size, &outRead);
+		return WineFs_GetHandleFunctions().read(AsWineFd(handle), buffer, size, &outRead);
 	}
 
 	u32 WineFs_Write(FileHandle handle, const void* buffer, u32 size, u32& outWritten)
 	{
-		return WineFs_GetFunctions().write(AsWineFd(handle), buffer, size, &outWritten);
+		return WineFs_GetHandleFunctions().write(AsWineFd(handle), buffer, size, &outWritten);
 	}
 
 	u32 WineFs_Seek(FileHandle handle, u64 position)
 	{
-		return WineFs_GetFunctions().seek(AsWineFd(handle), position);
+		return WineFs_GetHandleFunctions().seek(AsWineFd(handle), position);
 	}
 
 	u32 WineFs_SetEndOfFile(FileHandle handle, u64 size)
 	{
-		return WineFs_GetFunctions().setEndOfFile(AsWineFd(handle), size);
+		return WineFs_GetHandleFunctions().setEndOfFile(AsWineFd(handle), size);
 	}
 
 	u32 WineFs_FStat(FileHandle handle, WineFsStat& out)
 	{
-		return WineFs_GetFunctions().fstat(AsWineFd(handle), &out);
+		return WineFs_GetHandleFunctions().fstat(AsWineFd(handle), &out);
 	}
 
 	u32 WineFs_SetLastWriteTime(FileHandle handle, u64 fileTime)
 	{
-		return WineFs_GetFunctions().setLastWriteTime(AsWineFd(handle), fileTime);
+		return WineFs_GetHandleFunctions().setLastWriteTime(AsWineFd(handle), fileTime);
 	}
 
 	u32 WineFs_Close(FileHandle handle)
 	{
-		return WineFs_GetFunctions().close(AsWineFd(handle));
+		return WineFs_GetHandleFunctions().close(AsWineFd(handle));
 	}
 
 	u32 WineFs_LinkUnnamed(FileHandle handle, StringView fileName)
 	{
-		u32 res = WineFs_GetFunctions().linkUnnamed(AsWineFd(handle), fileName.data, fileName.count);
+		u32 res = WineFs_GetHandleFunctions().linkUnnamed(AsWineFd(handle), fileName.data, fileName.count);
 		if (res == WineFsResult_Fallback)
 		{
 			WineFs_RecordFallback(WineFsOp_LinkUnnamed, WineFs_GetFallbackReason(), fileName);

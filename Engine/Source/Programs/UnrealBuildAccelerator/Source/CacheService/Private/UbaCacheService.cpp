@@ -1120,6 +1120,7 @@ namespace uba
 					if (command.Equals(TCV("addsession")))
 					{
 						tchar* argument = arguments.data;
+						bool hasCrypto = false;
 						while (true)
 						{
 							tchar* comma = TStrchr(argument, ',');
@@ -1136,6 +1137,7 @@ namespace uba
 							{
 								if (!CryptoFromString(crypto128Data, 16, value))
 									return "Failed to read crypto argument (Needs to be 32 characters long)";
+								hasCrypto = true;
 							}
 							else if (Equals(argument, TC("readonly")))
 							{
@@ -1155,6 +1157,8 @@ namespace uba
 								break;
 							argument = comma + 1;
 						}
+						if (!hasCrypto)
+							return "Missing crypto argument to addsession";
 						return registerCrypto();
 					}
 	

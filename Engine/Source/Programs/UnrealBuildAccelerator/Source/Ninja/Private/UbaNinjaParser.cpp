@@ -97,7 +97,8 @@ namespace uba
 
 		u32 dst = midSrc - src;
 		if (src > 0)
-			memmove(data, data + src, dst);
+			for (u32 i = 0; i != dst; ++i) // Not memmove, MSVC analysis then reports a false C6385 on the reads below
+				data[i] = data[src + i];
 
 		u32 s = midSrc + 2;
 		while (s + 1 < len && data[s] == '.' && UBA_IS_SEP(data[s + 1]))

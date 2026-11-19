@@ -279,7 +279,7 @@ namespace uba
 
 			while (true)
 			{
-				result |= (piece & (mask - 1)) << nextBit;
+				result |= (piece & (mask - 1)) << (nextBit & 0x1f);
 
 				if ((piece & mask) == 0)
 					return result;
@@ -304,7 +304,7 @@ namespace uba
 
 			while (true)
 			{
-				result |= u64(piece & (mask - 1)) << nextBit;
+				result |= u64(piece & (mask - 1)) << (nextBit & 0x3f);
 
 				if ((piece & mask) == 0)
 					return result;

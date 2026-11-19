@@ -1239,12 +1239,11 @@ namespace uba
 		}
 		struct stat attr;
 		int res;
-		int error = 0;
+		UBA_FOR_ASSERT(int error = 0;)
 		{
 			IoTrackScope ioTrack(TC("GetFileTime"), nullptr);
 			res = fstat(AsFileDescriptor(fileHandle), &attr);
-			if (res != 0)
-				error = errno;
+			UBA_FOR_ASSERT(if (res != 0) error = errno;)
 		}
 		if (res != 0)
 		{

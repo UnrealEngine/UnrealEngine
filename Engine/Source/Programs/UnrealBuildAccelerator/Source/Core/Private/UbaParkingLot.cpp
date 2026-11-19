@@ -937,9 +937,12 @@ namespace uba::ParkingLot::Private
 
 	Table& Table::Create(const u32 size)
 	{
-		const u64 memorySize = sizeof(Table) + sizeof(Bucket*) * u64(size);
-		void* const memory = aligned_alloc(alignof(Table), memorySize);
-		memset(memory, 0, memorySize);
+		const u64 bucketsSize = sizeof(Bucket*) * u64(size);
+		// The sum stays inline, MSVC analysis cannot bound a precomputed size and reports C6386 on the placement new
+		void* const memory = aligned_alloc(alignof(Table), sizeof(Table) + bucketsSize);
+		if (!memory)
+			FatalError(9884, TC("Failed to allocate %llu bytes for parking lot table"), sizeof(Table) + bucketsSize);
+		memset(memory, 0, sizeof(Table) + bucketsSize);
 		Table& table = *new(memory) Table;
 		table.bucketCount = size;
 		return table;

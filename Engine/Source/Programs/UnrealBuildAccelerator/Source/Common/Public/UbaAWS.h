@@ -154,7 +154,7 @@ namespace uba
 		{
 			if (rootDir && !QueryToken(logger, rootDir))
 				return false;
-			if (!m_provider->availabilityZoneImds)
+			if (!m_provider || !m_provider->availabilityZoneImds)
 				return false;
 
 			HttpConnection http;

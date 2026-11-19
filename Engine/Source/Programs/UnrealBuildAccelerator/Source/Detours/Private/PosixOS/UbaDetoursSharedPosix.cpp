@@ -552,7 +552,7 @@ namespace uba
 
 		u8* const base = (u8*)buf;
 		u8* out = base;
-		char nameBuf[256];
+		char nameBuf[256] = {};
 
 		while (dirInfo->it + 1 < (int)dirInfo->fileTableOffsets.size())
 		{
