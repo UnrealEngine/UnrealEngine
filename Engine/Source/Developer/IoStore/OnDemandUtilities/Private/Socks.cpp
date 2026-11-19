@@ -168,7 +168,7 @@ static void Socks5Server(uint32 Port)
 	auto PrintIp = [] (uint32 Ip4)
 	{
 		std::printf(
-			"%3u.%3u.%3u.%3u",
+			"%03u.%03u.%03u.%03u",
 			(Ip4 & 0x00'00'00'ff) >>  0,
 			(Ip4 & 0x00'00'ff'00) >>  8,
 			(Ip4 & 0x00'ff'00'00) >> 16,
@@ -191,6 +191,8 @@ static void Socks5Server(uint32 Port)
 	Addr.sin_port = htons(uint16(Port));
 	check(bind(Sock, &(sockaddr&)Addr, sizeof(Addr)) == 0);
 	check(listen(Sock, 32) == 0);
+
+	uint32 LinesDrawn = 0;
 	for (uint32 Tick = 0; !IsEngineExitRequested();)
 	{
 		pollfd Poll = { Sock, POLLIN };
@@ -214,7 +216,6 @@ static void Socks5Server(uint32 Port)
 		}
 
 		uint64 UpDown[2] = {};
-		uint32 LineClears = 0;
 		for (int32 i = 0, n = AllStats.Num(); i < n; ++i)
 		{
 			FSocks5Stats* Stats = AllStats[i];
@@ -224,43 +225,53 @@ static void Socks5Server(uint32 Port)
 
 			if (Stats->Id.load(std::memory_order_acquire) == -1)
 			{
-				SoFar[0] += UpKiB;
-				SoFar[1] += DownKiB;
+				SoFar[0] += DownKiB;
+				SoFar[1] += UpKiB;
 				delete Stats;
 				AllStats[i] = AllStats.Last();
 				AllStats.Pop();
-				--i, --n, ++LineClears;
+				--i, --n;
 				continue;
 			}
-
-			std::printf("%04d: ", Stats->Id.load(std::memory_order_relaxed));
-			PrintIp(Stats->Source);
-			std::printf("  ->  ");
-			PrintIp(Stats->Dest.load(std::memory_order_relaxed));
-			std::printf(
-				" : d:%9llu u:%9llu KiB\n",
-				DownKiB,
-				UpKiB
-			);
 
 			UpDown[0] += DownKiB;
 			UpDown[1] += UpKiB;
 		}
 
-		for (uint32 i = 0; i < LineClears; ++i)
+		if (LinesDrawn > 0)
 		{
-			std::printf("\x1b[2K\n");
+			std::printf("\x1b[%uF", LinesDrawn);
 		}
-		std::printf("\x1b[%uF", uint32(AllStats.Num()) + LineClears + 1);
 
 		const char* SignOfLife = ".oOo";
 		std::printf(
-			"[%c] n:%d d:%llu u:%llu\n",
+			"[%c] Open:%d Total:%d Download:%llu KiB Upload:%llu KiB\x1b[K\n\n",
 			SignOfLife[Tick++ & 0x3],
+			AllStats.Num(),
 			Counter,
 			SoFar[0] + UpDown[0],
 			SoFar[1] + UpDown[1]
 		);
+		std::printf("Connections:\n");
+		std::printf("%-4s  %-15s    %-15s  %12s  %12s\n", "Id", "Source", "Destination", "Download KiB", "Upload KiB");
+		LinesDrawn = 4;
+
+		for (const FSocks5Stats* Stats : AllStats)
+		{
+			std::printf("%04d  ", Stats->Id.load(std::memory_order_relaxed));
+			PrintIp(Stats->Source);
+			std::printf(" -> ");
+			PrintIp(Stats->Dest.load(std::memory_order_relaxed));
+			std::printf(
+				"  %12llu  %12llu\x1b[K\n",
+				Stats->Counts[0].load(std::memory_order_relaxed),
+				Stats->Counts[1].load(std::memory_order_relaxed)
+			);
+			++LinesDrawn;
+		}
+
+		/** Erases rows left over from connections that closed since the last redraw. */
+		std::printf("\x1b[J");
 	}
 
 	closesocket(Sock);
