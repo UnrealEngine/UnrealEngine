@@ -2,13 +2,10 @@
 
 #include "GatherTextManifestMerge.h"
 
-#include "Algo/AllOf.h"
+#include "GatherTextLocRecord.h"
 #include "Internationalization/InternationalizationManifest.h"
 #include "LocTextHelper.h"
 #include "Logging/StructuredLog.h"
-#include "Misc/Char.h"
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGatherTextManifestMerge, Log, All);
 
@@ -19,151 +16,91 @@ namespace GatherTextManifestMerge
 
 namespace UE::GatherText
 {
-	FContextOwner GetContextOwner(const FString& InSourceLocation, const FString& InSourceBasePath)
-	{
-		// An asset: an object path, which starts with the long package name (eg, /Mount/Path/Package.Object:SubObject.Property)
-		auto GetAssetOwner = [](FStringView InObjectPath)
-		{
-			FContextOwner Owner;
-
-			// The package name ends at the first '.', so this also ignores what follows the object path (eg, " [Script Bytecode]")
-			const FStringView PackageName = FPackageName::ObjectPathToPackageName(InObjectPath);
-			if (!FPackageName::IsValidLongPackageName(PackageName, /*bIncludeReadOnlyRoots*/true))
-			{
-				return Owner;
-			}
-			Owner.Type = FContextOwner::EType::Package;
-			Owner.Name = FString(PackageName);
-			return Owner;
-		};
-
-		// A source, ini or Verse file: a file path relative to the base path of the step that wrote it (eg, Source/Module/Private/File.cpp)
-		auto GetFileOwner = [&InSourceBasePath](FStringView InFilePath)
-		{
-			FString Filename(InFilePath);
-			if (FPaths::IsRelative(Filename))
-			{
-				Filename = InSourceBasePath / Filename;
-			}
-
-			FContextOwner Owner;
-			Owner.Type = FContextOwner::EType::File;
-			Owner.Name = FPaths::ConvertRelativePathToFull(MoveTemp(Filename));
-			FPaths::NormalizeFilename(Owner.Name);
-			return Owner;
-		};
-
-		// A file path that can't be resolved, as it isn't known what it's relative to (eg, a string table imported from a file)
-		auto GetUnresolvedFileOwner = [](FStringView InFilePath)
-		{
-			FContextOwner Owner;
-			Owner.Type = FContextOwner::EType::UnresolvedFile;
-			Owner.Name = FString(InFilePath);
-			return Owner;
-		};
-
-		// Where the location that follows a file path starts, or INDEX_NONE if there's none (a path that ends with other text in parentheses has no
-		// location): a line number (eg, File.cpp(42)), or a range of numbers separated by commas (eg, File.verse(12,5,12,30), as Verse writes them)
-		auto FindLocationStart = [](FStringView InFilePath) -> int32
-		{
-			if (InFilePath.EndsWith(TEXT(')')))
-			{
-				int32 LocationStart = INDEX_NONE;
-				if (InFilePath.FindLastChar(TEXT('('), LocationStart))
-				{
-					const FStringView Location = InFilePath.Mid(LocationStart + 1, InFilePath.Len() - LocationStart - 2);
-					if (!Location.IsEmpty() && FChar::IsDigit(Location[0]) && Algo::AllOf(Location, [](const TCHAR InChar) { return FChar::IsDigit(InChar) || InChar == TEXT(','); }))
-					{
-						return LocationStart;
-					}
-				}
-			}
-			return INDEX_NONE;
-		};
-
-		if (InSourceLocation.IsEmpty())
-		{
-			return FContextOwner();
-		}
-
-		// The asset step writes object paths, which start with a '/'
-		if (InSourceLocation[0] == TEXT('/'))
-		{
-			return GetAssetOwner(InSourceLocation);
-		}
-
-		// The source and Verse steps write file paths relative to their base path, followed by the location of the text
-		if (const int32 LocationStart = FindLocationStart(InSourceLocation); LocationStart != INDEX_NONE)
-		{
-			return GetFileOwner(FStringView(InSourceLocation).Left(LocationStart));
-		}
-
-		// A file path without a location may not be relative to the base path (eg, the source step writes the file of a string table imported
-		// from a file relative to a content directory, which one isn't recorded)
-		return GetUnresolvedFileOwner(InSourceLocation);
-	}
-
-	void MergePreviousManifest(const FLocTextHelper& InPreviousManifestHelper, const FString& InSourceBasePath, const FPreviousManifestOwners& InOwners, FLocTextHelper& InOutManifestHelper, FMergePreviousManifestStats& OutStats)
+	void MergePreviousManifest(const FLocTextHelper& InPreviousManifestHelper, const FTextSites& InPreviousSites, const FString& InSourceBasePath, const FPreviousManifestOwners& InOwners,
+		FLocTextHelper& InOutManifestHelper, FTextSites& InOutSites, FMergePreviousManifestStats& OutStats)
 	{
 		OutStats = FMergePreviousManifestStats();
 
 		// The files that can't be resolved, but were gathered again: what writes them gathers them in full (eg, a string table imported again
-		// has all its rows), so their previous text is replaced. They're found in the new manifest, as the gather steps can't tell them.
+		// has all its rows), so their previous text is replaced. They're found in the Sites gathered again, as the gather steps can't tell them.
 		TSet<FString> GatheredUnresolvedFiles;
-		InOutManifestHelper.EnumerateSourceTexts([&InSourceBasePath, &GatheredUnresolvedFiles](TSharedRef<FManifestEntry> InEntry)
+		for (const TPair<FTextSite, TSet<FManifestTextId>>& SitePair : InOutSites.GetSites())
 		{
-			for (const FManifestContext& Context : InEntry->Contexts)
+			if (SitePair.Key.Type == FTextSite::EType::UnresolvedFile)
 			{
-				if (FContextOwner Owner = GetContextOwner(Context.SourceLocation, InSourceBasePath); Owner.Type == FContextOwner::EType::UnresolvedFile)
-				{
-					GatheredUnresolvedFiles.Add(MoveTemp(Owner.Name));
-				}
+				GatheredUnresolvedFiles.Add(SitePair.Key.Path);
 			}
-			return true;
-		}, /*InCheckDependencies*/false);
+		}
 
-		// The source locations that are logged as unknown, so that each is only logged once
-		TSet<FString> UnknownSourceLocations;
-
-		auto ShouldKeepContext = [&InSourceBasePath, &InOwners, &GatheredUnresolvedFiles, &UnknownSourceLocations](const FManifestContext& InContext)
+		auto ShouldKeepSite = [&InSourceBasePath, &InOwners, &GatheredUnresolvedFiles](const FTextSite& InSite)
 		{
-			const FContextOwner Owner = GetContextOwner(InContext.SourceLocation, InSourceBasePath);
-			switch (Owner.Type)
+			switch (InSite.Type)
 			{
-			case FContextOwner::EType::Package:
-				return InOwners.FilteredPackages.Contains(Owner.Name) && !InOwners.GatheredPackages.Contains(Owner.Name);
+			case FTextSite::EType::Package:
+				// An external package (eg, an actor) is checked by itself, so its text is dropped when it's deleted even if its world didn't change
+				return InOwners.FilteredPackages.Contains(InSite.GetOwnerPath()) && !InOwners.GatheredPackages.Contains(InSite.GetOwnerPath());
 
-			case FContextOwner::EType::File:
-				return InOwners.FilteredFiles.Contains(Owner.Name) && !InOwners.GatheredFiles.Contains(Owner.Name);
-
-			case FContextOwner::EType::UnresolvedFile:
-				// Kept unless gathered again, as its file can't be checked (its text may be stale until then, or the next full gather)
-				return !GatheredUnresolvedFiles.Contains(Owner.Name);
+			case FTextSite::EType::File:
+			{
+				const FString Filename = ResolveSiteFilePath(InSite.Path, InSourceBasePath);
+				return InOwners.FilteredFiles.Contains(Filename) && !InOwners.GatheredFiles.Contains(Filename);
+			}
 
 			default:
-				bool bIsAlreadyLogged = false;
-				UnknownSourceLocations.Add(InContext.SourceLocation, &bIsAlreadyLogged);
-				if (!bIsAlreadyLogged)
-				{
-					UE_LOGFMT(LogGatherTextManifestMerge, Warning, "The source location '{location}' isn't one that a gather step writes, so the file it comes from is unknown and its text is kept.",
-						("location", *InContext.SourceLocation),
-						("id", GatherTextManifestMerge::LocalizationLogIdentifier)
-					);
-				}
-				return true;
+				// Kept unless gathered again, as its file can't be checked (its text may be stale until then, or the next full gather)
+				return !GatheredUnresolvedFiles.Contains(InSite.Path);
 			}
 		};
 
+		// The texts that a kept previous Site has, and those that any previous Site has
+		TSet<FManifestTextId> KeptTextIds;
+		TSet<FManifestTextId> PreviousTextIds;
+		for (const TPair<FTextSite, TSet<FManifestTextId>>& SitePair : InPreviousSites.GetSites())
+		{
+			PreviousTextIds.Append(SitePair.Value);
+			if (!ShouldKeepSite(SitePair.Key))
+			{
+				++OutStats.NumDroppedSites;
+				continue;
+			}
+
+			++OutStats.NumKeptSites;
+			KeptTextIds.Append(SitePair.Value);
+			InOutSites.Append(SitePair.Key, SitePair.Value);
+		}
+
+		// The source locations that are logged as having no Site, so that each is only logged once
+		TSet<FString> LoggedSourceLocations;
+
 		// Dependencies don't need checking here: the previous manifest was trimmed of their entries when it was saved, and the merged manifest is
-		// trimmed again when it's saved (see FLocTextHelper::TrimManifest)
-		InPreviousManifestHelper.EnumerateSourceTexts([&InOutManifestHelper, &ShouldKeepContext, &OutStats](TSharedRef<FManifestEntry> InEntry)
+		// trimmed again when it's saved (see FLocTextHelper::TrimManifest), and its Sites with it
+		InPreviousManifestHelper.EnumerateSourceTexts([&InOutManifestHelper, &KeptTextIds, &PreviousTextIds, &LoggedSourceLocations, &OutStats](TSharedRef<FManifestEntry> InEntry)
 		{
 			for (const FManifestContext& Context : InEntry->Contexts)
 			{
-				if (!ShouldKeepContext(Context))
+				const FManifestTextId TextId(InEntry->Namespace, Context);
+				if (!KeptTextIds.Contains(TextId))
 				{
-					++OutStats.NumDroppedContexts;
-					continue;
+					if (PreviousTextIds.Contains(TextId))
+					{
+						++OutStats.NumDroppedContexts;
+						continue;
+					}
+
+					// No previous Site has it (eg, its source location isn't one that a gather step writes), so it can't be told whether its Site
+					// changed: it's kept, as before Sites were recorded
+					++OutStats.NumContextsWithoutSite;
+					bool bIsAlreadyLogged = false;
+					LoggedSourceLocations.Add(Context.SourceLocation, &bIsAlreadyLogged);
+					if (!bIsAlreadyLogged)
+					{
+						UE_LOGFMT(LogGatherTextManifestMerge, Warning, "The text for namespace '{locNamespace}' and key '{locKey}' at '{location}' has no Site in the previous localization record file, so the package or file it comes from is unknown and its text is kept.",
+							("locNamespace", *InEntry->Namespace.GetString()),
+							("locKey", *Context.Key.GetString()),
+							("location", *Context.SourceLocation),
+							("id", GatherTextManifestMerge::LocalizationLogIdentifier)
+						);
+					}
 				}
 
 				++OutStats.NumKeptContexts;

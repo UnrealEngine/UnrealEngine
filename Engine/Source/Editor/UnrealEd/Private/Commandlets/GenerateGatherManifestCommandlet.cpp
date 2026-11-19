@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "GatherTextManifestMerge.h"
+#include "GatherTextLocRecord.h"
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
 #include "LocInfoFile.h"
@@ -176,11 +177,10 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 		PreviousManifestOwners.FilteredFiles = IncrementalGatherContext->FilteredFiles;
 		PreviousManifestOwners.GatheredFiles = IncrementalGatherContext->GatheredFiles;
 
-		// Note: A text that several files gather with the same namespace and key has one context, so one owner (one of the files): if that file is
-		// gathered again without the text, the text is dropped, even if another file that wasn't gathered again still has it, until that file
-		// changes or the next full gather
+		// A text that several packages or files gather with the same namespace and key has one context, which names one of them, so the previous
+		// Sites, which record all of them, tell whether to keep it: it's kept while one of them is unchanged
 
-		// The source paths of the previous manifest are relative to the base path that the gather steps wrote them with
+		// The file Sites are relative to the base path that the gather steps wrote them with
 		FString GatheredSourceBasePath;
 		GetPathFromConfig(*SectionName, TEXT("GatheredSourceBasePath"), GatheredSourceBasePath, GatherTextConfigPath);
 		if (GatheredSourceBasePath.IsEmpty())
@@ -188,11 +188,17 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 			GatheredSourceBasePath = UGatherTextCommandletBase::GetProjectBasePath();
 		}
 
-		UE::GatherText::FMergePreviousManifestStats MergeStats;
-		UE::GatherText::MergePreviousManifest(PreviousManifestHelper, GatheredSourceBasePath, PreviousManifestOwners, *GatherManifestHelper, MergeStats);
+		// GatherText always gives the steps Sites, and loads the previous ones for an incremental gather (see UGatherTextCommandlet::DecideIncrementalGather)
+		check(TextSites && IncrementalGatherContext->PreviousTextSites);
 
-		UE_LOGFMT(LogGenerateManifestCommandlet, Display, "Incremental gather: kept {keptCount} contexts of the previous manifest, and dropped {droppedCount}.",
+		UE::GatherText::FMergePreviousManifestStats MergeStats;
+		UE::GatherText::MergePreviousManifest(PreviousManifestHelper, *IncrementalGatherContext->PreviousTextSites, GatheredSourceBasePath, PreviousManifestOwners, *GatherManifestHelper, *TextSites, MergeStats);
+
+		UE_LOGFMT(LogGenerateManifestCommandlet, Display, "Incremental gather: kept {keptSiteCount} Sites of the previous manifest, and dropped {droppedSiteCount}; kept {keptCount} of its contexts ({withoutSiteCount} with no Site), and dropped {droppedCount}.",
+			("keptSiteCount", MergeStats.NumKeptSites),
+			("droppedSiteCount", MergeStats.NumDroppedSites),
 			("keptCount", MergeStats.NumKeptContexts),
+			("withoutSiteCount", MergeStats.NumContextsWithoutSite),
 			("droppedCount", MergeStats.NumDroppedContexts),
 			("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
 		);
@@ -210,6 +216,24 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 			("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
 		);
 		return -1;
+	}
+
+	// Save every Site of the manifest's text next to it, for the next incremental gather (see UE::GatherText::FTextSites), keeping only the text
+	// that the trimmed manifest has (eg, not that of a dependency)
+	// Note: Like the manifest, a preview run saves them under its preview name
+	if (TextSites)
+	{
+		TextSites->KeepManifestTexts(*GatherManifestHelper);
+
+		const FString LocRecordPath = UE::GatherText::GetLocRecordPath(DestinationPath, ManifestName);
+		if (!TextSites->Save(LocRecordPath, GatherManifestHelper->GetLocFileNotifies()))
+		{
+			UE_LOGFMT(LogGenerateManifestCommandlet, Error, "Failed to save the localization record file {file}.",
+				("file", *LocRecordPath),
+				("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
+			);
+			return -1;
+		}
 	}
 
 	// Record the revision control revision that the manifest was gathered at (the workspace revision passed on by UGatherTextCommandlet),
