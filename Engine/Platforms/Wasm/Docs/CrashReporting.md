@@ -275,3 +275,14 @@ line does the same that many seconds (default 5) after the engine started (a bui
 `WASM_CRASH_TEST=1`). `debug threadcheck` may run its task on the game thread (the waiting thread can run it); `wasm.CrashTest
 <kind> worker` always runs on a task-graph worker. A local receiver that takes the upload and writes out every file: any HTTP
 server that answers the CORS preflight and decompresses the body as above; `symbolize.py` reads the body as is.
+
+The planted-secrets regression test (`Build/TemplateTests/crash_secrets.mjs`, run by `page_smoke.mjs`): the InfoSec review's
+samples plant a unique value (`QZ<nn>...`) wherever a secret can be: every context field a report leaves out, free text in the
+fields it sends, a forged key, the game's sections, the session template, a JavaScript stack (queries, credentials, hosts, path
+tokens, a script's error text), the abort text, the page's address (`?args=`, its query and fragment), the game's log, the user
+agent and the page's storage. Each sample is reported through every path (the engine's context, the session template, the page's
+own context, a trap alone, an out-of-memory stop, an ensure; `json` and `crc`; consent `always` and `ask` with the click), and the
+test fails when any planted value is in anything that leaves (the POST's address, headers and bytes, each file of the `crc`
+container), or in the page's `PAGE CRASH_` lines and the line under the button, or when an upload goes with a referrer or
+credentials. A change that makes a report carry more (a Standard report's log or IDs) adds its own samples and keeps this test
+passing; a new field that may carry a planted value is the change to review, not the test to relax.
