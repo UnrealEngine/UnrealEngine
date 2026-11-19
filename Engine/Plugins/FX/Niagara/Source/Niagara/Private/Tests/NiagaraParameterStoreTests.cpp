@@ -519,11 +519,11 @@ void FNiagaraParameterStoreSpec::Define()
 			const FDelegateHandle Handle = Store.AddOnChangedHandler(FNiagaraParameterStore::FOnChanged::FDelegate::CreateLambda([&ChangeCount]() { ++ChangeCount; }));
 
 			Store.SetParameterValue(1.0f, FloatVar());
-			TestTrue(TEXT("A value write notifies"), ChangeCount > 0);
+			TestGreaterThan(TEXT("A value write notifies"), ChangeCount, 0);
 
 			ChangeCount = 0;
 			Store.AddParameter(IntVar());
-			TestTrue(TEXT("Adding a parameter notifies"), ChangeCount > 0);
+			TestGreaterThan(TEXT("Adding a parameter notifies"), ChangeCount, 0);
 
 			ChangeCount = 0;
 			{
