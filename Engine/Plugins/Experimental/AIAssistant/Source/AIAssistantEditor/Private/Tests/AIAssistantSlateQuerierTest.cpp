@@ -62,38 +62,33 @@ class SlateQuerierTestWidget : public STestWidget
 };
 
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantSlateQuerierTestCreateWidgetPath,
-	"AIAssistant.Assistant.SlateQuerier.CreateWidgetPath",
-	SlateQuerierTestFlags);
+BEGIN_DEFINE_SPEC(
+	FAIAssistantSlateQuerierSpec,
+	"AIAssistant.Assistant.SlateQuerier",
+	SlateQuerierTestFlags)
+END_DEFINE_SPEC(FAIAssistantSlateQuerierSpec)
 
-bool FAIAssistantSlateQuerierTestCreateWidgetPath::RunTest(const FString& UnusedParameters)
+void FAIAssistantSlateQuerierSpec::Define()
 {
-	FSlateTestHarness TestHarness(SNew(SlateQuerierTestWidget));
+	It(TEXT("generates a valid widget path to the test widget"), [this]
+	{
+		FSlateTestHarness TestHarness(SNew(SlateQuerierTestWidget));
 
-	TestHarness.GenerateWidgetPathTo(TestHarness.TestWidget);
-	TestTrue(TEXT("WidgetPath is valid"), TestHarness.WidgetPath.IsValid());
+		TestHarness.GenerateWidgetPathTo(TestHarness.TestWidget);
+		TestTrue(TEXT("WidgetPath is valid"), TestHarness.WidgetPath.IsValid());
+	});
 
-	return true;
-}
+	It(TEXT("identifies buttons and check boxes as buttons but not text blocks"), [this]
+	{
+		FSlateTestHarness TestHarness(SNew(SlateQuerierTestWidget));
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantSlateQuerierTestItemIsButton,
-	"AIAssistant.Assistant.SlateQuerier.ItemIsButton",
-	SlateQuerierTestFlags);
-
-bool FAIAssistantSlateQuerierTestItemIsButton::RunTest(const FString& UnusedParameters)
-{
-	FSlateTestHarness TestHarness(SNew(SlateQuerierTestWidget));
-
-	TestHarness.GenerateWidgetPathTo(TestHarness.TestWidget->SimpleButton);
-	TestTrue(TEXT("Identify SimpleButton"), TestHarness.SlateQuerier->TestItemIsButton());
-	TestHarness.GenerateWidgetPathTo(TestHarness.TestWidget->CheckBoxButton);
-	TestTrue(TEXT("Identify CheckBox"), TestHarness.SlateQuerier->TestItemIsButton());
-	TestHarness.GenerateWidgetPathTo(TestHarness.TestWidget->TextBlock);
-	TestFalse(TEXT("Text is not Button"), TestHarness.SlateQuerier->TestItemIsButton());
-
-	return true;
+		TestHarness.GenerateWidgetPathTo(TestHarness.TestWidget->SimpleButton);
+		TestTrue(TEXT("Identify SimpleButton"), TestHarness.SlateQuerier->TestItemIsButton());
+		TestHarness.GenerateWidgetPathTo(TestHarness.TestWidget->CheckBoxButton);
+		TestTrue(TEXT("Identify CheckBox"), TestHarness.SlateQuerier->TestItemIsButton());
+		TestHarness.GenerateWidgetPathTo(TestHarness.TestWidget->TextBlock);
+		TestFalse(TEXT("Text is not Button"), TestHarness.SlateQuerier->TestItemIsButton());
+	});
 }
 
 #endif	// WITH_DEV_AUTOMATION_TESTS

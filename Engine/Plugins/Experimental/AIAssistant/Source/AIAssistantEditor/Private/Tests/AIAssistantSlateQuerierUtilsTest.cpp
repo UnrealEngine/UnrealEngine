@@ -10,36 +10,37 @@
 
 using namespace UE::AIAssistant::SlateQuerier;
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantSlateQuerierTestFindChildText,
-	"AIAssistant.Assistant.SlateQuerier.Utils.FindChildText",
-	SlateQuerierTestFlags);
+BEGIN_DEFINE_SPEC(
+	FAIAssistantSlateQuerierUtilsSpec,
+	"AIAssistant.Assistant.SlateQuerier.Utils",
+	SlateQuerierTestFlags)
+END_DEFINE_SPEC(FAIAssistantSlateQuerierUtilsSpec)
 
-bool FAIAssistantSlateQuerierTestFindChildText::RunTest(const FString& UnusedParameters)
+void FAIAssistantSlateQuerierUtilsSpec::Define()
 {
-	FSlateTestHarness TestHarness(SNew(STestWidget));
+	Describe(TEXT("FindChildWidgetWithText"), [this]
+	{
+		It(TEXT("finds non-empty text under a widget"), [this]
+		{
+			FSlateTestHarness TestHarness(SNew(STestWidget));
 
-	TestHarness.GenerateWidgetPathTo(TestHarness.TestWidget);
-	FText FoundText = Utility::FindChildWidgetWithText(TestHarness.TestWidget);
-	TestFalse(TEXT("Find non-empty child text in widget"), FoundText.IsEmpty());
+			TestHarness.GenerateWidgetPathTo(TestHarness.TestWidget);
+			FText FoundText = Utility::FindChildWidgetWithText(TestHarness.TestWidget);
+			TestFalse(TEXT("Find non-empty child text in widget"), FoundText.IsEmpty());
+		});
+	});
 
-	return true;
-}
+	Describe(TEXT("FindTextUnderCursor"), [this]
+	{
+		It(TEXT("finds the text of the text block under the cursor"), [this]
+		{
+			FSlateTestHarness TestHarness(SNew(STestWidget));
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantSlateQuerierTestItemIsText,
-	"AIAssistant.Assistant.SlateQuerier.Utils.ItemIsText",
-	SlateQuerierTestFlags);
-
-bool FAIAssistantSlateQuerierTestItemIsText::RunTest(const FString& UnusedParameters)
-{
-	FSlateTestHarness TestHarness(SNew(STestWidget));
-
-	TestHarness.GenerateWidgetPathTo(TestHarness.TestWidget->TextBlock);
-	FText FoundText = Utility::FindTextUnderCursor(TestHarness.WidgetPath);
-	TestFalse(TEXT("Identify text block under cursor"), FoundText.IsEmpty());
-
-	return true;
+			TestHarness.GenerateWidgetPathTo(TestHarness.TestWidget->TextBlock);
+			FText FoundText = Utility::FindTextUnderCursor(TestHarness.WidgetPath);
+			TestFalse(TEXT("Identify text block under cursor"), FoundText.IsEmpty());
+		});
+	});
 }
 
 #endif	// WITH_DEV_AUTOMATION_TESTS
