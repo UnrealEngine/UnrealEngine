@@ -2964,6 +2964,7 @@ HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalNam
 			g_loadedModules[res] = originalName;
 		}
 		AttachLazyDetours();
+		AttachMsPdbDetours(res, filePath);
 	}
 	return res;
 }
@@ -3122,7 +3123,11 @@ HMODULE Detoured_LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFla
 	DEBUG_LOG_TRUE(L"LoadLibraryExW", L"%ls (%s)", lpLibFileName, fileName.data);
 	HMODULE res = True_LoadLibraryExW(fileName.data, hFile, dwFlags);
 	if (res)
+	{
 		AttachLazyDetours();
+		if (!(dwFlags & (LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE | LOAD_LIBRARY_AS_IMAGE_RESOURCE)))
+			AttachMsPdbDetours(res, fileName);
+	}
 	return res;
 }
 
@@ -3330,6 +3335,40 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	{
 		if (!g_runningRemote)
 		{
+			// These run undetoured, so with vfs the paths the tool built from its virtual module path must be local
+			StringBuffer<512> localApplication;
+			StringBuffer<2048> localCommandLine;
+			StringBuffer<512> localCurrentDirectory;
+			if (IsVfsEnabled())
+			{
+				// Relative paths are left alone, FixPath would resolve them against the virtual working dir instead of the search path
+				auto devirtualizeAbsolute = [](StringBufferBase& out, const tchar* path, u32 pathLen)
+					{
+						return pathLen > 2 && path[1] == ':' && FixPath(out, path, pathLen) && DevirtualizePath(out);
+					};
+
+				if (lpApplicationName && devirtualizeAbsolute(localApplication, lpApplicationName, TStrlen(lpApplicationName)))
+					lpApplicationName = localApplication.data;
+
+				const bool isQuoted = originalCmd.count && originalCmd.data[0] == '"';
+				const tchar* firstArgBegin = originalCmd.data + (isQuoted ? 1 : 0);
+				const tchar* firstArgEnd = TStrchr(firstArgBegin, isQuoted ? '"' : ' ');
+				if (!firstArgEnd)
+					firstArgEnd = originalCmd.data + originalCmd.count;
+				// An unquoted path with a space in it ends at that space, so only an unquoted token that ends in .exe is the whole path
+				const u32 firstArgLen = u32(firstArgEnd - firstArgBegin);
+				const bool isWholePath = isQuoted || StringView(firstArgBegin, firstArgLen).EndsWith(TCV(".exe"));
+				StringBuffer<512> localFirstArg;
+				const tchar* rest = (isQuoted && *firstArgEnd == '"') ? firstArgEnd + 1 : firstArgEnd;
+				if (isWholePath && devirtualizeAbsolute(localFirstArg, firstArgBegin, firstArgLen) && localFirstArg.count + 2 + TStrlen(rest) < localCommandLine.capacity)
+				{
+					localCommandLine.Append('"').Append(localFirstArg).Append('"').Append(rest);
+					lpCommandLine = localCommandLine.data;
+				}
+
+				if (lpCurrentDirectory && devirtualizeAbsolute(localCurrentDirectory, lpCurrentDirectory, TStrlen(lpCurrentDirectory)))
+					lpCurrentDirectory = localCurrentDirectory.data;
+			}
 			SuppressDetourScope _;
 			return True_CreateProcessW(lpApplicationName, lpCommandLine, lpProcessAttributes, lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment, lpCurrentDirectory, lpStartupInfo, lpProcessInformation);
 		}

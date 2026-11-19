@@ -714,6 +714,7 @@ bool g_exitMessageSent;
 
 void SendExitMessage(DWORD exitCode, u64 startTime);
 void AttachLazyDetours();
+void AttachMsPdbDetours(HMODULE module, StringView fileName);
 
 // Set with the combase detours (AttachLazyDetours). Importing them would load ole32.dll into every detoured process
 Atomic<decltype(CoTaskMemAlloc)*> g_coTaskMemAlloc;
@@ -728,6 +729,7 @@ thread_local const wchar_t* t_renameFileNewName;
 #include "UbaDetoursFunctionsUcrtBase.inl"
 #include "UbaDetoursFunctionsImagehlp.inl"
 #include "UbaDetoursFunctionsDbgHelp.inl"
+#include "UbaDetoursFunctionsMsPdb.inl"
 #include "UbaDetoursFunctionsShell32.inl"
 #include "UbaDetoursFunctionsRpcrt4.inl"
 #include "UbaDetoursFunctionsCombase.inl"
@@ -1218,6 +1220,43 @@ static void AttachLazyDetoursPass()
 	{
 		s_lazyDetoursAttached.store(true, std::memory_order_release);
 	}
+}
+
+// Guarded by the loader lock. Exports missing from mspdb140.dll are skipped, so the True_ pointers can't tell that it was handled
+static bool s_msPdbAttached;
+
+// Called after every load of a non-system dll, with the path it was loaded from
+void AttachMsPdbDetours(HMODULE module, StringView fileName)
+{
+	// Remote, cl.exe gets /Z7 instead of /FS
+	if (g_rules->index != SpecialRulesIndex_ClExe || g_runningRemote || !fileName.EndsWith(TCV("mspdb140.dll")) || !IsVfsEnabled())
+		return;
+
+	PDBOpen2WFunc* pdbOpen2W = (PDBOpen2WFunc*)(void*)GetProcAddress(module, "PDBOpen2W");
+	PDBOpenEx2WFunc* pdbOpenEx2W = (PDBOpenEx2WFunc*)(void*)GetProcAddress(module, "PDBOpenEx2W");
+	PDBOpenValidate4Func* pdbOpenValidate4 = (PDBOpenValidate4Func*)(void*)GetProcAddress(module, "PDBOpenValidate4");
+
+	// Same lock as AttachLazyDetoursPass, Detours allows one transaction at a time per process
+	ULONG disp;
+	PVOID cookie;
+	LdrLockLoaderLock(0, &disp, &cookie);
+	auto lockGuard = MakeGuard([&](){ LdrUnlockLoaderLock(0, cookie); });
+	if (s_msPdbAttached)
+		return;
+	s_msPdbAttached = true;
+
+	True_PDBOpen2W = pdbOpen2W;
+	True_PDBOpenEx2W = pdbOpenEx2W;
+	True_PDBOpenValidate4 = pdbOpenValidate4;
+	DetourTransactionBegin();
+	DetourAttachFunction((PVOID*)&True_PDBOpen2W, Detoured_PDBOpen2W, "PDBOpen2W");
+	DetourAttachFunction((PVOID*)&True_PDBOpenEx2W, Detoured_PDBOpenEx2W, "PDBOpenEx2W");
+	DetourAttachFunction((PVOID*)&True_PDBOpenValidate4, Detoured_PDBOpenValidate4, "PDBOpenValidate4");
+	DetourTransactionCommit();
+
+	constexpr ULONG LdrAddRefDllPin = 0x1; // LDR_ADDREF_DLL_PIN
+	NTSTATUS res = LdrAddRefDll(LdrAddRefDllPin, module);
+	UBA_ASSERT(res == STATUS_SUCCESS);(void)res;
 }
 
 int DetourDetachFunctions()
