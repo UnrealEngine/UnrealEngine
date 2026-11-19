@@ -226,11 +226,13 @@ public:
 	/**
 	 * Register a callback for when the game receives an online game invitation. callback parameter is the matchmaking Uri
 	 */
+	UE_DEPRECATED(6.0, "This delegate cannot distinguish XGameActivationType::PendingGameInvite from AcceptedGameInvite, and is disabled by default - define GDK_ENABLE_LEGACY_INVITE_DELEGATE=1 to use it. Register for XGameActivationRegisterForEvent directly instead.")
 	virtual FDelegateHandle RegisterGameInviteReceivedDelegate( FGDKOnGameInviteReceivedDelegate Delegate ) = 0;
 
 	/**
 	 * Unregister a previously-registered game invite callback
 	 */
+	UE_DEPRECATED(6.0, "This delegate cannot distinguish XGameActivationType::PendingGameInvite from AcceptedGameInvite. Register for XGameActivationRegisterForEvent directly instead.")
 	virtual void UnregisterGameInviteReceivedDelegate( const FDelegateHandle& DelegateHandle ) = 0;
 
 

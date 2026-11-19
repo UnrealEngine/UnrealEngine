@@ -42,26 +42,25 @@ THIRD_PARTY_INCLUDES_START
 #include <XNetworking.h>
 #include <XThread.h>
 #include <XDisplay.h>
-#include <XGameInvite.h>
+#include <XGameActivation.h>
 #include <ipifcons.h>
 #include <grdk.h>
-
-#if _GRDK_EDITION >= 230300
-#include <XGameProtocol.h>
-#endif
 THIRD_PARTY_INCLUDES_END
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
 
 
-// XGameProtocol support added in 230300
-#if !defined(GDK_PROTOCOL_SUPPORT_XGAMEPROTOCOL)
-	#define GDK_PROTOCOL_SUPPORT_XGAMEPROTOCOL (_GRDK_EDITION >= 230300)
+// XGameActivationRegisterForEvent's callback does not currently fire for ms-xbl-<titleid>:// on PC. However, the full URI with payload is passed on the command line.
+// The GDK 230300 documentation says that is reserved for game invites but it also fires for "Play Here Instead" passing "ms-xbl-<titleid>:///" on the command line on all platforms
+#if !defined(GDK_PROTOCOL_NEED_CMDLINE_URI)
+	#define GDK_PROTOCOL_NEED_CMDLINE_URI PLATFORM_WINDOWS
 #endif
 
-// GDK 230300 documentation says ms-xbl-<titleid> is now reserved for game invites. 
-// However, newer OS versions also use it for "Play Here Instead" passing "ms-xbl-<titleid>:///" on the command line
-#if !defined(GDK_PROTOCOL_SUPPORT_MS_XBL)
-	#define GDK_PROTOCOL_SUPPORT_MS_XBL 1
+// RegisterGameInviteReceivedDelegate/UnregisterGameInviteReceivedDelegate are deprecated and disabled by default:
+// a listener registered directly via XGameActivationRegisterForEvent (e.g. OnlineSubsystemGDK) already handles
+// invites independently, and this delegate cannot distinguish PendingGameInvite from AcceptedGameInvite. Define
+// this to 1 if your project still needs it.
+#if !defined(GDK_ENABLE_LEGACY_INVITE_DELEGATE)
+	#define GDK_ENABLE_LEGACY_INVITE_DELEGATE 0
 #endif
 
 static TAutoConsoleVariable<FString> CVarGDKDefaultGamertagComponent(
@@ -70,14 +69,12 @@ static TAutoConsoleVariable<FString> CVarGDKDefaultGamertagComponent(
 	TEXT("Choose one from [Classic, Modern, ModernSuffix, UniqueModern]. Refer to GDK document for more info.")
 );
 
-#if GDK_PROTOCOL_SUPPORT_MS_XBL
 FString GDKTitleIdUriPrefix = TEXT("ms-xbl://");
 static FAutoConsoleVariableRef CVarGDKTitleIdUriPrefix(
 	TEXT("GDK.TitleIdUriPrefix"),
 	GDKTitleIdUriPrefix,
 	TEXT("Prefix for protocol activation Uri when triggered via ms-xbl-<titleid>://")
 );
-#endif //GDK_PROTOCOL_SUPPORT_MS_XBL
 
 
 
@@ -147,18 +144,14 @@ public:
 private:
 
 	static void OnNetworkConnectivityChangeCallback( void*, const struct XNetworkingConnectivityHint* ConnectivityHint );
-#if GDK_PROTOCOL_SUPPORT_XGAMEPROTOCOL || GDK_PROTOCOL_SUPPORT_MS_XBL
-	static void OnProtocolActivationCallback( void*, const char* ProtocolUri );	
-#endif
+	static void HandleProtocolActivationUri( void*, const char* ProtocolUri );
 	void SetNetworkConnectionType( const struct XNetworkingConnectivityHint* ConnectivityHint );
 	void SetDefaultGamertagComponent(IConsoleVariable* CVar);
 
 	void SetProtocolActivationUri(const FString& NewUriString);
 	bool TranslateUri( const FString& SourceUri, FString& OutDstUri ) const;
-#if GDK_PROTOCOL_SUPPORT_XGAMEPROTOCOL || GDK_PROTOCOL_SUPPORT_MS_XBL
+	static void OnGameActivationCallback( void*, const XGameActivationInfo* ActivationInfo );
 	bool ParseAndRemoveProtocolUri( FString& InOutCommandLine );
-#endif
-	static void OnGameInviteReceivedCallback( void*, const char* ProtocolUri );	
 
 	void Init();
 	void Teardown();
@@ -176,13 +169,12 @@ private:
 
 	FString ProtocolActivationUri;
 	FTSTicker::FDelegateHandle ProtocolActivationTickerHandle;
-#if GDK_PROTOCOL_SUPPORT_XGAMEPROTOCOL
-	TOptional<XTaskQueueRegistrationToken> ProtocolActivationRegistrationToken;
 	TMap<FString,FString> UriActivationProtocols;
-#endif
-	TOptional<XTaskQueueRegistrationToken> GameInviteRegistrationToken;
+	TOptional<XTaskQueueRegistrationToken> GameActivationRegistrationToken;
+#if GDK_ENABLE_LEGACY_INVITE_DELEGATE
 	FGDKOnGameInviteReceived OnGameInviteReceivedDelegate;
 	FString LastGameInviteRecivedUri;
+#endif //GDK_ENABLE_LEGACY_INVITE_DELEGATE
 
 
 	XDisplayTimeoutDeferralHandle TimeoutDeferralHandle = nullptr;
@@ -402,31 +394,18 @@ void FGDKRuntimeModule::Init()
 		SetNetworkConnectionType(nullptr);
 	}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // XGameProtocolRegisterForActivation & XGameInviteRegisterForEvent are deprecated in 260400
-	// protocol activation
-#if GDK_PROTOCOL_SUPPORT_XGAMEPROTOCOL
+	// unified protocol/file/invite activation
 	if (XGameRuntimeIsFeatureAvailable(XGameRuntimeFeature::XGame))
 	{
-		GDK_SCOPE_NOT_TIME_SENSITIVE(); // (startup only) XGameProtocolRegisterForActivation is not safe to call on time-sensitive threads
+		GDK_SCOPE_NOT_TIME_SENSITIVE(); // (startup only) XGameActivationRegisterForEvent is not safe to call on time-sensitive threads
 		XTaskQueueRegistrationToken Token;
-		if (SUCCEEDED(XGameProtocolRegisterForActivation( FGDKAsyncTaskQueue::GetGenericQueue(), this, FGDKRuntimeModule::OnProtocolActivationCallback, &Token )))
+		HRESULT hResult = XGameActivationRegisterForEvent( FGDKAsyncTaskQueue::GetGenericQueue(), this, FGDKRuntimeModule::OnGameActivationCallback, &Token );
+		UE_CLOGF(FAILED(hResult), LogGDK, Warning, "XGameActivationRegisterForEvent failed: hr=0x%08x", hResult);
+		if (SUCCEEDED(hResult))
 		{
-			ProtocolActivationRegistrationToken = Token;
+			GameActivationRegistrationToken = Token;
 		}
 	}
-#endif
-
-	// game invite hooking (not used for actual game invites, just accessing ms-xbl-xxx)
-	if (XGameRuntimeIsFeatureAvailable(XGameRuntimeFeature::XGameInvite))
-	{
-		GDK_SCOPE_NOT_TIME_SENSITIVE(); // (startup only) XGameInviteRegisterForEvent is not safe to call on time-sensitive thread
-		XTaskQueueRegistrationToken Token;
-		if (SUCCEEDED(XGameInviteRegisterForEvent( FGDKAsyncTaskQueue::GetGenericQueue(), this, FGDKRuntimeModule::OnGameInviteReceivedCallback, &Token )))
-		{
-			GameInviteRegistrationToken = Token;
-		}
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 	// create the GDK user manager
@@ -452,24 +431,12 @@ void FGDKRuntimeModule::Teardown()
 {
 	if (bGDKEnvironmentInitialized)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // XGameProtocolUnregisterForActivation & XGameInviteUnregisterForEvent are deprecated in 260400
-
-#if GDK_PROTOCOL_SUPPORT_XGAMEPROTOCOL
-		if (XGameRuntimeIsFeatureAvailable(XGameRuntimeFeature::XGame) && ProtocolActivationRegistrationToken.IsSet())
+		if (GameActivationRegistrationToken.IsSet())
 		{
-			GDK_SCOPE_NOT_TIME_SENSITIVE(); // (shutdown only) XGameProtocolUnregisterForActivation is not safe to call on time-sensitive threads
-			XGameProtocolUnregisterForActivation(ProtocolActivationRegistrationToken.GetValue(), true);
-			ProtocolActivationRegistrationToken.Reset();
+			GDK_SCOPE_NOT_TIME_SENSITIVE(); // (shutdown only) XGameActivationUnregisterForEvent is not safe to call on time-sensitive threads
+			XGameActivationUnregisterForEvent(GameActivationRegistrationToken.GetValue(), true);
+			GameActivationRegistrationToken.Reset();
 		}
-#endif
-
-		if (XGameRuntimeIsFeatureAvailable(XGameRuntimeFeature::XGameInvite) && GameInviteRegistrationToken.IsSet())
-		{
-			GDK_SCOPE_NOT_TIME_SENSITIVE(); // (shutdown only) XGameInviteUnregisterForEvent is not safe to call on time-sensitive threads
-			XGameInviteUnregisterForEvent(GameInviteRegistrationToken.GetValue(), true);
-			GameInviteRegistrationToken.Reset();
-		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (XGameRuntimeIsFeatureAvailable(XGameRuntimeFeature::XNetworking) && NetworkConnectivityEventToken.IsSet() )
 		{
@@ -610,7 +577,6 @@ void FGDKRuntimeModule::CacheConfiguration()
 
 
 	// cache activation protocols
-#if GDK_PROTOCOL_SUPPORT_XGAMEPROTOCOL
 	TArray<FString> RawActivationProtocols;
 	GConfig->GetArray(GetConfigSectionName(), TEXT("UriActivationProtocols"), RawActivationProtocols, GEngineIni);
 	for (FString& RawActivationProtocol : RawActivationProtocols)
@@ -630,18 +596,15 @@ void FGDKRuntimeModule::CacheConfiguration()
 		}
 	}
 
-	// check command line now
-#if GDK_PROTOCOL_SUPPORT_MS_XBL
 	// cvars may not be initialized yet, so read the value directly
 	GConfig->GetString(TEXT("ConsoleVariables"), TEXT("GDK.TitleIdUriPrefix"), GDKTitleIdUriPrefix, GEngineIni);
 
+	// always remove the Uri token from the command line so the engine's own command-line map parser doesn't trip over
 	FString CmdLine(FCommandLine::Get());
 	if (ParseAndRemoveProtocolUri(CmdLine))
 	{
 		FCommandLine::Set(*CmdLine);
 	}
-#endif //GDK_PROTOCOL_SUPPORT_MS_XBL
-#endif //GDK_PROTOCOL_SUPPORT_XGAMEPROTOCOL
 }
 
 
@@ -1008,28 +971,23 @@ bool FGDKRuntimeModule::TranslateUri( const FString& SourceUri, FString& OutDstU
 	{
 		UriScheme.ToLowerInline();
 
-#if GDK_PROTOCOL_SUPPORT_MS_XBL
 		if (UriScheme.StartsWith(TEXT("ms-xbl-")))
 		{
 			OutDstUri = GDKTitleIdUriPrefix + UriPayload;
 			return true;
 		}
-#endif
 
-#if GDK_PROTOCOL_SUPPORT_XGAMEPROTOCOL
 		const FString* UriPrefixPtr = UriActivationProtocols.Find(UriScheme);
 		if (UriPrefixPtr != nullptr)
 		{
 			OutDstUri = (*UriPrefixPtr) + UriPayload;
 			return true;
 		}
-#endif
 	}
 
 	return false;
 }
 
-#if GDK_PROTOCOL_SUPPORT_XGAMEPROTOCOL || GDK_PROTOCOL_SUPPORT_MS_XBL
 bool FGDKRuntimeModule::ParseAndRemoveProtocolUri( FString& InOutCommandLine )
 {
 	bool bResult = false;
@@ -1041,12 +999,22 @@ bool FGDKRuntimeModule::ParseAndRemoveProtocolUri( FString& InOutCommandLine )
 		FString TranslatedUri;
 		if (TranslateUri(SourceUri, TranslatedUri))
 		{
-			// update the command line now the Uri token has been parsed out
+			// always remove the Uri token from the command line so the engine's own command-line map parser doesn't trip over
 			FString UpdatedCommandLine(RawCmdLine);
 			InOutCommandLine = UpdatedCommandLine;
 
 			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Launched with URI: %s\n"), *SourceUri );
-			SetProtocolActivationUri(TranslatedUri);
+
+#if GDK_PROTOCOL_NEED_CMDLINE_URI
+			// Custom URIs and invite/join events also arrive via OnGameActivationCallback, so we skip those here to avoid a duplicate.
+			// Other ms-xbl-xxx URIs need to be parsed from the command line instead.
+			const bool bIsMSXBL = SourceUri.StartsWith(TEXT("ms-xbl-"), ESearchCase::IgnoreCase);
+			const bool bIsInvitationUri = SourceUri.Contains(TEXT("connectionString="), ESearchCase::IgnoreCase);
+			if (bIsMSXBL && !bIsInvitationUri)
+			{
+				SetProtocolActivationUri(TranslatedUri);
+			}
+#endif //GDK_PROTOCOL_NEED_CMDLINE_URI
 
 			bResult = true;
 		}
@@ -1054,10 +1022,8 @@ bool FGDKRuntimeModule::ParseAndRemoveProtocolUri( FString& InOutCommandLine )
 
 	return bResult;
 }
-#endif
 
-#if GDK_PROTOCOL_SUPPORT_XGAMEPROTOCOL || GDK_PROTOCOL_SUPPORT_MS_XBL
-void FGDKRuntimeModule::OnProtocolActivationCallback( void* Context, const char* ProtocolUri )
+void FGDKRuntimeModule::HandleProtocolActivationUri( void* Context, const char* ProtocolUri )
 {
 	FGDKRuntimeModule* RuntimeModule = (FGDKRuntimeModule*)Context;
 
@@ -1068,23 +1034,49 @@ void FGDKRuntimeModule::OnProtocolActivationCallback( void* Context, const char*
 		RuntimeModule->SetProtocolActivationUri(TranslatedUri);
 	}
 }
-#endif
 
-void FGDKRuntimeModule::OnGameInviteReceivedCallback( void* Context, const char* InviteUri )
+void FGDKRuntimeModule::OnGameActivationCallback( void* Context, const XGameActivationInfo* ActivationInfo )
 {
 	FGDKRuntimeModule* RuntimeModule = (FGDKRuntimeModule*)Context;
 
-	// record the newest invite Uri and broadcast it to all listeners
-	RuntimeModule->LastGameInviteRecivedUri = UTF8_TO_TCHAR(InviteUri);
-	ExecuteOnGameThread( UE_SOURCE_LOCATION, [RuntimeModule, Uri = RuntimeModule->LastGameInviteRecivedUri]()
+	switch (ActivationInfo->type)
 	{
-		RuntimeModule->OnGameInviteReceivedDelegate.Broadcast(Uri);
-	});
+		case XGameActivationType::Protocol:
+		{
+			// protocol activation (includes ms-xbl-<titleid>:// invite/"play here instead" Uris, see TranslateUri)
+			HandleProtocolActivationUri(Context, ActivationInfo->protocolUri);
+		}
+		break;
 
-	// forward this to the normal protocol activation handler too, for deep linking & 'play here instead' support
-#if GDK_PROTOCOL_SUPPORT_XGAMEPROTOCOL || GDK_PROTOCOL_SUPPORT_MS_XBL
-	OnProtocolActivationCallback(Context, InviteUri);
-#endif
+#if GDK_ENABLE_LEGACY_INVITE_DELEGATE
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		case XGameActivationType::PendingGameInvite:
+		{
+			XGameActivationAcceptPendingInvite(ActivationInfo->inviteUri);
+		}
+		break;
+
+		case XGameActivationType::AcceptedGameInvite:
+		{
+			// cache the Uri for a delegate that registers later, and broadcast now if one's already bound
+			RuntimeModule->LastGameInviteRecivedUri = UTF8_TO_TCHAR(ActivationInfo->inviteUri);
+			if (RuntimeModule->OnGameInviteReceivedDelegate.IsBound())
+			{
+				ExecuteOnGameThread( UE_SOURCE_LOCATION, [RuntimeModule, Uri = RuntimeModule->LastGameInviteRecivedUri]()
+				{
+					RuntimeModule->OnGameInviteReceivedDelegate.Broadcast(Uri);
+				});
+			}
+		}
+		break;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // GDK_ENABLE_LEGACY_INVITE_DELEGATE
+
+		default:
+		{
+		}
+		break;
+	}
 }
 
 
@@ -1166,6 +1158,7 @@ void FGDKRuntimeModule::ClearRuntimeErrorProcessDelegate(HRESULT hResult)
 
 FDelegateHandle FGDKRuntimeModule::RegisterGameInviteReceivedDelegate( FGDKOnGameInviteReceivedDelegate Delegate )
 {
+#if GDK_ENABLE_LEGACY_INVITE_DELEGATE
 	// if we've received an existing Uri already, send it to this new callback now
 	if (!LastGameInviteRecivedUri.IsEmpty())
 	{
@@ -1176,11 +1169,17 @@ FDelegateHandle FGDKRuntimeModule::RegisterGameInviteReceivedDelegate( FGDKOnGam
 	}
 
 	return OnGameInviteReceivedDelegate.Add(Delegate);
+#else
+	checkf(false, TEXT("RegisterGameInviteReceivedDelegate is disabled by default - define GDK_ENABLE_LEGACY_INVITE_DELEGATE=1 to use it"));
+	return FDelegateHandle();
+#endif //GDK_ENABLE_LEGACY_INVITE_DELEGATE
 }
 
 void FGDKRuntimeModule::UnregisterGameInviteReceivedDelegate( const FDelegateHandle& DelegateHandle )
 {
+#if GDK_ENABLE_LEGACY_INVITE_DELEGATE
 	OnGameInviteReceivedDelegate.Remove(DelegateHandle);
+#endif //GDK_ENABLE_LEGACY_INVITE_DELEGATE
 }
 
 

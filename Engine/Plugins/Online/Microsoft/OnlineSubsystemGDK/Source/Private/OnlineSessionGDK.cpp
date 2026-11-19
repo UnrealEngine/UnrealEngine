@@ -6,10 +6,10 @@
 #include "OnlineSessionInterfaceMpaGDK.h"
 #include "OnlineMatchmakingInterfaceGDK.h"
 #include "GDKRuntimeModule.h"
+#include "GDKThreadCheck.h"
 #include "Misc/ConfigCacheIni.h"
 
 THIRD_PARTY_INCLUDES_START
-#include <XGameInvite.h>
 #include <XGameRuntimeFeature.h>
 THIRD_PARTY_INCLUDES_END
 
@@ -25,16 +25,25 @@ FOnlineSessionGDK::FOnlineSessionGDK(FOnlineSubsystemGDK* InSubsystem)
 	, OnlineSessionMpaGDK(MakeShared<FOnlineSessionMpaGDK>(InSubsystem))
 	, GDKSubsystem(InSubsystem)
 {
-	// Sign up for Activated events, which we use to detect accepted invites while the game is running.
-	// This delegate will be called on protocol activation as well, to process session join after startup.
-	InviteAcceptedHandler = IGDKRuntimeModule::Get().RegisterGameInviteReceivedDelegate( FGDKOnGameInviteReceivedDelegate::CreateRaw( this, &FOnlineSessionGDK::SaveInviteFromActivation ));
+	// Sign up for game invite activation events directly, so we can detect accepted invites both at cold launch
+	// and while the game is running.
+	if (XGameRuntimeIsFeatureAvailable(XGameRuntimeFeature::XGame))
+	{
+		GDK_SCOPE_NOT_TIME_SENSITIVE(); // (startup only) XGameActivationRegisterForEvent is not safe to call on time-sensitive threads
+		XTaskQueueRegistrationToken Token;
+		if (SUCCEEDED(XGameActivationRegisterForEvent( GDKSubsystem->GetAsyncTaskManager()->GetGDKTaskQueue(), this, FOnlineSessionGDK::OnGameActivationCallback, &Token )))
+		{
+			GameActivationRegistrationToken = Token;
+		}
+	}
 }
 
 FOnlineSessionGDK::~FOnlineSessionGDK()
 {
-	if (IGDKRuntimeModule* GDKRuntimeModule = IGDKRuntimeModule::TryGet())
+	if (GameActivationRegistrationToken.IsSet())
 	{
-		GDKRuntimeModule->UnregisterGameInviteReceivedDelegate(InviteAcceptedHandler);
+		XGameActivationUnregisterForEvent(GameActivationRegistrationToken.GetValue(), true);
+		GameActivationRegistrationToken.Reset();
 	}
 }
 
@@ -48,6 +57,32 @@ void FOnlineSessionGDK::ClearSessionState(FGDKContextHandle GDKContext, FUniqueN
 	if (CVarXboxMpaEnabled.GetValueOnAnyThread())
 	{
 		OnlineSessionMpaGDK->ClearSessionState(GDKContext, NetID);
+	}
+}
+
+void FOnlineSessionGDK::OnGameActivationCallback( void* Context, const XGameActivationInfo* ActivationInfo )
+{
+	switch (ActivationInfo->type)
+	{
+		case XGameActivationType::PendingGameInvite:
+		{
+			// auto-accept for now - no accept/reject UI exists yet
+			XGameActivationAcceptPendingInvite(ActivationInfo->inviteUri);
+		}
+		break;
+
+		case XGameActivationType::AcceptedGameInvite:
+		{
+			// runs on the OSS's own Online Thread (GetGDKTaskQueue()) - SaveInviteFromActivation defers its
+			// real work to the next game tick itself, so no extra marshaling is needed here
+			FOnlineSessionGDK* Session = (FOnlineSessionGDK*)Context;
+			Session->SaveInviteFromActivation(UTF8_TO_TCHAR(ActivationInfo->inviteUri));
+		}
+		break;
+
+		default:
+			// protocol/deep-link activation is handled by GDKRuntime, not here
+			break;
 	}
 }
 
