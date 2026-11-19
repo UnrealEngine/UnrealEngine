@@ -79,3 +79,29 @@ protected:
 	// Combine the label and suffix of the entity name into one widget
 	virtual TSharedPtr<SWidget> ConcatenateEntityLabelWidget(TSharedPtr<SWidget> LabelWidget, TSharedPtr<SWidget> SuffixWidget);
 };
+
+//! Read-only, italic and subdued label for the transient wrapper entity of a prefab being edited in place.
+USTRUCT()
+struct FOutlinerEditInPlaceWrapperTextWidgetConstructor : public FOutlinerTextWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FOutlinerEditInPlaceWrapperTextWidgetConstructor();
+
+	//! Always routes to the non-editable widget, since the wrapper is discarded when stepping out.
+	virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+
+protected:
+	virtual TSharedPtr<SWidget> CreateNonEditableWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+};

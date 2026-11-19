@@ -13,6 +13,8 @@
 #include "EntityNameHelpers.h"
 #include "SceneGraphUtil.h"
 #include "Settings/EditorStyleSettings.h"
+#include "Styling/AppStyle.h"
+#include "Styling/SlateColor.h"
 #include "TedsTableViewerUtils.h"
 #include "Widgets/OutlinerCDOTextWidget.h"
 #include "Widgets/SBoxPanel.h"
@@ -122,6 +124,10 @@ void UOutlinerEntityTextWidgetFactory::RegisterWidgetConstructors(UE::Editor::Da
 	DataStorageUi.RegisterWidgetFactory<FOutlinerCDOTextWidgetConstructor>(DataStorageUi.FindPurpose(
 		IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", "Text").GeneratePurposeID()),
 		TColumn<FTypedElementLabelColumn>() && TColumn<FEntityTag>() && TColumn<FTypedElementClassDefaultObjectTag>());
+
+	DataStorageUi.RegisterWidgetFactory<FOutlinerEditInPlaceWrapperTextWidgetConstructor>(DataStorageUi.FindPurpose(
+		IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", "Text").GeneratePurposeID()),
+		TColumn<FTypedElementLabelColumn>() && TColumn<FEntityTag>() && TColumn<FEntityPrefabEditInPlaceWrapperTag>());
 }
 
 FOutlinerEntityTextWidgetConstructor::FOutlinerEntityTextWidgetConstructor()
@@ -291,6 +297,64 @@ TSharedPtr<SWidget> FOutlinerEntityTextWidgetConstructor::ConcatenateEntityLabel
 		.VAlign(VAlign_Center)
 		[
 			SuffixWidget.ToSharedRef()
+		];
+}
+
+FOutlinerEditInPlaceWrapperTextWidgetConstructor::FOutlinerEditInPlaceWrapperTextWidgetConstructor()
+	: Super(FOutlinerEditInPlaceWrapperTextWidgetConstructor::StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FOutlinerEditInPlaceWrapperTextWidgetConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	if (!DataStorage || !DataStorage->IsRowAvailable(TargetRow))
+	{
+		return SNew(STextBlock);
+	}
+
+	return CreateNonEditableWidget(DataStorage, DataStorageUi, TargetRow, WidgetRow, Arguments);
+}
+
+TSharedPtr<SWidget> FOutlinerEditInPlaceWrapperTextWidgetConstructor::CreateNonEditableWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	FAttributeBinder TargetRowBinder(TargetRow, DataStorage);
+
+	const FSlateFontInfo Font = FAppStyle::GetFontStyle(TEXT("NormalFontItalic"));
+
+	// Matches the styling of prefab removed-item ghost rows (FOutlinerRemovedItemTextWidgetConstructor).
+	// The marker is display-only and not part of the label, so it doesn't affect sorting or search.
+	return SNew(SHorizontalBox)
+		.ToolTipText(LOCTEXT("EditInPlaceWrapperTooltip", "Temporary wrapper for the prefab being edited in place. It isn't saved with the level."))
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(TargetRowBinder.BindData(&FTypedElementLabelColumn::Label, &GetEntityName))
+			.HighlightText(TableViewerUtils::GetHighlightTextAttribute(DataStorage, WidgetRow))
+			.Font(Font)
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("EditInPlaceWrapperMarker", "(Edit in Place)"))
+			.Font(Font)
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 		];
 }
 

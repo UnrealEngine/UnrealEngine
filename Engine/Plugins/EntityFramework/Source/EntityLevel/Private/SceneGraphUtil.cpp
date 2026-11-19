@@ -837,6 +837,12 @@ bool UE::SceneGraphUtil::CanRenameEntity(TNotNull<const verse::entity*> Entity)
 		return false;
 	}
 
+	// Transient entities (e.g. the prefab edit-in-place wrapper) are never saved, so a rename would be silently lost.
+	if (Entity->HasAnyFlags(RF_Transient))
+	{
+		return false;
+	}
+
 	// Disallow renaming entities that belong to a prefab for now.
 	const UObject* Archetype = Entity->GetArchetype();
 	checkf(Archetype != nullptr, TEXT("Expected a valid Archetype."));

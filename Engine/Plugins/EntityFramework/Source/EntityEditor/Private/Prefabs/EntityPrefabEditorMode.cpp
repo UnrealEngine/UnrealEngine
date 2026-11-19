@@ -18,6 +18,7 @@
 #include "EditorModes.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
+#include "EntityNameHelpers.h"
 #include "EntityPrefab.h"
 #include "EntityProxyActor.h"
 #include "EntityTypedElementSupport.h"
@@ -126,9 +127,11 @@ namespace EntityPrefabEditorModeLocals
 /** Creates a transient entity. The location is set so that the archetype as a child would be at the same location as the instance. */
 static TNotNull<verse::entity*> CreateTempParent(TNotNull<verse::entity*> Instance, TNotNull<verse::entity*> Archetype, UObject* Outer)
 {	
-	static const     FName        TempParentName  = FName("InlineEdit");
 	static constexpr EObjectFlags TempParentFlags = RF_Transactional | RF_Transient;
-	
+
+	// Named after the instance so the outliner's label sort keeps the edited block in the hidden instance's position.
+	const FName TempParentName = MakeUniversallyUniqueObjectName(Outer, UE::EntityNameHelpers::GetEntityNameWithoutGuid(Instance->GetFName()));
+
 	verse::entity* TempParent = NewObject<verse::entity>(Outer, TempParentName, TempParentFlags);
 	checkf(TempParent != nullptr, TEXT("Expected temp parent entity to be created successfully."));
 
@@ -215,6 +218,23 @@ static void HideEntityTree(TNotNull<verse::entity*> Entity, bool bHide)
 			{
 				SceneOutliner->FullRefresh();
 			}
+		}
+	}
+}
+
+/** Tags the temp parent's row so the outliner can present it as an in-place editing wrapper. */
+static void TagTempParentRow(TNotNull<verse::entity*> TempParent)
+{
+	using namespace UE::Editor::DataStorage;
+
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	if (Storage && Compatibility)
+	{
+		const RowHandle Row = Compatibility->FindRowWithCompatibleObject(TempParent);
+		if (Storage->IsRowAvailable(Row))
+		{
+			Storage->AddColumn<FEntityPrefabEditInPlaceWrapperTag>(Row);
 		}
 	}
 }
@@ -1010,6 +1030,7 @@ bool UEntityPrefabEditorMode::StepIntoInternal(TNotNull<verse::entity*> Instance
 	checkf(bResult, TEXT("Expected temp parent entity to be added successfully."));
 	bResult = UE::SceneGraphAPI::AddEntity(TempParent, Archetype);
 	checkf(bResult, TEXT("Expected archetype entity to be added successfully."));
+	TagTempParentRow(TempParent);
 
 	// Reset the isolate render flag for the current level
 	if (!Entries.IsEmpty())

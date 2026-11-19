@@ -105,6 +105,13 @@ struct FPrefabRemovedEntityTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+// Tag on the transient entity that wraps a prefab's archetype while the prefab is edited in place.
+USTRUCT(meta = (DisplayName = "Prefab Edit-In-Place Wrapper"))
+struct FEntityPrefabEditInPlaceWrapperTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 // An entity's archetype (the prefab CDO child it was instantiated from). Useful since GetArchetype() resolves from the object's
 // outer + name, which deletion trashes, so this stored copy is the reliable source during transactions like Undo/Redo.
 USTRUCT(meta = (DisplayName = "Archetype"))
