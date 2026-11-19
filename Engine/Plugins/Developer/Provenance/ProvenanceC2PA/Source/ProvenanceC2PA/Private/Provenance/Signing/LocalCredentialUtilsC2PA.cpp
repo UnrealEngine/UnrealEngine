@@ -12,6 +12,7 @@
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Provenance/Settings/ConfiguredPathUtilsC2PA.h"
 #include "Settings/ProvenanceSettingsPerUserC2PA.h"
 #include "Templates/UniquePtr.h"
 
@@ -416,10 +417,12 @@ namespace UE::ProvenanceC2PA::LocalCredentialUtils
 FString GetDirectory()
 {
 	const FString& Configured = GetDefault<UProvenanceSettingsPerUserC2PA>()->GeneratedCredentialDirectory.Path;
-	const FString Directory = Configured.IsEmpty() ? FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Provenance")) : Configured;
+	if (Configured.IsEmpty())
+	{
+		return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Provenance")));
+	}
 
-	// Relative paths are relative to the project directory, as the editor stores them. Absolute ones stay as they are.
-	return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Directory);
+	return ConfiguredPathUtils::ToAbsolute(Configured);
 }
 
 FLocalCredentialPaths MakePaths()

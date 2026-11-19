@@ -15,10 +15,10 @@ struct PROVENANCEC2PA_API FProvenanceC2PA_TrustSettings
 
 	/**
 	 * PEM files holding the CA certificates to trust. A signer whose chain leads to one of them is reported as
-	 * signingCredential.trusted, any other as signingCredential.untrusted. Relative paths are resolved against the root
-	 * directory, the one holding Engine/.
+	 * signingCredential.trusted, any other as signingCredential.untrusted. Relative paths are relative to the project
+	 * directory.
 	 */
-	UPROPERTY(EditAnywhere, config, Category = "Trust", meta = (FilePathFilter = "pem"))
+	UPROPERTY(EditAnywhere, config, Category = "Trust", meta = (FilePathFilter = "pem", RelativeToGameDir))
 	TArray<FFilePath> TrustAnchorFiles;
 };
 
