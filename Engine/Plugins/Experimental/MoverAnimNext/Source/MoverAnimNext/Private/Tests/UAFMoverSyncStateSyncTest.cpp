@@ -7,12 +7,29 @@
 #include "MoverSimulationExtension.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "UAFMoverHostRegistryTestTypes.h"
 #include "UAFMoverKinematicHost.h"
 #include "UAFMoverSimulationHost.h"
 #include "UAFMoverSyncStateSyncExtension.h"
 #include "UAFMoverTypes.h"
+#include "UAFMoverUtils.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "UObject/StrongObjectPtr.h"
+
+void UUAFMoverTestTurningMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+{
+	const FMoverDefaultSyncState* SyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	const FVector Forward = SyncState ? SyncState->GetOrientation_WorldSpace().Vector() : FVector::ForwardVector;
+	OutProposedMove.LinearVelocity = Forward * ForwardSpeed;
+	OutProposedMove.AngularVelocityDegrees = FVector(0.0, 0.0, YawRateDegrees);
+}
+
+void UUAFMoverTestMoverComponent::SetCurrentModeName(FName ModeName)
+{
+	FMoverSyncState SyncState = MoverSyncStateDoubleBuffer.GetReadable();
+	SyncState.MovementMode = ModeName;
+	MoverSyncStateDoubleBuffer.SetBufferedData(SyncState);
+}
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -128,24 +145,21 @@ bool FUAFMoverSyncStateSyncTest::RunTest(const FString& Parameters)
 		TestNull(TEXT("Previous step state follows the sync state it was seeded from"), Host->GetPreviousStepState().FindDataByType<FUAFMoverGraphStepResults>());
 	}
 
-	// Prediction extrapolates the start velocity
+	// Without a current movement mode the component cannot predict, through the shared helper and through the host
 	{
 		FMoverTickStartData StartState;
 		FMoverDefaultSyncState& Default = StartState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 		Default.SetTransforms_WorldSpace(FVector(100.0, 0.0, 0.0), FRotator(0.0, 90.0, 0.0), FVector(0.0, 200.0, 0.0), FVector::ZeroVector);
 		FMoverTimeStep TimeStep;
 		TimeStep.BaseSimTimeMs = 1000.0;
+
 		FUAFMoverPredictedTrajectory Predicted;
-		const bool bPredicted = Host->PredictTrajectory(TimeStep, StartState, 3, 0.5f, Predicted);
-		TestTrue(TEXT("Kinematic host predicts"), bPredicted);
-		if (TestEqual(TEXT("Three samples"), Predicted.Deltas.Num(), 3))
-		{
-			TestEqual(TEXT("Sample time"), Predicted.Deltas[2].SimTimeMs, 2000.0);
-			FTransform World = Predicted.BaseTransform;
-			World = Predicted.Deltas[1].Transform * World;
-			World = Predicted.Deltas[2].Transform * World;
-			TestTrue(TEXT("Two steps of 0.5 s at 200 cm/s move 200 cm along +Y"), World.GetTranslation().Equals(FVector(100.0, 200.0, 0.0), 0.01));
-		}
+		Predicted.Deltas.AddDefaulted();
+		TestFalse(TEXT("The helper does not predict without a movement mode"), PredictTrajectoryWithMoverComponent(*MoverComp, TimeStep, StartState, 3, 0.5f, Predicted));
+		TestEqual(TEXT("The helper leaves no samples"), Predicted.Deltas.Num(), 0);
+
+		FUAFMoverPredictedTrajectory FromHost;
+		TestFalse(TEXT("The kinematic host does not predict without a movement mode"), Host->PredictTrajectory(TimeStep, StartState, 3, 0.5f, FromHost));
 	}
 
 	// NetSerialize round trip of the three runner state types
@@ -198,6 +212,62 @@ bool FUAFMoverSyncStateSyncTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Entry bytes"), SnapshotOut.Entries[0].Snapshot.NodeData, Entry.Snapshot.NodeData);
 			TestEqual(TEXT("Entry frame"), SnapshotOut.Entries[0].CapturedFrame, 9);
 		}
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUAFMoverPredictWithMoverComponentTest,
+	"UAF.Mover.Utils.PredictTrajectoryWithMoverComponent",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FUAFMoverPredictWithMoverComponentTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::UAF::Mover;
+
+	const FName ModeName(TEXT("Turning"));
+	TStrongObjectPtr<UUAFMoverTestMoverComponent> MoverComp(NewObject<UUAFMoverTestMoverComponent>(GetTransientPackage()));
+	TStrongObjectPtr<UKinematicActorSimulation> Simulation(NewObject<UKinematicActorSimulation>(MoverComp.Get()));
+	MoverComp->SetSimulation(*Simulation);
+	MoverComp->MovementModes.Add(ModeName, NewObject<UUAFMoverTestTurningMode>(MoverComp.Get()));
+	MoverComp->SetCurrentModeName(ModeName);
+
+	// At (100, 0, 0) facing +Y
+	FMoverTickStartData StartState;
+	FMoverDefaultSyncState& Default = StartState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+	Default.SetTransforms_WorldSpace(FVector(100.0, 0.0, 0.0), FRotator(0.0, 90.0, 0.0), FVector::ZeroVector, FVector::ZeroVector);
+	FMoverTimeStep TimeStep;
+	TimeStep.BaseSimTimeMs = 1000.0;
+
+	FUAFMoverPredictedTrajectory Predicted;
+	if (!TestTrue(TEXT("The helper predicts with a current mode"), PredictTrajectoryWithMoverComponent(*MoverComp, TimeStep, StartState, 3, 0.5f, Predicted))
+		|| !TestEqual(TEXT("Three samples"), Predicted.Deltas.Num(), 3))
+	{
+		return false;
+	}
+
+	TestTrue(TEXT("The base transform is the start"), Predicted.BaseTransform.GetTranslation().Equals(FVector(100.0, 0.0, 0.0), 0.01));
+	TestTrue(TEXT("The first delta is the identity"), Predicted.Deltas[0].Transform.Equals(FTransform::Identity));
+	TestEqual(TEXT("Last sample time"), Predicted.Deltas[2].SimTimeMs, 2000.0);
+
+	// Each 0.5 s step moves 100 cm along the current facing, then turns 45 degrees
+	const FTransform World1 = Predicted.Deltas[1].Transform * Predicted.BaseTransform;
+	const FTransform World2 = Predicted.Deltas[2].Transform * World1;
+	TestTrue(TEXT("Second sample position"), World1.GetTranslation().Equals(FVector(100.0, 100.0, 0.0), 0.01));
+	TestTrue(TEXT("Second sample facing"), World1.GetRotation().AngularDistance(FRotator(0.0, 135.0, 0.0).Quaternion()) < 1.e-3);
+	const double HalfSqrt2 = 100.0 * UE_HALF_SQRT_2;
+	TestTrue(TEXT("Third sample position follows the turn"), World2.GetTranslation().Equals(FVector(100.0 - HalfSqrt2, 100.0 + HalfSqrt2, 0.0), 0.01));
+	TestTrue(TEXT("Third sample facing"), World2.GetRotation().AngularDistance(FRotator(0.0, 180.0, 0.0).Quaternion()) < 1.e-3);
+	TestTrue(TEXT("Samples carry the mode's velocity"), Predicted.Deltas[1].LinearVelocity.Equals(FVector(0.0, 200.0, 0.0), 0.01));
+
+	// The kinematic host predicts the same path through the helper
+	const TSharedPtr<IUAFMoverSimulationHost> Host = FindOrCreateHost(*Simulation);
+	FUAFMoverPredictedTrajectory FromHost;
+	if (TestNotNull(TEXT("A kinematic simulation gets a host"), Host.Get())
+		&& TestTrue(TEXT("The host predicts"), Host->PredictTrajectory(TimeStep, StartState, 3, 0.5f, FromHost))
+		&& TestEqual(TEXT("Host sample count"), FromHost.Deltas.Num(), 3))
+	{
+		TestTrue(TEXT("The host matches the helper"), FromHost.Deltas[2].Transform.Equals(Predicted.Deltas[2].Transform, 0.01));
 	}
 
 	return true;

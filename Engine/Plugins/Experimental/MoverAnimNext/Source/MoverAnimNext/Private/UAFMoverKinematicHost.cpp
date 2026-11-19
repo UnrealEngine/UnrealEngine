@@ -3,9 +3,8 @@
 #include "UAFMoverKinematicHost.h"
 
 #include "KinematicActorSimulation.h"
-#include "MovementMode.h"
 #include "MoverComponent.h"
-#include "MoverDataModelTypes.h"
+#include "UAFMoverUtils.h"
 
 namespace UE::UAF::Mover
 {
@@ -39,34 +38,13 @@ namespace UE::UAF::Mover
 		float SecondsPerStep,
 		FUAFMoverPredictedTrajectory& Out)
 	{
-		Out = FUAFMoverPredictedTrajectory();
-		const FMoverDefaultSyncState* SyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-		if (!SyncState || NumSteps <= 0)
+		UMoverComponent* Mover = MoverComp.Get();
+		if (!Mover)
 		{
+			Out = FUAFMoverPredictedTrajectory();
 			return false;
 		}
-
-		// Constant velocity: every sample keeps the start orientation and moves along the start velocity
-		const FQuat Orientation = SyncState->GetOrientation_WorldSpace().Quaternion();
-		const FVector Velocity = SyncState->GetVelocity_WorldSpace();
-		Out.BaseTransform = FTransform(Orientation, SyncState->GetLocation_WorldSpace());
-
-		// Deltas are relative to the previous sample, whose frame is the start orientation
-		const FVector StepTranslation = Orientation.UnrotateVector(Velocity * SecondsPerStep);
-
-		Out.Deltas.Reserve(NumSteps);
-		for (int32 Index = 0; Index < NumSteps; ++Index)
-		{
-			FTrajectorySampleInfo& Sample = Out.Deltas.AddDefaulted_GetRef();
-			Sample.SimTimeMs = TimeStep.BaseSimTimeMs + Index * SecondsPerStep * 1000.0;
-			Sample.LinearVelocity = Velocity;
-			Sample.Transform = FTransform::Identity;
-			if (Index > 0)
-			{
-				Sample.Transform.SetTranslation(StepTranslation);
-			}
-		}
-		return true;
+		return PredictTrajectoryWithMoverComponent(*Mover, TimeStep, StartState, NumSteps, SecondsPerStep, Out);
 	}
 
 	const UBaseMovementMode* FUAFMoverKinematicHost::FindMovementModeByName(FName ModeName) const
