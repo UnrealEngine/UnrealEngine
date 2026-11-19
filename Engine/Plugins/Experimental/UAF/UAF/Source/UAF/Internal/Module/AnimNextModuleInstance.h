@@ -35,6 +35,7 @@ struct FUAFNotifyDispatcherComponent;
 struct FAnimNextGraphInstance;
 struct FUAFSystemFactoryParams;
 struct FUAFWeakSystemReference;
+struct FUAFInstanceVariableContainer;
 
 namespace UE::UAF
 {
@@ -198,6 +199,18 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 		return InternalVariableRegistry;
 	}
 
+	/**
+	 * Adds the module components of a variable source that an instance in this module references, such as the Additional Components of a shared variable asset.
+	 * A shared variable asset has no instance of its own, so its module components run on the module that uses it.
+	 * An instance's own asset is not passed here, as its components bind on that instance, and a System source adds nothing because it has its own instance.
+	 * The module keeps one component per struct, matched like TryGetComponent, so a struct derived from one the module already has is still added.
+	 * Before the module binds its components, the new components bind with the rest; afterwards they bind in place, on the system's thread, like GetOrAddComponent.
+	 * OnBindToInstance can therefore run off the game thread, so a component that touches UObjects there should defer that work with RunTaskOnGameThread.
+	 * A component bound during a user event misses that frame's OnBeginExecution but still gets its OnEndExecution.
+	 * @param InDynamicContainer	For a source an instance other than the module made live, the container it came with. A recompile replays the source while it lives.
+	 */
+	UE_API void AddVariableSourceComponents(const UObject* InVariableSource, const TSharedPtr<FUAFInstanceVariableContainer>& InDynamicContainer = nullptr);
+
 private:
 	// Setup the entry
 	// Note that we perform initialization in two phases because we may need to access weak references to 'this' during initialization
@@ -227,6 +240,10 @@ private:
 #if WITH_EDITOR
 	// Resets internal state if the module we are bound to is recompiled in editor
 	void OnCompileJobFinished();
+
+	// Re-adds the module components that a recompile released, as migrated containers are not added again.
+	// The System's sources are re-derived from the new compile, and dynamic sources are replayed while their container lives.
+	void ReAddVariableSourceComponents();
 #endif
 
 	// Call module components' OnBeginExecution extension point
@@ -349,6 +366,27 @@ private:
 	// Shared Internal/Local containers for referenced variable sources, one per source
 	// per module instance. Dies with the module.
 	UE::UAF::FUAFInternalVariableRegistry InternalVariableRegistry;
+
+#if WITH_EDITOR
+	// Sources with module components that instances other than the module made live, such as a child's referenced or override-only sources.
+	// The module can't re-derive these after a recompile, so each is kept with the container it came with and replayed while that container lives.
+	struct FDynamicVariableSources
+	{
+		void Record(const UUAFRigVMAsset* InSource, const TSharedPtr<FUAFInstanceVariableContainer>& InContainer);
+
+		// Calls InFunction for each source whose container is still alive, and forgets the rest
+		void Replay(TFunctionRef<void(const UUAFRigVMAsset*, const TSharedPtr<FUAFInstanceVariableContainer>&)> InFunction);
+
+		void Reset()
+		{
+			Entries.Reset();
+		}
+
+	private:
+		TArray<TPair<TWeakObjectPtr<const UUAFRigVMAsset>, TWeakPtr<FUAFInstanceVariableContainer>>> Entries;
+	};
+	FDynamicVariableSources DynamicVariableSources;
+#endif
 
 #if UE_ENABLE_DEBUG_DRAWING
 	// Debug draw support

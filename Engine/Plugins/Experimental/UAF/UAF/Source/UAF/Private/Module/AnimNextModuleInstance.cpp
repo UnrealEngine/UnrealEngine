@@ -255,6 +255,7 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 		if(bIsRecreatingOnCompile && Variables.bHasBeenInitialized)
 		{
 			MigrateVariables();
+			ReAddVariableSourceComponents();
 		}
 		else
 #endif
@@ -382,6 +383,10 @@ void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
 
 		// Entries survive in the context while any other registrar still holds them.
 		InputProviderHandles.Reset();
+
+#if WITH_EDITOR
+		DynamicVariableSources.Reset();
+#endif
 	}
 
 	TickFunctions.Reset();
@@ -520,6 +525,57 @@ void FAnimNextModuleInstance::OnCompileJobFinished()
 
 	ResetBindingsAndInstanceData();
 	Initialize(FUAFSystemFactoryParams());
+}
+
+void FAnimNextModuleInstance::ReAddVariableSourceComponents()
+{
+	if (const UUAFSystem* System = GetSystem())
+	{
+		System->VisitReferencedVariableSources([this](const UObject* InReferencedVariableSource)
+		{
+			AddVariableSourceComponents(InReferencedVariableSource);
+			return true;
+		});
+	}
+
+	DynamicVariableSources.Replay([this](const UUAFRigVMAsset* InSource, const TSharedPtr<FUAFInstanceVariableContainer>& InContainer)
+	{
+		AddVariableSourceComponents(InSource, InContainer);
+	});
+}
+
+void FAnimNextModuleInstance::FDynamicVariableSources::Record(const UUAFRigVMAsset* InSource, const TSharedPtr<FUAFInstanceVariableContainer>& InContainer)
+{
+	// Instances come and go between recompiles, so drop the entries whose container has gone to keep the list to live containers
+	bool bIsRecorded = false;
+	Entries.RemoveAllSwap([InSource, &InContainer, &bIsRecorded](const TPair<TWeakObjectPtr<const UUAFRigVMAsset>, TWeakPtr<FUAFInstanceVariableContainer>>& InEntry)
+	{
+		if (!InEntry.Key.IsValid() || !InEntry.Value.IsValid())
+		{
+			return true;
+		}
+		bIsRecorded |= InEntry.Key == InSource && InEntry.Value.HasSameObject(InContainer.Get());
+		return false;
+	});
+	if (!bIsRecorded)
+	{
+		Entries.Emplace(InSource, InContainer);
+	}
+}
+
+void FAnimNextModuleInstance::FDynamicVariableSources::Replay(TFunctionRef<void(const UUAFRigVMAsset*, const TSharedPtr<FUAFInstanceVariableContainer>&)> InFunction)
+{
+	// InFunction records the live entries again
+	TArray<TPair<TWeakObjectPtr<const UUAFRigVMAsset>, TWeakPtr<FUAFInstanceVariableContainer>>> RecordedEntries = MoveTemp(Entries);
+	for (const TPair<TWeakObjectPtr<const UUAFRigVMAsset>, TWeakPtr<FUAFInstanceVariableContainer>>& Entry : RecordedEntries)
+	{
+		const UUAFRigVMAsset* Source = Entry.Key.Get();
+		const TSharedPtr<FUAFInstanceVariableContainer> Container = Entry.Value.Pin();
+		if (Source && Container)
+		{
+			InFunction(Source, Container);
+		}
+	}
 }
 #endif
 
@@ -770,6 +826,51 @@ void FAnimNextModuleInstance::RunScriptEventByName(FName InEventName, float InDe
 		FAnimNextModuleContextData ContextData(*this, InEventName, InDeltaTime);
 		ContextData.SetEventArguments(InEventArguments);
 		ScriptComponent->CallEventByName(ContextData);
+	}
+}
+
+void FAnimNextModuleInstance::AddVariableSourceComponents(const UObject* InVariableSource, const TSharedPtr<FUAFInstanceVariableContainer>& InDynamicContainer)
+{
+	const UUAFRigVMAsset* SourceAsset = Cast<UUAFRigVMAsset>(InVariableSource);
+	if (SourceAsset == nullptr || SourceAsset->IsA<UUAFSystem>())
+	{
+		return;
+	}
+
+	// During setup BindDefaultComponents binds every component next, so a source made live then only appends.
+	// Later sources become live on the system's own thread, like GetOrAddComponent, so their components bind in place.
+	const bool bBindNow = InitState > EInitState::SetupVariables;
+	for (const TInstancedStruct<FUAFAssetInstanceComponent>& SourceComponent : SourceAsset->Components)
+	{
+		if (SourceComponent.GetPtr<FUAFModuleInstanceComponent>() == nullptr)
+		{
+			continue;
+		}
+
+#if WITH_EDITOR
+		if (InDynamicContainer.IsValid())
+		{
+			DynamicVariableSources.Record(SourceAsset, InDynamicContainer);
+		}
+#endif
+
+		if (TryGetComponent(SourceComponent.GetScriptStruct()) != nullptr)
+		{
+			continue;
+		}
+
+		FUAFAssetInstanceComponent* NewComponentPtr = nullptr;
+		{
+			// External readers iterate the components under this lock. Binding stays outside it, as OnBindToInstance may add components.
+			UE::TWriteScopeLock Lock(SystemReferenceLock);
+			NewComponentPtr = &Components.Add_GetRef(SourceComponent).GetMutable<FUAFAssetInstanceComponent>();
+		}
+		FUAFAssetInstanceComponent& NewComponent = *NewComponentPtr;
+		if (bBindNow)
+		{
+			NewComponent.Instance = this;
+			NewComponent.OnBindToInstance();
+		}
 	}
 }
 

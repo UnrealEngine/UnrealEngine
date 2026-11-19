@@ -46,9 +46,12 @@ void FUAFAssetInstance::CopyDefaultComponents()
 
 void FUAFAssetInstance::BindDefaultComponents()
 {
-	for (TInstancedStruct<FUAFAssetInstanceComponent>& InstancedStruct : Components)
+	// A bind can add components through GetOrAddComponent, which binds them itself and may reallocate the array.
+	// Each component lives in its own allocation, so the one being bound stays valid.
+	const int32 NumComponentsToBind = Components.Num();
+	for (int32 ComponentIndex = 0; ComponentIndex < NumComponentsToBind; ++ComponentIndex)
 	{
-		FUAFAssetInstanceComponent& Component = InstancedStruct.GetMutable<FUAFAssetInstanceComponent>();
+		FUAFAssetInstanceComponent& Component = Components[ComponentIndex].GetMutable<FUAFAssetInstanceComponent>();
 		Component.Instance = this;
 		Component.OnBindToInstance();
 	}
