@@ -1688,6 +1688,13 @@ void USkeletalMesh::PostEditUndo()
 {
 	check(IsInGameThread());
 
+	// Rebuild the reference skeleton before Super::PostEditUndo builds the mesh and re-registers its components.
+	if (GetSkeleton())
+	{
+		constexpr bool bRebuildNameMap = false;
+		GetRefSkeleton().RebuildRefSkeleton(GetSkeleton(), bRebuildNameMap);
+	}
+
 	Super::PostEditUndo();
 	
 	{
