@@ -43,11 +43,6 @@ UActorEntitySubsystem* UActorEntitySubsystem::Get(const UObject* WorldContextObj
 	return World ? World->GetSubsystem<UActorEntitySubsystem>() : nullptr;
 }
 
-TSubclassOf<verse::possessable_component> UActorEntitySubsystem::GetDefaultPossessableComponentClass() const
-{
-	return verse::possessable_component::StaticClass();
-}
-
 void UActorEntitySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
