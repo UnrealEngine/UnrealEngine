@@ -39,5 +39,8 @@ public class TraceServices : ModuleRules
 				"TraceAnalysis",
 			}
 		);
+
+		// The thread group tests record a trace of the running process through the TraceLog API.
+		PrivateDependencyModuleNames.Add("TraceLog");
 	}
 }

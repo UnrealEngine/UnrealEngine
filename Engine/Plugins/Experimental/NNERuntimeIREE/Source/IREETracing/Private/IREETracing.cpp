@@ -67,7 +67,7 @@ void iree_tracing_set_thread_name(const char* name)
 {
 	auto name_conv = StringCast<TCHAR>((const ANSICHAR*)name);
 
-	UE::Trace::ThreadRegister((TCHAR*)name_conv.Get(), FPlatformTLS::GetCurrentThreadId(), -1);
+	UE::Trace::ThreadRegister((TCHAR*)name_conv.Get(), FPlatformTLS::GetCurrentThreadId());
 }
 
 uint32_t iree_tracing_zone_begin(const char* name, const char* file, uint32_t line)

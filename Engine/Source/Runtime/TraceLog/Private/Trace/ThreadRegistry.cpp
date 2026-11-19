@@ -17,11 +17,22 @@ extern FStatistics GTraceStatistics;
 
 static volatile FThreadGroupNode*				GGroupsHead;			// = nullptr;
 static volatile FThreadGroupNode*				GGroupsTail;			// = nullptr;
-static volatile FThreadGroupNode*				GCurrentGroup;			// = nullptr;
-static volatile FThreadInfoNode*				GUngroupedThreadsHead;	// = nullptr;
-static volatile FThreadInfoNode*				GUngroupedThreadsTail;	// = nullptr;
+static volatile FThreadInfoNode*				GThreadsHead;			// = nullptr;
+static volatile FThreadInfoNode*				GThreadsTail;			// = nullptr;
 static volatile FThreadRegistryBlock*			GRegistryBlockHead;		// = nullptr;
 static volatile uint8							GRegistryAllocLock;		// = 0;
+
+// The group the calling thread puts the threads it creates in, with the groups that were current when the open
+// ThreadGroupBegin calls were made, so that ThreadGroupEnd restores the previous group when the pairs nest. Nesting
+// is not only lexical: a blocking wait on a task worker lets the scheduler create a replacement worker on that very
+// thread, inside the scheduler's own ThreadGroupBegin/End pair, from inside whatever pair the thread already had
+// open (a thread pool creating its workers, for instance). Only ever read and written by its own thread, so plain
+// thread-locals are enough: pointers and an integer with no destructor, like GTlsState, which is safe on all
+// platforms.
+static constexpr uint32							MaxThreadGroupDepth = 8;
+static thread_local const FThreadGroupNode*		GCurrentThreadGroup;							// = nullptr;
+static thread_local const FThreadGroupNode*		GPreviousThreadGroups[MaxThreadGroupDepth];		// = {};
+static thread_local uint32						GThreadGroupDepth;								// = 0; keeps counting past MaxThreadGroupDepth
 
 ////////////////////////////////////////////////////////////////////////////////
 FThreadRegistryBlock* RegistryAllocateBlock()
@@ -82,11 +93,34 @@ static T* RegistryAllocate()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+// Appends a node to a list whose nodes are never freed. The tail is only a hint
+// of where the end is: an appender that finds the link taken steps over the
+// node that took it instead of waiting for the thread that linked it to move
+// the tail, so a thread preempted between its two steps cannot stall the others.
+template <typename NodeType>
+static void RegistryAppend(volatile NodeType* volatile* Head, volatile NodeType* volatile* TailHint, volatile NodeType* NewNode)
+{
+	volatile NodeType* Hint = AtomicLoadAcquire(TailHint);
+	volatile NodeType* volatile* Link = (Hint != nullptr) ? &Hint->Next : Head;
+	while (!AtomicCompareExchangeRelease(Link, NewNode, (volatile NodeType*)nullptr))
+	{
+		// The exchange can also fail spuriously, leaving the link still free.
+		if (volatile NodeType* Next = AtomicLoadAcquire(Link))
+		{
+			Link = &Next->Next;
+		}
+	}
+
+	// Racing appenders may store out of order. A hint that is behind the end
+	// still leads to it.
+	AtomicStoreRelease(TailHint, NewNode);
+}
+
+////////////////////////////////////////////////////////////////////////////////
 static FThreadGroupNode* CreateThreadGroup(const ANSICHAR* Name)
 {
 	FThreadGroupNode* Group = RegistryAllocate<FThreadGroupNode>();
 	Group->Next = nullptr;
-	Group->ThreadInfoHead = nullptr;
 
 	if (Name != nullptr)
 	{
@@ -101,122 +135,96 @@ static FThreadGroupNode* CreateThreadGroup(const ANSICHAR* Name)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static FThreadInfoNode* CreateThreadInfo(const ANSICHAR* Name, uint32 ThreadId, uint32 SystemId, int32 SortHint)
+static FThreadInfoNode* CreateThreadInfo(const ANSICHAR* Name, uint32 ThreadId, uint32 SystemId, uint32 Priority, uint64 AffinityMask, const FThreadGroupNode* Group)
 {
 	FThreadInfoNode* Thread = RegistryAllocate<FThreadInfoNode>();
 	Thread->Next = nullptr;
+	Thread->GroupName = (Group != nullptr) ? Group->GroupName : nullptr;
 	Thread->ThreadId = ThreadId;
 	Thread->SystemId = SystemId;
-	Thread->SortHint = SortHint;
+	Thread->Priority = Priority;
+	Thread->AffinityMask = AffinityMask;
 	memcpy(Thread->Name, Name, strlen(Name) + 1);
 
 	return Thread;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool Writer_AddThreadGroupBegin(const ANSICHAR* Name)
+const FThreadGroupNode* Writer_FindOrAddThreadGroup(const ANSICHAR* Name)
 {
-	volatile FThreadGroupNode* CurrentGroup = AtomicLoadAcquire(&GCurrentGroup);
-	if (CurrentGroup != nullptr && !strcmp((const ANSICHAR*)CurrentGroup->GroupName, Name))
+	if (Name == nullptr)
 	{
-		// Check to see if we're creating a dupe of the current ThreadGroup.
-		// This can result in Kilobytes of repeating data in the registry.
-		return false;
-	}
-
-	volatile FThreadGroupNode* NewGroup = CreateThreadGroup(Name);
-	while (true)
-	{
-		volatile FThreadGroupNode* CurrentTail = AtomicLoadAcquire(&GGroupsTail);
-		if (CurrentTail == nullptr)
-		{
-			// Race check to see if this is the first thread trying to set the initial group
-			if (AtomicCompareExchangeRelease(&GGroupsHead, NewGroup, (volatile FThreadGroupNode*)nullptr))
-			{
-				AtomicStoreRelease(&GGroupsTail, NewGroup);
-				break;
-			}
-		}
-		else
-		{
-			if (AtomicCompareExchangeRelease(&CurrentTail->Next, NewGroup, (volatile FThreadGroupNode*)nullptr))
-			{
-				AtomicStoreRelease(&GGroupsTail, NewGroup);
-				break;
-			}
-		}
-	}
-
-	// Last write will win if several threads call GroupBegin...
-	AtomicStoreRelease(&GCurrentGroup, NewGroup);
-	return true;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-void Writer_AddThreadGroupEnd()
-{
-	AtomicStoreRelease(&GCurrentGroup, (volatile FThreadGroupNode*)nullptr);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-const ANSICHAR* Writer_AddThreadInfo(uint32 ThreadId, uint32 SystemId, int32 SortHint, const ANSICHAR* Name)
-{
-	volatile FThreadInfoNode* NewThread = CreateThreadInfo(Name, ThreadId, SystemId, SortHint);
-
-	volatile FThreadGroupNode* CurrentGroup = AtomicLoadAcquire(&GCurrentGroup);
-	if (CurrentGroup == nullptr)
-	{
-		// CAS Loop to avoid any races
-		while (true)
-		{
-			volatile FThreadInfoNode* CurrentTail = AtomicLoadAcquire(&GUngroupedThreadsTail);
-			if (CurrentTail == nullptr)
-			{
-				// Same race applies for Ungrouped threads.
-				if (AtomicCompareExchangeRelease(&GUngroupedThreadsHead, NewThread, (volatile FThreadInfoNode*)nullptr))
-				{
-					AtomicStoreRelease(&GUngroupedThreadsTail, NewThread);
-					break;
-				}
-			}
-			else
-			{
-				if (AtomicCompareExchangeRelease(&CurrentTail->Next, NewThread, (volatile FThreadInfoNode*)nullptr))
-				{
-					AtomicStoreRelease(&GUngroupedThreadsTail, NewThread);
-					break;
-				}
-			}
-		}
-		return nullptr;
-	}
-
-	volatile FThreadInfoNode* CurrentThread;
-	do
-	{
-		CurrentThread = AtomicLoadRelaxed(&CurrentGroup->ThreadInfoHead);
-		AtomicStoreRelaxed(&NewThread->Next, CurrentThread);
-	}
-	while (!AtomicCompareExchangeRelease(&CurrentGroup->ThreadInfoHead, NewThread, CurrentThread));
-
-	return (const ANSICHAR*)CurrentGroup->GroupName;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-void Writer_EnumerateThreads(FThreadInfoCallback ThreadCallback, FThreadGroupCallback GroupCallback)
-{
-	for (volatile FThreadInfoNode* Thread = AtomicLoadAcquire(&GUngroupedThreadsHead); Thread != nullptr; Thread = AtomicLoadAcquire(&Thread->Next))
-	{
-		ThreadCallback(Thread);
+		Name = "";
 	}
 
 	for (volatile FThreadGroupNode* Group = AtomicLoadAcquire(&GGroupsHead); Group != nullptr; Group = AtomicLoadAcquire(&Group->Next))
 	{
-		if (AtomicLoadAcquire(&Group->ThreadInfoHead) != nullptr)
+		if (!strcmp((const ANSICHAR*)Group->GroupName, Name))
 		{
-			GroupCallback(Group);
+			return (const FThreadGroupNode*)Group;
 		}
 	}
+
+	volatile FThreadGroupNode* NewGroup = CreateThreadGroup(Name);
+	RegistryAppend(&GGroupsHead, &GGroupsTail, NewGroup);
+
+	return (const FThreadGroupNode*)NewGroup;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+const ANSICHAR* Writer_AddThreadInfo(uint32 ThreadId, uint32 SystemId, uint32 Priority, uint64 AffinityMask, const ANSICHAR* Name, const FThreadGroupNode* Group)
+{
+	volatile FThreadInfoNode* NewThread = CreateThreadInfo(Name, ThreadId, SystemId, Priority, AffinityMask, Group);
+	RegistryAppend(&GThreadsHead, &GThreadsTail, NewThread);
+
+	return NewThread->GroupName;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void Writer_EnumerateThreads(FThreadInfoCallback Callback)
+{
+	for (volatile FThreadInfoNode* Thread = AtomicLoadAcquire(&GThreadsHead); Thread != nullptr; Thread = AtomicLoadAcquire(&Thread->Next))
+	{
+		Callback(Thread);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+const FThreadGroupNode* Writer_GetCurrentThreadGroup()
+{
+	return GCurrentThreadGroup;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void Writer_SetCurrentThreadGroup(const FThreadGroupNode* Group)
+{
+	GCurrentThreadGroup = Group;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void Writer_PushThreadGroup(const FThreadGroupNode* Group)
+{
+	if (GThreadGroupDepth < MaxThreadGroupDepth)
+	{
+		GPreviousThreadGroups[GThreadGroupDepth] = GCurrentThreadGroup;
+	}
+	++GThreadGroupDepth;
+	GCurrentThreadGroup = Group;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void Writer_PopThreadGroup()
+{
+	if (GThreadGroupDepth == 0)
+	{
+		// An end without a begin: there is nothing to restore.
+		GCurrentThreadGroup = nullptr;
+		return;
+	}
+
+	--GThreadGroupDepth;
+	// Past the depth the stack remembers the previous group is unknown, so the thread is left with no group.
+	GCurrentThreadGroup = (GThreadGroupDepth < MaxThreadGroupDepth) ? GPreviousThreadGroups[GThreadGroupDepth] : nullptr;
 }
 
 } // namespace UE::Trace::Private

@@ -7,7 +7,6 @@
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 
 #include "Platform.h"
-#include "Misc/CString.h"
 #include "ThreadRegistry.h"
 #include "Trace/Detail/Channel.h"
 
@@ -18,21 +17,19 @@ namespace Trace {
 ////////////////////////////////////////////////////////////////////////////////
 UE_TRACE_MINIMAL_CHANNEL_EXTERN(TraceLogChannel)
 
-// The thread events are uncached important events, written by the thread when it
+// The thread event is an uncached important event, written by the thread when it
 // registers (see ThreadRegister()) and by the writer for the threads in the
-// registry on a connection (see Writer_SendConnectionEvents()).
+// registry on a connection (see Writer_SendBuiltInConnectionEvents()). The
+// thread's group travels in its own event (GroupName, empty for no group), so the
+// event is self-contained and does not depend on the order in which concurrently
+// registering threads reach the shared buffers.
 UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadInfo, NoSync|Important|Uncached)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, ThreadId)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, SystemId)
-	UE_TRACE_MINIMAL_EVENT_FIELD(int32, SortHint)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, AffinityMask)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Priority)
 	UE_TRACE_MINIMAL_EVENT_FIELD(AnsiString, Name)
-UE_TRACE_MINIMAL_EVENT_END()
-
-UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadGroupBegin, NoSync|Important|Uncached)
-	UE_TRACE_MINIMAL_EVENT_FIELD(AnsiString, Name)
-UE_TRACE_MINIMAL_EVENT_END()
-
-UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadGroupEnd, NoSync|Important|Uncached)
+	UE_TRACE_MINIMAL_EVENT_FIELD(AnsiString, GroupName)
 UE_TRACE_MINIMAL_EVENT_END()
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -41,8 +38,6 @@ struct FThreadEventsRegistrator
 	FThreadEventsRegistrator()
 	{
 		F$TraceThreadInfoFields::GetUid();
-		F$TraceThreadGroupBeginFields::GetUid();
-		F$TraceThreadGroupEndFields::GetUid();
 	}
 };
 
@@ -88,24 +83,18 @@ void LogStall(uint64 Start, uint64 End)
 		<< TraceStall.EndCycle(End);
 }
 
-void Writer_LogThreadInfo(uint32 ThreadId, uint32 SystemId, int32 SortHint, const ANSICHAR* Name, uint32 NameLen)
+void Writer_LogThreadInfo(uint32 ThreadId, uint32 SystemId, uint32 Priority, uint64 AffinityMask, const ANSICHAR* Name, uint32 NameLen, const ANSICHAR* GroupName)
 {
-	UE_TRACE_MINIMAL_LOG($Trace, ThreadInfo, TraceLogChannel, NameLen * sizeof(ANSICHAR))
+	// Like Name, the group name is written with its null terminator. The size
+	// covers both strings as they are the array data of the event.
+	const uint32 GroupNameLen = (GroupName != nullptr) ? uint32(strlen(GroupName)) + 1 : 0;
+	UE_TRACE_MINIMAL_LOG($Trace, ThreadInfo, TraceLogChannel, (NameLen + GroupNameLen) * sizeof(ANSICHAR))
 		<< ThreadInfo.ThreadId(ThreadId)
 		<< ThreadInfo.SystemId(SystemId)
-		<< ThreadInfo.SortHint(SortHint)
-		<< ThreadInfo.Name(Name, NameLen);
-}
-
-void Writer_LogThreadGroupBegin(const ANSICHAR* GroupName, uint32 NameLen)
-{
-	UE_TRACE_MINIMAL_LOG($Trace, ThreadGroupBegin, TraceLogChannel, NameLen * sizeof(ANSICHAR))
-		<< ThreadGroupBegin.Name(GroupName, NameLen);
-}
-
-void Writer_LogThreadGroupEnd()
-{
-	UE_TRACE_MINIMAL_LOG($Trace, ThreadGroupEnd, TraceLogChannel);
+		<< ThreadInfo.AffinityMask(AffinityMask)
+		<< ThreadInfo.Priority(Priority)
+		<< ThreadInfo.Name(Name, NameLen)
+		<< ThreadInfo.GroupName(GroupNameLen ? GroupName : "", GroupNameLen);
 }
 
 } // namespace Private
@@ -332,7 +321,7 @@ FChannel* FindChannel(FChannelId ChannelId)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void ThreadRegister(const TCHAR* Name, uint32 SystemId, int32 SortHint)
+void ThreadRegister(const TCHAR* Name, uint32 SystemId, uint32 Priority, uint64 AffinityMask, FThreadGroupHandle Group)
 {
 	using namespace Private;
 	FProfilerScope _(__func__);
@@ -341,22 +330,13 @@ void ThreadRegister(const TCHAR* Name, uint32 SystemId, int32 SortHint)
 	const uint32 ThreadId = Writer_GetThreadId();
 	const uint32 NameLen = ToAnsiCheap(NameA, Name);
 
-	// The thread events are written to the shared buffers, so they are sent ahead
-	// of the events the thread writes from now on. They are not cached: the
-	// registry keeps the thread for the enumeration on the next connections.
-	const ANSICHAR* GroupName = Writer_AddThreadInfo(ThreadId, SystemId, SortHint, NameA);
-	if (GroupName)
-	{
-		// The group is always emitted around the thread as the events of other
-		// threads can be interleaved with these in the shared buffers.
-		Writer_LogThreadGroupBegin(GroupName, (uint32)strlen(GroupName) + 1);
-		Writer_LogThreadInfo(ThreadId, SystemId, SortHint, NameA, NameLen);
-		Writer_LogThreadGroupEnd();
-	}
-	else
-	{
-		Writer_LogThreadInfo(ThreadId, SystemId, SortHint, NameA, NameLen);
-	}
+	// The thread event is written to the shared buffers, so it is sent ahead of
+	// the events the thread writes from now on. It is not cached: the registry
+	// keeps the thread for the enumeration on the next connections. The group
+	// travels in the event, so the events of other threads can be interleaved
+	// with it in the shared buffers.
+	const ANSICHAR* GroupName = Writer_AddThreadInfo(ThreadId, SystemId, Priority, AffinityMask, NameA, (const FThreadGroupNode*)Group.Group);
+	Writer_LogThreadInfo(ThreadId, SystemId, Priority, AffinityMask, NameA, NameLen, GroupName);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -367,7 +347,7 @@ void ThreadGroupBegin(const TCHAR* Name)
 
 	ANSICHAR NameA[96];
 	ToAnsiCheap(NameA, Name);
-	Writer_AddThreadGroupBegin(NameA);
+	Writer_PushThreadGroup(Writer_FindOrAddThreadGroup(NameA));
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -376,7 +356,19 @@ void ThreadGroupEnd()
 	using namespace Private;
 	FProfilerScope _(__func__);
 
-	Writer_AddThreadGroupEnd();
+	Writer_PopThreadGroup();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FThreadGroupHandle ThreadGroupGetCurrent()
+{
+	return FThreadGroupHandle{ Private::Writer_GetCurrentThreadGroup() };
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void ThreadGroupSetCurrent(FThreadGroupHandle Group)
+{
+	Private::Writer_SetCurrentThreadGroup((const Private::FThreadGroupNode*)Group.Group);
 }
 
 } // namespace Trace

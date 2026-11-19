@@ -7,6 +7,7 @@
 #include "Containers/UnrealString.h"
 #include "HAL/PlatformTLS.h"
 #include "HAL/PlatformAffinity.h"
+#include "Trace/Trace.h"
 
 class FRunnable;
 class FTlsAutoCleanup;
@@ -133,6 +134,15 @@ public:
 		return ThreadPriority;
 	}
 
+	/**
+	 * Returns the trace thread group this thread was created in: the group the creating thread had open
+	 * (UE::Trace::ThreadGroupBegin) when it called Create. Captured before the platform thread starts.
+	 */
+	UE::Trace::FThreadGroupHandle GetTraceThreadGroup() const
+	{
+		return TraceThreadGroup;
+	}
+
 	/** Default constructor. */
 	CORE_API FRunnableThread();
 
@@ -187,6 +197,9 @@ protected:
 
 	/** ID set during thread creation. */
 	uint32 ThreadID;
+
+	/** Trace thread group the creating thread had open when it created this thread. Passed to UE::Trace::ThreadRegister by the new thread. */
+	UE::Trace::FThreadGroupHandle TraceThreadGroup;
 
 private:
 

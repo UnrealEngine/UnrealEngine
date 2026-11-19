@@ -2007,28 +2007,42 @@ void FTraceAnalyzer::OnThreadInfoInternal(const FOnEventContext& Context)
 
 	ThreadInfo->SystemId = EventData.GetValue<uint32>("SystemId");
 	ThreadInfo->SortHint = EventData.GetValue<int32>("SortHint", INT_MAX);
-	ThreadInfo->Priority = static_cast<EThreadPriority>(EventData.GetValue<uint32>("Priority", TPri_Num));
+	// The runtime traces the EThreadPriority value, or a value outside its range when the priority is not known.
+	const uint32 TracedPriority = EventData.GetValue<uint32>("Priority", TPri_Num);
+	ThreadInfo->Priority = (TracedPriority < TPri_Num) ? static_cast<EThreadPriority>(TracedPriority) : TPri_Num;
 
-	// For backward compatibility, infer the thread priority from the SortHint value.
+	// Older runtimes traced a sort hint derived from the thread priority, instead of the priority. Each one is
+	// inferred from the other, so both are available whichever the trace has.
+	int8 PriRemap[][2] = {
+		{ TPri_TimeCritical,		0x10 },
+		{ TPri_Highest,				0x20 },
+		{ TPri_AboveNormal,			0x30 },
+		{ TPri_Normal,				0x40 },
+		{ TPri_SlightlyBelowNormal,	0x50 },
+		{ TPri_BelowNormal,			0x60 },
+		{ TPri_Lowest,				0x70 },
+	};
+	static_assert(TPri_Num == UE_ARRAY_COUNT(PriRemap), "Please update PriRemap when adding/removing thread priorities. Many thanks.");
 	if (ThreadInfo->Priority == TPri_Num &&
 		ThreadInfo->SortHint != INT_MAX)
 	{
-		// See FThreadManager::AddThread() in Engine\Source\Runtime\Core\Private\HAL\ThreadingBase.cpp
-		int8 PriRemap[][2] = {
-			{ TPri_TimeCritical,		0x10 },
-			{ TPri_Highest,				0x20 },
-			{ TPri_AboveNormal,			0x30 },
-			{ TPri_Normal,				0x40 },
-			{ TPri_SlightlyBelowNormal,	0x50 },
-			{ TPri_BelowNormal,			0x60 },
-			{ TPri_Lowest,				0x70 },
-		};
-		static_assert(TPri_Num == UE_ARRAY_COUNT(PriRemap), "Please update PriRemap when adding/removing thread priorities. Many thanks.");
 		for (auto Candidate : PriRemap)
 		{
 			if (ThreadInfo->SortHint == Candidate[1])
 			{
 				ThreadInfo->Priority = static_cast<EThreadPriority>(Candidate[0]);
+				break;
+			}
+		}
+	}
+	else if (ThreadInfo->Priority != TPri_Num &&
+		ThreadInfo->SortHint == INT_MAX)
+	{
+		for (auto Candidate : PriRemap)
+		{
+			if (ThreadInfo->Priority == Candidate[0])
+			{
+				ThreadInfo->SortHint = Candidate[1];
 				break;
 			}
 		}
@@ -2040,11 +2054,27 @@ void FTraceAnalyzer::OnThreadInfoInternal(const FOnEventContext& Context)
 	ThreadInfo->Name[Name.Len()] = '\0';
 	FMemory::Memcpy(ThreadInfo->Name.GetData(), Name.GetData(), Name.Len());
 
-	if (ThreadInfo->GroupName.Num() <= 0)
+	// The runtime writes the group on the thread's own event, so a non-empty name is self-contained and wins over
+	// the ThreadGroupBegin/End state. An absent or empty field falls back to that state, which covers old traces and
+	// a trimmed old trace (the trimmer re-emits the ThreadInfo with an empty group field but keeps the group events).
+	FAnsiStringView GroupName;
+	EventData.GetString("GroupName", GroupName);
+	// The runtime writes the name with its null terminator; drop it so the length is the real length.
+	while (GroupName.Len() > 0 && GroupName[GroupName.Len() - 1] == '\0')
 	{
-		if (const TArray<uint8>* GroupName = State.Threads.GetGroupName())
+		GroupName.LeftChopInline(1);
+	}
+	if (GroupName.Len() > 0)
+	{
+		ThreadInfo->GroupName.SetNumUninitialized(GroupName.Len() + 1);
+		ThreadInfo->GroupName[GroupName.Len()] = '\0';
+		FMemory::Memcpy(ThreadInfo->GroupName.GetData(), GroupName.GetData(), GroupName.Len());
+	}
+	else if (ThreadInfo->GroupName.Num() <= 0)
+	{
+		if (const TArray<uint8>* LegacyGroupName = State.Threads.GetGroupName())
 		{
-			ThreadInfo->GroupName = *GroupName;
+			ThreadInfo->GroupName = *LegacyGroupName;
 		}
 	}
 

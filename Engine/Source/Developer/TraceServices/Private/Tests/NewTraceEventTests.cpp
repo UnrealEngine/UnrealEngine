@@ -162,7 +162,15 @@ namespace NewTraceEventTestHelpers
 			}
 		};
 
-		const uint32 ThreadId = Writer.RegisterThread(ANSITEXTVIEW("MainThread"), 0, 0, false);
+		auto RegisterThread = [&Writer](FAnsiStringView ThreadName)
+		{
+			constexpr uint32 SystemId = 0;
+			constexpr uint32 Priority = FTraceWriterThreadInfo::UnknownPriority;
+			constexpr bool bShouldWriteThreadInfo = false;
+			return Writer.RegisterThread(ThreadName, FAnsiStringView(), SystemId, Priority, FTraceWriterThreadInfo::DefaultAffinityMask, bShouldWriteThreadInfo);
+		};
+
+		const uint32 ThreadId = RegisterThread(ANSITEXTVIEW("MainThread"));
 
 		// Changing the current thread writes the packet with the event descriptions (or with the events written before
 		// the new-trace event).
@@ -172,7 +180,7 @@ namespace NewTraceEventTestHelpers
 		}
 		if (Layout.bSyncEventsBeforeNewTrace)
 		{
-			Writer.SetCurrentThread(Writer.RegisterThread(ANSITEXTVIEW("OtherThread"), 0, 0, false));
+			Writer.SetCurrentThread(RegisterThread(ANSITEXTVIEW("OtherThread")));
 			WriteSyncEvents();
 		}
 		Writer.SetCurrentThread(ThreadId);

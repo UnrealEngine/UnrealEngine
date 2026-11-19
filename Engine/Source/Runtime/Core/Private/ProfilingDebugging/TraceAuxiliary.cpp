@@ -4,6 +4,7 @@
 
 #include "BuildSettings.h"
 #include "Containers/AnsiString.h"
+#include "HAL/PlatformAffinity.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "ProfilingDebugging/StringsTrace.h"
@@ -2874,7 +2875,13 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 	GTraceAuxiliary.EnableCommandlineChannelsPostInitialize();
 
 	check(IsInGameThread());
-	UE::Trace::ThreadRegister(TEXT("GameThread"), FPlatformTLS::GetCurrentThreadId(), -1);
+	UE::Trace::ThreadRegister(
+		TEXT("GameThread"),
+		FPlatformTLS::GetCurrentThreadId(),
+		uint32(FPlatformAffinity::GetGameThreadPriority()),
+		FPlatformAffinity::GetMainGameMask(),
+		UE::Trace::FThreadGroupHandle()
+	);
 
 	// Setup known on connection callbacks
 	OnConnection.AddStatic(FStringTrace::OnConnection);

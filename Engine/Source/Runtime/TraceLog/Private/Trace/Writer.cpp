@@ -77,9 +77,7 @@ static void		Writer_Close();
 static void		Writer_CloseNoFlush();
 
 ////////////////////////////////////////////////////////////////////////////////
-void Writer_LogThreadGroupBegin(const ANSICHAR*, uint32);
-void Writer_LogThreadGroupEnd();
-void Writer_LogThreadInfo(uint32, uint32, int32, const ANSICHAR*, uint32);
+void Writer_LogThreadInfo(uint32, uint32, uint32, uint64, const ANSICHAR*, uint32, const ANSICHAR*);
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FTraceGuid
@@ -694,23 +692,9 @@ uint8* Writer_AllocateActiveSharedBufferRedirect(uint32 Uid, uint32 Size)
 ////////////////////////////////////////////////////////////////////////////////
 static void Writer_WriteThreadInfo(volatile FThreadInfoNode* Thread)
 {
-	Writer_LogThreadInfo(Thread->ThreadId, Thread->SystemId, Thread->SortHint, (const ANSICHAR*)Thread->Name, (uint32)strlen((const ANSICHAR*)Thread->Name) + 1);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-static void Writer_WriteThreadGroup(volatile FThreadGroupNode* Group)
-{
-	Writer_LogThreadGroupBegin((const ANSICHAR*)Group->GroupName, (uint32)strlen((const ANSICHAR*)Group->GroupName) + 1);
-
-	for (volatile FThreadInfoNode* Thread = AtomicLoadAcquire(&Group->ThreadInfoHead); Thread != nullptr; Thread = AtomicLoadRelaxed(&Thread->Next))
-	{
-		Writer_WriteThreadInfo(Thread);
-	}
-
-	// The group is always ended, even if threads can still be added to it. The
-	// analysis would otherwise add the threads of the events that follow (ex. the
-	// ungrouped threads) to the group.
-	Writer_LogThreadGroupEnd();
+	// Each thread carries its own group name, so the registered threads are
+	// replayed in registration order.
+	Writer_LogThreadInfo(Thread->ThreadId, Thread->SystemId, Thread->Priority, Thread->AffinityMask, (const ANSICHAR*)Thread->Name, (uint32)strlen((const ANSICHAR*)Thread->Name) + 1, Thread->GroupName);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -730,7 +714,7 @@ static void Writer_SendBuiltInConnectionEvents(EChannelEnumeration ChannelEnumer
 		<< NewTrace.PointerSize(uint8(sizeof(void*)))
 		<< NewTrace.StartDateTime(GStartDateTime);
 
-	Writer_EnumerateThreads(&Writer_WriteThreadInfo, &Writer_WriteThreadGroup);
+	Writer_EnumerateThreads(&Writer_WriteThreadInfo);
 
 	// Announce the channels with their current state. A connection restarts the
 	// tracking of the new channels, which the updates announce; a snapshot must
@@ -1114,7 +1098,7 @@ static void Writer_WorkerUpdate()
 ////////////////////////////////////////////////////////////////////////////////
 static void Writer_WorkerThread()
 {
-	ThreadRegister(TEXT("Trace"), 0, INT_MAX);
+	ThreadRegister(TEXT("Trace"), 0);
 
 	// Don't set GBlockPoolMaxSize until the spawning thread is fully done
 	while (!AtomicCompareExchangeAcquire(&GUpdateInProgress, 1u, 0u)) {

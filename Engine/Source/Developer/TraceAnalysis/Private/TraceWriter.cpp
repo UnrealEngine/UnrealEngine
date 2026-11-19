@@ -597,8 +597,10 @@ void FTraceWriter::DeclareDefaultEvents()
 	ThreadInfoEventId = DeclareEvent(ANSITEXTVIEW("$Trace"), ANSITEXTVIEW("ThreadInfo"), ETraceWriterEventFlags::ImportantNoSync)
 		.Field(ANSITEXTVIEW("ThreadId"), ETraceWriterFieldType::Uint32)
 		.Field(ANSITEXTVIEW("SystemId"), ETraceWriterFieldType::Uint32)
-		.Field(ANSITEXTVIEW("SortHint"), ETraceWriterFieldType::Int32)
+		.Field(ANSITEXTVIEW("AffinityMask"), ETraceWriterFieldType::Uint64)
+		.Field(ANSITEXTVIEW("Priority"), ETraceWriterFieldType::Uint32)
 		.Field(ANSITEXTVIEW("Name"), ETraceWriterFieldType::AnsiString)
+		.Field(ANSITEXTVIEW("GroupName"), ETraceWriterFieldType::AnsiString)
 		.End();
 
 	ThreadGroupBeginEventId = DeclareEvent(ANSITEXTVIEW("$Trace"), ANSITEXTVIEW("ThreadGroupBegin"), ETraceWriterEventFlags::ImportantNoSync)
@@ -664,7 +666,13 @@ uint32 FTraceWriter::GetOrDeclareUnknownEventId()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-uint32 FTraceWriter::RegisterThread(FAnsiStringView ThreadName, uint32 SystemId, int32 SortHint, bool bShouldWriteThreadInfo)
+uint32 FTraceWriter::RegisterThread(
+	FAnsiStringView ThreadName,
+	FAnsiStringView GroupName,
+	uint32 SystemId,
+	uint32 Priority,
+	uint64 AffinityMask,
+	bool bShouldWriteThreadInfo)
 {
 	const FTraceWriterThreadInfo* FoundThread = Threads.FindByPredicate(
 		[&ThreadName](const FTraceWriterThreadInfo& ThreadInfo)
@@ -678,13 +686,20 @@ uint32 FTraceWriter::RegisterThread(FAnsiStringView ThreadName, uint32 SystemId,
 	}
 
 	const uint32 ThreadId = uint32(Threads.Num());
-	RegisterCustomThread(ThreadId, ThreadName, SystemId, SortHint, bShouldWriteThreadInfo);
+	RegisterCustomThread(ThreadId, ThreadName, GroupName, SystemId, Priority, AffinityMask, bShouldWriteThreadInfo);
 	return ThreadId;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTraceWriter::RegisterCustomThread(uint32 ThreadId, FAnsiStringView ThreadName, uint32 SystemId, int32 SortHint, bool bShouldWriteThreadInfo)
+void FTraceWriter::RegisterCustomThread(
+	uint32 ThreadId,
+	FAnsiStringView ThreadName,
+	FAnsiStringView GroupName,
+	uint32 SystemId,
+	uint32 Priority,
+	uint64 AffinityMask,
+	bool bShouldWriteThreadInfo)
 {
 	const uint32 NumThreads = uint32(Threads.Num());
 
@@ -702,12 +717,14 @@ void FTraceWriter::RegisterCustomThread(uint32 ThreadId, FAnsiStringView ThreadN
 	FTraceWriterThreadInfo& Thread = Threads[ThreadId];
 	Thread.Id = ThreadId;
 	Thread.Name = FAnsiString(ThreadName);
+	Thread.GroupName = FAnsiString(GroupName);
 	Thread.SystemId = SystemId;
-	Thread.SortHint = SortHint;
+	Thread.Priority = Priority;
+	Thread.AffinityMask = AffinityMask;
 
 	if (bShouldWriteThreadInfo)
 	{
-		WriteThreadInfo(Thread.Id, Thread.Name, Thread.SystemId, Thread.SortHint);
+		WriteThreadInfo(Thread.Id, Thread.Name, Thread.GroupName, Thread.SystemId, Thread.Priority, Thread.AffinityMask);
 	}
 }
 
@@ -722,12 +739,18 @@ void FTraceWriter::WriteThreadInfo(uint32 ThreadId)
 	}
 
 	const FTraceWriterThreadInfo& Thread = Threads[ThreadId];
-	WriteThreadInfo(Thread.Id, Thread.Name, Thread.SystemId, Thread.SortHint);
+	WriteThreadInfo(Thread.Id, Thread.Name, Thread.GroupName, Thread.SystemId, Thread.Priority, Thread.AffinityMask);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTraceWriter::WriteThreadInfo(uint32 ThreadId, FAnsiStringView ThreadName, uint32 SystemId, int32 SortHint)
+void FTraceWriter::WriteThreadInfo(
+	uint32 ThreadId,
+	FAnsiStringView ThreadName,
+	FAnsiStringView GroupName,
+	uint32 SystemId,
+	uint32 Priority,
+	uint64 AffinityMask)
 {
 	if (ThreadInfoEventId == 0)
 	{
@@ -737,12 +760,18 @@ void FTraceWriter::WriteThreadInfo(uint32 ThreadId, FAnsiStringView ThreadName, 
 
 	SetCurrentThreadImportants();
 
-	WriteEvent(ThreadInfoEventId) // ImportantNoSync
+	FTraceWriterEventBuilder& Event = WriteEvent(ThreadInfoEventId); // ImportantNoSync
+	Event
 		.Field(0, ThreadId)
 		.Field(1, SystemId)
-		.Field(2, SortHint)
-		.Field(3, ThreadName)
-		.End();
+		.Field(2, AffinityMask)
+		.Field(3, Priority)
+		.Field(4, ThreadName);
+	if (!GroupName.IsEmpty())
+	{
+		Event.Field(5, GroupName);
+	}
+	Event.End();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

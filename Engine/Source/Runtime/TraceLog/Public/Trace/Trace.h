@@ -173,6 +173,22 @@ struct FChannelInfo
 class FChannel;
 
 /**
+ * Opaque handle to a thread group, as returned by ThreadGroupGetCurrent(). A default constructed handle means
+ * "no group". Handles never expire and can be passed between threads, which is how the creator of a thread hands
+ * its current group to the new thread (see ThreadRegister()). This is a small standalone header so that Core can
+ * store the handle on its thread object without pulling in the rest of the trace API.
+ */
+struct FThreadGroupHandle
+{
+	const void* Group = nullptr;
+
+	bool IsSet() const { return Group != nullptr; }
+
+	bool operator == (const FThreadGroupHandle& Other) const { return Group == Other.Group; }
+	bool operator != (const FThreadGroupHandle& Other) const { return Group != Other.Group; }
+};
+
+/**
  * Allocate memory callback
  * @param Size Size to allocate
  * @param Alignment Alignment of memory
@@ -256,7 +272,7 @@ struct FStatistics
 	uint32	CacheAllocated			= 0;	// Total memory allocated in cache buffers
 	uint32	CacheUsed				= 0;	// Used cache memory; Important-marked events are stored in the cache.
 	uint32	CacheWaste				= 0;	// Unused memory from retired cache buffers
-	uint32	ThreadRegistryAllocated = 0;	// Memory allocated for ThreadInfo/GroupBegin event data stored in the ThreadRegistry
+	uint32	ThreadRegistryAllocated = 0;	// Memory allocated for the threads and thread groups stored in the ThreadRegistry
 };
 
 struct FSendFlags
@@ -437,25 +453,71 @@ UE_TRACE_API void	EnumerateChannels(ChannelIterFunc IterFunc, void* User) UE_TRA
  */
 UE_TRACE_API void	EnumerateChannels(ChannelIterCallback IterFunc, void* User) UE_TRACE_IMPL();
 
-/**
- * Register a new thread in Trace. This is a requirement before tracing anything from the thread.
- * @param Name Display name of thread
- * @param SystemId Platform specific thread id
- * @param SortHint Suggestion on how to order thread in presentation
- */
-UE_TRACE_API void	ThreadRegister(const TCHAR* Name, uint32 SystemId, int32 SortHint) UE_TRACE_IMPL();
+/** The priority of a thread registered without a known priority (see /ref ThreadRegister). */
+inline constexpr uint32 ThreadPriorityUnknown = 0xFFFF;
 
 /**
- * Define a group of threads with similar use. Any thread created within this call and /ref ThreadGroupEnd
- * will be grouped together.
+ * Register a new thread in Trace and put it in a thread group. Must be called from the thread being registered.
+ * The group is normally the one the creating thread had open when it created this thread; the creator reads it
+ * with /ref ThreadGroupGetCurrent and hands it over to the new thread.
+ * @param Name Display name of thread
+ * @param SystemId Platform specific thread id
+ * @param Priority Thread priority, as an EThreadPriority value (Core), or /ref ThreadPriorityUnknown
+ * @param AffinityMask Threads affinity mask
+ * @param Group Thread group the thread belongs to, or a default handle for no group
+ */
+UE_TRACE_API void	ThreadRegister(const TCHAR* Name, uint32 SystemId, uint32 Priority = ThreadPriorityUnknown, uint64 AffinityMask = ~0ull, FThreadGroupHandle Group = FThreadGroupHandle()) UE_TRACE_IMPL();
+
+/**
+ * Define a group of threads with similar use. The group becomes the current group of the calling thread only;
+ * any thread the calling thread creates until the matching /ref ThreadGroupEnd is put in it. Threads created by
+ * other threads are not affected. Begin/End pairs nest: a pair opened inside another (for instance the task
+ * scheduler creating a worker from a blocking wait on the calling thread) restores the outer group when it ends.
+ * Prefer /ref FThreadGroupScope, which cannot miss its end.
  * @param Name Display name of group
  */
 UE_TRACE_API void	ThreadGroupBegin(const TCHAR* Name) UE_TRACE_IMPL();
 
 /**
- * End a group of threads with similar use. See /ref ThreadGroupBegin. 
+ * End the group opened by the matching /ref ThreadGroupBegin on the calling thread, and make the group that was
+ * current before that Begin the current group again. Without an open Begin the calling thread is left with no
+ * group.
  */
 UE_TRACE_API void	ThreadGroupEnd() UE_TRACE_IMPL();
+
+/**
+ * @return the current thread group of the calling thread, or a default handle if no group is open
+ */
+UE_TRACE_API FThreadGroupHandle	ThreadGroupGetCurrent() UE_TRACE_IMPL({});
+
+/**
+ * Make a previously obtained group the current thread group of the calling thread, replacing the current group
+ * only: the open /ref ThreadGroupBegin pairs are not affected and their ends still restore the groups they saved.
+ * A default handle leaves the calling thread with no group.
+ * @param Group Handle obtained from /ref ThreadGroupGetCurrent
+ */
+UE_TRACE_API void	ThreadGroupSetCurrent(FThreadGroupHandle Group) UE_TRACE_IMPL();
+
+/**
+ * Scoped thread group: a /ref ThreadGroupBegin whose /ref ThreadGroupEnd cannot be missed, so the group that was
+ * current on the calling thread is restored when it leaves scope and scopes can be nested.
+ */
+class FThreadGroupScope
+{
+public:
+	explicit FThreadGroupScope(const TCHAR* Name)
+	{
+		ThreadGroupBegin(Name);
+	}
+
+	~FThreadGroupScope()
+	{
+		ThreadGroupEnd();
+	}
+
+	FThreadGroupScope(const FThreadGroupScope&) = delete;
+	FThreadGroupScope& operator=(const FThreadGroupScope&) = delete;
+};
 
 /**
  * Attempts to find the corresponding channel object given a channel name.

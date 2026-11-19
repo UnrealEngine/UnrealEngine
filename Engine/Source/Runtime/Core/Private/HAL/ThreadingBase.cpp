@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HAL/ThreadingBase.h"
+#include "GenericPlatform/GenericPlatformAffinity.h"
 #include "UObject/NameTypes.h"
 #include "Stats/Stats.h"
 #include "Misc/CommandLine.h"
@@ -502,37 +503,25 @@ namespace UE::Core::Private
 
 void FThreadManager::AddThread(uint32 ThreadId, FRunnableThread* Thread)
 {
-	// Convert the thread's priority into an ordered value that is suitable
-	// for sorting. Note we're using higher values so as to not collide with
-	// existing trace data that's using TPri directly, and leaving gaps so
-	// values can be added in between should need be
-	int8 PriRemap[][2] = {
-		{ TPri_TimeCritical,		0x10 },
-		{ TPri_Highest,				0x20 },
-		{ TPri_AboveNormal,			0x30 },
-		{ TPri_Normal,				0x40 },
-		{ TPri_SlightlyBelowNormal,	0x50 },
-		{ TPri_BelowNormal,			0x60 },
-		{ TPri_Lowest,				0x70 },
-	};
-	static_assert(TPri_Num == UE_ARRAY_COUNT(PriRemap), "Please update PriRemap when adding/removing thread priorities. Many thanks.");
-	int32 SortHint = UE_ARRAY_COUNT(PriRemap);
-	for (auto Candidate : PriRemap)
+	
+    // Note that this must be called from thread being registered. Fake threads (and forkable threads, which are
+	// fake until the fork) are added from the creating thread, so registering them would put the creator's
+	// trace thread id under their name; the real thread a forkable thread creates after the fork registers itself.
+	if (Thread->GetThreadType() == FRunnableThread::ThreadType::Real)
 	{
-		if (Candidate[0] == Thread->GetThreadPriority())
-		{
-			SortHint = Candidate[1];
-			break;
-		}
-	}
-
-	// Note that this must be called from thread being registered.
-	UE::Trace::ThreadRegister(*(Thread->GetThreadName()), Thread->GetThreadID(), SortHint);
+		UE::Trace::ThreadRegister(
+			*Thread->GetThreadName(),
+			Thread->GetThreadID(),
+			uint32(Thread->GetThreadPriority()),
+			Thread->ThreadAffinityMask,
+			Thread->GetTraceThreadGroup()
+		);
 
 #if PLATFORM_LINUX
-	// After TraceLog registers its thread_local context, so this thread's FTlsAutoCleanup instances are destroyed before it
-	UE::Core::Private::RegisterTlsAutoCleanupDrain();
+		// After TraceLog registers its thread_local context, so this thread's FTlsAutoCleanup instances are destroyed before it
+		UE::Core::Private::RegisterTlsAutoCleanupDrain();
 #endif
+	}
 
 	const bool bIsSingleThreadEnvironment = FPlatformProcess::SupportsMultithreading() == false;
 
@@ -992,6 +981,10 @@ FRunnableThread* FRunnableThread::Create(
 
 void FRunnableThread::SetupCreatedThread(FRunnableThread*& NewThread, class FRunnable* InRunnable,  const TCHAR* ThreadName, uint32 InStackSize, EThreadPriority InThreadPri, uint64 InThreadAffinityMask, EThreadCreateFlags InCreateFlags)
 {
+	// The new thread registers itself with Trace from inside CreateInternal, so it must be able to read the
+	// creator's current thread group from the thread object by then.
+	NewThread->TraceThreadGroup = UE::Trace::ThreadGroupGetCurrent();
+
 	// Call the thread's create method
 	bool bIsValid = NewThread->CreateInternal(InRunnable, ThreadName, InStackSize, InThreadPri, InThreadAffinityMask, InCreateFlags);
 
@@ -1894,6 +1887,8 @@ protected:
 	{
 		check(RealThread == nullptr);
 		RealThread = FPlatformProcess::CreateRunnableThread();
+		// The group was captured when the forkable thread was created, which may be long before the fork.
+		RealThread->TraceThreadGroup = TraceThreadGroup;
 		bool bCreated = RealThread->CreateInternal(Runnable, *GetThreadName(), CachedStackSize, CachedPriority, ThreadAffinityMask, EThreadCreateFlags::None);
 
 		if (bCreated)

@@ -34,26 +34,38 @@ class FTraceWriterThreadInfo final
 
 public:
 	FTraceWriterThreadInfo() = default;
-	FTraceWriterThreadInfo(uint32 InThreadId, FAnsiStringView InName, uint32 InSystemId = 0, int32 InSortHint = 0)
+	FTraceWriterThreadInfo(uint32 InThreadId, FAnsiStringView InName, FAnsiStringView InGroupName = FAnsiStringView(), uint32 InSystemId = 0, uint32 InPriority = UnknownPriority, uint64 InAffinityMask = DefaultAffinityMask)
 		: Id(InThreadId)
 		, Name(InName)
+		, GroupName(InGroupName)
 		, SystemId(InSystemId)
-		, SortHint(InSortHint)
+		, Priority(InPriority)
+		, AffinityMask(InAffinityMask)
 	{
 	}
 
 	[[nodiscard]] uint32 GetId() const { return Id; }
 	[[nodiscard]] const FAnsiString& GetName() const { return Name; }
+	/** The thread group name; empty if the thread is not in a group. */
+	[[nodiscard]] const FAnsiString& GetGroupName() const { return GroupName; }
 	[[nodiscard]] uint32 GetSystemId() const { return SystemId; }
-	[[nodiscard]] int32 GetSortHint() const { return SortHint; }
+	/** The thread priority, as an EThreadPriority value, or UnknownPriority. */
+	[[nodiscard]] uint32 GetPriority() const { return Priority; }
+	[[nodiscard]] uint64 GetAffinityMask() const { return AffinityMask; }
 
 	static constexpr uint32 InvalidThreadId = ~0u;
+	/** Matches UE::Trace::ThreadPriorityUnknown. */
+	static constexpr uint32 UnknownPriority = 0xFFFF;
+	/** Matches the default of UE::Trace::ThreadRegister. */
+	static constexpr uint64 DefaultAffinityMask = ~0ull;
 
 private:
 	uint32 Id = InvalidThreadId;
 	FAnsiString Name;
+	FAnsiString GroupName;
 	uint32 SystemId = 0;
-	int32 SortHint = 0;
+	uint32 Priority = UnknownPriority;
+	uint64 AffinityMask = DefaultAffinityMask;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -692,13 +704,21 @@ public:
 	 * will call WriteThreadInfo() automatically.
 	 *
 	 * @param ThreadName - The thread name
+	 * @param GroupName - The thread group name (empty for no group); written in the GroupName field of $Trace.ThreadInfo
 	 * @param SystemId - The system thread id
-	 * @param SortHint - A hint for sorting priority
+	 * @param Priority - The thread priority, as an EThreadPriority value, or FTraceWriterThreadInfo::UnknownPriority
+	 * @param AffinityMask - The thread affinity mask
 	 * @param bShouldWriteThreadInfo - Wherever should write the $Trace.ThreadInfo or not
 	 *
 	 * @returns the thread id for the new trace thread
 	 */
-	UE_API uint32 RegisterThread(FAnsiStringView ThreadName, uint32 SystemId = 0, int32 SortHint = 0, bool bShouldWriteThreadInfo = true);
+	UE_API uint32 RegisterThread(
+		FAnsiStringView ThreadName,
+		FAnsiStringView GroupName = FAnsiStringView(),
+		uint32 SystemId = 0,
+		uint32 Priority = FTraceWriterThreadInfo::UnknownPriority,
+		uint64 AffinityMask = FTraceWriterThreadInfo::DefaultAffinityMask,
+		bool bShouldWriteThreadInfo = true);
 
 	/**
 	 * Registers a trace thread with a known id.
@@ -708,11 +728,20 @@ public:
 	 *
 	 * @param ThreadId - The thread id
 	 * @param ThreadName - The thread name
+	 * @param GroupName - The thread group name (empty for no group); written in the GroupName field of $Trace.ThreadInfo
 	 * @param SystemId - The system thread id
-	 * @param SortHint - A hint for sorting priority
+	 * @param Priority - The thread priority, as an EThreadPriority value, or FTraceWriterThreadInfo::UnknownPriority
+	 * @param AffinityMask - The thread affinity mask
 	 * @param bShouldWriteThreadInfo - Wherever should write the $Trace.ThreadInfo or not
 	 */
-	UE_API void RegisterCustomThread(uint32 ThreadId, FAnsiStringView ThreadName, uint32 SystemId = 0, int32 SortHint = 0, bool bShouldWriteThreadInfo = true);
+	UE_API void RegisterCustomThread(
+		uint32 ThreadId,
+		FAnsiStringView ThreadName,
+		FAnsiStringView GroupName = FAnsiStringView(),
+		uint32 SystemId = 0,
+		uint32 Priority = FTraceWriterThreadInfo::UnknownPriority,
+		uint64 AffinityMask = FTraceWriterThreadInfo::DefaultAffinityMask,
+		bool bShouldWriteThreadInfo = true);
 
 	/**
 	 * Gets the info for a registered thread identified by Id.
@@ -745,10 +774,18 @@ public:
 	 *
 	 * @param ThreadId - The thread id
 	 * @param ThreadName - The thread name
+	 * @param GroupName - The thread group name; the GroupName field is left out when empty (no group)
 	 * @param SystemId - The system thread id
-	 * @param SortHint - A hint for sorting priority
+	 * @param Priority - The thread priority, as an EThreadPriority value, or FTraceWriterThreadInfo::UnknownPriority
+	 * @param AffinityMask - The thread affinity mask
 	 */
-	UE_API void WriteThreadInfo(uint32 ThreadId, FAnsiStringView ThreadName, uint32 SystemId = 0, int32 SortHint = 0);
+	UE_API void WriteThreadInfo(
+		uint32 ThreadId,
+		FAnsiStringView ThreadName,
+		FAnsiStringView GroupName = FAnsiStringView(),
+		uint32 SystemId = 0,
+		uint32 Priority = FTraceWriterThreadInfo::UnknownPriority,
+		uint64 AffinityMask = FTraceWriterThreadInfo::DefaultAffinityMask);
 
 	/**
 	 * Sets the current thread id.
@@ -785,6 +822,9 @@ public:
 	 * Writes a $Trace.ThreadGroupBegin event.
 	 * Changes the current thread to be the "Importants" thread.
 	 *
+	 * Legacy format: the current runtime puts a thread's group in the GroupName field of its $Trace.ThreadInfo event
+	 * (see RegisterThread) and does not emit the group events. Analysis still understands them, for old traces.
+	 *
 	 * \details
 	 * Writes: $Trace.ThreadGroupBegin
 	 *
@@ -795,6 +835,7 @@ public:
 	/**
 	 * Writes a $Trace.ThreadGroupEnd event.
 	 * Changes the current thread to be the "Importants" thread.
+	 * Legacy, see WriteThreadGroupBeginEvent.
 	 *
 	 * \details
 	 * Writes: $Trace.ThreadGroupEnd

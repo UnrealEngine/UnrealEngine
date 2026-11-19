@@ -5,6 +5,7 @@
 #include "Containers/Map.h"
 #include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
+#include "GenericPlatform/GenericPlatformAffinity.h"
 #include "HAL/PlatformTime.h"
 #include "Templates/UniquePtr.h"
 
@@ -42,6 +43,30 @@
 
 namespace TraceServices
 {
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * Older runtimes traced a SortHint on $Trace.ThreadInfo, derived from the thread priority, instead of the priority
+ * itself (see the same inference in FTraceAnalyzer::OnThreadInfoInternal, TraceAnalysis).
+ *
+ * @returns the priority as current runtimes trace it (the EThreadPriority value); UnknownPriority if the SortHint
+ *          does not match a thread priority.
+ */
+static uint32 GetTracedPriorityFromLegacySortHint(int32 SortHint)
+{
+	switch (SortHint)
+	{
+		case 0x10: return TPri_TimeCritical;
+		case 0x20: return TPri_Highest;
+		case 0x30: return TPri_AboveNormal;
+		case 0x40: return TPri_Normal;
+		case 0x50: return TPri_SlightlyBelowNormal;
+		case 0x60: return TPri_BelowNormal;
+		case 0x70: return TPri_Lowest;
+		default:   return UE::Trace::FTraceWriterThreadInfo::UnknownPriority;
+	}
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // FTrimAnalyzer
@@ -329,7 +354,23 @@ bool FTrimAnalyzer::OnNewEvent(uint16 RouteId, const FEventTypeInfo& TypeInfo)
 	check(!EventInfo);
 	EventInfo = &EventInfos.Add(EventId, { &TypeInfo, InvalidWriterEventId, false });
 
-	const UE::Trace::FTraceWriterEventInfo* WriterEventInfo = TraceWriter.FindEvent(LoggerName, EventName);
+	static constexpr FAnsiStringView TraceLoggerName = "$Trace";
+	static constexpr FAnsiStringView TraceNewTraceEventName = "NewTrace";
+	static constexpr FAnsiStringView TraceThreadInfoEventName = "ThreadInfo";
+
+	const bool bIsTraceEvent = TraceLoggerName.Equals(LoggerName);
+	const bool bIsThreadInfoEvent = bIsTraceEvent && TraceThreadInfoEventName.Equals(EventName);
+
+	// A $Trace.ThreadInfo declared without a Priority field (older runtimes, LaneTrace) has a SortHint field, which
+	// the trace writer's declaration of the event lacks. It gets its own declaration in the trimmed trace, with the
+	// fields of the source, for the events that have to be copied as they are (see OnEvent).
+	bool bIsLegacyThreadInfoEvent = bIsThreadInfoEvent;
+	for (uint32 FieldIndex = 0, FieldCount = TypeInfo.GetFieldCount(); bIsLegacyThreadInfoEvent && FieldIndex < FieldCount; ++FieldIndex)
+	{
+		bIsLegacyThreadInfoEvent = !FAnsiStringView("Priority").Equals(TypeInfo.GetFieldInfo(FieldIndex)->GetName());
+	}
+
+	const UE::Trace::FTraceWriterEventInfo* WriterEventInfo = bIsLegacyThreadInfoEvent ? nullptr : TraceWriter.FindEvent(LoggerName, EventName);
 	if (WriterEventInfo)
 	{
 		// The event was already declared by trace writer.
@@ -348,26 +389,21 @@ bool FTrimAnalyzer::OnNewEvent(uint16 RouteId, const FEventTypeInfo& TypeInfo)
 	//////////////////////////////////////////////////
 	// Known $Trace.* events
 
-	static constexpr FAnsiStringView TraceLoggerName = "$Trace";
-	static constexpr FAnsiStringView TraceNewTraceEventName = "NewTrace";
-	static constexpr FAnsiStringView TraceThreadInfoEventName = "ThreadInfo";
-
-	// Is it a $Trace.* event?
-	if (TraceLoggerName.Equals(LoggerName))
+	if (bIsTraceEvent)
 	{
 		if (TraceNewTraceEventName.Equals(EventName))
 		{
 			// $Trace.NewTrace
 			TraceNewTraceEventId = EventId;
 		}
-		else if (TraceThreadInfoEventName.Equals(EventName))
+		else if (bIsThreadInfoEvent)
 		{
 			// $Trace.ThreadInfo
 			TraceThreadInfoEventId = EventId;
 		}
 
 		// $Trace.* events are expected to be declared automatically (by TraceWriter.Begin() or by TraceWriter.DeclareDefaultEvents()).
-		if (!WriterEventInfo)
+		if (!WriterEventInfo && !bIsLegacyThreadInfoEvent)
 		{
 			LogTraceTrimmerWarning("Unknown default event (%s.%s)!", LoggerName, EventName);
 		}
@@ -392,7 +428,11 @@ bool FTrimAnalyzer::OnNewEvent(uint16 RouteId, const FEventTypeInfo& TypeInfo)
 	}
 	else
 	{
-		const UE::Trace::ETraceWriterEventFlags WriterEventFlags = UE::Trace::FTraceWriter::ConvertEventFlags(TypeInfo.GetFlags());
+		// The thread info events are important in the trimmed trace (as with the trace writer's declaration), so
+		// they are not filtered by time range.
+		const UE::Trace::ETraceWriterEventFlags WriterEventFlags = bIsLegacyThreadInfoEvent ?
+			UE::Trace::ETraceWriterEventFlags::ImportantNoSync :
+			UE::Trace::FTraceWriter::ConvertEventFlags(TypeInfo.GetFlags());
 		auto& Builder = TraceWriter.DeclareEvent(LoggerName, EventName, WriterEventFlags);
 		for (int FieldIndex = 0, FieldCount = TypeInfo.GetFieldCount(); FieldIndex < FieldCount; ++FieldIndex)
 		{
@@ -517,42 +557,87 @@ bool FTrimAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext&
 	// $Trace.ThreadInfo
 	if (EventId == TraceThreadInfoEventId)
 	{
-		uint32 ThreadId = Context.EventData.GetValue<uint32>("ThreadId");
-		uint32 SystemId = Context.EventData.GetValue<uint32>("SystemId");
-		int32 SortHint = Context.EventData.GetValue<int32>("SortHint");
-		FAnsiStringView ThreadName;
+		const uint32 ThreadId = Context.EventData.GetValue<uint32>("ThreadId");
+		const uint32 SystemId = Context.EventData.GetValue<uint32>("SystemId");
+		bool bCopyThreadInfoEvent = false;
+		constexpr uint32 NoPriorityField = MAX_uint32;
+		uint32 Priority = Context.EventData.GetValue<uint32>("Priority", NoPriorityField);
+		if (Priority == NoPriorityField)
+		{
+			// An older runtime (or LaneTrace): the priority is inferred from the sort hint. A sort hint that is
+			// not derived from a priority (ex. the game thread, a lane weight) cannot be expressed by the fields
+			// of the current runtime, so the event is copied as it is.
+			Priority = GetTracedPriorityFromLegacySortHint(Context.EventData.GetValue<int32>("SortHint", MAX_int32));
+			bCopyThreadInfoEvent = (Priority == UE::Trace::FTraceWriterThreadInfo::UnknownPriority);
+		}
+		const uint64 AffinityMask = Context.EventData.GetValue<uint64>("AffinityMask", UE::Trace::FTraceWriterThreadInfo::DefaultAffinityMask);
+		FAnsiStringView ThreadName, ThreadGroupName;
 		Context.EventData.GetString("Name", ThreadName);
+		Context.EventData.GetString("GroupName", ThreadGroupName);
+
+		auto GetThreadInfoString = [](FAnsiStringView Name, FAnsiStringView Group, uint32 SystemId, uint32 Priority, uint64 AffinityMask)
+		{
+			return FAnsiString::Printf(
+				"Name=\"%.*s\", Group=\"%.*s\", SystemId=%u, Priority=%u, AffinityMask=0x%llX",
+				Name.Len(), Name.GetData(),
+				Group.Len(), Group.GetData(),
+				SystemId,
+				Priority,
+				AffinityMask);
+		};
+
+		// The log macros expand their arguments more than once, so the strings are built up front.
+		const FAnsiString ThreadInfoString = GetThreadInfoString(ThreadName, ThreadGroupName, SystemId, Priority, AffinityMask);
 
 		const UE::Trace::FTraceWriterThreadInfo* ThreadInfo = TraceWriter.GetThreadInfo(ThreadId);
 		if (ThreadInfo != nullptr)
 		{
 			if (!ThreadName.Equals(ThreadInfo->GetName(), ESearchCase::CaseSensitive) ||
+				!ThreadGroupName.Equals(ThreadInfo->GetGroupName(), ESearchCase::CaseSensitive) ||
 				SystemId != ThreadInfo->GetSystemId() ||
-				SortHint != ThreadInfo->GetSortHint())
+				Priority != ThreadInfo->GetPriority() ||
+				AffinityMask != ThreadInfo->GetAffinityMask())
 			{
-				LogTraceTrimmerWarning("Thread %u is already registered with different properties (previous Name=\"%s\", SystemId=%u, SortHint=%d; new Name=\"%s\", SystemId=%u, SortHint=%d)!",
-					ThreadId,
-					*ThreadInfo->GetName(), ThreadInfo->GetSystemId(), ThreadInfo->GetSortHint(),
-					*FAnsiString(ThreadName), SystemId, SortHint);
+				const FAnsiString PreviousThreadInfoString = GetThreadInfoString(
+					ThreadInfo->GetName(),
+					ThreadInfo->GetGroupName(),
+					ThreadInfo->GetSystemId(),
+					ThreadInfo->GetPriority(),
+					ThreadInfo->GetAffinityMask());
+				LogTraceTrimmerWarning("Thread %u is already registered with different properties (%s), previous (%s)!",
+					ThreadId, *ThreadInfoString, *PreviousThreadInfoString);
 			}
 			else
 			{
-				LogTraceTrimmerMessage("Thread %u is already registered (Name=\"%s\", SystemId=%u, SortHint=%d).",
-					ThreadId,
-					*FAnsiString(ThreadName), SystemId, SortHint);
+				LogTraceTrimmerMessage("Thread %u is already registered (%s).", ThreadId, *ThreadInfoString);
 			}
-			//bShouldWriteEvent = false;
 		}
 		else
 		{
-			LogTraceTrimmerMessage("Registering thread %u (Name=\"%s\", SystemId=%u, SortHint=%d).",
-				ThreadId,
-				*FAnsiString(ThreadName), SystemId, SortHint);
+			LogTraceTrimmerMessage("Registering thread %u (%s).", ThreadId, *ThreadInfoString);
 
 			constexpr bool bShouldWriteThreadInfo = false;
-			TraceWriter.RegisterCustomThread(ThreadId, ThreadName, SystemId, SortHint, bShouldWriteThreadInfo);
-			//TraceWriter.WriteThreadInfo(ThreadId);
-			//bShouldWriteEvent = false;
+			TraceWriter.RegisterCustomThread(
+				ThreadId,
+				ThreadName,
+				ThreadGroupName,
+				SystemId,
+				Priority,
+				AffinityMask,
+				bShouldWriteThreadInfo
+			);
+		}
+
+		// The fields of this event differ between runtime versions (ex. older ones have SortHint instead of
+		// AffinityMask and Priority), while the trace writer declares it with the current fields. So it is
+		// written from the values read by name, instead of copying the fields by index.
+		// It is important in the trimmed trace, so of the filters below only the one by name applies to it.
+		// WriteThreadInfo changes the current thread to the importants thread.
+		if (bShouldWriteEvent && !bCopyThreadInfoEvent && !EventInfo->bIsFilteredOut)
+		{
+			TraceWriter.WriteThreadInfo(ThreadId, ThreadName, ThreadGroupName, SystemId, Priority, AffinityMask);
+			++WrittenEvents;
+			bShouldWriteEvent = false;
 		}
 	}
 
@@ -994,7 +1079,15 @@ void FTrimAnalyzer::SetCurrentThread(uint32 ThreadId)
 	{
 		LogTraceTrimmerMessage("Registering thread %u (unknown).", ThreadId);
 		constexpr bool bShouldWriteThreadInfo = false;
-		TraceWriter.RegisterCustomThread(ThreadId, FAnsiStringView("Unknown"), 0, 0, bShouldWriteThreadInfo);
+		constexpr uint32 SystemId = 0;
+		TraceWriter.RegisterCustomThread(
+			ThreadId,
+			ANSITEXTVIEW("Unknown"),
+			FAnsiStringView(),
+			SystemId,
+			UE::Trace::FTraceWriterThreadInfo::UnknownPriority,
+			UE::Trace::FTraceWriterThreadInfo::DefaultAffinityMask,
+			bShouldWriteThreadInfo);
 	}
 	TraceWriter.SetCurrentThread(ThreadId);
 }
