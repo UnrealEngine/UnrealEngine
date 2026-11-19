@@ -19,7 +19,7 @@
 #include "HairStrandsTestHooks.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-UE::HairStrands::Test::FVoxelNodeDescCapture UE::HairStrands::Test::GVoxelNodeDescCapture;
+UE::HairStrands::Test::FVoxelAllocationCapture UE::HairStrands::Test::GVoxelAllocationCapture;
 #endif
 
 DECLARE_GPU_STAT(HairStrandsIndVoxelPageClear);
@@ -400,6 +400,8 @@ class FVoxelAddIndirectBufferCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, MacroGroupId)
 		SHADER_PARAMETER(uint32, MacroGroupCount)
 		SHADER_PARAMETER(uint32, PageResolution)
+		SHADER_PARAMETER(FIntVector, PageCountResolution)
+		SHADER_PARAMETER(uint32, MaxDispatchCountZ)
 		SHADER_PARAMETER(FIntVector, IndirectGroupSize)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, PageIndexGlobalCounter)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, OutIndirectArgsBuffer)
@@ -563,8 +565,9 @@ static void AddAllocateVoxelPagesPass(
 		const uint32 MaxPageIndexCount = GHairVirtualVoxelGPUDrivenMaxPageIndexRes * GHairVirtualVoxelGPUDrivenMaxPageIndexRes * GHairVirtualVoxelGPUDrivenMaxPageIndexRes;
 		OutTotalPageIndexCount = FMath::Clamp(OutTotalPageIndexCount, MinPageIndexCount, MaxPageIndexCount);
 	}
-	check(OutTotalPageIndexCount > 0);
-	
+	// Zero when every CPU-driven macro group has empty or NaN bounds; the buffers below still need an element
+	OutTotalPageIndexCount = FMath::Max(OutTotalPageIndexCount, 1u);
+
 	FRDGBufferRef PageIndexBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), OutTotalPageIndexCount), TEXT("Hair.PageIndexBuffer"));
 	FRDGBufferRef PageIndexCoordBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), OutTotalPageIndexCount), TEXT("Hair.PageIndexCoordBuffer"));
 	FRDGBufferRef PageIndexGlobalCounter = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), MacroGroupCount + 1), TEXT("Hair.PageIndexGlobalCounter")); // First entry store global count
@@ -576,11 +579,9 @@ static void AddAllocateVoxelPagesPass(
 
 	FRDGBufferRef ReadBackBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("ReadBackAllocations"));
 
-	const uint32 PageIndexBufferSizeInBytes = 4 * sizeof(uint32) * OutTotalPageIndexCount;
-	const uint32 TotalPageIndexBufferSizeInBytes = PageIndexBufferSizeInBytes * PageIndexBufferSizeInBytes;
-
-	FRDGBufferRef PageIndexResolutionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(MacroGroupCount * 4 * sizeof(uint32), OutTotalPageIndexCount), TEXT("Hair.PageIndexResolutionBuffer"));
-	FRDGBufferRef PageIndexAllocationIndirectBufferArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(MacroGroupCount+1), TEXT("Hair.PageIndexAllocationIndirectBufferArgs"));
+	// One entry per AllocatePageIndex thread: threads past MacroGroupCount still clear theirs
+	FRDGBufferRef PageIndexResolutionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(4 * sizeof(uint32), FVoxelAllocatePageIndexCS::GetGroupSize()), TEXT("Hair.PageIndexResolutionBuffer"));
+	FRDGBufferRef PageIndexAllocationIndirectBufferArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(FVoxelAllocatePageIndexCS::GetGroupSize()), TEXT("Hair.PageIndexAllocationIndirectBufferArgs"));
 	
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(PageIndexBuffer, PF_R32_UINT), 0u);
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(PageIndexGlobalCounter, PF_R32_UINT), 0u);
@@ -750,15 +751,6 @@ static void AddAllocateVoxelPagesPass(
 		}
 	}
 
-#if WITH_DEV_AUTOMATION_TESTS
-	if (UE::HairStrands::Test::GVoxelNodeDescCapture.bRequested)
-	{
-		UE::HairStrands::Test::GVoxelNodeDescCapture.bRequested = false;
-		UE::HairStrands::Test::GVoxelNodeDescCapture.MacroGroupCount = MacroGroupCount;
-		GraphBuilder.QueueBufferExtraction(NodeDescBuffer, &UE::HairStrands::Test::GVoxelNodeDescCapture.NodeDescBuffer);
-	}
-#endif
-
 	// Allocate pages
 	{
 		FRDGBufferUAVRef PageIndexGlobalCounterUAVSkipBarrier = GraphBuilder.CreateUAV(PageIndexGlobalCounter, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier);
@@ -811,6 +803,8 @@ static void AddAllocateVoxelPagesPass(
 		FVoxelAddIndirectBufferCS::FParameters* Parameters = GraphBuilder.AllocParameters<FVoxelAddIndirectBufferCS::FParameters>();
 		Parameters->MacroGroupCount = MacroGroupCount;
 		Parameters->PageResolution = PageResolution;
+		Parameters->PageCountResolution = PageCountResolution;
+		Parameters->MaxDispatchCountZ = GRHIMaxDispatchThreadGroupsPerDimension.Z;
 		Parameters->IndirectGroupSize = FVirtualVoxelInjectOpaqueCS::GetGroupSize();
 		Parameters->PageIndexGlobalCounter = GraphBuilder.CreateSRV(PageIndexGlobalCounter, PF_R32_UINT);
 		Parameters->OutIndirectArgsBuffer = GraphBuilder.CreateUAV(IndirectArgsBuffer);
@@ -839,6 +833,16 @@ static void AddAllocateVoxelPagesPass(
 		TShaderMapRef<FVoxelAdaptiveFeedbackCS> ComputeShader(View.ShaderMap);
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("HairStrands::RunVoxelSizeFeedback"), ComputeShader, Parameters, FIntVector(1, 1, 1));
 	}
+
+#if WITH_DEV_AUTOMATION_TESTS
+	if (UE::HairStrands::Test::GVoxelAllocationCapture.bRequested)
+	{
+		UE::HairStrands::Test::GVoxelAllocationCapture.bRequested = false;
+		UE::HairStrands::Test::GVoxelAllocationCapture.MacroGroupCount = MacroGroupCount;
+		GraphBuilder.QueueBufferExtraction(NodeDescBuffer, &UE::HairStrands::Test::GVoxelAllocationCapture.NodeDescBuffer);
+		GraphBuilder.QueueBufferExtraction(IndirectArgsBuffer, &UE::HairStrands::Test::GVoxelAllocationCapture.IndirectArgsBuffer);
+	}
+#endif
 
 	OutPageIndexBuffer = PageIndexBuffer;
 	OutPageToPageIndexBuffer = PageToPageIndexBuffer;

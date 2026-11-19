@@ -26,6 +26,7 @@
 #include "Misc/ScopedCVar.h"
 #include "RendererInterface.h"
 #include "RenderingThread.h"
+#include "RHI.h"
 #include "RHIGlobals.h"
 #include "RHIShaderPlatform.h"
 #include "SceneView.h"
@@ -181,8 +182,11 @@ namespace UE::Groom::Test
 			RenderTopDown(World, Target);
 		}
 
-		/** Voxelizes a groom stretched along X to WidthX cm and checks it reached page allocation. With OutNodeDesc, reads back its voxel node desc. */
-		void RenderStretchedGroom(double WidthX, int32 GPUDriven, TArray<uint8>* OutNodeDesc)
+		/**
+		 * Voxelizes a groom stretched to Size cm (0 keeps the asset size on that axis) and checks it reached page allocation.
+		 * Optionally reads back its voxel node desc and page indirect args (global, then the macro group).
+		 */
+		void RenderStretchedGroom(const FVector& Size, int32 GPUDriven, TArray<uint8>* OutNodeDesc, TArray<FRHIDispatchIndirectParameters>* OutIndirectArgs = nullptr)
 		{
 			FActorTestSpawner Spawner;
 			UWorld& World = Spawner.GetWorld();
@@ -197,11 +201,16 @@ namespace UE::Groom::Test
 			Actor.SetRootComponent(GroomComponent);
 			GroomComponent->SetGroomAsset(Groom.Get());
 			GroomComponent->RegisterComponent();
-			GroomComponent->SetWorldScale3D(FVector(WidthX / (2.0 * GroomComponent->Bounds.BoxExtent.X), 1.0, 1.0));
+			const FVector UnitSize = 2.0 * GroomComponent->Bounds.BoxExtent;
+			GroomComponent->SetWorldScale3D(FVector(Size.X > 0.0 ? Size.X / UnitSize.X : 1.0, Size.Y > 0.0 ? Size.Y / UnitSize.Y : 1.0, Size.Z > 0.0 ? Size.Z / UnitSize.Z : 1.0));
 			// The top-down view culls far off-center hair
 			GroomComponent->SetWorldLocation(GroomComponent->GetComponentLocation() - GroomComponent->Bounds.Origin);
 			// Bounds carry a fixed padding that does not scale
-			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(2.0 * GroomComponent->Bounds.BoxExtent.X, WidthX, WidthX * 1.0e-2), FString::Printf(TEXT("Groom stretched to %f"), 2.0 * GroomComponent->Bounds.BoxExtent.X)));
+			const FVector StretchedSize = 2.0 * GroomComponent->Bounds.BoxExtent;
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				ASSERT_THAT(IsTrue(Size[Axis] <= 0.0 || FMath::IsNearlyEqual(StretchedSize[Axis], Size[Axis], Size[Axis] * 1.0e-2), TEXT("Groom stretched to ") + StretchedSize.ToString()));
+			}
 
 			// These CVars are read on the render thread without ECVF_RenderThreadSafe
 			FlushRenderingCommands();
@@ -224,23 +233,29 @@ namespace UE::Groom::Test
 			TickAndRender(World, *Target);
 			TickAndRender(World, *Target);
 
-			using UE::HairStrands::Test::GVoxelNodeDescCapture;
-			ENQUEUE_RENDER_COMMAND(GroomVoxelNodeDescRequest)([](FRHICommandListImmediate&) { GVoxelNodeDescCapture.bRequested = true; });
+			using UE::HairStrands::Test::GVoxelAllocationCapture;
+			ENQUEUE_RENDER_COMMAND(GroomVoxelAllocationRequest)([](FRHICommandListImmediate&) { GVoxelAllocationCapture.bRequested = true; });
 			TickAndRender(World, *Target);
-			TRefCountPtr<FRDGPooledBuffer> NodeDescBuffer;
-			uint32 MacroGroupCount = 0;
+			UE::HairStrands::Test::FVoxelAllocationCapture Capture;
 			// Reset even if unconsumed, so a later voxelization does not capture
-			ENQUEUE_RENDER_COMMAND(GroomVoxelNodeDescTake)([&NodeDescBuffer, &MacroGroupCount](FRHICommandListImmediate&)
+			ENQUEUE_RENDER_COMMAND(GroomVoxelAllocationTake)([&Capture](FRHICommandListImmediate&)
 			{
-				NodeDescBuffer = MoveTemp(GVoxelNodeDescCapture.NodeDescBuffer);
-				MacroGroupCount = GVoxelNodeDescCapture.MacroGroupCount;
-				GVoxelNodeDescCapture = {};
+				Capture = MoveTemp(GVoxelAllocationCapture);
+				GVoxelAllocationCapture = {};
 			});
 			FlushRenderingCommands();
-			ASSERT_THAT(IsTrue(MacroGroupCount == 1, TEXT("One macro group voxelized")));
+			ASSERT_THAT(IsTrue(Capture.MacroGroupCount == 1, TEXT("One macro group voxelized")));
 			if (OutNodeDesc)
 			{
-				ASSERT_THAT(IsTrue(ReadBackBuffer(MoveTemp(NodeDescBuffer), NodeDescSize, *OutNodeDesc), TEXT("Node desc read back")));
+				ASSERT_THAT(IsTrue(ReadBackBuffer(MoveTemp(Capture.NodeDescBuffer), NodeDescSize, *OutNodeDesc), TEXT("Node desc read back")));
+			}
+			if (OutIndirectArgs)
+			{
+				TArray<uint8> Bytes;
+				const uint32 NumBytes = 2 * sizeof(FRHIDispatchIndirectParameters);
+				ASSERT_THAT(IsTrue(ReadBackBuffer(MoveTemp(Capture.IndirectArgsBuffer), NumBytes, Bytes), TEXT("Indirect args read back")));
+				OutIndirectArgs->SetNumUninitialized(2);
+				FMemory::Memcpy(OutIndirectArgs->GetData(), Bytes.GetData(), NumBytes);
 			}
 		}
 
@@ -266,11 +281,15 @@ namespace UE::Groom::Test
 		static constexpr double HugeWidth = 6.0e6;
 		// Past the 8 bits per axis of PackVoxelNode, within the +-21 km of the GPU int AABBs
 		static constexpr double WideWidth = 600.0 * PageWorldSize;
+		// Capped to 255^3 = 16.6M pages, all valid with CPU-driven bounds: 16.6M / 16 pages per group in Z is past the 65535 dispatch limit
+		static constexpr double CubeWidth = 260.0 * PageWorldSize;
+		// Physical page pool per axis (default)
+		static constexpr int32 PageCountPerDim = 14;
 
 		void RenderWideGroom(int32 GPUDriven)
 		{
 			TArray<uint8> NodeDesc;
-			RenderStretchedGroom(WideWidth, GPUDriven, &NodeDesc);
+			RenderStretchedGroom(FVector(WideWidth, 0.0, 0.0), GPUDriven, &NodeDesc);
 			CheckNodeDescCapped(NodeDesc);
 		}
 
@@ -281,7 +300,7 @@ namespace UE::Groom::Test
 				return;
 			}
 			TArray<uint8> NodeDesc;
-			RenderStretchedGroom(HugeWidth, 0, &NodeDesc);
+			RenderStretchedGroom(FVector(HugeWidth, 0.0, 0.0), 0, &NodeDesc);
 			CheckNodeDescCapped(NodeDesc);
 		}
 
@@ -292,7 +311,31 @@ namespace UE::Groom::Test
 			{
 				return;
 			}
-			RenderStretchedGroom(HugeWidth, 1, nullptr);
+			RenderStretchedGroom(FVector(HugeWidth, 0.0, 0.0), 1, nullptr);
+		}
+
+		/** Page indirect args stay within the dispatch limit, and the global ones (indexed by physical page) within the page pool. */
+		TEST_METHOD(VoxelizationHugeCubeCPUDriven)
+		{
+			if (SkipWithoutGPU(EHairStrandsShaderType::Strands))
+			{
+				return;
+			}
+			// Opaque injection consumes the group args: 65535 * 512 groups of 1024 threads per frame. The args are checked, not dispatched.
+			FlushRenderingCommands();
+			const FScopedCVar<int32> InjectOpaqueCVar(TEXT("r.HairStrands.Voxelization.InjectOpaqueDepth"), 0, CVarTag);
+			const FScopedCVar<int32> PageCountPerDimCVar(TEXT("r.HairStrands.Voxelization.Virtual.VoxelPageCountPerDim"), PageCountPerDim, CVarTag);
+			ASSERT_THAT(IsTrue(HasCVarValue(TEXT("r.HairStrands.Voxelization.InjectOpaqueDepth"), 0) && HasCVarValue(TEXT("r.HairStrands.Voxelization.Virtual.VoxelPageCountPerDim"), PageCountPerDim), TEXT("Overrides applied")));
+			TArray<FRHIDispatchIndirectParameters> Args;
+			RenderStretchedGroom(FVector(CubeWidth), 0, nullptr, &Args);
+			ASSERT_THAT(IsTrue(Args.Num() == 2, TEXT("Indirect args captured")));
+			// FVirtualVoxelInjectOpaqueCS::GetGroupSize().Z
+			const uint32 PagesPerGroupZ = 16;
+			const uint32 ExpectedGlobalZ = FMath::DivideAndRoundUp(uint32(PageCountPerDim * PageCountPerDim * PageCountPerDim), PagesPerGroupZ);
+			const uint32 ExpectedGroupZ = FMath::Min(FMath::DivideAndRoundUp(255u * 255u * 255u, PagesPerGroupZ), uint32(GRHIMaxDispatchThreadGroupsPerDimension.Z));
+			const FString Description = FString::Printf(TEXT("global Z %u (expected %u), group Z %u (expected %u)"), Args[0].ThreadGroupCountZ, ExpectedGlobalZ, Args[1].ThreadGroupCountZ, ExpectedGroupZ);
+			ASSERT_THAT(IsTrue(Args[0].ThreadGroupCountZ == ExpectedGlobalZ, TEXT("Global args capped to the page pool: ") + Description));
+			ASSERT_THAT(IsTrue(Args[1].ThreadGroupCountZ == ExpectedGroupZ, TEXT("Group args clamped to the dispatch limit: ") + Description));
 		}
 
 		TEST_METHOD(VoxelizationWideBoundsCPUDriven)

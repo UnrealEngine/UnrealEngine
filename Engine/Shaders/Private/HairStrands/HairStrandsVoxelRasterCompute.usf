@@ -459,16 +459,18 @@ void AddDescCS(uint GroupIndex : SV_GroupIndex, uint3 DispatchThreadId : SV_Disp
 
 uint PageResolution;
 uint MacroGroupCount;
+uint3 PageCountResolution;
+uint MaxDispatchCountZ;
 int3 IndirectGroupSize;
 
 Buffer<uint> PageIndexGlobalCounter;
 RWBuffer<uint> OutIndirectArgsBuffer;
 
-void WriteArgs(uint WriteIndex, uint AllocatedPageCount)
+void WriteArgs(uint WriteIndex, uint PageCount)
 {
 	const uint VoxelCountPerPage = PageResolution * PageResolution * PageResolution;
 	const uint DispatchCountX = DivideAndRoundUp(VoxelCountPerPage, IndirectGroupSize.x);
-	const uint DispatchCountZ = DivideAndRoundUp(AllocatedPageCount, IndirectGroupSize.z);
+	const uint DispatchCountZ = min(DivideAndRoundUp(PageCount, IndirectGroupSize.z), MaxDispatchCountZ);
 	WriteDispatchIndirectArgs(OutIndirectArgsBuffer, WriteIndex, DispatchCountX, 1, DispatchCountZ);
 }
 
@@ -478,10 +480,11 @@ void AddIndirectBufferCS(uint GroupIndex : SV_GroupIndex, uint3 DispatchThreadId
 	// Total pages allocated across *all* macro groups
 	if (DispatchThreadId.x == 0)
 	{
-		WriteArgs(GLOBAL_PAGE_COUNTER_INDEX, PageIndexGlobalCounter[GLOBAL_PAGE_COUNTER_INDEX]);
+		WriteArgs(GLOBAL_PAGE_COUNTER_INDEX, GetAllocatedPageCount(PageIndexGlobalCounter[GLOBAL_PAGE_COUNTER_INDEX], PageCountResolution));
 	}
 
-	// Pages allocated for a particular macro group
+	// Pages allocated for a particular macro group. Not capped to the pool: AllocateCS bumps the global and per group counters with separate atomics,
+	// so a page with a physical slot can sit past the pool size in the per group coord list.
 	const uint MacroGroupId = DispatchThreadId.x;
 	if (MacroGroupId < MacroGroupCount)
 	{
