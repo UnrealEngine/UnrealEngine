@@ -1169,10 +1169,12 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 			RemainingDependencies.Reserve(Dependencies.Num());
 			for (UGameFeaturePluginStateMachine* Dependency : Dependencies)
 			{
-				// A dependency that is idle and already within the required range completes in SetDestination without ticking,
-				// so its async loading setting can't break this plugin's synchronous loading
-				const bool bDependencyNeedsTransition = GameFeaturesSubsystem.IsRunning(Dependency)
-					|| !TransitionPolicy::GetDependencyStateRange().Contains(GameFeaturesSubsystem.GetCurrentState(Dependency));
+				// A dependency already within the required range completes in SetDestination without ticking, even while it is
+				// transitioning for another request whose destination overlaps that range, so its async loading setting can't
+				// break this plugin's synchronous loading. A disjoint running destination has to be canceled and waited on.
+				const FGameFeaturePluginStateRange DependencyStateRange = TransitionPolicy::GetDependencyStateRange();
+				const bool bDependencyNeedsTransition = !DependencyStateRange.Contains(GameFeaturesSubsystem.GetCurrentState(Dependency))
+					|| (GameFeaturesSubsystem.IsRunning(Dependency) && !GameFeaturesSubsystem.GetDestination(Dependency).Intersect(DependencyStateRange).IsSet());
 				ensureMsgf(bAllowAsyncLoading || !bDependencyNeedsTransition || !GameFeaturesSubsystem.AllowAsyncLoading(Dependency),
 					TEXT("FGameFeaturePluginState::AllowAsyncLoading is false for %s but true for dependency being waited on %s"), 
 					*StateProperties.PluginName, *GameFeaturesSubsystem.GetPluginURL(Dependency));
