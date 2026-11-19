@@ -37,8 +37,9 @@ public class UnrealCanvasAppTarget : TargetRules
 		// receipt is found first and replaces them, so outside projects are content-only.
 		EnablePlugins.AddRange(new string[]
 		{
-			// The Unreal Canvas panel, its native viewers and its MCP tools. Its .uplugin brings the rest.
-			"UnrealCanvasBridge",
+			// The Unreal Canvas panel, its native viewers and its MCP tools. The parent plugin brings UnrealCanvasBridge,
+			// UnrealCanvasGraph and UnrealCanvasAnnotations, which are hidden, and is the one the Plugins window lists.
+			"UnrealCanvas",
 
 			// Video players the punch asks for by name: a TMV plays only through ImgMedia, WebM and Matroska
 			// go to WebMMedia first. Both are default-on plugins, so they are off here unless listed.

@@ -455,8 +455,17 @@ private:
 	TOptional<UE::UnrealCanvasBridge::FUnrealCanvasRemoteBuild> FindDesiredRemoteBuild() const;
 
 	/** Start downloading FindDesiredRemoteBuild(), unless an install is running, it
-	 *  already failed this session, or there is nothing to fetch. */
+	 *  already failed this session, or there is nothing to fetch. A source that does not
+	 *  download on its own (Unreal Canvas releases) gets OfferRemoteUpdate() instead. */
 	void MaybeStartAutoInstall();
+
+	/** Tell the user, once per version each session, that the build server lists a build
+	 *  newer than the one running, with a button that downloads it. Latest mode only, and
+	 *  only with the toolbar hidden, since its Update button carries the same offer. */
+	void OfferRemoteUpdate();
+
+	/** Close the OfferRemoteUpdate() toast, if it is still up. */
+	void DismissRemoteUpdateOffer();
 
 	/** Install the build this plugin's Binaries/ carries, unless an install is running or it was
 	 *  already tried this session. True when the install started. */
@@ -474,8 +483,9 @@ private:
 	/** Fetch Build's manifest, then hand it to the installer. */
 	void StartRemoteInstall(const UE::UnrealCanvasBridge::FUnrealCanvasRemoteBuild& Build, bool bPinWhenInstalled, bool bAutomatic);
 
-	/** In Artifactory mode with nothing installed and running, put the reason in the
-	 *  server state: downloading, checking the server, or why neither is possible. */
+	/** With a build server selected and nothing installed and running, put the reason in
+	 *  the server state: downloading, checking the server, or why neither is possible.
+	 *  A source that does not download on its own only reports a download the user started. */
 	void ReportNoInstalledBuild();
 
 	/** In Artifactory mode, tell the user once when the pin names a build that only a
@@ -587,6 +597,11 @@ private:
 	 *  network, nor a build that installs but discovery then rejects can loop the
 	 *  installer. A lost install lock is the exception: that retries on a timer. */
 	TSet<FString> AttemptedAutoInstallVersions;
+
+	/** Versions OfferRemoteUpdate() has shown this session. Not offered again until the
+	 *  user refreshes, so declining one is not answered with the same toast. */
+	TSet<FString> OfferedRemoteUpdateVersions;
+	TWeakPtr<SNotificationItem> RemoteUpdateOfferToast;
 
 	FTSTicker::FDelegateHandle AutoInstallRetryHandle;
 

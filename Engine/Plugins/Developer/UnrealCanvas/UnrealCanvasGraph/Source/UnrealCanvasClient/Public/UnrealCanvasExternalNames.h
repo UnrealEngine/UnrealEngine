@@ -25,6 +25,9 @@ namespace UE::UnrealCanvas::ExternalNames
 	/** Release manifest the pipeline publishes next to the server zips, and ships in Binaries/. */
 	inline constexpr const TCHAR* ReleaseManifestName = TEXT("merlin-release.json");
 
+	/** The public release store: index.json and one manifest per release, served as plain files. */
+	inline constexpr const TCHAR* PublicReleaseStoreUrl = TEXT("https://raw.githubusercontent.com/EpicGames/UnrealCanvas/main");
+
 	/** Version stamp inside every server build folder. */
 	inline constexpr const TCHAR* VersionFileName = TEXT("merlin-version.txt");
 

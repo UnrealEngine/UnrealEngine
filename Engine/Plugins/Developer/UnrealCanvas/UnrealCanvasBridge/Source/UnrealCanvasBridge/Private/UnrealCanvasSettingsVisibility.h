@@ -35,18 +35,16 @@ namespace UE::UnrealCanvasBridge
 	/**
 	 * Decide which groups of build settings the settings page lists. Pure.
 	 *
-	 * With bListAll false, a group is listed only when it holds a choice: more than one version to pick
-	 * from, or a setting that already departs from one build in the install folder, which has to stay
-	 * reachable to be changed back.
+	 * With bListAll false, the build source group is never listed: such an engine reads the public release
+	 * store whatever those settings hold. The other groups are listed only when a setting in them already
+	 * departs from what the engine starts with, which has to stay reachable to be changed back. How many
+	 * versions are installed does not count: after an update the earlier release is still there, and going
+	 * back to it is not offered.
 	 *
 	 * @param bListAll            ListsAllBuildSettings().
 	 * @param Settings            The settings as loaded.
-	 * @param NumListedVersions   How many versions the pinned-version dropdown offers.
-	 * @param InstallRoot         GetInstallRoot(), the builds folder that is always searched.
 	 */
 	FUnrealCanvasSettingsVisibility DecideSettingsVisibility(
 		bool bListAll,
-		const UUnrealCanvasBridgeSettings& Settings,
-		int32 NumListedVersions,
-		const FString& InstallRoot);
+		const UUnrealCanvasBridgeSettings& Settings);
 }

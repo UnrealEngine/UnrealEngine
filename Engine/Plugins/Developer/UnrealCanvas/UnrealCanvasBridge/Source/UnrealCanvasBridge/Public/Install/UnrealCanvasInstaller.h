@@ -87,6 +87,10 @@ namespace UE::UnrealCanvasBridge
 		/** The zip URL of the remote install in progress, or empty. */
 		FString GetPendingRemoteZipUrl() const { return PendingRemote.IsSet() ? PendingRemote->ZipUrl : FString(); }
 
+		/** The store the remote install in progress was listed by, or empty. Not a prefix
+		 *  of its zip URL when that store's index names a download_base. */
+		FString GetPendingRemoteStoreUrl() const { return PendingRemote.IsSet() ? PendingRemote->StoreUrl : FString(); }
+
 		/** The latest install failed only because another editor holds the lock. */
 		bool DidLastInstallFailOnLock() const { return bLastFailureWasLockHeld; }
 
