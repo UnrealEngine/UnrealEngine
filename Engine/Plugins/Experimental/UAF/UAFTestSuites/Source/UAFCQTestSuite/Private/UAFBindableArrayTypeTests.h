@@ -78,6 +78,27 @@ public:
 	FBindableObject UntaggedObject;
 };
 
+// FBindableBool members named as a bool property is named, for the name that their details panel row displays.
+UCLASS()
+class UUAFBindableBoolNameTestObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Test")
+	FBindableBool bPrefixedFlag;
+
+	UPROPERTY(EditAnywhere, Category = "Test", meta = (DisplayName = "bKept Name"))
+	FBindableBool bNamedFlag;
+
+	// An element displays its index
+	UPROPERTY(EditAnywhere, Category = "Test")
+	TArray<FBindableBool> bFlags;
+
+	UPROPERTY(EditAnywhere, Category = "Test")
+	FBindableFloat bScale;
+};
+
 // FBindableContainer members: the constant bag must surface as fixed-layout value rows.
 UCLASS()
 class UUAFBindableContainerTestObject : public UObject
