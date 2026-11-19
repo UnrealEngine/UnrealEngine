@@ -835,6 +835,9 @@ public:
 
 	void FlushPendingDescriptorUpdates();
 
+	// Called before recording work that runs shaders with UsageFlags.
+	void FlushPendingDescriptorUpdates(EShaderResourceUsageFlags UsageFlags, ERHIWorkloadType WorkloadType);
+
 	void SetExplicitDescriptorCache(FD3D12ExplicitDescriptorCache& ExplicitDescriptorCache);
 	void UnsetExplicitDescriptorCache();
 

@@ -469,6 +469,9 @@ struct FD3D12GraphicsPipelineState : public FRHIGraphicsPipelineState, FD3D12Pip
 	FGraphicsPipelineStateInitializer PipelineStateInitializer;
 	TStaticArray<uint16, MaxVertexElementCount> StreamStrides;
 	bool bShaderNeedsGlobalConstantBuffer[SF_NumStandardFrequencies];
+
+	// Usage flags of all stages combined
+	EShaderResourceUsageFlags UsageFlags = EShaderResourceUsageFlags::None;
 };
 
 struct FD3D12ComputePipelineState : public FRHIComputePipelineState, FD3D12PipelineStateCommonData
@@ -479,6 +482,8 @@ struct FD3D12ComputePipelineState : public FRHIComputePipelineState, FD3D12Pipel
 
 	bool bPSOPrecache : 1;
 	bool bShaderNeedsGlobalConstantBuffer : 1;	
+
+	EShaderResourceUsageFlags UsageFlags = EShaderResourceUsageFlags::None;
 };
 
 #if D3D12RHI_USE_HIGH_LEVEL_PSO_CACHE

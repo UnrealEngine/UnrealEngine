@@ -480,6 +480,16 @@ FD3D12GraphicsPipelineState::FD3D12GraphicsPipelineState(
 	bShaderNeedsGlobalConstantBuffer[SF_Pixel] = GetPixelShader() && GetPixelShader()->UsesGlobalUniformBuffer();
 	bShaderNeedsGlobalConstantBuffer[SF_Geometry] = GetGeometryShader() && GetGeometryShader()->UsesGlobalUniformBuffer();
 
+	auto GetUsageFlags = [](const FD3D12ShaderData* ShaderData)
+	{
+		return ShaderData ? ShaderData->ResourceCounts.UsageFlags : EShaderResourceUsageFlags::None;
+	};
+	UsageFlags = GetUsageFlags(GetVertexShader())
+		| GetUsageFlags(GetPixelShader())
+		| GetUsageFlags(GetGeometryShader())
+		| GetUsageFlags(GetMeshShader())
+		| GetUsageFlags(GetAmplificationShader());
+
 	// GRHISupportsPipelineStateSortKey
 	SetSortKey(InPipelineState->GetContextSortKey());
 }
@@ -535,6 +545,7 @@ FD3D12ComputePipelineState::FD3D12ComputePipelineState(const FComputePipelineSta
 	FD3D12ComputeShader* D3D12ComputeShader = static_cast<FD3D12ComputeShader*>(InInitializer.ComputeShader);
 	bShaderNeedsGlobalConstantBuffer = D3D12ComputeShader && D3D12ComputeShader->UsesGlobalUniformBuffer();
 	bPSOPrecache = InInitializer.bPSOPrecache;
+	UsageFlags = D3D12ComputeShader ? D3D12ComputeShader->ResourceCounts.UsageFlags : EShaderResourceUsageFlags::None;
 }
 
 FD3D12ComputePipelineState::~FD3D12ComputePipelineState()

@@ -77,6 +77,11 @@ void FD3D12CommandContext::FlushPendingDescriptorUpdates()
 #endif
 }
 
+void FD3D12CommandContext::FlushPendingDescriptorUpdates(EShaderResourceUsageFlags UsageFlags, ERHIWorkloadType WorkloadType)
+{
+	FlushPendingDescriptorUpdates();
+}
+
 void FD3D12CommandContext::SetExplicitDescriptorCache(FD3D12ExplicitDescriptorCache& ExplicitDescriptorCache)
 {
 	StateCache.GetDescriptorCache()->SetExplicitDescriptorCache(ExplicitDescriptorCache);
@@ -97,7 +102,7 @@ void FD3D12CommandContext::RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* Ve
 
 void FD3D12CommandContext::SetupDispatch(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ)
 {
-	FlushPendingDescriptorUpdates();
+	FlushPendingDescriptorUpdates(StateCache.GetComputePipelineState()->UsageFlags, ERHIWorkloadType::Compute);
 
 	CommitComputeShaderConstants();
 	CommitComputeResourceTables();
@@ -1188,7 +1193,7 @@ void FD3D12CommandContext::RHIDispatchGraphicsShaderBundle(
 
 void FD3D12CommandContext::SetupDraw(FRHIBuffer* IndexBufferRHI, uint32 NumPrimitives /* = 0 */, uint32 NumVertices /* = 0 */)
 {
-	FlushPendingDescriptorUpdates();
+	FlushPendingDescriptorUpdates(StateCache.GetGraphicsPipelineState()->UsageFlags, ERHIWorkloadType::Graphics);
 
 	CommitGraphicsResourceTables();
 	CommitNonComputeShaderConstants();
@@ -1208,7 +1213,7 @@ void FD3D12CommandContext::SetupDraw(FRHIBuffer* IndexBufferRHI, uint32 NumPrimi
 
 void FD3D12CommandContext::SetupDispatchDraw(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ)
 {
-	FlushPendingDescriptorUpdates();
+	FlushPendingDescriptorUpdates(StateCache.GetGraphicsPipelineState()->UsageFlags, ERHIWorkloadType::Graphics);
 
 	CommitGraphicsResourceTables();
 	CommitNonComputeShaderConstants();

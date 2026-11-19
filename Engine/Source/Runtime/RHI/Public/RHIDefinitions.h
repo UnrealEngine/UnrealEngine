@@ -1487,6 +1487,16 @@ enum class EColorSpaceAndEOTF
 	EDCIP3_Linear		= EColorSpace_DCIP3 | EEOTF_Linear,
 };
 
+// Kinds of shader work recorded on a pipeline. The graphics pipeline runs both.
+enum class ERHIWorkloadType : uint8
+{
+	None     = 0,
+	Graphics = 1 << 0,
+	Compute  = 1 << 1,
+	All      = Graphics | Compute,
+};
+ENUM_CLASS_FLAGS(ERHIWorkloadType);
+
 enum class ERHIShaderBundleMethod
 {
 	// Dispatch shader bundles using the emulation path.

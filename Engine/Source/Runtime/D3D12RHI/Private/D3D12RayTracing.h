@@ -161,6 +161,9 @@ public:
 
 	const bool bAllowOpacityMicromaps = false;
 
+	// Usage flags of all shaders combined
+	EShaderResourceUsageFlags UsageFlags = EShaderResourceUsageFlags::None;
+
 	TSet<uint64> PipelineShaderHashes;
 
 	uint32 PipelineStackSize = 0;

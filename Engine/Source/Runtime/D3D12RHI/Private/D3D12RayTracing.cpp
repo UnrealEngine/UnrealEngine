@@ -2808,6 +2808,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 		RayGenShaderEntries.Add(ShaderCacheEntry);
 		RayGenShaderIndexByHash.Add(Shader->GetHash(), RayGenShaders.Shaders.Num());
 		RayGenShaders.Shaders.Add(Shader);
+		UsageFlags |= Shader->ResourceCounts.UsageFlags;
 	}
 
 	MaxHitGroupViewDescriptors = 0;
@@ -2835,6 +2836,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 
 		MissShaderEntries.Add(ShaderCacheEntry);
 		MissShaders.Shaders.Add(Shader);
+		UsageFlags |= Shader->ResourceCounts.UsageFlags;
 	}
 
 	// Add hit groups
@@ -2857,6 +2859,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 
 		HitGroupEntries.Add(ShaderCacheEntry);
 		HitGroupShaders.Shaders.Add(Shader);
+		UsageFlags |= Shader->ResourceCounts.UsageFlags;
 	}
 
 	// Add callable shaders
@@ -2880,6 +2883,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 
 		CallableShaderEntries.Add(ShaderCacheEntry);
 		CallableShaders.Shaders.Add(Shader);
+		UsageFlags |= Shader->ResourceCounts.UsageFlags;
 	}
 
 	check(Initializer.GetMaxLocalBindingDataSize() >= MaxLocalRootSignatureSize);
@@ -6652,7 +6656,7 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 	CommandContext.StateCache.TransitionComputeState(ED3D12PipelineType::RayTracing);
 
 	// Ray tracing shaders read the bindless heap, and the explicit descriptor cache below binds the context's current heap.
-	CommandContext.FlushPendingDescriptorUpdates();
+	CommandContext.FlushPendingDescriptorUpdates(Pipeline->UsageFlags, ERHIWorkloadType::Compute);
 
 	CommandContext.GraphicsCommandList();
 
