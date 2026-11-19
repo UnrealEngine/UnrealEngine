@@ -31,12 +31,13 @@ namespace UE::UAF::ControlRig
 		// The EControlRigType of the rig, exported by name and AssetRegistrySearchable on every Control Rig asset class
 		static const TCHAR* ControlRigTypeTag = TEXT("ControlRigType");
 
-		static bool bEnforceRigKind = true;
+		// Off by default: the kind is a proxy, and many rigs modify the incoming pose without a Backwards Solve event
+		static bool bEnforceRigKind = false;
 
 		// Set by FScopedRigKindEnforcement, and read before the console variable
 		static TOptional<bool> EnforceRigKindOverride;
 		static FAutoConsoleVariableRef CVar_EnforceRigKind(TEXT("UAF.ControlRig.EnforceRigKind"), bEnforceRigKind,
-			TEXT("Whether the kind of a Control Rig (whether it has a Backwards Solve event) limits the anim nodes and slots that it may go in, and is checked when a graph compiles"));
+			TEXT("Whether the kind of a Control Rig (whether it has a Backwards Solve event) limits the anim nodes and slots that it may go in, picks the node when a rig replaces the rig of a Control Rig node, and is checked when a graph compiles. Off by default"));
 
 		// A rig saved before the event was renamed carries this in place of
 		// FRigUnit_InverseExecution::EventName. A loaded rig never does, because the remap runs on load
