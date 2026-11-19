@@ -406,12 +406,7 @@ FDataflowCallSubGraphNode::FDataflowCallSubGraphNode(const UE::Dataflow::FNodePa
 
 FDataflowCallSubGraphNode::~FDataflowCallSubGraphNode()
 {
-	UDataflowSubGraph* SubGraph = nullptr;
-	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
-	{
-		SubGraph = DataflowAsset->FindSubGraphByGuid(SubGraphGuid);
-	}
-	UnregisterHandlers(SubGraph);
+	UnregisterHandlers();
 }
 
 void FDataflowCallSubGraphNode::RegisterHandlers(UDataflowSubGraph* SubGraph)
@@ -421,6 +416,7 @@ void FDataflowCallSubGraphNode::RegisterHandlers(UDataflowSubGraph* SubGraph)
 		if (SubGraph)
 		{
 			OnGraphChangedHandle = SubGraph->AddOnGraphChangedHandler(FOnGraphChanged::FDelegate::CreateRaw(this, &FDataflowCallSubGraphNode::OnSubGraphChanged));
+			RegisteredSubGraphWeakPtr = SubGraph;
 		}
 
 		FDataflowSubGraphDelegates::OnSubGraphLoaded.AddRaw(this, &FDataflowCallSubGraphNode::OnSubGraphLoaded);
@@ -429,17 +425,21 @@ void FDataflowCallSubGraphNode::RegisterHandlers(UDataflowSubGraph* SubGraph)
 	}
 }
 
-void FDataflowCallSubGraphNode::UnregisterHandlers(UDataflowSubGraph* SubGraph)
+void FDataflowCallSubGraphNode::UnregisterHandlers()
 {
 	if (bHandlersRegistered)
 	{
 		FDataflowAssetDelegates::OnSubGraphsChanged.RemoveAll(this);
 		FDataflowSubGraphDelegates::OnSubGraphLoaded.RemoveAll(this);
 
-		if (SubGraph)
+		// a guid lookup misses once undo has restored a sub-graph list that no longer holds ours,
+		// which would strand this raw handler on a sub-graph that is still alive
+		if (UDataflowSubGraph* RegisteredSubGraph = RegisteredSubGraphWeakPtr.Get())
 		{
-			SubGraph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
+			RegisteredSubGraph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
 		}
+		RegisteredSubGraphWeakPtr.Reset();
+		OnGraphChangedHandle.Reset();
 		bHandlersRegistered = false;
 	}
 }
@@ -477,7 +477,7 @@ void FDataflowCallSubGraphNode::SetSubGraphGuid(const FGuid& InSubGraphGuid)
 		const bool bBindHandlers = IsInGameThread();
 		if (bBindHandlers)
 		{
-			UnregisterHandlers(DataflowAsset->FindSubGraphByGuid(SubGraphGuid));
+			UnregisterHandlers();
 		}
 
 		SubGraphGuid = InSubGraphGuid;

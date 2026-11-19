@@ -84,6 +84,7 @@ private:
 	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
 	void OnVariablesOverrideStateChanged(const UDataflow* DataflowAsset, FName VariableName, bool bNewOverrideState);
 	void OnSubGraphsChanged(const UDataflow* InDataflowAsset, const FGuid& InSubGraphGuid, UE::Dataflow::ESubGraphChangedReason InReason);
+	void OnDataflowPostEditUndo(UDataflow& InDataflowAsset);
 
 	void InvalidateVariableNode(const UDataflow& InDataflowAsset, FName VariableName);
 

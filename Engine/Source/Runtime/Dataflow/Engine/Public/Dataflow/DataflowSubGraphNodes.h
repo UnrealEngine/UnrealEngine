@@ -180,7 +180,7 @@ private:
 	/* End IOwnerInterface */
 
 
-	void UnregisterHandlers(UDataflowSubGraph* SubGraph);
+	void UnregisterHandlers();
 	void RegisterHandlers(UDataflowSubGraph* SubGraph);
 	void OnSubGraphChanged(const struct FEdGraphEditAction& InAction);
 	void OnSomeSubGraphsChanged(const UDataflow* InDataflowAsset, const FGuid& InSubGraphGuid, UE::Dataflow::ESubGraphChangedReason InReason);
@@ -211,6 +211,8 @@ private:
 	FInstancedPropertyBag OutputsPropertyBag;
 
 	TWeakObjectPtr<UDataflow> DataflowAssetWeakPtr;
+	/** The sub-graph OnGraphChangedHandle is bound to, so unregistering never depends on a guid lookup */
+	TWeakObjectPtr<UDataflowSubGraph> RegisteredSubGraphWeakPtr;
 	FDelegateHandle OnGraphChangedHandle;
 	bool bHandlersRegistered = false;
 };

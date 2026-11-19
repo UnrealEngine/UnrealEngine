@@ -11,6 +11,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Editor.h"
 #include "Editor/AssetReferenceFilter.h"
+#include "Editor/Transactor.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
 #include "Engine/SkeletalMesh.h"
@@ -235,6 +236,65 @@ bool FDataflowScriptingUndoTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Undo removes the second node"), Subsystem->GetGraphInfo(Dataflow, TEXT("")).Nodes.Num(), 1);
 	GEditor->RedoTransaction();
 	TestEqual(TEXT("Redo restores the second node"), Subsystem->GetGraphInfo(Dataflow, TEXT("")).Nodes.Num(), 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDataflowScriptingUndoMembersTest, "Plugins.Dataflow.Scripting.UndoMembers", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDataflowScriptingUndoMembersTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::DataflowScripting::Tests;
+
+	UDataflowScriptingSubsystem* Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Subsystem"), Subsystem) || !TestNotNull(TEXT("Transaction buffer"), GEditor->Trans.Get()))
+	{
+		return false;
+	}
+	UDataflow* Dataflow = CreateTransientDataflow();
+
+	// a barrier keeps each UndoTransaction below on our own edits, where Reset would throw away
+	// whatever history the editor session already had
+	GEditor->Trans->SetUndoBarrier();
+	ON_SCOPE_EXIT
+	{
+		GEditor->Trans->RemoveUndoBarrier();
+	};
+
+	// deleting a variable has to record an entry that brings it back with its value
+	Subsystem->AddVariable(Dataflow, TEXT("Scale"), TEXT("float"), TEXT("2.0"));
+	Subsystem->RemoveVariable(Dataflow, TEXT("Scale"));
+	TestEqual(TEXT("RemoveVariable removes the variable"), Subsystem->GetDataflowInfo(Dataflow).Variables.Num(), 0);
+
+	GEditor->UndoTransaction();
+	FDataflowInfo Info = Subsystem->GetDataflowInfo(Dataflow);
+	if (TestEqual(TEXT("Undo restores the deleted variable"), Info.Variables.Num(), 1))
+	{
+		TestEqual(TEXT("Undo restores the variable name"), Info.Variables[0].Name, FString(TEXT("Scale")));
+		float RestoredValue = 0.0f;
+		LexFromString(RestoredValue, *Info.Variables[0].DefaultValue);
+		TestEqual(TEXT("Undo restores the variable value"), RestoredValue, 2.0f);
+	}
+
+	// undoing the add removes the variable, it does not just reset its value
+	GEditor->UndoTransaction();
+	TestEqual(TEXT("Undo of the add removes the variable"), Subsystem->GetDataflowInfo(Dataflow).Variables.Num(), 0);
+
+	// an empty sub-graph records an entry even though it has no node to modify
+	const FString Empty = Subsystem->AddGraph(Dataflow, TEXT("Empty"), /* bIsForEach */ false);
+	Subsystem->RemoveGraph(Dataflow, Empty);
+	TestEqual(TEXT("RemoveGraph removes the empty sub-graph"), Subsystem->GetDataflowInfo(Dataflow).Graphs.Num(), 1);
+	GEditor->UndoTransaction();
+	TestEqual(TEXT("Undo restores the empty sub-graph"), Subsystem->GetDataflowInfo(Dataflow).Graphs.Num(), 2);
+
+	// and a sub-graph that has nodes comes back with them
+	const FString WithNodes = Subsystem->AddGraph(Dataflow, TEXT("WithNodes"), /* bIsForEach */ false);
+	Subsystem->AddNode(Dataflow, WithNodes, TEXT("FDataflowMathAddNode"), TEXT("Add"), FVector2D(0.0, 0.0));
+	Subsystem->RemoveGraph(Dataflow, WithNodes);
+	TestEqual(TEXT("RemoveGraph removes the sub-graph"), Subsystem->GetDataflowInfo(Dataflow).Graphs.Num(), 2);
+
+	GEditor->UndoTransaction();
+	TestEqual(TEXT("Undo restores the sub-graph"), Subsystem->GetDataflowInfo(Dataflow).Graphs.Num(), 3);
+	TestEqual(TEXT("Undo restores the sub-graph nodes"), Subsystem->GetGraphInfo(Dataflow, WithNodes).Nodes.Num(), 1);
 	return true;
 }
 

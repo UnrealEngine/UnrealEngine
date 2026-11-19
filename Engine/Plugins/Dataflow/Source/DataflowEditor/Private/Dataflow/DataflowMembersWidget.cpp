@@ -326,6 +326,7 @@ void SDataflowMembersWidget::Construct(const FArguments& InArgs, TSharedPtr<FDat
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &SDataflowMembersWidget::OnObjectPropertyChanged);
 	FDataflowAssetDelegates::OnSubGraphsChanged.AddRaw(this, &SDataflowMembersWidget::OnSubGraphsChanged);
 	FDataflowAssetDelegates::OnVariablesOverrideStateChanged.AddRaw(this, &SDataflowMembersWidget::OnVariablesOverrideStateChanged);
+	FDataflowAssetDelegates::OnDataflowPostEditUndo.AddRaw(this, &SDataflowMembersWidget::OnDataflowPostEditUndo);
 }
 
 void SDataflowMembersWidget::Reinitialize()
@@ -395,7 +396,8 @@ SDataflowMembersWidget::~SDataflowMembersWidget()
 {
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 	FDataflowAssetDelegates::OnSubGraphsChanged.RemoveAll(this);
-	FDataflowAssetDelegates::OnVariablesOverrideStateChanged.RemoveAll(this); 
+	FDataflowAssetDelegates::OnVariablesOverrideStateChanged.RemoveAll(this);
+	FDataflowAssetDelegates::OnDataflowPostEditUndo.RemoveAll(this);
 }
 
 const TSharedPtr<SDataflowGraphEditor> SDataflowMembersWidget::GetGraphEditor() const
@@ -678,6 +680,18 @@ void SDataflowMembersWidget::OnSubGraphsChanged(const UDataflow* InDataflowAsset
 			}
 		}
 	}
+}
+
+void SDataflowMembersWidget::OnDataflowPostEditUndo(UDataflow& InDataflowAsset)
+{
+	// we only need to do something for our own asset
+	if (&InDataflowAsset != DataflowAssetWeakPtr)
+	{
+		return;
+	}
+
+	// undo restores the asset directly, so none of the FEditAssetUtils broadcasts we listen to are sent
+	Refresh();
 }
 
 void SDataflowMembersWidget::Refresh()
