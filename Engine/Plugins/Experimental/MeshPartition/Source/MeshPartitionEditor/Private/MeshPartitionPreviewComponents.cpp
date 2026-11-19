@@ -182,6 +182,7 @@ bool UPreviewMeshComponent::GetPhysicsTriMeshData(struct FTriMeshCollisionData* 
 {
 	if (MeshData.IsValid() && CVarCustomMeshGeneratePhysics.GetValueOnGameThread())
 	{
+		CollisionData->bReducedMemoryRepresentation = true;
 		return MeshData->ConvertToTriMeshCollisionData(CollisionData);
 	}
 	return false; 
