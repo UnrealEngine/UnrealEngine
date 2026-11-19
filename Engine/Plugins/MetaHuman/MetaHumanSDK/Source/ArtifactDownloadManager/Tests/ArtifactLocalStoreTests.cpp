@@ -300,6 +300,12 @@ bool FArtifactLocalStorePartTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Folder created"), Disk().DirectoryExists(*FPaths::GetPath(Target)));
 	TestFalse(TEXT("Prepare does not create the part"), IsFile(PartA));
 
+	// A part with no bytes does not count as a part.
+	SaveText(PartA, TEXT(""));
+	TestTrue(TEXT("Empty part file written"), IsFile(PartA) && Disk().FileSize(*PartA) == 0);
+	TestFalse(TEXT("Empty part not found by its hash"), FArtifactLocalStore::HasPart(Target, ShaA));
+	TestFalse(TEXT("Empty part not found for any hash"), FArtifactLocalStore::HasPart(Target, FString()));
+
 	SaveText(PartA, TEXT("0123"));
 	CheckResumeFrom(TEXT("A partial part resumes from its size"), 4);
 	TestTrue(TEXT("Part found by its hash"), FArtifactLocalStore::HasPart(Target, ShaA));

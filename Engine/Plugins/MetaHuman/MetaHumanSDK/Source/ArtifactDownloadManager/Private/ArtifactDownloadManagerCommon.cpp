@@ -4,9 +4,6 @@
 
 #include "Dom/JsonObject.h"
 #include "GenericPlatform/GenericPlatformHttp.h"
-#include "Interfaces/OnlineIdentityInterface.h"
-#include "Modules/ModuleManager.h"
-#include "OnlineSubsystem.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -76,22 +73,5 @@ FString GetUrlOriginForLog(const FString& Url)
 	}
 	const int32 SchemeEnd = Url.Find(TEXT("://"));
 	return SchemeEnd == INDEX_NONE ? HostAndPort : Url.Left(SchemeEnd + 3) + HostAndPort;
-}
-
-TSharedPtr<IOnlineIdentity, ESPMode::ThreadSafe> GetOnlineIdentity()
-{
-	if (!FModuleManager::Get().IsModuleLoaded(TEXT("OnlineSubsystem")))
-	{
-		return nullptr;
-	}
-
-	const IOnlineSubsystem* OnlineSubsystem = IOnlineSubsystem::Get();
-	return OnlineSubsystem ? OnlineSubsystem->GetIdentityInterface() : nullptr;
-}
-
-FString TokenFromOnlineSubsystem()
-{
-	const IOnlineIdentityPtr Identity = GetOnlineIdentity();
-	return Identity.IsValid() ? Identity->GetAuthToken(0) : FString();
 }
 } // namespace UE::ArtifactDownloadManager

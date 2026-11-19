@@ -12,7 +12,7 @@ struct FArtifactLimits
 	/** Seconds with no bytes in or out before a download attempt fails. */
 	float ActivityTimeoutSeconds = 30.f;
 
-	/** Retries of a service call on 429, 500, 502, 503 or 504. */
+	/** Retries of a service call on 429, 500, 502, 503 or 504. Never when it cannot connect. */
 	int32 ServiceCallRetries = 3;
 
 	/** Seconds a service call may take, retries included. */
@@ -50,7 +50,7 @@ inline const FArtifactLimits& GetLimits()
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
-/** Uses other numbers until it goes out of scope. Tests only, game thread only. */
+/** Swaps the limits for one test. Real Gets in this editor use them too. */
 class FScopedArtifactLimits
 {
 public:

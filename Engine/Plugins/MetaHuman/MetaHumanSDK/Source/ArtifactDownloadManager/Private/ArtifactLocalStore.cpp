@@ -284,16 +284,22 @@ bool FArtifactLocalStore::HasPart(const FString& TargetPath, const FString& Sha2
 {
 	using namespace UE::ArtifactDownloadManager::LocalStorePrivate;
 
+	// Empty parts do not count.
 	if (!Sha256.IsEmpty())
 	{
 		const FString Part = PartPath(TargetPath, Sha256);
-		return !Part.IsEmpty() && Disk().FileExists(*Part);
+		return !Part.IsEmpty() && Disk().FileSize(*Part) > 0;
 	}
 
 	TArray<FString> PartFiles;
 	TArray<FString> PartFolders;
 	FindParts(TargetPath, PartFiles, PartFolders);
-	return !PartFiles.IsEmpty();
+	return PartFiles.ContainsByPredicate(
+	    [](const FString& PartFile)
+	    {
+		    return Disk().FileSize(*PartFile) > 0;
+	    }
+	);
 }
 
 TValueOrError<int64, FArtifactError> FArtifactLocalStore::PreparePart(const FString& TargetPath, const FString& Sha256, const int64 ExpectedSize)

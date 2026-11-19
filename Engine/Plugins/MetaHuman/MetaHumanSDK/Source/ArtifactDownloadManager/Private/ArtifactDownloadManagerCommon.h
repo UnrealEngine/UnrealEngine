@@ -11,7 +11,6 @@
 #include "ArtifactDownloadManagerTypes.h"
 
 class FJsonObject;
-class IOnlineIdentity;
 
 /** Why a step failed: the outcome a Get ends with if nothing retries it. */
 struct FArtifactError
@@ -53,10 +52,4 @@ bool IsHttpsUrl(const FString& Url);
 
 /** Scheme, host and port, for the log. Never the user info, path or query. */
 FString GetUrlOriginForLog(const FString& Url);
-
-/** Null when the online subsystem is not loaded. */
-TSharedPtr<IOnlineIdentity, ESPMode::ThreadSafe> GetOnlineIdentity();
-
-/** User 0's token, or empty when not signed in. */
-FString TokenFromOnlineSubsystem();
 } // namespace UE::ArtifactDownloadManager

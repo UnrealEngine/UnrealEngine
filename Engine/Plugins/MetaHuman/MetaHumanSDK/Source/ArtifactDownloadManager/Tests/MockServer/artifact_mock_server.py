@@ -39,6 +39,7 @@ Config, every key optional:
 download-info answers the version "ranges" maps the asked text to, else the file with exactly that version text.
 With no version it answers the first file labelled LIVE.
 Storage answers 400 to any request with an Authorization header, before any fault.
+A service call without "Authorization: Bearer <token>" gets 401 auth_required, before any fault.
 
 A fault rule:
 
@@ -249,6 +250,9 @@ class Handler(BaseHTTPRequestHandler):
         if call == "storage" and self.headers.get("Authorization") is not None:
             # Storage links are signed. A token must never go there.
             reply = Reply(400)
+        elif call not in ("storage", "unknown") and not has_bearer_token(self.headers.get("Authorization")):
+            # Every service call carries the token.
+            reply = error_reply(401, "Authentication credentials were not provided.", "auth_required")
         else:
             rule = state.pick_fault(call, ident)
             try:
@@ -455,6 +459,12 @@ def classify(method, path):
     if len(parts) == 3:
         return calls.get((method, parts[0], parts[2]), "unknown"), parts[1]
     return "unknown", None
+
+
+def has_bearer_token(header):
+    """True for "Bearer <token>" with a token that is not empty."""
+    scheme, _, token = (header or "").strip().partition(" ")
+    return scheme == "Bearer" and bool(token.strip())
 
 
 def first_value(query, name):

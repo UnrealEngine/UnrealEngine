@@ -172,11 +172,11 @@ struct FArtifactQueryResult
 	/** Ok, Offline, NotFound, NotSignedIn, Refused, ServiceError or InternalError. */
 	EArtifactOutcome Code = EArtifactOutcome::InternalError;
 
-	/** Unset when Offline, or when nothing is labelled live. */
+	/** Unset when the Query failed, or when nothing is labelled live. */
 	TOptional<FString> LiveVersion;
 	int64 LiveSize = 0;
 
-	/** Every version the service offers, in the order the service lists them. Empty when Offline. */
+	/** Every version the service offers, in the order the service lists them. Empty when the Query failed. */
 	TArray<FArtifactVersionInfo> Versions;
 
 	/** Set only if the file exists with the recorded size. */

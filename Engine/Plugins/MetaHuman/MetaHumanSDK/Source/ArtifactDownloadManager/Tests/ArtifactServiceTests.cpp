@@ -28,6 +28,9 @@ using namespace UE::ArtifactDownloadManager::Tests;
 /** Retry-After of the RetryAfter test. */
 constexpr double RetryAfterSeconds = 5.0;
 
+/** Longest wait for Offline. Three connection retries would wait at least 14 s. */
+constexpr double OfflineMaxSeconds = 5.0;
+
 /** The real numbers with another retry count. */
 FArtifactLimits WithRetries(const int32 Retries)
 {
@@ -482,7 +485,8 @@ bool FArtifactServiceOfflineTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::ArtifactDownloadManager::ServiceTestPrivate;
 
-	const TSharedRef<FServiceTestRun> Run = MakeShared<FServiceTestRun>(*this, WithRetries(0));
+	// Status retries on, so only the connection limit of 0 keeps this fast.
+	const TSharedRef<FServiceTestRun> Run = MakeShared<FServiceTestRun>(*this, WithRetries(3));
 	if (!Run->StartMock(TEXT("{}"), FixedToken(SecretToken)))
 	{
 		return false;
@@ -503,6 +507,10 @@ bool FArtifactServiceOfflineTest::RunTest(const FString& Parameters)
 		    {
 			    Run->Test.TestTrue(TEXT("Connection failure: Detail says no reply"), Run->ItemInfo.Error->Detail.StartsWith(TEXT("No reply")));
 		    }
+		    Run->Test.TestTrue(
+		        *FString::Printf(TEXT("Connection failure: not retried (%.1f s)"), Run->ItemInfo.ElapsedSeconds()),
+		        Run->ItemInfo.ElapsedSeconds() < OfflineMaxSeconds
+		    );
 	    }
 	);
 	Run->Finish();

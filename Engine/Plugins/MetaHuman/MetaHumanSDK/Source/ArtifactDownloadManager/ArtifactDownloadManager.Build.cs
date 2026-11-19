@@ -10,7 +10,9 @@ public class ArtifactDownloadManager : ModuleRules
 			new string[]
 			{
 				"Core",
-				"CoreUObject"
+				"CoreUObject",
+				"EditorSubsystem",
+				"Engine"
 			}
 		);
 
@@ -21,7 +23,8 @@ public class ArtifactDownloadManager : ModuleRules
 				"HTTP",
 				"Json",
 				"OnlineSubsystem",
-				"Projects"
+				"Projects",
+				"UnrealEd"
 			}
 		);
 

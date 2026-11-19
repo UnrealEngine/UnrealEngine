@@ -52,7 +52,7 @@ public:
 	/** Deletes parts with another hash, all kept for empty KeepSha256. Fails when a folder is in the way. */
 	static FArtifactResult CleanStale(const FString& TargetPath, const FString& KeepSha256);
 
-	/** True when a part for Sha256 is on disk. Empty Sha256: a part for any hash. */
+	/** True when a part with bytes for Sha256 is on disk. Empty Sha256: a part for any hash. */
 	static bool HasPart(const FString& TargetPath, const FString& Sha256);
 
 	/** Makes the folder and gives the bytes to resume from. Deletes a part over ExpectedSize. */

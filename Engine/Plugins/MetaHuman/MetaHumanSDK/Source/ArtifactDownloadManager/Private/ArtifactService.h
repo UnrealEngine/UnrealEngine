@@ -80,8 +80,8 @@ using FArtifactTokenGetter = TFunction<FString()>;
 class FArtifactService
 {
 public:
-	/** Without a getter the token comes from the online subsystem. Read fresh per request. */
-	explicit FArtifactService(const FString& BaseUrl, FArtifactTokenGetter TokenGetter = nullptr);
+	/** TokenGetter gives the bearer token, read fresh per request. Empty means not signed in. */
+	explicit FArtifactService(const FString& BaseUrl, FArtifactTokenGetter TokenGetter);
 
 	/** Cancels requests still in flight. Their callbacks do not fire. */
 	~FArtifactService();
@@ -107,7 +107,7 @@ public:
 	/** True when a token is at hand. Without one no call is sent. */
 	bool HasToken() const;
 
-	/** Ends every call in flight as NotSignedIn. Runs on the online subsystem's sign-out. */
+	/** Ends every call in flight as NotSignedIn. The subsystem calls it when the host signs out. */
 	void HandleSignOut();
 
 private:

@@ -10,7 +10,6 @@
 #include "HttpRetrySystem.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
-#include "Interfaces/OnlineIdentityInterface.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -206,21 +205,6 @@ FArtifactError ReadError(const FString& What, const int32 HttpStatus, const IHtt
 	if (!DetailText.IsEmpty())
 	{
 		Error.Detail += TEXT(": ") + DetailText;
-	}
-
-	const TArray<TSharedPtr<FJsonValue>>* Agreements = nullptr;
-	if (Error.Code == EArtifactOutcome::LicenseRequired && Body.IsValid() && Body->TryGetArrayField(TEXT("agreements"), Agreements))
-	{
-		for (const TSharedPtr<FJsonValue>& AgreementValue : *Agreements)
-		{
-			const TSharedPtr<FJsonObject>* AgreementObject = nullptr;
-			if (AgreementValue->TryGetObject(AgreementObject))
-			{
-				FArtifactAgreement& Agreement = Error.Agreements.AddDefaulted_GetRef();
-				(*AgreementObject)->TryGetStringField(TEXT("id"), Agreement.Id);
-				(*AgreementObject)->TryGetNumberField(TEXT("version"), Agreement.Version);
-			}
-		}
 	}
 
 	// FHttpRetrySystem does the wait. This is for the log.
@@ -439,7 +423,7 @@ struct FArtifactService::FImpl : public TSharedFromThis<FArtifactService::FImpl,
 
 	FString GetToken() const
 	{
-		return TokenGetter ? TokenGetter() : UE::ArtifactDownloadManager::TokenFromOnlineSubsystem();
+		return TokenGetter ? TokenGetter() : FString();
 	}
 
 	/** Sets the bearer header and returns true when a token is at hand. Else changes nothing. */
@@ -484,7 +468,10 @@ struct FArtifactService::FImpl : public TSharedFromThis<FArtifactService::FImpl,
 		    FHttpRetrySystem::FRetryLimitCountSetting(static_cast<uint32>(Limits.ServiceCallRetries)),
 		    FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(static_cast<double>(Limits.ServiceCallTimeoutSeconds)),
 		    GetRetryStatusCodes(bRetryNotFound),
-		    GetRetryVerbs()
+		    GetRetryVerbs(),
+		    FHttpRetrySystem::FRetryDomainsPtr(),
+		    // No retry when the call cannot connect.
+		    FHttpRetrySystem::FRetryLimitCountSetting(0)
 		);
 
 		Request->SetVerb(Verb);
@@ -511,7 +498,6 @@ struct FArtifactService::FImpl : public TSharedFromThis<FArtifactService::FImpl,
 			FailLater(What, MakeNotSignedInError(), MoveTemp(OnReply));
 			return;
 		}
-		WatchSignOut();
 
 		InFlight.Add({ Request, What });
 		Request->OnRequestWillRetry().BindSP(this, &FImpl::OnWillRetry);
@@ -596,32 +582,6 @@ struct FArtifactService::FImpl : public TSharedFromThis<FArtifactService::FImpl,
 		);
 	}
 
-	/** Subscribes once to the online subsystem's sign-out. Not with a token getter. */
-	void WatchSignOut()
-	{
-		if (TokenGetter || LoginStatusHandle.IsValid())
-		{
-			return;
-		}
-		const IOnlineIdentityPtr Identity = UE::ArtifactDownloadManager::GetOnlineIdentity();
-		if (!Identity.IsValid())
-		{
-			return;
-		}
-		WatchedIdentity = Identity;
-		LoginStatusHandle =
-		    Identity->AddOnLoginStatusChangedDelegate_Handle(0, FOnLoginStatusChangedDelegate::CreateSP(this, &FImpl::OnLoginStatusChanged));
-	}
-
-	void OnLoginStatusChanged(const int32 LocalUserNum, const ELoginStatus::Type OldStatus, const ELoginStatus::Type NewStatus, const FUniqueNetId& NewId)
-	{
-		// A failed refresh reports NotLoggedIn to NotLoggedIn, so only the new status counts.
-		if (NewStatus != ELoginStatus::LoggedIn)
-		{
-			HandleSignOut();
-		}
-	}
-
 	/** Ends every call in flight as NotSignedIn, retries waiting to be sent too. */
 	void HandleSignOut()
 	{
@@ -677,10 +637,6 @@ struct FArtifactService::FImpl : public TSharedFromThis<FArtifactService::FImpl,
 	void Shutdown()
 	{
 		bShutDown = true;
-		if (const IOnlineIdentityPtr Identity = WatchedIdentity.Pin())
-		{
-			Identity->ClearOnLoginStatusChangedDelegate_Handle(0, LoginStatusHandle);
-		}
 		for (const FInFlight& Call : InFlight)
 		{
 			Call.Request->CancelRequest();
@@ -692,8 +648,6 @@ struct FArtifactService::FImpl : public TSharedFromThis<FArtifactService::FImpl,
 	FArtifactTokenGetter TokenGetter;
 	TSharedPtr<FHttpRetrySystem::FManager> RetryManager;
 	TArray<FInFlight> InFlight;
-	TWeakPtr<IOnlineIdentity, ESPMode::ThreadSafe> WatchedIdentity;
-	FDelegateHandle LoginStatusHandle;
 	bool bShutDown = false;
 };
 
@@ -746,10 +700,11 @@ void FArtifactService::GetDownloadInfo(const FString& ItemId, const FString& Ver
 		    UE_LOGF(
 		        LogArtifactDownloadManager,
 		        Log,
-		        "%ls: version '%ls', %lld bytes, link from '%ls', expires '%ls'.",
+		        "%ls: version '%ls', %lld bytes, hash %ls, link from '%ls', expires '%ls'.",
 		        *What,
 		        *Link.GetValue().Version,
 		        Link.GetValue().Size,
+		        *CleanServiceText(Link.GetValue().Sha256.Left(8)),
 		        *CleanServiceText(UE::ArtifactDownloadManager::GetUrlOriginForLog(Link.GetValue().Url)),
 		        *ReadLogField(*Reply.Body, TEXT("expiresAt"))
 		    );
