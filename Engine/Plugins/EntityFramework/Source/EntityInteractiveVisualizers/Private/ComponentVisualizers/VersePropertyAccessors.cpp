@@ -2,6 +2,7 @@
 
 #include "ComponentVisualizers/VersePropertyAccessors.h"
 
+#include "EditChangeInfoUtil.h"
 #include "SpatialMath/Vector3.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyAccessUtil.h"
@@ -28,6 +29,17 @@ namespace VersePropertyAccessorsLocals
 				InheritingInstanceContainers);
 		}
 
+		// PreEditChange carries no change type; entities read it here to skip drag-time teardown.
+		const bool bInteractive = (ChangeType & EPropertyChangeType::Interactive) != 0;
+		UE::Editor::EditChangeInfoUtil::FScopedChangeRow ChangeRow(bInteractive ? &Object : nullptr);
+		if (bInteractive)
+		{
+			UE::Editor::EditChangeInfoUtil::SetChangeType(ChangeRow, ChangeType);
+		}
+
+		// A commit repeats the last drag value; it must still notify so the deferred reinitialization runs.
+		const EPropertyAccessChangeNotifyMode NotifyMode = bInteractive ? EPropertyAccessChangeNotifyMode::Default : EPropertyAccessChangeNotifyMode::Always;
+
 		const EPropertyAccessResultFlags Result = PropertyAccessUtil::SetPropertyValue_InContainer(
 			Property,
 			&Object,
@@ -37,11 +49,11 @@ namespace VersePropertyAccessorsLocals
 			INDEX_NONE,
 			PropertyAccessUtil::EditorReadOnlyFlags,
 			PropertyAccessUtil::IsObjectTemplate(&Object),
-			[Property, &Object, ChangeType]()
+			[Property, &Object, NotifyMode, ChangeType]()
 			{
 				// Built by hand because SetPropertyValue_Object hard-codes ValueSet.
 				return PropertyAccessUtil::BuildBasicChangeNotify(
-					Property, &Object, EPropertyAccessChangeNotifyMode::Default, ChangeType);
+					Property, &Object, NotifyMode, ChangeType);
 			});
 
 		return Result == EPropertyAccessResultFlags::Success;

@@ -29,6 +29,7 @@ namespace UnrealBuildTool.Rules
 				"RenderCore",
 				"InteractiveToolsFramework",
 				"InteractiveVisualizers",
+				"PropertyEditor",
 				"TypedElementFramework",
 				"UnrealEd",
 				"Component",

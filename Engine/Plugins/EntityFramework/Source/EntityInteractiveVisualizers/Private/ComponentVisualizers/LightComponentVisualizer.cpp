@@ -62,16 +62,14 @@ namespace LightComponentVisualizerLocals
 	constexpr FColor CastShadowsEnabledColor(255, 220, 130);
 	constexpr FColor CastShadowsDisabledColor(110, 110, 110);
 
-	/** Reach a light falls back to when its optional _AttenuationRadius holds none. */
-	constexpr double DefaultAttenuationRadius = 1000.0;
+	/** What the light renders with when its optional _AttenuationRadius holds none. */
+	constexpr double DefaultAttenuationRadius = verse::light_component::UnsetAttenuationRadius;
 
-	/** The UIMin/UIMax on ULocalLightComponent::AttenuationRadius; the property has no hard clamp. */
+	/** The UIMin on ULocalLightComponent::AttenuationRadius. No ceiling: its UIMax is not a property clamp. */
 	constexpr double MinDraggableAttenuationRadius = 8.0;
-	constexpr double MaxDraggableAttenuationRadius = 16384.0;
 
-	/** The UIMin/UIMax shared by the point and rect light source dimensions. */
+	/** The UIMin shared by the point and rect light source dimensions. No ceiling, as above. */
 	constexpr double MinDraggableSourceSize = 0.0;
-	constexpr double MaxDraggableSourceSize = 1000.0;
 
 	/** URectLightComponent::SetBarnDoorLength's own floor. */
 	constexpr double MinDraggableBarnDoorLength = 0.1;
@@ -203,7 +201,7 @@ namespace LightComponentVisualizerLocals
 	{
 		return MakeVerseScalarProperty(
 			TEXT("_AttenuationRadius"),
-			{ .MinValue = MinDraggableAttenuationRadius, .MaxValue = MaxDraggableAttenuationRadius, .ValueWhenUnset = DefaultAttenuationRadius },
+			{ .MinValue = MinDraggableAttenuationRadius, .ValueWhenUnset = DefaultAttenuationRadius },
 			LOCTEXT("SetAttenuationRadius", "Set Attenuation Radius"));
 	}
 
@@ -211,7 +209,7 @@ namespace LightComponentVisualizerLocals
 	{
 		return MakeVerseScalarProperty(
 			VersePropertyName,
-			{ .MinValue = MinDraggableSourceSize, .MaxValue = MaxDraggableSourceSize },
+			{ .MinValue = MinDraggableSourceSize },
 			TransactionLabel);
 	}
 
