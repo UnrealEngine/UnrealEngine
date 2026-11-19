@@ -2143,6 +2143,13 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 		Ar << GetRefBasesInvMatrix();
 	}
 
+	// MorphTargetIndexMap is not a UPROPERTY but indexes into MorphTargets, so it has to be restored along with it.
+	// Objects receiving PostEditUndo before this mesh (e.g. components) would otherwise look up stale indices.
+	if (Ar.IsTransacting())
+	{
+		Ar << GetMorphTargetIndexMap();
+	}
+
 	if( Ar.UEVer() < VER_UE4_REFERENCE_SKELETON_REFACTOR )
 	{
 		TMap<FName, int32> DummyNameIndexMap;
@@ -4979,7 +4986,8 @@ UMorphTarget* USkeletalMesh::FindMorphTargetAndIndex(FName MorphTargetName, int3
 	if( MorphTargetName != NAME_None )
 	{
 		const int32* Found = GetMorphTargetIndexMap().Find(MorphTargetName);
-		if (Found)
+		if (Found && ensureMsgf(GetMorphTargets().IsValidIndex(*Found), TEXT("%s: MorphTargetIndexMap is out of sync with MorphTargets (%s -> %d, %d morph targets)"),
+			*GetPathName(), *MorphTargetName.ToString(), *Found, GetMorphTargets().Num()))
 		{
 			OutIndex = *Found;
 			return GetMorphTargets()[*Found];
