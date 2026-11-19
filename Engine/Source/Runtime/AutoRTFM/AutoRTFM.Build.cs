@@ -19,9 +19,10 @@ namespace UnrealBuildTool.Rules
 			AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/Internal.aem");
 			AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Common.aem");
 
+			// PGO instrumented builds call the profile runtime, see PGOProfile.aem.
 			if (Target.bPGOProfile)
 			{
-				AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/PGO.aem");
+				AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/PGOProfile.aem");
 			}
 			
 			if (Target.Platform == UnrealTargetPlatform.Win64)
@@ -58,12 +59,6 @@ namespace UnrealBuildTool.Rules
 				if (Target.bPGOOptimize || Target.bPGOProfile)
 				{
 					AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Linux.SizeOptimized.aem");
-				}
-
-				// PGO instrumented builds call the profile runtime, see PGOProfile.aem.
-				if (Target.bPGOProfile)
-				{
-					AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/PGOProfile.aem");
 				}
 
 				if (Target.LinuxPlatform.bEnableAddressSanitizer)
