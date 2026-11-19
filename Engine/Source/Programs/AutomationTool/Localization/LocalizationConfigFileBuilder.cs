@@ -54,7 +54,10 @@ namespace EpicGames.Localization
 			configSection.AddValues("PackageFileNameFilters", gatherTextParams.PackageFileNameFilters.ToArray());
 			configSection.AddValues("CollectionFilters", gatherTextParams.CollectionFilters.ToArray());
 			configSection.AddValues("WorldCollectionFilters", gatherTextParams.WorldCollectionFilters.ToArray());
+			configSection.AddValues("IncludeClasses", gatherTextParams.IncludeClasses.ToArray());
+			configSection.AddValues("ExcludeClasses", gatherTextParams.ExcludeClasses.ToArray());
 
+			configSection.AddValue("ShouldIncludeDerivedClasses", gatherTextParams.bShouldIncludeDerivedClasses);
 			configSection.AddValue("ShouldExcludeDerivedClasses", gatherTextParams.bShouldExcludeDerivedClasses);
 			configSection.AddValue("ShouldGatherFromEditorOnlyData", gatherTextParams.bShouldGatherFromEditorOnlyData);
 			configSection.AddValue("SkipGatherCache", gatherTextParams.bSkipGatherCache);

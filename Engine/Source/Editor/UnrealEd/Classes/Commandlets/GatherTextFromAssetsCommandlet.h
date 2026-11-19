@@ -135,17 +135,35 @@ private:
 	bool ParseCommandLineHelper(const FString& InCommandLine);
 
 // Filtering of asset registry elements
-	// Broadly, there is the first pass filter,the exact class filter and the include/exclude path filter that can be applied to filter out asset registry elements.
+	// Broadly, there is the first pass filter (asset registry query) and the include/exclude path filter that can be applied to filter out asset registry elements.
 	// Look at Main() to see how the functions are applied to understand the logic.
-	bool PerformFirstPassFilter(TArray<FAssetData>& OutAssetDataArray) const;
 	void ApplyFirstPassFilter(const FARFilter& InFilter, TArray<FAssetData>& InOutAssetDataArray) const;
 	bool BuildFirstPassFilter(FARFilter& InOutFilter) const;
 	bool BuildCollectionFilter(FARFilter& InOutFilter, const TArray<FString>& Collections) const;
 	bool BuildPackagePathsFilter(FARFilter& InOutFilter) const;
-	bool BuildExcludeDerivedClassesFilter(FARFilter& InOutFilter) const;
-	bool PerformExcludeExactClassesFilter(TArray<FAssetData>& InOutAssetDataArray) const;
-	bool BuildExcludeExactClassesFilter(FARFilter& InOutFilter) const;
-	void ApplyExcludeExactClassesFilter(const FARFilter& InFilter, TArray<FAssetData>& InOutAssetDataArray) const;
+	enum class EBuildClassFilterResult : uint8
+	{
+		Success,
+		/** Class filters were specified but no classes passed them, so no assets can match */
+		NoMatchingClasses,
+		/** An include class could not be resolved, so the gather would be silently incomplete */
+		Failed,
+	};
+
+	/**
+	 * Scans the packages defining any classes of the assets matching InFilter that are missing from the asset registry class hierarchy, or whose ancestry is incomplete.
+	 * This is needed after a partial scan, as the class of a scanned asset may be a Blueprint class defined outside of the scanned paths.
+	 * External packages are ignored, as their classes don't affect which of them are gathered (see DiscoverExternalPackages).
+	 * @param OutUnresolvedClassPaths Classes of matching assets whose ancestry still couldn't be resolved.
+	 */
+	void EnsureClassHierarchyScanned(const FARFilter& InFilter, TSet<FTopLevelAssetPath>& OutUnresolvedClassPaths) const;
+
+	/**
+	 * Adds the include/exclude class filters to the given filter as an explicit set of non-recursive class paths.
+	 * Must be called after the asset registry scan, as resolving derived classes relies on the scanned Blueprint class hierarchy.
+	 * @param UnresolvedClassPaths Classes with an unknown ancestry. These are kept when only exclude classes are specified, as they can't be proven to derive from an excluded class.
+	 */
+	EBuildClassFilterResult BuildClassFilter(FARFilter& InOutFilter, const TSet<FTopLevelAssetPath>& UnresolvedClassPaths) const;
 	void FilterAssetsBasedOnIncludeExcludePaths(TArray<FAssetData>& InOutAssetDataArray) const;
 	
 	bool DiscoverExternalPackages(TArray<FAssetData>& InOutAssetDataArray);
@@ -221,6 +239,7 @@ private:
 	bool bUseOrderedPathMatcher = false;
 
 	TArray<FString> PackageFileNameFilters;
+	TArray<FString> IncludeClassNames;
 	TArray<FString> ExcludeClassNames;
 	TArray<FString> ManifestDependenciesList;
 
@@ -266,6 +285,7 @@ private:
 	bool bSearchAllAssets;
 	bool bApplyRedirectorsToCollections;
 	bool bShouldGatherFromEditorOnlyData;
+	bool bShouldIncludeDerivedClasses;
 	bool bShouldExcludeDerivedClasses;
 	bool bFixPackageLocalizationIdConflict;
 

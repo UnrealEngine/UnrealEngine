@@ -75,6 +75,9 @@ namespace EpicGames.Localization
 		public List<string> PackageFileNameFilters { get; set; } = new List<string>();
 		public List<string> CollectionFilters { get; set; } = new List<string>();
 		public List<string> WorldCollectionFilters { get; set; } = new List<string>();
+		public List<string> IncludeClasses { get; set; } = new List<string>();
+		public bool bShouldIncludeDerivedClasses { get; set; } = false;
+		public List<string> ExcludeClasses { get; set; } = new List<string>();
 		public bool bShouldExcludeDerivedClasses { get; set; } = false;
 		public bool bShouldGatherFromEditorOnlyData { get; set; } = false;
 		public bool bSkipGatherCache { get; set; } = false;
@@ -94,6 +97,7 @@ namespace EpicGames.Localization
 			// Engine plugins that rely on default auto plugin localization to fail 
 			//gatherTextFromAssets.WorldCollectionFilters = new List<string>() { "Audit_InCook" };
 
+			gatherTextFromAssets.bShouldIncludeDerivedClasses = false;
 			gatherTextFromAssets.bShouldExcludeDerivedClasses = false;
 			gatherTextFromAssets.bShouldGatherFromEditorOnlyData = false;
 			gatherTextFromAssets.bSkipGatherCache = false;

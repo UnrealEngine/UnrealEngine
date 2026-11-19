@@ -268,6 +268,7 @@ struct FGatherTextFromPackagesConfiguration
 	FGatherTextFromPackagesConfiguration()
 		: IsEnabled(true)
 		, FileExtensions(GetDefaultPackageFileExtensions())
+		, ShouldIncludeDerivedClasses(false)
 		, ShouldExcludeDerivedClasses(false)
 		, ShouldGatherFromEditorOnlyData(false)
 		, SkipGatherCache(false)
@@ -309,6 +310,17 @@ struct FGatherTextFromPackagesConfiguration
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Filter", AdvancedDisplay)
 	TArray<FName> WorldCollections;
+
+	/*
+	 * Classes that should be included in gathering, or empty to include all classes. Exclude classes take priority over include classes.
+	 * @note Class filters apply to top-level assets. External actors are gathered via their world, so filtering out the world also filters out its external actors.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Filter", meta=(MetaClass="/Script/CoreUObject.Object", AllowAbstract="True"))
+	TArray<FSoftClassPath> IncludeClasses;
+
+	/* Should classes derived from those in the include classes list also be included in gathering? */
+	UPROPERTY(config, EditAnywhere, Category = "Filter")
+	bool ShouldIncludeDerivedClasses;
 
 	/* Classes that should be excluded from gathering. */
 	UPROPERTY(config, EditAnywhere, Category = "Filter", meta=(MetaClass="/Script/CoreUObject.Object", AllowAbstract="True"))

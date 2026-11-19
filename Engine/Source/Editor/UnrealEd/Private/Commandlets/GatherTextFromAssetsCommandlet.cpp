@@ -643,6 +643,28 @@ namespace UE::Private::GatherTextFromAssetsCommandlet
 			FTaskGraphInterface::Get().WaitUntilTaskCompletes(FenceHandle, ENamedThreads::GameThread);
 		}
 	}
+
+	/** @return False if any non-empty class name could not be converted to a path name. */
+	static bool ConvertClassNamesToPaths(TConstArrayView<FString> ClassNames, const TCHAR* ConfigKey, TArray<FTopLevelAssetPath>& OutClassPaths)
+	{
+		bool bConvertedAll = true;
+		OutClassPaths.Reserve(ClassNames.Num());
+		for (const FString& ClassName : ClassNames)
+		{
+			const FTopLevelAssetPath ClassPath = UClass::TryConvertShortTypeNameToPathName<UClass>(ClassName, ELogVerbosity::Warning, TEXT("GatherTextFromAssetsCommandlet"));
+			if (!ClassPath.IsNull())
+			{
+				// Note: Can't necessarily validate these class names here, as the class may be a generated blueprint class that hasn't been loaded yet.
+				OutClassPaths.Add(ClassPath);
+			}
+			else if (!ClassName.IsEmpty())
+			{
+				UE_LOGF(LogGatherTextFromAssetsCommandlet, Error, "Unable to convert short class name \"%ls\" to path name. Please use path names for %ls", *ClassName, ConfigKey);
+				bConvertedAll = false;
+			}
+		}
+		return bConvertedAll;
+	}
 }
 
 #define LOC_DEFINE_REGION
@@ -668,6 +690,7 @@ UGatherTextFromAssetsCommandlet::UGatherTextFromAssetsCommandlet(const FObjectIn
 	, bSearchAllAssets(true)
 	, bApplyRedirectorsToCollections(true)
 	, bShouldGatherFromEditorOnlyData(false)
+	, bShouldIncludeDerivedClasses(false)
 	, bShouldExcludeDerivedClasses(false)
 	, bFixPackageLocalizationIdConflict(false)
 {
@@ -839,8 +862,9 @@ bool UGatherTextFromAssetsCommandlet::ShouldRunInDryRun(const TArray<FString>& S
 }
 
 /**
- * Builds the first pass filter which currently consists of the collection filter and the optional derived class filter.
- * See BuildCollectionFilter and BuildExcludeDerivedClassesFilter
+ * Builds the scan-independent part of the first pass filter, which consists of the collection filter and the package paths filter.
+ * The class filter is added separately by BuildClassFilter once the asset registry scan has completed.
+ * See BuildCollectionFilter and BuildPackagePathsFilter
  */
 bool UGatherTextFromAssetsCommandlet::BuildFirstPassFilter(FARFilter& InOutFilter) const
 {
@@ -854,15 +878,6 @@ bool UGatherTextFromAssetsCommandlet::BuildFirstPassFilter(FARFilter& InOutFilte
 	if (!BuildPackagePathsFilter(InOutFilter))
 	{
 		return false;
-	}
-
-	// Filter out any objects of the specified classes and their children at this point.
-	if (bShouldExcludeDerivedClasses)
-	{
-		if (!BuildExcludeDerivedClassesFilter(InOutFilter))
-		{
-			return false;
-		}
 	}
 
 	InOutFilter.bIncludeOnlyOnDiskAssets = true;
@@ -961,46 +976,145 @@ bool UGatherTextFromAssetsCommandlet::BuildPackagePathsFilter(FARFilter& InOutFi
 	return true;
 }
 
-/** Builds a filter to remove classes and derived classes of ExactClassFilter.*/
-bool UGatherTextFromAssetsCommandlet::BuildExcludeDerivedClassesFilter(FARFilter& InOutFilter) const
+void UGatherTextFromAssetsCommandlet::EnsureClassHierarchyScanned(const FARFilter& InFilter, TSet<FTopLevelAssetPath>& OutUnresolvedClassPaths) const
 {
-	InOutFilter.bRecursiveClasses = true;
-	InOutFilter.ClassPaths.Add(UObject::StaticClass()->GetClassPathName());
-	for (const FString& ExcludeClassName : ExcludeClassNames)
+	UE_SCOPED_TIMER(TEXT("UGatherTextFromAssetsCommandlet::EnsureClassHierarchyScanned"), LogGatherTextFromAssetsCommandlet, Display);
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	const FTopLevelAssetPath ObjectClassPath = UObject::StaticClass()->GetClassPathName();
+
+	TSet<FTopLevelAssetPath> ClassPathsToResolve;
+	AssetRegistry.EnumerateAssets(InFilter, [&ClassPathsToResolve](const FAssetData& AssetData)
+		{
+			// External packages (eg, external actors) are skipped, as they're removed from the class filtered results by RemoveExistingExternalPackages and
+			// re-added via their outer package by DiscoverExternalPackages, which deliberately doesn't filter by class (as the class hierarchy may be incomplete)
+			if (AssetData.GetOptionalOuterPathName().IsNone())
+			{
+				ClassPathsToResolve.Add(AssetData.AssetClassPath);
+			}
+			return true;
+		});
+
+	// Each pass scans the packages of the first missing class in each ancestry; scanning those may reveal further missing parents
+	TSet<FName> AttemptedPackageNames;
+	TArray<FTopLevelAssetPath> AncestorClassPaths;
+	while (!ClassPathsToResolve.IsEmpty())
 	{
-		FTopLevelAssetPath ExcludedClassPathName = UClass::TryConvertShortTypeNameToPathName<UClass>(ExcludeClassName, ELogVerbosity::Warning, TEXT("GatherTextFromAssetsCommandlet"));
-		if (!ExcludedClassPathName.IsNull())
+		TArray<FString> PackageNamesToScan;
+		TSet<FTopLevelAssetPath> ClassPathsPendingScan;
+		for (const FTopLevelAssetPath& ClassPath : ClassPathsToResolve)
 		{
-			// Note: Can't necessarily validate these class names here, as the class may be a generated blueprint class that hasn't been loaded yet.
-			InOutFilter.RecursiveClassPathsExclusionSet.Add(FTopLevelAssetPath(ExcludeClassName));
+			if (ClassPath == ObjectClassPath)
+			{
+				continue;
+			}
+
+			// GetAncestorClassNames still succeeds when it stops at a parent that is missing from the hierarchy, so a complete ancestry must end at UObject
+			AncestorClassPaths.Reset();
+			const bool bFoundClass = AssetRegistry.GetAncestorClassNames(ClassPath, AncestorClassPaths);
+			if (bFoundClass && AncestorClassPaths.Num() > 0 && AncestorClassPaths.Last() == ObjectClassPath)
+			{
+				continue;
+			}
+
+			const FTopLevelAssetPath MissingClassPath = (bFoundClass && AncestorClassPaths.Num() > 0) ? AncestorClassPaths.Last() : ClassPath;
+			const FName MissingClassPackageName = MissingClassPath.GetPackageName();
+
+			bool bAlreadyAttempted = false;
+			AttemptedPackageNames.Add(MissingClassPackageName, &bAlreadyAttempted);
+			if (bAlreadyAttempted || FPackageName::IsScriptPackage(FNameBuilder(MissingClassPackageName).ToView()))
+			{
+				UE_LOGF(LogGatherTextFromAssetsCommandlet, Warning, "Unable to resolve the class hierarchy of \"%ls\" (missing class \"%ls\"). Class filters may not be applied correctly to assets of this class.", *ClassPath.ToString(), *MissingClassPath.ToString());
+				OutUnresolvedClassPaths.Add(ClassPath);
+				continue;
+			}
+
+			PackageNamesToScan.Add(MissingClassPackageName.ToString());
+			ClassPathsPendingScan.Add(ClassPath);
 		}
-		else
+
+		if (PackageNamesToScan.IsEmpty())
 		{
-			UE_CLOGF(!ExcludeClassName.IsEmpty(), LogGatherTextFromAssetsCommandlet, Error, "Unable to convert short class name \"%ls\" to path name. Please use path names fo ExcludeClassNames", *ExcludeClassName);
+			break;
 		}
+
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Scanning %d additional package(s) to complete the class hierarchy...", PackageNamesToScan.Num());
+		AssetRegistry.ScanSynchronous(TArray<FString>(), PackageNamesToScan, UE::AssetRegistry::EScanFlags::IgnoreInvalidPathWarning);
+		ClassPathsToResolve = MoveTemp(ClassPathsPendingScan);
 	}
-	
-	return true;
 }
 
-/** Builds a filter to exclude exactly the specified classes. This will retrieve the exact assets from the asset registry to exclude. */
-bool UGatherTextFromAssetsCommandlet::BuildExcludeExactClassesFilter(FARFilter& InOutFilter) const
+/**
+ * Builds the class filter from IncludeClassNames and ExcludeClassNames.
+ * FARFilter can't express an exact (non-recursive) exclusion, nor mix recursive and non-recursive class filters, so the
+ * final set of allowed classes is resolved here and applied as a non-recursive ClassPaths filter (which is what the
+ * asset registry would compile a recursive class filter into anyway).
+ */
+UGatherTextFromAssetsCommandlet::EBuildClassFilterResult UGatherTextFromAssetsCommandlet::BuildClassFilter(FARFilter& InOutFilter, const TSet<FTopLevelAssetPath>& UnresolvedClassPaths) const
 {
-	InOutFilter.bRecursiveClasses = false;
-	for (const FString& ExcludeClassName : ExcludeClassNames)
+	using namespace UE::Private::GatherTextFromAssetsCommandlet;
+
+	TArray<FTopLevelAssetPath> IncludeClassPaths;
+	if (!ConvertClassNamesToPaths(IncludeClassNames, TEXT("IncludeClasses"), IncludeClassPaths))
 	{
-		FTopLevelAssetPath ExcludedClassPathName = UClass::TryConvertShortTypeNameToPathName<UClass>(ExcludeClassName, ELogVerbosity::Warning, TEXT("GatherTextFromAssetsCommandlet"));
-		if (!ExcludedClassPathName.IsNull())
+		return EBuildClassFilterResult::Failed;
+	}
+
+	// An unresolved exclude only widens the gather, so it is reported but not fatal
+	TArray<FTopLevelAssetPath> ExcludeClassPaths;
+	ConvertClassNamesToPaths(ExcludeClassNames, TEXT("ExcludeClasses"), ExcludeClassPaths);
+
+	const bool bHasIncludeFilter = !IncludeClassPaths.IsEmpty();
+	if (!bHasIncludeFilter && ExcludeClassPaths.IsEmpty())
+	{
+		return EBuildClassFilterResult::Success;
+	}
+
+	UE_SCOPED_TIMER(TEXT("UGatherTextFromAssetsCommandlet::BuildClassFilter"), LogGatherTextFromAssetsCommandlet, Display);
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+	TSet<FTopLevelAssetPath> ExcludedClassPaths;
+	if (bShouldExcludeDerivedClasses)
+	{
+		AssetRegistry.GetDerivedClassNames(ExcludeClassPaths, TSet<FTopLevelAssetPath>(), ExcludedClassPaths);
+	}
+	else
+	{
+		ExcludedClassPaths.Append(ExcludeClassPaths);
+	}
+
+	TSet<FTopLevelAssetPath> IncludedClassPaths;
+	if (!bHasIncludeFilter || bShouldIncludeDerivedClasses)
+	{
+		const TArray<FTopLevelAssetPath> RootClassPaths = bHasIncludeFilter ? IncludeClassPaths : TArray<FTopLevelAssetPath>{ UObject::StaticClass()->GetClassPathName() };
+
+		// Exact exclusions must not prune the hierarchy walk, as classes derived from them should still be included
+		AssetRegistry.GetDerivedClassNames(RootClassPaths, bShouldExcludeDerivedClasses ? ExcludedClassPaths : TSet<FTopLevelAssetPath>(), IncludedClassPaths);
+
+		if (!bHasIncludeFilter)
 		{
-			// Note: Can't necessarily validate these class names here, as the class may be a generated blueprint class that hasn't been loaded yet.
-			InOutFilter.ClassPaths.Add(FTopLevelAssetPath(ExcludeClassName));
-		}
-		else
-		{
-			UE_CLOGF(!ExcludeClassName.IsEmpty(), LogGatherTextFromAssetsCommandlet, Error, "Unable to convert short class name \"%ls\" to path name. Please use path names fo ExcludeClassNames", *ExcludeClassName);
+			IncludedClassPaths.Append(UnresolvedClassPaths);
 		}
 	}
-	return true;
+	else
+	{
+		IncludedClassPaths.Append(IncludeClassPaths);
+	}
+
+	// Exclusions take priority, including over included classes that derive from a recursively excluded class
+	for (const FTopLevelAssetPath& ExcludedClassPath : ExcludedClassPaths)
+	{
+		IncludedClassPaths.Remove(ExcludedClassPath);
+	}
+
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Class filter resolved to %d classes.", IncludedClassPaths.Num());
+	if (IncludedClassPaths.IsEmpty())
+	{
+		return EBuildClassFilterResult::NoMatchingClasses;
+	}
+
+	InOutFilter.bRecursiveClasses = false;
+	InOutFilter.ClassPaths = IncludedClassPaths.Array();
+	return EBuildClassFilterResult::Success;
 }
 
 /** Filters out assets that fail the IncludePath and ExcludePath wildcard filters. */
@@ -1311,56 +1425,6 @@ void UGatherTextFromAssetsCommandlet::ApplyFirstPassFilter(const FARFilter& InFi
 		}
 		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Getting all assets with first pass filter from asset registry took %.2f seconds.", FPlatformTime::Seconds() - GetAllAssetsWithFirstPassFilterStartTime);
 	}
-}
-
-/**
- * Builds and applies the first pass filter to the entire AssetRegistry. OutAssetDataArray will hold all the assets that pass the first pass filter.
- * See BuildFirstPassFilter and ApplyFirstPassFilter
- */
-bool UGatherTextFromAssetsCommandlet::PerformFirstPassFilter(TArray<FAssetData>& OutAssetDataArray) const
-{
-	FARFilter FirstPassFilter;
-
-	if (!BuildFirstPassFilter(FirstPassFilter))
-	{
-		return false;
-	}
-	ApplyFirstPassFilter(FirstPassFilter, OutAssetDataArray);
-	return true;
-}
-
-void UGatherTextFromAssetsCommandlet::ApplyExcludeExactClassesFilter(const FARFilter& InFilter, TArray<FAssetData>& InOutAssetDataArray) const
-{
-	// NOTE: The filter applied is actually the inverse, due to API limitations, so the resultant set must be removed from the current set.
-	TArray<FAssetData> AssetsToExclude = InOutAssetDataArray;
-	IAssetRegistry::GetChecked().RunAssetsThroughFilter(AssetsToExclude, InFilter);
-	InOutAssetDataArray.RemoveAllSwap([AssetsToExcludeSet = TSet<FAssetData>(AssetsToExclude)](const FAssetData& AssetData)
-		{
-			return AssetsToExcludeSet.Contains(AssetData);
-		}, EAllowShrinking::No);
-}
-
-/**
- * Filters out assets from the exact specified classes . Assets that pass the filter will be in InOutAssetDataArray.
- * See BuildExactClassesFilter and ApplyExactClassesFilter
- */
-bool UGatherTextFromAssetsCommandlet::PerformExcludeExactClassesFilter(TArray<FAssetData>& InOutAssetDataArray) const
-{
-	const double ExcludeDerivedClassesStartTime = FPlatformTime::Seconds();
-	// Filter out any objects of the specified classes.
-	FARFilter ExcludeExactClassesFilter;
-	if (!BuildExcludeExactClassesFilter(ExcludeExactClassesFilter))
-	{
-		return false;
-	}
-
-	// Reapply filter over the current set of assets.
-	if (!ExcludeExactClassesFilter.IsEmpty())
-	{
-		ApplyExcludeExactClassesFilter(ExcludeExactClassesFilter, InOutAssetDataArray);
-		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Filtering out derived classes took %.2f seconds.", FPlatformTime::Seconds() - ExcludeDerivedClassesStartTime);
-	}
-	return true;
 }
 
 bool UGatherTextFromAssetsCommandlet::ParseCommandLineHelper(const FString& InCommandLine)
@@ -2207,6 +2271,8 @@ int32 UGatherTextFromAssetsCommandlet::Main(const FString& Params)
 	
 	FGatherTextFromAssetsWorkerDirector& WorkerDirector = FGatherTextFromAssetsWorkerDirector::Get();
 
+	TSet<FTopLevelAssetPath> UnresolvedClassPaths;
+
 	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Discovering assets to gather...");
 	const double DiscoveringAssetsStartTime = FPlatformTime::Seconds();
 	{
@@ -2229,21 +2295,31 @@ int32 UGatherTextFromAssetsCommandlet::Main(const FString& Params)
 
 			// Note: We don't use FirstPassFilter.SoftObjectPaths as the set of files to scan, as ScanSynchronous can perform poorly when given large numbers of files to scan
 			AssetRegistry.ScanSynchronous(ScanPaths, TArray<FString>(), UE::AssetRegistry::EScanFlags::IgnoreInvalidPathWarning);
+
+			if (IncludeClassNames.Num() > 0 || ExcludeClassNames.Num() > 0)
+			{
+				EnsureClassHierarchyScanned(FirstPassFilter, UnresolvedClassPaths);
+			}
 		}
+	}
+
+	switch (BuildClassFilter(FirstPassFilter, UnresolvedClassPaths))
+	{
+	case EBuildClassFilterResult::Success:
+		break;
+
+	case EBuildClassFilterResult::NoMatchingClasses:
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "No classes matched the specified class filters.");
+		return 0;
+
+	case EBuildClassFilterResult::Failed:
+		return -1;
 	}
 
 	TArray<FAssetData> AssetDataArray;
 	ApplyFirstPassFilter(FirstPassFilter, AssetDataArray);
 
-	if (!bShouldExcludeDerivedClasses)
-	{
-		if (!PerformExcludeExactClassesFilter(AssetDataArray))
-		{
-			return -1;
-		}
-	}
-
-	// Note: AssetDataArray now contains all assets in the specified collections that are not instances of the specified excluded classes.
+	// Note: AssetDataArray now contains all assets in the specified collections that pass the specified class filters.
 	FilterAssetsBasedOnIncludeExcludePaths(AssetDataArray);
 
 	if (AssetDataArray.Num() == 0)
@@ -2561,6 +2637,15 @@ bool UGatherTextFromAssetsCommandlet::ConfigureFromScript(const FString& GatherT
 		);
 		bHasFatalError = true;
 	}
+
+	// Recursive asset class inclusion
+	if (!GetBoolFromConfig(*SectionName, TEXT("ShouldIncludeDerivedClasses"), bShouldIncludeDerivedClasses, GatherTextConfigPath))
+	{
+		bShouldIncludeDerivedClasses = false;
+	}
+
+	// Asset class include
+	GetStringArrayFromConfig(*SectionName, TEXT("IncludeClasses"), IncludeClassNames, GatherTextConfigPath);
 
 	// Recursive asset class exclusion
 	if (!GetBoolFromConfig(*SectionName, TEXT("ShouldExcludeDerivedClasses"), bShouldExcludeDerivedClasses, GatherTextConfigPath))

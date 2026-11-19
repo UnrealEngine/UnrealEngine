@@ -424,6 +424,15 @@ namespace LocalizationConfigurationScript
 			}
 
 			// Class filters
+			for (const FSoftClassPath& IncludeClass : Target->Settings.GatherFromPackages.IncludeClasses)
+			{
+				if (IncludeClass.IsValid())
+				{
+					ConfigSection.Add(TEXT("IncludeClasses"), IncludeClass.GetAssetPathString());
+				}
+			}
+			ConfigSection.Add(TEXT("ShouldIncludeDerivedClasses"), Target->Settings.GatherFromPackages.ShouldIncludeDerivedClasses ? TEXT("true") : TEXT("false"));
+
 			for (const FSoftClassPath& ExcludeClass : Target->Settings.GatherFromPackages.ExcludeClasses)
 			{
 				if (ExcludeClass.IsValid())
