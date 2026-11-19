@@ -699,6 +699,19 @@ uint64 FGameplayProvider::FindPossessingController(uint64 PawnId, double Time) c
 	return ControllerId;
 }
 
+void FGameplayProvider::EnumeratePossessingControllers(const uint64 InPawnId, const double InStartTime, const double InEndTime, TFunctionRef<void(uint64 ControllerId)> Callback) const
+{
+	ReadAccessCheck();
+	PawnPossession.EnumerateEvents(InStartTime, InEndTime, [InPawnId, &Callback](double IntervalStart, double IntervalEnd, uint32 Depth, const FPawnPossessMessage& Message)
+		{
+			if (Message.PawnId == InPawnId)
+			{
+				Callback(Message.ControllerId);
+			}
+			return TraceServices::EEventEnumerate::Continue;
+		});
+}
+
 bool FGameplayProvider::GetObjectTransform(uint64 InObjectId, double InStartTime, double InEndTime, FTransform& OutTransform) const
 {
 	ReadAccessCheck();

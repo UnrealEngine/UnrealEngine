@@ -22,7 +22,19 @@
 			"TargetAllowList": ["Editor"]
 		},
 		{
+			"Name": "RewindDebuggerVLogToolset",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit",
+			"TargetAllowList": ["Editor"]
+		},
+		{
 			"Name": "RewindDebuggerToolsetTests",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"TargetAllowList": ["Editor"]
+		},
+		{
+			"Name": "RewindDebuggerVLogToolsetTests",
 			"Type": "Editor",
 			"LoadingPhase": "Default",
 			"TargetAllowList": ["Editor"]

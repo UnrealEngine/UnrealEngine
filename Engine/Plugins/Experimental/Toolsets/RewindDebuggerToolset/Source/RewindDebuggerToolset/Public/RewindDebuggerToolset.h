@@ -20,6 +20,7 @@ class FSubsystemCollectionBase;
  * first to confirm a session is active before querying object data.
  *
  * Typical workflow:
+ *   0. OpenTraceFile(path) to load a saved recording; poll GetSessionInfo until AnalysisComplete.
  *   1. GetSessionInfo() to confirm a session is active and get the time range.
  *   2. GetSelectedObject() to check whether the user already has an object focused in the
  *      outliner. If not, call ListObjects() to find objects by class name and get their ObjectIds.
@@ -31,6 +32,8 @@ class FSubsystemCollectionBase;
  *      GetTraceEventDetails() to decode a specific typed event in full.
  *   5. SelectObject() / SetScrubTime() to surface a particular object and moment
  *      in the Rewind Debugger UI when reporting findings back to the user.
+ *   RewindDebuggerVLogToolset's ListVisualLogEntries() for Visual Logger text and shapes; pass the pawn with
+ *   bFollowPossessingController = true for bots.
  *
  * Note: ObjectId parameters are typed `int64` because UFUNCTION reflection has no `uint64` binding,
  * but the underlying gameplay-provider object-id space is `uint64`. Values are bit-cast across the
@@ -53,9 +56,37 @@ public:
 	/** Returns the current Rewind Debugger session state.
 	 * Call this first to confirm a session is active before querying object data.
 	 * Always returns all fields; IsActive is false when no session is loaded.
-	 * @return JSON object: {"IsActive", "ScrubTime", "RecordingDuration", "TraceRangeStart", "TraceRangeEnd"} */
+	 * @return JSON object: {"IsActive", "ScrubTime", "RecordingDuration", "TraceRangeStart", "TraceRangeEnd", "AnalysisComplete", "SessionDuration", "SessionName", "RecordingStartTraceTime", "PendingAnalysisMessageCount"}
+	 *         ScrubTime and RecordingDuration are recording time (seconds since the recording started; SetScrubTime / CenterView's axis).
+	 *         TraceRangeStart / TraceRangeEnd are trace time (seconds since trace capture start) of the visible view range only, not
+	 *         of the recording. RecordingStartTraceTime is the trace time of recording time 0 (the first recorded frame's trace time
+	 *         minus its recording time), or 0.0 when no session is loaded or no frame has been recorded yet.
+	 *         TraceTime ~= RecordingStartTraceTime + RecordingTime only while the world ran unpaused at time dilation 1, because
+	 *         recording time accumulates the world's tick delta; for a Visual Logger row (RewindDebuggerVLogToolset's ListVisualLogEntries) use its exact "RecordingTime".
+	 *         PendingAnalysisMessageCount is the number of messages the trace analysis has reported and nobody has read yet
+	 *         (0.0 when no session is loaded). It counts every severity (error, warning and info alike) and the messages' text
+	 *         and severity are not read, because reading them would drain them. A file that is not a trace stream reports an
+	 *         error message while it is analysed, so a non-zero count on a session that opened is a reason to distrust an
+	 *         empty result; a zero count is not proof the trace is sound. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString GetSessionInfo();
+
+	/** Opens a saved Rewind Debugger recording (.utrace) by absolute path as the editor's analysis session,
+	 * replacing the current one. Returns as soon as analysis has started; the file keeps loading in the background.
+	 * Poll GetSessionInfo until AnalysisComplete is true before trusting counts; earlier queries return the rows
+	 * analysed so far. Refused while a local recording is in progress.
+	 * Opening the file that is already open re-analyses it from the start.
+	 * @return JSON object: {"Opened": true, "SessionName", "FileSizeBytes"} or {"Error": "..."} */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
+	static REWINDDEBUGGERTOOLSET_API FString OpenTraceFile(const FString& FilePath);
+
+	/** Closes the current analysis session and clears the Rewind Debugger's tracks, freeing its memory.
+	 * Also clears leftover tracks and recording data when no analysis session is open.
+	 * Refused in two cases, each with its own error: the session is being recorded, or there is nothing to close
+	 * (no analysis session and no recording data).
+	 * @return JSON object: {"Closed": true} or {"Error": "..."} */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
+	static REWINDDEBUGGERTOOLSET_API FString CloseTrace();
 
 	/** Lists all objects recorded in the current session, optionally filtered by class name.
 	 * Each entry includes an ObjectId for use with GetObjectEvents and GetObjectProperties.
@@ -103,7 +134,9 @@ public:
 	/** Moves the Rewind Debugger scrub cursor to a specific recording time. The engine clamps
 	 * to the recording's range. Disables auto-scroll-with-recording so the timeline stays put.
 	 * Does not re-centre the visible view range; pair with CenterView to do that.
-	 * @param Time  Recording time in seconds. Must be finite (NaN/Inf are rejected).
+	 * @param Time  Recording time in seconds (seconds since the recording started, 0 .. GetSessionInfo's RecordingDuration), not
+	 *              trace time (seconds since trace capture start, the axis of RewindDebuggerVLogToolset's ListVisualLogEntries'
+	 *              TraceTime). To move toward a ListVisualLogEntries row, pass its "RecordingTime". Must be finite (NaN/Inf are rejected).
 	 * @return JSON object: {"ScrubTime"} on success, or {"Error": "..."} on invalid input or no session. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString SetScrubTime(double Time);
@@ -111,7 +144,7 @@ public:
 	/** Re-centres the Rewind Debugger visible view range on Time, preserving the current view width.
 	 * Independent of the scrub cursor: pair with SetScrubTime when you want to both move the cursor
 	 * and bring it into the centre of the visible timeline.
-	 * @param Time  Recording time in seconds to centre the view on. Must be finite.
+	 * @param Time  Recording time in seconds to centre the view on (SetScrubTime's axis, not trace time). Must be finite.
 	 * @return JSON object: {"ViewRangeStart","ViewRangeEnd"} on success, or {"Error": "..."} on invalid input or no session. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString CenterView(double Time);

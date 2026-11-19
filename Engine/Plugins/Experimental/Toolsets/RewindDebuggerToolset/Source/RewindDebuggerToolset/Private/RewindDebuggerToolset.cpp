@@ -6,8 +6,11 @@
 
 // Core
 #include "Features/IModularFeatures.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/NumericLimits.h"
+#include "Misc/Optional.h"
+#include "Misc/Paths.h"
 
 // Editor
 #include "Editor.h"
@@ -105,6 +108,57 @@ static FString SerializeJsonArray(const TArray<TSharedPtr<FJsonValue>>& JsonArra
 	return Output;
 }
 
+// The recording whose frames SetScrubTime moves between: FRewindDebugger's RecordingIndex is never changed from 0
+// (a FRewindDebugger member).
+static constexpr uint32 RewindDebuggerRecordingIndex = 0;
+
+// The only file extension OpenTraceFile accepts, matching the filter of the Rewind Debugger's own Load dialog.
+static const TCHAR* const TraceFileExtension = TEXT(".utrace");
+
+// The first frame of the recording and how many frames it holds, from the GameplayProvider's recording timeline.
+struct FRecordingFirstFrame
+{
+	double ProfileTime = 0.0;
+	double ElapsedTime = 0.0;
+	uint64 FrameCount = 0;
+};
+
+// Takes the GameplayProvider read lock for the duration of the call only, so it is safe to call whenever no other provider
+// lock is held. Unset until a frame has been recorded.
+static TOptional<FRecordingFirstFrame> ReadRecordingFirstFrame(const TraceServices::IAnalysisSession& Session)
+{
+	TOptional<FRecordingFirstFrame> Result;
+	if (const IGameplayProvider* GameplayProvider = Session.ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName))
+	{
+		TraceServices::FProviderReadScopeLock GameplayReadScope(*GameplayProvider);
+		const IGameplayProvider::RecordingInfoTimeline* Recording = GameplayProvider->GetRecordingInfo(RewindDebuggerRecordingIndex);
+		if (Recording && Recording->GetEventCount() > 0)
+		{
+			const FRecordingInfoMessage& FirstFrame = Recording->GetEvent(0);
+			FRecordingFirstFrame& Value = Result.Emplace();
+			Value.ProfileTime = FirstFrame.ProfileTime;
+			Value.ElapsedTime = FirstFrame.ElapsedTime;
+			Value.FrameCount = Recording->GetEventCount();
+		}
+	}
+	return Result;
+}
+
+// GetSessionInfo always returns every field; this writes the values for "no session".
+static void SetInactiveSessionInfoFields(FJsonObject& Root)
+{
+	Root.SetBoolField(TEXT("IsActive"), false);
+	Root.SetNumberField(TEXT("ScrubTime"), 0.0);
+	Root.SetNumberField(TEXT("RecordingDuration"), 0.0);
+	Root.SetNumberField(TEXT("TraceRangeStart"), 0.0);
+	Root.SetNumberField(TEXT("TraceRangeEnd"), 0.0);
+	Root.SetBoolField(TEXT("AnalysisComplete"), false);
+	Root.SetNumberField(TEXT("SessionDuration"), 0.0);
+	Root.SetStringField(TEXT("SessionName"), FString());
+	Root.SetNumberField(TEXT("RecordingStartTraceTime"), 0.0);
+	Root.SetNumberField(TEXT("PendingAnalysisMessageCount"), 0.0);
+}
+
 FString URewindDebuggerToolset::GetSessionInfo()
 {
 	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
@@ -113,11 +167,7 @@ FString URewindDebuggerToolset::GetSessionInfo()
 	if (!Debugger)
 	{
 		UE_LOGF(LogRewindDebuggerToolset, Log, "GetSessionInfo: no IRewindDebugger instance");
-		Root->SetBoolField(TEXT("IsActive"), false);
-		Root->SetNumberField(TEXT("ScrubTime"), 0.0);
-		Root->SetNumberField(TEXT("RecordingDuration"), 0.0);
-		Root->SetNumberField(TEXT("TraceRangeStart"), 0.0);
-		Root->SetNumberField(TEXT("TraceRangeEnd"), 0.0);
+		SetInactiveSessionInfoFields(*Root);
 		return SerializeJsonObject(Root);
 	}
 
@@ -125,11 +175,7 @@ FString URewindDebuggerToolset::GetSessionInfo()
 	if (!Session)
 	{
 		UE_LOGF(LogRewindDebuggerToolset, Log, "GetSessionInfo: no active analysis session");
-		Root->SetBoolField(TEXT("IsActive"), false);
-		Root->SetNumberField(TEXT("ScrubTime"), 0.0);
-		Root->SetNumberField(TEXT("RecordingDuration"), 0.0);
-		Root->SetNumberField(TEXT("TraceRangeStart"), 0.0);
-		Root->SetNumberField(TEXT("TraceRangeEnd"), 0.0);
+		SetInactiveSessionInfoFields(*Root);
 		return SerializeJsonObject(Root);
 	}
 
@@ -140,6 +186,131 @@ FString URewindDebuggerToolset::GetSessionInfo()
 	Root->SetNumberField(TEXT("RecordingDuration"), Debugger->GetRecordingDuration());
 	Root->SetNumberField(TEXT("TraceRangeStart"), TraceRange.HasLowerBound() ? TraceRange.GetLowerBoundValue() : 0.0);
 	Root->SetNumberField(TEXT("TraceRangeEnd"), TraceRange.HasUpperBound() ? TraceRange.GetUpperBoundValue() : 0.0);
+
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
+		Root->SetBoolField(TEXT("AnalysisComplete"), Session->IsAnalysisComplete());
+		Root->SetNumberField(TEXT("SessionDuration"), Session->GetDurationSeconds());
+		Root->SetStringField(TEXT("SessionName"), FString(Session->GetName()));
+	}
+
+	// Recording time is the world's accumulated tick delta since the recording started (FObjectTrace), so the first recorded
+	// frame's trace time minus its recording time is the trace time of recording time 0. Stays 0.0 until a frame is recorded.
+	const TOptional<FRecordingFirstFrame> FirstFrame = ReadRecordingFirstFrame(*Session);
+	Root->SetNumberField(TEXT("RecordingStartTraceTime"), FirstFrame.IsSet() ? FirstFrame->ProfileTime - FirstFrame->ElapsedTime : 0.0);
+
+	// The count is read without a session lock and nothing here drains the messages.
+	Root->SetNumberField(TEXT("PendingAnalysisMessageCount"), static_cast<double>(Session->GetNumPendingMessages()));
+	return SerializeJsonObject(Root);
+}
+
+FString URewindDebuggerToolset::OpenTraceFile(const FString& FilePath)
+{
+	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+
+	IRewindDebugger* Debugger = IRewindDebugger::Instance();
+	if (!Debugger)
+	{
+		UE_LOGF(LogRewindDebuggerToolset, Log, "OpenTraceFile: no IRewindDebugger instance");
+		Root->SetStringField(TEXT("Error"), TEXT("Rewind Debugger is not available."));
+		return SerializeJsonObject(Root);
+	}
+
+	// LoadTraceFile names the new session after the exact path string it is given, so the same normalised string is used
+	// for the checks, the open and the session-name compare below.
+	FString NormalizedPath = FilePath;
+	FPaths::NormalizeFilename(NormalizedPath);
+
+	// Every check runs before the open: OpenTrace closes the current session before it knows whether the
+	// file loads, and reports nothing when it does not.
+	if (NormalizedPath.IsEmpty() || FPaths::IsRelative(NormalizedPath) || !NormalizedPath.EndsWith(TraceFileExtension, ESearchCase::IgnoreCase))
+	{
+		UE_LOGF(LogRewindDebuggerToolset, Log, "OpenTraceFile: not an absolute .utrace path '%ls'", *NormalizedPath);
+		Root->SetStringField(TEXT("Error"), TEXT("FilePath must be an absolute path to a .utrace file."));
+		return SerializeJsonObject(Root);
+	}
+
+	// The same layer FTraceSessionsManager::LoadTraceFile opens the file through, so the checks and the load agree.
+	const int64 FileSizeBytes = IPlatformFile::GetPlatformPhysical().FileSize(*NormalizedPath);
+	if (FileSizeBytes == INDEX_NONE)
+	{
+		UE_LOGF(LogRewindDebuggerToolset, Log, "OpenTraceFile: file not found '%ls'", *NormalizedPath);
+		Root->SetStringField(TEXT("Error"), FString::Printf(TEXT("File not found: %s"), *NormalizedPath));
+		return SerializeJsonObject(Root);
+	}
+
+	// A zero-size file creates no session, so the load would fail; this guard keeps OpenTrace from closing the current
+	// session ahead of a load that cannot succeed.
+	if (FileSizeBytes == 0)
+	{
+		UE_LOGF(LogRewindDebuggerToolset, Log, "OpenTraceFile: file is empty '%ls'", *NormalizedPath);
+		Root->SetStringField(TEXT("Error"), FString::Printf(TEXT("File is empty: %s"), *NormalizedPath));
+		return SerializeJsonObject(Root);
+	}
+
+	if (!Debugger->CanOpenTrace())
+	{
+		UE_LOGF(LogRewindDebuggerToolset, Log, "OpenTraceFile: refused while a local recording is in progress");
+		Root->SetStringField(TEXT("Error"), TEXT("A local recording is in progress; stop it (RewindDebugger.StopRecording or stop PIE) before opening a trace."));
+		return SerializeJsonObject(Root);
+	}
+
+	Debugger->OpenTrace(NormalizedPath);
+
+	// IRewindDebugger::OpenTrace does not report whether the file loaded, so success is read back from the selected
+	// session: it must now be the one named after this file.
+	const TraceServices::IAnalysisSession* Session = Debugger->GetAnalysisSession();
+	FString SessionName;
+	if (Session)
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
+		SessionName = Session->GetName();
+	}
+
+	if (!Session || !SessionName.Equals(NormalizedPath, ESearchCase::IgnoreCase))
+	{
+		UE_LOGF(LogRewindDebuggerToolset, Warning, "OpenTraceFile: the trace could not be opened '%ls'", *NormalizedPath);
+		Root->SetStringField(TEXT("Error"), FString::Printf(TEXT("The trace could not be opened: %s. The previous session was closed."), *NormalizedPath));
+		return SerializeJsonObject(Root);
+	}
+
+	Root->SetBoolField(TEXT("Opened"), true);
+	Root->SetStringField(TEXT("SessionName"), SessionName);
+	Root->SetNumberField(TEXT("FileSizeBytes"), static_cast<double>(FileSizeBytes));
+	return SerializeJsonObject(Root);
+}
+
+FString URewindDebuggerToolset::CloseTrace()
+{
+	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+
+	IRewindDebugger* Debugger = IRewindDebugger::Instance();
+	if (!Debugger)
+	{
+		UE_LOGF(LogRewindDebuggerToolset, Log, "CloseTrace: no IRewindDebugger instance");
+		Root->SetStringField(TEXT("Error"), TEXT("Rewind Debugger is not available."));
+		return SerializeJsonObject(Root);
+	}
+
+	// The debugger decides: it also allows clearing leftover tracks when no session is open.
+	if (!Debugger->CanClearAnalysis())
+	{
+		if (!Debugger->GetAnalysisSession() && Debugger->GetRecordingDuration() <= 0.0)
+		{
+			UE_LOGF(LogRewindDebuggerToolset, Log, "CloseTrace: nothing to close");
+			Root->SetStringField(TEXT("Error"), TEXT("Nothing to close: no analysis session is open and no recording data is loaded."));
+		}
+		else
+		{
+			UE_LOGF(LogRewindDebuggerToolset, Log, "CloseTrace: refused while the session is being recorded");
+			Root->SetStringField(TEXT("Error"), TEXT("The session is being recorded; stop the recording first."));
+		}
+		return SerializeJsonObject(Root);
+	}
+
+	Debugger->ClearAnalysis();
+
+	Root->SetBoolField(TEXT("Closed"), true);
 	return SerializeJsonObject(Root);
 }
 

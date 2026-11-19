@@ -147,6 +147,9 @@ public:
 	/** Search PawnPossession timeline to find the Controller Object Id for a Pawn (or 0 if none)*/
 	virtual uint64 FindPossessingController(uint64 Pawn, double Time) const override;
 
+	/** Every controller whose PawnPossession interval for the pawn overlaps [InStartTime, InEndTime], once per interval. */
+	virtual void EnumeratePossessingControllers(uint64 InPawnId, double InStartTime, double InEndTime, TFunctionRef<void(uint64 ControllerId)> Callback) const override;
+
 	/** The replication identity an object is known by on the network, or 0 when none was recorded for it. */
 	virtual uint64 GetObjectNetId(uint64 InObjectId) const override;
 

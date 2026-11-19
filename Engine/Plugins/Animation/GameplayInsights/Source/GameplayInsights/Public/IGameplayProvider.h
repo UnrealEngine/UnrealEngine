@@ -286,6 +286,23 @@ public:
 	virtual void EnumerateObjectsWithNetId(uint64 InNetId, TFunctionRef<void(uint64 ObjectId)> Callback) const
 	{
 	}
+
+	/**
+	 * Enumerates the controllers that possessed a pawn at any time within [InStartTime, InEndTime] (trace time, both ends
+	 * inclusive), once per possession interval, in the order the intervals were recorded.
+	 * A controller that possessed the pawn more than once in the window is reported once per interval; a possession that
+	 * was never ended (the pawn was still possessed when the recording stopped) counts as still possessed for any later time.
+	 * Unlike FindPossessingController this sees a controller that let go before InEndTime, which is what a window read after
+	 * play needs: bots unpossess on death and every pawn unpossesses at world teardown.
+	 * InStartTime and InEndTime must be finite with InStartTime <= InEndTime; the caller validates.
+	 * A pawn nothing possessed in the window enumerates nothing. The callback runs under the provider read lock; it must not
+	 * take another provider's lock.
+	 * The caller must hold the provider read lock.
+	 * Defaulted so a provider written before this query existed keeps compiling and reports no controllers.
+	 */
+	virtual void EnumeratePossessingControllers(uint64 InPawnId, double InStartTime, double InEndTime, TFunctionRef<void(uint64 ControllerId)> Callback) const
+	{
+	}
 };
 
 inline const FObjectInfo* IGameplayProvider::FindObjectInfo(const uint64 InObjectId) const
