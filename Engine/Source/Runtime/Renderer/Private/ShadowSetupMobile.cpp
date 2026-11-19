@@ -25,6 +25,7 @@ ShadowSetupMobile.cpp: Shadow setup implementation for mobile specific features.
 #include "ShadowRendering.h"
 #include "StaticMeshBatch.h"
 #include "StaticMeshes/StaticMeshSceneExtension.h"
+#include "Visualization/ShadowFrustumsVisualization.h"
 
 static TAutoConsoleVariable<int32> CVarCsmShaderCullingDebugGfx(
 	TEXT("r.Mobile.Shadow.CSMShaderCullingDebugGfx"),
@@ -487,10 +488,8 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 
 			FProjectedShadowInfo* ProjectedShadowInfo = &SingleCascadeInfo;
 
-			if (ViewFamily.EngineShowFlags.ShadowFrustums)
+			if (UE::Renderer::ShadowFrustums::IsEndpointRequested(View))
 			{
-				FViewElementPDI ShadowFrustumPDI(&View, nullptr, nullptr);
-				
 				const FMatrix ViewMatrix = View.ViewMatrices.GetWorldToView();
 				const FMatrix ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 				const FVector4 ViewOrigin = View.ViewMatrices.GetViewOrigin();
@@ -499,11 +498,13 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 				float ActualFOV = (ViewOrigin.W > 0.0f) ? FMath::Atan(1.0f / ProjectionMatrix.M[0][0]) : PI / 4.0f;
 
 				float Near = ProjectedShadowInfo->CascadeSettings.SplitNear;
-				float Mid = ProjectedShadowInfo->CascadeSettings.FadePlaneOffset;
 				float Far = ProjectedShadowInfo->CascadeSettings.SplitFar;
 
-				DrawFrustumWireframe(&ShadowFrustumPDI, (ViewMatrix * FPerspectiveMatrix(ActualFOV, AspectRatio, 1.0f, Near, Far)).Inverse(), FColor::Emerald, 0);
-				DrawFrustumWireframe(&ShadowFrustumPDI, FMatrix(ProjectedShadowInfo->TranslatedWorldToClipInnerMatrix.Inverse()) * FTranslationMatrix(-ProjectedShadowInfo->PreShadowTranslation), FColor::Cyan, 0);
+				View.MobileCSMVisibilityInfo.ReceiverVolumes.Add(
+				{
+					.CameraFrustumToWorld = (ViewMatrix * FPerspectiveMatrix(ActualFOV, AspectRatio, 1.0f, Near, Far)).Inverse(),
+					.ShadowFrustumToWorld = FMatrix(ProjectedShadowInfo->TranslatedWorldToClipInnerMatrix.Inverse()) * FTranslationMatrix(-ProjectedShadowInfo->PreShadowTranslation),
+				});
 			}
 
 			FViewInfo* ShadowSubjectView = ProjectedShadowInfo->DependentView ? ProjectedShadowInfo->DependentView : &View;

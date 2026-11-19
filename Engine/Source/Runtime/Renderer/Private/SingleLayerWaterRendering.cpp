@@ -1215,22 +1215,7 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 		}
 		else
 		{
-			FCopyDepthPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCopyDepthPS::FParameters>();
-			if (DepthPrepassTextureDesc.NumSamples > 1)
-			{
-				PassParameters->DepthTextureMS = SceneTextures.Depth.Target;
-			}
-			else
-			{
-				PassParameters->DepthTexture = SceneTextures.Depth.Target;
-			}
-			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutDepthPrepassTexture.Target, ERenderTargetLoadAction::ENoAction, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
-
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(Scene->GetShaderPlatform());
-
-			FCopyDepthPS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FCopyDepthPS::FMSAASampleCount>(DepthPrepassTextureDesc.NumSamples);
-			TShaderMapRef<FCopyDepthPS> PixelShader(ShaderMap, PermutationVector);
+			RDG_EVENT_SCOPE(GraphBuilder, "SLW::DepthBufferCopy");
 
 			FIntRect Viewport(0, 0, DepthPrepassTextureDesc.Extent.X, DepthPrepassTextureDesc.Extent.Y);
 			if (bOptimizedClear && InViews.Num() == 1)
@@ -1238,23 +1223,16 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 				Viewport = InViews[0].ViewRect;
 			}
 
-			// Set depth test to always pass and stencil test to replace all pixels with zero, essentially also clearing stencil while doing the depth copy.
-			FRHIDepthStencilState* DepthStencilState = TStaticDepthStencilState<
-				true, CF_Always,								// depth
-				true, CF_Always, SO_Zero, SO_Zero, SO_Zero,		// frontface stencil
-				true, CF_Always, SO_Zero, SO_Zero, SO_Zero		// backface stencil
-			>::GetRHI();
-
-			FPixelShaderUtils::AddFullscreenPass(
+			// Clearing stencil to zero while doing the depth copy.
+			DepthCopy::AddDepthCopyPSPass(
 				GraphBuilder,
-				ShaderMap,
-				RDG_EVENT_NAME("SLW::DepthBufferCopy"),
-				PixelShader,
-				PassParameters,
+				GetGlobalShaderMap(Scene->GetShaderPlatform()),
+				SceneTextures.Depth.Target,
+				OutDepthPrepassTexture.Target,
 				Viewport,
-				nullptr, /*BlendState*/
-				nullptr, /*RasterizerState*/
-				DepthStencilState);
+				FIntPoint::ZeroValue,
+				0,
+				DepthCopy::EDepthCopyStencilMode::Clear);
 
 			// The above copy technique loses HTILE data during the copy, so until AddCopyTexturePass() supports depth buffer copies on all platforms,
 			// this is the best we can do.

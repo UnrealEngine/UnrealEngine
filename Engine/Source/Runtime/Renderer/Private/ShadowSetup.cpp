@@ -176,14 +176,6 @@ FAutoConsoleVariableRef CVarCachedWholeSceneShadowsCastFromMovablePrimitives(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
 
-/** Can be used to visualize preshadow frustums when the shadowfrustums show flag is enabled. */
-static TAutoConsoleVariable<int32> CVarDrawPreshadowFrustum(
-	TEXT("r.Shadow.DrawPreshadowFrustums"),
-	0,
-	TEXT("visualize preshadow frustums when the shadowfrustums show flag is enabled"),
-	ECVF_RenderThreadSafe
-	);
-
 /** Whether to allow preshadows (static world casting on character), can be disabled for debugging. */
 static TAutoConsoleVariable<int32> CVarAllowPreshadows(
 	TEXT("r.Shadow.Preshadows"),
@@ -2013,18 +2005,6 @@ inline bool AreAnyViewsStaticSceneOnly(TArrayView<FViewInfo> Views)
 typedef TArray<FAddSubjectPrimitiveOp, SceneRenderingAllocator> FShadowSubjectPrimitives;
 typedef TArray<FAddSubjectPrimitiveStats, SceneRenderingAllocator> FPerShadowGatherStats;
 
-struct FDrawDebugShadowFrustumOp
-{
-	FDrawDebugShadowFrustumOp() = default;
-	FDrawDebugShadowFrustumOp(FViewInfo& InView, FProjectedShadowInfo& InProjectedShadowInfo)
-		: View(&InView)
-		, ProjectedShadowInfo(&InProjectedShadowInfo)
-	{}
-
-	FViewInfo* View = nullptr;
-	FProjectedShadowInfo* ProjectedShadowInfo = nullptr;
-};
-
 using FProjectedShadowInfoList = TArray<FProjectedShadowInfo*, SceneRenderingAllocator>;
 
 struct FFilteredShadowArrays
@@ -2129,7 +2109,6 @@ struct FDynamicShadowsTaskData
 	// Generated from prepare task
 	TArray<FProjectedShadowInfo*, SceneRenderingAllocator> PreShadows;
 	TArray<FProjectedShadowInfo*, SceneRenderingAllocator> ViewDependentWholeSceneShadows;
-	TArray<FDrawDebugShadowFrustumOp, SceneRenderingAllocator> DrawDebugShadowFrustumOps;
 
 	// Indices of the allocated-id mask chunks that hold live primitives; each non-octree gather packet processes a range of this array.
 	TArray<int32, SceneRenderingAllocator> LiveChunks;
@@ -5527,17 +5506,6 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 					{
 						VisibleLightViewInfo.ProjectedShadowVisibilityMap[ShadowIndex] = true;
 					}
-
-					// Draw the shadow frustum.
-					if(bPrimitiveIsShadowRelevant && !bShadowIsOccluded)
-					{
-						bool bDrawPreshadowFrustum = CVarDrawPreshadowFrustum.GetValueOnRenderThread() != 0;
-
-						if (ViewFamily.EngineShowFlags.ShadowFrustums && ((bDrawPreshadowFrustum && ProjectedShadowInfo.bPreShadow) || (!bDrawPreshadowFrustum && !ProjectedShadowInfo.bPreShadow)))
-						{
-							TaskData.DrawDebugShadowFrustumOps.Emplace(Views[ViewIndex], ProjectedShadowInfo);
-						}
-					}
 				}
 			}
 
@@ -5606,46 +5574,6 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 		}
 	}
 #endif // !UE_BUILD_SHIPPING
-}
-
-void FSceneRenderer::DrawDebugShadowFrustum(FViewInfo& View, FProjectedShadowInfo& ProjectedShadowInfo)
-{
-	FViewElementPDI ShadowFrustumPDI(&View, nullptr, nullptr);
-
-	if (ProjectedShadowInfo.IsWholeSceneDirectionalShadow())
-	{
-		// Get split color
-		FColor Color = FColor::White;
-		switch (ProjectedShadowInfo.CascadeSettings.ShadowSplitIndex)
-		{
-		case 0: Color = FColor::Red; break;
-		case 1: Color = FColor::Yellow; break;
-		case 2: Color = FColor::Green; break;
-		case 3: Color = FColor::Blue; break;
-		}
-
-		const FMatrix ViewMatrix = View.ViewMatrices.GetWorldToView();
-		const FMatrix ProjectionMatrix = View.ViewMatrices.GetViewToClip();
-		const FVector4 ViewOrigin = View.ViewMatrices.GetViewOrigin();
-
-		float AspectRatio = ProjectionMatrix.M[1][1] / ProjectionMatrix.M[0][0];
-		float ActualFOV = (ViewOrigin.W > 0.0f) ? FMath::Atan(1.0f / ProjectionMatrix.M[0][0]) : PI / 4.0f;
-
-		float Near = ProjectedShadowInfo.CascadeSettings.SplitNear;
-		float Mid = ProjectedShadowInfo.CascadeSettings.FadePlaneOffset;
-		float Far = ProjectedShadowInfo.CascadeSettings.SplitFar;
-
-		// Camera Subfrustum
-		DrawFrustumWireframe(&ShadowFrustumPDI, (ViewMatrix * FPerspectiveMatrix(ActualFOV, AspectRatio, 1.0f, Near, Mid)).Inverse(), Color, 0);
-		DrawFrustumWireframe(&ShadowFrustumPDI, (ViewMatrix * FPerspectiveMatrix(ActualFOV, AspectRatio, 1.0f, Mid, Far)).Inverse(), FColor::White, 0);
-
-		// Shadow Map Projection Bounds
-		DrawFrustumWireframe(&ShadowFrustumPDI, FMatrix(ProjectedShadowInfo.TranslatedWorldToClipInnerMatrix.Inverse()) * FTranslationMatrix(-ProjectedShadowInfo.PreShadowTranslation), Color, 0);
-	}
-	else
-	{
-		ProjectedShadowInfo.RenderFrustumWireframe(&ShadowFrustumPDI);
-	}
 }
 
 void FSceneRenderer::GatherShadowDynamicMeshElements(FDynamicShadowsTaskData& TaskData)
@@ -6587,11 +6515,6 @@ void FSceneRenderer::FinishGatherShadowPrimitives(FDynamicShadowsTaskData* TaskD
 	if (!TaskData->bMultithreadedGDME)
 	{
 		GatherShadowDynamicMeshElements(*TaskData);
-	}
-
-	for (FDrawDebugShadowFrustumOp Op : TaskData->DrawDebugShadowFrustumOps)
-	{
-		DrawDebugShadowFrustum(*Op.View, *Op.ProjectedShadowInfo);
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

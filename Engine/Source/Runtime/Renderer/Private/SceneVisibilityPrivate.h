@@ -13,6 +13,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
+#include "Visualization/PrimitiveOcclusionVisualization.h"
 
 class FInstanceCullingManager;
 class FComputeAndMarkRelevance;
@@ -390,7 +391,7 @@ enum class EVisibilityTaskSchedule
 class FVisibilityTaskConfig
 {
 public:
-	FVisibilityTaskConfig(const FScene& Scene, TConstArrayView<FViewInfo*> Views);
+	FVisibilityTaskConfig(const FScene& Scene, TConstArrayView<FViewInfo*> Views, bool bRecordOcclusionBounds);
 
 	EVisibilityTaskSchedule Schedule;
 
@@ -495,7 +496,9 @@ public:
 	FViewInfo& View;
 	FSceneViewState* ViewState;
 	int32 ViewIndex;
-	FViewElementPDI ViewElementPDI;
+
+	UE::Renderer::PrimitiveOcclusion::FBoundsRecords* OcclusionBoundsRecords;
+
 	bool bRuntimeVirtualTexturesHidePrimitives;
 
 private:
@@ -1030,6 +1033,11 @@ public:
 			checkNoEntry();
 		}
 
+		void AddThrottledTestedBoundsRecords(TConstArrayView<UE::Renderer::PrimitiveOcclusion::FBoundsRecord> TestedBoundsRecords)
+		{
+			checkNoEntry();
+		}
+
 		FPrimitiveOcclusionHistory* AddOcclusionHistory(const FPrimitiveOcclusionHistory& History)
 		{
 			return &OcclusionHistories[OcclusionHistories.AddElement(History)];
@@ -1040,14 +1048,9 @@ public:
 			OcclusionFeedbacks.Emplace(Entry);
 		}
 
-		void AddVisualizeQuery(const FBox& Box)
+		void AddOcclusionBoundsRecord(const UE::Renderer::PrimitiveOcclusion::FBoundsRecord& Record)
 		{
-			VisualizeQueries.Emplace(TPair<FBox, FColor>(Box, FColor(50, 255, 50)));
-		}
-
-		void AddVisualizeQuery(const FBox& Box, const FColor& Color)
-		{
-			VisualizeQueries.Emplace(TPair<FBox, FColor>(Box, Color));
+			OcclusionBoundsRecords.Add(Record);
 		}
 
 		void AddOcclusionQuery(const FOcclusionQuery& Query)
@@ -1060,7 +1063,7 @@ public:
 		TChunkedArray<FPrimitiveOcclusionHistory, ArrayChunkSize, SceneRenderingAllocator> OcclusionHistories;
 		TArray<FOcclusionQuery, SceneRenderingAllocator> OcclusionQueries;
 		TArray<FOcclusionFeedbackEntry, SceneRenderingAllocator> OcclusionFeedbacks;
-		TArray<TPair<FBox, FColor>, SceneRenderingAllocator> VisualizeQueries;
+		TArray<UE::Renderer::PrimitiveOcclusion::FBoundsRecord, SceneRenderingAllocator> OcclusionBoundsRecords;
 	};
 
 	// Visitor variant that will process the requests immediately or replay recorded commands.
@@ -1077,6 +1080,13 @@ public:
 			ThrottledOcclusionQueries.Emplace(Query);
 		}
 
+		/** For the last added throttled query, recorded once it's submitted, since throttling can drop the query. */
+		void AddThrottledTestedBoundsRecords(TConstArrayView<UE::Renderer::PrimitiveOcclusion::FBoundsRecord> TestedBoundsRecords)
+		{
+			check(ThrottledTestedBoundsRecords.Num() + 1 == ThrottledOcclusionQueries.Num());
+			ThrottledTestedBoundsRecords.Emplace(TestedBoundsRecords);
+		}
+
 		FPrimitiveOcclusionHistory* AddOcclusionHistory(const FPrimitiveOcclusionHistory& History)
 		{
 			return &PrimitiveOcclusionHistorySet[PrimitiveOcclusionHistorySet.Add(History)];
@@ -1087,15 +1097,11 @@ public:
 			Packet.OcclusionFeedback.AddPrimitive(Entry.PrimitiveKey, Entry.Bounds.Origin, Entry.Bounds.Extent, DynamicVertexBuffer);
 		}
 
-		void AddVisualizeQuery(const FBox& Box)
+		void AddOcclusionBoundsRecord(const UE::Renderer::PrimitiveOcclusion::FBoundsRecord& Record)
 		{
-			DrawWireBox(&Packet.ViewElementPDI, Box, FColor(50, 255, 50), SDPG_Foreground);
+			Packet.OcclusionBoundsRecords->Records.Add(Record);
 		}
 
-		void AddVisualizeQuery(const FBox& Box, const FColor& Color)
-		{
-			DrawWireBox(&Packet.ViewElementPDI, Box, Color, SDPG_Foreground);
-		}
 
 		void AddOcclusionQuery(const FOcclusionQuery& Query);
 
@@ -1111,9 +1117,9 @@ public:
 				AddOcclusionQuery(Query);
 			}
 
-			for (const TPair<FBox, FColor>& Query : RecordVisitor.VisualizeQueries)
+			for (const UE::Renderer::PrimitiveOcclusion::FBoundsRecord& Record : RecordVisitor.OcclusionBoundsRecords)
 			{
-				AddVisualizeQuery(Query.Key, Query.Value);
+				AddOcclusionBoundsRecord(Record);
 			}
 		}
 
@@ -1122,6 +1128,10 @@ public:
 		FGPUOcclusionPacket& Packet;
 		FGlobalDynamicVertexBuffer& DynamicVertexBuffer;
 		TArray<FThrottledOcclusionQuery, SceneRenderingAllocator> ThrottledOcclusionQueries;
+
+		/** Indexed like ThrottledOcclusionQueries when PrimitiveOcclusion.Bounds records bounds, otherwise empty. */
+		TArray<UE::Renderer::PrimitiveOcclusion::FTestedBoundsRecords, SceneRenderingAllocator> ThrottledTestedBoundsRecords;
+
 		TSet<FPrimitiveOcclusionHistory, FPrimitiveOcclusionHistoryKeyFuncs>& PrimitiveOcclusionHistorySet;
 	};
 
@@ -1133,7 +1143,7 @@ protected:
 	FVisibilityViewPacket& ViewPacket;
 	FViewInfo& View;
 	FSceneViewState& ViewState;
-	FViewElementPDI& ViewElementPDI;
+	UE::Renderer::PrimitiveOcclusion::FBoundsRecords* OcclusionBoundsRecords;
 	FOcclusionFeedback& OcclusionFeedback;
 	TSet<FPrimitiveOcclusionHistory, FPrimitiveOcclusionHistoryKeyFuncs>& PrimitiveOcclusionHistorySet;
 

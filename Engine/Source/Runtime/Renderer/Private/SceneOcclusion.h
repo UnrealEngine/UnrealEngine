@@ -7,6 +7,8 @@
 #include "GlobalShader.h"
 #include "ShadowRendering.h"
 #include "Engine/Engine.h"
+#include "Engine/Level.h"
+#include "SceneViewState.h"
 
 class FProjectedShadowInfo;
 class FPlanarReflectionSceneProxy;
@@ -38,6 +40,9 @@ struct FViewOcclusionQueries
 };
 
 using FViewOcclusionQueriesPerView = TArray<FViewOcclusionQueries, TInlineAllocator<1, SceneRenderingAllocator>>;
+
+/** The position precomputed visibility finds the cell of a view at: the culling origin, or the origin of the frozen view. */
+FVector GetPrecomputedVisibilityOrigin(const FViewInfo& View);
 
 extern void AllocateOcclusionTests(const FScene* Scene, FViewOcclusionQueriesPerView& QueriesPerView, TArrayView<class FViewInfo> Views, const FVisibleLightInfoArray& VisibleLightInfos);
 
@@ -140,3 +145,24 @@ public:
 
 // Returns whether occlusion queries should be downsampled.
 extern RENDERER_API bool UseDownsampledOcclusionQueries();
+
+inline FBox FSceneViewState::GetPrecomputedVisibilityCellBounds(const FPrecomputedVisibilityHandler& Handler, const FPrecomputedVisibilityCell& Cell)
+{
+	return FBox(Cell.Min, Cell.Min + FVector(Handler.PrecomputedVisibilityCellSizeXY, Handler.PrecomputedVisibilityCellSizeXY, Handler.PrecomputedVisibilityCellSizeZ));
+}
+
+template<typename VisitorType>
+void FSceneViewState::VisitPrecomputedVisibilityCells(const FPrecomputedVisibilityHandler& Handler, const FVector& ViewOrigin, bool bViewBucketOnly, VisitorType&& Visitor)
+{
+	const int32 ViewBucketIndex = GetPrecomputedVisibilityBucketIndex(Handler, ViewOrigin);
+	const int32 FirstBucketIndex = bViewBucketOnly ? ViewBucketIndex : 0;
+	const int32 EndBucketIndex = bViewBucketOnly ? FMath::Min(ViewBucketIndex + 1, Handler.PrecomputedVisibilityCellBuckets.Num()) : Handler.PrecomputedVisibilityCellBuckets.Num();
+	for (int32 BucketIndex = FirstBucketIndex; BucketIndex < EndBucketIndex; ++BucketIndex)
+	{
+		const bool bInViewBucket = BucketIndex == ViewBucketIndex;
+		for (const FPrecomputedVisibilityCell& Cell : Handler.PrecomputedVisibilityCellBuckets[BucketIndex].Cells)
+		{
+			Visitor(GetPrecomputedVisibilityCellBounds(Handler, Cell), bInViewBucket);
+		}
+	}
+}

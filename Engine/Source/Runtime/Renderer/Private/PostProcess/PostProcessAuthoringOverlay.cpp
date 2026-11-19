@@ -12,6 +12,8 @@
 #include "PostProcess/PostProcessing.h" // IsPostProcessingWithAlphaChannelSupported
 #include "RenderBroker.h"
 #include "SceneRendering.h"
+#include "Visualization/PrimitiveOcclusionVisualization.h"
+#include "Visualization/ShadowFrustumsVisualization.h"
 
 FAuthoringOverlayLayers GetAuthoringOverlayLayers(const FViewInfo& View, EShadingPath ShadingPath)
 {
@@ -266,6 +268,17 @@ FScreenPassTexture AddAuthoringOverlayPasses(
 		PassInputs.LensDistortionLUT = Inputs.LensDistortionLUT;
 		PassInputs.VirtualShadowMapArray = Inputs.VirtualShadowMapArray;
 		PassInputs.bUseMetalMSAAHDRDecode = Inputs.bUseMetalMSAAHDRDecode;
+
+		if (const FElementDrawer* ShadowFrustums = UE::Renderer::ShadowFrustums::GetOverlayElementDrawer(SceneRenderer, ViewIndex))
+		{
+			PassInputs.ElementDrawers.Add(ShadowFrustums);
+		}
+
+		if (const FElementDrawer* PrimitiveOcclusion = UE::Renderer::PrimitiveOcclusion::GetOverlayElementDrawer(SceneRenderer, ViewIndex))
+		{
+			PassInputs.ElementDrawers.Add(PrimitiveOcclusion);
+		}
+
 		AddDebugPrimitivePass(GraphBuilder, View, ViewIndex, SceneUniformBuffer, PassInputs, AuthoringOverlay);
 	}
 

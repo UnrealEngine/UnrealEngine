@@ -3,15 +3,18 @@
 #include "ElementDrawer.h"
 
 #include "BasePassRendering.h"
+#include "DepthCopy.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "EditorPrimitivesRendering.h"
 #include "InstanceCulling/InstanceCullingManager.h"
 #include "MeshPassProcessor.inl"
 #include "MobileBasePassRendering.h"
+#include "PixelShaderUtils.h"
 #include "RenderGraphUtils.h"
 #include "ScenePrivate.h"
 #include "SceneRendering.h"
 #include "ScreenPass.h"
+#include "StereoRendering.h"
 #include "Substrate/Substrate.h"
 
 FElementDrawer::FElementDrawer(FViewInfo& View)
@@ -308,4 +311,39 @@ void AddElementDrawerPasses(
 	{
 		AddElementDrawerDepthPriorityGroupPasses(GraphBuilder, View, ElementDrawer, Target, CreateClearedDepth(), InstanceCullingManager, SDPG_Foreground);
 	}
+}
+
+FScreenPassTexture RenderElementDrawerToOverlay(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FElementDrawer& ElementDrawer, const TCHAR* Name)
+{
+	FRDGTextureRef WorldDepth = nullptr;
+	if (ElementDrawer.HasPrimitives(SDPG_World) || ElementDrawer.HasMeshes(SDPG_World))
+	{
+		const FSceneTextures* SceneTextures = View.GetSceneTexturesChecked();
+		FRDGTextureRef SceneDepth = SceneTextures ? SceneTextures->Depth.Resolve : nullptr;
+
+		if (SceneDepth && HasBeenProduced(SceneDepth) && IsDepthOrStencilFormat(SceneDepth->Desc.Format) && SceneDepth->Desc.NumSamples == 1
+			&& !EnumHasAnyFlags(SceneDepth->Desc.Flags, TexCreate_Memoryless))
+		{
+			// A copy, since the primitives write their depth.
+			const FRDGTextureDesc WorldDepthDesc = FRDGTextureDesc::Create2D(View.ViewRect.Size(), SceneDepth->Desc.Format, SceneDepth->Desc.ClearValue, TexCreate_DepthStencilTargetable);
+			WorldDepth = GraphBuilder.CreateTexture(WorldDepthDesc, TEXT("ElementDrawer.SceneDepth"));
+
+			const uint32 SourceSlice = SceneDepth->Desc.ArraySize > 1 && IStereoRendering::IsASecondaryView(View) ? 1 : 0;
+			DepthCopy::AddDepthCopyPSPass(
+				GraphBuilder,
+				View.ShaderMap,
+				SceneDepth,
+				WorldDepth,
+				FIntRect(FIntPoint::ZeroValue, View.ViewRect.Size()),
+				View.ViewRect.Min,
+				SourceSlice);
+		}
+	}
+
+	const FIntRect ViewRect(FIntPoint::ZeroValue, View.ViewRect.Size());
+	const FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(ViewRect.Size(), PF_B8G8R8A8, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable);
+	FRDGTextureRef Texture = GraphBuilder.CreateTexture(Desc, Name);
+
+	AddElementDrawerPasses(GraphBuilder, View, ElementDrawer, FScreenPassRenderTarget(Texture, ViewRect, ERenderTargetLoadAction::EClear), WorldDepth);
+	return FScreenPassTexture(Texture, ViewRect);
 }

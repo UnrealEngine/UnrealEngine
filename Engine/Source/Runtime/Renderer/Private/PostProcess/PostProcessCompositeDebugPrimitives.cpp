@@ -2,12 +2,14 @@
 
 #include "PostProcess/PostProcessCompositeDebugPrimitives.h"
 #if UE_ENABLE_DEBUG_DRAWING
+#include "ElementDrawer.h"
 #include "ScenePrivate.h"
 #include "PixelShaderUtils.h"
 #include "PostProcess/PostProcessing.h"
 
 #include "InstanceCulling/InstanceCullingOcclusionQuery.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
+#include "Visualization/PrimitiveOcclusionVisualization.h"
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDebugPrimitivesPassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
@@ -30,6 +32,38 @@ struct FDebugPrimitivesDrawingContext
 
 	FScreenPassTexture SceneColor {};
 	FScreenPassTexture SceneDepth {};
+
+	TArray<const FElementDrawer*, TInlineAllocator<1>> ElementDrawers;
+
+	/** Whether the view's debug primitives or the element drawers have batched elements in the depth priority group. */
+	bool HasPrimitives(ESceneDepthPriorityGroup DepthPriorityGroup) const
+	{
+		if (DebugView->DebugSimpleElementCollector.HasPrimitives(DepthPriorityGroup))
+		{
+			return true;
+		}
+
+		for (const FElementDrawer* ElementDrawer : ElementDrawers)
+		{
+			if (ElementDrawer->HasPrimitives(DepthPriorityGroup))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Draws the batched elements of the view's debug primitives and the element drawers in the depth priority group. */
+	void DrawBatchedElements(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, ESceneDepthPriorityGroup DepthPriorityGroup) const
+	{
+		const uint32 NumInstances = 1;
+		const bool bWriteAlphaCoverage = true;
+		DebugView->DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, *DebugView, EBlendModeFilter::OpaqueAndMasked, DepthPriorityGroup, NumInstances, bWriteAlphaCoverage);
+		for (const FElementDrawer* ElementDrawer : ElementDrawers)
+		{
+			ElementDrawer->DrawBatchedElements(RHICmdList, DrawRenderState, *DebugView, EBlendModeFilter::OpaqueAndMasked, DepthPriorityGroup, NumInstances, bWriteAlphaCoverage);
+		}
+	}
 };
 
 static FDebugPrimitivesDrawingContext InitializeDebugPrimitiveTextures(
@@ -69,8 +103,12 @@ static FDebugPrimitivesDrawingContext InitializeDebugPrimitiveTextures(
 	UpscaledSceneDepthDesc.AliasableFormats.Add(PF_X24_G8);
 	FRDGTextureRef UpscaledSceneDepth = GraphBuilder.CreateTexture(UpscaledSceneDepthDesc, TEXT("Debug.UpscaledWorldDepth"));
 
+	FDebugPrimitivesDrawingContext Result {};
+	Result.DebugView = DebugView;
+	Result.ElementDrawers = Inputs.ElementDrawers;
+
 	FRDGTextureRef WorldPrimitiveColor = nullptr;
-	if (Inputs.LensDistortionLUT.IsEnabled() && View.DebugSimpleElementCollector.HasPrimitives(SDPG_World))
+	if (Inputs.LensDistortionLUT.IsEnabled() && Result.HasPrimitives(SDPG_World))
 	{
 		const FRDGTextureDesc WorldColorDesc(FRDGTextureDesc::Create2D(SceneColorExtent, PF_B8G8R8A8, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable));
 		WorldPrimitiveColor = GraphBuilder.CreateTexture(WorldColorDesc, TEXT("Debug.WorldPrimitivesColor"));
@@ -94,8 +132,6 @@ static FDebugPrimitivesDrawingContext InitializeDebugPrimitiveTextures(
 						  Inputs.bUseMetalMSAAHDRDecode);
 	}
 
-	FDebugPrimitivesDrawingContext Result {};
-	Result.DebugView = DebugView;
 	Result.DebugPrimitiveColor = DebugPrimitiveColor;
 	Result.DebugPrimitiveDepth = DebugPrimitiveDepth;
 	Result.UpscaledSceneDepth = UpscaledSceneDepth;
@@ -114,13 +150,15 @@ static bool DrawDebugPDE(
 	const FScreenPassTextureViewport& OutputViewport,
 	FAuthoringOverlay& Overlay)
 {
-	if (!Context.DebugView->DebugSimpleElementCollector.HasAnyPrimitives())
+	const bool bHasWorldPrimitives = Context.HasPrimitives(SDPG_World);
+	const bool bHasForegroundPrimitives = Context.HasPrimitives(SDPG_Foreground);
+	if (!bHasWorldPrimitives && !bHasForegroundPrimitives)
 	{
 		return false;
 	}
 
 	// Draw SDPG_World elements into the overlay, depth tested with SceneDepth.
-	if (Context.DebugView->DebugSimpleElementCollector.HasPrimitives(SDPG_World))
+	if (bHasWorldPrimitives)
 	{
 		FDebugPrimitivesPassParameters* PassParameters = GraphBuilder.AllocParameters<FDebugPrimitivesPassParameters>();
 		PassParameters->View = Context.DebugView->GetShaderParameters();
@@ -133,7 +171,7 @@ static bool DrawDebugPDE(
 			RDG_EVENT_NAME("DrawDebugPrimitives(SDPG_World)"),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[PassParameters, DebugView=Context.DebugView, ViewportRect=Context.SceneColor.ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			[PassParameters, Context, ViewportRect=Context.SceneColor.ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			RHICmdList.SetViewport(ViewportRect.Min.X, ViewportRect.Min.Y, 0.0f, ViewportRect.Max.X, ViewportRect.Max.Y, 1.0f);
 
@@ -144,9 +182,7 @@ static bool DrawDebugPDE(
 
 			DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI());
 
-			const uint32 NumInstances = 1;
-			const bool bWriteAlphaCoverage = true;
-			DebugView->DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, *DebugView, EBlendModeFilter::OpaqueAndMasked, SDPG_World, NumInstances, bWriteAlphaCoverage);
+			Context.DrawBatchedElements(RHICmdList, DrawRenderState, SDPG_World);
 		});
 
 		// Resolving the premultiplied color "over" the overlay matches drawing directly into it, but also applies lens distortion.
@@ -166,7 +202,7 @@ static bool DrawDebugPDE(
 	}
 
 	// Draw SDPG_Foreground elements, depth tested only with other debug primitives
-	if (Context.DebugView->DebugSimpleElementCollector.HasPrimitives(SDPG_Foreground))
+	if (bHasForegroundPrimitives)
 	{
 		FDebugPrimitivesPassParameters* PassParameters = GraphBuilder.AllocParameters<FDebugPrimitivesPassParameters>();
 		PassParameters->View = Context.DebugView->GetShaderParameters();
@@ -177,7 +213,7 @@ static bool DrawDebugPDE(
 			RDG_EVENT_NAME("DrawDebugPrimitives(SDPG_Foreground)"),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[PassParameters, DebugView=Context.DebugView, OutputViewport](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			[PassParameters, Context, OutputViewport](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
 
@@ -188,9 +224,7 @@ static bool DrawDebugPDE(
 
 			DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_Always>::GetRHI());
 
-			const uint32 NumInstances = 1;
-			const bool bWriteAlphaCoverage = true;
-			DebugView->DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, *DebugView, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
+			Context.DrawBatchedElements(RHICmdList, DrawRenderState, SDPG_Foreground);
 		});
 	}
 
@@ -282,8 +316,10 @@ bool IsDebugPrimitivePassEnabled(const FViewInfo& View)
 	bool bHasDebugPDEPrimitives = View.DebugSimpleElementCollector.HasAnyPrimitives();
 	bool bVisualizeInstanceOcclusionCulling = View.Family->EngineShowFlags.VisualizeInstanceOcclusionQueries;
 	bool bVisualizeShadowCasters = View.Family->EngineShowFlags.VisualizeShadowCasters;
+	bool bVisualizeShadowFrustums = View.Family->EngineShowFlags.ShadowFrustums;
+	bool bVisualizePrimitiveOcclusion = UE::Renderer::PrimitiveOcclusion::IsOverlayEnabled(View.Family->EngineShowFlags);
 
-	return bHasDebugPDEPrimitives || bVisualizeInstanceOcclusionCulling || bVisualizeShadowCasters;
+	return bHasDebugPDEPrimitives || bVisualizeInstanceOcclusionCulling || bVisualizeShadowCasters || bVisualizeShadowFrustums || bVisualizePrimitiveOcclusion;
 #else
 	return false;
 #endif

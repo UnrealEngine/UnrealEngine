@@ -223,6 +223,16 @@ public:
 	/** Visibility lists for static meshes that will use the non CSM shaders. */
 	FSceneBitArray MobileNonCSMStaticMeshVisibilityMap;
 
+	/** A volume CSM receivers are culled to: the camera frustum over the receiver range, and the shadow projection bounds. */
+	struct FReceiverVolume
+	{
+		FMatrix CameraFrustumToWorld;
+		FMatrix ShadowFrustumToWorld;
+	};
+
+	/** Only kept while Shadow.Frustums may be answered. */
+	TArray<FReceiverVolume> ReceiverVolumes;
+
 	/** Initialization constructor. */
 	FMobileCSMVisibilityInfo() : bMobileDynamicCSMInUse(false), bAlwaysUseCSM(false)
 	{}
@@ -2647,9 +2657,6 @@ protected:
 
 	/** Calculates projected shadow visibility. */
 	void InitProjectedShadowVisibility(FDynamicShadowsTaskData& TaskData);
-
-	/** Adds a debug shadow frustum to the views primitive draw interface. */
-	void DrawDebugShadowFrustum(FViewInfo& View, FProjectedShadowInfo& ProjectedShadowInfo);
 
 	/** Gathers dynamic mesh elements for all shadows. */
 	void GatherShadowDynamicMeshElements(FDynamicShadowsTaskData& TaskData);

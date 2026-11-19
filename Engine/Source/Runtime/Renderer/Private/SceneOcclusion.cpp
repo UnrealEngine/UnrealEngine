@@ -36,22 +36,6 @@ static FAutoConsoleVariableRef CVarAllowPrecomputedVisibility(
 	ECVF_RenderThreadSafe
 	);
 
-static int32 GShowPrecomputedVisibilityCells = 0;
-static FAutoConsoleVariableRef CVarShowPrecomputedVisibilityCells(
-	TEXT("r.ShowPrecomputedVisibilityCells"),
-	GShowPrecomputedVisibilityCells,
-	TEXT("If not zero, draw all precomputed visibility cells."),
-	ECVF_RenderThreadSafe
-	);
-
-static int32 GShowRelevantPrecomputedVisibilityCells = 0;
-static FAutoConsoleVariableRef CVarShowRelevantPrecomputedVisibilityCells(
-	TEXT("r.ShowRelevantPrecomputedVisibilityCells"),
-	GShowRelevantPrecomputedVisibilityCells,
-	TEXT("If not zero, draw relevant precomputed visibility cells only."),
-	ECVF_RenderThreadSafe
-	);
-
 int32 GOcclusionCullCascadedShadowMaps = 0;
 FAutoConsoleVariableRef CVarOcclusionCullCascadedShadowMaps(
 	TEXT("r.Shadow.OcclusionCullCascadedShadowMaps"),
@@ -138,6 +122,30 @@ IMPLEMENT_SHADER_TYPE(,FOcclusionQueryPS,TEXT("/Engine/Private/OcclusionQueryPix
 
 static FGlobalBoundShaderState GOcclusionTestBoundShaderState;
 
+FVector GetPrecomputedVisibilityOrigin(const FViewInfo& View)
+{
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	const FSceneViewState* ViewState = GetSceneViewState(View);
+	if (const FViewMatrices* FrozenViewMatrices = ViewState ? ViewState->GetFrozenViewMatrices() : nullptr)
+	{
+		// Use the frozen view for culling so we can test that it's working
+		return FrozenViewMatrices->GetViewOrigin();
+	}
+#endif
+	return View.CullingOrigin;
+}
+
+int32 FSceneViewState::GetPrecomputedVisibilityBucketIndex(const FPrecomputedVisibilityHandler& Handler, const FVector& Position)
+{
+	// Cells are hashed into buckets to reduce search time
+	const float FloatOffsetX = (Position.X - Handler.PrecomputedVisibilityCellBucketOriginXY.X) / Handler.PrecomputedVisibilityCellSizeXY;
+	// FMath::TruncToInt rounds toward 0, we want to always round down
+	const int32 BucketIndexX = FMath::Abs((FMath::TruncToInt(FloatOffsetX) - (FloatOffsetX < 0.0f ? 1 : 0)) / Handler.PrecomputedVisibilityCellBucketSizeXY % Handler.PrecomputedVisibilityNumCellBuckets);
+	const float FloatOffsetY = (Position.Y - Handler.PrecomputedVisibilityCellBucketOriginXY.Y) / Handler.PrecomputedVisibilityCellSizeXY;
+	const int32 BucketIndexY = FMath::Abs((FMath::TruncToInt(FloatOffsetY) - (FloatOffsetY < 0.0f ? 1 : 0)) / Handler.PrecomputedVisibilityCellBucketSizeXY % Handler.PrecomputedVisibilityNumCellBuckets);
+	return BucketIndexY * Handler.PrecomputedVisibilityCellBucketSizeXY + BucketIndexX;
+}
+
 /** 
  * Returns an array of visibility data for the given view position, or NULL if none exists. 
  * The data bits are indexed by VisibilityId of each primitive in the scene.
@@ -150,54 +158,16 @@ const uint8* FSceneViewState::ResolvePrecomputedVisibilityData(FViewInfo& View, 
 	if (InScene->PrecomputedVisibilityHandler && GAllowPrecomputedVisibility && View.Family->EngineShowFlags.PrecomputedVisibility)
 	{
 		const FPrecomputedVisibilityHandler& Handler = *InScene->PrecomputedVisibilityHandler;
-		FViewElementPDI VisibilityCellsPDI(&View, nullptr, nullptr);
-
-		// Draw visibility cell bounds for debugging if enabled
-		if ((GShowPrecomputedVisibilityCells || View.Family->EngineShowFlags.PrecomputedVisibilityCells) && !GShowRelevantPrecomputedVisibilityCells)
-		{
-			for (int32 BucketIndex = 0; BucketIndex < Handler.PrecomputedVisibilityCellBuckets.Num(); BucketIndex++)
-			{
-				for (int32 CellIndex = 0; CellIndex < Handler.PrecomputedVisibilityCellBuckets[BucketIndex].Cells.Num(); CellIndex++)
-				{
-					const FPrecomputedVisibilityCell& CurrentCell = Handler.PrecomputedVisibilityCellBuckets[BucketIndex].Cells[CellIndex];
-					// Construct the cell's bounds
-					const FBox CellBounds(CurrentCell.Min, CurrentCell.Min + FVector(Handler.PrecomputedVisibilityCellSizeXY, Handler.PrecomputedVisibilityCellSizeXY, Handler.PrecomputedVisibilityCellSizeZ));
-					if (View.GetCullingFrustum().IntersectBox(CellBounds.GetCenter(), CellBounds.GetExtent()))
-					{
-						DrawWireBox(&VisibilityCellsPDI, CellBounds, FColor(50, 50, 255), SDPG_World);
-					}
-				}
-			}
-		}
-
-		//Determine view origin
-		FVector ViewOrigin = View.CullingOrigin;
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		if (const FViewMatrices* FrozenViewMatrices = GetFrozenViewMatrices())
-		{
-			// Use the frozen view for culling so we can test that it's working
-			ViewOrigin = FrozenViewMatrices->GetViewOrigin();
-		}
-#endif
-
-		// Calculate the bucket that ViewOrigin falls into
-		// Cells are hashed into buckets to reduce search time
-		const float FloatOffsetX = (ViewOrigin.X - Handler.PrecomputedVisibilityCellBucketOriginXY.X) / Handler.PrecomputedVisibilityCellSizeXY;
-		// FMath::TruncToInt rounds toward 0, we want to always round down
-		const int32 BucketIndexX = FMath::Abs((FMath::TruncToInt(FloatOffsetX) - (FloatOffsetX < 0.0f ? 1 : 0)) / Handler.PrecomputedVisibilityCellBucketSizeXY % Handler.PrecomputedVisibilityNumCellBuckets);
-		const float FloatOffsetY = (ViewOrigin.Y -Handler.PrecomputedVisibilityCellBucketOriginXY.Y) / Handler.PrecomputedVisibilityCellSizeXY;
-		const int32 BucketIndexY = FMath::Abs((FMath::TruncToInt(FloatOffsetY) - (FloatOffsetY < 0.0f ? 1 : 0)) / Handler.PrecomputedVisibilityCellBucketSizeXY % Handler.PrecomputedVisibilityNumCellBuckets);
-		const int32 PrecomputedVisibilityBucketIndex = BucketIndexY * Handler.PrecomputedVisibilityCellBucketSizeXY + BucketIndexX;
+		const FVector ViewOrigin = GetPrecomputedVisibilityOrigin(View);
+		const int32 PrecomputedVisibilityBucketIndex = GetPrecomputedVisibilityBucketIndex(Handler, ViewOrigin);
 
 		check(PrecomputedVisibilityBucketIndex < Handler.PrecomputedVisibilityCellBuckets.Num());
 		const FPrecomputedVisibilityBucket& CurrentBucket = Handler.PrecomputedVisibilityCellBuckets[PrecomputedVisibilityBucketIndex];
 		for (int32 CellIndex = 0; CellIndex < CurrentBucket.Cells.Num(); CellIndex++)
 		{
 			const FPrecomputedVisibilityCell& CurrentCell = CurrentBucket.Cells[CellIndex];
-			// Construct the cell's bounds
-			const FBox CellBounds(CurrentCell.Min, CurrentCell.Min + FVector(Handler.PrecomputedVisibilityCellSizeXY, Handler.PrecomputedVisibilityCellSizeXY, Handler.PrecomputedVisibilityCellSizeZ));
 			// Check if ViewOrigin is inside the current cell
-			if (CellBounds.IsInside(ViewOrigin))
+			if (GetPrecomputedVisibilityCellBounds(Handler, CurrentCell).IsInside(ViewOrigin))
 			{
 				// Reuse a cached decompressed chunk if possible
 				if (CachedVisibilityChunk
@@ -238,20 +208,7 @@ const uint8* FSceneViewState::ResolvePrecomputedVisibilityData(FViewInfo& View, 
 					PrecomputedVisibilityData = &(*CachedVisibilityChunk)[CurrentCell.DataOffset];
 				}
 
-				if (GShowRelevantPrecomputedVisibilityCells)
-				{
-					// Draw the currently used visibility cell with green wireframe for debugging
-					DrawWireBox(&VisibilityCellsPDI, CellBounds, FColor(50, 255, 50), SDPG_Foreground);
-				}
-				else
-				{
-					break;
-				}
-			}
-			else if (GShowRelevantPrecomputedVisibilityCells)
-			{
-				// Draw all cells in the current visibility bucket as blue wireframe
-				DrawWireBox(&VisibilityCellsPDI, CellBounds, FColor(50, 50, 255), SDPG_World);
+				break;
 			}
 		}
 	}

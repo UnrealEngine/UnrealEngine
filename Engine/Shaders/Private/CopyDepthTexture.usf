@@ -8,9 +8,15 @@
 
 #if MSAA_SAMPLE_COUNT > 1
 Texture2DMS<float, MSAA_SAMPLE_COUNT> DepthTextureMS;
+#elif TEXTURE_ARRAY
+Texture2DArray<float> DepthTextureArray;
+uint SourceSlice;
 #else
 Texture2D<float> DepthTexture;
 #endif
+
+// Added to the destination pixel to get the source texel.
+int2 SourceOffset;
 
 float CopyDepthPS(
 	float4 Position : SV_POSITION
@@ -19,9 +25,12 @@ float CopyDepthPS(
 #endif
 ) : SV_DEPTH
 {
+	const int2 SourceTexel = int2(Position.xy) + SourceOffset;
 #if MSAA_SAMPLE_COUNT > 1
-	return DepthTextureMS.Load(int2(Position.xy), SampleIndex).x;
+	return DepthTextureMS.Load(SourceTexel, SampleIndex).x;
+#elif TEXTURE_ARRAY
+	return DepthTextureArray.Load(int4(SourceTexel, SourceSlice, 0)).x;
 #else
-	return DepthTexture.Load(int3(Position.xy, 0)).x;
+	return DepthTexture.Load(int3(SourceTexel, 0)).x;
 #endif
 }

@@ -48,9 +48,9 @@ namespace EVirtualShadowTypeId
 class FShadowSceneRenderer : public ISceneExtensionRenderer
 {
 public:
-	DECLARE_SCENE_EXTENSION_RENDERER(FShadowSceneRenderer, FShadowScene);
+	DECLARE_SCENE_EXTENSION_RENDERER(FShadowSceneRenderer, FVirtualShadowScene);
 
-	FShadowSceneRenderer(FDeferredShadingSceneRenderer& InDeferredShadingSceneRenderer, FShadowScene& InShadowScene);
+	FShadowSceneRenderer(FDeferredShadingSceneRenderer& InDeferredShadingSceneRenderer, FVirtualShadowScene& InShadowScene);
 
 	/**
 	 * Multiply PackedView.LODScale by return value when rendering Nanite shadows.
@@ -275,7 +275,7 @@ private:
 
 	// Links to other systems etc.
 	FDeferredShadingSceneRenderer& SceneRenderer;
-	FShadowScene& ShadowScene;
+	FVirtualShadowScene& ShadowScene;
 	FVirtualShadowMapArray& VirtualShadowMapArray;
 
 	TArray<FNaniteVirtualShadowMapRenderPass, SceneRenderingAllocator> NaniteRenderPasses;

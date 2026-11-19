@@ -4399,7 +4399,7 @@ void FScene::IncrementFrameNumber()
 void FScene::DebugRender(TArrayView<FViewInfo> Views)
 {
 	// TODO: debug rendering should move to the renderer
-	if (FShadowScene* ShadowScene = GetExtensionPtr<FShadowScene>())
+	if (FVirtualShadowScene* ShadowScene = GetExtensionPtr<FVirtualShadowScene>())
 	{
 		ShadowScene->DebugRender(Views);
 	}

@@ -46,6 +46,8 @@ class FLandscapeRayTracingStateList;
 struct FPersistentGlobalDistanceFieldData;
 class FSceneViewFamily;
 class FViewInfo;
+class FPrecomputedVisibilityCell;
+class FPrecomputedVisibilityHandler;
 class FReferenceCollector;
 struct FSceneViewStateSystemMemoryMirror;
 
@@ -535,6 +537,21 @@ public:
 	 * InScene is passed in, as the Scene pointer in the class itself may be null, if it was allocated without a scene.
 	 */
 	const uint8* ResolvePrecomputedVisibilityData(FViewInfo& View, const FScene* InScene);
+
+	/**
+	 * Calls Visitor(const FBox& CellBounds, bool bInViewBucket) for each precomputed visibility cell of Handler, or only those in the hash bucket
+	 * of ViewOrigin. Defined in SceneOcclusion.h, which includes the handler's definition.
+	 */
+	template<typename VisitorType>
+	static void VisitPrecomputedVisibilityCells(const FPrecomputedVisibilityHandler& Handler, const FVector& ViewOrigin, bool bViewBucketOnly, VisitorType&& Visitor);
+
+private:
+	/** The hash bucket holding the precomputed visibility cell around a position, if any. */
+	static int32 GetPrecomputedVisibilityBucketIndex(const FPrecomputedVisibilityHandler& Handler, const FVector& Position);
+
+	static FBox GetPrecomputedVisibilityCellBounds(const FPrecomputedVisibilityHandler& Handler, const FPrecomputedVisibilityCell& Cell);
+
+public:
 
 	/**
 	 * Cleans out old entries from the primitive occlusion history, and resets unused pending occlusion queries.

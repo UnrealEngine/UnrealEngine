@@ -2,6 +2,7 @@
 
 #include "ShadowScene.h"
 #include "ScenePrivate.h"
+#include "SceneRendering.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "Algo/ForEach.h"
 #include "ShadowSceneRenderer.h"
@@ -42,10 +43,10 @@ static bool IsFirstPersonVirtualShadowMapEnabled(EShaderPlatform ShaderPlatform)
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Active Light Count"), STAT_ActiveLightCount, STATGROUP_ShadowRendering);
 
-IMPLEMENT_SCENE_EXTENSION(FShadowScene);
+IMPLEMENT_SCENE_EXTENSION(FVirtualShadowScene);
 
 
-void FShadowScene::FUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
+void FVirtualShadowScene::FUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
 {
 	auto& LightSceneData = ShadowScene.Scene.LightSceneData;
 	// Don't sync if there is no work to do.
@@ -82,7 +83,7 @@ void FShadowScene::FUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, const FL
 	}
 }
 
-void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
+void FVirtualShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
 {
 	// don't spawn async work for no good reason.
 	constexpr int32 kMinWorkSizeForAsync = 64;
@@ -147,7 +148,7 @@ void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const F
 	}
 }
 
-void FShadowScene::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
+void FVirtualShadowScene::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 {
 	// Note: if moving this to an async task, also make sure to properly sync/depend any use of `AlwaysInvalidatingPrimitives` (which is exposed in GetAlwaysInvalidatingPrimitives)
 	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.RemovedPrimitiveSceneInfos)
@@ -163,7 +164,7 @@ void FShadowScene::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FSc
 	}
 }
 
-void FShadowScene::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
+void FVirtualShadowScene::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
 {
 
 	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
@@ -198,7 +199,7 @@ void FShadowScene::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FS
 	}
 }
 
-void FShadowScene::UpdateForRenderedFrame(FRDGBuilder& GraphBuilder)
+void FVirtualShadowScene::UpdateForRenderedFrame(FRDGBuilder& GraphBuilder)
 {
 	SceneChangeUpdateTask.Wait();
 
@@ -237,7 +238,7 @@ void FShadowScene::UpdateForRenderedFrame(FRDGBuilder& GraphBuilder)
 
 
 
-float FShadowScene::GetLightMobilityFactor(SceneData::FLightId SceneLightId) const 
+float FVirtualShadowScene::GetLightMobilityFactor(SceneData::FLightId SceneLightId) const 
 { 
 	SceneChangeUpdateTask.Wait();
 
@@ -249,7 +250,7 @@ float FShadowScene::GetLightMobilityFactor(SceneData::FLightId SceneLightId) con
 }
 
 
-void FShadowScene::DebugRender(TArrayView<FViewInfo> Views)
+void FVirtualShadowScene::DebugRender(TArrayView<FViewInfo> Views)
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
@@ -295,26 +296,26 @@ void FShadowScene::DebugRender(TArrayView<FViewInfo> Views)
 #endif
 }
 
-void FShadowScene::WaitForSceneLightsUpdateTask()
+void FVirtualShadowScene::WaitForSceneLightsUpdateTask()
 {
 	SceneChangeUpdateTask.Wait();
 }
 
-bool FShadowScene::ShouldCreateExtension(FScene& InScene)
+bool FVirtualShadowScene::ShouldCreateExtension(FScene& InScene)
 {
 	return true;
 }
 
-void FShadowScene::InitExtension(FScene& InScene)
+void FVirtualShadowScene::InitExtension(FScene& InScene)
 {
 }
 
-ISceneExtensionUpdater* FShadowScene::CreateUpdater()
+ISceneExtensionUpdater* FVirtualShadowScene::CreateUpdater()
 {
 	return new FUpdater(*this);
 }
 
-ISceneExtensionRenderer* FShadowScene::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
+ISceneExtensionRenderer* FVirtualShadowScene::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
 {
 	if (FDeferredShadingSceneRenderer* DeferredShadingSceneRenderer = InSceneRenderer.GetDeferredShadingSceneRenderer())
 	{
@@ -322,4 +323,23 @@ ISceneExtensionRenderer* FShadowScene::CreateRenderer(FSceneRendererBase& InScen
 	}
 
 	return nullptr;
+}
+
+IMPLEMENT_SCENE_EXTENSION(FShadowSceneExtension);
+
+ISceneExtensionRenderer* FShadowSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
+{
+	FSceneRenderer* SceneRenderer = InSceneRenderer.AsSceneRenderer();
+	return SceneRenderer ? new FRenderer(*SceneRenderer) : nullptr;
+}
+
+FShadowSceneExtension::FRenderer::FRenderer(FSceneRenderer& InSceneRenderer)
+	: ISceneExtensionRenderer(InSceneRenderer)
+	, SceneRenderer(InSceneRenderer)
+{
+}
+
+void FShadowSceneExtension::FRenderer::PostRender(FRDGBuilder& GraphBuilder)
+{
+	UE::Renderer::ShadowFrustums::RespondToEndpointRequests(GraphBuilder, SceneRenderer, ShadowFrustumsCache);
 }

@@ -13,6 +13,7 @@ class FElementDrawer;
 class FInstanceCullingManager;
 class FViewInfo;
 struct FScreenPassRenderTarget;
+struct FScreenPassTexture;
 
 /**
  * One element drawer per view, indexed like views. Views without one have a null entry.
@@ -63,3 +64,10 @@ void AddElementDrawerPasses(
 	const FScreenPassRenderTarget& Output,
 	FRDGTextureRef WorldDepth = nullptr,
 	FInstanceCullingManager* InstanceCullingManager = nullptr);
+
+/**
+ * Renders an element drawer's simple elements into a new view-sized texture at render resolution, cleared to transparent: linear premultiplied
+ * 8-bit RGBA with coverage in alpha, the view at the texture's origin. SDPG_World primitives are depth tested against a copy of the view's scene depth
+ * when the render keeps it, so the scene occludes them as it does in the authoring overlay.
+ */
+FScreenPassTexture RenderElementDrawerToOverlay(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FElementDrawer& ElementDrawer, const TCHAR* Name);

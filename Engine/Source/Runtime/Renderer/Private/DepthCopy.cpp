@@ -114,19 +114,36 @@ void AddViewDepthCopyHTileCSPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 
 IMPLEMENT_GLOBAL_SHADER(FCopyDepthPS, "/Engine/Private/CopyDepthTexture.usf", "CopyDepthPS", SF_Pixel);
 
-void AddViewDepthCopyPSPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SourceSceneDepthTexture, FRDGTextureRef DestinationDepthTexture, bool bKeepDestStencil)
+void AddDepthCopyPSPass(
+	FRDGBuilder& GraphBuilder,
+	FGlobalShaderMap* ShaderMap,
+	FRDGTextureRef SourceDepthTexture,
+	FRDGTextureRef DestinationDepthTexture,
+	const FIntRect& DestinationRect,
+	FIntPoint SourceOffset,
+	uint32 SourceSlice,
+	EDepthCopyStencilMode StencilMode)
 {
-	const FRDGTextureDesc& SrcDesc = SourceSceneDepthTexture->Desc;
+	const FRDGTextureDesc& SrcDesc = SourceDepthTexture->Desc;
+	const bool bTextureArray = SrcDesc.IsTextureArray();
+	const bool bKeepDestStencil = StencilMode == EDepthCopyStencilMode::Keep;
+	check(!bTextureArray || SrcDesc.NumSamples == 1);
 
 	FCopyDepthPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCopyDepthPS::FParameters>();
 	if (SrcDesc.NumSamples > 1)
 	{
-		PassParameters->DepthTextureMS = SourceSceneDepthTexture;
+		PassParameters->DepthTextureMS = SourceDepthTexture;
+	}
+	else if (bTextureArray)
+	{
+		PassParameters->DepthTextureArray = SourceDepthTexture;
+		PassParameters->SourceSlice = SourceSlice;
 	}
 	else
 	{
-		PassParameters->DepthTexture = SourceSceneDepthTexture;
+		PassParameters->DepthTexture = SourceDepthTexture;
 	}
+	PassParameters->SourceOffset = SourceOffset;
 	FDepthStencilBinding ClearDepthStencilBinding = FDepthStencilBinding(DestinationDepthTexture, ERenderTargetLoadAction::ENoAction, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
 	FDepthStencilBinding KeepDestinationDepthStencilBinding = FDepthStencilBinding(DestinationDepthTexture, ERenderTargetLoadAction::ENoAction, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
 
@@ -134,7 +151,8 @@ void AddViewDepthCopyPSPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FR
 
 	FCopyDepthPS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FCopyDepthPS::FMSAASampleCount>(SrcDesc.NumSamples);
-	TShaderMapRef<FCopyDepthPS> PixelShader(View.ShaderMap, PermutationVector);
+	PermutationVector.Set<FCopyDepthPS::FTextureArray>(bTextureArray);
+	TShaderMapRef<FCopyDepthPS> PixelShader(ShaderMap, PermutationVector);
 
 	// Set depth test to always pass and stencil test to reset to 0.
 	FRHIDepthStencilState* DepthStencilResetZeroState = TStaticDepthStencilState<
@@ -151,15 +169,28 @@ void AddViewDepthCopyPSPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FR
 
 	FPixelShaderUtils::AddFullscreenPass(
 		GraphBuilder,
-		View.ShaderMap,
-		RDG_EVENT_NAME("CopyViewDepthPS"),
+		ShaderMap,
+		RDG_EVENT_NAME("CopyDepthPS"),
 		PixelShader,
 		PassParameters,
-		View.ViewRect,
+		DestinationRect,
 		nullptr, /*BlendState*/
 		nullptr, /*RasterizerState*/
 		DepthStencilState,
 		0 /*StencilRef*/);
+}
+
+void AddViewDepthCopyPSPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SourceSceneDepthTexture, FRDGTextureRef DestinationDepthTexture, bool bKeepDestStencil)
+{
+	AddDepthCopyPSPass(
+		GraphBuilder,
+		View.ShaderMap,
+		SourceSceneDepthTexture,
+		DestinationDepthTexture,
+		View.ViewRect,
+		FIntPoint::ZeroValue,
+		0,
+		bKeepDestStencil ? EDepthCopyStencilMode::Keep : EDepthCopyStencilMode::Clear);
 
 	// The above copy technique loses HTILE data during the copy, so until AddCopyTexturePass() supports depth buffer copies on all platforms,
 	// This is the best we can do: regenerate HTile from depth texture.

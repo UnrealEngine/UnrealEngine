@@ -58,7 +58,7 @@ namespace UE::Renderer::Visualization
 			}
 
 		private:
-			const FSceneRenderer& SceneRenderer;
+			FSceneRenderer& SceneRenderer;
 		};
 
 		using ISceneExtension::ISceneExtension;

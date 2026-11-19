@@ -8,6 +8,7 @@
 #include "Tasks/Task.h"
 #include "SceneExtensions.h"
 #include "LightSceneInfo.h"
+#include "Visualization/ShadowFrustumsVisualization.h"
 
 class FProjectedShadowInfo;
 class FScene;
@@ -19,13 +20,45 @@ class FViewInfo;
 class FPrimitiveSceneInfo;
 class FScenePreUpdateChangeSet;
 class FScenePostUpdateChangeSet;
+class FSceneRenderer;
+
+/**
+ * Per-frame shadow rendering common to all shadow techniques and renderers. The persistent state of the techniques is kept by their own
+ * extensions: FVirtualShadowScene for virtual shadow maps, FCSMSceneExtension for shadow maps.
+ */
+class FShadowSceneExtension : public ISceneExtension
+{
+	DECLARE_SCENE_EXTENSION(, FShadowSceneExtension);
+
+public:
+	/** Only created for the frames that need it. */
+	class FRenderer : public ISceneExtensionRenderer
+	{
+		DECLARE_SCENE_EXTENSION_RENDERER(FRenderer, FShadowSceneExtension);
+
+	public:
+		explicit FRenderer(FSceneRenderer& InSceneRenderer);
+
+		virtual void PostRender(FRDGBuilder& GraphBuilder) override;
+
+		FSceneRenderer& SceneRenderer;
+
+		/** Mutable: gathered lazily, including by the authoring overlay, which only has a const scene renderer. */
+		mutable UE::Renderer::ShadowFrustums::FFrameCache ShadowFrustumsCache;
+	};
+
+	using ISceneExtension::ISceneExtension;
+
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+};
+
 
 /**
  * Persistent scene-representation for VSM shadow rendering.
  */
-class FShadowScene : public ISceneExtension
+class FVirtualShadowScene : public ISceneExtension
 {
-	DECLARE_SCENE_EXTENSION(RENDERER_API, FShadowScene);
+	DECLARE_SCENE_EXTENSION(RENDERER_API, FVirtualShadowScene);
 public:
 	using ISceneExtension::ISceneExtension;
 
@@ -57,9 +90,9 @@ private:
 	class FUpdater : public ISceneExtensionUpdater
 	{
 	public:
-		DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FShadowScene);
+		DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FVirtualShadowScene);
 
-		FUpdater(FShadowScene& InShadowScene) : ShadowScene(InShadowScene) {}
+		FUpdater(FVirtualShadowScene& InShadowScene) : ShadowScene(InShadowScene) {}
 
 		// Handle all scene changes wrt lights
 		virtual void PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet) override;
@@ -71,7 +104,7 @@ private:
 		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 
-		FShadowScene& ShadowScene;
+		FVirtualShadowScene& ShadowScene;
 	};
 
 	friend class FShadowSceneRenderer;

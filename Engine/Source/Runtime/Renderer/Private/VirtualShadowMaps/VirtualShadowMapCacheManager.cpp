@@ -1893,7 +1893,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& Grap
 		}
 	}
 
-	FShadowScene& ShadowScene = Scene.GetExtension<FShadowScene>();
+	FVirtualShadowScene& ShadowScene = Scene.GetExtension<FVirtualShadowScene>();
 
 	// Needs to be called before the first time we start adding invalidations.
 	// There may be a way to avoid doing this both in pre and post, but it is pretty light if there is nothing to do anyways.

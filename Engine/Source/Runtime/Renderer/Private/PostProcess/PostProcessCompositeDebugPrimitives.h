@@ -3,6 +3,7 @@
 #pragma once
 #include "PostProcess/PostProcessCompositePrimitivesCommon.h"
 
+class FElementDrawer;
 class FVirtualShadowMapArray;
 
 #if UE_ENABLE_DEBUG_DRAWING
@@ -26,6 +27,9 @@ struct FDebugPrimitiveInputs
 
 	// [Optional] Decode Metal MSAA HDR encoded scene color.
 	bool bUseMetalMSAAHDRDecode = false;
+
+	// [Optional] Element drawers whose batched elements are drawn like the view's debug primitives. Their meshes are not drawn.
+	TArray<const FElementDrawer*, TInlineAllocator<1>> ElementDrawers;
 };
 
 void AddDebugPrimitivePass(
