@@ -2824,19 +2824,53 @@ void FLODUtilities::RegenerateDependentLODs(USkeletalMesh* SkeletalMesh, int32 L
 				TArray<FMorphTargetUpdateRequest> MorphTargetUpdateRequests;
 			};
 
+			//Dependent LODs that have no LODModel cannot be reduced in parallel, the reduction has to add the LODModel (TIndirectArray is not thread safe)
+			TArray<int32> ParallelDependentLODs, MissingLODModelDependentLODs;
+			const int32 LODModelNumber = SkeletalMesh->GetImportedModel()->LODModels.Num();
+			for (int32 DependentLODIndex : DependentLODs)
+			{
+				if (DependentLODIndex < LODModelNumber)
+				{
+					ParallelDependentLODs.Add(DependentLODIndex);
+				}
+				else
+				{
+					MissingLODModelDependentLODs.Add(DependentLODIndex);
+				}
+			}
+
 			// Reduce LODs in parallel (reduction is multithread safe)
 			const bool bHasAccessToLockedProperties = !FSkinnedAssetAsyncBuildScope::ShouldWaitOnLockedProperties(SkeletalMesh);
 			TArray<FSimplifyThreadContext> SimplifyThreadContexts;
-			ParallelForWithTaskContext(SimplifyThreadContexts, DependentLODs.Num(),
-				[&DependentLODs, &SkeletalMesh, &bNeedsPackageDirtied, bHasAccessToLockedProperties, &TargetPlatform](FSimplifyThreadContext& Context, int32 IterationIndex)
+			ParallelForWithTaskContext(SimplifyThreadContexts, ParallelDependentLODs.Num(),
+				[&ParallelDependentLODs, &SkeletalMesh, &bNeedsPackageDirtied, bHasAccessToLockedProperties, &TargetPlatform](FSimplifyThreadContext& Context, int32 IterationIndex)
 			{
 				TUniquePtr<FSkinnedAssetAsyncBuildScope> AsyncBuildScope(bHasAccessToLockedProperties ? MakeUnique<FSkinnedAssetAsyncBuildScope>(SkeletalMesh) : nullptr);
 
-				check(DependentLODs.IsValidIndex(IterationIndex));
-				int32 DependentLODIndex = DependentLODs[IterationIndex];
+				check(ParallelDependentLODs.IsValidIndex(IterationIndex));
+				int32 DependentLODIndex = ParallelDependentLODs[IterationIndex];
 				check(SkeletalMesh->GetLODInfo(DependentLODIndex)); //We cannot add a LOD when reducing with multi thread, so check we already have one
 				FLODUtilities::SimplifySkeletalMeshLOD(SkeletalMesh, DependentLODIndex, TargetPlatform, false, Context.MorphTargetUpdateRequests, &bNeedsPackageDirtied);
 			});
+
+			//Reduce the dependent LODs that have no LODModel in order on this thread, the reduction can only add a LODModel at the end of the LODModels
+			if (!MissingLODModelDependentLODs.IsEmpty())
+			{
+				FSimplifyThreadContext& Context = SimplifyThreadContexts.AddDefaulted_GetRef();
+				for (int32 DependentLODIndex : MissingLODModelDependentLODs)
+				{
+					const int32 CurrentLODModelNumber = SkeletalMesh->GetImportedModel()->LODModels.Num();
+					if (DependentLODIndex != CurrentLODModelNumber)
+					{
+						UE_ASSET_LOG(LogLODUtilities, Warning, SkeletalMesh,
+							TEXT("Cannot regenerate LOD %d because it has no LOD model and a lower LOD has no LOD model either (%d LOD models for %d LODs)."),
+							DependentLODIndex, CurrentLODModelNumber, LODNumber);
+						continue;
+					}
+					constexpr bool bRestoreClothing = false;
+					SimplifySkeletalMeshLOD(SkeletalMesh, DependentLODIndex, TargetPlatform, bRestoreClothing, Context.MorphTargetUpdateRequests, &bNeedsPackageDirtied);
+				}
+			}
 
 			// Perform the morph target updates that we cannot do in a separate thread.
 			for (FSimplifyThreadContext& Context: SimplifyThreadContexts)
