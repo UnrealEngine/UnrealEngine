@@ -358,11 +358,23 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ValidateLoaded);
 
+		const UWorld* LevelWorld = InLevel->GetWorld();
+		const UWorldPartition* WorldPartition = LevelWorld ? LevelWorld->GetWorldPartition() : nullptr;
+
+		// An actor of another cell can legitimately get loaded while this cell's actors are moved: a construction script that loads a soft reference
+		// to it goes through UWorldPartition::ResolveSubobject, which loads it through a world partition reference. Such an actor isn't part of this
+		// level: when cooking, UWorldPartition::PrepareGeneratorPackageForCook releases it before the level is saved, and its own cell loads it again.
+		auto IsLoadedThroughWorldPartitionReference = [WorldPartition](const AActor* Actor)
+		{
+			return WorldPartition && Actor->IsPackageExternal() && WorldPartition->IsLoadedSubobject(Actor);
+		};
+
 		for (AActor* Actor : InLevel->Actors)
 		{
-			if (IsValid(Actor) && Actor->HasAllFlags(RF_WasLoaded))
+			if (IsValid(Actor) && Actor->HasAllFlags(RF_WasLoaded) && !LevelActors.Contains(Actor->GetFName()))
 			{
-				checkf(LevelActors.Contains(Actor->GetFName()), TEXT("Actor %s(%s) was unexpectedly loaded when moving actors to streaming cell"), *Actor->GetActorNameOrLabel(), *Actor->GetName());
+				checkf(IsLoadedThroughWorldPartitionReference(Actor), TEXT("Actor %s(%s) was unexpectedly loaded when moving actors to streaming cell"), *Actor->GetActorNameOrLabel(), *Actor->GetName());
+				UE_LOGF(LogWorldPartition, Display, "Actor %ls(%ls) was loaded through a world partition reference when moving actors to streaming cell", *Actor->GetActorNameOrLabel(), *Actor->GetName());
 			}
 		}
 	}

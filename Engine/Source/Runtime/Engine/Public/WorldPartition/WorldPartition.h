@@ -346,6 +346,9 @@ public:
 	ENGINE_API virtual bool PopulateGeneratedPackageForCook(IWorldPartitionCookPackageContext& CookContext, const FWorldPartitionCookPackage& InPackagesToCool, TArray<UPackage*>& OutModifiedPackages) override;
 	ENGINE_API virtual UWorldPartitionRuntimeCell* GetCellForPackage(const FWorldPartitionCookPackage& InPackageToCook) const override;
 	//~ End IWorldPartitionCookPackageGenerator Interface 
+
+	/** Returns whether the actor is kept loaded by a reference taken by ResolveSubobject. */
+	ENGINE_API bool IsLoadedSubobject(const AActor* InActor) const;
 	// End Cooking
 
 	ENGINE_API FBox GetEditorWorldBounds() const;

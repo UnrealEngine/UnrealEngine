@@ -1928,6 +1928,13 @@ bool UWorldPartition::ResolveSubobject(const TCHAR* SubObjectPath, UObject*& Out
 	return false;
 }
 
+#if WITH_EDITOR
+bool UWorldPartition::IsLoadedSubobject(const AActor* InActor) const
+{
+	return LoadedSubobjects.ContainsByPredicate([InActor](const FWorldPartitionReference& Reference) { return Reference.IsValid() && (Reference.GetActor() == InActor); });
+}
+#endif
+
 void UWorldPartition::BeginDestroy()
 {
 	check(InitState == EWorldPartitionInitState::Uninitialized);

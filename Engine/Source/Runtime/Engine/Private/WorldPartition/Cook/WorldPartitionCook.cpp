@@ -12,6 +12,9 @@
 #include "WorldPartition/Cook/WorldPartitionCookPackageInterface.h"
 #include "WorldPartition/Cook/WorldPartitionCookPackageContextInterface.h"
 #include "WorldPartition/WorldPartitionStreamingDescriptor.h"
+#include "WorldPartition/WorldPartitionLog.h"
+#include "GameFramework/Actor.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -192,6 +195,35 @@ bool UWorldPartition::PrepareGeneratorPackageForCook(IWorldPartitionCookPackageC
 		}
 		return true;
 	});
+
+	// Actors of other cells that got loaded through ResolveSubobject while the always loaded cells were prepared (a construction script loading a soft
+	// reference to them) can't stay in the persistent level: when cooking, AActor::PreSaveFromRoot detaches the external package of every actor of the
+	// level, so they would be saved with the generator package and a second time with their own cell. Release them; their cell loads them again.
+	TArray<AActor*> ReleasedActors;
+	for (int32 Index = LoadedSubobjects.Num() - 1; Index >= 0; --Index)
+	{
+		const FWorldPartitionReference& LoadedSubobject = LoadedSubobjects[Index];
+		if (LoadedSubobject.IsValid())
+		{
+			AActor* Actor = LoadedSubobject.GetActor();
+			if (Actor && Actor->IsPackageExternal() && !Actor->ShouldLevelKeepRefIfExternal() && (Actor->GetLevel() == World->PersistentLevel))
+			{
+				UE_LOGF(LogWorldPartition, Display, "Unloading actor %ls(%ls) that was loaded through a world partition reference while preparing the generator package", *Actor->GetActorNameOrLabel(), *Actor->GetName());
+				ReleasedActors.AddUnique(Actor);
+				LoadedSubobjects.RemoveAtSwap(Index);
+			}
+		}
+	}
+
+	// A released actor that is still in the persistent level wasn't unloaded: something else references it, or an outer loading context deferred the unload
+	for (AActor* ReleasedActor : ReleasedActors)
+	{
+		if (World->PersistentLevel->Actors.Contains(ReleasedActor))
+		{
+			UE_LOGF(LogWorldPartition, Warning, "Actor %ls is still loaded after releasing its world partition references, it will be saved with the generator package and with its own cell", *ReleasedActor->GetPathName());
+		}
+	}
+
 	return bIsSuccess;
 }
 
