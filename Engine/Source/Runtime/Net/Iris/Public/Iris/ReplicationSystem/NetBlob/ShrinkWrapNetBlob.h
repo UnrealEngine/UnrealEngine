@@ -25,6 +25,7 @@ public:
 private:
 	virtual TArrayView<const FNetObjectReference> GetNetObjectReferenceExports() const override final;
 	virtual TArrayView<const FNetToken> GetNetTokenExports() const override final;
+	virtual const TCHAR* GetDebugName() const override final;
 	virtual void SerializeWithObject(FNetSerializationContext& Context, FNetRefHandle RefHandle) const override final;
 	virtual void DeserializeWithObject(FNetSerializationContext& Context, FNetRefHandle RefHandle) override final;
 
@@ -47,6 +48,7 @@ public:
 private:
 	virtual TArrayView<const FNetObjectReference> GetNetObjectReferenceExports() const override final;
 	virtual TArrayView<const FNetToken> GetNetTokenExports() const override final;
+	virtual const TCHAR* GetDebugName() const override final;
 	virtual void SerializeWithObject(FNetSerializationContext& Context, FNetRefHandle RefHandle) const override final;
 	virtual void DeserializeWithObject(FNetSerializationContext& Context, FNetRefHandle RefHandle) override final;
 

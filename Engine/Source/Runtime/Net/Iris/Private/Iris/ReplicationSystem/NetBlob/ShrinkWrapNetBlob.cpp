@@ -31,6 +31,11 @@ TArrayView<const FNetToken> FShrinkWrapNetBlob::GetNetTokenExports() const
 	return MakeArrayView<const FNetToken>(NetTokenExportsArray.GetData(), NetTokenExportsArray.Num());
 }
 
+const TCHAR* FShrinkWrapNetBlob::GetDebugName() const
+{
+	return OriginalBlob.IsValid() ? OriginalBlob->GetDebugName() : nullptr;
+}
+
 void FShrinkWrapNetBlob::SerializeWithObject(FNetSerializationContext& Context, FNetRefHandle RefHandle) const
 {
 	if (Context.GetTraceCollector() != nullptr && OriginalBlob.IsValid())
@@ -94,6 +99,11 @@ TArrayView<const FNetObjectReference> FShrinkWrapNetObjectAttachment::GetNetObje
 TArrayView<const FNetToken> FShrinkWrapNetObjectAttachment::GetNetTokenExports() const
 {
 	return MakeArrayView<const FNetToken>(NetTokenExportsArray.GetData(), NetTokenExportsArray.Num());
+}
+
+const TCHAR* FShrinkWrapNetObjectAttachment::GetDebugName() const
+{
+	return OriginalBlob.IsValid() ? OriginalBlob->GetDebugName() : nullptr;
 }
 
 void FShrinkWrapNetObjectAttachment::SerializeWithObject(FNetSerializationContext& Context, FNetRefHandle RefHandle) const

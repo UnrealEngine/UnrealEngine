@@ -671,6 +671,20 @@ private:
 	// Returns a valid FCannotSendInfo if we should start tracking how long we are blocked from sending.
 	FCannotSendInfo* ShouldWarnIfCannotSend(const FReplicationInfo& Info, FInternalNetRefIndex InternalIndex) const;
 
+	// Describes a QueueNetObjectAttachments call whose attachments were dropped.
+	struct FDroppedAttachmentsLogParams
+	{
+		FInternalNetRefIndex OwnerInternalIndex = 0;
+		FInternalNetRefIndex TargetInternalIndex = 0;
+		ENetObjectAttachmentType AttachmentType = ENetObjectAttachmentType::Normal;
+		bool bTargetObjectInScope = false;
+		TArrayView<const TRefCountPtr<FNetBlob>> DroppedAttachments;
+		ENetObjectAttachmentSendPolicyFlags SendFlags = ENetObjectAttachmentSendPolicyFlags::None;
+	};
+
+	// Logs the connection, object and attachment involved when a reliable attachment queue starts dropping attachments.
+	void LogReliableAttachmentQueueOverflow(const FDroppedAttachmentsLogParams& LogParams, const FReliableAttachmentQueueOverflowInfo& OverflowInfo) const;
+
 private:
 	// Replication parameters
 	FReplicationParameters Parameters;

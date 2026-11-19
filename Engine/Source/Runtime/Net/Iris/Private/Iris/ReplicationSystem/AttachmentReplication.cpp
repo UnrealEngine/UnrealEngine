@@ -85,6 +85,14 @@ public:
 		// Assume that we won't fit all the attachments unless they can fit in the pre-queue.
 		if (AttachmentCount + PreQueueCount > MaxPreQueueCount)
 		{
+			// Ordered unreliable attachments share this queue, so the caller's one warning per overflow names whichever attachment is dropped first.
+			// With an empty pre-queue this enqueue alone is too large, which is an overflow of its own.
+			if (PreQueueCount == 0)
+			{
+				DroppedEnqueueCount = 0;
+			}
+
+			DroppedEnqueueCount += (DroppedEnqueueCount != MAX_uint32 ? 1U : 0U);
 			ensureMsgf(false, TEXT("%u reliable RPCs not enqueued as adding them would exceed the current MaxPreQueueCount (%u)"), AttachmentCount, MaxPreQueueCount);
 			return false;
 		}
@@ -106,6 +114,12 @@ public:
 		const uint32 AddToPreQueueCount = AttachmentCount - QueuedCount;
 		if (AddToPreQueueCount > 0)
 		{
+			// Restart the count when the pre-queue starts filling rather than when it empties, which keeps packet delivery free of extra work.
+			if (PreQueueCount == 0)
+			{
+				DroppedEnqueueCount = 0;
+			}
+
 			PreQueue.Append(Attachments.GetData() + QueuedCount, AddToPreQueueCount);
 		}
 
@@ -133,6 +147,22 @@ public:
 			PopulateQueueFromPreQueue();
 			bOutMarkHasAttachmentsToSendDirty = ReliableQueue.GetUnsentBlobCount() > PreUnsentBlobCount;
 		}
+	}
+
+	bool GetOverflowInfo(FReliableAttachmentQueueOverflowInfo& OutInfo) const
+	{
+		if (DroppedEnqueueCount == 0)
+		{
+			return false;
+		}
+
+		OutInfo.DroppedEnqueueCount = DroppedEnqueueCount;
+		OutInfo.PreQueueCount = static_cast<uint32>(PreQueue.Num());
+		OutInfo.MaxPreQueueCount = MaxPreQueueCount;
+		OutInfo.SendWindowUnsentCount = ReliableQueue.GetUnsentBlobCount();
+		OutInfo.SendWindowUnackedCount = ReliableQueue.GetUnackedBlobCount();
+		OutInfo.bIsSendWindowFull = ReliableQueue.IsSendWindowFull();
+		return true;
 	}
 
 	void CommitReplicationRecord(const FReliableNetBlobQueue::FReplicationRecord& Record)
@@ -202,6 +232,8 @@ private:
 	FReliableNetBlobQueue ReliableQueue;
 	TArray<TRefCountPtr<FNetBlob>> PreQueue;
 	const uint32 MaxPreQueueCount;
+	// Enqueue calls dropped since the pre-queue last started filling.
+	uint32 DroppedEnqueueCount = 0;
 };
 
 FNetObjectAttachmentSendQueue::FNetObjectAttachmentSendQueue()
@@ -311,6 +343,11 @@ bool FNetObjectAttachmentSendQueue::CanSendMoreReliableAttachments() const
 bool FNetObjectAttachmentSendQueue::IsSafeToDestroy() const
 {
 	return UnreliableQueue.IsEmpty() && (ReliableQueue == nullptr || ReliableQueue->IsSafeToDestroy());
+}
+
+bool FNetObjectAttachmentSendQueue::GetReliableQueueOverflowInfo(FReliableAttachmentQueueOverflowInfo& OutInfo) const
+{
+	return ReliableQueue != nullptr && ReliableQueue->GetOverflowInfo(OutInfo);
 }
 
 void FNetObjectAttachmentSendQueue::SetUnreliableQueueCapacity(uint32 QueueCapacity)
@@ -689,6 +726,12 @@ void FNetObjectAttachmentsWriter::ProcessPacketDeliveryStatus(EPacketDeliverySta
 	}
 
 	Queue->ProcessPacketDeliveryStatus(Status, Record, bOutMarkHasAttachmentsToSendDirty);
+}
+
+bool FNetObjectAttachmentsWriter::GetReliableQueueOverflowInfo(ENetObjectAttachmentType Type, uint32 ObjectIndex, FReliableAttachmentQueueOverflowInfo& OutInfo) const
+{
+	const FNetObjectAttachmentSendQueue* Queue = GetQueue(Type, ObjectIndex);
+	return Queue != nullptr && Queue->GetReliableQueueOverflowInfo(OutInfo);
 }
 
 void FNetObjectAttachmentsWriter::ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, ENetObjectAttachmentType Type, uint32 ObjectIndex, const FReliableReplicationRecord& Record)

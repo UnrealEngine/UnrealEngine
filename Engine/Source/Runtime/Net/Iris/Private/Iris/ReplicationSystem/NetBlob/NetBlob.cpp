@@ -12,6 +12,7 @@
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/ObjectNetSerializer.h"
 #include "HAL/PlatformMemory.h"
+#include "Net/Core/Trace/NetDebugName.h"
 #include "Templates/AlignmentTemplates.h"
 #include "AutoRTFM.h"
 
@@ -114,6 +115,12 @@ void FNetBlob::CollectObjectReferences(FNetSerializationContext& Context, FNetRe
 const FNetObjectReference& FNetBlob::GetNetObjectReference() const
 {
 	return UE::Net::Private::InvalidNetObjectReference;
+}
+
+const TCHAR* FNetBlob::GetDebugName() const
+{
+	const FReplicationStateDescriptor* Descriptor = BlobDescriptor.GetReference();
+	return Descriptor != nullptr && Descriptor->DebugName != nullptr ? Descriptor->DebugName->Name : nullptr;
 }
 
 void FNetBlob::SerializeBlob(FNetSerializationContext& Context) const

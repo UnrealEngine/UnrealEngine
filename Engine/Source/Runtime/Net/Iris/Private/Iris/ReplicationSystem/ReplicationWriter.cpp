@@ -22,6 +22,7 @@
 #include "Iris/ReplicationSystem/NetBlob/NetObjectBlobHandler.h"
 #include "Iris/ReplicationSystem/NetBlob/PartialNetObjectAttachmentHandler.h"
 
+#include "Iris/ReplicationSystem/ReplicationConnections.h"
 #include "Iris/ReplicationSystem/ReplicationOperations.h"
 #include "Iris/ReplicationSystem/ReplicationOperationsInternal.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -43,6 +44,8 @@
 #include "Net/Core/Trace/NetTrace.h"
 
 #include "ProfilingDebugging/CsvProfiler.h"
+
+#include "UObject/Object.h"
 
 #include <algorithm>
 #include <cmath> // std::nextafter
@@ -336,6 +339,20 @@ bool FReplicationWriter::QueueNetObjectAttachments(FInternalNetRefIndex OwnerInt
 	const ENetObjectAttachmentType AttachmentType = ((bTargetObjectInScope && !bScheduleUsingOOBChannel) ? ENetObjectAttachmentType::Normal : ENetObjectAttachmentType::OutOfBand);
 	if (!Attachments.Enqueue(AttachmentType, AttachmentQueueIndex, InAttachments))
 	{
+		// Warn once per overflow, naming the first dropped attachment whether it is reliable or ordered unreliable. Other failures have no overflow info.
+		FReliableAttachmentQueueOverflowInfo OverflowInfo;
+		if (Attachments.GetReliableQueueOverflowInfo(AttachmentType, AttachmentQueueIndex, OverflowInfo) && OverflowInfo.DroppedEnqueueCount == 1U)
+		{
+			FDroppedAttachmentsLogParams LogParams;
+			LogParams.OwnerInternalIndex = OwnerInternalIndex;
+			LogParams.TargetInternalIndex = TargetIndex;
+			LogParams.AttachmentType = AttachmentType;
+			LogParams.bTargetObjectInScope = bTargetObjectInScope;
+			LogParams.DroppedAttachments = InAttachments;
+			LogParams.SendFlags = SendFlags;
+			LogReliableAttachmentQueueOverflow(LogParams, OverflowInfo);
+		}
+
 		return false;
 	}
 
@@ -356,6 +373,52 @@ bool FReplicationWriter::QueueNetObjectAttachments(FInternalNetRefIndex OwnerInt
 	}
 
 	return true;
+}
+
+void FReplicationWriter::LogReliableAttachmentQueueOverflow(const FDroppedAttachmentsLogParams& LogParams, const FReliableAttachmentQueueOverflowInfo& OverflowInfo) const
+{
+	const uint64 CurrentCycles = FPlatformTime::Cycles64();
+
+	// A closing connection is still expected to flush its reliable attachments.
+	const FReplicationConnection* Connection = ReplicationSystemInternal->GetConnections().GetConnection(Parameters.ConnectionId);
+	const UObject* ConnectionUserData = Connection != nullptr ? Connection->UserData.Get() : nullptr;
+	const bool bIsConnectionClosing = Connection != nullptr && Connection->bIsClosing;
+
+	// An object that isn't in scope has no meaningful replication info.
+	const TCHAR* TargetState = LogParams.bTargetObjectInScope ? LexToString(GetReplicationInfo(LogParams.TargetInternalIndex).GetState()) : TEXT("NotInScope");
+
+	// StartStallTime is refreshed by every write that finds the reliable window full, so this is the time since a stall was last seen, not how long it has lasted.
+	const uint64 HugeObjectStallCycles = HugeObjectSendQueue.Stats.StartStallTime;
+	const bool bIsHugeObjectQueueStalled = HugeObjectStallCycles != 0;
+	const double SecondsSinceHugeObjectStall = bIsHugeObjectQueueStalled ? FPlatformTime::ToSeconds64(CurrentCycles - HugeObjectStallCycles) : 0.0;
+
+	const FNetBlob* DroppedAttachment = LogParams.DroppedAttachments[0].GetReference();
+	const TCHAR* DroppedAttachmentName = DroppedAttachment->GetDebugName();
+
+	UE_LOG_REPWRITER_WARNING("Reliable attachment queue is full, dropping attachments to object %ls."
+		" NetConnection: %ls IsClosing: %d ReplicationEnabled: %d"
+		" IsOOBQueue: %d ObjectState: %ls RootIsActiveHugeObject: %d IsHugeObjectQueueStalled: %d SecondsSinceHugeObjectStall: %.2f"
+		" Attachment: %ls IsReliable: %d PartCount: %d SendFlags: 0x%x"
+		" PreQueue: %u/%u SendWindowUnsent: %u SendWindowUnacked: %u/%u IsSendWindowFull: %d",
+		*NetRefHandleManager->PrintObjectFromIndex(LogParams.TargetInternalIndex),
+		*GetNameSafe(ConnectionUserData),
+		bIsConnectionClosing ? 1 : 0,
+		bReplicationEnabled ? 1 : 0,
+		LogParams.AttachmentType == ENetObjectAttachmentType::OutOfBand ? 1 : 0,
+		TargetState,
+		IsActiveHugeObject(LogParams.OwnerInternalIndex) ? 1 : 0,
+		bIsHugeObjectQueueStalled ? 1 : 0,
+		SecondsSinceHugeObjectStall,
+		DroppedAttachmentName != nullptr ? DroppedAttachmentName : TEXT("Unknown"),
+		DroppedAttachment->IsReliable() ? 1 : 0,
+		LogParams.DroppedAttachments.Num(),
+		static_cast<uint32>(LogParams.SendFlags),
+		OverflowInfo.PreQueueCount,
+		OverflowInfo.MaxPreQueueCount,
+		OverflowInfo.SendWindowUnsentCount,
+		OverflowInfo.SendWindowUnackedCount,
+		FReliableNetBlobQueue::MaxUnackedBlobCount,
+		OverflowInfo.bIsSendWindowFull ? 1 : 0);
 }
 
 bool FReplicationWriter::AreAllReliableAttachmentsSentAndAcked() const

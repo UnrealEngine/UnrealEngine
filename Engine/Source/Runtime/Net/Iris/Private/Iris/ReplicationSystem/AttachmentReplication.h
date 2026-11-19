@@ -48,6 +48,21 @@ enum class EAttachmentWriteStatus : unsigned
 	BitstreamOverflow,
 };
 
+/** Diagnostic state of a reliable attachment queue that is dropping attachments because it is full. */
+struct FReliableAttachmentQueueOverflowInfo
+{
+	/** Number of Enqueue calls dropped since the overflow started. One means it has just started. */
+	uint32 DroppedEnqueueCount = 0;
+	/** Number of attachments waiting to enter the send window. */
+	uint32 PreQueueCount = 0;
+	uint32 MaxPreQueueCount = 0;
+	/** Number of attachments in the send window that are unsent or need to be resent. */
+	uint32 SendWindowUnsentCount = 0;
+	/** Number of attachments in the send window not yet acked in order, sent or not. */
+	uint32 SendWindowUnackedCount = 0;
+	bool bIsSendWindowFull = false;
+};
+
 class FNetObjectAttachmentSendQueue
 {
 public:
@@ -95,6 +110,9 @@ public:
 	bool CanSendMoreReliableAttachments() const;
 
 	void SetUnreliableQueueCapacity(uint32 QueueCapacity);
+
+	// Returns true and fills in OutInfo if the reliable queue has dropped attachments since its pre-queue last started filling.
+	bool GetReliableQueueOverflowInfo(FReliableAttachmentQueueOverflowInfo& OutInfo) const;
 
 private:
 	friend FNetObjectAttachmentsWriter;
@@ -157,6 +175,9 @@ public:
 
 	void ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, ENetObjectAttachmentType Type, uint32 ObjectIndex, const FReliableReplicationRecord& Record);
 	void ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, ENetObjectAttachmentType Type, uint32 ObjectIndex, const FReliableReplicationRecord& Record, bool& bOutMarkHasAttachmentsToSendDirty);
+
+	// Returns true and fills in OutInfo if the object's reliable queue has dropped attachments since its pre-queue last started filling.
+	bool GetReliableQueueOverflowInfo(ENetObjectAttachmentType Type, uint32 ObjectIndex, FReliableAttachmentQueueOverflowInfo& OutInfo) const;
 
 private:
 	bool NetBlobMightNeedSplitting(const TRefCountPtr<FNetObjectAttachment>& Attachment) const;

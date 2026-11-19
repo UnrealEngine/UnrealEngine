@@ -97,6 +97,9 @@ public:
 	/** Returns whether the send window is full or not. */
 	bool IsSendWindowFull() const;
 
+	/** Returns the number of blobs in the send window, including unsent ones and sent ones still waiting for an in-order ACK. */
+	uint32 GetUnackedBlobCount() const;
+
 	/** Returns true if it's safe to destroy this queue. */
 	IRISCORE_API bool IsSafeToDestroy() const;
 
@@ -211,6 +214,12 @@ private:
 inline bool FReliableNetBlobQueue::IsSendWindowFull() const
 {
 	return (LastSeq - FirstSeq) >= MaxUnackedBlobCount;
+}
+
+inline uint32 FReliableNetBlobQueue::GetUnackedBlobCount() const
+{
+	// Unsigned subtraction handles sequence number wraparound.
+	return LastSeq - FirstSeq;
 }
 
 inline uint32 FReliableNetBlobQueue::SequenceToIndex(uint32 Seq) const

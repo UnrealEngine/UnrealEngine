@@ -61,6 +61,11 @@ void FPartialNetBlob::Deserialize(FNetSerializationContext& Context)
 	InternalDeserialize(Context);
 }
 
+const TCHAR* FPartialNetBlob::GetDebugName() const
+{
+	return DebugName.Name;
+}
+
 void FPartialNetBlob::InternalSerialize(FNetSerializationContext& Context) const
 {
 	FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();

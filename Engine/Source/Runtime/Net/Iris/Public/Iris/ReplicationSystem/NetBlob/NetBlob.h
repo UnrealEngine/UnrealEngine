@@ -133,6 +133,12 @@ public:
 	/** Overridden by attachment blobs to return the owner reference: the target object or its closest replicated outer. Other blob types return an invalid reference. */
 	IRISCORE_API virtual const FNetObjectReference& GetNetObjectReference() const;
 
+	/**
+	 * Returns a name for logging, such as the function name for an RPC, or null if there is none.
+	 * Defaults to the descriptor's name. Blobs that wrap or split another blob return the original blob's name.
+	 */
+	IRISCORE_API virtual const TCHAR* GetDebugName() const;
+
 	/** Adds a reference. A blob is created with reference count zero. */
 	void AddRef() const
 	{ 
