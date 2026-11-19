@@ -228,7 +228,7 @@ FReply SCameraCalibrationCurveEditorView::OnMouseMove(const FGeometry& MyGeometr
 		{
 			const FLensDataCurveModel* const LensDataCurveModel = static_cast<const FLensDataCurveModel* const>(HoveredCurve);
 
-			const FVector2D MousePixel = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			const FVector2D MousePixel = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 			const FCurveEditorScreenSpace CurveSpace = GetCurveSpace(HoveredCurveID);
 			const double MouseTime = CurveSpace.ScreenToSeconds(MousePixel.X) - LensDataCurveModel->GetInputDisplayOffset();
@@ -287,10 +287,10 @@ void SCameraCalibrationCurveEditorView::PaintView(const FPaintArgs& Args, const 
 			const int32 LabelLayerId = BaseLayerId + CurveViewConstants::ELayerOffset::Labels;
 
 			const FVector2D ViewSize = GetViewSpace().GetPhysicalSize();
-			const FVector2D LabelSize = FontMeasure->Measure(AxisDescriptor, FontInfo);
+			const FVector2D LabelSize = FVector2D(FontMeasure->Measure(AxisDescriptor, FontInfo));
 			const FVector2D LabelOffset = FVector2D(20.0f, 5.0f);
 			const FVector2D LabelPosition = ViewSize - LabelSize - LabelOffset;
-			const FPaintGeometry LabelGeometry = AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(LabelPosition));
+			const FPaintGeometry LabelGeometry = AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2f(LabelPosition)));
 
 			FSlateDrawElement::MakeText(OutDrawElements, LabelLayerId + 1, LabelGeometry, AxisDescriptor, FontInfo, DrawEffects, FLinearColor::White);
 		}

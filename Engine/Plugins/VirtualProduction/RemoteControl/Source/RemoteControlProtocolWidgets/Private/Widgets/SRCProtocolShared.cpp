@@ -29,7 +29,7 @@ namespace RemoteControlProtocolWidgetUtils
 		}
 		else
 		{
-			const FVector2D ChildSize = ChildSlot.GetWidget()->GetDesiredSize();
+			const FVector2f ChildSize = ChildSlot.GetWidget()->GetDesiredSize();
 
 			float XVal = FMath::Max(MinWidthVal, ChildSize.X);
 			if (MaxWidthVal >= MinWidthVal)
@@ -94,16 +94,16 @@ namespace RemoteControlProtocolWidgetUtils
 		{
 			const FSlot& LeftChild = Children[0];
 
-			const FVector2D AllottedSize = AllottedGeometry.GetLocalSize();
+			const FVector2f AllottedSize = AllottedGeometry.GetLocalSize();
 
-			FVector2D LocalPosition = FVector2D::ZeroVector;
-			FVector2D LocalSize(AllottedSize.X * ColumnSizeData->LeftColumnWidth.Get(0.f), AllottedSize.Y);
+			FVector2f LocalPosition = FVector2f::ZeroVector;
+			FVector2f LocalSize(AllottedSize.X * ColumnSizeData->LeftColumnWidth.Get(0.f), AllottedSize.Y);
 
 			ArrangedChildren.AddWidget(EVisibility::Visible, AllottedGeometry.MakeChild(LeftChild.GetWidget(), LocalPosition, LocalSize));
 
 			const FSlot& RightChild = Children[1];
 
-			LocalPosition = FVector2D(LocalSize.X, 0.f);
+			LocalPosition = FVector2f(LocalSize.X, 0.f);
 			LocalSize.X = AllottedSize.X * ColumnSizeData->RightColumnWidth.Get(0.f);
 
 			ArrangedChildren.AddWidget(EVisibility::Visible, AllottedGeometry.MakeChild(RightChild.GetWidget(), LocalPosition, LocalSize));

@@ -716,11 +716,11 @@ FReply FPVFloatRampCustomization::OnRampPreviewDoubleClick(const FGeometry& InMy
 		FSlateRect Anchor(CursorPos.X, CursorPos.Y, CursorPos.X, CursorPos.Y);
 
 		FVector2f AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor,
-			FPVFloatRampCustomization::DEFAULT_WINDOW_SIZE, true, FVector2f::ZeroVector, Orient_Horizontal);
+			FVector2f(FPVFloatRampCustomization::DEFAULT_WINDOW_SIZE), true, FVector2f::ZeroVector, Orient_Horizontal);
 
 		TSharedPtr<SWindow> Window = SNew(SWindow)
 			.Title(FText::Format(FText::FromString("{0} - Internal Curve Editor"), PropertyHandle->GetPropertyDisplayName()))
-			.ClientSize(FPVFloatRampCustomization::DEFAULT_WINDOW_SIZE)
+			.ClientSize(FVector2f(FPVFloatRampCustomization::DEFAULT_WINDOW_SIZE))
 			.ScreenPosition(AdjustedSummonLocation)
 			.AutoCenter(EAutoCenter::None)
 			.SupportsMaximize(false)

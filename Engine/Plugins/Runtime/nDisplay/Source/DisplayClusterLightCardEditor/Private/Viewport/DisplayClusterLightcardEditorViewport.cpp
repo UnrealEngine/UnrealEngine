@@ -625,9 +625,9 @@ void SDisplayClusterLightCardEditorViewport::OnFloatingButtonClicked()
 
 FReply SDisplayClusterLightCardEditorViewport::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	const FVector2D MousePos = FSlateApplication::Get().GetCursorPos();
+	const FVector2D MousePos = FVector2D(FSlateApplication::Get().GetCursorPos());
 	const float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(MousePos.X, MousePos.Y);
-	PasteHerePos = MyGeometry.AbsoluteToLocal(MousePos) * DPIScale;
+	PasteHerePos = FVector2D(MyGeometry.AbsoluteToLocal(FVector2f(MousePos)) * DPIScale);
 
 	return SEditorViewport::OnKeyDown(MyGeometry, InKeyEvent);
 }
@@ -651,16 +651,16 @@ TWeakObjectPtr<ADisplayClusterRootActor> SDisplayClusterLightCardEditorViewport:
 
 void SDisplayClusterLightCardEditorViewport::SummonContextMenu()
 {
-	const FVector2D MousePos = FSlateApplication::Get().GetCursorPos();
+	const FVector2D MousePos = FVector2D(FSlateApplication::Get().GetCursorPos());
 	const float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(MousePos.X, MousePos.Y);
-	PasteHerePos = GetTickSpaceGeometry().AbsoluteToLocal(FSlateApplication::Get().GetCursorPos()) * DPIScale;
+	PasteHerePos = FVector2D(GetTickSpaceGeometry().AbsoluteToLocal(FSlateApplication::Get().GetCursorPos()) * DPIScale);
 
 	TSharedRef<SWidget> MenuContents = MakeContextMenu();
 	FSlateApplication::Get().PushMenu(
 		AsShared(),
 		FWidgetPath(),
 		MenuContents,
-		MousePos,
+		FVector2f(MousePos),
 		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 }
 
@@ -865,7 +865,7 @@ FReply SDisplayClusterLightCardEditorViewport::OnDragOver(const FGeometry& MyGeo
 
 		FIntPoint ViewportOrigin, ViewportSize;
 		ViewportClient->GetViewportDimensions(ViewportOrigin, ViewportSize);
-		const FVector2D MousePos = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()) * MyGeometry.Scale - ViewportOrigin;
+		const FVector2D MousePos = FVector2D(MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()) * MyGeometry.Scale) - FVector2D(ViewportOrigin);
 
 		const TArray<UObject*> DroppedObjects;
 		bool bDroppedObjectsVisible = true;
@@ -885,7 +885,7 @@ void SDisplayClusterLightCardEditorViewport::OnDragEnter(const FGeometry& MyGeom
 		FIntPoint ViewportOrigin, ViewportSize;
 		ViewportClient->GetViewportDimensions(ViewportOrigin, ViewportSize);
 
-		const FVector2D MousePos = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()) * MyGeometry.Scale - ViewportOrigin;
+		const FVector2D MousePos = FVector2D(MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()) * MyGeometry.Scale) - FVector2D(ViewportOrigin);
 
 		const TWeakObjectPtr<UDisplayClusterLightCardTemplate> LightCardTemplate = TemplateDragDropOp->GetTemplate();
 
@@ -929,7 +929,7 @@ FReply SDisplayClusterLightCardEditorViewport::OnDrop(const FGeometry& MyGeometr
 		FIntPoint ViewportOrigin, ViewportSize;
 		ViewportClient->GetViewportDimensions(ViewportOrigin, ViewportSize);
 
-		const FVector2D MousePos = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()) * MyGeometry.Scale - ViewportOrigin;
+		const FVector2D MousePos = FVector2D(MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()) * MyGeometry.Scale) - FVector2D(ViewportOrigin);
 
 		const TWeakObjectPtr<UDisplayClusterLightCardTemplate> LightCardTemplate = TemplateDragDropOp->GetTemplate();
 

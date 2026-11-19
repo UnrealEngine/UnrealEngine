@@ -81,7 +81,7 @@ int32 FColorBlockTextRun::OnPaint(const FPaintArgs& Args, const FTextArgs& TextA
 
 	// Use the font set on this run (from your TextStyle)
 	const FSlateFontMeasure& FM = *FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	const FVector2D Size(
+	const FVector2f Size(
 		FM.Measure(RunText, Style.Font).X,
 		FM.GetMaxCharacterHeight(Style.Font)
 	);

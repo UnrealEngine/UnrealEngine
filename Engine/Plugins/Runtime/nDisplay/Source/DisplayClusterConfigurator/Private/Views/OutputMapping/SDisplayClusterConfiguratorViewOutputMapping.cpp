@@ -125,17 +125,17 @@ void SDisplayClusterConfiguratorViewOutputMapping::Tick(const FGeometry& Allotte
 	FVector2f AbsoluteOrigin = MakeGeometryWindowLocal(RootGeometry).LocalToAbsolute(FVector2f::ZeroVector);
 	FVector2f AbsoluteOriginWithOffset = AbsoluteOrigin - GraphEditorLocation * GraphEditorZoomAmount * DPIScale;
 
-	TopRuler->SetRuling(FDeprecateSlateVector2D(AbsoluteOriginWithOffset), 1.f / RulerScale);
-	SideRuler->SetRuling(FDeprecateSlateVector2D(AbsoluteOriginWithOffset), 1.f / RulerScale);
+	TopRuler->SetRuling(FVector2D(AbsoluteOriginWithOffset), 1.f / RulerScale);
+	SideRuler->SetRuling(FVector2D(AbsoluteOriginWithOffset), 1.f / RulerScale);
 
 	if (IsHovered())
 	{
 		// Get cursor in absolute window space.
-		FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+		FVector2f CursorPos = FVector2f(FSlateApplication::Get().GetCursorPos());
 		CursorPos = MakeGeometryWindowLocal(RootGeometry).LocalToAbsolute(RootGeometry.AbsoluteToLocal(CursorPos));
 
-		TopRuler->SetCursor(CursorPos);
-		SideRuler->SetCursor(CursorPos);
+		TopRuler->SetCursor(FVector2D(CursorPos));
+		SideRuler->SetCursor(FVector2D(CursorPos));
 	}
 	else
 	{

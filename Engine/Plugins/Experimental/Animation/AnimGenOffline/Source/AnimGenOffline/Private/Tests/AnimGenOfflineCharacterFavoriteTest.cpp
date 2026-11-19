@@ -259,7 +259,7 @@ namespace UE::AnimGenOffline
 		Dialog->ApplyCharacterSettings(Settings);
 		TestTrue(TEXT("A single generator is selected when saved settings have none"), Dialog->ListView->IsItemSelected(FirstGenerator));
 		const FGeometry ListGeometry = FGeometry::MakeRoot(FVector2f(300.0f, 100.0f), FSlateLayoutTransform());
-		const FPointerEvent BackgroundClick(0, FVector2D(250.0f, 90.0f), FVector2D(250.0f, 90.0f),
+		const FPointerEvent BackgroundClick(0, FVector2f(250.0f, 90.0f), FVector2f(250.0f, 90.0f),
 			TSet<FKey>{EKeys::LeftMouseButton}, EKeys::LeftMouseButton, 0.0f, FModifierKeysState());
 		Dialog->ListView->OnMouseButtonDown(ListGeometry, BackgroundClick);
 		TestTrue(TEXT("Clicking empty picker space keeps the only generator selected"), Dialog->ListView->IsItemSelected(FirstGenerator));
@@ -904,8 +904,8 @@ namespace UE::AnimGenOffline
 			FMath::Clamp(Placement.ScreenPosition.X, WorkAreaLeft, FMath::Max(WorkAreaLeft, WorkArea.Right - Placement.ClientSize.X)),
 			FMath::Clamp(Placement.ScreenPosition.Y, WorkAreaTop, FMath::Max(WorkAreaTop, WorkArea.Bottom - Placement.ClientSize.Y)));
 		const TSharedRef<SWindow> ReferenceWindow = SNew(SWindow)
-			.ClientSize(Placement.ClientSize)
-			.ScreenPosition(ExpectedPosition)
+			.ClientSize(FVector2f(Placement.ClientSize))
+			.ScreenPosition(FVector2f(ExpectedPosition))
 			.AutoCenter(EAutoCenter::None)
 			.AdjustInitialSizeAndPositionForDPIScale(false);
 		const FVector2f ExpectedInitialDialogSize = ReferenceWindow->GetInitialDesiredSizeInScreen();
@@ -1061,10 +1061,10 @@ namespace UE::AnimGenOffline
 			}
 			if (ReopenIndex == 0)
 			{
-				Dialog->MoveWindowTo(RequestedPosition);
-				Dialog->Resize(RequestedClientSize);
-				ExpectedPlacement.ScreenPosition = Dialog->GetPositionInScreen();
-				ExpectedPlacement.ClientSize = Dialog->GetClientSizeInScreen();
+				Dialog->MoveWindowTo(FVector2f(RequestedPosition));
+				Dialog->Resize(FVector2f(RequestedClientSize));
+				ExpectedPlacement.ScreenPosition = FVector2D(Dialog->GetPositionInScreen());
+				ExpectedPlacement.ClientSize = FVector2D(Dialog->GetClientSizeInScreen());
 				TestEqual(TEXT("A new layout uses the default split"), Splitter->SlotAt(0).GetSizeValue(),
 					ExpectedPlacement.ConfigurationPanelFraction);
 				const FGeometry SplitterGeometry = FGeometry::MakeRoot(FVector2f(900.0f, 400.0f), FSlateLayoutTransform());
@@ -1166,7 +1166,7 @@ namespace UE::AnimGenOffline
 		NativeWindow->SetDPIScaleFactor(ExpectedDPIScale);
 		MaximizedDialog->SetNativeWindow(NativeWindow);
 		TestEqual(TEXT("The native window preserves the test DPI scale"), MaximizedDialog->GetDPIScaleFactor(), ExpectedDPIScale);
-		const FVector2f RestoredWindowSize = MaximizedDialog->GetWindowSizeFromClientSize(ExpectedPlacement.ClientSize, ExpectedDPIScale);
+		const FVector2f RestoredWindowSize = MaximizedDialog->GetWindowSizeFromClientSize(FVector2f(ExpectedPlacement.ClientSize), ExpectedDPIScale);
 		NativeWindow->RestoredRect = FSlateRect(FVector2f(ExpectedPlacement.ScreenPosition),
 			FVector2f(ExpectedPlacement.ScreenPosition) + RestoredWindowSize);
 		MaximizedDialog->Maximize();

@@ -45,12 +45,12 @@ public:
 
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
 	{
-		const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+		const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
 		const FLinearColor Tint = ColorAndOpacity.Get(FLinearColor::White).GetColor(InWidgetStyle);
 
 		++LayerId;
-		TArray<FVector2D> VerticalLine = { FVector2D(Alignment.X * LocalSize.X, 0.0f), FVector2D(Alignment.X * LocalSize.X, LocalSize.Y) };
-		TArray<FVector2D> HorizontalLine = { FVector2D(0.0f, Alignment.Y * LocalSize.Y), FVector2D(LocalSize.X, Alignment.Y * LocalSize.Y) };
+		TArray<FVector2f> VerticalLine = { FVector2f(Alignment.X * LocalSize.X, 0.0f), FVector2f(Alignment.X * LocalSize.X, LocalSize.Y) };
+		TArray<FVector2f> HorizontalLine = { FVector2f(0.0f, Alignment.Y * LocalSize.Y), FVector2f(LocalSize.X, Alignment.Y * LocalSize.Y) };
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
@@ -168,7 +168,7 @@ public:
 
 			const float DPIScale = GetDPIScale();
 
-			FVector2D NewOrigin = MouseEvent.GetScreenSpacePosition() - ParentNode->GetTickSpaceGeometry().GetAbsolutePosition();
+			FVector2D NewOrigin = FVector2D(MouseEvent.GetScreenSpacePosition() - ParentNode->GetTickSpaceGeometry().GetAbsolutePosition());
 			NewOrigin /= (GraphPanel->GetZoomAmount() * DPIScale);
 			NewOrigin -= FVector2D(UDisplayClusterConfiguratorHostNode::VisualMargin.Left, UDisplayClusterConfiguratorHostNode::VisualMargin.Top);
 
@@ -446,7 +446,7 @@ FVector2f SDisplayClusterConfiguratorHostNode::GetPosition2f() const
 void SDisplayClusterConfiguratorHostNode::SetNodeSize(const FVector2D InLocalSize, bool bFixedAspectRatio)
 {
 	// The size the EdNode stores should not contain its visual margin, so factor that out of the size being set
-	const FVector2D AdjustedSize = InLocalSize - UDisplayClusterConfiguratorHostNode::VisualMargin.GetDesiredSize();
+	const FVector2D AdjustedSize = InLocalSize - FVector2D(UDisplayClusterConfiguratorHostNode::VisualMargin.GetDesiredSize());
 	SDisplayClusterConfiguratorBaseNode::SetNodeSize(AdjustedSize, bFixedAspectRatio);
 }
 

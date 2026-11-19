@@ -44,7 +44,7 @@ namespace DataprepWidgetUtils
 		{
 			// Voluntarily ridiculously large value to force the child widget to fill up the available space
 			const float MinWidthVal = 2000;
-			const FVector2D ChildSize = ChildSlot.GetWidget()->GetDesiredSize();
+			const FVector2D ChildSize = FVector2D(ChildSlot.GetWidget()->GetDesiredSize());
 			return FVector2D(FMath::Max(MinWidthVal, ChildSize.X), ChildSize.Y);
 		}
 	};
@@ -125,7 +125,7 @@ protected:
 	//				See SConstrainedBox's trick in cpp file
 	virtual FVector2D ComputeDesiredSize(float) const override
 	{
-		const FVector2D ChildSize = ChildSlot.GetWidget()->GetDesiredSize();
+		const FVector2D ChildSize = FVector2D(ChildSlot.GetWidget()->GetDesiredSize());
 		return FVector2D( DesiredWidth, ChildSize.Y );
 	}
 	// End SWidget overrides.

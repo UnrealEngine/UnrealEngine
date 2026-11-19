@@ -46,7 +46,7 @@ FAvaPlaybackConnectionDrawingPolicy::FAvaPlaybackConnectionDrawingPolicy(int32 I
 
 	// Don't want to draw ending arrowheads
 	ArrowImage = nullptr;
-	ArrowRadius = FVector2D::ZeroVector;
+	ArrowRadius = FVector2f::ZeroVector;
 }
 
 void FAvaPlaybackConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* OutputPin

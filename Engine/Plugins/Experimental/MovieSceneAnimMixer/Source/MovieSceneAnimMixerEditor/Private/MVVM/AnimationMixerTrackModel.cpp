@@ -366,8 +366,8 @@ int32 FAnimationMixerTrackModel::OnPaintSectionDragPreview(
 			? &RowStyle->DropIndicator_Above
 			: &RowStyle->DropIndicator_Below;
 
-		FVector2D LocalSize(TrackAreaGeometry.GetLocalSize().X, PhysicalHeight);
-		FVector2D LocalPosition(0.0f, PhysicalTop.Y);
+		FVector2f LocalSize(TrackAreaGeometry.GetLocalSize().X, static_cast<float>(PhysicalHeight));
+		FVector2f LocalPosition(0.0f, static_cast<float>(PhysicalTop.Y));
 
 		FGeometry LayerGeometry = TrackAreaGeometry.MakeChild(
 			LocalSize,

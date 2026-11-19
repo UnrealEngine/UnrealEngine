@@ -340,7 +340,7 @@ void FDisplayClusterLightCardEditor::AddExistingLightCard()
 	
 	PickerWindow = SNew(SWindow)
 	.Title(LOCTEXT("AddExistingLightCard", "Select an existing Light Card actor"))
-	.ClientSize(FVector2D(500, 525))
+	.ClientSize(FVector2f(500.f, 525.f))
 	.SupportsMinimize(false) .SupportsMaximize(false)
 	[
 		SNew(SBorder)
@@ -1237,7 +1237,7 @@ TSharedRef<SWidget> FDisplayClusterLightCardEditor::GeneratePlaceActorsMenu()
 				TSharedPtr<FSlateBrush> SlateBrush = MakeShared<FSlateBrush>();
 
 				SlateBrush->SetResourceObject(Template->LightCardActor->Texture.Get());
-				SlateBrush->ImageSize = FVector2D(16.f, 16.f);
+				SlateBrush->ImageSize = FVector2f(16.f, 16.f);
 				TemplateBrushes.Add(Template, SlateBrush);
 			}
 

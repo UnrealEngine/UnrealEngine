@@ -222,7 +222,7 @@ namespace UE::AnimGenOffline
 			? SavedWindowPlacement->ConfigurationPanelFraction : FAnimGenOfflineAddCharacterWindowPlacement().ConfigurationPanelFraction;
 		SWindow::FArguments WindowArguments = SWindow::FArguments()
 			.Title(LOCTEXT("WindowTitle", "Add Character"))
-			.ClientSize(SavedWindowPlacement.IsSet() ? SavedWindowPlacement->ClientSize : DefaultClientSize)
+			.ClientSize(FVector2f(SavedWindowPlacement.IsSet() ? SavedWindowPlacement->ClientSize : DefaultClientSize))
 			.MinWidth(850.0f)
 			.MinHeight(540.0f)
 			.SizingRule(ESizingRule::UserSized)
@@ -230,8 +230,8 @@ namespace UE::AnimGenOffline
 			.SupportsMinimize(false);
 		if (SavedWindowPlacement.IsSet())
 		{
-			WindowArguments.ScreenPosition(
-				ClampWindowPositionToDisplays(SavedWindowPlacement->ScreenPosition, SavedWindowPlacement->ClientSize));
+			WindowArguments.ScreenPosition(FVector2f(
+				ClampWindowPositionToDisplays(SavedWindowPlacement->ScreenPosition, SavedWindowPlacement->ClientSize)));
 			WindowArguments.AutoCenter(EAutoCenter::None);
 			WindowArguments.AdjustInitialSizeAndPositionForDPIScale(false);
 			WindowArguments.IsInitiallyMaximized(SavedWindowPlacement->bIsMaximized);
@@ -951,7 +951,7 @@ namespace UE::AnimGenOffline
 		ThumbnailTexture->UpdateResource();
 		Item.CapturedThumbnailBrush = MakeShared<FSlateBrush>();
 		Item.CapturedThumbnailBrush->SetResourceObject(ThumbnailTexture);
-		Item.CapturedThumbnailBrush->ImageSize = FVector2D(ThumbnailWidth, ThumbnailHeight);
+		Item.CapturedThumbnailBrush->ImageSize = FVector2f(static_cast<float>(ThumbnailWidth), static_cast<float>(ThumbnailHeight));
 	}
 
 	bool SAnimGenOfflineAddCharacterDialog::CreateThumbnailBrushFromAsset(
@@ -983,8 +983,8 @@ namespace UE::AnimGenOffline
 					Item.CapturedThumbnailBrush = MakeShared<FSlateBrush>();
 				}
 				Item.CapturedThumbnailBrush->SetResourceObject(ThumbnailTexture);
-				Item.CapturedThumbnailBrush->ImageSize = FVector2D(
-					ThumbnailTexture->GetSizeX(), ThumbnailTexture->GetSizeY());
+				Item.CapturedThumbnailBrush->ImageSize = FVector2f(
+					static_cast<float>(ThumbnailTexture->GetSizeX()), static_cast<float>(ThumbnailTexture->GetSizeY()));
 				return true;
 			}
 		}
@@ -1481,7 +1481,7 @@ namespace UE::AnimGenOffline
 		bOutAddToSourceControl = bOfferAddToSourceControl;
 		const TSharedRef<SWindow> NameWindow = SNew(SWindow)
 			.Title(DialogTitle)
-			.ClientSize(FVector2D(420.0f, bOfferAddToSourceControl ? 205.0f : 175.0f))
+			.ClientSize(FVector2f(420.0f, bOfferAddToSourceControl ? 205.0f : 175.0f))
 			.SizingRule(ESizingRule::FixedSize)
 			.SupportsMaximize(false)
 			.SupportsMinimize(false);
@@ -2527,8 +2527,8 @@ namespace UE::AnimGenOffline
 		}
 		else
 		{
-			Placement.ScreenPosition = GetPositionInScreen();
-			Placement.ClientSize = GetClientSizeInScreen();
+			Placement.ScreenPosition = FVector2D(GetPositionInScreen());
+			Placement.ClientSize = FVector2D(GetClientSizeInScreen());
 		}
 		if (CharacterPanelSplitter.IsValid() && CharacterPanelSplitter->NumSlots() == 2)
 		{

@@ -82,9 +82,9 @@ public:
 					FWidgetPath MyWidgetPath;
 					SlateApplication.GeneratePathToWidgetUnchecked(AsShared(), MyWidgetPath);
 
-					const FVector2D CursorLocation = SlateApplication.GetCursorPos();
+					const FVector2f CursorLocation = SlateApplication.GetCursorPos();
 
-					SlateApplication.PushMenu(AsShared(), MyWidgetPath, MenuContent.ToSharedRef(), CursorLocation + FVector2D(16), FPopupTransitionEffect::ContextMenu);
+					SlateApplication.PushMenu(AsShared(), MyWidgetPath, MenuContent.ToSharedRef(), CursorLocation + FVector2f(16.f), FPopupTransitionEffect::ContextMenu);
 				}
 			}
 				

@@ -33,7 +33,7 @@ namespace UE::WidgetExecutor::Private
 	bool PointReachesWidget(const TSharedRef<SWidget>& Widget, const FVector2D& Point, const TArray<TSharedRef<SWindow>>& Windows, FString* OutReason)
 	{
 		FSlateApplication& SlateApp = FSlateApplication::Get();
-		const FWidgetPath PathUnderPoint = SlateApp.LocateWindowUnderMouse(Point, Windows, /*bIgnoreEnabledStatus*/ false,
+		const FWidgetPath PathUnderPoint = SlateApp.LocateWindowUnderMouse(FVector2f(Point), Windows, /*bIgnoreEnabledStatus*/ false,
 			SlateApp.GetUserIndexForMouse());
 
 		if (!PathUnderPoint.IsValid())
@@ -103,7 +103,7 @@ namespace UE::WidgetExecutor::Private
 			 * outside it (eg: a scroll panel with the target scrolled out of view).
 			 */
 			const bool bCanHideTarget = Walk->GetVisibility().IsHitTestVisible() || Walk->GetClipping() != EWidgetClipping::Inherit;
-			if (Walk != Widget && bCanHideTarget && !Walk->GetTickSpaceGeometry().IsUnderLocation(Point))
+			if (Walk != Widget && bCanHideTarget && !Walk->GetTickSpaceGeometry().IsUnderLocation(FVector2f(Point)))
 			{
 				bPointIsOutsideAnIntermediate = true;
 			}
@@ -125,7 +125,7 @@ namespace UE::WidgetExecutor::Private
 
 		// The point must be over the target itself: one that only lands on the ancestor, beside the target, is not on it.
 		if (bHitIsAncestorOfTarget && !bTargetIsHitTestVisible && !bPointIsOutsideAnIntermediate
-			&& Widget->GetTickSpaceGeometry().IsUnderLocation(Point))
+			&& Widget->GetTickSpaceGeometry().IsUnderLocation(FVector2f(Point)))
 		{
 			return true;
 		}
@@ -178,7 +178,7 @@ namespace UE::WidgetExecutor::Private
 	bool IsPointOnAnyWindow(const FVector2D& Point)
 	{
 		FSlateApplication& SlateApp = FSlateApplication::Get();
-		return SlateApp.LocateWindowUnderMouse(Point, SlateApp.GetInteractiveTopLevelWindows(), /*bIgnoreEnabledStatus*/ false,
+		return SlateApp.LocateWindowUnderMouse(FVector2f(Point), SlateApp.GetInteractiveTopLevelWindows(), /*bIgnoreEnabledStatus*/ false,
 			SlateApp.GetUserIndexForMouse()).IsValid();
 	}
 
@@ -208,7 +208,7 @@ namespace UE::WidgetExecutor::Private
 		};
 
 		const FVector2D LocalPoint(InsetAxis(NormalizedX, LocalSize.X), InsetAxis(NormalizedY, LocalSize.Y));
-		return FVector2D(Geometry.LocalToAbsolute(LocalPoint));
+		return FVector2D(Geometry.LocalToAbsolute(FVector2f(LocalPoint)));
 	}
 
 	FVector2D WidgetScreenPointAt(const SWidget& Widget, const FWidgetExecutorNormalizedPoint& Point)

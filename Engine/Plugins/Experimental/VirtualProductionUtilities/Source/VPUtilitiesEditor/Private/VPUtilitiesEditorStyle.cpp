@@ -19,7 +19,7 @@ namespace VPUtilitiesEditorStyle
 
 void FVPUtilitiesEditorStyle::Register()
 {
-	const FVector2D Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
 
 	VPUtilitiesEditorStyle::StyleInstance = MakeUnique<FSlateStyleSet>(VPUtilitiesEditorStyle::NAME_StyleName);
 	VPUtilitiesEditorStyle::StyleInstance->SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Experimental/VirtualProductionUtilities/Content/Editor/Icons/"));

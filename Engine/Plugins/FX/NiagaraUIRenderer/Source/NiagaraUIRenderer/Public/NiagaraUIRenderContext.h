@@ -48,7 +48,7 @@ public:
 		FVector2f ScreenPosition;
 		ScreenPosition.X = (ScreenPlane == ENiagaraUIScreenPlane::YZ ? WorldPosition.Y : WorldPosition.X) *  ScreenScale + ScreenOrigin.X;
 		ScreenPosition.Y = (ScreenPlane == ENiagaraUIScreenPlane::XY ? WorldPosition.Y : WorldPosition.Z) * -ScreenScale + ScreenOrigin.Y;
-		return FVector2f(AllottedGeometry.LocalToAbsolute(FVector2D(ScreenPosition)));
+		return FVector2f(AllottedGeometry.LocalToAbsolute(ScreenPosition));
 	}
 
 	FVector2f SizeToScreen(const FVector2f& WorldSize) const

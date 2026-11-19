@@ -1163,7 +1163,7 @@ FReply SMediaTilesConfigurationDialog::PageNodes_OnMouseButtonDown(const FGeomet
 {
 	if (PointerEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
-		PageNodes_CreateContextMenu(PointerEvent.GetScreenSpacePosition(), bOutputSelection);
+		PageNodes_CreateContextMenu(FVector2D(PointerEvent.GetScreenSpacePosition()), bOutputSelection);
 		return FReply::Handled();
 	}
 
@@ -1328,7 +1328,7 @@ void SMediaTilesConfigurationDialog::PageNodes_CreateContextMenu(const FVector2D
 		SharedThis(this),
 		FWidgetPath(),
 		MenuBuilder.MakeWidget(),
-		CursorPosition,
+		FVector2f(CursorPosition),
 		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 }
 

@@ -30,8 +30,8 @@ FExampleCharacterFXEditorStyle::FExampleCharacterFXEditorStyle()
 	const FVector2D Icon120(120.0f, 120.0f);
 
 	// Icon sizes used in this style set
-	const FVector2D ViewportToolbarIconSize = CoreStyleConstants::Icon16x16;
-	const FVector2D ToolbarIconSize = CoreStyleConstants::Icon20x20;
+	const FVector2f ViewportToolbarIconSize = CoreStyleConstants::Icon16x16;
+	const FVector2f ToolbarIconSize = CoreStyleConstants::Icon20x20;
 
 	FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("ExampleCharacterFXEditor"))->GetContentDir();
 	SetContentRoot(ContentDir);

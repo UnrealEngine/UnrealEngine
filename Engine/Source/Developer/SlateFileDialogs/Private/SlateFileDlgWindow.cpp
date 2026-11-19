@@ -273,7 +273,7 @@ bool FSlateFileDlgWindow::OpenFileDialog(const void* ParentWindowHandle, const F
 		.MinHeight(400.0f)
 		.MinWidth(600.0f)
 		.ActivationPolicy(EWindowActivationPolicy::Always)
-		.ClientSize(FVector2D(800, 500));
+		.ClientSize(FVector2f(800, 500));
 
 	DialogWidget = SNew(SSlateFileOpenDlg)
 		.bMultiSelectEnabled(Flags == 1)
@@ -321,7 +321,7 @@ bool FSlateFileDlgWindow::OpenDirectoryDialog(const void* ParentWindowHandle, co
 		.MinHeight(400.0f)
 		.MinWidth(600.0f)
 		.ActivationPolicy(EWindowActivationPolicy::Always)
-		.ClientSize(FVector2D(800, 500));
+		.ClientSize(FVector2f(800, 500));
 
 	DialogWidget = SNew(SSlateFileOpenDlg)
 		.bMultiSelectEnabled(false)
@@ -368,7 +368,7 @@ bool FSlateFileDlgWindow::SaveFileDialog(const void* ParentWindowHandle, const F
 		.MinHeight(400.0f)
 		.MinWidth(600.0f)
 		.ActivationPolicy(EWindowActivationPolicy::Always)
-		.ClientSize(FVector2D(800, 500));
+		.ClientSize(FVector2f(800, 500));
 
 	DialogWidget = SNew(SSlateFileOpenDlg)
 		.bMultiSelectEnabled(false)

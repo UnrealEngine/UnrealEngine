@@ -120,7 +120,7 @@ FReply SObservableMediaImage::OnMouseButtonDown(const FGeometry& MyGeometry, con
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		bIsPanning = true;
-		PanStartMousePos      = MouseEvent.GetScreenSpacePosition();
+		PanStartMousePos      = FVector2D(MouseEvent.GetScreenSpacePosition());
 		PanStartScrollOffsetH = ScrollBoxH->GetScrollOffset();
 		PanStartScrollOffsetV = ScrollBoxV->GetScrollOffset();
 
@@ -149,7 +149,7 @@ FReply SObservableMediaImage::OnMouseMove(const FGeometry& MyGeometry, const FPo
 	// If pan mode is active, move the image according to input
 	if (bIsPanning)
 	{
-		const FVector2D CurrentMousePos = MouseEvent.GetScreenSpacePosition();
+		const FVector2D CurrentMousePos = FVector2D(MouseEvent.GetScreenSpacePosition());
 		const FVector2D Delta           = CurrentMousePos - PanStartMousePos;
 
 		// Scrolling opposite to drag direction
@@ -194,7 +194,7 @@ void SObservableMediaImage::ZoomToFit()
 	}
 
 	// Layout size
-	const FVector2D LocalSize = GetTickSpaceGeometry().GetLocalSize();
+	const FVector2D LocalSize = FVector2D(GetTickSpaceGeometry().GetLocalSize());
 	if (FMath::IsNearlyZero(LocalSize.X) || FMath::IsNearlyZero(LocalSize.Y))
 	{
 		return;
@@ -246,8 +246,8 @@ void SObservableMediaImage::ZoomTo100()
 void SObservableMediaImage::ApplyZoom(float NewScale, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	// Get cursor position in the widget space
-	const FVector2D CursorLocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-	const FVector2D WidgetSize = MyGeometry.GetLocalSize();
+	const FVector2D CursorLocalPos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
+	const FVector2D WidgetSize = FVector2D(MyGeometry.GetLocalSize());
 
 	// Current image offsets
 	const float OldOffsetH = ScrollBoxH->GetScrollOffset();

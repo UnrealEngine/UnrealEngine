@@ -140,13 +140,13 @@ void FDataprepEditorStyle::Initialize()
 		{
 			FTextBlockStyle TilteTextBlockStyle = FAppStyle::GetWidgetStyle< FTextBlockStyle >("NormalText");
 			TilteTextBlockStyle.SetFont(FCoreStyle::GetDefaultFontStyle("Italic", 7))
-				.SetShadowOffset(FVector2D::ZeroVector)
+				.SetShadowOffset(FVector2f::ZeroVector)
 				.SetColorAndOpacity(GetColor("Graph.ActionStepNode.PreviewColor"))
 				.SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.7f));
 			StyleSet->Set("DataprepActionBlock.PreviewTextBlockStyle", TilteTextBlockStyle);
 		}
 
-		StyleSet->Set("DataprepEditor.ActionStepNode.ArrowNext", new IMAGE_PLUGIN_BRUSH("Triangle", FVector2D(30.0f, 10.0f)));
+		StyleSet->Set("DataprepEditor.ActionStepNode.ArrowNext", new IMAGE_PLUGIN_BRUSH("Triangle", FVector2f(30.0f, 10.0f)));
 	}
 
 	// DataprepGraphEditor
@@ -173,7 +173,7 @@ void FDataprepEditorStyle::Initialize()
 		}
 
 		StyleSet->Set("Graph.ActionNode.Margin", FMargin(2.f, 0.0f, 2.f, 0.0f));
-		StyleSet->Set("Graph.ActionNode.DesiredSize", FVector2D(300.f, 300.f));
+		StyleSet->Set("Graph.ActionNode.DesiredSize", FVector2f(300.f, 300.f));
 	}
 
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());

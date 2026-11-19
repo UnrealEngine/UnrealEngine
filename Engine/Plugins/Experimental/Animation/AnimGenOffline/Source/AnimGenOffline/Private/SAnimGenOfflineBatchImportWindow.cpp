@@ -32,7 +32,7 @@ namespace UE::AnimGenOffline
 		SWindow::Construct(
 			SWindow::FArguments()
 			.Title(LOCTEXT("WindowTitle", "Batch Import"))
-			.ClientSize(FVector2D(500, 600))
+			.ClientSize(FVector2f(500.f, 600.f))
 			.SizingRule(ESizingRule::UserSized)
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)

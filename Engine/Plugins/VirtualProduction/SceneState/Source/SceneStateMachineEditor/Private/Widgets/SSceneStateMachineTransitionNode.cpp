@@ -54,8 +54,8 @@ void SStateMachineTransitionNode::PerformSecondPassLayout(const TMap<UObject*, T
 
 		if (SourceNodeWidget && TargetNodeWidget)
 		{
-			StartGeometry = FGeometry(SourceState->GetNodePosition(), FVector2D::ZeroVector, (*SourceNodeWidget)->GetDesiredSize(), 1.0f);
-			EndGeometry   = FGeometry(TargetState->GetNodePosition(), FVector2D::ZeroVector, (*TargetNodeWidget)->GetDesiredSize(), 1.0f);
+			StartGeometry = FGeometry(FVector2f(SourceState->GetNodePosition()), FVector2f::ZeroVector, FVector2f((*SourceNodeWidget)->GetDesiredSize()), 1.0f);
+			EndGeometry   = FGeometry(FVector2f(TargetState->GetNodePosition()), FVector2f::ZeroVector, FVector2f((*TargetNodeWidget)->GetDesiredSize()), 1.0f);
 
 			TArray<USceneStateMachineTransitionNode*> Transitions = SourceState->GatherTransitions();
 
@@ -144,18 +144,18 @@ void SStateMachineTransitionNode::OnMouseLeave(const FPointerEvent& InMouseEvent
 void SStateMachineTransitionNode::PositionBetweenTwoNodesWithOffset(const FGeometry& InStartGeometry, const FGeometry& InEndGeometry, int32 InNodeIndex, int32 InMaxNodes) const
 {
 	// Get a reasonable seed point (halfway between the boxes)
-	const FVector2D StartCenter = FGeometryHelper::CenterOf(InStartGeometry);
-	const FVector2D EndCenter   = FGeometryHelper::CenterOf(InEndGeometry);
+	const FVector2D StartCenter = FVector2D(FGeometryHelper::CenterOf(InStartGeometry));
+	const FVector2D EndCenter   = FVector2D(FGeometryHelper::CenterOf(InEndGeometry));
 	const FVector2D SeedPoint   = (StartCenter + EndCenter) * 0.5;
 
 	// Find the (approximate) closest points between the two boxes
-	const FVector2D StartAnchorPoint = FGeometryHelper::FindClosestPointOnGeom(InStartGeometry, SeedPoint);
-	const FVector2D EndAnchorPoint   = FGeometryHelper::FindClosestPointOnGeom(InEndGeometry, SeedPoint);
+	const FVector2D StartAnchorPoint = FVector2D(FGeometryHelper::FindClosestPointOnGeom(InStartGeometry, FVector2f(SeedPoint)));
+	const FVector2D EndAnchorPoint   = FVector2D(FGeometryHelper::FindClosestPointOnGeom(InEndGeometry, FVector2f(SeedPoint)));
 
 	// Position ourselves halfway along the connecting line between the nodes, elevated away perpendicular to the direction of the line
 	constexpr float Height = 30.f;
 
-	const FVector2D DesiredNodeSize = GetDesiredSize();
+	const FVector2D DesiredNodeSize = FVector2D(GetDesiredSize());
 
 	FVector2D DeltaPosition(EndAnchorPoint - StartAnchorPoint);
 	if (DeltaPosition.IsNearlyZero())

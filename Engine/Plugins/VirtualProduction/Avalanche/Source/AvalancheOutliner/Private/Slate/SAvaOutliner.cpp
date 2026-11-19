@@ -562,7 +562,7 @@ void SAvaOutliner::CreateCustomTextFilterWindow(const FText& InText)
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
 		.SizingRule(ESizingRule::FixedSize)
-		.ClientSize(FVector2D(724, 183));
+		.ClientSize(FVector2f(724.f, 183.f));
 
 	const TSharedPtr<SCustomTextFilterDialog> CustomTextFilterDialog =
 		SNew(SCustomTextFilterDialog)

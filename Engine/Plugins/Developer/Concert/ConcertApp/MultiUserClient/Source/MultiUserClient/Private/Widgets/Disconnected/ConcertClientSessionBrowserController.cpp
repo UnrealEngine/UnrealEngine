@@ -128,7 +128,7 @@ void FConcertClientSessionBrowserController::RestoreSession(const FGuid& ServerA
 	TSharedRef<SWindow> NewWindow = SNew(SWindow)
 		.Title(FText::Format(LOCTEXT("RestoreSessionDialogTitle", "Restoring {0}"), FText::AsCultureInvariant(ArchivedSessionName)))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(1200, 800))
+		.ClientSize(FVector2f(1200.f, 800.f))
 		.IsTopmostWindow(false) // Consider making it always on top?
 		.SupportsMaximize(true)
 		.SupportsMinimize(false);

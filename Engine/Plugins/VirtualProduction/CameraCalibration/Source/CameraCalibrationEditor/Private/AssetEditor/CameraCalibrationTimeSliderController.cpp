@@ -66,7 +66,7 @@ int32 FCameraCalibrationTimeSliderController::OnPaintTimeSlider( bool bMirrorLab
 
 	if ( LocalSequenceLength > 0)
 	{		
-		FScrubRangeToScreen RangeToScreen( LocalViewRange, AllottedGeometry.Size );
+		FScrubRangeToScreen RangeToScreen( LocalViewRange, FVector2D(AllottedGeometry.Size) );
 
 		// draw playback & selection range
 		FPaintPlaybackRangeArgs PlaybackRangeArgs(
@@ -80,7 +80,7 @@ int32 FCameraCalibrationTimeSliderController::OnPaintTimeSlider( bool bMirrorLab
 		const float      HandleEnd          = HandleStart + 13.0f;
 
 		const int32 ArrowLayer = LayerId + 2;
-		FPaintGeometry MyGeometry =	AllottedGeometry.ToPaintGeometry( FVector2D( HandleEnd - HandleStart, AllottedGeometry.Size.Y ), FSlateLayoutTransform(FVector2D( HandleStart, 0 )) );
+		FPaintGeometry MyGeometry =	AllottedGeometry.ToPaintGeometry( FVector2f( HandleEnd - HandleStart, AllottedGeometry.Size.Y ), FSlateLayoutTransform(FVector2f( HandleStart, 0 )) );
 		FLinearColor ScrubColor = InWidgetStyle.GetColorAndOpacityTint();
 		{
 			ScrubColor.A = ScrubColor.A * 0.75f;
@@ -110,13 +110,13 @@ int32 FCameraCalibrationTimeSliderController::OnPaintTimeSlider( bool bMirrorLab
 
 			const FString FormattedCategoryString = ScrubInput.GetFormattedCategoryString();
 			const TSharedRef< FSlateFontMeasure > FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-			FVector2D TextSize = FontMeasureService->Measure(FormattedCategoryString, SmallLayoutFont);
+			FVector2f TextSize = FontMeasureService->Measure(FormattedCategoryString, SmallLayoutFont);
 
 			// Flip the text position if getting near the end of the view range
 			constexpr float TextOffsetPx  = 2.f;
 			bool  bDrawLeft    = (AllottedGeometry.Size.X - HandleEnd) < (TextSize.X + 14.f) - TextOffsetPx;
 			float TextPosition = bDrawLeft ? HandleStart - TextSize.X - TextOffsetPx : HandleEnd + TextOffsetPx;
-			FVector2D TextOffset( TextPosition, bMirrorLabels ? AllottedGeometry.Size.Y - TextSize.Y : 0.f );
+			FVector2f TextOffset( TextPosition, bMirrorLabels ? AllottedGeometry.Size.Y - TextSize.Y : 0.f );
 
 			FSlateDrawElement::MakeText(
 				OutDrawElements,
@@ -146,22 +146,22 @@ int32 FCameraCalibrationTimeSliderController::OnPaintViewArea( const FGeometry& 
 	if( Args.bDisplayScrubPosition )
 	{
 		const TRange<double> LocalViewRange = TimeSliderArgs.ViewRange.Get();
-		const FScrubRangeToScreen RangeToScreen( LocalViewRange, AllottedGeometry.Size );
+		const FScrubRangeToScreen RangeToScreen( LocalViewRange, FVector2D(AllottedGeometry.Size) );
 		
 		// Draw a line for the scrub position
 		const float LinePos = RangeToScreen.InputToLocalX(TimeSliderArgs.ScrubPosition.Get().AsDecimal() / GetTickResolution().AsDecimal());
 
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		{
 			LinePoints.AddUninitialized(2);
-			LinePoints[0] = FVector2D( 0.0f, 0.0f );
-			LinePoints[1] = FVector2D( 0.0f, FMath::FloorToFloat( AllottedGeometry.Size.Y ) );
+			LinePoints[0] = FVector2f( 0.0f, 0.0f );
+			LinePoints[1] = FVector2f( 0.0f, FMath::FloorToFloat( AllottedGeometry.Size.Y ) );
 		}
 	
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
 			LayerId+1,
-			AllottedGeometry.ToPaintGeometry( FVector2D(1.0f,1.0f), FSlateLayoutTransform(FVector2D(LinePos, 0.0f )) ),
+			AllottedGeometry.ToPaintGeometry( FVector2f(1.0f,1.0f), FSlateLayoutTransform(FVector2f(LinePos, 0.0f )) ),
 			LinePoints,
 			DrawEffects,
 			FLinearColor(1.f, 1.f, 1.f, .5f),

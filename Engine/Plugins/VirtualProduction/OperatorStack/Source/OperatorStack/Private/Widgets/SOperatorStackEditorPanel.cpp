@@ -49,7 +49,7 @@ void SOperatorStackEditorPanel::Construct(const FArguments& InArgs)
 			[
 				SAssignNew(WidgetToolbar, SScrollBox)
 				.Orientation(EOrientation::Orient_Horizontal)
-				.ScrollBarThickness(FVector2D(1.f))
+				.ScrollBarThickness(FVector2f(1.f))
 			]
 		]
 		+ SVerticalBox::Slot()

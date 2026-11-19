@@ -36,7 +36,7 @@ FSandboxedEditingStyle::~FSandboxedEditingStyle()
 void FSandboxedEditingStyle::RegisterBrowserStyle()
 {
 	const FLinearColor IconColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 1.f));
-	const FVector2D Icon24x24(24.0f, 24.0f);
+	const FVector2f Icon24x24(24.0f, 24.0f);
 	
 	// Icons
 	Set("SandboxedEditing.Browser.Icon", new IMAGE_BRUSH_SVG("SandboxBrowserIcon_24", Icon24x24, IconColorAndOpacity));

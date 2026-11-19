@@ -81,7 +81,7 @@ void ShowMenuForKey(const TSharedRef<SWidget>& Parent, const TSharedRef<SWidget>
 	const FVector2D WindowPosition = FVector2D(Window->GetPositionInScreen());
 	const FVector2D WindowSize = FVector2D(Window->GetSizeInScreen());
 	const FVector2D Position(WindowPosition.X + WindowSize.X * 0.5 - 120.0, WindowPosition.Y + 140.0);
-	FSlateApplication::Get().PushMenu(Parent, FWidgetPath(), Menu, Position, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+	FSlateApplication::Get().PushMenu(Parent, FWidgetPath(), Menu, FVector2f(Position), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 }
 
 TSharedRef<SWidget> MakeAssetGestures(UObject* Asset, const TWeakPtr<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, const TSharedRef<SWidget>& Content, TFunction<void()> OnPress, float HoverRadius)

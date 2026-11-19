@@ -18,9 +18,9 @@ public:
 	/** Default constructor. */
 	FCameraCalibrationEditorStyle()	: FSlateStyleSet("CameraCalibrationEditorStyle")
 	{
-		const FVector2D Icon16x16(16.0f, 16.0f);
-		const FVector2D Icon20x20(20.0f, 20.0f);
-		const FVector2D Icon64x64(64.0f, 64.0f);
+		const FVector2f Icon16x16(16.0f, 16.0f);
+		const FVector2f Icon20x20(20.0f, 20.0f);
+		const FVector2f Icon64x64(64.0f, 64.0f);
 
 		// Set placement browser icons
 		SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate/"));

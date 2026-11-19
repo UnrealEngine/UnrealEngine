@@ -160,7 +160,7 @@ FReply SActorModifierCoreEditorProfiler::OnMouseButtonUp(const FGeometry& MyGeom
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
-		ShowContextMenu(MouseEvent.GetLastScreenSpacePosition());
+		ShowContextMenu(FVector2D(MouseEvent.GetLastScreenSpacePosition()));
 		return FReply::Handled();
 	}
 	
@@ -178,7 +178,7 @@ void SActorModifierCoreEditorProfiler::ShowContextMenu(const FVector2D& InPositi
 			AsShared(),
 			FWidgetPath(),
 			OnGetContextMenuWidget(),
-			InPosition,
+			FVector2f(InPosition),
 			FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
 	);
 }

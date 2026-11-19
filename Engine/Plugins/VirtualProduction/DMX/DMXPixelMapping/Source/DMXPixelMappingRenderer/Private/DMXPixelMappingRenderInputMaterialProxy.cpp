@@ -31,7 +31,7 @@ namespace UE::DMXPixelMapping::Rendering::Preprocess::Private
 		IntermediateRenderTarget->InitCustomFormat(InInputSize.X, InInputSize.Y, InFormat, bForceLinearGamma);
 		IntermediateRenderTarget->UpdateResourceImmediate();
 
-		UIMaterialBrush = MakeShared<FSlateMaterialBrush>(FVector2D(1.f));
+		UIMaterialBrush = MakeShared<FSlateMaterialBrush>(FVector2f(1.f));
 
 		const bool bUseGammaCorrection = false;
 		MaterialRenderer = MakeShared<FWidgetRenderer>(bUseGammaCorrection);
@@ -47,7 +47,7 @@ namespace UE::DMXPixelMapping::Rendering::Preprocess::Private
 			check(IntermediateRenderTarget);
 			FVector2D TextureSize = FVector2D(IntermediateRenderTarget->SizeX, IntermediateRenderTarget->SizeY);
 
-			UIMaterialBrush->ImageSize = TextureSize;
+			UIMaterialBrush->ImageSize = FVector2f(TextureSize);
 			UIMaterialBrush->SetMaterial(Material);
 
 			TSharedRef<SWidget> Widget =

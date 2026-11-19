@@ -49,8 +49,8 @@ void FDCMonitorEditorStyle::Initialize()
 
 	// Icons
 	{
-		const FVector2D Icon16x16(16.0f, 16.0f);
-		const FVector2D Icon20x20(20.0f, 20.0f);
+		const FVector2f Icon16x16(16.0f, 16.0f);
+		const FVector2f Icon20x20(20.0f, 20.0f);
 
 		// Tab icon
 		Set("ClusterMonitor.TabIcon", new IMAGE_BRUSH_SVG("Icons/ClusterMonitor/CM_TabIcon", Icon20x20));

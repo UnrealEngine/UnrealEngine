@@ -65,7 +65,7 @@ TSharedRef<IStormSyncImportWizard> FStormSyncEditorModule::CreateWizard(const TA
 
 	const TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(LOCTEXT("Window_Title", "Storm Sync | Import files from local pak"))
-		.ClientSize(FVector2D(960, 700))
+		.ClientSize(FVector2f(960.f, 700.f))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
 		[

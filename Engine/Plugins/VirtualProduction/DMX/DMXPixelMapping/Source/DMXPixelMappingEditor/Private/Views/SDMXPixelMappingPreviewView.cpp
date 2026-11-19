@@ -134,7 +134,7 @@ FReply SDMXPixelMappingPreviewView::OnMouseMove(const FGeometry& MyGeometry, con
 		return FReply::Unhandled();
 	}
 
-	CachedMousePosition = MouseEvent.GetScreenSpacePosition();
+	CachedMousePosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 
 	FReply SurfaceHandled = SDMXPixelMappingSurface::OnMouseMove(MyGeometry, MouseEvent);
 	if (SurfaceHandled.IsEventHandled())
@@ -165,7 +165,7 @@ void SDMXPixelMappingPreviewView::Tick(const FGeometry& AllottedGeometry, const 
 
 	// Compute the origin in absolute space.
 	FGeometry RootGeometry = CachedWidgetGeometry.FindChecked(PreviewSizeConstraint.ToSharedRef()).Geometry;
-	FVector2D AbsoluteOrigin = MakeGeometryWindowLocal(RootGeometry).LocalToAbsolute(FVector2D::ZeroVector);
+	FVector2D AbsoluteOrigin = FVector2D(MakeGeometryWindowLocal(RootGeometry).LocalToAbsolute(FVector2f::ZeroVector));
 
 	GridOrigin = AbsoluteOrigin;
 }

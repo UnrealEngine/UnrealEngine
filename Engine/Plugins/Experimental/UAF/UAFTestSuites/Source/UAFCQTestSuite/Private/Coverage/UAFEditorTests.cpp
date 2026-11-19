@@ -226,7 +226,7 @@ namespace UE::UAF::Coverage::Editor
 		{
 			return;
 		}
-		const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(1024.0, 1024.0), FSlateLayoutTransform());
+		const FGeometry Geometry = FGeometry::MakeRoot(FVector2f(1024.f, 1024.f), FSlateLayoutTransform());
 		for (int32 Index = 0; Index < InTimes; ++Index)
 		{
 			InWidget->Tick(Geometry, FSlateApplication::Get().GetCurrentTime(), 0.033f);

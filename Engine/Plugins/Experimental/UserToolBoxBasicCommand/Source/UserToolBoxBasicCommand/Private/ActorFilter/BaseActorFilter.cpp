@@ -188,7 +188,7 @@ TArray<AActor*> UHasMetadataByKeyAndValueDropDown::FilterImpl(const TArray<AActo
 	const ISlateStyle& EditorStyle=FAppStyle::Get();
 	TSharedPtr<SWindow> Window = SNew(SWindow)
 		.Title(FText::FromString("Select a Key"))
-		.ClientSize(FVector2D(100.f, FMath::Max(25.f * ActorSortByValue.Num(),300.0f)))
+		.ClientSize(FVector2f(100.f, FMath::Max(25.f * ActorSortByValue.Num(),300.0f)))
 		.IsTopmostWindow(true);
 
 	for (FName Key : TotalKeys) {
@@ -235,7 +235,7 @@ TArray<AActor*> UHasMetadataByKeyAndValueDropDown::FilterImpl(const TArray<AActo
 	
 	 Window = SNew(SWindow)
 		.Title(FText::FromString("Select a value"))
-		.ClientSize(FVector2D(100.f, FMath::Max(25.f * ActorSortByValue.Num(),300.0f)))
+		.ClientSize(FVector2f(100.f, FMath::Max(25.f * ActorSortByValue.Num(),300.0f)))
 		.IsTopmostWindow(true);
 
 	TSharedRef<SVerticalBox> ValueList = SNew(SVerticalBox);

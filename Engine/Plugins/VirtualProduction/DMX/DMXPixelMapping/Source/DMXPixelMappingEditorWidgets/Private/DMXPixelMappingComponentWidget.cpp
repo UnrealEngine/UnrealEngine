@@ -102,7 +102,7 @@ void FDMXPixelMappingComponentWidget::SetSize(const FVector2D& LocalSize)
 
 FVector2D FDMXPixelMappingComponentWidget::GetLocalSize() const
 {
-	return ComponentBox->GetCachedGeometry().GetLocalSize();
+	return FVector2D(ComponentBox->GetCachedGeometry().GetLocalSize());
 }
 
 void FDMXPixelMappingComponentWidget::SetLabelText(const FText& Text)

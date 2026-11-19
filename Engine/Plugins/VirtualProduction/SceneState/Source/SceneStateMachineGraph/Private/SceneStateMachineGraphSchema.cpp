@@ -442,7 +442,7 @@ void USceneStateMachineGraphSchema::CreateConnectionWithTransition(const FTransi
 {
 	using namespace UE::SceneState::Graph;
 
-	const FVector2D Location = 0.5 * (InParams.SourceNode->GetNodePosition() + InParams.TargetNode->GetNodePosition());
+	const FVector2f Location = FVector2f(0.5 * (InParams.SourceNode->GetNodePosition() + InParams.TargetNode->GetNodePosition()));
 
 	USceneStateMachineTransitionNode* TransitionNode;
 	TransitionNode = NewObject<USceneStateMachineTransitionNode>();

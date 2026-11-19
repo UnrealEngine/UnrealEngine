@@ -119,22 +119,22 @@ void SAvaInteractiveToolsToolbarCategoryButton::ShowCommandsContextMenu()
 	// Needed otherwise cannot select entries in context toolbar below
 	FSlateThrottleManager::Get().DisableThrottle(true);
 
-	FVector2D MenuPosition = FSlateApplication::Get().GetLastCursorPos();
+	FVector2f MenuPosition = FSlateApplication::Get().GetLastCursorPos();
 
 	if (UAvaInteractiveToolsSettings* ToolsSettings = UAvaInteractiveToolsSettings::Get())
 	{
 		const FGeometry& WidgetGeometry = GetCachedGeometry();
 
-		FVector2D LocalPosition;
+		FVector2f LocalPosition = FVector2f::ZeroVector;
 		if (ToolsSettings->ViewportToolbarPosition == EAvaInteractiveToolsViewportToolbarPosition::Bottom
 			|| ToolsSettings->ViewportToolbarPosition == EAvaInteractiveToolsViewportToolbarPosition::Top)
 		{
-			LocalPosition = FVector2D(0, WidgetGeometry.GetLocalSize().Y);
+			LocalPosition = FVector2f(0.f, WidgetGeometry.GetLocalSize().Y);
 		}
 		else if (ToolsSettings->ViewportToolbarPosition == EAvaInteractiveToolsViewportToolbarPosition::Left
 			|| ToolsSettings->ViewportToolbarPosition == EAvaInteractiveToolsViewportToolbarPosition::Right)
 		{
-			LocalPosition = FVector2D(WidgetGeometry.GetLocalSize().X, 0);
+			LocalPosition = FVector2f(WidgetGeometry.GetLocalSize().X, 0.f);
 		}
 
         MenuPosition = WidgetGeometry.LocalToAbsolute(LocalPosition);

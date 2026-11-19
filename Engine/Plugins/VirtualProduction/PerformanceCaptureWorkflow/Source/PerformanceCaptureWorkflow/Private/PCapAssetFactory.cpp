@@ -145,7 +145,7 @@ bool UPCapDataTableFactory::ConfigureProperties()
 
 			PickerWindow = SNew(SWindow)
 				.Title(LOCTEXT("PCapDataTableFactoryOptions", "Pick Performance Capture Table Row Structure"))
-				.ClientSize(FVector2D(350, 100))
+				.ClientSize(FVector2f(350.f, 100.f))
 				.SupportsMinimize(false)
 				.SupportsMaximize(false)
 				[

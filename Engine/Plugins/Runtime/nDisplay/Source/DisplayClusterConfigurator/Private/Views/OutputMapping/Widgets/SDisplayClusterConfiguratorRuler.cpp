@@ -153,7 +153,7 @@ int32 SDisplayClusterConfiguratorRuler::DrawTicks( FSlateWindowElementList& OutD
 	
 	FSlateFontInfo SmallLayoutFont = FCoreStyle::GetDefaultFontStyle("Regular", 7);
 
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	LinePoints.AddUninitialized(2);
 
 	// lines should not need anti-aliasing
@@ -171,14 +171,14 @@ int32 SDisplayClusterConfiguratorRuler::DrawTicks( FSlateWindowElementList& OutD
 			FVector2D Offset = Orientation == Orient_Horizontal ? FVector2D(XPos, InArgs.TickOffset) : FVector2D(InArgs.TickOffset, XPos);
 			FVector2D TickSize = Orientation == Orient_Horizontal ? FVector2D(1.0f, InArgs.MajorTickHeight) : FVector2D(InArgs.MajorTickHeight, 1.0f);
 
-			LinePoints[0] = FVector2D(1.0f, 1.0f);
-			LinePoints[1] = TickSize;
+			LinePoints[0] = FVector2f(1.0f, 1.0f);
+			LinePoints[1] = FVector2f(TickSize);
 
 			// Draw each tick mark
 			FSlateDrawElement::MakeLines(
 				OutDrawElements,
 				InArgs.StartLayer,
-				InArgs.AllottedGeometry.ToPaintGeometry( TickSize, FSlateLayoutTransform(Offset) ),
+				InArgs.AllottedGeometry.ToPaintGeometry( FVector2f(TickSize), FSlateLayoutTransform(FVector2f(Offset)) ),
 				LinePoints,
 				InArgs.DrawEffects,
 				InArgs.TickColor,
@@ -202,7 +202,7 @@ int32 SDisplayClusterConfiguratorRuler::DrawTicks( FSlateWindowElementList& OutD
 
 				// Space the text between the tick mark but slightly above
 				const TSharedRef< FSlateFontMeasure > FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-				FVector2D TextSize = FontMeasureService->Measure(FrameString, SmallLayoutFont);
+				FVector2D TextSize = FVector2D(FontMeasureService->Measure(FrameString, SmallLayoutFont));
 				FVector2D TextOffset = Orientation == Orient_Horizontal ? 
 					FVector2D(XPos - ( TextSize.X*0.5f ), FMath::Abs(InArgs.AllottedGeometry.GetLocalSize().Y - ( InArgs.MajorTickHeight + TextSize.Y )))
 					:
@@ -211,7 +211,7 @@ int32 SDisplayClusterConfiguratorRuler::DrawTicks( FSlateWindowElementList& OutD
 				FSlateDrawElement::MakeText(
 					OutDrawElements,
 					InArgs.StartLayer, 
-					InArgs.AllottedGeometry.ToPaintGeometry( TextSize, FSlateLayoutTransform(TextOffset) ), 
+					InArgs.AllottedGeometry.ToPaintGeometry( FVector2f(TextSize), FSlateLayoutTransform(FVector2f(TextOffset)) ), 
 					FrameString, 
 					SmallLayoutFont,
 					InArgs.DrawEffects,
@@ -227,14 +227,14 @@ int32 SDisplayClusterConfiguratorRuler::DrawTicks( FSlateWindowElementList& OutD
 			FVector2D Offset = Orientation == Orient_Horizontal ? FVector2D(XPos, FMath::Abs(InArgs.AllottedGeometry.GetLocalSize().Y - MinorTickHeight)) : FVector2D(FMath::Abs(InArgs.AllottedGeometry.GetLocalSize().X - MinorTickHeight), XPos);
 			FVector2D TickSize = Orientation == Orient_Horizontal ? FVector2D(1, MinorTickHeight) : FVector2D(MinorTickHeight, 1);
 
-			LinePoints[0] = FVector2D(1.0f,1.0f);
-			LinePoints[1] = TickSize;
+			LinePoints[0] = FVector2f(1.0f,1.0f);
+			LinePoints[1] = FVector2f(TickSize);
 
 			// Draw each sub mark
 			FSlateDrawElement::MakeLines(
 				OutDrawElements,
 				InArgs.StartLayer,
-				InArgs.AllottedGeometry.ToPaintGeometry( TickSize, FSlateLayoutTransform(Offset) ),
+				InArgs.AllottedGeometry.ToPaintGeometry( FVector2f(TickSize), FSlateLayoutTransform(FVector2f(Offset)) ),
 				LinePoints,
 				InArgs.DrawEffects,
 				InArgs.TickColor,
@@ -247,8 +247,8 @@ int32 SDisplayClusterConfiguratorRuler::DrawTicks( FSlateWindowElementList& OutD
 
 	// Draw line that runs along the bottom of all the ticks.
 	{
-		LinePoints[0] = Orientation == Orient_Horizontal ? FVector2D(0, InArgs.AllottedGeometry.Size.Y) : FVector2D(InArgs.AllottedGeometry.Size.X, 0);
-		LinePoints[1] = FVector2D(InArgs.AllottedGeometry.Size.X, InArgs.AllottedGeometry.Size.Y);
+		LinePoints[0] = Orientation == Orient_Horizontal ? FVector2f(0.0f, InArgs.AllottedGeometry.Size.Y) : FVector2f(InArgs.AllottedGeometry.Size.X, 0.0f);
+		LinePoints[1] = FVector2f(InArgs.AllottedGeometry.Size.X, InArgs.AllottedGeometry.Size.Y);
 
 		// Draw each sub mark
 		FSlateDrawElement::MakeLines(
@@ -265,10 +265,10 @@ int32 SDisplayClusterConfiguratorRuler::DrawTicks( FSlateWindowElementList& OutD
 	// Draw the line that shows where the cursor is.
 	if ( AbsoluteCursor.IsSet() )
 	{
-		FVector2D LocalCursor = InArgs.AllottedGeometry.AbsoluteToLocal(AbsoluteCursor.GetValue());
+		FVector2f LocalCursor = InArgs.AllottedGeometry.AbsoluteToLocal(FVector2f(AbsoluteCursor.GetValue()));
 
-		LinePoints[0] = Orientation == Orient_Horizontal ? FVector2D(LocalCursor.X, 0) : FVector2D(0, LocalCursor.Y);
-		LinePoints[1] = Orientation == Orient_Horizontal ? FVector2D(LocalCursor.X, InArgs.AllottedGeometry.Size.Y) : FVector2D(InArgs.AllottedGeometry.Size.X, LocalCursor.Y);
+		LinePoints[0] = Orientation == Orient_Horizontal ? FVector2f(LocalCursor.X, 0.0f) : FVector2f(0.0f, LocalCursor.Y);
+		LinePoints[1] = Orientation == Orient_Horizontal ? FVector2f(LocalCursor.X, InArgs.AllottedGeometry.Size.Y) : FVector2f(InArgs.AllottedGeometry.Size.X, LocalCursor.Y);
 
 		// Draw each sub mark
 		FSlateDrawElement::MakeLines(
@@ -302,7 +302,7 @@ int32 SDisplayClusterConfiguratorRuler::OnPaint(const FPaintArgs& Args, const FG
 		FLinearColor(FColor(48,48,48))
 	);
 
-	FVector2D LocalOrigin = AllottedGeometry.AbsoluteToLocal(AbsoluteOrigin);
+	FVector2f LocalOrigin = AllottedGeometry.AbsoluteToLocal(FVector2f(AbsoluteOrigin));
 
 	float Scale = SlateToUnitScale < ScrubConstants::MinDisplayTickSpacing ? ScrubConstants::MinDisplayTickSpacing : SlateToUnitScale;
 	

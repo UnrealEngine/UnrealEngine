@@ -88,7 +88,7 @@ const FSlateBrush* FDisplayClusterLightCardEditorRecentItem::GetSlateBrush() con
 			}
 		
 			SlateBrush->SetResourceObject(Texture);
-			SlateBrush->ImageSize = FVector2D(16.f, 16.f);
+			SlateBrush->ImageSize = FVector2f(16.f, 16.f);
 		}
 	}
 

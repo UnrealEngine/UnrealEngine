@@ -61,7 +61,7 @@ public:
 		}
 
 		{
-			Set("ComposureTree.AlphaHandle", new IMAGE_BRUSH("Editor/Slate/Images/AlphaHandle", FVector2D(11.f, 18.f)));
+			Set("ComposureTree.AlphaHandle", new IMAGE_BRUSH("Editor/Slate/Images/AlphaHandle", FVector2f(11.f, 18.f)));
 			const FSlateBrush* SliderHandle = GetBrush("ComposureTree.AlphaHandle");
 
 			Set("ComposureTree.AlphaScrubber", FSliderStyle()

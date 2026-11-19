@@ -364,7 +364,7 @@ void UPropertyAnimatorCoreEditorSubsystem::OnControlPropertyClicked(TWeakPtr<IDe
 	}
 
 	// Open context menu
-	const FVector2D MenuLocation = FSlateApplication::Get().GetCursorPos() + FVector2D(0, 16);
+	const FVector2f MenuLocation = FSlateApplication::Get().GetCursorPos() + FVector2f(0, 16);
 
 	FSlateApplication::Get().PushMenu(
 		ActiveWindow.ToSharedRef(),

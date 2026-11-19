@@ -323,7 +323,7 @@ public:
 					FractionFilled = 1.0f - FMath::Pow(1.0f - FractionFilled, CachedSliderExponent);
 				}
 			}
-			const FVector2D FillSize(AllottedGeometry.GetLocalSize().X, AllottedGeometry.GetLocalSize().Y * FractionFilled);
+			const FVector2f FillSize(AllottedGeometry.GetLocalSize().X, AllottedGeometry.GetLocalSize().Y * FractionFilled);
 
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,

@@ -18,10 +18,10 @@
 FDMXControlConsoleEditorStyle::FDMXControlConsoleEditorStyle()
 	: FSlateStyleSet("DMXControlConsoleEditorStyle")
 {
-	const FVector2D Icon16x16(16.f, 16.f);
-	const FVector2D Icon51x30(51.f, 30.f);
-	const FVector2D Icon51x31(51.f, 31.f);
-	const FVector2D Icon40x40(40.f, 40.f);
+	const FVector2f Icon16x16(16.f, 16.f);
+	const FVector2f Icon51x30(51.f, 30.f);
+	const FVector2f Icon51x31(51.f, 31.f);
+	const FVector2f Icon40x40(40.f, 40.f);
 
 	const FSlateColor SelectorColor = FAppStyle::GetSlateColor("SelectorColor");
 

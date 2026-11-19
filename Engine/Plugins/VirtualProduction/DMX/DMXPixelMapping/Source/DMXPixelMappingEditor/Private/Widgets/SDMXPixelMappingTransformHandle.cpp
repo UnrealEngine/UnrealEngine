@@ -59,8 +59,8 @@ FReply SDMXPixelMappingTransformHandle::OnMouseButtonDown(const FGeometry& MyGeo
 		return FReply::Unhandled();
 	}
 
-	const FVector2D LocalSize = MyGeometry.GetLocalSize();
-	const FVector2D LocalCursorPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	const FVector2D LocalSize = FVector2D(MyGeometry.GetLocalSize());
+	const FVector2D LocalCursorPos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 	// Only handle dragging the edges of the widget
 	constexpr double MouseThreshold = 10.0;
@@ -83,7 +83,7 @@ FReply SDMXPixelMappingTransformHandle::OnMouseButtonDown(const FGeometry& MyGeo
 			InitialRotation = OutputComponent->GetRotation();
 		}
 
-		MouseDownPosition = MouseEvent.GetScreenSpacePosition();
+		MouseDownPosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 
 		const FText TransactionText = Toolkit->GetTransformHandleMode() == UE::DMX::EDMXPixelMappingTransformHandleMode::Resize ?
 			LOCTEXT("ResizePixelMappingComponent", "PixelMapping: Resize Component") :
@@ -115,7 +115,7 @@ FReply SDMXPixelMappingTransformHandle::OnMouseButtonUp(const FGeometry& MyGeome
 	{
 		if (UDMXPixelMappingOutputComponent* EditedComponent = Cast<UDMXPixelMappingOutputComponent>(ComponentReference.GetComponent()))
 		{
-			const FVector2D& CursorPosition = MouseEvent.GetScreenSpacePosition();
+			const FVector2D& CursorPosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 
 			EditedComponent->Modify();
 			if (Toolkit->GetTransformHandleMode() == UE::DMX::EDMXPixelMappingTransformHandleMode::Resize)
@@ -162,7 +162,7 @@ FReply SDMXPixelMappingTransformHandle::OnMouseMove(const FGeometry& MyGeometry,
 			continue;
 		}
 
-		const FVector2D& CursorPosition = MouseEvent.GetScreenSpacePosition();
+		const FVector2D& CursorPosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 		RequestApplyTransformHandle = GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda(
 			[this, EditedComponent, CursorPosition, MyGeometry, Toolkit]()
 			{					
@@ -343,7 +343,7 @@ FVector2D SDMXPixelMappingTransformHandle::ComputeOrigin(EDMXPixelMappingTransfo
 
 EDMXPixelMappingTransformAction SDMXPixelMappingTransformHandle::ComputeActionAtLocation(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) const
 {
-	FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2D LocalPosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	FVector2D GrabOriginOffset = LocalPosition - DragOrigin;
 	if ( GrabOriginOffset.SizeSquared() < 36.f )
 	{

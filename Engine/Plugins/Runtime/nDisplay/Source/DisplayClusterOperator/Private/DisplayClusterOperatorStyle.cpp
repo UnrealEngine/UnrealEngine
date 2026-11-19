@@ -22,7 +22,7 @@ FDisplayClusterOperatorStyle::~FDisplayClusterOperatorStyle()
 #define EDITOR_IMAGE_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush(FPaths::EngineContentDir() / "Editor/Slate" / RelativePath + TEXT(".svg"), __VA_ARGS__ )
 #define EDITOR_BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush(FPaths::EngineContentDir() / "Editor/Slate" / RelativePath + TEXT(".png"), __VA_ARGS__ )
 
-const FVector2D Icon16x16(16.0f, 16.0f);
+const FVector2f Icon16x16(16.0f, 16.0f);
 
 void FDisplayClusterOperatorStyle::Initialize()
 {

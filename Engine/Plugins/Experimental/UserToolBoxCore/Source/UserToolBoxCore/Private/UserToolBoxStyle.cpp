@@ -78,7 +78,7 @@ void FUserToolBoxStyle::AddExternalImageBrushes(const TArray<FIconInfo>& IconInf
 
 		if (!FoundBrush)
 		{
-			FSlateImageBrush* Brush = new FSlateImageBrush(Info.Path, Info.IconSize);
+			FSlateImageBrush* Brush = new FSlateImageBrush(Info.Path, FVector2f(Info.IconSize));
 			ExternalBrushes.Add(Key, Brush);
 			bChanged = true;
 		}

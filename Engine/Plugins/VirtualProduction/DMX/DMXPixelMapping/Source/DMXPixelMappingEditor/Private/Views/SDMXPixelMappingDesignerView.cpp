@@ -252,7 +252,7 @@ int32 SDMXPixelMappingDesignerView::OnPaint(const FPaintArgs& Args, const FGeome
 	}
 
 	// Get the line spacings
-	const FVector2D RelativeOrigin = AllottedGeometry.AbsoluteToLocal(GridOrigin);
+	const FVector2f RelativeOrigin = AllottedGeometry.AbsoluteToLocal(FVector2f(GridOrigin));
 	const FVector2D TextureSizeZoomed = CachedRendererComponent->GetSize() * GetZoomAmount();
 	const float LineSpacingX = TextureSizeZoomed.X / PixelMapping->SnapGridColumns;
 	const float LineSpacingY = TextureSizeZoomed.Y / PixelMapping->SnapGridRows;
@@ -261,12 +261,12 @@ int32 SDMXPixelMappingDesignerView::OnPaint(const FPaintArgs& Args, const FGeome
 	const int32 GridLayer = LayerId + 4;
 
 	// Horizontal
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	LinePoints.SetNumUninitialized(2);
 	for (int32 RowIndex = 0; RowIndex <= PixelMapping->SnapGridRows; RowIndex++)
 	{
-		LinePoints[0] = RelativeOrigin + FVector2D(0.f, LineSpacingY * RowIndex);
-		LinePoints[1] = RelativeOrigin + FVector2D(TextureSizeZoomed.X, LineSpacingY * RowIndex);
+		LinePoints[0] = RelativeOrigin + FVector2f(0.f, LineSpacingY * RowIndex);
+		LinePoints[1] = RelativeOrigin + FVector2f(static_cast<float>(TextureSizeZoomed.X), LineSpacingY * RowIndex);
 
 		constexpr bool bAntialias = false;
 		FSlateDrawElement::MakeLines(
@@ -282,8 +282,8 @@ int32 SDMXPixelMappingDesignerView::OnPaint(const FPaintArgs& Args, const FGeome
 	// Vertical
 	for (int32 ColumnIndex = 0; ColumnIndex <= PixelMapping->SnapGridColumns; ColumnIndex++)
 	{
-		LinePoints[0] = RelativeOrigin + FVector2D(LineSpacingX * ColumnIndex, 0.f);
-		LinePoints[1] = RelativeOrigin + FVector2D(LineSpacingX * ColumnIndex, TextureSizeZoomed.Y);
+		LinePoints[0] = RelativeOrigin + FVector2f(LineSpacingX * ColumnIndex, 0.f);
+		LinePoints[1] = RelativeOrigin + FVector2f(LineSpacingX * ColumnIndex, static_cast<float>(TextureSizeZoomed.Y));
 
 		constexpr bool bAntialias = false;
 		FSlateDrawElement::MakeLines(
@@ -324,7 +324,7 @@ void SDMXPixelMappingDesignerView::Tick(const FGeometry& AllottedGeometry, const
 
 	// Compute the origin in absolute screen space.
 	FGeometry RootGeometry = CachedWidgetGeometry.FindChecked(SourceTextureViewport.ToSharedRef()).Geometry;
-	GridOrigin = MakeGeometryWindowLocal(RootGeometry).LocalToAbsolute(FVector2D::ZeroVector);
+	GridOrigin = FVector2D(MakeGeometryWindowLocal(RootGeometry).LocalToAbsolute(FVector2f::ZeroVector));
 
 	// Update the rulers
 	TopRuler->SetRuling(GridOrigin, 1.0f / GetZoomAmount());
@@ -333,8 +333,8 @@ void SDMXPixelMappingDesignerView::Tick(const FGeometry& AllottedGeometry, const
 	if (IsHovered())
 	{
 		// Get cursor in absolute window space.
-		FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
-		CursorPos = MakeGeometryWindowLocal(RootGeometry).LocalToAbsolute(RootGeometry.AbsoluteToLocal(CursorPos));
+		FVector2D CursorPos = FVector2D(FSlateApplication::Get().GetCursorPos());
+		CursorPos = FVector2D(MakeGeometryWindowLocal(RootGeometry).LocalToAbsolute(RootGeometry.AbsoluteToLocal(FVector2f(CursorPos))));
 
 		TopRuler->SetCursor(CursorPos);
 		SideRuler->SetCursor(CursorPos);
@@ -553,8 +553,8 @@ void SDMXPixelMappingDesignerView::OnDragEnter(const FGeometry& MyGeometry, cons
 	if (DragDropOp.IsValid())
 	{
 		const FGeometry WidgetUnderCursorGeometry = SourceTextureViewport->GetTickSpaceGeometry();
-		const FVector2D ScreenSpacePosition = DragDropEvent.GetScreenSpacePosition();
-		const FVector2D LocalPosition = WidgetUnderCursorGeometry.AbsoluteToLocal(ScreenSpacePosition);
+		const FVector2f ScreenSpacePosition = DragDropEvent.GetScreenSpacePosition();
+		const FVector2f LocalPosition = WidgetUnderCursorGeometry.AbsoluteToLocal(ScreenSpacePosition);
 
 		// If this was dragged into designer, but has no components yet, it was dragged in from Palette or Details
 		if (DragDropOp->WasCreatedAsTemplate())
@@ -851,7 +851,7 @@ FVector2D SDMXPixelMappingDesignerView::GetExtensionPosition(TSharedPtr<SDMXPixe
 				case EDMXPixelMappingTransformDirection::BottomCenter:
 					return FVector2D(SelectedComponentGeometry.GetLocalSize().X * 0.5f, SelectedComponentGeometry.GetLocalSize().Y);
 				case EDMXPixelMappingTransformDirection::BottomRight:
-					return SelectedComponentGeometry.GetLocalSize();
+					return FVector2D(SelectedComponentGeometry.GetLocalSize());
 				default:
 					checkNoEntry(); // Unhandled enum value
 				}
@@ -864,9 +864,9 @@ FVector2D SDMXPixelMappingDesignerView::GetExtensionPosition(TSharedPtr<SDMXPixe
 			const FVector2D ApplicationScaledOffset = Handle->GetOffset() * GetDesignerGeometry().Scale;
 
 			const FVector2D LocalOffsetFull = ApplicationScaledOffset / SelectedWidgetScale;
-			const FVector2D PositionFullOffset = GetDesignerGeometry().AbsoluteToLocal(SelectedComponentGeometry.LocalToAbsolute(LocalPosition + LocalOffsetFull));
+			const FVector2D PositionFullOffset = FVector2D(GetDesignerGeometry().AbsoluteToLocal(SelectedComponentGeometry.LocalToAbsolute(FVector2f(LocalPosition + LocalOffsetFull))));
 			const FVector2D LocalOffsetHalf = (ApplicationScaledOffset / 2.0f) / SelectedWidgetScale;
-			const FVector2D PositionHalfOffset = GetDesignerGeometry().AbsoluteToLocal(SelectedComponentGeometry.LocalToAbsolute(LocalPosition + LocalOffsetHalf));
+			const FVector2D PositionHalfOffset = FVector2D(GetDesignerGeometry().AbsoluteToLocal(SelectedComponentGeometry.LocalToAbsolute(FVector2f(LocalPosition + LocalOffsetHalf))));
 
 			const FVector2D PivotCorrection = PositionHalfOffset - (PositionFullOffset + FVector2D(5.0f, 5.0f));
 
@@ -881,7 +881,7 @@ FVector2D SDMXPixelMappingDesignerView::GetExtensionPosition(TSharedPtr<SDMXPixe
 
 FVector2D SDMXPixelMappingDesignerView::GetExtensionSize(TSharedPtr<SDMXPixelMappingTransformHandle> Handle)
 {
-	return Handle->GetDesiredSize();
+	return FVector2D(Handle->GetDesiredSize());
 }
 
 FText SDMXPixelMappingDesignerView::GetHoveredComponentNameText() const
@@ -1110,7 +1110,7 @@ bool SDMXPixelMappingDesignerView::GetGraphSpaceCursorPosition(FVector2D& OutGra
 {
 	if (const FArrangedWidget* PreviewSurface = CachedWidgetGeometry.Find(SourceTextureViewport.ToSharedRef()))
 	{
-		OutGraphSpaceCursorPosition = PreviewSurface->Geometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
+		OutGraphSpaceCursorPosition = FVector2D(PreviewSurface->Geometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos()));
 
 		return true;
 	}

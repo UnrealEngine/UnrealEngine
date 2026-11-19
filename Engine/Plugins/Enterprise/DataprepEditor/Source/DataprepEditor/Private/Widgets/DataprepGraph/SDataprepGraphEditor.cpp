@@ -162,7 +162,7 @@ void SDataprepGraphEditor::Construct(const FArguments& InArgs, UDataprepAsset* I
 
 	bIsComplete = false;
 
-	LastLocalSize = FVector2D::ZeroVector;
+	LastLocalSize = FVector2f::ZeroVector;
 	LastZoomAmount = BIG_NUMBER;
 
 	FModifierKeysState ModifierKeyState = FSlateApplication::Get().GetModifierKeys();
@@ -178,7 +178,7 @@ void SDataprepGraphEditor::NotifyGraphChanged()
 	bIsComplete = false;
 
 	// Reset cached size and zoom. No need for location because it is invalidated when size has changed
-	LastLocalSize = FVector2D::ZeroVector;
+	LastLocalSize = FVector2f::ZeroVector;
 	LastZoomAmount = BIG_NUMBER;
 
 	SGraphEditor::NotifyGraphChanged();
@@ -281,13 +281,13 @@ void SDataprepGraphEditor::Tick(const FGeometry& AllottedGeometry, const double 
 		float ZoomAmount = 1.f;
 		GetViewLocation( Location, ZoomAmount );
 
-		UpdateLayout( AllottedGeometry.GetLocalSize(), FDeprecateSlateVector2D(Location), ZoomAmount );
+		UpdateLayout( AllottedGeometry.GetLocalSize(), Location, ZoomAmount );
 	}
 
 	SGraphEditor::Tick( AllottedGeometry, InCurrentTime, InDeltaTime);
 }
 
-void SDataprepGraphEditor::UpdateLayout( const UE::Slate::FDeprecateVector2DParameter& LocalSize, const UE::Slate::FDeprecateVector2DParameter& Location, float ZoomAmount )
+void SDataprepGraphEditor::UpdateLayout( const FVector2f& LocalSize, const FVector2f& Location, float ZoomAmount )
 {
 	if(SDataprepGraphTrackNode* TrackGraphNode = TrackGraphNodePtr.Pin().Get())
 	{
@@ -848,7 +848,7 @@ FActionMenuContent SDataprepGraphEditor::OnCreateActionMenu(UEdGraph* InGraph, c
 		SNew (SDataprepActionMenu, MoveTemp(ActionCollector))
 		.TransactionText(LOCTEXT("AddingANewActionNode","Add a Action Node"))
 		.GraphObj(InGraph)
-		.NewNodePosition(FDeprecateSlateVector2D(InNodePosition))
+		.NewNodePosition(FVector2D(InNodePosition))
 		.DraggedFromPins(InDraggedPins)
 		.OnClosedCallback(InOnMenuClosed)
 		.OnCollectCustomActions(SDataprepActionMenu::FOnCollectCustomActions::CreateSP(this, &SDataprepGraphEditor::OnCollectCustomActions));

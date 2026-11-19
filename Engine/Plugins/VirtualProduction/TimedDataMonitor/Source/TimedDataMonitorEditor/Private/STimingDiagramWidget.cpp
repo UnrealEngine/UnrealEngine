@@ -92,7 +92,7 @@ public:
 			if (bShowSnapshot && SnapshotLocationMinX < SizeOfFurthur)
 			{
 				FSlateDrawElement::MakeText(OutDrawElements, LayerId,
-					AllottedGeometry.ToPaintGeometry(FVector2D(SizeOfFurthur, SizeOfBoxY), FSlateLayoutTransform(FVector2D(0, LocationOfSnapshotBoxY))),
+					AllottedGeometry.ToPaintGeometry(FVector2f(SizeOfFurthur, SizeOfBoxY), FSlateLayoutTransform(FVector2f(0, LocationOfSnapshotBoxY))),
 					FEditorFontGlyphs::Angle_Double_Left,
 					FontInfo, ESlateDrawEffect::None,
 					FLinearColor::White);
@@ -101,7 +101,7 @@ public:
 			if (bShowMean && MeanLocationMinX < SizeOfFurthur)
 			{
 				FSlateDrawElement::MakeText(OutDrawElements, LayerId,
-					AllottedGeometry.ToPaintGeometry(FVector2D(SizeOfFurthur, SizeOfBoxY), FSlateLayoutTransform(FVector2D(0, LocationOfMeanBoxY))),
+					AllottedGeometry.ToPaintGeometry(FVector2f(SizeOfFurthur, SizeOfBoxY), FSlateLayoutTransform(FVector2f(0, LocationOfMeanBoxY))),
 					FEditorFontGlyphs::Angle_Double_Left,
 					FontInfo, ESlateDrawEffect::None,
 					FLinearColor::White);
@@ -116,7 +116,7 @@ public:
 			{
 				const float DrawSizeX = FMath::Clamp(SnapshotLocationMaxX - DrawLocationX, 1.f, SizeX - DrawLocationX - SizeOfFurthur);
 				FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-					AllottedGeometry.ToPaintGeometry(FVector2D(DrawSizeX, SizeOfBoxY), FSlateLayoutTransform(FVector2D(DrawLocationX, LocationOfSnapshotBoxY))),
+					AllottedGeometry.ToPaintGeometry(FVector2f(DrawSizeX, SizeOfBoxY), FSlateLayoutTransform(FVector2f(DrawLocationX, LocationOfSnapshotBoxY))),
 					DarkBrush, ESlateDrawEffect::None,
 					BrightBrush->GetTint(InWidgetStyle) * FLinearColor(0.5f, 0.5f, 0.5f));
 			}
@@ -131,7 +131,7 @@ public:
 				if (bShowMean)
 				{
 					FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-						AllottedGeometry.ToPaintGeometry(FVector2D(DrawSizeX, SizeOfBoxY), FSlateLayoutTransform(FVector2D(DrawLocationX, LocationOfMeanBoxY))),
+						AllottedGeometry.ToPaintGeometry(FVector2f(DrawSizeX, SizeOfBoxY), FSlateLayoutTransform(FVector2f(DrawLocationX, LocationOfMeanBoxY))),
 						DarkBrush, ESlateDrawEffect::None,
 						BrightBrush->GetTint(InWidgetStyle) * FLinearColor(0.2f, 0.2f, 0.2f));
 				}
@@ -151,7 +151,7 @@ public:
 					const float DrawLocationX = FMath::Clamp(SigmaLocationMinX, SizeOfFurthur, SizeX - SizeOfFurthur);
 					const float DrawSizeX = FMath::Clamp(SigmaLocationMaxX - DrawLocationX, 0.f, SizeX - SizeOfFurthur);
 					FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-						AllottedGeometry.ToPaintGeometry(FVector2D(DrawSizeX, SizeOfSigmaY), FSlateLayoutTransform(FVector2D(DrawLocationX, LocationOfSigmaY))),
+						AllottedGeometry.ToPaintGeometry(FVector2f(DrawSizeX, SizeOfSigmaY), FSlateLayoutTransform(FVector2f(DrawLocationX, LocationOfSigmaY))),
 						DarkBrush, ESlateDrawEffect::None,
 						BrightBrush->GetTint(InWidgetStyle) * FLinearColor::White);
 				}
@@ -164,7 +164,7 @@ public:
 					const float DrawLocationX = FMath::Clamp(SigmaLocationMinX, SizeOfFurthur, SizeX - SizeOfFurthur);
 					const float DrawSizeX = FMath::Clamp(SigmaLocationMaxX - DrawLocationX, 0.f, SizeX - SizeOfFurthur);
 					FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-						AllottedGeometry.ToPaintGeometry(FVector2D(DrawSizeX, SizeOfSigmaY), FSlateLayoutTransform(FVector2D(DrawLocationX, LocationOfSigmaY))),
+						AllottedGeometry.ToPaintGeometry(FVector2f(DrawSizeX, SizeOfSigmaY), FSlateLayoutTransform(FVector2f(DrawLocationX, LocationOfSigmaY))),
 						DarkBrush, ESlateDrawEffect::None,
 						BrightBrush->GetTint(InWidgetStyle) * FLinearColor::White);
 				}
@@ -177,7 +177,7 @@ public:
 			if (bShowSnapshot && SnapshotLocationMaxX > SizeX - SizeOfFurthur)
 			{
 				FSlateDrawElement::MakeText(OutDrawElements, LayerId,
-					AllottedGeometry.ToPaintGeometry(FVector2D(SizeOfFurthur, SizeOfBoxY), FSlateLayoutTransform(FVector2D(SizeX - SizeOfFurthur + 4, LocationOfSnapshotBoxY))),
+					AllottedGeometry.ToPaintGeometry(FVector2f(SizeOfFurthur, SizeOfBoxY), FSlateLayoutTransform(FVector2f(SizeX - SizeOfFurthur + 4, LocationOfSnapshotBoxY))),
 					FEditorFontGlyphs::Angle_Double_Right,
 					FontInfo, ESlateDrawEffect::None,
 					FLinearColor::White);
@@ -186,7 +186,7 @@ public:
 			if (bShowMean && MeanLocationMaxX > SizeX - SizeOfFurthur)
 			{
 				FSlateDrawElement::MakeText(OutDrawElements, LayerId,
-					AllottedGeometry.ToPaintGeometry(FVector2D(SizeOfFurthur, SizeOfBoxY), FSlateLayoutTransform(FVector2D(SizeX - SizeOfFurthur + 4, LocationOfSnapshotBoxY))),
+					AllottedGeometry.ToPaintGeometry(FVector2f(SizeOfFurthur, SizeOfBoxY), FSlateLayoutTransform(FVector2f(SizeX - SizeOfFurthur + 4, LocationOfSnapshotBoxY))),
 					FEditorFontGlyphs::Angle_Double_Right,
 					FontInfo, ESlateDrawEffect::None,
 					FLinearColor::White);
@@ -198,7 +198,7 @@ public:
 			const bool bIsInRange = (FMath::IsNearlyEqual(EvaluationTime, MinSampleTime) || EvaluationTime >= MinSampleTime) && (FMath::IsNearlyEqual(EvaluationTime, MaxSampleTime) || EvaluationTime <= MaxSampleTime);
 			FLinearColor EvaluationColor = bIsInRange ? FLinearColor::Green : FLinearColor::Red;
 			FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-				AllottedGeometry.ToPaintGeometry(FVector2D(1, SizeY), FSlateLayoutTransform(FVector2D(LocationOfCenter, 0))),
+				AllottedGeometry.ToPaintGeometry(FVector2f(1, SizeY), FSlateLayoutTransform(FVector2f(LocationOfCenter, 0))),
 				DarkBrush, ESlateDrawEffect::None,
 				DarkBrush->GetTint(InWidgetStyle) * EvaluationColor);
 		}
@@ -222,13 +222,13 @@ public:
 
 				const double LocationToDraw = LocationOfCenter + ((SampleTime - EvaluationTime) * SizePerSeconds);
 
-				TArray<FVector2D> LinePoints;
+				TArray<FVector2f> LinePoints;
 				LinePoints.SetNum(2);
 
 				if (LocationToDraw >= SizeOfFurthur)
 				{
-					LinePoints[0] = FVector2D(LocationToDraw, 0.f);
-					LinePoints[1] = FVector2D(LocationToDraw, SizeY * 0.5f);
+					LinePoints[0] = FVector2f(LocationToDraw, 0.f);
+					LinePoints[1] = FVector2f(LocationToDraw, SizeY * 0.5f);
 
 					FSlateDrawElement::MakeLines(
 						OutDrawElements,

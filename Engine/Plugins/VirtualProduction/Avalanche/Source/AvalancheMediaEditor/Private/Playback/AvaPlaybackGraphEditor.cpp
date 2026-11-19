@@ -695,7 +695,7 @@ void FAvaPlaybackGraphEditor::PasteNodes()
 {
 	if (GraphEditor.IsValid())
 	{
-		PasteNodesHere(GraphEditor->GetPasteLocation2f());
+		PasteNodesHere(FVector2D(GraphEditor->GetPasteLocation2f()));
 	}
 }
 

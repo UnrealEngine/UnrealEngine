@@ -22,7 +22,7 @@ void SComposurePostMoveSettingsImportDialog::Construct(const FArguments& InArgs,
 	SWindow::Construct(SWindow::FArguments()
 		.Title(LOCTEXT("PostMoveSettingsImportDialogTitle", "Import external post moves data"))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(350, 170))
+		.ClientSize(FVector2f(350.f, 170.f))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		[

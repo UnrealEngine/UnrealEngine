@@ -313,7 +313,7 @@ TSharedPtr<SWidget> SOperatorStackEditorStack::GenerateHeaderWidget()
 			{
 				const TSharedPtr<SScrollBox> SearchScroll = SNew(SScrollBox)
 				.Orientation(EOrientation::Orient_Horizontal)
-				.ScrollBarThickness(FVector2D(3.f));
+				.ScrollBarThickness(FVector2f(3.f));
 
 				auto CreatePinnedButton = [this](const FString& InPinnedKeyword)->TSharedRef<SWidget>
 				{
@@ -546,7 +546,7 @@ TSharedPtr<SWidget> SOperatorStackEditorStack::GenerateBodyWidget()
 		TSharedRef<SScrollBox> ScrollBox = SNew(SScrollBox)
 			.ScrollBarPadding(FMargin(0.f))
 			.ScrollBarAlwaysVisible(true)
-			.ScrollBarThickness(FVector2D(3.f))
+			.ScrollBarThickness(FVector2f(3.f))
 			.ScrollBarVisibility(EVisibility::Hidden)
 			.Orientation(Orient_Vertical)
 			+ SScrollBox::Slot()

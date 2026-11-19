@@ -21,7 +21,7 @@ namespace UE::AnimGenOffline
 			SetContentRoot(ResourceDir);
 		}
 
-		const FVector2D Icon16x16(16.0f, 16.0f);
+		const FVector2f Icon16x16(16.0f, 16.0f);
 
 		// Icons.
 		Set("AnimGenOffline.ToolsMenuIcon", new ANIMGENOFFLINE_IMAGE_BRUSH("Icons/ToolsMenuIcon", Icon16x16));

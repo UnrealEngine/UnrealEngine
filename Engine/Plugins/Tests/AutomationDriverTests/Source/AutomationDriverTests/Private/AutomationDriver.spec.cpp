@@ -59,7 +59,7 @@ void FAutomationDriverSpec::Define()
 				.HasCloseButton(true)
 				.SupportsMaximize(true)
 				.SupportsMinimize(true)
-				.ClientSize(FVector2D(600, 540))
+				.ClientSize(FVector2f(600.f, 540.f))
 				[
 					SuiteWidget.ToSharedRef()
 				]);

@@ -67,7 +67,7 @@ namespace DatasmithConsumerDetailsUtil
 		{
 			// Voluntarily ridiculously large value to force the child widget to fill up the available space
 			const float MinWidthVal = 2000;
-			const FVector2D ChildSize = ChildSlot.GetWidget()->GetDesiredSize();
+			const FVector2f ChildSize = ChildSlot.GetWidget()->GetDesiredSize();
 			return FVector2D(FMath::Max(MinWidthVal, ChildSize.X), ChildSize.Y);
 		}
 	};

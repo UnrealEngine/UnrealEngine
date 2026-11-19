@@ -23,7 +23,7 @@ public:
 
 	static FVector2D GetVector( FName PropertyName, const ANSICHAR* Specifier = nullptr )
 	{
-		return StyleSet->GetVector( PropertyName, Specifier );
+		return FVector2D(StyleSet->GetVector( PropertyName, Specifier ));
 	}
 
 	static const FLinearColor& GetColor( FName PropertyName, const ANSICHAR* Specifier = nullptr )

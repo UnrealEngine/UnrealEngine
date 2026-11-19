@@ -16,7 +16,7 @@
 FAvaOutlinerStyle::FAvaOutlinerStyle()
 	: FSlateStyleSet(TEXT("AvaOutliner"))
 {
-	const FVector2D Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
 
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
 	check(Plugin.IsValid());

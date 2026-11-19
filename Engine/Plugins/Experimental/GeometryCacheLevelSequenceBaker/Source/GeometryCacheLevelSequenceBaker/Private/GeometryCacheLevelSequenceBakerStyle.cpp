@@ -25,11 +25,11 @@ void FGeometryCacheLevelSequenceBakerStyle::Unregister()
 FGeometryCacheLevelSequenceBakerStyle::FGeometryCacheLevelSequenceBakerStyle()
 	: FSlateStyleSet("GeometryCacheLevelSequenceBakerStyle")
 {
-	static const FVector2D IconSize10x10(10.0f, 10.0f);
-	static const FVector2D IconSize16x12(16.0f, 12.0f);
-	static const FVector2D IconSize16x16(16.0f, 16.0f);
-	static const FVector2D IconSize20x20(20.0f, 20.0f);
-	static const FVector2D IconSize64x64(64.0f, 64.0f);
+	static const FVector2f IconSize10x10(10.0f, 10.0f);
+	static const FVector2f IconSize16x12(16.0f, 12.0f);
+	static const FVector2f IconSize16x16(16.0f, 16.0f);
+	static const FVector2f IconSize20x20(20.0f, 20.0f);
+	static const FVector2f IconSize64x64(64.0f, 64.0f);
 
 	static const FSlateColor DefaultForeground(FLinearColor(0.72f, 0.72f, 0.72f, 1.f));
 

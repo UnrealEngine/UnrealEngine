@@ -194,11 +194,11 @@ bool FSimulcamEditorViewportClient::InputKey(const FInputKeyEventArgs& InEventAr
 					else 
 					{
 						// The user is performing some other mouse click event
-						const FGeometry FakeGeometry = FGeometry::MakeRoot(FVector2D(TextureSize), FSlateLayoutTransform());
+						const FGeometry FakeGeometry = FGeometry::MakeRoot(FVector2f(TextureSize.X, TextureSize.Y), FSlateLayoutTransform());
 						FPointerEvent PointerEvent(
 							FSlateApplicationBase::CursorPointerIndex,
-							FakeMousePosition,
-							FakeMousePosition,
+							FVector2f(FakeMousePosition),
+							FVector2f(FakeMousePosition),
 							TSet<FKey>(),
 							InEventArgs.Key,
 							0,

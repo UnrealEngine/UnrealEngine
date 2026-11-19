@@ -119,7 +119,7 @@ TSharedPtr<SWindow> FCameraCalibrationToolkit::OpenPopupWindow(const FText& InTi
 			.HasCloseButton(true)
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
-			.ClientSize(FVector2D(480, 720))
+			.ClientSize(FVector2f(480, 720))
 			.MinWidth(480)
 			.MinHeight(720);
 

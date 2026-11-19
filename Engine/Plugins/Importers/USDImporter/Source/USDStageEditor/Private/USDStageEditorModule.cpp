@@ -238,7 +238,7 @@ namespace UE::UsdStageEditorModule::Private
 		// clang-format off
 			TSharedRef<SWindow> Window = SNew(SWindow)
 				.Title(Title)
-				.ClientSize(FVector2D{600, 200})
+				.ClientSize(FVector2f{600.f, 200.f})
 				.SizingRule(ESizingRule::FixedSize);
 
 			TSharedPtr< SHorizontalBox > ButtonsBox = SNew(SHorizontalBox)

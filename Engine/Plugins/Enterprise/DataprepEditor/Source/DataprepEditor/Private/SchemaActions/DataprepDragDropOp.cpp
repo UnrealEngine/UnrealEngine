@@ -57,7 +57,7 @@ TSharedRef<FDataprepDragDropOp> FDataprepDragDropOp::New(const TSharedRef<SDatap
 	}
 
 	// adjust the decorator away from the current mouse location a small amount based on cursor size
-	Operation->DecoratorAdjust = FSlateApplication::Get().GetCursorSize();
+	Operation->DecoratorAdjust = FVector2D(FSlateApplication::Get().GetCursorSize());
 
 	Operation->Construct();
 
@@ -73,7 +73,7 @@ TSharedRef<FDataprepDragDropOp> FDataprepDragDropOp::New(UDataprepActionStep* In
 		Operation->DraggedSteps.Emplace(nullptr, INDEX_NONE, InActionStep );
 
 		// adjust the decorator away from the current mouse location a small amount based on cursor size
-		Operation->DecoratorAdjust = FSlateApplication::Get().GetCursorSize();
+		Operation->DecoratorAdjust = FVector2D(FSlateApplication::Get().GetCursorSize());
 
 		Operation->Construct();
 	}
@@ -144,10 +144,10 @@ void FDataprepDragDropOp::HoverTargetChanged()
 
 void FDataprepDragDropOp::OnDragged(const FDragDropEvent& DragDropEvent)
 {
-	FVector2D TargetPosition = DragDropEvent.GetScreenSpacePosition();
+	FVector2D TargetPosition = FVector2D(DragDropEvent.GetScreenSpacePosition());
 
 	// Reposition the info window to the dragged position
-	CursorDecoratorWindow->MoveWindowTo(TargetPosition + DecoratorAdjust);
+	CursorDecoratorWindow->MoveWindowTo(FVector2f(TargetPosition + DecoratorAdjust));
 	// Request the active panel to scroll if required
 
 	if(SDataprepGraphTrackNode* TrackNode = TrackNodePtr.Pin().Get())

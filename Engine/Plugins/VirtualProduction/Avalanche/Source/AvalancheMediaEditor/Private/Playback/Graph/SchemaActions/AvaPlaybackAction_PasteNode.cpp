@@ -14,7 +14,7 @@ UEdGraphNode* FAvaPlaybackAction_PasteNode::PerformAction(UEdGraph* ParentGraph,
 	
 	if (TSharedPtr<IAvaPlaybackGraphEditor> GraphEditor = Playback->GetGraphEditor())
 	{
-		GraphEditor->PasteNodesHere(FDeprecateSlateVector2D(Location));
+		GraphEditor->PasteNodesHere(FVector2D(Location));
 	}
 	
 	return nullptr;

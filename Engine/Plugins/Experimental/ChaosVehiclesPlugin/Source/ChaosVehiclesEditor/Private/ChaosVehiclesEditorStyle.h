@@ -10,8 +10,8 @@ class FChaosVehiclesEditorStyle final : public FSlateStyleSet
 public:
 	FChaosVehiclesEditorStyle() : FSlateStyleSet("ChaosVehiclesEditorStyle")
 	{
-		const FVector2D Icon16x16(16.f, 16.f);
-		const FVector2D Icon64x64(64.f, 64.f);
+		const FVector2f Icon16x16(16.f, 16.f);
+		const FVector2f Icon64x64(64.f, 64.f);
 
 #if !IS_MONOLITHIC
 		SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Experimental/ChaosVehiclesPlugin/Resources"));

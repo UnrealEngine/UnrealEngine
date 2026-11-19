@@ -94,10 +94,10 @@ bool URectangleSelectTool::OnMouseButtonDown(const FGeometry& MyGeometry, const 
 	{
 		if (TSharedPtr<SDesignerView> PinnedOwningWidget = OwningWidget.Pin())
 		{
-			const FVector2D ClickPosition = PinnedOwningWidget->PanelCoordToGraphCoord(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
+			const FVector2D ClickPosition = PinnedOwningWidget->PanelCoordToGraphCoord(FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())));
 
 			Properties->Marquee = FMarqueeOperation();
-			Properties->Marquee.Start(ClickPosition, FMarqueeOperation::Type::Add);
+			Properties->Marquee.Start(FVector2f(ClickPosition), FMarqueeOperation::Type::Add);
 			Properties->bIsMarqueeActive = true;
 			PrevSelectionEndPoint = ClickPosition;
 
@@ -125,12 +125,12 @@ bool URectangleSelectTool::OnMouseButtonUp(const FGeometry& MyGeometry, const FP
 		{
 			if (TSharedPtr<SDesignerView> PinnedOwningWidget = OwningWidget.Pin())
 			{
-				const FVector2D Position = PinnedOwningWidget->PanelCoordToGraphCoord(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
+				const FVector2D Position = PinnedOwningWidget->PanelCoordToGraphCoord(FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())));
 
 				// Just test equality assuming whole pixel movements
-				if (Position != Properties->Marquee.Rect.EndPoint)
+				if (FVector2f(Position) != Properties->Marquee.Rect.EndPoint)
 				{
-					Properties->Marquee.Rect.UpdateEndPoint(Position);
+					Properties->Marquee.Rect.UpdateEndPoint(FVector2f(Position));
 					SelectWidgetsAffectedByMarquee();
 				}
 			}
@@ -152,12 +152,12 @@ bool URectangleSelectTool::OnMouseMove(const FGeometry& MyGeometry, const FPoint
 	{
 		if (TSharedPtr<SDesignerView> PinnedOwningWidget = OwningWidget.Pin())
 		{
-			const FVector2D Position = PinnedOwningWidget->PanelCoordToGraphCoord(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
+			const FVector2D Position = PinnedOwningWidget->PanelCoordToGraphCoord(FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())));
 
 			// Just test equality assuming whole pixel movements
-			if (Position != Properties->Marquee.Rect.EndPoint)
+			if (FVector2f(Position) != Properties->Marquee.Rect.EndPoint)
 			{
-				Properties->Marquee.Rect.UpdateEndPoint(Position);
+				Properties->Marquee.Rect.UpdateEndPoint(FVector2f(Position));
 				SelectWidgetsAffectedByMarquee();
 			}
 		}
@@ -177,7 +177,7 @@ int32 URectangleSelectTool::OnPaint(const FPaintArgs& Args, const FGeometry& All
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId,
-				AllottedGeometry.ToPaintGeometry(Properties->Marquee.Rect.GetSize() * PinnedOwningWidget->GetZoomAmount(), FSlateLayoutTransform(PinnedOwningWidget->GraphCoordToPanelCoord(Properties->Marquee.Rect.GetUpperLeft()))),
+				AllottedGeometry.ToPaintGeometry(Properties->Marquee.Rect.GetSize() * PinnedOwningWidget->GetZoomAmount(), FSlateLayoutTransform(FVector2f(PinnedOwningWidget->GraphCoordToPanelCoord(FVector2D(Properties->Marquee.Rect.GetUpperLeft()))))),
 				FAppStyle::GetBrush(TEXT("MarqueeSelection"))
 			);
 		}
@@ -200,9 +200,9 @@ void URectangleSelectTool::SelectWidgetsAffectedByMarquee()
 		// by comparing the previous selection's endpoint with our current endpoint, 
 		// and projecting those points onto the axis-aligned lines centered at the selection start
 
-		FVector2D StartPoint = Properties->Marquee.Rect.StartPoint;
-		FVector2D OldEndPoint = PrevSelectionEndPoint;
-		FVector2D NewEndPoint = Properties->Marquee.Rect.EndPoint;
+		FVector2D StartPoint = FVector2D(Properties->Marquee.Rect.StartPoint);
+		FVector2D OldEndPoint = FVector2D(PrevSelectionEndPoint);
+		FVector2D NewEndPoint = FVector2D(Properties->Marquee.Rect.EndPoint);
 
 		float SelectionDeltaX = FMath::Square(NewEndPoint.X - StartPoint.X) - FMath::Square(OldEndPoint.X - StartPoint.X);
 		float SelectionDeltaY = FMath::Square(NewEndPoint.Y - StartPoint.Y) - FMath::Square(OldEndPoint.Y - StartPoint.Y);
@@ -218,8 +218,8 @@ void URectangleSelectTool::SelectWidgetsAffectedByMarquee()
 		RectDeltaY.EndPoint = FVector2f(SelectionDeltaX > 0 ? NewEndPoint.X : OldEndPoint.X, NewEndPoint.Y);
 
 		FMarqueeRect PrevSelectionRect;
-		PrevSelectionRect.StartPoint = StartPoint;
-		PrevSelectionRect.EndPoint = PrevSelectionEndPoint;
+		PrevSelectionRect.StartPoint = FVector2f(StartPoint);
+		PrevSelectionRect.EndPoint = FVector2f(PrevSelectionEndPoint);
 
 		bool bToggledSelection = false;
 		TSet<FWidgetReference> ToggleSelectionSet;
@@ -227,8 +227,8 @@ void URectangleSelectTool::SelectWidgetsAffectedByMarquee()
 		{
 			if (Widget && !Widget->IsRooted())
 			{
-				const FVector2D Position = PinnedOwningWidget->PanelCoordToGraphCoord(PinnedOwningWidget->GetTickSpaceGeometry().AbsoluteToLocal(Widget->GetTickSpaceGeometry().GetAbsolutePosition()));
-				const FVector2D Size = Widget->GetPaintSpaceGeometry().GetAbsoluteSize() * PinnedOwningWidget->GetPreviewDPIScale() / PinnedOwningWidget->GetZoomAmount();
+				const FVector2D Position = PinnedOwningWidget->PanelCoordToGraphCoord(FVector2D(PinnedOwningWidget->GetTickSpaceGeometry().AbsoluteToLocal(Widget->GetTickSpaceGeometry().GetAbsolutePosition())));
+				const FVector2D Size = FVector2D(Widget->GetPaintSpaceGeometry().GetAbsoluteSize()) * PinnedOwningWidget->GetPreviewDPIScale() / PinnedOwningWidget->GetZoomAmount();
 
 				if (Size.X > 0.f && Size.Y > 0.f)
 				{

@@ -105,7 +105,7 @@ void FCameraCalibrationWidgetHelpers::DisplayTextureInWindowAlmostFullScreen(UTe
 			const int32 DisplayWidthScaled = Display.PrimaryDisplayWidth / DPIScale;
 			const int32 DisplayHeightScaled = Display.PrimaryDisplayHeight / DPIScale;
 
-			DetectionWindow->MoveWindowTo(FVector2D(
+			DetectionWindow->MoveWindowTo(FVector2f(
 				(DisplayWidthScaled - DetectionWindowMaxWidthScaled) / 2,
 				(DisplayHeightScaled - DetectionWindowMaxHeightScaled) / 2
 			));

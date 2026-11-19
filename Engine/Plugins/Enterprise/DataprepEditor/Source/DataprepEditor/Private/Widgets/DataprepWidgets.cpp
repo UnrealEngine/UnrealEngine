@@ -77,16 +77,16 @@ namespace DataprepWidgetUtils
 			{
 				const SSplitter::FSlot& LeftChild = Children[0];
 
-				const FVector2D AllottedSize = AllottedGeometry.GetLocalSize();
+				const FVector2f AllottedSize = AllottedGeometry.GetLocalSize();
 
-				FVector2D LocalPosition = FVector2D::ZeroVector;
-				FVector2D LocalSize(AllottedSize.X * ColumnSizeData->GetNameColumnWidth().Get(0), AllottedSize.Y);
+				FVector2f LocalPosition = FVector2f::ZeroVector;
+				FVector2f LocalSize(AllottedSize.X * ColumnSizeData->GetNameColumnWidth().Get(0), AllottedSize.Y);
 
 				ArrangedChildren.AddWidget( EVisibility::Visible, AllottedGeometry.MakeChild( LeftChild.GetWidget(), LocalPosition, LocalSize ));
 
 				const SSplitter::FSlot& RightChild = Children[1];
 
-				LocalPosition = FVector2D(LocalSize.X, 0.f);
+				LocalPosition = FVector2f(LocalSize.X, 0.f);
 				LocalSize.X = AllottedSize.X * ColumnSizeData->GetValueColumnWidth().Get(0);
 
 				ArrangedChildren.AddWidget( EVisibility::Visible, AllottedGeometry.MakeChild( RightChild.GetWidget(), LocalPosition, LocalSize ));

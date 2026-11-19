@@ -110,7 +110,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 
 	static FVector2D ScreenPointIn(const TSharedPtr<SWidget>& Widget, double X = 0.5, double Y = 0.5)
 	{
-		return FVector2D(Widget->GetTickSpaceGeometry().GetAbsolutePositionAtCoordinates(FVector2D(X, Y)));
+		return FVector2D(Widget->GetTickSpaceGeometry().GetAbsolutePositionAtCoordinates(FVector2f(static_cast<float>(X), static_cast<float>(Y))));
 	}
 
 	/** Pointer events carry float positions, so allow for the round trip from double. */
@@ -375,11 +375,11 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
 			{
-				const FVector2D CursorBefore = FSlateApplication::Get().GetCursorPos();
+				const FVector2D CursorBefore = FVector2D(FSlateApplication::Get().GetCursorPos());
 				const FWidgetExecutorPointerResponse Response = Executor().MouseDown(MouseDownAt(FVector2D(-20000.0, -20000.0)));
 				ASSERT_THAT(IsTrue(Response.WasRefused()));
 				ASSERT_THAT(IsTrue(Response.ErrorMessage.ToString().Contains(TEXT("is not on any window"))));
-				ASSERT_THAT(IsTrue(IsNearlyAt(FSlateApplication::Get().GetCursorPos(), CursorBefore)));
+				ASSERT_THAT(IsTrue(IsNearlyAt(FVector2D(FSlateApplication::Get().GetCursorPos()), CursorBefore)));
 				ASSERT_THAT(IsTrue(FSlateApplication::Get().GetPressedMouseButtons().IsEmpty()));
 			});
 	}
@@ -2283,7 +2283,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this]()
 			{
 				FSlateApplication& SlateApp = FSlateApplication::Get();
-				const FVector2D CursorBefore = SlateApp.GetCursorPos();
+				const FVector2D CursorBefore = FVector2D(SlateApp.GetCursorPos());
 
 				FWidgetExecutorClickRequest Click;
 				Click.Ref = RefOf(TestPanel->Button);
@@ -2292,13 +2292,13 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				// Mac hit-tests the window under the real cursor, so a click moves it there too.
 				if (!PLATFORM_MAC)
 				{
-					ASSERT_THAT(IsTrue(IsNearlyAt(SlateApp.GetCursorPos(), CursorBefore)));
+					ASSERT_THAT(IsTrue(IsNearlyAt(FVector2D(SlateApp.GetCursorPos()), CursorBefore)));
 				}
 
 				FWidgetExecutorHoverRequest Hover;
 				Hover.Ref = RefOf(TestPanel->InputRecorder);
 				ASSERT_THAT(IsTrue(!Executor().Hover(Hover).WasRefused()));
-				ASSERT_THAT(IsTrue(IsNearlyAt(SlateApp.GetCursorPos(), ScreenPointIn(TestPanel->InputRecorder))));
+				ASSERT_THAT(IsTrue(IsNearlyAt(FVector2D(SlateApp.GetCursorPos()), ScreenPointIn(TestPanel->InputRecorder))));
 			});
 	}
 
@@ -2402,11 +2402,11 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
 			{
-				const FVector2D CursorBefore = FSlateApplication::Get().GetCursorPos();
+				const FVector2D CursorBefore = FVector2D(FSlateApplication::Get().GetCursorPos());
 				const FWidgetExecutorPointerResponse Response = Executor().TouchStart(TouchAt(FVector2D(-20000.0, -20000.0)));
 				ASSERT_THAT(IsTrue(Response.WasRefused()));
 				ASSERT_THAT(IsTrue(Response.ErrorMessage.ToString().Contains(TEXT("is not on any window"))));
-				ASSERT_THAT(IsTrue(IsNearlyAt(FSlateApplication::Get().GetCursorPos(), CursorBefore)));
+				ASSERT_THAT(IsTrue(IsNearlyAt(FVector2D(FSlateApplication::Get().GetCursorPos()), CursorBefore)));
 			});
 	}
 

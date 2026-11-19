@@ -122,7 +122,7 @@ public:
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				MaxLayerId,
-				AllottedGeometry.ToPaintGeometry( Brush->ImageSize / AllottedGeometry.Scale, FSlateLayoutTransform(GetSoftwareCursorPosition() - ( Brush->ImageSize / 2 )) ),
+				AllottedGeometry.ToPaintGeometry( Brush->ImageSize / AllottedGeometry.Scale, FSlateLayoutTransform(FVector2f(GetSoftwareCursorPosition()) - ( Brush->ImageSize / 2 )) ),
 				Brush);
 #ifdef DEBUG_DRAG
 			FVector2D LocalCursorPosition = GetTickSpaceGeometry().AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
@@ -185,7 +185,7 @@ public:
 
 	FVector2D GetAbsoluteSoftwareCursorPosition() const
 	{
-		return GetTickSpaceGeometry().LocalToAbsolute(GetSoftwareCursorPosition());
+		return FVector2D(GetTickSpaceGeometry().LocalToAbsolute(FVector2f(GetSoftwareCursorPosition())));
 	}
 
 	/**
@@ -613,7 +613,7 @@ FReply SDataprepGraphTrackNode::OnDragOver(const FGeometry & MyGeometry, const F
 		else
 		{
 			DragActionNodeOp->SetHoveredNode(GraphNode);
-			TrackWidgetPtr->UpdateDragIndicator(DragDropEvent.GetScreenSpacePosition());
+			TrackWidgetPtr->UpdateDragIndicator(FVector2D(DragDropEvent.GetScreenSpacePosition()));
 		}
 	}
 
@@ -857,7 +857,7 @@ bool SDataprepGraphTrackNode::OnNodeDragged( TSharedPtr<SDataprepGraphBaseAction
 
 	TSharedPtr<SGraphPanel> GraphPanel = GetOwnerPanel();
 	const FGeometry& PanelGeometry = GraphPanel->GetTickSpaceGeometry();
-	const FVector2D PanelSize = PanelGeometry.GetLocalSize();
+	const FVector2D PanelSize = FVector2D(PanelGeometry.GetLocalSize());
 
 	// If pointer is leaving panel's window, make sure it is visible and skip processing
 	const float PanelMinX = PanelGeometry.AbsolutePosition.X;
@@ -874,14 +874,14 @@ bool SDataprepGraphTrackNode::OnNodeDragged( TSharedPtr<SDataprepGraphBaseAction
 			TSharedPtr<FSlateUser> SlateUser = FSlateApplication::Get().GetCursorUser();
 			// #ueent_todo: Is call to SetCursorVisibility useful?
 			SlateUser->SetCursorVisibility(true);
-			SlateUser->SetCursorPosition(FVector2D(DragScreenSpacePosition.X, LastSetCursorPosition.Y));
+			SlateUser->SetCursorPosition(FVector2f(DragScreenSpacePosition.X, LastSetCursorPosition.Y));
 		}
 
 		return TrackWidgetPtr->bMouseInScope;
 	}
 
 	const FGeometry& TrackGeometry = TrackWidgetPtr->GetTickSpaceGeometry();
-	FVector2D DragTrackPosition = TrackGeometry.AbsoluteToLocal(DragScreenSpacePosition);
+	FVector2D DragTrackPosition = FVector2D(TrackGeometry.AbsoluteToLocal(FVector2f(DragScreenSpacePosition)));
 	FVector2D SoftwareCursorPos = TrackWidgetPtr->GetSoftwareCursorPosition();
 
 	// Mouse pointer was out of panel's screen space, make sure to hide mouse cursor
@@ -915,10 +915,10 @@ bool SDataprepGraphTrackNode::OnNodeDragged( TSharedPtr<SDataprepGraphBaseAction
 		if(TrackSize.X > PanelSize.X)
 		{
 			const float MaxPanSpeed = /*ZoomAmount < 1.f ? 10.f : */10.f / ZoomAmount ;
-			FVector2D ScreenSpacePosition = TrackGeometry.LocalToAbsolute(FVector2D(SlotRange.X, DragTrackPosition.Y));
+			FVector2D ScreenSpacePosition = FVector2D(TrackGeometry.LocalToAbsolute(FVector2f(SlotRange.X, DragTrackPosition.Y)));
 			PanAmount = this->ComputePanAmount(ScreenSpacePosition, MaxPanSpeed).X;
 
-			ScreenSpacePosition = TrackGeometry.LocalToAbsolute(FVector2D(SlotRange.Y, DragTrackPosition.Y));
+			ScreenSpacePosition = FVector2D(TrackGeometry.LocalToAbsolute(FVector2f(SlotRange.Y, DragTrackPosition.Y)));
 			PanAmount += this->ComputePanAmount(ScreenSpacePosition, MaxPanSpeed).X;
 
 			// Adjust pan amount to boundaries of the track widget
@@ -952,7 +952,7 @@ bool SDataprepGraphTrackNode::OnNodeDragged( TSharedPtr<SDataprepGraphBaseAction
 	if(PanAmount != 0.f)
 	{
 		bSkipRefreshLayout = true;
-		GraphPanel->RestoreViewSettings(GraphPanel->GetViewOffset() + (FVector2D(PanAmount,0.f) / ZoomAmount), ZoomAmount);
+		GraphPanel->RestoreViewSettings(GraphPanel->GetViewOffset() + (FVector2f(PanAmount,0.f) / ZoomAmount), ZoomAmount);
 	}
 
 	return true;
@@ -991,8 +991,8 @@ FVector2D SDataprepGraphTrackNode::ComputePanAmount(const FVector2D& InScreenSpa
 
 		//const FVector2D PanAmount = ComputeEdgePanAmount( GraphPanel->GetTickSpaceGeometry(), InScreenSpacePosition ) / GraphPanel->GetZoomAmount();
 		const FGeometry& PanelGeometry = GraphPanel->GetTickSpaceGeometry();
-		const FVector2D PanelPosition = PanelGeometry.AbsoluteToLocal( InScreenSpacePosition );
-		const FVector2D PanelSize = PanelGeometry.GetLocalSize();
+		const FVector2D PanelPosition = FVector2D(PanelGeometry.AbsoluteToLocal( FVector2f(InScreenSpacePosition) ));
+		const FVector2D PanelSize = FVector2D(PanelGeometry.GetLocalSize());
 		const float ZoomAmount = GraphPanel->GetZoomAmount();
 
 		if ( PanelPosition.X <= EdgePanForgivenessZone )
@@ -1028,7 +1028,7 @@ void SDataprepGraphTrackNode::RequestViewportPan(const FVector2D& InScreenSpaceP
 			const float ZoomAmount = GraphPanel->GetZoomAmount();
 
 			bSkipRefreshLayout = true;
-			GraphPanel->RestoreViewSettings(GraphPanel->GetViewOffset() + (PanAmount / ZoomAmount), ZoomAmount);
+			GraphPanel->RestoreViewSettings(GraphPanel->GetViewOffset() + FVector2f(PanAmount / ZoomAmount), ZoomAmount);
 		}
 	}
 }
@@ -1055,8 +1055,8 @@ void SDataprepGraphTrackNode::RequestRename(const UEdGraphNode* Node)
 			if(ActionNode.IsValid() && !GraphPanel->HasMouseCapture())
 			{
 				FSlateRect TitleRect = ActionNode->GetTitleRect();
-				const FVector2D TopLeft = FVector2D( TitleRect.Left, TitleRect.Top );
-				const FVector2D BottomRight = FVector2D( TitleRect.Right, TitleRect.Bottom );
+				const FVector2f TopLeft = FVector2f( TitleRect.Left, TitleRect.Top );
+				const FVector2f BottomRight = FVector2f( TitleRect.Right, TitleRect.Bottom );
 
 				bool bTitleVisible = GraphPanel->IsRectVisible( TopLeft, BottomRight );
 				if( !bTitleVisible )
@@ -1079,8 +1079,8 @@ void SDataprepGraphTrackNode::UpdateProxyNode(TSharedRef<SDataprepGraphBaseActio
 {
 	if(SGraphPanel* GraphPanel = OwnerGraphPanelPtr.Pin().Get())
 	{
-		FVector2D PanelPosition = GraphPanel->GetTickSpaceGeometry().AbsoluteToLocal(ScreenSpacePosition);
-		FVector2D GraphPosition = PanelPosition / GraphPanel->GetZoomAmount() + GraphPanel->GetViewOffset();
+		FVector2D PanelPosition = FVector2D(GraphPanel->GetTickSpaceGeometry().AbsoluteToLocal(FVector2f(ScreenSpacePosition)));
+		FVector2D GraphPosition = PanelPosition / GraphPanel->GetZoomAmount() + FVector2D(GraphPanel->GetViewOffset());
 		ActioNodePtr->UpdateProxyNode(GraphPosition);
 	}
 }
@@ -1451,7 +1451,7 @@ void SDataprepGraphTrackWidget::RefreshLayout()
 	{
 		// Update action's proxy node registered to graph panel
 		const FVector2D LocalNodePosition(DropSlotOffset.Left + InterSlotSpacing, NodeTopPadding);
-		const FVector2D AbsoluteNodePosition = GetTickSpaceGeometry().LocalToAbsolute(LocalNodePosition);
+		const FVector2D AbsoluteNodePosition = FVector2D(GetTickSpaceGeometry().LocalToAbsolute(FVector2f(LocalNodePosition)));
 		TrackNodePtr.Pin()->UpdateProxyNode(StaticCastSharedRef<SDataprepGraphBaseActionNode>(ActionNodes[Index]), AbsoluteNodePosition);
 
 		const FVector2D Size = UpdateActionSlot(DropSlotOffset, Index, ActionNodes[Index]);
@@ -1604,7 +1604,7 @@ void SDataprepGraphTrackWidget::OnStartNodeDrag(int32 InIndexDragged)
 	DragSlot->SetOffset(Offset);
 	DragSlot->AttachWidget(ActionNodes[IndexDragged]);
 
-	const FVector2D LocalCursorPosition = GetTickSpaceGeometry().AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
+	const FVector2f LocalCursorPosition = GetTickSpaceGeometry().AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
 	TrackCursorOffset = FVector2D(LocalCursorPosition.X - Offset.Left, LocalCursorPosition.Y);
 
 	AbscissaRange.X = ActionSlots[0]->GetOffset().Left;
@@ -1683,7 +1683,7 @@ void SDataprepGraphTrackWidget::OnEndNodeDrag(FVector2D& OutScreenSpacePosition,
 	}
 
 	// Retrieve all data potentially useful for the drop
-	OutScreenSpacePosition = bMouseInScope ? GetAbsoluteSoftwareCursorPosition() : FSlateApplication::Get().GetCursorPos();
+	OutScreenSpacePosition = bMouseInScope ? GetAbsoluteSoftwareCursorPosition() : FVector2D(FSlateApplication::Get().GetCursorPos());
 	OutDraggedIndex = IndexDragged;
 	OutDroppedIndex = IndexHovered;
 
@@ -1696,7 +1696,7 @@ void SDataprepGraphTrackWidget::OnEndNodeDrag(FVector2D& OutScreenSpacePosition,
 
 	SlotCount = ActionNodes.Num();
 
-	DragSlot->SetOffset(FVector2D(-100., -10.f));
+	DragSlot->SetOffset(FMargin(-100.f, -10.f));
 	DragSlot->AttachWidget(SNullWidget::NullWidget);
 
 	DropSlots[SlotCount]->AttachWidget(SNullWidget::NullWidget);
@@ -1717,7 +1717,7 @@ void SDataprepGraphTrackWidget::UpdateDragIndicator(FVector2D MousePosition)
 {
 	int32 NewDragIndicatorIndex = INDEX_NONE;
 
-	const float LocalAbscissa = GetTickSpaceGeometry().AbsoluteToLocal(MousePosition).X - 1.f;
+	const float LocalAbscissa = GetTickSpaceGeometry().AbsoluteToLocal(FVector2f(MousePosition)).X - 1.f;
 	FMargin SlotOffset = ActionSlots[0]->GetOffset();
 	float MaxAbscissa = SlotOffset.Left + (SlotOffset.Right * 0.25f);
 
@@ -1843,11 +1843,11 @@ void SDataprepGraphTrackWidget::OnControlKeyDown(bool bCtrlDown, FVector2D& OutS
 
 FVector2D SDataprepGraphTrackWidget::GetNodeSize(const TSharedRef<SWidget>& Widget) const
 {
-	FVector2D Size = Widget->GetCachedGeometry().GetLocalSize();
+	FVector2D Size = FVector2D(Widget->GetCachedGeometry().GetLocalSize());
 
 	if(Size == FVector2D::ZeroVector)
 	{
-		Size = Widget->GetDesiredSize();
+		Size = FVector2D(Widget->GetDesiredSize());
 		if(Size == FVector2D::ZeroVector)
 		{
 			Size.Set(SDataprepGraphActionNode::DefaultWidth, SDataprepGraphActionNode::DefaultWidth);

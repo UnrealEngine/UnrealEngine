@@ -35,7 +35,7 @@ TArray<FUsdSaveDialogRowData> SUsdSaveDialog::ShowDialog(
 	// clang-format off
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(WindowTitle)
-		.ClientSize(FVector2D{900, 500})
+		.ClientSize(FVector2f{900.f, 500.f})
 		.SizingRule(ESizingRule::UserSized);
 
 	TSharedPtr<SUsdSaveDialog> SaveDialogWidget;

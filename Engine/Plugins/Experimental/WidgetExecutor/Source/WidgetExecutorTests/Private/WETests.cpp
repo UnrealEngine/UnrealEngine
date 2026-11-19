@@ -791,7 +791,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 			{
 				ExtraWindow = SNew(SWindow)
 					.Title(FText::FromString(TEXT("WidgetExecutor Focus Thief Window")))
-					.ClientSize(FVector2D(220.0, 120.0))
+					.ClientSize(FVector2f(220.f, 120.f))
 					.SupportsMaximize(false)
 					.SupportsMinimize(false)
 					[
@@ -821,7 +821,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 						]
 					];
 				FSlateApplication::Get().AddWindow(ExtraWindow.ToSharedRef());
-				ExtraWindow->MoveWindowTo(FVector2D(550.0, 100.0));
+				ExtraWindow->MoveWindowTo(FVector2f(550.f, 100.f));
 				FSlateApplication::Get().Tick();
 
 				Executor().StartType(TypeInto(Thief->TextBox, TEXT("abc")),
@@ -1185,7 +1185,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 				// The selected value shows "Low" too, which was there before the click and must not be picked as the option.
 				ExtraWindow = SNew(SWindow)
 					.Title(FText::FromString(TEXT("WidgetExecutor In-Window Combo")))
-					.ClientSize(FVector2D(220.0, 220.0))
+					.ClientSize(FVector2f(220.f, 220.f))
 					.SupportsMaximize(false)
 					.SupportsMinimize(false)
 					[
@@ -1216,7 +1216,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 						]
 					];
 				FSlateApplication::Get().AddWindow(ExtraWindow.ToSharedRef());
-				ExtraWindow->MoveWindowTo(FVector2D(550.0, 100.0));
+				ExtraWindow->MoveWindowTo(FVector2f(550.f, 100.f));
 				FSlateApplication::Get().Tick();
 
 				TArray<TSharedRef<SWindow>> Windows;
@@ -1278,7 +1278,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 			{
 				Combo->Window = SNew(SWindow)
 					.Title(FText::FromString(TEXT("WidgetExecutor Cached Combo Window")))
-					.ClientSize(FVector2D(200.0, 100.0))
+					.ClientSize(FVector2f(200.f, 100.f))
 					.SupportsMaximize(false)
 					.SupportsMinimize(false)
 					[
@@ -1311,7 +1311,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 					];
 				FSlateApplication::Get().AddWindow(Combo->Window.ToSharedRef());
 				ExtraWindow = Combo->Window;
-				Combo->Window->MoveWindowTo(FVector2D(550.0, 100.0));
+				Combo->Window->MoveWindowTo(FVector2f(550.f, 100.f));
 				FSlateApplication::Get().Tick();
 
 				FWidgetExecutorSelectOptionRequest Request;
@@ -1356,7 +1356,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 		ASSERT_THAT(IsTrue(Response.bSuccess));
 		ASSERT_THAT(AreEqual(500, Response.Width));
 		ASSERT_THAT(AreEqual(650, Response.Height));
-		ASSERT_THAT(IsTrue(TestWindow->GetSizeInScreen().Equals(FVector2D(500.0, 650.0), 1.0)));
+		ASSERT_THAT(IsTrue(TestWindow->GetSizeInScreen().Equals(FVector2f(500.f, 650.f), 1.f)));
 	}
 
 	TEST_METHOD(ResizeWindow_NonPositiveSizeRefused)
@@ -1457,7 +1457,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 	{
 		const TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(FText::FromString(TEXT("WidgetExecutor Screenshot Window")))
-			.ClientSize(FVector2D(100.0, 100.0))
+			.ClientSize(FVector2f(100.f, 100.f))
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
 			[
@@ -1471,7 +1471,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 				]
 			];
 		FSlateApplication::Get().AddWindow(Window);
-		Window->MoveWindowTo(FVector2D(150.0, 150.0));
+		Window->MoveWindowTo(FVector2f(150.f, 150.f));
 		FSlateApplication::Get().Tick();
 		return Window;
 	}
@@ -1523,7 +1523,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 				const FWidgetExecutorScreenshotResponse Response = Executor().Screenshot(ScreenshotOf(OverflowButton));
 				ASSERT_THAT(IsTrue(HasImage(Response)));
 				// Cropped to the window's pixels, which a DPI scale makes more than its 100x100 units, not the button's.
-				const FVector2D WindowPixels = SmallWindow->GetViewportSize();
+				const FVector2D WindowPixels = FVector2D(SmallWindow->GetViewportSize());
 				ASSERT_THAT(IsTrue(Response.Width <= FMath::CeilToInt32(WindowPixels.X) && Response.Height <= FMath::CeilToInt32(WindowPixels.Y)));
 			});
 	}

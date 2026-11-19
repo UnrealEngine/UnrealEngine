@@ -828,7 +828,7 @@ namespace UE::UnrealCanvasBridge::Private::SceneReview
 			{
 				return false;
 			}
-			const FVector2D LocalSize = Viewport->GetCachedGeometry().GetLocalSize();
+			const FVector2D LocalSize = FVector2D(Viewport->GetCachedGeometry().GetLocalSize());
 			OutPosition *= LocalSize / FVector2D(Size);
 			OutPosition.X = FMath::Clamp(OutPosition.X + 12.0, 4.0, FMath::Max(4.0, LocalSize.X - 244.0));
 			OutPosition.Y = FMath::Clamp(OutPosition.Y - 36.0, 40.0, FMath::Max(40.0, LocalSize.Y - 50.0));
@@ -1227,7 +1227,7 @@ namespace UE::UnrealCanvasBridge::Private::SceneReview
 			AssetReviewKey = Request.Key;
 			AssetReviewWindow = SNew(SWindow)
 				.Title(LOCTEXT("AssetFeedbackTitle", "Unreal Canvas feedback"))
-				.ClientSize(FVector2D(360, 560))
+				.ClientSize(FVector2f(360.f, 560.f))
 				.SupportsMaximize(false)
 				.SupportsMinimize(false)
 				[

@@ -275,7 +275,7 @@ void SDisplayClusterLightCardTemplateList::RefreshTemplateList()
 			TemplateTreeItem->SlateBrush = MakeShared<FSlateBrush>();
 		
 			TemplateTreeItem->SlateBrush->SetResourceObject(Template->LightCardActor->Texture.Get());
-			TemplateTreeItem->SlateBrush->ImageSize = FVector2D(64.f, 64.f);
+			TemplateTreeItem->SlateBrush->ImageSize = FVector2f(64.f, 64.f);
 		}
 		
 		LightCardTemplateTree.Add(TemplateTreeItem);

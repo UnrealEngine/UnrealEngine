@@ -134,7 +134,7 @@ public:
 
 private:
 	/** Recompute the layout of the displayed graph after a pan, resize and/or zoom */
-	void UpdateLayout( const UE::Slate::FDeprecateVector2DParameter& LocalSize, const UE::Slate::FDeprecateVector2DParameter& Location, float ZoomAmount );
+	void UpdateLayout( const FVector2f& LocalSize, const FVector2f& Location, float ZoomAmount );
 
 	void BuildCommandList();
 
@@ -143,10 +143,10 @@ private:
 	mutable bool bIsComplete;
 
 	/** Last size of the window displaying the graph's canvas */
-	FDeprecateSlateVector2D LastLocalSize;
+	FVector2f LastLocalSize;
 
 	/** Last location of the upper left corner of the visible section of the graph's canvas */
-	FDeprecateSlateVector2D LastLocation;
+	FVector2f LastLocation;
 
 	/** Last zoom factor applied to the graph's canvas */
 	float LastZoomAmount;

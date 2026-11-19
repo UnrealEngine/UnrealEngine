@@ -298,21 +298,21 @@ int32 STutorialContent::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 		const FSlateBrush* BorderBrush = FEditorTutorialStyle::Get().GetBrush(TEXT("Tutorials.Highlight.Border"));
 					
 		const FGeometry& WidgetGeometry = CachedGeometry;
-		const FVector2D WindowSize = OutDrawElements.GetPaintWindow()->GetSizeInScreen();
+		const FVector2f WindowSize = OutDrawElements.GetPaintWindow()->GetSizeInScreen();
 
 		// We should be clipped by the window size, not our containing widget, as we want to draw outside the widget
 		FSlateRect WindowClippingRect(0.0f, 0.0f, WindowSize.X, WindowSize.Y);
 
-		FPaintGeometry ShadowGeometry((FVector2D(WidgetGeometry.AbsolutePosition) - FVector2D(ShadowBrush->Margin.Left, ShadowBrush->Margin.Top) * ShadowBrush->ImageSize * WidgetGeometry.Scale * TutorialConstants::ShadowScale),
-										((WidgetGeometry.GetLocalSize() * WidgetGeometry.Scale) + (FVector2D(ShadowBrush->Margin.Right * 2.0f, ShadowBrush->Margin.Bottom * 2.0f) * ShadowBrush->ImageSize * WidgetGeometry.Scale * TutorialConstants::ShadowScale)),
+		FPaintGeometry ShadowGeometry((FVector2f(WidgetGeometry.AbsolutePosition) - FVector2f(ShadowBrush->Margin.Left, ShadowBrush->Margin.Top) * ShadowBrush->ImageSize * WidgetGeometry.Scale * TutorialConstants::ShadowScale),
+										((WidgetGeometry.GetLocalSize() * WidgetGeometry.Scale) + (FVector2f(ShadowBrush->Margin.Right * 2.0f, ShadowBrush->Margin.Bottom * 2.0f) * ShadowBrush->ImageSize * WidgetGeometry.Scale * TutorialConstants::ShadowScale)),
 										WidgetGeometry.Scale * TutorialConstants::ShadowScale);
 		// draw highlight shadow
 		FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, ShadowGeometry, ShadowBrush, ESlateDrawEffect::None, ShadowTint);
 
-		FVector2D PulseOffset = FVector2D(PulseFactor * TutorialConstants::MaxBorderOffset, PulseFactor * TutorialConstants::MaxBorderOffset);
+		FVector2f PulseOffset = FVector2f(PulseFactor * TutorialConstants::MaxBorderOffset, PulseFactor * TutorialConstants::MaxBorderOffset);
 
-		FVector2D BorderPosition = (FVector2D(WidgetGeometry.AbsolutePosition) - ((FVector2D(BorderBrush->Margin.Left, BorderBrush->Margin.Top) * BorderBrush->ImageSize * WidgetGeometry.Scale) + PulseOffset));
-		FVector2D BorderSize = ((WidgetGeometry.Size * WidgetGeometry.Scale) + (PulseOffset * 2.0f) + (FVector2D(BorderBrush->Margin.Right * 2.0f, BorderBrush->Margin.Bottom * 2.0f) * BorderBrush->ImageSize * WidgetGeometry.Scale));
+		FVector2f BorderPosition = (FVector2f(WidgetGeometry.AbsolutePosition) - ((FVector2f(BorderBrush->Margin.Left, BorderBrush->Margin.Top) * BorderBrush->ImageSize * WidgetGeometry.Scale) + PulseOffset));
+		FVector2f BorderSize = ((WidgetGeometry.Size * WidgetGeometry.Scale) + (PulseOffset * 2.0f) + (FVector2f(BorderBrush->Margin.Right * 2.0f, BorderBrush->Margin.Bottom * 2.0f) * BorderBrush->ImageSize * WidgetGeometry.Scale));
 
 		FPaintGeometry BorderGeometry(BorderPosition, BorderSize, WidgetGeometry.Scale);
 
@@ -517,7 +517,7 @@ FVector2D STutorialContent::GetPosition() const
 
 FVector2D STutorialContent::GetSize() const
 {
-	return ContentWidget->GetDesiredSize();
+	return FVector2D(ContentWidget->GetDesiredSize());
 }
 
 FReply STutorialContent::OnCloseButtonClicked()
@@ -592,7 +592,7 @@ EVisibility STutorialContent::GetVisibility() const
 FSlateColor STutorialContent::GetBackgroundColor() const
 {
 	// note cant use IsHovered() here because our widget is SelfHitTestInvisible
-	const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+	const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 	return CachedContentGeometry.IsUnderLocation(CursorPos) ? FEditorTutorialStyle::Get().GetColor("Tutorials.Content.Color.Hovered") : FEditorTutorialStyle::Get().GetColor("Tutorials.Content.Color");
 }
 

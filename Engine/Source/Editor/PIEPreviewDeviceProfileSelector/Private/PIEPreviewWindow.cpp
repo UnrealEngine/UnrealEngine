@@ -291,7 +291,7 @@ void SPIEPreviewWindow::CreatePIEPreviewBezelOverlay(UTexture2D* pBezelImage)
 	if (pBezelImage != nullptr)
 	{
 		BezelBrush.SetResourceObject(pBezelImage);
-		BezelBrush.ImageSize = FVector2D(pBezelImage->GetSizeX(), pBezelImage->GetSizeY());
+		BezelBrush.ImageSize = FVector2f(pBezelImage->GetSizeX(), pBezelImage->GetSizeY());
 
 		auto GetBezelVisibility = [this]()
 		{
@@ -351,7 +351,7 @@ void SPIEPreviewWindow::PrepareWindow(FVector2D WindowPosition, const float Init
 
 	// place window to the required position and compute its size
 	ValidatePosition(WindowPosition);
-	MoveWindowTo(WindowPosition);
+	MoveWindowTo(FVector2f(WindowPosition));
 	SetWindowScaleFactor(InitialScaleFactor, false);
 
 	// update display resolution
@@ -361,7 +361,7 @@ void SPIEPreviewWindow::PrepareWindow(FVector2D WindowPosition, const float Init
 	IConsoleManager::Get().CallAllConsoleVariableSinks();
 
 	// the above call will reset the position of the window and set the wrong size (due to manual DPI) and we need to set it right
-	MoveWindowTo(WindowPosition);
+	MoveWindowTo(FVector2f(WindowPosition));
 	UpdateWindow();
 
 	// set needed event callbacks
@@ -428,7 +428,7 @@ void SPIEPreviewWindow::OnWindowMoved(const TSharedRef<SWindow>& Window)
 	ScaleWindow(CurrentScaleFactor);
 
 	// save the position so we can restore it if the session is restarted
-	FVector2D WindowPos = GetPositionInScreen();
+	FVector2f WindowPos = GetPositionInScreen();
 
 	auto* Settings = GetMutableDefault<UPIEPreviewSettings>();
 	Settings->WindowPosX = FMath::CeilToInt32(WindowPos.X);
@@ -444,7 +444,7 @@ void SPIEPreviewWindow::OnDisplayDPIChanged(TSharedRef<SWindow> Window)
 
 float SPIEPreviewWindow::ComputeDPIScaleFactor()
 {
-	FVector2D WindowPos = GetPositionInScreen();
+	FVector2f WindowPos = GetPositionInScreen();
 	int32 PointX = FMath::RoundToInt32(WindowPos.X);
 	int32 PointY = FMath::RoundToInt32(WindowPos.Y);
 
@@ -460,7 +460,7 @@ float SPIEPreviewWindow::ComputeScaleToDeviceSizeFactor() const
 	FDisplayMetrics DisplayMetrics;
 	FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
 
-	FVector2D WindowPos = GetPositionInScreen();
+	FVector2f WindowPos = GetPositionInScreen();
 	int32 PointX = FMath::RoundToInt32(WindowPos.X);
 	int32 PointY = FMath::RoundToInt32(WindowPos.Y);
 
@@ -554,7 +554,7 @@ void SPIEPreviewWindow::UpdateWindow()
 
 	// compute position window position
 	// try to maintain its old top left corner position, but while keeping it inside the desktop area
-	FVector2D WindowPos = GetPositionInScreen();
+	FVector2f WindowPos = GetPositionInScreen();
 	int32 PosX = (int32)WindowPos.X;
 	int32 PosY = (int32)WindowPos.Y;
 
@@ -573,7 +573,7 @@ void SPIEPreviewWindow::UpdateWindow()
 	}
 	PosY = FMath::Max(DisplayMetrics.VirtualDisplayRect.Top, PosY);
 
-	ReshapeWindow(FVector2D(PosX, PosY), FVector2D(Device->GetWindowWidth(), Device->GetWindowHeight()));
+	ReshapeWindow(FVector2f(PosX, PosY), FVector2f(Device->GetWindowWidth(), Device->GetWindowHeight()));
 
 	// offset the viewport widget into its correct location
 	ContentSlot->SetPadding(Device->GetViewportMargin());

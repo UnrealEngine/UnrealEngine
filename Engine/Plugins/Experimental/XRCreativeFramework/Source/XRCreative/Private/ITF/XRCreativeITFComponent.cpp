@@ -698,7 +698,7 @@ void UXRCreativeITFComponent::ToolsTick(float InDeltaTime)
 	FInputDeviceState InputState = CurrentMouseState;
 	InputState.InputDevice = EInputDevices::Mouse;
 
-	FVector2D MousePosition = FSlateApplication::Get().GetCursorPos();
+	FVector2f MousePosition = FSlateApplication::Get().GetCursorPos();
 	FModifierKeysState ModifierState = FSlateApplication::Get().GetModifierKeys();
 
 	// update modifier keys
@@ -717,7 +717,7 @@ void UXRCreativeITFComponent::ToolsTick(float InDeltaTime)
 	}
 
 	// why do we need this scale here? what is it for?
-	FVector2D ViewportMousePos = ViewportGeometry.Scale * ViewportGeometry.AbsoluteToLocal(MousePosition);
+	FVector2D ViewportMousePos = FVector2D(ViewportGeometry.Scale * ViewportGeometry.AbsoluteToLocal(MousePosition));
 #endif // #ifdef XRCREATIVE_CALC_ITF_MOUSE_2D
 
 	FSceneViewport* Viewport = ViewportClient->GetGameViewport();

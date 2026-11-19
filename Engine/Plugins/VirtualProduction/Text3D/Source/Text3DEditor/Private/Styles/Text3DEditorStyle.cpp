@@ -19,7 +19,7 @@ FText3DEditorStyle::FText3DEditorStyle()
 
 	// ClassIcon
 	Set("ClassIcon.Text3DActor", new IMAGE_BRUSH("Text3DActor_16x", Icon16x16));
-	Set("ClassThumbnail.Text3DActor", new IMAGE_BRUSH("Text3DActor_64x", FVector2D (64.0f, 64.0f)));
+	Set("ClassThumbnail.Text3DActor", new IMAGE_BRUSH("Text3DActor_64x", FVector2f (64.0f, 64.0f)));
 
 	// Alignments
 	Set("Icons.Alignment.Left", new IMAGE_BRUSH_SVG("AlignLeft", Icon16x16));

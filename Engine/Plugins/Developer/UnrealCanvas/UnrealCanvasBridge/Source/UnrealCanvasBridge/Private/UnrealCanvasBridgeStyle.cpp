@@ -16,9 +16,9 @@ FUnrealCanvasBridgeStyle::FUnrealCanvasBridgeStyle()
 		SetContentRoot(FPaths::Combine(Plugin->GetBaseDir(), TEXT("Resources")));
 	}
 
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon26x26(26.0f, 26.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon26x26(26.0f, 26.0f);
 
 	Set("UnrealCanvasBridge.TabIcon", new UNREALCANVAS_IMAGE_BRUSH_SVG("Canvas_16", Icon16x16));
 	Set("UnrealCanvasBridge.ToolbarIcon", new UNREALCANVAS_IMAGE_BRUSH_SVG("Canvas_20", Icon20x20));

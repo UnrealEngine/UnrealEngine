@@ -99,7 +99,7 @@ void SCalibrationDiagnosticsImageViewer::Construct(const FArguments& InArgs)
 				];
 
 			FIntVector2 ImageSize = ImageViewers[Index]->GetImageSize();
-			FSlateRect InitialArea(FVector2D::ZeroVector, FVector2D(ImageSize));
+			FSlateRect InitialArea(FVector2f::ZeroVector, FVector2f(static_cast<float>(ImageSize.X), static_cast<float>(ImageSize.Y)));
 
 			Options->AreaOfInterestsForCameras[Index].SetFromSlateRect(InitialArea);
 		}
@@ -364,7 +364,7 @@ void SCalibrationDiagnosticsImageViewer::ShowDetectedFeatures(FBox2d InUVRegion,
 		return;
 	}
 
-	const FVector2D WidgetSize = InAllottedGeometry.GetLocalSize();
+	const FVector2D WidgetSize = FVector2D(InAllottedGeometry.GetLocalSize());
 	const FIntVector2 ImageSize = ImageViewers[InCameraIndex]->GetImageSize();
 
 	const FVector2D ImageSizeVector(ImageSize.X, ImageSize.Y);
@@ -393,8 +393,8 @@ void SCalibrationDiagnosticsImageViewer::ShowDetectedFeatures(FBox2d InUVRegion,
 
 		FSlateRect AreaOfInterest = Options->AreaOfInterestsForCameras[InCameraIndex].GetSlateRect();
 
-		if (!AreaOfInterest.ContainsPoint(CameraPoints[PointIndex]) ||
-			!AreaOfInterest.ContainsPoint(ReprojectedPoints[PointIndex]))
+		if (!AreaOfInterest.ContainsPoint(FVector2f(CameraPoints[PointIndex])) ||
+			!AreaOfInterest.ContainsPoint(FVector2f(ReprojectedPoints[PointIndex])))
 		{
 			continue;
 		}
@@ -410,7 +410,7 @@ void SCalibrationDiagnosticsImageViewer::ShowDetectedFeatures(FBox2d InUVRegion,
 		static constexpr float MinReprojectionError = FMetaHumanCalibrationErrorAnalysis::MinRMS;
 		FLinearColor HeatColor = HandleErrorColor(Error, MinReprojectionError, Options->ReprojectionErrorThreshold).GetSpecifiedColor();
 
-		TArray<FVector2D> LinePoints = { ScaledCameraPoint, ScaledReprojectedPoint };
+		TArray<FVector2f> LinePoints = { FVector2f(ScaledCameraPoint), FVector2f(ScaledReprojectedPoint) };
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
 			OutLayerId,
@@ -429,7 +429,7 @@ void SCalibrationDiagnosticsImageViewer::ShowAreaOfInterest(FBox2d InUVRegion, c
 {
 	using namespace UE::MetaHuman::Points;
 
-	const FVector2D WidgetSize = InAllottedGeometry.GetLocalSize();
+	const FVector2D WidgetSize = FVector2D(InAllottedGeometry.GetLocalSize());
 	const FIntVector2 ImageSize = ImageViewers[InCameraIndex]->GetImageSize();
 
 	const FVector2D ImageSizeVector(ImageSize.X, ImageSize.Y);
@@ -442,21 +442,21 @@ void SCalibrationDiagnosticsImageViewer::ShowAreaOfInterest(FBox2d InUVRegion, c
 	FSlateRect AreaOfInterest = Options->AreaOfInterestsForCameras[InCameraIndex].GetSlateRect();
 
 	// No need to show the area of interest if the area is the full image
-	if (AreaOfInterest.GetTopLeft() == FVector2D::ZeroVector &&
-		AreaOfInterest.GetBottomRight() == ImageSizeVector)
+	if (AreaOfInterest.GetTopLeft() == FVector2f::ZeroVector &&
+		AreaOfInterest.GetBottomRight() == FVector2f(ImageSizeVector))
 	{
 		return;
 	}
 
-	FVector2D ActualCellSize = MapTextureSizeToLocalWidgetSize(AreaOfInterest.GetTopLeft(), AreaOfInterest.GetSize(), ImageSizeVector, InUVRegion, WidgetSize);
-	FVector2D TopLeft = MapTexturePointToLocalWidgetSpace(AreaOfInterest.GetTopLeft(), ImageSizeVector, InUVRegion, WidgetSize);
+	FVector2D ActualCellSize = MapTextureSizeToLocalWidgetSize(FVector2D(AreaOfInterest.GetTopLeft()), FVector2D(AreaOfInterest.GetSize()), ImageSizeVector, InUVRegion, WidgetSize);
+	FVector2D TopLeft = MapTexturePointToLocalWidgetSpace(FVector2D(AreaOfInterest.GetTopLeft()), ImageSizeVector, InUVRegion, WidgetSize);
 
 	TopLeft = FVector2D::Clamp(TopLeft, FVector2D::ZeroVector, WidgetSize);
 
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		OutLayerId,
-		InAllottedGeometry.ToPaintGeometry(ActualCellSize, FSlateLayoutTransform(TopLeft)),
+		InAllottedGeometry.ToPaintGeometry(FVector2f(ActualCellSize), FSlateLayoutTransform(FVector2f(TopLeft))),
 		FAppStyle::GetBrush(TEXT("MarqueeSelection")),
 		ESlateDrawEffect::NoPixelSnapping
 	);
@@ -467,7 +467,7 @@ void SCalibrationDiagnosticsImageViewer::ShowGridMap(FBox2d InUVRegion, const FG
 {
 	using namespace UE::MetaHuman::Points;
 
-	const FVector2D WidgetSize = InAllottedGeometry.GetLocalSize();
+	const FVector2D WidgetSize = FVector2D(InAllottedGeometry.GetLocalSize());
 	const FVector2D ImageSize = FVector2D(ImageViewers[InCameraIndex]->GetImageSize());
 
 	const FString& Name = CaptureData->ImageSequences[InCameraIndex]->GetName();
@@ -510,7 +510,7 @@ void SCalibrationDiagnosticsImageViewer::ShowGridMap(FBox2d InUVRegion, const FG
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			OutLayerId,
-			InAllottedGeometry.ToPaintGeometry(ActualCellSize, FSlateLayoutTransform(FVector2D::Clamp(BeginCellPoint, FVector2D(0.0, 0.0), WidgetSize))),
+			InAllottedGeometry.ToPaintGeometry(FVector2f(ActualCellSize), FSlateLayoutTransform(FVector2f(FVector2D::Clamp(BeginCellPoint, FVector2D(0.0, 0.0), WidgetSize)))),
 			FCoreStyle::Get().GetBrush("WhiteBrush"),
 			ESlateDrawEffect::NoPixelSnapping,
 			Color
@@ -539,7 +539,7 @@ void SCalibrationDiagnosticsImageViewer::ShowGridMap(FBox2d InUVRegion, const FG
 			FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
 		const FText Text = TextBuilder.ToText();
-		FVector2D FontSize = FontMeasure->Measure(Text, FontInfo);
+		FVector2D FontSize = FVector2D(FontMeasure->Measure(Text, FontInfo));
 
 		FontLocation.X -= FontSize.X / 2;
 		FontLocation.Y -= FontSize.Y / 2;
@@ -549,7 +549,7 @@ void SCalibrationDiagnosticsImageViewer::ShowGridMap(FBox2d InUVRegion, const FG
 		{
 			FSlateDrawElement::MakeText(OutDrawElements,
 										OutLayerId,
-										InAllottedGeometry.ToPaintGeometry(InAllottedGeometry.Size, FSlateLayoutTransform(FontLocation)),
+										InAllottedGeometry.ToPaintGeometry(InAllottedGeometry.Size, FSlateLayoutTransform(FVector2f(FontLocation))),
 										Text,
 										FontInfo,
 										ESlateDrawEffect::NoPixelSnapping,
@@ -835,8 +835,8 @@ void SCalibrationDiagnosticsImageViewer::UpdateAfterSelection(FSlateRect InSlate
 
 	FVector2D TextureSize = FVector2D(ImageViewers[InCameraIndex]->GetImageSize());
 
-	FVector2D TopLeft = MapWidgetPointToTextureSpace(InSlateRect.GetTopLeft(), InWidgetSize, InUvRegion, TextureSize);
-	FVector2D BottomRight = MapWidgetPointToTextureSpace(InSlateRect.GetBottomRight(), InWidgetSize, InUvRegion, TextureSize);
+	FVector2D TopLeft = MapWidgetPointToTextureSpace(FVector2D(InSlateRect.GetTopLeft()), InWidgetSize, InUvRegion, TextureSize);
+	FVector2D BottomRight = MapWidgetPointToTextureSpace(FVector2D(InSlateRect.GetBottomRight()), InWidgetSize, InUvRegion, TextureSize);
 
 	TopLeft = FVector2D::Clamp(TopLeft, FVector2D::ZeroVector, TextureSize);
 	BottomRight = FVector2D::Clamp(BottomRight, FVector2D::ZeroVector, TextureSize);

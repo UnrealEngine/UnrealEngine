@@ -406,7 +406,7 @@ const FSlateBrush& SUnrealCanvasPunchPlanPicture::CheckerBrush() const
 			CheckerTile.SetResourceObject(Texture);
 			CheckerTile.DrawAs = ESlateBrushDrawType::Image;
 			CheckerTile.Tiling = ESlateBrushTileType::Both;
-			CheckerTile.ImageSize = FVector2D(2.0 * UnrealCanvasPunchPlanDefs::CheckerCell);
+			CheckerTile.ImageSize = FVector2f(static_cast<float>(2.0 * UnrealCanvasPunchPlanDefs::CheckerCell));
 		}
 	}
 	return CheckerTile;

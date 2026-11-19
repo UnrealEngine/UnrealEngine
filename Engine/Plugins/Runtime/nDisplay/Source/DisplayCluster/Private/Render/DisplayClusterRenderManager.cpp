@@ -763,7 +763,7 @@ void FDisplayClusterRenderManager::ResizeWindow(int32 WinX, int32 WinY, int32 Re
 	UE_LOGF(LogDisplayClusterRender, Log, "Adjusting game window: pos [%d, %d],  size [%d x %d]", WinX, WinY, ResX, ResY);
 
 	// Adjust window position/size
-	Window->ReshapeWindow(FVector2D(WinX, WinY), FVector2D(ResX, ResY));
+	Window->ReshapeWindow(FVector2f(static_cast<float>(WinX), static_cast<float>(WinY)), FVector2f(static_cast<float>(ResX), static_cast<float>(ResY)));
 }
 
 void FDisplayClusterRenderManager::OnViewportCreatedHandler_CheckViewportClass() const

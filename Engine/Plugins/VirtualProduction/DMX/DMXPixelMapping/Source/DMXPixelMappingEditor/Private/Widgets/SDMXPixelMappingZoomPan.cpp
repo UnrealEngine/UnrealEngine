@@ -38,10 +38,10 @@ void SDMXPixelMappingZoomPan::OnArrangeChildren(const FGeometry& AllottedGeometr
 		AlignmentArrangeResult XResult = AlignChild<Orient_Horizontal>(AllottedGeometry.Size.X, ChildSlot, SlotPadding, 1);
 		AlignmentArrangeResult YResult = AlignChild<Orient_Vertical>(AllottedGeometry.Size.Y, ChildSlot, SlotPadding, 1);
 		
-		const FVector2D Size = ChildSlot.GetWidget()->GetDesiredSize().ClampAxes(0.f, GMaxTextureDimensions);
+		const FVector2D Size = FVector2D(ChildSlot.GetWidget()->GetDesiredSize().ClampAxes(0.f, GMaxTextureDimensions));
 		ArrangedChildren.AddWidget( ChildVisibility, AllottedGeometry.MakeChild(
 				ChildSlot.GetWidget(),
-				FVector2D(XResult.Offset, YResult.Offset) - ViewOffset.Get(),
+				FVector2f(FVector2D(XResult.Offset, YResult.Offset) - ViewOffset.Get()),
 				ChildSlot.GetWidget()->GetDesiredSize(),
 				ZoomAmount.Get()
 		) );

@@ -19,10 +19,10 @@ FAvaMediaEditorStyle::FAvaMediaEditorStyle()
 {
 	SetParentStyleName(FAppStyle::GetAppStyleSetName());
 
-	const FVector2D Icon12x12(12.0f, 12.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
+	const FVector2f Icon12x12(12.0f, 12.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon64x64(64.0f, 64.0f);
 
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
 	check(Plugin.IsValid());

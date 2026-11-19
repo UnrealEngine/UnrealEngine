@@ -11,8 +11,8 @@ class FChaosFleshEditorStyle final : public FSlateStyleSet
 public:
 	FChaosFleshEditorStyle() : FSlateStyleSet("ChaosFleshEditorStyle")
 	{
-		const FVector2D Icon16x16(16.f, 16.f);
-		const FVector2D Icon64x64(64.f, 64.f);
+		const FVector2f Icon16x16(16.f, 16.f);
+		const FVector2f Icon64x64(64.f, 64.f);
 
 		SetContentRoot(IPluginManager::Get().FindPlugin("ChaosFlesh")->GetBaseDir() / TEXT("Resources"));
 		Set("ClassIcon.ChaosDeformableSolver", new FSlateVectorImageBrush(RootToContentDir(TEXT("ChaosSolver_16.svg")), Icon16x16));

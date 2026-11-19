@@ -2952,7 +2952,7 @@ bool FAnimGenOfflineManualCharacterAuthoringTest::RunTest(const FString& Paramet
 			Sequencer->ForceEvaluate();
 			const TSharedRef<SButton> KeyButton = StaticCastSharedRef<SButton>(Controls->GetChildren()->GetChildAt(1));
 			KeyButton->SetClickMethod(EButtonClickMethod::MouseDown);
-			const FPointerEvent Click(0, FVector2D::ZeroVector, FVector2D::ZeroVector, TSet<FKey>({EKeys::LeftMouseButton}), EKeys::LeftMouseButton, 0.0f, FModifierKeysState());
+			const FPointerEvent Click(0, FVector2f::ZeroVector, FVector2f::ZeroVector, TSet<FKey>({EKeys::LeftMouseButton}), EKeys::LeftMouseButton, 0.0f, FModifierKeysState());
 			KeyButton->OnMouseButtonDown(FGeometry(), Click);
 			UAnimGenOfflinePoseGenerator* Generator = Section->GetPoseGenerator();
 			if (!Generator)

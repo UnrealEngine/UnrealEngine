@@ -21,8 +21,8 @@ class FGeoReferencingEditorModule : public IModuleInterface
 		StyleSet = MakeUnique<FSlateStyleSet>(FName(TEXT("GeoReferencingStyle")));
 		StyleSet->SetContentRoot(RootDir);
 
-		StyleSet->Set("ClassIcon.GeoReferencingSystem", new IMAGE_BRUSH("GeoReferencingSystem_16x", FVector2D(16.0f, 16.0f)));
-		StyleSet->Set("ClassThumbnail.GeoReferencingSystem", new IMAGE_BRUSH("GeoReferencingSystem_64x", FVector2D(64.0f, 64.0f)));
+		StyleSet->Set("ClassIcon.GeoReferencingSystem", new IMAGE_BRUSH("GeoReferencingSystem_16x", FVector2f(16.0f, 16.0f)));
+		StyleSet->Set("ClassThumbnail.GeoReferencingSystem", new IMAGE_BRUSH("GeoReferencingSystem_64x", FVector2f(64.0f, 64.0f)));
 
 		FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 	}

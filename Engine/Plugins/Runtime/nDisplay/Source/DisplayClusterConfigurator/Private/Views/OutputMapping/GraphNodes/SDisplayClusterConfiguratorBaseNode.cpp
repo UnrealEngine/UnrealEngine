@@ -376,7 +376,7 @@ void SDisplayClusterConfiguratorBaseNode::BeginUserInteraction() const
 	UDisplayClusterConfiguratorBaseNode* EdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorBaseNode>();
 
 	bool bIsInteractingDirectly = false;
-	const FVector2D CursorPos = GetOwnerPanel()->PanelCoordToGraphCoord(GetOwnerPanel()->GetTickSpaceGeometry().AbsoluteToLocal(FSlateApplication::Get().GetCursorPos()));
+	const FVector2D CursorPos = FVector2D(GetOwnerPanel()->PanelCoordToGraphCoord(GetOwnerPanel()->GetTickSpaceGeometry().AbsoluteToLocal(FVector2f(FSlateApplication::Get().GetCursorPos()))));
 
 	if (EdNode->GetNodeBounds().IsInside(CursorPos))
 	{
@@ -460,7 +460,7 @@ void SDisplayClusterConfiguratorBaseNode::SetNodeSize(const FVector2D InLocalSiz
 		AlignmentOffset.Y = FMath::Max(AlignmentOffset.Y, -BestSize.Y);
 	}
 
-	GraphNode->ResizeNode(UE::Slate::FDeprecateVector2DParameter(BestSize + AlignmentOffset));
+	GraphNode->ResizeNode(FVector2f(BestSize + AlignmentOffset));
 
 	// If the parent node is being auto-positioned, add it to the undo stack here because we need to store its old position with the this node's old position
 	// so that if the move operation is undone, this node can appropriately reset the backing config object's position without requiring a full auto-positioning pass.

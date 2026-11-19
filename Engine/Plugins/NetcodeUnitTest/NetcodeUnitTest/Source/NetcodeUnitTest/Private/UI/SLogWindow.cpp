@@ -7,8 +7,8 @@ void SLogWindow::Construct(const FArguments& InArgs, FString InTitle, float Wind
 								float WindowHeight)
 {
 	SWindow::Construct(SWindow::FArguments()
-			.ClientSize(FVector2D(WindowWidth, WindowHeight))
-			.ScreenPosition(FVector2D(WindowPosX, WindowPosY))
+			.ClientSize(FVector2f(WindowWidth, WindowHeight))
+			.ScreenPosition(FVector2f(WindowPosX, WindowPosY))
 			.Title(FText::FromString(InTitle))
 			.SizingRule(ESizingRule::UserSized)
 			.AutoCenter(EAutoCenter::None)
@@ -19,9 +19,9 @@ void SLogWindow::Construct(const FArguments& InArgs, FString InTitle, float Wind
 			]);
 
 	// Due to ClientSize not accounting for the full size of the window (it's usually a bit oversized), fix that up now
-	FVector2D OversizeSize = GetWindowSizeFromClientSize(FVector2D(WindowWidth, WindowHeight));
+	FVector2f OversizeSize = GetWindowSizeFromClientSize(FVector2f(WindowWidth, WindowHeight));
 
-	Resize(FVector2D(WindowWidth - (OversizeSize.X - WindowWidth), WindowHeight - (OversizeSize.Y - WindowHeight)));
+	Resize(FVector2f(WindowWidth - (OversizeSize.X - WindowWidth), WindowHeight - (OversizeSize.Y - WindowHeight)));
 
 	SetOnWindowClosed(FOnWindowClosed::CreateSP(this, &SLogWindow::NotifyWindowClosed));
 	SetOnWindowMoved(FOnWindowMoved::CreateSP(this, &SLogWindow::NotifyWindowMoved));

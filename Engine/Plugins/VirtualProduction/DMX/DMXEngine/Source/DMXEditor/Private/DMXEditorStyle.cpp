@@ -18,16 +18,16 @@
 FDMXEditorStyle::FDMXEditorStyle()
 	: FSlateStyleSet("DMXEditorStyle")
 {
-	static const FVector2D Icon8x8(8.f, 8.f);
-	static const FVector2D Icon16x16(16.f, 16.f);
-	static const FVector2D Icon64x64(64.f, 64.f);
+	static const FVector2f Icon8x8(8.f, 8.f);
+	static const FVector2f Icon16x16(16.f, 16.f);
+	static const FVector2f Icon64x64(64.f, 64.f);
 
-	static const FVector2D Icon20x20(20.f, 20.f);
-	static const FVector2D Icon40x40(40.f, 40.f);
-	static const FVector2D Icon50x40(50.f, 40.f);
-	static const FVector2D Icon34x29(34.f, 29.f);
-	static const FVector2D Icon51x30(51.f, 30.f);
-	static const FVector2D Icon51x31(51.f, 31.f);
+	static const FVector2f Icon20x20(20.f, 20.f);
+	static const FVector2f Icon40x40(40.f, 40.f);
+	static const FVector2f Icon50x40(50.f, 40.f);
+	static const FVector2f Icon34x29(34.f, 29.f);
+	static const FVector2f Icon51x30(51.f, 30.f);
+	static const FVector2f Icon51x31(51.f, 31.f);
 
 	const FSlateColor SelectorColor = FAppStyle::GetSlateColor("SelectorColor");
 
@@ -76,7 +76,7 @@ FDMXEditorStyle::FDMXEditorStyle()
 		const FTextBlockStyle NormalText = FTextBlockStyle()
 			.SetFont(DEFAULT_FONT("Regular", 9))
 			.SetColorAndOpacity(FSlateColor::UseForeground())
-			.SetShadowOffset(FVector2D::ZeroVector)
+			.SetShadowOffset(FVector2f::ZeroVector)
 			.SetShadowColorAndOpacity(FLinearColor::Black)
 			.SetHighlightColor(FLinearColor(0.02f, 0.3f, 0.0f))
 			.SetHighlightShape(BOX_BRUSH("Common/TextBlockHighlightShape", FMargin(3.f / 8.f)));
@@ -207,7 +207,7 @@ FDMXEditorStyle::FDMXEditorStyle()
 			.SetDropIndicator_Below(CORE_BOX_BRUSH("Common/DropZoneIndicator_Below", FMargin(10.0f / 16.0f, 0, 0, 10.0f / 16.0f), FLinearColor(1.f, 1.f, 1.f, .7f)))
 		);
 
-		Set("FixturePatchFragment.ConflictBackground", new IMAGE_BRUSH("FixturePatch_ConflictBack_36x", FVector2D(36.f, 36.f), FStyleColors::Warning, ESlateBrushTileType::Both));
+		Set("FixturePatchFragment.ConflictBackground", new IMAGE_BRUSH("FixturePatch_ConflictBack_36x", FVector2f(36.f, 36.f), FStyleColors::Warning, ESlateBrushTileType::Both));
 	}
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);

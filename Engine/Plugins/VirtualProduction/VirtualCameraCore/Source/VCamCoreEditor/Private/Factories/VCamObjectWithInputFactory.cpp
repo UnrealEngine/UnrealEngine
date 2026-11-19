@@ -40,7 +40,7 @@ bool UVCamObjectWithInputFactory::ConfigureProperties()
 			AssetThumbnailPool = MakeShared<FAssetThumbnailPool>(1);
 			PickerWindow = SNew(SWindow)
 				.Title(LOCTEXT("PickerTitle", "Select Input Mapping Context"))
-				.ClientSize(FVector2D(450, 150))
+				.ClientSize(FVector2f(450, 150))
 				.SupportsMinimize(false)
 				.SupportsMaximize(false)
 				[

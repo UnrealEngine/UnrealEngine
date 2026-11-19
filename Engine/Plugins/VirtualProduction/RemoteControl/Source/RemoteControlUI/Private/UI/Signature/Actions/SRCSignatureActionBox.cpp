@@ -45,7 +45,7 @@ void SRCSignatureActionBox::Construct(const FArguments& InArgs, const TSharedRef
 			SAssignNew(ActionListBox, SScrollBox)
 			.ConsumeMouseWheel(EConsumeMouseWheel::Always)
 			.Orientation(EOrientation::Orient_Horizontal)
-			.ScrollBarThickness(FVector2D(2.f))
+			.ScrollBarThickness(FVector2f(2.f))
 		];
 
 	Refresh();

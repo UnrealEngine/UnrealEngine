@@ -62,10 +62,10 @@ FLinearColor FSequencerPlaylistsStyle::MakeColorVariation(FLinearColor InColor, 
 
 TSharedRef<FSlateStyleSet> FSequencerPlaylistsStyle::Create()
 {
-	static const FVector2D Icon12x12(12.0f, 12.0f);
-	static const FVector2D Icon16x16(16.0f, 16.0f);
-	static const FVector2D Icon20x20(20.0f, 20.0f);
-	static const FVector2D Icon24x24(24.0f, 24.0f);
+	static const FVector2f Icon12x12(12.0f, 12.0f);
+	static const FVector2f Icon16x16(16.0f, 16.0f);
+	static const FVector2f Icon20x20(20.0f, 20.0f);
+	static const FVector2f Icon24x24(24.0f, 24.0f);
 
 	const FString PluginContentRoot = IPluginManager::Get().FindPlugin("SequencerPlaylists")->GetBaseDir() / TEXT("Resources");
 	const FString EngineSlateDir = FPaths::EngineContentDir() / TEXT("Slate");
@@ -121,7 +121,7 @@ TSharedRef<FSlateStyleSet> FSequencerPlaylistsStyle::Create()
 			ON_SCOPE_EXIT{ Style->SetContentRoot(PluginContentRoot); };
 
 			FComboButtonStyle MainToolbarSettingsComboButtonStyle = FComboButtonStyle(SlimToolbarStyle.SettingsComboButton)
-				.SetDownArrowImage(IMAGE_BRUSH_SVG("Starship/Common/ellipsis-vertical-narrow", FVector2D(4, 16)));
+				.SetDownArrowImage(IMAGE_BRUSH_SVG("Starship/Common/ellipsis-vertical-narrow", FVector2f(4, 16)));
 			MainToolbarStyle.SetSettingsComboButtonStyle(MainToolbarSettingsComboButtonStyle);
 		}
 
@@ -273,7 +273,7 @@ TSharedRef<FSlateStyleSet> FSequencerPlaylistsStyle::Create()
 		// Engine/Content/Slate/...
 		{
 			Style->SetContentRoot(EngineSlateDir);
-			Style->Set("SequencerPlaylists.Ellipsis", new IMAGE_BRUSH_SVG("Starship/Common/ellipsis-vertical-narrow", FVector2D(6, 24)));
+			Style->Set("SequencerPlaylists.Ellipsis", new IMAGE_BRUSH_SVG("Starship/Common/ellipsis-vertical-narrow", FVector2f(6, 24)));
 		}
 
 		// Engine/Content/Editor/Slate/...

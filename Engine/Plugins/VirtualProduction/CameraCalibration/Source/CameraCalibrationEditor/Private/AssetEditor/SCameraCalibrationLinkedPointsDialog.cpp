@@ -242,7 +242,7 @@ void SCameraCalibrationLinkedPointsDialog::OpenWindow(const FText& WindowTitle, 
 {
 	TSharedRef<SWindow> ModalWindow = SNew(SWindow)
 		.Title(WindowTitle)
-		.ClientSize(FVector2D(570, 420));
+		.ClientSize(FVector2f(570, 420));
 
 	DialogBox->WindowWeakPtr = ModalWindow;
 	ModalWindow->SetContent(DialogBox);

@@ -30,7 +30,7 @@ FVector2D FWhiteSpaceTextRun::Measure( int32 StartIndex, int32 EndIndex, float S
 	}
 
 	const TSharedRef< FSlateFontMeasure > FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	FVector2D Size = FontMeasure->Measure( **Text, StartIndex, EndIndex, Style.Font, true, Scale ) + ShadowOffsetToApply;
+	FVector2D Size = FVector2D(FontMeasure->Measure( **Text, StartIndex, EndIndex, Style.Font, true, Scale )) + ShadowOffsetToApply;
 
 	Size.X -= TabWidth * (float)TabCount * Scale;
 	Size.X += SpaceWidth * (float)(TabCount * NumSpacesPerTab) * Scale;

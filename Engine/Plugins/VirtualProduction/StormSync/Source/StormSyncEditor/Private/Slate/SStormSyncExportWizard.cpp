@@ -243,7 +243,7 @@ void SStormSyncExportWizard::OpenWizard(const TArray<FName>& InInitialPackageNam
 {
 	const TSharedRef<SWindow> ReportWindow = SNew(SWindow)
 		.Title(LOCTEXT("Window_Title", "Storm Sync | Export files to local pak"))
-		.ClientSize(FVector2D(960, 700))
+		.ClientSize(FVector2f(960.f, 700.f))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
 		[

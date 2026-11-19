@@ -475,7 +475,7 @@ void UE::RenderGrid::Private::SRenderGridViewerPreview::SetImageTexture(UTexture
 			ImageBackground->SetImage(&ImageBrushEmpty);
 		}
 		ImageBrush.SetResourceObject(nullptr);
-		ImageBrush.SetImageSize(FVector2D(0, 0));
+		ImageBrush.SetImageSize(FVector2f(0.f, 0.f));
 		ImageTexture = nullptr;
 	}// cleanup <<
 
@@ -505,7 +505,7 @@ void UE::RenderGrid::Private::SRenderGridViewerPreview::SetImageTexture(UTexture
 				ImageBrush.DrawAs = ESlateBrushDrawType::Type::Image;
 				ImageBrush.ImageType = ESlateBrushImageType::Type::FullColor;
 				ImageBrush.SetResourceObject(ImageTexture.Get());
-				ImageBrush.SetImageSize(FVector2D(ImageWidth, ImageHeight));
+				ImageBrush.SetImageSize(FVector2f(ImageWidth, ImageHeight));
 				Image->SetImage(&ImageBrush);
 				ImageBackground->SetImage(FCoreStyle::Get().GetBrush("Checkerboard"));
 			}

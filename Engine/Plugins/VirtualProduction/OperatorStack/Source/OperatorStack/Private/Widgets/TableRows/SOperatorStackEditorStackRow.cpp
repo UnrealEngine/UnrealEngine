@@ -139,12 +139,12 @@ int32 SOperatorStackEditorStackRow::OnPaintDropIndicator(EItemDropZone InZone, c
 			const FSlateBrush* DropIndicatorBrush = GetDropIndicatorBrush(InZone);
 
 			constexpr float OffsetX = 10.0f;
-			const FVector2D Offset(OffsetX * GetIndentLevel(), 0.f);
+			const FVector2f Offset(OffsetX * GetIndentLevel(), 0.f);
 			FSlateDrawElement::MakeBox
 			(
 				OutDrawElements,
 				InLayerId++,
-				InGeometry.ToPaintGeometry(FVector2D(InGeometry.GetLocalSize() - Offset), FSlateLayoutTransform(Offset)),
+				InGeometry.ToPaintGeometry(InGeometry.GetLocalSize() - Offset,FSlateLayoutTransform(Offset)),
 				DropIndicatorBrush,
 				ESlateDrawEffect::None,
 				DropIndicatorBrush->GetTint(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint()

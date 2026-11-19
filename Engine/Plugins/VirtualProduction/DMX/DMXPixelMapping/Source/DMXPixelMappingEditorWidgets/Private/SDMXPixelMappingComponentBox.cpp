@@ -56,7 +56,7 @@ void SDMXPixelMappingComponentBox::SetLocalSize(const FVector2D& NewLocalSize)
 	ComponentBox->SetHeightOverride(NewLocalSize.Y);
 
 	// Clamp the max ID text size to not exceed the size
-	FVector2D LocalIDTextBoxSize = ComponentBox->GetCachedGeometry().GetLocalSize();
+	FVector2D LocalIDTextBoxSize = FVector2D(ComponentBox->GetCachedGeometry().GetLocalSize());
 	
 	FVector2D NewIDTextBoxSize;
 	NewIDTextBoxSize.X = FMath::Min(MaxIDTextSize.X - 4.f, LocalSize.X);

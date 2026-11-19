@@ -530,7 +530,7 @@ FVector2D SFloatingPropertiesViewportWidget::GetNodeSize(TWeakPtr<SFloatingPrope
 {
 	if (TSharedPtr<SFloatingPropertiesPropertyWidget> Widget = InNodeWidgetWeak.Pin())
 	{
-		return Widget->GetDesiredSize();
+		return FVector2D(Widget->GetDesiredSize());
 	}
 
 	return FVector2D::ZeroVector;

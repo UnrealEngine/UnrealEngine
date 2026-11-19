@@ -20,9 +20,9 @@
 struct SAvaPlaybackEditorGraphNode_Player::FPreviewBrush
 {
 	FSlateImageBrush Brush;
-	FVector2D RenderTargetSize;
+	FVector2f RenderTargetSize;
 
-	FPreviewBrush(const FVector2D& InRenderTargetSize)
+	FPreviewBrush(const FVector2f& InRenderTargetSize)
 		: Brush(NAME_None, InRenderTargetSize, FLinearColor::Black)
 		, RenderTargetSize(InRenderTargetSize)
 	{
@@ -33,7 +33,7 @@ struct SAvaPlaybackEditorGraphNode_Player::FPreviewBrush
 	{
 		if (InRenderTarget)
 		{
-			RenderTargetSize = FVector2D(InRenderTarget->SizeX, InRenderTarget->SizeY);
+			RenderTargetSize = FVector2f(static_cast<float>(InRenderTarget->SizeX), static_cast<float>(InRenderTarget->SizeY));
 
 			//If Brush is invalid, or the Brush's Texture Target doesn't match the new Render Target, reset the Brush.
 			if (Brush.GetResourceObject() != InRenderTarget)
@@ -72,7 +72,7 @@ void SAvaPlaybackEditorGraphNode_Player::PostConstruct()
 	{
 		RenderTargetSize = FAvaBroadcastOutputChannel::GetDefaultMediaOutputSize(EAvaBroadcastChannelType::Program);
 	}	
-	PlayerPreviewBrush = MakeUnique<FPreviewBrush>(FVector2d(RenderTargetSize.X, RenderTargetSize.Y));
+	PlayerPreviewBrush = MakeUnique<FPreviewBrush>(FVector2f(static_cast<float>(RenderTargetSize.X), static_cast<float>(RenderTargetSize.Y)));
 }
 
 TSharedRef<SWidget> SAvaPlaybackEditorGraphNode_Player::CreatePreviewWidget()

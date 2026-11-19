@@ -77,7 +77,7 @@ public:
 			if(Texture != nullptr)
 			{
 				FIntPoint TextureSize = Texture->GetImportedSize();
-				DynamicBrush = FDeferredCleanupSlateBrush::CreateBrush(Texture, FVector2D((float)TextureSize.X, (float)TextureSize.Y));
+				DynamicBrush = FDeferredCleanupSlateBrush::CreateBrush(Texture, FVector2f((float)TextureSize.X, (float)TextureSize.Y));
 				SlateBrush = DynamicBrush->GetSlateBrush();
 			}
 		}	
@@ -291,7 +291,7 @@ public:
 		if(Tutorial->Texture != nullptr)
 		{
 			FIntPoint TextureSize = Tutorial->Texture->GetImportedSize();
-			DynamicBrush = FDeferredCleanupSlateBrush::CreateBrush(Tutorial->Texture, FVector2D((float)TextureSize.X, (float)TextureSize.Y));
+			DynamicBrush = FDeferredCleanupSlateBrush::CreateBrush(Tutorial->Texture, FVector2f((float)TextureSize.X, (float)TextureSize.Y));
 			SlateBrush = DynamicBrush->GetSlateBrush();
 		}	
 		else if(Tutorial->Icon.Len() > 0)

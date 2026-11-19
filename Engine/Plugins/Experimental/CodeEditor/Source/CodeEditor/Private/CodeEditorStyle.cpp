@@ -16,23 +16,23 @@
 TSharedPtr< FSlateStyleSet > FCodeEditorStyle::StyleSet = nullptr;
 
 // Const icon sizes
-static const FVector2D Icon8x8(8.0f, 8.0f);
-static const FVector2D Icon9x19(9.0f, 19.0f);
-static const FVector2D Icon16x16(16.0f, 16.0f);
-static const FVector2D Icon20x20(20.0f, 20.0f);
-static const FVector2D Icon22x22(22.0f, 22.0f);
-static const FVector2D Icon24x24(24.0f, 24.0f);
-static const FVector2D Icon28x28(28.0f, 28.0f);
-static const FVector2D Icon27x31(27.0f, 31.0f);
-static const FVector2D Icon26x26(26.0f, 26.0f);
-static const FVector2D Icon32x32(32.0f, 32.0f);
-static const FVector2D Icon40x40(40.0f, 40.0f);
-static const FVector2D Icon48x48(48.0f, 48.0f);
-static const FVector2D Icon75x82(75.0f, 82.0f);
-static const FVector2D Icon360x32(360.0f, 32.0f);
-static const FVector2D Icon171x39(171.0f, 39.0f);
-static const FVector2D Icon170x50(170.0f, 50.0f);
-static const FVector2D Icon267x140(170.0f, 50.0f);
+static const FVector2f Icon8x8(8.0f, 8.0f);
+static const FVector2f Icon9x19(9.0f, 19.0f);
+static const FVector2f Icon16x16(16.0f, 16.0f);
+static const FVector2f Icon20x20(20.0f, 20.0f);
+static const FVector2f Icon22x22(22.0f, 22.0f);
+static const FVector2f Icon24x24(24.0f, 24.0f);
+static const FVector2f Icon28x28(28.0f, 28.0f);
+static const FVector2f Icon27x31(27.0f, 31.0f);
+static const FVector2f Icon26x26(26.0f, 26.0f);
+static const FVector2f Icon32x32(32.0f, 32.0f);
+static const FVector2f Icon40x40(40.0f, 40.0f);
+static const FVector2f Icon48x48(48.0f, 48.0f);
+static const FVector2f Icon75x82(75.0f, 82.0f);
+static const FVector2f Icon360x32(360.0f, 32.0f);
+static const FVector2f Icon171x39(171.0f, 39.0f);
+static const FVector2f Icon170x50(170.0f, 50.0f);
+static const FVector2f Icon267x140(170.0f, 50.0f);
 
 void FCodeEditorStyle::Initialize()
 {
@@ -61,7 +61,7 @@ void FCodeEditorStyle::Initialize()
 	const FTextBlockStyle NormalText = FTextBlockStyle()
 		.SetFont(Consolas10)
 		.SetColorAndOpacity(FLinearColor::White)
-		.SetShadowOffset(FVector2D::ZeroVector)
+		.SetShadowOffset(FVector2f::ZeroVector)
 		.SetShadowColorAndOpacity(FLinearColor::Black)
 		.SetHighlightColor(FLinearColor(0.02f, 0.3f, 0.0f))
 		.SetHighlightShape(BOX_BRUSH("UI/TextBlockHighlightShape", FMargin(3.f / 8.f)));

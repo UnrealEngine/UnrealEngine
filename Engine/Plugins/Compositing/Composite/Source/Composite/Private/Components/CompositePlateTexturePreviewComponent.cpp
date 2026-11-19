@@ -54,12 +54,12 @@ TSharedPtr<SWidget> UCompositePlateTexturePreviewComponent::GetCustomEditorPrevi
 
 	if (!PreviewBrush.IsValid())
 	{
-		PreviewBrush = MakeShared<FSlateImageBrush>(Texture, FVector2D(Width, Height), FLinearColor::White, ESlateBrushTileType::Both);
+		PreviewBrush = MakeShared<FSlateImageBrush>(Texture, FVector2f(static_cast<float>(Width), static_cast<float>(Height)), FLinearColor::White, ESlateBrushTileType::Both);
 	}
 	else
 	{
 		PreviewBrush->SetResourceObject(Texture);
-		PreviewBrush->SetImageSize(FVector2D(Width, Height));
+		PreviewBrush->SetImageSize(FVector2f(static_cast<float>(Width), static_cast<float>(Height)));
 	}
 
 	return SNew(SScaleBox)

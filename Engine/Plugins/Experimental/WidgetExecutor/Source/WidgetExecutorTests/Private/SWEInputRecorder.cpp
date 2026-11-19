@@ -49,11 +49,11 @@ FReply SWEInputRecorder::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, c
 
 FReply SWEInputRecorder::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	Recorded.LastMouseMovePosition = MouseEvent.GetScreenSpacePosition();
+	Recorded.LastMouseMovePosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 	++Recorded.MouseMoveCount;
 	if (!MouseEvent.GetPressedButtons().IsEmpty())
 	{
-		Recorded.PressedMovePositions.Add(MouseEvent.GetScreenSpacePosition());
+		Recorded.PressedMovePositions.Add(FVector2D(MouseEvent.GetScreenSpacePosition()));
 	}
 	return FReply::Handled();
 }
@@ -159,7 +159,7 @@ FReply SWEInputRecorder::OnAnalogValueChanged(const FGeometry& MyGeometry, const
 FReply SWEInputRecorder::OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent)
 {
 	Recorded.LastGestureType = GestureEvent.GetGestureType();
-	Recorded.LastGestureDelta = GestureEvent.GetGestureDelta();
+	Recorded.LastGestureDelta = FVector2D(GestureEvent.GetGestureDelta());
 	++Recorded.TouchGestureCount;
 	return FReply::Handled();
 }
@@ -167,7 +167,7 @@ FReply SWEInputRecorder::OnTouchGesture(const FGeometry& MyGeometry, const FPoin
 FReply SWEInputRecorder::OnTouchStarted(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent)
 {
 	Recorded.LastTouchPointerIndex = InTouchEvent.GetPointerIndex();
-	Recorded.LastTouchPosition = InTouchEvent.GetScreenSpacePosition();
+	Recorded.LastTouchPosition = FVector2D(InTouchEvent.GetScreenSpacePosition());
 	++Recorded.TouchStartCount;
 	return FReply::Handled();
 }
@@ -175,7 +175,7 @@ FReply SWEInputRecorder::OnTouchStarted(const FGeometry& MyGeometry, const FPoin
 FReply SWEInputRecorder::OnTouchMoved(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent)
 {
 	Recorded.LastTouchPointerIndex = InTouchEvent.GetPointerIndex();
-	Recorded.LastTouchPosition = InTouchEvent.GetScreenSpacePosition();
+	Recorded.LastTouchPosition = FVector2D(InTouchEvent.GetScreenSpacePosition());
 	++Recorded.TouchMoveCount;
 	return FReply::Handled();
 }
@@ -183,7 +183,7 @@ FReply SWEInputRecorder::OnTouchMoved(const FGeometry& MyGeometry, const FPointe
 FReply SWEInputRecorder::OnTouchEnded(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent)
 {
 	Recorded.LastTouchPointerIndex = InTouchEvent.GetPointerIndex();
-	Recorded.LastTouchPosition = InTouchEvent.GetScreenSpacePosition();
+	Recorded.LastTouchPosition = FVector2D(InTouchEvent.GetScreenSpacePosition());
 	++Recorded.TouchEndCount;
 	return FReply::Handled();
 }

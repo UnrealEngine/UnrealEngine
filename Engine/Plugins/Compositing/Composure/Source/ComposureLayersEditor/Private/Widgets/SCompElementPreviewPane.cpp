@@ -61,7 +61,7 @@ void SCompElementPreviewPane::Construct(const FArguments& InArgs)
 	if (PreviewMaterial)
 	{
 		PreviewMID = UMaterialInstanceDynamic::Create(PreviewMaterial, GetTransientPackage());
-		PreviewBrush = MakeShareable(new FSlateMaterialBrush(*PreviewMID, FVector2D(1920.f, 1080.f)));
+		PreviewBrush = MakeShareable(new FSlateMaterialBrush(*PreviewMID, FVector2f(1920.f, 1080.f)));
 	}
 
 	PreviewTarget = InArgs._PreviewTarget;
@@ -163,7 +163,7 @@ void SCompElementPreviewPane::SetDisplayImage(UTexture* NewDisplayImage)
 
 	if (PreviewBrush.IsValid())
 	{
-		FVector2D ImageSize(1920.f, 1080.f);
+		FVector2f ImageSize(1920.f, 1080.f);
 		if (NewDisplayImage)
 		{
 			ImageSize.X = NewDisplayImage->GetSurfaceWidth();

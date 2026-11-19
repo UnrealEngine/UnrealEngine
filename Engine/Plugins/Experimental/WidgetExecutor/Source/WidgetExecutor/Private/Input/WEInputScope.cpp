@@ -17,7 +17,7 @@ namespace UE::WidgetExecutor::Private
 #if PLATFORM_MAC
 	static void MoveMacCursorAndRefreshWindowUnderCursor(const FVector2D& ScreenPosition)
 	{
-		FSlateApplication::Get().SetCursorPos(ScreenPosition);
+		FSlateApplication::Get().SetCursorPos(FVector2D(ScreenPosition));
 
 		/**
 		 * FMacApplication re-reads the window under the cursor only on Cocoa's next event, after this call has
@@ -126,7 +126,7 @@ namespace UE::WidgetExecutor::Private
 		}
 
 		// Read before detaching: afterwards the platform cursor position is no longer what Slate reports.
-		SavedPosition = FSlateApplication::Get().GetCursorPos();
+		SavedPosition = FVector2D(FSlateApplication::Get().GetCursorPos());
 		if (!FSlateApplication::Get().IsUsingPlatformCursorForCursorUser())
 		{
 			bWasFaux = true;
@@ -146,7 +146,7 @@ namespace UE::WidgetExecutor::Private
 		}
 		if (bWasFaux)
 		{
-			FSlateApplication::Get().SetCursorPos(SavedPosition);
+			FSlateApplication::Get().SetCursorPos(FVector2D(SavedPosition));
 			return;
 		}
 		if (!bDetached)
@@ -155,7 +155,7 @@ namespace UE::WidgetExecutor::Private
 		}
 
 		// Position first, so the write lands on the faux cursor and the OS cursor never moves.
-		FSlateApplication::Get().SetCursorPos(SavedPosition);
+		FSlateApplication::Get().SetCursorPos(FVector2D(SavedPosition));
 		FSlateApplication::Get().UsePlatformCursorForCursorUser(true);
 	}
 
@@ -171,7 +171,7 @@ namespace UE::WidgetExecutor::Private
 #else
 		if (!FSlateApplication::Get().IsUsingPlatformCursorForCursorUser())
 		{
-			FSlateApplication::Get().SetCursorPos(Position);
+			FSlateApplication::Get().SetCursorPos(FVector2D(Position));
 		}
 #endif
 	}

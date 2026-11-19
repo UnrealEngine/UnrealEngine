@@ -2171,7 +2171,7 @@ namespace BuildPromotionTestHelper
 					FPlatformApplicationMisc::ClipboardCopy(*OutNodeText);
 
 					UEdGraph* LevelEventGraph = FBlueprintEditorUtils::FindEventGraph(LSB);
-					FKismetEditorUtilities::PasteNodesHere(LevelEventGraph, FVector2D(0, 0));
+					FKismetEditorUtilities::PasteNodesHere(LevelEventGraph, FVector2f(0, 0));
 
 					//Note: These are a little out of order because logs are disabled above
 					Test->AddInfo(TEXT("Copied the blueprint event nodes"));

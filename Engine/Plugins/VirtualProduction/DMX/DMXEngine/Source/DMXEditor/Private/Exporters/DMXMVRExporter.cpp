@@ -184,8 +184,8 @@ namespace UE::DMX
 			.Title(Caption)
 			.SizingRule(ESizingRule::FixedSize)
 			.AutoCenter(EAutoCenter::None)
-			.ClientSize(WindowSize)
-			.ScreenPosition(WindowPosition);
+			.ClientSize(FVector2f(WindowSize))
+			.ScreenPosition(FVector2f(WindowPosition));
 
 		Window->SetContent
 		(

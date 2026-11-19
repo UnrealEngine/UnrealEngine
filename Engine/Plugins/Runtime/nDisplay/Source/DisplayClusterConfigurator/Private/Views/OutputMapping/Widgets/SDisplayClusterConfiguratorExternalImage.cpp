@@ -97,7 +97,7 @@ void SDisplayClusterConfiguratorExternalImage::LoadImage()
 			{
 				if (FSlateApplication::Get().GetRenderer()->GenerateDynamicImageResource(*ImagePath, ImageWrapper->GetWidth(), ImageWrapper->GetHeight(), RawData))
 				{
-					ImageBrush = MakeShareable(new FSlateDynamicImageBrush(*ImagePath, FVector2D(ImageWrapper->GetWidth(), ImageWrapper->GetHeight())));
+					ImageBrush = MakeShareable(new FSlateDynamicImageBrush(*ImagePath, FVector2f(static_cast<float>(ImageWrapper->GetWidth()), static_cast<float>(ImageWrapper->GetHeight()))));
 				}
 			}
 		}
@@ -106,7 +106,7 @@ void SDisplayClusterConfiguratorExternalImage::LoadImage()
 
 FVector2D SDisplayClusterConfiguratorExternalImage::GetConstrainedImageSize() const
 {
-	const FVector2D Size = GetImageBrush()->ImageSize;
+	const FVector2D Size = FVector2D(GetImageBrush()->ImageSize);
 
 	FVector2D MinSize = MinImageSize.Get(FVector2D(64.0f));
 	FVector2D MaxSize = MaxImageSize.Get(FVector2D(128.0f));

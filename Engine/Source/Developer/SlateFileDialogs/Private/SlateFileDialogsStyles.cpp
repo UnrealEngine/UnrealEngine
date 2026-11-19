@@ -47,10 +47,10 @@ TSharedPtr< FSlateStyleSet > FSlateFileDialogsStyle::Create()
 	TSharedPtr< FSlateStyleSet > Style = MakeShareable(new FSlateStyleSet(FSlateFileDialogsStyle::GetStyleSetName()));
 	Style->SetContentRoot(FPaths::EngineContentDir());
 
-	const FVector2D Icon10x10(10.0f, 10.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);	
-	const FVector2D Icon24x24(24.0f, 24.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
+	const FVector2f Icon10x10(10.0f, 10.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon24x24(24.0f, 24.0f);
+	const FVector2f Icon64x64(64.0f, 64.0f);
 
 	const FSlateColor InvertedForeground(FLinearColor(0.0f, 0.0f, 0.0f));
 	const FSlateColor SelectionColor(FLinearColor(0.701f, 0.225f, 0.003f));
@@ -60,9 +60,9 @@ TSharedPtr< FSlateStyleSet > FSlateFileDialogsStyle::Create()
 
 	// SButton defaults...
 	const FButtonStyle Button = FButtonStyle()
-		.SetNormal( BOX_BRUSH( "Slate/Common/Button", FVector2D(32,32), 8.0f/32.0f ) )
-		.SetHovered( BOX_BRUSH( "Slate/Common/Button_Hovered", FVector2D(32,32), 8.0f/32.0f ) )
-		.SetPressed( BOX_BRUSH( "Slate/Common/Button_Pressed", FVector2D(32,32), 8.0f/32.0f ) )
+		.SetNormal( BOX_BRUSH( "Slate/Common/Button", FVector2f(32,32), 8.0f/32.0f ) )
+		.SetHovered( BOX_BRUSH( "Slate/Common/Button_Hovered", FVector2f(32,32), 8.0f/32.0f ) )
+		.SetPressed( BOX_BRUSH( "Slate/Common/Button_Pressed", FVector2f(32,32), 8.0f/32.0f ) )
 		.SetDisabled( BOX_BRUSH( "Slate/Common/Button_Disabled", 8.0f/32.0f ) )
 		.SetNormalPadding( FMargin( 2,2,2,2 ) )
 		.SetPressedPadding( FMargin( 2,3,2,1 ) );
@@ -102,7 +102,7 @@ TSharedPtr< FSlateStyleSet > FSlateFileDialogsStyle::Create()
 		.SetColorAndOpacity( FLinearColor( 1.0f, 1.0f, 1.0f ) )
 		.SetHighlightColor( FLinearColor( 1.0f, 1.0f, 1.0f ) )
 		.SetHighlightShape(BOX_BRUSH("Slate/Common/TextBlockHighlightShape", FMargin(3.f /8.f)))
-		.SetShadowOffset( FVector2D( 1,1 ) )
+		.SetShadowOffset( FVector2f( 1,1 ) )
 		.SetShadowColorAndOpacity( FLinearColor(0,0,0,0.9f) ) );
 
 	Style->Set("SlateFileDialogs.FlatButton", FButtonStyle(Button)

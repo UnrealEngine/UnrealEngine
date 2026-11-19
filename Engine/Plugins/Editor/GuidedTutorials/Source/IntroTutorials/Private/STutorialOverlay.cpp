@@ -131,7 +131,7 @@ int32 STutorialOverlay::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 		{
 			TSharedPtr<SWindow> PinnedWindow = ParentWindow.Pin();
 			OnResetNamedWidget.Broadcast();
-			OnCacheWindowSize.Broadcast(PinnedWindow->GetWindowGeometryInWindow().GetLocalSize());
+			OnCacheWindowSize.Broadcast(FVector2D(PinnedWindow->GetWindowGeometryInWindow().GetLocalSize()));
 			LayerId = TraverseWidgets(PinnedWindow.ToSharedRef(), PinnedWindow->GetWindowGeometryInWindow(), MyCullingRect, OutDrawElements, LayerId);
 		}
 	}

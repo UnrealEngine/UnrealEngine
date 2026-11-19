@@ -21,8 +21,8 @@ const FName FTimedDataMonitorEditorStyle::NAME_NoEvaluationBrush = "Img.NoEvalua
 FTimedDataMonitorEditorStyle::FTimedDataMonitorEditorStyle()
 	: FSlateStyleSet("TimedDataSourceEditorStyle")
 {
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon24x24(24.0f, 24.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon24x24(24.0f, 24.0f);
 
 	FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("TimedDataMonitor"))->GetContentDir();
 	SetContentRoot(ContentDir);
@@ -30,9 +30,9 @@ FTimedDataMonitorEditorStyle::FTimedDataMonitorEditorStyle()
 
 	// CheckBox
 	{
-		FSlateImageBrush SwitchOn = IMAGE_BRUSH(TEXT("Widgets/Switch_ON"), FVector2D(28.f, 14.f));
-		FSlateImageBrush SwitchOff = IMAGE_BRUSH(TEXT("Widgets/Switch_OFF"), FVector2D(28.f, 14.f));
-		FSlateImageBrush SwitchUndeterminded = IMAGE_BRUSH(TEXT("Widgets/Switch_Undetermined"), FVector2D(28.f, 14.f));
+		FSlateImageBrush SwitchOn = IMAGE_BRUSH(TEXT("Widgets/Switch_ON"), FVector2f(28.f, 14.f));
+		FSlateImageBrush SwitchOff = IMAGE_BRUSH(TEXT("Widgets/Switch_OFF"), FVector2f(28.f, 14.f));
+		FSlateImageBrush SwitchUndeterminded = IMAGE_BRUSH(TEXT("Widgets/Switch_Undetermined"), FVector2f(28.f, 14.f));
 
 		FCheckBoxStyle SwitchStyle = FCheckBoxStyle()
 			.SetForegroundColor(FLinearColor::White)
@@ -56,7 +56,7 @@ FTimedDataMonitorEditorStyle::FTimedDataMonitorEditorStyle()
 
 	// images
 	{
-		const FVector2D Icon20x20(20.0f, 20.0f);
+		const FVector2f Icon20x20(20.0f, 20.0f);
 		Set("Img.TimedDataMonitor.Icon", new IMAGE_BRUSH_SVG("Common/TimedDataMonitor", Icon20x20));
 
 		Set(NAME_TimecodeBrush, new IMAGE_BRUSH(TEXT("Widgets/Timecode_16x"), Icon16x16));
@@ -149,7 +149,7 @@ FTimedDataMonitorEditorStyle::FTimedDataMonitorEditorStyle()
 		Set("ToggleButton", ToggleButton);
 
 
-		const FVector2D Icon12x12(12.0f, 12.0f);
+		const FVector2f Icon12x12(12.0f, 12.0f);
 		Set("PlusButton", new FSlateImageBrush( FAppStyle::Get().GetContentRootDir() / (TEXT("Icons/PlusSymbol_12x.png")), Icon12x12, FLinearColor::Gray));
 		Set("MinusButton", new FSlateImageBrush( FAppStyle::Get().GetContentRootDir() / TEXT("Icons/MinusSymbol_12x.png"), Icon12x12,  FLinearColor::Gray));
 	}

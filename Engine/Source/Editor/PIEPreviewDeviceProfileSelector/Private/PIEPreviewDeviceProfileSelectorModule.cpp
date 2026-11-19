@@ -170,10 +170,10 @@ TSharedRef<SWindow> FPIEPreviewDeviceModule::CreatePIEPreviewDeviceWindow(FVecto
 	BackgroundlessStyle.SetBackgroundBrush(FSlateNoResource());
 	TSharedRef<SPIEPreviewWindow> Window = SNew(SPIEPreviewWindow)
 		.Style(&BackgroundlessStyle)
-		.ClientSize(ClientSize)
+		.ClientSize(FVector2f(ClientSize))
 		.Title(WindowTitle)
 		.AutoCenter(AutoCenterType)
-		.ScreenPosition(ScreenPosition)
+		.ScreenPosition(FVector2f(ScreenPosition))
 		.MaxWidth(MaxWindowWidth)
 		.MaxHeight(MaxWindowHeight)
 		.FocusWhenFirstShown(true)

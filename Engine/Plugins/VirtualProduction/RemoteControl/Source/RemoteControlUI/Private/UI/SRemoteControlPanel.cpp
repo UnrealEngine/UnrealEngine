@@ -2123,7 +2123,7 @@ bool SRemoteControlPanel::ShouldForceSmallIcons()
 	{
 		if (TSharedPtr<SWindow> Window = Tab->GetParentWindow())
 		{
-			const FVector2D& ActualWindowSize = Window->GetSizeInScreen() / Window->GetDPIScaleFactor();
+			const FVector2f ActualWindowSize = Window->GetSizeInScreen() / Window->GetDPIScaleFactor();
 
 			// Need not to check for less than the minimum value as user can never go beyond that limit while resizing the parent window.
 			return ActualWindowSize.X == SRemoteControlPanel::MinimumPanelWidth ? true : false;

@@ -13,14 +13,14 @@
 FSwitchboardEditorStyle::FSwitchboardEditorStyle()
 	: FSlateStyleSet("SwitchboardEditorStyle")
 {
-	static const FVector2D Icon32x32(32.0f, 32.0f);
+	static const FVector2f Icon32x32(32.0f, 32.0f);
 
 	FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("Switchboard"))->GetContentDir();
 	SetContentRoot(ContentDir);
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
 	// Key matches "(Context).(CommandId)" icon search used by our corresponding UI_COMMAND
-	Set("Switchboard.LaunchSwitchboard", new IMAGE_BRUSH("Icons/Switchboard_40x", FVector2D(40.0f, 40.0f)));
+	Set("Switchboard.LaunchSwitchboard", new IMAGE_BRUSH("Icons/Switchboard_40x", FVector2f(40.0f, 40.0f)));
 
 	Set("Settings.RowBorder.Warning", new FSlateRoundedBoxBrush(FStyleColors::Transparent, 4.0f, FStyleColors::Warning, 1.0f));
 	Set("Settings.RowBorder.Nominal", new FSlateRoundedBoxBrush(FStyleColors::Transparent, 4.0f, FStyleColors::Success, 1.0f));

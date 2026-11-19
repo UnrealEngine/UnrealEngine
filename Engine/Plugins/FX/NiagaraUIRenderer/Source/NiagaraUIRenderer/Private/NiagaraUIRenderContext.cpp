@@ -10,7 +10,7 @@ FNiagaraUIRenderContext::FNiagaraUIRenderContext(FMaterialCacheMap& InCacheMap, 
 	: MaterialHandleCache(InCacheMap)
 	, AllottedGeometry(InAllottedGeometry)
 {
-	const FVector2D GeometrySize = AllottedGeometry.GetLocalSize();
+	const FVector2f GeometrySize = AllottedGeometry.GetLocalSize();
 	ScreenOrigin.X = float(GeometrySize.X) * 0.5f;
 	ScreenOrigin.Y = float(GeometrySize.Y) * 0.5f;
 }
@@ -157,7 +157,7 @@ const FSlateResourceHandle& FNiagaraUIRenderContext::GetOrCreateMaterialHandle(c
 	}
 
 	// FSlateMaterialBrush doesn't take a const UMaterialInterface
-	FSlateMaterialBrush Brush(*const_cast<UMaterialInterface*>(Material), FVector2D(1.0, 1.0));
+	FSlateMaterialBrush Brush(*const_cast<UMaterialInterface*>(Material), FVector2f(1.f, 1.f));
 	FSlateResourceHandle NewHandle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(Brush);
 
 	return MaterialHandleCache.Add(MaterialKey, MoveTemp(NewHandle));

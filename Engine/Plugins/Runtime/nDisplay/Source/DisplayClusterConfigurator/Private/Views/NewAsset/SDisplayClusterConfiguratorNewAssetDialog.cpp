@@ -106,7 +106,7 @@ void SDisplayClusterConfiguratorNewAssetDialog::Construct(const FArguments& InAr
 	SWindow::Construct(SWindow::FArguments()
 		.Title(FText::Format(LOCTEXT("NewConfigurationDialogTitle", "Pick a starting point for your {0}"), AssetTypeDisplayName))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(480.f, 600.f))
+		.ClientSize(FVector2f(480.f, 600.f))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
 		[

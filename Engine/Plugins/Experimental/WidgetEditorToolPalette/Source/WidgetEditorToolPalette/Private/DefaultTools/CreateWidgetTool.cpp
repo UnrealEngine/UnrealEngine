@@ -88,7 +88,7 @@ bool UCreateWidgetTool::OnMouseButtonUp(const FGeometry& MyGeometry, const FPoin
 	{
 		if (TSharedPtr<SDesignerView> PinnedOwningWidget = OwningWidget.Pin())
 		{
-			const FVector2D ClickPosition = PinnedOwningWidget->PanelCoordToGraphCoord(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
+			const FVector2D ClickPosition = PinnedOwningWidget->PanelCoordToGraphCoord(FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())));
 
 			// Fire drag drop event at the click location
 			TSharedPtr<FWidgetTemplateClass> WidgetTemplate = MakeShared<FWidgetTemplateClass>(WidgetClass);

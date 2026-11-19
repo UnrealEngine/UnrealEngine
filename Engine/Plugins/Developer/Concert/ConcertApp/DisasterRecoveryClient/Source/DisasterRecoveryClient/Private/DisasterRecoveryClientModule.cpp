@@ -408,7 +408,7 @@ private:
 			TSharedRef<SWindow> NewWindow = SNew(SWindow)
 				.Title(LOCTEXT("RecoveryTitle", "Recovery Hub"))
 				.SizingRule(ESizingRule::UserSized)
-				.ClientSize(FVector2D(1200, 800))
+				.ClientSize(FVector2f(1200.f, 800.f))
 				.IsTopmostWindow(true) // Keep it on top. Cannot be modal at the moment because Concert doesn't tick during a modal dialog.
 				.SupportsMaximize(true)
 				.SupportsMinimize(false);

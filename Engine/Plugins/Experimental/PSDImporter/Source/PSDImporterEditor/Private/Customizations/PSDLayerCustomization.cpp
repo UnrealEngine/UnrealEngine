@@ -129,18 +129,18 @@ void UE::PSDImporterEditor::FPSDLayerCustomization::CustomizeHeader(TSharedRef<I
 			if (UMaterialInterface* ThumbnailMaterial = Cast<UMaterialInterface>(ThumbnailMaterialPath.TryLoad()))
 			{
 				LayerThumbnailMID = UMaterialInstanceDynamic::Create(ThumbnailMaterial, GetTransientPackage());
-				LayerThumbnailBrush = MakeShared<FSlateMaterialBrush>(*LayerThumbnailMID, FVector2D(MinThumbnailSize, MinThumbnailSize));
+				LayerThumbnailBrush = MakeShared<FSlateMaterialBrush>(*LayerThumbnailMID, FVector2f(MinThumbnailSize, MinThumbnailSize));
 
 				LayerToolTipThumbnailMID = UMaterialInstanceDynamic::Create(ThumbnailMaterial, GetTransientPackage());
-				LayerToolTipThumbnailBrush = MakeShared<FSlateMaterialBrush>(*LayerToolTipThumbnailMID, FVector2D(MinThumbnailSize, MinThumbnailSize));
+				LayerToolTipThumbnailBrush = MakeShared<FSlateMaterialBrush>(*LayerToolTipThumbnailMID, FVector2f(MinThumbnailSize, MinThumbnailSize));
 
 				if (bHasMask)
 				{
 					MaskThumbnailMID = UMaterialInstanceDynamic::Create(ThumbnailMaterial, GetTransientPackage());
-					MaskThumbnailBrush = MakeShared<FSlateMaterialBrush>(*MaskThumbnailMID, FVector2D(MinThumbnailSize, MinThumbnailSize));
+					MaskThumbnailBrush = MakeShared<FSlateMaterialBrush>(*MaskThumbnailMID, FVector2f(MinThumbnailSize, MinThumbnailSize));
 
 					MaskToolTipThumbnailMID = UMaterialInstanceDynamic::Create(ThumbnailMaterial, GetTransientPackage());
-					MaskToolTipThumbnailBrush = MakeShared<FSlateMaterialBrush>(*MaskToolTipThumbnailMID, FVector2D(MinThumbnailSize, MinThumbnailSize));
+					MaskToolTipThumbnailBrush = MakeShared<FSlateMaterialBrush>(*MaskToolTipThumbnailMID, FVector2f(MinThumbnailSize, MinThumbnailSize));
 				}
 			}
 			else
@@ -697,7 +697,7 @@ void UE::PSDImporterEditor::FPSDLayerCustomization::UpdateThumbnailInternal(UTex
 		ThumbnailSize = Private::FitMinClampMaxXY(ThumbnailSize, MaxSize, MaxSize);
 	}
 
-	InBrush->ImageSize = ThumbnailSize;
+	InBrush->ImageSize = FVector2f(ThumbnailSize);
 	
 	if (InMID != nullptr)
 	{

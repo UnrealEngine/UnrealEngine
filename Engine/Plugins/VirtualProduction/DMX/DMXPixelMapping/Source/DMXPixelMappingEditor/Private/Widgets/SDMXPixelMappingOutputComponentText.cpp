@@ -103,7 +103,7 @@ void SDMXPixelMappingOutputComponentText::OnPaintCellID(const FPaintArgs& Args, 
 	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Regular", ScaledFontSize);
 
 	const TSharedRef<FSlateFontMeasure>& FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	const FVector2D TextSize = FontMeasureService->Measure(CellIDText, Font) / Scale;
+	const FVector2f TextSize = FontMeasureService->Measure(CellIDText, Font) / Scale;
 
 	const FSlateLayoutTransform LayoutTransform(FVector2f(LocalSize.X / 2.f - TextSize.X, LocalSize.Y / 2.f - TextSize.Y));
 

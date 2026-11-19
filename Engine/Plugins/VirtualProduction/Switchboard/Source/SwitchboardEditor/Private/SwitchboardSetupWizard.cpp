@@ -29,7 +29,7 @@ void SSwitchboardSetupWizard::OpenWindow(EWizardPage StartPage /* = EWizardPage:
 	TSharedRef<SWindow> ModalWindow = SNew(SWindow)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
-		.ClientSize(FVector2D(700, 350));
+		.ClientSize(FVector2f(700.f, 350.f));
 
 	const TSharedRef<SSwitchboardSetupWizard> Wizard = SNew(SSwitchboardSetupWizard, ModalWindow, StartPage);
 	ModalWindow->SetContent(Wizard);

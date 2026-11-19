@@ -32,7 +32,7 @@ TSharedRef<SWindow> SCompElementPreviewDialog::OpenPreviewWindow(TWeakUIntrfaceP
 	TSharedRef<SWindow> PreviewWindow = SNew(SWindow)
 		.Title(WindowTitle.IsEmpty() ? LOCTEXT("PreviewWindowTitle", "Preview") : WindowTitle)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(1280.f, 720.f))
+		.ClientSize(FVector2f(1280.f, 720.f))
 		.SupportsMaximize(true)
 		.SupportsMinimize(true);
 
@@ -95,7 +95,7 @@ FReply SCompElementPreviewDialog::OnKeyDown(const FGeometry& MyGeometry, const F
 
 FReply SCompElementPreviewDialog::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	FVector2D PixelUnderMouse = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()) / MyGeometry.GetLocalSize();
+	FVector2D PixelUnderMouse = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())) / FVector2D(MyGeometry.GetLocalSize());
 
 	if (PreviewTarget.IsValid())
 	{

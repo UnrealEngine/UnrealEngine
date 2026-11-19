@@ -20,15 +20,15 @@ void FColorCorrectRegionsStyle::Initialize()
 	FString CCR_IconPath = IPluginManager::Get().FindPlugin(TEXT("ColorCorrectRegions"))->GetBaseDir() + TEXT("/Resources/Template_CCR_64.svg");
 	FString CCW_IconPath = IPluginManager::Get().FindPlugin(TEXT("ColorCorrectRegions"))->GetBaseDir() + TEXT("/Resources/Template_CCW_64.svg");
 
-	CCRStyle->Set("CCR.PlaceActorThumbnail", new FSlateVectorImageBrush(CCR_IconPath, FVector2D(40.0f, 40.0f)));
-	CCRStyle->Set("CCW.PlaceActorThumbnail", new FSlateVectorImageBrush(CCW_IconPath, FVector2D(40.0f, 40.0f)));
+	CCRStyle->Set("CCR.PlaceActorThumbnail", new FSlateVectorImageBrush(CCR_IconPath, FVector2f(40.0f, 40.0f)));
+	CCRStyle->Set("CCW.PlaceActorThumbnail", new FSlateVectorImageBrush(CCW_IconPath, FVector2f(40.0f, 40.0f)));
 
-	CCRStyle->Set("CCR.OutlinerThumbnail", new FSlateVectorImageBrush(CCR_IconPath, FVector2D(20.0f, 20.0f)));
-	CCRStyle->Set("CCW.OutlinerThumbnail", new FSlateVectorImageBrush(CCW_IconPath, FVector2D(20.0f, 20.0f)));
-	CCRStyle->Set("ClassIcon.ColorCorrectionWindow", new FSlateVectorImageBrush(CCW_IconPath, FVector2D(20.0f, 20.0f)));
-	CCRStyle->Set("ClassIcon.ColorCorrectionRegion", new FSlateVectorImageBrush(CCR_IconPath, FVector2D(20.0f, 20.0f)));
-	CCRStyle->Set("ClassThumbnail.ColorCorrectionWindow", new FSlateVectorImageBrush(CCW_IconPath, FVector2D(20.0f, 20.0f)));
-	CCRStyle->Set("ClassThumbnail.ColorCorrectionRegion", new FSlateVectorImageBrush(CCR_IconPath, FVector2D(20.0f, 20.0f)));
+	CCRStyle->Set("CCR.OutlinerThumbnail", new FSlateVectorImageBrush(CCR_IconPath, FVector2f(20.0f, 20.0f)));
+	CCRStyle->Set("CCW.OutlinerThumbnail", new FSlateVectorImageBrush(CCW_IconPath, FVector2f(20.0f, 20.0f)));
+	CCRStyle->Set("ClassIcon.ColorCorrectionWindow", new FSlateVectorImageBrush(CCW_IconPath, FVector2f(20.0f, 20.0f)));
+	CCRStyle->Set("ClassIcon.ColorCorrectionRegion", new FSlateVectorImageBrush(CCR_IconPath, FVector2f(20.0f, 20.0f)));
+	CCRStyle->Set("ClassThumbnail.ColorCorrectionWindow", new FSlateVectorImageBrush(CCW_IconPath, FVector2f(20.0f, 20.0f)));
+	CCRStyle->Set("ClassThumbnail.ColorCorrectionRegion", new FSlateVectorImageBrush(CCR_IconPath, FVector2f(20.0f, 20.0f)));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*CCRStyle.Get());
 }

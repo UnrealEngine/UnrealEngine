@@ -589,8 +589,8 @@ namespace UE::AnimGenOffline
 			FSlateDrawElement::MakeBox(
 				Painter.DrawElements,
 				Painter.LayerId,
-				Painter.SectionGeometry.ToPaintGeometry(Painter.SectionGeometry.GetLocalSize() - FVector2D(1.0f, 1.0f),
-					FSlateLayoutTransform(FVector2D(1.0f, 1.0f))),
+				Painter.SectionGeometry.ToPaintGeometry(Painter.SectionGeometry.GetLocalSize() - FVector2f(1.0f, 1.0f),
+					FSlateLayoutTransform(FVector2f(1.0f, 1.0f))),
 				OutdatedSectionOverlay,
 				DrawEffects,
 				OutdatedColor.CopyWithNewOpacity(0.8f));
@@ -606,14 +606,14 @@ namespace UE::AnimGenOffline
 			static const FSlateBrush* ProgressBarBrush = FAppStyle::Get().GetBrush("WhiteBrush");
 			const FLinearColor ProgressBarColor = FStyleColors::AccentBlue.GetSpecifiedColor();
 			const float ProgressBarHeight = 3.0f;
-			const FVector2D HeaderSize = Painter.HeaderGeometry.GetLocalSize();
-			const FVector2D ProgressBarOffset(1.0f, HeaderSize.Y - ProgressBarHeight);
+			const FVector2f HeaderSize = Painter.HeaderGeometry.GetLocalSize();
+			const FVector2f ProgressBarOffset(1.0f, HeaderSize.Y - ProgressBarHeight);
 			const float ProgressBarWidth = FMath::Max(HeaderSize.X - 2.0f, 0.0f);
 
 			FSlateDrawElement::MakeBox(
 				Painter.DrawElements,
 				Painter.LayerId,
-				Painter.HeaderGeometry.ToPaintGeometry(FVector2D(ProgressBarWidth, ProgressBarHeight),
+				Painter.HeaderGeometry.ToPaintGeometry(FVector2f(ProgressBarWidth, ProgressBarHeight),
 					FSlateLayoutTransform(ProgressBarOffset)),
 				ProgressBarBrush,
 				DrawEffects,
@@ -639,12 +639,12 @@ namespace UE::AnimGenOffline
 				TrailGradientStops.Emplace(FVector2D(0.0f, 0.0f), ProgressBarColor.CopyWithNewOpacity(TrailStartOpacity));
 				TrailGradientStops.Emplace(FVector2D(VisibleTrailWidth, 0.0f), ProgressBarColor.CopyWithNewOpacity(TrailMaxOpacity));
 
-				const FVector2D SectionSize = Painter.SectionGeometry.GetLocalSize();
+				const FVector2f SectionSize = Painter.SectionGeometry.GetLocalSize();
 				FSlateDrawElement::MakeGradient(
 					Painter.DrawElements,
 					Painter.LayerId,
-					Painter.SectionGeometry.ToPaintGeometry(FVector2D(VisibleTrailWidth, SectionSize.Y),
-						FSlateLayoutTransform(FVector2D(TrailStartX, 0.0f))),
+					Painter.SectionGeometry.ToPaintGeometry(FVector2f(VisibleTrailWidth, SectionSize.Y),
+						FSlateLayoutTransform(FVector2f(TrailStartX, 0.0f))),
 					MoveTemp(TrailGradientStops),
 					Orient_Vertical,
 					DrawEffects);
@@ -654,7 +654,7 @@ namespace UE::AnimGenOffline
 			FSlateDrawElement::MakeBox(
 				Painter.DrawElements,
 				Painter.LayerId,
-				Painter.HeaderGeometry.ToPaintGeometry(FVector2D(FilledWidth, ProgressBarHeight),
+				Painter.HeaderGeometry.ToPaintGeometry(FVector2f(FilledWidth, ProgressBarHeight),
 					FSlateLayoutTransform(ProgressBarOffset)),
 				ProgressBarBrush,
 				DrawEffects,

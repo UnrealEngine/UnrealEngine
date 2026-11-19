@@ -63,11 +63,11 @@ TSharedRef<SWindow> SLevelSnapshotsEditorCreationForm::MakeAndShowCreationWindow
 		.Title(NSLOCTEXT("LevelSnapshots", "LevelSnapshots_CreationForm_Title", "Create Level Snapshot"))
 		.SizingRule(ESizingRule::UserSized)
 		.AutoCenter(EAutoCenter::PrimaryWorkArea)
-		.ClientSize(BaseWindowSize)
+		.ClientSize(FVector2f(BaseWindowSize))
 		.AdjustInitialSizeAndPositionForDPIScale(false)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
-		.ScreenPosition(WindowPosition);
+		.ScreenPosition(FVector2f(WindowPosition));
 
 	const TSharedRef<SLevelSnapshotsEditorCreationForm> CreationForm = SNew(SLevelSnapshotsEditorCreationForm, Window, CallOnClose);
 	Window->SetContent
@@ -304,7 +304,7 @@ FReply SLevelSnapshotsEditorCreationForm::OnCreateButtonPressed()
 
 void SLevelSnapshotsEditorCreationForm::OnWindowClosed(const TSharedRef<SWindow>& ParentWindow) const
 {
-	const FVector2D WindowSize = ParentWindow->GetClientSizeInScreen();
+	const FVector2D WindowSize = FVector2D(ParentWindow->GetClientSizeInScreen());
 	ULevelSnapshotsEditorSettings* Settings = ULevelSnapshotsEditorSettings::Get();
 	Settings->SetLastCreationWindowSize(WindowSize);
 	Settings->SaveConfig();

@@ -98,13 +98,13 @@ namespace UE::WidgetExecutor::Private
 		// Mid-press the move belongs to the captor, whose hover is not what the pointer is over.
 		if (MoveEvent.GetPressedButtons().IsEmpty())
 		{
-			const FVector2D Position = MoveEvent.GetScreenSpacePosition();
+			const FVector2f Position = MoveEvent.GetScreenSpacePosition();
 			const FWidgetPath PathUnderPointer = SlateApp.LocateWindowUnderMouse(Position, SlateApp.GetInteractiveTopLevelWindows(),
 				/*bIgnoreEnabledStatus*/ false, MoveEvent.GetUserIndex());
 			if (PathUnderPointer.IsValid() && !PathUnderPointer.GetLastWidget()->IsHovered())
 			{
 				// Far outside any window, so Slate finds nothing under the pointer and tells every widget it left.
-				const FVector2D Away(-100000.0, -100000.0);
+				const FVector2f Away(-100000.f, -100000.f);
 				SlateApp.ProcessMouseMoveEvent(FPointerEvent(MoveEvent.GetUserIndex(), MoveEvent.GetPointerIndex(), Away, Position,
 					MoveEvent.GetPressedButtons(), EKeys::Invalid, 0.0f, MoveEvent.GetModifierKeys()));
 				bHandled = SlateApp.ProcessMouseMoveEvent(FPointerEvent(MoveEvent.GetUserIndex(), MoveEvent.GetPointerIndex(), Position, Away,
@@ -234,7 +234,7 @@ namespace UE::WidgetExecutor::Private
 	{
 		if (Mode == EPointerCursorMode::MoveOS)
 		{
-			FSlateApplication::Get().SetCursorPos(NewPosition);
+			FSlateApplication::Get().SetCursorPos(FVector2D(NewPosition));
 			return;
 		}
 
@@ -262,13 +262,13 @@ namespace UE::WidgetExecutor::Private
 				return false;
 			}
 			FScopedInputCapture Capture(EInputStep::Move);
-			FSlateApplication::Get().ProcessTouchMovedEvent(FPointerEvent(TouchDeviceId, TouchIndex, NewPosition, LastPosition, /*InForce*/ 1.0f,
+			FSlateApplication::Get().ProcessTouchMovedEvent(FPointerEvent(TouchDeviceId, TouchIndex, FVector2f(NewPosition), FVector2f(LastPosition), /*InForce*/ 1.0f,
 				/*bPressLeftMouseButton*/ true, /*bInIsForceChanged*/ false, /*bInIsFirstMove*/ false, FModifierKeysState(),
 					TOptional<int32>(UserIndex)));
 			return false;
 		}
 
-		return SendMouseMoveWithHover(FPointerEvent(UserIndex, FSlateApplicationBase::CursorPointerIndex, NewPosition, LastPosition, PressedButtons,
+		return SendMouseMoveWithHover(FPointerEvent(UserIndex, FSlateApplicationBase::CursorPointerIndex, FVector2f(NewPosition), FVector2f(LastPosition), PressedButtons,
 			EKeys::Invalid, 0.0f, Modifiers));
 	}
 
@@ -280,14 +280,14 @@ namespace UE::WidgetExecutor::Private
 			SetFingerDown(TouchIndex, /*bDown*/ true);
 			// Slate's touch entry points do not report whether a widget handled the touch, but the capture does.
 			FScopedInputCapture Capture(EInputStep::Press);
-			FSlateApplication::Get().ProcessTouchStartedEvent(Window->GetNativeWindow(), FPointerEvent(TouchDeviceId, TouchIndex, Position, Position,
+			FSlateApplication::Get().ProcessTouchStartedEvent(Window->GetNativeWindow(), FPointerEvent(TouchDeviceId, TouchIndex, FVector2f(Position), FVector2f(Position),
 				/*InForce*/ 1.0f, /*bPressLeftMouseButton*/ true, /*bInIsForceChanged*/ false, /*bInIsFirstMove*/ false, FModifierKeysState(),
 					TOptional<int32>(UserIndex)));
 			return false;
 		}
 
 		PressedButtons.Add(Button);
-		const FPointerEvent PressEvent(UserIndex, FSlateApplicationBase::CursorPointerIndex, Position, Position, PressedButtons, Button, 0.0f,
+		const FPointerEvent PressEvent(UserIndex, FSlateApplicationBase::CursorPointerIndex, FVector2f(Position), FVector2f(Position), PressedButtons, Button, 0.0f,
 			Modifiers);
 
 		/**
@@ -312,7 +312,7 @@ namespace UE::WidgetExecutor::Private
 			// The finger stays taken until Slate has routed its end, so a handler cannot start another on the same index.
 			{
 				FScopedInputCapture Capture(EInputStep::Release);
-				FSlateApplication::Get().ProcessTouchEndedEvent(FPointerEvent(TouchDeviceId, TouchIndex, Position, Position, /*InForce*/ 0.0f,
+				FSlateApplication::Get().ProcessTouchEndedEvent(FPointerEvent(TouchDeviceId, TouchIndex, FVector2f(Position), FVector2f(Position), /*InForce*/ 0.0f,
 					/*bPressLeftMouseButton*/ true, /*bInIsForceChanged*/ false, /*bInIsFirstMove*/ false, FModifierKeysState(),
 						TOptional<int32>(UserIndex)));
 			}
@@ -321,7 +321,7 @@ namespace UE::WidgetExecutor::Private
 		}
 
 		PressedButtons.Remove(Button);
-		const FPointerEvent ReleaseEvent(UserIndex, FSlateApplicationBase::CursorPointerIndex, Position, Position, PressedButtons, Button, 0.0f,
+		const FPointerEvent ReleaseEvent(UserIndex, FSlateApplicationBase::CursorPointerIndex, FVector2f(Position), FVector2f(Position), PressedButtons, Button, 0.0f,
 			Modifiers);
 		FScopedInputCapture Capture(EInputStep::Release);
 		const bool bHandled = FSlateApplication::Get().ProcessMouseButtonUpEvent(ReleaseEvent);
@@ -332,7 +332,7 @@ namespace UE::WidgetExecutor::Private
 	bool FPointerSession::Wheel(float Delta)
 	{
 		// EKeys::Invalid as the effecting button, as FSlateApplication::OnMouseWheel sends hardware wheel events.
-		const FPointerEvent WheelEvent(UserIndex, FSlateApplicationBase::CursorPointerIndex, Position, Position, PressedButtons, EKeys::Invalid,
+		const FPointerEvent WheelEvent(UserIndex, FSlateApplicationBase::CursorPointerIndex, FVector2f(Position), FVector2f(Position), PressedButtons, EKeys::Invalid,
 			Delta, Modifiers);
 		FScopedInputCapture Capture(EInputStep::Wheel);
 		const bool bHandled = FSlateApplication::Get().ProcessMouseWheelOrGestureEvent(WheelEvent, /*InGestureEvent*/ nullptr);
@@ -346,10 +346,10 @@ namespace UE::WidgetExecutor::Private
 		 * Slate falls back from OnTouchGesture to OnMouseWheel only on a non-zero wheel delta, so a zero-delta carrier
 		 * keeps the gesture from also scrolling as a wheel notch.
 		 */
-		const FPointerEvent Carrier(UserIndex, FSlateApplicationBase::CursorPointerIndex, Position, Position, PressedButtons, EKeys::Invalid, 0.0f,
+		const FPointerEvent Carrier(UserIndex, FSlateApplicationBase::CursorPointerIndex, FVector2f(Position), FVector2f(Position), PressedButtons, EKeys::Invalid, 0.0f,
 			Modifiers);
-		const FPointerEvent GestureEvent(IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), Position, Position, PressedButtons, Modifiers,
-			EGestureEvent::Scroll, EGesturePhase::Update, Delta, /*bInIsDirectionInvertedFromDevice*/ false, static_cast<int32>(UserIndex));
+		const FPointerEvent GestureEvent(IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), FVector2f(Position), FVector2f(Position), PressedButtons, Modifiers,
+			EGestureEvent::Scroll, EGesturePhase::Update, FVector2f(Delta), /*bInIsDirectionInvertedFromDevice*/ false, static_cast<int32>(UserIndex));
 		FScopedInputCapture Capture(EInputStep::Wheel);
 		const bool bHandled = FSlateApplication::Get().ProcessMouseWheelOrGestureEvent(Carrier, &GestureEvent);
 		Capture.SetProcessResult(bHandled);

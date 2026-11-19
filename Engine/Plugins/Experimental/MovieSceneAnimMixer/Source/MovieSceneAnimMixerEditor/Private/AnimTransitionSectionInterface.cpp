@@ -91,7 +91,7 @@ int32 FAnimTransitionSectionInterface::OnPaintSection(FSequencerSectionPainter& 
 	}
 
 	// Use HeaderGeometry to only draw on the section header row, not expanded key areas
-	const FVector2D HeaderSize = Painter.HeaderGeometry.GetLocalSize();
+	const FVector2f HeaderSize = Painter.HeaderGeometry.GetLocalSize();
 	const float CurveHeight = HeaderSize.Y - 2.0f;  // 1px padding top and bottom
 
 	// Get the blend weight channel to sample the curve
@@ -110,7 +110,7 @@ int32 FAnimTransitionSectionInterface::OnPaintSection(FSequencerSectionPainter& 
 	// Prepare vertices and indices for the filled curve
 	TArray<FSlateVertex> Verts;
 	TArray<SlateIndex> Indices;
-	TArray<FVector2D> BorderPoints;
+	TArray<FVector2f> BorderPoints;
 
 	// Sample the blend curve at regular intervals
 	const int32 NumSamples = FMath::Max(2, FMath::CeilToInt(HeaderSize.X / 4.0f));  // Sample every ~4 pixels
@@ -171,7 +171,7 @@ int32 FAnimTransitionSectionInterface::OnPaintSection(FSequencerSectionPainter& 
 			FillColor));
 
 		// Store border point for the curve line
-		BorderPoints.Add(FVector2D(X, CurveY));
+		BorderPoints.Add(FVector2f(X, CurveY));
 
 		// Add indices for triangles (after we have at least 4 vertices)
 		if (Verts.Num() >= 4)
@@ -232,12 +232,12 @@ int32 FAnimTransitionSectionInterface::OnPaintSection(FSequencerSectionPainter& 
 		if (IconBrush && IconBrush->GetResourceName() != NAME_None)
 		{
 			const float IconSize = FMath::Min(16.0f, HeaderSize.Y - 4.0f);
-			const FVector2D IconPosition(2.0f, 2.0f);
+			const FVector2f IconPosition(2.0f, 2.0f);
 
 			FSlateDrawElement::MakeBox(
 				Painter.DrawElements,
 				LayerId,
-				Painter.HeaderGeometry.ToPaintGeometry(FVector2D(IconSize, IconSize), FSlateLayoutTransform(IconPosition)),
+				Painter.HeaderGeometry.ToPaintGeometry(FVector2f(IconSize, IconSize), FSlateLayoutTransform(IconPosition)),
 				IconBrush,
 				ESlateDrawEffect::None,
 				FLinearColor::White);

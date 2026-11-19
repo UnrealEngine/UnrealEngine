@@ -41,9 +41,9 @@ namespace UE::WidgetExecutor::Private
 		FSlateApplication& SlateApp = FSlateApplication::Get();
 
 		// Moving the cursor first lets Slate drop the OS echo as a zero-delta move and keeps GetCursorPos in step.
-		SlateApp.SetCursorPos(Position);
-		return SendMouseMoveWithHover(FPointerEvent(SlateApp.GetUserIndexForMouse(), FSlateApplicationBase::CursorPointerIndex, Position,
-			LastPosition, SlateApp.GetPressedMouseButtons(), EKeys::Invalid, 0.0f, Modifiers));
+		SlateApp.SetCursorPos(FVector2D(Position));
+		return SendMouseMoveWithHover(FPointerEvent(SlateApp.GetUserIndexForMouse(), FSlateApplicationBase::CursorPointerIndex, FVector2f(Position),
+			FVector2f(LastPosition),SlateApp.GetPressedMouseButtons(), EKeys::Invalid, 0.0f, Modifiers));
 	}
 
 	/** Routes a press or release. Like the platform path, the event reports the button set as it is after the change. */
@@ -62,7 +62,7 @@ namespace UE::WidgetExecutor::Private
 			PressedButtons.Remove(Button);
 		}
 
-		const FPointerEvent Event(SlateApp.GetUserIndexForMouse(), FSlateApplicationBase::CursorPointerIndex, Position, Position, PressedButtons,
+		const FPointerEvent Event(SlateApp.GetUserIndexForMouse(), FSlateApplicationBase::CursorPointerIndex, FVector2f(Position), FVector2f(Position), PressedButtons,
 			Button, 0.0f, Modifiers);
 		if (!bDown)
 		{
@@ -99,9 +99,9 @@ namespace UE::WidgetExecutor::Private
 		FSlateApplication& SlateApp = FSlateApplication::Get();
 
 		// Slate finds the window for a touch move or an uncaptured release under the OS cursor, so the cursor follows the finger.
-		SlateApp.SetCursorPos(Touch.Position);
+		SlateApp.SetCursorPos(FVector2D(Touch.Position));
 
-		const FPointerEvent Event(Touch.DeviceId, TouchIndex, Touch.Position, LastPosition, Phase == ETouchPhase::End ? 0.0f : 1.0f,
+		const FPointerEvent Event(Touch.DeviceId, TouchIndex, FVector2f(Touch.Position), FVector2f(LastPosition), Phase == ETouchPhase::End ? 0.0f : 1.0f,
 			/*bPressLeftMouseButton*/ true, /*bInIsForceChanged*/ false, /*bInIsFirstMove*/ false, FModifierKeysState(),
 				TOptional<int32>(Touch.SlateUserIndex));
 		EInputStep Step = EInputStep::Release;
@@ -266,9 +266,9 @@ namespace UE::WidgetExecutor::Private
 	static FWidgetPath LocatePathAt(const FVector2D& Point)
 	{
 		FSlateApplication& SlateApp = FSlateApplication::Get();
-		SlateApp.SetCursorPos(Point);
+		SlateApp.SetCursorPos(FVector2D(Point));
 		MovePlatformCursorForPointerInput(Point);
-		return SlateApp.LocateWindowUnderMouse(Point, SlateApp.GetInteractiveTopLevelWindows());
+		return SlateApp.LocateWindowUnderMouse(FVector2f(Point),SlateApp.GetInteractiveTopLevelWindows());
 	}
 
 	static TOptional<FString> CheckTouchIndex(int32 TouchIndex)
@@ -350,7 +350,7 @@ namespace UE::WidgetExecutor::Private
 			// Skipped when the user's hardware already released it, since Slate has then routed the release.
 			if (SlateApp.GetPressedMouseButtons().Contains(Button))
 			{
-				SendMouseButton(nullptr, SlateApp.GetCursorPos(), Button, /*bDown*/ false, FModifierKeysState());
+				SendMouseButton(nullptr, FVector2D(SlateApp.GetCursorPos()), Button, /*bDown*/ false, FModifierKeysState());
 				++ReleasedCount;
 			}
 		}
@@ -498,7 +498,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseMove(const FWidget
 	}
 
 	FSlateApplication& SlateApp = FSlateApplication::Get();
-	const FVector2D LastPosition = SlateApp.GetCursorPos();
+	const FVector2D LastPosition = FVector2D(SlateApp.GetCursorPos());
 
 	// A screen point names no widget, so the one under it is the target for releasing foreign capture.
 	if (!Widget.IsValid())
@@ -545,7 +545,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseDown(const FWidget
 
 	// Ref names the widget pressed. Without one it is whatever lies under ScreenPosition, and looking that up moves the cursor.
 	const bool bScreenPoint = Request.Ref.IsNone();
-	const FVector2D CursorBefore = SlateApp.GetCursorPos();
+	const FVector2D CursorBefore = FVector2D(SlateApp.GetCursorPos());
 	TSharedPtr<SWidget> Widget;
 	TSharedPtr<SWindow> Window;
 	FVector2D Point = Request.ScreenPosition;
@@ -559,7 +559,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseDown(const FWidget
 		const FWidgetPath PathUnderPoint = LocatePathAt(Point);
 		if (!PathUnderPoint.IsValid())
 		{
-			SlateApp.SetCursorPos(CursorBefore);
+			SlateApp.SetCursorPos(FVector2D(CursorBefore));
 			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, FString::Printf(
 				TEXT("(%g, %g) is not on any window"), Point.X, Point.Y));
 		}
@@ -580,7 +580,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseDown(const FWidget
 	{
 		if (bScreenPoint)
 		{
-			SlateApp.SetCursorPos(CursorBefore);
+			SlateApp.SetCursorPos(FVector2D(CursorBefore));
 		}
 		return Refuse<FWidgetExecutorPointerResponse>(TEXT("MouseDown"), Request.Ref, Why);
 	};
@@ -596,7 +596,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseDown(const FWidget
 		{
 			FWidgetExecutorPointerResponse Response = RefuseHeld(
 				TEXT("the widget already holds this button from an earlier MouseDown, so nothing was sent; MouseUp releases it"));
-			Response.ScreenPosition = SlateApp.GetCursorPos();
+			Response.ScreenPosition = FVector2D(SlateApp.GetCursorPos());
 			return Response;
 		}
 		return RefuseHeld(HeldReason.GetValue());
@@ -639,7 +639,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseDown(const FWidget
 	FInputCaptureLog Log;
 	{
 		FScopedInputCaptureLog LogScope(Log);
-		SendMouseMove(Point, SlateApp.GetCursorPos(), Modifiers);
+		SendMouseMove(Point, FVector2D(SlateApp.GetCursorPos()), Modifiers);
 		SendMouseButton(Window.ToSharedRef(), Point, Button, /*bDown*/ true, Modifiers);
 	}
 	HeldInput->NoteActivity();
@@ -675,7 +675,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseUp(const FWidgetEx
 	}
 
 	// Slate routes the release to the captor, or hit-tests under the pointer when nothing holds capture.
-	const FVector2D Point = FSlateApplication::Get().GetCursorPos();
+	const FVector2D Point = FVector2D(FSlateApplication::Get().GetCursorPos());
 	FInputCaptureLog Log;
 	{
 		FScopedInputCaptureLog LogScope(Log);
@@ -766,11 +766,11 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::TouchStart(const FWidge
 	else
 	{
 		// The lookup moves the cursor, so a refusal puts it back.
-		const FVector2D CursorBefore = FSlateApplication::Get().GetCursorPos();
+		const FVector2D CursorBefore = FVector2D(FSlateApplication::Get().GetCursorPos());
 		const FWidgetPath PathUnderPoint = LocatePathAt(Touch.Position);
 		if (!PathUnderPoint.IsValid())
 		{
-			FSlateApplication::Get().SetCursorPos(CursorBefore);
+			FSlateApplication::Get().SetCursorPos(FVector2D(CursorBefore));
 			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, FString::Printf(
 				TEXT("(%g, %g) is not on any window"), Touch.Position.X, Touch.Position.Y));
 		}
@@ -1080,7 +1080,7 @@ FWidgetExecutorInputStateResponse UWidgetExecutorSubsystem::GetInputState() cons
 	Response.bSuccess = true;
 	Response.bHoldsInput = HeldInput->IsHoldingAnything();
 	Response.SecondsUntilAutoRelease = HeldInput->GetSecondsUntilAutoRelease();
-	Response.CursorPosition = SlateApp.GetCursorPos();
+	Response.CursorPosition = FVector2D(SlateApp.GetCursorPos());
 
 	// From Slate rather than the tracker, so a button the user or a running Drag holds shows up too.
 	const TSet<FKey>& PressedButtons = SlateApp.GetPressedMouseButtons();

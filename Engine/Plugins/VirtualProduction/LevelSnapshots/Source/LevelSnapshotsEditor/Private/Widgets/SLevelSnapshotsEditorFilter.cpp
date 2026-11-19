@@ -148,7 +148,7 @@ int32 SLevelSnapshotsEditorFilter::OnPaint(const FPaintArgs& Args, const FGeomet
 	
 	if (bShouldHighlightFilter)
 	{
-		const FVector2D ShadowSize(14, 14);
+		const FVector2f ShadowSize(14.f, 14.f);
 		const FSlateBrush* ShadowBrush = FLevelSnapshotsEditorStyle::GetBrush("LevelSnapshotsEditor.FilterSelected");
 	
 		// Draw a shadow	

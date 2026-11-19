@@ -32,8 +32,8 @@ public:
 
 		FString DeviceName = InMediaOutput->OutputConfiguration.MediaConfiguration.MediaConnection.Device.DeviceName.ToString();
 
-		FVector2D Size(InRenderTarget->SizeX, InRenderTarget->SizeY);
-		FVector2D Position(0, 0);
+		FVector2f Size(static_cast<float>(InRenderTarget->SizeX), static_cast<float>(InRenderTarget->SizeY));
+		FVector2f Position(0.f, 0.f);
 		EAutoCenter CenterRule = EAutoCenter::PreferredWorkArea;
 
 		for (int32 i = 0; i < MonitorInfos.Num(); ++i)
@@ -42,14 +42,14 @@ public:
 	
 			if (DeviceName.Contains(MonitorInfo.Name))
 			{
-				Size = FVector2D(MonitorInfo.Width, MonitorInfo.Height);
-				Position = FVector2D(MonitorInfo.DisplayRect.Left, MonitorInfo.DisplayRect.Top);
+				Size = FVector2f(static_cast<float>(MonitorInfo.Width), static_cast<float>(MonitorInfo.Height));
+				Position = FVector2f(static_cast<float>(MonitorInfo.DisplayRect.Left), static_cast<float>(MonitorInfo.DisplayRect.Top));
 				CenterRule = EAutoCenter::None;	// Since we found the display, don't try to auto center.
 				break;
 			}
 		}
 
-		ImageBrush = MakeShared<FSlateImageBrush>(InRenderTarget, FVector2D(InRenderTarget->SizeX, InRenderTarget->SizeY));
+		ImageBrush = MakeShared<FSlateImageBrush>(InRenderTarget, FVector2f(static_cast<float>(InRenderTarget->SizeX), static_cast<float>(InRenderTarget->SizeY)));
 
 		// Source: FPIEPreviewDeviceModule
 

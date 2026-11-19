@@ -374,13 +374,13 @@ bool SStateGraphUX::HitTestWireAt(const FVector2D& ScreenPosition, int32& OutWir
 	OutWire = INDEX_NONE;
 	OutPip = INDEX_NONE;
 	SGraphPanel* Panel = GraphEditor.IsValid() ? GraphEditor->GetGraphPanel() : nullptr;
-	if (Panel == nullptr || !Panel->GetCachedGeometry().IsUnderLocation(ScreenPosition))
+	if (Panel == nullptr || !Panel->GetCachedGeometry().IsUnderLocation(FVector2f(ScreenPosition)))
 	{
 		return false;
 	}
 
 	// Cards and container headers sit above wires: a press on either is theirs
-	const FVector2D GraphPoint(Panel->PanelCoordToGraphCoord(Panel->GetCachedGeometry().AbsoluteToLocal(ScreenPosition)));
+	const FVector2D GraphPoint(Panel->PanelCoordToGraphCoord(Panel->GetCachedGeometry().AbsoluteToLocal(FVector2f(ScreenPosition))));
 	for (const UEdGraphNode* Node : Graph->Nodes)
 	{
 		const UUAFSandboxStateTreeUXGraphNode* StateNode = Cast<UUAFSandboxStateTreeUXGraphNode>(Node);
@@ -456,7 +456,7 @@ FReply SStateGraphUX::OnPreviewMouseButtonDown(const FGeometry& MyGeometry, cons
 	int32 WireIndex = INDEX_NONE;
 	int32 PipIndex = INDEX_NONE;
 	const TSharedPtr<FStateTreeViewModel> ViewModel = Binding.IsValid() ? Binding->GetViewModel() : nullptr;
-	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton || !ViewModel.IsValid() || !HitTestWireAt(MouseEvent.GetScreenSpacePosition(), WireIndex, PipIndex))
+	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton || !ViewModel.IsValid() || !HitTestWireAt(FVector2D(MouseEvent.GetScreenSpacePosition()), WireIndex, PipIndex))
 	{
 		return SCompoundWidget::OnPreviewMouseButtonDown(MyGeometry, MouseEvent);
 	}
@@ -529,7 +529,7 @@ void SStateGraphUX::Tick(const FGeometry& AllottedGeometry, const double InCurre
 	int32 HoveredPip = INDEX_NONE;
 	if (!FSlateApplication::Get().IsDragDropping())
 	{
-		HitTestWireAt(FSlateApplication::Get().GetCursorPos(), HoveredWire, HoveredPip);
+		HitTestWireAt(FVector2D(FSlateApplication::Get().GetCursorPos()), HoveredWire, HoveredPip);
 	}
 	Graph->HoveredWire = HoveredWire;
 	Graph->HoveredPip = HoveredPip;

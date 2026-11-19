@@ -9,7 +9,7 @@ void SPVGradientBox::Construct(const FArguments& InArgs)
 	for (int32 Index = 0; Index < 7; ++Index)
 	{
 		const FLinearColor DrawColor = FLinearColor(240.0f - (Index * 40.f), 1.f, 1.f).HSVToLinearRGB();
-		GradientStops.Add(FSlateGradientStop(BoxSize * (static_cast<float>(Index) / 6.0f), DrawColor));
+		GradientStops.Add(FSlateGradientStop(FVector2f(BoxSize * (static_cast<float>(Index) / 6.0f)), DrawColor));
 	}
 }
 

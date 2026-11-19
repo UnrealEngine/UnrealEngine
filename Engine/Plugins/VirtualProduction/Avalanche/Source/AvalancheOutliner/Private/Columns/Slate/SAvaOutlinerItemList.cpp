@@ -26,7 +26,7 @@ void SAvaOutlinerItemList::Construct(const FArguments& InArgs
 		SAssignNew(ItemListBox, SScrollBox)
 		.ConsumeMouseWheel(EConsumeMouseWheel::Always)
 		.Orientation(EOrientation::Orient_Horizontal)
-		.ScrollBarThickness(FVector2D(2.f))
+		.ScrollBarThickness(FVector2f(2.f))
 	];
 
 	Refresh();

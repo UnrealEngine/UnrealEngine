@@ -121,7 +121,7 @@ bool UUTBCommandFactory::ConfigureProperties()
 	}
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(FText::FromString("Pick a parent command"))
-		.ClientSize(FVector2D(200.f, 300.0f))
+		.ClientSize(FVector2f(200.f, 300.0f))
 		.IsTopmostWindow(true);
 
 	

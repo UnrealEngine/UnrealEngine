@@ -18,7 +18,7 @@ public:
 	FDisplayClusterColorGradingStyle()
 		: FSlateStyleSet("DisplayClusterColorGradingStyle")
 	{
-		const FVector2D Icon16x16(16.0f, 16.0f);
+		const FVector2f Icon16x16(16.0f, 16.0f);
 
 		SetParentStyleName(FAppStyle::GetAppStyleSetName());
 

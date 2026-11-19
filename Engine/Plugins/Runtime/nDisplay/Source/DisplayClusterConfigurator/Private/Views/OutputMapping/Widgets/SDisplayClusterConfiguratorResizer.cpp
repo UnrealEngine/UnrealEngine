@@ -93,7 +93,7 @@ FReply SDisplayClusterConfiguratorResizer::OnMouseMove(const FGeometry& MyGeomet
 
 		const float DPIScale = GetDPIScale();
 
-		FVector2D NewNodeSize = MouseEvent.GetScreenSpacePosition() - BaseNode->GetTickSpaceGeometry().GetAbsolutePosition();
+		FVector2D NewNodeSize = FVector2D(MouseEvent.GetScreenSpacePosition() - BaseNode->GetTickSpaceGeometry().GetAbsolutePosition());
 
 		bool bIsFixedAspectRatio = IsAspectRatioFixed();
 		if (bIsFixedAspectRatio)

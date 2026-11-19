@@ -235,7 +235,7 @@ namespace DataprepEditorUtils
 			FName EventName = OverrideFunc->GetFName();
 			UK2Node_Event* NewEventNode = FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_Event>(
 				EventGraph,
-				EventGraph->GetGoodPlaceForNewNode(),
+				FVector2D(EventGraph->GetGoodPlaceForNewNode()),
 				EK2NewNodeFlags::SelectNewNode,
 				[EventName, OverrideFuncClass](UK2Node_Event* NewInstance)
 				{
@@ -250,8 +250,8 @@ namespace DataprepEditorUtils
 
 			FEdGraphSchemaAction_K2NewNode::CreateNode( 
 				EventGraph, 
-				Pins, 
-				EventGraph->GetGoodPlaceForNewNode(),
+				Pins,
+				FVector2D(EventGraph->GetGoodPlaceForNewNode()),
 				[](UEdGraph* InParentGraph)->UK2Node*
 				{
 					return NewObject<UK2Node_BreakStruct>( InParentGraph );
@@ -378,7 +378,7 @@ bool FDataprepEditorUtils::CreateUserDefinedFilter()
 	TSharedRef< SWindow > DialogWindow =
 		SNew( SWindow )
 		.Title( LOCTEXT( "GenericAssetDialogWindowHeader", "Choose Filter Category" ) )
-		.ClientSize( WindowSize );
+		.ClientSize( FVector2f(WindowSize) );
 	DialogWindow->SetContent( FetcherPickDialog );
 
 	// Launch dialog and block thread until user finishes with it

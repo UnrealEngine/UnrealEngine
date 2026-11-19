@@ -192,7 +192,7 @@ TSharedRef<SWindow> SStormSyncStatusWidget::CreateWindow(const TSharedRef<FStorm
 {
 	return SNew(SWindow)
 		.Title(LOCTEXT("Window_Title", "Storm Sync | Status Response"))
-		.ClientSize(FVector2D(960, 700))
+		.ClientSize(FVector2f(960.f, 700.f))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
 		[

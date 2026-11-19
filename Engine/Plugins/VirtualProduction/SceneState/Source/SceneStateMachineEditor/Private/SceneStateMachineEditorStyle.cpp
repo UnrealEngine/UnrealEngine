@@ -63,7 +63,7 @@ void FStateMachineEditorStyle::RegisterGraphStyles()
 	const FTextBlockStyle GraphTaskNodeTitle = FTextBlockStyle(FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("Graph.Node.NodeTitle"))
 		.SetFont(DEFAULT_FONT("Regular", FCoreStyle::RegularTextSize))
 		.SetColorAndOpacity(FLinearColor(0.9f, 0.9f, 0.9f))
-		.SetShadowOffset(FVector2D::ZeroVector)
+		.SetShadowOffset(FVector2f::ZeroVector)
 		.SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.f));
 
 	Set("Graph.TaskNode.Title", GraphTaskNodeTitle);

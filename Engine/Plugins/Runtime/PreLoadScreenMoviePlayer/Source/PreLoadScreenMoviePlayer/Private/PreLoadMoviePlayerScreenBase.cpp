@@ -231,7 +231,7 @@ bool FPreLoadMoviePlayerScreenBase::MovieStreamingIsPrepared() const
 
 FVector2D FPreLoadMoviePlayerScreenBase::GetMovieSize() const
 {
-    const FVector2D ScreenSize = OwningWindow.IsValid() ? OwningWindow.Pin()->GetClientSizeInScreen() : FVector2D::ZeroVector;
+    const FVector2f ScreenSize = OwningWindow.IsValid() ? OwningWindow.Pin()->GetClientSizeInScreen() : FVector2f::ZeroVector;
     if (MovieStreamingIsPrepared())
     {
         const float MovieAspectRatio = MovieStreamer->GetAspectRatio();
@@ -247,7 +247,7 @@ FVector2D FPreLoadMoviePlayerScreenBase::GetMovieSize() const
     }
 
     // No movie, so simply return the size of the window
-    return ScreenSize;
+    return FVector2D(ScreenSize);
 }
 
 FOptionalSize FPreLoadMoviePlayerScreenBase::GetMovieWidth() const

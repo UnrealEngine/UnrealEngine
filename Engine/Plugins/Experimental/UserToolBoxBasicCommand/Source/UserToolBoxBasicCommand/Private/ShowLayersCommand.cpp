@@ -32,7 +32,7 @@ bool UShowLayersCommand::DisplayParameters()
 
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(NSLOCTEXT("UTBAssignToLayer", "SelectLayer", "Select Layer"))
-		.ClientSize(FVector2D(100.f, 30.f * (AvailableLayers.Num()+3)))
+		.ClientSize(FVector2f(100.f, 30.f * (AvailableLayers.Num()+3)))
 		.IsTopmostWindow(true);
 	bool SelectionValid=false;
 	TSharedRef<SVerticalBox> LayerList = SNew(SVerticalBox)

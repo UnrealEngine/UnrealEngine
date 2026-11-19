@@ -22,7 +22,7 @@ FStageMonitorEditorStyle::FStageMonitorEditorStyle()
 
 	// Icons
 	{
-		const FVector2D Icon20x20(20.0f, 20.0f);
+		const FVector2f Icon20x20(20.0f, 20.0f);
 		Set("StageMonitor.TabIcon", new IMAGE_BRUSH_SVG("StageMonitor", Icon20x20));
 	}
 
@@ -40,12 +40,12 @@ FStageMonitorEditorStyle::FStageMonitorEditorStyle()
 	{
 		FCheckBoxStyle SwitchStyle = FCheckBoxStyle()
 		.SetForegroundColor(FLinearColor::White)
-		.SetUncheckedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_OFF.png")), FVector2D(28.0F, 14.0F)))
-		.SetUncheckedHoveredImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_OFF.png")), FVector2D(28.0F, 14.0F)))
-		.SetUncheckedPressedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_OFF.png")), FVector2D(28.0F, 14.0F)))
-		.SetCheckedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_ON.png")), FVector2D(28.0F, 14.0F)))
-		.SetCheckedHoveredImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_ON.png")), FVector2D(28.0F, 14.0F)))
-		.SetCheckedPressedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_ON.png")), FVector2D(28.0F, 14.0F)))
+		.SetUncheckedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_OFF.png")), FVector2f(28.0F, 14.0F)))
+		.SetUncheckedHoveredImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_OFF.png")), FVector2f(28.0F, 14.0F)))
+		.SetUncheckedPressedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_OFF.png")), FVector2f(28.0F, 14.0F)))
+		.SetCheckedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_ON.png")), FVector2f(28.0F, 14.0F)))
+		.SetCheckedHoveredImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_ON.png")), FVector2f(28.0F, 14.0F)))
+		.SetCheckedPressedImage(FSlateImageBrush(RootToContentDir(TEXT("Switch_ON.png")), FVector2f(28.0F, 14.0F)))
 		.SetPadding(FMargin(0, 0, 0, 1));
 
 		Set("ViewMode", SwitchStyle);

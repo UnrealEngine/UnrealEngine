@@ -301,7 +301,7 @@ void UKimodoSettings::ShowErrorDialog(const FText& Title, const FText& Message)
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(Title)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(720, 320))
+		.ClientSize(FVector2f(720.f, 320.f))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false);
 

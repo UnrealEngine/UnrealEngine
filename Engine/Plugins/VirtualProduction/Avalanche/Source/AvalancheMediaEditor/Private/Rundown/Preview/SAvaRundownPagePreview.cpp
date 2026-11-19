@@ -35,9 +35,9 @@
 struct SAvaRundownPagePreview::FPreviewBrush
 {
 	FSlateImageBrush Brush;
-	FVector2D RenderTargetSize;
+	FVector2f RenderTargetSize;
 
-	FPreviewBrush(const FVector2D& InRenderTargetSize)
+	FPreviewBrush(const FVector2f& InRenderTargetSize)
 		: Brush(NAME_None, InRenderTargetSize, FLinearColor::Black)
 		, RenderTargetSize(InRenderTargetSize)
 	{
@@ -48,7 +48,7 @@ struct SAvaRundownPagePreview::FPreviewBrush
 	{
 		if (InRenderTarget)
 		{
-			RenderTargetSize = FVector2D(InRenderTarget->SizeX, InRenderTarget->SizeY);
+			RenderTargetSize = FVector2f(static_cast<float>(InRenderTarget->SizeX), static_cast<float>(InRenderTarget->SizeY));
 
 			//If Brush is invalid, or the Brush's Texture Target doesn't match the new Render Target, reset the Brush.
 			if (Brush.GetResourceObject() != InRenderTarget)
@@ -74,7 +74,7 @@ void SAvaRundownPagePreview::Construct(const FArguments& InArgs, const TSharedPt
 	RundownEditorWeak = InRundownEditor;
 
 	const FIntPoint DefaultRenderTargetSize = UAvaMediaSettings::Get().PreviewDefaultResolution;
-	PreviewBrush = MakeUnique<FPreviewBrush>(FVector2d(DefaultRenderTargetSize.X, DefaultRenderTargetSize.Y));
+	PreviewBrush = MakeUnique<FPreviewBrush>(FVector2f(DefaultRenderTargetSize.X, DefaultRenderTargetSize.Y));
 
 	ChildSlot
 	[
@@ -263,7 +263,7 @@ void SAvaRundownPagePreview::SetPreviewResolution(FIntPoint InResolution) const
 	else
 	{
 		// The brush needs a resize.
-		PreviewBrush->RenderTargetSize = FVector2D(InResolution.X, InResolution.Y);
+		PreviewBrush->RenderTargetSize = FVector2f(static_cast<float>(InResolution.X), static_cast<float>(InResolution.Y));
 	}
 	
 	// Refresh the brush.

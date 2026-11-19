@@ -127,7 +127,7 @@ protected:
 	//				See SConstrainedBox's trick in cpp file
 	virtual FVector2D ComputeDesiredSize(float) const override
 	{
-		const FVector2D ChildSize = ChildSlot.GetWidget()->GetDesiredSize();
+		const FVector2f ChildSize = ChildSlot.GetWidget()->GetDesiredSize();
 		return FVector2D( DesiredWidth, ChildSize.Y );
 	}
 	// End SWidget overrides.

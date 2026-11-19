@@ -32,7 +32,7 @@ void SDataLinkJsonEditorStructGeneratorConfig::Construct(const FArguments& InArg
 		.Title(InArgs._Title)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
-		.ClientSize(FVector2D(450,450))
+		.ClientSize(FVector2f(450.f, 450.f))
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()

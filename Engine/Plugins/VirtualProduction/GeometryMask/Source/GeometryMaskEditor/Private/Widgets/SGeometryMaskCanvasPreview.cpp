@@ -65,7 +65,7 @@ void SGeometryMaskCanvasPreview::Construct(const FArguments& InArgs)
 		{
 			PreviewMID = UMaterialInstanceDynamic::Create(PreviewMaterial, GetTransientPackage());
 			PreviewMID->SetScalarParameterValue(UE::GeometryMaskEditor::Private::OpacityParameterName, OpacityMultiplier.Get(1.0f));
-			PreviewBrush = MakeShared<FSlateMaterialBrush>(*PreviewMID, FVector2D(1920.f, 1080.f));
+			PreviewBrush = MakeShared<FSlateMaterialBrush>(*PreviewMID, FVector2f(1920.f, 1080.f));
 		}
 		else
 		{
@@ -300,7 +300,7 @@ void SGeometryMaskCanvasPreview::UpdateBrush(const UGeometryMaskCanvas* InCanvas
 			ImageSize.Y = Texture->GetSurfaceHeight();
 		}
 
-		PreviewBrush->ImageSize = ImageSize;
+		PreviewBrush->ImageSize = FVector2f(ImageSize);
 		AspectRatio.Set(ImageSize.X / ImageSize.Y);
 	}
 }

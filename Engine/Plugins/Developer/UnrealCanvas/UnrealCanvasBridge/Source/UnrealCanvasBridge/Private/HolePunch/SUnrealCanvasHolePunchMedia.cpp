@@ -821,7 +821,7 @@ bool SUnrealCanvasHolePunchMedia::Reconcile(float /*DeltaSeconds*/)
 		SourceHasSound = Player->GetNumTracks(EMediaPlayerTrack::Audio) > 0;
 	}
 
-	const FVector2D SurfaceSize(Texture->GetSurfaceWidth(), Texture->GetSurfaceHeight());
+	const FVector2f SurfaceSize(static_cast<float>(Texture->GetSurfaceWidth()), static_cast<float>(Texture->GetSurfaceHeight()));
 	// Until its first sample a UMediaTexture is a 2x2 placeholder in its clear
 	// colour, which drew as a black square before the first frame.
 	const bool bHasPixels = SurfaceSize.X > 2.0 && SurfaceSize.Y > 2.0;
@@ -889,7 +889,7 @@ bool SUnrealCanvasHolePunchMedia::Reconcile(float /*DeltaSeconds*/)
 		SourcePlayerName = Player->GetPlayerName();
 	}
 
-	TickCarry(SurfaceSize);
+	TickCarry(FVector2D(SurfaceSize));
 
 	if (bTmvRequested && bReported && !bSwapping)
 	{
@@ -1595,7 +1595,7 @@ void SUnrealCanvasHolePunchMedia::TickCarry(const FVector2D& SurfaceSize)
 	if (Texture.IsValid() && SurfaceSize.X > 2.0 && SurfaceSize.Y > 2.0)
 	{
 		Brush.SetResourceObject(Texture.Get());
-		Brush.ImageSize = SurfaceSize;
+		Brush.ImageSize = FVector2f(SurfaceSize);
 	}
 	ReleaseHeld();
 }
@@ -2724,7 +2724,7 @@ void SUnrealCanvasHolePunchMedia::ReconcileStill(const FUnrealCanvasHolePunchRec
 			StillTexture.Reset(Loaded);
 			StillBrush.DrawAs = ESlateBrushDrawType::Image;
 			StillBrush.SetResourceObject(Loaded);
-			StillBrush.ImageSize = FVector2D(Loaded->GetSizeX(), Loaded->GetSizeY());
+			StillBrush.ImageSize = FVector2f(static_cast<float>(Loaded->GetSizeX()), static_cast<float>(Loaded->GetSizeY()));
 		}
 	}
 }
@@ -2791,7 +2791,7 @@ FVector2D SUnrealCanvasHolePunchMedia::MeasureDrawnSize() const
 	const double PixelsPerUnit = FMath::Max(ToScreen.TransformVector(FVector2D(1.0, 0.0)).Size(), ToScreen.TransformVector(FVector2D(0.0, 1.0)).Size());
 	// The scale box and the turned picture fit the image to this widget, and the page's zoom scales it from there.
 	const double Zoom = GetZoomTransform().IsSet() ? ZoomScale : 1.0;
-	return UnrealCanvasPunchMipSelect::DrawnSize(Brush.ImageSize, FVector2D(Geometry.GetLocalSize()), ShownRotationCCW() % 180 != 0, Zoom, PixelsPerUnit);
+	return UnrealCanvasPunchMipSelect::DrawnSize(FVector2D(Brush.ImageSize),FVector2D(Geometry.GetLocalSize()), ShownRotationCCW() % 180 != 0, Zoom, PixelsPerUnit);
 }
 
 FString SUnrealCanvasHolePunchMedia::DescribeMipSelect() const

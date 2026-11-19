@@ -237,7 +237,7 @@ FReply SAvaOutlinerTreeView::OnMouseButtonUp(const FGeometry& MyGeometry, const 
 		if (HasMouseCapture())
 		{
 			const FSlateRect ListScreenSpaceRect = MyGeometry.GetLayoutBoundingRect();
-			const FVector2D CursorPosition = MyGeometry.LocalToAbsolute(SoftwareCursorPosition);
+			const FVector2f CursorPosition = MyGeometry.LocalToAbsolute(SoftwareCursorPosition);
 
 			const FIntPoint BestPositionInList(
 					FMath::RoundToInt(FMath::Clamp(CursorPosition.X, ListScreenSpaceRect.Left, ListScreenSpaceRect.Right)),

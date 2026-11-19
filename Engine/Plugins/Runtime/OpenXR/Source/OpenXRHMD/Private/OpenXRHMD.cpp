@@ -1153,7 +1153,7 @@ bool FOpenXRHMD::EnableStereo(bool stereo)
 						CalculateRenderTargetSize(*SceneVP, SizeX, SizeY);
 
 						// Window continues to be processed when PIE spectator window is minimized
-						Window->SetIndependentViewportSize(FVector2D(SizeX, SizeY));
+						Window->SetIndependentViewportSize(FVector2f(static_cast<float>(SizeX), static_cast<float>(SizeY)));
 					}
 				}
 			}

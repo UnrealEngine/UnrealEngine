@@ -260,7 +260,7 @@ void STimecodeSynchronizerBarWidget::DrawBoxWithBorder(const FGeometry& InAllott
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		InLayerId,
-		InAllottedGeometry.ToPaintGeometry(FVector2D(InMaxX - InMinX, InMaxY - InMinY), FSlateLayoutTransform(FVector2D(InMinX, InMinY))),
+		InAllottedGeometry.ToPaintGeometry(FVector2f(InMaxX - InMinX, InMaxY - InMinY), FSlateLayoutTransform(FVector2f(InMinX, InMinY))),
 		InBorderBrush,
 		ESlateDrawEffect::None,
 		InInsideBrush->GetTint(InWidgetStyle) * InBorderTint);
@@ -273,7 +273,7 @@ void STimecodeSynchronizerBarWidget::DrawBoxWithBorder(const FGeometry& InAllott
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		InLayerId,
-		InAllottedGeometry.ToPaintGeometry(FVector2D(InMaxX - InMinX-2, InMaxY - InMinY-2), FSlateLayoutTransform(FVector2D(InMinX+1, InMinY+1))),
+		InAllottedGeometry.ToPaintGeometry(FVector2f(InMaxX - InMinX-2, InMaxY - InMinY-2), FSlateLayoutTransform(FVector2f(InMinX+1, InMinY+1))),
 		InInsideBrush,
 		ESlateDrawEffect::None,
 		InInsideBrush->GetTint(InWidgetStyle) * InInsideTint);
@@ -282,7 +282,7 @@ void STimecodeSynchronizerBarWidget::DrawBoxWithBorder(const FGeometry& InAllott
 void STimecodeSynchronizerBarWidget::DrawText(const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, uint32 InLayerId, Justification InJustification, const FString& InText, const FBox2D& InRegion, const FWidgetStyle& InWidgetStyle) const
 {
 	const float BorderOffsetX = 3;
-	FVector2D Size = FontMeasureService->Measure(InText, FontInfo);
+	FVector2f Size = FVector2f(FontMeasureService->Measure(InText, FontInfo));
 	float VOffset = InRegion.Min.Y + (InRegion.GetSize().Y - Size.Y) / 2;
 	float HOffset = BorderOffsetX;
 
@@ -298,7 +298,7 @@ void STimecodeSynchronizerBarWidget::DrawText(const FGeometry& InAllottedGeometr
 	FSlateDrawElement::MakeText(
 		OutDrawElements,
 		InLayerId,
-		InAllottedGeometry.ToPaintGeometry(InRegion.GetSize() - FVector2D(HOffset, VOffset), FSlateLayoutTransform(FVector2D(HOffset, VOffset))),
+		InAllottedGeometry.ToPaintGeometry(FVector2f(InRegion.GetSize() - FVector2D(HOffset, VOffset)), FSlateLayoutTransform(FVector2f(HOffset, VOffset))),
 		InText,
 		FontInfo,
 		ESlateDrawEffect::None,

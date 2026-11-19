@@ -156,7 +156,7 @@ namespace UE::VCamCore
 
 	void FVCamInputProcessor::UpdateCachedPointerPosition(const FPointerEvent& MouseEvent)
 	{
-		CachedCursorDelta = MouseEvent.GetCursorDelta();
+		CachedCursorDelta = FVector2D(MouseEvent.GetCursorDelta());
 		
 		++NumCursorSamplesThisFrame.X;
 		++NumCursorSamplesThisFrame.Y;

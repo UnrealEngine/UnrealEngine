@@ -707,7 +707,7 @@ FReply SDMXPatchedUniverse::HandleOnMouseButtonUpOnChannel(uint32 Channel, const
 		}
 
 		// Open context menu
-		const FVector2D& ContextMenuSummonLocation = PointerEvent.GetScreenSpacePosition();
+		const FVector2f ContextMenuSummonLocation = PointerEvent.GetScreenSpacePosition();
 
 		TSharedRef<SWidget> MenuContent = CreateContextMenu(Channel);
 		FWidgetPath WidgetPath = PointerEvent.GetEventPath() ? *PointerEvent.GetEventPath() : FWidgetPath();

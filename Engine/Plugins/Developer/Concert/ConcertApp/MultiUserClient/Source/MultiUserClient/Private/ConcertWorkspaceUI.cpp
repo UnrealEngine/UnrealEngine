@@ -696,7 +696,7 @@ bool FConcertWorkspaceUI::PromptPersistSessionChanges()
 	TSharedRef<SWindow> NewWindow = SNew(SWindow)
 		.Title(LOCTEXT("PersistSubmitWindowTitle", "Persist & Submit Files"))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(600, 600))
+		.ClientSize(FVector2f(600.f, 600.f))
 		.SupportsMaximize(true)
 		.SupportsMinimize(false);
 

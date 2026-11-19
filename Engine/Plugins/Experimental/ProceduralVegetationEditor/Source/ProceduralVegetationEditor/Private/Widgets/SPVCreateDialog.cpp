@@ -130,7 +130,7 @@ bool SPVCreateDialog::OpenCreateModal(const FText& TitleText, TObjectPtr<UProced
 	TSharedRef<SWindow> CreateWindow = SNew(SWindow)
 	.Title(TitleText)
 	.SizingRule(ESizingRule::Autosized)
-	.ClientSize(FVector2D(0.f, 610.f))
+	.ClientSize(FVector2f(0.f, 610.f))
 	.SupportsMaximize(false)
 	.SupportsMinimize(false);
 

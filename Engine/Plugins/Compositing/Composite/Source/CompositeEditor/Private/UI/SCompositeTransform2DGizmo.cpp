@@ -235,12 +235,12 @@ namespace
 				{
 					const FVector2f Off = Outward * (Spacing * StepMul[Index]);
 					const FGeometry DiamondGeo = AllottedGeometry.MakeChild(
-						LocalSize, FSlateLayoutTransform(FVector2D(Off)), RotationXform, FVector2f(0.5f, 0.5f));
+						LocalSize, FSlateLayoutTransform(Off), RotationXform, FVector2f(0.5f, 0.5f));
 					const float Op = Opacity[Index];
 					FSlateDrawElement::MakeBox(OutDrawElements, LayerId, DiamondGeo.ToPaintGeometry(),
 						OuterBrush, ESlateDrawEffect::None, FLinearColor(0.0f, 0.0f, 0.0f, 0.85f * Op));
 					FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 1,
-						DiamondGeo.ToPaintGeometry(DiamondGeo.GetLocalSize() - FVector2D(4.0, 4.0), FSlateLayoutTransform(FVector2D(2.0, 2.0))),
+						DiamondGeo.ToPaintGeometry(DiamondGeo.GetLocalSize() - FVector2f(4.f, 4.f), FSlateLayoutTransform(FVector2f(2.f, 2.f))),
 						InnerBrush, ESlateDrawEffect::None, FLinearColor(FillColor.R, FillColor.G, FillColor.B, FillColor.A * Op));
 				}
 				return LayerId + 1;
@@ -272,7 +272,7 @@ namespace
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				LayerId + 1,
-				RotatedGeometry.ToPaintGeometry(RotatedGeometry.GetLocalSize() - FVector2D(4.0, 4.0), FSlateLayoutTransform(FVector2D(2.0, 2.0))),
+				RotatedGeometry.ToPaintGeometry(RotatedGeometry.GetLocalSize() - FVector2f(4.f, 4.f), FSlateLayoutTransform(FVector2f(2.f, 2.f))),
 				InnerBrush,
 				ESlateDrawEffect::None,
 				FillColor);
@@ -1775,7 +1775,7 @@ void SCompositeTransform2DGizmo::PaintCursorGlyph(FSlateWindowElementList& OutDr
 		{
 			Verts.AddZeroed();
 			FSlateVertex& V = Verts.Last();
-			const FVector2D Abs = AllottedGeometry.LocalToAbsolute(FVector2D(P));
+			const FVector2f Abs = AllottedGeometry.LocalToAbsolute(P);
 			V.Position[0] = static_cast<float>(Abs.X);
 			V.Position[1] = static_cast<float>(Abs.Y);
 			V.TexCoords[0] = UV.X; V.TexCoords[1] = UV.Y; V.TexCoords[2] = 1.0f; V.TexCoords[3] = 1.0f;
@@ -1996,7 +1996,7 @@ void SCompositeTransform2DGizmo::PaintCentralCluster(FSlateWindowElementList& Ou
 		{
 			Verts.AddZeroed();
 			FSlateVertex& V = Verts.Last();
-			const FVector2D Abs = AllottedGeometry.LocalToAbsolute(FVector2D(Pt));
+			const FVector2f Abs = AllottedGeometry.LocalToAbsolute(Pt);
 			V.Position[0] = static_cast<float>(Abs.X);
 			V.Position[1] = static_cast<float>(Abs.Y);
 			V.TexCoords[0] = UV.X; V.TexCoords[1] = UV.Y; V.TexCoords[2] = 1.0f; V.TexCoords[3] = 1.0f;
@@ -2113,16 +2113,16 @@ void SCompositeTransform2DGizmo::PaintCentralCluster(FSlateWindowElementList& Ou
 		const UCompositePassTransform2D* PassPtr = Pass.Get();
 		const bool bAtDefault = !PassPtr || PassPtr->Translation.IsNearlyZero();
 		const float NodeDraw = bAtDefault ? CenterNodeDrawSize * 1.5f : CenterNodeDrawSize;
-		const FVector2D NodeBlack(NodeDraw, NodeDraw);
-		const FVector2D NodeWhite(NodeDraw - 4.0f, NodeDraw - 4.0f);
+		const FVector2f NodeBlack(NodeDraw, NodeDraw);
+		const FVector2f NodeWhite(NodeDraw - 4.0f, NodeDraw - 4.0f);
 		const FLinearColor NodeCore = bCenterHot ? HandleHoveredColor : HandleColor;
 		FSlateDrawElement::MakeBox(
 			OutDrawElements, InHaloLayer,
-			AllottedGeometry.ToPaintGeometry(NodeBlack, FSlateLayoutTransform(FVector2D(C) - NodeBlack * 0.5)),
+			AllottedGeometry.ToPaintGeometry(NodeBlack, FSlateLayoutTransform(FVector2f(C) - NodeBlack * 0.5f)),
 			WhiteBrush, ESlateDrawEffect::None, FLinearColor(0.0f, 0.0f, 0.0f, 0.85f));
 		FSlateDrawElement::MakeBox(
 			OutDrawElements, InCoreLayer,
-			AllottedGeometry.ToPaintGeometry(NodeWhite, FSlateLayoutTransform(FVector2D(C) - NodeWhite * 0.5)),
+			AllottedGeometry.ToPaintGeometry(NodeWhite, FSlateLayoutTransform(FVector2f(C) - NodeWhite * 0.5f)),
 			WhiteBrush, ESlateDrawEffect::None, NodeCore);
 	}
 }
@@ -2142,11 +2142,11 @@ void SCompositeTransform2DGizmo::PaintReadout(FSlateWindowElementList& OutDrawEl
 	static const FSlateRoundedBoxBrush BoxBrush(FLinearColor(0.0f, 0.0f, 0.0f, 0.65f), 4.0f);
 	FSlateDrawElement::MakeBox(
 		OutDrawElements, LayerId,
-		AllottedGeometry.ToPaintGeometry(FVector2D(BoxSize), FSlateLayoutTransform(FVector2D(BoxPos))),
+		AllottedGeometry.ToPaintGeometry(BoxSize, FSlateLayoutTransform(BoxPos)),
 		&BoxBrush, ESlateDrawEffect::None, FLinearColor(0.0f, 0.0f, 0.0f, 0.65f));
 	FSlateDrawElement::MakeText(
 		OutDrawElements, LayerId + 1,
-		AllottedGeometry.ToPaintGeometry(FVector2D(TextSize), FSlateLayoutTransform(FVector2D(TextPos))),
+		AllottedGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(TextPos)),
 		InText, Font, ESlateDrawEffect::None, FLinearColor::White);
 }
 
@@ -2173,10 +2173,10 @@ void SCompositeTransform2DGizmo::PaintDragGuide(FSlateWindowElementList& OutDraw
 	// Yellow start dot with a dark edge (the color comes from the draw tint; see PaintReadout).
 	static const FSlateRoundedBoxBrush DotOuter(FLinearColor::White, 5.0f);
 	static const FSlateRoundedBoxBrush DotInner(FLinearColor::White, 3.5f);
-	const FVector2D OuterSz(10.0, 10.0);
-	const FVector2D InnerSz(7.0, 7.0);
-	FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(OuterSz, FSlateLayoutTransform(FVector2D(InStart) - OuterSz * 0.5)), &DotOuter, ESlateDrawEffect::None, FLinearColor(0.0f, 0.0f, 0.0f, 0.85f));
-	FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 2, AllottedGeometry.ToPaintGeometry(InnerSz, FSlateLayoutTransform(FVector2D(InStart) - InnerSz * 0.5)), &DotInner, ESlateDrawEffect::None, FLinearColor(1.0f, 0.84f, 0.0f, 1.0f));
+	const FVector2f OuterSz(10.f, 10.f);
+	const FVector2f InnerSz(7.f, 7.f);
+	FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(OuterSz, FSlateLayoutTransform(InStart - OuterSz * 0.5f)), &DotOuter, ESlateDrawEffect::None, FLinearColor(0.0f, 0.0f, 0.0f, 0.85f));
+	FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 2, AllottedGeometry.ToPaintGeometry(InnerSz, FSlateLayoutTransform(InStart - InnerSz * 0.5f)), &DotInner, ESlateDrawEffect::None, FLinearColor(1.0f, 0.84f, 0.0f, 1.0f));
 }
 
 void SCompositeTransform2DGizmo::PaintRotationArc(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& AllottedGeometry, const FVector2f& InPivot, float InRadius, float InStartAngle, float InSweep) const
@@ -2237,7 +2237,7 @@ void SCompositeTransform2DGizmo::PaintRotationArc(FSlateWindowElementList& OutDr
 		{
 			Verts.AddZeroed();
 			FSlateVertex& V = Verts.Last();
-			const FVector2D Abs = AllottedGeometry.LocalToAbsolute(FVector2D(Corner));
+			const FVector2f Abs = AllottedGeometry.LocalToAbsolute(Corner);
 			V.Position[0] = static_cast<float>(Abs.X);
 			V.Position[1] = static_cast<float>(Abs.Y);
 			V.TexCoords[0] = UV.X; V.TexCoords[1] = UV.Y; V.TexCoords[2] = 1.0f; V.TexCoords[3] = 1.0f;

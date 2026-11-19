@@ -237,7 +237,7 @@ void FDMXPixelMappingRenderer::RenderMaterial(UTextureRenderTarget2D* InRenderTa
 
 	if (Material != nullptr && Material->IsUIMaterial())
 	{
-		UIMaterialBrush->ImageSize = TextureSize;
+		UIMaterialBrush->ImageSize = FVector2f(TextureSize);
 		UIMaterialBrush->SetMaterial(InMaterialInterface);
 
 		TSharedRef<SWidget> Widget =

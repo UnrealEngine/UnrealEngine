@@ -34,7 +34,7 @@ public:
 
 	FSlateTestBase(FString InTestName) : 
 		MainWindow(SNew(SWindow)
-			.ClientSize(FVector2D(1000.f, 700.f))
+			.ClientSize(FVector2f(1000.f, 700.f))
 			.SupportsMinimize(false)),
 		SubjectWidget(CreateWidget()),
 		TestName(MoveTemp(InTestName))

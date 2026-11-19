@@ -51,7 +51,7 @@ static UUnrealCanvasHolePunchBinding* FindPunchBinding()
 }
 
 /** Widgets under a screen point, from the hit-test grid of `Window`. */
-static FWidgetPath PathInWindow(const TSharedPtr<SWindow>& Window, const FVector2D& Screen)
+static FWidgetPath PathInWindow(const TSharedPtr<SWindow>& Window, const FVector2f& Screen)
 {
 	if (!Window.IsValid())
 	{
@@ -66,7 +66,7 @@ static FWidgetPath PathInWindow(const TSharedPtr<SWindow>& Window, const FVector
  * window's hit-test grid directly: FSlateApplication's own lookup first asks the
  * OS whether the point is inside the window, which an offscreen editor answers no.
  */
-static FWidgetPath PunchPathAt(const TSharedRef<SWidget>& Tier, const FVector2D& Screen)
+static FWidgetPath PunchPathAt(const TSharedRef<SWidget>& Tier, const FVector2f& Screen)
 {
 	FWidgetPath Path = PathInWindow(FSlateApplication::Get().FindWidgetWindow(Tier), Screen);
 	UE_LOGF(LogUnrealCanvasPunchDebug, Log, "hit test at (%.0f,%.0f): %ls, leaf %ls, tier %ls",
@@ -92,7 +92,7 @@ static bool IsShownNow(const TSharedRef<SWidget>& Widget)
 	return true;
 }
 
-static FPointerEvent PunchPointer(const FVector2D& At, const FVector2D& Last, FKey Button)
+static FPointerEvent PunchPointer(const FVector2f& At, const FVector2f& Last, FKey Button)
 {
 	return FPointerEvent(0, At, Last, TSet<FKey>({EKeys::LeftMouseButton}), Button, 0.0f, FModifierKeysState());
 }
@@ -307,7 +307,7 @@ static FAutoConsoleCommand GUnrealCanvasPunchClick(
 			UE_LOGF(LogUnrealCanvasPunchDebug, Warning, "no video on the punch");
 			return;
 		}
-		const FVector2D Screen = Geometry.LocalToAbsolute(Geometry.GetLocalSize() * FVector2D(U, V));
+		const FVector2f Screen = Geometry.LocalToAbsolute(Geometry.GetLocalSize() * FVector2f(static_cast<float>(U), static_cast<float>(V)));
 
 		FSlateApplication& Slate = FSlateApplication::Get();
 		const FWidgetPath Path = PunchPathAt(Tier.ToSharedRef(), Screen);
@@ -391,10 +391,10 @@ static FAutoConsoleCommand GUnrealCanvasPunchDrag(
 		const FGeometry Geometry = Viewport->GetCachedGeometry();
 		auto At = [&Geometry](const FString& U, const FString& V)
 		{
-			return Geometry.LocalToAbsolute(Geometry.GetLocalSize() * FVector2D(FCString::Atof(*U), FCString::Atof(*V)));
+			return Geometry.LocalToAbsolute(Geometry.GetLocalSize() * FVector2f(FCString::Atof(*U), FCString::Atof(*V)));
 		};
-		const FVector2D From = At(Args[0], Args[1]);
-		const FVector2D To = At(Args[2], Args[3]);
+		const FVector2f From = At(Args[0], Args[1]);
+		const FVector2f To = At(Args[2], Args[3]);
 		const FUnrealCanvasDragOptions Options = ParseDragOptions(Args, 4);
 		const int32 Steps = Options.Steps;
 		const FKey Button = Options.Button;
@@ -415,7 +415,7 @@ static FAutoConsoleCommand GUnrealCanvasPunchDrag(
 			// The path is held weakly and resolved every tick, so a panel closed or
 			// rebuilt meanwhile (F11) ends the drag rather than feeding stale widgets.
 			int32 Step = 0;
-			FVector2D Last = From;
+			FVector2f Last = From;
 			const FWeakWidgetPath WeakPath(Path);
 			const TWeakPtr<SUnrealCanvasHolePunchViewport> WeakViewport = Viewport;
 			FTSTicker::GetCoreTicker().AddTicker(TEXT("UnrealCanvasPunchDrag"), 0.0f,
@@ -436,7 +436,7 @@ static FAutoConsoleCommand GUnrealCanvasPunchDrag(
 					FSlateApplication& App = FSlateApplication::Get();
 					if (++Step <= Steps)
 					{
-						const FVector2D Point = FMath::Lerp(From, To, float(Step) / float(Steps));
+						const FVector2f Point = FMath::Lerp(From, To, float(Step) / float(Steps));
 						App.RoutePointerMoveEvent(LivePath, FPointerEvent(0, Point, Last, Pressed, EKeys::Invalid, 0.0f, FModifierKeysState()), false);
 						Last = Point;
 						return true;
@@ -447,10 +447,10 @@ static FAutoConsoleCommand GUnrealCanvasPunchDrag(
 			UE_LOGF(LogUnrealCanvasPunchDebug, Log, "dragging %ls over %d ticks, pressed on %ls", *Button.ToString(), Steps, *Path.GetLastWidget()->GetTypeAsString());
 			return;
 		}
-		FVector2D Last = From;
+		FVector2f Last = From;
 		for (int32 Step = 1; Step <= Steps; ++Step)
 		{
-			const FVector2D Point = FMath::Lerp(From, To, float(Step) / float(Steps));
+			const FVector2f Point = FMath::Lerp(From, To, float(Step) / float(Steps));
 			Slate.RoutePointerMoveEvent(Path, FPointerEvent(0, Point, Last, Pressed, EKeys::Invalid, 0.0f, FModifierKeysState()), false);
 			Last = Point;
 		}
@@ -481,10 +481,10 @@ static FAutoConsoleCommand GUnrealCanvasPanelDrag(
 		const float CssToLocal = Geometry.Scale > 0.0f ? Dpr / Geometry.Scale : 1.0f;
 		auto At = [&](const FString& X, const FString& Y)
 		{
-			return Geometry.LocalToAbsolute(FVector2D(FCString::Atof(*X), FCString::Atof(*Y)) * CssToLocal);
+			return Geometry.LocalToAbsolute(FVector2f(FCString::Atof(*X), FCString::Atof(*Y)) * CssToLocal);
 		};
-		const FVector2D From = At(Args[0], Args[1]);
-		const FVector2D To = At(Args[2], Args[3]);
+		const FVector2f From = At(Args[0], Args[1]);
+		const FVector2f To = At(Args[2], Args[3]);
 		const FUnrealCanvasDragOptions Options = ParseDragOptions(Args, 4);
 		const int32 Steps = Options.Steps;
 		const bool bPerTick = Options.bPerTick;
@@ -504,7 +504,7 @@ static FAutoConsoleCommand GUnrealCanvasPanelDrag(
 		// routes them for a real drag. Without a captor they go down the
 		// press's path: Slate's own lookup finds no window offscreen.
 		const FWeakWidgetPath WeakPath(Path);
-		auto Move = [Pressed, WeakPath](const FVector2D& Point, const FVector2D& Last)
+		auto Move = [Pressed, WeakPath](const FVector2f& Point, const FVector2f& Last)
 		{
 			FSlateApplication& App = FSlateApplication::Get();
 			const FPointerEvent Event(0, Point, Last, Pressed, EKeys::Invalid, 0.0f, FModifierKeysState());
@@ -518,7 +518,7 @@ static FAutoConsoleCommand GUnrealCanvasPanelDrag(
 				App.RoutePointerMoveEvent(LivePath, Event, false);
 			}
 		};
-		auto Release = [WeakPath](const FVector2D& Point, const FVector2D& Last)
+		auto Release = [WeakPath](const FVector2f& Point, const FVector2f& Last)
 		{
 			FSlateApplication& App = FSlateApplication::Get();
 			const FPointerEvent Event(0, Point, Last, TSet<FKey>(), EKeys::LeftMouseButton, 0.0f, FModifierKeysState());
@@ -535,13 +535,13 @@ static FAutoConsoleCommand GUnrealCanvasPanelDrag(
 		if (bPerTick)
 		{
 			int32 Step = 0;
-			FVector2D Last = From;
+			FVector2f Last = From;
 			FTSTicker::GetCoreTicker().AddTicker(TEXT("UnrealCanvasPanelDrag"), 0.0f,
 				[From, To, Steps, Step, Last, Move, Release](float) mutable
 				{
 					if (++Step <= Steps)
 					{
-						const FVector2D Point = FMath::Lerp(From, To, float(Step) / float(Steps));
+						const FVector2f Point = FMath::Lerp(From, To, float(Step) / float(Steps));
 						Move(Point, Last);
 						Last = Point;
 						return true;
@@ -551,10 +551,10 @@ static FAutoConsoleCommand GUnrealCanvasPanelDrag(
 				});
 			return;
 		}
-		FVector2D Last = From;
+		FVector2f Last = From;
 		for (int32 Step = 1; Step <= Steps; ++Step)
 		{
-			const FVector2D Point = FMath::Lerp(From, To, float(Step) / float(Steps));
+			const FVector2f Point = FMath::Lerp(From, To, float(Step) / float(Steps));
 			Move(Point, Last);
 			Last = Point;
 		}
@@ -645,8 +645,8 @@ static FAutoConsoleCommand GUnrealCanvasDropFiles(
 
 		const TSharedRef<SWidget> Content = Tab->GetContent();
 		const FGeometry Geometry = Content->GetCachedGeometry();
-		const FVector2D Screen = Geometry.LocalToAbsolute(
-			Geometry.GetLocalSize() * FVector2D(FCString::Atof(*Args[0]), FCString::Atof(*Args[1])));
+		const FVector2f Screen = Geometry.LocalToAbsolute(
+			Geometry.GetLocalSize() * FVector2f(FCString::Atof(*Args[0]), FCString::Atof(*Args[1])));
 		const FWidgetPath Path = PathInWindow(FSlateApplication::Get().FindWidgetWindow(Content), Screen);
 		if (!Path.IsValid())
 		{
@@ -670,7 +670,7 @@ static FAutoConsoleCommand GUnrealCanvasDropFiles(
 		// panel is looked up again every tick, so a tab closed or rebuilt
 		// meanwhile (F11) ends the drag rather than feeding stale widgets.
 		const double DropAt = FPlatformTime::Seconds() + 0.5;
-		const FVector2D UV(FCString::Atof(*Args[0]), FCString::Atof(*Args[1]));
+		const FVector2f UV(FCString::Atof(*Args[0]), FCString::Atof(*Args[1]));
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
 			[Operation, UV, DropAt, NumFiles = Files.Num()](float) -> bool
 			{
@@ -682,7 +682,7 @@ static FAutoConsoleCommand GUnrealCanvasDropFiles(
 				}
 				const TSharedRef<SWidget> LiveContent = LiveTab->GetContent();
 				const FGeometry LiveGeometry = LiveContent->GetCachedGeometry();
-				const FVector2D Screen = LiveGeometry.LocalToAbsolute(LiveGeometry.GetLocalSize() * UV);
+				const FVector2f Screen = LiveGeometry.LocalToAbsolute(LiveGeometry.GetLocalSize() * UV);
 				const FWidgetPath Path = PathInWindow(FSlateApplication::Get().FindWidgetWindow(LiveContent), Screen);
 				if (!Path.IsValid())
 				{

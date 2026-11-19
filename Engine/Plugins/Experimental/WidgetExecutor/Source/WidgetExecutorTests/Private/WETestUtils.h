@@ -115,11 +115,11 @@ namespace UE::WidgetExecutorTests
 	/** Opens the window a test class acts in, in front, with Content laid out so its widgets have geometry. */
 	inline TSharedRef<SWindow> OpenTestWindow(const TCHAR* Title, const FVector2D& ClientSize, const TSharedRef<SWidget>& Content)
 	{
-		const FVector2D ScreenPosition(100.0, 100.0);
+		const FVector2f ScreenPosition(100.f, 100.f);
 		const TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(FText::FromString(Title))
 			.ScreenPosition(ScreenPosition)
-			.ClientSize(ClientSize)
+			.ClientSize(FVector2f(ClientSize))
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
 			.FocusWhenFirstShown(true)

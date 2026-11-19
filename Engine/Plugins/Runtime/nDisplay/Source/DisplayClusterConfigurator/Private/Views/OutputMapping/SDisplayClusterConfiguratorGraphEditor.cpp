@@ -621,7 +621,7 @@ void SDisplayClusterConfiguratorGraphEditor::PasteNodes()
 	{
 		FScopedTransaction Transaction(FText::Format(LOCTEXT("PasteClusterItems", "Paste Cluster {0}|plural(one=Item, other=Items)"), NumClusterItems));
 
-		FVector2D PasteLocation = GetPasteLocation2f() / ViewScale;
+		FVector2D PasteLocation = FVector2D(GetPasteLocation2f() / ViewScale);
 		TArray<UObject*> PastedObjects = UE::DisplayClusterConfiguratorClusterEditorUtils::PasteClusterItemsFromClipboard(TargetObjects, PasteLocation);
 		if (PastedObjects.Num() > 0)
 		{

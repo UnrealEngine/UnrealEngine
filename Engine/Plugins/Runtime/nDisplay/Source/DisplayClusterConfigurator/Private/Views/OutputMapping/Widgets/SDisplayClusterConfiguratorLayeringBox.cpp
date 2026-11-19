@@ -21,7 +21,7 @@ int32 SDisplayClusterConfiguratorLayeringBox::OnPaint(const FPaintArgs& Args, co
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		ContentLayerId,
-		AllottedGeometry.ToInflatedPaintGeometry(ShadowSize),
+		AllottedGeometry.ToInflatedPaintGeometry(FVector2f(ShadowSize)),
 		ShadowResource,
 		ESlateDrawEffect::None,
 		FLinearColor(1.0f, 1.0f, 1.0f, 1.0f)

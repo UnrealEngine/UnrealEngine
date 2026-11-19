@@ -738,7 +738,7 @@ void FUnrealCanvasViewportStreamer::UpdateViewportSize(FLevelEditorViewportClien
 		return;
 	}
 
-	const FVector2D WindowExtent = Window->GetSizeInScreen();
+	const FVector2D WindowExtent = FVector2D(Window->GetSizeInScreen());
 	const FIntPoint WindowSize(FMath::RoundToInt32(WindowExtent.X), FMath::RoundToInt32(WindowExtent.Y));
 	const FIntPoint NextSize(
 		NextWindowExtent(ViewportSizeTarget.X, WindowSize.X, ViewportSize.X, SizingWindow.X, SizingViewport.X),
@@ -747,7 +747,7 @@ void FUnrealCanvasViewportStreamer::UpdateViewportSize(FLevelEditorViewportClien
 	SizingViewport = ViewportSize;
 	SizingStepTime = Now;
 	++SizingSteps;
-	Window->ReshapeWindow(Window->GetPositionInScreen(), FVector2D(NextSize));
+	Window->ReshapeWindow(Window->GetPositionInScreen(), FVector2f(NextSize));
 }
 
 void FUnrealCanvasViewportStreamer::ApplyPendingNavigation(FLevelEditorViewportClient* ViewportClient)

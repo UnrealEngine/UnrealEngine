@@ -120,13 +120,13 @@ namespace UE::DMX
 		const FVector2D Size = Model->GetSize();
 		
 		// Draw the component box
-		TArray<FVector2D> BoxPoints
+		TArray<FVector2f> BoxPoints
 		{
-			FVector2D::ZeroVector,
-			FVector2D(0.0, Size.Y),
-			Size,
-			FVector2D(Size.X, 0.0),
-			FVector2D::ZeroVector
+			FVector2f::ZeroVector,
+			FVector2f(0.f, Size.Y),
+			FVector2f(Size),
+			FVector2f(Size.X, 0.f),
+			FVector2f::ZeroVector
 		};
 
 		constexpr bool bAntialias = true;
@@ -146,16 +146,16 @@ namespace UE::DMX
 		if (Model->ShouldDrawPivot())
 		{
 			const float PivotLength = FMath::Min(Size.X / 16.0, Size.Y / 16.0); // Y is up
-			TArray<FVector2D> PivotPointsX
+			TArray<FVector2f> PivotPointsX
 			{
-				FVector2D(Size.X / 2.0, Size.Y / 2.0),
-				FVector2D(Size.X / 2.0 + PivotLength, Size.Y / 2.0)
+				FVector2f(Size.X / 2.0, Size.Y / 2.0),
+				FVector2f(Size.X / 2.0 + PivotLength, Size.Y / 2.0)
 			};
 
-			TArray<FVector2D> PivotPointsY
+			TArray<FVector2f> PivotPointsY
 			{
-				FVector2D(Size.X / 2.0, Size.Y / 2.0),
-				FVector2D(Size.X / 2.0, Size.Y / 2.0 - PivotLength)
+				FVector2f(Size.X / 2.0, Size.Y / 2.0),
+				FVector2f(Size.X / 2.0, Size.Y / 2.0 - PivotLength)
 			};
 
 			constexpr float PivotLineThickness = 1.f;

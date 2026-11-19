@@ -34,7 +34,7 @@ void ShowNewSandboxModal(TSharedPtr<FSandboxSystemModel> InViewModel)
 	const TSharedRef<SWindow> NewWindow = SNew(SWindow)
 		.Title(LOCTEXT("CreateSandbox", "Create new sandbox"))
 		.SizingRule(ESizingRule::Autosized)
-		.ClientSize(FVector2D(600, 600))
+		.ClientSize(FVector2f(600.f, 600.f))
 		.SupportsMaximize(true)
 		.SupportsMinimize(false);
 

@@ -85,7 +85,7 @@ int32 TPropertyAnimatorEditorCurveChannelInterface<InChannelType, InMenuExtensio
 
 	FLinearColor FillColor(1, 1, 1, 0.334f);
 
-	TArray<FVector2D> CurvePoints;
+	TArray<FVector2f> CurvePoints;
 	CurvePoints.Reserve(InPaintArgs.Geometry.Size.X / 2.0);
 
 	const FChannelType* Channel = static_cast<const FChannelType*>(InChannel);
@@ -99,7 +99,7 @@ int32 TPropertyAnimatorEditorCurveChannelInterface<InChannelType, InMenuExtensio
 	{
 		double Seconds = InPaintArgs.TimeToPixel.PixelToSeconds(X);
 		double Y = Channel->Evaluate(BaseSeconds, Seconds);
-		CurvePoints.Add(FVector2D(X, YOffset - (Y * YScale)));
+		CurvePoints.Add(FVector2f(X, static_cast<float>(YOffset - (Y * YScale))));
 	}
 
 	FSlateDrawElement::MakeLines(InPaintArgs.DrawElements

@@ -132,7 +132,7 @@ void FDirectLinkUI::OpenDirectLinkStreamWindow()
 			// This window setup might be an issue on mac where users often expect os borders on their window
 			TSharedRef<SWindow> Window = SNew( SWindow )
 				.CreateTitleBar( false )
-				.ClientSize( StreamWindowDefaultSize )
+				.ClientSize( FVector2f(StreamWindowDefaultSize) )
 				.AutoCenter( AutoCenterValue )
 				.SizingRule( ESizingRule::UserSized )
 				.FocusWhenFirstShown( true )
@@ -140,7 +140,7 @@ void FDirectLinkUI::OpenDirectLinkStreamWindow()
 
 			if ( AutoCenterValue == EAutoCenter::None )
 			{
-				Window->ReshapeWindow( StreamWindowPosition, StreamWindowSize );
+				Window->ReshapeWindow( FVector2f(StreamWindowPosition), FVector2f(StreamWindowSize) );
 			}
 			
 			TSharedRef<SWindowTitleBar> WindowTitleBar = SNew( SWindowTitleBar, Window, nullptr, DirectLinkUIUtils::GetWindowTitleAlignement() )
@@ -189,8 +189,8 @@ void FDirectLinkUI::WindowClosed( const TSharedRef<SWindow>& WindowArg )
 {
 	StreamWindowClosedBefore = true;
 
-	StreamWindowSize = WindowArg->GetSizeInScreen();
-	StreamWindowPosition = WindowArg->GetPositionInScreen();
+	StreamWindowSize = FVector2D(WindowArg->GetSizeInScreen());
+	StreamWindowPosition = FVector2D(WindowArg->GetPositionInScreen());
 }
 
 const TCHAR* FDirectLinkUI::GetDirectLinkCacheDirectory()

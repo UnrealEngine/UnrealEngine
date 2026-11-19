@@ -97,11 +97,11 @@ public:
 
 		if(SDataprepGraphBaseActionNode* ParentNode = ParentNodePtr.Pin().Get())
 		{
-			Size = ParentNode->GetCachedGeometry().GetLocalSize();
+			Size = FVector2D(ParentNode->GetCachedGeometry().GetLocalSize());
 
 			if(Size == FVector2D::ZeroVector)
 			{
-				Size = ParentNode->GetDesiredSize();
+				Size = FVector2D(ParentNode->GetDesiredSize());
 				if(Size == FVector2D::ZeroVector)
 				{
 					Size = DefaultSize;
@@ -374,7 +374,7 @@ private:
 
 void SDataprepGraphBaseActionNode::Initialize(TWeakPtr<FDataprepEditor> InDataprepEditor, int32 InExecutionOrder, UEdGraphNode* InNode)
 {
-	UserSize = FVector2D( 
+	UserSize = FVector2f(
 		FMath::Max(static_cast<float>(InNode->NodeWidth), SDataprepGraphActionNode::DefaultWidth),
 		FMath::Max(static_cast<float>(InNode->NodeHeight), SDataprepGraphActionNode::DefaultHeight));
 
@@ -725,7 +725,7 @@ FReply SDataprepGraphActionNode::OnMouseButtonUp(const FGeometry & MyGeometry, c
 		{
 			ensure(OwnerGraphPanelPtr.IsValid());
 
-			const FVector2D Position = MouseEvent.GetScreenSpacePosition();
+			const FVector2f Position = MouseEvent.GetScreenSpacePosition();
 			OwnerGraphPanelPtr.Pin()->SummonContextMenu(Position, Position, GraphNode, nullptr, TArray<UEdGraphPin*>());
 
 			// Release mouse capture
@@ -1268,7 +1268,7 @@ FReply SDataprepGraphActionGroupNode::OnMouseButtonUp(const FGeometry& MyGeometr
 		{
 			ensure(OwnerGraphPanelPtr.IsValid());
 
-			const FVector2D Position = MouseEvent.GetScreenSpacePosition();
+			const FVector2f Position = MouseEvent.GetScreenSpacePosition();
 			OwnerGraphPanelPtr.Pin()->SummonContextMenu(Position, Position, GraphNode, nullptr, TArray<UEdGraphPin*>());
 
 			// Release mouse capture

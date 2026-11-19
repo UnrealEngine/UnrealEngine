@@ -49,9 +49,9 @@ FName FCommandsStyle::GetStyleSetName()
 	return StyleSetName;
 }
 
-const FVector2D Icon20x20(20.0f, 20.0f);
-const FVector2D Icon64x64(64.0f, 64.0f);
-const FVector2D SearchIcon40x40(40.0f, 40.0f);
+const FVector2f Icon20x20(20.0f, 20.0f);
+const FVector2f Icon64x64(64.0f, 64.0f);
+const FVector2f SearchIcon40x40(40.0f, 40.0f);
 
 TSharedRef<class FSlateStyleSet> FCommandsStyle::Create()
 {

@@ -115,9 +115,9 @@ public:
 	}
 
 private:
-	FVector2D CalcSampleUVPoint(const FGeometry& Geometry, const FVector2D& ScreenSpacePos)
+	FVector2D CalcSampleUVPoint(const FGeometry& Geometry, const FVector2f& ScreenSpacePos)
 	{
-		return Geometry.AbsoluteToLocal(ScreenSpacePos) / Geometry.GetLocalSize();
+		return FVector2D(Geometry.AbsoluteToLocal(ScreenSpacePos)) / FVector2D(Geometry.GetLocalSize());
 	}
 
 	FVector2D PickedPixelUV;
@@ -569,7 +569,7 @@ void SCompElementPickerWindow::Construct(const FArguments& InArgs)
 			.Title(InArgs._WindowTitle.IsEmpty() ? LOCTEXT("PickAColorTitle", "Pick a color") : InArgs._WindowTitle)
 			.AutoCenter(EAutoCenter::PreferredWorkArea)
 			.SizingRule(ESizingRule::Autosized)
-			.ClientSize(FVector2D(0.f, 300.f))
+			.ClientSize(FVector2f(0.f, 300.f))
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
 	);		

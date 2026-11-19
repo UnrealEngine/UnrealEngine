@@ -201,7 +201,7 @@ void FPixelStreamingEditorModule::StartStreaming(UE::EditorPixelStreaming::EStre
 				if (GIsEditor)
 				{
 					TSharedPtr<SWindow> ParentWindow = IMainFrameModule::Get().GetParentWindow();
-					ParentWindow->Resize(FVector2D(Width, Height));
+					ParentWindow->Resize(FVector2f(static_cast<float>(Width), static_cast<float>(Height)));
 					FSlateApplication::Get().OnSizeChanged(ParentWindow->GetNativeWindow().ToSharedRef(), Width, Height);
 					// Triggers the NullApplication to rebuild its DisplayMetrics with the new resolution and inform slate 
 					// about the updated virtual desktop size
@@ -423,7 +423,7 @@ void FPixelStreamingEditorModule::MaybeResizeEditor(TSharedPtr<SWindow> RootWind
 	if (bSuccess)
 	{
         // Update editor window size
-		RootWindow->Resize(FVector2D(ResolutionX, ResolutionY));
+		RootWindow->Resize(FVector2f(static_cast<float>(ResolutionX), static_cast<float>(ResolutionY)));
 		FSlateApplication::Get().OnSizeChanged(RootWindow->GetNativeWindow().ToSharedRef(), ResolutionX, ResolutionY);
         // Triggers the NullApplication to rebuild its DisplayMetrics with the new resolution and inform slate 
         // about the updated virtual desktop size

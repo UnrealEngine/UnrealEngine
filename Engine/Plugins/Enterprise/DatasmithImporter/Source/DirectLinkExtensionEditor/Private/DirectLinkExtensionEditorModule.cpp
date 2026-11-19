@@ -52,7 +52,7 @@ namespace UE::DatasmithImporter
 			.Title(LOCTEXT("DirectLinkEditorAvailableSourcesTitle", "DirectLink Available Sources"))
 			.SizingRule(ESizingRule::UserSized)
 			.AutoCenter(EAutoCenter::PreferredWorkArea)
-			.ClientSize(FVector2D(600, 200))
+			.ClientSize(FVector2f(600.f, 200.f))
 			.SupportsMinimize(false);
 
 		TSharedPtr<SDirectLinkAvailableSource> AvailableSourceWindow;

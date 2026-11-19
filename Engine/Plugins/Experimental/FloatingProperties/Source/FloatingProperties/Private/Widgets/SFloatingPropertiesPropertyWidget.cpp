@@ -262,7 +262,7 @@ FFloatingPropertiesClassProperties* SFloatingPropertiesPropertyWidget::GetSavedV
 FVector2f SFloatingPropertiesPropertyWidget::GetAbsolutePropertySize() const
 {
 	const FGeometry& NodePropertyWidgetGeometry = GetTickSpaceGeometry();
-	const FVector2D LocalSize = NodePropertyWidgetGeometry.GetLocalSize();
+	const FVector2f LocalSize = NodePropertyWidgetGeometry.GetLocalSize();
 
 	if (LocalSize.IsNearlyZero())
 	{

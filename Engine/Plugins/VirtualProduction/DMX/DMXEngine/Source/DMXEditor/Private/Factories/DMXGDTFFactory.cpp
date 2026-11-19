@@ -229,8 +229,8 @@ bool UDMXGDTFFactory::GetOptionsFromDialog(UObject* Parent)
 		.Title(LOCTEXT("GDTFImportOpionsTitle", "GDTF Import Options"))
 		.SizingRule(ESizingRule::Autosized)
 		.AutoCenter(EAutoCenter::None)
-		.ClientSize(ImportWindowSize)
-		.ScreenPosition(WindowPosition);
+		.ClientSize(FVector2f(ImportWindowSize))
+		.ScreenPosition(FVector2f(WindowPosition));
 
 	using namespace UE::DMX;
 	TSharedPtr<SDMXGDTFOptionWindow> OptionWindow;

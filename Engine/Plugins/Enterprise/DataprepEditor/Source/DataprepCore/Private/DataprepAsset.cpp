@@ -111,7 +111,7 @@ FString UDataprepAsset::HashActionsAppearance() const
 	TempArrayNodeSizes.Reserve(TempArrayActions.Num());
 	for (UDataprepActionAsset* Action : TempArrayActions)
 	{
-		TempArrayNodeSizes.Add(Action->GetAppearance()->NodeSize);
+		TempArrayNodeSizes.Add(FVector2D(Action->GetAppearance()->NodeSize));
 	}
 
 	uint8 Digest[16];

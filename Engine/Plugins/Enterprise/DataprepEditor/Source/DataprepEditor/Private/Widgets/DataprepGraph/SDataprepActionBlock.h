@@ -20,7 +20,7 @@ class SDataprepActionBlock : public SCompoundWidget
 	// SWidget Interface
 	virtual FVector2D ComputeDesiredSize(float) const override
 	{
-		const FVector2D ChildSize = ChildSlot.GetWidget()->GetDesiredSize();
+		const FVector2D ChildSize = FVector2D(ChildSlot.GetWidget()->GetDesiredSize());
 		return FVector2D( FMath::Max(280.f, ChildSize.X) , ChildSize.Y );
 	}
 	// End of SWidget Interface

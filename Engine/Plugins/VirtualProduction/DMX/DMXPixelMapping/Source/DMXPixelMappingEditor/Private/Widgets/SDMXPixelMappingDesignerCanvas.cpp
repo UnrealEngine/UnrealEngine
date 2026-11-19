@@ -54,7 +54,7 @@ void SDMXPixelMappingDesignerCanvas::ArrangeLayeredChildren(const FGeometry& All
 				const bool bIsHorizontalStretch = Anchors.Minimum.X != Anchors.Maximum.X;
 				const bool bIsVerticalStretch = Anchors.Minimum.Y != Anchors.Maximum.Y;
 				const FVector2D SlotSize = FVector2D(Offset.Right, Offset.Bottom);
-				const FVector2D Size = AutoSize ? CurWidget->GetDesiredSize() : SlotSize;
+				const FVector2D Size = AutoSize ? FVector2D(CurWidget->GetDesiredSize()) : SlotSize;
 				// Calculate the offset based on the pivot position.
 				FVector2D AlignmentOffset = Size * Alignment;
 				// Calculate the local position based on the anchor and position offset.
@@ -86,9 +86,9 @@ void SDMXPixelMappingDesignerCanvas::ArrangeLayeredChildren(const FGeometry& All
 					// The child widget being arranged
 					CurWidget,
 					// Child's local position (i.e. position within parent)
-					LocalPosition,
+					FVector2f(LocalPosition),
 					// Child's size
-					LocalSize
+					FVector2f(LocalSize)
 				));
 				bool bNewLayer = true;
 				if (bExplicitChildZOrder)

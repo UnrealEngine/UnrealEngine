@@ -34,10 +34,10 @@ FEditorTutorialStyle::FEditorTutorialStyle()
 {
 	SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Editor/GuidedTutorials/Content/Editor/Slate"));
 
-	const FVector2D Icon8x8(8.0f, 8.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon32x32(32.0f, 32.0f);
-	const FVector2D Icon128x128(128.0f, 128.0f);
+	const FVector2f Icon8x8(8.0f, 8.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon32x32(32.0f, 32.0f);
+	const FVector2f Icon128x128(128.0f, 128.0f);
 
 	Set("Tutorials.MenuIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Tutorials", Icon16x16));
 
@@ -57,9 +57,9 @@ FEditorTutorialStyle::FEditorTutorialStyle()
 		.SetHighlightColor(TutorialSelectionColor);
 
 	Set("Tutorials.Border", new BOX_BRUSH("Tutorials/OverlayFrame", FMargin(18.0f / 64.0f), FLinearColor(1.0f, 1.0f, 1.0f, 1.0f)));
-	Set("Tutorials.Shadow", new BOX_BRUSH("Tutorials/TutorialShadow", FVector2D(256.0f, 256.0f), FMargin(114.0f / 256.0f)));
+	Set("Tutorials.Shadow", new BOX_BRUSH("Tutorials/TutorialShadow", FVector2f(256.0f, 256.0f), FMargin(114.0f / 256.0f)));
 
-	Set("Tutorials.Highlight.Border", new BOX_BRUSH("Tutorials/TutorialBorder", FVector2D(64.0f, 64.0f), FMargin(25.0f / 64.0f)));
+	Set("Tutorials.Highlight.Border", new BOX_BRUSH("Tutorials/TutorialBorder", FVector2f(64.0f, 64.0f), FMargin(25.0f / 64.0f)));
 
 	const FTextBlockStyle TutorialBrowserText = FTextBlockStyle(TutorialText)
 		.SetColorAndOpacity(FSlateColor::UseForeground())
@@ -125,13 +125,13 @@ FEditorTutorialStyle::FEditorTutorialStyle()
 	Set("Tutorials.Content.Color", FLinearColor(1.0f, 1.0f, 1.0f, 0.9f));
 	Set("Tutorials.Content.Color.Hovered", FLinearColor(1.0f, 1.0f, 1.0f, 1.0f));
 
-	Set("Tutorials.Browser.CategoryArrow", new IMAGE_BRUSH("Tutorials/BrowserCategoryArrow", FVector2D(24.0f, 24.0f), FSlateColor::UseForeground()));
-	Set("Tutorials.Browser.DefaultTutorialIcon", new IMAGE_BRUSH("Tutorials/DefaultTutorialIcon_40x", FVector2D(40.0f, 40.0f), FLinearColor::White));
-	Set("Tutorials.Browser.DefaultCategoryIcon", new IMAGE_BRUSH("Tutorials/DefaultCategoryIcon_40x", FVector2D(40.0f, 40.0f), FLinearColor::White));
+	Set("Tutorials.Browser.CategoryArrow", new IMAGE_BRUSH("Tutorials/BrowserCategoryArrow", FVector2f(24.0f, 24.0f), FSlateColor::UseForeground()));
+	Set("Tutorials.Browser.DefaultTutorialIcon", new IMAGE_BRUSH("Tutorials/DefaultTutorialIcon_40x", FVector2f(40.0f, 40.0f), FLinearColor::White));
+	Set("Tutorials.Browser.DefaultCategoryIcon", new IMAGE_BRUSH("Tutorials/DefaultCategoryIcon_40x", FVector2f(40.0f, 40.0f), FLinearColor::White));
 
-	Set("Tutorials.Browser.BackButton.Image", new IMAGE_BRUSH("Tutorials/BrowserBack", FVector2D(32.0f, 32.0f), FLinearColor(1.0f, 1.0f, 1.0f, 1.0f)));
-	Set("Tutorials.Browser.PlayButton.Image", new IMAGE_BRUSH("Tutorials/BrowserPlay", FVector2D(32.0f, 32.0f), FLinearColor(1.0f, 1.0f, 1.0f, 1.0f)));
-	Set("Tutorials.Browser.RestartButton", new IMAGE_BRUSH("Tutorials/BrowserRestart", FVector2D(16.0f, 16.0f), FLinearColor(1.0f, 1.0f, 1.0f, 1.0f)));
+	Set("Tutorials.Browser.BackButton.Image", new IMAGE_BRUSH("Tutorials/BrowserBack", FVector2f(32.0f, 32.0f), FLinearColor(1.0f, 1.0f, 1.0f, 1.0f)));
+	Set("Tutorials.Browser.PlayButton.Image", new IMAGE_BRUSH("Tutorials/BrowserPlay", FVector2f(32.0f, 32.0f), FLinearColor(1.0f, 1.0f, 1.0f, 1.0f)));
+	Set("Tutorials.Browser.RestartButton", new IMAGE_BRUSH("Tutorials/BrowserRestart", FVector2f(16.0f, 16.0f), FLinearColor(1.0f, 1.0f, 1.0f, 1.0f)));
 	
 	Set("Tutorials.Browser.Completed", new IMAGE_BRUSH("Tutorials/TutorialCompleted", Icon32x32));
 	Set("Tutorials.Browser.Breadcrumb", new IMAGE_BRUSH("Tutorials/Breadcrumb", Icon8x8, FLinearColor::White));
@@ -159,10 +159,10 @@ FEditorTutorialStyle::FEditorTutorialStyle()
 	Set("Tutorials.ContentAreaBackground", new BOX_BRUSH("Tutorials/TutorialContentBackground", FMargin(4 / 16.0f)));
 	Set("Tutorials.HomeContentAreaBackground", new BOX_BRUSH("Tutorials/TutorialHomeContentBackground", FMargin(4 / 16.0f)));
 	Set("Tutorials.ContentAreaFrame", new BOX_BRUSH("Tutorials/ContentAreaFrame", FMargin(26.0f / 64.0f)));
-	Set("Tutorials.CurrentExcerpt", new IMAGE_BRUSH("Tutorials/CurrentExcerpt", FVector2D(24.0f, 24.0f), TutorialSelectionColor));
-	Set("Tutorials.Home", new IMAGE_BRUSH("Tutorials/HomeButton", FVector2D(32.0f, 32.0f)));
-	Set("Tutorials.Back", new IMAGE_BRUSH("Tutorials/BackButton", FVector2D(24.0f, 24.0f)));
-	Set("Tutorials.Next", new IMAGE_BRUSH("Tutorials/NextButton", FVector2D(24.0f, 24.0f)));
+	Set("Tutorials.CurrentExcerpt", new IMAGE_BRUSH("Tutorials/CurrentExcerpt", FVector2f(24.0f, 24.0f), TutorialSelectionColor));
+	Set("Tutorials.Home", new IMAGE_BRUSH("Tutorials/HomeButton", FVector2f(32.0f, 32.0f)));
+	Set("Tutorials.Back", new IMAGE_BRUSH("Tutorials/BackButton", FVector2f(24.0f, 24.0f)));
+	Set("Tutorials.Next", new IMAGE_BRUSH("Tutorials/NextButton", FVector2f(24.0f, 24.0f)));
 	
 	Set("Tutorials.PageHeader", FTextBlockStyle(TutorialHeaderText)
 		.SetFontSize(22));
@@ -196,7 +196,7 @@ FEditorTutorialStyle::FEditorTutorialStyle()
 	Set("Tutorials.ProgressBar", FProgressBarStyle()
 		.SetBackgroundImage(CORE_BOX_BRUSH("Common/ProgressBar_Background", FMargin(5.f / 12.f)))
 		.SetFillImage(CORE_BOX_BRUSH("Common/ProgressBar_NeutralFill", FMargin(5.f / 12.f)))
-		.SetMarqueeImage(CORE_IMAGE_BRUSH("Common/ProgressBar_Marquee", FVector2D(20, 12), FLinearColor::White, ESlateBrushTileType::Horizontal))
+		.SetMarqueeImage(CORE_IMAGE_BRUSH("Common/ProgressBar_Marquee", FVector2f(20.f, 12.f), FLinearColor::White, ESlateBrushTileType::Horizontal))
 	);
 
 	// Default text styles
@@ -204,7 +204,7 @@ FEditorTutorialStyle::FEditorTutorialStyle()
 		const FTextBlockStyle RichTextNormal = FTextBlockStyle()
 			.SetFont(DEFAULT_FONT("Regular", 11))
 			.SetColorAndOpacity(FSlateColor::UseForeground())
-			.SetShadowOffset(FVector2D::ZeroVector)
+			.SetShadowOffset(FVector2f::ZeroVector)
 			.SetShadowColorAndOpacity(FLinearColor::Black)
 			.SetHighlightColor(FLinearColor(0.02f, 0.3f, 0.0f))
 			.SetHighlightShape(BOX_BRUSH("Common/TextBlockHighlightShape", FMargin(3.f / 8.f)));
@@ -291,18 +291,18 @@ FEditorTutorialStyle::FEditorTutorialStyle()
 
 		Set("TutorialEditableText.Toolbar.ToggleButtonCheckbox", FCheckBoxStyle()
 			.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
-			.SetUncheckedImage(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), NormalColor))
-			.SetUncheckedHoveredImage(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), HoverColor))
-			.SetUncheckedPressedImage(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), HoverColor))
-			.SetCheckedImage(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), SelectedColor))
-			.SetCheckedHoveredImage(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), HoverColor))
-			.SetCheckedPressedImage(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), HoverColor))
+			.SetUncheckedImage(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), NormalColor))
+			.SetUncheckedHoveredImage(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), HoverColor))
+			.SetUncheckedPressedImage(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), HoverColor))
+			.SetCheckedImage(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), SelectedColor))
+			.SetCheckedHoveredImage(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), HoverColor))
+			.SetCheckedPressedImage(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), HoverColor))
 		);
 
 		const FButtonStyle TutorialButton = FButtonStyle()
-			.SetNormal(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), NormalColor))
-			.SetHovered(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), HoverColor))
-			.SetPressed(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), SelectedColor))
+			.SetNormal(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), NormalColor))
+			.SetHovered(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), HoverColor))
+			.SetPressed(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), SelectedColor))
 			.SetNormalPadding(FMargin(2, 2, 2, 2))
 			.SetPressedPadding(FMargin(2, 3, 2, 1));
 		Set("TutorialEditableText.Toolbar.Button", TutorialButton);
@@ -310,15 +310,15 @@ FEditorTutorialStyle::FEditorTutorialStyle()
 		const FComboButtonStyle ComboButton = FComboButtonStyle()
 			.SetButtonStyle(FButtonStyle())
 			.SetDownArrowImage(IMAGE_BRUSH("Common/ComboArrow", Icon8x8))
-			.SetMenuBorderBrush(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), NormalColor))
+			.SetMenuBorderBrush(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), NormalColor))
 			.SetMenuBorderPadding(FMargin(0.0f));
 		Set("TutorialEditableText.Toolbar.ComboButton", ComboButton);
 
 		{
 			const FButtonStyle ComboBoxButton = FButtonStyle()
-				.SetNormal(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor::White))
-				.SetHovered(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor::White))
-				.SetPressed(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor::White))
+				.SetNormal(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor::White))
+				.SetHovered(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor::White))
+				.SetPressed(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor::White))
 				.SetNormalPadding(FMargin(2, 2, 2, 2))
 				.SetPressedPadding(FMargin(2, 3, 2, 1));
 

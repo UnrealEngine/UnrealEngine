@@ -250,7 +250,7 @@ bool ULensInfoStep::OnViewportClicked(const FGeometry& MyGeometry, const FPointe
 	{
 		if (TSharedPtr<FCameraCalibrationStepsController> StepsController = CameraCalibrationStepsController.Pin())
 		{
-			const FVector2D LocalInPixels = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			const FVector2D LocalInPixels = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 			StepsController->SetCameraFeedDimensionsFromMousePosition(LocalInPixels);
 			return true;
 		}

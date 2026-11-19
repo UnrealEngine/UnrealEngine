@@ -280,7 +280,7 @@ void SAvaBroadcastChannel::OnChannelRenderTargetChanged(const FAvaBroadcastOutpu
 
 		if (RenderTarget)
 		{
-			const FVector2D RenderTargetSize(RenderTarget->SizeX, RenderTarget->SizeY);
+			const FVector2f RenderTargetSize(static_cast<float>(RenderTarget->SizeX), static_cast<float>(RenderTarget->SizeY));
 			
 			//If Brush is invalid, or the Brush's Texture Target doesn't match the new Render Target, reset the Brush.
 			if (!ChannelPreviewBrush.IsValid() || ChannelPreviewBrush->GetResourceObject() != RenderTarget)

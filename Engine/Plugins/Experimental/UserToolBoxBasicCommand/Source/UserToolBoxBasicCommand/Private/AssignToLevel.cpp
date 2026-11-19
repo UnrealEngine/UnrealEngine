@@ -15,7 +15,7 @@ void UAssignToLevel::Execute()
 
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(NSLOCTEXT("UTBAssignToLevel", "SelectLevel", "Select Level"))
-		.ClientSize(FVector2D(100.f, 25.f * Levels.Num()))
+		.ClientSize(FVector2f(100.f, 25.f * Levels.Num()))
 		.IsTopmostWindow(true);
 
 	TSharedRef<SVerticalBox> LevelList = SNew(SVerticalBox);

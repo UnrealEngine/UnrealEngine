@@ -64,7 +64,7 @@ FBox2D FDMXPixelMappingPreviewViewportClient::GetVisibleTextureBoxGraphSpace() c
 
 	// Compute graph box in graph space
 	const FGeometry& GraphGeometry = PreviewView->GetGraphTickSpaceGeometry();
-	const FVector2D GraphSize = GraphGeometry.GetAbsoluteSize() / PreviewView->GetZoomAmount();
+	const FVector2D GraphSize = FVector2D(GraphGeometry.GetAbsoluteSize()) / PreviewView->GetZoomAmount();
 	const FVector2D ViewOffset = PreviewView->GetViewOffset();
 	const FBox2D GraphBox(ViewOffset, ViewOffset + GraphSize);
 

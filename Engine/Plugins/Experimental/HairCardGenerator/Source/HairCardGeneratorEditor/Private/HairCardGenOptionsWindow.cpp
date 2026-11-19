@@ -262,8 +262,8 @@ bool HairCardGenWindow_Utils::PromptUserWithHairCardGenDialog(UHairCardGenerator
 		.Title(LOCTEXT("HairCardSettings.Title", "Card Generation Settings"))
 		.SizingRule(ESizingRule::UserSized)
 		.AutoCenter(EAutoCenter::None)
-		.ClientSize(WindowSize)
-		.ScreenPosition(WindowPosition);
+		.ClientSize(FVector2f(WindowSize))
+		.ScreenPosition(FVector2f(WindowPosition));
 
 	TSharedPtr<SHairCardGenOptionsWindow> HairCardGenWindow;
 	Window->SetContent
@@ -1025,8 +1025,8 @@ static bool HairCardGenWindow_Impl::PromptGroupSettingsDialog(TSharedPtr<SWindow
 		.Title(LOCTEXT("HairCardSettings.Group.Title", "Card Group Settings"))
 		.SizingRule(ESizingRule::Autosized)
 		.AutoCenter(EAutoCenter::None)
-		.ClientSize(WindowSize)
-		.ScreenPosition(WindowPosition);
+		.ClientSize(FVector2f(WindowSize))
+		.ScreenPosition(FVector2f(WindowPosition));
 
 	TSharedPtr<SHairCardGroupSettingsWindow> GroupSettingsOptionsWindow;
 	Window->SetContent

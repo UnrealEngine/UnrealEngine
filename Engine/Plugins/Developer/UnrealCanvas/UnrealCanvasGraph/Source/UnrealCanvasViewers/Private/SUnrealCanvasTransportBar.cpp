@@ -345,7 +345,7 @@ TOptional<float> SUnrealCanvasTransportBar::FractionAt(const FGeometry& MyGeomet
 	}
 
 	const FGeometry TrackGeometry = FindChildGeometry(MyGeometry, TrackHost.ToSharedRef());
-	if (!TrackGeometry.IsUnderLocation(ScreenPosition))
+	if (!TrackGeometry.IsUnderLocation(FVector2f(ScreenPosition)))
 	{
 		return {};
 	}
@@ -356,7 +356,7 @@ TOptional<float> SUnrealCanvasTransportBar::FractionAt(const FGeometry& MyGeomet
 		return {};
 	}
 
-	const FVector2D Local = TrackGeometry.AbsoluteToLocal(ScreenPosition);
+	const FVector2D Local = FVector2D(TrackGeometry.AbsoluteToLocal(FVector2f(ScreenPosition)));
 	return FMath::Clamp(static_cast<float>(Local.X) / Width, 0.f, 1.f);
 }
 
@@ -367,7 +367,7 @@ FReply SUnrealCanvasTransportBar::OnMouseButtonDown(const FGeometry& MyGeometry,
 		return FReply::Unhandled();
 	}
 
-	const TOptional<float> Fraction = FractionAt(MyGeometry, MouseEvent.GetScreenSpacePosition());
+	const TOptional<float> Fraction = FractionAt(MyGeometry, FVector2D(MouseEvent.GetScreenSpacePosition()));
 	if (!Fraction.IsSet())
 	{
 		// Unhandled on purpose: outside the track this row has nothing to do with the click, and a
@@ -396,7 +396,7 @@ FReply SUnrealCanvasTransportBar::OnMouseMove(const FGeometry& MyGeometry, const
 	const float Width = static_cast<float>(TrackGeometry.GetLocalSize().X);
 	if (Width > 0.f)
 	{
-		const FVector2D Local = TrackGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		const FVector2D Local = FVector2D(TrackGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 		OnScrub.ExecuteIfBound(FMath::Clamp(static_cast<float>(Local.X) / Width, 0.f, 1.f));
 	}
 
@@ -416,7 +416,7 @@ FReply SUnrealCanvasTransportBar::OnMouseButtonUp(const FGeometry& MyGeometry, c
 
 FCursorReply SUnrealCanvasTransportBar::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
-	return FractionAt(MyGeometry, CursorEvent.GetScreenSpacePosition()).IsSet()
+	return FractionAt(MyGeometry, FVector2D(CursorEvent.GetScreenSpacePosition())).IsSet()
 		? FCursorReply::Cursor(EMouseCursor::Hand)
 		: FCursorReply::Unhandled();
 }

@@ -87,7 +87,7 @@ void SPVExportSelectionDialog::Construct(const FArguments& InArgs)
 		.Title(InArgs._Title)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
-		.ClientSize(FVector2D(800, 600)
+		.ClientSize(FVector2f(800.f, 600.f)
 		)
 		[
 			SNew(SVerticalBox)

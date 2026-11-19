@@ -26,7 +26,7 @@ void UAssignToLayer::Execute()
 
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(NSLOCTEXT("UTBAssignToLayer", "SelectLayer", "Select Layer"))
-		.ClientSize(FVector2D(100.f, 30.f * (Layers.Num()+1)))
+		.ClientSize(FVector2f(100.f, 30.f * (Layers.Num()+1)))
 		.IsTopmostWindow(true);
 
 	TSharedRef<SVerticalBox> LayerList = SNew(SVerticalBox)

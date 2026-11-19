@@ -396,7 +396,7 @@ FReply SDataprepGraphActionStepNode::OnMouseButtonUp(const FGeometry& MyGeometry
 	{
 		ensure(OwnerGraphPanelPtr.IsValid());
 
-		const FVector2D Position = MouseEvent.GetScreenSpacePosition();
+		const FVector2f Position = MouseEvent.GetScreenSpacePosition();
 		OwnerGraphPanelPtr.Pin()->SummonContextMenu( Position, Position, GraphNode, nullptr, TArray<UEdGraphPin*>() );
 
 		return FReply::Handled();

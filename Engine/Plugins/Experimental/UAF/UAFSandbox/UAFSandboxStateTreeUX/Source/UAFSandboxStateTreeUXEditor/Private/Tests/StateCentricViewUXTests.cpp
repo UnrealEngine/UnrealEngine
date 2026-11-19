@@ -83,8 +83,8 @@ namespace Private
 		{
 			Window = SNew(SWindow)
 				.Title(FText::FromString(Title))
-				.ClientSize(FVector2D(1500.0f, 1300.0f))
-				.ScreenPosition(FVector2D(40.0f, 40.0f))
+				.ClientSize(FVector2f(1500.0f, 1300.0f))
+				.ScreenPosition(FVector2f(40.0f, 40.0f))
 				.AutoCenter(EAutoCenter::None)
 				.SizingRule(ESizingRule::UserSized)
 				// Synthesized clicks go to whatever window is on top; editor pop-ups such as the Message Log must not be
@@ -189,7 +189,7 @@ namespace Private
 			{
 				Pressed.Add(EKeys::LeftMouseButton);
 			}
-			FSlateApplication::Get().ProcessMouseMoveEvent(FPointerEvent(0, 0, Position, LastPosition, Pressed, EKeys::Invalid, 0.0f, FModifierKeysState()));
+			FSlateApplication::Get().ProcessMouseMoveEvent(FPointerEvent(0, 0, FVector2f(Position), FVector2f(LastPosition), Pressed, EKeys::Invalid, 0.0f, FModifierKeysState()));
 			LastPosition = Position;
 		}
 
@@ -197,9 +197,9 @@ namespace Private
 		{
 			MoveTo(Position);
 			Pump(1);
-			FSlateApplication::Get().ProcessMouseButtonDownEvent(nullptr, FPointerEvent(0, 0, Position, Position, { Button }, Button, 0.0f, FModifierKeysState()));
+			FSlateApplication::Get().ProcessMouseButtonDownEvent(nullptr, FPointerEvent(0, 0, FVector2f(Position), FVector2f(Position), { Button }, Button, 0.0f, FModifierKeysState()));
 			Pump(1);
-			FSlateApplication::Get().ProcessMouseButtonUpEvent(FPointerEvent(0, 0, Position, Position, {}, Button, 0.0f, FModifierKeysState()));
+			FSlateApplication::Get().ProcessMouseButtonUpEvent(FPointerEvent(0, 0, FVector2f(Position), FVector2f(Position), {}, Button, 0.0f, FModifierKeysState()));
 			Pump(3);
 		}
 
@@ -219,9 +219,9 @@ namespace Private
 			}
 			const FVector2D Position = PointIn(Widget.ToSharedRef(), Fraction);
 			Click(Position);
-			FSlateApplication::Get().ProcessMouseButtonDoubleClickEvent(nullptr, FPointerEvent(0, 0, Position, Position, { EKeys::LeftMouseButton }, EKeys::LeftMouseButton, 0.0f, FModifierKeysState()));
+			FSlateApplication::Get().ProcessMouseButtonDoubleClickEvent(nullptr, FPointerEvent(0, 0, FVector2f(Position), FVector2f(Position), { EKeys::LeftMouseButton }, EKeys::LeftMouseButton, 0.0f, FModifierKeysState()));
 			Pump(1);
-			FSlateApplication::Get().ProcessMouseButtonUpEvent(FPointerEvent(0, 0, Position, Position, {}, EKeys::LeftMouseButton, 0.0f, FModifierKeysState()));
+			FSlateApplication::Get().ProcessMouseButtonUpEvent(FPointerEvent(0, 0, FVector2f(Position), FVector2f(Position), {}, EKeys::LeftMouseButton, 0.0f, FModifierKeysState()));
 			Pump(3);
 		}
 
@@ -229,7 +229,7 @@ namespace Private
 		{
 			MoveTo(From);
 			Pump(1);
-			FSlateApplication::Get().ProcessMouseButtonDownEvent(nullptr, FPointerEvent(0, 0, From, From, { EKeys::LeftMouseButton }, EKeys::LeftMouseButton, 0.0f, FModifierKeysState()));
+			FSlateApplication::Get().ProcessMouseButtonDownEvent(nullptr, FPointerEvent(0, 0, FVector2f(From), FVector2f(From), { EKeys::LeftMouseButton }, EKeys::LeftMouseButton, 0.0f, FModifierKeysState()));
 			Pump(1);
 			constexpr int32 Steps = 12;
 			for (int32 Step = 1; Step <= Steps; ++Step)
@@ -237,7 +237,7 @@ namespace Private
 				MoveTo(FMath::Lerp(From, To, static_cast<float>(Step) / Steps), true);
 				Pump(1);
 			}
-			FSlateApplication::Get().ProcessMouseButtonUpEvent(FPointerEvent(0, 0, To, To, {}, EKeys::LeftMouseButton, 0.0f, FModifierKeysState()));
+			FSlateApplication::Get().ProcessMouseButtonUpEvent(FPointerEvent(0, 0, FVector2f(To), FVector2f(To), {}, EKeys::LeftMouseButton, 0.0f, FModifierKeysState()));
 			Pump(4);
 		}
 
@@ -246,7 +246,7 @@ namespace Private
 		{
 			const TSharedRef<FAssetDragDropOp> Operation = FAssetDragDropOp::New(Asset);
 			const FVector2D Start = To + FVector2D(-200.0, -120.0);
-			FSlateApplication::Get().ProcessDragEnterEvent(Window.ToSharedRef(), FDragDropEvent(FPointerEvent(0, 0, Start, Start, { EKeys::LeftMouseButton }, EKeys::LeftMouseButton, 0.0f, FModifierKeysState()), Operation));
+			FSlateApplication::Get().ProcessDragEnterEvent(Window.ToSharedRef(), FDragDropEvent(FPointerEvent(0, 0, FVector2f(Start), FVector2f(Start), { EKeys::LeftMouseButton }, EKeys::LeftMouseButton, 0.0f, FModifierKeysState()), Operation));
 			Pump(1);
 			constexpr int32 Steps = 12;
 			for (int32 Step = 1; Step <= Steps; ++Step)
@@ -254,7 +254,7 @@ namespace Private
 				MoveTo(FMath::Lerp(Start, To, static_cast<float>(Step) / Steps), true);
 				Pump(1);
 			}
-			FSlateApplication::Get().ProcessMouseButtonUpEvent(FPointerEvent(0, 0, To, To, {}, EKeys::LeftMouseButton, 0.0f, FModifierKeysState()));
+			FSlateApplication::Get().ProcessMouseButtonUpEvent(FPointerEvent(0, 0, FVector2f(To), FVector2f(To), {}, EKeys::LeftMouseButton, 0.0f, FModifierKeysState()));
 			Pump(4);
 		}
 

@@ -158,8 +158,8 @@ public:
 			int Column = GridIndex % GridSize;
 			int Row = GridIndex / GridSize;
 
-			const FVector2D CellMin = FVector2D(ColumnCells[Column].Position, RowCells[Row].Position) - VisualMargin.GetTopLeft();
-			const FVector2D CellMax = CellMin + FVector2D(ColumnCells[Column].Size, RowCells[Row].Size) + VisualMargin.GetDesiredSize();
+			const FVector2D CellMin = FVector2D(ColumnCells[Column].Position, RowCells[Row].Position) - FVector2D(VisualMargin.GetTopLeft());
+			const FVector2D CellMax = CellMin + FVector2D(ColumnCells[Column].Size, RowCells[Row].Size) + FVector2D(VisualMargin.GetDesiredSize());
 			const FBox2D CellBounds = FBox2D(CellMin, CellMax);
 
 			if (!Node->IsUserInteractingWithNode(true))

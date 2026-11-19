@@ -199,7 +199,7 @@ void FLogWindowManager::OnWindowClosed(const TSharedRef<SWindow>& ClosedWindow)
 				OverflowWindows.RemoveAt(OverflowIdx);
 
 				CurEntry.LogWindow->BringToFront();
-				CurEntry.LogWindow->MoveWindowTo(FVector2D(CurEntry.Left, CurEntry.Top));
+				CurEntry.LogWindow->MoveWindowTo(FVector2f(CurEntry.Left, CurEntry.Top));
 
 				// Flash the window now that it's focused, so it's clear that the window is newly placed (i.e. is not the old window)
 				CurEntry.LogWindow->FlashWindow();

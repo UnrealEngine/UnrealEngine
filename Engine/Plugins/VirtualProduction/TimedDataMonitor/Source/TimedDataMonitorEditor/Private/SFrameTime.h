@@ -98,7 +98,7 @@ public:
 		{
 			FPaintGeometry PaintRect;
 			PaintRect = AllottedGeometry.ToPaintGeometry(
-				FVector2D(AllottedGeometry.GetLocalSize().X * ClampedFraction, AllottedGeometry.GetLocalSize().Y),
+				FVector2f(AllottedGeometry.GetLocalSize().X * ClampedFraction, AllottedGeometry.GetLocalSize().Y),
 				FSlateLayoutTransform()
 				);
 
@@ -119,10 +119,10 @@ public:
 		RetLayerId++;
 
 		{
-			TArray<FVector2D> WarnLinePoints;
+			TArray<FVector2f> WarnLinePoints;
 			const double XPos = AllottedGeometry.GetLocalSize().X * WarnThreshold * XLimit;
-			WarnLinePoints.Add(FVector2D(XPos, 0.f));
-			WarnLinePoints.Add(FVector2D(XPos, AllottedGeometry.GetLocalSize().Y));
+			WarnLinePoints.Add(FVector2f(XPos, 0.f));
+			WarnLinePoints.Add(FVector2f(XPos, AllottedGeometry.GetLocalSize().Y));
 
 			FSlateDrawElement::MakeLines(
 				OutDrawElements,
@@ -135,10 +135,10 @@ public:
 		}
 
 		{
-			TArray<FVector2D> TargetLinePoints;
+			TArray<FVector2f> TargetLinePoints;
 			const double XPos = AllottedGeometry.GetLocalSize().X * XLimit;
-			TargetLinePoints.Add(FVector2D(XPos, 0.f));
-			TargetLinePoints.Add(FVector2D(XPos, AllottedGeometry.GetLocalSize().Y));
+			TargetLinePoints.Add(FVector2f(XPos, 0.f));
+			TargetLinePoints.Add(FVector2f(XPos, AllottedGeometry.GetLocalSize().Y));
 
 			FSlateDrawElement::MakeLines(
 				OutDrawElements,
@@ -181,12 +181,12 @@ public:
 	{
 		const FSlateRenderTransform& Transform = AllottedGeometry.GetAccumulatedRenderTransform();
 
-		const FVector2D MaxSize = AllottedGeometry.GetLocalSize() - (InsetPadding * 2.0f);
+		const FVector2D MaxSize = FVector2D(AllottedGeometry.GetLocalSize()) -(InsetPadding * 2.0f);
 
-		const FSlateClippingZone ClippingZone(Transform.TransformPoint(InsetPadding + (ProgressOrigin - FVector2D(Progress.Left, Progress.Top)) * MaxSize),
-			Transform.TransformPoint(InsetPadding + FVector2D(ProgressOrigin.X + Progress.Right, ProgressOrigin.Y - Progress.Top) * MaxSize),
-			Transform.TransformPoint(InsetPadding + FVector2D(ProgressOrigin.X - Progress.Left, ProgressOrigin.Y + Progress.Bottom) * MaxSize),
-			Transform.TransformPoint(InsetPadding + (ProgressOrigin + FVector2D(Progress.Right, Progress.Bottom)) * MaxSize));
+		const FSlateClippingZone ClippingZone(Transform.TransformPoint(FVector2f(InsetPadding + (ProgressOrigin - FVector2D(Progress.Left, Progress.Top)) * MaxSize)),
+			Transform.TransformPoint(FVector2f(InsetPadding + FVector2D(ProgressOrigin.X + Progress.Right, ProgressOrigin.Y - Progress.Top) * MaxSize)),
+			Transform.TransformPoint(FVector2f(InsetPadding + FVector2D(ProgressOrigin.X - Progress.Left, ProgressOrigin.Y + Progress.Bottom) * MaxSize)),
+			Transform.TransformPoint(FVector2f(InsetPadding + (ProgressOrigin + FVector2D(Progress.Right, Progress.Bottom)) * MaxSize)));
 
 		if (ClippingZone.HasZeroArea())
 		{

@@ -257,7 +257,7 @@ namespace UE::AnimGenOffline
 			Item->CapturedThumbnailTexture.Reset(LoadedTexture);
 			Item->CapturedThumbnailBrush = MakeShared<FSlateBrush>();
 			Item->CapturedThumbnailBrush->SetResourceObject(LoadedTexture);
-			Item->CapturedThumbnailBrush->ImageSize = FVector2D(LoadedTexture->GetSizeX(), LoadedTexture->GetSizeY());
+			Item->CapturedThumbnailBrush->ImageSize = FVector2f(static_cast<float>(LoadedTexture->GetSizeX()), static_cast<float>(LoadedTexture->GetSizeY()));
 			return;
 		}
 		const TWeakPtr<SAnimGenOfflineAddCharacterDialog> WeakDialog = SharedThis(this);
@@ -277,7 +277,7 @@ namespace UE::AnimGenOffline
 					LoadedItem->CapturedThumbnailTexture.Reset(Texture);
 					LoadedItem->CapturedThumbnailBrush = MakeShared<FSlateBrush>();
 					LoadedItem->CapturedThumbnailBrush->SetResourceObject(Texture);
-					LoadedItem->CapturedThumbnailBrush->ImageSize = FVector2D(Texture->GetSizeX(), Texture->GetSizeY());
+					LoadedItem->CapturedThumbnailBrush->ImageSize = FVector2f(static_cast<float>(Texture->GetSizeX()), static_cast<float>(Texture->GetSizeY()));
 				}
 				LoadedItem->ThumbnailLoadHandle.Reset();
 			});

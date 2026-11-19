@@ -62,7 +62,7 @@ void FDragDropActionNodeImpl::OnDrop(bool bDropWasHandled, const FPointerEvent& 
 
 void FDragDropActionNodeImpl::OnDragged(const FDragDropEvent& DragDropEvent)
 {
-	const bool bNodeDragged = TrackNodePtr->OnNodeDragged( ActionNodePtr, DragDropEvent.GetScreenSpacePosition(), DragDropEvent.GetCursorDelta() );
+	const bool bNodeDragged = TrackNodePtr->OnNodeDragged( ActionNodePtr, FVector2D(DragDropEvent.GetScreenSpacePosition()), FVector2D(DragDropEvent.GetCursorDelta()) );
 
 	MouseCursor = bNodeDragged ? EMouseCursor::None : EMouseCursor::SlashedCircle;
 

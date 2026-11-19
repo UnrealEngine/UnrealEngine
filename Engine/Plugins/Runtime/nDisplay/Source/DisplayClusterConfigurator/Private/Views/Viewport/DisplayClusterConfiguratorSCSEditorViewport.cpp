@@ -678,7 +678,7 @@ FReply SDisplayClusterConfiguratorSCSEditorViewport::OnDragOver(const FGeometry&
 		FIntPoint ViewportOrigin, ViewportSize;
 		ViewportClient->GetViewportDimensions(ViewportOrigin, ViewportSize);
 
-		const FVector2D MousePos = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()) * MyGeometry.Scale - ViewportOrigin;
+		const FVector2D MousePos = FVector2D(MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()) * MyGeometry.Scale) - FVector2D(ViewportOrigin);
 		HHitProxy* HitProxy = ViewportClient->GetHitProxyWithoutGizmos(MousePos.X, MousePos.Y);
 		if (HActor* ActorProxy = HitProxyCast<HActor>(HitProxy))
 		{
@@ -724,7 +724,7 @@ FReply SDisplayClusterConfiguratorSCSEditorViewport::OnDrop(const FGeometry& MyG
 		FIntPoint ViewportOrigin, ViewportSize;
 		ViewportClient->GetViewportDimensions(ViewportOrigin, ViewportSize);
 
-		const FVector2D MousePos = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()) * MyGeometry.Scale - ViewportOrigin;
+		const FVector2D MousePos = FVector2D(MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()) * MyGeometry.Scale) - FVector2D(ViewportOrigin);
 		HHitProxy* HitProxy = ViewportClient->GetHitProxyWithoutGizmos(MousePos.X, MousePos.Y);
 		if (HActor* ActorProxy = HitProxyCast<HActor>(HitProxy))
 		{

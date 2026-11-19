@@ -106,8 +106,8 @@ FWidgetExecutorResizeWindowResponse UWidgetExecutorSubsystem::ResizeWindow(const
 		return Refuse<FWidgetExecutorResizeWindowResponse>(Tool, Request.Ref, Reason);
 	}
 
-	FVector2D NewPosition = Window->GetPositionInScreen();
-	FVector2D NewSize(Request.Width, Request.Height);
+	FVector2f NewPosition = Window->GetPositionInScreen();
+	FVector2f NewSize(static_cast<float>(Request.Width), static_cast<float>(Request.Height));
 	if (Request.bMaximize)
 	{
 		/**
@@ -117,8 +117,8 @@ FWidgetExecutorResizeWindowResponse UWidgetExecutorSubsystem::ResizeWindow(const
 		FDisplayMetrics DisplayMetrics;
 		FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
 		const FPlatformRect& WorkArea = DisplayMetrics.PrimaryDisplayWorkAreaRect;
-		NewPosition = FVector2D(WorkArea.Left, WorkArea.Top);
-		NewSize = FVector2D(WorkArea.Right - WorkArea.Left, WorkArea.Bottom - WorkArea.Top);
+		NewPosition = FVector2f(static_cast<float>(WorkArea.Left), static_cast<float>(WorkArea.Top));
+		NewSize = FVector2f(static_cast<float>(WorkArea.Right - WorkArea.Left), static_cast<float>(WorkArea.Bottom - WorkArea.Top));
 	}
 
 	if (NewSize.X < 1.0 || NewSize.Y < 1.0)
@@ -130,8 +130,8 @@ FWidgetExecutorResizeWindowResponse UWidgetExecutorSubsystem::ResizeWindow(const
 
 	Window->ReshapeWindow(NewPosition, NewSize);
 
-	const FVector2D AppliedPosition = Window->GetPositionInScreen();
-	const FVector2D AppliedSize = Window->GetSizeInScreen();
+	const FVector2f AppliedPosition = Window->GetPositionInScreen();
+	const FVector2f AppliedSize = Window->GetSizeInScreen();
 	FWidgetExecutorResizeWindowResponse Response;
 	Response.bSuccess = true;
 	Response.X = FMath::RoundToInt32(AppliedPosition.X);

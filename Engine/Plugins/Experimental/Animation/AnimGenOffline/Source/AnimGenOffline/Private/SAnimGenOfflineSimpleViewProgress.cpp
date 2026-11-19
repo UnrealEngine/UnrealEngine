@@ -82,7 +82,7 @@ namespace UE::AnimGenOffline
 	int32 SAnimGenOfflineSimpleViewProgress::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 	{
-		const FVector2D Size = AllottedGeometry.GetLocalSize();
+		const FVector2f Size = AllottedGeometry.GetLocalSize();
 		if (!bGenerating || Size.X <= 2.0f || Size.Y <= 0.0f)
 		{
 			return LayerId;
@@ -93,10 +93,10 @@ namespace UE::AnimGenOffline
 		const FSlateBrush* Brush = FAppStyle::GetBrush("WhiteBrush");
 		const float BarHeight = FMath::Min(3.0f, static_cast<float>(Size.Y));
 		const float BarWidth = Size.X - 2.0f;
-		const FVector2D BarOffset(1.0f, Size.Y - BarHeight);
+		const FVector2f BarOffset(1.0f, Size.Y - BarHeight);
 		const float FilledWidth = BarWidth * DisplayedProgress;
 		FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2D(BarWidth, BarHeight), FSlateLayoutTransform(BarOffset)),
+			AllottedGeometry.ToPaintGeometry(FVector2f(BarWidth, BarHeight), FSlateLayoutTransform(BarOffset)),
 			Brush, DrawEffects, FLinearColor(0.0f, 0.0f, 0.0f, 0.5f) * InWidgetStyle.GetColorAndOpacityTint());
 
 		const float TrailWidth = 100.0f;
@@ -109,15 +109,15 @@ namespace UE::AnimGenOffline
 			const float TrailStartOpacity = TrailMaxOpacity * (1.0f - VisibleTrailWidth / TrailWidth);
 			TArray<FSlateGradientStop> GradientStops;
 			GradientStops.Reserve(2);
-			GradientStops.Emplace(FVector2D::ZeroVector, ProgressColor.CopyWithNewOpacity(TrailStartOpacity));
-			GradientStops.Emplace(FVector2D(VisibleTrailWidth, 0.0f), ProgressColor.CopyWithNewOpacity(TrailMaxOpacity));
+			GradientStops.Emplace(FVector2f::ZeroVector, ProgressColor.CopyWithNewOpacity(TrailStartOpacity));
+			GradientStops.Emplace(FVector2f(VisibleTrailWidth, 0.0f), ProgressColor.CopyWithNewOpacity(TrailMaxOpacity));
 			FSlateDrawElement::MakeGradient(OutDrawElements, ++LayerId,
-				AllottedGeometry.ToPaintGeometry(FVector2D(VisibleTrailWidth, Size.Y), FSlateLayoutTransform(FVector2D(TrailStartX, 0.0f))),
+				AllottedGeometry.ToPaintGeometry(FVector2f(VisibleTrailWidth, Size.Y), FSlateLayoutTransform(FVector2f(TrailStartX, 0.0f))),
 				MoveTemp(GradientStops), Orient_Vertical, DrawEffects);
 		}
 
 		FSlateDrawElement::MakeBox(OutDrawElements, ++LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2D(FilledWidth, BarHeight), FSlateLayoutTransform(BarOffset)),
+			AllottedGeometry.ToPaintGeometry(FVector2f(FilledWidth, BarHeight), FSlateLayoutTransform(BarOffset)),
 			Brush, DrawEffects, ProgressColor);
 		return LayerId;
 	}
