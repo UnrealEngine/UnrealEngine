@@ -3,6 +3,7 @@
 #include "UAF/AnimOps/UAFBlendTwoPerValueAnimOp.h"
 
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
+#include "UAF/AnimOps/UAFBlendTwoUtils.h"
 #include "UAF/BlendMask/PerValueWeightUtils.h"
 #include "UAF/BlendMask/UAFBlendMask.h"
 #include "UAF/BlendProfile/UAFBlendProfile.h"
@@ -71,6 +72,11 @@ namespace UE::UAF
 		BlendProfile = nullptr;
 	}
 
+	void FUAFBlendTwoPerValueAnimOp::SetRotationSpace(EUAFBlendRotationSpace InRotationSpace)
+	{
+		RotationSpace = InRotationSpace;
+	}
+
 	void FUAFBlendTwoPerValueAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
 		SCOPED_NAMED_EVENT(AnimOp_BlendTwoPerValue, FColor::Blue);
@@ -80,6 +86,7 @@ namespace UE::UAF
 		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "PerValueWeightsSourceChanged", bPerValueWeightsSourceChanged);
 		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "BlendProfile", BlendProfile.Get());
 		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "BlendMask", BlendMask.Get());
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "RotationSpace", RotationSpace);
 
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
@@ -116,17 +123,17 @@ namespace UE::UAF
 
 			if (bIsInputAEmpty)
 			{
-				// A is empty, initialize it with the same space as B
-				InputRefA.GetMutable().InitPoseWithValueSpace(InputRefB.Get().GetValueSpace());
+				FUAFBlendTwoUtils::InitEmptyInput(InputRefA.GetMutable(), InputRefB.Get().GetValueSpace());
 			}
 			else if (bIsInputBEmpty)
 			{
-				// B is empty, initialize it with the same space as A
-				InputRefB.GetMutable().InitPoseWithValueSpace(InputRefA.Get().GetValueSpace());
+				FUAFBlendTwoUtils::InitEmptyInput(InputRefB.GetMutable(), InputRefA.Get().GetValueSpace());
 			}
-			else if (InputRefA.Get().GetValueSpace() != InputRefB.Get().GetValueSpace())
+
+			const FUAFRotationBlendSpaces Spaces = FUAFBlendTwoUtils::ResolveSpaces(RotationSpace, InputRefA.Get(), InputRefB.Get(), TEXT("FUAFBlendTwoPerValueAnimOp"));
+			if (!Spaces.bSpacesCompatible)
 			{
-				// Neither input is empty and their spaces differ, return an empty pose
+				// The spaces differ in more than rotation, or the poses cannot convert
 				FPoseValueBundleStack EmptyBundle(AnimOpEvaluationContext.GetNamedSet());
 				Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(EmptyBundle)));
 				UE_LOGFMT(LogAnimation, Error,
@@ -137,7 +144,7 @@ namespace UE::UAF
 
 			UpdatePerValueWeights(Evaluator);
 
-			FPoseValueBundleCoWRef& OutputRef = FindMutableCoWRef(InputRefB, InputRefA);
+			FPoseValueBundleCoWRef& OutputRef = FUAFBlendTwoUtils::PrepareBlend(Spaces, InputRefA, InputRefB);
 			FPoseValueBundle& Output = OutputRef.GetMutable();
 
 			// Getting write access to an immutable input, to initialize it or to write the output into it, performs a
@@ -166,6 +173,8 @@ namespace UE::UAF
 			{
 				Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, GlobalEasedWeightB, Output);
 			}
+
+			FUAFBlendTwoUtils::ConvertOutputBack(Spaces, Output);
 
 			Evaluator.GetEvaluationStack().Push(MoveTemp(OutputRef));
 		}

@@ -5,6 +5,7 @@
 #include "BindableValue/UAFBindableTypes.h"
 #include "CoreMinimal.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimOps/UAFBlendRotationSpace.h"
 #include "UAF/AnimOps/UAFBlendTwoPerValueAnimOp.h"
 #include "UAF/BlendMask/UAFBlendMask.h"
 
@@ -34,6 +35,11 @@ namespace UE::UAF
 		
 		UPROPERTY(EditAnywhere, Category = Properties)
 		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
+
+		// Space to blend rotations in. Auto uses the layer's space, Local, Mesh and Root blend relative to the parent bone, component or root bone.
+		// The result is converted back to the base's space.
+		UPROPERTY(EditAnywhere, Category = Properties)
+		FBindableEnum BlendRotationSpace = FBindableEnum(EUAFBlendRotationSpace::Auto);
 
 		// FUAFAnimNodeDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;

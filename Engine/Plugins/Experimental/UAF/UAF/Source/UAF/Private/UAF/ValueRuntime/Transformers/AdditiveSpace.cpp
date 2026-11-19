@@ -149,7 +149,6 @@ namespace UE::UAF::Transformers
 		const FValueSpace BaseSpace = Base.GetValueSpace();
 		const FValueSpace AdditiveSpace = Additive.GetValueSpace();
 		// Only the rotation space has to match, other mixed space flags (e.g. mesh scale) do not affect how additives are applied.
-		constexpr EMixedSpaceFlags RotationSpaceFlags = EMixedSpaceFlags::MeshRotation | EMixedSpaceFlags::RootRotation;
 		checkf(BaseSpace.GetType() == EValueSpaceType::Local
 			|| (BaseSpace.GetType() == EValueSpaceType::Mixed && EnumHasAnyFlags(BaseSpace.GetMixedSpaceFlags(), RotationSpaceFlags)), TEXT("Base must be in local, mesh or root space to apply an additive"));
 		checkf(!BaseSpace.IsAdditive(), TEXT("Base input cannot be in additive space"));

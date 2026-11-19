@@ -6,6 +6,7 @@
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimOps/UAFBlendRotationSpace.h"
 #include "UAF/AnimOps/UAFBlendTwoAnimOp.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
@@ -40,6 +41,11 @@ namespace UE::UAF
 		// Should keep children in sync with Phase Synchronization
 		UPROPERTY(EditAnywhere, Category = Properties)
 		bool bSyncPhase = true;
+
+		// Space to blend rotations in. Auto uses B's space, Local, Mesh and Root blend relative to the parent bone, component or root bone.
+		// The result is converted back to A's space.
+		UPROPERTY(EditAnywhere, Category = Properties)
+		FBindableEnum BlendRotationSpace = FBindableEnum(EUAFBlendRotationSpace::Auto);
 
 		// FUAFAnimNodeDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
