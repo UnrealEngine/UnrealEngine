@@ -2739,6 +2739,8 @@ ECommandResult::Type FEditorFileUtils::CheckoutPackages(const TArray<FString>& P
 
 	TArray<FString> FinalPackageCheckoutList;
 	TArray<FString> FinalPackageMarkForAddList;
+	TArray<FString> FinalCheckoutFilenames;
+	TArray<FString> FinalMarkForAddFilenames;
 	if(CheckOutResult != ECommandResult::Cancelled)
 	{
 		// Assemble a final list of packages to check out
@@ -2764,11 +2766,13 @@ ECommandResult::Type FEditorFileUtils::CheckoutPackages(const TArray<FString>& P
 				{
 					bShowCheckoutError = false;
 					FinalPackageCheckoutList.Add(PackageToCheckOutName);
+					FinalCheckoutFilenames.Add(PackageFilename);
 				}
 				else if (SourceControlState->CanAdd())
 				{
 					bShowCheckoutError = false;
 					FinalPackageMarkForAddList.Add(PackageToCheckOutName);
+					FinalMarkForAddFilenames.Add(PackageFilename);
 				}
 				else if( !bErrorIfAlreadyCheckedOut && SourceControlState->IsCheckedOut() && !SourceControlState->IsCheckedOutOther() )
 				{
@@ -2788,42 +2792,23 @@ ECommandResult::Type FEditorFileUtils::CheckoutPackages(const TArray<FString>& P
 		}
 	}
 
-	// We have an array of package names, but the SCC needs an array of their corresponding filenames
-	auto GetFilenamesFromPackageNames = [](const TArray<FString>& PackageNames)
-	{
-		TArray<FString> Filenames;
-		Filenames.Reserve(PackageNames.Num());
-
-		for (const FString& PackageName : PackageNames)
-		{
-			FString PackageFilename;
-			if (FPackageName::DoesPackageExist(PackageName, &PackageFilename))
-			{
-				Filenames.Add(PackageFilename);
-			}
-		}
-
-		return Filenames;
-	};
-
 	// Attempt to check out each package the user specified to be checked out that is not read only
 	if (FinalPackageCheckoutList.Num() > 0)
 	{
-		// We have an array of package names, but the SCC needs an array of their corresponding filenames
-		TArray<FString> Filenames = GetFilenamesFromPackageNames(FinalPackageCheckoutList);
-		CheckOutResult = SourceControlProvider.Execute(ISourceControlOperation::Create<FCheckOut>(), Filenames);
+		CheckOutResult = SourceControlProvider.Execute(ISourceControlOperation::Create<FCheckOut>(), FinalCheckoutFilenames);
 	}
 
 	// Attempt to mark for add each package the user specified not already tracked by source control
 	ECommandResult::Type MarkForAddResult = ECommandResult::Succeeded;
 	if (FinalPackageMarkForAddList.Num() > 0)
 	{
-		TArray<FString> Filenames = GetFilenamesFromPackageNames(FinalPackageMarkForAddList);
-		MarkForAddResult = SourceControlProvider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), Filenames);
+		MarkForAddResult = SourceControlProvider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), FinalMarkForAddFilenames);
 	}
 
 	TArray<FString> CombinedPackageList = FinalPackageCheckoutList;
 	CombinedPackageList.Append(FinalPackageMarkForAddList);
+	TArray<FString> CombinedFilenameList = FinalCheckoutFilenames;
+	CombinedFilenameList.Append(FinalMarkForAddFilenames);
 
 	if (CombinedPackageList.Num() > 0)
 	{
@@ -2845,14 +2830,7 @@ ECommandResult::Type FEditorFileUtils::CheckoutPackages(const TArray<FString>& P
 				PackagesNotSavedDuringSaveAll.Remove(CurPackageName);
 
 				// The SCC needs the filename
-				FString PackageFilename;
-				FPackageName::DoesPackageExist(CurPackageName, &PackageFilename);
-
-				FSourceControlStatePtr SourceControlState;
-				if(!PackageFilename.IsEmpty())
-				{
-					SourceControlState = SourceControlProvider.GetState(PackageFilename, EStateCacheUsage::Use);
-				}
+				FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(CombinedFilenameList[i], EStateCacheUsage::Use);
 
 				if (SourceControlState.IsValid() && (SourceControlState->IsCheckedOut() || SourceControlState->IsAdded()))
 				{
