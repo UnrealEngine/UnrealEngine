@@ -266,7 +266,10 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 			{
 				if (UAnimSequenceBase* AnimSequence = Cast<UAnimSequenceBase>(CurrentAnimAsset))
 				{
-					const FAnimExtractContext Context(static_cast<double>(CurrentAnimAssetTime), true, FDeltaTimeRecord(TargetTime), false);
+					// CurrentAnimAssetTime can be past this sequence's length for a frame after a sequence swap carries the previous clip's time onto a shorter clip.
+					// ExtractRootMotion ensures when a forward extraction starts past the clip end, so clamp the look-ahead start into the clip range.
+					const double SafeCurrentTime = FMath::Clamp(static_cast<double>(CurrentAnimAssetTime), 0.0, static_cast<double>(AnimSequence->GetPlayLength()));
+					const FAnimExtractContext Context(SafeCurrentTime, true, FDeltaTimeRecord(TargetTime), false);
 					FTransform PredictedRootMotionTransform = AnimSequence->ExtractRootMotion(Context);
 					PredictedRootMotionDeltaTranslation = PredictedRootMotionTransform.GetTranslation();
 					PredictedRootMotionDeltaTranslation = PredictedRootMotionDeltaTranslation - RotationAxisVector.Dot(PredictedRootMotionDeltaTranslation) * RotationAxisVector;
