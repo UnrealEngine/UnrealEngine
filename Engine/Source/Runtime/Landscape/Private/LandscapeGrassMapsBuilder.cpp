@@ -201,6 +201,12 @@ uint32 ComputeGrassInstanceGenerationHash(uint32 GrassMapGenerationHash, const T
 	return HashCombine(GrassMapGenerationHash, UE::Landscape::Grass::Private::ComputeNamedGrassTypesHash(NamedGrassTypes));
 }
 
+// Deprecated
+bool CanRenderGrassMap(ULandscapeComponent *Component)
+{
+	return Component->CanRenderGrassMap();
+}
+
 } // namespace UE::Landscape::Grass
 
 namespace UE::Landscape::Grass::Private
@@ -238,6 +244,22 @@ static inline double CalculateMinDistanceToCamerasSquared(const TArray<FVector>&
 }
 
 } // namespace UE::Landscape::Grass::Private
+
+namespace UE::Landscape
+{
+
+// Deprecated
+bool CanRenderGrassMap(ULandscapeComponent *Component)
+{
+	return Component->CanRenderGrassMap();
+}
+// Deprecated
+bool IsRuntimeGrassMapGenerationSupported()
+{
+	return UE::Landscape::SupportsRuntimeGrassMapGeneration();
+}
+
+} // namespace UE::Landscape
 
 FLandscapeGrassMapsBuilder::~FLandscapeGrassMapsBuilder()
 {
