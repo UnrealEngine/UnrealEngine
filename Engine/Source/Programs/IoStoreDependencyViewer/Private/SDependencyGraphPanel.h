@@ -346,6 +346,8 @@ private:
 	mutable IoStoreViewer::FEdgeIndexCache HardEdgeCache;
 	mutable IoStoreViewer::FEdgeIndexCache SoftEdgeCache;
 	mutable bool bEdgeCacheDirty = true;
+	/** Screen-space centre of each AllNodes entry, rebuilt every paint. */
+	mutable TArray<FVector2D> NodeScreenCentres;
 
 	void RefreshEdgeCache() const;
 

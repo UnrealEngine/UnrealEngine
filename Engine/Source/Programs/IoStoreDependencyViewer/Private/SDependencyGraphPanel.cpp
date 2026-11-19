@@ -1232,6 +1232,17 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 
 	RefreshEdgeCache();
 
+	// Edges read their endpoints from here: visiting each endpoint's own allocation is a cache miss
+	// per edge, and at build scale almost every edge is culled.
+	NodeScreenCentres.SetNumUninitialized(AllNodes.Num());
+	for (int32 NodeIndex = 0; NodeIndex < AllNodes.Num(); ++NodeIndex)
+	{
+		const TSharedPtr<FGraphNode>& Node = AllNodes[NodeIndex];
+		NodeScreenCentres[NodeIndex] = Node.IsValid()
+			? GetNodeScreenPosition(Node) + Node->Size * ZoomLevel * 0.5f
+			: FVector2D::ZeroVector;
+	}
+
 	// Draw connections first (below nodes)
 	for (int32 NodeIndex = 0; NodeIndex < AllNodes.Num(); ++NodeIndex)
 	{
@@ -1241,8 +1252,7 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 			continue; // Skip invalid nodes (defensive check matching later rendering code)
 		}
 
-		FVector2D StartPos = GetNodeScreenPosition(Node);
-		StartPos += Node->Size * ZoomLevel * 0.5f; // Center of node
+		const FVector2D& StartPos = NodeScreenCentres[NodeIndex];
 
 		// Endpoints are reached through AllNodes, which owns them, instead of by pinning the weak
 		// edges: that was a refcount pair per edge per frame at build scale, mostly for culled edges.
@@ -1258,10 +1268,7 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 			{
 				continue;
 			}
-			const TSharedPtr<FGraphNode>& DepNode = AllNodes[HardTargets[DepIndex]];
-
-			FVector2D EndPos = GetNodeScreenPosition(DepNode);
-			EndPos += DepNode->Size * ZoomLevel * 0.5f;
+			const FVector2D& EndPos = NodeScreenCentres[HardTargets[DepIndex]];
 
 			// An edge is culled by its own bounding box rather than by its endpoints, so a line
 			// crossing the view with both ends outside it is still drawn.
@@ -1269,6 +1276,7 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 			{
 				continue;
 			}
+			const TSharedPtr<FGraphNode>& DepNode = AllNodes[HardTargets[DepIndex]];
 
 			// Determine line color - Blue if this edge is on a path from selected to matched
 			FLinearColor LineColor = FLinearColor(0.0f, 0.8f, 0.0f); // Default green
@@ -1354,21 +1362,19 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 			{
 				continue;
 			}
-			const TSharedPtr<FGraphNode>& DepNode = AllNodes[SoftTargets[DepIndex]];
-
 			// Already drawn, with both counts, by the hard pass above.
 			if (Node->bIsContainer && HardTargets.Contains(SoftTargets[DepIndex]))
 			{
 				continue;
 			}
 
-			FVector2D EndPos = GetNodeScreenPosition(DepNode);
-			EndPos += DepNode->Size * ZoomLevel * 0.5f;
+			const FVector2D& EndPos = NodeScreenCentres[SoftTargets[DepIndex]];
 
 			if (!IsSegmentVisible(StartPos, EndPos, VisibleRect, CullMargin))
 			{
 				continue;
 			}
+			const TSharedPtr<FGraphNode>& DepNode = AllNodes[SoftTargets[DepIndex]];
 
 			// Determine line color - Blue if this edge is on a path from selected to matched
 			FLinearColor LineColor = FLinearColor(0.9f, 0.6f, 0.0f); // Default orange
