@@ -52,6 +52,7 @@
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/UObjectThreadContext.h"
 #include "HAL/PlatformProcess.h"
@@ -4614,6 +4615,35 @@ void FPythonScriptPlugin::OnUnloadPackages(const TSet<UPackage*> PackagesToUnloa
 	if (PackagesToPurge.Num() > 0)
 	{
 		FPyReferenceCollector::Get().PurgeUnrealObjectReferences(PackagesToPurge, /*bIncludeInnerObjects*/true);
+	}
+
+	// The type registry also references the types (eg, Blueprint classes, User Defined Structs and Enums) that Python wrapped, which would keep them alive through
+	// UnloadPackages GC (eg, leaking them when unmounting a game feature plugin, as OnAssetRemoved only runs after the plugin unmounts). An unloaded type must behave
+	// as a deleted one, so retire them the same way. Collect them first, as retiring a type must not happen while iterating the objects in its package.
+	FPyWrapperTypeRegistry& PyWrapperTypeRegistry = FPyWrapperTypeRegistry::Get();
+	TArray<FSoftObjectPath> TypesToRetire;
+	for (const UPackage* Package : PackagesToUnload)
+	{
+		ForEachObjectWithPackage(Package, [&PyWrapperTypeRegistry, &TypesToRetire](UObject* InObject)
+		{
+			if (InObject->IsA<UField>())
+			{
+				FSoftObjectPath TypeRegistryName(InObject);
+				if (PyWrapperTypeRegistry.HasWrappedTypeForObjectName(TypeRegistryName))
+				{
+					TypesToRetire.Add(MoveTemp(TypeRegistryName));
+				}
+			}
+			return true;
+		}, EGetObjectsFlags::IncludeNestedObjects);
+	}
+	if (TypesToRetire.Num() > 0)
+	{
+		for (const FSoftObjectPath& TypeRegistryName : TypesToRetire)
+		{
+			PyWrapperTypeRegistry.RemoveGenerateWrappedTypeForDelete(TypeRegistryName);
+		}
+		UE_LOGF(LogPython, Verbose, "Retired %d Python wrapped types in %d unloading packages", TypesToRetire.Num(), PackagesToUnload.Num());
 	}
 }
 
