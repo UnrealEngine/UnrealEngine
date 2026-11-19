@@ -141,6 +141,8 @@ struct FFoliageStaticMesh : public FFoliageImpl, public ISMInstanceManager
 	virtual bool IsInitialized() const override { return Component != nullptr; }
 	virtual void Initialize(const UFoliageType* FoliageType) override;
 	virtual void Uninitialize() override;
+	/** Forgets the component without destroying it */
+	void ReleaseComponent();
 	virtual void Reapply(const UFoliageType* FoliageType) override;
 	virtual int32 GetInstanceCount() const override;
 	virtual void PreAddInstances(const UFoliageType* FoliageType, int32 Count) override;
@@ -1180,15 +1182,26 @@ void FFoliageStaticMesh::Uninitialize()
 {
 	if (Component != nullptr)
 	{
+		// Released before DestroyComponent so UFoliageInstancedStaticMeshComponent::DestroyComponent knows foliage is destroying its own component
+		UHierarchicalInstancedStaticMeshComponent* ComponentToDestroy = Component;
+		ReleaseComponent();
+
+		ComponentToDestroy->ClearInstances();
+		ComponentToDestroy->SetFlags(RF_Transactional);
+		ComponentToDestroy->Modify();
+		ComponentToDestroy->DestroyComponent();
+	}
+}
+
+void FFoliageStaticMesh::ReleaseComponent()
+{
+	if (Component != nullptr)
+	{
 		if (Component->GetStaticMesh() != nullptr)
 		{
 			Component->GetStaticMesh()->GetOnExtendedBoundsChanged().RemoveAll(this);
 		}
 
-		Component->ClearInstances();
-		Component->SetFlags(RF_Transactional);
-		Component->Modify();
-		Component->DestroyComponent();
 		Component = nullptr;
 	}
 }
@@ -1333,7 +1346,12 @@ void FFoliageStaticMesh::ApplySelection(bool bApply, const TSet<int32>& Selected
 
 void FFoliageStaticMesh::ClearSelection(const TSet<int32>& SelectedIndices)
 {
-	check(Component);
+	// Clearing the selection of every foliage type must not assert when one of them lost its component, e.g. when undo restores a component that a script destroyed outside of a transaction
+	if (Component == nullptr)
+	{
+		return;
+	}
+
 	Component->ClearInstanceSelection();
 	Component->MarkRenderStateDirty();
 }
@@ -3953,6 +3971,29 @@ void AInstancedFoliageActor::ClearSelection()
 	}
 }
 
+void AInstancedFoliageActor::RemoveInstancesForDestroyedComponent(UFoliageInstancedStaticMeshComponent* InComponent)
+{
+	for (auto& Pair : FoliageInfos)
+	{
+		FFoliageInfo& Info = *Pair.Value;
+		if (Info.Type == EFoliageImplType::StaticMesh && Info.Implementation->IsOwnedComponent(InComponent))
+		{
+			Modify();
+
+			// Foliage components are not transactional, so without this the component would stay destroyed when the deletion is undone
+			InComponent->SetFlags(RF_Transactional);
+			InComponent->Modify();
+
+			StaticCast<FFoliageStaticMesh*>(Info.Implementation.Get())->ReleaseComponent();
+			Info.Instances.Empty();
+			Info.InstanceHash->Empty();
+			Info.ComponentHash.Empty();
+			Info.SelectedIndices.Empty();
+			return;
+		}
+	}
+}
+
 void AInstancedFoliageActor::SelectInstance(UInstancedStaticMeshComponent* InComponent, int32 InComponentInstanceIndex, bool bToggle)
 {
 	Modify(false);
@@ -5841,6 +5882,23 @@ void UFoliageInstancedStaticMeshComponent::PreEditChange(FProperty* PropertyAbou
 	SetFlags(RF_Transactional);
 	Super::PreEditChange(PropertyAboutToChange);
 	ClearFlags(RF_Transactional);
+}
+
+void UFoliageInstancedStaticMeshComponent::DestroyComponent(bool bPromoteChildren)
+{
+	// Foliage releases its own components before destroying them, so a foliage type still owning this one means something else is destroying it.
+	// Handled before Super so the foliage actor is recorded for undo while the component is still one of its instance components.
+	const UWorld* World = GetWorld();
+	if (!IsBeingDestroyed() && GIsEditor && World && !World->IsGameWorld())
+	{
+		AInstancedFoliageActor* IFA = Cast<AInstancedFoliageActor>(GetOwner());
+		if (IFA && !IFA->IsActorBeingDestroyed())
+		{
+			IFA->RemoveInstancesForDestroyedComponent(this);
+		}
+	}
+
+	Super::DestroyComponent(bPromoteChildren);
 }
 #endif
 
