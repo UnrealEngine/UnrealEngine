@@ -86,6 +86,17 @@ public:
 	// returns true if nodes provided by this factory can be renamed
 	virtual bool SupportsRenaming() const { return false; }
 
+	// Returns meta data on the property of the permutations. Available in every build: operand validation needs the
+	// Singleton flag of hidden arguments to know whether the register is sliced, so an override that answers
+	// SingletonMetaName must not be WITH_EDITOR-only, or a cooked build would validate differently from the editor.
+	RIGVM_API virtual FString GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const;
+
+	// Returns true if the factory provides metadata for a given argument
+	bool HasArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
+	{
+		return !GetArgumentMetaData(InArgumentName, InMetaDataKey).IsEmpty();
+	}
+
 #if WITH_EDITOR
 	
 	// returns the title of the node for a given type set.
@@ -116,15 +127,6 @@ public:
 
 	// Returns the display name text for an argument 
 	RIGVM_API virtual FName GetDisplayNameForArgument(const FName& InArgumentName, const FRigVMTemplateTypeMap& InTypes) const;
-
-	// Returns meta data on the property of the permutations 
-	RIGVM_API virtual FString GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const;
-
-	// Returns true if the factory provides metadata for a given argument
-	bool HasArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
-	{
-		return !GetArgumentMetaData(InArgumentName, InMetaDataKey).IsEmpty();
-	}
 
 	// Returns the category this factory is under
 	RIGVM_API virtual FString GetCategory() const;
