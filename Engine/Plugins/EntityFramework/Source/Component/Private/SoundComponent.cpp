@@ -157,8 +157,7 @@ namespace verse
 			}
 
 			// The trigger epochs that pass replays were fired before this component existed, so only their TriggerEvent broadcasts stand.
-			UE::SceneGraphAPI::Mass::ModifyFragment<FMassActiveSoundParametersFragment>(GetEntityChecked()
-				, [](FMassActiveSoundParametersFragment& Parameters) { Parameters.PendingTriggers.Reset(); });
+			EmptyPendingTriggers();
 		}
 	}
 
@@ -185,6 +184,9 @@ namespace verse
 			ensureMsgf(UE::SceneGraphAPI::Mass::IsMassEnabled()
 				, TEXT("SceneGraph.CreateMassEntity was disabled after sound '%s' chose its Mass presentation")
 				, *GetPathName());
+
+			// A trigger fired between initialization and here is dropped, as the component presentations drop one fired before their component.
+			EmptyPendingTriggers();
 
 			// The manual OnReps are the same ones the component presentations below run, and for the same reason.
 			// Between them they republish everything scene entry can have moved, including the sound asset, which only resolves once the entity has its world.
@@ -468,6 +470,14 @@ namespace verse
 		const bool bAudioChanged = !(PublishedAudioFragments->Audio == Audio);
 		const bool bAssetsChanged = !(PublishedAudioFragments->Assets == Assets);
 
+		const bool bPlaybackChanged = PublishedAudioFragments->Audio.PlayState != Audio.PlayState || PublishedAudioFragments->Audio.PlayEpoch != Audio.PlayEpoch;
+		if (bPlaybackChanged)
+		{
+			// The triggers still queued were fired before this transition, at the playback it ends or while the sound was stopped.
+			// Emptied here, where the order of the calls is known, so the consumer can deliver whatever it finds queued to the sound it starts.
+			EmptyPendingTriggers();
+		}
+
 		if (bAudioChanged)
 		{
 			PublishedAudioFragments->Audio = Audio;
@@ -488,6 +498,12 @@ namespace verse
 		{
 			UE::SceneGraphAPI::Mass::Signal(GetEntityChecked(), UE::Mass::Signals::ActiveSoundPlaybackChanged);
 		}
+	}
+
+	void sound_component::EmptyPendingTriggers()
+	{
+		UE::SceneGraphAPI::Mass::ModifyFragment<FMassActiveSoundParametersFragment>(GetEntityChecked()
+			, [](FMassActiveSoundParametersFragment& Parameters) { Parameters.PendingTriggers.Reset(); });
 	}
 
 	void sound_component::SignalAudioParametersChanged()

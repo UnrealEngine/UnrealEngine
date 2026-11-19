@@ -147,6 +147,7 @@ static_assert(sizeof(FMassActiveSoundAssetsFragment) == 3 * sizeof(TObjectPtr<UO
  *
  * Parameters holds the latest value of every parameter the publisher knows, so a sound restarting after a stop starts with the current values.
  * PendingTriggers is a queue the consumer drains: a trigger is an event, not a value, and firing it twice is not the same as firing it once.
+ * The publisher empties it whenever it changes PlayState or PlayEpoch: the consumer fires what is queued on the sound it starts.
  *
  * The publisher owns the lifetime of any UObject an FAudioParameter refers to.
  * Per-entity fragments are invisible to FMassEntityManager::AddReferencedObjects, so an object parameter here is not kept alive by Mass.

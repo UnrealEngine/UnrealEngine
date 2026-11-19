@@ -73,6 +73,21 @@ namespace UE::MassEngine::ActiveSound::Private
 		}
 		return Desired;
 	}
+
+	/**
+	 * Fires the entity's queued triggers on its sound when its applied play state is not Stopped, and empties the queue either way.
+	 * A stopped sound drops them, as ISoundParameterControllerInterface::SetTriggerParameter drops one.
+	 */
+	void DrainPendingTriggers(FAudioDevice& AudioDevice, const FMassActiveSoundStateFragment& StateFragment, const FMassActiveSoundAssetsFragment* AssetsFragment
+		, FMassActiveSoundParametersFragment& ParametersFragment)
+	{
+		if (StateFragment.AppliedPlayState != EMassActiveSoundPlayState::Stopped)
+		{
+			USoundBase* Sound = AssetsFragment ? AssetsFragment->Sound.Get() : nullptr;
+			StateFragment.Sound.FireTriggers(AudioDevice, Sound, ParametersFragment.PendingTriggers);
+		}
+		ParametersFragment.PendingTriggers.Reset();
+	}
 }
 
 //----------------------------------------------------------------------//
@@ -161,10 +176,10 @@ void UMassActiveSoundStartProcessor::Execute(FMassEntityManager& EntityManager, 
 					StateFragment.AppliedPlayState = UE::MassEngine::ActiveSound::Private::ApplyPlayState(*AudioDevice, World, StateFragment
 						, TransformFragments[*EntityIt].GetTransform(), AudioFragments[*EntityIt], AssetsFragment, ParametersFragment);
 
-					// The start carried the current parameter values, so triggers queued before the sound existed belong to a playback that never happened.
-					if (ParametersFragment && StateFragment.AppliedPlayState != EMassActiveSoundPlayState::Stopped)
+					// The publisher empties the queue on every playback transition, so what is queued was fired after the last one.
+					if (ParametersFragment)
 					{
-						ParametersFragment->PendingTriggers.Reset();
+						UE::MassEngine::ActiveSound::Private::DrainPendingTriggers(*AudioDevice, StateFragment, AssetsFragment, *ParametersFragment);
 					}
 				}
 			}
@@ -257,15 +272,15 @@ void UMassActiveSoundUpdateProcessor::SignalEntities(FMassEntityManager& EntityM
 					StateFragment.AppliedPlayState = UE::MassEngine::ActiveSound::Private::ApplyPlayState(*AudioDevice, World, StateFragment, Transform, AudioFragment
 						, AssetsFragment, ParametersFragment);
 
-					// A start, first or restart, already carried the current parameter values, and triggers queued before it belong to the playback it replaced.
-					// The parameter work below would be a second pass over the same values.
+					// A start, first or restart, already carried the current parameter values, so they are not set again below.
+					// The publisher empties the queue on every playback transition, so what is queued was fired after the last one.
 					const bool bStarted = StateFragment.AppliedPlayState != EMassActiveSoundPlayState::Stopped
 						&& (PlayStateBefore == EMassActiveSoundPlayState::Stopped || PlayEpochBefore != StateFragment.AppliedPlayEpoch);
 					if (bStarted)
 					{
 						if (ParametersFragment)
 						{
-							ParametersFragment->PendingTriggers.Reset();
+							UE::MassEngine::ActiveSound::Private::DrainPendingTriggers(*AudioDevice, StateFragment, AssetsFragment, *ParametersFragment);
 						}
 						continue;
 					}
@@ -279,12 +294,10 @@ void UMassActiveSoundUpdateProcessor::SignalEntities(FMassEntityManager& EntityM
 					{
 						USoundBase* Sound = AssetsFragment ? AssetsFragment->Sound.Get() : nullptr;
 						StateFragment.Sound.SetParameters(*AudioDevice, Sound, ParametersFragment->Parameters);
-						StateFragment.Sound.FireTriggers(*AudioDevice, Sound, ParametersFragment->PendingTriggers);
 					}
 
 					// A stopped entity keeps its parameter values in the fragment, which reach the next sound it starts.
-					// Its triggers are dropped, as ISoundParameterControllerInterface::SetTriggerParameter drops one on a sound that is not playing.
-					ParametersFragment->PendingTriggers.Reset();
+					UE::MassEngine::ActiveSound::Private::DrainPendingTriggers(*AudioDevice, StateFragment, AssetsFragment, *ParametersFragment);
 				}
 
 				if (StateFragment.AppliedPlayState != EMassActiveSoundPlayState::Stopped && SignalsForEntity.Contains(UE::Mass::Signals::TransformChanged))

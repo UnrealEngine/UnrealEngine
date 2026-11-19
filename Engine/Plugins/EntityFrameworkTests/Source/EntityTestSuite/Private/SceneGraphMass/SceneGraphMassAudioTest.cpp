@@ -433,7 +433,7 @@ bool FSceneGraphMassAudioTriggersQueueEveryFiringTest::RunTest(const FString& Pa
 
 	UTEST_TRUE(TEXT("Adding the sound entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
 
-	// Two frames land the playback state and consume the pending tag, so the firings below are not ones a start discards.
+	// Two frames land the playback state and consume the pending tag.
 	Fixture.TickWorldAndSendEndOfFrameUpdates();
 	Fixture.TickWorldAndSendEndOfFrameUpdates();
 
@@ -483,6 +483,92 @@ bool FSceneGraphMassAudioTriggersQueueEveryFiringTest::RunTest(const FString& Pa
 			[ParameterName](const FAudioParameter& Candidate) { return Candidate.ParamName == ParameterName; });
 		UTEST_NOT_NULL(TEXT("The update pass keeps the parameter values"), Parameter);
 		TestEqual(TEXT("The kept value is the one written"), Parameter->FloatParam, ParameterValue);
+	}
+
+	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassAudioPlayKeepsOnlyLaterTriggersTest, UE_TEST_NAME_ROOT ".PlayKeepsOnlyLaterTriggers"
+	, SceneGraphTestFixtures::WorldTestFlags)
+
+bool FSceneGraphMassAudioPlayKeepsOnlyLaterTriggersTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+
+	FScopedBoolCVar EnableMassAudio{UE::SceneGraphConfig::MassAudioEnabledCVarName, true};
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
+	SceneGraphMassAudioTests::ExpectSyncLoadWarnings(*this);
+
+	verse::entity* Child = nullptr;
+	verse::sound_component* Sound = nullptr;
+	{
+		// The Verse class is abstract.
+		// Its concrete subclasses are generated per MetaSound asset, and no test project carries one.
+		FScopedAllowAbstractClassAllocation AllowAbstract;
+		Sound = Fixture.CreateDetachedChildWith<verse::sound_component>(*this, Child);
+	}
+	if (!Sound)
+	{
+		return false;
+	}
+
+	UTEST_TRUE(TEXT("Adding the sound entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+
+	// Only the queue the publisher leaves is checked: the delivery to the started sound needs an audio device.
+	// All three calls land before the next update pass.
+	// Scene entry already played the sound, so this play is a replay and only the play epoch moves.
+	const FName TriggerBeforePlay(TEXT("Before"));
+	const FName TriggerAfterPlay(TEXT("After"));
+	const auto IsPublishedPlayState = [Child](const EMassActiveSoundPlayState PlayState)
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		const FMassActiveSoundFragment* AudioFragment = View.IsValid() ? View.GetFragmentDataPtr<FMassActiveSoundFragment>() : nullptr;
+		return AudioFragment && AudioFragment->PlayState == PlayState;
+	};
+	const auto IsOnlyQueuedTrigger = [Child](const FName TriggerName)
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		const FMassActiveSoundParametersFragment* ParametersFragment = View.IsValid() ? View.GetFragmentDataPtr<FMassActiveSoundParametersFragment>() : nullptr;
+		return ParametersFragment && ParametersFragment->PendingTriggers.Num() == 1 && ParametersFragment->PendingTriggers[0] == TriggerName;
+	};
+
+	UTEST_TRUE(TEXT("The sound is playing before the replay"), IsPublishedPlayState(EMassActiveSoundPlayState::Playing));
+	Sound->DebugExecuteTrigger(TriggerBeforePlay);
+	UTEST_TRUE(TEXT("The trigger fired before the replay is queued"), IsOnlyQueuedTrigger(TriggerBeforePlay));
+	Sound->Play();
+	Sound->DebugExecuteTrigger(TriggerAfterPlay);
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		UTEST_TRUE(TEXT("The entity is still live after the replay"), View.IsValid());
+		const FMassActiveSoundParametersFragment* ParametersFragment = View.GetFragmentDataPtr<FMassActiveSoundParametersFragment>();
+		UTEST_NOT_NULL(TEXT("Audio parameters fragment after the replay"), ParametersFragment);
+		UTEST_EQUAL(TEXT("The replay leaves one queued trigger"), ParametersFragment->PendingTriggers.Num(), 1);
+		TestEqual(TEXT("The queued trigger is the one fired after the replay"), ParametersFragment->PendingTriggers[0], TriggerAfterPlay);
+	}
+
+	// The same calls on a stopped sound, where the play state moves as well.
+	Sound->Stop();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	UTEST_TRUE(TEXT("The sound is stopped before the play from stopped"), IsPublishedPlayState(EMassActiveSoundPlayState::Stopped));
+	Sound->DebugExecuteTrigger(TriggerBeforePlay);
+	UTEST_TRUE(TEXT("The trigger fired before the play from stopped is queued"), IsOnlyQueuedTrigger(TriggerBeforePlay));
+	Sound->Play();
+	Sound->DebugExecuteTrigger(TriggerAfterPlay);
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		UTEST_TRUE(TEXT("The entity is still live after the play from stopped"), View.IsValid());
+		const FMassActiveSoundParametersFragment* ParametersFragment = View.GetFragmentDataPtr<FMassActiveSoundParametersFragment>();
+		UTEST_NOT_NULL(TEXT("Audio parameters fragment after the play from stopped"), ParametersFragment);
+		UTEST_EQUAL(TEXT("The play from stopped leaves one queued trigger"), ParametersFragment->PendingTriggers.Num(), 1);
+		TestEqual(TEXT("The queued trigger is the one fired after the play from stopped"), ParametersFragment->PendingTriggers[0], TriggerAfterPlay);
 	}
 
 	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());

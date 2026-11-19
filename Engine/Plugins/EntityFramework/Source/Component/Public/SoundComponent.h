@@ -166,9 +166,13 @@ namespace verse
 		 * Republish whichever of the playback fragment and the shared assets the current authored values moved, and raise ActiveSoundPlaybackChanged when the playback fragment did.
 		 * An unchanged value stops here, the way the light path stops one: a republish that moves nothing still costs an archetype write and a signal.
 		 * A new sound asset raises nothing, since it only reaches the next sound the entity starts.
+		 * A play state or play epoch change also empties the queued triggers: the consumer fires what it finds queued on the sound it starts.
 		 * No-op before the initialization publish and after the scene removal.
 		 */
 		void PublishAudioFragments();
+
+		/** Empty the trigger queue of the parameters fragment, so nothing fired so far reaches the next sound the consumer starts. */
+		void EmptyPendingTriggers();
 
 		/**
 		 * Raise ActiveSoundParametersChanged once the entity is in the scene, after a write to the parameters fragment.
