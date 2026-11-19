@@ -50,7 +50,7 @@ void UE::Interchange::FTaskPreCompletion_GameThread::Execute()
 	TSharedPtr<FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = WeakAsyncHelper.Pin();
 	check(AsyncHelper.IsValid());
 
-	UInterchangeResultsContainer* Results = AsyncHelper->AssetImportResult->GetResults();
+	UInterchangeResultsContainer* Results = AsyncHelper->GetAssetImportResultsContainer();
 
 	bool bIsAsset = true;
 
@@ -76,7 +76,7 @@ void UE::Interchange::FTaskPreCompletion_GameThread::Execute()
 
 		UInterchangeFactoryBase::FSetupObjectParams Arguments;
 		Arguments.SourceData = AsyncHelper->SourceDatas[SourceIndex];
-		Arguments.NodeContainer = AsyncHelper->BaseNodeContainers[SourceIndex].Get();
+		Arguments.NodeContainer = AsyncHelper->GetBaseNodeContainer(SourceIndex);
 		Arguments.Pipelines = AsyncHelper->Pipelines;
 		Arguments.OriginalPipelines = AsyncHelper->OriginalPipelines;
 		Arguments.Translator = AsyncHelper->Translators[SourceIndex];
@@ -136,7 +136,7 @@ void UE::Interchange::FTaskPreCompletion_GameThread::Execute()
 
 			for (UInterchangePipelineBase* PipelineBase : AsyncHelper->Pipelines)
 			{
-				PipelineBase->ScriptedExecutePostFactoryPipeline(AsyncHelper->BaseNodeContainers[SourceIndex].Get()
+				PipelineBase->ScriptedExecutePostFactoryPipeline(AsyncHelper->GetBaseNodeContainer(SourceIndex)
 					, ObjectInfo.FactoryNode ? ObjectInfo.FactoryNode->GetUniqueID() : FString()
 					, ImportedObject
 					, ObjectInfo.bIsReimport);
@@ -173,11 +173,11 @@ void UE::Interchange::FTaskPreCompletion_GameThread::Execute()
 			//Register the assets
 			if (bIsAsset)
 			{
-				AsyncHelper->AssetImportResult->AddImportedObject(ImportedObject);
+				AsyncHelper->GetAssetImportResult()->AddImportedObject(ImportedObject);
 			}
 			else
 			{
-				AsyncHelper->SceneImportResult->AddImportedObject(ImportedObject);
+				AsyncHelper->GetSceneImportResult()->AddImportedObject(ImportedObject);
 			}
 		}
 	};
@@ -254,7 +254,7 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 					{
 						for (UInterchangePipelineBase* PipelineBase : AsyncHelper->Pipelines)
 						{
-							PipelineBase->ScriptedExecutePostBroadcastPipeline(AsyncHelper->BaseNodeContainers[SourceIndex].Get()
+							PipelineBase->ScriptedExecutePostBroadcastPipeline(AsyncHelper->GetBaseNodeContainer(SourceIndex)
 								, AssetInfo.FactoryNode ? AssetInfo.FactoryNode->GetUniqueID() : FString()
 								, Asset
 								, AssetInfo.bIsReimport);
@@ -275,7 +275,7 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 						bImportedSomething = true;
 						for (UInterchangePipelineBase* PipelineBase : AsyncHelper->Pipelines)
 						{
-							PipelineBase->ScriptedExecutePostBroadcastPipeline(AsyncHelper->BaseNodeContainers[SourceIndex].Get()
+							PipelineBase->ScriptedExecutePostBroadcastPipeline(AsyncHelper->GetBaseNodeContainer(SourceIndex)
 								, SceneObjectInfo.FactoryNode ? SceneObjectInfo.FactoryNode->GetUniqueID() : FString()
 								, Actor
 								, SceneObjectInfo.bIsReimport);
@@ -338,8 +338,8 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 		}
 	}
 
-	AsyncHelper->AssetImportResult->SetDone();
-	AsyncHelper->SceneImportResult->SetDone();
+	AsyncHelper->GetAssetImportResult()->SetDone();
+	AsyncHelper->GetSceneImportResult()->SetDone();
 
 	//Release the async helper
 	AsyncHelper = nullptr;

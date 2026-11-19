@@ -39,7 +39,7 @@ void UE::Interchange::FTaskPipeline::Execute()
 
 	if (UInterchangePipelineBase* Pipeline = PipelineBase.Get())
 	{
-		Pipeline->SetResultsContainer(AsyncHelper->AssetImportResult->GetResults());
+		Pipeline->SetResultsContainer(AsyncHelper->GetAssetImportResultsContainer());
 
 		for (int32 GraphIndex = 0; GraphIndex < AsyncHelper->BaseNodeContainers.Num(); ++GraphIndex)
 		{
@@ -49,9 +49,9 @@ void UE::Interchange::FTaskPipeline::Execute()
 				return;
 			}
 
-			if (ensure(AsyncHelper->BaseNodeContainers[GraphIndex].IsValid()))
+			if (UInterchangeBaseNodeContainer* BaseNodeContainer = AsyncHelper->GetBaseNodeContainer(GraphIndex); ensure(BaseNodeContainer))
 			{
-				Pipeline->ScriptedExecutePipeline(AsyncHelper->BaseNodeContainers[GraphIndex].Get(), AsyncHelper->SourceDatas, AsyncHelper->ContentBasePath);
+				Pipeline->ScriptedExecutePipeline(BaseNodeContainer, AsyncHelper->SourceDatas, AsyncHelper->ContentBasePath);
 			}
 		}
 	}
@@ -138,13 +138,7 @@ void UE::Interchange::FTaskPostImport_GameThread::Execute()
 		return;
 	}
 
-	if (!ensure(AsyncHelper->BaseNodeContainers.IsValidIndex(SourceIndex)))
-	{
-		return;
-	}
-
-	//Get the Container from the async helper
-	UInterchangeBaseNodeContainer* NodeContainer = AsyncHelper->BaseNodeContainers[SourceIndex].Get();
+	UInterchangeBaseNodeContainer* NodeContainer = AsyncHelper->GetBaseNodeContainer(SourceIndex);
 	if (!ensure(NodeContainer))
 	{
 		return;
@@ -185,7 +179,7 @@ void UE::Interchange::FTaskPostImport_GameThread::Execute()
 			//Call the pipeline for each asset created by this import
 			UInterchangeFactoryBase::FSetupObjectParams Arguments;
 			Arguments.SourceData = bCallPostImportGameThreadCallback ? AsyncHelper->SourceDatas[SourceIndex] : nullptr;
-			Arguments.NodeContainer = AsyncHelper->BaseNodeContainers[SourceIndex].Get();
+			Arguments.NodeContainer = AsyncHelper->GetBaseNodeContainer(SourceIndex);
 			Arguments.Pipelines = AsyncHelper->Pipelines;
 			Arguments.OriginalPipelines = AsyncHelper->OriginalPipelines;
 			Arguments.Translator = AsyncHelper->Translators[SourceIndex];

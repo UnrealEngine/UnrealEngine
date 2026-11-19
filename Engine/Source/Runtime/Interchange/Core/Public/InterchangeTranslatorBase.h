@@ -237,7 +237,7 @@ public:
 	 * Fires at most once per cancellation, synchronously, on whatever thread called RequestCancel() - not
 	 * a substitute for a DoTranslate() override polling GetCancelRequested() during its own work.
 	 * Must not block: CancelTask() calls RequestCancel() (and so this hook) while still holding
-	 * CancelLock, AsyncHelperLock and, off the game thread, an FGCScopeGuard. An override that waits on
+	 * CancelLock and, off the game thread, an FGCScopeGuard. An override that waits on
 	 * anything risks stalling GC or deadlocking against CancellableExecute()'s completion continuation,
 	 * which takes the same guard and lock in the same order. Signal a stop and return; do teardown
 	 * elsewhere (DoTranslate() noticing the flag, or ReleaseSource(), which holds none of those).

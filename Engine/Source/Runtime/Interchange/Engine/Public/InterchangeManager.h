@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 
 #include "Async/TaskGraphInterfaces.h"
+#include "Containers/IndirectArray.h"
 #include "Containers/Queue.h"
 #include "Delegates/DelegateCombinations.h"
 #include "HAL/CriticalSection.h"
@@ -297,6 +298,31 @@ namespace UE
 			TArray<TObjectPtr<UInterchangeSourceData>> SourceDatas;
 			TArray<TObjectPtr<UInterchangeTranslatorBase>> Translators;
 
+			/**
+			 * Adds a new, empty node container for the next source, along with the lock guarding it.
+			 * Always use this rather than adding to BaseNodeContainers directly, so every container has a lock.
+			 * @return The source index of the new container.
+			 */
+			int32 AddBaseNodeContainer();
+
+			/**
+			 * Lock guarding BaseNodeContainers[SourceIndex] against being replaced while another thread reads it,
+			 * as FTaskTranslator::CancelTask() does. One lock per source, so sources never serialize against each other.
+			 */
+			UE_API FCriticalSection& GetBaseNodeContainerLock(int32 SourceIndex) const;
+
+			/**
+			 * BaseNodeContainers[SourceIndex], read under its lock, or nullptr if there is none. Only the read is locked:
+			 * the container can be replaced right after, so a caller that must keep using the same container for a while
+			 * (copying it, resetting it) holds GetBaseNodeContainerLock() itself instead.
+			 */
+			UE_API UInterchangeBaseNodeContainer* GetBaseNodeContainer(int32 SourceIndex) const;
+
+			bool IsBaseNodeContainerValid(int32 SourceIndex) const
+			{
+				return GetBaseNodeContainer(SourceIndex) != nullptr;
+			}
+
 			bool HasValidSourceState() const
 			{
 				return !(BaseNodeContainers.IsEmpty() || SourceDatas.IsEmpty() || Translators.IsEmpty());
@@ -379,9 +405,28 @@ namespace UE
 
 			FImportAsyncHelperData TaskData;
 
-			FAssetImportResultRef AssetImportResult;
-			FSceneImportResultRef SceneImportResult;
-			
+			/**
+			 * The asset and scene results of this import. Copies taken under ImportResultsLock: the pair can be replaced
+			 * mid-import (see SwapImportResults()), and copying a TSharedRef while it is being reassigned can tear.
+			 */
+			UE_API FAssetImportResultRef GetAssetImportResult() const;
+			UE_API FSceneImportResultRef GetSceneImportResult() const;
+
+			/** The results container of GetAssetImportResult()/GetSceneImportResult(). */
+			UE_API UInterchangeResultsContainer* GetAssetImportResultsContainer() const;
+			UE_API UInterchangeResultsContainer* GetSceneImportResultsContainer() const;
+
+			bool HasValidAssetImportResults() const
+			{
+				return GetAssetImportResultsContainer() != nullptr;
+			}
+
+			/**
+			 * Atomically replaces both results with the given ones, and hands the previous ones back through the same
+			 * parameters. Readers see either the old pair or the new pair, never one of each.
+			 */
+			void SwapImportResults(FAssetImportResultRef& InOutAssetImportResult, FSceneImportResultRef& InOutSceneImportResult);
+
 			//If we cancel the tasks, we set this Boolean to true.
 			std::atomic<bool> bCancel;
 
@@ -454,6 +499,14 @@ namespace UE
 
 		private:
 			TSharedPtr<FTransientImportWorld> TransientWorld;
+
+			// Indirect because FCriticalSection can't be moved, so a plain TArray couldn't grow. Indexed like
+			// BaseNodeContainers. Never shrunk: a lock lives as long as this helper.
+			mutable TIndirectArray<FCriticalSection> BaseNodeContainerLocks;
+
+			mutable FCriticalSection ImportResultsLock;
+			FAssetImportResultRef AssetImportResult;
+			FSceneImportResultRef SceneImportResult;
 
 			FCriticalSection ClassPermissionLock;
 			// Set of classes whose creation has been denied.

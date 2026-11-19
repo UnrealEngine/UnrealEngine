@@ -174,15 +174,10 @@ namespace UE::Interchange::Private
 		FString AssetName;
 		Private::InternalGetPackageName(*AsyncHelper, SourceIndex, PackageBasePath, FactoryNode, PackageName, AssetName);
 		bool bSkipAsset = false;
-		UObject* ObjectToReimport = UE::Interchange::FFactoryCommon::GetObjectToReimport(Factory, AsyncHelper->TaskData.ReimportObject, *FactoryNode, PackageName, AssetName, TEXT(""), AsyncHelper->BaseNodeContainers.IsValidIndex(SourceIndex) ? AsyncHelper->BaseNodeContainers[SourceIndex].Get() : nullptr);
+		UInterchangeBaseNodeContainer* NodeContainer = AsyncHelper->GetBaseNodeContainer(SourceIndex);
+		UObject* ObjectToReimport = UE::Interchange::FFactoryCommon::GetObjectToReimport(Factory, AsyncHelper->TaskData.ReimportObject, *FactoryNode, PackageName, AssetName, TEXT(""), NodeContainer);
 		if (ObjectToReimport)
 		{
-			UInterchangeBaseNodeContainer* NodeContainer = nullptr;
-			if (AsyncHelper->BaseNodeContainers.IsValidIndex(SourceIndex))
-			{
-				NodeContainer = AsyncHelper->BaseNodeContainers[SourceIndex].Get();
-			}
-
 			if (Private::ShouldReimportFactoryNode(FactoryNode, NodeContainer, ObjectToReimport))
 			{
 				Pkg = ObjectToReimport->GetPackage();
@@ -247,10 +242,7 @@ namespace UE::Interchange::Private
 			CreateAssetParams.Parent = Pkg;
 			CreateAssetParams.SourceData = AsyncHelper->SourceDatas[SourceIndex];
 			CreateAssetParams.Translator = Translator;
-			if (AsyncHelper->BaseNodeContainers.IsValidIndex(SourceIndex))
-			{
-				CreateAssetParams.NodeContainer = AsyncHelper->BaseNodeContainers[SourceIndex].Get();
-			}
+			CreateAssetParams.NodeContainer = NodeContainer;
 			CreateAssetParams.ReimportObject = ObjectToReimport;
 			CreateAssetParams.bImportScene = AsyncHelper->TaskData.ImportType == EImportType::ImportType_Scene;
 			CreateAssetParams.AsyncHelperUid = AsyncHelper->UniqueId;
@@ -306,7 +298,8 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 	FString AssetName;
 	UObject* ReimportObject = AsyncHelper->TaskData.ReimportObject;
 	Private::InternalGetPackageName(*AsyncHelper, SourceIndex, PackageBasePath, FactoryNode, PackageName, AssetName);
-	UObject* ObjectToReimport = FFactoryCommon::GetObjectToReimport(Factory, ReimportObject, *FactoryNode, PackageName, AssetName, TEXT(""), AsyncHelper->BaseNodeContainers.IsValidIndex(SourceIndex) ? AsyncHelper->BaseNodeContainers[SourceIndex].Get() : nullptr);
+	UInterchangeBaseNodeContainer* NodeContainer = AsyncHelper->GetBaseNodeContainer(SourceIndex);
+	UObject* ObjectToReimport = FFactoryCommon::GetObjectToReimport(Factory, ReimportObject, *FactoryNode, PackageName, AssetName, TEXT(""), NodeContainer);
 
 	// Skip factory node if conditions are not meant
 	if (!FFactoryCommon::CanProceedWithFactoryNode(*FactoryNode, ReimportObject, ObjectToReimport, PackageName, AssetName))
@@ -327,7 +320,7 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 		return;
 	}
 
-	if (!AsyncHelper->BaseNodeContainers.IsValidIndex(SourceIndex))
+	if (!NodeContainer)
 	{
 		//Skip this asset
 		UInterchangeResultError_Generic* Message = Factory->AddMessage<UInterchangeResultError_Generic>();
@@ -338,7 +331,6 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 			, FText::FromString(AssetName));
 		return;
 	}
-	UInterchangeBaseNodeContainer* NodeContainer = AsyncHelper->BaseNodeContainers[SourceIndex].Get();
 	bool bShouldReimportFactoryNode = ObjectToReimport && Private::ShouldReimportFactoryNode(FactoryNode, NodeContainer, ObjectToReimport);
 
 	//Check if class Import is allowed or not.
@@ -744,12 +736,12 @@ void UE::Interchange::FTaskImportObjectFinalize_GameThread::Execute()
 
 				const FString PackagePathName = ImportAssetResult.ImportedObject->GetPathName();
 				const FString AssetName = ImportAssetResult.ImportedObject->GetName();
-				const UObject* ObjectToReimport = FFactoryCommon::GetObjectToReimport(Factory, AsyncHelper->TaskData.ReimportObject, *FactoryNode, PackagePathName, AssetName, TEXT(""), AsyncHelper->BaseNodeContainers.IsValidIndex(SourceIndex) ? AsyncHelper->BaseNodeContainers[SourceIndex].Get() : nullptr);
+				const UObject* ObjectToReimport = FFactoryCommon::GetObjectToReimport(Factory, AsyncHelper->TaskData.ReimportObject, *FactoryNode, PackagePathName, AssetName, TEXT(""), AsyncHelper->GetBaseNodeContainer(SourceIndex));
 				AssetInfo.bIsReimport = bool(ObjectToReimport != nullptr);
 			}
 
 			// Fill in destination asset and type in any results which have been added previously by a translator or pipeline, now that we have a corresponding factory.
-			UInterchangeResultsContainer* Results = AsyncHelper->AssetImportResult->GetResults();
+			UInterchangeResultsContainer* Results = AsyncHelper->GetAssetImportResultsContainer();
 			for (UInterchangeResult* Result : Results->GetResults())
 			{
 				if (!Result->InterchangeKey.IsEmpty() && (Result->DestinationAssetName.IsEmpty() || Result->AssetType == nullptr))

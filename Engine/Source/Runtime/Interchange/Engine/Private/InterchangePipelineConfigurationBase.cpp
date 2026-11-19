@@ -31,7 +31,7 @@ EInterchangePipelineConfigurationDialogResult UInterchangePipelineConfigurationB
 				OutPipelines,
 				AsyncHelper->SourceDatas[0],
 				AsyncHelper->Translators[0],
-				AsyncHelper->BaseNodeContainers[0].Get(),
+				AsyncHelper->GetBaseNodeContainer(0),
 				AsyncHelper->TaskData.ReimportObject,
 				AsyncHelper->TaskData.ImportType == UE::Interchange::EImportType::ImportType_Scene
 			);
@@ -42,7 +42,7 @@ EInterchangePipelineConfigurationDialogResult UInterchangePipelineConfigurationB
 				OutPipelines,
 				AsyncHelper->SourceDatas[0],
 				AsyncHelper->Translators[0],
-				AsyncHelper->BaseNodeContainers[0].Get()
+				AsyncHelper->GetBaseNodeContainer(0)
 			);
 		}
 		else
@@ -51,7 +51,7 @@ EInterchangePipelineConfigurationDialogResult UInterchangePipelineConfigurationB
 				OutPipelines,
 				AsyncHelper->SourceDatas[0],
 				AsyncHelper->Translators[0],
-				AsyncHelper->BaseNodeContainers[0].Get()
+				AsyncHelper->GetBaseNodeContainer(0)
 			);
 		}
 
@@ -85,7 +85,7 @@ EInterchangePipelineConfigurationDialogResult UInterchangePipelineConfigurationB
 			OutPipelines,
 			AsyncHelper->SourceDatas[0],
 			AsyncHelper->Translators[0],
-			AsyncHelper->BaseNodeContainers[0].Get(),
+			AsyncHelper->GetBaseNodeContainer(0),
 			AsyncHelper->TaskData.ReimportObject,
 			AsyncHelper->TaskData.ImportType == UE::Interchange::EImportType::ImportType_Scene,
 			AsyncHelper->TaskData.bIsReimport

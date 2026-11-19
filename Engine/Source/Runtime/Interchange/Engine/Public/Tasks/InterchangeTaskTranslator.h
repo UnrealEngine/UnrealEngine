@@ -35,9 +35,6 @@ namespace UE
 			// check can't be fooled by that re-entry the way a lock acquisition can.
 			bool bSynchronousTranslationInProgress = false;
 
-			// #interchange_sync_todo : See UE-404942
-			FCriticalSection AsyncHelperLock;
-
 			// Also used by Execute() (always available) to serialize against CancelTask() (editor-only) -
 			// kept outside the WITH_EDITOR block below so Execute()'s body doesn't need its own #if. Inert,
 			// harmless overhead outside the editor, where nothing ever probes it via CancelTask()'s TryLock.
@@ -93,10 +90,10 @@ namespace UE
 			 * FImportAsyncHelper::bRunSynchronous is false; otherwise runs it synchronously inline.
 			 * Callback fires exactly once on every path, once this task's own bookkeeping (bExecuting,
 			 * SharedPromise/SharedFuture, ReleaseSource() on a cancel) is finalized - but that doesn't
-			 * cover the asset/scene FImportResult handles reaching EStatus::Done: on an off-game-thread
-			 * cancel, CancelTask() finalizes those via its own independently dispatched AsyncTask(), with
-			 * no ordering relative to this Callback. A Callback that needs the final GetStatus()/results
-			 * can't rely on this call alone.
+			 * cover the asset/scene FImportResult handles reaching EStatus::Done: on a cancel,
+			 * CancelTask()'s cleanup finalizes those on the game thread once DoTranslate() has returned,
+			 * with no ordering relative to this Callback. A Callback that needs the final
+			 * GetStatus()/results can't rely on this call alone.
 			 * Requires this FTaskTranslator to be owned by a TSharedPtr/TSharedRef (as it always is when
 			 * queued through FInterchangeTaskSystem::AddTask()) - calls AsShared() internally, which
 			 * asserts on a stack-allocated instance such as the synchronous-only FTaskTranslator used
@@ -118,11 +115,17 @@ namespace UE
 			 * Best-effort request to cancel this task's in-flight translation:
 			 *   - swaps out the node container so the running Translate() can be abandoned safely,
 			 *   - signals RequestCancel() on the translator,
+			 *   - installs fresh asset/scene results on the import for the next translation,
 			 *   - and schedules cleanup once the dedicated thread running DoTranslate() (started by
-			 *     UInterchangeCancellableTranslator::CancellableTranslate()) actually returns.
+			 *     UInterchangeCancellableTranslator::CancellableTranslate()) actually returns. Only then
+			 *     are the previous asset/scene results set to Done, so their observers never see results
+			 *     added after Done. That SetDone() runs outside the import's completion task graph, so
+			 *     FImportResult::WaitUntilDone() on a previous result can return while it is still
+			 *     InProgress, and its OnDone() fires afterwards.
 			 * Does not wait for an in-flight asynchronous (cancellable) translation to finish - it signals
 			 * the cancel and returns, though the call itself can briefly block (a GC pass via
-			 * FGCScopeGuard when called off the game thread, and AsyncHelperLock). If the translator is
+			 * FGCScopeGuard when called off the game thread, and FImportAsyncHelper's node container and
+			 * results locks). If the translator is
 			 * currently running synchronously (via Execute() or CancellableExecute()'s synchronous
 			 * fallback), synchronous work can't be interrupted, so this returns false immediately rather
 			 * than waiting for it to finish.

@@ -240,7 +240,7 @@ UInterchangeBaseNodeContainer* UE::Interchange::FScopedBaseNodeContainer::GetBas
 
 FInterchangeImportResultAnalyticsInfo UE::Interchange::FImportAsyncHelper::CreateImportResultAnalyticsInfo(FImportAsyncHelper& AsyncHelper)
 {
-	const UInterchangeBaseNodeContainer* PrimaryBaseNodeContainer = AsyncHelper.BaseNodeContainers[OneSourceOnlyIndex].Get();
+	const UInterchangeBaseNodeContainer* PrimaryBaseNodeContainer = AsyncHelper.GetBaseNodeContainer(OneSourceOnlyIndex);
 	const UInterchangeSourceNode* PrimarySourceNode = UInterchangeSourceNode::GetUniqueInstance(PrimaryBaseNodeContainer);
 	const UInterchangeSourceData* PrimarySourceData = AsyncHelper.SourceDatas[OneSourceOnlyIndex].Get();
 
@@ -258,7 +258,7 @@ FInterchangeImportResultAnalyticsInfo UE::Interchange::FImportAsyncHelper::Creat
 			ImportedObjects.Add(ImportObjectInfo.GetImportedObject());
 		}
 	}
-	if (const UInterchangeResultsContainer* AssetImportResults = AsyncHelper.AssetImportResult->GetResults())
+	if (const UInterchangeResultsContainer* AssetImportResults = AsyncHelper.GetAssetImportResultsContainer())
 	{
 		AssetImportResultsContainer = AssetImportResults;
 	}
@@ -272,7 +272,7 @@ FInterchangeImportResultAnalyticsInfo UE::Interchange::FImportAsyncHelper::Creat
 			ImportedObjects.Add(ImportObjectInfo.GetImportedObject());
 		}
 	}
-	if (const UInterchangeResultsContainer* SceneImportResults = AsyncHelper.SceneImportResult->GetResults())
+	if (const UInterchangeResultsContainer* SceneImportResults = AsyncHelper.GetSceneImportResultsContainer())
 	{
 		SceneImportResultsContainer = SceneImportResults;
 	}
@@ -300,6 +300,62 @@ UE::Interchange::FImportAsyncHelper::FImportAsyncHelper()
 		UInterchangeManager::GetInterchangeManager().OnImportStarted.Broadcast();
 	}
 	UE::Interchange::Private::StaticHelpers::AsyncHelperCounter++;
+}
+
+int32 UE::Interchange::FImportAsyncHelper::AddBaseNodeContainer()
+{
+	BaseNodeContainerLocks.Add(new FCriticalSection());
+	const int32 SourceIndex = BaseNodeContainers.Add(TStrongObjectPtr<UInterchangeBaseNodeContainer>(NewObject<UInterchangeBaseNodeContainer>(GetTransientPackage(), NAME_None)));
+	check(BaseNodeContainerLocks.Num() == BaseNodeContainers.Num());
+	return SourceIndex;
+}
+
+FCriticalSection& UE::Interchange::FImportAsyncHelper::GetBaseNodeContainerLock(int32 SourceIndex) const
+{
+	check(BaseNodeContainerLocks.IsValidIndex(SourceIndex));
+	return BaseNodeContainerLocks[SourceIndex];
+}
+
+UInterchangeBaseNodeContainer* UE::Interchange::FImportAsyncHelper::GetBaseNodeContainer(int32 SourceIndex) const
+{
+	// BaseNodeContainers only grows during setup (AddBaseNodeContainer()) and only shrinks in CleanUp(), from the
+	// destructor, so the index checks themselves don't need the lock. CleanUp() leaves the locks in place.
+	if (!BaseNodeContainerLocks.IsValidIndex(SourceIndex))
+	{
+		return nullptr;
+	}
+
+	FScopeLock ScopeLock(&BaseNodeContainerLocks[SourceIndex]);
+	return BaseNodeContainers.IsValidIndex(SourceIndex) ? BaseNodeContainers[SourceIndex].Get() : nullptr;
+}
+
+UE::Interchange::FAssetImportResultRef UE::Interchange::FImportAsyncHelper::GetAssetImportResult() const
+{
+	FScopeLock ScopeLock(&ImportResultsLock);
+	return AssetImportResult;
+}
+
+UE::Interchange::FSceneImportResultRef UE::Interchange::FImportAsyncHelper::GetSceneImportResult() const
+{
+	FScopeLock ScopeLock(&ImportResultsLock);
+	return SceneImportResult;
+}
+
+UInterchangeResultsContainer* UE::Interchange::FImportAsyncHelper::GetAssetImportResultsContainer() const
+{
+	return GetAssetImportResult()->GetResults();
+}
+
+UInterchangeResultsContainer* UE::Interchange::FImportAsyncHelper::GetSceneImportResultsContainer() const
+{
+	return GetSceneImportResult()->GetResults();
+}
+
+void UE::Interchange::FImportAsyncHelper::SwapImportResults(FAssetImportResultRef& InOutAssetImportResult, FSceneImportResultRef& InOutSceneImportResult)
+{
+	FScopeLock ScopeLock(&ImportResultsLock);
+	Swap(AssetImportResult, InOutAssetImportResult);
+	Swap(SceneImportResult, InOutSceneImportResult);
 }
 
 UE::Interchange::FImportAsyncHelper::~FImportAsyncHelper()
@@ -748,7 +804,7 @@ void UE::Interchange::FImportAsyncHelper::AdjustPipelineSettingFromTaskContext(U
 	FInterchangePipelineContextParams ContextParams;
 	ContextParams.ContextType = Context;
 	ContextParams.ReimportAsset = TaskData.ReimportObject;
-	ContextParams.BaseNodeContainer = HasValidSourceState() ? BaseNodeContainers[OneSourceOnlyIndex].Get() : nullptr;
+	ContextParams.BaseNodeContainer = HasValidSourceState() ? GetBaseNodeContainer(OneSourceOnlyIndex) : nullptr;
 	Pipeline->AdjustSettingsForContext(ContextParams);
 	Pipeline->DestinationName = TaskData.DestinationName;
 }
@@ -2153,8 +2209,8 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 
 	//Add BaseNodeContainer to be used by translator and pipelines
 	{
-		AsyncHelper->BaseNodeContainers.Add(TStrongObjectPtr<UInterchangeBaseNodeContainer>(NewObject<UInterchangeBaseNodeContainer>(GetTransientPackage(), NAME_None)));
-		if (!ensureMsgf(AsyncHelper->BaseNodeContainers[OneSourceOnlyIndex].IsValid(), TEXT("Interchange node conatainer is invalid.")))
+		AsyncHelper->AddBaseNodeContainer();
+		if (!ensureMsgf(AsyncHelper->IsBaseNodeContainerValid(OneSourceOnlyIndex),TEXT("Interchange node conatainer is invalid.")))
 		{
 			return EarlyExit();
 		}
@@ -2299,7 +2355,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 			TArray<FInterchangeStackInfo> PipelineStacks = BuildPipelineStack(*AsyncHelper);
 			TArray<UInterchangePipelineBase*> OutPipelines;
 
-			UInterchangeBaseNodeContainer* BaseNodeContainer = AsyncHelper->BaseNodeContainers[OneSourceOnlyIndex].Get();
+			UInterchangeBaseNodeContainer* BaseNodeContainer = AsyncHelper->GetBaseNodeContainer(OneSourceOnlyIndex);
 
 			if (TaskData.bIsReimport)
 			{
@@ -2475,7 +2531,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 
 	StartQueuedTasks();
 
-	return TTuple<UE::Interchange::FAssetImportResultRef, UE::Interchange::FSceneImportResultRef>{ AsyncHelper->AssetImportResult, AsyncHelper->SceneImportResult };
+	return TTuple<UE::Interchange::FAssetImportResultRef, UE::Interchange::FSceneImportResultRef>{ AsyncHelper->GetAssetImportResult(), AsyncHelper->GetSceneImportResult() };
 }
 
 void UInterchangeManager::SetAnalyticsHandlerClass(const TSoftClassPtr<UInterchangeAnalyticsHandlerBase>& InAnalyticsHandlerClass)
@@ -2698,19 +2754,21 @@ void UInterchangeManager::InitAsyncHelper(TSharedRef<UE::Interchange::FImportAsy
 	AsyncHelper->TaskData = Data;
 	AsyncHelper->ContentBasePath = TargetedContentFolder;
 	
-	AsyncHelper->AssetImportResult->OnObjectDone = ImportAssetParameters.OnAssetDone;
-	AsyncHelper->AssetImportResult->OnObjectDoneNative = ImportAssetParameters.OnAssetDoneNative;
-	AsyncHelper->AssetImportResult->OnImportDone = ImportAssetParameters.OnAssetsImportDone;
-	AsyncHelper->AssetImportResult->OnImportDoneNative = ImportAssetParameters.OnAssetsImportDoneNative;
-	AsyncHelper->AssetImportResult->SetAsyncHelper(AsyncHelper);
+	UE::Interchange::FAssetImportResultRef AssetImportResult = AsyncHelper->GetAssetImportResult();
+	AssetImportResult->OnObjectDone = ImportAssetParameters.OnAssetDone;
+	AssetImportResult->OnObjectDoneNative = ImportAssetParameters.OnAssetDoneNative;
+	AssetImportResult->OnImportDone = ImportAssetParameters.OnAssetsImportDone;
+	AssetImportResult->OnImportDoneNative = ImportAssetParameters.OnAssetsImportDoneNative;
+	AssetImportResult->SetAsyncHelper(AsyncHelper);
 
-	AsyncHelper->SceneImportResult->OnObjectDone = ImportAssetParameters.OnSceneObjectDone;
-	AsyncHelper->SceneImportResult->OnObjectDoneNative = ImportAssetParameters.OnSceneObjectDoneNative;
-	AsyncHelper->SceneImportResult->OnImportDone = ImportAssetParameters.OnSceneImportDone;
-	AsyncHelper->SceneImportResult->OnImportDoneNative = ImportAssetParameters.OnSceneImportDoneNative;
-	AsyncHelper->SceneImportResult->SetAsyncHelper(AsyncHelper);
+	UE::Interchange::FSceneImportResultRef SceneImportResult = AsyncHelper->GetSceneImportResult();
+	SceneImportResult->OnObjectDone = ImportAssetParameters.OnSceneObjectDone;
+	SceneImportResult->OnObjectDoneNative = ImportAssetParameters.OnSceneObjectDoneNative;
+	SceneImportResult->OnImportDone = ImportAssetParameters.OnSceneImportDone;
+	SceneImportResult->OnImportDoneNative = ImportAssetParameters.OnSceneImportDoneNative;
+	SceneImportResult->SetAsyncHelper(AsyncHelper);
 
-	AsyncHelper->AssetImportResult->SetInProgress();
+	AssetImportResult->SetInProgress();
 
 	AsyncHelper->bRuntimeOrPIE = GetEditorUtilities() ? GetEditorUtilities()->IsRuntimeOrPIE() : false;
 
@@ -2776,8 +2834,8 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 			}
 		};
 
-		ForEachResult(AsyncHelperPtr->AssetImportResult->GetResults()->GetResults());
-		ForEachResult(AsyncHelperPtr->SceneImportResult->GetResults()->GetResults());
+		ForEachResult(AsyncHelperPtr->GetAssetImportResultsContainer()->GetResults());
+		ForEachResult(AsyncHelperPtr->GetSceneImportResultsContainer()->GetResults());
 	}
 
 	RemoveImportTask(AsyncHelper.Pin());

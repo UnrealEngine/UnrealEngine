@@ -146,7 +146,7 @@ namespace UE::InterchangeTaskParsing::Private
 
 				// Create factory
 				UInterchangeFactoryBase* Factory = NewObject<UInterchangeFactoryBase>(GetTransientPackage(), FactoryClass);
-				Factory->SetResultsContainer(InAsyncHelper->AssetImportResult->GetResults());
+				Factory->SetResultsContainer(InAsyncHelper->GetAssetImportResultsContainer());
 				InAsyncHelper->AddCreatedFactory(FactoryNode->GetUniqueID(), Factory);
 
 				//If the factory wants to get async payloads it can add the task here so the payloads are in the dependency graph
@@ -156,7 +156,7 @@ namespace UE::InterchangeTaskParsing::Private
 					UInterchangeFactoryBase::FImportAssetObjectParams ImportAssetObjectParams;
 					ImportAssetObjectParams.AssetName = FactoryNode->GetDisplayLabel();
 					ImportAssetObjectParams.AssetNode = FactoryNode;
-					ImportAssetObjectParams.NodeContainer = InAsyncHelper->BaseNodeContainers[SourceIndex].Get();
+					ImportAssetObjectParams.NodeContainer = InAsyncHelper->GetBaseNodeContainer(SourceIndex);
 					ImportAssetObjectParams.SourceData = InAsyncHelper->SourceDatas[SourceIndex];
 					ImportAssetObjectParams.Translator = InAsyncHelper->Translators[SourceIndex];
 					ImportAssetObjectParams.AsyncHelperUid = InAsyncHelper->UniqueId;
@@ -256,12 +256,7 @@ void UE::Interchange::FTaskParsing::Execute()
 	{
 		for (int32 SourceIndex = 0; SourceIndex < AsyncHelper->SourceDatas.Num(); ++SourceIndex)
 		{
-			if (!AsyncHelper->BaseNodeContainers.IsValidIndex(SourceIndex))
-			{
-				continue;
-			}
-
-			UInterchangeBaseNodeContainer* BaseNodeContainer = AsyncHelper->BaseNodeContainers[SourceIndex].Get();
+			UInterchangeBaseNodeContainer* BaseNodeContainer = AsyncHelper->GetBaseNodeContainer(SourceIndex);
 			if (!BaseNodeContainer)
 			{
 				continue;

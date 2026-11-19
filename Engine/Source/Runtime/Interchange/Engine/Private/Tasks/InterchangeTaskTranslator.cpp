@@ -18,23 +18,26 @@
 #if WITH_EDITOR
 namespace UE::Interchange::Private
 {
-	// Only used by FTaskTranslator::CancelTask() (editor-only). Doesn't finalize the old
-	// AssetImportResult/SceneImportResult - that's left to the caller, once AsyncHelperLock, CancelLock
-	// and the GC guard are all released. Doesn't move their OnObjectDone/OnImportDone delegates onto
-	// these new ones either: FImportResult::DoneCallback is private with no API to move it, so splitting
-	// the public delegates off alone would drop part of a single logical completion notification. These
-	// new objects exist only to keep AssetImportResult/SceneImportResult non-null for code that
-	// dereferences them unconditionally (see #interchange_sync_todo, UE-404942).
-	void ReplaceResults(TSharedPtr<FImportAsyncHelper, ESPMode::ThreadSafe>& AsyncHelper)
+	// Only used by FTaskTranslator::CancelTask() (editor-only). Installs a fresh asset/scene result pair on
+	// AsyncHelper for the next translation and returns the previous pair through the same parameters.
+	// Doesn't finalize the previous pair - that's left to the caller, once the cancelled translation has
+	// actually stopped writing into it. Doesn't move their OnObjectDone/OnImportDone delegates onto the new
+	// pair either: FImportResult::DoneCallback is private with no API to move it, so splitting the public
+	// delegates off alone would drop part of a single logical completion notification.
+	void ReplaceResults(const TSharedPtr<FImportAsyncHelper, ESPMode::ThreadSafe>& AsyncHelper, FAssetImportResultPtr& OutPreviousAssetImportResult, FSceneImportResultPtr& OutPreviousSceneImportResult)
 	{
-		AsyncHelper->AssetImportResult = MakeShared<FImportResult>();
-		AsyncHelper->AssetImportResult->SetAsyncHelper(AsyncHelper);
+		FAssetImportResultRef AssetImportResult = MakeShared<FImportResult>();
+		AssetImportResult->SetAsyncHelper(AsyncHelper);
+		AssetImportResult->SetInProgress();
 
-		AsyncHelper->SceneImportResult = MakeShared<FImportResult>();
-		AsyncHelper->SceneImportResult->SetAsyncHelper(AsyncHelper);
+		FSceneImportResultRef SceneImportResult = MakeShared<FImportResult>();
+		SceneImportResult->SetAsyncHelper(AsyncHelper);
+		SceneImportResult->SetInProgress();
 
-		AsyncHelper->AssetImportResult->SetInProgress();
-		AsyncHelper->SceneImportResult->SetInProgress();
+		AsyncHelper->SwapImportResults(AssetImportResult, SceneImportResult);
+
+		OutPreviousAssetImportResult = AssetImportResult;
+		OutPreviousSceneImportResult = SceneImportResult;
 	}
 }
 #endif //WITH_EDITOR
@@ -85,11 +88,11 @@ namespace UE::Interchange
 		}
 
 		UInterchangeTranslatorBase* Translator = AsyncHelper->Translators[SourceIndex];
-		Translator->SetResultsContainer(AsyncHelper->AssetImportResult->GetResults());
+		Translator->SetResultsContainer(AsyncHelper->GetAssetImportResultsContainer());
 
 		UInterchangeBaseNodeContainer* BaseNodeContainer = nullptr;
 		{
-			FScopeLock ScopeLock(&AsyncHelperLock);
+			FScopeLock ScopeLock(&AsyncHelper->GetBaseNodeContainerLock(SourceIndex));
 			BaseNodeContainer = AsyncHelper->BaseNodeContainers[SourceIndex].Get();
 			BaseNodeContainer->Reset();
 		}
@@ -184,12 +187,12 @@ namespace UE::Interchange
 			return TSharedFuture<void>();
 		}
 
-		Translator->SetResultsContainer(AsyncHelper->AssetImportResult->GetResults());
+		Translator->SetResultsContainer(AsyncHelper->GetAssetImportResultsContainer());
 
 		UInterchangeBaseNodeContainer* BaseNodeContainer = nullptr;
 		{
-			FScopeLock ScopeLock(&AsyncHelperLock);
-			BaseNodeContainer = AsyncHelper->BaseNodeContainers[this->SourceIndex].Get();
+			FScopeLock ScopeLock(&AsyncHelper->GetBaseNodeContainerLock(SourceIndex));
+			BaseNodeContainer = AsyncHelper->BaseNodeContainers[SourceIndex].Get();
 			BaseNodeContainer->Reset();
 		}
 
@@ -321,8 +324,6 @@ namespace UE::Interchange
 			// for however long that takes. FCriticalSection is recursive though, so a same-thread
 			// reentrant CancelTask() call would make TryLock succeed instead - the
 			// bSynchronousTranslationInProgress check right after catches that case instead.
-			// Scoped to end before SetDone() below (which runs arbitrary external callback code):
-			// FScopeTryLock has no manual Unlock(), so the block ends here instead.
 			FScopeTryLock TaskScopeLock(&CancelLock);
 			if (!TaskScopeLock.IsLocked())
 			{
@@ -375,27 +376,22 @@ namespace UE::Interchange
 				return false;
 			}
 
-			// Claim this cancellation before SetDone() below runs arbitrary user code: both CancelLock and
-			// AsyncHelperLock are recursive, so a reentrant CancelTask() from inside that callback would
-			// otherwise sail past the IsCancelRequested()/bCancelCleanupPending check that already ran.
+			// Claim this cancellation now rather than later: CancelLock is recursive, so a reentrant
+			// CancelTask() on this thread would otherwise sail past the IsCancelRequested()/
+			// bCancelCleanupPending check that already ran.
 			bCancelCleanupPending = true;
 
-			// Take hold on the BaseContainer, the translator task and the translator.
-			FScopeLock ScopeLock(&AsyncHelperLock);
+			{
+				FScopeLock BaseNodeContainerScopeLock(&AsyncHelper->GetBaseNodeContainerLock(SourceIndex));
 
-			CachedBaseContainer = AsyncHelper->BaseNodeContainers[SourceIndex].Get();
-			CachedBaseContainer->AddToRoot();
+				CachedBaseContainer = AsyncHelper->BaseNodeContainers[SourceIndex].Get();
+				CachedBaseContainer->AddToRoot();
 
-			// Recreate the AsyncHelper's BaseNodeContainer since the task has taken ownership of it
-			AsyncHelper->BaseNodeContainers[SourceIndex] = TStrongObjectPtr<UInterchangeBaseNodeContainer>(NewObject<UInterchangeBaseNodeContainer>(GetTransientPackage(), NAME_None));
+				// Recreate the AsyncHelper's BaseNodeContainer since the task has taken ownership of it
+				AsyncHelper->BaseNodeContainers[SourceIndex] = TStrongObjectPtr<UInterchangeBaseNodeContainer>(NewObject<UInterchangeBaseNodeContainer>(GetTransientPackage(), NAME_None));
+			}
 
-			// #interchange_sync_todo (UE-404942): AssetImportResult/SceneImportResult are null between
-			// this MoveTemp and ReplaceResults() below, a window AsyncHelperLock doesn't protect against
-			// sibling FTaskTranslators of this same import.
-			CachedAssetImportResult = MoveTemp(AsyncHelper->AssetImportResult);
-			CachedSceneImportResult = MoveTemp(AsyncHelper->SceneImportResult);
-
-			Private::ReplaceResults(AsyncHelper);
+			Private::ReplaceResults(AsyncHelper, CachedAssetImportResult, CachedSceneImportResult);
 
 			// Still under CancelLock, atomically with bCancelCleanupPending above: CancellableExecute()'s
 			// completion continuation takes the same lock and decides both whether to call ReleaseSource()
@@ -405,32 +401,7 @@ namespace UE::Interchange
 			Translator->RequestCancel();
 		}
 
-		// CancelLock and AsyncHelperLock are both released now that the block above has ended; drop the GC
-		// guard too before running external code below.
 		GCScopeGuard.Reset();
-
-		// Finalizing the original result objects fires their DoneCallback and remaining delegates, and
-		// flips their status out of InProgress - a caller waiting on OnDone()/GetStatus() would otherwise
-		// hang once this translation is cancelled. Must run on the game thread: SetDone()'s non-game-
-		// thread branch is gated by an ensure() that's unconditionally false, so a non-game-thread
-		// CancelTask() (supported here) dispatches instead.
-		// Known gap, not fixed here: the translator still holds this same results container (see
-		// SetResultsContainer() above) and DoTranslate() keeps running, cooperatively, until
-		// FutureToWaitOn.Wait() below completes - so a completion observer reacting to SetDone() here can
-		// see results still being appended after "done" fires.
-		if (IsInGameThread())
-		{
-			CachedAssetImportResult->SetDone();
-			CachedSceneImportResult->SetDone();
-		}
-		else
-		{
-			AsyncTask(ENamedThreads::GameThread, [CachedAssetImportResult, CachedSceneImportResult]()
-				{
-					CachedAssetImportResult->SetDone();
-					CachedSceneImportResult->SetDone();
-				});
-		}
 
 		// Weak references for FTaskTranslator/the translator: this cleanup task runs after CancelTask()
 		// has returned, and nothing guarantees either is still around by then.
@@ -485,6 +456,17 @@ namespace UE::Interchange
 				// of the two closures' teardowns drops the last reference could still be this one.
 				AsyncTask(ENamedThreads::GameThread, [CachedBaseContainer, CachedAssetImportResult = MoveTemp(CachedAssetImportResult), CachedSceneImportResult = MoveTemp(CachedSceneImportResult)]() mutable
 					{
+						// Finalized only now, once the cancelled DoTranslate() has returned: the translator
+						// writes into these results through the container cached by SetResultsContainer(), so
+						// finalizing them any earlier would let observers of OnDone()/GetStatus() see results
+						// still being added after "done". Game thread only: SetDone()'s off-game-thread branch
+						// is gated by an ensure() that's unconditionally false.
+						// Not part of GetCompletionTaskGraphEvent(), so WaitUntilDone() on these results can
+						// return before this runs. Accepted: closing the dialog already waits for the cancelled
+						// translation, which leaves only the ordering of two game thread tasks.
+						CachedAssetImportResult->SetDone();
+						CachedSceneImportResult->SetDone();
+
 						CachedAssetImportResult.Reset();
 						CachedSceneImportResult.Reset();
 
@@ -501,18 +483,14 @@ namespace UE::Interchange
 	{
 		if (TSharedPtr<FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = WeakAsyncHelper.Pin())
 		{
-			bool bTaskContextIsValid = AsyncHelper->Translators.IsValidIndex(SourceIndex) && AsyncHelper->BaseNodeContainers.IsValidIndex(SourceIndex);
-			if (!bTaskContextIsValid)
+			if (!AsyncHelper->Translators.IsValidIndex(SourceIndex))
 			{
 				return TSharedPtr<FImportAsyncHelper, ESPMode::ThreadSafe>();
 			}
 
-			bTaskContextIsValid &= AsyncHelper->Translators[SourceIndex] != nullptr && AsyncHelper->Translators[SourceIndex]->SourceData != nullptr;
-			bTaskContextIsValid &= AsyncHelper->BaseNodeContainers[SourceIndex].IsValid();
-			// #interchange_sync_todo (UE-404942): unconditional dereference - AssetImportResult can be
-			// transiently null while a sibling FTaskTranslator's CancelTask() is between MoveTemp()-ing
-			// it out and ReplaceResults() replacing it.
-			bTaskContextIsValid &= AsyncHelper->AssetImportResult->GetResults() != nullptr;
+			bool bTaskContextIsValid = AsyncHelper->Translators[SourceIndex] != nullptr && AsyncHelper->Translators[SourceIndex]->SourceData != nullptr;
+			bTaskContextIsValid &= AsyncHelper->IsBaseNodeContainerValid(SourceIndex);
+			bTaskContextIsValid &= AsyncHelper->HasValidAssetImportResults();
 
 			return bTaskContextIsValid ? AsyncHelper : TSharedPtr<FImportAsyncHelper, ESPMode::ThreadSafe>();
 		}
