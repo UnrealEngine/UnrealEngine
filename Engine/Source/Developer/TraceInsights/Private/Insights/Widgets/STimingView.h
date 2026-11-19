@@ -76,8 +76,6 @@ class FTimeMarker;
 class FMarkersTimingTrack;
 class FTimingGraphTrack;
 
-class STimersView;
-
 enum class ESelectEventType : uint32
 {
 	First,
@@ -144,13 +142,8 @@ public:
 	bool TrimAndSaveAs_CanExecute() const;
 	void TrimAndSaveAs_Execute();
 
-	bool ToggleTrackVisibility_IsChecked(uint64 InTrackId) const;
-	void ToggleTrackVisibility_Execute(uint64 InTrackId);
-
 	TSharedPtr<FFrameSharedState> GetFrameSharedState() const { return FrameSharedState; }
 	TSharedPtr<FThreadTimingSharedState> GetThreadTimingSharedState() const { return ThreadTimingSharedState; }
-	TSharedPtr<LoadingProfiler::FLoadingSharedState> GetLoadingSharedState() const { return LoadingSharedState; }
-	TSharedPtr<FFileActivitySharedState> GetFileActivitySharedState() const { return FileActivitySharedState; }
 
 	TSharedPtr<FFilterConfigurator> MakeCustomFilterConfigurator(uint32 TimerId, double IntervalStart, double IntervalEnd);
 
@@ -380,20 +373,10 @@ public:
 	bool CheckTrackLocation(TSharedRef<FBaseTimingTrack> Track, ETimingTrackLocation Location) const;
 
 	void UpdateScrollableTracksOrder();
-	int32 GetFirstScrollableTrackOrder() const;
-	int32 GetLastScrollableTrackOrder() const;
-
-	void HideAllScrollableTracks();
 
 	void HandleTrackVisibilityChanged();
 
 	void CreateVerseTimerNameModeMenu(FMenuBuilder& MenuBuilder);
-
-	bool IsOldGpu1TrackVisible() const;
-	bool IsOldGpu2TrackVisible() const;
-	bool IsAnyGpuTrackVisible() const;
-	bool IsGpuTrackVisible(uint32 InQueueId) const;
-	bool IsCpuTrackVisible(uint32 InThreadId) const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -404,13 +387,10 @@ public:
 	double GetSelectionStartTime() const { return SelectionStartTime; }
 	double GetSelectionEndTime() const { return SelectionEndTime; }
 
-	bool IsPanning() const { return bIsPanning; }
 	bool IsSelecting() const { return bIsSelecting; }
 
-	bool IsTimeSelected(double Time) const { return Time >= SelectionStartTime && Time < SelectionEndTime; }
 	bool IsTimeSelectedInclusive(double Time) const { return Time >= SelectionStartTime && Time <= SelectionEndTime; }
 
-	bool IsAutoScrollEnabled() const { return bAutoScroll; }
 	void SetAutoScroll(bool bOnOff);
 	void ApplyAutoScroll();
 
@@ -519,8 +499,6 @@ protected:
 	/** Binds our UI commands to delegates. */
 	void BindCommands();
 
-	void CreateCompactMenuLine(FMenuBuilder& MenuBuilder, FText Label, TSharedRef<SWidget> InnerWidget) const;
-	TSharedRef<SWidget> MakeCompactAutoScrollOptionsMenu();
 	TSharedRef<SWidget> MakeAutoScrollOptionsMenu();
 
 	TSharedRef<SWidget> MakeAllTracksMenu();
@@ -537,15 +515,11 @@ protected:
 	TSharedRef<SWidget> MakeViewModeMenu();
 
 	void CreateDepthLimitMenu(FMenuBuilder& MenuBuilder);
-	FText GetEventDepthLimitKeybindingText(uint32 InDepthLimitMax) const;
 	uint32 GetNextEventDepthLimitMax(uint32 InDepthLimitMax) const;
-	bool CheckEventDepthLimitMax(uint32 InDepthLimitMax) const;
 	void ChooseNextEventDepthLimitMax();
 	void SetEventDepthLimitMax(uint32 InDepthLimitMax);
-	void SetEventDepthLimitMin(uint32 InDepthLimitMin);
 
 	void CreateCpuThreadTrackColoringModeMenu(FMenuBuilder& MenuBuilder);
-	void ChooseNextCpuThreadTrackColoringMode();
 	void SetCpuThreadTrackColoringMode(UE::Insights::ETimingEventsColoringMode Mode);
 	bool CheckCpuThreadTrackColoringMode(UE::Insights::ETimingEventsColoringMode Mode);
 
@@ -557,9 +531,6 @@ protected:
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Auto-Scroll
-
-	void AutoScroll_OnCheckStateChanged(ECheckBoxState NewRadioState);
-	ECheckBoxState AutoScroll_IsChecked() const;
 
 	void SetAutoScrollFrameAlignment(int32 FrameType);
 	bool CompareAutoScrollFrameAlignment(int32 FrameType) const;
@@ -645,7 +616,6 @@ protected:
 	TSharedRef<SDockTab> SpawnQuickFindTab(const FSpawnTabArgs& Args);
 	bool CanSpawnQuickFindTab(const FSpawnTabArgs& Args) const;
 	void PopulateTrackSuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
-	void PopulateTimerNameSuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
 	void PopulateRegionNameSuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
 	void PopulateRegionCategorySuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
 
@@ -660,15 +630,11 @@ protected:
 	void UpdateFilters();
 
 	bool IsInTimingProfiler() const;
-	TSharedPtr<STimersView> GetTimersView() const;
 	TSharedPtr<SLogView> GetLogView() const;
 
 protected:
 	/** The name of the view. */
 	FName ViewName;
-
-	/** The tab hosting this view; used by the panel help button to query tab well visibility. */
-	TWeakPtr<SDockTab> ParentTabWeak;
 
 	/** The help button shown in the toolbar while the tab well is hidden (Timing Profiler instance only). */
 	TSharedPtr<SPanelHelpButton> FallbackHelpButton;
@@ -855,8 +821,6 @@ protected:
 	////////////////////////////////////////////////////////////
 	// Misc
 
-	FGeometry ThisGeometry;
-
 	const FSlateBrush* WhiteBrush = nullptr;
 	const FSlateFontInfo MainFont;
 
@@ -866,7 +830,6 @@ protected:
 	bool bBringSelectedEventIntoViewVerticallyOnNextTick = false;
 
 	// Debug stats
-	int32 NumUpdatedEvents = 0;
 	typedef TFixedCircularBuffer<uint64, 32> FHistoryBuffer;
 	FHistoryBuffer PreUpdateTracksDurationHistory;
 	FHistoryBuffer UpdateTracksDurationHistory;
