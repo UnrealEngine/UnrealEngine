@@ -373,6 +373,9 @@ private:
 #if WITH_EDITOR
 	// Handle used to hook asset compilation
 	FDelegateHandle OnCompileJobFinishedHandle;
+
+	// Handle used to hook the start of each engine frame.
+	FDelegateHandle OnBeginFrameHandle;
 #endif
 
 	// Handle used to hook world tick

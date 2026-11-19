@@ -29,6 +29,7 @@ namespace UE::UAF::Tests
 struct FUAFSystemTests;
 struct FUAFControlRigNodeTests;
 struct FUAFSystemOutputComponentTests;
+struct FUAFSystemOutputReferencePoseTests;
 }
 
 struct FUAFNotifyHandlerPipelineTests;
@@ -128,11 +129,28 @@ private:
 	// @return true if the read was successful (i.e. the serial numbers were mismatched and a valid pose was written)
 	UE_API bool ReadOutput(uint32 InSerialNumber, FReadOutputFunc InFunction) const;
 
+	// Refreshes the copy of Pose that a reader keeps between reads.
+	// The copy points to its reference pose with a raw pointer.
+	// While Pose is not valid, clears the copy, because this component can release the reference pose of the copy.
+	// @param    InOutSerialNumber    The serial number of the copy, or zero if the reader has no copy.
+	// @param    InOutPose            The copy of Pose.
+	// @return true if this call copied Pose.
+	// A copy that already has the serial number of the last write is not copied again.
+	UE_API bool RefreshPoseCopy(uint32& InOutSerialNumber, FAnimNextGraphLODPose& InOutPose) const;
+
 	// Called to bind this component to a specific system output adapter (e.g. mesh component)
 	UE_API void BindSystemOutputAdapter(UE::UAF::ISystemOutputAdapter& InSystemOutputAdapter);
 
 	// Unbinds from any system output adapter we are currently bound to
 	UE_API void UnbindSystemOutputAdapter();
+
+	// Sets the reference pose of the output.
+	// When Pose uses the current reference pose and PreviousReferencePose is empty, moves the current handle to PreviousReferencePose.
+	// OnBeginExecution releases PreviousReferencePose after a write leaves a valid Pose on another reference pose.
+	// When Pose uses the current reference pose and PreviousReferencePose holds another pose, sets Pose.LODPose.RefPose to nullptr.
+	// Pose then stays invalid until a write with a valid reference pose prepares it.
+	// Call SetReferencePose only after the release check at the start of OnBeginExecution.
+	void SetReferencePose(UE::UAF::FDataHandle&& InReferencePose);
 
 private:
 	friend FRigUnit_UAFWriteSystemOutput;
@@ -143,6 +161,7 @@ private:
 	friend UE::UAF::Tests::FUAFSystemTests;
 	friend UE::UAF::Tests::FUAFControlRigNodeTests;
 	friend UE::UAF::Tests::FUAFSystemOutputComponentTests;
+	friend UE::UAF::Tests::FUAFSystemOutputReferencePoseTests;
 	friend struct UE::UAF::FSystemReference;
 	friend struct ::FUAFNotifyHandlerPipelineTests;
 	friend struct ::FUAFImmediateNotifyTests;
@@ -162,6 +181,10 @@ private:
 	// Refpose generated from the mesh
 	UPROPERTY(Transient)
 	FAnimNextGraphReferencePose RefPose;
+
+	// The old reference pose, while Pose still uses it.
+	// Pose points to its reference pose with a raw pointer, and other systems can read Pose until a write prepares it for the new reference pose.
+	UE::UAF::FDataHandle PreviousReferencePose;
 
 	// Adapter to use for output
 	UE::UAF::ISystemOutputAdapter* SystemOutputAdapter = nullptr;

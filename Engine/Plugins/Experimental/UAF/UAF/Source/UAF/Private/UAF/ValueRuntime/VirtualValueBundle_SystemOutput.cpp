@@ -27,17 +27,17 @@ const FPoseValueBundleSnapshot* FVirtualValueBundle_SystemOutput::GetValueBundle
 void FVirtualValueBundle_SystemOutput::ReadSystemOutput() const
 {
 	// TODO: Implement this for value runtime
-	auto PoseReader = [this](uint32 InSerialNumber, const FAnimNextGraphLODPose& InPose, const FAnimNextGraphReferencePose& InRefPose)
+	const bool bReadComponent = SystemReference.ReadComponent<FUAFSystemOutputComponent>([this](TConstStructView<FUAFSystemOutputComponent> InStructView)
 	{
-		SerialNumber = InSerialNumber;
-		CachedPose = InPose;
-	};
-
-	SystemReference.ReadComponent<FUAFSystemOutputComponent>([this, &PoseReader](TConstStructView<FUAFSystemOutputComponent> InStructView)
-	{
-		const FUAFSystemOutputComponent& SystemOutputComponent = InStructView.Get<FUAFSystemOutputComponent>();
-		SystemOutputComponent.ReadOutput(SerialNumber, PoseReader);
+		InStructView.Get<FUAFSystemOutputComponent>().RefreshPoseCopy(SerialNumber, CachedPose);
 	});
+
+	// With no system or no output component, nothing keeps the reference pose of CachedPose alive.
+	if (!bReadComponent)
+	{
+		CachedPose = FAnimNextGraphLODPose();
+		SerialNumber = 0;
+	}
 }
 
 }

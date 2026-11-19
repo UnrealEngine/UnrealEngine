@@ -34,6 +34,12 @@ namespace UE::UAF
 			return false;
 		}
 
+		// The mirror maps use the skeleton bone indices of the pose.
+		if (InReferencePose.GetSerialNumber() != ReferencePoseSerialNumber)
+		{
+			return false;
+		}
+
 		// Ensure arrays match mesh bone count.
 
 		const int32 ExpectedNumBones = UE::UAF::GetNumOfBonesForMirrorData(InReferencePose);
@@ -60,29 +66,10 @@ namespace UE::UAF
 		return true;
 	}
 	
-	bool FMirroringTraitCache::IsReferencePoseDataValid(const UE::UAF::FReferencePose& InReferencePose, bool bInShouldMirrorBones) const
-	{
-		// Ensure skeletal mesh is still the same.
-		if (InReferencePose.SkeletalMesh != SkeletalMesh)
-		{
-			return false;
-		}
-
-		// Ensure arrays match mesh bone count.
-		// Default to true if we are not mirroring bones since these arrays are only used for that channel.
-		const int32 ExpectedNumBones = UE::UAF::GetNumOfBonesForMirrorData(InReferencePose);
-		const bool bIsRefPoseDataEquallySized = (ExpectedNumBones == MeshSpaceReferencePoseRotations.Num() && ExpectedNumBones == MeshSpaceReferenceRotationCorrections.Num()) || !bInShouldMirrorBones;
-		if (!bIsRefPoseDataEquallySized)
-		{
-			return false;
-		}
-		
-		return true;
-	}
-
 	bool FMirroringTraitCache::IsValid(const UE::UAF::FReferencePose& InReferencePose, const TWeakObjectPtr<const UMirrorDataTable>& InMirrorTable, bool bInShouldMirrorBones, bool bInShouldMirrorAttributes) const
 	{
-		return AreMirrorMapsValid(InReferencePose, InMirrorTable, bInShouldMirrorBones, bInShouldMirrorAttributes) && IsReferencePoseDataValid(InReferencePose, bInShouldMirrorBones);
+		// The mirror map check also checks the sizes of the reference pose rotation arrays.
+		return AreMirrorMapsValid(InReferencePose, InMirrorTable, bInShouldMirrorBones, bInShouldMirrorAttributes);
 	}
 
 	void FMirroringTraitCache::Clear()
@@ -93,6 +80,7 @@ namespace UE::UAF
 		MeshSpaceReferenceRotationCorrections.Empty();
 		MirrorTable.Reset();
 		SkeletalMesh.Reset();
+		ReferencePoseSerialNumber = 0;
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -15,6 +15,38 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRetargetPose)
 DEFINE_STAT(STAT_AnimNext_RigUnit_RetargetPose);
 
+void FRetargetPoseData::UpdatePairs(
+	const UE::UAF::FLODPose& SourcePose,
+	const UE::UAF::FLODPose& TargetPose,
+	const FRemapPoseData& RemapPoseData,
+	const USkeleton* SourceSkeleton,
+	const USkeleton* TargetSkeleton,
+	bool bUseSourceRetargetModes,
+	bool bDisableRetargeting)
+{
+	const uint32 SourceRefPoseSerialNumber = SourcePose.GetRefPose().GetSerialNumber();
+	const uint32 TargetRefPoseSerialNumber = TargetPose.GetRefPose().GetSerialNumber();
+
+	if (PairsInitForSourcePoseLOD == SourcePose.LODLevel && PairsInitForTargetPoseLOD == TargetPose.LODLevel &&
+		PairsInitForSourceRefPoseSerialNumber == SourceRefPoseSerialNumber && PairsInitForTargetRefPoseSerialNumber == TargetRefPoseSerialNumber)
+	{
+		return;
+	}
+
+	UE::UAF::FRetargetingTools::BuildRetargetingPairs(
+		SourcePose, TargetPose,
+		RemapPoseData,
+		SourceSkeleton, TargetSkeleton,
+		bUseSourceRetargetModes,
+		bDisableRetargeting,
+		SkeletonPairs, AnimScalePairs, AnimRelativePairs, OrientAndScalePairs);
+
+	PairsInitForSourcePoseLOD = SourcePose.LODLevel;
+	PairsInitForTargetPoseLOD = TargetPose.LODLevel;
+	PairsInitForSourceRefPoseSerialNumber = SourceRefPoseSerialNumber;
+	PairsInitForTargetRefPoseSerialNumber = TargetRefPoseSerialNumber;
+}
+
 FRigUnit_AnimNextRetargetPose_Execute()
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_RigUnit_RetargetPose);
@@ -67,21 +99,8 @@ FRigUnit_AnimNextRetargetPose_Execute()
 	// 2) Get remap data from the pool for retarget steps (O(1) lookup, already cached by CopyFrom).
 	const FRemapPoseData& RemapPoseData = UE::UAF::FRemapPoseDataPool::Get().GetRemapData(SourceRefPose, TargetRefPose);
 
-	// 3) Build or update per-bone retargeting pairs for current source/target LODs.
-	if (RetargetPoseData.PairsInitForSourcePoseLOD != SourcePose.LODLevel ||
-		RetargetPoseData.PairsInitForTargetPoseLOD != TargetPose.LODLevel)
-	{
-		FRetargetingTools::BuildRetargetingPairs(
-			SourcePose, TargetPose,
-			RemapPoseData,
-			SourceSkeleton, TargetSkeleton,
-			bUseSourceRetargetModes,
-			bDisableRetargeting,
-			RetargetPoseData.SkeletonPairs, RetargetPoseData.AnimScalePairs, RetargetPoseData.AnimRelativePairs, RetargetPoseData.OrientAndScalePairs);
-
-		RetargetPoseData.PairsInitForSourcePoseLOD = SourcePose.LODLevel;
-		RetargetPoseData.PairsInitForTargetPoseLOD = TargetPose.LODLevel;
-	}
+	// 3) Build or update per-bone retargeting pairs for current source/target poses.
+	RetargetPoseData.UpdatePairs(SourcePose, TargetPose, RemapPoseData, SourceSkeleton, TargetSkeleton, bUseSourceRetargetModes, bDisableRetargeting);
 
 	// 4) Retarget reference pose to align target skeleton base transforms.
 	FRetargetingTools::ReferencePoseRetarget(
