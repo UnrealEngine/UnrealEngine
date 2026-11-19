@@ -7,6 +7,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "InputAction.h"
+#include "IVersePredictsModule.h"
 #include "Player/VersePlayer.h"
 #include "PossessableComponent.h"
 #include "SpatialMath/Vector3.h"
@@ -217,6 +218,16 @@ UVerseInputEventsBase* UCadencePossessedInputSubsystem::FindEvents(const UObject
 	return Events ? Events->Get() : nullptr;
 }
 
+const UVerseInputEventsBase* UCadencePossessedInputSubsystem::FindEventsToSignal(const UObject* Host, const UInputAction* Action) const
+{
+	const UVerseInputEventsBase* Events = FindEvents(Host, Action);
+	if (Events && GetWorld()->IsNetMode(NM_Client) && !VersePredicts().IsBoundClientObjectUsable(Events))
+	{
+		return nullptr;
+	}
+	return Events;
+}
+
 void UCadencePossessedInputSubsystem::AddEvents(UObject* Host, const UInputAction* Action, UVerseInputEventsBase* Events)
 {
 	if (Host == nullptr || Action == nullptr || Events == nullptr)
@@ -254,7 +265,7 @@ UVerseInputEventsBase* UCadencePossessedInputSubsystem::GetOrCreateClientEvents(
 void UCadencePossessedInputSubsystem::SignalInput(const UObject* Host, const FInputActionInstance& Instance) const
 {
 	const UInputAction* Action = Instance.GetSourceAction();
-	const UVerseInputEventsBase* Events = FindEvents(Host, Action);
+	const UVerseInputEventsBase* Events = FindEventsToSignal(Host, Action);
 	if (Events == nullptr)
 	{
 		return;

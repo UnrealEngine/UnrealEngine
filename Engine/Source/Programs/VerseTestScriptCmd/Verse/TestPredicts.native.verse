@@ -21,6 +21,9 @@ TestPredictsManagedObjects<public> := module:
         SetNetRelevantForClient<public><native>(:logic, :int)<transacts>:void
         SetIrisScopeForClient<public><native>(:logic, :int)<transacts>:void
         NotifyIrisScopeChangedForClient<public><native>(:int)<transacts>:void
+        # finds the current client's Iris replica without consulting Predicts bindings
+        ClientReplica<public><native>()<transacts><decides>:managed_with_net_relevancy
+        SetClientHandlerValid<public><native>(:logic)<transacts>:void
         SetIrisRelevancyPending<public><native>(:logic)<transacts>:void
         SetAlwaysRelevant<public><native>(:logic)<transacts>:void
         SetNeverRelevant<public><native>(:logic)<transacts>:void
@@ -44,6 +47,8 @@ TestPredictsManagedObjects<public> := module:
         FireCount<public><native>()<transacts>:int
         FireSelfAt<public><native>(Index:int)<transacts><decides>:any
         FireFuncIDAt<public><native>(Index:int)<transacts><decides>:int
+        SubscriptionCount<public><native>()<transacts>:int
+        CurrentEnumeratedCount<public><native>()<transacts>:int
         StopListening<public><native>()<transacts>:void
 
     Setup<public><native>()<transacts>:void
@@ -53,11 +58,17 @@ TestPredictsManagedObjects<public> := module:
     ServerMakeFuncListenerTestObject<public><native>()<transacts>:func_listener_test_class
     ServerMakeRelevancyFollower<public><native>(Source:managed_with_net_relevancy)<transacts>:managed_with_net_relevancy
     RelevancySourceCount<public><native>()<transacts>:int
+    # how many followers' client objects the current client has: a follower's client object is created when
+    # the client asks for it, whether or not predicts knows it yet
+    ClientLiveFollowerCount<public><native>()<transacts>:int
     FuncCellID<public><native>(SubscriptionID:int)<transacts>:int
     DeferIrisRetireNotifications<public><native>(Defer:logic)<transacts>:void
     DeliverIrisRetireNotifications<public><native>()<transacts>:void
     DeferClientIrisReplicaChanges<public><native>(Defer:logic)<transacts>:void
     ApplyDeferredClientIrisReplicaChanges<public><native>()<transacts>:void
+    # while set, a client keeps its replica object when the object's handle ends, and the replica under the
+    # object's next handle is that same object
+    ClientKeepReplicaAcrossHandles<public><native>(Keep:logic)<transacts>:void
 
     # registers `FieldName` of `Obj`'s class with IVersePredictsModule::RegisterNativeReplicatedField,
     # and answers whether the module then finds a field under that name
@@ -74,6 +85,12 @@ TestPredictsManagedObjects<public> := module:
     ClientPretendManagedClassIsLoading<public><native>(Loading:logic)<transacts>:void
     ClientCallPredictsReplicationRetryFunc<public><native>()<transacts>:void
     ClientAssertNoStagedFields<public><native>(PayloadPending:logic)<transacts>:void
+    # sends an invalid packet through the receiver, discarding pending data and stopping the connection
+    ClientDiscardPendingPayload<public><native>()<transacts>:void
+    ServerAddEventTrigger<public><native>(Root:any, Event:any)<transacts>:void
+    ClientIsBoundObjectUsable<public><native>(Object:any)<transacts>:logic
+    # asks the public client access check from a client predicts context
+    ClientIsObjectValid<public><native>(Object:any)<predicts>:logic
     ClientTestAsyncClassLoading<public><native>()<transacts>:void
     ClientPinTestCreateClass<public><native>()<transacts>:void
     ClientPinTestResolveClass<public><native>()<transacts>:void

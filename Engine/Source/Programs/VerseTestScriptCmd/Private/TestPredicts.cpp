@@ -53,7 +53,10 @@ static TArray<int64> DeferredIrisRetireNotifications;
 // predicts payload; tests hold them back to land the payload first.
 static bool bDeferClientIrisReplicaChanges{false};
 static TArray<TFunction<void()>> DeferredClientIrisReplicaChanges;
-
+// A client normally gets a new object for each handle. A test can make it keep the object when a handle ends and
+// hand the same one out under the next handle, as a system that owns the object across handles would.
+static bool bClientKeepsReplicaAcrossHandles{false};
+static TMap<FVersePredictsNode, TMap<TWeakObjectPtr<managed_with_net_relevancy>, FClientReplica>> KeptReplicas_Client;
 static managed_with_net_relevancy* NewClientObject(FVersePredictsNode Node)
 {
     TGuardValue<int32> NodeIDGuard{Verse::Predicts::Testing::NodeID, Node.Value};
@@ -131,9 +134,18 @@ void managed_with_net_relevancy::CreateClientReplica(FVersePredictsNode Node, in
         return;
     }
 
+    FClientReplica Kept;
+    if (KeptReplicas_Client.FindOrAdd(Node).RemoveAndCopyValue(this, Kept) && Kept.IsValid())
+    {
+        Kept->IrisHandle = Handle;
+        Entry.Reset(Kept.Get());
+        return;
+    }
+
     managed_with_net_relevancy* Added = NewClientObject(Node);
     Added->RelevantForNode.Add(Node);
     Added->IrisHandle = Handle;
+    Added->ReplicaOwner = this;
     Entry.Reset(Added);
 }
 
@@ -152,7 +164,14 @@ void managed_with_net_relevancy::DestroyClientReplicaNow(FVersePredictsNode Node
     FClientReplica Removed;
     if (IrisReplicas_Client.FindOrAdd(Node).RemoveAndCopyValue(Handle, Removed) && Removed.IsValid() && Removed->StableIndex == INDEX_NONE)
     {
-        Removed->MarkAsGarbage();
+        if (bClientKeepsReplicaAcrossHandles)
+        {
+            KeptReplicas_Client.FindOrAdd(Node).Add(Removed->ReplicaOwner, MoveTemp(Removed));
+        }
+        else
+        {
+            Removed->MarkAsGarbage();
+        }
     }
 
     using FFollowerMap = TMap<TPair<int64, int32>, TWeakObjectPtr<managed_with_net_relevancy>>;
@@ -175,6 +194,19 @@ void managed_with_net_relevancy::NotifyIrisScopeChangedForClient(int64 ClientID)
 {
     FVersePredictsNode Node{int32(ClientID)};
     VersePredicts().DebugNotifyIrisScopeChanged(this, uint64(IrisHandle), Node, RelevantForNode.Contains(Node));
+}
+
+TOptional<TNonNullPtr<managed_with_net_relevancy>> managed_with_net_relevancy::ClientReplica() const
+{
+    const FVersePredictsNode Node{Verse::Predicts::Testing::NodeID};
+    check(Node.IsClient());
+    const TMap<int64, FClientReplica>* Replicas = IrisReplicas_Client.Find(Node);
+    const FClientReplica* Replica = Replicas ? Replicas->Find(IrisHandle) : nullptr;
+    if (!Replica || !Replica->IsValid())
+    {
+        return NullOpt;
+    }
+    return TNonNullPtr<managed_with_net_relevancy>{Replica->Get()};
 }
 
 void managed_with_net_relevancy::AssignIrisHandle()
@@ -243,6 +275,19 @@ TOptional<int64> func_listener_test_class::FireFuncIDAt(int64 Index) const
     return int64(Fires[int32(Index)].FuncCellID.Value);
 }
 
+int64 func_listener_test_class::CurrentEnumeratedCount()
+{
+    IVersePredictsModule& Predicts = VersePredicts();
+    FVersePredictsNode Node;
+    const FVersePredictsID Context = Predicts.ObjectIdOf(Event.Get(), &Node);
+    int64 Count = 0;
+    Predicts.ClientForEachPredictsFuncInContext(Node, Context, [&Count](FVersePredictsFunction& Func)
+    {
+        ++Count;
+    });
+    return Count;
+}
+
 void func_listener_test_class::StartListening()
 {
     FClientOnPredictsFuncRegistered Delegate =
@@ -265,9 +310,30 @@ static TArray<func_listener_test_class*> FuncListenerTestObjects_Server;
 static TMap<FVersePredictsNode, TMap<int32, func_listener_test_class*>> FuncListenerTestObjects_Client;
 void ClientCallPredictsReplicationRetryFunc() { VersePredicts().DebugCallPendingNextTickFunctions(); }
 
+void ClientDiscardPendingPayload()
+{
+    VersePredicts().DebugClientReceiveInvalidPacket();
+}
+
+void ServerAddEventTrigger(const FVerseValue& Root, const FVerseValue& Event)
+{
+    VersePredicts().ServerAddEventTriggers(nullptr, Root.AsUObjectChecked(), {Event.AsUObjectChecked()});
+}
+
+bool ClientIsBoundObjectUsable(const FVerseValue& Object)
+{
+    return VersePredicts().IsBoundClientObjectUsable(Object.AsUObjectChecked());
+}
+
 void ClientAssertNoStagedFields(bool bExpectPendingPayload)
 {
     VersePredicts().DebugClientAssertNoStagedFields(FVersePredictsNode{Verse::Predicts::Testing::NodeID}, bExpectPendingPayload);
+}
+
+bool ClientIsObjectValid(const FVerseValue& Object)
+{
+    check(VersePredicts().IsRunningInClientPredictsContext());
+    return !VersePredicts().ClientShouldAbortOnAccessOf(Object.AsUObjectChecked());
 }
 
 void ClientTestAsyncClassLoading()
@@ -446,6 +512,8 @@ void Setup()
     DeferredIrisRetireNotifications.Reset();
     bDeferClientIrisReplicaChanges = false;
     DeferredClientIrisReplicaChanges.Reset();
+    bClientKeepsReplicaAcrossHandles = false;
+    KeptReplicas_Client.Reset();
     RelevancyFollowers_Client.Reset();
     FuncListenerTestObjects_Server = {};
     FuncListenerTestObjects_Client = {};
@@ -625,10 +693,17 @@ void Setup()
             };
 
             Handler.ClientIsObjectValid = [&](const UObject* Obj, FVersePredictsManagedObjectClient& Info) -> bool {
-                auto* Managed = CastChecked<managed_with_net_relevancy>(Obj);
+                const managed_with_net_relevancy* Managed = CastChecked<managed_with_net_relevancy>(Obj);
+                if (!Managed->bClientHandlerValid)
+                {
+                    return false;
+                }
                 if (Managed->FollowerIndex != INDEX_NONE)
                 {
-                    return VersePredicts().DebugClientIsObjectRelevant(Obj);
+                    // A follower is valid while the server's relevancy for it holds. Predicts has no ID to look that up
+                    // by until the follower's payload commits, and asks about a follower before then only while its
+                    // header is relevant.
+                    return !VersePredicts().IsClientObject(Obj) || VersePredicts().DebugClientIsObjectRelevant(Obj);
                 }
                 // A replica is valid for as long as it exists, as the engine handlers judge it; the caller
                 // has already checked IsValid(Obj).
@@ -689,6 +764,23 @@ TNonNullPtr<managed_with_net_relevancy> ServerMakeRelevancyFollower(TNonNullPtr<
 
 int64 RelevancySourceCount() { return VersePredicts().DebugNumRelevancySources(); }
 
+int64 ClientLiveFollowerCount()
+{
+    int64 Count = 0;
+    const FVersePredictsNode Node{Verse::Predicts::Testing::NodeID};
+    if (const TMap<TPair<int64, int32>, TWeakObjectPtr<managed_with_net_relevancy>>* Followers = RelevancyFollowers_Client.Find(Node))
+    {
+        for (const auto& [Key, Follower] : *Followers)
+        {
+            if (Follower.IsValid())
+            {
+                ++Count;
+            }
+        }
+    }
+    return Count;
+}
+
 int64 FuncCellID(int64 SubscriptionID)
 {
     return int64(VersePredicts().DebugServerFuncCellID(FVersePredictsID{SubscriptionID}).Value);
@@ -697,6 +789,8 @@ int64 FuncCellID(int64 SubscriptionID)
 void DeferIrisRetireNotifications(bool bDefer) { bDeferIrisRetireNotifications = bDefer; }
 
 void DeferClientIrisReplicaChanges(bool bDefer) { bDeferClientIrisReplicaChanges = bDefer; }
+
+void ClientKeepReplicaAcrossHandles(bool bKeep) { bClientKeepsReplicaAcrossHandles = bKeep; }
 
 void ApplyDeferredClientIrisReplicaChanges()
 {

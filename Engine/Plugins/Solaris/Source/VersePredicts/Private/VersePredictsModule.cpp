@@ -274,23 +274,10 @@ struct FNodeState
 		check(ObjectCellID.Kind() == EPredictsKind::Object || ObjectCellID.Kind() == EPredictsKind::VObjectStub);
 		checkf(!IDFromObject.Contains(Obj), TEXT("can't map %s to %s in IDFromObject; duplicate key"),
 			   *DebugStr(Obj), *DebugStr(ObjectCellID));
-		IDFromObject.Add(Obj, ObjectCellID);
+		check(!Cells.Contains(ObjectCellID));
 
-		if (FPredictsCell* Existing = Cells.Find(ObjectCellID))
-		{
-			// nb: on clients, a ObjectCellID can only be reassigned to a different object if the
-			// previously associated object is no longer valid (eg. if it stopped being IsValid(...)
-			// when it became irrelevant and later re-created after becoming net-relevant again).
-			check(NodeID.IsClient());
-			check(!Existing->Object.Obj.IsValid());
-			IDFromObject.Remove(Existing->Object.Obj);
-			Existing->Object.Obj = Obj;
-		}
-		else
-		{
-			FPredictsCell Cell{FPredictsCell::FObject{Obj}};
-			Cells.Add(ObjectCellID, Cell);
-		}
+		Cells.Add(ObjectCellID, FPredictsCell{FPredictsCell::FObject{Obj}});
+		IDFromObject.Add(Obj, ObjectCellID);
 		Module._NodeFromObject.Add(Obj, NodeID);
 	}
 
@@ -1771,10 +1758,13 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		RepContext.Cells = &Node.Cells;
 		RepContext.NetRelevancyState = &NetRelevancy;
 
-		Rep()->ForEachReadyClient([&](FVersePredictsNode ClientNode)
+		if (_CachedRep)
 		{
-			RepContext.Clients.Add(ClientNode);
-		});
+			_CachedRep->ForEachReadyClient([&RepContext](FVersePredictsNode ClientNode)
+			{
+				RepContext.Clients.Add(ClientNode);
+			});
+		}
 
 		if (bGCRan)
 		{
@@ -2491,6 +2481,8 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 	{
 		FBlueprintCoreDelegates::OnScriptException.Remove(_OnScriptExceptionHandle);
 
+		DropPendingUpdate();
+
 		if (_CachedVerseScope)
 		{
 			_CachedVerseScope->Terminate();
@@ -2514,8 +2506,10 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 	TSharedPtr<verse::FContentScope> _CachedVerseScope;
 
-	TMap<FVersePredictsID, bool> ObjectRelevancy;
-	TSet<TObjectPtr<UObject>> KeepAliveObjects;
+	VersePredictsNet::FClientObjectRelevancy ObjectRelevancy;
+	/** Unbinding a valid object must not make it indistinguishable from an object this client never bound. */
+	TSet<TWeakObjectPtr<const UObject>> ReleasedObjects;
+	VersePredictsNet::FPendingClientUpdate PendingUpdate;
 	TSharedRef<FClassLoadState> ClassLoadState{MakeShared<FClassLoadState>()};
 #if WITH_VERSE_BPVM
 	FCachedPredictsFunctions CachedFunctions;
@@ -2731,24 +2725,71 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			&& _CachedVerseScope->GetWorldContext() == WorldContext.Get();
 	}
 
-	UObject* RegisterObject(FVersePredictsID ObjectCellID, UObject* Obj)
+	void BindObject(FVersePredictsID ObjectCellID, UObject* Obj)
 	{
 		check(IsValid(Obj));
-		if (!Node.FindObjectWithID(ObjectCellID))
-		{
-			Node.AssociateObjectWithID(Obj, ObjectCellID);
-		}
-		if (!KeepAliveObjects.Contains(Obj))
-		{
-			KeepAliveObjects.Add(Obj);
-		}
-		return Obj;
+
+		Node.AssociateObjectWithID(Obj, ObjectCellID);
+		ReleasedObjects.Remove(TWeakObjectPtr<const UObject>{Obj});
 	}
 
-	bool IsValidObject(FVersePredictsID SelfID)
+	/** Keep the header for a later rebind or tombstone. */
+	void UnbindObject(FVersePredictsID ObjectCellID)
 	{
-		return IsValidObject(Node.FindObjectWithID(SelfID));
+		if (const FPredictsCell* Cell = Node.Cells.Find(ObjectCellID))
+		{
+			const TWeakObjectPtr<UObject>& Object = Cell->Object.Obj;
+			if (Object.IsValid())
+			{
+				ReleasedObjects.Add(Object);
+			}
+			Node.IDFromObject.Remove(Object);
+			Node.Module._NodeFromObject.Remove(Object);
+		}
+
+		if (TMap<FVersePredictsID, IVersePredictsModule::FFuncRegListenerDelegate>* Listeners = Node.Module._FuncRegListeners.Find(Node.NodeID.Value))
+		{
+			Listeners->Remove(ObjectCellID);
+		}
+		Node.Cells.Remove(ObjectCellID);
 	}
+
+	void RemoveObjectCells(FVersePredictsID ObjectCellID)
+	{
+		PREDICTS_LOG(VeryVerbose, Node.NodeID, "remove object cells of %ls", *DebugStr(ObjectCellID));
+
+		UnbindObject(ObjectCellID);
+		if (ObjectCellID.Kind() == EPredictsKind::Object)
+		{
+			Node.RemoveCell(HeaderCellIDFrom(ObjectCellID));
+		}
+	}
+
+	/** Discard the pending update without touching live state. */
+	void DropPendingUpdate()
+	{
+		for (const auto& [StringID, String] : PendingUpdate.Strings)
+		{
+			delete String;
+		}
+		for (const FPendingHeader& Pending : PendingUpdate.Headers)
+		{
+			delete Pending.Header.ManagedID;
+		}
+		for (auto& [ObjectCellID, FieldValues] : PendingUpdate.Fields)
+		{
+			for (auto& [FieldName, VarRef] : FieldValues)
+			{
+				if (VarRef.Data)
+				{
+					VarRef.Prop->DestroyValue(VarRef.Data);
+					FMemory::Free(VarRef.Data);
+				}
+			}
+		}
+		PendingUpdate = {};
+	}
+
 	bool IsValidObject(const UObject* Obj)
 	{
 		PREDICTS_LOG_SCOPE(VeryVerbose, Node.NodeID, "IsValidObject (%ls)", *DebugStr(Obj));
@@ -2762,104 +2803,88 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		const FVersePredictsID* ObjSelfID = Node.IDFromObject.Find(Obj);
 		if (!ObjSelfID)
 		{
-			PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> valid (not a <predicts> object)");
+			if (ReleasedObjects.Contains(TWeakObjectPtr<const UObject>{Obj}))
+			{
+				PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> invalid (released object)");
+				return false;
+			}
+
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> valid (never bound)");
 			return true;
 		}
 
-		if (ObjSelfID->Kind() == EPredictsKind::VObjectStub)
+		return IsBoundObjectUsable(Obj, *ObjSelfID);
+	}
+
+	bool IsBoundObjectUsable(const UObject* Obj, FVersePredictsID ObjectCellID)
+	{
+		if (ObjectCellID.Kind() == EPredictsKind::VObjectStub)
 		{
-			PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> valid (vobject stub)");
-			return true;
+			return ::IsValid(Obj);
 		}
 
-		FPredictsCell* HeaderCell = Node.Cells.Find(HeaderCellIDFrom(*ObjSelfID));
-		if (!HeaderCell)
+		if (!ObjectRelevancy.IsRelevant(ObjectCellID))
 		{
-			PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> invalid (stale object)");
 			return false;
 		}
 
-		const FPredictsCell::FObjectHeader& Header = HeaderCell->ObjectHeader;
-		if (!Header.ManagedContext)
-		{
-			PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> valid (<predicts> object, not managed)");
-			return true;
-		}
-
-		const FVersePredictsManagedObjectHandler* Handler = Node.Module._ManagedObjectHandlers.Find(Header.ManagedContext);
-		check(Handler);
-		if (!Handler->ClientIsObjectValid && !Handler->ClientIsObjectValidWithoutID)
-		{
-			PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> valid (<predicts> object, managed, no validity callback)");
-			return true;
-		}
-
-		{
-			UObject* Context = nullptr;
-			AVersePredictsClientConnection* Conn = nullptr;
-			if (!IsConnectionContextValid(Context, Conn))
-			{
-				PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> invalid (world tearing down / connection gone)");
-				return false;
-			}
-
-			bool bIsValid = false;
-			if (Handler->ClientIsObjectValidWithoutID)
-			{
-				bIsValid = Handler->ClientIsObjectValidWithoutID(Obj);
-			}
-			else
-			{
-				TArray<uint8> EmptyManagedID;
-				FVersePredictsManagedObjectClient Info{
-					Context, Conn->GetNetConnection(), Node.NodeID,
-					FMemoryReader{Header.ManagedID ? *Header.ManagedID : EmptyManagedID}};
-				bIsValid = Handler->ClientIsObjectValid(Obj, Info);
-			}
-
-			if (!bIsValid)
-			{
-				PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> invalid (<predicts> object, managed, validity callback returned `false`)");
-				return false;
-			}
-		}
-
-		PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> valid (<predicts> object, managed, validity callback returned `true`)");
-		return true;
+		const FPredictsCell* HeaderCell = Node.Cells.Find(HeaderCellIDFrom(ObjectCellID));
+		return HeaderCell && !IsObjectDestroyed(Obj, &HeaderCell->ObjectHeader);
 	}
 
-	void UnlinkObject(FVersePredictsID DeadID, UObject* MaybeObj)
+	/** Includes world and handler validity. Never call during GC reference collection. */
+	bool IsObjectDestroyed(const UObject* Obj, const FPredictsCell::FObjectHeader* Header)
 	{
-		PREDICTS_LOG(VeryVerbose, Node.NodeID, "unlink %ls (0x%p)", *DebugStr(DeadID), MaybeObj);
-
-		if (UObject* Obj = MaybeObj)
+		if (!::IsValid(Obj))
 		{
-			KeepAliveObjects.Remove(Obj);
-			Node.IDFromObject.Remove(Obj);
-			Node.Module._NodeFromObject.Remove(Obj);
-		}
-		if (TMap<FVersePredictsID, IVersePredictsModule::FFuncRegListenerDelegate>* Listeners = Node.Module._FuncRegListeners.Find(Node.NodeID.Value))
-		{
-			Listeners->Remove(DeadID);
+			return true;
 		}
 
-		Node.RemoveCell(DeadID);
+		UObject* Context = nullptr;
+		AVersePredictsClientConnection* Conn = nullptr;
+		if (!IsConnectionContextValid(Context, Conn))
+		{
+			return true;
+		}
+
+		if (!Header || !Header->ManagedContext)
+		{
+			return false;
+		}
+
+		const FVersePredictsManagedObjectHandler* Handler = Node.Module._ManagedObjectHandlers.Find(Header->ManagedContext);
+		check(Handler);
+		if (Handler->ClientIsObjectValidWithoutID)
+		{
+			return !Handler->ClientIsObjectValidWithoutID(Obj);
+		}
+		if (!Handler->ClientIsObjectValid)
+		{
+			return false;
+		}
+
+		TArray<uint8> EmptyManagedID;
+		FVersePredictsManagedObjectClient Info{
+			Context, Conn->GetNetConnection(), Node.NodeID,
+			FMemoryReader{Header->ManagedID ? *Header->ManagedID : EmptyManagedID}};
+		return !Handler->ClientIsObjectValid(Obj, Info);
 	}
 
+	/** Applies one of the server's tombstones. */
 	void UnlinkCell(FVersePredictsID DeadID)
 	{
 		PREDICTS_LOG(VeryVerbose, Node.NodeID, "dead cell %ls", *DebugStr(DeadID));
 		switch (DeadID.Kind())
 		{
 		case EPredictsKind::Object:
-			UnlinkObject(DeadID, Node.FindObjectWithID(DeadID));
+			// The header goes too, bound or not: the header of an irrelevant object has no Object cell.
+			RemoveObjectCells(DeadID);
 			// Only the server's tombstone ends relevance; a queued payload can still carry the header of an
 			// object the client unlinked on its own.
-			ObjectRelevancy.Remove(DeadID);
+			ObjectRelevancy.Forget(DeadID);
 			break;
 		case EPredictsKind::ObjectHeader:
-			// ObjectHeader death is handled via the Object cell's death
-			// (server sends both as dead; Object RemoveCell cleans up both)
+			// The server sends an object's two cells as dead together, and the Object cell's tombstone removes both.
 			break;
 		case EPredictsKind::Function:
 		case EPredictsKind::String:
@@ -2905,97 +2930,264 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		return nullptr;
 	}
 
-	UClass* ResolveClass(FVersePredictsID ClassCellID)
+	/** A pending class cell comes before a live one. */
+	FPredictsCell::FClass& FindPendingOrLiveClass(FVersePredictsID ClassCellID)
 	{
 		check(ClassCellID.Kind() == EPredictsKind::Class);
-		FPredictsCell* ClassCell = Node.Cells.Find(ClassCellID);
-		check(ClassCell);
 
-		if (UClass* Class = ClassCell->Class.Ptr.Get())
+		FPredictsCell::FClass* PendingClass = PendingUpdate.Classes.Find(ClassCellID);
+		return PendingClass ? *PendingClass : Node.Cells.FindChecked(ClassCellID).Class;
+	}
+
+	const FAnsiString& ClassPathOf(const FPredictsCell::FClass& ClassCell)
+	{
+		FAnsiString* const* PendingPath = PendingUpdate.Strings.Find(ClassCell.PathStringID);
+		return PendingPath ? **PendingPath : StringCellValue(Node.Cells, ClassCell.PathStringID);
+	}
+
+	UClass* ResolveClass(FVersePredictsID ClassCellID)
+	{
+		FPredictsCell::FClass& ClassCell = FindPendingOrLiveClass(ClassCellID);
+		if (UClass* Class = ClassCell.Ptr.Get())
 		{
 			ClassLoadState->PinnedClasses.Add(Class);
 			return Class;
 		}
 
-		const FAnsiString& ClassPath = StringCellValue(Node.Cells, ClassCell->Class.PathStringID);
-		UClass* LoadedClass = TryLoadClass(StringCast<TCHAR>(*ClassPath).Get());
-		ClassCell->Class.Ptr = LoadedClass;
+		UClass* LoadedClass = TryLoadClass(StringCast<TCHAR>(*ClassPathOf(ClassCell)).Get());
+		ClassCell.Ptr = LoadedClass;
 		return LoadedClass;
 	}
 
-	UObject* TryLoadObject(VersePredictsNet::FReplicationContext& RepContext, FVersePredictsID ObjectCellID)
+	/** The class and handler of a pending header, for the log. */
+	FString DescribePendingHeader(const FPredictsCell::FObjectHeader& Header)
 	{
-		PREDICTS_LOG_SCOPE(VeryVerbose, RepContext.ClientNode, "TryLoadObject %ls", *DebugStr(ObjectCellID));
-
-		if (UObject* Obj = Node.FindObjectWithID(ObjectCellID))
+		FString ClassPath{TEXT("<none>")};
+		if (Header.ClassCellID.IsValid())
 		{
-			return Obj;
+			const FPredictsCell::FClass& ClassCell = FindPendingOrLiveClass(Header.ClassCellID);
+			ClassPath = StringCast<TCHAR>(*ClassPathOf(ClassCell)).Get();
+			if (!ClassCell.Ptr.Get())
+			{
+				ClassPath += TEXT(" (missing class; was it unloaded?)");
+			}
 		}
+		return FString::Printf(TEXT("class=%s, nativectx=0x%08x"), *ClassPath, Header.ManagedContext);
+	}
+
+	UObject* NewVObjectStub(FVersePredictsID StubCellID)
+	{
+		check(StubCellID.Kind() == EPredictsKind::VObjectStub);
 
 		UObject* Outer = WorldContext.Get();
 		check(Outer);
 
-		if (ObjectCellID.Kind() == EPredictsKind::VObjectStub)
+		UObject* Stub = ClientNewObjectShell(Node.NodeID, UVerseClass::StaticClass(), Outer);
+		BindObject(StubCellID, Stub);
+		return Stub;
+	}
+
+	using EPendingHeader = VersePredictsNet::EPendingHeader;
+	using FPendingHeader = VersePredictsNet::FPendingHeader;
+
+	/** Whether commit gives the cell a new live binding. */
+	static bool GetsNewBinding(EPendingHeader Need)
+	{
+		return Need == EPendingHeader::Found || Need == EPendingHeader::Shell;
+	}
+
+	/** Leaves Pending.Object set only when it returns Found. */
+	EPendingHeader ResolvePendingHeaderObject(FPendingHeader& Pending)
+	{
+		const FVersePredictsID ObjectCellID = ObjectCellIDFrom(Pending.HeaderCellID);
+		PREDICTS_LOG_SCOPE(VeryVerbose, Node.NodeID, "ResolvePendingHeader %ls", *DebugStr(ObjectCellID));
+
+		const FPredictsCell::FObjectHeader& Header = Pending.Header;
+
+		if (!ObjectRelevancy.IsRelevant(ObjectCellID))
 		{
-			return RegisterObject(
-				ObjectCellID, ClientNewObjectShell(RepContext.ClientNode, UVerseClass::StaticClass(), Outer));
+			PREDICTS_LOG(Verbose, Node.NodeID, "%ls: irrelevant, no object needed", *DebugStr(ObjectCellID));
+			Pending.Object = nullptr;
+			return EPendingHeader::Irrelevant;
 		}
 
-		FPredictsCell* HeaderCell = RepContext.Cells->Find(HeaderCellIDFrom(ObjectCellID));
-		check(HeaderCell);
-		const FPredictsCell::FObjectHeader& Header = HeaderCell->ObjectHeader;
+		if (!IsObjectDestroyed(Node.FindObjectWithID(ObjectCellID), &Header))
+		{
+			Pending.Object = nullptr;
+			return EPendingHeader::Kept;
+		}
 
-		FVersePredictsManagedObjectHandler* Handler = nullptr;
+		if (Pending.Object)
+		{
+			if (!IsObjectDestroyed(Pending.Object, &Header))
+			{
+				return EPendingHeader::Found;
+			}
+			Pending.Object = nullptr;
+		}
+
+		UObject* Outer = nullptr;
+		AVersePredictsClientConnection* Conn = nullptr;
+		if (!IsConnectionContextValid(Outer, Conn))
+		{
+			return EPendingHeader::Missing;
+		}
+
+		const FVersePredictsManagedObjectHandler* Handler = nullptr;
 		if (Header.ManagedContext)
 		{
 			Handler = Node.Module._ManagedObjectHandlers.Find(Header.ManagedContext);
 			check(Handler);
+		}
 
-			if (Handler->ClientFindObjectWithID)
+		if (!Handler || !Handler->ClientFindObjectWithID)
+		{
+			check(!Handler || Handler->ClientSetObjectID);
+			return ResolveClass(Header.ClassCellID) ? EPendingHeader::Shell : EPendingHeader::Missing;
+		}
+
+		TArray<uint8> EmptyManagedID;
+		FVersePredictsManagedObjectClient Info{
+			Outer, Conn->GetNetConnection(), Node.NodeID,
+			FMemoryReader{Header.ManagedID ? *Header.ManagedID : EmptyManagedID}};
+		UObject* Obj = Handler->ClientFindObjectWithID(Info);
+		if (IsObjectDestroyed(Obj, &Header))
+		{
+			return EPendingHeader::Missing;
+		}
+
+		Pending.Object = Obj;
+		return EPendingHeader::Found;
+	}
+
+	/** Resolves a header that MissingHeaders does not list, and lists it there when its object is missing. */
+	EPendingHeader ResolvePendingHeader(int32 HeaderIndex)
+	{
+		FPendingHeader& Pending = PendingUpdate.Headers[HeaderIndex];
+		Pending.Need = ResolvePendingHeaderObject(Pending);
+		if (Pending.Need == EPendingHeader::Missing)
+		{
+			PendingUpdate.MissingHeaders.Add(HeaderIndex);
+		}
+		return Pending.Need;
+	}
+
+	void RetryPendingHeaders()
+	{
+		const TArray<int32> HeadersToResolve = MoveTemp(PendingUpdate.MissingHeaders);
+		for (int32 HeaderIndex : HeadersToResolve)
+		{
+			ResolvePendingHeader(HeaderIndex);
+		}
+	}
+
+	/** Resolves every pending header against current state. False while any is missing. Changes nothing live. */
+	bool ResolveAllPendingHeaders()
+	{
+		if (!PendingUpdate.MissingHeaders.IsEmpty())
+		{
+			return false;
+		}
+
+		for (int32 HeaderIndex = 0; HeaderIndex < PendingUpdate.Headers.Num(); ++HeaderIndex)
+		{
+			ResolvePendingHeader(HeaderIndex);
+		}
+		return PendingUpdate.MissingHeaders.IsEmpty();
+	}
+
+	/** Makes the pending definitions live once every pending header is ready. No callbacks run during the binding changes. */
+	bool CommitDefinitions()
+	{
+		if (!ResolveAllPendingHeaders())
+		{
+			return false;
+		}
+
+		// Retire old generations before reusing their slots or objects.
+		for (FVersePredictsID DeadCellID : PendingUpdate.DeadCells)
+		{
+			UnlinkCell(DeadCellID);
+		}
+
+		// Release replaced bindings first. On resync a cell with no live binding can still have listeners from before cut-off.
+		for (const FPendingHeader& Pending : PendingUpdate.Headers)
+		{
+			const FVersePredictsID ObjectCellID = ObjectCellIDFrom(Pending.HeaderCellID);
+			if (GetsNewBinding(Pending.Need) && Node.Cells.Contains(ObjectCellID))
 			{
-				check(Connection.IsValid());
-				TArray<uint8> EmptyManagedID;
-				FVersePredictsManagedObjectClient Info{
-					Outer, Connection->GetNetConnection(), RepContext.ClientNode,
-					FMemoryReader{Header.ManagedID ? *Header.ManagedID : EmptyManagedID}};
-				UObject* Obj = Handler->ClientFindObjectWithID(Info);
-				if (!Obj)
-				{
-					return nullptr;
-				}
-				// TODO: A handler can return a UObject still bound to a cell whose tombstone is staged in this payload
-				//       (the same client object under a tracked object's old and new cell). The tombstone is applied only
-				//       at commit, so this returns null on every retry and the payload never completes. No engine handler
-				//       does this today: a tracked object's client object is created per Iris handle.
-				if (!ensureMsgf(!Node.IDFromObject.Contains(Obj) || !::IsValid(Obj),
-								TEXT("managed object handler `%s` is reusing netid: %s"),
-								*Handler->Name, *DebugStr(ObjectCellID)))
-				{
-					return nullptr;
-				}
-				RegisterObject(ObjectCellID, Obj);
-				if (Handler->ClientSetObjectID)
-				{
-					DeferSetManagedObjectID(RepContext, ObjectCellID, Obj);
-				}
-				return Obj;
+				UnbindObject(ObjectCellID);
+			}
+		}
+
+		for (const auto& [StringID, String] : PendingUpdate.Strings)
+		{
+			FPredictsCell Cell{String};
+			Node.Cells.Add(StringID, Cell);
+		}
+		PendingUpdate.Strings.Reset();
+
+		for (const auto& [ClassCellID, Class] : PendingUpdate.Classes)
+		{
+			FPredictsCell Cell{Class};
+			Node.Cells.Add(ClassCellID, Cell);
+		}
+		PendingUpdate.Classes.Reset();
+
+		for (const FPendingHeader& Pending : PendingUpdate.Headers)
+		{
+			const FPredictsCell::FObjectHeader& Header = Pending.Header;
+			const FVersePredictsID ObjectCellID = ObjectCellIDFrom(Pending.HeaderCellID);
+
+			if (FPredictsCell* Existing = Node.Cells.Find(Pending.HeaderCellID))
+			{
+				delete Existing->ObjectHeader.ManagedID;
+				Existing->ObjectHeader = Header;
+			}
+			else
+			{
+				FPredictsCell Cell{Header};
+				Node.Cells.Add(Pending.HeaderCellID, Cell);
 			}
 
-			check(Handler->ClientSetObjectID);
-		}
+			if (!GetsNewBinding(Pending.Need))
+			{
+				continue;
+			}
 
-		UClass* Class = ResolveClass(Header.ClassCellID);
-		if (!Class)
-		{
-			return nullptr;
+			UObject* Obj = nullptr;
+			if (Pending.Need == EPendingHeader::Found)
+			{
+				Obj = Pending.Object;
+
+				// A handler gives each server object a client object of its own, and the cells this payload ends are
+				// unbound by now. A handler that breaks the rule leaves this cell without an object.
+				if (!ensureMsgf(!Node.IDFromObject.Contains(Obj), TEXT("a <predicts> handler returned %s for %s, which is the client object of another server object"),
+					*DebugStr(Obj), *DebugStr(ObjectCellID)))
+				{
+					continue;
+				}
+			}
+			else
+			{
+				UObject* Outer = WorldContext.Get();
+				check(Outer);
+				UClass* Class = ResolveClass(Header.ClassCellID);
+				check(Class);
+				Obj = ClientNewObjectShell(Node.NodeID, Class, Outer);
+			}
+			BindObject(ObjectCellID, Obj);
+
+			const FVersePredictsManagedObjectHandler* Handler =
+				Header.ManagedContext ? Node.Module._ManagedObjectHandlers.Find(Header.ManagedContext) : nullptr;
+			if (Handler && Handler->ClientSetObjectID)
+			{
+				DeferSetManagedObjectID(ObjectCellID, Obj);
+			}
 		}
-		UObject* Shell = ClientNewObjectShell(RepContext.ClientNode, Class, Outer);
-		RegisterObject(ObjectCellID, Shell);
-		if (Handler)
-		{
-			DeferSetManagedObjectID(RepContext, ObjectCellID, Shell);
-		}
-		return Shell;
+		PendingUpdate.Headers.Reset();
+
+		return true;
 	}
 
 	bool IsConnectionContextValid() const
@@ -3012,13 +3204,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		AVersePredictsClientConnection* const Conn = Connection.Get();
 		OutContext = Context;
 		OutConn = Conn;
-		/**
-		 * Stopping PIE collects garbage after the client world began tearing down and its player controller, the
-		 * connection's owner, was destroyed: nothing of a dying world is worth keeping alive, and asking the handler
-		 * would read the net connection through that dead owner. Returning false lets AddReferencedObjects drop and
-		 * unlink the object; a check here would fail inside the GC. The world is judged first, so the owner of a dying
-		 * world's connection is never read.
-		 */
+		// Check the world before the connection's owner: teardown can collect after the controller is destroyed.
 #if WITH_ENGINE
 		const UWorld* const World = Context ? Context->GetWorld() : nullptr;
 		return World && !World->bIsTearingDown && Conn && ::IsValid(Conn->GetOwner());
@@ -3027,83 +3213,113 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 #endif
 	}
 
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+	template <typename VisitorType>
+	void ForEachBoundObject(VisitorType&& Visit)
 	{
-		PREDICTS_LOG_SCOPE(Verbose, Node.NodeID, "AddReferencedObjects");
-
-		Collector.AllowEliminatingReferences(false);
-		ON_SCOPE_EXIT { Collector.AllowEliminatingReferences(true); };
-
-		if (IsConnectionContextValid())
+		for (const EPredictsKind Kind : {EPredictsKind::Object, EPredictsKind::VObjectStub})
 		{
-			for (TObjectPtr<UClass>& PinnedClass : ClassLoadState->PinnedClasses)
+			for (auto&& [CellID, Cell] : Node.Cells.OfKind(Kind))
 			{
-				Collector.AddReferencedObject(PinnedClass);
-			}
-		}
-		else
-		{
-			ClassLoadState->PinnedClasses.Empty();
-		}
-
-		TArray<UObject*> DeadObjects;
-		for (auto It = KeepAliveObjects.CreateIterator(); It; ++It)
-		{
-			TObjectPtr<UObject>& Obj = *It;
-			if (!IsValidObject(Obj))
-			{
-				// nb: Obj is invalid (marked as garbage by UE) or no longer net-relevant, in which
-				//	   case keeping it alive might leak the object and its outer (eg. "world
-				//	   leaks"), so we skip it
-				PREDICTS_LOG(VeryVerbose, Node.NodeID, "skip %ls", *DebugStr(Obj));
-				DeadObjects.Add(Obj);
-				continue;
-			}
-
-			PREDICTS_LOG(VeryVerbose, Node.NodeID, "mark %ls", *DebugStr(Obj));
-			Collector.AddReferencedObject(Obj);
-		}
-
-		for (UObject* DeadObj : DeadObjects)
-		{
-			KeepAliveObjects.Remove(DeadObj);
-			if (const FVersePredictsID* DeadID = Node.IDFromObject.Find(DeadObj))
-			{
-				UnlinkObject(*DeadID, DeadObj);
+				Visit(CellID, Cell.Object.Obj);
 			}
 		}
 	}
 
-	// Server death notices for dismounted content arrive after the plugin unload GC's leaked-package check
-	void ReleaseObjectsFromDismountedContent(const TSet<FName>& DismountedMountPoints)
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 	{
-		int32 NumReleased = 0;
-		for (auto It = KeepAliveObjects.CreateIterator(); It; ++It)
+		PREDICTS_LOG_SCOPE(Verbose, Node.NodeID, "AddReferencedObjects");
+
+		// An object marked garbage after the pre-GC sweep is still bound for this collection.
+		Collector.AllowEliminatingReferences(false);
+		ON_SCOPE_EXIT { Collector.AllowEliminatingReferences(true); };
+
+		for (TObjectPtr<UClass>& PinnedClass : ClassLoadState->PinnedClasses)
 		{
-			UObject* Obj = *It;
-			if (::IsValid(Obj) && (HasGarbageOuter(Obj) || IsInMountPoints(Obj, DismountedMountPoints) || IsInMountPoints(Obj->GetClass(), DismountedMountPoints)))
+			Collector.AddReferencedObject(PinnedClass);
+		}
+		ForEachBoundObject([&Collector](FVersePredictsID, const TWeakObjectPtr<UObject>& Bound)
+		{
+			TObjectPtr<UObject> Object = Bound.GetEvenIfUnreachable();
+			Collector.AddReferencedObject(Object);
+		});
+		for (FPendingHeader& Pending : PendingUpdate.Headers)
+		{
+			if (Pending.Object)
 			{
-				// Remove before unlinking, since UnlinkObject also removes it from KeepAliveObjects
-				It.RemoveCurrent();
-				if (const FVersePredictsID* ID = Node.IDFromObject.Find(Obj))
+				Collector.AddReferencedObject(Pending.Object);
+			}
+		}
+	}
+
+	/** Pre-GC sweep. Dismounted content counts as destroyed before its server notices arrive. */
+	void RemoveDestroyedBindings(const TSet<FName>& DismountedMountPoints)
+	{
+		for (TSet<TWeakObjectPtr<const UObject>>::TIterator Released = ReleasedObjects.CreateIterator(); Released; ++Released)
+		{
+			if (!Released->IsValid())
+			{
+				Released.RemoveCurrent();
+			}
+		}
+
+		auto&& IsDismounted = [&DismountedMountPoints](const UObject* Obj)
+		{
+			return !DismountedMountPoints.IsEmpty() && ::IsValid(Obj)
+				&& (HasGarbageOuter(Obj) || IsInMountPoints(Obj, DismountedMountPoints) || IsInMountPoints(Obj->GetClass(), DismountedMountPoints));
+		};
+
+		TArray<FVersePredictsID> DestroyedCellIDs;
+		ForEachBoundObject([&](FVersePredictsID ObjectCellID, const TWeakObjectPtr<UObject>& Bound)
+		{
+			const UObject* Obj = Bound.Get();
+			const FPredictsCell* HeaderCell =
+				ObjectCellID.Kind() == EPredictsKind::Object ? Node.Cells.Find(HeaderCellIDFrom(ObjectCellID)) : nullptr;
+			if (IsObjectDestroyed(Obj, HeaderCell ? &HeaderCell->ObjectHeader : nullptr) || IsDismounted(Obj))
+			{
+				DestroyedCellIDs.Add(ObjectCellID);
+			}
+		});
+		for (FVersePredictsID ObjectCellID : DestroyedCellIDs)
+		{
+			RemoveObjectCells(ObjectCellID);
+		}
+
+		if (!Connection.IsValid())
+		{
+			DropPendingUpdate();
+		}
+		else
+		{
+			for (int32 HeaderIndex = 0; HeaderIndex < PendingUpdate.Headers.Num(); ++HeaderIndex)
+			{
+				FPendingHeader& Pending = PendingUpdate.Headers[HeaderIndex];
+				if (Pending.Object && (IsObjectDestroyed(Pending.Object, &Pending.Header) || IsDismounted(Pending.Object)))
 				{
-					UnlinkObject(*ID, Obj);
+					Pending.Object = nullptr;
+					Pending.Need = EPendingHeader::Missing;
+					PendingUpdate.MissingHeaders.Add(HeaderIndex);
 				}
-				++NumReleased;
 			}
 		}
 
-		for (auto It = ClassLoadState->PinnedClasses.CreateIterator(); It; ++It)
+		if (!IsConnectionContextValid())
 		{
-			if (IsInMountPoints(It->Get(), DismountedMountPoints))
+			ClassLoadState->PinnedClasses.Empty();
+		}
+		else if (!DismountedMountPoints.IsEmpty())
+		{
+			for (TSet<TObjectPtr<UClass>>::TIterator It = ClassLoadState->PinnedClasses.CreateIterator(); It; ++It)
 			{
-				It.RemoveCurrent();
+				if (IsInMountPoints(It->Get(), DismountedMountPoints))
+				{
+					It.RemoveCurrent();
+				}
 			}
 		}
 
-		if (NumReleased > 0)
+		if (!DestroyedCellIDs.IsEmpty())
 		{
-			PREDICTS_LOG(Log, Node.NodeID, "released %d object(s) from dismounted content", NumReleased);
+			PREDICTS_LOG(Verbose, Node.NodeID, "removed %d destroyed object(s)", DestroyedCellIDs.Num());
 		}
 	}
 
@@ -3119,7 +3335,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		}
 
 		UObject* Obj = Node.FindObjectWithID(Cell->Func.SelfID);
-		if (!IsValidObject(Obj))
+		if (!IsBoundObjectUsable(Obj, Cell->Func.SelfID))
 		{
 			return NullOpt;
 		}
@@ -3168,6 +3384,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		Connection = InConnection;
 		Connection->ClientObjectRelevancy = &ObjectRelevancy;
 		Connection->ClientStats = &Stats;
+		Connection->ClientPendingUpdate = &PendingUpdate;
 	}
 
 	TOptional<FVersePredictsFunction> DebugFindPredictsFunc(FVersePredictsID FuncID)
@@ -3277,29 +3494,31 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		{
 			ClassLoadState->PinnedClasses.Empty();
 		};
-		RepContext.ClientTryLoadObject = [this, &RepContext](FVersePredictsID ObjectCellID)
+		RepContext.ClientNewVObjectStub = [this](FVersePredictsID StubCellID)
 		{
-			return TryLoadObject(RepContext, ObjectCellID);
+			return NewVObjectStub(StubCellID);
 		};
-
-		RepContext.ClientUnlinkCell = [this](FVersePredictsID DeadID)
+		RepContext.ClientResolvePendingHeader = [this](int32 HeaderIndex)
 		{
-			UnlinkCell(DeadID);
+			if (ResolvePendingHeader(HeaderIndex) == EPendingHeader::Missing)
+			{
+				const FPendingHeader& Pending = PendingUpdate.Headers[HeaderIndex];
+				PREDICTS_LOG(Log, Node.NodeID, "%ls: not available, waiting (%ls)", *DebugStr(ObjectCellIDFrom(Pending.HeaderCellID)),
+					*DescribePendingHeader(Pending.Header));
+			}
 		};
-
-		RepContext.ClientIsValidObject = [this](FVersePredictsID SelfID)
+		RepContext.ClientRetryPendingHeaders = [this]
 		{
-			return IsValidObject(SelfID);
+			RetryPendingHeaders();
+		};
+		RepContext.ClientCommitDefinitions = [this]
+		{
+			return CommitDefinitions();
 		};
 
 		RepContext.Cells = &Node.Cells;
 		RepContext.ClientObjectRelevancy = &ObjectRelevancy;
 		RepContext.ClientFuncIDsByContext = &Node.FuncIDsByContext;
-
-		RepContext.ClientDeferSetManagedObjectID = [this, &RepContext](FVersePredictsID ObjectCellID, UObject* Obj)
-		{
-			DeferSetManagedObjectID(RepContext, ObjectCellID, Obj);
-		};
 
 		RepContext.ClientOnFuncCellsApplied = [this](const TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>>& FuncCells)
 		{
@@ -3307,13 +3526,10 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		};
 	}
 
-	void DeferSetManagedObjectID(
-		VersePredictsNet::FReplicationContext& RepContext,
-		FVersePredictsID ObjectCellID,
-		UObject* Obj)
+	void DeferSetManagedObjectID(FVersePredictsID ObjectCellID, UObject* Obj)
 	{
 		FVersePredictsID HeaderCellID = HeaderCellIDFrom(ObjectCellID);
-		RepContext.ClientPostReplicationThunks->Add(
+		PendingUpdate.PostReplicationThunks.Add(
 			[HeaderCellID, WeakObj = MakeWeakObjectPtr(Obj), this]
 			{
 				UObject* Obj = WeakObj.Get();
@@ -3648,17 +3864,18 @@ void IVersePredictsModule::StartupModule()
 		}
 	});
 
-	// Dismounts are batched so thousands of them cost one pass over the kept-alive objects
+	// Each client drops what was destroyed since the last collection here, before the collector asks it for references.
+	// Dismounts are batched so thousands of them cost one pass over the bound objects.
 	_PreGCDelegateHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddLambda([this]
 	{
 		check(IsInGameThread());
-		RETURN_UNLESS(!_DismountedMountPoints.IsEmpty() && !IsEngineExitRequested());
+		RETURN_UNLESS(!IsEngineExitRequested());
 		const TSet<FName> DismountedMountPoints = MoveTemp(_DismountedMountPoints);
 		for (auto& [NodeID, ClientPtr] : _Clients.Nodes)
 		{
 			if (ClientPtr)
 			{
-				ClientPtr->ReleaseObjectsFromDismountedContent(DismountedMountPoints);
+				ClientPtr->RemoveDestroyedBindings(DismountedMountPoints);
 			}
 		}
 	});
@@ -4012,6 +4229,20 @@ bool IVersePredictsModule::IsClientObject(const UObject* Obj)
 	return State && nullptr != State->IDFromObject.Find(Obj);
 }
 
+bool IVersePredictsModule::IsBoundClientObjectUsable(const UObject* Obj)
+{
+	check(IsInGameThread());
+	if (!Verse::CVarPredictsEnabled.GetValueOnAnyThread() || !Obj)
+	{
+		return false;
+	}
+
+	const FVersePredictsNode* Node = _NodeFromObject.Find(Obj);
+	FClientState* Client = Node && Node->IsClient() ? FindClient(*Node) : nullptr;
+	const FVersePredictsID* ObjectCellID = Client ? Client->Node.IDFromObject.Find(Obj) : nullptr;
+	return ObjectCellID && Client->IsBoundObjectUsable(Obj, *ObjectCellID);
+}
+
 UObject* IVersePredictsModule::DebugFindObjectWithID(FVersePredictsID SelfID)
 {
 #if WITH_ENGINE
@@ -4192,6 +4423,16 @@ void IVersePredictsModule::DebugClientMarkConnectionStale()
 #endif
 }
 
+#if !WITH_ENGINE
+void IVersePredictsModule::DebugClientReceiveInvalidPacket()
+{
+	FClientState* ClientState = GetOrCreateClient(FVersePredictsNode{TestEnv::NodeID});
+	AVersePredictsClientConnection* Connection = ClientState->Connection.Get();
+	check(Connection);
+	Connection->Client_ReceiveDataFromServer_Implementation({});
+}
+#endif
+
 void IVersePredictsModule::DebugClientAssertNoStagedFields(FVersePredictsNode ClientNode, bool bExpectPendingPayload)
 {
 #if WITH_ENGINE
@@ -4318,8 +4559,7 @@ bool IVersePredictsModule::DebugClientIsObjectRelevant(const UObject* Object)
 	}
 	FClientState* State = GetOrCreateClient(*Node);
 	const FVersePredictsID* ObjectID = State->Node.IDFromObject.Find(Object);
-	const bool* Relevant = ObjectID ? State->ObjectRelevancy.Find(*ObjectID) : nullptr;
-	return !Relevant || *Relevant;
+	return !ObjectID || State->ObjectRelevancy.IsRelevant(*ObjectID);
 }
 
 int32 IVersePredictsModule::DebugNumRelevancyFollowers(UObject* Source)
@@ -4706,6 +4946,7 @@ void PredictsHooks::ClientOnDataStreamDesync(FVersePredictsNode ClientNode)
 	}
 
 	Client->bLostServerDataStream = true;
+	Client->DropPendingUpdate();
 	Client->ClassLoadState->PendingPackageClassPaths.Empty();
 	Client->ClassLoadState->PinnedClasses.Empty();
 	if (Client->CircuitBreaker.Trip())

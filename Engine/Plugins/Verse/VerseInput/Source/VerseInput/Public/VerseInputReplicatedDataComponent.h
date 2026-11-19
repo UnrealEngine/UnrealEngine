@@ -8,6 +8,7 @@
 #include "Input.available_input_devices.gen.h"
 #include "Input.screen_orientation.gen.h"
 #include "UObject/ObjectKey.h"
+#include "UObject/SoftObjectPath.h"
 #include "VerseInputReplicatedBindingData.h"
 #include "VerseInputEventsBase.h"
 #include "VerseInputBoundInputActionData.h"
@@ -53,6 +54,26 @@ struct FVerseAvailableInputDevices
 			&& Keyboard == Other.Keyboard
 			&& Mouse    == Other.Mouse
 			&& Touch    == Other.Touch;
+	}
+};
+
+/** Which of a component's input_events the server currently raises an Input Action's input through. */
+USTRUCT()
+struct FVerseCurrentInputEvents
+{
+	GENERATED_BODY()
+
+	/** A path, so that an entry names the same action on a client after a Verse Push Changes replaces the loaded asset. */
+	UPROPERTY()
+	FSoftObjectPath Action;
+
+	/** UVerseInputEventsBase::GetSerial of the input_events. */
+	UPROPERTY()
+	uint32 Serial = 0;
+
+	bool operator==(const FVerseCurrentInputEvents& Other) const
+	{
+		return Action == Other.Action && Serial == Other.Serial;
 	}
 };
 
@@ -192,29 +213,26 @@ protected:
 	 */
 	void NotifyServerOfMappingContextRemove(UInputMappingContext* InputMapping, EMappingHold Hold);
 
-	UVerseInputEventsBase* GetInputEventsNative(const UInputAction* InputAction);
 	virtual UVerseInputEventsBase* GetInputEvents_Internal(const UInputAction* NativeInputAction) PURE_VIRTUAL(UVerseReplicatedInputDataComponent::GetInputEvents_Internal, return nullptr;);
+
+	/** Server: makes CurrentInputEvents list the numbered input_events in InputEventMap. Call after changing the map. */
+	void Server_UpdateCurrentInputEvents();
+
+	/** Client: the serial CurrentInputEvents lists for InputAction, or 0 when it lists none. */
+	uint32 FindCurrentInputEventsSerial(const UInputAction* InputAction);
 
 public:
 	/**
-	 * Client-side lazy allocator: looks up an input_events instance for InputAction in
-	 * InputEventMap; if absent, creates one (without going through Server_HandleInput-
-	 * ActionEventBindingChange or VersePredicts().ServerAddEventTriggers — those are server-only).
-	 *
-	 * Used by the managed-object handler's ClientFindObjectWithID so that when the predicts
-	 * runtime asks "do you have an event-set object for this action?", we materialize a matching
-	 * client-side instance the runtime can populate with <predicts> event fields.
-	 *
-	 * Returns nullptr if the concrete subclass cannot allocate one (e.g. unknown ValueType).
+	 * The input_events InputAction currently has on this machine, which its input is raised through. On the server that
+	 * is the one GetInputEvents returns. On a client it is the client's copy of that one, and only once the client can
+	 * use the copy: null before the copy has arrived, and after the server dropped or replaced the original.
 	 */
-	UE_API UVerseInputEventsBase* GetOrCreateInputEventsForClient(const UInputAction* InputAction);
+	UE_API virtual UVerseInputEventsBase* FindCurrentInputEvents(const UInputAction* InputAction);
+
+	/** Visits this player's usable client copies, including ones kept across a reset. */
+	virtual void ForEachUsableClientInputEvents(TFunctionRef<void(const UVerseInputEventsBase&)> Visit) const {}
 
 protected:
-	// Default: no client allocation (returns nullptr). The deprecated `player_input_vni_alt`
-	// subclass intentionally doesn't override this. The modern `verse::player_input` overrides
-	// this to allocate a (now <predicts>-enabled) `input_events`.
-	virtual UVerseInputEventsBase* AllocateInputEvents_Client(const UInputAction* InputAction) { return nullptr; }
-
 	/**
 	 * Routes a native input event to Scene Graph input subscribers. Overridden by verse::player_input;
 	 * the base is a no-op. Returns true if a subscriber consumed the event; the caller then skips the
@@ -398,9 +416,8 @@ protected:
 
 public:
 
-	// These functions will be called on the client when the desired bindings to an input action have changed in verse.
-	void Client_NotifyRemoveBindingsToAction(const UInputAction* InputAction);
-	void Client_NotifyBindingsChangedToAction(const UInputAction* InputAction, const ETriggerEvent TriggerEvents);
+	/** Client only: makes the native bindings on the local input component match InputActionBindingData. */
+	void ReconcileInputBindings();
 
 	/**
 	 * @return An array of UInputAction's which have subscriptions in Verse code. 
@@ -411,24 +428,14 @@ public:
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FVerseInputActionsBoundInVerseChanged);
 
 	/**
-	 * This delegate is fired on the client when we have been notified that the input actions bound to in verse have changed.
-	 *
-	 * This will only execute on the client!
+	 * Fired when the set of input actions bound for Verse on the local input component changes.
 	 */
 	UPROPERTY(BlueprintAssignable, Category = "Verse Input")
 	FVerseInputActionsBoundInVerseChanged OnVerseInputActionsBoundInVerseChanged;
 
 	UE_API static FOnVersePlayerInputCreated& GetVersePlayerInputCreatedDelegate();
 
-	/**
-	 * Called on the server when we want to remove any verse-added IMC assets
-	 * and clear any bindings on both the client and the server.
-	 *
-	 * This will reset the state of the server immediately, and trigger an RPC to notify the client
-	 * to clear its bindings
-	 *
-	 * Calling this on the client will do nothing.
-	 */
+	/** Server only: drops the current input_events, so that the next GetInputEvents makes new ones, and resets Verse mappings, buffered input and bindings. */
 	UE_API void Server_RequestResetVerseInputState();
 
 	/**
@@ -449,21 +456,11 @@ public:
 	
 protected:
 	
-	/**
-	 * An RPC which is executed on the client that will remove any IMC assets which have been added from verse
-	 * and unbind any listeners that are bound to enhanced input from verse.
-	 */
+	/** Reset mappings and buffered input, not handles derived from independently replicated binding state. */
 	UFUNCTION(Reliable, Client)
 	UE_API void ResetVerseInputState();
 
-	/**
-	 * Clears all server-side input event bindings and client-side binding handles.
-	 * Empties the InputEventMap, InputActionBindingData, ActionsPendingBindingUpdate,
-	 * ClientAggregatedInputMap, and removes any active binding handles from the InputComponent.
-	 *
-	 * Called automatically by ShutdownInputComponent. The data this function resets will only exist on the client,
-	 * but it is safe to call on both the server and client.
-	 */
+	/** Local teardown only; keep the desired bindings for a later input component. */
 	void Client_ResetInputBindings();
 
 	/**
@@ -474,7 +471,7 @@ protected:
 	 */
 	void Client_RemoveInputMappingContexts();
 
-	void Client_HandleInputActionBindingChange(const UInputAction* Action, const ETriggerEvent Events);
+	bool Client_HandleInputActionBindingChange(const UInputAction* Action, const ETriggerEvent Events);
 
 	/**
 	* Client only. Keeps track of IMC assets which have been added via Verse code.
@@ -512,18 +509,32 @@ protected:
 	 *
 	 * DuplicateTransient because this should always be reset to the default value during any type of duplication (copy/paste, binary duplication, etc.)
 	 *
-	 * Client only.
+	 * Present only where input is locally available.
 	 */
 	UPROPERTY(Transient, DuplicateTransient)
 	TObjectPtr<UEnhancedInputComponent> InputComponent;
 
-	/**
-	 * A map of Input Actions to their associated Verse events (verse::input_events).
-	 *
-	 * This exists on the server and is not replicated. The map is cleared when ShutdownInputComponent is called
-	 */
+	/** Server only: the input_events each Input Action's input is raised through, which GetInputEvents returns. */
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<const UInputAction>, TObjectPtr<UObject>> InputEventMap;
+
+	/**
+	 * What InputEventMap holds, for every client: a client can have copies of several input_events of one Input Action,
+	 * those Verse code kept across a reset as well as the current one, and raises input through the one listed here.
+	 */
+	UPROPERTY(ReplicatedUsing=OnRep_CurrentInputEvents)
+	TArray<FVerseCurrentInputEvents> CurrentInputEvents;
+
+	UFUNCTION()
+	void OnRep_CurrentInputEvents();
+
+	/**
+	 * Client: the serial the list names for each action looked up since the list last changed, 0 for an action it does
+	 * not name. The keys keep those actions loaded: the server forwards the player's input for an action to every
+	 * client, and a forward waits for an action that is not loaded.
+	 */
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<const UInputAction>, uint32> ClientInputEventsSerialByAction;
 
 	/**
 	 * A server only set of input actions who have had their "input_events" accessed in Verse code.
@@ -549,7 +560,7 @@ protected:
 	FVerseReplicatedInputBindingDataArray InputActionBindingData;
 
 	/**
-	 * Client only data to track the handles of any bound input events for a given InputAction
+	 * Local realization of desired bindings, by InputAction; cleared when the local input component is released.
 	 */
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<const UInputAction>, FVerseInputBoundInputActionData> ClientInputActionBindingHandles;

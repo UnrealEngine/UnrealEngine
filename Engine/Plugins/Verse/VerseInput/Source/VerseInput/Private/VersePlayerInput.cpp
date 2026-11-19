@@ -57,6 +57,13 @@ namespace VerseInputUtils
 		}
 		return Name;
 	}
+
+	// True where PlayerInput makes its input_events, false where it only has copies of them.
+	static bool HasAuthority(const UActorComponent& PlayerInput)
+	{
+		const AActor* Owner = PlayerInput.GetOwner();
+		return Owner && Owner->HasAuthority();
+	}
 }
 
 namespace verse
@@ -85,24 +92,12 @@ namespace verse
 	{
 		const UInputAction* NativeInputAction = ActionToBind.Get()->Get<UInputAction>();
 
-		// Remember which Verse input_action wraps this UInputAction, for ResolveVerseInputAction.
-		if (NativeInputAction)
-		{
-			VerseActionCache.Add(NativeInputAction, ActionToBind.Get());
-		}
-
 		// An input_action built as a bare literal, or by a MakeAsset whose path did not resolve, has no asset path and
 		// resolves to a null UInputAction. The global replication list is not a usable proxy for this: it only exists on
 		// servers and digest-generated assets never join it.
 		if (!NativeInputAction)
 		{
-			// A client can lack an asset the server has. Abort the speculative call there instead of raising an error,
-			// which would count against the client's predicts circuit breaker; the server's call reports the problem.
-			if (VersePredicts().IsRunningInClientPredictsContext())
-			{
-				VersePredicts().ClientAbortCurrentPredictsContext();
-			}
-			else if (ActionToBind->GetAssetPath().IsNone())
+			if (ActionToBind->GetAssetPath().IsNone())
 			{
 				// GetAssetPath is None when MakeAsset could not resolve the path it was given, so that path cannot be named.
 				RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_NativeInternal,
@@ -117,12 +112,71 @@ namespace verse
 					*ActionToBind->GetAssetPath().ToString());
 			}
 
-			// The raised error or the predicts abort ends the Verse call, so it never uses this value. Same pattern as
-			// umg_widget::GetNamedSlot_ in VerseUI.
 			return TNonNullPtr<verse::input_events>(EDefaultConstructNonNullPtr::Uninitialized);
 		}
 
-		return Cast<verse::input_events>(GetInputEvents_Internal(NativeInputAction));
+		VerseActionCache.Add(NativeInputAction, ActionToBind.Get());
+		input_events* Events = Cast<input_events>(GetInputEvents_Internal(NativeInputAction));
+		if (!Events)
+		{
+			RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_NativeInternal,
+				TEXT("GetInputEvents: this client has not received the input_events of input_action '%s' from the server."),
+				*VerseInputUtils::GetVerseDisplayName(ActionToBind.Get()));
+			return TNonNullPtr<input_events>(EDefaultConstructNonNullPtr::Uninitialized);
+		}
+		return Events;
+	}
+
+	static input_events* UsableClientCopy(const TWeakObjectPtr<input_events>& Copy)
+	{
+		input_events* Events = Copy.Get();
+		return VersePredicts().IsBoundClientObjectUsable(Events) ? Events : nullptr;
+	}
+
+	UVerseInputEventsBase* player_input::FindCurrentInputEvents(const UInputAction* InputAction)
+	{
+		if (VerseInputUtils::HasAuthority(*this))
+		{
+			return UVerseReplicatedInputDataComponent::FindCurrentInputEvents(InputAction);
+		}
+
+		const TWeakObjectPtr<input_events>* Copy = ClientInputEventsBySerial.Find(FindCurrentInputEventsSerial(InputAction));
+		return Copy ? UsableClientCopy(*Copy) : nullptr;
+	}
+
+	void player_input::ForEachUsableClientInputEvents(TFunctionRef<void(const UVerseInputEventsBase&)> Visit) const
+	{
+		for (const TPair<uint32, TWeakObjectPtr<input_events>>& Entry : ClientInputEventsBySerial)
+		{
+			if (const input_events* Events = UsableClientCopy(Entry.Value))
+			{
+				Visit(*Events);
+			}
+		}
+	}
+
+	input_events* player_input::FindOrCreateInputEvents_Client(uint32 Serial)
+	{
+		if (const TWeakObjectPtr<input_events>* Existing = ClientInputEventsBySerial.Find(Serial))
+		{
+			if (input_events* Events = Existing->Get())
+			{
+				return Events;
+			}
+		}
+
+		for (TMap<uint32, TWeakObjectPtr<input_events>>::TIterator It = ClientInputEventsBySerial.CreateIterator(); It; ++It)
+		{
+			if (!It.Value().IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		input_events* Events = NewObject<input_events>(this);
+		Events->SetSerial(Serial);
+		ClientInputEventsBySerial.Add(Serial, Events);
+		return Events;
 	}
 
 	UVerseInputEventsBase* player_input::GetInputEvents_Internal(const UInputAction* NativeInputAction)
@@ -134,7 +188,13 @@ namespace verse
 			UE_LOGF(LogVerseInput, Error, "Attempting to get input events for a null input action.")
 			return nullptr;
 		}
-		
+
+		// Only the server creates input_events. A client can only use a copy received from Predicts.
+		if (!VerseInputUtils::HasAuthority(*this))
+		{
+			return FindCurrentInputEvents(NativeInputAction);
+		}
+
 		// Take this opportunity to clear out any invalid entries
 		TArray<TObjectPtr<const UInputAction>> ListToRemove;
 		for (TPair<TObjectPtr<const UInputAction>, TObjectPtr<UObject>> const& Pair : InputEventMap)
@@ -180,19 +240,18 @@ namespace verse
 			if (ensure(InputEventsPtr))
 			{
 				verse::input_events* NewInstance = InputEventsPtr->Get();
-				NewInstance->SetAssociatedInputAction(NativeInputAction);
+
+				// The serial tells these input_events from the ones a reset dropped, which Verse code may still hold.
+				NewInstance->SetSerial(++LastInputEventsSerial);
 				RawInputEvents = TObjectPtr<UObject>(NewInstance);
+				Server_UpdateCurrentInputEvents();
 
 				// Register the events container itself as the predicts Root, with its 5 listenable
 				// fields (now <predicts>) as the triggers. The managed-object handler in
 				// VerseInputModule.cpp claims any UVerseInputEventsBase outered to a player_input,
-				// which gives the runtime a stable identity for this container across server/client.
-				// When the runtime materializes the matching container on a client (via
-				// ClientFindObjectWithID), it auto-instantiates the container's <predicts> event
-				// fields — that's why AllocateInputEvents_Client skips initialization.
-				//
-				// VersePredicts() internally early-outs when not on a server world, so this is safe
-				// to call unconditionally.
+				// and names this container by this player_input and the serial. A client makes its copy
+				// of the container when the runtime asks for that name (FindOrCreateInputEvents_Client),
+				// and the runtime fills the copy's <predicts> event fields.
 				VersePredicts().ServerAddEventTriggers(GetWorld(), NewInstance, {
 					NewInstance->GetActivationTriggeredEvent(),
 					NewInstance->GetActivationCanceledEvent(),
@@ -204,14 +263,8 @@ namespace verse
 		}
 
 		// Mark the action as needing a binding-mask refresh so the client gets bound to the enhanced
-		// input action. Guarded: GetInputEvents is now <predicts>, so this can be entered from a
-		// <predicts> calling context on the client too. ActionsPendingBindingUpdate is only drained
-		// under HasAuthority() in TickComponent, so without this guard client-side calls would
-		// silently leak entries into a set that's never read.
-		if (const AActor* Owner = GetOwner(); Owner && Owner->HasAuthority())
-		{
-			Server_HandleInputActionEventBindingChange(NativeInputAction);
-		}
+		// input action.
+		Server_HandleInputActionEventBindingChange(NativeInputAction);
 
 		input_events* InputEvents = Cast<verse::input_events>(RawInputEvents.Get());
 		check(InputEvents);
@@ -252,20 +305,6 @@ namespace verse
 		{
 			Event->Signal(FVerseValue(ResolvedOrientation));
 		}
-	}
-
-	UVerseInputEventsBase* player_input::AllocateInputEvents_Client(const UInputAction* InputAction)
-	{
-		// Client-only path: the predicts runtime populates the 5 <predicts> event fields once our
-		// managed-object handler resolves this container, so we deliberately skip field
-		// initialization here. If we initialized them, the runtime-auto-created events would have
-		// different UObject identity than the server's, and the client-side dispatch would fire on
-		// stale instances no one is subscribed to.
-		if (!ensure(InputAction))
-		{
-			return nullptr;
-		}
-		return NewObject<verse::input_events>(this);
 	}
 
 	TInterfaceInstance<verse::cancelable> player_input::SubscribeInternal(TNonNullPtr<verse::entity> E, FVerseRational Priority)

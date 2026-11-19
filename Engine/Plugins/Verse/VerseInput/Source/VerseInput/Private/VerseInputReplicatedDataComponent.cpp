@@ -31,10 +31,12 @@
 #include "Interfaces/IPluginManager.h"
 #include "ISolarisModule.h"
 #include "Misc/CoreDelegates.h"
+#include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
 #include "Player/VersePlayer.h"
 #include "SpatialMath/Vector3.h"
 #include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 #include "VerseEvent.h"
 #include "VerseInputEvents.h"
 #include "VerseInputLogging.h"
@@ -352,39 +354,79 @@ void UVerseReplicatedInputDataComponent::ClientOnInputMappingRemoved(const UInpu
 	OnVerseMappingContextRemoved.Broadcast(InputMapping);
 }
 
-UVerseInputEventsBase* UVerseReplicatedInputDataComponent::GetInputEventsNative(const UInputAction* InputAction)
+UVerseInputEventsBase* UVerseReplicatedInputDataComponent::FindCurrentInputEvents(const UInputAction* InputAction)
 {
-	if (!IsValid(InputAction))
-	{
-		UE_LOGF(LogVerseInput, Warning, "Attempting to get Verse input events for an invalid Input Action.");
-		return nullptr;
-	}
-	
-	const TObjectPtr<UObject>* InputEventsPtr = InputEventMap.Find(InputAction);
+	const TObjectPtr<UObject>* InputEventsPtr = InputAction ? InputEventMap.Find(InputAction) : nullptr;
 	return InputEventsPtr ? Cast<UVerseInputEventsBase>(InputEventsPtr->Get()) : nullptr;
 }
 
-UVerseInputEventsBase* UVerseReplicatedInputDataComponent::GetOrCreateInputEventsForClient(const UInputAction* InputAction)
+void UVerseReplicatedInputDataComponent::Server_UpdateCurrentInputEvents()
 {
-	if (!IsValid(InputAction))
+	TArray<FVerseCurrentInputEvents> Current;
+	Current.Reserve(InputEventMap.Num());
+	for (const TPair<TObjectPtr<const UInputAction>, TObjectPtr<UObject>>& Pair : InputEventMap)
 	{
-		return nullptr;
+		const UVerseInputEventsBase* Events = Cast<UVerseInputEventsBase>(Pair.Value.Get());
+		if (Pair.Key && Events && Events->GetSerial() != 0)
+		{
+			FVerseCurrentInputEvents& Entry = Current.AddDefaulted_GetRef();
+			Entry.Action = FSoftObjectPath(Pair.Key.Get());
+			Entry.Serial = Events->GetSerial();
+		}
 	}
 
-	if (TObjectPtr<UObject>* ExistingSlot = InputEventMap.Find(InputAction))
+	// The map has no order of its own, and a list that did not change must compare equal.
+	Current.Sort([](const FVerseCurrentInputEvents& Left, const FVerseCurrentInputEvents& Right)
 	{
-		return Cast<UVerseInputEventsBase>(ExistingSlot->Get());
+		return Left.Serial < Right.Serial;
+	});
+	if (Current == CurrentInputEvents)
+	{
+		return;
 	}
 
-	UVerseInputEventsBase* NewEvents = AllocateInputEvents_Client(InputAction);
-	if (!NewEvents)
+	CurrentInputEvents = MoveTemp(Current);
+	MARK_PROPERTY_DIRTY_FROM_NAME(UVerseReplicatedInputDataComponent, CurrentInputEvents, this);
+
+	// The owning actor can update rarely, and until the list arrives a client raises input through the previous input_events.
+	if (AActor* Owner = GetOwner())
 	{
-		return nullptr;
+		Owner->ForceNetUpdate();
+	}
+}
+
+void UVerseReplicatedInputDataComponent::OnRep_CurrentInputEvents()
+{
+	ClientInputEventsSerialByAction.Reset();
+}
+
+uint32 UVerseReplicatedInputDataComponent::FindCurrentInputEventsSerial(const UInputAction* InputAction)
+{
+	if (!InputAction)
+	{
+		return 0;
 	}
 
-	NewEvents->SetAssociatedInputAction(InputAction);
-	InputEventMap.Add(InputAction, TObjectPtr<UObject>(NewEvents));
-	return NewEvents;
+	if (const uint32* CachedSerial = ClientInputEventsSerialByAction.Find(InputAction))
+	{
+		return *CachedSerial;
+	}
+
+	const FSoftObjectPath ActionPath(InputAction);
+	uint32 Serial = 0;
+	if (ActionPath.IsValid())
+	{
+		for (const FVerseCurrentInputEvents& Current : CurrentInputEvents)
+		{
+			if (Current.Action == ActionPath)
+			{
+				Serial = Current.Serial;
+				break;
+			}
+		}
+	}
+	ClientInputEventsSerialByAction.Add(InputAction, Serial);
+	return Serial;
 }
 
 void UVerseReplicatedInputDataComponent::Client_HandleInputEvent(const FInputActionInstance& Instance)
@@ -392,9 +434,9 @@ void UVerseReplicatedInputDataComponent::Client_HandleInputEvent(const FInputAct
 	const FVector InputValue = Instance.GetValue().ConvertToType(EInputActionValueType::Axis3D).Get<FVector>();
 
 	// Signal any local Verse subscribers immediately, before the server RPC round-trip. input_events
-	// now carries <predicts>, so its events are dispatched here on the client too (the container is
-	// materialized lazily via GetOrCreateInputEventsForClient). InputMappingActionTriggered no-ops
-	// for any action that has no input_events entry on this side.
+	// carries <predicts>, so its events are dispatched here on the client too, through the client's copy
+	// of the server's current input_events. InputMappingActionTriggered no-ops for any action the
+	// client has no usable copy for.
 	InputMappingActionTriggered(
 		Instance.GetSourceAction(),
 		InputValue,
@@ -472,7 +514,7 @@ void UVerseReplicatedInputDataComponent::InputMappingActionTriggered(const UInpu
 		Server_QueueSimulatedProxyInput(InputAction, InputValue, TriggerEvent, ElapsedTime);
 	}
 
-	UVerseInputEventsBase* RegularEvents = GetInputEventsNative(InputAction);
+	UVerseInputEventsBase* RegularEvents = FindCurrentInputEvents(InputAction);
 
 	// The input_events listenable type is `tuple(player, t)` — non-null player required. On
 	// NM_Client the verse::player entity may not be resolved yet; in that case we skip dispatch
@@ -718,23 +760,44 @@ void UVerseReplicatedInputDataComponent::Server_ProcessPendingInputActionBinding
 		InputActionBindingData.SetTriggerEventsForAction(Action, SubscribedEvents);
 	}
 
-	// Now that we have marked InputActionBindingData as dirty if needed, the client will be notified via the Pre- / Post-
-	// replication functions and be able to handle the bindings to the actual UInputComponent appropriately. The server's work
-	// is done here!
-	
-	// Clear out the pending update set
+	// The client reconciles its native bindings with InputActionBindingData when the array replicates.
 	ActionsPendingBindingUpdate.Empty();
 }
 
-void UVerseReplicatedInputDataComponent::Client_NotifyRemoveBindingsToAction(const UInputAction* InputAction)
+void UVerseReplicatedInputDataComponent::ReconcileInputBindings()
 {
-	// A trigger event of none because we have removed it!
-	Client_HandleInputActionBindingChange(InputAction, ETriggerEvent::None);
-}
+	// Desired bindings reach a client by replication; nothing binds native input with authority.
+	const AActor* Owner = GetOwner();
+	if (!InputComponent || !Owner || Owner->HasAuthority())
+	{
+		return;
+	}
 
-void UVerseReplicatedInputDataComponent::Client_NotifyBindingsChangedToAction(const UInputAction* InputAction, const ETriggerEvent TriggerEvents)
-{
-	Client_HandleInputActionBindingChange(InputAction, TriggerEvents);
+	TSet<const UInputAction*> ActionsToRemove;
+	ActionsToRemove.Reserve(ClientInputActionBindingHandles.Num());
+	for (const TPair<TObjectPtr<const UInputAction>, FVerseInputBoundInputActionData>& Binding : ClientInputActionBindingHandles)
+	{
+		ActionsToRemove.Add(Binding.Key.Get());
+	}
+
+	bool bChanged = false;
+	for (const FVerseReplicatedInputBindingData& Binding : InputActionBindingData.GetBindings())
+	{
+		if (const UInputAction* Action = Binding.BoundAction.Get())
+		{
+			ActionsToRemove.Remove(Action);
+			bChanged |= Client_HandleInputActionBindingChange(Action, static_cast<ETriggerEvent>(Binding.BoundEventTypesInt));
+		}
+	}
+	for (const UInputAction* Action : ActionsToRemove)
+	{
+		bChanged |= Client_HandleInputActionBindingChange(Action, ETriggerEvent::None);
+	}
+
+	if (bChanged)
+	{
+		OnVerseInputActionsBoundInVerseChanged.Broadcast();
+	}
 }
 
 TArray<UInputAction*> UVerseReplicatedInputDataComponent::Client_GetInputActionsBoundInVerse() const
@@ -745,22 +808,22 @@ TArray<UInputAction*> UVerseReplicatedInputDataComponent::Client_GetInputActions
 	return TArray<UInputAction*> { OutArray };
 }
 
-void UVerseReplicatedInputDataComponent::Client_HandleInputActionBindingChange(const UInputAction* Action, const ETriggerEvent UpdatedEvents)
+bool UVerseReplicatedInputDataComponent::Client_HandleInputActionBindingChange(const UInputAction* Action, const ETriggerEvent UpdatedEvents)
 {
 	// Without an input component the owning controller is not known yet; InitializeInputComponent applies the bindings.
 	if (!Action || !InputComponent)
 	{
-		return;
+		return false;
 	}
 
 	FVerseInputBoundInputActionData& BindingData = ClientInputActionBindingHandles.FindOrAdd(Action);
+	bool bChanged = false;
 
-	// For each bit in the ETriggerEvent, see if we need to bind/unbind it as necessary
-	for (int32 i = 0; i < 5; ++i)
+	for (int32 TriggerIndex = 0; TriggerIndex < 5; ++TriggerIndex)
 	{
-		ensure(BindingData.BoundHandles.IsValidIndex(i));
+		ensure(BindingData.BoundHandles.IsValidIndex(TriggerIndex));
 
-		const ETriggerEvent CurrentTrigger = static_cast<ETriggerEvent>(1 << i);
+		const ETriggerEvent CurrentTrigger = static_cast<ETriggerEvent>(1 << TriggerIndex);
 		
 		// Sanity check to ensure that the cast to event trigger works, and also to catch 
 		ensure(
@@ -770,40 +833,24 @@ void UVerseReplicatedInputDataComponent::Client_HandleInputActionBindingChange(c
 			CurrentTrigger == ETriggerEvent::Canceled ||
 			CurrentTrigger == ETriggerEvent::Completed);
 
-		const bool bUpdatedEventsRequiresThisTrigger = EnumHasAllFlags(UpdatedEvents, CurrentTrigger);
-		
-		// All valid UInputComponent bindings are non-zero
-		const bool bHasValidBindingForEvent = BindingData.BoundHandles[i] != 0;
-		
-		// If we require this trigger....
-		if (bUpdatedEventsRequiresThisTrigger)
+		uint32& Handle = BindingData.BoundHandles[TriggerIndex];
+		const bool bShouldBind = EnumHasAllFlags(UpdatedEvents, CurrentTrigger);
+		if (bShouldBind == (Handle != 0))
 		{
-			// Bind to it if we haven't already.
-			if (!bHasValidBindingForEvent)
-			{
-				// Bind to this trigger for the given action
-				const FEnhancedInputActionEventBinding& InputBindingHandle = InputComponent->BindAction(
-					Action,
-					CurrentTrigger,
-					this,
-					&UVerseReplicatedInputDataComponent::Client_HandleInputEvent);
-
-				// And keep track of the handle that we have used
-				BindingData.BoundHandles[i] = InputBindingHandle.GetHandle();	
-			}
+			continue;
 		}
-		// Otherwise we do not need this trigger and it should be unbound
+
+		if (bShouldBind)
+		{
+			Handle = InputComponent->BindAction(Action, CurrentTrigger, this,
+				&UVerseReplicatedInputDataComponent::Client_HandleInputEvent).GetHandle();
+		}
 		else
 		{
-			// Unbind it if it was previously set
-			if (bHasValidBindingForEvent)
-			{
-				InputComponent->RemoveBindingByHandle(BindingData.BoundHandles[i]);
-			}
-
-			// enforce that all unbound handles are 0 as a sanity check
-			BindingData.BoundHandles[i] = 0u;
+			InputComponent->RemoveBindingByHandle(Handle);
+			Handle = 0;
 		}
+		bChanged = true;
 	}
 
 	UE_LOGF(LogVerseInput, Verbose, "[%ls] Bound %ls to Verse for trigger events %d", *GetNameSafe(GetOwner()), *GetNameSafe(Action), static_cast<int32>(UpdatedEvents));
@@ -817,8 +864,7 @@ void UVerseReplicatedInputDataComponent::Client_HandleInputActionBindingChange(c
 		ClientInputActionBindingHandles.Remove(Action);
 	}
 
-	// Notify any listeners who may be interested in this (i.e. UI code that may want to update to reflect the new bindings)
-	OnVerseInputActionsBoundInVerseChanged.Broadcast();
+	return bChanged;
 }
 
 void UVerseReplicatedInputDataComponent::Client_OnInputTypeChanged(const ECommonInputType NewInputType)
@@ -1352,6 +1398,9 @@ void UVerseReplicatedInputDataComponent::GetLifetimeReplicatedProps(TArray<FLife
 	
 	FDoRepLifetimeParams Params;
 	Params.bIsPushBased = true;
+	// Every client: another player's copy of the component raises that player's forwarded input.
+	DOREPLIFETIME_WITH_PARAMS_FAST(UVerseReplicatedInputDataComponent, CurrentInputEvents, Params);
+
 	// Only the owning client binds input. Every other client has a copy of the component but never reads the bindings.
 	Params.Condition = COND_OwnerOnly;
 	DOREPLIFETIME_WITH_PARAMS_FAST(UVerseReplicatedInputDataComponent, InputActionBindingData, Params);
@@ -1420,21 +1469,14 @@ void UVerseReplicatedInputDataComponent::InitializeInputComponent()
 		Client_ApplySupportsPortrait(bSupportsPortrait);
 	}
 
-	// Mappings and bindings that replicated before the owning controller was known found no Enhanced Input subsystem or
-	// input component, so they are applied now. Bindings are not applied with authority: they reach a client only.
+	// Mappings and bindings received before the owning controller was known could not be applied then.
 	const TArray<TObjectPtr<const UInputMappingContext>> MappingsToApply = InputMappings;
 	for (const TObjectPtr<const UInputMappingContext>& Mapping : MappingsToApply)
 	{
 		ClientOnInputMappingAdded(Mapping);
 	}
 
-	if (!GetOwner()->HasAuthority())
-	{
-		for (const FVerseReplicatedInputBindingData& Binding : InputActionBindingData.GetBindings())
-		{
-			Client_HandleInputActionBindingChange(Binding.BoundAction, static_cast<ETriggerEvent>(Binding.BoundEventTypesInt));
-		}
-	}
+	ReconcileInputBindings();
 }
 
 void UVerseReplicatedInputDataComponent::AddControllerTickDependencies()
@@ -1503,8 +1545,8 @@ void UVerseReplicatedInputDataComponent::Server_RequestResetVerseInputState()
 		return;
 	}
 	
-	// Clear out the server side of input event bindings
 	InputEventMap.Empty();
+	Server_UpdateCurrentInputEvents();
 	ActionsPendingBindingUpdate.Empty();
 	PendingInputs.Empty();
 
@@ -1522,7 +1564,6 @@ void UVerseReplicatedInputDataComponent::Server_RequestResetVerseInputState()
 	InputActionBindingData.RemoveAllEntries();
 	Owner->ForceNetUpdate();
 
-	// Notify the client that we need to remove IMCs and unbind delegates
 	ResetVerseInputState();
 
 	// Listeners hear each active mapping removed only after the client is told, so a mapping a
@@ -1590,8 +1631,24 @@ void UVerseReplicatedInputDataComponent::ReleaseAssetsUnder(FStringView MountedA
 	}
 	ReleaseSceneGraphAssetsUnder(MountedAssetPath);
 
-	// Input events, on the server and the client's predicted copies.
+	AActor* Owner = GetOwner();
+	const bool bHasAuthority = Owner && Owner->HasAuthority();
+
+	// Server: the current input_events of the released actions.
 	for (TMap<TObjectPtr<const UInputAction>, TObjectPtr<UObject>>::TIterator It = InputEventMap.CreateIterator(); It; ++It)
+	{
+		if (IsAssetUnderMountedPath(It.Key(), MountedAssetPath))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	if (bHasAuthority)
+	{
+		Server_UpdateCurrentInputEvents();
+	}
+
+	// Client: the released actions the serial cache keeps loaded. The list names them by path and stays as it is.
+	for (TMap<TObjectPtr<const UInputAction>, uint32>::TIterator It = ClientInputEventsSerialByAction.CreateIterator(); It; ++It)
 	{
 		if (IsAssetUnderMountedPath(It.Key(), MountedAssetPath))
 		{
@@ -1620,39 +1677,11 @@ void UVerseReplicatedInputDataComponent::ReleaseAssetsUnder(FStringView MountedA
 	{
 		InputActionBindingData.SetTriggerEventsForAction(Action, ETriggerEvent::None);
 	}
-	AActor* Owner = GetOwner();
-	if (Owner && Owner->HasAuthority() && InputActionBindingData.ArrayReplicationKey != PreviousBindingReplicationKey)
+	if (bHasAuthority && InputActionBindingData.ArrayReplicationKey != PreviousBindingReplicationKey)
 	{
 		Owner->ForceNetUpdate();
 	}
-
-	// Client: the bindings on the input component, then the mappings applied to Enhanced Input, which holds them too.
-	TArray<const UInputAction*, TInlineAllocator<8>> ReleasedBoundActions;
-	for (const TPair<TObjectPtr<const UInputAction>, FVerseInputBoundInputActionData>& Pair : ClientInputActionBindingHandles)
-	{
-		if (IsAssetUnderMountedPath(Pair.Key, MountedAssetPath))
-		{
-			ReleasedBoundActions.Add(Pair.Key);
-		}
-	}
-	for (const UInputAction* Action : ReleasedBoundActions)
-	{
-		if (InputComponent)
-		{
-			for (const uint32 Handle : ClientInputActionBindingHandles.FindChecked(Action).BoundHandles)
-			{
-				if (Handle != 0u)
-				{
-					InputComponent->RemoveBindingByHandle(Handle);
-				}
-			}
-		}
-		ClientInputActionBindingHandles.Remove(Action);
-	}
-	if (!ReleasedBoundActions.IsEmpty())
-	{
-		OnVerseInputActionsBoundInVerseChanged.Broadcast();
-	}
+	ReconcileInputBindings();
 
 	for (TMap<TObjectKey<UInputAction>, TArray<FVerseReplicatedInputEntry>>::TIterator It = ClientAggregatedInputMap.CreateIterator(); It; ++It)
 	{
@@ -1724,17 +1753,17 @@ void UVerseReplicatedInputDataComponent::ReleaseAssetsUnder(FStringView MountedA
 
 void UVerseReplicatedInputDataComponent::ResetVerseInputState_Implementation()
 {
-	// We want to clear our bindings and remove any IMC's that got pushed via verse.
-	Client_ResetInputBindings();	
+	// Native handles follow the desired binding array, which may already contain state newer than this RPC.
+	ClientAggregatedInputMap.Reset();
 	Client_RemoveInputMappingContexts();
 }
 
 void UVerseReplicatedInputDataComponent::Client_ResetInputBindings()
 {
-	UE_LOGF(LogVerseInput, Log, "[%ls] Client_ResetInputBindings: Emptying InputActionBindingData of %d bindings and clearing %d Input action bindings",
+	UE_LOGF(LogVerseInput, Log, "[%ls] Client_ResetInputBindings: clearing %d native action bindings; %d desired bindings retained",
 		*GetNameSafe(GetOwner()),
-		InputActionBindingData.GetBindings().Num(),
-		ClientInputActionBindingHandles.Num());
+		ClientInputActionBindingHandles.Num(),
+		InputActionBindingData.GetBindings().Num());
 
 	// Clear out the client side of input event bindings
 	ClientAggregatedInputMap.Reset();

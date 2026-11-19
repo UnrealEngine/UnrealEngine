@@ -1587,7 +1587,7 @@ bool AVersePredictsClientConnection::ClientApplyPendingRecords(FRepContext& RepC
 	{
 		return false;
 	}
-	if (const bool* bRelevant = ClientObjectRelevancy ? ClientObjectRelevancy->Find(ObjectCellID) : nullptr; bRelevant && !*bRelevant)
+	if (ClientObjectRelevancy && !ClientObjectRelevancy->IsRelevant(ObjectCellID))
 	{
 		return false;
 	}
@@ -1690,11 +1690,11 @@ void AVersePredictsClientConnection::ClientDropSupersededObjectState(FRepContext
 	for (const TPair<FVersePredictsID, uint32>& ObjectBase : CurrentPayloadObjectBases)
 	{
 		const FObjectSequence* Sequence = ObjectSequences.Find(ObjectBase.Key);
-		TMap<FAnsiString, VersePredictsNet::FValueRef>* Staged = PendingClientUpdate.AllPredictsVars.Find(ObjectBase.Key);
+		TMap<FAnsiString, VersePredictsNet::FValueRef>* PayloadFields = RepContext.ClientPendingUpdate->Fields.Find(ObjectBase.Key);
 		const TMap<uint32, uint32>* AppliedSerials = AppliedFieldSerials.Find(ObjectBase.Key);
 		const FPredictsCell* HeaderCell = RepContext.Cells->Find(HeaderCellIDFrom(ObjectBase.Key));
 		const VersePredictsNet::FReceivedFieldLayout* Layout = HeaderCell ? ReceivedFieldLayouts.Find(HeaderCell->ObjectHeader.ClassCellID) : nullptr;
-		if (!Sequence || Sequence->LastSeq <= ObjectBase.Value || !Staged || !AppliedSerials || !Layout)
+		if (!Sequence || Sequence->LastSeq <= ObjectBase.Value || !PayloadFields || !AppliedSerials || !Layout)
 		{
 			continue;
 		}
@@ -1702,17 +1702,17 @@ void AVersePredictsClientConnection::ClientDropSupersededObjectState(FRepContext
 		for (int32 Position = 0; Position < Layout->FieldNames.Num(); ++Position)
 		{
 			const uint32* AppliedSerial = AppliedSerials->Find(static_cast<uint32>(Position + 1));
-			VersePredictsNet::FValueRef* Ref = Layout->FieldNames[Position].IsEmpty() ? nullptr : Staged->Find(Layout->FieldNames[Position]);
+			VersePredictsNet::FValueRef* Ref = Layout->FieldNames[Position].IsEmpty() ? nullptr : PayloadFields->Find(Layout->FieldNames[Position]);
 			if (Ref && AppliedSerial && *AppliedSerial > CurrentPayloadFieldSerial)
 			{
 				Ref->Prop->DestroyValue(Ref->Data);
 				FMemory::Free(Ref->Data);
-				Staged->Remove(Layout->FieldNames[Position]);
+				PayloadFields->Remove(Layout->FieldNames[Position]);
 			}
 		}
-		if (Staged->IsEmpty())
+		if (PayloadFields->IsEmpty())
 		{
-			PendingClientUpdate.AllPredictsVars.Remove(ObjectBase.Key);
+			RepContext.ClientPendingUpdate->Fields.Remove(ObjectBase.Key);
 		}
 	}
 }
@@ -1855,8 +1855,6 @@ void AVersePredictsClientConnection::ClientRetryPendingFields()
 	FRepContext RepContext;
 	RepContext.CallerNode = NodeID();
 	RepContext.ClientNode = NodeID();
-	TArray<TFunction<void()>> UnusedThunks;
-	RepContext.ClientPostReplicationThunks = &UnusedThunks;
 	PredictsHooks::PreReplication(RepContext);
 
 	for (auto It = PendingRecords.CreateIterator(); It; ++It)
@@ -1881,7 +1879,7 @@ void AVersePredictsClientConnection::ClientApplyFields(FRepContext& RepContext, 
 	using namespace UE::VersePredicts::Private;
 
 	// Kept, not dropped: the definitions stream that says the object is relevant again can arrive after its re-sent fields.
-	if (const bool* bRelevant = ClientObjectRelevancy ? ClientObjectRelevancy->Find(ObjectCellID) : nullptr; bRelevant && !*bRelevant)
+	if (ClientObjectRelevancy && !ClientObjectRelevancy->IsRelevant(ObjectCellID))
 	{
 		return;
 	}
@@ -1987,7 +1985,7 @@ void AVersePredictsClientConnection::ClientApplyFields(FRepContext& RepContext, 
 
 		if (!Staged.IsEmpty())
 		{
-			ApplyStagedFields(RepContext, ObjectCellID, Staged, ServerFrame);
+			ApplyPendingFields(RepContext, ObjectCellID, Staged, ServerFrame);
 		}
 	}
 }

@@ -74,6 +74,9 @@ public:
 
 	UVerseInputEventsBase* FindEvents(const UObject* Host, const UInputAction* Action) const;
 
+	/** A client's cached copy is an input target only while Predicts has a usable binding for it. */
+	const UVerseInputEventsBase* FindEventsToSignal(const UObject* Host, const UInputAction* Action) const;
+
 	void AddEvents(UObject* Host, const UInputAction* Action, UVerseInputEventsBase* Events);
 
 	/** Client counterpart of the server's Verse-constructed events: Predicts fills in the event fields once the managed-object handler returns it. */

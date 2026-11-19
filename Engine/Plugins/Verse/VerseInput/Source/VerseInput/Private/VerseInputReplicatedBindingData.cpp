@@ -11,34 +11,6 @@ FVerseReplicatedInputBindingData::FVerseReplicatedInputBindingData(const UInputA
 	
 }
 
-void FVerseReplicatedInputBindingData::PreReplicatedRemove(const struct FVerseReplicatedInputBindingDataArray& InArraySerializer)
-{
-	if (UVerseReplicatedInputDataComponent* Owner = InArraySerializer.GetOwner())
-	{
-		Owner->Client_NotifyRemoveBindingsToAction(BoundAction);	
-	}
-}
-
-void FVerseReplicatedInputBindingData::PostReplicatedAdd(const struct FVerseReplicatedInputBindingDataArray& InArraySerializer)
-{
-	if (UVerseReplicatedInputDataComponent* Owner = InArraySerializer.GetOwner())
-	{
-		const ETriggerEvent AdjustedTriggerEvent = static_cast<ETriggerEvent>(BoundEventTypesInt);
-
-		Owner->Client_NotifyBindingsChangedToAction(BoundAction, AdjustedTriggerEvent);
-	}
-}
-
-void FVerseReplicatedInputBindingData::PostReplicatedChange(const struct FVerseReplicatedInputBindingDataArray& InArraySerializer)
-{
-	if (UVerseReplicatedInputDataComponent* Owner = InArraySerializer.GetOwner())
-	{
-		const ETriggerEvent AdjustedTriggerEvent = static_cast<ETriggerEvent>(BoundEventTypesInt);
-
-		Owner->Client_NotifyBindingsChangedToAction(BoundAction, AdjustedTriggerEvent);
-	}
-}
-
 FVerseReplicatedInputBindingDataArray::FVerseReplicatedInputBindingDataArray()
 {
 	SetDeltaSerializationEnabled(true);
@@ -47,6 +19,14 @@ FVerseReplicatedInputBindingDataArray::FVerseReplicatedInputBindingDataArray()
 bool FVerseReplicatedInputBindingDataArray::NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms)
 {
 	return FFastArraySerializer::FastArrayDeltaSerialize<FVerseReplicatedInputBindingData, FVerseReplicatedInputBindingDataArray>(Entries, DeltaParms, *this);
+}
+
+void FVerseReplicatedInputBindingDataArray::PostReplicatedReceive(const FFastArraySerializer::FPostReplicatedReceiveParameters& Parameters)
+{
+	if (Owner)
+	{
+		Owner->ReconcileInputBindings();
+	}
 }
 
 void FVerseReplicatedInputBindingDataArray::RemoveAllEntries()
@@ -126,11 +106,6 @@ void FVerseReplicatedInputBindingDataArray::SetOwner(UVerseReplicatedInputDataCo
 	{
 		Owner = InOwner;	
 	}
-}
-
-UVerseReplicatedInputDataComponent* FVerseReplicatedInputBindingDataArray::GetOwner() const
-{
-	return Owner;
 }
 
 const TArray<FVerseReplicatedInputBindingData>& FVerseReplicatedInputBindingDataArray::GetBindings() const

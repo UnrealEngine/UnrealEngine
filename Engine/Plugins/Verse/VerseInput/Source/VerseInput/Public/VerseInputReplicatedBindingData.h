@@ -25,10 +25,6 @@ struct FVerseReplicatedInputBindingData : public FFastArraySerializerItem
 		const UInputAction* InAction,
 		const ETriggerEvent InEvents);
 
-	void PreReplicatedRemove(const struct FVerseReplicatedInputBindingDataArray& InArraySerializer);
-	void PostReplicatedAdd(const struct FVerseReplicatedInputBindingDataArray& InArraySerializer);
-	void PostReplicatedChange(const struct FVerseReplicatedInputBindingDataArray& InArraySerializer);
-
 	UPROPERTY()
 	TObjectPtr<const UInputAction> BoundAction = nullptr;
 	
@@ -45,7 +41,7 @@ struct FVerseReplicatedInputBindingData : public FFastArraySerializerItem
  * This array is how we notify the client of which input events that Verse wants to listen to. 
  */
 USTRUCT()
-struct FVerseReplicatedInputBindingDataArray : public FFastArraySerializer
+struct VERSEINPUT_API FVerseReplicatedInputBindingDataArray : public FFastArraySerializer
 {
 	GENERATED_BODY()
 
@@ -53,6 +49,7 @@ struct FVerseReplicatedInputBindingDataArray : public FFastArraySerializer
 
 	//~FFastArraySerializer contract
 	bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms);
+	void PostReplicatedReceive(const FFastArraySerializer::FPostReplicatedReceiveParameters& Parameters);
 	//~End of FFastArraySerializer contract
 	
 	/**
@@ -67,8 +64,6 @@ struct FVerseReplicatedInputBindingDataArray : public FFastArraySerializer
 	
 	/** Set the "owner" of this array, which is the component that sets up the input bindings on the client. */
 	void SetOwner(UVerseReplicatedInputDataComponent* NewOwner);
-	
-	UVerseReplicatedInputDataComponent* GetOwner() const;
 	
 	const TArray<FVerseReplicatedInputBindingData>& GetBindings() const;
 

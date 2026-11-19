@@ -35,19 +35,11 @@ static void PredictsSerializeObjectRefSave(FValueRef&, FRepContext&);
 static void PredictsSerializeObjectRefLoad(FValueRef&, FRepContext&);
 static void PredictsSerializeObjectRef(FValueRef& Val, FRepContext& Context);
 
-static FString ClientClassDebugStr(FRepContext& RepContext, const FPredictsCell::FObjectHeader& Header)
+/** Client: the string of StringID, pending or else live. */
+static const FAnsiString& ClientStringValue(FRepContext& RepContext, FVersePredictsID StringID)
 {
-	if (!Header.ClassCellID.IsValid())
-	{
-		return TEXT("<none>");
-	}
-	FPredictsCell& Cell = RepContext.Cells->FindChecked(Header.ClassCellID);
-	FString Path = StringCast<TCHAR>(*StringCellValue(*RepContext.Cells, Cell.Class.PathStringID)).Get();
-	if (!Cell.Class.Ptr.Get())
-	{
-		Path += TEXT(" (missing class; was it unloaded?)");
-	}
-	return Path;
+	FAnsiString* const* PendingString = RepContext.ClientPendingUpdate->Strings.Find(StringID);
+	return PendingString ? **PendingString : StringCellValue(*RepContext.Cells, StringID);
 }
 
 #if WITH_VERSE_VM
@@ -255,11 +247,13 @@ void PredictsSerializeTopLevelSave(FRepContext& RepContext)
 	}
 }
 
-void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
+bool PredictsSerializeTopLevelLoadDefinitions(FRepContext& RepContext)
 {
 	PREDICTS_LOG_SCOPE(Verbose, RepContext.CallerNode, "%s", __FUNCTION__);
 
 	FArchive& Ar = *RepContext.Ar;
+	check(RepContext.ClientPendingUpdate);
+	VersePredictsNet::FPendingClientUpdate& Pending = *RepContext.ClientPendingUpdate;
 
 	while (!Ar.AtEnd())
 	{
@@ -271,7 +265,7 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 
 		if (CellID.IsDead())
 		{
-			RepContext.DeadCells->Add(CellID.ClearDead());
+			Pending.DeadCells.Add(CellID.ClearDead());
 			continue;
 		}
 
@@ -279,28 +273,27 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 		{
 		case EPredictsKind::String:
 		{
-			checkf(!RepContext.Cells->Find(CellID), TEXT("duplicate cell %s"), *DebugStr(CellID));
+			checkf(!RepContext.Cells->Find(CellID) && !Pending.Strings.Contains(CellID), TEXT("duplicate cell %s"), *DebugStr(CellID));
 			FAnsiString Str;
 			Ar << Str;
-			FPredictsCell Cell{new FAnsiString{MoveTemp(Str)}};
-			RepContext.Cells->Add(CellID, Cell);
+			Pending.Strings.Add(CellID, new FAnsiString{MoveTemp(Str)});
 		}
 		break;
 
 		case EPredictsKind::Class:
 		{
-			checkf(!RepContext.Cells->Find(CellID), TEXT("duplicate cell %s"), *DebugStr(CellID));
+			checkf(!RepContext.Cells->Find(CellID) && !Pending.Classes.Contains(CellID), TEXT("duplicate cell %s"), *DebugStr(CellID));
 			FVersePredictsID PathStringID;
 			PredictsSerialize(PathStringID, RepContext);
 
-			FString ClassPath = StringCast<TCHAR>(*StringCellValue(*RepContext.Cells, PathStringID)).Get();
+			FString ClassPath = StringCast<TCHAR>(*ClientStringValue(RepContext, PathStringID)).Get();
 			UClass* LoadedClass = RepContext.ClientTryLoadClass(ClassPath);
 			if (!LoadedClass)
 			{
 				PREDICTS_LOG(Log, RepContext.CallerNode, "%ls: not available, waiting (%ls)",
 					*DebugStr(CellID), *ClassPath);
 				Ar.Seek(CellStartPos);
-				return;
+				return false;
 			}
 
 			if (RepContext.ClientReceivedFieldLayouts)
@@ -308,60 +301,55 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 				RepContext.ClientReceivedFieldLayouts->Add(CellID, VersePredictsNet::LoadFieldLayout(Ar, LoadedClass));
 			}
 
-			FPredictsCell Cell{FPredictsCell::FClass{LoadedClass, PathStringID}};
-			RepContext.Cells->Add(CellID, Cell);
+			Pending.Classes.Add(CellID, FPredictsCell::FClass{LoadedClass, PathStringID});
 		}
 		break;
 
 		case EPredictsKind::ObjectHeader:
 		{
-			FVersePredictsID ObjectCellID = ObjectCellIDFrom(CellID);
+			VersePredictsNet::FPendingHeader& PendingHeader = Pending.Headers.AddDefaulted_GetRef();
+			PendingHeader.HeaderCellID = CellID;
+			PredictsSerialize(PendingHeader.Header, RepContext);
 
-			FPredictsCell* HeaderCell = RepContext.Cells->Find(CellID);
-			if (!HeaderCell)
-			{
-				// TODO: The server can give this header cell the slot of a header cell whose tombstone is in this same
-				//       payload: TCellTable allocates the first free slot. The tombstone is applied only at commit, so
-				//       this Add replaces the old header cell. Its ManagedID is never deleted, and until commit the
-				//       object bound to the old object cell has no header cell.
-				FPredictsCell NewCell{FPredictsCell::FObjectHeader{}};
-				HeaderCell = &RepContext.Cells->Add(CellID, NewCell);
-			}
-			PredictsSerialize(HeaderCell->ObjectHeader, RepContext);
-
-			if (const bool* bRelevant = RepContext.ClientObjectRelevancy->Find(ObjectCellID);
-				bRelevant && !*bRelevant)
-			{
-				PREDICTS_LOG(Verbose, RepContext.CallerNode, "%ls: irrelevant, skipping",
-					*DebugStr(ObjectCellID));
-				break;
-			}
-
-			UObject* Obj = RepContext.ClientTryLoadObject(ObjectCellID);
-			if (!Obj)
-			{
-				PREDICTS_LOG(Log, RepContext.CallerNode,
-					"%ls: not available, waiting (class=%ls, nativectx=0x%08x)",
-					*DebugStr(ObjectCellID), *ClientClassDebugStr(RepContext, HeaderCell->ObjectHeader),
-					HeaderCell->ObjectHeader.ManagedContext);
-				Ar.Seek(CellStartPos);
-				return;
-			}
-			else
-			{
-				PREDICTS_LOG(VeryVerbose, RepContext.CallerNode, "%ls: loaded", *DebugStr(ObjectCellID));
-			}
+			// A header that is not ready stays pending and reading goes on; the commit waits until the client's retries resolve it.
+			RepContext.ClientResolvePendingHeader(Pending.Headers.Num() - 1);
 		}
 		break;
 
+		default:
+			// The payload's first Object or Function cell ends its definitions.
+			Ar.Seek(CellStartPos);
+			return true;
+		}
+	}
+
+	return true;
+}
+
+void PredictsSerializeTopLevelLoadState(FRepContext& RepContext)
+{
+	PREDICTS_LOG_SCOPE(Verbose, RepContext.CallerNode, "%s", __FUNCTION__);
+
+	FArchive& Ar = *RepContext.Ar;
+	check(RepContext.ClientPendingUpdate);
+	VersePredictsNet::FPendingClientUpdate& Pending = *RepContext.ClientPendingUpdate;
+
+	while (!Ar.AtEnd())
+	{
+		FVersePredictsID CellID;
+		PredictsSerialize(CellID, RepContext);
+		PREDICTS_LOG_SCOPE(Verbose, RepContext.CallerNode, "%ls", *DebugStr(CellID));
+		checkf(!CellID.IsDead(), TEXT("tombstone %s after the payload's definitions"), *DebugStr(CellID));
+
+		switch (CellID.Kind())
+		{
 		case EPredictsKind::Object:
 		{
 			uint32 SkipFieldsOffset{0};
 			Ar << SkipFieldsOffset;
 			check(SkipFieldsOffset);
 
-			if (const bool* bNetRelevant = RepContext.ClientObjectRelevancy->Find(CellID);
-				bNetRelevant && !*bNetRelevant)
+			if (!RepContext.ClientObjectRelevancy->IsRelevant(CellID))
 			{
 				PREDICTS_LOG(Verbose, RepContext.CallerNode, "%ls: irrelevant, skipping fields",
 					*DebugStr(CellID));
@@ -420,7 +408,7 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 			PredictsSerialize(FuncVal.SelfID, RepContext);
 			PredictsSerialize(FuncVal.FuncNameStringID, RepContext);
 
-			RepContext.ClientPendingFuncCells->Add({CellID, FuncVal});
+			Pending.FuncCells.Add({CellID, FuncVal});
 		}
 		break;
 
@@ -802,7 +790,7 @@ static void PredictsSerializeObjectRefLoad(FValueRef& Value, FRepContext& RepCon
 	UObject* Obj = RepContext.FindObjectWithID(ObjectCellID);
 	if (!Obj && ObjectCellID.Kind() == EPredictsKind::VObjectStub)
 	{
-		Obj = RepContext.ClientTryLoadObject(ObjectCellID);
+		Obj = RepContext.ClientNewVObjectStub(ObjectCellID);
 		check(Obj);
 	}
 
@@ -812,8 +800,7 @@ static void PredictsSerializeObjectRefLoad(FValueRef& Value, FRepContext& RepCon
 	}
 	else if (ObjectCellID.IsValid())
 	{
-		const bool* bRelevant = RepContext.ClientObjectRelevancy ? RepContext.ClientObjectRelevancy->Find(ObjectCellID) : nullptr;
-		if (bRelevant && !*bRelevant)
+		if (RepContext.ClientObjectRelevancy && !RepContext.ClientObjectRelevancy->IsRelevant(ObjectCellID))
 		{
 			RepContext.bClientIrrelevantRef = true;
 		}

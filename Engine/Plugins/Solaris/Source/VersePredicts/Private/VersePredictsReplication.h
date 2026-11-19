@@ -492,9 +492,11 @@ public:
 	void Server_SetNodeID(FVersePredictsNode NodeID);
 	FVersePredictsNode NodeID() const { return FVersePredictsNode{RawNodeID}; }
 
-	TMap<FVersePredictsID, bool>* ClientObjectRelevancy{nullptr};
+	VersePredictsNet::FClientObjectRelevancy* ClientObjectRelevancy{nullptr};
 	/** The owning client node's counters; set and cleared with ClientObjectRelevancy. */
 	FVersePredictsClientStats* ClientStats{nullptr};
+	/** The owning client node's state of the payload being loaded; set and cleared with ClientObjectRelevancy. */
+	VersePredictsNet::FPendingClientUpdate* ClientPendingUpdate{nullptr};
 
 	UFUNCTION()
 	void OnRep_NodeID();
@@ -510,16 +512,16 @@ public:
 	{
 		ClientObjectRelevancy = nullptr;
 		ClientStats = nullptr;
+		ClientPendingUpdate = nullptr;
 		State = EState::Stale;
 	}
 
 	void DebugAssertNoStagedFields(bool bExpectPendingPayload) const
 	{
-		checkf(PendingClientUpdate.AllPredictsVars.IsEmpty(), TEXT("Client has staged predicts fields"));
+		checkf(!ClientPendingUpdate || ClientPendingUpdate->Fields.IsEmpty(), TEXT("Client has pending predicts fields"));
 
-		const bool bPayloadPending = CurrentPayload.Pos < CurrentPayload.Data.Num();
-		checkf(bPayloadPending == bExpectPendingPayload,
-			TEXT("Unexpected pending payload state: expected %d, got %d"), bExpectPendingPayload, bPayloadPending);
+		checkf(CurrentPayload.IsSet() == bExpectPendingPayload,
+			TEXT("Unexpected pending payload state: expected %d, got %d"), bExpectPendingPayload, CurrentPayload.IsSet());
 	}
 
 private:
@@ -557,9 +559,9 @@ private:
 
 	VersePredictsNet::FChunk PendingPayload;
 	VersePredictsNet::FChunk PendingOOBPayload;
-	VersePredictsNet::FPendingClientUpdate PendingClientUpdate;
 
-	VersePredictsNet::FChunk CurrentPayload;
+	/** The payload being loaded. Kept until it commits, even when the reader has reached its end. */
+	TOptional<VersePredictsNet::FChunk> CurrentPayload;
 	uint64 CurrentPayloadServerFrame{0};
 	TIndirectArray<TArray<uint8>> QueuedCompressedPayloads;
 	bool bRetryScheduled{false};
@@ -701,7 +703,7 @@ private:
 	/** Applies an object's pending records once the object's state is whole, with their frame; true when applied. */
 	bool ClientApplyPendingRecords(VersePredictsNet::FReplicationContext& RepContext, FVersePredictsID ObjectCellID, FPendingRecords& Pending);
 
-	/** Drops staged values of the current definitions payload's objects that a newer field record already applied. */
+	/** Drops the field values of the current definitions payload's objects that a newer field record already applied. */
 	void ClientDropSupersededObjectState(VersePredictsNet::FReplicationContext& RepContext);
 
 	/** After the current definitions payload applied: its objects' state is whole at the record each follows on from. */
@@ -712,18 +714,16 @@ private:
 	// the client's circuit breaker.
 	void ClientHandleDataStreamDesync();
 
-	void ClientHandleNetUpdate(FArchive* Ar);
+	/** Returns true only after the current payload commits. */
+	bool ClientHandleNetUpdate(FArchive& Ar);
 	/** Applies a relevancy section; false when it doesn't decompress. */
 	bool ClientApplyOOBData(VersePredictsNet::FChunk& CompressedOOB);
 	void ClientQueuePayload(TArray<uint8>&& CompressedPayload);
 	void TryAdvancePayloadQueue();
 	void ApplyPendingClientUpdateTo(VersePredictsNet::FReplicationContext&);
-	// frees the field values staged for a payload that will never be applied.
-	void DiscardPendingClientUpdate();
 
-	/** Hands one object's staged field values to the fields-received listeners with ServerFrame, writes the fields they didn't claim, and frees the staged values. Returns whether any field was written or claimed. */
-	bool ApplyStagedFields(VersePredictsNet::FReplicationContext&, FVersePredictsID SelfID, TMap<FAnsiString, VersePredictsNet::FValueRef>& StagedVars, uint64 ServerFrame);
-	virtual void BeginDestroy() override;
+	/** Hands one object's pending field values to the fields-received listeners with ServerFrame, writes the fields they didn't claim, and frees the pending values. Returns whether any field was written or claimed. */
+	bool ApplyPendingFields(VersePredictsNet::FReplicationContext&, FVersePredictsID SelfID, TMap<FAnsiString, VersePredictsNet::FValueRef>& PendingVars, uint64 ServerFrame);
 
 #if WITH_ENGINE
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;

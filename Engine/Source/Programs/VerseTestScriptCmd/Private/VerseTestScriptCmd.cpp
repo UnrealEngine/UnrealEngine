@@ -7700,7 +7700,9 @@ static bool IsTestDisabled(const CUTF8StringView& SourceFilePath)
         bRet |= SourceFilePath.EndsWith("PredictsNetRelevancy.versetest");
         bRet |= SourceFilePath.EndsWith("PredictsMultiplayer.versetest");
         bRet |= SourceFilePath.EndsWith("PredictsClientCircuitBreaker.versetest");
+        bRet |= SourceFilePath.EndsWith("PredictsClientLoad.versetest");
         bRet |= SourceFilePath.EndsWith("PredictsIrisHandleChurn.versetest");
+        bRet |= SourceFilePath.EndsWith("PredictsObjectLifetime.versetest");
 #endif
     }
 

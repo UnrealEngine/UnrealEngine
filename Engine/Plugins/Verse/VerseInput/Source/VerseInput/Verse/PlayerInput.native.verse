@@ -235,8 +235,8 @@ Input<public> := module:
         @doc("Removes the given input_mapping from the player, which will disable the input_actions within it from being processed and prevent them from executing events.")
         RemoveInputMapping<public><native>(InputMapping:input_mapping):void
 
-        @doc("Returns the input_events object for the given input_action, allowing you to bind to events for this action.")
-        GetInputEvents<public><native>(ActionToBind:input_action(t) where t:type)<predicts>:input_events(t)
+        @doc("Returns the input_events for this action. Subscribe during server setup; a handler marked <predicts> can also run on clients.")
+        GetInputEvents<public><native>(ActionToBind:input_action(t) where t:type):input_events(t)
 
         @doc("The player's current preferred input method, updated when the player switches between keyboard/mouse, gamepad, or touch.")
         var<internal> PreferredInputMethod<native><public>:input_method = input_method.KeyboardAndMouse

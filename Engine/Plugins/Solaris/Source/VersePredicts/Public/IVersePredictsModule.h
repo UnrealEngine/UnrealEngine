@@ -56,6 +56,9 @@ public:
 	// client: `true` if Obj is known to this client's <predicts> runtime
 	UE_API bool IsClientObject(const UObject* Obj);
 
+	/** True if Obj is registered on a client and currently usable by Predicts. Game thread only. */
+	UE_API bool IsBoundClientObjectUsable(const UObject* Obj);
+
 	// Returns an ID whose IsValid() is false if Obj is not registered with <predicts>.
 	UE_API FVersePredictsID ObjectIdOf(const UObject* Obj, FVersePredictsNode* OutNode = nullptr);
 
@@ -109,6 +112,7 @@ public:
 	// The function cell that currently stands for the subscription ServerRegisterPredictsFunc returned
 	// SubscriptionID for; invalid while it has none.
 	FVersePredictsID DebugServerFuncCellID(FVersePredictsID SubscriptionID);
+	void DebugClientReceiveInvalidPacket();
 #endif
 	void DebugSetObjectRelevancy(UObject* Obj, FVersePredictsNode ClientNode, bool bRelevant);
 	void DebugNetModeOverrideServer();

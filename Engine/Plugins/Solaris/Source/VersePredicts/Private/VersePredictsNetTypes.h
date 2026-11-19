@@ -6,7 +6,9 @@
 #include "Containers/BitArray.h"
 #include "Misc/EnumClassFlags.h"
 #include "Net/Core/NetBitArray.h"
+#include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "VersePredictsFieldLayout.h"
 #include "VersePredictsTypes.h"
 
 class UWorld;
@@ -67,8 +69,6 @@ namespace VersePredictsNet
 	using TWeakObjSet = TSet<TWeakObjectPtr<KeyType>,
 							 TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<KeyType>, /* allow duplicate keys = */ false>,
 							 FDefaultSetAllocator>;
-
-	struct FReceivedFieldLayout;
 
 	struct FChunk
 	{
@@ -362,6 +362,9 @@ namespace VersePredictsNet
 			EPredictsKind Kind = ID.Kind();
 			uint32 Slot = ID.Seq();
 			FKindData& Data = DataForKind(Kind);
+			// A slot that is live under another generation still holds that generation's cell, with whatever the cell owns.
+			checkf(Slot >= Data.LiveBits.GetNumBits() || !Data.LiveBits.GetBit(Slot) || Data.Generations[Slot] == ID.Gen(),
+				TEXT("Predicts cell of kind %d added over the live cell in slot %u"), static_cast<int32>(Kind), Slot);
 			Data.EnsureSlot(Slot);
 			Data.LiveBits.SetBit(Slot);
 			Data.Generations[Slot] = ID.Gen();
@@ -657,12 +660,110 @@ namespace VersePredictsNet
 		}
 	};
 
+	/**
+	 * Client: what the server's OOB notices say about each Object cell, by slot. A cell the client has heard nothing about is relevant.
+	 * A slot remembers the newest generation named for it. The server reuses a slot only after tearing its cell down, which it
+	 * announces as dead, so an older generation of a remembered slot reads as irrelevant.
+	 */
+	class FClientObjectRelevancy
+	{
+	public:
+		bool IsRelevant(FVersePredictsID ObjectCellID) const
+		{
+			const int32 Slot = static_cast<int32>(ObjectCellID.Seq());
+			if (ObjectCellID.Kind() != EPredictsKind::Object || !Notices.IsValidIndex(Slot))
+			{
+				return true;
+			}
+
+			const uint64 Notice = Notices[Slot];
+			const uint64 NoticeGeneration = Notice >> 1;
+			if (ObjectCellID.Gen() != NoticeGeneration)
+			{
+				return ObjectCellID.Gen() > NoticeGeneration;
+			}
+			return (Notice & IrrelevantBit) == 0;
+		}
+
+		void Set(FVersePredictsID ObjectCellID, bool bRelevant)
+		{
+			if (ObjectCellID.Kind() != EPredictsKind::Object)
+			{
+				return;
+			}
+
+			const int32 Slot = static_cast<int32>(ObjectCellID.Seq());
+			if (!Notices.IsValidIndex(Slot))
+			{
+				Notices.SetNumZeroed(Slot + 1);
+			}
+
+			if (ObjectCellID.Gen() >= (Notices[Slot] >> 1))
+			{
+				Notices[Slot] = (ObjectCellID.Gen() << 1) | (bRelevant ? 0 : IrrelevantBit);
+			}
+		}
+
+		/** Forgets what was heard about the cell, once its tombstone has removed it. */
+		void Forget(FVersePredictsID ObjectCellID)
+		{
+			const int32 Slot = static_cast<int32>(ObjectCellID.Seq());
+			if (ObjectCellID.Kind() == EPredictsKind::Object && Notices.IsValidIndex(Slot) && (Notices[Slot] >> 1) == ObjectCellID.Gen())
+			{
+				Notices[Slot] = 0;
+			}
+		}
+
+	private:
+		static constexpr uint64 IrrelevantBit = 1;
+
+		/** Per slot: the generation heard of, shifted up by one, with IrrelevantBit below it; 0 while nothing was heard. */
+		TArray<uint64> Notices;
+	};
+
+	/** What a pending header needs when its payload commits. */
+	enum class EPendingHeader : uint8
+	{
+		/** The object is relevant and the client can't provide it yet. */
+		Missing,
+		/** The server has said the object is irrelevant or dead for this client: the header commits without an object. */
+		Irrelevant,
+		/** The cell keeps its live binding. */
+		Kept,
+		/** The pending header holds the object that commit binds. */
+		Found,
+		/** Predicts creates the object at commit, from a class that is loaded. */
+		Shell,
+	};
+
+	/** An ObjectHeader cell of the payload being loaded. */
+	struct FPendingHeader
+	{
+		FVersePredictsID HeaderCellID;
+		/** Owns its ManagedID until commit moves it into the cell table. */
+		FPredictsCell::FObjectHeader Header;
+		/** Held strongly while Need is Found; null otherwise. */
+		TObjectPtr<UObject> Object;
+		/** What the last resolution of the header found. */
+		EPendingHeader Need{EPendingHeader::Missing};
+	};
+
+	/** A main payload's pending state, which commit makes live. Fields, functions and thunks exist only during commit. */
 	struct FPendingClientUpdate
 	{
-		TMap<FVersePredictsID, TMap<FAnsiString, FValueRef>> AllPredictsVars;
-		TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>> PendingFuncCells;
-		TSet<FVersePredictsID> DeadCells;
-		TArray<TFunction<void()>> ClientPostReplicationThunks;
+		TArray<FVersePredictsID> DeadCells;
+		/** Each string is owned here until commit moves it into the cell table. */
+		TMap<FVersePredictsID, FAnsiString*> Strings;
+		TMap<FVersePredictsID, FPredictsCell::FClass> Classes;
+		TMap<FVersePredictsID, FReceivedFieldLayout> FieldLayouts;
+		/** In payload order. */
+		TArray<FPendingHeader> Headers;
+		/** The index in Headers of each resolved header whose Need is Missing, once. */
+		TArray<int32> MissingHeaders;
+
+		TMap<FVersePredictsID, TMap<FAnsiString, FValueRef>> Fields;
+		TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>> FuncCells;
+		TArray<TFunction<void()>> PostReplicationThunks;
 	};
 
 	struct FNetRelevancyState
@@ -822,7 +923,6 @@ namespace VersePredictsNet
 
 		// shared data
 		FDirtyCells* DirtyCells = {};
-		TSet<FVersePredictsID>* DeadCells = {};
 		TCellTable<FPredictsCell>* Cells = {};
 
 		// shared callbacks
@@ -831,6 +931,7 @@ namespace VersePredictsNet
 		TFunction<UObject*(FVersePredictsID)> FindObjectWithID;
 
 		// server-only data
+		TSet<FVersePredictsID>* DeadCells = {};
 		FNetRelevancyState* NetRelevancyState = {};
 		const UE::Net::FNetBitArray* Sendable[Config::MaxClients][FVersePredictsID::NumKinds] = {};
 
@@ -846,9 +947,9 @@ namespace VersePredictsNet
 		bool bServerSerializedAnything = {};
 
 		// client-only data
-		TArray<TFunction<void()>>* ClientPostReplicationThunks = {};
-		TMap<FVersePredictsID, bool>* ClientObjectRelevancy = {};
-		TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>>* ClientPendingFuncCells = {};
+		/** The payload being loaded; owned by the client's state. */
+		FPendingClientUpdate* ClientPendingUpdate = {};
+		FClientObjectRelevancy* ClientObjectRelevancy = {};
 		TMap<FVersePredictsID, TArray<FVersePredictsID>>* ClientFuncIDsByContext = {};
 
 		// client-only scratch
@@ -860,10 +961,14 @@ namespace VersePredictsNet
 		// client-only callbacks
 		TFunction<UClass*(const FString&)> ClientTryLoadClass;
 		TFunction<void()> ClientReleaseClassPins;
-		TFunction<UObject*(FVersePredictsID)> ClientTryLoadObject;
-		TFunction<void(FVersePredictsID, UObject*)> ClientDeferSetManagedObjectID;
-		TFunction<void(FVersePredictsID)> ClientUnlinkCell;
-		TFunction<bool(FVersePredictsID)> ClientIsValidObject;
+		/** Creates and binds the client's stand-in for a server VObject. */
+		TFunction<UObject*(FVersePredictsID)> ClientNewVObjectStub;
+		/** Resolves the pending header at an index of ClientPendingUpdate->Headers as it is read. One that is not ready stays pending and blocks the commit. */
+		TFunction<void(int32)> ClientResolvePendingHeader;
+		/** Resolves again the pending headers whose objects were missing, without changing live bindings. */
+		TFunction<void()> ClientRetryPendingHeaders;
+		/** Commit only when every header is ready; otherwise leave live state unchanged. */
+		TFunction<bool()> ClientCommitDefinitions;
 		TFunction<void(const TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>>&)> ClientOnFuncCellsApplied;
 	};
 }

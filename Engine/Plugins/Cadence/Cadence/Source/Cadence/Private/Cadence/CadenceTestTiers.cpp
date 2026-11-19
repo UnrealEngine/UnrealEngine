@@ -38,8 +38,6 @@ namespace UE::Cadence::Private
 		{ TEXT("p.Resim.ResimulateOnSpecifiedStep"),           { TEXT("1"), TEXT("-1"), TEXT("1"), TEXT("1"), TEXT("1"), TEXT("-1") }, false },
 		{ TEXT("p.Resim.GuardFromPerformanceCollapse"),        { TEXT("1"), TEXT("0"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("0") },  false },
 		{ TEXT("VerseInput.RaiseInputsOnServerFrame"),         { TEXT("1"), TEXT("1"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("1") },  true },
-		/** Off everywhere: player_input lives on the PlayerState, so every client resolves every player's input_events, which observers need to predict other players' Verse input. */
-		{ TEXT("VerseInput.InputEventsOwnerRelevancy"),        { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("0"), TEXT("0") },  true },
 		/** verse.input.simproxy.Forward follows cadence.Enable and cadence.Input.ScheduleForwardedInput in CadenceSceneGraph. */
 	};
 

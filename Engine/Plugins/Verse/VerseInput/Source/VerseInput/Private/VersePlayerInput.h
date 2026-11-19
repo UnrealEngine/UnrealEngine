@@ -87,6 +87,13 @@ namespace verse
 		// Builds the change event and applies the Verse-declared defaults, which NewObject never runs. Call once before RegisterComponent, with a Verse execution context active.
 		void InitializeScreenOrientationFields();
 
+		// Client: this player_input's copy of the server's input_events numbered Serial, made on first use. The copy
+		// has no event fields until Predicts binds it and fills them with its objects for the server's events.
+		input_events* FindOrCreateInputEvents_Client(uint32 Serial);
+
+		virtual UVerseInputEventsBase* FindCurrentInputEvents(const UInputAction* InputAction) override;
+		virtual void ForEachUsableClientInputEvents(TFunctionRef<void(const UVerseInputEventsBase&)> Visit) const override;
+
 		TPtr<Einput_method> PreferredInputMethod;
 		TPtr<verse::available_input_devices> AvailableInputDevices;
 		TPtr<bool> SupportsPortrait;
@@ -129,12 +136,6 @@ namespace verse
 
 		virtual UVerseInputEventsBase* GetInputEvents_Internal(const UInputAction* NativeInputAction) override;
 
-		// Client-side allocator for the <predicts>-enabled input_events. Raw NewObject only — the
-		// predicts runtime auto-instantiates the container's <predicts> listenable fields once our
-		// managed-object handler resolves it on the client, so we deliberately do not initialize
-		// them here (matching the proven flow from CL 53625111).
-		virtual UVerseInputEventsBase* AllocateInputEvents_Client(const UInputAction* InputAction) override;
-
 		//~ Begin UVerseReplicatedInputDataComponent Scene Graph input hooks
 		virtual bool DispatchSceneGraphInputEvent(verse::player* Player, const UInputAction* InputAction, const FVector& InputValue, ETriggerEvent TriggerEvent, float ElapsedTime) override;
 		virtual bool HasAnySceneGraphInputSubscribers() const override;
@@ -154,5 +155,12 @@ namespace verse
 		// Cache for ResolveVerseInputAction. GetInputEvents fills it too, since it holds both objects.
 		// Weak: the garbage collector does not see this map, so a collected asset must read as empty.
 		TMap<TObjectKey<const UInputAction>, TWeakObjectPtr<verse::input_action>> VerseActionCache;
+
+		// Server: the serial of the input_events GetInputEvents made last.
+		uint32 LastInputEventsSerial = 0;
+
+		// Client: the copies FindOrCreateInputEvents_Client made, by serial. Weak: Predicts keeps a copy alive while a
+		// payload or a binding needs it, and an entry whose copy was collected goes when the next copy is added.
+		TMap<uint32, TWeakObjectPtr<input_events>> ClientInputEventsBySerial;
 	};
 }

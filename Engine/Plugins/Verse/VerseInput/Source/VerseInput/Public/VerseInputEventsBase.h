@@ -33,16 +33,24 @@ public:
 	virtual verse::subscribable_event_intrnl* GetDetectionOngoingEvent() const PURE_VIRTUAL(UVerseInputEventsBase::GetDetectionOngoingEvent, return nullptr;);
 	virtual verse::subscribable_event_intrnl* GetDetectionEndEvent() const PURE_VIRTUAL(UVerseInputEventsBase::GetDetectionEndEvent, return nullptr;);
 
-	/** The UInputAction this events container is associated with on this node. Set by the
-	 *  UVerseReplicatedInputDataComponent code that creates the container. Used by the predicts
-	 *  managed-object handler to round-trip a stable identity across the network without iterating
-	 *  the parent component's event map. Local-only — never replicated; both server and client
-	 *  set this themselves once they know which action a container belongs to.
+	/** The UInputAction this events container is associated with on this node, for an owner whose predicts
+	 *  managed-object handler names the container by its action. Set by the code that creates the
+	 *  container. Local-only — never replicated; both server and client set this themselves once they
+	 *  know which action a container belongs to.
 	 */
 	void SetAssociatedInputAction(const UInputAction* InInputAction) { AssociatedInputAction = InInputAction; }
 	const UInputAction* GetAssociatedInputAction() const { return AssociatedInputAction; }
 
+	/** The number the component that created this container on the server gave it, never used twice by
+	 *  one component. A client's copy of the container carries the same number. 0 for a container that
+	 *  was not numbered.
+	 */
+	void SetSerial(uint32 InSerial) { Serial = InSerial; }
+	uint32 GetSerial() const { return Serial; }
+
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<const UInputAction> AssociatedInputAction;
+
+	uint32 Serial = 0;
 };

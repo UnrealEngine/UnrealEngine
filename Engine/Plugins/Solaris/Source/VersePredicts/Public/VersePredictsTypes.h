@@ -229,6 +229,10 @@ struct FVersePredictsManagedObjectHandler
 	// `ClientIsObjectValidWithoutID`, avoiding construction of the managed-ID reader on each check.
 	// Define at most one of the two validity callbacks.
 	//
+	// `ClientFindObjectWithID` returns a different object for each server object that exists at the same
+	// time. An object it returned for one server object may be returned for another only after the server
+	// has ended the first.
+	//
 	// Register handlers via `IVersePredictsModule::WithManagedObjectHandler`.
 
 	TFunction<bool(UObject*)> ServerClaimObject;

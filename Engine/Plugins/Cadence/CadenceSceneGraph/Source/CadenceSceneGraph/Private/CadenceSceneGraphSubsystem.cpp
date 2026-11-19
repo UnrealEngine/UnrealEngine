@@ -104,7 +104,7 @@ UObject* UE::CadenceSceneGraph::ResolvePredictedStateOwner(UObject* Object)
 
 namespace UE::CadenceSceneGraph
 {
-	/** Verse-side features only Cadence uses; each is off by default and follows cadence.Enable. VerseInput.InputEventsOwnerRelevancy stays off: player_input lives on the PlayerState, so every client resolves every player's input_events, which observers need to predict other players' Verse input. */
+	/** Verse-side features only Cadence uses; each is off by default and follows cadence.Enable. */
 	static const TCHAR* const VerseIntegrationCVarNames[] =
 	{
 		TEXT("SceneGraph.Transform.StampReplicatedServerFrame"),
@@ -860,6 +860,15 @@ void UCadenceSceneGraphSubsystem::GatherSubscribedDrivers(UWorld& World)
 	bSubscribedDriversDirty = false;
 	bDriverContextsPending = false;
 	LastDriverGatherFrame = GFrameCounter;
+
+	for (TMap<TWeakObjectPtr<const UObject>, FDelegateHandle>::TIterator It = DriverRegistrationListeners.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
 	const AGameStateBase* GameState = World.GetNetMode() == NM_Client ? World.GetGameState() : nullptr;
 	if (GameState == nullptr)
 	{
@@ -880,14 +889,9 @@ void UCadenceSceneGraphSubsystem::GatherSubscribedDrivers(UWorld& World)
 		{
 			continue;
 		}
-		ForEachObjectWithOuter(PlayerInput, [this, &Predicts, Player](UObject* Object)
+		PlayerInput->ForEachUsableClientInputEvents([this, &Predicts, Player](const UVerseInputEventsBase& Events)
 		{
-			const UVerseInputEventsBase* Events = Cast<UVerseInputEventsBase>(Object);
-			if (!IsValid(Events))
-			{
-				return;
-			}
-			const verse::subscribable_event_intrnl* EventObjects[] = { Events->GetActivationTriggeredEvent(), Events->GetActivationCanceledEvent(), Events->GetDetectionBeginEvent(), Events->GetDetectionOngoingEvent(), Events->GetDetectionEndEvent() };
+			const verse::subscribable_event_intrnl* EventObjects[] = { Events.GetActivationTriggeredEvent(), Events.GetActivationCanceledEvent(), Events.GetDetectionBeginEvent(), Events.GetDetectionOngoingEvent(), Events.GetDetectionEndEvent() };
 			for (const verse::subscribable_event_intrnl* Event : EventObjects)
 			{
 				FVersePredictsNode Node;
@@ -906,7 +910,7 @@ void UCadenceSceneGraphSubsystem::GatherSubscribedDrivers(UWorld& World)
 					}
 				});
 			}
-		}, EGetObjectsFlags::None);
+		});
 	}
 }
 

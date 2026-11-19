@@ -1124,28 +1124,6 @@ AVersePredictsClientConnection::AVersePredictsClientConnection()
 #endif
 }
 
-void AVersePredictsClientConnection::BeginDestroy()
-{
-	DiscardPendingClientUpdate();
-	Super::BeginDestroy();
-}
-
-void AVersePredictsClientConnection::DiscardPendingClientUpdate()
-{
-	for (auto& [_, PendingVars] : PendingClientUpdate.AllPredictsVars)
-	{
-		for (auto& [FieldName, VarRef] : PendingVars)
-		{
-			if (VarRef.Data)
-			{
-				VarRef.Prop->DestroyValue(VarRef.Data);
-				FMemory::Free(VarRef.Data);
-			}
-		}
-	}
-	PendingClientUpdate = {};
-}
-
 void AVersePredictsClientConnection::Server_SetNodeID(FVersePredictsNode NodeID)
 {
 	check(NodeID.IsClient());
@@ -1353,7 +1331,7 @@ bool AVersePredictsClientConnection::ClientApplyOOBData(VersePredictsNet::FChunk
 		OOBReader << CellID.Value;
 		bool bRelevant = !CellID.IsDead();
 		CellID = CellID.ClearDead();
-		ClientObjectRelevancy->Add(CellID, bRelevant);
+		ClientObjectRelevancy->Set(CellID, bRelevant);
 		bAnyBecameRelevant |= bRelevant;
 #if WITH_ENGINE
 		// Its field records wait for the state the server sends with its header when it is relevant again.
@@ -1515,10 +1493,9 @@ void AVersePredictsClientConnection::ClientStopApplyingServerData()
 {
 	PendingPayload = {};
 	PendingOOBPayload = {};
-	CurrentPayload = {};
+	CurrentPayload.Reset();
 	CurrentPayloadServerFrame = 0;
 	QueuedCompressedPayloads.Empty();
-	DiscardPendingClientUpdate();
 	// Their timers are the client state's, which a resync replaces: a later retry must be able to schedule again.
 	bRetryScheduled = false;
 #if WITH_ENGINE
@@ -1657,7 +1634,7 @@ void AVersePredictsClientConnection::TryAdvancePayloadQueue()
 
 	for (;;)
 	{
-		if (CurrentPayload.Pos >= CurrentPayload.Data.Num())
+		if (!CurrentPayload.IsSet())
 		{
 			if (QueuedCompressedPayloads.IsEmpty())
 			{
@@ -1680,12 +1657,12 @@ void AVersePredictsClientConnection::TryAdvancePayloadQueue()
 			}
 #endif
 
-			if (!DecompressPayload(Compressed, CurrentPayload.Data))
+			VersePredictsNet::FChunk& Payload = CurrentPayload.Emplace();
+			if (!DecompressPayload(Compressed, Payload.Data))
 			{
 				ClientHandleDataStreamDesync();
 				return;
 			}
-			CurrentPayload.Pos = 0;
 
 			/** Each payload starts with the server frame it was serialized at; 0 when it carries nothing. */
 			CurrentPayloadServerFrame = 0;
@@ -1693,9 +1670,9 @@ void AVersePredictsClientConnection::TryAdvancePayloadQueue()
 			CurrentPayloadFieldSerial = 0;
 			CurrentPayloadObjectBases.Reset();
 #endif
-			if (!CurrentPayload.Data.IsEmpty())
+			if (!Payload.Data.IsEmpty())
 			{
-				FMemoryReader FrameReader{CurrentPayload.Data};
+				FMemoryReader FrameReader{Payload.Data};
 				FrameReader << CurrentPayloadServerFrame;
 #if WITH_ENGINE
 				if (bDefinitionsOverStreams)
@@ -1713,32 +1690,38 @@ void AVersePredictsClientConnection::TryAdvancePayloadQueue()
 					}
 				}
 #endif
-				CurrentPayload.Pos = FrameReader.Tell();
+				Payload.Pos = FrameReader.Tell();
 			}
 		}
 
-		FMemoryReader PayloadReader{CurrentPayload.Data};
-		PayloadReader.Seek(CurrentPayload.Pos);
-		ClientHandleNetUpdate(&PayloadReader);
-		CurrentPayload.Pos = PayloadReader.Tell();
-
-		if (CurrentPayload.Pos < CurrentPayload.Data.Num())
+		FMemoryReader PayloadReader{CurrentPayload->Data};
+		PayloadReader.Seek(CurrentPayload->Pos);
+		const bool bCommitted = ClientHandleNetUpdate(PayloadReader);
+		if (!bCommitted)
 		{
+			CurrentPayload->Pos = PayloadReader.Tell();
 			return;
 		}
+
+		CurrentPayload.Reset();
+#if WITH_ENGINE
+		ClientEndRearmResyncWait();
+#endif
 	}
 }
 
-void AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive* Ar)
+bool AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive& Ar)
 {
 	PREDICTS_LOG_SCOPE(Verbose, NodeID(), "ClientHandleNetUpdate");
 	check(NodeID().IsClient());
+	check(ClientPendingUpdate);
+	VersePredictsNet::FPendingClientUpdate& Pending = *ClientPendingUpdate;
 
 	FRepContext RepContext;
-	RepContext.Ar = Ar;
+	RepContext.Ar = &Ar;
 	RepContext.CallerNode = NodeID();
 	RepContext.ClientNode = NodeID();
-	RepContext.ClientPostReplicationThunks = &PendingClientUpdate.ClientPostReplicationThunks;
+	RepContext.ClientPendingUpdate = &Pending;
 	PredictsHooks::PreReplication(RepContext);
 
 	FRepContext ClientRepContext{RepContext};
@@ -1751,30 +1734,26 @@ void AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive* Ar)
 		RepContext.GetObjectField(ObjectCellID, FieldName, DestRef);
 		check(DestRef.IsValid());
 
-		VersePredictsNet::FValueRef& TempRef = PendingClientUpdate.AllPredictsVars.FindOrAdd(ObjectCellID).FindOrAdd(FieldName);
-		if (!TempRef.IsValid())
+		VersePredictsNet::FValueRef& PendingRef = Pending.Fields.FindOrAdd(ObjectCellID).FindOrAdd(FieldName);
+		if (!PendingRef.IsValid())
 		{
-			TempRef.Prop = DestRef.Prop;
-			TempRef.Data = DestRef.Prop->AllocateAndInitializeValue();
+			PendingRef.Prop = DestRef.Prop;
+			PendingRef.Data = DestRef.Prop->AllocateAndInitializeValue();
 		}
-		check(TempRef.IsValid());
-		OutRef = TempRef;
+		check(PendingRef.IsValid());
+		OutRef = PendingRef;
 	};
 
-	ClientRepContext.DeadCells = &PendingClientUpdate.DeadCells;
-	ClientRepContext.ClientPendingFuncCells = &PendingClientUpdate.PendingFuncCells;
 #if WITH_ENGINE
-	ClientRepContext.ClientReceivedFieldLayouts = bDefinitionsOverStreams ? &ReceivedFieldLayouts : nullptr;
+	ClientRepContext.ClientReceivedFieldLayouts = bDefinitionsOverStreams ? &Pending.FieldLayouts : nullptr;
 #endif
 
-	if (Ar)
-	{
-		PredictsSerializeTopLevelLoad(ClientRepContext);
-	}
+	// Resolve again the headers whose objects were missing, before continuing from the saved read position.
+	RepContext.ClientRetryPendingHeaders();
+	const bool bDefinitionsRead = PredictsSerializeTopLevelLoadDefinitions(ClientRepContext);
 
-	if (Ar && !Ar->AtEnd())
+	if (!bDefinitionsRead || !RepContext.ClientCommitDefinitions())
 	{
-		// !AtEnd means, "found some object ref we can't load yet"; schedule retry
 		if (!bRetryScheduled)
 		{
 			const float RetryDelaySeconds = FMath::Max(0.0f, Verse::CVarPredictsClientLoadRetryDelaySeconds.GetValueOnAnyThread());
@@ -1788,8 +1767,19 @@ void AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive* Ar)
 				}
 			});
 		}
-		return;
+		return false;
 	}
+
+	// The payload's tombstones, cells and bindings are live from here on; the rest of it is read and applied without stopping.
+#if WITH_ENGINE
+	if (bDefinitionsOverStreams)
+	{
+		ReceivedFieldLayouts.Append(MoveTemp(Pending.FieldLayouts));
+		ClientRepContext.ClientReceivedFieldLayouts = &ReceivedFieldLayouts;
+	}
+#endif
+
+	PredictsSerializeTopLevelLoadState(ClientRepContext);
 
 #if WITH_ENGINE
 	if (bDefinitionsOverStreams)
@@ -1803,24 +1793,21 @@ void AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive* Ar)
 	ClientApplyObjectBases(RepContext);
 	ClientRetryPendingFields();
 #endif
-	PendingClientUpdate = {};
-	CurrentPayload = {};
-#if WITH_ENGINE
-	ClientEndRearmResyncWait();
-#endif
+	Pending = {};
+	return true;
 }
 
-bool AVersePredictsClientConnection::ApplyStagedFields(FRepContext& RepContext, FVersePredictsID SelfID, TMap<FAnsiString, VersePredictsNet::FValueRef>& StagedVars, uint64 ServerFrame)
+bool AVersePredictsClientConnection::ApplyPendingFields(FRepContext& RepContext, FVersePredictsID SelfID, TMap<FAnsiString, VersePredictsNet::FValueRef>& PendingVars, uint64 ServerFrame)
 {
 	PREDICTS_LOG_SCOPE(VeryVerbose, NodeID(), "commit fields of %ls", *DebugStr(SelfID));
 
-	/** Listeners may apply fields themselves, for example by the frame they belong to. Built in StagedVars order, which the write loop below relies on. */
+	/** Listeners may apply fields themselves, for example by the frame they belong to. Built in PendingVars order, which the write loop below relies on. */
 	TArray<FPredictsReceivedField, TInlineAllocator<8>> ReceivedFields;
 	if (PredictsHooks::ClientHasFieldsReceivedListener())
 	{
 		if (UObject* Object = RepContext.FindObjectWithID(SelfID))
 		{
-			for (auto& [FieldName, SrcRef] : StagedVars)
+			for (auto& [FieldName, SrcRef] : PendingVars)
 			{
 				ReceivedFields.Add(FPredictsReceivedField{SrcRef.Prop, SrcRef.Data});
 			}
@@ -1830,7 +1817,7 @@ bool AVersePredictsClientConnection::ApplyStagedFields(FRepContext& RepContext, 
 
 	int32 FieldIndex = 0;
 	bool bWroteAnyField = false;
-	for (auto& [FieldName, SrcRef] : StagedVars)
+	for (auto& [FieldName, SrcRef] : PendingVars)
 	{
 		check(SrcRef.IsValid());
 
@@ -1846,9 +1833,7 @@ bool AVersePredictsClientConnection::ApplyStagedFields(FRepContext& RepContext, 
 		RepContext.GetObjectField(SelfID, FieldName, DestRef);
 		if (!DestRef.IsValid())
 		{
-			// `DestRef` can be invalid here if the object in question was successfully loaded
-			// during `ClientTryFixupMissingManagedObjectsInPendingUpdate` but then marked as
-			// garbage (eg. became irrelevant) before `ApplyPendingClientUpdate` had a chance to run.
+			// A fields-received listener can invalidate the target before the stock write.
 			PREDICTS_LOG(Verbose, NodeID(), "object was destroyed; skip writing fields");
 			break;
 		}
@@ -1858,7 +1843,7 @@ bool AVersePredictsClientConnection::ApplyStagedFields(FRepContext& RepContext, 
 		bWroteAnyField = true;
 	}
 
-	for (auto& [_, SrcRef] : StagedVars)
+	for (auto& [_, SrcRef] : PendingVars)
 	{
 		SrcRef.Prop->DestroyValue(SrcRef.Data);
 		FMemory::Free(SrcRef.Data);
@@ -1873,14 +1858,17 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 {
 	PREDICTS_LOG_SCOPE(Verbose, NodeID(), "ApplyPendingClientUpdate");
 
+	check(RepContext.ClientPendingUpdate);
+	VersePredictsNet::FPendingClientUpdate& Pending = *RepContext.ClientPendingUpdate;
+
 #if !UE_BUILD_SHIPPING
 	TArray<FVersePredictsID> AppliedObjects;
-	AppliedObjects.Reserve(PendingClientUpdate.AllPredictsVars.Num());
+	AppliedObjects.Reserve(Pending.Fields.Num());
 #endif
 
-	for (auto& [SelfID, PendingVars] : PendingClientUpdate.AllPredictsVars)
+	for (auto& [SelfID, PendingVars] : Pending.Fields)
 	{
-		[[maybe_unused]] const bool bAppliedAny = ApplyStagedFields(RepContext, SelfID, PendingVars, CurrentPayloadServerFrame);
+		[[maybe_unused]] const bool bAppliedAny = ApplyPendingFields(RepContext, SelfID, PendingVars, CurrentPayloadServerFrame);
 #if !UE_BUILD_SHIPPING
 		if (bAppliedAny)
 		{
@@ -1889,12 +1877,8 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 #endif
 	}
 
-	for (const auto& [FuncID, FuncVal] : PendingClientUpdate.PendingFuncCells)
+	for (const auto& [FuncID, FuncVal] : Pending.FuncCells)
 	{
-		// TODO: The server can give this function cell the slot of a function cell whose tombstone is in this same
-		//       payload: TCellTable allocates the first free slot. The tombstones are applied after this loop, so
-		//       this Add replaces the old function cell and its tombstone finds nothing to remove. The old ID then
-		//       stays in ClientFuncIDsByContext, where ClientNumPredictsFuncsInContext counts it.
 		FPredictsCell Cell{FuncVal};
 		RepContext.Cells->Add(FuncID, Cell);
 
@@ -1904,10 +1888,9 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 		}
 	}
 
-	for (FVersePredictsID DeadCellID : PendingClientUpdate.DeadCells)
-	{
-		RepContext.ClientUnlinkCell(DeadCellID);
 #if WITH_ENGINE
+	for (FVersePredictsID DeadCellID : Pending.DeadCells)
+	{
 		PendingFields.Remove(DeadCellID);
 		PendingRecords.Remove(DeadCellID);
 		ReliableRecords.Remove(DeadCellID);
@@ -1922,12 +1905,11 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 		{
 			RemovedObjectCells.Add(DeadCellID, FPlatformTime::Seconds());
 		}
-#endif
 	}
+#endif
 
 	{
-		check(RepContext.ClientPostReplicationThunks);
-		TArray<TFunction<void()>> Thunks = ::MoveTemp(*RepContext.ClientPostReplicationThunks);
+		TArray<TFunction<void()>> Thunks = ::MoveTemp(Pending.PostReplicationThunks);
 		PREDICTS_LOG_SCOPE(Verbose, NodeID(), "running %d post-replication thunk(s)", Thunks.Num());
 		for (TFunction<void()>& Thunk : Thunks)
 		{
@@ -1936,7 +1918,7 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 	}
 
 	check(RepContext.ClientOnFuncCellsApplied);
-	RepContext.ClientOnFuncCellsApplied(PendingClientUpdate.PendingFuncCells);
+	RepContext.ClientOnFuncCellsApplied(Pending.FuncCells);
 
 #if !UE_BUILD_SHIPPING
 	if (VersePredictsTest::ClientOnPayloadApplied.IsBound())

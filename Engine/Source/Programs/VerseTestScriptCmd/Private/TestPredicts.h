@@ -67,6 +67,8 @@ public:
     void SetNetRelevantForClient(bool bRelevant, int64 ClientID);
     void SetIrisScopeForClient(bool bRelevant, int64 ClientID);
     void NotifyIrisScopeChangedForClient(int64 ClientID);
+    TOptional<TNonNullPtr<managed_with_net_relevancy>> ClientReplica() const;
+    void SetClientHandlerValid(bool bValid) { bClientHandlerValid = bValid; }
     void SetIrisRelevancyPending(bool bPending) { bIrisRelevancyPending = bPending; }
     void SetAlwaysRelevant(bool bValue) { bAlwaysRelevant = bValue; }
     void SetNeverRelevant(bool bValue) { bNeverRelevant = bValue; }
@@ -84,6 +86,8 @@ public:
 
     void SetYTo3() { Y.Set(3, this); }
 
+    bool bClientHandlerValid{true};
+
     // Server: the clients whose Iris scope holds this object.
     TSet<FVersePredictsNode> RelevantForNode;
     TWeakObjectPtr<managed_with_net_relevancy> RelevancySource;
@@ -98,6 +102,8 @@ public:
     // Server: the identity an AlwaysRelevant object is sent with; it does not depend on IrisHandle.
     // Client: set on the object such an identity resolves to, which outlives every handle.
     int32 StableIndex{INDEX_NONE};
+    // Client: the server object whose Iris replica this is, independent of its current handle.
+    TWeakObjectPtr<managed_with_net_relevancy> ReplicaOwner;
     verse::TPtr<int64> Y;
     verse::TPtr<int64> Plain;
     verse::TPtr<int64> Mirror;
@@ -137,6 +143,8 @@ public:
     int64 FireCount() const { return Fires.Num(); }
     TOptional<FVerseValue> FireSelfAt(int64 Index) const;
     TOptional<int64> FireFuncIDAt(int64 Index) const;
+    int64 SubscriptionCount() const { return Event->GetSubscriptionCount(); }
+    int64 CurrentEnumeratedCount();
 
     // Internal: registers the func-registration listener on this client against `Event`.
     // Called from the managed handler's `ClientSetObjectID` thunk, which runs after

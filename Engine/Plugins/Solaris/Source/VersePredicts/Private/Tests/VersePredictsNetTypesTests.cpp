@@ -68,4 +68,62 @@ bool FVersePredictsDirtyCellsClearFieldDirtyTest::RunTest(const FString& Paramet
 	return true;
 }
 
+// What a client reads from the server's notices about an Object slot, across the generations that use the slot.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVersePredictsClientObjectRelevancyGenerationsTest, "Verse.Predicts.ClientObjectRelevancy.Generations",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FVersePredictsClientObjectRelevancyGenerationsTest::RunTest(const FString& Parameters)
+{
+	using namespace VersePredictsNet;
+	const FVersePredictsID Older{EPredictsKind::Object, 3, 1};
+	const FVersePredictsID Newer{EPredictsKind::Object, 3, 2};
+	const FVersePredictsID Newest{EPredictsKind::Object, 3, 3};
+	const FVersePredictsID OtherSlot{EPredictsKind::Object, 4, 1};
+	const FVersePredictsID Header{EPredictsKind::ObjectHeader, 3, 1};
+
+	// A cell the client has heard nothing about is relevant, and a notice is about its own Object slot only.
+	{
+		FClientObjectRelevancy Relevancy;
+		TestTrue(TEXT("a cell never heard of is relevant"), Relevancy.IsRelevant(Older));
+		Relevancy.Set(Older, false);
+		TestFalse(TEXT("an irrelevant notice makes the cell irrelevant"), Relevancy.IsRelevant(Older));
+		TestTrue(TEXT("another slot is not affected"), Relevancy.IsRelevant(OtherSlot));
+		Relevancy.Set(Header, false);
+		TestTrue(TEXT("a cell that is no Object cell stays relevant"), Relevancy.IsRelevant(Header));
+		Relevancy.Set(Older, true);
+		TestTrue(TEXT("a relevant notice makes the cell relevant again"), Relevancy.IsRelevant(Older));
+	}
+
+	// The tombstone of the generation last heard of leaves the slot as if nothing had been heard:
+	// a late reference to that generation then waits for the cell, as a reference to an unknown cell does.
+	{
+		FClientObjectRelevancy Relevancy;
+		Relevancy.Set(Older, false);
+		Relevancy.Forget(Older);
+		TestTrue(TEXT("a forgotten cell is relevant"), Relevancy.IsRelevant(Older));
+	}
+
+	// Once a notice has named a newer generation of the slot, the older generation is irrelevant and its tombstone does not
+	// change that: a late reference to the older generation is applied as null instead of waiting.
+	{
+		FClientObjectRelevancy Relevancy;
+		Relevancy.Set(Older, true);
+		Relevancy.Set(Newer, true);
+		TestFalse(TEXT("the older generation is irrelevant once a newer one is named"), Relevancy.IsRelevant(Older));
+		TestTrue(TEXT("the newer generation is relevant"), Relevancy.IsRelevant(Newer));
+
+		Relevancy.Forget(Older);
+		TestFalse(TEXT("the older generation stays irrelevant after its tombstone"), Relevancy.IsRelevant(Older));
+		TestTrue(TEXT("the older generation's tombstone leaves the newer notice"), Relevancy.IsRelevant(Newer));
+
+		Relevancy.Set(Older, false);
+		TestTrue(TEXT("a late notice about the older generation leaves the newer notice"), Relevancy.IsRelevant(Newer));
+
+		Relevancy.Set(Newer, false);
+		TestFalse(TEXT("an irrelevant notice makes the newer generation irrelevant"), Relevancy.IsRelevant(Newer));
+		TestTrue(TEXT("a generation newer than any named is relevant"), Relevancy.IsRelevant(Newest));
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
