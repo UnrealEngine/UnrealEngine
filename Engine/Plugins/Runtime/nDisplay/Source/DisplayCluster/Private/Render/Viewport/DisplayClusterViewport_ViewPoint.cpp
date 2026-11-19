@@ -265,6 +265,25 @@ bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimal
 		return false;
 	}
 
+	// DoF FocalLength: the lens focal length, taken from the camera view as the camera set it up.
+	// It comes before ClearOverscan(): a CineCamera's overscan scales both its field of view and its DoF sensor width,
+	// and only the two together give the lens. It also comes before the nDisplay frustum is encoded into InOutViewInfo
+	// below: OverrideDepthOfFieldPostProcessSettings() divides by the render frustum's M00 to restore this focal length
+	// for tiles and overscan, so computing it from the render frustum would cancel that.
+	//
+	// Convert FOV to focal length,
+	//
+	// fov = 2 * atan(d/(2*f))
+	// where,
+	//   d = sensor dimension (APS-C 24.576 mm)
+	//   f = focal length
+	//
+	// f = 0.5 * d * (1/tan(fov/2))
+	const bool bHasDepthOfField = InOutViewInfo.PostProcessSettings.DepthOfFieldFocalDistance > 0.0f;
+	const float CameraSensorFocalLength = bHasDepthOfField
+		? 0.5f * InOutViewInfo.PostProcessSettings.DepthOfFieldSensorWidth * InOutViewInfo.CalculateProjectionMatrix().M[0][0]
+		: 0.0f;
+
 	// nDisplay always uses its own overscan - ignore camera overscan settings.
 	InOutViewInfo.ClearOverscan();
 
@@ -276,26 +295,12 @@ bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimal
 		return false;
 	}
 
-	// Save additional data at this point: DoF FocalLength.
-	// This is the lens focal length, so it is taken from the camera view after ClearOverscan() (overscan widens the
-	// frustum, not the lens) and before the nDisplay frustum is encoded into InOutViewInfo below.
-	// OverrideDepthOfFieldPostProcessSettings() divides by the render frustum's M00 to restore this focal length
-	// for tiles and overscan, so computing it from the render frustum would cancel that.
-	if (InOutViewInfo.PostProcessSettings.DepthOfFieldFocalDistance > 0.0f)
+	// Save additional data at this point: DoF FocalLength
+	if (bHasDepthOfField)
 	{
-		// Convert FOV to focal length,
-		//
-		// fov = 2 * atan(d/(2*f))
-		// where,
-		//   d = sensor dimension (APS-C 24.576 mm)
-		//   f = focal length
-		//
-		// f = 0.5 * d * (1/tan(fov/2))
-		const FMatrix CameraProjectionMatrix = InOutViewInfo.CalculateProjectionMatrix();
-
 		FDisplayClusterViewport_Context& DestContext = Contexts[InContextNum];
 
-		DestContext.DepthOfField.SensorFocalLength = 0.5f * InOutViewInfo.PostProcessSettings.DepthOfFieldSensorWidth * CameraProjectionMatrix.M[0][0];
+		DestContext.DepthOfField.SensorFocalLength = CameraSensorFocalLength;
 
 		// Save actual squeeze factor value
 		DestContext.DepthOfField.SqueezeFactor = FMath::Clamp(InOutViewInfo.PostProcessSettings.DepthOfFieldSqueezeFactor, 1.0f, 2.0f);
