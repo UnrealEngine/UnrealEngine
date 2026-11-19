@@ -25,10 +25,20 @@ void UMovieSceneUserThumbnailSettings::PostEditChangeProperty(FPropertyChangedEv
 		BroadcastRedrawThumbnails();
 	}
 	
-	ThumbnailSize.X = FMath::Clamp(ThumbnailSize.X, 1, 1024);
-	ThumbnailSize.Y = FMath::Clamp(ThumbnailSize.Y, 1, 1024);
+	ThumbnailSize = GetClampedThumbnailSize();
 
 	SaveConfig();
+}
+
+FIntPoint UMovieSceneUserThumbnailSettings::GetClampedThumbnailSize() const
+{
+	return FIntPoint(FMath::Clamp(ThumbnailSize.X, 1, 1024), FMath::Clamp(ThumbnailSize.Y, 1, 1024));
+}
+
+void UMovieSceneUserThumbnailSettings::RedrawThumbnails() const
+{
+	// Thumbnail sections listen on the default object, so a script-constructed instance has to broadcast through it
+	GetDefault<UMovieSceneUserThumbnailSettings>()->BroadcastRedrawThumbnails();
 }
 
 void UMovieSceneUserThumbnailSettings::AddReferencedObjects(UObject* InThis, FReferenceCollector& InCollector)

@@ -355,7 +355,10 @@ bool FTrackEditorThumbnailCache::ShouldRegenerateEverything() const
 	const float CurrentScale = CurrentCache.TimeRange.Size<float>() / CurrentCache.AllottedSize.X;
 	const float Threshold = PreviousScale * 0.01f;
 
-	return PreviousCache.DesiredSize != CurrentCache.DesiredSize || !FMath::IsNearlyEqual(PreviousScale, CurrentScale, Threshold);
+	// A quality change can arrive without a redraw request, such as from a batched script write, and still has to replace the thumbnails drawn at the old quality
+	return PreviousCache.DesiredSize != CurrentCache.DesiredSize
+		|| PreviousCache.Quality != CurrentCache.Quality
+		|| !FMath::IsNearlyEqual(PreviousScale, CurrentScale, Threshold);
 }
 
 void FTrackEditorThumbnailCache::DrawThumbnail(FTrackEditorThumbnail& TrackEditorThumbnail)
@@ -420,8 +423,10 @@ void FTrackEditorThumbnailCache::Revalidate(double InCurrentTime)
 		return;
 	}
 
-	// Unbounded sections have an open range, which has no size to lay thumbnails out over
-	if (!CurrentCache.TimeRange.HasLowerBound() || !CurrentCache.TimeRange.HasUpperBound()
+	// Unbounded sections have an open range, which has no size to lay thumbnails out over.
+	// GenerateFront and GenerateBack step by the desired width, so a width of zero or less would never reach the boundary.
+	if (CurrentCache.DesiredSize.X <= 0
+		|| !CurrentCache.TimeRange.HasLowerBound() || !CurrentCache.TimeRange.HasUpperBound()
 		|| FMath::IsNearlyZero(CurrentCache.TimeRange.Size<float>()) || CurrentCache.TimeRange.IsEmpty())
 	{
 		// Can't generate thumbnails for this
