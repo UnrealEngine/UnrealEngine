@@ -59,6 +59,7 @@ namespace UE::Toolset { class FToolsetRegistration; }
  *         When a node has several pins of one direction with the same name, each is "NodeName.PinName#N", N counting from
  *         0 in the node's pin order; the unnumbered name is then rejected as ambiguous. Returned pin paths are numbered so.
  *         An input and an output pin can have the same path: functions taking a pin of either direction then need its Direction.
+ * A pin's settings and editing options are in its node's PinDetails (FCustomizableObjectScriptingNodeInfo::PinDetails).
  *
  * Node types are node class names from ListNodeTypes, e.g. "UCustomizableObjectNodeFloatParameter".
  * Values are in Unreal text export format, e.g. "0.5", "(R=1,G=0,B=0,A=1)" or "/Game/Meshes/SKM_Body.SKM_Body".
@@ -414,10 +415,10 @@ public:
 	UE_API void SetPinName(UObject* ObjectOrMacro, const FString& PinPath, const FString& Name, const FString& Direction = TEXT(""));
 
 	/**
-	 * Sets settings of a pin, as listed in its Properties, as the node's Pin Viewer edits them, as one undo step: e.g. the
-	 * PinMode of a Mesh Section's texture pin ("Mutable" when Mutable must modify the texture, as images projected or added
-	 * by modifiers need), its UVLayoutMode or its ReferenceTexture. Some settings cannot change while the pin is linked
-	 * (e.g. PinMode): set them before linking. The node may rebuild its pins. Nothing is set if any setting cannot be.
+	 * Sets settings of a pin, as listed in its Properties (in its node's PinDetails), as the node's Pin Viewer edits them, as
+	 * one undo step: e.g. the PinMode of a Mesh Section's texture pin ("Mutable" when Mutable must modify the texture, as
+	 * images projected or added by modifiers need), its UVLayoutMode or its ReferenceTexture. Some settings cannot change
+	 * while the pin is linked (e.g. PinMode): set them before linking. The node may rebuild its pins. Nothing is set if any setting cannot be.
 	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
 	 * @param PinPath Path of an input or output pin of the graph: "NodeName.PinName".
 	 * @param Properties Setting name to value, in the format of SetNodeProperties.

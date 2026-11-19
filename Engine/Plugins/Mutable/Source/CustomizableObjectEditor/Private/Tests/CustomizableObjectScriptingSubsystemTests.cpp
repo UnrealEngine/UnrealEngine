@@ -18,6 +18,7 @@
 #include "Algo/AllOf.h"
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Ticker.h"
 #include "Editor.h"
 #include "HAL/FileManager.h"
@@ -192,6 +193,34 @@ BEGIN_DEFINE_SPEC(FCustomizableObjectScriptingSubsystemSpec, "System.Plugins.Mut
 	const FCustomizableObjectScriptingPinInfo* FindPin(const FCustomizableObjectScriptingNodeInfo& Node, const FString& Name, const FString& Direction) const
 	{
 		return Node.Pins.FindByPredicate([&](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Name == Name && Pin.Direction == Direction; });
+	}
+
+
+	/** The details of Pin in Node, or nullptr if Pin is null or Node has none for it. Node must come from a function returning a single node. */
+	const FCustomizableObjectScriptingPinDetails* FindPinDetails(const FCustomizableObjectScriptingNodeInfo& Node, const FCustomizableObjectScriptingPinInfo* Pin) const
+	{
+		if (!Pin)
+		{
+			return nullptr;
+		}
+
+		return Node.PinDetails.FindByPredicate([Pin](const FCustomizableObjectScriptingPinDetails& Details) { return Details.Path == Pin->Path; });
+	}
+
+
+	/** The first pin of Node whose details pass Predicate, from a node returned by a function returning a single node; nullptr if none passes. */
+	template<typename PredicateType>
+	const FCustomizableObjectScriptingPinInfo* FindPinByDetails(const FCustomizableObjectScriptingNodeInfo& Node, PredicateType Predicate) const
+	{
+		for (int32 Index = 0; Index < Node.Pins.Num() && Index < Node.PinDetails.Num(); ++Index)
+		{
+			if (Predicate(Node.Pins[Index], Node.PinDetails[Index]))
+			{
+				return &Node.Pins[Index];
+			}
+		}
+
+		return nullptr;
 	}
 
 
@@ -1577,7 +1606,8 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			const FCustomizableObjectScriptingNodeInfo Make = Scripting->AddNode(Object, TEXT("UCONodeSkeletalMeshMake_V2"), {}, FVector2D(-400, 0));
 			TestTrue(TEXT("Has an Add pin button"), Make.bCanAddPin);
 			const FCustomizableObjectScriptingPinInfo* Lod0 = FindPin(Make, TEXT("LOD 0"), TEXT("Input"));
-			TestTrue(TEXT("The only LOD cannot be removed"), Lod0 && !Lod0->bCanRemove);
+			const FCustomizableObjectScriptingPinDetails* Lod0Details = FindPinDetails(Make, Lod0);
+			TestTrue(TEXT("The only LOD cannot be removed"), Lod0Details && !Lod0Details->bCanRemove);
 
 			const TArray<FCustomizableObjectScriptingPinInfo> Added = Scripting->AddPin(Object, Make.Name);
 			if (!TestEqual(TEXT("One pin added"), Added.Num(), 1))
@@ -1587,7 +1617,9 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 
 			TestEqual(TEXT("Added pin"), Added[0].Path, Make.Name + TEXT(".LOD 1"));
 			TestEqual(TEXT("Added pin direction"), Added[0].Direction, FString(TEXT("Input")));
-			TestTrue(TEXT("Added pin can be removed"), Added[0].bCanRemove);
+			const FCustomizableObjectScriptingNodeInfo WithLod1 = Scripting->GetNodeInfo(Object, Make.Name);
+			const FCustomizableObjectScriptingPinDetails* AddedDetails = FindPinDetails(WithLod1, &Added[0]);
+			TestTrue(TEXT("Added pin can be removed"), AddedDetails && AddedDetails->bCanRemove);
 
 			// The node refuses to remove a linked LOD pin
 			const FCustomizableObjectScriptingNodeInfo Section = Scripting->AddNode(Object, TEXT("UCONodeSkeletalMeshSection"), {}, FVector2D(-800, 0));
@@ -1623,8 +1655,10 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 
 			const FCustomizableObjectScriptingPinInfo* First = FindByPath(Named, FirstTarget);
 			const FCustomizableObjectScriptingPinInfo* Second = FindByPath(Named, SecondTarget);
-			TestTrue(TEXT("Second target named"), Second && Second->bCanRename && Second->EditableName == TEXT("Ear Size"));
-			TestTrue(TEXT("First target not named"), First && First->bCanRename && First->EditableName != TEXT("Ear Size"));
+			const FCustomizableObjectScriptingPinDetails* FirstDetails = FindPinDetails(Named, First);
+			const FCustomizableObjectScriptingPinDetails* SecondDetails = FindPinDetails(Named, Second);
+			TestTrue(TEXT("Second target named"), SecondDetails && SecondDetails->bCanRename && SecondDetails->EditableName == TEXT("Ear Size"));
+			TestTrue(TEXT("First target not named"), FirstDetails && FirstDetails->bCanRename && FirstDetails->EditableName != TEXT("Ear Size"));
 
 			const FCustomizableObjectScriptingNodeInfo Factor = AddFloatParameter(Object);
 			const FString FactorOutput = Factor.Name + TEXT(".Float");
@@ -1634,8 +1668,10 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			Scripting->RemovePin(Object, FirstTarget);
 			const FCustomizableObjectScriptingNodeInfo OneLeft = Scripting->GetNodeInfo(Object, Stack.Name);
 			const FCustomizableObjectScriptingPinInfo* Remaining = FindByPath(OneLeft, Stack.Name + TEXT(".Target"));
-			TestTrue(TEXT("Remaining target keeps its name and link"), Remaining && Remaining->EditableName == TEXT("Ear Size")
-				&& Remaining->LinkedPinPaths.Contains(FactorOutput));
+			const FCustomizableObjectScriptingPinDetails* RemainingDetails = FindPinDetails(OneLeft, Remaining);
+			const bool bKeepsNameAndLink = RemainingDetails && RemainingDetails->EditableName == TEXT("Ear Size")
+				&& Remaining->LinkedPinPaths.Contains(FactorOutput);
+			TestTrue(TEXT("Remaining target keeps its name and link"), bKeepsNameAndLink);
 
 			// This node removes a linked input: its link goes with it
 			Scripting->RemovePin(Object, Stack.Name + TEXT(".Target"));
@@ -1651,20 +1687,29 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			// slot's name, or its index once the slot pin's Search By setting is Index
 			UCustomizableObject* Object = CreateObject(TEXT("CO_SlotIndex"));
 			const FCustomizableObjectScriptingNodeInfo Modify = Scripting->AddNode(Object, TEXT("UCONodeSkeletalMeshModify"), {}, FVector2D(-400, 0));
-			const TArray<FCustomizableObjectScriptingPinInfo> Added = Scripting->AddPin(Object, Modify.Name);
-			const FCustomizableObjectScriptingPinInfo* SlotPin = Added.FindByPredicate([](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.bCanRename; });
-			if (!TestNotNull(TEXT("Slot pin"), SlotPin))
+			Scripting->AddPin(Object, Modify.Name);
+			const FCustomizableObjectScriptingNodeInfo WithSlot = Scripting->GetNodeInfo(Object, Modify.Name);
+			const FCustomizableObjectScriptingPinInfo* SlotPin = FindPinByDetails(WithSlot,
+				[](const FCustomizableObjectScriptingPinInfo& Pin, const FCustomizableObjectScriptingPinDetails& Details) { return Details.bCanRename; });
+			const FCustomizableObjectScriptingPinDetails* SlotDetails = FindPinDetails(WithSlot, SlotPin);
+			if (!TestNotNull(TEXT("Slot pin"), SlotDetails))
 			{
 				return;
 			}
 
 			const FString SlotPath = SlotPin->Path;
-			const FCustomizableObjectScriptingPropertyInfo* SearchBy = FindProperty(SlotPin->Properties, TEXT("SearchMaterialSlotBy"));
+			const FCustomizableObjectScriptingPropertyInfo* SearchBy = FindProperty(SlotDetails->Properties, TEXT("SearchMaterialSlotBy"));
 			TestTrue(TEXT("Search By not modified on a new slot"), SearchBy && !SearchBy->bIsModified);
 
 			const FCustomizableObjectScriptingNodeInfo ByIndex = Scripting->SetPinProperties(Object, SlotPath, { { TEXT("SearchMaterialSlotBy"), TEXT("Index") } });
 			const FCustomizableObjectScriptingPinInfo* IndexPin = ByIndex.Pins.FindByPredicate([&SlotPath](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Path == SlotPath; });
-			const FCustomizableObjectScriptingPropertyInfo* IndexSearchBy = IndexPin ? FindProperty(IndexPin->Properties, TEXT("SearchMaterialSlotBy")) : nullptr;
+			const FCustomizableObjectScriptingPinDetails* IndexDetails = FindPinDetails(ByIndex, IndexPin);
+			const FCustomizableObjectScriptingPropertyInfo* IndexSearchBy = nullptr;
+			if (IndexDetails)
+			{
+				IndexSearchBy = FindProperty(IndexDetails->Properties, TEXT("SearchMaterialSlotBy"));
+			}
+
 			TestTrue(TEXT("Search By modified"), IndexSearchBy && IndexSearchBy->bIsModified);
 			Scripting->SetPinName(Object, SlotPath, TEXT("2"));
 
@@ -1673,7 +1718,8 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 
 			const FCustomizableObjectScriptingNodeInfo Node = Scripting->GetNodeInfo(Object, Modify.Name);
 			const FCustomizableObjectScriptingPinInfo* Kept = Node.Pins.FindByPredicate([&SlotPath](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Path == SlotPath; });
-			TestTrue(TEXT("Index kept"), Kept && Kept->EditableName == TEXT("2"));
+			const FCustomizableObjectScriptingPinDetails* KeptDetails = FindPinDetails(Node, Kept);
+			TestTrue(TEXT("Index kept"), KeptDetails && KeptDetails->EditableName == TEXT("2"));
 		});
 
 		It(TEXT("raises when a function that edits a Customizable Object node is given a comment box"), [this]()
@@ -1690,7 +1736,8 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			UCustomizableObject* Object = CreateObject(TEXT("CO_ParameterNamePin"));
 			const FCustomizableObjectScriptingNodeInfo Parameter = AddFloatParameter(Object);
 			const FCustomizableObjectScriptingPinInfo* NamePin = FindPin(Parameter, TEXT("Name"), TEXT("Input"));
-			TestTrue(TEXT("Name pin can be named, showing the parameter name"), NamePin && NamePin->bCanRename && NamePin->EditableName == TEXT("Height"));
+			const FCustomizableObjectScriptingPinDetails* NamePinDetails = FindPinDetails(Parameter, NamePin);
+			TestTrue(TEXT("Name pin can be named, showing the parameter name"), NamePinDetails && NamePinDetails->bCanRename && NamePinDetails->EditableName == TEXT("Height"));
 
 			Scripting->SetPinName(Object, Parameter.Name + TEXT(".Name"), TEXT("Body Height"));
 			TestEqual(TEXT("ParameterName"), GetPropertyValue(Scripting->GetNodeInfo(Object, Parameter.Name), TEXT("ParameterName")), FString(TEXT("Body Height")));
@@ -1771,25 +1818,33 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				return;
 			}
 
-			auto GetSetting = [](const FCustomizableObjectScriptingPinInfo* Pin, const FString& Name)
+			auto GetSetting = [this](const FCustomizableObjectScriptingNodeInfo& Node, const FCustomizableObjectScriptingPinInfo* Pin, const FString& Name)
 			{
-				const FCustomizableObjectScriptingPropertyInfo* Setting = Pin ? Pin->Properties.FindByPredicate(
-					[&Name](const FCustomizableObjectScriptingPropertyInfo& Info) { return Info.Name == Name; }) : nullptr;
+				const FCustomizableObjectScriptingPinDetails* Details = FindPinDetails(Node, Pin);
+				const FCustomizableObjectScriptingPropertyInfo* Setting = nullptr;
+				if (Details)
+				{
+					Setting = Details->Properties.FindByPredicate([&Name](const FCustomizableObjectScriptingPropertyInfo& Info) { return Info.Name == Name; });
+				}
+
 				return Setting ? Setting->Value : FString();
 			};
 
-			TestEqual(TEXT("PinMode follows the node"), GetSetting(Image, TEXT("PinMode")), FString(TEXT("Default")));
+			const FString DefaultMode = GetSetting(Section, Image, TEXT("PinMode"));
+			TestEqual(TEXT("PinMode follows the node"), DefaultMode, FString(TEXT("Default")));
 			const FString ImagePath = Image->Path;
 			const FString ImageName = Image->Name;
 
 			const FCustomizableObjectScriptingNodeInfo Set = Scripting->SetPinProperties(Object, ImagePath, { { TEXT("PinMode"), TEXT("Mutable") } });
 			const FCustomizableObjectScriptingPinInfo* Mutable = FindPin(Set, ImageName, TEXT("Input"));
-			TestTrue(TEXT("Pin in Mutable mode"), Mutable && Mutable->PinType == TEXT("image") && GetSetting(Mutable, TEXT("PinMode")) == TEXT("Mutable"));
+			const FString MutableMode = GetSetting(Set, Mutable, TEXT("PinMode"));
+			TestTrue(TEXT("Pin in Mutable mode"), Mutable && Mutable->PinType == TEXT("image") && MutableMode == TEXT("Mutable"));
 
 			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
 			const FCustomizableObjectScriptingNodeInfo Undone = Scripting->GetNodeInfo(Object, Section.Name);
 			const FCustomizableObjectScriptingPinInfo* UndonePin = FindPin(Undone, ImageName, TEXT("Input"));
-			TestEqual(TEXT("PinMode undone"), GetSetting(UndonePin, TEXT("PinMode")), FString(TEXT("Default")));
+			const FString UndoneMode = GetSetting(Undone, UndonePin, TEXT("PinMode"));
+			TestEqual(TEXT("PinMode undone"), UndoneMode, FString(TEXT("Default")));
 			TestEqual(TEXT("Pin type undone"), UndonePin ? UndonePin->PinType : FString(), FString(TEXT("passThroughParameterImage")));
 
 			AddExpectedErrorPlain(TEXT("[NotFound:Properties] Pin '") + ImagePath + TEXT("' has no settable property 'NoSuchSetting'"));
@@ -1835,8 +1890,11 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			UCustomizableObject* Object = CreateObject(TEXT("CO_PinHidden"));
 			const FCustomizableObjectScriptingNodeInfo Section = Scripting->AddNode(Object, TEXT("UCONodeSkeletalMeshSection"),
 				{ { TEXT("Material"), TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial") } }, FVector2D(-500, 0));
-			const FCustomizableObjectScriptingPinInfo* Color = Section.Pins.FindByPredicate(
-				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("color") && Pin.bIsHidden; });
+			const FCustomizableObjectScriptingPinInfo* Color = FindPinByDetails(Section,
+				[](const FCustomizableObjectScriptingPinInfo& Pin, const FCustomizableObjectScriptingPinDetails& Details)
+				{
+					return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("color") && Details.bIsHidden;
+				});
 			if (!TestNotNull(TEXT("Hidden color input of the section"), Color))
 			{
 				return;
@@ -1849,7 +1907,8 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			{
 				const FCustomizableObjectScriptingNodeInfo Info = Scripting->GetNodeInfo(Object, Section.Name); // FindPin points into it
 				const FCustomizableObjectScriptingPinInfo* Pin = FindPin(Info, ColorName, TEXT("Input"));
-				return !Pin || Pin->bIsHidden;
+				const FCustomizableObjectScriptingPinDetails* Details = FindPinDetails(Info, Pin);
+				return !Details || Details->bIsHidden;
 			};
 
 			TestFalse(TEXT("Shown"), IsHidden());
@@ -1872,19 +1931,25 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			// Texture or a Passthrough Texture
 			UCustomizableObject* Object = CreateObject(TEXT("CO_PinType"));
 			const FCustomizableObjectScriptingNodeInfo Modify = Scripting->AddNode(Object, TEXT("UCONodeMaterialModify"), {}, FVector2D(-400, 0));
-			const TArray<FCustomizableObjectScriptingPinInfo> Added = Scripting->AddPin(Object, Modify.Name);
-			const FCustomizableObjectScriptingPinInfo* Parameter = Added.FindByPredicate([](const FCustomizableObjectScriptingPinInfo& Pin) { return !Pin.AllowedPinTypes.IsEmpty(); });
-			if (!TestNotNull(TEXT("Parameter pin with allowed types"), Parameter))
+			Scripting->AddPin(Object, Modify.Name);
+			const FCustomizableObjectScriptingNodeInfo WithParameter = Scripting->GetNodeInfo(Object, Modify.Name);
+			const FCustomizableObjectScriptingPinInfo* Parameter = FindPinByDetails(WithParameter,
+				[](const FCustomizableObjectScriptingPinInfo& Pin, const FCustomizableObjectScriptingPinDetails& Details) { return !Details.AllowedPinTypes.IsEmpty(); });
+			const FCustomizableObjectScriptingPinDetails* ParameterDetails = FindPinDetails(WithParameter, Parameter);
+			if (!TestNotNull(TEXT("Parameter pin with allowed types"), ParameterDetails))
 			{
 				return;
 			}
 
 			TestEqual(TEXT("New parameter pin type"), Parameter->PinType, FString(TEXT("float")));
-			TestTrue(TEXT("Allowed types"), Parameter->AllowedPinTypes.Contains(FName(TEXT("float"))) && Parameter->AllowedPinTypes.Contains(FName(TEXT("color")))
-				&& Parameter->AllowedPinTypes.Contains(FName(TEXT("image"))) && Parameter->AllowedPinTypes.Contains(FName(TEXT("passThroughParameterImage"))));
-			TestTrue(TEXT("No allowed subtypes"), Parameter->AllowedPinSubTypes.IsEmpty());
-			const FCustomizableObjectScriptingPinInfo* MaterialInput = FindPin(Modify, TEXT("Material"), TEXT("Input"));
-			TestTrue(TEXT("The material pin cannot change its type"), MaterialInput && MaterialInput->AllowedPinTypes.IsEmpty());
+			const TConstArrayView<FName> AllowedTypes = ParameterDetails->AllowedPinTypes;
+			const bool bHasAllowedTypes = AllowedTypes.Contains(FName(TEXT("float"))) && AllowedTypes.Contains(FName(TEXT("color")))
+				&& AllowedTypes.Contains(FName(TEXT("image"))) && AllowedTypes.Contains(FName(TEXT("passThroughParameterImage")));
+			TestTrue(TEXT("Allowed types"), bHasAllowedTypes);
+			TestTrue(TEXT("No allowed subtypes"), ParameterDetails->AllowedPinSubTypes.IsEmpty());
+			const FCustomizableObjectScriptingPinInfo* MaterialInput = FindPin(WithParameter, TEXT("Material"), TEXT("Input"));
+			const FCustomizableObjectScriptingPinDetails* MaterialInputDetails = FindPinDetails(WithParameter, MaterialInput);
+			TestTrue(TEXT("The material pin cannot change its type"), MaterialInputDetails && MaterialInputDetails->AllowedPinTypes.IsEmpty());
 
 			const FString ParameterPath = Parameter->Path;
 			const FString ParameterName = Parameter->Name;
@@ -1899,7 +1964,10 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			const FCustomizableObjectScriptingNodeInfo Changed = Scripting->SetPinType(Object, ParameterPath, TEXT("IMAGE"));
 			const FCustomizableObjectScriptingPinInfo* Texture = FindPin(Changed, ParameterName, TEXT("Input"));
 			TestTrue(TEXT("Texture pin, matched ignoring case"), Texture && Texture->PinType == TEXT("image"));
-			TestTrue(TEXT("Texture settings"), Texture && FindProperty(Texture->Properties, TEXT("UVLayoutMode")) && FindProperty(Texture->Properties, TEXT("ReferenceTexture")));
+			const FCustomizableObjectScriptingPinDetails* TextureDetails = FindPinDetails(Changed, Texture);
+			const bool bHasTextureSettings = TextureDetails && FindProperty(TextureDetails->Properties, TEXT("UVLayoutMode"))
+				&& FindProperty(TextureDetails->Properties, TEXT("ReferenceTexture"));
+			TestTrue(TEXT("Texture settings"), bHasTextureSettings);
 
 			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
 			TestEqual(TEXT("Type undone"), GetParameter().PinType, FString(TEXT("float")));
@@ -1932,16 +2000,21 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			// The node's "Add pin" button adds an Override material slot pin, which the context menu can change to an Overlay one
 			UCustomizableObject* Object = CreateObject(TEXT("CO_PinSubType"));
 			const FCustomizableObjectScriptingNodeInfo Component = Scripting->AddNode(Object, TEXT("UCONodeComponentSkeletalMesh"), {}, FVector2D(-400, 0));
-			const TArray<FCustomizableObjectScriptingPinInfo> Added = Scripting->AddPin(Object, Component.Name);
-			const FCustomizableObjectScriptingPinInfo* Slot = Added.FindByPredicate([](const FCustomizableObjectScriptingPinInfo& Pin) { return !Pin.AllowedPinSubTypes.IsEmpty(); });
-			if (!TestNotNull(TEXT("Material slot pin with allowed subtypes"), Slot))
+			Scripting->AddPin(Object, Component.Name);
+			const FCustomizableObjectScriptingNodeInfo WithSlot = Scripting->GetNodeInfo(Object, Component.Name);
+			const FCustomizableObjectScriptingPinInfo* Slot = FindPinByDetails(WithSlot,
+				[](const FCustomizableObjectScriptingPinInfo& Pin, const FCustomizableObjectScriptingPinDetails& Details) { return !Details.AllowedPinSubTypes.IsEmpty(); });
+			const FCustomizableObjectScriptingPinDetails* SlotDetails = FindPinDetails(WithSlot, Slot);
+			if (!TestNotNull(TEXT("Material slot pin with allowed subtypes"), SlotDetails))
 			{
 				return;
 			}
 
-			TestEqual(TEXT("New slot pin subtype"), Slot->PinSubType, FString(TEXT("overrideMaterial")));
-			TestTrue(TEXT("Allowed subtypes"), Slot->AllowedPinSubTypes.Contains(FName(TEXT("overrideMaterial"))) && Slot->AllowedPinSubTypes.Contains(FName(TEXT("overlayMaterial"))));
-			TestTrue(TEXT("No allowed types"), Slot->AllowedPinTypes.IsEmpty());
+			TestEqual(TEXT("New slot pin subtype"), SlotDetails->PinSubType, FString(TEXT("overrideMaterial")));
+			const TConstArrayView<FName> AllowedSubTypes = SlotDetails->AllowedPinSubTypes;
+			const bool bHasAllowedSubTypes = AllowedSubTypes.Contains(FName(TEXT("overrideMaterial"))) && AllowedSubTypes.Contains(FName(TEXT("overlayMaterial")));
+			TestTrue(TEXT("Allowed subtypes"), bHasAllowedSubTypes);
+			TestTrue(TEXT("No allowed types"), SlotDetails->AllowedPinTypes.IsEmpty());
 
 			const FString SlotName = Slot->Name;
 			const FString SlotType = Slot->PinType;
@@ -1952,16 +2025,32 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				return Pin ? *Pin : FCustomizableObjectScriptingPinInfo();
 			};
 
+			auto GetSlotSubType = [this, Object, &Component, &SlotName]()
+			{
+				const FCustomizableObjectScriptingNodeInfo Info = Scripting->GetNodeInfo(Object, Component.Name);
+				const FCustomizableObjectScriptingPinInfo* Pin = FindPin(Info, SlotName, TEXT("Input"));
+				const FCustomizableObjectScriptingPinDetails* Details = FindPinDetails(Info, Pin);
+				FString SubType;
+				if (Details)
+				{
+					SubType = Details->PinSubType;
+				}
+
+				return SubType;
+			};
+
 			const FCustomizableObjectScriptingNodeInfo Material = Scripting->AddNode(Object, TEXT("UCONodeMaterialConstant"), {}, FVector2D(-900, 0));
 			Scripting->AddLink(Object, Material.Name + TEXT(".Material"), Slot->Path);
 
 			Scripting->SetPinType(Object, Slot->Path, NAME_None, TEXT("overlayMaterial"));
 			const FCustomizableObjectScriptingPinInfo Overlay = GetSlot();
-			TestTrue(TEXT("Overlay slot, same type, still linked"), Overlay.PinSubType == TEXT("overlayMaterial") && Overlay.PinType == SlotType && Overlay.LinkedPinPaths.Num() == 1);
+			const FString OverlaySubType = GetSlotSubType();
+			TestTrue(TEXT("Overlay slot, same type, still linked"), OverlaySubType == TEXT("overlayMaterial") && Overlay.PinType == SlotType && Overlay.LinkedPinPaths.Num() == 1);
 
 			AddExpectedErrorPlain(TEXT("[InvalidArgument:PinSubType] Input pin '") + Overlay.Path + TEXT("' cannot change its subtype to 'underlayMaterial'. Allowed subtypes: "));
 			Scripting->SetPinType(Object, Overlay.Path, NAME_None, TEXT("underlayMaterial"));
-			TestEqual(TEXT("Subtype kept"), GetSlot().PinSubType, FString(TEXT("overlayMaterial")));
+			const FString KeptSubType = GetSlotSubType();
+			TestEqual(TEXT("Subtype kept"), KeptSubType, FString(TEXT("overlayMaterial")));
 		});
 	});
 
@@ -2017,8 +2106,11 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			UCustomizableObject* Object = CreateObject(TEXT("CO_MeshPinLayout"));
 			const FCustomizableObjectScriptingNodeInfo Mesh = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeSkeletalMesh"),
 				{ { TEXT("SkeletalMesh"), TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube") } }, FVector2D(-500, 0));
-			const FCustomizableObjectScriptingPinInfo* MeshPin = Mesh.Pins.FindByPredicate(
-				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Output") && Pin.NumLayouts > 0; });
+			const FCustomizableObjectScriptingPinInfo* MeshPin = FindPinByDetails(Mesh,
+				[](const FCustomizableObjectScriptingPinInfo& Pin, const FCustomizableObjectScriptingPinDetails& Details)
+				{
+					return Pin.Direction == TEXT("Output") && Details.NumLayouts > 0;
+				});
 			if (!TestNotNull(TEXT("Mesh pin with layouts"), MeshPin))
 			{
 				return;
@@ -2069,8 +2161,11 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			UCustomizableObject* Object = CreateObject(TEXT("CO_LayoutBlocks"));
 			const FCustomizableObjectScriptingNodeInfo Mesh = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeSkeletalMesh"),
 				{ { TEXT("SkeletalMesh"), TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube") } }, FVector2D(-500, 0));
-			const FCustomizableObjectScriptingPinInfo* MeshPin = Mesh.Pins.FindByPredicate(
-				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Output") && Pin.NumLayouts > 0; });
+			const FCustomizableObjectScriptingPinInfo* MeshPin = FindPinByDetails(Mesh,
+				[](const FCustomizableObjectScriptingPinInfo& Pin, const FCustomizableObjectScriptingPinDetails& Details)
+				{
+					return Pin.Direction == TEXT("Output") && Details.NumLayouts > 0;
+				});
 			if (!TestNotNull(TEXT("Mesh pin with layouts"), MeshPin))
 			{
 				return;
@@ -2311,8 +2406,11 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			UCustomizableObject* Object = CreateObject(TEXT("CO_HiddenPin"));
 			const FCustomizableObjectScriptingNodeInfo Section = Scripting->AddNode(Object, TEXT("UCONodeSkeletalMeshSection"),
 				{ { TEXT("Material"), TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial") } }, FVector2D(-500, 0));
-			const FCustomizableObjectScriptingPinInfo* HiddenColor = Section.Pins.FindByPredicate(
-				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("color") && Pin.bIsHidden; });
+			const FCustomizableObjectScriptingPinInfo* HiddenColor = FindPinByDetails(Section,
+				[](const FCustomizableObjectScriptingPinInfo& Pin, const FCustomizableObjectScriptingPinDetails& Details)
+				{
+					return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("color") && Details.bIsHidden;
+				});
 			if (!TestNotNull(TEXT("Hidden color input of the section"), HiddenColor))
 			{
 				return;
@@ -2323,7 +2421,9 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 
 			const FCustomizableObjectScriptingNodeInfo Linked = Scripting->GetNodeInfo(Object, Section.Name); // FindPin points into it
 			const FCustomizableObjectScriptingPinInfo* Pin = FindPin(Linked, HiddenColor->Name, TEXT("Input"));
-			TestTrue(TEXT("Pin linked and shown"), Pin && !Pin->bIsHidden && Pin->LinkedPinPaths.Contains(Color.Name + TEXT(".Color")));
+			const FCustomizableObjectScriptingPinDetails* Details = FindPinDetails(Linked, Pin);
+			const bool bLinkedAndShown = Details && !Details->bIsHidden && Pin->LinkedPinPaths.Contains(Color.Name + TEXT(".Color"));
+			TestTrue(TEXT("Pin linked and shown"), bLinkedAndShown);
 		});
 
 		It(TEXT("shows a hidden pin it links when linking rebuilds the node's pins"), [this]()
@@ -2334,8 +2434,11 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			const FCustomizableObjectScriptingNodeInfo Section = Scripting->AddNode(Object, TEXT("UCONodeSkeletalMeshSection"),
 				{ { TEXT("Material"), TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial") }, { TEXT("TextureParametersMode"), TEXT("Passthrough") } },
 				FVector2D(-500, 0));
-			const FCustomizableObjectScriptingPinInfo* HiddenImage = Section.Pins.FindByPredicate(
-				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("passThroughParameterImage") && Pin.bIsHidden; });
+			const FCustomizableObjectScriptingPinInfo* HiddenImage = FindPinByDetails(Section,
+				[](const FCustomizableObjectScriptingPinInfo& Pin, const FCustomizableObjectScriptingPinDetails& Details)
+				{
+					return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("passThroughParameterImage") && Details.bIsHidden;
+				});
 			if (!TestNotNull(TEXT("Hidden passthrough image input of the section"), HiddenImage))
 			{
 				return;
@@ -2354,7 +2457,9 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 
 			const FCustomizableObjectScriptingNodeInfo Linked = Scripting->GetNodeInfo(Object, Section.Name); // FindPin points into it
 			const FCustomizableObjectScriptingPinInfo* Pin = FindPin(Linked, HiddenImage->Name, TEXT("Input"));
-			TestTrue(TEXT("Pin linked and shown"), Pin && !Pin->bIsHidden && Pin->LinkedPinPaths.Contains(TextureOutput->Path));
+			const FCustomizableObjectScriptingPinDetails* Details = FindPinDetails(Linked, Pin);
+			const bool bLinkedAndShown = Details && !Details->bIsHidden && Pin->LinkedPinPaths.Contains(TextureOutput->Path);
+			TestTrue(TEXT("Pin linked and shown"), bLinkedAndShown);
 			TestTrue(TEXT("Pin now in Mutable mode"), Pin && Pin->PinType == TEXT("image"));
 		});
 
