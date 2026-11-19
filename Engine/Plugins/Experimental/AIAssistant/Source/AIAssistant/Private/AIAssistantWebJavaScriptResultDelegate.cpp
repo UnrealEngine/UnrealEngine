@@ -28,8 +28,10 @@ void UAIAssistantWebJavaScriptResultDelegate::Bind(
 void UAIAssistantWebJavaScriptResultDelegate::Unbind()
 {
 	ScopedWebJavaScriptDelegateBinder.Reset();
-	CompleteAllPendingPromises();
+	// Released before the drain, whose continuations may bind this object again and take a new
+	// subscription that this call must leave in place.
 	OnPreExitDelegateHandle.Reset();
+	DrainPendingCalls();
 }
 
 FString UAIAssistantWebJavaScriptResultDelegate::CreateHandlerId()
@@ -38,22 +40,36 @@ FString UAIAssistantWebJavaScriptResultDelegate::CreateHandlerId()
 }
 
 void UAIAssistantWebJavaScriptResultDelegate::RegisterResultHandlerWithId(
-	FResultHandler&& Handler, const FString& HandlerId)
+	FResultHandler&& Handler, const FString& HandlerId, TOptional<TPromise<FResult>>&& Promise)
 {
-	UE::TUniqueLock Lock(ResultHandlersByIdLock);
-	ResultHandlersById.Emplace(HandlerId, MakeShared<FResultHandler>(MoveTemp(Handler)));
+	UE::TUniqueLock Lock(PendingCallsLock);
+	PendingCalls.Emplace(
+		HandlerId,
+		FPendingCall{ MakeShared<FResultHandler>(MoveTemp(Handler)), MoveTemp(Promise) });
 }
 
 void UAIAssistantWebJavaScriptResultDelegate::UnregisterResultHandler(const FString& HandlerId)
 {
-	UE::TUniqueLock Lock(ResultHandlersByIdLock);
-	ResultHandlersById.Remove(HandlerId);
+	TOptional<FPendingCall> Removed;
+	{
+		UE::TUniqueLock Lock(PendingCallsLock);
+		if (FPendingCall* Call = PendingCalls.Find(HandlerId))
+		{
+			Removed.Emplace(MoveTemp(*Call));
+			PendingCalls.Remove(HandlerId);
+		}
+	}
+	// A future whose handler is withdrawn before it ran would otherwise never resolve.
+	if (Removed.IsSet() && Removed->Promise.IsSet())
+	{
+		Removed->Promise->SetValue(FResult{ CanceledError, true });
+	}
 }
 
 FString UAIAssistantWebJavaScriptResultDelegate::RegisterResultHandler(FResultHandler&& Handler)
 {
 	FString HandlerId = CreateHandlerId();
-	RegisterResultHandlerWithId(MoveTemp(Handler), HandlerId);
+	RegisterResultHandlerWithId(MoveTemp(Handler), HandlerId, TOptional<TPromise<FResult>>());
 	return HandlerId;
 }
 
@@ -61,14 +77,16 @@ TPair<FString, TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult>>
 UAIAssistantWebJavaScriptResultDelegate::RegisterResultHandlerForFuture()
 {
 	FString HandlerId = CreateHandlerId();
-	TFuture<FResult> Future = CreatePromiseAndGetFuture(HandlerId);
+	TPromise<FResult> Promise;
+	TFuture<FResult> Future = Promise.GetFuture();
 	RegisterResultHandlerWithId(
 		[this](FResultHandlerContext&& ResultHandlerContext) mutable -> EHandlerStatus
 		{
 			TryCompletePendingPromise(MoveTemp(ResultHandlerContext));
 			return EHandlerStatus::Unregister;
 		},
-		HandlerId);
+		HandlerId,
+		TOptional<TPromise<FResult>>(MoveTemp(Promise)));
 	return TPair<FString, TFuture<FResult>>(MoveTemp(HandlerId), MoveTemp(Future));
 }
 
@@ -82,7 +100,8 @@ FString UAIAssistantWebJavaScriptResultDelegate::RegisterResultHandlerForCallbac
 		{
 			return Callback(MoveTemp(ResultHandlerContext));
 		},
-		HandlerId);
+		HandlerId,
+		TOptional<TPromise<FResult>>());
 	return HandlerId;
 }
 
@@ -91,10 +110,13 @@ void UAIAssistantWebJavaScriptResultDelegate::HandleResult(
 {
 	TSharedPtr<FResultHandler> Handler;
 	{
-		UE::TUniqueLock Lock(ResultHandlersByIdLock);
-		TSharedPtr<FResultHandler>* HandlerPtrPtr = ResultHandlersById.Find(HandlerId);
-		if (!HandlerPtrPtr) return;
-		Handler = *HandlerPtrPtr;
+		UE::TUniqueLock Lock(PendingCallsLock);
+		const FPendingCall* Call = PendingCalls.Find(HandlerId);
+		if (!Call)
+		{
+			return;
+		}
+		Handler = Call->Handler;
 	}
 	EHandlerStatus Result =
 		(*Handler)(FResultHandlerContext{ { ResultJson, bResultJsonIsError }, HandlerId });
@@ -132,44 +154,40 @@ void UAIAssistantWebJavaScriptResultDelegate::BeginDestroy()
 	Unbind();
 }
 
-void UAIAssistantWebJavaScriptResultDelegate::CompleteAllPendingPromises()
+void UAIAssistantWebJavaScriptResultDelegate::DrainPendingCalls()
 {
-	UE::TUniqueLock Lock(PendingPromisesByIdLock);
-	for (auto& HandlerIdAndPromise : PendingPromisesById)
+	TMap<FString, FPendingCall> Drained;
 	{
-		HandlerIdAndPromise.Value.SetValue(FResult{ CanceledError, true });
+		UE::TUniqueLock Lock(PendingCallsLock);
+		Drained = MoveTemp(PendingCalls);
+		PendingCalls.Empty();
 	}
-	PendingPromisesById.Empty();
-}
-
-TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult>
-UAIAssistantWebJavaScriptResultDelegate::CreatePromiseAndGetFuture(
-	const FString& HandlerId)
-{
-	UE::TUniqueLock Lock(PendingPromisesByIdLock);
-	return PendingPromisesById.Add(HandlerId).GetFuture();
+	for (TPair<FString, FPendingCall>& HandlerIdAndCall : Drained)
+	{
+		if (HandlerIdAndCall.Value.Promise.IsSet())
+		{
+			HandlerIdAndCall.Value.Promise->SetValue(FResult{ CanceledError, true });
+		}
+	}
 }
 
 void UAIAssistantWebJavaScriptResultDelegate::TryCompletePendingPromise(
 	FResultHandlerContext&& ResultHandlerContext)
 {
-	bool bFulfillPromise = false;
-	TPromise<FResult> PromiseToFulfill;
+	TOptional<TPromise<FResult>> PromiseToFulfill;
 	{
-		UE::TUniqueLock Lock(PendingPromisesByIdLock);
-		FString HandlerId = ResultHandlerContext.HandlerId;
-		auto* Promise = PendingPromisesById.Find(HandlerId);
-		if (Promise)
+		UE::TUniqueLock Lock(PendingCallsLock);
+		FPendingCall* Call = PendingCalls.Find(ResultHandlerContext.HandlerId);
+		if (Call && Call->Promise.IsSet())
 		{
-			PromiseToFulfill = MoveTemp(*Promise);
-			bFulfillPromise = true;
-			PendingPromisesById.Remove(HandlerId);
+			PromiseToFulfill = MoveTemp(Call->Promise);
+			Call->Promise.Reset();
 		}
 	}
-	if (bFulfillPromise)
+	if (PromiseToFulfill.IsSet())
 	{
-		// NOTE: If PendingPromisesByIdLock is held when this is set any calls to register
-		// handlers will attempt to acquire PendingPromisesByIdLock and deadlock.
-		PromiseToFulfill.SetValue(MoveTemp(ResultHandlerContext));
+		// NOTE: If PendingCallsLock is held when this is set any calls to register
+		// handlers will attempt to acquire PendingCallsLock and deadlock.
+		PromiseToFulfill->SetValue(MoveTemp(ResultHandlerContext));
 	}
 }

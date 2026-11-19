@@ -140,18 +140,16 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandlerOnce::RunTest(
 			bWasCalled = true;
 			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
 		});
-	(void)TestEqual(
+	TestEqual(
 		TEXT("NumberOfHandlers"), 1,
-		FWebJavaScriptResultDelegateAccessor::GetResultHandlersById(
-			*ResultDelegate).Num());
+		FWebJavaScriptResultDelegateAccessor::GetNumberOfPendingCalls(*ResultDelegate));
 
 	FWebJavaScriptResultDelegateAccessor::CallHandleResult(
 		*ResultDelegate, HandlerId, TEXT(""), false);
 	(void)TestTrue(TEXT("HandlerCalled"), bWasCalled);
-	(void)TestEqual(
+	TestEqual(
 		TEXT("NumberOfHandlers"), 0,
-		FWebJavaScriptResultDelegateAccessor::GetResultHandlersById(
-			*ResultDelegate).Num());
+		FWebJavaScriptResultDelegateAccessor::GetNumberOfPendingCalls(*ResultDelegate));
 	return true;
 }
 
@@ -185,10 +183,9 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandlerMultiple::RunTe
 		(void)TestEqual(TEXT("ExpectedNumberOfCallsAfter"), i + 1, NumberOfCalls);
 	}
 
-	(void)TestEqual(
+	TestEqual(
 		TEXT("NumberOfHandlers"), 1,
-		FWebJavaScriptResultDelegateAccessor::GetResultHandlersById(
-			*ResultDelegate).Num());
+		FWebJavaScriptResultDelegateAccessor::GetNumberOfPendingCalls(*ResultDelegate));
 	return true;
 }
 
@@ -289,10 +286,9 @@ bool FAIAssistantWebJavaScriptResultDelegateTestUnregisterResultHandler::RunTest
 			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
 		});
 	ResultDelegate->UnregisterResultHandler(HandlerId);
-	(void)TestEqual(
+	TestEqual(
 		TEXT("NumberOfHandlers"), 0,
-		FWebJavaScriptResultDelegateAccessor::GetResultHandlersById(
-			*ResultDelegate).Num());
+		FWebJavaScriptResultDelegateAccessor::GetNumberOfPendingCalls(*ResultDelegate));
 	FWebJavaScriptResultDelegateAccessor::CallHandleResult(
 		*ResultDelegate, HandlerId, TEXT(""), false);
 	(void)TestFalse(TEXT("HandlerNotCalled"), bWasCalled);
@@ -357,6 +353,128 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCompleteAllPendingPromisesOnPreE
 		Result.Json);
 	(void)TestTrue(TEXT("FutureHasError"), Result.bJsonIsError);
 	return true;
+}
+
+BEGIN_DEFINE_SPEC(
+	FAIAssistantWebJavaScriptResultDelegateUnbindSpec,
+	"AIAssistant.Assistant.WebJavaScriptResultDelegate.Lifecycle",
+	AIAssistantTest::Flags)
+
+	using FResult = UAIAssistantWebJavaScriptResultDelegate::FResult;
+	using FResultHandlerContext = UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext;
+	using EHandlerStatus = UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus;
+
+	FFakeWebJavaScriptDelegateBinder Binder;
+	FSimpleMulticastDelegate RebindExit;
+	TStrongObjectPtr<UAIAssistantWebJavaScriptResultDelegate> ResultDelegate;
+
+	int32 GetNumberOfPendingCalls() const
+	{
+		return FWebJavaScriptResultDelegateAccessor::GetNumberOfPendingCalls(*ResultDelegate);
+	}
+
+	static EHandlerStatus IgnoreResult(FResultHandlerContext&&)
+	{
+		return EHandlerStatus::Unregister;
+	}
+
+END_DEFINE_SPEC(FAIAssistantWebJavaScriptResultDelegateUnbindSpec)
+
+void FAIAssistantWebJavaScriptResultDelegateUnbindSpec::Define()
+{
+	BeforeEach([this]
+	{
+		ResultDelegate.Reset(NewObject<UAIAssistantWebJavaScriptResultDelegate>());
+		ResultDelegate->Bind(Binder);
+	});
+
+	AfterEach([this]
+	{
+		ResultDelegate->Unbind();
+		ResultDelegate.Reset();
+		RebindExit.Clear();
+	});
+
+	Describe(TEXT("Unbind"), [this]
+	{
+		It(TEXT("cancels a pending future whose continuation registers another handler"), [this]
+		{
+			TPair<FString, TFuture<FResult>> Pending =
+				ResultDelegate->RegisterResultHandlerForFuture();
+			bool bContinuationRan = false;
+			FString IdRegisteredByContinuation = TEXT("unset");
+			Pending.Value.Next(
+				[this, &bContinuationRan, &IdRegisteredByContinuation](const FResult& Result)
+				{
+					bContinuationRan = true;
+					TestEqual(
+						TEXT("FutureIsCanceled"), Result.Json,
+						UAIAssistantWebJavaScriptResultDelegate::CanceledError);
+					IdRegisteredByContinuation =
+						ResultDelegate->RegisterResultHandler(&IgnoreResult);
+				});
+
+			ResultDelegate->Unbind();
+
+			TestTrue(TEXT("ContinuationRan"), bContinuationRan);
+			TestNotEqual(TEXT("HandlerId"), IdRegisteredByContinuation, FString());
+			TestEqual(TEXT("ContinuationHandlerPending"), GetNumberOfPendingCalls(), 1);
+		});
+
+		It(TEXT("keeps the exit subscription of a continuation that binds again"), [this]
+		{
+			TPair<FString, TFuture<FResult>> Pending =
+				ResultDelegate->RegisterResultHandlerForFuture();
+			Pending.Value.Next([this](const FResult&)
+			{
+				ResultDelegate->Bind(Binder, RebindExit);
+			});
+			ResultDelegate->Unbind();
+			TPair<FString, TFuture<FResult>> AfterRebind =
+				ResultDelegate->RegisterResultHandlerForFuture();
+
+			RebindExit.Broadcast();
+
+			TestTrue(TEXT("ExitCancelsTheFuture"), AfterRebind.Value.IsReady());
+		});
+
+		It(TEXT("drops a callback handler that was still registered"), [this]
+		{
+			ResultDelegate->RegisterResultHandlerForCallback(
+				[](FResult) -> EHandlerStatus
+				{
+					return EHandlerStatus::Continue;
+				});
+			TestEqual(TEXT("PendingCallsBefore"), GetNumberOfPendingCalls(), 1);
+
+			ResultDelegate->Unbind();
+
+			TestEqual(TEXT("PendingCallsAfter"), GetNumberOfPendingCalls(), 0);
+		});
+
+	});
+
+	Describe(TEXT("UnregisterResultHandler"), [this]
+	{
+		It(TEXT("cancels the future of a handler withdrawn before it ran"), [this]
+		{
+			TPair<FString, TFuture<FResult>> Pending =
+				ResultDelegate->RegisterResultHandlerForFuture();
+
+			ResultDelegate->UnregisterResultHandler(Pending.Key);
+
+			if (!TestTrue(TEXT("FutureIsReady"), Pending.Value.IsReady()))
+			{
+				return;
+			}
+			const FResult Result = Pending.Value.Consume();
+			TestEqual(
+				TEXT("FutureIsCanceled"), Result.Json,
+				UAIAssistantWebJavaScriptResultDelegate::CanceledError);
+			TestTrue(TEXT("FutureHasError"), Result.bJsonIsError);
+			TestEqual(TEXT("NoPendingCalls"), GetNumberOfPendingCalls(), 0);
+		});
+	});
 }
 
 #endif  // WITH_DEV_AUTOMATION_TESTS

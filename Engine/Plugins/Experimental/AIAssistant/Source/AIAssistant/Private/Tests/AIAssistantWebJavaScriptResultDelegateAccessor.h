@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Containers/Map.h"
+#include "Async/UniqueLock.h"
 #include "Containers/UnrealString.h"
-#include "Templates/SharedPointer.h"
 
 #include "AIAssistantWebJavaScriptResultDelegate.h"
 
@@ -20,11 +19,11 @@ namespace UE::AIAssistant
 			Delegate.HandleResult(HandlerId, ResultJson, bResultJsonIsError);
 		}
 
-		static const TMap<
-			FString, TSharedPtr<UAIAssistantWebJavaScriptResultDelegate::FResultHandler>>&
-			GetResultHandlersById(UAIAssistantWebJavaScriptResultDelegate& Delegate)
+		// The calls still registered with Delegate: handlers and pending futures alike.
+		static int32 GetNumberOfPendingCalls(UAIAssistantWebJavaScriptResultDelegate& Delegate)
 		{
-			return Delegate.ResultHandlersById;
+			UE::TUniqueLock Lock(Delegate.PendingCallsLock);
+			return Delegate.PendingCalls.Num();
 		}
 	};
 }

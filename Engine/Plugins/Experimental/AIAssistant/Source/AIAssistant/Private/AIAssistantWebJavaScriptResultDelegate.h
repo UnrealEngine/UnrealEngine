@@ -3,9 +3,11 @@
 
 #include "Async/Mutex.h"
 #include "Async/Future.h"
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
@@ -71,7 +73,10 @@ public:
 		UE::AIAssistant::IWebJavaScriptDelegateBinder& WebJavaScriptDelegateBinder,
 		FSimpleMulticastDelegate& UnbindDelegate = FCoreDelegates::OnPreExit);
 
-	// Unregister this object from the previous JavaScript delegate binder.
+	// Unregister this object from the previous JavaScript delegate binder, cancel every pending
+	// future and drop every registered handler. A canceled future's continuation runs inside this
+	// call. A handler registered afterwards waits for the next Unbind() or for destruction; the
+	// web API releases its reference to this object when it is unbound, so it never registers one.
 	// NOTE: This must be called before the bound IWebJavaScriptDelegateBinder is destroyed. It's not
 	// possible to rely upon automatic object lifetimes as this is a UObject and therefore can be
 	// garbage collected way far later than all references to it are dropped.
@@ -82,14 +87,15 @@ public:
 	AIASSISTANT_API FString RegisterResultHandler(FResultHandler&& Handler);
 
 	// Register a handler that completes a future when it's executed.
-	// This handler will always only be executed once.
+	// This handler will always only be executed once. The future is canceled by Unbind().
 	AIASSISTANT_API TPair<FString, TFuture<FResult>> RegisterResultHandlerForFuture();
 
 	// Register a callback that may be called multiple times. Return EHandlerStatus::Unregister
 	// from the callback to unregister the handler, or explicitly call UnregisterResultHandler.
 	AIASSISTANT_API FString RegisterResultHandlerForCallback(TFunction<EHandlerStatus(FResult)> Callback);
 
-	// Unregister a previously registered handler with the specified ID.
+	// Unregister a previously registered handler with the specified ID. A future registered under
+	// the ID that has not completed is canceled, and its continuation runs inside this call.
 	AIASSISTANT_API void UnregisterResultHandler(const FString& HandlerId);
 
 	// Generate a FString::Format() format string to call the JavaScript function associated with
@@ -114,29 +120,35 @@ protected:
 	void BeginDestroy() override;
 
 private:
+	// A registered JavaScript call that has not finished with this object: its handler, and the
+	// promise it completes when it was registered through RegisterResultHandlerForFuture().
+	struct FPendingCall
+	{
+		TSharedPtr<FResultHandler> Handler;
+		TOptional<TPromise<FResult>> Promise;
+	};
+
 	// Register a handler for a JavaScript execution with the specified ID.
-	void RegisterResultHandlerWithId(FResultHandler&& Handler, const FString& HandlerId);
+	void RegisterResultHandlerWithId(
+		FResultHandler&& Handler, const FString& HandlerId, TOptional<TPromise<FResult>>&& Promise);
 
-	// Complete all pending promises.
-	void CompleteAllPendingPromises();
-
-	// Create a promise for a handler and get a future from the promise.
-	TFuture<FResult> CreatePromiseAndGetFuture(const FString& HandlerId);
+	// Take every pending call out, then cancel the promises among them. The lock is not held
+	// while a promise is set, so a continuation that registers a handler of its own does not
+	// deadlock on it.
+	void DrainPendingCalls();
 
 	// Complete a pending promise if the handler associated with the result is still available.
-	void TryCompletePendingPromise(FResultHandlerContext&& ResultContext);
+	void TryCompletePendingPromise(FResultHandlerContext&& ResultHandlerContext);
 
 private:
 	mutable UE::FMutex NameLock; // Guards Name
 	// Name of the delegate that is lazily initialized to avoid exposing this as a UObject
 	// property.
 	mutable FString Name;
-	UE::FMutex ResultHandlersByIdLock;  // Guards ResultHandlersById
-	TMap<FString, TSharedPtr<FResultHandler>> ResultHandlersById;
+	UE::FMutex PendingCallsLock; // Guards PendingCalls
+	TMap<FString, FPendingCall> PendingCalls;
 	TOptional<UE::AIAssistant::FScopedWebJavaScriptDelegateBinder>
 		ScopedWebJavaScriptDelegateBinder;
-	UE::FMutex PendingPromisesByIdLock; // Guards PendingPromisesById
-	TMap<FString, TPromise<FResult>> PendingPromisesById;
 
 	UE::ToolsetRegistry::FDelegateHandleRaii OnPreExitDelegateHandle;
 
