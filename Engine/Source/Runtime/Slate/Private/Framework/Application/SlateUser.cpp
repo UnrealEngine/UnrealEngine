@@ -1530,6 +1530,7 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 	// in the menu stack that are above that widget's window, and make sure those windows also
 	// prevent the tool-tip from encroaching.  This prevents tool-tips from drawing over sub-menus
 	// spawned from menu items in a different window, for example.
+	TSharedPtr<IMenu> MenuRepellingTooltip;
 	if (ForceFieldRect.IsSet() && WidgetsToQueryForTooltip.IsValid())
 	{
 		if (TSharedPtr<IMenu> MenuInPath = MenuStack.FindMenuInWidgetPath(WidgetsToQueryForTooltip))
@@ -1539,6 +1540,7 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 			if (bWasSolutionFound)
 			{
 				ForceFieldRect = ForceFieldRect->Expand(MenuStackRectangle);
+				MenuRepellingTooltip = MenuInPath;
 			}
 		}
 	}
@@ -1672,20 +1674,66 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 	// On platforms where tooltips are parented to a specific toplevel window, detect when the
 	// source window changes (e.g. mouse moved from main window to asset browser) and recreate
 	// the tooltip so it belongs to the correct window.
+	TSharedPtr<SWindow> TooltipOwnerWindow = WidgetsToQueryForTooltip.IsValid() ? WidgetsToQueryForTooltip.GetWindow() : TSharedPtr<SWindow>();
+	bool bReopenTooltipNextFrame = false;
 	if (SlateApp.GetPlatformApplication()->RequiresPerWindowTooltips())
 	{
-		TSharedPtr<SWindow> CurrentSourceWindow = WidgetsToQueryForTooltip.IsValid()
-			? WidgetsToQueryForTooltip.GetWindow() : TSharedPtr<SWindow>();
+		// A per-window tooltip is a child of its owner, and platforms such as Wayland keep a child touching its parent and
+		// can stack it below sibling menus. When the force field has moved the tooltip next to a sub-menu, that sub-menu
+		// must own it rather than the menu holding the widget.
+		// Only a tooltip shown this frame, or already shown, needs an owner: one still waiting to spawn would have its content
+		// built early. A visualized tooltip has no window to own.
+		const TSharedPtr<IToolTip> TooltipToPlace = bTooltipChanged ? (bCanSpawnNewTooltip ? NewTooltip : TSharedPtr<IToolTip>()) : ActiveTooltip;
+		const bool bTooltipToPlaceIsVisualized = bTooltipChanged ? NewTooltipVisualizer.IsValid() : ActiveTooltipInfo.TooltipVisualizer.IsValid();
+		if (MenuRepellingTooltip.IsValid() && !bTooltipToPlaceIsVisualized && TooltipToPlace.IsValid() && TooltipOwnerWindow.IsValid())
+		{
+			// Measured from the tooltip widget rather than its window: the window is gone between closing the tooltip and
+			// showing it again, and a size that changes between frames would move the tooltip from owner to owner. A tooltip
+			// about to be shown may not have been measured yet, or may have changed its content in OnOpening.
+			const float TooltipLayoutScale = SlateApp.GetApplicationScale() * TooltipOwnerWindow->GetDPIScaleFactor();
+			const TSharedRef<SWidget> TooltipWidget = TooltipToPlace->AsWidget();
+			if (bTooltipChanged)
+			{
+				TooltipWidget->SlatePrepass(TooltipLayoutScale);
+			}
+			const FVector2f TooltipWidgetSize = FVector2f(TooltipWidget->GetDesiredSize()) * TooltipLayoutScale;
+			const FSlateRect TooltipRect = FSlateRect(DesiredLocation, DesiredLocation + TooltipWidgetSize)
+				.ExtendBy(FMargin(SlateDefs::TooltipOffsetFromForceField.X + 1.0f, SlateDefs::TooltipOffsetFromForceField.Y + 1.0f));
+			if (TSharedPtr<SWindow> AdjacentMenuWindow = MenuStack.FindTopmostMenuWindowAboveIntersecting(MenuRepellingTooltip.ToSharedRef(), TooltipRect))
+			{
+				TooltipOwnerWindow = AdjacentMenuWindow;
+			}
+		}
+
+		TSharedPtr<SWindow> CurrentSourceWindow = TooltipOwnerWindow;
+
+		// The tooltip's window is destroyed along with its owner (a sub-menu closing while its menu item is still
+		// hovered), which leaves nothing on screen whether or not it is interactive. Close it; if it is still the tooltip
+		// under the cursor, the next frame opens it again for the current owner through the normal path.
+		if (ActiveTooltip.IsValid() && !ActiveTooltipInfo.TooltipVisualizer.IsValid() && !TooltipWindowPtr.IsValid())
+		{
+			CloseTooltip();
+			ActiveTooltip.Reset();
+			bReopenTooltipNextFrame = !bTooltipChanged;
+			bTooltipChanged = true;
+		}
 
 		// While interactive, don't recreate (and destroy) the tooltip on a source-window change: the
 		// user is deliberately moving off the spawning widget to reach it. Keep the source window
-		// pinned until interactivity ends.
-		const bool bActiveTooltipIsInteractive = ActiveTooltip.IsValid() && ActiveTooltip->IsInteractive();
+		// pinned until interactivity ends. The frame an interactive tooltip is first placed, while it is
+		// still the tooltip under the cursor, is the exception: it was shown at a location computed before
+		// placement, so its owner may be wrong.
+		const bool bActiveTooltipIsInteractive = ActiveTooltip.IsValid() && ActiveTooltip->IsInteractive() && !(bPlacedThisFrame && !bTooltipChanged);
 		if (!bActiveTooltipIsInteractive)
 		{
 			if (CurrentSourceWindow.IsValid() && ActiveTooltipInfo.SourceWindow.IsValid() &&
 				CurrentSourceWindow != ActiveTooltipInfo.SourceWindow.Pin())
 			{
+				// The same tooltip moving to a new owner (a sub-menu opening next to its menu item) must not be
+				// shown again this frame: its widget would join the new window while the old window that still
+				// holds it is only queued for destruction, and that destruction can leave the new window blank.
+				// Closing it lets the next frame open it through the normal path, after the old window is gone.
+				bReopenTooltipNextFrame |= !bTooltipChanged;
 				ResetTooltipWindow();
 				bTooltipChanged = true;
 			}
@@ -1704,7 +1752,7 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 		{
 			CloseTooltip();
 
-			if (NewTooltip && bCanSpawnNewTooltip)
+			if (NewTooltip && bCanSpawnNewTooltip && !bReopenTooltipNextFrame)
 			{
 				if (NewTooltipVisualizer)
 				{
@@ -1713,7 +1761,7 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 				}
 				else
 				{
-					ShowTooltip(NewTooltip.ToSharedRef(), DesiredLocation, WidgetsToQueryForTooltip.GetWindow());
+					ShowTooltip(NewTooltip.ToSharedRef(), DesiredLocation, TooltipOwnerWindow);
 					ActiveTooltipInfo.SourceWidget = WidgetProvidingNewTooltip;
 				}
 				ActiveTooltip = NewTooltip;

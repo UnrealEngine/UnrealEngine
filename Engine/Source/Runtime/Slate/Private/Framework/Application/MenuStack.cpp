@@ -978,6 +978,23 @@ bool FMenuStack::GetToolTipForceFieldRect(const TSharedRef<IMenu>& InMenu, const
 	return bWasSolutionFound;
 }
 
+TSharedPtr<SWindow> FMenuStack::FindTopmostMenuWindowAboveIntersecting(const TSharedRef<IMenu>& InMenu, const FSlateRect& InRect) const
+{
+	const int32 StackLevel = Stack.IndexOfByKey(InMenu);
+	if (StackLevel != INDEX_NONE)
+	{
+		for (int32 StackLevelIndex = Stack.Num() - 1; StackLevelIndex > StackLevel; --StackLevelIndex)
+		{
+			TSharedPtr<SWindow> OwnedWindow = Stack[StackLevelIndex]->GetOwnedWindow();
+			if (OwnedWindow.IsValid() && FSlateRect::DoRectanglesIntersect(OwnedWindow->GetRectInScreen(), InRect))
+			{
+				return OwnedWindow;
+			}
+		}
+	}
+	return nullptr;
+}
+
 bool FMenuStack::HasMenus() const
 {
 	return Stack.Num() > 0;

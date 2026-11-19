@@ -215,6 +215,16 @@ public:
 	bool GetToolTipForceFieldRect(const TSharedRef<IMenu>& InMenu, const FWidgetPath& InPathContainingMenu, FSlateRect& OutSlateRect) const;
 
 	/**
+	 * Finds the window of the topmost menu opened above InMenu that intersects InRect, e.g. the sub-menu a tooltip
+	 * repelled by GetToolTipForceFieldRect ends up next to. Menus drawn inside another menu's window are skipped.
+	 *
+	 * @param InMenu	A menu in the stack
+	 * @param InRect	The screen space rectangle to test against each menu window
+	 * @return			The topmost menu window above InMenu that intersects InRect, or an invalid ptr if InMenu is not in the stack or no menu window above it intersects InRect
+	 */
+	TSharedPtr<SWindow> FindTopmostMenuWindowAboveIntersecting(const TSharedRef<IMenu>& InMenu, const FSlateRect& InRect) const;
+
+	/**
 	 * @return	Returns the window that is the parent of everything in the stack, if any. If the stack is empty, returns an invalid ptr.
 	 */
 	TSharedPtr<SWindow> GetHostWindow() const;
