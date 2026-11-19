@@ -95,7 +95,12 @@ UAsyncFunctionResultVoid* UMovieSceneAnimMixerBakeExtensions::BakeToAnimSequence
 		return Result;
 	}
 	const USkeleton* SequenceSkeleton = AnimSequence->GetSkeleton();
-	if (!SequenceSkeleton || (SequenceSkeleton != MeshSkeleton && !SequenceSkeleton->IsCompatibleForEditor(MeshSkeleton)))
+	// IsCompatibleForEditor passes every skeleton when the Persona option to allow incompatible skeletons is on,
+	// so also require the bones to line up; baking onto a skeleton without the mesh's bones asserts in compression.
+	if (!SequenceSkeleton
+		|| (SequenceSkeleton != MeshSkeleton
+			&& (!SequenceSkeleton->IsCompatibleForEditor(MeshSkeleton)
+				|| !SequenceSkeleton->IsCompatibleMesh(SkeletalMesh->GetSkeletalMeshAsset(), /*bDoParentChainCheck*/ false))))
 	{
 		Result->SetError(TEXT("BakeToAnimSequence: the anim sequence's skeleton is not compatible with the bound mesh's"));
 		return Result;
