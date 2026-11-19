@@ -128,8 +128,8 @@ namespace AutomationScripts.Oplog
 			}
 
 			PackageOplogEntry.ReadRuntimeDependencies = ReadRuntimeDependencies;
-			byte[] oplogData = FetchRawOplog();
-			IReadOnlyList<OplogEntry> Entries = ParseEntries(oplogData);
+			List<CbField> entryList = FetchOplogEntries();
+			IReadOnlyList<OplogEntry> Entries = ParseEntries(entryList);
 			PackageOplogEntry.ReadRuntimeDependencies = false;
 			return Entries;
 		}
@@ -159,12 +159,73 @@ namespace AutomationScripts.Oplog
 		{
 			return $"http://{_httpHostNameAndPort}/prj/{_projectId}/oplog/{_oplogId}";
 		}
-		private byte[] FetchRawOplog()
+		// Ops per /entries request. A full Fortnite oplog is ~2M ops at ~1 KB each, more than one response
+		// can hold: HttpClient and CbField both need the whole response in one buffer of at most 2 GiB.
+		// 100,000 ops is ~100 MB per page.
+		private const int EntriesPageSize = 100_000;
+
+		/// <summary>
+		/// Reads every op of the oplog, trimmed by its ReferencedSet, one page at a time. Zen applies
+		/// start/count to the untrimmed ops and trims within each page, so a page can come back short or empty
+		/// before the end; the pages run until start reaches the oplog's op count instead.
+		/// </summary>
+		private List<CbField> FetchOplogEntries()
 		{
-			string uri = $"{GetBaseOplogURL()}/entries?trim_by_referencedset=true";
+			string baseUri = $"{GetBaseOplogURL()}/entries?trim_by_referencedset=true";
+			ulong opCount = ReadOpCount();
 
-			Log.Logger.LogInformation("Reading oplog from {Uri}", uri);
+			Log.Logger.LogInformation("Reading oplog from {Uri} ({OpCount} ops, {PageSize} per request)", baseUri, opCount, EntriesPageSize);
 
+			var entryList = new List<CbField>();
+			long totalBytes = 0;
+			int pageCount = 0;
+			for (ulong start = 0; start < opCount; start += EntriesPageSize)
+			{
+				byte[] page = SendOplogRequest($"{baseUri}&start={start}&count={EntriesPageSize}");
+				totalBytes += page.Length;
+				pageCount++;
+
+				CbArray entriesArray = new CbField(page).AsObject()["entries"].AsArray();
+				if (entriesArray.Count > EntriesPageSize)
+				{
+					// A server that ignores start/count returns the whole oplog for every request.
+					if (start != 0)
+					{
+						throw new AutomationTool.AutomationException(
+							$"Zen at {_socketHostNameAndPort} returned {entriesArray.Count} ops for a request of {EntriesPageSize} at offset {start} of {_projectId}.{_oplogId}.");
+					}
+					entryList.AddRange(entriesArray);
+					break;
+				}
+				entryList.AddRange(entriesArray);
+			}
+
+			ulong opCountAfter = ReadOpCount();
+			if (opCountAfter != opCount)
+			{
+				throw new AutomationTool.AutomationException(
+					$"Oplog {_projectId}.{_oplogId} changed from {opCount} to {opCountAfter} ops while it was being read; the pages would not cover it.");
+			}
+
+			Log.Logger.LogInformation("Read {EntryCount} ops in {PageCount} requests ({MiB:F0} MiB).", entryList.Count, pageCount, totalBytes / (1024.0 * 1024.0));
+			return entryList;
+		}
+
+		/// <summary>Returns the number of ops in the oplog, the latest op of each key, from the oplog's info.</summary>
+		private ulong ReadOpCount()
+		{
+			CbObject info = new CbField(SendOplogRequest(GetBaseOplogURL())).AsObject();
+			CbField opCountField = info["opcount"];
+			if (!opCountField.HasValue())
+			{
+				throw new AutomationTool.AutomationException(
+					$"Zen at {_socketHostNameAndPort} returned no op count for {_projectId}.{_oplogId}.");
+			}
+			return opCountField.AsUInt64();
+		}
+
+		private byte[] SendOplogRequest(string uri)
+		{
 			using var request = new HttpRequestMessage(HttpMethod.Get, uri);
 			request.Headers.Add("Accept", "application/x-ue-cb");
 
@@ -197,21 +258,13 @@ namespace AutomationScripts.Oplog
 			return readTask.Result;
 		}
 
-		private IReadOnlyList<OplogEntry> ParseEntries(byte[] oplogData)
+		private IReadOnlyList<OplogEntry> ParseEntries(List<CbField> entryList)
 		{
 			Log.Logger.LogInformation("Parsing entries from oplog...");
 
 			var results = new ConcurrentBag<OplogEntry>();
 
 			string baseOplogUrl = GetBaseOplogURL();
-			CbObject oplogObject = new CbField(oplogData).AsObject();
-
-			CbArray entriesArray = oplogObject["entries"].AsArray();
-			var entryList = new List<CbField>(entriesArray.Count);
-			foreach (CbField entryField in entriesArray)
-			{
-				entryList.Add(entryField);
-			}
 
 			// The Zen server is the throughput bottleneck here, profiling showed
 			// request latency climbs roughly linearly with in-flight concurrency while throughput
