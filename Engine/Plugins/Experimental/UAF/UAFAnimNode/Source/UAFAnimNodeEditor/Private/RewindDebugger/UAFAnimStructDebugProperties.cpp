@@ -351,20 +351,24 @@ void FUAFAnimStructDebugPropertiesCustomization::CustomizeChildren(TSharedRef<IP
 				}
 				break;
 			case EPropertyBagPropertyType::Struct:
-				if (NodeValueData.StructType)
+				if (NodeValueData.StructTypeId != 0)
 				{
-					TSharedRef<FStructOnScope> Scope = MakeShared<FStructOnScope>(NodeValueData.StructType);
-					TArray<uint8> ValueArray(NodeValueData.Value.GetData(), NodeValueData.Value.Num());
-					FMemoryReader StructReader(ValueArray);
-					FObjectAsTraceIdProxyArchiveReader Reader(StructReader, GameplayProvider);
-					NodeValueData.StructType->SerializeBin(Reader, Scope->GetStructMemory());
-
-					// Retain the scope: AddExternalStructure references this memory, so it must
-					// outlive this call.
-					StructScopes.Add(Scope);
-					if (IDetailPropertyRow* Row = StructBuilder.AddExternalStructure(Scope))
+					const FClassInfo& StructInfo = GameplayProvider->GetClassInfo(NodeValueData.StructTypeId);
+					if (UStruct* StructType = FindObject<UScriptStruct>(nullptr, StructInfo.PathName))
 					{
-						Row->DisplayName(FText::FromName(PropertyName));
+						TSharedRef<FStructOnScope> Scope = MakeShared<FStructOnScope>(StructType);
+						TArray<uint8> ValueArray(NodeValueData.Value.GetData(), NodeValueData.Value.Num());
+						FMemoryReader StructReader(ValueArray);
+						FObjectAsTraceIdProxyArchiveReader Reader(StructReader, GameplayProvider);
+						StructType->SerializeBin(Reader, Scope->GetStructMemory());
+						
+						// Retain the scope: AddExternalStructure references this memory, so it must
+						// outlive this call.
+						StructScopes.Add(Scope);
+						if (IDetailPropertyRow* Row = StructBuilder.AddExternalStructure(Scope))
+						{
+							Row->DisplayName(FText::FromName(PropertyName));
+						}
 					}
 				}
 				break;

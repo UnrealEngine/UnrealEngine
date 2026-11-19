@@ -87,10 +87,10 @@ struct FAnimNodeValueData
 	double ProfileTime = 0.0;
 	double RecordingTime = 0.0;
 	uint64 NodeId = 0;
+	uint64 StructTypeId = 0;
 	uint32 NameId = 0;
 	uint8 Type = 0;
 	TArray<uint8, TInlineAllocator<8>> Value;
-	const UScriptStruct* StructType = nullptr;
 };
 
 
