@@ -66,9 +66,15 @@ ENiagaraScriptUsage FNiagaraCompilationDigestBridge::GetCustomHlslUsage(const FC
 	return CustomNode->CustomScriptUsage;
 }
 
-FString FNiagaraCompilationDigestBridge::GetCustomHlslString(const FCustomHlslNode* CustomNode)
+bool FNiagaraCompilationDigestBridge::GetCustomHlslString(const FCustomHlslNode* CustomNode, FString& OutHlsl, FText& OutError)
 {
-	return CustomNode->CustomHlsl;
+	if (!CustomNode->TranslationError.IsEmpty())
+	{
+		OutError = CustomNode->TranslationError;
+		return false;
+	}
+	OutHlsl = CustomNode->CustomHlsl;
+	return true;
 }
 
 void FNiagaraCompilationDigestBridge::GetCustomHlslIncludePaths(const FCustomHlslNode* CustomNode, TArray<FNiagaraCustomHlslInclude>& IncludePaths)
@@ -96,9 +102,9 @@ const FNiagaraCompilationNodeParameterMapGet* FNiagaraCompilationDigestBridge::A
 	return Node->AsType<FNiagaraCompilationNodeParameterMapGet>();
 }
 
-const FNiagaraCompilationNodeCustomHlsl* FNiagaraCompilationDigestBridge::AsCustomHlslNode(const FNode* Node)
+const FNiagaraCompilationNodeCustomCode* FNiagaraCompilationDigestBridge::AsCustomHlslNode(const FNode* Node)
 {
-	return Node->AsType<FNiagaraCompilationNodeCustomHlsl>();
+	return Node->AsType<FNiagaraCompilationNodeCustomCode>();
 }
 
 const FNiagaraCompilationNodeParameterMapSet* FNiagaraCompilationDigestBridge::AsParamMapSetNode(const FNode* Node)
@@ -515,7 +521,7 @@ const FNiagaraCompilationNodeEmitter* FNiagaraCompilationDigestBridge::GetNodeAs
 	return Node->AsType<FEmitterNode>();
 }
 
-bool FNiagaraCompilationDigestBridge::GetCustomNodeUsesImpureFunctions(const FNiagaraCompilationNodeCustomHlsl* CustomNode)
+bool FNiagaraCompilationDigestBridge::GetCustomNodeUsesImpureFunctions(const FNiagaraCompilationNodeCustomCode* CustomNode)
 {
 	return CustomNode->bCallsImpureFunctions;
 }

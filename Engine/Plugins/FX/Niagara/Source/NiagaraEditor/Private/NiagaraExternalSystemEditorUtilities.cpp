@@ -53,7 +53,9 @@
 
 #include "UObject/PropertyAccessUtil.h"
 
+#include "NiagaraEditorSettings.h"
 #include "NiagaraEditorUtilities.h"
+#include "NiagaraNodeCustomHlsl.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraNodeParameterMapSet.h"
 
@@ -1599,7 +1601,7 @@ void UNiagaraExternalEditUtilities::GetModuleSchema(const UNiagaraScript* Module
 	//TODO: Versioning?
 	if (const UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(ModuleAsset->GetLatestSource()))
 	{
-		bool bSupportsExpressions = FNiagaraEditorUtilities::IsCustomHlslAllowed();
+		bool bSupportsExpressions = GetDefault<UNiagaraEditorSettings>()->IsCustomCodeAllowed<UNiagaraNodeCustomHlsl>();
 
 		if (UNiagaraGraph* Graph = Source->NodeGraph)
 		{
@@ -3305,7 +3307,7 @@ void FNiagaraExt_StackInputValue::InitStackInputFromValue(const FNiagaraExt_Stac
 	{
 		// Provide a editor wide "HLSL is banned" message rather than rely on the input specific one below.
 		// Right now these are functionally the same but may drift in future and an editor wide feed back error is useful for directing further usage.
-		if (!FNiagaraEditorUtilities::IsCustomHlslAllowed())
+		if (!GetDefault<UNiagaraEditorSettings>()->IsCustomCodeAllowed<UNiagaraNodeCustomHlsl>())
 		{
 			Context.Error(FText::Format(
 				NSLOCTEXT("NiagaraExternalEdit", "StackInput_Set_CustomExpressionNotPermitted", "Custom HLSL is disabled in this editor environment and cannot be set on any input. Search for a dynamic input that produces this value instead. Stack reference: {0}"),

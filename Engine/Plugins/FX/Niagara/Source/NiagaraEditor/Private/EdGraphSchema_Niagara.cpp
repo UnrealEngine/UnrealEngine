@@ -19,7 +19,7 @@
 #include "NiagaraGraph.h"
 #include "NiagaraHlslTranslator.h"
 #include "NiagaraNodeConvert.h"
-#include "NiagaraNodeCustomHlsl.h"
+#include "NiagaraNodeCustomCode.h"
 #include "NiagaraNodeEmitter.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeInput.h"
@@ -50,6 +50,7 @@
 #include "Modules/ModuleManager.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/Package.h"
 #include "Verse/NiagaraVerseEditorUtilities.h"
 #include "Algo/Sort.h"
 #include "Config/NiagaraEditorConfig.h"
@@ -504,27 +505,21 @@ TArray<TSharedPtr<FNiagaraAction_NewNode>> UEdGraphSchema_Niagara::GetGraphActio
 	}
 
 	// Add custom code
-	if (bAllowCustomNode && FNiagaraEditorUtilities::IsCustomHlslAllowed())
+	if (bAllowCustomNode)
 	{
-		const FText DisplayName = LOCTEXT("CustomHLSLNode","Custom Hlsl");
-		const FText TooltipDesc = LOCTEXT("CustomHlslPopupTooltip", "Add a node with custom hlsl content");
 		const TArray<FString> Categories = {LOCTEXT("Function Menu Title", "Functions").ToString()};
 
-		UNiagaraNodeCustomHlsl* CustomHlslNode = NewObject<UNiagaraNodeCustomHlsl>(OwnerOfTemporaries);
-		CustomHlslNode->SetCustomHlsl(TEXT("// Insert the body of the function here and add any inputs\r\n// and outputs by name using the add pins above.\r\n// Currently, complicated branches, for loops, switches, etc are not advised."));
-		AddNewNodeMenuAction(NewActions, CustomHlslNode, DisplayName, Categories, {}, TooltipDesc,  FText::GetEmpty());
-
-		// Nodes registered from elsewhere, which author the same hlsl body from some other source.
-		for (UClass* NodeClass : FNiagaraVerseEditorUtilities::GetCustomCodeNodeClasses())
+		for (UClass* NodeClass : UNiagaraNodeCustomCode::GetNodeClasses())
 		{
-			if (!NiagaraEditorSettings->IsVisibleClass(NodeClass))
+			if (!GetDefault<UNiagaraNodeCustomCode>(NodeClass)->IsOfferedInGraphMenu() || !NiagaraEditorSettings->IsCustomCodeAllowed(NodeClass))
 			{
 				continue;
 			}
 
-			UNiagaraNodeCustomHlsl* CustomCodeNode = NewObject<UNiagaraNodeCustomHlsl>(OwnerOfTemporaries, NodeClass);
-			const FText CustomCodeDisplayName = CustomCodeNode->GetNodeTitle(ENodeTitleType::MenuTitle);
-			AddNewNodeMenuAction(NewActions, CustomCodeNode, CustomCodeDisplayName, Categories, {}, CustomCodeNode->GetTooltipText(), FText::GetEmpty());
+			UNiagaraNodeCustomCode* CustomCodeNode = NewObject<UNiagaraNodeCustomCode>(OwnerOfTemporaries, NodeClass);
+			CustomCodeNode->SetDefaultCode();
+			TSharedPtr<FNiagaraAction_NewNode> CustomCodeAction = AddNewNodeMenuAction(NewActions, nullptr, CustomCodeNode->GetNodeTitle(ENodeTitleType::MenuTitle), Categories, {}, CustomCodeNode->GetTooltipText(), LOCTEXT("CustomCodeKeywords", "hlsl usl custom code"));
+			CustomCodeAction->WeakNodeTemplate = CustomCodeNode;
 		}
 	}
 
@@ -2553,7 +2548,7 @@ void UEdGraphSchema_Niagara::GetContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 		}
 		
 		FToolMenuSection& Section = Menu->AddSection("EdGraphSchema_NiagaraNodeActions", LOCTEXT("NodeActionsMenuHeader", "Niagara Node Actions"));
-		Section.AddMenuEntry("ToggleEnabledState", LOCTEXT("ToggleEnabledState", "Toggle Enabled State"), LOCTEXT("ToggleEnabledStateTooltip", "Toggle this node between Enbled (default) and Disabled (skipped from compilation)."), FSlateIcon(),
+		Section.AddMenuEntry("ToggleEnabledState", LOCTEXT("ToggleEnabledState", "Toggle Enabled State"), LOCTEXT("ToggleEnabledStateTooltip", "Toggle this node between Enabled (default) and Disabled (skipped from compilation)."), FSlateIcon(),
 			FUIAction(FExecuteAction::CreateUObject((UEdGraphSchema_Niagara*const)this, &UEdGraphSchema_Niagara::ToggleNodeEnabledState, const_cast<UNiagaraNode*>(Node))));
 		Section.AddMenuEntry("RefreshNode", LOCTEXT("RefreshNode", "Refresh Node"), LOCTEXT("RefreshNodeTooltip", "Refresh this node."), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Refresh"),
 			FUIAction(FExecuteAction::CreateUObject((UEdGraphSchema_Niagara*const)this, &UEdGraphSchema_Niagara::RefreshNode, const_cast<UNiagaraNode*>(Node))));

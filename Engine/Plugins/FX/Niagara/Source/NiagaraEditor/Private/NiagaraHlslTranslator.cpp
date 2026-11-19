@@ -1685,7 +1685,7 @@ bool FNiagaraHlslTranslator::IsVariableInUniformBuffer(const FNiagaraVariable& V
 {
 	static FNiagaraVariable GpuExcludeVariables[] =
 	{
-		// Variables that must be calcualted on the GPU
+		// Variables that must be calculated on the GPU
 		FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(),   TEXT("Engine.ExecutionCount")),
 		FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(),   TEXT("Engine_ExecutionCount")),
 
@@ -3184,7 +3184,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleSimStageSetupAndTeardown(int32 I
 		ConvertCompileInfoToParamInfo(CompilationOutput.ScriptData.DataInterfaceInfo[DataInterfaceOwnerIndex], DIInstanceInfo, GeneratedFunctionSignatures);
 
 		// This next part might be a big confusing, but because DataInterfaces are in non-editor code, it makes it impossible for them to return graphs or other
-		// structures. We want them to feel free to invoke their own fucntions and not have to do a lot of extra wranging, so we treat them like a custom hlsl node.
+		// structures. We want them to feel free to invoke their own functions and not have to do a lot of extra wranging, so we treat them like a custom hlsl node.
 		// The follow section will set up the necessary infrastructure to "Act" like a custom hlsl node for the translator.
 		TranslationStage.CustomReadFunction = FString::Printf(TEXT("SetupFromIterationSource_%s"), *TranslationStage.PassNamespace);
 		TranslationStage.CustomWriteFunction = FString::Printf(TEXT("TeardownFromIterationSource_%s"), *TranslationStage.PassNamespace);
@@ -3662,7 +3662,7 @@ void FNiagaraHlslTranslator::DefineDataSetWriteFunction(FString &HlslOutputStrin
 		int32 WriteOffsetFloat = 0;
 		int32 WriteOffsetHalf = 0;
 
-		// grab the current ouput index; currently pass true, but should use an arbitrary bool to determine whether write should happen or not
+		// grab the current output index; currently pass true, but should use an arbitrary bool to determine whether write should happen or not
 
 		HlslOutputString += "\tTmpWriteIndex = AcquireIndex(";
 		HlslOutputString += FString::FromInt(DataSetIndex);
@@ -4699,7 +4699,7 @@ void TNiagaraHlslTranslator<GraphBridge>::DefineDataSetVariableWrites(FString &O
 		}
 	}
 
-	// grab the current ouput index to write datas 
+	// grab the current output index to write datas 
 	if (bUsesAlive)
 	{
 		OutHlslOutput += "\tint TmpWriteIndex = OutputIndex(0, true, bValid);\n";
@@ -7470,7 +7470,7 @@ void TNiagaraHlslTranslator<GraphBridge>::Emitter(const FEmitterNode* EmitterNod
 	}
 
 	{
-		FScopedBuilderEmitter<GraphBridge> EmitterBuidlerScope(ActiveHistoryForFunctionCalls, EmitterNode);
+		FScopedBuilderEmitter<GraphBridge> EmitterBuilderScope(ActiveHistoryForFunctionCalls, EmitterNode);
 
 		// Clear out the parameter map writes to emitter module parameters as they should not be shared across emitters.
 		if (ParamMapHistoryIdx != -1 && ParamMapHistoryIdx < ParamMapHistories.Num())
@@ -8781,7 +8781,7 @@ void TNiagaraHlslTranslator<GraphBridge>::FunctionCall(const FFunctionCallNode* 
 
 	if (const FCustomHlslNode* CustomFunctionHlsl = GraphBridge::AsCustomHlslNode(FunctionNode))
 	{
-		// All of the arguments here are resolved withing the HandleCustomHlsl function..
+		// All of the arguments here are resolved within the HandleCustomHlsl function..
 		HandleCustomHlslNode(CustomFunctionHlsl, ScriptUsage, Name, FullName, bCustomHlsl, CustomHlsl, CustomHlslIncludeFilePaths, Signature, Inputs);
 	}
 
@@ -9273,7 +9273,7 @@ void TNiagaraHlslTranslator<GraphBridge>::ProcessCustomHlsl(const FString& InCus
 						// the tokens end after the parenthesis, we'll be inserting at the end of the array.
 						Tokens.Insert(LexToString(Info.UserPtrIdx), TokenIndex++);
 
-						// We only insert a comma if there are valid parameters, i.e. non-class, non-parameter map arugments
+						// We only insert a comma if there are valid parameters, i.e. non-class, non-parameter map arguments
 						// The first input argument is the instance data so we don't evaluate that
 						// For example a impure function may have the instance data / exec pin / data interface as inputs, then an exec pin for output, none of which will translate to real parameters
 						const auto IsRealHlslArg = [](const FNiagaraTypeDefinition& Type) { return !Type.GetClass() && Type != FNiagaraTypeDefinition::GetParameterMapDef(); };
@@ -9433,7 +9433,15 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleCustomHlslNode(const FCustomHlsl
 	// Determine the important outputs
 	OutScriptUsage = GraphBridge::GetCustomHlslUsage(CustomFunctionHlsl);
 
-	FString CustomHlslSourceString = GraphBridge::GetCustomHlslString(CustomFunctionHlsl);
+	// A node whose code does not compile is reported and translated with an empty body, so the rest of the call is still well formed.
+	FString CustomHlslSourceString;
+	FText CustomHlslError;
+	const bool bCustomHlslAllowed = GraphBridge::GetCustomHlslString(CustomFunctionHlsl, CustomHlslSourceString, CustomHlslError);
+	if (!bCustomHlslAllowed)
+	{
+		Error(CustomHlslError, CustomFunctionHlsl, nullptr);
+		CustomHlslSourceString.Reset();
+	}
 
 	// because the NodeGuid isn't necessarily sufficiently unique we're going to use a hash of the NodeGuid, the source and the inputs & outputs of the node to
 	// be used as a unique identifier for the name
@@ -9462,7 +9470,10 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleCustomHlslNode(const FCustomHlsl
 	bOutCustomHlsl = true;
 	OutCustomHlsl = CustomHlslSourceString;
 	OutCustomHlsl.ReplaceInline(TEXT("\r\n"), TEXT("\n"), ESearchCase::CaseSensitive);
-	GraphBridge::GetCustomHlslIncludePaths(CustomFunctionHlsl, OutCustomHlslIncludeFilePaths);
+	if (bCustomHlslAllowed)
+	{
+		GraphBridge::GetCustomHlslIncludePaths(CustomFunctionHlsl, OutCustomHlslIncludeFilePaths);
+	}
 
 	FNiagaraFunctionSignature InSignature = CustomFunctionHlsl->Signature;
 	ProcessCustomHlsl(OutCustomHlsl, OutScriptUsage, InSignature, Inputs, CustomFunctionHlsl, OutCustomHlsl, OutSignature);
@@ -11488,7 +11499,7 @@ FString INiagaraHlslTranslator::BuildHLSLStructDecl(const FNiagaraTypeDefinition
 			else
 			{
 				OutErrorMessage = FText::Format(
-					LOCTEXT("UnknownPropertyTypeErrorFormat", "Failed to build hlsl struct declaration for type {0}.  Property {1} has an unsuported type {2}."),
+					LOCTEXT("UnknownPropertyTypeErrorFormat", "Failed to build hlsl struct declaration for type {0}.  Property {1} has an unsupported type {2}."),
 					FText::FromString(Type.GetName()), Property->GetDisplayNameText(), FText::FromString(Property->GetClass()->GetName())
 				);
 				return TEXT("");

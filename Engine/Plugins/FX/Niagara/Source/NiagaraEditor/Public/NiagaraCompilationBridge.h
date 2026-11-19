@@ -7,7 +7,7 @@
 // forward declarations for the GraphBridge
 class UNiagaraGraph;
 class UEdGraphPin;
-class UNiagaraNodeCustomHlsl;
+class UNiagaraNodeCustomCode;
 class UNiagaraNode;
 class UNiagaraNodeOutput;
 class UNiagaraNodeInput;
@@ -38,7 +38,7 @@ struct FNiagaraStaticVariableSearchContext;
 // forward declarations for the DigestBridge
 class FNiagaraCompilationGraph;
 class FNiagaraCompilationPin;
-class FNiagaraCompilationNodeCustomHlsl;
+class FNiagaraCompilationNodeCustomCode;
 class FNiagaraCompilationNode;
 class FNiagaraCompilationNodeOutput;
 class FNiagaraCompilationNodeInput;
@@ -82,7 +82,7 @@ struct FNiagaraCompilationGraphBridge
 	// base types
 	using FGraph = UNiagaraGraph;
 	using FPin = UEdGraphPin;
-	using FCustomHlslNode = UNiagaraNodeCustomHlsl;
+	using FCustomHlslNode = UNiagaraNodeCustomCode;
 	using FNode = UNiagaraNode;
 	using FOutputNode = UNiagaraNodeOutput;
 	using FInputNode = UNiagaraNodeInput;
@@ -144,7 +144,8 @@ struct FNiagaraCompilationGraphBridge
 	static bool CustomHlslReferencesTokens(const FCustomHlslNode* CustomNode, TConstArrayView<FStringView> TokenStrings);
 	static void CustomHlslReferencesTokens(const FCustomHlslNode* CustomNode, TConstArrayView<FName> TokenStrings, TArrayView<bool> Results);
 	static ENiagaraScriptUsage GetCustomHlslUsage(const FCustomHlslNode* CustomNode);
-	static FString GetCustomHlslString(const FCustomHlslNode* CustomNode);
+	// The hlsl to compile for a custom hlsl node, or false with the reason the node may not be compiled.
+	static bool GetCustomHlslString(const FCustomHlslNode* CustomNode, FString& OutHlsl, FText& OutError);
 	static void GetCustomHlslIncludePaths(const FCustomHlslNode* CustomNode, TArray<FNiagaraCustomHlslInclude>& Includes);
 	static const TArray<FConvertConnection>& GetConvertConnections(const FConvertNode* ConvertNode);
 
@@ -180,7 +181,7 @@ struct FNiagaraCompilationGraphBridge
 	static TArray<const FInputPin*> GetInputPins(const FNode* Node);
 	// retrieves all output pins (excluding both orphaned pins and add pins)
 	static TArray<const FOutputPin*> GetOutputPins(const FNode* Node);
-	// gets all pins assoicated with the node
+	// gets all pins associated with the node
 	static TArray<const FPin*> GetPins(const FNode* Node);
 	static FNiagaraTypeDefinition GetPinType(const FPin* Pin, ENiagaraStructConversion Conversion);
 	static FText GetPinFriendlyName(const FPin* Pin);
@@ -227,7 +228,7 @@ struct FNiagaraCompilationDigestBridge
 {
 	using FGraph = FNiagaraCompilationGraph;
 	using FPin = FNiagaraCompilationPin;
-	using FCustomHlslNode = FNiagaraCompilationNodeCustomHlsl;
+	using FCustomHlslNode = FNiagaraCompilationNodeCustomCode;
 	using FNode = FNiagaraCompilationNode;
 	using FOutputNode = FNiagaraCompilationNodeOutput;
 	using FInputNode = FNiagaraCompilationNodeInput;
@@ -276,7 +277,8 @@ struct FNiagaraCompilationDigestBridge
 	static bool CustomHlslReferencesTokens(const FCustomHlslNode* CustomNode, TConstArrayView<FStringView> TokenStrings);
 	static void CustomHlslReferencesTokens(const FCustomHlslNode* CustomNode, TConstArrayView<FName> TokenStrings, TArrayView<bool> Results);
 	static ENiagaraScriptUsage GetCustomHlslUsage(const FCustomHlslNode* CustomNode);
-	static FString GetCustomHlslString(const FCustomHlslNode* CustomNode);
+	// The hlsl to compile for a custom hlsl node, or false with the reason the node may not be compiled.
+	static bool GetCustomHlslString(const FCustomHlslNode* CustomNode, FString& OutHlsl, FText& OutError);
 	static void GetCustomHlslIncludePaths(const FCustomHlslNode* CustomNode, TArray<FNiagaraCustomHlslInclude>& Includes);
 	static const TArray<FConvertConnection>& GetConvertConnections(const FConvertNode* ConvertNode);
 
@@ -312,7 +314,7 @@ struct FNiagaraCompilationDigestBridge
 	static TArray<const FInputPin*> GetInputPins(const FNode* Node);
 	// retrieves all output pins (excluding both orphaned pins and add pins)
 	static TArray<const FOutputPin*> GetOutputPins(const FNode* Node);
-	// gets all pins assoicated with the node
+	// gets all pins associated with the node
 	static TArray<const FPin*> GetPins(const FNode* Node);
 	static FNiagaraTypeDefinition GetPinType(const FPin* Pin, ENiagaraStructConversion Conversion);
 	static FText GetPinFriendlyName(const FPin* Pin);

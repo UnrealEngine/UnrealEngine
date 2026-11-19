@@ -11,7 +11,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "EdGraphSchema_Niagara.h"
 #include "NiagaraAnalytics.h"
-#include "NiagaraNodeCustomHlsl.h"
+#include "NiagaraNodeCustomCode.h"
 #include "Layout/Margin.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -46,7 +46,7 @@ void FNiagaraFunctionCallNodeDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 	FPinCollectorArray InputPins;
 	Node->GetInputPins(InputPins);
 	bool IsDIFunction = Node->FunctionScript == nullptr && InputPins.Num() > 0 && UNiagaraDataInterface::IsDataInterfaceType(NiagaraSchema->PinToTypeDefinition(InputPins[0]));
-	bool bIsCustomHlslNode = Node->IsA(UNiagaraNodeCustomHlsl::StaticClass());
+	bool bIsCustomHlslNode = Node->IsA(UNiagaraNodeCustomCode::StaticClass());
 	if (IsDIFunction || bIsCustomHlslNode)
 	{
 		DetailBuilder.EditCategory(FunctionCategoryName).SetCategoryVisibility(false);

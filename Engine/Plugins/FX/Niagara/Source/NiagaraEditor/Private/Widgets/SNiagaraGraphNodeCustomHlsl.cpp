@@ -3,7 +3,7 @@
 #include "SNiagaraGraphNodeCustomHlsl.h"
 
 #include "EdGraphSchema_Niagara.h"
-#include "NiagaraNodeCustomHlsl.h"
+#include "NiagaraNodeCustomCode.h"
 #include "NiagaraGraph.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -32,13 +32,13 @@ bool SNiagaraGraphNodeCustomHlsl::IsNameReadOnly() const
 void SNiagaraGraphNodeCustomHlsl::RequestRenameOnSpawn()
 {
 	// We only want to initiate the rename if this is a uniquely added node.
-	UNiagaraNodeCustomHlsl* CustomNode = CastChecked<UNiagaraNodeCustomHlsl>(GraphNode);
+	UNiagaraNodeCustomCode* CustomNode = CastChecked<UNiagaraNodeCustomCode>(GraphNode);
 	UNiagaraGraph* Graph = CastChecked<UNiagaraGraph>(CustomNode->GetGraph());
-	TArray<UNiagaraNodeCustomHlsl*> CustomNodes;
-	Graph->GetNodesOfClass<UNiagaraNodeCustomHlsl>(CustomNodes);
+	TArray<UNiagaraNodeCustomCode*> CustomNodes;
+	Graph->GetNodesOfClass<UNiagaraNodeCustomCode>(CustomNodes);
 
 	int32 NumMatches = 0;
-	for (UNiagaraNodeCustomHlsl* Node : CustomNodes)
+	for (UNiagaraNodeCustomCode* Node : CustomNodes)
 	{
 		if (Node == CustomNode)
 		{
@@ -96,13 +96,13 @@ FReply SNiagaraGraphNodeCustomHlsl::OnMouseButtonDoubleClick(const FGeometry& In
 
 void SNiagaraGraphNodeCustomHlsl::CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox)
 {
-	UNiagaraNodeCustomHlsl* CustomNode = CastChecked<UNiagaraNodeCustomHlsl>(GraphNode);
+	UNiagaraNodeCustomCode* CustomNode = CastChecked<UNiagaraNodeCustomCode>(GraphNode);
 
 	TAttribute<FText> GetText;
-	GetText.BindUObject(CustomNode, &UNiagaraNodeCustomHlsl::GetInlineEditorText);
+	GetText.BindUObject(CustomNode, &UNiagaraNodeCustomCode::GetInlineEditorText);
 
 	FOnTextCommitted TextCommit;
-	TextCommit.BindUObject(CustomNode, &UNiagaraNodeCustomHlsl::OnInlineEditorTextCommitted);
+	TextCommit.BindUObject(CustomNode, &UNiagaraNodeCustomCode::OnInlineEditorTextCommitted);
 
 	SAssignNew(ShaderTextBox, SMultiLineEditableTextBox)
 		.AutoWrapText(false)
@@ -290,9 +290,10 @@ FReply SNiagaraGraphNodeCustomHlsl::OnShaderTextKeyChar(const FGeometry&, const 
 	{
 		// Show auto-complete hint for data interfaces
 		FString Identifier = GetIdentifierUnderCursor();
-		if (Identifier.Len() > 0)
+		UNiagaraNodeCustomCode* CustomNode = CastChecked<UNiagaraNodeCustomCode>(GraphNode);
+		// The hints are hlsl prototypes, which only hand written hlsl can use as they are.
+		if (Identifier.Len() > 0 && !CustomNode->IsGeneratedCode())
 		{
-			UNiagaraNodeCustomHlsl* CustomNode = CastChecked<UNiagaraNodeCustomHlsl>(GraphNode);
 			FPinCollectorArray NodeInputPins;
 			CustomNode->GetInputPins(NodeInputPins);
 			for (UEdGraphPin* Pin : NodeInputPins)
@@ -358,14 +359,14 @@ bool SNiagaraGraphNodeCustomHlsl::IsShaderTextReadOnly() const
 
 bool SNiagaraGraphNodeCustomHlsl::IsShaderCodeShown() const
 {
-	return ReadOnlyShaderCodeShown.IsSet() ? ReadOnlyShaderCodeShown.GetValue() : CastChecked<UNiagaraNodeCustomHlsl>(GraphNode)->IsShaderCodeShown();
+	return ReadOnlyShaderCodeShown.IsSet() ? ReadOnlyShaderCodeShown.GetValue() : CastChecked<UNiagaraNodeCustomCode>(GraphNode)->IsShaderCodeShown();
 }
 
 void SNiagaraGraphNodeCustomHlsl::SetShaderCodeShown(bool bShown)
 {
 	if (IsNodeEditable())
 	{
-		CastChecked<UNiagaraNodeCustomHlsl>(GraphNode)->SetShaderCodeShown(bShown);
+		CastChecked<UNiagaraNodeCustomCode>(GraphNode)->SetShaderCodeShown(bShown);
 	}
 	else
 	{

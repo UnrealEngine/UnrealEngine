@@ -798,7 +798,7 @@ void UNiagaraScriptSource::GetLinkedPositionTypeInputs(const TArray<FNiagaraVari
 				continue;
 			}
 			
-			// find inputs that are overriden
+			// find inputs that are overridden
 			TArray<UEdGraphPin*> OverrideInputPins;
 			TArray<UEdGraphPin*> LinkedModuleOutputs;
 			OverrideNode->GetInputPins(OverrideInputPins);

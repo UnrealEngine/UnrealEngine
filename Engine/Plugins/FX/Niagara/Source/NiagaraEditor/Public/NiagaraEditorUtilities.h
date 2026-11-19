@@ -119,9 +119,6 @@ namespace FNiagaraEditorUtilities
 	/** Gets a set of the system constant names. */
 	TSet<FName> GetSystemConstantNames();
 
-	/** True if custom HLSL is permitted in this editor environment. */
-	NIAGARAEDITOR_API bool IsCustomHlslAllowed();
-
 	/** Resets the variables value to default, either based on the struct, or if available through registered type utilities. */
 	void NIAGARAEDITOR_API ResetVariableToDefaultValue(FNiagaraVariable& Variable);
 

@@ -179,12 +179,12 @@ UE_COOK_DEPENDENCY_FUNCTION(HashNiagaraSystemDependenciesForCook, NiagaraSystemP
 
 //Disable for now until we can spend more time on a good method of applying the data gathered.
 int32 GEnableNiagaraRuntimeCycleCounts = 0;
-static FAutoConsoleVariableRef CVarEnableNiagaraRuntimeCycleCounts(TEXT("fx.EnableNiagaraRuntimeCycleCounts"), GEnableNiagaraRuntimeCycleCounts, TEXT("Toggle for runtime cylce counts tracking Niagara's frame time. \n"), ECVF_ReadOnly);
+static FAutoConsoleVariableRef CVarEnableNiagaraRuntimeCycleCounts(TEXT("fx.EnableNiagaraRuntimeCycleCounts"), GEnableNiagaraRuntimeCycleCounts, TEXT("Toggle for runtime cycle counts tracking Niagara's frame time. \n"), ECVF_ReadOnly);
 
-static float GNiagaraScalabiltiyMinumumMaxDistance = 1.0f;
-static FAutoConsoleVariableRef CVarNiagaraScalabiltiyMinumumMaxDistance(
+static float GNiagaraScalabilityMinimumMaxDistance = 1.0f;
+static FAutoConsoleVariableRef CVarNiagaraScalabilityMinimumMaxDistance(
 	TEXT("fx.Niagara.Scalability.MinMaxDistance"),
-	GNiagaraScalabiltiyMinumumMaxDistance,
+	GNiagaraScalabilityMinimumMaxDistance,
 	TEXT("Minimum value for Niagara's Max distance value. Primariy to prevent divide by zero issues and ensure a sensible distance value for sorted significance culling."),
 	ECVF_Default
 );
@@ -1431,7 +1431,7 @@ void UNiagaraSystem::RecomputeExecutionOrderForDataInterface(class UNiagaraDataI
 	}
 	else
 	{
-		// In theory we should never hit this, but just incase let's handle it
+		// In theory we should never hit this, but just in case let's handle it
 		for (TObjectIterator<UNiagaraSystem> It; It; ++It)
 		{
 			if ( UNiagaraSystem* Sys = *It )
@@ -4318,7 +4318,7 @@ void UNiagaraSystem::InitSystemCompiledData()
 	const FNiagaraParameters* EngineParamsUpdate = SystemUpdateScriptData.DataSetToParameters.Find(TEXT("Engine"));
 	CreateDataSetCompiledData(SystemCompiledData.UpdateInstanceParamsDataSetCompiledData, EngineParamsUpdate ? MakeConstStridedViewOfBase<FNiagaraVariableBase, FNiagaraVariable>(EngineParamsUpdate->Parameters) : MakeConstStridedView<FNiagaraVariableBase>(0, nullptr, 0));
 
-	// create the bindings to be used with our constant buffers; geenrating the offsets to/from the data sets; we need
+	// create the bindings to be used with our constant buffers; generating the offsets to/from the data sets; we need
 	// editor data to build these bindings because of the constant buffer structs only having their variable definitions
 	// with editor data.
 	SystemCompiledData.SpawnInstanceGlobalBinding.Build<FNiagaraGlobalParameters>(SystemCompiledData.SpawnInstanceParamsDataSetCompiledData);
@@ -4670,7 +4670,7 @@ void UNiagaraSystem::ResolveScalabilitySettings()
 		}
 	}
 
-	CurrentScalabilitySettings.MaxDistance = FMath::Max(GNiagaraScalabiltiyMinumumMaxDistance, CurrentScalabilitySettings.MaxDistance);
+	CurrentScalabilitySettings.MaxDistance = FMath::Max(GNiagaraScalabilityMinimumMaxDistance, CurrentScalabilitySettings.MaxDistance);
 
 	//Work out if this system needs to have sorted significance culling done.
 	bNeedsSortedSignificanceCull = false;

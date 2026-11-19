@@ -20,6 +20,7 @@
 #include "NiagaraConstants.h"
 #include "NiagaraConvertInPlaceUtilityBase.h"
 #include "NiagaraEditorModule.h"
+#include "NiagaraEditorSettings.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraGraph.h"
@@ -4200,7 +4201,7 @@ bool UNiagaraStackFunctionInput::OpenSourceAsset() const
 
 bool UNiagaraStackFunctionInput::SupportsCustomExpressions() const
 {
-	return FNiagaraEditorUtilities::IsCustomHlslAllowed();
+	return GetDefault<UNiagaraEditorSettings>()->IsCustomCodeAllowed<UNiagaraNodeCustomHlsl>();
 }
 
 void UNiagaraStackFunctionInput::GetAvailableScriptUsagesForSharedParameters(TArray<ENiagaraScriptUsage>& OutUsages) const

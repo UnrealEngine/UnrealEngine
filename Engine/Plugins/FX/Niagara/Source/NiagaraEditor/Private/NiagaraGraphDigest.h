@@ -307,7 +307,7 @@ protected:
 };
 
 // Digested version of the compilation graph.  Created on the game thread from a UNiagaraGraph
-// this will act as the source for FNiagaraCompilationGraphInstanced that will be crated in async
+// this will act as the source for FNiagaraCompilationGraphInstanced that will be created in async
 // tasks.  Is also responsible for securing references to UObjects over it's lifetime as an FGCObject
 class FNiagaraCompilationGraphDigested : public TSharedFromThis<FNiagaraCompilationGraphDigested, ESPMode::ThreadSafe>
 										, public FNiagaraCompilationGraph
@@ -440,13 +440,13 @@ public:
 	FNiagaraCompilationNodeAssignment(const FNiagaraCompilationNodeAssignment& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 };
 
-class FNiagaraCompilationNodeCustomHlsl : public FNiagaraCompilationNodeFunctionCall
+class FNiagaraCompilationNodeCustomCode : public FNiagaraCompilationNodeFunctionCall
 {
 public:
-	NIAGARA_GRAPH_DIGEST_NODE_GENERATE_BODY(CustomHlsl);
+	NIAGARA_GRAPH_DIGEST_NODE_GENERATE_BODY(CustomCode);
 
-	FNiagaraCompilationNodeCustomHlsl(const SourceClass* InNode, FNiagaraCompilationGraphCreateContext& Context);
-	FNiagaraCompilationNodeCustomHlsl(const FNiagaraCompilationNodeCustomHlsl& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
+	FNiagaraCompilationNodeCustomCode(const SourceClass* InNode, FNiagaraCompilationGraphCreateContext& Context);
+	FNiagaraCompilationNodeCustomCode(const FNiagaraCompilationNodeCustomCode& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
 
@@ -454,7 +454,9 @@ public:
 
 	ENiagaraScriptUsage CustomScriptUsage;
 	FNiagaraFunctionSignature Signature;
+	// What UNiagaraNodeCustomCode::GetTranslationHlsl returned; empty when the code did not compile, with the reason in TranslationError.
 	FString CustomHlsl;
+	FText TranslationError;
 	TArray<FString> Tokens;
 	TArray<int32> SortedTokenIndices;
 	TArray<FNiagaraCustomHlslInclude> CustomIncludePaths;

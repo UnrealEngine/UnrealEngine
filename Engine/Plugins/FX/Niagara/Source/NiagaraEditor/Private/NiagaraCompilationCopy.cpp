@@ -137,7 +137,7 @@ static bool DoesCustomHlslIncludeDirectParticleAccess(const FNiagaraCompilationN
 		TEXT("InputDataHalf"),
 	};
 
-	if (const FNiagaraCompilationNodeCustomHlsl* CustomHlslNode = Node->AsType<FNiagaraCompilationNodeCustomHlsl>())
+	if (const FNiagaraCompilationNodeCustomCode* CustomHlslNode = Node->AsType<FNiagaraCompilationNodeCustomCode>())
 	{
 		for (const FString& Token : CustomHlslNode->Tokens)
 		{

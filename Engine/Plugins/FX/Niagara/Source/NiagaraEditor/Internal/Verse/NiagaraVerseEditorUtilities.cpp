@@ -194,7 +194,7 @@ ENiagaraVerseNodeKind GetNodeKind(const UEdGraphNode& Node)
 	{
 		return ENiagaraVerseNodeKind::If;
 	}
-	if (Node.IsA<UNiagaraNodeCustomHlsl>())
+	if (Node.IsA<UNiagaraNodeCustomCode>())
 	{
 		return ENiagaraVerseNodeKind::CustomHlsl;
 	}

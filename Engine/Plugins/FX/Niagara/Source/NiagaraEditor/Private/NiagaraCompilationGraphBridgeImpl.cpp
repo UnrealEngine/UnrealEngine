@@ -7,7 +7,7 @@
 #include "NiagaraConstants.h"
 #include "NiagaraModule.h"
 #include "NiagaraNodeConvert.h"
-#include "NiagaraNodeCustomHlsl.h"
+#include "NiagaraNodeCustomCode.h"
 #include "NiagaraNodeEmitter.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeIf.h"
@@ -88,7 +88,7 @@ const UNiagaraGraph* FNiagaraCompilationGraphBridge::GetOwningGraph(const FNode*
 bool FNiagaraCompilationGraphBridge::CustomHlslReferencesTokens(const FCustomHlslNode* CustomNode, TConstArrayView<FStringView> TokenStrings)
 {
 	TArray<FStringView> StringTokens;
-	UNiagaraNodeCustomHlsl::GetTokensFromString(CustomNode->GetCustomHlsl(), StringTokens, false, false);
+	UNiagaraNodeCustomCode::GetTokensFromString(CustomNode->GetSourceHlsl(), StringTokens, false, false);
 
 	for (FStringView Token : TokenStrings)
 	{
@@ -114,7 +114,7 @@ void FNiagaraCompilationGraphBridge::CustomHlslReferencesTokens(const FCustomHls
 		return;
 	}
 	TArray<FStringView> StringTokens;
-	UNiagaraNodeCustomHlsl::GetTokensFromString(CustomNode->GetCustomHlsl(), StringTokens, false, false);
+	UNiagaraNodeCustomCode::GetTokensFromString(CustomNode->GetSourceHlsl(), StringTokens, false, false);
 
 	for (int32 i = 0; i < TokenStrings.Num(); i++)
 	{
@@ -132,9 +132,9 @@ ENiagaraScriptUsage FNiagaraCompilationGraphBridge::GetCustomHlslUsage(const FCu
 	return CustomNode->ScriptUsage;
 }
 
-FString FNiagaraCompilationGraphBridge::GetCustomHlslString(const FCustomHlslNode* CustomNode)
+bool FNiagaraCompilationGraphBridge::GetCustomHlslString(const FCustomHlslNode* CustomNode, FString& OutHlsl, FText& OutError)
 {
-	return CustomNode->GetCustomHlsl();
+	return CustomNode->GetTranslationHlsl(OutHlsl, OutError);
 }
 
 void FNiagaraCompilationGraphBridge::GetCustomHlslIncludePaths(const FCustomHlslNode* CustomNode, TArray<FNiagaraCustomHlslInclude>& Includes)
@@ -162,9 +162,9 @@ const UNiagaraNodeParameterMapGet* FNiagaraCompilationGraphBridge::AsParamMapGet
 	return Cast<const UNiagaraNodeParameterMapGet>(Node);
 }
 
-const UNiagaraNodeCustomHlsl* FNiagaraCompilationGraphBridge::AsCustomHlslNode(const FNode* Node)
+const UNiagaraNodeCustomCode* FNiagaraCompilationGraphBridge::AsCustomHlslNode(const FNode* Node)
 {
-	return Cast<const UNiagaraNodeCustomHlsl>(Node);
+	return Cast<const UNiagaraNodeCustomCode>(Node);
 }
 
 const UNiagaraNodeParameterMapSet* FNiagaraCompilationGraphBridge::AsParamMapSetNode(const FNode* Node)
@@ -337,7 +337,7 @@ TArray<const UEdGraphPin*> FNiagaraCompilationGraphBridge::GetOutputPins(const F
 	return OutputPins;
 }
 
-// gets all pins assoicated with the node
+// gets all pins associated with the node
 TArray<const UEdGraphPin*> FNiagaraCompilationGraphBridge::GetPins(const FNode* Node)
 {
 	TArray<const FPin*> Pins;
@@ -586,7 +586,7 @@ const UNiagaraNodeEmitter* FNiagaraCompilationGraphBridge::GetNodeAsEmitter(cons
 	return Cast<const UNiagaraNodeEmitter>(Node);
 }
 
-bool FNiagaraCompilationGraphBridge::GetCustomNodeUsesImpureFunctions(const UNiagaraNodeCustomHlsl* CustomNode)
+bool FNiagaraCompilationGraphBridge::GetCustomNodeUsesImpureFunctions(const UNiagaraNodeCustomCode* CustomNode)
 {
 	return CustomNode->CallsImpureDataInterfaceFunctions();
 }

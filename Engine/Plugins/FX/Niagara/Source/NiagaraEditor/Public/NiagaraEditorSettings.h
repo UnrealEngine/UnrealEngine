@@ -536,6 +536,15 @@ public:
 	/** Sets a delegate that allows external code to restrict what assets will show up in the Niagara Asset Browser. */
 	NIAGARAEDITOR_API void SetOnShouldFilterAssetInNiagaraAssetBrowser(const FOnShouldFilterAsset& InOnShouldFilterAssetByClassUsage);
 
+	/** Whether the user may author custom code with this node class in this editor, which is the case while the host shows the class (see SetOnIsClassVisible). */
+	NIAGARAEDITOR_API bool IsCustomCodeAllowed(const UClass* InNodeClass) const;
+
+	template<typename TNodeClass>
+	bool IsCustomCodeAllowed() const
+	{
+		return IsCustomCodeAllowed(TNodeClass::StaticClass());
+	}
+
 	/** Gets a multicast delegate which is called to collect tabs contributed to a Niagara asset editor by editor extensions outside of Niagara. */
 	NIAGARAEDITOR_API FOnGetExternalTabsForAsset& OnGetExternalTabsForAsset();
 

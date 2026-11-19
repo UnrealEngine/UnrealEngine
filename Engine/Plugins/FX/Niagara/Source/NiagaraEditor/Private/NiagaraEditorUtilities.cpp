@@ -367,11 +367,6 @@ TSet<FName> FNiagaraEditorUtilities::GetSystemConstantNames()
 	return SystemConstantNames;
 }
 
-bool FNiagaraEditorUtilities::IsCustomHlslAllowed()
-{
-	return GetDefault<UNiagaraEditorSettings>()->IsVisibleClass(UNiagaraNodeCustomHlsl::StaticClass());
-}
-
 void FNiagaraEditorUtilities::GetTypeDefaultValue(const FNiagaraTypeDefinition& Type, TArray<uint8>& DefaultData)
 {
 	if (const UScriptStruct* ScriptStruct = Type.GetScriptStruct())

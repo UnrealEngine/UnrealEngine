@@ -206,7 +206,7 @@ void UNiagaraEditorSettings::SetupNamespaceMetadata()
 		FNiagaraNamespaceMetadata({FNiagaraConstants::EngineNamespace})
 			.SetDisplayName(LOCTEXT("EngineDisplayName", "Engine"))
 			.SetDisplayNameLong(LOCTEXT("EngineDisplayNameLong", "Engine Provided"))
-			.SetDescription(LOCTEXT("EngineDescription", "A read only value which is provided by the engine.\nThis value's source can be the simulation itsef\ne.g. ExecutionCount, or the owner of the simulation (The component), e.g. (Owner) Scale."))
+			.SetDescription(LOCTEXT("EngineDescription", "A read only value which is provided by the engine.\nThis value's source can be the simulation itself\ne.g. ExecutionCount, or the owner of the simulation (The component), e.g. (Owner) Scale."))
 			.SetBackgroundColor(FLinearColor(FColor(170, 170, 170)))
 			.SetForegroundStyle("NiagaraEditor.ParameterName.NamespaceTextDark")
 			.SetSortId(70)
@@ -623,7 +623,7 @@ const FGuid& UNiagaraEditorSettings::GetIdForUsage(ENiagaraScriptUsage Usage) co
 	case ENiagaraScriptUsage::ParticleSimulationStageScript:
 		return FNiagaraEditorGuids::ParticleAttributeNamespaceMetaDataGuid;
 	default:
-		ensureMsgf(false, TEXT("Encounted unexpected usage when finding namespace metadata!"));
+		ensureMsgf(false, TEXT("Encountered unexpected usage when finding namespace metadata!"));
 		return DefaultNamespaceMetadata.GetGuid();
 	}
 }
@@ -694,6 +694,11 @@ UNiagaraEditorSettings::FOnNiagaraEditorSettingsChanged& UNiagaraEditorSettings:
 void UNiagaraEditorSettings::SetOnIsClassVisible(const FOnIsClassAllowed& InOnIsClassAllowed)
 {
 	OnIsClassVisibleDelegate = InOnIsClassAllowed;
+}
+
+bool UNiagaraEditorSettings::IsCustomCodeAllowed(const UClass* InNodeClass) const
+{
+	return IsVisibleClass(InNodeClass);
 }
 
 void UNiagaraEditorSettings::SetOnIsClassReferenceable(const FOnIsClassAllowed& InOnIsClassAllowed)

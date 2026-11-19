@@ -14,7 +14,7 @@
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraNodeAssignment.h"
 #include "NiagaraNodeConvert.h"
-#include "NiagaraNodeCustomHlsl.h"
+#include "NiagaraNodeCustomCode.h"
 #include "NiagaraNodeEmitter.h"
 #include "NiagaraNodeIf.h"
 #include "NiagaraNodeOp.h"
@@ -3051,7 +3051,7 @@ void FNiagaraCompilationNodeFunctionCall::MultiFindParameterMapDefaultValues(ENi
 	}
 }
 
-struct FNiagaraCompilationNodeCustomHlsl::FIndexedTokenLess
+struct FNiagaraCompilationNodeCustomCode::FIndexedTokenLess
 {
 	FIndexedTokenLess(TConstArrayView<FString> InStringsView)
 	: StringsView(InStringsView)
@@ -3065,7 +3065,7 @@ struct FNiagaraCompilationNodeCustomHlsl::FIndexedTokenLess
 	TConstArrayView<FString> StringsView;
 };
 
-struct FNiagaraCompilationNodeCustomHlsl::FStringViewLess
+struct FNiagaraCompilationNodeCustomCode::FStringViewLess
 {
 	bool operator()(FStringView LhsValue, FStringView RhsValue) const
 	{
@@ -3073,14 +3073,17 @@ struct FNiagaraCompilationNodeCustomHlsl::FStringViewLess
 	}
 };
 
-FNiagaraCompilationNodeCustomHlsl::FNiagaraCompilationNodeCustomHlsl(const UNiagaraNodeCustomHlsl* InNode, FNiagaraCompilationGraphCreateContext& Context)
-	: FNiagaraCompilationNodeFunctionCall(InNode, Context, ENodeType::CustomHlsl)
+FNiagaraCompilationNodeCustomCode::FNiagaraCompilationNodeCustomCode(const UNiagaraNodeCustomCode* InNode, FNiagaraCompilationGraphCreateContext& Context)
+	: FNiagaraCompilationNodeFunctionCall(InNode, Context, ENodeType::CustomCode)
 {
 	CustomScriptUsage = InNode->ScriptUsage;
 	Signature = InNode->Signature;
-	CustomHlsl = InNode->GetCustomHlsl();
+	if (!InNode->GetTranslationHlsl(CustomHlsl, TranslationError))
+	{
+		CustomHlsl.Reset();
+	}
 	TArray<FStringView> TokenViews;
-	InNode->GetTokens(TokenViews, false, false);
+	UNiagaraNodeCustomCode::GetTokensFromString(CustomHlsl, TokenViews, false, false);
 
 	const int32 TokenCount = TokenViews.Num();
 	Tokens.Reserve(TokenCount);
@@ -3094,16 +3097,20 @@ FNiagaraCompilationNodeCustomHlsl::FNiagaraCompilationNodeCustomHlsl(const UNiag
 	}
 	Algo::StableSort(SortedTokenIndices, FIndexedTokenLess(Tokens));
 
-	InNode->GetIncludeFilePaths(CustomIncludePaths);
+	if (TranslationError.IsEmpty())
+	{
+		InNode->GetIncludeFilePaths(CustomIncludePaths);
+	}
 
 	bCallsImpureFunctions = InNode->CallsImpureDataInterfaceFunctions();
 }
 
-FNiagaraCompilationNodeCustomHlsl::FNiagaraCompilationNodeCustomHlsl(const FNiagaraCompilationNodeCustomHlsl& InNode, FNiagaraCompilationGraphDuplicateContext& Context)
+FNiagaraCompilationNodeCustomCode::FNiagaraCompilationNodeCustomCode(const FNiagaraCompilationNodeCustomCode& InNode, FNiagaraCompilationGraphDuplicateContext& Context)
 	: FNiagaraCompilationNodeFunctionCall(InNode, Context)
 	, CustomScriptUsage(InNode.CustomScriptUsage)
 	, Signature(InNode.Signature)
 	, CustomHlsl(InNode.CustomHlsl)
+	, TranslationError(InNode.TranslationError)
 	, Tokens(InNode.Tokens)
 	, SortedTokenIndices(InNode.SortedTokenIndices)
 	, CustomIncludePaths(InNode.CustomIncludePaths)
@@ -3112,7 +3119,7 @@ FNiagaraCompilationNodeCustomHlsl::FNiagaraCompilationNodeCustomHlsl(const FNiag
 
 }
 
-void FNiagaraCompilationNodeCustomHlsl::BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const
+void FNiagaraCompilationNodeCustomCode::BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const
 {
 	FNiagaraCompilationNodeFunctionCall::BuildParameterMapHistory(Builder, bRecursive, bFilterForCompilation);
 
@@ -3188,7 +3195,7 @@ void FNiagaraCompilationNodeCustomHlsl::BuildParameterMapHistory(FParameterMapHi
 	}
 }
 
-bool FNiagaraCompilationNodeCustomHlsl::TokensContainsName(FName InName) const
+bool FNiagaraCompilationNodeCustomCode::TokensContainsName(FName InName) const
 {
 	FNameBuilder NameBuilder(InName);
 	FStringView NameBuilderView = NameBuilder.ToView();
