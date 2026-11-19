@@ -9,6 +9,7 @@
 #include "VertexFactory.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalRenderResources.h"
+#include "RenderUtils.h"
 #include "RHICommandList.h"
 #include "RHIResourceReplace.h"
 
@@ -425,7 +426,8 @@ void FColorVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 	SCOPED_LOADTIMER(FColorVertexBuffer_InitRHI);
 
 	VertexBufferRHI = CreateRHIBuffer(RHICmdList);
-	if (VertexBufferRHI && RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
+	// Manual vertex fetch is not the only reader: the GPU skin cache reads the colors too (recomputed tangents blended by a vertex color mask).
+	if (VertexBufferRHI && AreBufferSRVsAlwaysCreatedByDefault(GMaxRHIShaderPlatform))
 	{
 		ColorComponentsSRV = RHICmdList.CreateShaderResourceView(
 			VertexBufferRHI,
