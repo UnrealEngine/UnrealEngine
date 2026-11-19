@@ -640,8 +640,15 @@ bool CFileSystem::GetCurrentWorkingDirectory(CUTF8String& OutWorkingDir)
     char* Buffer = nullptr;
     for (size_t NumBufferBytes = 1024; NumBufferBytes < 1024*1024; NumBufferBytes *= 2)
     {
-        Buffer = (char*)realloc(Buffer, NumBufferBytes);
-        
+        // getcwd allocates its own buffer when given a null one, so do not pass on a failed allocation.
+        char* NewBuffer = (char*)realloc(Buffer, NumBufferBytes);
+        if (!NewBuffer)
+        {
+            free(Buffer);
+            return false;
+        }
+        Buffer = NewBuffer;
+
         if (getcwd(Buffer, NumBufferBytes))
         {
             OutWorkingDir = CUTF8String(Buffer);

@@ -120,7 +120,8 @@ uint8 FKismetBytecodeDisassembler::ReadBYTE(int32& ScriptIndex)
 
 FString FKismetBytecodeDisassembler::ReadName(int32& ScriptIndex)
 {
-	const FScriptName ConstValue = *(FScriptName*)(Script.GetData() + ScriptIndex);
+	// Names are not aligned within the bytecode.
+	const FScriptName ConstValue = FPlatformMemory::ReadUnaligned<FScriptName>(Script.GetData() + ScriptIndex);
 	ScriptIndex += sizeof(FScriptName);
 
 	return ScriptNameToName(ConstValue).ToString();

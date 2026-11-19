@@ -5,6 +5,9 @@
 
 	"MinSoftwareVersion": "10.0.26100.0",
 
+	"//00.0": "Preferred in-tree EpicClang major version, ranked ahead of PreferredClangVersions; remove to rank by PreferredClangVersions alone",
+	"EpicClangVersion": "20",
+
 	"PreferredClangVersions": [
 		"23.1.1-23.999",
 		"20.1.8-20.999"

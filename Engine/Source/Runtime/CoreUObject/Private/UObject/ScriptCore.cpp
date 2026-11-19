@@ -2221,6 +2221,8 @@ void UObject::ProcessEvent( UFunction* Function, void* Parms )
 			const int32 NonParmsPropertiesSize = Function->PropertiesSize - Function->ParmsSize;
 			if (NonParmsPropertiesSize)
 			{
+				// The frame is only null when PropertiesSize is zero, which leaves no non-parameter properties.
+				CA_ASSUME(Frame != nullptr);
 				FMemory::Memzero(Frame + Function->ParmsSize, NonParmsPropertiesSize);
 			}
 		}

@@ -18,6 +18,7 @@
 #if AUTORTFM_PLATFORM_LINUX || AUTORTFM_PLATFORM_MAC
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #endif
 

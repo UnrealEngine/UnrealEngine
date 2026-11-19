@@ -641,16 +641,24 @@ namespace UnrealBuildTool
 				.ThenByDescending(x => x.Version)
 				.FirstOrDefault();
 
-			// Allow x64 host toolchains on arm64 if no native arm64 toolchains are available, and not running via wine
-			if (!RuntimePlatform.IsRunningOnWine() && MicrosoftPlatformSDK.MSVCHostUnrealArch == UnrealArch.Arm64 && (toolChain == null || toolChain.Error != null))
+			// Allow x64 host toolchains on arm64 if no native arm64 toolchains are available, and not running via wine.
+			// A pinned version takes priority over the host architecture, so an x64 host toolchain of the pinned version
+			// is also used ahead of a native toolchain of another version.
+			bool isUsable = toolChain != null && toolChain.Error == null;
+			if (!RuntimePlatform.IsRunningOnWine() && MicrosoftPlatformSDK.MSVCHostUnrealArch == UnrealArch.Arm64 && (!isUsable || toolChain!.FamilyRank != ToolChainInstallation.PinnedFamilyRank))
 			{
-				toolChain = preference(toolChains.Where(x => x.Architecture == architecture && x.HostArchitecture != MicrosoftPlatformSDK.MSVCHostUnrealArch)
+				ToolChainInstallation? x64HostToolChain = preference(toolChains.Where(x => x.Architecture == architecture && x.HostArchitecture != MicrosoftPlatformSDK.MSVCHostUnrealArch)
 					.OrderByDescending(x => x.Error == null))
 					.ThenBy(x => x.ReleaseChannel)
 					.ThenBy(x => x.FamilyRank)
 					.ThenByDescending(x => x.IsAutoSdk)
 					.ThenByDescending(x => x.Version)
 					.FirstOrDefault();
+
+				if (!isUsable || (x64HostToolChain != null && x64HostToolChain.Error == null && x64HostToolChain.FamilyRank == ToolChainInstallation.PinnedFamilyRank))
+				{
+					toolChain = x64HostToolChain;
+				}
 			}
 
 			if (toolChain?.Error != null)
@@ -1142,12 +1150,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Add a Clang toolchain
 		/// </summary>
+		/// <param name="compiler"></param>
 		/// <param name="toolChainDir"></param>
 		/// <param name="compilerFile"></param>
 		/// <param name="toolChains"></param>
 		/// <param name="isAutoSdk"></param>
 		/// <param name="logger"></param>
-		static void AddClangToolChain(DirectoryReference toolChainDir, FileReference compilerFile, List<ToolChainInstallation> toolChains, bool isAutoSdk, ILogger logger)
+		static void AddClangToolChain(WindowsCompiler compiler, DirectoryReference toolChainDir, FileReference compilerFile, List<ToolChainInstallation> toolChains, bool isAutoSdk, ILogger logger)
 		{
 			if (FileReference.Exists(compilerFile))
 			{
@@ -1155,7 +1164,13 @@ namespace UnrealBuildTool
 				VersionNumber version = new(versionInfo.FileMajorPart, versionInfo.FileMinorPart, versionInfo.FileBuildPart);
 				VersionNumber family = new(versionInfo.FileMajorPart);
 
+				VersionNumber? epicClangVersion = compiler == WindowsCompiler.EpicClang ? SDK.GetVersionNumberFromConfig("EpicClangVersion") : null;
 				int rank = s_preferredClangVersions.TakeWhile(x => !x.Contains(version)).Count();
+				if (epicClangVersion != null && family == epicClangVersion)
+				{
+					// The pinned major goes first; the rest keep their PreferredClangVersions order.
+					rank = ToolChainInstallation.PinnedFamilyRank;
+				}
 
 				string? error = null;
 				VersionNumberRange? banned = BannedClangVersions.FirstOrDefault(x => x.Contains(version));
@@ -1204,14 +1219,14 @@ namespace UnrealBuildTool
 			if (compiler == WindowsCompiler.EpicClang)
 			{
 				// EpicClang lays its host binaries out under <version>/bin/<hostArch>.
-				AddClangToolChain(toolChainDir, FileReference.Combine(toolChainDir, "bin", "x64", "EpicClang-cl.exe"), toolChains, isAutoSdk, logger);
-				AddClangToolChain(toolChainDir, FileReference.Combine(toolChainDir, "bin", "arm64", "EpicClang-cl.exe"), toolChains, isAutoSdk, logger);
+				AddClangToolChain(compiler, toolChainDir, FileReference.Combine(toolChainDir, "bin", "x64", "EpicClang-cl.exe"), toolChains, isAutoSdk, logger);
+				AddClangToolChain(compiler, toolChainDir, FileReference.Combine(toolChainDir, "bin", "arm64", "EpicClang-cl.exe"), toolChains, isAutoSdk, logger);
 				return;
 			}
 
 			// Upstream Clang (LLVM AutoSDK) uses the bin / bin-woa64 layout.
-			AddClangToolChain(toolChainDir, FileReference.Combine(toolChainDir, "bin", "clang-cl.exe"), toolChains, isAutoSdk, logger);
-			AddClangToolChain(toolChainDir, FileReference.Combine(toolChainDir, "bin-woa64", "clang-cl.exe"), toolChains, isAutoSdk, logger);
+			AddClangToolChain(compiler, toolChainDir, FileReference.Combine(toolChainDir, "bin", "clang-cl.exe"), toolChains, isAutoSdk, logger);
+			AddClangToolChain(compiler, toolChainDir, FileReference.Combine(toolChainDir, "bin-woa64", "clang-cl.exe"), toolChains, isAutoSdk, logger);
 		}
 
 		/// <summary>
@@ -1767,7 +1782,13 @@ namespace UnrealBuildTool
 		public VersionNumber Family { get; }
 
 		/// <summary>
-		/// Index into the preferred version range
+		/// The <see cref="FamilyRank"/> of a toolchain whose version is pinned by the platform SDK config. It sorts ahead of
+		/// every index into the preferred version range.
+		/// </summary>
+		public const int PinnedFamilyRank = -1;
+
+		/// <summary>
+		/// Index into the preferred version range, or <see cref="PinnedFamilyRank"/>
 		/// </summary>
 		public int FamilyRank { get; }
 

@@ -406,9 +406,21 @@ The build script performs these steps in order:
    Deploy clears both roots and recopies every deployed version, so the
    `deploy` action is an error unless `--version` selects all of them.
 
+For Windows AutoRTFM targets, UnrealBuildTool prefers the in-tree EpicClang
+major named by `EpicClangVersion` in `Engine/Config/Windows/Windows_SDK.json`
+(currently 20). This is a ranking preference, not a requirement: that major is
+ranked first and the others follow in `PreferredClangVersions` order, so another
+deployed version is used if the preferred one is not deployed. On a Windows
+ARM64 host, an x64-hosted compiler of the preferred major is used ahead of a
+native compiler of another major.
+When `EpicClangVersion` is unset, installations are ranked by
+`PreferredClangVersions` alone.
+
 For Linux AutoRTFM targets, UnrealBuildTool uses the deployed EpicClang whose
-major matches the Linux SDK's clang (currently LLVM 20), with the SDK's sysroot,
-resource directory, compiler-rt and libc++.
+major matches the Linux SDK's clang (currently LLVM 23), with the SDK's sysroot,
+resource directory, compiler-rt and libc++. Changing the SDK version in
+`Engine/Config/Linux/Linux_SDK.json` therefore also changes the EpicClang
+version.
 
 Every Windows image the build links carries a hash of its own contents in the
 COFF `TimeDateStamp` field, rather than the wall-clock time, which is what
@@ -568,7 +580,7 @@ The toolchain UE builds Linux targets with is two independently versioned
 artifacts. A sysroot, tagged by distro, supplies the C library, the kernel
 headers and the GNU cross tools. The compiler, tagged by LLVM version, is
 EpicClang. The `bundle` action joins them into the toolchain named
-`<revision>_clang-<llvm>-<tag>`, for example `v26_clang-20.1.8-rockylinux8`.
+`<revision>_clang-<llvm>-<tag>`, for example `v27_clang-23.1.5-rockylinux8`.
 
 ### Sysroots
 

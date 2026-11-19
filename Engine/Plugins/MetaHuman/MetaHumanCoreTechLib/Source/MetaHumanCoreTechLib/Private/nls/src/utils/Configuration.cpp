@@ -4,6 +4,7 @@
 #include <nls/utils/ConfigurationParameter.h>
 
 #include <algorithm>
+#include <iterator>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 

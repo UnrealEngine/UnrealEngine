@@ -189,7 +189,7 @@ var (
 			major:      23,
 			minor:      1,
 			patch:      5,
-			revision:   "v26",
+			revision:   "v27",
 			sysrootTag: "rockylinux8",
 
 			patchDir:         "LLVM23",
@@ -346,18 +346,21 @@ type RootPaths struct {
 	CarefullyRedist string
 
 	// SysrootsRoot is the root of the sysroot store, one directory per
-	// generation, named by distro tag. Each generation holds two forms for its
-	// two consumers.
+	// generation, named by distro tag. Each generation holds one archive per
+	// host:
 	//
 	//   <root>/rockylinux8/sysroot-rockylinux8-Host{Linux,Win64}.zip
-	//       Read by bundling (see sysrootArchive). It stays an archive because
-	//       the sysroot holds headers whose names differ only in case, and both
-	//       an unpacked tree on Windows and a checkin to a case-insensitive
-	//       server keep only one of each pair.
-	//   <root>/rockylinux8/HostWin64/<target triple>/
-	//       Read by the compiler build as CAREFULLY_REDIST_DIR (see sysrootDir),
-	//       unpacked because clang wants --sysroot. The case-colliding headers
-	//       are not missed here, since nothing in LLVM includes them.
+	//
+	// They stay archives because the sysroot holds headers whose names differ
+	// only in case, and both an unpacked tree on Windows and a checkin to a
+	// case-insensitive server keep only one of each pair. There are two
+	// consumers:
+	//
+	//   - Bundling reads each host's archive (see sysrootArchive).
+	//   - The compiler build needs an unpacked tree, because clang wants
+	//     --sysroot, so it extracts the HostWin64 archive into the intermediate
+	//     directory (see ensureSysrootExtracted) and passes that tree as
+	//     CAREFULLY_REDIST_DIR (see sysrootDir).
 	//
 	// The host split exists because the sysroot carries host-specific GNU cross
 	// tools in bin/ (Unix.cmake resolves <triple>-ranlib and friends from
