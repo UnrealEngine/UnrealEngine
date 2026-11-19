@@ -2043,7 +2043,8 @@ bool AActor::Rename( const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags 
 		}
 
 #if WITH_EDITOR
-		if (GEngine && OldOuter != GetOuter())
+		// Listeners track level membership; an actor that was in no level and is in none now has nothing to report
+		if (GEngine && OldOuter != GetOuter() && (OldOuter->IsInA(ULevel::StaticClass()) || GetLevel() != nullptr))
 		{
 			GEngine->BroadcastLevelActorOuterChanged(this, OldOuter);
 		}
