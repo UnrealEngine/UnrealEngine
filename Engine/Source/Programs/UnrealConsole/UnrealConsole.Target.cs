@@ -67,6 +67,9 @@ public class UnrealConsoleTarget : TargetRules
 		DebugInfo = DebugInfoMode.Engine; //!
 		EnableDebugInfoPlugins.Add("PerforceSourceControl");
 		EnableDebugInfoPlugins.Add("PythonScriptPlugin");
+		// UC's own run loop and commandlet runner sit on every crash and assert callstack; without debug info
+		// their frames carry no file and line
+		EnableDebugInfoPlugins.Add("UnrealConsoleRuntime");
 
 		bCompileAgainstCoreUObject = true;
 		bCompileAgainstEngine = true; //!
