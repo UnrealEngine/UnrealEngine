@@ -16,6 +16,8 @@ namespace UE::Interchange
 		int32 NumFrames = 0;
 		int32 SamplesPerSec = 0;
 		int32 SampleDataOffset = -1;
+		// The source file's WAV channel mask; WaveModInfo's comes from the converted copy when the file needed converting.
+		TOptional<uint32> ChannelMask;
 	};
 
 	struct FInterchangeAudioPayloadData

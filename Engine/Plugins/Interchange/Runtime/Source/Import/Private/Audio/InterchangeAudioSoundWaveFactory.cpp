@@ -399,6 +399,8 @@ void UInterchangeAudioSoundWaveFactory::SetUpSoundWaveFromPayload(const FImportA
 	}
 
 #if WITH_EDITORONLY_DATA
+	SoundWaveAsset->SetChannelIdsFromImportedMask(AudioPayloadData.FactoryInfo.ChannelMask);
+
 	if (AudioPayloadData.WaveModInfo.TimecodeInfo)
 	{
 		SoundWaveAsset->SetTimecodeInfo(*AudioPayloadData.WaveModInfo.TimecodeInfo);

@@ -7,6 +7,7 @@
 #include "Audio.h"
 #include "AudioEditorModule.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
@@ -30,8 +31,10 @@ BEGIN_DEFINE_SPEC(
 	static constexpr uint32 Mask5Point1Back = 0x3F;	// FL FR FC LFE BL BR
 	static constexpr uint32 Mask5Point1Side = 0x60F;	// FL FR FC LFE SL SR
 	static constexpr uint32 Mask7Point1 = 0x63F;		// FL FR FC LFE BL BR SL SR
+	static constexpr uint32 MaskStereo = 0x3;			// FL FR
 
 	TArray<FString> TempFiles;
+	TOptional<FString> PreviousUseChannelMask;
 	TArray<TWeakObjectPtr<USoundWave>> Created;
 
 	// Every frame of file channel N holds (N + 1) * 1000, so a sample identifies the channel it came from.
@@ -51,10 +54,12 @@ BEGIN_DEFINE_SPEC(
 		AppendBytes(Out, &Value, sizeof(T));
 	}
 
-	static TArray<uint8> MakeExtensibleWave(int32 NumChannels, uint32 ChannelMask)
+	// 24-bit samples hold the same values shifted up, so the importer's conversion to 16-bit gives them back exactly.
+	static TArray<uint8> MakeExtensibleWave(int32 NumChannels, uint32 ChannelMask, int32 BitsPerSample = 16)
 	{
-		const uint32 DataSize = NumFrames * NumChannels * sizeof(int16);
-		const uint16 BlockAlign = static_cast<uint16>(NumChannels * sizeof(int16));
+		const int32 BytesPerSample = BitsPerSample / 8;
+		const uint32 DataSize = NumFrames * NumChannels * BytesPerSample;
+		const uint16 BlockAlign = static_cast<uint16>(NumChannels * BytesPerSample);
 
 		TArray<uint8> Wave;
 		AppendBytes(Wave, "RIFF", 4);
@@ -68,9 +73,9 @@ BEGIN_DEFINE_SPEC(
 		Append<uint32>(Wave, SampleRate);
 		Append<uint32>(Wave, SampleRate * BlockAlign);
 		Append<uint16>(Wave, BlockAlign);
-		Append<uint16>(Wave, 16);
+		Append<uint16>(Wave, static_cast<uint16>(BitsPerSample));
 		Append<uint16>(Wave, 22);
-		Append<uint16>(Wave, 16);
+		Append<uint16>(Wave, static_cast<uint16>(BitsPerSample));
 		Append<uint32>(Wave, ChannelMask);
 		// KSDATAFORMAT_SUBTYPE_PCM
 		static constexpr uint8 PcmSubformat[16] = { 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71 };
@@ -82,17 +87,31 @@ BEGIN_DEFINE_SPEC(
 		{
 			for (int32 Channel = 0; Channel < NumChannels; ++Channel)
 			{
-				Append<int16>(Wave, ChannelValue(Channel));
+				if (BitsPerSample == 24)
+				{
+					const int32 Sample = static_cast<int32>(ChannelValue(Channel)) << 8;
+					AppendBytes(Wave, &Sample, 3);
+				}
+				else
+				{
+					Append<int16>(Wave, ChannelValue(Channel));
+				}
 			}
 		}
 		return Wave;
 	}
 
-	USoundWave* Import(int32 NumChannels, uint32 ChannelMask)
+	// NameSuffix "_ambix" makes the importer treat the file as ambisonic.
+	USoundWave* Import(int32 NumChannels, uint32 ChannelMask, int32 BitsPerSample = 16, const TCHAR* NameSuffix = TEXT(""))
 	{
-		const FString Name = FString::Printf(TEXT("SW_ChannelOrder_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+		return ImportAs(FString::Printf(TEXT("SW_ChannelOrder_%s%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short), NameSuffix), NumChannels, ChannelMask, BitsPerSample);
+	}
+
+	// Importing under an existing wave's name reimports into it.
+	USoundWave* ImportAs(const FString& Name, int32 NumChannels, uint32 ChannelMask, int32 BitsPerSample = 16)
+	{
 		const FString File = FPaths::ConvertRelativePathToFull(FPaths::AutomationTransientDir() / Name + TEXT(".wav"));
-		if (!TestTrue(TEXT("Wrote test wave"), FFileHelper::SaveArrayToFile(MakeExtensibleWave(NumChannels, ChannelMask), *File)))
+		if (!TestTrue(TEXT("Wrote test wave"), FFileHelper::SaveArrayToFile(MakeExtensibleWave(NumChannels, ChannelMask, BitsPerSample), *File)))
 		{
 			return nullptr;
 		}
@@ -100,7 +119,7 @@ BEGIN_DEFINE_SPEC(
 
 		UPackage* Package = CreatePackage(*(FString(TEXT("/Game/SoundWaveChannelOrderSpec/")) + Name));
 		USoundWave* Wave = FModuleManager::LoadModuleChecked<IAudioEditorModule>("AudioEditor").ImportSoundWave(Package, Name, File);
-		Created.Add(Wave);
+		Created.AddUnique(Wave);
 		TestNotNull(TEXT("Imported wave"), Wave);
 		return Wave;
 	}
@@ -156,12 +175,64 @@ BEGIN_DEFINE_SPEC(
 		Cooked->Unlock();
 	}
 
+	// Remembers the value it replaces, so AfterEach can put it back.
+	void SetUseChannelMask(bool bUseChannelMask)
+	{
+		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.Import.UseChannelMask"));
+		if (!TestNotNull(TEXT("au.Import.UseChannelMask exists"), CVar))
+		{
+			return;
+		}
+		if (!PreviousUseChannelMask.IsSet())
+		{
+			PreviousUseChannelMask = CVar->GetString();
+		}
+		CVar->Set(bUseChannelMask, ECVF_SetByCode);
+	}
+
+	// Expects GetChannelIds, and whether the importer recorded them rather than the wave deriving them.
+	void ExpectChannelIds(const USoundWave& Wave, const TArray<const TCHAR*>& ExpectedNames, bool bExpectRecorded)
+	{
+		TArray<FName> ExpectedIds;
+		for (const TCHAR* ExpectedName : ExpectedNames)
+		{
+			ExpectedIds.Emplace(ExpectedName);
+		}
+
+		auto ToString = [](const TArray<FName>& InIds)
+		{
+			return FString::JoinBy(InIds, TEXT(" "), [](FName Id) { return Id.ToString(); });
+		};
+		const TArray<FName> ChannelIds = Wave.GetChannelIds();
+		TestTrue(FString::Printf(TEXT("Channel ids [%s] are [%s]"), *ToString(ChannelIds), *ToString(ExpectedIds)), ChannelIds == ExpectedIds);
+		TestEqual(TEXT("Recorded channel ids"), Wave.ChannelIds.Num(), bExpectRecorded ? ExpectedIds.Num() : 0);
+	}
+
+	TArray<uint8> CookPcm(USoundWave& Wave)
+	{
+		Wave.LoadingBehavior = ESoundWaveLoadingBehavior::ForceInline;
+		Wave.SetSoundAssetCompressionType(ESoundAssetCompressionType::PCM);
+		TArray<uint8> Bytes;
+		if (FByteBulkData* Cooked = Wave.GetCompressedData(TEXT("PCM")); Cooked && Cooked->GetBulkDataSize() > 0)
+		{
+			Bytes.Append(static_cast<const uint8*>(Cooked->LockReadOnly()), static_cast<int32>(Cooked->GetBulkDataSize()));
+			Cooked->Unlock();
+		}
+		return Bytes;
+	}
+
 END_DEFINE_SPEC(FSoundWaveChannelOrderSpec)
 
 void FSoundWaveChannelOrderSpec::Define()
 {
 	AfterEach([this]()
 	{
+		if (PreviousUseChannelMask.IsSet())
+		{
+			IConsoleManager::Get().FindConsoleVariable(TEXT("au.Import.UseChannelMask"))->Set(**PreviousUseChannelMask, ECVF_SetByCode);
+			PreviousUseChannelMask.Reset();
+		}
+
 		TArray<UObject*> ToDelete;
 		for (const TWeakObjectPtr<USoundWave>& Wave : Created)
 		{
@@ -241,6 +312,123 @@ void FSoundWaveChannelOrderSpec::Define()
 			if (USoundWave* Wave = Import(8, Mask7Point1))
 			{
 				ExpectCookedOrder(*Wave, { 0, 1, 2, 3, 4, 5, 6, 7 });
+			}
+		});
+
+		It(TEXT("cooks the same bytes whether the channel mask cvar is on or off"), [this]()
+		{
+			SetUseChannelMask(false);
+			USoundWave* WaveWithoutIds = Import(6, Mask5Point1Side);
+			SetUseChannelMask(true);
+			USoundWave* WaveWithIds = Import(6, Mask5Point1Side);
+			if (WaveWithoutIds && WaveWithIds)
+			{
+				TestEqual(TEXT("Recorded channel ids"), WaveWithIds->ChannelIds.Num(), 6);
+				const TArray<uint8> CookedWithoutIds = CookPcm(*WaveWithoutIds);
+				TestTrue(TEXT("Cooked some PCM"), CookedWithoutIds.Num() > 0);
+				TestTrue(TEXT("Cooked bytes match"), CookPcm(*WaveWithIds) == CookedWithoutIds);
+				ExpectCookedOrder(*WaveWithIds, { 0, 1, 2, 3, 4, 5 });
+			}
+		});
+	});
+
+	Describe(TEXT("ChannelIds"), [this]()
+	{
+		It(TEXT("derive the default WAV layout when the importer records none"), [this]()
+		{
+			SetUseChannelMask(false);
+			if (USoundWave* Wave = Import(4, MaskQuad))
+			{
+				ExpectChannelIds(*Wave, { TEXT("FrontLeft"), TEXT("FrontRight"), TEXT("BackLeft"), TEXT("BackRight") }, false);
+			}
+			if (USoundWave* Wave = Import(6, Mask5Point1Side))
+			{
+				ExpectChannelIds(*Wave, { TEXT("FrontLeft"), TEXT("FrontRight"), TEXT("FrontCenter"), TEXT("LowFrequency"), TEXT("BackLeft"), TEXT("BackRight") }, false);
+			}
+			if (USoundWave* Wave = Import(8, Mask7Point1))
+			{
+				ExpectChannelIds(
+					*Wave,
+					{ TEXT("FrontLeft"), TEXT("FrontRight"), TEXT("FrontCenter"), TEXT("LowFrequency"), TEXT("BackLeft"), TEXT("BackRight"), TEXT("SideLeft"), TEXT("SideRight") },
+					false);
+			}
+		});
+
+		It(TEXT("record the file's channel mask when the channel mask cvar is on"), [this]()
+		{
+			SetUseChannelMask(true);
+			if (USoundWave* Wave = Import(2, MaskStereo))
+			{
+				ExpectChannelIds(*Wave, { TEXT("FrontLeft"), TEXT("FrontRight") }, true);
+			}
+			if (USoundWave* Wave = Import(6, Mask5Point1Side))
+			{
+				ExpectChannelIds(*Wave, { TEXT("FrontLeft"), TEXT("FrontRight"), TEXT("FrontCenter"), TEXT("LowFrequency"), TEXT("SideLeft"), TEXT("SideRight") }, true);
+			}
+			if (USoundWave* Wave = Import(8, Mask7Point1))
+			{
+				ExpectChannelIds(
+					*Wave,
+					{ TEXT("FrontLeft"), TEXT("FrontRight"), TEXT("FrontCenter"), TEXT("LowFrequency"), TEXT("BackLeft"), TEXT("BackRight"), TEXT("SideLeft"), TEXT("SideRight") },
+					true);
+			}
+		});
+
+		It(TEXT("keep the file's channel mask through the conversion from 24-bit"), [this]()
+		{
+			SetUseChannelMask(true);
+			if (USoundWave* Wave = Import(6, Mask5Point1Side, 24))
+			{
+				ExpectChannelIds(*Wave, { TEXT("FrontLeft"), TEXT("FrontRight"), TEXT("FrontCenter"), TEXT("LowFrequency"), TEXT("SideLeft"), TEXT("SideRight") }, true);
+			}
+		});
+
+		It(TEXT("record none for a mask that doesn't name one known speaker per channel"), [this]()
+		{
+			SetUseChannelMask(true);
+			AddExpectedMessage(TEXT("ignoring channel mask"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+			if (USoundWave* Wave = Import(6, MaskQuad))
+			{
+				ExpectChannelIds(*Wave, { TEXT("FrontLeft"), TEXT("FrontRight"), TEXT("FrontCenter"), TEXT("LowFrequency"), TEXT("BackLeft"), TEXT("BackRight") }, false);
+			}
+			// Bit 18 is past the last speaker the mixer names.
+			if (USoundWave* Wave = Import(6, 0x4001F))
+			{
+				ExpectChannelIds(*Wave, { TEXT("FrontLeft"), TEXT("FrontRight"), TEXT("FrontCenter"), TEXT("LowFrequency"), TEXT("BackLeft"), TEXT("BackRight") }, false);
+			}
+		});
+
+		It(TEXT("clear recorded ids when reimported with the channel mask cvar off"), [this]()
+		{
+			const FString Name = FString::Printf(TEXT("SW_ChannelOrder_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+			SetUseChannelMask(true);
+			USoundWave* Wave = ImportAs(Name, 6, Mask5Point1Side);
+			SetUseChannelMask(false);
+			USoundWave* Reimported = ImportAs(Name, 2, MaskStereo);
+			if (Wave && Reimported)
+			{
+				TestTrue(TEXT("Reimported into the same wave"), Reimported == Wave);
+				ExpectChannelIds(*Reimported, { TEXT("FrontLeft"), TEXT("FrontRight") }, false);
+			}
+		});
+
+		It(TEXT("give an ambisonic wave none"), [this]()
+		{
+			SetUseChannelMask(true);
+			if (USoundWave* Wave = Import(4, MaskQuad, 16, TEXT("_ambix")))
+			{
+				TestTrue(TEXT("Imported as ambisonic"), Wave->bIsAmbisonics);
+				ExpectChannelIds(*Wave, {}, false);
+			}
+		});
+
+		It(TEXT("give none once a wave is marked ambisonic after import"), [this]()
+		{
+			SetUseChannelMask(true);
+			if (USoundWave* Wave = Import(4, MaskQuad))
+			{
+				Wave->bIsAmbisonics = true;
+				TestTrue(TEXT("No channel ids"), Wave->GetChannelIds().IsEmpty());
 			}
 		});
 	});

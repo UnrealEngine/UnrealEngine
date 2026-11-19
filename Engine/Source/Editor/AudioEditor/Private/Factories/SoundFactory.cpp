@@ -418,6 +418,9 @@ UObject* USoundFactory::CreateObject
 			return nullptr;
 		}
 
+		// Converting the bit depth rewrites the header, which loses the file's own mask.
+		const TOptional<uint32> FileChannelMask = WaveInfo.ChannelMask;
+
 		// If we need to change bit depth, or if the format is not something we know, use libsndfile.
 		if (*WaveInfo.pBitsPerSample != 16 || !WaveInfo.IsFormatSupported()) 
 		{
@@ -764,6 +767,7 @@ UObject* USoundFactory::CreateObject
 		{
 			Sound->bIsAmbisonics = false;
 		}
+		Sound->SetChannelIdsFromImportedMask(FileChannelMask);
 
 		// Store the current file path and timestamp for re-import purposes
 		Sound->AssetImportData->Update(CurrentFilename);

@@ -91,6 +91,7 @@ TOptional<UE::Interchange::FInterchangeAudioPayloadData> FInterchangeAudioPayloa
 			return TOptional<FInterchangeAudioPayloadData>();
 		}
 	}
+	const TOptional<uint32> FileChannelMask = WaveInfo.ChannelMask;
 
 	if (bFileNeedsConversion || *WaveInfo.pBitsPerSample != 16 || !WaveInfo.IsFormatSupported())
 	{
@@ -129,6 +130,7 @@ TOptional<UE::Interchange::FInterchangeAudioPayloadData> FInterchangeAudioPayloa
 	AudioPayloadData.FactoryInfo.NumSamples = WaveInfo.SampleDataSize / AudioPayloadData.FactoryInfo.SizeOfSample;
 	AudioPayloadData.FactoryInfo.SamplesPerSec = (int32)*WaveInfo.pSamplesPerSec;
 	AudioPayloadData.FactoryInfo.SampleDataOffset = (int16*)WaveInfo.SampleDataStart - (int16*)AudioPayloadData.Buffer.GetData();
+	AudioPayloadData.FactoryInfo.ChannelMask = FileChannelMask;
 	ensure(AudioPayloadData.FactoryInfo.SampleDataOffset > 0);
 
 	AudioPayloadData.FactoryInfo.NumFrames = AudioPayloadData.FactoryInfo.NumSamples / AudioPayloadData.FactoryInfo.ChannelCount;

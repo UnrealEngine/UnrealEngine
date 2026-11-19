@@ -38,6 +38,7 @@
 #include "HAL/FileManager.h"
 #include "DSP/SpectrumAnalyzer.h"
 #include "DSP/EnvelopeFollower.h"
+#include "DSP/WavFormatUtils.h"
 #include "Misc/OutputDeviceArchiveWrapper.h"
 #include "Async/Async.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -104,6 +105,16 @@ FAutoConsoleVariableRef CVarBlockOnChunkLoadCompletion(
 	TEXT("When set to 1, USoundWaves we will always attempt to synchronously load a chunk after a USoundWave request has finished.\n")
 	TEXT("0: Don't try to block after a SoundWave has completed loading a chunk, 1: Block after a USoundWave's chunk request has completed."),
 	ECVF_Default);
+
+#if WITH_EDITORONLY_DATA
+static bool bImportUseChannelMaskCVar = false;
+FAutoConsoleVariableRef CVarImportUseChannelMask(
+	TEXT("au.Import.UseChannelMask"),
+	bImportUseChannelMaskCVar,
+	TEXT("When true, importing a WAV file records each channel's speaker from its channel mask.\n")
+	TEXT("When false, nothing is recorded and the wave keeps the default layout for its channel count."),
+	ECVF_Default);
+#endif // WITH_EDITORONLY_DATA
 
 static int32 DispatchToGameThreadOnChunkRequestCVar = 1;
 FAutoConsoleVariableRef CVarDispatchToGameThreadOnChunkRequest(
@@ -1999,6 +2010,46 @@ const FPlatformAudioCookOverrides* USoundWave::GetPlatformCompressionOverridesFo
 {
 	return FPlatformCompressionUtilities::GetCookOverrides();
 }
+
+#if WITH_EDITORONLY_DATA
+TArray<FName> USoundWave::GetChannelIds() const
+{
+	// Ambisonic channels aren't speakers, and procedural waves have no imported layout.
+	if (bIsAmbisonics || bProcedural)
+	{
+		return {};
+	}
+	if (!ChannelIds.IsEmpty())
+	{
+		return ChannelIds;
+	}
+
+	// Importers have always written channels in the default WAV order for their count, and they play that way.
+	TArray<FName> DefaultChannelIds;
+	if (const TOptional<TArray<EAudioMixerChannel::Type>> DefaultChannels = WavFormatUtils::NumChannelsToMixerChannels(NumChannels))
+	{
+		WavFormatUtils::MixerChannelToChannelIds(*DefaultChannels, DefaultChannelIds);
+	}
+	return DefaultChannelIds;
+}
+
+void USoundWave::SetChannelIdsFromImportedMask(const TOptional<uint32>& ChannelMask)
+{
+	ChannelIds.Reset();
+	if (!bImportUseChannelMaskCVar || bIsAmbisonics || !ChannelMask.IsSet())
+	{
+		return;
+	}
+
+	const TArray<EAudioMixerChannel::Type> Channels = WavFormatUtils::ChannelMaskToMixerChannels(*ChannelMask);
+	if (FMath::CountBits(*ChannelMask) != NumChannels || Channels.Num() != NumChannels || Channels.Contains(EAudioMixerChannel::Unknown))
+	{
+		UE_LOGF(LogAudio, Warning, "'%ls': ignoring channel mask 0x%X, which doesn't name one known speaker for each of its %d channels.", *GetPathName(), *ChannelMask, NumChannels);
+		return;
+	}
+	WavFormatUtils::MixerChannelToChannelIds(Channels, ChannelIds);
+}
+#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 bool USoundWave::GetImportedSoundWaveData(TArray<uint8>& OutRawPCMData, uint32& OutSampleRate, uint16& OutNumChannels) const

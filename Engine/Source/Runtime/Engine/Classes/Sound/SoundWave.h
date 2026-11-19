@@ -804,6 +804,10 @@ public:
 	UPROPERTY()
 	TArray<int32> ChannelSizes;
 
+	/** Speaker of each channel as the imported file's channel mask names it; playback still uses the default layout. Empty unless au.Import.UseChannelMask was on at import; read it through GetChannelIds. */
+	UPROPERTY()
+	TArray<FName> ChannelIds;
+
 	/** Gated Loudness Units Full Scale of the SoundWave. Can be modified by transformations. */
 	UPROPERTY(Category = "Info|Analysis", AssetRegistrySearchable, VisibleAnywhere)
 	float LUFS;
@@ -811,6 +815,15 @@ public:
 	/** Highest Sample Peak in db of the SoundWave. Can be modified by transformations. */
 	UPROPERTY(Category = "Info|Analysis", AssetRegistrySearchable, VisibleAnywhere)
 	float SamplePeakDB;
+
+	/**
+	 * Speaker of each channel in the order the cook interleaves them, named by WAV speaker position rather than SPEAKER_* slot.
+	 * Without recorded ids, the default WAV layout for NumChannels. Empty for ambisonic and procedural waves, and for channel counts with no default layout.
+	 */
+	ENGINE_API TArray<FName> GetChannelIds() const;
+
+	/** For importers, once NumChannels and bIsAmbisonics are set: records ChannelMask (the WAVE_FORMAT_EXTENSIBLE dwChannelMask, SPEAKER_* bits) as ChannelIds when au.Import.UseChannelMask is on and the mask names one speaker per channel, and clears them otherwise. */
+	ENGINE_API void SetChannelIdsFromImportedMask(const TOptional<uint32>& ChannelMask);
 
 #endif // WITH_EDITORONLY_DATA
 
