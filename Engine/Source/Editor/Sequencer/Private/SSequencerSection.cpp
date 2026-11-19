@@ -1331,7 +1331,9 @@ bool SSequencerSection::CheckForEasingAreaInteraction( const FPointerEvent& Mous
 
 bool SSequencerSection::CheckForSectionInteraction( const FPointerEvent& MouseEvent, const FGeometry& AllottedGeometry )
 {
-	FGeometry SectionGeometry = MakeSectionGeometryWithoutHandles(AllottedGeometry);
+	const FGeometry SectionGeometry = SectionInterface->SectionIsResizable()
+		? MakeSectionGeometryWithoutHandles(AllottedGeometry)
+		: AllottedGeometry;
 	if (SectionGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition()))
 	{
 		TSharedPtr<FTrackAreaViewModel> TrackAreaViewModel = GetTrackAreaViewModel();
