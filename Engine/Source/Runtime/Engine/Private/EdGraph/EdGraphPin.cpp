@@ -145,232 +145,6 @@ TArray<TPair<UEdGraphPin*, FString>> PinAllocationTracking;
 #endif //TRACK_PINS
 
 /////////////////////////////////////////////////////
-// FEdGraphPinType
-
-void FEdGraphPinType::PostSerialize(const FArchive& Ar)
-{
-	if (Ar.UEVer() < VER_UE4_EDGRAPHPINTYPE_SERIALIZATION)
-	{
-		if (bIsArray_DEPRECATED)
-		{
-			ContainerType = EPinContainerType::Array;
-		}
-	}
-}
-
-bool FEdGraphPinType::Serialize(FArchive& Ar)
-{
-	if (Ar.UEVer() < VER_UE4_EDGRAPHPINTYPE_SERIALIZATION)
-	{
-		return false;
-	}
-
-	Ar.UsingCustomVersion(FFrameworkObjectVersion::GUID);
-	Ar.UsingCustomVersion(FReleaseObjectVersion::GUID);
-	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
-
-	if (Ar.CustomVer(FFrameworkObjectVersion::GUID) >= FFrameworkObjectVersion::PinsStoreFName)
-	{
-		Ar << PinCategory;
-		Ar << PinSubCategory;
-	}
-	else
-	{
-		FString PinCategoryStr;
-		Ar << PinCategoryStr;
-		PinCategory = *PinCategoryStr;
-
-		FString PinSubCategoryStr;
-		Ar << PinSubCategoryStr;
-		PinSubCategory = *PinSubCategoryStr;
-	}
-
-	if (Ar.UEVer() < VER_UE4_ADDED_SOFT_OBJECT_PATH)
-	{
-		// Fixup has to be here instead of in BP code because this is embedded in other structures
-		if (PinCategory == TEXT("asset"))
-		{
-			PinCategory = TEXT("softobject");
-		}
-		else if (PinCategory == TEXT("assetclass"))
-		{
-			PinCategory = TEXT("softclass");
-		}
-	}
-
-	// See: FArchive& operator<<( FArchive& Ar, FWeakObjectPtr& WeakObjectPtr )
-	// The PinSubCategoryObject should be serialized into the package.
-	if(!Ar.IsObjectReferenceCollector() || Ar.IsModifyingWeakAndStrongReferences() || Ar.IsPersistent())
-	{
-		UObject* Object = PinSubCategoryObject.Get(true);
-		Ar << Object;
-		if(Ar.IsLoading() || Ar.IsModifyingWeakAndStrongReferences())
-		{
-			PinSubCategoryObject = Object;
-		}
-	}
-
-	if (Ar.CustomVer(FFrameworkObjectVersion::GUID) >= FFrameworkObjectVersion::EdGraphPinContainerType)
-	{
-		Ar << ContainerType;
-		if (IsMap())
-		{
-			Ar << PinValueType;
-		}
-	}
-	else
-	{
-		bool bIsMap = false;
-		bool bIsSet = false;
-		bool bIsArray = false;
-
-		Ar.UsingCustomVersion(FBlueprintsObjectVersion::GUID);
-		if (Ar.CustomVer(FBlueprintsObjectVersion::GUID) >= FBlueprintsObjectVersion::AdvancedContainerSupport)
-		{
-			Ar << bIsMap;
-			if (bIsMap)
-			{
-				Ar << PinValueType;
-			}
-			Ar << bIsSet;
-		}
-
-		Ar << bIsArray;
-
-		if (Ar.IsLoading())
-		{
-			ContainerType = ToPinContainerType(bIsArray, bIsSet, bIsMap);
-		}
-	}
-
-	bool bIsReferenceBool = bIsReference;
-	bool bIsWeakPointerBool = bIsWeakPointer;
-
-	Ar << bIsReferenceBool;
-	Ar << bIsWeakPointerBool;
-
-	if (Ar.UEVer() >= VER_UE4_MEMBERREFERENCE_IN_PINTYPE)
-	{
-		Ar << PinSubCategoryMemberReference;
-	}
-	else if (Ar.IsLoading() && Ar.IsPersistent())
-	{
-		if ((PinCategory == TEXT("delegate")) || (PinCategory == TEXT("mcdelegate")))
-		{
-			if (const UFunction* Signature = Cast<const UFunction>(PinSubCategoryObject.Get()))
-			{
-				PinSubCategoryMemberReference.MemberName = Signature->GetFName();
-				PinSubCategoryMemberReference.MemberParent = Signature->GetOwnerClass();
-				PinSubCategoryObject = NULL;
-			}
-		}
-	}
-
-	bool bIsConstBool = bIsConst;
-
-	if (Ar.UEVer() >= VER_UE4_SERIALIZE_PINTYPE_CONST)
-	{
-		Ar << bIsConstBool;
-	}
-
-	bool bIsUObjectWrapperBool = bIsUObjectWrapper;
-
-	if (Ar.CustomVer(FReleaseObjectVersion::GUID) >= FReleaseObjectVersion::PinTypeIncludesUObjectWrapperFlag)
-	{
-		Ar << bIsUObjectWrapperBool;
-	}
-
-	FName OldPinCategory = PinCategory;
-
-	if (Ar.IsLoading())
-	{
-		bIsReference = bIsReferenceBool;
-		bIsWeakPointer = bIsWeakPointerBool;
-		bIsConst = bIsConstBool;
-
-#if WITH_EDITOR
-		// Due to uninitialized memory, bIsUObjectWrapper got serialized as true incorrectly
-		// for some number of pins. Set it back to false if it is not an object containing type
-		if (bIsUObjectWrapperBool)
-		{
-			static const TArray<FName> WrappedCategories = 
-			{
-				TEXT("class"),
-				TEXT("object"),
-				TEXT("interface"),
-				TEXT("softclass"),
-				TEXT("softobject")
-			};
-
-			if (!WrappedCategories.Contains(PinCategory))
-			{
-				bIsUObjectWrapperBool = false;
-			}
-		}
-
-		bool bFixupPinCategories =
-			(Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::BlueprintPinsUseRealNumbers) &&
-			((PinCategory == TEXT("double")) || (PinCategory == TEXT("float")));
-
-		if (bFixupPinCategories)
-		{
-			PinCategory = TEXT("real");
-			PinSubCategory = TEXT("double");
-		}
-#endif
-
-		bIsUObjectWrapper = bIsUObjectWrapperBool;
-	}
-
-#if WITH_EDITOR
-	bool bSerializeAsSinglePrecisionFloatBool = bSerializeAsSinglePrecisionFloat;
-
-	if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) >= FUE5ReleaseStreamObjectVersion::SerializeFloatPinDefaultValuesAsSinglePrecision)
-	{
-		Ar << bSerializeAsSinglePrecisionFloatBool;
-	}
-	else
-	{
-		if (OldPinCategory == TEXT("float"))
-		{
-			bSerializeAsSinglePrecisionFloatBool = true;
-		}
-	}
-
-	bSerializeAsSinglePrecisionFloat = bSerializeAsSinglePrecisionFloatBool;
-#endif
-
-	return true;
-}
-
-#if WITH_EDITORONLY_DATA
-void FEdGraphPinType::DeclareCustomVersions(FArchive& Ar)
-{
-	Ar.UsingCustomVersion(FFrameworkObjectVersion::GUID);
-	Ar.UsingCustomVersion(FReleaseObjectVersion::GUID);
-}
-#endif
-
-FEdGraphPinType FEdGraphPinType::GetPinTypeForTerminalType( const FEdGraphTerminalType& TerminalType )
-{
-	FEdGraphPinType TerminalTypeAsPin;
-	TerminalTypeAsPin.PinCategory = TerminalType.TerminalCategory;
-	TerminalTypeAsPin.PinSubCategory = TerminalType.TerminalSubCategory;
-	TerminalTypeAsPin.PinSubCategoryObject = TerminalType.TerminalSubCategoryObject;
-
-	return TerminalTypeAsPin;
-}
-
-FEdGraphPinType FEdGraphPinType::GetTerminalTypeForContainer( const FEdGraphPinType& ContainerType )
-{
-	ensure(ContainerType.IsContainer());
-	
-	FEdGraphPinType TerminalType = ContainerType;
-	TerminalType.ContainerType = EPinContainerType::None;
-	return TerminalType;
-}
-
-/////////////////////////////////////////////////////
 // FEdGraphPinReference
 void FEdGraphPinReference::SetPin(const UEdGraphPin* NewPin)
 {
@@ -1660,43 +1434,12 @@ void UEdGraphPin::Purge()
 
 UEdGraphPin::UEdGraphPin(UEdGraphNode* InOwningNode, const FGuid& PinIdGuid)
 	: OwningNode(InOwningNode)
-	, PinId(PinIdGuid)
-	, PinName()
-	, SourceIndex(INDEX_NONE)
-	, Direction(EGPD_Input)
-#if WITH_EDITORONLY_DATA
-	, bHidden(false)
-	, bNotConnectable(false)
-	, bDefaultValueIsReadOnly(false)
-	, bDefaultValueIsIgnored(false)
-	, bAdvancedView(false)
-	, bDeprecated(false)
-	, bDisplayAsMutableRef(false)
-	, bAllowFriendlyName(true)
-	, bOrphanedPin(false)
-	, bSavePinIfOrphaned(true)
-	, bUseBackwardsCompatForEmptyAutogeneratedValue(false)
-	, bHasSnappedChild(false)
-	, bHasSnappedParent(false)
-#endif
-	, bWasTrashed(false)
-#if WITH_EDITORONLY_DATA
-	, PinFriendlyName()
-#endif // WITH_EDITORONLY_DATA
-	, PinToolTip()
-	, PinType()
-	, DefaultValue()
-	, AutogeneratedDefaultValue()
-	, DefaultObject(nullptr)
-	, DefaultTextValue()
 	, LinkedTo()
 	, SubPins()
 	, ParentPin(nullptr)
 	, ReferencePassThroughConnection(nullptr)
-#if WITH_EDITORONLY_DATA
-	, PersistentGuid()
-#endif
 {
+	PinId = PinIdGuid;
 #ifdef TRACK_PINS
 	PinAllocationTracking.Emplace(this, InOwningNode ? InOwningNode->GetName() : FString("UNOWNED"));
 #endif //TRACK_PINS
@@ -1911,116 +1654,42 @@ void UEdGraphPin::DestroyImpl(bool bClearLinks)
 
 bool UEdGraphPin::Serialize(FArchive& Ar)
 {
-	Ar.UsingCustomVersion(FFrameworkObjectVersion::GUID);
-	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
-
-	// These properties are in every pin and are unlikely to be removed, so they are native serialized for speed.
-	Ar << OwningNode;
-	Ar << PinId;
-
-	if (Ar.CustomVer(FFrameworkObjectVersion::GUID) >= FFrameworkObjectVersion::PinsStoreFName)
+	// What a pin persists, and in what order, is in EdGraph/Serialization/EdGraphPinData.h. The references it
+	// holds to other pins come back through this class, which resolves them.
+	struct FLinks
 	{
-		Ar << PinName;
-	}
-	else
-	{
-		FString PinNameStr;
-		Ar << PinNameStr;
-		PinName = *PinNameStr;
-	}
-
-#if WITH_EDITORONLY_DATA
-	if (!Ar.IsFilterEditorOnly())
-	{
-		Ar << PinFriendlyName;
-	}
-#endif
-
-	if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) >= FUE5MainStreamObjectVersion::EdGraphPinSourceIndex)
-	{
-		Ar << SourceIndex;
-	}
-
-	Ar << PinToolTip;
-	Ar << Direction;
-	PinType.Serialize(Ar);
-	Ar << DefaultValue;
-	Ar << AutogeneratedDefaultValue;
-	Ar << DefaultObject;
-	Ar << DefaultTextValue;
-
-	// There are several options to solve the problem we're fixing here. First,
-	// the problem: we have two UObjects (A and B) that own Pin arrays, and within
-	// those Pin arrays there are pins with references to pins owned by the other UObject
-	// in LinkedTo. We could:
-	//  * Use FEdGraphPinReference to 'softly' reference the other pins by outer+name
-	//  * Defer resolving of UEdGraphPin* in volatile contexts (e.g. when serialzing)
-	//  * Aggressively fix up references:
-	// Our current approach is to defer resolving of UEdGraphPin*
-	UEdGraphPin::SerializePinArray(Ar, LinkedTo, this, EPinResolveType::LinkedTo);
-
-	// SubPin array is owned by a single UObject, so no complexity of keeping LinkedTo synchronized:
-	UEdGraphPin::SerializePinArray(Ar, SubPins, this, EPinResolveType::SubPins);
-	TArray<UEdGraphPin*> NoExistingValues; // unused for non-owner paths..
- 	SerializePin(Ar, ParentPin, INDEX_NONE, this, EPinResolveType::ParentPin, NoExistingValues);
- 	SerializePin(Ar, ReferencePassThroughConnection, INDEX_NONE, this, EPinResolveType::ReferencePassThroughConnection, NoExistingValues);
-
-#if WITH_EDITORONLY_DATA
-	if (!Ar.IsFilterEditorOnly())
-	{
-		Ar << PersistentGuid;
-
-
-		// Do not reorder the persistent properties! 
-		// If you are adding a new one, add it to the end, and if you want to remove one, leave the others at the same offset in the uint32
-		uint32 BitField = 0;
-		BitField |= bHidden << 0;
-		BitField |= bNotConnectable << 1;
-		BitField |= bDefaultValueIsReadOnly << 2;
-		BitField |= bDefaultValueIsIgnored << 3;
-		BitField |= bAdvancedView << 4;
-		BitField |= bOrphanedPin << 5;
-		BitField |= bHasSnappedChild << 6;
-		BitField |= bHasSnappedParent << 7;
-
-		const int32 PersistentBits = 8;
-
-		// While these properties are transient from a serialized point of view, they need to be maintained through undo/redo so add them to
-		// the bitfield after the persistent bits.
-		if (Ar.IsTransacting())
+		// There are several options to solve the problem we're fixing here. First,
+		// the problem: we have two UObjects (A and B) that own Pin arrays, and within
+		// those Pin arrays there are pins with references to pins owned by the other UObject
+		// in LinkedTo. We could:
+		//  * Use FEdGraphPinReference to 'softly' reference the other pins by outer+name
+		//  * Defer resolving of UEdGraphPin* in volatile contexts (e.g. when serialzing)
+		//  * Aggressively fix up references:
+		// Our current approach is to defer resolving of UEdGraphPin*
+		static void SerializeLinkedTo(FArchive& Ar, UEdGraphPin& Pin)
 		{
-			BitField |= bDisplayAsMutableRef << (PersistentBits + 0);
-			BitField |= bSavePinIfOrphaned << (PersistentBits + 1);
-			BitField |= bWasTrashed << (PersistentBits + 2);
+			UEdGraphPin::SerializePinArray(Ar, Pin.LinkedTo, &Pin, EPinResolveType::LinkedTo);
 		}
 
-		Ar << BitField;
-
-		bHidden = !!(BitField & (1 << 0));
-		bNotConnectable = !!(BitField & (1 << 1));
-		bDefaultValueIsReadOnly = !!(BitField & (1 << 2));
-		bDefaultValueIsIgnored = !!(BitField & (1 << 3));
-		bAdvancedView = !!(BitField & (1 << 4));
-		if (AreOrphanPinsEnabled())
+		// SubPin array is owned by a single UObject, so no complexity of keeping LinkedTo synchronized:
+		static void SerializeSubPins(FArchive& Ar, UEdGraphPin& Pin)
 		{
-			bOrphanedPin = !!(BitField & (1 << 5));
-		}
-		bHasSnappedChild = !!(BitField & (1 << 6));
-		bHasSnappedParent = !!(BitField & (1 << 7));
-
-		if (Ar.IsTransacting())
-		{
-			bDisplayAsMutableRef = !!(BitField & (1 << (PersistentBits + 0)));
-			bSavePinIfOrphaned = !!(BitField & (1 << (PersistentBits + 1)));
-			bWasTrashed = !!(BitField & (1 << (PersistentBits + 2)));
+			UEdGraphPin::SerializePinArray(Ar, Pin.SubPins, &Pin, EPinResolveType::SubPins);
 		}
 
-		if (Ar.IsLoading() && Ar.CustomVer(FFrameworkObjectVersion::GUID) < FFrameworkObjectVersion::ChangeAssetPinsToString)
+		static void SerializeParentPin(FArchive& Ar, UEdGraphPin& Pin)
 		{
-			bUseBackwardsCompatForEmptyAutogeneratedValue = true;
+			TArray<UEdGraphPin*> NoExistingValues; // unused for non-owner paths..
+			UEdGraphPin::SerializePin(Ar, Pin.ParentPin, INDEX_NONE, &Pin, EPinResolveType::ParentPin, NoExistingValues);
 		}
-	}
-#endif
+
+		static void SerializeReferencePassThroughConnection(FArchive& Ar, UEdGraphPin& Pin)
+		{
+			TArray<UEdGraphPin*> NoExistingValues; // unused for non-owner paths..
+			UEdGraphPin::SerializePin(Ar, Pin.ReferencePassThroughConnection, INDEX_NONE, &Pin, EPinResolveType::ReferencePassThroughConnection, NoExistingValues);
+		}
+	};
+	UE::EdGraphSerialization::FPinSerializer::Serialize(Ar, *this, FLinks());
 
 	// Strictly speaking we could resolve now when transacting, but
 	// we would still have to do the resolve step later to catch
@@ -2159,7 +1828,7 @@ void UEdGraphPin::SerializePinArray(FArchive& Ar, TArray<UEdGraphPin*>& ArrayRef
 {
 	const int32 NumCurrentEntries = ArrayRef.Num();
 	int32 ArrayNum = NumCurrentEntries;
-	Ar << ArrayNum;
+	UE::EdGraphSerialization::SerializePinArrayNum(Ar, ArrayNum);
 	
 	TArray<UEdGraphPin*> OldPins = Ar.IsLoading() && ResolveType == EPinResolveType::OwningNode ? ArrayRef : TArray<UEdGraphPin*>();
 
@@ -2229,7 +1898,7 @@ bool UEdGraphPin::SerializePin(FArchive& Ar, UEdGraphPin*& PinRef, int32 ArrayId
 	bool bRetVal = true;
 
 	bool bNullPtr = PinRef == nullptr;
-	Ar << bNullPtr;
+	UE::EdGraphSerialization::SerializePinIsNull(Ar, bNullPtr);
 	if (bNullPtr)
 	{
 		if (Ar.IsLoading())
@@ -2267,8 +1936,7 @@ bool UEdGraphPin::SerializePin(FArchive& Ar, UEdGraphPin*& PinRef, int32 ArrayId
 			PinGuid = PinRef->PinId;
 		}
 
-		Ar << LocalOwningNode;
-		Ar << PinGuid;
+		UE::EdGraphSerialization::SerializePinIdentity(Ar, LocalOwningNode, PinGuid);
 
 		// The connected Pin may no longer exist if the node it belonged to failed to load, 
 		// treat it as if it was serialized as bNullPtr = true

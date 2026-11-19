@@ -8,6 +8,7 @@
 #include "Misc/Guid.h"
 #include "Templates/PimplPtr.h"
 #include "UObject/WeakObjectPtr.h"
+#include "EdGraph/Serialization/EdGraphPinType.h"
 #include "Types/SlateVector2.h"
 #include "EdGraphNode.generated.h"
 
@@ -19,7 +20,6 @@ class UEdGraph;
 class UEdGraphNode;
 class UEdGraphPin;
 class UEdGraphSchema;
-struct FEdGraphPinType;
 struct FPropertyChangedEvent;
 struct FSlateIcon;
 struct FDiffResults;
@@ -28,107 +28,6 @@ struct FEdGraphNodePendingPinReferences;
 
 class FPropertyLocalizationDataGatherer;
 enum class EPropertyLocalizationGathererTextFlags : uint8;
-
-/**
-  * Struct used to define information for terminal types, e.g. types that can be contained
-  * by a container. Currently can represent strong/weak references to a type (only UObjects), 
-  * a structure, or a primitive. Support for "Container of Containers" is done by wrapping 
-  * a structure, rather than implicitly defining names for containers.
-  */
-USTRUCT()
-struct FEdGraphTerminalType
-{
-	GENERATED_USTRUCT_BODY()
-
-	FEdGraphTerminalType()
-		: TerminalCategory()
-		, TerminalSubCategory()
-		, TerminalSubCategoryObject(nullptr)
-		, bTerminalIsConst(false)
-		, bTerminalIsWeakPointer(false)
-		, bTerminalIsUObjectWrapper(false)
-	{
-	}
-
-	/** Category */
-	UPROPERTY()
-	FName TerminalCategory;
-
-	/** Sub-category */
-	UPROPERTY()
-	FName TerminalSubCategory;
-
-	/** Sub-category object */
-	UPROPERTY()
-	TWeakObjectPtr<UObject> TerminalSubCategoryObject;
-
-	/** Whether or not this pin is a immutable const value */
-	UPROPERTY()
-	bool bTerminalIsConst;
-
-	/** Whether or not this is a weak reference */
-	UPROPERTY()
-	bool bTerminalIsWeakPointer;
-
-	/** Whether or not this is a "wrapped" Unreal object ptr type (e.g. TSubclassOf<T> instead of UClass*) */
-	UPROPERTY()
-	bool bTerminalIsUObjectWrapper;
-
-	/** Creates a TerminalType from the primary portion of the PinType */
-	static ENGINE_API FEdGraphTerminalType FromPinType(const FEdGraphPinType& PinType);
-
-	friend FArchive& operator<<(FArchive& Ar, FEdGraphTerminalType& P);
-
-	friend inline bool operator!= (const FEdGraphTerminalType& A, const FEdGraphTerminalType& B)
-	{
-		return A.TerminalCategory != B.TerminalCategory
-			|| A.TerminalSubCategory != B.TerminalSubCategory
-			|| A.TerminalSubCategoryObject != B.TerminalSubCategoryObject
-			|| A.bTerminalIsConst != B.bTerminalIsConst
-			|| A.bTerminalIsWeakPointer != B.bTerminalIsWeakPointer;
-	}
-
-	friend inline bool operator==(const FEdGraphTerminalType& A, const FEdGraphTerminalType& B)
-	{
-		return !(A != B);
-	}
-};
-
-/** Enum used to define which way data flows into or out of this pin. */
-UENUM()
-enum EEdGraphPinDirection : int
-{
-	EGPD_Input,
-	EGPD_Output,
-	EGPD_MAX,
-};
-
-inline const TCHAR* const LexToString(const EEdGraphPinDirection State)
-{
-	switch (State)
-	{
-	case EEdGraphPinDirection::EGPD_Input:
-		return TEXT("Input");
-	case EEdGraphPinDirection::EGPD_Output:
-		return TEXT("Output");
-	case EEdGraphPinDirection::EGPD_MAX:
-	default:
-		break;
-	}
-
-	checkf(false, TEXT("Missing EEdGraphPinDirection Type: %d"), static_cast<const int32>(State));
-	return TEXT("");
-}
-
-/** Enum used to define what container type a pin represents. */
-UENUM()
-enum class EPinContainerType : uint8
-{
-	None,
-	Array,
-	Set,
-	Map
-};
 
 /** Enum to indicate what sort of title we want. */
 UENUM()
