@@ -65,7 +65,6 @@ enum class ELumenReflectionPass;
 class FRenderLightParameters;
 class FRayTracingScene;
 class FNaniteVisibility;
-class FDecalVisibilityTaskData;
 class FFogSeparateCompositionViewResources;
 class FSSDSignalTextures;
 
@@ -492,7 +491,6 @@ private:
 		FILCUpdatePrimTaskData* ILCUpdatePrim = nullptr;
 		RayTracing::FGatherInstancesTaskData* RayTracingGatherInstances = nullptr;
 		FDynamicShadowsTaskData* DynamicShadows = nullptr;
-		FDecalVisibilityTaskData* Decals = nullptr;
 		FLumenDirectLightingTaskData* LumenDirectLighting = nullptr;
 		FLumenSceneFrameTemporaries* LumenFrameTemporaries = nullptr;
 	};

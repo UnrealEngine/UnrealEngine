@@ -10,7 +10,6 @@
 
 enum class EDecalRenderStage : uint8;
 enum class EDecalRenderTargetMode : uint8;
-struct FVisibleDecal;
 struct FDBufferTextures;
 struct FSceneTextures;
 class FViewInfo;
@@ -19,6 +18,9 @@ DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
 bool AreDecalsEnabled(const FViewInfo& View);
 bool IsDBufferEnabled(const FSceneViewFamily& ViewFamily, EShaderPlatform ShaderPlatform);
+
+/** Whether the deferred renderer runs the decal render stage for this view. */
+bool IsDecalStageEnabled(const FViewInfo& View, EDecalRenderStage DecalRenderStage);
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FDecalPassUniformParameters, )
 	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
@@ -48,10 +50,10 @@ FDeferredDecalPassTextures GetDeferredDecalPassTextures(
 	FDBufferTextures* DBufferTextures,
 	EDecalRenderStage DecalRenderStage);
 
+/** Draws the decals of a render stage: the mesh decal passes, which hold both mesh decals and projected decal primitives. */
 void AddDeferredDecalPass(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& ViewInfo,
-	TConstArrayView<const FVisibleDecal*> SortedDecals,
 	const FDeferredDecalPassTextures& Textures,
 	FInstanceCullingManager& InstanceCullingManager,
 	EDecalRenderStage RenderStage);
@@ -81,14 +83,6 @@ void GetDeferredDecalRenderTargetsInfo(
 	EDecalRenderTargetMode RenderTargetMode,
 	FGraphicsPipelineRenderTargetsInfo& RenderTargetsInfo);
 
-void CollectDeferredDecalPassPSOInitializers(
-	int32 PSOCollectorIndex,
-	ERHIFeatureLevel::Type FeatureLevel,
-	const FSceneTexturesConfig& SceneTexturesConfig,
-	const FMaterial& Material,
-	EDecalRenderStage DecalRenderStage,
-	TArray<FPSOPrecacheData>& PSOInitializers);
-
 void GetDeferredDecalPassParameters(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
@@ -105,9 +99,15 @@ void RenderMeshDecals(
 	FInstanceCullingManager& InstanceCullingManager, 
 	EDecalRenderStage DecalRenderStage);
 
+/**
+ * Decal render stage of a mesh decal pass. The mobile scene color pass draws the emissive stage when the platform uses
+ * DBuffer decals (their colour went to the DBuffer before the base pass), as the former mobile per-decal pass did.
+ */
+EDecalRenderStage GetMeshDecalPassRenderStage(ERHIFeatureLevel::Type InFeatureLevel, EDecalRenderTargetMode InRenderTargetMode, EShadingPath InShadingPath);
+
 bool HasAnyDrawCommandDecalCount(
 	EDecalRenderStage DecalRenderStage, 
-	FViewInfo& View);
+	const FViewInfo& View);
 
 void ExtractNormalsForNextFrameReprojection(
 	FRDGBuilder& GraphBuilder,

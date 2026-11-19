@@ -418,6 +418,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	bIsFirstPersonWorldSpaceRepresentation(InProxyDesc.bIsFirstPersonWorldSpaceRepresentation)
 ,	bSupportsRuntimeVirtualTexture(false)
 ,	bImplementsStreamableAssetGathering(false)
+,	bIsProjectedDecal(false)
 ,	bUseAsOccluder(InProxyDesc.bUseAsOccluder)
 ,	bSelectable(InProxyDesc.bSelectable)
 ,	bHasPerInstanceHitProxies(InProxyDesc.bHasPerInstanceHitProxies)

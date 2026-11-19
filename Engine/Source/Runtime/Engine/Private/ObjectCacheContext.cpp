@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ObjectCacheContext.h"
+#include "Components/ComponentInterfaces.h"
 #include "Engine/SkinnedAsset.h"
 #include "UObject/UObjectIterator.h"
 #include "Materials/Material.h"
@@ -1388,15 +1389,26 @@ void FObjectCacheEventSink::NotifyRenderStateChanged_Concurrent(UActorComponent*
 
 	if (GetObjectReverseLookupMode() != EObjectReverseLookupMode::Temporary)
 	{
+		// Components that own a primitive without being UPrimitiveComponents (decals) provide IPrimitiveComponent.
+		IPrimitiveComponent* PrimitiveInterface = nullptr;
 		if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(ActorComponent))
+		{
+			PrimitiveInterface = Primitive->GetPrimitiveComponentInterface();
+		}
+		else if (ActorComponent)
+		{
+			PrimitiveInterface = TComponentInterfaceProvider<IPrimitiveComponent>::Provides(ActorComponent);
+		}
+
+		if (PrimitiveInterface)
 		{
 			if (FObjectCacheEventSinkPrivate::ShouldQueueSinkEvents())
 			{
-				FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::ERenderStateChanged, nullptr, Primitive->GetPrimitiveComponentInterface(), nullptr, nullptr, nullptr, nullptr);
+				FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::ERenderStateChanged, nullptr, PrimitiveInterface, nullptr, nullptr, nullptr, nullptr);
 			}
 			else
 			{
-				FObjectCacheEventSinkPrivate::NotifyRenderStateChanged_Concurrent(Primitive->GetPrimitiveComponentInterface());
+				FObjectCacheEventSinkPrivate::NotifyRenderStateChanged_Concurrent(PrimitiveInterface);
 			}
 		}
 	}

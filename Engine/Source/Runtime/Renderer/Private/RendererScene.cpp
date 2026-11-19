@@ -63,7 +63,6 @@
 #include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "Velocity/VelocitySceneExtension.h"
 #include "AmbientLightingVolumeSceneProxy.h"
-#include "SceneProxies/DeferredDecalProxy.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "RendererModule.h"
@@ -1837,29 +1836,6 @@ bool FScene::HasAtmosphereLightRequiringLightingBuild() const
 	return GetExtension<FSkyAtmosphereSceneExtension>().HasAtmosphereLightRequiringLightingBuild();
 }
 
-void FScene::AddOrRemoveDecal_RenderThread(FDeferredDecalProxy* Proxy, bool bAdd)
-{
-	if (bAdd)
-	{
-		Decals.Add(Proxy);
-		InvalidatePathTracedOutput();
-	}
-	else
-	{
-		// can be optimized
-		for (int32 Index = 0; Index < Decals.Num(); ++Index)
-		{
-			if (Decals[Index] == Proxy)
-			{
-				InvalidatePathTracedOutput();
-				Decals.RemoveAtSwap(Index, EAllowShrinking::No);
-				delete Proxy;
-				break;
-			}
-		}
-	}
-}
-
 void FScene::SetPhysicsField(FPhysicsFieldSceneProxy* PhysicsFieldSceneProxy)
 {
 	GetExtension<FPhysicsFieldSceneExtension>().SetPhysicsField(PhysicsFieldSceneProxy);
@@ -1868,165 +1844,6 @@ void FScene::SetPhysicsField(FPhysicsFieldSceneProxy* PhysicsFieldSceneProxy)
 void FScene::ResetPhysicsField()
 {
 	GetExtension<FPhysicsFieldSceneExtension>().ResetPhysicsField();
-}
-
-void FScene::AddDecal(UDecalComponent* Component)
-{
-	if(!Component->SceneProxy)
-	{
-		// Create the decals's scene proxy.
-		Component->SceneProxy = Component->CreateSceneProxy();
-
-		// If there is no scene proxy then don't add to scene
-		if (!Component->SceneProxy)
-		{
-			return;
-		}
-
-		INC_DWORD_STAT(STAT_SceneDecals);
-
-		// Send a command to the rendering thread to add the light to the scene.
-		FScene* Scene = this;
-		FDeferredDecalProxy* Proxy = Component->SceneProxy;
-		ENQUEUE_RENDER_COMMAND(FAddDecalCommand)(
-			[Scene, Proxy] (FRHICommandListBase&)
-			{
-				Scene->AddOrRemoveDecal_RenderThread(Proxy, true);
-			});
-	}
-}
-
-void FScene::RemoveDecal(UDecalComponent* Component)
-{
-	if(Component->SceneProxy)
-	{
-		DEC_DWORD_STAT(STAT_SceneDecals);
-
-		// Send a command to the rendering thread to remove the light from the scene.
-		FScene* Scene = this;
-		FDeferredDecalProxy* Proxy = Component->SceneProxy;
-		ENQUEUE_RENDER_COMMAND(FRemoveDecalCommand)(
-			[Scene, Proxy] (FRHICommandListBase&)
-			{
-				Scene->AddOrRemoveDecal_RenderThread(Proxy, false);
-			});
-
-		// Disassociate the primitive's scene proxy.
-		Component->SceneProxy = NULL;
-	}
-}
-
-void FScene::UpdateDecalTransform(UDecalComponent* Decal)
-{
-	if(Decal->SceneProxy)
-	{
-		//Send command to the rendering thread to update the decal's transform.
-		FScene* Scene = this;
-		FDeferredDecalProxy* DecalSceneProxy = Decal->SceneProxy;
-		FTransform ComponentToWorldIncludingDecalSize = Decal->GetTransformIncludingDecalSize();
-		FBoxSphereBounds Bounds = Decal->CalcBounds(Decal->GetComponentTransform());
-		ENQUEUE_RENDER_COMMAND(UpdateTransformCommand)(
-			[DecalSceneProxy, ComponentToWorldIncludingDecalSize, Bounds, Scene] (FRHICommandListBase&)
-			{
-				// Invalidate the path tracer only if the decal was sufficiently moved
-				if (!ComponentToWorldIncludingDecalSize.Equals(DecalSceneProxy->ComponentTrans, SMALL_NUMBER))
-				{
-					Scene->InvalidatePathTracedOutput();
-				}
-				// Update the primitive's transform.
-				DecalSceneProxy->SetTransformIncludingDecalSize(ComponentToWorldIncludingDecalSize, Bounds);
-			});
-	}
-}
-
-void FScene::UpdateDecalFadeOutTime(UDecalComponent* Decal)
-{
-	FDeferredDecalProxy* Proxy = Decal->SceneProxy;
-	if(Proxy)
-	{
-		float CurrentTime = GetWorld()->GetTimeSeconds();
-		float DecalFadeStartDelay = Decal->FadeStartDelay;
-		float DecalFadeDuration = Decal->FadeDuration;
-
-		ENQUEUE_RENDER_COMMAND(FUpdateDecalFadeInTimeCommand)(
-			[Proxy, CurrentTime, DecalFadeStartDelay, DecalFadeDuration] (FRHICommandListBase&)
-		{
-			if (DecalFadeDuration > 0.0f)
-			{
-				Proxy->InvFadeDuration = 1.0f / DecalFadeDuration;
-				Proxy->FadeStartDelayNormalized = (CurrentTime + DecalFadeStartDelay + DecalFadeDuration) * Proxy->InvFadeDuration;
-			}
-			else
-			{
-				Proxy->InvFadeDuration = -1.0f;
-				Proxy->FadeStartDelayNormalized = 1.0f;
-			}
-		});
-	}
-}
-
-void FScene::UpdateDecalFadeInTime(UDecalComponent* Decal)
-{
-	FDeferredDecalProxy* Proxy = Decal->SceneProxy;
-	if (Proxy)
-	{
-		float CurrentTime = GetWorld()->GetTimeSeconds();
-		float DecalFadeStartDelay = Decal->FadeInStartDelay;
-		float DecalFadeDuration = Decal->FadeInDuration;
-
-		ENQUEUE_RENDER_COMMAND(FUpdateDecalFadeInTimeCommand)(
-			[Proxy, CurrentTime, DecalFadeStartDelay, DecalFadeDuration] (FRHICommandListBase&)
-		{
-			if (DecalFadeDuration > 0.0f)
-			{
-				Proxy->InvFadeInDuration = 1.0f / DecalFadeDuration;
-				Proxy->FadeInStartDelayNormalized = (CurrentTime + DecalFadeStartDelay) * -Proxy->InvFadeInDuration;
-			}
-			else
-			{
-				Proxy->InvFadeInDuration = 1.0f;
-				Proxy->FadeInStartDelayNormalized = 0.0f;
-			}
-		});
-	}
-}
-
-void FScene::BatchUpdateDecals(TArray<FDeferredDecalUpdateParams>&& UpdateParams)
-{
-	ENQUEUE_RENDER_COMMAND(FBatchUpdateDecalsCommand)(
-		[Scene=this, UpdateParams_RT=MoveTemp(UpdateParams)] (FRHICommandListBase&)
-		{
-			for (const FDeferredDecalUpdateParams& DecalUpdate : UpdateParams_RT )
-			{
-				if (DecalUpdate.OperationType == FDeferredDecalUpdateParams::EOperationType::RemoveFromSceneAndDelete)
-				{
-					Scene->AddOrRemoveDecal_RenderThread(DecalUpdate.DecalProxy, false);
-					continue;
-				}
-
-				if (DecalUpdate.OperationType == FDeferredDecalUpdateParams::EOperationType::AddToSceneAndUpdate )
-				{
-					Scene->AddOrRemoveDecal_RenderThread(DecalUpdate.DecalProxy, true);
-				}
-
-				DecalUpdate.DecalProxy->SetTransformIncludingDecalSize(DecalUpdate.Transform, DecalUpdate.Bounds);
-
-				// When FadeDuration is intentionally set to 0 the user expects the decal to not fade automatically
-				if (DecalUpdate.FadeDuration == 0.0f)
-				{
-					DecalUpdate.DecalProxy->InvFadeDuration = -1.0f;
-				}
-				else
-				{
-					DecalUpdate.DecalProxy->InitializeFadingParameters(DecalUpdate.AbsSpawnTime, DecalUpdate.FadeDuration, DecalUpdate.FadeStartDelay, DecalUpdate.FadeInDuration, DecalUpdate.FadeInStartDelay);
-				}
-
-				DecalUpdate.DecalProxy->FadeScreenSize = DecalUpdate.FadeScreenSize;
-				DecalUpdate.DecalProxy->SortOrder = DecalUpdate.SortOrder;
-				DecalUpdate.DecalProxy->DecalColor = DecalUpdate.DecalColor;
-			}
-		}
-	);
 }
 
 void FScene::AddHairStrands(FHairStrandsInstance* Proxy)
@@ -2388,6 +2205,7 @@ void FScene::BuildPrimitiveUniformShaderParameters_RenderThread(const FPrimitive
 				.NumInstanceSceneDataEntries(InstanceDataAllocation.NumInstanceSceneDataEntries)
 				.InstancePayloadDataOffset(InstanceDataAllocation.InstancePayloadDataOffset)
 				.InstancePayloadDataStride(InstanceDataAllocation.InstancePayloadDataStride)
+				.InstancePayloadExtensionSize(InstanceDataAllocation.InstancePayloadExtensionSize)
 				.PersistentPrimitiveIndex(ScenePrimitiveId.Index);
 	}
 }
@@ -3249,12 +3067,6 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 		(*It)->ShadowBounds.Center+= InOffset;
 	}
 
-	// Decals
-	for (auto It = Decals.CreateIterator(); It; ++It)
-	{
-		(*It)->ComponentTrans.AddToTranslation(InOffset);
-	}
-
 	// Wind sources
 	GetExtension<FWindSceneExtension>().ApplyWorldOffset(InOffset);
 
@@ -3726,6 +3538,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				// Append to queue if not added (if it is also added it will already be queued up)
 				if (InstanceDataAllocation.NumInstanceSceneDataEntries != InstanceDataBufferHeader.NumInstances
 					|| (InstanceDataBufferHeader.NumInstances > 0 && InstanceDataAllocation.InstancePayloadDataStride != InstanceDataBufferHeader.PayloadDataStride)
+					|| (InstanceDataBufferHeader.NumInstances > 0 && InstanceDataAllocation.InstancePayloadExtensionSize != InstanceDataBufferHeader.NumPayloadExtensionFloat4s)
 					// GPUScene defrag forces a realloc even when count/stride are unchanged, so the slots pack toward lower offsets.
 					|| UpdateInstance.Payload.bForceReallocate)
 				{

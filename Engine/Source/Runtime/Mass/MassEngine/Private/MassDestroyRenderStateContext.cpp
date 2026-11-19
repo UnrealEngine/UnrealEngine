@@ -2,7 +2,7 @@
 
 #include "MassDestroyRenderStateContext.h"
 
-#include "SceneProxies/DeferredDecalProxy.h"
+#include "Decals/DecalBatching.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneInterface.h"
 
@@ -23,9 +23,9 @@ TArray<FPrimitiveSceneProxy*>& FMassDestroyRenderStateContext::GetBatch<FPrimiti
 }
 
 template <>
-TArray<FDeferredDecalProxy*>& FMassDestroyRenderStateContext::GetBatch<FDeferredDecalProxy>()
+TArray<FDecalPrimitive*>& FMassDestroyRenderStateContext::GetBatch<FDecalPrimitive>()
 {
-	return DeferredDecalProxies;
+	return DecalPrimitives;
 }
 
 void FMassDestroyRenderStateContext::RemoveBatch(const TNotNull<FSceneInterface*> InScene, TArray<FPrimitiveSceneProxy*>&& InProxies)
@@ -33,19 +33,12 @@ void FMassDestroyRenderStateContext::RemoveBatch(const TNotNull<FSceneInterface*
 	InScene->BatchRemovePrimitives(MoveTemp(InProxies));
 }
 
-void FMassDestroyRenderStateContext::RemoveBatch(const TNotNull<FSceneInterface*> InScene, TArray<FDeferredDecalProxy*>&& InProxies)
+void FMassDestroyRenderStateContext::RemoveBatch(const TNotNull<FSceneInterface*> InScene, TArray<FDecalPrimitive*>&& InProxies)
 {
-	TArray<FDeferredDecalUpdateParams> BatchParams;
-	BatchParams.Reserve(InProxies.Num());
-	for (FDeferredDecalProxy* Proxy : InProxies)
+	for (FDecalPrimitive* Primitive : InProxies)
 	{
-		BatchParams.Add(
-			{
-				.DecalProxy = Proxy,
-				.OperationType = FDeferredDecalUpdateParams::EOperationType::RemoveFromSceneAndDelete
-			});
+		FDecalPrimitive::RemoveAndDelete(Primitive);
 	}
-	InScene->BatchUpdateDecals(MoveTemp(BatchParams));
 }
 
 template <typename TProxy>
@@ -79,7 +72,7 @@ void FMassDestroyRenderStateContext::ProcessBatch()
 void FMassDestroyRenderStateContext::Process()
 {
 	ProcessBatch<FPrimitiveSceneProxy>();
-	ProcessBatch<FDeferredDecalProxy>();
+	ProcessBatch<FDecalPrimitive>();
 }
 
 void FMassDestroyRenderStateContext::DestroyProxy(FMassDestroyRenderStateContext* InContext, FPrimitiveSceneProxy* InPrimitiveSceneProxy, FSceneInterface* InScene)
@@ -87,7 +80,7 @@ void FMassDestroyRenderStateContext::DestroyProxy(FMassDestroyRenderStateContext
 	DestroyProxyInternal(InContext, InPrimitiveSceneProxy, InScene);
 }
 
-void FMassDestroyRenderStateContext::DestroyProxy(FMassDestroyRenderStateContext* InContext, FDeferredDecalProxy* InDeferredDecalProxy, FSceneInterface* InScene)
+void FMassDestroyRenderStateContext::DestroyProxy(FMassDestroyRenderStateContext* InContext, FDecalPrimitive* InDecalPrimitive, FSceneInterface* InScene)
 {
-	DestroyProxyInternal(InContext, InDeferredDecalProxy, InScene);
+	DestroyProxyInternal(InContext, InDecalPrimitive, InScene);
 }

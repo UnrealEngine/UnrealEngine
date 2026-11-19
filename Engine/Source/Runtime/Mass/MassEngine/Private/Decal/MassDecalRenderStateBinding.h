@@ -7,7 +7,7 @@ struct FMassRenderStateBinding;
 namespace UE::MassEngine::RenderState
 {
 	/**
-	 * The decal kind: one FDeferredDecalProxy per entity authoring FMassDecalFragment and FMassDecalInstanceFragment.
+	 * The decal kind: one decal primitive (FDecalPrimitive) per entity authoring FMassDecalFragment and FMassDecalInstanceFragment.
 	 * Driven through FMassDecalRenderStateHelper.
 	 */
 	const FMassRenderStateBinding& GetDecalBinding();

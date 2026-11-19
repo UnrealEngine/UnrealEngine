@@ -7,11 +7,30 @@
 #include "FastGeoDestroyRenderStateContext.h"
 #include "FastGeoPSOWeakPtrTraits.h"
 #include "Components/DecalComponent.h"
-#include "SceneProxies/DeferredDecalProxy.h"
+#include "Decals/DecalBatching.h"
+#include "FastGeoComponentCluster.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
+#include "Decals/DecalLifespan.h"
 #include "SceneInterface.h"
+#include "SceneProxies/DecalSceneProxy.h"
+#include "Streaming/RenderAssetOwnerStreamingState.h"
+
+#if WITH_EDITOR
+#include "ObjectCacheEventSink.h"
+#endif
+
+namespace FastGeo::Private::Decal
+{
+	static int32 GBatching = 1;
+	static FAutoConsoleVariableRef CVarBatching(
+		TEXT("FastGeo.Decal.Batching"),
+		GBatching,
+		TEXT("Merge FastGeo decals of one cell sharing material, sort order and visibility flags into one decal primitive with one instance per decal (1, default), or keep one primitive per decal (0). Read when a cell is built."),
+		ECVF_Default);
+}
 
 const FFastGeoElementType FFastGeoDecalComponent::Type(&FFastGeoComponent::Type);
 
@@ -19,7 +38,7 @@ FFastGeoDecalComponent::FFastGeoDecalComponent(int32 InComponentIndex, FFastGeoE
 	: Super(InComponentIndex, InType)
 	, DecalSize(FVector::ZeroVector)
 	, bIsVisible(true)
-	, SceneProxy(nullptr)
+	, DecalPrimitive(nullptr)
 {
 }
 
@@ -29,8 +48,9 @@ FFastGeoDecalComponent::FFastGeoDecalComponent(const FFastGeoDecalComponent& Oth
 	, SceneProxyDesc(Other.SceneProxyDesc)
 	, bIsVisible(Other.bIsVisible)
 	, bDestroyOwnerAfterFade(Other.bDestroyOwnerAfterFade)
+	, BatchedDecals(Other.BatchedDecals)
 	, bFadeCompleted(false)
-	, SceneProxy(nullptr)
+	, DecalPrimitive(nullptr)
 {
 }
 
@@ -46,7 +66,43 @@ void FFastGeoDecalComponent::InitializeFromComponent(UActorComponent* Component)
 	bDestroyOwnerAfterFade = DecalComponent->bDestroyOwnerAfterFade;
 	check(SceneProxyDesc.Bounds == CalcBounds());
 }
+
+bool FFastGeoDecalComponent::TryMerge(FFastGeoDecalComponent const& InOther)
+{
+	if (FastGeo::Private::Decal::GBatching == 0 || !CanBatch() || !InOther.CanBatch())
+	{
+		return false;
+	}
+
+	// The primitive draws by the detail mode of its component, so decals of different detail modes stay apart.
+	const UE::Decal::Batching::FBatchKey Key = UE::Decal::Batching::MakeBatchKey(SceneProxyDesc, uint64(DetailMode.GetValue()));
+	const UE::Decal::Batching::FBatchKey OtherKey = UE::Decal::Batching::MakeBatchKey(InOther.SceneProxyDesc, uint64(InOther.DetailMode.GetValue()));
+	if (Key != OtherKey)
+	{
+		return false;
+	}
+
+	BatchedDecals.Add(InOther.MakeBatchedDecal());
+	BatchedDecals.Append(InOther.BatchedDecals);
+	SceneProxyDesc.Bounds = CalcBounds();
+	return true;
+}
 #endif
+
+FFastGeoDecalComponent::FBatchedDecal FFastGeoDecalComponent::MakeBatchedDecal() const
+{
+	FBatchedDecal Decal;
+	Decal.LocalTransform = LocalTransform;
+	Decal.LocalTransform.SetScale3D(LocalTransform.GetScale3D() * DecalSize);
+	Decal.WorldTransform = GetTransformIncludingDecalSize();
+	Decal.Color = SceneProxyDesc.DecalColor;
+	Decal.FadeScreenSize = SceneProxyDesc.FadeScreenSize;
+	Decal.FadeDuration = SceneProxyDesc.FadeDuration;
+	Decal.FadeStartDelay = SceneProxyDesc.FadeStartDelay;
+	Decal.FadeInDuration = SceneProxyDesc.FadeInDuration;
+	Decal.FadeInStartDelay = SceneProxyDesc.FadeInStartDelay;
+	return Decal;
+}
 
 void FFastGeoDecalComponent::ForEachMaterial(TFunctionRef<void(UMaterialInterface*, bool bIsNaniteOverride)> Func) const
 {
@@ -63,6 +119,7 @@ void FFastGeoDecalComponent::Serialize(FArchive& Ar)
 	Ar << DecalSize;
 	FArchive_Serialize_BitfieldBool(Ar, bIsVisible);
 	FArchive_Serialize_BitfieldBool(Ar, bDestroyOwnerAfterFade);
+	Ar << BatchedDecals;
 
 	// Serialize persistent data from FDeferredDecalSceneProxyDesc
 	Ar << SceneProxyDesc.DecalMaterial;
@@ -85,14 +142,23 @@ void FFastGeoDecalComponent::ApplyWorldTransform(const FTransform& InTransform)
 {
 	Super::ApplyWorldTransform(InTransform);
 
+	for (FBatchedDecal& Decal : BatchedDecals)
+	{
+		Decal.WorldTransform = Decal.LocalTransform * InTransform;
+	}
 	SceneProxyDesc.Bounds = CalcBounds();
 	SceneProxyDesc.TransformWithDecalScale = GetTransformIncludingDecalSize();
 }
 
 void FFastGeoDecalComponent::UpdateVisibility()
 {
-	UpdateVisibilityInternal();
-	MarkRenderStateDirty(true);
+	{
+		// Render state creation writes the neighbouring desc bitfields under this lock, possibly on a worker thread.
+		FWriteScopeLock WriteLock(*Lock.Get());
+		UpdateVisibilityInternal();
+	}
+
+	Super::MarkRenderStateDirty(true);
 }
 
 void FFastGeoDecalComponent::UpdateVisibilityInternal()
@@ -113,45 +179,30 @@ void FFastGeoDecalComponent::CreateRenderState(FRegisterComponentContext* Contex
 	if (!ShouldComponentAddToRenderScene())
 	{
 		ProxyState = EProxyCreationState::None;
+		// Otherwise a decal recreated while hidden stays dirty, and the visibility update that shows it is dropped.
+		bRenderStateDirty = false;
 		return;
 	}
 
 	FWriteScopeLock WriteLock(*Lock.Get());
 	check(ProxyState == EProxyCreationState::None || ProxyState == EProxyCreationState::Delayed);
-	check(!SceneProxy);
+	check(!DecalPrimitive);
 	ProxyState = EProxyCreationState::Creating;
 	bRenderStateDirty = false;
 
-	FSceneInterface* Scene = GetScene();
-	check(Scene);
+#if WITH_EDITOR
+	NotifyRenderStateChanged();
+#endif
 
 	ESceneProxyCreationError Error;
-	SceneProxy = CreateSceneProxy(Error);
-	if (SceneProxy)
+	DecalPrimitive = CreateDecalPrimitive(Error);
+	if (DecalPrimitive)
 	{
-		const float SpawnTime = GetWorldTimeSeconds();
-		TArray<FDeferredDecalUpdateParams> DecalsToAdd;
-		DecalsToAdd.Add(
-		{
-			.Transform = SceneProxy->ComponentTrans,
-			.DecalProxy = SceneProxy,
-			.Bounds = SceneProxy->GetBounds(),
-			.AbsSpawnTime = SpawnTime,
-			.FadeDuration = SceneProxyDesc.FadeDuration,
-			.FadeStartDelay = SceneProxyDesc.FadeStartDelay,
-			.FadeInDuration = SceneProxyDesc.FadeInDuration,
-			.FadeInStartDelay = SceneProxyDesc.FadeInStartDelay,
-			.FadeScreenSize = SceneProxyDesc.FadeScreenSize,
-			.SortOrder = SceneProxyDesc.SortOrder,
-			.DecalColor = SceneProxyDesc.DecalColor,
-			.OperationType = FDeferredDecalUpdateParams::EOperationType::AddToSceneAndUpdate,
-		});
-		Scene->BatchUpdateDecals(MoveTemp(DecalsToAdd));
-
 		ProxyState = EProxyCreationState::Created;
 
-		const float LifeSpan = SceneProxyDesc.FadeStartDelay + SceneProxyDesc.FadeDuration;
-		if (LifeSpan > 0)
+		// Merged decals have no lifespan (CanBatch), only single-instance decals run the lifespan timer.
+		const float LifeSpan = UE::Decal::Lifespan::Get(SceneProxyDesc.FadeStartDelay, SceneProxyDesc.FadeDuration);
+		if (LifeSpan > 0 && !DecalPrimitive->IsBatched())
 		{
 			AsyncTask(ENamedThreads::GameThread, [Component = FFastGeoRegisteredComponent(this), LifeSpan]()
 			{
@@ -172,9 +223,9 @@ void FFastGeoDecalComponent::CreateRenderState(FRegisterComponentContext* Contex
 	}
 }
 
-FDeferredDecalProxy* FFastGeoDecalComponent::CreateSceneProxy(ESceneProxyCreationError& OutError)
+FDecalPrimitive* FFastGeoDecalComponent::CreateDecalPrimitive(ESceneProxyCreationError& OutError)
 {
-	check(!SceneProxy);
+	check(!DecalPrimitive);
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	// Skip PSO delay during blocking wait -- GT cannot pump tasks so PSO callbacks won't fire.
@@ -188,29 +239,92 @@ FDeferredDecalProxy* FFastGeoDecalComponent::CreateSceneProxy(ESceneProxyCreatio
 
 	OutError = ESceneProxyCreationError::None;
 	InitializeSceneProxyDescDynamicProperties();
-	SceneProxy = new FDeferredDecalProxy(SceneProxyDesc);
-	return SceneProxy;
+
+	FSceneInterface* Scene = GetScene();
+	check(Scene);
+
+	FDecalPrimitive::FOwnerInfo OwnerInfo;
+	OwnerInfo.Owner = GetOwnerContainer();
+#if WITH_EDITOR
+	OwnerInfo.PrimitiveComponentInterface = this;
+#endif
+#if STATS
+	OwnerInfo.StatId = SceneProxyDesc.DecalMaterial ? SceneProxyDesc.DecalMaterial->GetStatID(true) : TStatId();
+#endif
+
+	const float SpawnTime = GetWorldTimeSeconds();
+	if (BatchedDecals.IsEmpty())
+	{
+		return FDecalPrimitive::CreateSingle(*Scene, SceneProxyDesc, SpawnTime, OwnerInfo);
+	}
+
+	// One instance per decal, the decal of the component itself first. The decals share material, sort order and
+	// visibility flags (TryMerge).
+	const FVector PrimitiveOrigin = WorldTransform.GetLocation();
+	const bool bShouldFade = SceneProxyDesc.bShouldFade;
+	TArray<FDecalInstance> Instances;
+	Instances.Reserve(1 + BatchedDecals.Num());
+	auto AddInstance = [&Instances, &PrimitiveOrigin, SpawnTime, bShouldFade](FBatchedDecal const& InDecal)
+	{
+		FDecalInstance& Instance = Instances.AddDefaulted_GetRef();
+		FTransform DecalToPrimitive = InDecal.WorldTransform;
+		DecalToPrimitive.SetLocation(DecalToPrimitive.GetLocation() - PrimitiveOrigin);
+		Instance.LocalToPrimitive = FDecalInstance::MakeLocalToPrimitive(DecalToPrimitive, FVector::OneVector);
+		Instance.Color = InDecal.Color;
+		Instance.FadeScreenSize = InDecal.FadeScreenSize;
+		if (bShouldFade)
+		{
+			Instance.LifetimeFade = FDecalLifetimeFade::Make(SpawnTime, InDecal.FadeDuration, InDecal.FadeStartDelay, InDecal.FadeInDuration, InDecal.FadeInStartDelay);
+		}
+	};
+	AddInstance(MakeBatchedDecal());
+	for (FBatchedDecal const& Decal : BatchedDecals)
+	{
+		AddInstance(Decal);
+	}
+	return FDecalPrimitive::CreateBatched(*Scene, SceneProxyDesc, PrimitiveOrigin, MoveTemp(Instances), OwnerInfo);
+}
+
+bool FFastGeoDecalComponent::CanBatch() const
+{
+	// Lifespan decals are addressed individually: their timer removes the render state once the fade completes.
+	// bDestroyOwnerAfterFade (on by default) only matters with an actual fade out, as for the lifespan rule.
+	const bool bHasLifespan = UE::Decal::Lifespan::Get(SceneProxyDesc.FadeStartDelay, SceneProxyDesc.FadeDuration) > 0.0f;
+	const bool bDestroysOwner = UE::Decal::Lifespan::ShouldDestroyOwnerAfterFade(bDestroyOwnerAfterFade, SceneProxyDesc.FadeStartDelay, SceneProxyDesc.FadeDuration);
+	return UE::Decal::Batching::CanBatch(SceneProxyDesc, bHasLifespan || bDestroysOwner);
 }
 
 void FFastGeoDecalComponent::InitializeSceneProxyDescDynamicProperties()
 {
 	UpdateVisibilityInternal();
+	// The serialized value comes from the editor build of the cell (FDeferredDecalSceneProxyDesc fades only outside the
+	// editor and in PIE), so it is always false. The lifetime fade is decided by the world the decal renders in.
+	SceneProxyDesc.bShouldFade = ShouldFadeInWorld(GetWorld());
+}
+
+bool FFastGeoDecalComponent::ShouldFadeInWorld(const UWorld* InWorld)
+{
+	return InWorld && InWorld->IsGameWorld();
 }
 
 void FFastGeoDecalComponent::DestroyRenderState(FFastGeoDestroyRenderStateContext* Context)
 {
 	FWriteScopeLock WriteLock(*Lock.Get());
-	if (SceneProxy)
+	if (DecalPrimitive)
 	{
 		FSceneInterface* Scene = GetScene();
 		check(Scene);
 		check(ProxyState == EProxyCreationState::Created);
 
-		FFastGeoDestroyRenderStateContext::DestroyProxy(Context, SceneProxy, Scene);
-		
-		SceneProxy = nullptr;
+		FFastGeoDestroyRenderStateContext::DestroyProxy(Context, DecalPrimitive, Scene);
+
+		DecalPrimitive = nullptr;
 		ProxyState = EProxyCreationState::None;
 		bRenderStateDirty = false;
+
+#if WITH_EDITOR
+		NotifyRenderStateChanged();
+#endif
 	}
 	else
 	{
@@ -221,7 +335,12 @@ void FFastGeoDecalComponent::DestroyRenderState(FFastGeoDestroyRenderStateContex
 
 FBoxSphereBounds FFastGeoDecalComponent::CalcBounds() const
 {
-	return FBoxSphereBounds(FVector(0, 0, 0), DecalSize, DecalSize.Size()).TransformBy(WorldTransform);
+	FBoxSphereBounds Bounds = FBoxSphereBounds(FVector(0, 0, 0), DecalSize, DecalSize.Size()).TransformBy(WorldTransform);
+	for (FBatchedDecal const& Decal : BatchedDecals)
+	{
+		Bounds = Bounds + FBoxSphereBounds(FVector::ZeroVector, FVector::OneVector, FVector::OneVector.Size()).TransformBy(Decal.WorldTransform);
+	}
+	return Bounds;
 }
 
 FTransform FFastGeoDecalComponent::GetTransformIncludingDecalSize() const
@@ -231,28 +350,141 @@ FTransform FFastGeoDecalComponent::GetTransformIncludingDecalSize() const
 	return Ret;
 }
 
+#if WITH_EDITOR
+void FFastGeoDecalComponent::NotifyRenderStateChanged()
+{
+	FObjectCacheEventSink::NotifyRenderStateChanged_Concurrent(this);
+}
+#endif
+
+bool FFastGeoDecalComponent::IsRenderStateCreated() const
+{
+	return Super::IsRenderStateCreated();
+}
+
+bool FFastGeoDecalComponent::IsRenderStateDirty() const
+{
+	return Super::IsRenderStateDirty();
+}
+
+bool FFastGeoDecalComponent::ShouldCreateRenderState() const
+{
+	return ShouldComponentAddToRenderScene();
+}
+
+bool FFastGeoDecalComponent::IsRegistered() const
+{
+	if (UFastGeoContainer* Container = GetOwnerContainer(); ensure(Container))
+	{
+		return Container->IsRegistered() || Container->IsRegistering();
+	}
+	return false;
+}
+
+bool FFastGeoDecalComponent::IsUnreachable() const
+{
+	const UObject* OwnerPtr = GetOwnerContainer();
+	return !OwnerPtr || OwnerPtr->IsUnreachable();
+}
+
+UWorld* FFastGeoDecalComponent::GetWorld() const
+{
+	return Super::GetWorld();
+}
+
+FSceneInterface* FFastGeoDecalComponent::GetScene() const
+{
+	return Super::GetScene();
+}
+
+void FFastGeoDecalComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
+{
+	// The assigned material, as UDecalComponent reports it (not the default decal material the primitive may fall back to).
+	if (SceneProxyDesc.DecalMaterial)
+	{
+		OutMaterials.Add(SceneProxyDesc.DecalMaterial);
+	}
+}
+
+void FFastGeoDecalComponent::MarkRenderStateDirty()
+{
+	Super::MarkRenderStateDirty(false);
+}
+
+void FFastGeoDecalComponent::DestroyRenderState()
+{
+	DestroyRenderState(nullptr);
+}
+
+FString FFastGeoDecalComponent::GetName() const
+{
+	return GetNameSafe(GetOwnerContainer());
+}
+
+FString FFastGeoDecalComponent::GetFullName() const
+{
+	return GetFullNameSafe(GetOwnerContainer());
+}
+
+FTransform FFastGeoDecalComponent::GetTransform() const
+{
+	return WorldTransform;
+}
+
+const FBoxSphereBounds& FFastGeoDecalComponent::GetBounds() const
+{
+	return SceneProxyDesc.Bounds;
+}
+
+UObject* FFastGeoDecalComponent::GetUObject()
+{
+	return GetOwnerContainer();
+}
+
+const UObject* FFastGeoDecalComponent::GetUObject() const
+{
+	return GetOwnerContainer();
+}
+
+void FFastGeoDecalComponent::PrecachePSOs()
+{
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	PrecachePSOs_Concurrent();
+#endif
+}
+
+UObject* FFastGeoDecalComponent::GetOwner() const
+{
+	return GetOwnerContainer();
+}
+
+FString FFastGeoDecalComponent::GetOwnerName() const
+{
+	return GetNameSafe(GetOwnerContainer());
+}
+
+// The functions below serve the texture streamer, which FastGeo does not use (as FFastGeoPrimitiveComponent).
+static FRenderAssetOwnerStreamingState GFastGeoDecalStreamingStateStub;
+FRenderAssetOwnerStreamingState& FFastGeoDecalComponent::GetStreamingState() const
+{
+	return GFastGeoDecalStreamingStateStub;
+}
+
 void FFastGeoDecalComponent::SetLifeSpan(const float InLifeSpan)
 {
 	check(IsInGameThread());
-	if (TimerHandle_DestroyDecalComponent.IsValid())
+	FFastGeoRegisteredComponent Component(this);
+	UE::Decal::Lifespan::SetTimer(*GetWorld(), TimerHandle_DestroyDecalComponent, InLifeSpan, FTimerDelegate::CreateLambda([Component]()
 	{
-		GetWorld()->GetTimerManager().ClearTimer(TimerHandle_DestroyDecalComponent);
-	}
-	if (InLifeSpan > 0.f)
-	{
-		FFastGeoRegisteredComponent Component(this);
-		GetWorld()->GetTimerManager().SetTimer(TimerHandle_DestroyDecalComponent, FTimerDelegate::CreateLambda([Component]()
+		if (FFastGeoDecalComponent* DecalComponent = Component.TryGetRegistered<FFastGeoDecalComponent>())
 		{
-			if (FFastGeoDecalComponent* DecalComponent = Component.TryGetRegistered<FFastGeoDecalComponent>())
+			if (DecalComponent->bDestroyOwnerAfterFade)
 			{
-				if (DecalComponent->bDestroyOwnerAfterFade)
-				{
-					DecalComponent->bFadeCompleted = true;
-				}
-				DecalComponent->DestroyRenderState(nullptr);
+				DecalComponent->bFadeCompleted = true;
 			}
-		}), InLifeSpan, false);
-	}
+			DecalComponent->DestroyRenderState(nullptr);
+		}
+	}));
 }
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
@@ -271,7 +503,7 @@ void FFastGeoDecalComponent::PrecachePSOs_Concurrent()
 
 	FPSOPrecacheParams PSOPrecacheParams;
 	FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
-	VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
+	VertexFactoryDataList.Add(FDecalSceneProxy::GetBoxPSOPrecacheVertexFactoryData());
 
 	// Immediately create at high priority and thus doesn't need boosting anymore
 	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;

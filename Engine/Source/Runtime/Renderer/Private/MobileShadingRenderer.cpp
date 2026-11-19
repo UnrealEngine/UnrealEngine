@@ -8,6 +8,7 @@
 #include "BlendableManager.h"
 #include "ClearQuad.h"
 #include "CommonRenderResources.h"
+#include "CompositionLighting/PostProcessDeferredDecals.h"
 #include "Containers/ArrayView.h"
 #include "Containers/SparseSet.h"
 #include "Containers/StaticArray.h"
@@ -18,7 +19,7 @@
 #include "DebugViewModeHelpers.h"
 #include "DebugViewModeRendering.h"
 #include "DecalRenderingCommon.h"
-#include "DecalRenderingShared.h"
+#include "DecalSceneExtension.h"
 #include "DepthCopy.h"
 #include "DepthRendering.h"
 #include "DistanceFieldAmbientOcclusion.h"
@@ -458,7 +459,6 @@ struct FRenderViewContext
 {
 	FViewInfo* ViewInfo;
 	int32 ViewIndex;
-	int32 DecalViewOffset;
 	bool bIsFirstView;
 	bool bIsLastView;
 };
@@ -473,7 +473,7 @@ struct FMobileDeferredBasePassInputs
 	FViewOcclusionQueries* ViewOcclusionQueries = nullptr;
 };
 
-static void GetRenderViews(TArrayView<FViewInfo> InViews, int32 DecalViewOffset, FRenderViewContextArray& RenderViews)
+static void GetRenderViews(TArrayView<FViewInfo> InViews, FRenderViewContextArray& RenderViews)
 {
 	for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ViewIndex++)
 	{
@@ -483,7 +483,6 @@ static void GetRenderViews(TArrayView<FViewInfo> InViews, int32 DecalViewOffset,
 			FRenderViewContext RenderView;
 			RenderView.ViewInfo = &View;
 			RenderView.ViewIndex = ViewIndex;
-			RenderView.DecalViewOffset = DecalViewOffset;
 			RenderView.bIsFirstView = (RenderViews.Num() == 0);
 			RenderView.bIsLastView = false;
 
@@ -975,11 +974,6 @@ void FMobileSceneRenderer::InitViews(
 
 		UpdateDirectionalLightUniformBuffers(GraphBuilder, Views[0]);
 	}
-
-	if (!bShadowOnlyTimeslice)
-	{
-		DecalVisibilityTaskData = FDecalVisibilityTaskData::Launch(GraphBuilder, *Scene, AllViews);
-	}
 }
 
 static FRDGBufferUAVRef CreateMobileOcclusionFeedbackUAV(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FViewOcclusionQueries* ViewQueries)
@@ -1026,7 +1020,7 @@ static void EndOcclusionScope(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& View
 void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager, bool bIsSceneCaptureRenderPass)
 {
 	FRenderViewContextArray RenderViews;
-	GetRenderViews(InViews, GetDecalViewOffset(InViews), RenderViews);
+	GetRenderViews(InViews, RenderViews);
 
 	FRDGTextureRef DepthTargetTexture = SceneTextures.Depth.Target;
 
@@ -1181,7 +1175,7 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 	}
 
 	FRenderViewContextArray RenderViews;
-	GetRenderViews(InViews, GetDecalViewOffset(InViews), RenderViews);
+	GetRenderViews(InViews, RenderViews);
 
 	for (FRenderViewContext& ViewContext : RenderViews)
 	{
@@ -1221,11 +1215,14 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::BasePass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
 		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::SkyPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->SkyPassInstanceCullingDrawParams);
 
+		const EDecalRenderTargetMode DecalRenderTargetMode = bDeferredShading ? EDecalRenderTargetMode::SceneColorAndGBuffer : EDecalRenderTargetMode::SceneColor;
+
 		if (NumAdditionalSubpasses > 0)
 		{
+			// The mesh decal pass RenderDecals draws below.
 			BuildMeshRenderingCommands(
 				GraphBuilder,
-				IsForwardShadingEnabled(View.Family->GetShaderPlatform()) ? EMeshPass::MeshDecal_SceneColor : EMeshPass::MeshDecal_SceneColorAndGBuffer,
+				DecalRendering::GetMeshPassType(DecalRenderTargetMode),
 				View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->MeshDecalInstanceCullingDrawParams);
 		}
 
@@ -1234,17 +1231,11 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 			BuildMeshRenderingCommands(GraphBuilder, EMeshPass::TranslucencyAll, View, Scene->GPUScene, InstanceCullingManager, TranslucencyPassParameters->InstanceCullingDrawParams);
 		}
 
-		EDecalRenderStage DecalStage = bRequiresDBufferDecals ? EDecalRenderStage::Emissive : EDecalRenderStage::Mobile;
-		FDecalViewInfo DecalViewInfo = FDecalViewInfo(ViewContext.DecalViewOffset, ViewContext.ViewIndex,
-													  DecalStage,
-													  bDeferredShading ? EDecalRenderTargetMode::SceneColorAndGBuffer : EDecalRenderTargetMode::SceneColor,
-													  GetRelevantDeferredDecals(ViewContext.DecalViewOffset, ViewContext.ViewIndex, DecalStage));
-
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("RenderMobileBasePass"),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[this, DecalViewInfo, ParameterCollection, ViewContext, NumAdditionalSubpasses](FRHICommandList& RHICmdList)
+			[this, DecalRenderTargetMode, ParameterCollection, ViewContext, NumAdditionalSubpasses](FRHICommandList& RHICmdList)
 			{
 				FViewInfo& View = *ViewContext.ViewInfo;
 				auto PassParameters = &ParameterCollection->PassParameters;
@@ -1255,7 +1246,7 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 					RHICmdList.NextSubpass();
 					if (AddSubpass == 0)
 					{
-						RenderDecals(RHICmdList, View, DecalViewInfo, &ParameterCollection->MeshDecalInstanceCullingDrawParams);
+						RenderDecals(RHICmdList, View, DecalRenderTargetMode, &ParameterCollection->MeshDecalInstanceCullingDrawParams);
 					}
 				}
 			});
@@ -1270,7 +1261,7 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 			BasePassRenderTargets.DepthStencil.SetStencilLoadAction(ERenderTargetLoadAction::ELoad);
 			BasePassRenderTargets.DepthStencil.SetDepthStencilAccess(FExclusiveDepthStencil::DepthRead_StencilWrite);
 
-			RenderDeferredMultiPassDecals(GraphBuilder, View, ViewContext.DecalViewOffset, ViewContext.ViewIndex, SceneTextures, InstanceCullingManager);
+			RenderDeferredMultiPassDecals(GraphBuilder, View, SceneTextures, InstanceCullingManager);
 		}
 
 		if (!bIsFullDepthPrepassEnabled)
@@ -1801,16 +1792,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			CustomRenderPassSceneTextures.DBufferTextures->bDBufferProduced = false;
 			CustomRenderPassSceneTextures.DBufferTextures->bDBufferTexArrayProduced = false;
 
-			// Call finish on decal visibility task data.  Note that this is handled by the FCompositionLighting destructor for Custom Render Passes
-			// in the deferred renderer, but the mobile renderer doesn't use that class.
-			int32 DecalViewOffset = GetDecalViewOffset(CustomRenderPassViews);
-			if (DecalViewOffset != INDEX_NONE)
-			{
-				for (int32 ViewIndex = 0; ViewIndex < CustomRenderPassViews.Num(); ViewIndex++)
-				{
-					DecalVisibilityTaskData->Finish(DecalViewOffset, ViewIndex);
-				}
-			}
 		}
 	}
 
@@ -1940,15 +1921,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		else
 		{
 			RenderForward(GraphBuilder, ViewFamilyTexture, SceneTextures, BasePassTextures, InstanceCullingManager);
-		}
-
-		int32 DecalViewOffset = GetDecalViewOffset(Views);
-		if (DecalViewOffset != INDEX_NONE)
-		{
-			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-			{
-				DecalVisibilityTaskData->Finish(DecalViewOffset, ViewIndex);
-			}
 		}
 
 		if (DoOcclusionQueries() && !bIsFullDepthPrepassEnabled)
@@ -2245,7 +2217,7 @@ void FMobileSceneRenderer::RenderForward(FRDGBuilder& GraphBuilder, FRDGTextureR
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 
 	FRenderViewContextArray RenderViews;
-	GetRenderViews(Views, GetDecalViewOffset(Views), RenderViews);
+	GetRenderViews(Views, RenderViews);
 
 	bool bDoOcclusionQueries = !bIsFullDepthPrepassEnabled && DoOcclusionQueries();
 	FViewOcclusionQueriesPerView QueriesPerView;
@@ -2354,18 +2326,12 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 	PassParameters->OcclusionFeedback = CreateMobileOcclusionFeedbackUAV(GraphBuilder, View, bDoOcclusionInMainPass ? ViewOcclusionQueries : nullptr);
 	PassParameters->RenderTargets.NumOcclusionQueries = bVulkanAdrenoOcclusionMode ? 0u : NumOcclusionQueries;
 	
-	EDecalRenderStage DecalStage = bRequiresDBufferDecals ? EDecalRenderStage::Emissive : EDecalRenderStage::Mobile;
-	FDecalViewInfo DecalViewInfo = FDecalViewInfo(ViewContext.DecalViewOffset, ViewContext.ViewIndex,
-												  DecalStage,
-												  EDecalRenderTargetMode::SceneColor,
-												  GetRelevantDeferredDecals(ViewContext.DecalViewOffset, ViewContext.ViewIndex, DecalStage));
-
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("SceneColorRendering"),
 		PassParameters,
 		// the second view pass should not be merged with the first view pass on mobile since the subpass would not work properly.
 		ERDGPassFlags::Raster | ERDGPassFlags::NeverMerge,
-		[this, DecalViewInfo, PassParameters, ParameterCollection, ViewContext, bDoOcclusionInMainPass, &SceneTextures, ViewQueries = bDoOcclusionInMainPass ? MoveTemp(*ViewOcclusionQueries) : FViewOcclusionQueries()](FRHICommandList& RHICmdList)
+		[this, PassParameters, ParameterCollection, ViewContext, bDoOcclusionInMainPass, &SceneTextures, ViewQueries = bDoOcclusionInMainPass ? MoveTemp(*ViewOcclusionQueries) : FViewOcclusionQueries()](FRHICommandList& RHICmdList)
 	{
 		FViewInfo& View = *ViewContext.ViewInfo;
 			
@@ -2382,7 +2348,7 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 		PostRenderBasePass(RHICmdList, View);
 		// scene depth is read only and can be fetched
 		RHICmdList.NextSubpass();
-		RenderDecals(RHICmdList, View, DecalViewInfo, &ParameterCollection->MeshDecalSceneColorInstanceCullingDrawParams);
+		RenderDecals(RHICmdList, View, EDecalRenderTargetMode::SceneColor, &ParameterCollection->MeshDecalSceneColorInstanceCullingDrawParams);
 		RenderModulatedShadowProjections(RHICmdList, ViewContext.ViewIndex, View);
 		if (GMaxRHIShaderPlatform != SP_METAL_SIM)
 		{
@@ -2471,12 +2437,6 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 	}
 	BuildMeshRenderingCommands(GraphBuilder, EMeshPass::BasePass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
 	BuildMeshRenderingCommands(GraphBuilder, EMeshPass::SkyPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->SkyPassInstanceCullingDrawParams);
-
-	EDecalRenderStage DecalStage = bRequiresDBufferDecals ? EDecalRenderStage::Emissive : EDecalRenderStage::Mobile;
-	FDecalViewInfo DecalViewInfo = FDecalViewInfo(ViewContext.DecalViewOffset, ViewContext.ViewIndex, 
-												  DecalStage,
-												  EDecalRenderTargetMode::SceneColor,
-												  GetRelevantDeferredDecals(ViewContext.DecalViewOffset, ViewContext.ViewIndex, DecalStage));
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("SceneColorRendering"),
@@ -2570,13 +2530,13 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 		RDG_EVENT_NAME("DecalsAndTranslucency"),
 		SecondPassParameters,
 		ERDGPassFlags::Raster,
-		[this, SecondParameterCollection, ViewContext, &SceneTextures, DecalViewInfo](FRHICommandList& RHICmdList)
+		[this, SecondParameterCollection, ViewContext, &SceneTextures](FRHICommandList& RHICmdList)
 	{
 		FViewInfo& View = *ViewContext.ViewInfo;
 		auto SecondPassParameters = &SecondParameterCollection->PassParameters;
 			
 		// scene depth is read only and can be fetched
-		RenderDecals(RHICmdList, View, DecalViewInfo, &SecondParameterCollection->MeshDecalSceneColorInstanceCullingDrawParams);
+		RenderDecals(RHICmdList, View, EDecalRenderTargetMode::SceneColor, &SecondParameterCollection->MeshDecalSceneColorInstanceCullingDrawParams);
 		RenderModulatedShadowProjections(RHICmdList, ViewContext.ViewIndex, View);
 		RenderFog(RHICmdList, View);
 		// Draw translucency.
@@ -2772,7 +2732,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 	FLightFunctionAtlasSceneRenderer& LightFunctionAtlasRenderer = GetSceneExtensionRenderer<FLightFunctionAtlasSceneRenderer>();
 	
 	FRenderViewContextArray RenderViews;
-	GetRenderViews(Views, GetDecalViewOffset(Views), RenderViews);
+	GetRenderViews(Views, RenderViews);
 
 	bool bDoOcclusionQueries = (!bIsFullDepthPrepassEnabled && DoOcclusionQueries());
 	FViewOcclusionQueriesPerView QueriesPerView;
@@ -2855,12 +2815,6 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::MeshDecal_SceneColorAndGBuffer, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->MeshDecalSceneColorAndGBufferInstanceCullingDrawParams);
 		BuildMeshRenderingCommands(GraphBuilder, StandardTranslucencyMeshPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->TranslucencyInstanceCullingDrawParams);
 
-		EDecalRenderStage DecalStage = bRequiresDBufferDecals ? EDecalRenderStage::Emissive : EDecalRenderStage::MobileBeforeLighting;
-		FDecalViewInfo DecalViewInfo = FDecalViewInfo(ViewContext.DecalViewOffset, ViewContext.ViewIndex,
-													  DecalStage,
-													  EDecalRenderTargetMode::SceneColorAndGBuffer,
-													  GetRelevantDeferredDecals(ViewContext.DecalViewOffset, ViewContext.ViewIndex, DecalStage));
-
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("SceneColorRendering"),
 			PassParameters,
@@ -2874,7 +2828,6 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 			bUsingPixelLocalStorage,
 			bDoOcclusionQueries, 
 			bRenderDeferredLighting,
-			DecalViewInfo,
 			ViewQueries = (bDoOcclusionQueries) ? MoveTemp(QueriesPerView[ViewContext.ViewIndex]) : FViewOcclusionQueries()](FRHICommandList& RHICmdList)
 			{
 				FViewInfo& View = *ViewContext.ViewInfo;
@@ -2888,7 +2841,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 				PostRenderBasePass(RHICmdList, View);
 				// SceneColor + GBuffer write, SceneDepth is read only
 				RHICmdList.NextSubpass();
-				RenderDecals(RHICmdList, View, DecalViewInfo, &ParameterCollection->MeshDecalSceneColorAndGBufferInstanceCullingDrawParams);
+				RenderDecals(RHICmdList, View, EDecalRenderTargetMode::SceneColorAndGBuffer, &ParameterCollection->MeshDecalSceneColorAndGBufferInstanceCullingDrawParams);
 				// SceneColor write, SceneDepth is read only
 				RHICmdList.NextSubpass();
 				if (bRenderDeferredLighting)
@@ -2915,11 +2868,12 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 	}
 }
 
-void FMobileSceneRenderer::RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuilder, FViewInfo& View, int32 DecalViewOffset, uint32 ViewIndex, FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager)
+void FMobileSceneRenderer::RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuilder, FViewInfo& View, FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager)
 {
-	if (DecalViewOffset == INDEX_NONE ||
-		(Scene->Decals.Num() == 0 && !HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColorAndGBuffer])
-								  && !HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColorAndGBufferNoNormal])))
+	// Mesh and projected decals draw in the mesh decal passes.
+	if (!AreDecalsEnabled(View) ||
+		(!HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColorAndGBuffer])
+			&& !HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColorAndGBufferNoNormal])))
 	{
 		// Skip decal render-pass if there is nothing to draw
 		return;
@@ -2928,16 +2882,13 @@ void FMobileSceneRenderer::RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuild
 	View.BeginRenderView();
 
 	const EDecalRenderTargetMode DecalRenderTargetModes[] = { EDecalRenderTargetMode::SceneColorAndGBuffer, EDecalRenderTargetMode::SceneColorAndGBufferNoNormal };
-	const EDecalRenderStage DecalRenderStage = bRequiresDBufferDecals ? EDecalRenderStage::Emissive : EDecalRenderStage::MobileBeforeLighting;
 	constexpr const TCHAR* PassNames[2] = { TEXT("SceneColorAndGBuffer"), TEXT("SceneColorAndGBufferNoNormal")};
-	TConstArrayView<const FVisibleDecal*> RelevantDeferredDecals = GetRelevantDeferredDecals(DecalViewOffset, ViewIndex, DecalRenderStage);
 
 	for (const EDecalRenderTargetMode DecalRenderTargetMode : DecalRenderTargetModes)
 	{
 		EMeshPass::Type MeshDecalsPass = DecalRendering::GetMeshPassType(DecalRenderTargetMode);
 
-		const FVisibleDecal* const* FirstDecal = RelevantDeferredDecals.FindByPredicate( [&View, &DecalRenderTargetMode, &DecalRenderStage](const FVisibleDecal* Decal) { return DecalRenderTargetMode == DecalRendering::GetRenderTargetMode(View.GetShaderPlatform(), Decal->BlendDesc, DecalRenderStage); });
-		if (FirstDecal == nullptr && !HasAnyDraw(View.ParallelMeshDrawCommandPasses[MeshDecalsPass]))
+		if (!HasAnyDraw(View.ParallelMeshDrawCommandPasses[MeshDecalsPass]))
 		{
 			continue;
 		}
@@ -2971,19 +2922,13 @@ void FMobileSceneRenderer::RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuild
 
 		BuildMeshRenderingCommands(GraphBuilder, MeshDecalsPass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
 
-		FDecalViewInfo DecalViewInfo = FDecalViewInfo(DecalViewOffset, 
-			ViewIndex,
-			DecalRenderStage,
-			DecalRenderTargetMode,
-			RelevantDeferredDecals);
-
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("Decals_%s", DecalRendering::GetRenderTargetModeName(DecalRenderTargetMode)),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[this, DecalViewOffset, DecalViewInfo, PassParameters, &View](FRHICommandList& RHICmdList)
+			[this, DecalRenderTargetMode, PassParameters, &View](FRHICommandList& RHICmdList)
 			{
-				RenderDecals(RHICmdList, View, DecalViewInfo, &PassParameters->InstanceCullingDrawParams);
+				RenderDecals(RHICmdList, View, DecalRenderTargetMode, &PassParameters->InstanceCullingDrawParams);
 			});
 	}
 }
@@ -3172,7 +3117,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 	FDistanceFieldSceneRenderer& DistanceFieldRenderer = GetSceneExtensionRenderer<FDistanceFieldSceneRenderer>();
 
 	FRenderViewContextArray RenderViews;
-	GetRenderViews(Views, GetDecalViewOffset(Views), RenderViews);
+	GetRenderViews(Views, RenderViews);
 
 	bool bDoOcclusionQueries = (!bIsFullDepthPrepassEnabled && DoOcclusionQueries());
 	FViewOcclusionQueriesPerView QueriesPerView;
@@ -3234,7 +3179,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		SCOPED_GPU_MASK(GraphBuilder.RHICmdList, !View.IsInstancedStereo() ? View.GPUMask : (View.GPUMask | View.GetInstancedView()->GPUMask));
 		SCOPED_CONDITIONAL_DRAW_EVENTF(GraphBuilder.RHICmdList, EventView, RenderViews.Num() > 1, TEXT("View%d"), ViewContext.ViewIndex);
 
-		RenderDeferredMultiPassDecals(GraphBuilder, View, ViewContext.DecalViewOffset, ViewContext.ViewIndex, SceneTextures, InstanceCullingManager);
+		RenderDeferredMultiPassDecals(GraphBuilder, View, SceneTextures, InstanceCullingManager);
 	}
 
 	if (!HasBeenProduced(BasePassTextures.AmbientOcclusionTexture))

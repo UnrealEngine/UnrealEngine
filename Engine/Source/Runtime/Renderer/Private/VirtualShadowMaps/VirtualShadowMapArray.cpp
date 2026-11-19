@@ -10,7 +10,6 @@
 #include "Containers/StringView.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DebugViewModeHelpers.h"
-#include "DecalRenderingShared.h"
 #include "DynamicRenderScaling.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "GlobalRenderResources.h"

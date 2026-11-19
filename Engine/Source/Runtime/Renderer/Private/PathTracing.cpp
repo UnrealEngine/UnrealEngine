@@ -21,7 +21,6 @@ TAutoConsoleVariable<int32> CVarPathTracing(
 #include "Containers/SparseSet.h"
 #include "Containers/StringView.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "DecalRenderingShared.h"
 #include "DeferredShadingRenderer.h"
 #include "DistanceFieldLightingShared.h"
 #include "DynamicRHI.h"
@@ -72,6 +71,7 @@ TAutoConsoleVariable<int32> CVarPathTracing(
 #include "PrimitiveSceneProxy.h"
 #include "PrimitiveUniformShaderParameters.h"
 #include "RayTracing/RayTracingDecals.h"
+#include "DecalSceneExtension.h"
 #include "RayTracing/RayTracingInstanceMask.h"
 #include "RayTracing/RayTracingMaterialHitShaders.h"
 #include "RayTracing/RaytracingOptions.h"
@@ -1819,16 +1819,28 @@ IMPLEMENT_SHADER_TYPE(, FPathTracingBuildAtmosphereOpticalDepthLUTCS, TEXT("/Eng
 static void PreparePathTracingDecalActors(FRDGBuilder& GraphBuilder, FScene* Scene, const FSceneViewFamily& ViewFamily, TArrayView<FViewInfo> Views)
 {
 	const bool bSupportsCallableShaders = RHISupportsRayTracingCallableShaders(ViewFamily.GetShaderPlatform());
-	if (bSupportsCallableShaders && PathTracing::UsesDecals(ViewFamily) && Scene->Decals.Num() > 0)
+	const int32 NumSceneDecals = Scene->GetExtension<FDecalSceneExtension>().GetNumDecals();
+	if (bSupportsCallableShaders && PathTracing::UsesDecals(ViewFamily) && NumSceneDecals > 0)
 	{
-		// Calculate decal grid for ray tracing per view since decal fade is view dependent
-		// TODO: investigate reusing the same grid for all views (ie: different callable shader SBT entries for each view so fade alpha is still correct for each view)
-
+		uint32 NumDecalCallableSlotsTotal = 0;
+		uint32 NumListedDecals = 0;
 		for (FViewInfo& View : Views)
 		{
-			View.RayTracingDecalUniformBuffer = CreateRayTracingDecalData(GraphBuilder, *Scene, View, Scene->RayTracingSBT.NumCallableShaderSlots);
+			uint32 NumDecalCallableSlots = 0;
+			View.RayTracingDecalUniformBuffer = CreateRayTracingDecalData(GraphBuilder, *Scene, View, Scene->RayTracingSBT.NumCallableShaderSlots, NumDecalCallableSlots);
 			View.bHasRayTracingDecals = true;
-			Scene->RayTracingSBT.NumCallableShaderSlots += Scene->Decals.Num();
+			Scene->RayTracingSBT.NumCallableShaderSlots += NumDecalCallableSlots;
+			NumDecalCallableSlotsTotal += NumDecalCallableSlots;
+			NumListedDecals += View.RayTracingDecalUniformBuffer->GetContents()->Count;
+		}
+
+		// Logged when the numbers change (render thread only).
+		static uint64 LastDecalStats = MAX_uint64;
+		const uint64 DecalStats = (uint64(NumListedDecals) << 32) | NumDecalCallableSlotsTotal;
+		if (DecalStats != LastDecalStats)
+		{
+			LastDecalStats = DecalStats;
+			UE_LOGF(LogRenderer, Verbose, "Path tracer decals: %u decals in %d views, %u decal callable shader slots (one per decal material and view)", NumListedDecals, Views.Num(), NumDecalCallableSlotsTotal);
 		}
 	}
 	else
@@ -4135,6 +4147,12 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			ScreenMessageWriter.DrawLine(Message);
 		});
 		return;
+	}
+
+	// Projected decal grid from GPUScene, now that this frame's GPUScene data is in place.
+	{
+		RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
+		AddRayTracingDecalPasses(GraphBuilder, View);
 	}
 
 	const bool bUseIndirectScale = CVarPathTracingUseLightIndiretScale.GetValueOnRenderThread();

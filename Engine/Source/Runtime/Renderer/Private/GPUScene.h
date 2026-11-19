@@ -575,6 +575,12 @@ struct FBatchedInstanceShaderData
 {
 	static constexpr uint32 DataStrideInFloat4s = BATCHED_INSTANCE_DATA_STRIDE_FLOAT4;
 
+	static constexpr uint32 GetNumHeaderFloat4s(const bool bInAllowStaticLighting)
+	{
+		// Has to match WriteInstanceDataUBO in SceneDataMobileWriter.ush.
+		return bInAllowStaticLighting ? 10u : 9u;
+	}
+
 	TStaticArray<FVector4f, DataStrideInFloat4s> Data;
 
 	FBatchedInstanceShaderData()

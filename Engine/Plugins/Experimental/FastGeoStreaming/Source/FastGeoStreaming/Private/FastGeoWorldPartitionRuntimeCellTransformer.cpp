@@ -45,6 +45,7 @@
 #include "FastGeoInstancedStaticMeshComponent.h"
 #include "FastGeoSkinnedMeshComponent.h"
 #include "FastGeoInstancedSkinnedMeshComponent.h"
+#include "FastGeoDecalComponent.h"
 #include "FastGeoSurrogateActor.h"
 #include "FastGeoSurrogateComponent.h"
 #include "FastGeoSurrogateComponentDescriptor.h"
@@ -377,6 +378,9 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 
 		TUniquePtr<FFastGeoComponentCluster> LevelComponentCluster(new FFastGeoComponentCluster(FastGeo, *FString::Printf(TEXT("FastGeoComponentCluster_%s"), *CellName)));
 
+		// Component indices of the decals of the level component cluster, decals that can share a primitive merge into them.
+		TArray<int32> LevelDecalComponentIndices;
+
 		TMap<int32, FFastGeoSurrogateBodyInstanceIndex> LevelSurrogateComponentBodyInstanceCounter;
 		TArray<FFastGeoSurrogateComponentDescriptor> LevelSurrogateComponentDescriptors;
 
@@ -412,8 +416,27 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 				FFastGeoElementType FastGeoComponentType = FastGeo::GetFastGeoComponentType(Component->GetClass());
 				check(FastGeoComponentType.IsValid());
 
+				const bool bIsLevelDecal = FastGeoComponentType == FFastGeoDecalComponent::Type && CurrentComponentCluster == LevelComponentCluster.Get();
+				if (bIsLevelDecal)
+				{
+					FFastGeoDecalComponent Decal;
+					Decal.InitializeFromComponent(Component);
+					const bool bMerged = LevelDecalComponentIndices.ContainsByPredicate([CurrentComponentCluster, &Decal](const int32 InComponentIndex)
+					{
+						return CurrentComponentCluster->GetComponent(Decal.GetTypeID(), InComponentIndex)->CastToRef<FFastGeoDecalComponent>().TryMerge(Decal);
+					});
+					if (bMerged)
+					{
+						continue;
+					}
+				}
+
 				FFastGeoComponent& FastGeoComponent = CurrentComponentCluster->AddComponent(FastGeoComponentType);
 				FastGeoComponent.InitializeFromComponent(Component);
+				if (bIsLevelDecal)
+				{
+					LevelDecalComponentIndices.Add(FastGeoComponent.GetComponentIndex());
+				}
 
 				if (GetSettings().bGenerateSurrogateComponents)
 				{

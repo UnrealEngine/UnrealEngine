@@ -11,6 +11,22 @@
 #include "/Engine/Shared/RayTracingDefinitions.h"
 #include "/Engine/Shared/PathTracingDefinitions.h"
 
+/** Callable shader slot (one per decal material) and GPUScene instance of the decal at an index of the path tracer decal list. */
+struct FRayTracingDecalCall
+{
+	uint InstanceId;
+	uint CallableSlotIndex;
+};
+
+FRayTracingDecalCall GetDecalCall(uint DecalIndex)
+{
+	const uint2 Packed = RayTracingDecals.Calls[DecalIndex];
+	FRayTracingDecalCall Result;
+	Result.InstanceId = Packed.x;
+	Result.CallableSlotIndex = Packed.y;
+	return Result;
+}
+
 struct FDecalLoopCount {
 	uint NumDecals;
 #if USE_RAY_TRACING_DECAL_GRID

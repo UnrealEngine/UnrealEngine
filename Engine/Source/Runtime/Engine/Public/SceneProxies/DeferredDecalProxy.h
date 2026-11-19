@@ -4,89 +4,52 @@
 
 #include "Math/BoxSphereBounds.h"
 
+class FSceneInterface;
 class FSceneView;
 class UDecalComponent;
 class UMaterialInterface;
 class USceneComponent;
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-/** Encapsulates the data which is used to render a decal parallel to the game thread. */
-class FDeferredDecalProxy
+/**
+ * Encapsulates the data which is used to render a decal parallel to the game thread.
+ *
+ * Deprecated: decals are scene primitives now (FDecalSceneProxy, see SceneProxies/DecalSceneProxy.h).
+ * The type only keeps callers of the deprecated FSceneInterface::BatchUpdateDecals compiling, that call draws nothing.
+ */
+class UE_DEPRECATED(6.0, "Decals are scene primitives now, use FDecalSceneProxy and FDeferredDecalSceneProxyDesc.") FDeferredDecalProxy
 {
 public:
 	/** constructor */
 	ENGINE_API FDeferredDecalProxy(const UDecalComponent* InComponent);
 	ENGINE_API FDeferredDecalProxy(const USceneComponent* InComponent, UMaterialInterface* InMaterial);
 	ENGINE_API FDeferredDecalProxy(const struct FDeferredDecalSceneProxyDesc& Desc);
+	ENGINE_API ~FDeferredDecalProxy();
 
-	/**
-	 * Updates the decal proxy's cached transform and bounds.
-	 * @param InComponentToWorldIncludingDecalSize - The new component-to-world transform including the DecalSize
-	 * @param InBounds - The new world-space bounds including the DecalSize
-	 */
 	ENGINE_API void SetTransformIncludingDecalSize(const FTransform& InComponentToWorldIncludingDecalSize, const FBoxSphereBounds& InBounds);
-
 	ENGINE_API void InitializeFadingParameters(float AbsSpawnTime, float FadeDuration, float FadeStartDelay, float FadeInDuration, float FadeInStartDelay);
-
-	/** @return True if the decal is visible in the given view. */
+	/** Always false, the deprecated proxy is never drawn. */
 	ENGINE_API bool IsShown( const FSceneView* View ) const;
 
 	inline const FBoxSphereBounds& GetBounds() const { return Bounds; }
 
-	/** Pointer back to the game thread owner component. */
-	const USceneComponent* Component;
-
-	UMaterialInterface* DecalMaterial;
-
-	/** Used to compute the projection matrix on the render thread side, includes the DecalSize  */
-	FTransform ComponentTrans;
-
-private:
-	/** Whether or not the decal should be drawn in the game, or when the editor is in 'game mode'. */
-	bool DrawInGame;
-
-	/** Whether or not the decal should be drawn in the editor. */
-	bool DrawInEditor;
-
-	/** Mirrors UDecalComponent::bOnlyOwnerSee. */
-	bool bOnlyOwnerSee = false;
-
-	/** Mirrors UDecalComponent::bOwnerNoSee. */
-	bool bOwnerNoSee = false;
-
-	/** Unique IDs of the actors which directly or indirectly own the component. Only populated when bOnlyOwnerSee or bOwnerNoSee is set. */
-	TArray<uint32> Owners;
-
-	FBoxSphereBounds Bounds;
-
 public:
-
-	/** Larger values draw later (on top). */
+	const USceneComponent* Component;
+	UMaterialInterface* DecalMaterial;
+	FTransform ComponentTrans;
 	int32 SortOrder;
-
 	float InvFadeDuration;
-
 	float InvFadeInDuration;
-
-	/**
-	* FadeT = saturate(1 - (AbsTime - FadeStartDelay - AbsSpawnTime) / FadeDuration)
-	*
-	*		refactored as muladd:
-	*		FadeT = saturate((AbsTime * -InvFadeDuration) + ((FadeStartDelay + AbsSpawnTime + FadeDuration) * InvFadeDuration))
-	*/
 	float FadeStartDelayNormalized;
-
 	float FadeInStartDelayNormalized;
-
 	float FadeScreenSize;
-
 	FLinearColor DecalColor = FLinearColor::White;
+private:
+	FBoxSphereBounds Bounds;
 };
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-struct FDeferredDecalUpdateParams
+struct UE_DEPRECATED(6.0, "Decals are scene primitives now, add them with FSceneInterface::AddPrimitive and an FDecalSceneProxy.") FDeferredDecalUpdateParams
 {
 	enum class EOperationType : int8
 	{
@@ -109,5 +72,4 @@ struct FDeferredDecalUpdateParams
 	EOperationType			OperationType = EOperationType::Update;
 };
 
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

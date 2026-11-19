@@ -10,6 +10,9 @@
 #include "Engine/World.h"
 #include "FXSystem.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
+#include "Components/DecalComponent.h"
+#include "SceneProxies/DeferredDecalProxy.h"
+#include "UnrealEngine.h"
 
 static thread_local FSceneInterface::IPrimitiveTransformUpdater* PrimitiveTransformUpdaterInstanceTLS = nullptr;
 
@@ -38,6 +41,68 @@ FSceneInterface::FSceneInterface(EShaderPlatform InShaderPlatform)
 	, ShaderPlatform(InShaderPlatform)
 {
 }
+
+// Deprecated decal API, forwarding shims to the decal primitive path.
+void FSceneInterface::AddDecal(UDecalComponent* Component)
+{
+	if (Component)
+	{
+		Component->AddDecalPrimitive(this);
+	}
+}
+
+void FSceneInterface::RemoveDecal(UDecalComponent* Component)
+{
+	if (Component)
+	{
+		Component->RemoveDecalPrimitive(this);
+	}
+}
+
+void FSceneInterface::UpdateDecalTransform(UDecalComponent* Component)
+{
+	if (Component)
+	{
+		Component->UpdateDecalPrimitiveTransform(this);
+	}
+}
+
+void FSceneInterface::UpdateDecalFadeOutTime(UDecalComponent* Component)
+{
+	if (Component)
+	{
+		Component->RestartDecalPrimitiveFadeOut(this);
+	}
+}
+
+void FSceneInterface::UpdateDecalFadeInTime(UDecalComponent* Component)
+{
+	if (Component)
+	{
+		Component->RestartDecalPrimitiveFadeIn(this);
+	}
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FSceneInterface::BatchUpdateDecals(TArray<FDeferredDecalUpdateParams>&& UpdateParams)
+{
+	// Thread safe, owners called this from render state tasks on any thread.
+	UE_CALL_ONCE([]()
+		{
+			UE_LOGF(LogEngine, Warning, "FSceneInterface::BatchUpdateDecals is deprecated and draws nothing. Decals are scene primitives now, add an FDecalSceneProxy with FSceneInterface::AddPrimitive (see FDecalPrimitive in Decals/DecalBatching.h).");
+		}
+	);
+
+	// The caller hands the proxy over with this operation, it is still deleted.
+	for (const FDeferredDecalUpdateParams& DecalUpdate : UpdateParams)
+	{
+		if (DecalUpdate.OperationType == FDeferredDecalUpdateParams::EOperationType::RemoveFromSceneAndDelete)
+		{
+			delete DecalUpdate.DecalProxy;
+		}
+	}
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FSceneInterface::UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList)
 {
@@ -100,12 +165,14 @@ public:
 	virtual bool HasSkyLightRequiringLightingBuild() const override { return false; }
 	virtual bool HasAtmosphereLightRequiringLightingBuild() const override { return false; }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual void AddDecal(UDecalComponent*) override {}
 	virtual void RemoveDecal(UDecalComponent*) override {}
 	virtual void UpdateDecalTransform(UDecalComponent* Decal) override {}
 	virtual void UpdateDecalFadeOutTime(UDecalComponent* Decal) override {};
 	virtual void UpdateDecalFadeInTime(UDecalComponent* Decal) override {};
 	virtual void BatchUpdateDecals(TArray<FDeferredDecalUpdateParams>&& UpdateParams) override {}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void GetPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool& bHasPrecomputedVolumetricLightmap, FMatrix& PreviousLocalToWorld, int32& SingleCaptureIndex, bool& OutputVelocity) const override;
 	virtual void BuildPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPrimitiveUniformShaderParametersBuilder& Builder) const override;
 

@@ -136,9 +136,7 @@ class FAdaptiveVolumetricShadowMapUniformBufferParameters;
 class FBeerShadowMapUniformBufferParameters;
 struct FILCUpdatePrimTaskData;
 class FPostprocessContext;
-struct FVisibleDecal;
-struct FDecalViewInfo;
-class FDecalVisibilityTaskData;
+struct FDeferredDecalPassTextures;
 class FRayTracingDecals;
 class FRayTracingLocalShaderBindingWriter;
 class FVirtualShadowMapClipmap;
@@ -188,6 +186,7 @@ namespace UE::Renderer::Private
 	class IMegaFilters;
 }
 enum class EDecalRenderStage : uint8;
+enum class EDecalRenderTargetMode : uint8;
 
 struct FPersistentViewId
 {
@@ -3006,14 +3005,9 @@ protected:
 	int32 ComputeNumOcclusionQueriesToBatch() const;
 
 
-	/** Renders decals. */
-	TConstArrayView<const FVisibleDecal*> GetRelevantDeferredDecals(int32 DecalViewOffset, int32 ViewIndex, EDecalRenderStage DecalRenderStage);
-	void RenderDecals(FRHICommandList& RHICmdList, FViewInfo& View, const FDecalViewInfo& DecalViewInfo, const FInstanceCullingDrawParams* InstanceCullingDrawParams);
-	void RenderDeferredDecalsMobile(FRHICommandList& RHICmdList, const FViewInfo& View, const FDecalViewInfo& DecalViewInfo);
+	/** Renders the mesh decal pass of the render target mode (mesh decals and projected decals) in the current render pass. */
+	void RenderDecals(FRHICommandList& RHICmdList, FViewInfo& View, const EDecalRenderTargetMode InRenderTargetMode, const FInstanceCullingDrawParams* InInstanceCullingDrawParams);
 	void RenderDBuffer(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& InViews, FSceneTextures& SceneTextures, FDBufferTextures& DBufferTextures, FInstanceCullingManager& InstanceCullingManager);
-
-	/** Utility to fetch DecalViewOffset to pass to decal related rendering functions */
-	int32 GetDecalViewOffset(TConstArrayView<FViewInfo> InViews) const;
 
 	/** Renders the atmospheric and height fog */
 	void RenderFog(FRHICommandList& RHICmdList, const FViewInfo& View);
@@ -3056,7 +3050,7 @@ protected:
 		FInstanceCullingManager& InstanceCullingManager,
 		const FMobileDeferredPassSetup& PassSetup,
 		FRDGTextureRef SceneDepthCopyTexture);
-	void RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuilder, FViewInfo& View, int32 DecalViewOffset, uint32 ViewIndex, FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager);
+	void RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuilder, FViewInfo& View, FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager);
 
 	void RenderDistortion(FRDGBuilder& GraphBuilder,
 		const FViewInfo& View,
@@ -3105,7 +3099,6 @@ private:
 	bool bShouldRenderVolumetricFog;
 	ETranslucencyPass::Type StandardTranslucencyPass;
 	EMeshPass::Type StandardTranslucencyMeshPass;
-	FDecalVisibilityTaskData* DecalVisibilityTaskData = nullptr;
 	const FViewInfo* CachedView = nullptr;
 };
 

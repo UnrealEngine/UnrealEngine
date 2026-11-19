@@ -12,7 +12,6 @@ VolumetricFog.cpp
 #include "Containers/ArrayView.h"
 #include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "DecalRenderingShared.h"
 #include "DeferredShadingRenderer.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "DistanceFieldLightingShared.h"

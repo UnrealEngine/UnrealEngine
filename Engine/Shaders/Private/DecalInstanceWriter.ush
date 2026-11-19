@@ -1,0 +1,106 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	DecalInstanceWriter.ush: Writes decal instances of a decal primitive (FDecalSceneProxy) from compute.
+
+	For owners with GPU-only decal instances (FDecalPrimitiveSceneProxyDesc::NumGPUInstances), called from the
+	FGPUSceneWriteDelegate passed to FSceneInterface::UpdatePrimitiveInstancesFromCompute. Include after
+	GPUScene/GPUSceneWriter.ush (which needs FGPUSceneWriterUniformParameters bound as GPUSceneWriterUB).
+	Writes the layout DecalSceneData.ush reads: the instance transform (unit box [-1, 1] to world, including the
+	decal size) and the decal values in the per-instance payload extension.
+=============================================================================*/
+
+#pragma once
+
+#include "DecalPayloadLayout.ush"
+
+/** Decal values of one instance, see UE::Decal::Payload and FDecalInstance. */
+struct FDecalInstanceValues
+{
+	float4 Color;
+	/** As FDecalLifetimeFade. */
+	float SpawnTime;
+	float FadeOutStartDelay;
+	float FadeOutDuration;
+	float FadeInStartDelay;
+	float FadeInDuration;
+	/** 0 disables the screen size fade. */
+	float FadeScreenSize;
+};
+
+FDecalInstanceValues MakeDefaultDecalInstanceValues()
+{
+	FDecalInstanceValues Values;
+	Values.Color = float4(1.0f, 1.0f, 1.0f, 1.0f);
+	Values.SpawnTime = 0.0f;
+	Values.FadeOutStartDelay = 0.0f;
+	Values.FadeOutDuration = 0.0f;
+	Values.FadeInStartDelay = 0.0f;
+	Values.FadeInDuration = 0.0f;
+	Values.FadeScreenSize = 0.0f;
+	return Values;
+}
+
+/** Hides an unused instance slot (dead particle), it is culled and draws nothing. */
+void HideDecalInstance(uint PrimitiveId, uint InstanceSceneDataOffset, uint InstanceIndex)
+{
+	WriteInstancePrimitiveIdAndFlags(InstanceSceneDataOffset + InstanceIndex, PrimitiveId, INSTANCE_SCENE_DATA_FLAG_HIDDEN);
+}
+
+/**
+ * Writes decal instance InstanceIndex of the primitive.
+ * PrimitiveId, InstanceSceneDataOffset and PackedInstanceSceneDataFlags come from FGPUSceneWriteDelegateParams
+ * (PersistentPrimitiveId, InstanceSceneDataOffset, PackedInstanceSceneDataFlags).
+ * DecalToRelativeWorld: unit box to world, relative to the primitive's PositionHigh (use DFMultiplyAffineTranslationDemote
+ * with -GetPrimitiveData(PrimitiveId).PositionHigh on a world transform).
+ * The transform must have no shear (GPUScene derives the inverse from orthogonal axes) and the handedness of the
+ * primitive: the cull mode of the draw is per primitive, a decal mirrored relative to it draws the wrong faces.
+ */
+void WriteDecalInstance(uint PrimitiveId, uint InstanceSceneDataOffset, uint PackedInstanceSceneDataFlags, uint InstanceIndex, float4x4 DecalToRelativeWorld, FDecalInstanceValues Values)
+{
+	// A box with a zero axis draws nothing, and GPUScene cannot derive its rotation and inverse scale (also catches NaN).
+	const float3 AxisSizeSquared = float3(
+		dot(DecalToRelativeWorld[0].xyz, DecalToRelativeWorld[0].xyz),
+		dot(DecalToRelativeWorld[1].xyz, DecalToRelativeWorld[1].xyz),
+		dot(DecalToRelativeWorld[2].xyz, DecalToRelativeWorld[2].xyz));
+	if (!(min(AxisSizeSquared.x, min(AxisSizeSquared.y, AxisSizeSquared.z)) > 0.0f))
+	{
+		HideDecalInstance(PrimitiveId, InstanceSceneDataOffset, InstanceIndex);
+		return;
+	}
+
+	const uint InstanceId = InstanceSceneDataOffset + InstanceIndex;
+	InitializeInstanceSceneData(InstanceId, PrimitiveId, InstanceIndex, PackedInstanceSceneDataFlags, 0u, 0.0f, DecalToRelativeWorld);
+
+	const FInstancePayloadDataOffsets PayloadOffsets = GetInstancePayloadDataOffsets(PrimitiveId, PackedInstanceSceneDataFlags, InstanceIndex);
+	WriteInstancePayloadExtension(PayloadOffsets, DECAL_PAYLOAD_COLOR_FLOAT4, Values.Color);
+	WriteInstancePayloadExtension(PayloadOffsets, DECAL_PAYLOAD_FADE_FLOAT4, float4(
+		Values.SpawnTime,
+		PackDecalHalf2(Values.FadeOutStartDelay, Values.FadeOutDuration),
+		PackDecalHalf2(Values.FadeInStartDelay, Values.FadeInDuration),
+		Values.FadeScreenSize));
+}
+
+/** As WriteDecalInstance, with the decal transform relative to the primitive (unit box to primitive local space). */
+void WriteDecalInstanceLS(uint PrimitiveId, uint InstanceSceneDataOffset, uint PackedInstanceSceneDataFlags, uint InstanceIndex, float4x4 DecalToPrimitive, FDecalInstanceValues Values)
+{
+	// The result is relative to the primitive's PositionHigh, as InitializeInstanceSceneDataLS.
+	float4x4 DecalToRelativeWorld = DFMultiply(DecalToPrimitive, GetPrimitiveData(PrimitiveId).LocalToWorld).M;
+
+	// Remove the shear of a rotated decal under a non-uniformly scaled primitive, as the CPU instances do
+	// (FInstanceSceneDataBuffers::ComputeInstanceToPrimitiveRelative, FRenderTransform::Orthogonalize).
+	const float3 AxisX = DecalToRelativeWorld[0].xyz;
+	float3 AxisY = DecalToRelativeWorld[1].xyz;
+	float3 AxisZ = DecalToRelativeWorld[2].xyz;
+	const float AxisXSizeSquared = dot(AxisX, AxisX);
+	if (AxisXSizeSquared > 0.0f && dot(AxisY, AxisY) > 0.0f)
+	{
+		AxisY -= dot(AxisY, AxisX) / AxisXSizeSquared * AxisX;
+		AxisZ -= dot(AxisZ, AxisX) / AxisXSizeSquared * AxisX;
+		AxisZ -= dot(AxisZ, AxisY) / dot(AxisY, AxisY) * AxisY;
+		DecalToRelativeWorld[1].xyz = AxisY;
+		DecalToRelativeWorld[2].xyz = AxisZ;
+	}
+
+	WriteDecalInstance(PrimitiveId, InstanceSceneDataOffset, PackedInstanceSceneDataFlags, InstanceIndex, DecalToRelativeWorld, Values);
+}

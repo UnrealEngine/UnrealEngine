@@ -22,7 +22,6 @@ struct FDBufferTextures;
 struct FMinimalSceneTextures;
 struct FScreenPassTexture;
 struct FTextureRenderTargetBinding;
-class FDecalVisibilityTaskData;
 class FInstanceCullingManager;
 class FViewFamilyInfo;
 
@@ -315,7 +314,6 @@ void AddSubstrateDBufferBasePass(
 	TArray<FViewInfo>& Views, 
 	const FSceneTextures& InSceneTextures,
 	FDBufferTextures& DBufferTextures, 
-	FDecalVisibilityTaskData* DecalVisibility, 
 	FInstanceCullingManager& InstanceCullingManager, 
 	const FSubstrateSceneData& SubstrateSceneData);
 

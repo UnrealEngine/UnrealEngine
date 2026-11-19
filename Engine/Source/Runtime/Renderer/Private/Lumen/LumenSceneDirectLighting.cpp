@@ -5,7 +5,6 @@
 #include "Containers/StaticArray.h"
 #include "ConvexVolume.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "DecalRenderingShared.h"
 #include "DeferredShadingRenderer.h"
 #include "DeferredShadingRendererTypes.h"
 #include "DistanceFieldLightingShared.h"

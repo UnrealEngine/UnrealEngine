@@ -19,7 +19,8 @@ struct FInstanceDataAllocation
 	int32 InstancePayloadDataOffset = INDEX_NONE;
 
 	/** Number of float4 payload data values per instance */
-	uint32 InstancePayloadDataStride : 31 = 0;
+	uint32 InstancePayloadDataStride : 23 = 0;
+	uint32 InstancePayloadExtensionSize : 8 = 0;
 	uint32 bInstanceDataIsGPUOnly : 1 = false;
 };
 

@@ -1,0 +1,149 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	NiagaraDecalInstances.usf: Writes the instances of a Niagara decal primitive into GPUScene from particle data.
+=============================================================================*/
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
+#include "/Engine/Private/GPUScene/GPUSceneWriter.ush"
+#include "/Engine/Private/DecalInstanceWriter.ush"
+
+#include "/Plugin/FX/Niagara/Private/NiagaraCommon.ush"
+#include "/Plugin/FX/Niagara/Private/NiagaraQuaternionUtils.ush"
+
+uint PrimitiveId;
+uint InstanceSceneDataOffset;
+uint PackedInstanceSceneDataFlags;
+uint NumInstances;
+
+uint ParticleCpuCount;
+uint ParticleGpuCountOffset;
+Buffer<uint> ParticleCountBuffer;
+
+uint UseIDToIndexTable;
+uint NumParticleIDs;
+Buffer<int> ParticleIDToIndexTable;
+
+uint UseSortedParticles;
+uint SortedParticleOffset;
+Buffer<uint> SortedParticles;
+
+uint ParticleFloatDataStride;
+uint ParticleIntDataStride;
+Buffer<float> ParticleFloatData;
+Buffer<float> ParticleHalfData;
+Buffer<int> ParticleIntData;
+
+int PositionComponentOffset;
+int OrientationComponentOffset;
+int SizeComponentOffset;
+int ColorComponentOffset;
+int FadeComponentOffset;
+int VisibleComponentOffset;
+int VisibilityTagComponentOffset;
+
+float3 DefaultPosition;
+float4 DefaultOrientation;
+float3 DefaultSize;
+float4 DefaultColor;
+float DefaultFade;
+int DefaultVisible;
+int DefaultVisibilityTag;
+int RendererVisibility;
+
+float3 SimToWorldTranslation;
+float4 SimToWorldRotation;
+float3 SimToWorldScale;
+float3 SimulationLWCTile;
+
+float FadeTimeSeconds;
+float FadeScreenSize;
+
+#define USE_GLOBAL_NIAGARA_DATA_BUFFERS	0
+#define ENABLE_NIAGARA_INT_DATA_ACCESS	1
+#define NiagaraGetFloatBuffer() ParticleFloatData
+#define NiagaraGetHalfBuffer() ParticleHalfData
+#define NiagaraGetIntBuffer() ParticleIntData
+#define NiagaraGetFloatDataStride() ParticleFloatDataStride
+#define NiagaraGetIntDataStride() ParticleIntDataStride
+#include "/Plugin/FX/Niagara/Private/NiagaraParticleAccess.ush"
+
+[numthreads(THREAD_GROUP_SIZE, 1, 1)]
+void WriteDecalInstancesCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+{
+	const uint InstanceIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREAD_GROUP_SIZE);
+	if (InstanceIndex >= NumInstances)
+	{
+		return;
+	}
+
+	uint ParticleCount = ParticleCpuCount;
+	if (ParticleGpuCountOffset != uint(-1))
+	{
+		ParticleCount = ParticleCountBuffer[ParticleGpuCountOffset];
+	}
+
+	// With persistent IDs the slot is the ID index, so a particle keeps its slot (and draw order) for its life.
+	uint ParticleIndex = InstanceIndex;
+	if (UseIDToIndexTable != 0)
+	{
+		const int IDParticleIndex = InstanceIndex < NumParticleIDs ? ParticleIDToIndexTable[InstanceIndex] : -1;
+		if (IDParticleIndex < 0 || uint(IDParticleIndex) >= ParticleCount)
+		{
+			HideDecalInstance(PrimitiveId, InstanceSceneDataOffset, InstanceIndex);
+			return;
+		}
+		ParticleIndex = uint(IDParticleIndex);
+	}
+	else if (InstanceIndex >= ParticleCount)
+	{
+		HideDecalInstance(PrimitiveId, InstanceSceneDataOffset, InstanceIndex);
+		return;
+	}
+	else if (UseSortedParticles != 0)
+	{
+		// CPU simulations: the visible particles in draw order, visibility is already applied.
+		ParticleIndex = SortedParticles[SortedParticleOffset + InstanceIndex];
+	}
+
+	// Visibility as the CPU path: the visible flag (FNiagaraBool, 0 is false) and the renderer visibility tag.
+	const bool bVisible = NiagaraSafeGetInt(VisibleComponentOffset, ParticleIndex, DefaultVisible) != 0;
+	const int VisibilityTag = NiagaraSafeGetInt(VisibilityTagComponentOffset, ParticleIndex, DefaultVisibilityTag);
+	if (!bVisible || VisibilityTag != RendererVisibility)
+	{
+		HideDecalInstance(PrimitiveId, InstanceSceneDataOffset, InstanceIndex);
+		return;
+	}
+
+	// The decal box is the unit box [-1, 1] scaled by half the particle size. The simulation scale applies to the position only.
+	const float3 SimPosition = NiagaraSafeGetVec3(PositionComponentOffset, ParticleIndex, DefaultPosition);
+	// As FQuat4f::GetNormalized on the CPU path: a zero (unwritten) orientation is the identity.
+	const float4 RawOrientation = NiagaraSafeGetVec4(OrientationComponentOffset, ParticleIndex, DefaultOrientation);
+	const float OrientationSizeSquared = dot(RawOrientation, RawOrientation);
+	const float4 SimOrientation = OrientationSizeSquared > 1.e-8f ? RawOrientation * rsqrt(OrientationSizeSquared) : float4(0.0f, 0.0f, 0.0f, 1.0f);
+	// Unsigned: a negative size would mirror the instance, the cull mode of the draw is per primitive.
+	const float3 HalfSize = abs(NiagaraSafeGetVec3(SizeComponentOffset, ParticleIndex, DefaultSize)) * 0.5f;
+
+	const float3 TilePosition = RotateVectorByQuat(SimPosition * SimToWorldScale, SimToWorldRotation) + SimToWorldTranslation;
+	const float3x3 Rotation = NiagaraQuatTo3x3(MultiplyQuat(SimToWorldRotation, SimOrientation));
+	const float4x4 DecalToTileWorld = float4x4(
+		float4(Rotation[0] * HalfSize.x, 0.0f),
+		float4(Rotation[1] * HalfSize.y, 0.0f),
+		float4(Rotation[2] * HalfSize.z, 0.0f),
+		float4(TilePosition, 1.0f));
+
+	const FDFMatrix DecalToWorld = DFFromTileOffset(MakeLWCMatrix(SimulationLWCTile, DecalToTileWorld));
+	const float4x4 DecalToRelativeWorld = DFMultiplyAffineTranslationDemote(DecalToWorld, -GetPrimitiveData(PrimitiveId).PositionHigh);
+
+	// The particle fade as a lifetime fade: spawn time FadeTimeSeconds - (1 - Fade), duration 1.
+	const float Fade = NiagaraSafeGetFloat(FadeComponentOffset, ParticleIndex, DefaultFade);
+
+	FDecalInstanceValues Values = MakeDefaultDecalInstanceValues();
+	Values.Color = NiagaraSafeGetVec4(ColorComponentOffset, ParticleIndex, DefaultColor);
+	Values.SpawnTime = FadeTimeSeconds - (1.0f - saturate(Fade));
+	Values.FadeOutDuration = 1.0f;
+	Values.FadeScreenSize = FadeScreenSize;
+
+	WriteDecalInstance(PrimitiveId, InstanceSceneDataOffset, PackedInstanceSceneDataFlags, InstanceIndex, DecalToRelativeWorld, Values);
+}

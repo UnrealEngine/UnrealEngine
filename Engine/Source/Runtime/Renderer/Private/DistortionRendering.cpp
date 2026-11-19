@@ -6,7 +6,6 @@
 #include "Containers/ArrayView.h"
 #include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "DecalRenderingShared.h"
 #include "DeferredShadingRenderer.h"
 #include "DynamicRHI.h"
 #include "Experimental/ConcurrentLinearAllocator.h"

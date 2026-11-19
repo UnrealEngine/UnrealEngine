@@ -4,6 +4,7 @@
 	
 =============================================================================*/
 #include "SceneCaptureRendering.h"
+#include "Components/ComponentInterfaces.h"
 #include "Containers/ArrayView.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Misc/App.h"
@@ -668,6 +669,15 @@ void GetShowOnlyAndHiddenComponents(USceneCaptureComponent* SceneCaptureComponen
 		}
 	}
 
+	// Components that own a primitive without being UPrimitiveComponents (decals), see IPrimitiveComponent.
+	for (const TWeakObjectPtr<USceneComponent>& WeakComponent : SceneCaptureComponent->GetHiddenPrimitiveInterfaceComponents())
+	{
+		if (IPrimitiveComponent* PrimitiveInterface = TComponentInterfaceProvider<IPrimitiveComponent>::Provides(WeakComponent.Get()))
+		{
+			HiddenPrimitives.Add(PrimitiveInterface->GetPrimitiveSceneId());
+		}
+	}
+
 	for (auto It = SceneCaptureComponent->HiddenActors.CreateConstIterator(); It; ++It)
 	{
 		AActor* Actor = *It;
@@ -679,6 +689,10 @@ void GetShowOnlyAndHiddenComponents(USceneCaptureComponent* SceneCaptureComponen
 				if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(Component))
 				{
 					HiddenPrimitives.Add(PrimComp->GetPrimitiveSceneId());
+				}
+				else if (IPrimitiveComponent* PrimitiveInterface = TComponentInterfaceProvider<IPrimitiveComponent>::Provides(Component))
+				{
+					HiddenPrimitives.Add(PrimitiveInterface->GetPrimitiveSceneId());
 				}
 			}
 		}
@@ -700,6 +714,14 @@ void GetShowOnlyAndHiddenComponents(USceneCaptureComponent* SceneCaptureComponen
 			}
 		}
 
+		for (const TWeakObjectPtr<USceneComponent>& WeakComponent : SceneCaptureComponent->GetShowOnlyPrimitiveInterfaceComponents())
+		{
+			if (IPrimitiveComponent* PrimitiveInterface = TComponentInterfaceProvider<IPrimitiveComponent>::Provides(WeakComponent.Get()))
+			{
+				ShowOnlyPrimitives->Add(PrimitiveInterface->GetPrimitiveSceneId());
+			}
+		}
+
 		for (auto It = SceneCaptureComponent->ShowOnlyActors.CreateConstIterator(); It; ++It)
 		{
 			AActor* Actor = *It;
@@ -711,6 +733,10 @@ void GetShowOnlyAndHiddenComponents(USceneCaptureComponent* SceneCaptureComponen
 					if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(Component))
 					{
 						ShowOnlyPrimitives->Add(PrimComp->GetPrimitiveSceneId());
+					}
+					else if (IPrimitiveComponent* PrimitiveInterface = TComponentInterfaceProvider<IPrimitiveComponent>::Provides(Component))
+					{
+						ShowOnlyPrimitives->Add(PrimitiveInterface->GetPrimitiveSceneId());
 					}
 				}
 			}

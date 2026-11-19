@@ -12,6 +12,7 @@
 class FMaterial;
 class FSceneView;
 struct FMeshBatchElement;
+struct FMaterialShaderParameters;
 enum EMaterialUsage : int;
 
 /*=============================================================================
@@ -112,6 +113,14 @@ public:
 
 	/** Whether materials with this usage compile for this vertex factory without the static mesh usage. */
 	static ENGINE_API bool CompilesWithoutStaticMeshUsage(EShaderPlatform Platform, EMaterialUsage Usage);
+
+	/**
+	 * Whether the usage flags of the material select the local vertex factory for drawing meshes on the platform.
+	 * ShouldCompilePermutation also accepts deferred decal materials without such a usage (the projected decal box),
+	 * shader types that only draw meshes can use this to leave those out.
+	 */
+	static ENGINE_API bool IsSelectedByMaterialUsage(const EShaderPlatform InPlatform, FMaterialShaderParameters const& InMaterialParameters);
+
 	static ENGINE_API void ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 	static ENGINE_API void ValidateCompiledResult(const FVertexFactoryType* Type, EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors);
 

@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Components/SceneCaptureComponent.h"
+#include "Components/ComponentInterfaces.h"
 #include "Camera/CameraTypes.h"
 #include "UObject/EditorObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -320,6 +321,19 @@ void USceneCaptureComponent::AddReferencedObjects(UObject* InThis, FReferenceCol
 	Super::AddReferencedObjects(This, Collector);
 }
 
+/** Components of InActor that own a primitive through IPrimitiveComponent without being UPrimitiveComponents (decals). */
+static void GetPrimitiveInterfaceComponents(AActor* InActor, const bool bIncludeFromChildActors, TArray<USceneComponent*>& OutComponents)
+{
+	TInlineComponentArray<USceneComponent*> SceneComponents(InActor, bIncludeFromChildActors);
+	for (USceneComponent* SceneComponent : SceneComponents)
+	{
+		if (!Cast<UPrimitiveComponent>(SceneComponent) && TComponentInterfaceProvider<IPrimitiveComponent>::Provides(SceneComponent))
+		{
+			OutComponents.Add(SceneComponent);
+		}
+	}
+}
+
 void USceneCaptureComponent::HideComponent(UPrimitiveComponent* InComponent)
 {
 	if (InComponent)
@@ -338,6 +352,13 @@ void USceneCaptureComponent::HideActorComponents(AActor* InActor, const bool bIn
 		{
 			TWeakObjectPtr<UPrimitiveComponent> WeakComponent(PrimComp);
 			HiddenComponents.AddUnique(WeakComponent);
+		}
+
+		TArray<USceneComponent*> InterfaceComponents;
+		GetPrimitiveInterfaceComponents(InActor, bIncludeFromChildActors, InterfaceComponents);
+		for (USceneComponent* InterfaceComponent : InterfaceComponents)
+		{
+			HiddenPrimitiveInterfaceComponents.AddUnique(InterfaceComponent);
 		}
 	}
 }
@@ -364,6 +385,13 @@ void USceneCaptureComponent::ShowOnlyActorComponents(AActor* InActor, const bool
 		{
 			ShowOnlyComponents.AddUnique(PrimComp);
 		}
+
+		TArray<USceneComponent*> InterfaceComponents;
+		GetPrimitiveInterfaceComponents(InActor, bIncludeFromChildActors, InterfaceComponents);
+		for (USceneComponent* InterfaceComponent : InterfaceComponents)
+		{
+			ShowOnlyPrimitiveInterfaceComponents.AddUnique(InterfaceComponent);
+		}
 	}
 }
 
@@ -383,17 +411,26 @@ void USceneCaptureComponent::RemoveShowOnlyActorComponents(AActor* InActor, cons
 			TWeakObjectPtr<UPrimitiveComponent> WeakComponent(PrimComp);
 			ShowOnlyComponents.Remove(WeakComponent);
 		}
+
+		TArray<USceneComponent*> InterfaceComponents;
+		GetPrimitiveInterfaceComponents(InActor, bIncludeFromChildActors, InterfaceComponents);
+		for (USceneComponent* InterfaceComponent : InterfaceComponents)
+		{
+			ShowOnlyPrimitiveInterfaceComponents.Remove(InterfaceComponent);
+		}
 	}
 }
 
 void USceneCaptureComponent::ClearShowOnlyComponents()
 {
 	ShowOnlyComponents.Reset();
+	ShowOnlyPrimitiveInterfaceComponents.Reset();
 }
 
 void USceneCaptureComponent::ClearHiddenComponents()
 {
 	HiddenComponents.Reset();
+	HiddenPrimitiveInterfaceComponents.Reset();
 }
 
 void USceneCaptureComponent::SetCaptureSortPriority(int32 NewCaptureSortPriority)

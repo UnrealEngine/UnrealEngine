@@ -952,37 +952,6 @@ namespace DecalRendering
 		return TStaticBlendState<>::GetRHI();
 	}
 
-	EDecalRasterizerState GetDecalRasterizerState(bool bInsideDecal, bool bIsInverted, bool ViewReverseCulling)
-	{
-		bool bClockwise = bInsideDecal;
-
-		if (ViewReverseCulling)
-		{
-			bClockwise = !bClockwise;
-		}
-
-		if (bIsInverted)
-		{
-			bClockwise = !bClockwise;
-		}
-		
-		return bClockwise ? EDecalRasterizerState::CW : EDecalRasterizerState::CCW;
-	}
-
-	FRHIRasterizerState* GetDecalRasterizerState(EDecalRasterizerState DecalRasterizerState)
-	{
-		switch (DecalRasterizerState)
-		{
-		case EDecalRasterizerState::CW:
-			return TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI();
-		case EDecalRasterizerState::CCW:
-			return TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI();
-		}
-
-		check(0); 
-		return nullptr;
-	}
-
 	void ModifyCompilationEnvironment(EShaderPlatform Platform, FDecalBlendDesc DecalBlendDesc, EDecalRenderStage DecalRenderStage, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		DecalRenderStage = DecalRenderStage != EDecalRenderStage::None ? DecalRenderStage : GetBaseRenderStage(DecalBlendDesc);

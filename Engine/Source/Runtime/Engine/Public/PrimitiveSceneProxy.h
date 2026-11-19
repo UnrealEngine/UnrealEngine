@@ -863,6 +863,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	inline const FVector& GetActorPosition() const { return ActorPosition; }
 	inline const bool ReceivesDecals() const { return bReceivesDecals; }
 	inline bool WillEverBeLit() const { return bWillEverBeLit; }
+	inline bool IsProjectedDecal() const { return bIsProjectedDecal; }
 	inline bool HasValidSettingsForStaticLighting() const { return bHasValidSettingsForStaticLighting; }
 	inline bool SupportsDistanceFieldRepresentation() const { return bSupportsDistanceFieldRepresentation; }
 	inline bool SupportsHeightfieldRepresentation() const { return bSupportsHeightfieldRepresentation; }
@@ -1659,6 +1660,12 @@ protected:
 
 	/** This is only set to true by constructors of proxy types which support gathering of UStreamableAssets */
 	uint8 bImplementsStreamableAssetGathering : 1;
+
+	/**
+	 * This is only set to true by the constructor of FDecalSceneProxy. The renderer's decal scene extension tracks these primitives.
+	 * TODO: Remove once primitives use state stream, the flag can then be passed directly to the decal scene extension.
+	 */
+	uint8 bIsProjectedDecal : 1;
 
 private:
 

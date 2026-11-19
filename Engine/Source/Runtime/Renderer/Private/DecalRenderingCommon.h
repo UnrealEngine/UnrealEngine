@@ -71,14 +71,6 @@ enum class EDecalRenderTargetMode : uint8
 	Num,
 };
 
-/** Enumeration of decal rasterization states. */
-enum class EDecalRasterizerState : uint8
-{
-	Undefined,
-	CCW,
-	CW,
-};
-
 /**
  * Shared decal functionality for render pass and shader setup.
  */
@@ -123,12 +115,6 @@ namespace DecalRendering
 
 	/** Get the blend state for rendering a decal at the given stage and render target mode. */
 	FRHIBlendState* GetDecalBlendState(FDecalBlendDesc DecalBlendDesc, EDecalRenderStage DecalRenderStage, EDecalRenderTargetMode RenderTargetMode);
-
-	/** Get the EDecalRasterizerState enum from the view setup. */
-	EDecalRasterizerState GetDecalRasterizerState(bool bInsideDecal, bool bIsInverted, bool ViewReverseCulling);
-
-	/** Get the rasterizer state object for a EDecalRasterizerState enum. */
-	FRHIRasterizerState* GetDecalRasterizerState(EDecalRasterizerState DecalRasterizerState);
 
 	/** Modify the shader compilation environment for a given decal and stage. */
 	void ModifyCompilationEnvironment(EShaderPlatform Platform, FDecalBlendDesc DecalBlendDesc, EDecalRenderStage DecalRenderStage, FShaderCompilerEnvironment& OutEnvironment);

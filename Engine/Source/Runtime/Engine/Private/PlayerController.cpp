@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameFramework/PlayerController.h"
+#include "Components/ComponentInterfaces.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Materials/MaterialInterface.h"
@@ -6584,6 +6585,18 @@ void APlayerController::BuildHiddenComponentList(const FVector& ViewLocation, TS
 		{
 			TInlineComponentArray<UPrimitiveComponent*> Components;
 			HiddenActor->GetComponents(Components);
+
+			// Components that own a primitive without being UPrimitiveComponents (decals), see IPrimitiveComponent.
+			for (UActorComponent* ActorComponent : HiddenActor->GetComponents())
+			{
+				if (ActorComponent && !Cast<UPrimitiveComponent>(ActorComponent) && ActorComponent->IsRegistered())
+				{
+					if (IPrimitiveComponent* PrimitiveInterface = TComponentInterfaceProvider<IPrimitiveComponent>::Provides(ActorComponent))
+					{
+						HiddenComponentsOut.Add(PrimitiveInterface->GetPrimitiveSceneId());
+					}
+				}
+			}
 
 			for (int32 ComponentIndex = 0; ComponentIndex < Components.Num(); ComponentIndex++)
 			{

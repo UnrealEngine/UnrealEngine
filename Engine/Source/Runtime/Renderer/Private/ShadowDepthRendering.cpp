@@ -11,7 +11,6 @@
 #include "Containers/SparseSet.h"
 #include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "DecalRenderingShared.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "GlobalShader.h"
 #include "GPUScene.h"

@@ -13,7 +13,7 @@ struct FMassEntityManager;
 
 /**
  * Batches the scene additions of one create pass, whatever kind of render state they come from.
- * Primitives go through FRegisterComponentContext, decals through FMassDecalUpdateContext.
+ * Primitives go through FRegisterComponentContext. Decals add their primitive directly and only take the scene from FMassDecalUpdateContext.
  * Lights reach the renderer through the light state stream and add nothing here.
  * Each batch is created on first use.
  * The mirror of FMassDestroyRenderStateContext, which batches the removals of every kind the same way.
@@ -43,7 +43,7 @@ public:
 	/** The primitive registration batch, initialized with the world on first use. */
 	FRegisterComponentContext& GetPrimitiveContext();
 
-	/** The decal addition batch, or null in a world without a scene, where no decal gets a proxy. */
+	/** The decal context, which gives decals their scene, or null in a world without a scene, where no decal gets a primitive. */
 	FMassDecalUpdateContext* GetDecalContext();
 
 	/** Whether any primitive went through GetPrimitiveContext, so the create pass knows the editor hit-proxy map needs a redraw. */

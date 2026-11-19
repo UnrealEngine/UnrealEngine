@@ -1,0 +1,285 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	ProjectedDecal.usf: Projected (deferred) decal drawn in the mesh decal passes.
+
+	The decal primitive is a unit box [-1, 1] whose LocalToWorld includes the decal size
+	(FDecalSceneProxy). The vertex shader draws the back faces of the box, the pixel shader
+	reconstructs the scene position from scene depth, clips it to the box and evaluates the
+	decal material there. Each decal is one instance of a decal primitive. All per-decal data
+	comes from GPUScene through the SceneData accessors: the instance transform, and colour and
+	fades from the per-instance payload extension (DecalSceneData.ush).
+=============================================================================*/
+
+#include "Common.ush"
+
+#if SHADING_PATH_MOBILE && DECAL_RENDERTARGETMODE != DECAL_RENDERTARGETMODE_DBUFFER
+	// Mobile draws decals inside the base pass render pass, reroute scene texture references to the base pass uniform buffer
+	#define SceneTexturesStruct MobileBasePass.SceneTextures
+	#define EyeAdaptationStruct MobileBasePass
+	#define SubstrateStruct MobileBasePass.SubstratePublic
+#else
+	#define SceneTexturesStruct DecalPass.SceneTextures
+	#define EyeAdaptationStruct DecalPass
+	#define SubstrateStruct DecalPass.SubstratePublic
+#endif
+
+// Mobile passes the decal in 6 flat interpolants instead of 10.
+#define PROJECTED_DECAL_COMPACT_INTERPOLANTS SHADING_PATH_MOBILE
+
+#if PIXELSHADER
+	// Decals require both inline & deferred shading path for reading & writing Substrate data
+	#define SUBSTRATE_INLINE_SHADING 1
+	#define SUBSTRATE_DEFERRED_SHADING 1
+#endif
+#include "Substrate/Substrate.ush"
+
+#if PIXELSHADER
+	#include "DecalCommon.ush"
+	#if DECAL_RENDERSTAGE == DECAL_RENDERSTAGE_MOBILE
+		#include "MobileLightingCommon.ush"
+	#endif
+
+	// DECAL_PRIMITIVE informs material templates which functions to expose when rendering decals.
+	#define DECAL_PRIMITIVE 1
+	#define GET_PRIMITIVE_DATA_OVERRIDE 1
+#endif
+
+#include "/Engine/Generated/Material.ush"
+#include "/Engine/Generated/VertexFactory.ush"
+#include "DecalSceneData.ush"
+
+/**
+ * Per-decal values, computed once per decal in the vertex shader (which has the instance and primitive loaded anyway)
+ * and passed flat to the pixel shader: no GPUScene loads per pixel.
+ * Passed by PixelShaderOutputCommon.ush through its mesh decal pass hook (PIXELSHADEROUTPUT_MESHDECALPASS).
+ */
+struct FMeshDecalInterpolants
+{
+#if !PROJECTED_DECAL_COMPACT_INTERPOLANTS
+	nointerpolation float4 SvPositionToDecal0 : DECAL_SVPOS_TO_DECAL0;
+	nointerpolation float4 SvPositionToDecal1 : DECAL_SVPOS_TO_DECAL1;
+	nointerpolation float4 SvPositionToDecal2 : DECAL_SVPOS_TO_DECAL2;
+	nointerpolation float4 SvPositionToDecal3 : DECAL_SVPOS_TO_DECAL3;
+#endif
+	// Rows of the decal to (tile relative) world 3x3 in xyz, its translation in w.
+	nointerpolation float4 DecalToWorld0 : DECAL_TO_WORLD0;
+	nointerpolation float4 DecalToWorld1 : DECAL_TO_WORLD1;
+	nointerpolation float4 DecalToWorld2 : DECAL_TO_WORLD2;
+	// xyz: inverse scale of the decal transform, w: screen size fade.
+	nointerpolation float4 InvScaleAndScreenSizeFade : DECAL_INV_SCALE_FADE;
+	nointerpolation float4 Color : DECAL_COLOR;
+#if PROJECTED_DECAL_COMPACT_INTERPOLANTS
+	// xyz: decal origin in translated world space (of the view, per eye), w: lifetime opacity.
+	nointerpolation float4 TranslatedOriginAndLifetimeOpacity : DECAL_ORIGIN_LIFETIME_OPACITY;
+#else
+	nointerpolation float LifetimeOpacity : DECAL_LIFETIME_OPACITY;
+#endif
+};
+
+#if PIXELSHADER
+
+// Instance ID of the shaded decal (draw instance ID on the uniform buffer path), for materials that read object data.
+static uint ShadedDecalInstanceId;
+
+// Decals report their X axis (the projection direction) as object orientation, and have no previous transform.
+FPrimitiveSceneData GetPrimitiveData(FMaterialVertexParameters Parameters)
+{
+#if HAS_PRIMITIVE_UNIFORM_BUFFER
+	return MakeDecalPrimitiveData(Parameters.SceneData.Primitive, GetProjectedDecalData(Parameters.SceneData.Primitive, Parameters.SceneData.InstanceData));
+#else
+	return (FPrimitiveSceneData)0;
+#endif
+}
+
+// Only materials reading object data (position, orientation, bounds) load GPUScene per pixel, the loads are removed otherwise.
+FPrimitiveSceneData GetPrimitiveData(FMaterialPixelParameters Parameters)
+{
+#if HAS_PRIMITIVE_UNIFORM_BUFFER
+	const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(Parameters.PrimitiveId);
+	return MakeDecalPrimitiveData(PrimitiveData, GetProjectedDecalData(PrimitiveData, GetInstanceSceneData(ShadedDecalInstanceId)));
+#else
+	return (FPrimitiveSceneData)0;
+#endif
+}
+
+#include "DecalShading.ush"
+
+#endif // PIXELSHADER
+
+struct FProjectedDecalVSToPS
+{
+	FVertexFactoryInterpolantsVSToPS FactoryInterpolants;
+	FMeshDecalInterpolants MeshDecalInterpolants;
+	float4 Position : SV_POSITION;
+};
+
+#if VERTEXSHADER
+
+/** Transforms the unit box by the decal transform, computes the decal values, collapses the box when the decal is faded out by screen size. */
+void MainVS(
+	FVertexFactoryInput Input,
+	out FProjectedDecalVSToPS Output,
+	out FStereoVSOutput StereoOutput
+	)
+{
+	StereoSetupVF(Input, StereoOutput);
+
+	FVertexFactoryIntermediates VFIntermediates = GetVertexFactoryIntermediates(Input);
+	const float4 TranslatedWorldPosition = VertexFactoryGetWorldPosition(Input, VFIntermediates);
+	const float3x3 TangentToLocal = VertexFactoryGetTangentToLocal(Input, VFIntermediates);
+	FMaterialVertexParameters VertexParameters = GetMaterialVertexParameters(Input, VFIntermediates, TranslatedWorldPosition.xyz, TangentToLocal);
+
+	Output.Position = mul(TranslatedWorldPosition, ResolvedView.TranslatedWorldToClip);
+	Output.FactoryInterpolants = VertexFactoryGetInterpolantsVSToPS(Input, VFIntermediates, VertexParameters);
+	Output.MeshDecalInterpolants = (FMeshDecalInterpolants)0;
+
+	// Cached draw commands cannot ask for depth clamp, clamp the box into the depth range so views with a finite far
+	// plane (orthographic, custom perspective projections) still rasterize the back faces behind the far plane.
+	if (IsOrthoProjection())
+	{
+		Output.Position.z = clamp(Output.Position.z, 0.0f, Output.Position.w);
+	}
+	else
+	{
+		// Far side only (inverted Z), the near plane must keep clipping. No-op with an infinite far plane.
+		Output.Position.z = max(Output.Position.z, 0.0f);
+	}
+
+#if HAS_PRIMITIVE_UNIFORM_BUFFER
+	const FProjectedDecalData Decal = GetProjectedDecalData(VertexParameters.SceneData.Primitive, VertexParameters.SceneData.InstanceData);
+	const float ScreenSizeFade = GetDecalScreenSizeFade(Decal);
+	if (ScreenSizeFade <= 0.0f)
+	{
+		// Zero area triangles, nothing rasterizes.
+		Output.Position = float4(0.0f, 0.0f, 0.0f, 1.0f);
+	}
+
+#if !PROJECTED_DECAL_COMPACT_INTERPOLANTS
+	// from SvPosition to decal space (for position), used like this: mul(float4(SvPosition.xyz, 1), SvPositionToDecal)
+	const float4x4 TranslatedWorldToDecal = DFFastToTranslatedWorld(Decal.WorldToDecal, ResolvedView.PreViewTranslation);
+	const float4x4 SvPositionToDecalMatrix = mul(ResolvedView.SVPositionToTranslatedWorld, TranslatedWorldToDecal);
+	Output.MeshDecalInterpolants.SvPositionToDecal0 = SvPositionToDecalMatrix[0];
+	Output.MeshDecalInterpolants.SvPositionToDecal1 = SvPositionToDecalMatrix[1];
+	Output.MeshDecalInterpolants.SvPositionToDecal2 = SvPositionToDecalMatrix[2];
+	Output.MeshDecalInterpolants.SvPositionToDecal3 = SvPositionToDecalMatrix[3];
+#endif
+	const float4x4 DecalToWorldMatrix = Decal.DecalToWorld.M;
+	Output.MeshDecalInterpolants.DecalToWorld0 = float4(DecalToWorldMatrix[0].xyz, DecalToWorldMatrix[3].x);
+	Output.MeshDecalInterpolants.DecalToWorld1 = float4(DecalToWorldMatrix[1].xyz, DecalToWorldMatrix[3].y);
+	Output.MeshDecalInterpolants.DecalToWorld2 = float4(DecalToWorldMatrix[2].xyz, DecalToWorldMatrix[3].z);
+	Output.MeshDecalInterpolants.InvScaleAndScreenSizeFade = float4(Decal.InvNonUniformScale, ScreenSizeFade);
+	Output.MeshDecalInterpolants.Color = Decal.Color;
+#if PROJECTED_DECAL_COMPACT_INTERPOLANTS
+	const float3 TranslatedDecalOrigin = DFFastToTranslatedWorld(MakeDFVector3(Decal.DecalToWorld.PostTranslation, DecalToWorldMatrix[3].xyz), ResolvedView.PreViewTranslation);
+	Output.MeshDecalInterpolants.TranslatedOriginAndLifetimeOpacity = float4(TranslatedDecalOrigin, GetDecalLifetimeOpacity(Decal));
+#else
+	Output.MeshDecalInterpolants.LifetimeOpacity = GetDecalLifetimeOpacity(Decal);
+#endif
+#endif
+}
+
+#endif // VERTEXSHADER
+
+#if PIXELSHADER
+
+#if PROJECTED_DECAL_COMPACT_INTERPOLANTS
+/**
+ * Translated world to decal space of the compact interpolants. The rows of the decal transform are its scaled axes
+ * (no shear), so the inverse of the 3x3 is its transpose with column i scaled by InvScale[i]^2.
+ */
+float4x4 GetTranslatedWorldToDecal(FMeshDecalInterpolants DecalInterpolants)
+{
+	const float3 InvScaleSq = DecalInterpolants.InvScaleAndScreenSizeFade.xyz * DecalInterpolants.InvScaleAndScreenSizeFade.xyz;
+	const float3x3 DecalToWorld3x3 = float3x3(DecalInterpolants.DecalToWorld0.xyz, DecalInterpolants.DecalToWorld1.xyz, DecalInterpolants.DecalToWorld2.xyz);
+	const float3x3 WorldToDecal3x3 = float3x3(
+		DecalToWorld3x3[0] * InvScaleSq.x,
+		DecalToWorld3x3[1] * InvScaleSq.y,
+		DecalToWorld3x3[2] * InvScaleSq.z);
+	// mul(v, transpose(WorldToDecal3x3)) is mul(WorldToDecal3x3, v)
+	const float3 Translation = -mul(WorldToDecal3x3, DecalInterpolants.TranslatedOriginAndLifetimeOpacity.xyz);
+	return float4x4(
+		float4(WorldToDecal3x3[0].x, WorldToDecal3x3[1].x, WorldToDecal3x3[2].x, 0.0f),
+		float4(WorldToDecal3x3[0].y, WorldToDecal3x3[1].y, WorldToDecal3x3[2].y, 0.0f),
+		float4(WorldToDecal3x3[0].z, WorldToDecal3x3[1].z, WorldToDecal3x3[2].z, 0.0f),
+		float4(Translation, 1.0f));
+}
+#endif
+
+/** Fills ResolvedDecal from the decal values of the vertex shader. */
+void SetupResolvedDecal(FMeshDecalInterpolants DecalInterpolants)
+{
+#if PROJECTED_DECAL_COMPACT_INTERPOLANTS
+	// Only materials using the decal derivative functions keep this.
+	ResolvedDecal.SvPositionToDecal = mul(ResolvedView.SVPositionToTranslatedWorld, GetTranslatedWorldToDecal(DecalInterpolants));
+	ResolvedDecal.LifetimeOpacity = DecalInterpolants.TranslatedOriginAndLifetimeOpacity.w;
+#else
+	ResolvedDecal.SvPositionToDecal = float4x4(DecalInterpolants.SvPositionToDecal0, DecalInterpolants.SvPositionToDecal1, DecalInterpolants.SvPositionToDecal2, DecalInterpolants.SvPositionToDecal3);
+	ResolvedDecal.LifetimeOpacity = DecalInterpolants.LifetimeOpacity;
+#endif
+	ResolvedDecal.ScreenSizeFade = DecalInterpolants.InvScaleAndScreenSizeFade.w;
+	ResolvedDecal.DecalToWorld = float4x4(
+		float4(DecalInterpolants.DecalToWorld0.xyz, 0.0f),
+		float4(DecalInterpolants.DecalToWorld1.xyz, 0.0f),
+		float4(DecalInterpolants.DecalToWorld2.xyz, 0.0f),
+		float4(DecalInterpolants.DecalToWorld0.w, DecalInterpolants.DecalToWorld1.w, DecalInterpolants.DecalToWorld2.w, 1.0f));
+	ResolvedDecal.DecalToWorldInvScale = DecalInterpolants.InvScaleAndScreenSizeFade.xyz;
+	ResolvedDecal.Color = DecalInterpolants.Color;
+}
+
+// is called in MainPS() from PixelShaderOutputCommon.usf
+void FPixelShaderInOut_MainPS(
+	FVertexFactoryInterpolantsVSToPS FactoryInterpolants,
+	FMeshDecalInterpolants DecalInterpolants,
+	inout FPixelShaderIn In,
+	inout FPixelShaderOut Out,
+	uint EyeIndex)
+{
+#if VF_USE_PRIMITIVE_SCENE_DATA
+	// Instance ID, or the draw instance ID on the uniform buffer path (the primitive ID is then the draw instance ID too).
+	ShadedDecalInstanceId = FactoryInterpolants.InstanceId;
+	const uint PrimitiveId = GetPrimitiveId(FactoryInterpolants);
+#else
+	ShadedDecalInstanceId = 0;
+	const uint PrimitiveId = 0;
+#endif
+	SetupResolvedDecal(DecalInterpolants);
+
+	// make SvPosition appear to be rasterized with the depth from the depth buffer
+	const float2 ScreenUV = SvPositionToBufferUV(In.SvPosition);
+#if MOBILE_MULTI_VIEW
+	// Depth of this eye's slice. The decal values of the vertex shader are per eye already (ResolvedView of the eye).
+	In.SvPosition.z = LookupDeviceZ(ScreenUV, EyeIndex);
+#else
+	In.SvPosition.z = LookupDeviceZ(ScreenUV);
+#endif
+	In.SvPosition.w = ConvertFromDeviceZ(In.SvPosition.z);
+
+#if PROJECTED_DECAL_COMPACT_INTERPOLANTS
+	// Resolved view: with stereo both eyes share the draw, and the decal values are per eye.
+	const float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(In.SvPosition);
+	const float3 OSPosition = mul(float4(TranslatedWorldPosition, 1.0f), GetTranslatedWorldToDecal(DecalInterpolants)).xyz;
+#else
+	const float4 DecalVectorHom = mul(float4(In.SvPosition.xyz, 1), ResolvedDecal.SvPositionToDecal);
+	const float3 OSPosition = DecalVectorHom.xyz / DecalVectorHom.w;
+#endif
+
+	// clip content outside the decal
+	clip(OSPosition.xyz + 1.0f);
+	clip(1.0f - OSPosition.xyz);
+
+#if !PROJECTED_DECAL_COMPACT_INTERPOLANTS
+	const float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(In.SvPosition);
+#endif
+
+	// PrimitiveId only feeds materials that read object data (GetPrimitiveData above).
+	DecalShadePixel(In, Out, OSPosition, TranslatedWorldPosition, PrimitiveId);
+}
+
+#define PIXELSHADEROUTPUT_INTERPOLANTS 1
+#define PIXELSHADEROUTPUT_MESHDECALPASS 1
+// all PIXELSHADEROUTPUT_ and "void FPixelShaderInOut_MainPS()" need to be setup before this include
+// this include generates the wrapper code to call MainPS()
+#include "PixelShaderOutputCommon.ush"
+
+#endif // PIXELSHADER

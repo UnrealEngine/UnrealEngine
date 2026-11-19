@@ -4,7 +4,6 @@
 #include "BlueNoise.h"
 #include "Containers/SparseSet.h"
 #include "Containers/StaticArray.h"
-#include "DecalRenderingShared.h"
 #include "DistanceFieldLightingShared.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "ExtensibleUniformBuffer.h"

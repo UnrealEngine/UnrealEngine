@@ -32,7 +32,6 @@
 #include "CustomRenderPassSceneCapture.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DebugViewModeHelpers.h"
-#include "DecalRenderingShared.h"
 #include "DeferredShadingRenderer.h"
 #include "DepthRendering.h"
 #include "DeviceProfiles/DeviceProfile.h"

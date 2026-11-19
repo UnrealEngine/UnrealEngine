@@ -1,0 +1,74 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	RayTracingBuildDecalList.usf: Path tracer decal list entries from GPUScene.
+
+	The path tracer decal list holds one (instance ID, callable slot) pair per projected decal, in the decal sort order
+	(FDecalSceneExtension). This pass reads each decal's transform from GPUScene (the same data the raster projected
+	decal shaders read, DecalSceneData.ush) and writes the translated world bounds and the translated world to decal
+	transform the decal grid is built from. Hidden instances (dead GPU-written slots), degenerate boxes and decals faded
+	out by screen size in this view get empty bounds and never enter the grid, so they use none of a cell's entries.
+=============================================================================*/
+
+// Primitive and instance data from the GPUScene buffers of the scene uniform buffer.
+#undef VF_SUPPORTS_PRIMITIVE_SCENE_DATA
+#define VF_SUPPORTS_PRIMITIVE_SCENE_DATA 1
+
+#include "../Common.ush"
+#include "../SceneData.ush"
+#include "../DecalSceneData.ush"
+#include "/Engine/Shared/RayTracingDefinitions.h"
+#include "/Engine/Shared/RayTracingTypes.h"
+
+StructuredBuffer<uint2> DecalCalls;
+uint NumDecals;
+float3 PreViewTranslationHigh;
+float3 PreViewTranslationLow;
+
+RWStructuredBuffer<FRayTracingDecal> RWSceneDecals;
+
+[numthreads(THREADGROUPSIZE_X, 1, 1)]
+void BuildDecalListCS(uint DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint DecalIndex = DispatchThreadId;
+	if (DecalIndex >= NumDecals)
+	{
+		return;
+	}
+
+	ResolvedView = ResolveView();
+
+	const uint2 DecalCall = DecalCalls[DecalIndex];
+
+	FRayTracingDecal Decal = (FRayTracingDecal)0;
+	Decal.CallableSlotIndex = DecalCall.y;
+	// Empty bounds, culled by every grid cell.
+	Decal.TranslatedBoundMin = POSITIVE_INFINITY;
+	Decal.TranslatedBoundMax = NEGATIVE_INFINITY;
+
+	const FInstanceSceneData InstanceData = GetInstanceSceneData(DecalCall.x);
+	if (InstanceData.ValidInstance)
+	{
+		const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
+		const FProjectedDecalData DecalData = GetProjectedDecalData(PrimitiveData, InstanceData);
+
+		// Degenerate boxes (a zero scale axis) have no inverse, they draw nothing in raster either. Tested on the
+		// transform, the derived scales are not finite for a zero axis. The callable shader rejects decals faded out by
+		// screen size, the same test here keeps them from using up a cell's entries.
+		const float3x3 DecalToWorld3x3 = (float3x3)DecalData.DecalToWorld.M;
+		const float3 AxisScaleSquared = float3(length2(DecalToWorld3x3[0]), length2(DecalToWorld3x3[1]), length2(DecalToWorld3x3[2]));
+		if (all(AxisScaleSquared > 1e-8f) && GetDecalScreenSizeFade(DecalData) > 0.0f)
+		{
+			const FDFVector3 PreViewTranslation = MakeDFVector3(PreViewTranslationHigh, PreViewTranslationLow);
+			const float3 TranslatedOrigin = DFFastToTranslatedWorld(MakeDFVector3(DecalData.DecalToWorld.PostTranslation, DecalData.DecalToWorld.M[3].xyz), PreViewTranslation);
+			// World space AABB half extent of the rotated unit box.
+			const float3 Extent = abs(DecalToWorld3x3[0]) + abs(DecalToWorld3x3[1]) + abs(DecalToWorld3x3[2]);
+
+			Decal.TranslatedBoundMin = TranslatedOrigin - Extent;
+			Decal.TranslatedBoundMax = TranslatedOrigin + Extent;
+			Decal.TranslatedWorldToDecal = DFFastToTranslatedWorld(DecalData.WorldToDecal, PreViewTranslation);
+		}
+	}
+
+	RWSceneDecals[DecalIndex] = Decal;
+}

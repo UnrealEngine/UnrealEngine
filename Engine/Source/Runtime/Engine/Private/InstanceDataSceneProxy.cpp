@@ -159,22 +159,27 @@ uint32 FInstanceSceneDataBuffers::CalcPayloadDataStride(FInstanceDataFlags Flags
 }
 
 
-uint32 FInstanceSceneDataBuffers::GetPayloadDataStride(FAccessTag AccessTag) const
+int32 FInstanceSceneDataBuffers::GetNumPayloadExtensionFloat4s(FAccessTag AccessTag) const
 {
 	ValidateAccess(AccessTag);
 
-	int32 NumPayloadExtensionFloat4s = 0;
-	if (Flags.bHasPerInstancePayloadExtension)
+	if (!Flags.bHasPerInstancePayloadExtension)
 	{
-		const uint32 InstanceCount   = GetNumInstances();
-		const uint32 ExtensionCount = InstancePayloadExtension.Num();
-		if (InstanceCount > 0)
-		{
-			NumPayloadExtensionFloat4s = ExtensionCount / InstanceCount;
-		}
+		return 0;
+	}
+	if (NumPayloadExtensionFloat4s > 0)
+	{
+		return NumPayloadExtensionFloat4s;
 	}
 
-	return CalcPayloadDataStride(Flags, NumCustomDataFloats, NumPayloadExtensionFloat4s);
+	const int32 InstanceCount = GetNumInstances(AccessTag);
+	return InstanceCount > 0 ? InstancePayloadExtension.Num() / InstanceCount : 0;
+}
+
+uint32 FInstanceSceneDataBuffers::GetPayloadDataStride(FAccessTag AccessTag) const
+{
+	ValidateAccess(AccessTag);
+	return CalcPayloadDataStride(Flags, NumCustomDataFloats, GetNumPayloadExtensionFloat4s(AccessTag));
 }
 
 
@@ -231,7 +236,7 @@ FInstanceDataBufferHeader FInstanceSceneDataBuffers::GetHeader(FAccessTag Access
 {
 	ValidateAccess(AccessTag);
 	// Bit ugly, only this way to keep FInstanceDataBufferHeader fwd-declarable...
-	return FInstanceDataBufferHeader{ GetNumInstances(), GetPayloadDataStride(), Flags, bInstanceDataIsGPUOnly };
+	return FInstanceDataBufferHeader{ GetNumInstances(), GetPayloadDataStride(), Flags, bInstanceDataIsGPUOnly, uint8(GetNumPayloadExtensionFloat4s()) };
 }
 
 template <typename ArrayType>
@@ -256,6 +261,13 @@ void FInstanceSceneDataBuffers::ValidateData() const
 	// TODO: These don't follow the common pattern.
 	// ValidateArray(Flags.bHasPerInstanceLocalBounds, InstanceLocalBounds, GetNumInstances(), bInstanceDataIsGPUOnly);
 	// ValidateArray(Flags.bHasPerInstancePayloadExtension, InstancePayloadExtension, GetNumInstances(), bInstanceDataIsGPUOnly);
+	check(NumPayloadExtensionFloat4s >= 0 && NumPayloadExtensionFloat4s <= 255);
+	check(NumPayloadExtensionFloat4s == 0 || Flags.bHasPerInstancePayloadExtension);
+	check(!bInstanceDataIsGPUOnly || !Flags.bHasPerInstancePayloadExtension || NumPayloadExtensionFloat4s > 0);
+	if (NumPayloadExtensionFloat4s > 0)
+	{
+		ValidateArray(Flags.bHasPerInstancePayloadExtension, InstancePayloadExtension, GetNumInstances(), bInstanceDataIsGPUOnly, NumPayloadExtensionFloat4s);
+	}
 }
 
 void FInstanceSceneDataBuffers::SetImmutable(FInstanceSceneDataImmutable &&ImmutableData, FAccessTag AccessTag)

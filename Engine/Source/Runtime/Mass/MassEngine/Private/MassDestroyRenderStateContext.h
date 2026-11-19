@@ -8,7 +8,7 @@
 #include "Templates/UnrealTemplate.h"
 
 class FSceneInterface;
-class FDeferredDecalProxy;
+class FDecalPrimitive;
 class FPrimitiveSceneProxy;
 
 /*
@@ -40,7 +40,7 @@ public:
 
 	/** Queues the proxy for the batched removal, or removes it from InScene right away when InContext is null. */
 	static void DestroyProxy(FMassDestroyRenderStateContext* InContext, FPrimitiveSceneProxy* InPrimitiveSceneProxy, FSceneInterface* InScene);
-	static void DestroyProxy(FMassDestroyRenderStateContext* InContext, FDeferredDecalProxy* InDeferredDecalProxy, FSceneInterface* InScene);
+	static void DestroyProxy(FMassDestroyRenderStateContext* InContext, FDecalPrimitive* InDecalPrimitive, FSceneInterface* InScene);
 
 private:
 	/** The batch holding proxies of TProxy, specialized per kind. */
@@ -49,7 +49,7 @@ private:
 
 	/** The scene call removing one batch of TProxy, the only part of the removal that differs per kind. */
 	static void RemoveBatch(TNotNull<FSceneInterface*> InScene, TArray<FPrimitiveSceneProxy*>&& InProxies);
-	static void RemoveBatch(TNotNull<FSceneInterface*> InScene, TArray<FDeferredDecalProxy*>&& InProxies);
+	static void RemoveBatch(TNotNull<FSceneInterface*> InScene, TArray<FDecalPrimitive*>&& InProxies);
 
 	template <typename TProxy>
 	static void DestroyProxyInternal(FMassDestroyRenderStateContext* InContext, TProxy* InProxy, FSceneInterface* InScene);
@@ -59,5 +59,5 @@ private:
 
 	TNotNull<FSceneInterface*> Scene;
 	TArray<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
-	TArray<FDeferredDecalProxy*> DeferredDecalProxies;
+	TArray<FDecalPrimitive*> DecalPrimitives;
 };

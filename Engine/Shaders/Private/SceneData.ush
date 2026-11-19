@@ -705,7 +705,11 @@ float4 LoadInstanceSceneDataElement(uint InstanceId, uint ArrayIndex)
 float4 LoadInstancePayloadDataElement(uint Index)
 {
 #if SHADER_USES_PRIMITIVE_UBO
-	return 0; // FIXME LoadInstancePayloadDataElement for UBO case
+	#if VF_USE_PRIMITIVE_SCENE_DATA
+		return LoadInstanceDataElementUBO(0u, Index);
+	#else
+		return (float4)0;
+	#endif
 #elif USE_GLOBAL_GPU_SCENE_DATA
 	return GPUSceneInstancePayloadData[Index];
 #elif USE_GPU_SCENE_DATA_RW

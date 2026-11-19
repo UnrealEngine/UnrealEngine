@@ -15,6 +15,19 @@ class UMaterialInterface;
 class FNiagaraEmitterInstance;
 class SWidget;
 
+namespace ENiagaraDecalVFLayout
+{
+	enum Type
+	{
+		Position,
+		Orientation,
+		Size,
+		Color,
+		Fade,
+		Num,
+	};
+}
+
 UCLASS(editinlinenew, MinimalAPI, meta = (DisplayName = "Decal Renderer", SupportsStateless))
 class UNiagaraDecalRendererProperties : public UNiagaraRendererProperties
 {
@@ -38,7 +51,7 @@ public:
 	virtual FNiagaraRenderer* CreateEmitterRenderer(ERHIFeatureLevel::Type FeatureLevel, const FNiagaraEmitterInstance* Emitter, const FNiagaraSystemInstanceController& InController) override;
 	virtual class FNiagaraBoundsCalculator* CreateBoundsCalculator() override;
 	virtual void GetUsedMaterials(const FNiagaraEmitterInstance* InEmitter, TArray<UMaterialInterface*>& OutMaterials) const override;
-	virtual bool IsSimTargetSupported(ENiagaraSimTarget InSimTarget) const override { return InSimTarget == ENiagaraSimTarget::CPUSim || SourceMode == ENiagaraRendererSourceDataMode::Emitter; };
+	virtual bool IsSimTargetSupported(ENiagaraSimTarget InSimTarget) const override { return true; };
 #if WITH_EDITORONLY_DATA
 	virtual const TArray<FNiagaraVariable>& GetOptionalAttributes() override;
 	virtual const FSlateBrush* GetStackIcon() const override;
@@ -111,7 +124,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding DecalFadeBinding;
 
-	/** Sort Order binding for the decal, used to ensure decals to not flicker when overlapping. */
+	/**
+	 * Sort Order binding for the decal, used to ensure decals to not flicker when overlapping.
+	 * On CPU emitters a particle attribute other than UniqueID also orders the decals against the decals of other emitters and components.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding DecalSortOrderBinding;
 
@@ -139,4 +155,8 @@ public:
 	FNiagaraDataSetAccessor<FLinearColor>		DecalColorDataSetAccessor;
 	FNiagaraDataSetAccessor<FNiagaraBool>		DecalVisibleAccessor;
 	FNiagaraDataSetAccessor<int32>				RendererVisibilityTagAccessor;
+
+	FNiagaraRendererLayout						RendererLayout;
+	/** The sort order binding is a particle attribute other than Particles.UniqueID. */
+	bool										bSortOrderPerParticle = false;
 };

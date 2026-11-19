@@ -1,88 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	DeferredDecal.usf: Pixel shader for computing a deferred decal.
+	DecalShading.ush: Material evaluation and output of one projected decal pixel.
+
+	Used by the projected decal mesh pass shader (ProjectedDecal.usf) on desktop and mobile platforms.
+	Include after Material.ush, Substrate.ush and DecalCommon.ush, with ResolvedDecal filled.
 =============================================================================*/
 
-#include "Common.ush"
-
-#if SHADING_PATH_MOBILE
-#if DECAL_RENDERTARGETMODE == DECAL_RENDERTARGETMODE_DBUFFER
-	#define SceneTexturesStruct DecalPass.SceneTextures
-	#define EyeAdaptationStruct DecalPass
-	#define SubstrateStruct DecalPass.SubstratePublic
-#else
-	// Reroute SceneTexturesStruct uniform buffer references to the base pass uniform buffer
-	#define SceneTexturesStruct MobileBasePass.SceneTextures
-	#define EyeAdaptationStruct MobileBasePass
-	#define SubstrateStruct MobileBasePass.SubstratePublic
-#endif
-#else
-#define SceneTexturesStruct DecalPass.SceneTextures
-#define EyeAdaptationStruct DecalPass
-#define SubstrateStruct DecalPass.SubstratePublic
-#endif
-
-#if PIXELSHADER
-
-// Decals require both inline & deferred shading path for reading & writing Substrate data
-#define SUBSTRATE_INLINE_SHADING 1
-#define SUBSTRATE_DEFERRED_SHADING 1
-#include "Substrate/Substrate.ush"
-#include "DecalCommon.ush"
-
-#if DECAL_RENDERSTAGE == DECAL_RENDERSTAGE_MOBILE
-#include "MobileLightingCommon.ush"
-#endif
-
-#endif // PIXELSHADER
-
-// large world coordinate tile position
-float4 DecalPositionHigh;
-// from SvPosition to decal space (for position), used like this: mul(float4(SvPosition.xyz, 1), SvPositionToDecal);
-float4x4 SvPositionToDecal;
-#if MOBILE_MULTI_VIEW
-// For stereo rendering.
-float4x4 RightEyeSvPositionToDecal;
-#endif
-// to transform position from decal space to world space, for normals use transpose of inverse
-float4x4 DecalToWorld;
-float3 DecalToWorldInvScale;
-// decal orientation in world space, X axis. Used for ObjectOrientation material expression
-float3 DecalOrientation;
-// x - Fade alpha from screen size fading
-// y - Opacity over the lifetime of the decal. 1 -> 0
-float2 DecalParams;
-// from component to clip space (for decal frustum)
-float4x4 FrustumComponentToClip;
-// Decal color can be accessed using the material node
-float4 DecalColorParam;
-
-// Global decal vertex shader
-void MainVS(
-	in FStereoVSInput StereoInput,
-	in float4 InPosition : ATTRIBUTE0,
-	out float4 OutPosition : SV_POSITION,
-	out FStereoVSOutput StereoOutput
-)
-{
-	StereoSetupVS(StereoInput, StereoOutput);
-	
-#if MOBILE_MULTI_VIEW
-	float4x4 FrustumToClip = mul(FrustumComponentToClip, ResolvedView.MobileMultiviewDecalTransform);
-#else
-	float4x4 FrustumToClip = FrustumComponentToClip;
-#endif
-	OutPosition = mul(InPosition, FrustumToClip);
-}
-
-#if IS_DECAL && PIXELSHADER
-
-// DECAL_PRIMITIVE informs material templates which functions to expose when rendering decals.
-#define DECAL_PRIMITIVE 1
-#define GET_PRIMITIVE_DATA_OVERRIDE 1
-#include "/Engine/Generated/Material.ush"
-#include "DecalPrimitiveData.ush"
+#pragma once
 
 #define MOBILE_SUBSTRATE_USES_BLENDABLE_GBUFFER (SUBSTRATE_ENABLED && (DECAL_RENDERSTAGE == DECAL_RENDERSTAGE_MOBILEBEFORELIGHTING || SUBSTRATE_GBUFFER_FORMAT==0))
 
@@ -104,49 +29,14 @@ void MainVS(
 	#endif
 #endif
 
-float4 SvPositionToScreenPosition2(float4 SvPosition)
+
+/**
+ * Evaluates the decal material at the reconstructed scene position and writes the decal outputs.
+ * OSPosition is the position in decal space [-1, 1], already clipped to the box by the caller.
+ * PrimitiveId is the primitive the material reads (ignored when GetPrimitiveData is overridden).
+ */
+void DecalShadePixel(inout FPixelShaderIn In, inout FPixelShaderOut Out, float3 OSPosition, float3 TranslatedWorldPosition, uint PrimitiveId)
 {
-	// assumed SvPosition.w = 1
-
-	float4 Ret;
-
-	Ret.x = ((SvPosition.x - ResolvedView.ViewRectMin.x) * ResolvedView.ViewSizeAndInvSize.z) * 2 - 1;
-	Ret.y = ((SvPosition.y - ResolvedView.ViewRectMin.y) * ResolvedView.ViewSizeAndInvSize.w) * -2 + 1;
-	Ret.z = ConvertFromDeviceZ(SvPosition.z);
-	Ret.w = 1;
-
-	Ret.xy *= Ret.z;
-
-	// so .w has the SceneDepth, some mobile code wants that
-//	Ret *= Ret.z;
-
-	return Ret;
-}
-
-// is called in MainPS() from PixelShaderOutputCommon.usf
-void FPixelShaderInOut_MainPS(inout FPixelShaderIn In, inout FPixelShaderOut Out, uint ArrayIndex)
-{
-	float2 ScreenUV = SvPositionToBufferUV(In.SvPosition);
-
-	// make SvPosition appear to be rasterized with the depth from the depth buffer
-#if MOBILE_MULTI_VIEW
-	In.SvPosition.z = LookupDeviceZ(ScreenUV, ArrayIndex);
-	float4x4 SvPositionToDecalForSlice = ArrayIndex ? RightEyeSvPositionToDecal : SvPositionToDecal;
-#else
-	In.SvPosition.z = LookupDeviceZ(ScreenUV);
-	float4x4 SvPositionToDecalForSlice = SvPositionToDecal;
-#endif
-	In.SvPosition.w = ConvertFromDeviceZ(In.SvPosition.z);
-
-	float4 DecalVectorHom = mul(float4(In.SvPosition.xyz,1), SvPositionToDecalForSlice);
-	float3 OSPosition = DecalVectorHom.xyz / DecalVectorHom.w;
-
-	// clip content outside the decal
-	// not needed if we stencil out the decal but we do that only on large (screen space) ones
-	clip(OSPosition.xyz + 1.0f);
-	clip(1.0f - OSPosition.xyz);
-
-	float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(In.SvPosition);
 
 	float3 CameraVector = normalize(ResolvedView.TranslatedWorldCameraOrigin - TranslatedWorldPosition);
 
@@ -160,6 +50,18 @@ void FPixelShaderInOut_MainPS(inout FPixelShaderIn In, inout FPixelShaderOut Out
 	float2 DecalUVs = SwizzlePos.xy;
 
 	FMaterialPixelParameters MaterialParameters = MakeInitializedMaterialPixelParameters();
+	// Projected decal primitives read their primitive data from GPUScene, see ProjectedDecal.usf.
+	MaterialParameters.PrimitiveId = PrimitiveId;
+	// The fields the local vertex factory fills for instanced primitives: the instance is the decal, never faded per instance.
+#if USE_INSTANCE_CULLING
+	MaterialParameters.PerInstanceParams = float4(1, 1, 0, 0);
+#endif
+#if HAS_INSTANCE_LOCAL_TO_WORLD_PS
+	MaterialParameters.InstanceLocalToWorld = GetPrimitiveData(MaterialParameters).LocalToWorld;
+#endif
+#if HAS_INSTANCE_WORLD_TO_LOCAL_PS
+	MaterialParameters.InstanceWorldToLocal = GetPrimitiveData(MaterialParameters).WorldToLocal;
+#endif
 #if NUM_MATERIAL_TEXCOORDS
 	for(int CoordinateIndex = 0;CoordinateIndex < NUM_MATERIAL_TEXCOORDS;CoordinateIndex++)
 	{
@@ -173,7 +75,7 @@ void FPixelShaderInOut_MainPS(inout FPixelShaderIn In, inout FPixelShaderOut Out
 	MaterialParameters.ScreenPosition = SvPositionToResolvedScreenPosition(In.SvPosition);
 	MaterialParameters.LightVector = SwizzlePos;
 
-	MaterialParameters.AbsoluteWorldPosition = MaterialParameters.WorldPosition_NoOffsets = DFFastSubtract(TranslatedWorldPosition, PrimaryView.PreViewTranslation);
+	MaterialParameters.AbsoluteWorldPosition = MaterialParameters.WorldPosition_NoOffsets = DFFastSubtract(TranslatedWorldPosition, ResolvedView.PreViewTranslation);
 	MaterialParameters.WorldPosition_CamRelative = MaterialParameters.WorldPosition_NoOffsets_CamRelative = TranslatedWorldPosition;
 	MaterialParameters.LWCData = MakeMaterialLWCData(MaterialParameters);
 
@@ -184,7 +86,7 @@ void FPixelShaderInOut_MainPS(inout FPixelShaderIn In, inout FPixelShaderOut Out
 	FPixelMaterialInputs PixelMaterialInputs;
 	CalcPixelMaterialInputs(MaterialParameters, PixelMaterialInputs);
 	
-	const float DecalFading = saturate(4 - 4 * abs(SwizzlePos.z * 2 - 1)) * DecalParams.x;
+	const float DecalFading = saturate(4 - 4 * abs(SwizzlePos.z * 2 - 1)) * ResolvedDecal.ScreenSizeFade;
 
 #if SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE
 	FSubstratePixelHeader SubstrateHeader = MaterialParameters.GetFrontSubstrateHeader();
@@ -313,19 +215,3 @@ void FPixelShaderInOut_MainPS(inout FPixelShaderIn In, inout FPixelShaderOut Out
 	);
 #endif
 }
-
-void FPixelShaderInOut_MainPS(inout FPixelShaderIn In, inout FPixelShaderOut Out)
-{
-	FPixelShaderInOut_MainPS(In, Out, 0);
-}
-
-//#define PIXELSHADEROUTPUT_MRT0 (DECAL_RENDERTARGET_COUNT > 0)
-//#define PIXELSHADEROUTPUT_MRT1 (DECAL_RENDERTARGET_COUNT > 1)
-//#define PIXELSHADEROUTPUT_MRT2 (DECAL_RENDERTARGET_COUNT > 2)
-//#define PIXELSHADEROUTPUT_MRT3 (DECAL_RENDERTARGET_COUNT > 3)
-//#define PIXELSHADEROUTPUT_MRT4 (DECAL_RENDERTARGET_COUNT > 4)
-// all PIXELSHADEROUTPUT_ and "void FPixelShaderInOut_MainPS()" need to be setup before this include
-// this include generates the wrapper code to call MainPS()
-#include "PixelShaderOutputCommon.ush"
-
-#endif // IS_DECAL

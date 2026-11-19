@@ -2,6 +2,7 @@
 
 #include "NiagaraDecalRendererProperties.h"
 #include "NiagaraConstants.h"
+#include "NiagaraEmitter.h"
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraRenderer.h"
 #include "NiagaraRendererDecals.h"
@@ -271,9 +272,22 @@ void UNiagaraDecalRendererProperties::CacheFromCompiledData(const FNiagaraDataSe
 	InitParticleDataSetAccessor(DecalSizeDataSetAccessor, CompiledData, DecalSizeBinding);
 	InitParticleDataSetAccessor(DecalFadeDataSetAccessor, CompiledData, DecalFadeBinding);
 	InitParticleDataSetAccessor(DecalSortOrderDataSetAccessor, CompiledData, DecalSortOrderBinding);
+	// The data set names its variables without the Particles namespace.
+	const FName UniqueIDName = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_UNIQUE_ID).GetDataSetBindableVariable().GetName();
 	InitParticleDataSetAccessor(DecalColorDataSetAccessor, CompiledData, DecalColorBinding);
 	InitParticleDataSetAccessor(DecalVisibleAccessor, CompiledData, DecalVisibleBinding);
 	InitParticleDataSetAccessor(RendererVisibilityTagAccessor, CompiledData, RendererVisibilityTagBinding);
+
+	bSortOrderPerParticle = DecalSortOrderBinding.IsParticleBinding() && DecalSortOrderBinding.GetDataSetBindableVariable().GetName() != UniqueIDName;
+
+
+	RendererLayout.Initialize(ENiagaraDecalVFLayout::Num);
+	RendererLayout.SetVariableFromBinding(CompiledData, PositionBinding, ENiagaraDecalVFLayout::Position);
+	RendererLayout.SetVariableFromBinding(CompiledData, DecalOrientationBinding, ENiagaraDecalVFLayout::Orientation);
+	RendererLayout.SetVariableFromBinding(CompiledData, DecalSizeBinding, ENiagaraDecalVFLayout::Size);
+	RendererLayout.SetVariableFromBinding(CompiledData, DecalColorBinding, ENiagaraDecalVFLayout::Color);
+	RendererLayout.SetVariableFromBinding(CompiledData, DecalFadeBinding, ENiagaraDecalVFLayout::Fade);
+	RendererLayout.Finalize();
 }
 
 bool UNiagaraDecalRendererProperties::PopulateRequiredBindings(FNiagaraParameterStore& InParameterStore)
@@ -368,6 +382,33 @@ void UNiagaraDecalRendererProperties::GetRendererFeedback(const FVersionedNiagar
 		TArray<UMaterialInterface*> Materials;
 		GetUsedMaterials(nullptr, Materials);
 		MaterialParameters.GetFeedback(Materials, OutWarnings);
+	}
+
+	// Without persistent IDs the instance slots follow the GPU particle buffer, which reorders as particles die.
+	const FVersionedNiagaraEmitterData* EmitterData = InEmitter.GetEmitterData();
+	if (EmitterData && EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim && SourceMode == ENiagaraRendererSourceDataMode::Particles && !EmitterData->RequiresPersistentIDs())
+	{
+		OutWarnings.Emplace(
+			LOCTEXT("DecalGPUPersistentIDsDesc", "Decals of a GPU emitter draw in particle buffer order unless the emitter has persistent IDs. Overlapping decals can then change their draw order from frame to frame as particles die. Enable 'Requires Persistent IDs' on the emitter to keep the order stable."),
+			LOCTEXT("DecalGPUPersistentIDsSummary", "Overlapping decals of a GPU emitter can flicker without persistent IDs."),
+			LOCTEXT("DecalGPUPersistentIDsFix", "Enable Requires Persistent IDs"),
+			FNiagaraRendererFeedbackFix::CreateLambda([WeakEmitter = InEmitter.ToWeakPtr()]()
+			{
+				FVersionedNiagaraEmitter VersionedEmitter = WeakEmitter.ResolveWeakPtr();
+				FVersionedNiagaraEmitterData* VersionedEmitterData = VersionedEmitter.GetEmitterData();
+				if (VersionedEmitterData == nullptr)
+				{
+					return;
+				}
+
+				VersionedEmitter.Emitter->Modify();
+				VersionedEmitterData->bRequiresPersistentIDs = true;
+
+				// The property change recompiles the emitter.
+				FProperty* Property = FindFProperty<FProperty>(FVersionedNiagaraEmitterData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FVersionedNiagaraEmitterData, bRequiresPersistentIDs));
+				FPropertyChangedEvent PropertyChangedEvent(Property);
+				VersionedEmitter.Emitter->PostEditChangeVersionedProperty(PropertyChangedEvent, VersionedEmitter.Version);
+			}));
 	}
 }
 

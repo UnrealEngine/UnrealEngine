@@ -13,7 +13,6 @@ DebugViewModeRendering.cpp: Contains definitions for rendering debug viewmodes.
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DebugViewModeHelpers.h"
 #include "DebugViewModeInterface.h"
-#include "DecalRenderingShared.h"
 #include "DepthRendering.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"

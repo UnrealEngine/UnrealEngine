@@ -13,7 +13,6 @@
 #include "ShaderBaseClasses.h"
 #include "DepthRendering.h"
 #include "DecalRenderingCommon.h"
-#include "DecalRenderingShared.h"
 #include "CompositionLighting/PostProcessDeferredDecals.h"
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
@@ -23,6 +22,14 @@
 #include "SimpleMeshDrawCommandPass.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "PSOPrecacheSettings.h"
+#include "DecalSceneExtension.h"
+#include "LocalVertexFactory.h"
+#include "SceneProxies/DecalSceneProxy.h"
+#include "MobileBasePassRendering.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
+#include "Materials/Material.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "ReadOnlyCVARCache.h"
 
 static TAutoConsoleVariable<int32> CVarParallelMeshDecal(
 	TEXT("r.ParallelMeshDecal"),
@@ -55,6 +62,70 @@ static FRHIDepthStencilState* GetMeshDecalDepthStencilState(EDecalRenderTargetMo
 }
 
 
+/**
+ * Projected decals draw the back faces of their box with a depth-fail style test (back face farther than the scene),
+ * no depth write. One view independent state, the pixel shader clips to the box. Receive-decal stencil as mesh decals.
+ */
+static FRHIDepthStencilState* GetProjectedDecalDepthStencilState(EDecalRenderTargetMode InRenderTargetMode)
+{
+	if (InRenderTargetMode == EDecalRenderTargetMode::DBuffer)
+	{
+		// DBuffer handles ReceiveDecal state in the receiver material.
+		return TStaticDepthStencilState<false, CF_DepthFartherOrEqual>::GetRHI();
+	}
+	else
+	{
+		// GBuffer handles ReceiveDecal state using stencil.
+		return TStaticDepthStencilState<
+			false, CF_DepthFartherOrEqual,
+			true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
+			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+			GetMeshDecalStencilRef(), 0>::GetRHI();
+	}
+}
+
+/** Projected decals draw the back faces of the unit box, see FDecalSceneProxy. */
+static ERasterizerCullMode GetProjectedDecalCullMode(const FMeshPassProcessor::FMeshDrawingPolicyOverrideSettings& InOverrideSettings)
+{
+	const bool bReverseCulling = EnumHasAnyFlags(InOverrideSettings.MeshOverrideFlags, EDrawingPolicyOverrideFlags::ReverseCullMode);
+	return bReverseCulling ? CM_CCW : CM_CW;
+}
+
+/** Projected decal shaders only exist for the decal box (local vertex factory), on desktop and mobile platforms. */
+static bool ShouldCompileProjectedDecalPermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
+{
+	return Parameters.MaterialParameters.MaterialDomain == MD_DeferredDecal
+		&& Parameters.VertexFactoryType == &FLocalVertexFactory::StaticType;
+}
+
+/**
+ * Mesh decal shaders draw decal materials applied to meshes. The local vertex factory compiles for every decal material
+ * because of the projected decal box, so the mesh decal shaders ask for the mesh usage it waives for the box.
+ */
+static bool ShouldCompileMeshDecalPermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
+{
+	if (Parameters.MaterialParameters.MaterialDomain != MD_DeferredDecal)
+	{
+		return false;
+	}
+
+	if (Parameters.VertexFactoryType != &FLocalVertexFactory::StaticType)
+	{
+		return true;
+	}
+
+	return FLocalVertexFactory::IsSelectedByMaterialUsage(Parameters.Platform, Parameters.MaterialParameters);
+}
+
+EDecalRenderStage GetMeshDecalPassRenderStage(const ERHIFeatureLevel::Type InFeatureLevel, const EDecalRenderTargetMode InRenderTargetMode, const EShadingPath InShadingPath)
+{
+	if (InShadingPath == EShadingPath::Mobile && InRenderTargetMode == EDecalRenderTargetMode::SceneColor && IsUsingDBuffers(GetFeatureLevelShaderPlatform(InFeatureLevel)))
+	{
+		return EDecalRenderStage::Emissive;
+	}
+	return DecalRendering::GetRenderStage(InRenderTargetMode, InShadingPath);
+}
+
 class FMeshDecalsVS : public FMeshMaterialShader
 {
 public:
@@ -62,7 +133,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		return (Parameters.MaterialParameters.MaterialDomain == MD_DeferredDecal);
+		return ShouldCompileMeshDecalPermutation(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -86,7 +157,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		return (Parameters.MaterialParameters.MaterialDomain == MD_DeferredDecal) &&
+		return ShouldCompileMeshDecalPermutation(Parameters) &&
 			DecalRendering::GetBaseRenderStage(DecalRendering::ComputeDecalBlendDesc(Parameters.Platform, Parameters.MaterialParameters)) != EDecalRenderStage::None;
 	}
 
@@ -111,7 +182,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		return (Parameters.MaterialParameters.MaterialDomain == MD_DeferredDecal) &&
+		return ShouldCompileMeshDecalPermutation(Parameters) &&
 			DecalRendering::IsCompatibleWithRenderStage(DecalRendering::ComputeDecalBlendDesc(Parameters.Platform, Parameters.MaterialParameters), EDecalRenderStage::Emissive);
 	}
 
@@ -136,7 +207,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		return (Parameters.MaterialParameters.MaterialDomain == MD_DeferredDecal) &&
+		return ShouldCompileMeshDecalPermutation(Parameters) &&
 			DecalRendering::IsCompatibleWithRenderStage(DecalRendering::ComputeDecalBlendDesc(Parameters.Platform, Parameters.MaterialParameters), EDecalRenderStage::AmbientOcclusion);
 	}
 
@@ -153,6 +224,164 @@ public:
 };
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FMeshDecalsAmbientOcclusionPS, TEXT("/Engine/Private/MeshDecals.usf"), TEXT("MainPS"), SF_Pixel);
+
+class FProjectedDecalVS : public FMeshMaterialShader
+{
+public:
+	DECLARE_SHADER_TYPE(FProjectedDecalVS, MeshMaterial);
+
+	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileProjectedDecalPermutation(Parameters);
+	}
+
+	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("SUBSTRATE_INLINE_SHADING"), 1);
+	}
+
+	FProjectedDecalVS() = default;
+	FProjectedDecalVS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FMeshMaterialShader(Initializer)
+	{}
+};
+
+IMPLEMENT_MATERIAL_SHADER_TYPE(, FProjectedDecalVS, TEXT("/Engine/Private/ProjectedDecal.usf"), TEXT("MainVS"), SF_Vertex);
+
+class FProjectedDecalPS : public FMeshMaterialShader
+{
+public:
+	DECLARE_SHADER_TYPE(FProjectedDecalPS, MeshMaterial);
+
+	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileProjectedDecalPermutation(Parameters) &&
+			DecalRendering::GetBaseRenderStage(DecalRendering::ComputeDecalBlendDesc(Parameters.Platform, Parameters.MaterialParameters)) != EDecalRenderStage::None;
+	}
+
+	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		const FDecalBlendDesc DecalBlendDesc = DecalRendering::ComputeDecalBlendDesc(Parameters.Platform, Parameters.MaterialParameters);
+		DecalRendering::ModifyCompilationEnvironment(Parameters.Platform, DecalBlendDesc, EDecalRenderStage::None, OutEnvironment);
+		if (DecalRendering::GetBaseRenderStage(DecalBlendDesc) == EDecalRenderStage::Mobile)
+		{
+			// Mobile forward shading lights the decal colour (MobileLightingCommon.ush ForwardDecalLighting).
+			OutEnvironment.SetDefine(TEXT("DECAL_MOBILE_FORWARD_LIT"), FReadOnlyCVARCache::MobileForwardDecalLighting() != 0 ? 1u : 0u);
+		}
+	}
+
+	FProjectedDecalPS() = default;
+	FProjectedDecalPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FMeshMaterialShader(Initializer)
+	{
+		MobileDirectionalLightBufferParam.Bind(Initializer.ParameterMap, FMobileDirectionalLightShaderParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName());
+		MobileReflectionCaptureParam.Bind(Initializer.ParameterMap, FMobileReflectionCaptureShaderParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName());
+	}
+
+	void GetShaderBindings(
+		const FScene* InScene,
+		ERHIFeatureLevel::Type InFeatureLevel,
+		const FPrimitiveSceneProxy* InPrimitiveSceneProxy,
+		const FMaterialRenderProxy& InMaterialRenderProxy,
+		const FMaterial& InMaterial,
+		const FMeshMaterialShaderElementData& InShaderElementData,
+		FMeshDrawSingleShaderBindings& OutShaderBindings) const
+	{
+		FMeshMaterialShader::GetShaderBindings(InScene, InFeatureLevel, InPrimitiveSceneProxy, InMaterialRenderProxy, InMaterial, InShaderElementData, OutShaderBindings);
+
+		// Mobile forward lit decals, the same buffers as the former mobile per-decal shader (decals have lighting channel mask 0).
+		if (MobileDirectionalLightBufferParam.IsBound() && InScene)
+		{
+			const int32 UniformBufferIndex = FMath::Clamp(FReadOnlyCVARCache::MobileForwardDecalLighting(), 1, 3);
+			OutShaderBindings.Add(MobileDirectionalLightBufferParam, InScene->UniformBuffers.MobileDirectionalLightUniformBuffers[UniformBufferIndex]);
+		}
+
+		if (MobileReflectionCaptureParam.IsBound())
+		{
+			const bool bUseSkyReflection = InScene &&
+				((InScene->SkyLight && InScene->SkyLight->ProcessedTexture && InScene->SkyLight->ProcessedTexture->TextureRHI) || InScene->CanSampleSkyLightRealTimeCaptureData());
+			OutShaderBindings.Add(MobileReflectionCaptureParam, bUseSkyReflection
+				? InScene->UniformBuffers.MobileSkyReflectionUniformBuffer.GetReference()
+				: GDefaultMobileReflectionCaptureUniformBuffer.GetUniformBufferRHI());
+		}
+	}
+
+private:
+	LAYOUT_FIELD(FShaderUniformBufferParameter, MobileDirectionalLightBufferParam);
+	LAYOUT_FIELD(FShaderUniformBufferParameter, MobileReflectionCaptureParam);
+};
+
+IMPLEMENT_MATERIAL_SHADER_TYPE(, FProjectedDecalPS, TEXT("/Engine/Private/ProjectedDecal.usf"), TEXT("MainPS"), SF_Pixel);
+
+class FProjectedDecalEmissivePS : public FProjectedDecalPS
+{
+public:
+	DECLARE_SHADER_TYPE(FProjectedDecalEmissivePS, MeshMaterial);
+
+	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileProjectedDecalPermutation(Parameters) &&
+			DecalRendering::IsCompatibleWithRenderStage(DecalRendering::ComputeDecalBlendDesc(Parameters.Platform, Parameters.MaterialParameters), EDecalRenderStage::Emissive);
+	}
+
+	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		DecalRendering::ModifyCompilationEnvironment(Parameters.Platform, DecalRendering::ComputeDecalBlendDesc(Parameters.Platform, Parameters.MaterialParameters), EDecalRenderStage::Emissive, OutEnvironment);
+	}
+
+	FProjectedDecalEmissivePS() = default;
+	FProjectedDecalEmissivePS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FProjectedDecalPS(Initializer)
+	{}
+};
+
+IMPLEMENT_MATERIAL_SHADER_TYPE(, FProjectedDecalEmissivePS, TEXT("/Engine/Private/ProjectedDecal.usf"), TEXT("MainPS"), SF_Pixel);
+
+class FProjectedDecalAmbientOcclusionPS : public FProjectedDecalPS
+{
+public:
+	DECLARE_SHADER_TYPE(FProjectedDecalAmbientOcclusionPS, MeshMaterial);
+
+	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileProjectedDecalPermutation(Parameters) &&
+			DecalRendering::IsCompatibleWithRenderStage(DecalRendering::ComputeDecalBlendDesc(Parameters.Platform, Parameters.MaterialParameters), EDecalRenderStage::AmbientOcclusion);
+	}
+
+	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		DecalRendering::ModifyCompilationEnvironment(Parameters.Platform, DecalRendering::ComputeDecalBlendDesc(Parameters.Platform, Parameters.MaterialParameters), EDecalRenderStage::AmbientOcclusion, OutEnvironment);
+	}
+
+	FProjectedDecalAmbientOcclusionPS() = default;
+	FProjectedDecalAmbientOcclusionPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FProjectedDecalPS(Initializer)
+	{}
+};
+
+IMPLEMENT_MATERIAL_SHADER_TYPE(, FProjectedDecalAmbientOcclusionPS, TEXT("/Engine/Private/ProjectedDecal.usf"), TEXT("MainPS"), SF_Pixel);
+
+/** Adds the projected decal shader types of a decal render stage. */
+static void AddProjectedDecalShaderTypes(EDecalRenderStage InDecalRenderStage, FMaterialShaderTypes& OutShaderTypes)
+{
+	OutShaderTypes.AddShaderType<FProjectedDecalVS>();
+	if (InDecalRenderStage == EDecalRenderStage::Emissive)
+	{
+		OutShaderTypes.AddShaderType<FProjectedDecalEmissivePS>();
+	}
+	else if (InDecalRenderStage == EDecalRenderStage::AmbientOcclusion)
+	{
+		OutShaderTypes.AddShaderType<FProjectedDecalAmbientOcclusionPS>();
+	}
+	else
+	{
+		OutShaderTypes.AddShaderType<FProjectedDecalPS>();
+	}
+}
 
 class FMeshDecalMeshProcessor : public FMeshPassProcessor
 {
@@ -192,6 +421,26 @@ private:
 		ERasterizerFillMode MeshFillMode,
 		ERasterizerCullMode MeshCullMode);
 
+	/** Projected decal (FDecalSceneProxy) branch: unit box, back faces, projected decal shaders and sort key. */
+	bool ProcessProjectedDecal(
+		const FMeshBatch& InMeshBatch,
+		const uint64 InBatchElementMask,
+		const int32 InStaticMeshId,
+		const FDecalSceneProxy& InDecalProxy,
+		const FMaterialRenderProxy& InMaterialRenderProxy,
+		const FMaterial& InMaterialResource,
+		const FDecalBlendDesc InDecalBlendDesc,
+		const ERasterizerFillMode InMeshFillMode,
+		const ERasterizerCullMode InMeshCullMode);
+
+	void CollectProjectedDecalPSOInitializers(
+		const FSceneTexturesConfig& InSceneTexturesConfig,
+		const FPSOPrecacheVertexFactoryData& InVertexFactoryData,
+		const FMaterial& InMaterial,
+		const FDecalBlendDesc InDecalBlendDesc,
+		const EDecalRenderStage InDecalRenderStage,
+		TArray<FPSOPrecacheData>& OutPSOInitializers);
+
 	void CollectDeferredDecalMeshPSOInitializers(
 		const FSceneTexturesConfig& SceneTexturesConfig,
 		const FPSOPrecacheVertexFactoryData& VertexFactoryData,
@@ -204,6 +453,7 @@ private:
 	FMeshPassProcessorRenderState PassDrawRenderState;
 	const EDecalRenderStage PassDecalStage;
 	const EDecalRenderTargetMode RenderTargetMode;
+	const EShadingPath MeshPassShadingPath;
 };
 
 IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(DeferredDecals);
@@ -217,8 +467,9 @@ FMeshDecalMeshProcessor::FMeshDecalMeshProcessor(const FScene* Scene,
 	EShadingPath ShadingPath,
 	FMeshPassDrawListContext* InDrawListContext)
 	: FMeshPassProcessor(DecalRendering::GetMeshPassType(InRenderTargetMode), Scene, InFeatureLevel, InViewIfDynamicMeshCommand, InDrawListContext)
-	, PassDecalStage(DecalRendering::GetRenderStage(InRenderTargetMode, ShadingPath))
+	, PassDecalStage(GetMeshDecalPassRenderStage(InFeatureLevel, InRenderTargetMode, ShadingPath))
 	, RenderTargetMode(InRenderTargetMode)
+	, MeshPassShadingPath(ShadingPath)
 {
 	PassDrawRenderState.SetDepthStencilState(GetMeshDecalDepthStencilState(RenderTargetMode));
 }
@@ -265,9 +516,13 @@ bool FMeshDecalMeshProcessor::TryAddMeshBatch(
 
 			if (bShouldRender)
 			{
+				const bool bProjectedDecal = PrimitiveSceneProxy && PrimitiveSceneProxy->IsProjectedDecal();
 				const FMeshDrawingPolicyOverrideSettings OverrideSettings = ComputeMeshOverrideSettings(MeshBatch);
-				ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(Material, OverrideSettings);
-				ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(Material, OverrideSettings);
+				// Projected decals always fill their box (as their precached PSOs do), box edges alone project nothing.
+				ERasterizerFillMode MeshFillMode = bProjectedDecal ? FM_Solid : ComputeMeshFillMode(Material, OverrideSettings);
+				ERasterizerCullMode MeshCullMode = bProjectedDecal ? GetProjectedDecalCullMode(OverrideSettings) : ComputeMeshCullMode(Material, OverrideSettings);
+
+				PassDrawRenderState.SetDepthStencilState(bProjectedDecal ? GetProjectedDecalDepthStencilState(RenderTargetMode) : GetMeshDecalDepthStencilState(RenderTargetMode));
 
 				if (ViewIfDynamicMeshCommand && ViewIfDynamicMeshCommand->Family->UseDebugViewPS())
 				{
@@ -291,6 +546,12 @@ bool FMeshDecalMeshProcessor::TryAddMeshBatch(
 				if (RenderTargetMode != EDecalRenderTargetMode::DBuffer)
 				{
 					PassDrawRenderState.SetStencilRef(GetMeshDecalStencilRef());
+				}
+
+				if (bProjectedDecal)
+				{
+					const FDecalSceneProxy& DecalProxy = static_cast<const FDecalSceneProxy&>(*PrimitiveSceneProxy);
+					return ProcessProjectedDecal(MeshBatch, BatchElementMask, StaticMeshId, DecalProxy, MaterialRenderProxy, Material, DecalBlendDesc, MeshFillMode, MeshCullMode);
 				}
 
 				return Process(MeshBatch, BatchElementMask, StaticMeshId, PrimitiveSceneProxy, MaterialRenderProxy, Material, MeshFillMode, MeshCullMode);
@@ -346,11 +607,9 @@ bool FMeshDecalMeshProcessor::Process(
 	FMeshMaterialShaderElementData ShaderElementData;
 	ShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, StaticMeshId, true);
 
-	// Use BasePass sort key layout but replace the "Masked" highest priority bits with TranslucencySortPriority.
+	// Mesh and projected decals share the sort key policy of the decal scene extension: priority first, mesh decals first on ties.
 	FMeshDrawCommandSortKey SortKey;
-	SortKey.BasePass.VertexShaderHash = MeshDecalPassShaders.VertexShader.GetSortKey() & 0xFFFF;
-	SortKey.BasePass.PixelShaderHash = MeshDecalPassShaders.PixelShader.GetSortKey();
-	SortKey.BasePass.Masked = PrimitiveSceneProxy->GetTranslucencySortPriority();
+	SortKey.PackedData = DecalSortKey::MakeMeshDecalKey(PrimitiveSceneProxy->GetTranslucencySortPriority(), MeshDecalPassShaders.VertexShader.GetSortKey(), MeshDecalPassShaders.PixelShader.GetSortKey());
 
 	BuildMeshDrawCommands(
 		MeshBatch,
@@ -367,6 +626,117 @@ bool FMeshDecalMeshProcessor::Process(
 		ShaderElementData);
 
 	return true;
+}
+
+bool FMeshDecalMeshProcessor::ProcessProjectedDecal(
+	const FMeshBatch& InMeshBatch,
+	const uint64 InBatchElementMask,
+	const int32 InStaticMeshId,
+	const FDecalSceneProxy& InDecalProxy,
+	const FMaterialRenderProxy& InMaterialRenderProxy,
+	const FMaterial& InMaterialResource,
+	const FDecalBlendDesc InDecalBlendDesc,
+	const ERasterizerFillMode InMeshFillMode,
+	const ERasterizerCullMode InMeshCullMode)
+{
+	FMaterialShaderTypes ShaderTypes;
+	AddProjectedDecalShaderTypes(PassDecalStage, ShaderTypes);
+
+	FMaterialShaders Shaders;
+	if (!InMaterialResource.TryGetShaders(ShaderTypes, InMeshBatch.VertexFactory->GetType(), Shaders))
+	{
+		// Skip rendering if any shaders missing
+		return false;
+	}
+
+	TMeshProcessorShaders<FProjectedDecalVS, FProjectedDecalPS> PassShaders;
+	Shaders.TryGetVertexShader(PassShaders.VertexShader);
+	Shaders.TryGetPixelShader(PassShaders.PixelShader);
+
+	FMeshMaterialShaderElementData ShaderElementData;
+	ShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, &InDecalProxy, InMeshBatch, InStaticMeshId, true);
+
+	FMeshDrawCommandSortKey SortKey;
+	SortKey.PackedData = FDecalSceneExtension::GetSortKey(InDecalProxy.GetSortOrder(), InDecalProxy.GetPrimitiveComponentId(), InMaterialRenderProxy, InDecalBlendDesc);
+
+	BuildMeshDrawCommands(
+		InMeshBatch,
+		InBatchElementMask,
+		&InDecalProxy,
+		InMaterialRenderProxy,
+		InMaterialResource,
+		PassDrawRenderState,
+		PassShaders,
+		InMeshFillMode,
+		InMeshCullMode,
+		SortKey,
+		EMeshPassFeatures::Default,
+		ShaderElementData);
+
+	return true;
+}
+
+void FMeshDecalMeshProcessor::CollectProjectedDecalPSOInitializers(
+	const FSceneTexturesConfig& InSceneTexturesConfig,
+	const FPSOPrecacheVertexFactoryData& InVertexFactoryData,
+	const FMaterial& InMaterial,
+	const FDecalBlendDesc InDecalBlendDesc,
+	const EDecalRenderStage InDecalRenderStage,
+	TArray<FPSOPrecacheData>& OutPSOInitializers)
+{
+	if (InVertexFactoryData.VertexFactoryType != &FLocalVertexFactory::StaticType)
+	{
+		return;
+	}
+
+	const EDecalRenderTargetMode LocalRenderTargetMode = DecalRendering::GetRenderTargetMode(ShaderPlatform, InDecalBlendDesc, InDecalRenderStage);
+	PassDrawRenderState.SetBlendState(DecalRendering::GetDecalBlendState(InDecalBlendDesc, InDecalRenderStage, LocalRenderTargetMode));
+	PassDrawRenderState.SetDepthStencilState(GetProjectedDecalDepthStencilState(LocalRenderTargetMode));
+
+	FMaterialShaderTypes ShaderTypes;
+	AddProjectedDecalShaderTypes(InDecalRenderStage, ShaderTypes);
+
+	FMaterialShaders Shaders;
+	if (!InMaterial.TryGetShaders(ShaderTypes, InVertexFactoryData.VertexFactoryType, Shaders))
+	{
+		return;
+	}
+
+	TMeshProcessorShaders<FProjectedDecalVS, FProjectedDecalPS> PassShaders;
+	Shaders.TryGetVertexShader(PassShaders.VertexShader);
+	Shaders.TryGetPixelShader(PassShaders.PixelShader);
+
+	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
+	GetDeferredDecalRenderTargetsInfo(InSceneTexturesConfig, LocalRenderTargetMode, RenderTargetsInfo);
+
+	uint8 SubpassIndex = 0;
+	ESubpassHint SubpassHint = ESubpassHint::None;
+	if (FeatureLevel == ERHIFeatureLevel::ES3_1)
+	{
+		// Mobile draws decals in the depth-read subpass after the base pass, as mesh decals.
+		SubpassHint = GetSubpassHint(InSceneTexturesConfig.ShaderPlatform, InSceneTexturesConfig.bIsUsingGBuffers, InSceneTexturesConfig.bRequireMultiView, InSceneTexturesConfig.NumSamples);
+		SubpassIndex = (SubpassHint != ESubpassHint::None) ? 1 : 0;
+	}
+
+	// Negative scale decals draw with the reversed cull mode.
+	for (const ERasterizerCullMode CullMode : { CM_CW, CM_CCW })
+	{
+		AddGraphicsPipelineStateInitializer(
+			InVertexFactoryData,
+			InMaterial,
+			PassDrawRenderState,
+			RenderTargetsInfo,
+			PassShaders,
+			FM_Solid,
+			CullMode,
+			PT_TriangleList,
+			EMeshPassFeatures::Default,
+			SubpassHint,
+			SubpassIndex,
+			true /*bRequired*/,
+			PSOCollectorIndex,
+			OutPSOInitializers);
+	}
 }
 
 void FMeshDecalMeshProcessor::CollectDeferredDecalMeshPSOInitializers(	
@@ -474,8 +844,8 @@ void FMeshDecalMeshProcessor::CollectPSOInitializers(
 			continue;
 		}
 		
-		// Collect decal pass PSOs
-		CollectDeferredDecalPassPSOInitializers(PSOCollectorIndex, FeatureLevel, SceneTexturesConfig, Material, LocalDecalRenderStage, PSOInitializers);
+		// Collect projected decal (decal box) PSOs
+		CollectProjectedDecalPSOInitializers(SceneTexturesConfig, VertexFactoryData, Material, DecalBlendDesc, LocalDecalRenderStage, PSOInitializers);
 		
 		// Collect decal mesh PSOs
 		CollectDeferredDecalMeshPSOInitializers(SceneTexturesConfig, VertexFactoryData, PreCacheParams, Material, DecalBlendDesc, LocalDecalRenderStage, PSOInitializers);
@@ -595,7 +965,7 @@ void DrawDecalMeshCommands(
 
 bool HasAnyDrawCommandDecalCount(
 	EDecalRenderStage DecalRenderStage,
-	FViewInfo& View)
+	const FViewInfo& View)
 {
 	switch (DecalRenderStage)
 	{

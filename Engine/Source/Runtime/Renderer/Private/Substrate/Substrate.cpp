@@ -16,7 +16,7 @@
 #include "EngineAnalytics.h"
 #include "SystemTextures.h"
 #include "DBufferTextures.h"
-#include "DecalRenderingShared.h"
+#include "DecalRenderingCommon.h"
 #include "CompositionLighting/PostProcessDeferredDecals.h"
 #include "MegaLights/MegaLights.h"
 
@@ -2003,17 +2003,10 @@ void AddSubstrateDBufferBasePass(
 	TArray<FViewInfo>& Views, 
 	const FSceneTextures& InSceneTextures,
 	FDBufferTextures& DBufferTextures, 
-	FDecalVisibilityTaskData* DecalVisibility, 
 	FInstanceCullingManager& InstanceCullingManager, 
 	const FSubstrateSceneData& SubstrateSceneData)
 {
-	if (!IsSubstrateEnabled() || DecalVisibility == nullptr)
-	{
-		return;
-	}
-
-	int32 DecalViewOffset = DecalVisibility->GetViewOffset(Views);
-	if (DecalViewOffset == INDEX_NONE)
+	if (!IsSubstrateEnabled())
 	{
 		return;
 	}
@@ -2024,7 +2017,7 @@ void AddSubstrateDBufferBasePass(
 	{
 		FViewInfo& View = Views[ViewIndex];
 
-		const bool bEnableDecals = IsDBufferPassEnabled(View.GetShaderPlatform()) && DecalVisibility->HasStage(DecalViewOffset, ViewIndex, EDecalRenderStage::BeforeBasePass);
+		const bool bEnableDecals = IsDBufferPassEnabled(View.GetShaderPlatform()) && IsDecalStageEnabled(View, EDecalRenderStage::BeforeBasePass);
 		if (bEnableDecals)
 		{
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
@@ -2032,8 +2025,7 @@ void AddSubstrateDBufferBasePass(
 
 			View.BeginRenderView();
 			FDeferredDecalPassTextures DecalPassTextures = GetDeferredDecalPassTextures(GraphBuilder, View, InSceneTextures, &DBufferTextures, EDecalRenderStage::BeforeBasePass);
-			TConstArrayView<const FVisibleDecal*> SortedDecals = DecalVisibility->FinishRelevantDecals(DecalViewOffset, ViewIndex, EDecalRenderStage::BeforeBasePass);
-			AddDeferredDecalPass(GraphBuilder, View, SortedDecals, DecalPassTextures, InstanceCullingManager, EDecalRenderStage::BeforeBasePass);
+			AddDeferredDecalPass(GraphBuilder, View, DecalPassTextures, InstanceCullingManager, EDecalRenderStage::BeforeBasePass);
 		}
 	}
 }

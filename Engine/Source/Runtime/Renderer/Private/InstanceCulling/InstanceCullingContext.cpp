@@ -1735,8 +1735,11 @@ void FInstanceCullingContext::SetupDrawCommands(
 		const bool bForceInstanceCulling = EnumHasAnyFlags(VisibleMeshDrawCommand.Flags, EFVisibleMeshDrawCommandFlags::ForceInstanceCulling) || (GOcclusionForceInstanceCulling != 0);
 		const bool bPreserveInstanceOrder = bOrderPreservationEnabled && EnumHasAnyFlags(VisibleMeshDrawCommand.Flags, EFVisibleMeshDrawCommandFlags::PreserveInstanceOrder);
 		const bool bUseIndirectDraw = bFetchInstanceCountFromScene || bAlwaysUseIndirectDraws || bForceInstanceCulling || (VisibleMeshDrawCommand.NumRuns > 0 || MeshDrawCommand->NumInstances > 1);
-		// UniformBufferView path and instance order preservation do not support merging ISM draws atm
-		const bool bCompactIdenticalCommands = bInCompactIdenticalCommands && !(bUseIndirectDraw && bPreserveInstanceOrder) 
+		// Commands that ask for a fixed instance order never share a draw. Merged draws place their instances with atomics, in no
+		// fixed order, so this holds also where order preservation is disabled. A command alone in its draw keeps its order
+		// through instance compaction where that is enabled.
+		const bool bRequestsInstanceOrder = EnumHasAnyFlags(VisibleMeshDrawCommand.Flags, EFVisibleMeshDrawCommandFlags::PreserveInstanceOrder);
+		const bool bCompactIdenticalCommands = bInCompactIdenticalCommands && !bRequestsInstanceOrder
 			&& (bUsesUniformBufferView ? (CurrentAutoInstanceCount < MaxCompactedDrawCommands && !bUseIndirectDraw) : true);
 
 		const bool bChangedDrawMode = bPrevUseIndirectDraw != bUseIndirectDraw;

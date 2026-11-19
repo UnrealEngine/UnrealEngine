@@ -66,6 +66,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/DecalComponent.h"
 #include "EngineFontServices.h"
 #include "Engine/Texture2D.h"
 #include "Engine/Texture2DArray.h"
@@ -378,6 +379,8 @@ void FEngineModule::StartupModule()
 	IPrimitiveComponent::AddImplementer(TComponentInterfaceImplementation<IPrimitiveComponent>{UPrimitiveComponent::StaticClass(),  [](UObject* Obj){return Cast<UPrimitiveComponent>(Obj)->GetPrimitiveComponentInterface();}});
 	IStaticMeshComponent::AddImplementer(TComponentInterfaceImplementation<IStaticMeshComponent>{UStaticMeshComponent::StaticClass(), [](UObject* Obj){return Cast<UStaticMeshComponent>(Obj)->GetStaticMeshComponentInterface();}});
 	ISkinnedMeshComponent::AddImplementer(TComponentInterfaceImplementation<ISkinnedMeshComponent>{USkinnedMeshComponent::StaticClass(), [](UObject* Obj) {return Cast<USkinnedMeshComponent>(Obj)->GetSkinnedMeshComponentInterface();}});
+	// Decal components are scene components that own a decal primitive. Implementers also provide the interface.
+	IPrimitiveComponent::AddImplementer(TComponentInterfaceImplementation<IPrimitiveComponent>{UDecalComponent::StaticClass(), [](UObject* Obj){return Cast<UDecalComponent>(Obj)->GetPrimitiveComponentInterface();}});
 
 	IPrimitiveComponent::AddProvider({AActor::StaticClass(),  [](UObject* Obj) -> IPrimitiveComponent*
 	{
@@ -456,6 +459,7 @@ void FEngineModule::ShutdownModule()
 	IStaticMeshComponent::RemoveImplementer(UStaticMeshComponent::StaticClass());
 	ISkinnedMeshComponent::RemoveImplementer(USkinnedMeshComponent::StaticClass());
 	IPrimitiveComponent::RemoveProvider(AActor::StaticClass());
+	IPrimitiveComponent::RemoveImplementer(UDecalComponent::StaticClass());
 
 	UE::Net::ShutdownEngineNetObjectFactories();
 

@@ -67,10 +67,11 @@ struct FInstanceDataBufferHeader
 	uint32 PayloadDataStride = 0u;
 	FInstanceDataFlags Flags;
 	bool bInstanceDataIsGPUOnly : 1 = false;
+	uint8 NumPayloadExtensionFloat4s = 0u;
 
 	inline bool operator==(const FInstanceDataBufferHeader& Other) const
 	{
-		return NumInstances == Other.NumInstances && PayloadDataStride == Other.PayloadDataStride && Flags == Other.Flags && bInstanceDataIsGPUOnly == Other.bInstanceDataIsGPUOnly;
+		return NumInstances == Other.NumInstances && PayloadDataStride == Other.PayloadDataStride && Flags == Other.Flags && bInstanceDataIsGPUOnly == Other.bInstanceDataIsGPUOnly && NumPayloadExtensionFloat4s == Other.NumPayloadExtensionFloat4s;
 	}
 
 	ENGINE_API static const FInstanceDataBufferHeader SinglePrimitiveHeader;

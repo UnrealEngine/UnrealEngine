@@ -8,19 +8,16 @@
 
 #define SUBSTRATE_INLINE_SHADING 1
 
+#if RAYCALLABLESHADER
+// The callable shader reads the decal from GPUScene (primitive and instance data, per-instance payload extension),
+// whatever the material uses. Materials see the decal through the GetPrimitiveData override (DecalPrimitiveData.ush).
+#undef VF_SUPPORTS_PRIMITIVE_SCENE_DATA
+#define VF_SUPPORTS_PRIMITIVE_SCENE_DATA 1
+#endif
+
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/RayTracing/RayTracingCommon.ush"
 #include "/Engine/Private/PathTracing/PathTracingShaderUtils.ush"
-
-#define DecalPositionHigh RayTracingDecalParameters.DecalPositionHigh
-#define WorldToDecal RayTracingDecalParameters.WorldToDecal
-#define SvPositionToDecal WorldToDecal
-#define DecalToWorld RayTracingDecalParameters.DecalToWorld
-#define DecalToWorldInvScale RayTracingDecalParameters.DecalToWorldInvScale
-#define DecalOrientation RayTracingDecalParameters.DecalOrientation
-#define DecalParams RayTracingDecalParameters.DecalParams
-#define DecalColorParam RayTracingDecalParameters.DecalColorParam
-#define DecalWriteFlags RayTracingDecalParameters.DecalWriteFlags
 
 // Only the callable shader draws a decal box. The mesh decal hit groups built from this file use their mesh's primitive data.
 #if DECAL_PRIMITIVE
@@ -29,6 +26,9 @@
 #include "/Engine/Generated/Material.ush"
 #if DECAL_PRIMITIVE
 #include "/Engine/Private/DecalPrimitiveData.ush"
+#endif
+#if RAYCALLABLESHADER
+#include "/Engine/Private/DecalSceneData.ush"
 #endif
 
 
@@ -108,13 +108,47 @@ FDecalData GetDecalData(FPixelMaterialInputs PixelMaterialInputs, FMaterialPixel
 
 
 #if RAYCALLABLESHADER
+/** Fills ResolvedDecal from GPUScene. Returns false when the decal contributes nothing (hidden instance, faded out by screen size). */
+bool SetupResolvedDecal(uint InstanceId)
+{
+	const FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
+	if (!InstanceData.ValidInstance)
+	{
+		return false;
+	}
+
+	const FProjectedDecalData Decal = GetProjectedDecalData(GetPrimitiveData(InstanceData.PrimitiveId), InstanceData);
+
+	// The view-dependent fades are evaluated here, per view, so the decal list and its callable slots are not per view.
+	ResolvedDecal.ScreenSizeFade = GetDecalScreenSizeFade(Decal);
+	ResolvedDecal.LifetimeOpacity = GetDecalLifetimeOpacity(Decal);
+	if (ResolvedDecal.ScreenSizeFade <= 0.0f)
+	{
+		return false;
+	}
+
+	// Positions are translated world here, not SvPosition.
+	ResolvedDecal.SvPositionToDecal = DFFastToTranslatedWorld(Decal.WorldToDecal, ResolvedView.PreViewTranslation);
+	ResolvedDecal.PositionHigh = Decal.DecalToWorld.PostTranslation;
+	ResolvedDecal.DecalToWorld = Decal.DecalToWorld.M;
+	ResolvedDecal.DecalToWorldInvScale = Decal.InvNonUniformScale;
+	ResolvedDecal.Orientation = normalize(Decal.DecalToWorld.M[0].xyz);
+	ResolvedDecal.Color = Decal.Color;
+	return true;
+}
+
 RAY_TRACING_ENTRY_CALLABLE(RayTracingDecalMaterialShader, FDecalShaderPayload, Payload)
 {
 	ResolvedView = ResolveView();
 
+	if (!SetupResolvedDecal(Payload.DecalInstanceId))
+	{
+		return;
+	}
+
 	const float3 TranslatedWorldPosition = Payload.TranslatedWorldPos;
 
-	float4 DecalPos = mul(float4(TranslatedWorldPosition.xyz, 1), WorldToDecal);
+	float4 DecalPos = mul(float4(TranslatedWorldPosition.xyz, 1), ResolvedDecal.SvPositionToDecal);
 
 	if (any(abs(DecalPos.xyz) > 1))
 	{
@@ -154,7 +188,7 @@ RAY_TRACING_ENTRY_CALLABLE(RayTracingDecalMaterialShader, FDecalShaderPayload, P
 	FPixelMaterialInputs PixelMaterialInputs;
 	CalcPixelMaterialInputs(MaterialParameters, PixelMaterialInputs);
 
-	const float DecalFading = saturate(4 - 4 * abs(SwizzlePos.z * 2 - 1)) * DecalParams.x;
+	const float DecalFading = saturate(4 - 4 * abs(SwizzlePos.z * 2 - 1)) * ResolvedDecal.ScreenSizeFade;
 
 	FDecalData Data = GetDecalData(PixelMaterialInputs, MaterialParameters);
 
@@ -170,7 +204,8 @@ RAY_TRACING_ENTRY_CALLABLE(RayTracingDecalMaterialShader, FDecalShaderPayload, P
 	}
 #endif
 	
-	Data.CombineWithPayload(Payload, DecalWriteFlags, DecalFading);
+	// Write flags come from the material (one callable shader per decal material).
+	Data.CombineWithPayload(Payload, DECAL_PAYLOAD_FLAGS, DecalFading);
 
 }
 #endif // RAYCALLABLESHADER

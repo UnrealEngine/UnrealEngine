@@ -1,0 +1,43 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	DecalInstanceWriterTest.usf: Test-only compute writer of GPU-only decal instances
+	(Renderer/Private/Tests/DecalInstancingTests.cpp). Reference for owners writing decal
+	instances from compute with DecalInstanceWriter.ush.
+=============================================================================*/
+
+#include "Common.ush"
+#include "GPUScene/GPUSceneWriter.ush"
+#include "DecalInstanceWriter.ush"
+
+uint PrimitiveId;
+uint InstanceSceneDataOffset;
+uint PackedInstanceSceneDataFlags;
+uint NumInstances;
+// Per instance: decal to primitive (3 columns), colour, (spawn time, fade screen size), (fade out start delay, fade out
+// duration, fade in start delay, fade in duration).
+StructuredBuffer<float4> DecalInstances;
+
+[numthreads(THREAD_GROUP_SIZE, 1, 1)]
+void WriteDecalInstancesCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint InstanceIndex = DispatchThreadId.x;
+	if (InstanceIndex >= NumInstances)
+	{
+		return;
+	}
+
+	const uint Base = InstanceIndex * 6u;
+	const float4x4 DecalToPrimitive = transpose(float4x4(DecalInstances[Base + 0], DecalInstances[Base + 1], DecalInstances[Base + 2], float4(0.0f, 0.0f, 0.0f, 1.0f)));
+
+	FDecalInstanceValues Values;
+	Values.Color = DecalInstances[Base + 3];
+	Values.SpawnTime = DecalInstances[Base + 4].x;
+	Values.FadeScreenSize = DecalInstances[Base + 4].y;
+	Values.FadeOutStartDelay = DecalInstances[Base + 5].x;
+	Values.FadeOutDuration = DecalInstances[Base + 5].y;
+	Values.FadeInStartDelay = DecalInstances[Base + 5].z;
+	Values.FadeInDuration = DecalInstances[Base + 5].w;
+
+	WriteDecalInstanceLS(PrimitiveId, InstanceSceneDataOffset, PackedInstanceSceneDataFlags, InstanceIndex, DecalToPrimitive, Values);
+}

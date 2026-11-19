@@ -374,7 +374,8 @@ void ValidateInstanceUploadInfo(const FInstanceUploadInfo& UploadInfo, FRDGBuffe
 		check(UploadInfo.InstanceCustomDataCount == 0);
 	}
 
-	if (bHasPayloadExtension)
+	const bool bHasCPUPayloadExtension = bHasPayloadExtension && !(UploadInfo.InstanceSceneDataBuffers && UploadInfo.InstanceSceneDataBuffers->GetReadView().bInstanceDataIsGPUOnly);
+	if (bHasCPUPayloadExtension)
 	{
 		check(UploadInfo.InstancePayloadExtensionCount > 0);
 		check(UploadInfo.InstancePayloadExtensionCount <= PRIMITIVE_SCENE_DATA_MAX_PAYLOAD_EXTENSION_SIZE);
@@ -2461,6 +2462,25 @@ FGPUSceneResourceParametersRHI FGPUScene::GetShaderParametersRHI() const
 	return Result;
 }
 
+/** Warns once when a payload extension is larger than the room the uniform buffer path record has after its header. */
+static void CheckPayloadExtensionFitsUniformBufferPath(const FScene& InScene, SceneData::FPrimitiveId InPrimitiveId, const uint32 InNumPayloadExtensionFloat4s)
+{
+	if (InNumPayloadExtensionFloat4s == 0 || !PlatformGPUSceneUsesUniformBufferView(InScene.GetShaderPlatform()))
+	{
+		return;
+	}
+
+	const uint32 MaxPayloadExtensionFloat4s = FBatchedInstanceShaderData::DataStrideInFloat4s - FBatchedInstanceShaderData::GetNumHeaderFloat4s(IsStaticLightingAllowed());
+	static bool bLogged = false;
+	if (InNumPayloadExtensionFloat4s > MaxPayloadExtensionFloat4s && !bLogged)
+	{
+		bLogged = true;
+		const FPrimitiveSceneInfo* PrimitiveSceneInfo = InScene.GetPrimitiveSceneInfo(InPrimitiveId);
+		UE_LOGF(LogRenderer, Log, "Primitive %ls has a %u float4 payload extension, only %u fit the mobile uniform buffer path (logged once).",
+			PrimitiveSceneInfo ? *PrimitiveSceneInfo->GetFullnameForDebuggingOnly() : TEXT("?"), InNumPayloadExtensionFloat4s, MaxPayloadExtensionFloat4s);
+	}
+}
+
 void FGPUScene::AllocateGPUSceneInstances()
 {
 	SCOPE_CYCLE_COUNTER(STAT_UpdateGPUSceneTime);
@@ -2483,7 +2503,8 @@ void FGPUScene::AllocateGPUSceneInstances()
 			InstanceDataAllocation.InstanceSceneDataOffset == INDEX_NONE &&
 			InstanceDataAllocation.NumInstanceSceneDataEntries == 0 &&
 			InstanceDataAllocation.InstancePayloadDataOffset == INDEX_NONE &&
-			InstanceDataAllocation.InstancePayloadDataStride == 0
+			InstanceDataAllocation.InstancePayloadDataStride == 0 &&
+			InstanceDataAllocation.InstancePayloadExtensionSize == 0
 		);
 
 		// Note: this will return 1 instance for primitives without the instance data buffer.
@@ -2495,6 +2516,8 @@ void FGPUScene::AllocateGPUSceneInstances()
 			{
 				InstanceDataAllocation.InstanceSceneDataOffset = AllocateInstanceSceneDataSlots(Id, InstanceDataAllocation.NumInstanceSceneDataEntries);
 				InstanceDataAllocation.InstancePayloadDataStride = InstanceDataHeader.PayloadDataStride;
+				InstanceDataAllocation.InstancePayloadExtensionSize = InstanceDataHeader.NumPayloadExtensionFloat4s;
+				CheckPayloadExtensionFitsUniformBufferPath(Scene, Id, InstanceDataHeader.NumPayloadExtensionFloat4s);
 				if (InstanceDataAllocation.InstancePayloadDataStride > 0)
 				{
 					const uint32 TotalFloat4Count = InstanceDataAllocation.NumInstanceSceneDataEntries * InstanceDataAllocation.InstancePayloadDataStride;
@@ -2528,6 +2551,7 @@ void FGPUScene::FreeGPUSceneInstances()
 		FreeInstanceDataAllocation(InstanceDataAllocation);
 		InstanceDataAllocation.InstancePayloadDataOffset = INDEX_NONE;
 		InstanceDataAllocation.InstancePayloadDataStride = 0;
+		InstanceDataAllocation.InstancePayloadExtensionSize = 0;
 		InstanceDataAllocation.InstanceSceneDataOffset = INDEX_NONE;
 		InstanceDataAllocation.NumInstanceSceneDataEntries = 0;
 	}

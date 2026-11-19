@@ -1826,6 +1826,10 @@ void UFastGeoContainer::BeginDestroy()
 			{
 				Component.NotifyRenderStateChanged();
 			});
+			ComponentCluster.ForEachComponent<FFastGeoDecalComponent>([](FFastGeoDecalComponent& Component)
+			{
+				Component.NotifyRenderStateChanged();
+			});
 		});
 	}
 #endif
@@ -2380,6 +2384,10 @@ void UFastGeoContainer::InitializeDynamicProperties(bool bInitForPlay)
 				if (FFastGeoPrimitiveComponent* PrimitiveComponent = Component.CastTo<FFastGeoPrimitiveComponent>())
 				{
 					PrimitiveComponents.Add(PrimitiveComponent);
+				}
+				else if (FFastGeoDecalComponent* DecalComponent = Component.CastTo<FFastGeoDecalComponent>())
+				{
+					PrimitiveComponents.Add(DecalComponent);
 				}
 				if (FFastGeoStaticMeshComponent* StaticMeshComponent = Component.CastTo<FFastGeoStaticMeshComponent>())
 				{

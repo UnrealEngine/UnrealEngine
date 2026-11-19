@@ -33,8 +33,8 @@ namespace UE::Mass::Signals
  * Const shared fragment holding everything that defines a decal's look.
  *
  * The split with FMassDecalInstanceFragment follows what the renderer batches on.
- * SortDecalList (DecalRenderingShared.cpp) sorts on SortOrder, BlendDesc.bWriteNormal, BlendDesc.Packed, MaterialProxy, then the component.
- * DecalMaterial decides MaterialProxy and BlendDesc, and SortOrder is a key of its own, so both force separate batches and belong here.
+ * The decal sort key (DecalSortKey::MakeProjectedDecalKey, DecalSceneExtension.h) orders on SortOrder, the blend desc, the material, then a per primitive tie break.
+ * DecalMaterial decides the material and the blend desc, and SortOrder is a key of its own, so both force separate batches and belong here.
  * The fade fields are applied per decal by the draw loop, but they describe the look and rarely vary per instance, so they are shared too.
  *
  * Republished by the producer with DecalVisualPropertyChanged, which applies in place what the live proxy accepts and rebuilds it otherwise.
@@ -75,7 +75,7 @@ struct FMassDecalFragment : public FMassConstSharedFragment
 
 	/**
 	 * Seconds the decal takes to fade out, measured from each entity's own FMassDecalInstanceFragment spawn time.
-	 * Zero means never fade and is the default: BatchUpdateDecals maps a zero duration onto InvFadeDuration = -1, which the shader reads as no fade.
+	 * Zero means never fade and is the default: a zero duration disables the fade out in the decal instance data (FDecalLifetimeFade).
 	 * The fade does not end the decal: unlike UDecalComponent, nothing destroys it, and a faded-out proxy is still culled, sorted and drawn.
 	 * The producer destroys the entity once the spawn time plus FadeStartDelay plus FadeDuration has passed.
 	 */
@@ -93,7 +93,7 @@ struct FMassDecalFragment : public FMassConstSharedFragment
 
 	/**
 	 * Both default true, unlike FDeferredDecalSceneProxyDesc's own members.
-	 * FDeferredDecalProxy::IsShown consults bDrawInEditor for editor views and bDrawInGame otherwise, and bDrawInEditor only under WITH_EDITOR.
+	 * The decal primitive consults bDrawInEditor for editor views and bDrawInGame otherwise, and bDrawInEditor only under WITH_EDITOR.
 	 * Under WITH_EDITOR it also hides a decal without bDrawInEditor in a non-game-view editor viewport that has the Game show flag set.
 	 * A decal that cannot draw in any view of the build (both clear, or bDrawInGame clear without WITH_EDITOR) gets no proxy at all.
 	 */
@@ -107,7 +107,7 @@ struct FMassDecalFragment : public FMassConstSharedFragment
 /**
  * Per-entity decal data, holding only what the low-level decal system varies per decal.
  *
- * DecalColor is outside the renderer's decal sort key, set per decal in the draw loop, and rewritable on a live proxy through BatchUpdateDecals.
+ * DecalColor is outside the renderer's decal sort key, set per decal in the draw loop, and rewritable in place on the live decal instance.
  * It is the decal equivalent of per-instance custom data on an ISM.
  *
  * SpawnTimeSeconds seeds the proxy's fading parameters, so sharing it would make every decal in a batch fade in lockstep.

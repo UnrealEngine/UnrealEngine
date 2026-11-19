@@ -4,14 +4,22 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
-#include "Engine/EngineTypes.h"
+#include "Components/DecalPrimitiveComponentInterface.h"
 #include "Components/SceneComponent.h"
+#include "Engine/EngineTypes.h"
+#include "PrimitiveComponentId.h"
+#include "PrimitiveSceneDesc.h"
+#include "PrimitiveSceneInfoData.h"
 #include "PSOPrecacheComponent.h"
+#include "RenderCommandFence.h"
+#include "Streaming/RenderAssetOwnerStreamingState.h"
+#include "UObject/ObjectMacros.h"
 
 #include "DecalComponent.generated.h"
 
 class FDeferredDecalProxy;
+class FDecalSceneProxy;
+struct FDecalLifetimeFade;
 class UMaterialInterface;
 
 /** 
@@ -24,6 +32,9 @@ UCLASS(Blueprintable, editinlinenew, hidecategories=(Collision, Object, Physics,
 class UDecalComponent : public USceneComponent
 {
 	GENERATED_UCLASS_BODY()
+
+	// The decal is a scene primitive (FDecalSceneProxy) owned by a scene component, exposed to the engine through IPrimitiveComponent.
+	UE_DECLARE_COMPONENT_INTERFACE_INTERNAL(UDecalComponent, IPrimitiveComponent, FDecalPrimitiveComponentInterface, PrimitiveComponentInterface, PrimitiveComponent)
 
 protected:
 	/** Decal material. */
@@ -142,8 +153,37 @@ public:
 
 public:
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** The decal proxy. */
+	UE_DEPRECATED(6.0, "Decals are scene primitives now, the proxy is GetSceneData().SceneProxy, an FDecalSceneProxy.")
 	FDeferredDecalProxy* SceneProxy;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Scene id of the decal primitive, valid while registered. */
+	FPrimitiveComponentId GetPrimitiveSceneId() const { return SceneData.PrimitiveSceneId; }
+
+	/** Scene data shared with the renderer for the decal primitive. */
+	FPrimitiveSceneInfoData& GetSceneData() { return SceneData; }
+	const FPrimitiveSceneInfoData& GetSceneData() const { return SceneData; }
+
+	/**
+	 * Adds the decal primitive to InScene if it has none. The deprecated FSceneInterface::AddDecal forwards here.
+	 * Called from render state creation, game thread or concurrent.
+	 */
+	ENGINE_API void AddDecalPrimitive(FSceneInterface* InScene);
+
+	/** Removes the decal primitive from InScene. The deprecated FSceneInterface::RemoveDecal forwards here. */
+	ENGINE_API void RemoveDecalPrimitive(FSceneInterface* InScene);
+
+	/** Sends the current transform and bounds to the decal primitive. The deprecated FSceneInterface::UpdateDecalTransform forwards here. */
+	ENGINE_API void UpdateDecalPrimitiveTransform(FSceneInterface* InScene);
+
+	/** Sends colour and fade parameters to the decal primitive in place. */
+	ENGINE_API void UpdateDecalPrimitiveValues(FSceneInterface* InScene);
+
+	/** Restarts the lifetime fade out (or fade in) of the decal primitive from the current world time. The deprecated fade time updates forward here. */
+	ENGINE_API void RestartDecalPrimitiveFadeOut(FSceneInterface* InScene);
+	ENGINE_API void RestartDecalPrimitiveFadeIn(FSceneInterface* InScene);
 
 	/**
 	 * Pushes new selection state to the render thread primitive proxy
@@ -175,7 +215,13 @@ public:
 	 */
 	ENGINE_API virtual void GetUsedMaterials( TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false ) const;
 	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(6.0, "Decals are scene primitives now, this is no longer called and the proxy it returns is not drawn.")
 	ENGINE_API virtual FDeferredDecalProxy* CreateSceneProxy();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Creates the decal primitive's proxy, or null if the decal should not render yet (PSO precaching). */
+	ENGINE_API FDecalSceneProxy* CreateDecalSceneProxy();
 	virtual int32 GetNumMaterials() const
 	{
 		return 1; // DecalMaterial
@@ -211,6 +257,8 @@ public:
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual bool IsPostLoadThreadSafe() const override;
 	ENGINE_API virtual void PostLoad() override;
+	ENGINE_API virtual void BeginDestroy() override;
+	ENGINE_API virtual bool IsReadyForFinishDestroy() override;
 	//~ End UObject Interface
 
 	//~ Begin USceneComponent Interface
@@ -227,5 +275,41 @@ public:
 
 		return Ret;
 	}
+
+	/** Streaming state for IPrimitiveComponent. */
+	FRenderAssetOwnerStreamingState& GetStreamingState() const { return StreamingState; }
+
+private:
+	/** Fills the primitive scene description from the current component state. */
+	void UpdatePrimitiveSceneDesc();
+
+	/** The decal instance (colour, fades) of the decal primitive from the current component state. */
+	struct FDecalInstance MakeDecalInstance() const;
+
+	FDecalLifetimeFade GetPrimitiveLifetimeFade() const;
+	void SetPrimitiveLifetimeFade(FDecalLifetimeFade const& InLifetimeFade);
+
+	/** Whether lifetime fades run for this decal (only in game and PIE worlds). */
+	bool ShouldFade() const;
+
+	/** Scene data shared with the decal primitive (render thread feedback, attachment counter, primitive id). */
+	FPrimitiveSceneInfoData SceneData;
+
+	/** Description used to add, update and remove the decal primitive. */
+	FPrimitiveSceneDesc PrimitiveSceneDesc;
+
+	/** Lets the render thread finish with SceneData before the component is destroyed. */
+	FRenderCommandFence DetachFence;
+
+	mutable FRenderAssetOwnerStreamingState StreamingState;
+
+	/** FDecalLifetimeFade of the decal primitive, the timings in member order. */
+	float LifetimeFadeSpawnTime = 0.0f;
+	FVector4f LifetimeFadeTimings = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+
+	/** Sign of the determinant of the transform last sent, a flip changes the cull mode baked into the cached draw commands. */
+	bool bSentNegativeDeterminant = false;
+
+	friend class FDecalPrimitiveComponentInterface;
 };
 

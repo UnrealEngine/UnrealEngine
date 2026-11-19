@@ -1,0 +1,24 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	DecalPayloadLayout.ush: Per-instance payload extension of decal instances, see UE::Decal::Payload.
+=============================================================================*/
+
+#pragma once
+
+#define DECAL_PAYLOAD_COLOR_FLOAT4 0
+#define DECAL_PAYLOAD_FADE_FLOAT4 1
+#define DECAL_PAYLOAD_NUM_FLOAT4S 2
+
+/** Two halves in the bits of a float, Low in the low 16 bits, as the CPU packing. */
+float PackDecalHalf2(float Low, float High)
+{
+	const float MaxHalf = 65504.0f;
+	return asfloat(f32tof16(clamp(Low, -MaxHalf, MaxHalf)) | (f32tof16(clamp(High, -MaxHalf, MaxHalf)) << 16u));
+}
+
+float2 UnpackDecalHalf2(float Packed)
+{
+	const uint Bits = asuint(Packed);
+	return float2(f16tof32(Bits & 0xFFFFu), f16tof32(Bits >> 16u));
+}

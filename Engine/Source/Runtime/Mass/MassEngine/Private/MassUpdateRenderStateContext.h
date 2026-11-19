@@ -45,7 +45,7 @@ public:
 
 	/**
 	 * The batch for decal updates the live proxy takes in place, or null in a world without a scene, where no proxy exists to update.
-	 * One FSceneInterface::BatchUpdateDecals call per batch.
+	 * One batched transform update per batch.
 	 */
 	FMassDecalUpdateContext* GetDecalContext();
 

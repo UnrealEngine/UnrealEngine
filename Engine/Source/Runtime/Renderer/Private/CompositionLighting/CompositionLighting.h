@@ -10,7 +10,6 @@
 #include "SceneRendering.h"
 #include "CompositionLighting/PostProcessDeferredDecals.h"
 #include "CompositionLighting/PostProcessAmbientOcclusion.h"
-#include "DecalRenderingShared.h"
 
 /**
  * The center for all screen space processing activities (e.g. G-buffer manipulation, lighting).
@@ -18,7 +17,7 @@
 class FCompositionLighting
 {
 public:
-	FCompositionLighting(FDecalVisibilityTaskData* InDecalVisibility, TArrayView<FViewInfo> InViews, const FSceneTextures& InSceneTextures, TUniqueFunction<bool(int32)> RequestSSAOFunction);
+	FCompositionLighting(TArrayView<FViewInfo> InViews, const FSceneTextures& InSceneTextures, TUniqueFunction<bool(int32)> RequestSSAOFunction);
 	~FCompositionLighting();
 
 	void ProcessAfterOcclusion(FRDGBuilder& GraphBuilder);
@@ -57,7 +56,6 @@ private:
 		bool bRequested = false;
 	};
 
-	FDecalVisibilityTaskData* DecalVisibility = nullptr;
 	TArray<FAOConfig, TInlineAllocator<8>> ViewAOConfigs;
 	FRDGTextureRef HorizonsTexture = nullptr;
 	bool bInitialized = false;

@@ -5,6 +5,7 @@
 #include "Decal/MassDecalUpdateContext.h"
 #include "Decal/MassEngineDecalFragments.h"
 #include "Decal/MassEngineDecalUtils.h"
+#include "Decals/DecalBatching.h"
 #include "DeferredDecalSceneProxyDesc.h"
 #include "Engine/World.h"
 #include "Mass/EntityFragments.h"
@@ -14,48 +15,191 @@
 #include "MassUpdateRenderStateContext.h"
 #include "Misc/App.h"
 #include "SceneInterface.h"
-#include "SceneProxies/DeferredDecalProxy.h"
+#include "SceneProxies/DecalSceneProxy.h"
+
+#if WITH_EDITOR
+#include "ObjectCacheEventSink.h"
+#include "Streaming/RenderAssetOwnerStreamingState.h"
+#endif // WITH_EDITOR
 
 
 namespace UE::MassEngine::Decal::Private
 {
 	/**
-	 * The batch entry for a proxy, built from the desc the proxy was given.
-	 * FScene::BatchUpdateDecals re-applies the transform and re-arms the fade on every entry, so an entry must repeat what the proxy holds.
+	 * The values of the decal of a single-instance primitive, as it was built from Desc.
+	 * Keep in step with the SingleInstance fill of FDecalSceneProxy::InitProxyDesc, a value missed here is reset by the next update.
 	 */
-	static FDeferredDecalUpdateParams MakeUpdateParams(const FDeferredDecalSceneProxyDesc& Desc, FDeferredDecalProxy* DecalProxy
-		, const FDeferredDecalUpdateParams::EOperationType OperationType)
+	static FDecalInstance MakeDecalValues(const FDeferredDecalSceneProxyDesc& Desc)
 	{
-		FDeferredDecalUpdateParams Params;
-		Params.Transform = Desc.TransformWithDecalScale;
-		Params.DecalProxy = DecalProxy;
-		Params.Bounds = Desc.Bounds;
-		Params.AbsSpawnTime = Desc.InitializationWorldTimeSeconds;
-		// The batch re-arms the fade from any non-zero FadeDuration, so a proxy built without bShouldFade sends zero.
-		// A zero FadeDuration makes the batch clear the fade-out and skip InitializeFadingParameters, which leaves the fade-in unarmed too.
-		Params.FadeDuration = Desc.bShouldFade ? Desc.FadeDuration : 0.f;
-		Params.FadeStartDelay = Desc.FadeStartDelay;
-		Params.FadeInDuration = Desc.FadeInDuration;
-		Params.FadeInStartDelay = Desc.FadeInStartDelay;
-		Params.FadeScreenSize = Desc.FadeScreenSize;
-		// The params default this to 0 and the desc to INDEX_NONE, so it is always copied.
-		Params.SortOrder = Desc.SortOrder;
-		Params.DecalColor = Desc.DecalColor;
-		Params.OperationType = OperationType;
-		return Params;
+		FDecalInstance Values;
+		Values.Color = Desc.DecalColor;
+		Values.FadeScreenSize = Desc.FadeScreenSize;
+		if (Desc.bShouldFade)
+		{
+			Values.LifetimeFade = FDecalLifetimeFade::Make(Desc.InitializationWorldTimeSeconds, Desc.FadeDuration, Desc.FadeStartDelay, Desc.FadeInDuration, Desc.FadeInStartDelay);
+		}
+		return Values;
 	}
 }
+
+#if WITH_EDITOR
+/**
+ * IPrimitiveComponent of the decal primitive of one Mass decal. As for the Mass mesh primitives, the editor's material to
+ * primitive lookup knows it through the scene proxy only, it is not an enumerable implementer.
+ */
+class FMassDecalRenderStateHelper::FPrimitiveComponent final : public FDecalPrimitiveOwnerComponent
+{
+public:
+	explicit FPrimitiveComponent(FMassDecalRenderStateHelper& InHelper)
+		: Helper(InHelper)
+	{
+	}
+
+	/** Drops the material mapping of the primitive that was just removed, as the mesh primitives do. */
+	void NotifyRenderStateChanged()
+	{
+		FObjectCacheEventSink::NotifyRenderStateChanged_Concurrent(this);
+	}
+
+	//~ Begin IPrimitiveComponent interface
+	virtual bool IsRenderStateCreated() const override
+	{
+		return Helper.IsRenderStateCreated();
+	}
+
+	virtual bool IsRenderStateDirty() const override
+	{
+		return false;
+	}
+
+	virtual bool ShouldCreateRenderState() const override
+	{
+		return Helper.ShouldCreateRenderState();
+	}
+
+	virtual bool IsRegistered() const override
+	{
+		return true;
+	}
+
+	virtual bool IsUnreachable() const override
+	{
+		const UObject* Owner = Helper.GetEntityManager().GetOwner();
+		return !Owner || Owner->IsUnreachable();
+	}
+
+	virtual UWorld* GetWorld() const override
+	{
+		return Helper.GetWorld();
+	}
+
+	virtual FSceneInterface* GetScene() const override
+	{
+		return Helper.Primitive ? Helper.Primitive->GetScene() : Helper.GetScene();
+	}
+
+	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const override
+	{
+		// The assigned material, as UDecalComponent reports it.
+		if (Helper.Primitive && Helper.Desc.DecalMaterial)
+		{
+			OutMaterials.Add(Helper.Desc.DecalMaterial);
+		}
+	}
+
+	virtual void MarkRenderStateDirty() override
+	{
+		// As the Mass mesh primitives: the primitive goes now, the create pass rebuilds it.
+		Helper.InvalidateRenderState(nullptr);
+	}
+
+	virtual void DestroyRenderState() override
+	{
+		// An engine sweep that takes the primitive down may not bring it back, so it goes through the invalidation.
+		MarkRenderStateDirty();
+	}
+
+	virtual void CreateRenderState(FRegisterComponentContext* Context) override
+	{
+		// The create pass creates the primitive.
+	}
+
+	virtual void PrecachePSOs() override
+	{
+	}
+
+	virtual FString GetName() const override
+	{
+		return GetNameSafe(Helper.GetEntityManager().GetOwner());
+	}
+
+	virtual FString GetFullName() const override
+	{
+		return GetFullNameSafe(Helper.GetEntityManager().GetOwner());
+	}
+
+	virtual FTransform GetTransform() const override
+	{
+		return Helper.Desc.TransformWithDecalScale;
+	}
+
+	virtual const FBoxSphereBounds& GetBounds() const override
+	{
+		return Helper.Desc.Bounds;
+	}
+
+	virtual UObject* GetUObject() override
+	{
+		return Helper.GetEntityManager().GetOwner();
+	}
+
+	virtual const UObject* GetUObject() const override
+	{
+		return Helper.GetEntityManager().GetOwner();
+	}
+
+	virtual UObject* GetOwner() const override
+	{
+		return Helper.GetEntityManager().GetOwner();
+	}
+
+	virtual FString GetOwnerName() const override
+	{
+		return GetNameSafe(Helper.GetEntityManager().GetOwner());
+	}
+
+	virtual FRenderAssetOwnerStreamingState& GetStreamingState() const override
+	{
+		return StreamingState;
+	}
+	//~ End IPrimitiveComponent interface
+
+	//~ Begin FDecalPrimitiveOwnerComponent interface
+	virtual FDecalPrimitive const* GetDecalPrimitive() const override
+	{
+		return Helper.Primitive;
+	}
+	//~ End FDecalPrimitiveOwnerComponent interface
+
+private:
+	FMassDecalRenderStateHelper& Helper;
+	/** Never attached, the decal primitive is not handed to the render asset streamer. */
+	mutable FRenderAssetOwnerStreamingState StreamingState;
+};
+#endif // WITH_EDITOR
 
 FMassDecalRenderStateHelper::FMassDecalRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager)
 	: Super(InEntityHandle, InEntityManager)
 {
 }
 
+FMassDecalRenderStateHelper::~FMassDecalRenderStateHelper() = default;
+
 bool FMassDecalRenderStateHelper::RefreshShouldCreateRenderState(const FMassDecalFragment& DecalFragment)
 {
 	// A decal drawn in neither context has nothing to contribute, and a degenerate projection box cannot cover any pixels.
 	// FApp::CanEverRender rules out servers and commandlets up front.
-	// FDeferredDecalProxy::IsShown only consults the editor flag under WITH_EDITOR.
+	// The decal proxy only consults the editor flag under WITH_EDITOR.
 	bool bDrawsInAnyView = DecalFragment.bDrawInGame;
 #if WITH_EDITOR
 	bDrawsInAnyView |= DecalFragment.bDrawInEditor;
@@ -87,8 +231,8 @@ void FMassDecalRenderStateHelper::InitializeDesc(const FAuthoredFragments& Autho
 {
 	Desc.DecalMaterial = UE::MassEngine::Decal::ResolveDecalMaterial(Authored.Decal);
 
-	// Null on purpose: there is no component, and the renderer only reads this as an opaque sort tiebreak, never dereferencing it.
-	// Every Mass decal ties at zero, so same-material decals with equal SortOrder have no stable draw order from frame to frame or view to view.
+	// Null on purpose: there is no UDecalComponent. The decal proxy does not read it, FDecalPrimitive::CreateSingle breaks sort ties with the primitive scene id.
+	// So same-material decals with equal SortOrder keep their draw order while their primitives live, and it can change when one is rebuilt.
 	// Overlapping decals that must keep their order need distinct SortOrder values.
 	Desc.Component = nullptr;
 
@@ -98,11 +242,14 @@ void FMassDecalRenderStateHelper::InitializeDesc(const FAuthoredFragments& Autho
 	Desc.FadeInDuration = Authored.Decal.FadeInDuration;
 	Desc.FadeInStartDelay = Authored.Decal.FadeInStartDelay;
 
-	// Load-bearing: both default to false on the desc, and FDeferredDecalProxy::IsShown hides the decal in every view whose flag is unset.
+	// Load-bearing: both default to false on the desc, and the decal proxy hides the decal in every view whose flag is unset.
 	Desc.bDrawInGame = Authored.Decal.bDrawInGame;
 	Desc.bDrawInEditor = Authored.Decal.bDrawInEditor;
 
 	Desc.bShouldFade = bShouldFade;
+
+	// Taken at creation, a change rebuilds (NeedsRebuild).
+	Desc.SortOrder = Authored.Decal.SortOrder;
 
 	RefreshDescTransform(Authored);
 	RefreshDescVisualProperties(Authored);
@@ -117,15 +264,14 @@ void FMassDecalRenderStateHelper::RefreshDescTransform(const FAuthoredFragments&
 void FMassDecalRenderStateHelper::RefreshDescVisualProperties(const FAuthoredFragments& Authored)
 {
 	Desc.FadeScreenSize = Authored.Decal.FadeScreenSize;
-	Desc.SortOrder = Authored.Decal.SortOrder;
 	Desc.DecalColor = Authored.Instance.DecalColor;
 }
 
 void FMassDecalRenderStateHelper::CreateDecalRenderState(const FAuthoredFragments& Authored, FMassDecalUpdateContext* Context)
 {
-	checkf(!SceneProxy, TEXT("Expecting no scene proxy when creating a decal's render state"));
+	checkf(!Primitive, TEXT("Expecting no decal primitive when creating a decal's render state"));
 
-	// A null scene (server, -nullrhi, a purged editor scene) drops the batch, so neither the add nor the removal would reach the proxy.
+	// A null scene (server, -nullrhi, a purged editor scene) gets no primitive.
 	FSceneInterface* Scene = Context ? NotNullGet(Context->GetScene()) : GetScene();
 	if (!Scene || !Scene->GetRenderScene())
 	{
@@ -138,26 +284,34 @@ void FMassDecalRenderStateHelper::CreateDecalRenderState(const FAuthoredFragment
 	const bool bShouldFade = !GIsEditor || (World && World->IsPlayInEditor());
 
 	InitializeDesc(Authored, bShouldFade);
-	SceneProxy = new FDeferredDecalProxy(Desc);
-	FMassDecalUpdateContext::UpdateDecal(Context
-		, UE::MassEngine::Decal::Private::MakeUpdateParams(Desc, SceneProxy, FDeferredDecalUpdateParams::EOperationType::AddToSceneAndUpdate), Scene);
+
+	FDecalPrimitive::FOwnerInfo OwnerInfo;
+	OwnerInfo.Owner = GetEntityManager().GetOwner();
+#if WITH_EDITOR
+	if (!PrimitiveComponent)
+	{
+		PrimitiveComponent = MakeUnique<FPrimitiveComponent>(*this);
+	}
+	OwnerInfo.PrimitiveComponentInterface = PrimitiveComponent.Get();
+#endif // WITH_EDITOR
+	Primitive = FDecalPrimitive::CreateSingle(*Scene, Desc, Desc.InitializationWorldTimeSeconds, OwnerInfo);
 }
 
 bool FMassDecalRenderStateHelper::NeedsRebuild(const FAuthoredFragments& Authored) const
 {
-	// The draw flags and the material are read only by the proxy constructor.
-	if (Desc.bDrawInGame != Authored.Decal.bDrawInGame)
+	// The draw flags, the sort order and the material are read only when the primitive is built.
+	if (Desc.bDrawInGame != Authored.Decal.bDrawInGame || Desc.SortOrder != Authored.Decal.SortOrder)
 	{
 		return true;
 	}
 #if WITH_EDITOR
-	// Without WITH_EDITOR, FDeferredDecalProxy::IsShown never reads it.
+	// Without WITH_EDITOR, the decal proxy never reads it.
 	if (Desc.bDrawInEditor != Authored.Decal.bDrawInEditor)
 	{
 		return true;
 	}
 #endif
-	// The fade fields and the spawn time reach the batch, but it skips them when FadeDuration is zero and never clears a disabled fade-in.
+	// The fade is armed when the primitive is built. Rebuilding is a choice, UpdateInstances could replace the lifetime fade in place.
 	// A proxy built without bShouldFade, or whose fades all stay off, cannot observe them: only a positive duration arms a fade.
 	const bool bAnyFade = Desc.FadeDuration > 0.f || Desc.FadeInDuration > 0.f
 		|| Authored.Decal.FadeDuration > 0.f || Authored.Decal.FadeInDuration > 0.f;
@@ -175,7 +329,7 @@ bool FMassDecalRenderStateHelper::NeedsRebuild(const FAuthoredFragments& Authore
 
 void FMassDecalRenderStateHelper::UpdateDecalRenderState(const FAuthoredFragments& Authored, const EMassRenderStateChange Changes, FMassDecalUpdateContext* Context)
 {
-	check(SceneProxy);
+	check(Primitive);
 
 	FSceneInterface* Scene = Context ? NotNullGet(Context->GetScene()) : GetScene();
 	checkf(Scene, TEXT("A decal with a live proxy must still have its scene"));
@@ -188,13 +342,19 @@ void FMassDecalRenderStateHelper::UpdateDecalRenderState(const FAuthoredFragment
 		RefreshDescVisualProperties(Authored);
 	}
 
-	FMassDecalUpdateContext::UpdateDecal(Context
-		, UE::MassEngine::Decal::Private::MakeUpdateParams(Desc, SceneProxy, FDeferredDecalUpdateParams::EOperationType::Update), Scene);
+	FMassDecalUpdate Update;
+	Update.Primitive = Primitive;
+	Update.TransformWithDecalScale = Desc.TransformWithDecalScale;
+	if (EnumHasAnyFlags(Changes, EMassRenderStateChange::DecalVisualProperty))
+	{
+		Update.Values = UE::MassEngine::Decal::Private::MakeDecalValues(Desc);
+	}
+	FMassDecalUpdateContext::UpdateDecal(Context, Update, Scene);
 }
 
 EMassRenderStateCreateResult FMassDecalRenderStateHelper::CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context)
 {
-	// Defensive: the only context without a decal batch is a world without a scene, and the create pass does not run for one.
+	// Defensive: the only context without a decal context is a world without a scene, and the create pass does not run for one.
 	FMassDecalUpdateContext* DecalContext = Context.GetDecalContext();
 	if (!DecalContext)
 	{
@@ -211,7 +371,7 @@ EMassRenderStateCreateResult FMassDecalRenderStateHelper::CreateRenderStateAfter
 EMassRenderStateApplyResult FMassDecalRenderStateHelper::ApplyChangesInPlace(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)
 {
 	// A move cannot open the gate, so without a proxy only the decal signals have anything to do.
-	if (!SceneProxy && !EnumHasAnyFlags(Changes, EMassRenderStateChange::DecalVisualProperty | EMassRenderStateChange::DecalRenderStateInvalidated))
+	if (!Primitive && !EnumHasAnyFlags(Changes, EMassRenderStateChange::DecalVisualProperty | EMassRenderStateChange::DecalRenderStateInvalidated))
 	{
 		return EMassRenderStateApplyResult::Applied;
 	}
@@ -232,13 +392,20 @@ EMassRenderStateApplyResult FMassDecalRenderStateHelper::ApplyChangesInPlace(con
 	{
 		// The in-place signal can still flip the gate through a size change, or touch a field the live proxy cannot take in place.
 		const bool bHadGate = bShouldCreateRenderState;
-		if (RefreshShouldCreateRenderState(Authored->Decal) != bHadGate || (SceneProxy && NeedsRebuild(*Authored)))
+		if (RefreshShouldCreateRenderState(Authored->Decal) != bHadGate || (Primitive && NeedsRebuild(*Authored)))
 		{
 			return EMassRenderStateApplyResult::RebuildProxy;
 		}
 	}
 
-	if (SceneProxy)
+	// The cull mode of the cached draw comes from the primitive transform, so a move that mirrors the decal rebuilds, as UDecalComponent does.
+	if (Primitive && (UE::MassEngine::Decal::MakeTransformIncludingDecalSize(Authored->Transform, Authored->Decal.DecalSize).GetDeterminant() < 0.0)
+		!= (Desc.TransformWithDecalScale.GetDeterminant() < 0.0))
+	{
+		return EMassRenderStateApplyResult::RebuildProxy;
+	}
+
+	if (Primitive)
 	{
 		UpdateDecalRenderState(*Authored, Changes, Context.GetDecalContext());
 	}
@@ -247,17 +414,23 @@ EMassRenderStateApplyResult FMassDecalRenderStateHelper::ApplyChangesInPlace(con
 
 void FMassDecalRenderStateHelper::ReleaseRenderState(FMassDestroyRenderStateContext* Context)
 {
-	if (!SceneProxy)
+	if (!Primitive)
 	{
 		return;
 	}
 
 	FSceneInterface* Scene = Context ? NotNullGet(Context->GetScene()) : GetScene();
 	checkf(Scene, TEXT("A decal cannot hold a proxy in a world without a scene"));
-	FMassDestroyRenderStateContext::DestroyProxy(Context, SceneProxy, Scene);
+	FMassDestroyRenderStateContext::DestroyProxy(Context, Primitive, Scene);
 
-	// Ownership passed to the scene: the RemoveFromSceneAndDelete operation deletes the proxy on the render thread.
-	SceneProxy = nullptr;
+	// The removal deletes the primitive on the render thread.
+	Primitive = nullptr;
+#if WITH_EDITOR
+	if (PrimitiveComponent)
+	{
+		PrimitiveComponent->NotifyRenderStateChanged();
+	}
+#endif // WITH_EDITOR
 }
 
 TNotNull<const UScriptStruct*> FMassDecalRenderStateHelper::GetSceneProxyCreatedTagType() const

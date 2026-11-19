@@ -342,16 +342,30 @@ bool FLocalVertexFactory::CompilesWithoutStaticMeshUsage(EShaderPlatform Platfor
  */
 bool FLocalVertexFactory::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
 {
-	using LocalVertexFactoryUsage::DrawsMaterialsWithUsage;
-
-	// Allow config forcing of compilation without StaticMesh usage being set.
-	if (ShouldIgnore(Parameters.Platform))
+	if (IsSelectedByMaterialUsage(Parameters.Platform, Parameters.MaterialParameters))
 	{
 		return true;
 	}
 
-	const FMaterialShaderParameters& Material = Parameters.MaterialParameters;
-	const EShaderPlatform Platform = Parameters.Platform;
+	// Projected decals draw their unit box with the local vertex factory (FDecalSceneProxy), whatever the material's usage
+	// flags say. The decal path does not request a usage, and deferred decal materials never needed one before.
+	// Derived vertex factory types share this test but never draw the box, so they keep requiring a usage.
+	return Parameters.MaterialParameters.MaterialDomain == MD_DeferredDecal
+		&& Parameters.VertexFactoryType == &FLocalVertexFactory::StaticType;
+}
+
+bool FLocalVertexFactory::IsSelectedByMaterialUsage(const EShaderPlatform InPlatform, FMaterialShaderParameters const& InMaterialParameters)
+{
+	using LocalVertexFactoryUsage::DrawsMaterialsWithUsage;
+
+	// Allow config forcing of compilation without StaticMesh usage being set.
+	if (ShouldIgnore(InPlatform))
+	{
+		return true;
+	}
+
+	const FMaterialShaderParameters& Material = InMaterialParameters;
+	const EShaderPlatform Platform = InPlatform;
 	const bool bDrawsMaterialUsage = (Material.bIsUsedWithSkeletalMesh && DrawsMaterialsWithUsage(Platform, MATUSAGE_SkeletalMesh))
 		|| (Material.bIsUsedWithInstancedSkinnedMesh && DrawsMaterialsWithUsage(Platform, MATUSAGE_InstancedSkinnedMesh))
 		|| (Material.bIsUsedWithMeshDeformer && DrawsMaterialsWithUsage(Platform, MATUSAGE_MeshDeformer))

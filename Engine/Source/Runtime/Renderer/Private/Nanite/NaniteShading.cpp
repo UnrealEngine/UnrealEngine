@@ -12,7 +12,6 @@
 #include "Containers/SparseSet.h"
 #include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "DecalRenderingShared.h"
 #include "DynamicRHI.h"
 #include "Engine/EngineTypes.h"
 #include "Experimental/ConcurrentLinearAllocator.h"

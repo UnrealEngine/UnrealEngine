@@ -6,8 +6,9 @@
 #include "Math/Transform.h"
 #include "Mesh/MassRenderStateHelper.h"
 #include "Misc/Optional.h"
+#include "Templates/UniquePtr.h"
 
-class FDeferredDecalProxy;
+class FDecalPrimitive;
 class FSceneInterface;
 struct FMassDecalFragment;
 struct FMassDecalInstanceFragment;
@@ -16,12 +17,14 @@ struct FMassDecalUpdateContext;
 #define UE_API MASSENGINE_API
 
 /**
- * The render state of one decal entity: the FMassRenderStateHelper operations over an FDeferredDecalProxy, with no UDecalComponent and no actor.
- * Derives straight from FMassRenderStateHelper: like lights, decals build from a plain desc and have no primitive component.
- * Every FSceneInterface decal call goes through FMassDecalUpdateContext or FMassDestroyRenderStateContext.
+ * The render state of one decal entity: the FMassRenderStateHelper operations over a single-instance FDecalPrimitive, with no UDecalComponent and no actor.
+ * Derives straight from FMassRenderStateHelper: like lights, decals build from a plain desc and have no UPrimitiveComponent.
+ * In the editor the primitive gets an IPrimitiveComponent, so material changes reach it, and its MarkRenderStateDirty invalidates the render state.
+ * Creation adds the primitive to the scene directly, updates go through FMassDecalUpdateContext and removals through FMassDestroyRenderStateContext.
  *
- * FSceneInterface::BatchUpdateDecals updates transform, bounds, fade screen size, sort order and color in place.
- * The material and the draw flags are construction-only, and the batch only partly re-arms the fade.
+ * FDecalPrimitive::UpdateTransform and UpdateInstances update transform, bounds, fade screen size and color in place.
+ * The material, the sort order, the draw flags and the sign of the transform determinant are taken at creation.
+ * The fade is armed at creation too. That is a choice: UpdateInstances could replace the lifetime fade in place.
  * So a change to those, or to the spawn time, rebuilds the proxy when the proxy can observe it.
  *
  * In an Internal header so engine tests and tools can read the desc and the proxy pointer.
@@ -32,7 +35,7 @@ struct FMassDecalRenderStateHelper : public FMassRenderStateHelper
 
 	UE_API FMassDecalRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager);
 
-	virtual ~FMassDecalRenderStateHelper() override = default;
+	UE_API virtual ~FMassDecalRenderStateHelper() override;
 
 	//~ Begin FMassRenderStateHelper interface
 	/** Whether the decal gets render state, from the cached gate. */
@@ -43,7 +46,7 @@ struct FMassDecalRenderStateHelper : public FMassRenderStateHelper
 
 	virtual bool IsRenderStateCreated() const override
 	{
-		return SceneProxy != nullptr;
+		return Primitive != nullptr;
 	}
 
 	/** Not RenderStateDirty: that is the primitive sweep, and the decal's own rebuild request is DecalRenderStateInvalidated. */
@@ -70,15 +73,15 @@ struct FMassDecalRenderStateHelper : public FMassRenderStateHelper
 	 * Exposed so debug tooling can spot a rebuild as a changed pointer.
 	 * An unchanged pointer proves nothing on its own: a rebuilt proxy can land at the address the old one freed.
 	 */
-	const FDeferredDecalProxy* GetDecalSceneProxy() const
+	const FDecalPrimitive* GetDecalPrimitive() const
 	{
-		return SceneProxy;
+		return Primitive;
 	}
 
 protected:
 	//~ Begin FMassRenderStateHelper interface
 	/**
-	 * Builds the proxy and queues its addition through the context's decal batch when the world has a render scene.
+	 * Builds the primitive and adds it to the scene when the world has a render scene.
 	 * Done either way, so the decal leaves the create query.
 	 */
 	UE_API virtual EMassRenderStateCreateResult CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context) override;
@@ -98,6 +101,10 @@ protected:
 	//~ End FMassRenderStateHelper interface
 
 private:
+#if WITH_EDITOR
+	class FPrimitiveComponent;
+#endif // WITH_EDITOR
+
 	/** The authored decal fragments of the entity, read by handle. */
 	struct FAuthoredFragments
 	{
@@ -115,7 +122,7 @@ private:
 	 */
 	TOptional<FAuthoredFragments> TryReadAuthoredFragments() const;
 
-	/** Fills the desc from the authored fragments, builds the proxy from it and queues its AddToSceneAndUpdate. */
+	/** Fills the desc from the authored fragments and adds the primitive built from it. */
 	void CreateDecalRenderState(const FAuthoredFragments& Authored, FMassDecalUpdateContext* Context);
 
 	/**
@@ -130,7 +137,7 @@ private:
 	/** Rewrites the desc's transform and bounds, which is all a move changes. */
 	void RefreshDescTransform(const FAuthoredFragments& Authored);
 
-	/** Rewrites the desc fields a visual property change can hand the live proxy: fade screen size, sort order and color. */
+	/** Rewrites the desc fields a visual property change can hand the live proxy: fade screen size and color. */
 	void RefreshDescVisualProperties(const FAuthoredFragments& Authored);
 
 	/**
@@ -141,16 +148,24 @@ private:
 
 	/**
 	 * What the live proxy was given, while one exists: written whole at creation, then only the fields an in-place update changes.
-	 * Every BatchUpdateDecals entry is built from it, so an entry can only repeat what the proxy holds.
 	 * Left as it was after a destroy, until the next creation rewrites it.
 	 */
 	FDeferredDecalSceneProxyDesc Desc{};
 
 	/**
-	 * The live proxy, null until the create pass adds it and again after a destroy.
-	 * Owned by the scene once added: the RemoveFromSceneAndDelete operation deletes it, so it is never deleted here.
+	 * The live primitive, null until the create pass builds it and again after a destroy.
+	 * The destroy context removes it, and the render thread deletes it, so it is never deleted here.
 	 */
-	FDeferredDecalProxy* SceneProxy = nullptr;
+	FDecalPrimitive* Primitive = nullptr;
+
+#if WITH_EDITOR
+	/**
+	 * The IPrimitiveComponent of the primitive, which lets the editor's material change propagation reach it as it reaches the
+	 * Mass mesh primitives. The scene keeps the pointer until the removal of the primitive is applied, and the helper outlives
+	 * that (FMassRenderStateHelperReleaseQueue).
+	 */
+	TUniquePtr<FPrimitiveComponent> PrimitiveComponent;
+#endif // WITH_EDITOR
 
 	bool bShouldCreateRenderState = false;
 };

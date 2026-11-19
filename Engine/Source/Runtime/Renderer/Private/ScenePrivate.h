@@ -122,7 +122,6 @@ class FFXSystemInterface;
 class FPrimitiveSceneProxy;
 class FSkyLightSceneProxy;
 class FLightSceneInfo;
-class FDeferredDecalProxy;
 class FPlanarReflectionSceneProxy;
 class UPlanarReflectionComponent;
 class FRayTracingPipelineState;
@@ -172,7 +171,6 @@ class FSceneViewFamily;
 class FInstanceCullingOcclusionQueryRenderer;
 class IPrimitiveTransformUpdater;
 class FGPUSceneWriteDelegate;
-struct FDeferredDecalUpdateParams;
 class FReflectionCaptureData;
 class ISceneRenderBuilder;
 class FViewFamilyRenderInputs;
@@ -566,9 +564,6 @@ public:
 
 	TArray<FLightSceneInfo*, TInlineAllocator<4>> DirectionalLights;
 
-	/** The decals in the scene. */
-	TArray<FDeferredDecalProxy*> Decals;
-
 	/** The hair strands in the scene. */
 	FHairStrandsSceneData HairStrandsSceneData;
 
@@ -736,12 +731,6 @@ public:
 	virtual void DisableSkyLight(FSkyLightSceneProxy* Light) override;
 	virtual bool HasSkyLightRequiringLightingBuild() const override;
 	virtual bool HasAtmosphereLightRequiringLightingBuild() const override;
-	virtual void AddDecal(UDecalComponent* Component) override;
-	virtual void RemoveDecal(UDecalComponent* Component) override;
-	virtual void UpdateDecalTransform(UDecalComponent* Decal) override;
-	virtual void UpdateDecalFadeOutTime(UDecalComponent* Decal) override;
-	virtual void UpdateDecalFadeInTime(UDecalComponent* Decal) override;
-	virtual void BatchUpdateDecals(TArray<FDeferredDecalUpdateParams>&& UpdateParams) override;
 	virtual void AddReflectionCapture(UReflectionCaptureComponent* Component) override;
 	virtual void RemoveReflectionCapture(UReflectionCaptureComponent* Component) override;
 	virtual void GetReflectionCaptureData(UReflectionCaptureComponent* Component, class FReflectionCaptureData& OutCaptureData) override;
@@ -1218,13 +1207,6 @@ private:
 	 * @param LightSceneInfo - The light being added.
 	 */
 	void AddLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo);
-
-	/**
-	 * Adds a decal to the scene.  Called in the rendering thread by AddDecal or RemoveDecal.
-	 * @param Component - The object that should being added or removed.
-	 * @param bAdd true:add, FASLE:remove
-	 */
-	void AddOrRemoveDecal_RenderThread(FDeferredDecalProxy* Component, bool bAdd);
 
 	/**
 	 * Removes a light from the scene.  Called in the rendering thread by FLightSceneExtension.

@@ -159,6 +159,9 @@ public:
 	inline int32 GetNumInstances(FAccessTag AccessTag = FAccessTag()) const { ValidateAccess(AccessTag); return bInstanceDataIsGPUOnly ? NumInstancesGPUOnly : InstanceToPrimitiveRelative.Num(); }
 	inline int32 GetNumCustomDataFloats(FAccessTag AccessTag = FAccessTag()) const { ValidateAccess(AccessTag); return NumCustomDataFloats; }
 
+	/** The declared NumPayloadExtensionFloat4s, otherwise derived from the CPU array. */
+	ENGINE_API int32 GetNumPayloadExtensionFloat4s(FAccessTag AccessTag = FAccessTag()) const;
+
 	ENGINE_API static uint32 CalcPayloadDataStride(FInstanceDataFlags Flags, int32 InNumCustomDataFloats, int32 InNumPayloadExtensionFloat4s);
 
 
@@ -258,6 +261,7 @@ public:
 
 		int32& NumInstancesGPUOnly;
 		int32& NumCustomDataFloats;
+		int32& NumPayloadExtensionFloat4s;
 		FInstanceDataFlags& Flags;
 	};
 
@@ -289,6 +293,7 @@ public:
 			VisibleInstances,
 			NumInstancesGPUOnly,
 			NumCustomDataFloats,
+			NumPayloadExtensionFloat4s,
 			Flags
 		};
 	}
@@ -324,6 +329,7 @@ public:
 
 		int32 NumInstancesGPUOnly;
 		int32 NumCustomDataFloats;
+		int32 NumPayloadExtensionFloat4s;
 		FInstanceDataFlags Flags;
 		bool bInstanceDataIsGPUOnly;
 	};
@@ -352,6 +358,7 @@ public:
 			VisibleInstances,
 			NumInstancesGPUOnly,
 			NumCustomDataFloats,
+			NumPayloadExtensionFloat4s,
 			Flags,
 			bInstanceDataIsGPUOnly
 		};
@@ -380,6 +387,8 @@ protected:
 
 	int32 NumInstancesGPUOnly = 0;
 	int32 NumCustomDataFloats = 0;
+	/** Required for GPU-only instances, 0 derives it from InstancePayloadExtension. */
+	int32 NumPayloadExtensionFloat4s = 0;
 	FInstanceDataFlags Flags;
 
 	/** Instance data stored only in GPUScene, not stored in the above arrays in CPU memory. */

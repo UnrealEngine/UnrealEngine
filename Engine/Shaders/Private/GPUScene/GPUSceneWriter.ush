@@ -291,3 +291,22 @@ void WriteInstanceDynamicDataLS(uint InstanceId, uint PrimitiveId, float4x4 Prev
 	FInstancePayloadDataOffsets PayloadOffsets = GetInstancePayloadDataOffsets(InstanceId);
  	WriteInstanceCustomData(PayloadOffsets, ElementIndex, ElementData);
  }
+
+/**
+ * Stores a float4 element of the per-instance payload extension for the given instance
+ */
+void WriteInstancePayloadExtension(FInstancePayloadDataOffsets PayloadOffsets, uint ElementIndex, float4 ElementData)
+{
+	BRANCH
+	if (PayloadOffsets.PayloadExtension == INVALID_INSTANCE_PAYLOAD_OFFSET)
+	{
+		return;
+	}
+
+	StoreInstancePayloadDataElement(PayloadOffsets.PayloadExtension, ElementIndex, ElementData);
+}
+
+void WriteInstancePayloadExtension(uint InstanceId, uint ElementIndex, float4 ElementData)
+{
+	WriteInstancePayloadExtension(GetInstancePayloadDataOffsets(InstanceId), ElementIndex, ElementData);
+}

@@ -4,7 +4,6 @@
 #include "CanvasTypes.h"
 #include "Containers/ArrayView.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "DecalRenderingShared.h"
 #include "DeferredShadingRenderer.h"
 #include "GlobalShader.h"
 #include "HairStrands/HairStrandsData.h"

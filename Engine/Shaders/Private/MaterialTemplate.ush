@@ -1339,6 +1339,24 @@ MaterialFloat2 GetDefaultSceneTextureUV(FMaterialPixelParameters Parameters, con
 }
 
 
+#if DECAL_PRIMITIVE
+/** The projected decal being shaded. The decal shader fills ResolvedDecal before it evaluates the material. */
+struct FMaterialDecalData
+{
+	// To decal space, from SvPosition in the raster shaders and from translated world in the ray tracing shaders.
+	float4x4 SvPositionToDecal;
+	// Relative to PositionHigh. For normals use the transpose of the inverse.
+	float4x4 DecalToWorld;
+	float3 PositionHigh;
+	float3 DecalToWorldInvScale;
+	float3 Orientation;
+	float4 Color;
+	float ScreenSizeFade;
+	float LifetimeOpacity;
+};
+static FMaterialDecalData ResolvedDecal;
+#endif
+
 #if DECAL_PRIMITIVE && NUM_MATERIAL_TEXCOORDS
 	/*
 	 * Material node DecalMipmapLevel's code designed to avoid the 2x2 pixels artefacts on the edges around where the decal
@@ -1356,7 +1374,7 @@ MaterialFloat2 GetDefaultSceneTextureUV(FMaterialPixelParameters Parameters, con
 
 		SvPosition.z = DeviceZ;
 
-		float4 DecalVector = mul(float4(SvPosition.xyz,1), SvPositionToDecal);
+		float4 DecalVector = mul(float4(SvPosition.xyz,1), ResolvedDecal.SvPositionToDecal);
 		DecalVector.xyz /= DecalVector.w;
 		DecalVector = DecalVector * 0.5f + 0.5f;
 		DecalVector.xyz = DecalVector.zyx;
@@ -1476,7 +1494,7 @@ MaterialFloat2 GetDefaultSceneTextureUV(FMaterialPixelParameters Parameters, con
 	float4 DecalColor()
 	{
 	#if DECAL_PRIMITIVE
-		return DecalColorParam;
+		return ResolvedDecal.Color;
 	#else
 		return float4(1.0f, 1.0f, 1.0f, 1.0f);
 	#endif
@@ -1485,7 +1503,7 @@ MaterialFloat2 GetDefaultSceneTextureUV(FMaterialPixelParameters Parameters, con
 	float DecalLifetimeOpacity()
 	{
 	#if DECAL_PRIMITIVE
-		return DecalParams.y;
+		return ResolvedDecal.LifetimeOpacity;
 	#else
 		return 0.0f;
 	#endif
@@ -4174,10 +4192,10 @@ float3 TransformTangentNormalToWorld(MaterialFloat3x3 TangentToWorld, float3 Tan
 	// We assume the matrix is only a scale and rotation, and we remove non-uniform scale:
 				
 	// Pre-multiply by the inverse of the non-uniform scale in DecalToWorld
-	float4 ScaledNormal = float4(-TangentNormal.z * DecalToWorldInvScale.x, TangentNormal.y * DecalToWorldInvScale.y, TangentNormal.x * DecalToWorldInvScale.z, 0.f);
+	float4 ScaledNormal = float4(-TangentNormal.z * ResolvedDecal.DecalToWorldInvScale.x, TangentNormal.y * ResolvedDecal.DecalToWorldInvScale.y, TangentNormal.x * ResolvedDecal.DecalToWorldInvScale.z, 0.f);
 
 	// Compute the normal 
-	return normalize(mul(ScaledNormal, DecalToWorld).xyz);
+	return normalize(mul(ScaledNormal, ResolvedDecal.DecalToWorld).xyz);
 }
 
 #else //DECAL_PRIMITIVE

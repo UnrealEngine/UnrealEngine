@@ -258,6 +258,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Rendering|SceneCapture")
 	ENGINE_API void ClearHiddenComponents();
 
+	/**
+	 * Components hidden by HideActorComponents that own a primitive without being UPrimitiveComponents (IPrimitiveComponent
+	 * implementers such as decals), in addition to HiddenComponents.
+	 */
+	TConstArrayView<TWeakObjectPtr<USceneComponent>> GetHiddenPrimitiveInterfaceComponents() const { return HiddenPrimitiveInterfaceComponents; }
+
+	/** As GetHiddenPrimitiveInterfaceComponents, for the components shown by ShowOnlyActorComponents, in addition to ShowOnlyComponents. */
+	TConstArrayView<TWeakObjectPtr<USceneComponent>> GetShowOnlyPrimitiveInterfaceComponents() const { return ShowOnlyPrimitiveInterfaceComponents; }
+
 	/** Additional primitives (in addition to HiddenComponents/HiddenActors) to exclude from this capture. */
 	UE_EXPERIMENTAL(6.0, "This API may change")
 	const TSet<FPrimitiveComponentId>& GetAdditionalHiddenPrimitiveIds() const { return AdditionalHiddenPrimitiveIds; }
@@ -350,5 +359,13 @@ public:
 
 private:
 	TSet<FPrimitiveComponentId> AdditionalHiddenPrimitiveIds;
+
+	/** See GetHiddenPrimitiveInterfaceComponents. Kept apart from HiddenComponents, which holds UPrimitiveComponents only. */
+	UPROPERTY()
+	TArray<TWeakObjectPtr<USceneComponent>> HiddenPrimitiveInterfaceComponents;
+
+	/** See GetShowOnlyPrimitiveInterfaceComponents. */
+	UPROPERTY()
+	TArray<TWeakObjectPtr<USceneComponent>> ShowOnlyPrimitiveInterfaceComponents;
 };
 

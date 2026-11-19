@@ -1806,7 +1806,8 @@ struct FCompareFMeshDrawCommands
 			return A.StateBucketId < B.StateBucketId;
 		}
 
-		return false;
+		// Commands still tied keep a fixed order from frame to frame.
+		return A.PrimitiveIdInfo.ScenePrimitiveId.Index < B.PrimitiveIdInfo.ScenePrimitiveId.Index;
 	}
 };
 

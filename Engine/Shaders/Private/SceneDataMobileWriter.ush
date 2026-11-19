@@ -158,11 +158,27 @@ void WriteInstanceDataUBO(RWStructuredBuffer<float4> Output, uint Offset, uint I
 		SkinningDataValue = LoadInstancePayloadDataElement(Offsets.SkinningData).y;
 	}
 
-	// CustomDataCount + PrimitiveSlotIndex + PrimitiveData.Flags + SkinningData
+	const uint NumFreeFloat4s = BATCHED_INSTANCE_DATA_STRIDE_FLOAT4 - DataIdx - 1u;
+	uint PayloadExtensionSize = 0;
+	if (Offsets.PayloadExtension != INVALID_INSTANCE_PAYLOAD_OFFSET && InstanceData.PayloadExtensionSize <= NumFreeFloat4s)
 	{
-		CustomDataCount = min(CustomDataCount, (BATCHED_INSTANCE_DATA_STRIDE_FLOAT4 - DataIdx - 1u) * 4u);
-		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(asfloat(CustomDataCount), asfloat(InstanceData.BatchedPrimitiveSlotIndex), asfloat(InstanceData.PrimitiveFlags), SkinningDataValue));
+		PayloadExtensionSize = InstanceData.PayloadExtensionSize;
+	}
+
+	// CustomDataCount | PayloadExtensionSize << 16 + PrimitiveSlotIndex + PrimitiveData.Flags + SkinningData
+	{
+		CustomDataCount = min(CustomDataCount, (NumFreeFloat4s - PayloadExtensionSize) * 4u);
+		const uint PackedCounts = CustomDataCount | (PayloadExtensionSize << 16u);
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(asfloat(PackedCounts), asfloat(InstanceData.BatchedPrimitiveSlotIndex), asfloat(InstanceData.PrimitiveFlags), SkinningDataValue));
 		DataIdx += 1u;
+	}
+
+	{
+		for (uint i = 0; i < PayloadExtensionSize; ++i)
+		{
+			WriteDataElementUBO(Output, Offset, DataIdx + i, LoadInstancePayloadDataElement(Offsets.PayloadExtension + i));
+		}
+		DataIdx += PayloadExtensionSize;
 	}
 
 	// Per-instance custom data fills the rest of the stride.

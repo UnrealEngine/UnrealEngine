@@ -91,7 +91,6 @@ void IMaterial::UnregisterImplementer(UClass* Class)
 #include "ShaderPlatformQualitySettings.h"
 #include "ObjectCacheContext.h"
 #include "MaterialCachedData.h"
-#include "Components/DecalComponent.h"
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/Package.h"
 #include "ShaderCompiler.h"
@@ -1011,24 +1010,6 @@ void UMaterialInterface::SubmitRemainingJobsForWorld(UWorld* World, EMaterialSha
 			!Material->IsComplete())
 		{
 			MaterialsToCache.Add(*It);
-		}
-	}
-
-	// Add Decal Component Materials.
-	for (TObjectIterator<UDecalComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
-	{
-		if (It)
-		{
-			TArray<UMaterialInterface*> OutMaterials;
-			It->GetUsedMaterials(OutMaterials);
-
-			for (UMaterialInterface* MaterialInterface : OutMaterials)
-			{
-				if (MaterialInterface && !MaterialInterface->IsComplete())
-				{
-					MaterialsToCache.Add(MaterialInterface);
-				}
-			}
 		}
 	}
 

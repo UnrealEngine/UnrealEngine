@@ -74,7 +74,6 @@
 #include "ViewDebug.h"
 #include "DecalRenderingCommon.h"
 #include "CompositionLighting/PostProcessDeferredDecals.h"
-#include "DecalRenderingShared.h"
 #include "SceneCulling/SceneCullingRenderer.h"
 #include "VelocityRendering.h"
 #include "SceneViewState.h"
@@ -4288,7 +4287,9 @@ void FVisibilityViewPacket::BeginInitVisibility()
 
 						ForEachSetBitInChunks(View.PrimitiveVisibilityMap, PrimitiveRange.Chunks, [&](const FSceneRendererPrimitiveBitArray::FIterator& BitIt)
 						{
-							if (!PrimitiveSceneProxies[BitIt.GetIndex()]->HasStaticLighting())
+							// Projected decals have no static lighting, they keep drawing onto the static scene.
+							FPrimitiveSceneProxy const* Proxy = PrimitiveSceneProxies[BitIt.GetIndex()];
+							if (!Proxy->HasStaticLighting() && !Proxy->IsProjectedDecal())
 							{
 								View.PrimitiveVisibilityMap.AccessCorrespondingBit(BitIt) = false;
 								NumCulledPrimitives++;
@@ -6428,8 +6429,6 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 		RayTracing::BeginGatherDynamicRayTracingInstances(*TaskDatas.RayTracingGatherInstances);
 	}
 #endif
-
-	TaskDatas.Decals = FDecalVisibilityTaskData::Launch(GraphBuilder, *Scene, AllViews);
 
 	// Attempt to launch dynamic shadow tasks early before finalizing visibility.
 	if (bRendererOutputFinalSceneColor)

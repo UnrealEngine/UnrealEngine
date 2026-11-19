@@ -1,0 +1,151 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	DecalSceneData.ush: Per-decal data of projected decal primitives in GPUScene.
+
+	Every decal is one instance of a decal primitive (FDecalSceneProxy). A UDecalComponent is a primitive with one
+	instance, batched owners (Niagara, FastGeo, Mass) put many decals in one primitive, CPU-built or written by compute.
+
+	Transform: the instance LocalToWorld maps the unit box [-1, 1] to world space, it includes the decal size. As for any
+	GPUScene primitive, a single-instance primitive (UDecalComponent) has an identity instance transform, so its instance
+	LocalToWorld is the primitive transform. Decals use no custom primitive data, it stays free for the owner.
+
+	Values: the per-instance payload extension (DecalPayloadLayout.ush). Global decal settings are in the scene uniform
+	buffer (Scene.DecalSettings, FDecalSceneExtension).
+
+	Only the SceneData accessors are used, so the same code works with global GPUScene buffers and with the mobile
+	per-draw uniform buffer path, where the instance ID passed from the vertex shader is the draw instance ID.
+=============================================================================*/
+
+#pragma once
+
+#include "DecalPayloadLayout.ush"
+
+/** Transform and values of one decal (one instance of a decal primitive). */
+struct FProjectedDecalData
+{
+	FDFMatrix			DecalToWorld;
+	FDFInverseMatrix	WorldToDecal;
+	/** xyz scale of the decal transform (includes the decal size), w the largest axis scale. */
+	float4				NonUniformScale;
+	float3				InvNonUniformScale;
+	float4				Color;
+	float				SpawnTime;
+	/** Fade out start delay, fade out duration, fade in start delay, fade in duration. */
+	float4				FadeTimings;
+	float				FadeScreenSize;
+};
+
+/** The decal of an instance of a decal primitive. */
+FProjectedDecalData GetProjectedDecalData(FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData)
+{
+	FProjectedDecalData Decal;
+
+	Decal.DecalToWorld = InstanceData.LocalToWorld;
+	Decal.WorldToDecal = InstanceData.WorldToLocal;
+	Decal.NonUniformScale = InstanceData.NonUniformScale;
+	Decal.InvNonUniformScale = InstanceData.InvNonUniformScale;
+
+	BRANCH
+	if (InstanceData.PayloadExtensionOffset != INVALID_INSTANCE_PAYLOAD_OFFSET && InstanceData.PayloadExtensionSize >= DECAL_PAYLOAD_NUM_FLOAT4S)
+	{
+		Decal.Color = LoadInstancePayloadExtensionElement(InstanceData, DECAL_PAYLOAD_COLOR_FLOAT4);
+		const float4 Fade = LoadInstancePayloadExtensionElement(InstanceData, DECAL_PAYLOAD_FADE_FLOAT4);
+		Decal.SpawnTime = Fade.x;
+		Decal.FadeTimings = float4(UnpackDecalHalf2(Fade.y), UnpackDecalHalf2(Fade.z));
+		Decal.FadeScreenSize = Fade.w;
+	}
+	else
+	{
+		Decal.Color = float4(1.0f, 1.0f, 1.0f, 1.0f);
+		Decal.SpawnTime = 0.0f;
+		Decal.FadeTimings = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		Decal.FadeScreenSize = 0.0f;
+	}
+
+	return Decal;
+}
+
+/** Opacity over the lifetime of the decal, 1 -> 0. Matches FDecalLifetimeFade::Evaluate. */
+float GetDecalLifetimeOpacity(FProjectedDecalData Decal)
+{
+	// Certain engine captures (e.g. environment reflection) don't have a tick. Default to fully opaque.
+	const float Time = View.GameTime;
+	if (Time == 0.0f)
+	{
+		return 1.0f;
+	}
+	const float Age = Time - Decal.SpawnTime;
+	const float4 Timings = Decal.FadeTimings;
+	const float FadeOut = Timings.y > 0.0f ? 1.0f - (Age - Timings.x) / Timings.y : 1.0f;
+	const float FadeIn = Timings.w > 0.0f ? (Age - Timings.z) / Timings.w : 1.0f;
+	return saturate(min(FadeOut, FadeIn));
+}
+
+/** Fade by the projected size of the decal on screen, matches the former CPU DecalRendering::CalculateDecalFadeAlpha. */
+float GetDecalScreenSizeFade(FProjectedDecalData Decal)
+{
+	const float FadeScreenSize = Decal.FadeScreenSize;
+	if (FadeScreenSize == 0.0f || IsOrthoProjection())
+	{
+		return 1.0f;
+	}
+
+	const float3 TranslatedDecalOrigin = DFFastToTranslatedWorld(MakeDFVector3(Decal.DecalToWorld.PostTranslation, Decal.DecalToWorld.M[3].xyz), ResolvedView.PreViewTranslation);
+	const float Distance = length(ResolvedView.TranslatedWorldCameraOrigin - TranslatedDecalOrigin);
+	// Largest axis scale of the transform including the decal size.
+	const float Radius = Decal.NonUniformScale.w;
+	const float CurrentScreenSize = (Radius / Distance) * Scene.DecalSettings.FadeScreenSizeMultiplier;
+
+	// fading coefficient needs to increase with increasing field of view and decrease with increasing resolution
+	// FadeCoeffScale is an empirically determined constant to bring us back roughly to fraction of screen size for FadeScreenSize
+	const float FadeCoeffScale = 600.0f;
+	const float FOVFactor = ((2.0f / ResolvedView.ViewToClip[0][0]) / ResolvedView.ViewSizeAndInvSize.x) * FadeCoeffScale;
+	const float FadeCoeff = FadeScreenSize * FOVFactor;
+	const float FadeRange = FadeCoeff * 0.5f;
+
+	return saturate((CurrentScreenSize - FadeCoeff) / FadeRange);
+}
+
+/**
+ * The primitive data materials see for a decal. The decal's local space is the unit box [-1, 1] with the decal size
+ * folded into the decal transform, as the former DecalPrimitiveData.ush. For instanced decal primitives the decal
+ * transform is the instance's, so object position, orientation and bounds are per decal.
+ */
+FPrimitiveSceneData MakeDecalPrimitiveData(FPrimitiveSceneData PrimitiveData, FProjectedDecalData Decal)
+{
+	PrimitiveData.LocalToWorld = Decal.DecalToWorld;
+	PrimitiveData.WorldToLocal = Decal.WorldToDecal;
+	PrimitiveData.NonUniformScale = Decal.NonUniformScale;
+	PrimitiveData.InvNonUniformScale = Decal.InvNonUniformScale;
+
+	const float3x3 DecalToWorld3x3 = (float3x3)PrimitiveData.LocalToWorld.M;
+
+	// Decals don't track a previous transform
+	PrimitiveData.PreviousLocalToWorld = PrimitiveData.LocalToWorld;
+	PrimitiveData.PreviousWorldToLocal = PrimitiveData.WorldToLocal;
+	PrimitiveData.WorldToPreviousWorld = float4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+
+	// Decals report their X axis (the projection direction), unlike primitives which use local Z
+	PrimitiveData.ObjectOrientation = normalize(DecalToWorld3x3[0]);
+
+	PrimitiveData.ObjectWorldPosition = MakeDFVector3(PrimitiveData.LocalToWorld.PostTranslation, PrimitiveData.LocalToWorld.M[3].xyz);
+	PrimitiveData.ActorWorldPosition = PrimitiveData.ObjectWorldPosition;
+#if PRIMITIVE_HAS_TILEOFFSET_DATA
+	PrimitiveData.ObjectWorldPositionTO = DFToTileOffset(PrimitiveData.ObjectWorldPosition);
+	PrimitiveData.ActorWorldPositionTO = PrimitiveData.ObjectWorldPositionTO;
+#endif
+
+	// World-space AABB half extent of the rotated unit box, and its bounding sphere
+	const float3 WorldBoundsExtent = abs(DecalToWorld3x3[0]) + abs(DecalToWorld3x3[1]) + abs(DecalToWorld3x3[2]);
+	PrimitiveData.ObjectBoundsX = WorldBoundsExtent.x;
+	PrimitiveData.ObjectBoundsY = WorldBoundsExtent.y;
+	PrimitiveData.ObjectBoundsZ = WorldBoundsExtent.z;
+	PrimitiveData.ObjectRadius = length(rcp(PrimitiveData.InvNonUniformScale));
+	PrimitiveData.LocalObjectBoundsMin = -1.0f;
+	PrimitiveData.LocalObjectBoundsMax = 1.0f;
+	PrimitiveData.PreSkinnedLocalBoundsMin = -1.0f;
+	PrimitiveData.PreSkinnedLocalBoundsMax = 1.0f;
+
+	return PrimitiveData;
+}

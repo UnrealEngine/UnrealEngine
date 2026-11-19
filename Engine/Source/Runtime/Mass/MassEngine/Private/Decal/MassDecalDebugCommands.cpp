@@ -274,7 +274,7 @@ namespace UE::MassEngine::Decal::Debug
 				Output.Logf(TEXT("  %s: proxy=%s(%p) ShouldCreate=%s DrawInGame=%d DrawInEditor=%d Sort=%d Color=(%.2f,%.2f,%.2f) Mat=%s Pos=%s")
 					, *Entity.DebugGetDescription()
 					, bCreated ? TEXT("YES") : TEXT("no")
-					, Helper.GetDecalSceneProxy()
+					, Helper.GetDecalPrimitive()
 					, Helper.ShouldCreateRenderState() ? TEXT("yes") : TEXT("NO")
 					, Desc.bDrawInGame ? 1 : 0
 					, Desc.bDrawInEditor ? 1 : 0

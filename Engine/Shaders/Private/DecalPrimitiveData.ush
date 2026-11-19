@@ -5,8 +5,7 @@
 
 	Deferred decals are drawn without a primitive of their own, so the decal's
 	transform and bounds stand in for it. Include after Material.ush, with
-	GET_PRIMITIVE_DATA_OVERRIDE defined to 1 before it. Expects DecalPositionHigh,
-	DecalToWorld, DecalToWorldInvScale and DecalOrientation to be declared.
+	GET_PRIMITIVE_DATA_OVERRIDE defined to 1 before it. Reads ResolvedDecal.
 =============================================================================*/
 
 #pragma once
@@ -16,12 +15,12 @@ FPrimitiveSceneData GetDecalPrimitiveData()
 {
 	FPrimitiveSceneData PrimitiveData = (FPrimitiveSceneData)0;
 
-	const float3x3 DecalToWorld3x3 = (float3x3)DecalToWorld;
-	const float3 DecalOriginRelative = DecalToWorld[3].xyz;
+	const float3x3 DecalToWorld3x3 = (float3x3)ResolvedDecal.DecalToWorld;
+	const float3 DecalOriginRelative = ResolvedDecal.DecalToWorld[3].xyz;
 
 	// DecalToWorld is rotation * scale with no shear, so each row is a unit axis times its scale.
 	// Dividing each row by its squared scale and transposing gives the exact inverse.
-	const float3 InvScaleSquared = DecalToWorldInvScale * DecalToWorldInvScale;
+	const float3 InvScaleSquared = ResolvedDecal.DecalToWorldInvScale * ResolvedDecal.DecalToWorldInvScale;
 	const float3x3 WorldToDecal3x3 = transpose(float3x3(
 		DecalToWorld3x3[0] * InvScaleSquared.x,
 		DecalToWorld3x3[1] * InvScaleSquared.y,
@@ -32,21 +31,21 @@ FPrimitiveSceneData GetDecalPrimitiveData()
 		float4(WorldToDecal3x3[2], 0.0f),
 		float4(-mul(DecalOriginRelative, WorldToDecal3x3), 1.0f));
 
-	PrimitiveData.PositionHigh = DecalPositionHigh.xyz;
-	PrimitiveData.LocalToWorld = MakeDFMatrix(DecalPositionHigh.xyz, DecalToWorld);
-	PrimitiveData.WorldToLocal = MakeDFInverseMatrix(DecalPositionHigh.xyz, RelativeWorldToDecalMatrix);
+	PrimitiveData.PositionHigh = ResolvedDecal.PositionHigh;
+	PrimitiveData.LocalToWorld = MakeDFMatrix(ResolvedDecal.PositionHigh, ResolvedDecal.DecalToWorld);
+	PrimitiveData.WorldToLocal = MakeDFInverseMatrix(ResolvedDecal.PositionHigh, RelativeWorldToDecalMatrix);
 	// Decals don't track a previous transform
 	PrimitiveData.PreviousLocalToWorld = PrimitiveData.LocalToWorld;
 	PrimitiveData.PreviousWorldToLocal = PrimitiveData.WorldToLocal;
 	PrimitiveData.WorldToPreviousWorld = float4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
 
-	const float3 Scale = rcp(DecalToWorldInvScale);
+	const float3 Scale = rcp(ResolvedDecal.DecalToWorldInvScale);
 	PrimitiveData.NonUniformScale = float4(Scale, max3(Scale.x, Scale.y, Scale.z));
-	PrimitiveData.InvNonUniformScale = DecalToWorldInvScale;
+	PrimitiveData.InvNonUniformScale = ResolvedDecal.DecalToWorldInvScale;
 	// Decals report their X axis (the projection direction), unlike primitives which use local Z
-	PrimitiveData.ObjectOrientation = DecalOrientation.xyz;
+	PrimitiveData.ObjectOrientation = ResolvedDecal.Orientation;
 
-	PrimitiveData.ObjectWorldPosition = MakeDFVector3(DecalPositionHigh.xyz, DecalOriginRelative);
+	PrimitiveData.ObjectWorldPosition = MakeDFVector3(ResolvedDecal.PositionHigh, DecalOriginRelative);
 	PrimitiveData.ActorWorldPosition = PrimitiveData.ObjectWorldPosition;
 #if PRIMITIVE_HAS_TILEOFFSET_DATA
 	PrimitiveData.ObjectWorldPositionTO = DFToTileOffset(PrimitiveData.ObjectWorldPosition);

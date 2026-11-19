@@ -74,7 +74,8 @@ void BuildDecalGridCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			}
 #endif
 
-			RWDecalGridData[Offset + NumVisible] = Decal.CallableSlotIndex;
+			// Index into the path tracer decal list (decal sort order), RayTracingDecals.Calls has its callable slot and instance.
+			RWDecalGridData[Offset + NumVisible] = DecalIndex;
 			NumVisible++;
 			// TODO: handle overflow better?
 			if (NumVisible >= DecalGridMaxCount)

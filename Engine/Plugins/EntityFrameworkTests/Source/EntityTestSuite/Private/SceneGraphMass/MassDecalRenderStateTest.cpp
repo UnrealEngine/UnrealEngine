@@ -16,7 +16,6 @@
 #include "Mesh/MassRenderStateHelper.h"
 #include "SceneGraphTestFixtures.h"
 #include "SceneInterface.h"
-#include "SceneProxies/DeferredDecalProxy.h"
 #include "StructUtils/StructView.h"
 
 #define UE_TEST_NAME_ROOT "System.Engine.Mass.MassEngine.Decal"
@@ -28,10 +27,9 @@ namespace MassDecalRenderStateTests
 
 using namespace SceneGraphTestFixtures;
 
-// Pinned so a new desc or batch field fails this file's compilation until FMassDecalRenderStateHelper accounts for it.
+// Pinned so a new desc field fails this file's compilation until FMassDecalRenderStateHelper accounts for it.
 #if PLATFORM_WINDOWS
-static_assert(sizeof(FDeferredDecalSceneProxyDesc) == 224, "FDeferredDecalSceneProxyDesc changed; update FMassDecalRenderStateHelper");
-static_assert(sizeof(FDeferredDecalUpdateParams) == 208, "FDeferredDecalUpdateParams changed; update FMassDecalRenderStateHelper");
+static_assert(sizeof(FDeferredDecalSceneProxyDesc) == 256, "FDeferredDecalSceneProxyDesc changed; update FMassDecalRenderStateHelper");
 #endif // PLATFORM_WINDOWS
 
 /** The decal render-state fragment is private to MassEngine, so the test reaches its helper by reflection, the way the generic passes view it. */
@@ -129,10 +127,10 @@ struct FDecalTestScene
 		return FindDecalHelper(GetEntityManager(), Entity);
 	}
 
-	const FDeferredDecalProxy* GetProxy() const
+	const FDecalPrimitive* GetProxy() const
 	{
 		const FMassDecalRenderStateHelper* Helper = FindHelper();
-		return Helper ? Helper->GetDecalSceneProxy() : nullptr;
+		return Helper ? Helper->GetDecalPrimitive() : nullptr;
 	}
 };
 
@@ -183,7 +181,7 @@ bool FMassDecalRenderStateProxyTest::RunTest(const FString& Parameters)
 	UTEST_TRUE(TEXT("The test world has a render scene"), World->Scene && World->Scene->GetRenderScene());
 
 	UTEST_TRUE(TEXT("The decal's create pass ran"), Scene.TickAndHasCreatedTag());
-	const FDeferredDecalProxy* CreatedProxy = Scene.GetProxy();
+	const FDecalPrimitive* CreatedProxy = Scene.GetProxy();
 	UTEST_NOT_NULL(TEXT("The create pass gave the decal a proxy"), CreatedProxy);
 	const FMassDecalRenderStateHelper* Helper = Scene.FindHelper();
 	UTEST_NOT_NULL(TEXT("The decal has its render state"), Helper);
@@ -219,7 +217,7 @@ bool FMassDecalRenderStateProxyTest::RunTest(const FString& Parameters)
 	Scene.Signal(UE::Mass::Signals::DecalRenderStateInvalidated);
 	TestFalse(TEXT("An invalidation rebuilds the proxy"), Scene.TickAndHasCreatedTag());
 	TestTrue(TEXT("The rebuilt proxy is created on the following tick"), Scene.TickAndHasCreatedTag());
-	const FDeferredDecalProxy* RebuiltProxy = Scene.GetProxy();
+	const FDecalPrimitive* RebuiltProxy = Scene.GetProxy();
 	UTEST_NOT_NULL(TEXT("The rebuilt decal has a proxy"), RebuiltProxy);
 
 	Scene.GetEntityManager().RemoveFragmentFromEntity(Scene.Entity, FTransformFragment::StaticStruct());

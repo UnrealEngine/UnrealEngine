@@ -3,15 +3,27 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Math/Transform.h"
 #include "Misc/NotNull.h"
-#include "SceneProxies/DeferredDecalProxy.h"
+#include "Misc/Optional.h"
+#include "SceneProxies/DecalSceneProxy.h"
 #include "Templates/UnrealTemplate.h"
 
+class FDecalPrimitive;
 class FSceneInterface;
 
+/** One in-place update of the single-instance decal primitive of a Mass decal. */
+struct FMassDecalUpdate
+{
+	FDecalPrimitive* Primitive = nullptr;
+	/** The decal transform, including the decal size. */
+	FTransform TransformWithDecalScale;
+	/** The new values of the decal (color, fade screen size, lifetime fade), unset when only the transform changed. */
+	TOptional<FDecalInstance> Values;
+};
+
 /**
- * Batches decal additions and in-place updates into a single FSceneInterface::BatchUpdateDecals call.
- * They are the same payload with a different OperationType, so one context batches both.
+ * Batches the in-place updates of decal primitives: their moves go to the scene as one transform update.
  * Removal goes through FMassDestroyRenderStateContext with every other kind's.
  * Bound to its scene at construction.
  */
@@ -19,12 +31,15 @@ struct FMassDecalUpdateContext final
 {
 	UE_NONCOPYABLE(FMassDecalUpdateContext)
 
-	/** Every decal queued through this context must belong to InScene, which receives them all in one BatchUpdateDecals. */
+	/**
+	 * Every decal queued through this context must belong to InScene.
+	 * The moves reach it as one transform update, each value update is one scene call per decal.
+	 */
 	explicit FMassDecalUpdateContext(TNotNull<FSceneInterface*> InScene);
 
 	/**
 	 * Flushes what is still queued.
-	 * BatchUpdateDecals is a game-thread call, so the scope must end there too.
+	 * The scene calls are game-thread calls, so the scope must end there too.
 	 */
 	~FMassDecalUpdateContext();
 
@@ -39,14 +54,11 @@ struct FMassDecalUpdateContext final
 	 */
 	void Process();
 
-	/**
-	 * Queues one decal add or update, or applies it to InScene right away when InContext is null.
-	 * @param InParams fully populated including OperationType and DecalProxy.
-	 */
-	static void UpdateDecal(FMassDecalUpdateContext* InContext, const FDeferredDecalUpdateParams& InParams, FSceneInterface* InScene);
+	/** Queues one in-place decal update, or applies it to InScene right away when InContext is null. */
+	static void UpdateDecal(FMassDecalUpdateContext* InContext, const FMassDecalUpdate& InUpdate, FSceneInterface* InScene);
 
 private:
 	TNotNull<FSceneInterface*> Scene;
 
-	TArray<FDeferredDecalUpdateParams> Updates;
+	TArray<FMassDecalUpdate> Updates;
 };

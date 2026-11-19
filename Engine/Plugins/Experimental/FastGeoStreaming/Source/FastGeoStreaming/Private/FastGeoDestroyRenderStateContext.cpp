@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FastGeoDestroyRenderStateContext.h"
-#include "SceneProxies/DeferredDecalProxy.h"
+#include "Decals/DecalBatching.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneInterface.h"
 
@@ -16,19 +16,9 @@ FFastGeoDestroyRenderStateContext::~FFastGeoDestroyRenderStateContext()
 	{
 		Scene->BatchRemovePrimitives(MoveTemp(PrimitiveSceneProxies));
 	}
-	if (!DeferredDecalProxies.IsEmpty())
+	for (FDecalPrimitive* DecalPrimitive : DecalPrimitives)
 	{
-		TArray<FDeferredDecalUpdateParams> BatchParams;
-		BatchParams.Reserve(DeferredDecalProxies.Num());
-		for (FDeferredDecalProxy* Proxy : DeferredDecalProxies)
-		{
-			BatchParams.Add(
-			{
-				.DecalProxy = Proxy,
-				.OperationType = FDeferredDecalUpdateParams::EOperationType::RemoveFromSceneAndDelete
-			});
-		}
-		Scene->BatchUpdateDecals(MoveTemp(BatchParams));
+		FDecalPrimitive::RemoveAndDelete(DecalPrimitive);
 	}
 }
 
@@ -47,23 +37,18 @@ void FFastGeoDestroyRenderStateContext::DestroyProxy(FFastGeoDestroyRenderStateC
 	}
 }
 
-void FFastGeoDestroyRenderStateContext::DestroyProxy(FFastGeoDestroyRenderStateContext* InContext, FDeferredDecalProxy* InDeferredDecalProxy, FSceneInterface* InScene)
+void FFastGeoDestroyRenderStateContext::DestroyProxy(FFastGeoDestroyRenderStateContext* InContext, FDecalPrimitive* InDecalPrimitive, FSceneInterface* InScene)
 {
 	check(InScene);
-	check(InDeferredDecalProxy);
+	check(InDecalPrimitive);
+	check(InDecalPrimitive->GetScene() == InScene);
 
 	if (InContext)
 	{
-		InContext->DeferredDecalProxies.Add(InDeferredDecalProxy);
+		InContext->DecalPrimitives.Add(InDecalPrimitive);
 	}
 	else
 	{
-		TArray<FDeferredDecalUpdateParams> BatchParams;
-		BatchParams.Add(
-		{
-			.DecalProxy = InDeferredDecalProxy,
-			.OperationType = FDeferredDecalUpdateParams::EOperationType::RemoveFromSceneAndDelete
-		});
-		InScene->BatchUpdateDecals(MoveTemp(BatchParams));
+		FDecalPrimitive::RemoveAndDelete(InDecalPrimitive);
 	}
 }

@@ -219,22 +219,31 @@ public:
 	 * 
 	 * @param Component - component to add
 	 */
-	virtual void AddDecal(UDecalComponent* Component) = 0;
+	UE_DEPRECATED(6.0, "Decals are scene primitives now, UDecalComponent adds its primitive itself (UDecalComponent::AddDecalPrimitive).")
+	ENGINE_API virtual void AddDecal(UDecalComponent* Component);
 	/** 
 	 * Removes a decal component from the scene
 	 * 
 	 * @param Component - component to remove
 	 */
-	virtual void RemoveDecal(UDecalComponent* Component) = 0;
+	UE_DEPRECATED(6.0, "Decals are scene primitives now, UDecalComponent removes its primitive itself (UDecalComponent::RemoveDecalPrimitive).")
+	ENGINE_API virtual void RemoveDecal(UDecalComponent* Component);
 	/** 
 	 * Updates the transform of a decal which has already been added to the scene. 
 	 *
 	 * @param Decal - Decal component to update
 	 */
-	virtual void UpdateDecalTransform(UDecalComponent* Component) = 0;
-	virtual void UpdateDecalFadeOutTime(UDecalComponent* Component) = 0;
-	virtual void UpdateDecalFadeInTime(UDecalComponent* Component) = 0;
-	virtual void BatchUpdateDecals(TArray<FDeferredDecalUpdateParams>&& UpdateParams) = 0;
+	UE_DEPRECATED(6.0, "Decals are scene primitives now, use UDecalComponent::UpdateDecalPrimitiveTransform.")
+	ENGINE_API virtual void UpdateDecalTransform(UDecalComponent* Component);
+	UE_DEPRECATED(6.0, "Decals are scene primitives now, use UDecalComponent::SetFadeOut or UpdateDecalPrimitiveValues.")
+	ENGINE_API virtual void UpdateDecalFadeOutTime(UDecalComponent* Component);
+	UE_DEPRECATED(6.0, "Decals are scene primitives now, use UDecalComponent::SetFadeIn or UpdateDecalPrimitiveValues.")
+	ENGINE_API virtual void UpdateDecalFadeInTime(UDecalComponent* Component);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	/** Draws nothing. Only deletes the proxies of FDeferredDecalUpdateParams::EOperationType::RemoveFromSceneAndDelete operations. */
+	UE_DEPRECATED(6.0, "Decals are scene primitives now and this call draws nothing, add an FDecalSceneProxy with AddPrimitive(FPrimitiveSceneDesc*) instead.")
+	ENGINE_API virtual void BatchUpdateDecals(TArray<FDeferredDecalUpdateParams>&& UpdateParams);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Adds a reflection capture to the scene. */
 	virtual void AddReflectionCapture(class UReflectionCaptureComponent* Component) {}
