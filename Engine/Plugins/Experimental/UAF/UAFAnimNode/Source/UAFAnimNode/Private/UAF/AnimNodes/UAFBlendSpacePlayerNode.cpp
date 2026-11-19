@@ -3,6 +3,7 @@
 #include "UAF/AnimNodes/UAFBlendSpacePlayerNode.h"
 
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodes/UAFBlendSpaceParameterOverrideNode.h"
 #include "UAF/AnimNodes/UAFScalePlayRateNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
@@ -14,6 +15,8 @@ namespace UE::UAF
 	FUAFBlendSpacePlayerNode::FUAFBlendSpacePlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendSpacePlayerNodeDesc& InData)
 		: FUAFAnimNode(Context)
 		, Data(InData)
+		, XAxisSamplePoint(InData.XAxisSamplePoint)
+		, YAxisSamplePoint(InData.YAxisSamplePoint)
 	{
 		InitializeAs<FUAFBlendSpacePlayerNode>(Context);
 
@@ -25,7 +28,7 @@ namespace UE::UAF
 		{
 			BlendSpace->InitializeFilter(&BlendFilter);
 
-			FVector BlendParameters(InData.XAxisSamplePoint.GetValue(Context.GetVariablesOwner()), InData.YAxisSamplePoint.GetValue(Context.GetVariablesOwner()), 0.0f);
+			const FVector BlendParameters = GetBlendParameters(Context);
 
 			// reset all the blend samples for the first frame
 			if (BlendSpace->GetSamplesFromBlendInput(BlendParameters, BlendSamplesData, CachedTriangulationIndex, true))
@@ -108,7 +111,7 @@ namespace UE::UAF
 
 		const float DeltaTime = Context.GetDeltaTime();
 
-		FVector BlendParameters(Data.XAxisSamplePoint.GetValue(Context.GetVariablesOwner()), Data.YAxisSamplePoint.GetValue(Context.GetVariablesOwner()), 0.0f);
+		const FVector BlendParameters = GetBlendParameters(Context);
 
 		const FVector FilteredBlendParams = BlendSpace->FilterInput(&BlendFilter, BlendParameters, DeltaTime);
 
@@ -116,6 +119,10 @@ namespace UE::UAF
 		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset",
 			FConstStructView::Make(FUAFBlendSpaceTraceInfo(BlendSpace, BlendParameters, FilteredBlendParams)));
 		UAF_TRACE_ASSETINFO(Context, GetDebugInstanceId(), BlendSpace, Context.GetTotalWeight(), "Asset");
+
+		// Taken before the samples change: only the active samples tick, so one that joins would otherwise resume
+		// from wherever it stopped and pop against the ones already playing
+		const FUAFAnimNodeTimelineInitParams JoinInitParams = GetLeadingSamplePhase();
 
 		if (BlendSpace->UpdateBlendSamples(FilteredBlendParams, DeltaTime, BlendSamplesData, CachedTriangulationIndex))
 		{
@@ -135,7 +142,24 @@ namespace UE::UAF
 				FUAFScalePlayRateNode* ScalePlayRateNode = static_cast<FUAFScalePlayRateNode*>(SampleState.RootNode.GetReference());
 				ScalePlayRateNode->SetPlayRate(Sample.SamplePlayRate * AxisScaleFactor);
 
+				if (!SampleState.bIsActive && JoinInitParams.Type != EUAFAnimNodeTimelineInitType::None)
+				{
+					if (IUAFAnimNodeTimeline* SampleTimeline = SampleState.RootNode->FindInterface<IUAFAnimNodeTimeline>())
+					{
+						SampleTimeline->SetTimelineInitParams(JoinInitParams);
+					}
+				}
+
 				ActiveChildren.Add(SampleState.RootNode);
+			}
+
+			for (FSampleState& SampleState : SampleStates)
+			{
+				SampleState.bIsActive = false;
+			}
+			for (const FBlendSampleData& Sample : BlendSamplesData)
+			{
+				SampleStates[Sample.SampleDataIndex].bIsActive = true;
 			}
 
 			ReplaceChildren(ActiveChildren);
@@ -202,9 +226,47 @@ namespace UE::UAF
 		else
 		{
 			// No active samples
+			for (FSampleState& SampleState : SampleStates)
+			{
+				SampleState.bIsActive = false;
+			}
+
 			ReplaceChildren(TConstArrayView<FUAFAnimNodePtr>());
 			SetPostAnimOp(FUAFNullAnimOp::Get());
 		}
+	}
+
+	FUAFAnimNodeTimelineInitParams FUAFBlendSpacePlayerNode::GetLeadingSamplePhase() const
+	{
+		FUAFAnimNodeTimelineInitParams InitParams;
+
+		const int32 LeadingChildIndex = FindHighestWeightedChildIndex();
+		if (LeadingChildIndex == INDEX_NONE)
+		{
+			return InitParams;
+		}
+
+		const IUAFAnimNodeTimeline* LeadingTimeline = GetChildAt(LeadingChildIndex)->FindInterface<IUAFAnimNodeTimeline>();
+		if (!LeadingTimeline)
+		{
+			return InitParams;
+		}
+
+		FUAFAnimNodeTimelineState LeadingState;
+		LeadingTimeline->GetTimelineState(LeadingState);
+
+		// A sequence without sync markers reads a phase as its normalized time, so either form lands the joining
+		// sample at the same point of its cycle as the leading one
+		if (LeadingState.CurrentPhase.IsValid())
+		{
+			InitParams = { EUAFAnimNodeTimelineInitType::Phase, LeadingState.CurrentPhase.GetValue() };
+		}
+		else if (LeadingState.Duration > 0.0f)
+		{
+			InitParams = { EUAFAnimNodeTimelineInitType::Phase, LeadingState.CurrentTime / LeadingState.Duration };
+		}
+
+		return InitParams;
 	}
 
 	void* FUAFBlendSpacePlayerNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
@@ -217,7 +279,41 @@ namespace UE::UAF
 			}
 		}
 
+		if (Id == IUAFAnimNodeBlendSpacePlayer::InterfaceId)
+		{
+			return static_cast<IUAFAnimNodeBlendSpacePlayer*>(this);
+		}
+
 		return FUAFAnimNode::GetInterface(Id, VisitorStack);
+	}
+
+	const UBlendSpace* FUAFBlendSpacePlayerNode::GetBlendSpace() const
+	{
+		return BlendSpace;
+	}
+
+	const IUAFAnimNodeTimeline& FUAFBlendSpacePlayerNode::GetTimeline() const
+	{
+		return *this;
+	}
+
+	FVector FUAFBlendSpacePlayerNode::GetBlendParameters(FUAFAnimGraphUpdateContext& Context) const
+	{
+		if (const FUAFBlendSpaceParametersScope* Scope = Context.FindScoped<FUAFBlendSpaceParametersScope>())
+		{
+			return Scope->BlendParameters;
+		}
+
+		FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
+		return FVector(XAxisSamplePoint.GetValue(VariablesOwner), YAxisSamplePoint.GetValue(VariablesOwner), 0.0);
+	}
+
+	void FUAFBlendSpacePlayerNode::SetBlendParameters(const FVector& BlendParameters)
+	{
+		XAxisSamplePoint.ClearBinding();
+		XAxisSamplePoint.SetConstantValue(static_cast<float>(BlendParameters.X));
+		YAxisSamplePoint.ClearBinding();
+		YAxisSamplePoint.SetConstantValue(static_cast<float>(BlendParameters.Y));
 	}
 
 	void FUAFBlendSpacePlayerNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)

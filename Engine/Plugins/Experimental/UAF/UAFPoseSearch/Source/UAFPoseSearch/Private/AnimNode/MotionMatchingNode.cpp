@@ -6,6 +6,7 @@
 #include "Animation/AnimRootMotionProvider.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
+#include "Animation/MirrorDataTable.h"
 #include "AnimNode/IUAFAnimNodePoseHistory.h"
 #include "AnimNodes/UAFMirrorNode.h"
 #include "IObjectChooser.h"
@@ -24,6 +25,8 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeFactory.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeSerialization.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodes/IUAFAnimNodeBlendSpacePlayer.h"
+#include "UAF/AnimNodes/UAFBlendSpaceParameterOverrideNode.h"
 #include "UAF/AnimNodes/UAFBlendSpacePlayerNode.h"
 #include "UAF/AnimNodes/UAFCompositePlayerNode.h"
 #include "UAF/AnimNodes/UAFRootTransform.h"
@@ -348,6 +351,11 @@ void FMotionMatchingNode::JumpToSelectedAnim(FUAFAnimGraphUpdateContext& Context
 	FUAFAnimNodePtr PlayerNode;
 	if (UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimationAsset))
 	{
+		if (TryKeepPlayingBlendSpace(Context, BlendSpace))
+		{
+			return;
+		}
+
 		FUAFBlendSpacePlayerNodeDesc BlendSpacePlayerNodeDesc;
 		BlendSpacePlayerNodeDesc.BlendSpace = FBindableObject(BlendSpace);
 		BlendSpacePlayerNodeDesc.XAxisSamplePoint = MotionMatchingState.SearchResult.BlendParameters.X;
@@ -385,22 +393,82 @@ void FMotionMatchingNode::JumpToSelectedAnim(FUAFAnimGraphUpdateContext& Context
 		PlayerNode = MakeAnimNodeWithDesc<FUAFScalePlayRateNode>(Context, PlayRateDesc, PlayerNode);
 	}
 
-	if (MotionMatchingState.SearchResult.bIsMirrored)
+	UMirrorDataTable* MirrorDataTable = GetSelectedMirrorDataTable();
+	if (MirrorDataTable)
 	{
-		const UPoseSearchDatabase* CurrentResultDatabase = MotionMatchingState.SearchResult.SelectedDatabase.Get();
-		if (CurrentResultDatabase && CurrentResultDatabase->Schema)
-		{
-			if (UMirrorDataTable* MirrorDataTable = CurrentResultDatabase->Schema->GetMirrorDataTable(MotionMatchingState.SearchResult.Role))
-			{
-				FUAFMirrorNodeDesc MirrorDesc;
-				MirrorDesc.bShouldMirror = true;
-				MirrorDesc.MirrorDataTable = MirrorDataTable;
-				PlayerNode = MakeAnimNodeWithDesc<FUAFMirrorNode>(Context, MirrorDesc, PlayerNode);
-			}
-		}
+		FUAFMirrorNodeDesc MirrorDesc;
+		MirrorDesc.bShouldMirror = true;
+		MirrorDesc.MirrorDataTable = MirrorDataTable;
+		PlayerNode = MakeAnimNodeWithDesc<FUAFMirrorNode>(Context, MirrorDesc, PlayerNode);
 	}
+	ChildMirrorDataTable = MirrorDataTable;
 
 	TransitionTo(Context, PlayerNode, Data->Transition.GetPtr());
+}
+
+bool FMotionMatchingNode::TryKeepPlayingBlendSpace(FUAFAnimGraphUpdateContext& Context, const UBlendSpace* BlendSpace)
+{
+	FUAFAssetInstance* Instance = Context.GetVariablesOwner();
+	if (!Data->bTrySkipBlendsForBlendSpaces.GetValue(Instance))
+	{
+		return false;
+	}
+
+	// The mirror node above the player is made at the jump, with the table of the database the result came from,
+	// so a chain that mirrors differently cannot be kept
+	if (GetSelectedMirrorDataTable() != ChildMirrorDataTable.Get())
+	{
+		return false;
+	}
+
+	IUAFAnimNodeBlendSpacePlayer* BlendSpacePlayer = FindBlendSpacePlayer();
+	if (!BlendSpacePlayer || BlendSpacePlayer->GetBlendSpace() != BlendSpace)
+	{
+		return false;
+	}
+
+	// The search works in normalized blend space time, which is what the continuing pose was synchronized to above.
+	// The player's own timeline is the one to compare with: ours is a transition's while one is in progress.
+	FUAFAnimNodeTimelineState TimelineState;
+	BlendSpacePlayer->GetTimeline().GetTimelineState(TimelineState);
+	if (TimelineState.Duration <= 0.0f)
+	{
+		return false;
+	}
+
+	const float PlayingNormalizedTime = TimelineState.CurrentTime / TimelineState.Duration;
+	const float MaxDeltaAssetTime = Data->MaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces.GetValue(Instance);
+	if (FMath::Abs(PlayingNormalizedTime - MotionMatchingState.SearchResult.SelectedTime) >= MaxDeltaAssetTime)
+	{
+		return false;
+	}
+
+	// The play rate stays as it was when the player was made, like it does for a continuing pose
+	BlendSpacePlayer->SetBlendParameters(MotionMatchingState.SearchResult.BlendParameters);
+	return true;
+}
+
+UMirrorDataTable* FMotionMatchingNode::GetSelectedMirrorDataTable() const
+{
+	if (!MotionMatchingState.SearchResult.bIsMirrored)
+	{
+		return nullptr;
+	}
+
+	const UPoseSearchDatabase* SelectedDatabase = MotionMatchingState.SearchResult.SelectedDatabase.Get();
+	if (!SelectedDatabase || !SelectedDatabase->Schema)
+	{
+		return nullptr;
+	}
+
+	return SelectedDatabase->Schema->GetMirrorDataTable(MotionMatchingState.SearchResult.Role);
+}
+
+IUAFAnimNodeBlendSpacePlayer* FMotionMatchingNode::FindBlendSpacePlayer() const
+{
+	// A transition forwards the query to its target, so this reaches the player most recently jumped to
+	const FUAFAnimNodePtr& Child = GetChild();
+	return Child ? Child->FindInterface<IUAFAnimNodeBlendSpacePlayer>() : nullptr;
 }
 
 void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
@@ -475,6 +543,18 @@ void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
 	UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingState.SearchResult, Availabilities, AnimContext, FName(), PoseHistory,
 		Data->bValidateResultAgainstAvailabilities, Data->bKeepInteractionAlive.GetValue(Instance), BlendTime, DeltaTime);
 
+	// A Blend Space Parameter Override above us drives the playing blend space, whichever search selected it, so
+	// the result describes that position and the continuing pose is evaluated there rather than at the one the
+	// search selected (what FAnimNode_MotionMatching does through its BlendParameters pin)
+	const bool bIsPlayingBlendSpace = Cast<UBlendSpace>(MotionMatchingState.SearchResult.GetAnimationAssetForRole()) != nullptr;
+	if (bIsPlayingBlendSpace)
+	{
+		if (const FUAFBlendSpaceParametersScope* BlendSpaceParametersScope = Context.FindScoped<FUAFBlendSpaceParametersScope>())
+		{
+			MotionMatchingState.SearchResult.BlendParameters = BlendSpaceParametersScope->BlendParameters;
+		}
+	}
+
 	// performing the regular single character motion matching search in case there's no MM interaction
 	if (!MotionMatchingState.SearchResult.bIsInteraction)
 	{
@@ -496,7 +576,7 @@ void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
 			TimelineNormalizedTime = TimelineRealTime;
 
 			// @todo: This is a hack, since we don't have a way to get the normalized timeline of a blendspace yet (pending syncing...?)
-			if (Cast<UBlendSpace>(MotionMatchingState.SearchResult.GetAnimationAssetForRole()))
+			if (bIsPlayingBlendSpace)
 			{
 				// Convert to normalized time.
 				const float TimelineDuration = TimelineState.Duration;
@@ -734,6 +814,7 @@ void FMotionMatchingNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCol
 	FPoseSearchBlueprintResult& SearchResult = That->MotionMatchingState.SearchResult;
 	Collector.AddReferencedObject(SearchResult.SelectedAnim);
 	Collector.AddReferencedObject(SearchResult.SelectedDatabase);
+	Collector.AddReferencedObject(That->ChildMirrorDataTable);
 
 	for (TObjectPtr<const UObject>& AnimContexts : SearchResult.AnimContexts)
 	{
@@ -784,6 +865,7 @@ void FMotionMatchingNode::NetSerialize(FUAFNetArchive& NetAr)
 	// the pose history node. The selected animation is child 0, so the tree walk carries it.
 	Private::SerializeSearchResult(Ar, MotionMatchingState.SearchResult);
 	Ar << MotionMatchingState.ElapsedPoseSearchTime;
+	Private::SerializeConstObjectReference(Ar, ChildMirrorDataTable);
 
 	WarpAnimOp.NetSerialize(Ar);
 
