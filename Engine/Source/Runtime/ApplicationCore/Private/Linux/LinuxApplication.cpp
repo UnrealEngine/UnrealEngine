@@ -259,7 +259,11 @@ bool FLinuxApplication::IsInteractiveTooltipActive() const
 {
 	for (const TSharedRef< FLinuxWindow >& Window : Windows)
 	{
-		if (Window->IsInteractiveTooltip())
+		// Slate hides tooltip windows and reuses them later instead of destroying them, and it can leave a
+		// hidden one marked interactive (for example, when another widget displays the tooltip itself, so
+		// the window is never shown). A hidden window cannot be what the user is reaching for, so it must
+		// not hold off deactivation.
+		if (Window->IsInteractiveTooltip() && Window->IsVisible())
 		{
 			return true;
 		}
@@ -1034,10 +1038,11 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 					UpdateMouseCaptureWindow((SDL_HWindow)GetCapture());
 				}
 
-				// Mirror of the MOUSE_ENTER filter: a passive tooltip never set the under-cursor cache,
-				// so don't clear it on leave. Interactive tooltips do set it, so they fall through to
-				// normal handling.
-				if (CurrentEventWindow->IsTooltipWindow() && !CurrentEventWindow->IsInteractiveTooltip())
+				// Mirror of the MOUSE_ENTER filter: a passive tooltip never becomes CurrentUnderCursorWindow, so its
+				// leave must not clear it. Interactive tooltips do, so they fall through to normal handling. A tooltip
+				// that became CurrentUnderCursorWindow while it was interactive may have been made passive since (Slate
+				// does so just before hiding it), so its leave must still clear it.
+				if (CurrentEventWindow->IsTooltipWindow() && !CurrentEventWindow->IsInteractiveTooltip() && CurrentUnderCursorWindow != CurrentEventWindow)
 				{
 					UE_LOGF(LogLinuxWindow, Verbose, "Left tooltip Window '%d'. Cache not touched.", CurrentEventWindow->GetID());
 					break;
