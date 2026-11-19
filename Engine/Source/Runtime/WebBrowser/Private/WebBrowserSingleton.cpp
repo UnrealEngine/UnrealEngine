@@ -503,6 +503,9 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 
 		if (bCEFInitialized)
 		{
+#if CEF3_DEFAULT_CACHE
+			UE_LOGF(LogWebBrowser, Log, "CEF initialized with cache dir %ls", *CachePath);
+#endif
 			DefaultCookieManager = FCefWebBrowserCookieManagerFactory::Create(CefCookieManager::GetGlobalManager(nullptr));
 		}
 	}
@@ -1057,9 +1060,16 @@ FString FWebBrowserSingleton::GenerateWebCacheFolderName(const FString& InputPat
 			ConcurrentCachePath.Append(FString::Format(TEXT("_{0}"), { CacheNumber }));
 		}
 #if PLATFORM_WINDOWS
-		// The lockfile is guaranteed to be deleted when the locking process ends, even in case of a crash
-		if (!FPaths::FileExists(FPaths::ConvertRelativePathToFull(FPaths::Combine(ConcurrentCachePath, TEXT("lockfile")))))
+		const FString LockFile = FPaths::ConvertRelativePathToFull(FPaths::Combine(ConcurrentCachePath, TEXT("lockfile")));
+		if (!FPaths::FileExists(LockFile))
 		{
+			return ConcurrentCachePath;
+		}
+		// CEF uses FILE_FLAG_DELETE_ON_CLOSE, but a hard reset can leave the lockfile on disk.
+		// CEF omits FILE_SHARE_DELETE, so Windows rejects deletion while CEF has the file open.
+		if (IPlatformFile::GetPlatformPhysical().DeleteFile(*LockFile))
+		{
+			UE_LOGF(LogWebBrowser, Log, "Deleted stale CEF lockfile at %ls", *LockFile);
 			return ConcurrentCachePath;
 		}
 #else

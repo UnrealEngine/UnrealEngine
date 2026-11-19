@@ -162,6 +162,12 @@ public:
 	{
 		return bCEFInitialized;
 	}
+
+	/**
+	 * Selects a CEF-versioned cache path, trying the unnumbered folder and then siblings _1 through _31.
+	 * Returns InputPath when empty, or the unnumbered versioned path if every candidate fails the lock check.
+	 */
+	static FString GenerateWebCacheFolderName(const FString& InputPath);
 #endif
 private:
 
@@ -173,8 +179,6 @@ private:
 	TSharedPtr<IWebBrowserCookieManager> DefaultCookieManager;
 
 #if WITH_CEF3
-	/** Helper function to generate the CEF build unique name for the cache_path */
-	FString GenerateWebCacheFolderName(const FString &InputPath);
 	/** Helper function that blocks until the CEF task queue has processed a posted task, flushing the queue */
 	void WaitForTaskQueueFlush();
 
