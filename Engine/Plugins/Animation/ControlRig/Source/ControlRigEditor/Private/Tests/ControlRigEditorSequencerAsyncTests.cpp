@@ -103,9 +103,11 @@ bool FControlRigEditorSequencerAsyncValidationTest::RunTest(const FString& Param
 	UAsyncFunctionResultVoid* NoControls = nullptr;
 	UAsyncFunctionResultVoid* NoFrames = nullptr;
 	UAsyncFunctionResultVoid* NullControlRig = nullptr;
+	UAsyncFunctionResultVoid* NullInvertedPoseSequence = nullptr;
 	const TArray<FString> Errors = CaptureScriptErrors([&Fixture, &NullSequence, &NoIndices, &InvalidReference, &NoBindingSequence, &CountMismatch, &NullActor, &NoControls,
-		&NoFrames, &NullControlRig]()
+		&NoFrames, &NullControlRig, &NullInvertedPoseSequence]()
 	{
+		NullInvertedPoseSequence = UControlRigSequencerEditorLibrary::BakeInvertedPoseAsync(nullptr, Fixture.ControlRig);
 		NullSequence = UControlRigSequencerEditorLibrary::GetControlRigWorldTransformsAsync(nullptr, Fixture.ControlRig, Fixture.ControlName, { FFrameNumber(0) });
 		NoIndices = UControlRigSequencerEditorLibrary::MergeAnimLayersWithSettingsAsync({}, FMergeAnimLayerSettings());
 		InvalidReference = UControlRigSequencerEditorLibrary::BakeToControlRigFromReferenceAsync(Fixture.World, Fixture.Sequence.Get(), FControlRigAssetStrongReference(),
@@ -131,7 +133,8 @@ bool FControlRigEditorSequencerAsyncValidationTest::RunTest(const FString& Param
 		TPair<UAsyncFunctionResult*, const TCHAR*>(NullActor, TEXT("SetActorWorldTransformsAsync: The actor is null")),
 		TPair<UAsyncFunctionResult*, const TCHAR*>(NoControls, TEXT("TransformControlsAboutPivotAsync: ControlNames and Frames must not be empty")),
 		TPair<UAsyncFunctionResult*, const TCHAR*>(NoFrames, TEXT("TransformControlsAboutPivotAsync: ControlNames and Frames must not be empty")),
-		TPair<UAsyncFunctionResult*, const TCHAR*>(NullControlRig, TEXT("TransformControlsAboutPivotAsync: The Control Rig is null")) })
+		TPair<UAsyncFunctionResult*, const TCHAR*>(NullControlRig, TEXT("TransformControlsAboutPivotAsync: The Control Rig is null")),
+		TPair<UAsyncFunctionResult*, const TCHAR*>(NullInvertedPoseSequence, TEXT("BakeInvertedPoseAsync: The level sequence is null")) })
 	{
 		if (TestNotNull(FString::Printf(TEXT("A result is returned for '%s'"), Case.Value), Case.Key))
 		{

@@ -42,6 +42,7 @@ class UAnimLayer;
 class UAIESelectionSets;
 class UMovieSceneScriptingChannel;
 class UMovieSceneControlRigParameterTrack;
+class UPoseAsset;
 class UAsyncFunctionResultVoid;
 class UAsyncFunctionResultInt;
 
@@ -871,6 +872,23 @@ public:
 	static UE_API UAnimSequence* CreateLinkedAnimSequence(const FMovieSceneBindingProxy& Binding, const FString& PackagePath = TEXT(""), const FString& AssetName = TEXT(""));
 
 	/**
+	* Bake a skeletal mesh binding's pose at a frame into a new Pose Asset, as the binding's Bake Pose Asset menu does. Empty PackagePath and
+	* AssetName use the skeleton's folder and a "<Skeleton>_PoseAsset" name unique in the folder, as the menu's dialog offers.
+	* Raises a script error, creating nothing, if the binding is not in the level sequence focused in Sequencer or has no skeletal mesh
+	* component, the editor's class filter does not allow Pose Assets, the path or name is invalid, an asset already exists at the path, or the
+	* folder is not visible or writable or the path is not allowed (as in UEFN).
+	* @param Binding Skeletal mesh binding in the level sequence focused in Sequencer
+	* @param Frame Frame to bake the pose at
+	* @param PackagePath Folder for the new asset, e.g. /Game/Poses, or empty for the menu's default
+	* @param AssetName Name of the new asset, or empty for the menu's default
+	* @param TimeUnit Unit of Frame
+	* @return The Pose Asset with the one baked pose, or nullptr on failure
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UPoseAsset* BakePoseAsset(const FMovieSceneBindingProxy& Binding, FFrameNumber Frame, const FString& PackagePath = TEXT(""), const FString& AssetName = TEXT(""),
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/**
 	 * Set up auto-bake recorders for the linked anim sequences on the given bindings.
 	 * Equivalent to the "Add AutoBake" context-menu entry in the Sequencer UI. A binding with no linked anim sequence gets one from
 	 * CreateLinkedAnimSequence's defaults instead of the UI's asset dialog.
@@ -1108,6 +1126,28 @@ public:
 	static UE_API TArray<UTickableConstraint*> GetConstraintsForObject(UWorld* World, UObject* Object, FName Attachment);
 
 	/**
+	* Get the constraints in the world in the order they evaluate, as the Constraints panel lists them.
+	* Raises a script error if the world is null.
+	* @param World The world whose constraints to list
+	* @return The constraints, the first to evaluate first
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API TArray<UTickableConstraint*> GetConstraintEvaluationOrder(UWorld* World);
+
+	/**
+	* Move a constraint to an index in the evaluation order, as dragging it in the Constraints panel does: it is set to tick before or after
+	* each constraint it passes, which overrides a dependency on a constraint it passes. As in the panel, the new order is not saved with the
+	* level and cannot be undone.
+	* Raises a script error if the world or constraint is null, the constraint is not in the world, or the index is outside the evaluation
+	* order. If the evaluation order still does not put it at the index, every constraint's tick order is restored and a script error is raised.
+	* @param World The world the constraint is in
+	* @param Constraint The constraint to move
+	* @param Index Its new index in GetConstraintEvaluationOrder, 0 to evaluate first
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void MoveConstraintToIndex(UWorld* World, UTickableConstraint* Constraint, int32 Index);
+
+	/**
 	* Get the constraint keys for the specified constraint
 	* @param InConstraint The constraint to get
 	* @param ConstraintSection Section containing the constraint channel; null uses the section keyed for the constraint's child
@@ -1343,7 +1383,7 @@ public:
 		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate,FName ReferenceName = NAME_None);
 
 	/**
-	* Get SkeletalMeshComponents World Transforms at specific times
+	* Get SkeletalMeshComponents World Transforms at specific times. The scene is evaluated at its current time again afterwards.
 	* @param LevelSequence Active Sequence to get transform for
 	* @param SkeletalMeshComponent The SkeletalMeshComponent
 	* @param Frames Times to get the transform
@@ -1422,7 +1462,7 @@ public:
 		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
 	/**
-	* Get ControlRig Control's World Transforms at specific times
+	* Get ControlRig Control's World Transforms at specific times. The scene is evaluated at its current time again afterwards.
 	* @param LevelSequence Active Sequence to get transform for
 	* @param ControlRig The ControlRig
 	* @param ControlName Name of the Control 
@@ -2331,6 +2371,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API void InvertInputPose(bool bSelectionOnly, bool bIncludeChannels);
 
+	/**
+	* Bake the inversion of a layered Control Rig's input pose into its keys over the playback range, as the track's Bake Inverted Pose menu does.
+	* Raises a script error if the level sequence is not focused in Sequencer or is read-only, the rig has no track in it or the track or the
+	* section it keys is read-only or locked, the rig is not layered or is an FK Control Rig (the menu is not offered for those), or it is not
+	* bound to a skeletal mesh component.
+	* @param LevelSequence Level sequence focused in Sequencer
+	* @param ControlRig Layered Control Rig on a track in the level sequence
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void BakeInvertedPose(ULevelSequence* LevelSequence, UControlRig* ControlRig);
+
 	/** Opens the Control Rig Pose Library panel. Requires Animation Mode to be active. */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API void OpenPoseLibraryTab();
@@ -3037,6 +3088,10 @@ public:
 	/** BakeConstraintsWithSettings as an async operation. See BakeConstraintsWithSettings for the parameters. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	static UE_API UAsyncFunctionResultVoid* BakeConstraintsWithSettingsAsync(UWorld* World, const TArray<UTickableConstraint*>& Constraints, const FBakingAnimationKeySettings& Settings);
+
+	/** BakeInvertedPose as an async operation. See BakeInvertedPose for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* BakeInvertedPoseAsync(ULevelSequence* LevelSequence, UControlRig* ControlRig);
 
 	/** CollapseControlRigAnimLayersWithSettings as an async operation. See CollapseControlRigAnimLayersWithSettings for the parameters. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
