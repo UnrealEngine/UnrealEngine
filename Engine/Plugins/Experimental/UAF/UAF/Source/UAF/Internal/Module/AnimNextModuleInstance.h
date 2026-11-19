@@ -14,6 +14,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Module/AnimNextModuleInitMethod.h"
 #include "Module/TaskRunLocation.h"
+#include "Misc/MTAccessDetector.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Module/UAFPendingValue.h"
 #include "Module/ModuleTaskContext.h"
@@ -349,6 +350,9 @@ private:
 
 	// Lock guarding against gross concurrent access via system references (safety only: should rarely contend if dependencies are set correctly)
 	FTransactionallySafeRWLock SystemReferenceLock;
+
+	// Fires in development builds if two threads call RunScriptEventByName on the same instance simultaneously.
+	UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(RigVMAccessDetector);
 
 	// Latest mesh and host transforms waiting for the next event
 	UE::UAF::TPendingValue<FTransform> PendingMeshTransform;
