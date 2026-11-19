@@ -5,6 +5,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphNode_Comment.h"
 #include "GraphEditor.h"
+#include "RigMapperAssetAccess.h"
 #include "RigMapperDefinition.h"
 #include "RigMapperEditorGraphUtils.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
@@ -144,6 +145,13 @@ URigMapperDefinitionEditorGraph* FRigMapperGraphEditService::PrepareWrite(URigMa
 		OutFailure = Fail(TEXT("No RigMapper definition was given."));
 		return nullptr;
 	}
+	// Checked before the graph is looked up, which can create one on the definition.
+	FString AccessError;
+	if (!UE::RigMapper::AssetAccess::CanEditAsset(*InDefinition, AccessError))
+	{
+		OutFailure = Fail(AccessError);
+		return nullptr;
+	}
 	// A rejected edit must not dirty the package; a committed edit dirties it through Modify.
 	URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::GetOrCreateInitializedGraph(InDefinition, false);
 	if (!Graph)
@@ -161,6 +169,13 @@ URigMapperDefinitionEditorGraph* FRigMapperGraphEditService::PrepareWrite(URigMa
 
 URigMapperDefinitionEditorGraph* FRigMapperGraphEditService::PrepareCommentWrite(URigMapperDefinition* InDefinition, FResult& OutFailure)
 {
+	// Before the graph is looked up: the lookup brings a stale graph up to date, which a refused edit must not do.
+	FString AccessError;
+	if (InDefinition && !UE::RigMapper::AssetAccess::CanEditAsset(*InDefinition, AccessError))
+	{
+		OutFailure = Fail(AccessError);
+		return nullptr;
+	}
 	// Creating the graph here would outlive a failed lookup and switch later patch batches to the graph-backed path.
 	if (InDefinition && !UE::RigMapper::EditorGraph::FindInitializedGraph(InDefinition))
 	{

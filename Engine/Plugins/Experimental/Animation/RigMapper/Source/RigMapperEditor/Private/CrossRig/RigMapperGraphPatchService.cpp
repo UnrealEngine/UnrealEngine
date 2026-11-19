@@ -2,6 +2,7 @@
 
 #include "CrossRig/RigMapperGraphPatchService.h"
 
+#include "RigMapperAssetAccess.h"
 #include "RigMapperDefinition.h"
 #include "RigMapperEditorLog.h"
 #include "RigMapperProcessor.h"
@@ -547,6 +548,14 @@ FRigMapperGraphPatchBatchResult FRigMapperGraphPatchService::ApplyPatchBatch(
 	if (!IsInGameThread())
 	{
 		BatchResult.Validation.AddError(TEXT("Graph patches must be applied on the game thread."));
+		return BatchResult;
+	}
+
+	// After the thread check: the permission checks read editor state that is only safe to read on the game thread.
+	FString AccessError;
+	if (!UE::RigMapper::AssetAccess::CanEditAsset(*InDefinition, AccessError))
+	{
+		BatchResult.Validation.AddError(AccessError);
 		return BatchResult;
 	}
 

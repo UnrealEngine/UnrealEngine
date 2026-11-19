@@ -9,6 +9,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Math/UnrealMathUtility.h"
 #include "RigMapper.h"
+#include "RigMapperAssetAccess.h"
 #include "RigMapperEditorGraphUtils.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
@@ -411,6 +412,10 @@ FRigMapperScriptAssetList URigMapperDefinitionService::ListDefinitions(const FSt
 	Result.Assets.Reserve(Assets.Num());
 	for (const FAssetData& Asset : Assets)
 	{
+		if (!UE::RigMapper::AssetAccess::IsAssetVisible(Asset))
+		{
+			continue;
+		}
 		FRigMapperScriptAssetInfo Info;
 		Info.bSucceeded = true;
 		Info.AssetPath = Asset.GetObjectPathString();
