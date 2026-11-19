@@ -19,6 +19,12 @@
 #define GLOBAL_PAGE_COUNTER_INDEX 0
 #define GROUPS_PAGE_COUNTER_INDEX 1
 
+// The page counter keeps the requested count (the adaptive feedback needs it), which can exceed the physical page pool
+uint GetAllocatedPageCount(uint InRequestedPageCount, uint3 InPageCountResolution)
+{
+	return min(InRequestedPageCount, InPageCountResolution.x * InPageCountResolution.y * InPageCountResolution.z);
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Page allocation
 
@@ -504,7 +510,7 @@ RWBuffer<int>		OutDirectionBuffer;
 [numthreads(GROUP_SIZE_X, 1, GROUP_SIZE_Z)]
 void VoxelIndPageClearCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadID)
 {
-	const uint TotalAllocatedPageCount = PageIndexGlobalCounter[GLOBAL_PAGE_COUNTER_INDEX];
+	const uint TotalAllocatedPageCount = GetAllocatedPageCount(PageIndexGlobalCounter[GLOBAL_PAGE_COUNTER_INDEX], VirtualVoxelParams_PageCountResolution);
 	const uint VoxelCountPerPage = VirtualVoxelParams_PageResolution * VirtualVoxelParams_PageResolution * VirtualVoxelParams_PageResolution;
 
 	const uint LinearVoxelCoord = DispatchThreadId.x;
@@ -957,7 +963,7 @@ RWTexture3D<uint>	OutPageAttributeTexture;
 [numthreads(GROUP_SIZE_X, 1, GROUP_SIZE_Z)]
 void ResolveDirectionCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	const uint TotalAllocatedPageCount = PageIndexGlobalCounter[GLOBAL_PAGE_COUNTER_INDEX];
+	const uint TotalAllocatedPageCount = GetAllocatedPageCount(PageIndexGlobalCounter[GLOBAL_PAGE_COUNTER_INDEX], VirtualVoxelParams_PageCountResolution);
 	const uint VoxelCountPerPage = VirtualVoxelParams_PageResolution * VirtualVoxelParams_PageResolution * VirtualVoxelParams_PageResolution;
 
 	const uint LinearVoxelCoord = DispatchThreadId.x;
@@ -1300,7 +1306,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint3 GroupThreadId : 
 {
 	const uint  PageIndex = DispatchThreadId.z;
 	const uint3 PageCoord = IndexToCoord(PageIndex, PageCountResolution);
-	const bool bValid = PageIndex < AllocatedPageCountBuffer[0];
+	const bool bValid = PageIndex < GetAllocatedPageCount(AllocatedPageCountBuffer[0], PageCountResolution);
 	
 	// Dummy initialization for pleasing compiler
 	#if PERMUTATION_MIP_AGGREGATE && COMPILER_FXC
