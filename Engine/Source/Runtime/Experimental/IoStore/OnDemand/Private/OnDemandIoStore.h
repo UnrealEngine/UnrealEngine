@@ -15,6 +15,7 @@
 #include "IO/IoBuffer.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoChunkId.h"
+#include "IO/IoContainerHeader.h"
 #include "IO/IoDispatcherDebugInfo.h"
 #include "IO/IoDispatcherRequestObserver.h"
 #include "IO/IoHash.h"
@@ -23,6 +24,7 @@
 #include "IO/Serialization/OnDemandContainerToc.h"
 #include "IasHostGroup.h"
 #include "OnDemandContentFilter.h"
+#include "OnDemandPackageLookup.h"
 #include "Misc/AES.h"
 #include "Misc/EnumClassFlags.h"
 #include "Serialization/AsyncPackageImportObserver.h"
@@ -32,9 +34,6 @@
 
 class FPackageId;
 enum class EForkProcessRole : uint8;
-
-struct FIoContainerHeader;
-using FSharedContainerHeader		= TSharedPtr<FIoContainerHeader>;
 
 namespace UE::IoStore
 {
@@ -146,6 +145,7 @@ struct FOnDemandContainer
 											/** Visits every chunk of the package in this container, whatever its chunk index, cooked index or type. */
 	void									ForEachPackageChunk(FPackageId PackageId, TFunctionRef<void(const FIoChunkId& ChunkId, int32 EntryIndex)> Visitor) const;
 	inline TBitArray<>						GetReferencedChunkEntries() const;
+	inline bool								IsContainerHeaderMounted() const;
 											/** Finds an encoded chunk stored in the TOC, readable without being installed. The view points into Storage. */
 	inline bool								FindAttachedChunk(const FIoChunkId& ChunkId, FMemoryView& OutEncodedChunk) const;
 
@@ -162,7 +162,15 @@ struct FOnDemandContainer
 	FOnDemandTocStorage						Storage;
 	FOnDemandContainerTocHeaderView			HeaderView;
 	FIoBuffer								ContainerHeaderChunk;
-	FSharedContainerHeader					Header;
+	/** A header read in place borrows its bytes from Storage's mapping. */
+	FIoContainerHeaderStorage				ContainerHeaderStorage;
+	FIoContainerHeaderView					ContainerHeader;
+	/** Per package of ContainerHeader, set for patch containers only. */
+	TArray<EIoContainerHeaderPatchFlags>	PackagePatchFlags;
+	/** The TOC's unchecked tables until the header is mounted, then only tables validated against a header read in place. */
+	FOnDemandPackageLookup					PackageLookup;
+	/** iax.CompactPackageStoreEnabled when the container was mounted. */
+	bool									bCompactPackageStore = false;
 	FIASHostGroup							HostGroup;
 	FString									MountId;
 	int32									MountOrder = 0;
@@ -192,6 +200,11 @@ struct FOnDemandContainer
 inline FString FOnDemandContainer::Name() const
 {
 	return FString(HeaderView.ContainerName());
+}
+
+bool FOnDemandContainer::IsContainerHeaderMounted() const
+{
+	return ContainerHeaderStorage.GetStorageType() != EIoContainerHeaderStorageType::Empty;
 }
 
 /** Returns true for an optional segment (.o) container, whose packages replace the same packages of its base container. */

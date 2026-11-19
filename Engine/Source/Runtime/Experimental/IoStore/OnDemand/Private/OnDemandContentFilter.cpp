@@ -375,7 +375,7 @@ FOnDemandContentFilterSet::FOnDemandContentFilterSet(
 			continue;
 		}
 
-		if (FilteredTags.IsEmpty() || Container->Header.IsValid() == false)
+		if (FilteredTags.IsEmpty() || Container->IsContainerHeaderMounted() == false)
 		{
 			continue;
 		}
@@ -392,7 +392,7 @@ FOnDemandContentFilterSet::FOnDemandContentFilterSet(
 
 				for (const uint32 PackageIndex : Container->TagSetIndices.Mid(TagSet.Offset, TagSet.Count))
 				{
-					const FPackageId PackageId = Container->Header->PackageIds[IntCastChecked<int32>(PackageIndex)];
+					const FPackageId PackageId = Container->ContainerHeader.PackageIds[IntCastChecked<int32>(PackageIndex)];
 					FilteredTagSetPackages.FindOrAdd(PackageId, FilteredTag.Value);
 				}
 				break;

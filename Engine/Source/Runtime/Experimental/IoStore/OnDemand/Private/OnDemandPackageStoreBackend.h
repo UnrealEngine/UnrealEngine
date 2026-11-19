@@ -6,9 +6,7 @@
 #include "Serialization/PackageStore.h"
 #include "Templates/SharedPointer.h"
 
-struct FIoContainerHeader;
 class FOnDemandIoStore;
-using FSharedContainerHeader = TSharedPtr<FIoContainerHeader>;
 
 namespace UE::IoStore
 {

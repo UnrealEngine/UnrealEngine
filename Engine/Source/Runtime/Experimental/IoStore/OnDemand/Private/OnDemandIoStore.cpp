@@ -60,6 +60,7 @@
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "Serialization/MemoryReader.h"
 #include "Statistics.h"
+#include "Templates/AlignmentTemplates.h"
 
 #include <atomic>
 
@@ -68,6 +69,7 @@
 #endif
 
 #if WITH_IOSTORE_ONDEMAND_TESTS
+#include "Serialization/LargeMemoryWriter.h"
 #include "TestHarness.h"
 #endif // WITH_IOSTORE_ONDEMAND_TESTS
 
@@ -91,6 +93,12 @@ static FAutoConsoleVariableRef CVar_IaxMemoryMappedTocEnabled(
 	TEXT("iax.MemoryMappedTocEnabled"),
 	GIaxMemoryMapTocEnabled,
 	TEXT("Whether container TOC memory-mapping is enabled.")
+);
+
+static TAutoConsoleVariable<bool> CVarIaxCompactPackageStoreEnabled(
+	TEXT("iax.CompactPackageStoreEnabled"),
+	PLATFORM_IOS || PLATFORM_ANDROID,
+	TEXT("Whether install-on-demand container headers are read in place from the memory-mapped TOC instead of building package lookup maps.")
 );
 
 bool GIaxDevModeEnabled = UE_IOSTORE_ONDEMAND_DEVMODE_ENABLED;
@@ -207,7 +215,7 @@ static TIoStatusOr<FIoBuffer> DecodeChunk(const FOnDemandChunkInfo& ChunkInfo, F
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-static TIoStatusOr<FSharedContainerHeader> DeserializeContainerHeader(const FOnDemandChunkInfo& ChunkInfo, FMemoryView EncodedHeaderChunk, bool bReadSoftRefs)
+static TIoStatusOr<FIoContainerHeader> DeserializeContainerHeader(const FOnDemandChunkInfo& ChunkInfo, FMemoryView EncodedHeaderChunk, bool bReadSoftRefs)
 {
 	TIoStatusOr<FIoBuffer> Chunk = DecodeChunk(ChunkInfo, EncodedHeaderChunk);
 	if (Chunk.IsOk() == false)
@@ -215,28 +223,28 @@ static TIoStatusOr<FSharedContainerHeader> DeserializeContainerHeader(const FOnD
 		return Chunk.Status();
 	}
 
-	FSharedContainerHeader OutHeader = MakeShared<FIoContainerHeader>();
+	FIoContainerHeader OutHeader;
 	FMemoryReaderView Ar(Chunk.ValueOrDie().GetView());
-	Ar << *OutHeader;
-	if (bReadSoftRefs && OutHeader->SoftPackageReferencesSerialInfo.Size > 0)
+	Ar << OutHeader;
+	if (bReadSoftRefs && OutHeader.SoftPackageReferencesSerialInfo.Size > 0)
 	{
-		if (OutHeader->SoftPackageReferencesSerialInfo.Offset < 0)
+		if (OutHeader.SoftPackageReferencesSerialInfo.Offset < 0)
 		{
 			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError)
-				<< FString::Printf(TEXT("Invalid soft package reference offset '%" INT64_FMT "'"), OutHeader->SoftPackageReferencesSerialInfo.Offset);
+				<< FString::Printf(TEXT("Invalid soft package reference offset '%" INT64_FMT "'"), OutHeader.SoftPackageReferencesSerialInfo.Offset);
 			return Status;
 		}
-		if ((OutHeader->SoftPackageReferencesSerialInfo.Offset + OutHeader->SoftPackageReferencesSerialInfo.Size) > Ar.TotalSize())
+		if ((OutHeader.SoftPackageReferencesSerialInfo.Offset + OutHeader.SoftPackageReferencesSerialInfo.Size) > Ar.TotalSize())
 		{
 			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError)
 				<< FString::Printf(TEXT("Soft package reference offset '%" INT64_FMT "' and size '%" INT64_FMT "' will seek past the end of archive size '%" INT64_FMT "'"),
-					OutHeader->SoftPackageReferencesSerialInfo.Offset,
-					OutHeader->SoftPackageReferencesSerialInfo.Size,
+					OutHeader.SoftPackageReferencesSerialInfo.Offset,
+					OutHeader.SoftPackageReferencesSerialInfo.Size,
 					Ar.TotalSize());
 			return Status;
 		}
-		Ar.Seek(OutHeader->SoftPackageReferencesSerialInfo.Offset);
-		OutHeader->SerializeSoftPackageReferences(Ar);
+		Ar.Seek(OutHeader.SoftPackageReferencesSerialInfo.Offset);
+		OutHeader.SerializeSoftPackageReferences(Ar);
 	}
 	Ar.Close();
 
@@ -250,14 +258,115 @@ static TIoStatusOr<FSharedContainerHeader> DeserializeContainerHeader(const FOnD
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-static TIoStatusOr<FSharedContainerHeader> DeserializeContainerHeader(FSharedOnDemandContainer Container, FMemoryView EncodedHeaderChunk)
+// EIoContainerHeaderInPlaceFallback reasons since the last analytics report
+static std::atomic<uint32> GHeaderInPlaceFallbacks{ 0 };
+
+static void ReportHeaderInPlaceFallback(const FOnDemandContainer& Container, EIoContainerHeaderInPlaceFallback Fallback, FStringView Reason)
 {
+	GHeaderInPlaceFallbacks.fetch_or(uint32(Fallback), std::memory_order_relaxed);
+	UE_LOGF(LogIoStoreOnDemand, Log, "Container header of '%ls' is not read in place (%.*ls)", *Container.Name(), Reason.Len(), Reason.GetData());
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Leaves the container's header members unchanged on a fallback
+static FIoStatus ReadHeaderInPlace(
+	FOnDemandContainer& Container,
+	const FOnDemandChunkInfo& ChunkInfo,
+	const FIoBuffer& EncodedHeaderChunk,
+	bool bReadSoftRefs,
+	const FOnDemandPackageLookup& TocLookup)
+{
+	const FMemoryView EncodedHeader = EncodedHeaderChunk.GetView();
+	if (Container.HasAnyFlags(EOnDemandContainerFlags::Encrypted))
+	{
+		ReportHeaderInPlaceFallback(Container, EIoContainerHeaderInPlaceFallback::Encrypted, TEXTVIEW("encrypted"));
+		return FIoStatus::Ok;
+	}
+
+	const Serialization::V2::FOnDemandChunkBlockInfo& BlockInfo = ChunkInfo.ChunkEntry().BlockInfo;
+	if (BlockInfo.Count() > 1 && uint64(BlockInfo.Offset()) + BlockInfo.Count() > uint64(Container.BlockSizes.Num()))
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header block info of '") << Container.Name() << TEXT("' is out of bounds");
+	}
+
+	const TConstArrayView<uint32> EncodedBlockSizes = ChunkInfo.Blocks();
+	const uint64 RawSize = ChunkInfo.RawSize();
+	const uint64 BlockSize = ChunkInfo.BlockSize();
+	if (BlockSize == 0
+		|| IsAligned(BlockSize, FAES::AESBlockSize) == false
+		|| RawSize == 0
+		|| uint64(EncodedBlockSizes.Num()) != (RawSize + BlockSize - 1) / BlockSize
+		|| EncodedHeader.GetSize() != ChunkInfo.EncodedSize())
+	{
+		ReportHeaderInPlaceFallback(Container, EIoContainerHeaderInPlaceFallback::EncodedBlocks, TEXTVIEW("unexpected block layout"));
+		return FIoStatus::Ok;
+	}
+	for (int32 BlockIndex = 0; BlockIndex < EncodedBlockSizes.Num(); ++BlockIndex)
+	{
+		const uint64 RawBlockSize = FMath::Min(BlockSize, RawSize - uint64(BlockIndex) * BlockSize);
+		if (EncodedBlockSizes[BlockIndex] != RawBlockSize)
+		{
+			ReportHeaderInPlaceFallback(Container, EIoContainerHeaderInPlaceFallback::EncodedBlocks, TEXTVIEW("compressed block"));
+			return FIoStatus::Ok;
+		}
+	}
+
+	// Checked before hashing to skip the hash for older versions
+	const FMemoryView RawHeader = EncodedHeader.Left(RawSize);
+	if (IsAligned(RawHeader.GetData(), alignof(uint64)) == false
+		|| RawHeader.GetSize() < sizeof(uint32) * 2
+		|| static_cast<const uint32*>(RawHeader.GetData())[1] < uint32(EIoContainerHeaderVersion::AlignedArrays))
+	{
+		ReportHeaderInPlaceFallback(Container, EIoContainerHeaderInPlaceFallback::Format, TEXTVIEW("older version or misaligned"));
+		return FIoStatus::Ok;
+	}
+
+	if (FOnDemandChunkHash::HashBuffer(EncodedHeader) != ChunkInfo.ChunkEntry().Hash)
+	{
+		GHeaderInPlaceFallbacks.fetch_or(uint32(EIoContainerHeaderInPlaceFallback::HashMismatch), std::memory_order_relaxed);
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header of '") << Container.Name() << TEXT("' does not match its hash");
+	}
+
+	// EncodedHeaderChunk wraps Container.Storage's mapping, which outlives ContainerHeaderStorage in the same container
+	FIoContainerHeaderView ContainerHeader;
+	FIoContainerHeaderStorage HeaderStorage;
+	const EIoContainerHeaderReadOptions ReadOptions = bReadSoftRefs ? EIoContainerHeaderReadOptions::ReadSoftPackageReferences : EIoContainerHeaderReadOptions::None;
+	if (const FIoStatus Status = FIoContainerHeaderView::Read(FIoBuffer(RawHeader, EncodedHeaderChunk), ReadOptions, ContainerHeader, HeaderStorage); Status.IsOk() == false)
+	{
+		if (Status.GetErrorCode() == EIoErrorCode::CorruptToc)
+		{
+			GHeaderInPlaceFallbacks.fetch_or(uint32(EIoContainerHeaderInPlaceFallback::Corrupt), std::memory_order_relaxed);
+			return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header of '") << Container.Name() << TEXT("' is corrupt: ") << Status.ToString();
+		}
+		ReportHeaderInPlaceFallback(Container, EIoContainerHeaderInPlaceFallback::Format, Status.ToString());
+		return FIoStatus::Ok;
+	}
+
+	FOnDemandPackageLookup PackageLookup = TocLookup;
+	if (PackageLookup.Validate(ContainerHeader) == false)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "Ignoring package lookup tables of '%ls' that do not match its container header", *Container.Name());
+	}
+	Container.ContainerHeaderStorage = MoveTemp(HeaderStorage);
+	Container.ContainerHeader = ContainerHeader;
+	Container.PackageLookup = PackageLookup;
+	UE_LOGF(LogIoStoreOnDemand, Log, "Read container header of '%ls' in place, Packages=%d, SoftPackageIds=%d, LookupTables=%d",
+		*Container.Name(), ContainerHeader.PackageIds.Num(), ContainerHeader.SoftPackageIds.Num(), int32(PackageLookup.HasTables()));
+	return FIoStatus::Ok;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+static FIoStatus DeserializeContainerHeader(FSharedOnDemandContainer Container, const FIoBuffer& EncodedHeaderChunk)
+{
+	const FOnDemandPackageLookup TocLookup = MoveTemp(Container->PackageLookup);
+	Container->PackageLookup = FOnDemandPackageLookup();
+
 	// Only serialize package dependencies for containers used for installing content or when stream-all-the-things is enabled
 	const bool bShouldSerializeHeader = EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand) || IsPackageStreamingEnabled();
-	if (bShouldSerializeHeader == false || EncodedHeaderChunk.IsEmpty())
+	if (bShouldSerializeHeader == false || EncodedHeaderChunk.GetView().IsEmpty())
 	{
-		FSharedContainerHeader Empty = MakeShared<FIoContainerHeader>();
-		return Empty;
+		Container->ContainerHeaderStorage = FIoContainerHeaderStorage(FIoContainerHeader());
+		return FIoStatus::Ok;
 	}
 
 	const FIoChunkId ChunkId			= CreateContainerHeaderChunkId(Container->ContainerId());
@@ -266,37 +375,69 @@ static TIoStatusOr<FSharedContainerHeader> DeserializeContainerHeader(FSharedOnD
 	// Create an empty header if the container does not have package dependencies
 	if (ChunkInfo.IsValid() == false)
 	{
-		FSharedContainerHeader Empty = MakeShared<FIoContainerHeader>();
-		return Empty;
+		Container->ContainerHeaderStorage = FIoContainerHeaderStorage(FIoContainerHeader());
+		return FIoStatus::Ok;
 	}
 
-	TIoStatusOr<FSharedContainerHeader> Header = Private::DeserializeContainerHeader(
-		ChunkInfo,
-		EncodedHeaderChunk,
-		EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::WithSoftReferences));
-
-	if (!Header.IsOk() || !EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::Patch))
+	const bool bReadSoftRefs = EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::WithSoftReferences);
+	// Patched containers mark deleted packages in their deserialized header, and their TOCs have no lookup tables
+	const bool bTryInPlace = Container->bCompactPackageStore
+		&& EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand)
+		&& EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::Patch) == false
+		&& FPlatformProperties::SupportsMemoryMappedFiles();
+	if (bTryInPlace)
 	{
-		return Header;
-	}
-
-	FIoContainerHeader& ContainerHeader = *Header.ValueOrDie();
-	ContainerHeader.PatchFlags.SetNumZeroed(ContainerHeader.PackageIds.Num());
-
-	int32 DeletedPackageCount = 0;
-	for (int32 Idx = 0; Idx < ContainerHeader.PackageIds.Num(); ++Idx)
-	{
-		if (Algo::BinarySearch(Container->ChunkIds, CreatePackageDataChunkId(ContainerHeader.PackageIds[Idx])) == INDEX_NONE)
+		if (Container->Storage.StorageType() == Serialization::FOnDemandTocStorageType::MemoryMapped
+			&& Container->Storage.GetView().Contains(EncodedHeaderChunk.GetView()))
 		{
-			ContainerHeader.PatchFlags[Idx] = EIoContainerHeaderPatchFlags::Deleted;
-			++DeletedPackageCount;
+			if (const FIoStatus Status = ReadHeaderInPlace(*Container, ChunkInfo, EncodedHeaderChunk, bReadSoftRefs, TocLookup); Status.IsOk() == false)
+			{
+				return Status;
+			}
+			if (Container->ContainerHeaderStorage.GetStorageType() == EIoContainerHeaderStorageType::InPlace)
+			{
+				return FIoStatus::Ok;
+			}
+		}
+		else
+		{
+			ReportHeaderInPlaceFallback(*Container, EIoContainerHeaderInPlaceFallback::NotMapped, TEXTVIEW("not memory-mapped"));
 		}
 	}
 
-	UE_LOGF(LogIoStoreOnDemand, Display, "Patched container '%ls' marked %d of %d package(s) as deleted in its container header",
-		*Container->Name(), DeletedPackageCount, ContainerHeader.PackageIds.Num());
+	TIoStatusOr<FIoContainerHeader> Result = Private::DeserializeContainerHeader(ChunkInfo, EncodedHeaderChunk.GetView(), bReadSoftRefs);
+	if (Result.IsOk() == false)
+	{
+		if (bTryInPlace)
+		{
+			GHeaderInPlaceFallbacks.fetch_or(uint32(EIoContainerHeaderInPlaceFallback::LoadFailed), std::memory_order_relaxed);
+		}
+		return Result.Status();
+	}
 
-	return Header;
+	// The header's array allocations survive the move into the storage
+	FIoContainerHeader Header = Result.ConsumeValueOrDie();
+	if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::Patch))
+	{
+		Header.PatchFlags.SetNumZeroed(Header.PackageIds.Num());
+
+		int32 DeletedPackageCount = 0;
+		for (int32 Idx = 0; Idx < Header.PackageIds.Num(); ++Idx)
+		{
+			if (Algo::BinarySearch(Container->ChunkIds, CreatePackageDataChunkId(Header.PackageIds[Idx])) == INDEX_NONE)
+			{
+				Header.PatchFlags[Idx] = EIoContainerHeaderPatchFlags::Deleted;
+				++DeletedPackageCount;
+			}
+		}
+
+		UE_LOGF(LogIoStoreOnDemand, Display, "Patched container '%ls' marked %d of %d package(s) as deleted in its container header",
+			*Container->Name(), DeletedPackageCount, Header.PackageIds.Num());
+		Container->PackagePatchFlags = MoveTemp(Header.PatchFlags);
+	}
+	Container->ContainerHeader = Header.AsView();
+	Container->ContainerHeaderStorage = FIoContainerHeaderStorage(MoveTemp(Header));
+	return FIoStatus::Ok;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1995,14 +2136,9 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey) == false)
 		{
 			FIoBuffer ContainerHeaderChunk = MoveTemp(Container->ContainerHeaderChunk);
-			TIoStatusOr<FSharedContainerHeader> Header = Private::DeserializeContainerHeader(Container, ContainerHeaderChunk.GetView());
-			if (Header.IsOk())
+			if (const FIoStatus Status = Private::DeserializeContainerHeader(Container, ContainerHeaderChunk); Status.IsOk() == false)
 			{
-				Container->Header = Header.ConsumeValueOrDie();
-			}
-			else
-			{
-				return Header.Status();
+				return Status;
 			}
 		}
 
@@ -2094,10 +2230,8 @@ void FOnDemandIoStore::OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey
 
 		{
 			FIoBuffer ContainerHeaderChunk = MoveTemp(Container->ContainerHeaderChunk);
-			TIoStatusOr<FSharedContainerHeader> Header = Private::DeserializeContainerHeader(Container, ContainerHeaderChunk.GetView());
-			if (Header.IsOk())
+			if (const FIoStatus Status = Private::DeserializeContainerHeader(Container, ContainerHeaderChunk); Status.IsOk())
 			{
-				Container->Header = Header.ConsumeValueOrDie();
 				bAddedContainerHeaders = true;
 			}
 			else
@@ -2199,6 +2333,13 @@ FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 		{
 			EnumAddFlags(Options, EOnDemandTocReaderOptions::ReadAttachedChunks);
 		}
+		Container->bCompactPackageStore = CVarIaxCompactPackageStoreEnabled.GetValueOnAnyThread();
+		if (GIaxMemoryMapTocEnabled
+			&& Container->bCompactPackageStore
+			&& EnumHasAnyFlags(static_cast<EOnDemandContainerEntryFlags>(ContainerEntry.ContainerFlags), EOnDemandContainerEntryFlags::InstallOnDemand))
+		{
+			Options |= EOnDemandTocReaderOptions::MapContainerHeader;
+		}
 		TIoStatusOr<FOnDemandContainerTocView>	MaybeView = Reader.ReadContainer(ContainerEntry, Container->Storage, Options);
 
 		if (MaybeView.IsOk() == false)
@@ -2218,6 +2359,7 @@ FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 		Container->BlockHashes			= View.BlockHashes;
 		Container->TagSets				= View.TagSets;
 		Container->TagSetIndices		= View.TagSetIndices;
+		Container->PackageLookup		= FOnDemandPackageLookup::FromToc(View.PackageBucketStart, View.PackageChunkIndex, View.PackageBucketBits);
 		Container->RelativeUrl			= UE::FIoRelativeUrl::From(FAnsiString(ChunksDirectory));
 		Container->CompressionFormat	= FName(FString(Reader.CompressionFormat()));
 		Container->HostGroupName		= FName(Reader.HostGroupName());
@@ -2572,7 +2714,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 		check(MountId.IsEmpty() == false);
 		for (const FSharedOnDemandContainer& Container : OutContainersForInstallation)
 		{
-			if (Container->Header.IsValid() == false || MountId != Container->MountId)
+			if (Container->IsContainerHeaderMounted() == false || MountId != Container->MountId)
 			{
 				continue;
 			}
@@ -2581,11 +2723,11 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 
 			if (ExcludedPackageIds.IsEmpty())
 			{
-				OutPackageIdsToInstall.Append(Container->Header->PackageIds);
+				OutPackageIdsToInstall.Append(Container->ContainerHeader.PackageIds);
 			}
 			else
 			{
-				for (FPackageId PkgId : Container->Header->PackageIds)
+				for (FPackageId PkgId : Container->ContainerHeader.PackageIds)
 				{
 					if (ExcludedPackageIds.Contains(PkgId) == false)
 					{
@@ -2601,7 +2743,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 	// Add packages from matching tags
 	for (const FSharedOnDemandContainer& Container : OutContainersForInstallation)
 	{
-		if (Container->Header.IsValid() == false || (!MountId.IsEmpty() && MountId != Container->MountId))
+		if (Container->IsContainerHeaderMounted() == false || (!MountId.IsEmpty() && MountId != Container->MountId))
 		{
 			continue;
 		}
@@ -2623,7 +2765,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 					TConstArrayView<uint32> PackageIndicies = Container->TagSetIndices.Mid(TagSet.Offset, TagSet.Count);
 					for (const uint32 PackageIndex : PackageIndicies)
 					{
-						const FPackageId PackageId = Container->Header->PackageIds[IntCastChecked<int32>(PackageIndex)];
+						const FPackageId PackageId = Container->ContainerHeader.PackageIds[IntCastChecked<int32>(PackageIndex)];
 						if (ExcludedPackageIds.Contains(PackageId) == false)
 						{
 							OutPackageIdsToInstall.Add(PackageId);
@@ -2637,13 +2779,14 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 			// in the patched container until the dependency walk handles patched containers.
 			if (FUtf8StringView(Utf8Tag).Equals(UTF8TEXTVIEW("required")) && Container->HasAnyFlags(EOnDemandContainerFlags::Patch))
 			{
-				const FIoContainerHeader& Header	= *Container->Header;
-				const bool bHasPatchFlags			= Header.PatchFlags.Num() == Header.PackageIds.Num();
+				const TConstArrayView<FPackageId> HeaderPackageIds	= Container->ContainerHeader.PackageIds;
+				const TConstArrayView<EIoContainerHeaderPatchFlags> PatchFlags = Container->PackagePatchFlags;
+				const bool bHasPatchFlags			= PatchFlags.Num() == HeaderPackageIds.Num();
 				int32 NumPatchedPackages			= 0;
-				for (int32 Idx = 0; Idx < Header.PackageIds.Num(); ++Idx)
+				for (int32 Idx = 0; Idx < HeaderPackageIds.Num(); ++Idx)
 				{
-					const FPackageId PackageId = Header.PackageIds[Idx];
-					if ((bHasPatchFlags && EnumHasAnyFlags(Header.PatchFlags[Idx], EIoContainerHeaderPatchFlags::Deleted)) || ExcludedPackageIds.Contains(PackageId))
+					const FPackageId PackageId = HeaderPackageIds[Idx];
+					if ((bHasPatchFlags && EnumHasAnyFlags(PatchFlags[Idx], EIoContainerHeaderPatchFlags::Deleted)) || ExcludedPackageIds.Contains(PackageId))
 					{
 						continue;
 					}
@@ -3024,6 +3167,11 @@ void FOnDemandIoStore::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnal
 		OutAnalyticsArray.Emplace(TEXT("IadInstallCacheStorageCreationFailed"), true);
 	}
 
+	if (const uint32 Fallbacks = Private::GHeaderInPlaceFallbacks.exchange(0, std::memory_order_relaxed); Fallbacks != 0)
+	{
+		OutAnalyticsArray.Emplace(TEXT("IadHeaderInPlaceFallbacks"), Fallbacks);
+	}
+
 	if (Installer.IsValid())
 	{
 		Installer->ReportAnalytics(OutAnalyticsArray);
@@ -3239,6 +3387,135 @@ TEST_CASE("IoStore::OnDemand::IoStore::FindInstalledChunkEntry", "[IoStoreOnDema
 		TOptional<FMemoryView> AttachedChunk;
 		CHECK(FindInstalledChunkEntry(Containers, {}, ChunkId, FoundContainer, FoundEntryIndex, &AttachedChunk) == EIoErrorCode::NotInstalled);
 		CHECK(AttachedChunk.IsSet() == false);
+	}
+}
+
+// One package and one reference-only package, each with a soft reference to SoftRefId
+static FIoContainerHeader MakeRefOnlyContainerHeader(const FIoContainerId& ContainerId, FPackageId PackageId, FPackageId RefOnlyId, FPackageId SoftRefId)
+{
+	// Self-relative {uint32 Num, uint32 Offset} view followed by its single index
+	const uint32 SoftReferenceList[] = { 1, uint32(2 * sizeof(uint32)), 0 };
+	const TArray<uint8> SoftPackageIndices(reinterpret_cast<const uint8*>(SoftReferenceList), sizeof(SoftReferenceList));
+
+	FIoContainerHeader Header;
+	Header.ContainerId = ContainerId;
+	Header.PackageIds = { PackageId };
+	Header.StoreEntries.SetNumZeroed(sizeof(FFilePackageStoreEntry));
+	Header.SoftPackageReferences.bContainsSoftPackageReferences = true;
+	Header.SoftPackageReferences.PackageIds = { SoftRefId };
+	Header.SoftPackageReferences.PackageIndices = SoftPackageIndices;
+	Header.RefOnlyPackages.PackageIds = { RefOnlyId };
+	Header.RefOnlyPackages.SoftPackageReferences.PackageIds = { SoftRefId };
+	Header.RefOnlyPackages.SoftPackageReferences.PackageIndices = SoftPackageIndices;
+	return Header;
+}
+
+TEST_CASE("IoStore::OnDemand::IoStore::DeserializeRefOnlyContainerHeader", "[IoStoreOnDemand]")
+{
+	using namespace UE::IoStore::Private;
+
+	const FIoContainerId	ContainerId	= FIoContainerId::FromName(FName("RefOnlyContainerHeaderTest"));
+	const FPackageId		PackageId	= FPackageId::FromValue(10);
+	const FPackageId		RefOnlyId	= FPackageId::FromValue(20);
+	const FPackageId		SoftRefId	= FPackageId::FromValue(30);
+
+	FIoContainerHeader SourceHeader = MakeRefOnlyContainerHeader(ContainerId, PackageId, RefOnlyId, SoftRefId);
+	FLargeMemoryWriter Writer(0, true);
+	Writer << SourceHeader;
+	const FIoBuffer EncodedHeaderChunk(FIoBuffer::Clone, Writer.GetData(), uint64(Writer.TotalSize()));
+
+	Serialization::V2::FOnDemandTocHeader		TocHeader;
+	Serialization::V2::FOnDemandContainerEntry	ContainerEntry;
+	ContainerEntry.ContainerId	= ContainerId;
+	ContainerEntry.BlockSize	= 64 << 10;
+	const UTF8CHAR StringTable[] = { UTF8CHAR(0) };
+
+	const FIoChunkId HeaderChunkId = CreateContainerHeaderChunkId(ContainerId);
+
+	// The container views OutChunkIds and OutChunkEntries
+	auto MakeContainer = [&EncodedHeaderChunk, &TocHeader, &StringTable, &ContainerEntry, &HeaderChunkId, &PackageId](EOnDemandContainerFlags ExtraFlags, bool bWithPackageChunk, TArray<FIoChunkId>& OutChunkIds, TArray<FOnDemandChunkEntry>& OutChunkEntries)
+	{
+		OutChunkIds = { HeaderChunkId };
+		if (bWithPackageChunk)
+		{
+			OutChunkIds.Add(CreatePackageDataChunkId(PackageId));
+		}
+		OutChunkIds.Sort();
+
+		OutChunkEntries.SetNum(OutChunkIds.Num());
+		FOnDemandChunkEntry& HeaderEntry = OutChunkEntries[OutChunkIds.IndexOfByKey(HeaderChunkId)];
+		HeaderEntry.Hash		= FOnDemandChunkHash::HashBuffer(EncodedHeaderChunk.GetView());
+		HeaderEntry.RawSize		= uint32(EncodedHeaderChunk.GetSize());
+		HeaderEntry.EncodedSize	= uint32(EncodedHeaderChunk.GetSize());
+		HeaderEntry.BlockInfo	= Serialization::V2::FOnDemandChunkBlockInfo::FromSizeAndHash(uint32(EncodedHeaderChunk.GetSize()), 0);
+
+		FSharedOnDemandContainer Container = MakeShared<FOnDemandContainer>();
+		Container->HeaderView			= FOnDemandContainerTocHeaderView(&TocHeader, StringTable, &ContainerEntry);
+		Container->Flags				= EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::InstallOnDemand | ExtraFlags;
+		Container->bCompactPackageStore	= true;
+		Container->ChunkIds				= OutChunkIds;
+		Container->ChunkEntries			= OutChunkEntries;
+		Container->ChunkReferences.Init(OutChunkIds.Num());
+		return Container;
+	};
+
+	TArray<FIoChunkId>			ChunkIds;
+	TArray<FOnDemandChunkEntry>	ChunkEntries;
+
+	SECTION("In-place read falls back to the deserialized header")
+	{
+		FSharedOnDemandContainer Container = MakeContainer(EOnDemandContainerFlags::WithSoftReferences, true, ChunkIds, ChunkEntries);
+		const FOnDemandChunkInfo ChunkInfo = FOnDemandChunkInfo::Find(Container, HeaderChunkId);
+		REQUIRE(ChunkInfo.IsValid());
+
+		GHeaderInPlaceFallbacks.store(0, std::memory_order_relaxed);
+		CHECK(ReadHeaderInPlace(*Container, ChunkInfo, EncodedHeaderChunk, true, FOnDemandPackageLookup()).IsOk());
+		CHECK(Container->ContainerHeaderStorage.GetStorageType() == EIoContainerHeaderStorageType::Empty);
+		CHECK(GHeaderInPlaceFallbacks.load(std::memory_order_relaxed) == uint32(EIoContainerHeaderInPlaceFallback::Format));
+	}
+
+	SECTION("Both reference graphs are deserialized with soft references")
+	{
+		FSharedOnDemandContainer Container = MakeContainer(EOnDemandContainerFlags::WithSoftReferences, true, ChunkIds, ChunkEntries);
+		REQUIRE(DeserializeContainerHeader(Container, EncodedHeaderChunk).IsOk());
+		CHECK(Container->ContainerHeaderStorage.GetStorageType() == EIoContainerHeaderStorageType::Deserialized);
+
+		const FIoContainerHeaderView& View = Container->ContainerHeader;
+		REQUIRE(View.SoftReferences.Num() == 1);
+		CHECK(View.SoftReferences[0].Indices.Num() == 1);
+		REQUIRE(View.SoftPackageIds.Num() == 1);
+		CHECK(View.SoftPackageIds[0] == SoftRefId);
+
+		const FIoContainerHeaderRefOnlyView& RefOnly = View.RefOnlyPackages;
+		REQUIRE(RefOnly.PackageIds.Num() == 1);
+		CHECK(RefOnly.PackageIds[0] == RefOnlyId);
+		REQUIRE(RefOnly.SoftReferences.Num() == 1);
+		CHECK(RefOnly.SoftReferences[0].Indices.Num() == 1);
+		REQUIRE(RefOnly.SoftPackageIds.Num() == 1);
+		CHECK(RefOnly.SoftPackageIds[0] == SoftRefId);
+	}
+
+	SECTION("Reference-only packages are kept without soft references")
+	{
+		FSharedOnDemandContainer Container = MakeContainer(EOnDemandContainerFlags::None, true, ChunkIds, ChunkEntries);
+		REQUIRE(DeserializeContainerHeader(Container, EncodedHeaderChunk).IsOk());
+
+		const FIoContainerHeaderView& View = Container->ContainerHeader;
+		CHECK(View.SoftReferences.IsEmpty());
+		REQUIRE(View.RefOnlyPackages.PackageIds.Num() == 1);
+		CHECK(View.RefOnlyPackages.PackageIds[0] == RefOnlyId);
+		CHECK(View.RefOnlyPackages.SoftReferences.IsEmpty());
+	}
+
+	SECTION("Patched containers skip the in-place read and flag deleted packages")
+	{
+		FSharedOnDemandContainer Container = MakeContainer(EOnDemandContainerFlags::Patch, false, ChunkIds, ChunkEntries);
+		GHeaderInPlaceFallbacks.store(0, std::memory_order_relaxed);
+		REQUIRE(DeserializeContainerHeader(Container, EncodedHeaderChunk).IsOk());
+		CHECK(GHeaderInPlaceFallbacks.load(std::memory_order_relaxed) == 0);
+		CHECK(Container->ContainerHeaderStorage.GetStorageType() == EIoContainerHeaderStorageType::Deserialized);
+		REQUIRE(Container->PackagePatchFlags.Num() == 1);
+		CHECK(Container->PackagePatchFlags[0] == EIoContainerHeaderPatchFlags::Deleted);
 	}
 }
 

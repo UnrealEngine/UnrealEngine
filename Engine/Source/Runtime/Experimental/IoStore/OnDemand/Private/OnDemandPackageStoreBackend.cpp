@@ -23,6 +23,10 @@
 #include "IO/OnDemandDevelopmentExtension.h"
 #endif
 
+#if WITH_IOSTORE_ONDEMAND_TESTS
+#include "TestHarness.h"
+#endif
+
 namespace UE::IoStore
 {
 
@@ -30,6 +34,10 @@ namespace UE::IoStore
 class FOnDemandPackageStoreBackend final
 	: public IOnDemandPackageStoreBackend
 {
+#if WITH_IOSTORE_ONDEMAND_TESTS
+	friend struct FOnDemandPackageStoreBackendTestAccess;
+#endif
+
 	using FSoftPackageReferenceMap = TMap<FPackageId, const FFilePackageStoreEntrySoftReferences*>;
 
 	struct FOnDemandPackageStoreEntry
@@ -52,6 +60,8 @@ class FOnDemandPackageStoreBackend final
 		FRedirectMap				RedirectMap;
 		FSoftPackageReferenceMap	SoftRefs;
 		FSoftPackageReferenceMap	RefOnlySoftRefs;
+		/** Cached for lookups. Headers are mounted before GetMountedContainers returns their container. */
+		bool						bReadInPlace = false;
 #if WITH_EDITORONLY_DATA
 		/** For an optional segment (.o) container, the index in Containers of its base container in the same mount. */
 		int32						BaseContainerIndex = INDEX_NONE;
@@ -89,10 +99,11 @@ public:
 #endif
 
 private:
-	bool FindPackageEntry(
+	bool				FindPackageEntry(
 							const FPackageId& PackageId,
 							FPackageStoreEntry& OutPackageStoreEntry,
 							bool* bIsReferenced = nullptr) const;
+	static bool			ContainsPackage(const FContainer& Container, const FPackageId& PackageId);
 	void				UpdateLookupTables(const TArray<FSharedOnDemandContainer>& MountedContainers);
 #if WITH_EDITORONLY_DATA
 	/** Returns PackageId's entry in the base container that OptionalContainer is the optional segment of, if it has one. */
@@ -165,7 +176,7 @@ EPackageStoreEntryStatus FOnDemandPackageStoreBackend::GetPackageStoreEntry(
 	using namespace UE::Serialization;
 
 	bool bIsReferenced = false;
-	if (!FindPackageEntry(PackageId, OutPackageStoreEntry, &bIsReferenced))
+	if (FindPackageEntry(PackageId, OutPackageStoreEntry, &bIsReferenced) == false)
 	{
 		return EPackageStoreEntryStatus::Missing;
 	}
@@ -246,7 +257,7 @@ bool FOnDemandPackageStoreBackend::GetPackageRedirectInfo(
 			if (LocalizedPkgName.IsNone() == false)
 			{
 				const FPackageId LocalizedPkgId = FPackageId::FromName(LocalizedPkgName);
-				if (Container.EntryMap.Find(LocalizedPkgId))
+				if (ContainsPackage(Container, LocalizedPkgId))
 				{
 					OutSourcePackageName		= *SourcePkgName;
 					OutRedirectedToPackageId	= LocalizedPkgId;
@@ -259,13 +270,23 @@ bool FOnDemandPackageStoreBackend::GetPackageRedirectInfo(
 	return false;
 }
 
+static void GetImportsAndShaderMapHashes(const FOnDemandContainer& Container, int32 PackageIndex, FPackageStoreEntry& OutPackageStoreEntry)
+{
+	const FFilePackageStoreEntry& PackageStoreEntry = Container.ContainerHeader.StoreEntries[PackageIndex];
+
+	OutPackageStoreEntry.ImportedPackageIds =
+		MakeArrayView(PackageStoreEntry.ImportedPackages.Data(), PackageStoreEntry.ImportedPackages.Num());
+	OutPackageStoreEntry.ShaderMapHashes =
+		MakeArrayView(PackageStoreEntry.ShaderMapHashes.Data(), PackageStoreEntry.ShaderMapHashes.Num());
+}
+
 #if WITH_EDITORONLY_DATA
 bool FOnDemandPackageStoreBackend::GetBasePackageStoreEntry(FPackageId PackageId, FPackageStoreEntry& OutBaseEntry) const
 {
 	// Same container FindPackageEntry would answer from
 	const FContainer* AnsweringContainer = Algo::FindByPredicate(Containers, [&PackageId](const FContainer& Container)
 		{
-			return Container.EntryMap.Contains(PackageId) || Container.RefOnlySoftRefs.Contains(PackageId);
+			return ContainsPackage(Container, PackageId) || Container.RefOnlySoftRefs.Contains(PackageId);
 		});
 	if (AnsweringContainer == nullptr || !AnsweringContainer->bIsOptionalSegment)
 	{
@@ -291,15 +312,23 @@ const FFilePackageStoreEntry* FOnDemandPackageStoreBackend::FindBaseStoreEntry(c
 	}
 
 	const FContainer& BaseContainer = Containers[OptionalContainer.BaseContainerIndex];
-	const FOnDemandPackageStoreEntry* PackageEntry = BaseContainer.EntryMap.Find(PackageId);
-	if (PackageEntry == nullptr)
+	const FOnDemandContainer& BaseOnDemandContainer = *BaseContainer.Container;
+	int32 PackageEntryIndex = INDEX_NONE;
+	if (BaseContainer.bReadInPlace)
+	{
+		PackageEntryIndex = BaseOnDemandContainer.PackageLookup.FindPackageIndex(BaseOnDemandContainer.ContainerHeader, PackageId);
+	}
+	else if (const FOnDemandPackageStoreEntry* PackageEntry = BaseContainer.EntryMap.Find(PackageId))
+	{
+		PackageEntryIndex = PackageEntry->PackageEntryIndex;
+	}
+
+	if (PackageEntryIndex == INDEX_NONE)
 	{
 		return nullptr;
 	}
 
-	const FIoContainerHeader& ContainerHeader			= *BaseContainer.Container->Header;
-	const FFilePackageStoreEntry* PackageStoreEntries	= reinterpret_cast<const FFilePackageStoreEntry*>(ContainerHeader.StoreEntries.GetData());
-	return PackageStoreEntries + PackageEntry->PackageEntryIndex;
+	return &BaseOnDemandContainer.ContainerHeader.StoreEntries[PackageEntryIndex];
 }
 #endif // WITH_EDITORONLY_DATA
 
@@ -307,15 +336,30 @@ TConstArrayView<uint32> FOnDemandPackageStoreBackend::GetSoftReferences(FPackage
 {
 	for (const FContainer& Container : Containers)
 	{
-		if (const FFilePackageStoreEntrySoftReferences* SoftRefs = Container.SoftRefs.FindRef(PackageId))
+		const FOnDemandContainer& OnDemandContainer = *Container.Container;
+		const FIoContainerHeaderView& ContainerHeader = OnDemandContainer.ContainerHeader;
+		if (Container.bReadInPlace)
 		{
-			OutPackageIds = Container.Container->Header->SoftPackageReferences.PackageIds;
+			if (const int32 PackageIndex = OnDemandContainer.PackageLookup.FindPackageIndex(ContainerHeader, PackageId);
+				PackageIndex != INDEX_NONE && ContainerHeader.SoftReferences.IsEmpty() == false)
+			{
+				const FFilePackageStoreEntrySoftReferences& SoftRefs = ContainerHeader.SoftReferences[PackageIndex];
+				if (SoftRefs.Indices.Num() > 0)
+				{
+					OutPackageIds = ContainerHeader.SoftPackageIds;
+					return TConstArrayView<uint32>(SoftRefs.Indices.Data(), SoftRefs.Indices.Num());
+				}
+			}
+		}
+		else if (const FFilePackageStoreEntrySoftReferences* SoftRefs = Container.SoftRefs.FindRef(PackageId))
+		{
+			OutPackageIds = ContainerHeader.SoftPackageIds;
 			return TConstArrayView<uint32>(SoftRefs->Indices.Data(), SoftRefs->Indices.Num());
 		}
 
 		if (const FFilePackageStoreEntrySoftReferences* SoftRefs = Container.RefOnlySoftRefs.FindRef(PackageId))
 		{
-			OutPackageIds = Container.Container->Header->RefOnlyPackages.SoftPackageReferences.PackageIds;
+			OutPackageIds = ContainerHeader.RefOnlyPackages.SoftPackageIds;
 			return TConstArrayView<uint32>(SoftRefs->Indices.Data(), SoftRefs->Indices.Num());
 		}
 	}
@@ -327,7 +371,7 @@ FString FOnDemandPackageStoreBackend::GetContainerNameForPackage(FPackageId Pack
 {
 	for (const FContainer& Container : Containers)
 	{
-		if (Container.EntryMap.Contains(PackageId) || Container.RefOnlySoftRefs.Contains(PackageId))
+		if (ContainsPackage(Container, PackageId) || Container.RefOnlySoftRefs.Contains(PackageId))
 		{
 			return Container.Container->Name();
 		}
@@ -337,6 +381,14 @@ FString FOnDemandPackageStoreBackend::GetContainerNameForPackage(FPackageId Pack
 }
 #endif
 
+bool FOnDemandPackageStoreBackend::ContainsPackage(const FContainer& Container, const FPackageId& PackageId)
+{
+	const FOnDemandContainer& OnDemandContainer = *Container.Container;
+	return Container.bReadInPlace
+		? OnDemandContainer.PackageLookup.FindPackageIndex(OnDemandContainer.ContainerHeader, PackageId) != INDEX_NONE
+		: Container.EntryMap.Contains(PackageId);
+}
+
 bool FOnDemandPackageStoreBackend::FindPackageEntry(
 	const FPackageId& PackageId,
 	FPackageStoreEntry& OutPackageStoreEntry,
@@ -344,42 +396,56 @@ bool FOnDemandPackageStoreBackend::FindPackageEntry(
 {
 	for (const FContainer& Container : Containers)
 	{
-		if (const FOnDemandPackageStoreEntry* PackageEntry = Container.EntryMap.Find(PackageId))
+		const FOnDemandContainer& OnDemandContainer = *Container.Container;
+		int32 PackageEntryIndex = INDEX_NONE;
+		int32 ChunkEntryIndex = INDEX_NONE;
+		if (Container.bReadInPlace)
 		{
-			const FIoContainerHeader& ContainerHeader			= *Container.Container->Header;
-			const FFilePackageStoreEntry* PackageStoreEntries	= reinterpret_cast<const FFilePackageStoreEntry*>(ContainerHeader.StoreEntries.GetData());
-			const FFilePackageStoreEntry& PackageStoreEntry		= *(PackageStoreEntries + PackageEntry->PackageEntryIndex);
+			PackageEntryIndex = OnDemandContainer.PackageLookup.FindPackageIndex(OnDemandContainer.ContainerHeader, PackageId);
+		}
+		else if (const FOnDemandPackageStoreEntry* PackageEntry = Container.EntryMap.Find(PackageId))
+		{
+			PackageEntryIndex = PackageEntry->PackageEntryIndex;
+			ChunkEntryIndex = PackageEntry->ChunkEntryIndex;
+		}
 
-			OutPackageStoreEntry.ImportedPackageIds =
-				MakeArrayView(PackageStoreEntry.ImportedPackages.Data(), PackageStoreEntry.ImportedPackages.Num());
-			OutPackageStoreEntry.ShaderMapHashes =
-				MakeArrayView(PackageStoreEntry.ShaderMapHashes.Data(), PackageStoreEntry.ShaderMapHashes.Num());
+		if (PackageEntryIndex == INDEX_NONE)
+		{
+			if (Container.RefOnlySoftRefs.Contains(PackageId))
+			{
+				OutPackageStoreEntry.Flags = UE::Serialization::EPackageStoreEntryRuntimeFlags::ReferenceOnly;
+				return true;
+			}
+			continue;
+		}
+
+		GetImportsAndShaderMapHashes(OnDemandContainer, PackageEntryIndex, OutPackageStoreEntry);
 
 #if WITH_EDITORONLY_DATA
-			// An optional segment entry carries no shader maps; the same package's entry in its base container does
-			if (Container.bIsOptionalSegment && OutPackageStoreEntry.ShaderMapHashes.IsEmpty())
+		// An optional segment entry carries no shader maps; the same package's entry in its base container does
+		if (Container.bIsOptionalSegment && OutPackageStoreEntry.ShaderMapHashes.IsEmpty())
+		{
+			if (const FFilePackageStoreEntry* BaseStoreEntry = FindBaseStoreEntry(Container, PackageId))
 			{
-				if (const FFilePackageStoreEntry* BaseStoreEntry = FindBaseStoreEntry(Container, PackageId))
-				{
-					OutPackageStoreEntry.ShaderMapHashes =
-						MakeArrayView(BaseStoreEntry->ShaderMapHashes.Data(), BaseStoreEntry->ShaderMapHashes.Num());
-				}
+				OutPackageStoreEntry.ShaderMapHashes =
+					MakeArrayView(BaseStoreEntry->ShaderMapHashes.Data(), BaseStoreEntry->ShaderMapHashes.Num());
 			}
+		}
 #endif // WITH_EDITORONLY_DATA
 
-			if (bIsReferenced != nullptr)
-			{
-				*bIsReferenced = Container.Container->IsReferenced(PackageEntry->ChunkEntryIndex);
-			}
-
-			return true;
-		}
-
-		if (Container.RefOnlySoftRefs.Contains(PackageId))
+		if (bIsReferenced != nullptr)
 		{
-			OutPackageStoreEntry.Flags = UE::Serialization::EPackageStoreEntryRuntimeFlags::ReferenceOnly;
-			return true;
+			if (ChunkEntryIndex == INDEX_NONE)
+			{
+				ChunkEntryIndex = Container.bReadInPlace
+					? OnDemandContainer.PackageLookup.FindPackageChunkIndex(PackageEntryIndex, PackageId, OnDemandContainer.ChunkIds)
+					: OnDemandContainer.FindChunkEntryIndex(CreatePackageDataChunkId(PackageId));
+				ensure(ChunkEntryIndex != INDEX_NONE);
+			}
+			*bIsReferenced = ChunkEntryIndex != INDEX_NONE && OnDemandContainer.IsReferenced(ChunkEntryIndex);
 		}
+
+		return true;
 	}
 	
 	return false;
@@ -399,75 +465,65 @@ void FOnDemandPackageStoreBackend::UpdateLookupTables(const TArray<FSharedOnDema
 		Container.bIsOptionalSegment	= IsOptionalSegmentContainer(*MountedContainer);
 #endif // WITH_EDITORONLY_DATA
 		FEntryMap& EntryMap				= Container.EntryMap;
-		const FIoContainerHeader& Hdr	= *MountedContainer->Header;
+		const FIoContainerHeaderView& Hdr	= MountedContainer->ContainerHeader;
+		Container.bReadInPlace			= MountedContainer->ContainerHeaderStorage.GetStorageType() == EIoContainerHeaderStorageType::InPlace;
 	
-		EntryMap.Reserve(Hdr.PackageIds.Num());
-
-		TConstArrayView<FFilePackageStoreEntry> Entries(
-			reinterpret_cast<const FFilePackageStoreEntry*>(Hdr.StoreEntries.GetData()),
-			Hdr.PackageIds.Num());
-
-		TConstArrayView<FFilePackageStoreEntrySoftReferences> AllSoftReferences;
-		if (Hdr.SoftPackageReferences.bContainsSoftPackageReferences)
+		if (Container.bReadInPlace == false)
 		{
-			AllSoftReferences = MakeArrayView<const FFilePackageStoreEntrySoftReferences>(
-				reinterpret_cast<const FFilePackageStoreEntrySoftReferences*>(Hdr.SoftPackageReferences.PackageIndices.GetData()),
-				Hdr.PackageIds.Num());
-			Container.SoftRefs.Reserve(Hdr.PackageIds.Num());
-		}
+			EntryMap.Reserve(Hdr.PackageIds.Num());
 
-		const bool bHasPatchFlags = Hdr.PatchFlags.Num() == Hdr.PackageIds.Num();
-		for (int32 EntryIdx = 0; const FFilePackageStoreEntry& Entry : Entries)
-		{
-			if (bHasPatchFlags && EnumHasAnyFlags(Hdr.PatchFlags[EntryIdx], EIoContainerHeaderPatchFlags::Deleted))
-			{
-				UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Skipping deleted package 0x%llX in patched container '%ls'",
-					Hdr.PackageIds[EntryIdx].Value(), *MountedContainer->Name());
-				++EntryIdx;
-				continue;
-			}
-
-			const FPackageId PkgId = Hdr.PackageIds[EntryIdx];
-			const FIoChunkId PkgChunkId = CreatePackageDataChunkId(PkgId);
-			const int32 PkgChunkIdx = MountedContainer->FindChunkEntryIndex(PkgChunkId);
-			check(PkgChunkIdx != INDEX_NONE);
-
-			EntryMap.Add(PkgId, FOnDemandPackageStoreEntry
-			{
-				.PackageEntryIndex	= EntryIdx,
-				.ChunkEntryIndex	= PkgChunkIdx
-			});
-
+			const TConstArrayView<FFilePackageStoreEntry> Entries = Hdr.StoreEntries;
+			const TConstArrayView<FFilePackageStoreEntrySoftReferences> AllSoftReferences = Hdr.SoftReferences;
 			if (AllSoftReferences.IsEmpty() == false)
 			{
-				const FFilePackageStoreEntrySoftReferences& SoftRefs = AllSoftReferences[EntryIdx];
-				if (SoftRefs.Indices.Num() > 0)
-				{
-					Container.SoftRefs.Add(PkgId, &SoftRefs);
-				}
+				Container.SoftRefs.Reserve(Hdr.PackageIds.Num());
 			}
-			++EntryIdx;
-		}
-		EntryMap.Shrink();
-		Container.SoftRefs.Shrink();
 
-		const FIoContainerHeaderRefOnlyPackages& RefOnlyPackages = Hdr.RefOnlyPackages;
-		TConstArrayView<FFilePackageStoreEntrySoftReferences> AllRefOnlySoftReferences;
-		if (Hdr.SoftPackageReferences.bContainsSoftPackageReferences)
-		{
-			AllRefOnlySoftReferences = MakeArrayView<const FFilePackageStoreEntrySoftReferences>(
-				reinterpret_cast<const FFilePackageStoreEntrySoftReferences*>(
-					RefOnlyPackages.SoftPackageReferences.PackageIndices.GetData()),
-					RefOnlyPackages.PackageIds.Num());
+			const TConstArrayView<EIoContainerHeaderPatchFlags> PatchFlags = MountedContainer->PackagePatchFlags;
+			const bool bHasPatchFlags = PatchFlags.Num() == Hdr.PackageIds.Num();
+			for (int32 EntryIdx = 0; const FFilePackageStoreEntry& Entry : Entries)
+			{
+				if (bHasPatchFlags && EnumHasAnyFlags(PatchFlags[EntryIdx], EIoContainerHeaderPatchFlags::Deleted))
+				{
+					UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Skipping deleted package 0x%llX in patched container '%ls'",
+						Hdr.PackageIds[EntryIdx].Value(), *MountedContainer->Name());
+					++EntryIdx;
+					continue;
+				}
+
+				const FPackageId PkgId = Hdr.PackageIds[EntryIdx];
+				const FIoChunkId PkgChunkId = CreatePackageDataChunkId(PkgId);
+				const int32 PkgChunkIdx = MountedContainer->FindChunkEntryIndex(PkgChunkId);
+				check(PkgChunkIdx != INDEX_NONE);
+
+				EntryMap.Add(PkgId, FOnDemandPackageStoreEntry
+				{
+					.PackageEntryIndex	= EntryIdx,
+					.ChunkEntryIndex	= PkgChunkIdx
+				});
+
+				if (AllSoftReferences.IsEmpty() == false)
+				{
+					const FFilePackageStoreEntrySoftReferences& SoftRefs = AllSoftReferences[EntryIdx];
+					if (SoftRefs.Indices.Num() > 0)
+					{
+						Container.SoftRefs.Add(PkgId, &SoftRefs);
+					}
+				}
+				++EntryIdx;
+			}
+			EntryMap.Shrink();
+			Container.SoftRefs.Shrink();
 		}
 
 		// Reference-only packages are registered even if their soft references weren't loaded
+		const FIoContainerHeaderRefOnlyView& RefOnlyPackages = Hdr.RefOnlyPackages;
 		Container.RefOnlySoftRefs.Reserve(RefOnlyPackages.PackageIds.Num());
 		for (int32 EntryIdx = 0; EntryIdx < RefOnlyPackages.PackageIds.Num(); ++EntryIdx)
 		{
-			const FFilePackageStoreEntrySoftReferences* SoftRefs = AllRefOnlySoftReferences.IsEmpty()
+			const FFilePackageStoreEntrySoftReferences* SoftRefs = RefOnlyPackages.SoftReferences.IsEmpty()
 				? nullptr
-				: &AllRefOnlySoftReferences[EntryIdx];
+				: &RefOnlyPackages.SoftReferences[EntryIdx];
 			Container.RefOnlySoftRefs.Add(RefOnlyPackages.PackageIds[EntryIdx], SoftRefs);
 		}
 
@@ -526,6 +582,109 @@ void FOnDemandPackageStoreBackend::UpdateLookupTables(const TArray<FSharedOnDema
 	}
 #endif // WITH_EDITORONLY_DATA
 }
+
+#if WITH_IOSTORE_ONDEMAND_TESTS
+
+struct FOnDemandPackageStoreBackendTestAccess
+{
+	static void UpdateLookupTables(FOnDemandPackageStoreBackend& Backend, const TArray<FSharedOnDemandContainer>& MountedContainers)
+	{
+		TUniqueLock Lock(Backend.EntriesMutex);
+		Backend.UpdateLookupTables(MountedContainers);
+	}
+};
+
+TEST_CASE("IoStore::OnDemand::PackageStoreBackend::RefOnlyPackages", "[IoStoreOnDemand]")
+{
+	using namespace UE::Serialization;
+
+	const FPackageId PackageId	= FPackageId::FromValue(10);
+	const FPackageId RefOnlyId	= FPackageId::FromValue(20);
+	const FPackageId SoftRefId	= FPackageId::FromValue(30);
+	const FPackageId UnknownId	= FPackageId::FromValue(40);
+
+	// Self-relative {uint32 Num, uint32 Offset} view followed by its single index
+	const uint32 SoftReferenceList[] = { 1, uint32(2 * sizeof(uint32)), 0 };
+	const TArray<uint8> SoftPackageIndices(reinterpret_cast<const uint8*>(SoftReferenceList), sizeof(SoftReferenceList));
+
+	auto MakeHeader = [&PackageId, &RefOnlyId, &SoftRefId, &SoftPackageIndices](bool bWithSoftReferences)
+	{
+		FIoContainerHeader Header;
+		Header.PackageIds = { PackageId };
+		Header.StoreEntries.SetNumZeroed(sizeof(FFilePackageStoreEntry));
+		Header.RefOnlyPackages.PackageIds = { RefOnlyId };
+		if (bWithSoftReferences)
+		{
+			Header.SoftPackageReferences.bContainsSoftPackageReferences = true;
+			Header.SoftPackageReferences.PackageIds = { SoftRefId };
+			Header.SoftPackageReferences.PackageIndices = SoftPackageIndices;
+			Header.RefOnlyPackages.SoftPackageReferences.PackageIds = { SoftRefId };
+			Header.RefOnlyPackages.SoftPackageReferences.PackageIndices = SoftPackageIndices;
+		}
+		return Header;
+	};
+
+	const TArray<FIoChunkId>			ChunkIds		= { CreatePackageDataChunkId(PackageId) };
+	const TArray<FOnDemandChunkEntry>	ChunkEntries	= { FOnDemandChunkEntry() };
+
+	auto MakeContainer = [&ChunkIds, &ChunkEntries](FIoContainerHeader&& Header)
+	{
+		FSharedOnDemandContainer Container = MakeShared<FOnDemandContainer>();
+		Container->ChunkIds		= ChunkIds;
+		Container->ChunkEntries	= ChunkEntries;
+		Container->Flags		= EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::InstallOnDemand;
+		Container->ChunkReferences.Init(ChunkIds.Num());
+		Container->ContainerHeader = Header.AsView();
+		Container->ContainerHeaderStorage = FIoContainerHeaderStorage(MoveTemp(Header));
+		return Container;
+	};
+
+	FOnDemandPackageStoreBackend Backend{TWeakPtr<FOnDemandIoStore>()};
+	FPackageStoreEntry Entry;
+	TConstArrayView<FPackageId> SoftPackageIds;
+
+	SECTION("Reference-only packages are found with their soft references")
+	{
+		FOnDemandPackageStoreBackendTestAccess::UpdateLookupTables(Backend, { MakeContainer(MakeHeader(true)) });
+
+		CHECK(Backend.GetPackageStoreEntryInternal(RefOnlyId, Entry) == EPackageStoreEntryStatus::Ok);
+		CHECK(EnumHasAnyFlags(Entry.Flags, EPackageStoreEntryRuntimeFlags::ReferenceOnly));
+		CHECK(Backend.GetPackageStoreEntry(RefOnlyId, NAME_None, Entry) == EPackageStoreEntryStatus::Ok);
+
+		const TConstArrayView<uint32> RefOnlySoftReferences = Backend.GetSoftReferences(RefOnlyId, SoftPackageIds);
+		REQUIRE(RefOnlySoftReferences.Num() == 1);
+		REQUIRE(RefOnlySoftReferences[0] < uint32(SoftPackageIds.Num()));
+		CHECK(SoftPackageIds[RefOnlySoftReferences[0]] == SoftRefId);
+
+		const TConstArrayView<uint32> PackageSoftReferences = Backend.GetSoftReferences(PackageId, SoftPackageIds);
+		REQUIRE(PackageSoftReferences.Num() == 1);
+		REQUIRE(PackageSoftReferences[0] < uint32(SoftPackageIds.Num()));
+		CHECK(SoftPackageIds[PackageSoftReferences[0]] == SoftRefId);
+
+		CHECK(Backend.GetPackageStoreEntryInternal(UnknownId, Entry) == EPackageStoreEntryStatus::Missing);
+	}
+
+	SECTION("Reference-only packages are registered without soft references")
+	{
+		FOnDemandPackageStoreBackendTestAccess::UpdateLookupTables(Backend, { MakeContainer(MakeHeader(false)) });
+
+		CHECK(Backend.GetPackageStoreEntryInternal(RefOnlyId, Entry) == EPackageStoreEntryStatus::Ok);
+		CHECK(EnumHasAnyFlags(Entry.Flags, EPackageStoreEntryRuntimeFlags::ReferenceOnly));
+		CHECK(Backend.GetSoftReferences(RefOnlyId, SoftPackageIds).IsEmpty());
+	}
+
+	SECTION("Deleted packages of a patched container are skipped")
+	{
+		FSharedOnDemandContainer Container = MakeContainer(MakeHeader(true));
+		Container->PackagePatchFlags = { EIoContainerHeaderPatchFlags::Deleted };
+		FOnDemandPackageStoreBackendTestAccess::UpdateLookupTables(Backend, { Container });
+
+		CHECK(Backend.GetPackageStoreEntryInternal(PackageId, Entry) == EPackageStoreEntryStatus::Missing);
+		CHECK(Backend.GetPackageStoreEntryInternal(RefOnlyId, Entry) == EPackageStoreEntryStatus::Ok);
+	}
+}
+
+#endif // WITH_IOSTORE_ONDEMAND_TESTS
 
 ///////////////////////////////////////////////////////////////////////////////
 TSharedPtr<IOnDemandPackageStoreBackend> MakeOnDemandPackageStoreBackend(TWeakPtr<FOnDemandIoStore> OnDemandIoStore)
