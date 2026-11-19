@@ -15,4 +15,7 @@ struct FUAFAnimationChooserInitializer : public FChooserInitializer
 
 	UPROPERTY(EditAnywhere, Category = "Shared Variables")
 	TArray<TObjectPtr<UUAFSharedVariables>> SharedVariablesAssets;
+
+	UPROPERTY(EditAnywhere, Category = "Shared Variables", meta = (DisplayName = "Native Shared Variables", CustomWidget = "UAFNativeSharedVariablesStruct"))
+	TArray<TObjectPtr<const UScriptStruct>> SharedVariablesStructs;
 };
