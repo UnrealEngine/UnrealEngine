@@ -705,12 +705,29 @@ void FIKRetargetRunIKRigOp::RegenerateChainSettings()
 
 FIKRetargetRunIKRigOpSettings UIKRetargetRunIKRigController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetRunIKRigOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetRunIKRigController::SetSettings(FIKRetargetRunIKRigOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetRunIKRigOpSettings::StaticStruct(), InSettings);
+}
+
+void UIKRetargetRunIKRigController::SetIKRig(UIKRigDefinition* InIKRig)
+{
+	if (!HasOpSettings(TEXT("SetIKRig")))
+	{
+		return;
+	}
+	AssignTargetIKRigToOp(TEXT("SetIKRig"), InIKRig);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -456,31 +456,57 @@ void FIKRetargetPelvisMotionOp::DebugDraw(
 
 FIKRetargetPelvisMotionOpSettings UIKRetargetPelvisMotionController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return GetPelvisOpSettings();
 }
 
 void UIKRetargetPelvisMotionController::SetSettings(FIKRetargetPelvisMotionOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetPelvisMotionOpSettings::StaticStruct(), InSettings);
 }
 
 void UIKRetargetPelvisMotionController::SetSourcePelvisBone(const FName InSourcePelvisBone)
 {
+	if (!HasOpSettings(TEXT("SetSourcePelvisBone")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	GetPelvisOpSettings().SourcePelvisBone.BoneName = InSourcePelvisBone;
 }
 
 FName UIKRetargetPelvisMotionController::GetSourcePelvisBone()
 {
+	if (!HasOpSettings(TEXT("GetSourcePelvisBone")))
+	{
+		return {};
+	}
 	return GetPelvisOpSettings().SourcePelvisBone.BoneName;
 }
 
 void UIKRetargetPelvisMotionController::SetTargetPelvisBone(const FName InTargetPelvisBone)
 {
+	if (!HasOpSettings(TEXT("SetTargetPelvisBone")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	GetPelvisOpSettings().TargetPelvisBone.BoneName = InTargetPelvisBone;
 }
 
 FName UIKRetargetPelvisMotionController::GetTargetPelvisBone()
 {
+	if (!HasOpSettings(TEXT("GetTargetPelvisBone")))
+	{
+		return {};
+	}
 	return GetPelvisOpSettings().TargetPelvisBone.BoneName;
 }
 

@@ -15,6 +15,9 @@ namespace UnrealBuildTool.Rules
                 {
 	                "Core",
 	                "AdvancedPreviewScene",
+	                "AnimationBlueprintLibrary",
+	                "EditorSubsystem",
+	                "IKRig",
                 }
             );
 
@@ -37,7 +40,6 @@ namespace UnrealBuildTool.Rules
                     "SkeletonEditor",
                     "ContentBrowser",
                     "ContentBrowserData",
-                    "AnimationBlueprintLibrary",
                     "MessageLog",
                     "StructUtilsEditor",
 
@@ -46,7 +48,6 @@ namespace UnrealBuildTool.Rules
 					"AnimGraph",
 					"AnimGraphRuntime",
 					
-					"IKRig",
 					"IKRigDeveloper",
 					"ToolWidgets",
 					"AnimationCore",

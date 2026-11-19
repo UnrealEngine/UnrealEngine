@@ -184,12 +184,20 @@ void FIKRetargetScaleGoalsOp::RegenerateChainSettings(const FIKRetargetOpBase* I
 
 FIKRetargetScaleGoalsOpSettings UIKRetargetScaleGoalsController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetScaleGoalsOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetScaleGoalsController::SetSettings(FIKRetargetScaleGoalsOpSettings InSettings)
 {
-	reinterpret_cast<FIKRetargetScaleGoalsOpSettings*>(OpSettingsToControl)->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetScaleGoalsOpSettings::StaticStruct(), InSettings);
 }
 
 #if WITH_EDITOR
