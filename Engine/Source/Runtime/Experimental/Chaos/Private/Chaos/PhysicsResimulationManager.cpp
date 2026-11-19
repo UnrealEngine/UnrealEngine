@@ -27,9 +27,74 @@ namespace Chaos
 		TEXT("A skipped frame whose push data has SimCommands for that frame still updates the followers, so the commands see the follower state of that frame. Has no effect without p.Resim.RewindDataOptimization."));
 
 #if !UE_BUILD_SHIPPING || ENABLE_PGO_PROFILE
-	static float DebugSimulateLatencyMs = 0.0f;
+	static bool bDebugSimulateCorrections = false;
+	static FAutoConsoleVariableRef CVarDebugSimulateCorrections(TEXT("p.Resim.Debug.SimulateCorrections"), bDebugSimulateCorrections,
+		TEXT("Forces resimulations as if server corrections were arriving, for CPU perf testing only, not for measuring desync."));
+
+	static float DebugSimulateLatencyMs = 60.0f;
 	static FAutoConsoleVariableRef CVarDebugSimulateLatencyMs(TEXT("p.Resim.Debug.SimulateLatencyMs"), DebugSimulateLatencyMs,
-		TEXT("Forces resimulations of at least this much latency in ms (network + input buffer), for CPU perf testing only, not for measuring desync. 0 disables."));
+		TEXT("Depth in ms (network + input buffer) of resimulations forced by p.Resim.Debug.SimulateCorrections."));
+
+	static float DebugSimulateLatencyGTFrames = 2.4f;
+	static FAutoConsoleVariableRef CVarDebugSimulateLatencyGTFrames(TEXT("p.Resim.Debug.SimulateLatencyGTFrames"), DebugSimulateLatencyGTFrames,
+		TEXT("Extra depth, in recent game-thread frames, of resimulations forced by p.Resim.Debug.SimulateCorrections, for the latency the game thread adds."));
+
+	static float DebugSimulateCorrectionIntervalMs = 1000.0f / 30.0f;
+	static FAutoConsoleVariableRef CVarDebugSimulateCorrectionIntervalMs(TEXT("p.Resim.Debug.SimulateCorrectionIntervalMs"), DebugSimulateCorrectionIntervalMs,
+		TEXT("Interval in ms between resimulations forced by p.Resim.Debug.SimulateCorrections, i.e. how often the server sends corrections. 0 forces one at every opportunity."));
+
+	// Static rather than per solver: only one solver per process is expected to resimulate while this is on.
+	static int32 GDebugLastResimCheckFrame = INDEX_NONE;
+	static int32 GDebugLastForcedResimFrame = INDEX_NONE;
+	static float GDebugSmoothedDispatchSteps = 0.0f;
+
+	/** p.Resim.Debug.SimulateCorrections: the frame a server correction would resimulate from at this check, at the depth and rate playtests see, or INDEX_NONE. TSAN_SAFE because the shared state above is unsynchronised by design. */
+	static int32 GetDebugSimulatedCorrectionFrame(const int32 CurrentFrame, const FReal StepSeconds) TSAN_SAFE
+	{
+		if (!bDebugSimulateCorrections || StepSeconds <= 0.0)
+		{
+			// Otherwise re-enabling would take the whole time it was off as one game-thread frame.
+			GDebugLastResimCheckFrame = INDEX_NONE;
+			return INDEX_NONE;
+		}
+
+		// The check runs once per dispatch unless p.Resim.ResimulateOnSpecifiedStep is 0, so the steps since the last one are the game-thread frame's.
+		// Smoothed because the added latency tracks the last few dozen game-thread frames, not just the latest one.
+		if (GDebugLastResimCheckFrame != INDEX_NONE && CurrentFrame > GDebugLastResimCheckFrame)
+		{
+			constexpr float DispatchStepsSmoothing = 1.0f / 30.0f;
+			const float DispatchSteps = static_cast<float>(CurrentFrame - GDebugLastResimCheckFrame);
+			GDebugSmoothedDispatchSteps = GDebugSmoothedDispatchSteps > 0.0f
+				? FMath::Lerp(GDebugSmoothedDispatchSteps, DispatchSteps, DispatchStepsSmoothing)
+				: DispatchSteps;
+		}
+		GDebugLastResimCheckFrame = CurrentFrame;
+
+		const double StepMs = StepSeconds * 1000.0;
+
+		// Rounded rather than ceiled so an interval that is a whole number of steps isn't pushed to the next one by float error.
+		const int32 NumIntervalSteps = FMath::RoundToInt32(DebugSimulateCorrectionIntervalMs / StepMs);
+		// A frame behind the last request means the rewind data restarted, so the stored frame is stale.
+		const bool bIntervalElapsed = GDebugLastForcedResimFrame == INDEX_NONE
+			|| CurrentFrame < GDebugLastForcedResimFrame
+			|| CurrentFrame - GDebugLastForcedResimFrame >= NumIntervalSteps;
+
+		const int32 NumLatencySteps = FMath::CeilToInt32(DebugSimulateLatencyMs / StepMs + DebugSimulateLatencyGTFrames * GDebugSmoothedDispatchSteps);
+		const int32 LatencyResimFrame = CurrentFrame - NumLatencySteps;
+		if (!bIntervalElapsed || NumLatencySteps <= 0 || LatencyResimFrame < 0)
+		{
+			return INDEX_NONE;
+		}
+
+		// Advanced by the interval rather than set to now, so the rate holds when it isn't a whole number of dispatches.
+		// Clamped to one interval behind so a long gap without a request doesn't release a burst.
+		const bool bLastFrameValid = GDebugLastForcedResimFrame != INDEX_NONE && GDebugLastForcedResimFrame <= CurrentFrame;
+		GDebugLastForcedResimFrame = bLastFrameValid
+			? FMath::Max(GDebugLastForcedResimFrame + NumIntervalSteps, CurrentFrame - NumIntervalSteps)
+			: CurrentFrame;
+
+		return LatencyResimFrame;
+	}
 #endif
 
 	template <typename FuncType>
@@ -1138,15 +1203,10 @@ namespace Chaos
 			const int32 LastStep = Solver.MRewindData->CurrentFrame() - 1;
 
 #if !UE_BUILD_SHIPPING || ENABLE_PGO_PROFILE
-			const FReal StepSeconds = Solver.GetAsyncDeltaTime();
-			if (DebugSimulateLatencyMs > 0.0f && StepSeconds > 0.0)
+			const int32 DebugCorrectionFrame = GetDebugSimulatedCorrectionFrame(Solver.MRewindData->CurrentFrame(), Solver.GetAsyncDeltaTime());
+			if (DebugCorrectionFrame != INDEX_NONE)
 			{
-				const int32 NumLatencySteps = FMath::CeilToInt32(DebugSimulateLatencyMs / (StepSeconds * 1000.0));
-				const int32 LatencyResimFrame = Solver.MRewindData->CurrentFrame() - NumLatencySteps;
-				if (LatencyResimFrame >= 0)
-				{
-					Solver.MRewindData->RequestResimulationAttributedToFrame(LatencyResimFrame, LastStep);
-				}
+				Solver.MRewindData->RequestResimulationAttributedToFrame(DebugCorrectionFrame, LastStep);
 			}
 #endif
 
