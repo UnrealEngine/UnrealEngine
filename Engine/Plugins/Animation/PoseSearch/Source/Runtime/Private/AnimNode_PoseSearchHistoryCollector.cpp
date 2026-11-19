@@ -20,6 +20,10 @@ static bool GVarAnimPoseHistoryDebugDrawBeforeCollection = false;
 static FAutoConsoleVariableRef CVarAnimPoseHistoryDebugDrawBeforeCollection(TEXT("a.AnimNode.PoseHistory.DebugDrawBeforeCollection"), GVarAnimPoseHistoryDebugDrawBeforeCollection, TEXT("Debug Draw Pose History before collection"));
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 
+// When false, history collectors do not add the pose history attribute to their output pose.
+static bool GVarAnimPoseHistoryPublishAttribute = false;
+static FAutoConsoleVariableRef CVarAnimPoseHistoryPublishAttribute(TEXT("a.AnimNode.PoseHistory.PublishAttribute"), GVarAnimPoseHistoryPublishAttribute, TEXT("Publish the pose history as a custom attribute on the collector's output pose (default false)."));
+
 /////////////////////////////////////////////////////
 // FAnimNode_PoseSearchHistoryCollector_Base
 
@@ -203,10 +207,13 @@ void FAnimNode_PoseSearchHistoryCollector::Evaluate_AnyThread(FPoseContext& Outp
 		);
 
 		// Fill in the pose history into a custom attribute for access downstream
-		if (FPoseHistoryAnimationAttribute* PoseHistoryAttribute = Output.CustomAttributes.FindOrAdd<FPoseHistoryAnimationAttribute>(UE::PoseSearch::PoseHistoryAttributeId))
+		if (GVarAnimPoseHistoryPublishAttribute)
 		{
-			PoseHistoryAttribute->PoseHistory = PoseHistory;
-			PoseHistoryAttribute->ScopeObject = Output.GetAnimInstanceObject();
+			if (FPoseHistoryAnimationAttribute* PoseHistoryAttribute = Output.CustomAttributes.FindOrAdd<FPoseHistoryAnimationAttribute>(UE::PoseSearch::PoseHistoryAttributeId))
+			{
+				PoseHistoryAttribute->PoseHistory = PoseHistory;
+				PoseHistoryAttribute->ScopeObject = Output.GetAnimInstanceObject();
+			}
 		}
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
@@ -298,10 +305,13 @@ void FAnimNode_PoseSearchComponentSpaceHistoryCollector::EvaluateComponentSpace_
 		);
 
 		// Fill in the pose history into a custom attribute for access downstream
-		if (FPoseHistoryAnimationAttribute* PoseHistoryAttribute = Output.CustomAttributes.FindOrAdd<FPoseHistoryAnimationAttribute>(UE::PoseSearch::PoseHistoryAttributeId))
+		if (GVarAnimPoseHistoryPublishAttribute)
 		{
-			PoseHistoryAttribute->PoseHistory = PoseHistory;
-			PoseHistoryAttribute->ScopeObject = Output.GetAnimInstanceObject();
+			if (FPoseHistoryAnimationAttribute* PoseHistoryAttribute = Output.CustomAttributes.FindOrAdd<FPoseHistoryAnimationAttribute>(UE::PoseSearch::PoseHistoryAttributeId))
+			{
+				PoseHistoryAttribute->PoseHistory = PoseHistory;
+				PoseHistoryAttribute->ScopeObject = Output.GetAnimInstanceObject();
+			}
 		}
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
