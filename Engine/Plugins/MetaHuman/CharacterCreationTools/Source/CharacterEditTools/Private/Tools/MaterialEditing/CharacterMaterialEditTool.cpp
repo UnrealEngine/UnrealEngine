@@ -8,6 +8,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/Texture.h"
+#include "HAL/PlatformTime.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -29,6 +30,9 @@
 #include "UObject/UnrealType.h"
 
 #if WITH_EDITOR
+#include "MaterialBakeAsset.h"
+#include "MaterialBakeTool.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "ScopedTransaction.h"
 #endif
 
@@ -38,17 +42,18 @@
 
 namespace
 {
-	/** Copies the values InSource's instance chain overrides onto the parameters InTarget's parent also defines. */
-	void InheritMaterialParameters(const UMaterialInterface& InSource, UMaterialInstanceDynamic& InTarget, const TArray<FName>& InSkippedParameters)
+	/**
+	 * Copies InSource's parameter values onto the parameters InTarget's parent also defines: only the values its instance
+	 * chain overrides, or every effective value when bInOverriddenOnly is false. Static switches are never copied.
+	 */
+	void InheritMaterialParameters(const UMaterialInterface& InSource, UMaterialInstanceDynamic& InTarget, const TArray<FName>& InSkippedParameters, bool bInOverriddenOnly = true)
 	{
-		const bool bOverriddenOnly = true;
-
 		TMap<FMaterialParameterInfo, FMaterialParameterMetadata> Parameters;
 		InTarget.GetAllParametersOfType(EMaterialParameterType::Scalar, Parameters);
 		for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Pair : Parameters)
 		{
 			float Value = 0.0f;
-			if (!InSkippedParameters.Contains(Pair.Key.Name) && InSource.GetScalarParameterValue(FHashedMaterialParameterInfo(Pair.Key), Value, bOverriddenOnly))
+			if (!InSkippedParameters.Contains(Pair.Key.Name) && InSource.GetScalarParameterValue(FHashedMaterialParameterInfo(Pair.Key), Value, bInOverriddenOnly))
 			{
 				InTarget.SetScalarParameterValueByInfo(Pair.Key, Value);
 			}
@@ -59,9 +64,21 @@ namespace
 		for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Pair : Parameters)
 		{
 			FLinearColor Value;
-			if (!InSkippedParameters.Contains(Pair.Key.Name) && InSource.GetVectorParameterValue(FHashedMaterialParameterInfo(Pair.Key), Value, bOverriddenOnly))
+			if (!InSkippedParameters.Contains(Pair.Key.Name) && InSource.GetVectorParameterValue(FHashedMaterialParameterInfo(Pair.Key), Value, bInOverriddenOnly))
 			{
 				InTarget.SetVectorParameterValueByInfo(Pair.Key, Value);
+			}
+		}
+
+		// A dynamic instance only sets double vectors by name, so layered parameters aren't distinguished here.
+		Parameters.Reset();
+		InTarget.GetAllParametersOfType(EMaterialParameterType::DoubleVector, Parameters);
+		for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Pair : Parameters)
+		{
+			FVector4d Value;
+			if (!InSkippedParameters.Contains(Pair.Key.Name) && InSource.GetDoubleVectorParameterValue(FHashedMaterialParameterInfo(Pair.Key), Value, bInOverriddenOnly))
+			{
+				InTarget.SetDoubleVectorParameterValue(Pair.Key.Name, FVector4(Value));
 			}
 		}
 
@@ -70,7 +87,7 @@ namespace
 		for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Pair : Parameters)
 		{
 			UTexture* Value = nullptr;
-			if (!InSkippedParameters.Contains(Pair.Key.Name) && InSource.GetTextureParameterValue(FHashedMaterialParameterInfo(Pair.Key), Value, bOverriddenOnly))
+			if (!InSkippedParameters.Contains(Pair.Key.Name) && InSource.GetTextureParameterValue(FHashedMaterialParameterInfo(Pair.Key), Value, bInOverriddenOnly))
 			{
 				InTarget.SetTextureParameterValueByInfo(Pair.Key, Value);
 			}
@@ -615,6 +632,10 @@ void UCharacterMaterialEditTool::SetTargetMeshes(const TMap<FName, USkeletalMesh
 	TargetMeshesByName.Reset();
 	ResolvedSlotsByMesh.Reset();
 	bAllTargetMeshesAttached = true;
+
+	// The bake came from the old targets' materials, so there is nothing to keep showing on the new ones.
+	BakedSlotMaterials.Reset();
+	BakedAppearance = NAME_None;
 	for (const TPair<FName, USkeletalMesh*>& MeshPair : InMeshesByName)
 	{
 		if (!IsValid(MeshPair.Value))
@@ -661,6 +682,8 @@ void UCharacterMaterialEditTool::Shutdown()
 	RestoreMaterials();
 	PreviewAppearance = NAME_None;
 	ParameterAppearance = NAME_None;
+	BakedSlotMaterials.Reset();
+	BakedAppearance = NAME_None;
 	TargetMeshesByName.Reset();
 	ResolvedSlotsByMesh.Reset();
 	Super::Shutdown();
@@ -672,6 +695,7 @@ void UCharacterMaterialEditTool::ApplyToTargets()
 	ApplyAppearance();
 	ApplyMaterialOverrides();
 	ApplyParameters();
+	ApplyBakedMaterials();
 
 	OnMaterialsApplied.Broadcast();
 	NotifyChanged();
@@ -1060,8 +1084,15 @@ TArray<FName> UCharacterMaterialEditTool::GetAppearanceNames() const
 
 FText UCharacterMaterialEditTool::GetActiveDisplayName() const
 {
-	if (const UCharacterMaterialAppearance* Appearance = IsValid(ConfigSet) ? ConfigSet->FindAppearance(GetActiveAppearance()) : nullptr)
+	const FName ActiveAppearance = GetActiveAppearance();
+	if (const UCharacterMaterialAppearance* Appearance = ConfigSet ? ConfigSet->FindAppearance(ActiveAppearance) : nullptr)
 	{
+		// Marked while the preview is baked, whether or not a bake has run yet.
+		if (bPreviewBaked && !Appearance->DisplayName.IsEmpty() && CanBakeAppearance(ActiveAppearance))
+		{
+			return FText::Format(LOCTEXT("BakedActiveDisplayName", "{0} (Baked)"), Appearance->DisplayName);
+		}
+
 		return Appearance->DisplayName;
 	}
 
@@ -1102,6 +1133,299 @@ void UCharacterMaterialEditTool::SetAppearanceState(const FCharacterPreviewMater
 
 	TGuardValue<bool> SuppressCommitGuard(bSuppressCommit, true);
 	ApplyToTargets();
+}
+
+bool UCharacterMaterialEditTool::CanBakeAppearance(FName InAppearanceName) const
+{
+	const UCharacterMaterialAppearance* Appearance = ConfigSet ? ConfigSet->FindAppearance(InAppearanceName) : nullptr;
+	return Appearance && Appearance->CanBake();
+}
+
+bool UCharacterMaterialEditTool::IsPreviewBaked() const
+{
+	return bPreviewBaked;
+}
+
+void UCharacterMaterialEditTool::SetPreviewBaked(bool bInPreviewBaked)
+{
+	if (bPreviewBaked == bInPreviewBaked)
+	{
+		return;
+	}
+
+	// Nothing for the host to persist: the choice isn't saved.
+	UE_LOGF(LogCharacterEditTools, Display, "Material edit tool: preview baked %ls", bInPreviewBaked ? TEXT("enabled") : TEXT("disabled"));
+	bPreviewBaked = bInPreviewBaked;
+	bRebakeRequested = bInPreviewBaked;
+	if (!bInPreviewBaked)
+	{
+		BakedSlotMaterials.Reset();
+		BakedAppearance = NAME_None;
+	}
+
+	ApplyToTargets();
+}
+
+bool UCharacterMaterialEditTool::IsAutoBake() const
+{
+	return bAutoBake;
+}
+
+void UCharacterMaterialEditTool::SetAutoBake(bool bInAutoBake)
+{
+	if (bAutoBake != bInAutoBake)
+	{
+		UE_LOGF(LogCharacterEditTools, Display, "Material edit tool: auto bake %ls", bInAutoBake ? TEXT("enabled") : TEXT("disabled"));
+	}
+
+	bAutoBake = bInAutoBake;
+}
+
+void UCharacterMaterialEditTool::RebakePreview()
+{
+	if (!bPreviewBaked)
+	{
+		return;
+	}
+
+	UE_LOGF(LogCharacterEditTools, Display, "Material edit tool: rebake requested");
+	bRebakeRequested = true;
+	ApplyToTargets();
+}
+
+void UCharacterMaterialEditTool::ApplyBakedMaterials()
+{
+#if WITH_EDITOR
+	// A temporary appearance shows unbaked; the baked materials return when it ends. An appearance that can't bake
+	// shows unbaked too, and keeps the choice for one that can.
+	const FName Appearance = GetEffectiveAppearance();
+	if (!bPreviewBaked || !PreviewAppearance.IsNone() || !CanBakeAppearance(Appearance))
+	{
+		if (bPreviewBaked)
+		{
+			UE_LOGF(LogCharacterEditTools, Verbose, "Material edit tool: showing appearance '%ls' unbaked: %ls", *Appearance.ToString(),
+				PreviewAppearance.IsNone() ? TEXT("it has no bake configuration") : TEXT("a temporary appearance is being previewed"));
+		}
+
+		return;
+	}
+
+	// Parameter edits keep showing the last bake until a rebake is requested.
+	if (bRebakeRequested || BakedAppearance != Appearance)
+	{
+		bRebakeRequested = false;
+		BakeAppearance(ConfigSet->FindAppearance(Appearance), Appearance);
+	}
+
+	for (const FCharacterBakedSlotMaterial& Baked : BakedSlotMaterials)
+	{
+		USkeletalMesh* Mesh = nullptr;
+		FSkeletalMaterial* MaterialSlot = FindTargetSlot(Baked.Slot, Mesh);
+		if (MaterialSlot && Baked.Material)
+		{
+			ReplaceSlotMaterial(Mesh, *MaterialSlot, Baked.Material);
+		}
+	}
+#endif
+}
+
+#if WITH_EDITOR
+namespace UE::CharacterMaterialEditTool::Private
+{
+	/**
+	 * Bakes InAppearance's bound slots from the materials InFindSlotMaterial reports for them. The baked materials and
+	 * their textures are transient objects outered to InOuter. OutBakedTextures holds the textures baked, keyed by the
+	 * name of the bake output that produced each. Returns true only when every bound slot was baked.
+	 */
+	bool BakeAppearanceSlots(
+		TNotNull<const UCharacterMaterialAppearance*> InAppearance,
+		FName InAppearanceName,
+		TNotNull<UObject*> InOuter,
+		TFunctionRef<const UMaterialInterface*(const FCharacterMaterialMeshSlot&)> InFindSlotMaterial,
+		TArray<FCharacterBakedSlotMaterial>& OutBakedSlots,
+		TMap<FName, UTexture2D*>& OutBakedTextures)
+	{
+		OutBakedSlots.Reset();
+		OutBakedTextures.Reset();
+		const double StartTime = FPlatformTime::Seconds();
+
+		FMaterialBakeOptions Options;
+		Options.Destination = EMaterialBakeDestination::InMemory;
+		Options.Outer = InOuter;
+
+		// Each bound entry bakes a copy of its own material, which carries the bake-mode static switches, with every
+		// parameter value the slot currently shows. A dynamic instance can't hold static switches, so the entry's
+		// material stays the instance's parent.
+		for (const FCharacterMaterialBakeBinding& Binding : InAppearance->BakeBindings)
+		{
+			const FMaterialBakeEntry* Entry = Algo::FindBy(InAppearance->GetBakeAsset()->Entries, Binding.EntryName, &FMaterialBakeEntry::Name);
+			const UMaterialInterface* SlotMaterial = InFindSlotMaterial(Binding.Slot);
+			if (!Entry || !Entry->Material || !SlotMaterial)
+			{
+				UE_LOGF(LogCharacterEditTools, Warning,
+					"Material edit tool: skipping bake entry '%ls' of appearance '%ls': it needs a bake entry with a material and an attached slot '%ls' of '%ls'",
+					*Binding.EntryName.ToString(), *InAppearanceName.ToString(), *Binding.Slot.MaterialSlotName.ToString(), *Binding.Slot.MeshName.ToString());
+				continue;
+			}
+
+			// An entry bakes once, from its first bound slot. The baked material goes to every slot bound to the entry.
+			if (Options.MaterialOverrides.Contains(Binding.EntryName))
+			{
+				UE_LOGF(LogCharacterEditTools, Verbose,
+					"Material edit tool: bake entry '%ls' of appearance '%ls' is bound to several slots; baking it from the first, so slot '%ls' of '%ls' gets that bake",
+					*Binding.EntryName.ToString(), *InAppearanceName.ToString(), *Binding.Slot.MaterialSlotName.ToString(), *Binding.Slot.MeshName.ToString());
+				continue;
+			}
+
+			// Only a bake input: kept out of InOuter, where an assembly would otherwise find it among its generated objects.
+			UMaterialInstanceDynamic* SourceMaterial = UMaterialInstanceDynamic::Create(Entry->Material, GetTransientPackage());
+			if (!SourceMaterial)
+			{
+				continue;
+			}
+
+			InheritMaterialParameters(*SlotMaterial, *SourceMaterial, TArray<FName>(), false);
+			Options.EntryNames.Add(Binding.EntryName);
+			Options.MaterialOverrides.Add(Binding.EntryName, SourceMaterial);
+		}
+
+		if (Options.EntryNames.IsEmpty())
+		{
+			UE_LOGF(LogCharacterEditTools, Warning, "Material edit tool: nothing to bake for appearance '%ls': none of its bake entries could be used", *InAppearanceName.ToString());
+			return false;
+		}
+
+		const FMaterialBakeResult Result = UE::MaterialBakeTool::BakeAsset(*InAppearance->GetBakeAsset(), Options);
+		for (const FString& Warning : Result.Warnings)
+		{
+			UE_LOGF(LogCharacterEditTools, Warning, "Material edit tool: bake of appearance '%ls': %ls", *InAppearanceName.ToString(), *Warning);
+		}
+
+		if (!Result.bSuccess)
+		{
+			for (const FString& Error : Result.Errors)
+			{
+				UE_LOGF(LogCharacterEditTools, Error, "Material edit tool: bake of appearance '%ls' failed: %ls", *InAppearanceName.ToString(), *Error);
+			}
+			return false;
+		}
+
+		for (const TPair<FName, TObjectPtr<UTexture2D>>& TexturePair : Result.Textures)
+		{
+			OutBakedTextures.Add(TexturePair.Key, TexturePair.Value);
+		}
+
+		for (const FCharacterMaterialBakeBinding& Binding : InAppearance->BakeBindings)
+		{
+			const FMaterialBakeEntry* Entry = Algo::FindBy(InAppearance->GetBakeAsset()->Entries, Binding.EntryName, &FMaterialBakeEntry::Name);
+			const TObjectPtr<UMaterialInstanceConstant>* BakedMaterial = Entry ? Result.Materials.Find(Entry->TargetMaterial.Name) : nullptr;
+			if (BakedMaterial && *BakedMaterial)
+			{
+				FCharacterBakedSlotMaterial& Baked = OutBakedSlots.AddDefaulted_GetRef();
+				Baked.Slot = Binding.Slot;
+				Baked.Material = *BakedMaterial;
+			}
+		}
+
+		UE_LOGF(LogCharacterEditTools, Display, "Material edit tool: baked %d of %d entries of appearance '%ls' in %.0f ms",
+			OutBakedSlots.Num(), InAppearance->BakeBindings.Num(), *InAppearanceName.ToString(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
+
+		return OutBakedSlots.Num() == InAppearance->BakeBindings.Num();
+	}
+}
+#endif
+
+void UCharacterMaterialEditTool::BakeAppearance(TNotNull<const UCharacterMaterialAppearance*> InAppearance, FName InAppearanceName)
+{
+#if WITH_EDITOR
+	BakedAppearance = InAppearanceName;
+
+	// The preview shows whatever did bake, so the result is only logged. The baked materials keep their textures alive.
+	TMap<FName, UTexture2D*> BakedTextures;
+	UE::CharacterMaterialEditTool::Private::BakeAppearanceSlots(InAppearance, InAppearanceName, this,
+		[this](const FCharacterMaterialMeshSlot& InSlot) -> const UMaterialInterface*
+		{
+			USkeletalMesh* Mesh = nullptr;
+			const FSkeletalMaterial* MaterialSlot = FindTargetSlot(InSlot, Mesh);
+			return MaterialSlot ? MaterialSlot->MaterialInterface.Get() : nullptr;
+		},
+		BakedSlotMaterials, BakedTextures);
+#endif
+}
+
+bool UCharacterMaterialEditTool::BakeMeshMaterials(
+	TNotNull<const UCharacterMaterialEditConfigSet*> InConfigSet,
+	FName InAppearanceName,
+	const TMap<FName, USkeletalMesh*>& InMeshesByName,
+	TNotNull<UObject*> InOuter,
+	TArray<FCharacterBakedSlotMaterial>& OutBakedSlots,
+	TMap<FName, UTexture2D*>& OutBakedTextures)
+{
+	OutBakedSlots.Reset();
+	OutBakedTextures.Reset();
+
+#if WITH_EDITOR
+	const UCharacterMaterialAppearance* Appearance = InConfigSet->FindAppearance(InAppearanceName);
+	if (!Appearance || !Appearance->CanBake())
+	{
+		UE_LOGF(LogCharacterEditTools, Error, "Material edit tool: appearance '%ls' has no bake configuration", *InAppearanceName.ToString());
+		return false;
+	}
+
+	// Logical slots resolve onto the meshes the same way they do for an attached tool.
+	TMap<FName, TMap<FName, FName>> ResolvedSlotsByMesh;
+	for (const TPair<FName, USkeletalMesh*>& MeshPair : InMeshesByName)
+	{
+		const FCharacterMaterialReferenceMesh* ReferenceMesh = InConfigSet->ReferenceMeshes.Find(MeshPair.Key);
+		TMap<FName, FName> ResolvedSlots;
+		if (ReferenceMesh && MeshPair.Value
+			&& ReferenceMesh->ResolveMaterialSlots(MeshPair.Value->GetMaterials(), MeshPair.Value->GetPathName(), MeshPair.Key, ResolvedSlots))
+		{
+			ResolvedSlotsByMesh.Add(MeshPair.Key, MoveTemp(ResolvedSlots));
+		}
+	}
+
+	const auto FindSlot = [&InMeshesByName, &ResolvedSlotsByMesh](const FCharacterMaterialMeshSlot& InSlot) -> FSkeletalMaterial*
+	{
+		USkeletalMesh* Mesh = InMeshesByName.FindRef(InSlot.MeshName);
+		const TMap<FName, FName>* ResolvedSlots = ResolvedSlotsByMesh.Find(InSlot.MeshName);
+		const FName* ActualSlotName = ResolvedSlots ? ResolvedSlots->Find(InSlot.MaterialSlotName) : nullptr;
+		if (!Mesh || !ActualSlotName)
+		{
+			return nullptr;
+		}
+
+		return Algo::FindBy(Mesh->GetMaterials(), *ActualSlotName, &FSkeletalMaterial::MaterialSlotName);
+	};
+
+	const bool bBaked = UE::CharacterMaterialEditTool::Private::BakeAppearanceSlots(Appearance, InAppearanceName, InOuter,
+		[&FindSlot](const FCharacterMaterialMeshSlot& InSlot) -> const UMaterialInterface*
+		{
+			const FSkeletalMaterial* MaterialSlot = FindSlot(InSlot);
+			return MaterialSlot ? MaterialSlot->MaterialInterface.Get() : nullptr;
+		},
+		OutBakedSlots, OutBakedTextures);
+
+	// All or nothing: a partly baked mesh would mix baked and unbaked slots.
+	if (!bBaked)
+	{
+		OutBakedSlots.Reset();
+		OutBakedTextures.Reset();
+		return false;
+	}
+
+	for (const FCharacterBakedSlotMaterial& Baked : OutBakedSlots)
+	{
+		if (FSkeletalMaterial* MaterialSlot = FindSlot(Baked.Slot))
+		{
+			MaterialSlot->MaterialInterface = Baked.Material;
+		}
+	}
+
+	return true;
+#else
+	return false;
+#endif
 }
 
 const UCharacterMaterialAppearance* UCharacterMaterialEditTool::GetEffectiveAppearanceConfig() const
@@ -1191,6 +1515,11 @@ void UCharacterMaterialEditTool::CommitMaterialOverrides()
 
 	MaterialOverrideState = WorkingMaterialOverrideState;
 	NotifyCommitted();
+
+	if (bAutoBake)
+	{
+		RebakePreview();
+	}
 }
 
 void UCharacterMaterialEditTool::SetMaterialOverrideState(const FCharacterMaterialOverrideState& InState)
@@ -1348,6 +1677,11 @@ void UCharacterMaterialEditTool::Commit(FName InConfigName)
 
 	ParameterStates.Add(InConfigName, *WorkingState);
 	NotifyCommitted();
+
+	if (bAutoBake)
+	{
+		RebakePreview();
+	}
 }
 
 TArray<FCharacterMaterialEditField> UCharacterMaterialEditTool::GetFields(FName InConfigName) const
@@ -1588,6 +1922,12 @@ void UCharacterMaterialEditTool::ReconcileAfterUndo()
 
 	PreUndoMaterialOverrideState = FCharacterMaterialOverrideState();
 	PreUndoParameterStates.Reset();
+
+	// Undoing a commit changes what the last auto bake was made from, the same as committing it did.
+	if (bAutoBake)
+	{
+		bRebakeRequested = true;
+	}
 
 	ApplyToTargets();
 }

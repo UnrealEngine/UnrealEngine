@@ -5,6 +5,7 @@
 #include "Algo/Find.h"
 #include "CharacterEditToolsLog.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkinnedAssetCommon.h"
@@ -17,6 +18,10 @@
 #include "Tools/MaterialEditing/Mappings/CharacterMaterialEditMapping.h"
 #include "Tools/MaterialEditing/Mappings/CharacterMaterialEditTextureSelectionMappings.h"
 #include "UObject/UnrealType.h"
+
+#if WITH_EDITOR
+#include "MaterialBakeAsset.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMaterialEditConfig)
 
@@ -281,6 +286,15 @@ TArray<FName> UCharacterMaterialEditConfig::GetTextureSelectionOptions() const
 	return Options;
 }
 
+bool UCharacterMaterialAppearance::CanBake() const
+{
+#if WITH_EDITOR
+	return bAllowBaking && GetBakeAsset() && !BakeBindings.IsEmpty();
+#else
+	return false;
+#endif
+}
+
 #if WITH_EDITOR
 void FCharacterMaterialReferenceMesh::SyncSlotMaterialsFromMesh()
 {
@@ -359,6 +373,64 @@ void UCharacterMaterialAppearance::PostEditChangeProperty(FPropertyChangedEvent&
 			}
 		}
 	}
+
+	// Enabling baking starts with an empty bake asset to configure. Disabling keeps it, so re-enabling restores it.
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UCharacterMaterialAppearance, bAllowBaking)
+		&& bAllowBaking
+		&& !BakeAsset)
+	{
+		BakeAsset = NewObject<UMaterialBakeAsset>(this, NAME_None, RF_Transactional);
+	}
+
+	// An entry bakes from one slot's material, so slots sharing an entry all get the first slot's look.
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UCharacterMaterialAppearance, BakeBindings))
+	{
+		TSet<FName> EntryNames;
+		for (const FCharacterMaterialBakeBinding& Binding : BakeBindings)
+		{
+			bool bIsAlreadyBound = false;
+			EntryNames.Add(Binding.EntryName, &bIsAlreadyBound);
+			if (bIsAlreadyBound && !Binding.EntryName.IsNone())
+			{
+				UE_LOGF(LogCharacterEditTools, Warning,
+					"Material edit tool: bake entry '%ls' is bound to several slots of '%ls'; each bake uses the first one's material values for all of them",
+					*Binding.EntryName.ToString(), *GetPathName());
+			}
+		}
+	}
+}
+
+TArray<FName> UCharacterMaterialAppearance::GetMeshNameOptions() const
+{
+	TArray<FName> MeshNames;
+	if (const UCharacterMaterialEditConfigSet* ConfigSet = GetTypedOuter<UCharacterMaterialEditConfigSet>())
+	{
+		ConfigSet->ReferenceMeshes.GenerateKeyArray(MeshNames);
+	}
+
+	return MeshNames;
+}
+
+UMaterialBakeAsset* UCharacterMaterialAppearance::GetBakeAsset() const
+{
+	return Cast<UMaterialBakeAsset>(BakeAsset);
+}
+
+TArray<FName> UCharacterMaterialAppearance::GetBakeEntryNames() const
+{
+	TArray<FName> EntryNames;
+	if (const UMaterialBakeAsset* MaterialBakeAsset = GetBakeAsset())
+	{
+		for (const FMaterialBakeEntry& Entry : MaterialBakeAsset->Entries)
+		{
+			if (!Entry.Name.IsNone())
+			{
+				EntryNames.Add(Entry.Name);
+			}
+		}
+	}
+
+	return EntryNames;
 }
 
 #endif

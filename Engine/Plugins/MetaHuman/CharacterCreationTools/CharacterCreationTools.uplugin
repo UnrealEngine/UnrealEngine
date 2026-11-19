@@ -51,6 +51,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "MaterialBakeTool",
+			"Enabled": true
+		},
+		{
 			"Name": "RigLogic",
 			"Enabled": true
 		},

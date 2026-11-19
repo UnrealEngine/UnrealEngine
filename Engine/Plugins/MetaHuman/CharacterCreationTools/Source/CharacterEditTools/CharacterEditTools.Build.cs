@@ -23,5 +23,11 @@ public class CharacterEditTools : ModuleRules
 			"IKRig",
 			"SlateCore",
 		});
+
+		// Appearances own an editor-only bake configuration.
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("MaterialBakeTool");
+		}
 	}
 }

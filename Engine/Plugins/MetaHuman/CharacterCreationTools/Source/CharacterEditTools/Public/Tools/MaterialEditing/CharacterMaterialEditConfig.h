@@ -18,6 +18,7 @@
 
 #define UE_API CHARACTEREDITTOOLS_API
 
+class UMaterialBakeAsset;
 class UMaterialInterface;
 class UCharacterMaterialEditMapping;
 class UScriptStruct;
@@ -200,6 +201,21 @@ private:
 	TArray<FName> GetMeshMaterialSlots() const;
 };
 
+/** Binds a bake entry to the logical slot whose resolved material it bakes and which receives its target material. */
+USTRUCT()
+struct FCharacterMaterialBakeBinding
+{
+	GENERATED_BODY()
+
+	/** Entry of the appearance's BakeAsset; the slot's resolved material replaces the entry's source material. */
+	UPROPERTY(EditAnywhere, Category = "Baking", meta = (GetOptions = "GetBakeEntryNames"))
+	FName EntryName;
+
+	/** Slot baked through the entry. The entry's target material is applied back onto this slot. */
+	UPROPERTY(EditAnywhere, Category = "Baking")
+	FCharacterMaterialMeshSlot Slot;
+};
+
 /** A selectable appearance: the material sets applied across the reference meshes. */
 UCLASS(EditInlineNew, MinimalAPI)
 class UCharacterMaterialAppearance : public UObject
@@ -219,10 +235,45 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Appearance", Instanced, meta = (TitleProperty = "MeshName"))
 	TArray<TObjectPtr<UCharacterMaterialAppearanceSet>> MaterialSets;
 
+#if WITH_EDITORONLY_DATA
+	/** Whether this appearance can be previewed and assembled with its materials baked. */
+	UPROPERTY(EditAnywhere, Category = "Baking")
+	bool bAllowBaking = false;
+
+	/**
+	 * How this appearance's materials are baked, a UMaterialBakeAsset. Each bound entry bakes its slot's resolved
+	 * material, after material overrides and parameters, instead of the entry's own source material.
+	 *
+	 * Typed as its base class because UMaterialBakeAsset lives in an editor-only module that non-editor targets don't
+	 * have, and UHT has to resolve every property type. AllowedClasses limits the picker to the real class.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Baking", Instanced, meta = (EditCondition = "bAllowBaking", AllowedClasses = "/Script/MaterialBakeTool.MaterialBakeAsset"))
+	TObjectPtr<UDataAsset> BakeAsset;
+
+	/** The slots baked, and the BakeAsset entries each is baked through. */
+	UPROPERTY(EditAnywhere, Category = "Baking", meta = (EditCondition = "bAllowBaking", TitleProperty = "EntryName"))
+	TArray<FCharacterMaterialBakeBinding> BakeBindings;
+#endif
+
+	/** Whether baking is allowed and configured: a bake asset of the bake tool's class and at least one bound slot. Always false without the editor. */
+	UE_API bool CanBake() const;
+
 #if WITH_EDITOR
+	/** BakeAsset as the bake tool's class, or null if none is set. */
+	UE_API UMaterialBakeAsset* GetBakeAsset() const;
+
 	//~Begin UObject interface
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~End UObject interface
+
+private:
+	/** Backs the bake bindings' MeshName combobox: the config set's reference mesh names. */
+	UFUNCTION()
+	TArray<FName> GetMeshNameOptions() const;
+
+	/** Backs the bake bindings' EntryName combobox: the names of BakeAsset's entries. */
+	UFUNCTION()
+	TArray<FName> GetBakeEntryNames() const;
 #endif
 };
 

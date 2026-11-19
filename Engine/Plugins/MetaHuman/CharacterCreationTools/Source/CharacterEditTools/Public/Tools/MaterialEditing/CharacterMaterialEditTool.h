@@ -32,6 +32,7 @@ class UCharacterMaterialEditConfigSet;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USkeletalMesh;
+class UTexture2D;
 struct FCharacterMaterialEditOverride;
 struct FConstStructView;
 struct FSkeletalMaterial;
@@ -127,6 +128,19 @@ struct FCharacterMaterialEditToolInitParams
 	/** Registry id used by tool builders. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CharacterEdit|Material Edit")
 	FName ToolName;
+};
+
+/** The baked material shown on a bound slot while Preview Baked is on. */
+USTRUCT()
+struct FCharacterBakedSlotMaterial
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = "Baked", Transient)
+	FCharacterMaterialMeshSlot Slot;
+
+	UPROPERTY(VisibleAnywhere, Category = "Baked", Transient)
+	TObjectPtr<UMaterialInterface> Material;
 };
 
 /** A slot material the tool replaced on a target mesh, restored when the replacement is released. */
@@ -259,7 +273,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Material Edit|Appearance")
 	UE_API TArray<FName> GetAppearanceNames() const;
 
-	/** Display name of the active appearance, or empty. */
+	/** Display name of the active appearance, or empty. Gets " (Baked)" appended while the preview shows baked materials. */
 	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Material Edit|Appearance")
 	UE_API FText GetActiveDisplayName() const;
 
@@ -274,6 +288,52 @@ public:
 	/** Restores a host-held appearance (restore-on-open); re-applies without firing OnCommitted. */
 	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Material Edit|Appearance")
 	UE_API void SetAppearanceState(const FCharacterPreviewMaterialState& InState);
+
+	/** Whether InAppearanceName has a bake configuration: baking allowed, a bake asset and at least one binding. */
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Material Edit|Baking")
+	UE_API bool CanBakeAppearance(FName InAppearanceName) const;
+
+	/**
+	 * Bakes InAppearanceName's bound slots from the materials InMeshesByName currently show, and puts the baked materials
+	 * on those slots. For assembly, after the appearance is applied. InMeshesByName is keyed by reference mesh name, like
+	 * SetTargetMeshes. The baked materials and their textures are transient objects outered to InOuter.
+	 * OutBakedTextures holds the baked textures, keyed by the name of the bake output that produced each.
+	 *
+	 * All or nothing: returns false, logging why and leaving the meshes unchanged, unless every bound slot baked.
+	 */
+	static UE_API bool BakeMeshMaterials(
+		TNotNull<const UCharacterMaterialEditConfigSet*> InConfigSet,
+		FName InAppearanceName,
+		const TMap<FName, USkeletalMesh*>& InMeshesByName,
+		TNotNull<UObject*> InOuter,
+		TArray<FCharacterBakedSlotMaterial>& OutBakedSlots,
+		TMap<FName, UTexture2D*>& OutBakedTextures);
+
+	/** Whether the preview shows baked materials. Applies only while the active appearance supports baking (CanBakeAppearance). */
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Material Edit|Baking")
+	UE_API bool IsPreviewBaked() const;
+
+	/**
+	 * Sets whether the preview shows baked materials. A viewing option of this session: it isn't saved or undone, and is
+	 * kept while the active appearance can't bake.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Material Edit|Baking")
+	UE_API void SetPreviewBaked(bool bInPreviewBaked);
+
+	/** Whether a committed edit rebakes the preview by itself while it is baked. */
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Material Edit|Baking")
+	UE_API bool IsAutoBake() const;
+
+	/** Sets whether committed edits rebake the preview. A viewing option of this session, like SetPreviewBaked. */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Material Edit|Baking")
+	UE_API void SetAutoBake(bool bInAutoBake);
+
+	/**
+	 * Bakes the active appearance again from the current parameters and shows the result. Baked materials otherwise stay
+	 * as baked while parameters change. Does nothing unless the preview is baked.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Material Edit|Baking")
+	UE_API void RebakePreview();
 
 	/** Slots the config set allows overriding, with labels, in authored order. Independent of the active appearance. */
 	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Material Edit|Overrides")
@@ -422,6 +482,12 @@ private:
 	 */
 	void ApplyParameters(FName InConfigName = NAME_None);
 
+	/** Shows the baked materials of the active appearance on its bound slots, baking first when none are current. */
+	void ApplyBakedMaterials();
+
+	/** Bakes InAppearance's bound slots from their current materials and keeps the results in BakedSlotMaterials. */
+	void BakeAppearance(TNotNull<const UCharacterMaterialAppearance*> InAppearance, FName InAppearanceName);
+
 	/** Config entry for a logical slot, or null when the config set does not list it. */
 	const FCharacterMaterialEditOverride* FindMaterialOverrideConfig(const FCharacterMaterialMeshSlot& InSlot) const;
 
@@ -453,6 +519,26 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Preview", Transient, NonTransactional)
 	FName PreviewAppearance;
+
+	/** See SetPreviewBaked. */
+	UPROPERTY(VisibleAnywhere, Category = "Preview", Transient, NonTransactional)
+	bool bPreviewBaked = false;
+
+	/** See SetAutoBake. */
+	UPROPERTY(VisibleAnywhere, Category = "Preview", Transient, NonTransactional)
+	bool bAutoBake = true;
+
+	/** Baked materials of BakedAppearance's bound slots. Empty after a bake that failed. */
+	UPROPERTY(VisibleAnywhere, Category = "Preview", Transient, NonTransactional)
+	TArray<FCharacterBakedSlotMaterial> BakedSlotMaterials;
+
+	/** The appearance BakedSlotMaterials was baked for. */
+	UPROPERTY(VisibleAnywhere, Category = "Preview", Transient, NonTransactional)
+	FName BakedAppearance;
+
+	/** Set to bake at the next application, even when BakedSlotMaterials is current. */
+	UPROPERTY(Transient, NonTransactional)
+	bool bRebakeRequested = false;
 
 	/** Slot materials replaced since the last restore, in replacement order. */
 	UPROPERTY(VisibleAnywhere, Category = "Preview", Transient, NonTransactional)
