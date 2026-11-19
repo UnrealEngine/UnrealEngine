@@ -22,6 +22,7 @@
 #include "IWorkspaceEditorModule.h"
 #include "StructViewerFilter.h"
 #include "StructViewerModule.h"
+#include "Variables/UAFNativeSharedVariablesStructs.h"
 #include "VariablesOutlinerCommands.h"
 #include "VariablesOutlinerStructSharedVariablesItem.h"
 #include "VariablesOutlinerRigVMAssetSharedVariablesItem.h"
@@ -1838,45 +1839,11 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 						}
 					}
 			
-					class FStructFilter : public IStructViewerFilter
-					{
-					public:
-
-						FStructFilter(const TArray<FSoftObjectPath>& InFilteredStructPaths) : FilteredStructPaths(InFilteredStructPaths) {}
-						
-						virtual bool IsStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const UScriptStruct* InStruct, TSharedRef<FStructViewerFilterFuncs> InFilterFuncs) override
-						{
-							if (InStruct->IsA<UUserDefinedStruct>())
-							{
-								return false;
-							}
-
-							if (!InStruct->HasMetaData(TEXT("BlueprintType")) || InStruct->HasMetaData(TEXT("Hidden")))
-							{
-								return false;
-							}
-
-							if (FilteredStructPaths.Contains(InStruct))
-							{
-								return false;
-							}
-
-							return true;
-						}
-
-						virtual bool IsUnloadedStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const FSoftObjectPath& InStructPath, TSharedRef<class FStructViewerFilterFuncs> InFilterFuncs) override
-						{
-							return false;
-						};
-
-						TArray<FSoftObjectPath> FilteredStructPaths;
-					};
-
 					FStructViewerModule& StructViewerModule = FModuleManager::LoadModuleChecked<FStructViewerModule>("StructViewer");
 
 					FStructViewerInitializationOptions Options;
 					Options.Mode = EStructViewerMode::StructPicker;
-					Options.StructFilter = MakeShared<FStructFilter>(ExistingSharedVariableStructPaths);
+					Options.StructFilter = MakeNativeSharedVariablesStructFilter(ExistingSharedVariableStructPaths);
 
 					TSharedPtr<SWidget> Widget = SNew(SBox)
 						.WidthOverride(300.0f)

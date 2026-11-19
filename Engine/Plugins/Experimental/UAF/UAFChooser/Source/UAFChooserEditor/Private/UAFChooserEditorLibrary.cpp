@@ -21,6 +21,7 @@
 #include "Param/ParamType.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "Variables/IAnimNextRigVMVariableInterface.h"
+#include "Variables/UAFNativeSharedVariablesStructs.h"
 #include "Variables/UAFVariableScope.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFChooserEditorLibrary)
@@ -86,20 +87,33 @@ namespace UE::UAF::ChooserEditor::ScriptingPrivate
 	}
 
 	// All variable providers (Shared Variables assets, the variable sources they reference, and native variables structs) of a chooser
-	TArray<const UObject*> GetVariableProviders(const UChooserTable* Chooser)
+	TArray<const UObject*> GetVariableProviders(const UChooserTable* Chooser, TArray<const UScriptStruct*>* OutSkippedStructs = nullptr)
 	{
 		TArray<const UObject*> VariableProviders;
 		for (const FInstancedStruct& ContextEntry : Chooser->GetContextOwner()->GetContextData())
 		{
 			if (const FUAFSharedVariablesContext* SharedVariablesContext = ContextEntry.GetPtr<FUAFSharedVariablesContext>())
 			{
-				for (const TObjectPtr<UUAFSharedVariables>& SharedVariablesAsset : SharedVariablesContext->SharedVariablesAssets)
-				{
-					CollectVariableProviders(SharedVariablesAsset, VariableProviders);
-				}
+				CollectVariableProviders(*SharedVariablesContext, VariableProviders, OutSkippedStructs);
 			}
 		}
 		return VariableProviders;
+	}
+
+	// Names the native structs the chooser skips as variable sources, for appending to a warning. Empty when none are skipped.
+	FString DescribeSkippedStructs(TConstArrayView<const UScriptStruct*> InSkippedStructs)
+	{
+		if (InSkippedStructs.IsEmpty())
+		{
+			return FString();
+		}
+
+		TArray<FString> Names;
+		for (const UScriptStruct* Struct : InSkippedStructs)
+		{
+			Names.Add(Struct->GetName());
+		}
+		return FString::Printf(TEXT(". Skipped native structs, which must be native, BlueprintType and not Hidden: %s"), *FString::Join(Names, TEXT(", ")));
 	}
 
 	const FProperty* FindPropertyByNameOrAuthoredName(const UStruct* Struct, FName Name)
@@ -322,6 +336,73 @@ bool UUAFChooserEditorLibrary::RemoveSharedVariables(UChooserTable* Chooser, UUA
 	return true;
 }
 
+TArray<UScriptStruct*> UUAFChooserEditorLibrary::GetSharedVariablesStructs(UChooserTable* Chooser)
+{
+	TArray<UScriptStruct*> Result;
+	if (!Chooser)
+	{
+		Warn(nullptr, TEXT("GetSharedVariablesStructs"), TEXT("Chooser is null"));
+		return Result;
+	}
+
+	for (const FInstancedStruct& ContextEntry : Chooser->GetContextOwner()->GetContextData())
+	{
+		if (const FUAFSharedVariablesContext* SharedVariablesContext = ContextEntry.GetPtr<FUAFSharedVariablesContext>())
+		{
+			for (const TObjectPtr<const UScriptStruct>& Struct : SharedVariablesContext->SharedVariablesStructs)
+			{
+				Result.Add(const_cast<UScriptStruct*>(Struct.Get()));
+			}
+		}
+	}
+	return Result;
+}
+
+bool UUAFChooserEditorLibrary::AddSharedVariablesStruct(UChooserTable* Chooser, UScriptStruct* Struct)
+{
+	static const TCHAR* Function = TEXT("AddSharedVariablesStruct");
+
+	FUAFSharedVariablesContext* SharedVariablesContext = GetSharedVariablesContextForEdit(Chooser, Function);
+	if (!SharedVariablesContext)
+	{
+		return false;
+	}
+	if (!UE::UAF::Editor::IsPickableNativeSharedVariablesStruct(Struct))
+	{
+		Warn(Chooser, Function, FString::Printf(TEXT("'%s' can't hold shared variables, it must be native, BlueprintType and not Hidden"), *GetNameSafe(Struct)));
+		return false;
+	}
+	if (SharedVariablesContext->SharedVariablesStructs.Contains(Struct))
+	{
+		Warn(Chooser, Function, FString::Printf(TEXT("'%s' is already referenced"), *Struct->GetPathName()));
+		return false;
+	}
+
+	FSignatureEditScope Edit(Chooser, LOCTEXT("Add Shared Variables Struct", "Add Native Shared Variables"));
+	SharedVariablesContext->SharedVariablesStructs.Add(Struct);
+	return true;
+}
+
+bool UUAFChooserEditorLibrary::RemoveSharedVariablesStruct(UChooserTable* Chooser, UScriptStruct* Struct)
+{
+	static const TCHAR* Function = TEXT("RemoveSharedVariablesStruct");
+
+	FUAFSharedVariablesContext* SharedVariablesContext = GetSharedVariablesContextForEdit(Chooser, Function);
+	if (!SharedVariablesContext)
+	{
+		return false;
+	}
+	if (!Struct || !SharedVariablesContext->SharedVariablesStructs.Contains(Struct))
+	{
+		Warn(Chooser, Function, FString::Printf(TEXT("'%s' is not referenced by the chooser"), Struct ? *Struct->GetPathName() : TEXT("None")));
+		return false;
+	}
+
+	FSignatureEditScope Edit(Chooser, LOCTEXT("Remove Shared Variables Struct", "Remove Native Shared Variables"));
+	SharedVariablesContext->SharedVariablesStructs.Remove(Struct);
+	return true;
+}
+
 bool UUAFChooserEditorLibrary::SetColumnInputVariableBinding(UChooserTable* Chooser, int32 ColumnIndex, FName VariableName, const TArray<FName>& SubPropertyPath, UObject* VariableSource)
 {
 	static const TCHAR* Function = TEXT("SetColumnInputVariableBinding");
@@ -358,10 +439,17 @@ bool UUAFChooserEditorLibrary::SetColumnInputVariableBinding(UChooserTable* Choo
 	}
 
 	// find the variable
-	const TArray<const UObject*> VariableProviders = GetVariableProviders(Chooser);
+	TArray<const UScriptStruct*> SkippedStructs;
+	const TArray<const UObject*> VariableProviders = GetVariableProviders(Chooser, &SkippedStructs);
 	if (VariableProviders.IsEmpty())
 	{
-		Warn(Chooser, Function, TEXT("The chooser has no UAF Shared Variables parameter (create UAF choosers with CreateUAFChooser)"));
+		const bool bHasParameter = Chooser->GetContextOwner()->GetContextData().ContainsByPredicate([](const FInstancedStruct& InContextEntry)
+		{
+			return InContextEntry.GetPtr<FUAFSharedVariablesContext>() != nullptr;
+		});
+		Warn(Chooser, Function, bHasParameter
+			? TEXT("The chooser's UAF Variables Parameter has no variable sources") + DescribeSkippedStructs(SkippedStructs)
+			: FString(TEXT("The chooser has no UAF Shared Variables parameter (create UAF choosers with CreateUAFChooser)")));
 		return false;
 	}
 	if (VariableSource && !VariableProviders.Contains(VariableSource))

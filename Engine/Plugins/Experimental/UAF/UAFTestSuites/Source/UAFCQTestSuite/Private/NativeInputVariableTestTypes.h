@@ -7,7 +7,7 @@
 #include "NativeInputVariableTestTypes.generated.h"
 
 // Native shared variable struct whose members are Input variables
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FUAFTestNativeInputSharedVariables : public FUAFNativeInputVariablesBase
 {
 	GENERATED_BODY()
