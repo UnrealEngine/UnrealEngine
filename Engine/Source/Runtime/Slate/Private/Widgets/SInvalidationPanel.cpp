@@ -212,7 +212,7 @@ bool SInvalidationPanel::UpdateCachePrequisites(FSlateWindowElementList& OutDraw
 	}
 
 	// If our clip rect changes size, we've definitely got to invalidate.
-	const FVector2D ClipRectSize = MyCullingRect.GetSize().RoundToVector();
+	const FVector2D ClipRectSize = FVector2D(MyCullingRect.GetSize().RoundToVector());
 	if ( ClipRectSize != LastClipRectSize )
 	{
 		LastClipRectSize = ClipRectSize;

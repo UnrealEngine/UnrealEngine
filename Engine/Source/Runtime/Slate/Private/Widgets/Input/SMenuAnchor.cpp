@@ -74,7 +74,7 @@ SMenuAnchor::FPopupPlacement::FPopupPlacement(const FGeometry& PlacementGeometry
 	const bool bIsComboBoxPopup = (PlacementMode == MenuPlacement_ComboBox || PlacementMode == MenuPlacement_ComboBoxRight);
 	LocalPopupSize = bIsComboBoxPopup ? FVector2D(FMath::Max(PlacementGeometry.Size.X, PopupDesiredSize.X), PopupDesiredSize.Y) : PopupDesiredSize;
 	LocalPopupOffset = GetMenuOffsetForPlacement(PlacementGeometry, PlacementMode, LocalPopupSize);
-	AnchorLocalSpace = FSlateRect::FromPointAndExtent(FVector2D::ZeroVector, PlacementGeometry.GetLocalSize());
+	AnchorLocalSpace = FSlateRect::FromPointAndExtent(FVector2f::ZeroVector, PlacementGeometry.GetLocalSize());
 	Orientation = (PlacementMode == MenuPlacement_MenuRight || PlacementMode == MenuPlacement_MenuLeft) ? Orient_Horizontal : Orient_Vertical;
 }
 
@@ -118,16 +118,16 @@ FGeometry SMenuAnchor::ComputeNewWindowMenuPlacement(const FGeometry& AllottedGe
 	const bool bAutoAdjustForDPIScale = false;
 
 	// ask the application to compute the proper desktop offset for the anchor. This requires the offsets to be in desktop space.
-	const FVector2D NewPositionDesktopSpace = FSlateApplication::Get().CalculatePopupWindowPosition(
+	const FVector2f NewPositionDesktopSpace = FSlateApplication::Get().CalculatePopupWindowPosition(
 		TransformRect(AllottedGeometry.GetAccumulatedLayoutTransform(), PopupPlacement.AnchorLocalSpace),
-		TransformVector(AllottedGeometry.GetAccumulatedLayoutTransform(), PopupPlacement.LocalPopupSize),
+		TransformVector(AllottedGeometry.GetAccumulatedLayoutTransform(), FVector2f(PopupPlacement.LocalPopupSize)),
 		bAutoAdjustForDPIScale,
-		TransformPoint(AllottedGeometry.GetAccumulatedLayoutTransform(), PopupPlacement.LocalPopupOffset),
+		TransformPoint(AllottedGeometry.GetAccumulatedLayoutTransform(), FVector2f(PopupPlacement.LocalPopupOffset)),
 		PopupPlacement.Orientation);
 
 	// transform the desktop offset into local space and use that as the layout transform for the child content.
 	return AllottedGeometry.MakeChild(
-		PopupPlacement.LocalPopupSize,
+		FVector2f(PopupPlacement.LocalPopupSize),
 		FSlateLayoutTransform(TransformPoint(Inverse(AllottedGeometry.GetAccumulatedLayoutTransform()), NewPositionDesktopSpace)));
 }
 
@@ -167,9 +167,9 @@ void SMenuAnchor::UpdateCreatedWindowMenuPlacement(const FGeometry& AllottedGeom
 	}
 
 	// Figure out where our attached pop-up window should be placed.
-	const FVector2D PopupContentDesiredSize = PopupWindow->GetContent()->GetDesiredSize();
-	FGeometry PopupGeometry = ComputeNewWindowMenuPlacement( AllottedGeometry, PopupContentDesiredSize, PlacementAttribute.Get() );
-	const FVector2D NewPosition = PopupGeometry.LocalToAbsolute(FVector2D::ZeroVector);
+	const FVector2f PopupContentDesiredSize = PopupWindow->GetContent()->GetDesiredSize();
+	FGeometry PopupGeometry = ComputeNewWindowMenuPlacement( AllottedGeometry, FVector2D(PopupContentDesiredSize), PlacementAttribute.Get() );
+	const FVector2f NewPosition = PopupGeometry.LocalToAbsolute(FVector2f::ZeroVector);
 	// NOTE: In order to get the right size of the window, we need to take whatever the incoming scale of the menu anchor,
 	// then divide out the popup window's DPI scale.  Finally, we need to divide that remainder to the draw size.
 	// The idea here is to divide out any "extra" scale that's not associated with the DPI scale, since ComputeNewWindowMenuPlacement
@@ -179,7 +179,7 @@ void SMenuAnchor::UpdateCreatedWindowMenuPlacement(const FGeometry& AllottedGeom
 	// NOTE: We only do this for "New Window" popups.  Because games use "Current Window", we can't do this same trick, as they have
 	// to be concerned with the viewport scale as well, which Slate knows nothing about.  Perhaps DPI Scale of the viewports should be
 	// passed down in FGeometry, along with the window DPI Scale, as one extra value code can take into account if it needs to.
-	const FVector2D NewSize = PopupGeometry.GetDrawSize() / ( AllottedGeometry.GetAccumulatedLayoutTransform().GetScale() / PopupWindow->GetLocalToWindowTransform().GetScale() );
+	const FVector2f NewSize = PopupGeometry.GetDrawSize() / ( AllottedGeometry.GetAccumulatedLayoutTransform().GetScale() / PopupWindow->GetLocalToWindowTransform().GetScale() );
 
 	// When in a ComboBox, we want the submenu to be at minimum the size of the combo box, so we update the Popupwindow minimum size.
 	const EMenuPlacement PlacementMode = PlacementAttribute.Get();
@@ -207,25 +207,25 @@ void SMenuAnchor::Tick( const FGeometry& AllottedGeometry, const double InCurren
 		// can be called in DesktopSpace or WindowSpace, and we will not know which version of the Window
 		// geometry to use. Tick() is always in DesktopSpace, so cache the position here and just use
 		// it in OnArrangeChildren().
-		const FPopupPlacement LocalPlacement(AllottedGeometry, Children[1].GetWidget()->GetDesiredSize(), PlacementAttribute.Get());
+		const FPopupPlacement LocalPlacement(AllottedGeometry, FVector2D(Children[1].GetWidget()->GetDesiredSize()), PlacementAttribute.Get());
 
-		FVector2D FittedPlacement;
+		FVector2f FittedPlacement;
 
 		if (bFitInWindow)
 		{
 			const FSlateRect WindowRectLocalSpace = TransformRect(Inverse(AllottedGeometry.GetAccumulatedLayoutTransform()), PopupWindow->GetClientRectInScreen());
 			FittedPlacement = ComputePopupFitInRect(
 				LocalPlacement.AnchorLocalSpace,
-				FSlateRect(LocalPlacement.LocalPopupOffset, LocalPlacement.LocalPopupOffset + LocalPlacement.LocalPopupSize),
+				FSlateRect(FVector2f(LocalPlacement.LocalPopupOffset), FVector2f(LocalPlacement.LocalPopupOffset + LocalPlacement.LocalPopupSize)),
 				LocalPlacement.Orientation, WindowRectLocalSpace);
 		}
 		else
 		{
-			FittedPlacement = LocalPlacement.LocalPopupOffset;
+			FittedPlacement = FVector2f(LocalPlacement.LocalPopupOffset);
 		}
 
-		LocalPopupPosition = FittedPlacement;
-		ScreenPopupPosition = AllottedGeometry.GetAccumulatedLayoutTransform().TransformPoint(LocalPopupPosition);
+		LocalPopupPosition = FVector2D(FittedPlacement);
+		ScreenPopupPosition = FVector2D(AllottedGeometry.GetAccumulatedLayoutTransform().TransformPoint(FVector2f(LocalPopupPosition)));
 	}
 
 	/** The tick is ending, so the window was not dismissed this tick. */
@@ -243,14 +243,14 @@ void SMenuAnchor::OnArrangeChildren( const FGeometry& AllottedGeometry, FArrange
 	const TSharedPtr<SWindow> PresentingWindow = PopupWindowPtr.Pin();
 	if (IsOpenAndReusingWindow() && PresentingWindow.IsValid())
 	{
-		const FPopupPlacement LocalPlacement(AllottedGeometry, Children[1].GetWidget()->GetDesiredSize(), PlacementAttribute.Get());
-		ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(Children[1].GetWidget(), LocalPlacement.LocalPopupSize, FSlateLayoutTransform(LocalPopupPosition)));
+		const FPopupPlacement LocalPlacement(AllottedGeometry, FVector2D(Children[1].GetWidget()->GetDesiredSize()), PlacementAttribute.Get());
+		ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(Children[1].GetWidget(), FVector2f(LocalPlacement.LocalPopupSize), FSlateLayoutTransform(FVector2f(LocalPopupPosition))));
 	}
 }
 
 FVector2D SMenuAnchor::ComputeDesiredSize( float ) const
 {
-	const FVector2D DesiredWidgetSize = Children[0].GetWidget()->GetDesiredSize();
+	const FVector2f DesiredWidgetSize = Children[0].GetWidget()->GetDesiredSize();
 
 	// Menu anchors might be created with null content, in which case they must still get drawn in order to 
 	// draw pop-up content, therefore it must lie and always request a desired size of at least 1,1, otherwise 
@@ -394,17 +394,17 @@ void SMenuAnchor::SetIsOpen( bool InIsOpen, const bool bFocusMenu, const int32 F
 
 					// Combo-boxes never size down smaller than the widget that spawned them, but all
 					// other pop-up menus are currently auto-sized
-					const FVector2D DesiredContentSize = MenuContentRef->GetDesiredSize();  // @todo slate: This is ignoring any window border size!
+					const FVector2f DesiredContentSize = MenuContentRef->GetDesiredSize();  // @todo slate: This is ignoring any window border size!
 					const EMenuPlacement PlacementMode = PlacementAttribute.Get();
 
-					const FVector2D NewPosition = FVector2D(MyGeometry.AbsolutePosition);
-					FVector2D NewWindowSize = DesiredContentSize;
+					const FVector2f NewPosition = FVector2f(MyGeometry.AbsolutePosition);
+					FVector2f NewWindowSize = DesiredContentSize;
 
 					FPopupTransitionEffect TransitionEffect( FPopupTransitionEffect::None );
 					if ( PlacementMode == MenuPlacement_ComboBox || PlacementMode == MenuPlacement_ComboBoxRight )
 					{
 						TransitionEffect = FPopupTransitionEffect( FPopupTransitionEffect::ComboButton );
-						NewWindowSize = FVector2D( FMath::Max( MyGeometry.Size.X, DesiredContentSize.X ), DesiredContentSize.Y );
+						NewWindowSize = FVector2f( FMath::Max( MyGeometry.Size.X, DesiredContentSize.X ), DesiredContentSize.Y );
 					}
 					else if ( PlacementMode == MenuPlacement_BelowAnchor )
 					{
@@ -538,12 +538,12 @@ void SMenuAnchor::SetIsOpen( bool InIsOpen, const bool bFocusMenu, const int32 F
 							// @todo slate: Assumes that popup is not Scaled up or down from application scale.
 							MenuContentRef->SlatePrepass(FSlateApplication::Get().GetApplicationScale());
 							// @todo slate: Doesn't take into account potential window border size
-							FVector2D ExpectedSize = MenuContentRef->GetDesiredSize();
+							FVector2f ExpectedSize = MenuContentRef->GetDesiredSize();
 
 							// already handled
 							const bool bAutoAdjustForDPIScale = false;
 
-							const FVector2D ScreenPosition = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor, ExpectedSize, bAutoAdjustForDPIScale, FVector2D::ZeroVector, Orientation);
+							const FVector2f ScreenPosition = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor, ExpectedSize, bAutoAdjustForDPIScale, FVector2f::ZeroVector, Orientation);
 
 							// Release the mouse so that context can be properly restored upon closing menus.  See CL 1411833 before changing this.
 							if (bFocusMenu)
@@ -685,7 +685,7 @@ FVector2D SMenuAnchor::GetMenuPosition() const
 
 	if (IsOpenViaCreatedWindow() && PopupWindowPtr.IsValid())
 	{
-		Pos = PopupWindowPtr.Pin()->GetPositionInScreen();
+		Pos = FVector2D(PopupWindowPtr.Pin()->GetPositionInScreen());
 	}
 	else if (IsOpenAndReusingWindow() && PopupMenuPtr.IsValid())
 	{

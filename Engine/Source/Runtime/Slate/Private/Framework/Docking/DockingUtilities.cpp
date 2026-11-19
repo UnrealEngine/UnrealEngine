@@ -36,8 +36,8 @@ TSharedRef<SWindow> CreateFloatingWindowForTab(
 #endif
 		.Title(FGlobalTabmanager::Get()->GetApplicationTitle())
 		.AutoCenter(EAutoCenter::None)
-		.ScreenPosition(InScreenPosition)
-		.ClientSize(InClientSize)
+		.ScreenPosition(FVector2f(InScreenPosition))
+		.ClientSize(FVector2f(InClientSize))
 		.CreateTitleBar(false);
 
 	TSharedPtr<SDockingTabStack> NewDockNode;

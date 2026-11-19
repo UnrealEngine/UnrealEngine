@@ -54,8 +54,8 @@ class SRadialBox::FChildArranger
 public:
 	struct FArrangementData
 	{
-		FVector2D SlotOffset;
-		FVector2D SlotSize;
+		FVector2f SlotOffset;
+		FVector2f SlotSize;
 	};
 
 	typedef TFunctionRef<void(const FSlot& Slot, const FArrangementData& ArrangementData)> FOnSlotArranged;
@@ -105,7 +105,7 @@ void SRadialBox::FChildArranger::Arrange()
 
 		FArrangementData& ArrangementData = OngoingArrangementDataMap.Add(ChildIndex, FArrangementData());
 
-		const FVector2D DesiredSizeOfSlot = Widget->GetDesiredSize();
+		const FVector2f DesiredSizeOfSlot = Widget->GetDesiredSize();
 
 		float SmallestSide = FMath::Min(DesiredSizeOfSlot.X / 2.f, DesiredSizeOfSlot.Y / 2.f);
 		ArrangementData.SlotOffset.X = (Radius - SmallestSide) * FMath::Cos(FMath::DegreesToRadians(DegreeOffset)) + MiddlePointOffset - DesiredSizeOfSlot.X / 2.f;

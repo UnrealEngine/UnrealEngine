@@ -276,8 +276,8 @@ FReply STabPanelDrawer::OnMouseButtonUp(const FGeometry& MyGeometry, const FPoin
 FReply STabPanelDrawer::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	// Need to remember where within a tab we grabbed
-	const FVector2D TabGrabOffset = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-	const FVector2D TabPanelDrawerSize = MyGeometry.GetLocalSize();
+	const FVector2D TabGrabOffset = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
+	const FVector2D TabPanelDrawerSize = FVector2D(MyGeometry.GetLocalSize());
 
 	FVector2D TabGrabOffsetFraction = FVector2D(
 		TabPanelDrawerSize.X != 0 ? FMath::Clamp(TabGrabOffset.X / TabPanelDrawerSize.X, 0.0, 1.0) : 0.0,
@@ -414,8 +414,8 @@ void STabPanelDrawer::OpenTabInNewWindow() const
 		DisplayedTab.ToSharedRef(),
 		MyTabManager.ToSharedRef(),
 		NewWindowParent,
-		GetCachedGeometry().LocalToAbsolute(FVector2D(0, 0)),
-		SWindow::ComputeWindowSizeForContent(DisplayedTab->GetContent()->GetTickSpaceGeometry().GetLocalSize())
+		FVector2D(GetCachedGeometry().LocalToAbsolute(FVector2f(0.f, 0.f))),
+		FVector2D(SWindow::ComputeWindowSizeForContent(DisplayedTab->GetContent()->GetTickSpaceGeometry().GetLocalSize()))
 	);
 
 	MyTabManager->GetPrivateApi().SetCanDoDeferredLayoutSave(true);

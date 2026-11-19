@@ -39,7 +39,7 @@ bool FSlateDestroyWindowInPostTickTest::RunTest(const FString& Parameters)
 
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(FText::FromString(TEXT("DestroyInPostTick")))
-		.ClientSize(FVector2D(256.0, 256.0))
+		.ClientSize(FVector2f(256.f, 256.f))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false);
 	FSlateApplication::Get().AddWindow(Window);

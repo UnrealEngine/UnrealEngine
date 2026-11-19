@@ -259,11 +259,11 @@ void SGridPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FArranged
 		if ( ArrangedChildren.Accepts(ChildVisibility) )
 		{
 			// Figure out the position of this cell.
-			const FVector2D ThisCellOffset( FinalColumns[CurSlot.GetColumn()], FinalRows[CurSlot.GetRow()] );
+			const FVector2f ThisCellOffset( FinalColumns[CurSlot.GetColumn()], FinalRows[CurSlot.GetRow()] );
 
 			// Figure out the size of this slot; takes row span into account.
 			// We use the properties of partial sums arrays to achieve this.
-			const FVector2D CellSize(
+			const FVector2f CellSize(
 				FinalColumns[CurSlot.GetColumn() + CurSlot.GetColumnSpan()] - ThisCellOffset.X,
 				FinalRows[CurSlot.GetRow() + CurSlot.GetRowSpan()] - ThisCellOffset.Y);
 
@@ -276,8 +276,8 @@ void SGridPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FArranged
 			// Output the result
 			ArrangedChildren.AddWidget( ChildVisibility, AllottedGeometry.MakeChild( 
 				CurSlot.GetWidget(),
-				ThisCellOffset + FVector2D( XAxisResult.Offset, YAxisResult.Offset ) + CurSlot.GetNudge(),
-				FVector2D(XAxisResult.Size, YAxisResult.Size)
+				ThisCellOffset + FVector2f( XAxisResult.Offset, YAxisResult.Offset ) + FVector2f(CurSlot.GetNudge()),
+				FVector2f(XAxisResult.Size, YAxisResult.Size)
 			));
 		}
 	}
@@ -444,11 +444,11 @@ void SGridPanel::ComputeDesiredCellSizes( TArray<float>& OutColumns, TArray<floa
 		if (CurSlot.GetWidget()->GetVisibility() != EVisibility::Collapsed)
 		{
 			// The slots wants to be as big as its content along with the required padding.
-			const FVector2D SlotDesiredSize = CurSlot.GetWidget()->GetDesiredSize() + CurSlot.GetPadding().GetDesiredSize();
+			const FVector2f SlotDesiredSize = CurSlot.GetWidget()->GetDesiredSize() + FVector2f(CurSlot.GetPadding().GetDesiredSize());
 
 			// If the slot has a (colspan, rowspan) of (1,1) it will only affect that slot.
 			// For larger spans, the slot's size will be evenly distributed across all the affected slots.
-			const FVector2D SizeContribution(SlotDesiredSize.X / CurSlot.GetColumnSpan(), SlotDesiredSize.Y / CurSlot.GetRowSpan());
+			const FVector2f SizeContribution(SlotDesiredSize.X / CurSlot.GetColumnSpan(), SlotDesiredSize.Y / CurSlot.GetRowSpan());
 
 			// Distribute the size contributions over all the columns and rows that this slot spans
 			DistributeSizeContributions(SizeContribution.X, OutColumns, CurSlot.GetColumn(), CurSlot.GetColumn() + CurSlot.GetColumnSpan());

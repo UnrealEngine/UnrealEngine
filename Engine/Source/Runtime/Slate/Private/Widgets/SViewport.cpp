@@ -26,7 +26,7 @@ UE::Slate::FDeprecateVector2DResult SViewport::FArguments::GetDefaultViewportSiz
 
 SViewport::SViewport()
 	: ShowDisabledEffect(*this, true)
-	, ViewportSize(*this, SViewport::FArguments::GetDefaultViewportSize())
+	, ViewportSize(*this, FVector2D(SViewport::FArguments::GetDefaultViewportSize()))
 	, bRenderDirectlyToWindow(false)
 	, bEnableGammaCorrection(true)
 	, bReverseGammaCorrection(false)
@@ -516,5 +516,5 @@ FVector2D UE::Slate::Viewport::GetViewportLocalToPixelScale(const FGeometry& InG
 		return FVector2D(1.0f, 1.0f);
 	}
 
-	return InGeometry.Scale * (InViewportSize / SlateSize);
+	return InGeometry.Scale * (InViewportSize / FVector2D(SlateSize));
 }

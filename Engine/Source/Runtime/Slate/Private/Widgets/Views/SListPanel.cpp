@@ -360,13 +360,13 @@ FVector2D SListPanel::ComputeDesiredSize( float ) const
 		if (FixedNumItemsPerLine > 0 && NumDesiredItems > 0)
 		{
 			DesiredListPanelDimensions.ScrollAxis *= FMath::CeilToInt(NumDesiredItems / (float)FixedNumItemsPerLine);
-			return DesiredListPanelDimensions.ToVector2D();
+			return FVector2D(DesiredListPanelDimensions.ToVector2D());
 		}
 
 		// An emptied panel is one line tall, which is what Tick will cache next frame.
 		if (GListPanelOnDemandPreferredNumLines && NumDesiredItems <= 0)
 		{
-			return DesiredListPanelDimensions.ToVector2D();
+			return FVector2D(DesiredListPanelDimensions.ToVector2D());
 		}
 
 		// Same on-demand principle for flowing tiles: pooled panels are often measured while the
@@ -375,7 +375,7 @@ FVector2D SListPanel::ComputeDesiredSize( float ) const
 		{
 			const int32 NumItemsPerLine = FMath::Clamp(GetNumItemsPerLine(LastAllottedLineAxisSize, ItemDimensions.LineAxis), 1, NumDesiredItems);
 			DesiredListPanelDimensions.ScrollAxis *= FMath::CeilToInt(NumDesiredItems / (float)NumItemsPerLine);
-			return DesiredListPanelDimensions.ToVector2D();
+			return FVector2D(DesiredListPanelDimensions.ToVector2D());
 		}
 	}
 	else if (Children.Num() > 0)
@@ -404,7 +404,7 @@ FVector2D SListPanel::ComputeDesiredSize( float ) const
 			{
 				DesiredListPanelDimensions.LineAxis = RatioLineAxisExtent;
 			}
-			return DesiredListPanelDimensions.ToVector2D();
+			return FVector2D(DesiredListPanelDimensions.ToVector2D());
 		}
 
 		DesiredListPanelDimensions.ScrollAxis /= Children.Num();
@@ -415,7 +415,7 @@ FVector2D SListPanel::ComputeDesiredSize( float ) const
 		? FMath::Max(0, NumDesiredItemsAttribute.Get())
 		: PreferredNumLines;
 	DesiredListPanelDimensions.ScrollAxis *= NumLines;
-	return DesiredListPanelDimensions.ToVector2D();
+	return FVector2D(DesiredListPanelDimensions.ToVector2D());
 }
 
 FChildren* SListPanel::GetAllChildren()

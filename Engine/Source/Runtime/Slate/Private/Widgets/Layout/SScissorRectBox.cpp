@@ -33,7 +33,7 @@ FVector2D SScissorRectBox::ComputeDesiredSize( float ) const
 
 	if (ChildVisibility != EVisibility::Collapsed)
 	{
-		return ChildSlot.GetWidget()->GetDesiredSize();
+		return FVector2D(ChildSlot.GetWidget()->GetDesiredSize());
 	}
 	
 	return FVector2D::ZeroVector;

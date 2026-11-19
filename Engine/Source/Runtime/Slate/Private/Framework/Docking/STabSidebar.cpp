@@ -69,7 +69,7 @@ public:
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
 	{
 		// We're going to figure out the bounds of the corresponding horizontal text, and then rotate it into a vertical orientation.
-		const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+		const FVector2D LocalSize = FVector2D(AllottedGeometry.GetLocalSize());
 		const FVector2D DesiredHorizontalTextSize = TextLayoutCache->GetDesiredSize();
 		const FVector2D ActualHorizontalTextSize(FMath::Min(DesiredHorizontalTextSize.X, LocalSize.Y), FMath::Min(DesiredHorizontalTextSize.Y, LocalSize.X));
 
@@ -90,7 +90,7 @@ public:
 
 		// Define the text's geometry using the horizontal bounds, then rotate it 90/-90 degrees into place to become vertical.
 		const FSlateRenderTransform RotationTransform(FSlateRenderTransform(FQuat2D(FMath::DegreesToRadians(Rotation.Get() == ERotation::Clockwise ? 90 : -90))));
-		const FGeometry TextGeometry = AllottedGeometry.MakeChild(ActualHorizontalTextSize, FSlateLayoutTransform(HorizontalTextPosition), RotationTransform, FVector2D(0.5f, 0.5f));
+		const FGeometry TextGeometry = AllottedGeometry.MakeChild(FVector2f(ActualHorizontalTextSize), FSlateLayoutTransform(FVector2f(HorizontalTextPosition)), RotationTransform, FVector2f(0.5f, 0.5f));
 
 		return TextLayoutCache->OnPaint(Args, TextGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, ShouldBeEnabled(bParentEnabled));
 	}

@@ -271,8 +271,8 @@ TArray<FLayoutGeometry> SSplitter::ArrangeChildrenForLayout(const FGeometry& All
 	float Offset = 0;
 	for (int32 ChildIndex = 0; ChildIndex < Children.Num(); ++ChildIndex)
 	{
-		const FVector2D ChildOffset = Orientation == Orient_Horizontal ? FVector2D(Offset, 0) : FVector2D(0, Offset);
-		const FVector2D ChildSize = Orientation == Orient_Horizontal ? FVector2D(SlotSizes[ChildIndex], AllottedGeometry.Size.Y) : FVector2D(AllottedGeometry.Size.X, SlotSizes[ChildIndex]);
+		const FVector2f ChildOffset = Orientation == Orient_Horizontal ? FVector2f(Offset, 0) : FVector2f(0, Offset);
+		const FVector2f ChildSize = Orientation == Orient_Horizontal ? FVector2f(SlotSizes[ChildIndex], AllottedGeometry.Size.Y) : FVector2f(AllottedGeometry.Size.X, SlotSizes[ChildIndex]);
 		ResultGeometries.Emplace(FSlateLayoutTransform(ChildOffset), ChildSize);
 
 		// Advance to the next slot. If the child is collapsed, it takes up no room and does not need a splitter
@@ -496,7 +496,7 @@ FReply SSplitter::OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEv
 */
 FReply SSplitter::OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	const FVector2D LocalMousePosition = MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() );
+	const FVector2D LocalMousePosition = FVector2D(MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ));
 
 	if (bIsResizing)
 	{
@@ -594,7 +594,7 @@ EActiveTimerReturnType SSplitter::PollHandleHover( double InCurrentTime, float I
 	}
 
 	const FGeometry& MyGeometry = GetTickSpaceGeometry();
-	const FVector2D LocalMousePosition = MyGeometry.AbsoluteToLocal( FSlateApplication::Get().GetCursorPos() );
+	const FVector2D LocalMousePosition = FVector2D(MyGeometry.AbsoluteToLocal( FSlateApplication::Get().GetCursorPos() ));
 	const int32 NewHoveredHandleIndex = ComputeHoveredHandleIndex( MyGeometry, LocalMousePosition );
 
 	if (NewHoveredHandleIndex != HoveredHandleIndex)
@@ -636,7 +636,7 @@ void SSplitter::UpdateHandleHoverPollRegistration()
 */
 FCursorReply SSplitter::OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const
 {
-	const FVector2D LocalMousePosition = MyGeometry.AbsoluteToLocal( CursorEvent.GetScreenSpacePosition() );
+	const FVector2D LocalMousePosition = FVector2D(MyGeometry.AbsoluteToLocal( CursorEvent.GetScreenSpacePosition() ));
 	if (bIsResizing || ComputeHoveredHandleIndex( MyGeometry, LocalMousePosition ) != INDEX_NONE)
 	{
 		return FCursorReply::Cursor( Orientation == Orient_Horizontal ? EMouseCursor::ResizeLeftRight : EMouseCursor::ResizeUpDown );
@@ -917,7 +917,7 @@ int32 SSplitter::GetHandleBeingResizedFromMousePosition( float InPhysicalSplitte
 	for ( int32 ChildIndex = 1; ChildIndex < ChildGeometries.Num(); ++ChildIndex )
 	{
 		FSlateRect PrevChildRect = ChildGeometries[ChildIndex - 1].GetRectInParentSpace();
-		FVector2D NextChildOffset = ChildGeometries[ChildIndex].GetOffsetInParentSpace();
+		FVector2f NextChildOffset = ChildGeometries[ChildIndex].GetOffsetInParentSpace();
 		float PrevBound = PrevChildRect.GetTopLeft().Component(AxisIndex) + PrevChildRect.GetSize().Component(AxisIndex) - HalfHitDetectionSplitterHandleSize + HalfPhysicalSplitterHandleSize;
 		float NextBound = NextChildOffset.Component(AxisIndex) + HalfHitDetectionSplitterHandleSize - HalfPhysicalSplitterHandleSize;
 
@@ -984,10 +984,10 @@ TArray<FLayoutGeometry> SSplitter2x2::ArrangeChildrenForLayout( const FGeometry&
 	FVector2D CoefficientTotal(0,0);
 
 	// The allotted space for our children is our geometry minus a little space to show splitter handles
-	const FVector2D SpaceAllottedForChildren = AllottedGeometry.GetLocalSize() - FVector2D(SplitterHandleSize, SplitterHandleSize);
+	const FVector2f SpaceAllottedForChildren = AllottedGeometry.GetLocalSize() - FVector2f(SplitterHandleSize, SplitterHandleSize);
 
 	// The current offset that the next child should be positioned at.
-	FVector2D Offset(0,0);
+	FVector2f Offset(0,0);
 
 	for (int32 ChildIndex = 0; ChildIndex < Children.Num(); ++ChildIndex)
 	{
@@ -995,7 +995,7 @@ TArray<FLayoutGeometry> SSplitter2x2::ArrangeChildrenForLayout( const FGeometry&
 
 		// Calculate the amount of space that this child should take up.  
 		// It is based on the current percentage of space it should take up which is defined by a user moving the splitters
-		const FVector2D ChildSpace = SpaceAllottedForChildren * CurSlot.GetPercentage();
+		const FVector2f ChildSpace = SpaceAllottedForChildren * FVector2f(CurSlot.GetPercentage());
 
 		// put them in their spot
 		Result.Emplace(FSlateLayoutTransform(Offset), ChildSpace);
@@ -1005,11 +1005,11 @@ TArray<FLayoutGeometry> SSplitter2x2::ArrangeChildrenForLayout( const FGeometry&
 		{
 			// ChildIndex of 1 means we are starting the next column so reset the Y offset.
 			Offset.Y = 0.0f;
-			Offset += FVector2D( ChildSpace.X + SplitterHandleSize, 0);
+			Offset += FVector2f( ChildSpace.X + SplitterHandleSize, 0);
 		}
 		else
 		{
-			Offset += FVector2D( 0, ChildSpace.Y + SplitterHandleSize );
+			Offset += FVector2f( 0, ChildSpace.Y + SplitterHandleSize );
 		}
 	}
 	return Result;
@@ -1035,14 +1035,14 @@ int32 SSplitter2x2::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 
 	int32 MaxLayerId = PaintArrangedChildren(Args, ArrangedChildren, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 
-	const FVector2D LocalMousePos = GetTickSpaceGeometry().AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
+	const FVector2D LocalMousePos = FVector2D(GetTickSpaceGeometry().AbsoluteToLocal(FSlateApplication::Get().GetCursorPos()));
 
 	EResizingAxis HoveredAxis = CalculateResizingAxis(GetTickSpaceGeometry(), LocalMousePos);
 
 	// First two children are top left and bottom left. Use that to calculate horizontal separator
 
-	const FVector2D HorizontalSplitterPos(0, ArrangedChildren[0].Geometry.GetLocalSize().Y);
-	const FVector2D HorizontalSplitterSize(AllottedGeometry.GetLocalSize().X, ArrangedChildren[1].Geometry.Position.Y - ArrangedChildren[0].Geometry.GetLocalSize().Y);
+	const FVector2f HorizontalSplitterPos(0, ArrangedChildren[0].Geometry.GetLocalSize().Y);
+	const FVector2f HorizontalSplitterSize(AllottedGeometry.GetLocalSize().X, ArrangedChildren[1].Geometry.Position.Y - ArrangedChildren[0].Geometry.GetLocalSize().Y);
 
 	const FSlateBrush* HorizontalBrush = EnumHasAnyFlags(HoveredAxis, EResizingAxis::UpDownMask) || EnumHasAnyFlags(ResizingAxisMask, EResizingAxis::UpDownMask) ? &Style->HandleHighlightBrush : &Style->HandleNormalBrush;
 
@@ -1054,8 +1054,8 @@ int32 SSplitter2x2::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 		ShouldBeEnabled(bParentEnabled) ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 		InWidgetStyle.GetColorAndOpacityTint() * HorizontalBrush->TintColor.GetSpecifiedColor());
 
-	const FVector2D VerticalSplitterPos(ArrangedChildren[0].Geometry.GetLocalSize().X,0);
-	const FVector2D VerticalSplitterSize(ArrangedChildren[2].Geometry.Position.X - ArrangedChildren[0].Geometry.GetLocalSize().X, AllottedGeometry.GetLocalSize().Y);
+	const FVector2f VerticalSplitterPos(ArrangedChildren[0].Geometry.GetLocalSize().X,0);
+	const FVector2f VerticalSplitterSize(ArrangedChildren[2].Geometry.Position.X - ArrangedChildren[0].Geometry.GetLocalSize().X, AllottedGeometry.GetLocalSize().Y);
 
 	const FSlateBrush* VerticalBrush = EnumHasAnyFlags(HoveredAxis, EResizingAxis::LeftRightMask) || EnumHasAnyFlags(ResizingAxisMask, EResizingAxis::LeftRightMask) ? &Style->HandleHighlightBrush : &Style->HandleNormalBrush;
 
@@ -1087,7 +1087,7 @@ FReply SSplitter2x2::OnMouseButtonDown( const FGeometry& MyGeometry, const FPoin
 	FReply Reply = FReply::Unhandled();
 	if ( MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton )
 	{
-		const FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() );
+		const FVector2D LocalMousePos = FVector2D(MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ));
 		ResizingAxisMask = CalculateResizingAxis( MyGeometry, LocalMousePos );
 		if (ResizingAxisMask != EResizingAxis::None )
 		{
@@ -1114,7 +1114,7 @@ FReply SSplitter2x2::OnMouseButtonUp( const FGeometry& MyGeometry, const FPointe
 
 FReply SSplitter2x2::OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	const FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() );
+	const FVector2D LocalMousePos = FVector2D(MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ));
 
 	if ( bIsResizing && this->HasMouseCapture() )
 	{	
@@ -1128,7 +1128,7 @@ FReply SSplitter2x2::OnMouseMove( const FGeometry& MyGeometry, const FPointerEve
 
 FCursorReply SSplitter2x2::OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const 
 {
-	const FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal(CursorEvent.GetScreenSpacePosition());
+	const FVector2D LocalMousePos = FVector2D(MyGeometry.AbsoluteToLocal(CursorEvent.GetScreenSpacePosition()));
 	EResizingAxis HoveredAxis = CalculateResizingAxis(GetTickSpaceGeometry(), LocalMousePos);
 
 	if (EnumHasAnyFlags(HoveredAxis, EResizingAxis::CrossMask) || EnumHasAnyFlags(ResizingAxisMask, EResizingAxis::CrossMask))
@@ -1151,13 +1151,13 @@ FCursorReply SSplitter2x2::OnCursorQuery( const FGeometry& MyGeometry, const FPo
 void SSplitter2x2::ResizeChildren( const FGeometry& MyGeometry, const TArray<FLayoutGeometry>& ArrangedChildren, const FVector2D& LocalMousePos )
 {
 	// Compute the handle position.  The last child is used because it is always the furthest away from the origin
-	const FVector2D HandlePos = ArrangedChildren[3].GetOffsetInParentSpace() - (FVector2D( SplitterHandleSize , SplitterHandleSize ) * .5f);
+	const FVector2D HandlePos = FVector2D(ArrangedChildren[3].GetOffsetInParentSpace()) - (FVector2D( SplitterHandleSize , SplitterHandleSize ) * .5f);
 	FVector2D Delta = LocalMousePos - HandlePos;
 
-	FVector2D TopLeftSize = ArrangedChildren[0].GetSizeInParentSpace();
-	FVector2D BotLeftSize = ArrangedChildren[1].GetSizeInParentSpace();
-	FVector2D TopRightSize = ArrangedChildren[2].GetSizeInParentSpace();
-	FVector2D BotRightSize = ArrangedChildren[3].GetSizeInParentSpace();
+	FVector2D TopLeftSize = FVector2D(ArrangedChildren[0].GetSizeInParentSpace());
+	FVector2D BotLeftSize = FVector2D(ArrangedChildren[1].GetSizeInParentSpace());
+	FVector2D TopRightSize = FVector2D(ArrangedChildren[2].GetSizeInParentSpace());
+	FVector2D BotRightSize = FVector2D(ArrangedChildren[3].GetSizeInParentSpace());
 
 	FSlot& TopLeft = Children[0];
 	FSlot& BotLeft = Children[1];
@@ -1252,8 +1252,8 @@ EResizingAxis SSplitter2x2::CalculateResizingAxis( const FGeometry& MyGeometry, 
 	{
 		FLayoutGeometry& PrevChild = LayoutChildren[ChildIndex - 1];
 		FLayoutGeometry& NextChild = LayoutChildren[ChildIndex];
-		FVector2D PrevBound = PrevChild.GetOffsetInParentSpace() + PrevChild.GetSizeInParentSpace();
-		FVector2D NextBound = NextChild.GetOffsetInParentSpace();
+		FVector2D PrevBound = FVector2D(PrevChild.GetOffsetInParentSpace() + PrevChild.GetSizeInParentSpace());
+		FVector2D NextBound = FVector2D(NextChild.GetOffsetInParentSpace());
 
 		if( LocalMousePos.X > PrevBound.X && LocalMousePos.X < NextBound.X )
 		{

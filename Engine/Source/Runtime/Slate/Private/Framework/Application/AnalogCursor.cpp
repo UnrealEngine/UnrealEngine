@@ -248,8 +248,8 @@ void FAnalogCursor::UpdateCursorPosition(FSlateApplication& SlateApp, TSharedRef
 			const bool bIsPrimaryUser = FSlateApplication::CursorUserIndex == SlateUser->GetUserIndex();
 			FPointerEvent MouseEvent(
 				SlateApp.CursorPointerIndex,
-				UpdatedPosition,
-				OldPosition,
+				FVector2f(UpdatedPosition),
+				FVector2f(OldPosition),
 				bIsPrimaryUser ? SlateApp.GetPressedMouseButtons() : FTouchKeySet::EmptySet,
 				EKeys::Invalid,
 				0,
@@ -264,7 +264,7 @@ void FAnalogCursor::UpdateCursorPosition(FSlateApplication& SlateApp, TSharedRef
 void FAnalogCursor::UpdateCursorPosition(FSlateApplication& SlateApp, TSharedRef<FSlateUser> SlateUser, const FVector2D& NewPosition, bool bForce)
 {
 	//grab the old position
-	const FVector2D OldPosition = SlateUser->GetCursorPosition();
+	const FVector2f OldPosition = SlateUser->GetCursorPosition();
 
 	//make sure we are actually moving
 	int32 NewIntPosX = NewPosition.X;
@@ -277,7 +277,7 @@ void FAnalogCursor::UpdateCursorPosition(FSlateApplication& SlateApp, TSharedRef
 		SlateUser->SetCursorPosition(NewIntPosX, NewIntPosY);
 	
 		// Since the cursor may have been locked and its location clamped, get the actual new position
-		const FVector2D UpdatedPosition = SlateUser->GetCursorPosition();
+		const FVector2f UpdatedPosition = SlateUser->GetCursorPosition();
 		//create a new mouse event
 		const bool bIsPrimaryUser = FSlateApplication::CursorUserIndex == SlateUser->GetUserIndex();
 		FPointerEvent MouseEvent(
@@ -298,7 +298,7 @@ void FAnalogCursor::UpdateCursorPosition(FSlateApplication& SlateApp, TSharedRef
 
 FVector2D FAnalogCursor::CalculateTickedCursorPosition(const float DeltaTime, FSlateApplication& SlateApp, TSharedPtr<FSlateUser> SlateUser) 
 {
-	const FVector2D OldPosition = SlateUser->GetCursorPosition();
+	const FVector2D OldPosition = FVector2D(SlateUser->GetCursorPosition());
 
 	float SpeedMult = 1.0f; // Used to do a speed multiplication before adding the delta to the position to make widgets sticky
 	FVector2D AdjAnalogVals = GetAnalogValue(EAnalogStick::Left); // A copy of the analog values so I can modify them based being over a widget, not currently doing this
@@ -315,7 +315,7 @@ FVector2D FAnalogCursor::CalculateTickedCursorPosition(const float DeltaTime, FS
 
 
 	// Check if there is a sticky widget beneath the cursor
-	FWidgetPath WidgetPath = SlateApp.LocateWindowUnderMouse(OldPosition, SlateApp.GetInteractiveTopLevelWindows(), false, SlateUser->GetUserIndex());
+	FWidgetPath WidgetPath = SlateApp.LocateWindowUnderMouse(FVector2f(OldPosition), SlateApp.GetInteractiveTopLevelWindows(), false, SlateUser->GetUserIndex());
 	if (WidgetPath.IsValid())
 	{
 		const FArrangedChildren::FArrangedWidgetArray& AllArrangedWidgets = WidgetPath.Widgets.GetInternalArray();

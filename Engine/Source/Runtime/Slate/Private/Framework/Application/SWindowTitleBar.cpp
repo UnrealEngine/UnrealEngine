@@ -332,9 +332,9 @@ TSharedRef<SWidget> SWindowTitleBar::MakeTitleBarContent( TSharedPtr<SWidget> Ce
 	ExtensionContent->SlatePrepass();
 	RightContent->SlatePrepass();
 
-	FVector2D LeftSize = LeftContent->GetDesiredSize();
-	FVector2D ExtensionSize = ExtensionContent->GetDesiredSize();
-	FVector2D ButtonsSize = RightContent->GetDesiredSize();
+	FVector2D LeftSize = FVector2D(LeftContent->GetDesiredSize());
+	FVector2D ExtensionSize = FVector2D(ExtensionContent->GetDesiredSize());
+	FVector2D ButtonsSize = FVector2D(RightContent->GetDesiredSize());
 	FVector2D RightSize = FVector2D(ExtensionSize.X + ButtonsSize.X, FMath::Max(ExtensionSize.Y, ButtonsSize.Y));
 
 	if (CenterContentAlignment == HAlign_Center)

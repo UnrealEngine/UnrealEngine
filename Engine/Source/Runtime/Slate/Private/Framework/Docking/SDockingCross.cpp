@@ -154,7 +154,7 @@ bool SDockingCross::ComputeDropZone( const FGeometry& InGeometry, const FDragDro
 {
 	using namespace DockingConstants;
 
-	const FVector2D LocalMousePos = InGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
+	const FVector2D LocalMousePos = FVector2D(InGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()));
 	// Noramlize per axis; the section boundaries become orthogonal lines. Slopes are 1 and -1!
 	const FVector2D NormalizedMousePos = FVector2D(LocalMousePos.X / InGeometry.Size.X, LocalMousePos.Y/InGeometry.Size.Y);
 	const float MouseSlope = NormalizedMousePos.Y / NormalizedMousePos.X;

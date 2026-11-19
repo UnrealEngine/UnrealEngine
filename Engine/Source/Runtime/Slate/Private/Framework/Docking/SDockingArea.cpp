@@ -145,11 +145,11 @@ namespace UE::Slate::Private
 
 		if (AreaToSet)
 		{
-			AreaToSet->SetWindowSize(WindowRect.GetSize() / DPIScale);
+			AreaToSet->SetWindowSize(FVector2D(WindowRect.GetSize() / DPIScale));
 		}
 		else
 		{
-			AreaToSet = FTabManager::NewArea(WindowRect.GetSize() / DPIScale);
+			AreaToSet = FTabManager::NewArea(FVector2D(WindowRect.GetSize() / DPIScale));
 		}
 		AreaToSet->SetWindow(FVector2D(WindowRect.Left, WindowRect.Top) / DPIScale, bIsWindowMaximized);
 	}

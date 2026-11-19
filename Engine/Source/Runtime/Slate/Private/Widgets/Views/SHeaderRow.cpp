@@ -752,7 +752,7 @@ FVector2D SHeaderRow::GetRowSizeForSlotIndex(int32 SlotIndex) const
 
 		if (Column.HeaderMenuContent.Widget != SNullWidget::NullWidget && HeaderWidget->GetMenuOverlayVisibility() != EVisibility::Visible)
 		{
-			HeaderSize += HeaderWidget->GetMenuOverlaySize();
+			HeaderSize += FVector2D(HeaderWidget->GetMenuOverlaySize());
 		}
 
 		if (OnGetMaxRowSizeForColumn.IsBound())

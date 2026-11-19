@@ -114,9 +114,9 @@ void SCanvas::OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChi
 				// The child widget being arranged
 				CurChild.GetWidget(),
 				// Child's local position (i.e. position within parent)
-				CurChild.GetPosition() + Offset,
+				FVector2f(CurChild.GetPosition() + Offset),
 				// Child's size
-				Size
+				FVector2f(Size)
 			));
 		}
 	}

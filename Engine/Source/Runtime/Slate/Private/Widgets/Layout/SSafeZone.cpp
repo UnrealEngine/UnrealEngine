@@ -98,7 +98,7 @@ void SSafeZone::UpdateSafeMargin()
 #if WITH_EDITOR
 	if (OverrideScreenSize.IsSet() && !OverrideScreenSize.GetValue().IsZero())
 	{
-		FSlateApplication::Get().GetSafeZoneSize(SafeMargin, OverrideScreenSize.GetValue());
+		FSlateApplication::Get().GetSafeZoneSize(SafeMargin, FVector2f(OverrideScreenSize.GetValue()));
 	}
 	else
 	{
@@ -111,7 +111,7 @@ void SSafeZone::UpdateSafeMargin()
 			if (ViewportInterface.IsValid())
 			{
 				const FIntPoint ViewportSize = ViewportInterface->GetSize();
-				FSlateApplication::Get().GetSafeZoneSize(SafeMargin, ViewportSize);
+				FSlateApplication::Get().GetSafeZoneSize(SafeMargin, FVector2f(ViewportSize));
 			}
 			else
 			{
@@ -210,8 +210,8 @@ void SSafeZone::OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedC
 		ArrangedChildren.AddWidget(
 			AllottedGeometry.MakeChild(
 			ChildSlot.GetWidget(),
-			FVector2D( XAlignmentResult.Offset, YAlignmentResult.Offset ),
-			FVector2D( XAlignmentResult.Size, YAlignmentResult.Size )
+			FVector2f( XAlignmentResult.Offset, YAlignmentResult.Offset ),
+			FVector2f( XAlignmentResult.Size, YAlignmentResult.Size )
 			)
 		);
 	}
@@ -226,7 +226,7 @@ FVector2D SSafeZone::ComputeDesiredSize(float LayoutScale) const
 		const FMargin SlotPadding = GetSafeMargin(LayoutScale);
 		FVector2D BaseDesiredSize = SBox::ComputeDesiredSize(LayoutScale);
 
-		return BaseDesiredSize + SlotPadding.GetDesiredSize();
+		return BaseDesiredSize + FVector2D(SlotPadding.GetDesiredSize());
 	}
 
 	return FVector2D(0, 0);

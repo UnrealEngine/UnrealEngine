@@ -23,25 +23,25 @@ namespace
 	struct FTestPositions
 	{
 		// Outside window positions
-		static FVector2D Outside() { return FVector2D(-10.0, -10.0); }
-		static FVector2D OutsideTopRight() { return FVector2D(WindowSize + 10.0, -10.0); }
-		static FVector2D OutsideBottomLeft() { return FVector2D(-10.0, WindowSize + 10.0); }
-		static FVector2D OutsideBottomRight() { return FVector2D(WindowSize + 10.0, WindowSize + 10.0); }
-		static FVector2D OutsideTop() { return FVector2D(WindowSize / 2.0, -10.0); }
-		static FVector2D OutsideBottom() { return FVector2D(WindowSize / 2.0, WindowSize + 10.0); }
+		static FVector2f Outside() { return FVector2f(-10.0, -10.0); }
+		static FVector2f OutsideTopRight() { return FVector2f(WindowSize + 10.0, -10.0); }
+		static FVector2f OutsideBottomLeft() { return FVector2f(-10.0, WindowSize + 10.0); }
+		static FVector2f OutsideBottomRight() { return FVector2f(WindowSize + 10.0, WindowSize + 10.0); }
+		static FVector2f OutsideTop() { return FVector2f(WindowSize / 2.0, -10.0); }
+		static FVector2f OutsideBottom() { return FVector2f(WindowSize / 2.0, WindowSize + 10.0); }
 
 		// Border positions (within resize border region)
-		static FVector2D TopLeft() { return FVector2D(2.0, 2.0); }
-		static FVector2D Top() { return FVector2D(WindowSize / 2.0, 2.0); }
-		static FVector2D TopRight() { return FVector2D(WindowSize - 2.0, 2.0); }
-		static FVector2D Left() { return FVector2D(2.0, WindowSize / 2.0); }
-		static FVector2D Right() { return FVector2D(WindowSize - 2.0, WindowSize / 2.0); }
-		static FVector2D BottomLeft() { return FVector2D(2.0, WindowSize - 2.0); }
-		static FVector2D Bottom() { return FVector2D(WindowSize / 2.0, WindowSize - 2.0); }
-		static FVector2D BottomRight() { return FVector2D(WindowSize - 2.0, WindowSize - 2.0); }
+		static FVector2f TopLeft() { return FVector2f(2.0, 2.0); }
+		static FVector2f Top() { return FVector2f(WindowSize / 2.0, 2.0); }
+		static FVector2f TopRight() { return FVector2f(WindowSize - 2.0, 2.0); }
+		static FVector2f Left() { return FVector2f(2.0, WindowSize / 2.0); }
+		static FVector2f Right() { return FVector2f(WindowSize - 2.0, WindowSize / 2.0); }
+		static FVector2f BottomLeft() { return FVector2f(2.0, WindowSize - 2.0); }
+		static FVector2f Bottom() { return FVector2f(WindowSize / 2.0, WindowSize - 2.0); }
+		static FVector2f BottomRight() { return FVector2f(WindowSize - 2.0, WindowSize - 2.0); }
 
 		// Center (client area)
-		static FVector2D Center() { return FVector2D(WindowSize / 2.0, WindowSize / 2.0); }
+		static FVector2f Center() { return FVector2f(WindowSize / 2.0, WindowSize / 2.0); }
 	};
 
 	class FMockGenericWindow : public FGenericWindow
@@ -119,7 +119,7 @@ namespace
 	{
 		TSharedRef<SWindow> Result = SNew(SWindow)
 			.UseOSWindowBorder(bUseOSWindowBorder)
-			.ClientSize(FVector2D(WindowSize, WindowSize))
+			.ClientSize(FVector2f(WindowSize, WindowSize))
 			.ScreenPosition(FVector2f(256, 256))
 			.CreateTitleBar(false)
 			.SizingRule(SizingRule)
@@ -142,7 +142,7 @@ namespace
 
 		TSharedRef<SWindow> Result = SNew(SWindow)
 			.UseOSWindowBorder(bUseOSWindowBorder)
-			.ClientSize(FVector2D(WindowSize, WindowSize))
+			.ClientSize(FVector2f(WindowSize, WindowSize))
 			.ScreenPosition(FVector2f(100, 100))
 			.CreateTitleBar(false)
 			.SizingRule(SizingRule)
@@ -189,7 +189,7 @@ namespace
 		for (ESizingRule SizingRule : { ESizingRule::UserSized, ESizingRule::FixedSize, ESizingRule::Autosized })
 		{
 			TSharedRef<SWindow> Window = CreateTestWindow(/*bUseOSWindowBorder*/ true, SizingRule);
-			for (const FVector2D& OutsidePos : {
+			for (const FVector2f& OutsidePos : {
 				FTestPositions::Outside(),
 				FTestPositions::OutsideTopRight(),
 				FTestPositions::OutsideBottomLeft(),
@@ -228,7 +228,7 @@ namespace
 			{
 				TSharedRef<SWindow> Window = CreateTestWindow(bOsWindowBorder, ESizingRule::UserSized, EWindowMode::WindowedFullscreen);
 
-				for (const FVector2D& Pos : {
+				for (const FVector2f& Pos : {
 					FTestPositions::TopLeft(),
 					FTestPositions::Top(),
 					FTestPositions::TopRight(),
@@ -291,7 +291,7 @@ namespace
 			{
 				TSharedRef<SWindow> Window = CreateTestWindow(/*bUseOSWindowBorder*/ true, SizingRule);
 
-				for (const FVector2D& EdgePos : {
+				for (const FVector2f& EdgePos : {
 					FTestPositions::TopLeft(),
 					FTestPositions::Top(),
 					FTestPositions::TopRight(),
@@ -355,7 +355,7 @@ namespace
 		FCursorModeScope CursorModeScope(*this);
 		struct FZoneTestCase
 		{
-			FVector2D Position;
+			FVector2f Position;
 			EWindowZone::Type ExpectedZone;
 			const ANSICHAR* Name;
 		} TestCases[] = {

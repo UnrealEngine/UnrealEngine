@@ -717,7 +717,7 @@ void FSlateUser::DrawWindowlessDragDropContent(const TSharedRef<SWindow>& Window
 				DecoratorWidget->SetVisibility(EVisibility::HitTestInvisible);
 				DecoratorWidget->SlatePrepass(WindowRootScale);
 
-				FVector2f DragDropContentInWindowSpace = WindowToDraw->GetWindowGeometryInScreen().AbsoluteToLocal(DragDropContent->GetDecoratorPosition()) * WindowRootScale;
+				FVector2f DragDropContentInWindowSpace = WindowToDraw->GetWindowGeometryInScreen().AbsoluteToLocal(FVector2f(DragDropContent->GetDecoratorPosition())) * WindowRootScale;
 				const FGeometry DragDropContentGeometry = FGeometry::MakeRoot(DecoratorWidget->GetDesiredSize(), FSlateLayoutTransform(DragDropContentInWindowSpace));
 
 				DecoratorWidget->Paint(
@@ -1015,7 +1015,7 @@ void FSlateUser::UpdateCursor()
 	}
 
 	const double MoveEpsilonSquared = CursorSignificantMoveDetectionThreshold * CursorSignificantMoveDetectionThreshold;
-	if (FVector2D::DistSquared(GetPreviousCursorPosition(), GetCursorPosition()) > MoveEpsilonSquared)
+	if (FVector2f::DistSquared(GetPreviousCursorPosition(), GetCursorPosition()) > MoveEpsilonSquared)
 	{
 		LastCursorSignificantMoveTime = FPlatformTime::Seconds();
 	}
@@ -1190,14 +1190,14 @@ void FSlateUser::NotifyTouchStarted(const FPointerEvent& TouchEvent)
 	if (!FSlateApplication::Get().IsProcessingRelayedNativeGestureInput())
 	{
 		LocalGestureTouches.Add(TouchEvent.GetPointerIndex());
-		GestureDetector.OnTouchStarted(TouchEvent.GetPointerIndex(), TouchEvent.GetScreenSpacePosition());
-		SoftwareFallbackGestureRecognizer.OnTouchStarted(TouchEvent.GetPointerIndex(), TouchEvent.GetScreenSpacePosition());
+		GestureDetector.OnTouchStarted(TouchEvent.GetPointerIndex(), FVector2D(TouchEvent.GetScreenSpacePosition()));
+		SoftwareFallbackGestureRecognizer.OnTouchStarted(TouchEvent.GetPointerIndex(), FVector2D(TouchEvent.GetScreenSpacePosition()));
 	}
 	else if (LocalGestureTouches.Remove(TouchEvent.GetPointerIndex()) > 0)
 	{
 		// End a stale gesture touch left on this reused index so it doesn't orphan.
 		const FVector2f* LastPosition = PointerPositionsByIndex.Find(TouchEvent.GetPointerIndex());
-		const FVector2D EndPosition = LastPosition ? FVector2D(*LastPosition) : TouchEvent.GetScreenSpacePosition();
+		const FVector2D EndPosition = LastPosition ? FVector2D(*LastPosition) : FVector2D(TouchEvent.GetScreenSpacePosition());
 		GestureDetector.OnTouchEnded(TouchEvent.GetPointerIndex(), EndPosition);
 		SoftwareFallbackGestureRecognizer.OnTouchEnded(TouchEvent.GetPointerIndex(), EndPosition);
 	}
@@ -1211,8 +1211,8 @@ void FSlateUser::NotifyPointerMoveBegin(const FPointerEvent& PointerEvent)
 		// Keyed on membership, not the live flag, so a tracked touch stays consistent if the flag flips mid-touch.
 		if (LocalGestureTouches.Contains(PointerEvent.GetPointerIndex()))
 		{
-			GestureDetector.OnTouchMoved(PointerEvent.GetPointerIndex(), PointerEvent.GetScreenSpacePosition());
-			SoftwareFallbackGestureRecognizer.OnTouchMoved(PointerEvent.GetPointerIndex(), PointerEvent.GetScreenSpacePosition());
+			GestureDetector.OnTouchMoved(PointerEvent.GetPointerIndex(), FVector2D(PointerEvent.GetScreenSpacePosition()));
+			SoftwareFallbackGestureRecognizer.OnTouchMoved(PointerEvent.GetPointerIndex(), FVector2D(PointerEvent.GetScreenSpacePosition()));
 		}
 	}
 	PointerPositionsByIndex.FindOrAdd(PointerEvent.GetPointerIndex()) = PointerEvent.GetScreenSpacePosition();
@@ -1355,8 +1355,8 @@ void FSlateUser::NotifyPointerReleased(const FPointerEvent& PointerEvent, const 
 		// Keyed on membership, not the live flag: relayed touches were never added, so only genuine local touches tear down here.
 		if (LocalGestureTouches.Remove(PointerIdx) > 0)
 		{
-			GestureDetector.OnTouchEnded(PointerIdx, PointerEvent.GetScreenSpacePosition());
-			SoftwareFallbackGestureRecognizer.OnTouchEnded(PointerIdx, PointerEvent.GetScreenSpacePosition());
+			GestureDetector.OnTouchEnded(PointerIdx, FVector2D(PointerEvent.GetScreenSpacePosition()));
+			SoftwareFallbackGestureRecognizer.OnTouchEnded(PointerIdx, FVector2D(PointerEvent.GetScreenSpacePosition()));
 		}
 
 		// For touch events, we always invalidate capture for the pointer.  There's no reason to ever maintain capture for

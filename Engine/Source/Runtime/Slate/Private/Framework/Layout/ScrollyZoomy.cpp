@@ -124,7 +124,7 @@ FReply FScrollyZoomy::OnMouseMove(const TSharedRef<SWidget> MyWidget, IScrollabl
 		{
 			this->HorizontalIntertia.AddScrollSample(MouseEvent.GetCursorDelta().X, FPlatformTime::Seconds());
 			this->VerticalIntertia.AddScrollSample(MouseEvent.GetCursorDelta().Y, FPlatformTime::Seconds());
-			const bool DidScroll = ScrollableZoomable.ScrollBy(MouseEvent.GetCursorDelta());
+			const bool DidScroll = ScrollableZoomable.ScrollBy(FVector2D(MouseEvent.GetCursorDelta()));
 
 			FReply Reply = FReply::Handled();
 

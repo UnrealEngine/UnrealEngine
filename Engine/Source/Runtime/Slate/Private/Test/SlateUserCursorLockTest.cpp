@@ -232,11 +232,11 @@ namespace
 		{
 			if (ChildSlot.GetWidget()->GetVisibility() != EVisibility::Collapsed)
 			{
-				const FVector2D ChildDesiredSize = ChildSlot.GetWidget()->GetDesiredSize();
+				const FVector2f ChildDesiredSize = ChildSlot.GetWidget()->GetDesiredSize();
 				ArrangedChildren.AddWidget(
 					AllottedGeometry.MakeChild(
 						ChildSlot.GetWidget(),
-						FVector2D(OffsetX, OffsetY),
+						FVector2f(OffsetX, OffsetY),
 						ChildDesiredSize
 					)
 				);
@@ -250,7 +250,7 @@ namespace
 
 		virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override
 		{
-			const FVector2D ChildDesiredSize = ChildSlot.GetWidget()->GetDesiredSize();
+			const FVector2f ChildDesiredSize = ChildSlot.GetWidget()->GetDesiredSize();
 			return FVector2D(OffsetX + ChildDesiredSize.X, OffsetY + ChildDesiredSize.Y);
 		}
 

@@ -152,7 +152,7 @@ FVector2D SVirtualKeyboardEntry::ComputeDesiredSize( float ) const
 
 	const float FontMaxCharHeight = FTextEditHelper::GetFontHeight(FontInfo);
 
-	FVector2D TextSize;
+	FVector2f TextSize;
 
 	const FString StringToRender = GetStringToRender();
 	if( !StringToRender.IsEmpty() )
@@ -217,7 +217,7 @@ int32 SVirtualKeyboardEntry::OnPaint( const FPaintArgs& Args, const FGeometry& A
 
 		// Only draw the text that's potentially visible
 		const float ScrollAreaLeft = ScrollHelper.ToScrollerSpace( FVector2D::ZeroVector ).X;
-		const float ScrollAreaRight = ScrollHelper.ToScrollerSpace( AllottedGeometry.Size ).X;
+		const float ScrollAreaRight = ScrollHelper.ToScrollerSpace( FVector2D(AllottedGeometry.Size) ).X;
 		const int32 FirstVisibleCharacter = FontMeasureService->FindCharacterIndexAtOffset( VisibleText, FontInfo, ScrollAreaLeft );
 		const int32 LastVisibleCharacter = FontMeasureService->FindCharacterIndexAtOffset( VisibleText, FontInfo, ScrollAreaRight );
 		const FString PotentiallyVisibleText( VisibleText.Mid( FirstVisibleCharacter, ( LastVisibleCharacter - FirstVisibleCharacter ) + 1 ) );
@@ -225,7 +225,7 @@ int32 SVirtualKeyboardEntry::OnPaint( const FPaintArgs& Args, const FGeometry& A
 
 		const float TextVertOffset = FontMaxCharHeight;
 		const FVector2D DrawPosition = ScrollHelper.FromScrollerSpace( FVector2D( FirstVisibleCharacterPosition, DrawPositionY + TextVertOffset ) );
-		const FVector2D DrawSize = ScrollHelper.SizeFromScrollerSpace( AllottedGeometry.Size );
+		const FVector2D DrawSize = ScrollHelper.SizeFromScrollerSpace( FVector2D(AllottedGeometry.Size) );
 
 		FSlateDrawElement::MakeText(
 			OutDrawElements,

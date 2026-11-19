@@ -158,13 +158,15 @@ void STabDrawer::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedC
 	const EVisibility ChildVisibility = ChildSlot.GetWidget()->GetVisibility();
 	if (ArrangedChildren.Accepts(ChildVisibility))
 	{
+		const FVector2f ShadowOffsetF(ShadowOffset);
+		const FVector2f LeftOrRightChildOffset = OpenDirection == ETabDrawerOpenDirection::Left ? FVector2f(0.0f, ShadowOffsetF.Y) : ShadowOffsetF;
 		if (OpenDirection == ETabDrawerOpenDirection::Left)
 		{
 			ArrangedChildren.AddWidget(
 				AllottedGeometry.MakeChild(
 					ChildSlot.GetWidget(),
-					FVector2D(0.0f, ShadowOffset.Y),
-					FVector2D(TargetDrawerSize, AllottedGeometry.GetLocalSize().Y - (ShadowOffset.Y * 2))
+					FVector2f(TargetDrawerSize, AllottedGeometry.GetLocalSize().Y - (ShadowOffsetF.Y * 2)),
+					FSlateLayoutTransform(LeftOrRightChildOffset)
 				)
 			);
 		}
@@ -173,8 +175,8 @@ void STabDrawer::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedC
 			ArrangedChildren.AddWidget(
 				AllottedGeometry.MakeChild(
 					ChildSlot.GetWidget(),
-					FVector2D(ShadowOffset),
-					FVector2D(TargetDrawerSize, AllottedGeometry.GetLocalSize().Y - (ShadowOffset.Y * 2))
+					FVector2f(TargetDrawerSize, AllottedGeometry.GetLocalSize().Y - (ShadowOffsetF.Y * 2)),
+					FSlateLayoutTransform(LeftOrRightChildOffset)
 				)
 			);
 		}
@@ -183,8 +185,8 @@ void STabDrawer::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedC
 			ArrangedChildren.AddWidget(
 				AllottedGeometry.MakeChild(
 					ChildSlot.GetWidget(),
-					ShadowOffset,
-					FVector2D(AllottedGeometry.GetLocalSize().X - (ShadowOffset.X * 2), TargetDrawerSize)
+					FVector2f(AllottedGeometry.GetLocalSize().X - (ShadowOffsetF.X * 2), TargetDrawerSize),
+					FSlateLayoutTransform(ShadowOffsetF)
 				)
 			);
 		}
@@ -236,7 +238,7 @@ FReply STabDrawer::OnMouseMove(const FGeometry& AllottedGeometry, const FPointer
 
 	if (bIsResizing && this->HasMouseCapture() && !MouseEvent.GetCursorDelta().IsZero())
 	{
-		const FVector2D MousePos = MouseEvent.GetScreenSpacePosition();
+		const FVector2f MousePos = MouseEvent.GetScreenSpacePosition();
 		float DeltaSize = 0.0f;
 
 		if (OpenDirection == ETabDrawerOpenDirection::Left)
@@ -285,23 +287,24 @@ int32 STabDrawer::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeome
 	const FGeometry RenderTransformedChildGeometry = GetRenderTransformedGeometry(AllottedGeometry);
 	const FGeometry ResizeHandleGeometry = GetResizeHandleGeometry(AllottedGeometry);
 
-	const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
-	FVector2D ContentsLocalOrigin;
-	FVector2D ContentsLocalSize;
+	const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
+	const FVector2f ShadowOffsetF(ShadowOffset);
+	FVector2f ContentsLocalOrigin;
+	FVector2f ContentsLocalSize;
 	if (OpenDirection == ETabDrawerOpenDirection::Left)
 	{
-		ContentsLocalOrigin = FVector2D(0.0f, ShadowOffset.Y);
-		ContentsLocalSize = FVector2D(TargetDrawerSize, LocalSize.Y - (ShadowOffset.Y * 2));
+		ContentsLocalOrigin = FVector2f(0.0f, ShadowOffsetF.Y);
+		ContentsLocalSize = FVector2f(TargetDrawerSize, LocalSize.Y - (ShadowOffsetF.Y * 2));
 	}
 	else if (OpenDirection == ETabDrawerOpenDirection::Right)
 	{
-		ContentsLocalOrigin = ShadowOffset;
-		ContentsLocalSize = FVector2D(TargetDrawerSize, LocalSize.Y - (ShadowOffset.Y * 2));
+		ContentsLocalOrigin = ShadowOffsetF;
+		ContentsLocalSize = FVector2f(TargetDrawerSize, LocalSize.Y - (ShadowOffsetF.Y * 2));
 	}
 	else
 	{
-		ContentsLocalOrigin = ShadowOffset;
-		ContentsLocalSize = FVector2D(LocalSize.X - (ShadowOffset.X * 2), TargetDrawerSize);
+		ContentsLocalOrigin = ShadowOffsetF;
+		ContentsLocalSize = FVector2f(LocalSize.X - (ShadowOffsetF.X * 2), TargetDrawerSize);
 	}
 
 	const FPaintGeometry OffsetPaintGeom = RenderTransformedChildGeometry.ToPaintGeometry(ContentsLocalSize, FSlateLayoutTransform(ContentsLocalOrigin));
@@ -384,12 +387,12 @@ int32 STabDrawer::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeome
 
 		// Compute the top/bottom of the tab in our local space.
 		const float BorderWidth = BorderBrush->OutlineSettings.Width;
-		const float TabTopY = RenderTransformedChildGeometry.AbsoluteToLocal(TabButtonGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector)).Y + 0.5f * BorderWidth;
-		const float TabBottomY = RenderTransformedChildGeometry.AbsoluteToLocal(TabButtonGeometry.GetAbsolutePositionAtCoordinates(FVector2D::UnitVector)).Y - 0.5f * BorderWidth;
+		const float TabTopY = RenderTransformedChildGeometry.AbsoluteToLocal(TabButtonGeometry.GetAbsolutePositionAtCoordinates(FVector2f::ZeroVector)).Y + 0.5f * BorderWidth;
+		const float TabBottomY = RenderTransformedChildGeometry.AbsoluteToLocal(TabButtonGeometry.GetAbsolutePositionAtCoordinates(FVector2f::UnitVector)).Y - 0.5f * BorderWidth;
 
 		// Create the geometry for the notched portion, where one edge extends past the clipping rect.
-		const FVector2D NotchOffsetSize(TabButtonGeometry.GetLocalSize().X, 0.0f);
-		const FVector2D NotchOffsetTranslate = OpenDirection == ETabDrawerOpenDirection::Left ? -NotchOffsetSize : FVector2D::ZeroVector;
+		const FVector2f NotchOffsetSize(TabButtonGeometry.GetLocalSize().X, 0.0f);
+		const FVector2f NotchOffsetTranslate = OpenDirection == ETabDrawerOpenDirection::Left ? -NotchOffsetSize : FVector2f::ZeroVector;
 		const FPaintGeometry NotchOffsetPaintGeom = RenderTransformedChildGeometry.ToPaintGeometry(ContentsLocalSize + NotchOffsetSize, FSlateLayoutTransform(ContentsLocalOrigin + NotchOffsetTranslate));
 
 		// Split the border box into three clipping zones.
@@ -449,41 +452,42 @@ FGeometry STabDrawer::GetRenderTransformedGeometry(const FGeometry& AllottedGeom
 {
 	if(OpenDirection == ETabDrawerOpenDirection::Left)
 	{
-		return AllottedGeometry.MakeChild(FSlateRenderTransform(FVector2D(CurrentSize - TargetDrawerSize, 0.0f)));
+		return AllottedGeometry.MakeChild(FSlateRenderTransform(FVector2f(CurrentSize - TargetDrawerSize, 0.0f)));
 	}
 	else if (OpenDirection == ETabDrawerOpenDirection::Right)
 	{
-		return AllottedGeometry.MakeChild(FSlateRenderTransform(FVector2D(TargetDrawerSize - CurrentSize, 0.0f)));
+		return AllottedGeometry.MakeChild(FSlateRenderTransform(FVector2f(TargetDrawerSize - CurrentSize, 0.0f)));
 	}
 	else
 	{
-		return AllottedGeometry.MakeChild(FSlateRenderTransform(FVector2D(0.0f, TargetDrawerSize - CurrentSize)));
+		return AllottedGeometry.MakeChild(FSlateRenderTransform(FVector2f(0.0f, TargetDrawerSize - CurrentSize)));
 	}
 }
 
 FGeometry STabDrawer::GetResizeHandleGeometry(const FGeometry& AllottedGeometry) const
 {
 	FGeometry RenderTransformedGeometry = GetRenderTransformedGeometry(AllottedGeometry);
+	const FVector2f ShadowOffsetF(ShadowOffset);
 
 	if (OpenDirection == ETabDrawerOpenDirection::Left)
 	{
 		return RenderTransformedGeometry.MakeChild(
-			FVector2D(ExpanderSize, AllottedGeometry.GetLocalSize().Y - ShadowOffset.Y * 2),
-			FSlateLayoutTransform(FVector2D(RenderTransformedGeometry.GetLocalSize().X-ShadowOffset.X, ShadowOffset.Y))
+			FVector2f(ExpanderSize, AllottedGeometry.GetLocalSize().Y - ShadowOffsetF.Y * 2),
+			FSlateLayoutTransform(FVector2f(RenderTransformedGeometry.GetLocalSize().X-ShadowOffsetF.X, ShadowOffsetF.Y))
 		);
 	}
 	else if (OpenDirection == ETabDrawerOpenDirection::Right)
 	{
 		return RenderTransformedGeometry.MakeChild(
-			FVector2D(ExpanderSize, AllottedGeometry.GetLocalSize().Y - ShadowOffset.Y * 2),
-			FSlateLayoutTransform(ShadowOffset - FVector2D(ExpanderSize, 0.0f))
+			FVector2f(ExpanderSize, AllottedGeometry.GetLocalSize().Y - ShadowOffsetF.Y * 2),
+			FSlateLayoutTransform(ShadowOffsetF - FVector2f(ExpanderSize, 0.0f))
 		);
 	}
 	else
 	{
 		return RenderTransformedGeometry.MakeChild(
-			FVector2D(AllottedGeometry.GetLocalSize().X - ShadowOffset.X * 2, ExpanderSize),
-			FSlateLayoutTransform(ShadowOffset - FVector2D(0.0f, ExpanderSize))
+			FVector2f(AllottedGeometry.GetLocalSize().X - ShadowOffsetF.X * 2, ExpanderSize),
+			FSlateLayoutTransform(ShadowOffsetF - FVector2f(0.0f, ExpanderSize))
 		);
 	}
 }

@@ -59,8 +59,8 @@ void SFxWidget::SetRenderScale( float InScale )
 int32 SFxWidget::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
 	// Convert the 0..1 origin into local space extents.
-	const FVector2D ScaleOrigin = RenderScaleOrigin.Get() * AllottedGeometry.GetLocalSize();
-	const FVector2D Offset = VisualOffset.Get() * AllottedGeometry.GetLocalSize();
+	const FVector2f ScaleOrigin = FVector2f(RenderScaleOrigin.Get()) * AllottedGeometry.GetLocalSize();
+	const FVector2f Offset = FVector2f(VisualOffset.Get()) * AllottedGeometry.GetLocalSize();
 	// create the render transform as a scale around ScaleOrigin and offset it by Offset.
 	const FSlateLayoutTransform SlateRenderTransform = Concatenate(FSlateLayoutTransform(Inverse(ScaleOrigin)), FSlateLayoutTransform(RenderScale.Get(), ScaleOrigin), FSlateLayoutTransform(Offset));
 	// This will append the render transform to the layout transform, and we only use it for rendering.
@@ -96,7 +96,7 @@ int32 SFxWidget::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 FVector2D SFxWidget::ComputeDesiredSize( float ) const
 {
 	// Layout scale affects out desired size.
-	return TransformVector(LayoutScale.Get(), ChildSlot.GetWidget()->GetDesiredSize());
+	return FVector2D(TransformVector(LayoutScale.Get(), ChildSlot.GetWidget()->GetDesiredSize()));
 }
 
 void SFxWidget::OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const

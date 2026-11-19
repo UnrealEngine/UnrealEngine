@@ -127,8 +127,8 @@ void SResponsiveGridPanel::OnArrangeChildren( const FGeometry& AllottedGeometry,
 	// FinalColumns will be populated with column sizes that include the stretched column sizes.
 	// Then we will build partial sums so that we can easily handle column spans.
 
-	const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
-	FVector2D FlexSpace = LocalSize;
+	const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
+	FVector2f FlexSpace = LocalSize;
 
 	PreviousWidth = LocalSize.X;
 	const float FullColumnGutter = (ColumnGutter * 2);
@@ -257,7 +257,7 @@ void SResponsiveGridPanel::OnArrangeChildren( const FGeometry& AllottedGeometry,
 				++CurrentRow;
 			}
 
-			FVector2D ThisCellOffset(FinalColumns[StartColumn], FinalRows[CurrentRow]);
+			FVector2f ThisCellOffset(FinalColumns[StartColumn], FinalRows[CurrentRow]);
 
 			// Account for the gutters applied to columns before the starting column of this cell
 			if (StartColumn > 0)
@@ -267,7 +267,7 @@ void SResponsiveGridPanel::OnArrangeChildren( const FGeometry& AllottedGeometry,
 
 			// Figure out the size of this slot; takes row span into account.
 			// We use the properties of partial sums arrays to achieve this.
-			FVector2D CellSize(
+			FVector2f CellSize(
 				FinalColumns[EndColumn] - ThisCellOffset.X,
 				FinalRows[CurrentRow + 1] - ThisCellOffset.Y);
 
@@ -286,8 +286,8 @@ void SResponsiveGridPanel::OnArrangeChildren( const FGeometry& AllottedGeometry,
 			// Output the result
 			ArrangedChildren.AddWidget(ChildVisibility, AllottedGeometry.MakeChild(
 				CurSlot.GetWidget(),
-				ThisCellOffset + FVector2D(XAxisResult.Offset, YAxisResult.Offset),
-				FVector2D(XAxisResult.Size, YAxisResult.Size)
+				ThisCellOffset + FVector2f(XAxisResult.Offset, YAxisResult.Offset),
+				FVector2f(XAxisResult.Size, YAxisResult.Size)
 				));
 		}
 	}
@@ -369,11 +369,11 @@ void SResponsiveGridPanel::ComputeDesiredCellSizes(float AvailableWidth, TArray<
 			}
 
 			// The slots want to be as big as its content along with the required padding.
-			const FVector2D SlotDesiredSize = CurSlot.GetWidget()->GetDesiredSize() + CurSlot.GetPadding().GetDesiredSize();
+			const FVector2f SlotDesiredSize = CurSlot.GetWidget()->GetDesiredSize() + FVector2f(CurSlot.GetPadding().GetDesiredSize());
 
 			// If the slot has a (colspan,rowspan) of (1,1) it will only affect that cell.
 			// For larger spans, the slots size will be evenly distributed across all the affected cells.
-			const FVector2D SizeContribution(SlotDesiredSize.X / ColumnLayout.Span, SlotDesiredSize.Y);
+			const FVector2f SizeContribution(SlotDesiredSize.X / ColumnLayout.Span, SlotDesiredSize.Y);
 
 			int32 StartColumnIndex = ColumnsSoFar + ColumnLayout.Offset;
 			int32 EndColumnIndex = StartColumnIndex + ColumnLayout.Span;

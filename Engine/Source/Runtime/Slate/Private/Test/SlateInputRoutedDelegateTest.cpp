@@ -181,7 +181,7 @@ namespace UE::Slate::Test::InputRoutedDelegate
 			{
 				BeforeNestedInput();
 			}
-			const FVector2D CursorPosition = SlateApp.GetCursorPos();
+			const FVector2f CursorPosition = SlateApp.GetCursorPos();
 			const FPointerEvent MouseUp(SlateApp.GetUserIndexForMouse(), FSlateApplicationBase::CursorPointerIndex, CursorPosition, CursorPosition,
 				TSet<FKey>(), EKeys::LeftMouseButton, 0.0f, FModifierKeysState());
 			bSendingMouseUp = true;
@@ -291,7 +291,7 @@ namespace UE::Slate::Test::InputRoutedDelegate
 				];
 			Window = SNew(SWindow)
 				.Title(FText::FromString(TEXT("Slate Input Routed Delegate Test")))
-				.ClientSize(FVector2D(200.0, 100.0))
+				.ClientSize(FVector2f(200.f, 100.f))
 				.SupportsMaximize(false)
 				.SupportsMinimize(false)
 				[
@@ -360,8 +360,8 @@ namespace UE::Slate::Test
 			return false;
 		}
 
-		const FVector2D Center = FVector2D(PathToImage.Widgets.Last().Geometry.GetAbsolutePositionAtCoordinates(FVector2f(0.5f, 0.5f)));
-		const FVector2D Dragged = Center + FVector2D(2.0, 0.0);
+		const FVector2f Center = FVector2f(PathToImage.Widgets.Last().Geometry.GetAbsolutePositionAtCoordinates(FVector2f(0.5f, 0.5f)));
+		const FVector2f Dragged = Center + FVector2f(2.f, 0.f);
 		const uint32 MouseUser = SlateApplication.GetUserIndexForMouse();
 		const FPointerEvent Hover(MouseUser, FSlateApplicationBase::CursorPointerIndex, Center, Center,
 			TSet<FKey>(), EKeys::Invalid, 0.0f, FModifierKeysState());
@@ -614,8 +614,8 @@ namespace UE::Slate::Test
 			return false;
 		}
 
-		const FVector2D Center = FVector2D(PathToImage.Widgets.Last().Geometry.GetAbsolutePositionAtCoordinates(FVector2f(0.5f, 0.5f)));
-		const FVector2D Outside = FVector2D(Scope.Window->GetPositionInScreen()) - FVector2D(50.0, 50.0);
+		const FVector2f Center = FVector2f(PathToImage.Widgets.Last().Geometry.GetAbsolutePositionAtCoordinates(FVector2f(0.5f, 0.5f)));
+		const FVector2f Outside = FVector2f(Scope.Window->GetPositionInScreen()) - FVector2f(50.f, 50.f);
 		const uint32 MouseUser = SlateApplication.GetUserIndexForMouse();
 		const FPointerEvent Hover(MouseUser, FSlateApplicationBase::CursorPointerIndex, Center, Center,
 			TSet<FKey>(), EKeys::Invalid, 0.0f, FModifierKeysState());
@@ -780,7 +780,7 @@ namespace UE::Slate::Test
 			return false;
 		}
 
-		const FVector2D Center = FVector2D(PathToImage.Widgets.Last().Geometry.GetAbsolutePositionAtCoordinates(FVector2f(0.5f, 0.5f)));
+		const FVector2f Center = FVector2f(PathToImage.Widgets.Last().Geometry.GetAbsolutePositionAtCoordinates(FVector2f(0.5f, 0.5f)));
 		const uint32 TouchUser = SlateApplication.GetUserIndexForMouse();
 		const FPointerEvent TouchStart(TouchUser, ETouchIndex::Touch1, Center, Center, 1.0f, /*bPressLeftMouseButton*/ true);
 		const FPointerEvent TouchEnd(TouchUser, ETouchIndex::Touch1, Center, Center, 0.0f, /*bPressLeftMouseButton*/ false);

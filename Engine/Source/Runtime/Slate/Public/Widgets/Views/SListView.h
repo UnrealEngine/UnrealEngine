@@ -1790,7 +1790,7 @@ public:
 		}
 
 		const bool bIsVisible = NewlyGeneratedWidget->GetVisibility().IsVisible();
-		FTableViewDimensions GeneratedWidgetDimensions(this->Orientation, bIsVisible ? NewlyGeneratedWidget->GetDesiredSize() : FVector2D::ZeroVector);
+		FTableViewDimensions GeneratedWidgetDimensions(this->Orientation, bIsVisible ? NewlyGeneratedWidget->GetDesiredSize() : FVector2f::ZeroVector);
 		return GeneratedWidgetDimensions.ScrollAxis;
 	}
 
@@ -2607,8 +2607,8 @@ protected:
 						if (TSharedPtr<ITableRow> TableRow = WidgetFromItem(Items[IndexOfItem]))
 						{
 							const FGeometry& WidgetGeometry = TableRow->AsWidget()->GetCachedGeometry();
-							const FTableViewDimensions WidgetTopLeft(this->Orientation, WidgetGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
-							const FTableViewDimensions ListViewTopLeft(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+							const FTableViewDimensions WidgetTopLeft(this->Orientation, WidgetGeometry.GetAbsolutePositionAtCoordinates(FVector2f::ZeroVector));
+							const FTableViewDimensions ListViewTopLeft(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2f::ZeroVector));
 
 							double NewScrollOffset = DesiredScrollOffset;
 							if (WidgetTopLeft.ScrollAxis < ListViewTopLeft.ScrollAxis)
@@ -2617,7 +2617,7 @@ protected:
 							}
 							else
 							{
-								const FVector2D BottomRight(1.f, 1.f);
+								const FVector2f BottomRight(1.f, 1.f);
 								const FTableViewDimensions WidgetBottomRight(this->Orientation, WidgetGeometry.GetAbsolutePositionAtCoordinates(BottomRight));
 								const FTableViewDimensions ListViewBottomRight(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(BottomRight));
 								
@@ -3275,10 +3275,10 @@ void SyncSelectorItemFromFocusPath(const FWidgetPath& InWidgetPath, uint32 UserI
 					{
 						const FGeometry& RowGeo = Row->AsWidget()->GetCachedGeometry();
 						const FGeometry& ListGeo = this->GetCachedGeometry();
-						FTableViewDimensions RowStart(this->Orientation, RowGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
-						FTableViewDimensions RowEnd(this->Orientation, RowGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
-						FTableViewDimensions ListStart(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
-						FTableViewDimensions ListEnd(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
+						FTableViewDimensions RowStart(this->Orientation, RowGeo.GetAbsolutePositionAtCoordinates(FVector2f::ZeroVector));
+						FTableViewDimensions RowEnd(this->Orientation, RowGeo.GetAbsolutePositionAtCoordinates(FVector2f(1.f, 1.f)));
+						FTableViewDimensions ListStart(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2f::ZeroVector));
+						FTableViewDimensions ListEnd(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2f(1.f, 1.f)));
 						bool bRowClipped = (RowStart.ScrollAxis < ListStart.ScrollAxis) || (RowEnd.ScrollAxis > ListEnd.ScrollAxis);
 						if (bRowClipped)
 						{
@@ -3555,10 +3555,10 @@ void ScrollNestedClippedWidgetIntoView(const SWidget& InWidget)
 
 	const FGeometry& ListGeo = this->GetCachedGeometry();
 	const FGeometry& WidgetGeo = InWidget.GetCachedGeometry();
-	FTableViewDimensions WidgetStart(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
-	FTableViewDimensions WidgetEnd(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
-	FTableViewDimensions ListStart(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
-	FTableViewDimensions ListEnd(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
+	FTableViewDimensions WidgetStart(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2f::ZeroVector));
+	FTableViewDimensions WidgetEnd(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2f(1.f, 1.f)));
+	FTableViewDimensions ListStart(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2f::ZeroVector));
+	FTableViewDimensions ListEnd(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2f(1.f, 1.f)));
 
 	const bool bClipped = (WidgetEnd.ScrollAxis > ListEnd.ScrollAxis) ||
 		(WidgetStart.ScrollAxis < ListStart.ScrollAxis);

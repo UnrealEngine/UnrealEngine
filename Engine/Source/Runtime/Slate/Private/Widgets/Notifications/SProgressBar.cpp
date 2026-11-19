@@ -159,12 +159,14 @@ bool PushTransformedClip(FSlateWindowElementList& OutDrawElements, const FGeomet
 {
 	const FSlateRenderTransform& Transform = AllottedGeometry.GetAccumulatedRenderTransform();
 
-	const FVector2D MaxSize = AllottedGeometry.GetLocalSize() - ( InsetPadding * 2.0f );
+	const FVector2f InsetPaddingF(InsetPadding);
+	const FVector2f ProgressOriginF(ProgressOrigin);
+	const FVector2f MaxSize = AllottedGeometry.GetLocalSize() - ( InsetPaddingF * 2.0f );
 
-	const FSlateClippingZone ClippingZone(Transform.TransformPoint(InsetPadding + (ProgressOrigin - FVector2D(Progress.Left, Progress.Top)) * MaxSize),
-		Transform.TransformPoint(InsetPadding + FVector2D(ProgressOrigin.X + Progress.Right, ProgressOrigin.Y - Progress.Top) * MaxSize),
-		Transform.TransformPoint(InsetPadding + FVector2D(ProgressOrigin.X - Progress.Left, ProgressOrigin.Y + Progress.Bottom) * MaxSize),
-		Transform.TransformPoint(InsetPadding + (ProgressOrigin + FVector2D(Progress.Right, Progress.Bottom)) * MaxSize));
+	const FSlateClippingZone ClippingZone(Transform.TransformPoint(InsetPaddingF + (ProgressOriginF - FVector2f(Progress.Left, Progress.Top)) * MaxSize),
+		Transform.TransformPoint(InsetPaddingF + FVector2f(ProgressOriginF.X + Progress.Right, ProgressOriginF.Y - Progress.Top) * MaxSize),
+		Transform.TransformPoint(InsetPaddingF + FVector2f(ProgressOriginF.X - Progress.Left, ProgressOriginF.Y + Progress.Bottom) * MaxSize),
+		Transform.TransformPoint(InsetPaddingF + (ProgressOriginF + FVector2f(Progress.Right, Progress.Bottom)) * MaxSize));
 
 	if (ClippingZone.HasZeroArea())
 	{

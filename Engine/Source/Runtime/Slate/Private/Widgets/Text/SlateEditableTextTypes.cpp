@@ -111,8 +111,8 @@ int32 FCursorLineHighlighter::OnPaint(const FPaintArgs& Args, const FTextLayout:
 	}
 
 	// Offset is already in absolute screen space (scroll + margin + justification applied by the caller).
-	const FVector2D Location(Offset.X, Offset.Y);
-	const FVector2D Size(Width, Line.TextHeight);
+	const FVector2f Location(Offset);
+	const FVector2f Size(Width, Line.TextHeight);
 
 	FLinearColor CursorColorAndOpacity = InWidgetStyle.GetForegroundColor();
 
@@ -139,12 +139,12 @@ int32 FCursorLineHighlighter::OnPaint(const FPaintArgs& Args, const FTextLayout:
 		// We need to flip the visual alignment for right-to-left text, as the start of the glyph is one the right hand side of the highlight
 		VisualCursorAlignment = VisualCursorAlignment == ECursorAlignment::Left ? ECursorAlignment::Right : ECursorAlignment::Left;
 	}
-	const FVector2D OptionalWidth = VisualCursorAlignment == ECursorAlignment::Right ? FVector2D(Size.X, 0) : FVector2D::ZeroVector;
+	const FVector2f OptionalWidth = VisualCursorAlignment == ECursorAlignment::Right ? FVector2f(Size.X, 0) : FVector2f::ZeroVector;
 
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		LayerId,
-		AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, FVector2D(FMath::Max(CursorWidth * AllottedGeometry.Scale, 1.0f), Size.Y)), FSlateLayoutTransform(TransformPoint(InverseScale, Location + OptionalWidth))),
+		AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, FVector2f(FMath::Max(CursorWidth * AllottedGeometry.Scale, 1.0f), Size.Y)), FSlateLayoutTransform(TransformPoint(InverseScale, Location + OptionalWidth))),
 		CursorBrush.Get(),
 		bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 		CursorColorAndOpacity*InWidgetStyle.GetColorAndOpacityTint()
@@ -171,8 +171,8 @@ void FTextCompositionHighlighter::SetCompositionBrush(const TAttribute<const FSl
 int32 FTextCompositionHighlighter::OnPaint(const FPaintArgs& Args, const FTextLayout::FLineView& Line, const FVector2D Offset, const float Width, const FTextBlockStyle& DefaultStyle, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	// Offset is already in absolute screen space (scroll + margin + justification applied by the caller).
-	const FVector2D Location(Offset.X, Offset.Y);
-	const FVector2D Size(Width, Line.TextHeight);
+	const FVector2f Location(Offset);
+	const FVector2f Size(Width, Line.TextHeight);
 
 	// The block size and offset values are pre-scaled, so we need to account for that when converting the block offsets into paint geometry
 	const float InverseScale = Inverse(AllottedGeometry.Scale);
@@ -207,7 +207,7 @@ FTextSelectionHighlighter::FTextSelectionHighlighter()
 int32 FTextSelectionHighlighter::OnPaint(const FPaintArgs& Args, const FTextLayout::FLineView& Line, const FVector2D Offset, const float Width, const FTextBlockStyle& DefaultStyle, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	// Offset is already in absolute screen space (scroll + margin + justification applied by the caller).
-	const FVector2D Location(Offset.X, Offset.Y);
+	const FVector2f Location(Offset);
 
 	// If we've not been set to an explicit color, calculate a suitable one from the linked color
 	const FLinearColor SelectionBackgroundColorAndOpacity = DefaultStyle.SelectedBackgroundColor.IsColorSpecified()
@@ -226,7 +226,7 @@ int32 FTextSelectionHighlighter::OnPaint(const FPaintArgs& Args, const FTextLayo
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			++LayerId,
-			AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, FVector2D(HighlightWidth, FMath::Max(Line.Size.Y, Line.TextHeight))), FSlateLayoutTransform(TransformPoint(InverseScale, Location))),
+			AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, FVector2f(FVector2D(HighlightWidth, FMath::Max(Line.Size.Y, Line.TextHeight)))), FSlateLayoutTransform(TransformPoint(InverseScale, Location))),
 			&DefaultStyle.HighlightShape,
 			bParentEnabled && bHasKeyboardFocus ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 			SelectionBackgroundColorAndOpacity
@@ -248,7 +248,7 @@ FTextSearchHighlighter::FTextSearchHighlighter()
 int32 FTextSearchHighlighter::OnPaint(const FPaintArgs& Args, const FTextLayout::FLineView& Line, const FVector2D Offset, const float Width, const FTextBlockStyle& DefaultStyle, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	// Offset is already in absolute screen space (scroll + margin + justification applied by the caller).
-	const FVector2D Location(Offset.X, Offset.Y);
+	const FVector2f Location(Offset);
 
 	// Use the highlight color from the text style, made mostly transparent so the text remains readable
 	FLinearColor SelectionBackgroundColorAndOpacity = DefaultStyle.HighlightColor.GetColor(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint();
@@ -263,7 +263,7 @@ int32 FTextSearchHighlighter::OnPaint(const FPaintArgs& Args, const FTextLayout:
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			++LayerId,
-			AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, FVector2D(Width, FMath::Max(Line.Size.Y, Line.TextHeight))), FSlateLayoutTransform(TransformPoint(InverseScale, Location))),
+			AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, FVector2f(FVector2D(Width, FMath::Max(Line.Size.Y, Line.TextHeight)))), FSlateLayoutTransform(TransformPoint(InverseScale, Location))),
 			&DefaultStyle.HighlightShape,
 			bParentEnabled && bHasKeyboardFocus ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 			SelectionBackgroundColorAndOpacity

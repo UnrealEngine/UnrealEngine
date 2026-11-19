@@ -291,14 +291,14 @@ int32 SSpinBox<NumericType>::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 				FractionFilled = 1.0f - FMath::Pow(1.0f - FractionFilled, CachedSliderExponent);
 			}
 		}
-		const FVector2D FillSize(AllottedGeometry.GetLocalSize().X * FractionFilled, AllottedGeometry.GetLocalSize().Y);
+		const FVector2f FillSize(AllottedGeometry.GetLocalSize().X * FractionFilled, AllottedGeometry.GetLocalSize().Y);
 
 		if (!IsInTextMode())
 		{
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				FilledLayer,
-				AllottedGeometry.ToPaintGeometry(FillSize - FVector2D(Style->InsetPadding.GetTotalSpaceAlong<Orient_Horizontal>(), Style->InsetPadding.GetTotalSpaceAlong<Orient_Vertical>()), FSlateLayoutTransform(Style->InsetPadding.GetTopLeft())),
+				AllottedGeometry.ToPaintGeometry(FillSize - FVector2f(Style->InsetPadding.GetTotalSpaceAlong<Orient_Horizontal>(), Style->InsetPadding.GetTotalSpaceAlong<Orient_Vertical>()), FSlateLayoutTransform(Style->InsetPadding.GetTopLeft())),
 				FillImage,
 				DrawEffects,
 				FillImage->GetTint(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint()

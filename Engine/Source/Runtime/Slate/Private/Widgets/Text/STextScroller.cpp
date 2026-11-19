@@ -30,12 +30,12 @@ void STextScroller::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrang
 		const FMargin SlotPadding(LayoutPaddingWithFlow(GSlateFlowDirection, ChildSlot.GetPadding()));
 		const AlignmentArrangeResult XResult = AlignChild<Orient_Horizontal>(GSlateFlowDirection, AllottedGeometry.GetLocalSize().X, ChildSlot, SlotPadding, ThisContentScale.X, ScrollOrientation != Orient_Horizontal);
 		const AlignmentArrangeResult YResult = AlignChild<Orient_Vertical>(AllottedGeometry.GetLocalSize().Y, ChildSlot, SlotPadding, ThisContentScale.Y,  ScrollOrientation != Orient_Vertical);
-		const FVector2D MinimumSize = ChildSlot.GetWidget()->GetDesiredSize();
+		const FVector2f MinimumSize = ChildSlot.GetWidget()->GetDesiredSize();
 
 		ArrangedChildren.AddWidget(ChildVisibility, AllottedGeometry.MakeChild(
 			ChildSlot.GetWidget(),
-			FVector2D(XResult.Offset, YResult.Offset),
-			FVector2D(XResult.Size, YResult.Size)
+			FVector2f(XResult.Offset, YResult.Offset),
+			FVector2f(XResult.Size, YResult.Size)
 		));
 	}
 }

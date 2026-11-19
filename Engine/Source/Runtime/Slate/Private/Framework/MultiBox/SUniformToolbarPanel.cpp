@@ -56,18 +56,18 @@ void SUniformToolbarPanel::OnArrangeChildren( const FGeometry& AllottedGeometry,
 		const float MaxUniformSizeVal = MaxUniformSize.Get();
 		const float MinUniformSizeVal = MinUniformSize.Get();
 
-		const FVector2D UniformCellSize = Orientation == EOrientation::Orient_Horizontal
-			? FVector2D(MajorAxisUniformDesiredSize, AllottedGeometry.GetLocalSize().Y)
-			: FVector2D(AllottedGeometry.GetLocalSize().X, MajorAxisUniformDesiredSize);
+		const FVector2f UniformCellSize = Orientation == EOrientation::Orient_Horizontal
+			? FVector2f(MajorAxisUniformDesiredSize, AllottedGeometry.GetLocalSize().Y)
+			: FVector2f(AllottedGeometry.GetLocalSize().X, MajorAxisUniformDesiredSize);
 
-		const FVector2D SlotPaddingDesiredSize = SlotPadding.Get().GetDesiredSize();
+		const FVector2f SlotPaddingDesiredSize = SlotPadding.Get().GetDesiredSize();
 
 		const FMargin& CurrentSlotPadding(SlotPadding.Get());
-		FVector2D CurrentOffset = FVector2D::ZeroVector;
+		FVector2f CurrentOffset = FVector2f::ZeroVector;
 
 		const int32 ClippedChildrenDropDownIndex = Children.Num() - 1;
 
-		const FVector2D ClippedChildrenDropDownDesiredSize = Children[ClippedChildrenDropDownIndex].GetWidget()->GetDesiredSize();
+		const FVector2f ClippedChildrenDropDownDesiredSize = Children[ClippedChildrenDropDownIndex].GetWidget()->GetDesiredSize();
 
 		for (int32 ChildIndex=0; ChildIndex < ClippedChildrenDropDownIndex; ++ChildIndex)
 		{
@@ -78,7 +78,7 @@ void SUniformToolbarPanel::OnArrangeChildren( const FGeometry& AllottedGeometry,
 				AlignmentArrangeResult XAxisResult(0,0); 
 				AlignmentArrangeResult YAxisResult(0,0);
 
-				const FVector2D ChildDesiredSize = Child.GetWidget()->GetDesiredSize() + SlotPaddingDesiredSize;
+				const FVector2f ChildDesiredSize = Child.GetWidget()->GetDesiredSize() + SlotPaddingDesiredSize;
 				const float MajorAxisDesiredSize = Orientation == EOrientation::Orient_Horizontal ? ChildDesiredSize.X : ChildDesiredSize.Y;
 
 				if ((MaxUniformSizeVal > 0.0f && MajorAxisDesiredSize > MaxUniformSizeVal)
@@ -107,8 +107,8 @@ void SUniformToolbarPanel::OnArrangeChildren( const FGeometry& AllottedGeometry,
 				{
 					ArrangedChild =
 						AllottedGeometry.MakeChild(Child.GetWidget(),
-							FVector2D(CurrentOffset.X + XAxisResult.Offset, YAxisResult.Offset),
-							FVector2D(XAxisResult.Size, YAxisResult.Size)
+							FVector2f(XAxisResult.Size, YAxisResult.Size),
+							FSlateLayoutTransform(FVector2f(CurrentOffset.X + XAxisResult.Offset, YAxisResult.Offset))
 						);
 
 					WidgetExtents = FMath::TruncToInt(ArrangedChild.Geometry.AbsolutePosition.X + ArrangedChild.Geometry.GetLocalSize().X * ArrangedChild.Geometry.Scale);
@@ -119,8 +119,8 @@ void SUniformToolbarPanel::OnArrangeChildren( const FGeometry& AllottedGeometry,
 				{
 					ArrangedChild =
 						AllottedGeometry.MakeChild(Child.GetWidget(),
-							FVector2D(XAxisResult.Offset, CurrentOffset.Y + YAxisResult.Offset),
-							FVector2D(XAxisResult.Size, YAxisResult.Size)
+							FVector2f(XAxisResult.Size, YAxisResult.Size),
+							FSlateLayoutTransform(FVector2f(XAxisResult.Offset, CurrentOffset.Y + YAxisResult.Offset))
 						);
 
 					WidgetExtents = FMath::TruncToInt(ArrangedChild.Geometry.AbsolutePosition.Y + ArrangedChild.Geometry.GetLocalSize().Y * ArrangedChild.Geometry.Scale);
@@ -135,11 +135,11 @@ void SUniformToolbarPanel::OnArrangeChildren( const FGeometry& AllottedGeometry,
 					// Arrange dropdown 
 					TSharedRef<SWidget> Widget = Children[ClippedChildrenDropDownIndex].GetWidget();
 
-					FVector2D DropdownDesiredSize = Widget->GetDesiredSize();
+					FVector2f DropdownDesiredSize = Widget->GetDesiredSize();
 					ArrangedChildren.AddWidget(
 						AllottedGeometry.MakeChild(Widget,
-							FVector2D(CurrentOffset.X, (AllottedGeometry.GetLocalSize().Y - DropdownDesiredSize.Y) / 2.0f),
-							DropdownDesiredSize)
+							DropdownDesiredSize,
+							FSlateLayoutTransform(FVector2f(CurrentOffset.X, (AllottedGeometry.GetLocalSize().Y - DropdownDesiredSize.Y) / 2.0f)))
 					);
 
 					break;
@@ -150,7 +150,7 @@ void SUniformToolbarPanel::OnArrangeChildren( const FGeometry& AllottedGeometry,
 				}
 
 
-				CurrentOffset += FVector2D(XAxisResult.Size, YAxisResult.Size);
+				CurrentOffset += FVector2f(XAxisResult.Size, YAxisResult.Size);
 
 			}
 
@@ -160,11 +160,11 @@ void SUniformToolbarPanel::OnArrangeChildren( const FGeometry& AllottedGeometry,
 
 FVector2D SUniformToolbarPanel::ComputeDesiredSize( float ) const
 {
-	FVector2D MaxUniformChildDesiredSize = FVector2D::ZeroVector;
-	FVector2D NonUniformChildDesiredSize = FVector2D::ZeroVector;
-	const FVector2D SlotPaddingDesiredSize = SlotPadding.Get().GetDesiredSize();
-	
-	const FVector2D CachedMinDesiredSlotSize = MinDesiredSlotSize.Get();
+	FVector2f MaxUniformChildDesiredSize = FVector2f::ZeroVector;
+	FVector2f NonUniformChildDesiredSize = FVector2f::ZeroVector;
+	const FVector2f SlotPaddingDesiredSize = SlotPadding.Get().GetDesiredSize();
+
+	const FVector2f CachedMinDesiredSlotSize = FVector2f(MinDesiredSlotSize.Get());
 
 	const float MaxUniformSizeVal = MaxUniformSize.Get();
 	const float MinUniformSizeVal = MinUniformSize.Get();
@@ -182,7 +182,7 @@ FVector2D SUniformToolbarPanel::ComputeDesiredSize( float ) const
 
 		if (Child.GetWidget()->GetVisibility() != EVisibility::Collapsed)
 		{	
-			FVector2D ChildDesiredSize = Child.GetWidget()->GetDesiredSize() + SlotPaddingDesiredSize;
+			FVector2f ChildDesiredSize = Child.GetWidget()->GetDesiredSize() + SlotPaddingDesiredSize;
 
 			ChildDesiredSize.X = FMath::Max(ChildDesiredSize.X, CachedMinDesiredSlotSize.X);
 			ChildDesiredSize.Y = FMath::Max(ChildDesiredSize.Y, CachedMinDesiredSlotSize.Y);
@@ -206,16 +206,16 @@ FVector2D SUniformToolbarPanel::ComputeDesiredSize( float ) const
 		}
 	}
 
-	FVector2D DropdownDesiredSize = FVector2D::ZeroVector;
+	FVector2f DropdownDesiredSize = FVector2f::ZeroVector;
 	if (ClippedIndex != INDEX_NONE)
 	{
 		// factor in the desired size of the drop down since it will be shown when children are clipped
 		DropdownDesiredSize = Dropdown->GetDesiredSize();
 	}
 
-	return (Orientation == Orient_Horizontal
-		? FVector2D(NumUniformCells*MajorAxisUniformDesiredSize + NonUniformChildDesiredSize.X, NumChildren*MinorAxisUniformDesiredSize)
-		: FVector2D(NumChildren*MinorAxisUniformDesiredSize, NumUniformCells*MajorAxisUniformDesiredSize + NonUniformChildDesiredSize.Y)) + DropdownDesiredSize;
+	return FVector2D((Orientation == Orient_Horizontal
+		? FVector2f(NumUniformCells*MajorAxisUniformDesiredSize + NonUniformChildDesiredSize.X, NumChildren*MinorAxisUniformDesiredSize)
+		: FVector2f(NumChildren*MinorAxisUniformDesiredSize, NumUniformCells*MajorAxisUniformDesiredSize + NonUniformChildDesiredSize.Y)) + DropdownDesiredSize);
 }
 
 

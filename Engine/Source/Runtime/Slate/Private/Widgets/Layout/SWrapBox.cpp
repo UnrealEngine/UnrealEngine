@@ -166,7 +166,7 @@ void SWrapBox::FChildArranger::Arrange()
 			}
 		}
 
-		const FVector2D DesiredSizeOfSlot = Slot.GetPadding().GetDesiredSize() + Widget->GetDesiredSize();
+		const FVector2D DesiredSizeOfSlot = FVector2D(Slot.GetPadding().GetDesiredSize() + Widget->GetDesiredSize());
 
 		// Populate arrangement data with default size and offset at right end of current line.
 		ArrangementData.SlotOffset.X = Offset.X;
@@ -418,7 +418,7 @@ void SWrapBox::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChi
 		const FVector2D PostAlignmentOffset = ArrangementData.SlotOffset + FVector2D(XResult.Offset, YResult.Offset) + FVector2D(LeftStop, 0);
 		const FVector2D PostAlignmentSize = FVector2D(XResult.Size, YResult.Size);
 
-		ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(Slot.GetWidget(), PostAlignmentOffset, PostAlignmentSize));
+		ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(Slot.GetWidget(), FVector2f(PostAlignmentOffset), FVector2f(PostAlignmentSize)));
 
 		LeftStop += SlotSizeAdjustment;
 	});

@@ -173,7 +173,7 @@ bool SWidgetSwitcher::ValidatePathToChild(SWidget* InChild)
 
 void SWidgetSwitcher::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const
 {
-	const TAttribute<FVector2D> ContentScale = FVector2D::UnitVector;
+	const FVector2D ContentScale = FVector2D::UnitVector;
 
 	if (const FSlot* ActiveSlotPtr = GetActiveSlot())
 	{
@@ -200,7 +200,7 @@ FVector2D SWidgetSwitcher::ComputeDesiredSize(float) const
 		const EVisibility ChildVisibility = Widget->GetVisibility();
 		if (ChildVisibility != EVisibility::Collapsed)
 		{
-			return Widget->GetDesiredSize() + ActiveSlotPtr->GetPadding().GetDesiredSize();
+			return FVector2D(Widget->GetDesiredSize() + ActiveSlotPtr->GetPadding().GetDesiredSize());
 		}
 	}
 

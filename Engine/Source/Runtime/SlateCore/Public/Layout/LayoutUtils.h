@@ -752,8 +752,8 @@ static void ArrangeSingleChild(EFlowDirection InFlowDirection, const FGeometry& 
 
 		ArrangedChildren.AddWidget( ChildVisibility, AllottedGeometry.MakeChild(
 				ChildSlot.GetWidget(),
-				FVector2D(XResult.Offset, YResult.Offset),
-				FVector2D(XResult.Size, YResult.Size)
+				FVector2f(XResult.Offset, YResult.Offset),
+				FVector2f(XResult.Size, YResult.Size)
 		) );
 	}
 }

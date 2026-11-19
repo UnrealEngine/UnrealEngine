@@ -26,7 +26,7 @@ FVector2D SWeakWidget::ComputeDesiredSize( float ) const
 
 		if (ReferencedWidget != SNullWidget::NullWidget && ReferencedWidget->GetVisibility() != EVisibility::Collapsed)
 		{
-			return ReferencedWidget->GetDesiredSize();
+			return FVector2D(ReferencedWidget->GetDesiredSize());
 		}
 	}
 
@@ -44,7 +44,7 @@ void SWeakWidget::OnArrangeChildren( const FGeometry& AllottedGeometry, FArrange
 		{
 			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(
 				MyContent,
-				FVector2D(0, 0),
+				FVector2f(0, 0),
 				AllottedGeometry.GetLocalSize()
 			));
 		}

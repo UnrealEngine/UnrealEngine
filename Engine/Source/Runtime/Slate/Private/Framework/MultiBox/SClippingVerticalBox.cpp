@@ -39,7 +39,7 @@ void SClippingVerticalBox::OnArrangeChildren( const FGeometry& AllottedGeometry,
 	for (int32 ChildIdx = LastToolBarButtonIndex; ChildIdx >= 0; --ChildIdx)
 	{
 		const FArrangedWidget& CurrentWidget = ArrangedChildren[ChildIdx];
-		const FVector2D CurrentWidgetLocalPosition = CurrentWidget.Geometry.GetLocalPositionAtCoordinates(FVector2D::ZeroVector);
+		const FVector2f CurrentWidgetLocalPosition = CurrentWidget.Geometry.GetLocalPositionAtCoordinates(FVector2f::ZeroVector);
 
 		/* if we're not on the last toolbar button, the button furthest Y should also take into account
 		 the height of the wrap button so as not to be positioned over it */
@@ -72,7 +72,7 @@ void SClippingVerticalBox::OnArrangeChildren( const FGeometry& AllottedGeometry,
 		const int32 ArrangedWrapButtonIndex = ArrangedChildren.Num() - 1;
 		check(ArrangedChildren.Num() > 0 && ArrangedChildren[ArrangedWrapButtonIndex].Widget == Children[Children.Num() - 1].GetWidget());
 		FArrangedWidget& ArrangedButton = ArrangedChildren[ArrangedWrapButtonIndex];
-		FVector2D Size = ArrangedButton.Geometry.GetLocalSize();
+		FVector2f Size = ArrangedButton.Geometry.GetLocalSize();
 		Size.Y = OverflowButtonSize;
 		ArrangedButton.Geometry = AllottedGeometry.MakeChild(Size, FSlateLayoutTransform(AllottedGeometry.GetLocalSize() - Size));
 
@@ -138,7 +138,7 @@ FVector2D SClippingVerticalBox::ComputeDesiredSize(float LayoutScaleMultiplier) 
 	{
 		// If the wrap button isn't being shown, subtract it's size from the total desired size
 		const SBoxPanel::FSlot& Child = Children[Children.Num() - 1];
-		const FVector2D& ChildDesiredSize = Child.GetWidget()->GetDesiredSize();
+		const FVector2f ChildDesiredSize = Child.GetWidget()->GetDesiredSize();
 		Size.Y -= ChildDesiredSize.Y;
 	}
 	return Size;

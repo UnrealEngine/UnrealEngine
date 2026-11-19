@@ -1461,9 +1461,9 @@ FVector2D STableViewBase::ComputeDesiredSize(float LayoutScaleMultiplier) const
 			const FTableViewDimensions PanelDesiredDimensions(Orientation, ItemsPanel->GetDesiredSize());
 			const float EffectiveLineScrollAxis = ItemsPanel->GetItemSize(PanelGeometryLastTick).ScrollAxis;
 
-			FTableViewDimensions DesiredDimensions(Orientation, TableDesiredSize);
+			FTableViewDimensions DesiredDimensions(Orientation, FVector2f(TableDesiredSize));
 			DesiredDimensions.ScrollAxis += NumLines * EffectiveLineScrollAxis - PanelDesiredDimensions.ScrollAxis;
-			TableDesiredSize = DesiredDimensions.ToVector2D();
+			TableDesiredSize = FVector2D(DesiredDimensions.ToVector2D());
 		}
 	}
 	return TableDesiredSize;
@@ -1675,7 +1675,7 @@ int32 STableViewBase::FindChildUnderPosition(FArrangedChildren& ArrangedChildren
 		const FGeometry MyGeometry = ItemsPanel->GetCachedGeometry();
 		ItemsPanel->ArrangeChildren(MyGeometry, ArrangedChildren, true);
 
-		return ItemsPanel->FindChildUnderPosition(ArrangedChildren, ArrangedSpacePosition);
+		return ItemsPanel->FindChildUnderPosition(ArrangedChildren, FVector2f(ArrangedSpacePosition));
 	}
 
 	return INDEX_NONE;

@@ -83,7 +83,7 @@ FReply SColorSpectrum::OnMouseButtonUp( const FGeometry& MyGeometry, const FPoin
 		OnMouseCaptureEnd.ExecuteIfBound();
 
 		// Before showing the mouse position again, reset its position to the final location of the selector on the color spectrum
-		const FVector2D FinalMousePosition = CalcRelativeSelectedPosition() * MyGeometry.Size;
+		const FVector2f FinalMousePosition = FVector2f(CalcRelativeSelectedPosition()) * MyGeometry.Size;
 
 		return FReply::Handled().ReleaseMouseCapture().SetMousePos(MyGeometry.LocalToAbsolute(FinalMousePosition).IntPoint());
 	}
@@ -160,7 +160,7 @@ int32 SColorSpectrum::OnPaint( const FPaintArgs& Args, const FGeometry& Allotted
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		LayerId + 1,
-		AllottedGeometry.ToPaintGeometry(SelectorImage->ImageSize, FSlateLayoutTransform(CalcRelativeSelectedPosition() * AllottedGeometry.Size - SelectorImage->ImageSize * 0.5f)),
+		AllottedGeometry.ToPaintGeometry(SelectorImage->ImageSize, FSlateLayoutTransform(FVector2f(CalcRelativeSelectedPosition()) * AllottedGeometry.Size - SelectorImage->ImageSize * 0.5f)),
 		SelectorImage,
 		DrawEffects,
 		InWidgetStyle.GetColorAndOpacityTint() * SelectorImage->GetTint(InWidgetStyle));
@@ -212,7 +212,7 @@ void SColorSpectrum::ProcessMouseAction(const FGeometry& MyGeometry, const FPoin
 		LocalMouseCoordinate = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 	}
 
-	FVector2D NormalizedMousePosition = LocalMouseCoordinate / MyGeometry.GetLocalSize();
+	FVector2f NormalizedMousePosition = LocalMouseCoordinate / MyGeometry.GetLocalSize();
 	NormalizedMousePosition = NormalizedMousePosition.ClampAxes(0.0f, 1.0f);
 
 	SelectedColor.UpdateNow(*this);

@@ -36,34 +36,34 @@ SWindowTitleBarArea::SWindowTitleBarArea()
 	if (!bButtonsStyleInitialized)
 	{
 		const FButtonStyle ButtonStyle = FButtonStyle()
-			.SetNormal(WINDOW_BOX_BRUSH("Common/Button", FVector2D(32, 32), 8.0f / 32.0f))
-			.SetHovered(WINDOW_BOX_BRUSH("Common/Button_Hovered", FVector2D(32, 32), 8.0f / 32.0f))
-			.SetPressed(WINDOW_BOX_BRUSH("Common/Button_Pressed", FVector2D(32, 32), 8.0f / 32.0f))
+			.SetNormal(WINDOW_BOX_BRUSH("Common/Button", FVector2f(32, 32), 8.0f / 32.0f))
+			.SetHovered(WINDOW_BOX_BRUSH("Common/Button_Hovered", FVector2f(32, 32), 8.0f / 32.0f))
+			.SetPressed(WINDOW_BOX_BRUSH("Common/Button_Pressed", FVector2f(32, 32), 8.0f / 32.0f))
 			.SetNormalPadding(FMargin(2, 2, 2, 2))
 			.SetPressedPadding(FMargin(2, 3, 2, 1));
 
 		MinimizeButtonStyle = FButtonStyle(ButtonStyle)
-			.SetNormal(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Minimize_Normal", FVector2D(27.0f, 18.0f)))
-			.SetHovered(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Minimize_Hovered", FVector2D(27.0f, 18.0f)))
-			.SetPressed(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Minimize_Pressed", FVector2D(27.0f, 18.0f)))
-			.SetDisabled(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Minimize_Disabled", FVector2D(27.0f, 18.0f)));
+			.SetNormal(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Minimize_Normal", FVector2f(27.0f, 18.0f)))
+			.SetHovered(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Minimize_Hovered", FVector2f(27.0f, 18.0f)))
+			.SetPressed(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Minimize_Pressed", FVector2f(27.0f, 18.0f)))
+			.SetDisabled(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Minimize_Disabled", FVector2f(27.0f, 18.0f)));
 
 		MaximizeButtonStyle = FButtonStyle(ButtonStyle)
-			.SetNormal(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Maximize_Normal", FVector2D(23.0f, 18.0f)))
-			.SetHovered(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Maximize_Hovered", FVector2D(23.0f, 18.0f)))
-			.SetPressed(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Maximize_Pressed", FVector2D(23.0f, 18.0f)))
-			.SetDisabled(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Maximize_Disabled", FVector2D(27.0f, 18.0f)));
+			.SetNormal(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Maximize_Normal", FVector2f(23.0f, 18.0f)))
+			.SetHovered(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Maximize_Hovered", FVector2f(23.0f, 18.0f)))
+			.SetPressed(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Maximize_Pressed", FVector2f(23.0f, 18.0f)))
+			.SetDisabled(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Maximize_Disabled", FVector2f(27.0f, 18.0f)));
 
 		RestoreButtonStyle = FButtonStyle(ButtonStyle)
-			.SetNormal(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Restore_Normal", FVector2D(23.0f, 18)))
-			.SetHovered(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Restore_Hovered", FVector2D(23.0f, 18)))
-			.SetPressed(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Restore_Pressed", FVector2D(23.0f, 18)))
-			.SetDisabled(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Maximize_Disabled", FVector2D(27.0f, 18.0f)));
+			.SetNormal(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Restore_Normal", FVector2f(23.0f, 18)))
+			.SetHovered(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Restore_Hovered", FVector2f(23.0f, 18)))
+			.SetPressed(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Restore_Pressed", FVector2f(23.0f, 18)))
+			.SetDisabled(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Maximize_Disabled", FVector2f(27.0f, 18.0f)));
 
 		CloseButtonStyle = FButtonStyle(ButtonStyle)
-			.SetNormal(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Close_Normal", FVector2D(44.0f, 18.0f)))
-			.SetHovered(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Close_Hovered", FVector2D(44.0f, 18.0f)))
-			.SetPressed(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Close_Pressed", FVector2D(44.0f, 18.0f)));
+			.SetNormal(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Close_Normal", FVector2f(44.0f, 18.0f)))
+			.SetHovered(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Close_Hovered", FVector2f(44.0f, 18.0f)))
+			.SetPressed(WINDOW_IMAGE_BRUSH("Common/Window/WindowButton_Close_Pressed", FVector2f(44.0f, 18.0f)));
 
 		bButtonsStyleInitialized = true;
 	}
@@ -230,7 +230,7 @@ FVector2D SWindowTitleBarArea::ComputeDesiredSize( float ) const
 
 	if ( ChildVisibility != EVisibility::Collapsed )
 	{
-		return ChildSlot.GetWidget()->GetDesiredSize() + ChildSlot.GetPadding().GetDesiredSize();
+		return FVector2D(ChildSlot.GetWidget()->GetDesiredSize() + ChildSlot.GetPadding().GetDesiredSize());
 	}
 	
 	return FVector2D::ZeroVector;
@@ -248,8 +248,8 @@ void SWindowTitleBarArea::OnArrangeChildren( const FGeometry& AllottedGeometry, 
 		ArrangedChildren.AddWidget(
 			AllottedGeometry.MakeChild(
 				ChildSlot.GetWidget(),
-				FVector2D(XAlignmentResult.Offset, YAlignmentResult.Offset),
-				FVector2D(XAlignmentResult.Size, YAlignmentResult.Size)
+				FVector2f(XAlignmentResult.Offset, YAlignmentResult.Offset),
+				FVector2f(XAlignmentResult.Size, YAlignmentResult.Size)
 			)
 		);
 	}

@@ -342,14 +342,14 @@ FVector2D STextBlock::ComputeDesiredSize(float LayoutScaleMultiplier) const
 
 	if (bSimpleTextMode)
 	{
-		const FVector2D LocalShadowOffset = FVector2D(GetShadowOffset());
+		const FVector2f LocalShadowOffset = FVector2f(GetShadowOffset());
 
 		const float LocalOutlineSize = (float)(GetFont().OutlineSettings.OutlineSize);
 
 		// Account for the outline width impacting both size of the text by multiplying by 2
 		// Outline size in Y is accounted for in MaxHeight calculation in Measure()
-		const FVector2D ComputedOutlineSize(LocalOutlineSize * 2.f, LocalOutlineSize);
-		const FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(BoundText.Get(), GetFont()) + ComputedOutlineSize + LocalShadowOffset;
+		const FVector2f ComputedOutlineSize(LocalOutlineSize * 2.f, LocalOutlineSize);
+		const FVector2f TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(BoundText.Get(), GetFont()) + ComputedOutlineSize + LocalShadowOffset;
 
 		CachedSimpleDesiredSize = FVector2f(FMath::Max(MinDesiredWidth.Get(), TextSize.X), TextSize.Y);
 		return FVector2D(CachedSimpleDesiredSize.GetValue());

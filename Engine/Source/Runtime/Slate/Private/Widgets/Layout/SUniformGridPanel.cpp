@@ -69,9 +69,9 @@ void SUniformGridPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FA
 
 				ArrangedChildren.AddWidget(ChildVisibility,
 					AllottedGeometry.MakeChild(Child.GetWidget(),
-					FVector2D(CellSize.X * UE::Slate::Private::GetAdjustedIndex(Child.GetColumn(), CollapsedColumns) + XAxisResult.Offset,
-					          CellSize.Y * UE::Slate::Private::GetAdjustedIndex(Child.GetRow(), CollapsedRows) + YAxisResult.Offset),
-					FVector2D(XAxisResult.Size, YAxisResult.Size)
+					FVector2f(FVector2D(CellSize.X * UE::Slate::Private::GetAdjustedIndex(Child.GetColumn(), CollapsedColumns) + XAxisResult.Offset,
+					          CellSize.Y * UE::Slate::Private::GetAdjustedIndex(Child.GetRow(), CollapsedRows) + YAxisResult.Offset)),
+					FVector2f(XAxisResult.Size, YAxisResult.Size)
 					));
 			}
 
@@ -82,7 +82,7 @@ void SUniformGridPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FA
 FVector2D SUniformGridPanel::ComputeDesiredSize( float ) const
 {
 	FVector2D MaxChildDesiredSize = FVector2D::ZeroVector;
-	const FVector2D SlotPaddingDesiredSize = SlotPadding.Get().GetDesiredSize();
+	const FVector2D SlotPaddingDesiredSize = FVector2D(SlotPadding.Get().GetDesiredSize());
 	
 	const float CachedMinDesiredSlotWidth = MinDesiredSlotWidth.Get();
 	const float CachedMinDesiredSlotHeight = MinDesiredSlotHeight.Get();
@@ -127,7 +127,7 @@ FVector2D SUniformGridPanel::ComputeDesiredSize( float ) const
 		VisibleColumns.Add(Child.GetColumn());
 		VisibleRows.Add(Child.GetRow());
 
-		FVector2D ChildDesiredSize = Child.GetWidget()->GetDesiredSize() + SlotPaddingDesiredSize;
+		FVector2D ChildDesiredSize = FVector2D(Child.GetWidget()->GetDesiredSize()) + SlotPaddingDesiredSize;
 
 		ChildDesiredSize.X = FMath::Max(ChildDesiredSize.X, CachedMinDesiredSlotWidth);
 		ChildDesiredSize.Y = FMath::Max(ChildDesiredSize.Y, CachedMinDesiredSlotHeight);

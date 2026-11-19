@@ -818,11 +818,11 @@ void FSlateEditableTextLayout::AdvanceSearch(const bool InReverse)
 		// because you can have only the last letter of the matched text in the view
 		// and most of the text out of view. The following code addresses this problem
 		const FTextLocation LineStart(GetSelection().GetBeginning().GetLineIndex(), 0);
-		const FVector2D LocalLineStartLocation = TextLayout->GetLocationAt(LineStart, false) / TextLayout->GetScale();
+		const FVector2f LocalLineStartLocation = TextLayout->GetLocationAt(LineStart, false) / TextLayout->GetScale();
 
-		const FVector2D LocalSelectionBeginLocation = TextLayout->GetLocationAt(GetSelection().GetBeginning(), false) / TextLayout->GetScale();
+		const FVector2f LocalSelectionBeginLocation = TextLayout->GetLocationAt(GetSelection().GetBeginning(), false) / TextLayout->GetScale();
 
-		const FVector2D LocalSelectionEndLocation = TextLayout->GetLocationAt(GetSelection().GetEnd(), false) / TextLayout->GetScale();
+		const FVector2f LocalSelectionEndLocation = TextLayout->GetLocationAt(GetSelection().GetEnd(), false) / TextLayout->GetScale();
 		
 		// Only apply extra scrolling if we are going from right to left 
 		if (LocalSelectionBeginLocation.X < 0.0f)
@@ -1380,13 +1380,13 @@ FReply FSlateEditableTextLayout::HandleMouseButtonDown(const FGeometry& MyGeomet
 			{
 				if (InMouseEvent.IsShiftDown())
 				{
-					MoveCursor(FMoveCursor::ViaScreenPointer(MyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()), MyGeometry.Scale, ECursorAction::SelectText));
+					MoveCursor(FMoveCursor::ViaScreenPointer(FVector2D(MyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition())), MyGeometry.Scale, ECursorAction::SelectText));
 				}
 				else
 				{
 					// Deselect any text that was selected
 					ClearSelection();
-					MoveCursor(FMoveCursor::ViaScreenPointer(MyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()), MyGeometry.Scale, ECursorAction::MoveCursor));
+					MoveCursor(FMoveCursor::ViaScreenPointer(FVector2D(MyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition())), MyGeometry.Scale, ECursorAction::MoveCursor));
 				}
 
 				// Start drag selection
@@ -1400,7 +1400,7 @@ FReply FSlateEditableTextLayout::HandleMouseButtonDown(const FGeometry& MyGeomet
 				{
 					// Deselect any text that was selected
 					ClearSelection();
-					MoveCursor(FMoveCursor::ViaScreenPointer(MyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()), MyGeometry.Scale, ECursorAction::MoveCursor));
+					MoveCursor(FMoveCursor::ViaScreenPointer(FVector2D(MyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition())), MyGeometry.Scale, ECursorAction::MoveCursor));
 				}
 			}
 
@@ -1522,7 +1522,7 @@ FReply FSlateEditableTextLayout::HandleMouseMove(const FGeometry& InMyGeometry, 
 {
 	if (bIsDragSelecting && OwnerWidget->GetSlateWidget()->HasMouseCapture() && InMouseEvent.GetCursorDelta() != FVector2f::ZeroVector)
 	{
-		MoveCursor(FMoveCursor::ViaScreenPointer(InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()), InMyGeometry.Scale, ECursorAction::SelectText));
+		MoveCursor(FMoveCursor::ViaScreenPointer(FVector2D(InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition())), InMyGeometry.Scale, ECursorAction::SelectText));
 		bHasDragSelectedSinceFocused = true;
 		return FReply::Handled();
 	}
@@ -3693,9 +3693,9 @@ void FSlateEditableTextLayout::Tick(const FGeometry& AllottedGeometry, const dou
 			const float LineDisplayOffsetY = LineView.OffsetY + TextLayout->GetVerticalDisplayOffset();
 			const float LocalLineTopY    = LineDisplayOffsetY / TextLayout->GetScale();
 			const float LocalLineBottomY = (LineDisplayOffsetY + LineView.Size.Y) / TextLayout->GetScale();
-			const FSlateRect LocalLineViewRect(FVector2D(0.f, LocalLineTopY), FVector2D(0.f, LocalLineBottomY));
+			const FSlateRect LocalLineViewRect(FVector2f(0.f, LocalLineTopY), FVector2f(0.f, LocalLineBottomY));
 
-			const FVector2D LocalCursorLocation = TextLayout->GetLocationAt(ScrollInfo.Position, ScrollInfo.Alignment == SlateEditableTextTypes::ECursorAlignment::Right) / TextLayout->GetScale();
+			const FVector2f LocalCursorLocation = TextLayout->GetLocationAt(ScrollInfo.Position, ScrollInfo.Alignment == SlateEditableTextTypes::ECursorAlignment::Right) / TextLayout->GetScale();
 			const FSlateRect LocalCursorRect(LocalCursorLocation, FVector2f(LocalCursorLocation.X + CaretWidth, LocalCursorLocation.Y + FontMaxCharHeight));
 
 			if (LocalCursorRect.Left < 0.0f)
@@ -3917,7 +3917,7 @@ FVector2D FSlateEditableTextLayout::ComputeDesiredSize(float LayoutScaleMultipli
 	{
 		// If an explicit wrapping width has been provided, then we need to report the wrapped size as the desired width if it has lines that extend beyond the fixed wrapping width
 		// Note: We don't do this when auto-wrapping with a non-explicit width as it would cause a feedback loop in the Slate sizing logic
-		FVector2D TextLayoutSize = TextLayout->GetSize();
+		FVector2f TextLayoutSize = TextLayout->GetSize();
 		if (WrappingWidth > 0 && TextLayoutSize.X > WrappingWidth)
 		{
 			TextLayoutSize = TextLayout->GetWrappedSize();
@@ -4359,8 +4359,8 @@ bool FSlateEditableTextLayout::FTextInputMethodContext::GetTextBounds(const uint
 	const FTextLocation BeginLocation = CachedFlatOffsets.OffsetToTextLocation(BeginIndex);
 	const FTextLocation EndLocation = CachedFlatOffsets.OffsetToTextLocation(BeginIndex + Length);
 
-	const FVector2D BeginPosition = OwnerLayout->TextLayout->GetLocationAt(BeginLocation, false);
-	const FVector2D EndPosition = OwnerLayout->TextLayout->GetLocationAt(EndLocation, false);
+	const FVector2D BeginPosition = FVector2D(OwnerLayout->TextLayout->GetLocationAt(BeginLocation, false));
+	const FVector2D EndPosition = FVector2D(OwnerLayout->TextLayout->GetLocationAt(EndLocation, false));
 
 	const TArray< FTextLayout::FLineView >& LineViews = OwnerLayout->TextLayout->GetLineViews();
 	int32 LineViewIndex = OwnerLayout->TextLayout->GetLineViewIndexForTextLocation(BeginLocation, false);
@@ -4400,7 +4400,7 @@ void FSlateEditableTextLayout::FTextInputMethodContext::GetScreenBounds(FVector2
 	}
 
 	Position = FVector2D(CachedGeometry.AbsolutePosition);
-	Size = CachedGeometry.GetDrawSize();
+	Size = FVector2D(CachedGeometry.GetDrawSize());
 }
 
 void FSlateEditableTextLayout::FTextInputMethodContext::CacheWindow()

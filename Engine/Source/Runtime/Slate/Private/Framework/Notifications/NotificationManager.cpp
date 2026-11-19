@@ -46,7 +46,7 @@ void FSlateNotificationManager::FRegionalNotificationList::Arrange()
 	// If the app has a status bar push up notifications so that they don't overlap the status bar
 	static const float StausBarHeight = FAppStyle::Get().GetFloat("StatusBar.Height", nullptr, 0.0f);
 
-	const FVector2D ScaledOffset = NotificationManagerConstants::NotificationOffset;
+	const FVector2f ScaledOffset = FVector2f(NotificationManagerConstants::NotificationOffset);
 
 	// When notifications must be parented (pure Wayland), anchor to the parent window's client rect
 	// instead of the monitor work area. Other platforms keep the work-area anchor.
@@ -54,7 +54,7 @@ void FSlateNotificationManager::FRegionalNotificationList::Arrange()
 	const bool bAnchorToParent = FPlatformApplicationMisc::RequiresParentedNotifications() && PinnedAnchorWindow.IsValid();
 	const FSlateRect AnchorRect = bAnchorToParent ? PinnedAnchorWindow->GetClientRectInScreen() : Region;
 
-	FVector2D AnchorPoint(
+	FVector2f AnchorPoint(
 		AnchorRect.Right - ScaledOffset.X,
 		AnchorRect.Bottom - (ScaledOffset.Y + StausBarHeight));
 
@@ -71,9 +71,9 @@ void FSlateNotificationManager::FRegionalNotificationList::Arrange()
 			// On Linux the animation doesn't work at all for unknown reason likely related to SDL
 			PinnedWindow->SlatePrepass(FSlateApplicationBase::Get().GetApplicationScale() * PinnedWindow->GetDPIScaleFactor());
 #endif // PLATFORM_MAC
-			const FVector2D DesiredSize = PinnedWindow->GetDesiredSize();
+			const FVector2f DesiredSize = PinnedWindow->GetDesiredSize();
 
-			const FVector2D NewPosition(AnchorPoint.X - DesiredSize.X, AnchorPoint.Y - DesiredSize.Y - StackOffset);
+			const FVector2f NewPosition(AnchorPoint.X - DesiredSize.X, AnchorPoint.Y - DesiredSize.Y - StackOffset);
 
 			// Check if the point is inside the anchor area to prevent triggering change screen event
 			if (AnchorRect.ContainsPoint(NewPosition))

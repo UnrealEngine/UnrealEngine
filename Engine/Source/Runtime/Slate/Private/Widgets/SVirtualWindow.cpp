@@ -16,7 +16,7 @@ void SVirtualWindow::Construct(const FArguments& InArgs)
 	bVirtualWindow = true;
 	bIsFocusable = false;
 	bShouldResolveDeferred = true;
-	SetCachedSize(InArgs._Size);
+	SetCachedSize(FVector2f(InArgs._Size));
 	SetNativeWindow(MakeShareable(new FGenericWindow()));
 
 	ConstructWindowInternals();

@@ -35,7 +35,7 @@ int16 FSlateWidgetRun::GetBaseLine( float Scale ) const
 
 int16 FSlateWidgetRun::GetMaxHeight( float Scale ) const 
 {
-	return Info.Size.Get( Info.Widget->GetDesiredSize() ).Y * Scale;
+	return Info.Size.Get( FVector2D(Info.Widget->GetDesiredSize()) ).Y * Scale;
 }
 
 FVector2D FSlateWidgetRun::Measure( int32 StartIndex, int32 EndIndex, float Scale, const FRunTextContext& TextContext ) const 
@@ -45,7 +45,7 @@ FVector2D FSlateWidgetRun::Measure( int32 StartIndex, int32 EndIndex, float Scal
 		return FVector2D( 0, GetMaxHeight( Scale ) );
 	}
 
-	return Info.Size.Get( Info.Widget->GetDesiredSize() ) * Scale;
+	return Info.Size.Get( FVector2D(Info.Widget->GetDesiredSize()) ) * Scale;
 }
 
 int8 FSlateWidgetRun::GetKerning( int32 CurrentIndex, float Scale, const FRunTextContext& TextContext ) const 
@@ -55,7 +55,7 @@ int8 FSlateWidgetRun::GetKerning( int32 CurrentIndex, float Scale, const FRunTex
 
 TSharedRef< ILayoutBlock > FSlateWidgetRun::CreateBlock( int32 StartIndex, int32 EndIndex, FVector2D Size, const FLayoutBlockTextContext& TextContext, const TSharedPtr< IRunRenderer >& Renderer )
 {
-	return FDefaultLayoutBlock::Create( SharedThis( this ), FTextRange( StartIndex, EndIndex ), Size, TextContext, Renderer );
+	return FDefaultLayoutBlock::Create( SharedThis( this ), FTextRange( StartIndex, EndIndex ), FVector2f(Size), TextContext, Renderer );
 }
 
 int32 FSlateWidgetRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& TextArgs, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const

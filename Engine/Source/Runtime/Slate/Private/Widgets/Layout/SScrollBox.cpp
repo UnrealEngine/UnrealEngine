@@ -195,7 +195,7 @@ int32 SScrollPanel::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 	if (bHasNavigationMethod)
 	{
 		// Use the content size of the scrollbox to navigate to offscreen rendered widgets
-		const FVector2D ScrollPanelSize = FVector2D::Max(AllottedGeometry.Size, GetArrangedSize());
+		const FVector2f ScrollPanelSize = FVector2f::Max(AllottedGeometry.GetLocalSize(), FVector2f(GetArrangedSize()));
 		const FGeometry ScrollBoxGeometry = AllottedGeometry.MakeChild(ScrollPanelSize, FSlateLayoutTransform());
 		// Cull against the geometry the content is actually painted with, otherwise content that overflows the scroll
 		// box on the cross axis (e.g. centered content wider than the box) is culled even though it is drawn.
@@ -222,7 +222,7 @@ FVector2D SScrollPanel::ComputeDesiredSize(float) const
 			continue;
 		}
 
-		const FVector2D ChildDesiredSize = ThisSlot.GetWidget()->GetDesiredSize();
+		const FVector2D ChildDesiredSize = FVector2D(ThisSlot.GetWidget()->GetDesiredSize());
 		if (Orientation == Orient_Vertical)
 		{
 			ThisDesiredSize.X = FMath::Max(ChildDesiredSize.X + ThisSlot.GetPadding().GetTotalSpaceAlong<Orient_Horizontal>(), ThisDesiredSize.X);
@@ -508,7 +508,7 @@ float SScrollBox::GetScrollOffset() const
 UE::Slate::FDeprecateVector2DResult SScrollBox::GetScrollPanelContentSize() const
 {
 	UE::Slate::FDeprecateVector2DResult Size;
-	Size = ScrollPanel->GetArrangedSize();
+	Size = FVector2f(ScrollPanel->GetArrangedSize());
 	if (!bAllowContentToShrink || Size.IsNearlyZero())
 	{
 		Size = ScrollPanel->GetDesiredSize();

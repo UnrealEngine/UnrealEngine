@@ -125,8 +125,8 @@ int32 SVirtualJoystick::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 					OutDrawElements,
 					RetLayerId++,
 					AllottedGeometry.ToPaintGeometry(
-						Control.CorrectedVisualSize,
-						FSlateLayoutTransform(Control.VisualCenter - FVector2D(Control.CorrectedVisualSize.X * 0.5f, Control.CorrectedVisualSize.Y * 0.5f))
+						FVector2f(Control.CorrectedVisualSize),
+						FSlateLayoutTransform(FVector2f(Control.VisualCenter - FVector2D(Control.CorrectedVisualSize.X * 0.5f, Control.CorrectedVisualSize.Y * 0.5f)))
 					),
 					Control.Info.Image2->GetSlateBrush(),
 					ESlateDrawEffect::None,
@@ -140,8 +140,8 @@ int32 SVirtualJoystick::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 					OutDrawElements,
 					RetLayerId++,
 					AllottedGeometry.ToPaintGeometry(
-						Control.CorrectedThumbSize,
-						FSlateLayoutTransform(Control.VisualCenter + Control.ThumbPosition - FVector2D(Control.CorrectedThumbSize.X * 0.5f, Control.CorrectedThumbSize.Y * 0.5f))
+						FVector2f(Control.CorrectedThumbSize),
+						FSlateLayoutTransform(FVector2f(Control.VisualCenter + Control.ThumbPosition - FVector2D(Control.CorrectedThumbSize.X * 0.5f, Control.CorrectedThumbSize.Y * 0.5f)))
 					),
 					Control.Info.Image1->GetSlateBrush(),
 					ESlateDrawEffect::None,
@@ -168,7 +168,7 @@ FReply SVirtualJoystick::OnTouchStarted(const FGeometry& MyGeometry, const FPoin
 {
 //	UE_LOGF(LogTemp, Log, "Pointer index: %d", Event.GetPointerIndex());
 
-	FVector2D LocalCoord = MyGeometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
+	FVector2D LocalCoord = FVector2D(MyGeometry.AbsoluteToLocal(Event.GetScreenSpacePosition()));
 
 	for (int32 ControlIndex = 0; ControlIndex < Controls.Num(); ControlIndex++)
 	{
@@ -180,7 +180,7 @@ FReply SVirtualJoystick::OnTouchStarted(const FGeometry& MyGeometry, const FPoin
 			if (PositionIsInside(Control.CorrectedCenter, LocalCoord, Control.CorrectedInteractionSize))
 			{
 				// Align Joystick inside of Screen
-				AlignBoxIntoScreen(LocalCoord, Control.CorrectedVisualSize, MyGeometry.GetLocalSize());
+				AlignBoxIntoScreen(LocalCoord, Control.CorrectedVisualSize, FVector2D(MyGeometry.GetLocalSize()));
 
 				Control.CapturedPointerIndex = Event.GetPointerIndex();
 
@@ -193,7 +193,7 @@ FReply SVirtualJoystick::OnTouchStarted(const FGeometry& MyGeometry, const FPoin
 						Control.VisualCenter = LocalCoord;
 					}
 
-					if (HandleTouch(ControlIndex, LocalCoord, MyGeometry.GetLocalSize())) // Never fail!
+					if (HandleTouch(ControlIndex, LocalCoord, FVector2D(MyGeometry.GetLocalSize()))) // Never fail!
 					{
 						return FReply::Handled().CaptureMouse(SharedThis(this));
 					}
@@ -217,7 +217,7 @@ FReply SVirtualJoystick::OnTouchStarted(const FGeometry& MyGeometry, const FPoin
 
 FReply SVirtualJoystick::OnTouchMoved(const FGeometry& MyGeometry, const FPointerEvent& Event)
 {
-	FVector2D LocalCoord = MyGeometry.AbsoluteToLocal( Event.GetScreenSpacePosition() );
+	FVector2D LocalCoord = FVector2D(MyGeometry.AbsoluteToLocal( Event.GetScreenSpacePosition() ));
 
 	for (int32 ControlIndex = 0; ControlIndex < Controls.Num(); ControlIndex++)
 	{
@@ -230,7 +230,7 @@ FReply SVirtualJoystick::OnTouchMoved(const FGeometry& MyGeometry, const FPointe
 			{
 				return FReply::Unhandled();
 			}
-			else if (HandleTouch(ControlIndex, LocalCoord, MyGeometry.GetLocalSize()))
+			else if (HandleTouch(ControlIndex, LocalCoord, FVector2D(MyGeometry.GetLocalSize())))
 			{
 				return FReply::Handled();
 			}
@@ -370,7 +370,7 @@ void SVirtualJoystick::Tick(const FGeometry& AllottedGeometry, const double InCu
 					Control.VisualCenter = Control.NextCenter;
 				}
 
-				HandleTouch(ControlIndex, Control.NextCenter, AllottedGeometry.GetLocalSize());
+				HandleTouch(ControlIndex, Control.NextCenter, FVector2D(AllottedGeometry.GetLocalSize()));
 			}
 		}
 

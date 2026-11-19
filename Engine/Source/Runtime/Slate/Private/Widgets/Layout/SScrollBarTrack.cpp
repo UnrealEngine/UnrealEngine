@@ -60,23 +60,23 @@ void SScrollBarTrack::OnArrangeChildren(const FGeometry& AllottedGeometry, FArra
 		FTrackSizeInfo TrackSizeInfo = this->GetTrackSizeInfo(AllottedGeometry);
 
 		// Arrange top half of the track
-		FVector2D ChildSize = (Orientation == Orient_Horizontal)
-			? FVector2D(TrackSizeInfo.ThumbStart, Height)
-			: FVector2D(Width, TrackSizeInfo.ThumbStart);
+		FVector2f ChildSize = (Orientation == Orient_Horizontal)
+			? FVector2f(TrackSizeInfo.ThumbStart, Height)
+			: FVector2f(Width, TrackSizeInfo.ThumbStart);
 
-		FVector2D ChildPos(0, 0);
+		FVector2f ChildPos(0, 0);
 		ArrangedChildren.AddWidget(
 			AllottedGeometry.MakeChild(Children[TOP_SLOT_INDEX].GetWidget(), ChildPos, ChildSize)
 			);
 
 		// Arrange bottom half of the track
 		ChildPos = (Orientation == Orient_Horizontal)
-			? FVector2D(TrackSizeInfo.GetThumbEnd(), 0)
-			: FVector2D(0, TrackSizeInfo.GetThumbEnd());
+			? FVector2f(TrackSizeInfo.GetThumbEnd(), 0)
+			: FVector2f(0, TrackSizeInfo.GetThumbEnd());
 
 		ChildSize = (Orientation == Orient_Horizontal)
-			? FVector2D(AllottedGeometry.GetLocalSize().X - TrackSizeInfo.GetThumbEnd(), Height)
-			: FVector2D(Width, AllottedGeometry.GetLocalSize().Y - TrackSizeInfo.GetThumbEnd());
+			? FVector2f(AllottedGeometry.GetLocalSize().X - TrackSizeInfo.GetThumbEnd(), Height)
+			: FVector2f(Width, AllottedGeometry.GetLocalSize().Y - TrackSizeInfo.GetThumbEnd());
 
 		ArrangedChildren.AddWidget(
 			AllottedGeometry.MakeChild(Children[BOTTOM_SLOT_INDEX].GetWidget(), ChildPos, ChildSize)
@@ -84,12 +84,12 @@ void SScrollBarTrack::OnArrangeChildren(const FGeometry& AllottedGeometry, FArra
 
 		// Arrange the thumb
 		ChildPos = (Orientation == Orient_Horizontal)
-			? FVector2D(TrackSizeInfo.ThumbStart, 0)
-			: FVector2D(0, TrackSizeInfo.ThumbStart);
+			? FVector2f(TrackSizeInfo.ThumbStart, 0)
+			: FVector2f(0, TrackSizeInfo.ThumbStart);
 
 		ChildSize = (Orientation == Orient_Horizontal)
-			? FVector2D(TrackSizeInfo.ThumbSize, Height)
-			: FVector2D(Width, TrackSizeInfo.ThumbSize);
+			? FVector2f(TrackSizeInfo.ThumbSize, Height)
+			: FVector2f(Width, TrackSizeInfo.ThumbSize);
 
 		ArrangedChildren.AddWidget(
 			AllottedGeometry.MakeChild(Children[THUMB_SLOT_INDEX].GetWidget(), ChildPos, ChildSize)
@@ -99,7 +99,7 @@ void SScrollBarTrack::OnArrangeChildren(const FGeometry& AllottedGeometry, FArra
 	{
 		// No thumb is visible, so just show the top half of the track at the current width/height
 		ArrangedChildren.AddWidget(
-			AllottedGeometry.MakeChild(Children[TOP_SLOT_INDEX].GetWidget(), FVector2D(0, 0), FVector2D(Width, Height))
+			AllottedGeometry.MakeChild(Children[TOP_SLOT_INDEX].GetWidget(), FVector2f(0, 0), FVector2f(Width, Height))
 			);
 	}
 }

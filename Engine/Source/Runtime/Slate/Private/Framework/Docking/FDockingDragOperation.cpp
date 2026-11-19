@@ -33,7 +33,7 @@ void FDockingDragOperation::OnDrop( bool bDropWasHandled, const FPointerEvent& M
 {
 	check(CursorDecoratorWindow.IsValid());
 
-	const FVector2D WindowSize = CursorDecoratorWindow->GetSizeInScreen();
+	const FVector2D WindowSize = FVector2D(CursorDecoratorWindow->GetSizeInScreen());
 
 	TabBeingDragged->SetDraggedOverDockArea( NULL );
 
@@ -75,9 +75,9 @@ void FDockingDragOperation::OnDragged( const FDragDropEvent& DragDropEvent )
 	if ( !bPreviewingTarget )
 	{
 		// The tab is being dragged. Move the the decorator window to match the cursor position.
-		FVector2D TargetPosition = DragDropEvent.GetScreenSpacePosition() - GetDecoratorOffsetFromCursor();
+		FVector2D TargetPosition = FVector2D(DragDropEvent.GetScreenSpacePosition()) - GetDecoratorOffsetFromCursor();
 		CursorDecoratorWindow->UpdateMorphTargetShape( FSlateRect(TargetPosition.X, TargetPosition.Y, TargetPosition.X + LastContentSize.X, TargetPosition.Y + LastContentSize.Y) );	
-		CursorDecoratorWindow->MoveWindowTo( TargetPosition );
+		CursorDecoratorWindow->MoveWindowTo( FVector2f(TargetPosition) );
 	}
 }
 	
@@ -119,7 +119,7 @@ void FDockingDragOperation::OnTabWellLeft( const TSharedRef<class SDockingTabWel
 	Sequence.AddCurve( 0, 0.05f, ECurveEaseFunction::QuadOut );
 	CursorDecoratorWindow->MorphToShape( Sequence, CursorDecoratorWindow->GetOpacity(), CursorDecoratorWindow->GetMorphTargetShape() );
 
-	LastContentSize = DesiredSizeFrom( DockNodeGeometry.GetLocalSize() );
+	LastContentSize = DesiredSizeFrom( FVector2D(DockNodeGeometry.GetLocalSize()) );
 
 	CursorDecoratorStackNode->OpenTab(TabBeingDragged.ToSharedRef());
 
@@ -313,9 +313,9 @@ FDockingDragOperation::FDockingDragOperation( const TSharedRef<SDockTab>& InTabT
 	if (!TabStackOfOrigin.IsValid())
 	{
 		// No parent, open the window right away
-		CursorDecoratorWindow->Resize(OwnerAreaSize);
+		CursorDecoratorWindow->Resize(FVector2f(OwnerAreaSize));
 		CursorDecoratorWindow->ShowWindow();
-		CursorDecoratorWindow->ReshapeWindow(FSlateRect(FVector2D(0.0, 0.0), OwnerAreaSize));
+		CursorDecoratorWindow->ReshapeWindow(FSlateRect(FVector2f(0.f, 0.f), FVector2f(OwnerAreaSize)));
 
 		CursorDecoratorStackNode->OpenTab(TabBeingDragged.ToSharedRef());
 		TabBeingDragged->SetDraggedOverDockArea(NULL);
@@ -333,7 +333,7 @@ FDockingDragOperation::FDockingDragOperation( const TSharedRef<SDockTab>& InTabT
 const FVector2D FDockingDragOperation::GetDecoratorOffsetFromCursor()
 {
 	const ETabRole RoleToUse = TabBeingDragged->GetVisualTabRole();
-	const FVector2D TabDesiredSize = TabBeingDragged->GetDesiredSize();
+	const FVector2D TabDesiredSize = FVector2D(TabBeingDragged->GetDesiredSize());
 	const FVector2D MaxTabSize = FDockingConstants::GetMaxTabSizeFor(RoleToUse);
 
 	// The dragged tab is the only tab of the drag window, so use its width in a well as wide as that window
@@ -362,14 +362,14 @@ void FDockingDragOperation::DroppedOntoNothing()
 		return;
 	}
 
-	const FVector2D PositionToDrop = CursorDecoratorWindow->GetPositionInScreen();
+	const FVector2D PositionToDrop = FVector2D(CursorDecoratorWindow->GetPositionInScreen());
 
 	const float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(PositionToDrop.X, PositionToDrop.Y);
 
 	const TSharedPtr<SWindow> NewWindowParent = MyTabManager->GetPrivateApi().GetParentWindow();
 	// An interrupted drag can reach here before OnDragged ever sized the decorator, which would make a
 	// zero-sized window. Fall back to the size captured at drag start.
-	FVector2D DroppedContentSize = CursorDecoratorWindow->GetSizeInScreen();
+	FVector2D DroppedContentSize = FVector2D(CursorDecoratorWindow->GetSizeInScreen());
 	if (DroppedContentSize.X < 1.0 || DroppedContentSize.Y < 1.0)
 	{
 		DroppedContentSize = LastContentSize;
@@ -379,7 +379,7 @@ void FDockingDragOperation::DroppedOntoNothing()
 		MyTabManager.ToSharedRef(),
 		NewWindowParent,
 		PositionToDrop / DPIScale,
-		SWindow::ComputeWindowSizeForContent(DroppedContentSize)
+		FVector2D(SWindow::ComputeWindowSizeForContent(FVector2f(DroppedContentSize)))
 	);
 
 	TabOwnerAreaOfOrigin->GetTabManager()->GetPrivateApi().SetCanDoDeferredLayoutSave(true);

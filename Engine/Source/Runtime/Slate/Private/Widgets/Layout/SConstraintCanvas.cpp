@@ -248,13 +248,13 @@ void SConstraintCanvas::ArrangeLayeredChildren(const FGeometry& AllottedGeometry
 
 				const FVector2D SlotSize = FVector2D(Offset.Right, Offset.Bottom);
 
-				const FVector2D Size = AutoSize ? CurWidget->GetDesiredSize() : SlotSize;
+				const FVector2f Size = AutoSize ? CurWidget->GetDesiredSize() : FVector2f(SlotSize);
 
 				// Calculate the offset based on the pivot position.
-				FVector2D AlignmentOffset = Size * Alignment;
+				FVector2f AlignmentOffset = Size * FVector2f(Alignment);
 
 				// Calculate the local position based on the anchor and position offset.
-				FVector2D LocalPosition, LocalSize;
+				FVector2f LocalPosition, LocalSize;
 
 				// Calculate the position and size based on the horizontal stretch or non-stretch
 				if (bIsHorizontalStretch)
@@ -375,7 +375,7 @@ FVector2D SConstraintCanvas::ComputeDesiredSize( float ) const
 
 			const bool AutoSize = CurChild.GetAutoSize();
 
-			const FVector2D Size = AutoSize ? Widget->GetDesiredSize() : SlotSize;
+			const FVector2f Size = AutoSize ? Widget->GetDesiredSize() : FVector2f(SlotSize);
 
 			const bool bIsDockedHorizontally = ( Anchors.Minimum.X == Anchors.Maximum.X ) && ( Anchors.Minimum.X == 0 || Anchors.Minimum.X == 1 );
 			const bool bIsDockedVertically = ( Anchors.Minimum.Y == Anchors.Maximum.Y ) && ( Anchors.Minimum.Y == 0 || Anchors.Minimum.Y == 1 );

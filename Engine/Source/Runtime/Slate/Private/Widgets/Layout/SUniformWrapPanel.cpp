@@ -122,8 +122,8 @@ void SUniformWrapPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FA
 
 				ArrangedChildren.AddWidget(ChildVisibility,
 					AllottedGeometry.MakeChild(Child.GetWidget(),
-					FVector2D(CellSize.X*col + XAxisResult.Offset + LeftSlop, CellSize.Y*row + YAxisResult.Offset),
-					FVector2D(XAxisResult.Size, YAxisResult.Size)
+					FVector2f(FVector2D(CellSize.X*col + XAxisResult.Offset + LeftSlop, CellSize.Y*row + YAxisResult.Offset)),
+					FVector2f(XAxisResult.Size, YAxisResult.Size)
 					));
 
 				VisibleChildIndex++;
@@ -135,7 +135,7 @@ void SUniformWrapPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FA
 FVector2D SUniformWrapPanel::ComputeUniformCellSize() const
 {
 	FVector2D MaxChildDesiredSize = FVector2D::ZeroVector;
-	const FVector2D SlotPaddingDesiredSize = SlotPadding.Get().GetDesiredSize();
+	const FVector2D SlotPaddingDesiredSize = FVector2D(SlotPadding.Get().GetDesiredSize());
 	
 	const float CachedMinDesiredSlotWidth = MinDesiredSlotWidth.Get();
 	const float CachedMinDesiredSlotHeight = MinDesiredSlotHeight.Get();
@@ -152,7 +152,7 @@ FVector2D SUniformWrapPanel::ComputeUniformCellSize() const
 		const FSlot& Child = Children[ ChildIndex ];
 		if (Child.GetWidget()->GetVisibility() != EVisibility::Collapsed)
 		{
-			FVector2D ChildDesiredSize = Child.GetWidget()->GetDesiredSize();
+			FVector2D ChildDesiredSize = FVector2D(Child.GetWidget()->GetDesiredSize());
 			if (!ChildDesiredSize.IsZero())
 			{
 				NumVisibleChildren++;
@@ -181,7 +181,7 @@ FVector2D SUniformWrapPanel::ComputeDesiredSize( float ) const
 	{
 		// Try to use the current geometry. If the preferred width or geometry isn't available
 		// then try to make a square.
-		const FVector2D& LocalSize = GetTickSpaceGeometry().GetLocalSize();
+		const FVector2D LocalSize = FVector2D(GetTickSpaceGeometry().GetLocalSize());
 		if (!LocalSize.IsZero()) 
 		{
 			NumColumns = NumColumnsOverride.Get() != 0 ? NumColumnsOverride.Get() : 

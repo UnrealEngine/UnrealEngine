@@ -134,7 +134,7 @@ FVector2D FSlateTextBlockLayout::ComputeDesiredSize(const FWidgetDesiredSizeArgs
 	// We need to update our size if the text layout has become dirty
 	TextLayout->UpdateIfNeeded();
 
-	return TextLayout->GetSize();
+	return FVector2D(TextLayout->GetSize());
 }
 
 FVector2D FSlateTextBlockLayout::ComputeDesiredSize(const FWidgetDesiredSizeArgs& InWidgetArgs, const float InScale, const FTextBlockStyle& InTextStyle)
@@ -215,13 +215,13 @@ FVector2D FSlateTextBlockLayout::ComputeDesiredSize(const FWidgetArgs& InWidgetA
 	// We need to update our size if the text layout has become dirty
 	TextLayout->UpdateIfNeeded();
 
-	return TextLayout->GetSize();
+	return FVector2D(TextLayout->GetSize());
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FVector2D FSlateTextBlockLayout::GetDesiredSize() const
 {
-	return TextLayout->GetSize();
+	return FVector2D(TextLayout->GetSize());
 }
 
 float FSlateTextBlockLayout::GetLayoutScale() const

@@ -27,7 +27,7 @@ FVector2D FSlatePasswordRun::Measure(int32 BeginIndex, int32 EndIndex, float Sca
 
 	// We draw the password text, so that's what we need to measure
 	const FString PasswordString = BuildPasswordString(EndIndex - BeginIndex);
-	return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(PasswordString, Style.Font, Scale) + ShadowOffsetToApply;
+	return FVector2D(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(PasswordString, Style.Font, Scale)) + ShadowOffsetToApply;
 }
 
 int8 FSlatePasswordRun::GetKerning(int32 CurrentIndex, float Scale, const FRunTextContext& TextContext) const

@@ -40,7 +40,7 @@ void SDPIScaler::OnArrangeChildren( const FGeometry& AllottedGeometry, FArranged
 
 		ArrangedChildren.AddWidget( AllottedGeometry.MakeChild(
 			this->ChildSlot.GetWidget(),
-			FVector2D::ZeroVector,
+			FVector2f::ZeroVector,
 			AllottedGeometry.GetLocalSize() / MyDPIScale,
 			MyDPIScale
 		));
@@ -52,9 +52,9 @@ FVector2D SDPIScaler::ComputeDesiredSize( float ) const
 	float DPIScaleValue = DPIScaleAttribute.Get();
 	if (ensure(DPIScaleValue > 0.f))
 	{
-		return DPIScaleValue * ChildSlot.GetWidget()->GetDesiredSize();
+		return FVector2D(DPIScaleValue * ChildSlot.GetWidget()->GetDesiredSize());
 	}
-	return ChildSlot.GetWidget()->GetDesiredSize();
+	return FVector2D(ChildSlot.GetWidget()->GetDesiredSize());
 }
 
 FChildren* SDPIScaler::GetChildren()

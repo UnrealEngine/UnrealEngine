@@ -422,7 +422,7 @@ public:
 		// On first tick, check mouse cursor position.
 		if (ResponseToMouseUp == EResponseToMouseUp::Undetermined)
 		{
-			FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+			FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 
 			if (AllottedGeometry.IsUnderLocation(CursorPos))
 			{

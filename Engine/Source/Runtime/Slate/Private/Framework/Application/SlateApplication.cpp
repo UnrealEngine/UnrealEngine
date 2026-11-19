@@ -3899,7 +3899,7 @@ void FSlateApplication::ProcessReply( const FWidgetPath& CurrentEventPath, const
 		TOptional<FIntPoint> RequestedMousePos = TheReply.GetRequestedMousePos();
 		if (RequestedMousePos.IsSet())
 		{
-			SlateUser->SetCursorPosition(RequestedMousePos.GetValue());
+			SlateUser->SetCursorPosition(FVector2f(RequestedMousePos.GetValue()));
 		}
 
 		if (TheReply.GetMouseLockWidget())
@@ -5630,7 +5630,7 @@ bool FSlateApplication::IsGameFakingTouchEvents() const
 
 bool FSlateApplication::OnMouseDown(const TSharedPtr< FGenericWindow >& PlatformWindow, const EMouseButtons::Type Button)
 {
-	return OnMouseDown(PlatformWindow, Button, GetCursorPos());
+	return OnMouseDown(PlatformWindow, Button, FVector2D(GetCursorPos()));
 }
 
 bool FSlateApplication::OnMouseDown( const TSharedPtr< FGenericWindow >& PlatformWindow, const EMouseButtons::Type Button, const FVector2D CursorPos )
@@ -5656,7 +5656,7 @@ bool FSlateApplication::OnMouseDown( const TSharedPtr< FGenericWindow >& Platfor
 	FPointerEvent MouseEvent(
 		GetUserIndexForMouse(),
 		CursorPointerIndex,
-		CursorPos,
+		FVector2f(CursorPos),
 		GetLastCursorPos(),
 		PressedMouseButtons,
 		Key,
@@ -6386,7 +6386,7 @@ bool FSlateApplication::RoutePointerMoveEvent(const FWidgetPath& WidgetsUnderPoi
 
 bool FSlateApplication::OnMouseDoubleClick( const TSharedPtr< FGenericWindow >& PlatformWindow, const EMouseButtons::Type Button )
 {
-	return OnMouseDoubleClick(PlatformWindow, Button, GetCursorPos());
+	return OnMouseDoubleClick(PlatformWindow, Button, FVector2D(GetCursorPos()));
 }
 
 bool FSlateApplication::OnMouseDoubleClick( const TSharedPtr< FGenericWindow >& PlatformWindow, const EMouseButtons::Type Button, const FVector2D CursorPos )
@@ -6408,7 +6408,7 @@ bool FSlateApplication::OnMouseDoubleClick( const TSharedPtr< FGenericWindow >& 
 	FPointerEvent MouseEvent(
 		GetUserIndexForMouse(),
 		CursorPointerIndex,
-		CursorPos,
+		FVector2f(CursorPos),
 		GetLastCursorPos(),
 		PressedMouseButtons,
 		Key,
@@ -6483,7 +6483,7 @@ FReply FSlateApplication::RoutePointerDoubleClickEvent(const FWidgetPath& Widget
 
 bool FSlateApplication::OnMouseUp( const EMouseButtons::Type Button )
 {
-	return OnMouseUp(Button, GetCursorPos());
+	return OnMouseUp(Button, FVector2D(GetCursorPos()));
 }
 
 bool FSlateApplication::OnMouseUp( const EMouseButtons::Type Button, const FVector2D CursorPos )
@@ -6516,7 +6516,7 @@ bool FSlateApplication::OnMouseUp( const EMouseButtons::Type Button, const FVect
 	FPointerEvent MouseEvent(
 		GetUserIndexForMouse(),
 		CursorPointerIndex,
-		CursorPos,
+		FVector2f(CursorPos),
 		GetLastCursorPos(),
 		PressedMouseButtons,
 		Key,
@@ -6580,7 +6580,7 @@ bool FSlateApplication::ProcessMouseButtonUpEvent( const FPointerEvent& MouseEve
 
 bool FSlateApplication::OnMouseWheel( const float Delta )
 {
-	return OnMouseWheel(Delta, GetCursorPos());
+	return OnMouseWheel(Delta, FVector2D(GetCursorPos()));
 }
 
 bool FSlateApplication::OnMouseWheel( const float Delta, const FVector2D CursorPos )
@@ -6588,8 +6588,8 @@ bool FSlateApplication::OnMouseWheel( const float Delta, const FVector2D CursorP
 	FPointerEvent MouseWheelEvent(
 		GetUserIndexForMouse(),
 		CursorPointerIndex,
-		CursorPos,
-		CursorPos,
+		FVector2f(CursorPos),
+		FVector2f(CursorPos),
 		PressedMouseButtons,
 		EKeys::Invalid,
 		Delta,
@@ -6783,7 +6783,7 @@ bool FSlateApplication::OnRawMouseMove( const int32 X, const int32 Y )
 		// convert to touch event if we are faking it
 		if (bIsFakingTouched)
 		{
-			return OnTouchMoved(GetCursorPos(), 1.0f, 0, FSlateApplicationBase::SlateAppPrimaryPlatformUser, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
+			return OnTouchMoved(FVector2D(GetCursorPos()), 1.0f, 0, FSlateApplicationBase::SlateAppPrimaryPlatformUser, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
 		}
 
 		// Throw out the mouse move event if we're faking touch events but the mouse button isn't down.
@@ -7174,7 +7174,7 @@ bool FSlateApplication::HandleTouchGesture( FPlatformUserId PlatformUserId, FInp
 		PlatformApplication->GetModifierKeys(),
 		GestureType,
 		GesturePhase,
-		Delta,
+		FVector2f(Delta),
 		bIsDirectionInvertedFromDevice,
 		UserIndex
 	);
@@ -7242,8 +7242,8 @@ bool FSlateApplication::OnTouchStarted( const TSharedPtr< FGenericWindow >& Plat
 	FPointerEvent PointerEvent(
 		DeviceId,
 		TouchIndex,
-		Location,
-		Location,
+		FVector2f(Location),
+		FVector2f(Location),
 		Force,
 		/*bPressLeftMouseButton*/true,
 		/*bInIsForceChanged*/false,
@@ -7274,7 +7274,7 @@ bool FSlateApplication::OnTouchMoved( const FVector2D& Location, float Force, in
 		FPointerEvent PointerEvent(
 			DeviceID,
 			TouchIndex,
-			Location,
+			FVector2f(Location),
 			User->GetPreviousPointerPosition(TouchIndex),
 			Force,
 			/*bPressLeftMouseButton*/true,
@@ -7308,8 +7308,8 @@ bool FSlateApplication::OnTouchEnded( const FVector2D& Location, int32 TouchInde
 		FPointerEvent PointerEvent(
 			DeviceID,
 			TouchIndex,
-			Location,
-			Location,
+			FVector2f(Location),
+			FVector2f(Location),
 			/*InForce*/0.0f,
 			/*bPressLeftMouseButton*/true,
 			/*bInIsForceChanged*/false,
@@ -7342,8 +7342,8 @@ bool FSlateApplication::OnTouchForceChanged(const FVector2D& Location, float For
 		FPointerEvent PointerEvent(
 			DeviceID,
 			TouchIndex,
-			Location,
-			Location,
+			FVector2f(Location),
+			FVector2f(Location),
 			Force,
 			/*bPressLeftMouseButton*/true,
 			/*bInIsForceChanged*/true,
@@ -7367,7 +7367,7 @@ bool FSlateApplication::OnTouchFirstMove(const FVector2D& Location, float Force,
 		FPointerEvent PointerEvent(
 			DeviceID,
 			TouchIndex,
-			Location,
+			FVector2f(Location),
 			User->GetPreviousPointerPosition(TouchIndex),
 			Force,
 			/*bPressLeftMouseButton*/true,

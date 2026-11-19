@@ -1593,9 +1593,9 @@ void SMultiBoxWidget::UpdateDropAreaPreviewBlock( TSharedRef<const FMultiBlock> 
 	const EMultiBlockType BlockType = DragDropContent->BlockType;
 	FName OriginMultiBox = DragDropContent->OriginMultiBox;
 
-	FVector2D LocalDragPos = DragAreaGeometry.AbsoluteToLocal( DragPos );
+	FVector2D LocalDragPos = FVector2D(DragAreaGeometry.AbsoluteToLocal( FVector2f(DragPos) ));
 
-	FVector2D DrawSize = DragAreaGeometry.GetDrawSize();
+	FVector2D DrawSize = FVector2D(DragAreaGeometry.GetDrawSize());
 
 	bool bIsDraggingSection = DragDropContent->bIsDraggingSection;
 
@@ -1736,7 +1736,7 @@ void SMultiBoxWidget::OnCustomCommandDragEnter( TSharedRef<const FMultiBlock> Mu
 	{
 		TSharedPtr<FUICommandDragDropOp> DragDropContent = StaticCastSharedPtr<FUICommandDragDropOp>( DragDropEvent.GetOperation() );
 
-		UpdateDropAreaPreviewBlock( MultiBlock, DragDropContent, MyGeometry, DragDropEvent.GetScreenSpacePosition() );
+		UpdateDropAreaPreviewBlock( MultiBlock, DragDropContent, MyGeometry, FVector2D(DragDropEvent.GetScreenSpacePosition()) );
 	}
 }
 
@@ -1746,7 +1746,7 @@ void SMultiBoxWidget::OnCustomCommandDragged( TSharedRef<const FMultiBlock> Mult
 	{
 		TSharedPtr<FUICommandDragDropOp> DragDropContent = StaticCastSharedPtr<FUICommandDragDropOp>( DragDropEvent.GetOperation() );
 
-		UpdateDropAreaPreviewBlock( MultiBlock, DragDropContent, MyGeometry, DragDropEvent.GetScreenSpacePosition() );
+		UpdateDropAreaPreviewBlock( MultiBlock, DragDropContent, MyGeometry, FVector2D(DragDropEvent.GetScreenSpacePosition()) );
 	}
 }
 

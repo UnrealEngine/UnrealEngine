@@ -1888,8 +1888,8 @@ TSharedPtr<SDockTab> FTabManager::InvokeTab_Internal(const FTabId& TabId, bool b
 			Tab.ToSharedRef(),
 			AsShared(),
 			NewWindowParent,
-			Tab->GetContent()->GetTickSpaceGeometry().LocalToAbsolute(FVector2D(0, 0)),
-			SWindow::ComputeWindowSizeForContent(Tab->GetContent()->GetTickSpaceGeometry().GetLocalSize())
+			FVector2D(Tab->GetContent()->GetTickSpaceGeometry().LocalToAbsolute(FVector2f(0.f, 0.f))),
+			FVector2D(SWindow::ComputeWindowSizeForContent(Tab->GetContent()->GetTickSpaceGeometry().GetLocalSize()))
 		);
 
 		// Let every widget under this tab manager know that this tab has found a new home.
@@ -2235,7 +2235,7 @@ TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayou
 			TSharedRef<SWindow> NewWindow = (bAutoPlacement)
 				? SNew(SWindow)
 					.AutoCenter( EAutoCenter::PreferredWorkArea )
-					.ClientSize( NodeAsArea->UnscaledWindowSize )
+					.ClientSize( FVector2f(NodeAsArea->UnscaledWindowSize) )
 					.CreateTitleBar( false )
 #if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
 					// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
@@ -2245,8 +2245,8 @@ TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayou
 					.IsInitiallyMaximized( NodeAsArea->bIsMaximized )
 				: SNew(SWindow)
 					.AutoCenter( EAutoCenter::None )
-					.ScreenPosition( NodeAsArea->UnscaledWindowPosition )
-					.ClientSize( NodeAsArea->UnscaledWindowSize )
+					.ScreenPosition( FVector2f(NodeAsArea->UnscaledWindowPosition) )
+					.ClientSize( FVector2f(NodeAsArea->UnscaledWindowSize) )
 					.CreateTitleBar( false )
 #if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
 					// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
@@ -2313,7 +2313,7 @@ TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayou
 					 * This code should be refactored to be shared with the window logic also it doesn't support multi DPI scale factor across multiple monitor
 					 */
 					const float DPIScaleFactor = ParentWindow->GetDPIScaleFactor();
-					UE::Slate::FDeprecateVector2DResult WindowSize = ParentWindow->GetWindowSizeFromClientSize(NodeAsArea->UnscaledWindowSize * DPIScaleFactor, DPIScaleFactor);
+					UE::Slate::FDeprecateVector2DResult WindowSize = ParentWindow->GetWindowSizeFromClientSize(FVector2f(NodeAsArea->UnscaledWindowSize * DPIScaleFactor), DPIScaleFactor);
 
 					// The saved size excludes the non maximized border, but for a maximized window GetWindowSizeFromClientSize
 					// adds the maximized one, which is 0 for borderless windows. Swap it for the non maximized border here
@@ -2345,7 +2345,7 @@ TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayou
 						WindowPosition.Y = PreferredWorkArea.Top;
 					}
 
-					ParentWindow->ReshapeWindow(WindowPosition, WindowSize);
+					ParentWindow->ReshapeWindow(FVector2f(WindowPosition), WindowSize);
 					if (NodeAsArea->bIsMaximized)
 					{
 						ParentWindow->Maximize();

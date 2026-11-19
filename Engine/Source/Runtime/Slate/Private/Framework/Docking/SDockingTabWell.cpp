@@ -155,7 +155,7 @@ void SDockingTabWell::OnArrangeChildren( const FGeometry& AllottedGeometry, FArr
 			XOffset += DraggedChildWidthWithOverlap;
 		}
 
-		ArrangedChildren.AddWidget( AllottedGeometry.MakeChild(CurTab, FVector2D(XOffset, 0), ChildSizeToUse) );
+		ArrangedChildren.AddWidget( AllottedGeometry.MakeChild(CurTab, FVector2f(ChildSizeToUse), FSlateLayoutTransform(FVector2f(XOffset, 0.f))) );
 
 		XOffset += ChildWidthWithOverlap;
 	}
@@ -164,7 +164,7 @@ void SDockingTabWell::OnArrangeChildren( const FGeometry& AllottedGeometry, FArr
 	if ( TabBeingDragged.IsValid() )
 	{
 		const FVector2D ChildSizeToUse = GetTabSize(TabBeingDragged, TabSizing);
-		ArrangedChildren.AddWidget( AllottedGeometry.MakeChild( TabBeingDragged.ToSharedRef(), FVector2D(ChildBeingDraggedOffset,0), ChildSizeToUse) );
+		ArrangedChildren.AddWidget( AllottedGeometry.MakeChild( TabBeingDragged.ToSharedRef(), FVector2f(ChildSizeToUse), FSlateLayoutTransform(FVector2f(ChildBeingDraggedOffset, 0.f))) );
 	}
 }
 
@@ -335,7 +335,7 @@ bool SDockingTabWell::WouldOverflow( float WellWidth ) const
 	}
 
 	const FGeometry& WellGeometry = GetCachedGeometry();
-	const FGeometry TestGeometry = WellGeometry.MakeChild(FVector2D(WellWidth, WellGeometry.GetLocalSize().Y), FSlateLayoutTransform());
+	const FGeometry TestGeometry = WellGeometry.MakeChild(FVector2f(WellWidth, WellGeometry.GetLocalSize().Y), FSlateLayoutTransform());
 	return GetMaxScrollOffset(TestGeometry) > 0.f;
 }
 
@@ -545,7 +545,7 @@ FVector2D SDockingTabWell::ComputeDesiredSize( float ) const
 		// Tab being dragged is computed later
 		if(SomeTab != TabBeingDragged)
 		{
-			const FVector2D SomeTabDesiredSize = SomeTab->GetDesiredSize();
+			const FVector2D SomeTabDesiredSize = FVector2D(SomeTab->GetDesiredSize());
 			DesiredSizeResult.X += SomeTabDesiredSize.X;
 			DesiredSizeResult.Y = FMath::Max(SomeTabDesiredSize.Y, DesiredSizeResult.Y);
 		}
@@ -553,7 +553,7 @@ FVector2D SDockingTabWell::ComputeDesiredSize( float ) const
 
 	if ( TabBeingDragged.IsValid() )
 	{
-		const FVector2D SomeTabDesiredSize = TabBeingDragged->GetDesiredSize();
+		const FVector2D SomeTabDesiredSize = FVector2D(TabBeingDragged->GetDesiredSize());
 		DesiredSizeResult.X += SomeTabDesiredSize.X;
 		DesiredSizeResult.Y = FMath::Max(SomeTabDesiredSize.Y, DesiredSizeResult.Y);
 	}
@@ -726,7 +726,7 @@ FReply SDockingTabWell::StartDraggingTab( TSharedRef<SDockTab> TabToStartDraggin
 				TabToStartDragging,
 				InTabGrabOffsetFraction,
 				DockArea.ToSharedRef(),
-				ParentTabStackPtr.Pin()->GetTabStackGeometry().GetLocalSize()
+				FVector2D(ParentTabStackPtr.Pin()->GetTabStackGeometry().GetLocalSize())
 			);
 
 		return FReply::Handled().BeginDragDrop( DragDropOperation );

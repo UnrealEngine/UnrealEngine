@@ -357,7 +357,7 @@ void SClippingHorizontalBox::OnArrangeChildren(const FGeometry& AllottedGeometry
 		}
 
 		FGeometry& Geometry = ArrangedChildren[Index].Geometry;
-		const FVector2D WrapButtonSize = FVector2D(Info->Width, Geometry.GetLocalSize().Y);
+		const FVector2f WrapButtonSize = FVector2f(Info->Width, Geometry.GetLocalSize().Y);
 		Geometry = AllottedGeometry.MakeChild(WrapButtonSize, FSlateLayoutTransform(FVector2f(Info->X, 0)));
 	}
 	
@@ -458,7 +458,7 @@ FVector2D SClippingHorizontalBox::ComputeDesiredSize(float LayoutScaleMultiplier
 	{
 		// If the wrap button isn't being shown, subtract it's size from the total desired size
 		const SBoxPanel::FSlot& Child = Children[Children.Num() - 1];
-		const FVector2D& ChildDesiredSize = Child.GetWidget()->GetDesiredSize();
+		const FVector2f ChildDesiredSize = Child.GetWidget()->GetDesiredSize();
 		Size.X -= ChildDesiredSize.X;
 	}
 	return Size;

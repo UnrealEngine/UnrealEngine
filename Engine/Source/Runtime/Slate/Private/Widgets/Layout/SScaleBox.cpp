@@ -88,7 +88,7 @@ bool SScaleBox::CustomPrepass(float LayoutScaleMultiplier)
 		ChildSlotWidget.MarkPrepassAsDirty();
 		ChildSlotWidget.SlatePrepass(LayoutScaleMultiplier);
 
-		NormalizedContentDesiredSize = ChildSlotWidget.GetDesiredSize();
+		NormalizedContentDesiredSize = FVector2D(ChildSlotWidget.GetDesiredSize());
 	}
 	else
 	{
@@ -175,7 +175,7 @@ float SScaleBox::ComputeContentScale(const FGeometry& PaintGeometry) const
 
 	float FinalScale = 1;
 
-	const FVector2D ChildDesiredSize = ChildSlot.GetWidget()->GetDesiredSize();
+	const FVector2f ChildDesiredSize = ChildSlot.GetWidget()->GetDesiredSize();
 
 	if (ChildDesiredSize.X != 0 && ChildDesiredSize.Y != 0)
 	{
@@ -228,10 +228,10 @@ void SScaleBox::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedCh
 	const EVisibility ChildVisibility = ChildSlot.GetWidget()->GetVisibility();
 	if (ArrangedChildren.Accepts(ChildVisibility))
 	{
-		const FVector2D AreaSize = AllottedGeometry.GetLocalSize();
+		const FVector2f AreaSize = AllottedGeometry.GetLocalSize();
 
-		const FVector2D CurrentWidgetDesiredSize = ChildSlot.GetWidget()->GetDesiredSize();
-		FVector2D SlotWidgetDesiredSize = CurrentWidgetDesiredSize;
+		const FVector2f CurrentWidgetDesiredSize = ChildSlot.GetWidget()->GetDesiredSize();
+		FVector2f SlotWidgetDesiredSize = CurrentWidgetDesiredSize;
 
 		const EStretch::Type CurrentStretch = StretchAttribute.Get();
 		const EStretchDirection::Type CurrentStretchDirection = StretchDirectionAttribute.Get();
@@ -281,9 +281,8 @@ void SScaleBox::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedCh
 
 		ArrangedChildren.AddWidget(ChildVisibility, AllottedGeometry.MakeChild(
 			ChildSlot.GetWidget(),
-			LastFinalOffset,
 			SlotWidgetDesiredSize,
-			FinalScale
+			FSlateLayoutTransform(FinalScale, FVector2f(LastFinalOffset))
 		));
 	}
 }
@@ -291,9 +290,9 @@ void SScaleBox::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedCh
 int32 SScaleBox::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
 	// We need another layout pass if the incoming allocated geometry is different from last frames.
-	if (!LastAllocatedArea.IsSet() || !AllottedGeometry.GetLocalSize().Equals(LastAllocatedArea.GetValue()))
+	if (!LastAllocatedArea.IsSet() || !AllottedGeometry.GetLocalSize().Equals(FVector2f(LastAllocatedArea.GetValue())))
 	{
-		LastAllocatedArea = AllottedGeometry.GetLocalSize();
+		LastAllocatedArea = FVector2D(AllottedGeometry.GetLocalSize());
 		LastPaintGeometry = AllottedGeometry;
 
 		if (DoesScaleRequireNormalizingPrepassOrLocalGeometry())
@@ -434,7 +433,7 @@ void SScaleBox::RefreshSafeZoneScale()
 #if WITH_EDITOR
 	if (OverrideScreenSize.IsSet() && !OverrideScreenSize.GetValue().IsZero())
 	{
-		FSlateApplication::Get().GetSafeZoneSize(SafeMargin, OverrideScreenSize.GetValue());
+		FSlateApplication::Get().GetSafeZoneSize(SafeMargin, FVector2f(OverrideScreenSize.GetValue()));
 		ScaleBy = OverrideScreenSize.GetValue();
 	}
 	else
@@ -450,7 +449,7 @@ void SScaleBox::RefreshSafeZoneScale()
 				{
 					const FIntPoint ViewportSize = ViewportInterface->GetSize();
 
-					FSlateApplication::Get().GetSafeZoneSize(SafeMargin, ViewportSize);
+					FSlateApplication::Get().GetSafeZoneSize(SafeMargin, FVector2f(ViewportSize));
 					ScaleBy = ViewportSize;
 				}
 			}

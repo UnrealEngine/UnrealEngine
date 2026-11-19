@@ -142,7 +142,7 @@ FVector2D SBox::ComputeDesiredSize( float ) const
 float SBox::ComputeDesiredWidth() const
 {
 	// If the user specified a fixed width or height, those values override the Box's content.
-	const FVector2D& UnmodifiedChildDesiredSize = ChildSlot.GetWidget()->GetDesiredSize() + ChildSlot.GetPadding().GetDesiredSize();
+	const FVector2f UnmodifiedChildDesiredSize = ChildSlot.GetWidget()->GetDesiredSize() + FVector2f(ChildSlot.GetPadding().GetDesiredSize());
 	const FOptionalSize CurrentMinDesiredWidth = MinDesiredWidth.Get();
 	const FOptionalSize CurrentMaxDesiredWidth = MaxDesiredWidth.Get();
 
@@ -164,7 +164,7 @@ float SBox::ComputeDesiredWidth() const
 float SBox::ComputeDesiredHeight() const
 {
 	// If the user specified a fixed width or height, those values override the Box's content.
-	const FVector2D& UnmodifiedChildDesiredSize = ChildSlot.GetWidget()->GetDesiredSize() + ChildSlot.GetPadding().GetDesiredSize();
+	const FVector2f UnmodifiedChildDesiredSize = ChildSlot.GetWidget()->GetDesiredSize() + FVector2f(ChildSlot.GetPadding().GetDesiredSize());
 
 	const FOptionalSize CurrentMinDesiredHeight = MinDesiredHeight.Get();
 	const FOptionalSize CurrentMaxDesiredHeight = MaxDesiredHeight.Get();
@@ -280,8 +280,8 @@ void SBox::OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildr
 		ArrangedChildren.AddWidget(
 			AllottedGeometry.MakeChild(
 				ChildSlot.GetWidget(),
-				FVector2D(XAlignmentResult.Offset, YAlignmentResult.Offset),
-				FVector2D(XAlignmentResult.Size, YAlignmentResult.Size)
+				FVector2f(XAlignmentResult.Offset, YAlignmentResult.Offset),
+				FVector2f(XAlignmentResult.Size, YAlignmentResult.Size)
 			)
 		);
 	}

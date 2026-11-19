@@ -20,7 +20,7 @@ TSharedRef<FUICommandDragDropOp> FUICommandDragDropOp::New( FName InItemName, EM
 void FUICommandDragDropOp::OnDragged( const class FDragDropEvent& DragDropEvent )
 {
 	CursorDecoratorWindow->SetOpacity(0.85f);
-	CursorDecoratorWindow->MoveWindowTo(DragDropEvent.GetScreenSpacePosition() + Offset);
+	CursorDecoratorWindow->MoveWindowTo(DragDropEvent.GetScreenSpacePosition() + FVector2f(Offset));
 }
 
 

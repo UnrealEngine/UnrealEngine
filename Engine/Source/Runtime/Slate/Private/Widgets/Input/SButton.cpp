@@ -354,7 +354,7 @@ FReply SButton::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEv
 	if (IsEnabled() && (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton || MouseEvent.IsTouchEvent()))
 	{
 		Press();
-		PressedScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
+		PressedScreenSpacePosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 
 		EButtonClickMethod::Type InputClickMethod = GetClickMethodFromInputType(MouseEvent);
 		
@@ -465,7 +465,7 @@ FReply SButton::OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEven
 
 FReply SButton::OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	if ( IsPressed() && IsPreciseTapOrClick(MouseEvent) && FSlateApplication::Get().HasTraveledFarEnoughToTriggerDrag(MouseEvent, PressedScreenSpacePosition) )
+	if ( IsPressed() && IsPreciseTapOrClick(MouseEvent) && FSlateApplication::Get().HasTraveledFarEnoughToTriggerDrag(MouseEvent, FVector2f(PressedScreenSpacePosition)) )
 	{
 		Release();
 	}

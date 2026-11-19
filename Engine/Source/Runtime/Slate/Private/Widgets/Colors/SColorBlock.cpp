@@ -74,18 +74,18 @@ int32 SColorBlock::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 	{
 	default:
 	case EColorBlockAlphaDisplayMode::Combined:
-		MakeSection(GradientStops, FVector2D::ZeroVector, AllottedGeometry.GetLocalSize(), InColor, InWidgetStyle, false);
+		MakeSection(GradientStops, FVector2D::ZeroVector, FVector2D(AllottedGeometry.GetLocalSize()), InColor, InWidgetStyle, false);
 		break;
 	case EColorBlockAlphaDisplayMode::Separate:
-		MakeSection(GradientStops, FVector2D::ZeroVector, AllottedGeometry.GetLocalSize() * 0.5f, InColor, InWidgetStyle, false);
-		MakeSection(GradientStops, AllottedGeometry.GetLocalSize() * 0.5f, AllottedGeometry.GetLocalSize(), InColor, InWidgetStyle, true);
+		MakeSection(GradientStops, FVector2D::ZeroVector, FVector2D(AllottedGeometry.GetLocalSize() * 0.5f), InColor, InWidgetStyle, false);
+		MakeSection(GradientStops, FVector2D(AllottedGeometry.GetLocalSize() * 0.5f), FVector2D(AllottedGeometry.GetLocalSize()), InColor, InWidgetStyle, true);
 		break;
 	case EColorBlockAlphaDisplayMode::SeparateReverse:
-		MakeSection(GradientStops, FVector2D::ZeroVector, AllottedGeometry.GetLocalSize() * 0.5f, InColor, InWidgetStyle, true);
-		MakeSection(GradientStops, AllottedGeometry.GetLocalSize() * 0.5f, AllottedGeometry.GetLocalSize(), InColor, InWidgetStyle, false);
+		MakeSection(GradientStops, FVector2D::ZeroVector, FVector2D(AllottedGeometry.GetLocalSize() * 0.5f), InColor, InWidgetStyle, true);
+		MakeSection(GradientStops, FVector2D(AllottedGeometry.GetLocalSize() * 0.5f), FVector2D(AllottedGeometry.GetLocalSize()), InColor, InWidgetStyle, false);
 		break;
 	case EColorBlockAlphaDisplayMode::Ignore:
-		MakeSection(GradientStops, FVector2D::ZeroVector, AllottedGeometry.GetLocalSize(), InColor, InWidgetStyle, true);
+		MakeSection(GradientStops, FVector2D::ZeroVector, FVector2D(AllottedGeometry.GetLocalSize()), InColor, InWidgetStyle, true);
 		break;
 	}
 
