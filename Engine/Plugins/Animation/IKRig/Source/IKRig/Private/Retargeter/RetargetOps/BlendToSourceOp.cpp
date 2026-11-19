@@ -265,12 +265,20 @@ void FIKRetargetBlendToSourceOp::RegenerateChainSettings(const FIKRetargetOpBase
 
 FIKRetargetBlendToSourceOpSettings UIKRetargetBlendToSourceController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetBlendToSourceOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetBlendToSourceController::SetSettings(FIKRetargetBlendToSourceOpSettings InSettings)
 {
-	reinterpret_cast<FIKRetargetBlendToSourceOpSettings*>(OpSettingsToControl)->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetBlendToSourceOpSettings::StaticStruct(), InSettings);
 }
 
 #if WITH_EDITOR

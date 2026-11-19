@@ -193,7 +193,10 @@ private:
 	void MakeOverrideSubMenu(FMenuBuilder& SubMenuBuilder, TSharedPtr<FRetargetPropertyOverrideNode> Node);
 	
 	bool IsOpEnabled() const;
-	
+
+	/** true if the op is not running because it is outside its Max LOD or quality tier range */
+	bool IsSkippedByLODOrTier() const;
+
 	FIKRetargetOpBase* GetRetargetOp() const;
 
 	TWeakPtr<SRetargetOpList> ListView;

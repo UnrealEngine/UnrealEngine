@@ -53,6 +53,25 @@ public:
 #endif
 };
 
+/** Why an op was skipped by its Max LOD or quality tier range (None if it was not). */
+enum class EIKRetargetOpGateReason : uint8
+{
+	None,
+	LODAboveMax,
+	TierBelowMin,
+	TierAboveMax
+};
+
+/** The result of testing an op against its LOD and quality tier ranges: the reason it was skipped and the values involved. */
+struct FIKRetargetOpGateStatus
+{
+	EIKRetargetOpGateReason Reason = EIKRetargetOpGateReason::None;
+	/** the current LOD or quality tier that failed the test */
+	int32 Current = INDEX_NONE;
+	/** the limit that was not met (MaxLOD, MinTier or MaxTier) */
+	int32 Limit = INDEX_NONE;
+};
+
 /** This is the base class for defining editable settings for a custom retargeting operation.
  * All user-configurable properties for an "op" should be stored within a single instance of a subclass of this type.
  * These settings will automatically be:
@@ -71,17 +90,39 @@ struct FIKRetargetOpSettingsBase : public FIKRetargetOpSkeletonProvider
 {
 	GENERATED_BODY()
 	
-	virtual ~FIKRetargetOpSettingsBase() = default;
+	// tells the controller that edits these settings they are gone, so a controller kept past them refuses instead of reading freed memory
+	UE_API virtual ~FIKRetargetOpSettingsBase();
 
 	/** Enable/disable the entire operation. Disabled ops are skipped entirely and do not run at all.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enable Op")
 	bool bEnabled = true;
 
 	/** The maximum LOD that this Op is allowed to run at.
-	 * For example if you have LODThreshold of 2, the Op will run until LOD 2 (based on 0 index). When the component LOD becomes 3, it will stop running.
-	 * A value of -1 forces the Op to execute at all LOD levels. Default is -1. */
+	 * For example if you have a MaxLOD of 2, the Op will run until LOD 2 (based on 0 index). When the component LOD becomes 3, it will stop running.
+	 * A value of -1 forces the Op to execute at all LOD levels. Default is -1.
+	 * NOTE: this property was previously named LODThreshold. Saved values are upgraded by a property redirect (see DefaultIKRig.ini). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Level of Detail")
-	int32 LODThreshold = INDEX_NONE;
+	int32 MaxLOD = INDEX_NONE;
+
+	/** The lowest quality tier that this Op is allowed to run at (a tier of 0 is the highest quality and the number rises as quality drops, like LOD).
+	 * The tier comes from the Quality Settings of the retarget asset: the mesh LOD, the scalability tier, or the worse / better quality of the two.
+	 * For example a MinTier of 2 means the Op does not run at tier 0 or 1.
+	 * Use this on a cheaper stand-in Op that replaces an expensive Op whose MaxTier is 1.
+	 * A value of -1 means there is no minimum. Default is -1. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Quality", meta = (ClampMin = "-1"))
+	int32 MinTier = INDEX_NONE;
+
+	/** The highest quality tier that this Op is allowed to run at (a tier of 0 is the highest quality and the number rises as quality drops, like LOD).
+	 * For example a MaxTier of 1 means the Op runs at tier 0 and 1 and stops at tier 2 and above.
+	 * A value of -1 means there is no maximum. Default is -1. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Quality", meta = (ClampMin = "-1"))
+	int32 MaxTier = INDEX_NONE;
+
+	/** Returns true if the Op is allowed to run at the given quality tier (see MinTier and MaxTier). */
+	bool IsAllowedAtTier(const int32 InTier) const
+	{
+		return (MinTier == INDEX_NONE || InTier >= MinTier) && (MaxTier == INDEX_NONE || InTier <= MaxTier);
+	}
 
 	/** toggle on/off all debug drawing on the op. */
 	UPROPERTY()
@@ -140,8 +181,20 @@ private:
 	// helper function for settings structs to instantiate their own controller
 	UE_API UIKRetargetOpControllerBase* CreateControllerIfNeeded(UObject* Outer);
 	
+	// A strong pointer to the controller that is not copied or moved with the settings: a copy of op settings gets its own controller when
+	// it is asked for one, so a controller only ever edits the settings that created it.
+	struct FControllerPtr : public TStrongObjectPtr<UIKRetargetOpControllerBase>
+	{
+		FControllerPtr() = default;
+		FControllerPtr(const FControllerPtr&) {}
+		FControllerPtr(FControllerPtr&&) {}
+		FControllerPtr& operator=(const FControllerPtr&) { return *this; }
+		FControllerPtr& operator=(FControllerPtr&&) { return *this; }
+		using TStrongObjectPtr<UIKRetargetOpControllerBase>::operator=;
+	};
+
 	// the controller used to edit this op by script/blueprint (lazy instantiated when needed)
-	TStrongObjectPtr<UIKRetargetOpControllerBase> Controller = nullptr;
+	FControllerPtr Controller;
 
 #if WITH_EDITORONLY_DATA
 public:
@@ -381,6 +434,9 @@ public:
 	/** a timer for the op profiler */
 	FOpExecutionTimer Timer;
 
+	/** why this op was skipped by its Max LOD or quality tier range the last time the stack was built (shown in the op stack) */
+	mutable FIKRetargetOpGateStatus GateStatus;
+
 	/** Called during PostLoad to allow ops to be split into multiple ops during version upgrade.
      * Return an array of new op instances that replace this op.
      * If empty, no splitting occurred and the original op is preserved.
@@ -460,17 +516,55 @@ protected:
  * 2. Cast the returned UIKRetargetOpControllerBase* to the type of controller used by the op you want to modify.
  * 3. Call the public getter/setters to modify the op as desired
  *
+ * Setters call ModifyOwningRetargeter() before they change anything, so an edit marks the retargeter as modified (it is saved, and recorded
+ * in the caller's transaction) and the retargeter's processors re-initialize.
+ *
+ * A controller edits the settings of one op in memory. When those settings are replaced (an undo or redo that restores the retargeter, removing
+ * the op, reloading the asset), the controller's functions raise a script error and change nothing: get the controller again from
+ * UIKRetargeterController::GetOpController().
+ *
  * NOTE: these controllers are necessary because the op UStructs do not support UFunctions
-*/ 
+*/
 UCLASS(MinimalAPI, BlueprintType)
 class UIKRetargetOpControllerBase : public UObject
 {
 	GENERATED_BODY()
-	
+
 public:
-	
+
 	// the op settings this controller controls
 	FIKRetargetOpSettingsBase* OpSettingsToControl = nullptr;
+
+	// set when the settings this controller edits are destroyed; HasOpSettings() then refuses. The pointer above is left as it was, so controllers
+	// in other plugins that do not call HasOpSettings() yet behave exactly as before
+	bool bOpSettingsDestroyed = false;
+
+	// the retargeter that owns the op, set by UIKRetargeterController::GetOpController()
+	// (unset for a controller on a retarget profile's settings, which are a copy that belongs to no asset)
+	TWeakObjectPtr<UIKRetargeter> OwningRetargeter = nullptr;
+
+protected:
+
+	// call from a setter before it changes the op settings: marks the owning retargeter as modified, so the edit is saved and recorded in the
+	// caller's transaction, and bumps its version so processors using it re-initialize. Does nothing when there is no owning retargeter.
+	UE_API void ModifyOwningRetargeter() const;
+
+	// call first in every function: false, after raising a script error that names the function, when the settings this controller edited are gone
+	UE_API bool HasOpSettings(const TCHAR* InFunctionName) const;
+
+	// call from SetSettings instead of copying the settings yourself: marks the owning retargeter as modified, copies what the op takes while it
+	// runs, and raises a script error naming each requested setting the copy did not take (the rest are applied): a chain entry for a chain the
+	// op does not have, or a field the op only lets this controller's own functions change.
+	// A controller on a retarget profile (no owning retargeter) only copies, and reports nothing, as SetSettings always did.
+	UE_API void ApplySettings(const TCHAR* InFunctionName, const UScriptStruct* InSettingsType, const FIKRetargetOpSettingsBase& InSettings) const;
+
+	// the op whose settings this controller edits, found in the owning retargeter, and that op's parent (null if it has none).
+	// Null for a controller on a retarget profile's settings, which belong to no op.
+	UE_API FIKRetargetOpBase* FindOwnedOp(const FIKRetargetOpBase*& OutParentOp) const;
+
+	// assigns InIKRig as the op's target IK Rig: the op and then its child ops update their chains, as with the editor's Assign IK Rig, and the
+	// owning retargeter is marked as modified (undoable inside the caller's transaction, like the other setters). False, after raising a script error that names the function, for a controller that edits no op in a retargeter.
+	UE_API bool AssignTargetIKRigToOp(const TCHAR* InFunctionName, const UIKRigDefinition* InIKRig) const;
 };
 
 

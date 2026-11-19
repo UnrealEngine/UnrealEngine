@@ -115,6 +115,15 @@ void UIKRetargeter::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FIKRigObjectVersion::GUID);
 };
 
+#if WITH_EDITOR
+void UIKRetargeter::PostEditUndo()
+{
+	Super::PostEditUndo();
+	// the undo or redo restored the asset, so processors using it must re-initialize; the version is not transacted, so it only moves forward
+	IncrementVersion();
+}
+#endif
+
 void UIKRetargeter::PostLoad()
 {
 	Super::PostLoad();
@@ -149,6 +158,28 @@ void UIKRetargeter::PostLoad()
 	// give ops a chance to post load patch themselves
 	// plugin architecture here allows ops in other plugins to load-patch
 	PostLoadOpStack();
+
+	// property overrides store property names as strings (which CoreRedirects do not touch): upgrade the paths of any renamed property
+	for (TPair<FName, FRetargetOverrideSet>& SetEntry : OverrideSets)
+	{
+		for (FRetargetOpOverrides& OpOverrides : SetEntry.Value.OpOverrides)
+		{
+			const UStruct* SettingsStruct = OpOverrides.ScriptStruct;
+			if (!SettingsStruct)
+			{
+				for (const FInstancedStruct& OpStruct : RetargetOps)
+				{
+					const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+					if (Op && Op->GetName() == OpOverrides.OpName)
+					{
+						SettingsStruct = Op->GetSettingsType();
+						break;
+					}
+				}
+			}
+			OpOverrides.RedirectRenamedProperties(SettingsStruct);
+		}
+	}
 
 #if WITH_EDITOR
 	// NOTE: must run after PostLoadOpStack() to properly patch blend to source "Affect IK"

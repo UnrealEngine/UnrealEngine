@@ -255,9 +255,20 @@ public:
 	UE_API FIKRetargetRunIKRigOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
+	 * Applies every setting the op takes while it runs, and raises a script error naming any requested setting it could not apply (a chain entry
+	 * for a chain the op does not have, or a field that has its own function on this controller); the other settings are still applied.
+	 * On a controller from a retarget profile it applies the same settings and reports nothing.
 	 * @param InSettings a FIKRetargetRunIKRigOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	UE_API void SetSettings(FIKRetargetRunIKRigOpSettings InSettings);
+
+	/* Set the target IK Rig this op runs. As with the editor's Assign IK Rig, the op remaps its chains and regenerates its chain settings for the new rig,
+	 * then its child ops update their chain settings to match.
+	 * SetSettings() leaves the IK Rig alone, since changing it requires the op to reinitialize.
+	 * Raises a script error, and changes nothing, if this controller edits no op in a retargeter (get it with the retargeter controller's GetOpController()).
+	 * @param InIKRig the target IK Rig for this op to run (None clears it) */
+	UFUNCTION(meta = (PythonCallable), Category = Settings)
+	UE_API void SetIKRig(UIKRigDefinition* InIKRig);
 };
 
 #undef LOCTEXT_NAMESPACE
