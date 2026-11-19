@@ -191,29 +191,6 @@ void ULandscapeHeightfieldCollisionComponent::FHeightfieldGeometryRef::GetResour
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-// Deprecated
-ULandscapeMeshCollisionComponent_DEPRECATED::FTriMeshGeometryRef::FTriMeshGeometryRef()
-{
-}
-
-// Deprecated
-ULandscapeMeshCollisionComponent_DEPRECATED::FTriMeshGeometryRef::FTriMeshGeometryRef(FGuid& InGuid)
-	: Guid(InGuid)
-{
-}
-
-// Deprecated
-ULandscapeMeshCollisionComponent_DEPRECATED::FTriMeshGeometryRef::~FTriMeshGeometryRef()
-{
-}
-
-// Deprecated
-void ULandscapeMeshCollisionComponent_DEPRECATED::FTriMeshGeometryRef::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
-{
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 #if WITH_EDITOR
 // Generate a new guid to force a recache of landscape collison derived data
 #define LANDSCAPE_COLLISION_DERIVEDDATA_VER	TEXT("75E2F3A08BE44420813DD2F2AD34021D")

@@ -5452,12 +5452,6 @@ void ULandscapeInfo::RemoveXYOffsets()
 	});
 }
 
-// Deprecated
-bool ULandscapeInfo::CanHaveLayersContent() const
-{
-	return true;
-}
-
 void ULandscapeInfo::ClearDirtyData()
 {
 	if (ALandscape* Landscape = LandscapeActor.Get())
@@ -8545,12 +8539,6 @@ bool ALandscapeProxy::LandscapeImportWeightmapFromRenderTarget(UTextureRenderTar
 		}
 	}
 	FMessageLog("Blueprint").Error(LOCTEXT("LandscapeImportRenderTarget_NullLandscape.", "LandscapeImportWeightmapFromRenderTarget: Landscape must be non-null."));
-	return false;
-}
-
-// Deprecated
-bool ALandscapeProxy::LandscapeExportWeightmapToRenderTarget(UTextureRenderTarget2D* InRenderTarget, FName InLayerName)
-{
 	return false;
 }
 

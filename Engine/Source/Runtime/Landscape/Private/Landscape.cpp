@@ -5188,12 +5188,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 }
 
-// Deprecated
-FIntPoint ALandscapeProxy::GetSectionBaseOffset() const
-{
-	return SectionBase;
-}
-
 FIntPoint ALandscapeProxy::GetSectionBase() const
 {
 	return SectionBase;
@@ -5821,11 +5815,6 @@ void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapChec
 	CheckOverriddenSharedProperties();
 
 	OnLandscapeProxyFixupSharedDataDelegate.Broadcast(/*Proxy = */this, FOnLandscapeProxyFixupSharedDataParams { .Landscape = Landscape, .bUpgradeSharedPropertiesPerformed = bUpgradeSharedPropertiesPerformedBefore });
-}
-
-// Deprecated
-void ALandscapeProxy::SetAbsoluteSectionBase(FIntPoint InSectionBase)
-{
 }
 
 void ALandscapeProxy::RecreateComponentsState()

@@ -132,22 +132,6 @@ static FAutoConsoleVariableRef CVarRenderCaptureLayersNextWeightmapDraws(
 	RenderCaptureLayersNextWeightmapDraws,
 	TEXT("Trigger N render captures during the next weightmap draw calls."));
 
-UE_DEPRECATED(5.7, "The CVar has been fully deprecated.")
-TAutoConsoleVariableDeprecated_NoReplace<int32> CVarOutputLayersRTContent_Deprecated(
-	/*Name = */TEXT("landscape.OutputLayersRTContent"),
-	/*DefaultValue = */0,
-	/*DeprecatedAtVersion = */TEXT("5.7"),
-	/*UsageBehavior = */EShadowCVarBehavior::Warn,
-	/*DeprecationMessage = */TEXT("landscape.OutputLayersRTContent is deprecated. This was only used in Global merge. Batched merge (landscape.EditLayersLocalMerge.Enable 2) is the only merge technique available now."));
-
-UE_DEPRECATED(5.7, "The CVar has been fully deprecated.")
-TAutoConsoleVariableDeprecated_NoReplace<int32> CVarOutputLayersWeightmapsRTContent_Deprecated(
-	/*Name = */TEXT("landscape.OutputLayersWeightmapsRTContent"),
-	/*DefaultValue = */0,
-	/*DeprecatedAtVersion = */TEXT("5.7"),
-	/*UsageBehavior = */EShadowCVarBehavior::Warn,
-	/*DeprecationMessage = */TEXT("landscape.OutputLayersWeightmapsRTContent is deprecated. This was only used in Global merge. Batched merge (landscape.EditLayersLocalMerge.Enable 2) is the only merge technique available now."));
-
 static TAutoConsoleVariable<int32> CVarLandscapeSimulatePhysics(
 	TEXT("landscape.SimulatePhysics"),
 	0,
@@ -275,57 +259,17 @@ TAutoConsoleVariable<bool> CVarSilenceMergeBatchResolutionWarning(
 	false,
 	TEXT("When true, don't warn about about exceeding batch merge resolution from landscape.BatchedMerge.MaxResolutionPerRenderBatch"));
 
-UE_DEPRECATED(5.7, "The CVar has been fully deprecated.")
-TAutoConsoleVariableDeprecated_NoReplace CVarLandscapeEditLayersLocalMerge_Deprecated(
-	/*Name = */TEXT("landscape.EditLayersLocalMerge.Enable"), 
-	/*DefaultValue = */0,
-	/*DeprecatedAtVersion = */TEXT("5.7"), 
-	/*UsageBehavior = */EShadowCVarBehavior::Warn, 
-	/*DeprecationMessage = */TEXT("landscape.EditLayersLocalMerge.Enable is deprecated. Batched merge (landscape.EditLayersLocalMerge.Enable 2) is the only merge technique available now."));
-
-UE_DEPRECATED(5.7, "The CVar has been fully deprecated.")
-TAutoConsoleVariableDeprecated_NoReplace CVarLandscapeEditLayersMaxComponentsPerHeightmapResolveBatch_Deprecated(
-	/*Name = */TEXT("landscape.EditLayersLocalMerge.MaxComponentsPerHeightmapResolveBatch"),
-	/*DefaultValue = */0,
-	/*DeprecatedAtVersion = */TEXT("5.7"),
-	/*UsageBehavior = */EShadowCVarBehavior::Warn,
-	/*DeprecationMessage = */TEXT("landscape.EditLayersLocalMerge.MaxComponentsPerHeightmapResolveBatch is deprecated. This was only used in Local merge. Batched merge (landscape.EditLayersLocalMerge.Enable 2) is the only merge technique available now."));
-
-UE_DEPRECATED(5.7, "The CVar has been fully deprecated.")
-TAutoConsoleVariableDeprecated_NoReplace CVarLandscapeEditLayersMaxComponentsPerWeightmapResolveBatch_Deprecated(
-	/*Name = */TEXT("landscape.EditLayersLocalMerge.MaxComponentsPerWeightmapResolveBatch"),
-	/*DefaultValue = */0,
-	/*DeprecatedAtVersion = */TEXT("5.7"),
-	/*UsageBehavior = */EShadowCVarBehavior::Warn,
-	/*DeprecationMessage = */TEXT("landscape.EditLayersLocalMerge.MaxComponentsPerWeightmapResolveBatch is deprecated. This was only used in Local merge. Batched merge (landscape.EditLayersLocalMerge.Enable 2) is the only merge technique available now."));
-
 TAutoConsoleVariable<int32> CVarLandscapeBatchedMergeMaxResolutionPerRenderBatch(
 	TEXT("landscape.BatchedMerge.MaxResolutionPerRenderBatch"),
 	1024,
 	TEXT("Maximum supported resolution for merging edit layers in a single batch. The higher the number, the more components can be resolved in a single batch (and the higher the GPU memory consumption since merging requires several temporary textures)"),
 	ECVF_RenderThreadSafe);
-UE_DEPRECATED(5.7, "The CVar has been renamed CVarLandscapeBatchedMergeMaxResolutionPerRenderBatch.")
-FAutoConsoleVariableDeprecated CVarLandscapeEditLayersMaxResolutionPerRenderBatch_Deprecated(
-	/*Name = */TEXT("landscape.EditLayersLocalMerge.MaxResolutionPerRenderBatch"),
-	/*ShadowName = */TEXT("landscape.BatchedMerge.MaxResolutionPerRenderBatch"),
-	/*DeprecatedAtVersion = */TEXT("5.7"),
-	/*UsageBehavior = */EShadowCVarBehavior::Warn,
-	/*LookupFailureBehavior = */EShadowCVarBehavior::Warn,
-	TEXT("The CVar has been renamed landscape.BatchedMerge.MaxResolutionPerRenderBatch."));
 
 TAutoConsoleVariable<int32> CVarLandscapeBatchedMergeClearBeforeEachWriteToScratch(
 	TEXT("landscape.BatchedMerge.ClearBeforeEachWriteToScratch"),
 	0,
 	TEXT("Debug to help with RenderDoc debugging : clear each time we're about to write on a scratch render target (since those are reused and can be used to write RTs of different resolutions"),
 	ECVF_RenderThreadSafe);
-UE_DEPRECATED(5.7, "The CVar has been renamed CVarLandscapeBatchedMergeClearBeforeEachWriteToScratch.")
-FAutoConsoleVariableDeprecated CVarLandscapeEditLayersClearBeforeEachWriteToScratch_Deprecated(
-	/*Name = */TEXT("landscape.EditLayersLocalMerge.ClearBeforeEachWriteToScratch"),
-	/*ShadowName = */TEXT("landscape.BatchedMerge.ClearBeforeEachWriteToScratch"),
-	/*DeprecatedAtVersion = */TEXT("5.7"),
-	/*UsageBehavior = */EShadowCVarBehavior::Warn,
-	/*LookupFailureBehavior = */EShadowCVarBehavior::Warn,
-	TEXT("The CVar has been renamed landscape.BatchedMerge.ClearBeforeEachWriteToScratch."));
 
 static void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args);
 FAutoConsoleCommand CmdLandscapeDumpSelectiveLayerRender(
@@ -1351,11 +1295,6 @@ void ALandscape::ConvertNonEditLayerLandscape()
 	CopyOldDataToDefaultLayer();
 }
 
-// Deprecated
-void ALandscape::ToggleCanHaveLayersContent()
-{
-}
-
 FIntPoint ALandscape::ComputeComponentCounts() const
 {
 	ULandscapeInfo* Info = GetLandscapeInfo();
@@ -1577,7 +1516,7 @@ void ULandscapeComponent::InitializeLayersWeightmapUsage(const FGuid& InLayerGui
 			check(Usage->ChannelUsage[Allocation.WeightmapTextureChannel] == nullptr || Usage->ChannelUsage[Allocation.WeightmapTextureChannel] == this);
 
 			// Validate that there are no duplicated allocation (except on the splines layer, since it's updated outside of a transaction and the transactor can later restore a duplicated 
-			//  allocation in 2 different components, which will assert here but will be corrected in the next UpdateLandscapeSplines, which is called right after)
+			//  allocation in 2 different components, which will assert here but will be corrected in the next UpdateAllLandscapeSplines, which is called right after)
 			check((SplinesEditLayerGuid.IsValid() && (InLayerGuid == SplinesEditLayerGuid))
 				|| (Usage->ChannelUsage[Allocation.WeightmapTextureChannel] == nullptr)
 				|| (Usage->ChannelUsage[Allocation.WeightmapTextureChannel] == this));
@@ -6719,17 +6658,6 @@ void ALandscape::ResolveLayersWeightmapTexture(
 	InvalidateGeneratedComponentData(ChangedComponents, bInvalidateLightingCache);
 }
 
-// Deprecated
-bool ALandscape::HasLayersContent() const
-{
-	return true;
-}
-
-// Deprecated
-void ALandscape::UpdateCachedHasLayersContent(bool bInCheckComponentDataIntegrity)
-{
-}
-
 void ALandscape::RequestLayersInitialization(bool bInRequestContentUpdate, bool bInForceLayerResourceReset)
 {
 	if (IsTemplate())
@@ -7725,12 +7653,6 @@ void ALandscape::ForceUpdateLayersContent()
 	UpdateLayersContent(/*bWaitForStreaming = */true, /*bInSkipMonitorLandscapeEdModeChanges = */true, /*bFlushRender = */true);
 }
 
-// Deprecated
-void ALandscape::ForceUpdateLayersContent(bool bIntermediateRender)
-{
-	ForceUpdateLayersContent();
-}
-
 void ALandscape::ForceLayersFullUpdate()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscape::ForceLayersFullUpdate);
@@ -7791,23 +7713,6 @@ void ALandscapeProxy::FinishDestroy()
 }
 
 #if WITH_EDITOR
-// Deprecated
-bool ALandscapeProxy::CanHaveLayersContent() const
-{
-	return true;
-}
-
-// Deprecated
-bool ALandscapeProxy::HasLayersContent() const
-{
-	return true;
-}
-
-// Deprecated
-void ALandscapeProxy::UpdateCachedHasLayersContent(bool InCheckComponentDataIntegrity)
-{
-}
-
 namespace
 {
 	bool DeleteUnusedLayersImpl(ULandscapeComponent* InComponent, const FGuid& InLayerGuid)
@@ -7886,12 +7791,6 @@ void ALandscapeProxy::DeleteUnusedLayers()
 			InvalidateNaniteRepresentation(false);
 		}
 	}
-}
-
-// Deprecated
-bool ALandscapeProxy::RemoveObsoleteLayers(const TSet<FGuid>& InExistingLayers)
-{
-	return RemoveObsoleteEditLayers(/*bShowMapCheckWarning =*/true);
 }
 
 bool ALandscapeProxy::RemoveObsoleteEditLayers(bool bShowMapCheckWarning)
@@ -8314,11 +8213,6 @@ TArray<const FLandscapeLayer*> ALandscape::GetLayersOfTypeConst(const TSubclassO
 	return Result;
 }
 
-// Deprecated
-void ALandscape::DeleteLayers()
-{
-}
-
 void ALandscape::CollapseAllEditLayers()
 {
 	if (IsTemplate())
@@ -8575,20 +8469,6 @@ void ALandscape::ClearPaintLayer(const FGuid& InLayerGuid, ULandscapeLayerInfoOb
 	});
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-// Deprecated
-void ALandscape::ClearLayer(int32 InLayerIndex, TSet<TObjectPtr<ULandscapeComponent>>* InComponents, ELandscapeClearMode InClearMode)
-{
-	ClearEditLayer(InLayerIndex, InComponents, InClearMode == ELandscapeClearMode::Clear_Weightmap ? ELandscapeToolTargetTypeFlags::Weightmap : ELandscapeToolTargetTypeFlags::Heightmap);
-}
-
-// Deprecated
-void ALandscape::ClearLayer(const FGuid& InLayerGuid, TSet<TObjectPtr<ULandscapeComponent>>* InComponents, ELandscapeClearMode InClearMode, bool bMarkPackageDirty)
-	{
-	ClearEditLayer(InLayerGuid, InComponents, InClearMode == ELandscapeClearMode::Clear_Weightmap ? ELandscapeToolTargetTypeFlags::Weightmap : ELandscapeToolTargetTypeFlags::Heightmap, bMarkPackageDirty);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void ALandscape::ClearEditLayer(int32 InLayerIndex, TSet<TObjectPtr<ULandscapeComponent>>* InComponents, ELandscapeToolTargetTypeFlags InClearMode)
 {
 	if (const ULandscapeEditLayerBase* EditLayer = GetEditLayer(InLayerIndex))
@@ -8778,12 +8658,6 @@ uint32 ULandscapeComponent::ComputeLayerHash(bool InReturnEditingHash) const
 	}
 
 	return Hash;
-}
-
-// Deprecated
-void ALandscape::UpdateLandscapeSplines(const FGuid& InTargetLayer, bool bInUpdateOnlySelected, bool bInForceUpdateAllCompoments)
-{
-	UpdateAllLandscapeSplines(InTargetLayer, bInForceUpdateAllCompoments);
 }
 
 void ALandscape::UpdateAllLandscapeSplines(const FGuid& InTargetLayer, bool bInForceUpdateAllCompoments)

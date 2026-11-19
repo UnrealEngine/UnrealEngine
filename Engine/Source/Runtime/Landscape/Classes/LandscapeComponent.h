@@ -415,14 +415,6 @@ static const uint32 DefaultSplineHash = 0xFFFFFFFF;
 
 #endif
 
-UENUM()
-enum UE_DEPRECATED(5.7, "Use ELandscapeToolTargetTypeFlags instead.") ELandscapeClearMode : int
-{
-	Clear_Weightmap = 1 << 0 UMETA(DisplayName = "Paint"),
-	Clear_Heightmap = 1 << 1 UMETA(DisplayName = "Sculpt"),
-	Clear_All = Clear_Weightmap | Clear_Heightmap UMETA(DisplayName = "All")
-};
-
 UCLASS(MinimalAPI)
 class ULandscapeLODStreamingProxy_DEPRECATED : public UStreamableRenderAsset
 {
