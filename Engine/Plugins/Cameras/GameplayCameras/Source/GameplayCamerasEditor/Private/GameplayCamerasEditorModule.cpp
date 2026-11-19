@@ -9,6 +9,7 @@
 #include "AssetTools/CameraRigProxyAssetEditor.h"
 #include "AssetTools/CameraShakeAssetEditor.h"
 #include "AssetTools/CameraVariableCollectionEditor.h"
+#include "Build/CameraBuildStatus.h"
 #include "Commands/CameraAssetEditorCommands.h"
 #include "Commands/CameraRigAssetEditorCommands.h"
 #include "Commands/CameraRigTransitionEditorCommands.h"
@@ -17,6 +18,7 @@
 #include "Commands/GameplayCamerasDebuggerCommands.h"
 #include "Commands/ObjectTreeGraphEditorCommands.h"
 #include "ComponentVisualizers/GameplayCameraComponentVisualizer.h"
+#include "Core/CameraNode.h"
 #include "Core/CameraVariableCollection.h"
 #include "Customizations/CameraAssetReferenceDetailsCustomization.h"
 #include "Customizations/CameraObjectInterfaceParameterDetailsCustomization.h"
@@ -125,6 +127,8 @@ public:
 
 		InitializeLiveEditManager();
 
+		FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FGameplayCamerasEditorModule::OnObjectPropertyChanged);
+
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(
 					this, &FGameplayCamerasEditorModule::RegisterMenus));
 	}
@@ -154,6 +158,8 @@ public:
 		UnregisterEdGraphUtilities();
 		UnregisterComponentVisualizers();
 		UnregisterSequencerTracks();
+
+		FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 
 		TeardownLiveEditManager();
 
@@ -678,6 +684,33 @@ private:
 		SequencerModule.UnRegisterTrackEditor(GameplayCameraComponentTrackCreateEditorHandle);
 		SequencerModule.UnRegisterTrackEditor(CameraFramingZoneTrackCreateEditorHandle);
 #endif
+	}
+
+	/**
+	 * The asset editors dirty the build status of the asset they edit, and live-edit running cameras, from their own details
+	 * panels. Edits made anywhere else (scripts, other tools, undo and redo) only come through here.
+	 */
+	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
+	{
+		using namespace UE::Cameras;
+
+		if (!Object)
+		{
+			return;
+		}
+		for (UObject* Outer = Object; Outer; Outer = Outer->GetOuter())
+		{
+			if (IHasCameraBuildStatus* Buildable = Cast<IHasCameraBuildStatus>(Outer))
+			{
+				Buildable->DirtyBuildStatus();
+				break;
+			}
+		}
+		const UCameraNode* CameraNode = Cast<UCameraNode>(Object);
+		if (CameraNode && LiveEditManager)
+		{
+			LiveEditManager->NotifyPostEditChangeProperty(CameraNode, PropertyChangedEvent);
+		}
 	}
 
 	void InitializeLiveEditManager()
