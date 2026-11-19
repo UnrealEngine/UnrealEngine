@@ -3811,6 +3811,11 @@ bool UNiagaraSystem::RequestCompile(bool bForce, FNiagaraSystemUpdateContext* Op
 	check(IsInGameThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(UNiagaraSystem::RequestCompile)
 
+	if (IsEngineExitRequested())
+	{
+		return false;
+	}
+
 	if (RequestCompileStatus == ERequestCompileStatus::RequestPendingForcedRetry)
 	{
 		bForce = true;
