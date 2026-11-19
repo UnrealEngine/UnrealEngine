@@ -136,3 +136,13 @@ void FUAFNotifyPayload::SetVariablesOwner(FUAFAssetInstance* InVariablesOwner)
 {
 	VariablesOwner = InVariablesOwner;
 }
+
+const void* FUAFNotifyPayload::GetInjectionSite() const
+{
+	return InjectionSite;
+}
+
+void FUAFNotifyPayload::SetInjectionSite(const void* InInjectionSite)
+{
+	InjectionSite = InInjectionSite;
+}

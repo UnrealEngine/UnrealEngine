@@ -374,6 +374,7 @@ namespace UE::UAF
 				Entry.Weight = CapturedNotifyWeight;
 				Entry.bIsBlendingOut = bCapturedNotifyIsBlendingOut;
 				Entry.SourceAnim = AnimCompositePtr;
+				Entry.InjectionSite = Evaluator.GetInjectionSite();
 			}
 
 			// Predict future notifies
@@ -398,6 +399,7 @@ namespace UE::UAF
 				Entry.Weight = CapturedNotifyWeight;
 				Entry.bIsBlendingOut = bCapturedNotifyIsBlendingOut;
 				Entry.SourceAnim = AnimCompositePtr;
+				Entry.InjectionSite = Evaluator.GetInjectionSite();
 
 				// A segment event's authored time is sequence-local, so it cannot be compared
 				// with CurrentTime. Also handle prediction across a composite loop boundary.

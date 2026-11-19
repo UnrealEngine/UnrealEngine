@@ -6,6 +6,7 @@
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/UAFNotifyDispatcherComponent.h"
 #include "Notify/UAFNotifyPayload.h"
+#include "UAF/AnimNodes/UAFNotifyInjectionSiteAnimNode.h"
 #include "UAF/Notify/UAFSpawnModifierNotifyState.h"
 #include "UAFAssetInstance.h"
 
@@ -35,6 +36,7 @@ UUAFSpawnModifierNotifyHandler::UUAFSpawnModifierNotifyHandler(const FObjectInit
 
 void UUAFSpawnModifierNotifyHandler::HandleNotifyBegin(UAnimNotifyState* NotifyState, const FUAFNotifyPayload& Payload)
 {
+	using namespace UE::UAF;
 	using namespace UE::UAF::Notify::Private;
 
 	const UUAFSpawnModifierNotifyState* SpawnNotify = Cast<UUAFSpawnModifierNotifyState>(NotifyState);
@@ -63,6 +65,13 @@ void UUAFSpawnModifierNotifyHandler::HandleNotifyBegin(UAnimNotifyState* NotifyS
 	Request.SiteTag = SpawnNotify->SiteTag;
 	Request.NodeDesc = static_cast<const FInstancedStruct&>(NodeDesc);
 	Request.SpanIdentity = Payload.GetEventReference();
+
+	// The nearest site around the player with the notify's tag claims the request. With none, any site with the tag may.
+	// The payload's site is always a site node, and it is alive while its Begin is dispatched.
+	if (const FUAFNotifyInjectionSiteAnimNode* NearestSite = static_cast<const FUAFNotifyInjectionSiteAnimNode*>(Payload.GetInjectionSite()))
+	{
+		Request.TargetInjectionSite = NearestSite->FindSiteWithTag(Request.SiteTag);
+	}
 
 	// Queue the spawn request for the next frame begin so the site spawns that frame, matching the old begin-execution dispatch.
 	ModuleInstance->QueueTaskNextBeginAnimTick([ModuleInstance, Request = MoveTemp(Request)]() mutable

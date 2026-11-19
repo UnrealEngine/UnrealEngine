@@ -9,10 +9,12 @@
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimOps/UAFInjectionSiteScopeAnimOps.h"
 
 #include "UAFNotifyInjectionSiteAnimNode.generated.h"
 
 struct FUAFNotifyDispatcherComponent;
+struct FUAFNotifyModifierSpawnRequest;
 
 #define UE_API UAFANIMNODE_API
 
@@ -55,8 +57,12 @@ namespace UE::UAF
 	public:
 		UE_API FUAFNotifyInjectionSiteAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFNotifyInjectionSiteAnimNodeDesc& InDesc);
 
-		// Removes any queued despawns for still-live slots; pending entries never outlive their consumer.
+		// Removes the queued despawns of its live slots, and marks the queued spawns aimed at it so no site claims them.
 		UE_API virtual ~FUAFNotifyInjectionSiteAnimNode() override;
+
+		// Returns this site, or the nearest site around it, whose tag is InSiteTag, or nullptr when there is none.
+		// It follows the sites that the last notify evaluation recorded, so call it only while those notifies are dispatched inline, before the next update.
+		UE_API const FUAFNotifyInjectionSiteAnimNode* FindSiteWithTag(const FGameplayTag& InSiteTag) const;
 
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
@@ -87,13 +93,26 @@ namespace UE::UAF
 		// Called during update create modifier nodes injected into this point.
 		void HandleModifierSpawns(FUAFAnimGraphUpdateContext& Context);
 
+		// Opens this site for the notify evaluation of its sub-graph. Called by the constructor.
+		void InitInjectionSiteScopeAnimOps();
+
+		// Whether this site may claim the request: it is aimed at this site or at no site, and its tag is the tag of this site.
+		bool CanClaimSpawnRequest(const FUAFNotifyModifierSpawnRequest& Request) const;
+
+		// Returns the site tag from the desc, which the push holds.
+		const FGameplayTag& GetSiteTag() const
+		{
+			return PushInjectionSiteAnimOp.GetSiteTag();
+		}
+
 	private:
 
 		// List modifiers injected along with node management info.
 		TArray<FInjectedSlot> InjectedSlots;
 
-		// Site tag from the desc.
-		FGameplayTag SiteTag;
+		// PreAnimOp and PostAnimOp that open and close this site around the notify evaluation of its sub-graph.
+		FUAFPushInjectionSiteAnimOp PushInjectionSiteAnimOp;
+		FUAFPopInjectionSiteAnimOp PopInjectionSiteAnimOp;
 	};
 }
 
