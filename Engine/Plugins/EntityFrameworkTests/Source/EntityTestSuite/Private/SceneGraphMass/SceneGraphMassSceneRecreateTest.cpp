@@ -6,10 +6,12 @@
 
 #include "ComponentRecreateRenderStateContext.h"
 #include "ComponentReregisterContext.h"
+#include "Components/SceneComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Entity.h"
 #include "EntityMassHelper.h"
+#include "HAL/IConsoleManager.h"
 #include "Light/MassEngineLightFragments.h"
 #include "LightEntityComponent.h"
 #include "Mass/EntityFragments.h"
@@ -31,6 +33,7 @@
 #include "SphereLightEntityComponent.h"
 #include "Sprite/MassEngineSpriteFragments.h"
 #include "StateStream/Annotation/AnnotationEntity.h"
+#include "StaticMeshCompiler.h"
 #include "StructUtils/StructView.h"
 
 #define UE_TEST_NAME_ROOT "System.Engine.SceneGraph.Mass.Editor"
@@ -436,6 +439,108 @@ bool FSceneGraphMassGlobalReregisterReevaluatesGatedOutTest::RunTest(const FStri
 
 	Passes.Run(Fixture);
 	UTEST_TRUE(TEXT("The passes tag the group after the second sweep"), HasCreatedTag());
+
+	UE::MassEngine::Mesh::DestroyISMGroupEntity(*Fixture.EntityManager, Group);
+	UTEST_TRUE(TEXT("Destroying the world succeeds"), Fixture.WorldWrapper.DestroyTestWorld(false));
+	return true;
+}
+
+/**
+ * The r.DetailMode case of the test above, through the sweep the engine runs when r.DetailMode changes.
+ * The scalability console variable sink caches the detail mode the gate reads and opens a global recreate context when it changes.
+ * No shipping producer authors a detail mode on a Mass primitive, so the gate refusing on the detail mode and its re-evaluation when r.DetailMode changes are only covered here.
+ * The gate refuses every primitive under NullRHI before it reads the detail mode, so the test needs a rendering RHI.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassDetailModeChangeReevaluatesGatedOutTest, UE_TEST_NAME_ROOT ".DetailModeChangeReevaluatesGatedOutGroup"
+	, SceneGraphTestFixtures::EditorWorldTestFlags)
+bool FSceneGraphMassDetailModeChangeReevaluatesGatedOutTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+	using namespace SceneGraphMassSceneRecreateTests;
+
+	if (!FApp::CanEverRender())
+	{
+		AddInfo(TEXT("No rendering RHI: the create gate refuses every primitive before it reads r.DetailMode, so the test is skipped"));
+		return true;
+	}
+
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this, EWorldType::Editor))
+	{
+		return false;
+	}
+	// With the dirty pass, so the sweep's RenderStateDirty signal takes the production route to the create pass.
+	FRenderStatePasses Passes;
+	if (!Passes.Initialize(*this, Fixture, /*bWithDirtyPass*/true))
+	{
+		return false;
+	}
+
+	// The sinks are what the engine frame runs after a console variable changes.
+	// The flush is the test's own, so the render commands the recreate enqueued have run before the checks.
+	auto RunConsoleVariableSinks = []()
+	{
+		IConsoleManager::Get().CallAllConsoleVariableSinks();
+		FlushRenderingCommands();
+	};
+	// Declared before the override so it runs after the restore, which leaves the cached detail mode in step with r.DetailMode for the next test.
+	ON_SCOPE_EXIT
+	{
+		RunConsoleVariableSinks();
+	};
+	FScopedIntCVar WorldDetailMode{TEXT("r.DetailMode"), static_cast<int32>(DM_Low)};
+	UTEST_NOT_NULL(TEXT("r.DetailMode exists"), WorldDetailMode.Variable);
+	RunConsoleVariableSinks();
+	auto SetWorldDetailMode = [&WorldDetailMode, &RunConsoleVariableSinks](const EDetailMode DetailMode)
+	{
+		WorldDetailMode.Variable->Set(static_cast<int32>(DetailMode), ECVF_SetByCode);
+		RunConsoleVariableSinks();
+	};
+
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, CubeMeshAssetPath);
+	UTEST_NOT_NULL(TEXT("The cube mesh loads"), Mesh);
+	// The create pass builds no render state for a mesh that is still compiling.
+	FStaticMeshCompilingManager::Get().FinishAllCompilation();
+
+	UE::MassEngine::Mesh::FMassISMGroupCreationParams Params;
+	Params.StaticMesh = Mesh;
+	Params.SetInstanceTransforms({FTransform::Identity});
+	Params.DetailMode = DM_High;
+	const FMassEntityHandle Group = UE::MassEngine::Mesh::CreateISMGroupEntity(*Fixture.EntityManager, MoveTemp(Params));
+	UTEST_TRUE(TEXT("The group is built"), Fixture.EntityManager->IsEntityBuilt(Group));
+
+	auto HasCreatedTag = [&Fixture, Group]()
+	{
+		return FMassEntityView(*Fixture.EntityManager, Group).HasTag<FMassSceneProxyCreatedTag>();
+	};
+	auto IsRenderStateCreated = [&Fixture, Group]()
+	{
+		const FMassEntityView GroupView(*Fixture.EntityManager, Group);
+		const FMassPrimitiveRenderStateFragment& RenderStateFragment = GroupView.GetFragmentData<FMassPrimitiveRenderStateFragment>();
+		return RenderStateFragment.GetRenderStateHelper<FMassPrimitiveRenderStateHelper>().IsRenderStateCreated();
+	};
+
+	Passes.Run(Fixture);
+	UTEST_TRUE(TEXT("The create pass tags the group above the world detail mode"), HasCreatedTag());
+	UTEST_FALSE(TEXT("The create pass refuses the group above the world detail mode"), IsRenderStateCreated());
+
+	SetWorldDetailMode(DM_High);
+	UTEST_FALSE(TEXT("Raising r.DetailMode returns the refused group to the create pass"), HasCreatedTag());
+	Passes.Run(Fixture);
+	UTEST_TRUE(TEXT("The passes tag the group once r.DetailMode reaches its detail mode"), HasCreatedTag());
+	UTEST_TRUE(TEXT("The group gets its render state once r.DetailMode reaches its detail mode"), IsRenderStateCreated());
+
+	SetWorldDetailMode(DM_Low);
+	UTEST_FALSE(TEXT("Lowering r.DetailMode releases the render state of the group"), IsRenderStateCreated());
+	UTEST_FALSE(TEXT("Lowering r.DetailMode returns the group to the create pass"), HasCreatedTag());
+	Passes.Run(Fixture);
+	UTEST_TRUE(TEXT("The passes tag the group again after r.DetailMode is lowered"), HasCreatedTag());
+	UTEST_FALSE(TEXT("The create pass refuses the group again below its detail mode"), IsRenderStateCreated());
+
+	// The refusal that follows a release must end the rebuild-pending state, or raising r.DetailMode again finds the group dirty and does nothing.
+	SetWorldDetailMode(DM_High);
+	Passes.Run(Fixture);
+	UTEST_TRUE(TEXT("Raising r.DetailMode again gives the group its render state back"), IsRenderStateCreated());
 
 	UE::MassEngine::Mesh::DestroyISMGroupEntity(*Fixture.EntityManager, Group);
 	UTEST_TRUE(TEXT("Destroying the world succeeds"), Fixture.WorldWrapper.DestroyTestWorld(false));
