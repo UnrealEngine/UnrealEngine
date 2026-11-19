@@ -4,9 +4,11 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Animation/AnimSequence.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "CrossRig/RigMapperAuthoringSetupResolver.h"
+#include "CrossRig/RigMapperCrossRigPairFinder.h"
 #include "CrossRig/RigMapperCrossRigTypes.h"
 #include "CrossRig/RigMapperPoseAuthoringTypes.h"
 #include "CrossRig/RigMapperPoseAuthoringViewModel.h"
@@ -18,6 +20,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
@@ -25,9 +28,11 @@
 #include "Misc/ScopeExit.h"
 #include "RigMapperAssetAccess.h"
 #include "RigMapperAssetService.h"
+#include "RigMapperAuthoringSubsystem.h"
 #include "RigMapperDefinition.h"
 #include "RigMapperDefinitionService.h"
 #include "RigMapperEditorGraphUtils.h"
+#include "RigMapperEditorSubsystem.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperGraphEditService.h"
 #include "RigMapperGraphScriptTypes.h"
@@ -1124,6 +1129,158 @@ bool FRigMapperAssetAccessPathNormalizationTest::RunTest(const FString& Paramete
 	{
 		TestEqual(TEXT("The virtual path names the internal package"), Virtual.Definition->GetPackage()->GetName(), VirtualPackageName);
 	}
+	return true;
+}
+
+namespace UE::RigMapper::EditorGraph::Tests::AssetAccess
+{
+	static FRigMapperRigDescriptor MakeRigDescriptor(const FString& InMeshPath, const FString& InCurveName)
+	{
+		FRigMapperRigDescriptor Descriptor;
+		Descriptor.SkeletalMesh = FSoftObjectPath(InMeshPath);
+		Descriptor.Elements.Add({ InCurveName, ERigMapperRigElementSource::MeshCurve });
+		Descriptor.RecomputeElementListHash();
+		return Descriptor;
+	}
+
+	/** An anim sequence that is in memory only, with a clean package, so that a refused write is seen to leave it clean. */
+	static UAnimSequence* MakeUnsavedAnimSequence(const FString& InPackageName, USkeletalMesh& InMesh)
+	{
+		UPackage* Package = CreatePackage(*InPackageName);
+		UAnimSequence* Sequence = NewObject<UAnimSequence>(
+			Package,
+			*FPackageName::GetLongPackageAssetName(InPackageName),
+			RF_Public | RF_Standalone);
+		Sequence->SetSkeleton(InMesh.GetSkeleton());
+		Sequence->SetPreviewMesh(&InMesh);
+		URigMapperEditorSubsystem::SetAnimSequenceRate(Sequence, FFrameRate(30, 1), false);
+		Package->SetDirtyFlag(false);
+		return Sequence;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperAssetAccessEditorEntryPointsTest,
+	"RigMapper.AssetAccess.EditorEntryPoints",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperAssetAccessEditorEntryPointsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::RigMapper::EditorGraph::Tests::AssetAccess;
+
+	URigMapperAuthoringSubsystem* Authoring = GEditor ? GEditor->GetEditorSubsystem<URigMapperAuthoringSubsystem>() : nullptr;
+	if (!Authoring)
+	{
+		AddError(TEXT("The RigMapper authoring subsystem is required."));
+		return false;
+	}
+	// A real skeleton: a sequence created with a boneless one would assert in async compression.
+	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, SkeletalCubePath);
+	if (!Mesh || !Mesh->GetSkeleton())
+	{
+		AddError(TEXT("The engine skeletal cube with a skeleton is required."));
+		return false;
+	}
+
+	const FString Folder = MakeTestFolder();
+	const FString AnimPackageName = Folder / TEXT("AS_Target");
+	const FString NewAnimName = TEXT("AS_New");
+	const FString NewAnimPackageName = Folder / NewAnimName;
+	const FString DefinitionPackageName = Folder / TEXT("RM_Pairs");
+	const FRigMapperRigDescriptor SourceRig = MakeRigDescriptor(TEXT("/Game/AccessSource/Source.Source"), TEXT("SourceCurve"));
+	const FRigMapperRigDescriptor TargetRig = MakeRigDescriptor(TEXT("/Game/AccessTarget/Target.Target"), TEXT("TargetCurve"));
+	const FString DraftPackageName = Folder / FRigMapperCrossRigPairFinder::BuildDraftAssetName(SourceRig, TargetRig);
+	const FString CsvPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("RigMapperAssetAccess"), TEXT(".csv"));
+
+	FScopedPrivateUndo Undo;
+	FScopedPermissions Permissions;
+	URigMapperDefinition* Definition = nullptr;
+	ON_SCOPE_EXIT
+	{
+		Permissions.Lift();
+		if (Definition)
+		{
+			Authoring->CloseSession(Definition, true);
+		}
+		Undo.Restore();
+		ReleaseTestPackage(AnimPackageName);
+		ReleaseTestPackage(NewAnimPackageName);
+		ReleaseTestPackage(DefinitionPackageName);
+		ReleaseTestPackage(DraftPackageName);
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		DeleteTestFolderFromDisk(Folder);
+		IFileManager::Get().Delete(*CsvPath);
+	};
+	if (!CanRunTest(*this, { Folder }, &Undo))
+	{
+		return true;
+	}
+
+	const TArray<FString> CsvLines = { TEXT("curve_name, frame_number, value"), TEXT("CurveA, 0, 1.0"), TEXT("CurveA, 1, 0.5") };
+	if (!TestTrue(TEXT("The test CSV is written"), FFileHelper::SaveStringArrayToFile(CsvLines, *CsvPath)))
+	{
+		return false;
+	}
+	FFilePath CsvFile;
+	CsvFile.FilePath = CsvPath;
+	FDirectoryPath NewAssetFolder;
+	NewAssetFolder.Path = Folder;
+
+	UAnimSequence* Target = MakeUnsavedAnimSequence(AnimPackageName, *Mesh);
+	const FFrameRate RateBefore = URigMapperEditorSubsystem::GetAnimSequenceRate(Target);
+	Definition = MakeUnsavedDefinition(DefinitionPackageName);
+	if (!TestTrue(TEXT("A Pose Pairs session opens"), Authoring->OpenSession(Definition).bSucceeded))
+	{
+		return false;
+	}
+	Definition->GetPackage()->SetDirtyFlag(false);
+
+	Permissions.MakeFolderReadOnly(Folder);
+
+	AddExpectedErrorPlain(TEXT("Cannot convert curves:"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("Converting into a read-only anim sequence is refused"),
+		URigMapperEditorSubsystem::ConvertCsvToAnimSequence(CsvFile, Target, TArray<URigMapperDefinition*>()));
+
+	AddExpectedErrorPlain(TEXT("Cannot set the frame rate:"), EAutomationExpectedErrorFlags::Contains, 1);
+	URigMapperEditorSubsystem::SetAnimSequenceRate(Target, FFrameRate(60, 1), false);
+	TestEqual(TEXT("A read-only anim sequence keeps its frame rate"), URigMapperEditorSubsystem::GetAnimSequenceRate(Target), RateBefore);
+	TestFalse(TEXT("The refused anim sequence writes left its package clean"), Target->GetPackage()->IsDirty());
+
+	AddExpectedErrorPlain(TEXT("Cannot create anim sequence:"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestNull(TEXT("Creating an anim sequence in a read-only folder is refused"), URigMapperEditorSubsystem::ConvertCsvToAnimSequenceNew(
+		CsvFile, Mesh, TArray<URigMapperDefinition*>(), FFrameRate(30, 1), NewAssetFolder, FName(*NewAnimName)));
+	TestNull(TEXT("The refused creation left no package"), FindPackage(nullptr, *NewAnimPackageName));
+
+	AddExpectedMessagePlain(TEXT("Cannot create a draft definition:"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	TestNull(TEXT("Creating a draft in a read-only folder is refused"), FRigMapperCrossRigPairFinder::CreateDraftDefinition(SourceRig, TargetRig, Folder));
+	TestNull(TEXT("The refused draft left no package"), FindPackage(nullptr, *DraftPackageName));
+
+	// The permission is checked before the commit, so no reviewed proposal is needed to see it refused.
+	const FRigMapperScriptSessionInfo Committed = Authoring->CommitProposal(Definition, false, -1);
+	TestFalse(TEXT("Committing into a read-only definition is refused"), Committed.bSucceeded);
+	TestTrue(*FString::Printf(TEXT("The commit refusal gives the permission as its reason: %s"), *Committed.Status),
+		Committed.Status.Contains(ReadOnlyText));
+	TestFalse(TEXT("The refused commit left the definition package clean"), Definition->GetPackage()->IsDirty());
+
+	Permissions.Lift();
+	Permissions.HideFolder(Folder);
+
+	AddExpectedErrorPlain(TEXT("Cannot load curves:"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("Reading curves from a hidden anim sequence is refused"),
+		URigMapperEditorSubsystem::ConvertAnimSequenceToCsv(Target, CsvFile, TArray<URigMapperDefinition*>(), false));
+	const FRigMapperScriptSessionInfo Opened = Authoring->OpenSession(Definition);
+	TestFalse(TEXT("A Pose Pairs session does not open a hidden definition"), Opened.bSucceeded);
+	TestTrue(*FString::Printf(TEXT("The session refusal gives the permission as its reason: %s"), *Opened.Status), Opened.Status.Contains(HiddenText));
+	TestFalse(TEXT("The definition editor does not open a hidden definition"), URigMapperAssetService::OpenDefinition(Definition).bSucceeded);
+	TestFalse(TEXT("The Pose Pairs tab does not open a hidden definition"), URigMapperAssetService::OpenPosePairs(Definition).bSucceeded);
+	TestFalse(TEXT("A hidden definition is not closed"), URigMapperAssetService::CloseDefinition(Definition, false).bSucceeded);
+
+	// Lifting the permissions shows that they caused each refusal.
+	Permissions.Lift();
+	URigMapperEditorSubsystem::SetAnimSequenceRate(Target, FFrameRate(60, 1), false);
+	TestTrue(TEXT("Setting the frame rate dirties the package once the folder is writable"), Target->GetPackage()->IsDirty());
+	TestNotNull(TEXT("Creating a draft succeeds once the folder is writable"),
+		FRigMapperCrossRigPairFinder::CreateDraftDefinition(SourceRig, TargetRig, Folder));
+	TestTrue(TEXT("A Pose Pairs session opens once the definition is visible"), Authoring->OpenSession(Definition).bSucceeded);
 	return true;
 }
 

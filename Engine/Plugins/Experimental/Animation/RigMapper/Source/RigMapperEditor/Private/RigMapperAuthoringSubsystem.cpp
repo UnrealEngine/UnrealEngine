@@ -8,6 +8,7 @@
 #include "CrossRig/RigMapperSemanticMatcher.h"
 #include "Editor.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "RigMapperAssetAccess.h"
 #include "RigMapperDefinition.h"
 #include "RigMapperEditorGraphUtils.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
@@ -321,6 +322,14 @@ FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::GetSession(URigMapperD
 
 FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::OpenSession(URigMapperDefinition* Definition)
 {
+	FString AccessError;
+	if (Definition && !UE::RigMapper::AssetAccess::CanReadAsset(*Definition, AccessError))
+	{
+		FRigMapperScriptSessionInfo Info;
+		Info.Status = AccessError;
+		UKismetSystemLibrary::RaiseScriptError(Info.Status);
+		return Info;
+	}
 	const TSharedPtr<FRigMapperPoseAuthoringViewModel> Session = GetOrCreateSession(Definition);
 	if (!Session)
 	{
@@ -945,6 +954,11 @@ FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::CommitProposal(URigMap
 	if (!Session)
 	{
 		return Failure;
+	}
+	FString AccessError;
+	if (!UE::RigMapper::AssetAccess::CanEditAsset(*Definition, AccessError))
+	{
+		return FailWrite(Definition, *Session, AccessError);
 	}
 	// Session->CommitProposal refuses a graph/definition sync conflict, whether or not the editor is open.
 	// The mapping service's graph transaction nests inside this scope. Headless application must

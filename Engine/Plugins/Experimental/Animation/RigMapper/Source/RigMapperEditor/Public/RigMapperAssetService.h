@@ -36,8 +36,9 @@ public:
 	 * Create a new RigMapper definition asset. The package is left dirty; call SaveDefinition to
 	 * persist. Refuses to overwrite an existing or on-disk package - delete it first.
 	 *
-	 * @param AssetPath   Full object path (`/Game/RigMapperDemo/RM_Demo`) or package path. Only
-	 *                    /Game and /Temp roots are writable.
+	 * @param AssetPath   Full object path (`/Game/RigMapperDemo/RM_Demo`) or package path. Must be
+	 *                    under /Temp or a project content root (/Game, a project plugin, a UEFN
+	 *                    project); engine and read-only roots are refused.
 	 * @param bOpenEditor Open the definition editor on the new asset.
 	 * @param bOpenPosePairs Also show the editor's Pose Pairs tab (implies bOpenEditor).
 	 */
@@ -83,8 +84,8 @@ public:
 	static UE_API FRigMapperScriptAssetInfo CloseDefinition(URigMapperDefinition* Definition, bool bDiscardUnapplied = false);
 
 	/**
-	 * Apply any unapplied editor graph and save the definition package to disk. Restricted to /Game
-	 * and /Temp. Refused while the definition changed outside the graph and the graph holds unapplied
+	 * Apply any unapplied editor graph and save the definition package to disk. Restricted to /Temp
+	 * and project content roots. Refused while the definition changed outside the graph and the graph holds unapplied
 	 * edits (resolve the conflict first), and refused for transient definitions that were never created
 	 * as assets. An unvalidated definition is validated first, as the editor's save does.
 	 */
@@ -113,14 +114,14 @@ public:
 	 * Copy the asset to a new, unsaved package. The copy includes the editor graph; any unapplied
 	 * graph edits travel with the copy as unapplied edits. Refuses an existing destination.
 	 *
-	 * @param NewAssetPath Destination object path (`/Game/RigMapperDemo/RM_Demo_Copy`). /Game and
-	 *                     /Temp roots only.
+	 * @param NewAssetPath Destination object path (`/Game/RigMapperDemo/RM_Demo_Copy`). /Temp or
+	 *                     a project content root only.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAsset")
 	static UE_API FRigMapperScriptAssetInfo DuplicateDefinition(URigMapperDefinition* Definition, const FString& NewAssetPath);
 
 	/**
-	 * Delete the definition asset and its package. Restricted to /Game and /Temp. Refused while
+	 * Delete the definition asset and its package. Restricted to /Temp and project content roots. Refused while
 	 * other assets reference it (the referencers are reported) unless bForce, and refused while the
 	 * graph or a Pose Pairs session holds unapplied work unless bDiscardUnapplied.
 	 */
