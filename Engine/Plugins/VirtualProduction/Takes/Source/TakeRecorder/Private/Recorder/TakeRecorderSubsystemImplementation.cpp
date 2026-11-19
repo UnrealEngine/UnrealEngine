@@ -1459,6 +1459,9 @@ void UTakeRecorderSubsystemImplementation::BindToNamingTokenEvents()
 #if WITH_EDITOR
 	if (GEngine && !GetNamingTokensData()->TakeRecorderNamingTokens.IsValid())
 	{
+		// The "tr" tokens class lives in a module this one only takes headers from, so it may not be loaded yet
+		FModuleManager::Get().LoadModule(TEXT("TakeRecorderNamingTokens"));
+
 		GetNamingTokensData()->TakeRecorderNamingTokens = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->GetNamingTokens(ITakeRecorderNamingTokensModule::GetTakeRecorderNamespace());
 		if (ensure(GetNamingTokensData()->TakeRecorderNamingTokens.IsValid()))
 		{
