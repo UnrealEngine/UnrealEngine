@@ -2,9 +2,10 @@
 
 #pragma once
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Containers/Array.h"
+#include "Math/Vector.h"
 #include "Templates/RefCounting.h"
 
 class FRDGPooledBuffer;
@@ -22,6 +23,26 @@ namespace UE::Groom::Test
 
 	/** Reads back the first NumBytes of Buffer and releases it on the render thread. False if Buffer is null. Needs a GPU RHI. */
 	HAIRSTRANDSCORE_API bool ReadBackBuffer(TRefCountPtr<FRDGPooledBuffer>&& Buffer, uint32 NumBytes, TArray<uint8>& Out);
+
+	/** Guides -> strands interpolation of group 0, hair LOD 0, no mesh. */
+	struct FStrandsInterpolationRun
+	{
+		/** Deformed guide points, one per rest guide point; packed against DeformedGuidesOffset. */
+		TArray<FVector3f> DeformedGuides;
+		FVector3f DeformedGuidesOffset = FVector3f::ZeroVector;
+
+		/** Offset the deformed strands are written against. */
+		FVector3f StrandsPositionOffset = FVector3f::ZeroVector;
+
+		/** Output: deformed strands points (NaN where unwritten). */
+		TArray<FVector3f> Strands;
+	};
+
+	/**
+	 * Runs the strands interpolation passes GroomManager issues (GroomInstanceDeformationState.h) on an instance owned here, with the guides deformed
+	 * as given. The groom must build interpolation data (simulation or global interpolation enabled). False if a resource is missing. Needs a GPU RHI.
+	 */
+	HAIRSTRANDSCORE_API bool RunStrandsInterpolation(UGroomAsset* Groom, FStrandsInterpolationRun& InOut);
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

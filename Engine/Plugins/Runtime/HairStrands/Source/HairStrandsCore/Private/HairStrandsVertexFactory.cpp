@@ -13,6 +13,7 @@
 #include "MaterialDomain.h"
 #include "MeshMaterialShader.h"
 #include "HairStrandsInterface.h"
+#include "HairStrandsInterpolation.h"
 #include "GroomInstance.h"
 #include "GroomVisualizationData.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -112,7 +113,6 @@ TGlobalResource<FDummyCulledDispatchVertexIdsBuffer> GDummyCulledDispatchVertexI
 
 /////////////////////////////////////////////////////////////////////////////////////////
 
-FHairGroupPublicData::FVertexFactoryInput ComputeHairStrandsVertexInputData(const FHairGroupInstance* Instance, EGroomViewMode ViewMode);
 uint32 GetHairRaytracingProceduralSplits();
 FHairStrandsVertexFactoryUniformShaderParameters FHairGroupInstance::GetHairStandsUniformShaderParameters(EGroomViewMode ViewMode) const
 {
