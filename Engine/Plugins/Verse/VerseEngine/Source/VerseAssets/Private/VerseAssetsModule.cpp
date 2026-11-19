@@ -18,9 +18,22 @@ FArchive& operator<<(FArchive& Ar, FPropertyInterfaceKey& Key)
 	return Ar;
 }
 
+namespace VerseAssetsModulePrivate
+{
+	// The class StartupModule registers with IMaterial. ShutdownModule unregisters this pointer instead of calling
+	// verse::material::StaticClass(), which dereferences the bound class after it is torn down at engine exit.
+	UClass* RegisteredMaterialClass = nullptr;
+}
+
 void FVerseAssetsModule::StartupModule()
 {
 	UE_LOGF(LogVerseAssets, Verbose, "VerseAssets: StartupModule");
+
+	VerseAssetsModulePrivate::RegisteredMaterialClass = verse::material::StaticClass();
+	IMaterial::RegisterImplementer(VerseAssetsModulePrivate::RegisteredMaterialClass, [](UObject* Object) -> IMaterial*
+	{
+		return static_cast<verse::material*>(Object);
+	});
 
 	VersePredicts().WithManagedObjectHandler(
 		TEXT("VerseAssets:UVerseAssetPtr"),
@@ -143,6 +156,8 @@ void FVerseAssetsModule::ShutdownModule()
 	verse::AssetReflectionDDC::Shutdown();
 #endif
 	verse::VerseAssetsReflection::UnregisterTypes();
+	IMaterial::UnregisterImplementer(VerseAssetsModulePrivate::RegisteredMaterialClass);
+	VerseAssetsModulePrivate::RegisteredMaterialClass = nullptr;
 }
 
 IMPLEMENT_MODULE(FVerseAssetsModule, VerseAssets)

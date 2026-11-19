@@ -1434,6 +1434,18 @@ namespace MaterialReflection
 		}
 	}
 
+	void ConditionallySetColorAlphaFromMaterial(const IMaterial* Material, bool bMaterialPreservesColorAlpha, FName ParameterName, FLinearColor& InOutColor)
+	{
+		if (bPreserveColorAlpha && bMaterialPreservesColorAlpha)
+		{
+			FLinearColor CurrentValue;
+			if (Material && Material->GetVectorParameterValue(ParameterName, CurrentValue))
+			{
+				InOutColor.A = CurrentValue.A;
+			}
+		}
+	}
+
 }
 
 }

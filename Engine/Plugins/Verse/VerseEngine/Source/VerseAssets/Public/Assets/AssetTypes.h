@@ -356,14 +356,21 @@ public:
 
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	// Create and initialize a MID if one does not already exist.
-	UE_API void ConditionalCreateMID();
 #endif
+
+	/**
+	 * Creates and initializes a MID if the material has none, so parameter writes have something to land
+	 * on: the constructor only creates one for classes with reflected parameters. Meant for materials
+	 * built in C++, right after their asset path is set. Do not call it on a material that is already
+	 * rendered or replicated: consumers keep the render proxy they cached, and a material with a MID is
+	 * not name-stable for networking. Editor preview worlds call it on the archetype materials they render.
+	 */
+	UE_API void ConditionalCreateMID();
 
 	UE_API UMaterialInterface* GetMaterialInterface();
 	UE_API void InitializeMID();
 
-	//~ Begin IMaterial Interface. These queries never load or mutate: loading and MID
+	//~ Begin IMaterial Interface. These queries never load the source asset or mutate: loading and MID
 	//~ initialization belong to the lifecycle paths (PostSetAssetPath / InitializeMID).
 	virtual UObject* GetUObject() override { return this; }
 	virtual const UObject* GetUObject() const override { return this; }
@@ -373,7 +380,28 @@ public:
 	UE_API virtual TSharedPtr<const FMaterialCachedTexturesSamplingInfo> GetCachedTexturesSamplingInfo() const override;
 	UE_API virtual void GetUsedTextures(TArray<UTexture*>& OutTextures, TOptional<EMaterialQualityLevel::Type> InSpecificQualityLevel = TOptional<EMaterialQualityLevel::Type>(), TOptional<EShaderPlatform> InSpecificShaderPlatform = TOptional<EShaderPlatform>()) const override;
 	UE_API virtual float GetTextureDensity(FName TextureName, const FMeshUVChannelInfo& UVChannelData) const override;
+	UE_API virtual bool GetScalarParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, float& OutValue, bool bOveriddenOnly = false) const override;
+	UE_API virtual bool GetVectorParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, FLinearColor& OutValue, bool bOveriddenOnly = false) const override;
+	UE_API virtual bool GetTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UTexture*& OutValue, bool bOveriddenOnly = false) const override;
 	//~ End IMaterial Interface
+
+	/**
+	 * Parameter writes, named like UMaterialInstanceDynamic's so writer code reads the same for either runtime
+	 * material. They land on the internal MID, deliberately not on the reflected Verse fields: C++ callers
+	 * locally override what Verse last wrote, and a later Verse write of the same parameter replaces the
+	 * override. A material without a MID ignores them (see ConditionalCreateMID). Writes before the asset path
+	 * is set land on an uninitialized MID; initializing it then sets every parameter with a Verse field to
+	 * the Verse value.
+	 */
+	UE_API void SetScalarParameterValue(FName ParameterName, float Value);
+	UE_API void SetVectorParameterValue(FName ParameterName, FLinearColor Value);
+	UE_API void SetTextureParameterValue(FName ParameterName, UTexture* Value);
+
+	/** Copies the other material's parameter overrides onto this one, like UMaterialInstanceDynamic::CopyInterpParameters. */
+	UE_API void CopyInterpParameters(const material* Source);
+
+	/** Clears this material's parameter overrides, like UMaterialInstanceDynamic::ClearParameterValues. */
+	UE_API void ClearParameterValues();
 
 	/** Materials are replicated autnomously when Verse.Assets.RootObjectReplication is true */
 	UE_API static bool IsRootObjectReplicationEnabled();
@@ -406,9 +434,14 @@ private:
 
 	TMap<FName, TWeakObjectPtr<material>> NestedMaterialLinks;
 
-	// The UMaterialInterface backing the IMaterial queries: the internal MID when the class is
-	// parameterized, else the source asset if resolved. Never loads or mutates.
+	// The UMaterialInterface backing the IMaterial queries: the internal MID when the material has one,
+	// else the source asset if resolved. Never loads or mutates.
 	UMaterialInterface* GetBackingMaterial() const;
+
+	// The MID a parameter write goes to, initialized when the asset allows. Null when the material has
+	// none, and when this process never renders and server-side parameter pushes are disabled, matching
+	// how writes have always been gated.
+	UVerseMaterialInstanceDynamic* GetWritableMID();
 
 	TObjectPtr<UVerseMaterialInstanceDynamic> MID;
 
