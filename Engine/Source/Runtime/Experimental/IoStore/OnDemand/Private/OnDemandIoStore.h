@@ -71,6 +71,7 @@ ENUM_CLASS_FLAGS(EOnDemandContainerFlags);
 ///////////////////////////////////////////////////////////////////////////////
 using FOnDemandPartitionEntry			= UE::IoStore::Serialization::V2::FOnDemandPartitionEntry;
 using FOnDemandChunkEntry				= UE::IoStore::Serialization::V2::FOnDemandChunkEntry;
+using FOnDemandAttachedChunkEntry		= UE::IoStore::Serialization::V2::FOnDemandAttachedChunkEntry;
 using FOnDemandTagSet					= UE::IoStore::Serialization::V2::FOnDemandTagSetEntry;
 using FOnDemandTocStorage				= UE::IoStore::Serialization::FOnDemandTocStorage;
 using FOnDemandContainerTocHeaderView	= UE::IoStore::Serialization::V2::FOnDemandContainerTocHeaderView;
@@ -145,6 +146,8 @@ struct FOnDemandContainer
 											/** Visits every chunk of the package in this container, whatever its chunk index, cooked index or type. */
 	void									ForEachPackageChunk(FPackageId PackageId, TFunctionRef<void(const FIoChunkId& ChunkId, int32 EntryIndex)> Visitor) const;
 	inline TBitArray<>						GetReferencedChunkEntries() const;
+											/** Finds an encoded chunk stored in the TOC, readable without being installed. The view points into Storage. */
+	inline bool								FindAttachedChunk(const FIoChunkId& ChunkId, FMemoryView& OutEncodedChunk) const;
 
 											// NOTE: Reference tracking are only setup for containers
 											// with EOnDemandContainerFlags::InstallOnDemand or when package streaming is enabled.
@@ -173,6 +176,10 @@ struct FOnDemandContainer
 	TConstArrayView<FIoBlockHash>			BlockHashes;
 	TConstArrayView<FOnDemandTagSet>		TagSets;
 	TConstArrayView<uint32>					TagSetIndices;
+	/** Sorted by chunk ID, points into Storage. Only set for install on-demand containers. */
+	TConstArrayView<FOnDemandAttachedChunkEntry> AttachedChunkEntries;
+	/** The attached chunk section in Storage, the entry offsets are relative to it. */
+	FMemoryView								AttachedChunks;
 	FOnDemandChunkEntryReferences			ChunkReferences;
 	FIoRelativeUrl							RelativeUrl;
 	FName									CompressionFormat;
@@ -233,6 +240,19 @@ TBitArray<> FOnDemandContainer::GetReferencedChunkEntries() const
 	}
 
 	return Indices;
+}
+
+bool FOnDemandContainer::FindAttachedChunk(const FIoChunkId& ChunkId, FMemoryView& OutEncodedChunk) const
+{
+	const int32 Index = Algo::BinarySearchBy(AttachedChunkEntries, ChunkId, &FOnDemandAttachedChunkEntry::ChunkId);
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	const FOnDemandAttachedChunkEntry& Entry = AttachedChunkEntries[Index];
+	OutEncodedChunk = AttachedChunks.Mid(Entry.Offset, Entry.Size);
+	return true;
 }
 
 bool FOnDemandContainer::IsReferenced(int32 ChunkEntryIndex) const
@@ -753,6 +773,12 @@ public:
 
 	FOnDemandChunkInfo					GetStreamingChunkInfo(const FIoChunkId& ChunkId);
 	FOnDemandChunkInfo					GetInstalledChunkInfo(const FIoChunkId& ChunkId, EIoErrorCode& OutErrorCode);
+	/**
+	 * Like GetInstalledChunkInfo, where a chunk attached to the TOC of an install on-demand container counts as installed.
+	 * OutAttachedChunk is set when the chunk is attached, it points into the container's TOC storage, which the returned
+	 * chunk info keeps alive.
+	 */
+	FOnDemandChunkInfo					GetReadableChunkInfo(const FIoChunkId& ChunkId, EIoErrorCode& OutErrorCode, TOptional<FMemoryView>& OutAttachedChunk);
 
 #if !UE_BUILD_SHIPPING
 	/** Used to access a number of FIoChunkId that exist in the system when running tests and is not intended for production use */

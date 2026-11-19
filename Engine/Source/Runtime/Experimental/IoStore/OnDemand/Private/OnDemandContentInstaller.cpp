@@ -839,27 +839,11 @@ void ResolveChunksToInstall(
 	const bool bResolveOneShaderMapCopy		= EnumHasAnyFlags(Options, EResolveChunksToInstallOptions::ResolveOneShaderMapCopy);
 	const bool bPreferOnDemandPackageStore	= EnumHasAnyFlags(Options, EResolveChunksToInstallOptions::PreferOnDemandPackageStore);
 
+	// ShaderCodeLibrary chunks are never installed. They are attached to the TOC and readable as soon as it is mounted,
+	// so the shader chunks of the packages below resolve in this request.
 	for (const FSharedOnDemandContainer& Container : Containers)
 	{
-		FOnDemandChunkInfoList& ResolvedChunks = OutResolvedContainerChunks.AddContainer(Container);
-
-		if (Container->MountId != MountId)
-		{
-			continue;
-		}
-
-		// Install ShaderCodeLibrary chunks for the requested MountId. Resolving shader chunks requires a second installer request 
-		// after the ShaderCodeLibrary chunks are installed and the ShaderCodeLibrary is mounted. See GameFeatureSubsystem for an example.
-		// Shader library header chunks are keyed by (LibraryName, FormatName) rather than by package, so they are
-		// unreachable from the package walk below and cannot be named by a tag set either.
-		for (int32 EntryIndex = 0; const FIoChunkId& ChunkId : Container->ChunkIds)
-		{
-			if (ChunkId.GetChunkType() == EIoChunkType::ShaderCodeLibrary)
-			{
-				ResolvedChunks.Add(EntryIndex);
-			}
-			++EntryIndex;
-		}
+		OutResolvedContainerChunks.AddContainer(Container);
 	}
 
 	FInstallSoftRefFilter InstallSoftRefFilter(ExcludedPackageIds, ContentFilters);

@@ -312,6 +312,59 @@ static void LogMounted(FSharedOnDemandContainer Container)
 		Container->Storage.StorageType() == FOnDemandTocStorageType::MemoryMapped ? TEXT("MemoryMapped") : TEXT("Memory"));
 }
 
+/**
+ * Uses the attached chunks of an install on-demand container in place from its TOC storage. Installs resolve shader
+ * chunks through the shader libraries in a single pass, so every shader library must be attached and every attached
+ * chunk must match its chunk entry, otherwise the container fails to mount.
+ */
+static FIoStatus LoadAttachedChunks(
+	FOnDemandContainer& Container,
+	TConstArrayView<FOnDemandAttachedChunkEntry> AttachedChunkEntries,
+	FMemoryView AttachedChunks)
+{
+	Container.AttachedChunkEntries	= TConstArrayView<FOnDemandAttachedChunkEntry>();
+	Container.AttachedChunks		= FMemoryView();
+
+	for (const FIoChunkId& ChunkId : Container.ChunkIds)
+	{
+		if (ChunkId.GetChunkType() == EIoChunkType::ShaderCodeLibrary
+			&& Algo::BinarySearchBy(AttachedChunkEntries, ChunkId, &FOnDemandAttachedChunkEntry::ChunkId) == INDEX_NONE)
+		{
+			return FIoStatusBuilder(EIoErrorCode::CorruptToc)
+				<< TEXT("Shader library chunk '") << LexToString(ChunkId) << TEXT("' of container '") << Container.UniqueName()
+				<< TEXT("' is not attached to the TOC");
+		}
+	}
+
+	for (const FOnDemandAttachedChunkEntry& AttachedChunk : AttachedChunkEntries)
+	{
+		const FOnDemandChunkEntry* ChunkEntry = Container.FindChunkEntry(AttachedChunk.ChunkId);
+		if (ChunkEntry == nullptr)
+		{
+			return FIoStatusBuilder(EIoErrorCode::CorruptToc)
+				<< TEXT("Attached chunk '") << LexToString(AttachedChunk.ChunkId) << TEXT("' of container '") << Container.UniqueName()
+				<< TEXT("' has no chunk entry");
+		}
+
+		const FMemoryView EncodedChunk = AttachedChunks.Mid(AttachedChunk.Offset, AttachedChunk.Size);
+		if (EncodedChunk.GetSize() != ChunkEntry->EncodedSize || !(FOnDemandChunkHash::HashBuffer(EncodedChunk) == ChunkEntry->Hash))
+		{
+			return FIoStatusBuilder(EIoErrorCode::CorruptToc)
+				<< TEXT("Attached chunk '") << LexToString(AttachedChunk.ChunkId) << TEXT("' of container '") << Container.UniqueName()
+				<< TEXT("' doesn't match its chunk entry");
+		}
+	}
+
+	Container.AttachedChunkEntries	= AttachedChunkEntries;
+	Container.AttachedChunks		= AttachedChunks;
+
+	UE_CLOGF(!AttachedChunkEntries.IsEmpty(), LogIoStoreOnDemand, Log, "Loaded %d attached chunk(s), %llu byte(s), from the TOC of container '%ls' (%ls)",
+		AttachedChunkEntries.Num(), AttachedChunks.GetSize(), *Container.UniqueName(),
+		Container.Storage.StorageType() == UE::IoStore::Serialization::FOnDemandTocStorageType::MemoryMapped ? TEXT("MemoryMapped") : TEXT("Memory"));
+
+	return FIoStatus::Ok;
+}
+
 } // namespace UE::IoStore::Private
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1215,6 +1268,13 @@ FOnDemandChunkInfo FOnDemandIoStore::GetStreamingChunkInfo(const FIoChunkId& Chu
 	return FOnDemandChunkInfo();
 }
 
+static bool CanReadAttachedChunks(const FOnDemandContainer& Container)
+{
+	return Container.HasAnyFlags(EOnDemandContainerFlags::InstallOnDemand)
+		&& !Container.HasAnyFlags(EOnDemandContainerFlags::PendingEncryptionKey)
+		&& !Container.AttachedChunkEntries.IsEmpty();
+}
+
 FOnDemandChunkInfo FOnDemandIoStore::GetInstalledChunkInfo(const FIoChunkId& ChunkId, EIoErrorCode& OutErrorCode)
 {
 	FSharedOnDemandContainer Container;
@@ -1236,14 +1296,30 @@ FOnDemandChunkInfo FOnDemandIoStore::GetInstalledChunkInfo(const FIoChunkId& Chu
 	return FOnDemandChunkInfo();
 }
 
+/**
+ * Finds the entry of an installed chunk, a referenced entry. With OutAttachedChunk, an entry with its chunk attached to the
+ * TOC counts as installed too and OutAttachedChunk is set to it, so the first container with either one wins.
+ */
 static EIoErrorCode FindInstalledChunkEntry(
 	TConstArrayView<FSharedOnDemandContainer> Containers,
 	TConstArrayView<FWeakOnDemandContainer> UnmountedContainers,
 	const FIoChunkId& ChunkId,
 	FSharedOnDemandContainer& OutContainer,
-	int32& OutEntryIndex)
+	int32& OutEntryIndex,
+	TOptional<FMemoryView>* OutAttachedChunk = nullptr)
 {
 	const EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::InstallOnDemand;
+
+	auto FindAttachedChunk = [&ChunkId, OutAttachedChunk](const FOnDemandContainer& Container) -> bool
+	{
+		FMemoryView EncodedChunk;
+		if (OutAttachedChunk != nullptr && CanReadAttachedChunks(Container) && Container.FindAttachedChunk(ChunkId, EncodedChunk))
+		{
+			OutAttachedChunk->Emplace(EncodedChunk);
+			return true;
+		}
+		return false;
+	};
 
 	bool bMountedEntry = false;
 	for (const FSharedOnDemandContainer& Container : Containers)
@@ -1260,7 +1336,7 @@ static EIoErrorCode FindInstalledChunkEntry(
 		}
 
 		bMountedEntry = true;
-		if (Container->IsReferenced(EntryIndex))
+		if (Container->IsReferenced(EntryIndex) || FindAttachedChunk(*Container))
 		{
 			OutContainer = Container;
 			OutEntryIndex = EntryIndex;
@@ -1268,7 +1344,8 @@ static EIoErrorCode FindInstalledChunkEntry(
 		}
 	}
 
-	// Fall back to referenced entries in unmounted containers
+	// Fall back to referenced entries in unmounted containers. Their attached chunks are not used: a newer version of the
+	// container can have chunks with the same IDs, and the shader libraries they hold are closed on unmount
 	for (const FWeakOnDemandContainer& WeakContainer : UnmountedContainers)
 	{
 		FSharedOnDemandContainer Container = WeakContainer.Pin();
@@ -1287,6 +1364,25 @@ static EIoErrorCode FindInstalledChunkEntry(
 	}
 
 	return bMountedEntry ? EIoErrorCode::NotInstalled : EIoErrorCode::UnknownChunkID;
+}
+
+FOnDemandChunkInfo FOnDemandIoStore::GetReadableChunkInfo(const FIoChunkId& ChunkId, EIoErrorCode& OutErrorCode, TOptional<FMemoryView>& OutAttachedChunk)
+{
+	OutAttachedChunk.Reset();
+
+	FSharedOnDemandContainer Container;
+	int32 EntryIndex = INDEX_NONE;
+	{
+		TSharedLock Lock(ContainerMutex);
+		OutErrorCode = FindInstalledChunkEntry(Containers, UnmountedContainers, ChunkId, Container, EntryIndex, &OutAttachedChunk);
+	}
+
+	if (OutErrorCode == EIoErrorCode::Ok)
+	{
+		return FOnDemandChunkInfo(Container, Container->ChunkEntries[EntryIndex]);
+	}
+
+	return FOnDemandChunkInfo();
 }
 
 void FOnDemandIoStore::ForEachInstalledChunkEntry(
@@ -2098,6 +2194,11 @@ FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 
 		FSharedOnDemandContainer				Container = MakeShared<FOnDemandContainer>();
 		EOnDemandTocReaderOptions				Options = GIaxMemoryMapTocEnabled ? EOnDemandTocReaderOptions::MemoryMap : EOnDemandTocReaderOptions::None;
+		// Only the install cache reads attached chunks
+		if (EnumHasAnyFlags(static_cast<EOnDemandContainerEntryFlags>(ContainerEntry.ContainerFlags), EOnDemandContainerEntryFlags::InstallOnDemand))
+		{
+			EnumAddFlags(Options, EOnDemandTocReaderOptions::ReadAttachedChunks);
+		}
 		TIoStatusOr<FOnDemandContainerTocView>	MaybeView = Reader.ReadContainer(ContainerEntry, Container->Storage, Options);
 
 		if (MaybeView.IsOk() == false)
@@ -2145,6 +2246,14 @@ FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 		}
 
 		check(Algo::IsSorted(Container->ChunkIds));
+
+		if (Container->HasAnyFlags(EOnDemandContainerFlags::InstallOnDemand))
+		{
+			if (FIoStatus Status = UE::IoStore::Private::LoadAttachedChunks(*Container, View.AttachedChunkEntries, View.AttachedChunks); !Status.IsOk())
+			{
+				return Status;
+			}
+		}
 
 		// Do not count output container memory as being allocated for utocs
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
@@ -3080,6 +3189,56 @@ TEST_CASE("IoStore::OnDemand::IoStore::FindInstalledChunkEntry", "[IoStoreOnDema
 	SECTION("UnknownChunk")
 	{
 		CHECK(FindInstalledChunkEntry({}, {}, ChunkId, FoundContainer, FoundEntryIndex) == EIoErrorCode::UnknownChunkID);
+	}
+
+	const uint8 AttachedData[16] = {};
+	const TArray<FOnDemandAttachedChunkEntry> AttachedChunkEntries = { FOnDemandAttachedChunkEntry{ .ChunkId = ChunkId, .Offset = 0, .Size = sizeof(AttachedData) } };
+	auto AttachChunk = [&AttachedChunkEntries, &AttachedData](const FSharedOnDemandContainer& Container)
+	{
+		Container->AttachedChunkEntries	= AttachedChunkEntries;
+		Container->AttachedChunks		= MakeMemoryView(AttachedData);
+	};
+
+	SECTION("PrefersAttachedOverReferencedUnmountedContainer")
+	{
+		const TArray<FSharedOnDemandContainer>	Containers	= { MakeContainer(false) };
+		const FSharedOnDemandContainer			Unmounted	= MakeContainer(true);
+		const TArray<FWeakOnDemandContainer>	Weak		= { Unmounted };
+		AttachChunk(Containers[0]);
+
+		TOptional<FMemoryView> AttachedChunk;
+		CHECK(FindInstalledChunkEntry(Containers, Weak, ChunkId, FoundContainer, FoundEntryIndex, &AttachedChunk) == EIoErrorCode::Ok);
+		CHECK(FoundContainer == Containers[0]);
+		CHECK(AttachedChunk.IsSet());
+	}
+
+	SECTION("FallsBackToAttachedLowerContainer")
+	{
+		const TArray<FSharedOnDemandContainer> Containers = { MakeContainer(false), MakeContainer(false) };
+		AttachChunk(Containers[1]);
+
+		TOptional<FMemoryView> AttachedChunk;
+		CHECK(FindInstalledChunkEntry(Containers, {}, ChunkId, FoundContainer, FoundEntryIndex, &AttachedChunk) == EIoErrorCode::Ok);
+		CHECK(FoundContainer == Containers[1]);
+		CHECK(AttachedChunk.IsSet());
+	}
+
+	SECTION("AttachedIsNotInstalled")
+	{
+		const TArray<FSharedOnDemandContainer> Containers = { MakeContainer(false) };
+		AttachChunk(Containers[0]);
+		CHECK(FindInstalledChunkEntry(Containers, {}, ChunkId, FoundContainer, FoundEntryIndex) == EIoErrorCode::NotInstalled);
+	}
+
+	SECTION("IgnoresAttachedPendingEncryptionKey")
+	{
+		const TArray<FSharedOnDemandContainer> Containers = { MakeContainer(false) };
+		AttachChunk(Containers[0]);
+		EnumAddFlags(Containers[0]->Flags, EOnDemandContainerFlags::PendingEncryptionKey);
+
+		TOptional<FMemoryView> AttachedChunk;
+		CHECK(FindInstalledChunkEntry(Containers, {}, ChunkId, FoundContainer, FoundEntryIndex, &AttachedChunk) == EIoErrorCode::NotInstalled);
+		CHECK(AttachedChunk.IsSet() == false);
 	}
 }
 

@@ -644,7 +644,7 @@ FIoStatus UploadContainer(
 	FUploadChunkCallback&& Upload,
 	UE::IoStore::Serialization::FOnDemandTocWriter& OutWriter,
 	const FChunkValidationSettings& ValidationSettings,
-	FName TargetCompressionFormat) 
+	FName TargetCompressionFormat)
 {
 	using namespace UE::IoStore::Serialization;
 
@@ -658,7 +658,7 @@ FIoStatus UploadContainer(
 	int32		Partition					= INDEX_NONE;
 	uint64		PartitionSize				= 0;
 
-	auto EndPartition = [&Container, &ExistingChunks, &Upload, &OutWriter, &Partition, &PartitionSize]() -> FIoStatus
+	auto EndPartition = [&Container, &ExistingChunks, &Upload, &OutWriter, &Partition, &PartitionSize](bool bAttachedPartition = false) -> FIoStatus
 	{
 		FIoHash			Hash;
 		FIoBuffer		Chunk		= OutWriter.EndPartition(Partition, Hash);
@@ -687,6 +687,11 @@ FIoStatus UploadContainer(
 
 		Container.Stats.UploadedPartitions.Count++;
 		Container.Stats.UploadedPartitions.Size += Chunk.GetSize();
+		if (bAttachedPartition)
+		{
+			Container.Stats.UploadedAttachedPartitions.Count++;
+			Container.Stats.UploadedAttachedPartitions.Size += Chunk.GetSize();
+		}
 
 		return FIoStatus::Ok;
 	};
@@ -703,6 +708,11 @@ FIoStatus UploadContainer(
 
 	// Streaming on demand (IAS) does not support memory mapped payloads
 	const bool bAllowMemoryMapped = !EnumHasAnyFlags(ContainerFlags, EOnDemandContainerEntryFlags::StreamOnDemand);
+
+	// Shader libraries have to be readable before the shader chunks of an install can be resolved. They are attached
+	// to the TOC so they are readable as soon as it is mounted, and install on-demand containers fail to mount without
+	// them. Only the install cache serves attached chunks.
+	const bool bAttachShaderLibraryChunks = EnumHasAnyFlags(ContainerFlags, EOnDemandContainerEntryFlags::InstallOnDemand);
 
 	for (const FIoStoreTocChunkInfo& ChunkInfo : Container.ChunkInfos)
 	{
@@ -834,9 +844,12 @@ FIoStatus UploadContainer(
 			EncodedChunkSize = EncodedChunkToAdd.GetSize();
 		}
 
+		// An attached chunk gets a partition of its own, so the partitions clients download hold none of it
+		const bool bAttachChunk = bAttachShaderLibraryChunks && ChunkInfo.ChunkType == EIoChunkType::ShaderCodeLibrary;
+
 		// Check if the chunk fits in the current partition. If the partition size is zero
 		// there will be a one to one mapping beteween partitions and chunks and that is supported.
-		if (PartitionSize > 0 && (PartitionSize + EncodedChunkSize >= MaxPartitionSize))
+		if (PartitionSize > 0 && (bAttachChunk || PartitionSize + EncodedChunkSize >= MaxPartitionSize))
 		{
 			if (FIoStatus Status = EndPartition(); !Status.IsOk())
 			{
@@ -851,6 +864,8 @@ FIoStatus UploadContainer(
 			check(PartitionSize == 0);
 		}
 
+		FIoBuffer ChunkToAttach = bAttachChunk ? EncodedChunkToAdd : FIoBuffer();
+
 		PartitionSize = OutWriter.AddChunk(
 			Partition,
 			ChunkInfo.Id,
@@ -858,6 +873,18 @@ FIoStatus UploadContainer(
 			BlockSizes,
 			BlockHashes,
 			RawChunkSize);
+
+		if (bAttachChunk)
+		{
+			Container.Stats.AttachedChunks.Count++;
+			Container.Stats.AttachedChunks.Size += ChunkToAttach.GetSize();
+			OutWriter.AttachChunk(ChunkInfo.Id, MoveTemp(ChunkToAttach));
+
+			if (FIoStatus Status = EndPartition(/*bAttachedPartition*/ true); !Status.IsOk())
+			{
+				return Status;
+			}
+		}
 
 		Container.Stats.Chunks.Count++;
 		Container.Stats.Chunks.Size += EncodedChunkSize;
@@ -883,6 +910,12 @@ FIoStatus UploadContainer(
 	}
 
 	OutWriter.EndContainer(ContainerCompressionFormat);
+
+	if (Container.Stats.AttachedChunks.Count > 0)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Display, "Attached %llu shader library chunk(s), %llu byte(s), to the TOC of container '%ls'",
+			Container.Stats.AttachedChunks.Count, Container.Stats.AttachedChunks.Size, *Container.Name);
+	}
 
 	return FIoStatus::Ok;
 }

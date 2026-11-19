@@ -285,7 +285,7 @@ TIoStatusOr<TArray<FOnDemandTocPatchResult>> PatchOnDemandContainerTocs(
 		for (const FOnDemandContainerEntry& ContainerEntry : Reader.Containers())
 		{
 			FOnDemandTocStorage Storage;
-			TIoStatusOr<FOnDemandContainerTocView> ViewResult = Reader.ReadContainer(ContainerEntry, Storage, EOnDemandTocReaderOptions::None);
+			TIoStatusOr<FOnDemandContainerTocView> ViewResult = Reader.ReadContainer(ContainerEntry, Storage, EOnDemandTocReaderOptions::ReadAttachedChunks);
 			if (!ViewResult.IsOk())
 			{
 				return ViewResult.Status();
@@ -349,6 +349,12 @@ TIoStatusOr<TArray<FOnDemandTocPatchResult>> PatchOnDemandContainerTocs(
 					}
 				}
 				++Result.PatchedChunkCount;
+			}
+
+			// Attached chunks of removed chunk entries are dropped by the writer
+			for (const FOnDemandAttachedChunkEntry& AttachedChunk : ContainerToc.AttachedChunkEntries)
+			{
+				Writer.AddAttachedChunk(AttachedChunk.ChunkId, ContainerToc.AttachedChunks.Mid(AttachedChunk.Offset, AttachedChunk.Size));
 			}
 			Writer.EndContainer();
 		}

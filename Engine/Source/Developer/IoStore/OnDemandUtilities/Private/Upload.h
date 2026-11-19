@@ -62,6 +62,10 @@ struct FContainerStats
 	FCountSize	Chunks;
 	FCountSize	Partitions;
 	FCountSize	UploadedPartitions;
+	/** Chunks also stored in the TOC, which clients read from there instead of from the partitions. */
+	FCountSize	AttachedChunks;
+	/** Uploaded partitions holding only attached chunks, which clients don't download. */
+	FCountSize	UploadedAttachedPartitions;
 };
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -2090,9 +2090,8 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 			UE::IoStore::FOnDemandInstallArgs InstallArgs;
 			InstallArgs.MountId = InstallBundle.ToString();
 			InstallArgs.EnabledContentFilters = GetDefault<UGameFeaturesSubsystemSettings>()->OnDemandContentFilters;
-			// "mount" may not be a real tagset. Requesting it resolves no packages in that case, but the install
-			// still pulls the container's shader library header, which is what the Mounting state needs to open
-			// the plugin shader library before asset dependency streaming resolves any shader groups.
+			// "mount" is an empty tagset, the install is for data that isn't reachable as a package dependency. The
+			// plugin shader library isn't installed, it is attached to the on demand toc and readable once mounted.
 			InstallArgs.TagSets.Emplace(TEXTVIEW("mount"));
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::CallbackOnGameThread;

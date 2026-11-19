@@ -2,13 +2,16 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/StringFwd.h"
+#include "IO/IoChunkId.h"
 #include "IO/IoBuffer.h"
 #include "IO/IoContainerId.h"
 #include "IO/GenericHash.h"
 #include "IO/IoHash.h"
 #include "IO/IoStatus.h"
+#include "Memory/MemoryView.h"
 #include "Misc/AES.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/DateTime.h"
@@ -18,6 +21,7 @@
 #define UE_API IOSTOREONDEMANDCORE_API
 
 class FArchive;
+class IFileHandle;
 class IMappedFileHandle;
 class IMappedFileRegion;
 class FIoChunkId;
@@ -107,8 +111,10 @@ class FOnDemandTocStorage
 {
 	struct FMappedFileStorage
 	{
+		// The regions are declared after the file handle so they are unmapped before it is closed
 		TUniquePtr<IMappedFileHandle> MappedFile;
 		TUniquePtr<IMappedFileRegion> MappedRegion;
+		TUniquePtr<IMappedFileRegion> AttachedChunksRegion;
 	};
 
 	struct FMemoryStorage
@@ -131,12 +137,20 @@ public:
 	UE_API FOnDemandTocStorageType	StorageType() const;
 	bool							IsEmpty() const { return HeaderData.GetSize() == 0; }
 
+	/** The attached chunk section of the container, empty when it has none. */
+	UE_API FMemoryView				GetAttachedChunksView() const;
+	/** Maps the attached chunk section from the file of memory mapped storage, returns false if the storage isn't memory mapped or mapping fails. */
+	UE_API bool						MapAttachedChunks(int64 Offset, int64 Size);
+	UE_API void						SetAttachedChunks(FIoBuffer Buffer);
+	UE_API void						ResetAttachedChunks();
+
 private:
 	FOnDemandTocStorage(const FOnDemandTocStorage&) = delete;
 	FOnDemandTocStorage& operator=(const FOnDemandTocStorage&) = delete;
 
 	FIoBuffer	HeaderData;
 	FStorage	ContainerData;
+	FIoBuffer	AttachedChunksBuffer;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -185,6 +199,11 @@ public:
 									TConstArrayView<FIoBlockHash> BlockHashes,
 									uint64 RawChunkSize);
 	UE_API void					AddTagSet(FStringView Tag, TConstArrayView<uint32> PackageIndices);
+	/**
+	 * Stores a copy of an already added chunk in the TOC so it is readable as soon as the TOC is mounted.
+	 * EncodedChunk must be the same encoded data that was passed to AddChunk for ChunkId.
+	 */
+	UE_API void					AttachChunk(const FIoChunkId& ChunkId, FIoBuffer EncodedChunk);
 	UE_API FIoBuffer			EndPartition(int32 Partition, FIoHash& OutHash);
 	UE_API void 				EndContainer(FName CompressionFormat);
 
@@ -405,13 +424,103 @@ namespace V2
 ////////////////////////////////////////////////////////////////////////////////
 using FOnDemandStringEntry				= V1::FOnDemandStringEntry;
 using FOnDemandTocHeader				= V1::FOnDemandTocHeader;
-using FOnDemandContainerEntry			= V1::FOnDemandContainerEntry;
 using FOnDemandChunkBlockInfo			= V1::FOnDemandChunkBlockInfo;
 using FOnDemandTagSetEntry				= V1::FOnDemandTagSetEntry;
-using FOnDemandContainerTocHeaderView	= V1::FOnDemandContainerTocHeaderView;
-using EOnDemandTocReaderOptions			= V1::EOnDemandTocReaderOptions;
 using FOnDemandChunkHash				= FHash96;
 using FOnDemandPartitionHash			= FIoHash;
+
+////////////////////////////////////////////////////////////////////////////////
+struct FOnDemandContainerEntry
+{
+	FGuid					EncryptionKeyGuid;
+	FIoContainerId			ContainerId;
+	FOnDemandStringEntry	ContainerName;
+	uint32					ContainerHeaderSize = 0;
+	uint32					DataOffset = 0;
+	uint32					DataSize = 0;
+	uint32					ChunkCount = 0;
+	uint32					BlockCount = 0;
+	uint32					BlockSize = 0;
+	uint32					TagSetCount = 0;
+	uint32					TagSetIndicesCount = 0;
+	FIoHash					UTocHash = FIoHash::Zero;
+	uint32					ContainerFlags = 0; // EOnDemandContainerEntryFlags
+	uint32					FileContainerFlags = 0; // EIoContainerFlags
+	uint32					PartitionCount = 0;
+	// Bytes 96 to 107 are reserved for the package lookup table fields in Release-44.00
+	uint8					ReservedPackageLookup[12] = {0};
+	/**
+	 * Attached chunks are stored outside of [DataOffset, DataOffset + DataSize) so readers that predate them skip
+	 * the data. A zero count means the container has no attached chunks. The section starts with the entry table
+	 * sorted by chunk ID, and the section, its chunk data and each chunk start at a multiple of
+	 * AttachedChunkAlignment from the start of the file so the section can be used in place when memory mapped.
+	 */
+	uint32					AttachedChunkCount = 0;
+	uint32					AttachedChunksOffset = 0; // Relative to the same base as DataOffset
+	uint32					AttachedChunksSize = 0; // Entry table, chunk data and alignment padding
+	int8					Pad[8] = {0};
+};
+static_assert(sizeof(FOnDemandContainerEntry) == 128);
+static_assert(offsetof(FOnDemandContainerEntry, PartitionCount) == 92
+	&& offsetof(FOnDemandContainerEntry, AttachedChunkCount) == 108
+	&& offsetof(FOnDemandContainerEntry, AttachedChunksOffset) == 112
+	&& offsetof(FOnDemandContainerEntry, AttachedChunksSize) == 116);
+
+/**
+ * A copy of an encoded chunk stored in the TOC itself, so it is available as soon as the TOC is mounted without
+ * having to be installed. The encoded data matches the chunk entry with the same chunk ID.
+ */
+struct FOnDemandAttachedChunkEntry
+{
+	static constexpr uint32	AttachedChunkAlignment = 16;
+
+	FIoChunkId				ChunkId;
+	uint32					Offset = 0; // Relative to the start of the attached chunk section
+	uint32					Size = 0;
+};
+static_assert(sizeof(FOnDemandAttachedChunkEntry) == 20);
+
+////////////////////////////////////////////////////////////////////////////////
+struct FOnDemandContainerTocHeaderView
+{
+	using EContainerFlags = EOnDemandContainerEntryFlags;
+
+	FOnDemandContainerTocHeaderView() = default;
+	FOnDemandContainerTocHeaderView(
+		const FOnDemandTocHeader* InHeader,
+		const UTF8CHAR* InStringTable,
+		const FOnDemandContainerEntry* InContainerEntry)
+			: Header(InHeader)
+			, StringTable(InStringTable)
+			, ContainerEntry(InContainerEntry)
+	{ }
+
+	FUtf8StringView				ContainerName() const { return GetString(ContainerEntry->ContainerName); }
+	FIoContainerId				ContainerId() const { return ContainerEntry->ContainerId; }
+	EContainerFlags				ContainerFlags() const { return static_cast<EContainerFlags>(ContainerEntry->ContainerFlags); }
+	UE_API EIoContainerFlags	FileContainerFlags() const;
+	const FGuid&				EncryptionKeyGuid() const { return ContainerEntry->EncryptionKeyGuid; }
+	uint32						BlockSize() const { return ContainerEntry->BlockSize; }
+	UE_API FUtf8StringView		GetString(FOnDemandStringEntry StringEntry) const;
+
+	bool						IsValid() const { return Header != nullptr && StringTable != nullptr && ContainerEntry != nullptr; }
+								operator bool() const { return IsValid(); }
+
+private:
+	const FOnDemandTocHeader*		Header = nullptr;
+	const UTF8CHAR*					StringTable = nullptr;
+	const FOnDemandContainerEntry*	ContainerEntry = nullptr;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+enum class EOnDemandTocReaderOptions : uint32
+{
+	None				= 0,
+	MemoryMap			= (1 << 0),
+	/** Read or map the attached chunks of the container, an invalid attached chunk section fails the read. */
+	ReadAttachedChunks	= (1 << 1)
+};
+ENUM_CLASS_FLAGS(EOnDemandTocReaderOptions);
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FOnDemandPartitionEntry
@@ -447,6 +556,8 @@ struct FOnDemandContainerTocView
 	TConstArrayView<FOnDemandTagSetEntry>		TagSets;
 	TConstArrayView<uint32>						TagSetIndices;
 	FIoBuffer									ContainerHeaderChunk; // FIoContainerHeader
+	TConstArrayView<FOnDemandAttachedChunkEntry>	AttachedChunkEntries; // Sorted by chunk ID
+	FMemoryView									AttachedChunks; // The attached chunk section, entry offsets are relative to it
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -475,6 +586,13 @@ public:
 
 private:
 	friend class UE::IoStore::Serialization::FOnDemandTocPatchWriter;
+
+	FIoStatus				ReadAttachedChunks(
+								IFileHandle& FileHandle,
+								int64 ContainerDataBaseOffset,
+								const FOnDemandContainerEntry& Container,
+								FOnDemandTocStorage& Storage,
+								FOnDemandContainerTocView& OutView) const;
 
 	FOnDemandTocReader(const FString& Filename, FIoBuffer Buffer);
 	FOnDemandTocReader(const FOnDemandTocReader&) = delete;
@@ -508,6 +626,11 @@ public:
 									const V2::FOnDemandChunkEntry& ChunkEntry,
 									TConstArrayView<uint32> BlockSizes,
 									TConstArrayView<FIoBlockHash> BlockHashes);
+	/**
+	 * Keeps an attached chunk of the container being patched, attached chunks without a chunk entry are dropped.
+	 * EncodedChunk is copied by EndContainer and must stay valid until then.
+	 */
+	UE_API void					AddAttachedChunk(const FIoChunkId& ChunkId, FMemoryView EncodedChunk);
 	UE_API void					EndContainer();
 
 	UE_API TIoStatusOr<uint64>	Write(FArchive& Ar) const;

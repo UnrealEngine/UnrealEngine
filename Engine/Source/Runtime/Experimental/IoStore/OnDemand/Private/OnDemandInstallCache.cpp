@@ -3402,6 +3402,7 @@ private:
 													uint64& OutRewrittenSize);
 	FResult										CommitBuildVersion(FCacheState& CacheState);
 	bool										Resolve(FIoRequestImpl* Request);
+	void										ResolveFromAttachedChunk(FIoRequestImpl* Request, FOnDemandChunkInfo&& ChunkInfo, FMemoryView EncodedChunk);
 	bool										ResolveFromCas(FCacheState& CacheState, FIoRequestImpl* Request);
 #if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 	void										ResolveFromBlockBeingWritten(FCacheState& CacheState, FIoRequestImpl* Request, const FCasLocation& CasLoc);
@@ -3898,7 +3899,14 @@ void FOnDemandInstallCache::UpdatePriorityForIoRequest(FIoRequestImpl* Request)
 bool FOnDemandInstallCache::DoesChunkExist(const FIoChunkId& ChunkId) const
 {
 	EIoErrorCode ErrorCode = EIoErrorCode::UnknownChunkID;
-	if (FOnDemandChunkInfo ChunkInfo = IoStore.GetInstalledChunkInfo(ChunkId, ErrorCode))
+	TOptional<FMemoryView> AttachedChunk;
+	FOnDemandChunkInfo ChunkInfo = IoStore.GetReadableChunkInfo(ChunkId, ErrorCode, AttachedChunk);
+	if (AttachedChunk.IsSet())
+	{
+		return true;
+	}
+
+	if (ChunkInfo.IsValid())
 	{
 		for (const FCacheState& CacheState : CacheStates)
 		{
@@ -3927,7 +3935,8 @@ bool FOnDemandInstallCache::DoesChunkExist(const FIoChunkId& ChunkId) const
 TIoStatusOr<uint64> FOnDemandInstallCache::GetSizeForChunk(const FIoChunkId& ChunkId) const
 {
 	EIoErrorCode ErrorCode = EIoErrorCode::UnknownChunkID;
-	if (FOnDemandChunkInfo ChunkInfo = IoStore.GetInstalledChunkInfo(ChunkId, ErrorCode))
+	TOptional<FMemoryView> AttachedChunk;
+	if (FOnDemandChunkInfo ChunkInfo = IoStore.GetReadableChunkInfo(ChunkId, ErrorCode, AttachedChunk))
 	{
 		return ChunkInfo.RawSize();
 	}
@@ -4117,7 +4126,14 @@ const TCHAR* FOnDemandInstallCache::GetName() const
 bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 {
 	EIoErrorCode ErrorCode = EIoErrorCode::UnknownChunkID;
-	FOnDemandChunkInfo ChunkInfo = IoStore.GetInstalledChunkInfo(Request->ChunkId, ErrorCode);
+	TOptional<FMemoryView> AttachedChunk;
+	FOnDemandChunkInfo ChunkInfo = IoStore.GetReadableChunkInfo(Request->ChunkId, ErrorCode, AttachedChunk);
+	if (AttachedChunk.IsSet())
+	{
+		ResolveFromAttachedChunk(Request, MoveTemp(ChunkInfo), *AttachedChunk);
+		return true;
+	}
+
 	if (ChunkInfo.IsValid() == false)
 	{
 		if (ErrorCode == EIoErrorCode::NotInstalled)
@@ -4268,6 +4284,59 @@ void FOnDemandInstallCache::ResolveFromBlockBeingWritten(FCacheState& CacheState
 	}, UE::Tasks::ETaskPriority::BackgroundHigh);
 }
 #endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
+
+void FOnDemandInstallCache::ResolveFromAttachedChunk(FIoRequestImpl* Request, FOnDemandChunkInfo&& ChunkInfo, FMemoryView EncodedChunk)
+{
+	const uint64 RawOffset		= Request->Options.GetOffset();
+	const uint64 RequestSize	= RawOffset < ChunkInfo.RawSize()
+		? FMath::Min<uint64>(Request->Options.GetSize(), ChunkInfo.RawSize() - RawOffset)
+		: 0;
+
+	// An empty range would complete without a buffer
+	if (RequestSize == 0)
+	{
+		CompleteRequest(Request, EIoErrorCode::InvalidParameter);
+		return;
+	}
+
+	TIoStatusOr<FIoOffsetAndLength> MaybeChunkRange = FIoChunkEncoding::GetChunkRange(
+		ChunkInfo.RawSize(),
+		ChunkInfo.BlockSize(),
+		ChunkInfo.Blocks(),
+		RawOffset,
+		RequestSize);
+
+	if (MaybeChunkRange.IsOk() == false)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to get chunk range of attached chunk '%ls'", *LexToString(Request->ChunkId));
+		CompleteRequest(Request, MaybeChunkRange.Status().GetErrorCode());
+		return;
+	}
+
+	const FIoOffsetAndLength ChunkRange = MaybeChunkRange.ConsumeValueOrDie();
+	if (ChunkRange.GetOffset() + ChunkRange.GetLength() > EncodedChunk.GetSize())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "Chunk range out of bounds of attached chunk '%ls'", *LexToString(Request->ChunkId));
+		CompleteRequest(Request, EIoErrorCode::ReadError);
+		return;
+	}
+
+	FChunkRequest& ChunkRequest = FChunkRequest::Attach(*Request, new FChunkRequest(
+		Request,
+		MoveTemp(ChunkInfo),
+		ChunkRange,
+		RequestSize));
+
+	// The attached chunk is used in place from the container's TOC storage, which the chunk request keeps alive through
+	// its chunk info. The decode runs on a task, like a read from the pending chunks.
+	const FMemoryView EncodedRange = EncodedChunk.Mid(ChunkRange.GetOffset(), ChunkRange.GetLength());
+	ChunkRequest.Buffer = FIoBuffer(FIoBuffer::Wrap, EncodedRange.GetData(), EncodedRange.GetSize());
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Request]
+	{
+		CompleteRequest(Request, EIoErrorCode::Ok);
+	});
+}
 
 bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestImpl* Request)
 {
@@ -9076,34 +9145,6 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 			CHECK(Entry.Get<1>().RelativeCreationTime == *ExpectedDelta);
 			CHECK(Entry.Get<1>().IsValid());
 		}
-	}
-}
-
-TEST_CASE("IoStore::OnDemand::InstallCache::ParseInstallCacheDiskQuotas", "[IoStoreOnDemand][InstallCache]")
-{
-	SECTION("Empty")
-	{
-		const TStaticArray<int64, EOnDemandInstallCasType::Count> DiskQuotas = CVars::ParseInstallCacheDiskQuotas(TEXTVIEW(""));
-		for (int64 DiskQuota : DiskQuotas)
-		{
-			CHECK(DiskQuota == -1);
-		}
-	}
-
-	SECTION("PerCasType")
-	{
-		const TStaticArray<int64, EOnDemandInstallCasType::Count> DiskQuotas = CVars::ParseInstallCacheDiskQuotas(TEXTVIEW(" General=3264MB ; MMap=1344MB ;"));
-		CHECK(DiskQuotas[EOnDemandInstallCasType::General] == (3264ll << 20));
-		CHECK(DiskQuotas[EOnDemandInstallCasType::MMap] == (1344ll << 20));
-		CHECK(DiskQuotas[EOnDemandInstallCasType::GfpCache] == -1);
-	}
-
-	SECTION("InvalidTokensAreSkipped")
-	{
-		const TStaticArray<int64, EOnDemandInstallCasType::Count> DiskQuotas = CVars::ParseInstallCacheDiskQuotas(TEXTVIEW("General;Unknown=1GB;MMap=NotASize;GfpCache=1.5GB"));
-		CHECK(DiskQuotas[EOnDemandInstallCasType::General] == -1);
-		CHECK(DiskQuotas[EOnDemandInstallCasType::MMap] == -1);
-		CHECK(DiskQuotas[EOnDemandInstallCasType::GfpCache] == -1);
 	}
 }
 

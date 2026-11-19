@@ -2,7 +2,9 @@
 
 #include "IO/Serialization/OnDemandContainerToc.h"
 
+#include "Algo/BinarySearch.h"
 #include "Algo/Find.h"
+#include "Algo/NoneOf.h"
 #include "Async/MappedFileHandle.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ChunkedArray.h"
@@ -18,6 +20,7 @@
 #include "Misc/Optional.h"
 #include "Serialization/Archive.h"
 #include "Serialization/LargeMemoryWriter.h"
+#include "Templates/AlignmentTemplates.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -30,6 +33,125 @@ FArchive& SerializeArrayData(FArchive& Ar, const TArray<T>& Array)
 {
 	Ar.Serialize((void*)Array.GetData(), Array.GetTypeSize() * Array.Num());
 	return Ar;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+/** An attached chunk as it is written, the memory must stay valid until it is serialized. */
+struct FAttachedChunkToWrite
+{
+	FIoChunkId	ChunkId;
+	FMemoryView	EncodedChunk;
+};
+
+static constexpr uint64 AttachedChunkAlignment = V2::FOnDemandAttachedChunkEntry::AttachedChunkAlignment;
+
+static void WriteAlignmentPadding(FArchive& Ar, uint64 Alignment)
+{
+	static const uint8 Zeros[AttachedChunkAlignment] = {};
+	check(Alignment <= AttachedChunkAlignment);
+
+	const uint64 Pos = uint64(Ar.Tell());
+	const uint64 Padding = Align(Pos, Alignment) - Pos;
+	if (Padding > 0)
+	{
+		Ar.Serialize((void*)Zeros, int64(Padding));
+	}
+}
+
+/**
+ * Writes the attached chunks of one container to AttachedChunksAr. The section and each chunk are aligned relative to
+ * the start of AttachedChunksAr, which is written at an aligned offset in the file. OutEntry.AttachedChunksOffset is
+ * relative to the start of AttachedChunksAr until FixupAttachedChunkOffsets is called.
+ */
+static void SerializeAttachedChunks(
+	FArchive& AttachedChunksAr,
+	TArray<FAttachedChunkToWrite>&& AttachedChunks,
+	V2::FOnDemandContainerEntry& OutEntry)
+{
+	OutEntry.AttachedChunkCount		= 0;
+	OutEntry.AttachedChunksOffset	= 0;
+	OutEntry.AttachedChunksSize		= 0;
+
+	if (AttachedChunks.IsEmpty())
+	{
+		return;
+	}
+
+	// Sorted to allow binary search of the entries in place
+	AttachedChunks.Sort([](const FAttachedChunkToWrite& Lhs, const FAttachedChunkToWrite& Rhs)
+	{
+		return Lhs.ChunkId < Rhs.ChunkId;
+	});
+
+	TArray<V2::FOnDemandAttachedChunkEntry> Entries;
+	Entries.Reserve(AttachedChunks.Num());
+	uint64 ChunkOffset = Align(uint64(AttachedChunks.Num()) * sizeof(V2::FOnDemandAttachedChunkEntry), AttachedChunkAlignment);
+	for (const FAttachedChunkToWrite& AttachedChunk : AttachedChunks)
+	{
+		V2::FOnDemandAttachedChunkEntry& Entry = Entries.AddDefaulted_GetRef();
+		Entry.ChunkId	= AttachedChunk.ChunkId;
+		Entry.Offset	= IntCastChecked<uint32>(ChunkOffset);
+		Entry.Size		= IntCastChecked<uint32>(AttachedChunk.EncodedChunk.GetSize());
+		ChunkOffset		= Align(ChunkOffset + AttachedChunk.EncodedChunk.GetSize(), AttachedChunkAlignment);
+	}
+
+	WriteAlignmentPadding(AttachedChunksAr, AttachedChunkAlignment);
+	const int64 Start = AttachedChunksAr.Tell();
+	SerializeArrayData(AttachedChunksAr, Entries);
+	for (int32 Index = 0; Index < AttachedChunks.Num(); ++Index)
+	{
+		WriteAlignmentPadding(AttachedChunksAr, AttachedChunkAlignment);
+		check(AttachedChunksAr.Tell() - Start == int64(Entries[Index].Offset));
+
+		const FMemoryView EncodedChunk = AttachedChunks[Index].EncodedChunk;
+		AttachedChunksAr.Serialize((void*)EncodedChunk.GetData(), int64(EncodedChunk.GetSize()));
+	}
+
+	OutEntry.AttachedChunkCount		= uint32(Entries.Num());
+	OutEntry.AttachedChunksOffset	= IntCastChecked<uint32>(Start);
+	OutEntry.AttachedChunksSize		= IntCastChecked<uint32>(AttachedChunksAr.Tell() - Start);
+}
+
+/**
+ * The attached chunks are written after the data of all containers and the returned padding, which aligns them in the
+ * file. Makes the offsets relative to the container data base.
+ */
+static TIoStatusOr<uint64> FixupAttachedChunkOffsets(
+	TArrayView<V2::FOnDemandContainerEntry> ContainerEntries,
+	uint64 ContainerDataFileOffset,
+	uint64 ContainerDataSize)
+{
+	if (Algo::NoneOf(ContainerEntries, [](const V2::FOnDemandContainerEntry& Entry) { return Entry.AttachedChunkCount > 0; }))
+	{
+		return uint64(0);
+	}
+
+	const uint64 ContainerDataEnd	= ContainerDataFileOffset + ContainerDataSize;
+	const uint64 Padding			= Align(ContainerDataEnd, AttachedChunkAlignment) - ContainerDataEnd;
+	for (V2::FOnDemandContainerEntry& Entry : ContainerEntries)
+	{
+		if (Entry.AttachedChunkCount > 0)
+		{
+			const uint64 AttachedChunksOffset = ContainerDataSize + Padding + Entry.AttachedChunksOffset;
+			if (AttachedChunksOffset + Entry.AttachedChunksSize > MAX_uint32)
+			{
+				return FIoStatus(EIoErrorCode::WriteError, TEXT("Attached chunks exceed the maximum TOC size"));
+			}
+			Entry.AttachedChunksOffset = uint32(AttachedChunksOffset);
+		}
+	}
+
+	return Padding;
+}
+
+static void WritePadding(FArchive& Ar, uint64 Padding)
+{
+	static const uint8 Zeros[AttachedChunkAlignment] = {};
+	check(Padding < AttachedChunkAlignment);
+	if (Padding > 0)
+	{
+		Ar.Serialize((void*)Zeros, int64(Padding));
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -61,6 +183,7 @@ FOnDemandTocStorage::FOnDemandTocStorage(
 FOnDemandTocStorage::FOnDemandTocStorage(FOnDemandTocStorage&& Other)
 	: HeaderData(MoveTemp(Other.HeaderData))
 	, ContainerData(MoveTemp(Other.ContainerData))
+	, AttachedChunksBuffer(MoveTemp(Other.AttachedChunksBuffer))
 {
 }
 
@@ -72,6 +195,7 @@ FOnDemandTocStorage& FOnDemandTocStorage::operator=(FOnDemandTocStorage&& Other)
 {
 	HeaderData = MoveTemp(Other.HeaderData);
 	ContainerData = MoveTemp(Other.ContainerData);
+	AttachedChunksBuffer = MoveTemp(Other.AttachedChunksBuffer);
 	return *this;
 }
 
@@ -103,6 +227,46 @@ FOnDemandTocStorageType FOnDemandTocStorage::StorageType() const
 	return FOnDemandTocStorageType::Invalid;
 }
 
+FMemoryView FOnDemandTocStorage::GetAttachedChunksView() const
+{
+	if (const FMappedFileStorage* FileStorage = ContainerData.TryGet<FMappedFileStorage>();
+		FileStorage != nullptr && FileStorage->AttachedChunksRegion.IsValid())
+	{
+		return MakeMemoryView(FileStorage->AttachedChunksRegion->GetMappedPtr(), FileStorage->AttachedChunksRegion->GetMappedSize());
+	}
+
+	return AttachedChunksBuffer.GetView();
+}
+
+bool FOnDemandTocStorage::MapAttachedChunks(int64 Offset, int64 Size)
+{
+	ResetAttachedChunks();
+
+	FMappedFileStorage* FileStorage = ContainerData.TryGet<FMappedFileStorage>();
+	if (FileStorage == nullptr || FileStorage->MappedFile.IsValid() == false)
+	{
+		return false;
+	}
+
+	FileStorage->AttachedChunksRegion.Reset(FileStorage->MappedFile->MapRegion(Offset, Size));
+	return FileStorage->AttachedChunksRegion.IsValid();
+}
+
+void FOnDemandTocStorage::SetAttachedChunks(FIoBuffer Buffer)
+{
+	ResetAttachedChunks();
+	AttachedChunksBuffer = MoveTemp(Buffer);
+}
+
+void FOnDemandTocStorage::ResetAttachedChunks()
+{
+	if (FMappedFileStorage* FileStorage = ContainerData.TryGet<FMappedFileStorage>())
+	{
+		FileStorage->AttachedChunksRegion.Reset();
+	}
+	AttachedChunksBuffer = FIoBuffer();
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 class FOnDemandTocWriter::FImpl
 {
@@ -110,6 +274,12 @@ class FOnDemandTocWriter::FImpl
 	using FOnDemandChunkEntry		= V2::FOnDemandChunkEntry;
 	using FOnDemandPartitionEntry	= V2::FOnDemandPartitionEntry;
 	using FOnDemandTagSetEntry		= V1::FOnDemandTagSetEntry;
+
+	struct FAttachedChunk
+	{
+		FIoChunkId	ChunkId;
+		FIoBuffer	EncodedChunk;
+	};
 
 	struct FContainer
 	{
@@ -123,6 +293,7 @@ class FOnDemandTocWriter::FImpl
 		TArray<FIoBlockHash>				BlockHashes;
 		TArray<FOnDemandTagSetEntry>		TagSets;
 		TArray<uint32>						TagSetIndices;
+		TArray<FAttachedChunk>				AttachedChunks;
 		FIoBuffer							Header;
 		FString								Name;
 		FIoContainerId						Id;
@@ -256,6 +427,20 @@ public:
 		CurrentContainer->TagSetIndices.Append(PackageIndices);
 	}
 
+	void AttachChunk(const FIoChunkId& ChunkId, FIoBuffer EncodedChunk)
+	{
+		check(CurrentContainer != nullptr);
+		check(ChunkId.IsValid());
+		checkf(CurrentContainer->ChunkIds.Contains(ChunkId), TEXT("Chunk '%s' must be added before it is attached"), *LexToString(ChunkId));
+		check(Algo::FindBy(CurrentContainer->AttachedChunks, ChunkId, &FAttachedChunk::ChunkId) == nullptr);
+
+		CurrentContainer->AttachedChunks.Add(FAttachedChunk
+		{
+			.ChunkId		= ChunkId,
+			.EncodedChunk	= MoveTemp(EncodedChunk)
+		});
+	}
+
 	FIoBuffer EndPartition(int32 Partition, FIoHash& OutHash)
 	{
 		check(CurrentContainer != nullptr);
@@ -297,6 +482,7 @@ public:
 		FName							CompressionFormat = NAME_None;
 		TArray<FOnDemandContainerEntry> ContainerEntries;
 		FLargeMemoryWriter				ContainerDataAr;
+		FLargeMemoryWriter				AttachedChunksAr;
 		const int64						ArStart = Ar.Tell();
 
 		for (int32 ContainerIndex = 0; const FContainer& Container : Containers)
@@ -357,6 +543,18 @@ public:
 			}
 			ContainerEntry.DataSize = IntCastChecked<uint32>(ContainerDataAr.Tell()) - ContainerEntry.DataOffset;
 
+			TArray<FAttachedChunkToWrite> AttachedChunks;
+			AttachedChunks.Reserve(Container.AttachedChunks.Num());
+			for (const FAttachedChunk& AttachedChunk : Container.AttachedChunks)
+			{
+				AttachedChunks.Add(FAttachedChunkToWrite
+				{
+					.ChunkId		= AttachedChunk.ChunkId,
+					.EncodedChunk	= AttachedChunk.EncodedChunk.GetView()
+				});
+			}
+			SerializeAttachedChunks(AttachedChunksAr, MoveTemp(AttachedChunks), ContainerEntry);
+
 			if (Container.CompressionFormat != NAME_None)
 			{
 				check(CompressionFormat == NAME_None || CompressionFormat == Container.CompressionFormat);
@@ -377,6 +575,13 @@ public:
 		Header.ContainerCount		= Containers.Num();
 		Header.StringTableLen		= StringTableLen;
 
+		const uint64 ContainerDataFileOffset = sizeof(FOnDemandTocHeader) + (sizeof(UTF8CHAR) * Header.StringTableLen) + ContainerEntries.NumBytes();
+		TIoStatusOr<uint64> AttachedChunksPadding = FixupAttachedChunkOffsets(ContainerEntries, ContainerDataFileOffset, uint64(ContainerDataAr.TotalSize()));
+		if (AttachedChunksPadding.IsOk() == false)
+		{
+			return AttachedChunksPadding.Status();
+		}
+
 		Ar.Serialize(&Header, sizeof(FOnDemandTocHeader));
 		{
 			const int64 StringTableOffset = Ar.Tell();
@@ -393,9 +598,16 @@ public:
 		}
 		Ar.Serialize((void*)ContainerEntries.GetData(), ContainerEntries.GetTypeSize() * ContainerEntries.Num());
 		Ar.Serialize(ContainerDataAr.GetData(), ContainerDataAr.TotalSize());
+		WritePadding(Ar, AttachedChunksPadding.ValueOrDie());
+		Ar.Serialize(AttachedChunksAr.GetData(), AttachedChunksAr.TotalSize());
 
 		FOnDemandTocFooter Footer;
 		Ar.Serialize(&Footer, sizeof(FOnDemandTocFooter));
+
+		if (Ar.IsError())
+		{
+			return FIoStatus(EIoErrorCode::WriteError, TEXT("Failed to write TOC"));
+		}
 
 		return uint64(Ar.Tell() - ArStart);
 	}
@@ -530,6 +742,12 @@ void FOnDemandTocWriter::AddTagSet(FStringView Tag, TConstArrayView<uint32> Pack
 	Impl->AddTagSet(Tag, PackageIndices);
 }
 
+void FOnDemandTocWriter::AttachChunk(const FIoChunkId& ChunkId, FIoBuffer EncodedChunk)
+{
+	check(Impl.IsValid());
+	Impl->AttachChunk(ChunkId, MoveTemp(EncodedChunk));
+}
+
 FIoBuffer FOnDemandTocWriter::EndPartition(int32 Partition, FIoHash& OutHash)
 {
 	check(Partition >= 0);
@@ -567,6 +785,8 @@ struct FOnDemandTocPatchWriter::FImpl
 	TArray<UTF8CHAR>						StringTable;
 	TArray<V2::FOnDemandContainerEntry>		ContainerEntries;
 	FLargeMemoryWriter						ContainerDataAr;
+	FLargeMemoryWriter						AttachedChunksAr;
+	TArray<FAttachedChunkToWrite>			AttachedChunks;
 	TOptional<V2::FOnDemandContainerEntry>	CurrentContainer;
 	TArray<V2::FOnDemandPartitionEntry>		PartitionEntries;
 	TArray<V2::FOnDemandTagSetEntry>		TagSets;
@@ -629,6 +849,19 @@ void FOnDemandTocPatchWriter::BeginContainer(
 	Impl->ChunkEntries.Reset();
 	Impl->BlockSizes.Reset();
 	Impl->BlockHashes.Reset();
+	Impl->AttachedChunks.Reset();
+}
+
+void FOnDemandTocPatchWriter::AddAttachedChunk(const FIoChunkId& ChunkId, FMemoryView EncodedChunk)
+{
+	check(Impl.IsValid());
+	check(Impl->CurrentContainer.IsSet());
+	check(ChunkId.IsValid());
+	Impl->AttachedChunks.Add(FAttachedChunkToWrite
+	{
+		.ChunkId		= ChunkId,
+		.EncodedChunk	= EncodedChunk
+	});
 }
 
 void FOnDemandTocPatchWriter::AddChunkEntry(
@@ -719,8 +952,16 @@ void FOnDemandTocPatchWriter::EndContainer()
 	}
 	NewEntry.DataSize = IntCastChecked<uint32>(ContainerDataAr.Tell()) - NewEntry.DataOffset;
 
+	// Attached chunks must have a chunk entry to be decoded at runtime
+	Impl->AttachedChunks.RemoveAll([this](const FAttachedChunkToWrite& AttachedChunk)
+	{
+		return Algo::BinarySearch(Impl->ChunkIds, AttachedChunk.ChunkId) == INDEX_NONE;
+	});
+	SerializeAttachedChunks(Impl->AttachedChunksAr, MoveTemp(Impl->AttachedChunks), NewEntry);
+
 	Impl->CurrentContainer.Reset();
 	Impl->ContainerHeader = FIoBuffer();
+	Impl->AttachedChunks.Reset();
 }
 
 TIoStatusOr<uint64> FOnDemandTocPatchWriter::Write(FArchive& Ar) const
@@ -740,10 +981,20 @@ TIoStatusOr<uint64> FOnDemandTocPatchWriter::Write(FArchive& Ar) const
 	V2::FOnDemandTocHeader OutHeader = Impl->Header;
 	OutHeader.ContainerCount = uint32(Impl->ContainerEntries.Num());
 
+	TArray<V2::FOnDemandContainerEntry> ContainerEntries = Impl->ContainerEntries;
+	const uint64 ContainerDataFileOffset = sizeof(V2::FOnDemandTocHeader) + Impl->StringTable.NumBytes() + ContainerEntries.NumBytes();
+	TIoStatusOr<uint64> AttachedChunksPadding = FixupAttachedChunkOffsets(ContainerEntries, ContainerDataFileOffset, uint64(Impl->ContainerDataAr.TotalSize()));
+	if (AttachedChunksPadding.IsOk() == false)
+	{
+		return AttachedChunksPadding.Status();
+	}
+
 	Ar.Serialize(&OutHeader, sizeof(V2::FOnDemandTocHeader));
 	Ar.Serialize((void*)Impl->StringTable.GetData(), Impl->StringTable.NumBytes());
-	Ar.Serialize((void*)Impl->ContainerEntries.GetData(), Impl->ContainerEntries.NumBytes());
+	Ar.Serialize((void*)ContainerEntries.GetData(), ContainerEntries.NumBytes());
 	Ar.Serialize(Impl->ContainerDataAr.GetData(), Impl->ContainerDataAr.TotalSize());
+	WritePadding(Ar, AttachedChunksPadding.ValueOrDie());
+	Ar.Serialize(Impl->AttachedChunksAr.GetData(), Impl->AttachedChunksAr.TotalSize());
 
 	FOnDemandTocFooter Footer;
 	Ar.Serialize(&Footer, sizeof(FOnDemandTocFooter));
@@ -1034,6 +1285,18 @@ TIoStatusOr<FOnDemandTocReader> FOnDemandTocReader::Read(const FString& Filename
 namespace V2
 {
 
+////////////////////////////////////////////////////////////////////////////////
+EIoContainerFlags FOnDemandContainerTocHeaderView::FileContainerFlags() const
+{
+	return static_cast<EIoContainerFlags>(ContainerEntry->FileContainerFlags);
+}
+
+FUtf8StringView	FOnDemandContainerTocHeaderView::GetString(FOnDemandStringEntry StringEntry) const
+{
+	return FUtf8StringView(StringTable + StringEntry.Offset, StringEntry.Len);
+}
+
+////////////////////////////////////////////////////////////////////////////////
 FOnDemandTocReader::FOnDemandTocReader(const FString& InFilename, FIoBuffer InBuffer)
 	: Filename(InFilename)
 	, Buffer(InBuffer)
@@ -1171,7 +1434,103 @@ TIoStatusOr<FOnDemandContainerTocView> FOnDemandTocReader::ReadContainer(
 
 	View.ContainerHeaderChunk = MoveTemp(ContainerHeaderChunk);
 
+	if (EnumHasAnyFlags(Options, EOnDemandTocReaderOptions::ReadAttachedChunks))
+	{
+		const int64 ContainerDataBaseOffset = ContainerDataOffset - int64(Container.DataOffset);
+		if (FIoStatus Status = ReadAttachedChunks(*FileHandle, ContainerDataBaseOffset, Container, Storage, View); !Status.IsOk())
+		{
+			return Status;
+		}
+	}
+	else
+	{
+		Storage.ResetAttachedChunks();
+	}
+
 	return View;
+}
+
+FIoStatus FOnDemandTocReader::ReadAttachedChunks(
+	IFileHandle& FileHandle,
+	int64 ContainerDataBaseOffset,
+	const FOnDemandContainerEntry& Container,
+	FOnDemandTocStorage& Storage,
+	FOnDemandContainerTocView& OutView) const
+{
+	Storage.ResetAttachedChunks();
+	OutView.AttachedChunkEntries	= TConstArrayView<FOnDemandAttachedChunkEntry>();
+	OutView.AttachedChunks			= FMemoryView();
+
+	if (Container.AttachedChunkCount == 0)
+	{
+		return FIoStatus::Ok;
+	}
+
+	auto Fail = [this, &Storage](EIoErrorCode ErrorCode, const TCHAR* Reason) -> FIoStatus
+	{
+		Storage.ResetAttachedChunks();
+		return FIoStatusBuilder(ErrorCode)
+			<< TEXT("Invalid attached chunks in '") << Filename << TEXT("', ") << Reason;
+	};
+
+	const uint64 EntryTableSize = uint64(Container.AttachedChunkCount) * sizeof(FOnDemandAttachedChunkEntry);
+	if (EntryTableSize > Container.AttachedChunksSize)
+	{
+		return Fail(EIoErrorCode::CorruptToc, TEXT("unexpected size"));
+	}
+
+	const int64 AttachedChunksOffset	= ContainerDataBaseOffset + int64(Container.AttachedChunksOffset);
+	const int64 AttachedChunksSize		= int64(Container.AttachedChunksSize);
+	if (AttachedChunksOffset + AttachedChunksSize > FileHandle.Size() - int64(sizeof(FOnDemandTocFooter)))
+	{
+		return Fail(EIoErrorCode::CorruptToc, TEXT("out of bounds"));
+	}
+
+	// The section is used in place when the TOC is memory mapped. A section that isn't aligned, from a writer that
+	// didn't align it, is read into memory instead so the entry table can be viewed.
+	bool bInPlace = false;
+	if (Storage.StorageType() == FOnDemandTocStorageType::MemoryMapped && Storage.MapAttachedChunks(AttachedChunksOffset, AttachedChunksSize))
+	{
+		bInPlace = IsAligned(Storage.GetAttachedChunksView().GetData(), alignof(FOnDemandAttachedChunkEntry));
+	}
+
+	if (bInPlace == false)
+	{
+		if (FileHandle.Seek(AttachedChunksOffset) == false)
+		{
+			return Fail(EIoErrorCode::FileSeekFailed, TEXT("seek failed"));
+		}
+
+		FIoBuffer AttachedChunksBuffer{ uint64(AttachedChunksSize) };
+		if (FileHandle.Read(AttachedChunksBuffer.GetData(), AttachedChunksSize) == false)
+		{
+			return Fail(EIoErrorCode::ReadError, TEXT("read failed"));
+		}
+
+		Storage.SetAttachedChunks(MoveTemp(AttachedChunksBuffer));
+	}
+
+	const FMemoryView AttachedChunks = Storage.GetAttachedChunksView();
+	check(AttachedChunks.GetSize() == uint64(AttachedChunksSize));
+
+	TConstArrayView<FOnDemandAttachedChunkEntry> Entries = MakeArrayView(
+		reinterpret_cast<const FOnDemandAttachedChunkEntry*>(AttachedChunks.GetData()), int32(Container.AttachedChunkCount));
+
+	for (int32 Index = 0; Index < Entries.Num(); ++Index)
+	{
+		const FOnDemandAttachedChunkEntry& Entry = Entries[Index];
+		const bool bValidRange	= uint64(Entry.Offset) >= EntryTableSize && uint64(Entry.Offset) + uint64(Entry.Size) <= AttachedChunks.GetSize();
+		const bool bSorted		= Index == 0 || Entries[Index - 1].ChunkId < Entry.ChunkId;
+		if (bValidRange == false || bSorted == false || Entry.ChunkId.IsValid() == false)
+		{
+			return Fail(EIoErrorCode::CorruptToc, TEXT("invalid entry"));
+		}
+	}
+
+	OutView.AttachedChunkEntries	= Entries;
+	OutView.AttachedChunks			= AttachedChunks;
+
+	return FIoStatus::Ok;
 }
 
 TIoStatusOr<FOnDemandTocReader> FOnDemandTocReader::Read(const FString& Filename)
