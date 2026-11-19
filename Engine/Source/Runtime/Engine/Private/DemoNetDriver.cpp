@@ -139,6 +139,13 @@ static bool ShouldActorGoDormantForDemo(const AActor* Actor, const UActorChannel
 
 namespace DemoNetDriverRecordingPrivate
 {
+	static int32 ConsiderTimeCheckInterval = 64;
+	static FAutoConsoleVariableRef CVarConsiderTimeCheckInterval(
+		TEXT("demo.ConsiderTimeCheckInterval"),
+		ConsiderTimeCheckInterval,
+		TEXT("When recording, check the time budget for considering actors every this many actors, since reading the clock costs about as much as considering an actor. 0 or 1 checks after every actor.")
+	);
+
 	static float WarningTimeInterval = 60.f;
 	static FAutoConsoleVariableRef CVarExceededBudgetWarningInterval(
 		TEXT("Demo.ExceededBudgetWarningInterval"),
@@ -1962,7 +1969,9 @@ void UDemoNetDriver::TickDemoRecordFrame(float DeltaSeconds)
 			return RecordTimeLimit > 0.f && ((FPlatformTime::Seconds() - RecordFrameStartTime) > ConsiderTimeLimit);
 		};
 
-		auto PrioritizeDestructionInfos = [ClientConnection, this, &HasConsiderTimeBeenExhausted]()
+		const int32 ConsiderTimeCheckInterval = FMath::Max(DemoNetDriverRecordingPrivate::ConsiderTimeCheckInterval, 1);
+
+		auto PrioritizeDestructionInfos = [ClientConnection, this, &HasConsiderTimeBeenExhausted, ConsiderTimeCheckInterval]()
 		{
 			SCOPED_NAMED_EVENT(UDemoNetDriver_PrioritizeDestroyedOrDormantActors, FColor::Green);
 
@@ -1970,6 +1979,7 @@ void UDemoNetDriver::TickDemoRecordFrame(float DeltaSeconds)
 			FDemoActorPriority DestroyedActorPriority;
 			DestroyedActorPriority.ActorPriority.Priority = DemoNetDriverRecordingPrivate::CVarDemoDestructionInfoPriority.GetValueOnAnyThread();
 
+			int32 ConsideredCount = 0;
 			for (auto DestroyedOrDormantGUID = ClientConnection->GetDestroyedStartupOrDormantActorGUIDs().CreateIterator(); DestroyedOrDormantGUID; ++DestroyedOrDormantGUID)
 			{
 				TUniquePtr<FActorDestructionInfo>& DInfo = DestroyedStartupOrDormantActors.FindChecked(*DestroyedOrDormantGUID);
@@ -1978,7 +1988,7 @@ void UDemoNetDriver::TickDemoRecordFrame(float DeltaSeconds)
 
 				PrioritizedActors.Add(DestroyedActorPriority);
 
-				if (HasConsiderTimeBeenExhausted())
+				if ((++ConsideredCount % ConsiderTimeCheckInterval) == 0 && HasConsiderTimeBeenExhausted())
 				{
 					UE_LOGF(LogDemo, Verbose, "Consider time exhaused prioritizing destruction infos.");
 					break;
@@ -2033,6 +2043,7 @@ void UDemoNetDriver::TickDemoRecordFrame(float DeltaSeconds)
 			const float CurrentTime = GetDemoCurrentTime();
 
 			int32 ProcessedCount = 0;
+			int32 ConsideredCount = 0;
 
 			for (const TSharedPtr<FNetworkObjectInfo>& ObjectInfo : ActiveObjectSet)
 			{
@@ -2142,7 +2153,7 @@ void UDemoNetDriver::TickDemoRecordFrame(float DeltaSeconds)
 					}
 				}
 
-				if (HasConsiderTimeBeenExhausted())
+				if ((++ConsideredCount % ConsiderTimeCheckInterval) == 0 && HasConsiderTimeBeenExhausted())
 				{
 					UE_LOGF(LogDemo, Verbose, "Consider time exhaused while iterating the active object list [%d/%d]", ProcessedCount, ActiveObjectSet.Num());
 					break;
