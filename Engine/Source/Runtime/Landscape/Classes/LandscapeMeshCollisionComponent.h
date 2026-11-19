@@ -29,8 +29,29 @@ public:
 	UPROPERTY()
 	FGuid MeshGuid;
 
+	struct UE_DEPRECATED(5.7, "RetopologizeTool/XYOffset deprecated with the removal of non-edit layer landscapes") FTriMeshGeometryRef : public FRefCountedObject
+	{
+		FGuid Guid;
+
+		TArray<Chaos::FMaterialHandle> UsedChaosMaterials;
+		Chaos::FTriangleMeshImplicitObjectPtr TrimeshGeometry;
+		
+#if WITH_EDITORONLY_DATA
+		Chaos::FTriangleMeshImplicitObjectPtr EditorTrimeshGeometry;
+#endif // WITH_EDITORONLY_DATA
+
+		FTriMeshGeometryRef();
+		FTriMeshGeometryRef(FGuid& InGuid);
+		virtual ~FTriMeshGeometryRef();
+
+		void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
+	};
+
 #if WITH_EDITORONLY_DATA
 	/** The collision mesh values. */
 	FWordBulkData CollisionXYOffsetData; //  X, Y Offset in raw format...
 #endif //WITH_EDITORONLY_DATA
+
+	/** Physics engine version of heightfield data. */
+	TRefCountPtr<FTriMeshGeometryRef> MeshRef;
 };

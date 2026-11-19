@@ -341,6 +341,9 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	// Foliage snapping functions : called from editor code to manage foliage instances on landscape.
+	UE_DEPRECATED(5.8, "Use the method taking a ESnapFoliageInstancesFlags parameter")
+	LANDSCAPE_API void SnapFoliageInstances();
+
 	enum class ESnapFoliageInstancesFlags
 	{
 		None = 0,

@@ -104,6 +104,8 @@ struct FLandscapeInfoLayerSettings
 #if WITH_EDITORONLY_DATA
 	// Returns nullptr if the target layers map has no entry for this layer.
 	LANDSCAPE_API const FLandscapeTargetLayerSettings* GetTargetLayerSettingsPtr() const;
+	UE_DEPRECATED(5.8, "GetTargetLayerSettings now returns a const pointer. Use GetTargetLayerSettingsPtr() and handle the nullptr case.")
+	LANDSCAPE_API const FLandscapeTargetLayerSettings& GetTargetLayerSettings() const;
 	LANDSCAPE_API FString GetReimportLayerFilePath() const;
 #endif // WITH_EDITORONLY_DATA
 };
@@ -199,6 +201,10 @@ public:
 	TMap<FIntPoint, FLandscapeAddCollision> XYtoAddCollisionMap;
 #endif // WITH_EDITORONLY_DATA
 
+	UE_DEPRECATED(5.7, "StreamingProxies rely on a sorted state and should not be modified outside of ULandscapeInfo. Use GetSortedStreamingProxies instead.")
+	UPROPERTY()
+	TArray<TWeakObjectPtr<ALandscapeStreamingProxy>> StreamingProxies_DEPRECATED;
+
 private:
 #if WITH_EDITORONLY_DATA
 	// SORTED list of all actors implementing the spline interface that are registered with this landscape info
@@ -260,6 +266,8 @@ public:
 	LANDSCAPE_API void ExportHeightmap(const FString& Filename, const FIntRect& ExportRegion);
 	LANDSCAPE_API void ExportLayer(ULandscapeLayerInfoObject* LayerInfo, const FString& Filename);
 	LANDSCAPE_API void ExportLayer(ULandscapeLayerInfoObject* LayerInfo, const FString& Filename, const FIntRect& ExportRegion);
+	UE_DEPRECATED(5.7, "Use ApplySplines without bOnlySelected. Edit layer landscapes update all splines regardless of selection state")
+	LANDSCAPE_API bool ApplySplines(bool bOnlySelected, TSet<TObjectPtr<ULandscapeComponent>>* OutModifiedComponents = nullptr, bool bMarkPackageDirty = true);
 	LANDSCAPE_API bool ApplySplines(TSet<TObjectPtr<ULandscapeComponent>>* OutModifiedComponents = nullptr, bool bMarkPackageDirty = true);
 
 	LANDSCAPE_API bool GetSelectedExtent(int32& MinX, int32& MinY, int32& MaxX, int32& MaxY) const;
@@ -282,6 +290,8 @@ public:
 
 	// Returns nullptr if there are no corresponding layer settings
 	LANDSCAPE_API const FLandscapeTargetLayerSettings* GetTargetLayerSettingsPtr(const ULandscapeLayerInfoObject* LayerInfo) const;
+	UE_DEPRECATED(5.8, "GetTargetLayerSettings now returns a const pointer. Use GetTargetLayerSettings(const ULandscapeLayerInfoObject*) and handle the nullptr case.")
+	LANDSCAPE_API const FLandscapeTargetLayerSettings& GetTargetLayerSettings(ULandscapeLayerInfoObject* LayerInfo) const;
 
 	LANDSCAPE_API void CreateTargetLayerSettingsFor(ULandscapeLayerInfoObject* LayerInfo);
 
@@ -372,7 +382,7 @@ public:
 
 	/** 
 	 *  Fixes up proxies relative position to landscape actor
-	 *  basically makes sure that each LandscapeProxy RootComponent transform reflects SectionBase value
+	 *  basically makes sure that each LandscapeProxy RootComponent transform reflects LandscapeSectionOffset value
 	 *  requires LandscapeActor to be loaded
 	 *  Does not work in World composition mode!
 	 */
@@ -384,6 +394,10 @@ public:
 	LANDSCAPE_API void RecreateCollisionComponents();
 
 	LANDSCAPE_API void RemoveXYOffsets();
+
+	/** Will tell if the landscape actor can have some content related to the layer system */
+	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
+	LANDSCAPE_API bool CanHaveLayersContent() const;
 
 	/** Will clear all component dirty data */
 	LANDSCAPE_API void ClearDirtyData();
