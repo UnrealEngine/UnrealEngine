@@ -169,14 +169,14 @@ FRangeBinding FArrayPropertyBindings::RangeBindTrivial(FArrayPropertyInfo Info, 
 		check(SizeIdx < 4);
 
 		// Note that we throw away enum schema, only size not needed to load/save enums
-		if (HasAny<IntSMask | IntUMask | CASTCLASS_FEnumProperty>(InnerCastFlags))
+		if (HasAny<IntSMask | IntUMask | CASTFIELD_FEnumProperty>(InnerCastFlags))
 		{
 			return Integers[HasAny<IntSMask>(InnerCastFlags)][SizeIdx];
 		}
 
-		check(HasAny<CASTCLASS_FFloatProperty | CASTCLASS_FDoubleProperty | CASTCLASS_FBoolProperty >(InnerCastFlags));
-		const ILeafRangeBinding& Binding = HasAny<CASTCLASS_FBoolProperty>(InnerCastFlags)
-			? DownCast(Bool) : (HasAny<CASTCLASS_FFloatProperty>(InnerCastFlags) ? DownCast(Float) : Double);
+		check(HasAny<CASTFIELD_FFloatProperty | CASTFIELD_FDoubleProperty | CASTFIELD_FBoolProperty >(InnerCastFlags));
+		const ILeafRangeBinding& Binding = HasAny<CASTFIELD_FBoolProperty>(InnerCastFlags)
+			? DownCast(Bool) : (HasAny<CASTFIELD_FFloatProperty>(InnerCastFlags) ? DownCast(Float) : Double);
 		return FRangeBinding(Binding, SizeType);
 	}
 	else if (TUniquePtr<FRefCountedItemRangeBinding>* Cached = Trivials.Find(Info))

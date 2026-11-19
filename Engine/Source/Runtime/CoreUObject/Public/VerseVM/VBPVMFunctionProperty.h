@@ -21,7 +21,7 @@ struct FRuntimeTypeFunction;
  */
 class FVerseFunctionProperty : public TProperty<FVerseFunctionRef, FProperty>
 {
-	DECLARE_FIELD_API(FVerseFunctionProperty, TProperty, CASTCLASS_None, COREUOBJECT_API)
+	DECLARE_FIELD_API(FVerseFunctionProperty, TProperty, CASTFIELD_None, COREUOBJECT_API)
 
 	/** The function signature that values of this property must match. */
 	TObjectPtr<UFunction> SignatureFunction;

@@ -185,7 +185,7 @@ namespace UE::CoreUObject::Private
 //
 class FProperty : public FField
 {
-	DECLARE_FIELD_API(FProperty, FField, CASTCLASS_FProperty, UE_API)
+	DECLARE_FIELD_API(FProperty, FField, CASTFIELD_FProperty, UE_API)
 
 	// Persistent variables.
 	int32			ArrayDim;
@@ -1792,7 +1792,7 @@ public:
 
 class FNumericProperty : public FProperty
 {
-	DECLARE_FIELD_API(FNumericProperty, FProperty, CASTCLASS_FNumericProperty, UE_API)
+	DECLARE_FIELD_API(FNumericProperty, FProperty, CASTFIELD_FNumericProperty, UE_API)
 
 	UE_API FNumericProperty(FFieldVariant InOwner, const FName& InName);
 
@@ -2195,7 +2195,7 @@ private:
 //
 class FByteProperty : public TProperty_Numeric<uint8>
 {
-	DECLARE_FIELD_API(FByteProperty, TProperty_Numeric<uint8>, CASTCLASS_FByteProperty, UE_API)
+	DECLARE_FIELD_API(FByteProperty, TProperty_Numeric<uint8>, CASTFIELD_FByteProperty, UE_API)
 
 	// Variables.
 	TObjectPtr<UEnum> Enum;
@@ -2270,7 +2270,7 @@ public:
 //
 class FInt8Property : public TProperty_Numeric<int8>
 {
-	DECLARE_FIELD_API(FInt8Property, TProperty_Numeric<int8>, CASTCLASS_FInt8Property, UE_API)
+	DECLARE_FIELD_API(FInt8Property, TProperty_Numeric<int8>, CASTFIELD_FInt8Property, UE_API)
 
 	UE_API FInt8Property(FFieldVariant InOwner, const FName& InName);
 
@@ -2302,7 +2302,7 @@ class FInt8Property : public TProperty_Numeric<int8>
 //
 class FInt16Property : public TProperty_Numeric<int16>
 {
-	DECLARE_FIELD_API(FInt16Property, TProperty_Numeric<int16>, CASTCLASS_FInt16Property, UE_API)
+	DECLARE_FIELD_API(FInt16Property, TProperty_Numeric<int16>, CASTFIELD_FInt16Property, UE_API)
 
 	UE_API FInt16Property(FFieldVariant InOwner, const FName& InName);
 
@@ -2335,7 +2335,7 @@ class FInt16Property : public TProperty_Numeric<int16>
 //
 class FIntProperty : public TProperty_Numeric<int32>
 {
-	DECLARE_FIELD_API(FIntProperty, TProperty_Numeric<int32>, CASTCLASS_FIntProperty, UE_API)
+	DECLARE_FIELD_API(FIntProperty, TProperty_Numeric<int32>, CASTFIELD_FIntProperty, UE_API)
 
 	UE_API FIntProperty(FFieldVariant InOwner, const FName& InName);
 
@@ -2367,7 +2367,7 @@ class FIntProperty : public TProperty_Numeric<int32>
 //
 class FInt64Property : public TProperty_Numeric<int64>
 {
-	DECLARE_FIELD_API(FInt64Property, TProperty_Numeric<int64>, CASTCLASS_FInt64Property, UE_API)
+	DECLARE_FIELD_API(FInt64Property, TProperty_Numeric<int64>, CASTFIELD_FInt64Property, UE_API)
 
 	UE_API FInt64Property(FFieldVariant InOwner, const FName& InName);
 
@@ -2399,7 +2399,7 @@ class FInt64Property : public TProperty_Numeric<int64>
 //
 class FUInt16Property : public TProperty_Numeric<uint16>
 {
-	DECLARE_FIELD_API(FUInt16Property, TProperty_Numeric<uint16>, CASTCLASS_FUInt16Property, UE_API)
+	DECLARE_FIELD_API(FUInt16Property, TProperty_Numeric<uint16>, CASTFIELD_FUInt16Property, UE_API)
 
 	UE_API FUInt16Property(FFieldVariant InOwner, const FName& InName);
 
@@ -2431,7 +2431,7 @@ class FUInt16Property : public TProperty_Numeric<uint16>
 //
 class FUInt32Property : public TProperty_Numeric<uint32>
 {
-	DECLARE_FIELD_API(FUInt32Property, TProperty_Numeric<uint32>, CASTCLASS_FUInt32Property, UE_API)
+	DECLARE_FIELD_API(FUInt32Property, TProperty_Numeric<uint32>, CASTFIELD_FUInt32Property, UE_API)
 
 	UE_API FUInt32Property(FFieldVariant InOwner, const FName& InName);
 
@@ -2463,7 +2463,7 @@ class FUInt32Property : public TProperty_Numeric<uint32>
 //
 class FUInt64Property : public TProperty_Numeric<uint64>
 {
-	DECLARE_FIELD_API(FUInt64Property, TProperty_Numeric<uint64>, CASTCLASS_FUInt64Property, UE_API)
+	DECLARE_FIELD_API(FUInt64Property, TProperty_Numeric<uint64>, CASTFIELD_FUInt64Property, UE_API)
 
 	UE_API FUInt64Property(FFieldVariant InOwner, const FName& InName);
 
@@ -2496,7 +2496,7 @@ class FUInt64Property : public TProperty_Numeric<uint64>
 //
 class FFloatProperty : public TProperty_Numeric<float>
 {
-	DECLARE_FIELD_API(FFloatProperty, TProperty_Numeric<float>, CASTCLASS_FFloatProperty, UE_API)
+	DECLARE_FIELD_API(FFloatProperty, TProperty_Numeric<float>, CASTFIELD_FFloatProperty, UE_API)
 
 	UE_API FFloatProperty(FFieldVariant InOwner, const FName& InName);
 
@@ -2534,7 +2534,7 @@ protected:
 //
 class FDoubleProperty : public TProperty_Numeric<double>
 {
-	DECLARE_FIELD_API(FDoubleProperty, TProperty_Numeric<double>, CASTCLASS_FDoubleProperty, UE_API)
+	DECLARE_FIELD_API(FDoubleProperty, TProperty_Numeric<double>, CASTFIELD_FDoubleProperty, UE_API)
 
 	UE_API FDoubleProperty(FFieldVariant InOwner, const FName& InName);
 
@@ -2574,7 +2574,7 @@ using FLargeWorldCoordinatesRealProperty = FDoubleProperty;
 //
 class FBoolProperty : public FProperty
 {
-	DECLARE_FIELD_API(FBoolProperty, FProperty, CASTCLASS_FBoolProperty, UE_API)
+	DECLARE_FIELD_API(FBoolProperty, FProperty, CASTFIELD_FBoolProperty, UE_API)
 
 	// Variables.
 private:
@@ -2756,7 +2756,7 @@ public:
 //
 class FObjectPropertyBase : public FProperty
 {
-	DECLARE_FIELD_API(FObjectPropertyBase, FProperty, CASTCLASS_FObjectPropertyBase, UE_API)
+	DECLARE_FIELD_API(FObjectPropertyBase, FProperty, CASTFIELD_FObjectPropertyBase, UE_API)
 
 public:
 
@@ -3114,7 +3114,7 @@ ENUM_CLASS_FLAGS(EObjectPropertyOptions);
 //
 class FObjectProperty : public TFObjectPropertyBase<TObjectPtr<UObject>>
 {
-	DECLARE_FIELD_API(FObjectProperty, TFObjectPropertyBase<TObjectPtr<UObject>>, CASTCLASS_FObjectProperty, UE_API)
+	DECLARE_FIELD_API(FObjectProperty, TFObjectPropertyBase<TObjectPtr<UObject>>, CASTFIELD_FObjectProperty, UE_API)
 
 	UE_API FObjectProperty(FFieldVariant InOwner, const FName& InName);
 
@@ -3227,7 +3227,7 @@ public:
 //
 class FWeakObjectProperty : public TFObjectPropertyBase<FWeakObjectPtr>
 {
-	DECLARE_FIELD_API(FWeakObjectProperty, TFObjectPropertyBase<FWeakObjectPtr>, CASTCLASS_FWeakObjectProperty, UE_API)
+	DECLARE_FIELD_API(FWeakObjectProperty, TFObjectPropertyBase<FWeakObjectPtr>, CASTFIELD_FWeakObjectProperty, UE_API)
 
 	UE_API FWeakObjectProperty(FFieldVariant InOwner, const FName& InName);
 
@@ -3292,7 +3292,7 @@ public:
 //
 class FLazyObjectProperty : public TFObjectPropertyBase<FLazyObjectPtr>
 {
-	DECLARE_FIELD_API(FLazyObjectProperty, TFObjectPropertyBase<FLazyObjectPtr>, CASTCLASS_FLazyObjectProperty, UE_API)
+	DECLARE_FIELD_API(FLazyObjectProperty, TFObjectPropertyBase<FLazyObjectPtr>, CASTFIELD_FLazyObjectProperty, UE_API)
 
 	UE_API FLazyObjectProperty(FFieldVariant InOwner, const FName& InName);
 
@@ -3354,7 +3354,7 @@ public:
 //
 class FSoftObjectProperty : public TFObjectPropertyBase<FSoftObjectPtr>
 {
-	DECLARE_FIELD_API(FSoftObjectProperty, TFObjectPropertyBase<FSoftObjectPtr>, CASTCLASS_FSoftObjectProperty, UE_API)
+	DECLARE_FIELD_API(FSoftObjectProperty, TFObjectPropertyBase<FSoftObjectPtr>, CASTFIELD_FSoftObjectProperty, UE_API)
 
 	UE_API FSoftObjectProperty(FFieldVariant InOwner, const FName& InName);
 
@@ -3434,7 +3434,7 @@ public:
 //
 class FClassProperty : public FObjectProperty
 {
-	DECLARE_FIELD_API(FClassProperty, FObjectProperty, CASTCLASS_FClassProperty, UE_API)
+	DECLARE_FIELD_API(FClassProperty, FObjectProperty, CASTFIELD_FClassProperty, UE_API)
 
 	// Variables.
 	TObjectPtr<class UClass> MetaClass;
@@ -3517,7 +3517,7 @@ public:
 //
 class FSoftClassProperty : public FSoftObjectProperty
 {
-	DECLARE_FIELD_API(FSoftClassProperty, FSoftObjectProperty, CASTCLASS_FSoftClassProperty, UE_API)
+	DECLARE_FIELD_API(FSoftClassProperty, FSoftObjectProperty, CASTFIELD_FSoftClassProperty, UE_API)
 
 	// Variables.
 	TObjectPtr<class UClass> MetaClass;
@@ -3596,7 +3596,7 @@ public:
 
 class FInterfaceProperty : public TProperty<FScriptInterface, FProperty>
 {
-	DECLARE_FIELD_API(FInterfaceProperty, (TProperty<FScriptInterface, FProperty>), CASTCLASS_FInterfaceProperty, UE_API)
+	DECLARE_FIELD_API(FInterfaceProperty, (TProperty<FScriptInterface, FProperty>), CASTFIELD_FInterfaceProperty, UE_API)
 
 	/** The native interface class that this interface property refers to */
 	TObjectPtr<class	UClass>		InterfaceClass;
@@ -3686,7 +3686,7 @@ public:
 
 class FNameProperty : public TProperty_WithEqualityAndSerializer<FName, FProperty>
 {
-	DECLARE_FIELD_API(FNameProperty, (TProperty_WithEqualityAndSerializer<FName, FProperty>), CASTCLASS_FNameProperty, UE_API)
+	DECLARE_FIELD_API(FNameProperty, (TProperty_WithEqualityAndSerializer<FName, FProperty>), CASTFIELD_FNameProperty, UE_API)
 public:
 	typedef Super::TTypeFundamentals TTypeFundamentals;
 	typedef TTypeFundamentals::TCppType TCppType;
@@ -3733,7 +3733,7 @@ class FScriptArrayHelper;
 
 class FArrayProperty : public TProperty<FScriptArray, FProperty>
 {
-	DECLARE_FIELD_API(FArrayProperty, (TProperty<FScriptArray, FProperty>), CASTCLASS_FArrayProperty, UE_API)
+	DECLARE_FIELD_API(FArrayProperty, (TProperty<FScriptArray, FProperty>), CASTFIELD_FArrayProperty, UE_API)
 
 	// Variables.
 	FProperty* Inner;
@@ -3854,7 +3854,7 @@ public:
 
 class FMapProperty : public TProperty<FScriptMap, FProperty>
 {
-	DECLARE_FIELD_API(FMapProperty, (TProperty<FScriptMap, FProperty>), CASTCLASS_FMapProperty, UE_API)
+	DECLARE_FIELD_API(FMapProperty, (TProperty<FScriptMap, FProperty>), CASTFIELD_FMapProperty, UE_API)
 
 	// Properties representing the key type and value type of the contained pairs
 	FProperty*       KeyProp;
@@ -4014,7 +4014,7 @@ public:
 
 class FSetProperty : public TProperty<FScriptSet, FProperty>
 {
-	DECLARE_FIELD_API(FSetProperty, (TProperty<FScriptSet, FProperty>), CASTCLASS_FSetProperty, UE_API)
+	DECLARE_FIELD_API(FSetProperty, (TProperty<FScriptSet, FProperty>), CASTFIELD_FSetProperty, UE_API)
 
 	// Properties representing the key type and value type of the contained pairs
 	FProperty*       ElementProp;
@@ -6211,7 +6211,7 @@ public:
 //
 class FStructProperty : public FProperty
 {
-	DECLARE_FIELD_API(FStructProperty, FProperty, CASTCLASS_FStructProperty, UE_API)
+	DECLARE_FIELD_API(FStructProperty, FProperty, CASTFIELD_FStructProperty, UE_API)
 
 	// Variables.
 	TObjectPtr<class UScriptStruct> Struct;
@@ -6309,7 +6309,7 @@ private:
  */
 class FDelegateProperty : public TProperty<FScriptDelegate, FProperty>
 {
-	DECLARE_FIELD_API(FDelegateProperty, (TProperty<FScriptDelegate, FProperty>), CASTCLASS_FDelegateProperty, UE_API)
+	DECLARE_FIELD_API(FDelegateProperty, (TProperty<FScriptDelegate, FProperty>), CASTFIELD_FDelegateProperty, UE_API)
 
 	/** Points to the source delegate function (the function declared with the delegate keyword) used in the declaration of this delegate property. */
 	TObjectPtr<UFunction> SignatureFunction;
@@ -6378,7 +6378,7 @@ public:
  */
 class FMulticastDelegateProperty : public FProperty
 {
-	DECLARE_FIELD_API(FMulticastDelegateProperty, FProperty, CASTCLASS_FMulticastDelegateProperty, UE_API)
+	DECLARE_FIELD_API(FMulticastDelegateProperty, FProperty, CASTFIELD_FMulticastDelegateProperty, UE_API)
 
 	/** Points to the source delegate function (the function declared with the delegate keyword) used in the declaration of this delegate property. */
 	TObjectPtr<UFunction> SignatureFunction;
@@ -6509,7 +6509,7 @@ public:
 
 class FMulticastInlineDelegateProperty : public TProperty_MulticastDelegate<FMulticastScriptDelegate>
 {
-	DECLARE_FIELD_API(FMulticastInlineDelegateProperty, TProperty_MulticastDelegate<FMulticastScriptDelegate>, CASTCLASS_FMulticastInlineDelegateProperty, UE_API)
+	DECLARE_FIELD_API(FMulticastInlineDelegateProperty, TProperty_MulticastDelegate<FMulticastScriptDelegate>, CASTFIELD_FMulticastInlineDelegateProperty, UE_API)
 
 public:
 
@@ -6562,7 +6562,7 @@ protected:
 
 class FMulticastSparseDelegateProperty : public TProperty_MulticastDelegate<FSparseDelegate> 
 {
-	DECLARE_FIELD_API(FMulticastSparseDelegateProperty, TProperty_MulticastDelegate<FSparseDelegate>, CASTCLASS_FMulticastSparseDelegateProperty, UE_API)
+	DECLARE_FIELD_API(FMulticastSparseDelegateProperty, TProperty_MulticastDelegate<FSparseDelegate>, CASTFIELD_FMulticastSparseDelegateProperty, UE_API)
 
 public:
 
@@ -7124,12 +7124,15 @@ protected:
 					continue;
 				}
 
-				if (FieldClass->HasAllCastFlags(CASTCLASS_FProperty))
+				if constexpr (std::is_same_v<typename T::BaseFieldClass, FField>)
 				{
-					FProperty* Prop = (FProperty*)CurrentField;
-					if (Prop->HasAllPropertyFlags(CPF_Deprecated) && !bIncludeDeprecated)
+					if (FieldClass->HasAllCastFlags(CASTFIELD_FProperty))
 					{
-						continue;
+						FProperty* Prop = (FProperty*)CurrentField;
+						if (Prop->HasAllPropertyFlags(CPF_Deprecated) && !bIncludeDeprecated)
+						{
+							continue;
+						}
 					}
 				}
 

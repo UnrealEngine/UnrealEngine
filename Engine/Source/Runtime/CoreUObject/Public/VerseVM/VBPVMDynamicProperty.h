@@ -11,7 +11,7 @@
 //
 class FVerseDynamicProperty : public TProperty<UE::FDynamicallyTypedValue, FProperty>
 {
-	DECLARE_FIELD_API(FVerseDynamicProperty, TProperty, CASTCLASS_None, COREUOBJECT_API)
+	DECLARE_FIELD_API(FVerseDynamicProperty, TProperty, CASTFIELD_None, COREUOBJECT_API)
 
 public:
 	COREUOBJECT_API FVerseDynamicProperty(FFieldVariant InOwner, const FName& InName);

@@ -24,9 +24,9 @@ namespace Chaos
 	#if PLATFORM_LITTLE_ENDIAN
 			// All numeric properties except TEnumAsByte
 			uint64 CastFlags = Property->GetClass()->GetCastFlags();
-			if (!!(CastFlags & CASTCLASS_FNumericProperty))
+			if (!!(CastFlags & CASTFIELD_FNumericProperty))
 			{
-				bool bEnumAsByte = (CastFlags & CASTCLASS_FByteProperty) != 0 && static_cast<FByteProperty*>(Property)->Enum;
+				bool bEnumAsByte = (CastFlags & CASTFIELD_FByteProperty) != 0 && static_cast<FByteProperty*>(Property)->Enum;
 				return !bEnumAsByte;
 			}
 	#endif

@@ -220,7 +220,7 @@ private:
 
 	static bool IsOptional(uint64 CastFlags)
 	{
-		return !!(CastFlags & CASTCLASS_FOptionalProperty);
+		return !!(CastFlags & CASTFIELD_FOptionalProperty);
 	}
 
 	static uint32 GetIntNum(const FProperty* Property, EIntegerType IntType)
@@ -234,7 +234,7 @@ private:
 
 		uint64 CastFlags = Property->GetClass()->GetCastFlags();
 
-		if ((CastFlags & (CASTCLASS_FStructProperty | CASTCLASS_FBoolProperty)) == 0)
+		if ((CastFlags & (CASTFIELD_FStructProperty | CASTFIELD_FBoolProperty)) == 0)
 		{
 			checkf(GetIntNum(Property, IntType) < MaxZeroComparisons || IsOptional(CastFlags),  TEXT("Unexpectedly large property type encountered %s"), *Property->GetName());
 
@@ -244,7 +244,7 @@ private:
 			// This is because if the property is zero-serialized, loading it will simply memzero the previous value.
 			return Property->HasAllPropertyFlags(CPF_ZeroConstructor | CPF_NoDestructor);
 		}
-		else if ((CastFlags & CASTCLASS_FBoolProperty) != 0)
+		else if ((CastFlags & CASTFIELD_FBoolProperty) != 0)
 		{
 			return static_cast<const FBoolProperty*>(Property)->IsNativeBool();
 		}
@@ -259,12 +259,12 @@ private:
 	{
 		uint64 CastFlags = Property->GetClass()->GetCastFlags();
 
-		if ((CastFlags & CASTCLASS_FBoolProperty) != 0)
+		if ((CastFlags & CASTFIELD_FBoolProperty) != 0)
 		{
 			return static_cast<const FBoolProperty*>(Property)->IsNativeBool();
 		}
 		
-		return (CastFlags & (CASTCLASS_FNumericProperty | CASTCLASS_FEnumProperty)) != 0;
+		return (CastFlags & (CASTFIELD_FNumericProperty | CASTFIELD_FEnumProperty)) != 0;
 	}
 
 	template<typename T>

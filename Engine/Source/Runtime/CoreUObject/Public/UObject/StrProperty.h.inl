@@ -17,8 +17,8 @@
 #ifndef UE_STRPROPERTY_STRINGTYPE
 	#error "StrProperty.h.inl should only be included after defining UE_STRPROPERTY_STRINGTYPE"
 #endif
-#ifndef UE_STRPROPERTY_CASTCLASSFLAG
-	#error "StrProperty.h.inl should only be included after defining UE_STRPROPERTY_CASTCLASSFLAG"
+#ifndef UE_STRPROPERTY_CASTFIELDFLAG
+	#error "StrProperty.h.inl should only be included after defining UE_STRPROPERTY_CASTFIELDFLAG"
 #endif
 #ifndef UE_STRPROPERTY_PROPERTYPARAMSSTRUCT
 	#error "StrProperty.h.inl should only be included after defining UE_STRPROPERTY_PROPERTYPARAMSSTRUCT"
@@ -26,7 +26,7 @@
 
 class UE_STRPROPERTY_CLASS : public TProperty_WithEqualityAndSerializer<UE_STRPROPERTY_STRINGTYPE, FProperty>
 {
-	DECLARE_FIELD_API(UE_STRPROPERTY_CLASS, (TProperty_WithEqualityAndSerializer<UE_STRPROPERTY_STRINGTYPE, FProperty>), UE_STRPROPERTY_CASTCLASSFLAG, COREUOBJECT_API)
+	DECLARE_FIELD_API(UE_STRPROPERTY_CLASS, (TProperty_WithEqualityAndSerializer<UE_STRPROPERTY_STRINGTYPE, FProperty>), UE_STRPROPERTY_CASTFIELDFLAG, COREUOBJECT_API)
 public:
 	using TTypeFundamentals = Super::TTypeFundamentals;
 	using TCppType = TTypeFundamentals::TCppType;

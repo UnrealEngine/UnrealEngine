@@ -77,8 +77,8 @@ COREUOBJECT_API void UnhashObject(UObjectBase* Object);
 namespace Ness::UE
 {
 
-static constexpr uint64 ParametricMask = CASTCLASS_FEnumProperty |
-	CASTCLASS_FArrayProperty | CASTCLASS_FSetProperty | CASTCLASS_FMapProperty  | CASTCLASS_FOptionalProperty;
+static constexpr uint64 ParametricMask = CASTFIELD_FEnumProperty |
+	CASTFIELD_FArrayProperty | CASTFIELD_FSetProperty | CASTFIELD_FMapProperty  | CASTFIELD_FOptionalProperty;
 
 static FDualStructId GetPrimitivePropertyBindId(const FField* Property)
 {
@@ -990,20 +990,20 @@ static FProperty* ConstructDefaultProperty(FInnerPropertyId Inner, FFieldVariant
 	// MakeInnerProperty may index new names and invalidate the parameter view
 	const TArray<FType, TInlineAllocator<2>> Parameters(GIds.Indexer.Resolve(Type.Name.AsParametric()).GetParameters());
 	const uint64 Flags = Property->GetCastFlags();
-	if (HasAny<CASTCLASS_FEnumProperty>(Flags))
+	if (HasAny<CASTFIELD_FEnumProperty>(Flags))
 	{
 		using namespace FEnumProperty_Private;
 		(*static_cast<FEnumProperty*>(Property)).*_UnderlyingProp = CastField<FNumericProperty>(ConstructDefaultProperty(MakeInnerProperty(Parameters[0]), Property));
 	}
-	else if (HasAny<CASTCLASS_FArrayProperty>(Flags))
+	else if (HasAny<CASTFIELD_FArrayProperty>(Flags))
 	{
 		static_cast<FArrayProperty*>(Property)->Inner = ConstructDefaultProperty(MakeInnerProperty(Parameters[0]), Property);
 	}
-	else if (HasAny<CASTCLASS_FSetProperty>(Flags))
+	else if (HasAny<CASTFIELD_FSetProperty>(Flags))
 	{
 		static_cast<FSetProperty*>(Property)->ElementProp = ConstructDefaultProperty(MakeInnerProperty(Parameters[0]), Property);
 	}
-	else if (HasAny<CASTCLASS_FMapProperty>(Flags))
+	else if (HasAny<CASTFIELD_FMapProperty>(Flags))
 	{
 		FMapProperty* MapProperty = static_cast<FMapProperty*>(Property);
 		MapProperty->KeyProp = ConstructDefaultProperty(MakeInnerProperty(Parameters[0]), Property);
@@ -1011,7 +1011,7 @@ static FProperty* ConstructDefaultProperty(FInnerPropertyId Inner, FFieldVariant
 	}
 	else
 	{
-		checkSlow(HasAny<CASTCLASS_FOptionalProperty>(Flags));
+		checkSlow(HasAny<CASTFIELD_FOptionalProperty>(Flags));
 		static_cast<FOptionalProperty*>(Property)->SetValueProperty(ConstructDefaultProperty(MakeInnerProperty(Parameters[0]), Property));
 	}
 	return Property;
@@ -1150,33 +1150,33 @@ FDualStructId FFieldBindings::Bind(const FField* Property)
 	uint64 Flags = Property->GetCastFlags();
 	if (HasAny<ParametricMask>(Flags))
 	{
-		if (HasAny<CASTCLASS_FEnumProperty>(Flags))
+		if (HasAny<CASTFIELD_FEnumProperty>(Flags))
 		{
 			using namespace FEnumProperty_Private;
 			const FEnumProperty* EnumProp = static_cast<const FEnumProperty*>(Property);
 			return BindEnum(MakeInnerProperty(EnumProp->*_UnderlyingProp));
 		}
 		// All container properties can contain a parametric inner property (e.g an enum property)
-		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
+		if (HasAny<CASTFIELD_FArrayProperty>(Flags))
 		{
 			const FArrayProperty* ArrayProp = static_cast<const FArrayProperty*>(Property);
 			FDualStructId InnerId = Bind(ArrayProp->Inner);
 			return BindArray(MakeInnerProperty(ArrayProp->Inner, InnerId));
 		}
-		if (HasAny<CASTCLASS_FSetProperty>(Flags))
+		if (HasAny<CASTFIELD_FSetProperty>(Flags))
 		{
 			const FSetProperty* SetProp = static_cast<const FSetProperty*>(Property);
 			FDualStructId ElementId = Bind(SetProp->ElementProp);
 			return BindSet(MakeInnerProperty(SetProp->ElementProp, ElementId));
 		}
-		if (HasAny<CASTCLASS_FMapProperty>(Flags))
+		if (HasAny<CASTFIELD_FMapProperty>(Flags))
 		{
 			const FMapProperty* MapProp = static_cast<const FMapProperty*>(Property);
 			FDualStructId KeyId = Bind(MapProp->KeyProp);
 			FDualStructId ValueId = Bind(MapProp->ValueProp);
 			return BindMap(MakeInnerProperty(MapProp->KeyProp, KeyId), MakeInnerProperty(MapProp->ValueProp, ValueId));
 		}
-		checkSlow(HasAny<CASTCLASS_FOptionalProperty>(Flags));
+		checkSlow(HasAny<CASTFIELD_FOptionalProperty>(Flags));
 		{
 			const FOptionalProperty* OptProp = static_cast<const FOptionalProperty*>(Property);
 			FDualStructId ValueId = Bind(OptProp->GetValueProperty());
@@ -1195,27 +1195,27 @@ FDualStructId FFieldBindings::Get(const FField* Property) const
 	}
 
 	const FDualStructId* Found = nullptr;
-	if (HasAny<CASTCLASS_FEnumProperty>(Flags))
+	if (HasAny<CASTFIELD_FEnumProperty>(Flags))
 	{
 		using namespace FEnumProperty_Private;
 		Found = EnumBindings.Find(Get(static_cast<const FEnumProperty*>(Property)->*_UnderlyingProp));
 	}
-	else if (HasAny<CASTCLASS_FArrayProperty>(Flags))
+	else if (HasAny<CASTFIELD_FArrayProperty>(Flags))
 	{
 		Found = ArrayBindings.Find(Get(static_cast<const FArrayProperty*>(Property)->Inner));
 	}
-	else if (HasAny<CASTCLASS_FSetProperty>(Flags))
+	else if (HasAny<CASTFIELD_FSetProperty>(Flags))
 	{
 		Found = SetBindings.Find(Get(static_cast<const FSetProperty*>(Property)->ElementProp));
 	}
-	else if (HasAny<CASTCLASS_FMapProperty>(Flags))
+	else if (HasAny<CASTFIELD_FMapProperty>(Flags))
 	{
 		const FMapProperty* MapProp = static_cast<const FMapProperty*>(Property);
 		Found = MapBindings.Find(MakeMapBindingKey(Get(MapProp->KeyProp), Get(MapProp->ValueProp)));
 	}
 	else
 	{
-		checkSlow(HasAny<CASTCLASS_FOptionalProperty>(Flags));
+		checkSlow(HasAny<CASTFIELD_FOptionalProperty>(Flags));
 		Found = OptionalBindings.Find(Get(static_cast<const FOptionalProperty*>(Property)->GetValueProperty()));
 	}
 	checkf(Found, TEXT("'%s' has not been bound"), *Property->GetFullName());

@@ -102,37 +102,37 @@ FCommonPropertyStructIds::FCommonPropertyStructIds(const FCommonScopeIds& Scopes
 , ReferenceProperty(					Names.IndexStruct({NoId, Names.MakeTypename("ReferenceProperty")}))
 , PrimitiveIds()
 {
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FInt8Property))]						= Int8Property;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FByteProperty))]						= ByteProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FIntProperty))]						= IntProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FFloatProperty))]						= FloatProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FUInt64Property))]					= UInt64Property;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FClassProperty))]						= ClassProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FUInt32Property))]					= UInt32Property;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FInterfaceProperty))]					= InterfaceProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FNameProperty))]						= NameProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FStrProperty))]						= StrProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FObjectProperty))]					= ObjectProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FBoolProperty))]						= BoolProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FUInt16Property))]					= UInt16Property;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FStructProperty))]					= StructProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FInt64Property))]						= Int64Property;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FDelegateProperty))]					= DelegateProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FMulticastDelegateProperty))]			= MulticastDelegateProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FWeakObjectProperty))]				= WeakObjectProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FLazyObjectProperty))]				= LazyObjectProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FSoftObjectProperty))]				= SoftObjectProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FTextProperty))]						= TextProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FInt16Property))]						= Int16Property;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FDoubleProperty))]					= DoubleProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FSoftClassProperty))]					= SoftClassProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FMulticastInlineDelegateProperty))]	= MulticastInlineDelegateProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FMulticastSparseDelegateProperty))]	= MulticastSparseDelegateProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FFieldPathProperty))]					= FieldPathProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FLargeWorldCoordinatesRealProperty))]	= DoubleProperty; // FLargeWorldCoordinatesRealProperty is just an alias
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FUtf8StrProperty))]					= Utf8StrProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FAnsiStrProperty))]					= AnsiStrProperty;
-	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FVerseStringProperty))]				= VerseStringProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FInt8Property))]						= Int8Property;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FByteProperty))]						= ByteProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FIntProperty))]						= IntProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FFloatProperty))]						= FloatProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FUInt64Property))]					= UInt64Property;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FClassProperty))]						= ClassProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FUInt32Property))]					= UInt32Property;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FInterfaceProperty))]					= InterfaceProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FNameProperty))]						= NameProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FStrProperty))]						= StrProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FObjectProperty))]					= ObjectProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FBoolProperty))]						= BoolProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FUInt16Property))]					= UInt16Property;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FStructProperty))]					= StructProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FInt64Property))]						= Int64Property;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FDelegateProperty))]					= DelegateProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FMulticastDelegateProperty))]			= MulticastDelegateProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FWeakObjectProperty))]				= WeakObjectProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FLazyObjectProperty))]				= LazyObjectProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FSoftObjectProperty))]				= SoftObjectProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FTextProperty))]						= TextProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FInt16Property))]						= Int16Property;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FDoubleProperty))]					= DoubleProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FSoftClassProperty))]					= SoftClassProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FMulticastInlineDelegateProperty))]	= MulticastInlineDelegateProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FMulticastSparseDelegateProperty))]	= MulticastSparseDelegateProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FFieldPathProperty))]					= FieldPathProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FLargeWorldCoordinatesRealProperty))]	= DoubleProperty; // FLargeWorldCoordinatesRealProperty is just an alias
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FUtf8StrProperty))]					= Utf8StrProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FAnsiStrProperty))]					= AnsiStrProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTFIELD_FVerseStringProperty))]				= VerseStringProperty;
 }
 
 FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)

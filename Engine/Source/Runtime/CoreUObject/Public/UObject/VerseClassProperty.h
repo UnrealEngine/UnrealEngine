@@ -9,7 +9,7 @@
 // FVerseClassProperty
 class FVerseClassProperty : public FClassProperty
 {
-	DECLARE_FIELD_API(FVerseClassProperty, FClassProperty, CASTCLASS_None, UE_API)
+	DECLARE_FIELD_API(FVerseClassProperty, FClassProperty, CASTFIELD_None, UE_API)
 	
 	bool bRequiresConcrete = false;
 	bool bRequiresCastable = false;

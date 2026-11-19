@@ -102,7 +102,7 @@ namespace UE::UAF::AnimNodeEditor
 		{
 			using namespace UncookedOnly::AnimTreeGraph;
 			
-			if (Property.GetClass()->GetCastFlags() & (CASTCLASS_FArrayProperty | CASTCLASS_FSetProperty | CASTCLASS_FMapProperty))
+			if (Property.GetClass()->GetCastFlags() & (CASTFIELD_FArrayProperty | CASTFIELD_FSetProperty | CASTFIELD_FMapProperty))
 			{
 				// todo: container properties don't work inline on nodes (hidden for now)
 				return false;

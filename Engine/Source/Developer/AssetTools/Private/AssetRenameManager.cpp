@@ -650,12 +650,12 @@ struct FSoftObjectPathRenameSerializer : public FArchiveUObject
 		}
 
 		FFieldClass* PropertyClass = InProperty->GetClass();
-		if (PropertyClass->GetCastFlags() & (CASTCLASS_FBoolProperty | CASTCLASS_FNameProperty | CASTCLASS_FStrProperty | CASTCLASS_FTextProperty | CASTCLASS_FMulticastDelegateProperty))
+		if (PropertyClass->GetCastFlags() & (CASTFIELD_FBoolProperty | CASTFIELD_FNameProperty | CASTFIELD_FStrProperty | CASTFIELD_FTextProperty | CASTFIELD_FMulticastDelegateProperty))
 		{
 			return true;
 		}
 
-		if (PropertyClass->GetCastFlags() & (CASTCLASS_FArrayProperty | CASTCLASS_FMapProperty | CASTCLASS_FSetProperty))
+		if (PropertyClass->GetCastFlags() & (CASTFIELD_FArrayProperty | CASTFIELD_FMapProperty | CASTFIELD_FSetProperty))
 		{
 			if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
 			{

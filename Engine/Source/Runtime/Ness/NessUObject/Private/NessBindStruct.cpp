@@ -44,7 +44,7 @@ bool ShouldBind(const FProperty* Property)
 
 	// Direct members of structs with no serializable state can safely be excluded from the schema
 	// as an optimization. For TPS compliance such an exclusion is not applicable for container properties.
-	if (HasAny<CASTCLASS_FStructProperty>(Property->GetCastFlags()))
+	if (HasAny<CASTFIELD_FStructProperty>(Property->GetCastFlags()))
 	{
 		return !!FindNearestStructToBind(static_cast<const FStructProperty*>(Property)->Struct);
 	}
@@ -281,16 +281,16 @@ static FBindId FlagsToCommonBindId(uint64 MaskedCastFlags)
 {
 	switch (MaskedCastFlags)
 	{
-		case CASTCLASS_FNameProperty:								return GIds.Structs.Name;
-		case CASTCLASS_FClassProperty | CASTCLASS_FObjectProperty:	return GIds.Structs.ClassPtr;
-		case CASTCLASS_FObjectProperty:								return GIds.Structs.ObjectPtr;
-		case CASTCLASS_FWeakObjectProperty:							return GIds.Structs.WeakObjectPtr;
-		case CASTCLASS_FSoftObjectProperty:							return GIds.Structs.SoftObjectPtr;
-		case CASTCLASS_FLazyObjectProperty:							return GIds.Structs.LazyObjectPtr;
-		case CASTCLASS_FDelegateProperty:							return GIds.Structs.Delegate;
-		case CASTCLASS_FMulticastInlineDelegateProperty:			return GIds.Structs.MulticastInlineDelegate;
-		case CASTCLASS_FTextProperty:								return GIds.Structs.Text;
-		case CASTCLASS_FFieldPathProperty:							return GIds.Structs.FieldPath;
+		case CASTFIELD_FNameProperty:								return GIds.Structs.Name;
+		case CASTFIELD_FClassProperty | CASTFIELD_FObjectProperty:	return GIds.Structs.ClassPtr;
+		case CASTFIELD_FObjectProperty:								return GIds.Structs.ObjectPtr;
+		case CASTFIELD_FWeakObjectProperty:							return GIds.Structs.WeakObjectPtr;
+		case CASTFIELD_FSoftObjectProperty:							return GIds.Structs.SoftObjectPtr;
+		case CASTFIELD_FLazyObjectProperty:							return GIds.Structs.LazyObjectPtr;
+		case CASTFIELD_FDelegateProperty:							return GIds.Structs.Delegate;
+		case CASTFIELD_FMulticastInlineDelegateProperty:			return GIds.Structs.MulticastInlineDelegate;
+		case CASTFIELD_FTextProperty:								return GIds.Structs.Text;
+		case CASTFIELD_FFieldPathProperty:							return GIds.Structs.FieldPath;
 		default:													break; // error
 	}
 
@@ -450,9 +450,9 @@ private:
 	inline FMemberBinding BindNumeric(FNumericProperty* Property, uint64 Flags)
 	{
 		FMemberBinding Out(Property->GetOffset_ForInternal());
-		bool bFloat = HasAny<CASTCLASS_FFloatProperty | CASTCLASS_FDoubleProperty>(Flags);
-		bool bIntS = HasAny<CASTCLASS_FInt8Property | CASTCLASS_FInt16Property | CASTCLASS_FIntProperty | CASTCLASS_FInt64Property>(Flags);
-		if (HasAny<CASTCLASS_FByteProperty>(Flags))
+		bool bFloat = HasAny<CASTFIELD_FFloatProperty | CASTFIELD_FDoubleProperty>(Flags);
+		bool bIntS = HasAny<CASTFIELD_FInt8Property | CASTFIELD_FInt16Property | CASTFIELD_FIntProperty | CASTFIELD_FInt64Property>(Flags);
+		if (HasAny<CASTFIELD_FByteProperty>(Flags))
 		{
 			FLeafBindType Leaf = BindByte(static_cast<FByteProperty*>(Property), /* out enum */ Out.InnermostId);
 			Out.InnermostType = FMemberBindType(Leaf);
@@ -518,11 +518,11 @@ private:
 		uint64 Flags = Property->GetCastFlags();
 		if (HasAny<LeafMask>(Flags))
 		{
-			if (HasAny<CASTCLASS_FNumericProperty>(Flags))
+			if (HasAny<CASTFIELD_FNumericProperty>(Flags))
 			{
 				return BindNumeric(static_cast<FNumericProperty*>(Property), Flags);
 			}
-			return HasAny<CASTCLASS_FEnumProperty>(Flags)
+			return HasAny<CASTFIELD_FEnumProperty>(Flags)
 				? BindEnum(static_cast<FEnumProperty*>(Property))
 				: BindBool(static_cast<FBoolProperty*>(Property));
 		}
@@ -530,21 +530,21 @@ private:
 		{
 			return BindAsStruct(Property, FlagsToCommonBindId(Flags & CommonStructMask));
 		}
-		else if (HasAny<CASTCLASS_FStructProperty>(Flags))
+		else if (HasAny<CASTFIELD_FStructProperty>(Flags))
 		{
 			return BindAsStruct(Property, static_cast<FStructProperty*>(Property)->Struct);
 		}
 		else if (HasAny<ContainerMask>(Flags))
 		{
-			if (HasAny<CASTCLASS_FArrayProperty>(Flags))
+			if (HasAny<CASTFIELD_FArrayProperty>(Flags))
 			{
 				return BindArray(static_cast<FArrayProperty*>(Property));
 			}
-			if (HasAny<CASTCLASS_FMapProperty>(Flags))
+			if (HasAny<CASTFIELD_FMapProperty>(Flags))
 			{
 				return BindMap(static_cast<FMapProperty*>(Property));
 			}
-			return HasAny<CASTCLASS_FSetProperty>(Flags)
+			return HasAny<CASTFIELD_FSetProperty>(Flags)
 				? BindSet(static_cast<FSetProperty*>(Property))
 				: BindOptional(static_cast<FOptionalProperty*>(Property));
 		}
@@ -554,15 +554,15 @@ private:
 		}
 		else if (HasAny<MiscMask>(Flags))
 		{
-			FBindId BindId = HasAny<CASTCLASS_FInterfaceProperty>(Flags)
+			FBindId BindId = HasAny<CASTFIELD_FInterfaceProperty>(Flags)
 				? GUE.Factories->Interfaces.Bind(static_cast<FInterfaceProperty*>(Property))
 				: GUE.Factories->SparseDelegates.Bind(Owner.Id, static_cast<FMulticastSparseDelegateProperty*>(Property));
 			return BindAsStruct(Property, BindId);
 		}
 #if WITH_VERSE_VM
-		else if (HasAny<CASTCLASS_FVValueProperty | CASTCLASS_FVRestValueProperty>(Flags))
+		else if (HasAny<CASTFIELD_FVValueProperty | CASTFIELD_FVRestValueProperty>(Flags))
 		{
-			return HasAny<CASTCLASS_FVValueProperty>(Flags)
+			return HasAny<CASTFIELD_FVValueProperty>(Flags)
 				? BindVValue(static_cast<FVValueProperty*>(Property))
 				: BindVRestValue(static_cast<FVRestValueProperty*>(Property));
 		}
@@ -906,24 +906,24 @@ void UnbindMember(FStructMemberBinding MemberStruct, FProperty* Prop)
 	uint64 Flags = Prop ? Prop->GetCastFlags() : 0;
 	if (HasAny<ContainerMask>(Flags))
 	{
-		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
+		if (HasAny<CASTFIELD_FArrayProperty>(Flags))
 		{
 			UnbindArray(MemberStruct, static_cast<FArrayProperty*>(Prop));
 		}
-		else if (HasAny<CASTCLASS_FMapProperty>(Flags))
+		else if (HasAny<CASTFIELD_FMapProperty>(Flags))
 		{
 			UnbindMap(MemberStruct, static_cast<FMapProperty*>(Prop));
 		}
-		else if (HasAny<CASTCLASS_FSetProperty>(Flags))
+		else if (HasAny<CASTFIELD_FSetProperty>(Flags))
 		{
 			UnbindSet(MemberStruct, static_cast<FSetProperty*>(Prop));
 		}
 		// Optional should be bound as range
-		check(!HasAny<CASTCLASS_FOptionalProperty>(Flags));
+		check(!HasAny<CASTFIELD_FOptionalProperty>(Flags));
 	}
 	else if (HasAny<MiscMask>(Flags))
 	{
-		if (HasAny<CASTCLASS_FInterfaceProperty>(Flags))
+		if (HasAny<CASTFIELD_FInterfaceProperty>(Flags))
 		{
 			GUE.Factories->Interfaces.Unbind(MemberStruct.Id);
 		}
@@ -933,7 +933,7 @@ void UnbindMember(FStructMemberBinding MemberStruct, FProperty* Prop)
 		}
 	}
 	// Todo: Unbind Verse Prop if needed once implemented
-	//else if (HasAny<CASTCLASS_FVValueProperty | CASTCLASS_FVRestValueProperty>(Flags))
+	//else if (HasAny<CASTFIELD_FVValueProperty | CASTFIELD_FVRestValueProperty>(Flags))
 }
 
 void UnbindMember(FRangeMemberBinding Member, FProperty* Prop)
@@ -958,20 +958,20 @@ void UnbindMember(FRangeMemberBinding Member, FProperty* Prop)
 	// additional Prop check to quell static analysis
 	if (Prop && HasAny<ContainerMask>(Flags))
 	{
-		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
+		if (HasAny<CASTFIELD_FArrayProperty>(Flags))
 		{
 			FArrayProperty* ArrayProp = static_cast<FArrayProperty*>(Prop);
 			UnbindInner(ArrayProp->Inner);
 			UnbindArray(Member, ArrayProp);
 		}
-		else if (HasAny<CASTCLASS_FOptionalProperty>(Flags))
+		else if (HasAny<CASTFIELD_FOptionalProperty>(Flags))
 		{
 			FOptionalProperty* OptionalProp = static_cast<FOptionalProperty*>(Prop);
 			UnbindInner(OptionalProp->GetValueProperty());
 			UnbindOptional(Member, OptionalProp);
 		}
 		// Sets and maps are bound as structs
-		check(!HasAny<CASTCLASS_FSetProperty | CASTCLASS_FMapProperty>(Flags));
+		check(!HasAny<CASTFIELD_FSetProperty | CASTFIELD_FMapProperty>(Flags));
 	}
 }
 

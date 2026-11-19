@@ -82,10 +82,10 @@ const FRangeBinding& FStringBindings::SelectBinding(uint64 CastFlags) const
 {
 	switch (CastFlags & StringMask)
 	{
-		case CASTCLASS_FStrProperty:			return TChar;
-		case CASTCLASS_FUtf8StrProperty:		return Utf8;
-		case CASTCLASS_FAnsiStrProperty:		return Ansi;
-		case CASTCLASS_FVerseStringProperty:	return Verse;
+		case CASTFIELD_FStrProperty:			return TChar;
+		case CASTFIELD_FUtf8StrProperty:		return Utf8;
+		case CASTFIELD_FAnsiStrProperty:		return Ansi;
+		case CASTFIELD_FVerseStringProperty:	return Verse;
 		default:								break;
 	}
 	check(FMath::CountBits64(CastFlags & StringMask) == 1);

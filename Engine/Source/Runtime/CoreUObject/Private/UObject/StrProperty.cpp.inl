@@ -17,8 +17,8 @@
 #ifndef UE_STRPROPERTY_STRINGTYPE
 	#error "StrProperty.cpp.inl should only be included after defining UE_STRPROPERTY_STRINGTYPE"
 #endif
-#ifndef UE_STRPROPERTY_CASTCLASSFLAG
-	#error "StrProperty.cpp.inl should only be included after defining UE_STRPROPERTY_CASTCLASSFLAG"
+#ifndef UE_STRPROPERTY_CASTFIELDFLAG
+	#error "StrProperty.cpp.inl should only be included after defining UE_STRPROPERTY_CASTFIELDFLAG"
 #endif
 #ifndef UE_STRPROPERTY_PROPERTYPARAMSSTRUCT
 	#error "StrProperty.cpp.inl should only be included after defining UE_STRPROPERTY_PROPERTYPARAMSSTRUCT"

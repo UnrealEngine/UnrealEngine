@@ -13,14 +13,14 @@ static bool HasAny(uint64 Flags)
 	return (Mask & Flags) != 0;
 }
 
-static constexpr uint64 LeafMask =			CASTCLASS_FNumericProperty | CASTCLASS_FEnumProperty| CASTCLASS_FBoolProperty;
-static constexpr uint64 IntSMask =			CASTCLASS_FInt8Property | CASTCLASS_FInt16Property | CASTCLASS_FIntProperty | CASTCLASS_FInt64Property;
-static constexpr uint64 IntUMask =			CASTCLASS_FByteProperty | CASTCLASS_FUInt16Property | CASTCLASS_FUInt32Property | CASTCLASS_FUInt64Property;
-static constexpr uint64 ContainerMask =		CASTCLASS_FArrayProperty | CASTCLASS_FSetProperty | CASTCLASS_FMapProperty  | CASTCLASS_FOptionalProperty;
-static constexpr uint64 StringMask =		CASTCLASS_FStrProperty | CASTCLASS_FUtf8StrProperty | CASTCLASS_FAnsiStrProperty | CASTCLASS_FVerseStringProperty;
-static constexpr uint64 CommonStructMask =	CASTCLASS_FNameProperty | CASTCLASS_FTextProperty |  CASTCLASS_FFieldPathProperty | CASTCLASS_FClassProperty |
-											CASTCLASS_FObjectProperty | CASTCLASS_FWeakObjectProperty | CASTCLASS_FSoftObjectProperty | CASTCLASS_FLazyObjectProperty |
-											CASTCLASS_FDelegateProperty | CASTCLASS_FMulticastInlineDelegateProperty;
-static constexpr uint64 MiscMask =			CASTCLASS_FMulticastSparseDelegateProperty | CASTCLASS_FInterfaceProperty;
+static constexpr uint64 LeafMask =			CASTFIELD_FNumericProperty | CASTFIELD_FEnumProperty| CASTFIELD_FBoolProperty;
+static constexpr uint64 IntSMask =			CASTFIELD_FInt8Property | CASTFIELD_FInt16Property | CASTFIELD_FIntProperty | CASTFIELD_FInt64Property;
+static constexpr uint64 IntUMask =			CASTFIELD_FByteProperty | CASTFIELD_FUInt16Property | CASTFIELD_FUInt32Property | CASTFIELD_FUInt64Property;
+static constexpr uint64 ContainerMask =		CASTFIELD_FArrayProperty | CASTFIELD_FSetProperty | CASTFIELD_FMapProperty  | CASTFIELD_FOptionalProperty;
+static constexpr uint64 StringMask =		CASTFIELD_FStrProperty | CASTFIELD_FUtf8StrProperty | CASTFIELD_FAnsiStrProperty | CASTFIELD_FVerseStringProperty;
+static constexpr uint64 CommonStructMask =	CASTFIELD_FNameProperty | CASTFIELD_FTextProperty |  CASTFIELD_FFieldPathProperty | CASTFIELD_FClassProperty |
+											CASTFIELD_FObjectProperty | CASTFIELD_FWeakObjectProperty | CASTFIELD_FSoftObjectProperty | CASTFIELD_FLazyObjectProperty |
+											CASTFIELD_FDelegateProperty | CASTFIELD_FMulticastInlineDelegateProperty;
+static constexpr uint64 MiscMask =			CASTFIELD_FMulticastSparseDelegateProperty | CASTFIELD_FInterfaceProperty;
 
 } // namespace Ness::UE

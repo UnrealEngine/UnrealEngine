@@ -84,7 +84,7 @@ static void IterateProperties(TArray<FFoundItemStack>& Stack, const UStruct* InS
 			continue;
 		}
 
-		constexpr EClassCastFlags ContainerCastFlags = CASTCLASS_FArrayProperty | CASTCLASS_FMapProperty | CASTCLASS_FSetProperty | CASTCLASS_FOptionalProperty;
+		constexpr EFieldCastFlags ContainerCastFlags = CASTFIELD_FArrayProperty | CASTFIELD_FMapProperty | CASTFIELD_FSetProperty | CASTFIELD_FOptionalProperty;
 		if ((Property->GetClass()->GetCastFlags() & ContainerCastFlags) != 0)
 		{
 			// Don't export the container itself.

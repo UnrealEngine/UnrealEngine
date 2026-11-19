@@ -5353,52 +5353,52 @@ FORCEINLINE constexpr EPropertyFlags GetPropertyFlagsToSkip(EPropertyCollectFlag
 
 
 /** Core property types with weak references */
-static constexpr EClassCastFlags WeakCastFlags =			CASTCLASS_FWeakObjectProperty | 
-															CASTCLASS_FLazyObjectProperty |
-															CASTCLASS_FSoftObjectProperty |
-															CASTCLASS_FDelegateProperty |
-															CASTCLASS_FMulticastDelegateProperty;
+static constexpr EFieldCastFlags WeakCastFlags =			CASTFIELD_FWeakObjectProperty | 
+															CASTFIELD_FLazyObjectProperty |
+															CASTFIELD_FSoftObjectProperty |
+															CASTFIELD_FDelegateProperty |
+															CASTFIELD_FMulticastDelegateProperty;
 
-static constexpr EClassCastFlags ObjectCastFlags =			CASTCLASS_FObjectProperty;
+static constexpr EFieldCastFlags ObjectCastFlags =			CASTFIELD_FObjectProperty;
 
-static constexpr EClassCastFlags OtherStrongCastFlags =		CASTCLASS_FInterfaceProperty |
-															CASTCLASS_FFieldPathProperty;
+static constexpr EFieldCastFlags OtherStrongCastFlags =		CASTFIELD_FInterfaceProperty |
+															CASTFIELD_FFieldPathProperty;
 
 /** Core property types with strong references */
-static constexpr EClassCastFlags StrongCastFlags =			ObjectCastFlags | OtherStrongCastFlags;
+static constexpr EFieldCastFlags StrongCastFlags =			ObjectCastFlags | OtherStrongCastFlags;
 
 /** Core property types with neither weak nor strong references */
-static constexpr EClassCastFlags UnreferencingCastFlags =	CASTCLASS_FByteProperty |
-															CASTCLASS_FInt8Property |
-															CASTCLASS_FIntProperty |
-															CASTCLASS_FFloatProperty |
-															CASTCLASS_FUInt64Property |
-															CASTCLASS_FUInt32Property |
-															CASTCLASS_FNameProperty |
-															CASTCLASS_FStrProperty |
-															CASTCLASS_FBoolProperty |
-															CASTCLASS_FUInt16Property |
-															CASTCLASS_FInt64Property |
-															CASTCLASS_FNumericProperty |
-															CASTCLASS_FTextProperty |
-															CASTCLASS_FInt16Property |
-															CASTCLASS_FDoubleProperty |
-															CASTCLASS_FEnumProperty |
-															CASTCLASS_FLargeWorldCoordinatesRealProperty;
+static constexpr EFieldCastFlags UnreferencingCastFlags =	CASTFIELD_FByteProperty |
+															CASTFIELD_FInt8Property |
+															CASTFIELD_FIntProperty |
+															CASTFIELD_FFloatProperty |
+															CASTFIELD_FUInt64Property |
+															CASTFIELD_FUInt32Property |
+															CASTFIELD_FNameProperty |
+															CASTFIELD_FStrProperty |
+															CASTFIELD_FBoolProperty |
+															CASTFIELD_FUInt16Property |
+															CASTFIELD_FInt64Property |
+															CASTFIELD_FNumericProperty |
+															CASTFIELD_FTextProperty |
+															CASTFIELD_FInt16Property |
+															CASTFIELD_FDoubleProperty |
+															CASTFIELD_FEnumProperty |
+															CASTFIELD_FLargeWorldCoordinatesRealProperty;
 
-FORCEINLINE constexpr EClassCastFlags GetCastFlagsToSkip(EPropertyCollectFlags CollectFlags)
+FORCEINLINE constexpr EFieldCastFlags GetCastFlagsToSkip(EPropertyCollectFlags CollectFlags)
 {
-	return WeakCastFlags | (EnumHasAnyFlags(CollectFlags, EPropertyCollectFlags::OnlyObjectProperty) ? OtherStrongCastFlags : CASTCLASS_None);
+	return WeakCastFlags | (EnumHasAnyFlags(CollectFlags, EPropertyCollectFlags::OnlyObjectProperty) ? OtherStrongCastFlags : CASTFIELD_None);
 }
 
-FORCEINLINE constexpr bool MayContainStrongReference(EClassCastFlags CastFlags)
+FORCEINLINE constexpr bool MayContainStrongReference(EFieldCastFlags CastFlags)
 {
 	return !EnumHasAnyFlags(CastFlags, UnreferencingCastFlags | WeakCastFlags);
 }
 
 FORCEINLINE constexpr bool MayContainStrongReference(const FProperty& Property)
 {
-	return MayContainStrongReference(static_cast<EClassCastFlags>(Property.GetClass()->GetCastFlags()));
+	return MayContainStrongReference(static_cast<EFieldCastFlags>(Property.GetClass()->GetCastFlags()));
 }
 
 template<EPropertyCollectFlags CollectFlags>
@@ -5433,7 +5433,7 @@ template<EPropertyCollectFlags CollectFlags>
 void CollectArrayReferences(FReferenceCollector& Collector, FArrayProperty& Property, void* Instance, const UObject* Referencer)
 {
 	FProperty& InnerProperty = *Property.Inner;
-	EClassCastFlags InnerCastFlags = static_cast<EClassCastFlags>(InnerProperty.GetClass()->GetCastFlags());
+	EFieldCastFlags InnerCastFlags = static_cast<EFieldCastFlags>(InnerProperty.GetClass()->GetCastFlags());
 	if (MayContainStrongReference(InnerCastFlags))
 	{
 		bool bIsReferenceArray = EnumHasAnyFlags(InnerCastFlags, ObjectCastFlags);
@@ -5456,7 +5456,7 @@ void CollectArrayReferences(FReferenceCollector& Collector, FArrayProperty& Prop
 					FReferenceCollector::AROPrivate::AddReferencedObjects(Collector, *reinterpret_cast<TArray<UObject*>*>(Instance), Referencer, &Property);
 				}
 			}
-			else if (EnumHasAnyFlags(InnerCastFlags, CASTCLASS_FStructProperty))
+			else if (EnumHasAnyFlags(InnerCastFlags, CASTFIELD_FStructProperty))
 			{
 				for (int32 Idx = 0; Idx < Num; ++Idx)
 				{
@@ -5521,7 +5521,7 @@ template<EPropertyCollectFlags CollectFlags>
 void CollectOptionalReference(FReferenceCollector& Collector, FOptionalProperty& Property, void* Instance, const UObject* Referencer)
 {
 	FProperty& InnerProperty = *Property.GetValueProperty();
-	EClassCastFlags InnerCastFlags = static_cast<EClassCastFlags>(InnerProperty.GetClass()->GetCastFlags());
+	EFieldCastFlags InnerCastFlags = static_cast<EFieldCastFlags>(InnerProperty.GetClass()->GetCastFlags());
 	if (MayContainStrongReference(InnerCastFlags))
 	{
 		if (void* ValueInstance = Property.GetValuePointerForReplaceIfSet(Instance))
@@ -5592,7 +5592,7 @@ void CollectPropertyReferences(FReferenceCollector& Collector, FProperty& Proper
 	FFieldClass* Class = Property.GetClass();
 	const int32 ArrayDim = Property.ArrayDim;
 	EPropertyFlags PropertyFlags = Property.GetPropertyFlags();
-	const EClassCastFlags CastFlags = static_cast<EClassCastFlags>(Class->GetCastFlags());
+	const EFieldCastFlags CastFlags = static_cast<EFieldCastFlags>(Class->GetCastFlags());
 	
 	if (EnumHasAnyFlags(CastFlags, GetCastFlagsToSkip(CollectFlags)) |			//-V792
 		EnumHasAnyFlags(PropertyFlags, GetPropertyFlagsToSkip(CollectFlags)))
@@ -5609,44 +5609,44 @@ void CollectPropertyReferences(FReferenceCollector& Collector, FProperty& Proper
 		{
 			CollectObjectReference<CollectFlags>(Collector, Property, Value, Referencer);
 		}
-		else if (EnumHasAnyFlags(CastFlags, CASTCLASS_FArrayProperty))
+		else if (EnumHasAnyFlags(CastFlags, CASTFIELD_FArrayProperty))
 		{
 			CollectArrayReferences<CollectFlags>(Collector, static_cast<FArrayProperty&>(Property), Value, Referencer);
 		}
-		else if (EnumHasAnyFlags(CastFlags, CASTCLASS_FStructProperty))
+		else if (EnumHasAnyFlags(CastFlags, CASTFIELD_FStructProperty))
 		{
 			CollectStructReferences<CollectFlags>(Collector, static_cast<FStructProperty&>(Property).Struct.Get(), Value, Referencer);
 		}
-		else if (EnumHasAnyFlags(CastFlags, CASTCLASS_FMapProperty))
+		else if (EnumHasAnyFlags(CastFlags, CASTFIELD_FMapProperty))
 		{	
 			CollectMapReferences<CollectFlags>(Collector, static_cast<FMapProperty&>(Property), Value, Referencer);
 		}
-		else if (EnumHasAnyFlags(CastFlags, CASTCLASS_FSetProperty))
+		else if (EnumHasAnyFlags(CastFlags, CASTFIELD_FSetProperty))
 		{	
 			CollectSetReferences<CollectFlags>(Collector, static_cast<FSetProperty&>(Property), Value, Referencer);
 		}
-		else if (EnumHasAnyFlags(CastFlags, CASTCLASS_FFieldPathProperty))
+		else if (EnumHasAnyFlags(CastFlags, CASTFIELD_FFieldPathProperty))
 		{	
 			CollectFieldPathReference(Collector, static_cast<FFieldPathProperty&>(Property), *reinterpret_cast<FFieldPath*>(Value), Referencer);
 		}
-		else if (EnumHasAnyFlags(CastFlags, CASTCLASS_FInterfaceProperty))
+		else if (EnumHasAnyFlags(CastFlags, CASTFIELD_FInterfaceProperty))
 		{	
 			CollectInterfaceReference(Collector, static_cast<FInterfaceProperty&>(Property), *reinterpret_cast<FScriptInterface*>(Value), Referencer);
 		}
-		else if (EnumHasAnyFlags(CastFlags, CASTCLASS_FOptionalProperty))
+		else if (EnumHasAnyFlags(CastFlags, CASTFIELD_FOptionalProperty))
 		{
 			CollectOptionalReference<CollectFlags>(Collector, static_cast<FOptionalProperty&>(Property), Value, Referencer);
 		}
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		else if (EnumHasAnyFlags(CastFlags, CASTCLASS_FVValueProperty))
+		else if (EnumHasAnyFlags(CastFlags, CASTFIELD_FVValueProperty))
 		{
 			Collector.AddReferencedVerseValue(*static_cast<Verse::TWriteBarrier<Verse::VValue>*>(Value), Referencer, &Property);
 		}
-		else if (EnumHasAnyFlags(CastFlags, CASTCLASS_FVRestValueProperty))
+		else if (EnumHasAnyFlags(CastFlags, CASTFIELD_FVRestValueProperty))
 		{
 			Collector.AddReferencedVerseValue(*static_cast<Verse::VRestValue*>(Value), Referencer, &Property);
 		}
-		else if (EnumHasAnyFlags(CastFlags, CASTCLASS_FVCellProperty))
+		else if (EnumHasAnyFlags(CastFlags, CASTFIELD_FVCellProperty))
 		{
 			Collector.AddReferencedVerseValue(*static_cast<Verse::TWriteBarrier<Verse::VCell>*>(Value), Referencer, &Property);
 		}

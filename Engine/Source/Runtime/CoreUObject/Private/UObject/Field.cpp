@@ -44,6 +44,55 @@ Field.cpp: Defines FField property system fundamentals
 #include "UObject/TextProperty.h"
 #include "UObject/EnumProperty.h"
 
+// The deprecated CASTCLASS_F* flags must keep the values of the CASTFIELD_F* flags that replace them.
+#define UE_CHECK_FIELD_CAST_FLAG(Name) static_assert(static_cast<uint64>(CASTCLASS_##Name) == static_cast<uint64>(CASTFIELD_##Name) && UE::CoreUObject::Private::ToFieldCastFlags(CASTCLASS_##Name) == CASTFIELD_##Name);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+UE_CHECK_FIELD_CAST_FLAG(FInt8Property)
+UE_CHECK_FIELD_CAST_FLAG(FByteProperty)
+UE_CHECK_FIELD_CAST_FLAG(FIntProperty)
+UE_CHECK_FIELD_CAST_FLAG(FFloatProperty)
+UE_CHECK_FIELD_CAST_FLAG(FUInt64Property)
+UE_CHECK_FIELD_CAST_FLAG(FClassProperty)
+UE_CHECK_FIELD_CAST_FLAG(FUInt32Property)
+UE_CHECK_FIELD_CAST_FLAG(FInterfaceProperty)
+UE_CHECK_FIELD_CAST_FLAG(FNameProperty)
+UE_CHECK_FIELD_CAST_FLAG(FStrProperty)
+UE_CHECK_FIELD_CAST_FLAG(FProperty)
+UE_CHECK_FIELD_CAST_FLAG(FObjectProperty)
+UE_CHECK_FIELD_CAST_FLAG(FBoolProperty)
+UE_CHECK_FIELD_CAST_FLAG(FUInt16Property)
+UE_CHECK_FIELD_CAST_FLAG(FStructProperty)
+UE_CHECK_FIELD_CAST_FLAG(FArrayProperty)
+UE_CHECK_FIELD_CAST_FLAG(FInt64Property)
+UE_CHECK_FIELD_CAST_FLAG(FDelegateProperty)
+UE_CHECK_FIELD_CAST_FLAG(FNumericProperty)
+UE_CHECK_FIELD_CAST_FLAG(FMulticastDelegateProperty)
+UE_CHECK_FIELD_CAST_FLAG(FObjectPropertyBase)
+UE_CHECK_FIELD_CAST_FLAG(FWeakObjectProperty)
+UE_CHECK_FIELD_CAST_FLAG(FLazyObjectProperty)
+UE_CHECK_FIELD_CAST_FLAG(FSoftObjectProperty)
+UE_CHECK_FIELD_CAST_FLAG(FTextProperty)
+UE_CHECK_FIELD_CAST_FLAG(FInt16Property)
+UE_CHECK_FIELD_CAST_FLAG(FDoubleProperty)
+UE_CHECK_FIELD_CAST_FLAG(FSoftClassProperty)
+UE_CHECK_FIELD_CAST_FLAG(FMapProperty)
+UE_CHECK_FIELD_CAST_FLAG(FSetProperty)
+UE_CHECK_FIELD_CAST_FLAG(FEnumProperty)
+UE_CHECK_FIELD_CAST_FLAG(FMulticastInlineDelegateProperty)
+UE_CHECK_FIELD_CAST_FLAG(FMulticastSparseDelegateProperty)
+UE_CHECK_FIELD_CAST_FLAG(FFieldPathProperty)
+UE_CHECK_FIELD_CAST_FLAG(FLargeWorldCoordinatesRealProperty)
+UE_CHECK_FIELD_CAST_FLAG(FOptionalProperty)
+UE_CHECK_FIELD_CAST_FLAG(FVValueProperty)
+UE_CHECK_FIELD_CAST_FLAG(FVRestValueProperty)
+UE_CHECK_FIELD_CAST_FLAG(FVerseStringProperty)
+UE_CHECK_FIELD_CAST_FLAG(FUtf8StrProperty)
+UE_CHECK_FIELD_CAST_FLAG(FAnsiStrProperty)
+UE_CHECK_FIELD_CAST_FLAG(FVCellProperty)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#undef UE_CHECK_FIELD_CAST_FLAG
+static_assert(UE::CoreUObject::Private::ToFieldCastFlags(CASTCLASS_None) == CASTFIELD_None);
+
 #if UE_WITH_CONSTINIT_UOBJECT
 FRegisterFieldClass::FRegisterFieldClass(FFieldClass* InFieldClass, const TCHAR* InCppName)
 {
@@ -56,7 +105,7 @@ FRegisterFieldClass::FRegisterFieldClass(FFieldClass* InFieldClass, const TCHAR*
 }
 #endif // UE_WITH_CONSTINIT_UOBJECT
 
-FFieldClass::FFieldClass(const TCHAR* InCPPName, uint64 InId, EClassCastFlags InCastFlags, FFieldClass* InSuperClass, FConstructFunction InConstructFn)
+FFieldClass::FFieldClass(const TCHAR* InCPPName, uint64 InId, EFieldCastFlags InCastFlags, FFieldClass* InSuperClass, FConstructFunction InConstructFn)
 	: ClassFlags(CLASS_None)
 	, Id(InId)
 	, CastFlags(InCastFlags)

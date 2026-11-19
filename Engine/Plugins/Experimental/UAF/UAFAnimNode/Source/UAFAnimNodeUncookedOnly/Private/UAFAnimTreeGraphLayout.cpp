@@ -64,7 +64,7 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph::Layout
 			for (TFieldIterator<FProperty> PropertyIt(DescStruct); PropertyIt; ++PropertyIt)
 			{
 				const FProperty& Property = **PropertyIt;
-				const bool bIsContainer = (Property.GetClass()->GetCastFlags() & (CASTCLASS_FArrayProperty | CASTCLASS_FSetProperty | CASTCLASS_FMapProperty)) != 0;
+				const bool bIsContainer = (Property.GetClass()->GetCastFlags() & (CASTFIELD_FArrayProperty | CASTFIELD_FSetProperty | CASTFIELD_FMapProperty)) != 0;
 				const bool bIsInline = !bIsContainer
 					&& Property.HasAnyPropertyFlags(CPF_Edit)
 					&& !IsChildNodeEntryProperty(&Property)

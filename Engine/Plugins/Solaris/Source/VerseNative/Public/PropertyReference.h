@@ -18,7 +18,7 @@ struct FReferencePropertyValue
 
 class FReferenceProperty : public FProperty
 {
-	DECLARE_FIELD_API(FReferenceProperty, FProperty, CASTCLASS_None, UE_API)
+	DECLARE_FIELD_API(FReferenceProperty, FProperty, CASTFIELD_None, UE_API)
 
 public:
 

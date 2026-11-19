@@ -19,7 +19,7 @@ struct FPropertyTag;
 
 class FTextProperty : public TProperty<FText, FProperty>
 {
-	DECLARE_FIELD_API(FTextProperty, (TProperty<FText, FProperty>), CASTCLASS_FTextProperty, COREUOBJECT_API)
+	DECLARE_FIELD_API(FTextProperty, (TProperty<FText, FProperty>), CASTFIELD_FTextProperty, COREUOBJECT_API)
 
 public:
 

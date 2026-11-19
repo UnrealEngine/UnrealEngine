@@ -14,7 +14,7 @@ namespace UE { namespace Verse { struct FRuntimeType; }};
 //
 class FVerseRuntimeTypeProperty : public FProperty
 {
-	DECLARE_FIELD_API(FVerseRuntimeTypeProperty, FProperty, CASTCLASS_None, VERSENATIVE_API)
+	DECLARE_FIELD_API(FVerseRuntimeTypeProperty, FProperty, CASTFIELD_None, VERSENATIVE_API)
 
 public:
 

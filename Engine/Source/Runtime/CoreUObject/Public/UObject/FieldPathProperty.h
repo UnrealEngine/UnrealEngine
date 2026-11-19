@@ -23,7 +23,7 @@ struct FPropertyTag;
 
 class FFieldPathProperty : public TProperty<FFieldPath, FProperty>
 {
-	DECLARE_FIELD_API(FFieldPathProperty, (TProperty<FFieldPath, FProperty>), CASTCLASS_FFieldPathProperty, COREUOBJECT_API)
+	DECLARE_FIELD_API(FFieldPathProperty, (TProperty<FFieldPath, FProperty>), CASTFIELD_FFieldPathProperty, COREUOBJECT_API)
 
 public:
 

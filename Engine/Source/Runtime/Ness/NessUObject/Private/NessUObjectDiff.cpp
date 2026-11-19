@@ -603,8 +603,8 @@ static bool DiffSemanticSet(const void* A, const void* B, const FSetProperty* Pr
 
 static bool CanUseValueTypeHash(const FProperty* Property, const FDiffObjectContext& Ctx)
 {
-	return HasAnyCastClassFlags<CASTCLASS_FNumericProperty | CASTCLASS_FBoolProperty |
-		CASTCLASS_FEnumProperty | CASTCLASS_FNameProperty | CASTCLASS_FStrProperty>(Property->GetCastFlags()) &&
+	return HasAnyCastClassFlags<CASTFIELD_FNumericProperty | CASTFIELD_FBoolProperty |
+		CASTFIELD_FEnumProperty | CASTFIELD_FNameProperty | CASTFIELD_FStrProperty>(Property->GetCastFlags()) &&
 		Property->HasAnyPropertyFlags(CPF_HasGetValueTypeHash) &&
 		!ShouldIgnoreDiff(Property, Ctx.Filter);
 }
@@ -860,70 +860,70 @@ bool DiffProperties(const void* A, const void* B, const FProperty* Property, FDi
 {
 	uint64 Flags = Property->GetCastFlags();
 
-	if (HasAnyCastClassFlags<CASTCLASS_FStructProperty>(Flags))
+	if (HasAnyCastClassFlags<CASTFIELD_FStructProperty>(Flags))
 	{
 		if (DiffStructProperties(A, B, static_cast<const FStructProperty*>(Property), Ctx))
 		{
 			return true;
 		}
 	}
-	else if (HasAnyCastClassFlags<CASTCLASS_FObjectPropertyBase>(Flags))
+	else if (HasAnyCastClassFlags<CASTFIELD_FObjectPropertyBase>(Flags))
 	{
 		if (DiffObjectProperties(A, B, static_cast<const FObjectPropertyBase*>(Property), Ctx))
 		{
 			return true;
 		}
 	}
-	else if (HasAnyCastClassFlags<CASTCLASS_FArrayProperty>(Flags))
+	else if (HasAnyCastClassFlags<CASTFIELD_FArrayProperty>(Flags))
 	{
 		if (DiffArrayProperties(A, B, static_cast<const FArrayProperty*>(Property), Ctx))
 		{
 			return true;
 		}
 	}
-	else if (HasAnyCastClassFlags<CASTCLASS_FSetProperty>(Flags))
+	else if (HasAnyCastClassFlags<CASTFIELD_FSetProperty>(Flags))
 	{
 		if (DiffSetProperties(A, B, static_cast<const FSetProperty*>(Property), Ctx))
 		{
 			return true;
 		}
 	}
-	else if (HasAnyCastClassFlags<CASTCLASS_FMapProperty>(Flags))
+	else if (HasAnyCastClassFlags<CASTFIELD_FMapProperty>(Flags))
 	{
 		if (DiffMapProperties(A, B, static_cast<const FMapProperty*>(Property), Ctx))
 		{
 			return true;
 		}
 	}
-	else if (HasAnyCastClassFlags<CASTCLASS_FInterfaceProperty>(Flags))
+	else if (HasAnyCastClassFlags<CASTFIELD_FInterfaceProperty>(Flags))
 	{
 		if (DiffInterfaceProperties(A, B, static_cast<const FInterfaceProperty*>(Property), Ctx))
 		{
 			return true;
 		}
 	}
-	else if (HasAnyCastClassFlags<CASTCLASS_FDelegateProperty>(Flags))
+	else if (HasAnyCastClassFlags<CASTFIELD_FDelegateProperty>(Flags))
 	{
 		if (DiffDelegateProperties(A, B, static_cast<const FDelegateProperty*>(Property), Ctx))
 		{
 			return true;
 		}
 	}
-	else if (HasAnyCastClassFlags<CASTCLASS_FMulticastInlineDelegateProperty>(Flags))
+	else if (HasAnyCastClassFlags<CASTFIELD_FMulticastInlineDelegateProperty>(Flags))
 	{
 		if (DiffMulticastInlineDelegateProperties(A, B, static_cast<const FMulticastInlineDelegateProperty*>(Property), Ctx))
 		{
 			return true;
 		}
 	}
-	else if (HasAnyCastClassFlags<CASTCLASS_FMulticastSparseDelegateProperty>(Flags))
+	else if (HasAnyCastClassFlags<CASTFIELD_FMulticastSparseDelegateProperty>(Flags))
 	{
 		if (DiffMulticastSparseDelegateProperties(A, B, static_cast<const FMulticastSparseDelegateProperty*>(Property), Ctx))
 		{
 			return true;
 		}
 	}
-	else if (HasAnyCastClassFlags<CASTCLASS_FFieldPathProperty>(Flags))
+	else if (HasAnyCastClassFlags<CASTFIELD_FFieldPathProperty>(Flags))
 	{
 		if (DiffFieldPathProperties(A, B, static_cast<const FFieldPathProperty*>(Property), Ctx))
 		{

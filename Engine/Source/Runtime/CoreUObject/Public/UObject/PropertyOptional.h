@@ -183,7 +183,7 @@ protected:
 //
 class FOptionalProperty : public FProperty, public FOptionalPropertyLayout
 {
-	DECLARE_FIELD_API(FOptionalProperty, FProperty, CASTCLASS_FOptionalProperty, UE_API)
+	DECLARE_FIELD_API(FOptionalProperty, FProperty, CASTFIELD_FOptionalProperty, UE_API)
 
 public:
 

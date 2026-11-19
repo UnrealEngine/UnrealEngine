@@ -28,7 +28,7 @@ struct FPropertyTag;
 
 class FEnumProperty : public FProperty
 {
-	DECLARE_FIELD_API(FEnumProperty, FProperty, CASTCLASS_FEnumProperty, COREUOBJECT_API)
+	DECLARE_FIELD_API(FEnumProperty, FProperty, CASTFIELD_FEnumProperty, COREUOBJECT_API)
 
 public:
 	COREUOBJECT_API FEnumProperty(FFieldVariant InOwner, const FName& InName);

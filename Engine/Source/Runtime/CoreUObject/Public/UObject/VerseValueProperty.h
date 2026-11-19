@@ -66,7 +66,7 @@ extern template class TWriteBarrierProperty<Verse::VCell>;
 
 class FVCellProperty : public TWriteBarrierProperty<Verse::VCell>
 {
-	DECLARE_FIELD_API(FVCellProperty, TWriteBarrierProperty<Verse::VCell>, CASTCLASS_FVCellProperty, COREUOBJECT_API)
+	DECLARE_FIELD_API(FVCellProperty, TWriteBarrierProperty<Verse::VCell>, CASTFIELD_FVCellProperty, COREUOBJECT_API)
 
 	COREUOBJECT_API FVCellProperty(FFieldVariant InOwner, const FName& InName);
 
@@ -89,7 +89,7 @@ extern template class TWriteBarrierProperty<Verse::VValue>;
 
 class FVValueProperty : public TWriteBarrierProperty<Verse::VValue>
 {
-	DECLARE_FIELD_API(FVValueProperty, TWriteBarrierProperty<Verse::VValue>, CASTCLASS_FVValueProperty, COREUOBJECT_API)
+	DECLARE_FIELD_API(FVValueProperty, TWriteBarrierProperty<Verse::VValue>, CASTFIELD_FVValueProperty, COREUOBJECT_API)
 
 	COREUOBJECT_API FVValueProperty(FFieldVariant InOwner, const FName& InName);
 
@@ -110,7 +110,7 @@ class FVValueProperty : public TWriteBarrierProperty<Verse::VValue>
 
 class FVRestValueProperty : public TWriteBarrierProperty<Verse::VValue>
 {
-	DECLARE_FIELD_API(FVRestValueProperty, TWriteBarrierProperty<Verse::VValue>, CASTCLASS_FVRestValueProperty, COREUOBJECT_API)
+	DECLARE_FIELD_API(FVRestValueProperty, TWriteBarrierProperty<Verse::VValue>, CASTFIELD_FVRestValueProperty, COREUOBJECT_API)
 
 	Verse::TWriteBarrier<Verse::VValue> Type;
 	FProperty* LegacyProperty = nullptr;

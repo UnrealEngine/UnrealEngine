@@ -340,9 +340,12 @@ ENUM_CLASS_FLAGS(EClassFlags);
 
 
 /**
- * Flags used for quickly casting classes of certain types; all class cast flags are inherited
+ * Flags used for quickly casting UObject classes of certain types; all class cast flags are inherited
  *
- * This MUST be kept in sync with EClassCastFlags defined in
+ * FField classes use EFieldCastFlags instead. The CASTCLASS_F* values are deprecated aliases of the
+ * CASTFIELD_F* values and keep their bits reserved here until they are removed.
+ *
+ * The non-deprecated flags MUST be kept in sync with EClassCastFlags defined in
  * Engine\Source\Programs\Shared\EpicGames.Core\UnrealEngineTypes.cs
  */
 enum EClassCastFlags : uint64
@@ -350,39 +353,39 @@ enum EClassCastFlags : uint64
 	CASTCLASS_None = 0x0000000000000000,
 
 	CASTCLASS_UField						= 0x0000000000000001,
-	CASTCLASS_FInt8Property					= 0x0000000000000002,
+	CASTCLASS_FInt8Property					UE_DEPRECATED(6.0, "Use CASTFIELD_FInt8Property instead.") = 0x0000000000000002,
 	CASTCLASS_UEnum							= 0x0000000000000004,
 	CASTCLASS_UStruct						= 0x0000000000000008,
 	CASTCLASS_UScriptStruct					= 0x0000000000000010,
 	CASTCLASS_UClass						= 0x0000000000000020,
-	CASTCLASS_FByteProperty					= 0x0000000000000040,
-	CASTCLASS_FIntProperty					= 0x0000000000000080,
-	CASTCLASS_FFloatProperty				= 0x0000000000000100,
-	CASTCLASS_FUInt64Property				= 0x0000000000000200,
-	CASTCLASS_FClassProperty				= 0x0000000000000400,
-	CASTCLASS_FUInt32Property				= 0x0000000000000800,
-	CASTCLASS_FInterfaceProperty			= 0x0000000000001000,
-	CASTCLASS_FNameProperty					= 0x0000000000002000,
-	CASTCLASS_FStrProperty					= 0x0000000000004000,
-	CASTCLASS_FProperty						= 0x0000000000008000,
-	CASTCLASS_FObjectProperty				= 0x0000000000010000,
-	CASTCLASS_FBoolProperty					= 0x0000000000020000,
-	CASTCLASS_FUInt16Property				= 0x0000000000040000,
+	CASTCLASS_FByteProperty					UE_DEPRECATED(6.0, "Use CASTFIELD_FByteProperty instead.") = 0x0000000000000040,
+	CASTCLASS_FIntProperty					UE_DEPRECATED(6.0, "Use CASTFIELD_FIntProperty instead.") = 0x0000000000000080,
+	CASTCLASS_FFloatProperty				UE_DEPRECATED(6.0, "Use CASTFIELD_FFloatProperty instead.") = 0x0000000000000100,
+	CASTCLASS_FUInt64Property				UE_DEPRECATED(6.0, "Use CASTFIELD_FUInt64Property instead.") = 0x0000000000000200,
+	CASTCLASS_FClassProperty				UE_DEPRECATED(6.0, "Use CASTFIELD_FClassProperty instead.") = 0x0000000000000400,
+	CASTCLASS_FUInt32Property				UE_DEPRECATED(6.0, "Use CASTFIELD_FUInt32Property instead.") = 0x0000000000000800,
+	CASTCLASS_FInterfaceProperty			UE_DEPRECATED(6.0, "Use CASTFIELD_FInterfaceProperty instead.") = 0x0000000000001000,
+	CASTCLASS_FNameProperty					UE_DEPRECATED(6.0, "Use CASTFIELD_FNameProperty instead.") = 0x0000000000002000,
+	CASTCLASS_FStrProperty					UE_DEPRECATED(6.0, "Use CASTFIELD_FStrProperty instead.") = 0x0000000000004000,
+	CASTCLASS_FProperty						UE_DEPRECATED(6.0, "Use CASTFIELD_FProperty instead.") = 0x0000000000008000,
+	CASTCLASS_FObjectProperty				UE_DEPRECATED(6.0, "Use CASTFIELD_FObjectProperty instead.") = 0x0000000000010000,
+	CASTCLASS_FBoolProperty					UE_DEPRECATED(6.0, "Use CASTFIELD_FBoolProperty instead.") = 0x0000000000020000,
+	CASTCLASS_FUInt16Property				UE_DEPRECATED(6.0, "Use CASTFIELD_FUInt16Property instead.") = 0x0000000000040000,
 	CASTCLASS_UFunction						= 0x0000000000080000,
-	CASTCLASS_FStructProperty				= 0x0000000000100000,
-	CASTCLASS_FArrayProperty				= 0x0000000000200000,
-	CASTCLASS_FInt64Property				= 0x0000000000400000,
-	CASTCLASS_FDelegateProperty				= 0x0000000000800000,
-	CASTCLASS_FNumericProperty				= 0x0000000001000000,
-	CASTCLASS_FMulticastDelegateProperty	= 0x0000000002000000,
-	CASTCLASS_FObjectPropertyBase			= 0x0000000004000000,
-	CASTCLASS_FWeakObjectProperty			= 0x0000000008000000,
-	CASTCLASS_FLazyObjectProperty			= 0x0000000010000000,
-	CASTCLASS_FSoftObjectProperty			= 0x0000000020000000,
-	CASTCLASS_FTextProperty					= 0x0000000040000000,
-	CASTCLASS_FInt16Property				= 0x0000000080000000,
-	CASTCLASS_FDoubleProperty				= 0x0000000100000000,
-	CASTCLASS_FSoftClassProperty			= 0x0000000200000000,
+	CASTCLASS_FStructProperty				UE_DEPRECATED(6.0, "Use CASTFIELD_FStructProperty instead.") = 0x0000000000100000,
+	CASTCLASS_FArrayProperty				UE_DEPRECATED(6.0, "Use CASTFIELD_FArrayProperty instead.") = 0x0000000000200000,
+	CASTCLASS_FInt64Property				UE_DEPRECATED(6.0, "Use CASTFIELD_FInt64Property instead.") = 0x0000000000400000,
+	CASTCLASS_FDelegateProperty				UE_DEPRECATED(6.0, "Use CASTFIELD_FDelegateProperty instead.") = 0x0000000000800000,
+	CASTCLASS_FNumericProperty				UE_DEPRECATED(6.0, "Use CASTFIELD_FNumericProperty instead.") = 0x0000000001000000,
+	CASTCLASS_FMulticastDelegateProperty	UE_DEPRECATED(6.0, "Use CASTFIELD_FMulticastDelegateProperty instead.") = 0x0000000002000000,
+	CASTCLASS_FObjectPropertyBase			UE_DEPRECATED(6.0, "Use CASTFIELD_FObjectPropertyBase instead.") = 0x0000000004000000,
+	CASTCLASS_FWeakObjectProperty			UE_DEPRECATED(6.0, "Use CASTFIELD_FWeakObjectProperty instead.") = 0x0000000008000000,
+	CASTCLASS_FLazyObjectProperty			UE_DEPRECATED(6.0, "Use CASTFIELD_FLazyObjectProperty instead.") = 0x0000000010000000,
+	CASTCLASS_FSoftObjectProperty			UE_DEPRECATED(6.0, "Use CASTFIELD_FSoftObjectProperty instead.") = 0x0000000020000000,
+	CASTCLASS_FTextProperty					UE_DEPRECATED(6.0, "Use CASTFIELD_FTextProperty instead.") = 0x0000000040000000,
+	CASTCLASS_FInt16Property				UE_DEPRECATED(6.0, "Use CASTFIELD_FInt16Property instead.") = 0x0000000080000000,
+	CASTCLASS_FDoubleProperty				UE_DEPRECATED(6.0, "Use CASTFIELD_FDoubleProperty instead.") = 0x0000000100000000,
+	CASTCLASS_FSoftClassProperty			UE_DEPRECATED(6.0, "Use CASTFIELD_FSoftClassProperty instead.") = 0x0000000200000000,
 	CASTCLASS_UPackage						= 0x0000000400000000,
 	CASTCLASS_ULevel						= 0x0000000800000000,
 	CASTCLASS_AActor						= 0x0000001000000000,
@@ -395,23 +398,23 @@ enum EClassCastFlags : uint64
 	CASTCLASS_UBlueprint					= 0x0000080000000000,
 	CASTCLASS_UDelegateFunction				= 0x0000100000000000,
 	CASTCLASS_UStaticMeshComponent			= 0x0000200000000000,
-	CASTCLASS_FMapProperty					= 0x0000400000000000,
-	CASTCLASS_FSetProperty					= 0x0000800000000000,
-	CASTCLASS_FEnumProperty					= 0x0001000000000000,
+	CASTCLASS_FMapProperty					UE_DEPRECATED(6.0, "Use CASTFIELD_FMapProperty instead.") = 0x0000400000000000,
+	CASTCLASS_FSetProperty					UE_DEPRECATED(6.0, "Use CASTFIELD_FSetProperty instead.") = 0x0000800000000000,
+	CASTCLASS_FEnumProperty					UE_DEPRECATED(6.0, "Use CASTFIELD_FEnumProperty instead.") = 0x0001000000000000,
 	CASTCLASS_USparseDelegateFunction		= 0x0002000000000000,
-	CASTCLASS_FMulticastInlineDelegateProperty	= 0x0004000000000000,
-	CASTCLASS_FMulticastSparseDelegateProperty	= 0x0008000000000000,
-	CASTCLASS_FFieldPathProperty			= 0x0010000000000000,
+	CASTCLASS_FMulticastInlineDelegateProperty	UE_DEPRECATED(6.0, "Use CASTFIELD_FMulticastInlineDelegateProperty instead.") = 0x0004000000000000,
+	CASTCLASS_FMulticastSparseDelegateProperty	UE_DEPRECATED(6.0, "Use CASTFIELD_FMulticastSparseDelegateProperty instead.") = 0x0008000000000000,
+	CASTCLASS_FFieldPathProperty			UE_DEPRECATED(6.0, "Use CASTFIELD_FFieldPathProperty instead.") = 0x0010000000000000,
 	//										= 0x0020000000000000,
 	//										= 0x0040000000000000,
-	CASTCLASS_FLargeWorldCoordinatesRealProperty = 0x0080000000000000,
-	CASTCLASS_FOptionalProperty				= 0x0100000000000000,
-	CASTCLASS_FVValueProperty				= 0x0200000000000000,
-	CASTCLASS_FVRestValueProperty			= 0x0400000000000000,
-	CASTCLASS_FVerseStringProperty			= 0x0800000000000000,
-	CASTCLASS_FUtf8StrProperty				= 0x1000000000000000,
-	CASTCLASS_FAnsiStrProperty				= 0x2000000000000000,
-	CASTCLASS_FVCellProperty				= 0x4000000000000000,
+	CASTCLASS_FLargeWorldCoordinatesRealProperty	UE_DEPRECATED(6.0, "Use CASTFIELD_FLargeWorldCoordinatesRealProperty instead.") = 0x0080000000000000,
+	CASTCLASS_FOptionalProperty				UE_DEPRECATED(6.0, "Use CASTFIELD_FOptionalProperty instead.") = 0x0100000000000000,
+	CASTCLASS_FVValueProperty				UE_DEPRECATED(6.0, "Use CASTFIELD_FVValueProperty instead.") = 0x0200000000000000,
+	CASTCLASS_FVRestValueProperty			UE_DEPRECATED(6.0, "Use CASTFIELD_FVRestValueProperty instead.") = 0x0400000000000000,
+	CASTCLASS_FVerseStringProperty			UE_DEPRECATED(6.0, "Use CASTFIELD_FVerseStringProperty instead.") = 0x0800000000000000,
+	CASTCLASS_FUtf8StrProperty				UE_DEPRECATED(6.0, "Use CASTFIELD_FUtf8StrProperty instead.") = 0x1000000000000000,
+	CASTCLASS_FAnsiStrProperty				UE_DEPRECATED(6.0, "Use CASTFIELD_FAnsiStrProperty instead.") = 0x2000000000000000,
+	CASTCLASS_FVCellProperty				UE_DEPRECATED(6.0, "Use CASTFIELD_FVCellProperty instead.") = 0x4000000000000000,
 	//										= 0x8000000000000000,
 
 	// !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
@@ -422,6 +425,91 @@ enum EClassCastFlags : uint64
 #define CASTCLASS_AllFlags ((EClassCastFlags)0xFFFFFFFFFFFFFFFF)
 
 ENUM_CLASS_FLAGS(EClassCastFlags)
+
+
+/**
+ * Flags used for quickly casting FField classes of certain types; all field cast flags are inherited
+ *
+ * Each CASTFIELD_F* value matches its deprecated CASTCLASS_F* counterpart in EClassCastFlags.
+ * FFieldClass::GetId() is the class's own flag, so these values are also used as bit indices.
+ */
+enum EFieldCastFlags : uint64
+{
+	CASTFIELD_None = 0x0000000000000000,
+
+	CASTFIELD_FField						= 0x0000000000000001,
+	CASTFIELD_FInt8Property					= 0x0000000000000002,
+	//										= 0x0000000000000004,
+	//										= 0x0000000000000008,
+	//										= 0x0000000000000010,
+	//										= 0x0000000000000020,
+	CASTFIELD_FByteProperty					= 0x0000000000000040,
+	CASTFIELD_FIntProperty					= 0x0000000000000080,
+	CASTFIELD_FFloatProperty				= 0x0000000000000100,
+	CASTFIELD_FUInt64Property				= 0x0000000000000200,
+	CASTFIELD_FClassProperty				= 0x0000000000000400,
+	CASTFIELD_FUInt32Property				= 0x0000000000000800,
+	CASTFIELD_FInterfaceProperty			= 0x0000000000001000,
+	CASTFIELD_FNameProperty					= 0x0000000000002000,
+	CASTFIELD_FStrProperty					= 0x0000000000004000,
+	CASTFIELD_FProperty						= 0x0000000000008000,
+	CASTFIELD_FObjectProperty				= 0x0000000000010000,
+	CASTFIELD_FBoolProperty					= 0x0000000000020000,
+	CASTFIELD_FUInt16Property				= 0x0000000000040000,
+	//										= 0x0000000000080000,
+	CASTFIELD_FStructProperty				= 0x0000000000100000,
+	CASTFIELD_FArrayProperty				= 0x0000000000200000,
+	CASTFIELD_FInt64Property				= 0x0000000000400000,
+	CASTFIELD_FDelegateProperty				= 0x0000000000800000,
+	CASTFIELD_FNumericProperty				= 0x0000000001000000,
+	CASTFIELD_FMulticastDelegateProperty	= 0x0000000002000000,
+	CASTFIELD_FObjectPropertyBase			= 0x0000000004000000,
+	CASTFIELD_FWeakObjectProperty			= 0x0000000008000000,
+	CASTFIELD_FLazyObjectProperty			= 0x0000000010000000,
+	CASTFIELD_FSoftObjectProperty			= 0x0000000020000000,
+	CASTFIELD_FTextProperty					= 0x0000000040000000,
+	CASTFIELD_FInt16Property				= 0x0000000080000000,
+	CASTFIELD_FDoubleProperty				= 0x0000000100000000,
+	CASTFIELD_FSoftClassProperty			= 0x0000000200000000,
+	//										= 0x0000000400000000,
+	//										= 0x0000000800000000,
+	//										= 0x0000001000000000,
+	//										= 0x0000002000000000,
+	//										= 0x0000004000000000,
+	//										= 0x0000008000000000,
+	//										= 0x0000010000000000,
+	//										= 0x0000020000000000,
+	//										= 0x0000040000000000,
+	//										= 0x0000080000000000,
+	//										= 0x0000100000000000,
+	//										= 0x0000200000000000,
+	CASTFIELD_FMapProperty					= 0x0000400000000000,
+	CASTFIELD_FSetProperty					= 0x0000800000000000,
+	CASTFIELD_FEnumProperty					= 0x0001000000000000,
+	//										= 0x0002000000000000,
+	CASTFIELD_FMulticastInlineDelegateProperty	= 0x0004000000000000,
+	CASTFIELD_FMulticastSparseDelegateProperty	= 0x0008000000000000,
+	CASTFIELD_FFieldPathProperty			= 0x0010000000000000,
+	//										= 0x0020000000000000,
+	//										= 0x0040000000000000,
+	CASTFIELD_FLargeWorldCoordinatesRealProperty	= 0x0080000000000000,
+	CASTFIELD_FOptionalProperty				= 0x0100000000000000,
+	CASTFIELD_FVValueProperty				= 0x0200000000000000,
+	CASTFIELD_FVRestValueProperty			= 0x0400000000000000,
+	CASTFIELD_FVerseStringProperty			= 0x0800000000000000,
+	CASTFIELD_FUtf8StrProperty				= 0x1000000000000000,
+	CASTFIELD_FAnsiStrProperty				= 0x2000000000000000,
+	CASTFIELD_FVCellProperty				= 0x4000000000000000,
+	//										= 0x8000000000000000,
+
+	// !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+	// DO NOT ADD composite flags to EFieldCastFlags. Debugger visualizations have trouble displaying composite flag values as text.
+	// !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+};
+
+#define CASTFIELD_AllFlags ((EFieldCastFlags)0xFFFFFFFFFFFFFFFF)
+
+ENUM_CLASS_FLAGS(EFieldCastFlags)
 
 
 /**

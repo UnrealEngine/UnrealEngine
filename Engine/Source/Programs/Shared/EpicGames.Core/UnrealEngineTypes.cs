@@ -310,9 +310,9 @@ namespace EpicGames.Core
 	};
 
 	/// <summary>
-	/// Flags used for quickly casting classes of certain types; all class cast flags are inherited
+	/// Flags used for quickly casting UObject classes of certain types; all class cast flags are inherited
 	///
-	/// This MUST be kept in sync with EClassCastFlags defined in 
+	/// This MUST be kept in sync with the non-deprecated flags of EClassCastFlags defined in 
 	/// Engine\Source\Runtime\CoreUObject\Public\UObject\ObjectMacros.h
 	/// </summary>
 	[Flags]
@@ -322,39 +322,11 @@ namespace EpicGames.Core
 		None = 0x0000000000000000,
 
 		UField = 0x0000000000000001,
-		FInt8Property = 0x0000000000000002,
 		UEnum = 0x0000000000000004,
 		UStruct = 0x0000000000000008,
 		UScriptStruct = 0x0000000000000010,
 		UClass = 0x0000000000000020,
-		FByteProperty = 0x0000000000000040,
-		FIntProperty = 0x0000000000000080,
-		FFloatProperty = 0x0000000000000100,
-		FUInt64Property = 0x0000000000000200,
-		FClassProperty = 0x0000000000000400,
-		FUInt32Property = 0x0000000000000800,
-		FInterfaceProperty = 0x0000000000001000,
-		FNameProperty = 0x0000000000002000,
-		FStrProperty = 0x0000000000004000,
-		FProperty = 0x0000000000008000,
-		FObjectProperty = 0x0000000000010000,
-		FBoolProperty = 0x0000000000020000,
-		FUInt16Property = 0x0000000000040000,
 		UFunction = 0x0000000000080000,
-		FStructProperty = 0x0000000000100000,
-		FArrayProperty = 0x0000000000200000,
-		FInt64Property = 0x0000000000400000,
-		FDelegateProperty = 0x0000000000800000,
-		FNumericProperty = 0x0000000001000000,
-		FMulticastDelegateProperty = 0x0000000002000000,
-		FObjectPropertyBase = 0x0000000004000000,
-		FWeakObjectProperty = 0x0000000008000000,
-		FLazyObjectProperty = 0x0000000010000000,
-		FSoftObjectProperty = 0x0000000020000000,
-		FTextProperty = 0x0000000040000000,
-		FInt16Property = 0x0000000080000000,
-		FDoubleProperty = 0x0000000100000000,
-		FSoftClassProperty = 0x0000000200000000,
 		UPackage = 0x0000000400000000,
 		ULevel = 0x0000000800000000,
 		AActor = 0x0000001000000000,
@@ -367,24 +339,7 @@ namespace EpicGames.Core
 		UBlueprint = 0x0000080000000000,
 		UDelegateFunction = 0x0000100000000000,
 		UStaticMeshComponent = 0x0000200000000000,
-		FMapProperty = 0x0000400000000000,
-		FSetProperty = 0x0000800000000000,
-		FEnumProperty = 0x0001000000000000,
 		USparseDelegateFunction = 0x0002000000000000,
-		FMulticastInlineDelegateProperty = 0x0004000000000000,
-		FMulticastSparseDelegateProperty = 0x0008000000000000,
-		FFieldPathProperty = 0x0010000000000000,
-		// = 0x0020000000000000,
-		// = 0x0040000000000000,
-		FLargeWorldCoordinatesRealProperty = 0x0080000000000000,
-		FOptionalProperty = 0x0100000000000000,
-		FVValueProperty = 0x0200000000000000,
-		FVRestValueProperty = 0x0400000000000000,
-		FVerseStringProperty = 0x0800000000000000,
-		FUtf8StrProperty = 0x1000000000000000,
-		FAnsiStrProperty = 0x2000000000000000,
-		FVCellProperty = 0x4000000000000000,
-		// = 0x8000000000000000,
 		AllFlags = UInt64.MaxValue,
 	};
 

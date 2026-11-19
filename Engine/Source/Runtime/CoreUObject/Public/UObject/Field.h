@@ -75,7 +75,7 @@ private:
 	/** Unique Id of this field class (for casting) */
 	uint64 Id;
 	/** Cast flags used for casting to other classes */
-	EClassCastFlags CastFlags;
+	EFieldCastFlags CastFlags;
 	/** Super of this class */
 	FFieldClass* SuperClass;	
 	/** Default instance of this class */
@@ -95,14 +95,14 @@ public:
 	/** Gets a mapping of all field class names to the actuall class objects */
 	static COREUOBJECT_API TMap<FName, FFieldClass*>& GetNameToFieldClassMap();
 
-	COREUOBJECT_API explicit FFieldClass(const TCHAR* InCPPName, uint64 InId, EClassCastFlags InCastFlags, FFieldClass* InSuperClass, FConstructFunction* InConstructFn);
+	COREUOBJECT_API explicit FFieldClass(const TCHAR* InCPPName, uint64 InId, EFieldCastFlags InCastFlags, FFieldClass* InSuperClass, FConstructFunction* InConstructFn);
 	COREUOBJECT_API virtual ~FFieldClass();
 
 #if UE_WITH_CONSTINIT_UOBJECT
 	consteval explicit FFieldClass(
 		EConstEval,
 		uint64 InId,
-		EClassCastFlags InCastFlags,
+		EFieldCastFlags InCastFlags,
 		FFieldClass* InSuperClass,
 		FConstructFunction* InConstructFn
 	)
@@ -293,6 +293,74 @@ struct FRegisterFieldClass
 #define UE_DEFINE_FIELD_CLASS_STATIC_CONSTINIT(...)
 #endif
 
+namespace UE::CoreUObject::Private
+{
+	[[nodiscard]] consteval EFieldCastFlags ToFieldCastFlags(EFieldCastFlags Flags)
+	{
+		return Flags;
+	}
+
+	// Deliberately not constexpr: calling it during constant evaluation makes the DECLARE_FIELD a compile error.
+	void DECLARE_FIELD_was_given_a_UObject_class_cast_flag_use_CASTFIELD_flags_instead();
+
+	// Accepts CASTCLASS_None and the deprecated CASTCLASS_F* flags, whose values are the same as the CASTFIELD_F* flags.
+	// The deprecated flags warn where they are named, so this overload is not deprecated itself.
+	[[nodiscard]] consteval EFieldCastFlags ToFieldCastFlags(EClassCastFlags Flags)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		constexpr uint64 FieldFlags =
+			CASTCLASS_FInt8Property |
+			CASTCLASS_FByteProperty |
+			CASTCLASS_FIntProperty |
+			CASTCLASS_FFloatProperty |
+			CASTCLASS_FUInt64Property |
+			CASTCLASS_FClassProperty |
+			CASTCLASS_FUInt32Property |
+			CASTCLASS_FInterfaceProperty |
+			CASTCLASS_FNameProperty |
+			CASTCLASS_FStrProperty |
+			CASTCLASS_FProperty |
+			CASTCLASS_FObjectProperty |
+			CASTCLASS_FBoolProperty |
+			CASTCLASS_FUInt16Property |
+			CASTCLASS_FStructProperty |
+			CASTCLASS_FArrayProperty |
+			CASTCLASS_FInt64Property |
+			CASTCLASS_FDelegateProperty |
+			CASTCLASS_FNumericProperty |
+			CASTCLASS_FMulticastDelegateProperty |
+			CASTCLASS_FObjectPropertyBase |
+			CASTCLASS_FWeakObjectProperty |
+			CASTCLASS_FLazyObjectProperty |
+			CASTCLASS_FSoftObjectProperty |
+			CASTCLASS_FTextProperty |
+			CASTCLASS_FInt16Property |
+			CASTCLASS_FDoubleProperty |
+			CASTCLASS_FSoftClassProperty |
+			CASTCLASS_FMapProperty |
+			CASTCLASS_FSetProperty |
+			CASTCLASS_FEnumProperty |
+			CASTCLASS_FMulticastInlineDelegateProperty |
+			CASTCLASS_FMulticastSparseDelegateProperty |
+			CASTCLASS_FFieldPathProperty |
+			CASTCLASS_FLargeWorldCoordinatesRealProperty |
+			CASTCLASS_FOptionalProperty |
+			CASTCLASS_FVValueProperty |
+			CASTCLASS_FVRestValueProperty |
+			CASTCLASS_FVerseStringProperty |
+			CASTCLASS_FUtf8StrProperty |
+			CASTCLASS_FAnsiStrProperty |
+			CASTCLASS_FVCellProperty;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		if (static_cast<uint64>(Flags) & ~FieldFlags)
+		{
+			DECLARE_FIELD_was_given_a_UObject_class_cast_flag_use_CASTFIELD_flags_instead();
+		}
+		return static_cast<EFieldCastFlags>(static_cast<uint64>(Flags));
+	}
+}
+
 #define DECLARE_FIELD(TClass, TSuperClass, TStaticFlags) \
 	DECLARE_FIELD_API(TClass, TSuperClass, TStaticFlags, NO_API)
 
@@ -311,13 +379,13 @@ public: \
 	UE_NODEBUG static TRequiredAPI FFieldClass* StaticClass(); \
 	UE_DECLARE_FIELD_CLASS_STATIC_CONSTINIT(TClass, TRequiredAPI) \
 	static TRequiredAPI FField* Construct(const FFieldVariant& InOwner, const FName& InName); \
-	UE_REWRITE static constexpr EClassCastFlags StaticClassCastFlagsPrivate() \
+	UE_REWRITE static constexpr EFieldCastFlags StaticClassCastFlagsPrivate() \
 	{ \
-		return TStaticFlags; \
+		return UE::CoreUObject::Private::ToFieldCastFlags(TStaticFlags); \
 	} \
-	UE_REWRITE static constexpr EClassCastFlags StaticClassCastFlags() \
+	UE_REWRITE static constexpr EFieldCastFlags StaticClassCastFlags() \
 	{ \
-		return TStaticFlags | Super::StaticClassCastFlags(); \
+		return UE::CoreUObject::Private::ToFieldCastFlags(TStaticFlags) | Super::StaticClassCastFlags(); \
 	} \
 	inline void* operator new(const size_t InSize, void* InMem) \
 	{ \
@@ -630,13 +698,13 @@ public:
 		return sizeof(FField);
 	}
 
-	inline static constexpr EClassCastFlags StaticClassCastFlagsPrivate()
+	inline static constexpr EFieldCastFlags StaticClassCastFlagsPrivate()
 	{
-		return CASTCLASS_UField;
+		return CASTFIELD_FField;
 	}
-	inline static constexpr EClassCastFlags StaticClassCastFlags()
+	inline static constexpr EFieldCastFlags StaticClassCastFlags()
 	{
-		return CASTCLASS_UField;
+		return CASTFIELD_FField;
 	}
 
 	/** Owner of this field */

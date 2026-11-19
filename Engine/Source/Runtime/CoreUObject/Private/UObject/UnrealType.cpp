@@ -42,11 +42,11 @@ FPropertyValueIterator::EPropertyValueFlags FPropertyValueIterator::GetPropertyV
 	if (RecursionFlags == EPropertyValueIteratorFlags::FullRecursion)
 	{
 		uint64 CastFlags = Property->GetClass()->GetCastFlags();
-		Flags = EPropertyValueFlags(  !!(CastFlags & CASTCLASS_FArrayProperty)    * uint32(EPropertyValueFlags::IsArray)
-									| !!(CastFlags & CASTCLASS_FMapProperty)      * uint32(EPropertyValueFlags::IsMap)
-									| !!(CastFlags & CASTCLASS_FSetProperty)      * uint32(EPropertyValueFlags::IsSet)
-									| !!(CastFlags & CASTCLASS_FStructProperty)   * uint32(EPropertyValueFlags::IsStruct)
-									| !!(CastFlags & CASTCLASS_FOptionalProperty) * uint32(EPropertyValueFlags::IsOptional));
+		Flags = EPropertyValueFlags(  !!(CastFlags & CASTFIELD_FArrayProperty)    * uint32(EPropertyValueFlags::IsArray)
+									| !!(CastFlags & CASTFIELD_FMapProperty)      * uint32(EPropertyValueFlags::IsMap)
+									| !!(CastFlags & CASTFIELD_FSetProperty)      * uint32(EPropertyValueFlags::IsSet)
+									| !!(CastFlags & CASTFIELD_FStructProperty)   * uint32(EPropertyValueFlags::IsStruct)
+									| !!(CastFlags & CASTFIELD_FOptionalProperty) * uint32(EPropertyValueFlags::IsOptional));
 	}
 	if (bMatchAll || Property->IsA(PropertyClass))
 	{

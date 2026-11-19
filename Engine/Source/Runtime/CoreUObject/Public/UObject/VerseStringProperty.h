@@ -14,7 +14,7 @@ typedef TProperty_WithEqualityAndSerializer<Verse::FNativeString, FProperty> FVe
 // FVerseStringProperty ?
 class FVerseStringProperty : public FVerseStringProperty_Super
 {
-	DECLARE_FIELD_API(FVerseStringProperty, FVerseStringProperty_Super, CASTCLASS_FVerseStringProperty, UE_API)
+	DECLARE_FIELD_API(FVerseStringProperty, FVerseStringProperty_Super, CASTFIELD_FVerseStringProperty, UE_API)
 public:
 	typedef FVerseStringProperty_Super::TTypeFundamentals TTypeFundamentals;
 	typedef TTypeFundamentals::TCppType TCppType;

@@ -1091,7 +1091,7 @@ void FReload::ReplaceReferencesToReconstructedCDOs()
 
 					virtual bool ShouldSkipProperty(const FProperty* InProperty) const override
 					{
-						return InProperty->GetClass()->HasAnyCastFlags(CASTCLASS_FDelegateProperty | CASTCLASS_FMulticastDelegateProperty | CASTCLASS_FMulticastInlineDelegateProperty | CASTCLASS_FMulticastSparseDelegateProperty);
+						return InProperty->GetClass()->HasAnyCastFlags(CASTFIELD_FDelegateProperty | CASTFIELD_FMulticastDelegateProperty | CASTFIELD_FMulticastInlineDelegateProperty | CASTFIELD_FMulticastSparseDelegateProperty);
 					}
 
 					const TMap<UObject*, UObject*>& ReconstructedCDOsMap;
