@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/LValueReference.h"
 #include "CoreTypes.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Misc/UEOps.h"
@@ -151,6 +152,13 @@
 		template <typename>
 		friend struct TNotNull;
 
+		template <typename U>
+		friend const U& NotNullGet(const TNotNull<U>& NotNull);
+		template <typename U>
+		friend U NotNullGet(TNotNull<U>&& NotNull);
+		template <typename U>
+		friend U NotNullGet(const TNotNull<U>&& NotNull);
+
 		// Prevent default construction and construction/assignment against nullptr
 		TNotNull() = delete;
 		TNotNull(TYPE_OF_NULLPTR) = delete;
@@ -288,15 +296,21 @@
 	}
 
 	// Gets the inner value of a TNotNull without requiring a cast and repeat its inner type.
+	// Lvalues return a const reference to the inner value, rvalues return the inner value by value.
 	template <typename T>
-	[[nodiscard]] T NotNullGet(const TNotNull<T>& NotNull)
+	[[nodiscard]] UE_REWRITE const T& NotNullGet(const TNotNull<T>& NotNull UE_LIFETIMEBOUND)
 	{
-		return NotNull;
+		return NotNull.Val;
 	}
 	template <typename T>
-	[[nodiscard]] T NotNullGet(TNotNull<T>&& NotNull)
+	[[nodiscard]] UE_REWRITE T NotNullGet(TNotNull<T>&& NotNull)
 	{
-		return (TNotNull<T>&&)NotNull;
+		return (T&&)NotNull.Val;
+	}
+	template <typename T>
+	[[nodiscard]] UE_REWRITE T NotNullGet(const TNotNull<T>&& NotNull)
+	{
+		return NotNull.Val;
 	}
 
 #undef UE_NOTNULL_FUNCTION_NON_NULL_RETURN_END
@@ -308,8 +322,15 @@
 	using TNotNull = T;
 
 	// Gets the inner value of a TNotNull without requiring a cast and repeat its inner type.
+	// Lvalues return a const reference to the inner value, rvalues return the inner value by value.
 	template <typename T>
-	[[nodiscard]] T&& NotNullGet(T&& NotNull)
+	[[nodiscard]] UE_REWRITE const T& NotNullGet(const T& NotNull UE_LIFETIMEBOUND)
+	{
+		return NotNull;
+	}
+	template <typename T>
+		requires (!UE::CLValueReference<T>)
+	[[nodiscard]] UE_REWRITE std::remove_cv_t<T> NotNullGet(T&& NotNull)
 	{
 		return (T&&)NotNull;
 	}
