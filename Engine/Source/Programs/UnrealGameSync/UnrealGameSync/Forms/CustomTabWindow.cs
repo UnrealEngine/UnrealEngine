@@ -35,6 +35,8 @@ namespace UnrealGameSync
 		protected override void OnShown(EventArgs e)
 		{
 			base.OnShown(e);
+			// Set after theming, which gives every label the normal text colour; the hint is secondary text.
+			PlaceholderHintLabel.ForeColor = Theme.DimmedText;
 			UpdateColorButton();
 		}
 
