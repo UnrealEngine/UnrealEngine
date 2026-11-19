@@ -86,8 +86,10 @@ public:
 	 * Pick a mesh the way the Rig Setup page does: fields matching the previous mesh's defaults are
 	 * refreshed from the new mesh; explicit picks are kept. Re-picking the current mesh is a no-op, so it
 	 * keeps explicit picks rather than re-applying defaults.
+	 * @return False, with the reason as the status and the draft unchanged, if the user cannot see or reference the mesh
+	 * or the definition cannot hold it.
 	 */
-	void SetDraftMesh(bool bSource, const FSoftObjectPath& InMesh);
+	bool SetDraftMesh(bool bSource, const FSoftObjectPath& InMesh);
 	/** Choose how the rig is posed; drops fields the provider cannot use, fills the mesh default Control Rig. */
 	void SetDraftProvider(bool bSource, ERigMapperAuthoringProvider InProvider);
 	/** Set one non-mesh asset field (ControlRig, post-process, PoseAsset, Animation) or the frame time. */

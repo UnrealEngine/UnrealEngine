@@ -35,7 +35,14 @@ namespace UE::RigMapper::EditorGraph
 	 */
 	URigMapperDefinitionEditorGraph* GetOrCreateInitializedGraph(URigMapperDefinition* InDefinition, bool bMarkPackageDirtyOnCreate = true);
 
-	/** Persist both preview mesh selections in one undoable editor transaction. */
+	/**
+	 * Whether SetPreviewMeshes would be allowed to store these meshes: the user can edit the definition, and can see and
+	 * reference each mesh that differs from the one the definition holds. True if neither differs. For a caller that must
+	 * know before it changes its own state.
+	 */
+	bool CanSetPreviewMeshes(const URigMapperDefinition& InDefinition, const FSoftObjectPath& SourceMesh, const FSoftObjectPath& TargetMesh, FString& OutError);
+
+	/** Persist both preview mesh selections in one undoable editor transaction. False if nothing changed or CanSetPreviewMeshes refused. */
 	bool SetPreviewMeshes(URigMapperDefinition* InDefinition, const FSoftObjectPath& SourceMesh, const FSoftObjectPath& TargetMesh);
 
 	/** Whether a RigMapper definition asset editor is currently open for the definition. */

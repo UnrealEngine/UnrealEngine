@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetIdentifier.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetScriptingUtils.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
 #include "Engine/SkeletalMesh.h"
@@ -12,6 +13,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/PackageName.h"
 #include "ObjectTools.h"
+#include "RigMapperAssetAccess.h"
 #include "RigMapperAuthoringSubsystem.h"
 #include "RigMapperDefinition.h"
 #include "RigMapperDefinitionService.h"
@@ -63,6 +65,15 @@ namespace UE::RigMapper::AssetService::Private
 			OutError = TEXT("Asset path is empty.");
 			return false;
 		}
+		// A path copied from the content browser is a virtual one (e.g. "/All/Game/..."); the checks below
+		// need the internal path. This also collapses "..", which could otherwise hide the real root from them.
+		FString InternalPath;
+		if (!AssetScriptingUtils::TryConvertToInternalPath(Path, InternalPath))
+		{
+			OutError = FString::Printf(TEXT("'%s' is not a valid package path."), *InAssetPath);
+			return false;
+		}
+		Path = MoveTemp(InternalPath);
 		if (!Path.StartsWith(TEXT("/")))
 		{
 			OutError = TEXT("Asset path must be a long package path starting with /Game or /Temp.");
@@ -109,7 +120,8 @@ namespace UE::RigMapper::AssetService::Private
 			OutError = TEXT("Asset path has no asset name.");
 			return false;
 		}
-		return true;
+		return UE::RigMapper::AssetAccess::CanCreateAsset(
+			OutPackageName + TEXT(".") + OutAssetName, *URigMapperDefinition::StaticClass(), OutError);
 	}
 
 	static bool IsWritableRoot(const FString& InPackageName)
@@ -437,18 +449,28 @@ FRigMapperScriptAssetInfo URigMapperAssetService::OpenDefinitionAtPath(const FSt
 		return Fail(TEXT("Asset path is empty."));
 	}
 
-	URigMapperDefinition* Definition = LoadObject<URigMapperDefinition>(nullptr, *Path);
-	if (!Definition)
+	// Loaded only if the user can see it. A hidden definition is reported exactly as a missing one is, and both
+	// quietly: the status returned says what a load warning would. A content browser virtual path is accepted.
+	URigMapperDefinition* Definition = nullptr;
+	FString InternalPath;
+	if (AssetScriptingUtils::TryConvertToInternalPath(Path, InternalPath))
 	{
-		FString PackageName = Path;
+		FString PackageName = InternalPath;
 		int32 DotIndex = INDEX_NONE;
 		if (PackageName.FindChar(TEXT('.'), DotIndex))
 		{
 			PackageName.LeftInline(DotIndex);
 		}
-		const FString AssetName = FPackageName::GetLongPackageAssetName(PackageName);
-		const FString ObjectPath = PackageName + TEXT(".") + AssetName;
-		Definition = LoadObject<URigMapperDefinition>(nullptr, *ObjectPath);
+		// The object as given, then the main asset of its package.
+		const FString MainAssetPath = PackageName + TEXT(".") + FPackageName::GetLongPackageAssetName(PackageName);
+		for (const FString& ObjectPath : { InternalPath, MainAssetPath })
+		{
+			if (!Definition && FPackageName::IsValidObjectPath(ObjectPath))
+			{
+				Definition = UE::RigMapper::AssetAccess::LoadVisibleAsset<URigMapperDefinition>(
+					FSoftObjectPath(ObjectPath), static_cast<ELoadFlags>(LOAD_NoWarn | LOAD_Quiet));
+			}
+		}
 	}
 	if (!Definition)
 	{
@@ -513,6 +535,10 @@ FRigMapperScriptAssetInfo URigMapperAssetService::SaveDefinition(URigMapperDefin
 	}
 
 	FString Error;
+	if (!UE::RigMapper::AssetAccess::CanEditAsset(*Definition, Error))
+	{
+		return Fail(Error);
+	}
 	if (RefuseConflict(Definition, Error))
 	{
 		return Fail(Error);
@@ -561,6 +587,11 @@ FRigMapperScriptAssetInfo URigMapperAssetService::ResolveSyncConflict(URigMapper
 	if (Resolution != ERigMapperScriptConflictResolution::KeepGraph && Resolution != ERigMapperScriptConflictResolution::KeepDefinition)
 	{
 		return Fail(FString::Printf(TEXT("Unknown conflict resolution %d."), static_cast<int32>(Resolution)));
+	}
+	FString AccessError;
+	if (!UE::RigMapper::AssetAccess::CanEditAsset(*Definition, AccessError))
+	{
+		return Fail(AccessError);
 	}
 	URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::FindInitializedGraph(Definition);
 	if (!Graph || !Graph->HasSyncConflictWithDefinition())
@@ -611,6 +642,10 @@ FRigMapperScriptAssetInfo URigMapperAssetService::DuplicateDefinition(URigMapper
 	FString PackageName;
 	FString AssetName;
 	FString Error;
+	if (!UE::RigMapper::AssetAccess::CanReadAsset(*Definition, Error))
+	{
+		return Fail(Error);
+	}
 	if (!ParseWritableAssetPath(NewAssetPath, PackageName, AssetName, Error))
 	{
 		return Fail(Error);
@@ -660,6 +695,11 @@ FRigMapperScriptAssetInfo URigMapperAssetService::DeleteDefinition(URigMapperDef
 	if (!IsWritablePackage(Definition->GetOutermost()))
 	{
 		return Fail(FString::Printf(TEXT("Deleting is restricted to /Game and /Temp content; '%s' is not writable."), *AssetPath));
+	}
+	FString AccessError;
+	if (!UE::RigMapper::AssetAccess::CanEditAsset(*Definition, AccessError))
+	{
+		return Fail(AccessError);
 	}
 	URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::FindInitializedGraph(Definition);
 	if (Graph && Graph->IsDefinitionOutOfSync() && !bDiscardUnapplied)
