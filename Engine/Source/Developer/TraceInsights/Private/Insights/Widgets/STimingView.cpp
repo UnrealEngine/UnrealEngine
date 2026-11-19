@@ -144,11 +144,6 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-namespace UE::Insights::Timing
-{
-	const FName TimingViewExtenderFeatureName(TEXT("TimingViewExtender"));
-}
-
 namespace UE::Insights::TimingProfiler
 {
 
