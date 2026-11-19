@@ -4,10 +4,15 @@
 #include "Visualization/LightFunctionAtlasVisualization.h"
 #include "Visualization/RenderTargetViewModeCompositor.h"
 
+#include "Math/NumericLimits.h"
+#include "Templates/UnrealTemplate.h"
 #include "HAL/IConsoleManager.h"
 #include "LightSceneProxy.h"
 #include "LightSceneInfo.h"
 #include "LightRendering.h"
+#include "LogRenderer.h"
+#include "SceneTypes.h"
+#include <atomic>
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialInterface.h"
 #include "RenderBroker.h"
@@ -75,7 +80,7 @@ static TAutoConsoleVariable<int32> CVarLightFunctionAtlasSize(
 static TAutoConsoleVariable<int32> CVarLightFunctionAtlasMaxLightCount(
 	TEXT("r.LightFunctionAtlas.MaxLightCount"),
 	-1,
-	TEXT("Experimental: Clamp the number of lights that can sample light function atlas. -1 means unlimited light count."),
+	TEXT("Experimental: Clamp the number of lights that can sample light function atlas. -1 uses the maximum count supported by the atlas light index. The count includes the reserved default light slot."),
 	ECVF_RenderThreadSafe);
 
 
@@ -471,7 +476,28 @@ void FLightFunctionAtlas::AllocateAtlasSlots(TConstArrayView<FViewInfo> Views)
 	// Add the default invalid light slot at the beginning. This is done so that we always allocate buffer with at least one element.
 	AddLightSlot(nullptr, 0);
 
-	int32 MaxLightCount = CVarLightFunctionAtlasMaxLightCount.GetValueOnRenderThread();
+	using FLightFunctionAtlasLightIndex = decltype(DeclVal<FLightSceneProxy>().GetLightFunctionAtlasLightIndex());
+	// Slot zero is reserved, so the allocation count includes one more slot than the maximum valid light index.
+	constexpr int32 MaxSupportedLightCount = int32(TNumericLimits<FLightFunctionAtlasLightIndex>::Max()) + 1;
+
+	// The light index is also packed in the light extra data sent to the GPU (UnpackLightFunctionAtlasIndex in LightData.ush).
+	// Widening the proxy index type requires widening that bit field as well.
+	constexpr int32 LightIndexPackedBitCount = LIGHT_EXTRA_DATA_BIT_OFFSET_AFFECT_TRANSLUCENT_LIGHTING - LIGHT_EXTRA_DATA_BIT_OFFSET_LIGHT_FUNCTION_ATLAS_LIGHT_INDEX;
+	static_assert(MaxSupportedLightCount == (1 << LightIndexPackedBitCount), "Light function atlas light index type does not match its packed GPU bit field width.");
+
+	const int32 RequestedMaxLightCount = CVarLightFunctionAtlasMaxLightCount.GetValueOnRenderThread();
+
+	if (RequestedMaxLightCount > MaxSupportedLightCount)
+	{
+		// Warn once per requested value: this runs for every scene renderer each frame, possibly from concurrent tasks.
+		static std::atomic<int32> LastWarnedMaxLightCount = -1;
+		if (LastWarnedMaxLightCount.exchange(RequestedMaxLightCount) != RequestedMaxLightCount)
+		{
+			UE_LOGF(LogRenderer, Warning, "r.LightFunctionAtlas.MaxLightCount=%d exceeds the atlas light index capacity. Clamping the effective count to %d, including the reserved default light slot.", RequestedMaxLightCount, MaxSupportedLightCount);
+		}
+	}
+
+	const int32 MaxLightCount = RequestedMaxLightCount < 0 ? MaxSupportedLightCount : FMath::Min(RequestedMaxLightCount, MaxSupportedLightCount);
 	for (FSortedRegisteredLights& SortedRegisteredLight : SortedRegisteredLights)
 	{
 		FLightSceneInfo* LightSceneInfo = RegisteredLights[SortedRegisteredLight.RegisteredLightIndex];
