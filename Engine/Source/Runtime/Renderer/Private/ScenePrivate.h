@@ -1110,12 +1110,6 @@ public:
 	template<typename TExtension>
 	const TExtension& GetExtension() const { return SceneExtensions.GetExtension<TExtension>(); }
 
-	/**
-	 * Fills the Scene UB blocks owned by scene extensions with the scene's values, for draws without a scene renderer.
-	 * A null scene writes the no-scene values.
-	 */
-	static void SetSceneUniformsNoRenderer(const FScene* Scene, FSceneUniformBuffer& SceneUniforms);
-
 	virtual bool AddCustomRenderPass(const FSceneViewFamily* ViewFamily, const FCustomRenderPassRendererInput& CustomRenderPassInput) override;
 
 	class FInstanceCullingOcclusionQueryRenderer* InstanceCullingOcclusionQueryRenderer = nullptr;

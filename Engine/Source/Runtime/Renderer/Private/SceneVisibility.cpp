@@ -6,7 +6,6 @@
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "AmbientLightingVolumeSceneProxy.h"
 #include "IndirectLightingSceneExtension.h"
-#include "VolumetricLightmapSceneExtension.h"
 #include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "InstanceCulling/InstanceLODOverrides.h"
 #include "Skinning/SkinningCacheTypes.h"
@@ -6596,15 +6595,13 @@ void FDeferredShadingSceneRenderer::EndInitViews(
 		{
 			IndirectLightingExtension->FinalizeCacheUpdates(RHICmdList, *this, *TaskDatas.ILCUpdatePrim);
 		}
-
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_InitViews_UpdatePrimitiveIndirectLightingCacheBuffers);
-			// Now that the indirect lighting cache is updated, we can update the primitive precomputed lighting buffers.
-			IndirectLightingExtension->UpdatePrimitiveBuffers(RHICmdList, Views);
-		}
 	}
 
-	Scene->GetExtension<FVolumetricLightmapSceneExtension>().TrimCPUInterpolationCache();
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_InitViews_UpdatePrimitiveIndirectLightingCacheBuffers);
+		// Now that the indirect lighting cache is updated, we can update the primitive precomputed lighting buffers.
+		UpdatePrimitiveIndirectLightingCacheBuffers(GraphBuilder.RHICmdList);
+	}
 
 	SeparateTranslucencyDimensions = UpdateSeparateTranslucencyDimensions(*this);
 

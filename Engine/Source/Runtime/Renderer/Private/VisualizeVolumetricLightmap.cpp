@@ -95,23 +95,22 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FVisualizeVolumetricLightmapPS, "/Engine/Private/VisualizeVolumetricLightmap.usf", "VisualizeVolumetricLightmapPS", SF_Pixel);
 
-void FVolumetricLightmapSceneExtension::RenderVisualization(
+void FDeferredShadingSceneRenderer::VisualizeVolumetricLightmap(
 	FRDGBuilder& GraphBuilder,
-	TArrayView<const FViewInfo> Views,
-	const FSceneViewFamily& ViewFamily,
-	const FSceneTextures& SceneTextures) const
+	const FSceneTextures& SceneTextures)
 {
 	if (!ViewFamily.EngineShowFlags.VisualizeVolumetricLightmap)
 	{
 		return;
 	}
 
-	if (!HasData())
+	const FVolumetricLightmapSceneExtension& VolumetricLightmapExtension = Scene->GetExtension<FVolumetricLightmapSceneExtension>();
+	if (!VolumetricLightmapExtension.HasData())
 	{
 		return;
 	}
 
-	const FPrecomputedVolumetricLightmapData* VolumetricLightmapData = GetLevelVolumetricLightmap()->Data;
+	const FPrecomputedVolumetricLightmapData* VolumetricLightmapData = VolumetricLightmapExtension.GetLevelVolumetricLightmap()->Data;
 	check(VolumetricLightmapData);
 
 	if (VolumetricLightmapData->IndirectionTextureDimensions.GetMin() <= 0)
@@ -152,7 +151,7 @@ void FVolumetricLightmapSceneExtension::RenderVisualization(
 			RDG_EVENT_NAME("VisualizeVolumetricLightmap"),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[VertexShader, PixelShader, &View, VolumetricLightmapData, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			[this, VertexShader, PixelShader, &View, VolumetricLightmapData, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
 			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);

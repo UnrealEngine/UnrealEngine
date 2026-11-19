@@ -41,8 +41,6 @@
 #include "PSOPrecacheSettings.h"
 #include "PSOPrecacheComponent.h"
 #include "VT/VirtualTextureFeedbackResource.h"
-#include "SceneUniformBuffer.h"
-#include "Algo/AnyOf.h"
 
 extern void UpdateNoiseTextureParameters(FViewUniformShaderParameters& ViewUniformShaderParameters);
 
@@ -1684,7 +1682,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSlateRenderBatchParameters, )
 	RDG_BUFFER_ACCESS(ElementsVertexBuffer, ERHIAccess::VertexOrIndexBuffer)
 	RDG_BUFFER_ACCESS(ElementsIndexBuffer, ERHIAccess::VertexOrIndexBuffer)
 	SHADER_PARAMETER_STRUCT_REF(FSlateViewUniformParameters, SlateView)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -1773,17 +1770,6 @@ void AddSlateDrawElementsPass(
 		FSlateViewUniformParameters UniformParameters;
 		UniformParameters.ViewProjection = Inputs.ElementsMatrix;
 		NoneStencilActionPassParameters->SlateView = TUniformBufferRef<FSlateViewUniformParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_SingleFrame);
-	}
-
-	const bool bAnyMaterialBatch = Algo::AnyOf(RenderBatches, [](const FSlateRenderBatch& RenderBatch)
-	{
-		const FSlateShaderResource* ShaderResource = RenderBatch.GetShaderResource();
-		return ShaderResource && ShaderResource->GetType() == ESlateShaderResource::Material;
-	});
-	if (bAnyMaterialBatch)
-	{
-		FSceneUniformBuffer SceneUniforms;
-		NoneStencilActionPassParameters->Scene = SceneUniforms.GetBuffer(GraphBuilder);
 	}
 
 	FSlateRenderBatchParameters* ClearStencilActionPassParameters = nullptr;

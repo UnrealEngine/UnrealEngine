@@ -193,7 +193,7 @@ WaterVolumeLightingOutput EvaluateWaterVolumeLighting(
 			float3 UnderWaterRayDir = 0.0f;
 			if (WaterRefract(MaterialParameters.CameraVector, MaterialParameters.WorldNormal, relativeIOR, UnderWaterRayDir))
 			{
-				DirLightPhaseValue = SchlickPhase(PhaseG, dot(-Scene.DirectionalLight.Direction.xyz, UnderWaterRayDir));
+				DirLightPhaseValue = SchlickPhase(PhaseG, dot(-ResolvedView.DirectionalLightDirection.xyz, UnderWaterRayDir));
 			}
 #endif
 		}

@@ -11,47 +11,6 @@
 
 IMPLEMENT_SCENE_EXTENSION(FDirectionalLightSceneExtension);
 
-static void GetDefaultDirectionalLightSceneParameters(FDirectionalLightSceneParameters& OutParameters, FRDGBuilder& GraphBuilder)
-{
-	OutParameters = FDirectionalLightSceneExtension::GetSceneParameters(nullptr);
-}
-
-IMPLEMENT_SCENE_UB_STRUCT(FDirectionalLightSceneParameters, DirectionalLight, GetDefaultDirectionalLightSceneParameters);
-
-ISceneExtensionRenderer* FDirectionalLightSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
-{
-	return new FRenderer(InSceneRenderer);
-}
-
-FDirectionalLightSceneParameters FDirectionalLightSceneExtension::GetSceneParameters(const FScene* InScene)
-{
-	FDirectionalLightSceneParameters Parameters;
-	Parameters.Direction = FVector3f::ZeroVector;
-	if (!InScene)
-	{
-		Parameters.Color = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
-		return Parameters;
-	}
-
-	const FLightSceneInfo* SimpleDirectionalLight = InScene->GetExtension<FDirectionalLightSceneExtension>().SimpleDirectionalLight;
-	if (SimpleDirectionalLight)
-	{
-		Parameters.Color = SimpleDirectionalLight->Proxy->GetAtmosphereTransmittanceTowardSun() * SimpleDirectionalLight->Proxy->GetColor() / PI;
-		Parameters.Direction = -(FVector3f)SimpleDirectionalLight->Proxy->GetDirection();
-	}
-	else
-	{
-		Parameters.Color = FLinearColor::Black;
-	}
-
-	return Parameters;
-}
-
-void FDirectionalLightSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms)
-{
-	SceneUniforms.Set(SceneUB::DirectionalLight, GetSceneParameters(&Scene));
-}
-
 bool FDirectionalLightSceneExtension::AddLight(FLightSceneInfo* LightSceneInfo)
 {
 	bool bNeedsStaticMeshUpdate = false;

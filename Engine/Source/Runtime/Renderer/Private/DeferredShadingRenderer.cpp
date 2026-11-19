@@ -156,7 +156,6 @@
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "CapsuleShadowRendering.h"
 #include "PhysicsFieldSceneExtension.h"
-#include "VolumetricLightmapSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRendering.h"
 #include "SceneRenderTargetParameters.h"
@@ -1160,7 +1159,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 					if (bIsPathTracing)
 					{
 						PathTracing::SetupDefaultMissShader(RHICmdList, View);
-						BindLightFunctionShadersPathTracing(RHICmdList, Scene, PathTracingLightFunctionMap, View, PassParams->Scene->GetRHI());
+						BindLightFunctionShadersPathTracing(RHICmdList, Scene, PathTracingLightFunctionMap, View);
 					}
 					else
 					{
@@ -3038,7 +3037,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			Scene->ValidateSkyLightRealTimeCapture(GraphBuilder, Views[0], SceneTextures.Color.Target);
 		}
 
-		Scene->GetExtension<FVolumetricLightmapSceneExtension>().RenderVisualization(GraphBuilder, Views, ViewFamily, SceneTextures);
+		VisualizeVolumetricLightmap(GraphBuilder, SceneTextures);
 
 		// Occlusion after base pass
 		if (!bOcclusionBeforeBasePass)

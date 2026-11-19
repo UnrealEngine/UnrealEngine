@@ -41,7 +41,6 @@
 
 // For orientation changed
 #include "Misc/CoreDelegates.h"
-#include "SceneRendererInterface.h"
 
 #if PLATFORM_IOS
 	#pragma clang diagnostic push
@@ -188,7 +187,6 @@ private:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FPostBasePassViewExtensionParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 	
@@ -199,7 +197,6 @@ private:
 			auto* PassParameters = GraphBuilder.AllocParameters<FPostBasePassViewExtensionParameters>();
 			PassParameters->RenderTargets = RenderTargets;
 			PassParameters->SceneTextures = SceneTextures;
-			PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, InView);
 
 			GraphBuilder.AddPass(RDG_EVENT_NAME("RenderVideoOverlay_RenderThread"), PassParameters, ERDGPassFlags::Raster, [this, &InView](FRHICommandListImmediate& RHICmdList)
 			{

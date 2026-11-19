@@ -12,19 +12,20 @@
 #if FEATURE_LEVEL >= FEATURE_LEVEL_SM5
 
 #if IS_MATERIAL_SHADER
-	#define PhysicsFieldClipmapBuffer			Scene.PhysicsField.ClipmapBuffer
-	#define PhysicsFieldNodesParams				Scene.PhysicsField.NodesParams
-	#define PhysicsFieldNodesOffsets			Scene.PhysicsField.NodesOffsets
-	#define PhysicsFieldTargetsOffsets			Scene.PhysicsField.TargetsOffsets
-	#define PhysicsFieldClipmapCenter			Scene.PhysicsField.ClipmapCenter
-	#define PhysicsFieldClipmapDistance			Scene.PhysicsField.ClipmapDistance
-	#define PhysicsFieldClipmapResolution		Scene.PhysicsField.ClipmapResolution
-	#define PhysicsFieldClipmapExponent			Scene.PhysicsField.ClipmapExponent
-	#define PhysicsFieldClipmapCount			Scene.PhysicsField.ClipmapCount
-	#define PhysicsFieldTargetCount				Scene.PhysicsField.TargetCount
-	#define PhysicsFieldTargets					Scene.PhysicsField.Targets
+    // for materials, these are in the view UB
+	#define PhysicsFieldClipmapBuffer			View.PhysicsFieldClipmapBuffer
+	#define PhysicsFieldNodesParams				View.PhysicsFieldNodesParams
+	#define PhysicsFieldNodesOffsets			View.PhysicsFieldNodesOffsets
+	#define PhysicsFieldTargetsOffsets			View.PhysicsFieldTargetsOffsets
+	#define PhysicsFieldClipmapCenter			View.PhysicsFieldClipmapCenter
+	#define PhysicsFieldClipmapDistance			View.PhysicsFieldClipmapDistance
+	#define PhysicsFieldClipmapResolution		View.PhysicsFieldClipmapResolution
+	#define PhysicsFieldClipmapExponent			View.PhysicsFieldClipmapExponent
+	#define PhysicsFieldClipmapCount			View.PhysicsFieldClipmapCount
+	#define PhysicsFieldTargetCount				View.PhysicsFieldTargetCount
+	#define PhysicsFieldTargets					View.PhysicsFieldTargets
 	#define PhysicsFieldTimeSeconds				View.GameTime
-	#define PhysicsFieldTargetMappings			Scene.PhysicsField.TargetMappings
+	#define PhysicsFieldTargetMappings			View.PhysicsFieldTargetMappings
 #else
 	Buffer<float> PhysicsFieldClipmapBuffer;
 	Buffer<float> PhysicsFieldNodesParams;

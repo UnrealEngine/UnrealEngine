@@ -100,22 +100,3 @@ bool FVolumetricLightmapSceneExtension::HasVolumetricLightmap(const FScene* InSc
 {
 	return InScene && InScene->GetExtension<FVolumetricLightmapSceneExtension>().HasData();
 }
-
-void FVolumetricLightmapSceneExtension::TrimCPUInterpolationCache()
-{
-	const uint32 CurrentSceneFrameNumber = Scene.GetFrameNumber();
-
-	// Trim old CPUInterpolationCache entries occasionally
-	if (CurrentSceneFrameNumber % 10 == 0)
-	{
-		for (TMap<FVector, FVolumetricLightmapInterpolation>::TIterator It(CPUInterpolationCache); It; ++It)
-		{
-			FVolumetricLightmapInterpolation& Interpolation = It.Value();
-
-			if (Interpolation.LastUsedSceneFrameNumber < CurrentSceneFrameNumber - 100)
-			{
-				It.RemoveCurrent();
-			}
-		}
-	}
-}

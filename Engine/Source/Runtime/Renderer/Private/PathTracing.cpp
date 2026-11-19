@@ -1948,7 +1948,6 @@ class FPathTracingBuildCloudAccelerationMapCS : public FMeshMaterialShader
 		SHADER_PARAMETER(uint32, TemporalSeed)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FPathTracingCloudParameters, CloudParameters)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, CloudAccelerationMap)
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -2821,13 +2820,11 @@ public:
 		const FMaterialRenderProxy& MaterialRenderProxy,
 		const FMaterial& Material,
 		const FViewInfo& View,
-		FRHIUniformBuffer* SceneUniformBuffer,
 		const TUniformBufferRef<FLightFunctionParametersPathTracing>& LightFunctionParameters,
 		FMeshDrawSingleShaderBindings& ShaderBindings) const
 	{
 		FMaterialShader::GetShaderBindings(Scene, FeatureLevel, MaterialRenderProxy, Material, ShaderBindings);
 		ShaderBindings.Add(GetUniformBufferParameter<FViewUniformShaderParameters>(), View.ViewUniformBuffer);
-		ShaderBindings.Add(GetUniformBufferParameter<FSceneUniformParameters>(), SceneUniformBuffer);
 		ShaderBindings.Add(LightMaterialsParameter, LightFunctionParameters);
 
 		// LightFunctions can use primitive data, set identity so we do not crash on a missing binding
@@ -2857,7 +2854,6 @@ static void BindLightFunction(
 	FRHICommandList& RHICmdList,
 	const FScene* Scene,
 	const FViewInfo& View,
-	FRHIUniformBuffer* SceneUniformBuffer,
 	const FMaterial& Material,
 	const FMaterialRenderProxy& MaterialRenderProxy,
 	const TUniformBufferRef<FLightFunctionParametersPathTracing>& LightFunctionParameters,
@@ -2875,7 +2871,7 @@ static void BindLightFunction(
 
 	FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_RayMiss);
 
-	Shader->GetShaderBindings(Scene, Scene->GetFeatureLevel(), MaterialRenderProxy, Material, View, SceneUniformBuffer, LightFunctionParameters, SingleShaderBindings);
+	Shader->GetShaderBindings(Scene, Scene->GetFeatureLevel(), MaterialRenderProxy, Material, View, LightFunctionParameters, SingleShaderBindings);
 
 	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, Shader.GetRayTracingShader(), false);
 
@@ -2898,8 +2894,7 @@ void BindLightFunctionShadersPathTracing(
 	FRHICommandList& RHICmdList,
 	const FScene* Scene,
 	const FPathTracingLightFunctionMap* PathTracingLightFunctionMap,
-	const class FViewInfo& View,
-	FRHIUniformBuffer* SceneUniformBuffer)
+	const class FViewInfo& View)
 {
 	if (PathTracingLightFunctionMap == nullptr)
 	{
@@ -2922,7 +2917,7 @@ void BindLightFunctionShadersPathTracing(
 		TUniformBufferRef<FLightFunctionParametersPathTracing> LightFunctionParameters = CreateLightFunctionParametersBufferPT(LightSceneInfo, View, EUniformBufferUsage::UniformBuffer_SingleFrame);
 
 		int32 MissIndex = LightAndIndex.Value;
-		BindLightFunction(RHICmdList, Scene, View, SceneUniformBuffer, Material, MaterialRenderProxy, LightFunctionParameters, MissIndex);
+		BindLightFunction(RHICmdList, Scene, View, Material, MaterialRenderProxy, LightFunctionParameters, MissIndex);
 	}
 }
 
@@ -4905,7 +4900,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 					PassParameters->TemporalSeed = Config.PathTracingData.TemporalSeed;
 					PassParameters->CloudParameters = CloudParameters;
 					PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
-					PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 					PassParameters->CloudAccelerationMap = GraphBuilder.CreateUAV(CloudAccelerationMap);
 
 					FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(

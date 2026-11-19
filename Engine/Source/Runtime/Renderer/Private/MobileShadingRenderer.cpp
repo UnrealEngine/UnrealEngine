@@ -113,7 +113,6 @@
 #include "LightSceneExtension.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "IndirectLightingSceneExtension.h"
-#include "VolumetricLightmapSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRendering.h"
@@ -693,7 +692,6 @@ void FMobileSceneRenderer::InitViews(
 	}
 
 	FILCUpdatePrimTaskData* ILCTaskData = nullptr;
-	FIndirectLightingSceneExtension* IndirectLightingExtension = Scene->GetExtensionPtr<FIndirectLightingSceneExtension>();
 
 	const FExclusiveDepthStencil::Type BasePassDepthStencilAccess = Scene->GetDefaultBasePassDepthStencilAccess();
 
@@ -942,7 +940,7 @@ void FMobileSceneRenderer::InitViews(
 		// if we kicked off ILC update via task, wait and finalize.
 		if (ILCTaskData)
 		{
-			IndirectLightingExtension->FinalizeCacheUpdates(RHICmdList, *this, *ILCTaskData);
+			Scene->GetExtension<FIndirectLightingSceneExtension>().FinalizeCacheUpdates(RHICmdList, *this, *ILCTaskData);
 		}
 	}
 
@@ -972,12 +970,7 @@ void FMobileSceneRenderer::InitViews(
 		UpdateSkyReflectionUniformBuffer(RHICmdList);
 
 		// Now that the indirect lighting cache is updated, we can update the uniform buffers.
-		if (IndirectLightingExtension)
-		{
-			IndirectLightingExtension->UpdatePrimitiveBuffers(RHICmdList, Views);
-		}
-
-		Scene->GetExtension<FVolumetricLightmapSceneExtension>().TrimCPUInterpolationCache();
+		UpdatePrimitiveIndirectLightingCacheBuffers(RHICmdList);
 
 		UpdateDirectionalLightUniformBuffers(GraphBuilder, Views[0]);
 	}

@@ -42,8 +42,7 @@ void BindLightFunctionShadersPathTracing(
 	FRHICommandList& RHICmdList,
 	const FScene* Scene,
 	const FPathTracingLightFunctionMap* PathTracingLightFunctionMap,
-	const class FViewInfo& View,
-	FRHIUniformBuffer* SceneUniformBuffer);
+	const class FViewInfo& View);
 
 namespace PathTracing
 {
