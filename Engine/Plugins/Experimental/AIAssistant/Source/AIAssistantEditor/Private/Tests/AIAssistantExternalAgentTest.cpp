@@ -184,6 +184,7 @@ void FAIAssistantExternalAgentTest::Define()
 				{EAIAssistantExternalAgent::Codex, TEXT("codex-acp []")},
 				{EAIAssistantExternalAgent::Cursor, TEXT("agent [acp]")},
 				{EAIAssistantExternalAgent::OpenCode, TEXT("opencode [acp]")},
+				{EAIAssistantExternalAgent::Antigravity, TEXT("agy [acp]")},
 			};
 			for (const TPair<EAIAssistantExternalAgent, FString>& Case : Cases)
 			{
@@ -582,7 +583,8 @@ void FAIAssistantExternalAgentTest::Define()
 				{EAIAssistantExternalAgent::ClaudeCode, TEXT("Could not find claude-agent-acp on PATH. Install it with \"npm install -g @agentclientprotocol/claude-agent-acp\", then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithNode},
 				{EAIAssistantExternalAgent::Codex, TEXT("Could not find codex-acp on PATH. Install it with \"npm install -g @agentclientprotocol/codex-acp\", then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithNode},
 				{EAIAssistantExternalAgent::Cursor, TEXT("Could not find agent on PATH. Install the Cursor CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithArguments},
-				{EAIAssistantExternalAgent::OpenCode, TEXT("Could not find opencode on PATH. Install the OpenCode CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithArguments}};
+				{EAIAssistantExternalAgent::OpenCode, TEXT("Could not find opencode on PATH. Install the OpenCode CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithArguments},
+				{EAIAssistantExternalAgent::Antigravity, TEXT("Could not find agy on PATH. Install the Antigravity CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithArguments}};
 			for (const TPair<EAIAssistantExternalAgent, FString>& Case : Cases)
 			{
 				FFakeEnvironment Fake;
@@ -1190,7 +1192,7 @@ void FAIAssistantExternalAgentTest::Define()
 			const FAvailableAgents Available = GetAvailableAgents(*Settings, Fake.Make(), FString(), {});
 
 			const TCHAR* const ExpectedIds[] = {
-				TEXT("eda"), TEXT("claude-code"), TEXT("codex"), TEXT("cursor"), TEXT("opencode"), TEXT("custom")};
+				TEXT("eda"), TEXT("claude-code"), TEXT("codex"), TEXT("cursor"), TEXT("opencode"), TEXT("antigravity"), TEXT("custom")};
 			if (!TestEqual(TEXT("NumAgents"), Available.Agents.Num(), static_cast<int32>(UE_ARRAY_COUNT(ExpectedIds))))
 			{
 				return;
@@ -1202,7 +1204,8 @@ void FAIAssistantExternalAgentTest::Define()
 			}
 			TestTrue(TEXT("ServiceSelectable"), Available.Agents[0].bSelectable);
 			TestEqual(TEXT("ClaudeCodeLabel"), Available.Agents[1].Label, FString(TEXT("Claude Code")));
-			TestEqual(TEXT("CustomLabel"), Available.Agents[5].Label, FString(TEXT("Custom")));
+			TestEqual(TEXT("AntigravityLabel"), Available.Agents[5].Label, FString(TEXT("Antigravity")));
+			TestEqual(TEXT("CustomLabel"), Available.Agents[6].Label, FString(TEXT("Custom")));
 			TestFalse(TEXT("Locked"), Available.LockedReason.IsSet());
 			TestEqual(TEXT("Requests"), Fake.Requests.Num(), 0);
 		});
@@ -1217,7 +1220,7 @@ void FAIAssistantExternalAgentTest::Define()
 			Fake.ApprovedKeys.Add(Key(Codex));
 
 			const FAvailableAgents Available = GetAvailableAgents(*Settings, Fake.Make(), FString(), {});
-			if (!TestEqual(TEXT("NumAgents"), Available.Agents.Num(), 6))
+			if (!TestEqual(TEXT("NumAgents"), Available.Agents.Num(), 7))
 			{
 				return;
 			}
@@ -1229,8 +1232,8 @@ void FAIAssistantExternalAgentTest::Define()
 			TestFalse(TEXT("CodexStatus"), Available.Agents[2].Status.IsSet());
 			TestTrue(TEXT("OpenCode"), Available.Agents[4].bSelectable);
 			TestEqualSensitive(TEXT("OpenCodeStatus"), Available.Agents[4].Status.Get(FString()), FString(TEXT("not_approved")));
-			TestFalse(TEXT("Custom"), Available.Agents[5].bSelectable);
-			TestEqualSensitive(TEXT("CustomStatus"), Available.Agents[5].Status.Get(FString()), FString(TEXT("no_command")));
+			TestFalse(TEXT("Custom"), Available.Agents[6].bSelectable);
+			TestEqualSensitive(TEXT("CustomStatus"), Available.Agents[6].Status.Get(FString()), FString(TEXT("no_command")));
 			TestEqual(TEXT("Requests"), Fake.Requests.Num(), 0);
 		});
 
@@ -1240,10 +1243,10 @@ void FAIAssistantExternalAgentTest::Define()
 			Settings->CustomAgentCommand = TEXT("bin/agent");
 
 			const FAvailableAgents Available = GetAvailableAgents(*Settings, Fake.Make(), FString(), {});
-			if (TestEqual(TEXT("NumAgents"), Available.Agents.Num(), 6))
+			if (TestEqual(TEXT("NumAgents"), Available.Agents.Num(), 7))
 			{
-				TestTrue(TEXT("CustomSelectable"), Available.Agents[5].bSelectable);
-				TestEqualSensitive(TEXT("CustomStatus"), Available.Agents[5].Status.Get(FString()), FString(TEXT("refused")));
+				TestTrue(TEXT("CustomSelectable"), Available.Agents[6].bSelectable);
+				TestEqualSensitive(TEXT("CustomStatus"), Available.Agents[6].Status.Get(FString()), FString(TEXT("refused")));
 			}
 		});
 
@@ -1253,9 +1256,9 @@ void FAIAssistantExternalAgentTest::Define()
 			Settings->CustomAgentCommand = FakeProgram(TEXT("Tools/my-agent.exe"));
 
 			const FAvailableAgents Available = GetAvailableAgents(*Settings, Fake.Make(), FString(), {});
-			if (TestEqual(TEXT("NumAgents"), Available.Agents.Num(), 6))
+			if (TestEqual(TEXT("NumAgents"), Available.Agents.Num(), 7))
 			{
-				TestEqual(TEXT("CustomLabel"), Available.Agents[5].Label, FString(TEXT("my-agent.exe")));
+				TestEqual(TEXT("CustomLabel"), Available.Agents[6].Label, FString(TEXT("my-agent.exe")));
 			}
 		});
 
@@ -1416,7 +1419,7 @@ void FAIAssistantExternalAgentTest::Define()
 
 		It(TEXT("Confirms every external agent"), [this]() -> void
 		{
-			for (const TCHAR* AgentId : {TEXT("claude-code"), TEXT("codex"), TEXT("cursor"), TEXT("opencode"), TEXT("custom")})
+			for (const TCHAR* AgentId : {TEXT("claude-code"), TEXT("codex"), TEXT("cursor"), TEXT("opencode"), TEXT("antigravity"), TEXT("custom")})
 			{
 				TestTrue(FString::Printf(TEXT("Needs confirmation for %s"), AgentId), NeedsAgentSelectionConfirmation(AgentId));
 			}

@@ -315,6 +315,7 @@ namespace UE::AIAssistant
 			{EAIAssistantExternalAgent::Codex, TEXT("codex")},
 			{EAIAssistantExternalAgent::Cursor, TEXT("cursor")},
 			{EAIAssistantExternalAgent::OpenCode, TEXT("opencode")},
+			{EAIAssistantExternalAgent::Antigravity, TEXT("antigravity")},
 			{EAIAssistantExternalAgent::Custom, TEXT("custom")},
 		};
 
@@ -338,6 +339,8 @@ namespace UE::AIAssistant
 				return FExternalAgentLaunch{TEXT("agent"), {TEXT("acp")}};
 			case EAIAssistantExternalAgent::OpenCode:
 				return FExternalAgentLaunch{TEXT("opencode"), {TEXT("acp")}};
+			case EAIAssistantExternalAgent::Antigravity:
+				return FExternalAgentLaunch{TEXT("agy"), {TEXT("acp")}};
 			case EAIAssistantExternalAgent::Custom:
 			{
 				if (Settings.CustomAgentCommand.TrimStartAndEnd().IsEmpty())
@@ -447,6 +450,9 @@ namespace UE::AIAssistant
 				break;
 			case EAIAssistantExternalAgent::OpenCode:
 				Message = FText::Format(LOCTEXT("StatusInstallOpenCode", "{0} Install the OpenCode CLI, then restart the editor."), NotFound);
+				break;
+			case EAIAssistantExternalAgent::Antigravity:
+				Message = FText::Format(LOCTEXT("StatusInstallAntigravity", "{0} Install the Antigravity CLI, then restart the editor."), NotFound);
 				break;
 			default:
 				return AddLauncherRestartHint(FText::Format(

@@ -26,6 +26,8 @@ enum class EAIAssistantExternalAgent : uint8
 	Cursor UMETA(DisplayName = "Cursor"),
 	/** Runs "opencode acp", from the OpenCode CLI. */
 	OpenCode UMETA(DisplayName = "OpenCode"),
+	/** Runs "agy acp", from the Antigravity CLI. */
+	Antigravity UMETA(DisplayName = "Antigravity"),
 	/** Runs the custom agent command with the custom agent arguments. */
 	Custom UMETA(DisplayName = "Custom"),
 };
