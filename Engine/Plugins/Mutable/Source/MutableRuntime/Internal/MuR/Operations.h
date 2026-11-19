@@ -482,6 +482,9 @@ namespace UE::Mutable::Private
 		/** Replace the Post Process Anim Blueprint of a Skeletal Mesh. */
 		SK_SETPOSTPROCESSANIMCLASS,
 
+		/** Bake a SkinWeightProfile into the skin weights of a Skeletal Mesh and discard the profile. */
+		SK_BAKESKINWEIGHTPROFILE,
+
 		/** Convert a FSkeletalMesh to USkeletalMesh. */
     	SKO_CONVERT,
 
@@ -1799,6 +1802,14 @@ namespace UE::Mutable::Private
     	{
     		ADDRESS SkeletalMesh;
     		ADDRESS PostProcessAnimClass;
+    	};
+
+    	struct FSkeletalMeshBakeSkinWeightProfileArgs
+    	{
+    		ADDRESS Source;
+
+    		/** Name of the SkinWeightProfile to bake. */
+    		CONSTANT_NAME ProfileName;
     	};
 
     	struct FSkeletalMeshObjectConvertArgs

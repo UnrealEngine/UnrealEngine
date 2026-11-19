@@ -168,6 +168,7 @@ namespace UE::Mutable::Private
 			SkeletalMeshClampLODs,
 			SkeletalMeshCollapseMeshSections,
 			SkeletalMeshRemapUVs,
+			SkeletalMeshBakeSkinWeightProfile,
 
 			SkeletalMeshObject,
 			SkeletalMeshObjectCast,

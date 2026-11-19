@@ -53,6 +53,7 @@
 #include "MuR/OpMeshExtractLayoutBlock.h"
 #include "MuR/OpMeshFormat.h"
 #include "MuR/OpMeshMerge.h"
+#include "MuR/OpMeshBakeSkinWeightProfile.h"
 #include "MuR/OpMeshMorph.h"
 #include "MuR/OpMeshRemove.h"
 #include "MuR/OpMeshReshape.h"
@@ -9458,6 +9459,94 @@ namespace UE::Mutable::Private
 				// Lazy, as the overlay material
 				TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
 				Result->PostProcessAnimClass.Set<FCacheAddress>(FCacheAddress(Args.PostProcessAnimClass, 0, static_cast<FScheduledOp::EType>(Item.Type)));
+
+				StoreSkeletalMesh(Item, Result);
+				break;
+			}
+
+			default:
+				unimplemented();
+			}
+			break;
+		}
+
+		case EOpType::SK_BAKESKINWEIGHTPROFILE:
+		{
+			FOperation::FSkeletalMeshBakeSkinWeightProfileArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshBakeSkinWeightProfileArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				if (Args.Source)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Source, Item));
+				}
+				else
+				{
+					StoreSkeletalMesh(Item, nullptr);
+				}
+				break;
+			}
+			case 1:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(SK_BAKESKINWEIGHTPROFILE)
+
+				TManagedPtr<const FSkeletalMesh> Source = LoadSkeletalMesh(FCacheAddress(Args.Source, Item));
+				const FName* ProfileNamePtr = Program.ConstantNames.Find(Args.ProfileName);
+				if (!Source || !ProfileNamePtr)
+				{
+					StoreSkeletalMesh(Item, Source);
+					break;
+				}
+
+				const FName ProfileName = *ProfileNamePtr;
+
+				auto HasProfile = [ProfileName](const TManagedPtr<const FMesh>& Mesh)
+				{
+					return Mesh && Mesh->SkinWeightProfiles.ContainsByPredicate(
+						[ProfileName](const FSkinWeightProfile& Profile) { return Profile.Name == ProfileName; });
+				};
+
+				auto LODHasProfile = [&HasProfile](const TManagedPtr<const FLOD>& LOD)
+				{
+					return LOD && LOD->Meshes.ContainsByPredicate(HasProfile);
+				};
+
+				// Nothing to do. Avoid cloning the skeletal mesh.
+				if (!Source->LODs.ContainsByPredicate(LODHasProfile))
+				{
+					GetLogger().LogInfo(TEXT("Bake Skin Weight Profile: SkeletalMesh - SkeletalMesh does not contain a profile named [%s]."), *ProfileName.ToString());
+
+					StoreSkeletalMesh(Item, Source);
+					break;
+				}
+
+				TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Source));
+
+				for (TManagedPtr<const FLOD>& LOD : Result->LODs)
+				{
+					// Only the LODs and meshes with the profile are cloned and modified.
+					if (!LODHasProfile(LOD))
+					{
+						continue;
+					}
+
+					TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(LOD));
+					for (TManagedPtr<const FMesh>& Mesh : MutableLOD->Meshes)
+					{
+						if (!HasProfile(Mesh))
+						{
+							continue;
+						}
+
+						TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(Mesh));
+						MeshBakeSkinWeightProfileInline(MutableMesh.Get(), ProfileName);
+						Mesh = MutableMesh;
+					}
+
+					LOD = MutableLOD;
+				}
 
 				StoreSkeletalMesh(Item, Result);
 				break;

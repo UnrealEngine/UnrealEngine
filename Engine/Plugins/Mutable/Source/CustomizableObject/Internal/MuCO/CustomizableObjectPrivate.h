@@ -1209,6 +1209,8 @@ enum class ECustomizableObjectVersions : int32
 
 	SkeletalMeshMergeBakeAddedOverlayMaterial,
 
+	SK_BAKESKINWEIGHTPROFILE,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

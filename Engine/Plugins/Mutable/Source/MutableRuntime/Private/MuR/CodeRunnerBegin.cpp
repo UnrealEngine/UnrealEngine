@@ -1242,6 +1242,17 @@ namespace UE::Mutable::Private
 					break;
 				}
 
+			case EOpType::SK_BAKESKINWEIGHTPROFILE:
+				{
+					check(!Item.bEvaluate);
+
+					FOperation::FSkeletalMeshBakeSkinWeightProfileArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshBakeSkinWeightProfileArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.Source, Item));
+
+					StoreNone(Item);
+					break;
+				}
+
 			case EOpType::SKO_CONVERT:
 				{
 					check(!Item.bEvaluate);	

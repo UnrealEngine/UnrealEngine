@@ -16,6 +16,7 @@
 #include "MuCOE/Nodes/CONodeSkeletalMeshClampLODs.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshCollapseMeshSections.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshRemapUVs.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshBakeSkinWeightProfile.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshMerge.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshModify.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshMorph.h"
@@ -43,6 +44,7 @@
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshCollapseMeshSections.h"
 #include "MuT/NodeSkeletalMeshRemapUVs.h"
+#include "MuT/NodeSkeletalMeshBakeSkinWeightProfile.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
@@ -548,6 +550,46 @@ namespace UE::Mutable::Private
 		return SkeletalMeshConvertNode;
 	}
 
+	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMeshBakeSkinWeightProfile(const UCONodeSkeletalMeshBakeSkinWeightProfile& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		// Source Skeletal Mesh
+		Ptr<NodeSkeletalMesh> Result;
+
+		const UEdGraphPin* SkeletalMeshPin = Node.SkeletalMeshPinReference.Get();
+		check(SkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SkeletalMeshPin))
+		{
+			Result = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("SkeletalMeshBakeSkinWeightProfile_MissingSkeletalMeshConnection", "Missing Skeletal Mesh Connection. Bake Skin Weight Profile nodes require a Skeletal Mesh.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+			return Result;
+		}
+
+		// Profile names. Each profile is baked by its own operation, chained in the order of the pins.
+		const TArray<FName> ProfileNames = Node.GetProfileNames(GenerationContext);
+		if (ProfileNames.IsEmpty())
+		{
+			const FText Message = LOCTEXT("SkeletalMeshBakeSkinWeightProfile_MissingProfileName", "Missing Skin Weight Profile name. No profile will be baked.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+		}
+
+		for (const FName ProfileName : ProfileNames)
+		{
+			Ptr<NodeSkeletalMeshBakeSkinWeightProfile> BakeNode = new NodeSkeletalMeshBakeSkinWeightProfile();
+			BakeNode->SetMessageContext(&Node);
+			BakeNode->ProfileName = ProfileName;
+			BakeNode->Source = Result;
+
+			Result = BakeNode;
+		}
+
+		return Result;
+	}
+
+
 	Ptr<NodeSkeletalMeshTransformWithBone> GenerateMutableSkeletalMeshTransformWithBone(const UCONodeSkeletalMeshTransformWithBone& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshTransformWithBone> TransformNode = new NodeSkeletalMeshTransformWithBone();
@@ -872,6 +914,10 @@ namespace UE::Mutable::Private
 		else if (UCONodeSkeletalMeshRemapUVs* SkeletalMeshRemapUVsNode = Cast<UCONodeSkeletalMeshRemapUVs>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshRemapUVs(*SkeletalMeshRemapUVsNode, GenerationContext, Options);
+		}
+		else if (const UCONodeSkeletalMeshBakeSkinWeightProfile* SkeletalMeshBakeSkinWeightProfileNode = Cast<UCONodeSkeletalMeshBakeSkinWeightProfile>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshBakeSkinWeightProfile(*SkeletalMeshBakeSkinWeightProfileNode, GenerationContext, Options);
 		}
 		else if (UCONodeSkeletalMeshTransformWithBone* SkeletalMeshTransformWithBone = Cast<UCONodeSkeletalMeshTransformWithBone>(Node))
 		{

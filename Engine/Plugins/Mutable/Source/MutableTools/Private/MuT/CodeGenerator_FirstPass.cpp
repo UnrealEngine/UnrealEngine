@@ -50,6 +50,7 @@
 #include "MuT/NodeSkeletalMeshClampLODs.h"
 #include "MuT/NodeSkeletalMeshCollapseMeshSections.h"
 #include "MuT/NodeSkeletalMeshRemapUVs.h"
+#include "MuT/NodeSkeletalMeshBakeSkinWeightProfile.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshConditional.h"
 #include "MuT/NodeSkeletalMeshObjectConditional.h"
@@ -288,6 +289,10 @@ namespace UE::Mutable::Private
 		else if (Root->GetType() == NodeSkeletalMeshRemapUVs::GetStaticType())
 		{
 			Generate_SkeletalMeshRemapUVs(static_cast<const NodeSkeletalMeshRemapUVs*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshBakeSkinWeightProfile::GetStaticType())
+		{
+			Generate_SkeletalMeshBakeSkinWeightProfile(static_cast<const NodeSkeletalMeshBakeSkinWeightProfile*>(Root));
 		}
 		else if (Root->GetType()->IsA(NodePrimitive::GetStaticType()))
 		{
@@ -996,6 +1001,23 @@ namespace UE::Mutable::Private
 
 
 	void FirstPassGenerator::Generate_SkeletalMeshRemapUVs(const NodeSkeletalMeshRemapUVs* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+
+		ConditionContext.Push(nullptr, true);
+
+		const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+		bIsSkeletalMeshEntryPoint = false;
+
+		Generate_Generic(InNode->Source.get());
+
+		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+
+		ConditionContext.Pop();
+	}
+
+
+	void FirstPassGenerator::Generate_SkeletalMeshBakeSkinWeightProfile(const NodeSkeletalMeshBakeSkinWeightProfile* InNode)
 	{
 		AddSkeletalMeshDataForNode(InNode);
 

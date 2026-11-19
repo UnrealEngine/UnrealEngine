@@ -20,7 +20,9 @@
 #include "MuT/ASTOpSkeletalMeshToMutable.h"
 #include "MuT/ASTOpSkeletalMeshTransform.h"
 #include "MuT/ASTOpSkeletalMeshTransformWithBone.h"
+#include "MuT/ASTOpSkeletalMeshBakeSkinWeightProfile.h"
 #include "MuT/NodeSkeletalMesh.h"
+#include "MuT/NodeSkeletalMeshBakeSkinWeightProfile.h"
 #include "MuT/NodeSkeletalMeshClampLODs.h"
 #include "MuT/NodeSkeletalMeshClipWithPrimitive.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
@@ -114,6 +116,10 @@ namespace UE::Mutable::Private
 
 		case Node::EType::SkeletalMeshRemapUVs:
 			GenerateSkeletalMesh_RemapUVs(Result, Options, static_cast<const NodeSkeletalMeshRemapUVs*>(Node.get()));
+			break;
+
+		case Node::EType::SkeletalMeshBakeSkinWeightProfile:
+			GenerateSkeletalMesh_BakeSkinWeightProfile(Result, Options, static_cast<const NodeSkeletalMeshBakeSkinWeightProfile*>(Node.get()));
 			break;
 
 		case Node::EType::SkeletalMeshReshape:
@@ -541,6 +547,20 @@ namespace UE::Mutable::Private
     	FMemory::Memcpy(RemapUVsOp->UVSources, Node->UVSources, sizeof(Node->UVSources));
 
     	OutResult.SkeletalMeshOp = RemapUVsOp;
+	}
+
+
+	void CodeGenerator::GenerateSkeletalMesh_BakeSkinWeightProfile(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshBakeSkinWeightProfile* Node)
+	{
+		Ptr<ASTOpSkeletalMeshBakeSkinWeightProfile> Op = new ASTOpSkeletalMeshBakeSkinWeightProfile();
+
+		FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
+		GenerateSkeletalMesh(SkeletalMeshGenerationResult, Options, Node->Source);
+		Op->Source = SkeletalMeshGenerationResult.SkeletalMeshOp;
+
+		Op->ProfileName = Node->ProfileName;
+
+		OutResult.SkeletalMeshOp = Op;
 	}
 
 

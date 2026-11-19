@@ -144,6 +144,7 @@
 #include "Nodes/CONodeSkeletalMeshBreak_V2.h"
 #include "Nodes/CONodeSkeletalMeshClampLODs.h"
 #include "Nodes/CONodeSkeletalMeshRemapUVs.h"
+#include "Nodes/CONodeSkeletalMeshBakeSkinWeightProfile.h"
 #include "Nodes/CONodeSkeletalMeshCollapseMeshSections.h"
 #include "Nodes/CONodeTransformWithBone.h"
 #include "Nodes/CONodeTransformInMesh.h"
@@ -611,6 +612,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshClampLODs>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshCollapseMeshSections>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshRemapUVs>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshBakeSkinWeightProfile>(),
 		};
 
 		AddNewNodeCategoryActionsFiltered(DeveloperModeMeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_SkeletalMesh), GeneralGrouping, Filter);

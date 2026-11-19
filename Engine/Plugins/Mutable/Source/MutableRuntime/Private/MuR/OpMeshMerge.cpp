@@ -616,7 +616,84 @@ namespace OpMeshMergeClothInternal
 		}
 	}
 
-	
+
+	/**
+	 * Remap the bone indices of the merged SkinWeightProfiles that come from the second mesh, the same way the bone
+	 * indices of its vertices are remapped when the BoneMaps are merged. The influences of the first mesh are stored
+	 * first in the merged profiles and keep their indices.
+	 */
+	void RemapMergedSkinWeightProfilesBoneIndices(FMesh& Result, const FMesh& First, TConstArrayView<uint16> RemappedBoneMapIndices, const bool bUse16BitBoneIndex)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(RemapSkinWeightProfilesBones);
+
+		for (FSkinWeightProfile& Profile : Result.SkinWeightProfiles)
+		{
+			// Descriptor meshes only have the metadata.
+			if (Profile.BoneIDs.IsEmpty() || Profile.NumBoneInfluences == 0)
+			{
+				continue;
+			}
+
+			// Remapped indices may not fit in 8 bits. Use the same format as the bone indices of the vertices.
+			if (bUse16BitBoneIndex && !Profile.bUse16BitBoneIndex)
+			{
+				const int32 NumBoneIndices = Profile.BoneIDs.Num();
+
+				TArray<uint8> BoneIDs;
+				BoneIDs.SetNumUninitialized(NumBoneIndices * 2);
+
+				uint16* TypedBoneIDs = reinterpret_cast<uint16*>(BoneIDs.GetData());
+				for (int32 Index = 0; Index < NumBoneIndices; ++Index)
+				{
+					TypedBoneIDs[Index] = Profile.BoneIDs[Index];
+				}
+
+				Profile.BoneIDs = MoveTemp(BoneIDs);
+				Profile.bUse16BitBoneIndex = true;
+			}
+
+			// Number of bone indices of the profile that come from the first mesh.
+			int32 NumFirstBoneIndices = 0;
+
+			const FSkinWeightProfile* FirstProfile = First.SkinWeightProfiles.FindByPredicate(
+				[&Profile](const FSkinWeightProfile& Other) { return Other.Name == Profile.Name; });
+
+			if (FirstProfile && FirstProfile->NumBoneInfluences > 0)
+			{
+				const int32 FirstBoneIndexSize = FirstProfile->bUse16BitBoneIndex ? 2 : 1;
+				const int32 NumFirstWeights = FirstProfile->BoneIDs.Num() / (FirstProfile->NumBoneInfluences * FirstBoneIndexSize);
+
+				NumFirstBoneIndices = NumFirstWeights * Profile.NumBoneInfluences;
+			}
+
+			const int32 NumRemappedBoneMapIndices = RemappedBoneMapIndices.Num();
+
+			if (Profile.bUse16BitBoneIndex)
+			{
+				uint16* BoneIDs = reinterpret_cast<uint16*>(Profile.BoneIDs.GetData());
+				const int32 NumBoneIndices = Profile.BoneIDs.Num() / 2;
+
+				for (int32 Index = NumFirstBoneIndices; Index < NumBoneIndices; ++Index)
+				{
+					// be defensive
+					BoneIDs[Index] = BoneIDs[Index] < NumRemappedBoneMapIndices ? RemappedBoneMapIndices[BoneIDs[Index]] : 0;
+				}
+			}
+			else
+			{
+				uint8* BoneIDs = Profile.BoneIDs.GetData();
+				const int32 NumBoneIndices = Profile.BoneIDs.Num();
+
+				for (int32 Index = NumFirstBoneIndices; Index < NumBoneIndices; ++Index)
+				{
+					// be defensive
+					BoneIDs[Index] = BoneIDs[Index] < NumRemappedBoneMapIndices ? static_cast<uint8>(RemappedBoneMapIndices[BoneIDs[Index]]) : 0;
+				}
+			}
+		}
+	}
+
+
 	void MeshMerge(FMesh* Result, const TManagedPtr<const FMesh>& pFirst, const TManagedPtr<const FMesh>& pSecond, bool bMergeSurfaces)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshMerge);
@@ -1716,6 +1793,12 @@ namespace OpMeshMergeClothInternal
 		// SkinWeightProfiles
 		//-----------------
 		SkeletalMeshConversionUtils::MeshMergeSkinWeightProfiles(*Result, { pFirst, pSecond });
+
+		// The bone indices of the profiles index the BoneMap, like the ones of the vertices.
+		if (bRemapBoneIndices && !Result->SkinWeightProfiles.IsEmpty())
+		{
+			RemapMergedSkinWeightProfilesBoneIndices(*Result, *pFirst, RemappedBoneMapIndices, MaxNumBonesInBoneMaps > MAX_uint8);
+		}
 
 		// Streamed Resources
 		Result->AssetUserDataIds = pFirst->AssetUserDataIds;
