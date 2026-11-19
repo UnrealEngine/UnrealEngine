@@ -2,6 +2,7 @@
 
 #include "AnimNode/RigUnit_RunAnimNode_v2.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "Engine/SkeletalMesh.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "Module/AnimNextModuleInstance.h"
@@ -12,6 +13,7 @@
 #include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeTrace.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
 #include "ObjectTrace.h"
 #include "Graph/VirtualValueBundle_ValueBundle.h"
@@ -35,6 +37,32 @@ FRunAnimNodeWorkData_v2::~FRunAnimNodeWorkData_v2()
 	}
 
 	GCReferences = nullptr;
+}
+
+FString FRigUnit_RunAnimNode_v2::GetUnitSubTitle() const
+{
+#if WITH_EDITORONLY_DATA
+	// Read the base node, not the baked node.
+	// With modifiers, the baked node is the outermost modifier, and a modifier can carry an asset of its own.
+	const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& BaseNode = AnimNode.GetBase();
+	if (const UE::UAF::FUAFAnimNodeDesc* BaseDesc = BaseNode.GetPtr())
+	{
+		if (const UE::UAF::IUAFAnimNodeDescHasAsset* HasAsset = UE::UAF::Cast<UE::UAF::IUAFAnimNodeDescHasAsset>(BaseDesc))
+		{
+			const UObject* Asset = HasAsset->GetAsset();
+			// A base node hides its asset widget when it has no constant asset to show, such as a motion matching node with bound Databases.
+			if (Asset != nullptr && HasAsset->ShowAssetWidget())
+			{
+				// FAssetData names a Blueprint generated class, such as a Control Rig class, after its Blueprint asset, as the details header does.
+				return FAssetData(Asset, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering).AssetName.ToString();
+			}
+		}
+
+		return BaseNode.GetScriptStruct()->GetDisplayNameText().ToString();
+	}
+#endif
+
+	return FString();
 }
 
 FRigUnit_RunAnimNode_v2_Execute()
