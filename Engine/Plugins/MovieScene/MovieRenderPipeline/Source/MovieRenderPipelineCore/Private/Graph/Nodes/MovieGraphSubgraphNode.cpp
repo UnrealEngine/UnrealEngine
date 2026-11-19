@@ -170,6 +170,23 @@ FString UMovieGraphSubgraphNode::GetResolvedValueForOutputPin(const FName& InPin
 	return FString();
 }
 
+bool UMovieGraphSubgraphNode::GetResolvedValueForOutputPin(const FName& InPinName, const FMovieGraphTraversalContext* InContext, TObjectPtr<UMovieGraphValueContainer>& OutValueContainer) const
+{
+	if (const UMovieGraphConfig* Subgraph = SubgraphAsset.LoadSynchronous())
+	{
+		for (UMovieGraphOutput* Output : Subgraph->GetOutputs())
+		{
+			if (Output && (FName(Output->GetMemberName()) == InPinName))
+			{
+				OutValueContainer = Output;
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 #if WITH_EDITOR
 void UMovieGraphSubgraphNode::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {

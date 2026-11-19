@@ -92,6 +92,23 @@ FString UMovieGraphInputNode::GetResolvedValueForOutputPin(const FName& InPinNam
 	return FString();
 }
 
+bool UMovieGraphInputNode::GetResolvedValueForOutputPin(const FName& InPinName, const FMovieGraphTraversalContext* InContext, TObjectPtr<UMovieGraphValueContainer>& OutValueContainer) const
+{
+	if (const UMovieGraphConfig* Graph = GetGraph())
+	{
+		for (UMovieGraphInput* Input : Graph->GetInputs())
+		{
+			if (Input && (FName(Input->GetMemberName()) == InPinName))
+			{
+				OutValueContainer = Input;
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 bool UMovieGraphInputNode::CanBeDisabled() const
 {
 	return false;

@@ -28,6 +28,7 @@ public:
 	UE_API virtual TArray<FMovieGraphPinProperties> GetOutputPinProperties() const override;
 	UE_API virtual FString GetResolvedValueForOutputPin(const FName& InPinName, const FMovieGraphTraversalContext* InContext) const override;
 	UE_API virtual bool GetResolvedValueForOutputPin(const FName& InPinName, const FMovieGraphTraversalContext* InContext, TObjectPtr<UMovieGraphValueContainer>& OutValueContainer) const override;
+	UE_API virtual bool ResolveValueForOutputPin(const FName& InPinName, const FMovieGraphEvaluationContext& InContext, FString& OutResolvedValue) const override;
 
 	/** Gets the variable that this node represents. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")

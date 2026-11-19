@@ -183,6 +183,15 @@ public:
 	}
 
 	/**
+	 * Resolves the value of a named output pin with the full evaluation context, which includes the subgraph stack that was in effect when
+	 * this node was reached and the nodes whose values are currently being resolved. Returns true if a value was resolved, and provides its
+	 * serialized representation in OutResolvedValue (which may legitimately be empty, eg, for an empty string). Nodes that resolve the values
+	 * of their own input pins (eg, operator nodes) override this. The default implementation first uses the value-container overload of
+	 * GetResolvedValueForOutputPin(), which supports empty values, then falls back to the string overload, where empty means unresolved.
+	 */
+	MOVIERENDERPIPELINECORE_API virtual bool ResolveValueForOutputPin(const FName& InPinName, const FMovieGraphEvaluationContext& InContext, FString& OutResolvedValue) const;
+
+	/**
 	 * Gets the descriptions of properties which can be dynamically added to the node. These types of properties
 	 * do not correspond to a UPROPERTY defined on the node itself.
 	 *
@@ -272,6 +281,20 @@ public:
 	{
 		return nullptr;
 	}
+
+	/**
+	 * Determines if the node can change the types of its pins to match InPin, so that it can be connected to InPin. For example, a comparison
+	 * node can change the type of its inputs to match an output pin. Nodes whose pin types are fixed return false.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	MOVIERENDERPIPELINECORE_API virtual bool CanAdoptPinType(const UMovieGraphPin* InPin) const;
+
+	/**
+	 * Changes the types of the node's pins to match InPin (see CanAdoptPinType()), eg, before connecting the node to InPin. This doesn't
+	 * connect the node. Returns false, and changes nothing, if the node can't adopt InPin's type.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	MOVIERENDERPIPELINECORE_API virtual bool AdoptPinType(const UMovieGraphPin* InPin);
 
 	/** Toggles the promotion of the property with the given name to a pin on the node. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
