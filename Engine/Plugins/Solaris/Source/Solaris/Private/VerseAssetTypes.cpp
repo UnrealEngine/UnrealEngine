@@ -26,7 +26,6 @@
 #include "VerseInteropTypes.h"
 #include "VerseScope.h"
 #include "UObject/Package.h"
-#include "uLang/Common/Algo/Cases.h"
 #include "uLang/Parser/ReservedSymbols.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "ULangUEUtils.h"
@@ -711,10 +710,6 @@ struct AUTORTFM_DISABLE FGeneratorContext
 	const bool bIsSceneGraphAnimationEnabled;
 	const bool bIsSkeletalMeshAsComponentEnabled;
 	const bool bDefsInClasses;
-	/// Controls if asset type reflection is limited to implementations belonging to this plugin or its dependencies.
-	bool bReflectTypesFromAllPlugins = false;
-	/// The names of the plugins that this package may use types from.
-	TSet<FString> CachedUseAssetTypesFromPlugins;
 
 	// Outputs from calling GenerateAssetManifest
 	TSet<uLang::CUTF8String>& OutDependencyPackages;
@@ -845,7 +840,7 @@ namespace
 
 // Bump GAssetManifestCacheVersion whenever verse asset manifest generation logic changes.
 // Bump GTypeSystemCacheVersion whenever KnownAssetTypes registration/type system changes.
-static constexpr FGuid GAssetManifestCacheVersion(0xA1720196, 0x9669464E, 0x9285370E, 0x284864AD);
+static constexpr FGuid GAssetManifestCacheVersion(0x23C3E51E, 0x625C49A1, 0xA90481C0, 0x2FA94944);
 static constexpr FGuid GTypeSystemCacheVersion(0x1E3F9B47, 0xC6A28D50, 0x73E4012C, 0xB95D8A67);
 
 // Per-asset payload stored in DDC. Captures everything Fragment.Function() writes for one asset.
@@ -952,19 +947,8 @@ namespace
 									((AssetRemapBits & 1)					? 1 << 5 : 0) |
 									((AssetRemapBits & 2)					? 1 << 6 : 0) |
 									(Verse::CVarFullyQualifyModulesInManifest.GetValueOnAnyThread() ? 1 << 8 : 0) |
-									(Context.bIsSkeletalMeshAsComponentEnabled	? 1 << 9 : 0) |
-									(!Context.bReflectTypesFromAllPlugins	? 1 << 10 : 0);
+									(Context.bIsSkeletalMeshAsComponentEnabled	? 1 << 9 : 0);
 		KeyBuilder << ConfigBits;
-
-		if (!Context.bReflectTypesFromAllPlugins)
-		{
-			TArray<FString> AllowedMountPoints = Context.CachedUseAssetTypesFromPlugins.Array();
-			AllowedMountPoints.Sort();
-			for (const FString& MountPoint : AllowedMountPoints)
-			{
-				KeyBuilder << MountPoint;
-			}
-		}
 		KeyBuilder << Context.EffectiveVerseVersion;
 		KeyBuilder << Context.VerseUploadedAtFNVersion;
 
@@ -1046,11 +1030,7 @@ private:
 		UVerseClass* VerseClass, 
 		const FVniTypeDesc* ClassDesc);
 
-	bool IsAssetTypeReflectable(const FGeneratorContext& Ctx, const FAssetType& AssetType) const;
-
-	const FAssetType* FindReflectableAssetType(FGeneratorContext& Ctx, const FAssetData& Asset, const FTopLevelAssetPath& AssetClassPath) const;
-
-	const FAssetType* FindAssetTypeForClass(FGeneratorContext& Ctx, const FAssetData& Asset, const FTopLevelAssetPath& AssetClassPath) const;
+	const FAssetType* FindAssetTypeForClass(const FTopLevelAssetPath& AssetClassPath) const;
 
 	const FAssetType* FindAssetType(
 		FGeneratorContext& Ctx,
@@ -1323,47 +1303,6 @@ uLang::CUTF8String FKnownAssetTypesImpl::GenerateAssetManifest(
 	}
 
 	FGeneratorContext Ctx(Settings, PackageName, bRequiresInternalAPI, OutDependencyPackages, OutClassImports);
-
-	// NOTE: (yiliang.siew) User-scoped plugins get to utilize asset reflection from any currently loaded plugin
-	// since they don't have their dependencies explicitly specified in the UPlugin descriptors - those are determined
-	// later on during staging.
-	if (Settings._VerseScope == uLang::Cases<uLang::EVerseScope::PublicUser, uLang::EVerseScope::InternalUser>)
-	{
-		Ctx.bReflectTypesFromAllPlugins = true;
-	}
-	else
-	{
-		// NOTE: (yiliang.siew) Walks plugin dependencies transitively and caches which plugins are in the allowlist.
-		TArray<FString> PendingMountPoints;
-		PendingMountPoints.Add(Verse::FPackageName::GetMountPointName(*FULangConversionUtils::ULangStrToFString(PackageName)));
-		if (BaseAssetType && BaseAssetType->ClassDesc.VersePackageDesc && BaseAssetType->ClassDesc.VersePackageDesc->Name.MountPointName)
-		{
-			PendingMountPoints.Add(BaseAssetType->ClassDesc.VersePackageDesc->Name.MountPointName);
-		}
-
-		IPluginManager& PluginManager = IPluginManager::Get();
-		while (!PendingMountPoints.IsEmpty())
-		{
-			const FString MountPoint = PendingMountPoints.Pop(EAllowShrinking::No);
-			bool bAlreadyAllowed = false;
-			Ctx.CachedUseAssetTypesFromPlugins.Add(MountPoint, &bAlreadyAllowed);
-			if (bAlreadyAllowed)
-			{
-				continue;
-			}
-
-			if (const TSharedPtr<IPlugin> Plugin = PluginManager.FindPlugin(MountPoint))
-			{
-				for (const FPluginReferenceDescriptor& Dependency : Plugin->GetDescriptor().Plugins)
-				{
-					if (Dependency.bEnabled && !Dependency.bOptional)
-					{
-						PendingMountPoints.Add(Dependency.Name);
-					}
-				}
-			}
-		}
-	}
 
 	// Compute per-asset DDC keys using PackageSavedHash (asset identity).
 	// 
@@ -1856,35 +1795,10 @@ void FKnownAssetTypesImpl::ReflectAssetsForModule(
 	}
 }
 
-bool FKnownAssetTypesImpl::IsAssetTypeReflectable(const FGeneratorContext& Ctx, const FAssetType& AssetType) const
-{
-	if (Ctx.bReflectTypesFromAllPlugins)
-	{
-		return true;
-	}
-
-	const FVniPackageDesc* PackageDesc = AssetType.ClassDesc.VersePackageDesc;
-	return PackageDesc && PackageDesc->Name.MountPointName
-		&& Ctx.CachedUseAssetTypesFromPlugins.Contains(FString(PackageDesc->Name.MountPointName));
-}
-
-const Verse::AssetReflection::FAssetType* FKnownAssetTypesImpl::FindReflectableAssetType(FGeneratorContext& Ctx, const FAssetData& Asset, const FTopLevelAssetPath& AssetClassPath) const
+// Given an asset class path, return the FAssetType of that class or of its nearest known superclass
+const Verse::AssetReflection::FAssetType* FKnownAssetTypesImpl::FindAssetTypeForClass(const FTopLevelAssetPath& AssetClassPath) const
 {
 	const FAssetType* AssetType = TranslationMap.Find(AssetClassPath);
-	if (AssetType && !IsAssetTypeReflectable(Ctx, *AssetType))
-	{
-		UE_LOGF(LogSolaris, Warning,
-			"Asset reflection for package `%ls` will not reflect asset `%ls` as Verse asset type `%ls` from Verse package `%ls`: the plugin that owns that type is not a dependency of this plugin.",
-			*FULangConversionUtils::ULangStrToFString(Ctx.PackageName), *Asset.GetObjectPathString(), AssetType->ClassDesc.UEName, AssetType->ClassDesc.VersePackageName);
-		return nullptr;
-	}
-	return AssetType;
-}
-
-// Given an asset class path, return the FAssetType of that class or of its nearest known superclass
-const Verse::AssetReflection::FAssetType* FKnownAssetTypesImpl::FindAssetTypeForClass(FGeneratorContext& Ctx, const FAssetData& Asset, const FTopLevelAssetPath& AssetClassPath) const
-{
-	const FAssetType* AssetType = FindReflectableAssetType(Ctx, Asset, AssetClassPath);
 	if (!AssetType)
 	{
 		// If this class is unknown see if any of its superclasses are known
@@ -1903,7 +1817,7 @@ const Verse::AssetReflection::FAssetType* FKnownAssetTypesImpl::FindAssetTypeFor
 					{
 						break;
 					}
-					AssetType = FindReflectableAssetType(Ctx, Asset, Class->GetClassPathName());
+					AssetType = TranslationMap.Find(Class->GetClassPathName());
 				} while (!AssetType);
 			}
 		}
@@ -1917,12 +1831,12 @@ const Verse::AssetReflection::FAssetType* FKnownAssetTypesImpl::FindAssetType(
 	const FAssetData& Asset,
 	const FAssetData& RedirectorTarget) const
 {
-	const FAssetType* AssetType = FindAssetTypeForClass(Ctx, Asset, Asset.AssetClassPath);
+	const FAssetType* AssetType = FindAssetTypeForClass(Asset.AssetClassPath);
 
 	// Is this a redirector?
 	if (Ctx.bAllowRedirectorReflection && (AssetType == nullptr) && Asset.IsRedirector())
 	{
-		AssetType = FindAssetTypeForClass(Ctx, RedirectorTarget, RedirectorTarget.AssetClassPath);
+		AssetType = FindAssetTypeForClass(RedirectorTarget.AssetClassPath);
 	}
 	return AssetType;
 }
