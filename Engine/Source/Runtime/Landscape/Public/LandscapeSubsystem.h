@@ -283,6 +283,8 @@ private:
 	// Grass creation stays prioritized for grass.CameraCutPrioritizeSeconds after a grass camera jumps, in game worlds
 	bool bIsGrassCreationPrioritizedByCameraCut = false;
 	double GrassCameraCutPrioritizedEndTime = 0.0;
+
+	// Grass cameras of the last update that had cameras, to detect grass camera cuts
 	TArray<FVector> PreviousGrassCameras;
 
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)

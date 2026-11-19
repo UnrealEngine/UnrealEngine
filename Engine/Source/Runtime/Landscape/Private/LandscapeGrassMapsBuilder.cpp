@@ -138,12 +138,6 @@ static FAutoConsoleVariableRef CVarGrassMapGuardBandDiscardMultiplier(
 	GGrassMapGuardBandDiscardMultiplier,
 	TEXT("Used to control discarding in the grass map runtime generation system. Approximate range, 1-4. Multiplied by the cull distance to control when we discard grass maps."));
 
-float GGrassMapCameraCutTranslationThreshold = 10000.0f;
-static FAutoConsoleVariableRef CVarCameraCutTranslationThreshold(
-	TEXT("grass.GrassMap.CameraCutTranslationThreshold"),
-	GGrassMapCameraCutTranslationThreshold,
-	TEXT("The maximum camera translation distance in centimeters allowed between two frames before we consider it a camera cut and grass map priorities are immediately recalculated."));
-
 DECLARE_CYCLE_STAT(TEXT("Update Component GrassMap "), STAT_UpdateComponentGrassMaps, STATGROUP_Foliage);
 DECLARE_CYCLE_STAT(TEXT("Prioritize Pending GrassMaps"), STAT_PrioritizePendingGrassMaps, STATGROUP_Foliage);
 DECLARE_CYCLE_STAT(TEXT("Render GrassMap"), STAT_RenderGrassMap, STATGROUP_Foliage);
@@ -153,7 +147,6 @@ DECLARE_CYCLE_STAT(TEXT("Remove Grass Instances"), STAT_RemoveGrassInstances, ST
 FLandscapeGrassMapsBuilder::FLandscapeGrassMapsBuilder(UWorld* InOwner, FLandscapeTextureStreamingManager& InTextureStreamingManager)
 	: World(InOwner)
 	, TextureStreamingManager(InTextureStreamingManager)
-	, PreviousCameraHashGrid(GGrassMapCameraCutTranslationThreshold, FVector(TNumericLimits<double>::Lowest()))
 #if WITH_EDITOR
 	, OutdatedGrassMapCount(0)
 	, GrassMapsLastCheckTime(0)
@@ -618,7 +611,11 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 	return bChanged;
 }
 
-void FLandscapeGrassMapsBuilder::StartPrioritizedGrassMapGeneration(const TArray<FVector>& Cameras, int32 MaxComponentsToStart, bool bOnlyWhenCloserThanEvictionRange)
+void FLandscapeGrassMapsBuilder::StartPrioritizedGrassMapGeneration(
+	const TArray<FVector>& Cameras,
+	bool bForceRecalculateAllPriorities,
+	int32 MaxComponentsToStart,
+	bool bOnlyWhenCloserThanEvictionRange)
 {
 	SCOPE_CYCLE_COUNTER(STAT_PrioritizePendingGrassMaps);
 
@@ -630,7 +627,7 @@ void FLandscapeGrassMapsBuilder::StartPrioritizedGrassMapGeneration(const TArray
 	if (PendingCount)
 	{
 		// determine if we need to recalculate all the pending component heap priorities
-		bool bRecalculateAllPriorities = (FirstNewPendingComponent == 0);
+		bool bRecalculateAllPriorities = bForceRecalculateAllPriorities || (FirstNewPendingComponent == 0);
 
 		// check if scales have changed
 		const float MustHaveDistanceScale = GGrassMapGuardBandMultiplier * GGrassCullDistanceScale;
@@ -638,31 +635,6 @@ void FLandscapeGrassMapsBuilder::StartPrioritizedGrassMapGeneration(const TArray
 		{
 			bRecalculateAllPriorities = true;
 			LastMustHaveDistanceScale = MustHaveDistanceScale;
-		}
-
-		if (!bRecalculateAllPriorities)
-		{
-			// check if cameras jumped suddenly
-			// TODO [chris.tchou] : This is calculated in FViewInfo already - See GCameraCutTranslationThreshold
-			// however, we would need to somehow pass that info through to the FStreamingViewInfos, (and ideally flag position-only cuts as we don't care about angle)
-			float ThresholdSquared = GGrassMapCameraCutTranslationThreshold * GGrassMapCameraCutTranslationThreshold;
-			for (const FVector& CameraPos : Cameras)
-			{
-				TPair<FVector, double> Found = PreviousCameraHashGrid.FindAnyInRadius(CameraPos, GGrassMapCameraCutTranslationThreshold, [CameraPos](const FVector& OtherDistanceSqFunc) { return FVector::DistSquared(CameraPos, OtherDistanceSqFunc); });
-				if (Found.Value > ThresholdSquared)
-				{
-					// did not find any previous cameras within the threshold distance, implies the camera must have jumped farther than that distance
-					bRecalculateAllPriorities = true;
-					break;
-				}
-			}
-		}
-
-		// record camera positions for next frame
-		PreviousCameraHashGrid.Reset(GGrassMapCameraCutTranslationThreshold);
-		for (const FVector& CameraPos : Cameras)
-		{
-			PreviousCameraHashGrid.InsertPointUnsafe(CameraPos, CameraPos);
 		}
 
 		if (bRecalculateAllPriorities)
@@ -811,10 +783,14 @@ bool FLandscapeGrassMapsBuilder::CanCurrentlyRender() const
 
 void FLandscapeGrassMapsBuilder::AmortizedUpdateGrassMaps(
 	const TArray<FVector>& Cameras,
+	bool bHasCameraCut,
 	bool bPrioritizeCreation,
 	bool bAllowStartGrassMapGeneration,
 	bool bAnyLandscapeActorHasGrassEnabled)
 {
+	const bool bForceRecalculateAllPriorities = bHasCameraCut || bHasUnprioritizedCameraUpdate;
+	bHasUnprioritizedCameraUpdate |= !Cameras.IsEmpty();
+
 #if !WITH_EDITOR
 	if (UE::Landscape::GetUseRuntimeGrassGeneration() == ELandscapeGrassRuntimeGeneration::NoRuntimeGeneration) // in cooked builds, we don't run any updates at all unless runtime generation is enabled
 	{
@@ -926,7 +902,8 @@ void FLandscapeGrassMapsBuilder::AmortizedUpdateGrassMaps(
 		const int32 AvailableStreamingSlots = AmortizedMaxStreaming - StreamingCount;
 		// do not build grass maps beyond eviction range if runtime generation is enabled
 		const bool bOnlyWhenCloserThanEvictionRange = (UseRuntimeGrassGeneration != ELandscapeGrassRuntimeGeneration::NoRuntimeGeneration);
-		StartPrioritizedGrassMapGeneration(Cameras, AvailableStreamingSlots, bOnlyWhenCloserThanEvictionRange);
+		StartPrioritizedGrassMapGeneration(Cameras, bForceRecalculateAllPriorities, AvailableStreamingSlots, bOnlyWhenCloserThanEvictionRange);
+		bHasUnprioritizedCameraUpdate = false;
 	}
 }
 

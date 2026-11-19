@@ -7,7 +7,6 @@
 #include "LandscapeComponent.h"
 #include "LandscapeTextureStreamingManager.h"
 #include "Containers/AllocatorFixedSizeFreeList.h"
-#include "Spatial/PointHashGrid3.h"
 
 class FLandscapeGrassWeightExporter;
 struct FScopedSlowTask;
@@ -69,7 +68,12 @@ public:
 	// if Cameras is empty, it considers all distances to be zero for update purposes:
 	//   - it won't evict anything for distance
 	//   - it will not start tracking (building grass maps) for any components
-	void AmortizedUpdateGrassMaps(const TArray<FVector>& Cameras, bool bPrioritizeCreation, bool bAllowStartGrassMapGeneration, bool bAnyLandscapeActorHasGrassEnabled);
+	void AmortizedUpdateGrassMaps(
+		const TArray<FVector>& Cameras,
+		bool bHasCameraCut,
+		bool bPrioritizeCreation,
+		bool bAllowStartGrassMapGeneration,
+		bool bAnyLandscapeActorHasGrassEnabled);
 
 	// synchronous build of grassmaps for a specific set of components
 	// returns true if it successfully makes all LandscapeComponents have up to date Grass Maps.
@@ -96,7 +100,11 @@ private:
 
 	// Start the grass map generation process on pending components in priority order
 	// (based on distance from the given Camera set) -- Cameras must not be empty.
-	void StartPrioritizedGrassMapGeneration(const TArray<FVector>& Cameras, int32 MaxComponentsToStart, bool bOnlyWhenCloserThanEvictionRange);
+	void StartPrioritizedGrassMapGeneration(
+		const TArray<FVector>& Cameras,
+		bool bForceRecalculateAllPriorities,
+		int32 MaxComponentsToStart,
+		bool bOnlyWhenCloserThanEvictionRange);
 	
 	enum class EComponentStage : uint8
 	{
@@ -247,15 +255,14 @@ private:
 	int32 FirstNewPendingComponent = TNumericLimits<int32>::Max();
 	int32 PendingUpdateAmortizationCounter = 0;
 	float LastMustHaveDistanceScale = 0.0f;			// used to detect spawn distance scales changing
+	// an update with cameras skipped prioritization: cameras may have cut or drifted since, so the next prioritization recalculates all priorities
+	bool bHasUnprioritizedCameraUpdate = false;
 
 	// state to amortize the update of components
 	FAmortizedUpdate AmortizedUpdate;
 
 	// system to manage texture streaming requests
 	FLandscapeTextureStreamingManager& TextureStreamingManager;
-
-	// hash grid storing previously used camera locations (to determine when cameras have jumped)
-	UE::Geometry::TPointHashGrid3<FVector, double> PreviousCameraHashGrid;
 
 	// tries to cancel any in flight operations and transition back to the Pending state
 	// returns true when the state has been successfully transitioned back to Pending
