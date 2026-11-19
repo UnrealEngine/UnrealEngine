@@ -13,6 +13,7 @@
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Engine/StaticMesh.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/ScopeExit.h"
 #include "NiagaraComponentRendererProperties.h"
@@ -99,6 +100,8 @@ BEGIN_DEFINE_SPEC(FNiagaraEditApiRenderersSpec, "Niagara.Editor.EditApi.Renderer
 	/** Script errors Call raised, which Python turns into exceptions. */
 	FString CaptureScriptErrors(TFunction<void()>&& Call)
 	{
+		// The capture claims the error but ThrowScriptException still logs it, and these errors are expected.
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogScript, ELogVerbosity::Error);
 		FScopedScriptExceptionCapture Capture;
 		FScopedScriptExceptionCapture::CallWithinScriptContext(MoveTemp(Call));
 		return Capture.GetCapturedMessage();
@@ -722,7 +725,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 				TestNotNull(FString::Printf(TEXT("%s takes bShouldTransact"), *Function->GetName()), Function->FindPropertyByName(NAME_ShouldTransact));
 			}
 		}
-		TestEqual(TEXT("The area exposes its six calls"), NumFunctions, 6);
+		TestEqual(TEXT("The area exposes its nine calls"), NumFunctions, 9);
 		TestTrue(TEXT("Ribbon shape vertices are Python types"), FNiagaraRibbonShapeCustomVertex::StaticStruct()->HasMetaData(NAME_PythonType));
 	});
 

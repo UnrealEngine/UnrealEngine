@@ -98,6 +98,11 @@ void FNiagaraRuntimeTestWorld::Destroy(bool bCollectGarbage)
 {
 	if (World != nullptr)
 	{
+		if (World->HasBegunPlay())
+		{
+			World->EndPlay(EEndPlayReason::Quit);
+		}
+
 		// The context is removed only after the world is destroyed, because world cleanup still destroys actors.
 		World->DestroyWorld(false);
 		if (bHasWorldContext && GEngine)

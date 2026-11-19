@@ -388,7 +388,7 @@ void FNiagaraParameterStoreSpec::Define()
 			}
 		});
 
-		It(TEXT("skips an invalid parameter with a warning and copies the rest"), [this]()
+		It(TEXT("skips and reports an invalid parameter, copying the rest"), [this]()
 		{
 			FNiagaraParameterStore Source;
 			AddFloatVec3Int(Source);

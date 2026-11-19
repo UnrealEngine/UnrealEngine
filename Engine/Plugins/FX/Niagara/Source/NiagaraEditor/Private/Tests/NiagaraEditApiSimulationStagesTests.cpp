@@ -12,6 +12,7 @@
 #include "EditApi/NiagaraEditApiUtilities.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
@@ -43,6 +44,8 @@ BEGIN_DEFINE_SPEC(FNiagaraEditApiSimulationStagesSpec, "Niagara.Editor.EditApi.S
 	/** Script errors Call raised, which Python turns into exceptions. */
 	FString CaptureScriptErrors(TFunction<void()>&& Call)
 	{
+		// The capture claims the error but ThrowScriptException still logs it, and these errors are expected.
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogScript, ELogVerbosity::Error);
 		FScopedScriptExceptionCapture Capture;
 		FScopedScriptExceptionCapture::CallWithinScriptContext(MoveTemp(Call));
 		return Capture.GetCapturedMessage();

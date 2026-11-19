@@ -373,7 +373,7 @@ bool FNiagaraSystemInstance::RequestCapture(const FGuid& RequestId)
 		return false;
 	}
 
-	UE_LOGF(LogNiagara, Warning, "Capture requested!");
+	UE_LOGF(LogNiagara, Log, "Capture requested!");
 
 	bWasSoloPriorToCaptureRequest = bSolo;
 	SetSolo(true);
