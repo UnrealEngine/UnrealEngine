@@ -2542,7 +2542,7 @@ void FKismetEditorUtilities::CreateNewBoundEventForActor(AActor* Actor, FName Ev
 				if (UEdGraph* TargetGraph = LSB->GetLastEditedUberGraph())
 				{
 					// Figure out a decent place to stick the node
-					const FVector2D NewNodePos = TargetGraph->GetGoodPlaceForNewNode();
+					const FVector2D NewNodePos = FVector2D(TargetGraph->GetGoodPlaceForNewNode());
 
 					// Create a new event node
 					UK2Node_ActorBoundEvent* EventNode = FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_ActorBoundEvent>(
@@ -2586,7 +2586,7 @@ void FKismetEditorUtilities::CreateNewBoundEventForClass(UClass* Class, FName Ev
 			if ( TargetGraph != nullptr )
 			{
 				// Figure out a decent place to stick the node
-				const FVector2D NewNodePos = TargetGraph->GetGoodPlaceForNewNode();
+				const FVector2D NewNodePos = FVector2D(TargetGraph->GetGoodPlaceForNewNode());
 
 				// Create a new event node
 				UK2Node_ComponentBoundEvent* EventNode = FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_ComponentBoundEvent>(

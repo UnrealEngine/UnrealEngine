@@ -13,7 +13,7 @@ class SRenameEditableTextBox;
 class SRenameWindow : public SWindow
 {
 	SLATE_BEGIN_ARGS(SRenameWindow)
-		: _ScreenPosition(FVector2D(0.f, 0.f))
+		: _ScreenPosition(FVector2f(0.f, 0.f))
 		, _OnTextCommitted()
 		, _OnVerifyTextChanged()
 		, _OnBeginTextEdit()

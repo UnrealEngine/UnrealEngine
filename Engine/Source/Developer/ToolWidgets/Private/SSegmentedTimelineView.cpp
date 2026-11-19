@@ -24,7 +24,7 @@ int32 SSegmentedTimelineView::OnPaint(const FPaintArgs& Args, const FGeometry& A
 
 FVector2D SSegmentedTimelineView::ComputeDesiredSize(float) const
 {
-	return UE::Slate::FDeprecateVector2DResult(DesiredSize.Get());
+	return FVector2D(DesiredSize.Get());
 }
 
 int32 SSegmentedTimelineView::PaintBlock(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const

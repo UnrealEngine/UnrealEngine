@@ -1613,7 +1613,7 @@ void SRigVMGraphNode::Tick(const FGeometry& AllottedGeometry, const double InCur
 
 	if((!UseLowDetailNodeContent()) && (LeftNodeBox != nullptr))
 	{
-		LastHighDetailSize = LeftNodeBox->GetTickSpaceGeometry().Size;
+		LastHighDetailSize = FVector2D(LeftNodeBox->GetTickSpaceGeometry().Size);
 	}
 }
 

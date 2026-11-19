@@ -106,7 +106,7 @@ void UCommonVideoPlayer::SetShouldMatchSize(bool bInMatchSize)
 		bMatchSize = bInMatchSize;
 		if (bMatchSize && MediaPlayer->IsReady())
 		{
-			VideoBrush.ImageSize = MediaPlayer->GetVideoTrackDimensions(INDEX_NONE, INDEX_NONE);
+			VideoBrush.ImageSize = FVector2f(MediaPlayer->GetVideoTrackDimensions(INDEX_NONE, INDEX_NONE));
 			if (MyImage)
 			{
 				MyImage->InvalidateImage();
@@ -205,7 +205,7 @@ void UCommonVideoPlayer::HandleMediaPlayerEvent(EMediaEvent EventType)
 	case EMediaEvent::MediaOpened:
 		if (bMatchSize)
 		{
-			VideoBrush.ImageSize = MediaPlayer->GetVideoTrackDimensions(INDEX_NONE, INDEX_NONE);
+			VideoBrush.ImageSize = FVector2f(MediaPlayer->GetVideoTrackDimensions(INDEX_NONE, INDEX_NONE));
 			if (MyImage)
 			{
 				MyImage->InvalidateImage();

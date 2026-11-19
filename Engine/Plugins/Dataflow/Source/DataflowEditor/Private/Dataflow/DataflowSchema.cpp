@@ -658,7 +658,7 @@ void UDataflowSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, con
 					continue;
 				}
 
-				if (UDataflowEdNode* DataflowEdNode = UE::Dataflow::FEditAssetUtils::AddNewNode(Graph, FDeprecateSlateVector2D(NodePosition), AssetObject->GetFName(), GetterNodeType, nullptr))
+				if (UDataflowEdNode* DataflowEdNode = UE::Dataflow::FEditAssetUtils::AddNewNode(Graph, FVector2D(NodePosition), AssetObject->GetFName(), GetterNodeType, nullptr))
 				{
 					NodePosition += NodeOffset;
 					if (TSharedPtr<FDataflowNode> DataflowNode = DataflowEdNode->GetDataflowNode())
@@ -920,7 +920,7 @@ FDataflowConnectionDrawingPolicy::FDataflowConnectionDrawingPolicy(int32 InBackL
 	, Schema((UDataflowSchema*)(InGraph->GetSchema()))
 {
 	ArrowImage = nullptr;
-	ArrowRadius = FVector2D::ZeroVector;
+	ArrowRadius = FVector2f::ZeroVector;
 }
 
 void FDataflowConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* OutputPin, UEdGraphPin* InputPin, /*inout*/ FConnectionParams& Params)

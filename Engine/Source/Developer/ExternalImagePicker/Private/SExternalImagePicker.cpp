@@ -305,7 +305,7 @@ TSharedPtr< FSlateDynamicImageBrush > SExternalImagePicker::LoadImageAsBrush( co
 		{
 			if (bRequiresSpecificSize)
 			{
-				if (Brush->ImageSize != RequiredImageDimensions)
+				if (Brush->ImageSize != FVector2f(RequiredImageDimensions))
 				{
 					ErrorHintWidget->SetError(FText::Format(
 						LOCTEXT("BadSizeHint", "Incorrect size ({0}x{1} but should be {2}x{3})"),

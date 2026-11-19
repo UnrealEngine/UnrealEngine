@@ -251,7 +251,7 @@ FNavigationSimulationWidgetNodePtr FNavigationSimulationWidgetNode::FromJson(con
 			float Scale = (float)StructJsonObject->GetNumberField(TEXT("Scale"));
 			FVector2D Translation;
 			ParseJsonValue(StructJsonObject->GetField<EJson::None>(TEXT("Translation")), Translation);
-			Out = FSlateLayoutTransform(Scale, Translation);
+			Out = FSlateLayoutTransform(Scale, FVector2f(Translation));
 		}
 		static void ParseJsonValue(const TSharedPtr<FJsonValue>& InJsonValue, FSlateRenderTransform& Out)
 		{
@@ -284,7 +284,7 @@ FNavigationSimulationWidgetNodePtr FNavigationSimulationWidgetNode::FromJson(con
 			FVector2D LocalSize;
 			ParseJsonValue(StructJsonObject->GetField<EJson::None>(TEXT("LocalSize")), LocalSize);
 
-			Out = FGeometry::MakeRoot(LocalSize, LayoutTransform, RenderTransform);
+			Out = FGeometry::MakeRoot(FVector2f(LocalSize), LayoutTransform, RenderTransform);
 		}
 		static void ParseJsonValue(const TSharedPtr<FJsonValue>& InJsonValue, FNavigationSimulationWidgetInfo& Out)
 		{

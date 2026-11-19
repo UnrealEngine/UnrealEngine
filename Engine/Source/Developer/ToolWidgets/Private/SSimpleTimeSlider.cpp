@@ -57,7 +57,7 @@ int32 SSimpleTimeSlider::OnPaint( const FPaintArgs& Args, const FGeometry& Allot
 
 FVector2D SSimpleTimeSlider::ComputeDesiredSize( float ) const
 {
-	return UE::Slate::FDeprecateVector2DResult(DesiredSize);
+	return FVector2D(DesiredSize);
 }
 
 /**

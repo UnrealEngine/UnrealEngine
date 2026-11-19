@@ -21,7 +21,7 @@ void UOptimusNode_Comment::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 bool UOptimusNode_Comment::SetSize(const UE::Slate::FDeprecateVector2DParameter& InSize)
 {
-	return GetActionStack()->RunAction<FOptimusCommentNodeAction_ResizeNode>(this, FVector2D(InSize));
+	return GetActionStack()->RunAction<FOptimusCommentNodeAction_ResizeNode>(this, FVector2f(InSize));
 }
 
 bool UOptimusNode_Comment::SetSizeDirect(const FVector2f& InNewSize)

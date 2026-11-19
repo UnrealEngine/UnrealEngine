@@ -71,7 +71,7 @@ UMaterialExpression* FMaterialEditorUtilities::CreateNewMaterialExpression(const
 	TSharedPtr<class IMaterialEditor> MaterialEditor = GetIMaterialEditorForObject(Graph);
 	if (MaterialEditor.IsValid())
 	{
-		return MaterialEditor->CreateNewMaterialExpression(NewExpressionClass, FDeprecateSlateVector2D(NodePos), bAutoSelect, bAutoAssignResource, Graph);
+		return MaterialEditor->CreateNewMaterialExpression(NewExpressionClass, FVector2D(FVector2f(NodePos)), bAutoSelect, bAutoAssignResource, Graph);
 	}
 	return nullptr;
 }

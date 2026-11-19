@@ -208,7 +208,7 @@ UEdGraphNode* FMaterialGraphSchemaAction_NewComposite::SpawnNode(UEdGraph* Paren
 {
 	const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "MaterialEditorNewComposite", "Material Editor: New Composite"));
 
-	UMaterialExpressionComposite* NewComposite = FMaterialEditorUtilities::CreateNewMaterialExpressionComposite(ParentGraph, FDeprecateSlateVector2D(Location));
+	UMaterialExpressionComposite* NewComposite = FMaterialEditorUtilities::CreateNewMaterialExpressionComposite(ParentGraph, FVector2D(Location));
 
 	if (NewComposite)
 	{
@@ -225,7 +225,7 @@ UEdGraphNode* FMaterialGraphSchemaAction_NewComment::PerformAction(class UEdGrap
 {
 	const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "MaterialEditorNewComment", "Material Editor: New Comment") );
 
-	UMaterialExpressionComment* NewComment = FMaterialEditorUtilities::CreateNewMaterialExpressionComment(ParentGraph, FDeprecateSlateVector2D(Location));
+	UMaterialExpressionComment* NewComment = FMaterialEditorUtilities::CreateNewMaterialExpressionComment(ParentGraph, FVector2D(Location));
 
 	if (NewComment)
 	{
@@ -262,7 +262,7 @@ UEdGraphNode* FMaterialGraphSchemaAction_NewNamedRerouteUsage::PerformAction(cla
 
 UEdGraphNode* FMaterialGraphSchemaAction_Paste::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode/* = true*/)
 {
-	FMaterialEditorUtilities::PasteNodesHere(ParentGraph, FDeprecateSlateVector2D(Location));
+	FMaterialEditorUtilities::PasteNodesHere(ParentGraph, FVector2D(Location));
 	return NULL;
 }
 

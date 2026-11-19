@@ -34,7 +34,7 @@ UEdGraphNode* FTG_EdGraphSchemaAction_NewNode::CreateExpressionNode(UEdGraph* Pa
 	
 	if (NewExpressionNode)
 	{	
-		UTG_EdGraphNode* NewNode = TG_EdGraph->AddModelNode(NewExpressionNode, true, FDeprecateSlateVector2D(Location));
+		UTG_EdGraphNode* NewNode = TG_EdGraph->AddModelNode(NewExpressionNode, true, FVector2D(Location));
 		// if (MaterialExpressionClass == UMaterialExpressionFunctionInput::StaticClass() && FromPin)
 		// {
 		// 	// Set this to be an input of the type we dragged from
@@ -63,7 +63,7 @@ UEdGraphNode* FTG_EdGraphSchemaAction_NewNode::CreateExpressionNode(UEdGraph* Pa
 	
 	if (NewExpressionNode)
 	{	
-		UTG_EdGraphNode* NewNode = TG_EdGraph->AddModelNode(NewExpressionNode, true, FDeprecateSlateVector2D(Location));
+		UTG_EdGraphNode* NewNode = TG_EdGraph->AddModelNode(NewExpressionNode, true, FVector2D(Location));
 		NewNode->AutowireNewNode(FromPin);
 		return NewNode;
 	}

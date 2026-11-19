@@ -1247,14 +1247,14 @@ void BuildViewOptionMenu(const TSharedRef< SLevelEditor >& LevelEditor, TSharedP
 			LevelEditor->GetActiveViewport().ToSharedRef(),
 			FWidgetPath(),
 			InWidget.ToSharedRef(),
-			WidgetPosition,
+			FVector2f(WidgetPosition),
 			FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 	}
 }
 
 void FLevelEditorContextMenu::SummonViewOptionMenu( const TSharedRef< SLevelEditor >& LevelEditor, const ELevelViewportType ViewOption )
 {
-	const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+	const FVector2D MouseCursorLocation = FVector2D(FSlateApplication::Get().GetCursorPos());
 
 	bool bShouldCloseWindowAfterMenuSelection = true;
 	EViewOptionType::Type ViewOptionType = EViewOptionType::Perspective;
@@ -1294,7 +1294,7 @@ void FLevelEditorContextMenu::SummonMenu(const TSharedRef< SLevelEditor >& Level
 	if ( MenuWidget.IsValid() )
 	{
 		// @todo: Should actually use the location from a click event instead!
-		const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+		const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
 	
 		FSlateApplication::Get().PushMenu(
 			LevelEditor->GetActiveViewport().ToSharedRef(),
@@ -1465,7 +1465,7 @@ protected:
 		if (RequestedDesiredSize.X > MaxPreviousWidth)
 		{
 			MaxPreviousWidth = RequestedDesiredSize.X;
-			return RequestedDesiredSize;
+			return FVector2D(RequestedDesiredSize);
 		}
 		else
 		{

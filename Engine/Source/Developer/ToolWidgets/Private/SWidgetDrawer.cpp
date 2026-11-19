@@ -98,7 +98,7 @@ class SDrawerOverlay : public SCompoundWidget
 
 	virtual FVector2D ComputeDesiredSize(float) const override
 	{
-		return UE::Slate::FDeprecateVector2DResult(1.0f, TargetHeight + ShadowOffset.Y);
+		return FVector2D(1.0f, TargetHeight + ShadowOffset.Y);
 	}
 
 	virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override

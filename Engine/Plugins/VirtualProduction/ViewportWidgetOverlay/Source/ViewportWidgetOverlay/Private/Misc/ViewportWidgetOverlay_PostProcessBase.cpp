@@ -228,7 +228,7 @@ void FViewportWidgetOverlay_PostProcessBase::TickRenderer(UWorld* World, float D
 				CurrentWidgetDrawSize = NewCalculatedWidgetSize;
 				WidgetRenderTarget->InitCustomFormat(CurrentWidgetDrawSize.X, CurrentWidgetDrawSize.Y, PF_B8G8R8A8, false);
 				WidgetRenderTarget->UpdateResourceImmediate();
-				SlateWindow->Resize(CurrentWidgetDrawSize);
+				SlateWindow->Resize(FVector2f(CurrentWidgetDrawSize));
 				if (CustomHitTestPath)
 				{
 					CustomHitTestPath->SetWidgetDrawSize(CurrentWidgetDrawSize);

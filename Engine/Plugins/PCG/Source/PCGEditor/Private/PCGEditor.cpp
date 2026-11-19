@@ -3279,7 +3279,7 @@ void FPCGEditor::PasteNodes()
 {
 	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		PasteNodesHere(FocusedGraphWidget->GetPasteLocation2f());
+		PasteNodesHere(FVector2D(FocusedGraphWidget->GetPasteLocation2f()));
 	}
 }
 

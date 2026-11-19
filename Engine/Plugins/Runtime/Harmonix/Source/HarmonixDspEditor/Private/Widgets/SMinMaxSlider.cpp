@@ -272,7 +272,7 @@ FReply SMinMaxSlider::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoin
 {
 	if ((MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) && !IsLocked())
 	{
-		FVector2D LocalMousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		FVector2D LocalMousePosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 		CurrentHandle = DetermineClickedHandle(MyGeometry, LocalMousePosition);
 		CachedCursor = GetCursor().Get(EMouseCursor::Default);
 

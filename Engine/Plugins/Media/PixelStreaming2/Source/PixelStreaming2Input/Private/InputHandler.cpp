@@ -322,7 +322,7 @@ namespace UE::PixelStreaming2Input
 			if (WidgetPath.IsValid())
 			{
 				FScopedSwitchWorldHack SwitchWorld(WidgetPath);
-				FPointerEvent		   PointerEvent(0, TouchIndex, TouchLocation, TouchLocation, TouchForce, true);
+				FPointerEvent		   PointerEvent(0, TouchIndex, FVector2f(TouchLocation), FVector2f(TouchLocation), TouchForce, true);
 				bHandled = FSlateApplication::Get().RoutePointerDownEvent(WidgetPath, PointerEvent).IsEventHandled();
 			}
 		}
@@ -351,7 +351,7 @@ namespace UE::PixelStreaming2Input
 			// as if there's a delta between them, when the touch event is started it will trigger a move
 			// resulting in a large 'drag' across the screen
 			TSharedPtr<FSlateUser> User = FSlateApplication::Get().GetCursorUser();
-			User->SetCursorPosition(TouchLocation);
+			User->SetCursorPosition(FVector2f(TouchLocation));
 			PixelStreamerApplicationWrapper->Cursor->SetPosition(TouchLocation.X, TouchLocation.Y);
 			if (PixelStreamerApplicationWrapper->WrappedApplication.IsValid())
 			{
@@ -423,7 +423,7 @@ namespace UE::PixelStreaming2Input
 			{
 				FScopedSwitchWorldHack SwitchWorld(WidgetPath);
 				float				   TouchForce = 0.0f;
-				FPointerEvent		   PointerEvent(0, TouchIndex, TouchLocation, TouchLocation, TouchForce, true);
+				FPointerEvent		   PointerEvent(0, TouchIndex, FVector2f(TouchLocation), FVector2f(TouchLocation), TouchForce, true);
 				bHandled = FSlateApplication::Get().RoutePointerUpEvent(WidgetPath, PointerEvent).IsEventHandled();
 			}
 		}
@@ -652,7 +652,7 @@ namespace UE::PixelStreaming2Input
 				FPointerEvent MouseEvent(
 					SlateApplication.GetUserIndexForMouse(),
 					FSlateApplicationBase::CursorPointerIndex,
-					ScreenLocation,
+					FVector2f(ScreenLocation),
 					SlateApplication.GetLastCursorPos(),
 					SlateApplication.GetPressedMouseButtons(),
 					Key,

@@ -768,7 +768,7 @@ void SWorldPartitionEditorGrid2D::UpdateWorldMiniMapDetails()
 		{
 			const FBox2D& SelectedUVOffset = bUseNonVTTexture ? WorldMiniMap->MiniMapNonVTUVOffset : WorldMiniMap->UVOffset;
 			WorldMiniMapBrush.SetUVRegion(SelectedUVOffset);
-			WorldMiniMapBrush.SetImageSize(SelectedTexture->GetImportedSize());
+			WorldMiniMapBrush.SetImageSize(FVector2f(SelectedTexture->GetImportedSize()));
 			WorldMiniMapBrush.SetResourceObject(SelectedTexture);
 		}
 	}

@@ -528,7 +528,7 @@ void SMetaHumanCharacterEditorViewport::UpdateCurrentViewportImageBrush(UTexture
 	if (CurrentViewportBrush.IsValid() && InTexture)
 	{
 		CurrentViewportBrush->SetResourceObject(InTexture);
-		CurrentViewportBrush->ImageSize = InImageSize;
+		CurrentViewportBrush->ImageSize = FVector2f(InImageSize);
 		CurrentViewportBrush->DrawAs = ESlateBrushDrawType::Image;
 	}
 }
@@ -538,7 +538,7 @@ void SMetaHumanCharacterEditorViewport::UpdateTrackerImageBrush(UTexture* InText
 	if (TrackerImageViewerBrush.IsValid() && InTexture)
 	{
 		TrackerImageViewerBrush->SetResourceObject(InTexture);
-		TrackerImageViewerBrush->ImageSize = InImageSize;
+		TrackerImageViewerBrush->ImageSize = FVector2f(InImageSize);
 		TrackerImageViewerBrush->DrawAs = ESlateBrushDrawType::Image;
 	}
 }

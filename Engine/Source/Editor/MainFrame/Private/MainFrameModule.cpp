@@ -438,8 +438,8 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 				.AutoCenter(WindowConfig.CenterRules)
 				.Title(WindowConfig.WindowTitle)
 				.CloseButtonToolTipText(CloseButtonToolTipText)
-				.ScreenPosition(DefaultWindowLocation.ScreenPosition)
-				.ClientSize(DefaultWindowLocation.WindowSize * ScreenPositionDPIScale)
+				.ScreenPosition(FVector2f(DefaultWindowLocation.ScreenPosition))
+				.ClientSize(FVector2f(DefaultWindowLocation.WindowSize * ScreenPositionDPIScale))
 				.AdjustInitialSizeAndPositionForDPIScale(!bUseScreenPosition)
 				.CreateTitleBar(!WindowConfig.bEmbedTitleAreaContent)
 				.SizingRule(WindowConfig.bIsUserSizable ? ESizingRule::UserSized : ESizingRule::FixedSize)
@@ -480,13 +480,12 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 			{
 				// if initially maximized get the fullscreen size and use that for the size to make the Maximize jump less visible
 				// TODO: Should be looking at maximizing without showing the window or to make the InitiallyMaximized work on second window constructs
-				DefaultWindowLocation.WindowSize = RootWindow->GetFullScreenInfo().GetSize();
+				DefaultWindowLocation.WindowSize = FVector2D(RootWindow->GetFullScreenInfo().GetSize());
 			}
 			else if (DefaultWindowLocation.WindowSize.IsNearlyZero())
 			{
 				// Resize the window with the previous size if not maximized and if the window size was not set (or nearly 0)
-				UE::Slate::FDeprecateVector2DResult SizeToRestore = RootWindow->GetSizeInScreen();
-				DefaultWindowLocation.WindowSize = SizeToRestore;
+				DefaultWindowLocation.WindowSize = FVector2D(RootWindow->GetSizeInScreen());
 			}
 
 			SWindow::FArguments Args;
@@ -494,8 +493,8 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 				.Title(WindowConfig.WindowTitle)
 				.CloseButtonToolTipText(CloseButtonToolTipText)
 				.IsInitiallyMaximized(DefaultWindowLocation.InitiallyMaximized)
-				.ScreenPosition( DefaultWindowLocation.ScreenPosition)
-				.ClientSize(DefaultWindowLocation.WindowSize * ScreenPositionDPIScale)
+				.ScreenPosition(FVector2f(DefaultWindowLocation.ScreenPosition))
+				.ClientSize(FVector2f(DefaultWindowLocation.WindowSize * ScreenPositionDPIScale))
 				.AdjustInitialSizeAndPositionForDPIScale(!bUseScreenPosition)
 				.CreateTitleBar(!WindowConfig.bEmbedTitleAreaContent)
 				.SizingRule(WindowConfig.bIsUserSizable ? ESizingRule::UserSized : ESizingRule::FixedSize)
@@ -993,7 +992,7 @@ void FMainFrameModule::HandleResizeMainFrameCommand(const TArray<FString>& Args)
 
 		if (Size.X > 0 && Size.Y > 0)
 		{
-			FGlobalTabmanager::Get()->GetRootWindow()->ReshapeWindow(FGlobalTabmanager::Get()->GetRootWindow()->GetPositionInScreen(), Size);
+			FGlobalTabmanager::Get()->GetRootWindow()->ReshapeWindow(FGlobalTabmanager::Get()->GetRootWindow()->GetPositionInScreen(), FVector2f(Size));
 		}
 	}
 	

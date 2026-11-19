@@ -398,7 +398,7 @@ namespace Metasound::Editor
 			Location *= 0.5f;
 
 			NewGraphNode->Modify();
-			NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(Location));
+			NewGraphNode->UpdateFrontendNodeLocation(FVector2D(Location));
 			NewGraphNode->SyncLocationFromFrontendNode();
 
 			// The converter output takes the destination's data type first, then the source side connects. Connecting to an input pin replaces
@@ -602,7 +602,7 @@ namespace Metasound::Editor
 		{
 			using namespace Metasound::Frontend;
 
-			NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(InLocation));
+			NewGraphNode->UpdateFrontendNodeLocation(FVector2D(InLocation));
 			NewGraphNode->SyncLocationFromFrontendNode();
 
 			// Ensure referencing graphs are updated
@@ -1428,7 +1428,7 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewNode::PerformAction(UEdGraph* Paren
 	if (UMetasoundEditorGraphExternalNode* NewGraphNode = FGraphBuilder::AddExternalNode(ParentMetasound, Metadata, bSelectNewNode))
 	{
 		NewGraphNode->Modify();
-		NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(Location));
+		NewGraphNode->UpdateFrontendNodeLocation(FVector2D(Location));
 		NewGraphNode->SyncLocationFromFrontendNode();
 
 		if (FromPin)
@@ -1531,7 +1531,7 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewNode::PerformAction(UEdGraph* Paren
 							if (UMetasoundEditorGraphNode* NewInputNode = FGraphBuilder::AddInputNode(ParentMetasound, NewTemplateNode->GetID()))
 							{
 								// Set node locations
-								NewInputNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(Location));
+								NewInputNode->UpdateFrontendNodeLocation(FVector2D(Location));
 								NewInputNode->SyncLocationFromFrontendNode();
 
 								// Connect input node to external node
@@ -1539,7 +1539,7 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewNode::PerformAction(UEdGraph* Paren
 								UEdGraphPin* ExternalNodeInputPin = NewGraphNode->FindPin(FirstMatchingVertex->Name.ToString());
 								if (ensure(SchemaPrivate::TryConnectNewNodeToMatchingDataTypePin(*EdGraphNode, ExternalNodeInputPin)))
 								{
-									SchemaPrivate::PostAddNode(NewGraphNode, ParentMetasound, *MetaSoundGraph, FDeprecateSlateVector2D(Location) + DisplayStyle::NodeLayout::DefaultOffsetX, bSelectNewNode);
+									SchemaPrivate::PostAddNode(NewGraphNode, ParentMetasound, *MetaSoundGraph, Location + FVector2f(DisplayStyle::NodeLayout::DefaultOffsetX), bSelectNewNode);
 									return EdGraphNode;
 								}
 							}
@@ -1605,7 +1605,7 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewInput::PerformAction(UEdGraph* Pare
 	if (UMetasoundEditorGraphNode* NewGraphNode = FGraphBuilder::AddInputNode(ParentMetasound, TemplateNode->GetID()))
 	{
 		NewGraphNode->Modify();
-		NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(InLocation));
+		NewGraphNode->UpdateFrontendNodeLocation(FVector2D(InLocation));
 		NewGraphNode->SyncLocationFromFrontendNode();
 		SchemaPrivate::TryConnectNewNodeToMatchingDataTypePin(*NewGraphNode, FromPin);
 		FGraphBuilder::RegisterGraphWithFrontend(ParentMetasound);
@@ -1899,7 +1899,7 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewOutput::PerformAction(UEdGraph* Par
 
 	if (UMetasoundEditorGraphOutputNode* NewGraphNode = FGraphBuilder::AddOutputNode(ParentMetasound, Output->NodeID, bSelectNewNode))
 	{
-		NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(Location));
+		NewGraphNode->UpdateFrontendNodeLocation(FVector2D(Location));
 		NewGraphNode->SyncLocationFromFrontendNode();
 		SchemaPrivate::TryConnectNewNodeToMatchingDataTypePin(*NewGraphNode, FromPin);
 		FGraphBuilder::RegisterGraphWithFrontend(ParentMetasound);
@@ -1952,7 +1952,7 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewVariableNode::PerformAction(UEdGrap
 					if (UMetasoundEditorGraphVariableNode* NewGraphNode = FGraphBuilder::AddVariableNode(*ParentMetasound, FrontendNode->GetID(), bSelectNewNode))
 					{
 						NewGraphNode->Modify();
-						NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(Location));
+						NewGraphNode->UpdateFrontendNodeLocation(FVector2D(Location));
 						NewGraphNode->SyncLocationFromFrontendNode();
 						SchemaPrivate::TryConnectNewNodeToMatchingDataTypePin(*NewGraphNode, FromPin);
 						return NewGraphNode;
@@ -2071,7 +2071,7 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewAudioAnalyzer::PerformAction(UEdGra
 	Params.InputsToConnect.Add(FromVertexDataType);
 
 	const FMetasoundFrontendNode* TemplateNode = DocBuilder.AddNodeByTemplate(*AudioAnalyzerTemplate, MoveTemp(Params));
-	DocBuilder.SetNodeLocation(TemplateNode->GetID(), FDeprecateSlateVector2D(Location));
+	DocBuilder.SetNodeLocation(TemplateNode->GetID(), FVector2D(Location));
 
 	const FMetasoundFrontendVertexHandle FromVertexHandle = FGraphBuilder::GetPinVertexHandle(DocBuilder, FromPin);
 	const auto VertexIsMatchingDataType = [FromVertexDataType](const FMetasoundFrontendVertex& Vertex) { return Vertex.TypeName == FromVertexDataType; };
@@ -2166,7 +2166,7 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewReroute::PerformAction(UEdGraph* Pa
 			bSelectNewNode))
 		{
 			NewGraphNode->Modify();
-			NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(Location));
+			NewGraphNode->UpdateFrontendNodeLocation(FVector2D(Location));
 			NewGraphNode->SyncLocationFromFrontendNode();
 
 			SchemaPrivate::TryConnectNewNodeToMatchingDataTypePin(*NewGraphNode, FromPin);
@@ -2253,7 +2253,7 @@ UEdGraphNode* FMetasoundGraphSchemaAction_Paste::PerformAction(UEdGraph* ParentG
 	TSharedPtr<FEditor> MetasoundEditor = FGraphBuilder::GetEditorForGraph(*ParentGraph);
 	if (MetasoundEditor.IsValid())
 	{
-		FDeprecateSlateVector2D LocationToPaste(Location);
+		const FVector2D LocationToPaste(Location);
 		MetasoundEditor->PasteNodes(&LocationToPaste);
 	}
 
@@ -3495,7 +3495,7 @@ void UMetasoundEditorGraphSchema::DroppedMetaSoundAssetsOnGraph(const TArray<FMe
 			FMetaSoundNodeHandle NodeHandle = Builder.AddNode(DroppedDocInterface, Result);
 			if (ensure(Result == EMetaSoundBuilderResult::Succeeded))
 			{
-				Builder.SetNodeLocation(NodeHandle.NodeID, FDeprecateSlateVector2D(GraphPosition), Result);
+				Builder.SetNodeLocation(NodeHandle.NodeID, FVector2D(GraphPosition), Result);
 				bTransactionSucceeded = ensure(Result == EMetaSoundBuilderResult::Succeeded);
 			}
 		}
@@ -3719,7 +3719,7 @@ void UMetasoundEditorGraphSchema::DroppedAssetsOnPin(const TArray<FAssetData>& A
 						return AssetData.GetAsset();
 					});
 				DefaultLiteral.Set(Objects);
-				SchemaUtils::PromoteToInput(Node->GetGraph(), Pin, FDeprecateSlateVector2D(GraphPosition) - DisplayStyle::NodeLayout::DefaultOffsetX, /*bSelectNewNode*/true, TOptional<FMetasoundFrontendLiteral>(MoveTemp(DefaultLiteral)));
+				SchemaUtils::PromoteToInput(Node->GetGraph(), Pin, GraphPosition - FVector2f(DisplayStyle::NodeLayout::DefaultOffsetX), /*bSelectNewNode*/true, TOptional<FMetasoundFrontendLiteral>(MoveTemp(DefaultLiteral)));
 			}
 		}
 	}
@@ -4142,7 +4142,7 @@ void UMetasoundEditorGraphSchema::SetNodePosition(UEdGraphNode* Node, const FVec
 	{
 		MetasoundGraphNode->GetMetasoundChecked().Modify();
 		UEdGraphSchema::SetNodePosition(Node, Position);
-		MetasoundGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(Position));
+		MetasoundGraphNode->UpdateFrontendNodeLocation(FVector2D(Position));
 	}
 	else
 	{

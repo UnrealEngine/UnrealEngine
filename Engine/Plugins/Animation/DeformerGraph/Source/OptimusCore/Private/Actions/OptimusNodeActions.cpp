@@ -61,8 +61,8 @@ FOptimusNodeAction_MoveNode::FOptimusNodeAction_MoveNode(
 )
 {
 	NodePath = InNode->GetNodePath();
-	NewPosition = InPosition;
-	OldPosition = InNode->GetGraphPosition();
+	NewPosition = FVector2f(InPosition);
+	OldPosition = FVector2f(InNode->GetGraphPosition());
 }
 
 bool FOptimusNodeAction_MoveNode::Do(IOptimusPathResolver* InRoot)
@@ -73,7 +73,7 @@ bool FOptimusNodeAction_MoveNode::Do(IOptimusPathResolver* InRoot)
 		return false;
 	}
 
-	return Node->SetGraphPositionDirect(NewPosition);
+	return Node->SetGraphPositionDirect(FVector2D(NewPosition));
 }
 
 bool FOptimusNodeAction_MoveNode::Undo(IOptimusPathResolver* InRoot)
@@ -84,7 +84,7 @@ bool FOptimusNodeAction_MoveNode::Undo(IOptimusPathResolver* InRoot)
 		return false;
 	}
 
-	return Node->SetGraphPositionDirect(OldPosition);
+	return Node->SetGraphPositionDirect(FVector2D(OldPosition));
 }
 
 

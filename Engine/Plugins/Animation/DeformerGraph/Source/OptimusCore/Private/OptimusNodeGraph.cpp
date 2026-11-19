@@ -621,7 +621,7 @@ UOptimusNode* UOptimusNodeGraph::AddCommentNode(const FVector2D& InPosition, con
 		[InColor, InSize, bCreatedFromUI](UOptimusNode *InNode)
 		{
 			UOptimusNode_Comment* CommentNode = CastChecked<UOptimusNode_Comment>(InNode);
-			CommentNode->SetSizeDirect(UE::Slate::FDeprecateVector2DParameter(InSize));
+			CommentNode->SetSizeDirect(FVector2f(InSize));
 			CommentNode->CommentColor = InColor;
 			CommentNode->FontSize = 18;
 			CommentNode->Comment = TEXT("Comment");

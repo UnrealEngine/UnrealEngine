@@ -1177,7 +1177,7 @@ TSharedRef<SWidget> SProjectDialog::MakePluginInformationWidget()
 
 	if ((Size.X > 0) && (Size.Y > 0))
 	{
-		PluginIconDynamicImageBrush = MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2D(Size.X, Size.Y)));
+		PluginIconDynamicImageBrush = MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2f(Size)));
 	}
 
 	const FText PluginName = FText::FromString(Plugin->GetFriendlyName());
@@ -1298,7 +1298,7 @@ TSharedRef<SWidget> SProjectDialog::MakeRecentProjectsTile()
 
 	static const FName BrushName =  *(FAppStyle::Get().GetContentRootDir() / TEXT("/Starship/Projects/") / TEXT("RecentProjects_2x.png"));
 
-	RecentProjectsBrush = SetupThumbnailBrush(MakeShared<FSlateDynamicImageBrush>(BrushName, FVector2D(300, 100)));
+	RecentProjectsBrush = SetupThumbnailBrush(MakeShared<FSlateDynamicImageBrush>(BrushName, FVector2f(300.f, 100.f)));
 	RecentProjectsCategory->Icon = RecentProjectsBrush;
 
 	return
@@ -1703,7 +1703,7 @@ TMap<FName, TArray<TSharedPtr<FTemplateItem>> > SProjectDialog::FindTemplateProj
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*ThumbnailPNGFile))
 		{
 			const FName BrushName = FName(*ThumbnailPNGFile);
-			Template->Thumbnail = SetupThumbnailBrush(MakeShared<FSlateDynamicImageBrush>(BrushName, FVector2D(128, 128)));
+			Template->Thumbnail = SetupThumbnailBrush(MakeShared<FSlateDynamicImageBrush>(BrushName, FVector2f(128.f, 128.f)));
 		}
 
 		TSharedPtr<FSlateDynamicImageBrush> PreviewBrush;
@@ -1711,7 +1711,7 @@ TMap<FName, TArray<TSharedPtr<FTemplateItem>> > SProjectDialog::FindTemplateProj
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*PreviewPNGFile))
 		{
 			const FName BrushName = FName(*PreviewPNGFile);
-			Template->PreviewImage = MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2D(512, 256)));
+			Template->PreviewImage = MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2f(512.f, 256.f)));
 		}
 
 		Template->SortKey = TemplateDefs->SortKey;
@@ -2102,7 +2102,7 @@ TArray<TSharedPtr<FTemplateCategory>> SProjectDialog::GetAllTemplateCategories()
 
 		if (!CustomTemplateBrush)
 		{
-			CustomTemplateBrush = SetupThumbnailBrush(MakeShared<FSlateDynamicImageBrush>(BrushName, FVector2D(300, 100)));
+			CustomTemplateBrush = SetupThumbnailBrush(MakeShared<FSlateDynamicImageBrush>(BrushName, FVector2f(300.f, 100.f)));
 		}
 
 		TSharedPtr<FTemplateCategory> DefaultCategory = MakeShared<FTemplateCategory>();

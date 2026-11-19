@@ -293,7 +293,7 @@ bool FOptimusEditor::SetEditGraph(UOptimusNodeGraph* InNodeGraph)
 		float Zoom;
 		if (InNodeGraph->GetViewLocationAndZoom(Location, Zoom))
 		{
-			GraphEditorWidget->SetViewLocation(UE::Slate::FDeprecateVector2DParameter(Location), Zoom);
+			GraphEditorWidget->SetViewLocation(FVector2f(Location), Zoom);
 		}
 		else
 		{
@@ -565,7 +565,7 @@ void FOptimusEditor::PasteNodes() const
 
 	UOptimusNodeGraph* ModelGraph = EditorGraph->GetModelGraph();
 	ModelGraph->DuplicateNodes(
-		TransientGraph->GetAllNodes(), GraphEditorWidget->GetPasteLocation2f(), TEXT("Paste"));
+		TransientGraph->GetAllNodes(), FVector2D(GraphEditorWidget->GetPasteLocation2f()), TEXT("Paste"));
 }
 
 
@@ -585,7 +585,7 @@ void FOptimusEditor::DuplicateNodes() const
 	UOptimusNodeGraph* ModelGraph = EditorGraph->GetModelGraph();
 	const TArray<UOptimusNode*> ModelNodes = GetSelectedModelNodes();
 
-	ModelGraph->DuplicateNodes(ModelNodes, GraphEditorWidget->GetPasteLocation2f());
+	ModelGraph->DuplicateNodes(ModelNodes, FVector2D(GraphEditorWidget->GetPasteLocation2f()));
 }
 
 
@@ -1343,7 +1343,7 @@ void FOptimusEditor::StoreCurrentViewLocation()
 		float Zoom;
 		
 		GraphEditorWidget->GetViewLocation(Location, Zoom);
-		EditorGraph->NodeGraph->SetViewLocationAndZoom(FDeprecateSlateVector2D(Location), Zoom);
+		EditorGraph->NodeGraph->SetViewLocationAndZoom(FVector2D(Location), Zoom);
 	}
 }
 

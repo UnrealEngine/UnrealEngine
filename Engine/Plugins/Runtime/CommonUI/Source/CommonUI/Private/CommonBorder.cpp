@@ -123,7 +123,7 @@ void UCommonBorder::SafeAreaUpdated()
 				if (ViewportInterface.IsValid())
 				{
 					const FIntPoint ViewportSize = ViewportInterface->GetSize();
-					FSlateApplication::Get().GetSafeZoneSize(SafeMargin, ViewportSize);
+					FSlateApplication::Get().GetSafeZoneSize(SafeMargin, FVector2f(ViewportSize));
 				}
 			}
 		}

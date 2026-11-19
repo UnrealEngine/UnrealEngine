@@ -125,7 +125,7 @@ FReply FSlateFontDlgWindow::OpenColorPicker()
 	TSharedPtr<SWindow> ColorWindow;
 	SAssignNew(ColorWindow, SWindow)
 	.Title(LOCTEXT("ColorPickerTest-WindowTitle-StandardColor", "Standard Color"))
-	.ClientSize(SColorPicker::DEFAULT_WINDOW_SIZE)
+	.ClientSize(FVector2f(SColorPicker::DEFAULT_WINDOW_SIZE))
 	.IsPopupWindow(true);
 
 	TSharedPtr<SBox> ColorPicker = SNew(SBox)

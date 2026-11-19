@@ -79,7 +79,7 @@ public:
 			return SCompoundWidget::ComputeDesiredSize(LayoutScaleMultiplier);
 		}
 
-		FVector2D ChildSize = ChildSlot.GetWidget()->GetDesiredSize();
+		FVector2D ChildSize = FVector2D(ChildSlot.GetWidget()->GetDesiredSize());
 
 		if (MinWidthVal != 0.0f || MaxWidthVal != 0.0f)
 		{
