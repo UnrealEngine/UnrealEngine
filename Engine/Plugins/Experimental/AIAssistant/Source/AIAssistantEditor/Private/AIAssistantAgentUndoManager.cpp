@@ -7,6 +7,7 @@
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "EditorSupportDelegates.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Misc/ConfigCacheIni.h"
 #include "ToolsetRegistry/UndoCaptureParticipant.h"
@@ -531,6 +532,58 @@ namespace UE::AIAssistant
 		NotifyEntriesChanged(AffectedConversations);
 	}
 
+	void FAgentUndoManager::DropHoldersOfObjectsWithin(const UObject& Outer, const FString& Reason)
+	{
+		check(IsInGameThread());
+
+		// A creation still waiting in a tracker is invisible to its store's check.
+		FlushCapturingCallsCreations();
+		TArray<FString> HoldingCallIds;
+		for (const TPair<FString, TUniquePtr<FToolCallCapture>>& Pair : ToolCallCaptures)
+		{
+			if (Pair.Value->Store && Pair.Value->Store->HoldsAnyObjectWithin(Outer))
+			{
+				HoldingCallIds.Add(Pair.Key);
+			}
+		}
+		for (const FString& CallId : HoldingCallIds)
+		{
+			UE_LOGF(LogAIAssistant, Warning,
+				"Agent undo: discarding the capture for tool call '%ls' (%ls); "
+				"its changes can no longer be rolled back",
+				*ToolCallCaptures[CallId]->ToolCallName, *Reason);
+			const TSharedPtr<FAgentUndoRecordStore> Store = CloseToolCall(CallId);
+			if (Store)
+			{
+				BlockRestoresOverKeptWork(*Store);
+			}
+		}
+
+		TArray<TUniquePtr<FAgentUndoEntry>> DroppedEntries;
+		for (int32 EntryIndex = Entries.Num() - 1; EntryIndex >= 0; --EntryIndex)
+		{
+			if (Entries[EntryIndex]->Records->HoldsAnyObjectWithin(Outer))
+			{
+				DroppedEntries.Add(MoveTemp(Entries[EntryIndex]));
+				Entries.RemoveAt(EntryIndex);
+			}
+		}
+		if (DroppedEntries.IsEmpty())
+		{
+			return;
+		}
+		UE_LOGF(LogAIAssistant, Log,
+			"Agent undo: dropping %d queued entr%ls (%ls)",
+			DroppedEntries.Num(), DroppedEntries.Num() == 1 ? TEXT("y") : TEXT("ies"), *Reason);
+		TArray<FString> AffectedConversations;
+		for (const TUniquePtr<FAgentUndoEntry>& Entry : DroppedEntries)
+		{
+			BlockRestoresOverKeptWork(*Entry->Records);
+			AffectedConversations.AddUnique(Entry->ConversationId);
+		}
+		NotifyEntriesChanged(AffectedConversations);
+	}
+
 	void FAgentUndoManager::NotifyEntriesChanged(const TArray<FString>& ConversationIds)
 	{
 		if (OnEntriesChanged && !ConversationIds.IsEmpty())
@@ -582,12 +635,22 @@ namespace UE::AIAssistant
 	{
 		// Broadcast before the old world is destroyed and garbage collected, so
 		// the records must let go of it here: MapChange fires only after the new
-		// map has loaded, past the engine's world-leak check. The engine also
-		// broadcasts a ULevel when a single sublevel is removed, which leaves the
-		// edited world in place.
+		// map has loaded, past the engine's world-leak check.
 		if (Object && Object->IsA<UWorld>())
 		{
 			DropAll(TEXT("the editor is cleansing the outgoing world"));
+		}
+		// Removing a single sublevel, as committing a Level Instance edit does,
+		// leaves the edited world in place, but the world in the level's own
+		// package goes through the same leak check, so whatever keeps anything
+		// inside it alive has to let go.
+		else if (const ULevel* Level = Cast<ULevel>(Object))
+		{
+			if (const UWorld* LevelWorld = Level->GetTypedOuter<UWorld>())
+			{
+				DropHoldersOfObjectsWithin(
+					*LevelWorld, TEXT("the editor is removing a sublevel they hold objects in"));
+			}
 		}
 	}
 
