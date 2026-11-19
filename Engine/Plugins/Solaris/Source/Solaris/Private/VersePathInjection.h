@@ -24,7 +24,13 @@ struct AUTORTFM_DISABLE FVersePathVisitor : public uLang::SAstVisitor
 	UE::Core::FStrongVersePath ProcessFunction(const uLang::CFunction* Function);
 	UE::Core::FStrongVersePath ProcessData(const uLang::CDataDefinition* DataDefinition);
 	UE::Core::FStrongVersePath ProcessTypeAlias(const uLang::CTypeAlias* TypeAlias);
-	
+
+	/**
+	* Registers every builtin path with the builtins package the first time it is called in this process, and creates the payload
+	* that cooks them. Every semantic program defines the same builtins, so later calls only return that payload.
+	*/
+	static UE::VersePathRegistry::UVersePathRegistryPayload* RegisterBuiltinPaths(const uLang::TSRef<uLang::CSemanticProgram>& InSemanticProgram);
+
 	UE::Core::FStrongVersePath GetEnclosingScopePath(const uLang::CScope* Scope);
 	UE::Core::FStrongVersePath GetEnclosingDefinitionPath(const uLang::CDefinition* Definition);
 
@@ -32,6 +38,10 @@ struct AUTORTFM_DISABLE FVersePathVisitor : public uLang::SAstVisitor
 	void SetPackage(const uLang::CAstPackage* Package);
 
 private:
+	// Builtins have no AST to visit, so this walks the definitions of Scope, and of the modules and classes nested in it, that
+	// belong to the visited package
+	void ProcessBuiltinDefinitions(const uLang::CLogicalScope& Scope);
+
 	const uLang::CAstPackage* VisitedPackage;
 	TSet<const uLang::CAstNode*> VisitedNodes;
 	/** Modules whose path is being registered, as resolving a module's scoped access can lead back to the module itself */

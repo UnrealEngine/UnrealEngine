@@ -2,6 +2,7 @@
 
 #include "VersePathInjection.h"
 #include "Containers/Array.h"
+#include "Delegates/Delegate.h"
 #include "HAL/IConsoleManager.h"
 #include "ISolarisModule.h"
 #include "Logging/LogMacros.h"
@@ -18,6 +19,9 @@
 #include "ULangUEUtils.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVersePathInjection, Log, All);
+
+// Used for Cook On the Fly servers. Currently, not exposed in a public header intentionally (see its definition in Package.cpp)
+extern COREUOBJECT_API TMulticastDelegate<void(UPackage*)> OnVersePackageCompiledDelegate;
 
 static bool GEnableVersePathRegistryPopulation = true;
 static FAutoConsoleVariableRef CVarEnableVersePathRegistryPopulation(
@@ -42,11 +46,6 @@ AUTORTFM_DISABLE static bool IsDefinitionFromPackage(const uLang::CAstPackage& P
 {
 	using namespace uLang;
 
-	// Treat all builtin definitions as from this package
-	if (Definition.IsBuiltIn())
-	{
-		return true;
-	}
 	if (const CModule* Module = Definition.AsNullable<CModule>())
 	{
 		// Check if we have a module part that is from our package. If so treat it as 
@@ -527,6 +526,58 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessTypeAlias(const uLang::CTyp
 	return PathDesc.Path;
 }
 
+void FVersePathVisitor::ProcessBuiltinDefinitions(const uLang::CLogicalScope& Scope)
+{
+	using namespace uLang;
+
+	for (const TSRef<CDefinition>& Definition : Scope.GetDefinitions())
+	{
+		// A builtin module also holds the definitions other packages add to it, and those packages register them
+		if (!IsDefinitionFromPackage(*VisitedPackage, *Definition))
+		{
+			continue;
+		}
+
+		switch (Definition->GetKind())
+		{
+			case CDefinition::EKind::Module:
+			{
+				const CModule& Module = Definition->AsChecked<CModule>();
+				ProcessModule(&Module);
+				ProcessBuiltinDefinitions(Module);
+				break;
+			}
+			case CDefinition::EKind::Class:
+			{
+				const CClass& Class = Definition->AsChecked<CClass>();
+				ProcessClass(&Class);
+				ProcessBuiltinDefinitions(Class);
+				break;
+			}
+			case CDefinition::EKind::Function:
+			{
+				ProcessFunction(&Definition->AsChecked<CFunction>());
+				break;
+			}
+			case CDefinition::EKind::Data:
+			{
+				ProcessData(&Definition->AsChecked<CDataDefinition>());
+				break;
+			}
+			case CDefinition::EKind::TypeAlias:
+			{
+				ProcessTypeAlias(&Definition->AsChecked<CTypeAlias>());
+				break;
+			}
+			default:
+			{
+				// VisitElement registers no other kind for a package either
+				break;
+			}
+		}
+	}
+}
+
 UE::Core::FStrongVersePath FVersePathVisitor::GetEnclosingScopePath(const uLang::CScope* Scope)
 {
 	using namespace UE::VersePathRegistry;
@@ -653,6 +704,55 @@ void FVersePathVisitor::SetAccessLevel(const uLang::SAccessLevel& AccessLevel, E
 void FVersePathVisitor::SetPackage(const uLang::CAstPackage* Package)
 {
 	VisitedPackage = Package;
+}
+
+UE::VersePathRegistry::UVersePathRegistryPayload* FVersePathVisitor::RegisterBuiltinPaths(const uLang::TSRef<uLang::CSemanticProgram>& InSemanticProgram)
+{
+	using namespace UE::VersePathRegistry;
+	using namespace uLang;
+
+	static UVersePathRegistryPayload* BuiltinsPayload = [&] 
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(RegisterBuiltinPaths);
+		const CAstPackage* BuiltInPackage = InSemanticProgram->_BuiltInPackage.Get();
+		const CModule* RootModule = BuiltInPackage->_RootModule->GetModule();
+	
+		FRegistryBuilder Builder{FName(UVersePathRegistryPayload::BuiltinsPackageName)};
+		::TSet<::TPair<FString, FString>> ClassToImportedClassPath;
+		FVersePathVisitor Visitor(InSemanticProgram, ClassToImportedClassPath, Builder);
+		Visitor.SetPackage(BuiltInPackage);
+		Visitor.ProcessModule(RootModule);
+		Visitor.ProcessBuiltinDefinitions(*RootModule);
+	
+		FVersePathRegistry::Get().RegisterPackagePaths(Builder);
+	
+		// A cooked editor has already loaded the builtins package through the first package payload that refers to it
+		UPackage* Package = FindPackage(nullptr, UVersePathRegistryPayload::BuiltinsPackageName);
+		const bool bCreatedPackage = (Package == nullptr);
+		if (bCreatedPackage)
+		{
+			// Created like a Verse package, as the cooker saves in-memory packages only if they are Verse packages
+			Package = CreatePackage(UVersePathRegistryPayload::BuiltinsPackageName);
+			Package->SetPackageFlags(PKG_InMemoryOnly | PKG_RuntimeGenerated);
+			Package->ClearPackageFlags(PKG_NotExternallyReferenceable);
+		}
+	
+		UVersePathRegistryPayload* LocalBuiltinsPayload = FindObject<UVersePathRegistryPayload>(Package, UVersePathRegistryPayload::PayloadObjectName);
+		if (!LocalBuiltinsPayload)
+		{
+			LocalBuiltinsPayload = NewObject<UVersePathRegistryPayload>(Package, UVersePathRegistryPayload::PayloadObjectName, RF_Public | RF_Standalone);
+			LocalBuiltinsPayload->SetBuilder(Builder);
+		}
+		// Every package payload compiled later refers to it, so it lives as long as the process
+		LocalBuiltinsPayload->AddToRoot();
+	
+		if (bCreatedPackage && IsRunningCookOnTheFly())
+		{
+			OnVersePackageCompiledDelegate.Broadcast(Package);
+		}
+		return LocalBuiltinsPayload;
+	}();
+	return BuiltinsPayload;
 }
 
 void FVersePathInjection::Empty()
@@ -787,6 +887,7 @@ bool FVersePathInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& Se
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathInjection::Ingest);
+	UVersePathRegistryPayload* BuiltinsPayload = FVersePathVisitor::RegisterBuiltinPaths(SemanticProgram);
 	for (const CAstCompilationUnit* CompilationUnit : SemanticProgram->_AstProject->OrderedCompilationUnits())
 	{
 		for (const CAstPackage* Package : CompilationUnit->Packages())
@@ -831,6 +932,7 @@ bool FVersePathInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& Se
 				// and makes it saveable so it serializes with the cooked package. 
 				UVersePathRegistryPayload* Payload = NewObject<UVersePathRegistryPayload>(GetTransientPackage());
 				Payload->SetBuilder(RegistryBuilder);
+				Payload->SetBuiltinsPayload(BuiltinsPayload);
 				Registry.RegisterCompilationPayload(RegistryBuilder.GetPackageName(), Payload);
 
 				PackageRegistryBuilders.Add(MoveTemp(RegistryBuilder));

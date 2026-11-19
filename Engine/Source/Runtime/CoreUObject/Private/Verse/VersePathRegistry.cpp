@@ -16,6 +16,7 @@
 #include "Serialization/Archive.h"
 #include "Serialization/CustomVersion.h"
 #include "Templates/Casts.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/StrongObjectPtr.h"
@@ -2727,17 +2728,6 @@ void UVersePathRegistryEditorOnlyData::Serialize(FArchive& Ar)
 
 void UVersePathRegistryPayload::Serialize(FArchive& Ar)
 {
-	// Serialize the editor-only EditorOnlyData reference. This must be an unconditional Super call instead of a
-	// WITH_EDITORONLY_DATA special case. The cooker always runs with editor-only data compiled in, so only
-	// Super::Serialize's editor-only property filtering keeps the stream aligned between the cooker (which filters the
-	// reference out of cooked packages) and the runtime that reads it.
-	//
-	// Adding this call changes the payload's serialized layout. This is safe here because the payload
-	// is only ever persisted during a cook -- it is created with a transient outer at compile time and is re-outered into the
-	// Verse UPackage and made saveable solely when IsRunningCookCommandlet()/IsRunningCookOnTheFly() (SolarisIde.cpp). There
-	// are no versioned/uncooked payloads on disk, and cooked packages are unversioned (CustomVer returns the current binary's
-	// LatestVersion), so a custom-version gate cannot distinguish old cooked data from new. The standard mitigation for any
-	// cooked-serialization change therefore applies: re-cook.
 	Super::Serialize(Ar);
 
 	if (Ar.IsSaving())
@@ -2746,7 +2736,9 @@ void UVersePathRegistryPayload::Serialize(FArchive& Ar)
 		// a cooked editor recovers them from the editor-optional sidecar. In-editor saves, duplication, and transactions are
 		// not cooking, so they keep the full registry inline (there is no sidecar to recover from). Published indices are
 		// unchanged either way. The payload is never itself an optional object, so !IsSavingOptionalObject() is defensive.
-		const ESerializeStripMode StripMode = (Ar.IsCooking() && !Ar.IsSavingOptionalObject())
+		// For builtins, the payload is never stripped so it has no sidecar to wait for and registers while it serializes before
+		// any payload that depends on it.
+		const ESerializeStripMode StripMode = (Ar.IsCooking() && !Ar.IsSavingOptionalObject() && !IsBuiltinsPayload())
 			? ESerializeStripMode::StripData
 			: ESerializeStripMode::None;
 		Builder.Serialize(Ar, StripMode);
@@ -2758,23 +2750,44 @@ void UVersePathRegistryPayload::Serialize(FArchive& Ar)
 
 	if (Ar.IsLoading())
 	{
+		// GetPreloadDependencies orders the builtins payload's serialize before this one, and the builtins payload registers
+		// within its serialize, so this payload's references to builtin paths resolve whether it registers below or from the
+		// external read callback. The explicit Preload only matters on the FLinkerLoad path.
+		if (BuiltinsPayload)
+		{
+			if (FLinkerLoad* BuiltinsLinker = BuiltinsPayload->GetLinker())
+			{
+				BuiltinsLinker->Preload(BuiltinsPayload);
+			}
+		}
+		// Every cooked package payload refers to the builtins payload, so a null reference means its import failed to load,
+		// e.g. content cooked against a base release that lacks the builtins package
+		UE_CLOGF(Ar.IsLoadingFromCookedPackage() && !BuiltinsPayload && !IsBuiltinsPayload(), LogVersePathRegistry, Error,
+			"Verse path registry payload '%ls' did not load the builtin Verse paths from '%ls', so its references to builtin paths will not resolve.",
+			*GetPathName(), BuiltinsPackageName);
+
 #if WITH_EDITORONLY_DATA
 		// A cooked editor may also load the sidecar from this package's optional (.o) segment. This runtime export cannot
 		// declare a dependency on an optional one, and the sidecar may not even exist yet: with multithreaded loading off,
 		// the zen loader creates and serializes the runtime segment before creating the optional one. The loader runs
 		// external read callbacks only once every export of both segments has serialized, and before this package or any
 		// package importing it can PostLoad, so register from there with whichever sidecar has loaded.
-		FExternalReadCallback RegisterOnceExportsSerialized = [WeakThis = TWeakObjectPtr<UVersePathRegistryPayload>(this)](double /*RemainingTime*/)
+		// The builtins payload has no sidecar and must register before the payloads that depend on it. Their serialize, not
+		// their external read callbacks, waits for its serialize, so it registers here.
+		if (!IsBuiltinsPayload())
 		{
-			if (UVersePathRegistryPayload* Payload = WeakThis.Get())
+			FExternalReadCallback RegisterOnceExportsSerialized = [WeakThis = TWeakObjectPtr<UVersePathRegistryPayload>(this)](double /*RemainingTime*/)
 			{
-				Payload->RegisterLoadedPackagePaths();
+				if (UVersePathRegistryPayload* Payload = WeakThis.Get())
+				{
+					Payload->RegisterLoadedPackagePaths();
+				}
+				return true;
+			};
+			if (Ar.AttachExternalReadDependency(RegisterOnceExportsSerialized))
+			{
+				return;
 			}
-			return true;
-		};
-		if (Ar.AttachExternalReadDependency(RegisterOnceExportsSerialized))
-		{
-			return;
 		}
 #endif
 		RegisterLoadedPackagePaths();
@@ -2808,8 +2821,9 @@ void UVersePathRegistryPayload::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	Super::PreSave(ObjectSaveContext);
 #if WITH_EDITORONLY_DATA
 	// Only a cook that writes optional packages (-editoroptional) produces the .o segment a cooked editor loads next to
-	// the stripped runtime payload. Plain editor saves keep the full builder inline and need no sidecar.
-	if (ObjectSaveContext.IsCooking() && (ObjectSaveContext.GetSaveFlags() & SAVE_Optional))
+	// the stripped runtime payload. Plain editor saves keep the full builder inline and need no sidecar. The builtins payload
+	// is never stripped, so it needs no sidecar either.
+	if (ObjectSaveContext.IsCooking() && (ObjectSaveContext.GetSaveFlags() & SAVE_Optional) && !IsBuiltinsPayload())
 	{
 		if (!EditorOnlyData)
 		{
@@ -2826,14 +2840,38 @@ void UVersePathRegistryPayload::PreSave(FObjectPreSaveContext ObjectSaveContext)
 #endif
 }
 
+void UVersePathRegistryPayload::GetPreloadDependencies(TArray<UObject*>& OutDeps)
+{
+	Super::GetPreloadDependencies(OutDeps);
+	// This payload's paths refer to builtin paths by string, which only resolve if the builtins are already registered. The
+	// builtins payload is a runtime export of another package, so a runtime export may depend on it.
+	if (BuiltinsPayload)
+	{
+		OutDeps.Add(BuiltinsPayload);
+	}
+}
+
 void UVersePathRegistryPayload::BeginDestroy()
 {
-	// Remove any registered paths that came from the loaded payload now that we are being GC'd.
-	if (HasAnyFlags(RF_WasLoaded))
+	// Remove any registered paths that came from the loaded payload now that we are being GC'd. The builtin paths stay, as a
+	// package loaded later can refer to them and loading the builtins again would register the same paths.
+	if (HasAnyFlags(RF_WasLoaded) && !IsBuiltinsPayload())
 	{
 		FVersePathRegistry::Get().UnregisterPackagePaths(Builder.GetPackageName());
 	}
 	Super::BeginDestroy();
+}
+
+void UVersePathRegistryPayload::SetBuiltinsPayload(UVersePathRegistryPayload* InBuiltinsPayload)
+{
+	check(InBuiltinsPayload != this);
+	BuiltinsPayload = InBuiltinsPayload;
+}
+
+bool UVersePathRegistryPayload::IsBuiltinsPayload() const
+{
+	static const FName BuiltinsPackageFName(BuiltinsPackageName);
+	return Builder.GetPackageName() == BuiltinsPackageFName;
 }
 
 void UVersePathRegistryPayload::SetBuilder(const UE::VersePathRegistry::FRegistryBuilder& InBuilder)

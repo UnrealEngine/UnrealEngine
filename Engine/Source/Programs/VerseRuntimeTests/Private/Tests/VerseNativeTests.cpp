@@ -679,16 +679,27 @@ void FExecutionResultTestFixture::Define()
 	Describe("VersePathRegistry compilation payloads (non-cook build)", [this]() {
 		It("stay transient and unsaveable so they cannot double-register paths", [this]() {
 			using namespace UE::VersePathRegistry;
+			const FName BuiltinsPackageName(UVersePathRegistryPayload::BuiltinsPackageName);
 			int32 NumPayloads = 0;
+			int32 NumBuiltinsPayloads = 0;
 			for (TObjectIterator<UVersePathRegistryPayload> PayloadIt; PayloadIt; ++PayloadIt)
 			{
 				UVersePathRegistryPayload* Payload = *PayloadIt;
+				// The builtins payload is saved by the cook and imported by every cooked payload, and its paths are never
+				// unregistered, so it lives in its own public package instead.
+				if (Payload->GetOutermost()->GetFName() == BuiltinsPackageName)
+				{
+					++NumBuiltinsPayloads;
+					SOL_TEST_TRUE(Payload->HasAllFlags(RF_Standalone | RF_Public));
+					continue;
+				}
 				++NumPayloads;
 				SOL_TEST_TRUE(!Payload->HasAnyFlags(RF_Standalone | RF_Public));
 				SOL_TEST_TRUE(Payload->GetOutermost() == GetTransientPackage());
 			}
 			// The VerseRuntimeTests project has source packages, so compiling it must now produce at least one payload.
 			SOL_TEST_TRUE(NumPayloads > 0);
+			SOL_TEST_TRUE(NumBuiltinsPayloads == 1);
 		});
 
 #if WITH_VERSE_BPVM

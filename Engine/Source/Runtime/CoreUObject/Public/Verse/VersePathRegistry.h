@@ -762,10 +762,23 @@ class UVersePathRegistryPayload : public UObject
 public:
 	static inline const TCHAR* PayloadObjectName = TEXT("VersePathRegistryPayload");
 
+	/**
+	* Package, and UPackage, whose payload registers every builtin Verse path. Builtins are defined by the Verse compiler, so they
+	* cannot change without rebuilding it. Its paths are never unregistered, as any package loaded later can refer to them.
+	*/
+	static inline const TCHAR* BuiltinsPackageName = TEXT("/Engine/_Verse/BuiltinVersePaths");
+
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	COREUOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 	COREUOBJECT_API virtual void BeginDestroy() override;
 	COREUOBJECT_API void SetBuilder(const FRegistryBuilder& InBuilder);
+
+	/**
+	* Sets the payload that registers the builtin paths this payload's paths refer to. Loading this payload loads and registers the
+	* builtins payload first, so a cooked client resolves those references.
+	*/
+	COREUOBJECT_API void SetBuiltinsPayload(UVersePathRegistryPayload* InBuiltinsPayload);
 
 	/**
 	* Returns the serialized blob index for Path, or INDEX_NONE if the path is not part of this payload. Used at cook
@@ -786,7 +799,13 @@ private:
 	/** Registers the loaded paths, plus editor only sidecar paths, if any. */
 	void RegisterLoadedPackagePaths();
 
+	[[nodiscard]] bool IsBuiltinsPayload() const;
+
 	FRegistryBuilder Builder;
+
+	UPROPERTY()
+	TObjectPtr<UVersePathRegistryPayload> BuiltinsPayload;
+
 #if WITH_EDITORONLY_DATA
 	// Editor-optional sidecar carrying the stripped paths. Cooks filter this editor-only reference out of the runtime
 	// package, so a loaded sidecar sets it from its own Serialize. The reference keeps the sidecar alive once set.
