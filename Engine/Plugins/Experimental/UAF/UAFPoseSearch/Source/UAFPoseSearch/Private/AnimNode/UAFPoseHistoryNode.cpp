@@ -16,6 +16,7 @@
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeSerialization.h"
+#include "Variables/AnimNextVariableReference.h"
 
 UAF_IMPLEMENT_ANIMNODE_CLONE(UE::UAF::FUAFPoseHistoryNode);
 
@@ -419,17 +420,17 @@ void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		FUAFAssetInstance* Instance = Context.GetVariablesOwner();
 
-		if (Data->Trajectory.IsValid())
+		if (Data->Trajectory.HasBinding())
 		{
 			FTransformTrajectory TransformTrajectory;
 			// probably need a way to get a pointer to trajectory to avoid array copies
-			if (Instance->GetVariable(Data->Trajectory, TransformTrajectory) == EPropertyBagResult::Success)
+			if (Data->Trajectory.TryGetBoundValue(Instance, TransformTrajectory))
 			{
 				PoseHistory->SetTrajectory(TransformTrajectory);
 			}
 			else
 			{
-				UE_LOGF(LogPoseSearch, Error, "FUAFPoseHistoryNode::PreUpdate, failed to read the trajectory from variable '%ls' (variable must be of type FTransformTrajectory)", *Data->Trajectory.GetName().ToString());
+				UE_LOGF(LogPoseSearch, Error, "FUAFPoseHistoryNode::PreUpdate, failed to read the trajectory from binding '%ls' (the source must be an FTransformTrajectory)", *Data->Trajectory.GetBinding()->SourceVariable.GetName().ToString());
 			}
 		}
 
