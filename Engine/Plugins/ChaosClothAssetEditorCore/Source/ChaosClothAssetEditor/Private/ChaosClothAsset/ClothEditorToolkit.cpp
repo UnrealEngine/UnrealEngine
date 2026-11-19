@@ -540,9 +540,8 @@ void FChaosClothAssetEditorToolkit::GetSaveableObjects(TArray<UObject*>& OutObje
 
 	UChaosClothAsset* const ClothAsset = GetAsset();
 	UDataflow* const DataflowAsset = ClothAsset->GetDataflow();
-	if (DataflowAsset)
+	if (DataflowAsset && DataflowAsset->IsAsset())
 	{
-		check(DataflowAsset->IsAsset());
 		OutObjects.Add(DataflowAsset);
 	}
 }

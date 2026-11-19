@@ -277,9 +277,8 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 
 void UChaosClothAsset::PostLoad()
 {
-	Super::PostLoad();
-
 #if WITH_EDITORONLY_DATA
+	// Set the Dataflow before the base class moves the deprecated preview assets to its preview Blueprint variables
 	if (DataflowAsset_DEPRECATED != nullptr)
 	{
 		SetDataflow(DataflowAsset_DEPRECATED);
@@ -291,6 +290,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		DataflowTerminal_DEPRECATED.Empty();
 	}
 #endif  // WITH_EDITORONLY_DATA
+
+	Super::PostLoad();
 }
 
 #if WITH_EDITOR

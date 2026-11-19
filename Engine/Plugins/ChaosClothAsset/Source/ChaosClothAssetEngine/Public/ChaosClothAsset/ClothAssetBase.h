@@ -183,23 +183,12 @@ private:
 	void UpdateSimulationActor(TObjectPtr<AActor>& SimulationActor) const;
 
 #if WITH_EDITORONLY_DATA
-	/** Helper function to move deprecated Cloth Editor preview assets to the new BP variable system. */
-	template<typename T>
-	void SyncBPPreviewAsset(TSoftObjectPtr<T>& PreviewAsset, const TCHAR* const VarName);
+	// Deprecated Cloth Editor preview assets, moved to the Dataflow preview Blueprint variables on load
+	UPROPERTY(DuplicateTransient)
+	TSoftObjectPtr<class USkeletalMesh> PreviewSceneSkeletalMesh_DEPRECATED;
 
-	// The following PreviewScene properties are modeled after PreviewSkeletalMesh in USkeleton
-	//	- they are inside WITH_EDITORONLY_DATA because they are not used at game runtime
-	//	- TSoftObjectPtrs since that will make it possible to avoid loading these assets until the PreviewScene asks for them
-	//	- DuplicateTransient so that if you copy a ClothAsset it won't copy these preview properties
-	//	- AssetRegistrySearchable makes it so that if the user searches the name of a PreviewScene asset in the Asset Browser, it will return any ClothAssets that use it
-
-	/** Optional Skeletal Mesh that the cloth asset is attached to in the Preview Scene in the Cloth Editor */
-	UPROPERTY(DuplicateTransient, AssetRegistrySearchable)
-	TSoftObjectPtr<class USkeletalMesh> PreviewSceneSkeletalMesh;
-
-	/** Optional animation attached to PreviewSceneSkeletalMesh in the Preview Scene in the Cloth Editor */
-	UPROPERTY(DuplicateTransient, AssetRegistrySearchable)
-	TSoftObjectPtr<class UAnimationAsset> PreviewSceneAnimation;
+	UPROPERTY(DuplicateTransient)
+	TSoftObjectPtr<class UAnimationAsset> PreviewSceneAnimation_DEPRECATED;
 
 	/** Asset data to be used when re-importing */
 	UPROPERTY(VisibleAnywhere, Instanced, Category = ImportSettings)

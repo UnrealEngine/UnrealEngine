@@ -24,6 +24,9 @@
 #include "HAL/IConsoleManager.h"
 #include "ProfilingDebugging/ResourceSize.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#if WITH_EDITORONLY_DATA
+#include "StructUtils/PropertyBag.h"
+#endif
 #include "UObject/AssetRegistryTagsContext.h"
 #if WITH_EDITOR
 #include "UObject/PackageReload.h"
@@ -170,72 +173,83 @@ void UChaosClothAssetBase::UpdateSimulationActor(TObjectPtr<AActor>& SimulationA
 }
 
 #if WITH_EDITORONLY_DATA
-template<typename T>
-void UChaosClothAssetBase::SyncBPPreviewAsset(TSoftObjectPtr<T>& PreviewAsset, const TCHAR* const VarName)
+namespace UE::Chaos::ClothAsset::Private
 {
-	// Note:
-	// This function allows the Cloth Editor preview assets to keep in sync with the Dataflow Editor preview assets set by the BP until the migration to the new editor is complete.
-	// Note this is technically not a complete sync, the values are only replaced when they are null as to not change current user preferences in the two editors.
-	// Also missing BP variables aren't added, this isn't the purpose of this code.
-	if (const UDataflow* const DataflowAsset = GetDataflowInstance().GetDataflowAsset())
-	{
-		if (const UBlueprintGeneratedClass* const BlueprintGeneratedClass = Cast<const UBlueprintGeneratedClass>(DataflowAsset->PreviewBlueprintClass))
-		{
-			if (const UBlueprint* const Blueprint = Cast<const UBlueprint>(BlueprintGeneratedClass->ClassGeneratedBy))
-			{
-				FInstancedPropertyBag& BlueprintVariables = GetDataflowInstance().GetPreviewBlueprintVariableOverrides();
+	const FName PreviewSkeletalMeshVariableName(TEXT("SkeletalMesh"));
+	const FName PreviewAnimationVariableName(TEXT("AnimationAsset"));
 
-				if (const FBPVariableDescription* const BPVariableDescription =
-					Blueprint->NewVariables.FindByPredicate([VarName](const FBPVariableDescription& Element)
-						{
-							return Element.VarName == VarName;
-						}))
+	/** Return the override key of the public preview Blueprint variable matching the specified name, or NAME_None when the preview Blueprint has no such variable. */
+	FName GetPreviewBlueprintVariableKey(const FDataflowInstance& DataflowInstance, const FName VariableName)
+	{
+		FName VariableKey = NAME_None;
+		if (const UDataflow* const DataflowAsset = DataflowInstance.GetDataflowAsset())
+		{
+			if (const UBlueprintGeneratedClass* const BlueprintGeneratedClass = Cast<const UBlueprintGeneratedClass>(DataflowAsset->PreviewBlueprintClass))
+			{
+				if (const UBlueprint* const Blueprint = Cast<const UBlueprint>(BlueprintGeneratedClass->ClassGeneratedBy))
 				{
-					const FName VarGuidAsName(BPVariableDescription->VarGuid.ToString());  // VarGuid instead of the VarName, because the variable name can change and FInstancedPropertyBag::SanitizePropertyName
-					if (const TValueOrError<UObject*, EPropertyBagResult> ValueOrError =
-						BlueprintVariables.GetValueObject(VarGuidAsName, T::StaticClass());
-						ValueOrError.HasValue())
-					{
-						if (T* const Value = Cast<T>(ValueOrError.GetValue()))
-						{
-							if (PreviewAsset.IsNull())
+					if (const FBPVariableDescription* const BPVariableDescription =
+						Blueprint->NewVariables.FindByPredicate([VariableName](const FBPVariableDescription& Element)
 							{
-								PreviewAsset = Value;  // Keep the the old preview asset up to date, in case it is reopened from inside the Cloth Editor
-							}
-						}
-						else
-						{
-							BlueprintVariables.SetValueObject(VarGuidAsName, PreviewAsset.LoadSynchronous());  // The variable isn't set, update it with whatever asset we find in the old preview asset
-						}
+								return Element.VarName == VariableName &&
+									!(Element.HasMetaData("BlueprintPrivate") && Element.GetMetaData("BlueprintPrivate") == TEXT("true"));
+							}))
+					{
+						VariableKey = FName(BPVariableDescription->VarGuid.ToString());  // VarGuid instead of the VarName, because the variable name can change and FInstancedPropertyBag::SanitizePropertyName
 					}
 				}
 			}
 		}
+		return VariableKey;
+	}
+
+	template<typename T>
+	T* GetPreviewBlueprintVariable(const FDataflowInstance& DataflowInstance, const FName VariableName)
+	{
+		const FInstancedPropertyBag& BlueprintVariables = DataflowInstance.GetPreviewBlueprintVariableOverrides();
+		const TValueOrError<T*, EPropertyBagResult> ValueOrError = BlueprintVariables.GetValueObject<T>(GetPreviewBlueprintVariableKey(DataflowInstance, VariableName));
+		return ValueOrError.HasValue() ? ValueOrError.GetValue() : nullptr;
+	}
+
+	template<typename T>
+	void SetPreviewBlueprintVariable(FDataflowInstance& DataflowInstance, const FName VariableName, T* const Value)
+	{
+		const FName VariableKey = GetPreviewBlueprintVariableKey(DataflowInstance, VariableName);
+		if (!VariableKey.IsNone())
+		{
+			if (const FProperty* const Property = DataflowInstance.GetDataflowAsset()->PreviewBlueprintClass->FindPropertyByName(VariableName))  // The override must have the Blueprint variable type to be read by the preview scene
+			{
+				constexpr bool bOverwrite = false;  // Keep an existing override entry, only add the entry when it is missing
+				FInstancedPropertyBag& BlueprintVariables = DataflowInstance.GetPreviewBlueprintVariableOverrides();
+				BlueprintVariables.AddProperty(VariableKey, Property, bOverwrite);
+				BlueprintVariables.SetValueObject(VariableKey, Value);
+			}
+		}
 	}
 }
-#endif
 
-#if WITH_EDITORONLY_DATA
 void UChaosClothAssetBase::SetPreviewSceneSkeletalMesh(USkeletalMesh* Mesh)
 {
-	PreviewSceneSkeletalMesh = Mesh;
+	using namespace UE::Chaos::ClothAsset::Private;
+	SetPreviewBlueprintVariable(GetDataflowInstance(), PreviewSkeletalMeshVariableName, Mesh);
 }
 
 USkeletalMesh* UChaosClothAssetBase::GetPreviewSceneSkeletalMesh() const
 {
-	// Load the SkeletalMesh asset if it's not already loaded
-	return PreviewSceneSkeletalMesh.LoadSynchronous();
+	using namespace UE::Chaos::ClothAsset::Private;
+	return GetPreviewBlueprintVariable<USkeletalMesh>(GetDataflowInstance(), PreviewSkeletalMeshVariableName);
 }
 
 void UChaosClothAssetBase::SetPreviewSceneAnimation(UAnimationAsset* Animation)
 {
-	PreviewSceneAnimation = Animation;
+	using namespace UE::Chaos::ClothAsset::Private;
+	SetPreviewBlueprintVariable(GetDataflowInstance(), PreviewAnimationVariableName, Animation);
 }
 
 UAnimationAsset* UChaosClothAssetBase::GetPreviewSceneAnimation() const
 {
-	// Load the animation asset if it's not already loaded
-	return PreviewSceneAnimation.LoadSynchronous();
+	using namespace UE::Chaos::ClothAsset::Private;
+	return GetPreviewBlueprintVariable<UAnimationAsset>(GetDataflowInstance(), PreviewAnimationVariableName);
 }
 #endif  // #if WITH_EDITORONLY_DATA
 
@@ -343,9 +357,17 @@ void UChaosClothAssetBase::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITORONLY_DATA
-	// Sync preview assets after moving from the old preview assets to the new BP variable system
-	SyncBPPreviewAsset(PreviewSceneSkeletalMesh, TEXT("SkeletalMesh"));  // TODO: Deprecate PreviewSceneSkeletalMesh and PreviewSceneAnimation
-	SyncBPPreviewAsset(PreviewSceneAnimation, TEXT("AnimationAsset"));   //       and remove these calls once the old Cloth Editor is retired
+	// Move the deprecated Cloth Editor preview assets to the unset Dataflow preview Blueprint variables
+	if (!PreviewSceneSkeletalMesh_DEPRECATED.IsNull() && !GetPreviewSceneSkeletalMesh())
+	{
+		SetPreviewSceneSkeletalMesh(PreviewSceneSkeletalMesh_DEPRECATED.LoadSynchronous());
+	}
+	if (!PreviewSceneAnimation_DEPRECATED.IsNull() && !GetPreviewSceneAnimation())
+	{
+		SetPreviewSceneAnimation(PreviewSceneAnimation_DEPRECATED.LoadSynchronous());
+	}
+	PreviewSceneSkeletalMesh_DEPRECATED.Reset();
+	PreviewSceneAnimation_DEPRECATED.Reset();
 #endif  // WITH_EDITORONLY_DATA
 }
 
