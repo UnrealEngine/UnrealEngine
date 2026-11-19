@@ -364,6 +364,12 @@ void FSimpleStreamableAssetManager::GetDistanceAndRange(const FUpdate& Record, f
 	MaxRangeSq *= MaxRangeSq;
 }
 
+// Always-visible proxies are excluded from UpdateLastRenderTime, so a timestamp would go stale immediately.
+static float GetStreamingLastRenderTime(bool bAlwaysVisible, float LastRenderTime)
+{
+	return bAlwaysVisible ? FLT_MAX : LastRenderTime;
+}
+
 // Asset UObject derefs below (IsStreamable, IsA<>, GetLODGroupForStreaming, GetSSAMAssetHandle) run on the
 // caller's thread. Concurrent GC is held off by the FGCScopeGuard taken in
 // FSimpleStreamableAssetManager::Register before constructing this FRegister, so every
@@ -385,7 +391,7 @@ FSimpleStreamableAssetManager::FRegister::FRegister(const FPrimitiveSceneProxy* 
 		FSimpleStreamableAssetManager::GetStreamingScaleFactor(InPrimitive, InRenderMatrix),
 		InPrimitive->GetMinDrawDistance(),
 		InPrimitive->GetMaxDrawDistance(),
-		InPrimitive->GetPrimitiveSceneInfo()->LastRenderTime,
+		GetStreamingLastRenderTime(InPrimitive->IsAlwaysVisible(), InPrimitive->GetPrimitiveSceneInfo()->LastRenderTime),
 		InPrimitive->IsForceMipStreaming())
 {
 	TArray<FStreamingRenderAssetPrimitiveInfo> Assets;
@@ -439,7 +445,7 @@ FSimpleStreamableAssetManager::FRegister::FRegister(const UPrimitiveComponent* I
 		InPrimitive->GetMinDrawDistance(),
 		// 0 = "never distance-culled"; map to FLT_MAX like the FPrimitiveSceneProxy ctor does
 		InPrimitive->CachedMaxDrawDistance > 0 ? InPrimitive->CachedMaxDrawDistance : FLT_MAX,
-		InPrimitive->GetLastRenderTimeOnScreen(),
+		GetStreamingLastRenderTime(InPrimitive->IsAlwaysVisible(), InPrimitive->GetLastRenderTimeOnScreen()),
 		InPrimitive->bForceMipStreaming)
 {
 	if (Assets.Num() > 0)
@@ -686,7 +692,7 @@ void FSimpleStreamableAssetManager::UpdateStreamingState(const FPrimitiveScenePr
 		GetStreamingScaleFactor(Proxy, LocalToWorld),
 		Proxy->GetMinDrawDistance(),
 		Proxy->GetMaxDrawDistance(),
-		Proxy->GetPrimitiveSceneInfo()->GetSceneData()->GetLastRenderTimeOnScreen(),
+		GetStreamingLastRenderTime(Proxy->IsAlwaysVisible(), Proxy->GetPrimitiveSceneInfo()->GetSceneData()->GetLastRenderTimeOnScreen()),
 		Proxy->IsForceMipStreaming()
 	});
 }
@@ -731,7 +737,7 @@ void FSimpleStreamableAssetManager::RefreshStreamableAssets(UPrimitiveComponent*
 
 void FSimpleStreamableAssetManager::UpdateLastRenderTime(const FPrimitiveSceneProxy* Proxy, float CurrentWorldTime)
 {
-	if (!IsEnabled() || !ShouldConsiderVisibility() || !Proxy->GetSSAMPrimitiveHandle().IsValid())
+	if (!IsEnabled() || !ShouldConsiderVisibility() || Proxy->IsAlwaysVisible() || !Proxy->GetSSAMPrimitiveHandle().IsValid())
 	{
 		return;
 	}
