@@ -128,6 +128,10 @@ namespace UE::Groom::Test
 			{
 				Enum = Byte->Enum;
 			}
+			if (!Numeric)
+			{
+				return false;
+			}
 			if (Enum)
 			{
 				// Hidden entries (e.g. EHairInterpolationQuality::Unknown) are not user-reachable and may alias a visible one
@@ -146,7 +150,7 @@ namespace UE::Groom::Test
 				Numeric->SetIntPropertyValue(Field.Value, Values[Variant]);
 				return true;
 			}
-			if (!Numeric || Variant > 1)
+			if (Variant > 1)
 			{
 				return false;
 			}
