@@ -65,10 +65,10 @@ void FTrackNodeDragDropOp::OnDragged( const class FDragDropEvent& DragDropEvent 
 	}
 
 	FVector2D pos;
-	pos.X = (DragDropEvent.GetScreenSpacePosition() + Offset).X;
+	pos.X = (FVector2D(DragDropEvent.GetScreenSpacePosition()) + Offset).X;
 	pos.Y = StartingScreenPos.Y;
 
-	CursorDecoratorWindow->MoveWindowTo(pos);
+	CursorDecoratorWindow->MoveWindowTo(FVector2f(pos));
 }
 
 TSharedRef<FTrackNodeDragDropOp> FTrackNodeDragDropOp::New(TSharedRef<STrackNode> TrackNode, const FVector2D &CursorPosition, const FVector2D &ScreenPositionOfNode)
@@ -175,7 +175,7 @@ FVector2D STrackNode::GetSizeRelativeToParent(const FGeometry& AllottedGeometry)
 {
 	if(bContentOverriden)
 	{
-		return ChildSlot.GetWidget()->GetDesiredSize();
+		return FVector2D(ChildSlot.GetWidget()->GetDesiredSize());
 	}
 	else
 	{
@@ -195,7 +195,7 @@ FVector2D STrackNode::GetSizeRelativeToParent(const FGeometry& AllottedGeometry)
 
 FVector2D STrackNode::GetDragDropScreenSpacePosition(const FGeometry& ParentAllottedGeometry, const FDragDropEvent& DragDropEvent) const
 {
-	FVector2D DragDropPos = DragDropEvent.GetScreenSpacePosition();
+	FVector2D DragDropPos = FVector2D(DragDropEvent.GetScreenSpacePosition());
 	TSharedPtr<FTrackNodeDragDropOp> DragDropOp = StaticCastSharedPtr<FTrackNodeDragDropOp>(DragDropEvent.GetOperation());
 	if(DragDropOp.IsValid())
 	{
@@ -270,12 +270,12 @@ FReply STrackNode::OnDragDetected( const FGeometry& MyGeometry, const FPointerEv
 FReply STrackNode::BeginDrag( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
 
-	FVector2D ScreenCursorPos = MouseEvent.GetScreenSpacePosition();
-	FVector2D CursorPos = MyGeometry.AbsoluteToLocal(ScreenCursorPos);
+	FVector2D ScreenCursorPos = FVector2D(MouseEvent.GetScreenSpacePosition());
+	FVector2D CursorPos = FVector2D(MyGeometry.AbsoluteToLocal(FVector2f(ScreenCursorPos)));
 	FVector2D ScreenNodePosition = FVector2D(MyGeometry.AbsolutePosition);// + GetOffsetRelativeToParent(MyGeometry);
-	
+
 	bBeingDragged = true;
-	LastSize = MyGeometry.GetLocalSize();
+	LastSize = FVector2D(MyGeometry.GetLocalSize());
 
 	Select();
 	OnTrackNodeClicked.ExecuteIfBound();
@@ -444,7 +444,7 @@ void STrack::OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChil
 		FVector2D Offset = TrackNode->GetOffsetRelativeToParent(AllottedGeometry);
 		FVector2D Size = TrackNode->GetSizeRelativeToParent(AllottedGeometry);
 	
-		ArrangedChildren.AddWidget( AllottedGeometry.MakeChild(TrackNode, Offset, Size) );
+		ArrangedChildren.AddWidget( AllottedGeometry.MakeChild(TrackNode, FVector2f(Size), FSlateLayoutTransform(FVector2f(Offset))) );
 	}
 }
 
@@ -472,9 +472,9 @@ int32 STrack::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry
 		// Draw lines
 		float XPos = DataToLocalX(DraggableBars.Get()[I], AllottedGeometry);
 
-		TArray<FVector2D> LinePoints;
-		LinePoints.Add(FVector2D(XPos, 0.f));
-		LinePoints.Add(FVector2D(XPos, AllottedGeometry.Size.Y));
+		TArray<FVector2f> LinePoints;
+		LinePoints.Add(FVector2f(XPos, 0.f));
+		LinePoints.Add(FVector2f(XPos, AllottedGeometry.Size.Y));
 
 		FSlateDrawElement::MakeLines( 
 			OutDrawElements,
@@ -507,9 +507,9 @@ int32 STrack::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry
 	if ( GetDraggableBarSnapPosition(AllottedGeometry, SnapPos) )
 	{
 		SnapPos = DataToLocalX(SnapPos, AllottedGeometry);
-		TArray<FVector2D> LinePoints;
-		LinePoints.Add(FVector2D(SnapPos, 0.f));
-		LinePoints.Add(FVector2D(SnapPos, AllottedGeometry.Size.Y));
+		TArray<FVector2f> LinePoints;
+		LinePoints.Add(FVector2f(SnapPos, 0.f));
+		LinePoints.Add(FVector2f(SnapPos, AllottedGeometry.Size.Y));
 
 		FSlateDrawElement::MakeLines( 
 			OutDrawElements,
@@ -528,7 +528,7 @@ int32 STrack::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry
 // drag drop relationship
 FReply STrack::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
 {
-	const FVector2D CursorPos = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
+	const FVector2f CursorPos = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
 	const float CusorDataPos = LocalToDataX(static_cast<float>(CursorPos.X), MyGeometry);
 
 	// Handle TrackNodes that were dropped
@@ -604,7 +604,7 @@ float STrack::GetNodeDragDropDataPos( const FGeometry& MyGeometry, const FDragDr
 		const TSharedPtr<STrackNode> TrackNode = DragDropOp->OriginalTrackNode.Pin();
 		if(TrackNode.IsValid())
 		{
-			const FVector2D CursorPos = MyGeometry.AbsoluteToLocal(TrackNode->GetDragDropScreenSpacePosition(MyGeometry, DragDropEvent));
+			const FVector2f CursorPos = MyGeometry.AbsoluteToLocal(FVector2f(TrackNode->GetDragDropScreenSpacePosition(MyGeometry, DragDropEvent)));
 			DataPos = LocalToDataX(static_cast<float>(CursorPos.X), MyGeometry);
 			if(TrackNode->SnapToDragBars())
 			{
@@ -661,7 +661,7 @@ FReply STrack::OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& Mo
 	if (bDraggingBar && OnBarDrag.IsBound())
 	{
 		/** Update drag bar position if we are dragging */
-		const FVector2D CursorPos = MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() );
+		const FVector2f CursorPos = MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() );
 		const float NewDataPos = FMath::Clamp( static_cast<float>(LocalToDataX(static_cast<float>(CursorPos.X), MyGeometry)), TrackMinValue.Get(), TrackMaxValue.Get() );
 		OnBarDrag.Execute(DraggableBarIndex, NewDataPos);
 
@@ -741,11 +741,11 @@ TSharedPtr<SWidget> STrack::SummonContextMenu(const FGeometry& MyGeometry, const
 	constexpr bool bCloseWindowAfterMenuSelection = true;
 	FMenuBuilder MenuBuilder( bCloseWindowAfterMenuSelection, EditorActions );
 
-	const FVector2D CursorPos = MouseEvent.GetScreenSpacePosition();
+	const FVector2f CursorPos = MouseEvent.GetScreenSpacePosition();
 	const float DataPos = LocalToDataX( static_cast<float>(MyGeometry.AbsoluteToLocal(CursorPos).X), MyGeometry );
 
 	// Context menu for a node
-	const int32 NotifyIndex = GetHitNode(MyGeometry, MyGeometry.AbsoluteToLocal(CursorPos));
+	const int32 NotifyIndex = GetHitNode(MyGeometry, FVector2D(MyGeometry.AbsoluteToLocal(CursorPos)));
 	if(NotifyIndex != INDEX_NONE)
 	{
 		if(TrackNodes[NotifyIndex]->OnNodeRightClickContextMenu.IsBound())
@@ -840,9 +840,9 @@ FCursorReply STrack::OnCursorQuery( const FGeometry& MyGeometry, const FPointerE
 }
 
 /** Update DraggableBarIndex but seeing if the mouse is over a draggable bar */
-void STrack::UpdateDraggableBarIndex( const FGeometry& MyGeometry, FVector2D CursorScreenPos )
+void STrack::UpdateDraggableBarIndex( const FGeometry& MyGeometry, FVector2f CursorScreenPos )
 {
-	FVector2D CursorPos = MyGeometry.AbsoluteToLocal(CursorScreenPos);
+	FVector2f CursorPos = MyGeometry.AbsoluteToLocal(CursorScreenPos);
 
 	DraggableBarIndex = INDEX_NONE;
 	for ( int32 I=0; DraggableBars.IsBound() && I < DraggableBars.Get().Num(); I++ )

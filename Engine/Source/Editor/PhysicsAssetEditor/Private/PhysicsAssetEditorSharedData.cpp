@@ -3628,7 +3628,7 @@ void FPhysicsAssetEditorSharedData::OpenNewBodyDlg(EAppReturnType::Type* NewBody
 	TSharedRef<SWindow> ModalWindow = SNew(SWindow)
 		.Title(LOCTEXT("NewAssetTitle", "New Physics Asset"))
 		.SizingRule(ESizingRule::FixedSize)
-		.ClientSize(FVector2D(400.0f, 400.0f))
+		.ClientSize(FVector2f(400.0f, 400.0f))
 		.SupportsMinimize(false) 
 		.SupportsMaximize(false);
 

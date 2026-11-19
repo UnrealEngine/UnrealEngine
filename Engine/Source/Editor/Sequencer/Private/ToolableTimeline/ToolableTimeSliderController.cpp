@@ -139,8 +139,8 @@ int32 FToolableTimeSliderController::OnPaintTimeSlider(const bool bInMirrorLabel
 	const float MarkedFrameLayerHeight = GetMarkedFrameLayerHeight(GetMarkedFrameBandRowCount(BandLayout));
 	// The SimpleView timeline shows the band whenever there's any base-timeline room, so min base height is 0
 	const FMarkedFrameBandGeometry BandGeometry = FMarkedFrameBandGeometry::Compute(InGeometry, MarkedFrameLayerHeight, /*InMinBaseTimelineHeight=*/0.f);
-	const FScrubRangeToScreen MarkedFrameRangeToScreen(ViewRange, BandGeometry.ContentGeometry.Size);
-	const FScrubRangeToScreen MarkedFrameRowsRangeToScreen(ViewRange, BandGeometry.RowsGeometry.Size);
+	const FScrubRangeToScreen MarkedFrameRangeToScreen(ViewRange, FVector2D(BandGeometry.ContentGeometry.Size));
+	const FScrubRangeToScreen MarkedFrameRowsRangeToScreen(ViewRange, FVector2D(BandGeometry.RowsGeometry.Size));
 
 	FMouseDrawInputData MouseDrawInput(Timeline.AsShared(), FPointerEvent()
 		, BandGeometry.BaseGeometry, InCullingRect, OutDrawElements, LayerId, DrawEffects, bInMirrorLabels);
@@ -921,7 +921,7 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 
 		KeyAndMarkDragOperation->UpdateMarkDragAndKeys(MouseInput);
 
-		LastMousePosition = InPointerEvent.GetScreenSpacePosition();
+		LastMousePosition = FVector2D(InPointerEvent.GetScreenSpacePosition());
 
 		OutReply = Utils::MakeDragCaptureReply(MouseInput.OwnerWidget);
 	}
@@ -929,7 +929,7 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 	{
 		ScrubDragOperation->UpdateDrag(MouseInput);
 
-		LastMousePosition = InPointerEvent.GetScreenSpacePosition();
+		LastMousePosition = FVector2D(InPointerEvent.GetScreenSpacePosition());
 
 		const FFrameTime ScrubTime = ResolveAndUpdateScrubTime(MouseInput);
 		if (!LastCommittedScrubTime.IsSet() || LastCommittedScrubTime.GetValue() != ScrubTime)
@@ -1397,7 +1397,7 @@ double FToolableTimeSliderController::GetMajorTickDrawSize() const
 	{
 		const double FontSize = Timeline.GetTimelineSettings().Settings.MajorTickFontSize;
 		const FSlateFontInfo TickFrameFont = FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), FontSize);
-		const FVector2d TextDrawSize = FontMeasureService->Measure(TEXT("0"), TickFrameFont);
+		const FVector2f TextDrawSize = FontMeasureService->Measure(TEXT("0"), TickFrameFont);
 		return TextDrawSize.Y + (Drawing::Constants::FrameLabelOffset.Y * 2.);
 	}
 	return 0.;
@@ -1566,7 +1566,7 @@ FReply FToolableTimeSliderController::BeginScrubAt(const FMouseInputData& InMous
 	// A second button press can reach here with the previous scrub still open, so close it first
 	EndAnyInProgressScrub();
 
-	LastMousePosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
+	LastMousePosition = FVector2D(InMouseInput.PointerEvent.GetScreenSpacePosition());
 	MouseDragType = DRAG_SCRUBBING_TIME;
 	bHideScrubHandle = false;
 	ScrubDragOperation.Emplace(InMouseInput, GetViewRange());
@@ -1637,7 +1637,7 @@ FReply FToolableTimeSliderController::TryBeginMarkDrag(const FMouseInputData& In
 
 	if (ActiveDragTarget->IsRangeEdge())
 	{
-		LastMousePosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
+		LastMousePosition = FVector2D(InMouseInput.PointerEvent.GetScreenSpacePosition());
 		MouseDragType = ActiveDragTarget->bIsRangeStartEdge ? DRAG_MARK_START : DRAG_MARK_END;
 		DragMarkedFrameIndex = ActiveDragTarget->MarkIndex;
 		const FMovieSceneMarkedFrame& HitMarkedFrame = MarkedFrames[ActiveDragTarget->MarkIndex];
@@ -1654,7 +1654,7 @@ FReply FToolableTimeSliderController::TryBeginMarkDrag(const FMouseInputData& In
 		SelectMarksAtSameStartFrame(ActiveDragTarget->MarkIndex);
 	}
 
-	LastMousePosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
+	LastMousePosition = FVector2D(InMouseInput.PointerEvent.GetScreenSpacePosition());
 	MouseDragType = DRAG_MARK;
 
 	// This drag is driven by KeyAndMarkDragOperation, clear anything the shared base path accumulated
@@ -1857,7 +1857,7 @@ FFrameTime FToolableTimeSliderController::ComputeMouseFrameTime(const FMouseInpu
 	}
 
 	return ComputeFrameTimeFromMouse(InMouseInput.Geometry
-		, InMouseInput.PointerEvent.GetScreenSpacePosition()
+		, FVector2D(InMouseInput.PointerEvent.GetScreenSpacePosition())
 		, InMouseInput.RangeToScreen
 		, bInCheckSnapping);
 }
@@ -1881,8 +1881,8 @@ FToolableTimeSliderController::FResolvedDragTarget FToolableTimeSliderController
 {
 	FResolvedDragTarget Result;
 
-	const FVector2D ScreenPosition = (bUseMouseDownPosition && MouseDownPosition.IsSet())
-		? MouseDownPosition.GetValue() : InMouseInput.PointerEvent.GetScreenSpacePosition();
+	const FVector2f ScreenPosition = (bUseMouseDownPosition && MouseDownPosition.IsSet())
+		? FVector2f(MouseDownPosition.GetValue()) : FVector2f(InMouseInput.PointerEvent.GetScreenSpacePosition());
 	const float MousePixel = InMouseInput.Geometry.AbsoluteToLocal(ScreenPosition).X;
 	const bool bHitScrubber = GetHitTestScrubPixelMetrics(InMouseInput.RangeToScreen).HandleRangePx.Contains(MousePixel);
 
@@ -2110,7 +2110,7 @@ void FToolableTimeSliderController::ReinitializeKeyRenderer(const TSet<TWeakView
 }
 
 void FToolableTimeSliderController::GetKeysUnderMouse(const FMouseInputData& InMouseInput
-	, const FVector2D& InMousePosition, TSet<FSequencerSelectedKey>& OutKeys) const
+	, const FVector2f& InMousePosition, TSet<FSequencerSelectedKey>& OutKeys) const
 {
 	if (!KeyRendererCache.IsSet())
 	{
@@ -2123,7 +2123,7 @@ void FToolableTimeSliderController::GetKeysUnderMouse(const FMouseInputData& InM
 	// BaseGeometry). Map the cursor into that base area, so the key hover zone lines up with where keys
 	// are drawn instead of sitting up in the band.
 	const FGeometry BaseGeometry = GetBaseTimelineGeometry(InMouseInput.Geometry);
-	const FVector2D LocalMousePosition = BaseGeometry.AbsoluteToLocal(InMousePosition);
+	const FVector2f LocalMousePosition = BaseGeometry.AbsoluteToLocal(InMousePosition);
 	const float LocalHeight = BaseGeometry.GetLocalSize().Y;
 	const float LocalMouseY = LocalMousePosition.Y;
 
@@ -2273,7 +2273,7 @@ bool FToolableTimeSliderController::ShouldUseVirtualScrubCoordinates(const FMous
 		return false;
 	}
 
-	const FVector2D LocalMousePosition =
+	const FVector2f LocalMousePosition =
 		InMouseInput.Geometry.AbsoluteToLocal(InMouseInput.PointerEvent.GetScreenSpacePosition());
 
 	const float LocalWidth = InMouseInput.Geometry.GetLocalSize().X;
@@ -2334,7 +2334,7 @@ FFrameTime FToolableTimeSliderController::ResolveAndUpdateScrubTime(const FMouse
 	}
 	else
 	{
-		LastMousePosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
+		LastMousePosition = FVector2D(InMouseInput.PointerEvent.GetScreenSpacePosition());
 
 		ScrubTime = ComputeMouseFrameTime(InMouseInput, /*bInCheckSnapping=*/false);
 	}
@@ -2439,7 +2439,7 @@ bool FToolableTimeSliderController::ShouldBeginPendingToolActivation(const FPoin
 		return false;
 	}
 
-	return FSlateApplication::Get().HasTraveledFarEnoughToTriggerDrag(InPointerEvent, MouseDownPosition.GetValue());
+	return FSlateApplication::Get().HasTraveledFarEnoughToTriggerDrag(InPointerEvent, FVector2f(MouseDownPosition.GetValue()));
 }
 
 void FToolableTimeSliderController::ResetPendingToolActivation()

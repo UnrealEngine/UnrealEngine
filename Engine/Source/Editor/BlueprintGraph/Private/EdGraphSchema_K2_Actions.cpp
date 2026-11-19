@@ -338,7 +338,7 @@ UEdGraphNode* FEdGraphSchemaAction_K2NewNode::PerformAction(class UEdGraph* Pare
 	{
 		Options |= EK2NewNodeFlags::GotoNewNode;
 	}
-	return CreateNode(ParentGraph, MakeArrayView(&FromPin, 1), FDeprecateSlateVector2D(Location), NodeTemplate, Options);
+	return CreateNode(ParentGraph, MakeArrayView(&FromPin, 1), FVector2D(Location), NodeTemplate, Options);
 }
 
 UEdGraphNode* FEdGraphSchemaAction_K2NewNode::PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode/* = true*/) 
@@ -352,7 +352,7 @@ UEdGraphNode* FEdGraphSchemaAction_K2NewNode::PerformAction(class UEdGraph* Pare
 	{
 		Options |= EK2NewNodeFlags::GotoNewNode;
 	}
-	return CreateNode(ParentGraph, FromPins, FDeprecateSlateVector2D(Location), NodeTemplate, Options);
+	return CreateNode(ParentGraph, FromPins, FVector2D(Location), NodeTemplate, Options);
 }
 
 void FEdGraphSchemaAction_K2NewNode::AddReferencedObjects( FReferenceCollector& Collector )
@@ -424,7 +424,7 @@ UEdGraphNode* FEdGraphSchemaAction_K2AssignDelegate::AssignDelegate(class UK2Nod
 
 UEdGraphNode* FEdGraphSchemaAction_K2AssignDelegate::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode/* = true*/)
 {
-	return AssignDelegate(NodeTemplate, ParentGraph, FromPin, FDeprecateSlateVector2D(Location), bSelectNewNode);
+	return AssignDelegate(NodeTemplate, ParentGraph, FromPin, FVector2D(Location), bSelectNewNode);
 }
 
 /////////////////////////////////////////////////////
@@ -457,7 +457,7 @@ UEdGraphNode* FEdGraphSchemaAction_EventFromFunction::PerformAction(class UEdGra
 			FromPin->Modify();
 		}
 
-		EventNode = UK2Node_CustomEvent::CreateFromFunction(FDeprecateSlateVector2D(Location), ParentGraph, SignatureFunction->GetName() + TEXT("_Event"), SignatureFunction, bSelectNewNode);
+		EventNode = UK2Node_CustomEvent::CreateFromFunction(FVector2D(Location), ParentGraph, SignatureFunction->GetName() + TEXT("_Event"), SignatureFunction, bSelectNewNode);
 		EventNode->AutowireNewNode(FromPin);
 
 		UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraphChecked(ParentGraph);
@@ -728,7 +728,7 @@ bool FEdGraphSchemaAction_K2TargetNode::MatchesItemName(const FName& InName) con
 
 UEdGraphNode* FEdGraphSchemaAction_K2PasteHere::PerformAction( class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode/* = true*/ ) 
 {
-	FKismetEditorUtilities::PasteNodesHere(ParentGraph, FDeprecateSlateVector2D(Location));
+	FKismetEditorUtilities::PasteNodesHere(ParentGraph, Location);
 	return nullptr;
 }
 

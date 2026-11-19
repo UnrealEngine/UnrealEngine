@@ -54,10 +54,10 @@ protected:
 	 */
 	FFrameNumber GetSignedFrameDifference(const TRange<FFrameNumber>& InRange) const;
 
-	FVector2D CalculateTextSize() const;
+	FVector2f CalculateTextSize() const;
 
 	void CalculateBubbleSizeAndPosition(FMouseDrawInputData& MouseDrawInput
-		, const FVector2D& InExtraBubbleSize, FVector2D& OutBubbleSize, FVector2D& OutBubblePosition) const;
+		, const FVector2f& InExtraBubbleSize, FVector2f& OutBubbleSize, FVector2f& OutBubblePosition) const;
 
 	const FSlateBrush* GetOffscreenIconBrush() const;
 
@@ -89,17 +89,17 @@ protected:
 
 	double AnchorX = 0.0;
 	
-	FVector2D BubbleSize = FVector2D::ZeroVector;
-	FVector2D BubblePosition = FVector2D::ZeroVector;
+	FVector2f BubbleSize = FVector2f::ZeroVector;
+	FVector2f BubblePosition = FVector2f::ZeroVector;
 
-	FVector2D TextSize = FVector2D::ZeroVector;
-	FVector2D TextPosition = FVector2D::ZeroVector;
+	FVector2f TextSize = FVector2f::ZeroVector;
+	FVector2f TextPosition = FVector2f::ZeroVector;
 
-	FVector2D IconSize = FVector2D::ZeroVector;
-	FVector2D IconPosition = FVector2D::ZeroVector;
+	FVector2f IconSize = FVector2f::ZeroVector;
+	FVector2f IconPosition = FVector2f::ZeroVector;
 
 	/** Additional size caused by the icon and its gap */
-	FVector2D ExtraBubbleSize = FVector2D::ZeroVector;
+	FVector2f ExtraBubbleSize = FVector2f::ZeroVector;
 };
 
 } // namespace UE::Sequencer::ToolableTimeline

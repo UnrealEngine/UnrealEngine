@@ -305,8 +305,8 @@ int32 FThumbnailSection::OnPaintSection( FSequencerSectionPainter& InPainter ) c
 		const float PositionY = (HeaderGeometry.GetLocalSize().Y - ThumbnailCropSize.Y)*.5f;
 
 		FPaintGeometry PaintGeometry = HeaderGeometry.ToPaintGeometry(
-			ThumbnailRTSize,
-			FSlateLayoutTransform(ThumbnailScale, FVector2D(PositionX-HorizontalCropOffset, PositionY))
+			FVector2f(ThumbnailRTSize),
+			FSlateLayoutTransform(ThumbnailScale, FVector2f(PositionX-HorizontalCropOffset, PositionY))
 		);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO: XR Creative Framework relevant?
@@ -328,9 +328,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		FGeometry ClipGeometry = HeaderGeometry.MakeChild(
-			ThumbnailCropSize,
+			FVector2f(ThumbnailCropSize),
 			FSlateLayoutTransform(
-				FVector2D(PositionX, PositionY)
+				FVector2f(PositionX, PositionY)
 			)
 		);
 

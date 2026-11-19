@@ -80,8 +80,8 @@ void SCompoundTrackLaneView::OnArrangeChildren(const FGeometry& AllottedGeometry
 			{
 				// If we have a parent track lane, make the geometry relative to that
 				LaneGeometry = AllottedGeometry.MakeChild(
-					FVector2D(AllottedGeometry.GetLocalSize().X, TrackLane->GetDesiredSize().Y),
-					FSlateLayoutTransform(FVector2D(0.f, TrackLane->GetVerticalPosition() - ParentLane->GetVerticalPosition()))
+					FVector2f(AllottedGeometry.GetLocalSize().X, TrackLane->GetDesiredSize().Y),
+					FSlateLayoutTransform(FVector2f(0.f, TrackLane->GetVerticalPosition() - ParentLane->GetVerticalPosition()))
 				);
 			}
 

@@ -652,8 +652,8 @@ int32 SDetailsSplitter::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 		FillColor.A = 0.43f;
 		
 		FPaintGeometry Geometry(
-			PropertyRect.GetTopLeft() + FVector2D{0.f,2.f},
-			PropertyRect.GetSize() - FVector2D{0.f,4.f},
+			PropertyRect.GetTopLeft() + FVector2f{0.f,2.f},
+			PropertyRect.GetSize() - FVector2f{0.f,4.f},
 			1.f
 		);
 		
@@ -673,7 +673,7 @@ int32 SDetailsSplitter::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 FReply SDetailsSplitter::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	HoveredCopyButton = {};
-	const FVector2D MousePosition = MouseEvent.GetScreenSpacePosition();
+	const FVector2f MousePosition = MouseEvent.GetScreenSpacePosition();
 	
 	for (int32 LeftIndex = 0; LeftIndex < Panels.Num() - 1; ++LeftIndex)
 	{
@@ -808,11 +808,11 @@ FReply SDetailsSplitter::OnMouseButtonDown(const FGeometry& MyGeometry, const FP
 void SDetailsSplitter::PaintPropertyConnector(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FSlateRect& LeftPropertyRect,
 	const FSlateRect& RightPropertyRect, const FLinearColor& FillColor, const FLinearColor& OutlineColor) const
 {
-	FVector2D TopLeft = LeftPropertyRect.GetTopRight();
-	FVector2D BottomLeft = LeftPropertyRect.GetBottomRight();
-	
-	FVector2D TopRight = RightPropertyRect.GetTopLeft();
-	FVector2D BottomRight = RightPropertyRect.GetBottomLeft();
+	FVector2f TopLeft = LeftPropertyRect.GetTopRight();
+	FVector2f BottomLeft = LeftPropertyRect.GetBottomRight();
+
+	FVector2f TopRight = RightPropertyRect.GetTopLeft();
+	FVector2f BottomRight =RightPropertyRect.GetBottomLeft();
 
 	{
 		constexpr float YPadding = 2.f;
@@ -830,10 +830,10 @@ void SDetailsSplitter::PaintPropertyConnector(FSlateWindowElementList& OutDrawEl
 	
 	TArray<FSlateVertex> FillVerts;
 	TArray<SlateIndex> FillIndices;
-	TArray<FVector2D> TopBoarderLine;
-	TArray<FVector2D> BottomBoarderLine;
+	TArray<FVector2f> TopBoarderLine;
+	TArray<FVector2f> BottomBoarderLine;
 
-	auto AddVert = [&FillVerts, &FillIndices](const FVector2D& Position, const FColor& VertColor)
+	auto AddVert = [&FillVerts, &FillIndices](const FVector2f& Position, const FColor& VertColor)
 	{
 		FillVerts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(
 			FSlateRenderTransform(),
@@ -864,16 +864,16 @@ void SDetailsSplitter::PaintPropertyConnector(FSlateWindowElementList& OutDrawEl
 		constexpr float Exp = 3.f;
 		const float TopAlpha = FMath::Clamp(Alpha, 0.f, 1.f);
 		const float BottomAlpha = FMath::Clamp(Alpha, 0.f, 1.f);
-		const double TopX = FMath::Lerp(TopLeft.X, TopRight.X, TopAlpha);
-		const double BottomX = FMath::Lerp(TopLeft.X, TopRight.X, BottomAlpha);
+		const float TopX = FMath::Lerp(TopLeft.X, TopRight.X, TopAlpha);
+		const float BottomX =FMath::Lerp(TopLeft.X, TopRight.X, BottomAlpha);
 		
 		constexpr float InterpolationRange = 1.f - 2.f * InterpBoarder;
 
 		const float TopTransformedAlpha = FMath::Clamp((TopAlpha - InterpBoarder) / InterpolationRange, 0.f, 1.f);
 		const float BottomTransformedAlpha = FMath::Clamp((BottomAlpha - InterpBoarder) / InterpolationRange, 0.f, 1.f);
 		
-		const double TopY = FMath::InterpEaseInOut(TopLeft.Y, TopRight.Y, TopTransformedAlpha, Exp);
-		const double BottomY = FMath::InterpEaseInOut(BottomLeft.Y, BottomRight.Y, BottomTransformedAlpha, Exp);
+		const float TopY = FMath::InterpEaseInOut(TopLeft.Y, TopRight.Y, TopTransformedAlpha, Exp);
+		const float BottomY =FMath::InterpEaseInOut(BottomLeft.Y, BottomRight.Y, BottomTransformedAlpha, Exp);
 
 		FLinearColor ColumnColor = FillColor;
 		if (Alpha <= 0.5f)
@@ -952,8 +952,8 @@ void SDetailsSplitter::PaintCopyPropertyButton(FSlateWindowElementList& OutDrawE
 			return;
 		}
 		Geometry = FPaintGeometry(
-			FVector2D(LeftPropertyRect.Right, LeftPropertyRect.GetCenter().Y - 0.5f * ButtonScale),
-			FVector2D(ButtonScale),
+			FVector2f(LeftPropertyRect.Right, LeftPropertyRect.GetCenter().Y - 0.5f * ButtonScale),
+			FVector2f(ButtonScale),
 			1.f
 		);
 		Brush = FAppStyle::GetBrush("BlueprintDif.CopyPropertyRight");
@@ -973,8 +973,8 @@ void SDetailsSplitter::PaintCopyPropertyButton(FSlateWindowElementList& OutDrawE
 			return;
 		}
 		Geometry = FPaintGeometry(
-			FVector2D(RightPropertyRect.Left - ButtonScale, RightPropertyRect.GetCenter().Y - 0.5f * ButtonScale),
-			FVector2D(ButtonScale),
+			FVector2f(RightPropertyRect.Left - ButtonScale, RightPropertyRect.GetCenter().Y - 0.5f * ButtonScale),
+			FVector2f(ButtonScale),
 			1.f
 		);
 		Brush = FAppStyle::GetBrush("BlueprintDif.CopyPropertyLeft");

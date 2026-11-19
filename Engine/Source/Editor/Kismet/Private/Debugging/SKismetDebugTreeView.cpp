@@ -3065,7 +3065,7 @@ protected:
 
 		if (NameWidget && ValWidget)
 		{
-			return FVector2D::Max((*NameWidget)->GetDesiredSize(), (*ValWidget)->GetDesiredSize()) * FVector2D(2.0f, 1.0f);
+			return FVector2D(FVector2f::Max((*NameWidget)->GetDesiredSize(), (*ValWidget)->GetDesiredSize()) * FVector2f(2.0f, 1.0f));
 		}
 
 		return STableRow<FDebugTreeItemPtr>::ComputeDesiredSize(LayoutScaleMultiplier);

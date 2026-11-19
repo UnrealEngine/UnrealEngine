@@ -318,11 +318,11 @@ void FCanvasSlotExtension::GetCollisionSegmentsFromGeometry(FGeometry ArrangedGe
 
 	// Right Side
 	Segments[4] = FVector2D(ArrangedGeometry.Position) + FVector2D(ArrangedGeometry.GetLocalSize().X, 0);
-	Segments[5] = FVector2D(ArrangedGeometry.Position) + ArrangedGeometry.GetLocalSize();
+	Segments[5] = FVector2D(ArrangedGeometry.Position) + FVector2D(ArrangedGeometry.GetLocalSize());
 
 	// Bottom Side
 	Segments[6] = FVector2D(ArrangedGeometry.Position) + FVector2D(0, ArrangedGeometry.GetLocalSize().Y);
-	Segments[7] = FVector2D(ArrangedGeometry.Position) + ArrangedGeometry.GetLocalSize();
+	Segments[7] = FVector2D(ArrangedGeometry.Position) + FVector2D(ArrangedGeometry.GetLocalSize());
 }
 
 void FCanvasSlotExtension::Paint(const TSet< FWidgetReference >& Selection, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
@@ -338,7 +338,7 @@ FReply FCanvasSlotExtension::HandleAnchorBeginDrag(const FGeometry& Geometry, co
 		BeginTransaction(LOCTEXT("MoveAnchor", "Move Anchor"));
 
 		bMovingAnchor = true;
-		MouseDownPosition = Event.GetScreenSpacePosition();
+		MouseDownPosition = FVector2D(Event.GetScreenSpacePosition());
 
 		UCanvasPanelSlot* PreviewCanvasSlot = Cast<UCanvasPanelSlot>(SelectionCache[0].GetPreview()->Slot);
 		BeginAnchors = PreviewCanvasSlot->GetLayout().Anchors;
@@ -396,11 +396,11 @@ FReply FCanvasSlotExtension::HandleAnchorDragging(const FGeometry& Geometry, con
 				if ( Canvas->GetGeometryForSlot(PreviewCanvasSlot, GeometryForSlot) )
 				{
 					FGeometry CanvasGeometry = Canvas->GetCanvasWidget()->GetCachedGeometry();
-					FVector2D StartLocalPosition = CanvasGeometry.AbsoluteToLocal(MouseDownPosition);
-					FVector2D NewLocalPosition = CanvasGeometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
+					FVector2D StartLocalPosition = FVector2D(CanvasGeometry.AbsoluteToLocal(FVector2f(MouseDownPosition)));
+					FVector2D NewLocalPosition = FVector2D(CanvasGeometry.AbsoluteToLocal(Event.GetScreenSpacePosition()));
 					FVector2D LocalPositionDelta = NewLocalPosition - StartLocalPosition;
 
-					FVector2D AnchorDelta = LocalPositionDelta / CanvasGeometry.GetLocalSize();
+					FVector2D AnchorDelta = LocalPositionDelta / FVector2D(CanvasGeometry.GetLocalSize());
 
 					const FAnchorData OldLayoutData = PreviewCanvasSlot->GetLayout();
 					FAnchorData LayoutData = OldLayoutData;
@@ -578,7 +578,7 @@ void FCanvasSlotExtension::PaintDragPercentages(const TSet< FWidgetReference >& 
 				);
 				CanvasGeometry = Designer->MakeGeometryWindowLocal(IgnoreScale);
 
-				FVector2D CanvasSize = CanvasGeometry.GetLocalSize();
+				FVector2D CanvasSize = FVector2D(CanvasGeometry.GetLocalSize());
 
 				const FAnchorData LayoutData = PreviewCanvasSlot->GetLayout();
 				const FVector2D AnchorMin = LayoutData.Anchors.Minimum;
@@ -640,10 +640,10 @@ void FCanvasSlotExtension::PaintDragPercentages(const TSet< FWidgetReference >& 
 
 void FCanvasSlotExtension::PaintLineWithText(FVector2D Start, FVector2D End, FText Text, FVector2D TextTransform, bool InHorizontalLine, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
 {
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	LinePoints.AddUninitialized(2);
-	LinePoints[0] = Start;
-	LinePoints[1] = End;
+	LinePoints[0] = FVector2f(Start);
+	LinePoints[1] = FVector2f(End);
 
 	FLinearColor Color(0.5f, 0.75f, 1);
 	const bool bAntialias = true;
@@ -660,7 +660,7 @@ void FCanvasSlotExtension::PaintLineWithText(FVector2D Start, FVector2D End, FTe
 	const float InverseDesignerScale = (1.f / Designer->GetPreviewScale());
 
 	const FSlateFontInfo AnchorFont = FCoreStyle::GetDefaultFontStyle("Regular", 10);
-	const FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, AnchorFont);
+	const FVector2f TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, AnchorFont);
 	FVector2D Offset = FVector2D::ZeroVector;
 
 	if (InHorizontalLine)
@@ -680,7 +680,7 @@ void FCanvasSlotExtension::PaintLineWithText(FVector2D Start, FVector2D End, FTe
 		Offset.Y += ((End - Start).Y - TextSize.Y) * TextTransform.Y;
 	}
 
-	const FGeometry ChildGeometry = AllottedGeometry.MakeChild(AllottedGeometry.GetLocalSize(), FSlateLayoutTransform(Start + Offset));
+	const FGeometry ChildGeometry = AllottedGeometry.MakeChild(AllottedGeometry.GetLocalSize(), FSlateLayoutTransform(FVector2f(Start + Offset)));
 
 	// Draw drop shadow
 	FSlateDrawElement::MakeText(

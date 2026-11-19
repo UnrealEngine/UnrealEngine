@@ -622,7 +622,7 @@ UK2Node_CustomEvent* UK2Node_CreateDelegate::CreateMatchingEvent(FName DesiredNa
 	const FName NewEventName = DesiredName.IsNone() ? FBlueprintEditorUtils::FindUniqueCustomEventName(Blueprint) : DesiredName;
 
 	UBlueprintEventNodeSpawner* Spawner = UBlueprintEventNodeSpawner::Create(UK2Node_CustomEvent::StaticClass(), NewEventName);
-	UEdGraphNode* NewNode = Spawner->Invoke(EventGraph, IBlueprintNodeBinder::FBindingSet(), EventGraph->GetGoodPlaceForNewNode());
+	UEdGraphNode* NewNode = Spawner->Invoke(EventGraph, IBlueprintNodeBinder::FBindingSet(), FVector2D(EventGraph->GetGoodPlaceForNewNode()));
 
 	// The spawner hands back a pre-existing event or a function entry rather than a new node when the
 	// name is taken, so never assume the cast holds - rewriting one of those would corrupt it

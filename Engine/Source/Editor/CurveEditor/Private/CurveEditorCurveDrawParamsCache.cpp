@@ -289,7 +289,7 @@ namespace UE::CurveEditor
 				CachedCurveEditorData.OutputMax = OutputMax;
 				CurveCacheFlags = ECurveCacheFlags::UpdateAll;
 			}
-			else if (CachedCurveEditorData.CachedGeometrySize != CurveEditorView->GetCachedGeometry().GetLocalSize())
+			else if (CachedCurveEditorData.CachedGeometrySize != FVector2D(CurveEditorView->GetCachedGeometry().GetLocalSize()))
 			{
 				CurveCacheFlags = ECurveCacheFlags::UpdateAll;
 			}
@@ -316,7 +316,7 @@ namespace UE::CurveEditor
 		if (CurveCacheFlags == ECurveCacheFlags::UpdateAll)
 		{
 			CurveEditorView->GetInputBounds(CachedCurveEditorData.InputMin, CachedCurveEditorData.InputMax);
-			CachedCurveEditorData.CachedGeometrySize = CurveEditorView->GetCachedGeometry().GetLocalSize();
+			CachedCurveEditorData.CachedGeometrySize = FVector2D(CurveEditorView->GetCachedGeometry().GetLocalSize());
 
 			CachedDrawParams.Reset(ModelIDs.Num());
 

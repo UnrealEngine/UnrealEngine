@@ -54,14 +54,14 @@ struct FColorGradientEditorGeometrySolver
 		const float ClampedHandleWidth = FMath::Max(WidgetGeometry.GetLocalSize().X - HandleWidth, 0.f);
 		
 		return WidgetGeometry.MakeChild(
-			FVector2D(ClampedHandleWidth, HandleHeight),
-			FSlateLayoutTransform(FVector2D(HandleWidth / 2, 0)));
+			FVector2f(ClampedHandleWidth, HandleHeight),
+			FSlateLayoutTransform(FVector2f(HandleWidth / 2, 0)));
 	}
 
 	FGeometry GetColorMarkAreaMouseGeometry(const FGeometry& WidgetGeometry)
 	{
 		return WidgetGeometry.MakeChild(
-			FVector2D(WidgetGeometry.GetLocalSize().X, HandleHeight),
+			FVector2f(WidgetGeometry.GetLocalSize().X, HandleHeight),
 			FSlateLayoutTransform());
 	}
 
@@ -70,8 +70,8 @@ struct FColorGradientEditorGeometrySolver
 		if (bWithAlphaChannel)
 		{
 			return WidgetGeometry.MakeChild(
-				FVector2D(WidgetGeometry.GetLocalSize().X - HandleWidth, HandleHeight),
-				FSlateLayoutTransform(FVector2D(HandleWidth / 2, WidgetGeometry.GetLocalSize().Y - HandleHeight)));
+				FVector2f(WidgetGeometry.GetLocalSize().X - HandleWidth, HandleHeight),
+				FSlateLayoutTransform(FVector2f(HandleWidth / 2, WidgetGeometry.GetLocalSize().Y - HandleHeight)));
 		}
 
 		return TOptional<FGeometry>();
@@ -82,8 +82,8 @@ struct FColorGradientEditorGeometrySolver
 		if (bWithAlphaChannel)
 		{
 			return WidgetGeometry.MakeChild(
-				FVector2D(WidgetGeometry.GetLocalSize().X, HandleHeight),
-				FSlateLayoutTransform(FVector2D(0.0f, WidgetGeometry.GetLocalSize().Y - HandleHeight)));
+				FVector2f(WidgetGeometry.GetLocalSize().X, HandleHeight),
+				FSlateLayoutTransform(FVector2f(0.0f, WidgetGeometry.GetLocalSize().Y - HandleHeight)));
 		}
 
 		return TOptional<FGeometry>();
@@ -98,8 +98,8 @@ struct FColorGradientEditorGeometrySolver
 		const float GradientHeight = WidgetGeometry.GetLocalSize().Y - HandlesHeight;
 
 		return WidgetGeometry.MakeChild(
-			FVector2D(GradientWidth, GradientHeight),
-			bHideStops ? FSlateLayoutTransform() : FSlateLayoutTransform(FVector2D(HandleWidth / 2, HandleHeight))
+			FVector2f(GradientWidth, GradientHeight),
+			bHideStops ? FSlateLayoutTransform() : FSlateLayoutTransform(FVector2f(HandleWidth / 2, HandleHeight))
 		);
 	}
 
@@ -113,7 +113,7 @@ struct FColorGradientEditorGeometrySolver
 		return FTrackScaleInfo(ViewMinInput, ViewMaxInput, 0.0f, 1.0f, AreaGeometry.GetLocalSize());
 	}
 
-	float GetTimeForAbsolutePosition(const FGeometry& WidgetGeometry, const float ViewMinInput, const float ViewMaxInput, bool bHideStops, const FVector2D& AbsolutePosition)
+	float GetTimeForAbsolutePosition(const FGeometry& WidgetGeometry, const float ViewMinInput, const float ViewMaxInput, bool bHideStops, const FVector2f& AbsolutePosition)
 	{
 		FGeometry GradientAreaPaintGeometry = GetGradientAreaPaintGeometry(WidgetGeometry, bHideStops);
 		FTrackScaleInfo TimeScaleInfo = FTrackScaleInfo(ViewMinInput, ViewMaxInput, 0.0f, 1.0f, GradientAreaPaintGeometry.GetLocalSize());
@@ -356,9 +356,9 @@ int32 SColorGradientEditor::OnPaint( const FPaintArgs& Args, const FGeometry& Al
 			// Draw the color gradient
 			if (bDrawColorAndAlphaSeparate)
 			{
-				const FVector2D GradientLocalSize = GradientAreaGeometry.GetLocalSize();
-				const FGeometry ColorGradientAreaGeometry = GradientAreaGeometry.MakeChild(FVector2D(GradientLocalSize.X, GradientLocalSize.Y * 0.70f), FSlateLayoutTransform(FVector2D(0.0f, 0.0f)));
-				const FGeometry AlphaGradientAreaGeometry = GradientAreaGeometry.MakeChild(FVector2D(GradientLocalSize.X, GradientLocalSize.Y * 0.30f), FSlateLayoutTransform(FVector2D(0.0f, GradientLocalSize.Y * 0.70f)));
+				const FVector2f GradientLocalSize = GradientAreaGeometry.GetLocalSize();
+				const FGeometry ColorGradientAreaGeometry = GradientAreaGeometry.MakeChild(FVector2f(GradientLocalSize.X, GradientLocalSize.Y * 0.70f), FSlateLayoutTransform(FVector2f(0.0f, 0.0f)));
+				const FGeometry AlphaGradientAreaGeometry = GradientAreaGeometry.MakeChild(FVector2f(GradientLocalSize.X, GradientLocalSize.Y * 0.30f), FSlateLayoutTransform(FVector2f(0.0f, GradientLocalSize.Y * 0.70f)));
 
 				FSlateDrawElement::MakeGradient
 				(
@@ -455,8 +455,8 @@ int32 SColorGradientEditor::OnPaint( const FPaintArgs& Args, const FGeometry& Al
 
 				// Draw the text centered in the color region
 				{
-					FVector2D StringSize = FontMeasureService->Measure(GradientColorMessage, FCoreStyle::GetDefaultFontStyle("Regular", 8));
-					FPaintGeometry PaintGeom = ColorMarkAreaGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2D((ColorMarkAreaGeometry.GetLocalSize().X - StringSize.X) * 0.5f, 1.0f)));
+					FVector2f StringSize = FontMeasureService->Measure(GradientColorMessage, FCoreStyle::GetDefaultFontStyle("Regular", 8));
+					FPaintGeometry PaintGeom = ColorMarkAreaGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2f((ColorMarkAreaGeometry.GetLocalSize().X - StringSize.X) * 0.5f, 1.0f)));
 
 					FSlateDrawElement::MakeText
 					(
@@ -473,8 +473,8 @@ int32 SColorGradientEditor::OnPaint( const FPaintArgs& Args, const FGeometry& Al
 				// Draw the text centered in the alpha region
 				if (AlphaMarkAreaGeometry.IsSet())
 				{
-					FVector2D StringSize = FontMeasureService->Measure(GradientAlphaMessage, FCoreStyle::GetDefaultFontStyle("Regular", 8));
-					const FPaintGeometry PaintGeom = AlphaMarkAreaGeometry.GetValue().ToPaintGeometry(FSlateLayoutTransform(FVector2D((AlphaMarkAreaGeometry.GetValue().GetLocalSize().X - StringSize.X) * 0.5f, 1.0f)));
+					FVector2f StringSize = FontMeasureService->Measure(GradientAlphaMessage, FCoreStyle::GetDefaultFontStyle("Regular", 8));
+					const FPaintGeometry PaintGeom = AlphaMarkAreaGeometry.GetValue().ToPaintGeometry(FSlateLayoutTransform(FVector2f((AlphaMarkAreaGeometry.GetValue().GetLocalSize().X - StringSize.X) * 0.5f, 1.0f)));
 
 					FSlateDrawElement::MakeText
 					(
@@ -502,12 +502,12 @@ FReply SColorGradientEditor::OnMouseButtonDown( const FGeometry& MyGeometry, con
 		if( MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && !MouseEvent.IsShiftDown() )
 		{
 			// Select the stop under the mouse if any and capture the mouse to get detect dragging
-			SelectedStop = GetGradientStopAtPoint( MouseEvent.GetScreenSpacePosition(), MyGeometry );
+			SelectedStop = GetGradientStopAtPoint( FVector2D(MouseEvent.GetScreenSpacePosition()), MyGeometry );
 			return FReply::Handled().CaptureMouse( SharedThis(this) );
 		}
 		else if( MouseEvent.GetEffectingButton() == EKeys::RightMouseButton )
 		{
-			FGradientStopMark PossibleSelectedStop = GetGradientStopAtPoint( MouseEvent.GetScreenSpacePosition(), MyGeometry );
+			FGradientStopMark PossibleSelectedStop = GetGradientStopAtPoint( FVector2D(MouseEvent.GetScreenSpacePosition()), MyGeometry );
 			if( PossibleSelectedStop.IsValid( *CurveOwner ) )
 			{
 				// Only change selection on right click if something was selected
@@ -527,10 +527,10 @@ FReply SColorGradientEditor::OnMouseButtonDoubleClick( const FGeometry& InMyGeom
 	if( IsEditingEnabled.Get() == true )
 	{
 		// Select the stop under the mouse and open a color picker when it is double clicked
-		SelectedStop = GetGradientStopAtPoint( InMouseEvent.GetScreenSpacePosition(), InMyGeometry );
+		SelectedStop = GetGradientStopAtPoint( FVector2D(InMouseEvent.GetScreenSpacePosition()), InMyGeometry );
 		if( SelectedStop.IsValid( *CurveOwner ) )
 		{
-			ContextMenuPosition = InMouseEvent.GetScreenSpacePosition();		
+			ContextMenuPosition = FVector2D(InMouseEvent.GetScreenSpacePosition());		
 			OpenGradientStopColorPicker();
 
 			return FReply::Handled();
@@ -645,7 +645,7 @@ FReply SColorGradientEditor::OnMouseButtonUp( const FGeometry& MyGeometry, const
 				{
 					// Add a new color mark
 					bool bColorStop = true;
-					SelectedStop = AddStop( MouseEvent.GetScreenSpacePosition(), MyGeometry, bColorStop, StopColor);
+					SelectedStop = AddStop( FVector2D(MouseEvent.GetScreenSpacePosition()), MyGeometry, bColorStop, StopColor);
 
 					return FReply::Handled().CaptureMouse( SharedThis(this) );
 
@@ -656,7 +656,7 @@ FReply SColorGradientEditor::OnMouseButtonUp( const FGeometry& MyGeometry, const
 				{
 					// Add a new alpha mark
 					bool bColorStop = false;
-					SelectedStop = AddStop( MouseEvent.GetScreenSpacePosition(), MyGeometry, bColorStop, StopColor);
+					SelectedStop = AddStop( FVector2D(MouseEvent.GetScreenSpacePosition()), MyGeometry, bColorStop, StopColor);
 
 					return FReply::Handled().CaptureMouse( SharedThis(this) );
 				}
@@ -759,15 +759,15 @@ void SColorGradientEditor::OpenGradientOptionsMenu(const FPointerEvent& MouseEve
 		EUserInterfaceActionType::ToggleButton
 	);
 
-	ContextMenuPosition = MouseEvent.GetScreenSpacePosition();
+	ContextMenuPosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 
 	FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
-	FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuBuilder.MakeWidget(), ContextMenuPosition, FPopupTransitionEffect::ContextMenu);
+	FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuBuilder.MakeWidget(), FVector2f(ContextMenuPosition), FPopupTransitionEffect::ContextMenu);
 }
 
 void SColorGradientEditor::OpenGradientStopContextMenu(const FPointerEvent& MouseEvent)
 {
-	const FVector2D& Location = MouseEvent.GetScreenSpacePosition();
+	const FVector2f Location = MouseEvent.GetScreenSpacePosition();
 
 	FMenuBuilder GradientStopMenu( true, NULL );
 
@@ -841,7 +841,7 @@ void SColorGradientEditor::OpenGradientStopContextMenu(const FPointerEvent& Mous
 		FSlateApplication::Get().SetKeyboardFocus( WidgetToFocus.ToSharedRef() );
 	}
 
-	ContextMenuPosition = Location;
+	ContextMenuPosition = FVector2D(Location);
 }
 
 void SColorGradientEditor::OpenGradientStopColorPicker()
@@ -883,7 +883,7 @@ void SColorGradientEditor::OpenGradientStopColorPicker()
 			]
 		];
 
-		FSlateApplication::Get().PushMenu( SharedThis( this ), FWidgetPath(), AlphaSlider, ContextMenuPosition, FPopupTransitionEffect::TypeInPopup );
+		FSlateApplication::Get().PushMenu( SharedThis( this ), FWidgetPath(), AlphaSlider, FVector2f(ContextMenuPosition), FPopupTransitionEffect::TypeInPopup );
 	}
 	else
 	{
@@ -1046,8 +1046,8 @@ FGradientStopMark SColorGradientEditor::GetGradientStopAtPoint( const FVector2D&
 	FGradientStopMark StopUnderMouse;
 	const FGeometry ColorMarkAreaMouseGeometry = GeometrySolver->GetColorMarkAreaMouseGeometry( MyGeometry );
 	const TOptional<FGeometry> AlphaMarkAreaMouseGeometry = GeometrySolver->GetAlphaMarkAreaMouseGeometry( MyGeometry );
-	const bool bUnderColorMarkAreaGeometry = ColorMarkAreaMouseGeometry.IsUnderLocation(MousePos);
-	const bool bUnderAlphaMarkAreaGeometry = AlphaMarkAreaMouseGeometry.IsSet() && AlphaMarkAreaMouseGeometry.GetValue().IsUnderLocation(MousePos);
+	const bool bUnderColorMarkAreaGeometry = ColorMarkAreaMouseGeometry.IsUnderLocation(FVector2f(MousePos));
+	const bool bUnderAlphaMarkAreaGeometry = AlphaMarkAreaMouseGeometry.IsSet() && AlphaMarkAreaMouseGeometry.GetValue().IsUnderLocation(FVector2f(MousePos));
 
 	if( bUnderColorMarkAreaGeometry || bUnderAlphaMarkAreaGeometry )
 	{
@@ -1070,7 +1070,7 @@ FGradientStopMark SColorGradientEditor::GetGradientStopAtPoint( const FVector2D&
 					const FVector2f HandleSize = GeometrySolver->HandleRect.GetSize2f();
 					const FVector2f HandlePosition = GeometrySolver->HandleRect.GetTopLeft2f() + FVector2f(XVal, 0.0f);
 					const FGeometry HandleGeometry = AreaPaintGeometry.MakeChild(HandleSize, FSlateLayoutTransform(HandlePosition));
-					if (HandleGeometry.IsUnderLocation(MousePos))
+					if (HandleGeometry.IsUnderLocation(FVector2f(MousePos)))
 					{
 						return Mark;
 					}
@@ -1173,7 +1173,7 @@ FGradientStopMark SColorGradientEditor::AddStop( const FVector2D& Position, cons
 	CurveOwner->ModifyOwner();
 
 	const bool bHideStops = ShouldHideStops();
-	const float NewStopTime = GeometrySolver->GetTimeForAbsolutePosition(MyGeometry, ViewMinInput.Get(), ViewMaxInput.Get(), bHideStops, Position);
+	const float NewStopTime = GeometrySolver->GetTimeForAbsolutePosition(MyGeometry, ViewMinInput.Get(), ViewMaxInput.Get(), bHideStops, FVector2f(Position));
 
 	TArray<FRichCurveEditInfo> Curves = CurveOwner->GetCurves();
 

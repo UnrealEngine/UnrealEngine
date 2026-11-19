@@ -411,7 +411,7 @@ private:
 				// Level with thumbnail
 				Item->ThumbnailBrush = MakeUnique<FSlateImageBrush>(
 					ThumbnailTexture,
-					FVector2D(ThumbnailTexture->GetSizeX(), ThumbnailTexture->GetSizeY()));
+					FVector2f(ThumbnailTexture->GetSizeX(), ThumbnailTexture->GetSizeY()));
 
 				if (Item->Name.IsEmpty())
 				{
@@ -575,10 +575,10 @@ bool FNewLevelDialogModule::CreateAndShowNewLevelDialog( const TSharedPtr<const 
 bool FNewLevelDialogModule::CreateAndShowTemplateDialog( const TSharedPtr<const SWidget> ParentWidget, const FText& Title, const TArray<FTemplateMapInfo>& Templates, FString& OutTemplateMapPackageName, bool bShowPartitionedTemplates, bool& bOutIsPartitionedWorld, FTemplateMapInfo* OutTemplateMapInfo, EShowEmptyTemplate ShowEmptyTemplate)
 {
 	// Open larger window if there are enough templates
-	FVector2D WindowClientSize(NewLevelDialogDefs::DefaultWindowWidth, NewLevelDialogDefs::DefaultWindowHeight);
+	FVector2f WindowClientSize(NewLevelDialogDefs::DefaultWindowWidth, NewLevelDialogDefs::DefaultWindowHeight);
 	if (Templates.Num() > 9)
 	{
-		WindowClientSize = FVector2D(NewLevelDialogDefs::LargeWindowWidth, NewLevelDialogDefs::LargeWindowHeight);
+		WindowClientSize = FVector2f(NewLevelDialogDefs::LargeWindowWidth, NewLevelDialogDefs::LargeWindowHeight);
 	}
 
 	TSharedPtr<SWindow> NewLevelWindow =

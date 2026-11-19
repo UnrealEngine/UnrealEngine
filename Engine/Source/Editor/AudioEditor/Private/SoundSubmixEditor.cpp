@@ -371,7 +371,7 @@ FActionMenuContent FSoundSubmixEditor::OnCreateGraphActionMenu(UEdGraph* InGraph
 	TSharedRef<SSoundSubmixActionMenu> ActionMenu = 
 		SNew(SSoundSubmixActionMenu)
 		.GraphObj(InGraph)
-		.NewNodePosition(FDeprecateSlateVector2D(InNodePosition))
+		.NewNodePosition(FVector2D(InNodePosition))
 		.DraggedFromPins(InDraggedPins)
 		.AutoExpandActionMenu(bAutoExpand)
 		.OnClosedCallback(InOnMenuClosed);

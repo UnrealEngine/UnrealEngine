@@ -1035,7 +1035,7 @@ void SDistributionCurveEditor::OnDeleteTab()
 
 void SDistributionCurveEditor::OpenLabelMenu()
 {
-	const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+	const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
 
 	FSlateApplication::Get().PushMenu(
 		SharedThis( this ),
@@ -1048,7 +1048,7 @@ void SDistributionCurveEditor::OpenLabelMenu()
 
 void SDistributionCurveEditor::OpenKeyMenu()
 {
-	const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+	const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
 
 	FSlateApplication::Get().PushMenu(
 		SharedThis( this ),
@@ -1061,7 +1061,7 @@ void SDistributionCurveEditor::OpenKeyMenu()
 
 void SDistributionCurveEditor::OpenGeneralMenu()
 {
-	const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+	const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
 
 	FSlateApplication::Get().PushMenu(
 		SharedThis( this ),
@@ -1074,7 +1074,7 @@ void SDistributionCurveEditor::OpenGeneralMenu()
 
 void SDistributionCurveEditor::OpenCurveMenu()
 {
-	const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+	const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
 
 	FSlateApplication::Get().PushMenu(
 		SharedThis( this ),

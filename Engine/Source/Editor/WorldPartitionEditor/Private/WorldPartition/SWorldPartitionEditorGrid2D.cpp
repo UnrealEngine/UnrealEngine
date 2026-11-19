@@ -1109,7 +1109,7 @@ FReply SWorldPartitionEditorGrid2D::OnMouseButtonUp(const FGeometry& MyGeometry,
 		FReply ReplyState = FReply::Handled();
 
 		const bool bHasMouseCapture = bIsDragSelecting || bIsPanning || bIsMeasuring;
-		MouseCursorPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		MouseCursorPos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 		MouseCursorPosWorld = ScreenToWorld.TransformPoint(MouseCursorPos);
 
 		if (!bHasMouseCapture && bIsRightMouseButtonEffecting)
@@ -1207,9 +1207,9 @@ FReply SWorldPartitionEditorGrid2D::OnMouseButtonDoubleClick(const FGeometry& In
 
 FReply SWorldPartitionEditorGrid2D::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	const FVector2D CursorDelta = MouseEvent.GetCursorDelta();
+	const FVector2f CursorDelta = MouseEvent.GetCursorDelta();
 
-	MouseCursorPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	MouseCursorPos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	MouseCursorPosWorld = ScreenToWorld.TransformPoint(MouseCursorPos);
 
 	if (HasMouseCapture())
@@ -1273,7 +1273,7 @@ FReply SWorldPartitionEditorGrid2D::OnMouseWheel(const FGeometry& MyGeometry, co
 {
 	if (IsInteractive())
 	{
-		FVector2D MousePosLocalSpace = MouseCursorPos - MyGeometry.GetLocalSize() * 0.5f;
+		FVector2D MousePosLocalSpace = MouseCursorPos - FVector2D(MyGeometry.GetLocalSize()) * 0.5f;
 		FVector2D P0 = MousePosLocalSpace / Scale;
 		float Delta = 1.0f + FMath::Abs(MouseEvent.GetWheelDelta() / 8.0f);
 		Scale = FMath::Clamp(Scale * (MouseEvent.GetWheelDelta() > 0 ? Delta : (1.0f / Delta)), 0.00000001f, 10.0f);
@@ -1292,16 +1292,16 @@ FCursorReply SWorldPartitionEditorGrid2D::OnCursorQuery(const FGeometry& MyGeome
 int32 SWorldPartitionEditorGrid2D::PaintGrid(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
 {
 	// Draw grid lines
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	LinePoints.SetNum(2);
 
 	const FVector2D ScreenWorldOrigin = WorldToScreen.TransformPoint(FVector2D(0, 0));
-	
+
 	// World Y-axis
 	if (ScreenWorldOrigin.X > ScreenRect.Min.X && ScreenWorldOrigin.X < ScreenRect.Max.X)
 	{
-		LinePoints[0] = FVector2D(ScreenWorldOrigin.X, ScreenRect.Min.Y);
-		LinePoints[1] = FVector2D(ScreenWorldOrigin.X, ScreenRect.Max.Y);
+		LinePoints[0] = FVector2f(ScreenWorldOrigin.X, ScreenRect.Min.Y);
+		LinePoints[1] = FVector2f(ScreenWorldOrigin.X, ScreenRect.Max.Y);
 
 		FLinearColor YAxisColor = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
 		YAxisColor.A = 0.4f;
@@ -1321,8 +1321,8 @@ int32 SWorldPartitionEditorGrid2D::PaintGrid(const FGeometry& AllottedGeometry, 
 	// World X-axis
 	if (ScreenWorldOrigin.Y > ScreenRect.Min.Y && ScreenWorldOrigin.Y < ScreenRect.Max.Y)
 	{
-		LinePoints[0] = FVector2D(ScreenRect.Min.X, ScreenWorldOrigin.Y);
-		LinePoints[1] = FVector2D(ScreenRect.Max.X, ScreenWorldOrigin.Y);
+		LinePoints[0] = FVector2f(ScreenRect.Min.X, ScreenWorldOrigin.Y);
+		LinePoints[1] = FVector2f(ScreenRect.Max.X, ScreenWorldOrigin.Y);
 
 		FLinearColor XAxisColor = AxisDisplayInfo::GetAxisColor(EAxisList::X);
 		XAxisColor.A = 0.4f;
@@ -1356,7 +1356,7 @@ void SWorldPartitionEditorGrid2D::Tick(const FGeometry& AllottedGeometry, const 
 {
 	FWeightedMovingAverageScope ProfileMeanValue(TickTime);
 
-	const FBox2D ViewRect(FVector2D(ForceInitToZero), AllottedGeometry.GetLocalSize());
+	const FBox2D ViewRect(FVector2D(ForceInitToZero), FVector2D(AllottedGeometry.GetLocalSize()));
 	const FBox2D WorldViewRect(ScreenToWorld.TransformPoint(ViewRect.Min), ScreenToWorld.TransformPoint(ViewRect.Max));
 	const FBox ViewRectWorld(FVector(WorldViewRect.Min.X, WorldViewRect.Min.Y, -HALF_WORLD_MAX), FVector(WorldViewRect.Max.X, WorldViewRect.Max.Y, HALF_WORLD_MAX));
 
@@ -1525,7 +1525,7 @@ void SWorldPartitionEditorGrid2D::Tick(const FGeometry& AllottedGeometry, const 
 uint32 SWorldPartitionEditorGrid2D::PaintActors(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, uint32 LayerId) const
 {
 	const UWorldPartition* ThisWorldPartition = GetWorldPartition();
-	const FBox2D ViewRect(FVector2D(ForceInitToZero), AllottedGeometry.GetLocalSize());
+	const FBox2D ViewRect(FVector2D(ForceInitToZero), FVector2D(AllottedGeometry.GetLocalSize()));
 	const FBox2D WorldViewRect(ScreenToWorld.TransformPoint(ViewRect.Min), ScreenToWorld.TransformPoint(ViewRect.Max));
 	const FBox ViewRectWorld(FVector(WorldViewRect.Min.X, WorldViewRect.Min.Y, -HALF_WORLD_MAX), FVector(WorldViewRect.Max.X, WorldViewRect.Max.Y, HALF_WORLD_MAX));
 	const UWorldPartitionSubsystem* WorldPartitionSubsystem = UWorld::GetSubsystem<UWorldPartitionSubsystem>(GetWorld());
@@ -1589,12 +1589,12 @@ uint32 SWorldPartitionEditorGrid2D::PaintActors(const FGeometry& AllottedGeometr
 
 	auto DrawActorLabel = [this, &OutDrawElements, &LayerId, &AllottedGeometry](const FString& Label, const FVector2D& Pos, const FPaintGeometry& Geometry, const FLinearColor& Color, const FSlateFontInfo& Font, bool bShowBackground)
 	{
-		const FVector2D LabelTextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Label, Font);
+		const FVector2f LabelTextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Label, Font);
 
 		if (LabelTextSize.X > 0)
 		{
-			const FVector2D BackgroundGrowSize(2.0f);
-			const FVector2D LabelTextPos = Pos - LabelTextSize * 0.5f;
+			const FVector2f BackgroundGrowSize(2.0f);
+			const FVector2f LabelTextPos = FVector2f(Pos) - LabelTextSize * 0.5f;
 
 			if (bShowBackground)
 			{
@@ -1625,7 +1625,7 @@ uint32 SWorldPartitionEditorGrid2D::PaintActors(const FGeometry& AllottedGeometr
 
 	if (bShowLoadingRegions && ShownLoaderInterfaces.Num())
 	{
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNum(5);
 
 		for (const FLoaderInterface& LoaderInterface : ShownLoaderInterfaces)
@@ -1664,7 +1664,7 @@ uint32 SWorldPartitionEditorGrid2D::PaintActors(const FGeometry& AllottedGeometr
 					const float AreaFadeDistance = 128.0f;
 					if ((Extent.Size2D() < KINDA_SMALL_NUMBER) || (ActorViewBox.GetArea() > MinimumAreaCull))
 					{
-						const FPaintGeometry ActorGeometry = AllottedGeometry.ToPaintGeometry(BottomRight - TopLeft, FSlateLayoutTransform(TopLeft));
+						const FPaintGeometry ActorGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(BottomRight - TopLeft), FSlateLayoutTransform(FVector2f(TopLeft)));
 						const float LoaderColorGradient = FMath::Min((ActorViewBox.GetArea() - MinimumAreaCull) / AreaFadeDistance, 1.0f);
 						const FLinearColor LoaderColor = LoaderAdapter->GetColor().IsSet() ? *LoaderAdapter->GetColor() : USlateThemeManager::Get().GetColor(EStyleColor::White);
 						const bool bIsLocalHovered = LocalHoveredLoaderAdapter == LoaderAdapter;
@@ -1695,8 +1695,8 @@ uint32 SWorldPartitionEditorGrid2D::PaintActors(const FGeometry& AllottedGeometr
 							for (const FBox2D& Rect : LoaderInterfaceHighlight.GetRects())
 							{
 								const FPaintGeometry RectAreaGeometry = AllottedGeometry.ToPaintGeometry(
-									Rect.Max - Rect.Min,
-									FSlateLayoutTransform(Rect.Min)
+									FVector2f(Rect.Max - Rect.Min),
+									FSlateLayoutTransform(FVector2f(Rect.Min))
 								);
 
 								FSlateDrawElement::MakeBox(
@@ -1734,11 +1734,11 @@ uint32 SWorldPartitionEditorGrid2D::PaintActors(const FGeometry& AllottedGeometr
 								OutlineColor = USlateThemeManager::Get().GetColor(EStyleColor::White);
 							}
 
-							LinePoints[0] = TopLeft;
-							LinePoints[1] = TopRight;
-							LinePoints[2] = BottomRight;
-							LinePoints[3] = BottomLeft;
-							LinePoints[4] = TopLeft;
+							LinePoints[0] = FVector2f(TopLeft);
+							LinePoints[1] = FVector2f(TopRight);
+							LinePoints[2] = FVector2f(BottomRight);
+							LinePoints[3] = FVector2f(BottomLeft);
+							LinePoints[4] = FVector2f(TopLeft);
 
 							FSlateDrawElement::MakeLines
 							(
@@ -1767,7 +1767,7 @@ uint32 SWorldPartitionEditorGrid2D::PaintActors(const FGeometry& AllottedGeometr
 
 	if (ActorBoundsDescs.Num())
 	{
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNum(5);
 
 		bool bIsBoundsEdgeHoveredFound = false;
@@ -1794,8 +1794,8 @@ uint32 SWorldPartitionEditorGrid2D::PaintActors(const FGeometry& AllottedGeometr
 				const float AreaFadeDistance = 128.0f;
 				if ((Extent.Size2D() < KINDA_SMALL_NUMBER) || (ActorViewBox.GetArea() > MinimumAreaCull))
 				{
-					const FPaintGeometry ActorGeometry = AllottedGeometry.ToPaintGeometry(BottomRight - TopLeft, FSlateLayoutTransform(TopLeft));
-					const FPaintGeometry ActorGeometryShadow = AllottedGeometry.ToPaintGeometry(BottomRight - TopLeft + FVector2D::One() * 2.0, FSlateLayoutTransform(TopLeft - FVector2D::One()));
+					const FPaintGeometry ActorGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(BottomRight - TopLeft), FSlateLayoutTransform(FVector2f(TopLeft)));
+					const FPaintGeometry ActorGeometryShadow = AllottedGeometry.ToPaintGeometry(FVector2f(BottomRight - TopLeft + FVector2D::One() * 2.0), FSlateLayoutTransform(FVector2f(TopLeft - FVector2D::One())));
 					const bool bIsBoundsEdgeHovered = !bIsBoundsEdgeHoveredFound && IsBoundsEdgeHovered(MouseCursorPos, ActorViewBox, 10.0f);
 					const float ActorColorGradient = FMath::Cube(FMath::Clamp((ActorViewBox.GetArea() - MinimumAreaCull) / AreaFadeDistance, 0.0f, 1.0f));
 					const float ActorBrightness = bIsSpatiallyLoaded ? 1.0f : 0.3f;
@@ -1867,9 +1867,9 @@ uint32 SWorldPartitionEditorGrid2D::PaintActors(const FGeometry& AllottedGeometr
 uint32 SWorldPartitionEditorGrid2D::PaintTextInfo(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, uint32 LayerId) const
 {
 	const float	ScaleRulerLength = 100.f; // pixels
-	TArray<FVector2D> LinePoints;
-	LinePoints.Add(FVector2D::ZeroVector);
-	LinePoints.Add(FVector2D::ZeroVector + FVector2D(ScaleRulerLength, 0.f));
+	TArray<FVector2f> LinePoints;
+	LinePoints.Add(FVector2f::ZeroVector);
+	LinePoints.Add(FVector2f::ZeroVector + FVector2f(ScaleRulerLength, 0.f));
 	
 	int InX = AllottedGeometry.GetLocalSize().X - ScaleRulerLength;
 	int InY = AllottedGeometry.GetLocalSize().Y - 8;
@@ -1877,7 +1877,7 @@ uint32 SWorldPartitionEditorGrid2D::PaintTextInfo(const FGeometry& AllottedGeome
 	FSlateDrawElement::MakeLines(
 		OutDrawElements,
 		LayerId,
-		AllottedGeometry.ToOffsetPaintGeometry(FVector2D(InX, InY)),
+		AllottedGeometry.ToOffsetPaintGeometry(FVector2f(InX, InY)),
 		LinePoints,
 		ESlateDrawEffect::None,
 		USlateThemeManager::Get().GetColor(EStyleColor::White));
@@ -1908,19 +1908,19 @@ uint32 SWorldPartitionEditorGrid2D::PaintTextInfo(const FGeometry& AllottedGeome
 		FSlateDrawElement::MakeText(
 			OutDrawElements,
 			LayerId,
-			AllottedGeometry.ToOffsetPaintGeometry(FVector2D(10, 107)),
+			AllottedGeometry.ToOffsetPaintGeometry(FVector2f(10, 107)),
 			RulerText,
 			FAppStyle::GetFontStyle("NormalFont"),
 			ESlateDrawEffect::None,
 			USlateThemeManager::Get().GetColor(EStyleColor::AccentGray));
 
-		const FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(RulerText, FAppStyle::GetFontStyle("NormalFont"));
+		const FVector2f TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(RulerText, FAppStyle::GetFontStyle("NormalFont"));
 
 		RulerText = FString::Printf(TEXT("PaintTime=%s"), *FPlatformTime::PrettyTime(PaintTime));
 		FSlateDrawElement::MakeText(
 			OutDrawElements,
 			LayerId,
-			AllottedGeometry.ToOffsetPaintGeometry(FVector2D(10, 107 + TextSize.Y + 2)),
+			AllottedGeometry.ToOffsetPaintGeometry(FVector2f(10, 107 + TextSize.Y + 2)),
 			RulerText,
 			FAppStyle::GetFontStyle("NormalFont"),
 			ESlateDrawEffect::None,
@@ -1930,14 +1930,14 @@ uint32 SWorldPartitionEditorGrid2D::PaintTextInfo(const FGeometry& AllottedGeome
 	if (bShowMouseCoords)
 	{
 		const FString MouseCursorPosWorldText = FString::Printf(TEXT("(%.2f, %.2f)"), MouseCursorPosWorld.X, MouseCursorPosWorld.Y);
-		const FVector2D MouseCursorPosWorldTextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(MouseCursorPosWorldText, FAppStyle::GetFontStyle("NormalFont"));
-		const FVector2D CurrentCursorSize = FSlateApplication::Get().GetCursorSize();
+		const FVector2f MouseCursorPosWorldTextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(MouseCursorPosWorldText, FAppStyle::GetFontStyle("NormalFont"));
+		const FVector2f CurrentCursorSize = FVector2f(FSlateApplication::Get().GetCursorSize());
 		const float OneThirdCursorY = (CurrentCursorSize.Y * 0.5) - (MouseCursorPosWorldTextSize.Y * 0.3);
 
 		FSlateDrawElement::MakeText(
 			OutDrawElements,
 			LayerId,
-			AllottedGeometry.ToOffsetPaintGeometry(FVector2D(MouseCursorPos.X + (CurrentCursorSize.X * 0.5) + 6, MouseCursorPos.Y + OneThirdCursorY)),
+			AllottedGeometry.ToOffsetPaintGeometry(FVector2f(MouseCursorPos.X +(CurrentCursorSize.X * 0.5) + 6, MouseCursorPos.Y + OneThirdCursorY)),
 			MouseCursorPosWorldText,
 			FAppStyle::GetFontStyle("NormalFont"),
 			ESlateDrawEffect::None,
@@ -1949,9 +1949,9 @@ uint32 SWorldPartitionEditorGrid2D::PaintTextInfo(const FGeometry& AllottedGeome
 
 uint32 SWorldPartitionEditorGrid2D::PaintViewer(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, uint32 LayerId) const
 {
-	auto MakeRotatedBoxWithShadow = [this, &AllottedGeometry, &OutDrawElements, &LayerId](const FVector2D& Location, const FRotator& Rotation, const FSlateBrush* Image, const FLinearColor& Color, const FVector2D& ShadowSize)
+	auto MakeRotatedBoxWithShadow = [this, &AllottedGeometry, &OutDrawElements, &LayerId](const FVector2D& Location, const FRotator& Rotation, const FSlateBrush* Image, const FLinearColor& Color, const FVector2f& ShadowSize)
 	{
-		const FVector2D LocalLocation = WorldToScreen.TransformPoint(Location);
+		const FVector2f LocalLocation = FVector2f(WorldToScreen.TransformPoint(Location));
 		const FPaintGeometry PaintGeometryShadow = AllottedGeometry.ToPaintGeometry(
 			Image->ImageSize + ShadowSize,
 			FSlateLayoutTransform(LocalLocation - (Image->ImageSize + ShadowSize) * 0.5f)
@@ -1987,7 +1987,7 @@ uint32 SWorldPartitionEditorGrid2D::PaintViewer(const FGeometry& AllottedGeometr
 		);
 	};
 
-	const FVector2D ShadowSize(2, 2);
+	const FVector2f ShadowSize(2, 2);
 	const FSlateBrush* CameraImage = FAppStyle::GetBrush(TEXT("WorldPartition.SimulationViewPosition"));
 
 	FVector ObserverPosition;
@@ -2011,7 +2011,7 @@ uint32 SWorldPartitionEditorGrid2D::PaintSelection(const FGeometry& AllottedGeom
 {
 	if (SelectBoxGridSnapped.IsValid)
 	{
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNum(5);
 
 		FLinearColor OutlineColor(USlateThemeManager::Get().GetColor(EStyleColor::White));
@@ -2029,19 +2029,19 @@ uint32 SWorldPartitionEditorGrid2D::PaintSelection(const FGeometry& AllottedGeom
 			FVector2D TopRight = WorldToScreen.TransformPoint(TopRightW);
 			FVector2D BottomLeft = WorldToScreen.TransformPoint(BottomLeftW);
 
-			LinePoints[0] = TopLeft;
-			LinePoints[1] = TopRight;
-			LinePoints[2] = BottomRight;
-			LinePoints[3] = BottomLeft;
-			LinePoints[4] = TopLeft;
+			LinePoints[0] = FVector2f(TopLeft);
+			LinePoints[1] = FVector2f(TopRight);
+			LinePoints[2] = FVector2f(BottomRight);
+			LinePoints[3] = FVector2f(BottomLeft);
+			LinePoints[4] = FVector2f(TopLeft);
 
 			{
 				FSlateColorBrush CellBrush(USlateThemeManager::Get().GetColor(EStyleColor::White));
 				FLinearColor CellColor = USlateThemeManager::Get().GetColor(EStyleColor::White).CopyWithNewOpacity(0.1f);
 
 				FPaintGeometry CellGeometry = AllottedGeometry.ToPaintGeometry(
-					BottomRight - TopLeft,
-					FSlateLayoutTransform(TopLeft)
+					FVector2f(BottomRight - TopLeft),
+					FSlateLayoutTransform(FVector2f(TopLeft))
 				);
 
 				FSlateDrawElement::MakeBox(
@@ -2078,11 +2078,11 @@ uint32 SWorldPartitionEditorGrid2D::PaintSelection(const FGeometry& AllottedGeom
 			FVector2D TopRight = WorldToScreen.TransformPoint(TopRightW);
 			FVector2D BottomLeft = WorldToScreen.TransformPoint(BottomLeftW);
 
-			LinePoints[0] = TopLeft;
-			LinePoints[1] = TopRight;
-			LinePoints[2] = BottomRight;
-			LinePoints[3] = BottomLeft;
-			LinePoints[4] = TopLeft;
+			LinePoints[0] = FVector2f(TopLeft);
+			LinePoints[1] = FVector2f(TopRight);
+			LinePoints[2] = FVector2f(BottomRight);
+			LinePoints[3] = FVector2f(BottomLeft);
+			LinePoints[4] = FVector2f(TopLeft);
 
 			FSlateDrawElement::MakeLines(
 				OutDrawElements, 
@@ -2108,7 +2108,7 @@ int32 SWorldPartitionEditorGrid2D::OnPaint(const FPaintArgs& Args, const FGeomet
 	{
 		const bool bResetView = !ScreenRect.bIsValid;
 
-		ScreenRect = FBox2D(FVector2D(0, 0), AllottedGeometry.GetLocalSize());
+		ScreenRect = FBox2D(FVector2D(0, 0), FVector2D(AllottedGeometry.GetLocalSize()));
 
 		if (bResetView)
 		{
@@ -2139,8 +2139,8 @@ int32 SWorldPartitionEditorGrid2D::PaintMinimap(const FGeometry& AllottedGeometr
 		);
 
 		const FPaintGeometry WorldImageGeometry = AllottedGeometry.ToPaintGeometry(
-			MinimapBounds.GetSize(),
-			FSlateLayoutTransform(MinimapBounds.Min)
+			FVector2f(MinimapBounds.GetSize()),
+			FSlateLayoutTransform(FVector2f(MinimapBounds.Min))
 		);
 
 		FSlateDrawElement::MakeBox(
@@ -2188,8 +2188,8 @@ int32 SWorldPartitionEditorGrid2D::PaintMinimap(const FGeometry& AllottedGeometr
 			for (const FBox2D& ShadowArea : ShadowAreas.GetRects())
 			{
 				const FPaintGeometry ShadowAreaGeometry = AllottedGeometry.ToPaintGeometry(
-					ShadowArea.Max - ShadowArea.Min,
-					FSlateLayoutTransform(ShadowArea.Min)
+					FVector2f(ShadowArea.Max - ShadowArea.Min),
+					FSlateLayoutTransform(FVector2f(ShadowArea.Min))
 				);
 
 				const FSlateColorBrush ShadowdBrush(USlateThemeManager::Get().GetColor(EStyleColor::AccentGray));
@@ -2208,13 +2208,13 @@ int32 SWorldPartitionEditorGrid2D::PaintMinimap(const FGeometry& AllottedGeometr
 
 		// Minimap outline
 		{
-			const TArray<FVector2D> LinePoints(
+			const TArray<FVector2f> LinePoints(
 			{
-				MinimapBounds.Min,
-				FVector2D(MinimapBounds.Max.X, MinimapBounds.Min.Y), 
-				MinimapBounds.Max, 
-				FVector2D(MinimapBounds.Min.X, 	MinimapBounds.Max.Y), 
-				MinimapBounds.Min
+				FVector2f(MinimapBounds.Min),
+				FVector2f(MinimapBounds.Max.X, MinimapBounds.Min.Y),
+				FVector2f(MinimapBounds.Max),
+				FVector2f(MinimapBounds.Min.X, 	MinimapBounds.Max.Y),
+				FVector2f(MinimapBounds.Min)
 			});
 
 			FSlateDrawElement::MakeLines
@@ -2237,13 +2237,13 @@ int32 SWorldPartitionEditorGrid2D::PaintMeasureTool(const FGeometry& AllottedGeo
 	// Measure tool
 	if (bIsMeasuring)
 	{
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNum(2);
 
 		const FVector2D MeasureStartScreen = WorldToScreen.TransformPoint(MeasureStart);
 		const FVector2D MeasureEndScreen = WorldToScreen.TransformPoint(MeasureEnd);
-		LinePoints[0] = MeasureStartScreen;
-		LinePoints[1] = MeasureEndScreen;
+		LinePoints[0] = FVector2f(MeasureStartScreen);
+		LinePoints[1] = FVector2f(MeasureEndScreen);
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements, 
@@ -2272,18 +2272,18 @@ int32 SWorldPartitionEditorGrid2D::PaintMeasureTool(const FGeometry& AllottedGeo
 
 int32 SWorldPartitionEditorGrid2D::DrawTextLabel(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& AllottedGeometry, const FString& Label, const FVector2D& Pos, const FLinearColor& Color, const FSlateFontInfo& Font) const
 {
-	const FVector2D LabelTextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Label, Font);
+	const FVector2f LabelTextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Label, Font);
 
 	if (LabelTextSize.X > 0)
 	{
-		const FVector2D LabelTextPos = Pos - LabelTextSize * 0.5f;
+		const FVector2f LabelTextPos = FVector2f(Pos) - LabelTextSize * 0.5f;
 		const FLinearColor LabelForegroundColor = USlateThemeManager::Get().GetColor(EStyleColor::White).CopyWithNewOpacity(Color.A);
 		const FLinearColor LabelShadowColor = USlateThemeManager::Get().GetColor(EStyleColor::Black).CopyWithNewOpacity(Color.A);
 
 		FSlateDrawElement::MakeText(
 			OutDrawElements,
 			++LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2D(1, 1), FSlateLayoutTransform(LabelTextPos + FVector2D(2, 2))),
+			AllottedGeometry.ToPaintGeometry(FVector2f(1, 1), FSlateLayoutTransform(LabelTextPos + FVector2f(2, 2))),
 			Label,
 			Font,
 			ESlateDrawEffect::None,
@@ -2293,7 +2293,7 @@ int32 SWorldPartitionEditorGrid2D::DrawTextLabel(FSlateWindowElementList& OutDra
 		FSlateDrawElement::MakeText(
 			OutDrawElements,
 			++LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2D(1,1), FSlateLayoutTransform(LabelTextPos)),
+			AllottedGeometry.ToPaintGeometry(FVector2f(1,1), FSlateLayoutTransform(LabelTextPos)),
 			Label,
 			Font,
 			ESlateDrawEffect::None,

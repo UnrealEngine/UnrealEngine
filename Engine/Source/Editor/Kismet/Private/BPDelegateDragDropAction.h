@@ -69,7 +69,7 @@ public:
 		TNode* Node = NewObject<TNode>();
 		FEdGraphSchemaAction_K2NewNode::SpawnNode<TNode>(
 			Params.Graph,
-			Params.GraphPosition,
+			FVector2D(Params.GraphPosition),
 			EK2NewNodeFlags::SelectNewNode,
 			[&Params](TNode* NewInstance)
 			{

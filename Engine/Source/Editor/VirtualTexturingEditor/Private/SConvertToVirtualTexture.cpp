@@ -600,7 +600,7 @@ FConvertToVTDlg::FConvertToVTDlg(const TArray<UTexture2D *> &Textures, bool bBac
 				LOCTEXT("ConvertToVTDlgTitle_Backwards", "Convert VT to Regular if < Threshold") : 
 				LOCTEXT("ConvertToVTDlgTitle", "Convert To VT Textures >= Threshold"))
 			.SupportsMinimize(false).SupportsMaximize(false)
-			.ClientSize(FVector2D(500, 500));
+			.ClientSize(FVector2f(500, 500));
 
 		TSharedPtr<SBorder> DialogWrapper =
 			SNew(SBorder)

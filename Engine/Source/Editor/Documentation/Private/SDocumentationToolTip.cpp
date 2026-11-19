@@ -672,8 +672,8 @@ bool SDocumentationToolTip::IsInteractive() const
 
 FVector2D SDocumentationToolTip::ComputeDesiredSize(float LayoutScaleMultiplier) const
 {
-	FVector2D SimpleTipSize = SimpleTipContent->GetDesiredSize();
-	FVector2D TransitionStartSize = SimpleTipSize + (2 * UE::UnrealEd::Private::WidgetContentPadding);
+	FVector2f SimpleTipSize = SimpleTipContent->GetDesiredSize();
+	FVector2f TransitionStartSize = SimpleTipSize + (2 * UE::UnrealEd::Private::WidgetContentPadding);
 	if (GetControlVisibility() == EVisibility::Visible)
 	{
 		TransitionStartSize.Y += DocumentationControlBox->GetDesiredSize().Y;
@@ -683,13 +683,13 @@ FVector2D SDocumentationToolTip::ComputeDesiredSize(float LayoutScaleMultiplier)
 	{
 		const float TransitionPercentage = FMath::Clamp(((FSlateApplication::Get().GetCurrentTime() - TransitionStartTime) / TransitionLength), 0, 1);
 
-		const FVector2D TransitionEndSize = (IsShowingFullTip) ? WidgetContent->GetDesiredSize() : TransitionStartSize;
-		return (TransitionStartSize
+		const FVector2f TransitionEndSize = (IsShowingFullTip) ? WidgetContent->GetDesiredSize() : TransitionStartSize;
+		return FVector2D(TransitionStartSize
 			- ((TransitionStartSize - TransitionEndSize)
 				* FMath::InterpEaseOut<float>(0.f, 1.f, TransitionPercentage, 4.f)));
 	}
 
-	return (IsShowingFullTip) ? WidgetContent->GetDesiredSize() : TransitionStartSize;
+	return FVector2D((IsShowingFullTip) ? WidgetContent->GetDesiredSize() : TransitionStartSize);
 }
 
 EVisibility SDocumentationToolTip::GetOverriddenFullToolTipVisibility() const

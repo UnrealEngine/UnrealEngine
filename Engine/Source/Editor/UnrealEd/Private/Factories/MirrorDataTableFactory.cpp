@@ -166,7 +166,7 @@ public:
 		SWindow::Construct(SWindow::FArguments()
 			.Title(LOCTEXT("CreateMirrorDataTableOptions", "Create Mirror Data Table Asset"))
 			.SizingRule(ESizingRule::UserSized)
-			.ClientSize(FVector2D(500, 600))
+			.ClientSize(FVector2f(500, 600))
 			.SupportsMinimize(false)
 			.SupportsMaximize(false)
 		[

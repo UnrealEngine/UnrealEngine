@@ -217,7 +217,7 @@ void FFbxExporter::FillExportOptions(bool BatchMode, bool bShowOptionDialog, con
 		.Title(NSLOCTEXT("UnrealEd", "FBXExportOpionsTitle", "FBX Export Options"))
 		.SizingRule(ESizingRule::UserSized)
 		.AutoCenter(EAutoCenter::PrimaryWorkArea)
-		.ClientSize(FVector2D(500, 445));
+		.ClientSize(FVector2f(500, 445));
 
 	TSharedPtr<SFbxExportOptionsWindow> FbxOptionWindow;
 	Window->SetContent

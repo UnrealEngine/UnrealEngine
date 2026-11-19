@@ -54,11 +54,11 @@
  
 DEFINE_LOG_CATEGORY(LogSCurveEditor);
 
-const static FVector2D	CONST_KeySize		= FVector2D(11,11);
-const static FVector2D	CONST_TangentSize	= FVector2D(7,7);
+const static FVector2f	CONST_KeySize		= FVector2f(11,11);
+const static FVector2f	CONST_TangentSize	= FVector2f(7,7);
 // Tangent handle size in the full editor style, as in the newer curve editor
-const static FVector2D	CONST_FullTangentSize	= FVector2D(9,9);
-const static FVector2D	CONST_CurveSize		= FVector2D(12,12);
+const static FVector2f	CONST_FullTangentSize	= FVector2f(9,9);
+const static FVector2f	CONST_CurveSize		= FVector2f(12,12);
 
 // Framing margin as a fraction of the framed range. Keys are kept off the edges by CONST_CurveInset instead.
 const static float		CONST_FitMargin		= 0.0f;
@@ -2392,7 +2392,7 @@ void SCurveEditor::PushWarningMenu( FVector2D Position, const FText& Message )
 		SharedThis( this ),
 		FWidgetPath(),
 		WarningMessageText->AsWidget(),
-		Position,
+		FVector2f(Position),
 		FPopupTransitionEffect( FPopupTransitionEffect::ContextMenu));
 }
 
@@ -2417,7 +2417,7 @@ void SCurveEditor::PushKeyMenu(const FGeometry& InMyGeometry, const FPointerEven
 	MenuBuilder.EndSection(); //CurveEditorTangents
 
 	FWidgetPath WidgetPath = InMouseEvent.GetEventPath() != nullptr ? *InMouseEvent.GetEventPath() : FWidgetPath();
-	FVector2D Position = InMouseEvent.GetScreenSpacePosition();
+	FVector2f Position = InMouseEvent.GetScreenSpacePosition();
 	FSlateApplication::Get().PushMenu(
 		SharedThis( this ),
 		WidgetPath,
@@ -2541,7 +2541,7 @@ int32 SCurveEditor::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 			(
 			OutDrawElements,
 			BackgroundLayerId,
-			CurveAreaGeometry.ToPaintGeometry(FVector2D(TimelineMaxX - ZeroInputX, CurveAreaSize.Y), FSlateLayoutTransform(FVector2D(ZeroInputX, 0.f))),
+			CurveAreaGeometry.ToPaintGeometry(FVector2f(TimelineMaxX - ZeroInputX, CurveAreaSize.Y), FSlateLayoutTransform(FVector2f(ZeroInputX, 0.f))),
 			WhiteBrush,
 			DrawEffects,
 			CONST_TimelineAreaTint * InWidgetStyle.GetColorAndOpacityTint()
@@ -2556,16 +2556,16 @@ int32 SCurveEditor::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 		if (!bFullEditorStyle)
 		{
 			// time=0 line
-			TArray<FVector2D> ZeroLinePoints;
-			ZeroLinePoints.Add(FVector2D(ZeroInputX, 0));
-			ZeroLinePoints.Add(FVector2D(ZeroInputX, CurveAreaSize.Y));
+			TArray<FVector2f> ZeroLinePoints;
+			ZeroLinePoints.Add(FVector2f(ZeroInputX, 0));
+			ZeroLinePoints.Add(FVector2f(ZeroInputX, CurveAreaSize.Y));
 			FSlateDrawElement::MakeLines(OutDrawElements, ZeroLineLayerId, CurveAreaGeometry.ToPaintGeometry(), ZeroLinePoints, DrawEffects, FLinearColor::White, false);
 
 			// value=0 line
 			if (AreCurvesVisible())
 			{
 				FSlateDrawElement::MakeBox(OutDrawElements, ZeroLineLayerId,
-					CurveAreaGeometry.ToPaintGeometry(FVector2D(CurveAreaSize.X, 1), FSlateLayoutTransform(FVector2D(0.f, ScaleInfo.OutputToLocalY(0.f)))),
+					CurveAreaGeometry.ToPaintGeometry(FVector2f(CurveAreaSize.X, 1), FSlateLayoutTransform(FVector2f(0.f, ScaleInfo.OutputToLocalY(0.f)))),
 					WhiteBrush, DrawEffects, WhiteBrush->GetTint(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint());
 			}
 		}
@@ -2604,12 +2604,12 @@ int32 SCurveEditor::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 		// Curve area border (the full editor has none, as in the newer curve editor)
 		if (!bFullEditorStyle)
 		{
-			TArray<FVector2D> BorderPoints;
-			BorderPoints.Add(FVector2D(0.f, 0.f));
-			BorderPoints.Add(FVector2D(CurveAreaSize.X, 0.f));
-			BorderPoints.Add(FVector2D(CurveAreaSize.X, CurveAreaSize.Y));
-			BorderPoints.Add(FVector2D(0.f, CurveAreaSize.Y));
-			BorderPoints.Add(FVector2D(0.f, 0.f));
+			TArray<FVector2f> BorderPoints;
+			BorderPoints.Add(FVector2f(0.f, 0.f));
+			BorderPoints.Add(FVector2f(CurveAreaSize.X, 0.f));
+			BorderPoints.Add(FVector2f(CurveAreaSize.X, CurveAreaSize.Y));
+			BorderPoints.Add(FVector2f(0.f, CurveAreaSize.Y));
+			BorderPoints.Add(FVector2f(0.f, 0.f));
 			FSlateDrawElement::MakeLines(OutDrawElements, SelectedKeyLayerId, CurveAreaGeometry.ToPaintGeometry(), BorderPoints, DrawEffects, FLinearColor(1.0f, 1.0f, 1.0f, 0.1f), false);
 		}
 
@@ -2654,7 +2654,7 @@ void SCurveEditor::PaintCurve(TSharedPtr<FCurveViewModel> CurveViewModel, const 
 				Color *= FLinearColor(1.0f,1.0f,1.0f,0.35f); 
 			}
 
-			TArray<FVector2D> LinePoints;
+			TArray<FVector2f> LinePoints;
 			int32 CurveDrawInterval = 1;
 
 			FRealCurve* Curve = CurveViewModel->CurveInfo.CurveToEdit;
@@ -2665,8 +2665,8 @@ void SCurveEditor::PaintCurve(TSharedPtr<FCurveViewModel> CurveViewModel, const 
 				//Not enough point, just draw flat line
 				float Value = Curve->Eval(0.0f);
 				float Y = ScaleInfo.OutputToLocalY(Value);
-				LinePoints.Add(FVector2D(0.0f, Y));
-				LinePoints.Add(FVector2D(AllottedGeometry.GetLocalSize().X, Y));
+				LinePoints.Add(FVector2f(0.0f, Y));
+				LinePoints.Add(FVector2f(AllottedGeometry.GetLocalSize().X, Y));
 
 				FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, Color, true, Thickness);
 				LinePoints.Empty();
@@ -2700,28 +2700,28 @@ void SCurveEditor::PaintCurve(TSharedPtr<FCurveViewModel> CurveViewModel, const 
 						EndX = FMath::Min(EndX, WidgetWidth);
 						for (float X = StartX; X < EndX; X += 1.0f)
 						{
-							LinePoints.Add(FVector2D(X, ScaleInfo.OutputToLocalY(Curve->Eval(ScaleInfo.LocalXToInput(X)))));
+							LinePoints.Add(FVector2f(X, ScaleInfo.OutputToLocalY(Curve->Eval(ScaleInfo.LocalXToInput(X)))));
 						}
 					};
 
 					//Arrival line
 					if (Curve->PreInfinityExtrap == RCCE_Constant || Curve->PreInfinityExtrap == RCCE_None)
 					{
-						LinePoints.Add(FVector2D(0.0f, ArriveY));
+						LinePoints.Add(FVector2f(0.0f, ArriveY));
 					}
 					else
 					{
 						AddExtrapolatedPoints(0.0f, ArriveX);
 					}
-					LinePoints.Add(FVector2D(ArriveX, ArriveY));
+					LinePoints.Add(FVector2f(ArriveX, ArriveY));
 					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, Color, true, Thickness);
 					LinePoints.Empty();
 
 					//Leave line
-					LinePoints.Add(FVector2D(LeaveX, LeaveY));
+					LinePoints.Add(FVector2f(LeaveX, LeaveY));
 					if (Curve->PostInfinityExtrap == RCCE_Constant || Curve->PostInfinityExtrap == RCCE_None)
 					{
-						LinePoints.Add(FVector2D(WidgetWidth, LeaveY));
+						LinePoints.Add(FVector2f(WidgetWidth, LeaveY));
 					}
 					else
 					{
@@ -2735,7 +2735,12 @@ void SCurveEditor::PaintCurve(TSharedPtr<FCurveViewModel> CurveViewModel, const 
 				//Add enclosed segments
 				for (int32 i = 0;i<NumKeys-1;++i)
 				{
-					CreateLinesForSegment(Curve, Curve->GetKeyInterpMode(KeyHandles[i]), Key_TimeValuePairs[i], Key_TimeValuePairs[i+1], LinePoints, ScaleInfo);
+					TArray<FVector2D> SegmentPoints;
+					CreateLinesForSegment(Curve, Curve->GetKeyInterpMode(KeyHandles[i]), Key_TimeValuePairs[i], Key_TimeValuePairs[i+1], SegmentPoints, ScaleInfo);
+					for (const FVector2D& SegmentPoint : SegmentPoints)
+					{
+						LinePoints.Add(FVector2f(SegmentPoint));
+					}
 					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, Color, true, Thickness);
 					LinePoints.Empty();
 				}
@@ -2812,7 +2817,7 @@ void SCurveEditor::PaintKeys(TSharedPtr<FCurveViewModel> CurveViewModel, FTrackS
 		FVector2D KeyLocation(
 			ScaleInfo.InputToLocalX(Curve->GetKeyTime(KeyHandle)),
 			ScaleInfo.OutputToLocalY(Curve->GetKeyValue(KeyHandle)));
-		FVector2D KeyIconLocation = KeyLocation - (CONST_KeySize / 2);
+		FVector2f KeyIconLocation = FVector2f(KeyLocation) - (CONST_KeySize / 2);
 
 		// Get brush: in the full editor style the key's shape shows its interpolation, as in the newer curve editor
 		bool IsSelected = IsKeySelected(FSelectedCurveKey(Curve,KeyHandle));
@@ -2862,8 +2867,8 @@ void SCurveEditor::PaintTangent( TSharedPtr<FCurveViewModel> CurveViewModel, FTr
 	FVector2D ArriveTangentLocation, LeaveTangentLocation;
 	GetTangentPoints(ScaleInfo, FSelectedCurveKey(Curve,KeyHandle), ArriveTangentLocation, LeaveTangentLocation);
 
-	FVector2D ArriveTangentIconLocation = ArriveTangentLocation - (CONST_TangentSize / 2);
-	FVector2D LeaveTangentIconLocation = LeaveTangentLocation - (CONST_TangentSize / 2);
+	FVector2f ArriveTangentIconLocation = FVector2f(ArriveTangentLocation) - (CONST_TangentSize / 2);
+	FVector2f LeaveTangentIconLocation = FVector2f(LeaveTangentLocation) - (CONST_TangentSize / 2);
 
 	const FSlateBrush* TangentBrush = FAppStyle::GetBrush("CurveEd.Tangent");
 	const FSlateBrush* TangentBrushSelected = FAppStyle::GetBrush("CurveEd.TangentSelected");
@@ -2877,9 +2882,9 @@ void SCurveEditor::PaintTangent( TSharedPtr<FCurveViewModel> CurveViewModel, FTr
 	FLinearColor ArriveSelectionTint = !CurveViewModel->bIsSelected && !ArriveTangentSelected && bAnyCurveViewModelsSelected ? FLinearColor(1.0f,1.0f,1.0f,0.2f) : FLinearColor(1.0f,1.0f,1.0f,1.0f);
 
 	//Add lines from tangent control point to 'key'
-	TArray<FVector2D> LinePoints;
-	LinePoints.Add(FVector2D(KeyLocation));
-	LinePoints.Add(FVector2D(ArriveTangentLocation));
+	TArray<FVector2f> LinePoints;
+	LinePoints.Add(FVector2f(KeyLocation));
+	LinePoints.Add(FVector2f(ArriveTangentLocation));
 	FSlateDrawElement::MakeLines(
 		OutDrawElements,
 		LayerId,
@@ -2890,8 +2895,8 @@ void SCurveEditor::PaintTangent( TSharedPtr<FCurveViewModel> CurveViewModel, FTr
 		);
 
 	LinePoints.Empty();
-	LinePoints.Add(FVector2D(KeyLocation));
-	LinePoints.Add(FVector2D(LeaveTangentLocation));
+	LinePoints.Add(FVector2f(KeyLocation));
+	LinePoints.Add(FVector2f(LeaveTangentLocation));
 	FSlateDrawElement::MakeLines(
 		OutDrawElements,
 		LayerId,
@@ -2943,15 +2948,15 @@ void SCurveEditor::PaintTangentFullStyle(TSharedPtr<FCurveViewModel> CurveViewMo
 			? KeyLocation + ToHandle.GetSafeNormal() * (0.5 * CONST_KeySize.X)
 			: KeyLocation;
 
-		TArray<FVector2D> LinePoints;
-		LinePoints.Add(LineStart);
-		LinePoints.Add(InTangentLocation);
+		TArray<FVector2f> LinePoints;
+		LinePoints.Add(FVector2f(LineStart));
+		LinePoints.Add(FVector2f(InTangentLocation));
 		FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, Color, true, 1.0f);
 
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			LayerToUse,
-			AllottedGeometry.ToPaintGeometry( CONST_FullTangentSize, FSlateLayoutTransform(InTangentLocation - (CONST_FullTangentSize / 2)) ),
+			AllottedGeometry.ToPaintGeometry( CONST_FullTangentSize, FSlateLayoutTransform(FVector2f(InTangentLocation) - (CONST_FullTangentSize / 2)) ),
 			TangentBrush,
 			DrawEffects,
 			TangentBrush->GetTint( InWidgetStyle ) * Color
@@ -3052,7 +3057,7 @@ void SCurveEditor::PaintGridLinesCompact(const FGeometry &AllottedGeometry, FTra
 		if(ScreenStepTime >= 1.0f)
 		{
 			float StartTime = ScaleInfo.LocalXToInput(0.0f);
-			TArray<FVector2D> LinePoints;
+			TArray<FVector2f> LinePoints;
 
 			//draw vertical grid lines
 			float StartOffset = -FMath::Fractional(StartTime / TimeStep)*ScreenStepTime;
@@ -3060,8 +3065,8 @@ void SCurveEditor::PaintGridLinesCompact(const FGeometry &AllottedGeometry, FTra
 			{
 				if(SMALL_NUMBER < FMath::Abs(X)) //don't show at 0 to avoid overlapping with center axis
 				{
-					LinePoints.Add(FVector2D(X, 0.0));
-					LinePoints.Add(FVector2D(X, AllottedGeometry.GetLocalSize().Y));
+					LinePoints.Add(FVector2f(X, 0.0f));
+					LinePoints.Add(FVector2f(X, AllottedGeometry.GetLocalSize().Y));
 					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, GridColor, false);
 					LinePoints.Empty();
 				}
@@ -3079,15 +3084,15 @@ void SCurveEditor::PaintGridLinesCompact(const FGeometry &AllottedGeometry, FTra
 		if(ScreenStepValue >= 1.0f)
 		{
 			float StartValue = ScaleInfo.LocalYToOutput(0.0f);
-			TArray<FVector2D> LinePoints;
+			TArray<FVector2f> LinePoints;
 
 			float StartOffset = FMath::Fractional(StartValue / ValueStep)*ScreenStepValue;
 			for(float Y = StartOffset;Y< AllottedGeometry.GetLocalSize().Y;Y+= ScreenStepValue)
 			{
 				if(SMALL_NUMBER < FMath::Abs(Y)) //don't show at 0 to avoid overlapping with center axis
 				{
-					LinePoints.Add(FVector2D(0.0f, Y));
-					LinePoints.Add(FVector2D(AllottedGeometry.GetLocalSize().X,Y));
+					LinePoints.Add(FVector2f(0.0f, Y));
+					LinePoints.Add(FVector2f(AllottedGeometry.GetLocalSize().X,Y));
 					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, GridColor, false);
 					LinePoints.Empty();
 				}
@@ -3196,7 +3201,7 @@ void SCurveEditor::PaintGridLines(const FGeometry &AllottedGeometry, FTrackScale
 		const double RangeEnd = bVertical ? ScaleInfo.LocalXToInput(AreaSize.X) : ScaleInfo.LocalYToOutput(0.0f);
 		const int64 FirstLine = FMath::CeilToInt64(RangeStart / MinorStep);
 
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNum(2);
 		for (int64 Line = FirstLine, Count = 0; Line * MinorStep <= RangeEnd && Count < MaxLines; ++Line, ++Count)
 		{
@@ -3208,8 +3213,8 @@ void SCurveEditor::PaintGridLines(const FGeometry &AllottedGeometry, FTrackScale
 				Position = FMath::RoundToFloat(Position);
 			}
 
-			LinePoints[0] = bVertical ? FVector2D(Position, 0.0f) : FVector2D(0.0f, Position);
-			LinePoints[1] = bVertical ? FVector2D(Position, AreaSize.Y) : FVector2D(AreaSize.X, Position);
+			LinePoints[0] = bVertical ? FVector2f(Position, 0.0f) : FVector2f(0.0f, Position);
+			LinePoints[1] = bVertical ? FVector2f(Position, AreaSize.Y) : FVector2f(AreaSize.X, Position);
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects,
 				bMajor ? MajorColor : MinorColor, false);
 		}
@@ -3323,7 +3328,7 @@ void SCurveEditor::PaintMarquee(const FGeometry& AllottedGeometry, const FSlateR
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		LayerId,
-		AllottedGeometry.ToPaintGeometry(MarqueBottomRight - MarqueTopLeft, FSlateLayoutTransform(MarqueTopLeft)),
+		AllottedGeometry.ToPaintGeometry(FVector2f(MarqueBottomRight - MarqueTopLeft), FSlateLayoutTransform(FVector2f(MarqueTopLeft))),
 		FAppStyle::GetBrush(TEXT("MarqueeSelection"))
 		);
 }
@@ -3531,7 +3536,7 @@ FReply SCurveEditor::OnMouseButtonDown( const FGeometry& InWidgetGeometry, const
 
 	if (bLeftMouseButton || bMiddleMouseButton || bRightMouseButton)
 	{
-		MouseDownLocation = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		MouseDownLocation = FVector2D(InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 
 		// Set keyboard focus to this so that selected text box doesn't try to apply to newly selected keys
 		if(!HasKeyboardFocus())
@@ -3566,7 +3571,7 @@ void SCurveEditor::AddNewKey(FGeometry InMyGeometry, FVector2D ScreenPosition, T
 			{
 				FTrackScaleInfo ScaleInfo = MakeScaleInfo(InMyGeometry.GetLocalSize());
 
-				FVector2D LocalClickPos = InMyGeometry.AbsoluteToLocal(ScreenPosition);
+				FVector2D LocalClickPos = FVector2D(InMyGeometry.AbsoluteToLocal(FVector2f(ScreenPosition)));
 
 				float Input = ScaleInfo.LocalXToInput(LocalClickPos.X);
 				float Output;
@@ -3723,7 +3728,7 @@ FReply SCurveEditor::OnMouseMove( const FGeometry& InWidgetGeometry, const FPoin
 		{
 			ProcessDrag(InMyGeometry, InMouseEvent);
 		}
-		MouseMoveLocation = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		MouseMoveLocation = FVector2D(InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 
 		// Show what the marquee will select while dragging, rather than only on release
 		if (DragState == EDragState::MarqueeSelect)
@@ -3783,7 +3788,7 @@ void SCurveEditor::UpdateCurveToolTip(const FGeometry& InMyGeometry, const FPoin
 		if (HoveredCurve.IsValid() && HoveredCurve->bIsVisible)
 		{
 			FTrackScaleInfo ScaleInfo = MakeScaleInfo(InMyGeometry.GetLocalSize());
-			const FVector2D HitPosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+			const FVector2D HitPosition = FVector2D(InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 			float Time = ScaleInfo.LocalXToInput(HitPosition.X);
 			float Value = HoveredCurve->CurveInfo.CurveToEdit->Eval(Time);
 
@@ -3806,7 +3811,7 @@ void SCurveEditor::UpdateCurveToolTip(const FGeometry& InMyGeometry, const FPoin
 			// The interpolation of the key under the mouse, or of the segment the mouse is over (set by the key it starts from)
 			{
 				FRealCurve* Curve = HoveredCurve->CurveInfo.CurveToEdit;
-				FKeyHandle InterpKey = HitTestKeys(InMyGeometry, InMouseEvent.GetScreenSpacePosition()).KeyHandle;
+				FKeyHandle InterpKey = HitTestKeys(InMyGeometry, FVector2D(InMouseEvent.GetScreenSpacePosition())).KeyHandle;
 				if (!Curve->IsKeyHandleValid(InterpKey))
 				{
 					InterpKey = FKeyHandle::Invalid();
@@ -3956,7 +3961,7 @@ void SCurveEditor::TryStartDrag(const FGeometry& InMyGeometry, const FPointerEve
 	const bool bShiftDown = InMouseEvent.IsShiftDown();
 	const bool bAltDown = InMouseEvent.IsAltDown();
 
-	FVector2D MousePosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+	FVector2D MousePosition = FVector2D(InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 	FVector2D DragVector = MousePosition - MouseDownLocation;
 	if (DragVector.SizeSquared() >= FMath::Square(DragThreshold))
 	{
@@ -3975,7 +3980,7 @@ void SCurveEditor::TryStartDrag(const FGeometry& InMyGeometry, const FPointerEve
 		if (bLeftMouseButton)
 		{
 			// Check if we should start dragging keys.
-			FSelectedCurveKey HitKey = HitTestKeys(InMyGeometry, InMyGeometry.LocalToAbsolute(MouseDownLocation));
+			FSelectedCurveKey HitKey = HitTestKeys(InMyGeometry, FVector2D(InMyGeometry.LocalToAbsolute(FVector2f(MouseDownLocation))));
 			if (HitKey.IsValid())
 			{
 				EmptyTangentSelection();
@@ -4005,7 +4010,7 @@ void SCurveEditor::TryStartDrag(const FGeometry& InMyGeometry, const FPointerEve
 			else
 			{
 				// Check if we should start dragging a tangent.
-				FSelectedTangent Tangent = HitTestCubicTangents(InMyGeometry, InMyGeometry.LocalToAbsolute(MouseDownLocation));
+				FSelectedTangent Tangent = HitTestCubicTangents(InMyGeometry, FVector2D(InMyGeometry.LocalToAbsolute(FVector2f(MouseDownLocation))));
 				if (Tangent.IsValid())
 				{
 					EmptyKeySelection();
@@ -4083,7 +4088,7 @@ static inline float CalcTangent(const FVector2D& HandleDelta)
 void SCurveEditor::ProcessDrag(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
 	FTrackScaleInfo ScaleInfo = MakeScaleInfo(InMyGeometry.GetLocalSize());
-	FVector2D ScreenDelta = InMouseEvent.GetCursorDelta();
+	FVector2D ScreenDelta = FVector2D(InMouseEvent.GetCursorDelta());
 
 	FVector2D InputDelta;
 	InputDelta.X = ScreenDelta.X / ScaleInfo.PixelsPerInput;
@@ -4091,7 +4096,7 @@ void SCurveEditor::ProcessDrag(const FGeometry& InMyGeometry, const FPointerEven
 
 	if (DragState == EDragState::DragKey)
 	{
-		FVector2D MousePosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		FVector2D MousePosition = FVector2D(InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 		FVector2D NewLocation = FVector2D(ScaleInfo.LocalXToInput(MousePosition.X), ScaleInfo.LocalYToOutput(MousePosition.Y));
 		FVector2D SnappedNewLocation = SnapLocation(NewLocation);
 		FVector2D Delta = SnappedNewLocation - PreDragKeyLocations[DraggedKeyHandle];
@@ -4100,7 +4105,7 @@ void SCurveEditor::ProcessDrag(const FGeometry& InMyGeometry, const FPointerEven
 	}
 	else if (DragState == EDragState::FreeDrag)
 	{
-		FVector2D MousePosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		FVector2D MousePosition = FVector2D(InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 		FVector2D NewLocation = FVector2D(ScaleInfo.LocalXToInput(MousePosition.X), ScaleInfo.LocalYToOutput(MousePosition.Y));
 		FVector2D Delta = NewLocation - FVector2D(ScaleInfo.LocalXToInput(MouseDownLocation.X), ScaleInfo.LocalYToOutput(MouseDownLocation.Y));
 
@@ -4108,7 +4113,7 @@ void SCurveEditor::ProcessDrag(const FGeometry& InMyGeometry, const FPointerEven
 	}
 	else if (DragState == EDragState::DragTangent)
 	{
-		FVector2D MousePositionScreen = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		FVector2D MousePositionScreen = FVector2D(InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 		FVector2D MouseDownPositionScreen = MouseDownLocation;
 		MoveTangents(ScaleInfo, MousePositionScreen - MouseDownPositionScreen);
 	}
@@ -4269,7 +4274,7 @@ void SCurveEditor::AddKeyAtMouse(const FGeometry& InMyGeometry, const FPointerEv
 		//In all other case we add key directly on the curve. (true value)
 		bAddKeysInline = (IsLinearColorCurve() && !bAreCurvesVisible.Get()) || ((!bControlDown) && (CurvesToAddKeysTo->Num() != 1));
 	}
-	AddNewKey(InMyGeometry, InMouseEvent.GetScreenSpacePosition(), CurvesToAddKeysTo, bAddKeysInline);
+	AddNewKey(InMyGeometry, FVector2D(InMouseEvent.GetScreenSpacePosition()), CurvesToAddKeysTo, bAddKeysInline);
 }
 
 FReply SCurveEditor::OnMouseButtonDoubleClick(const FGeometry& InWidgetGeometry, const FPointerEvent& InMouseEvent)
@@ -4291,8 +4296,8 @@ FReply SCurveEditor::OnMouseButtonDoubleClick(const FGeometry& InWidgetGeometry,
 
 	// Double clicking empty space (or a curve) adds a key; double clicking an existing key or tangent does nothing extra
 	if (IsEditingEnabled()
-		&& !HitTestKeys(InMyGeometry, InMouseEvent.GetScreenSpacePosition()).IsValid()
-		&& !HitTestCubicTangents(InMyGeometry, InMouseEvent.GetScreenSpacePosition()).IsValid())
+		&& !HitTestKeys(InMyGeometry, FVector2D(InMouseEvent.GetScreenSpacePosition())).IsValid()
+		&& !HitTestCubicTangents(InMyGeometry, FVector2D(InMouseEvent.GetScreenSpacePosition())).IsValid())
 	{
 		AddKeyAtMouse(InMyGeometry, InMouseEvent);
 	}
@@ -4307,8 +4312,8 @@ void SCurveEditor::ProcessClick(const FGeometry& InMyGeometry, const FPointerEve
 	const bool bControlDown = InMouseEvent.IsControlDown();
 	const bool bShiftDown = InMouseEvent.IsShiftDown();
 
-	FSelectedCurveKey HitKey = HitTestKeys(InMyGeometry, InMouseEvent.GetScreenSpacePosition());
-	FSelectedTangent HitTangent = HitTestCubicTangents(InMyGeometry, InMouseEvent.GetScreenSpacePosition());
+	FSelectedCurveKey HitKey = HitTestKeys(InMyGeometry, FVector2D(InMouseEvent.GetScreenSpacePosition()));
+	FSelectedTangent HitTangent = HitTestCubicTangents(InMyGeometry, FVector2D(InMouseEvent.GetScreenSpacePosition()));
 
 	if (bLeftMouseButton)
 	{
@@ -4683,7 +4688,7 @@ SCurveEditor::FSelectedCurveKey SCurveEditor::HitTestKeys(const FGeometry& InMyG
 
 		FTrackScaleInfo ScaleInfo = MakeScaleInfo(InMyGeometry.GetLocalSize());
 
-		const FVector2D HitPosition = InMyGeometry.AbsoluteToLocal( HitScreenPosition );
+		const FVector2D HitPosition = FVector2D(InMyGeometry.AbsoluteToLocal( FVector2f(HitScreenPosition) ));
 
 		for(auto CurveViewModel : CurveViewModels)
 		{
@@ -5157,7 +5162,7 @@ void SCurveEditor::CreateContextMenu(const FGeometry& InMyGeometry, const FPoint
 		return;
 	}	
 
-	const FVector2D& ScreenPosition = InMouseEvent.GetScreenSpacePosition();
+	const FVector2D ScreenPosition = FVector2D(InMouseEvent.GetScreenSpacePosition());
 
 	const bool CloseAfterSelection = true;
 	FMenuBuilder MenuBuilder( CloseAfterSelection, NULL );
@@ -5170,8 +5175,8 @@ void SCurveEditor::CreateContextMenu(const FGeometry& InMyGeometry, const FPoint
 		FText AddKeyToCurveLabelFormat = LOCTEXT("AddKeyToCurveLabelFormat", "Add key to {0}");
 		FText AddKeyToCurveToolTipFormat = LOCTEXT("AddKeyToCurveToolTipFormat", "Add a new key at the hovered time to the {0} curve.  Keys can also be added with Shift + Click.");
 
-		FVector2D Position = InMouseEvent.GetScreenSpacePosition();
-	
+		FVector2D Position = FVector2D(InMouseEvent.GetScreenSpacePosition());
+
 		if (bHoveredCurveValid)
 		{
 			MenuItemLabel = FText::Format(AddKeyToCurveLabelFormat, FText::FromName(HoveredCurve->CurveInfo.CurveName));
@@ -5404,7 +5409,7 @@ TSharedPtr<FCurveViewModel> SCurveEditor::HitTestCurves(  const FGeometry& InMyG
 	{
 		FTrackScaleInfo ScaleInfo = MakeScaleInfo(InMyGeometry.GetLocalSize());
 
-		const FVector2D HitPosition = InMyGeometry.AbsoluteToLocal( InMouseEvent.GetScreenSpacePosition()  );
+		const FVector2D HitPosition = FVector2D(InMyGeometry.AbsoluteToLocal( InMouseEvent.GetScreenSpacePosition()  ));
 
 		TArray<FRealCurve*> CurvesHit;
 
@@ -5446,7 +5451,7 @@ SCurveEditor::FSelectedTangent SCurveEditor::HitTestCubicTangents( const FGeomet
 	{
 		FTrackScaleInfo ScaleInfo = MakeScaleInfo(InMyGeometry.GetLocalSize());
 
-		const FVector2D HitPosition = InMyGeometry.AbsoluteToLocal( HitScreenPosition);
+		const FVector2D HitPosition = FVector2D(InMyGeometry.AbsoluteToLocal( FVector2f(HitScreenPosition)));
 
 		for (auto CurveViewModel : CurveViewModels)
 		{

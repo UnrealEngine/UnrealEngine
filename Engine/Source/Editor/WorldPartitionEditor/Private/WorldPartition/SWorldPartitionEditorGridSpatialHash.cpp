@@ -58,7 +58,7 @@ int32 SWorldPartitionEditorGridSpatialHash::PaintGrid(const FGeometry& AllottedG
 	int64 EffectiveCellSize = GetSelectionSnap(FadeRatio, CellScreenSize);
 	
 	// Compute visible rect
-	const FBox2D ViewRect(FVector2D(ForceInitToZero), AllottedGeometry.GetLocalSize());
+	const FBox2D ViewRect(FVector2D(ForceInitToZero), FVector2D(AllottedGeometry.GetLocalSize()));
 	const FBox2D ViewRectWorld(ScreenToWorld.TransformPoint(ViewRect.Min), ScreenToWorld.TransformPoint(ViewRect.Max));
 
 	const FBox VisibleGridRectWorld(
@@ -95,8 +95,8 @@ int32 SWorldPartitionEditorGridSpatialHash::PaintGrid(const FGeometry& AllottedG
 		FLinearColor ShadowColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.5f));
 
 		FPaintGeometry GridGeometry = AllottedGeometry.ToPaintGeometry(
-			WorldToScreen.TransformPoint(FVector2D(VisibleMinimapRectWorld.Max)) - WorldToScreen.TransformPoint(FVector2D(VisibleMinimapRectWorld.Min)),
-			FSlateLayoutTransform(WorldToScreen.TransformPoint(FVector2D(VisibleMinimapRectWorld.Min)))
+			FVector2f(WorldToScreen.TransformPoint(FVector2D(VisibleMinimapRectWorld.Max)) - WorldToScreen.TransformPoint(FVector2D(VisibleMinimapRectWorld.Min))),
+			FSlateLayoutTransform(FVector2f(WorldToScreen.TransformPoint(FVector2D(VisibleMinimapRectWorld.Min))))
 		);
 
 		FSlateDrawElement::MakeBox(
@@ -128,7 +128,7 @@ int32 SWorldPartitionEditorGridSpatialHash::PaintGrid(const FGeometry& AllottedG
 					FMath::CeilToFloat(VisibleGridRectWorld.Max.Y / EffectiveCellSize) * EffectiveCellSize
 				);
 
-				TArray<FVector2D> LinePoints;
+				TArray<FVector2f> LinePoints;
 				LinePoints.SetNum(2);
 
 				// Horizontal
@@ -137,12 +137,12 @@ int32 SWorldPartitionEditorGridSpatialHash::PaintGrid(const FGeometry& AllottedG
 					FVector2D LineStartH(TopLeftW.X, i);
 					FVector2D LineEndH(BottomRightW.X, i);
 
-					LinePoints[0] = WorldToScreen.TransformPoint(LineStartH);
-					LinePoints[1] = WorldToScreen.TransformPoint(LineEndH);
+					LinePoints[0] = FVector2f(WorldToScreen.TransformPoint(LineStartH));
+					LinePoints[1] = FVector2f(WorldToScreen.TransformPoint(LineEndH));
 
 					FSlateDrawElement::MakeLines(
-						OutDrawElements, 
-						LayerId, 
+						OutDrawElements,
+						LayerId,
 						AllottedGeometry.ToPaintGeometry(), 
 						LinePoints, 
 						ESlateDrawEffect::None, 
@@ -158,11 +158,11 @@ int32 SWorldPartitionEditorGridSpatialHash::PaintGrid(const FGeometry& AllottedG
 					FVector2D LineStartH(i, TopLeftW.Y);
 					FVector2D LineEndH(i, BottomRightW.Y);
 
-					LinePoints[0] = WorldToScreen.TransformPoint(LineStartH);
-					LinePoints[1] = WorldToScreen.TransformPoint(LineEndH);
+					LinePoints[0] = FVector2f(WorldToScreen.TransformPoint(LineStartH));
+					LinePoints[1] = FVector2f(WorldToScreen.TransformPoint(LineEndH));
 
 					FSlateDrawElement::MakeLines(
-						OutDrawElements, LayerId, 
+						OutDrawElements, LayerId,
 						AllottedGeometry.ToPaintGeometry(), 
 						LinePoints, 
 						ESlateDrawEffect::None, 
@@ -203,7 +203,7 @@ int32 SWorldPartitionEditorGridSpatialHash::PaintGrid(const FGeometry& AllottedG
 			const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
 			FSlateFontInfo CoordsFont;
-			FVector2D DefaultCoordTextSize;
+			FVector2f DefaultCoordTextSize;
 			bool bNeedsGradient = true;
 			int32 FittedFontSize = 8;
 			// Use top-left coordinate as default coord text
@@ -228,7 +228,7 @@ int32 SWorldPartitionEditorGridSpatialHash::PaintGrid(const FGeometry& AllottedG
 				const FLinearColor CoordTextColor(1.0f, 1.0f, 1.0f, ColorGradient * CellCoordsOpacity);
 
 				constexpr double CellFillRatio = 0.9;
-				const double CoordTextWidth = FMath::Max(DefaultCoordTextSize.X, 1.0);
+				const double CoordTextWidth = FMath::Max(static_cast<double>(DefaultCoordTextSize.X), 1.0);
 				const int32 MaxFontSizeForCell = FMath::Max(FMath::FloorToInt32(FittedFontSize * CellFillRatio * (CellScreenSize / CoordTextWidth)), FittedFontSize);
 				CoordsFont = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Clamp(FMath::RoundToInt32(FittedFontSize * CellCoordsScale), 1, MaxFontSizeForCell));
 
@@ -237,12 +237,12 @@ int32 SWorldPartitionEditorGridSpatialHash::PaintGrid(const FGeometry& AllottedG
 					for (int64 x = TopLeftW.X; x < BottomRightW.X; x += EffectiveCellSize)
 					{
 						const FString CoordText(FString::Printf(TEXT("(%lld,%lld)"), x / EffectiveCellSize, y / EffectiveCellSize));
-						const FVector2D CoordTextSize = FontMeasure->Measure(CoordText, CoordsFont);
+						const FVector2f CoordTextSize = FontMeasure->Measure(CoordText, CoordsFont);
 
 						FSlateDrawElement::MakeText(
 							OutDrawElements,
 							++LayerId,
-							AllottedGeometry.ToPaintGeometry(FVector2D(1,1), FSlateLayoutTransform(WorldToScreen.TransformPoint(FVector2D(x + EffectiveCellSize / 2, y + EffectiveCellSize / 2)) - CoordTextSize / 2)),
+							AllottedGeometry.ToPaintGeometry(FVector2f(1,1), FSlateLayoutTransform(FVector2f(WorldToScreen.TransformPoint(FVector2D(x + EffectiveCellSize / 2, y + EffectiveCellSize / 2))) - CoordTextSize / 2)),
 							FString::Printf(TEXT("(%lld,%lld)"), x / EffectiveCellSize, y / EffectiveCellSize),
 							CoordsFont,
 							ESlateDrawEffect::None,

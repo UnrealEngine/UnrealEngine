@@ -938,7 +938,7 @@ bool FSoundCueEditor::CanCopyNodes() const
 
 void FSoundCueEditor::PasteNodes()
 {
-	PasteNodesHere(SoundCueGraphEditor->GetPasteLocation2f());
+	PasteNodesHere(FVector2D(SoundCueGraphEditor->GetPasteLocation2f()));
 }
 
 void FSoundCueEditor::PasteNodesHere(const FVector2D& Location)

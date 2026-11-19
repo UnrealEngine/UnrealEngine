@@ -50,7 +50,7 @@ void FSimpleViewTimelineAnchor::Internal_GetGeometry(const TSharedRef<FToolableT
 	const UToolableTimelineSettings& TimelineSettings = InTimeline->GetTimelineSettings();
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = InTimeline->GetTimeSliderController();
 
-	const FVector2d GeometrySize = InGeometry.GetLocalSize();
+	const FVector2d GeometrySize(InGeometry.GetLocalSize());
 	const double TickSize = TimeSliderController->GetMajorTickDrawSize();
 
 	const FSequencerTimeSliderController::FScrubRangeToScreen RangeToScreen(TimeSliderController->GetViewRange(), GeometrySize);
@@ -97,7 +97,7 @@ void FSimpleViewTimelineAnchor::Internal_GetGeometry(const TSharedRef<FToolableT
 	const double AnchorBarOffsetPx = BarOffsetPx - (AnchorBarSize.X * 0.5);
 	const FVector2d AnchorBarOffset = FVector2d(AnchorBarOffsetPx, AnchorBarOffsetPy);
 
-	OutAnchorBarGeometry = InGeometry.MakeChild(AnchorBarSize, FSlateLayoutTransform(AnchorBarOffset));
+	OutAnchorBarGeometry = InGeometry.MakeChild(FVector2f(AnchorBarSize), FSlateLayoutTransform(FVector2f(AnchorBarOffset)));
 
 	// Close Button
 	/*const FVector2d ButtonSize = FVector2d(CloseButtonSize, CloseButtonSize);
@@ -145,10 +145,10 @@ int32 FSimpleViewTimelineAnchor::DrawGradients(const FSimpleViewTimelineAnchor* 
 	InOptionalNextAnchor->GetPaintGeometry(Timeline, MouseDrawInput.Geometry, NextAnchorBarGeometry, NextCloseButtonGeometry);
 
 	// The width is measured from the top left corners. We subtract the width of one anchor (and then offset by that much) to not overlap the anchors.
-	const FVector2D NextAnchorBarLocalPosition =
-		MouseDrawInput.Geometry.AbsoluteToLocal(NextAnchorBarGeometry.LocalToAbsolute(FVector2D::ZeroVector));
-	const FVector2D ThisAnchorBarLocalPosition =
-		MouseDrawInput.Geometry.AbsoluteToLocal(AnchorBarGeometry.LocalToAbsolute(FVector2D::ZeroVector));
+	const FVector2f NextAnchorBarLocalPosition =
+		MouseDrawInput.Geometry.AbsoluteToLocal(NextAnchorBarGeometry.LocalToAbsolute(FVector2f::ZeroVector));
+	const FVector2f ThisAnchorBarLocalPosition =
+		MouseDrawInput.Geometry.AbsoluteToLocal(AnchorBarGeometry.LocalToAbsolute(FVector2f::ZeroVector));
 
 	// Build a left->right span so width never goes negative
 	const double LeftX = FMath::Min(ThisAnchorBarLocalPosition.X, NextAnchorBarLocalPosition.X)
@@ -172,7 +172,7 @@ int32 FSimpleViewTimelineAnchor::DrawGradients(const FSimpleViewTimelineAnchor* 
 	const FLinearColor StartColor = bForwardOnScreen ? ThisColor : NextColor;
 	const FLinearColor EndColor = bForwardOnScreen ? NextColor : ThisColor;
 
-	const FGeometry GradientGeometry = MouseDrawInput.Geometry.MakeChild(GradientSize, FSlateLayoutTransform(GradientOffset));
+	const FGeometry GradientGeometry = MouseDrawInput.Geometry.MakeChild(FVector2f(GradientSize), FSlateLayoutTransform(FVector2f(GradientOffset)));
 
 	TArray<FSlateGradientStop> GradientStops;
 	GradientStops.Add(FSlateGradientStop(FVector2D::ZeroVector, StartColor));
@@ -215,7 +215,7 @@ int32 FSimpleViewTimelineAnchor::DrawAnchorBars(const FSimpleViewTimelineAnchor*
 
 		//const FVector2f AnchorBarPos = InAnchorBarGeometry.GetLocalPositionAtCoordinates(FVector2D::ZeroVector);
 		const FVector2f AnchorBarPos =
-			MouseDrawInput.Geometry.AbsoluteToLocal(InAnchorBarGeometry.LocalToAbsolute(FVector2D::ZeroVector));
+			MouseDrawInput.Geometry.AbsoluteToLocal(InAnchorBarGeometry.LocalToAbsolute(FVector2f::ZeroVector));
 		const FVector2f AnchorBarSize = InAnchorBarGeometry.GetLocalSize();
 
 		const float AnchorBarLeftX = AnchorBarPos.X;

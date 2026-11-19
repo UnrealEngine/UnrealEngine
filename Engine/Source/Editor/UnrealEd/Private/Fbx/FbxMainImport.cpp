@@ -236,17 +236,17 @@ FBXImportOptions* GetImportOptions( UnFbx::FFbxImporter* FbxImporter, UFbxImport
 		// Compute centered window position based on max window size, which include when all categories are expanded
 		const float FbxImportWindowWidth = 450.0f;
 		const float FbxImportWindowHeight = 750.0f;
-		FVector2D FbxImportWindowSize = FVector2D(FbxImportWindowWidth, FbxImportWindowHeight); // Max window size it can get based on current slate
+		FVector2f FbxImportWindowSize = FVector2f(FbxImportWindowWidth, FbxImportWindowHeight); // Max window size it can get based on current slate
 
 
 		FSlateRect WorkAreaRect = FSlateApplicationBase::Get().GetPreferredWorkArea();
-		FVector2D DisplayTopLeft(WorkAreaRect.Left, WorkAreaRect.Top);
-		FVector2D DisplaySize(WorkAreaRect.Right - WorkAreaRect.Left, WorkAreaRect.Bottom - WorkAreaRect.Top);
+		FVector2f DisplayTopLeft(WorkAreaRect.Left, WorkAreaRect.Top);
+		FVector2f DisplaySize(WorkAreaRect.Right - WorkAreaRect.Left, WorkAreaRect.Bottom - WorkAreaRect.Top);
 
 		float ScaleFactor = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(DisplayTopLeft.X, DisplayTopLeft.Y);
 		FbxImportWindowSize *= ScaleFactor;
 
-		FVector2D WindowPosition = (DisplayTopLeft + (DisplaySize - FbxImportWindowSize) / 2.0f) / ScaleFactor;
+		FVector2f WindowPosition = (DisplayTopLeft + (DisplaySize - FbxImportWindowSize) / 2.0f) / ScaleFactor;
 	
 
 		TSharedRef<SWindow> Window = SNew(SWindow)

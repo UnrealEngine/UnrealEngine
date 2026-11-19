@@ -158,7 +158,7 @@ int32 SSchematicGraphNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				NodeLayerId,
-				AllottedGeometry.ToPaintGeometry(CircleSize, FSlateLayoutTransform(CircleOffset)),
+				AllottedGeometry.ToPaintGeometry(FVector2f(CircleSize), FSlateLayoutTransform(FVector2f(CircleOffset))),
 				GroupBrush,
 				ESlateDrawEffect::None,
 				Color * FadedOutFactor
@@ -175,7 +175,7 @@ int32 SSchematicGraphNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				NodeLayerId,
-				AllottedGeometry.ToPaintGeometry(CurSize, FSlateLayoutTransform(SizeOffset)),
+				AllottedGeometry.ToPaintGeometry(FVector2f(CurSize), FSlateLayoutTransform(FVector2f(SizeOffset))),
 				BrushGetter(GetGuid(), LayerIndex),
 				ESlateDrawEffect::None,
 				LayerColors[LayerIndex].IsValid() ? LayerColors[LayerIndex]->Get() : FLinearColor::White
@@ -207,7 +207,7 @@ int32 SSchematicGraphNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 				if(!LabelString.IsEmpty())
 				{
 					const TSharedRef< FSlateFontMeasure > FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-					LabelSize = FontMeasureService->Measure(LabelString, SmallFontStyle);
+					LabelSize = FVector2d(FontMeasureService->Measure(LabelString, SmallFontStyle));
 					TagSize.X = FMath::Max(TagSize.X, LabelSize.X + 4);
 					TagSize.Y = FMath::Max(TagSize.Y, LabelSize.Y + 4);
 				}
@@ -222,7 +222,7 @@ int32 SSchematicGraphNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 					FSlateDrawElement::MakeBox(
 						OutDrawElements,
 						NodeLayerId,
-						AllottedGeometry.ToPaintGeometry(TagSize, FSlateLayoutTransform(TagOffset)),
+						AllottedGeometry.ToPaintGeometry(FVector2f(TagSize), FSlateLayoutTransform(FVector2f(TagOffset))),
 						BackgroundBrush,
 						ESlateDrawEffect::None,
 						SchematicGraph->GetBackgroundColorForTag(CurrentTag) * FadedOutFactor
@@ -236,7 +236,7 @@ int32 SSchematicGraphNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 					FSlateDrawElement::MakeBox(
 						OutDrawElements,
 						NodeLayerId,
-						AllottedGeometry.ToPaintGeometry(TagSize, FSlateLayoutTransform(TagOffset)),
+						AllottedGeometry.ToPaintGeometry(FVector2f(TagSize), FSlateLayoutTransform(FVector2f(TagOffset))),
 						ForegroundBrush,
 						ESlateDrawEffect::None,
 						SchematicGraph->GetForegroundColorForTag(CurrentTag) * FadedOutFactor
@@ -251,7 +251,7 @@ int32 SSchematicGraphNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 					FSlateDrawElement::MakeText(
 						OutDrawElements,
 						NodeLayerId,
-						AllottedGeometry.ToPaintGeometry(LabelSize, FSlateLayoutTransform(LabelOffset)),
+						AllottedGeometry.ToPaintGeometry(FVector2f(LabelSize), FSlateLayoutTransform(FVector2f(LabelOffset))),
 						LabelString,
 						SmallFontStyle,
 						ESlateDrawEffect::None,
@@ -266,8 +266,8 @@ int32 SSchematicGraphNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 	bool bDrawLabel = true;
 	if(bDrawLabel)
 	{
-		const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos() - Args.GetWindowToDesktopTransform();
-		if((AllottedGeometry.GetAbsolutePositionAtCoordinates(FVector2d(0.5f, 0.5f)) - MouseCursorLocation).Length() > AllottedGeometry.GetAbsoluteSize().GetMax() * 0.5f + 8.f)
+		const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos() - Args.GetWindowToDesktopTransform();
+		if((AllottedGeometry.GetAbsolutePositionAtCoordinates(FVector2f(0.5f, 0.5f)) - MouseCursorLocation).Length() > AllottedGeometry.GetAbsoluteSize().GetMax() * 0.5f + 8.f)
 		{
 			bDrawLabel = false;
 		}
@@ -294,9 +294,9 @@ int32 SSchematicGraphNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 	{
 		const FString NodeLabelString = NodeLabel.ToString();
 		const TSharedRef< FSlateFontMeasure > FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		FVector2d NodeLabelSize = FontMeasureService->Measure(NodeLabelString, SmallFontStyle);
+		FVector2d NodeLabelSize = FVector2d(FontMeasureService->Measure(NodeLabelString, SmallFontStyle));
 
-		const FVector2d NodeBottomCenter = AllottedGeometry.GetLocalSize() * FVector2d(0.5f, 1.f) + FVector2d(0.f, 8.f);
+		const FVector2d NodeBottomCenter = FVector2d(AllottedGeometry.GetLocalSize()) * FVector2d(0.5f, 1.f) + FVector2d(0.f, 8.f);
 		FVector2d NodeLabelOffset = NodeBottomCenter - NodeLabelSize * FVector2d(0.5, 0);
 		if(SchematicGraphPanel)
 		{
@@ -315,7 +315,7 @@ int32 SSchematicGraphNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			NodeLayerId,
-			AllottedGeometry.ToPaintGeometry(LabelBackgroundSize, FSlateLayoutTransform(LabelBackgroundOffset)),
+			AllottedGeometry.ToPaintGeometry(FVector2f(LabelBackgroundSize), FSlateLayoutTransform(FVector2f(LabelBackgroundOffset))),
 			LabelBackgroundBrush,
 			ESlateDrawEffect::None,
 			LabelBackgroundColor * FadedOutFactor
@@ -325,7 +325,7 @@ int32 SSchematicGraphNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 		FSlateDrawElement::MakeText(
 			OutDrawElements,
 			NodeLayerId,
-			AllottedGeometry.ToPaintGeometry(NodeLabelSize, FSlateLayoutTransform(NodeLabelOffset)),
+			AllottedGeometry.ToPaintGeometry(FVector2f(NodeLabelSize), FSlateLayoutTransform(FVector2f(NodeLabelOffset))),
 			NodeLabelString,
 			SmallFontStyle,
 			ESlateDrawEffect::None,
@@ -452,8 +452,8 @@ FReply SSchematicGraphNode::OnDragDetected(const FGeometry& MyGeometry, const FP
 					bIsBeingDragged = true;
 
 					const FVector2f AbsoluteMousePosition = MouseEvent.GetScreenSpacePosition();
-					const FVector2d LocalMousePosition =  (AbsoluteMousePosition - MyGeometry.GetAbsolutePosition()) / MyGeometry.GetAccumulatedLayoutTransform().GetScale();
-					OffsetDuringDrag = -LocalMousePosition;
+					const FVector2f LocalMousePosition =  (AbsoluteMousePosition - MyGeometry.GetAbsolutePosition()) / MyGeometry.GetAccumulatedLayoutTransform().GetScale();
+					OffsetDuringDrag = -FVector2d(LocalMousePosition);
 			
 					const TSharedRef<FSchematicGraphNodeDragDropOp> DragDropOp = FSchematicGraphNodeDragDropOp::New({this}, MoveTemp(DraggedElements));
 					OnBeginDragDelegate.ExecuteIfBound(this, DragDropOp.ToSharedPtr());
@@ -508,7 +508,7 @@ FReply SSchematicGraphNode::OnMouseButtonDown(const FGeometry& MyGeometry, const
 					TSharedPtr<SWidget> MenuContent = MenuBuilder.MakeWidget();
 					if ( MenuContent.IsValid() )
 					{
-						FVector2D SummonLocation = MouseEvent.GetScreenSpacePosition();
+						FVector2f SummonLocation = MouseEvent.GetScreenSpacePosition();
 						FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
 						FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuContent.ToSharedRef(), SummonLocation, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 					}
@@ -832,7 +832,7 @@ int32 SSchematicGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& All
 		FArrangedWidget& CurWidget = ArrangedChildren[ChildIndex];
 		const TSharedRef<SSchematicGraphNode> ChildNode = StaticCastSharedRef<SSchematicGraphNode>(CurWidget.Widget);
 		
-		const FVector2d NodeCenter = CurWidget.Geometry.GetLocalPositionAtCoordinates({0.5, 0.5});
+		const FVector2d NodeCenter = FVector2d(CurWidget.Geometry.GetLocalPositionAtCoordinates({0.5f, 0.5f}));
 		NodeCenterByIndex.Add(NodeCenter);
 		NodeCenterByGuid.Add(ChildNode->GetGuid(), NodeCenter);
 
@@ -1086,7 +1086,7 @@ void SSchematicGraphPanel::Tick(float DeltaTime)
 		TSharedPtr<FDragDropOperation> DragDropOp = Application.GetDragDroppingContent();
 		if (DragDropOp.IsValid())
 		{
-			const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+			const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
 			if(GetPaintSpaceGeometry().GetRenderBoundingRect().ContainsPoint(MouseCursorLocation))
 			{
 				// if we haven't seen this operation yet we need to let our model know
@@ -1133,7 +1133,7 @@ void SSchematicGraphPanel::Tick(float DeltaTime)
 				const FVector2f AbsoluteMousePosition = FSlateApplication::Get().GetCursorPos();
 				const FGeometry& Geometry = GetTickSpaceGeometry();
 
-				const FVector2d LocalMousePosition =  (AbsoluteMousePosition - Geometry.GetAbsolutePosition()) / Geometry.GetAccumulatedLayoutTransform().GetScale();
+				const FVector2d LocalMousePosition = FVector2d((AbsoluteMousePosition - Geometry.GetAbsolutePosition()) / Geometry.GetAccumulatedLayoutTransform().GetScale());
 				const FVector2d HalfOriginalSize = Widget->GetOriginalSize() * 0.5;
 				Widget->PositionDuringDrag = LocalMousePosition + HalfOriginalSize;
 			}

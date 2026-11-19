@@ -399,7 +399,7 @@ FReply SPinnedCommandList::OnMouseButtonUp( const FGeometry& MyGeometry, const F
 
 			if ( MenuContent.IsValid() )
 			{
-				FVector2D SummonLocation = MouseEvent.GetScreenSpacePosition();
+				FVector2f SummonLocation = MouseEvent.GetScreenSpacePosition();
 				FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
 				FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuContent.ToSharedRef(), SummonLocation, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 			}

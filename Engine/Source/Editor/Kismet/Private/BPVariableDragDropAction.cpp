@@ -428,7 +428,7 @@ void FKismetVariableDragDropAction::MakeGetter(FNodeConstructionParams InParams)
 	const UEdGraphSchema_K2* K2_Schema = Cast<const UEdGraphSchema_K2>(InParams.Graph->GetSchema());
 	if (K2_Schema)
 	{
-		K2_Schema->SpawnVariableGetNode(InParams.GraphPosition, InParams.Graph, InParams.VariableName, InParams.VariableSource.Get());
+		K2_Schema->SpawnVariableGetNode(FVector2D(InParams.GraphPosition), InParams.Graph, InParams.VariableName, InParams.VariableSource.Get());
 	}
 }
 
@@ -439,7 +439,7 @@ void FKismetVariableDragDropAction::MakeSetter(FNodeConstructionParams InParams)
 	const UEdGraphSchema_K2* K2_Schema = Cast<const UEdGraphSchema_K2>(InParams.Graph->GetSchema());
 	if (K2_Schema)
 	{
-		K2_Schema->SpawnVariableSetNode(InParams.GraphPosition, InParams.Graph, InParams.VariableName, InParams.VariableSource.Get());
+		K2_Schema->SpawnVariableSetNode(FVector2D(InParams.GraphPosition), InParams.Graph, InParams.VariableName, InParams.VariableSource.Get());
 	}
 }
 

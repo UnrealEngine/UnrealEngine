@@ -117,7 +117,7 @@ public:
 		if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 		{
 			bResizing = true;
-			AbsoluteOffset = MouseEvent.GetScreenSpacePosition() - FVector2D(MyGeometry.AbsolutePosition);
+			AbsoluteOffset = FVector2D(MouseEvent.GetScreenSpacePosition()) - FVector2D(MyGeometry.AbsolutePosition);
 			return FReply::Handled().CaptureMouse(SharedThis(this));
 		}
 
@@ -151,7 +151,7 @@ public:
 
 			const float ZoomAmount = DesignerView->GetZoomAmount();
 
-			FVector2D AreaSize = (MouseEvent.GetScreenSpacePosition() - AbsoluteOffset) - DesignerView->GetWidgetOriginAbsolute();
+			FVector2D AreaSize = (FVector2D(MouseEvent.GetScreenSpacePosition()) - AbsoluteOffset) - DesignerView->GetWidgetOriginAbsolute();
 			AreaSize /= ZoomAmount;
 			AreaSize /= MyGeometry.Scale;
 
@@ -979,7 +979,7 @@ void SDesignerView::SetStartupResolution()
 	else
 	{
 		FSlateApplication::Get().ResetCustomSafeZone();
-		FSlateApplication::Get().GetSafeZoneSize(DesignerSafeZoneOverride, FVector2D(PreviewWidth, PreviewHeight));
+		FSlateApplication::Get().GetSafeZoneSize(DesignerSafeZoneOverride, FVector2f(PreviewWidth, PreviewHeight));
 	}
 	FMargin SafeZoneRatio = DesignerSafeZoneOverride;
 	SafeZoneRatio.Left /= (PreviewWidth / 2.0f);
@@ -1123,9 +1123,9 @@ FVector2D SDesignerView::GetAreaResizeHandlePosition() const
 	FGeometry PreviewAreaGeometry = PreviewAreaConstraint->GetTickSpaceGeometry();
 	FGeometry DesignerOverlayGeometry = DesignerWidgetCanvas->GetTickSpaceGeometry();
 
-	FVector2D AbsoluteResizeHandlePosition = PreviewAreaGeometry.LocalToAbsolute(PreviewAreaGeometry.GetLocalSize() + FVector2D(2, 2));
+	FVector2f AbsoluteResizeHandlePosition = PreviewAreaGeometry.LocalToAbsolute(PreviewAreaGeometry.GetLocalSize() + FVector2f(2, 2));
 
-	return DesignerOverlayGeometry.AbsoluteToLocal(AbsoluteResizeHandlePosition);
+	return FVector2D(DesignerOverlayGeometry.AbsoluteToLocal(AbsoluteResizeHandlePosition));
 }
 
 EVisibility SDesignerView::GetAreaResizeHandleVisibility() const
@@ -1429,13 +1429,13 @@ FVector2D SDesignerView::GetExtensionPosition(TSharedRef<FDesignerSurfaceElement
 		if ( GetWidgetGeometry(SelectedWidget, SelectedWidgetGeometry) && GetWidgetParentGeometry(SelectedWidget, SelectedWidgetParentGeometry) )
 		{
 			const FVector2D ParentPosition_DesignerSpace = FVector2D(SelectedWidgetParentGeometry.AbsolutePosition - GetDesignerGeometry().AbsolutePosition) / GetDesignerGeometry().Scale;
-			const FVector2D ParentSize = SelectedWidgetParentGeometry.Size * GetPreviewScale();
+			const FVector2D ParentSize = FVector2D(SelectedWidgetParentGeometry.Size * GetPreviewScale());
 
 			FVector2D FinalPosition(0, 0);
 
 			if (ExtensionElement->GetLocation() == EExtensionLayoutLocation::RelativeFromParent)
 			{
-				FinalPosition = GetDesignerGeometry().AbsoluteToLocal(SelectedWidgetParentGeometry.LocalToAbsolute(FVector2D(0, 0)));
+				FinalPosition = FVector2D(GetDesignerGeometry().AbsoluteToLocal(SelectedWidgetParentGeometry.LocalToAbsolute(FVector2f(0, 0))));
 				FinalPosition += ExtensionElement->GetOffset();
 			}
 			else
@@ -1472,7 +1472,7 @@ FVector2D SDesignerView::GetExtensionPosition(TSharedRef<FDesignerSurfaceElement
 					WidgetPosition = FVector2D(SelectedWidgetGeometry.GetLocalSize().X * 0.5f, SelectedWidgetGeometry.GetLocalSize().Y);
 					break;
 				case EExtensionLayoutLocation::BottomRight:
-					WidgetPosition = SelectedWidgetGeometry.GetLocalSize();
+					WidgetPosition = FVector2D(SelectedWidgetGeometry.GetLocalSize());
 					break;
 				}
 
@@ -1481,9 +1481,9 @@ FVector2D SDesignerView::GetExtensionPosition(TSharedRef<FDesignerSurfaceElement
 				FVector2D ApplicationScaledOffset = ExtensionElement->GetOffset() * GetDesignerGeometry().Scale;
 
 				FVector2D LocalOffsetFull = ApplicationScaledOffset / SelectedWidgetScale;
-				FVector2D PositionFullOffset = GetDesignerGeometry().AbsoluteToLocal(SelectedWidgetGeometry.LocalToAbsolute(WidgetPosition + LocalOffsetFull));
+				FVector2D PositionFullOffset = FVector2D(GetDesignerGeometry().AbsoluteToLocal(SelectedWidgetGeometry.LocalToAbsolute(FVector2f(WidgetPosition + LocalOffsetFull))));
 				FVector2D LocalOffsetHalf = (ApplicationScaledOffset / 2.0f) / SelectedWidgetScale;
-				FVector2D PositionHalfOffset = GetDesignerGeometry().AbsoluteToLocal(SelectedWidgetGeometry.LocalToAbsolute(WidgetPosition + LocalOffsetHalf));
+				FVector2D PositionHalfOffset = FVector2D(GetDesignerGeometry().AbsoluteToLocal(SelectedWidgetGeometry.LocalToAbsolute(FVector2f(WidgetPosition + LocalOffsetHalf))));
 
 				FVector2D PivotCorrection = PositionHalfOffset - (PositionFullOffset + FVector2D(5.0f, 5.0f));
 
@@ -1502,7 +1502,7 @@ FVector2D SDesignerView::GetExtensionPosition(TSharedRef<FDesignerSurfaceElement
 
 FVector2D SDesignerView::GetExtensionSize(TSharedRef<FDesignerSurfaceElement> ExtensionElement) const
 {
-	return ExtensionElement->GetWidget()->GetDesiredSize();
+	return FVector2D(ExtensionElement->GetWidget()->GetDesiredSize());
 }
 
 void SDesignerView::ClearDropPreviews()
@@ -1715,7 +1715,7 @@ FReply SDesignerView::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoin
 		bFoundWidgetUnderCursor = FindWidgetUnderCursor(MyGeometry, MouseEvent, UWidget::StaticClass(), HitResult);
 		if (bFoundWidgetUnderCursor)
 		{
-			SelectedWidgetContextMenuLocation = HitResult.WidgetArranged.Geometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			SelectedWidgetContextMenuLocation = FVector2D(HitResult.WidgetArranged.Geometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 			PendingSelectedWidget = HitResult.Widget;
 		}
 	}
@@ -1754,7 +1754,7 @@ FReply SDesignerView::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoin
 					ResolvePendingSelectedWidgets();
 				}
 
-				DraggingStartPositionScreenSpace = MouseEvent.GetScreenSpacePosition();
+				DraggingStartPositionScreenSpace = FVector2D(MouseEvent.GetScreenSpacePosition());
 			}
 			else
 			{
@@ -1812,7 +1812,7 @@ FReply SDesignerView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEve
 		return FReply::Unhandled();
 	}
 
-	CachedMousePosition = MouseEvent.GetScreenSpacePosition();
+	CachedMousePosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 
 	FReply SurfaceHandled = SDesignSurface::OnMouseMove(MyGeometry, MouseEvent);
 	if ( SurfaceHandled.IsEventHandled() )
@@ -1871,7 +1871,7 @@ FReply SDesignerView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEve
 							const FSlateRenderTransform& AbsoluteToLocalTransform = Inverse(ParentGeometry.GetAccumulatedRenderTransform());
 
 							FWidgetTransform WidgetRenderTransform = WidgetPreview->GetRenderTransform();
-							WidgetRenderTransform.Translation += TransformVector(AbsoluteToLocalTransform, MouseEvent.GetCursorDelta());
+							WidgetRenderTransform.Translation += FVector2D(TransformVector(AbsoluteToLocalTransform, MouseEvent.GetCursorDelta()));
 
 							static const FName RenderTransformName(TEXT("RenderTransform"));
 
@@ -1930,7 +1930,7 @@ FReply SDesignerView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& In
 	{
 		if (SelectedWidget->IsA(UPanelWidget::StaticClass()))
 		{
-			BlueprintEditor.Pin()->PasteDropLocation = SelectedWidget->GetTickSpaceGeometry().AbsoluteToLocal(CachedMousePosition);
+			BlueprintEditor.Pin()->PasteDropLocation = FVector2D(SelectedWidget->GetTickSpaceGeometry().AbsoluteToLocal(FVector2f(CachedMousePosition)));
 		}
 		else
 		{
@@ -2030,7 +2030,7 @@ void SDesignerView::ShowContextMenu(const FGeometry& MyGeometry, const FPointerE
 
 	if ( MenuContent.IsValid() )
 	{
-		FVector2D SummonLocation = MouseEvent.GetScreenSpacePosition();
+		FVector2f SummonLocation = MouseEvent.GetScreenSpacePosition();
 		FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
 		FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuContent.ToSharedRef(), SummonLocation, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 	}
@@ -2136,17 +2136,17 @@ void SDesignerView::DrawSelectionAndHoverOutline(const FOnPaintHandlerParams& Pa
 			FDesignTimeUtils::GetArrangedWidgetRelativeToWindow(Widget, ArrangedWidget);
 
 			// Draw selection effect
-			const FVector2D OutlinePixelSize = FVector2D(2.0f, 2.0f) / FVector2D(ArrangedWidget.Geometry.GetAccumulatedRenderTransform().GetMatrix().GetScale().GetVector());
+			const FVector2f OutlinePixelSize = FVector2f(2.0f, 2.0f) / FVector2f(ArrangedWidget.Geometry.GetAccumulatedRenderTransform().GetMatrix().GetScale().GetVector());
 			FPaintGeometry SelectionGeometry = ArrangedWidget.Geometry.ToInflatedPaintGeometry(OutlinePixelSize);
 
 			FSlateClippingZone SelectionZone(SelectionGeometry);
 
-			TArray<FVector2D> Points;
-			Points.Add(FVector2D(SelectionZone.TopLeft));
-			Points.Add(FVector2D(SelectionZone.TopRight));
-			Points.Add(FVector2D(SelectionZone.BottomRight));
-			Points.Add(FVector2D(SelectionZone.BottomLeft));
-			Points.Add(FVector2D(SelectionZone.TopLeft));
+			TArray<FVector2f> Points;
+			Points.Add(FVector2f(SelectionZone.TopLeft));
+			Points.Add(FVector2f(SelectionZone.TopRight));
+			Points.Add(FVector2f(SelectionZone.BottomRight));
+			Points.Add(FVector2f(SelectionZone.BottomLeft));
+			Points.Add(FVector2f(SelectionZone.TopLeft));
 
 			FSlateDrawElement::MakeLines(
 				PaintArgs.OutDrawElements,
@@ -2174,17 +2174,17 @@ void SDesignerView::DrawSelectionAndHoverOutline(const FOnPaintHandlerParams& Pa
 		FDesignTimeUtils::GetArrangedWidgetRelativeToWindow(Widget, ArrangedWidget);
 
 		// Draw hovered effect
-		const FVector2D OutlinePixelSize = FVector2D(2.0f, 2.0f) / FVector2D(ArrangedWidget.Geometry.GetAccumulatedRenderTransform().GetMatrix().GetScale().GetVector());
+		const FVector2f OutlinePixelSize = FVector2f(2.0f, 2.0f) / FVector2f(ArrangedWidget.Geometry.GetAccumulatedRenderTransform().GetMatrix().GetScale().GetVector());
 		FPaintGeometry HoveredGeometry = ArrangedWidget.Geometry.ToInflatedPaintGeometry(OutlinePixelSize);
 
 		FSlateClippingZone HoveredZone(HoveredGeometry);
 
-		TArray<FVector2D> Points;
-		Points.Add(FVector2D(HoveredZone.TopLeft));
-		Points.Add(FVector2D(HoveredZone.TopRight));
-		Points.Add(FVector2D(HoveredZone.BottomRight));
-		Points.Add(FVector2D(HoveredZone.BottomLeft));
-		Points.Add(FVector2D(HoveredZone.TopLeft));
+		TArray<FVector2f> Points;
+		Points.Add(FVector2f(HoveredZone.TopLeft));
+		Points.Add(FVector2f(HoveredZone.TopRight));
+		Points.Add(FVector2f(HoveredZone.BottomRight));
+		Points.Add(FVector2f(HoveredZone.BottomLeft));
+		Points.Add(FVector2f(HoveredZone.TopLeft));
 
 		FSlateDrawElement::MakeLines(
 			PaintArgs.OutDrawElements,
@@ -2291,7 +2291,7 @@ void SDesignerView::DrawSafeZone(const FOnPaintHandlerParams& PaintArgs)
 				FSlateDrawElement::MakeBox(
 					PaintArgs.OutDrawElements,
 					PaintArgs.Layer,
-					PreviewGeometry.ToPaintGeometry(Dimensions, FSlateLayoutTransform(Start)),
+					PreviewGeometry.ToPaintGeometry(FVector2f(Dimensions), FSlateLayoutTransform(FVector2f(Start))),
 					WhiteBrush,
 					ESlateDrawEffect::None,
 					UnsafeZoneColor
@@ -2453,7 +2453,7 @@ void SDesignerView::Tick( const FGeometry& AllottedGeometry, const double InCurr
 
 	// Compute the origin in absolute space.
 	FGeometry RootGeometry = CachedWidgetGeometry.FindChecked(PreviewSurface.ToSharedRef()).Geometry;
-	FVector2D AbsoluteOrigin = MakeGeometryWindowLocal(RootGeometry).LocalToAbsolute(FVector2D::ZeroVector);
+	FVector2D AbsoluteOrigin = FVector2D(MakeGeometryWindowLocal(RootGeometry).LocalToAbsolute(FVector2f::ZeroVector));
 
 	GridOrigin = AbsoluteOrigin;
 
@@ -2463,11 +2463,11 @@ void SDesignerView::Tick( const FGeometry& AllottedGeometry, const double InCurr
 	if ( IsHovered() )
 	{
 		// Get cursor in absolute window space.
-		FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+		FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 		CursorPos = MakeGeometryWindowLocal(RootGeometry).LocalToAbsolute(RootGeometry.AbsoluteToLocal(CursorPos));
 
-		TopRuler->SetCursor(CursorPos);
-		SideRuler->SetCursor(CursorPos);
+		TopRuler->SetCursor(FVector2D(CursorPos));
+		SideRuler->SetCursor(FVector2D(CursorPos));
 	}
 	else
 	{
@@ -2479,7 +2479,7 @@ void SDesignerView::Tick( const FGeometry& AllottedGeometry, const double InCurr
 	{
 		if (TSharedPtr<SWidget> CachedWidget = PreviewWidget->GetCachedWrappedWidget())
 		{
-			CachedPreviewDesiredSize = CachedWidget->GetDesiredSize();
+			CachedPreviewDesiredSize = FVector2D(CachedWidget->GetDesiredSize());
 		}
 	}
 }
@@ -2529,11 +2529,11 @@ void SDesignerView::OnPaintBackground(const FGeometry& AllottedGeometry, const F
 void SDesignerView::DrawResolution(const FDebugResolution& Resolution, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
 {
 	const float Scale = GetZoomAmount();
-	const FVector2D ZeroSpace = AllottedGeometry.AbsoluteToLocal(GridOrigin);
+	const FVector2f ZeroSpace = AllottedGeometry.AbsoluteToLocal(FVector2f(GridOrigin));
 
 	const FSlateBrush* WhiteBrush = FAppStyle::GetBrush("WhiteBrush");
 
-	FVector2D ResolutionSize(Resolution.Width, Resolution.Height);
+	FVector2f ResolutionSize(Resolution.Width, Resolution.Height);
 
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
@@ -2558,11 +2558,11 @@ void SDesignerView::DrawResolution(const FDebugResolution& Resolution, const FGe
 		ResolutionString = FString::Printf(TEXT("%d x %d - %s"), Resolution.Width, Resolution.Height, *Resolution.Description);
 	}
 
-	FVector2D ResolutionStringSize = FontMeasureService->Measure(ResolutionString, FontInfo);
+	FVector2f ResolutionStringSize = FontMeasureService->Measure(ResolutionString, FontInfo);
 	FSlateDrawElement::MakeText(
 		OutDrawElements,
 		LayerId,
-		AllottedGeometry.ToOffsetPaintGeometry(ZeroSpace + ResolutionSize * Scale - (ResolutionStringSize + FVector2D(2, 2))),
+		AllottedGeometry.ToOffsetPaintGeometry(ZeroSpace + ResolutionSize * Scale - (ResolutionStringSize + FVector2f(2, 2))),
 		ResolutionString,
 		FontInfo,
 		ESlateDrawEffect::None,
@@ -2593,11 +2593,11 @@ FReply SDesignerView::OnDragDetected(const FGeometry& MyGeometry, const FPointer
 					// Determine The offset to keep the widget from the mouse while dragging
 					FArrangedWidget ArrangedWidget(SNullWidget::NullWidget, FGeometry());
 					FDesignTimeUtils::GetArrangedWidget(CachedWidget.ToSharedRef(), ArrangedWidget);
-					SelectedWidgetContextMenuLocation = ArrangedWidget.Geometry.AbsoluteToLocal(DraggingStartPositionScreenSpace);
+					SelectedWidgetContextMenuLocation = FVector2D(ArrangedWidget.Geometry.AbsoluteToLocal(FVector2f(DraggingStartPositionScreenSpace)));
 
 					FDragWidget DraggingWidget;
 					DraggingWidget.Widget = SelectedWidget;
-					DraggingWidget.DraggedOffset = SelectedWidgetContextMenuLocation / ArrangedWidget.Geometry.GetLocalSize();
+					DraggingWidget.DraggedOffset = SelectedWidgetContextMenuLocation / FVector2D(ArrangedWidget.Geometry.GetLocalSize());
 					DraggingWidgetCandidates.Add(DraggingWidget);
 				}
 			}
@@ -2867,7 +2867,7 @@ void SDesignerView::ProcessDropAndAddWidget(const FGeometry& MyGeometry, const F
 			}
 
 			// Determine local position inside the parent widget and add the widget to the slot.
-			FVector2D LocalPosition = WidgetUnderCursorGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
+			FVector2D LocalPosition = FVector2D(WidgetUnderCursorGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()));
 
 			for (UWidget* Widget : DragDropPreviewWidgets)
 			{
@@ -3075,7 +3075,7 @@ void SDesignerView::MoveWidgets(const FGeometry& MyGeometry, const FDragDropEven
 						ParentWidget->Modify();
 					}
 
-					FVector2D ScreenSpacePosition = DragDropEvent.GetScreenSpacePosition();
+					FVector2D ScreenSpacePosition = FVector2D(DragDropEvent.GetScreenSpacePosition());
 
 					const UWidgetDesignerSettings* DesignerSettings = GetDefault<UWidgetDesignerSettings>();
 					bool bGridSnapX, bGridSnapY;
@@ -3104,7 +3104,7 @@ void SDesignerView::MoveWidgets(const FGeometry& MyGeometry, const FDragDropEven
 							bGridSnapX = false;
 						}
 					}
-					FVector2D LocalPosition = WidgetUnderCursorGeometry.AbsoluteToLocal(ScreenSpacePosition);
+					FVector2D LocalPosition = FVector2D(WidgetUnderCursorGeometry.AbsoluteToLocal(FVector2f(ScreenSpacePosition)));
 					UPanelSlot* Slot = nullptr;
 
 					// Determine if we need to create a new slot or fetch an existing one.
@@ -3156,7 +3156,7 @@ void SDesignerView::MoveWidgets(const FGeometry& MyGeometry, const FDragDropEven
 									FArrangedWidget ArrangedWidget(SNullWidget::NullWidget, FGeometry());
 																		
 									FDesignTimeUtils::GetArrangedWidget(CachedWidget.ToSharedRef(), ArrangedWidget);
-									FVector2D Offset = DraggedWidget.DraggedOffset * ArrangedWidget.Geometry.GetLocalSize();
+									FVector2D Offset = DraggedWidget.DraggedOffset * FVector2D(ArrangedWidget.Geometry.GetLocalSize());
 									
 									FVector2D NewPosition;
 									if (bAnyWidgetChangingParent || bIsChangingParent)
@@ -3165,7 +3165,7 @@ void SDesignerView::MoveWidgets(const FGeometry& MyGeometry, const FDragDropEven
 									}
 									else
 									{
-										NewPosition = LocalPosition - DragDropEvent.GetCursorDelta() - Offset;
+										NewPosition = LocalPosition - FVector2D(DragDropEvent.GetCursorDelta()) - Offset;
 
 									}
 									// Perform grid snapping on X and Y if we need to.
@@ -3482,7 +3482,7 @@ FText SDesignerView::GetCursorPositionText() const
 	if (const FArrangedWidget* CachedPreviewSurface = CachedWidgetGeometry.Find(PreviewSurface.ToSharedRef()))
 	{
 		const FGeometry& RootGeometry = CachedPreviewSurface->Geometry;
-		const FVector2D CursorPos = RootGeometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos()) / GetPreviewDPIScale();
+		const FVector2D CursorPos = FVector2D(RootGeometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos()) / GetPreviewDPIScale());
 
 		return FText::Format(LOCTEXT("CursorPositionFormat", "{0} x {1}"), FText::AsNumber(FMath::RoundToInt(CursorPos.X)), FText::AsNumber(FMath::RoundToInt(CursorPos.Y)));
 	}
@@ -3500,7 +3500,7 @@ FText SDesignerView::GetSelectedWidgetDimensionsText() const
 	if ( SelectedWidget.IsValid() )
 	{
 		const UWidget* WidgetPreview = SelectedWidget.GetPreview();
-		const FVector2D& Size = WidgetPreview->GetCachedGeometry().GetLocalSize();
+		const FVector2f Size = WidgetPreview->GetCachedGeometry().GetLocalSize();
 
 		FNumberFormattingOptions FmtOptions;
 		FmtOptions.SetMaximumFractionalDigits(2);
@@ -3572,7 +3572,7 @@ void SDesignerView::HandleOnCommonResolutionSelected(const FPlayScreenResolution
 	else
 	{
 		FSlateApplication::Get().ResetCustomSafeZone();
-		FSlateApplication::Get().GetSafeZoneSize(DesignerSafeZoneOverride, FVector2D(PreviewWidth, PreviewHeight));
+		FSlateApplication::Get().GetSafeZoneSize(DesignerSafeZoneOverride, FVector2f(PreviewWidth, PreviewHeight));
 	}
 	FMargin SafeZoneRatio = DesignerSafeZoneOverride;
 	SafeZoneRatio.Left /= (PreviewWidth / 2.0f);
@@ -3881,7 +3881,7 @@ FReply SDesignerView::HandleSwapAspectRatioClicked()
 	else
 	{
 		FSlateApplication::Get().ResetCustomSafeZone();
-		FSlateApplication::Get().GetSafeZoneSize(DesignerSafeZoneOverride, FVector2D(PreviewWidth, PreviewHeight));
+		FSlateApplication::Get().GetSafeZoneSize(DesignerSafeZoneOverride, FVector2f(PreviewWidth, PreviewHeight));
 	}
 	FMargin SafeZoneRatio = DesignerSafeZoneOverride;
 	SafeZoneRatio.Left /= (PreviewWidth / 2.0f);

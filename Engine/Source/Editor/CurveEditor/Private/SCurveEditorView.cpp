@@ -125,8 +125,8 @@ void SCurveEditorView::GetInputBounds(double& OutInputMin, double& OutInputMax) 
 
 		if (ViewWidth > 0.f)
 		{
-			const float LeftPixelCrop = ViewGeometry.LocalToAbsolute(FVector2D(0.f, 0.f)).X - ContainerGeometry.LocalToAbsolute(FVector2D(0.f, 0.f)).X;
-			const float RightPixelCrop = ContainerGeometry.LocalToAbsolute(FVector2D(ContainerWidth, 0.f)).X - ViewGeometry.LocalToAbsolute(FVector2D(ViewWidth, 0.f)).X;
+			const float LeftPixelCrop = ViewGeometry.LocalToAbsolute(FVector2f(0.f, 0.f)).X - ContainerGeometry.LocalToAbsolute(FVector2f(0.f, 0.f)).X;
+			const float RightPixelCrop = ContainerGeometry.LocalToAbsolute(FVector2f(ContainerWidth, 0.f)).X - ViewGeometry.LocalToAbsolute(FVector2f(ViewWidth, 0.f)).X;
 
 			const double ContainerInputPerPixel = (OutInputMax - OutInputMin) / ContainerWidth;
 
@@ -142,7 +142,7 @@ FCurveEditorScreenSpace SCurveEditorView::GetViewSpace() const
 	double InputMin = 0.0, InputMax = 1.0;
 	GetInputBounds(InputMin, InputMax);
 
-	return FCurveEditorScreenSpace(GetCachedGeometry().GetLocalSize(), InputMin, InputMax, OutputMin, OutputMax);
+	return FCurveEditorScreenSpace(FVector2D(GetCachedGeometry().GetLocalSize()), InputMin, InputMax, OutputMin, OutputMax);
 }
 
 FCurveEditorScreenSpace SCurveEditorView::GetCurveSpace(FCurveModelID CurveID) const
@@ -169,7 +169,7 @@ FCurveEditorScreenSpace SCurveEditorView::GetCurveSpace(FCurveModelID CurveID) c
 		AxisOutputMax = CustomVerticalAxes[CurveInfo.VerticalAxis.Index].Max;
 	}
 
-	return FCurveEditorScreenSpace(GetCachedGeometry().GetLocalSize(), InputMin, InputMax, AxisOutputMin, AxisOutputMax).ToCurveSpace(CurveTransform);
+	return FCurveEditorScreenSpace(FVector2D(GetCachedGeometry().GetLocalSize()), InputMin, InputMax, AxisOutputMin, AxisOutputMax).ToCurveSpace(CurveTransform);
 }
 
 FTransform2d SCurveEditorView::GetViewToCurveTransform(FCurveModelID CurveID) const
@@ -812,7 +812,7 @@ void SCurveEditorView::CheckCacheAndInvalidateIfNeeded()
 		CachedValues.CachedOutputMin = OutputMin;
 		CachedValues.CachedOutputMax = OutputMax;
 		GetInputBounds(CachedValues.CachedInputMin, CachedValues.CachedInputMax);
-		CachedValues.CachedGeometrySize = GetCachedGeometry().GetLocalSize();
+		CachedValues.CachedGeometrySize = FVector2D(GetCachedGeometry().GetLocalSize());
 	
 		CurveDrawParamsCache->CachedDrawParams.Reset();
 

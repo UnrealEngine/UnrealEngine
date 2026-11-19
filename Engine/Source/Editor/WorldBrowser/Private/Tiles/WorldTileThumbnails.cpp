@@ -128,7 +128,7 @@ FTileAtlasPage::FTileAtlasPage()
 		Slot.bOccupied = false;
 		Slot.SlotBrush = new FSlateDynamicImageBrush(
 			AtlasTexture, 
-			FVector2D(TileThumbnailAtlasSize, TileThumbnailAtlasSize),
+			FVector2f(TileThumbnailAtlasSize, TileThumbnailAtlasSize),
 			AtlasPageName
 			);
 

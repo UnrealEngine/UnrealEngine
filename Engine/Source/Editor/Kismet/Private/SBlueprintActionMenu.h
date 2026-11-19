@@ -98,7 +98,7 @@ protected:
 private:
 	UEdGraph* GraphObj;
 	TArray<UEdGraphPin*> DraggedFromPins;
-	FDeprecateSlateVector2D NewNodePosition;
+	FVector2D NewNodePosition;
 	bool bAutoExpandActionMenu;
 
 	SGraphEditor::FActionMenuClosed OnClosedCallback;

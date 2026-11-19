@@ -120,7 +120,7 @@ FReply SClassPropertyRecorderSettings::HandleChoosePropertiesButtonClicked()
 
 		TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(LOCTEXT("PropertyPickerWindowTitle", "Choose Properties to Be Recorded"))
-			.ClientSize(FVector2D(400, 550));
+			.ClientSize(FVector2f(400, 550));
 
 		Window->SetContent(
 			SNew(SBorder)

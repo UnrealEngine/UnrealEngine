@@ -236,17 +236,17 @@ private:
 	// Preview size in Slate units. DPI-corrected and clamped.
 	static FVector2D GetPreviewTooltipSize()
 	{
-		const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+		const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 		const FSlateRect WorkArea = FSlateApplication::Get().GetWorkArea(FSlateRect(CursorPos.X, CursorPos.Y, CursorPos.X, CursorPos.Y));
 		float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(CursorPos.X, CursorPos.Y);
 		if (DPIScale <= 0.0f)
 		{
 			DPIScale = 1.0f;
 		}
-		const FVector2D WorkAreaSize = WorkArea.GetSize() / DPIScale;
+		const FVector2f WorkAreaSize = WorkArea.GetSize() / DPIScale;
 		return FVector2D(
-			FMath::Clamp(WorkAreaSize.X * 0.35f, 640.0, 1600.0),
-			FMath::Clamp(WorkAreaSize.Y * 0.35f, 360.0, 900.0));
+			FMath::Clamp(WorkAreaSize.X * 0.35f, 640.0f, 1600.0f),
+			FMath::Clamp(WorkAreaSize.Y * 0.35f, 360.0f, 900.0f));
 	}
 
 	void BuildPreviewGraph();

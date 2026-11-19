@@ -97,16 +97,16 @@ public:
 			);
 		};
 
-		DrawLabel(TopLeftLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2D(LabelOffsetPx, LabelOffsetPx))));
+		DrawLabel(TopLeftLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2f(LabelOffsetPx, LabelOffsetPx))));
 
-		FVector2D LabelSize = FontMeasureService->Measure(TopRightLabel, FontInfo);
-		DrawLabel(TopRightLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2D(Width - (LabelSize.X + LabelOffsetPx), LabelOffsetPx))));
+		FVector2f LabelSize = FontMeasureService->Measure(TopRightLabel, FontInfo);
+		DrawLabel(TopRightLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2f(Width - (LabelSize.X + LabelOffsetPx), LabelOffsetPx))));
 
 		LabelSize = FontMeasureService->Measure(BottomLeftLabel, FontInfo);
-		DrawLabel(BottomLeftLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2D(LabelOffsetPx, Height - (LabelSize.Y + LabelOffsetPx)))));
+		DrawLabel(BottomLeftLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2f(LabelOffsetPx, Height - (LabelSize.Y + LabelOffsetPx)))));
 
 		LabelSize = FontMeasureService->Measure(BottomRightLabel, FontInfo);
-		DrawLabel(BottomRightLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2D(Width - (LabelSize.X + LabelOffsetPx), Height - (LabelSize.Y + LabelOffsetPx)))));
+		DrawLabel(BottomRightLabel, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2f(Width - (LabelSize.X + LabelOffsetPx), Height - (LabelSize.Y + LabelOffsetPx)))));
 
 		return LayerId + 1;
 	}

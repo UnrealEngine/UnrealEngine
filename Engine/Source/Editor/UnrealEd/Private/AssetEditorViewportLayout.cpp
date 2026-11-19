@@ -71,7 +71,7 @@ void SAssetEditorViewportsOverlay::Construct( const FArguments& InArgs )
 
 void SAssetEditorViewportsOverlay::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
-	CachedSize = AllottedGeometry.Size;
+	CachedSize = FVector2D(AllottedGeometry.Size);
 }
 
 SOverlay::FScopedWidgetSlotArguments SAssetEditorViewportsOverlay::AddSlot()
@@ -604,7 +604,7 @@ void FAssetEditorViewportLayout::MaximizeViewport(FName ViewportToMaximize, cons
 			// Setup transition metrics
 			if (bIsImmersive || bWasImmersive)
 			{
-				const FVector2D WindowScreenPos = OwnerWindow->GetPositionInScreen();
+				const FVector2D WindowScreenPos = FVector2D(OwnerWindow->GetPositionInScreen());
 				if (bIsMaximized || bWasMaximized)
 				{
 					FWidgetPath ViewportsOverlayWidgetPath = ViewportWidgetPath.GetPathDownTo(ViewportsOverlayPtr.Pin().ToSharedRef());
@@ -616,14 +616,14 @@ void FAssetEditorViewportLayout::MaximizeViewport(FName ViewportToMaximize, cons
 				{
 					const FArrangedWidget& ViewportGeometry = ViewportWidgetPath.Widgets.Last();
 					MaximizedViewportStartPosition = FVector2D(ViewportGeometry.Geometry.AbsolutePosition) - WindowScreenPos;
-					MaximizedViewportStartSize = ViewportGeometry.Geometry.Size;
+					MaximizedViewportStartSize = FVector2D(ViewportGeometry.Geometry.Size);
 				}
 			}
 			else
 			{
 				const FArrangedWidget& ViewportGeometry = ViewportWidgetPath.Widgets.Last();
 				MaximizedViewportStartPosition = FVector2D(ViewportGeometry.Geometry.Position);
-				MaximizedViewportStartSize = ViewportGeometry.Geometry.Size;
+				MaximizedViewportStartSize = FVector2D(ViewportGeometry.Geometry.Size);
 			}
 		}
 
@@ -682,7 +682,7 @@ FVector2D FAssetEditorViewportLayout::GetMaximizedViewportSizeOnCanvas() const
 					ClippedArea.Set(WindowContentMargin.GetTotalSpaceAlong<Orient_Horizontal>(), WindowContentMargin.GetTotalSpaceAlong<Orient_Vertical>());
 				}
 
-				TargetSize = (OwnerWindow->GetSizeInScreen() - ClippedArea) / ScaleFactor;
+				TargetSize = (FVector2D(OwnerWindow->GetSizeInScreen()) - ClippedArea) / ScaleFactor;
 			}
 		}
 		else

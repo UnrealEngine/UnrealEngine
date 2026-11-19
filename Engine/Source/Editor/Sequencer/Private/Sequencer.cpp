@@ -5193,8 +5193,8 @@ TSharedRef<STemporarilyFocusedSpinBox<double>> FSequencer::MakePlayTimeDisplay()
 
 			const TSharedRef< FSlateFontMeasure > FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
-			FVector2D LowerTextSize = FontMeasureService->Measure(LowerBoundStr, NormalFont);
-			FVector2D UpperTextSize = FontMeasureService->Measure(UpperBoundStr, NormalFont);
+			FVector2f LowerTextSize = FontMeasureService->Measure(LowerBoundStr, NormalFont);
+			FVector2f UpperTextSize = FontMeasureService->Measure(UpperBoundStr, NormalFont);
 
 			return FMath::Max(LowerTextSize.X, UpperTextSize.X);
 		});
@@ -13793,7 +13793,7 @@ bool FSequencer::GetGridMetrics(const float PhysicalWidth, const double InViewSt
 
 	// Use the end of the view as the longest number
 	FString TickString = GetNumericTypeInterface()->ToString((InViewEnd * GetFocusedDisplayRate()).FrameNumber.Value);
-	FVector2D MaxTextSize = FontMeasureService->Measure(TickString, SmallLayoutFont);
+	FVector2f MaxTextSize = FontMeasureService->Measure(TickString, SmallLayoutFont);
 
 	static float MajorTickMultiplier = 2.f;
 

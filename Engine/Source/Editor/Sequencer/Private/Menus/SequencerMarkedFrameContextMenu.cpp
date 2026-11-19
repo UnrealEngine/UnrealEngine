@@ -154,7 +154,7 @@ public:
 			return;
 		}
 
-		const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+		const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 		const TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(LOCTEXT("MarkedFramesBakeTransformTitle", "Bake Transform"))
 			.CreateTitleBar(true)
@@ -1419,8 +1419,8 @@ static int32 HitTestMarkedFrameIndex(const FSequencerTimeSliderController& InTim
 	, const bool bInIncludeMarkLinesAndLabels)
 {
 	const FGeometry& MarkGeometry = InArgs.Geometry;
-	const FVector2D MarkLocalMousePosition = MarkGeometry.AbsoluteToLocal(InArgs.PointerEvent.GetScreenSpacePosition());
-	const FSequencerTimeSliderController::FScrubRangeToScreen RangeToScreen(InTimeSliderController.GetViewRange(), MarkGeometry.Size);
+	const FVector2D MarkLocalMousePosition(MarkGeometry.AbsoluteToLocal(InArgs.PointerEvent.GetScreenSpacePosition()));
+	const FSequencerTimeSliderController::FScrubRangeToScreen RangeToScreen(InTimeSliderController.GetViewRange(), FVector2D(MarkGeometry.Size));
 
 	// Range bodies and label boxes are only hittable in the time slider band, while mark and mark
 	// range lines stay hittable from the track area, matching the press and drag gates

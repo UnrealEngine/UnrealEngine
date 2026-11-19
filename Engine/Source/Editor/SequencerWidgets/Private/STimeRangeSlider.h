@@ -60,7 +60,7 @@ private:
 	bool bHandleHovered;
 
 	/* The position of the mouse on mouse down */
-	FVector2D MouseDownPosition;
+	FVector2f MouseDownPosition;
 
 	/* The in/out view range on mouse down */
 	TRange<double> MouseDownViewRange;

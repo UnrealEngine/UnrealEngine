@@ -1395,7 +1395,7 @@ void SSequencer::OpenTickResolutionOptions()
 	TSharedRef<SWindow> TickResolutionOptionsWindow = SNew(SWindow)
 		.Title(LOCTEXT("TickResolutionOptions_Title", "Advanced Time Properties"))
 		.SupportsMaximize(false)
-		.ClientSize(FVector2D(600.f, 510.f))
+		.ClientSize(FVector2f(600.f, 510.f))
 		.Content()
 		[
 			SNew(SSequencerTimePanel, SequencerPtr)
@@ -2114,7 +2114,7 @@ void SSequencer::OpenTaggedBindingManager()
 	TSharedRef<SWindow> ExposedBindingsWindow = SNew(SWindow)
 		.Title(FText::Format(LOCTEXT("ExposedBindings_Title", "Bindings Exposed in {0}"), FText::FromName(SequencerPtr.Pin()->GetRootMovieSceneSequence()->GetFName())))
 		.SupportsMaximize(false)
-		.ClientSize(FVector2D(600.f, 500.f))
+		.ClientSize(FVector2f(600.f, 500.f))
 		.Content()
 		[
 			SNew(SObjectBindingTagManager, SequencerPtr)
@@ -2144,7 +2144,7 @@ void SSequencer::OpenNodeGroupsManager()
 	TSharedRef<SWindow> NodeGroupManagerWindow = SNew(SWindow)
 		.Title(FText::Format(LOCTEXT("NodeGroup_Title", "Groups in {0}"), FText::FromName(SequencerPtr.Pin()->GetRootMovieSceneSequence()->GetFName())))
 		.SupportsMaximize(false)
-		.ClientSize(FVector2D(600.f, 500.f))
+		.ClientSize(FVector2f(600.f, 500.f))
 		.Content()
 		[
 			SAssignNew(NodeGroupManager, SSequencerGroupManager, SequencerPtr)
@@ -3828,7 +3828,7 @@ FPasteContextMenuArgs SSequencer::GeneratePasteArgs(FFrameNumber PasteAtTime, TS
 
 	// Open a paste menu at the current mouse position
 	FSlateApplication& Application = FSlateApplication::Get();
-	FVector2D LocalMousePosition = TrackArea->GetCachedGeometry().AbsoluteToLocal(Application.GetCursorPos());
+	FVector2f LocalMousePosition = TrackArea->GetCachedGeometry().AbsoluteToLocal(Application.GetCursorPos());
 
 	FVirtualTrackArea VirtualTrackArea = GetVirtualTrackArea();
 
@@ -4560,7 +4560,7 @@ FText SSequencer::GetSidebarSelectionDrawerToolTipText() const
 FOptionalSize SSequencer::GetOutlinerWidth() const
 {
 	// Returns true if the geometry is valid and has non-zero dimensions
-	auto GetCachedLocalSize = [this](FVector2D& OutSize) -> bool
+	auto GetCachedLocalSize = [this](FVector2f& OutSize) -> bool
 		{
 			if (OutlinerAndTrackAreaContent.IsValid())
 			{
@@ -4570,7 +4570,7 @@ FOptionalSize SSequencer::GetOutlinerWidth() const
 			return false;
 		};
 
-	FVector2D LocalSize = FVector2D::ZeroVector;
+	FVector2f LocalSize = FVector2f::ZeroVector;
 	if (GetCachedLocalSize(LocalSize))
 	{
 		// TreeViewWidth is set to SequencerSettings->GetTreeViewWidth() on first construct.

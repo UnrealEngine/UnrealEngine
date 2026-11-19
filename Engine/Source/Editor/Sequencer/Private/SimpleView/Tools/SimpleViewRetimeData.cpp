@@ -111,7 +111,7 @@ void USimpleViewRetimeData::ClearAnchorHighlights()
 
 void USimpleViewRetimeData::UpdateAnchorHighlights(const FMouseInputData& InMouseInput)
 {
-	const FVector2D PointerPosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
+	const FVector2f PointerPosition =InMouseInput.PointerEvent.GetScreenSpacePosition();
 
 	for (FSimpleViewTimelineAnchor& Anchor : RetimeAnchors)
 	{
@@ -126,7 +126,7 @@ void USimpleViewRetimeData::UpdateAnchorHighlights(const FMouseInputData& InMous
 
 int32 USimpleViewRetimeData::GetIndexOfAnchorBarUnderPointer(const FMouseInputData& InMouseInput) const
 {
-	const FVector2D ScreenPosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
+	const FVector2f ScreenPosition =InMouseInput.PointerEvent.GetScreenSpacePosition();
 
 	for (int32 AnchorIndex = 0; AnchorIndex < RetimeAnchors.Num(); ++AnchorIndex)
 	{
@@ -147,7 +147,7 @@ int32 USimpleViewRetimeData::GetIndexOfAnchorBarUnderPointer(const FMouseInputDa
 
 int32 USimpleViewRetimeData::GetIndexOfAnchorCloseButtonUnderPointer(const FMouseInputData& InMouseInput) const
 {
-	const FVector2D ScreenPosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
+	const FVector2f ScreenPosition =InMouseInput.PointerEvent.GetScreenSpacePosition();
 
 	for (int32 AnchorIndex = 0; AnchorIndex < RetimeAnchors.Num(); ++AnchorIndex)
 	{
@@ -214,7 +214,7 @@ bool USimpleViewRetimeData::TrySelectAnchorUnderPointer(const FMouseInputData& I
 
 bool USimpleViewRetimeData::IsPointerOnSelectedAnchorBar(const FMouseInputData& InMouseInput) const
 {
-	const FVector2D ScreenPosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
+	const FVector2f ScreenPosition =InMouseInput.PointerEvent.GetScreenSpacePosition();
 
 	for (const FSimpleViewTimelineAnchor& Anchor : RetimeAnchors)
 	{

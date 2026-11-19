@@ -393,10 +393,10 @@ int32 DrawTicks(FMouseDrawInputData& MouseDrawInput, FSequencerTimeSliderControl
 		FLinearColor Color = InArgs.TickColor;
 		Color.A = .2f;
 
-		TArray<FVector2D> HorizontalLinePoints;
+		TArray<FVector2f> HorizontalLinePoints;
 		HorizontalLinePoints.SetNumUninitialized(2);
-		HorizontalLinePoints[0] = FVector2D(0.f, HorizontalLineStartY);
-		HorizontalLinePoints[1] = FVector2D(MouseDrawInput.Geometry.GetLocalSize().X, HorizontalLineStartY);
+		HorizontalLinePoints[0] = FVector2f(0.f, HorizontalLineStartY);
+		HorizontalLinePoints[1] = FVector2f(MouseDrawInput.Geometry.GetLocalSize().X, HorizontalLineStartY);
 
 		FSlateDrawElement::MakeLines(MouseDrawInput.DrawElements, MouseDrawInput.IncrementDrawLayer().LayerId, PaintGeometry,
 			HorizontalLinePoints, InArgs.DrawEffects, Color, /*bAntialias=*/true);
@@ -439,10 +439,10 @@ int32 DrawTicks(FMouseDrawInputData& MouseDrawInput, FSequencerTimeSliderControl
 				break;
 			}
 
-			TArray<FVector2D> VerticalLinePoints;
+			TArray<FVector2f> VerticalLinePoints;
 			VerticalLinePoints.SetNumUninitialized(2);
-			VerticalLinePoints[0] = FVector2D(MinorLinePx, MinorLinePy);
-			VerticalLinePoints[1] = FVector2D(MinorLinePx, MinorLinePy + MinorTickHeight);
+			VerticalLinePoints[0] = FVector2f(MinorLinePx, MinorLinePy);
+			VerticalLinePoints[1] = FVector2f(MinorLinePx, MinorLinePy + MinorTickHeight);
 
 			// Make minor tick color opaque since the tick line is the same size as minor lines with fill alignment
 			FLinearColor MinorTickColor = TimelineSettings.Settings.LabelVerticalAlignment != VAlign_Fill
@@ -454,10 +454,10 @@ int32 DrawTicks(FMouseDrawInputData& MouseDrawInput, FSequencerTimeSliderControl
 
 		// Draw major tick vertical line
 		{
-			TArray<FVector2D> VerticalLinePoints;
+			TArray<FVector2f> VerticalLinePoints;
 			VerticalLinePoints.SetNumUninitialized(2);
-			VerticalLinePoints[0] = FVector2D(MajorLinePx, MajorLinePy);
-			VerticalLinePoints[1] = FVector2D(MajorLinePx, MajorLinePy + TickSize);
+			VerticalLinePoints[0] = FVector2f(MajorLinePx, MajorLinePy);
+			VerticalLinePoints[1] = FVector2f(MajorLinePx, MajorLinePy + TickSize);
 
 			FSlateDrawElement::MakeLines(MouseDrawInput.DrawElements, TickLayerId, PaintGeometry,
 				VerticalLinePoints, MouseDrawInput.DrawEffects, InArgs.TickColor, /*bAntialias=*/true);
@@ -471,9 +471,9 @@ int32 DrawTicks(FMouseDrawInputData& MouseDrawInput, FSequencerTimeSliderControl
 			const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
 			const FString FrameString = Utils::TickFrameToString(*Sequencer, FrameNumber, true, false);
-			const FVector2D TextDrawSize = FontMeasureService->Measure(FrameString, TickFrameFont);
+			const FVector2f TextDrawSize = FontMeasureService->Measure(FrameString, TickFrameFont);
 
-			FVector2D TextOffset = FVector2D(MajorLinePx, 0);
+			FVector2f TextOffset = FVector2f(MajorLinePx, 0);
 
 			switch (TimelineSettings.Settings.LabelVerticalAlignment)
 			{
@@ -488,10 +488,10 @@ int32 DrawTicks(FMouseDrawInputData& MouseDrawInput, FSequencerTimeSliderControl
 				break;
 			}
 
-			const FVector2D TextPosition = TextOffset + Constants::FrameLabelOffset;
-			const FVector2D BoxPad(4.0, 2.0);
-			const FVector2D BoxSize = TextDrawSize + (BoxPad * 2.0);
-			const FVector2D BoxPosition = TextPosition - BoxPad;
+			const FVector2f TextPosition = TextOffset + Constants::FrameLabelOffset;
+			const FVector2f BoxPad(4.f, 2.f);
+			const FVector2f BoxSize = TextDrawSize + (BoxPad * 2.f);
+			const FVector2f BoxPosition = TextPosition - BoxPad;
 
 			// Needs be high enough to be above keys, 100 is not high enough
 			//const int32 TextDrawLayerId = TickLayerId + 300;
@@ -565,9 +565,9 @@ int32 DrawKeys(FMouseDrawInputData& MouseDrawInput
 	PaintArgs.PartialKeySelectionFillColor = TimelineSettings.Settings.PartialKeySelectionColor;
 	PaintArgs.bBlendHoveredKeyColorWithBaseKeyColor = true;
 
-	const FVector2D LocalSize = MouseDrawInput.Geometry.GetLocalSize();
-	const FVector2D TopLeft = MouseDrawInput.Geometry.AbsoluteToLocal(MouseDrawInput.CullingRect.GetTopLeft());
-	const FVector2D BottomRight = MouseDrawInput.Geometry.AbsoluteToLocal(MouseDrawInput.CullingRect.GetBottomRight());
+	const FVector2f LocalSize = MouseDrawInput.Geometry.GetLocalSize();
+	const FVector2f TopLeft = MouseDrawInput.Geometry.AbsoluteToLocal(MouseDrawInput.CullingRect.GetTopLeft());
+	const FVector2f BottomRight = MouseDrawInput.Geometry.AbsoluteToLocal(MouseDrawInput.CullingRect.GetBottomRight());
 
 	const TRange<FFrameTime> VisibleRange = TRange<FFrameTime>(
 		RelativeTimeToPixel->PixelToFrame(TopLeft.X),
@@ -851,7 +851,7 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 	const FName FontStyleName = TimelineSettings.Settings.ScrubTextBold ? TEXT("Bold") : TEXT("Regular");
 	const FSlateFontInfo TickFrameFont = FCoreStyle::GetDefaultFontStyle(FontStyleName, TimelineSettings.Settings.ScrubFontSize);
 
-	auto MeasureText = [&TickFrameFont](const FStringView& InText) -> FVector2D
+	auto MeasureText = [&TickFrameFont](const FStringView& InText) -> FVector2f
 	{
 		const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		return FontMeasureService->Measure(InText, TickFrameFont);
@@ -874,15 +874,15 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 	};
 
 	auto DrawFrameText = [&MouseDrawInput, &TickFrameFont, &ScrubTextColorToDraw](
-		const FVector2D& InTextOffset,
+		const FVector2f& InTextOffset,
 		int32 InLayerId,
 		const FString& InParentFrameString,
-		const FVector2D& InParentTextSize,
-		const FVector2D& InSpaceTextSize,
+		const FVector2f& InParentTextSize,
+		const FVector2f& InSpaceTextSize,
 		const FString& InLocalFrameString,
-		const FVector2D& InLocalTextSize)
+		const FVector2f& InLocalTextSize)
 	{
-		FVector2D TextOffset = InTextOffset;
+		FVector2f TextOffset = InTextOffset;
 
 		if (!InParentFrameString.IsEmpty())
 		{
@@ -912,12 +912,12 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 
 	const FString LocalFrameString = GetLocalFrameString();
 	const FString ParentFrameString = GetParentFrameString();
-	const FVector2D LocalTextSize = MeasureText(LocalFrameString);
-	const FVector2D ParentTextSize = ParentFrameString.IsEmpty() ? FVector2D::ZeroVector : MeasureText(ParentFrameString);
-	const FVector2D SpaceTextSize = ParentFrameString.IsEmpty() ? FVector2D::ZeroVector : MeasureText(TEXT(" "));
-	const FVector2D TextSize = ParentFrameString.IsEmpty()
+	const FVector2f LocalTextSize = MeasureText(LocalFrameString);
+	const FVector2f ParentTextSize = ParentFrameString.IsEmpty() ? FVector2f::ZeroVector : MeasureText(ParentFrameString);
+	const FVector2f SpaceTextSize = ParentFrameString.IsEmpty() ? FVector2f::ZeroVector : MeasureText(TEXT(" "));
+	const FVector2f TextSize = ParentFrameString.IsEmpty()
 		? LocalTextSize
-		: FVector2D(ParentTextSize.X + SpaceTextSize.X + LocalTextSize.X, FMath::Max(ParentTextSize.Y, LocalTextSize.Y));
+		: FVector2f(ParentTextSize.X + SpaceTextSize.X + LocalTextSize.X, FMath::Max(ParentTextSize.Y, LocalTextSize.Y));
 
 	// Draw current scrub time and handle
 	switch (TimelineSettings.Settings.ScrubHeadStyle)
@@ -928,7 +928,7 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 			// Center the text on the scrub handle
 			const float HandleCenter = (HandleStart + HandleEnd) * 0.5f;
 			const float TickSize = CalculateTickSize(MouseDrawInput);
-			FVector2D NormalTextOffset = FVector2D::ZeroVector;
+			FVector2f NormalTextOffset = FVector2f::ZeroVector;
 			
 			NormalTextOffset.X = HandleCenter - (TextSize.X * 0.5f);
 
@@ -948,9 +948,9 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 			}
 
 			// Draw white box behind text
-			const FVector2D BoxPadding(4.0, 2.0);
-			const FVector2D BoxSize = TextSize + (BoxPadding * 2.0);
-			const FVector2D BoxPosition = NormalTextOffset - BoxPadding;
+			const FVector2f BoxPadding(4.f, 2.f);
+			const FVector2f BoxSize = TextSize + (BoxPadding * 2.f);
+			const FVector2f BoxPosition = NormalTextOffset - BoxPadding;
 
 			FSlateDrawElement::MakeBox(
 				MouseDrawInput.DrawElements,
@@ -991,7 +991,7 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 			const double TextSizePlusPad = (TextSize.X + 14.0) - Constants::ScrubTextPad.X;
 			const bool bDrawLeftInsteadOfRight = DistanceFromRight < TextSizePlusPad;
 
-			FVector2D NormalTextOffset = FVector2D::ZeroVector;
+			FVector2f NormalTextOffset = FVector2f::ZeroVector;
 
 			NormalTextOffset.X = bDrawLeftInsteadOfRight
 				? HandleStart - TextSize.X - Constants::ScrubTextPad.X

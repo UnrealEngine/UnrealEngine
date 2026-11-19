@@ -29,7 +29,7 @@
 
 UEdGraphNode* FSoundClassGraphSchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode/* = true*/)
 {
-	FSoundClassEditorUtilities::CreateSoundClass(ParentGraph, FromPin, FDeprecateSlateVector2D(Location), NewSoundClassName);
+	FSoundClassEditorUtilities::CreateSoundClass(ParentGraph, FromPin, FVector2D(Location),NewSoundClassName);
 	return NULL;
 }
 

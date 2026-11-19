@@ -382,7 +382,7 @@ void SBlueprintBookmarks::OnTreeViewItemDoubleClick(FTreeViewItemPtr TreeItem)
 			BlueprintEditor->GetViewBookmark(CurrentBookmarkId);
 			if (CurrentBookmarkId != TreeItem->BookmarkNode.NodeGuid)
 			{
-				BlueprintEditor->SetViewLocation(TreeItem->DocumentInfo->SavedViewOffset, TreeItem->DocumentInfo->SavedZoomAmount, TreeItem->BookmarkNode.NodeGuid);
+				BlueprintEditor->SetViewLocation(FVector2D(TreeItem->DocumentInfo->SavedViewOffset), TreeItem->DocumentInfo->SavedZoomAmount, TreeItem->BookmarkNode.NodeGuid);
 			}
 		}
 	}

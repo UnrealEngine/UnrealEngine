@@ -63,7 +63,7 @@ void FDebugToolExec::EditObject(UObject* Object, bool bShouldShowNonEditable)
 	FSlateApplication::Get().AddWindow
 	( 
 		SNew(SWindow)
-		.ClientSize(FVector2D(400,600))
+		.ClientSize(FVector2f(400,600))
 		.Title( FText::FromString( Object->GetName() ) )
 		[
 			SNew(SBorder)

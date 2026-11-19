@@ -20,7 +20,7 @@ TSharedPtr<SGraphNode> FPhysicsAssetGraphPanelNodeFactory::CreateNode(UEdGraphNo
 
 		TSharedRef<SGraphNode> GraphNode = SNew(SBoneNode, BoneNode);
 		GraphNode->SlatePrepass();
-		BoneNode->SetDimensions(GraphNode->GetDesiredSize());
+		BoneNode->SetDimensions(FVector2D(GraphNode->GetDesiredSize()));
 		return GraphNode;
 	}
 	else if (UPhysicsAssetGraphNode_Constraint* ConstraintNode = Cast<UPhysicsAssetGraphNode_Constraint>(Node))
@@ -29,7 +29,7 @@ TSharedPtr<SGraphNode> FPhysicsAssetGraphPanelNodeFactory::CreateNode(UEdGraphNo
 
 		TSharedRef<SGraphNode> GraphNode = SNew(SConstraintNode, ConstraintNode);
 		GraphNode->SlatePrepass();
-		ConstraintNode->SetDimensions(GraphNode->GetDesiredSize());
+		ConstraintNode->SetDimensions(FVector2D(GraphNode->GetDesiredSize()));
 		return GraphNode;
 	}
 

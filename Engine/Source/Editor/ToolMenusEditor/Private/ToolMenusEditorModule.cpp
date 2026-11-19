@@ -69,7 +69,7 @@ public:
 	virtual void OpenEditToolMenuDialog(UToolMenu* ToolMenu) const override
 	{
 		TSharedPtr<SWindow> ParentWindow = FGlobalTabmanager::Get()->GetRootWindow();
-		const FVector2D WindowSize = FVector2D(940, 540);
+		const FVector2f WindowSize = FVector2f(940, 540);
 		FText WindowTitle = LOCTEXT("EditMenu_Title", "Edit Menu");
 
 		TSharedRef<SWindow> EditMenuWindow =

@@ -2553,7 +2553,7 @@ void FEditorViewportClient::DrawSafeFrames(FViewport& InViewport, FSceneView& Vi
 			if (EngineShowFlags.CameraSafeFrames)
 			{
 				FSlateRect InnerRect = SafeRect.InsetBy(FMargin(0.5f * SafePadding * SafeRect.GetSize().Size()));
-				FCanvasBoxItem BoxItem(FVector2D(InnerRect.Left, InnerRect.Top), InnerRect.GetSize());
+				FCanvasBoxItem BoxItem(FVector2D(InnerRect.Left, InnerRect.Top), FVector2D(InnerRect.GetSize()));
 				BoxItem.SetColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.5f));
 				Canvas.DrawItem(BoxItem);
 			}
@@ -4568,7 +4568,7 @@ void FEditorViewportClient::SetupViewForRendering(FSceneViewFamily& ViewFamily, 
 		InspectViewportUV -= FVector2f(View.UnscaledViewRect.Min); // Offset for aspect ratio constrained viewports
 		InspectViewportUV /= FVector2f(View.UnscaledViewRect.Size());
 
-		PixelInspector->CreatePixelInspectorRequest(FDeprecateSlateVector2D(InspectViewportUV), View.State->GetViewKey(), SceneInterface, bInGameViewMode);
+		PixelInspector->CreatePixelInspectorRequest(FVector2D(InspectViewportUV), View.State->GetViewKey(), SceneInterface, bInGameViewMode);
 	}
 	else if (CurrentMousePos != FIntPoint(-1, -1))
 	{

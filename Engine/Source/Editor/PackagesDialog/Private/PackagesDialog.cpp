@@ -90,7 +90,7 @@ EDialogReturnType FPackagesDialogModule::ShowPackagesDialog(OUT TSet<FString>& I
 
 	TSharedRef< SWindow > EditorPackagesDialogWindowRef = SNew(SWindow)
 		.Title(PackageDialogTitle)
-		.ClientSize(WindowSize);
+		.ClientSize(FVector2f(WindowSize));
 	
 	/** Store weak pointers to the package dialog Slate window and widget */
 	EditorPackagesDialogWindow = EditorPackagesDialogWindowRef;

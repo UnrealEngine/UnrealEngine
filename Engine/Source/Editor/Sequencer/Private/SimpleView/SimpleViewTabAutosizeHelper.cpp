@@ -141,7 +141,7 @@ EActiveTimerReturnType FSimpleViewTabAutosizeHelper::HandleAutosizeTimer(const d
 		}
 
 		const bool bIsVisible = Window->IsVisible();
-		const FVector2D SizeInScreen = Window->GetSizeInScreen();
+		const FVector2f SizeInScreen =Window->GetSizeInScreen();
 		const bool bHasNonZeroSize = SizeInScreen.X > 1.f && SizeInScreen.Y > 1.f;
 		if (!bIsVisible || !bHasNonZeroSize)
 		{

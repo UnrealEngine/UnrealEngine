@@ -308,7 +308,7 @@ void FAIGraphEditor::PasteNodes()
 {
 	if (TSharedPtr<SGraphEditor> CurrentGraphEditor = UpdateGraphEdPtr.Pin())
 	{
-		PasteNodesHere(CurrentGraphEditor->GetPasteLocation2f());
+		PasteNodesHere(FVector2D(CurrentGraphEditor->GetPasteLocation2f()));
 	}
 }
 

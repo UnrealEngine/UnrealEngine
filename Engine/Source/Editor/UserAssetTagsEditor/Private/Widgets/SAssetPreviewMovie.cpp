@@ -27,7 +27,7 @@ FAssetPreviewMoviePlayer::FAssetPreviewMoviePlayer(const FVector2D& InImageSize)
 
 	MediaTexture->SetMediaPlayer(MediaPlayer.Get());
 
-	ImageBrush = MakeUnique<FSlateImageBrush>(MediaTexture.Get(), InImageSize);
+	ImageBrush = MakeUnique<FSlateImageBrush>(MediaTexture.Get(), FVector2f(InImageSize));
 }
 
 FAssetPreviewMoviePlayer::~FAssetPreviewMoviePlayer()
@@ -91,7 +91,7 @@ void FAssetPreviewMoviePlayer::Stop()
 
 void FAssetPreviewMoviePlayer::SetImageSize(const FVector2D& InImageSize)
 {
-	ImageBrush->SetImageSize(InImageSize);
+	ImageBrush->SetImageSize(FVector2f(InImageSize));
 }
 
 void FAssetPreviewMoviePlayer::UpdateImageSizeFromMedia()
@@ -104,7 +104,7 @@ void FAssetPreviewMoviePlayer::UpdateImageSizeFromMedia()
 		return;
 	}
 
-	const FVector2D MediaSize(Width, Height);
+	const FVector2f MediaSize(Width, Height);
 	if (!ImageBrush->GetImageSize().Equals(MediaSize))
 	{
 		ImageBrush->SetImageSize(MediaSize);

@@ -266,7 +266,7 @@ TSharedRef<SDetailsDiff> SDetailsDiff::CreateDiffWindow(FText WindowTitle, const
 
 	TSharedPtr<SWindow> Window = SNew(SWindow)
 		.Title(WindowTitle)
-		.ClientSize(FVector2D(1000.f, 800.f));
+		.ClientSize(FVector2f(1000.f, 800.f));
 
 	TSharedRef<SDetailsDiff> DetailsDiff = SNew(SDetailsDiff)
 		.OldAsset(OldObject)

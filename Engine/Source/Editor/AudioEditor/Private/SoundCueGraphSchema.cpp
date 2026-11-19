@@ -150,8 +150,8 @@ UEdGraphNode* FSoundCueGraphSchemaAction_NewFromSelected::PerformAction(class UE
 	GEditor->GetSelectedObjects()->GetSelectedObjects<USoundWave>(SelectedWaves);
 	GEditor->GetSelectedObjects()->GetSelectedObjects<UDialogueWave>(SelectedDialogues);
 
-	FSoundCueEditorUtilities::CreateWaveContainers(SelectedWaves, SoundCue, CreatedPlayers, WaveStartLocation);
-	FSoundCueEditorUtilities::CreateDialogueContainers(SelectedDialogues, SoundCue, CreatedPlayers, WaveStartLocation);
+	FSoundCueEditorUtilities::CreateWaveContainers(SelectedWaves, SoundCue, CreatedPlayers, FVector2D(WaveStartLocation));
+	FSoundCueEditorUtilities::CreateDialogueContainers(SelectedDialogues, SoundCue, CreatedPlayers, FVector2D(WaveStartLocation));
 
 	if (SoundNodeClass)
 	{
@@ -217,7 +217,7 @@ UEdGraphNode* FSoundCueGraphSchemaAction_NewComment::PerformAction(class UEdGrap
 
 UEdGraphNode* FSoundCueGraphSchemaAction_Paste::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode/* = true*/)
 {
-	FSoundCueEditorUtilities::PasteNodesHere(ParentGraph, FDeprecateSlateVector2D(Location));
+	FSoundCueEditorUtilities::PasteNodesHere(ParentGraph, FVector2D(Location));
 	return NULL;
 }
 
@@ -479,7 +479,7 @@ void USoundCueGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets
 		SoundCueGraph->Modify();
 
 		TArray<USoundNode*> CreatedPlayers;
-		FSoundCueEditorUtilities::CreateWaveContainers(Waves, SoundCue, CreatedPlayers, FDeprecateSlateVector2D(GraphPosition));
+		FSoundCueEditorUtilities::CreateWaveContainers(Waves, SoundCue, CreatedPlayers, FVector2D(GraphPosition));
 	}
 
 	//////////////////////////////////////////////////////////////////////////
@@ -507,7 +507,7 @@ void USoundCueGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets
 		SoundCueGraph->Modify();
 
 		TArray<USoundNode*> CreatedPlayers;
-		FSoundCueEditorUtilities::CreateDialogueContainers(Dialogues, SoundCue, CreatedPlayers, FDeprecateSlateVector2D(GraphPosition));
+		FSoundCueEditorUtilities::CreateDialogueContainers(Dialogues, SoundCue, CreatedPlayers, FVector2D(GraphPosition));
 	}
 }
 
@@ -556,13 +556,13 @@ void USoundCueGraphSchema::DroppedAssetsOnNode(const TArray<FAssetData>& Assets,
 			for (int32 Index = 1; Index < Waves.Num(); Index++)
 			{
 				TArray<USoundNode*> CreatedPlayers;
-				FSoundCueEditorUtilities::CreateWaveContainers(Waves, SoundCue, CreatedPlayers, FDeprecateSlateVector2D(GraphPosition));
+				FSoundCueEditorUtilities::CreateWaveContainers(Waves, SoundCue, CreatedPlayers, FVector2D(GraphPosition));
 			}
 		}
 		else if (Dialogues.Num() > 0)
 		{
 			TArray<USoundNode*> CreatedPlayers;
-			FSoundCueEditorUtilities::CreateDialogueContainers(Dialogues, SoundCue, CreatedPlayers, FDeprecateSlateVector2D(GraphPosition));
+			FSoundCueEditorUtilities::CreateDialogueContainers(Dialogues, SoundCue, CreatedPlayers, FVector2D(GraphPosition));
 
 			if (CreatedPlayers.Num() > 0)
 			{
@@ -599,13 +599,13 @@ void USoundCueGraphSchema::DroppedAssetsOnNode(const TArray<FAssetData>& Assets,
 			for (int32 Index = 1; Index < Waves.Num(); Index++)
 			{
 				TArray<USoundNode*> CreatedPlayers;
-				FSoundCueEditorUtilities::CreateDialogueContainers(Dialogues, SoundCue, CreatedPlayers, FDeprecateSlateVector2D(GraphPosition));
+				FSoundCueEditorUtilities::CreateDialogueContainers(Dialogues, SoundCue, CreatedPlayers, FVector2D(GraphPosition));
 			}
 		}
 		else if (Waves.Num() > 0)
 		{
 			TArray<USoundNode*> CreatedPlayers;
-			FSoundCueEditorUtilities::CreateWaveContainers(Waves, SoundCue, CreatedPlayers, FDeprecateSlateVector2D(GraphPosition));
+			FSoundCueEditorUtilities::CreateWaveContainers(Waves, SoundCue, CreatedPlayers, FVector2D(GraphPosition));
 
 			if (CreatedPlayers.Num() > 0)
 			{

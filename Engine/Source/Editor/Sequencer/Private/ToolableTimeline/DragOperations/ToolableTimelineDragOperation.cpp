@@ -16,7 +16,7 @@ FToolableTimelineDragOperation::FToolableTimelineDragOperation(const FMouseInput
 	, InitialViewRange(InViewRange)
 	, InitialLocalWidth(FMath::Max(1.0, static_cast<double>(InMouseInput.Geometry.GetLocalSize().X)))
 	, InitialLocalPointerPosition(InMouseInput.LocalPosition)
-	, InitialScreenSpacePosition(InitialPointerEvent.GetScreenSpacePosition())
+	, InitialScreenSpacePosition(FVector2D(InitialPointerEvent.GetScreenSpacePosition()))
 	, LastLocalPointerPosition(InitialLocalPointerPosition)
 	, LastScreenSpacePosition(InitialScreenSpacePosition)
 	, AccumulatedLocalDelta(FVector2d::ZeroVector)
@@ -55,8 +55,8 @@ void FToolableTimelineDragOperation::SetAccumulationMode(const FMouseInputData& 
 	AccumulationMode = InAccumulationMode;
 
 	// Rebase so switching modes does not create a jump
-	LastScreenSpacePosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
-	LastLocalPointerPosition = InMouseInput.Geometry.AbsoluteToLocal(LastScreenSpacePosition);
+	LastScreenSpacePosition = FVector2D(InMouseInput.PointerEvent.GetScreenSpacePosition());
+	LastLocalPointerPosition = FVector2D(InMouseInput.Geometry.AbsoluteToLocal(FVector2f(LastScreenSpacePosition)));
 
 	AccumulatedScreenDelta = LastScreenSpacePosition - InitialScreenSpacePosition;
 	AccumulatedLocalDelta = LastLocalPointerPosition - InitialLocalPointerPosition;
@@ -109,8 +109,8 @@ void FToolableTimelineDragOperation::AccumulateDrag(const FMouseInputData& InMou
 	const FVector2D PreviousAccumulatedLocalDelta = AccumulatedLocalDelta;
 	const FVector2D PreviousAccumulatedScreenDelta = AccumulatedScreenDelta;
 	const EAccumulationMode PreviousAccumulationMode = AccumulationMode;
-	const FVector2D ReportedScreenSpacePosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
-	const FVector2D CursorDelta = InMouseInput.PointerEvent.GetCursorDelta();
+	const FVector2D ReportedScreenSpacePosition = FVector2D(InMouseInput.PointerEvent.GetScreenSpacePosition());
+	const FVector2D CursorDelta = FVector2D(InMouseInput.PointerEvent.GetCursorDelta());
 
 	// Under high-precision mouse capture the reported screen-space position can stall while
 	// cursor delta continues to advance. Prefer the real pointer position when it is moving,
@@ -124,7 +124,7 @@ void FToolableTimelineDragOperation::AccumulateDrag(const FMouseInputData& InMou
 		bUsedCursorDeltaFallback = true;
 	}
 
-	const FVector2D CurrentLocalFromScreen = InMouseInput.Geometry.AbsoluteToLocal(CurrentScreenSpacePosition);
+	const FVector2D CurrentLocalFromScreen = FVector2D(InMouseInput.Geometry.AbsoluteToLocal(FVector2f(CurrentScreenSpacePosition)));
 	const double LocalWidth = InMouseInput.Geometry.GetLocalSize().X;
 	const bool bInsideHorizontalBounds = CurrentLocalFromScreen.X >= 0.0 && CurrentLocalFromScreen.X <= LocalWidth;
 	const EAccumulationMode NewAccumulationMode = bInsideHorizontalBounds ? EAccumulationMode::Absolute : EAccumulationMode::Delta;
@@ -140,7 +140,7 @@ void FToolableTimelineDragOperation::AccumulateDrag(const FMouseInputData& InMou
 		AccumulatedScreenDelta += (CurrentScreenSpacePosition - PreviousScreenSpacePosition);
 		LastScreenSpacePosition = CurrentScreenSpacePosition;
 
-		const FVector2D PreviousLocalFromScreen = InMouseInput.Geometry.AbsoluteToLocal(PreviousScreenSpacePosition);
+		const FVector2D PreviousLocalFromScreen = FVector2D(InMouseInput.Geometry.AbsoluteToLocal(FVector2f(PreviousScreenSpacePosition)));
 		AccumulatedLocalDelta += (CurrentLocalFromScreen - PreviousLocalFromScreen);
 		LastLocalPointerPosition = InitialLocalPointerPosition + AccumulatedLocalDelta;
 	}
@@ -284,7 +284,7 @@ FVector2d FToolableTimelineDragOperation::GetScrubScreenSpacePosition(const FGeo
 {
 	const FVector2d CurrentAbsoluteScreen = LastScreenSpacePosition;
 
-	const FVector2d CurrentAbsoluteLocal = InGeometry.AbsoluteToLocal(CurrentAbsoluteScreen);
+	const FVector2d CurrentAbsoluteLocal = FVector2d(InGeometry.AbsoluteToLocal(FVector2f(CurrentAbsoluteScreen)));
 	const double LocalWidth = InGeometry.GetLocalSize().X;
 
 	const bool bInsideHorizontalBounds = CurrentAbsoluteLocal.X >= 0.0 && CurrentAbsoluteLocal.X <= LocalWidth;
@@ -305,15 +305,15 @@ FVector2d FToolableTimelineDragOperation::GetScrubScreenSpacePosition(const FGeo
 
 bool FToolableTimelineDragOperation::IsMouseInsideWidget(const FMouseInputData& InMouseInput) const
 {
-	const FVector2D LocalMouse = InMouseInput.Geometry.AbsoluteToLocal(InMouseInput.PointerEvent.GetScreenSpacePosition());
-	const FVector2D LocalSize = InMouseInput.Geometry.GetLocalSize();
+	const FVector2f LocalMouse = InMouseInput.Geometry.AbsoluteToLocal(InMouseInput.PointerEvent.GetScreenSpacePosition());
+	const FVector2f LocalSize = InMouseInput.Geometry.GetLocalSize();
 	return LocalMouse.X >= 0.0 && LocalMouse.X <= LocalSize.X
 		&& LocalMouse.Y >= 0.0 && LocalMouse.Y <= LocalSize.Y;
 }
 
 bool FToolableTimelineDragOperation::IsMouseInsideHorizontalBounds(const FMouseInputData& InMouseInput) const
 {
-	const FVector2D LocalMouse = InMouseInput.Geometry.AbsoluteToLocal(InMouseInput.PointerEvent.GetScreenSpacePosition());
+	const FVector2f LocalMouse = InMouseInput.Geometry.AbsoluteToLocal(InMouseInput.PointerEvent.GetScreenSpacePosition());
 	const double LocalWidth = InMouseInput.Geometry.GetLocalSize().X;
 	return LocalMouse.X >= 0.0 && LocalMouse.X <= LocalWidth;
 }

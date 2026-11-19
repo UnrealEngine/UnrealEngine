@@ -27,8 +27,8 @@ struct FMouseInputData
 		, Geometry(InGeometry)
 		, PointerEvent(InPointerEvent)
 		, KeyEvent(FKeyEvent())
-		, LocalPosition(InGeometry.AbsoluteToLocal(InPointerEvent.GetScreenSpacePosition()))
-		, RangeToScreen(Timeline->GetTimeSliderController()->GetViewRange(), InGeometry.Size)
+		, LocalPosition(FVector2D(InGeometry.AbsoluteToLocal(InPointerEvent.GetScreenSpacePosition())))
+		, RangeToScreen(Timeline->GetTimeSliderController()->GetViewRange(), FVector2D(InGeometry.Size))
 	{}
 	FMouseInputData(const TSharedRef<FToolableTimeline>& InTimeline
 		, const FGeometry& InGeometry
@@ -39,7 +39,7 @@ struct FMouseInputData
 		, PointerEvent(FPointerEvent())
 		, KeyEvent(InKeyEvent)
 		, LocalPosition(FVector2D::ZeroVector)
-		, RangeToScreen(Timeline->GetTimeSliderController()->GetViewRange(), InGeometry.Size)
+		, RangeToScreen(Timeline->GetTimeSliderController()->GetViewRange(), FVector2D(InGeometry.Size))
 	{}
 
 	double CalculatePixelsPerFrame() const

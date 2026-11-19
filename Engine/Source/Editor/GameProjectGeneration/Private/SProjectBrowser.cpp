@@ -745,7 +745,7 @@ static TSharedPtr<FSlateDynamicImageBrush> GetThumbnailForProject(const FString&
 	if (!PNGFileToUse.IsEmpty())
 	{
 		const FName BrushName = FName(*PNGFileToUse);
-		DynamicBrush = MakeShared<FSlateDynamicImageBrush>(BrushName, FVector2D(128, 128));
+		DynamicBrush = MakeShared<FSlateDynamicImageBrush>(BrushName, FVector2f(128, 128));
 		DynamicBrush->OutlineSettings.CornerRadii = FVector4(4, 4, 0, 0);
 		DynamicBrush->OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 		DynamicBrush->DrawAs = ESlateBrushDrawType::RoundedBox;

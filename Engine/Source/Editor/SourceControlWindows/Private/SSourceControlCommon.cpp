@@ -639,7 +639,7 @@ bool OpenConflictDialog(const TArray<FSourceControlStateRef>& InFilesConflicts)
 	Window = SNew(SWindow)
 			 .Title(LOCTEXT("CheckoutPackagesDialogTitle", "Check Out Assets"))
 			 .SizingRule(ESizingRule::UserSized)
-			 .ClientSize(FVector2D(1024.0f, 512.0f))
+			 .ClientSize(FVector2f(1024.0f, 512.0f))
 			 .SupportsMaximize(false)
 			 .SupportsMinimize(false)
 			 [

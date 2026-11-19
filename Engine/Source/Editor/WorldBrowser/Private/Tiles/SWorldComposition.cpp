@@ -184,7 +184,7 @@ public:
 			FitToSelection_Executed();
 		}
 
-		FVector2D CursorPosition = FSlateApplication::Get().GetCursorPos();
+		FVector2f CursorPosition = FSlateApplication::Get().GetCursorPos();
 
 		// Update cached variables
 		WorldMouseLocation = CursorToWorldPosition(AllottedGeometry, CursorPosition);
@@ -194,7 +194,7 @@ public:
 		const bool bShowPotentiallyVisibleLevels = FSlateApplication::Get().GetModifierKeys().IsAltDown() && 
 													AllottedGeometry.IsUnderLocation(CursorPosition);
 	
-		WorldModel->UpdateStreamingPreview(WorldMouseLocation, bShowPotentiallyVisibleLevels);
+		WorldModel->UpdateStreamingPreview(FVector2D(WorldMouseLocation), bShowPotentiallyVisibleLevels);
 
 		// deferred scroll by requests
 		if (bHasScrollByRequest)
@@ -373,7 +373,7 @@ public:
 
 		if ( this->HasMouseCapture() )
 		{
-			const FVector2D CursorDelta = MouseEvent.GetCursorDelta();
+			const FVector2f CursorDelta = MouseEvent.GetCursorDelta();
 			// Track how much the mouse moved since the mouse down.
 			TotalMouseDelta += CursorDelta.Size();
 
@@ -438,7 +438,7 @@ public:
 				if ( !NodeBeingDragged.IsValid() )
 				{
 					// We are marquee selecting
-					const FVector2D GraphMousePos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) );
+					const FVector2f GraphMousePos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) );
 					Marquee.Rect.UpdateEndPoint(GraphMousePos);
 
 					FindNodesAffectedByMarquee( /*out*/ Marquee.AffectedNodes );
@@ -453,13 +453,13 @@ public:
 	/** @return Size of a marquee rectangle in world space */
 	FVector2D GetMarqueeWorldSize() const
 	{
-		return WorldMarqueeSize;
+		return FVector2D(WorldMarqueeSize);
 	}
 
 	/** @return Mouse cursor position in world space */
 	FVector2D GetMouseWorldLocation() const
 	{
-		return WorldMouseLocation;
+		return FVector2D(WorldMouseLocation);
 	}
 
 protected:
@@ -642,9 +642,9 @@ protected:
 	{
 		VisibleChildren.Empty();
 
-		FSlateRect PanelRect(FVector2D(0, 0), AllottedGeometry.GetLocalSize());
-		FVector2D ViewStartPos = PanelCoordToGraphCoord(FVector2D(PanelRect.Left, PanelRect.Top));
-		FVector2D ViewEndPos = PanelCoordToGraphCoord(FVector2D(PanelRect.Right, PanelRect.Bottom));
+		FSlateRect PanelRect(FVector2f(0, 0), AllottedGeometry.GetLocalSize());
+		FVector2f ViewStartPos = PanelCoordToGraphCoord(FVector2f(PanelRect.Left, PanelRect.Top));
+		FVector2f ViewEndPos = PanelCoordToGraphCoord(FVector2f(PanelRect.Right, PanelRect.Bottom));
 		FSlateRect ViewRect(ViewStartPos, ViewEndPos);
 
 		for (int32 ChildIndex=0; ChildIndex < Children.Num(); ++ChildIndex)
@@ -654,7 +654,7 @@ protected:
 			if (LevelModel->IsVisibleInCompositionView())
 			{
 				FSlateRect ChildRect = Child->GetItemRect();
-				FVector2D ChildSize = ChildRect.GetSize();
+				FVector2f ChildSize = ChildRect.GetSize();
 
 				if (ChildSize.X > 0.f && 
 					ChildSize.Y > 0.f && 
@@ -780,7 +780,7 @@ protected:
 		if (InWorld && (WorldModel->GetWorld() == InWorld || WorldModel->GetSimulationWorld() == InWorld))		
 		{
 			FIntVector Offset = InDstOrigin - InSrcOrigin;
-			RequestScrollBy(-FVector2D(Offset.X, Offset.Y));
+			RequestScrollBy(-FVector2f(Offset.X, Offset.Y));
 		}
 	}
 	
@@ -811,7 +811,7 @@ protected:
 		return SelectionManager.AreAnyNodesSelected();
 	}
 
-	void RequestScrollBy(FVector2D InDelta)
+	void RequestScrollBy(FVector2f InDelta)
 	{
 		bHasScrollByRequest = true;
 		RequestedScrollByValue = InDelta;
@@ -877,9 +877,9 @@ protected:
 	}
 
 	/**  Converts cursor absolute position to the world position */
-	FVector2D CursorToWorldPosition(const FGeometry& InGeometry, FVector2D InAbsoluteCursorPosition)
+	FVector2f CursorToWorldPosition(const FGeometry& InGeometry, FVector2f InAbsoluteCursorPosition)
 	{
-		FVector2D ViewSpacePosition = (InAbsoluteCursorPosition - FVector2D(InGeometry.AbsolutePosition))/InGeometry.Scale;
+		FVector2f ViewSpacePosition = (InAbsoluteCursorPosition - FVector2f(InGeometry.AbsolutePosition))/InGeometry.Scale;
 		return PanelCoordToGraphCoord(ViewSpacePosition);
 	}
 
@@ -895,7 +895,7 @@ private:
 	const TSharedRef<FUICommandList>		CommandList;
 
 	bool									bHasScrollByRequest;
-	FVector2D								RequestedScrollByValue;
+	FVector2f								RequestedScrollByValue;
 
 	bool									bIsFirstTickCall;
 	// Is user interacting with a node now
@@ -906,9 +906,9 @@ private:
 
 	//
 	// Mouse location in the world
-	FVector2D								WorldMouseLocation;
+	FVector2f								WorldMouseLocation;
 	// Current marquee rectangle size in world units
-	FVector2D								WorldMarqueeSize;
+	FVector2f								WorldMarqueeSize;
 	// Thumbnail managment for tile items
 	TSharedPtr<FTileThumbnailCollection>	ThumbnailCollection;
 };

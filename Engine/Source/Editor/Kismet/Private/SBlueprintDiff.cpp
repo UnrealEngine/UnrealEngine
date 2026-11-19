@@ -488,7 +488,7 @@ TSharedPtr<SWindow> SBlueprintDiff::CreateDiffWindow(FText WindowTitle, const UB
 
 	TSharedPtr<SWindow> Window = SNew(SWindow)
 		.Title(WindowTitle)
-		.ClientSize(FVector2D(1000, 800));
+		.ClientSize(FVector2f(1000, 800));
 
 	Window->SetContent(SNew(SBlueprintDiff)
 		.BlueprintOld(OldBlueprint)

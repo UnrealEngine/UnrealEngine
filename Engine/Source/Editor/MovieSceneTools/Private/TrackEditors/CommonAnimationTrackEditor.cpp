@@ -3451,7 +3451,7 @@ bool FCommonAnimationTrackEditor::ShowAnimSequenceExportOptionsWindow(UAnimSeqEx
 		.Title(LOCTEXT("AnimSequenceOptionsTitle", "Animation Sequence Options"))
 		.SizingRule(ESizingRule::UserSized)
 		.AutoCenter(EAutoCenter::PrimaryWorkArea)
-		.ClientSize(FVector2D(500, 445));
+		.ClientSize(FVector2f(500, 445));
 
 	const TSharedRef<SAnimSequenceOptionsWindow> OptionWindow = SNew(SAnimSequenceOptionsWindow)
 		.ExportOptions(InExportOptions)

@@ -189,7 +189,7 @@ void SToolableTimeline::Tick(const FGeometry& InGeometry, const double InCurrent
 	}
 
 	// Cache the size of the window and rescale the timeline if the size changes
-	const FVector2D LocalSize = InGeometry.GetLocalSize();
+	const FVector2D LocalSize = FVector2D(InGeometry.GetLocalSize());
 	if (SizeLastFrame.IsSet() && LocalSize.X >= 1.0 && LocalSize.X != SizeLastFrame->X)
 	{
 		OnResized(SizeLastFrame.GetValue(), LocalSize);
@@ -312,9 +312,9 @@ void SToolableTimeline::CreateInputPopup(const TSharedRef<SWidget>& InWidget, co
 			OutContent
 		];
 
-	const FVector2D LocalSize = GetCachedGeometry().GetLocalSize();
-	const FVector2D LocalCenter = LocalSize * .5f;
-	const FVector2D ScreenCenter = GetCachedGeometry().LocalToAbsolute(LocalCenter);
+	const FVector2f LocalSize = GetCachedGeometry().GetLocalSize();
+	const FVector2f LocalCenter = LocalSize * .5f;
+	const FVector2f ScreenCenter = GetCachedGeometry().LocalToAbsolute(LocalCenter);
 
 	ActiveInputMenu = FSlateApplication::Get().PushMenu(
 		AsShared(),

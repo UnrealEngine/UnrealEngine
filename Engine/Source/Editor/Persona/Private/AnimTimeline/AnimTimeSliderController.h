@@ -94,7 +94,7 @@ public:
 	void PanByDelta( float InDelta );
 
 	/** Determine frame time from a mouse position */
-	FFrameTime GetFrameTimeFromMouse(const FGeometry& Geometry, FVector2D ScreenSpacePosition) const;
+	FFrameTime GetFrameTimeFromMouse(const FGeometry& Geometry, FVector2f ScreenSpacePosition) const;
 
 private:
 	// forward declared as class members to prevent name collision with similar types defined in other units
@@ -163,7 +163,7 @@ private:
 	void SetSelectionRangeEnd(FFrameNumber NewEnd);
 
 	TSharedRef<SWidget> OpenSetPlaybackRangeMenu(FFrameNumber FrameNumber);
-	FFrameTime ComputeFrameTimeFromMouse(const FGeometry& Geometry, FVector2D ScreenSpacePosition, FScrubRangeToScreen RangeToScreen, bool CheckSnapping = true) const;
+	FFrameTime ComputeFrameTimeFromMouse(const FGeometry& Geometry, FVector2f ScreenSpacePosition, FScrubRangeToScreen RangeToScreen, bool CheckSnapping = true) const;
 
 	/** Cache the state a mouse interaction starts from, shared by all mouse down entry points */
 	void ResetMouseDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent);
@@ -239,7 +239,7 @@ private:
 	int32 DraggedTimeIndex;
 
 	/** Mouse down position range */
-	FVector2D MouseDownPosition[2];
+	FVector2f MouseDownPosition[2];
 
 	/** Geometry on mouse down */
 	FGeometry MouseDownGeometry;

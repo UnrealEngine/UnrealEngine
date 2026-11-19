@@ -858,7 +858,7 @@ void FBlutilityMenuExtensions::CreateBlutilityActionsMenu(FMenuBuilder& MenuBuil
 								// pop up a dialog to input params to the function
 								TSharedRef<SWindow> Window = SNew(SWindow)
 									.Title(Function->GetDisplayNameText())
-									.ClientSize(FVector2D(400, 200))
+									.ClientSize(FVector2f(400, 200))
 									.SupportsMinimize(false)
 									.SupportsMaximize(false);
 
@@ -1086,7 +1086,7 @@ void FBlutilityMenuExtensions::CreateBlulityActionsSection(FMenuBuilder& InMenuB
 									// pop up a dialog to input params to the function
 									TSharedRef<SWindow> Window = SNew(SWindow)
 										.Title(Function->GetDisplayNameText())
-										.ClientSize(FVector2D(400, 200))
+										.ClientSize(FVector2f(400, 200))
 										.SupportsMinimize(false)
 										.SupportsMaximize(false);
 
@@ -1301,7 +1301,7 @@ void FBlutilityMenuExtensions::CreateBlutilityActionsMenu(FToolMenuSection& InSe
 							// pop up a dialog to input params to the function
 							TSharedRef<SWindow> Window = SNew(SWindow)
 								.Title(Function->GetDisplayNameText())
-								.ClientSize(FVector2D(400, 200))
+								.ClientSize(FVector2f(400, 200))
 								.SupportsMinimize(false)
 								.SupportsMaximize(false);
 

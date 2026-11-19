@@ -1294,7 +1294,7 @@ void FSubTrackEditor::EditMetaData(UMovieSceneSubSection* Section)
 			.HasCloseButton(true)
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
-			.ClientSize(FVector2D(400, 200));
+			.ClientSize(FVector2f(400, 200));
 
 		TSharedPtr<SWindow> ParentWindow;
 		if (FModuleManager::Get().IsModuleLoaded("MainFrame"))

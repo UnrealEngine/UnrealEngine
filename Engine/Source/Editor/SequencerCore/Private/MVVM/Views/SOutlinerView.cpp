@@ -1046,7 +1046,7 @@ void SOutlinerView::UpdatePhysicalGeometry(bool bIsRefresh)
 		{
 			TSharedPtr<IGeometryExtension> GeometryExtension = DataModel.ImplicitCast();
 
-			const FVector2D TreeViewRowSize = TreeViewRow->GetDesiredSize();
+			const FVector2f TreeViewRowSize = TreeViewRow->GetDesiredSize();
 			const float TreeViewRowHeight = TreeViewRowSize.Y > 0 ? TreeViewRowSize.Y : TreeViewRow->GetDesiredSize().Y;
 			const FVirtualGeometry VirtualGeometry = GeometryExtension ? GeometryExtension->GetVirtualGeometry() : FVirtualGeometry();
 

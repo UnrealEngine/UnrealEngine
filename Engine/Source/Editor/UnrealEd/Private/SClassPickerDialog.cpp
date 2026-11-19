@@ -231,7 +231,7 @@ bool SClassPickerDialog::PickClass(const FText& TitleText, const FClassViewerIni
 	TSharedRef<SWindow> PickerWindow = SNew(SWindow)
 		.Title(TitleText)
 		.SizingRule( ESizingRule::Autosized )
-		.ClientSize( FVector2D( 0.f, 300.f ))
+		.ClientSize( FVector2f( 0.f, 300.f ))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false);
 

@@ -730,7 +730,7 @@ void FFeedbackContextEditor::OnUserCancel()
 TWeakPtr<class SBuildProgressWidget> FFeedbackContextEditor::ShowBuildProgressWindow()
 {
 	TSharedRef<SWindow> BuildProgressWindowRef = SNew(SWindow)
-		.ClientSize(FVector2D(600,200))
+		.ClientSize(FVector2f(600,200))
 		.IsPopupWindow(true);
 
 	BuildProgressWidget = SNew(SBuildProgressWidget);

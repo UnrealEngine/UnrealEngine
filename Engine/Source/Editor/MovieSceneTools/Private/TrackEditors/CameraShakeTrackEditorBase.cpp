@@ -155,8 +155,8 @@ int32 FCameraShakeSectionBase::OnPaintSection(FSequencerSectionPainter& Painter)
 						Painter.DrawElements,
 						Painter.LayerId++,
 						Painter.SectionGeometry.MakeChild(
-							FVector2D(2.f, Painter.SectionGeometry.Size.Y - 2.f),
-							FSlateLayoutTransform(FVector2D(OffsetPixel, 1.f))
+							FVector2f(2.f, Painter.SectionGeometry.Size.Y - 2.f),
+							FSlateLayoutTransform(FVector2f(OffsetPixel, 1.f))
 						).ToPaintGeometry(),
 						GenericDivider,
 						DrawEffects
@@ -169,8 +169,8 @@ int32 FCameraShakeSectionBase::OnPaintSection(FSequencerSectionPainter& Painter)
 						Painter.DrawElements,
 						Painter.LayerId++,
 						Painter.SectionGeometry.MakeChild(
-							FVector2D(OverflowSizeInPixels, Painter.SectionGeometry.Size.Y),
-							FSlateLayoutTransform(FVector2D(OffsetPixel, 0))
+							FVector2f(OverflowSizeInPixels, Painter.SectionGeometry.Size.Y),
+							FSlateLayoutTransform(FVector2f(OffsetPixel, 0))
 						).ToPaintGeometry(),
 						FAppStyle::GetBrush("WhiteBrush"),
 						ESlateDrawEffect::None,
@@ -197,26 +197,26 @@ int32 FCameraShakeSectionBase::OnPaintSection(FSequencerSectionPainter& Painter)
 					ShakeBlendInEndInPixels = ShakeBlendOutStartInPixels = (ShakeBlendInEndInPixels + ShakeBlendOutStartInPixels) / 2.f;
 				}
 
-				TArray<FVector2D> LinePoints;
+				TArray<FVector2f> LinePoints;
 
 				if (bHasBlendIn)
 				{
-					LinePoints.Add(FVector2D(SectionStartTimeInPixels, Painter.SectionGeometry.Size.Y - 2.f));
-					LinePoints.Add(FVector2D(ShakeBlendInEndInPixels, 2.f));
+					LinePoints.Add(FVector2f(SectionStartTimeInPixels, Painter.SectionGeometry.Size.Y - 2.f));
+					LinePoints.Add(FVector2f(ShakeBlendInEndInPixels, 2.f));
 				}
 				else
 				{
-					LinePoints.Add(FVector2D(SectionStartTimeInPixels, 2.f));
+					LinePoints.Add(FVector2f(SectionStartTimeInPixels, 2.f));
 				}
 
 				if (bHasBlendOut)
 				{
-					LinePoints.Add(FVector2D(ShakeBlendOutStartInPixels, 2.f));
-					LinePoints.Add(FVector2D(ShakeEndInPixels, Painter.SectionGeometry.Size.Y - 2.f));
+					LinePoints.Add(FVector2f(ShakeBlendOutStartInPixels, 2.f));
+					LinePoints.Add(FVector2f(ShakeEndInPixels, Painter.SectionGeometry.Size.Y - 2.f));
 				}
 				else
 				{
-					LinePoints.Add(FVector2D(ShakeEndInPixels, 2.f));
+					LinePoints.Add(FVector2f(ShakeEndInPixels, 2.f));
 				}
 
 				FSlateDrawElement::MakeLines(
@@ -236,8 +236,8 @@ int32 FCameraShakeSectionBase::OnPaintSection(FSequencerSectionPainter& Painter)
 					Painter.DrawElements,
 					Painter.LayerId++,
 					Painter.SectionGeometry.MakeChild(
-						FVector2D(SectionDurationInPixels, Painter.SectionGeometry.Size.Y),
-						FSlateLayoutTransform(FVector2D(SectionStartTimeInPixels, 0))
+						FVector2f(SectionDurationInPixels, Painter.SectionGeometry.Size.Y),
+						FSlateLayoutTransform(FVector2f(SectionStartTimeInPixels, 0))
 					).ToPaintGeometry(),
 					FAppStyle::GetBrush("WhiteBrush"),
 					ESlateDrawEffect::None,
@@ -252,8 +252,8 @@ int32 FCameraShakeSectionBase::OnPaintSection(FSequencerSectionPainter& Painter)
 				Painter.DrawElements,
 				Painter.LayerId++,
 				Painter.SectionGeometry.MakeChild(
-					FVector2D(SectionDurationInPixels, Painter.SectionGeometry.Size.Y),
-					FSlateLayoutTransform(FVector2D(SectionStartTimeInPixels, 0))
+					FVector2f(SectionDurationInPixels, Painter.SectionGeometry.Size.Y),
+					FSlateLayoutTransform(FVector2f(SectionStartTimeInPixels, 0))
 					).ToPaintGeometry(),
 				FAppStyle::GetBrush("WhiteBrush"),
 				ESlateDrawEffect::None,

@@ -128,14 +128,14 @@ int32 SBuiltInFunctionVisualizer::OnPaint(const FPaintArgs& Args, const FGeometr
 	const float CurveHeight = AllottedGeometry.Size.Y * (1.f - VerticalPad);
 	const float CurveWidth = AllottedGeometry.Size.X - 5.f;
 
-	TArray<FVector2D> Points;
+	TArray<FVector2f> Points;
 	for (FVector2D Sample : Samples)
 	{
 		FVector2D Offset(5.f, VerticalBottom);
-		Points.Add(Offset + FVector2D(
+		Points.Add(FVector2f(Offset + FVector2D(
 			CurveWidth * Sample.X,
 			-CurveHeight * Sample.Y
-		));
+		)));
 	}
 
 	FSlateDrawElement::MakeLines(
@@ -147,14 +147,14 @@ int32 SBuiltInFunctionVisualizer::OnPaint(const FPaintArgs& Args, const FGeometr
 
 	if (TimerHandle.IsValid())
 	{
-		FVector2D PointOffset(0.f, VerticalBottom - CurveHeight * InterpValue.Y - 4.f);
+		FVector2f PointOffset(0.f, static_cast<float>(VerticalBottom - CurveHeight * InterpValue.Y - 4.f));
 
 		static const FSlateBrush* InterpPointBrush = FAppStyle::GetBrush("Sequencer.InterpLine");
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			LayerId + 1,
 			AllottedGeometry.MakeChild(
-				FVector2D(AllottedGeometry.Size.X, 7.f),
+				FVector2f(AllottedGeometry.Size.X, 7.f),
 				FSlateLayoutTransform(PointOffset)
 			).ToPaintGeometry(),
 			InterpPointBrush,

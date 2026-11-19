@@ -649,7 +649,7 @@ FEditorFileUtils::EPromptReturnCode PackageRestore::PromptToRestorePackages(cons
 	// Create the window to host our dlg
 	TSharedRef<SWindow> PackageRestoreWindowRef = SNew(SWindow)
 		.Title(LOCTEXT("RestorePackages", "Restore Packages"))
-		.ClientSize(FVector2D(1000, 550));
+		.ClientSize(FVector2f(1000, 550));
 	PackageRestoreWindowRef->SetContent(PackageRestoreDlgRef);
 	PackageRestoreDlgRef->SetWindow(PackageRestoreWindowRef);
 

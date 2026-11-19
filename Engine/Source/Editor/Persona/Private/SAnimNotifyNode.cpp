@@ -239,7 +239,7 @@ void SAnimNotifyNode::UpdateSizeAndPosition(const FGeometry& AllottedGeometry)
 	NotifyDurationSizeX = ScaleInfo.PixelsPerInput * NodeObjectInterface->GetDuration();
 
 	const TSharedRef< FSlateFontMeasure > FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	TextSize = FontMeasureService->Measure( GetNotifyText(), Font );
+	TextSize = FVector2D(FontMeasureService->Measure( GetNotifyText(), Font ));
 	LabelWidth = static_cast<float>(TextSize.X + (TextBorderSize.X * 2.0) + (ScrubHandleSize.X / 2.0));
 
 	const bool bDrawBranchingPoint = NodeObjectInterface->IsBranchingPoint();
@@ -264,7 +264,7 @@ void SAnimNotifyNode::UpdateSizeAndPosition(const FGeometry& AllottedGeometry)
 	
 	if(EndMarkerNodeOverlay.IsValid())
 	{
-		const FVector2D OverlaySize = EndMarkerNodeOverlay->GetDesiredSize();
+		const FVector2f OverlaySize = EndMarkerNodeOverlay->GetDesiredSize();
 		WidgetSize.X += OverlaySize.X;
 	}
 
@@ -305,8 +305,8 @@ int32 SAnimNotifyNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 	// Paint marker node if we have one
 	if(EndMarkerNodeOverlay.IsValid())
 	{
-		FVector2D MarkerSize = EndMarkerNodeOverlay->GetDesiredSize();
-		FVector2D MarkerOffset(NotifyDurationSizeX + MarkerSize.X * 0.5f + 5.0f, (NotifyHeight - MarkerSize.Y) * 0.5f);
+		FVector2f MarkerSize = EndMarkerNodeOverlay->GetDesiredSize();
+		FVector2f MarkerOffset(NotifyDurationSizeX + MarkerSize.X * 0.5f + 5.0f, (NotifyHeight - MarkerSize.Y) * 0.5f);
 		EndMarkerNodeOverlay->Paint(Args.WithNewParent(this), AllottedGeometry.MakeChild(MarkerSize, FSlateLayoutTransform(MarkerOffset)), MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 	}
 
@@ -321,8 +321,8 @@ int32 SAnimNotifyNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 	// Show duration of AnimNotifyState
 	if( NotifyDurationSizeX > 0.f )
 	{
-		FVector2D DurationBoxSize = FVector2D(NotifyDurationSizeX, TextSize.Y + TextBorderSize.Y * 2.f);
-		FVector2D DurationBoxPosition = FVector2D(NotifyScrubHandleCentre, (NotifyHeight - TextSize.Y) * 0.5f);
+		FVector2f DurationBoxSize = FVector2f(NotifyDurationSizeX, static_cast<float>(TextSize.Y + TextBorderSize.Y * 2.f));
+		FVector2f DurationBoxPosition = FVector2f(NotifyScrubHandleCentre, static_cast<float>((NotifyHeight - TextSize.Y) * 0.5f));
 		FSlateDrawElement::MakeBox( 
 			OutDrawElements,
 			LayerId, 
@@ -360,7 +360,7 @@ int32 SAnimNotifyNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 		FSlateDrawElement::MakeBox( 
 			OutDrawElements,
 			LayerId, 
-			AllottedGeometry.ToPaintGeometry(LabelSize, FSlateLayoutTransform(LabelPosition)),
+			AllottedGeometry.ToPaintGeometry(FVector2f(LabelSize), FSlateLayoutTransform(FVector2f(LabelPosition))),
 			StyleInfo,
 			ESlateDrawEffect::None,
 			BoxColor);
@@ -382,7 +382,7 @@ int32 SAnimNotifyNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 		TextPosition.X += BranchingPointIconSize.X;
 	}
 
-	FPaintGeometry TextGeometry = AllottedGeometry.ToPaintGeometry(DrawTextSize, FSlateLayoutTransform(TextPosition));
+	FPaintGeometry TextGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(DrawTextSize), FSlateLayoutTransform(FVector2f(TextPosition)));
 	OutDrawElements.PushClip(FSlateClippingZone(TextGeometry));
 
 	FSlateDrawElement::MakeText( 
@@ -408,7 +408,7 @@ int32 SAnimNotifyNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			BranchPointLayerID,
-			AllottedGeometry.ToPaintGeometry(BranchingPointIconSize, FSlateLayoutTransform(BranchPointIconPos)),
+			AllottedGeometry.ToPaintGeometry(FVector2f(BranchingPointIconSize), FSlateLayoutTransform(FVector2f(BranchPointIconPos))),
 			FAppStyle::GetBrush(TEXT("AnimNotifyEditor.BranchingPoint")),
 			ESlateDrawEffect::None,
 			FLinearColor::White
@@ -448,8 +448,8 @@ FReply SAnimNotifyNode::OnMouseMove( const FGeometry& MyGeometry, const FPointer
 	
 	const float XPositionInTrack = MyGeometry.AbsolutePosition.X - CachedTrackGeometry.AbsolutePosition.X;
 	const float TrackScreenSpaceXPosition = MyGeometry.AbsolutePosition.X - XPositionInTrack;
-	const float TrackScreenSpaceOrigin = static_cast<float>(CachedTrackGeometry.LocalToAbsolute(FVector2D(ScaleInfo.InputToLocalX(0.0f), 0.0f)).X);
-	const float TrackScreenSpaceLimit = static_cast<float>(CachedTrackGeometry.LocalToAbsolute(FVector2D(ScaleInfo.InputToLocalX(Sequence->GetPlayLength()), 0.0f)).X);
+	const float TrackScreenSpaceOrigin = static_cast<float>(CachedTrackGeometry.LocalToAbsolute(FVector2f(ScaleInfo.InputToLocalX(0.0f), 0.0f)).X);
+	const float TrackScreenSpaceLimit = static_cast<float>(CachedTrackGeometry.LocalToAbsolute(FVector2f(ScaleInfo.InputToLocalX(Sequence->GetPlayLength()), 0.0f)).X);
 
 	if(CurrentDragHandle == ENotifyStateHandleHit::Start)
 	{
@@ -472,7 +472,7 @@ FReply SAnimNotifyNode::OnMouseMove( const FGeometry& MyGeometry, const FPointer
 		}
 		else if(NodeObjectInterface->GetDuration() > MinimumStateDuration)
 		{
-			float Overflow = HandleOverflowPan(MouseEvent.GetScreenSpacePosition(), TrackScreenSpaceXPosition, TrackScreenSpaceOrigin, TrackScreenSpaceLimit);
+			float Overflow = HandleOverflowPan(FVector2D(MouseEvent.GetScreenSpacePosition()), TrackScreenSpaceXPosition, TrackScreenSpaceOrigin, TrackScreenSpaceLimit);
 
 			// Update scale info to the new view inputs after panning
 			ScaleInfo.ViewMinInput = ViewInputMin.Get();
@@ -536,7 +536,7 @@ FReply SAnimNotifyNode::OnMouseMove( const FGeometry& MyGeometry, const FPointer
 		}
 		else if(NodeObjectInterface->GetDuration() > MinimumStateDuration)
 		{
-			float Overflow = HandleOverflowPan(MouseEvent.GetScreenSpacePosition(), TrackScreenSpaceXPosition, TrackScreenSpaceOrigin, TrackScreenSpaceLimit);
+			float Overflow = HandleOverflowPan(FVector2D(MouseEvent.GetScreenSpacePosition()), TrackScreenSpaceXPosition, TrackScreenSpaceOrigin, TrackScreenSpaceLimit);
 
 			// Update scale info to the new view inputs after panning
 			ScaleInfo.ViewMinInput = ViewInputMin.Get();
@@ -676,7 +676,7 @@ void SAnimNotifyNode::DrawScrubHandle( float ScrubHandleCentre, FSlateWindowElem
 	FSlateDrawElement::MakeBox( 
 		OutDrawElements,
 		ScrubHandleID, 
-		AllottedGeometry.ToPaintGeometry(ScrubHandleSize, FSlateLayoutTransform(ScrubHandlePosition)), 
+		AllottedGeometry.ToPaintGeometry(FVector2f(ScrubHandleSize), FSlateLayoutTransform(FVector2f(ScrubHandlePosition))), 
 		FAppStyle::GetBrush( TEXT( "Sequencer.KeyDiamond" ) ),
 		ESlateDrawEffect::None,
 		NodeColour
@@ -685,7 +685,7 @@ void SAnimNotifyNode::DrawScrubHandle( float ScrubHandleCentre, FSlateWindowElem
 	FSlateDrawElement::MakeBox( 
 		OutDrawElements,
 		ScrubHandleID, 
-		AllottedGeometry.ToPaintGeometry(ScrubHandleSize, FSlateLayoutTransform(ScrubHandlePosition)), 
+		AllottedGeometry.ToPaintGeometry(FVector2f(ScrubHandleSize), FSlateLayoutTransform(FVector2f(ScrubHandlePosition))), 
 		FAppStyle::GetBrush( TEXT( "Sequencer.KeyDiamondBorder" ) ),
 		ESlateDrawEffect::None,
 		bSelected ? FAppStyle::GetSlateColor("SelectionColor").GetSpecifiedColor() : FLinearColor::Black
@@ -710,7 +710,7 @@ void SAnimNotifyNode::DrawHandleOffset( const float& Offset, const float& Handle
 	FSlateDrawElement::MakeBox( 
 		OutDrawElements,
 		MarkerLayer, 
-		AllottedGeometry.ToPaintGeometry(MarkerSize, FSlateLayoutTransform(MarkerPosition)), 
+		AllottedGeometry.ToPaintGeometry(FVector2f(MarkerSize), FSlateLayoutTransform(FVector2f(MarkerPosition))), 
 		FAppStyle::GetBrush( TEXT( "Sequencer.Timeline.NotifyAlignmentMarker" ) ),
 		ESlateDrawEffect::None,
 		NodeColor
@@ -747,7 +747,7 @@ FCursorReply SAnimNotifyNode::OnCursorQuery(const FGeometry& MyGeometry, const F
 	// Show resize cursor if the cursor is hoverring over either of the scrub handles of a notify state node
 	if(IsHovered() && GetDurationSize() > 0.0f)
 	{
-		const FVector2D RelMouseLocation = MyGeometry.AbsoluteToLocal(CursorEvent.GetScreenSpacePosition());
+		const FVector2f RelMouseLocation =MyGeometry.AbsoluteToLocal(CursorEvent.GetScreenSpacePosition());
 
 		const float HandleHalfWidth = static_cast<float>(ScrubHandleSize.X / 2.0);
 		const float DistFromFirstHandle = FMath::Abs(static_cast<float>(RelMouseLocation.X) - NotifyScrubHandleCentre);

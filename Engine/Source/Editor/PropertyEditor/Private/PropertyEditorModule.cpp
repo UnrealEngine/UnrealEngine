@@ -216,7 +216,7 @@ TSharedRef<SWindow> FPropertyEditorModule::CreateFloatingDetailsView( const TArr
 
 	TSharedRef<SWindow> NewSlateWindow = SNew(SWindow)
 		.Title( NSLOCTEXT("PropertyEditor", "WindowTitle", "Property Editor") )
-		.ClientSize( FVector2D(400, 550) );
+		.ClientSize( FVector2f(400, 550) );
 
 	// If the main frame exists parent the window to it
 	TSharedPtr< SWindow > ParentWindow;

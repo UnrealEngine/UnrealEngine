@@ -129,7 +129,7 @@ bool UDataTableFactory::ConfigureProperties()
 
 			PickerWindow = SNew(SWindow)
 				.Title(LOCTEXT("DataTableFactoryOptions", "Pick Row Structure"))
-				.ClientSize(FVector2D(350, 100))
+				.ClientSize(FVector2f(350, 100))
 				.SupportsMinimize(false)
 				.SupportsMaximize(false)
 				[

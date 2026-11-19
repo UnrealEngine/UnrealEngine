@@ -133,7 +133,7 @@ FReply SDepthBar::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerE
 		TOptional<FBarPositions> OptionalPositions = GetBarPositions(MyGeometry); 
 		if (const FBarPositions* Positions = OptionalPositions.GetPtrOrNull())
 		{
-			const FVector2D MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			const FVector2D MousePosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 		
 			DragTarget = HoverTarget;
 			

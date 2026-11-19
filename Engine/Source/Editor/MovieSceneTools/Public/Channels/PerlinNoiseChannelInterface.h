@@ -173,7 +173,7 @@ struct TPerlinNoiseChannelInterface : ISequencerChannelInterface
 		FLinearColor FillColor(1, 1, 1, 0.334f);
 		ChannelType* TypedChannel = static_cast<ChannelType*>(InChannel);
 
-		TArray<FVector2D> CurvePoints;
+		TArray<FVector2f> CurvePoints;
 		CurvePoints.Reserve(PaintArgs.Geometry.Size.X / 2.0);
 
 		const double Amplitude = TypedChannel->PerlinNoiseParams.Amplitude;
@@ -184,7 +184,7 @@ struct TPerlinNoiseChannelInterface : ISequencerChannelInterface
 		{
 			double Seconds = PaintArgs.TimeToPixel.PixelToSeconds(X);
 			double Y = (double)TypedChannel->Evaluate(Seconds);
-			CurvePoints.Add(FVector2D(X, YOffset - (Y * YScale)));
+			CurvePoints.Add(FVector2f(X, YOffset - (Y * YScale)));
 		}
 
 		FSlateDrawElement::MakeLines(

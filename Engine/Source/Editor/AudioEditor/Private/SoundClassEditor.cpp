@@ -474,7 +474,7 @@ FActionMenuContent FSoundClassEditor::OnCreateGraphActionMenu(UEdGraph* InGraph,
 	TSharedRef<SSoundClassActionMenu> ActionMenu = 
 		SNew(SSoundClassActionMenu)
 		.GraphObj(InGraph)
-		.NewNodePosition(FDeprecateSlateVector2D(InNodePosition))
+		.NewNodePosition(FVector2D(InNodePosition))
 		.DraggedFromPins(InDraggedPins)
 		.AutoExpandActionMenu(bAutoExpand)
 		.OnClosedCallback(InOnMenuClosed);

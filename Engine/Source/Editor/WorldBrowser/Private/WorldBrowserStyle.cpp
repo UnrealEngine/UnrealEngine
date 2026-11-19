@@ -9,7 +9,7 @@ namespace WorldBrowser
 	FWorldBrowserStyle::FWorldBrowserStyle()
 		: FSlateStyleSet("WorldBrowserStyle")
 	{
-		const FVector2D Icon16x16(16.0f, 16.0f);
+		const FVector2f Icon16x16(16.0f, 16.0f);
 		SetContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 		SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 		

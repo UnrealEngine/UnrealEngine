@@ -184,6 +184,6 @@ void STimingTrack::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrange
 
 		FBox2D& Rect = SortedNodeData[TrackIndex].ActualRect;
 
-		ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(TrackNode, Rect.Min, Rect.GetSize()));
+		ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(TrackNode, FVector2f(Rect.GetSize()), FSlateLayoutTransform(FVector2f(Rect.Min))));
 	}
 }

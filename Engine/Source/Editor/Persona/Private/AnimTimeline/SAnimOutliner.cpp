@@ -192,7 +192,7 @@ void SAnimOutliner::ReportChildRowGeometry(const TSharedRef<FAnimTimelineTrack>&
 			InGeometry.GetAccumulatedLayoutTransform(),
 			GetCachedGeometry().GetAccumulatedLayoutTransform().Inverse()
 		),
-		FVector2D(0,0)
+		FVector2f(0,0)
 	).Y);
 
 	const FCachedGeometry* ExistingGeometry = CachedTrackGeometry.Find(InTrack);

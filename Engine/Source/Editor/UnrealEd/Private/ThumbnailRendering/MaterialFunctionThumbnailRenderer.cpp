@@ -50,7 +50,7 @@ void UMaterialFunctionThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y,
 
 			if (UIMaterialBrush == nullptr)
 			{
-				UIMaterialBrush = new FSlateMaterialBrush(FVector2D(SlateBrushDefs::DefaultImageSize, SlateBrushDefs::DefaultImageSize));
+				UIMaterialBrush = new FSlateMaterialBrush(FVector2f(SlateBrushDefs::DefaultImageSize, SlateBrushDefs::DefaultImageSize));
 				check(UIMaterialBrush);
 			}
 
@@ -60,7 +60,7 @@ void UMaterialFunctionThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y,
 
 			FSlateBrush CheckerboardBrush;
 			CheckerboardBrush.SetResourceObject(CheckerboardTexture);
-			CheckerboardBrush.ImageSize = FVector2D(CheckerboardTexture->GetSizeX(), CheckerboardTexture->GetSizeY());
+			CheckerboardBrush.ImageSize = FVector2f(CheckerboardTexture->GetSizeX(), CheckerboardTexture->GetSizeY());
 			CheckerboardBrush.Tiling = ESlateBrushTileType::Both;
 
 			TSharedRef<SWidget> Thumbnail =

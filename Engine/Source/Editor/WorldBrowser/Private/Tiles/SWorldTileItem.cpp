@@ -297,10 +297,10 @@ int32 SWorldTileItem::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 		if (bSelected || bHighlighted)
 		{
 			// Calculate selection box paint geometry 
-			const FVector2D InflateAmount = FVector2D(4, 4);
+			const FVector2f InflateAmount = FVector2f(4, 4);
 			const float Scale = 0.5f; // Scale down image of the borders to make them thinner 
 			FSlateLayoutTransform LayoutTransform(Scale, AllottedGeometry.GetAccumulatedLayoutTransform().GetTranslation() - InflateAmount);
-			FSlateRenderTransform SlateRenderTransform(Scale, AllottedGeometry.GetAccumulatedRenderTransform().GetTranslation() - InflateAmount);
+			FSlateRenderTransform SlateRenderTransform(Scale, AllottedGeometry.GetAccumulatedRenderTransform().GetTranslation() - FVector2D(InflateAmount));
 			FPaintGeometry SelectionGeometry(LayoutTransform, SlateRenderTransform, (AllottedGeometry.GetLocalSize()*AllottedGeometry.Scale + InflateAmount*2)/Scale, !SlateRenderTransform.IsIdentity());
 			FLinearColor HighlightColor = FLinearColor::White;
 			if (PreviewLODIndex)

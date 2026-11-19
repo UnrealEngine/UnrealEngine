@@ -339,7 +339,7 @@ void STrackLane::Tick(const FGeometry& AllottedGeometry, const double InCurrentT
 			return A.Interface->GetOverlapPriority() < B.Interface->GetOverlapPriority();
 		});
 
-	FVector2D ThisFrameDesiredSize = GetDesiredSize();
+	FVector2D ThisFrameDesiredSize = FVector2D(GetDesiredSize());
 
 	if (LastDesiredSize.IsSet() && ThisFrameDesiredSize.Y != LastDesiredSize.GetValue().Y)
 	{
@@ -488,7 +488,7 @@ FReply STrackLane::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointer
 
 	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) && ResizableExtension)
 	{
-		FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		FVector2f LocalPos =MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		if (LocalPos.Y >= MyGeometry.GetLocalSize().Y - HitThreshold)
 		{
 			if (ResizableExtension->IsResizable())
@@ -521,7 +521,7 @@ FReply STrackLane::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 
 	if (DragParameters.IsSet() && HasMouseCapture() && ResizableExtension)
 	{
-		FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		FVector2f LocalPos =MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 
 		float NewHeight = DragParameters->OriginalHeight + (LocalPos.Y - DragParameters->DragStartY);
 
@@ -541,7 +541,7 @@ FCursorReply STrackLane::OnCursorQuery(const FGeometry& MyGeometry, const FPoint
 
 	TViewModelPtr<IResizableExtension> ResizableExtension = WeakOutlinerItem.ImplicitPin();
 
-	FVector2D LocalPos = MyGeometry.AbsoluteToLocal(CursorEvent.GetScreenSpacePosition());
+	FVector2f LocalPos =MyGeometry.AbsoluteToLocal(CursorEvent.GetScreenSpacePosition());
 	if ((LocalPos.Y >= MyGeometry.GetLocalSize().Y - HitThreshold) && ResizableExtension)
 	{
 		if (ResizableExtension->IsResizable())

@@ -55,9 +55,9 @@ int32 SAnimCurveEd::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 	FTrackScaleInfo ScaleInfo(ViewMinInput.Get(), ViewMaxInput.Get(), 0.f, 0.f, AllottedGeometry.GetLocalSize());
 	float XPos = ScaleInfo.InputToLocalX(Value);
 
-	TArray<FVector2D> LinePoints;
-	LinePoints.Add(FVector2D(XPos, 0.f));
-	LinePoints.Add(FVector2D(XPos, AllottedGeometry.GetLocalSize().Y));
+	TArray<FVector2f> LinePoints;
+	LinePoints.Add(FVector2f(XPos, 0.f));
+	LinePoints.Add(FVector2f(XPos, AllottedGeometry.GetLocalSize().Y));
 
 
 	FSlateDrawElement::MakeLines(
@@ -77,7 +77,7 @@ FReply SAnimCurveEd::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEve
 {
 	const float ZoomDelta = -0.1f * MouseEvent.GetWheelDelta();
 
-	const FVector2D WidgetSpace = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	const FVector2f WidgetSpace =MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 	const float ZoomRatio = FMath::Clamp(static_cast<float>(WidgetSpace.X / MyGeometry.GetLocalSize().X), 0.f, 1.f);
 
 	const float InputViewSize = ViewMaxInput.Get() - ViewMinInput.Get();

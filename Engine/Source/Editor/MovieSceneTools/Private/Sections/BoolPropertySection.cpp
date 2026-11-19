@@ -83,7 +83,7 @@ int32 FBoolPropertySection::OnPaintSection( FSequencerSectionPainter& Painter ) 
 		FSlateDrawElement::MakeBox(
 			Painter.DrawElements,
 			LayerId + 1,
-			Painter.SectionGeometry.ToPaintGeometry(Size, FSlateLayoutTransform(StartPos)),
+			Painter.SectionGeometry.ToPaintGeometry(FVector2f(Size), FSlateLayoutTransform(FVector2f(StartPos))),
 			BoolOverlayBrush,
 			DrawEffects,
 			Color

@@ -476,7 +476,7 @@ FReply FLightmapCustomNodeBuilder::OnMouseButtonUp(const FGeometry& MyGeometry, 
 
 		if(MenuContent.IsValid() && MouseEvent.GetEventPath() != nullptr)
 		{
-			const FVector2D& SummonLocation = MouseEvent.GetScreenSpacePosition();
+			const FVector2f SummonLocation = MouseEvent.GetScreenSpacePosition();
 			FWidgetPath WidgetPath = *MouseEvent.GetEventPath();
 			FSlateApplication::Get().PushMenu(WidgetPath.Widgets.Last().Widget, WidgetPath, MenuContent.ToSharedRef(), SummonLocation, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 		}

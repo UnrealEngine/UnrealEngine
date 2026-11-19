@@ -1083,8 +1083,8 @@ bool FSimpleViewRetimeTool::HitTestRange(const FMouseInputData& InMouseInput
 	// into it or the vertical hit range reaches up into the band
 	const FGeometry BaseGeometry = TimeSliderController->GetBaseTimelineGeometry(InMouseInput.Geometry);
 
-	const FVector2D PointerPosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
-	const FVector2D HitTestPixel = BaseGeometry.AbsoluteToLocal(PointerPosition);
+	const FVector2f PointerPosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
+	const FVector2f HitTestPixel =BaseGeometry.AbsoluteToLocal(PointerPosition);
 
 	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
 
@@ -1110,7 +1110,7 @@ bool FSimpleViewRetimeTool::HitTestRange(const FMouseInputData& InMouseInput
 		return bPassLowerBoundsX && bPassUpperBoundsX;
 	}
 
-	const FVector2D LocalGeometrySize = BaseGeometry.GetLocalSize();
+	const FVector2f LocalGeometrySize = BaseGeometry.GetLocalSize();
 	const bool bPassLowerBoundsY = HitTestPixel.Y >= 0.f;
 	const bool bPassUpperBoundsY = HitTestPixel.Y <= LocalGeometrySize.Y;
 

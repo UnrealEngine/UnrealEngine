@@ -2897,7 +2897,7 @@ void SMyBlueprint::ImplementFunction(FEdGraphSchemaAction_K2Graph* GraphAction)
 		{
 			UK2Node_Event* NewEventNode = FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_Event>(
 				EventGraph,
-				EventGraph->GetGoodPlaceForNewNode(),
+				FVector2D(EventGraph->GetGoodPlaceForNewNode()),
 				EK2NewNodeFlags::SelectNewNode,
 				[EventName, OverrideFuncClass](UK2Node_Event* NewInstance)
 				{

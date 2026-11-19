@@ -859,7 +859,7 @@ FVector2D SLevelViewport::GetSViewportSize() const
 		return GameSceneViewport->GetSize();
 	}
 
-	return SViewport::FArguments::GetDefaultViewportSize();
+	return FVector2D(SViewport::FArguments::GetDefaultViewportSize());
 }
 
 FReply SLevelViewport::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
@@ -1047,7 +1047,7 @@ bool SLevelViewport::HandleDragObjects(const FGeometry& MyGeometry, const FDragD
 
 		// Save off the local mouse position from the drop point for potential use later (with Drag Drop context menu)
 		const FVector2D ToViewportPixelScale = UE::Slate::Viewport::GetViewportLocalToPixelScale(MyGeometry, ViewportSize);
-		CachedOnDropLocalMousePos = FVector2f(MyGeometry.AbsoluteToLocal( DragDropEvent.GetScreenSpacePosition() ) * ToViewportPixelScale).IntPoint();
+		CachedOnDropLocalMousePos = FVector2f(MyGeometry.AbsoluteToLocal( DragDropEvent.GetScreenSpacePosition() ) * FVector2f(ToViewportPixelScale)).IntPoint();
 		CachedOnDropLocalMousePos -= ViewportOrigin;
 	}
 
@@ -1341,8 +1341,8 @@ FReply SLevelViewport::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent
 
 	if (Operation->IsOfType<FInViewportUIDragOperation>())
 	{
-		FVector2D ScreenSpaceDropLocation = DragDropEvent.GetScreenSpacePosition() - DragDropEvent.GetOperationAs<FInViewportUIDragOperation>()->GetDecoratorOffsetFromCursor();
-		DragDropEvent.GetOperationAs<FInViewportUIDragOperation>()->BroadcastDropEvent(MyGeometry.AbsoluteToLocal(ScreenSpaceDropLocation));
+		FVector2f ScreenSpaceDropLocation =DragDropEvent.GetScreenSpacePosition() - DragDropEvent.GetOperationAs<FInViewportUIDragOperation>()->GetDecoratorOffsetFromCursor();
+		DragDropEvent.GetOperationAs<FInViewportUIDragOperation>()->BroadcastDropEvent(FVector2D(MyGeometry.AbsoluteToLocal(ScreenSpaceDropLocation)));
 	}
 	else
 	{

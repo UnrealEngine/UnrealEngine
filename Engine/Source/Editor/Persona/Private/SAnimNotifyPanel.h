@@ -91,7 +91,7 @@ struct FNotifyMarqueeOperation
 
 	void Start(const FVector2D& InStartLocation, FNotifyMarqueeOperation::Type InOperationType, TArray<TSharedPtr<SAnimNotifyNode>>& InOriginalSelection)
 	{
-		Rect = FMarqueeRect(InStartLocation);
+		Rect = FMarqueeRect(FVector2f(InStartLocation));
 		Operation = InOperationType;
 		OriginalSelection = InOriginalSelection;
 	}

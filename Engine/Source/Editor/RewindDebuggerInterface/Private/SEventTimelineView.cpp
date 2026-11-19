@@ -50,7 +50,7 @@ int32 SEventTimelineView::PaintEvents(const FGeometry& AllottedGeometry, const F
 			{
 				const FTimelineEventData::FEventPoint& Point = EventPoints[i];
 
-				FVector2D EventSize = EventBrush->GetImageSize();
+				FVector2f EventSize = EventBrush->GetImageSize();
 
 				float X = RangeToScreen.InputToLocalX(Point.Time);
 				X = X - EventSize.X / 2;
@@ -94,7 +94,7 @@ int32 SEventTimelineView::PaintEvents(const FGeometry& AllottedGeometry, const F
 			{
 				const FTimelineEventData::FEventWindow& Window = EventWindows[i];
 
-				FVector2D EventSize = EventBrush->GetImageSize();
+				FVector2f EventSize = EventBrush->GetImageSize();
 
 				const float XStart = RangeToScreen.InputToLocalX(Window.TimeStart);
 				const float XStartDiamond = XStart - EventSize.X / 2;
@@ -104,21 +104,21 @@ int32 SEventTimelineView::PaintEvents(const FGeometry& AllottedGeometry, const F
 
 				// window bar
 				FSlateDrawElement::MakeBox(OutDrawElements, LayerId++,
-					AllottedGeometry.ToPaintGeometry(FVector2D(XEnd - XStart, EventSize.Y - 2), FSlateLayoutTransform(FVector2D(XStart, Y + 1))), Brush, ESlateDrawEffect::None, Window.Color);
+					AllottedGeometry.ToPaintGeometry(FVector2f(XEnd - XStart, EventSize.Y - 2), FSlateLayoutTransform(FVector2f(XStart, Y + 1))), Brush, ESlateDrawEffect::None, Window.Color);
 
 				// key diamond at start
 				FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-					AllottedGeometry.ToPaintGeometry(EventSize, FSlateLayoutTransform(FVector2D(XStartDiamond, Y))), EventBrush, ESlateDrawEffect::None, Window.Color);
+					AllottedGeometry.ToPaintGeometry(EventSize, FSlateLayoutTransform(FVector2f(XStartDiamond, Y))), EventBrush, ESlateDrawEffect::None, Window.Color);
 
 				FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-					AllottedGeometry.ToPaintGeometry(EventSize, FSlateLayoutTransform(FVector2D(XStartDiamond, Y))), EventBorderBrush, ESlateDrawEffect::None, FLinearColor::Black);
+					AllottedGeometry.ToPaintGeometry(EventSize, FSlateLayoutTransform(FVector2f(XStartDiamond, Y))), EventBorderBrush, ESlateDrawEffect::None, FLinearColor::Black);
 
 				// key diamond at end
 				FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-					AllottedGeometry.ToPaintGeometry(EventSize, FSlateLayoutTransform(FVector2D(XEndDiamond, Y))), EventBrush, ESlateDrawEffect::None, Window.Color);
+					AllottedGeometry.ToPaintGeometry(EventSize, FSlateLayoutTransform(FVector2f(XEndDiamond, Y))), EventBrush, ESlateDrawEffect::None, Window.Color);
 
 				FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-					AllottedGeometry.ToPaintGeometry(EventSize, FSlateLayoutTransform(FVector2D(XEndDiamond, Y))), EventBorderBrush, ESlateDrawEffect::None, FLinearColor::Black);
+					AllottedGeometry.ToPaintGeometry(EventSize, FSlateLayoutTransform(FVector2f(XEndDiamond, Y))), EventBorderBrush, ESlateDrawEffect::None, FLinearColor::Black);
 			}
 		}
 

@@ -721,7 +721,7 @@ bool LocalizationCommandletExecution::Execute(const TSharedRef<SWindow>& ParentW
 		.Title(Title)
 		.SupportsMinimize(false)
 		.AutoCenter(EAutoCenter::PreferredWorkArea)
-		.ClientSize(FVector2D(600,400))
+		.ClientSize(FVector2f(600,400))
 		.ActivationPolicy(EWindowActivationPolicy::Always)
 		.FocusWhenFirstShown(true);
 	const TSharedRef<SLocalizationCommandletExecutor> CommandletExecutor = SNew(SLocalizationCommandletExecutor, CommandletWindow, Tasks);

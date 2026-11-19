@@ -56,7 +56,7 @@ void FToolableTimelineBaseTool::OnFocusLost(SWidget& OwnerWidget, const FFocusEv
 	{
 		// A press moved focus. The tool's own press is inside the owner and stays live. A press on
 		// another widget cannot be mid-drag, so end the interaction now and let the lazy close take the tool down.
-		const FVector2D CursorPosition = FSlateApplication::Get().GetCursorPos();
+		const FVector2f CursorPosition = FSlateApplication::Get().GetCursorPos();
 		if (!OwnerWidget.GetCachedGeometry().IsUnderLocation(CursorPosition))
 		{
 			AbandonDrag();
@@ -185,8 +185,8 @@ bool FToolableTimelineBaseTool::HitTestLabelArea(const FMouseInputData& InMouseI
 	static constexpr double MouseTolerance = 0.0;//2.0;
 	constexpr double TotalTolerance = DragToleranceSlateUnits + MouseTolerance;
 
-	const FVector2D PointerPosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
-	const FVector2D HitTestPixel = InMouseInput.Geometry.AbsoluteToLocal(PointerPosition);
+	const FVector2f PointerPosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
+	const FVector2f HitTestPixel = InMouseInput.Geometry.AbsoluteToLocal(PointerPosition);
 
 	const double HeightPx = InMouseInput.Geometry.GetLocalSize().Y;
 	const double TickSize = Timeline->GetTimeSliderController()->GetMajorTickDrawSize();

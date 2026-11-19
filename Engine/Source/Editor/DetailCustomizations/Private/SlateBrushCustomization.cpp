@@ -1291,13 +1291,13 @@ private:
 			}
 			else if ( ISlateTextureAtlasInterface* AtlasedTextureObject = Cast<ISlateTextureAtlasInterface>(ResourceObject) )
 			{
-				CachedTextureSize = AtlasedTextureObject->GetSlateAtlasData().GetSourceDimensions();
+				CachedTextureSize = ImageSizeType(FVector2f(AtlasedTextureObject->GetSlateAtlasData().GetSourceDimensions()));
 			}
 
 			// Update the image size to match that of the incoming new texture.
 			// TODO: Should we always do this?  Or should we avoid doing it if there's already some 'set value'
 			// problem is we don't have a way to track that right now.
-			ImageSizeProperty->SetValue(CachedTextureSize);
+			ImageSizeProperty->SetValue(FVector2D(CachedTextureSize));
 
 			// When you assign a resource object, if the current draw type is 'None' we go ahead and update it to 'Image'.
 			// Also update ResourceName to be null (Object name will be used), & set ImageType

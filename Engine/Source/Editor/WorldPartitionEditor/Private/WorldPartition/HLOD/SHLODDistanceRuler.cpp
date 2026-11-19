@@ -69,7 +69,7 @@ int32 SHLODDistanceRuler::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 	// Draw the track background
 	FSlateDrawElement::MakeBox(
 		OutDrawElements, LayerId,
-		AllottedGeometry.ToPaintGeometry(FVector2D(TrackWidth, TrackHeight), FSlateLayoutTransform(FVector2D(TrackLeft, TrackY))),
+		AllottedGeometry.ToPaintGeometry(FVector2f(TrackWidth, TrackHeight), FSlateLayoutTransform(FVector2f(TrackLeft, TrackY))),
 		WhiteBrush, ESlateDrawEffect::None, FLinearColor(0.15f, 0.15f, 0.15f, 1.0f));
 
 	// Source zone (0 to HLODMinVisibleDistance) - grey, too close for meaningful HLOD comparison
@@ -80,7 +80,7 @@ int32 SHLODDistanceRuler::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 		{
 			FSlateDrawElement::MakeBox(
 				OutDrawElements, LayerId + 1,
-				AllottedGeometry.ToPaintGeometry(FVector2D(ZoneWidth, TrackHeight), FSlateLayoutTransform(FVector2D(TrackLeft, TrackY))),
+				AllottedGeometry.ToPaintGeometry(FVector2f(ZoneWidth, TrackHeight), FSlateLayoutTransform(FVector2f(TrackLeft, TrackY))),
 				WhiteBrush, ESlateDrawEffect::None, TooCloseColor);
 		}
 	}
@@ -94,7 +94,7 @@ int32 SHLODDistanceRuler::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 		{
 			FSlateDrawElement::MakeBox(
 				OutDrawElements, LayerId + 1,
-				AllottedGeometry.ToPaintGeometry(FVector2D(ZoneWidth, TrackHeight), FSlateLayoutTransform(FVector2D(ZoneLeft, TrackY))),
+				AllottedGeometry.ToPaintGeometry(FVector2f(ZoneWidth, TrackHeight), FSlateLayoutTransform(FVector2f(ZoneLeft, TrackY))),
 				WhiteBrush, ESlateDrawEffect::None, CorrectRangeColor);
 		}
 	}
@@ -109,17 +109,17 @@ int32 SHLODDistanceRuler::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 		float IconX = CamX - CameraIconSize * 0.5f;
 		FSlateDrawElement::MakeBox(
 			OutDrawElements, LayerId + 3,
-			AllottedGeometry.ToPaintGeometry(FVector2D(CameraIconSize, CameraIconSize), FSlateLayoutTransform(FVector2D(IconX, CameraRowY))),
+			AllottedGeometry.ToPaintGeometry(FVector2f(CameraIconSize, CameraIconSize), FSlateLayoutTransform(FVector2f(IconX, CameraRowY))),
 			CameraBrush, ESlateDrawEffect::None, CamColor);
 
 		// Camera distance label in meters
 		const float W2M = FMath::Max(WorldToMeters.Get(), 1.0f);
 		FString CamLabel = FString::Printf(TEXT("(%.1fm)"), CamDist / W2M);
-		FVector2D LabelSize = FontMeasure->Measure(CamLabel, Font);
+		FVector2f LabelSize = FontMeasure->Measure(CamLabel, Font);
 		float LabelX = FMath::Clamp(CamX + CameraIconSize * 0.5f + 3.0f, TrackLeft, TrackRight - LabelSize.X);
 		FSlateDrawElement::MakeText(
 			OutDrawElements, LayerId + 3,
-			AllottedGeometry.ToPaintGeometry(LabelSize, FSlateLayoutTransform(FVector2D(LabelX, CameraRowY + (CameraIconSize - LabelSize.Y) * 0.5f))),
+			AllottedGeometry.ToPaintGeometry(LabelSize, FSlateLayoutTransform(FVector2f(LabelX, CameraRowY + (CameraIconSize - LabelSize.Y) * 0.5f))),
 			CamLabel, Font, ESlateDrawEffect::None, CamColor);
 	}
 
@@ -133,7 +133,7 @@ int32 SHLODDistanceRuler::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 		float MarkerX = DistToX(SourceDist);
 		FSlateDrawElement::MakeBox(
 			OutDrawElements, LayerId + 2,
-			AllottedGeometry.ToPaintGeometry(FVector2D(1.0f, MarkerHeight), FSlateLayoutTransform(FVector2D(MarkerX, MarkerTopY))),
+			AllottedGeometry.ToPaintGeometry(FVector2f(1.0f, MarkerHeight), FSlateLayoutTransform(FVector2f(MarkerX, MarkerTopY))),
 			WhiteBrush, ESlateDrawEffect::None, TooCloseMarkerColor);
 	}
 
@@ -143,7 +143,7 @@ int32 SHLODDistanceRuler::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 		float MarkerX = DistToX(HLODDist);
 		FSlateDrawElement::MakeBox(
 			OutDrawElements, LayerId + 2,
-			AllottedGeometry.ToPaintGeometry(FVector2D(1.0f, MarkerHeight), FSlateLayoutTransform(FVector2D(MarkerX, MarkerTopY))),
+			AllottedGeometry.ToPaintGeometry(FVector2f(1.0f, MarkerHeight), FSlateLayoutTransform(FVector2f(MarkerX, MarkerTopY))),
 			WhiteBrush, ESlateDrawEffect::None, CorrectRangeMarkerColor);
 	}
 
@@ -153,11 +153,11 @@ int32 SHLODDistanceRuler::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 		if (!Label.IsEmpty())
 		{
 			float MarkerX = DistToX(SourceDist);
-			FVector2D LabelSize = FontMeasure->Measure(Label, Font);
+			FVector2f LabelSize = FontMeasure->Measure(Label, Font);
 			float LabelX = FMath::Clamp(MarkerX - LabelSize.X * 0.5f, TrackLeft, TrackRight - LabelSize.X);
 			FSlateDrawElement::MakeText(
 				OutDrawElements, LayerId + 2,
-				AllottedGeometry.ToPaintGeometry(LabelSize, FSlateLayoutTransform(FVector2D(LabelX, LabelY))),
+				AllottedGeometry.ToPaintGeometry(LabelSize, FSlateLayoutTransform(FVector2f(LabelX, LabelY))),
 				Label, Font, ESlateDrawEffect::None, TooCloseMarkerColor);
 		}
 	}
@@ -169,11 +169,11 @@ int32 SHLODDistanceRuler::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 		if (!Label.IsEmpty())
 		{
 			float MarkerX = DistToX(HLODDist);
-			FVector2D LabelSize = FontMeasure->Measure(Label, Font);
+			FVector2f LabelSize = FontMeasure->Measure(Label, Font);
 			float LabelX = FMath::Clamp(MarkerX - LabelSize.X * 0.5f, TrackLeft, TrackRight - LabelSize.X);
 			FSlateDrawElement::MakeText(
 				OutDrawElements, LayerId + 2,
-				AllottedGeometry.ToPaintGeometry(LabelSize, FSlateLayoutTransform(FVector2D(LabelX, LabelY))),
+				AllottedGeometry.ToPaintGeometry(LabelSize, FSlateLayoutTransform(FVector2f(LabelX, LabelY))),
 				Label, Font, ESlateDrawEffect::None, CorrectRangeMarkerColor);
 		}
 	}

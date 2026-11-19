@@ -437,7 +437,7 @@ float SMaterialEditorStatsWidget::GetColumnSize(const FName ColumnName) const
 
 					const FSlateBrush* Icon = SMaterialStatsViewRow::GetIconForCell(Cell->GetIcon());
 
-					FVector2D FontMeasure = FontMeasureService->Measure(Content, FontInfo);
+					FVector2f FontMeasure = FontMeasureService->Measure(Content, FontInfo);
 					const float IconSize = Icon != nullptr ? Icon->GetImageSize().X : 0.0f;
 
 					ColumnSize = FMath::Clamp(FontMeasure.X + IconSize, ColumnSize, ColumnSizeExtraLarge);

@@ -44,7 +44,7 @@ int32 SAnimTrack::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeome
 					OutDrawElements,
 					LayerId++,
 					AllottedGeometry.ToPaintGeometry(
-						FVector2D(AllottedGeometry.GetLocalSize().X, TotalNodeHeight),
+						FVector2f(AllottedGeometry.GetLocalSize().X, TotalNodeHeight),
 						FSlateLayoutTransform()
 					),
 					FAppStyle::GetBrush(BorderName),
@@ -58,7 +58,7 @@ int32 SAnimTrack::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeome
 				OutDrawElements,
 				LayerId++,
 				AllottedGeometry.ToPaintGeometry(),
-				TArray<FVector2D>({ FVector2D(0.0f, TotalNodeHeight), FVector2D(AllottedGeometry.GetLocalSize().X, TotalNodeHeight) }),
+				TArray<FVector2f>({ FVector2f(0.0f, TotalNodeHeight), FVector2f(AllottedGeometry.GetLocalSize().X, TotalNodeHeight) }),
 				ESlateDrawEffect::None,
 				FLinearColor(0.1f, 0.1f, 0.1f, 0.3f)
 			);
@@ -70,7 +70,7 @@ int32 SAnimTrack::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeome
 
 void SAnimTrack::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
-	FVector2D ThisFrameDesiredSize = GetDesiredSize();
+	FVector2D ThisFrameDesiredSize = FVector2D(GetDesiredSize());
 
 	if (LastDesiredSize.IsSet() && ThisFrameDesiredSize.Y != LastDesiredSize.GetValue().Y)
 	{

@@ -218,9 +218,9 @@ public:
 			.Message(Message)
 			.MessageType(InMessageType);
 
-		const FVector2D ScreenLocation = FVector2D(ScreenAnchor.Left, ScreenAnchor.Top);
+		const FVector2f ScreenLocation = FVector2f(ScreenAnchor.Left, ScreenAnchor.Top);
 		const bool bFocusImmediately = true;
-		const FVector2D SummonLocationSize = ScreenAnchor.GetSize();
+		const FVector2f SummonLocationSize = ScreenAnchor.GetSize();
 
 		TSharedPtr<IMenu> Menu = FSlateApplication::Get().PushMenu(
 			ParentContent,

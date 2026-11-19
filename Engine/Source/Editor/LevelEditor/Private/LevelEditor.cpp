@@ -280,7 +280,7 @@ public:
 
 	FVector2D GetSizeLastFrame() const
 	{
-		return GetDesiredSize();
+		return FVector2D(GetDesiredSize());
 	}
 
 	// SWidget interface

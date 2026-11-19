@@ -111,7 +111,7 @@ static void PaintTriangle(
 	{
 		Vertices.AddZeroed();
 		FSlateVertex& NewVert = Vertices.Last();
-		NewVert.Position = FVector2f(AllottedGeometry.LocalToAbsolute(*Points[PointIndex]));	// LWC_TODO: Precision loss
+		NewVert.Position = AllottedGeometry.LocalToAbsolute(FVector2f(*Points[PointIndex]));	// LWC_TODO: Precision loss
 		NewVert.Color = Color.ToFColor(false);
 	}
 
@@ -144,7 +144,7 @@ static void PaintPolygon(
 	{
 		Vertices.AddZeroed();
 		FSlateVertex& NewVert = Vertices.Last();
-		NewVert.Position = FVector2f(AllottedGeometry.LocalToAbsolute(Points[PointIndex]));	// LWC_TODO: Precision loss
+		NewVert.Position = AllottedGeometry.LocalToAbsolute(FVector2f(Points[PointIndex]));	// LWC_TODO: Precision loss
 		NewVert.Color = FillColor.ToFColor(false);
 		MidVertex.Position += NewVert.Position;
 	}
@@ -184,11 +184,11 @@ static void PaintPolygon(
 
 	if (OutlineColor.A > 0)
 	{
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.Reserve(Points.Num() + 1);
 		for (int VertexIndex = 1; VertexIndex <= Vertices.Num(); ++VertexIndex)
 		{
-			LinePoints.Add(FVector2D(VertexIndex < Vertices.Num() ? Vertices[VertexIndex].Position : Vertices[1].Position));
+			LinePoints.Add(FVector2f(VertexIndex < Vertices.Num() ? Vertices[VertexIndex].Position : Vertices[1].Position));
 		}
 		FSlateDrawElement::MakeLines(
 			OutDrawElements, DrawLayerId + 1, FPaintGeometry(), LinePoints, ESlateDrawEffect::None, OutlineColor, true, 1.0f);
@@ -557,18 +557,18 @@ void SBlendSpaceGridWidget::PaintBackgroundAndGrid(const FGeometry& AllottedGeom
 	if(const UBlendSpace* BlendSpace = BlendSpaceBase.Get())
 	{
 		// Create the grid
-		const FVector2D GridSize = CachedGridRectangle.GetSize();
-		const FVector2D GridOffset = CachedGridRectangle.GetTopLeft();
+		const FVector2f GridSize = CachedGridRectangle.GetSize();
+		const FVector2f GridOffset = CachedGridRectangle.GetTopLeft();
 
 		// Fill the background of the grid
 		FSlateDrawElement::MakeBox( OutDrawElements, DrawLayerId + 1, AllottedGeometry.ToPaintGeometry(GridSize, FSlateLayoutTransform(GridOffset)), BackgroundImage );
-		
-		TArray<FVector2D> LinePoints;
+
+		TArray<FVector2f> LinePoints;
 
 		// Draw grid lines
 		LinePoints.SetNumZeroed(2);
-		const FVector2D StartVectors[2] = { FVector2D(1.0f, 0.0f), FVector2D(0.0f, 1.0f) };
-		const FVector2D OffsetVectors[2] = { FVector2D(0.0f, GridSize.Y), FVector2D(GridSize.X, 0.0f) };
+		const FVector2f StartVectors[2] = { FVector2f(1.0f, 0.0f), FVector2f(0.0f, 1.0f) };
+		const FVector2f OffsetVectors[2] = { FVector2f(0.0f, GridSize.Y), FVector2f(GridSize.X, 0.0f) };
 		for (uint32 ParameterIndex = 0; ParameterIndex < BlendParametersToDraw; ++ParameterIndex)
 		{
 			const FBlendParameter& BlendParameter = BlendSpace->GetBlendParameter(ParameterIndex);
@@ -672,9 +672,9 @@ void SBlendSpaceGridWidget::PaintSampleKeys(
 				DrawColor = InvalidColor.GetSpecifiedColor();
 			}
 
-			const FVector2D GridPosition = SampleValueToScreenPosition(Sample.SampleValue) - (KeySize * 0.5f);
+			const FVector2f GridPosition = FVector2f(SampleValueToScreenPosition(Sample.SampleValue) - (KeySize * 0.5f));
 			FSlateDrawElement::MakeBox(
-				OutDrawElements, SampleLayer, AllottedGeometry.ToPaintGeometry(KeySize, FSlateLayoutTransform(GridPosition)), 
+				OutDrawElements, SampleLayer, AllottedGeometry.ToPaintGeometry(FVector2f(KeySize), FSlateLayoutTransform(GridPosition)),
 				KeyBrush, ESlateDrawEffect::None, DrawColor );
 
 			const float SampleLookupWeight = GetSampleLookupWeight(SampleIndex);
@@ -693,26 +693,26 @@ void SBlendSpaceGridWidget::PaintSampleKeys(
 
 		// Always draw the filtered position which comes back from whatever is running
 		{
-			const FVector2D GridPosition = SampleValueToScreenPosition(PreviewFilteredPosition) - (PreviewSize * .5f);
+			const FVector2f GridPosition = FVector2f(SampleValueToScreenPosition(PreviewFilteredPosition) - (PreviewSize * .5f));
 			FSlateDrawElement::MakeBox(
-				OutDrawElements, FilteredPositionLayer, AllottedGeometry.ToPaintGeometry(PreviewSize, FSlateLayoutTransform(GridPosition)), 
+				OutDrawElements, FilteredPositionLayer, AllottedGeometry.ToPaintGeometry(FVector2f(PreviewSize),FSlateLayoutTransform(GridPosition)), 
 				PreviewBrush, ESlateDrawEffect::None, PreviewKeyColor.GetSpecifiedColor() * 0.7f);
 		}
 
 		// Always draw the preview position
 		{
-			const FVector2D GridPosition = SampleValueToScreenPosition(PreviewPosition) - (PreviewSize * .5f);
+			const FVector2f GridPosition = FVector2f(SampleValueToScreenPosition(PreviewPosition) - (PreviewSize * .5f));
 			FSlateDrawElement::MakeBox(
-				OutDrawElements, PreviewPositionLayer, AllottedGeometry.ToPaintGeometry(PreviewSize, FSlateLayoutTransform(GridPosition)), 
+				OutDrawElements, PreviewPositionLayer, AllottedGeometry.ToPaintGeometry(FVector2f(PreviewSize), FSlateLayoutTransform(GridPosition)), 
 				PreviewBrush, ESlateDrawEffect::None, PreviewKeyColor.GetSpecifiedColor());
 		}
 
 		if (DragState == EDragState::DragDrop || DragState == EDragState::InvalidDragDrop)
 		{
-			const FVector2D GridPoint = SnapScreenPositionToGrid(
-				LocalMousePosition, FSlateApplication::Get().GetModifierKeys().IsShiftDown()) - (KeySize * .5f);
+			const FVector2f GridPoint = FVector2f(SnapScreenPositionToGrid(
+				LocalMousePosition, FSlateApplication::Get().GetModifierKeys().IsShiftDown()) - (KeySize * .5f));
 			FSlateDrawElement::MakeBox(
-				OutDrawElements, SampleLayer, AllottedGeometry.ToPaintGeometry(KeySize, FSlateLayoutTransform(GridPoint)), KeyBrush, ESlateDrawEffect::None,
+				OutDrawElements, SampleLayer, AllottedGeometry.ToPaintGeometry(FVector2f(KeySize), FSlateLayoutTransform(GridPoint)), KeyBrush, ESlateDrawEffect::None,
 				(DragState == EDragState::DragDrop) ? DropKeyColor.GetSpecifiedColor() : InvalidColor.GetSpecifiedColor() );
 		}
 
@@ -738,12 +738,12 @@ void SBlendSpaceGridWidget::PaintSampleKeys(
 				Point.X -= MaxWeightWidth * 0.5f;
 
 				FGeometry FillGeometry = AllottedGeometry.MakeChild(
-					FVector2D(MaxWeightWidth, WeightHeight),
-					FSlateLayoutTransform(FVector2D(Point.X, Point.Y))
+					FVector2f(MaxWeightWidth, WeightHeight),
+					FSlateLayoutTransform(FVector2f(Point.X, Point.Y))
 				);
 				FGeometry BorderGeometry = AllottedGeometry.MakeChild(
-					FVector2D(Weight * (MaxWeightWidth - 2 * Border), WeightHeight - 2 * Border),
-					FSlateLayoutTransform(FVector2D(Point.X + Border, Point.Y + Border))
+					FVector2f(Weight * (MaxWeightWidth - 2 * Border), WeightHeight - 2 * Border),
+					FSlateLayoutTransform(FVector2f(Point.X + Border, Point.Y + Border))
 				);
 
 				FSlateDrawElement::MakeBox(
@@ -768,29 +768,29 @@ void SBlendSpaceGridWidget::PaintAxisText(
 	int32&                   DrawLayerId) const
 {
 	const TSharedRef< FSlateFontMeasure > FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	const FVector2D GridCenter = CachedGridRectangle.GetCenter();
+	const FVector2f GridCenter = CachedGridRectangle.GetCenter();
 
 	// X axis
 	FString Text = ParameterXName.ToString();
-	FVector2D TextSize = FontMeasure->Measure(Text, FontInfo);
+	FVector2f TextSize = FontMeasure->Measure(Text, FontInfo);
 
 	// arrow left
-	
-	FVector2D ArrowSize = ArrowBrushes[(uint8)EArrowDirection::Left]->GetImageSize();
-	FVector2D TextPosition = FVector2D(GridCenter.X - (TextSize.X * .5f), CachedGridRectangle.Bottom + TextMargin + (ArrowSize.Y * .25f));
-	FVector2D ArrowPosition = FVector2D(TextPosition.X - ArrowSize.X - 10.f/* give padding*/, TextPosition.Y);
+
+	FVector2f ArrowSize = ArrowBrushes[(uint8)EArrowDirection::Left]->GetImageSize();
+	FVector2f TextPosition = FVector2f(GridCenter.X - (TextSize.X * .5f), CachedGridRectangle.Bottom + TextMargin + (ArrowSize.Y * .25f));
+	FVector2f ArrowPosition = FVector2f(TextPosition.X - ArrowSize.X - 10.f/* give padding*/, TextPosition.Y);
 	FSlateDrawElement::MakeBox(
 		OutDrawElements, DrawLayerId + 1, AllottedGeometry.ToPaintGeometry(ArrowSize, FSlateLayoutTransform(ArrowPosition)), 
 		ArrowBrushes[(uint8)EArrowDirection::Left], ESlateDrawEffect::None, FLinearColor::White);
 
 	// Label
 	FSlateDrawElement::MakeText(
-		OutDrawElements, DrawLayerId + 1, AllottedGeometry.MakeChild(FVector2D(1.0f, 1.0f), FSlateLayoutTransform(TextPosition)).ToPaintGeometry(), 
+		OutDrawElements, DrawLayerId + 1, AllottedGeometry.MakeChild(FVector2f(1.0f, 1.0f), FSlateLayoutTransform(TextPosition)).ToPaintGeometry(), 
 		Text, FontInfo, ESlateDrawEffect::None, FLinearColor::White);
 
 	// arrow right
 	ArrowSize = ArrowBrushes[(uint8)EArrowDirection::Right]->GetImageSize();
-	ArrowPosition = FVector2D(TextPosition.X + TextSize.X + 10.f/* give padding*/, TextPosition.Y);
+	ArrowPosition = FVector2f(TextPosition.X + TextSize.X + 10.f/* give padding*/, TextPosition.Y);
 	FSlateDrawElement::MakeBox(
 		OutDrawElements, DrawLayerId + 1, AllottedGeometry.ToPaintGeometry(ArrowSize, FSlateLayoutTransform(ArrowPosition)), 
 		ArrowBrushes[(uint8)EArrowDirection::Right], ESlateDrawEffect::None, FLinearColor::White);
@@ -799,18 +799,18 @@ void SBlendSpaceGridWidget::PaintAxisText(
 	TextSize = FontMeasure->Measure(Text, FontInfo);
 
 	// Minimum value
-	FVector2D MinTextPosition(CachedGridRectangle.Left - (TextSize.X * .5f), CachedGridRectangle.Bottom + TextMargin + (TextSize.Y * .25f));
+	FVector2f MinTextPosition(CachedGridRectangle.Left - (TextSize.X * .5f), CachedGridRectangle.Bottom + TextMargin + (TextSize.Y * .25f));
 	FSlateDrawElement::MakeText(
-		OutDrawElements, DrawLayerId + 1, AllottedGeometry.MakeChild(FVector2D(1.0f, 1.0f), FSlateLayoutTransform(MinTextPosition)).ToPaintGeometry(),
+		OutDrawElements, DrawLayerId + 1, AllottedGeometry.MakeChild(FVector2f(1.0f, 1.0f), FSlateLayoutTransform(MinTextPosition)).ToPaintGeometry(),
 		Text, FontInfo, ESlateDrawEffect::None, FLinearColor::White);
 
 	Text = FString::SanitizeFloat(SampleValueMax.X);
 	TextSize = FontMeasure->Measure(Text, FontInfo);
 
 	// Maximum value
-	FVector2D MaxTextPosition(CachedGridRectangle.Right - (TextSize.X * .5f), CachedGridRectangle.Bottom + TextMargin + (TextSize.Y * .25f));
+	FVector2f MaxTextPosition(CachedGridRectangle.Right - (TextSize.X * .5f), CachedGridRectangle.Bottom + TextMargin + (TextSize.Y * .25f));
 	FSlateDrawElement::MakeText(
-		OutDrawElements, DrawLayerId + 1, AllottedGeometry.MakeChild(FVector2D(1.0f, 1.0f), FSlateLayoutTransform(MaxTextPosition)).ToPaintGeometry(),
+		OutDrawElements, DrawLayerId + 1, AllottedGeometry.MakeChild(FVector2f(1.0f, 1.0f), FSlateLayoutTransform(MaxTextPosition)).ToPaintGeometry(),
 		Text, FontInfo, ESlateDrawEffect::None, FLinearColor::White);
 
 	// Only draw Y axis labels if this is a 2D grid
@@ -822,20 +822,20 @@ void SBlendSpaceGridWidget::PaintAxisText(
 
 		// arrow up
 		ArrowSize = ArrowBrushes[(uint8)EArrowDirection::Up]->GetImageSize();
-		TextPosition = FVector2D(((GridMargin.Left - TextSize.X) * 0.5f - (ArrowSize.X * .25f)) + GridRatioMargin.Left, GridCenter.Y - (TextSize.Y * .5f));
-		ArrowPosition = FVector2D(TextPosition.X + TextSize.X * 0.5f - ArrowSize.X * 0.5f, TextPosition.Y - ArrowSize.Y - 10.f/* give padding*/);
+		TextPosition = FVector2f(((GridMargin.Left - TextSize.X) * 0.5f - (ArrowSize.X * .25f)) + GridRatioMargin.Left, GridCenter.Y - (TextSize.Y * .5f));
+		ArrowPosition = FVector2f(TextPosition.X + TextSize.X * 0.5f - ArrowSize.X * 0.5f, TextPosition.Y - ArrowSize.Y - 10.f/* give padding*/);
 		FSlateDrawElement::MakeBox(
 			OutDrawElements, DrawLayerId + 1, AllottedGeometry.ToPaintGeometry(ArrowSize, FSlateLayoutTransform(ArrowPosition)), 
 			ArrowBrushes[(uint8)EArrowDirection::Up], ESlateDrawEffect::None, FLinearColor::White);
 
 		// Label
 		FSlateDrawElement::MakeText(
-			OutDrawElements, DrawLayerId + 1, AllottedGeometry.MakeChild(FVector2D(1.0f, 1.0f), FSlateLayoutTransform(TextPosition)).ToPaintGeometry(),
+			OutDrawElements, DrawLayerId + 1, AllottedGeometry.MakeChild(FVector2f(1.0f, 1.0f), FSlateLayoutTransform(TextPosition)).ToPaintGeometry(),
 			Text,	FontInfo, ESlateDrawEffect::None, FLinearColor::White);
 
 		// arrow down
 		ArrowSize = ArrowBrushes[(uint8)EArrowDirection::Down]->GetImageSize();
-		ArrowPosition = FVector2D(TextPosition.X + TextSize.X * 0.5f - ArrowSize.X * 0.5f, TextPosition.Y + TextSize.Y + 10.f/* give padding*/);
+		ArrowPosition = FVector2f(TextPosition.X + TextSize.X * 0.5f - ArrowSize.X * 0.5f, TextPosition.Y + TextSize.Y + 10.f/* give padding*/);
 		FSlateDrawElement::MakeBox(
 			OutDrawElements, DrawLayerId + 1, AllottedGeometry.ToPaintGeometry(ArrowSize, FSlateLayoutTransform(ArrowPosition)), 
 			ArrowBrushes[(uint8)EArrowDirection::Down], ESlateDrawEffect::None, FLinearColor::White);
@@ -844,9 +844,9 @@ void SBlendSpaceGridWidget::PaintAxisText(
 		TextSize = FontMeasure->Measure(Text, FontInfo);
 
 		// Minimum value
-		FVector2D MinValuePosition(((GridMargin.Left - TextSize.X) * 0.5f - (TextSize.X * .25f)) + GridRatioMargin.Left, CachedGridRectangle.Bottom - (TextSize.Y * .5f));
+		FVector2f MinValuePosition(((GridMargin.Left - TextSize.X) * 0.5f - (TextSize.X * .25f)) + GridRatioMargin.Left, CachedGridRectangle.Bottom - (TextSize.Y * .5f));
 		FSlateDrawElement::MakeText(OutDrawElements, DrawLayerId + 1, AllottedGeometry.MakeChild(
-				FVector2D(1.0f, 1.0f),
+				FVector2f(1.0f, 1.0f),
 				FSlateLayoutTransform(MinValuePosition)
 			).ToPaintGeometry(), 
 			Text, FontInfo, ESlateDrawEffect::None, FLinearColor::White);
@@ -856,7 +856,7 @@ void SBlendSpaceGridWidget::PaintAxisText(
 
 		// Maximum value
 		FSlateDrawElement::MakeText(OutDrawElements, DrawLayerId + 1, AllottedGeometry.MakeChild(
-			FVector2D(1.0f, 1.0f), FSlateLayoutTransform( FVector2D( ((GridMargin.Left - TextSize.X) * 0.5f - (TextSize.X * .25f) ) + GridRatioMargin.Left,  CachedGridRectangle.Top - (TextSize.Y * .5f)) )).ToPaintGeometry(),
+			FVector2f(1.0f, 1.0f), FSlateLayoutTransform( FVector2f( ((GridMargin.Left - TextSize.X) * 0.5f - (TextSize.X * .25f) ) + GridRatioMargin.Left,  CachedGridRectangle.Top - (TextSize.Y * .5f)) )).ToPaintGeometry(),
 			Text, FontInfo, ESlateDrawEffect::None, FLinearColor::White);
 	}
 
@@ -904,15 +904,15 @@ void SBlendSpaceGridWidget::PaintGridSampleWeights(
 
 			const FText Name = FText::Format(LOCTEXT("SampleNameFormatWeight", "{0} ({1}) {2}"), 
 				GetSampleName(Sample, SampleIndex), FText::AsNumber(SampleIndex), SampleWeight);
-			const FVector2D TextSize = FontMeasure->Measure(Name, FontInfo);
-			const FVector2D Padding = FVector2D(12.0f, 4.0f);
+			const FVector2f TextSize = FontMeasure->Measure(Name, FontInfo);
+			const FVector2f Padding = FVector2f(12.0f, 4.0f);
 
 			FVector GridSamplePosition = BlendSpace->GetGridPosition(GridSampleIndex);
 
 			// Show the sample name/index/weight, going progressively up (because sample labels are
 			// below the grid points)
-			FVector2D GridPosition = SampleValueToScreenPosition(GridSamplePosition);
-			GridPosition += FVector2D(-TextSize.X / 2, -2 * KeySize.Y);
+			FVector2f GridPosition = FVector2f(SampleValueToScreenPosition(GridSamplePosition));
+			GridPosition += FVector2f(-TextSize.X / 2, -2 * KeySize.Y);
 			GridPosition.Y -= TextSize.Y * TextOffset++;
 			GridPosition.X -= Padding.X / 2;
 			GridPosition.Y += Padding.Y / 2;
@@ -958,9 +958,9 @@ void SBlendSpaceGridWidget::PaintTriangulation(
 			int32 SampleIndex = Segment.SampleIndices[0];
 			int32 SampleIndex1 = Segment.SampleIndices[1];
 
-			TArray<FVector2D> Points;
-			Points.Add(SampleValueToScreenPosition(Samples[SampleIndex].SampleValue));
-			Points.Add(SampleValueToScreenPosition(Samples[SampleIndex1].SampleValue));
+			TArray<FVector2f> Points;
+			Points.Add(FVector2f(SampleValueToScreenPosition(Samples[SampleIndex].SampleValue)));
+			Points.Add(FVector2f(SampleValueToScreenPosition(Samples[SampleIndex1].SampleValue)));
 			FSlateDrawElement::MakeLines(
 				OutDrawElements, DrawLayerId + 1, AllottedGeometry.ToPaintGeometry(), Points,
 				ESlateDrawEffect::None, TriangulationColor.GetSpecifiedColor(), true, 0.5f);
@@ -1020,7 +1020,7 @@ void SBlendSpaceGridWidget::PaintTriangulation(
 				int32 SampleIndex1 = Triangle.SampleIndices[Index1];
 				int32 SampleIndex2 = Triangle.SampleIndices[Index2];
 
-				TArray<FVector2D> Points = { ScreenPositions[Index0], ScreenPositions[Index1] };
+				TArray<FVector2f> Points = { FVector2f(ScreenPositions[Index0]), FVector2f(ScreenPositions[Index1]) };
 				MidPoint += SampleValueToScreenPosition(Samples[SampleIndex0].SampleValue) / 3.0f;
 
 				FSlateDrawElement::MakeLines(
@@ -1128,11 +1128,11 @@ void SBlendSpaceGridWidget::PaintAnimationNames(const FGeometry& AllottedGeometr
 				FText::Format(LOCTEXT("SampleNameFormat", "{0} ({1})"), GetSampleName(Sample, SampleIndex), FText::AsNumber(SampleIndex)) : 
 				FText::Format(LOCTEXT("FrameIndexSampleNameFormat", "{0} ({1}) (Frame {2})"), GetSampleName(Sample, SampleIndex), FText::AsNumber(SampleIndex), FText::AsNumber(Sample.FrameIndexToSample));
 
-			const FVector2D TextSize = FontMeasure->Measure(Name, FontInfo);
-			const FVector2D Padding = FVector2D(12.0f, 4.0f);
+			const FVector2f TextSize = FontMeasure->Measure(Name, FontInfo);
+			const FVector2f Padding = FVector2f(12.0f, 4.0f);
 
-			FVector2D GridPosition = SampleValueToScreenPosition(Sample.SampleValue);
-			GridPosition += FVector2D(-TextSize.X / 2, KeySize.Y / 2);
+			FVector2f GridPosition = FVector2f(SampleValueToScreenPosition(Sample.SampleValue));
+			GridPosition += FVector2f(-TextSize.X / 2, KeySize.Y / 2);
 			GridPosition.X -= Padding.X / 2;
 			GridPosition.Y += Padding.Y / 2;
 
@@ -1140,7 +1140,7 @@ void SBlendSpaceGridWidget::PaintAnimationNames(const FGeometry& AllottedGeometr
 				OutDrawElements, DrawLayerId + 1, AllottedGeometry.MakeChild(TextSize + Padding, FSlateLayoutTransform(GridPosition)).ToPaintGeometry(),
 				LabelBrush, ESlateDrawEffect::None, FLinearColor::Black);
 			FSlateDrawElement::MakeText(
-				OutDrawElements, DrawLayerId + 2, AllottedGeometry.MakeChild(FVector2D(1.0f, 1.0f), FSlateLayoutTransform(GridPosition + Padding/2)).ToPaintGeometry(),
+				OutDrawElements, DrawLayerId + 2, AllottedGeometry.MakeChild(FVector2f(1.0f, 1.0f), FSlateLayoutTransform(GridPosition + Padding/2)).ToPaintGeometry(),
 				Name, FontInfo, ESlateDrawEffect::None, FLinearColor::White);
 		}
 	}
@@ -1215,7 +1215,7 @@ FReply SBlendSpaceGridWidget::OnDragOver(const FGeometry& MyGeometry, const FDra
 	{
 		if (DragState == EDragState::DragDrop || DragState == EDragState::InvalidDragDrop || DragState == EDragState::DragDropOverride)
 		{		
-			LocalMousePosition = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());				
+			LocalMousePosition = FVector2D(MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()));				
 	
 			// Always update the tool tip, in case it became invalid
 			TSharedPtr<FAssetDragDropOp> DragDropOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
@@ -1331,8 +1331,8 @@ FReply SBlendSpaceGridWidget::OnMouseMove(const FGeometry& MyGeometry, const FPo
 	}
 
 	// Cache the mouse position in local and screen space
-	LocalMousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-	LastMousePosition = MouseEvent.GetScreenSpacePosition();
+	LocalMousePosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
+	LastMousePosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 
 	if(!bReadOnly)
 	{
@@ -1423,11 +1423,11 @@ FReply SBlendSpaceGridWidget::ProcessClick(const FGeometry& MyGeometry, const FP
 				if (InMenuContent.IsValid())
 				{
 					const FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
-					const FVector2D MousePosition = MouseEvent.GetScreenSpacePosition();
-					// This is of a fixed size atm since MenuContent->GetDesiredSize() will not take the detail 
+					const FVector2f MousePosition = MouseEvent.GetScreenSpacePosition();
+					// This is of a fixed size atm since MenuContent->GetDesiredSize() will not take the detail
 					// customization into account and return an incorrect (small) size
-					const FVector2D ExpectedSize(300, 300);
-					const FVector2D MenuPosition = FSlateApplication::Get().CalculatePopupWindowPosition(
+					const FVector2f ExpectedSize(300, 300);
+					const FVector2f MenuPosition = FSlateApplication::Get().CalculatePopupWindowPosition(
 						FSlateRect(static_cast<float>(MousePosition.X), static_cast<float>(MousePosition.Y), static_cast<float>(MousePosition.X), static_cast<float>(MousePosition.Y)), ExpectedSize, false);
 
 					FSlateApplication::Get().PushMenu(
@@ -1457,7 +1457,7 @@ FReply SBlendSpaceGridWidget::ProcessClick(const FGeometry& MyGeometry, const FP
 			}
 			else
 			{
-				TSharedPtr<SWidget> MenuContent = CreateNewBlendSampleContextMenu(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
+				TSharedPtr<SWidget> MenuContent = CreateNewBlendSampleContextMenu(FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())));
 			
 				PushMenu(MenuContent);
 			
@@ -1739,8 +1739,8 @@ void SBlendSpaceGridWidget::CalculateGridPoints()
 				(GridType == EGridType::TwoAxis) ? GridY * (1.0f / SampleGridDivisions.Y) : 0.5f);
 
 			// Multiply with size and offset according to the grid layout
-			GridPoint *= CachedGridRectangle.GetSize();
-			GridPoint += CachedGridRectangle.GetTopLeft();
+			GridPoint *= FVector2D(CachedGridRectangle.GetSize());
+			GridPoint += FVector2D(CachedGridRectangle.GetTopLeft());
 			CachedGridPoints.Add(GridPoint);
 
 			CachedSamplePoints.Add(FVector(
@@ -1820,9 +1820,9 @@ const FVector2D SBlendSpaceGridWidget::SampleValueToNormalizedPosition(const FVe
 const FVector2D SBlendSpaceGridWidget::SampleValueToScreenPosition(const FVector& SampleValue) const
 {
 	const FVector2D NormalizedPosition = SampleValueToNormalizedPosition(SampleValue);
-	const FVector2D GridSize = CachedGridRectangle.GetSize();
-	const FVector2D GridCorner = CachedGridRectangle.GetCenter() - 0.5f * GridSize;
-	const FVector2D ScreenPosition = GridCorner + NormalizedPosition * CachedGridRectangle.GetSize();
+	const FVector2D GridSize(CachedGridRectangle.GetSize());
+	const FVector2D GridCorner = FVector2D(CachedGridRectangle.GetCenter()) - 0.5f * GridSize;
+	const FVector2D ScreenPosition = GridCorner + NormalizedPosition * FVector2D(CachedGridRectangle.GetSize());
 	return ScreenPosition;	
 }
 
@@ -1830,8 +1830,8 @@ const FVector SBlendSpaceGridWidget::ScreenPositionToSampleValue(const FVector2D
 {
 	FVector2D LocalGridPosition = ScreenPosition;
 	// Move to center of grid and convert to 0 - 1 form
-	LocalGridPosition -= CachedGridRectangle.GetCenter();
-	LocalGridPosition /= (CachedGridRectangle.GetSize() * 0.5f);
+	LocalGridPosition -= FVector2D(CachedGridRectangle.GetCenter());
+	LocalGridPosition /= FVector2D(CachedGridRectangle.GetSize() * 0.5f);
 	LocalGridPosition += FVector2D::UnitVector;
 	LocalGridPosition *= 0.5f;
 
@@ -1856,7 +1856,7 @@ const FSlateRect SBlendSpaceGridWidget::GetGridRectangleFromGeometry(const FGeom
 	FSlateRect WindowRect = FSlateRect(0, TopOffset, static_cast<float>(MyGeometry.GetLocalSize().X), static_cast<float>(MyGeometry.GetLocalSize().Y));
 	if (!bStretchToFit)
 	{
-		UpdateGridRatioMargin(WindowRect.GetSize());
+		UpdateGridRatioMargin(FVector2D(WindowRect.GetSize()));
 	}
 
 	return WindowRect.InsetBy(GridMargin + GridRatioMargin);
@@ -2475,7 +2475,7 @@ void SBlendSpaceGridWidget::UpdateCachedBlendParameterData()
 	
 		const TSharedRef< FSlateFontMeasure > FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		MaxVerticalAxisTextWidth = HorizontalAxisMaxTextWidth = MaxHorizontalAxisTextHeight = 0.0f;
-		FVector2D TextSize = FontMeasure->Measure(ParameterYName, FontInfo);	
+		FVector2f TextSize = FontMeasure->Measure(ParameterYName, FontInfo);
 		MaxVerticalAxisTextWidth = FMath::Max(MaxVerticalAxisTextWidth, static_cast<float>(TextSize.X));
 
 		TextSize = FontMeasure->Measure(FString::SanitizeFloat(SampleValueMin.Y), FontInfo);

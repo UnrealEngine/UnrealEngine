@@ -1001,7 +1001,7 @@ bool FEditorBuildUtils::WorldPartitionBuildNavigation(const FString& InLongPacka
 	const TSharedPtr<SWindow> DlgWindow =
 		SNew(SWindow)
 		.Title(LOCTEXT("BuildNavigationWindowTitle", "Build Navigation Settings"))
-		.ClientSize(SWorldPartitionBuildNavigationDialog::DEFAULT_WINDOW_SIZE)
+		.ClientSize(FVector2f(SWorldPartitionBuildNavigationDialog::DEFAULT_WINDOW_SIZE))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		.SizingRule(ESizingRule::FixedSize);

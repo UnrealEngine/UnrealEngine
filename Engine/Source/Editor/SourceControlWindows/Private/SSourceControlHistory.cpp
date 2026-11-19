@@ -1751,7 +1751,7 @@ void FSourceControlWindows::DisplayRevisionHistory( const TArray<FString>& InPac
 			.Title( NSLOCTEXT("SourceControl.HistoryWindow", "Title", "File History") )
 			.SizingRule(ESizingRule::UserSized)
 			.AutoCenter(EAutoCenter::PreferredWorkArea)
-			.ClientSize(FVector2D(1000, 400));
+			.ClientSize(FVector2f(1000, 400));
 
 		TSharedRef<SSourceControlHistoryWidget> SourceControlWidget = 
 			SNew(SSourceControlHistoryWidget)

@@ -161,12 +161,12 @@ EActiveTimerReturnType SDesignSurface::HandleZoomToFit( double InCurrentTime, fl
 {
 	const FVector2D DesiredViewCenter = ( ZoomTargetTopLeft + ZoomTargetBottomRight ) * 0.5f;
 	const bool bDoneScrolling = ScrollToLocation(GetCachedGeometry(), DesiredViewCenter, bTeleportInsteadOfScrollingWhenZoomingToFit ? 1000.0f : InDeltaTime);
-	const bool bDoneZooming = ZoomToLocation(GetCachedGeometry().GetLocalSize(), ZoomTargetBottomRight - ZoomTargetTopLeft, bDoneScrolling);
+	const bool bDoneZooming = ZoomToLocation(FVector2D(GetCachedGeometry().GetLocalSize()),ZoomTargetBottomRight - ZoomTargetTopLeft, bDoneScrolling);
 
 	if (bDoneZooming && bDoneScrolling)
 	{
 		// One final push to make sure we're centered in the end
-		ViewOffset = DesiredViewCenter - ( 0.5f * GetCachedGeometry().GetLocalSize() / GetZoomAmount() );
+		ViewOffset = DesiredViewCenter - ( 0.5f * FVector2D(GetCachedGeometry().GetLocalSize()) / GetZoomAmount() );
 
 		ZoomTargetTopLeft = FVector2D::ZeroVector;
 		ZoomTargetBottomRight = FVector2D::ZeroVector;
@@ -264,13 +264,13 @@ FReply SDesignSurface::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoi
 		bIsPanning = false;
 
 		ViewOffsetStart = ViewOffset;
-		MouseDownPositionAbsolute = MouseEvent.GetLastScreenSpacePosition();
+		MouseDownPositionAbsolute = FVector2D(MouseEvent.GetLastScreenSpacePosition());
 	}
 
 	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton || FSlateApplication::Get().IsUsingTrackpad())
 	{
 		TotalMouseDelta = 0.0f;
-		ZoomStartOffset = MyGeometry.AbsoluteToLocal(MouseEvent.GetLastScreenSpacePosition());
+		ZoomStartOffset = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetLastScreenSpacePosition()));
 	}
 
 	return FReply::Unhandled();
@@ -302,7 +302,7 @@ FReply SDesignSurface::OnMouseMove(const FGeometry& MyGeometry, const FPointerEv
 
 	if ( HasMouseCapture() )
 	{
-		const FVector2D CursorDelta = MouseEvent.GetCursorDelta();
+		const FVector2D CursorDelta = FVector2D(MouseEvent.GetCursorDelta());
 
 		const bool bShouldZoom = bIsRightMouseButtonDown && (bIsLeftMouseButtonDown || bIsMiddleMouseButtonDown || ModifierKeysState.IsAltDown() || FSlateApplication::Get().IsUsingTrackpad());
 		if ( bShouldZoom )
@@ -334,7 +334,7 @@ FReply SDesignSurface::OnMouseMove(const FGeometry& MyGeometry, const FPointerEv
 
 			bIsPanning = true;
 			bIsZooming = false;
-			ViewOffset = ViewOffsetStart + ( (MouseDownPositionAbsolute - MouseEvent.GetScreenSpacePosition()) / MyGeometry.Scale) / GetZoomAmount();
+			ViewOffset = ViewOffsetStart + ( (MouseDownPositionAbsolute - FVector2D(MouseEvent.GetScreenSpacePosition())) / MyGeometry.Scale) / GetZoomAmount();
 
 			return ReplyState;
 		}
@@ -346,10 +346,10 @@ FReply SDesignSurface::OnMouseMove(const FGeometry& MyGeometry, const FPointerEv
 FReply SDesignSurface::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	// We want to zoom into this point; i.e. keep it the same fraction offset into the panel
-	const FVector2D WidgetSpaceCursorPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	const FVector2D WidgetSpaceCursorPos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	const int32 ZoomLevelDelta = FMath::FloorToInt(MouseEvent.GetWheelDelta());
 	ChangeZoomLevel(ZoomLevelDelta, WidgetSpaceCursorPos, !bRequireControlToOverZoom || MouseEvent.IsControlDown());
-	MouseDownPositionAbsolute = MouseEvent.GetScreenSpacePosition();
+	MouseDownPositionAbsolute = FVector2D(MouseEvent.GetScreenSpacePosition());
 
 	return FReply::Handled();
 }
@@ -357,17 +357,17 @@ FReply SDesignSurface::OnMouseWheel(const FGeometry& MyGeometry, const FPointerE
 FReply SDesignSurface::OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent)
 {
 	const EGestureEvent GestureType = GestureEvent.GetGestureType();
-	const FVector2D GestureDelta = GestureEvent.GetGestureDelta();
+	const FVector2D GestureDelta = FVector2D(GestureEvent.GetGestureDelta());
 	if ( GestureType == EGestureEvent::Magnify )
 	{
 		TotalGestureMagnify += static_cast<float>(GestureDelta.X);
 		if ( FMath::Abs(TotalGestureMagnify) > 0.07f )
 		{
 			// We want to zoom into this point; i.e. keep it the same fraction offset into the panel
-			const FVector2D WidgetSpaceCursorPos = MyGeometry.AbsoluteToLocal(GestureEvent.GetScreenSpacePosition());
+			const FVector2D WidgetSpaceCursorPos = FVector2D(MyGeometry.AbsoluteToLocal(GestureEvent.GetScreenSpacePosition()));
 			const int32 ZoomLevelDelta = TotalGestureMagnify > 0.0f ? 1 : -1;
 			ChangeZoomLevel(ZoomLevelDelta, WidgetSpaceCursorPos, !bRequireControlToOverZoom || GestureEvent.IsControlDown());
-			MouseDownPositionAbsolute = GestureEvent.GetScreenSpacePosition();
+			MouseDownPositionAbsolute = FVector2D(GestureEvent.GetScreenSpacePosition());
 			TotalGestureMagnify = 0.0f;
 		}
 		return FReply::Handled();
@@ -474,7 +474,7 @@ void SDesignSurface::PostChangedZoom()
 
 bool SDesignSurface::ScrollToLocation(const FGeometry& MyGeometry, FVector2D DesiredCenterPosition, const float InDeltaTime)
 {
-	const FVector2D HalfOFScreenInGraphSpace = 0.5f * MyGeometry.GetLocalSize() / GetZoomAmount();
+	const FVector2D HalfOFScreenInGraphSpace = 0.5f * FVector2D(MyGeometry.GetLocalSize()) / GetZoomAmount();
 	FVector2D CurrentPosition = ViewOffset + HalfOFScreenInGraphSpace;
 
 	FVector2D NewPosition = FMath::Vector2DInterpTo(CurrentPosition, DesiredCenterPosition, InDeltaTime, 10.f);
@@ -614,7 +614,7 @@ void SDesignSurface::PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, 
 
 	const float GridCellSize = NominalGridSize * ZoomFactor * Inflation;
 
-	FVector2f LocalGridOrigin = AllottedGeometry.AbsoluteToLocal(GridOrigin);
+	FVector2f LocalGridOrigin = AllottedGeometry.AbsoluteToLocal(FVector2f(GridOrigin));
 
 	float ImageOffsetX = LocalGridOrigin.X - ((GridCellSize*RulePeriod) * FMath::Max(FMath::CeilToInt(LocalGridOrigin.X / (GridCellSize*RulePeriod)), 0));
 	float ImageOffsetY = LocalGridOrigin.Y - ((GridCellSize*RulePeriod) * FMath::Max(FMath::CeilToInt(LocalGridOrigin.Y / (GridCellSize*RulePeriod)), 0));
@@ -629,9 +629,9 @@ void SDesignSurface::PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, 
 
 	if (bDrawGridLines)
 	{
-		TArray<FVector2D> LinePoints;
-		new (LinePoints)FVector2D(0.0f, 0.0f);
-		new (LinePoints)FVector2D(0.0f, 0.0f);
+		TArray<FVector2f> LinePoints;
+		new (LinePoints)FVector2f(0.0f, 0.0f);
+		new (LinePoints)FVector2f(0.0f, 0.0f);
 
 		// Horizontal bars
 		for (int32 GridIndex = 0; ImageOffsetY < AllottedGeometry.GetLocalSize().Y; ImageOffsetY += GridCellSize, ++GridIndex)
@@ -647,8 +647,8 @@ void SDesignSurface::PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, 
 					Color = &CenterColor;
 				}
 
-				LinePoints[0] = FVector2D(0.0f, ImageOffsetY);
-				LinePoints[1] = FVector2D(AllottedGeometry.GetLocalSize().X, ImageOffsetY);
+				LinePoints[0] = FVector2f(0.0f, ImageOffsetY);
+				LinePoints[1] = FVector2f(AllottedGeometry.GetLocalSize().X, ImageOffsetY);
 
 				FSlateDrawElement::MakeLines(
 					OutDrawElements,
@@ -675,8 +675,8 @@ void SDesignSurface::PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, 
 					Color = &CenterColor;
 				}
 
-				LinePoints[0] = FVector2D(ImageOffsetX, 0.0f);
-				LinePoints[1] = FVector2D(ImageOffsetX, AllottedGeometry.GetLocalSize().Y);
+				LinePoints[0] = FVector2f(ImageOffsetX, 0.0f);
+				LinePoints[1] = FVector2f(ImageOffsetX, AllottedGeometry.GetLocalSize().Y);
 
 				FSlateDrawElement::MakeLines(
 					OutDrawElements,

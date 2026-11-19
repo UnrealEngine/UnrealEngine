@@ -52,7 +52,7 @@ static TArray<FCurvePointHandle> FindOverlappingPoints(
 				ContainerToView.TransformPoint(Marquee.GetBottomRight2f())
 				);
 			const FSlateRect ClippedLocalMarquee = UnclippedLocalMarquee.IntersectionWith(
-				FSlateRect(FVector2D(0.f,0.f), LocalGeometry.GetLocalSize())
+				FSlateRect(FVector2f(0.f,0.f), LocalGeometry.GetLocalSize())
 				);
 
 			if (ClippedLocalMarquee.IsValid() && !ClippedLocalMarquee.IsEmpty())

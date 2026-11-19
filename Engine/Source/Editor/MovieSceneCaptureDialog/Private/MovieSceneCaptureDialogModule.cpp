@@ -539,7 +539,7 @@ void FInEditorCapture::OnPIEViewportStarted()
 					
 				// Resize and move the window into the desktop a bit
 				FVector2D PreviewWindowPosition(50, 50);
-				Window->ReshapeWindow(PreviewWindowPosition, PreviewWindowSize);
+				Window->ReshapeWindow(FVector2f(PreviewWindowPosition), FVector2f(PreviewWindowSize));
 
 				if (CaptureObject->Settings.GameModeOverride != nullptr)
 				{
@@ -933,7 +933,7 @@ class FMovieSceneCaptureDialogModule : public IMovieSceneCaptureDialogModule
 				.HasCloseButton(true)
 				.SupportsMaximize(false)
 				.SupportsMinimize(false)
-				.ClientSize(FVector2D(500, 700));
+				.ClientSize(FVector2f(500, 700));
 
 			TSharedPtr<SDockTab> OwnerTab = TabManager->GetOwnerTab();
 			TSharedPtr<SWindow> RootWindow = OwnerTab.IsValid() ? OwnerTab->GetParentWindow() : TSharedPtr<SWindow>();

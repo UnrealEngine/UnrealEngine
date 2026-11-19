@@ -253,7 +253,7 @@ private:
 		TSharedRef<SModalWindowTest> ModalWindowContent = SNew(SModalWindowTest);
 		TSharedRef<SWindow> ModalWindow = SNew(SWindow)
 			.Title( LOCTEXT("TestModalWindowTitle", "Modal Window") )
-			.ClientSize(FVector2D(250,100))
+			.ClientSize(FVector2f(250,100))
 			[
 				ModalWindowContent
 			];
@@ -534,7 +534,7 @@ bool UUnrealEdEngine::HandleModalTestCommand( const TCHAR* Str, FOutputDevice& A
 	TSharedRef<SModalWindowTest> MessageBox = SNew(SModalWindowTest);
 	TSharedRef<SWindow> ModalWindow = SNew(SWindow)
 		.Title( LOCTEXT("WindowTitle", "Modal Window") )
-		.ClientSize(FVector2D(250,100))
+		.ClientSize(FVector2f(250,100))
 		[
 			MessageBox
 		];

@@ -1546,7 +1546,7 @@ void FMaterialEditor::CollapseNodes(TSet<UEdGraphNode*>& InCollapsableNodes)
 	// Create the composite node that will serve as the gateway into the subgraph
 	UMaterialGraphNode_Composite* GatewayNode = NULL;
 	{
-		GatewayNode = Cast<UMaterialGraphNode_Composite>(FMaterialGraphSchemaAction_NewComposite::SpawnNode(SourceGraph, FVector2D(0, 0)));
+		GatewayNode = Cast<UMaterialGraphNode_Composite>(FMaterialGraphSchemaAction_NewComposite::SpawnNode(SourceGraph, FVector2f(0, 0)));
 		GatewayNode->bCanRenameNode = true;
 		check(GatewayNode);
 	}
@@ -4972,7 +4972,7 @@ void FMaterialEditor::OnCreateRerouteUsageFromDeclaration()
 						UMaterialExpressionNamedRerouteUsage* RerouteUsage = Cast<UMaterialExpressionNamedRerouteUsage>(FMaterialEditorUtilities::CreateNewMaterialExpression(
 							GraphNode->GetGraph(),
 							UMaterialExpressionNamedRerouteUsage::StaticClass(),
-							FVector2D(GraphNode->NodePosX + 150, GraphNode->NodePosY),
+							FVector2f(GraphNode->NodePosX + 150, GraphNode->NodePosY),
 							true,
 							false));
 
@@ -5008,7 +5008,7 @@ void FMaterialEditor::OnCreateLoopIteration()
 	UMaterialExpressionLoopIteration* Iteration = Cast<UMaterialExpressionLoopIteration>(FMaterialEditorUtilities::CreateNewMaterialExpression(
 		GraphNode->GetGraph(),
 		UMaterialExpressionLoopIteration::StaticClass(),
-		FVector2D(GraphNode->NodePosX - 300, GraphNode->NodePosY),
+		FVector2f(GraphNode->NodePosX - 300, GraphNode->NodePosY),
 		true,
 		false));
 	if (!Iteration)
@@ -5060,7 +5060,7 @@ void FMaterialEditor::OnConvertRerouteToNamedReroute()
 				auto* Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(FMaterialEditorUtilities::CreateNewMaterialExpression(
 					Graph, 
 					UMaterialExpressionNamedRerouteDeclaration::StaticClass(), 
-					FVector2D(GraphNode->NodePosX - 50, GraphNode->NodePosY), 
+					FVector2f(GraphNode->NodePosX - 50, GraphNode->NodePosY),
 					false, 
 					true));
 				if (!Declaration)
@@ -5096,7 +5096,7 @@ void FMaterialEditor::OnConvertRerouteToNamedReroute()
 					auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(FMaterialEditorUtilities::CreateNewMaterialExpression(
 						Material->MaterialGraph,
 						UMaterialExpressionNamedRerouteUsage::StaticClass(),
-						FVector2D(GraphNode->NodePosX + 50, GraphNode->NodePosY + Index * 50),
+						FVector2f(GraphNode->NodePosX + 50, GraphNode->NodePosY + Index * 50),
 						false,
 						true));
 					if (Usage)
@@ -5145,7 +5145,7 @@ void FMaterialEditor::OnConvertNamedRerouteToReroute()
 					return;
 				}
 				UEdGraphNode* DeclarationGraphNode = Declaration->GraphNode;
-				FVector2D KnotPosition(DeclarationGraphNode->NodePosX + 50, DeclarationGraphNode->NodePosY);
+				FVector2f KnotPosition(DeclarationGraphNode->NodePosX + 50, DeclarationGraphNode->NodePosY);
 
 				UMaterialExpression* Reroute = FMaterialEditorUtilities::CreateNewMaterialExpression(Graph, UMaterialExpressionReroute::StaticClass(), KnotPosition, false, true);
 				auto KnotGraphNode = CastChecked<UMaterialGraphNode_Knot>(Reroute->GraphNode);
@@ -5380,7 +5380,7 @@ void FMaterialEditor::OnCreateComment()
 {
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
 	{
-		CreateNewMaterialExpressionComment(FocusedGraphEd->GetPasteLocation2f());
+		CreateNewMaterialExpressionComment(FVector2D(FocusedGraphEd->GetPasteLocation2f()));
 	}
 }
 
@@ -5388,7 +5388,7 @@ void FMaterialEditor::OnCreateComponentMaskNode()
 {
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
 	{
-		CreateNewMaterialExpression(UMaterialExpressionComponentMask::StaticClass(), FocusedGraphEd->GetPasteLocation2f(), true, false);
+		CreateNewMaterialExpression(UMaterialExpressionComponentMask::StaticClass(), FVector2D(FocusedGraphEd->GetPasteLocation2f()), true, false);
 	}
 }
 
@@ -6574,7 +6574,7 @@ UMaterialExpressionComment* FMaterialEditor::CreateNewMaterialExpressionComment(
 			NewComment->MaterialExpressionEditorX = Bounds.Left;
 			NewComment->MaterialExpressionEditorY = Bounds.Top;
 
-			FVector2D Size = Bounds.GetSize();
+			FVector2f Size = Bounds.GetSize();
 			NewComment->SizeX = Size.X;
 			NewComment->SizeY = Size.Y;
 		}
@@ -6982,7 +6982,7 @@ void FMaterialEditor::PasteNodes()
 {
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
 	{
-		PasteNodesHere(FocusedGraphEd->GetPasteLocation2f(), FocusedGraphEd->GetCurrentGraph());
+		PasteNodesHere(FVector2D(FocusedGraphEd->GetPasteLocation2f()), FocusedGraphEd->GetCurrentGraph());
 	}
 }
 

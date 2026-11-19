@@ -141,7 +141,7 @@ public:
 	void ReinitializeKeyRenderer(const TSet<TWeakViewModelPtr<FChannelModel>>& InWeakViewModels);
 
 	void GetKeysUnderMouse(const FMouseInputData& InMouseInput
-		, const FVector2D& InMousePosition, TSet<FSequencerSelectedKey>& OutKeys) const;
+		, const FVector2f& InMousePosition, TSet<FSequencerSelectedKey>& OutKeys) const;
 	void GetKeysAtPixelX(const FMouseInputData& InMouseInput
 		, const float InLocalMousePixelX, TSet<FSequencerSelectedKey>& OutKeys) const;
 

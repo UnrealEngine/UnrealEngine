@@ -40,7 +40,7 @@ class SDrawerOverlay : public SCompoundWidget
 	SLATE_BEGIN_ARGS(SDrawerOverlay)
 	{
 		_Clipping = EWidgetClipping::ClipToBounds;
-		_ShadowOffset = FVector2D(10.0f, 20.0f);
+		_ShadowOffset = FVector2f(10.0f, 20.0f);
 	}
 		SLATE_DEFAULT_SLOT(FArguments, Content)
 		SLATE_ARGUMENT(float, MinDrawerHeight)
@@ -48,7 +48,7 @@ class SDrawerOverlay : public SCompoundWidget
 		SLATE_ARGUMENT(float, TargetDrawerHeight)
 		SLATE_EVENT(FOnStatusBarDrawerTargetHeightChanged, OnTargetHeightChanged)
 		SLATE_EVENT(FSimpleDelegate, OnDismissComplete)
-		SLATE_ARGUMENT(FVector2D, ShadowOffset)
+		SLATE_ARGUMENT(FVector2f, ShadowOffset)
 	SLATE_END_ARGS()
 
 	~SDrawerOverlay()
@@ -115,8 +115,8 @@ class SDrawerOverlay : public SCompoundWidget
 			ArrangedChildren.AddWidget(
 				AllottedGeometry.MakeChild(
 					ChildSlot.GetWidget(),
-					ShadowOffset,
-					FVector2D(AllottedGeometry.GetLocalSize().X - (ShadowOffset.X * 2), TargetHeight)
+					FVector2f(AllottedGeometry.GetLocalSize().X - (ShadowOffset.X * 2), TargetHeight),
+					FSlateLayoutTransform(ShadowOffset)
 				)
 			);
 		}
@@ -287,7 +287,7 @@ private:
 
 	FGeometry GetResizeHandleGeometry(const FGeometry& AllottedGeometry) const
 	{
-		return GetRenderTransformedGeometry(AllottedGeometry).MakeChild(FVector2D(AllottedGeometry.GetLocalSize().X-ShadowOffset.X*2, ExpanderSize), FSlateLayoutTransform(ShadowOffset - FVector2D(0.0f, ExpanderSize)));
+		return GetRenderTransformedGeometry(AllottedGeometry).MakeChild(FVector2f(AllottedGeometry.GetLocalSize().X-ShadowOffset.X*2, ExpanderSize), FSlateLayoutTransform(ShadowOffset - FVector2f(0.0f, ExpanderSize)));
 	}
 
 	void SetHeight(float NewHeight)
@@ -325,7 +325,7 @@ private:
 	const FSlateBrush* ShadowBrush;
 	const FSlateBrush* BorderBrush;
 	const FSplitterStyle* SplitterStyle;
-	FVector2D ShadowOffset;
+	FVector2f ShadowOffset;
 	FThrottleRequest AnimationThrottle;
 	FThrottleRequest ResizeThrottleHandle;
 	float ExpanderSize;

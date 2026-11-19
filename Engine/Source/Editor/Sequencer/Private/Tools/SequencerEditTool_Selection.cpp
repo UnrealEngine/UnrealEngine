@@ -272,7 +272,7 @@ public:
 		using namespace UE::Sequencer;
 
 		// hange the current marquee selection
-		const FVector2D MouseDelta = MouseEvent.GetCursorDelta();
+		const FVector2f MouseDelta = MouseEvent.GetCursorDelta();
 
 		// Handle virtual scrolling when at the vertical extremes of the widget (performed before we clamp the mouse pos)
 		if (const TSharedPtr<SOutlinerView> TreeView = TrackArea.GetOutliner().Pin())
@@ -424,8 +424,8 @@ public:
 		// before calling OnPaint, so when the owner area is currently executing its OnPaint,
 		// TrackArea.GetPaintSpaceGeometry() == AllottedGeometry. For the non-owner area,
 		// AllottedGeometry is that area's own geometry, which differs from TrackArea's.
-		const FVector2D PaintOrigin = AllottedGeometry.GetAccumulatedLayoutTransform().GetTranslation();
-		const FVector2D OwnerOrigin = TrackArea.GetPaintSpaceGeometry().GetAccumulatedLayoutTransform().GetTranslation();
+		const FVector2f PaintOrigin = AllottedGeometry.GetAccumulatedLayoutTransform().GetTranslation();
+		const FVector2f OwnerOrigin = TrackArea.GetPaintSpaceGeometry().GetAccumulatedLayoutTransform().GetTranslation();
 		if (!PaintOrigin.Equals(OwnerOrigin))
 		{
 			return LayerId;
@@ -440,7 +440,7 @@ public:
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			LayerId,
-			AllottedGeometry.ToPaintGeometry(SelectionBottomRight - SelectionTopLeft, FSlateLayoutTransform(SelectionTopLeft)),
+			AllottedGeometry.ToPaintGeometry(FVector2f(SelectionBottomRight - SelectionTopLeft), FSlateLayoutTransform(FVector2f(SelectionTopLeft))),
 			FAppStyle::GetBrush(TEXT("MarqueeSelection"))
 			);
 
@@ -520,7 +520,7 @@ int32 FSequencerEditTool_Selection::OnPaint(const FGeometry& AllottedGeometry, c
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			++LayerId,
-			AllottedGeometry.ToPaintGeometry(CursorDecorator->ImageSize, FSlateLayoutTransform(MousePosition + FVector2D(5.f, 5.f))),
+			AllottedGeometry.ToPaintGeometry(CursorDecorator->ImageSize, FSlateLayoutTransform(FVector2f(MousePosition + FVector2D(5.f, 5.f)))),
 			CursorDecorator
 			);
 	}
@@ -528,9 +528,9 @@ int32 FSequencerEditTool_Selection::OnPaint(const FGeometry& AllottedGeometry, c
 	return LayerId;
 }
 
-static FFrameTime ComputeFrameTimeFromMouse(const FSequencer& Sequencer, const FGeometry& Geometry, const FVector2D& ScreenSpacePosition, const FSequencerTimeSliderController::FScrubRangeToScreen& RangeToScreen, bool  bCheckSnapping)
+static FFrameTime ComputeFrameTimeFromMouse(const FSequencer& Sequencer, const FGeometry& Geometry, const FVector2f& ScreenSpacePosition, const FSequencerTimeSliderController::FScrubRangeToScreen& RangeToScreen, bool  bCheckSnapping)
 {
-	FVector2D CursorPos = Geometry.AbsoluteToLocal(ScreenSpacePosition);
+	FVector2f CursorPos = Geometry.AbsoluteToLocal(ScreenSpacePosition);
 	double    MouseValue = RangeToScreen.LocalXToInput(CursorPos.X);
 
 	const USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
@@ -567,7 +567,7 @@ FReply FSequencerEditTool_Selection::OnMouseButtonDown(SWidget& OwnerWidget, con
 		if (bIsScrubbingTime && SequencerSettings && SequencerSettings->GetScrubTimeStartFromCursor())
 		{
 
-			FSequencerTimeSliderController::FScrubRangeToScreen RangeToScreen = FSequencerTimeSliderController::FScrubRangeToScreen(Sequencer.GetViewRange(), MyGeometry.Size);
+			FSequencerTimeSliderController::FScrubRangeToScreen RangeToScreen = FSequencerTimeSliderController::FScrubRangeToScreen(Sequencer.GetViewRange(), FVector2D(MyGeometry.GetLocalSize()));
 			FFrameTime FrameTime = ComputeFrameTimeFromMouse(Sequencer, MyGeometry, MouseEvent.GetScreenSpacePosition(), RangeToScreen, true);
 
 			if (Sequencer.GetPlaybackStatus() == EMovieScenePlayerStatus::Playing)
@@ -583,7 +583,7 @@ FReply FSequencerEditTool_Selection::OnMouseButtonDown(SWidget& OwnerWidget, con
 		}
 		TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = Sequencer.GetViewModel()->CastThisShared<FSequencerEditorViewModel>();
 		TSharedPtr<ITrackAreaHotspot> Hotspot = SequencerViewModel->GetHotspot();
-		DelayedDrag = FDelayedDrag_Hotspot(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), EKeys::LeftMouseButton, Hotspot);
+		DelayedDrag = FDelayedDrag_Hotspot(FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())), EKeys::LeftMouseButton, Hotspot);
 		return FReply::Handled();
 	}
 	return FReply::Unhandled();
@@ -611,7 +611,7 @@ FReply FSequencerEditTool_Selection::OnMouseMove(SWidget& OwnerWidget, const FGe
 			// A capture-lost drag must not keep updating while its cleanup is deferred
 			if (OwnerWidget.HasMouseCapture())
 			{
-				FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+				FVector2D LocalPosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 				DragOperation->OnDrag(MouseEvent, LocalPosition, VirtualTrackArea);
 			}
 		}
@@ -668,7 +668,7 @@ FReply FSequencerEditTool_Selection::OnMouseButtonUp(SWidget& OwnerWidget, const
 	if (DragOperation.IsValid())
 	{
 		const TSharedRef<SSequencer> SequencerWidget = Sequencer.GetUnderlyingSequencerWidget();
-		FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		FVector2D LocalPosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 		STrackAreaView& EventTrackArea = static_cast<STrackAreaView&>(OwnerWidget);
 		DragOperation->OnEndDrag(MouseEvent, LocalPosition, SequencerWidget->GetVirtualTrackArea(&EventTrackArea));
 		DragOperation = nullptr;
@@ -773,7 +773,7 @@ TSharedPtr<UE::Sequencer::ITrackAreaHotspot> FSequencerEditTool_Selection::GetDr
 
 void FSequencerEditTool_Selection::UpdateCursor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	MousePosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 	// Don't update the brush if we have a drag operation
 	if (!DragOperation.IsValid())

@@ -138,8 +138,8 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 		const float InfiniteSizeOffset  = InfiniteLowerOffset + (SectionRange.GetUpperBound().IsClosed() ? 0.f : 100.f);
 
 		FGeometry ExpandedSectionGeometry = SectionGeometry.MakeChild(
-			SectionGeometry.GetLocalSize() + FVector2D(InfiniteSizeOffset, 0.f),
-			FSlateLayoutTransform(FVector2D(-InfiniteLowerOffset, 0.f))
+			SectionGeometry.GetLocalSize() + FVector2f(InfiniteSizeOffset, 0.f),
+			FSlateLayoutTransform(FVector2f(-InfiniteLowerOffset, 0.f))
 			);
 
 		if (SequencerSettings->ShouldShowPrePostRoll())
@@ -165,8 +165,8 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 
 					// Round up to the nearest BrushWidth size
 					FGeometry PreRollArea = SectionGeometry.MakeChild(
-						FVector2D(RoundedPreRollPx, BrushHeight),
-						FSlateLayoutTransform(FVector2D(-PreRollPx, (SectionGeometry.GetLocalSize().Y - BrushHeight)*.5f))
+						FVector2f(RoundedPreRollPx, BrushHeight),
+						FSlateLayoutTransform(FVector2f(-PreRollPx, (SectionGeometry.GetLocalSize().Y - BrushHeight)*.5f))
 						);
 
 					FSlateDrawElement::MakeBox(
@@ -192,8 +192,8 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 
 					// Slate border brushes tile UVs along +ve X, so we round the arrows to a multiple of the brush width, and offset, to ensure we don't have a partial tile visible at the end
 					FGeometry PostRollArea = SectionGeometry.MakeChild(
-						FVector2D(RoundedPostRollPx, BrushHeight),
-						FSlateLayoutTransform(FVector2D(SectionGeometry.GetLocalSize().X - Difference, (SectionGeometry.GetLocalSize().Y - BrushHeight)*.5f))
+						FVector2f(RoundedPostRollPx, BrushHeight),
+						FSlateLayoutTransform(FVector2f(SectionGeometry.GetLocalSize().X - Difference, (SectionGeometry.GetLocalSize().Y - BrushHeight)*.5f))
 						);
 
 					FSlateDrawElement::MakeBox(
@@ -247,13 +247,13 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 		else
 		{
 			FGeometry LocalHeaderGeometry = ExpandedSectionGeometry.MakeChild(
-				FVector2D(ExpandedSectionGeometry.GetLocalSize().X, HeaderGeometry.GetLocalSize().Y),
+				FVector2f(ExpandedSectionGeometry.GetLocalSize().X, HeaderGeometry.GetLocalSize().Y),
 				FSlateLayoutTransform()
 			);
 			const float HeaderHeight = LocalHeaderGeometry.GetLocalSize().Y;
 			FGeometry ContentsGeometry = ExpandedSectionGeometry.MakeChild(
-				FVector2D(ExpandedSectionGeometry.GetLocalSize().X, ExpandedSectionGeometry.GetLocalSize().Y - HeaderHeight),
-				FSlateLayoutTransform(FVector2D(0.f, HeaderHeight)) 
+				FVector2f(ExpandedSectionGeometry.GetLocalSize().X, ExpandedSectionGeometry.GetLocalSize().Y - HeaderHeight),
+				FSlateLayoutTransform(FVector2f(0.f, HeaderHeight))
 			);
 
 			FSlateDrawElement::MakeBox(
@@ -410,14 +410,14 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 		const float FontHeight = GetFontHeight();
 
 		// Offset more to the right of the lower bound since there's a handle there
-		FVector2D TextOffset = SectionModel->GetRange().HasLowerBound() ? FVector2D(8.f, LaneHeight - FontHeight - 4.f) : FVector2D(1.f, LaneHeight - FontHeight - 4.f);
-		FVector2D TextPosition = SectionGeometry.AbsoluteToLocal(SectionClippingRect.GetTopLeft()) + TextOffset;
+		FVector2f TextOffset = SectionModel->GetRange().HasLowerBound() ? FVector2f(8.f, LaneHeight - FontHeight - 4.f) : FVector2f(1.f, LaneHeight - FontHeight - 4.f);
+		FVector2f TextPosition = SectionGeometry.AbsoluteToLocal(SectionClippingRect.GetTopLeft()) + TextOffset;
 
 		FSlateDrawElement::MakeText(
 			DrawElements,
 			LayerId,
 			SectionGeometry.MakeChild(
-				FVector2D(SectionGeometry.Size.X, FontHeight),
+				FVector2f(SectionGeometry.Size.X, FontHeight),
 				FSlateLayoutTransform(TextPosition)
 			).ToPaintGeometry(),
 			DisplayText,
@@ -529,7 +529,7 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 		TViewModelPtr<IGeometryExtension> Geometry = SectionModel->FindAncestorOfType<IOutlinerExtension>().ImplicitCast();
 		const float EasingHeight = (Geometry ? Geometry->GetVirtualGeometry().GetHeight() : InnerSectionGeometry.Size.Y) - 2.f;
 
-		FGeometry RangeGeometry = InnerSectionGeometry.MakeChild(FVector2D(RangeSizePixel, EasingHeight), FSlateLayoutTransform(FVector2D(RangeStartPixel, 1.f)));
+		FGeometry RangeGeometry = InnerSectionGeometry.MakeChild(FVector2f(RangeSizePixel, EasingHeight), FSlateLayoutTransform(FVector2f(RangeStartPixel, 1.f)));
 		if (!FSlateRect::DoRectanglesIntersect(RangeGeometry.GetLayoutBoundingRect(), ParentClippingRect))
 		{
 			return;
@@ -552,7 +552,7 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 		FSlateRenderTransform RenderTransform;
 
 		const FVector2f Pos = FVector2f(RangeGeometry.GetAbsolutePosition());	// LWC_TODO: Precision loss
-		const FVector2D Size = RangeGeometry.GetLocalSize();
+		const FVector2f Size = RangeGeometry.GetLocalSize();
 
 		FLinearColor EaseSelectionColor = FAppStyle::GetSlateColor(SequencerSectionConstants::SelectionColorName).GetColor(FWidgetStyle());
 
@@ -587,7 +587,7 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 
 			TArray<SlateIndex> Indices;
 			TArray<FSlateVertex> Verts;
-			TArray<FVector2D> BorderPoints;
+			TArray<FVector2f> BorderPoints;
 			TArray<FLinearColor> BorderPointColors;
 
 			Indices.Reserve(CurvePoints.Num()*6);
@@ -605,7 +605,7 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 				Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(RenderTransform, (Pos + UV*SizeAsFloatVec*RangeGeometry.Scale), AtlasOffset + UV*AtlasUVSize, FillColor));	// LWC_TODO: Precision loss
 
 				UV.Y = 1.f - Point.Location.Y;
-				BorderPoints.Add(FVector2D(UV)*Size);
+				BorderPoints.Add(UV*Size);
 				BorderPointColors.Add(Point.Color);
 				Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(RenderTransform, (Pos + UV*SizeAsFloatVec*RangeGeometry.Scale), AtlasOffset + FVector2f(UV.X, 0.5f)*AtlasUVSize, FillColor));	// LWC_TODO: Precision loss
 
@@ -658,7 +658,7 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 		}
 
 		// Compute easing geometry by insetting from the current section geometry by 1px
-		FGeometry InnerSectionGeometry = SectionGeometry.MakeChild(SectionGeometry.Size - FVector2D(2.f, 2.f), FSlateLayoutTransform(FVector2D(1.f, 1.f)));
+		FGeometry InnerSectionGeometry = SectionGeometry.MakeChild(SectionGeometry.Size - FVector2f(2.f, 2.f), FSlateLayoutTransform(FVector2f(1.f, 1.f)));
 		for (const FOverlappingSections& Segment : SectionWidget.UnderlappingEasingSegments)
 		{
 			DrawEasingForSegment(Segment, InnerSectionGeometry, FinalTint);
@@ -671,7 +671,7 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 	{
 		using namespace UE::Sequencer;
 
-		FGeometry InnerSectionGeometry = SectionGeometry.MakeChild(SectionGeometry.Size - FVector2D(2.f, 2.f), FSlateLayoutTransform(FVector2D(1.f, 1.f)));
+		FGeometry InnerSectionGeometry = SectionGeometry.MakeChild(SectionGeometry.Size - FVector2f(2.f, 2.f), FSlateLayoutTransform(FVector2f(1.f, 1.f)));
 
 		UMovieSceneTrack* Track = GetTrack();
 		if (!Track)
@@ -694,7 +694,7 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 			const float RangeEndPixel	= Segment.Range.GetUpperBound().IsOpen() ? InnerSectionGeometry.Size.X	: TimeToPixelConverter.FrameToPixel(UE::MovieScene::DiscreteExclusiveUpper(Segment.Range));
 			const float RangeSizePixel	= RangeEndPixel - RangeStartPixel;
 
-			FGeometry RangeGeometry = InnerSectionGeometry.MakeChild(FVector2D(RangeSizePixel, InnerSectionGeometry.Size.Y), FSlateLayoutTransform(FVector2D(RangeStartPixel - StartTimePixel, 0.f)));
+			FGeometry RangeGeometry = InnerSectionGeometry.MakeChild(FVector2f(RangeSizePixel, InnerSectionGeometry.Size.Y), FSlateLayoutTransform(FVector2f(RangeStartPixel - StartTimePixel, 0.f)));
 			if (!FSlateRect::DoRectanglesIntersect(RangeGeometry.GetLayoutBoundingRect(), ParentClippingRect))
 			{
 				continue;
@@ -712,7 +712,7 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 				FinalTint
 			);
 
-			FPaintGeometry PaintGeometry = bDrawRightMostBound ? RangeGeometry.ToPaintGeometry() : RangeGeometry.ToPaintGeometry(FVector2D(RangeGeometry.Size) + FVector2D(10.f, 0.f), FSlateLayoutTransform(FVector2D::ZeroVector));
+			FPaintGeometry PaintGeometry = bDrawRightMostBound ? RangeGeometry.ToPaintGeometry() : RangeGeometry.ToPaintGeometry(FVector2f(RangeGeometry.Size) + FVector2f(10.f, 0.f), FSlateLayoutTransform(FVector2f::ZeroVector));
 			FSlateDrawElement::MakeBox(
 				DrawElements,
 				LayerId,
@@ -802,14 +802,14 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 		for (TSharedPtr<STrackLane> EmptyTrackLane : EmptyChildLanes)
 		{
 			const float LaneTop = EmptyTrackLane->GetVerticalPosition() - OwningTrackLane->GetVerticalPosition();
-			const FVector2D LaneSize(SectionGeometry.GetLocalSize().X, EmptyTrackLane->GetOutlinerItem()->GetOutlinerSizing().Height);
+			const FVector2f LaneSize(SectionGeometry.GetLocalSize().X, EmptyTrackLane->GetOutlinerItem()->GetOutlinerSizing().Height);
 
 			FSlateDrawElement::MakeBox(
 				DrawElements,
 				LayerId,
 				SectionGeometry.MakeChild(
 					LaneSize,
-					FSlateLayoutTransform(FVector2D(0.f, LaneTop))
+					FSlateLayoutTransform(FVector2f(0.f, LaneTop))
 				).ToPaintGeometry(),
 				ContentsBrush,
 				DrawEffects,
@@ -1236,14 +1236,14 @@ bool SSequencerSection::CheckForEdgeInteraction( const FPointerEvent& MouseEvent
 		}
 
 		const float ThisHandleOffset = UnderlappingSectionObj == ThisSection ? HandleOffsetPx : 0.f;
-		const FVector2D GripSize( UnderlappingSectionInterface->GetSectionGripSize(), SectionGeometry.Size.Y );
+		const FVector2f GripSize( UnderlappingSectionInterface->GetSectionGripSize(), SectionGeometry.Size.Y );
 
 		if (UnderlappingSectionObj->HasStartFrame())
 		{
 			// Make areas to the left and right of the geometry.  We will use these areas to determine if someone dragged the left or right edge of a section
 			FGeometry SectionRectLeft = SectionGeometry.MakeChild(
 				GripSize,
-				FSlateLayoutTransform(FVector2D( TimeToPixel->FrameToPixel(UnderlappingSectionObj->GetInclusiveStartFrame()) - ThisHandleOffset, 0.f ))
+				FSlateLayoutTransform(FVector2f( TimeToPixel->FrameToPixel(UnderlappingSectionObj->GetInclusiveStartFrame()) - ThisHandleOffset, 0.f ))
 			);
 
 			if( SectionRectLeft.IsUnderLocation( MouseEvent.GetScreenSpacePosition() ) )
@@ -1257,7 +1257,7 @@ bool SSequencerSection::CheckForEdgeInteraction( const FPointerEvent& MouseEvent
 		{
 			FGeometry SectionRectRight = SectionGeometry.MakeChild(
 				GripSize,
-				FSlateLayoutTransform(FVector2D( TimeToPixel->FrameToPixel(UnderlappingSectionObj->GetExclusiveEndFrame()) - UnderlappingSectionInterface->GetSectionGripSize() + ThisHandleOffset, 0 ))
+				FSlateLayoutTransform(FVector2f( TimeToPixel->FrameToPixel(UnderlappingSectionObj->GetExclusiveEndFrame()) - UnderlappingSectionInterface->GetSectionGripSize() + ThisHandleOffset, 0 ))
 			);
 
 			if( SectionRectRight.IsUnderLocation( MouseEvent.GetScreenSpacePosition() ) )
@@ -1278,7 +1278,7 @@ bool SSequencerSection::CheckForEasingAreaInteraction( const FPointerEvent& Mous
 		return false;
 	}
 
-	FVector2D LocalMousePos = AllottedGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2f LocalMousePos = AllottedGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 
 	TViewModelPtr<IGeometryExtension> HeaderGeometry = ThisSectionModel->FindAncestorOfType<IOutlinerExtension>().ImplicitCast();
 	const float EasingHeight = HeaderGeometry ? HeaderGeometry->GetVirtualGeometry().GetHeight() : AllottedGeometry.GetLocalSize().Y;
@@ -1381,7 +1381,7 @@ void DrawFrameTimeHint(FSequencerSectionPainter& InPainter, const FFrameTime& Cu
 
 	const FSlateFontInfo SmallLayoutFont = FCoreStyle::GetDefaultFontStyle("Bold", 10);
 	const TSharedRef< FSlateFontMeasure > FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	FVector2D TextSize = FontMeasureService->Measure(FrameTimeString, SmallLayoutFont);
+	FVector2f TextSize = FontMeasureService->Measure(FrameTimeString, SmallLayoutFont);
 
 	const float PixelX = InPainter.GetTimeConverter().FrameToPixel(CurrentTime);
 
@@ -1391,10 +1391,10 @@ void DrawFrameTimeHint(FSequencerSectionPainter& InPainter, const FFrameTime& Cu
 	float TextPosition = bDrawLeft ? PixelX - TextSize.X - TextOffsetPx : PixelX + TextOffsetPx;
 	//handle mirrored labels
 	const float MajorTickHeight = 9.0f;
-	FVector2D TextOffset(TextPosition, InPainter.SectionGeometry.Size.Y - (MajorTickHeight + TextSize.Y));
+	FVector2f TextOffset(TextPosition, InPainter.SectionGeometry.Size.Y - (MajorTickHeight + TextSize.Y));
 
 	const FLinearColor DrawColor = FAppStyle::GetSlateColor("SelectionColor").GetColor(FWidgetStyle()).CopyWithNewOpacity(InPainter.GhostAlpha);
-	const FVector2D BoxPadding = FVector2D(4.0f, 2.0f);
+	const FVector2f BoxPadding = FVector2f(4.0f, 2.0f);
 	// draw time string
 
 	FSlateDrawElement::MakeBox(
@@ -1553,7 +1553,7 @@ int32 SSequencerSection::OnPaint( const FPaintArgs& Args, const FGeometry& Allot
 		FSlateClippingZone ClippingZone(Painter.SectionClippingRect);
 		OutDrawElements.PushClip(ClippingZone);
 
-		FVector2D TopLeft = SectionGeometry.AbsoluteToLocal(Painter.SectionClippingRect.GetTopLeft()) + FVector2D(1.f, -1.f);
+		FVector2f TopLeft = SectionGeometry.AbsoluteToLocal(Painter.SectionClippingRect.GetTopLeft()) + FVector2f(1.f, -1.f);
 		FSlateFontInfo FontInfo = FAppStyle::GetFontStyle("NormalFont");
 
 		TSharedRef<FSlateFontCache> FontCache = FSlateApplication::Get().GetRenderer()->GetFontCache();
@@ -1578,8 +1578,8 @@ int32 SSequencerSection::OnPaint( const FPaintArgs& Args, const FGeometry& Allot
 			OutDrawElements,
 			LayerId,
 			SectionGeometry.MakeChild(
-				FVector2D(SectionGeometry.Size.X, GetFontHeight()),
-				FSlateLayoutTransform(TopLeft + FVector2D(ContentPadding.Left, TitlePosition) + FVector2D(1.f, 1.f))
+				FVector2f(SectionGeometry.Size.X, GetFontHeight()),
+				FSlateLayoutTransform(TopLeft + FVector2f(ContentPadding.Left, TitlePosition) + FVector2f(1.f, 1.f))
 			).ToPaintGeometry(),
 			SectionTitle,
 			FontInfo,
@@ -1591,8 +1591,8 @@ int32 SSequencerSection::OnPaint( const FPaintArgs& Args, const FGeometry& Allot
 			OutDrawElements,
 			LayerId,
 			SectionGeometry.MakeChild(
-				FVector2D(SectionGeometry.Size.X, GetFontHeight()),
-				FSlateLayoutTransform(TopLeft + FVector2D(ContentPadding.Left, TitlePosition))
+				FVector2f(SectionGeometry.Size.X, GetFontHeight()),
+				FSlateLayoutTransform(TopLeft + FVector2f(ContentPadding.Left, TitlePosition))
 			).ToPaintGeometry(),
 			SectionTitle,
 			FontInfo,
@@ -1898,7 +1898,7 @@ void SSequencerSection::DrawSectionHandles( const FGeometry& AllottedGeometry, F
 		}
 
 		const float ThisHandleOffset = UnderlappingSectionObj == ThisSection ? HandleOffsetPx : 0.f;
-		FVector2D GripSize( UnderlappingSection->GetSectionGripSize(), UnderlappingSection->GetSectionGripHeight(AllottedGeometry.Size.Y) );
+		FVector2f GripSize( UnderlappingSection->GetSectionGripSize(), UnderlappingSection->GetSectionGripHeight(AllottedGeometry.Size.Y) );
 
 		float Opacity = 0.85f;
 		if (ThisHandleOffset != 0)
@@ -1914,7 +1914,7 @@ void SSequencerSection::DrawSectionHandles( const FGeometry& AllottedGeometry, F
 		{
 			FGeometry SectionRectLeft = SectionGeometry.MakeChild(
 				GripSize,
-				FSlateLayoutTransform(FVector2D( TimeToPixel->FrameToPixel(UnderlappingSectionObj->GetInclusiveStartFrame()) - ThisHandleOffset, 0.f ))
+				FSlateLayoutTransform(FVector2f( TimeToPixel->FrameToPixel(UnderlappingSectionObj->GetInclusiveStartFrame()) - ThisHandleOffset, 0.f ))
 			);
 			FSlateDrawElement::MakeBox
 			(
@@ -1932,7 +1932,7 @@ void SSequencerSection::DrawSectionHandles( const FGeometry& AllottedGeometry, F
 		{
 			FGeometry SectionRectRight = SectionGeometry.MakeChild(
 				GripSize,
-				FSlateLayoutTransform(FVector2D( TimeToPixel->FrameToPixel(UnderlappingSectionObj->GetExclusiveEndFrame()) - UnderlappingSection->GetSectionGripSize() + ThisHandleOffset, 0 ))
+				FSlateLayoutTransform(FVector2f( TimeToPixel->FrameToPixel(UnderlappingSectionObj->GetExclusiveEndFrame()) - UnderlappingSection->GetSectionGripSize() + ThisHandleOffset, 0 ))
 			);
 			FSlateDrawElement::MakeBox
 			(
@@ -2064,7 +2064,7 @@ FGeometry SSequencerSection::MakeSectionGeometryWithoutHandles(const FGeometry& 
 
 	return AllottedGeometry.MakeChild(
 		SectionSizeWithoutHandles,
-		FSlateLayoutTransform(FVector2D(HandleOffsetPx, 0))
+		FSlateLayoutTransform(FVector2f(HandleOffsetPx, 0))
 	);
 }
 
@@ -2078,7 +2078,7 @@ FGeometry SSequencerSection::MakeHandlesGeometry(const FGeometry& AllottedGeomet
 
 	return AllottedGeometry.MakeChild(
 		SectionSizeWithoutHandles,
-		FSlateLayoutTransform(FVector2D(HandleOffsetPx, 0))
+		FSlateLayoutTransform(FVector2f(HandleOffsetPx, 0))
 	);
 }
 

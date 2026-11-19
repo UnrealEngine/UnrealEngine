@@ -58,12 +58,12 @@ FName FVREditorStyle::GetNumpadStyleSetName()
 	return StyleSetName;
 }
 
-const FVector2D Icon14x14(14.0f, 14.0f);
-const FVector2D Icon16x16(16.0f, 16.0f);
-const FVector2D Icon20x20(20.0f, 20.0f);
-const FVector2D Icon40x40(40.0f, 40.0f);
-const FVector2D Icon64x64(64.0f, 64.0f);
-const FVector2D Icon512x512(512.0f, 512.0f);
+const FVector2f Icon14x14(14.0f, 14.0f);
+const FVector2f Icon16x16(16.0f, 16.0f);
+const FVector2f Icon20x20(20.0f, 20.0f);
+const FVector2f Icon40x40(40.0f, 40.0f);
+const FVector2f Icon64x64(64.0f, 64.0f);
+const FVector2f Icon512x512(512.0f, 512.0f);
 
 TSharedRef< FSlateStyleSet > FVREditorStyle::Create()
 {

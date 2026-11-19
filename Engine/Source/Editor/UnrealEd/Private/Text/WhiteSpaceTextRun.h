@@ -54,12 +54,12 @@ public:
 		}
 
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		FVector2D Size = FontMeasure->Measure(**Text, StartIndex, EndIndex, Style.Font, true, Scale) + ShadowOffsetToApply;
+		FVector2f Size = FontMeasure->Measure(**Text, StartIndex, EndIndex, Style.Font, true, Scale) + FVector2f(ShadowOffsetToApply);
 
 		Size.X -= TabWidth * TabCount * Scale;
 		Size.X += SpaceWidth * TabCount * NumSpacesPerTab * Scale;
 
-		return Size;
+		return FVector2D(Size);
 	}
 
 protected:

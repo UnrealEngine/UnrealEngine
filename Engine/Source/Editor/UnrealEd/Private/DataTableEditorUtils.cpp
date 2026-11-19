@@ -861,7 +861,7 @@ void FDataTableEditorUtils::CacheDataForEditing(const UScriptStruct* RowStruct, 
 				const FText CellText = DataTableUtils::GetPropertyValueAsText(Prop, RowData);
 				CachedRowData->CellData.Add(CellText);
 
-				const FVector2D CellTextSize = FontMeasure->Measure(CellText, CellTextStyle.Font);
+				const FVector2f CellTextSize =FontMeasure->Measure(CellText, CellTextStyle.Font);
 
 				CachedRowData->DesiredRowHeight = static_cast<float>(FMath::Max(CachedRowData->DesiredRowHeight, CellTextSize.Y));
 

@@ -4096,7 +4096,7 @@ void FBlueprintEditor::OnGraphEditorDropActor(const TArray< TWeakObjectPtr<AActo
 
 	if (BlueprintLevel && FBlueprintEditorUtils::IsLevelScriptBlueprint(GetBlueprintObj()))
 	{
-		FDeprecateSlateVector2D NodeLocation = DropLocation;
+		FVector2D NodeLocation = FVector2D(DropLocation);
 		for (int32 i = 0; i < Actors.Num(); i++)
 		{
 			AActor* DroppedActor = Actors[i].Get();
@@ -4129,7 +4129,7 @@ void FBlueprintEditor::OnGraphEditorDropStreamingLevel(const TArray< TWeakObject
 		{
 			UK2Node_CallFunction* Node = FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_CallFunction>(
 				Graph,
-				FDeprecateSlateVector2D(DropLocation + (i * FVector2f(0.0f, 80.0f))),
+				FVector2D(DropLocation + (i * FVector2f(0.0f, 80.0f))),
 				EK2NewNodeFlags::SelectNewNode,
 				[TargetFunc](UK2Node_CallFunction* NewInstance)
 				{
@@ -4160,7 +4160,7 @@ FActionMenuContent FBlueprintEditor::OnCreateGraphActionMenu(UEdGraph* InGraph, 
 	TSharedRef<SBlueprintActionMenu> ActionMenu = 
 		SNew(SBlueprintActionMenu, SharedThis(this))
 		.GraphObj(InGraph)
-		.NewNodePosition(FDeprecateSlateVector2D(InNodePosition))
+		.NewNodePosition(FVector2D(InNodePosition))
 		.DraggedFromPins(InDraggedPins)
 		.AutoExpandActionMenu(bAutoExpand)
 		.OnClosedCallback(InOnMenuClosed)
@@ -6838,7 +6838,7 @@ void FBlueprintEditor::ConvertFunctionToEvent(UK2Node_FunctionEntry* SelectedCal
 		UClass* const OverrideFuncClass = CastChecked<UClass>(Func->GetOuter())->GetAuthoritativeClass();
 		
 		UK2Node_Event* NewEventNode = nullptr;
-		FVector2D SpawnPos = EventGraph->GetGoodPlaceForNewNode();
+		FVector2D SpawnPos = FVector2D(EventGraph->GetGoodPlaceForNewNode());
 		
 		// Was this function implemented in as an override?
 		UFunction* ParentFunction = FindUField<UFunction>(NodeBP->ParentClass, EventName);
@@ -7203,7 +7203,7 @@ void FBlueprintEditor::ConvertEventToFunction(UK2Node_Event* SelectedEventNode)
 			}
 			else
 			{
-				MoveNodesToAveragePos(ExpandedNodes, NewGraph->GetGoodPlaceForNewNode());
+				MoveNodesToAveragePos(ExpandedNodes, FVector2D(NewGraph->GetGoodPlaceForNewNode()));
 			}
 
 			FBlueprintEditorUtils::UpdateTransactionalFlags(NodeBP);
@@ -11207,7 +11207,7 @@ void FBlueprintEditor::RemoveBookmark(const FGuid& BookmarkNodeId, bool bRefresh
 				GetViewBookmark(CurrentBookmarkId);
 				if (CurrentBookmarkId == BookmarkNodeId)
 				{
-					SetViewLocation(BookmarkInfo.SavedViewOffset, BookmarkInfo.SavedZoomAmount);
+					SetViewLocation(FVector2D(BookmarkInfo.SavedViewOffset),BookmarkInfo.SavedZoomAmount);
 				}
 
 				bFoundSharedBookmark = true;
@@ -11232,7 +11232,7 @@ void FBlueprintEditor::RemoveBookmark(const FGuid& BookmarkNodeId, bool bRefresh
 				GetViewBookmark(CurrentBookmarkId);
 				if (CurrentBookmarkId == BookmarkNodeId)
 				{
-					SetViewLocation(BookmarkInfo.SavedViewOffset, BookmarkInfo.SavedZoomAmount);
+					SetViewLocation(FVector2D(BookmarkInfo.SavedViewOffset),BookmarkInfo.SavedZoomAmount);
 				}
 
 				break;

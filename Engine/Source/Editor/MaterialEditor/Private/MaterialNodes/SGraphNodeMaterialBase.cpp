@@ -205,16 +205,16 @@ FIntPoint FPreviewViewport::GetSize() const
 
 FReply FPreviewViewport::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-	const FVector2D Size = MyGeometry.GetLocalSize();
+	const FVector2f LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	const FVector2f Size = MyGeometry.GetLocalSize();
 	HoveredUV = FVector2D(LocalPos.X / Size.X, LocalPos.Y / Size.Y);
 	return FReply::Unhandled();
 }
 
 void FPreviewViewport::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-	const FVector2D Size = MyGeometry.GetLocalSize();
+	const FVector2f LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	const FVector2f Size = MyGeometry.GetLocalSize();
 	HoveredUV = FVector2D(LocalPos.X / Size.X, LocalPos.Y / Size.Y);
 }
 

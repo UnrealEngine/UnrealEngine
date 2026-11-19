@@ -70,7 +70,7 @@ UK2Node_CustomEvent* FMovieSceneDirectorBlueprintUtils::CreateEventEndpoint(UBlu
 	CustomEventNode->PostPlacedNewNode();
 	CustomEventNode->AllocateDefaultPins();
 
-	const FVector2D NewPosition = SequenceEventGraph->GetGoodPlaceForNewNode();
+	const FVector2f NewPosition =SequenceEventGraph->GetGoodPlaceForNewNode();
 	CustomEventNode->NodePosX = NewPosition.X;
 	CustomEventNode->NodePosY = NewPosition.Y;
 

@@ -318,7 +318,7 @@ int32 DrawExtra(
 	const FSlateFontInfo FontInfo = FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont");
 	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
-	const FVector2D LocalSize = PaintArgs.Geometry.GetLocalSize();
+	const FVector2f LocalSize = PaintArgs.Geometry.GetLocalSize();
 	static constexpr float LaneTop = 0;
 
 	const double InputMin = PaintArgs.TimeToPixel.PixelToSeconds(0.f);
@@ -327,7 +327,7 @@ int32 DrawExtra(
 	// label data
 	const FConstraintChannelLabelBuilder LabelBuilder(Owner, Channel);
 	const FText& Label = LabelBuilder.Label;
-	const FVector2D TextSize = LabelBuilder.bValid ? FontMeasure->Measure(Label, FontInfo) : FVector2D::ZeroVector;
+	const FVector2f TextSize = LabelBuilder.bValid ? FontMeasure->Measure(Label, FontInfo) : FVector2f::ZeroVector;
 	static constexpr double LabelPixelOffset = 10.0;  
 	
 	for (int32 Index = 0; Index < Ranges.Num(); ++Index)
@@ -356,8 +356,8 @@ int32 DrawExtra(
 		const double BoxEnd = PaintArgs.TimeToPixel.SecondsToPixel(UpperSeconds);
 		const double BoxSize = BoxEnd - BoxStart;
 
-		const FVector2D Size = FVector2D(BoxSize, LocalSize.Y);
-		const FVector2D Translation = FVector2D(BoxStart, LaneTop);
+		const FVector2f Size = FVector2f(BoxSize, LocalSize.Y);
+		const FVector2f Translation = FVector2f(BoxStart, LaneTop);
 		const FPaintGeometry BoxGeometry = PaintArgs.Geometry.ToPaintGeometry(Size, FSlateLayoutTransform(Translation));
 		
 		FSlateDrawElement::MakeBox(PaintArgs.DrawElements, LayerId, BoxGeometry, WhiteBrush, DrawEffects, Range.Color);
@@ -366,7 +366,7 @@ int32 DrawExtra(
 		if (LabelBuilder.bValid)
 		{
 			const double LabelPos = BoxStart + LabelPixelOffset;
-			const FVector2D Position(LabelPos, LaneTop + (LocalSize.Y - TextSize.Y) * .5f);
+			const FVector2f Position(LabelPos, LaneTop + (LocalSize.Y - TextSize.Y) * .5f);
 			const FPaintGeometry LabelGeometry = PaintArgs.Geometry.ToPaintGeometry(FSlateLayoutTransform(Position));
 
 			const double LabelMaxSize = BoxSize-LabelPixelOffset;

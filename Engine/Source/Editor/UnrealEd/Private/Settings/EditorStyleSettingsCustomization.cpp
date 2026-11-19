@@ -710,7 +710,7 @@ void FEditorStyleSettingsCustomization::OpenThemeEditorWindow(FOnThemeEditorClos
 		TSharedRef<SWindow> NewWindow = SNew(SWindow)
 			.Title(LOCTEXT("ThemeEditorWindowTitle", "Theme Editor"))
 			.SizingRule(ESizingRule::UserSized)
-			.ClientSize(FVector2D(600, 600))
+			.ClientSize(FVector2f(600, 600))
 			.SupportsMaximize(false)
 			.SupportsMinimize(false);
 

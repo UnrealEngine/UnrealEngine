@@ -199,7 +199,7 @@ void SGraphEditor::FocusCommentNodes(TArray<UEdGraphNode*> &CommentNodes, TArray
 
 		for (auto& RelatedNode : RelatedNodes)
 		{
-			const FVector2D NodePos(RelatedNode->NodePosX, RelatedNode->NodePosY);
+			const FVector2f NodePos(RelatedNode->NodePosX, RelatedNode->NodePosY);
 
 			if (CommentRect.ContainsPoint(NodePos))
 			{

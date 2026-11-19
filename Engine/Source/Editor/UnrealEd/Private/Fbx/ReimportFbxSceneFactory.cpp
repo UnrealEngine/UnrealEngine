@@ -267,7 +267,7 @@ bool GetFbxSceneReImportOptions(UnFbx::FFbxImporter* FbxImporter
 			ParentWindow = MainFrame.GetParentWindow();
 		}
 		TSharedRef<SWindow> Window = SNew(SWindow)
-			.ClientSize(FVector2D(800.f, 650.f))
+			.ClientSize(FVector2f(800.f, 650.f))
 			.Title(NSLOCTEXT("UnrealEd", "FBXSceneReimportOpionsTitle", "FBX Scene Reimport Options"));
 		TSharedPtr<SFbxSceneOptionWindow> FbxSceneOptionWindow;
 

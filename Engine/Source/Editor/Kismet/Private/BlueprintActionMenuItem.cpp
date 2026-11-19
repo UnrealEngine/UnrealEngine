@@ -112,7 +112,7 @@ static UEdGraphNode* FBlueprintMenuActionItemImpl::InvokeAction(const UBlueprint
 {
 	int32 const PreSpawnNodeCount = ParentGraph->Nodes.Num();
 	// this could return an existing node
-	UEdGraphNode* SpawnedNode = Action->Invoke(ParentGraph, Bindings, FDeprecateSlateVector2D(Location));
+	UEdGraphNode* SpawnedNode = Action->Invoke(ParentGraph, Bindings, FVector2D(Location));
 
 	// if a returned node wasn't one that previously existed in the graph
 	const bool bNewNode = PreSpawnNodeCount < ParentGraph->Nodes.Num();

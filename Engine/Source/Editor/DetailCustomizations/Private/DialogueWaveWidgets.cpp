@@ -124,7 +124,7 @@ void SDialogueVoicePropertyEditor::Construct( const FArguments& InArgs, const TS
 			{
 				static FVector2D GetDesiredSize(TSharedRef<SWidget> Widget)
 				{
-					return Widget->GetDesiredSize();
+					return FVector2D(Widget->GetDesiredSize());
 				}
 			};
 

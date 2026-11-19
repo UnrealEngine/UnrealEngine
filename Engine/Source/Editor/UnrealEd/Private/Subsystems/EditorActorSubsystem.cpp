@@ -1807,7 +1807,7 @@ void UEditorActorSubsystem::ConvertActors(
 			SNew(SWindow)
 				.Title(LOCTEXT("SelectPath", "Select Path"))
 				.ToolTipText(LOCTEXT("SelectPathTooltip", "Select the path where the static mesh will be created"))
-				.ClientSize(FVector2D(400, 400));
+				.ClientSize(FVector2f(400, 400));
 
 		TSharedPtr<SCreateAssetFromObject> CreateAssetFromActorWidget;
 		CreateAssetFromActorWindow->SetContent(

@@ -143,7 +143,7 @@ void SSoundSubmixActionMenu::Construct( const FArguments& InArgs )
 {
 	this->GraphObj = InArgs._GraphObj;
 	this->DraggedFromPins = InArgs._DraggedFromPins;
-	this->NewNodePosition = InArgs._NewNodePosition;
+	this->NewNodePosition = FVector2f(InArgs._NewNodePosition);
 	this->OnClosedCallback = InArgs._OnClosedCallback;
 	this->bAutoExpandActionMenu = InArgs._AutoExpandActionMenu;
 

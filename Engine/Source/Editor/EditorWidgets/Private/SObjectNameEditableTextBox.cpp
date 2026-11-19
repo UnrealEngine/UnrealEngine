@@ -154,8 +154,8 @@ int32 SObjectNameEditableTextBox::OnPaint( const FPaintArgs& Args, const FGeomet
 		const float HighlightTopY = 0.0f - EffectOffset;
 		const float HighlightBottomY = AllottedGeometry.GetLocalSize().Y + EffectOffset;
 
-		const FVector2D DrawPosition = FVector2D( HighlightLeftX, HighlightTopY );
-		const FVector2D DrawSize = FVector2D( HighlightRightX - HighlightLeftX, HighlightBottomY - HighlightTopY );
+		const FVector2f DrawPosition = FVector2f( HighlightLeftX, HighlightTopY );
+		const FVector2f DrawSize = FVector2f(HighlightRightX - HighlightLeftX, HighlightBottomY - HighlightTopY );
 
 		const FSlateBrush* StyleInfo = FAppStyle::GetBrush("DetailsView.NameChangeCommitted");
 

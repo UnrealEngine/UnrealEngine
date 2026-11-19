@@ -50,7 +50,7 @@ bool UAnimSequenceFactory::ConfigureProperties()
 
 	PickerWindow = SNew(SWindow)
 	.Title(LOCTEXT("CreateAnimSequenceOptions", "Pick Skeleton"))
-	.ClientSize(FVector2D(500, 600))
+	.ClientSize(FVector2f(500, 600))
 	.SupportsMinimize(false) .SupportsMaximize(false)
 	[
 		SNew(SBorder)

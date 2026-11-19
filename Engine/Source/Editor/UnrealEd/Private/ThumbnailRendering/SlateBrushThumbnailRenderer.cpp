@@ -244,7 +244,7 @@ void USlateBrushThumbnailRenderer::CreateThumbnailAsImage(uint32 Width, uint32 H
 	UTexture2D* CheckerboardTexture = UThumbnailManager::Get().CheckerboardTexture;
 	FSlateBrush CheckerboardBrush;
 	CheckerboardBrush.SetResourceObject(CheckerboardTexture);
-	CheckerboardBrush.ImageSize = FVector2D(CheckerboardTexture->GetSizeX(), CheckerboardTexture->GetSizeY());
+	CheckerboardBrush.ImageSize = FVector2f(CheckerboardTexture->GetSizeX(), CheckerboardTexture->GetSizeY());
 	CheckerboardBrush.Tiling = ESlateBrushTileType::Both;
 
 	const FVector2D DrawSize((float)Width, (float)Height);

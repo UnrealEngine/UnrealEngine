@@ -100,7 +100,7 @@ void SAnimationGraphNode::Tick(const FGeometry& AllottedGeometry, const double I
 	
 	if (CachedContentArea != nullptr && !UseLowDetailNodeContent())
 	{
-		LastHighDetailSize = CachedContentArea->GetTickSpaceGeometry().Size;
+		LastHighDetailSize = FVector2D(CachedContentArea->GetTickSpaceGeometry().Size);
 	}
 }
 
@@ -124,7 +124,7 @@ TArray<FOverlayWidgetInfo> SAnimationGraphNode::GetOverlayWidgets(bool bSelected
 		if (PoseViewWidget->IsPoseWatchValid())
 		{
 			FOverlayWidgetInfo Info;
-			Info.OverlayOffset = PoseViewWidget->GetOverlayOffset();
+			Info.OverlayOffset = FVector2f(PoseViewWidget->GetOverlayOffset());
 			Info.Widget = PoseViewWidget;
 			Widgets.Add(Info);
 		}

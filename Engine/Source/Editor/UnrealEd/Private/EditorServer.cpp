@@ -6337,7 +6337,7 @@ bool UEditorEngine::HandleTestPropsCommand( const TCHAR* Str, FOutputDevice& Ar 
 {
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title( NSLOCTEXT("UnrealEd", "PropertyEditorTestWindowTitle", "Property Editor Test") )
-		.ClientSize(FVector2D(500,1000));
+		.ClientSize(FVector2f(500,1000));
 
 	FPropertyEditorModule& Module = FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" );
 

@@ -53,7 +53,7 @@ void FModelessToolsStyle::Initialize()
 	StyleSet->SetContentRoot(FPaths::EngineDir() / TEXT("Source/Editor/Experimental/ModelessTools/Resources"));
 	StyleSet->SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-	const FVector2D Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
 
 	/**
 	 * Tool-shutdown icons. Duplicated from MeshTerrainModeStyle.cpp:504-506

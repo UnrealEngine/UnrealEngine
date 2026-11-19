@@ -330,7 +330,7 @@ void FMaterialEditorHelpers::CollapseToFunction(FMaterialEditor& MaterialEditor)
 					PinFunctionType = FunctionInput_Aggregate;
 				}
 
-				const FVector2D Location = FVector2D(-NodeBounds.GetExtent().X, (InputIndex - Inputs.Num() / 2) * 100);
+				const FVector2f Location = FVector2f(-NodeBounds.GetExtent().X,(InputIndex - Inputs.Num() / 2) * 100);
 
 				UMaterialExpressionFunctionInput* FunctionInput = FMaterialEditorUtilities::CreateNewMaterialExpression<UMaterialExpressionFunctionInput>(
 					NewGraph,
@@ -369,7 +369,7 @@ void FMaterialEditorHelpers::CollapseToFunction(FMaterialEditor& MaterialEditor)
 				// This pin is inside the collapsed nodes
 				UEdGraphPin* OutputPin = It.Key;
 
-				const FVector2D Location = FVector2D(NodeBounds.GetExtent().X, (OutputIndex - Outputs.Num() / 2) * 100);
+				const FVector2f Location = FVector2f(NodeBounds.GetExtent().X,(OutputIndex - Outputs.Num() / 2) * 100);
 
 				UMaterialExpressionFunctionOutput* FunctionOutput = FMaterialEditorUtilities::CreateNewMaterialExpression<UMaterialExpressionFunctionOutput>(
 					NewGraph,
@@ -414,7 +414,7 @@ void FMaterialEditorHelpers::CollapseToFunction(FMaterialEditor& MaterialEditor)
 
 	UMaterialExpressionMaterialFunctionCall* FunctionCall = FMaterialEditorUtilities::CreateNewMaterialExpression<UMaterialExpressionMaterialFunctionCall>(
 		OldGraph,
-		NodeBounds.GetCenter(),
+		FVector2f(NodeBounds.GetCenter()),
 		true);
 	if (!ensure(FunctionCall->SetMaterialFunctionEx(nullptr, NewMaterialFunction)))
 	{
@@ -650,7 +650,7 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMateri
 			{
 				// See UMaterialExpressionFunctionInput::CompilePreviewValue
 
-				const FVector2D NewNodePosition = FVector2D(FunctionInputNode->NodePosX, FunctionInputNode->NodePosY) + PastePositionOffset;
+				const FVector2f NewNodePosition = FVector2f(FVector2D(FunctionInputNode->NodePosX, FunctionInputNode->NodePosY) + PastePositionOffset);
 
 				switch (FunctionInput->InputType)
 				{
@@ -805,8 +805,8 @@ FBox2D FMaterialEditorHelpers::GetNodesBounds(FMaterialEditor& MaterialEditor, c
 		FSlateRect Rect;
 		MaterialEditor.GetBoundsForNode(Node, Rect, 0);
 
-		Bounds += Rect.GetBottomLeft();
-		Bounds += Rect.GetTopRight();
+		Bounds += FVector2D(Rect.GetBottomLeft());
+		Bounds += FVector2D(Rect.GetTopRight());
 	}
 	return Bounds;
 }

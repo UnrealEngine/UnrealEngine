@@ -168,7 +168,7 @@ int32 SRuler::DrawTicks( FSlateWindowElementList& OutDrawElements, const struct 
 	
 	FSlateFontInfo SmallLayoutFont = FCoreStyle::GetDefaultFontStyle("Regular", 7);
 
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	LinePoints.AddUninitialized(2);
 
 	// lines should not need anti-aliasing
@@ -183,10 +183,10 @@ int32 SRuler::DrawTicks( FSlateWindowElementList& OutDrawElements, const struct 
 
 		if ( AbsOffsetNum % Divider == 0 )
 		{
-			FVector2D Offset = Orientation == Orient_Horizontal ? FVector2D(XPos, InArgs.TickOffset) : FVector2D(InArgs.TickOffset, XPos);
-			FVector2D TickSize = Orientation == Orient_Horizontal ? FVector2D(1.0f, InArgs.MajorTickHeight) : FVector2D(InArgs.MajorTickHeight, 1.0f);
+			FVector2f Offset = Orientation == Orient_Horizontal ? FVector2f(XPos, InArgs.TickOffset) : FVector2f(InArgs.TickOffset, XPos);
+			FVector2f TickSize = Orientation == Orient_Horizontal ? FVector2f(1.0f, InArgs.MajorTickHeight) : FVector2f(InArgs.MajorTickHeight, 1.0f);
 
-			LinePoints[0] = FVector2D(1.0f, 1.0f);
+			LinePoints[0] = FVector2f(1.0f, 1.0f);
 			LinePoints[1] = TickSize;
 
 			// Draw each tick mark
@@ -217,11 +217,11 @@ int32 SRuler::DrawTicks( FSlateWindowElementList& OutDrawElements, const struct 
 
 				// Space the text between the tick mark but slightly above
 				const TSharedRef< FSlateFontMeasure > FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-				FVector2D TextSize = FontMeasureService->Measure(FrameString, SmallLayoutFont);
-				FVector2D TextOffset = Orientation == Orient_Horizontal ? 
-					FVector2D(XPos - ( TextSize.X*0.5f ), FMath::Abs(InArgs.AllottedGeometry.GetLocalSize().Y - ( InArgs.MajorTickHeight + TextSize.Y )))
+				FVector2f TextSize = FontMeasureService->Measure(FrameString, SmallLayoutFont);
+				FVector2f TextOffset = Orientation == Orient_Horizontal ?
+					FVector2f(XPos - ( TextSize.X*0.5f ), FMath::Abs(InArgs.AllottedGeometry.GetLocalSize().Y - ( InArgs.MajorTickHeight + TextSize.Y )))
 					:
-					FVector2D(FMath::Abs(InArgs.AllottedGeometry.GetLocalSize().X - ( InArgs.MajorTickHeight + TextSize.X )), XPos - ( TextSize.Y*0.5f ));
+					FVector2f(FMath::Abs(InArgs.AllottedGeometry.GetLocalSize().X - ( InArgs.MajorTickHeight + TextSize.X )), XPos - ( TextSize.Y*0.5f ));
 
 				FSlateDrawElement::MakeText(
 					OutDrawElements,
@@ -239,10 +239,10 @@ int32 SRuler::DrawTicks( FSlateWindowElementList& OutDrawElements, const struct 
 			// Compute the size of each tick mark.  If we are half way between to visible values display a slightly larger tick mark
 			const float MinorTickHeight = AbsOffsetNum % HalfDivider == 0 ? 7.0f : 4.0f;
 
-			FVector2D Offset = Orientation == Orient_Horizontal ? FVector2D(XPos, FMath::Abs(InArgs.AllottedGeometry.GetLocalSize().Y - MinorTickHeight)) : FVector2D(FMath::Abs(InArgs.AllottedGeometry.GetLocalSize().X - MinorTickHeight), XPos);
-			FVector2D TickSize = Orientation == Orient_Horizontal ? FVector2D(1, MinorTickHeight) : FVector2D(MinorTickHeight, 1);
+			FVector2f Offset = Orientation == Orient_Horizontal ? FVector2f(XPos, FMath::Abs(InArgs.AllottedGeometry.GetLocalSize().Y - MinorTickHeight)) : FVector2f(FMath::Abs(InArgs.AllottedGeometry.GetLocalSize().X - MinorTickHeight), XPos);
+			FVector2f TickSize = Orientation == Orient_Horizontal ? FVector2f(1, MinorTickHeight) : FVector2f(MinorTickHeight, 1);
 
-			LinePoints[0] = FVector2D(1.0f,1.0f);
+			LinePoints[0] = FVector2f(1.0f,1.0f);
 			LinePoints[1] = TickSize;
 
 			// Draw each sub mark
@@ -262,8 +262,8 @@ int32 SRuler::DrawTicks( FSlateWindowElementList& OutDrawElements, const struct 
 
 	// Draw line that runs along the bottom of all the ticks.
 	{
-		LinePoints[0] = Orientation == Orient_Horizontal ? FVector2D(0, InArgs.AllottedGeometry.Size.Y) : FVector2D(InArgs.AllottedGeometry.Size.X, 0);
-		LinePoints[1] = FVector2D(InArgs.AllottedGeometry.Size.X, InArgs.AllottedGeometry.Size.Y);
+		LinePoints[0] = Orientation == Orient_Horizontal ? FVector2f(0, InArgs.AllottedGeometry.Size.Y) : FVector2f(InArgs.AllottedGeometry.Size.X, 0);
+		LinePoints[1] = FVector2f(InArgs.AllottedGeometry.Size.X, InArgs.AllottedGeometry.Size.Y);
 
 		// Draw each sub mark
 		FSlateDrawElement::MakeLines(
@@ -280,10 +280,10 @@ int32 SRuler::DrawTicks( FSlateWindowElementList& OutDrawElements, const struct 
 	// Draw the line that shows where the cursor is.
 	if ( AbsoluteCursor.IsSet() )
 	{
-		FVector2D LocalCursor = InArgs.AllottedGeometry.AbsoluteToLocal(AbsoluteCursor.GetValue());
+		FVector2f LocalCursor = InArgs.AllottedGeometry.AbsoluteToLocal(FVector2f(AbsoluteCursor.GetValue()));
 
-		LinePoints[0] = Orientation == Orient_Horizontal ? FVector2D(LocalCursor.X, 0) : FVector2D(0, LocalCursor.Y);
-		LinePoints[1] = Orientation == Orient_Horizontal ? FVector2D(LocalCursor.X, InArgs.AllottedGeometry.Size.Y) : FVector2D(InArgs.AllottedGeometry.Size.X, LocalCursor.Y);
+		LinePoints[0] = Orientation == Orient_Horizontal ? FVector2f(LocalCursor.X, 0) : FVector2f(0, LocalCursor.Y);
+		LinePoints[1] = Orientation == Orient_Horizontal ? FVector2f(LocalCursor.X, InArgs.AllottedGeometry.Size.Y) : FVector2f(InArgs.AllottedGeometry.Size.X, LocalCursor.Y);
 
 		// Draw each sub mark
 		FSlateDrawElement::MakeLines(
@@ -317,7 +317,7 @@ int32 SRuler::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
 		FLinearColor(FColor(48,48,48))
 	);
 
-	FVector2f LocalOrigin = AllottedGeometry.AbsoluteToLocal(AbsoluteOrigin);
+	FVector2f LocalOrigin = AllottedGeometry.AbsoluteToLocal(FVector2f(AbsoluteOrigin));
 
 	float Scale = SlateToUnitScale < ScrubConstants::MinDisplayTickSpacing ? ScrubConstants::MinDisplayTickSpacing : SlateToUnitScale;
 	

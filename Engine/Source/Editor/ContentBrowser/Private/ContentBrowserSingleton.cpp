@@ -809,7 +809,7 @@ void FContentBrowserSingleton::SharedCreateAssetDialogWindow(const TSharedRef<SA
 	TSharedRef<SWindow> DialogWindow =
 		SNew(SWindow)
 		.Title(WindowTitle)
-		.ClientSize(WindowSize);
+		.ClientSize(FVector2f(WindowSize));
 
 	DialogWindow->SetContent(AssetDialog);
 

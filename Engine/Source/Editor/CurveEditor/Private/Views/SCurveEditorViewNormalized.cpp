@@ -111,10 +111,10 @@ void SCurveEditorViewNormalized::DrawBufferedCurves(const FGeometry& AllottedGeo
 
 		BufferedCurve->DrawCurve(*CurveEditor, CurveSpace, CurveSpaceInterpolatingPoints);
 
-		TArray<FVector2D> ScreenSpaceInterpolatingPoints;
+		TArray<FVector2f> ScreenSpaceInterpolatingPoints;
 		for (TTuple<double, double> Point : CurveSpaceInterpolatingPoints)
 		{
-			ScreenSpaceInterpolatingPoints.Add(FVector2D(
+			ScreenSpaceInterpolatingPoints.Add(FVector2f(
 				CurveSpace.SecondsToScreen(Point.Get<0>()),
 				CurveSpace.ValueToScreen(Point.Get<1>())
 			));

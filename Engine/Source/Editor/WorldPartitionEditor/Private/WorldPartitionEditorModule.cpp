@@ -230,7 +230,7 @@ static void CreateLevelViewportContextMenuEntries(FMenuBuilder& MenuBuilder, TAr
 
 				TSharedRef<SWindow> Window = SNew(SWindow)
 					.Title(WindowTitle)
-					.ClientSize(FVector2D(1280, 720))
+					.ClientSize(FVector2f(1280, 720))
 					.SizingRule(ESizingRule::UserSized)
 					.SupportsMinimize(true)
 					.SupportsMaximize(true);
@@ -916,7 +916,7 @@ bool FWorldPartitionEditorModule::ConvertMap(const FString& InLongPackageName)
 	TSharedPtr<SWindow> DlgWindow =
 		SNew(SWindow)
 		.Title(LOCTEXT("ConvertWindowTitle", "Convert Settings"))
-		.ClientSize(SWorldPartitionConvertDialog::DEFAULT_WINDOW_SIZE)
+		.ClientSize(FVector2f(SWorldPartitionConvertDialog::DEFAULT_WINDOW_SIZE))
 		.SizingRule(ESizingRule::UserSized)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
@@ -1025,7 +1025,7 @@ bool FWorldPartitionEditorModule::BuildHLODs(const FRunBuilderParams& InParams)
 	TSharedPtr<SWindow> DlgWindow =
 		SNew(SWindow)
 		.Title(LOCTEXT("BuildHLODsWindowTitle", "Build HLODs"))
-		.ClientSize(SWorldPartitionBuildHLODsDialog::DEFAULT_WINDOW_SIZE)
+		.ClientSize(FVector2f(SWorldPartitionBuildHLODsDialog::DEFAULT_WINDOW_SIZE))
 		.SizingRule(ESizingRule::UserSized)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)

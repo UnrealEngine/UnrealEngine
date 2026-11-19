@@ -333,7 +333,7 @@ protected:
 
 			if(MenuContent.IsValid())
 			{
-				FVector2D SummonLocation = MouseEvent.GetScreenSpacePosition();
+				FVector2f SummonLocation = MouseEvent.GetScreenSpacePosition();
 				FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
 				FSlateApplication::Get().PushMenu(this->AsShared(), WidgetPath, MenuContent.ToSharedRef(), SummonLocation, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 			}

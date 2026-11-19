@@ -22,10 +22,10 @@ namespace UE::Sequencer::ToolableTimeline::Drawing
 namespace Constants
 {
 	/** Vertical and horizontal padding for scrub frame text */
-	const FVector2d ScrubTextPad = FVector2d(4., 0.);
+	const FVector2f ScrubTextPad = FVector2f(4.f, 0.f);
 
 	/** Offset for each tick frame label */
-	const FVector2d FrameLabelOffset = FVector2d(5., 1.);
+	const FVector2f FrameLabelOffset = FVector2f(5.f, 1.f);
 
 	/** Do not draw per-frame vertical lines when a frame is narrower than this many pixels */
 	constexpr float MinPixelsPerFrameBackgroundLine = 2.f;

@@ -1306,7 +1306,7 @@ STextureActionDlg::STextureActionDlg(const TArray<UTexture *> &Textures, ETextur
 		DialogWindow = SNew(SWindow)
 			.Title(TAA_DialogTitle(Act))
 			.SupportsMinimize(false).SupportsMaximize(false)
-			.ClientSize(FVector2D(1200, 600));
+			.ClientSize(FVector2f(1200, 600));
 
 		TSharedPtr<SBorder> DialogWrapper =
 			SNew(SBorder)

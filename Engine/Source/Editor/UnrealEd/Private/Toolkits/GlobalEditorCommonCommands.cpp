@@ -223,7 +223,7 @@ TSharedPtr<IMenu> FGlobalEditorCommonCommands::OpenPopupMenu(TSharedRef<SWidget>
 {
 	// Determine where the pop-up should open
 	TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().GetActiveTopLevelRegularWindow();
-	FVector2D WindowPosition = FSlateApplication::Get().GetCursorPos();
+	FVector2f WindowPosition = FSlateApplication::Get().GetCursorPos();
 	if (!ParentWindow.IsValid())
 	{
 		TSharedPtr<SDockTab> LevelEditorTab = FModuleManager::Get().GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTab();
@@ -234,8 +234,8 @@ TSharedPtr<IMenu> FGlobalEditorCommonCommands::OpenPopupMenu(TSharedRef<SWidget>
 	if (ParentWindow.IsValid())
 	{
 		FSlateRect ParentMonitorRect = ParentWindow->GetFullScreenInfo();
-		const FVector2D MonitorCenter((ParentMonitorRect.Right + ParentMonitorRect.Left) * 0.5f, (ParentMonitorRect.Top + ParentMonitorRect.Bottom) * 0.5f);
-		WindowPosition = MonitorCenter - PopupDesiredSize * 0.5f;
+		const FVector2f MonitorCenter((ParentMonitorRect.Right + ParentMonitorRect.Left) * 0.5f, (ParentMonitorRect.Top + ParentMonitorRect.Bottom) * 0.5f);
+		WindowPosition = MonitorCenter - FVector2f(PopupDesiredSize) * 0.5f;
 
 		// Open the pop-up
 		FPopupTransitionEffect TransitionEffect(FPopupTransitionEffect::None);

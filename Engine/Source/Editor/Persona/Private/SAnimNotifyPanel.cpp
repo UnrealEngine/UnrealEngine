@@ -643,9 +643,9 @@ public:
 		// Reset snapped node pointer
 		SnappedNode = NULL;
 
-		NodeGroupPosition = DragDropEvent.GetScreenSpacePosition() + DragOffset;
+		NodeGroupPosition = FVector2D(DragDropEvent.GetScreenSpacePosition()) + DragOffset;
 
-		FTrackClampInfo* SelectionPositionClampInfo = &GetTrackClampInfo(DragDropEvent.GetScreenSpacePosition());
+		FTrackClampInfo* SelectionPositionClampInfo = &GetTrackClampInfo(FVector2D(DragDropEvent.GetScreenSpacePosition()));
 		if((SelectionPositionClampInfo->NotifyTrack->GetTrackIndex() + TrackSpan) >= ClampInfos.Num())
 		{
 			// Our selection has moved off the bottom of the notify panel, adjust the clamping information to keep it on the panel
@@ -655,7 +655,7 @@ public:
 		const FGeometry& TrackGeom = SelectionPositionClampInfo->NotifyTrack->GetCachedGeometry();
 		const FTrackScaleInfo& TrackScaleInfo = SelectionPositionClampInfo->NotifyTrack->GetCachedScaleInfo();
 
-		FVector2D SelectionBeginPosition = TrackGeom.LocalToAbsolute(TrackGeom.AbsoluteToLocal(NodeGroupPosition) + SelectedNodes[0]->GetNotifyPositionOffset());
+		FVector2D SelectionBeginPosition = FVector2D(TrackGeom.LocalToAbsolute(TrackGeom.AbsoluteToLocal(FVector2f(NodeGroupPosition)) + FVector2f(SelectedNodes[0]->GetNotifyPositionOffset())));
 	
 		float LocalTrackMin = TrackScaleInfo.InputToLocalX(0.0f);
 		float LocalTrackMax = TrackScaleInfo.InputToLocalX(Sequence->GetPlayLength());
@@ -664,7 +664,7 @@ public:
 		// Tracks the movement amount to apply to the selection due to a snap.
 		float SnapMovement = 0.0f;
 		// Clamp the selection into the track
-		float SelectionBeginLocalPositionX = static_cast<float>(TrackGeom.AbsoluteToLocal(SelectionBeginPosition).X);
+		float SelectionBeginLocalPositionX = static_cast<float>(TrackGeom.AbsoluteToLocal(FVector2f(SelectionBeginPosition)).X);
 		const float ClampedEnd = FMath::Clamp(SelectionBeginLocalPositionX + NodeGroupWidth, LocalTrackMin, LocalTrackMax);
 		const float ClampedBegin = FMath::Clamp(SelectionBeginLocalPositionX, LocalTrackMin, LocalTrackMax);
 		if(ClampedBegin > SelectionBeginLocalPositionX)
@@ -676,7 +676,7 @@ public:
 			SelectionBeginLocalPositionX = ClampedEnd - NodeGroupWidth;
 		}
 
-		SelectionBeginPosition.X = TrackGeom.LocalToAbsolute(FVector2D(SelectionBeginLocalPositionX, 0.0f)).X;
+		SelectionBeginPosition.X = TrackGeom.LocalToAbsolute(FVector2f(SelectionBeginLocalPositionX, 0.0f)).X;
 
 		// Handle node snaps
 		bool bSnapped = false;
@@ -692,7 +692,7 @@ public:
 			FVector2D EventPosition = SelectionBeginPosition + FVector2D(TrackScaleInfo.PixelsPerInput * NodeTimeOffsets[NodeIdx], 0.0f);
 
 			// Look for a snap on the first scrub handle
-			FVector2D TrackNodePos = TrackGeom.AbsoluteToLocal(EventPosition);
+			FVector2D TrackNodePos = FVector2D(TrackGeom.AbsoluteToLocal(FVector2f(EventPosition)));
 			const FVector2D OriginalNodePosition = TrackNodePos;
 			const float SequenceStart = TrackScaleInfo.InputToLocalX(0.f);
 			const float SequenceEnd = TrackScaleInfo.InputToLocalX(Sequence->GetPlayLength());
@@ -725,7 +725,7 @@ public:
 						SnapTime = TrackScaleInfo.LocalXToInput(SnapX);
 						SnappedNode = CurrentNode;
 					}
-					EventPosition = NodeClamp.NotifyTrack->GetCachedGeometry().LocalToAbsolute(TrackNodePos);
+					EventPosition = FVector2D(NodeClamp.NotifyTrack->GetCachedGeometry().LocalToAbsolute(FVector2f(TrackNodePos)));
 				}
 				else
 				{
@@ -777,7 +777,7 @@ public:
 
 		CurrentDragXPosition = static_cast<float>(TrackGeom.AbsoluteToLocal(FVector2f(SelectionBeginPosition.X,0.0f)).X);
 
-		CursorDecoratorWindow->MoveWindowTo(TrackGeom.LocalToAbsolute(TrackGeom.AbsoluteToLocal(SelectionBeginPosition) - SelectedNodes[0]->GetNotifyPositionOffset()));
+		CursorDecoratorWindow->MoveWindowTo(TrackGeom.LocalToAbsolute(TrackGeom.AbsoluteToLocal(FVector2f(SelectionBeginPosition)) - FVector2f(SelectedNodes[0]->GetNotifyPositionOffset())));
 		NodeGroupPosition = SelectionBeginPosition;
 
 		//scroll view
@@ -1051,7 +1051,7 @@ int32 SAnimNotifyTrack::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 			OutDrawElements,
 			CustomLayerId,
 			AllottedGeometry.ToPaintGeometry(),
-			TArray<FVector2D>({ FVector2D(0.0f, AllottedGeometry.GetLocalSize().Y), FVector2D(AllottedGeometry.GetLocalSize().X, AllottedGeometry.GetLocalSize().Y) }),
+			TArray<FVector2f>({ FVector2f(0.0f, AllottedGeometry.GetLocalSize().Y), FVector2f(AllottedGeometry.GetLocalSize().X, AllottedGeometry.GetLocalSize().Y) }),
 			ESlateDrawEffect::None,
 			FLinearColor(0.1f, 0.1f, 0.1f, 0.3f)
 		);
@@ -1068,9 +1068,9 @@ int32 SAnimNotifyTrack::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 		if(Value >= 0.0f)
 		{
 			float XPos = Value;
-			TArray<FVector2D> LinePoints;
-			LinePoints.Add(FVector2D(XPos, 0.f));
-			LinePoints.Add(FVector2D(XPos, AllottedGeometry.Size.Y));
+			TArray<FVector2f> LinePoints;
+			LinePoints.Add(FVector2f(XPos, 0.f));
+			LinePoints.Add(FVector2f(XPos, AllottedGeometry.Size.Y));
 
 			FSlateDrawElement::MakeLines( 
 				OutDrawElements,
@@ -1420,10 +1420,10 @@ FReply SAnimNotifyTrack::OnMouseButtonUp( const FGeometry& MyGeometry, const FPo
 	}
 	else if ( bLeftMouseButton )
 	{
-		FVector2D CursorPos = MouseEvent.GetScreenSpacePosition();
+		FVector2f CursorPos = MouseEvent.GetScreenSpacePosition();
 		CursorPos = MyGeometry.AbsoluteToLocal(CursorPos);
-		int32 NotifyIndex = GetHitNotifyNode(MyGeometry, CursorPos);
-		LastClickedTime = CalculateTime(MyGeometry, MouseEvent.GetScreenSpacePosition());
+		int32 NotifyIndex = GetHitNotifyNode(MyGeometry, FVector2D(CursorPos));
+		LastClickedTime = CalculateTime(MyGeometry, FVector2D(MouseEvent.GetScreenSpacePosition()));
 
 		if(NotifyIndex == INDEX_NONE)
 		{
@@ -1559,10 +1559,10 @@ TSharedPtr<SWidget> SAnimNotifyTrack::SummonContextMenu(const FGeometry& MyGeome
 
 	UAnimNotifyPanelContextMenuContext* MenuContext = NewObject<UAnimNotifyPanelContextMenuContext>();
 
-	FVector2D CursorPos = MouseEvent.GetScreenSpacePosition();
-	LastClickedTime = CalculateTime(MyGeometry, MouseEvent.GetScreenSpacePosition());
+	FVector2f CursorPos = MouseEvent.GetScreenSpacePosition();
+	LastClickedTime = CalculateTime(MyGeometry, FVector2D(MouseEvent.GetScreenSpacePosition()));
 
-	MenuContext->NodeIndex = GetHitNotifyNode(MyGeometry, MyGeometry.AbsoluteToLocal(CursorPos));
+	MenuContext->NodeIndex = GetHitNotifyNode(MyGeometry, FVector2D(MyGeometry.AbsoluteToLocal(CursorPos)));
 	MenuContext->NotifyTrack = SharedThis(this);
 	MenuContext->NodeObject = MenuContext->NodeIndex != INDEX_NONE ? NotifyNodes[MenuContext->NodeIndex]->NodeObjectInterface : nullptr;
 	MenuContext->NotifyEvent = MenuContext->NodeObject ? MenuContext->NodeObject->GetNotifyEvent() : nullptr;
@@ -1585,7 +1585,7 @@ TSharedPtr<SWidget> SAnimNotifyTrack::SummonContextMenu(const FGeometry& MyGeome
 
 	if (MenuWidget.IsValid())
 	{
-		const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+		const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
 
 		FSlateApplication::Get().PushMenu(
 			SharedThis(this),
@@ -2359,8 +2359,8 @@ FReply SAnimNotifyTrack::OnNotifyNodeDragStarted(TSharedRef<SAnimNotifyNode> Not
 		}
 
 		FVector2D DecoratorPosition = NodesToDrag[0]->GetWidgetPosition();
-		DecoratorPosition = CachedGeometry.LocalToAbsolute(DecoratorPosition);
-		return OnNodeDragStarted.Execute(NodesToDrag, DragBox, MouseEvent.GetScreenSpacePosition(), DecoratorPosition, bDragOnMarker);
+		DecoratorPosition = FVector2D(CachedGeometry.LocalToAbsolute(FVector2f(DecoratorPosition)));
+		return OnNodeDragStarted.Execute(NodesToDrag, DragBox, FVector2D(MouseEvent.GetScreenSpacePosition()), DecoratorPosition, bDragOnMarker);
 	}
 	else
 	{
@@ -2371,9 +2371,9 @@ FReply SAnimNotifyTrack::OnNotifyNodeDragStarted(TSharedRef<SAnimNotifyNode> Not
 
 FReply SAnimNotifyTrack::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	FVector2D CursorPos = MouseEvent.GetScreenSpacePosition();
+	FVector2f CursorPos = MouseEvent.GetScreenSpacePosition();
 	CursorPos = MyGeometry.AbsoluteToLocal(CursorPos);
-	int32 HitIndex = GetHitNotifyNode(MyGeometry, CursorPos);
+	int32 HitIndex = GetHitNotifyNode(MyGeometry, FVector2D(CursorPos));
 
 	if (HitIndex != INDEX_NONE)
 	{
@@ -2381,7 +2381,7 @@ FReply SAnimNotifyTrack::OnMouseButtonDown(const FGeometry& MyGeometry, const FP
 		{
 			// Hit a node, record the mouse position for use later so we can know when / where a
 			// drag happened on the node handles if necessary.
-			NotifyNodes[HitIndex]->SetLastMouseDownPosition(CursorPos);
+			NotifyNodes[HitIndex]->SetLastMouseDownPosition(FVector2D(CursorPos));
 
 			return FReply::Handled().DetectDrag(NotifyNodes[HitIndex].ToSharedRef(), EKeys::LeftMouseButton);
 		}
@@ -2399,7 +2399,7 @@ float SAnimNotifyTrack::CalculateTime(const FGeometry& MyGeometry, FVector2D Nod
 {
 	if (bInputIsAbsolute)
 	{
-		NodePos = MyGeometry.AbsoluteToLocal(NodePos);
+		NodePos = FVector2D(MyGeometry.AbsoluteToLocal(FVector2f(NodePos)));
 	}
 	FTrackScaleInfo ScaleInfo(ViewInputMin.Get(), ViewInputMax.Get(), 0, 0, MyGeometry.Size);
 	return FMath::Clamp<float>(ScaleInfo.LocalXToInput(static_cast<float>(NodePos.X)), 0.f, Sequence->GetPlayLength());
@@ -2420,7 +2420,7 @@ void SAnimNotifyTrack::HandleNodeDrop(TSharedPtr<SAnimNotifyNode> Node, float Of
 	}
 
 	// Apply the local-space Offset after converting the absolute screen position to local.
-	const float LocalX = static_cast<float>(GetCachedGeometry().AbsoluteToLocal(Node->GetScreenPosition()).X + Offset);
+	const float LocalX = static_cast<float>(GetCachedGeometry().AbsoluteToLocal(FVector2f(Node->GetScreenPosition())).X + Offset);
 	const float SnapTime = Node->GetLastSnappedTime();
 	const float Time = SnapTime != -1.0f ? SnapTime : GetCachedScaleInfo().LocalXToInput(LocalX);
 	Node->NodeObjectInterface->HandleDrop(Sequence, Time, TrackIndex);
@@ -2633,7 +2633,7 @@ void SAnimNotifyTrack::RefreshMarqueeSelectedNodes(const FSlateRect& Rect, FNoti
 	for(int32 Index = 0 ; Index < NotifyNodes.Num() ; ++Index)
 	{
 		TSharedPtr<SAnimNotifyNode> Node = NotifyNodes[Index];
-		FSlateRect NodeRect = FSlateRect(Node->GetWidgetPosition(), Node->GetWidgetPosition() + Node->GetSize());
+		FSlateRect NodeRect = FSlateRect(FVector2f(Node->GetWidgetPosition()), FVector2f(Node->GetWidgetPosition() + Node->GetSize()));
 
 		if(FSlateRect::DoRectanglesIntersect(Rect, NodeRect))
 		{
@@ -3128,7 +3128,7 @@ FReply SAnimNotifyPanel::OnNotifyNodeDragStarted(TArray<TSharedPtr<SAnimNotifyNo
 	FVector2D OverlayOrigin = Nodes[0]->GetScreenPosition();
 
 	// Track-local horizontal width of the selection — used downstream for track-local clamping math.
-	const float FirstNodeLocalX = PanelGeometry.AbsoluteToLocal(OverlayOrigin).X;
+	const float FirstNodeLocalX = PanelGeometry.AbsoluteToLocal(FVector2f(OverlayOrigin)).X;
 	float LocalMinX = FirstNodeLocalX;
 	float LocalMaxX = FirstNodeLocalX + Nodes[0]->GetDurationSize();
 
@@ -3136,7 +3136,7 @@ FReply SAnimNotifyPanel::OnNotifyNodeDragStarted(TArray<TSharedPtr<SAnimNotifyNo
 	{
 		const TSharedPtr<SAnimNotifyNode>& Node = Nodes[Idx];
 		const FVector2D NodeAbsPos = Node->GetScreenPosition();
-		const float NodeLocalX = PanelGeometry.AbsoluteToLocal(NodeAbsPos).X;
+		const float NodeLocalX = PanelGeometry.AbsoluteToLocal(FVector2f(NodeAbsPos)).X;
 		const float NodeDuration = Node->GetDurationSize();
 
 		OverlayOrigin = FVector2D::Min(OverlayOrigin, NodeAbsPos);
@@ -3689,7 +3689,7 @@ FReply SAnimNotifyPanel::OnMouseButtonDown(const FGeometry& MyGeometry, const FP
 			Track->AppendSelectedNodeWidgetsToArray(SelectedNodes);
 		}
 
-		Marquee.Start(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), Marquee.OperationTypeFromMouseEvent(MouseEvent), SelectedNodes);
+		Marquee.Start(FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())), Marquee.OperationTypeFromMouseEvent(MouseEvent), SelectedNodes);
 		if(Marquee.Operation == FNotifyMarqueeOperation::Replace)
 		{
 			// Remove and Add operations preserve selections, replace starts afresh
@@ -3736,8 +3736,8 @@ int32 SAnimNotifyPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 {
 	LayerId = SAnimTrackPanel::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 
-	FVector2D Origin = AllottedGeometry.AbsoluteToLocal(Marquee.Rect.GetUpperLeft());
-	FVector2D Extents = AllottedGeometry.AbsoluteToLocal(Marquee.Rect.GetSize());
+	FVector2f Origin = AllottedGeometry.AbsoluteToLocal(Marquee.Rect.GetUpperLeft());
+	FVector2f Extents = AllottedGeometry.AbsoluteToLocal(Marquee.Rect.GetSize());
 
 	if(Marquee.IsValid())
 	{
@@ -3772,7 +3772,7 @@ void SAnimNotifyPanel::RefreshMarqueeSelectedNodes(const FGeometry& PanelGeo)
 	if(Marquee.IsValid())
 	{
 		const FSlateRect MarqueeRect = Marquee.Rect.ToSlateRect();
-		const FVector2D MarqueeTopLeftAbsolute = PanelGeo.LocalToAbsolute(MarqueeRect.GetTopLeft());
+		const FVector2f MarqueeTopLeftAbsolute = PanelGeo.LocalToAbsolute(MarqueeRect.GetTopLeft());
 
 		for(TSharedPtr<SAnimNotifyTrack> Track : NotifyAnimTracks)
 		{

@@ -23,8 +23,8 @@ ANIMTIMELINE_IMPLEMENT_TRACK(FAnimTimelineTrack_Montage);
 
 namespace MontageSectionsConstants
 {
-	const FVector2D TextBorderMargin(2.0f, 2.0f);
-	const FVector2D TextOffset(2.0f, 2.0f);
+	const FVector2f TextBorderMargin(2.0f, 2.0f);
+	const FVector2f TextOffset(2.0f, 2.0f);
 }
 
 class SMontageSections : public SLeafWidget
@@ -154,14 +154,14 @@ class SMontageSections : public SLeafWidget
 				NameText = FText::FromName(CompositeSection.SectionName);
 			}
 
-			const FVector2D TextSize = FontMeasureService->Measure(NameText, LabelFont);
-			const FVector2D TextBorderSize = TextSize + (MontageSectionsConstants::TextBorderMargin * 2.0f);
+			const FVector2f TextSize = FontMeasureService->Measure(NameText, LabelFont);
+			const FVector2f TextBorderSize = TextSize + (MontageSectionsConstants::TextBorderMargin * 2.0f);
 
 			const FText IconText = GetSectionIconText(SectionIndex);
-			const FVector2D TextIconSize = FontMeasureService->Measure(IconText, LabelFont);
-			const FVector2D TextIconBorderSize = TextIconSize + (MontageSectionsConstants::TextBorderMargin * 2.0f);
+			const FVector2f TextIconSize = FontMeasureService->Measure(IconText, LabelFont);
+			const FVector2f TextIconBorderSize = TextIconSize + (MontageSectionsConstants::TextBorderMargin * 2.0f);
 
-			const FVector2D TotalBorderSize(TextBorderSize.X + TextIconBorderSize.X, FMath::Max(TextBorderSize.Y, TextIconBorderSize.Y));
+			const FVector2f TotalBorderSize(TextBorderSize.X + TextIconBorderSize.X, FMath::Max(TextBorderSize.Y, TextIconBorderSize.Y));
 
 			const float LabelPosX = ScaleInfo.InputToLocalX(DraggedSectionIndex == SectionIndex ? DraggedSectionTime : CompositeSection.GetTime());
 			const float LabelPosY = static_cast<float>((AllottedGeometry.GetLocalSize().Y * 0.5) - (TextBorderSize.Y * 0.5));
@@ -173,7 +173,7 @@ class SMontageSections : public SLeafWidget
 			FSlateDrawElement::MakeBox( 
 				OutDrawElements,
 				++LayerId,
-				AllottedGeometry.ToPaintGeometry(TotalBorderSize, FSlateLayoutTransform(FVector2D(bDrawLabelOnLeft ? LabelPosX - TotalBorderSize.X : LabelPosX, LabelPosY))),
+				AllottedGeometry.ToPaintGeometry(TotalBorderSize, FSlateLayoutTransform(FVector2f(bDrawLabelOnLeft ? LabelPosX - TotalBorderSize.X : LabelPosX, LabelPosY))),
 				BorderBrush,
 				ESlateDrawEffect::None,
 				SelectedSectionIndex == SectionIndex ? SelectedColor : MontageColor);
@@ -181,7 +181,7 @@ class SMontageSections : public SLeafWidget
 			FSlateDrawElement::MakeText( 
 				OutDrawElements,
 				++LayerId,
-				AllottedGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(FVector2D(bDrawLabelOnLeft ? (LabelPosX - TotalBorderSize.X) + MontageSectionsConstants::TextOffset.X : LabelPosX + MontageSectionsConstants::TextOffset.X, LabelPosY + MontageSectionsConstants::TextOffset.Y))),
+				AllottedGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(FVector2f(bDrawLabelOnLeft ? (LabelPosX - TotalBorderSize.X) + MontageSectionsConstants::TextOffset.X : LabelPosX + MontageSectionsConstants::TextOffset.X, LabelPosY + MontageSectionsConstants::TextOffset.Y))),
 				NameText,
 				LabelFont,
 				ESlateDrawEffect::None,
@@ -190,7 +190,7 @@ class SMontageSections : public SLeafWidget
 			FSlateDrawElement::MakeText( 
 				OutDrawElements,
 				++LayerId,
-				AllottedGeometry.ToPaintGeometry(TextIconSize, FSlateLayoutTransform(FVector2D(bDrawLabelOnLeft ? (LabelPosX - TotalBorderSize.X) + TextBorderSize.X + (MontageSectionsConstants::TextBorderMargin.X * 2.0f) + MontageSectionsConstants::TextOffset.X : LabelPosX + MontageSectionsConstants::TextOffset.X + (MontageSectionsConstants::TextBorderMargin.X * 2.0f) + TextBorderSize.X, IconPosY + MontageSectionsConstants::TextOffset.Y))),
+				AllottedGeometry.ToPaintGeometry(TextIconSize, FSlateLayoutTransform(FVector2f(bDrawLabelOnLeft ? (LabelPosX - TotalBorderSize.X) + TextBorderSize.X + (MontageSectionsConstants::TextBorderMargin.X * 2.0f) + MontageSectionsConstants::TextOffset.X : LabelPosX + MontageSectionsConstants::TextOffset.X + (MontageSectionsConstants::TextBorderMargin.X * 2.0f) + TextBorderSize.X, IconPosY + MontageSectionsConstants::TextOffset.Y))),
 				IconText,
 				IconFont,
 				ESlateDrawEffect::None,
@@ -215,14 +215,14 @@ class SMontageSections : public SLeafWidget
 			const FCompositeSection& CompositeSection = AnimMontage->CompositeSections[SectionIndex];
 
 			const FText NameText = FText::FromName(CompositeSection.SectionName);
-			const FVector2D TextSize = FontMeasureService->Measure(NameText, LabelFont);
-			const FVector2D TextBorderSize = TextSize + (MontageSectionsConstants::TextBorderMargin * 2.0f);
+			const FVector2f TextSize = FontMeasureService->Measure(NameText, LabelFont);
+			const FVector2f TextBorderSize = TextSize + (MontageSectionsConstants::TextBorderMargin * 2.0f);
 
 			const FText IconText = GetSectionIconText(SectionIndex);
-			const FVector2D TextIconSize = FontMeasureService->Measure(IconText, LabelFont);
-			const FVector2D TextIconBorderSize = TextIconSize + (MontageSectionsConstants::TextBorderMargin * 2.0f);
+			const FVector2f TextIconSize = FontMeasureService->Measure(IconText, LabelFont);
+			const FVector2f TextIconBorderSize = TextIconSize + (MontageSectionsConstants::TextBorderMargin * 2.0f);
 
-			const FVector2D TotalBorderSize(TextBorderSize.X + TextIconBorderSize.X, FMath::Max(TextBorderSize.Y, TextIconBorderSize.Y));
+			const FVector2f TotalBorderSize(TextBorderSize.X + TextIconBorderSize.X, FMath::Max(TextBorderSize.Y, TextIconBorderSize.Y));
 
 			const double LabelPosX = ScaleInfo.InputToLocalX(CompositeSection.GetTime());
 			const double LabelPosY = (MyGeometry.GetLocalSize().Y * 0.5) - (TotalBorderSize.Y * 0.5);
@@ -232,7 +232,7 @@ class SMontageSections : public SLeafWidget
 
 			const FGeometry LabelGeometry = MyGeometry.MakeChild(
 				TotalBorderSize,
-				FSlateLayoutTransform(FVector2D(bDrawLabelOnLeft ? LabelPosX - TotalBorderSize.X: LabelPosX, LabelPosY))
+				FSlateLayoutTransform(FVector2f(bDrawLabelOnLeft ? LabelPosX - TotalBorderSize.X: LabelPosX, LabelPosY))
 			);
 
 			if(LabelGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition()))

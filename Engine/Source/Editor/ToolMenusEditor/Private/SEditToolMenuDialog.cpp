@@ -336,7 +336,7 @@ FReply SMultiBlockDragHandle::OnDragDetected( const FGeometry& MyGeometry, const
 			Block->IsPartOfHeading(),
 			NAME_None, 
 			CustomDecorator,
-		FVector2D(MyGeometry.AbsolutePosition)-MouseEvent.GetScreenSpacePosition()
+		FVector2D(MyGeometry.AbsolutePosition) - FVector2D(MouseEvent.GetScreenSpacePosition())
 		);
 
 	NewOp->SetOnDropNotification( FSimpleDelegate::CreateSP( BaseWidget.Pin().ToSharedRef(), &SMultiBoxWidget::OnDropExternal ) );

@@ -23,7 +23,7 @@ TSharedRef<SWindow> SContentBrowserFavoriteItem::CreateAndShowWindow(const FArgu
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
 		.SizingRule(ESizingRule::FixedSize)
-		.ClientSize(FVector2D(400, 150));
+		.ClientSize(FVector2f(400, 150));
 
 	const TSharedRef<SContentBrowserFavoriteItem> Content = SArgumentNew(InArguments, SContentBrowserFavoriteItem, InItemToEdit);
 	Content->ParentWindowWeak = NewWindow;

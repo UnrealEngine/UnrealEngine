@@ -593,7 +593,7 @@ FReply FActorDetails::HandleAddOrViewEventForVariable(UBlueprint* BP, FMulticast
 
 	if (EventGraph && SignatureFunction && Property)
 	{
-		const FVector2D SpawnPos = EventGraph->GetGoodPlaceForNewNode();
+		const FVector2D SpawnPos = FVector2D(EventGraph->GetGoodPlaceForNewNode());
 
 		// Adding a bound dynatic delegate from the Actor that is based off this BP will always be in a self context
 		UK2Node_AddDelegate* TemplateNode = NewObject<UK2Node_AddDelegate>();

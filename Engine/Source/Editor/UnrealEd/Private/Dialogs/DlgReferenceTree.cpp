@@ -233,7 +233,7 @@ void SReferenceTree::OpenDialog(UObject* InObject)
 
 	Window = SNew(SWindow)
 		.Title(NSLOCTEXT("ReferenceTree", "ReferenceTree_Title", "Reference Tree"))
-		.ClientSize(FVector2D(300.0f, 400.0f))
+		.ClientSize(FVector2f(300.0f, 400.0f))
 		.SupportsMaximize(false) .SupportsMinimize(false)
 		[
 			SNew( SBorder )

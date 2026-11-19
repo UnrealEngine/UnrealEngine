@@ -79,7 +79,7 @@ FVector2D SCurveEditorViewContainer::ComputeDesiredSize(float) const
 		const SBoxPanel::FSlot& Child = Children[Index];
 		if (Child.GetWidget()->GetVisibility() != EVisibility::Collapsed)
 		{
-			const FVector2D& ChildDesiredSize = Child.GetWidget()->GetDesiredSize();
+			const FVector2D ChildDesiredSize = FVector2D(Child.GetWidget()->GetDesiredSize());
 
 			FMargin SlotPadding = Child.GetPadding();
 			MyDesiredSize.Y += SlotPadding.GetTotalSpaceAlong<Orient_Vertical>();
@@ -277,7 +277,7 @@ FReply SCurveEditorViewContainer::OnMouseButtonDown(const FGeometry& MyGeometry,
 {
 	bIsScrubbingTime = UE::CurveEditor::InputState::IsScrubTimeCommandPressed(FCurveEditorCommands::Get().ScrubTime);
 
-	FVector2D MousePixel = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2D MousePixel = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 	// Marquee Selection or time scrub
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
@@ -332,7 +332,7 @@ FReply SCurveEditorViewContainer::OnMouseButtonDoubleClick(const FGeometry& InMy
 
 FReply SCurveEditorViewContainer::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	FVector2D MousePixel = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2D MousePixel = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	FReply ToolReply = FReply::Unhandled();
 	bHadMouseMovesThisTick = true;
 	
@@ -382,7 +382,7 @@ void SCurveEditorViewContainer::OnFinishedPointerInput()
 
 FReply SCurveEditorViewContainer::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	FVector2D MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2D MousePosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 	FReply Reply = FReply::Unhandled();
 	if (DragOperation.IsSet())

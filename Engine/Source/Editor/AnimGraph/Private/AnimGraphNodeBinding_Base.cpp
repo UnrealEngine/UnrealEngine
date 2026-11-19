@@ -1195,13 +1195,13 @@ TSharedRef<SWidget> UAnimGraphNodeBinding_Base::MakePropertyBindingWidget(const 
 					{
 						const UAnimGraphNodeBinding_Base* Binding = CastChecked<UAnimGraphNodeBinding_Base>(FirstAnimGraphNode->GetBinding());
 						const FAnimGraphNodePropertyBinding* PropertyBindingPtr = Binding->PropertyBindings.Find(InArgs.BindingName);
-						FVector2D TextSize(0.0f, 0.0f);
+						FVector2f TextSize(0.0f, 0.0f);
 						if(PropertyBindingPtr)
 						{
 							const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 							TextSize = FontMeasureService->Measure(PropertyBindingPtr->CompiledContext, TextBlockStyle.Font);
 						}
-						return FSlateRenderTransform(FVector2D(0.0f, TextSize.Y - 1.0f));
+						return FSlateRenderTransform(FVector2f(0.0f, TextSize.Y - 1.0f));
 					})	
 					[
 						SNew(STextBlock)

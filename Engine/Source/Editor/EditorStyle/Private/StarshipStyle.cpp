@@ -7497,7 +7497,7 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		Set("ProjectBrowser.TableRow", ProjectBrowserTableRowStyle);
 
 		Set("ProjectBrowser.MajorCategory.ViewBorder", new FSlateRoundedBoxBrush(FStyleColors::Recessed, 4.0f));
-		Set("ProjectBrowser.MajorCategory.Size", FVector2D(304, 104));
+		Set("ProjectBrowser.MajorCategory.Size", FVector2f(304, 104));
 		Set("ProjectBrowser.MajorCategory.FallBackThumbnail", new IMAGE_BRUSH("Starship/Projects/CustomTemplate_2x", GetVector("ProjectBrowser.MajorCategory.Size")));
 
 		Set("ProjectBrowser.TileViewTooltip.ToolTipBorder", new FSlateColorBrush(FLinearColor::Black));
@@ -8662,7 +8662,7 @@ void FStarshipEditorStyle::FStyle::SetupUMGEditorStyles()
 
 void FStarshipEditorStyle::FStyle::SetupHomeScreenStyles()
 {
-	Set("HomeScreen.UnrealLogo", new IMAGE_BRUSH_SVG("Starship/HomeScreen/UnrealLogo", FVector2D(99.f, 120.f)));
+	Set("HomeScreen.UnrealLogo", new IMAGE_BRUSH_SVG("Starship/HomeScreen/UnrealLogo", FVector2f(99.f, 120.f)));
 	Set("HomeScreen.Home", new IMAGE_BRUSH_SVG("Starship/HomeScreen/Home", Icon20x20));
 	Set("HomeScreen.News", new IMAGE_BRUSH_SVG("Starship/HomeScreen/News", Icon20x20));
 	Set("HomeScreen.Rocket", new IMAGE_BRUSH_SVG("Starship/HomeScreen/Rocket", Icon20x20));
@@ -8686,7 +8686,7 @@ void FStarshipEditorStyle::FStyle::SetupHomeScreenStyles()
 	Set("HomeScreen.RecentProjects.Background", new FSlateRoundedBoxBrush(COLOR("#FFFFFF0D"), 16.f, FStyleColors::White25, 1.f));
 
 	Set("HomeScreen.NoInternet.Border", new FSlateRoundedBoxBrush(FStyleColors::Panel, 8.f, FStyleColors::InputOutline, 1.f));
-	Set("HomeScreen.NoInternet.Icon", new IMAGE_BRUSH_SVG("Starship/HomeScreen/NoInternet", FVector2D(24.f, 20.f)));
+	Set("HomeScreen.NoInternet.Icon", new IMAGE_BRUSH_SVG("Starship/HomeScreen/NoInternet", FVector2f(24.f, 20.f)));
 
 	FSlateFontInfo NewAndCreateProjectButtonFont = DEFAULT_FONT("Regular", 11);
     Set("HomeScreen.Font.NewAndCreateButton", NewAndCreateProjectButtonFont);

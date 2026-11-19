@@ -119,10 +119,10 @@ namespace UE::Sequencer
 				const float EndTime = RelativeTimeToPixel.PixelToSeconds(AllottedGeometry.GetLocalSize().X);
 				const float SectionDuration = EndTime - StartTime;
 
-				FVector2D GradientSize = AllottedGeometry.GetLocalSize() - FVector2D(2.f, 0.f);
+				FVector2f GradientSize = AllottedGeometry.GetLocalSize() - FVector2f(2.f, 0.f);
 				if (GradientSize.X >= 1.f)
 				{
-					FPaintGeometry PaintGeometry = AllottedGeometry.ToPaintGeometry(GradientSize, FSlateLayoutTransform(FVector2D(1.f, 1.f)));
+					FPaintGeometry PaintGeometry = AllottedGeometry.ToPaintGeometry(GradientSize, FSlateLayoutTransform(FVector2f(1.f, 1.f)));
 
 					// If we are showing a background pattern and the colors is transparent, draw a checker pattern
 					FSlateDrawElement::MakeBox(

@@ -305,7 +305,7 @@ void FConsolidateToolWindow::AddConsolidationObjects( const TArray<UObject*>& In
 		//Create a new window
 		TSharedRef<SWindow> NewWindow = SNew(SWindow)
 			.Title(LOCTEXT("Consolidate_Title", "Replace References"))
-			.ClientSize( FVector2D(768,300) )
+			.ClientSize( FVector2f(768,300) )
 			.SupportsMinimize(false)
 			.SupportsMaximize(false);
 

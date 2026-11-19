@@ -299,7 +299,7 @@ void FAnimationModifiersModule::ShowAddAnimationModifierWindow(const TArray<UAni
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(LOCTEXT("WindowTitle", "Add Animation Modifier(s)"))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(500, 500));
+		.ClientSize(FVector2f(500, 500));
 
 	Window->SetContent
 	(
@@ -326,7 +326,7 @@ void FAnimationModifiersModule::ShowRemoveAnimationModifierWindow(const TArray<U
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(LOCTEXT("RemoveModifiersWindowTitle", "Remove Animation Modifier(s)"))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(500, 500));
+		.ClientSize(FVector2f(500, 500));
 
 	Window->SetContent
 	(

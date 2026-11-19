@@ -16,7 +16,7 @@ void SHLODWipeHandle::Construct(const FArguments& InArgs)
 
 int32 SHLODWipeHandle::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+	const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
 
 	// Draw a 2px vertical line centered in the hit area
 	const float LineOffset = (LocalSize.X - WipeLineVisualWidth) * 0.5f;
@@ -24,7 +24,7 @@ int32 SHLODWipeHandle::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		LayerId,
-		AllottedGeometry.ToPaintGeometry(FVector2D(WipeLineVisualWidth, LocalSize.Y), FSlateLayoutTransform(FVector2D(LineOffset, 0.0f))),
+		AllottedGeometry.ToPaintGeometry(FVector2f(WipeLineVisualWidth, LocalSize.Y), FSlateLayoutTransform(FVector2f(LineOffset, 0.0f))),
 		FCoreStyle::Get().GetBrush("WhiteBrush"),
 		ESlateDrawEffect::None,
 		FLinearColor(1.0f, 1.0f, 1.0f, 0.7f)
@@ -69,7 +69,7 @@ FReply SHLODWipeHandle::OnMouseMove(const FGeometry& MyGeometry, const FPointerE
 		if (ParentWidget.IsValid())
 		{
 			FGeometry ParentGeometry = ParentWidget->GetTickSpaceGeometry();
-			FVector2D LocalMousePos = ParentGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			FVector2f LocalMousePos = ParentGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 			float ParentWidth = ParentGeometry.GetLocalSize().X;
 
 			if (ParentWidth > 0.0f)

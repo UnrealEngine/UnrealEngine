@@ -49,8 +49,8 @@ class FSlateStyleSet;
 struct FGraphPanelPinConnectionFactory;
 
 // Setup icon sizes
-static const FVector2D Icon16 = FVector2D(16.0f, 16.0f);
-static const FVector2D Icon64 = FVector2D(64.0f, 64.0f);
+static const FVector2f Icon16 = FVector2f(16.0f, 16.0f);
+static const FVector2f Icon64 = FVector2f(64.0f, 64.0f);
 
 // Preprocessor macro to make defining audio icons simple...
 

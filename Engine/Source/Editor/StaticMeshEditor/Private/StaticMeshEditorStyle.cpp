@@ -14,8 +14,8 @@ FName FStaticMeshEditorStyle::StyleName("StaticMeshEditorStyle");
 FStaticMeshEditorStyle::FStaticMeshEditorStyle()
 	: FSlateStyleSet(StyleName)
 {
-	const FVector2D IconSize(16.0f, 16.0f);
-	const FVector2D ToolbarIconSize(20.0f, 20.0f);
+	const FVector2f IconSize(16.0f, 16.0f);
+	const FVector2f ToolbarIconSize(20.0f, 20.0f);
 
 	SetContentRoot(FPaths::EngineContentDir() / TEXT("Slate/Starship/StaticMeshEditor"));
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));

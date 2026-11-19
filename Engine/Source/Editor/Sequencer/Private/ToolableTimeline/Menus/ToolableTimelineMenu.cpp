@@ -377,8 +377,8 @@ bool FToolableTimelineMenu::AddMarkedFramesSection(UToolMenu* const InMenu)
 
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Resolved->Timeline->GetTimeSliderController();
 
-	const FToolableTimeSliderController::FScrubRangeToScreen RangeToScreen = FToolableTimeSliderController::FScrubRangeToScreen(TimeSliderController->GetViewRange(), Resolved->MenuContext.Geometry.Size);
-	const FVector2D MouseLocalPosition = Resolved->MenuContext.Geometry.AbsoluteToLocal(Resolved->MenuContext.PointerEvent.GetScreenSpacePosition());
+	const FToolableTimeSliderController::FScrubRangeToScreen RangeToScreen = FToolableTimeSliderController::FScrubRangeToScreen(TimeSliderController->GetViewRange(), FVector2D(Resolved->MenuContext.Geometry.Size));
+	const FVector2D MouseLocalPosition = FVector2D(Resolved->MenuContext.Geometry.AbsoluteToLocal(Resolved->MenuContext.PointerEvent.GetScreenSpacePosition()));
 
 	int32 MarkedIndex = INDEX_NONE;
 	constexpr bool bTestLabelBox = true;

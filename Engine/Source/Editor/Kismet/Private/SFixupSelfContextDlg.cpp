@@ -176,7 +176,7 @@ bool SFixupSelfContextDialog::CreateModal(const TArray<UK2Node_CallFunction*>& N
 	Window = SNew(SWindow)
 		.Title(LOCTEXT("FixupReferencesTitle", "Fix Self Context Function References"))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(400.f, 300.f))
+		.ClientSize(FVector2f(400.f, 300.f))
 		.SupportsMaximize(true)
 		.SupportsMinimize(false)
 		.HasCloseButton(false)
@@ -307,7 +307,7 @@ void SFixupSelfContextDialog::CreateMissingFunctions(FListViewItem FuncToFix)
 		UEdGraph* EventGraph = FBlueprintEditorUtils::FindEventGraph(BP);
 
 		UK2Node_CustomEvent* NewNode = UK2Node_CustomEvent::CreateFromFunction(
-			EventGraph->GetGoodPlaceForNewNode(),
+			FVector2D(EventGraph->GetGoodPlaceForNewNode()),
 			EventGraph,
 			FuncToFix->FuncName.ToString(),
 			OriginalEventFunc

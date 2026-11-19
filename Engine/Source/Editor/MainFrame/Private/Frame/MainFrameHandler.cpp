@@ -134,7 +134,7 @@ void FMainFrameHandler::ShutDownEditor()
 		// Keep position in screen pixels so DPI scaling cannot change the target monitor.
 		const float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(WindowRect.Left, WindowRect.Top);
 
-		FRootWindowLocation RootWindowLocation(FVector2D(WindowRect.Left, WindowRect.Top), WindowRect.GetSize() / DPIScale, RootWindow->IsWindowMaximized());
+		FRootWindowLocation RootWindowLocation(FVector2D(WindowRect.Left, WindowRect.Top), FVector2D(WindowRect.GetSize() / DPIScale), RootWindow->IsWindowMaximized());
 		RootWindowLocation.SaveToIni();
 	}
 

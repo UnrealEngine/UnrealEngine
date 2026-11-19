@@ -134,12 +134,12 @@ int32 SOutlinerViewRow::OnPaintDropIndicator(EItemDropZone InItemDropZone, const
 
 	// Offset by the indentation amount
 	static float OffsetX = 10.0f;
-	FVector2D Offset(OffsetX * GetIndentLevel(), 0.f);
+	FVector2f Offset(OffsetX * GetIndentLevel(), 0.f);
 	FSlateDrawElement::MakeBox
 	(
 		OutDrawElements,
 		LayerId++,
-		AllottedGeometry.ToPaintGeometry(FVector2D(AllottedGeometry.GetLocalSize() - Offset), FSlateLayoutTransform(Offset)),
+		AllottedGeometry.ToPaintGeometry(AllottedGeometry.GetLocalSize() - Offset,FSlateLayoutTransform(Offset)),
 		DropIndicatorBrush,
 		ESlateDrawEffect::None,
 		DropIndicatorBrush->GetTint(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint()

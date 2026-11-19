@@ -629,7 +629,7 @@ bool FSourceControlWindows::PromptForRevert( const TArray<FString>& InPackageNam
 	{
 		TSharedRef<SWindow> NewWindow = SNew(SWindow)
 			.Title( NSLOCTEXT("SourceControl.RevertWindow", "Title", "Revert Files") )
-			.ClientSize(FVector2D(640.0f, 492.0f))
+			.ClientSize(FVector2f(640.0f, 492.0f))
 			.SupportsMinimize(false) 
 			.SupportsMaximize(false);
 

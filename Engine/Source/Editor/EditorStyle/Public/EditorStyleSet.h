@@ -70,7 +70,7 @@ public:
 	UE_DEPRECATED(5.1, "FEditorStyle::GetVector() is deprecated, use FAppStyle::GetVector() instead.")
 	static FVector2D GetVector( FName PropertyName, const ANSICHAR* Specifier = NULL ) 
 	{
-		return FAppStyle::Get().GetVector( PropertyName, Specifier );
+		return FVector2D(FAppStyle::Get().GetVector( PropertyName, Specifier ));
 	}
 
 	UE_DEPRECATED(5.1, "FEditorStyle::GetColor() is deprecated, use FAppStyle::GetColor() instead.")

@@ -676,7 +676,7 @@ public:
 
 		if (ColumnWidget != nullptr)
 		{
-			return (*ColumnWidget)->GetDesiredSize();
+			return FVector2D((*ColumnWidget)->GetDesiredSize());
 		}
 
 		return FVector2D::ZeroVector; 
@@ -1073,7 +1073,7 @@ public:
 
 		if (ColumnWidget != nullptr)
 		{
-			return (*ColumnWidget)->GetDesiredSize();
+			return FVector2D((*ColumnWidget)->GetDesiredSize());
 		}
 
 		return FVector2D::ZeroVector; 

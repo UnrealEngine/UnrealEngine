@@ -18,7 +18,7 @@ void SAddContentDialog::Construct(const FArguments& InArgs)
 	SWindow::Construct(SWindow::FArguments()
 		.Title(LOCTEXT("AddContentDialogTitle", "Add Content to the Project"))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(900, 500))
+		.ClientSize(FVector2f(900, 500))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		[

@@ -695,7 +695,7 @@ void SSelectFolderDlg::Construct(const FArguments& InArgs)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		//.SizingRule( ESizingRule::Autosized )
-		.ClientSize(FVector2D(450, 450))
+		.ClientSize(FVector2f(450, 450))
 		[
 			SNew(SVerticalBox)
 
@@ -811,10 +811,10 @@ void SReplaceMissingSkeletonDialog::Construct(const FArguments& InArgs)
 
 	SWindow::Construct(SWindow::FArguments()
 		.Title(LOCTEXT("ReplaceSkeletonOptions", "Pick Replacement Skeleton"))
-		.ClientSize(FVector2D(500, 600))
+		.ClientSize(FVector2f(500, 600))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
-		.ClientSize(FVector2D(450, 450))
+		.ClientSize(FVector2f(450, 450))
 		[
 			SNew(SVerticalBox)
 

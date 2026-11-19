@@ -1150,7 +1150,7 @@ TSharedRef<SWindow> UE::Private::CreateModalDialogWindow(
 		.SizingRule(Sizing)
 		.MinWidth(MinDimensions.X)
 		.MinHeight(MinDimensions.Y)
-		.ClientSize(MinDimensions)
+		.ClientSize(FVector2f(MinDimensions))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
 		.HasCloseButton(false)

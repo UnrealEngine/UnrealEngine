@@ -317,7 +317,7 @@ protected:
 	virtual TSharedPtr<SWidget>				SummonContextMenu(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 	float									GetNodeDragDropDataPos( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) const;
 	float									GetSnappedPosForLocalPos( const FGeometry& MyGeometry, float TrackPos) const;
-	void									UpdateDraggableBarIndex( const FGeometry& MyGeometry, FVector2D CursorScreenPos );
+	void									UpdateDraggableBarIndex( const FGeometry& MyGeometry, FVector2f CursorScreenPos );
 	float									DataToLocalX( float Data, const FGeometry& MyGeometry ) const;
 	float									LocalToDataX( float Input, const FGeometry& MyGeometry ) const;
 	

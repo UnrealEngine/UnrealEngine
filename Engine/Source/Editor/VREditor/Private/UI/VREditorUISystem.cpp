@@ -415,8 +415,8 @@ void UVREditorUISystem::OnPreviewInputAction(FEditorViewportClient& ViewportClie
 					TSet<FKey> PressedButtons;
 					FPointerEvent PointerEvent(
 						1 + (uint8)VREditorInteractor->GetControllerSide(),
-						FVector2D::ZeroVector,
-						FVector2D::ZeroVector,
+						FVector2f::ZeroVector,
+						FVector2f::ZeroVector,
 						PressedButtons,
 						bIsRightClicking ? EKeys::RightMouseButton : EKeys::LeftMouseButton,
 						0.0f,	// Wheel delta
@@ -475,8 +475,8 @@ void UVREditorUISystem::OnPreviewInputAction(FEditorViewportClient& ViewportClie
 
 							FPointerEvent PointerEvent(
 								1 + (uint8)VREditorInteractor->GetControllerSide(),
-								LocalHitLocation,
-								LastLocalHitLocation,
+								FVector2f(LocalHitLocation),
+								FVector2f(LastLocalHitLocation),
 								PressedButtons,
 								bIsRightClicking ? EKeys::RightMouseButton : EKeys::LeftMouseButton,
 								0.0f,	// Wheel delta
@@ -563,8 +563,8 @@ void UVREditorUISystem::OnPreviewInputAction(FEditorViewportClient& ViewportClie
 				TSet<FKey> PressedButtons;
 				FPointerEvent PointerEvent(
 					1 + (uint8)VREditorInteractor->GetControllerSide(),
-					FVector2D::ZeroVector,
-					FVector2D::ZeroVector,
+					FVector2f::ZeroVector,
+					FVector2f::ZeroVector,
 					PressedButtons,
 					bWasRightClicking ? EKeys::RightMouseButton : EKeys::LeftMouseButton,
 					0.0f,	// Wheel delta
@@ -651,9 +651,9 @@ void UVREditorUISystem::OnVRHoverUpdate(UViewportInteractor* Interactor, FVector
 
 							FPointerEvent PointerEvent(
 								1 + (uint8)VREditorInteractor->GetControllerSide(),
-								LocalHitLocation,
-								LastLocalHitLocation,
-								LocalHitLocation - LastLocalHitLocation,
+								FVector2f(LocalHitLocation),
+								FVector2f(LastLocalHitLocation),
+								FVector2f(LocalHitLocation - LastLocalHitLocation),
 								PressedButtons,
 								FModifierKeysState());
 
@@ -695,8 +695,8 @@ void UVREditorUISystem::OnVRHoverUpdate(UViewportInteractor* Interactor, FVector
 								{
 									FPointerEvent MouseWheelEvent(
 										1 + (uint8)VREditorInteractor->GetControllerSide(),
-										LocalHitLocation,
-										LastLocalHitLocation,
+										FVector2f(LocalHitLocation),
+										FVector2f(LastLocalHitLocation),
 										PressedButtons,
 										EKeys::MouseWheelAxis,
 										ScrollDelta,
@@ -728,8 +728,8 @@ void UVREditorUISystem::OnVRHoverUpdate(UViewportInteractor* Interactor, FVector
 									{
 										FPointerEvent MouseWheelEvent(
 											1 + (uint8)VREditorInteractor->GetControllerSide(),
-											LocalHitLocation,
-											LastLocalHitLocation,
+											FVector2f(LocalHitLocation),
+											FVector2f(LastLocalHitLocation),
 											PressedButtons,
 											EKeys::MouseWheelAxis,
 											ScrollDelta,
@@ -770,9 +770,9 @@ void UVREditorUISystem::OnVRHoverUpdate(UViewportInteractor* Interactor, FVector
 			TSet<FKey> PressedButtons;
 			FPointerEvent PointerEvent(
 				1 + (uint8)VREditorInteractor->GetControllerSide(),
-				LastLocalHitLocation,
-				LastLocalHitLocation,
-				FVector2D::ZeroVector,
+				FVector2f(LastLocalHitLocation),
+				FVector2f(LastLocalHitLocation),
+				FVector2f::ZeroVector,
 				PressedButtons,
 				FModifierKeysState() );
 

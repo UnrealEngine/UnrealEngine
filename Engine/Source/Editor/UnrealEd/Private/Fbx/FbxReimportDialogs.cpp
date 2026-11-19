@@ -174,7 +174,7 @@ void FFbxImporter::ShowFbxSkeletonConflictWindow(USkeletalMesh* SkeletalMesh, US
 		.Title(NSLOCTEXT("UnrealEd", "FbxCompareWindowTitle", "Reimport Reports"))
 		.AutoCenter(EAutoCenter::PreferredWorkArea)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(600, 650))
+		.ClientSize(FVector2f(600, 650))
 		.MinWidth(600)
 		.MinHeight(650);
 
@@ -342,7 +342,7 @@ void FFbxImporter::ShowFbxMaterialConflictWindow(const TArray<TMaterialType>& In
 		.Title(WindowTitle)
 		.AutoCenter(EAutoCenter::PreferredWorkArea)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(700, 350))
+		.ClientSize(FVector2f(700, 350))
 		.HasCloseButton(false)
 		.MinWidth(700)
 		.MinHeight(350);

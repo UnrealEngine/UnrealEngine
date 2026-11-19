@@ -457,7 +457,7 @@ TSharedPtr<FSlateDynamicImageBrush> FUDNParser::GetDynamicBrushFromImagePath(FSt
 				else
 				{
 					FIntPoint Size = Renderer->GenerateDynamicImageResource(BrushName);
-					return MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2D(Size.X, Size.Y)));
+					return MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2f(Size.X, Size.Y)));
 				}
 			}
 		}

@@ -3408,8 +3408,8 @@ TSharedRef<SPIEViewport> UEditorEngine::GeneratePIEViewportWindow(const FRequest
 		PieWindow = SNew(SWindow)
 			.Title(ViewportName)
 			.Tag("PIEWindow")
-			.ScreenPosition(FVector2D(WindowPosition.X, WindowPosition.Y))
-			.ClientSize(FVector2D(WindowSize.X, WindowSize.Y))	
+			.ScreenPosition(FVector2f(WindowPosition.X, WindowPosition.Y))
+			.ClientSize(FVector2f(WindowSize.X, WindowSize.Y))	
 			.AutoCenter(bCenterNewWindowOverride ? EAutoCenter::PreferredWorkArea : EAutoCenter::None)
 			.UseOSWindowBorder(bUseOSWndBorder)
 			.SaneWindowPlacement(bSaneWindowPlacement)
@@ -3490,7 +3490,7 @@ TSharedRef<SPIEViewport> UEditorEngine::GeneratePIEViewportWindow(const FRequest
 			static void OnPIEWindowClosed(const TSharedRef<SWindow>& WindowBeingClosed, TWeakPtr<SViewport> PIEViewportWidget, TWeakObjectPtr<UEditorEngine> OwningEditorEngine, int32 ViewportIndex, bool bRestoreRootWindow, FDelegateHandle PreviewPlatformChangedHandle)
 			{
 				// Save off the window position
-				const FVector2D PIEWindowPos = WindowBeingClosed->GetLocalToScreenTransform().GetTranslation();
+				const FVector2f PIEWindowPos = WindowBeingClosed->GetLocalToScreenTransform().GetTranslation();
 
 				FIntPoint WindowSize = FIntPoint(WindowBeingClosed->GetClientSizeInScreen().X, WindowBeingClosed->GetClientSizeInScreen().Y);
 				FIntPoint WindowPosition = FIntPoint(PIEWindowPos.X, PIEWindowPos.Y);

@@ -176,8 +176,8 @@ FGeometry SSequencerEvaluationTemplateDebugVisualizer::GetSegmentGeometry(const 
 	float SectionLength = FMath::Max(MinSectionWidth, PixelEndX - PixelStartX);
 
 	return AllottedGeometry.MakeChild(
-		FVector2D(SectionLength, FMath::Max(Slot.GetDesiredSize().Y, 20.f)),
-		FSlateLayoutTransform(FVector2D(PixelStartX, 0))
+		FVector2f(SectionLength, FMath::Max(Slot.GetDesiredSize().Y, 20.f)),
+		FSlateLayoutTransform(FVector2f(PixelStartX, 0))
 		);
 }
 
@@ -267,7 +267,7 @@ void SSequencerEvaluationTemplateDebugVisualizer::OnArrangeChildren( const FGeom
  			{
  				ArrangedChildren.AddWidget( 
  					WidgetVisibility, 
- 					AllottedGeometry.MakeChild(Child, FVector2D(SegmentGeometry.Position), SegmentGeometry.GetLocalSize())
+ 					AllottedGeometry.MakeChild(Child, FVector2f(SegmentGeometry.Position), SegmentGeometry.GetLocalSize())
  					);
  			}
  		}
@@ -555,8 +555,8 @@ FGeometry SSequencerEntityComponentSystemDebugVisualizer::GetSegmentGeometry(con
 	float SectionLength = FMath::Max(MinSectionWidth, PixelEndX - PixelStartX);
 
 	return AllottedGeometry.MakeChild(
-		FVector2D(SectionLength, FMath::Max(Slot.GetDesiredSize().Y, 20.f)),
-		FSlateLayoutTransform(FVector2D(PixelStartX, 0))
+		FVector2f(SectionLength, FMath::Max(Slot.GetDesiredSize().Y, 20.f)),
+		FSlateLayoutTransform(FVector2f(PixelStartX, 0))
 		);
 }
 
@@ -625,7 +625,7 @@ void SSequencerEntityComponentSystemDebugVisualizer::OnArrangeChildren( const FG
  			{
  				ArrangedChildren.AddWidget( 
  					WidgetVisibility, 
- 					AllottedGeometry.MakeChild(Child, FVector2D(SegmentGeometry.Position), SegmentGeometry.GetLocalSize())
+ 					AllottedGeometry.MakeChild(Child, FVector2f(SegmentGeometry.Position), SegmentGeometry.GetLocalSize())
  					);
  			}
  		}

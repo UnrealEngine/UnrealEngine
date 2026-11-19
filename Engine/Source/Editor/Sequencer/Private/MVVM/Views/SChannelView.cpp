@@ -283,7 +283,7 @@ FReply SChannelView::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoint
 
 		// Generate a key and set it as the PressedKey
 		TArray<FSequencerSelectedKey> NewKeys;
-		CreateKeysUnderMouse(MouseEvent.GetScreenSpacePosition(), MyGeometry, HoveredKeys, NewKeys);
+		CreateKeysUnderMouse(FVector2D(MouseEvent.GetScreenSpacePosition()), MyGeometry, HoveredKeys, NewKeys);
 
 		if (NewKeys.Num())
 		{
@@ -341,7 +341,7 @@ FReply SChannelView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEven
 	TSharedPtr<FKeyBarHotspot> KeyBarHotspot = HotspotCast<FKeyBarHotspot>(TrackArea->GetHotspot());
 	
 	const FTimeToPixel RelativeTimeToPixel = GetRelativeTimeToPixel();
-	const FVector2D    MousePixel          = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	const FVector2D    MousePixel          = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	const float        HalfHeightPx        = MyGeometry.GetLocalSize().Y*.5f;
 
 
@@ -375,7 +375,7 @@ FReply SChannelView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEven
 	}
 
 	TArray<FSequencerSelectedKey> KeysUnderMouse;
-	GetKeysUnderMouse(MouseEvent.GetScreenSpacePosition(), MyGeometry, KeysUnderMouse);
+	GetKeysUnderMouse(FVector2D(MouseEvent.GetScreenSpacePosition()), MyGeometry, KeysUnderMouse);
 
 	// If we are hovering over a new key, set that as the hotspot
 	if (KeysUnderMouse.Num())
@@ -478,7 +478,7 @@ FReply SChannelView::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const
 	if(MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		TArray<FSequencerSelectedKey> Keys;
-		GetKeysUnderMouse(MouseEvent.GetScreenSpacePosition(), MyGeometry, Keys);
+		GetKeysUnderMouse(FVector2D(MouseEvent.GetScreenSpacePosition()), MyGeometry, Keys);
 		TArray<FKeyHandle> KeyHandles;
 		for (FSequencerSelectedKey Key : Keys)
 		{
@@ -534,8 +534,8 @@ int32 SChannelView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 	// Make the time <-> pixel converter relative to the section range rather than the view range
 	FTimeToPixel RelativeTimeToPixel = GetRelativeTimeToPixel();
 
-	FVector2D TopLeft = AllottedGeometry.AbsoluteToLocal(MyCullingRect.GetTopLeft());
-	FVector2D BottomRight = AllottedGeometry.AbsoluteToLocal(MyCullingRect.GetBottomRight());
+	FVector2D TopLeft = FVector2D(AllottedGeometry.AbsoluteToLocal(MyCullingRect.GetTopLeft()));
+	FVector2D BottomRight = FVector2D(AllottedGeometry.AbsoluteToLocal(MyCullingRect.GetBottomRight()));
 
 	TRange<FFrameTime> VisibleRange = TRange<FFrameTime>(
 		RelativeTimeToPixel.PixelToFrame(TopLeft.X),
@@ -722,7 +722,7 @@ void SChannelView::GetKeysUnderMouse(const FVector2D& MousePosition, const FGeom
 	}
 
 	const float HalfHeightPx = AllottedGeometry.GetLocalSize().Y*.5f;
-	const FVector2D MousePixel = AllottedGeometry.AbsoluteToLocal(MousePosition);
+	const FVector2D MousePixel = FVector2D(AllottedGeometry.AbsoluteToLocal(FVector2f(MousePosition)));
 
 	// Keys always render in the middle of the geometry so do a quick vertical test first
 	if (FMath::Abs(MousePixel.Y - HalfHeightPx) <= KeyRendererCache->KeySizePx.Y*.5f)
@@ -793,7 +793,7 @@ void SChannelView::CreateKeysUnderMouse(const FVector2D& MousePosition, const FG
 		TViewModelPtr<ITrackExtension>      TrackModel             = Section->FindAncestorOfType<ITrackExtension>();
 		TSharedPtr<IObjectBindingExtension> ObjectBindingExtension = Section->FindAncestorOfType<IObjectBindingExtension>();
 
-		FVector2D LocalSpaceMousePosition = AllottedGeometry.AbsoluteToLocal(MousePosition);
+		FVector2D LocalSpaceMousePosition = FVector2D(AllottedGeometry.AbsoluteToLocal(FVector2f(MousePosition)));
 		const FFrameTime CurrentTime = RelativeTimeToPixel.PixelToFrame(LocalSpaceMousePosition.X);
 
 		TArray<TSharedRef<IKeyArea>> ValidKeyAreasUnderCursor;

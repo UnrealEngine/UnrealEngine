@@ -200,7 +200,7 @@ bool FSequencerMarkedFrameDetailsLockReappliedOnRetargetTest::RunTest(const FStr
 		[
 			AddDialog
 		];
-	Window->Resize(FVector2D(600.f, 400.f));
+	Window->Resize(FVector2f(600.f, 400.f));
 	State->Window = Window;
 
 	TestDialogFrameRows(*this, TEXT("Locked: the add dialog's frame rows are enabled for the mark being created")

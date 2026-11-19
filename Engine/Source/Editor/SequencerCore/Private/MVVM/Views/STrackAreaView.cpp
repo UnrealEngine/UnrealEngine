@@ -229,8 +229,8 @@ void STrackAreaView::OnArrangeChildren( const FGeometry& AllottedGeometry, FArra
 		ArrangedChildren.AddWidget(ChildVisibility,
 			AllottedGeometry.MakeChild(
 				CurChild.GetWidget(),
-				FVector2D(XResult.Offset,YResult.Offset),
-				FVector2D(XResult.Size, YResult.Size)
+				FVector2f(XResult.Size, YResult.Size),
+				FSlateLayoutTransform(FVector2f(XResult.Offset,YResult.Offset))
 			)
 		);
 	}
@@ -247,7 +247,7 @@ FVector2D STrackAreaView::ComputeDesiredSize( float ) const
 		const EVisibility ChildVisibilty = CurChild.GetWidget()->GetVisibility();
 		if (ChildVisibilty != EVisibility::Collapsed)
 		{
-			FVector2D ChildDesiredSize = CurChild.GetWidget()->GetDesiredSize();
+			FVector2f ChildDesiredSize =CurChild.GetWidget()->GetDesiredSize();
 			MaxSize.X = FMath::Max(MaxSize.X, ChildDesiredSize.X);
 			MaxSize.Y = FMath::Max(MaxSize.Y, ChildDesiredSize.Y);
 		}
@@ -633,7 +633,7 @@ FCursorReply STrackAreaView::OnCursorQuery( const FGeometry& MyGeometry, const F
 
 void STrackAreaView::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
-	FVector2D Size = AllottedGeometry.GetLocalSize();
+	FVector2D Size = FVector2D(AllottedGeometry.GetLocalSize());
 
 	if (!IsPinned() && SizeLastFrame.IsSet() && Size.X >= 1.0 && Size.X != SizeLastFrame->X)
 	{

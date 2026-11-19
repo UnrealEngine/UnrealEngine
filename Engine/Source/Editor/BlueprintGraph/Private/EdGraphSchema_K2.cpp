@@ -5866,7 +5866,7 @@ void UEdGraphSchema_K2::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, c
 			{
 				if (!AssetReferenceFilter || AssetReferenceFilter->PassesFilter(AssetData))
 				{
-					GraphActions->TryCreatingAssetNode(AssetData, Graph, FDeprecateSlateVector2D(GraphPosition), EK2NewNodeFlags::SelectNewNode);
+					GraphActions->TryCreatingAssetNode(AssetData, Graph, FVector2D(GraphPosition), EK2NewNodeFlags::SelectNewNode);
 				}
 			}
 		}
@@ -5923,7 +5923,7 @@ void UEdGraphSchema_K2::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, c
 				{
 					IBlueprintNodeBinder::FBindingSet Bindings;
 					Bindings.Add(Asset);
-					Spawner->Invoke(Graph, Bindings, FDeprecateSlateVector2D(GraphPosition));
+					Spawner->Invoke(Graph, Bindings, FVector2D(GraphPosition));
 				}
 				else
 				{
@@ -7642,7 +7642,7 @@ void UEdGraphSchema_K2::OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGraphP
 	UEdGraph* ParentGraph = PinA->GetOwningNode()->GetGraph();
 	if (!FBlueprintEditorUtils::IsGraphReadOnly(ParentGraph))
 	{
-		UK2Node_Knot* NewKnot = FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_Knot>(ParentGraph, FDeprecateSlateVector2D(KnotTopLeft), EK2NewNodeFlags::SelectNewNode);
+		UK2Node_Knot* NewKnot = FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_Knot>(ParentGraph, FVector2D(KnotTopLeft), EK2NewNodeFlags::SelectNewNode);
 
 		// Move the connections across (only notifying the knot, as the other two didn't really change)
 		PinA->BreakLinkTo(PinB);

@@ -3397,7 +3397,7 @@ namespace ObjectTools
 
 		if (bShowConfirmation)
 		{
-			const FVector2D DEFAULT_WINDOW_SIZE = FVector2D(600, 700);
+			const FVector2f DEFAULT_WINDOW_SIZE = FVector2f(600, 700);
 
 			TSharedRef<SWindow> PrivatizeAssetsWindow = SNew(SWindow)
 				.Title(NSLOCTEXT("UnrealED", "Privatize Assets", "Make Assets Private"))

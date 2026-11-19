@@ -77,14 +77,14 @@ FReply SCaptureRegionWidget::OnMouseButtonDown( const FGeometry& MyGeometry, con
 {
 	if (IsEnabled() && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
-		FVector2D ViewportPosition = MouseEvent.GetScreenSpacePosition() - FVector2D(MyGeometry.AbsolutePosition);
+		FVector2D ViewportPosition(MouseEvent.GetScreenSpacePosition() - FVector2f(MyGeometry.AbsolutePosition));
 		FIntRect& CurrentCaptureRegion = GetHighResScreenshotConfig().UnscaledCaptureRegion;
 
 		switch (PotentialInteraction)
 		{
 		case PI_DrawNewCaptureRegion:
 			{
-				DragStartPosition = MouseEvent.GetScreenSpacePosition() - FVector2D(MyGeometry.AbsolutePosition);
+				DragStartPosition = FVector2D(MouseEvent.GetScreenSpacePosition() - FVector2f(MyGeometry.AbsolutePosition));
 				BuildNewCaptureRegion(DragStartPosition, DragStartPosition);
 				CurrentState = State_Dragging;
 				break;
@@ -168,7 +168,7 @@ FReply SCaptureRegionWidget::OnMouseButtonUp( const FGeometry& MyGeometry, const
 {
 	if (IsEnabled() && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
-		FVector2D ViewportPosition = MouseEvent.GetScreenSpacePosition() - FVector2D(MyGeometry.AbsolutePosition);
+		FVector2D ViewportPosition(MouseEvent.GetScreenSpacePosition() - FVector2f(MyGeometry.AbsolutePosition));
 		FIntRect& CurrentCaptureRegion = GetHighResScreenshotConfig().UnscaledCaptureRegion;
 
 		switch (CurrentState)
@@ -229,7 +229,7 @@ FReply SCaptureRegionWidget::OnMouseMove( const FGeometry& MyGeometry, const FPo
 {
 	if (IsEnabled())
 	{
-		FVector2D ViewportPosition = MouseEvent.GetScreenSpacePosition() - FVector2D(MyGeometry.AbsolutePosition);
+		FVector2D ViewportPosition(MouseEvent.GetScreenSpacePosition() - FVector2f(MyGeometry.AbsolutePosition));
 		FIntRect& CurrentCaptureRegion = GetHighResScreenshotConfig().UnscaledCaptureRegion;
 
 		switch (CurrentState)

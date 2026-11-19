@@ -89,8 +89,8 @@ FArrangedWidget FTrackLaneScreenAlignment::ArrangeWidget(TSharedRef<SWidget> InW
 
 	return ParentGeometry.MakeChild(
 		InWidget,
-		FVector2D(LeftPosPx, VerticalLayout.Offset),
-		FVector2D(WidthPx,   VerticalLayout.Height)
+		FVector2f(WidthPx,   VerticalLayout.Height),
+		FSlateLayoutTransform(FVector2f(LeftPosPx, VerticalLayout.Offset))
 	);
 }
 

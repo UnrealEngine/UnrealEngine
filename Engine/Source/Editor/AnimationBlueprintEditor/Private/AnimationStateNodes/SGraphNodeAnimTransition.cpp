@@ -98,8 +98,8 @@ void SGraphNodeAnimTransition::PerformSecondPassLayout(const TMap< UObject*, TSh
 			const TSharedRef<SNode>& PrevNodeWidget = *pPrevNodeWidget;
 			const TSharedRef<SNode>& NextNodeWidget = *pNextNodeWidget;
 
-			StartGeom = FGeometry(FVector2D(PrevState->NodePosX, PrevState->NodePosY), FVector2D::ZeroVector, PrevNodeWidget->GetDesiredSize(), 1.0f);
-			EndGeom = FGeometry(FVector2D(NextState->NodePosX, NextState->NodePosY), FVector2D::ZeroVector, NextNodeWidget->GetDesiredSize(), 1.0f);
+			StartGeom = FGeometry(FVector2f(PrevState->NodePosX, PrevState->NodePosY), FVector2f::ZeroVector, PrevNodeWidget->GetDesiredSize(), 1.0f);
+			EndGeom = FGeometry(FVector2f(NextState->NodePosX, NextState->NodePosY), FVector2f::ZeroVector, NextNodeWidget->GetDesiredSize(), 1.0f);
 
 			TArray<UAnimStateTransitionNode*> Transitions;
 			PrevState->GetTransitionList(Transitions);
@@ -476,31 +476,31 @@ int32 SGraphNodeAnimTransition::OnPaint(const FPaintArgs& Args, const FGeometry&
 void SGraphNodeAnimTransition::PositionBetweenTwoNodesWithOffset(const FGeometry& StartGeom, const FGeometry& EndGeom, int32 NodeIndex, int32 MaxNodes) const
 {
 	// Get a reasonable seed point (halfway between the boxes)
-	const FVector2D StartCenter = FGeometryHelper::CenterOf(StartGeom);
-	const FVector2D EndCenter = FGeometryHelper::CenterOf(EndGeom);
-	const FVector2D SeedPoint = (StartCenter + EndCenter) * 0.5f;
+	const FVector2f StartCenter = FGeometryHelper::CenterOf(StartGeom);
+	const FVector2f EndCenter = FGeometryHelper::CenterOf(EndGeom);
+	const FVector2f SeedPoint = (StartCenter + EndCenter) * 0.5f;
 
 	// Find the (approximate) closest points between the two boxes
-	const FVector2D StartAnchorPoint = FGeometryHelper::FindClosestPointOnGeom(StartGeom, SeedPoint);
-	const FVector2D EndAnchorPoint = FGeometryHelper::FindClosestPointOnGeom(EndGeom, SeedPoint);
+	const FVector2f StartAnchorPoint = FGeometryHelper::FindClosestPointOnGeom(StartGeom, SeedPoint);
+	const FVector2f EndAnchorPoint = FGeometryHelper::FindClosestPointOnGeom(EndGeom, SeedPoint);
 
 	// Position ourselves halfway along the connecting line between the nodes, elevated away perpendicular to the direction of the line
 	const float Height = 24.0f;
 
-	const FVector2D DesiredNodeSize = GetDesiredSize();
+	const FVector2f DesiredNodeSize = GetDesiredSize();
 
-	FVector2D DeltaPos(EndAnchorPoint - StartAnchorPoint);
+	FVector2f DeltaPos(EndAnchorPoint - StartAnchorPoint);
 
 	if (DeltaPos.IsNearlyZero())
 	{
-		DeltaPos = FVector2D(10.0f, 0.0f);
+		DeltaPos = FVector2f(10.0f, 0.0f);
 	}
 
-	const FVector2D Normal = FVector2D(DeltaPos.Y, -DeltaPos.X).GetSafeNormal();
+	const FVector2f Normal = FVector2f(DeltaPos.Y, -DeltaPos.X).GetSafeNormal();
 
-	const FVector2D NewCenter = StartAnchorPoint + (0.5f * DeltaPos) + (Height * Normal);
+	const FVector2f NewCenter = StartAnchorPoint + (0.5f * DeltaPos) + (Height * Normal);
 
-	FVector2D DeltaNormal = DeltaPos.GetSafeNormal();
+	FVector2f DeltaNormal = DeltaPos.GetSafeNormal();
 	
 	// Calculate node offset in the case of multiple transitions between the same two nodes
 	// MultiNodeOffset: the offset where 0 is the centre of the transition, -1 is 1 <size of node>
@@ -513,13 +513,13 @@ void SGraphNodeAnimTransition::PositionBetweenTwoNodesWithOffset(const FGeometry
 	const float MultiNodeOffset = MultiNodeStart + (NodeIndex * MultiNodeStep);
 
 	// Now we need to adjust the new center by the node size, zoom factor and multi node offset
-	const FVector2D NewCorner = NewCenter - (0.5f * DesiredNodeSize) + (DeltaNormal * MultiNodeOffset * DesiredNodeSize.X);
+	const FVector2f NewCorner = NewCenter - (0.5f * DesiredNodeSize) + (DeltaNormal * MultiNodeOffset * DesiredNodeSize.X);
 
 	GraphNode->NodePosX = static_cast<int32>(NewCorner.X);
 	GraphNode->NodePosY = static_cast<int32>(NewCorner.Y);
 
 	UAnimStateTransitionNode* TransNode = CastChecked<UAnimStateTransitionNode>(GraphNode);
-	TransNode->CachedRotation = DeltaNormal;
+	TransNode->CachedRotation = FVector2D(DeltaNormal);
 }
 
 const FSlateBrush* SGraphNodeAnimTransition::GetShadowBrush(bool bSelected) const

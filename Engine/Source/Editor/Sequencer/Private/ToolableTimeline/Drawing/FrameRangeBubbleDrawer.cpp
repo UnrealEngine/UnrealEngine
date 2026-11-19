@@ -129,11 +129,11 @@ void FFrameRangeBubbleDrawer::CacheDrawData(const TRange<FFrameNumber>& InRange
 	TextSize = CalculateTextSize();
 
 	// Base icon size on TextSize.Y
-	IconSize = FVector2D(TextSize.Y, TextSize.Y);
+	IconSize = FVector2f(TextSize.Y, TextSize.Y);
 
 	// Compute extra size BEFORE bubble size/position so clamping uses the final BubbleSize
 	ExtraBubbleSize = (DrawArgs.bDrawOffscreenGlyph && OffscreenIconBrush)
-		? FVector2D(IconSize.X + IconGap, 0.f) : FVector2D::ZeroVector;
+		? FVector2f(IconSize.X + IconGap, 0.f) : FVector2f::ZeroVector;
 
 	CalculateBubbleSizeAndPosition(MouseDrawInput, ExtraBubbleSize, BubbleSize, BubblePosition);
 
@@ -141,11 +141,11 @@ void FFrameRangeBubbleDrawer::CacheDrawData(const TRange<FFrameNumber>& InRange
 	TextPosition = BubblePosition + DrawArgs.BubblePadding.GetTopLeft();
 
 	// Icon/Text placement inside bubble
-	IconPosition = FVector2D::ZeroVector;
+	IconPosition = FVector2f::ZeroVector;
 
 	if (DrawArgs.bDrawOffscreenGlyph && OffscreenIconBrush)
 	{
-		const FVector2D BubbleInnerTopLeft = BubblePosition + DrawArgs.BubblePadding.GetTopLeft();
+		const FVector2f BubbleInnerTopLeft = BubblePosition + DrawArgs.BubblePadding.GetTopLeft();
 
 		if (bShowOffscreenLeft)
 		{
@@ -155,12 +155,12 @@ void FFrameRangeBubbleDrawer::CacheDrawData(const TRange<FFrameNumber>& InRange
 		else if (bShowOffscreenRight)
 		{
 			TextPosition = BubbleInnerTopLeft;
-			IconPosition = BubbleInnerTopLeft + FVector2D(TextSize.X + IconGap, 0.f);
+			IconPosition = BubbleInnerTopLeft + FVector2f(TextSize.X + IconGap, 0.f);
 		}
 		else
 		{
 			TextPosition = BubbleInnerTopLeft;
-			IconPosition = BubbleInnerTopLeft + FVector2D(TextSize.X + IconGap, 0.f);
+			IconPosition = BubbleInnerTopLeft + FVector2f(TextSize.X + IconGap, 0.f);
 		}
 	}
 }
@@ -200,7 +200,7 @@ FFrameNumber FFrameRangeBubbleDrawer::GetSignedFrameDifference(const TRange<FFra
 	return TickDelta;
 }
 
-FVector2D FFrameRangeBubbleDrawer::CalculateTextSize() const
+FVector2f FFrameRangeBubbleDrawer::CalculateTextSize() const
 {
 	const FSlateFontInfo TickFrameFont = FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), DrawArgs.BubbleFontSize);
 	const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
@@ -208,13 +208,13 @@ FVector2D FFrameRangeBubbleDrawer::CalculateTextSize() const
 }
 
 void FFrameRangeBubbleDrawer::CalculateBubbleSizeAndPosition(FMouseDrawInputData& MouseDrawInput
-	, const FVector2D& InExtraBubbleSize, FVector2D& OutBubbleSize, FVector2D& OutBubblePosition) const
+	, const FVector2f& InExtraBubbleSize, FVector2f& OutBubbleSize, FVector2f& OutBubblePosition) const
 {
-	const FVector2D PaddingSize = DrawArgs.BubblePadding.GetDesiredSize();
+	const FVector2f PaddingSize = DrawArgs.BubblePadding.GetDesiredSize();
 	OutBubbleSize = TextSize + PaddingSize + InExtraBubbleSize;
 
-	OutBubblePosition = FVector2D::ZeroVector;
-	OutBubblePosition.X = AnchorX - (OutBubbleSize.X * .5f);
+	OutBubblePosition = FVector2f::ZeroVector;
+	OutBubblePosition.X = static_cast<float>(AnchorX) - (OutBubbleSize.X * .5f);
 
 	switch (DrawArgs.LabelAlignment)
 	{

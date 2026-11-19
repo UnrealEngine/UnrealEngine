@@ -768,7 +768,7 @@ FReply SSCreateBlueprintPicker::OnPathPickerSummoned()
 	TSharedRef<SWindow> PickerWindow = SNew(SWindow)
 		.Title(LOCTEXT("CreateBlueprintFromActors_PickPath", "Select Path"))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(300.f, 400.f))
+		.ClientSize(FVector2f(300.f, 400.f))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false);
 
@@ -882,7 +882,7 @@ void FCreateBlueprintFromActorDialog::OpenDialog(ECreateBlueprintFromActorMode C
 	TSharedRef<SWindow> PickerWindow = SNew(SWindow)
 		.Title(LOCTEXT("CreateBlueprintFromActors","Create Blueprint From Selection"))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(600.f, 600.f))
+		.ClientSize(FVector2f(600.f, 600.f))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false);
 

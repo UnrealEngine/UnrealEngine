@@ -275,7 +275,7 @@ FReply FKismetFunctionDragDropAction::DroppedOnPin(const FVector2f& ScreenPositi
 					const FScopedTransaction Transaction(LOCTEXT("KismetFunction_DroppedOnPanel", "Function Dropped on Graph"));
 
 					IBlueprintNodeBinder::FBindingSet Bindings;
-					UEdGraphNode* ResultNode = FunctionNodeSpawner->Invoke(Graph, Bindings, FDeprecateSlateVector2D(GraphPosition));
+					UEdGraphNode* ResultNode = FunctionNodeSpawner->Invoke(Graph, Bindings, FVector2D(GraphPosition));
 
 					// Autowire the node if we were dragging on top of a pin
 					if (ResultNode != nullptr)
@@ -390,7 +390,7 @@ FReply FKismetMacroDragDropAction::DroppedOnPanel(TSharedRef<SWidget> const& Pan
 	{
 		FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_MacroInstance>(
 			&Graph,
-			FDeprecateSlateVector2D(GraphPosition),
+			FVector2D(GraphPosition),
 			EK2NewNodeFlags::SelectNewNode,
 			[MacroForCapture, &AnalyticCallbackForCapture](UK2Node_MacroInstance* NewInstance)
 			{

@@ -203,17 +203,17 @@ static bool ShowOpenVDBImportWindow(const FString& Filename, const FOpenVDBPrevi
 	// Compute centered window position based on max window size, which include when all categories are expanded
 	const float ImportWindowWidth = 450.0f;
 	const float ImportWindowHeight = 750.0f;
-	FVector2D ImportWindowSize = FVector2D(ImportWindowWidth, ImportWindowHeight); // Max window size it can get based on current slate
+	FVector2f ImportWindowSize = FVector2f(ImportWindowWidth, ImportWindowHeight); // Max window size it can get based on current slate
 
 
 	FSlateRect WorkAreaRect = FSlateApplicationBase::Get().GetPreferredWorkArea();
-	FVector2D DisplayTopLeft(WorkAreaRect.Left, WorkAreaRect.Top);
-	FVector2D DisplaySize(WorkAreaRect.Right - WorkAreaRect.Left, WorkAreaRect.Bottom - WorkAreaRect.Top);
+	FVector2f DisplayTopLeft(WorkAreaRect.Left, WorkAreaRect.Top);
+	FVector2f DisplaySize(WorkAreaRect.Right - WorkAreaRect.Left, WorkAreaRect.Bottom - WorkAreaRect.Top);
 
 	float ScaleFactor = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(DisplayTopLeft.X, DisplayTopLeft.Y);
 	ImportWindowSize *= ScaleFactor;
 
-	FVector2D WindowPosition = (DisplayTopLeft + (DisplaySize - ImportWindowSize) / 2.0f) / ScaleFactor;
+	FVector2f WindowPosition = (DisplayTopLeft + (DisplaySize - ImportWindowSize) / 2.0f) / ScaleFactor;
 
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(NSLOCTEXT("UnrealEd", "OpenVDBImportOptionsTitle", "OpenVDB Import Options"))

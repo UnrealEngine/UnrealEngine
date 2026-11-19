@@ -87,7 +87,7 @@ FReply STransformHandle::OnMouseButtonDown(const FGeometry& MyGeometry, const FP
 			StartingOffsets = Slot->GetOffsets();
 		}
 
-		MouseDownPosition = MouseEvent.GetScreenSpacePosition();
+		MouseDownPosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 
 		ScopedTransaction = new FScopedTransaction(LOCTEXT("ResizeWidget", "Resize Widget"));
 		Template->Modify();
@@ -128,7 +128,7 @@ FReply STransformHandle::OnMouseMove(const FGeometry& MyGeometry, const FPointer
 		UWidget* Preview = SelectedWidget.GetPreview();
 
 		{
-			const FVector2D Delta = MouseEvent.GetScreenSpacePosition() - MouseDownPosition;
+			const FVector2D Delta = FVector2D(MouseEvent.GetScreenSpacePosition()) - MouseDownPosition;
 			const FVector2D TranslateAmount = Delta * (1.0f / (Designer->GetPreviewScale() * MyGeometry.Scale));
 
 			Resize(Cast<UCanvasPanelSlot>(Preview->Slot), DragDirection, TranslateAmount);
@@ -318,7 +318,7 @@ FVector2D STransformHandle::ComputeOrigin(ETransformDirection::Type InTransformD
 
 ETransformAction STransformHandle::ComputeActionAtLocation(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) const
 {
-	FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2D LocalPosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	FVector2D GrabOriginOffset = LocalPosition - DragOrigin;
 	if ( GrabOriginOffset.SizeSquared() < 36.f )
 	{

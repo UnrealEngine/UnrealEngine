@@ -290,7 +290,7 @@ bool FWorldBookmarkDetailsCustomization::CreateNewCategory(FWorldBookmarkCategor
 		.SizingRule(ESizingRule::Autosized)
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
-		.ClientSize(FVector2D(350, 450));
+		.ClientSize(FVector2f(350, 450));
 
 	Window->SetContent(
 		SNew(SVerticalBox)

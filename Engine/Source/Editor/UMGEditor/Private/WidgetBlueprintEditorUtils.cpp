@@ -2191,9 +2191,9 @@ int32 FWidgetBlueprintEditorUtils::UpdateHittestGrid(FHittestGrid& HitTestGrid, 
 {
 	FSlateApplication::Get().InvalidateAllWidgets(false);
 
-	const FGeometry WindowGeometry = FGeometry::MakeRoot(DrawSize * (1.f / Scale), FSlateLayoutTransform(Scale));
+	const FGeometry WindowGeometry = FGeometry::MakeRoot(FVector2f(DrawSize * (1.f / Scale)), FSlateLayoutTransform(Scale));
 	const FSlateRect WindowClipRect = WindowGeometry.GetLayoutBoundingRect();
-	FPaintArgs PaintArgs(nullptr, HitTestGrid, FVector2D::ZeroVector, FApp::GetCurrentTime(), DeltaTime);
+	FPaintArgs PaintArgs(nullptr, HitTestGrid, FVector2f::ZeroVector, FApp::GetCurrentTime(), DeltaTime);
 
 	FSlateRenderer* MainSlateRenderer = FSlateApplication::Get().GetRenderer();
 	FScopeLock ScopeLock(MainSlateRenderer->GetResourceCriticalSection());
@@ -2404,12 +2404,12 @@ TOptional<FWidgetBlueprintEditorUtils::FWidgetThumbnailProperties>  FWidgetBluep
 	TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow);
 	TUniquePtr<FHittestGrid> HitTestGrid = MakeUnique<FHittestGrid>();
 	Window->SetContent(WindowContent.ToSharedRef());
-	Window->Resize(ThumbnailSize);
+	Window->Resize(FVector2f(ThumbnailSize));
 
 	// Store the desired size to maintain the aspect ratio later
-	FGeometry WindowGeometry = FGeometry::MakeRoot(ThumbnailSize, FSlateLayoutTransform(1.0f));
+	FGeometry WindowGeometry = FGeometry::MakeRoot(FVector2f(ThumbnailSize), FSlateLayoutTransform(1.0f));
 	Window->SlatePrepass(1.0f);
-	FVector2D DesiredSizeWindow = Window->GetDesiredSize();
+	FVector2D DesiredSizeWindow = FVector2D(Window->GetDesiredSize());
 	
 	if (DesiredSizeWindow.X < SMALL_NUMBER || DesiredSizeWindow.Y < SMALL_NUMBER)
 	{

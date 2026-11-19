@@ -780,7 +780,7 @@ void FMainFrameActionCallbacks::AboutUnrealEd_Execute()
 	TSharedPtr<SWindow> AboutWindow = 
 		SNew(SWindow)
 		.Title( AboutWindowTitle )
-		.ClientSize(FVector2D(720.f, 538.f + SAboutScreen::GetBaseVersionLineHeight()))
+		.ClientSize(FVector2f(720.f, 538.f + SAboutScreen::GetBaseVersionLineHeight()))
 		.SupportsMaximize(false) .SupportsMinimize(false)
 		.SizingRule( ESizingRule::FixedSize )
 		[
@@ -807,7 +807,7 @@ void FMainFrameActionCallbacks::CreditsUnrealEd_Execute()
 	TSharedPtr<SWindow> CreditsWindow =
 		SNew(SWindow)
 		.Title(CreditsWindowTitle)
-		.ClientSize(FVector2D(600.f, 700.f))
+		.ClientSize(FVector2f(600.f, 700.f))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
 		.SizingRule(ESizingRule::FixedSize)
@@ -854,7 +854,7 @@ TSharedRef<SWindow> FMainFrameActionCallbacks::CreateProjectBrowserWindow(bool b
 
 	return SNew(SWindow)
 		.Title(Title)
-		.ClientSize(FMainFrameModule::GetProjectBrowserWindowSize())
+		.ClientSize(FVector2f(FMainFrameModule::GetProjectBrowserWindowSize()))
 		.SizingRule(ESizingRule::UserSized)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)

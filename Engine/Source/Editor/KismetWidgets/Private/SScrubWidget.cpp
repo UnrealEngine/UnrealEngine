@@ -136,8 +136,8 @@ int32 SScrubWidget::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGe
 
 			if ( FGenericPlatformMath::Fmod(KeyVal, Divider) == 0.f )
 			{
-				const FVector2D Offset(XPos, 0.f);
-				const FVector2D Size(1, GeomHeight);
+				const FVector2f Offset(XPos, 0.f);
+				const FVector2f Size(1.f, static_cast<float>(GeomHeight));
 				// draw each box with key frame
 				FSlateDrawElement::MakeBox(
 					OutDrawElements,
@@ -150,10 +150,10 @@ int32 SScrubWidget::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGe
 
 				const int32 FrameNumber = static_cast<int32>(KeyVal);
 				const FString FrameString = FString::Printf(TEXT("%d"), (FrameNumber));
-				const FVector2D TextOffset(XPos+2.f, 0.f);
+				const FVector2f TextOffset(XPos+2.f, 0.f);
 
 				const TSharedRef< FSlateFontMeasure > FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-				const FVector2D TextSize = FontMeasureService->Measure(FrameString, SmallLayoutFont);
+				const FVector2f TextSize = FontMeasureService->Measure(FrameString, SmallLayoutFont);
 
 				FSlateDrawElement::MakeText(
 					OutDrawElements,
@@ -166,8 +166,8 @@ int32 SScrubWidget::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGe
  			else if (HalfDivider > 1.f)
  			{
  				const float Height = static_cast<float>(GeomHeight);
- 				const FVector2D Offset(XPos, Height*0.25f);
- 				const FVector2D Size(1, Height*0.5f);
+ 				const FVector2f Offset(XPos, Height*0.25f);
+ 				const FVector2f Size(1.f, Height*0.5f);
  				// draw each box with key frame
  				FSlateDrawElement::MakeBox(
  					OutDrawElements,
@@ -188,7 +188,7 @@ int32 SScrubWidget::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGe
 		{
 			const double XPos = TimeScaleInfo.InputToLocalX(ValueAttribute.Get());
 			const double Height = AllottedGeometry.GetLocalSize().Y;
-			const FVector2D Offset( XPos - Height*0.25f, 0.f );
+			const FVector2f Offset( static_cast<float>(XPos - Height*0.25f), 0.f );
 
 			FPaintGeometry MyGeometry =	AllottedGeometry.ToPaintGeometry( FVector2f(Height * 0.5f, Height), FSlateLayoutTransform(Offset) );
 			FLinearColor ScrubColor = InWidgetStyle.GetColorAndOpacityTint();
@@ -211,8 +211,8 @@ int32 SScrubWidget::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGe
 			for ( const float BarValue : DraggableBars.Get() )
 			{
 				const float BarXPos = TimeScaleInfo.InputToLocalX(BarValue);
-				const FVector2D BarOffset(BarXPos-2.f, 0.f);
-				const FVector2D Size(4.f, GeomHeight);
+				const FVector2f BarOffset(BarXPos-2.f, 0.f);
+				const FVector2f Size(4.f, static_cast<float>(GeomHeight));
 
 				FLinearColor BarColor = InWidgetStyle.GetColorAndOpacityTint();	
 				BarColor.R *= 0.1f;
@@ -355,7 +355,7 @@ FReply SScrubWidget::OnMouseMove( const FGeometry& MyGeometry, const FPointerEve
 		if (MouseEvent.IsMouseButtonDown( EKeys::RightMouseButton ) && bPanning)
 		{
 			FTrackScaleInfo ScaleInfo(ViewInputMin.Get(), ViewInputMax.Get(), 0.f, 0.f, MyGeometry.GetLocalSize());
-			FVector2D ScreenDelta = MouseEvent.GetCursorDelta();
+			FVector2f ScreenDelta = MouseEvent.GetCursorDelta();
 			float InputDeltaX = static_cast<float>(ScreenDelta.X / ScaleInfo.PixelsPerInput);
 
 			bMouseMovedDuringPanning |= !ScreenDelta.IsNearlyZero(0.001f);

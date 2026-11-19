@@ -51,8 +51,8 @@ void SFilterBarClippingHorizontalBox::OnArrangeChildren(const FGeometry& InAllot
 		};
 
 		// Ceil (Minus a tad for float precision) to ensure contents are not a sub-pixel larger than the box, which will create an unnecessary wrap button
-		const FVector2D AbsChildPos = ChildWidget.Geometry.LocalToAbsolute(ChildWidget.Geometry.GetLocalSize());
-		const FVector2D AbsParentPos = FVector2D(InAllottedGeometry.AbsolutePosition) + InAllottedGeometry.GetLocalSize() * InAllottedGeometry.Scale;
+		const FVector2f AbsChildPos =ChildWidget.Geometry.LocalToAbsolute(ChildWidget.Geometry.GetLocalSize());
+		const FVector2f AbsParentPos = FVector2f(InAllottedGeometry.AbsolutePosition) + InAllottedGeometry.GetLocalSize() * InAllottedGeometry.Scale;
 		const FVector2D ChildPosRounded = FVector2D(CeilToInt(AbsChildPos.X), CeilToInt(AbsChildPos.Y));
 		const FVector2D ParentPosRounded = FVector2D(CeilToInt(AbsParentPos.X), CeilToInt(AbsParentPos.Y));
 

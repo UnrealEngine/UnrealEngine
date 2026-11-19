@@ -6454,7 +6454,7 @@ USkeleton* ChooseSkeleton()
 {
 	TSharedRef<SWindow> WidgetWindow = SNew(SWindow)
 		.Title(LOCTEXT("ChooseSkeletonWindowTitle", "Choose Skeleton"))
-		.ClientSize(FVector2D(500, 600));
+		.ClientSize(FVector2f(500, 600));
 
 	TSharedRef<SSkeletonSelectorWindow> SkeletonSelectorWindow = SNew(SSkeletonSelectorWindow) .WidgetWindow(WidgetWindow);
 
@@ -7293,7 +7293,7 @@ bool UBlendSpaceFactoryNew::ConfigureProperties()
 
 	PickerWindow = SNew(SWindow)
 	.Title(LOCTEXT("CreateBlendSpaceOptions", "Pick Skeleton"))
-	.ClientSize(FVector2D(500, 600))
+	.ClientSize(FVector2f(500, 600))
 	.SupportsMinimize(false) .SupportsMaximize(false)
 	[
 		SNew(SBorder)
@@ -7370,7 +7370,7 @@ bool UBlendSpaceFactory1D::ConfigureProperties()
 
 	PickerWindow = SNew(SWindow)
 	.Title(LOCTEXT("CreateBlendSpaceOptions", "Pick Skeleton"))
-	.ClientSize(FVector2D(500, 600))
+	.ClientSize(FVector2f(500, 600))
 	.SupportsMinimize(false) .SupportsMaximize(false)
 	[
 		SNew(SBorder)

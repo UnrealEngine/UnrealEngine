@@ -87,7 +87,7 @@ void SEditorUtilityDialog::Construct(const FArguments& InArgs)
 		)
 	);
 
-	const FVector2D DialogSize = InArgs._ClientSize;
+	const FVector2f DialogSize = FVector2f(InArgs._ClientSize);
 
 	SWindow::Construct(SWindow::FArguments()
 		.Title(InArgs._Title)

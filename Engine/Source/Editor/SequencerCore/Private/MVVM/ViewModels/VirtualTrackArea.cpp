@@ -61,7 +61,7 @@ FVector2D FVirtualTrackArea::VirtualToPhysical(FVector2D InPosition) const
 
 FVector2D FVirtualTrackArea::GetPhysicalSize() const
 {
-	return TrackAreaGeometry.Size;
+	return FVector2D(TrackAreaGeometry.Size);
 }
 
 TSharedPtr<UE::Sequencer::FViewModel> FVirtualTrackArea::HitTestNode(float InPhysicalPosition) const

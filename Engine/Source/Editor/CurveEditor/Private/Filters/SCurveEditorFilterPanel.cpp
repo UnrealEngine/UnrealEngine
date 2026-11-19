@@ -217,7 +217,7 @@ TSharedPtr<SCurveEditorFilterPanel> SCurveEditorFilterPanel::OpenDialog(TSharedP
 			.HasCloseButton(true)
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
-			.ClientSize(FVector2D(480, 360));
+			.ClientSize(FVector2f(480, 360));
 
 		if (RootWindow.IsValid())
 		{

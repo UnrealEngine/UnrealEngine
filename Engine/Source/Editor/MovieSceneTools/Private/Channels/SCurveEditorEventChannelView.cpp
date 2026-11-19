@@ -104,7 +104,7 @@ void SCurveEditorEventChannelView::DrawLabels(const FGeometry& AllottedGeometry,
 	// We have to measure the string so we can draw it centered on the window.
 	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
-	const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+	const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
 
 	const FCurveEditorScreenSpaceV ViewSpace = GetViewSpace();
 
@@ -141,8 +141,8 @@ void SCurveEditorEventChannelView::DrawLabels(const FGeometry& AllottedGeometry,
 		if (CurveColor != FLinearColor::White)
 		{
 			const FPaintGeometry BoxGeometry = AllottedGeometry.ToPaintGeometry(
-				FVector2D(AllottedGeometry.GetLocalSize().X, TrackHeight),
-				FSlateLayoutTransform(FVector2D(0.f, LaneTop))
+				FVector2f(AllottedGeometry.GetLocalSize().X, TrackHeight),
+				FSlateLayoutTransform(FVector2f(0.f, LaneTop))
 			);
 
 			FSlateDrawElement::MakeBox(OutDrawElements, BaseLayerId + CurveViewConstants::ELayerOffset::Background, BoxGeometry, WhiteBrush, DrawEffects, CurveColor);
@@ -152,8 +152,8 @@ void SCurveEditorEventChannelView::DrawLabels(const FGeometry& AllottedGeometry,
 		{
 			const FText Label = Curve->GetLongDisplayName();
 
-			const FVector2D TextSize = FontMeasure->Measure(Label, FontInfo);
-			const FVector2D Position(LocalSize.X - TextSize.X - CurveViewConstants::CurveLabelOffsetX, LaneTop + (TrackHeight - TextSize.Y)*.5f);
+			const FVector2f TextSize = FontMeasure->Measure(Label, FontInfo);
+			const FVector2f Position(LocalSize.X - TextSize.X - CurveViewConstants::CurveLabelOffsetX, LaneTop + (TrackHeight - TextSize.Y)*.5f);
 
 			const FPaintGeometry LabelGeometry = AllottedGeometry.ToPaintGeometry(
 				FSlateLayoutTransform(Position)

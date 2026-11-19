@@ -786,7 +786,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 		{
 			const FSlateBrush* DiffersFromDefaultBrush = FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault");
 			ResetWidget = SNew(SSpacer)
-				.Size(DiffersFromDefaultBrush != nullptr ? DiffersFromDefaultBrush->ImageSize : FVector2D(8.0f, 8.0f));
+				.Size(DiffersFromDefaultBrush != nullptr ? FVector2D(DiffersFromDefaultBrush->ImageSize) : FVector2D(8.0f, 8.0f));
 		}
 
 		WrapperWidget->AddSlot()

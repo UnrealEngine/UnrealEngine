@@ -145,9 +145,9 @@ void SCurveEditorViewStacked::DrawViewGrids(const FGeometry& AllottedGeometry, c
 
 	// Pre-allocate an array of line points to draw our vertical lines. Each major grid line
 	// will overwrite the X value of both points but leave the Y value untouched so they draw from the bottom to the top.
-	TArray<FVector2D> LinePoints;
-	LinePoints.Add(FVector2D(0.f, 0.f));
-	LinePoints.Add(FVector2D(0.f, 0.f));
+	TArray<FVector2f> LinePoints;
+	LinePoints.Add(FVector2f(0.f, 0.f));
+	LinePoints.Add(FVector2f(0.f, 0.f));
 
 	const double ValuePerPixel = 1.0 / StackedHeight;
 	const double ValueSpacePadding = StackedPadding * ValuePerPixel;
@@ -176,8 +176,8 @@ void SCurveEditorViewStacked::DrawViewGrids(const FGeometry& AllottedGeometry, c
 		{
 			FLinearColor CurveColorTint = Curve->GetColor().CopyWithNewOpacity(0.05f);
 			const FPaintGeometry BoxGeometry = AllottedGeometry.ToPaintGeometry(
-			FVector2D(Width, StackedHeight),
-			FSlateLayoutTransform(FVector2D(0.f, PixelTop))
+			FVector2f(Width, StackedHeight),
+			FSlateLayoutTransform(FVector2f(0.f, PixelTop))
 			);
 			
 			FSlateDrawElement::MakeBox(OutDrawElements, GridLineLayerId + 1, BoxGeometry, WhiteBrush, DrawEffects, CurveColorTint);
@@ -188,7 +188,7 @@ void SCurveEditorViewStacked::DrawViewGrids(const FGeometry& AllottedGeometry, c
 			TArray<float> MajorGridLinesH, MinorGridLinesH;
 			GetGridLinesY(CurveEditor.ToSharedRef(), MajorGridLinesH, MinorGridLinesH);
 
-			LinePoints[0].X = 0.0;
+			LinePoints[0].X = 0.f;
 			LinePoints[1].X = Width;
 
 			// draw major lines
@@ -210,8 +210,8 @@ void SCurveEditorViewStacked::DrawViewGrids(const FGeometry& AllottedGeometry, c
 		{
 			const float RoundedWidth = FMath::RoundToFloat(Width);
 
-			LinePoints[0].Y = PixelTop;
-			LinePoints[1].Y = PixelBottom;
+			LinePoints[0].Y = static_cast<float>(PixelTop);
+			LinePoints[1].Y = static_cast<float>(PixelBottom);
 
 			// Draw major vertical grid lines
 			for (float VerticalLine : MajorGridLines)
@@ -252,7 +252,7 @@ void SCurveEditorViewStacked::DrawLabels(const FGeometry& AllottedGeometry, cons
 	const double ValueSpacePadding = StackedPadding * ValuePerPixel;
 
 	const FSlateFontInfo FontInfo = FAppStyle::Get().GetFontStyle("NormalFont");
-	const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+	const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
 	const FCurveEditorScreenSpaceV ViewSpace = GetViewSpace();
 
 	// Draw the curve labels for each view
@@ -277,10 +277,10 @@ void SCurveEditorViewStacked::DrawLabels(const FGeometry& AllottedGeometry, cons
 
 		const FText Label = Curve->GetLongDisplayName();
 
-		const FVector2D Position(CurveViewConstants::CurveLabelOffsetX, PixelTop + CurveViewConstants::CurveLabelOffsetY);
+		const FVector2f Position(CurveViewConstants::CurveLabelOffsetX, PixelTop + CurveViewConstants::CurveLabelOffsetY);
 
 		const FPaintGeometry LabelGeometry = AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(Position));
-		const FPaintGeometry LabelDropshadowGeometry = AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(Position + FVector2D(2, 2)));
+		const FPaintGeometry LabelDropshadowGeometry = AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(Position + FVector2f(2, 2)));
 
 		// Drop shadow
 		FSlateDrawElement::MakeText(OutDrawElements, LabelLayerId, LabelDropshadowGeometry, Label, FontInfo, DrawEffects, FLinearColor::Black.CopyWithNewOpacity(0.80f));
@@ -356,10 +356,10 @@ void SCurveEditorViewStacked::DrawBufferedCurves(const FGeometry& AllottedGeomet
 
 			BufferedCurve->DrawCurve(*CurveEditor, CurveSpace, CurveSpaceInterpolatingPoints);
 
-			TArray<FVector2D> ScreenSpaceInterpolatingPoints;
+			TArray<FVector2f> ScreenSpaceInterpolatingPoints;
 			for (TTuple<double, double> Point : CurveSpaceInterpolatingPoints)
 			{
-				ScreenSpaceInterpolatingPoints.Add(FVector2D(
+				ScreenSpaceInterpolatingPoints.Add(FVector2f(
 					CurveSpace.SecondsToScreen(Point.Get<0>()),
 					CurveSpace.ValueToScreen(Point.Get<1>())
 				));

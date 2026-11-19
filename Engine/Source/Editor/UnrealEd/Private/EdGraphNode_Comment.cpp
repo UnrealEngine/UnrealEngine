@@ -186,7 +186,7 @@ void UEdGraphNode_Comment::SetBounds(const class FSlateRect& Rect)
 	NodePosX = UE::LWC::FloatToIntCastChecked<int32>(Rect.Left);
 	NodePosY = UE::LWC::FloatToIntCastChecked<int32>(Rect.Top);
 
-	FVector2D Size = Rect.GetSize();
+	FVector2f Size = Rect.GetSize();
 	NodeWidth = UE::LWC::FloatToIntCastChecked<int32>(Size.X);
 	NodeHeight = UE::LWC::FloatToIntCastChecked<int32>(Size.Y);
 }

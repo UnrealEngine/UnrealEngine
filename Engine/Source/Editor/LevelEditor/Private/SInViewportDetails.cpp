@@ -419,7 +419,7 @@ FReply SInViewportDetails::StartDraggingDetails(FVector2D InTabGrabScreenSpaceOf
 		FInViewportUIDragOperation::New(
 			SharedThis(this),
 			InTabGrabScreenSpaceOffset,
-			GetDesiredSize(),
+			FVector2D(GetDesiredSize()),
 			OnUIDropped
 		);
 	if (OwningViewport.IsValid())
@@ -455,7 +455,7 @@ void SInViewportDetailsHeader::Construct(const FArguments& InArgs)
 FReply SInViewportDetailsHeader::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	// Need to remember where within a tab we grabbed
-	const FVector2D TabGrabScreenSpaceOffset = MouseEvent.GetScreenSpacePosition() - MyGeometry.GetAbsolutePosition();
+	const FVector2D TabGrabScreenSpaceOffset(MouseEvent.GetScreenSpacePosition() - MyGeometry.GetAbsolutePosition());
 
 	TSharedPtr<SInViewportDetails> PinnedParent = ParentPtr.Pin();
 	if (PinnedParent.IsValid())

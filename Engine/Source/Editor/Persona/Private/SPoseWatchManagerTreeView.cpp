@@ -359,8 +359,8 @@ int32 SPoseWatchManagerTreeRow::OnPaint(const FPaintArgs& Args, const FGeometry&
 		const float HighlightTopY = 0.0f - LabelChangedAnimOffset;
 		const float HighlightBottomY = static_cast<float>(AllottedGeometry.GetLocalSize().Y) + EffectOffset;
 
-		const FVector2D DrawPosition = FVector2D(HighlightLeftX, HighlightTopY);
-		const FVector2D DrawSize = FVector2D(HighlightRightX - HighlightLeftX, HighlightBottomY - HighlightTopY);
+		const FVector2f DrawPosition = FVector2f(HighlightLeftX, HighlightTopY);
+		const FVector2f DrawSize = FVector2f(HighlightRightX - HighlightLeftX, HighlightBottomY - HighlightTopY);
 
 		const FSlateBrush* StyleInfo = FAppStyle::GetBrush("SceneOutliner.ChangedItemHighlight");
 

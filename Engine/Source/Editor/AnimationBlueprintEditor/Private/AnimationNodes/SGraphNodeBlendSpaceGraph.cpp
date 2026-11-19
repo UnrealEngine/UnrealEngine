@@ -99,7 +99,7 @@ TArray<FOverlayWidgetInfo> SGraphNodeBlendSpaceGraph::GetOverlayWidgets(bool bSe
 		if (PoseWatchWidget->IsPoseWatchValid())
 		{
 			FOverlayWidgetInfo Info;
-			Info.OverlayOffset = PoseWatchWidget->GetOverlayOffset();
+			Info.OverlayOffset = FVector2f(PoseWatchWidget->GetOverlayOffset());
 			Info.Widget = PoseWatchWidget;
 			Widgets.Add(Info);
 		}

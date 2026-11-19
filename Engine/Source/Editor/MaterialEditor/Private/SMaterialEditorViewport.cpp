@@ -1057,7 +1057,7 @@ void SMaterialEditor3DPreviewViewport::OnSetPreviewMeshFromSelection()
 				]
 		];
 
-	const FVector2D ScreenPos = FSlateApplication::Get().GetCursorPos();
+	const FVector2f ScreenPos = FSlateApplication::Get().GetCursorPos();
 	FSlateApplication::Get().PushMenu(
 		AsShared(),
 		FWidgetPath(),
@@ -1076,7 +1076,7 @@ void SMaterialEditor3DPreviewViewport::OnSetPreviewMeshMaterialSlots()
 	TSharedRef<SWidget> MenuContent = GenerateMaterialSlotMenu();
 	TSharedRef<SWidget> OwnerWidget = AsShared();
 
-	const FVector2D ScreenPos = FSlateApplication::Get().GetCursorPos();
+	const FVector2f ScreenPos = FSlateApplication::Get().GetCursorPos();
 
 	FSlateApplication::Get().PushMenu(
 		OwnerWidget,
@@ -1437,14 +1437,14 @@ public:
 	bool ZoomBy(const float Amount) override;
 	float GetZoomLevel() const;
 	bool SetZoomLevel(float Level);
-	FVector2D ComputeZoomedPreviewSize() const;
+	FVector2f ComputeZoomedPreviewSize() const;
 
 	FReply HandleScrollEvent(const FPointerEvent& MouseEvent);
 	bool IsCurrentlyScrollable() const;
 	void ScrollToCenter();
 	bool IsCentered() const;
 
-	void SetPreviewSize( const FVector2D PreviewSize );
+	void SetPreviewSize( const FVector2f PreviewSize );
 	void SetPreviewMaterial(UMaterialInterface* InPreviewMaterial);
 
 	void SetBackgroundSettings(const FPreviewBackgroundSettings& NewSettings);
@@ -1470,12 +1470,12 @@ private:
 	FSlateColor GetSolidBackgroundColor() const;
 	EVisibility GetVisibilityForBackgroundType(EBackgroundType BackgroundType) const;
 
-	void ClampViewOffset(const FVector2D& ZoomedPreviewSize, const FVector2D& LocalSize);
+	void ClampViewOffset(const FVector2f& ZoomedPreviewSize, const FVector2f& LocalSize);
 	float ClampViewOffsetAxis(const float ZoomedPreviewSize, const float LocalSize, const float CurrentOffset);
 
-	mutable FVector2D CachedSize;
+	mutable FVector2f CachedSize;
 	float ZoomLevel;
-	FVector2D PhysicalOffset;
+	FVector2f PhysicalOffset;
 	FScrollyZoomy ScrollyZoomy;
 	bool bCenterInFrame;
 
@@ -1502,11 +1502,11 @@ void SMaterialEditorUIPreviewZoomer::Construct( const FArguments& InArgs, UMater
 
 	if (InPreviewMaterial)
 	{
-		PreviewBrush = MakeShared<FSlateMaterialBrush>(*InPreviewMaterial, InArgs._InitialPreviewSize);
+		PreviewBrush = MakeShared<FSlateMaterialBrush>(*InPreviewMaterial, FVector2f(InArgs._InitialPreviewSize));
 	}
 	else
 	{
-		PreviewBrush = MakeShared<FSlateMaterialBrush>(InArgs._InitialPreviewSize);
+		PreviewBrush = MakeShared<FSlateMaterialBrush>(FVector2f(InArgs._InitialPreviewSize));
 	}
 
 	ChildSlot
@@ -1571,7 +1571,7 @@ void SMaterialEditorUIPreviewZoomer::OnArrangeChildren( const FGeometry& Allotte
 	{
 		SMaterialEditorUIPreviewZoomer* const MutableThis = const_cast<SMaterialEditorUIPreviewZoomer*>(this);
 
-		FVector2D SizeWithBorder = GetDesiredSize();
+		FVector2f SizeWithBorder = GetDesiredSize();
 
 		// Ensure we're centered within our current geometry
 		if (bCenterInFrame)
@@ -1594,13 +1594,13 @@ FVector2D SMaterialEditorUIPreviewZoomer::ComputeDesiredSize(float) const
 	const TSharedRef<SWidget>& ChildWidget = ChildSlot.GetWidget();
 	if( ChildWidget->GetVisibility() != EVisibility::Collapsed )
 	{
-		ThisDesiredSize = ComputeZoomedPreviewSize() + GetBorderPadding().GetDesiredSize();
+		ThisDesiredSize = FVector2D(ComputeZoomedPreviewSize() + GetBorderPadding().GetDesiredSize());
 	}
 
 	return ThisDesiredSize;
 }
 
-FVector2D SMaterialEditorUIPreviewZoomer::ComputeZoomedPreviewSize() const
+FVector2f SMaterialEditorUIPreviewZoomer::ComputeZoomedPreviewSize() const
 {
 	// Our desired size includes the 1px border (if enabled), but this is purely the size of the actual preview quad
 	return (ImageWidget->GetDesiredSize() * ZoomLevel).RoundToVector();
@@ -1631,7 +1631,7 @@ int32 SMaterialEditorUIPreviewZoomer::OnPaint(const FPaintArgs& Args, const FGeo
 
 bool SMaterialEditorUIPreviewZoomer::IsCurrentlyScrollable() const
 {
-	FVector2D ContentSize = GetDesiredSize();
+	FVector2f ContentSize = GetDesiredSize();
 	bool bCanScroll = ContentSize.X > CachedSize.X || ContentSize.Y > CachedSize.Y;
 	return bCanScroll;
 }
@@ -1662,7 +1662,7 @@ bool SMaterialEditorUIPreviewZoomer::SetZoomLevel(float NewLevel)
 	return bZoomChanged;
 }
 
-void SMaterialEditorUIPreviewZoomer::SetPreviewSize( const FVector2D PreviewSize )
+void SMaterialEditorUIPreviewZoomer::SetPreviewSize( const FVector2f PreviewSize )
 {
 	PreviewBrush->ImageSize = PreviewSize;
 }
@@ -1700,13 +1700,13 @@ void SMaterialEditorUIPreviewZoomer::ModifyCheckerboardTextureColors(const FChec
 
 	if (!CheckerboardBrush.IsValid())
 	{
-		CheckerboardBrush = MakeShared<FSlateImageBrush>(CheckerboardTexture, FVector2D(Checkerboard.Size), FLinearColor::White, ESlateBrushTileType::Both);
+		CheckerboardBrush = MakeShared<FSlateImageBrush>(CheckerboardTexture, FVector2f(Checkerboard.Size),FLinearColor::White, ESlateBrushTileType::Both);
 	}
 	else
 	{
 		// TODO: May need to invalidate paint here if the widget isn't aware the brush changed?
 		CheckerboardBrush->SetResourceObject(CheckerboardTexture);
-		CheckerboardBrush->SetImageSize(FVector2D(Checkerboard.Size));
+		CheckerboardBrush->SetImageSize(FVector2f(Checkerboard.Size));
 	}
 }
 
@@ -1799,9 +1799,9 @@ FCursorReply SMaterialEditorUIPreviewZoomer::OnCursorQuery(const FGeometry& MyGe
 
 bool SMaterialEditorUIPreviewZoomer::ScrollBy(const FVector2D& Offset)
 {
-	const FVector2D PrevPhysicalOffset = PhysicalOffset;
-	
-	PhysicalOffset += Offset.RoundToVector();
+	const FVector2f PrevPhysicalOffset = PhysicalOffset;
+
+	PhysicalOffset += FVector2f(Offset.RoundToVector());
 
 	bCenterInFrame = false;
 
@@ -1825,7 +1825,7 @@ bool SMaterialEditorUIPreviewZoomer::IsCentered() const
 	return bCenterInFrame;
 }
 
-void SMaterialEditorUIPreviewZoomer::ClampViewOffset(const FVector2D& ZoomedPreviewSize, const FVector2D& LocalSize)
+void SMaterialEditorUIPreviewZoomer::ClampViewOffset(const FVector2f& ZoomedPreviewSize, const FVector2f& LocalSize)
 {
 	PhysicalOffset.X = ClampViewOffsetAxis(ZoomedPreviewSize.X, LocalSize.X, PhysicalOffset.X);
 	PhysicalOffset.Y = ClampViewOffsetAxis(ZoomedPreviewSize.Y, LocalSize.Y, PhysicalOffset.Y);
@@ -2012,7 +2012,7 @@ SMaterialEditorUIPreviewViewport::~SMaterialEditorUIPreviewViewport()
 
 FText SMaterialEditorUIPreviewViewport::GetDisplayedAtSizeText() const
 {
-	FVector2D DisplayedSize = PreviewZoomer->ComputeZoomedPreviewSize().RoundToVector();
+	FVector2f DisplayedSize = PreviewZoomer->ComputeZoomedPreviewSize().RoundToVector();
 	return FText::Format(LOCTEXT("DisplayedAtSize", "Currently displayed at: {0}x{1}"), FText::AsNumber(DisplayedSize.X), FText::AsNumber(DisplayedSize.Y));
 }
 
@@ -2189,7 +2189,7 @@ void SMaterialEditorUIPreviewViewport::HandleSettingsActionExecute()
 void SMaterialEditorUIPreviewViewport::OnPreviewXChanged( int32 NewValue )
 {
 	PreviewSize.X = NewValue;
-	PreviewZoomer->SetPreviewSize( FVector2D( PreviewSize ) );
+	PreviewZoomer->SetPreviewSize( FVector2f( PreviewSize ) );
 }
 
 void SMaterialEditorUIPreviewViewport::OnPreviewXCommitted( int32 NewValue, ETextCommit::Type )
@@ -2200,7 +2200,7 @@ void SMaterialEditorUIPreviewViewport::OnPreviewXCommitted( int32 NewValue, ETex
 void SMaterialEditorUIPreviewViewport::OnPreviewYChanged( int32 NewValue )
 {
 	PreviewSize.Y = NewValue;
-	PreviewZoomer->SetPreviewSize( FVector2D( PreviewSize ) );
+	PreviewZoomer->SetPreviewSize( FVector2f( PreviewSize ) );
 }
 
 void SMaterialEditorUIPreviewViewport::OnPreviewYCommitted( int32 NewValue, ETextCommit::Type )

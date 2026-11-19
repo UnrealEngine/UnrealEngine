@@ -88,7 +88,7 @@ void SCreateAnimationAssetDlg::Construct(const FArguments& InArgs)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		//.SizingRule( ESizingRule::Autosized )
-		.ClientSize(FVector2D(450, 450))
+		.ClientSize(FVector2f(450, 450))
 		[
 			SNew(SVerticalBox)
 
@@ -442,7 +442,7 @@ namespace AnimationEditorUtils
 		TSharedRef<SWindow> DialogWindow =
 			SNew(SWindow)
 			.Title(WindowTitle)
-			.ClientSize(WindowSize);
+			.ClientSize(FVector2f(WindowSize));
 
 		DialogWindow->SetContent(Dialog);
 

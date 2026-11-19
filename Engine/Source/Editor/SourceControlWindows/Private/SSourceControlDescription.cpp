@@ -243,7 +243,7 @@ bool GetChangelistDescription(
 	TSharedRef<SWindow> NewWindow = SNew(SWindow)
 		.Title(InWindowTitle)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(600, 400))
+		.ClientSize(FVector2f(600, 400))
 		.SupportsMaximize(true)
 		.SupportsMinimize(false);
 
@@ -281,7 +281,7 @@ bool PickChangelistOrNewWithDescription(
 	TSharedRef<SWindow> NewWindow = SNew(SWindow)
 		.Title(InWindowTitle)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(600, 400))
+		.ClientSize(FVector2f(600, 400))
 		.SupportsMaximize(true)
 		.SupportsMinimize(false);
 

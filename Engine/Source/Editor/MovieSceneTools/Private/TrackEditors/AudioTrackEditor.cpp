@@ -1322,7 +1322,7 @@ int32 FAudioSection::OnPaintSection( FSequencerSectionPainter& Painter ) const
 			FSlateDrawElement::MakeBox(
 				Painter.DrawElements,
 				Painter.LayerId,
-				Painter.SectionGeometry.ToPaintGeometry(Painter.SectionGeometry.GetLocalSize() - FVector2D(1.f, 1.f), FSlateLayoutTransform(FVector2D(1.f, 1.f))),
+				Painter.SectionGeometry.ToPaintGeometry(Painter.SectionGeometry.GetLocalSize() - FVector2f(1.f, 1.f), FSlateLayoutTransform(FVector2f(1.f, 1.f))),
 				ErroredSectionOverlay,
 				DrawEffects,
 				ErrorColor.CopyWithNewOpacity(0.8f)
@@ -1379,8 +1379,8 @@ int32 FAudioSection::OnPaintSection( FSequencerSectionPainter& Painter ) const
 				Painter.DrawElements,
 				LayerId,
 				Painter.SectionGeometry.MakeChild(
-					FVector2D(2.f, Painter.SectionGeometry.Size.Y - 2.f),
-					FSlateLayoutTransform(FVector2D(OffsetPixel, 1.f))
+					FVector2f(2.f, Painter.SectionGeometry.Size.Y - 2.f),
+					FSlateLayoutTransform(FVector2f(OffsetPixel, 1.f))
 				).ToPaintGeometry(),
 				GenericDivider,
 				DrawEffects
@@ -1426,7 +1426,7 @@ void FAudioSection::Tick( const FGeometry& AllottedGeometry, const FGeometry& Pa
 				ParentGeometry.GetAccumulatedLayoutTransform(),
 				AllottedGeometry.GetAccumulatedLayoutTransform().Inverse()
 			),
-			FSlateRect(FVector2D(0, 0), ParentGeometry.GetLocalSize())
+			FSlateRect(FVector2f(0, 0), ParentGeometry.GetLocalSize())
 		);
 
 		// Always draw audio with linear space

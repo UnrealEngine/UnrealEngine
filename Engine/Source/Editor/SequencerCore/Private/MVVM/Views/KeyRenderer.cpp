@@ -813,7 +813,7 @@ void FKeyRenderer::UpdateViewDependentData(const FKeyBatchParameters& Params, co
 
 					// Set up a screen space that encompasses the entire curve, for the duration of the visible range
 					FCurveEditorScreenSpace ScreenSpace(
-						AllottedGeometry.GetLocalSize(),
+						FVector2D(AllottedGeometry.GetLocalSize()),
 						MinTimeSeconds, MaxTimeSeconds,
 						Min, Max);
 
@@ -838,11 +838,11 @@ int32 FKeyRenderer::DrawCurve(const FKeyBatchParameters& Params, const FGeometry
 {
 	PaintArgs.DrawElements->PushClip(FSlateClippingZone(AllottedGeometry));
 
-	TArray<FVector2D> CurvePoints;
+	TArray<FVector2f> CurvePoints;
 	for (const TTuple<double, double>& CurveKey : PrecomputedCurve)
 	{
 		CurvePoints.Add(
-			FVector2D(
+			FVector2f(
 				CurveKey.Get<0>(),
 				(1.0f - CurveKey.Get<1>()) * (AllottedGeometry.GetLocalSize().Y-2.f) + 1.f // Inset the curve 1 px so it doesn't clip
 			)
@@ -914,8 +914,8 @@ int32 FKeyRenderer::Draw(const FKeyBatchParameters& Params, const FGeometry& All
 					*PaintArgs.DrawElements,
 					LayerId,
 					AllottedGeometry.ToPaintGeometry(
-						FVector2D(KeyBarWidth, KeyBarHeight),
-						FSlateLayoutTransform(FVector2D(StartPx, KeyBarTop))
+						FVector2f(KeyBarWidth, KeyBarHeight),
+						FSlateLayoutTransform(FVector2f(StartPx, KeyBarTop))
 					),
 					MoveTemp(Stops),
 					EOrientation::Orient_Vertical,
@@ -929,8 +929,8 @@ int32 FKeyRenderer::Draw(const FKeyBatchParameters& Params, const FGeometry& All
 					LayerId,
 					// Center the key along Y.  Ensure the middle of the key is at the actual key time
 					AllottedGeometry.ToPaintGeometry(
-						FVector2D(EndPx - StartPx, KeyBarHeight),
-						FSlateLayoutTransform(FVector2D(StartPx, KeyBarTop))
+						FVector2f(EndPx - StartPx, KeyBarHeight),
+						FSlateLayoutTransform(FVector2f(StartPx, KeyBarTop))
 					),
 					Brush,
 					PaintArgs.DrawEffects,
@@ -1026,8 +1026,8 @@ int32 FKeyRenderer::Draw(const FKeyBatchParameters& Params, const FGeometry& All
 			|| PaintArgs.KeyStyle == EKeyRendererStyle::FrameBlock)
 		{
 			const FPaintGeometry KeyFrameGeometry = AllottedGeometry.ToPaintGeometry(
-				KeySize,
-				FSlateLayoutTransform(FVector2D(KeyPositionPx, 0.) + PaintArgs.KeyOffset)
+				FVector2f(KeySize),
+				FSlateLayoutTransform(FVector2f(FVector2D(KeyPositionPx, 0.) + PaintArgs.KeyOffset))
 			);
 
 			KeyDrawParams.FillBrush = bSubFrame ? FAppStyle::GetBrush(TEXT("Checker"))
@@ -1086,8 +1086,8 @@ int32 FKeyRenderer::Draw(const FKeyBatchParameters& Params, const FGeometry& All
 				bSelected ? LayerId + 1 : LayerId,
 				// Center the key along Y.  Ensure the middle of the key is at the actual key time
 				AllottedGeometry.ToPaintGeometry(
-					KeySize,
-					FSlateLayoutTransform(BorderOffset + PaintArgs.KeyOffset)
+					FVector2f(KeySize),
+					FSlateLayoutTransform(FVector2f(BorderOffset + PaintArgs.KeyOffset))
 				),
 				KeyDrawParams.FillBrush,
 				KeyDrawEffects,
@@ -1106,8 +1106,8 @@ int32 FKeyRenderer::Draw(const FKeyBatchParameters& Params, const FGeometry& All
 				bSelected ? LayerId + 2 : LayerId + 1,
 				// Center the key along Y.  Ensure the middle of the key is at the actual key time
 				AllottedGeometry.ToPaintGeometry(
-					KeySize - (2.f * BrushBorderWidth),
-					FSlateLayoutTransform(FillOffset + KeyDrawParams.FillOffset + PaintArgs.KeyOffset)
+					FVector2f(KeySize - (2.f * BrushBorderWidth)),
+					FSlateLayoutTransform(FVector2f(FillOffset + KeyDrawParams.FillOffset + PaintArgs.KeyOffset))
 				),
 				KeyDrawParams.FillBrush,
 				KeyDrawEffects,

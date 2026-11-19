@@ -297,7 +297,7 @@ void SAssetTreeItem::HandleNameCommitted( const FText& NewText, ETextCommit::Typ
 			TreeItemPtr->SetNamingFolder(false);
 		
 			const FGeometry LastGeometry = GetTickSpaceGeometry();
-			FVector2D MessageLoc;
+			FVector2f MessageLoc;
 			MessageLoc.X = LastGeometry.AbsolutePosition.X;
 			MessageLoc.Y = LastGeometry.AbsolutePosition.Y + LastGeometry.Size.Y * LastGeometry.Scale;
 		

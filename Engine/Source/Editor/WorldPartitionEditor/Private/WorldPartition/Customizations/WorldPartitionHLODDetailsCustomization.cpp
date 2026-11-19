@@ -247,7 +247,7 @@ static EAppReturnType::Type EditExportHLODAssetsParams(FExportHLODAssetsParams& 
 	// Modal window
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(LOCTEXT("ExportHLODAssetsWindowTitle", "Export HLOD Assets"))
-		.ClientSize(FVector2D(560, 400))              
+		.ClientSize(FVector2f(560, 400))              
 		.SizingRule(ESizingRule::UserSized)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
@@ -477,7 +477,7 @@ FReply FWorldPartitionHLODDetailsCustomization::OnCompareHLOD()
 
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(WindowTitle)
-		.ClientSize(FVector2D(1280, 720))
+		.ClientSize(FVector2f(1280, 720))
 		.SizingRule(ESizingRule::UserSized)
 		.SupportsMinimize(true)
 		.SupportsMaximize(true);

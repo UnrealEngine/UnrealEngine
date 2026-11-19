@@ -34,8 +34,8 @@ public:
 
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
 	{
-		const FVector2D AbsPos = AllottedGeometry.GetAbsolutePosition();
-		const FVector2D AbsSize = AllottedGeometry.GetAbsoluteSize();
+		const FVector2f AbsPos = AllottedGeometry.GetAbsolutePosition();
+		const FVector2f AbsSize = AllottedGeometry.GetAbsoluteSize();
 		const float WipeAbsX = AbsPos.X + AbsSize.X * WipePosition.Get();
 
 		FSlateRect ClipRect(WipeAbsX, AbsPos.Y, AbsPos.X + AbsSize.X, AbsPos.Y + AbsSize.Y);

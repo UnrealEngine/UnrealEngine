@@ -46,7 +46,7 @@ FSubSectionPainterResult FSubSectionPainterUtil::PaintSection(TSharedPtr<const I
 	UMovieScene* MovieScene = InnerSequence->GetMovieScene();
 	const int32 NumTracks = MovieScene->GetPossessableCount() + MovieScene->GetSpawnableCount() + MovieScene->GetTracks().Num();
 
-	FVector2D TopLeft = InPainter.SectionGeometry.AbsoluteToLocal(InPainter.SectionClippingRect.GetTopLeft()) + FVector2D(1.f, -1.f);
+	FVector2f TopLeft = InPainter.SectionGeometry.AbsoluteToLocal(InPainter.SectionClippingRect.GetTopLeft()) + FVector2f(1.f, -1.f);
 
 	FSlateFontInfo FontInfo = FAppStyle::GetFontStyle("NormalFont");
 
@@ -105,8 +105,8 @@ FSubSectionPainterResult FSubSectionPainterUtil::PaintSection(TSharedPtr<const I
 			InPainter.DrawElements,
 			++LayerId,
 			InPainter.SectionGeometry.ToPaintGeometry(
-				FVector2D(InPainter.SectionGeometry.Size.X, GetFontHeight()),
-				FSlateLayoutTransform(TopLeft + FVector2D(ContentPadding.Left, ContentPadding.Top) + FVector2D(11.f, GetFontHeight()*2.f))
+				FVector2f(InPainter.SectionGeometry.Size.X, GetFontHeight()),
+				FSlateLayoutTransform(TopLeft + FVector2f(ContentPadding.Left, ContentPadding.Top) + FVector2f(11.f, GetFontHeight()*2.f))
 			),
 			SectionText,
 			FontInfo,

@@ -471,9 +471,9 @@ void SInteractiveCurveEditorView::DrawGridLines(TSharedRef<FCurveEditor> CurveEd
 
 	// Pre-allocate an array of line points to draw our vertical lines. Each major grid line
 	// will overwrite the X value of both points but leave the Y value untouched so they draw from the bottom to the top.
-	TArray<FVector2D> LinePoints;
-	LinePoints.Add(FVector2D(0.f, 0.f));
-	LinePoints.Add(FVector2D(0.f, Height));
+	TArray<FVector2f> LinePoints;
+	LinePoints.Add(FVector2f(0.f, 0.f));
+	LinePoints.Add(FVector2f(0.f, Height));
 
 	// Draw major vertical grid lines
 	for (int32 i = 0; i < MajorGridLines.Num(); i++)
@@ -716,7 +716,7 @@ void SInteractiveCurveEditorView::DrawGridLines(TSharedRef<FCurveEditor> CurveEd
 				FVector2f LabelSize = Entry.Sizes[i];
 				const FPaintGeometry LabelGeometry = AllottedGeometry.ToPaintGeometry(
 					FSlateLayoutTransform(
-						FVector2D(
+						FVector2f(
 							LabelOffset.X + (Entry.MaxSize.X-LabelSize.X)*.5f,  // Center horizontally within the axis
 							LinePoints[0].Y - LabelSize.Y*.5f                   // Center vertically on the grid line
 						)
@@ -785,7 +785,7 @@ void SInteractiveCurveEditorView::DrawCurves(TSharedRef<FCurveEditor> CurveEdito
 {
 	FLinearColor SelectionColor = CurveEditor->GetSettings()->GetSelectionColor();
 
-	const FVector2D      VisibleSize = AllottedGeometry.GetLocalSize();
+	const FVector2f      VisibleSize = AllottedGeometry.GetLocalSize();
 	const FPaintGeometry PaintGeometry = AllottedGeometry.ToPaintGeometry();
 
 	const float HoverThicknessOffset = 1.5f;
@@ -832,11 +832,18 @@ void SInteractiveCurveEditorView::DrawCurves(TSharedRef<FCurveEditor> CurveEdito
 			}
 			else
 			{
+				TArray<FVector2f> InterpolatingPointsF;
+				InterpolatingPointsF.Reserve(DrawParams.InterpolatingPoints.Num());
+				for (const FVector2d& Vect : DrawParams.InterpolatingPoints)
+				{
+					InterpolatingPointsF.Add(UE::Slate::CastToVector2f(Vect));
+				}
+
 				FSlateDrawElement::MakeLines(
 					OutDrawElements,
 					CurveLayerId,
 					PaintGeometry,
-					DrawParams.InterpolatingPoints,
+					InterpolatingPointsF,
 					DrawEffects,
 					DrawParams.Color,
 					bAntiAliasCurves,
@@ -845,7 +852,7 @@ void SInteractiveCurveEditorView::DrawCurves(TSharedRef<FCurveEditor> CurveEdito
 			}
 		}
 		
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNum(2);
 
 		// Draw tangents
@@ -880,16 +887,16 @@ void SInteractiveCurveEditorView::DrawCurves(TSharedRef<FCurveEditor> CurveEdito
 
 				if (Point.LineDelta.X != 0.f || Point.LineDelta.Y != 0.f)
 				{
-					LinePoints[0] = Point.ScreenPosition + Point.LineDelta.GetSafeNormal() * (PointDrawInfo.ScreenSize.X*.5f);
-					LinePoints[1] = Point.ScreenPosition + Point.LineDelta;
+					LinePoints[0] = FVector2f(Point.ScreenPosition + Point.LineDelta.GetSafeNormal() * (PointDrawInfo.ScreenSize.X*.5f));
+					LinePoints[1] = FVector2f(Point.ScreenPosition + Point.LineDelta);
 
 					// Draw the connecting line - connecting lines are always drawn below everything else
 					FSlateDrawElement::MakeLines(OutDrawElements, BaseLayerId + CurveViewConstants::ELayerOffset::Keys - 1, PaintGeometry, LinePoints, DrawEffects, PointTint, true);
 				}
 
 				FPaintGeometry PointGeometry = AllottedGeometry.ToPaintGeometry(
-					PointDrawInfo.ScreenSize,
-					FSlateLayoutTransform(Point.ScreenPosition - (PointDrawInfo.ScreenSize * 0.5f))
+					FVector2f(PointDrawInfo.ScreenSize),
+					FSlateLayoutTransform(FVector2f(Point.ScreenPosition - (PointDrawInfo.ScreenSize * 0.5f)))
 				);
 
 				FSlateDrawElement::MakeBox(OutDrawElements, KeyLayerId, PointGeometry, PointDrawInfo.Brush, DrawEffects, PointTint);
@@ -925,10 +932,10 @@ void SInteractiveCurveEditorView::DrawBufferedCurves(TSharedRef<FCurveEditor> Cu
 
 		BufferedCurve->DrawCurve(*CurveEditor, CurveSpace, CurveSpaceInterpolatingPoints);
 
-		TArray<FVector2D> ScreenSpaceInterpolatingPoints;
+		TArray<FVector2f> ScreenSpaceInterpolatingPoints;
 		for (TTuple<double, double> Point : CurveSpaceInterpolatingPoints)
 		{
-			ScreenSpaceInterpolatingPoints.Add(FVector2D(
+			ScreenSpaceInterpolatingPoints.Add(FVector2f(
 				CurveSpace.SecondsToScreen(Point.Get<0>()),
 				CurveSpace.ValueToScreen(Point.Get<1>())
 			));
@@ -1107,7 +1114,7 @@ bool SInteractiveCurveEditorView::GetPointsWithinWidgetRange(const FSlateRect& W
 
 			const FKeyDrawInfo& DrawInfo = DrawParams.GetKeyDrawInfo(Point.Type, PointIndex);
 			const FVector2d CollisionScreenSize = DrawInfo.ScreenSize * PointOverlapSensitivity;
-			const FSlateRect PointRect = FSlateRect::FromPointAndExtent(Point.ScreenPosition - CollisionScreenSize/2, CollisionScreenSize);
+			const FSlateRect PointRect = FSlateRect::FromPointAndExtent(FVector2f(Point.ScreenPosition - CollisionScreenSize/2), FVector2f(CollisionScreenSize));
 
 			if (FSlateRect::DoRectanglesIntersect(PointRect, WidgetRectangle))
 			{
@@ -1345,7 +1352,7 @@ FReply SInteractiveCurveEditorView::OnMouseMove(const FGeometry& MyGeometry, con
 	}
 
 	// Cache the mouse position so that commands such as add key can work from command bindings 
-	CachedMousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	CachedMousePosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 	if (DragOperation.IsSet())
 	{
@@ -1391,7 +1398,7 @@ FReply SInteractiveCurveEditorView::OnMouseWheel(const FGeometry& MyGeometry, co
 
 	FCurveEditorScreenSpace ViewSpace = GetViewSpace();
 
-	FVector2D MousePixel   = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2D MousePixel   = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	double    CurrentTime  = ViewSpace.ScreenToSeconds(MousePixel.X);
 	double    CurrentValue = ViewSpace.ScreenToValue(MousePixel.Y);
 
@@ -1617,7 +1624,7 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 		return FReply::Unhandled();
 	}
 	
-	FVector2D MousePixel = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2D MousePixel = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 	// Cache the mouse position so that commands such as add key can work from command bindings 
 	CachedMousePosition = MousePixel;
@@ -1810,7 +1817,7 @@ FReply SInteractiveCurveEditorView::OnMouseButtonUp(const FGeometry& MyGeometry,
 
 	const bool bDragOperationWasSet = DragOperation.IsSet();
 	const bool bWasDragging = DragOperation.IsSet() && DragOperation->IsDragging();
-	FVector2D MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2D MousePosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	if (bWasDragging)
 	{
 		FVector2D InitialPosition = DragOperation->GetInitialPosition();
@@ -1890,7 +1897,7 @@ FReply SInteractiveCurveEditorView::OnMouseButtonUp(const FGeometry& MyGeometry,
 	// Pop up a menu if not dragging
 	if (!bWasDragging && MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
-		FVector2D MousePixel = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		FVector2D MousePixel = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 		TOptional<FCurvePointHandle> MouseDownPoint = HitPoint(MousePixel);
 
 		if(MouseDownPoint.IsSet())
@@ -1927,7 +1934,7 @@ void SInteractiveCurveEditorView::CreateContextMenu(const FGeometry& MyGeometry,
 		return;
 	}
 
-	FVector2D MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2D MousePosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 	TOptional<FCurvePointHandle> MouseUpPoint = HitPoint(MousePosition);
 	
@@ -1999,11 +2006,11 @@ TOptional<FCurvePointHandle> SInteractiveCurveEditorView::HitPoint(FVector2D Mou
 			// so we need to inflate here when doing the actual hit testing. We subtract by half the extent to center it on the drawing.
 			FVector2D HitTestSize = PointDrawInfo.ScreenSize + FVector2D(4.f, 4.f);
 
-			FSlateRect KeyRect = FSlateRect::FromPointAndExtent(Point.ScreenPosition - (HitTestSize / 2.f), HitTestSize);
+			FSlateRect KeyRect = FSlateRect::FromPointAndExtent(FVector2f(Point.ScreenPosition - (HitTestSize / 2.f)), FVector2f(HitTestSize));
 
-			if (KeyRect.ContainsPoint(MousePixel))
+			if (KeyRect.ContainsPoint(FVector2f(MousePixel)))
 			{
-				float DistanceSquared = (KeyRect.GetCenter() - MousePixel).SizeSquared();
+				float DistanceSquared = (KeyRect.GetCenter() - FVector2f(MousePixel)).SizeSquared();
 				if (DistanceSquared <= ClosestDistance.Get(DistanceSquared))
 				{
 					ClosestDistance = DistanceSquared;

@@ -111,7 +111,7 @@ void SCurveEditorKeyBarView::DrawLabels(const FGeometry& AllottedGeometry, FSlat
 	// We have to measure the string so we can draw it centered on the window.
 	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
-	const FVector2D LocalSize(AllottedGeometry.GetLocalSize().X, TrackHeight);
+	const FVector2f LocalSize(AllottedGeometry.GetLocalSize().X, TrackHeight);
 
 	double InputMin = 0, InputMax = 1;
 	GetInputBounds(InputMin, InputMax);//in Sequencer Seconds
@@ -181,7 +181,7 @@ void SCurveEditorKeyBarView::DrawLabels(const FGeometry& AllottedGeometry, FSlat
 						const double BoxPos = CurveSpace.SecondsToScreen(LowerSecondsForBox);
 						BoxGeometry = AllottedGeometry.ToPaintGeometry(
 							LocalSize,
-							FSlateLayoutTransform(FVector2D(BoxPos, LaneTop))
+							FSlateLayoutTransform(FVector2f(static_cast<float>(BoxPos), LaneTop))
 						);
 					}
 					else
@@ -190,11 +190,11 @@ void SCurveEditorKeyBarView::DrawLabels(const FGeometry& AllottedGeometry, FSlat
 						const double UpperSecondsForBox = FMath::Min<double>(InputMax, UpperSeconds);
 						const double BoxPos = CurveSpace.SecondsToScreen(LowerSecondsForBox);
 						const double BoxEnd = CurveSpace.SecondsToScreen(UpperSecondsForBox);
-						const FVector2D OurLocalSize(BoxEnd - BoxPos, LocalSize.Y);
+						const FVector2f OurLocalSize(static_cast<float>(BoxEnd - BoxPos), LocalSize.Y);
 
 						BoxGeometry = AllottedGeometry.ToPaintGeometry(
 							OurLocalSize,
-							FSlateLayoutTransform(FVector2D(BoxPos, LaneTop))
+							FSlateLayoutTransform(FVector2f(static_cast<float>(BoxPos), LaneTop))
 						);
 					}
 				
@@ -206,13 +206,13 @@ void SCurveEditorKeyBarView::DrawLabels(const FGeometry& AllottedGeometry, FSlat
 				double LabelPos = CurveSpace.SecondsToScreen(LowerSecondsForLabel) + 10;
 
 				const FText Label = FText::FromName(Range.Name);
-				const FVector2D TextSize = FontMeasure->Measure(Label, FontInfo);
+				const FVector2f TextSize = FontMeasure->Measure(Label, FontInfo);
 				if (Index > 0)
 				{
 					LabelPos = (LabelPos < LastLabelPos) ? LastLabelPos + 5 : LabelPos;
 				}
 				LastLabelPos = LabelPos + TextSize.X + 15;
-				const FVector2D Position(LabelPos, LaneTop + (TrackHeight - TextSize.Y) * .5f);
+				const FVector2f Position(static_cast<float>(LabelPos), LaneTop + (TrackHeight - TextSize.Y) * .5f);
 
 				const FPaintGeometry LabelGeometry = AllottedGeometry.ToPaintGeometry(
 					FSlateLayoutTransform(Position)

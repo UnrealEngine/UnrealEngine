@@ -95,11 +95,18 @@ void SCurveViewerPanel::DrawCurves(const FGeometry& AllottedGeometry, FSlateWind
 		}
 		else
 		{
+			TArray<FVector2f> LinePoints;
+			LinePoints.Reserve(Params.InterpolatingPoints.Num());
+			for (const FVector2d& Vect : Params.InterpolatingPoints)
+			{
+				LinePoints.Add(UE::Slate::CastToVector2f(Vect));
+			}
+
 			FSlateDrawElement::MakeLines(
 				OutDrawElements,
 				BaseLayerId + CurveViewConstants::ELayerOffset::Curves,
 				PaintGeometry,
-				Params.InterpolatingPoints,
+				MoveTemp(LinePoints),
 				DrawEffects,
 				Params.Color,
 				CurveViewerConstants::bAntiAliasCurves,
@@ -124,8 +131,8 @@ void SCurveViewerPanel::DrawCurves(const FGeometry& AllottedGeometry, FSlateWind
 				PointTint = HSV.HSVToLinearRGB();
 
 				FPaintGeometry PointGeometry = AllottedGeometry.ToPaintGeometry(
-					PointDrawInfo.ScreenSize,
-					FSlateLayoutTransform(Point.ScreenPosition - (PointDrawInfo.ScreenSize * 0.5f))
+					FVector2f(PointDrawInfo.ScreenSize),
+					FSlateLayoutTransform(FVector2f(Point.ScreenPosition - (PointDrawInfo.ScreenSize * 0.5f)))
 				);
 
 				FSlateDrawElement::MakeBox(OutDrawElements, KeyLayerId, PointGeometry, PointDrawInfo.Brush, DrawEffects, PointTint );

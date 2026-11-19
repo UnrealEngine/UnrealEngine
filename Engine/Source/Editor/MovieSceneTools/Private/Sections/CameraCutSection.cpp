@@ -200,7 +200,7 @@ int32 FCameraCutSection::OnPaintSection(FSequencerSectionPainter& InPainter) con
 		FSlateDrawElement::MakeBox(
 			InPainter.DrawElements,
 			InPainter.LayerId,
-			InPainter.SectionGeometry.ToPaintGeometry(InPainter.SectionGeometry.GetLocalSize() - FVector2D(1.f, 1.f), FSlateLayoutTransform(FVector2D(1.f, 1.f))),
+			InPainter.SectionGeometry.ToPaintGeometry(InPainter.SectionGeometry.GetLocalSize() - FVector2f(1.f, 1.f), FSlateLayoutTransform(FVector2f(1.f, 1.f))),
 			ErroredSectionOverlay,
 			DrawEffects,
 			ErrorColor.CopyWithNewOpacity(0.8f)
