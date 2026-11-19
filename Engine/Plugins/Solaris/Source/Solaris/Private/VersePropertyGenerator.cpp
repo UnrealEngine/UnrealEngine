@@ -545,16 +545,6 @@ struct AUTORTFM_DISABLE FIntTraits
 
 	void AddIntConstraints(UStruct* OwnerStruct, FInt64Property* IntProperty, const Data& Data)
 	{
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		if (Generator.bIsGeneratingLegacyProperty)
-		{
-			// Constraint meta-data is never read from LegacyProp's and writing it causes
-			// a race on accessing the meta-data map in concurrent loading threads which 
-			// generate LegacyProp's on-demand.
-			return;
-		}
-#endif
-
 		if (Data.ClampMin || Data.ClampMax)
 		{
 			if (UVerseClass* VerseClass = Cast<UVerseClass>(OwnerStruct))
@@ -644,16 +634,6 @@ struct AUTORTFM_DISABLE FFloatTraits
 
 	void AddDoubleConstraints(UStruct* OwnerStruct, FDoubleProperty* DoubleProperty, const Data& Data)
 	{
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		if (Generator.bIsGeneratingLegacyProperty)
-		{
-			// Constraint meta-data is never read from LegacyProp's and writing it causes
-			// a race on accessing the meta-data map in concurrent loading threads which 
-			// generate LegacyProp's on-demand.
-			return;
-		}
-#endif
-
 		if (UVerseClass* VerseClass = Cast<UVerseClass>(OwnerStruct))
 		{
 			VerseClass->PropertyMetadata.FindOrAdd(DoubleProperty).DoubleConstraints = {Data.ClampMin, Data.ClampMax};
@@ -1936,8 +1916,6 @@ bool FPropertyGenerator::ValidateLegacyProperty(const FVRestValueProperty* Prope
 
 FProperty* FPropertyGenerator::GenerateLegacyProperty(FVRestValueProperty* Property)
 {
-	TGuardValue<bool> LegacyPropertyGenerationGuard(bIsGeneratingLegacyProperty, true);
-
 	//-----
 	//NOTE: Keep GenerateLegacyProperty and ValidateLegacyProperty in sync
 	//-----
