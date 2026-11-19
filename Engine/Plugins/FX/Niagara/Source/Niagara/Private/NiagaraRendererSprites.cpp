@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraRendererSprites.h"
+#include "FXRenderingUtils.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -261,9 +262,9 @@ void FNiagaraRendererSprites::PrepareParticleSpriteRenderData(FRHICommandListBas
 		!ParticleSpriteRenderData.bCanCastTranslucentShadows &&
 		ViewFamilySupportLowLatencyTranslucency(ViewFamily);
 
-	if (bLowLatencyTranslucencyEnabled && SceneProxy->ShouldRenderCustomDepth())
+	if (bLowLatencyTranslucencyEnabled)
 	{
-		bLowLatencyTranslucencyEnabled &= !Material.IsTranslucencyWritingCustomDepth();
+		bLowLatencyTranslucencyEnabled &= !UE::FXRenderingUtils::CanMaterialRenderBeforeFXPostOpaque(ViewFamily, *SceneProxy, Material);
 	}
 
 	ParticleSpriteRenderData.SourceParticleData = ParticleSpriteRenderData.DynamicDataSprites->GetParticleDataToRender(RHICmdList, bLowLatencyTranslucencyEnabled);
