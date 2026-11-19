@@ -790,6 +790,8 @@ struct TRunningTileElement
 	FIntPoint					Coord;
 	/** whether generated results should be discarded */
 	bool						bShouldDiscard; 
+	/** Order in which the generator submitted the task; it wraps around, so compare ages relative to the next number. */
+	uint32						SubmissionNumber = 0;
 	FAsyncTask<TTileGeneratorTask>* AsyncTask;
 };
 
@@ -1422,6 +1424,13 @@ protected:
 	};
 
 	FSyncTimeSlicedData SyncTimeSlicedData;
+
+private:
+	/** Blocks the game thread until at least one task in RunningDirtyTiles has done its work. Returns at once when one has, or when none runs. */
+	void BlockUntilAnyRunningTileTaskIsDone();
+
+	/** SubmissionNumber of the next task added to RunningDirtyTiles. */
+	uint32 NextTileTaskSubmissionNumber = 0;
 };
 
 #endif // WITH_RECAST

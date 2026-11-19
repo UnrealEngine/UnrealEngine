@@ -7471,6 +7471,47 @@ bool FRecastNavMeshGenerator::RebuildAll()
 	return true;
 }
 
+void FRecastNavMeshGenerator::BlockUntilAnyRunningTileTaskIsDone()
+{
+	check(IsInGameThread());
+
+	if (RunningDirtyTiles.IsEmpty())
+	{
+		return;
+	}
+
+	const TRunningTileElement<FRecastTileGeneratorWrapper>* OldestElement = nullptr;
+	uint32 OldestAge = 0;
+	for (const TRunningTileElement<FRecastTileGeneratorWrapper>& Element : RunningDirtyTiles)
+	{
+		// Unsigned subtraction gives the right age also after the submission number wraps around.
+		const uint32 Age = NextTileTaskSubmissionNumber - Element.SubmissionNumber;
+		if (OldestElement == nullptr || Age > OldestAge)
+		{
+			OldestElement = &Element;
+			OldestAge = Age;
+		}
+	}
+
+	const auto IsAnyTaskDone = [this]()
+	{
+		return RunningDirtyTiles.ContainsByPredicate([](const TRunningTileElement<FRecastTileGeneratorWrapper>& Element)
+		{
+			return Element.AsyncTask->IsWorkDone();
+		});
+	};
+
+	// FAsyncTask rounds the time limit up to whole milliseconds, so one step is 1 ms.
+	static constexpr float WaitStepSeconds = 0.0005f;
+
+	// FAsyncTask can wait on one task only. The loop waits on the oldest task, the one most likely to end first, in
+	// short steps, and tests every task between steps because a younger task can end first.
+	while (!IsAnyTaskDone())
+	{
+		OldestElement->AsyncTask->WaitCompletionWithTimeout(WaitStepSeconds);
+	}
+}
+
 void FRecastNavMeshGenerator::EnsureBuildCompletion()
 {
 	const bool bHadTasks = GetNumRemaningBuildTasks() > 0;
@@ -7487,13 +7528,18 @@ void FRecastNavMeshGenerator::EnsureBuildCompletion()
 		}
 #endif // !RECAST_ASYNC_REBUILDING
 
-		const int32 NumTasksToProcess = (bDoAsyncDataGathering ? 1 : MaxTileGeneratorTasks) - RunningDirtyTiles.Num();
-		ProcessTileTasksAndGetUpdatedTiles(NumTasksToProcess);
-		
-		// Block until tasks are finished
-		for (TRunningTileElement<FRecastTileGeneratorWrapper>& Element : RunningDirtyTiles)
+		const int32 MaxRunningTasks = bDoAsyncDataGathering ? 1 : MaxTileGeneratorTasks;
+		const int32 NumPendingTilesBefore = PendingDirtyTiles.Num();
+		const int32 NumRunningTasksBefore = RunningDirtyTiles.Num();
+		ProcessTileTasksAndGetUpdatedTiles(MaxRunningTasks - RunningDirtyTiles.Num());
+
+		// The call submits tiles before it adds finished ones to the navmesh, so a slot it frees is filled on the next
+		// iteration. Block only when no slot is free or the call changed nothing, and then only until one task is done,
+		// so the game thread gathers new tiles while the workers build the others.
+		const bool bMadeProgress = PendingDirtyTiles.Num() != NumPendingTilesBefore || RunningDirtyTiles.Num() != NumRunningTasksBefore;
+		if (RunningDirtyTiles.Num() >= MaxRunningTasks || !bMadeProgress)
 		{
-			Element.AsyncTask->EnsureCompletion();
+			BlockUntilAnyRunningTileTaskIsDone();
 		}
 
 		// This loop owns the game thread until the build ends, so progress can only be reported from inside it.
@@ -9395,6 +9441,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksAsyncAndGetUpdatedT
 				UE_LOGF(LogNavigationDataBuild, VeryVerbose, "   Tile generation task #%i)", Count);
 				Count++;
 				
+				RunningElement.SubmissionNumber = NextTileTaskSubmissionNumber++;
 				RunningDirtyTiles.Add(RunningElement);
 			}
 			else if (!bGeometryRebuildDisabled)

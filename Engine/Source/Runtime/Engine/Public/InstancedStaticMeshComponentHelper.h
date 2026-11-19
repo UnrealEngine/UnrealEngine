@@ -181,11 +181,13 @@ void FInstancedStaticMeshComponentHelper::GetNavigationPerInstanceTransforms(con
 		const FBox LocalAreaBox = AreaBox.InverseTransformBy(Component.GetComponentTransform());
 		Component.ForEachInstanceMatrix([&Component, &InstanceBounds, &LocalAreaBox, &InstanceData](const FMatrix& InstanceTransform)
 		{
-			const FTransform InstanceToComponent(InstanceTransform);
-			if (!InstanceToComponent.GetScale3D().IsZero())
+			// Most instances miss the area box, so test the box first: decomposing the matrix into an FTransform costs
+			// several times more. An instance is added only when both tests pass, so the result is the same.
+			const FBoxSphereBounds TransformedInstanceBounds = InstanceBounds.TransformBy(InstanceTransform);
+			if (LocalAreaBox.Intersect(TransformedInstanceBounds.GetBox()))
 			{
-				const FBoxSphereBounds TransformedInstanceBounds = InstanceBounds.TransformBy(InstanceTransform);
-				if (LocalAreaBox.Intersect(TransformedInstanceBounds.GetBox()))
+				const FTransform InstanceToComponent(InstanceTransform);
+				if (!InstanceToComponent.GetScale3D().IsZero())
 				{
 					InstanceData.Add(InstanceToComponent * Component.GetComponentTransform());
 				}
