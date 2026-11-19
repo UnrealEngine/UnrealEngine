@@ -6,8 +6,12 @@
 #include "PrecomputedVolumetricLightmap.h"
 #include "SceneExtensions.h"
 
+class FRDGBuilder;
 class FRHICommandListImmediate;
 class FScene;
+class FSceneViewFamily;
+class FViewInfo;
+struct FSceneTextures;
 enum class EShadingPath;
 
 class FVolumetricLightmapInterpolation
@@ -42,6 +46,12 @@ public:
 
 	/** Whether the scene has volumetric lightmap data; tolerates a null scene. */
 	static bool HasVolumetricLightmap(const FScene* InScene);
+
+	/** Render thread. Every 10th scene frame, drops the interpolations unused for 100 frames. */
+	void TrimCPUInterpolationCache();
+
+	/** Draws the volumetric lightmap samples into scene color and GBufferB of each view (show flag VisualizeVolumetricLightmap). */
+	void RenderVisualization(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, const FSceneViewFamily& ViewFamily, const FSceneTextures& SceneTextures) const;
 
 	TMap<FVector, FVolumetricLightmapInterpolation> CPUInterpolationCache;
 

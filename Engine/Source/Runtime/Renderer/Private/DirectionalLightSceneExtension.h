@@ -4,10 +4,20 @@
 
 #include "CoreMinimal.h"
 #include "SceneExtensions.h"
+#include "SceneUniformBuffer.h"
+#include "ShaderParameterMacros.h"
 #include "Engine/EngineTypes.h"
 
 class FLightSceneInfo;
 class FViewInfo;
+
+/** Scene UB block of the simple directional light (Scene.DirectionalLight.*). */
+BEGIN_SHADER_PARAMETER_STRUCT(FDirectionalLightSceneParameters, RENDERER_API)
+	SHADER_PARAMETER_EX(FLinearColor, Color, EShaderPrecisionModifier::Half)
+	SHADER_PARAMETER_EX(FVector3f, Direction, EShaderPrecisionModifier::Half)
+END_SHADER_PARAMETER_STRUCT()
+
+DECLARE_SCENE_UB_STRUCT(FDirectionalLightSceneParameters, DirectionalLight, RENDERER_API)
 
 /** The directional lights a scene uses for simple dynamic lighting and, on mobile, for each lighting channel. */
 class FDirectionalLightSceneExtension final : public ISceneExtension
@@ -18,6 +28,16 @@ public:
 	using ISceneExtension::ISceneExtension;
 
 	static bool ShouldCreateExtension(FScene& InScene) { return true; }
+
+	//~ Begin ISceneExtension Interface.
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+	//~ End ISceneExtension Interface.
+
+	/**
+	 * Render thread. Color (times the atmosphere transmittance toward the sun, divided by PI) and direction toward the light
+	 * of the scene's simple directional light. Zero when there is none or the scene is null.
+	 */
+	static FDirectionalLightSceneParameters GetSceneParameters(const FScene* InScene);
 
 	/**
 	 * Render thread. Registers a directional light that can be used for simple dynamic lighting.
@@ -44,6 +64,21 @@ public:
 	int32 GetNumMobileStaticAndCSMLights() const { return NumMobileStaticAndCSMLights_RenderThread; }
 
 private:
+	class FRenderer final : public ISceneExtensionRenderer
+	{
+		DECLARE_SCENE_EXTENSION_RENDERER(FRenderer, FDirectionalLightSceneExtension);
+
+	public:
+		FRenderer(FSceneRendererBase& InSceneRenderer)
+			: ISceneExtensionRenderer(InSceneRenderer)
+		{
+		}
+
+		//~ Begin ISceneExtensionRenderer Interface.
+		virtual void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms) override;
+		//~ End ISceneExtensionRenderer Interface.
+	};
+
 	FLightSceneInfo* SimpleDirectionalLight = nullptr;
 	FLightSceneInfo* MobileDirectionalLights[NUM_LIGHTING_CHANNELS] = {};
 

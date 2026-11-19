@@ -33,6 +33,7 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "RHI.h"
 #include "RHIResourceUtils.h"
+#include "SceneRendererInterface.h"
 #include "SceneView.h"
 #include "ShaderParameterMacros.h"
 #include "ShaderPermutation.h"
@@ -227,6 +228,7 @@ void FARCameraSceneViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder&
 
 BEGIN_SHADER_PARAMETER_STRUCT(FRenderARCameraPassParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -242,6 +244,7 @@ void FARCameraSceneViewExtension::RenderARCamera_RenderThread(FRDGBuilder& Graph
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(ViewFamilyTexture, ERenderTargetLoadAction::ELoad);
 	check(InView.bIsViewInfo);
 	PassParameters->SceneTextures = CreateSceneTextureUniformBuffer(GraphBuilder, InView, ESceneTextureSetupMode::None);
+	PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, InView);
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("ARCameraOverlay"),

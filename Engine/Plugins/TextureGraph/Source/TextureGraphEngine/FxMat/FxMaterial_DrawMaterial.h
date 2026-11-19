@@ -17,6 +17,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 
 #include "FxMaterial.h"
+#include "SceneUniformBuffer.h"
 #include "SceneView.h"
 #include "TileInfo_FX.h"
 
@@ -129,6 +130,7 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(VSH_Type::FParameters, VS)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSH_Type::FParameters, PS)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -241,6 +243,8 @@ public:
 			auto* PassParameters = GraphBuilder.AllocParameters<FParameters>();
 			PassParameters->VS = VSHParams;
 			PassParameters->PS = FSHParams;
+			FSceneUniformBuffer SceneUniforms;
+			PassParameters->Scene = SceneUniforms.GetBuffer(GraphBuilder);
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(TargetRDG, ERenderTargetLoadAction::EClear);
 
 			GraphBuilder.AddPass(

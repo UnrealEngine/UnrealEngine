@@ -60,7 +60,6 @@
 #include "Engine/World.h"
 #include "EnvironmentComponentsFlags.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
-#include "Field/FieldSystemTypes.h"
 #include "FinalPostProcessSettings.h"
 #include "FrontLayerTranslucency.h"
 #include "Froxel/FroxelGridUtils.h"
@@ -123,7 +122,6 @@
 #include "NaniteVisualizationData.h"
 #include "OIT/OIT.h"
 #include "PathTracing.h"
-#include "PhysicsField/PhysicsFieldComponent.h"
 #include "PipelineStateCache.h"
 #include "PostProcess/DiaphragmDOF.h"
 #include "PostProcess/LensDistortion.h"
@@ -191,11 +189,9 @@
 #include "DirectionalLightSceneExtension.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "RendererModuleExtensions.h"
-#include "IndirectLightingSceneExtension.h"
 #include "VolumetricLightmapSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "CapsuleShadowRendering.h"
-#include "PhysicsFieldSceneExtension.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRenderBuilder.h"
@@ -1313,68 +1309,6 @@ void SetupPrecomputedVolumetricLightmapUniformBufferParameters(const FScene* Sce
 	}
 }
 
-void SetupPhysicsFieldUniformBufferParameters(const FScene* Scene, FEngineShowFlags EngineShowFlags, FViewUniformShaderParameters& ViewUniformShaderParameters)
-{
-	const FPhysicsFieldSceneProxy* PhysicsField = Scene ? Scene->GetExtension<FPhysicsFieldSceneExtension>().GetPhysicsField() : nullptr;
-	if (PhysicsField && PhysicsField->FieldResource)
-	{
-		FPhysicsFieldResource* FieldResource = PhysicsField->FieldResource;
-		if (FieldResource->FieldInfos.bBuildClipmap)
-		{
-			ViewUniformShaderParameters.PhysicsFieldClipmapBuffer = FieldResource->ClipmapBuffer.SRV.GetReference();
-			ViewUniformShaderParameters.PhysicsFieldNodesParams = FieldResource->NodesParams.SRV.GetReference();
-			ViewUniformShaderParameters.PhysicsFieldNodesOffsets = FieldResource->NodesOffsets.SRV.GetReference();
-			ViewUniformShaderParameters.PhysicsFieldTargetsOffsets = FieldResource->TargetsOffsets.SRV.GetReference();
-		}
-		else
-		{
-			ViewUniformShaderParameters.PhysicsFieldClipmapBuffer = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
-			ViewUniformShaderParameters.PhysicsFieldNodesParams = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
-			ViewUniformShaderParameters.PhysicsFieldNodesOffsets = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
-			ViewUniformShaderParameters.PhysicsFieldTargetsOffsets = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
-		}
-		ViewUniformShaderParameters.PhysicsFieldClipmapCenter = (FVector3f)FieldResource->FieldInfos.ClipmapCenter;
-		ViewUniformShaderParameters.PhysicsFieldClipmapDistance = FieldResource->FieldInfos.ClipmapDistance;
-		ViewUniformShaderParameters.PhysicsFieldClipmapResolution = FieldResource->FieldInfos.ClipmapResolution;
-		ViewUniformShaderParameters.PhysicsFieldClipmapExponent = FieldResource->FieldInfos.ClipmapExponent;
-		ViewUniformShaderParameters.PhysicsFieldClipmapCount = FieldResource->FieldInfos.ClipmapCount;
-		ViewUniformShaderParameters.PhysicsFieldTargetCount = FieldResource->FieldInfos.TargetCount;
-
-		const TArray<EFieldPhysicsType> VectorTypes = GetFieldTargetTypes(EFieldOutputType::Field_Output_Vector);
-		const TArray<EFieldPhysicsType> ScalarTypes = GetFieldTargetTypes(EFieldOutputType::Field_Output_Scalar);
-		const TArray<EFieldPhysicsType> IntegerTypes = GetFieldTargetTypes(EFieldOutputType::Field_Output_Integer);
-
-		for (int32 Index = 0; Index < MAX_PHYSICS_FIELD_TARGETS; ++Index)
-		{
-			ViewUniformShaderParameters.PhysicsFieldTargets[Index].X = FieldResource->FieldInfos.VectorTargets[Index];
-			ViewUniformShaderParameters.PhysicsFieldTargets[Index].Y = FieldResource->FieldInfos.ScalarTargets[Index];
-			ViewUniformShaderParameters.PhysicsFieldTargets[Index].Z = FieldResource->FieldInfos.IntegerTargets[Index];
-			ViewUniformShaderParameters.PhysicsFieldTargets[Index].W = 0; // Padding
-
-			ViewUniformShaderParameters.PhysicsFieldTargetMappings[Index].X = Index < VectorTypes.Num() ? VectorTypes[Index] : 0;
-			ViewUniformShaderParameters.PhysicsFieldTargetMappings[Index].Y = Index < ScalarTypes.Num() ? ScalarTypes[Index] : 0;
-			ViewUniformShaderParameters.PhysicsFieldTargetMappings[Index].Z = Index < IntegerTypes.Num() ? IntegerTypes[Index] : 0;
-			ViewUniformShaderParameters.PhysicsFieldTargetMappings[Index].W = 0;
-		}
-	}
-	else
-	{
-		TStaticArray<UE::Core::TAlignedElement<FIntVector4, 16>, MAX_PHYSICS_FIELD_TARGETS> EmptyTargets = {};
-		ViewUniformShaderParameters.PhysicsFieldClipmapBuffer = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
-		ViewUniformShaderParameters.PhysicsFieldNodesParams = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
-		ViewUniformShaderParameters.PhysicsFieldNodesOffsets = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
-		ViewUniformShaderParameters.PhysicsFieldTargetsOffsets = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
-		ViewUniformShaderParameters.PhysicsFieldClipmapCenter = FVector3f::ZeroVector;
-		ViewUniformShaderParameters.PhysicsFieldClipmapDistance = 1.0;
-		ViewUniformShaderParameters.PhysicsFieldClipmapResolution = 2;
-		ViewUniformShaderParameters.PhysicsFieldClipmapExponent = 1;
-		ViewUniformShaderParameters.PhysicsFieldClipmapCount = 1;
-		ViewUniformShaderParameters.PhysicsFieldTargetCount = 0;
-		ViewUniformShaderParameters.PhysicsFieldTargets = EmptyTargets;
-		ViewUniformShaderParameters.PhysicsFieldTargetMappings = EmptyTargets;
-	}
-}
-
 FIntPoint FViewInfo::GetSecondaryViewRectSize() const
 {
 	return FIntPoint(
@@ -1471,17 +1405,6 @@ void FViewInfo::SetupUniformBufferParameters(
 
 	if (Scene)
 	{
-		if (SimpleDirectionalLight)
-		{
-			ViewUniformShaderParameters.DirectionalLightColor = SimpleDirectionalLight->Proxy->GetAtmosphereTransmittanceTowardSun() * SimpleDirectionalLight->Proxy->GetColor() / PI;
-			ViewUniformShaderParameters.DirectionalLightDirection = -(FVector3f)SimpleDirectionalLight->Proxy->GetDirection();
-		}
-		else
-		{
-			ViewUniformShaderParameters.DirectionalLightColor = FLinearColor::Black;
-			ViewUniformShaderParameters.DirectionalLightDirection = FVector3f::ZeroVector;
-		}
-
 #if RHI_RAYTRACING
 		const FRayTracingScene::FViewHandle& LocalRayTracingSceneViewHandle = GetRayTracingSceneViewHandle();
 		const FDFVector3& RayTracingScenePreViewTranslation = LocalRayTracingSceneViewHandle.IsValid() ? Scene->RayTracingScene.GetPreViewTranslation(LocalRayTracingSceneViewHandle) : FDFVector3{};
@@ -1770,8 +1693,6 @@ void FViewInfo::SetupUniformBufferParameters(
 	ViewUniformShaderParameters.VolumetricFogUVMax = GetFroxelGridUVMaxForSampling(ViewRectSize, VolumetricFogResourceGridSize, VolumetricFogResourceGridPixelSize);
 
 	SetupPrecomputedVolumetricLightmapUniformBufferParameters(Scene, Family->EngineShowFlags, ViewUniformShaderParameters);
-
-	SetupPhysicsFieldUniformBufferParameters(Scene, Family->EngineShowFlags, ViewUniformShaderParameters);
 
 	// Setup view's shared sampler for material texture sampling.
 	float FinalMaterialTextureMipBias;
@@ -5352,53 +5273,6 @@ bool FSceneRenderer::ShouldDrawViewElementsIntoSceneColor(const FViewInfo& View)
 
 	return true;
 #endif
-}
-
-void FSceneRenderer::UpdatePrimitiveIndirectLightingCacheBuffers(FRHICommandListBase& RHICmdList)
-{
-	FIndirectLightingSceneExtension* IndirectLightingExtension = Scene->GetExtensionPtr<FIndirectLightingSceneExtension>();
-
-	// Use a bit array to prevent primitives from being updated more than once.
-	FSceneRendererPrimitiveBitArray UpdatedPrimitiveMap;
-	UpdatedPrimitiveMap.Init(false, Scene->GetMaxPersistentPrimitiveIndex());
-
-	for (int32 ViewIndex = 0; IndirectLightingExtension && ViewIndex < Views.Num(); ViewIndex++)
-	{
-		FViewInfo& View = Views[ViewIndex];
-
-		for (int32 Index = 0; Index < View.DirtyIndirectLightingCacheBufferPrimitives.Num(); ++Index)
-		{
-			FPrimitiveSceneInfo* PrimitiveSceneInfo = View.DirtyIndirectLightingCacheBufferPrimitives[Index];
-
-			FBitReference bInserted = UpdatedPrimitiveMap[PrimitiveSceneInfo->GetSceneDataId()];
-			if (!bInserted)
-			{
-				IndirectLightingExtension->UpdateBufferContents(RHICmdList, PrimitiveSceneInfo);
-				bInserted = true;
-			}
-			else
-			{
-				// This will prevent clearing it twice.
-				View.DirtyIndirectLightingCacheBufferPrimitives[Index] = nullptr;
-			}
-		}
-	}
-
-	const uint32 CurrentSceneFrameNumber = Scene->GetFrameNumber();
-
-	// Trim old CPUInterpolationCache entries occasionally
-	if (CurrentSceneFrameNumber % 10 == 0)
-	{
-		for (TMap<FVector, FVolumetricLightmapInterpolation>::TIterator It(Scene->GetExtension<FVolumetricLightmapSceneExtension>().CPUInterpolationCache); It; ++It)
-		{
-			FVolumetricLightmapInterpolation& Interpolation = It.Value();
-
-			if (Interpolation.LastUsedSceneFrameNumber < CurrentSceneFrameNumber - 100)
-			{
-				It.RemoveCurrent();
-			}
-		}
-	}
 }
 
 /*-----------------------------------------------------------------------------

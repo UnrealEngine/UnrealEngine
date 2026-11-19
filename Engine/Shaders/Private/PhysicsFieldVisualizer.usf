@@ -146,12 +146,12 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID,
 			const float3 VoxelCenter = BoundsMin[BoundsIndex].xyz + (VoxelIndex + float3(0.5,0.5,0.5)) * VoxelLength;
 
 #if PERMUTATION_EVAL == 1
-			float3 FieldVector = PhysicsField_SamplePhysicsVectorField(VoxelCenter, LocalTarget, View.PhysicsFieldTargets, View.PhysicsFieldTargetCount, View.PhysicsFieldClipmapCenter, View.PhysicsFieldClipmapDistance,
-				View.PhysicsFieldClipmapExponent, View.PhysicsFieldClipmapCount, View.PhysicsFieldClipmapResolution, View.PhysicsFieldClipmapBuffer);
+			float3 FieldVector = PhysicsField_SamplePhysicsVectorField(VoxelCenter, LocalTarget, Scene.PhysicsField.Targets, Scene.PhysicsField.TargetCount, Scene.PhysicsField.ClipmapCenter, Scene.PhysicsField.ClipmapDistance,
+				Scene.PhysicsField.ClipmapExponent, Scene.PhysicsField.ClipmapCount, Scene.PhysicsField.ClipmapResolution, Scene.PhysicsField.ClipmapBuffer);
 #endif
 
 #if PERMUTATION_EVAL == 0
-			float3 FieldVector = PhysicsField_EvalPhysicsVectorField(VoxelCenter, GlobalTarget, View.PhysicsFieldNodesParams, View.PhysicsFieldNodesOffsets, View.PhysicsFieldTargetsOffsets, View.GameTime);
+			float3 FieldVector = PhysicsField_EvalPhysicsVectorField(VoxelCenter, GlobalTarget, Scene.PhysicsField.NodesParams, Scene.PhysicsField.NodesOffsets, Scene.PhysicsField.TargetsOffsets, View.GameTime);
 #endif
 
 			const float VectorLength = length(FieldVector);
@@ -313,12 +313,12 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID,
 #if PERMUTATION_FIELD == 2
 
 #if PERMUTATION_EVAL == 1
-					const int FieldInteger = PhysicsField_SamplePhysicsIntegerField(WorldPosition, LocalTarget, View.PhysicsFieldTargets, View.PhysicsFieldTargetCount, View.PhysicsFieldClipmapCenter, View.PhysicsFieldClipmapDistance,
-						View.PhysicsFieldClipmapExponent, View.PhysicsFieldClipmapCount, View.PhysicsFieldClipmapResolution, View.PhysicsFieldClipmapBuffer);
+					const int FieldInteger = PhysicsField_SamplePhysicsIntegerField(WorldPosition, LocalTarget, Scene.PhysicsField.Targets, Scene.PhysicsField.TargetCount, Scene.PhysicsField.ClipmapCenter, Scene.PhysicsField.ClipmapDistance,
+						Scene.PhysicsField.ClipmapExponent, Scene.PhysicsField.ClipmapCount, Scene.PhysicsField.ClipmapResolution, Scene.PhysicsField.ClipmapBuffer);
 #endif
 
 #if PERMUTATION_EVAL == 0
-					const int FieldInteger = PhysicsField_EvalPhysicsIntegerField(WorldPosition, GlobalTarget, View.PhysicsFieldNodesParams, View.PhysicsFieldNodesOffsets, View.PhysicsFieldTargetsOffsets, View.GameTime);
+					const int FieldInteger = PhysicsField_EvalPhysicsIntegerField(WorldPosition, GlobalTarget, Scene.PhysicsField.NodesParams, Scene.PhysicsField.NodesOffsets, Scene.PhysicsField.TargetsOffsets, View.GameTime);
 #endif
 					RayDensity += FieldInteger * StepSize;
 #endif
@@ -326,12 +326,12 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID,
 #if PERMUTATION_FIELD == 1
 
 #if PERMUTATION_EVAL == 1
-					const float FieldScalar = PhysicsField_SamplePhysicsScalarField(WorldPosition, LocalTarget, View.PhysicsFieldTargets, View.PhysicsFieldTargetCount, View.PhysicsFieldClipmapCenter, View.PhysicsFieldClipmapDistance,
-						View.PhysicsFieldClipmapExponent, View.PhysicsFieldClipmapCount, View.PhysicsFieldClipmapResolution, View.PhysicsFieldClipmapBuffer);
+					const float FieldScalar = PhysicsField_SamplePhysicsScalarField(WorldPosition, LocalTarget, Scene.PhysicsField.Targets, Scene.PhysicsField.TargetCount, Scene.PhysicsField.ClipmapCenter, Scene.PhysicsField.ClipmapDistance,
+						Scene.PhysicsField.ClipmapExponent, Scene.PhysicsField.ClipmapCount, Scene.PhysicsField.ClipmapResolution, Scene.PhysicsField.ClipmapBuffer);
 #endif
 
 #if PERMUTATION_EVAL == 0
-					float FieldScalar = PhysicsField_EvalPhysicsScalarField(WorldPosition, GlobalTarget, View.PhysicsFieldNodesParams, View.PhysicsFieldNodesOffsets, View.PhysicsFieldTargetsOffsets, View.GameTime);
+					float FieldScalar = PhysicsField_EvalPhysicsScalarField(WorldPosition, GlobalTarget, Scene.PhysicsField.NodesParams, Scene.PhysicsField.NodesOffsets, Scene.PhysicsField.TargetsOffsets, View.GameTime);
 #endif
 					
 					RayDensity += FieldScalar * StepSize;
