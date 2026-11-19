@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PakFileUtilities.h"
+#include "Algo/Contains.h"
 #include "IPlatformFilePak.h"
 #include "Misc/SecureHash.h"
 #include "Math/BigInt.h"
@@ -5994,9 +5995,16 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	{
 		TArray<ICompressionFormat*> Formats = IModularFeatures::Get().GetModularFeatureImplementations<ICompressionFormat>(COMPRESSION_FORMAT_FEATURE_NAME);
 		UE_LOGF(LogPakFile, Display, "Supported Pak Formats:");
+		for (const FName BuiltInFormat : FCompression::BuiltInFormats)
+		{
+			UE_LOGF(LogPakFile, Display, "\t%ls %u", *BuiltInFormat.ToString(), FCompression::GetCompressorVersion(BuiltInFormat));
+		}
 		for (auto& Format : Formats)
 		{
-			UE_LOGF(LogPakFile, Display, "\t%ls %d", *Format->GetCompressionFormatName().ToString(), Format->GetVersion());
+			if (!Algo::Contains(FCompression::BuiltInFormats, Format->GetCompressionFormatName()))
+			{
+				UE_LOGF(LogPakFile, Display, "\t%ls %d", *Format->GetCompressionFormatName().ToString(), Format->GetVersion());
+			}
 		}
 		return true;
 	}

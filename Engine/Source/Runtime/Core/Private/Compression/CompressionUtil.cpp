@@ -49,6 +49,9 @@ namespace FCompressionUtil
 			case 5:
 				Compressor = NAME_LZ4;
 				break;
+			case 6:
+				Compressor = NAME_Zstd;
+				break;
 			default:		
 				UE_LOGF(LogSerialization, Error, "SerializeCompressorName Unknown index:%d",CompressorNum );
 				
@@ -79,6 +82,10 @@ namespace FCompressionUtil
 			else if ( Compressor == NAME_LZ4 )
 			{
 				CompressorNum = 5;
+			}
+			else if ( Compressor == NAME_Zstd )
+			{
+				CompressorNum = 6;
 			}
 			// else CompressorNum = 0 is right
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/Compression.h"
+#include "Algo/Contains.h"
 #include "Misc/AssertionMacros.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
@@ -16,6 +17,7 @@
 #include "Misc/MemoryReadStream.h"
 
 #include "Compression/OodleDataCompression.h"
+#include "Compression/ZstdCompression.h"
 #include "Compression/CompressionUtil.h" // for extra logging only
 
 // #include "TargetPlatformBase.h"
@@ -479,7 +481,7 @@ TAtomic<uint64> FCompression::CompressorDstBytes(0);
 
 uint32 FCompression::GetCompressorVersion(FName FormatName)
 {
-	if (FormatName == NAME_None || FormatName == NAME_LZ4)
+	if (FormatName == NAME_None || FormatName == NAME_LZ4 || FormatName == NAME_Zstd)
 	{
 		return 0;
 	}
@@ -680,6 +682,16 @@ bool FCompression::CompressMemoryBound(FName FormatName, int64& OutBufferSizeReq
 		}
 		return true;
 	}
+	else if (FormatName == NAME_Zstd)
+	{
+		const TOptional<int64> BufferSize = UE::Compression::Private::Zstd::GetCompressedBufferSize(UncompressedSize);
+		if (!BufferSize)
+		{
+			return false;
+		}
+		OutBufferSizeRequired = *BufferSize;
+		return true;
+	}
 
 	ICompressionFormat* Format = GetCompressionFormat(FormatName);
 	if (!Format)
@@ -768,7 +780,7 @@ bool FCompression::CompressMemoryIfWorthDecompressing(FName FormatName, bool& bO
 		// Oodle does its own internal "worth it" check
 		bNeedsWorthItCheck = false;
 	}
-	else if (FormatName == NAME_Zlib || FormatName == NAME_Gzip || FormatName == NAME_LZ4)
+	else if (Algo::Contains(BuiltInFormats, FormatName))
 	{
 		bNeedsWorthItCheck = true;
 	}
@@ -868,6 +880,10 @@ bool FCompression::CompressMemory(FName FormatName, void* CompressedBuffer, int6
 		CompressedSize = LZ4_compress_HC((const char*)UncompressedBuffer, (char*)CompressedBuffer, UncompressedSize, CompressedSize, GetLZ4HCCompressionLevel(Flags));
 		bCompressSucceeded = CompressedSize > 0;
 	}
+	else if (FormatName == NAME_Zstd)
+	{
+		bCompressSucceeded = UE::Compression::Private::Zstd::Compress(CompressedBuffer, CompressedSize, UncompressedBuffer, UncompressedSize, Flags, CompressionData);
+	}
 	else
 	{
 		// let the format module compress it
@@ -898,7 +914,7 @@ FString FCompression::GetCompressorDDCSuffix(FName FormatName)
 {
 	FString DDCSuffix = FString::Printf(TEXT("%s_VER%d_"), *FormatName.ToString(), FCompression::GetCompressorVersion(FormatName));
 
-	if (FormatName == NAME_None || FormatName == NAME_LZ4 )
+	if (FormatName == NAME_None || FormatName == NAME_LZ4 || FormatName == NAME_Zstd)
 	{
 		// nothing
 	}
@@ -962,6 +978,10 @@ bool FCompression::UncompressMemory(FName FormatName, void* UncompressedBuffer, 
 		// hardcoded Oodle
 		// can decode Oodle data without creating Oodle ICompressionFormat
 		bUncompressSucceeded = FOodleDataCompression::Decompress(UncompressedBuffer,UncompressedSize,CompressedBuffer,CompressedSize);
+	}
+	else if (FormatName == NAME_Zstd)
+	{
+		bUncompressSucceeded = UE::Compression::Private::Zstd::Uncompress(UncompressedBuffer, UncompressedSize, CompressedBuffer, CompressedSize);
 	}
 	else
 	{
@@ -1230,8 +1250,8 @@ bool FCompression::IsFormatValid(FName FormatName)
 	//@todo Oodle make NAME_None a valid compressor
 	// FormatName == NAME_None || 
 
-	// build in formats are always valid
-	if ( FormatName == NAME_Zlib || FormatName == NAME_Gzip || FormatName == NAME_LZ4 || FormatName == NAME_Oodle)
+	// Built-in formats are always valid
+	if (Algo::Contains(BuiltInFormats, FormatName))
 	{
 		return true;
 	}

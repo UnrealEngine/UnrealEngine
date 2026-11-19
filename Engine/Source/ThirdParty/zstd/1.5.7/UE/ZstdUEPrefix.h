@@ -4,6 +4,9 @@
 
 #pragma once
 
+// The version of the zstd sources that the symbols come from.
+#define UE_ZSTD_PREFIX_VERSION 10507
+
 #define COVER_best_destroy UE_COVER_best_destroy
 #define COVER_best_finish UE_COVER_best_finish
 #define COVER_best_init UE_COVER_best_init

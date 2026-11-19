@@ -46,7 +46,11 @@ public class Core : ModuleRules
 			"BLAKE3",
 			"OodleDataCompression",
 			"xxhash",
+			"zstd157",
 		]);
+
+		// zstd's dictionary trainer is for tools; runtime code only uses dictionaries.
+		PublicDefinitions.Add("WITH_ZSTD_DICTIONARY_TRAINING=" + ((Target.bBuildEditor || Target.Type == TargetType.Program) ? "1" : "0"));
 
 		PublicDependencyModuleNames.Add("GuidelinesSupportLibrary");
 		PublicDependencyModuleNames.Add("TraceLog");

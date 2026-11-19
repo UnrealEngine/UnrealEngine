@@ -18,6 +18,21 @@
 #define STATIC_BMI2 0
 #endif
 
+// Disable zstd's intrinsics on Arm64EC. Arm64EC code is ARM64 but defines the x64 macros, so zstd would take its x64 path and include
+// SSE2 intrinsics, which clang does not compile for Arm64EC. Without intrinsics zstd uses plain C.
+#if defined(_M_ARM64EC)
+#define ZSTD_NO_INTRINSICS
+#endif
+
+// Prevent export of zstd symbols.
+#if defined(__GNUC__) || defined(__clang__)
+#define ZSTDLIB_VISIBLE __attribute__((visibility("hidden")))
+#else
+#define ZSTDLIB_VISIBLE
+#endif
+#define ZSTDERRORLIB_VISIBLE ZSTDLIB_VISIBLE
+#define ZDICTLIB_VISIBLE ZSTDLIB_VISIBLE
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -26,6 +41,9 @@ extern "C" {
 void* UE_ZstdMalloc(size_t Size);
 void* UE_ZstdCalloc(size_t Count, size_t Size);
 void UE_ZstdFree(void* Ptr);
+
+// Implemented in Core's ZstdLib.c. Reads the CPU's features for zstd to use.
+void UE_ZstdReadCpuFeatures(void);
 
 #ifdef __cplusplus
 }

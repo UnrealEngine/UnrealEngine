@@ -27,6 +27,9 @@ template <typename T> class TAtomic;
 
 struct FCompression
 {
+	/** The formats Core provides, which are always valid. Other formats are ICompressionFormat modular features. */
+	static constexpr EName BuiltInFormats[] = {NAME_Zlib, NAME_Gzip, NAME_LZ4, NAME_Oodle, NAME_Zstd};
+
 	/**
 	* CompressionData is per-compressor data passed through this API and is interpreted by the codecs.
 	* For builtins:
@@ -34,6 +37,7 @@ struct FCompression
 	*	NAME_LZ4	Unused
 	*	NAME_Gzip	Unused
 	*	NAME_Oodle	Unused
+	*	NAME_Zstd	Dictionary ID from Compression/ZstdDictionary.h; other values mean no dictionary
 	*/
 
 	CORE_API static void Init(void);
