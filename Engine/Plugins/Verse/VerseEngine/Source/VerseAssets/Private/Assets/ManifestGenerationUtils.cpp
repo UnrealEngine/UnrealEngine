@@ -195,9 +195,6 @@ static void AddInputActionDependencies(FInstancedAssetReflectionOutput& Output, 
 		Output.DependencyPackages.FindOrAdd("VerseInput/ControlInput_Deprecated");
 		Output.UsingPaths.FindOrAdd("/UnrealEngine.com/ControlInput");
 	}
-
-	Output.UsingPaths.FindOrAdd("/UnrealEngine.com/Temporary/SpatialMath");
-	Output.DependencyPackages.FindOrAdd("EpicGamesTemporary/EpicGamesTemporary");
 }
 
 static void AddSubscribableDependencies(FInstancedAssetReflectionOutput& Output)

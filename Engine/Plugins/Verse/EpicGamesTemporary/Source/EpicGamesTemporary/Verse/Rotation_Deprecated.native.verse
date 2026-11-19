@@ -3,6 +3,7 @@
 using { /Verse.org/Native }
 using { /Verse.org/Simulation }
 
+@deprecated{Message := "Use /Verse.org/SpatialMath instead."}
 SpatialMath<public> := module:
     @doc("An abstract representation of an orientation change in 3d-space.")
     @editable @import_as("/Script/EpicGamesTemporary.FVerseRotation_Deprecated")

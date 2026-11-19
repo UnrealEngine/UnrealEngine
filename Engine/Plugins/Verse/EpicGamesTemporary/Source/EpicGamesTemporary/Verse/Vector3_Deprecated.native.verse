@@ -4,6 +4,7 @@ using { /Verse.org/Native }
 using { /Verse.org/Simulation }
 using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 
+@deprecated{Message := "Use /Verse.org/SpatialMath instead."}
 SpatialMath<public> := module:
     @doc("3-dimensional vector with `float` components.")
     @replicatable
