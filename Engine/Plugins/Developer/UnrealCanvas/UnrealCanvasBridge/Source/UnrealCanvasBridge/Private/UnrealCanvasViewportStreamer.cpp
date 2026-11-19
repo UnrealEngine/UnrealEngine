@@ -7,6 +7,8 @@
 #include "UnrealCanvasViewportSharedOutput.h"
 #include "Editor.h"
 #include "Editor/EditorPerformanceSettings.h"
+#include "Misc/App.h"
+#include "UnrealEngine.h"
 #include "Engine/World.h"
 #include "LevelEditorViewport.h"
 #include "Modules/ModuleManager.h"
@@ -634,7 +636,7 @@ bool FUnrealCanvasViewportStreamer::OnClientConnected(FSocket* ClientSocket, con
 	return true;
 }
 
-bool FUnrealCanvasViewportStreamer::Tick(float /*DeltaTime*/)
+bool FUnrealCanvasViewportStreamer::Tick(float DeltaTime)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UnrealCanvas::ViewportStreamer::Tick);
 	if (!bStreaming)
@@ -647,9 +649,10 @@ bool FUnrealCanvasViewportStreamer::Tick(float /*DeltaTime*/)
 	// on the stream worker — see StreamWorkerLoop.
 	//
 	// Ensure the perspective viewport renders continuously so SVE hooks fire on
-	// every engine tick without a forced Draw() call. A forced Draw() caused a full
-	// synchronous re-render on top of the normal Slate render, doubling GPU load and
-	// stalling the game thread.
+	// every engine tick without a forced Draw() call. A forced Draw() of a viewport
+	// the editor also draws caused a full synchronous re-render on top of the normal
+	// Slate render, doubling GPU load and stalling the game thread, so only one the
+	// editor skips is drawn here (UpdateHiddenViewport).
 	// Re-selected each tick, so it follows whichever viewport the user clicks.
 	// Clear a stale (possibly freed) FViewport* when nothing qualifies rather than
 	// leaving a previously-cached target set.
@@ -678,6 +681,10 @@ bool FUnrealCanvasViewportStreamer::Tick(float /*DeltaTime*/)
 
 	ApplyPendingNavigation(Chosen);
 	UpdateViewportSize(Chosen);
+	if (Chosen)
+	{
+		UpdateHiddenViewport(*Chosen, DeltaTime, Now);
+	}
 
 	if (SharedOutput.IsValid())
 	{
@@ -687,6 +694,43 @@ bool FUnrealCanvasViewportStreamer::Tick(float /*DeltaTime*/)
 	RefreshCameraSceneInfo();
 
 	return true;
+}
+
+void FUnrealCanvasViewportStreamer::UpdateHiddenViewport(FLevelEditorViewportClient& ViewportClient, float DeltaTime, double NowSeconds)
+{
+	// The editor ticks and draws only the viewports a user can see (UEditorEngine::Tick), so one behind another tab,
+	// such as Unreal Canvas docked over the level editor, or in a minimized or offscreen editor sends no frames.
+	if (!GEditor)
+	{
+		return;
+	}
+	const bool bAllWindowsHidden = !FApp::HasFocus() && GEditor->AreAllWindowsHidden();
+	const bool bEditorDraws = ViewportClient.IsVisible() && (!bAllWindowsHidden || ViewportClient.WantsDrawWhenAppIsHidden());
+	if (bEditorDraws == bDrawingHiddenViewport)
+	{
+		bDrawingHiddenViewport = !bEditorDraws;
+		UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasViewportStreamer] %s", bDrawingHiddenViewport
+			? "The editor is not drawing the streamed viewport, so the stream draws it."
+			: "The editor draws the streamed viewport again.");
+	}
+	if (bEditorDraws)
+	{
+		return;
+	}
+
+	{
+		// The tick is what makes a viewport piloting an actor follow it.
+		FScopedConditionalWorldSwitcher WorldSwitcher(&ViewportClient);
+		ViewportClient.Tick(DeltaTime);
+	}
+
+	if (NowSeconds >= NextHiddenDrawSeconds)
+	{
+		// Due times step from the last one, not from this tick, or a tick that lands a little early at the editor's
+		// own frame rate would skip a frame.
+		NextHiddenDrawSeconds = FMath::Max(NextHiddenDrawSeconds + MinFrameInterval.load(std::memory_order_relaxed), NowSeconds);
+		GEditor->UpdateSingleViewportClient(&ViewportClient, /*bInAllowNonRealtimeViewportToDraw*/ true, /*bLinkedOrthoMovement*/ false);
+	}
 }
 
 void FUnrealCanvasViewportStreamer::UpdateViewportSize(FLevelEditorViewportClient* ViewportClient)
