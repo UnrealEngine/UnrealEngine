@@ -6,6 +6,7 @@
 
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
+#include "AudioMixer.h"
 #include "AudioThread.h"
 #include "Misc/ScopeExit.h"
 #include "Sound/SoundClass.h"
@@ -25,6 +26,15 @@ bool FAudioDeviceSoundClassLoopTest::RunTest(const FString& Parameters)
 		return true;
 	}
 
+	// A module that can't create more than one device answers a Unique request with any device it can share, the main one
+	// or another, and this test shouldn't touch that device.
+	IAudioDeviceModule* AudioDeviceModule = DeviceManager->GetAudioDeviceModule();
+	if (!AudioDeviceModule || !AudioDeviceModule->IsAudioDeviceClassMulticlient())
+	{
+		AddWarning(TEXT("The default audio module can't create a separate device; skipping."));
+		return true;
+	}
+
 	// Also runs the commands the device sends to the audio thread inline, so state can be read as soon as they return.
 	FAudioThreadSuspendContext AudioThreadSuspend;
 
@@ -35,13 +45,6 @@ bool FAudioDeviceSoundClassLoopTest::RunTest(const FString& Parameters)
 	if (!TestTrue(TEXT("Created a non-realtime audio device"), Device.IsValid()))
 	{
 		return false;
-	}
-
-	// A module that can't create more than one device hands back the main one, which this test shouldn't touch.
-	if (Device.GetDeviceID() == DeviceManager->GetMainAudioDeviceID())
-	{
-		AddWarning(TEXT("The default audio module can't create a separate device; skipping."));
-		return true;
 	}
 
 	// Root -> A -> B, and B lists A as a child as well.

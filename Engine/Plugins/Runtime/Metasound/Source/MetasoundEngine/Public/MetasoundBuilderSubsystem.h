@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AudioDeviceHandle.h"
 #include "Containers/Map.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Engine/Engine.h"
@@ -25,6 +26,7 @@
 
 
 // Forward Declarations
+class FAudioDevice;
 class FMetasoundAssetBase;
 class UAudioComponent;
 class UMetaSound;
@@ -32,6 +34,7 @@ class UMetaSoundParameterOverrides;
 class UMetaSoundPatch;
 class UMetaSoundSource;
 
+struct FActiveSound;
 struct FMetasoundFrontendClassName;
 struct FMetasoundFrontendVersion;
 struct FPerPlatformFloat;
@@ -79,6 +82,21 @@ public:
 
 	// Auditions from StartTime seconds in, as UAudioComponent::Play takes it.
 	UE_API void Audition(UObject* Parent, UAudioComponent* AudioComponent, FOnCreateAuditionGeneratorHandleDelegate OnCreateGenerator, bool bLiveUpdatesEnabled, float StartTime);
+
+	// The play step of a componentless Audition: starts Source and keeps OnFinished to fire.
+	using FAuditionPlayRef = TFunctionRef<void(UMetaSoundSource& Source, FSimpleDelegate OnFinished)>;
+
+	/**
+	 * Auditions with no UAudioComponent, for a caller that starts the sound itself under an audio component id of its own.
+	 * Play starts Source on the device with that id, as UAudioComponent::Play would, and keeps OnFinished to fire on the
+	 * game thread once that playback ends (Audio::RegisterOnActiveSoundComplete reports it there). A start the device
+	 * refuses ends it too, reported with bFailedToStart; if Play starts nothing at all, it fires OnFinished before
+	 * returning. Until then live updates reach the sound, if enabled. OnFinished ends its own audition alone and does
+	 * nothing after the first time, so a restart under the same id, being another audition, keeps receiving them. Once the
+	 * last live audition ends, live updates turn off, as they do when the last auditioning UAudioComponent finishes.
+	 * OnFinished is unbound when live updates are off.
+	 */
+	UE_INTERNAL UE_API void Audition(uint64 AudioComponentID, Audio::FDeviceId AudioDeviceID, FAuditionPlayRef Play, bool bLiveUpdatesEnabled = false);
 
 	// Returns whether or not live updates are both globally enabled (via cvar) and are enabled on this builder's last built sound, which may or may not still be playing.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder")
@@ -156,7 +174,35 @@ private:
 	using FAuditionableTransaction = TFunctionRef<bool(Metasound::DynamicGraph::FDynamicOperatorTransactor&)>;
 	UE_API bool ExecuteAuditionableTransaction(FAuditionableTransaction Transaction) const;
 
-	TArray<uint64> LiveComponentIDs;
+	// One sound live updates reach: the audio component id it plays under, and the device it plays on.
+	struct FLiveAuditionHandle
+	{
+		uint64 AudioComponentID = 0;
+		Audio::FDeviceId AudioDeviceID = INDEX_NONE;
+
+		bool operator==(const FLiveAuditionHandle&) const = default;
+	};
+
+	// What every audition does before its sound starts: registers outstanding graph changes, enables or disables live
+	// updates on the source, and conforms the source to the document. Returns the source to start.
+	UMetaSoundSource& PrepareAudition(bool bLiveUpdatesEnabled);
+
+	// The device the handle's sound plays on: its UAudioComponent's when one is registered under the id, as before,
+	// else the one the handle was made with. Null once that device is gone.
+	FAudioDevice* FindLiveAuditionDevice(const FLiveAuditionHandle& Handle) const;
+
+	// Sends Command to every sound live updates reach.
+	void SendCommandToLiveSounds(const TFunction<void(FActiveSound&)>& Command) const;
+
+	// Drops every live audition handle under the id and reports whether none are left. For a UAudioComponent, whose
+	// OnAudioFinished only fires once its last playback has ended.
+	bool RemoveLiveAuditionHandles(uint64 AudioComponentID);
+
+	// The OnFinished a componentless Audition hands to its Play: drops that audition's one handle, matched on both id and
+	// device. Game thread only.
+	void OnLiveAuditionFinished(const FLiveAuditionHandle& Handle);
+
+	TArray<FLiveAuditionHandle> LiveAuditionHandles;
 	FDelegateHandle LiveComponentHandle;
 	FGuid TargetPageID = Metasound::Frontend::DefaultPageID;
 

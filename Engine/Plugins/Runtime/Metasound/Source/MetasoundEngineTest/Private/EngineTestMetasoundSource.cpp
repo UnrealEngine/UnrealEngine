@@ -2,7 +2,11 @@
 
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "ActiveSound.h"
 #include "AudioDevice.h"
+#include "AudioDeviceManager.h"
+#include "AudioMixer.h"
+#include "AudioThread.h"
 #include "Components/AudioComponent.h"
 #include "EngineTestMetaSoundBuilder.h"
 #include "IAudioParameterInterfaceRegistry.h"
@@ -13,7 +17,9 @@
 #include "MetasoundAssetSubsystem.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundFrontendDocumentBuilder.h"
+#include "MetasoundLiteral.h"
 #include "MetasoundLog.h"
+#include "MetasoundParameterTransmitter.h"
 #include "MetasoundSettings.h"
 #include "MetasoundSource.h"
 #include "Misc/AutomationTest.h"
@@ -975,6 +981,146 @@ bool FAudioMetaSoundFindAssetClassInfo::RunTest(const FString& Parameters)
 		}
 	}
 #endif // WITH_EDITOR
+
+	return true;
+}
+
+// Auditions a builder's source with no UAudioComponent: the test's Play starts the source on a device under an audio
+// component id of its own, and live updates reach that sound through the device it plays on until its OnFinished fires.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetasoundSourceBuilderComponentlessAudition, "Audio.Metasound.Builder.ComponentlessAudition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAudioMetasoundSourceBuilderComponentlessAudition::RunTest(const FString& Parameters)
+{
+	using namespace EngineTestMetaSoundSourcePrivate;
+
+	FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+	if (!DeviceManager)
+	{
+		AddWarning(TEXT("Audio is disabled in this process; skipping."));
+		return true;
+	}
+
+	// Runs the commands the device sends to the audio thread inline, so a live update has reached the sound by the time
+	// the builder call that caused it returns.
+	FAudioThreadSuspendContext AudioThreadSuspend;
+
+	// A module that can't create more than one device answers a Unique request with any device it can share, the main one
+	// or another, and this test shouldn't touch that device's sounds.
+	IAudioDeviceModule* AudioDeviceModule = DeviceManager->GetAudioDeviceModule();
+	if (!AudioDeviceModule || !AudioDeviceModule->IsAudioDeviceClassMulticlient())
+	{
+		AddWarning(TEXT("The default audio module can't create a separate device; skipping."));
+		return true;
+	}
+
+	FAudioDeviceParams DeviceParams;
+	DeviceParams.Scope = EAudioDeviceScope::Unique;
+	DeviceParams.RenderMode = Audio::EDeviceRenderMode::NonRealtime;
+	FAudioDeviceHandle Device = DeviceManager->RequestAudioDevice(DeviceParams);
+	if (!TestTrue(TEXT("Created a non-realtime audio device"), Device.IsValid()))
+	{
+		return false;
+	}
+
+	UMetaSoundSourceBuilder& Builder = CreateMonoSourceSinGenBuilder(*this);
+	// The stand-in for UAudioComponent::Play: starts the source on the device under the id, and keeps the OnFinished the
+	// device's completion would fire.
+	auto AuditionUnderId = [&Builder](FAudioDeviceHandle& InDevice, const uint64 InAudioComponentID, FSimpleDelegate& OutOnFinished)
+	{
+		constexpr bool bLiveUpdatesEnabled = true;
+		Builder.Audition(InAudioComponentID, InDevice.GetDeviceID(), [&InDevice, InAudioComponentID, &OutOnFinished](UMetaSoundSource& Source, FSimpleDelegate OnFinished)
+		{
+			const TSharedRef<FActiveSound> ActiveSound = MakeShared<FActiveSound>();
+			ActiveSound->SetComponentlessAudioComponentID(InAudioComponentID, TEXT("ComponentlessAudition"));
+			ActiveSound->SetSound(&Source);
+			ActiveSound->bIsUISound = true;
+			InDevice->AddNewActiveSound(ActiveSound, TArray<FAudioParameter>());
+			OutOnFinished = MoveTemp(OnFinished);
+		}, bLiveUpdatesEnabled);
+	};
+
+	const uint64 AudioComponentID = FActiveSound::CreateComponentlessAudioComponentID();
+	FSimpleDelegate OnFinished;
+	AuditionUnderId(Device, AudioComponentID, OnFinished);
+	TestTrue(TEXT("Auditioning with live updates enables them"), Builder.GetLiveUpdatesEnabled());
+	TestTrue(TEXT("Play is handed an OnFinished to fire"), OnFinished.IsBound());
+
+	// Whether the transmitter of the sound under the id on the device takes a value for the input, which it does only for
+	// an input it has been told of.
+	auto SoundTakesLiveInput = [](FAudioDeviceHandle& InDevice, const uint64 InAudioComponentID, const FName InInputName)
+	{
+		bool bTaken = false;
+		InDevice->SendCommandToActiveSounds(InAudioComponentID, [&bTaken, InInputName](FActiveSound& ActiveSound)
+		{
+			if (Metasound::FMetaSoundParameterTransmitter* Transmitter = static_cast<Metasound::FMetaSoundParameterTransmitter*>(ActiveSound.GetTransmitter()))
+			{
+				bTaken = Transmitter->SetParameterWithLiteral(InInputName, Metasound::FLiteral(1.0f));
+			}
+		});
+		return bTaken;
+	};
+
+	// The refusal logs a warning when ignored-parameter warnings are enabled, which this test expects rather than fails on.
+	AddExpectedMessagePlain(TEXT("No runtime modifiable input with that name exists"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+	const FName LiveInputName = TEXT("ComponentlessLiveInput");
+	TestFalse(TEXT("The sound takes no value for an input its graph doesn't have yet"), SoundTakesLiveInput(Device, AudioComponentID, LiveInputName));
+
+	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+	FMetasoundFrontendLiteral DefaultValue;
+	DefaultValue.Set(0.0f);
+	Builder.AddGraphInputNode(LiveInputName, TEXT("Float"), DefaultValue, Result);
+	TestTrue(TEXT("Added a graph input while the sound plays"), Result == EMetaSoundBuilderResult::Succeeded);
+	TestTrue(TEXT("The live update reached the sound with no component behind it"), SoundTakesLiveInput(Device, AudioComponentID, LiveInputName));
+
+	// A restart under the same id is another audition. The first one's OnFinished ends only the first, and does nothing
+	// when fired again, so the restarted sound keeps receiving live updates.
+	FSimpleDelegate RestartOnFinished;
+	AuditionUnderId(Device, AudioComponentID, RestartOnFinished);
+	OnFinished.ExecuteIfBound();
+	OnFinished.ExecuteIfBound();
+	TestTrue(TEXT("Live updates stay on while the restarted sound plays"), Builder.GetLiveUpdatesEnabled());
+
+	// Live updates stay on while any auditioned sound plays, and go off once the last one finishes.
+	const uint64 SecondAudioComponentID = FActiveSound::CreateComponentlessAudioComponentID();
+	FSimpleDelegate SecondOnFinished;
+	AuditionUnderId(Device, SecondAudioComponentID, SecondOnFinished);
+
+	Device->StopActiveSound(AudioComponentID);
+	Device->Update(true);
+	RestartOnFinished.ExecuteIfBound();
+	TestTrue(TEXT("Live updates stay on while another auditioned sound plays"), Builder.GetLiveUpdatesEnabled());
+
+	Device->StopActiveSound(SecondAudioComponentID);
+	Device->Update(true);
+	SecondOnFinished.ExecuteIfBound();
+	TestFalse(TEXT("Live updates go off once the last auditioned sound finishes"), Builder.GetLiveUpdatesEnabled());
+
+	// The same id on two devices is two auditions. Each OnFinished ends the one on its own device, so the sound still
+	// playing on the other device keeps receiving live updates, whichever of the two started first.
+	FAudioDeviceHandle OtherDevice = DeviceManager->RequestAudioDevice(DeviceParams);
+	if (!TestTrue(TEXT("Created a second non-realtime audio device"), OtherDevice.IsValid() && OtherDevice.GetDeviceID() != Device.GetDeviceID()))
+	{
+		return false;
+	}
+
+	const uint64 SharedAudioComponentID = FActiveSound::CreateComponentlessAudioComponentID();
+	FSimpleDelegate OnFinishedOnDevice;
+	FSimpleDelegate OnFinishedOnOtherDevice;
+	AuditionUnderId(Device, SharedAudioComponentID, OnFinishedOnDevice);
+	AuditionUnderId(OtherDevice, SharedAudioComponentID, OnFinishedOnOtherDevice);
+
+	OtherDevice->StopActiveSound(SharedAudioComponentID);
+	OtherDevice->Update(true);
+	OnFinishedOnOtherDevice.ExecuteIfBound();
+
+	const FName SharedLiveInputName = TEXT("ComponentlessSharedIdLiveInput");
+	Builder.AddGraphInputNode(SharedLiveInputName, TEXT("Float"), DefaultValue, Result);
+	TestTrue(TEXT("Added a graph input while the sound on the first device plays"), Result == EMetaSoundBuilderResult::Succeeded);
+	TestTrue(TEXT("The live update reached the sound still playing under the shared id"), SoundTakesLiveInput(Device, SharedAudioComponentID, SharedLiveInputName));
+
+	Device->StopActiveSound(SharedAudioComponentID);
+	Device->Update(true);
+	OnFinishedOnDevice.ExecuteIfBound();
+	TestFalse(TEXT("Live updates go off once the sound on each device finishes"), Builder.GetLiveUpdatesEnabled());
 
 	return true;
 }

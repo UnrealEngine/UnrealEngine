@@ -4,6 +4,7 @@
 #include "Algo/Find.h"
 #include "Algo/Transform.h"
 #include "AudioDevice.h"
+#include "AudioDeviceManager.h"
 #include "Components/AudioComponent.h"
 #include "CoreGlobals.h"
 #include "Engine/Engine.h"
@@ -161,11 +162,6 @@ void UMetaSoundSourceBuilder::Audition(UObject* Parent, UAudioComponent* AudioCo
 
 void UMetaSoundSourceBuilder::Audition(UObject* Parent, UAudioComponent* AudioComponent, FOnCreateAuditionGeneratorHandleDelegate CreateGenerator, bool bLiveUpdatesEnabled, float StartTime)
 {
-	using namespace Metasound;
-	using namespace Metasound::DynamicGraph;
-	using namespace Metasound::Engine;
-	using namespace Metasound::Frontend;
-
 	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(UMetaSoundSourceBuilder::Audition);
 
 	if (!AudioComponent)
@@ -174,12 +170,7 @@ void UMetaSoundSourceBuilder::Audition(UObject* Parent, UAudioComponent* AudioCo
 		return;
 	}
 
-	UMetaSoundSource& MetaSoundSource = GetMetaSoundSource();
-	RegisterGraphIfOutstandingTransactions(MetaSoundSource);
-
-	// Must be called post register as register ensures cached runtime data passed to transactor is up-to-date
-	MetaSoundSource.SetDynamicGeneratorEnabled(bLiveUpdatesEnabled);
-	MetaSoundSource.ConformObjectToDocument();
+	UMetaSoundSource& MetaSoundSource = PrepareAudition(bLiveUpdatesEnabled);
 
 	AudioComponent->SetSound(&MetaSoundSource);
 
@@ -192,17 +183,120 @@ void UMetaSoundSourceBuilder::Audition(UObject* Parent, UAudioComponent* AudioCo
 
 	if (bLiveUpdatesEnabled)
 	{
-		LiveComponentIDs.Add(AudioComponent->GetAudioComponentID());
+		const FAudioDevice* AudioDevice = AudioComponent->GetAudioDevice();
+		LiveAuditionHandles.Add({ AudioComponent->GetAudioComponentID(), AudioDevice ? AudioDevice->DeviceID : INDEX_NONE });
 		LiveComponentHandle = AudioComponent->OnAudioFinishedNative.AddUObject(this, &UMetaSoundSourceBuilder::OnLiveComponentFinished);
 	}
 
 	AudioComponent->Play(StartTime);
 }
 
+void UMetaSoundSourceBuilder::Audition(const uint64 AudioComponentID, const Audio::FDeviceId AudioDeviceID, FAuditionPlayRef Play, bool bLiveUpdatesEnabled)
+{
+	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(UMetaSoundSourceBuilder::Audition);
+
+	UMetaSoundSource& MetaSoundSource = PrepareAudition(bLiveUpdatesEnabled);
+
+	FSimpleDelegate OnFinished;
+	if (bLiveUpdatesEnabled)
+	{
+		const FLiveAuditionHandle Handle { AudioComponentID, AudioDeviceID };
+		LiveAuditionHandles.Add(Handle);
+
+		// Shared by every copy of the delegate, so this audition ends once however often, or through however many copies,
+		// it is fired.
+		const TSharedRef<bool> bFinished = MakeShared<bool>(false);
+		OnFinished = FSimpleDelegate::CreateWeakLambda(this, [this, Handle, bFinished]()
+		{
+			if (!*bFinished)
+			{
+				*bFinished = true;
+				OnLiveAuditionFinished(Handle);
+			}
+		});
+	}
+
+	Play(MetaSoundSource, MoveTemp(OnFinished));
+}
+
+UMetaSoundSource& UMetaSoundSourceBuilder::PrepareAudition(bool bLiveUpdatesEnabled)
+{
+	using namespace Metasound;
+	using namespace Metasound::DynamicGraph;
+	using namespace Metasound::Engine;
+	using namespace Metasound::Frontend;
+
+	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(UMetaSoundSourceBuilder::PrepareAudition);
+
+	UMetaSoundSource& MetaSoundSource = GetMetaSoundSource();
+	RegisterGraphIfOutstandingTransactions(MetaSoundSource);
+
+	// Must be called post register as register ensures cached runtime data passed to transactor is up-to-date
+	MetaSoundSource.SetDynamicGeneratorEnabled(bLiveUpdatesEnabled);
+	MetaSoundSource.ConformObjectToDocument();
+
+	return MetaSoundSource;
+}
+
+bool UMetaSoundSourceBuilder::RemoveLiveAuditionHandles(const uint64 AudioComponentID)
+{
+	LiveAuditionHandles.RemoveAllSwap([AudioComponentID](const FLiveAuditionHandle& Handle)
+	{
+		return Handle.AudioComponentID == AudioComponentID;
+	}, EAllowShrinking::No);
+	return LiveAuditionHandles.IsEmpty();
+}
+
+FAudioDevice* UMetaSoundSourceBuilder::FindLiveAuditionDevice(const FLiveAuditionHandle& Handle) const
+{
+	if (UAudioComponent* AudioComponent = UAudioComponent::GetAudioComponentFromID(Handle.AudioComponentID))
+	{
+		return AudioComponent->GetAudioDevice();
+	}
+
+	FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get();
+	return AudioDeviceManager ? AudioDeviceManager->GetAudioDeviceRaw(Handle.AudioDeviceID) : nullptr;
+}
+
+void UMetaSoundSourceBuilder::SendCommandToLiveSounds(const TFunction<void(FActiveSound&)>& Command) const
+{
+	for (const FLiveAuditionHandle& Handle : LiveAuditionHandles)
+	{
+		if (FAudioDevice* AudioDevice = FindLiveAuditionDevice(Handle))
+		{
+			AudioDevice->SendCommandToActiveSounds(Handle.AudioComponentID, [Command](FActiveSound& ActiveSound)
+			{
+				Command(ActiveSound);
+			});
+		}
+	}
+}
+
+void UMetaSoundSourceBuilder::OnLiveAuditionFinished(const FLiveAuditionHandle& Handle)
+{
+	check(IsInGameThread());
+
+	// Its own handle alone: a restart under the same id is another audition, with a handle and an OnFinished of its own,
+	// and so is the same id on another device. Handles equal in id and device reach the same sounds, so any one of them
+	// stands for this audition.
+	const int32 HandleIndex = LiveAuditionHandles.Find(Handle);
+	if (HandleIndex == INDEX_NONE)
+	{
+		return;
+	}
+	LiveAuditionHandles.RemoveAtSwap(HandleIndex, EAllowShrinking::No);
+
+	// The builder's own source, which Audition handed to Play. Checked as OnLiveComponentFinished checks it: this can be
+	// reached during teardown, when the builder is no longer valid.
+	if (LiveAuditionHandles.IsEmpty() && Builder.IsValid())
+	{
+		GetMetaSoundSource().SetDynamicGeneratorEnabled(false);
+	}
+}
+
 void UMetaSoundSourceBuilder::OnLiveComponentFinished(UAudioComponent* AudioComponent)
 {
-	LiveComponentIDs.RemoveSwap(AudioComponent->GetAudioComponentID(), EAllowShrinking::No);
-	if (LiveComponentIDs.IsEmpty())
+	if (RemoveLiveAuditionHandles(AudioComponent->GetAudioComponentID()))
 	{
 		AudioComponent->OnAudioFinishedNative.Remove(LiveComponentHandle);
 		if (UMetaSoundSource* Source = Cast<UMetaSoundSource>(AudioComponent->Sound))
@@ -408,16 +502,22 @@ void UMetaSoundSourceBuilder::InitTargetPageDelegates(Metasound::Frontend::FDocu
 	// get corrupted by the fact that the executable page ID may now resolve to a different value.
 	ExecuteAuditionableTransaction([this](FDynamicOperatorTransactor& Transactor)
 	{
-		bool bComponentsStopped = false;
-		for (uint64 AudioComponentID : LiveComponentIDs)
+		bool bSoundsStopped = false;
+		for (const FLiveAuditionHandle& Handle : LiveAuditionHandles)
 		{
-			if (UAudioComponent* AudioComponent = UAudioComponent::GetAudioComponentFromID(AudioComponentID))
+			if (UAudioComponent* AudioComponent = UAudioComponent::GetAudioComponentFromID(Handle.AudioComponentID))
 			{
 				AudioComponent->Stop();
-				bComponentsStopped = true;
+				bSoundsStopped = true;
+			}
+			else if (FAudioDevice* AudioDevice = FindLiveAuditionDevice(Handle))
+			{
+				// No component to stop. The handle goes when the caller fires the audition's OnFinished for the stop.
+				AudioDevice->StopActiveSound(Handle.AudioComponentID);
+				bSoundsStopped = true;
 			}
 		}
-		return bComponentsStopped;
+		return bSoundsStopped;
 	});
 
 	OutDocumentDelegates.IterateGraphDelegates([this](FGraphModifyDelegates& GraphDelegates)
@@ -502,22 +602,13 @@ void UMetaSoundSourceBuilder::OnInputAdded(int32 InputIndex)
 		using namespace Metasound::Frontend;
 
 
-		for (uint64 AudioComponentID : LiveComponentIDs)
+		SendCommandToLiveSounds([NewInputName = NewInput.Name](FActiveSound& ActiveSound)
 		{
-			if (UAudioComponent* AudioComponent = UAudioComponent::GetAudioComponentFromID(AudioComponentID))
+			if (FMetaSoundParameterTransmitter* Transmitter = static_cast<FMetaSoundParameterTransmitter*>(ActiveSound.GetTransmitter()))
 			{
-				if (FAudioDevice* AudioDevice = AudioComponent->GetAudioDevice())
-				{
-					AudioDevice->SendCommandToActiveSounds(AudioComponentID, [NewInputName = NewInput.Name](FActiveSound& ActiveSound)
-					{
-						if (FMetaSoundParameterTransmitter* Transmitter = static_cast<FMetaSoundParameterTransmitter*>(ActiveSound.GetTransmitter()))
-						{
-							Transmitter->AddAvailableParameter(NewInputName);
-						}
-					});
-				}
+				Transmitter->AddAvailableParameter(NewInputName);
 			}
-		}
+		});
 
 		const FLiteral NewInputLiteral = NewInput.FindConstDefaultChecked(Frontend::DefaultPageID).ToLiteral(NewInput.TypeName);
 		Transactor.AddInputDataDestination(NewInput.NodeID, NewInput.Name, NewInputLiteral, &FMetaSoundFrontendDocumentBuilder::CreateDataReference);
@@ -570,23 +661,14 @@ void UMetaSoundSourceBuilder::OnInputNameChanged(FName OldName, FName NewName)
 			using namespace Metasound;
 			using namespace Metasound::Frontend;
 
-			for (const uint64& AudioComponentID : LiveComponentIDs)
+			SendCommandToLiveSounds([OldName, NewInputName = Input->Name](FActiveSound& ActiveSound)
 			{
-				if (UAudioComponent* AudioComponent = UAudioComponent::GetAudioComponentFromID(AudioComponentID))
+				if (FMetaSoundParameterTransmitter* Transmitter = static_cast<FMetaSoundParameterTransmitter*>(ActiveSound.GetTransmitter()))
 				{
-					if (FAudioDevice* AudioDevice = AudioComponent->GetAudioDevice())
-					{
-						AudioDevice->SendCommandToActiveSounds(AudioComponentID, [OldName, NewInputName = Input->Name](FActiveSound& ActiveSound)
-						{
-							if (FMetaSoundParameterTransmitter* Transmitter = static_cast<FMetaSoundParameterTransmitter*>(ActiveSound.GetTransmitter()))
-							{
-								Transmitter->RemoveAvailableParameter(OldName);
-								Transmitter->AddAvailableParameter(NewInputName);
-							}
-						});
-					}
+					Transmitter->RemoveAvailableParameter(OldName);
+					Transmitter->AddAvailableParameter(NewInputName);
 				}
-			}
+			});
 			Transactor.RemoveInputDataDestination(OldName);
 			const FLiteral NewInputLiteral = Input->FindConstDefaultChecked(Frontend::DefaultPageID).ToLiteral(Input->TypeName);
 			Transactor.AddInputDataDestination(Input->NodeID, Input->Name, NewInputLiteral, &FMetaSoundFrontendDocumentBuilder::CreateDataReference);
@@ -977,22 +1059,13 @@ void UMetaSoundSourceBuilder::OnRemovingInput(int32 InputIndex)
 
 		Transactor.RemoveInputDataDestination(InputBeingRemoved.Name);
 
-		for (uint64 AudioComponentID : LiveComponentIDs)
+		SendCommandToLiveSounds([InputRemoved = InputBeingRemoved.Name](FActiveSound& ActiveSound)
 		{
-			if (UAudioComponent* AudioComponent = UAudioComponent::GetAudioComponentFromID(AudioComponentID))
+			if (FMetaSoundParameterTransmitter* Transmitter = static_cast<FMetaSoundParameterTransmitter*>(ActiveSound.GetTransmitter()))
 			{
-				if (FAudioDevice* AudioDevice = AudioComponent->GetAudioDevice())
-				{
-					AudioDevice->SendCommandToActiveSounds(AudioComponentID, [InputRemoved = InputBeingRemoved.Name](FActiveSound& ActiveSound)
-					{
-						if (FMetaSoundParameterTransmitter* Transmitter = static_cast<FMetaSoundParameterTransmitter*>(ActiveSound.GetTransmitter()))
-						{
-							Transmitter->RemoveAvailableParameter(InputRemoved);
-						}
-					});
-				}
+				Transmitter->RemoveAvailableParameter(InputRemoved);
 			}
-		}
+		});
 
 		return true;
 	});

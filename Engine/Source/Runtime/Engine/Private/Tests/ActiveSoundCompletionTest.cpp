@@ -8,6 +8,7 @@
 #include "Audio/ActiveSoundCompletion.h"
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
+#include "AudioMixer.h"
 #include "AudioThread.h"
 #include "Components/AudioComponent.h"
 #include "Misc/ScopeExit.h"
@@ -51,19 +52,21 @@ namespace ActiveSoundCompletionTest
 			return FAudioDeviceHandle();
 		}
 
+		// A module that can't create more than one device answers a Unique request with any device it can share, the main
+		// one or another, and this test shouldn't touch that device.
+		IAudioDeviceModule* AudioDeviceModule = DeviceManager->GetAudioDeviceModule();
+		if (!AudioDeviceModule || !AudioDeviceModule->IsAudioDeviceClassMulticlient())
+		{
+			Test.AddWarning(TEXT("The default audio module can't create a separate device; skipping."));
+			return FAudioDeviceHandle();
+		}
+
 		FAudioDeviceParams Params;
 		Params.Scope = EAudioDeviceScope::Unique;
 		Params.RenderMode = Audio::EDeviceRenderMode::NonRealtime;
 		FAudioDeviceHandle Device = DeviceManager->RequestAudioDevice(Params);
 		if (!Test.TestTrue(TEXT("Created a non-realtime audio device"), Device.IsValid()))
 		{
-			return FAudioDeviceHandle();
-		}
-
-		// A module that can't create more than one device hands back the main one, which this test shouldn't touch.
-		if (Device.GetDeviceID() == DeviceManager->GetMainAudioDeviceID())
-		{
-			Test.AddWarning(TEXT("The default audio module can't create a separate device; skipping."));
 			return FAudioDeviceHandle();
 		}
 
