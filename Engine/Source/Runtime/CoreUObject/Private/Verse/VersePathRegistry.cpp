@@ -670,7 +670,7 @@ void FVersePathRegistry::RebuildIntervalLabelsNoLock() const
 			if (!ParentHandle.IsNull())
 			{
 				bModuleIntervalReliable = false;
-				UE_LOGF(LogVersePathRegistry, Display, "Path %s has an orphaned Parent! Path ancestor checks will be slower.", *PathDatas[Index].Path.ToString());
+				UE_LOGF(LogVersePathRegistry, Verbose, "Path %s has an orphaned Parent! Path ancestor checks will be slower.", *PathDatas[Index].Path.ToString());
 			}
 			ModuleRoots.Add(Index);
 		}
@@ -768,7 +768,7 @@ void FVersePathRegistry::RebuildIntervalLabelsNoLock() const
 			if (!SuperHandle.IsNull())
 			{
 				bClassIntervalReliable = false;
-				UE_LOGF(LogVersePathRegistry, Display, "Path '%s' has an orphaned SuperClass! Class ancestor checks will be slower.", *Data.Path.ToString());
+				UE_LOGF(LogVersePathRegistry, Verbose, "Path '%s' has an orphaned SuperClass! Class ancestor checks will be slower.", *Data.Path.ToString());
 			}
 			ClassRoots.Add(Index);
 		}
