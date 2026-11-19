@@ -2346,97 +2346,73 @@ static void WriteUInt16ToByteArrayLE(TArray<uint8>& InByteArray, int32& Index, c
 	InByteArray[Index++] = (uint8)(Value >> 8);
 }
 
+namespace AudioWaveFilePrivate
+{
+	constexpr uint16 FormatPcm = 1;
+	constexpr uint16 FormatExtensible = 0xFFFE;
+	constexpr uint16 BitsPerSample = 16;
+	constexpr int32 BytesPerSample = BitsPerSample / 8;
+	constexpr int32 RiffHeaderSize = 12;
+	constexpr int32 ChunkHeaderSize = 8;
+	constexpr int32 PcmFormatSize = 16;
+
+	// The extensible tail after cbSize: wValidBitsPerSample, dwChannelMask and the SubFormat GUID.
+	constexpr uint16 ExtensibleExtraSize = 22;
+	constexpr int32 ExtensibleFormatSize = PcmFormatSize + sizeof(uint16) + ExtensibleExtraSize;
+
+	// KSDATAFORMAT_SUBTYPE_PCM
+	constexpr uint8 PcmSubFormat[16] = { 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71 };
+
+	static void WriteFourCC(TArray<uint8>& InByteArray, int32& Index, const ANSICHAR (&FourCC)[5])
+	{
+		FMemory::Memcpy(&InByteArray[Index], FourCC, 4);
+		Index += 4;
+	}
+
+	// Without a mask this writes the plain PCM header that callers have always got.
+	static void WriteWaveFile(TArray<uint8>& OutWaveFileData, const uint8* InPCMData, const int32 NumBytes, const int32 NumChannels, const int32 SampleRate, const TOptional<uint32> ChannelMask)
+	{
+		const int32 FormatSize = ChannelMask.IsSet() ? ExtensibleFormatSize : PcmFormatSize;
+		const int32 HeaderSize = RiffHeaderSize + ChunkHeaderSize + FormatSize + ChunkHeaderSize;
+		OutWaveFileData.Empty(HeaderSize + NumBytes);
+		OutWaveFileData.AddZeroed(HeaderSize + NumBytes);
+
+		int32 WaveDataByteIndex = 0;
+		WriteFourCC(OutWaveFileData, WaveDataByteIndex, "RIFF");
+		WriteUInt32ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, HeaderSize - ChunkHeaderSize + NumBytes);
+		WriteFourCC(OutWaveFileData, WaveDataByteIndex, "WAVE");
+
+		WriteFourCC(OutWaveFileData, WaveDataByteIndex, "fmt ");
+		WriteUInt32ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, FormatSize);
+		WriteUInt16ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, ChannelMask.IsSet() ? FormatExtensible : FormatPcm);
+		WriteUInt16ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, NumChannels);
+		WriteUInt32ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, SampleRate);
+		WriteUInt32ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, SampleRate * NumChannels * BytesPerSample);
+		WriteUInt16ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, NumChannels * BytesPerSample);
+		WriteUInt16ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, BitsPerSample);
+		if (ChannelMask.IsSet())
+		{
+			WriteUInt16ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, ExtensibleExtraSize);
+			WriteUInt16ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, BitsPerSample);
+			WriteUInt32ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, ChannelMask.GetValue());
+			FMemory::Memcpy(&OutWaveFileData[WaveDataByteIndex], PcmSubFormat, sizeof(PcmSubFormat));
+			WaveDataByteIndex += sizeof(PcmSubFormat);
+		}
+
+		WriteFourCC(OutWaveFileData, WaveDataByteIndex, "data");
+		WriteUInt32ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, NumBytes);
+		FMemory::Memcpy(&OutWaveFileData[WaveDataByteIndex], InPCMData, NumBytes);
+	}
+}
+
 void SerializeWaveFile(TArray<uint8>& OutWaveFileData, const uint8* InPCMData, const int32 NumBytes, const int32 NumChannels, const int32 SampleRate)
 {
-	// Reserve space for the raw wave data
-	OutWaveFileData.Empty(NumBytes + 44);
-	OutWaveFileData.AddZeroed(NumBytes + 44);
+	AudioWaveFilePrivate::WriteWaveFile(OutWaveFileData, InPCMData, NumBytes, NumChannels, SampleRate, NullOpt);
+}
 
-	int32 WaveDataByteIndex = 0;
-
-	// Wave Format Serialization ----------
-
-	// FieldName: ChunkID
-	// FieldSize: 4 bytes
-	// FieldValue: RIFF (FourCC value, big-endian)
-	OutWaveFileData[WaveDataByteIndex++] = 'R';
-	OutWaveFileData[WaveDataByteIndex++] = 'I';
-	OutWaveFileData[WaveDataByteIndex++] = 'F';
-	OutWaveFileData[WaveDataByteIndex++] = 'F';
-
-	// ChunkName: ChunkSize: 4 bytes
-	// Value: NumBytes + 36. Size of the rest of the chunk following this number. Size of entire file minus 8 bytes.
-	WriteUInt32ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, NumBytes + 36);
-
-	// FieldName: Format
-	// FieldSize: 4 bytes
-	// FieldValue: "WAVE"  (big-endian)
-	OutWaveFileData[WaveDataByteIndex++] = 'W';
-	OutWaveFileData[WaveDataByteIndex++] = 'A';
-	OutWaveFileData[WaveDataByteIndex++] = 'V';
-	OutWaveFileData[WaveDataByteIndex++] = 'E';
-
-	// FieldName: Subchunk1ID
-	// FieldSize: 4 bytes
-	// FieldValue: "fmt "
-	OutWaveFileData[WaveDataByteIndex++] = 'f';
-	OutWaveFileData[WaveDataByteIndex++] = 'm';
-	OutWaveFileData[WaveDataByteIndex++] = 't';
-	OutWaveFileData[WaveDataByteIndex++] = ' ';
-
-	// FieldName: Subchunk1Size
-	// FieldSize: 4 bytes
-	// FieldValue: 16 for PCM
-	WriteUInt32ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, 16);
-
-	// FieldName: AudioFormat
-	// FieldSize: 2 bytes
-	// FieldValue: 1 for PCM
-	WriteUInt16ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, 1);
-
-	// FieldName: NumChannels
-	// FieldSize: 2 bytes
-	// FieldValue: 1 for for mono
-	WriteUInt16ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, NumChannels);
-
-	// FieldName: SampleRate
-	// FieldSize: 4 bytes
-	// FieldValue: Passed in sample rate
-	WriteUInt32ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, SampleRate);
-
-	// FieldName: ByteRate
-	// FieldSize: 4 bytes
-	// FieldValue: SampleRate * NumChannels * BitsPerSample/8
-	int32 ByteRate = SampleRate * NumChannels * 2;
-	WriteUInt32ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, ByteRate);
-
-	// FieldName: BlockAlign
-	// FieldSize: 2 bytes
-	// FieldValue: NumChannels * BitsPerSample/8
-	int32 BlockAlign = NumChannels * 2;
-	WriteUInt16ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, BlockAlign);
-
-	// FieldName: BitsPerSample
-	// FieldSize: 2 bytes
-	// FieldValue: 16 (16 bits per sample)
-	WriteUInt16ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, 16);
-
-	// FieldName: Subchunk2ID
-	// FieldSize: 4 bytes
-	// FieldValue: "data" (big endian)
-
-	OutWaveFileData[WaveDataByteIndex++] = 'd';
-	OutWaveFileData[WaveDataByteIndex++] = 'a';
-	OutWaveFileData[WaveDataByteIndex++] = 't';
-	OutWaveFileData[WaveDataByteIndex++] = 'a';
-
-	// FieldName: Subchunk2Size
-	// FieldSize: 4 bytes
-	// FieldValue: number of bytes of the data
-	WriteUInt32ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, NumBytes);
-
-	// Copy the raw PCM data to the audio file
-	FMemory::Memcpy(&OutWaveFileData[WaveDataByteIndex], InPCMData, NumBytes);
+void SerializeWaveFileExtensible(TArray<uint8>& OutWaveFileData, const uint8* InPCMData, const int32 NumBytes, const int32 NumChannels, const int32 SampleRate, const uint32 ChannelMask)
+{
+	AudioWaveFilePrivate::WriteWaveFile(OutWaveFileData, InPCMData, NumBytes, NumChannels, SampleRate, ChannelMask);
 }
 
 

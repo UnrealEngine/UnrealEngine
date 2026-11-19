@@ -1044,6 +1044,9 @@ public:
 /** Utility to serialize raw PCM data into a wave file. */
 ENGINE_API void SerializeWaveFile(TArray<uint8>& OutWaveFileData, const uint8* InPCMData, const int32 NumBytes, const int32 NumChannels, const int32 SampleRate);
 
+/** As above, but as WAVE_FORMAT_EXTENSIBLE so the file carries ChannelMask: the speaker of each interleaved channel, in bit order, or 0 if unknown. */
+ENGINE_API void SerializeWaveFileExtensible(TArray<uint8>& OutWaveFileData, const uint8* InPCMData, const int32 NumBytes, const int32 NumChannels, const int32 SampleRate, const uint32 ChannelMask);
+
 /**
  * Brings loaded sounds up to date for the given platforms (or all platforms), and also sets persistent variables to cover any newly loaded ones.
  *

@@ -7,10 +7,14 @@
 #include "CoreMinimal.h"
 #include "AnalyticsEventAttribute.h"
 #include "Animation/Skeleton.h"
+#include "Algo/IsSorted.h"
 #include "Audio.h"
+#include "AudioMixerChannel.h"
+#include "DSP/WavFormatUtils.h"
 #include "FXCommon.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/OutputDeviceFile.h"
@@ -245,6 +249,120 @@ bool USoundExporterOGG::ExportBinary( UObject* Object, const TCHAR* Type, FArchi
 /*------------------------------------------------------------------------------
 	USoundSurroundExporterWAV implementation.
 ------------------------------------------------------------------------------*/
+namespace UE::Audio::SoundSurroundExporterPrivate
+{
+	static bool bExportLegacySurroundStemsCVar = false;
+	static FAutoConsoleVariableRef CVarExportLegacySurroundStems(
+		TEXT("au.Export.LegacySurroundStems"),
+		bExportLegacySurroundStemsCVar,
+		TEXT("When true, exporting a multichannel Sound Wave writes the legacy mono file per speaker slot instead of one interleaved WAV."),
+		ECVF_Default);
+
+	// Frozen for compatibility; don't correct them. They name the importer's slots, so for a 7.1 file _sl holds its back-left
+	// channel and _bl its side-left.
+	static const TCHAR* const LegacySurroundStemSuffixes[SPEAKER_Count] =
+	{
+		TEXT("_fl"),
+		TEXT("_fr"),
+		TEXT("_fc"),
+		TEXT("_lf"),
+		TEXT("_sl"),
+		TEXT("_sr"),
+		TEXT("_bl"),
+		TEXT("_br")
+	};
+
+	static bool ExportLegacySurroundStem(USoundWave& Sound, FArchive& Ar, int32 FileIndex)
+	{
+		if (Sound.ChannelSizes.IsEmpty())
+		{
+			return false;
+		}
+
+		TFuture<FSharedBuffer> FutureBuffer = Sound.RawData.GetPayload(USoundWave::FEditorAudioBulkData::EPayloadFlags::ReturnCopyWithTransformationData);
+		uint8* RawWaveData = (uint8*)FutureBuffer.Get().GetData();
+		if (Sound.ChannelSizes[FileIndex])
+		{
+			Ar.Serialize(RawWaveData + Sound.ChannelOffsets[FileIndex], Sound.ChannelSizes[FileIndex]);
+		}
+		return Sound.ChannelSizes[FileIndex] != 0;
+	}
+
+	// The mask a WAV file needs to say which speaker each channel is for; 0 when the ids aren't known speakers in bit order.
+	static uint32 GetChannelMask(const TArray<FName>& ChannelIds)
+	{
+		TArray<EAudioMixerChannel::Type> Channels;
+		const bool bIsInBitOrder = WavFormatUtils::ChannelIdToMixerChannels(ChannelIds, Channels)
+			&& Algo::IsSorted(Channels, [](const EAudioMixerChannel::Type Next, const EAudioMixerChannel::Type Previous) { return Next <= Previous; })
+			&& (Channels.IsEmpty() || Channels.Last() < EAudioMixerChannel::Unknown);
+		return bIsInBitOrder ? WavFormatUtils::MixerChannelsToChannelMask(Channels) : 0;
+	}
+
+	// The slots hold the channels in the order they were imported, so interleaving them in slot order gives back the file.
+	static bool SerializeInterleavedWave(USoundWave& Sound, TArray<uint8>& OutWaveFile, FString& OutError)
+	{
+		TFuture<FSharedBuffer> FutureBuffer = Sound.RawData.GetPayload(USoundWave::FEditorAudioBulkData::EPayloadFlags::ReturnCopyWithTransformationData);
+		const FSharedBuffer& Payload = FutureBuffer.Get();
+		const uint8* RawWaveData = static_cast<const uint8*>(Payload.GetData());
+
+		TArray<TArrayView<const int16>> Channels;
+		uint32 SampleRate = 0;
+		for (int32 Slot = 0; Slot < FMath::Min(Sound.ChannelSizes.Num(), Sound.ChannelOffsets.Num()); ++Slot)
+		{
+			const int32 ChannelSize = Sound.ChannelSizes[Slot];
+			const int32 ChannelOffset = Sound.ChannelOffsets[Slot];
+			if (ChannelSize <= 0)
+			{
+				continue;
+			}
+
+			FWaveModInfo WaveInfo;
+			if (ChannelOffset < 0 || static_cast<uint64>(ChannelOffset) + ChannelSize > Payload.GetSize()
+				|| !WaveInfo.ReadWaveInfo(RawWaveData + ChannelOffset, ChannelSize)
+				|| *WaveInfo.pChannels != 1 || *WaveInfo.pBitsPerSample != 16)
+			{
+				OutError = FString::Printf(TEXT("Can't export '%s': its channel in slot %d isn't readable 16-bit mono PCM."), *Sound.GetPathName(), Slot);
+				return false;
+			}
+			if (SampleRate != 0 && SampleRate != *WaveInfo.pSamplesPerSec)
+			{
+				OutError = FString::Printf(TEXT("Can't export '%s': its channels have different sample rates."), *Sound.GetPathName());
+				return false;
+			}
+			SampleRate = *WaveInfo.pSamplesPerSec;
+			Channels.Emplace(reinterpret_cast<const int16*>(WaveInfo.SampleDataStart), static_cast<int32>(WaveInfo.SampleDataSize / sizeof(int16)));
+		}
+
+		if (Channels.IsEmpty())
+		{
+			OutError = FString::Printf(TEXT("Can't export '%s': it has no channel data."), *Sound.GetPathName());
+			return false;
+		}
+
+		int32 NumFrames = Channels[0].Num();
+		for (const TArrayView<const int16>& Channel : Channels)
+		{
+			NumFrames = FMath::Min(NumFrames, Channel.Num());
+		}
+
+		const int32 NumChannels = Channels.Num();
+		TArray<int16> Interleaved;
+		Interleaved.SetNumUninitialized(NumFrames * NumChannels);
+		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+		{
+			for (int32 Channel = 0; Channel < NumChannels; ++Channel)
+			{
+				Interleaved[Frame * NumChannels + Channel] = Channels[Channel][Frame];
+			}
+		}
+
+		const TArray<FName> ChannelIds = Sound.GetChannelIds();
+		const uint32 ChannelMask = ChannelIds.Num() == NumChannels ? GetChannelMask(ChannelIds) : 0;
+		SerializeWaveFileExtensible(OutWaveFile, reinterpret_cast<const uint8*>(Interleaved.GetData()), Interleaved.Num() * sizeof(int16), NumChannels, SampleRate, ChannelMask);
+		return true;
+	}
+}
+
 USoundSurroundExporterWAV::USoundSurroundExporterWAV(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -269,51 +387,58 @@ bool USoundSurroundExporterWAV::SupportsObject(UObject* Object) const
 
 int32 USoundSurroundExporterWAV::GetFileCount( UObject* Object ) const
 {
-	return( SPEAKER_Count );
+	return UE::Audio::SoundSurroundExporterPrivate::bExportLegacySurroundStemsCVar ? SPEAKER_Count : 1;
 }
 
 FString USoundSurroundExporterWAV::GetUniqueFilename( UObject* Object, const TCHAR* Filename, int32 FileIndex, int32 FileCount ) const
 {
-	static FString SpeakerLocations[SPEAKER_Count] =
+	using namespace UE::Audio::SoundSurroundExporterPrivate;
+	if (FileCount > 1)
 	{
-		TEXT( "_fl" ),			// SPEAKER_FrontLeft
-		TEXT( "_fr" ),			// SPEAKER_FrontRight
-		TEXT( "_fc" ),			// SPEAKER_FrontCenter
-		TEXT( "_lf" ),			// SPEAKER_LowFrequency
-		TEXT( "_sl" ),			// SPEAKER_SideLeft
-		TEXT( "_sr" ),			// SPEAKER_SideRight
-		TEXT( "_bl" ),			// SPEAKER_BackLeft
-		TEXT( "_br" )			// SPEAKER_BackRight
-	};
+		return FPaths::GetBaseFilename( Filename, false ) + LegacySurroundStemSuffixes[FileIndex] + FString( ".WAV" );
+	}
 
-	FString ReturnName = FPaths::GetBaseFilename( Filename, false ) + SpeakerLocations[FileIndex] + FString( ".WAV" );
-
-	return( ReturnName );
+	// Import already reordered FuMa to AmbiX, so a _fuma name would make re-importing reorder it again.
+	const USoundWave* Sound = Cast<USoundWave>(Object);
+	const FString BaseFilename = FPaths::GetBaseFilename(Filename, false);
+	if (Sound && Sound->bIsAmbisonics && BaseFilename.EndsWith(TEXT("_fuma"), ESearchCase::IgnoreCase))
+	{
+		const FString AmbiXFilename = BaseFilename.LeftChop(5) + TEXT("_ambix.") + FPaths::GetExtension(Filename);
+		UE_LOGF(LogEditorExporters, Display, "Exporting '%ls' as '%ls': its channels are in AmbiX order.", *Sound->GetPathName(), *AmbiXFilename);
+		return AmbiXFilename;
+	}
+	return Super::GetUniqueFilename(Object, Filename, FileIndex, FileCount);
 }
 
 bool USoundSurroundExporterWAV::ExportBinary( UObject* Object, const TCHAR* Type, FArchive& Ar, FFeedbackContext* Warn, int32 FileIndex, uint32 PortFlags )
 {
-	bool bResult = false;
+	using namespace UE::Audio::SoundSurroundExporterPrivate;
 
 	USoundWave* Sound = CastChecked<USoundWave>( Object );
-	if ( Sound->ChannelSizes.Num() > 0 )
-	{		
-		if (ensure(Ar.IsSaving()))
-		{
-			// Non-const pointer for the sake of calling serialize, so assert that we are writing an archive.
-			TFuture<FSharedBuffer> FutureBuffer = Sound->RawData.GetPayload(USoundWave::FEditorAudioBulkData::EPayloadFlags::ReturnCopyWithTransformationData);
-			uint8* RawWaveData = (uint8*) FutureBuffer.Get().GetData();
-
-			if( Sound->ChannelSizes[ FileIndex ] )
-			{
-				Ar.Serialize( RawWaveData + Sound->ChannelOffsets[ FileIndex ], Sound->ChannelSizes[ FileIndex ] );
-			}
-		}
-
-		bResult = Sound->ChannelSizes[ FileIndex ] != 0;
+	// Non-const pointer for the sake of calling serialize, so assert that we are writing an archive.
+	if (!ensure(Ar.IsSaving()))
+	{
+		return false;
 	}
 
-	return bResult;
+	if (bExportLegacySurroundStemsCVar)
+	{
+		return ExportLegacySurroundStem(*Sound, Ar, FileIndex);
+	}
+
+	TArray<uint8> WaveFile;
+	FString Error;
+	if (!SerializeInterleavedWave(*Sound, WaveFile, Error))
+	{
+		Warn->Logf(ELogVerbosity::Error, TEXT("%s"), *Error);
+		if (ExportTask)
+		{
+			ExportTask->Errors.Add(Error);
+		}
+		return false;
+	}
+	Ar.Serialize(WaveFile.GetData(), WaveFile.Num());
+	return true;
 }
 
 /*------------------------------------------------------------------------------

@@ -181,6 +181,7 @@ public class UnrealEd : ModuleRules
 				"GeometryCore",
 				"Renderer",
 				"AudioMixerCore",
+				"SignalProcessing",
 				"ViewportPanelStyle",
 				"GameplayTags",
 			}
