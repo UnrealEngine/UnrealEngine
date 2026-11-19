@@ -28,9 +28,13 @@ FChaosVDParticleExtraDataProcessor::FChaosVDParticleExtraDataProcessor()
 
 FChaosVDParticleExtraDataProcessor::~FChaosVDParticleExtraDataProcessor()
 {
-	if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
+	// A trace analysis session can outlive the settings manager at editor exit.
+	if (FChaosVDSettingsManager* SettingsManager = FChaosVDSettingsManager::TryGet())
 	{
-		Settings->OnSettingsChanged().RemoveAll(this);
+		if (UChaosVDGeneralSettings* Settings = SettingsManager->GetSettingsObject<UChaosVDGeneralSettings>())
+		{
+			Settings->OnSettingsChanged().RemoveAll(this);
+		}
 	}
 }
 
@@ -60,6 +64,21 @@ void FChaosVDParticleExtraDataProcessor::GetPostLoadNativeTypesWithChannels(TMap
 	OutTypeToChannel.Append(NativeTypesToChannel);
 }
 
+void FChaosVDParticleExtraDataProcessor::MergeExtraData(FChaosVDParticleExtraData& Into, FChaosVDParticleExtraData&& From)
+{
+	for (FChaosVDExtraDataCategory& FromCategory : From.Categories)
+	{
+		if (FChaosVDExtraDataCategory* IntoCategory = Into.Categories.FindByPredicate([&FromCategory](const FChaosVDExtraDataCategory& Existing) { return Existing.CategoryName == FromCategory.CategoryName; }))
+		{
+			IntoCategory->Entries.Append(MoveTemp(FromCategory.Entries));
+		}
+		else
+		{
+			Into.Categories.Add(MoveTemp(FromCategory));
+		}
+	}
+}
+
 bool FChaosVDParticleExtraDataProcessor::ProcessRawData(const TArray<uint8>& InData)
 {
 	FChaosVDDataProcessorBase::ProcessRawData(InData);
@@ -87,8 +106,6 @@ bool FChaosVDParticleExtraDataProcessor::ProcessRawData(const TArray<uint8>& InD
 					Container->NameTable = ProviderSharedPtr->GetNameTableInstance();
 				}
 
-				Container->DataBySolverAndParticleID.FindOrAdd(ExtraData->SolverID).Add(ExtraData->ParticleID, ExtraData);
-
 				const bool bFilterNative = CachedLoadingMode == EChaosVDParticleExtraDataLoadingMode::SerializeBinOnly;
 
 				for (FChaosVDExtraDataCategory& Category : ExtraData->Categories)
@@ -110,6 +127,16 @@ bool FChaosVDParticleExtraDataProcessor::ProcessRawData(const TArray<uint8>& InD
 							return Entry.SerializationMode == EChaosVDExtraDataSerializationMode::NativeSerialization;
 						});
 					}
+				}
+
+				TSharedPtr<FChaosVDParticleExtraData>& StoredData = Container->DataBySolverAndParticleID.FindOrAdd(ExtraData->SolverID).FindOrAdd(ExtraData->ParticleID);
+				if (StoredData.IsValid())
+				{
+					MergeExtraData(*StoredData, MoveTemp(*ExtraData));
+				}
+				else
+				{
+					StoredData = ExtraData;
 				}
 			}
 		}

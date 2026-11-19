@@ -7,6 +7,11 @@
 
 enum class EChaosVDParticleExtraDataLoadingMode : uint8;
 
+namespace Chaos::VisualDebugger
+{
+	struct FChaosVDParticleExtraData;
+}
+
 /**
  * Data processor that deserializes traced FChaosVDParticleExtraData payloads and stores
  * them in FChaosVDParticleExtraDataContainer inside the solver frame's custom data.
@@ -22,6 +27,10 @@ public:
 	virtual bool ShouldAlwaysSkip() const override;
 	virtual bool IsBackwardsCompatible() const override;
 	virtual void GetPostLoadNativeTypesWithChannels(TMap<FName, FName>& OutTypeToChannel) const override;
+
+	/** Merges extra data traced again for the same particle in the same frame into the data stored first: entries of a
+	 * category with the same name are appended to it, other categories are added after the existing ones. */
+	CHAOSVD_API static void MergeExtraData(Chaos::VisualDebugger::FChaosVDParticleExtraData& Into, Chaos::VisualDebugger::FChaosVDParticleExtraData&& From);
 
 private:
 	void HandleSettingsChanged(UObject* InSettings);
