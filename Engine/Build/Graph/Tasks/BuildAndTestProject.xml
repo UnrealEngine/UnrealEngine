@@ -251,6 +251,14 @@
 		<Expand Name="AddTestConfig" TestConfigName=""/>
 	</Do>
 
+	<!-- Named variants (AddVariant in Inc/TestConfigs.xml) are requested and allowed on every desktop platform -->
+	<Do If="'$(NamedVariations)' != ''">
+		<Property Name="RequestedVariations" Value="$(RequestedVariations)$(NamedVariations)"/>
+		<Property Name="Win64Variations" Value="$(Win64Variations)$(NamedVariations)"/>
+		<Property Name="LinuxVariations" Value="$(LinuxVariations)$(NamedVariations)"/>
+		<Property Name="MacVariations" Value="$(MacVariations)$(NamedVariations)"/>
+	</Do>
+
 	<!-- Add known target test types that require the editor -->
 	<Property Name="RequiringEditorTargetTestList" Value="$(RequiringEditorTargetTestList)+UE.TargetAutomation+Cook"/>
 
@@ -676,6 +684,18 @@
 				<Property Name="VariationTitle" Value=""/>
 				<Property Name="VariationTitle" Value="_$(Variation)" If="!$(IsDefaultVariation)"/>
 
+				<!-- Named variants (AddVariant in Inc/TestConfigs.xml) carry their own extra cook and Gauntlet test arguments -->
+				<Property Name="IsNamedVariation" Value="ContainsItem('$(NamedVariations)', '$(Variation)', '+')"/>
+				<Property Name="VariationCookArgs" Value=""/>
+				<Property Name="VariationTestArgs" Value=""/>
+				<ForEach Name="VariationArgsEntry" Values="$(VariationArgsList)" Separator="^" If="$(IsNamedVariation)">
+					<Regex Input="$(VariationArgsEntry)" Pattern="^([A-Za-z0-9_]+)\|([^|]*)\|([^|]*)$" Capture="VariationArgsName;VariationArgsCook;VariationArgsTest"/>
+					<Do If="'$(VariationArgsName)' == '$(Variation)'">
+						<Property Name="VariationCookArgs" Value="$(VariationArgsCook)"/>
+						<Property Name="VariationTestArgs" Value="$(VariationArgsTest)"/>
+					</Do>
+				</ForEach>
+
 				<Property Name="IsDesktopPlatform" Value="ContainsItem('$(AllDesktopPlatforms)', '$(TargetPlatform)', '+')"/>
 				<Property Name="IsMobilePlatform" Value="('$(TargetPlatform)' == 'Android' or '$(TargetPlatform)' == 'IOS')"/>
 				<!-- Local or virtualized platform -->
@@ -878,6 +898,7 @@
 							<Expand Name="PreCookStep"/>
 							<Property Name="CookArgs" Value="" />
 							<Property Name="CookArgs" Value="-MapIniSection=&quot;$(MapIniSection)&quot; $(CookPlatform)" If="'$(MapIniSection)' != ''"/>				
+							<Property Name="CookArgs" Value="$(CookArgs) $(VariationCookArgs)" If="$(IsNamedVariation)"/>
 							<Cook Project="$(TargetProject)" Platform="$(CookPlatform)" TagOutput="false" Arguments="$(CookArgs) $(ExtraCookArguments)"/>
 
 							<!-- If Reshape, keep the symbols around for later -->
@@ -893,6 +914,7 @@
 							<Expand Name="PreCookStep"/>
 							<Property Name="CookArgs" Value="" />
 							<Property Name="CookArgs" Value="-MapIniSection=&quot;$(MapIniSection)&quot; $(CookPlatform)" If="'$(MapIniSection)' != ''"/>	
+							<Property Name="CookArgs" Value="$(CookArgs) $(VariationCookArgs)" If="$(IsNamedVariation)"/>
 							<Cook Project="$(TargetProject)" Platform="$(ServerFolder)" TagOutput="false" Arguments="$(CookArgs) $(ExtraCookArguments)"/>
 						</Do>
 					</Node>
@@ -1017,8 +1039,8 @@
 						<Log Message="Network upload is disabled, skipping upload." If="!$(PublishToNetworkOutputDirectory)"/>
 						<Do If="$(PublishToNetworkOutputDirectory)">				
 							<Error Message="NetworkOutputDirectory is not set" If="'$(NetworkOutputDirectory)' == ''"/>
-							<Copy Files="..." From="$(ProjectOutputDirectory)/$(StagedPlatformFolder)" To="$(NetworkOutputDirectory)/$(StagedPlatformFolder)/Staged"/>
-							<Copy Files="..." From="$(ShaderSymbolsDirectory)/*$(TargetPlatform)*" To="$(NetworkOutputDirectory)/$(StagedPlatformFolder)/ShaderSymbols"/>
+							<Copy Files="..." From="$(ProjectOutputDirectory)/$(StagedPlatformFolder)" To="$(NetworkOutputDirectory)/$(StagedPlatformFolder)$(VariationTitle)/Staged"/>
+							<Copy Files="..." From="$(ShaderSymbolsDirectory)/*$(TargetPlatform)*" To="$(NetworkOutputDirectory)/$(StagedPlatformFolder)$(VariationTitle)/ShaderSymbols"/>
 						</Do>
 					</Node>
 					
@@ -1026,8 +1048,8 @@
 						<Log Message="Network upload is disabled, skipping upload." If="!$(PublishToNetworkOutputDirectory)"/>
 						<Do If="$(PublishToNetworkOutputDirectory)">				
 							<Error Message="NetworkOutputDirectory is not set" If="'$(NetworkOutputDirectory)' == ''"/>
-							<Copy Files="..." From="$(ProjectOutputDirectory)/$(ServerFolder)" To="$(NetworkOutputDirectory)/$(ServerFolder)/Staged"/>
-							<Copy Files="..." From="$(ShaderSymbolsDirectory)/*$(TargetPlatform)Server*" To="$(NetworkOutputDirectory)/$(ServerFolder)/ShaderSymbols"/>
+							<Copy Files="..." From="$(ProjectOutputDirectory)/$(ServerFolder)" To="$(NetworkOutputDirectory)/$(ServerFolder)$(VariationTitle)/Staged"/>
+							<Copy Files="..." From="$(ShaderSymbolsDirectory)/*$(TargetPlatform)Server*" To="$(NetworkOutputDirectory)/$(ServerFolder)$(VariationTitle)/ShaderSymbols"/>
 						</Do>
 					</Node>
 
@@ -1299,6 +1321,7 @@
 
 									<Property Name="GauntletTestArgs" Value="$(GauntletTargetTestArgs)"/>
 									<Property Name="GauntletTestArgs" Value="$(GauntletTargetTestAltArgs)" If="ContainsItem('$(AlternateDevicePoolPlatforms)', '$(TargetPlatform)', ';')"/>
+									<Property Name="GauntletTestArgs" Value="$(GauntletTestArgs) $(VariationTestArgs)" If="$(IsNamedVariation)"/>
 
 									<Property Name="GauntletTestArgs" Value="$(GauntletTestArgs) -adbkeys=&quot;$(AdbKeysPath)&quot;" If="'$(AdbKeysPath)' != '' and '$(TargetPlatform)' == 'Android'"/>
 

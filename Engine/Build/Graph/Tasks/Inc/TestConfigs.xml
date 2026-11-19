@@ -37,4 +37,25 @@
 		</ForEach>
 	</Macro>
 
+
+	<!-- Named variants: build, cook and test one project several ways in one BuildAndTestProject job -->
+
+	<!-- Include this file before BuildAndTestProject.xml, then Expand the Macro 'AddVariant' once per variant. ie: -->
+	<!-- <Expand Name="AddVariant"
+			VariantName="Deferred"
+			ArgsCook="-ini:Engine:[/Script/Engine.RendererSettings]:r.ForwardShading=False"
+			ArgsTest="-ClientArgs=&quot;-ini:Engine:[/Script/Engine.RendererSettings]:r.ForwardShading=False&quot;"
+		/> -->
+	<!-- Each variant gets its own Compile/Cook/Stage/Package/Publish/Test chain and a _VariantName suffix on its nodes and artifacts.
+	     ArgsCook is added to the variant's cook command line, ArgsTest to its Gauntlet test command line (BuildAndTestProject.xml).
+	     VariantName: letters, digits and underscores only. The arguments must not contain '|' or '^'. -->
+
+	<Property Name="NamedVariations" Value=""/>
+	<Property Name="VariationArgsList" Value=""/>
+
+	<Macro Name="AddVariant" Arguments="VariantName" OptionalArguments="ArgsCook;ArgsTest">
+		<Property Name="NamedVariations" Value="$(NamedVariations)+$(VariantName)"/>
+		<Property Name="VariationArgsList" Value="$(VariationArgsList)^$(VariantName)|$(ArgsCook)|$(ArgsTest)"/>
+	</Macro>
+
 </BuildGraph>
