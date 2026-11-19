@@ -486,8 +486,8 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, string fileID) : 
 
 		builder.Append(HeaderCopyright);
 		builder.Append(RequiredCPPIncludes);
-		if (Module.Module.HasVerse)
-		{
+			if (Module.Module.HasVerse)
+			{
 			builder.Append("#include \"VerseInteropMacros.h\"\r\n");
 		}
 		builder.Append($"{DisableDeprecationWarnings}\r\n");

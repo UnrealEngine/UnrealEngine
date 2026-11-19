@@ -204,25 +204,15 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 			return exportFlags;
 		}
 
-		bool needTPtrOrTVal = Outer.TypeKind switch
-		{
-			UhtVerseTypeKind.RootModule => true,
-			UhtVerseTypeKind.PackageModule => true,
-			UhtVerseTypeKind.Module => true,
-			UhtVerseTypeKind.Class => true,
-			_ => false,
-		};
-
-		if (needTPtrOrTVal)
+		if (Outer.TypeKind.IsModule || Outer.TypeKind == UhtVerseTypeKind.Class)
 		{
 			exportFlags |= IsVar ? UhtPropertyExportFlags.TPtr : UhtPropertyExportFlags.TVal;
 		}
 
-		if (!IsNativeRepresentation(typeProperty))
+		if (Outer.TypeKind.IsModule || !IsNativeRepresentation(typeProperty))
 		{
 			exportFlags |= UhtPropertyExportFlags.IsWrappedInRestValue;
 		}
-
 		return exportFlags;
 	}
 

@@ -280,6 +280,14 @@ static class UhtVerseTypeKindExtensions
 			UhtVerseTypeKind.Class => UhtVerseFindOptions.Class,
 			_ => throw new NotImplementedException("Unexpected type kind"),
 		};
+
+		public bool IsModule => typeKind switch
+		{
+			UhtVerseTypeKind.RootModule => true,
+			UhtVerseTypeKind.PackageModule => true,
+			UhtVerseTypeKind.Module => true,
+			_ => false,
+		};
 	}
 }
 
@@ -804,8 +812,7 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 			}
 			fieldObj.EngineName = GetVerseTypeEngineName(fieldObj);
 
-			if (typeKind == UhtVerseTypeKind.Class || typeKind == UhtVerseTypeKind.Interface || typeKind == UhtVerseTypeKind.Struct ||
-				typeKind == UhtVerseTypeKind.Module || typeKind == UhtVerseTypeKind.PackageModule || typeKind == UhtVerseTypeKind.RootModule)
+			if (typeKind == UhtVerseTypeKind.Class || typeKind == UhtVerseTypeKind.Interface || typeKind == UhtVerseTypeKind.Struct || typeKind.IsModule)
 			{
 				fieldObj.MetaData.Add(UhtNames.DisplayName, Name);
 			}
