@@ -15,39 +15,43 @@ using namespace UE::AIAssistant;
 
 const FString ObjectName(TEXT("ObjectToBind"));
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantWebJavaScriptDelegateBinderTestBindUnbind,
-	"AIAssistant.Assistant.WebJavaScriptDelegateBinder.BindUnbind",
-	AIAssistantTest::Flags);
+BEGIN_DEFINE_SPEC(
+	FAIAssistantWebJavaScriptDelegateBinderSpec,
+	"AIAssistant.Assistant.WebJavaScriptDelegateBinder",
+	AIAssistantTest::Flags)
+END_DEFINE_SPEC(FAIAssistantWebJavaScriptDelegateBinderSpec)
 
-bool FAIAssistantWebJavaScriptDelegateBinderTestBindUnbind::RunTest(
-	const FString& UnusedParameters)
+void FAIAssistantWebJavaScriptDelegateBinderSpec::Define()
 {
-	UObject* Object = GetTransientPackage();
-	FFakeWebJavaScriptDelegateBinder Binder;
-	Binder.BindUObject(ObjectName, Object);
-	(void)TestEqual(TEXT("NumberOfBoundObjects"), 1, Binder.BoundObjects.Num());
-	Binder.UnbindUObject(ObjectName, Object);
-	(void)TestEqual(TEXT("NumberOfBoundObjects"), 0, Binder.BoundObjects.Num());
-	return true;
+	It(TEXT("binds and unbinds an object"), [this]
+	{
+		UObject* Object = GetTransientPackage();
+		FFakeWebJavaScriptDelegateBinder Binder;
+		Binder.BindUObject(ObjectName, Object);
+		TestEqual(TEXT("NumberOfBoundObjects"), 1, Binder.BoundObjects.Num());
+		Binder.UnbindUObject(ObjectName, Object);
+		TestEqual(TEXT("NumberOfBoundObjects"), 0, Binder.BoundObjects.Num());
+	});
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantScopedWebJavaScriptDelegateBinderTestBindUnbind,
-	"AIAssistant.Assistant.ScopedWebJavaScriptDelegateBinder.BindUnbind",
-	AIAssistantTest::Flags);
+BEGIN_DEFINE_SPEC(
+	FAIAssistantScopedWebJavaScriptDelegateBinderSpec,
+	"AIAssistant.Assistant.ScopedWebJavaScriptDelegateBinder",
+	AIAssistantTest::Flags)
+END_DEFINE_SPEC(FAIAssistantScopedWebJavaScriptDelegateBinderSpec)
 
-bool FAIAssistantScopedWebJavaScriptDelegateBinderTestBindUnbind::RunTest(
-	const FString& UnusedParameters)
+void FAIAssistantScopedWebJavaScriptDelegateBinderSpec::Define()
 {
-	UObject* Object = GetTransientPackage();
-	FFakeWebJavaScriptDelegateBinder Binder;
+	It(TEXT("binds an object for its scope and unbinds it on destruction"), [this]
 	{
-		FScopedWebJavaScriptDelegateBinder ScopedBinder(Binder, ObjectName, Object);
-		(void)TestEqual(TEXT("NumberOfBoundObjects"), 1, Binder.BoundObjects.Num());
-	}
-	(void)TestEqual(TEXT("NumberOfBoundObjects"), 0, Binder.BoundObjects.Num());
-	return true;
+		UObject* Object = GetTransientPackage();
+		FFakeWebJavaScriptDelegateBinder Binder;
+		{
+			FScopedWebJavaScriptDelegateBinder ScopedBinder(Binder, ObjectName, Object);
+			TestEqual(TEXT("NumberOfBoundObjects"), 1, Binder.BoundObjects.Num());
+		}
+		TestEqual(TEXT("NumberOfBoundObjects"), 0, Binder.BoundObjects.Num());
+	});
 }
 
 #endif  // WITH_DEV_AUTOMATION_TESTS

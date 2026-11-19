@@ -18,161 +18,155 @@
 
 using namespace UE::AIAssistant;
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantConsoleTestUefnModeVariableExists,
-	"AIAssistant.Assistant.Console.UefnModeVariableExists",
-	AIAssistantTest::Flags);
+BEGIN_DEFINE_SPEC(
+	FAIAssistantConsoleSpec,
+	"AIAssistant.Assistant.Console",
+	AIAssistantTest::Flags)
+END_DEFINE_SPEC(FAIAssistantConsoleSpec)
 
-bool FAIAssistantConsoleTestUefnModeVariableExists::RunTest(const FString& UnusedParameters)
+void FAIAssistantConsoleSpec::Define()
 {
-	return TestTrue(
-		*FString::Printf(TEXT("%s Exists"), *UefnModeConsoleVariableName),
-		FindUefnModeConsoleVariable() != nullptr);
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnConstruction,
-	"AIAssistant.Assistant.Console.UefnModeSubscriptionNotifyOnConstruction",
-	AIAssistantTest::Flags);
-
-bool FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnConstruction::RunTest(
-	const FString& UnusedParameters)
-{
-	if (!FindUefnModeConsoleVariable()) return false;
-
-	ScopedUefnModeConsoleVariableRestorer Restorer;
-	bool bCalledOnConstruction = false;
-	FUefnModeSubscription Subscription(
-		[&bCalledOnConstruction](bool) -> void
-		{
-			bCalledOnConstruction = true;
-		});
-
-	return TestTrue(TEXT("NotifiedOnConstruction"), bCalledOnConstruction);
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnChange,
-	"AIAssistant.Assistant.Console.UefnModeSubscriptionNotifyOnChange",
-	AIAssistantTest::Flags);
-
-bool FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnChange::RunTest(
-	const FString& UnusedParameters)
-{
-	auto* UefnModeConsoleVariable = FindUefnModeConsoleVariable();
-	if (!UefnModeConsoleVariable) return false;
-
-	auto Restorer = MakeShared<ScopedUefnModeConsoleVariableRestorer>();
-	auto NumberOfNotifications = MakeShared<int>(0);
-	auto bLastValue = MakeShared<TOptional<bool>>();
-	auto Subscription = MakeShared<FUefnModeSubscription>(
-		[NumberOfNotifications, bLastValue](bool bValue) -> void
-		{
-			(*NumberOfNotifications)++;
-			bLastValue->Emplace(bValue);
-		});
-
-	bool bNewValue = !IsUefnMode();
-	UefnModeConsoleVariable->Set(bNewValue);
-
-	// Console variables update notifications are batched and sent asynchronously so check for the
-	// change from a latent command.
-	AddCommand(
-		new FDelayedFunctionLatentCommand(
-			[this, NumberOfNotifications, bLastValue, UefnModeConsoleVariable, bNewValue,
-			 Subscription, Restorer]
-			{
-				// 1 for construction + 1 for an initial change.
-				int ExpectedNumberOfNotifications = 2;
-				(void)TestEqual(
-					TEXT("ExpectedNotifications"),
-					*NumberOfNotifications, ExpectedNumberOfNotifications);
-
-				if (bLastValue->IsSet())
-				{
-					(void)TestEqual(
-						TEXT("NotifiedWithValue"), bNewValue, bLastValue->GetValue());
-				}
-			},
-			ConsoleVariableUpdateDelayInSeconds));
-	
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWithNoChange,
-	"AIAssistant.Assistant.Console.UefnModeSubscriptionNotNotifiedWithNoChange",
-	AIAssistantTest::Flags);
-
-bool FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWithNoChange::RunTest(
-	const FString& UnusedParameters)
-{
-	auto* UefnModeConsoleVariable = FindUefnModeConsoleVariable();
-	if (!UefnModeConsoleVariable) return false;
-
-	auto Restorer = MakeShared<ScopedUefnModeConsoleVariableRestorer>();
-	auto NumberOfNotifications = MakeShared<int>(0);
-	auto Subscription = MakeShared<FUefnModeSubscription>(
-		[NumberOfNotifications](bool) -> void
-		{
-			(*NumberOfNotifications)++;
-		});
-
-	bool bNewValue = IsUefnMode();
-	UefnModeConsoleVariable->Set(bNewValue);
-
-	// Console variables update notifications are batched and sent asynchronously so check for the
-	// change from a latent command.
-	AddCommand(
-		new FDelayedFunctionLatentCommand(
-			[this, NumberOfNotifications, UefnModeConsoleVariable, Subscription, Restorer]
-			{
-				int ExpectedNumberOfNotifications = 1;  // 1 for construction
-				(void)TestEqual(
-					TEXT("ExpectedNotifications"),
-					*NumberOfNotifications, ExpectedNumberOfNotifications);
-			},
-			ConsoleVariableUpdateDelayInSeconds));
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWhenUnsubscribed,
-	"AIAssistant.Assistant.Console.UefnModeSubscriptionNotNotifiedWhenUnsubscribed",
-	AIAssistantTest::Flags);
-
-bool FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWhenUnsubscribed::RunTest(
-	const FString& UnusedParameters)
-{
-	auto* UefnModeConsoleVariable = FindUefnModeConsoleVariable();
-	if (!UefnModeConsoleVariable) return false;
-
-	auto Restorer = MakeShared<ScopedUefnModeConsoleVariableRestorer>();
-	auto NumberOfNotifications = MakeShared<int>(0);
+	Describe(TEXT("UefnMode"), [this]
 	{
-		FUefnModeSubscription Subscription(
-			[NumberOfNotifications](bool) -> void
-			{
-				(*NumberOfNotifications)++;
-			});
-	}
+		It(TEXT("registers its console variable"), [this]
+		{
+			TestTrue(
+				*FString::Printf(TEXT("%s Exists"), *UefnModeConsoleVariableName),
+				FindUefnModeConsoleVariable() != nullptr);
+		});
+	});
 
-	bool bNewValue = !IsUefnMode();
-	UefnModeConsoleVariable->Set(bNewValue);
-
-	// Console variables update notifications are batched and sent asynchronously so check for the
-	// change from a latent command.
-	AddCommand(
-		new FDelayedFunctionLatentCommand(
-			[this, NumberOfNotifications, UefnModeConsoleVariable, Restorer]
+	Describe(TEXT("UefnModeSubscription"), [this]
+	{
+		It(TEXT("notifies its callback on construction"), [this]
+		{
+			if (!TestNotNull(TEXT("UefnModeConsoleVariable"), FindUefnModeConsoleVariable()))
 			{
-				int ExpectedNumberOfNotifications = 1;  // 1 for construction
-				(void)TestEqual(
-					TEXT("ExpectedNotifications"),
-					*NumberOfNotifications, ExpectedNumberOfNotifications);
-			},
-			ConsoleVariableUpdateDelayInSeconds));
-	return true;
+				return;
+			}
+
+			ScopedUefnModeConsoleVariableRestorer Restorer;
+			bool bCalledOnConstruction = false;
+			FUefnModeSubscription Subscription(
+				[&bCalledOnConstruction](bool) -> void
+				{
+					bCalledOnConstruction = true;
+				});
+
+			TestTrue(TEXT("NotifiedOnConstruction"), bCalledOnConstruction);
+		});
+
+		It(TEXT("notifies its callback when the value changes"), [this]
+		{
+			auto* UefnModeConsoleVariable = FindUefnModeConsoleVariable();
+			if (!TestNotNull(TEXT("UefnModeConsoleVariable"), UefnModeConsoleVariable))
+			{
+				return;
+			}
+
+			auto Restorer = MakeShared<ScopedUefnModeConsoleVariableRestorer>();
+			auto NumberOfNotifications = MakeShared<int>(0);
+			auto bLastValue = MakeShared<TOptional<bool>>();
+			auto Subscription = MakeShared<FUefnModeSubscription>(
+				[NumberOfNotifications, bLastValue](bool bValue) -> void
+				{
+					(*NumberOfNotifications)++;
+					bLastValue->Emplace(bValue);
+				});
+
+			bool bNewValue = !IsUefnMode();
+			UefnModeConsoleVariable->Set(bNewValue);
+
+			// Console variables update notifications are batched and sent asynchronously so check
+			// for the change from a latent command.
+			AddCommand(
+				new FDelayedFunctionLatentCommand(
+					[this, NumberOfNotifications, bLastValue, UefnModeConsoleVariable, bNewValue,
+					 Subscription, Restorer]
+					{
+						// 1 for construction + 1 for an initial change.
+						int ExpectedNumberOfNotifications = 2;
+						TestEqual(
+							TEXT("ExpectedNotifications"),
+							*NumberOfNotifications, ExpectedNumberOfNotifications);
+
+						if (bLastValue->IsSet())
+						{
+							TestEqual(
+								TEXT("NotifiedWithValue"), bNewValue, bLastValue->GetValue());
+						}
+					},
+					ConsoleVariableUpdateDelayInSeconds));
+		});
+
+		It(TEXT("does not notify when the value is rewritten unchanged"), [this]
+		{
+			auto* UefnModeConsoleVariable = FindUefnModeConsoleVariable();
+			if (!TestNotNull(TEXT("UefnModeConsoleVariable"), UefnModeConsoleVariable))
+			{
+				return;
+			}
+
+			auto Restorer = MakeShared<ScopedUefnModeConsoleVariableRestorer>();
+			auto NumberOfNotifications = MakeShared<int>(0);
+			auto Subscription = MakeShared<FUefnModeSubscription>(
+				[NumberOfNotifications](bool) -> void
+				{
+					(*NumberOfNotifications)++;
+				});
+
+			bool bNewValue = IsUefnMode();
+			UefnModeConsoleVariable->Set(bNewValue);
+
+			// Console variables update notifications are batched and sent asynchronously so check
+			// for the change from a latent command.
+			AddCommand(
+				new FDelayedFunctionLatentCommand(
+					[this, NumberOfNotifications, UefnModeConsoleVariable, Subscription, Restorer]
+					{
+						int ExpectedNumberOfNotifications = 1;  // 1 for construction
+						TestEqual(
+							TEXT("ExpectedNotifications"),
+							*NumberOfNotifications, ExpectedNumberOfNotifications);
+					},
+					ConsoleVariableUpdateDelayInSeconds));
+		});
+
+		It(TEXT("does not notify once it has been destroyed"), [this]
+		{
+			auto* UefnModeConsoleVariable = FindUefnModeConsoleVariable();
+			if (!TestNotNull(TEXT("UefnModeConsoleVariable"), UefnModeConsoleVariable))
+			{
+				return;
+			}
+
+			auto Restorer = MakeShared<ScopedUefnModeConsoleVariableRestorer>();
+			auto NumberOfNotifications = MakeShared<int>(0);
+			{
+				FUefnModeSubscription Subscription(
+					[NumberOfNotifications](bool) -> void
+					{
+						(*NumberOfNotifications)++;
+					});
+			}
+
+			bool bNewValue = !IsUefnMode();
+			UefnModeConsoleVariable->Set(bNewValue);
+
+			// Console variables update notifications are batched and sent asynchronously so check
+			// for the change from a latent command.
+			AddCommand(
+				new FDelayedFunctionLatentCommand(
+					[this, NumberOfNotifications, UefnModeConsoleVariable, Restorer]
+					{
+						int ExpectedNumberOfNotifications = 1;  // 1 for construction
+						TestEqual(
+							TEXT("ExpectedNotifications"),
+							*NumberOfNotifications, ExpectedNumberOfNotifications);
+					},
+					ConsoleVariableUpdateDelayInSeconds));
+		});
+	});
 }
 
 BEGIN_DEFINE_SPEC(

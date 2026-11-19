@@ -138,275 +138,217 @@ private:
 };
 
 
-//
-// AIAssistantWebConnectionTestDisconnectTwice
-//
+BEGIN_DEFINE_SPEC(
+	FAIAssistantWebConnectionSpec,
+	"AIAssistant.Assistant.WebConnection",
+	AIAssistantTest::Flags)
+END_DEFINE_SPEC(FAIAssistantWebConnectionSpec)
 
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	AIAssistantWebConnectionTestDisconnectTwice,
-	"AIAssistant.Assistant.WebConnection.DisconnectTwice",
-	AIAssistantTest::Flags);
-
-bool AIAssistantWebConnectionTestDisconnectTwice::RunTest(const FString& Parameters)
+void FAIAssistantWebConnectionSpec::Define()
 {
-	// Disconnect (twice). (Load state doesn't matter.)
-
-	FAIAssistantFakeWebConnectionWidgetTester Tester(*this, 
-		FAIAssistantFakeWebConnectionWidgetTester::EFakeWebPageLoadState::LoadComplete/*but doesn't matter here*/);
-	while (true)
+	It(TEXT("notifies a disconnect only once when disconnected twice"), [this]
 	{
-		if (Tester.GetTestStep() == 0)
+		// Disconnect (twice). (Load state doesn't matter.)
+
+		FAIAssistantFakeWebConnectionWidgetTester Tester(*this, 
+			FAIAssistantFakeWebConnectionWidgetTester::EFakeWebPageLoadState::LoadComplete);
+		while (true)
 		{
-			(void) Tester.TestConnectionEventCounts(0, 0, 0);
+			if (Tester.GetTestStep() == 0)
+			{
+				Tester.TestConnectionEventCounts(0, 0, 0);
 
-			Tester.GetAIAssistantWebConnectionWidget()->Disconnect();
-			Tester.UpdateReconnectingAndAdvanceTestStep();
+				Tester.GetAIAssistantWebConnectionWidget()->Disconnect();
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else if (Tester.GetTestStep() == 1)
+			{
+				Tester.TestConnectionEventCounts(0, 1, 0);
+
+				Tester.GetAIAssistantWebConnectionWidget()->Disconnect();
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else if (Tester.GetTestStep() == 2)
+			{
+				Tester.TestConnectionEventCounts(0, 1, 0);
+
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else
+			{
+				break;
+			}
 		}
-		else if (Tester.GetTestStep() == 1)
-		{
-			(void) Tester.TestConnectionEventCounts(0, 1, 0);
+	});
 
-			Tester.GetAIAssistantWebConnectionWidget()->Disconnect();
-			Tester.UpdateReconnectingAndAdvanceTestStep();
-		}
-		else if (Tester.GetTestStep() == 2)
-		{
-			(void) Tester.TestConnectionEventCounts(0, 1, 0);
-
-			Tester.UpdateReconnectingAndAdvanceTestStep();
-		}
-		else
-		{
-			break;
-		}
-	}
-
-	
-	return true;
-}
-
-
-//
-// AIAssistantWebConnectionTestReconnectTwiceWhenLoadComplete
-//
-
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	AIAssistantWebConnectionTestReconnectTwiceWhenLoadComplete,
-	"AIAssistant.Assistant.WebConnection.ReconnectTwiceWhenLoadComplete",
-	AIAssistantTest::Flags);
-
-bool AIAssistantWebConnectionTestReconnectTwiceWhenLoadComplete::RunTest(const FString& Parameters)
-{
-	// Reconnect (twice) in 'load complete' state.
-
-	FAIAssistantFakeWebConnectionWidgetTester Tester(*this,
-		FAIAssistantFakeWebConnectionWidgetTester::EFakeWebPageLoadState::LoadComplete);
-	while (true)
+	It(TEXT("reconnects once when asked twice after the page has loaded"), [this]
 	{
-		if (Tester.GetTestStep() == 0)
+		// Reconnect (twice) in 'load complete' state.
+
+		FAIAssistantFakeWebConnectionWidgetTester Tester(*this,
+			FAIAssistantFakeWebConnectionWidgetTester::EFakeWebPageLoadState::LoadComplete);
+		while (true)
 		{
-			(void) Tester.TestConnectionEventCounts(0, 0, 0);
-		
-			Tester.GetAIAssistantWebConnectionWidget()->Disconnect();
-			Tester.UpdateReconnectingAndAdvanceTestStep();
+			if (Tester.GetTestStep() == 0)
+			{
+				Tester.TestConnectionEventCounts(0, 0, 0);
+
+				Tester.GetAIAssistantWebConnectionWidget()->Disconnect();
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else if (Tester.GetTestStep() == 1)
+			{
+				Tester.TestConnectionEventCounts(0, 1, 0);
+
+				Tester.GetAIAssistantWebConnectionWidget()->StartReconnecting();
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else if (Tester.GetTestStep() == 2)
+			{
+				Tester.TestConnectionEventCounts(1, 1, 1);
+
+				Tester.GetAIAssistantWebConnectionWidget()->StartReconnecting();
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else if (Tester.GetTestStep() == 3)
+			{
+				Tester.TestConnectionEventCounts(1, 1, 1);
+
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else
+			{
+				break;
+			}
 		}
-		else if (Tester.GetTestStep() == 1)
-		{
-			(void) Tester.TestConnectionEventCounts(0, 1, 0);
-		
-			Tester.GetAIAssistantWebConnectionWidget()->StartReconnecting();
-			Tester.UpdateReconnectingAndAdvanceTestStep();
-		}
-		else if (Tester.GetTestStep() == 2)
-		{
-			(void) Tester.TestConnectionEventCounts(1, 1, 1);
-		
-			Tester.GetAIAssistantWebConnectionWidget()->StartReconnecting();
-			Tester.UpdateReconnectingAndAdvanceTestStep();
-		}
-		else if (Tester.GetTestStep() == 3)
-		{
-			(void) Tester.TestConnectionEventCounts(1, 1, 1);
-			
-			Tester.UpdateReconnectingAndAdvanceTestStep();
-		}
-		else
-		{
-			break;
-		}
-	}
+	});
 
-
-	return true;
-};
-
-
-//
-// AIAssistantWebConnectionTestReconnectTwiceWhenLoadError
-//
-
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	AIAssistantWebConnectionTestReconnectTwiceWhenLoadError,
-	"AIAssistant.Assistant.WebConnection.ReconnectTwiceWhenLoadError",
-	AIAssistantTest::Flags);
-
-bool AIAssistantWebConnectionTestReconnectTwiceWhenLoadError::RunTest(const FString& Parameters)
-{
-	// Reconnect (twice) in 'load error' state.
-
-	FAIAssistantFakeWebConnectionWidgetTester Tester(*this,
-		FAIAssistantFakeWebConnectionWidgetTester::EFakeWebPageLoadState::LoadError);
-	while (true)
+	It(TEXT("disconnects again on each reconnect while the page fails to load"), [this]
 	{
-		if (Tester.GetTestStep() == 0)
+		// Reconnect (twice) in 'load error' state.
+
+		FAIAssistantFakeWebConnectionWidgetTester Tester(*this,
+			FAIAssistantFakeWebConnectionWidgetTester::EFakeWebPageLoadState::LoadError);
+		while (true)
 		{
-			(void) Tester.TestConnectionEventCounts(0, 0, 0);
-		
-			Tester.GetAIAssistantWebConnectionWidget()->Disconnect();
-			Tester.UpdateReconnectingAndAdvanceTestStep();
+			if (Tester.GetTestStep() == 0)
+			{
+				Tester.TestConnectionEventCounts(0, 0, 0);
+
+				Tester.GetAIAssistantWebConnectionWidget()->Disconnect();
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else if (Tester.GetTestStep() == 1)
+			{
+				Tester.TestConnectionEventCounts(0, 1, 0);
+
+				Tester.GetAIAssistantWebConnectionWidget()->StartReconnecting();
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else if (Tester.GetTestStep() == 2)
+			{
+				Tester.TestConnectionEventCounts(0, 2, 1);
+
+				Tester.GetAIAssistantWebConnectionWidget()->StartReconnecting();
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else if (Tester.GetTestStep() == 3)
+			{
+				Tester.TestConnectionEventCounts(0, 3, 2);
+
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else
+			{
+				break;
+			}
 		}
-		else if (Tester.GetTestStep() == 1)
-		{
-			(void) Tester.TestConnectionEventCounts(0, 1, 0);
-		
-			Tester.GetAIAssistantWebConnectionWidget()->StartReconnecting();
-			Tester.UpdateReconnectingAndAdvanceTestStep();
-		}
-		else if (Tester.GetTestStep() == 2)
-		{
-			(void) Tester.TestConnectionEventCounts(0, 2, 1);
-		
-			Tester.GetAIAssistantWebConnectionWidget()->StartReconnecting();
-			Tester.UpdateReconnectingAndAdvanceTestStep();
-		}
-		else if (Tester.GetTestStep() == 3)
-		{
-			(void) Tester.TestConnectionEventCounts(0, 3, 2);
-			
-			Tester.UpdateReconnectingAndAdvanceTestStep();
-		}
-		else
-		{
-			break;
-		}
-	}
+	});
 
-	
-	return true;
-}
-
-
-//
-// AIAssistantWebConnectionTestReconnectTwiceWhenLoadPending
-//
-
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	AIAssistantWebConnectionTestReconnectTwiceWhenLoadPending,
-	"AIAssistant.Assistant.WebConnection.ReconnectTwiceWhenLoadPending",
-	AIAssistantTest::Flags);
-
-bool AIAssistantWebConnectionTestReconnectTwiceWhenLoadPending::RunTest(const FString& Parameters)
-{
-	// Reconnect (twice) in 'load pending' state.
-
-	FAIAssistantFakeWebConnectionWidgetTester Tester(*this,
-		FAIAssistantFakeWebConnectionWidgetTester::EFakeWebPageLoadState::LoadPending);
-	while (true)
+	It(TEXT("keeps reconnecting while the page load is pending"), [this]
 	{
-		if (Tester.GetTestStep() == 0)
+		// Reconnect (twice) in 'load pending' state.
+
+		FAIAssistantFakeWebConnectionWidgetTester Tester(*this,
+			FAIAssistantFakeWebConnectionWidgetTester::EFakeWebPageLoadState::LoadPending);
+		while (true)
 		{
-			(void) Tester.TestConnectionEventCounts(0, 0, 0);
-		
-			Tester.GetAIAssistantWebConnectionWidget()->Disconnect();
-			Tester.UpdateReconnectingAndAdvanceTestStep();
+			if (Tester.GetTestStep() == 0)
+			{
+				Tester.TestConnectionEventCounts(0, 0, 0);
+
+				Tester.GetAIAssistantWebConnectionWidget()->Disconnect();
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else if (Tester.GetTestStep() == 1)
+			{
+				Tester.TestConnectionEventCounts(0, 1, 0);
+
+				Tester.GetAIAssistantWebConnectionWidget()->StartReconnecting();
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else if (Tester.GetTestStep() == 2)
+			{
+				Tester.TestConnectionEventCounts(0, 1, 1);
+
+				Tester.GetAIAssistantWebConnectionWidget()->StartReconnecting();
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else if (Tester.GetTestStep() == 3)
+			{
+				Tester.TestConnectionEventCounts(0, 1, 1);
+
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else
+			{
+				break;
+			}
 		}
-		else if (Tester.GetTestStep() == 1)
-		{
-			(void) Tester.TestConnectionEventCounts(0, 1, 0);
-		
-			Tester.GetAIAssistantWebConnectionWidget()->StartReconnecting();
-			Tester.UpdateReconnectingAndAdvanceTestStep();
-		}
-		else if (Tester.GetTestStep() == 2)
-		{
-			(void) Tester.TestConnectionEventCounts(0, 1, 1);
-		
-			Tester.GetAIAssistantWebConnectionWidget()->StartReconnecting();
-			Tester.UpdateReconnectingAndAdvanceTestStep();
-		}
-		else if (Tester.GetTestStep() == 3)
-		{
-			(void) Tester.TestConnectionEventCounts(0, 1, 1);
-		
-			Tester.UpdateReconnectingAndAdvanceTestStep();
-		}
-		else
-		{
-			break;
-		}
-	}
+	});
 
-	
-	return true;
-}
-
-
-//
-// AIAssistantWebConnectionTestConnectAfterDisconnect
-//
-
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	AIAssistantWebConnectionTestConnectAfterDisconnect,
-	"AIAssistant.Assistant.WebConnection.ConnectAfterDisconnect",
-	AIAssistantTest::Flags);
-
-bool AIAssistantWebConnectionTestConnectAfterDisconnect::RunTest(const FString& Parameters)
-{
-	// Disconnect, then connect (twice) without a reconnect.
-
-	FAIAssistantFakeWebConnectionWidgetTester Tester(*this,
-		FAIAssistantFakeWebConnectionWidgetTester::EFakeWebPageLoadState::LoadComplete/*but doesn't matter here*/);
-	while (true)
+	It(TEXT("connects once after a disconnect when asked twice"), [this]
 	{
-		if (Tester.GetTestStep() == 0)
-		{
-			Tester.GetAIAssistantWebConnectionWidget()->Disconnect();
-			Tester.UpdateReconnectingAndAdvanceTestStep();
-		}
-		else if (Tester.GetTestStep() == 1)
-		{
-			(void) Tester.TestConnectionEventCounts(0, 1, 0);
+		// Disconnect, then connect (twice) without a reconnect. (Load state doesn't matter.)
 
-			Tester.GetAIAssistantWebConnectionWidget()->Connect();
-			Tester.UpdateReconnectingAndAdvanceTestStep();
-		}
-		else if (Tester.GetTestStep() == 2)
+		FAIAssistantFakeWebConnectionWidgetTester Tester(*this,
+			FAIAssistantFakeWebConnectionWidgetTester::EFakeWebPageLoadState::LoadComplete);
+		while (true)
 		{
-			(void) Tester.TestConnectionEventCounts(1, 1, 0);
-			(void) TestEqual(TEXT("ConnectionState"), Tester.GetAIAssistantWebConnectionWidget()->GetConnectionState(), SAIAssistantWebConnectionWidget::EConnectionState::Connected);
+			if (Tester.GetTestStep() == 0)
+			{
+				Tester.GetAIAssistantWebConnectionWidget()->Disconnect();
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else if (Tester.GetTestStep() == 1)
+			{
+				Tester.TestConnectionEventCounts(0, 1, 0);
 
-			Tester.GetAIAssistantWebConnectionWidget()->Connect();
-			Tester.UpdateReconnectingAndAdvanceTestStep();
+				Tester.GetAIAssistantWebConnectionWidget()->Connect();
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else if (Tester.GetTestStep() == 2)
+			{
+				Tester.TestConnectionEventCounts(1, 1, 0);
+				TestEqual(TEXT("ConnectionState"),
+					Tester.GetAIAssistantWebConnectionWidget()->GetConnectionState(),
+					SAIAssistantWebConnectionWidget::EConnectionState::Connected);
+
+				Tester.GetAIAssistantWebConnectionWidget()->Connect();
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else if (Tester.GetTestStep() == 3)
+			{
+				Tester.TestConnectionEventCounts(1, 1, 0);
+
+				Tester.UpdateReconnectingAndAdvanceTestStep();
+			}
+			else
+			{
+				break;
+			}
 		}
-		else if (Tester.GetTestStep() == 3)
-		{
-			(void) Tester.TestConnectionEventCounts(1, 1, 0);
-
-			Tester.UpdateReconnectingAndAdvanceTestStep();
-		}
-		else
-		{
-			break;
-		}
-	}
-
-
-	return true;
+	});
 }
 
 

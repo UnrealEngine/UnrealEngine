@@ -76,48 +76,31 @@ void GeneralFakeExecuteWhenReadyTestFunction(FAutomationTestBase& AutomationTest
 }
 
 
-// Test what happens when ExecuteWhenReady actually executes when the time comes.
+BEGIN_DEFINE_SPEC(
+	FAIAssistantExecuteWhenReadySpec,
+	"AIAssistant.Assistant.ExecuteWhenReady",
+	AIAssistantTest::Flags)
+END_DEFINE_SPEC(FAIAssistantExecuteWhenReadySpec)
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	AIAssistantExecuteWhenReadyTestExecute,
-	"AIAssistant.Assistant.ExecuteWhenReady.Execute",
-	AIAssistantTest::Flags);
-
-bool AIAssistantExecuteWhenReadyTestExecute::RunTest(const FString& UnusedParameters)
+void FAIAssistantExecuteWhenReadySpec::Define()
 {
-	GeneralFakeExecuteWhenReadyTestFunction(*this, FFakeExecuteWhenReady::ExecuteWhenStateHitsValue);
-	
-	return true;
-}
+	It(TEXT("executes deferred work once the state says to execute"), [this]
+	{
+		GeneralFakeExecuteWhenReadyTestFunction(
+			*this, FFakeExecuteWhenReady::ExecuteWhenStateHitsValue);
+	});
 
+	It(TEXT("cancels deferred work once the state says to reject"), [this]
+	{
+		GeneralFakeExecuteWhenReadyTestFunction(
+			*this, FFakeExecuteWhenReady::RejectWhenStateHitsValue);
+	});
 
-// Test what happens when ExecuteWhenReady rejects execution when the time comes.
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	AIAssistantExecuteWhenReadyTestReject,
-	"AIAssistant.Assistant.ExecuteWhenReady.Reject",
-	AIAssistantTest::Flags);
-
-bool AIAssistantExecuteWhenReadyTestReject::RunTest(const FString& UnusedParameters)
-{
-	GeneralFakeExecuteWhenReadyTestFunction(*this, FFakeExecuteWhenReady::RejectWhenStateHitsValue);
-	
-	return true;
-}
-
-
-// Test what happens when ExecuteWhenReady ignores execution when the time comes.
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	AIAssistantExecuteWhenReadyTestIgnore,
-	"AIAssistant.Assistant.ExecuteWhenReady.Ignore",
-	AIAssistantTest::Flags);
-
-bool AIAssistantExecuteWhenReadyTestIgnore::RunTest(const FString& UnusedParameters)
-{
-	GeneralFakeExecuteWhenReadyTestFunction(*this, FFakeExecuteWhenReady::IgnoreWhenStateHitsValue);
-	
-	return true;
+	It(TEXT("keeps deferred work waiting while the state says to ignore"), [this]
+	{
+		GeneralFakeExecuteWhenReadyTestFunction(
+			*this, FFakeExecuteWhenReady::IgnoreWhenStateHitsValue);
+	});
 }
 
 

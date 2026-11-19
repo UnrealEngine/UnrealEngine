@@ -58,45 +58,43 @@ struct FSpell : public FJsonSerializable
 	END_JSON_SERIALIZER
 };
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantJsonVariantSerializerTestSave,
-	"AIAssistant.Assistant.JsonVariantSerializer.Save",
-	AIAssistantTest::Flags);
+BEGIN_DEFINE_SPEC(
+	FAIAssistantJsonVariantSerializerSpec,
+	"AIAssistant.Assistant.JsonVariantSerializer",
+	AIAssistantTest::Flags)
+END_DEFINE_SPEC(FAIAssistantJsonVariantSerializerSpec)
 
-bool FAIAssistantJsonVariantSerializerTestSave::RunTest(const FString& UnusedParameters)
+void FAIAssistantJsonVariantSerializerSpec::Define()
 {
-	FSpell Spell;
-	Spell.SpellType = ESpellType::Vanish;
-	Spell.Spell.Emplace<FVanishSpell>();
-	Spell.Spell.Get<FVanishSpell>().Duration = 42;
-	return TestEqual(
-		TEXT("Spell"),
-		Spell.ToJson(false),
-		TEXT(R"json({"spellType":"vanish","spell":{"duration":42}})json"));
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantJsonVariantSerializerTestLoad,
-	"AIAssistant.Assistant.JsonVariantSerializer.Load",
-	AIAssistantTest::Flags);
-
-bool FAIAssistantJsonVariantSerializerTestLoad::RunTest(const FString& UnusedParameters)
-{
-	FSpell Spell;
-	if (TestTrue(
-		TEXT("Spell.FromJson"),
-		Spell.FromJson(TEXT(R"json({"spellType":"shrink","spell":{"size":"ant"}})json"))))
+	It(TEXT("saves the variant selected by its enum"), [this]
 	{
-		(void)TestEqual(TEXT("Spell.SpellType"), Spell.SpellType, ESpellType::Shrink);
-		if (TestTrue(TEXT("Spell.Spell"), Spell.Spell.IsType<FShrinkSpell>()))
+		FSpell Spell;
+		Spell.SpellType = ESpellType::Vanish;
+		Spell.Spell.Emplace<FVanishSpell>();
+		Spell.Spell.Get<FVanishSpell>().Duration = 42;
+		TestEqual(
+			TEXT("Spell"),
+			Spell.ToJson(false),
+			TEXT(R"json({"spellType":"vanish","spell":{"duration":42}})json"));
+	});
+
+	It(TEXT("loads the variant selected by its enum"), [this]
+	{
+		FSpell Spell;
+		if (TestTrue(
+			TEXT("Spell.FromJson"),
+			Spell.FromJson(TEXT(R"json({"spellType":"shrink","spell":{"size":"ant"}})json"))))
 		{
-			(void)TestEqual(
-				TEXT("Spell.Spell.Size"),
-				Spell.Spell.Get<FShrinkSpell>().Size,
-				TEXT("ant"));
+			TestEqual(TEXT("Spell.SpellType"), Spell.SpellType, ESpellType::Shrink);
+			if (TestTrue(TEXT("Spell.Spell"), Spell.Spell.IsType<FShrinkSpell>()))
+			{
+				TestEqual(
+					TEXT("Spell.Spell.Size"),
+					Spell.Spell.Get<FShrinkSpell>().Size,
+					TEXT("ant"));
+			}
 		}
-	}
-	return true;
+	});
 }
 
 #endif  // WITH_DEV_AUTOMATION_TESTS
