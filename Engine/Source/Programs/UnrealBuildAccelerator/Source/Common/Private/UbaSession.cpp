@@ -3780,7 +3780,7 @@ namespace uba
 		bool isMoved = false;
 		auto& shared = process.m_shared;
 
-		auto updateDirTable = [&]()
+		auto updateDirTable = [&](bool isMapping)
 			{
 				OverlayEditScope scope(shared.overlay);
 				bool written = shared.overlay.IsWrittenFile(msg.fromName);
@@ -3789,7 +3789,10 @@ namespace uba
 
 				// Track end-state only (ops were applied to disk above).
 				shared.movedFiles.erase(msg.fromName.data);
-				shared.movedFiles.try_emplace(msg.toName.data);
+				if (isMapping && ShouldWriteToDisk(msg.toName))
+					shared.movedFiles.erase(msg.toName.data);
+				else
+					shared.movedFiles.try_emplace(msg.toName.data);
 				shared.deletedFiles.erase(msg.toName.data);
 				shared.deletedFiles.emplace(msg.fromName.data);
 
@@ -3841,7 +3844,7 @@ namespace uba
 
 					out.errorCode = ERROR_SUCCESS;
 					out.result = true;
-					updateDirTable();
+					updateDirTable(true);
 					out.directoryTableSize = GetDirectoryTableSize(&shared.overlay);
 					return true;
 				}
@@ -3858,7 +3861,7 @@ namespace uba
 			}
 		}
 
-		updateDirTable();
+		updateDirTable(false);
 
 		out.errorCode = ERROR_SUCCESS;
 

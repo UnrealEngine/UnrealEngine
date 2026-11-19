@@ -56,6 +56,44 @@ namespace uba
 	#if !PLATFORM_WINDOWS
 	VN(DirectoryCloseOnExec, TC("mkdir=dir dircloexec=dir"))
 	#endif
+	struct ErrorTrackingLogWriter : LogWriter
+	{
+		ErrorTrackingLogWriter(LogWriter& writer) : inner(writer) {}
+		virtual void BeginScope() override { inner.BeginScope(); }
+		virtual void EndScope() override { inner.EndScope(); }
+		virtual void Log(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen) override
+		{
+			if (type == LogEntryType_Error)
+				hasError = true;
+			inner.Log(type, str, strLen, prefix, prefixLen);
+		}
+		LogWriter& inner;
+		Atomic<bool> hasError = false;
+	};
+	#if PLATFORM_WINDOWS
+	static constexpr const tchar* MemoryOutputRenameVerbs = TC("notexists=objects/a.out write=objects/a.tmp.out,object rename=objects/a.tmp.out,objects/a.out");
+	static constexpr const tchar* MemoryOutputCheckVerbs = TC("read=objects/a.out,object notexists=objects/a.tmp.out");
+	#else
+	static constexpr const tchar* MemoryOutputRenameVerbs = TC("notexists=objects/a.o write=objects/a-1a2b3c4d.o.tmp,object rename=objects/a-1a2b3c4d.o.tmp,objects/a.o");
+	static constexpr const tchar* MemoryOutputCheckVerbs = TC("read=objects/a.o,object notexists=objects/a-1a2b3c4d.o.tmp");
+	#endif
+	UBA_TEST(Verb, MemoryOutputRenamedAfterClose)
+	{
+		ErrorTrackingLogWriter logWriter(logger.m_writer);
+		LoggerWithWriter fixtureLogger(logWriter);
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("StoreIntermediateFilesCompressed"), true);
+		CHECK_TRUE(RunLocal(fixtureLogger, testRootDir, config, [](LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& rp, uintptr_t)
+			{
+				StringBuffer<> dir(wd);
+				dir.Append(TCV("objects"));
+				CHECK_TRUE(CreateDirectoryW(dir.data));
+				CHECK_TRUE(RunV(logger, wd, rp, MemoryOutputRenameVerbs));
+				return RunV(logger, wd, rp, MemoryOutputCheckVerbs);
+			}));
+		CHECK_TRUE(!logWriter.hasError);
+		return true;
+	}
 	#if PLATFORM_LINUX
 	VN(SyscallDispatch, TC("syscallabi=1"))
 	VN(DirectoryPathOnly, TC("mkdir=dir dirpath=dir"))
