@@ -144,7 +144,8 @@ namespace Private
 	/** The native-class manifest UBT writes beside the monolithic executable */
 	static FString GetExecutableManifestPath()
 	{
-		return FPaths::ChangeExtension(FPlatformProcess::ExecutablePath(), TEXT("uclasses"));
+		// SetExtension, not ChangeExtension: an executable without an extension (Linux, Mac) would keep its own path
+		return FPaths::SetExtension(FPlatformProcess::ExecutablePath(), TEXT("uclasses"));
 	}
 
 	/** The text of the manifest beside the monolithic executable, or nothing when it is missing or can't be read */
