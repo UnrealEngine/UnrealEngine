@@ -71,11 +71,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
 	static UE_API void RequestAutoVMRecompilation(URigVMBlueprint* InBlueprint);
 
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "RigVM Blueprint")
-	static UE_API URigVMGraph* GetModel(URigVMBlueprint* InBlueprint);
+	/**
+	 * GetModel and GetController accept a RigVM Blueprint, a Blueprint Independent editor asset as returned by
+	 * GetCurrentlyOpenRigAssets, or a Blueprint Independent rig as loaded from the Content Browser or an asset picker.
+	 */
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "RigVM Blueprint")
-	static UE_API URigVMController* GetController(URigVMBlueprint* InBlueprint);
+	static UE_API URigVMGraph* GetModel(UObject* InBlueprint);
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "RigVM Blueprint")
+	static UE_API URigVMController* GetController(UObject* InBlueprint);
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
 	static UE_API TArray<URigVMBlueprint*> LoadAssets();
