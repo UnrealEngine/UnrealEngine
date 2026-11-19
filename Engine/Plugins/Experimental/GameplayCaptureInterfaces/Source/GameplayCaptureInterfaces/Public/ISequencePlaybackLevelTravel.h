@@ -3,14 +3,17 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
+#include "Delegates/Delegate.h"
 #include "Features/IModularFeature.h"
 #include "UObject/NameTypes.h"
+
+class UWorld;
 
 /**
  * Modular feature: a game module supplies the client-travel URL for GameplayCaptureTools' "play sequence standalone"
  * mode (which loads the recorded level before playback). GameplayCaptureTools performs the travel itself; this only
- * contributes the game-specific destination URL (e.g. its playback game mode + options), keeping the Engine plugin
- * free of any game-specific travel knowledge.
+ * contributes the game-specific destination URL (e.g. its playback game mode + options) and how to leave a match
+ * before a travel, keeping the Engine plugin free of any game-specific travel knowledge.
  */
 class ISequencePlaybackLevelTravel : public IModularFeature
 {
@@ -31,4 +34,13 @@ public:
 	 * @return Travel URL (typically "<level>?game=...?SpectatorOnly=1"), or empty to travel straight to the level.
 	 */
 	virtual FString GetTravelURL(const FString& SourceLevelPackageName) const = 0;
+
+	/**
+	 * Leave the online match the client is in, ahead of a travel that replaces the world without going through the
+	 * game's own leave flow (e.g. starting a replay from inside a match).
+	 *
+	 * @param World       World the client is currently playing in.
+	 * @param OnComplete  Called once the match is left, or right away when there is nothing to leave.
+	 */
+	virtual void LeaveCurrentMatch(UWorld& World, const FSimpleDelegate& OnComplete) const = 0;
 };
