@@ -57,7 +57,7 @@ public:
 			.IsInitiallyMinimized(false)
 			.SizingRule(ESizingRule::UserSized)
 			.AutoCenter(EAutoCenter::PreferredWorkArea)
-			.ClientSize(FVector2D(1000.0f * DPIScaleFactor, 500.0f * DPIScaleFactor))
+			.ClientSize(FVector2f(1000.0f * DPIScaleFactor, 500.0f * DPIScaleFactor))
 			.AdjustInitialSizeAndPositionForDPIScale(false)
 		);
 

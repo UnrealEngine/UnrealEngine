@@ -23,7 +23,7 @@ void SSettingsWindow::Construct(const FArguments& InArgs, UGSTab* InTab)
 	SWindow::Construct(SWindow::FArguments()
 	.Title(LOCTEXT("WindowTitle", "Settings"))
 	.SizingRule(ESizingRule::FixedSize)
-	.ClientSize(FVector2D(1100, 800))
+	.ClientSize(FVector2f(1100.f, 800.f))
 	[
 		SNew(SVerticalBox)
 		// Hint text

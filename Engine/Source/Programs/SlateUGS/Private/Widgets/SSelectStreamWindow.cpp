@@ -38,7 +38,7 @@ void SSelectStreamWindow::Construct(const FArguments& InArgs, UGSTab* InTab, FSt
 	SWindow::Construct(SWindow::FArguments()
 	.Title(LOCTEXT("WindowTitleSelect", "Select Stream"))
 	.SizingRule(ESizingRule::FixedSize)
-	.ClientSize(FVector2D(600, 500))
+	.ClientSize(FVector2f(600.f, 500.f))
 	[
 		SNew(SBox)
 		.Padding(30.0f, 15.0f, 30.0f, 0.0f)

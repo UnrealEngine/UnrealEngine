@@ -30,8 +30,8 @@ namespace UE::PixelStreamingInput
 			FVector2D CursorPosition = Cursor->GetPosition();
 			FGeometry WindowGeometry = Window->GetWindowGeometryInScreen();
 
-			FVector2D WindowOffset = WindowGeometry.GetAbsolutePosition();
-			FVector2D WindowSize = WindowGeometry.GetAbsoluteSize();
+			FVector2D WindowOffset = FVector2D(WindowGeometry.GetAbsolutePosition());
+			FVector2D WindowSize = FVector2D(WindowGeometry.GetAbsoluteSize());
 
 			FBox2D WindowRect(WindowOffset, WindowSize);
 			if (WindowRect.IsInside(CursorPosition))

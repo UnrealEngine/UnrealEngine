@@ -14,8 +14,8 @@ namespace SlateInsights
 
 namespace Private
 {
-	static const FVector2D BoxSizeX0 = {10, 0.f};
-	static const FVector2D BoxSize = {10.f, 16.f};
+	static const FVector2f BoxSizeX0 = {10.f, 0.f};
+	static const FVector2f BoxSize = {10.f, 16.f};
 	static const FName Name_Font = "Flag.Font";
 	static const FName Name_WhiteBrush = "Flag.WhiteBrush";
 	static const FName Name_ColorBackground = "Flag.Color.Background";
@@ -40,7 +40,7 @@ namespace Private
 				(
 					OutDrawElements,
 					LayerId,
-					AllottedGeometry.ToPaintGeometry(BoxSize, FSlateLayoutTransform(BoxSizeX0 * Index)),
+					AllottedGeometry.ToPaintGeometry(BoxSize, FSlateLayoutTransform(BoxSizeX0 * static_cast<float>(Index))),
 					BackgroundBrush,
 					ESlateDrawEffect::None,
 					SelectionColor.GetColor(InWidgetStyle)
@@ -52,7 +52,7 @@ namespace Private
 				(
 					OutDrawElements,
 					LayerId,
-					AllottedGeometry.ToPaintGeometry(BoxSize, FSlateLayoutTransform(BoxSizeX0 * Index)),
+					AllottedGeometry.ToPaintGeometry(BoxSize, FSlateLayoutTransform(BoxSizeX0 * static_cast<float>(Index))),
 					BackgroundBrush,
 					ESlateDrawEffect::None,
 					InvertedForeground.GetColor(InWidgetStyle)
@@ -63,7 +63,7 @@ namespace Private
 			(
 				OutDrawElements,
 				LayerId,
-				AllottedGeometry.ToOffsetPaintGeometry(BoxSizeX0 * Index),
+				AllottedGeometry.ToOffsetPaintGeometry(BoxSizeX0 * static_cast<float>(Index)),
 				Text,
 				Index, Index + 1,
 				FontInfo,

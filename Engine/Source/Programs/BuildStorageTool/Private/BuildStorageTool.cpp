@@ -210,9 +210,9 @@ class FBuildStorageToolApp
 		}
 
 		// Determine the position of the window so that it will spawn near the mouse, but not go off the screen.
-		const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+		const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 		FSlateRect Anchor(CursorPos.X, CursorPos.Y, CursorPos.X, CursorPos.Y);
-		FVector2D AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor, FVector2D(441, 537), true, FVector2D::ZeroVector, Orient_Horizontal);
+		FVector2f AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor, FVector2f(441.f, 537.f), true, FVector2f::ZeroVector, Orient_Horizontal);
 
 		TSharedPtr<SWindow> WindowDialog = SNew(SWindow)
 			.AutoCenter(EAutoCenter::None)
@@ -392,7 +392,7 @@ class FBuildStorageToolApp
 
 		TSharedRef<SWindow> DiagnosticsWindow = SNew(SWindow)
 			.Title(LOCTEXT("OpenLoginDiagnosticsTitle", "Login Diagnostics"))
-			.ClientSize(FVector2D(820.0f, 560.0f))
+			.ClientSize(FVector2f(820.0f, 560.0f))
 			.SizingRule(ESizingRule::UserSized)
 			.SupportsMaximize(true)
 			.SupportsMinimize(false)
@@ -417,7 +417,7 @@ class FBuildStorageToolApp
 
 		TSharedRef<SWindow> NewWindow = SNew(SWindow)
 			.Title(LOCTEXT("OpenBenchmarksTitle", "Benchmarks"))
-			.ClientSize(FVector2D(900.0f, 640.0f))
+			.ClientSize(FVector2f(900.0f, 640.0f))
 			.SizingRule(ESizingRule::UserSized)
 			.SupportsMaximize(true)
 			.SupportsMinimize(false)
@@ -503,7 +503,7 @@ class FBuildStorageToolApp
 		FSlateApplication::Get().AddWindowAsNativeChild(
 			SNew(SWindow)
 			.Title(LOCTEXT("LogWindowTitle", "Build Storage Tool Log"))
-			.ClientSize(FVector2D(1200.0f, 600.0f))
+			.ClientSize(FVector2f(1200.0f, 600.0f))
 			.ActivationPolicy(EWindowActivationPolicy::Always)
 			.SizingRule(ESizingRule::UserSized)
 			.IsTopmostWindow(false)
@@ -1000,7 +1000,7 @@ public:
 		Window =
 			SNew(SWindow)
 			.Title(GetWindowTitle())
-			.ClientSize(FVector2D(1280.0f, 720.0f))
+			.ClientSize(FVector2f(1280.0f, 720.0f))
 			.ActivationPolicy(EWindowActivationPolicy::Always)
 			.SizingRule(ESizingRule::UserSized)
 			.IsTopmostWindow(false)

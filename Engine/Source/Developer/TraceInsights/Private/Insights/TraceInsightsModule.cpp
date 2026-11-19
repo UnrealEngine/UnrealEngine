@@ -348,7 +348,7 @@ TSharedRef<SWindow> FTraceInsightsModule::CreateRootWindow()
 		static_cast<float>(DisplayMetrics.PrimaryDisplayWorkAreaRect.Left),
 		static_cast<float>(DisplayMetrics.PrimaryDisplayWorkAreaRect.Top));
 
-	const FVector2D ClientSize(1280.f * DPIScaleFactor, 720.0f * DPIScaleFactor);
+	const FVector2f ClientSize(1280.f * DPIScaleFactor, 720.0f * DPIScaleFactor);
 
 	TSharedRef<SWindow> RootWindow = SNew(SWindow)
 		.Title(NSLOCTEXT("TraceInsightsModule", "UnrealInsightsAppName", "Unreal Insights"))

@@ -412,7 +412,7 @@ void SGameSyncTab::Construct(const FArguments& InArgs, UGSTab* InTab)
 				[
 					SNew(SImage)
 					.Image(FSlateUGSStyle::Get().GetBrush("UnrealCircle.Thin"))
-					.DesiredSizeOverride(CoreStyleConstants::Icon128x128)
+					.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon128x128))
 				]
 				// Stream, CL, and uproject path
 				+SHorizontalBox::Slot()

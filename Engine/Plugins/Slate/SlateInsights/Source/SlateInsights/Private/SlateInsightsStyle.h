@@ -26,7 +26,7 @@ public:
 		SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 		SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-		Set("SlateProfiler.Icon.Small", new CORE_IMAGE_BRUSH("Icons/Profiler/profiler_stats_40x", FVector2D(16.0f, 16.0f)));
+		Set("SlateProfiler.Icon.Small", new CORE_IMAGE_BRUSH("Icons/Profiler/profiler_stats_40x", FVector2f(16.0f, 16.0f)));
 
 		Set("SlateGraph.Color.WidgetCount", FLinearColor(FColorList::Aquamarine));
 		Set("SlateGraph.Color.TickCount", FLinearColor(FColorList::BronzeII));

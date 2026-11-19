@@ -591,7 +591,7 @@ void FSlateD3DRenderer::CreateViewport( const TSharedRef<SWindow> InWindow )
 	check(!Viewport);
 #endif
 
-	FVector2D WindowSize = InWindow->GetSizeInScreen();
+	FVector2D WindowSize = FVector2D(InWindow->GetSizeInScreen());
 
 	Private_CreateViewport( InWindow, WindowSize );
 }
@@ -678,7 +678,7 @@ void FSlateD3DRenderer::DrawWindows(FSlateDrawBuffer& InWindowDrawBuffer)
 			FontCache->UpdateCache();
 	
 
-			FVector2D WindowSize = WindowToDraw->GetSizeInScreen();
+			FVector2D WindowSize = FVector2D(WindowToDraw->GetSizeInScreen());
 
 			FSlateD3DViewport* Viewport = WindowToViewportMap.Find( WindowToDraw );
 			check(Viewport);

@@ -426,7 +426,7 @@ namespace UE::PixelStreamingInput
 					if (WidgetPath.IsValid())
 					{
 						FScopedSwitchWorldHack SwitchWorld(WidgetPath);
-						FPointerEvent PointerEvent(0, TouchIndex, TouchLocation, TouchLocation, TouchForce, true);
+						FPointerEvent PointerEvent(0, TouchIndex, FVector2f(TouchLocation), FVector2f(TouchLocation), TouchForce, true);
 						FSlateApplication::Get().RoutePointerDownEvent(WidgetPath, PointerEvent);
 					}
 				}
@@ -447,7 +447,7 @@ namespace UE::PixelStreamingInput
 					// as if there's a delta between them, when the touch event is started it will trigger a move
 					// resulting in a large 'drag' across the screen
 					TSharedPtr<FSlateUser> User = FSlateApplication::Get().GetCursorUser();
-					User->SetCursorPosition(TouchLocation);
+					User->SetCursorPosition(FVector2f(TouchLocation));
 					PixelStreamerApplicationWrapper->Cursor->SetPosition(TouchLocation.X, TouchLocation.Y);
 					PixelStreamerApplicationWrapper->WrappedApplication->Cursor->SetPosition(TouchLocation.X, TouchLocation.Y);
 
@@ -492,7 +492,7 @@ namespace UE::PixelStreamingInput
 					if (WidgetPath.IsValid())
 					{
 						FScopedSwitchWorldHack SwitchWorld(WidgetPath);
-						FPointerEvent PointerEvent(0, TouchIndex, TouchLocation, LastTouchLocation, TouchForce, true);
+						FPointerEvent PointerEvent(0, TouchIndex, FVector2f(TouchLocation), FVector2f(LastTouchLocation), TouchForce, true);
 						FSlateApplication::Get().RoutePointerMoveEvent(WidgetPath, PointerEvent, false);
 					}
 
@@ -534,7 +534,7 @@ namespace UE::PixelStreamingInput
 					{
 						FScopedSwitchWorldHack SwitchWorld(WidgetPath);
 						float TouchForce = 0.0f;
-						FPointerEvent PointerEvent(0, TouchIndex, TouchLocation, TouchLocation, TouchForce, true);
+						FPointerEvent PointerEvent(0, TouchIndex, FVector2f(TouchLocation), FVector2f(TouchLocation), TouchForce, true);
 						FSlateApplication::Get().RoutePointerUpEvent(WidgetPath, PointerEvent);
 					}
 				}
@@ -710,7 +710,7 @@ namespace UE::PixelStreamingInput
 		if (InputType == EPixelStreamingInputType::RouteToWidget)
 		{
 			FSlateApplication& SlateApplication = FSlateApplication::Get();
-			FWidgetPath WidgetPath = FindRoutingMessageWidget(SlateApplication.GetCursorPos());
+			FWidgetPath WidgetPath = FindRoutingMessageWidget(FVector2D(SlateApplication.GetCursorPos()));
 
 			if (WidgetPath.IsValid())
 			{
@@ -772,7 +772,7 @@ namespace UE::PixelStreamingInput
 				FPointerEvent MouseEvent(
 					SlateApplication.GetUserIndexForMouse(),
 					FSlateApplicationBase::CursorPointerIndex,
-					ScreenLocation,
+					FVector2f(ScreenLocation),
 					SlateApplication.GetLastCursorPos(),
 					SlateApplication.GetPressedMouseButtons(),
 					Key,
@@ -813,7 +813,7 @@ namespace UE::PixelStreamingInput
 					FSlateApplicationBase::CursorPointerIndex,
 					SlateApplication.GetCursorPos(),
 					SlateApplication.GetLastCursorPos(),
-					FVector2D(Delta.X, Delta.Y),
+					FVector2f(Delta),
 					SlateApplication.GetPressedMouseButtons(),
 					SlateApplication.GetPlatformApplication()->GetModifierKeys());
 
@@ -1288,7 +1288,7 @@ namespace UE::PixelStreamingInput
 
 		if (TSharedPtr<SWindow> ApplicationWindow = TargetWindow.Pin())
 		{
-			FVector2D WindowOrigin = ApplicationWindow->GetPositionInScreen();
+			FVector2D WindowOrigin = FVector2D(ApplicationWindow->GetPositionInScreen());
 			if (TSharedPtr<SViewport> ViewportWidget = TargetViewport.Pin())
 			{
 				FGeometry InnerWindowGeometry = ApplicationWindow->GetWindowGeometryInWindow();
@@ -1302,8 +1302,8 @@ namespace UE::PixelStreamingInput
 				{
 					FArrangedWidget ArrangedWidget = PathToWidget.FindArrangedWidget(ViewportWidget.ToSharedRef()).Get(FArrangedWidget::GetNullWidget());
 
-					FVector2D WindowClientOffset = ArrangedWidget.Geometry.GetAbsolutePosition();
-					FVector2D WindowClientSize = ArrangedWidget.Geometry.GetAbsoluteSize();
+					FVector2D WindowClientOffset = FVector2D(ArrangedWidget.Geometry.GetAbsolutePosition());
+					FVector2D WindowClientSize = FVector2D(ArrangedWidget.Geometry.GetAbsoluteSize());
 
 					FVector2D OutTemp = bIncludeOffset
 						? (ScreenLocation * WindowClientSize) + WindowOrigin + WindowClientOffset
@@ -1314,9 +1314,9 @@ namespace UE::PixelStreamingInput
 			}
 			else
 			{
-				FVector2D SizeInScreen = ApplicationWindow->GetSizeInScreen();
+				FVector2D SizeInScreen = FVector2D(ApplicationWindow->GetSizeInScreen());
 				FVector2D OutTemp = bIncludeOffset
-					? (SizeInScreen * ScreenLocation) + ApplicationWindow->GetPositionInScreen()
+					? (SizeInScreen * ScreenLocation) + FVector2D(ApplicationWindow->GetPositionInScreen())
 					: (SizeInScreen * ScreenLocation);
 				OutVector = FIntPoint((int32)OutTemp.X, (int32)OutTemp.Y);
 			}
@@ -1431,7 +1431,7 @@ namespace UE::PixelStreamingInput
 					if (WidgetPath.IsValid())
 					{
 						FScopedSwitchWorldHack SwitchWorld(WidgetPath);
-						FPointerEvent PointerEvent(0, TouchIndex, TouchEvent.Location, LastTouchLocation, TouchEvent.Force, true);
+						FPointerEvent PointerEvent(0, TouchIndex, FVector2f(TouchEvent.Location), FVector2f(LastTouchLocation), TouchEvent.Force, true);
 						FSlateApplication::Get().RoutePointerMoveEvent(WidgetPath, PointerEvent, false);
 					}
 				}
@@ -1502,8 +1502,8 @@ namespace UE::PixelStreamingInput
 				TSharedPtr<SWindow> ApplicationWindow = TargetWindow.Pin();
 				if (ApplicationWindow.IsValid())
 				{
-					FVector2D WindowOrigin = ApplicationWindow->GetPositionInScreen();
-					FVector2D Pos = FocusedWidget->GetCachedGeometry().GetAbsolutePosition();
+					FVector2D WindowOrigin = FVector2D(ApplicationWindow->GetPositionInScreen());
+					FVector2D Pos = FVector2D(FocusedWidget->GetCachedGeometry().GetAbsolutePosition());
 					if (TargetViewport.IsValid())
 					{
 						TSharedPtr<SViewport> ViewportWidget = TargetViewport.Pin();
@@ -1521,8 +1521,8 @@ namespace UE::PixelStreamingInput
 							{
 								FArrangedWidget ArrangedWidget = PathToWidget.FindArrangedWidget(ViewportWidget.ToSharedRef()).Get(FArrangedWidget::GetNullWidget());
 
-								FVector2D WindowClientOffset = ArrangedWidget.Geometry.GetAbsolutePosition();
-								FVector2D WindowClientSize = ArrangedWidget.Geometry.GetAbsoluteSize();
+								FVector2D WindowClientOffset = FVector2D(ArrangedWidget.Geometry.GetAbsolutePosition());
+								FVector2D WindowClientSize = FVector2D(ArrangedWidget.Geometry.GetAbsoluteSize());
 
 								Pos = Pos - WindowClientOffset;
 								NormalizedLocation = FVector2D(Pos / WindowClientSize);
@@ -1531,7 +1531,7 @@ namespace UE::PixelStreamingInput
 					}
 					else
 					{
-						FVector2D SizeInScreen = ApplicationWindow->GetSizeInScreen();
+						FVector2D SizeInScreen = FVector2D(ApplicationWindow->GetSizeInScreen());
 						NormalizedLocation = FVector2D(Pos / SizeInScreen);
 					}
 				}
@@ -1539,7 +1539,7 @@ namespace UE::PixelStreamingInput
 				{
 					FIntRect ScreenRect = *ScreenRectPtr;
 					FIntPoint SizeInScreen = ScreenRect.Max - ScreenRect.Min;
-					NormalizedLocation = FocusedWidget->GetCachedGeometry().GetAbsolutePosition() / SizeInScreen;
+					NormalizedLocation = FVector2D(FocusedWidget->GetCachedGeometry().GetAbsolutePosition()) / FVector2D(SizeInScreen);
 				}
 
 				NormalizedLocation *= uint16_MAX;
@@ -1581,7 +1581,7 @@ namespace UE::PixelStreamingInput
 			if (PlaybackWindowPinned->AcceptsInput())
 			{
 				bool bIgnoreEnabledStatus = false;
-				TArray<FWidgetAndPointer> WidgetsAndCursors = PlaybackWindowPinned->GetHittestGrid().GetBubblePath(Location, FSlateApplication::Get().GetCursorRadius(), bIgnoreEnabledStatus);
+				TArray<FWidgetAndPointer> WidgetsAndCursors = PlaybackWindowPinned->GetHittestGrid().GetBubblePath(FVector2f(Location), FSlateApplication::Get().GetCursorRadius(), bIgnoreEnabledStatus);
 				return FWidgetPath(MoveTemp(WidgetsAndCursors));
 			}
 		}

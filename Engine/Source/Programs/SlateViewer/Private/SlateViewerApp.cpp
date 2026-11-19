@@ -166,11 +166,11 @@ namespace
 
 			const int PosX = PopupFeaturesSP->IsXSet() ? PopupFeaturesSP->GetX() : 100;
 			const int PosY = PopupFeaturesSP->IsYSet() ? PopupFeaturesSP->GetY() : 100;
-			const FVector2D BrowserWindowPosition(PosX, PosY);
+			const FVector2f BrowserWindowPosition(static_cast<float>(PosX), static_cast<float>(PosY));
 
 			const int Width = PopupFeaturesSP->IsWidthSet() ? PopupFeaturesSP->GetWidth() : 800;
 			const int Height = PopupFeaturesSP->IsHeightSet() ? PopupFeaturesSP->GetHeight() : 600;
-			const FVector2D BrowserWindowSize(Width, Height);
+			const FVector2f BrowserWindowSize(static_cast<float>(Width), static_cast<float>(Height));
 
 			const ESizingRule SizeingRule = PopupFeaturesSP->IsResizable() ? ESizingRule::UserSized : ESizingRule::FixedSize;
 

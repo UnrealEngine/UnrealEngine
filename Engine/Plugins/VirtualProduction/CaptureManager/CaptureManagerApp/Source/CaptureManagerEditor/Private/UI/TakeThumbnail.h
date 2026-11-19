@@ -24,7 +24,7 @@ public:
 	FTakeThumbnail(UTexture2D* InTexture)
 	{
 		Texture = InTexture;
-		SlateBrush = MakeShared<FSlateImageBrush>((UObject*)Texture, FVector2D(Texture->GetSizeX(), Texture->GetSizeY()));
+		SlateBrush = MakeShared<FSlateImageBrush>((UObject*)Texture, FVector2f(static_cast<float>(Texture->GetSizeX()), static_cast<float>(Texture->GetSizeY())));
 		IsLoaded = true;
 	}
 

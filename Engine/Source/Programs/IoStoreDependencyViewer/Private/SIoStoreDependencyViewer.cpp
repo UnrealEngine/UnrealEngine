@@ -85,7 +85,7 @@ public:
 	{
 		ProgressWindow = SNew(SWindow)
 			.Title(FText::FromString(TEXT("Loading Containers")))
-			.ClientSize(FVector2D(600, 400))
+			.ClientSize(FVector2f(600.f, 400.f))
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
 			.IsTopmostWindow(true);
@@ -972,7 +972,7 @@ FReply SIoStoreDependencyViewer::OnCloudDownloadClicked()
 
 	TSharedRef<SWindow> CloudDownloadWindow = SNew(SWindow)
 		.Title(LOCTEXT("CloudDownloadTitle", "Cloud Download"))
-		.ClientSize(FVector2D(800, 600))
+		.ClientSize(FVector2f(800.f, 600.f))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false);
 

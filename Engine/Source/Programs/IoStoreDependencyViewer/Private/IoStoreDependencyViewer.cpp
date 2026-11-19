@@ -904,7 +904,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		// Create main window as a TSharedPtr so we can reset it later
 		TSharedPtr<SWindow> MainWindow = SNew(SWindow)
 			.Title(FText::FromString(TEXT("IoStore Dependency Viewer")))
-			.ClientSize(FVector2D(1600, 900))
+			.ClientSize(FVector2f(1600.f, 900.f))
 			.SupportsMaximize(true)
 			.SupportsMinimize(true);
 

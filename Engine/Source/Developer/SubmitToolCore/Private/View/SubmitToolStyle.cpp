@@ -42,8 +42,8 @@ FSubmitToolStyle::FSubmitToolStyle() : FSlateStyleSet(StyleName)
 	SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 	
-	Set("AppIcon", new IMAGE_BRUSH("Icons/EditorAppIcon", FVector2D(20, 20)));
-	Set("AppIcon.Small", new IMAGE_BRUSH("Icons/EditorAppIcon", FVector2D(10, 10)));
+	Set("AppIcon", new IMAGE_BRUSH("Icons/EditorAppIcon", FVector2f(20.f, 20.f)));
+	Set("AppIcon.Small", new IMAGE_BRUSH("Icons/EditorAppIcon", FVector2f(10.f, 10.f)));
 
 	const FTextBlockStyle NormalLogText = FTextBlockStyle(GetWidgetStyle<FTextBlockStyle>("NormalText"))
 		.SetFont(DEFAULT_FONT("Mono", 8))
@@ -147,10 +147,10 @@ FSubmitToolStyle::FSubmitToolStyle() : FSlateStyleSet(StyleName)
 
 	Set("NavigationHyperlink", NavigationHyperlink);
 
-	Set("AppIcon.DocumentationHelp", new IMAGE_BRUSH("Icons/Help/icon_Help_Documentation_16x", FVector2D(16, 16)));
-	Set("AppIcon.Refresh", new IMAGE_BRUSH("Icons/refresh_12x", FVector2D(12, 12)));
-	Set("AppIcon.OpenExternal", new IMAGE_BRUSH("Icons/Help/icon_Help_support_16x", FVector2D(12, 12)));
-	Set("AppIcon.Star16", new IMAGE_BRUSH("Icons/Star_16x", FVector2D(16, 16)));
+	Set("AppIcon.DocumentationHelp", new IMAGE_BRUSH("Icons/Help/icon_Help_Documentation_16x", FVector2f(16.f, 16.f)));
+	Set("AppIcon.Refresh", new IMAGE_BRUSH("Icons/refresh_12x", FVector2f(12.f, 12.f)));
+	Set("AppIcon.OpenExternal", new IMAGE_BRUSH("Icons/Help/icon_Help_support_16x", FVector2f(12.f, 12.f)));
+	Set("AppIcon.Star16", new IMAGE_BRUSH("Icons/Star_16x", FVector2f(16.f, 16.f)));
 	
 	// We use a custom teal color for the branched icons
 	BranchedColor = FLinearColor::FromSRGBColor(FColor::FromHex("#00E4A0"));

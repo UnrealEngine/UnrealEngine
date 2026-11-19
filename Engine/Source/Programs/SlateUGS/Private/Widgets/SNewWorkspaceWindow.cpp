@@ -22,7 +22,7 @@ void SNewWorkspaceWindow::Construct(const FArguments& InArgs, TSharedPtr<SWorksp
 	SWindow::Construct(SWindow::FArguments()
 	.Title(LOCTEXT("WindowTitleNew", "New Workspace"))
 	.SizingRule(ESizingRule::FixedSize)
-	.ClientSize(FVector2D(800, 200))
+	.ClientSize(FVector2f(800.f, 200.f))
 	[
 		SNew(SBox)
 		.Padding(30.0f, 15.0f, 30.0f, 0.0f)

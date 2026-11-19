@@ -56,8 +56,8 @@ TSharedRef< FSlateStyleSet > FBuildStorageToolStyle::Create()
 	const ISlateStyle* ParentStyle = FSlateStyleRegistry::FindSlateStyle("CoreStyle");
 	const FTextBlockStyle NormalText = ParentStyle->GetWidgetStyle<FTextBlockStyle>("NormalText");
 
-	const FVector2D Icon12x12(12.0f, 12.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon12x12(12.0f, 12.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
 
 	// {
 	// 	const FString IconPath = FPaths::EngineDir() / TEXT("Programs/BuildStorageTool/Resources/Windows/icon_24x24.png");
@@ -122,7 +122,7 @@ TSharedRef< FSlateStyleSet > FBuildStorageToolStyle::Create()
 	const FTextBlockStyle DefaultText = FTextBlockStyle()
 		.SetFont(DEFAULT_FONT("Bold", 10))
 		.SetColorAndOpacity(FSlateColor::UseForeground())
-		.SetShadowOffset(FVector2D::ZeroVector)
+		.SetShadowOffset(FVector2f::ZeroVector)
 		.SetShadowColorAndOpacity(FLinearColor::Black);
 
 	// Set the client app styles
@@ -164,10 +164,10 @@ TSharedRef< FSlateStyleSet > FBuildStorageToolStyle::Create()
 
 	// Scrollbar
 	const FScrollBarStyle ScrollBar = FScrollBarStyle()
-		.SetVerticalTopSlotImage(IMAGE_BRUSH("Common/Scrollbar_Background_Vertical", FVector2D(8, 8)))
-		.SetVerticalBottomSlotImage(IMAGE_BRUSH("Common/Scrollbar_Background_Vertical", FVector2D(8, 8)))
-		.SetHorizontalTopSlotImage(IMAGE_BRUSH("Common/Scrollbar_Background_Horizontal", FVector2D(8, 8)))
-		.SetHorizontalBottomSlotImage(IMAGE_BRUSH("Common/Scrollbar_Background_Horizontal", FVector2D(8, 8)))
+		.SetVerticalTopSlotImage(IMAGE_BRUSH("Common/Scrollbar_Background_Vertical", FVector2f(8.f, 8.f)))
+		.SetVerticalBottomSlotImage(IMAGE_BRUSH("Common/Scrollbar_Background_Vertical", FVector2f(8.f, 8.f)))
+		.SetHorizontalTopSlotImage(IMAGE_BRUSH("Common/Scrollbar_Background_Horizontal", FVector2f(8.f, 8.f)))
+		.SetHorizontalBottomSlotImage(IMAGE_BRUSH("Common/Scrollbar_Background_Horizontal", FVector2f(8.f, 8.f)))
 		.SetNormalThumbImage(BOX_BRUSH("Common/Scrollbar_Thumb", FMargin(4.f / 16.f)))
 		.SetDraggedThumbImage(BOX_BRUSH("Common/Scrollbar_Thumb", FMargin(4.f / 16.f)))
 		.SetHoveredThumbImage(BOX_BRUSH("Common/Scrollbar_Thumb", FMargin(4.f / 16.f)));

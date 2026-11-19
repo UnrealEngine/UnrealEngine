@@ -44,7 +44,7 @@ int32 SCurveTimelineView::PaintCurve(const FGeometry& AllottedGeometry, const FS
 	FLinearColor LineColor = CurveColor.Get();
 	
 	SSimpleTimeSlider::FScrubRangeToScreen RangeToScreen( DebugTimeRange, AllottedGeometry.GetLocalSize() );
-	FVector2D Size = AllottedGeometry.GetLocalSize();
+	FVector2f Size = AllottedGeometry.GetLocalSize();
 
 	if (TSharedPtr<FTimelineCurveData> Curve = CurveData.Get())
 	{
@@ -137,7 +137,7 @@ int32 SCurveTimelineView::PaintCurve(const FGeometry& AllottedGeometry, const FS
 
 			// Lines rendering
 			
-			TArray<FVector2D> Points;
+			TArray<FVector2f> Points;
 			Points.Reserve(NumPoints);
 
 			float PrevTime = CurvePoints[0].Time;
@@ -163,7 +163,7 @@ int32 SCurveTimelineView::PaintCurve(const FGeometry& AllottedGeometry, const FS
 				PrevTime = Point.Time;
 				const float NormalizedValue = (Point.Value - MinValue) / Range;
 				float Y = Size.Y - (Size.Y - 2) * NormalizedValue;
-				Points.Add(FVector2D(X,Y));
+				Points.Add(FVector2f(X,Y));
 			}
 			
 			FSlateDrawElement::MakeLines(

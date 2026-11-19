@@ -252,7 +252,7 @@ void SLogWindow::ShowWindow(TSharedPtr<SWindow> ParentWindow, bool bErrorsOnly)
 
 	TSharedRef<SWindow> NewWindow = SNew(SWindow)
 		.Title(LOCTEXT("LogWindowTitle", "IoStoreDependencyViewer Log"))
-		.ClientSize(FVector2D(1100.0f, 600.0f))
+		.ClientSize(FVector2f(1100.0f, 600.0f))
 		.SupportsMaximize(true)
 		.SupportsMinimize(true);
 

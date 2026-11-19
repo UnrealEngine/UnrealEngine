@@ -400,7 +400,7 @@ FFailedValidationsDialogResult SFailedValidationsDialog::ShowModal(const TArray<
 
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(LOCTEXT("Title", "Submit with failed validations"))
-		.ClientSize(FVector2D(900.0f, 580.0f))
+		.ClientSize(FVector2f(900.0f, 580.0f))
 		.MinWidth(760.0f)
 		.MinHeight(480.0f)
 		.SupportsMaximize(false)

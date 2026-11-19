@@ -23,7 +23,7 @@ void SWorkspaceWindow::Construct(const FArguments& InArgs, UGSTab* InTab)
 	SWindow::Construct(SWindow::FArguments()
 	.Title(LOCTEXT("WindowTitle", "Open Project"))
 	.SizingRule(ESizingRule::FixedSize)
-	.ClientSize(FVector2D(600, 300))
+	.ClientSize(FVector2f(600.f, 300.f))
 	[
 		SNew(SBox)
 		.Padding(10.0f, 10.0f)

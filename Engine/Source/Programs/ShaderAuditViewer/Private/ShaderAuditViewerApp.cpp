@@ -140,7 +140,7 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 	// --- Create the main window ---
 	TSharedRef<SWindow> MainWindow = SNew(SWindow)
 		.Title(LOCTEXT("AppTitle", "Shader Audit Viewer"))
-		.ClientSize(FVector2D(1400, 900))
+		.ClientSize(FVector2f(1400.f, 900.f))
 		.SupportsMinimize(true)
 		.SupportsMaximize(true);
 

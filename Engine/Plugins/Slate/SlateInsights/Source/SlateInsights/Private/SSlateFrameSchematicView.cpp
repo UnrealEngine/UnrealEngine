@@ -812,7 +812,7 @@ void SSlateFrameSchematicView::HandleWidgetInvalidateListViewScriptAndCallStack(
 		/** Create the window to host our package dialog widget */
 		TSharedRef< SWindow > ViewScriptAndCallstackWindow = SNew(SWindow)
 		.Title(WidgetName)
-		.ClientSize(FVector2D(1200, 600))
+		.ClientSize(FVector2f(1200.f, 600.f))
 		.ActivationPolicy(EWindowActivationPolicy::Never)
 		.IsInitiallyMaximized(false)
 		[

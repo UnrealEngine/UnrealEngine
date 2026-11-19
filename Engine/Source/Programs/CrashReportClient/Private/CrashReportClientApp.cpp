@@ -52,16 +52,16 @@
 class FRecoveryService;
 
 /** Default main window size */
-const FVector2D InitialWindowDimensions(740, 560);
+const FVector2f InitialWindowDimensions(740.f, 560.f);
 
 /** Simple dialog window size */
-const FVector2D InitialSimpleWindowDimensions(740, 300);
+const FVector2f InitialSimpleWindowDimensions(740.f, 300.f);
 
 /** Default main window size with screenshot present */
-const FVector2D InitialWindowDimensionsWithScreenshot(740, 1000);
+const FVector2f InitialWindowDimensionsWithScreenshot(740.f, 1000.f);
 
 /** Simple dialog window size with screenshot present */
-const FVector2D InitialSimpleWindowDimensionsWithScreenshot(920, 700);
+const FVector2f InitialSimpleWindowDimensionsWithScreenshot(920.f, 700.f);
 
 /** Average tick rate the app aims for */
 const float IdealTickRate = 30.f;
@@ -387,7 +387,7 @@ SubmitCrashReportResult RunWithUI(FPlatformErrorReport ErrorReport, bool bImplic
 		FText::Format(NSLOCTEXT("CrashReportClient", "CrashReportClientAppName", "Unreal Engine {0} Crash Reporter"), MajorEngineVersion) :
 		CrashedAppText;
 
-	FVector2D WindowDimensions;
+	FVector2f WindowDimensions;
 	if (bImplicitSend)
 	{
 		WindowDimensions = bHasScreenshot ? InitialSimpleWindowDimensionsWithScreenshot : InitialSimpleWindowDimensions;

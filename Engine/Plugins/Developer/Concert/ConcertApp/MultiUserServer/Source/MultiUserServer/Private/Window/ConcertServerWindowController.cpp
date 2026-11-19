@@ -49,7 +49,7 @@ namespace UE::MultiUserServer
 		const float DPIScaleFactor = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(DisplayMetrics.PrimaryDisplayWorkAreaRect.Left, DisplayMetrics.PrimaryDisplayWorkAreaRect.Top);
 
 		constexpr bool bEmbedTitleAreaContent = true;
-		const FVector2D ClientSize(1000.0f * DPIScaleFactor, 800.0f * DPIScaleFactor);
+		const FVector2f ClientSize(1000.0f * DPIScaleFactor, 800.0f * DPIScaleFactor);
 		TSharedRef<SWindow> RootWindowRef = SNew(SWindow)
 			.Title(LOCTEXT("WindowTitle", "Unreal Multi User Server"))
 			.CreateTitleBar(!bEmbedTitleAreaContent)

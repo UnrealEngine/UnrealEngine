@@ -34,7 +34,7 @@ void SEmptyTab::Construct(const FArguments& InArgs, UGSTab* InTab)
 			[
 				SNew(SImage)
 				.Image(FSlateUGSStyle::Get().GetBrush("AppIcon.Small"))
-				.DesiredSizeOverride(CoreStyleConstants::Icon64x64)
+				.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon64x64))
 			]
 			+SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)

@@ -200,7 +200,7 @@ void FSlateFrameGraphTrack::Draw(const ITimingTrackDrawContext& Context) const
 			{
 				const FString NameString = SlateGraphSeries.GetName().ToString();
 				const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplicationBase::Get().GetRenderer()->GetFontMeasureService();
-				const FVector2D NameSize = FontMeasureService->Measure(NameString, DrawHelper.GetEventFont());
+				const FVector2f NameSize =FontMeasureService->Measure(NameString, DrawHelper.GetEventFont());
 				const FLinearColor TextBgColor(0.05f, 0.05f, 0.05f, 1.0f);
 
 				const float LocalPosY = FMath::RoundToFloat(GetPosY());
@@ -215,7 +215,7 @@ void FSlateFrameGraphTrack::Draw(const ITimingTrackDrawContext& Context) const
 				{
 					FString ValueAsString = FString::Printf(TEXT("[%u...%u]"), SlateGraphSeries.GetMinValue(), SlateGraphSeries.GetMaxValue());
 					const float ViewportWidth = (float)Viewport.TimeToSlateUnits(Viewport.GetEndTime());
-					const FVector2D ValueSize = FontMeasureService->Measure(ValueAsString, DrawHelper.GetEventFont());
+					const FVector2f ValueSize =FontMeasureService->Measure(ValueAsString, DrawHelper.GetEventFont());
 					DrawContext.DrawBox(DrawHelper.GetHeaderBackgroundLayerId(), ViewportWidth - ValueSize.X - 2.f - Private::IndentSize, LocalPosY + TopY, ValueSize.X + 4.0f, ValueSize.Y + 4.f, DrawHelper.GetWhiteBrush(), TextBgColor);
 					DrawContext.DrawText(DrawHelper.GetHeaderBackgroundLayerId() + 1, ViewportWidth - ValueSize.X - Private::IndentSize, LocalPosY + TopY + 2.f, ValueAsString, DrawHelper.GetEventFont(), Series->GetColor());
 				}

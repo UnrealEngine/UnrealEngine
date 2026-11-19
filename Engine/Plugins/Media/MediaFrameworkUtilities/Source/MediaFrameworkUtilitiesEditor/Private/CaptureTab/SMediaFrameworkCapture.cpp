@@ -71,7 +71,7 @@ namespace MediaFrameworkUtilities
 			float ChildComputeDesiredSizeY = 0.f;
 			for(TSharedPtr<SMediaFrameworkCaptureOutputWidget> Widget : CaptureOutputWidget)
 			{
-				const FVector2D& CurChildDesiredSize = Widget->GetDesiredSize();
+				const FVector2f CurChildDesiredSize = Widget->GetDesiredSize();
 				ChildComputeDesiredSizeY += CurChildDesiredSize.Y;
 				ChildComputeDesiredSizeY += CaptureVerticalBoxPadding;
 			}

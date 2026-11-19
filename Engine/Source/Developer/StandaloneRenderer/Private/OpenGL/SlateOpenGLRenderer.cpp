@@ -194,7 +194,7 @@ void FSlateOpenGLRenderer::DrawWindows( FSlateDrawBuffer& InWindowDrawBuffer )
 		{
 			SWindow* WindowToDraw = ElementList.GetRenderWindow();
 
-			const FVector2D WindowSize = WindowToDraw->GetSizeInScreen();
+			const FVector2D WindowSize = FVector2D(WindowToDraw->GetSizeInScreen());
 			if (WindowSize.X > 0 && WindowSize.Y > 0)
 			{
 				FSlateOpenGLViewport* Viewport = WindowToViewportMap.Find( WindowToDraw );

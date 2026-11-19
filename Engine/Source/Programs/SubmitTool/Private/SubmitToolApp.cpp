@@ -127,13 +127,13 @@ void FSlateUI::Build(FSubmitToolUserPrefs* UserPrefs, TSharedPtr<FSubmitToolOutp
 			UserPrefs->WindowPosition.Y >= VirtualDisplayRect.Top &&
 			UserPrefs->WindowPosition.Y < VirtualDisplayRect.Bottom)
 		{
-			Tab->GetParentWindow()->MoveWindowTo(UserPrefs->WindowPosition);
+			Tab->GetParentWindow()->MoveWindowTo(FVector2f(UserPrefs->WindowPosition));
 		}
 	}
 
 	if(!UserPrefs->WindowSize.IsZero())
 	{
-		Tab->GetParentWindow()->Resize(UserPrefs->WindowSize);
+		Tab->GetParentWindow()->Resize(FVector2f(UserPrefs->WindowSize));
 	}
 	else
 	{

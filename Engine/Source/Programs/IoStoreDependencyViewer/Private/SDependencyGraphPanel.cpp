@@ -1098,7 +1098,7 @@ void SDependencyGraphPanel::FocusOnAsset(const TSharedPtr<FIoStoreAssetInfo>& As
 			// a graph too large to fit, so arriving zoomed out to the whole build would defeat it.
 			ZoomLevel = 1.0f;
 			// Zero before the first paint; centring against that puts the asset in the corner.
-			const FVector2D ViewSize = GetTickSpaceGeometry().GetLocalSize();
+			const FVector2D ViewSize = FVector2D(GetTickSpaceGeometry().GetLocalSize());
 			if (ViewSize.X > 0.0f && ViewSize.Y > 0.0f)
 			{
 				ViewOffset = ViewSize * 0.5f - (Node->Position + Node->Size * 0.5f) * ZoomLevel;
@@ -1167,7 +1167,7 @@ void SDependencyGraphPanel::ZoomToFit()
 	}
 
 	FVector2D GraphSize = MaxBounds - MinBounds;
-	FVector2D ViewSize = GetTickSpaceGeometry().GetLocalSize();
+	FVector2D ViewSize = FVector2D(GetTickSpaceGeometry().GetLocalSize());
 
 	// Calculate zoom to fit, guarding against division by zero when nodes are aligned on an axis
 	constexpr float MinGraphSize = 1.0f; // Minimum size to avoid division by zero
@@ -1216,7 +1216,7 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	// Node positions are local to this panel (Position * Zoom + ViewOffset), so culling has to
 	// test against the local rect. MyCullingRect is in absolute desktop space and comparing the
 	// two silently passes everything.
-	const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+	const FVector2D LocalSize = FVector2D(AllottedGeometry.GetLocalSize());
 	const FSlateRect VisibleRect(0.0f, 0.0f, LocalSize.X, LocalSize.Y);
 	const float CullMargin = IoStoreViewer::SplineCullMargin(ZoomLevel, AllottedGeometry.GetAccumulatedLayoutTransform().GetScale());
 
@@ -1505,12 +1505,12 @@ void SDependencyGraphPanel::DrawNode(const FGeometry& AllottedGeometry, FSlateWi
 		);
 
 		// Draw border
-		TArray<FVector2D> BorderPoints;
-		BorderPoints.Add(ScreenPos);
-		BorderPoints.Add(ScreenPos + FVector2D(ScreenSize.X, 0));
-		BorderPoints.Add(ScreenPos + ScreenSize);
-		BorderPoints.Add(ScreenPos + FVector2D(0, ScreenSize.Y));
-		BorderPoints.Add(ScreenPos);
+		TArray<FVector2f> BorderPoints;
+		BorderPoints.Add(FVector2f(ScreenPos));
+		BorderPoints.Add(FVector2f(ScreenPos + FVector2D(ScreenSize.X, 0)));
+		BorderPoints.Add(FVector2f(ScreenPos + ScreenSize));
+		BorderPoints.Add(FVector2f(ScreenPos + FVector2D(0, ScreenSize.Y)));
+		BorderPoints.Add(FVector2f(ScreenPos));
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
@@ -1600,12 +1600,12 @@ void SDependencyGraphPanel::DrawNode(const FGeometry& AllottedGeometry, FSlateWi
 	}
 
 	// Draw node border as an outline
-	TArray<FVector2D> BorderPoints;
-	BorderPoints.Add(ScreenPos); // Top-left
-	BorderPoints.Add(ScreenPos + FVector2D(ScreenSize.X, 0)); // Top-right
-	BorderPoints.Add(ScreenPos + ScreenSize); // Bottom-right
-	BorderPoints.Add(ScreenPos + FVector2D(0, ScreenSize.Y)); // Bottom-left
-	BorderPoints.Add(ScreenPos); // Close the loop
+	TArray<FVector2f> BorderPoints;
+	BorderPoints.Add(FVector2f(ScreenPos)); // Top-left
+	BorderPoints.Add(FVector2f(ScreenPos + FVector2D(ScreenSize.X, 0))); // Top-right
+	BorderPoints.Add(FVector2f(ScreenPos + ScreenSize)); // Bottom-right
+	BorderPoints.Add(FVector2f(ScreenPos + FVector2D(0, ScreenSize.Y))); // Bottom-left
+	BorderPoints.Add(FVector2f(ScreenPos)); // Close the loop
 
 	FSlateDrawElement::MakeLines(
 		OutDrawElements,
@@ -1711,19 +1711,19 @@ void SDependencyGraphPanel::DrawConnection(const FGeometry& AllottedGeometry, FS
 			OutDrawElements,
 			LayerId++,
 			AllottedGeometry.ToPaintGeometry(),
-			Start,
-			Start + (Control - Start) * IoStoreViewer::SplineControlPull,
-			End + (Control - End) * IoStoreViewer::SplineControlPull,
-			End,
+			FVector2f(Start),
+			FVector2f(Start + (Control - Start) * IoStoreViewer::SplineControlPull),
+			FVector2f(End + (Control - End) * IoStoreViewer::SplineControlPull),
+			FVector2f(End),
 			Thickness * ZoomLevel,
 			ESlateDrawEffect::None,
 			Color);
 	}
 	else
 	{
-		TArray<FVector2D> LinePoints;
-		LinePoints.Add(Start);
-		LinePoints.Add(End);
+		TArray<FVector2f> LinePoints;
+		LinePoints.Add(FVector2f(Start));
+		LinePoints.Add(FVector2f(End));
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,
@@ -1774,10 +1774,10 @@ void SDependencyGraphPanel::DrawConnection(const FGeometry& AllottedGeometry, FS
 	const float HeadLength = FMath::Min(14.0f * ZoomLevel + Thickness, Length * 0.4f);
 	const float HeadWidth = HeadLength * 0.5f;
 
-	TArray<FVector2D> Head;
-	Head.Add(Tip - Unit * HeadLength + Normal * HeadWidth);
-	Head.Add(Tip);
-	Head.Add(Tip - Unit * HeadLength - Normal * HeadWidth);
+	TArray<FVector2f> Head;
+	Head.Add(FVector2f(Tip - Unit * HeadLength + Normal * HeadWidth));
+	Head.Add(FVector2f(Tip));
+	Head.Add(FVector2f(Tip - Unit * HeadLength - Normal * HeadWidth));
 
 	FSlateDrawElement::MakeLines(
 		OutDrawElements,
@@ -1803,7 +1803,7 @@ FReply SDependencyGraphPanel::OnMouseButtonDown(const FGeometry& MyGeometry, con
 	else if (MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
 	{
 		bIsPanning = true;
-		LastMousePosition = MouseEvent.GetScreenSpacePosition();
+		LastMousePosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 		return FReply::Handled().CaptureMouse(SharedThis(this));
 	}
 	else if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
@@ -1811,10 +1811,10 @@ FReply SDependencyGraphPanel::OnMouseButtonDown(const FGeometry& MyGeometry, con
 		// RMB starts a potential pan; we decide on RMB-up whether it was a pan or a context-menu click.
 		bRMBPotentialPan = true;
 		bRMBDragged = false;
-		RMBDownScreenPos = MouseEvent.GetScreenSpacePosition();
+		RMBDownScreenPos = FVector2D(MouseEvent.GetScreenSpacePosition());
 		LastMousePosition = RMBDownScreenPos;
 
-		FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		FVector2D LocalMousePos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 		RightClickedNode = FindNodeAtPosition(LocalMousePos, MyGeometry);
 
 		return FReply::Handled().CaptureMouse(SharedThis(this));
@@ -1866,7 +1866,7 @@ FReply SDependencyGraphPanel::OnMouseButtonDoubleClick(const FGeometry& MyGeomet
 		return FReply::Unhandled();
 	}
 
-	const FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	const FVector2D LocalMousePos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	TSharedPtr<FGraphNode> ClickedNode = FindNodeAtPosition(LocalMousePos, MyGeometry);
 	if (!ClickedNode.IsValid())
 	{
@@ -1905,7 +1905,7 @@ FReply SDependencyGraphPanel::OnMouseMove(const FGeometry& MyGeometry, const FPo
 {
 	if (bIsPanning)
 	{
-		FVector2D CurrentMousePosition = MouseEvent.GetScreenSpacePosition();
+		FVector2D CurrentMousePosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 		FVector2D Delta = CurrentMousePosition - LastMousePosition;
 		ViewOffset += Delta;
 		LastMousePosition = CurrentMousePosition;
@@ -1914,7 +1914,7 @@ FReply SDependencyGraphPanel::OnMouseMove(const FGeometry& MyGeometry, const FPo
 
 	if (bRMBPotentialPan)
 	{
-		FVector2D CurrentMousePosition = MouseEvent.GetScreenSpacePosition();
+		FVector2D CurrentMousePosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 		FVector2D Delta = CurrentMousePosition - LastMousePosition;
 
 		// Promote to pan once the cursor has moved past a small dead zone — small jitter on
@@ -1938,7 +1938,7 @@ FReply SDependencyGraphPanel::OnMouseMove(const FGeometry& MyGeometry, const FPo
 	}
 
 	// Update hovered node for tooltip
-	FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2D LocalMousePos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	HoveredNode = FindNodeAtPosition(LocalMousePos, MyGeometry);
 	return FReply::Unhandled();
 }
@@ -1950,7 +1950,7 @@ FReply SDependencyGraphPanel::OnMouseWheel(const FGeometry& MyGeometry, const FP
 	NewZoom = FMath::Clamp(NewZoom, 0.02f, 3.0f);
 
 	// Zoom towards mouse position
-	FVector2D MousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2D MousePos = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	FVector2D WorldPosBeforeZoom = (MousePos - ViewOffset) / ZoomLevel;
 	ZoomLevel = NewZoom;
 	ViewOffset = MousePos - (WorldPosBeforeZoom * ZoomLevel);

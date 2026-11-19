@@ -117,13 +117,13 @@ TSharedPtr<SWindow> FSubmitToolCommandHandler::OpenWindow(const FText& InTitle, 
 	}
 
 	// Determine the position of the window so that it will spawn near the mouse, but not go off the screen.
-	const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+	const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 	InContent->SlatePrepass(SlateApplicaton.GetApplicationScale());
-	const FVector2D ContentSize = InContent->GetDesiredSize();
-	const FVector2D TopLeft = CursorPos - ContentSize * FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(CursorPos.X, CursorPos.Y) * 0.5f;
+	const FVector2f ContentSize = InContent->GetDesiredSize();
+	const FVector2f TopLeft =CursorPos - ContentSize * FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(CursorPos.X, CursorPos.Y) * 0.5f;
 	FSlateRect Anchor(TopLeft.X, TopLeft.Y, TopLeft.X, TopLeft.Y);
 	// CalculatePopupWindowPosition applies the DPI scale to ContentSize itself.
-	FVector2D AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor, ContentSize, true, FVector2D::ZeroVector, Orient_Horizontal);
+	FVector2f AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor, ContentSize, true, FVector2f::ZeroVector, Orient_Horizontal);
 
 	TSharedPtr<SWindow> Window = SNew(SWindow)
 		.AutoCenter(EAutoCenter::None)

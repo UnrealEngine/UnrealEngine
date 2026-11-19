@@ -352,7 +352,7 @@ class FZenDashboardApp
 
 		TSharedRef<SWindow> NewWindow = SNew(SWindow)
 			.Title(LOCTEXT("OpenBenchmarksTitle", "Benchmarks"))
-			.ClientSize(FVector2D(900.0f, 640.0f))
+			.ClientSize(FVector2f(900.0f, 640.0f))
 			.SizingRule(ESizingRule::UserSized)
 			.SupportsMaximize(true)
 			.SupportsMinimize(false)
@@ -636,7 +636,7 @@ public:
 		Window =
 			SNew(SWindow)
 			.Title(GetWindowTitle())
-			.ClientSize(FVector2D(384.0f, 128.0f))
+			.ClientSize(FVector2f(384.0f, 128.0f))
 			.ActivationPolicy(EWindowActivationPolicy::Always)
 			.SizingRule(ESizingRule::Autosized)
 			.IsTopmostWindow(false)

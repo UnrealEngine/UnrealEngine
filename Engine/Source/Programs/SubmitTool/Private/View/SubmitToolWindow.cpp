@@ -24,8 +24,8 @@ TSharedRef<SDockTab> SubmitToolWindow::BuildMainTab(TSharedPtr<SWindow> InParent
 		.OnTabClosed_Lambda([](TSharedRef<SDockTab> Tab){
 							if(!Tab->GetParentWindow()->IsWindowMaximized())
 							{
-								FSubmitToolUserPrefs::Get()->WindowPosition = Tab->GetParentWindow()->GetPositionInScreen();
-								FSubmitToolUserPrefs::Get()->WindowSize = Tab->GetParentWindow()->GetClientSizeInScreen();
+								FSubmitToolUserPrefs::Get()->WindowPosition = FVector2D(Tab->GetParentWindow()->GetPositionInScreen());
+								FSubmitToolUserPrefs::Get()->WindowSize = FVector2D(Tab->GetParentWindow()->GetClientSizeInScreen());
 								FSubmitToolUserPrefs::Get()->bWindowMaximized = Tab->GetParentWindow()->IsWindowMaximized();
 							}
 						})
